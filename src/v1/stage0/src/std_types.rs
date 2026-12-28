@@ -183,6 +183,24 @@ pub type Json = serde_json::Value;
 
 pub type Bytes = std::vec::Vec<u8>;
 
+pub fn unicode_scalar_max_code_point() -> i64 {
+    1114111
+}
+
+pub fn unicode_surrogate_first_code_point() -> i64 {
+    55296
+}
+
+pub fn unicode_surrogate_last_code_point() -> i64 {
+    57343
+}
+
+pub fn unicode_scalar(code_point: i64) -> bool {
+    (((code_point.clone() >= 0) && (code_point.clone() <= unicode_scalar_max_code_point()))
+        && !((code_point.clone() >= unicode_surrogate_first_code_point())
+            && (code_point.clone() <= unicode_surrogate_last_code_point())))
+}
+
 pub type Char = i64;
 
 pub fn char_eq(a: i64, b: i64) -> bool {
@@ -382,7 +400,7 @@ pub fn path_segment_is_safe(raw: String) -> bool {
         || v1_rt::string_contains(&raw, "/".to_string()))
         || v1_rt::string_contains(&raw, "\\".to_string()))
         || v1_rt::string_contains(&raw, "\n".to_string()))
-        || v1_rt::string_contains(&raw, "\x0d".to_string()))
+        || v1_rt::string_contains(&raw, "\r".to_string()))
         || v1_rt::string_contains(&raw, "\x00".to_string()))
 }
 

@@ -250,7 +250,7 @@ test fn per_photo_confirmed_exceptions_name_their_frames() -> Bool {
   let u483 = receipts_of(d: "U483")
   let y360 = receipts_of(d: "Y360")
   let absent_u483 = product.p4261.e1_position_receipts.PositionReceipt { designator: extdeps.electronic_component.types.designator_of(verbatim: "U483"), standing: "uncertain",
-    rests_on: NamedException { why: "control", authority: FromReceipt { basis: std.optional.Absent { } } } }
+    rests_on: NamedException { why: "control", authority: product.p4261.e1_position_receipts.FromReceipt { basis: Absent } } }
   count(u483) == 1 && all(u483, r => names_its_confirmed_frames(r: r, frames: ["p004"]))
     && count(y360) == 1 && all(y360, r => names_its_confirmed_frames(r: r, frames: ["p004", "p025", "p038", "p039"]))
     && !names_its_confirmed_frames(r: absent_u483, frames: ["p004"])
@@ -410,15 +410,15 @@ test fn what_the_body_rule_refused_is_held_with_the_frames_to_compare() -> Bool 
     && held_unresolved("U3_P3")
     && any(product.p4261.e1_b.p4261_e1_layout.unresolved, u => match u.identity {
          ReadDesignator { designator: v } => v == "D1_P1"
-           && u.obligation.contains("2026-11-02_45.jpg")
-           && u.obligation.contains("sd080.JPG")
+           && (u.obligation as String).contains("2026-11-02_45.jpg")
+           && (u.obligation as String).contains("sd080.JPG")
          Candidate { source: _ } => false
          Unlabelled { } => false
        })
     && any(product.p4261.e1_b.p4261_e1_layout.unresolved, u => match u.identity {
          ReadDesignator { designator: v } => v == "U3_P3"
-           && u.obligation.contains("2026-11-02_41.jpg")
-           && u.obligation.contains("sd010.JPG")
+           && (u.obligation as String).contains("2026-11-02_41.jpg")
+           && (u.obligation as String).contains("sd010.JPG")
          Candidate { source: _ } => false
          Unlabelled { } => false
        })
@@ -435,7 +435,7 @@ fn frame_is_held(s: product.p4261.e1_position_receipts.LabelSighting) -> Bool {
     InStore { content: content, region: _ } =>
       match product.electrical.photograph.photograph_in_store(store: product.p4261.e1_photographs.e1_photographs, content: content) {
         std.optional.Present { value: p } =>
-          v2.std.text.string_eq(a: p.store.file_name as String, b: s.file_name as String)
+          v2.std.text.string_eq(a: product.electrical.photograph.store_file_name(s: p.store) as String, b: s.file_name as String)
         std.optional.Absent { } => false
       }
     BytesNotInStore { taken_on: _, locator: _, obligation: _ } => false
@@ -454,7 +454,7 @@ type BoardReadingTable =
   | DesignatorReadings { }
   | UnresolvedRows { }
 
-fn cites_this_label(citation: PhotographCitation, s: product.p4261.e1_position_receipts.LabelSighting) -> Bool {
+fn cites_this_label(citation: product.electrical.photograph.PhotographCitation, s: product.p4261.e1_position_receipts.LabelSighting) -> Bool {
   product.electrical.photograph.same_boxed_frame(a: citation, b: s.citation)
 }
 
@@ -486,7 +486,7 @@ fn board_reads_those_frames(name: std.types.NonEmptyStr, frames: std.types.List<
   }
 }
 
-fn authority_is_checkable(name: std.types.NonEmptyStr, authority: DesignatorAuthority,
+fn authority_is_checkable(name: std.types.NonEmptyStr, authority: product.p4261.e1_position_receipts.DesignatorAuthority,
                           on_the_board: BoardReadingTable) -> Bool {
   match authority {
     FromReceipt { basis: _ } => true

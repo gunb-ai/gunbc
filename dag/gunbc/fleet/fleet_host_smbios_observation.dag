@@ -256,12 +256,12 @@ fn out_of_band_observations(arm: OutOfBandArm) -> std.types.List<gunbc.machine_i
   }
 }
 
-data srv4_host_smbios_transcript_digest: std.content_hash.ContentHash = std.content_hash.Sha256Hash(std.content_hash.Sha256Digest {
+data srv4_host_smbios_transcript_digest: std.content_hash.ContentHash = std.content_hash.as_content_hash_cryptographic(digest: std.content_hash.Sha256Digest {
   hex: "060f5af16d891ec7f9bf3e95bb792462967042c21f8a02c441500650af054ac8",
 })
 
 data srv4_host_smbios_reading: HostSmbiosReading = HostSmbiosReading {
-  machine: gunbc.fleet.fleet_host_identity.operator_host_srv4,
+  machine: gunbc.fleet.fleet_host_identity.operator_host_ab7230,
   observed_at_utc: "2026-11-11T21:29:45Z",
   principal: "briansrls@srv4 over the in-tree fleet automation key (~/.ssh/fleet-automation, ssh-ed25519; the private half lives on srv1, not in this repository)",
   transport: "ssh -o BatchMode=yes -o StrictHostKeyChecking=accept-new -o IdentitiesOnly=yes -i ~/.ssh/fleet-automation briansrls@srv4 'bash -s' < read_smbios.sh; srv4 resolved to srv4.mynetworksettings.com",
@@ -372,12 +372,12 @@ fn table_path_disagrees(reading: HostSmbiosReading, lines: std.types.List<String
   }
 }
 
-data srv1_host_smbios_transcript_digest: std.content_hash.ContentHash = std.content_hash.Sha256Hash(
-  std.content_hash.Sha256Digest { hex: "fcb92cf4e5d480a84111113a9d9b0dc6973633749b0ad17934fdb2097ac51d09" as Sha256DigestHex },
+data srv1_host_smbios_transcript_digest: std.content_hash.ContentHash = std.content_hash.as_content_hash_cryptographic(
+  digest: std.content_hash.Sha256Digest { hex: "fcb92cf4e5d480a84111113a9d9b0dc6973633749b0ad17934fdb2097ac51d09" as std.content_hash.Sha256DigestHex },
 )
 
 data srv1_host_smbios_reading: HostSmbiosReading = HostSmbiosReading {
-  machine: gunbc.fleet.fleet_host_identity.operator_host_srv1,
+  machine: gunbc.fleet.fleet_host_identity.operator_host_dc8318,
   observed_at_utc: "2026-11-11T22:28:21Z",
   principal: "briansrls@srv1, read ON the host by vivid-koi-387 (the lane's manager) with passwordless sudo, rc=0 -- not by this session: srv1's ssh alias in this container resolves to the container itself, so this session holds no principal on srv1 and names none it did not use",
   transport: "ssh briansrls@srv1 'bash -s' < read_smbios.sh, run from vivid-koi-387's session on srv1; the script is byte-identical to srv4's (sha256 12a573676ef2112aa2bc85aefe18be95cf06459cf73c98db48e5ba2c548a2d44), so both captures ran the one procedure while the record of who ran it differs",
@@ -413,16 +413,16 @@ data srv1_host_smbios_unit_identity_inputs: gunbc.machine_intake.subject.UnitIde
   bmc_endpoint: gunbc.fleet.fleet_intent.srv1_baseboard.bmc,
 )
 
-data srv2_host_smbios_transcript_digest: std.content_hash.ContentHash = std.content_hash.Sha256Hash(
-  std.content_hash.Sha256Digest { hex: "48d1816430d19b7e904a74b83c8317ba586e562b367078da15f3a2cd28bffe9e" as Sha256DigestHex },
+data srv2_host_smbios_transcript_digest: std.content_hash.ContentHash = std.content_hash.as_content_hash_cryptographic(
+  digest: std.content_hash.Sha256Digest { hex: "48d1816430d19b7e904a74b83c8317ba586e562b367078da15f3a2cd28bffe9e" as std.content_hash.Sha256DigestHex },
 )
 
-data srv2_bmc_fru_capture_digest: std.content_hash.ContentHash = std.content_hash.Sha256Hash(
-  std.content_hash.Sha256Digest { hex: "befa386348857b2416680142de9bdf1622cd996f7918027c709827fe188f3fe5" as Sha256DigestHex },
+data srv2_bmc_fru_capture_digest: std.content_hash.ContentHash = std.content_hash.as_content_hash_cryptographic(
+  digest: std.content_hash.Sha256Digest { hex: "befa386348857b2416680142de9bdf1622cd996f7918027c709827fe188f3fe5" as std.content_hash.Sha256DigestHex },
 )
 
 data srv2_host_smbios_reading: HostSmbiosReading = HostSmbiosReading {
-  machine: gunbc.fleet.fleet_host_identity.operator_host_srv2,
+  machine: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9,
   observed_at_utc: "2026-11-12T11:16:56Z",
   principal: "briansrls@srv2, read over one ssh hop from vivid-koi-387's session on srv1 (the lane's manager), as the unprivileged login user with rc=0 -- the script self-privileges with sudo -n internally, so this was not wrapped in sudo and the unprivileged-vs-privileged distinction in the capture is the host's own answer, not a wrapper's",
   transport: "ssh -o BatchMode=yes briansrls@srv2 'bash -s' < read_smbios.sh, run FROM vivid-koi-387's session on srv1 with a local stdout redirect so the bytes are the host's own; no script copy committed in srv2's directory -- the one committed script is srv4's, at artifacts/host-observations/srv4-inband-smbios-2026-11-11/read_smbios.sh (sha256 12a573676ef2112aa2bc85aefe18be95cf06459cf73c98db48e5ba2c548a2d44, cmp-checked before the read), so three machines ran the one procedure modeled by inband_smbios_read_procedure while the record of who ran it differs",
@@ -480,7 +480,7 @@ fn observation_deferral_status(
 
 data observation_deferrals: std.types.List<ObservationDeferral> = [
   ObservationDeferred {
-    machine: gunbc.fleet.fleet_host_identity.operator_host_srv3,
+    machine: gunbc.fleet.fleet_host_identity.operator_host_74c35a,
     owed: "in-band SMBIOS base-board serial over SSH, and the BMC FRU cross-check its fleet_intent row implies",
     blocker: "ssh briansrls@srv3 and node@srv3, with and without the fleet automation key, from this container and again from srv1: Permission denied (publickey,password). No BMC credential is held either.",
     decided: gunbc.design_ruling.fleet_observation_deferral_2026_11_12,
@@ -603,7 +603,7 @@ fn verify_bmc_fru_capture_text(
   match std.content_hash.sha256_hex_digest(hex: printed_hex) {
     std.optional.Absent => BmcFruCapturePrintedDigestUnverifiable { printed_hex: printed_hex }
     std.optional.Present { value: printed_digest } => {
-      let printed = std.content_hash.Sha256Hash(printed_digest)
+      let printed = std.content_hash.as_content_hash_cryptographic(digest: printed_digest)
       match std.content_hash.compare_content_hash(left: ref.digest, right: printed) {
         std.content_hash.ContentHashDifferent => BmcFruCaptureDigestDiffers { recorded: ref.digest, printed: printed }
         std.content_hash.ContentHashCrossFamilyIncomparable =>

@@ -4,10 +4,10 @@ module v2.test.lens_structural_resolution.unbound_symbol_at_use
 
 
 
-data sr_unbound_claim_hash: Hash = sr_unbound_claim_hash
+data sr_unbound_claim_hash: v2.std.node.Hash = v2.test.lens_structural_resolution.unbound_symbol_at_use.sr_unbound_claim_hash
 
-fn sr_unbound_claim_atom(s: Symbol) -> Node {
-  Node {
+fn sr_unbound_claim_atom(s: v2.std.node.Symbol) -> v2.std.node.Node {
+  v2.std.node.Node {
     kind: TypeNode { connective: Atom { identity: s } },
     children: [],
     occurrence_id: OccurrenceSynthetic
@@ -16,10 +16,10 @@ fn sr_unbound_claim_atom(s: Symbol) -> Node {
 
 data sr_unbound_use: Node = sr_unbound_claim_atom(s: ^sr_unbound_use_symbol)
 
-data sr_unbound_decl: Node = Node {
+data sr_unbound_decl: v2.std.node.Node = v2.std.node.Node {
   kind: TypeNode { connective: Conj },
   children: [
-    Edge { label: v2.std.node.Authored { name: ^dependency_binds_to_edge }, target: sr_unbound_use, declaration: v2.std.node.NotADeclaration }
+    v2.std.node.Edge { label: v2.std.node.Authored { name: ^dependency_binds_to_edge }, target: v2.test.lens_structural_resolution.unbound_symbol_at_use.sr_unbound_use, declaration: v2.std.node.NotADeclaration }
   ],
   occurrence_id: OccurrenceSynthetic
 }
@@ -31,34 +31,34 @@ data sr_unbound_dependency: v2.std.dependency.DependencyView = v2.std.dependency
   usage_site: sr_unbound_use
 }
 
-fn sr_unbound_canonical_witness(resolved: Node) -> CanonicalGroundingWitness {
-  CanonicalGroundingWitness {
-    structural: StructuralPropertyWitness {
+fn sr_unbound_canonical_witness(resolved: v2.std.node.Node) -> v2.std.constraints.CanonicalGroundingWitness {
+  v2.std.constraints.CanonicalGroundingWitness {
+    structural: v2.std.witness.StructuralPropertyWitness {
       property: ^constraint_property_being_canonical,
       evidence: resolved
     },
-    closedness: StructuralPropertyWitness {
+    closedness: v2.std.witness.StructuralPropertyWitness {
       property: ^constraint_property_candidate_set_closedness,
       evidence: resolved
     }
   }
 }
 
-fn sr_unbound_resolved_facts() -> InferredFacts {
-  claim_inferred_facts(
+fn sr_unbound_resolved_facts() -> v2.compiler.inferred_tree.InferredFacts {
+  v2.test.lens_common.infer_fixture.claim_inferred_facts(
     type_symbol: ^sr_unbound_type_symbol,
     algebra_symbol: ^sr_unbound_algebra_symbol,
     descent_symbol: ^sr_unbound_descent_symbol,
   )
 }
 
-fn sr_unbound_usage_site_witness() -> std.optional.Optional<InferredFacts> {
+fn sr_unbound_usage_site_witness() -> std.optional.Optional<v2.compiler.inferred_tree.InferredFacts> {
   std.optional.optional_absent()
 }
 
-fn sr_unbound_claim_fact_map() -> PartialFunction<Node, InferredFacts> {
+fn sr_unbound_claim_fact_map() -> std.algebra.PartialFunction<v2.std.node.Node, v2.compiler.inferred_tree.InferredFacts> {
   let resolved = sr_unbound_resolved_facts()
-  PartialFunction {
+  std.algebra.PartialFunction {
     lookup: fn(key) {
       if v2.std.node.node_same_occurrence(a: key, b: sr_unbound_use) {
         std.optional.optional_absent()
@@ -69,8 +69,8 @@ fn sr_unbound_claim_fact_map() -> PartialFunction<Node, InferredFacts> {
   }
 }
 
-fn sr_unbound_claim_tree() -> InferredTree {
-  InferredTree {
+fn sr_unbound_claim_tree() -> v2.compiler.inferred_tree.InferredTree {
+  v2.compiler.inferred_tree.InferredTree {
     root: sr_unbound_decl,
     facts: sr_unbound_claim_fact_map()
   }
@@ -78,7 +78,7 @@ fn sr_unbound_claim_tree() -> InferredTree {
 
 data unbound_symbol_at_use_claim: v2.test.lens_structural_resolution.claim_carrier.LensStructuralResolutionClaim = v2.test.lens_structural_resolution.claim_carrier.LensStructuralResolutionClaim {
   input: sr_unbound_claim_tree(),
-  expected: StructuralResolutionFact {
+  expected: v2.lens.structural_resolution.StructuralResolutionFact {
     dependencies: [
       v2.std.dependency.ClassifiedDependencyView {
         dependency: sr_unbound_dependency,
@@ -90,10 +90,10 @@ data unbound_symbol_at_use_claim: v2.test.lens_structural_resolution.claim_carri
 
 fn unbound_symbol_at_use_claim_holds() -> Bool {
   match v2.test.lens_structural_resolution.claim_carrier.lens_structural_resolution_actual(claim: unbound_symbol_at_use_claim) {
-    Holds { value: actual } =>
-      fact_eq(a: actual, b: unbound_symbol_at_use_claim.expected)
-        && fact_single_dependency_projects_status(fact: actual, expected: FactsLookupMiss)
-    Violates { diagnostic: _ } => false
+    v2.std.witness.Holds { value: actual } =>
+      v2.lens.structural_resolution.fact_eq(a: actual, b: v2.test.lens_structural_resolution.unbound_symbol_at_use.unbound_symbol_at_use_claim.expected)
+        && v2.lens.structural_resolution.fact_single_dependency_projects_status(fact: actual, expected: v2.lens.structural_resolution.FactsLookupMiss)
+    v2.std.witness.Violates { diagnostic: _ } => false
   }
 }
 

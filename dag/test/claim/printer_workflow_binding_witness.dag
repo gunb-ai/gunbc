@@ -21,8 +21,8 @@ test fn separate_job_uses_dedicated_identity() -> Bool {
 test fn mint_requests_the_printers_own_identity() -> Bool {
   let m = gunbc.fleet.printer_mint_at_use.printer_federated_workload_mint()
   m.service_account == gunbc.fleet.printer_federation.printer_service_account
-    && m.assertion_audience == concat("https://iam.googleapis.com/", gunbc.fleet.printer_federation.printer_provider_resource()) as NonEmptyStr
-    && m.exchange_audience == concat("//iam.googleapis.com/", gunbc.fleet.printer_federation.printer_provider_resource()) as NonEmptyStr
+    && m.assertion_audience == concat("https://iam.googleapis.com/", gunbc.fleet.printer_federation.printer_provider_resource()) as std.types.NonEmptyStr
+    && m.exchange_audience == concat("//iam.googleapis.com/", gunbc.fleet.printer_federation.printer_provider_resource()) as std.types.NonEmptyStr
     && m.scope == (extdeps.cloud.gcp.gcp.cloud_platform_scope as String)
     && m.lifetime == gunbc.fleet.printer_federation.printer_federated_workload_token_lifetime
 }
@@ -48,4 +48,11 @@ test fn printer_identity_reads_only_the_two_printer_secrets() -> Bool {
 
 test fn printer_and_main_workspace_modes_remain_dispatchable() -> Bool {
  all(["printer","workspace_commissioning_plan","r2_workspace_object_read_mint","r2_workspace_object_write_mint"],mode=>count(filter(gunbc.fleet.fleet_converge_workflow.fleet_converge_mode_options,m=>m==mode))==1)
+}
+
+test fn printer_host_check_uses_the_registered_kernel_name_and_rejects_the_opaque_handle() -> Bool {
+  gunbc.fleet.printer_federation.printer_lan_hostname_matches(short_name: "srv1\n")
+  && !gunbc.fleet.printer_federation.printer_lan_hostname_matches(short_name: "srv2")
+  && !gunbc.fleet.printer_federation.printer_lan_hostname_matches(short_name: "")
+  && !gunbc.fleet.printer_federation.printer_lan_hostname_matches(short_name: gunbc.fleet.printer_federation.printer_lan_host_identity() as String)
 }

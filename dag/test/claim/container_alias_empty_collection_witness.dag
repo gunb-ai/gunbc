@@ -1,71 +1,90 @@
 module test.claim.container_alias_empty_collection_witness
 
+fn blocking_total_row(source: String, cmp: gunbc.instruments.multi_module_compile_fixture.CensusCmp, k: Int) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: source)),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(),
+    cmp: cmp,
+    k: k,
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences(),
+  )
+}
+
+fn located_row(source: String, diagnostic_class: String, subject_name: String, cmp: gunbc.instruments.multi_module_compile_fixture.CensusCmp, k: Int) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: source)),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_located(diagnostic_class: diagnostic_class, subject_name: subject_name, severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
+    cmp: cmp,
+    k: k,
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences(),
+  )
+}
+
+fn class_row(source: String, diagnostic_class: String, cmp: gunbc.instruments.multi_module_compile_fixture.CensusCmp, k: Int) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: source)),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_filtered(class_filter: gunbc.instruments.multi_module_compile_fixture.class_is(diagnostic_class: diagnostic_class), subject_filter: gunbc.instruments.multi_module_compile_fixture.subject_any(), severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
+    cmp: cmp,
+    k: k,
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences(),
+  )
+}
 
 data local_map_alias_empty_map_source: String = "module ca_local_map\nimport std.types { Bool, String, Int, Map }\nimport std.algebra { empty_map }\ntype LocalMap = Map<String, Int>\nfn use_map(positions: LocalMap) -> Bool { true }\nfn probe() -> Bool { use_map(positions: empty_map()) }\n"
 
-test fn a_local_map_alias_at_empty_map_is_clean() -> ProcessExit {
-  gunbc.compile_census_probe.census_exit(gunbc.compile_census_probe.census_verdict(census: gunbc.compile_census_probe.total_blocking_census(source: local_map_alias_empty_map_source), holds: fn(n) { n == 0 }))
-}
+test data a_local_map_alias_at_empty_map_is_clean: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  blocking_total_row(source: local_map_alias_empty_map_source, cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0)
 
 data local_set_alias_empty_set_source: String = "module ca_local_set\nimport std.types { Bool, String, Set }\nimport std.algebra { empty_map }\ntype LocalSet = Set<String>\nfn use_set(tags: LocalSet) -> Bool { true }\nfn probe() -> Bool { use_set(tags: empty_set()) }\n"
 
-test fn a_local_set_alias_at_empty_set_is_clean() -> ProcessExit {
-  gunbc.compile_census_probe.census_exit(gunbc.compile_census_probe.census_verdict(census: gunbc.compile_census_probe.total_blocking_census(source: local_set_alias_empty_set_source), holds: fn(n) { n == 0 }))
-}
+test data a_local_set_alias_at_empty_set_is_clean: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  blocking_total_row(source: local_set_alias_empty_set_source, cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0)
 
 data concrete_map_empty_map_source: String = "module ca_concrete_map\nimport std.types { Bool, String, Int, Map }\nimport std.algebra { empty_map }\nfn use_map(positions: Map<String, Int>) -> Bool { true }\nfn probe() -> Bool { use_map(positions: empty_map()) }\n"
 
-test fn a_concrete_map_at_empty_map_is_clean() -> ProcessExit {
-  gunbc.compile_census_probe.census_exit(gunbc.compile_census_probe.census_verdict(census: gunbc.compile_census_probe.total_blocking_census(source: concrete_map_empty_map_source), holds: fn(n) { n == 0 }))
-}
+test data a_concrete_map_at_empty_map_is_clean: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  blocking_total_row(source: concrete_map_empty_map_source, cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0)
 
 data imported_carrier_alias_empty_map_source: String = "module ca_imported_alias\nimport std.types { Bool, String, Map }\nimport std.algebra { empty_map }\nimport gunbc.scm.object_table_json { DecodePositions }\nfn use_positions(positions: DecodePositions) -> Bool { true }\nfn probe() -> Bool { use_positions(positions: empty_map()) }\n"
 
-test fn an_imported_carrier_alias_at_an_empty_map_formal_is_clean() -> ProcessExit {
-  gunbc.compile_census_probe.census_verdict_all([
-    gunbc.compile_census_probe.census_verdict(census: gunbc.compile_census_probe.blocking_class_census(source: imported_carrier_alias_empty_map_source, wanted_class: "UnresolvedImport"), holds: fn(n) { n == 0 }),
-    gunbc.compile_census_probe.census_verdict(census: gunbc.compile_census_probe.total_blocking_census(source: imported_carrier_alias_empty_map_source), holds: fn(n) { n == 0 }),
+test data an_imported_carrier_alias_at_an_empty_map_formal_is_clean: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+    class_row(source: imported_carrier_alias_empty_map_source, diagnostic_class: "UnresolvedImport", cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0),
+    blocking_total_row(source: imported_carrier_alias_empty_map_source, cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0),
   ])
-}
 
 data well_typed_map_source: String = "module ca_well_typed\nimport std.types { Bool, String, Int, Map }\nimport std.algebra { empty_map, map_insert }\nfn probe() -> Map<String, Int> { map_insert(m: empty_map(), key: \"k\", value: 1) }\n"
 
-test fn the_well_typed_map_call_is_clean() -> ProcessExit {
-  gunbc.compile_census_probe.census_exit(gunbc.compile_census_probe.census_verdict(census: gunbc.compile_census_probe.total_blocking_census(source: well_typed_map_source), holds: fn(n) { n == 0 }))
-}
+test data the_well_typed_map_call_is_clean: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  blocking_total_row(source: well_typed_map_source, cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0)
 
 data record_at_empty_map_source: String = "module ca_record\nimport std.types { Bool, String, Int, Map }\nimport std.algebra { empty_map }\ntype LocalPoint = { x: String, y: Int }\nfn use_point(p: LocalPoint) -> Bool { true }\nfn probe() -> Bool { use_point(p: empty_map()) }\n"
 
-test fn a_record_at_empty_map_is_refused() -> ProcessExit {
-  gunbc.compile_census_probe.census_exit(gunbc.compile_census_probe.census_verdict(census: gunbc.compile_census_probe.blocking_subject_census(source: record_at_empty_map_source, wanted_class: "DeclaredTypeNotInhabited", wanted_subject: "direct call argument for parameter 'p'"), holds: fn(n) { n >= 1 }))
-}
+test data a_record_at_empty_map_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  located_row(source: record_at_empty_map_source, diagnostic_class: "DeclaredTypeNotInhabited", subject_name: "direct call argument for parameter 'p'", cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1)
 
 data map_alias_at_empty_set_source: String = "module ca_map_set\nimport std.types { Bool, String, Int, Map, Set }\nimport std.algebra { empty_map }\ntype LocalMap = Map<String, Int>\nfn use_set(tags: LocalMap) -> Bool { true }\nfn probe() -> Bool { use_set(tags: empty_set()) }\n"
 
-test fn a_map_alias_at_empty_set_is_refused() -> ProcessExit {
-  gunbc.compile_census_probe.census_exit(gunbc.compile_census_probe.census_verdict(census: gunbc.compile_census_probe.blocking_subject_census(source: map_alias_at_empty_set_source, wanted_class: "InternalError", wanted_subject: "empty_set(): expected type is not Set<...>"), holds: fn(n) { n >= 1 }))
-}
+test data a_map_alias_at_empty_set_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  located_row(source: map_alias_at_empty_set_source, diagnostic_class: "InternalError", subject_name: "empty_set(): expected type is not Set<...>", cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1)
 
 data type_named_map_at_empty_map_source: String = "module ca_named_map\nimport std.types { Bool, String, Int, Map }\nimport std.algebra { empty_map }\ntype Map = { x: String, y: Int }\nfn use_m(m: Map) -> Bool { true }\nfn probe() -> Bool { use_m(m: empty_map()) }\n"
 
-test fn a_type_named_map_at_empty_map_is_refused() -> ProcessExit {
-  gunbc.compile_census_probe.census_exit(gunbc.compile_census_probe.census_verdict(census: gunbc.compile_census_probe.blocking_subject_census(source: type_named_map_at_empty_map_source, wanted_class: "ArityMismatch", wanted_subject: "Map"), holds: fn(n) { n >= 1 }))
-}
+test data a_type_named_map_at_empty_map_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  located_row(source: type_named_map_at_empty_map_source, diagnostic_class: "ArityMismatch", subject_name: "Map", cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1)
 
 data type_named_set_at_empty_set_source: String = "module ca_named_set\nimport std.types { Bool, String, Int, Set }\nimport std.algebra { empty_map }\ntype Set = { x: String, y: Int }\nfn use_s(s: Set) -> Bool { true }\nfn probe() -> Bool { use_s(s: empty_set()) }\n"
 
-test fn a_type_named_set_at_empty_set_is_refused() -> ProcessExit {
-  gunbc.compile_census_probe.census_exit(gunbc.compile_census_probe.census_verdict(census: gunbc.compile_census_probe.blocking_subject_census(source: type_named_set_at_empty_set_source, wanted_class: "ArityMismatch", wanted_subject: "Set"), holds: fn(n) { n >= 1 }))
-}
+test data a_type_named_set_at_empty_set_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  located_row(source: type_named_set_at_empty_set_source, diagnostic_class: "ArityMismatch", subject_name: "Set", cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1)
 
 data type_named_map_params_at_empty_map_source: String = "module ca_named_map_params\nimport std.types { Bool, String, Int, Map }\nimport std.algebra { empty_map }\ntype Map<K, V> = { a: K, b: V }\nfn use_m(m: Map<String, Int>) -> Bool { true }\nfn probe() -> Bool { use_m(m: empty_map()) }\n"
 
-test fn a_type_named_map_with_params_at_empty_map_is_refused() -> ProcessExit {
-  gunbc.compile_census_probe.census_exit(gunbc.compile_census_probe.census_verdict(census: gunbc.compile_census_probe.blocking_subject_census(source: type_named_map_params_at_empty_map_source, wanted_class: "ImportShadowedByLocalDefinition", wanted_subject: "Map"), holds: fn(n) { n >= 1 }))
-}
+test data a_type_named_map_with_params_at_empty_map_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  located_row(source: type_named_map_params_at_empty_map_source, diagnostic_class: "ImportShadowedByLocalDefinition", subject_name: "Map", cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1)
 
 data user_map_noinport_at_empty_map_source: String = "module ca_user_map_noinport\nimport std.types { Bool, String, Int }\nimport std.algebra { empty_map }\ntype Map<K, V> = { a: K, b: V }\nfn use_m(m: Map<String, Int>) -> Bool { true }\nfn probe() -> Bool { use_m(m: empty_map()) }\n"
 
-test fn a_user_map_named_record_at_empty_map_is_admitted() -> ProcessExit {
-  gunbc.compile_census_probe.census_exit(gunbc.compile_census_probe.census_verdict(census: gunbc.compile_census_probe.total_blocking_census(source: user_map_noinport_at_empty_map_source), holds: fn(n) { n == 0 }))
-}
+test data a_user_map_named_record_at_empty_map_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  located_row(source: user_map_noinport_at_empty_map_source, diagnostic_class: "DeclaredTypeNotInhabited", subject_name: "direct call argument for parameter 'm'", cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 1)
+

@@ -170,12 +170,10 @@ pub(crate) fn refuse_module_index_build(refusal: &str) -> ! {
     std::process::exit(1)
 }
 
-#[cfg(test)]
 fn file_key_in_workspace(workspace: &Path, rel: &str) -> String {
     normalize_repo_path(&module_index_path_key(&workspace.join(rel)))
 }
 
-#[cfg(test)]
 /// The Class B gate skip-set: seed entries plus every module the one closure
 /// authority (`extend_sources_to_both_closure_fixpoint`) reaches from them —
 /// import edges, qualified references, and bare references, to a joint fixpoint.
@@ -2744,12 +2742,19 @@ pub(crate) struct ParsedFileReferences {
     /// return or field type in `inferred: Resolved`. Kept apart from `bare` so the reference-edge
     /// producer's population is unchanged by this reader.
     pub(crate) authored_types: std::collections::HashSet<String>,
+    /// A cast needs the declaration carrying its representation at run time.
+    /// A primitive return annotation alone makes no such read.
+    pub(crate) cast_targets: BTreeSet<String>,
     /// The module paths the file's `import` lines name, as the parser read them.
     pub(crate) imports: Vec<String>,
     /// The names this module binds for itself (`module_self_bound_names`): a bare occurrence of
     /// one is bound by that declaration and is never a reference out.
     pub(crate) self_declared: BTreeSet<String>,
     pub(crate) module_declared: BTreeSet<String>,
+    pub(crate) declared_keys: Vec<Rc<crate::v1_compiler_infer::RealizationEdge>>,
+    /// The full paths a runtime key row this module declares lists,
+    /// split into segments: dependency edges no expression in the file spells.
+    pub(crate) declared_key_chains: Vec<Vec<String>>,
 }
 
 #[test]
@@ -2792,9 +2797,11 @@ service client.Reader {
 fn raw_parse_authored_type_names(
     node: &Rc<crate::v1_std_core::Node>,
     out: &mut std::collections::HashSet<String>,
+    casts: &mut BTreeSet<String>,
 ) {
     if matches!(&*node.expr_data, crate::v1_std_core::ExprData::ExprCast) {
         for ty in node.children.iter().skip(1) {
+            casts.insert(ty.name.clone());
             raw_type_names(ty, out);
         }
     }
@@ -2828,7 +2835,7 @@ fn raw_parse_authored_type_names(
         .chain(node.body.iter())
         .chain(node.transport.iter());
     for child in slots {
-        raw_parse_authored_type_names(child, out);
+        raw_parse_authored_type_names(child, out, casts);
     }
 }
 
@@ -2949,17 +2956,50 @@ pub(super) fn parsed_file_references_in_tree(
     }
     let positions = std::mem::take(&mut classify.bare_positions);
     let mut authored_types = std::collections::HashSet::new();
-    raw_parse_authored_type_names(tree, &mut authored_types);
+    let mut cast_targets = BTreeSet::new();
+    raw_parse_authored_type_names(tree, &mut authored_types, &mut cast_targets);
     let imports = parsed_import_paths(tree);
+    let declared_keys = declared_row_keys(tree, self_module);
+    let declared_key_chains = declared_keys
+        .iter()
+        .filter(|edge| crate::v1_compiler_infer::runtime_key_reader_designates((*edge).clone()))
+        .map(|edge| edge.name.split('.').map(str::to_string).collect())
+        .collect();
     Ok(ParsedFileReferences {
         bare,
         chains,
         positions,
         authored_types,
+        cast_targets,
         imports,
         self_declared: module_self_bound_names(tree),
         module_declared: super::collect_module_decl_names(tree).into_iter().collect(),
+        declared_keys,
+        declared_key_chains,
     })
+}
+
+/// A RUNTIME KEY ROW IS A REFERENCE SITE. `v1.compiler.infer` `runtime_key_readers` names the rows
+/// (`DeclaredKeyRow`) whose string elements a host reads BY NAME at execution -- an ingress entry's
+/// `*_served_handlers`, the witness frame's host reads -- and `runtime_key_reader_designates`
+/// decides which elements name a foreign module. A key spelled by its full path is a
+/// dependency edge exactly like a qualified reference, and nothing else in the file carries it:
+/// when an entry's only mention of its handler module is the key, a closure built from references
+/// alone omits the module, and the host refuses its own launch (the fabric storage unit after
+/// #18431 removed the import that had carried the edge). Both predicates are the realization
+/// audit's own, so the module this edge loads is the one that audit then requires to declare the
+/// key, and a key whose module no root holds is still refused there, by name.
+fn declared_row_keys(
+    tree: &Rc<crate::v1_std_core::Node>,
+    self_module: &str,
+) -> Vec<Rc<crate::v1_compiler_infer::RealizationEdge>> {
+    crate::v1_compiler_infer_demand_key::declared_row_keys(
+        self_module.to_owned(),
+        tree.children.clone(),
+    )
+    .iter()
+    .cloned()
+    .collect()
 }
 
 /// THE PER-FILE HALF: one file's reference edges, from that file's own full parse and the pool
@@ -3004,6 +3044,7 @@ pub(crate) fn reference_edges_for_file_on_demand<
         chains,
         imports,
         authored_types,
+        declared_key_chains,
         ..
     } = refs;
     // TYPE POSITIONS ARE REFERENCES TOO -- ONE RULE PER SPELLING (roadmap node
@@ -3035,7 +3076,11 @@ pub(crate) fn reference_edges_for_file_on_demand<
             *entry = res;
         }
     };
-    for chain in chains.iter().chain(type_chain_paths.iter()) {
+    for chain in chains
+        .iter()
+        .chain(type_chain_paths.iter())
+        .chain(declared_key_chains.iter())
+    {
         if let Some(m) =
             longest_declared_module_prefix(chain, |name| names.module_names.contains(name))
         {

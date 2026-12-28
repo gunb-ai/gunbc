@@ -167,7 +167,7 @@ type OciDomainOffer
   | DomainLacks
   | DomainReadRefused { line: String }
 
-fn oci_domain_offers(compartment: std.types.NonEmptyStr, domain: String, shape: String) -> OciDomainOffer uses net: Network {
+fn oci_domain_offers(compartment: std.types.NonEmptyStr, domain: String, shape: String) -> OciDomainOffer uses net: std.resources.Network {
   match oci_query_value(value: domain) {
     OciQueryRefused { line } => DomainReadRefused { line: join(["ListShapes for ", domain, " not sent: ", line], "") }
     OciQueryEncoded { wire } => oci_domain_offers_read(domain: domain, shape: shape, read: gunbc.oracle_oci.api.oci_list(operation: "ListShapes", host: gunbc.oracle_oci.api.oci_iaas_host, path_and_query: join(["/20160918/shapes?compartmentId=", compartment as String, "&availabilityDomain=", wire], "") as std.types.NonEmptyStr))
@@ -189,7 +189,7 @@ type OciImageRead
   = OciImageFound { id: std.types.NonEmptyStr }
   | OciImageRefused { line: String }
 
-fn oci_newest_image(compartment: std.types.NonEmptyStr, shape: String) -> OciImageRead uses net: Network {
+fn oci_newest_image(compartment: std.types.NonEmptyStr, shape: String) -> OciImageRead uses net: std.resources.Network {
   match oci_query_value(value: "Oracle Linux") {
     OciQueryRefused { line } => OciImageRefused { line: concat("ListImages not sent: ", line) }
     OciQueryEncoded { wire: os } =>
@@ -200,7 +200,7 @@ fn oci_newest_image(compartment: std.types.NonEmptyStr, shape: String) -> OciIma
   }
 }
 
-fn oci_newest_image_at(compartment: std.types.NonEmptyStr, shape: String, path: String) -> OciImageRead uses net: Network {
+fn oci_newest_image_at(compartment: std.types.NonEmptyStr, shape: String, path: String) -> OciImageRead uses net: std.resources.Network {
   match gunbc.oracle_oci.tenancy_usage.oci_names_of(read: gunbc.oracle_oci.api.oci_list(operation: "ListImages", host: gunbc.oracle_oci.api.oci_iaas_host, path_and_query: path as std.types.NonEmptyStr), operation: "ListImages", key: "id") {
     gunbc.oracle_oci.tenancy_usage.OciNamesRefused { line } => OciImageRefused { line: line }
     gunbc.oracle_oci.tenancy_usage.OciNamesListed { names } => match names.first() {
@@ -307,7 +307,7 @@ fn oci_now() -> std.measure.Second? {
   }
 }
 
-fn oci_send_attempt(planned: product.supplier.oracle_oci.OciPlannedInstance, body: String, first_send: Bool) -> OciInstanceOutcome uses net: Network {
+fn oci_send_attempt(planned: product.supplier.oracle_oci.OciPlannedInstance, body: String, first_send: Bool) -> OciInstanceOutcome uses net: std.resources.Network {
   let name = planned.name as String
   let how = if first_send { "launch" } else { "re-send of the recorded launch" }
   match gunbc.oracle_oci.api.oci_signed_exchange(shape: (extdeps.cloud.oracle_oci_request_signing.OciPostJson { text: body }), host: gunbc.oracle_oci.api.oci_iaas_host, path_and_query: "/20160918/instances") {
@@ -325,7 +325,7 @@ fn oci_send_attempt(planned: product.supplier.oracle_oci.OciPlannedInstance, bod
   }
 }
 
-fn oci_replay_attempt(planned: product.supplier.oracle_oci.OciPlannedInstance, content: String) -> OciInstanceOutcome uses net: Network {
+fn oci_replay_attempt(planned: product.supplier.oracle_oci.OciPlannedInstance, content: String) -> OciInstanceOutcome uses net: std.resources.Network {
   match oci_parse_launch_record(content: content) {
     OciLaunchRecordMalformed { cause } => OciInstanceOutcome { line: oci_reconcile_line(planned: planned, why: concat("the launch record is malformed: ", cause)), held: false }
     OciLaunchRecorded { sent_at, body } =>
@@ -341,7 +341,7 @@ fn oci_replay_attempt(planned: product.supplier.oracle_oci.OciPlannedInstance, c
   }
 }
 
-fn oci_start_attempt(planned: product.supplier.oracle_oci.OciPlannedInstance, compartment: std.types.NonEmptyStr, subnet: std.types.NonEmptyStr, domains: std.types.List<String>) -> OciInstanceOutcome uses net: Network {
+fn oci_start_attempt(planned: product.supplier.oracle_oci.OciPlannedInstance, compartment: std.types.NonEmptyStr, subnet: std.types.NonEmptyStr, domains: std.types.List<String>) -> OciInstanceOutcome uses net: std.resources.Network {
   let name = planned.name as String
   let shape = extdeps.cloud.oracle_oci.oci_shape_wire_name(shape: product.supplier.oracle_oci.oci_instance_shape(size: planned.size)) as String
   match oci_micro_domain(compartment: compartment, domains: domains, shape: shape) {
@@ -376,7 +376,7 @@ type OciCandidateDomains
   = CandidateDomains { domains: std.types.List<String> }
   | CandidateDomainsRefused { line: String }
 
-fn oci_micro_domain(compartment: std.types.NonEmptyStr, domains: std.types.List<String>, shape: String) -> OciCandidateDomains uses net: Network {
+fn oci_micro_domain(compartment: std.types.NonEmptyStr, domains: std.types.List<String>, shape: String) -> OciCandidateDomains uses net: std.resources.Network {
   oci_select_offering(answers: map(domains, d => oci_domain_answer(domain: d, offer: oci_domain_offers(compartment: compartment, domain: d, shape: shape))))
 }
 
@@ -421,7 +421,7 @@ type OciInstanceOutcome {
 
 data oci_a1_launch_eligibility_obligation: std.types.NonEmptyStr = "An A1.Flex launch could consume billed usage: A1's Always Free credit is metered monthly, and the converge observes the current inventory, not this month's consumption. RESOLVED BY an observation of the tenancy's A1 month-to-date OCPU-hours and GB-hours (or a verified constraint that the tenancy cannot be billed), admitted before an A1 launch, and a launch path that checks it."
 
-fn oci_instance_on_subnet(compartment: std.types.NonEmptyStr, instance: String, subnet: std.types.NonEmptyStr) -> String uses net: Network {
+fn oci_instance_on_subnet(compartment: std.types.NonEmptyStr, instance: String, subnet: std.types.NonEmptyStr) -> String uses net: std.resources.Network {
   match gunbc.oracle_oci.api.oci_list(operation: "ListVnicAttachments", host: gunbc.oracle_oci.api.oci_iaas_host, path_and_query: join(["/20160918/vnicAttachments?compartmentId=", compartment as String, "&instanceId=", instance], "") as std.types.NonEmptyStr) {
     gunbc.oracle_oci.api.OciListRefused { cause } => concat("its VNIC attachments could not be read: ", cause as String)
     gunbc.oracle_oci.api.OciListInaccessible { status, body } => join(["its VNIC attachments were refused by OCI (", to_string(status), "): ", body], "")
@@ -444,7 +444,7 @@ fn oci_attachments_disagreement(rows: std.types.List<extdeps.languages.json.emit
   }
 }
 
-fn oci_ensure_instance(planned: product.supplier.oracle_oci.OciPlannedInstance, compartment: std.types.NonEmptyStr, subnet: std.types.NonEmptyStr, observed: std.types.List<OciObservedInstance>, domains: std.types.List<String>) -> OciInstanceOutcome uses net: Network {
+fn oci_ensure_instance(planned: product.supplier.oracle_oci.OciPlannedInstance, compartment: std.types.NonEmptyStr, subnet: std.types.NonEmptyStr, observed: std.types.List<OciObservedInstance>, domains: std.types.List<String>) -> OciInstanceOutcome uses net: std.resources.Network {
   let name = planned.name as String
   match oci_instance_decision(planned: planned, observed: observed) {
     InstanceHeld { line } => {
@@ -503,7 +503,7 @@ fn oci_not_launched(line: String) -> std.types.List<OciInstanceOutcome> {
 
 data oci_instance_lock_path: String = "/etc/gunbc/oracle-oci/instance-converge.lock"
 
-fn oci_free_instances(compartment: std.types.NonEmptyStr, subnet: std.types.NonEmptyStr) -> std.types.List<OciInstanceOutcome> uses net: Network {
+fn oci_free_instances(compartment: std.types.NonEmptyStr, subnet: std.types.NonEmptyStr) -> std.types.List<OciInstanceOutcome> uses net: std.resources.Network {
   match oci_now() {
     std.optional.Absent => oci_not_launched(line: "the host clock did not print epoch seconds, so the instance lock cannot be taken")
     std.optional.Present { value: now } => {
@@ -527,7 +527,7 @@ fn oci_free_instances(compartment: std.types.NonEmptyStr, subnet: std.types.NonE
   }
 }
 
-fn oci_free_instances_locked(compartment: std.types.NonEmptyStr, subnet: std.types.NonEmptyStr) -> std.types.List<OciInstanceOutcome> uses net: Network {
+fn oci_free_instances_locked(compartment: std.types.NonEmptyStr, subnet: std.types.NonEmptyStr) -> std.types.List<OciInstanceOutcome> uses net: std.resources.Network {
   match gunbc.oracle_oci.api.oci_list(operation: "ListInstances", host: gunbc.oracle_oci.api.oci_iaas_host, path_and_query: join(["/20160918/instances?compartmentId=", compartment as String], "") as std.types.NonEmptyStr) {
     gunbc.oracle_oci.api.OciListRefused { cause } => oci_not_launched(line: concat("ListInstances refused: ", cause as String))
     gunbc.oracle_oci.api.OciListInaccessible { status, body } => oci_not_launched(line: join(["ListInstances refused by OCI (", to_string(status), "): ", body], ""))

@@ -15,7 +15,7 @@ fn producer(run: Int, attempt: Int) -> gunbc.host.running_os_receipt.RunningOsRe
 fn observed_reading() -> gunbc.host.running_os.RunningOsReading {
   match gunbc.host.host_boot_id.host_boot_id_of_kernel_text(text: receipt_boot) {
     std.optional.Absent => gunbc.host.running_os.RunningOsUnobserved { cause: "the fixture boot id is not a uuid" }
-    std.optional.Present { value: b } => gunbc.host.running_os.RunningOsObserved { running: gunbc.host.running_os.RunningDeliveredArtifact { digest: receipt_digest as std.types.NonEmptyStr }, observed_host: gunbc.fleet.fleet_host_identity.operator_host_mtcollins1, observed_on: b }
+    std.optional.Present { value: b } => gunbc.host.running_os.RunningOsObserved { running: gunbc.host.running_os.RunningDeliveredArtifact { digest: receipt_digest as std.types.NonEmptyStr }, observed_host: gunbc.fleet.fleet_host_identity.operator_host_4a10df, observed_on: b }
   }
 }
 
@@ -44,7 +44,7 @@ fn written() -> String {
 test fn a_receipt_reads_back_as_the_reading_it_was_written_from() -> Bool {
   match gunbc.host.running_os_receipt.running_os_receipt_reading(text: written(), fetched_from: producer(run: 41000000001, attempt: 1)) {
     gunbc.host.running_os_receipt.RunningOsReceiptAdmitted { reading: gunbc.host.running_os.RunningOsObserved { running: gunbc.host.running_os.RunningDeliveredArtifact { digest: d }, observed_host: h, observed_on: b }, host_key: k } =>
-      (d as String) == receipt_digest && product.host_identity.host_identity_eq(a: h, b: gunbc.fleet.fleet_host_identity.operator_host_mtcollins1) && (b.boot_id as String) == receipt_boot
+      (d as String) == receipt_digest && product.host_identity.host_identity_eq(a: h, b: gunbc.fleet.fleet_host_identity.operator_host_4a10df) && (b.boot_id as String) == receipt_boot
         && (k.boot_id as String) == receipt_boot && k.key_type == "ssh-ed25519" && k.public_key_base64 == receipt_key_b64 && k.sha256_fingerprint == receipt_key_fingerprint
     _ => false
   }
@@ -156,15 +156,15 @@ fn boot_run(id: Int, title_host: String) -> extdeps.github.workflow_runs.Workflo
 }
 
 test fn the_mtcollins1_receipt_source_selects_the_boot_run_dispatched_on_srv1() -> Bool {
-  (match gunbc.host.running_os_receipt_observed.running_os_receipt_producer_select(source: gunbc.machine_intake.mtcollins1_boot_receipts.mtcollins1_running_os_receipt_source, runs: [boot_run(id: 41000000001, title_host: gunbc.fleet.fleet_host_identity.operator_host_srv1 as String)]) {
+  (match gunbc.host.running_os_receipt_observed.running_os_receipt_producer_select(source: gunbc.machine_intake.mtcollins1_boot_receipts.mtcollins1_running_os_receipt_source, runs: [boot_run(id: 41000000001, title_host: gunbc.fleet.fleet_host_identity.operator_host_dc8318 as String)]) {
     gunbc.fleet.fleet_converge_producer_run.ProducerRunSelected { run: _, attempt: _, created_at: _ } => true
     gunbc.fleet.fleet_converge_producer_run.ProducerRunNone { cause: _ } => false
   })
-    && (match gunbc.host.running_os_receipt_observed.running_os_receipt_producer_select(source: gunbc.machine_intake.mtcollins1_boot_receipts.mtcollins1_running_os_receipt_source, runs: [boot_run(id: 41000000002, title_host: gunbc.fleet.fleet_host_identity.operator_host_mtcollins1 as String)]) {
+    && (match gunbc.host.running_os_receipt_observed.running_os_receipt_producer_select(source: gunbc.machine_intake.mtcollins1_boot_receipts.mtcollins1_running_os_receipt_source, runs: [boot_run(id: 41000000002, title_host: gunbc.fleet.fleet_host_identity.operator_host_4a10df as String)]) {
       gunbc.fleet.fleet_converge_producer_run.ProducerRunNone { cause: _ } => true
       gunbc.fleet.fleet_converge_producer_run.ProducerRunSelected { run: _, attempt: _, created_at: _ } => false
     })
-    && product.host_identity.host_identity_eq(a: gunbc.machine_intake.mtcollins1_boot_receipts.mtcollins1_running_os_receipt_source.host, b: gunbc.fleet.fleet_host_identity.operator_host_mtcollins1)
+    && product.host_identity.host_identity_eq(a: gunbc.machine_intake.mtcollins1_boot_receipts.mtcollins1_running_os_receipt_source.host, b: gunbc.fleet.fleet_host_identity.operator_host_4a10df)
 }
 
 test fn the_receipt_round_trips_the_per_boot_pin() -> Bool {

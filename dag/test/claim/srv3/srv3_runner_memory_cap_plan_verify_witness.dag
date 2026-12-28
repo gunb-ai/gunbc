@@ -31,11 +31,11 @@ fn srv3_memory_cap_drifted_read() -> gunbc.runner.runner_unit_live_read.RunnerUn
 }
 
 test fn witness_plan_emit_claims_nothing_on_face() -> Bool {
-  gunbc.host.host_runner_memory_cap_plan_emit.runner_memory_cap_plan_emit_claims_nothing(host: gunbc.fleet.fleet_host_identity.operator_host_srv3)
+  gunbc.host.host_runner_memory_cap_plan_emit.runner_memory_cap_plan_emit_claims_nothing(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a)
 }
 
 test fn witness_plan_emit_includes_three_memory_cap_knobs() -> Bool {
-  let sheet = gunbc.host.host_runner_memory_cap_plan_emit.expected_runner_memory_cap_apply_sheet(host: gunbc.fleet.fleet_host_identity.operator_host_srv3)
+  let sheet = gunbc.host.host_runner_memory_cap_plan_emit.expected_runner_memory_cap_apply_sheet(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a)
   std.algebra.string_contains(s: sheet, pattern: "per_slot_memory_max_bytes")
     && std.algebra.string_contains(s: sheet, pattern: "per_slot_memory_high_bytes")
     && std.algebra.string_contains(s: sheet, pattern: "per_slot_memory_swap_max_bytes")
@@ -45,7 +45,7 @@ test fn witness_plan_emit_includes_three_memory_cap_knobs() -> Bool {
 }
 
 test fn witness_plan_emit_grounds_byte_values_on_authority() -> Bool {
-  let sheet = gunbc.host.host_runner_memory_cap_plan_emit.expected_runner_memory_cap_apply_sheet(host: gunbc.fleet.fleet_host_identity.operator_host_srv3)
+  let sheet = gunbc.host.host_runner_memory_cap_plan_emit.expected_runner_memory_cap_apply_sheet(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a)
   let desired = gunbc.runner.runner_slot_desired.gunbc_runner_slot_desired()
   std.algebra.string_contains(s: sheet, pattern: to_string(std.measure.byte_size_count(b: desired.memory_max)))
     && std.algebra.string_contains(s: sheet, pattern: to_string(std.measure.byte_size_count(b: desired.memory_high)))
@@ -54,7 +54,7 @@ test fn witness_plan_emit_grounds_byte_values_on_authority() -> Bool {
 
 test fn witness_verify_receipt_converged_when_live_matches_policy() -> Bool {
   match gunbc.host.host_runner_memory_cap_verify.runner_memory_cap_verify_receipt_from_read(
-    host: gunbc.fleet.fleet_host_identity.operator_host_srv3,
+    host: gunbc.fleet.fleet_host_identity.operator_host_74c35a,
     read: srv3_memory_cap_converged_read(),
   ) {
     std.optional.Present { value: receipt } =>
@@ -68,7 +68,7 @@ test fn witness_verify_receipt_converged_when_live_matches_policy() -> Bool {
 
 test fn witness_verify_receipt_counts_drifted_red_control() -> Bool {
   match gunbc.host.host_runner_memory_cap_verify.runner_memory_cap_verify_receipt_from_read(
-    host: gunbc.fleet.fleet_host_identity.operator_host_srv3,
+    host: gunbc.fleet.fleet_host_identity.operator_host_74c35a,
     read: srv3_memory_cap_drifted_read(),
   ) {
     std.optional.Present { value: receipt } =>
@@ -85,7 +85,7 @@ test fn witness_converge_cli_verify_routes_srv3() -> Bool {
 
 test fn witness_converge_cli_verify_output_projects_receipt() -> Bool {
   match gunbc.host.host_runner_memory_cap_verify.runner_memory_cap_verify_receipt_from_read(
-    host: gunbc.fleet.fleet_host_identity.operator_host_srv3,
+    host: gunbc.fleet.fleet_host_identity.operator_host_74c35a,
     read: srv3_memory_cap_converged_read(),
   ) {
     std.optional.Present { value: receipt } =>
@@ -99,10 +99,10 @@ test fn witness_converge_cli_verify_output_projects_receipt() -> Bool {
 }
 
 test fn witness_verify_absent_live_read_refuses_not_widens() -> Bool {
-  match gunbc.host.host_runner_memory_cap_verify.runner_memory_cap_verify_result_from_live_read(host: gunbc.fleet.fleet_host_identity.operator_host_srv3, read: none) {
+  match gunbc.host.host_runner_memory_cap_verify.runner_memory_cap_verify_result_from_live_read(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, read: none) {
     gunbc.host.host_runner_memory_cap_verify.RunnerMemoryCapVerifyObserved { receipt: _ } => false
     gunbc.host.host_runner_memory_cap_verify.RunnerMemoryCapVerifyRefused { host: h, reason: why } =>
-      h == gunbc.fleet.fleet_host_identity.operator_host_srv3
+      h == gunbc.fleet.fleet_host_identity.operator_host_74c35a
         && std.algebra.string_contains(s: why, pattern: "live typed read absent")
         && std.algebra.string_contains(s: why, pattern: "fail-closed")
   }
@@ -110,7 +110,7 @@ test fn witness_verify_absent_live_read_refuses_not_widens() -> Bool {
 
 test fn witness_verify_present_live_read_observes() -> Bool {
   match gunbc.host.host_runner_memory_cap_verify.runner_memory_cap_verify_result_from_live_read(
-    host: gunbc.fleet.fleet_host_identity.operator_host_srv3,
+    host: gunbc.fleet.fleet_host_identity.operator_host_74c35a,
     read: (std.optional.Present { value: srv3_memory_cap_converged_read() }),
   ) {
     gunbc.host.host_runner_memory_cap_verify.RunnerMemoryCapVerifyObserved { receipt: receipt } =>
@@ -132,7 +132,7 @@ test fn witness_verify_swap_only_drift_32_gib_is_not_converged() -> Bool {
       probed_at: "2026-10-14",
     }
   )
-  match gunbc.host.host_runner_memory_cap_verify.runner_memory_cap_verify_receipt_from_read(host: gunbc.fleet.fleet_host_identity.operator_host_srv3, read: read) {
+  match gunbc.host.host_runner_memory_cap_verify.runner_memory_cap_verify_receipt_from_read(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, read: read) {
     std.optional.Present { value: receipt } =>
       !gunbc.host.host_runner_memory_cap_verify.runner_memory_cap_verify_receipt_converged(receipt: receipt)
         && receipt.tally.drifted == 1
@@ -171,7 +171,7 @@ fn srv3_memory_cap_swap_drift_read_unit(unit: std.types.NonEmptyStr) -> gunbc.ru
 
 test fn witness_verify_nonsampled_slot_drift_is_not_host_converged() -> Bool {
   match gunbc.host.host_runner_memory_cap_verify.runner_memory_cap_verify_result_from_unit_reads(
-    host: gunbc.fleet.fleet_host_identity.operator_host_srv3,
+    host: gunbc.fleet.fleet_host_identity.operator_host_74c35a,
     reads: (std.optional.Present {
       value: [
         srv3_memory_cap_converged_read_unit(unit: "actions-runner@srv3-01.service"),
@@ -190,7 +190,7 @@ test fn witness_verify_nonsampled_slot_drift_is_not_host_converged() -> Bool {
 
 test fn witness_verify_every_enumerated_slot_converged_is_host_converged() -> Bool {
   match gunbc.host.host_runner_memory_cap_verify.runner_memory_cap_verify_result_from_unit_reads(
-    host: gunbc.fleet.fleet_host_identity.operator_host_srv3,
+    host: gunbc.fleet.fleet_host_identity.operator_host_74c35a,
     reads: (std.optional.Present {
       value: [
         srv3_memory_cap_converged_read_unit(unit: "actions-runner@srv3-01.service"),
@@ -208,10 +208,10 @@ test fn witness_verify_every_enumerated_slot_converged_is_host_converged() -> Bo
 }
 
 test fn witness_verify_absent_unit_enumeration_refuses_not_widens() -> Bool {
-  match gunbc.host.host_runner_memory_cap_verify.runner_memory_cap_verify_result_from_unit_reads(host: gunbc.fleet.fleet_host_identity.operator_host_srv3, reads: std.optional.Absent) {
+  match gunbc.host.host_runner_memory_cap_verify.runner_memory_cap_verify_result_from_unit_reads(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, reads: std.optional.Absent) {
     gunbc.host.host_runner_memory_cap_verify.RunnerMemoryCapVerifyObserved { receipt: _ } => false
     gunbc.host.host_runner_memory_cap_verify.RunnerMemoryCapVerifyRefused { host: h, reason: why } =>
-      h == gunbc.fleet.fleet_host_identity.operator_host_srv3
+      h == gunbc.fleet.fleet_host_identity.operator_host_74c35a
         && std.algebra.string_contains(s: why, pattern: "enumeration")
         && std.algebra.string_contains(s: why, pattern: "fail-closed")
   }

@@ -15,7 +15,7 @@ fn verdict_attribution_is_honest(r: gunbc.fleet.gpu_interconnect_observation.Gpu
 }
 
 test fn srv1_pair_reads_as_no_peer_access_over_two_host_bridges() -> Bool {
-  gunbc.fleet.gpu_interconnect_observation.gpu_pair_peer_access_is_absent(host: gunbc.fleet.fleet_host_identity.operator_host_srv1, left_board: gunbc.fleet.fleet_asset_identity.gpu_board_04, right_board: gunbc.fleet.fleet_asset_identity.gpu_board_01)
+  gunbc.fleet.gpu_interconnect_observation.gpu_pair_peer_access_is_absent(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, left_board: gunbc.fleet.fleet_asset_identity.gpu_board_04, right_board: gunbc.fleet.fleet_asset_identity.gpu_board_01)
     && gunbc.fleet.gpu_interconnect_observation.srv1_gpu_pair_topology_readings.length() == 1
     && gunbc.fleet.gpu_interconnect_observation.srv1_gpu_pair_topology_readings.all(t =>
       (t.link_code as String) == "NODE" && t.separate_host_bridges
@@ -46,16 +46,16 @@ test fn srv1_pair_reads_as_no_peer_access_over_two_host_bridges() -> Bool {
 }
 
 test fn absence_requires_a_refusal_in_every_direction() -> Bool {
-  !gunbc.fleet.gpu_interconnect_observation.gpu_pair_peer_access_is_absent(host: gunbc.fleet.fleet_host_identity.operator_host_srv1, left_board: gunbc.fleet.fleet_asset_identity.gpu_board_04, right_board: gunbc.fleet.fleet_asset_identity.gpu_board_05)
-    && !gunbc.fleet.gpu_interconnect_observation.gpu_pair_peer_access_is_absent(host: gunbc.fleet.fleet_host_identity.operator_host_srv1, left_board: gunbc.fleet.fleet_asset_identity.gpu_board_05, right_board: gunbc.fleet.fleet_asset_identity.gpu_board_01)
+  !gunbc.fleet.gpu_interconnect_observation.gpu_pair_peer_access_is_absent(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, left_board: gunbc.fleet.fleet_asset_identity.gpu_board_04, right_board: gunbc.fleet.fleet_asset_identity.gpu_board_05)
+    && !gunbc.fleet.gpu_interconnect_observation.gpu_pair_peer_access_is_absent(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, left_board: gunbc.fleet.fleet_asset_identity.gpu_board_05, right_board: gunbc.fleet.fleet_asset_identity.gpu_board_01)
     && gunbc.fleet.gpu_interconnect_observation.peer_access_is_absent(r: gunbc.fleet.gpu_interconnect_observation.GpuPeerAccessReading {
-      host: gunbc.fleet.fleet_host_identity.operator_host_srv1, from_board: gunbc.fleet.fleet_asset_identity.gpu_board_04, to_board: gunbc.fleet.fleet_asset_identity.gpu_board_01,
+      host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, from_board: gunbc.fleet.fleet_asset_identity.gpu_board_04, to_board: gunbc.fleet.fleet_asset_identity.gpu_board_01,
       instrument: "fixture" as std.types.NonEmptyStr,
       verdict: gunbc.fleet.gpu_interconnect_observation.PeerToPeerRefusedByChipset { token: "CNS" as std.types.NonEmptyStr },
       warrant: gunbc.fleet.gpu_interconnect_observation.ReadByThisSession { read_on: "fixture" as std.types.NonEmptyStr, instrument: "fixture" as std.types.NonEmptyStr },
     })
     && !gunbc.fleet.gpu_interconnect_observation.peer_access_is_absent(r: gunbc.fleet.gpu_interconnect_observation.GpuPeerAccessReading {
-      host: gunbc.fleet.fleet_host_identity.operator_host_srv1, from_board: gunbc.fleet.fleet_asset_identity.gpu_board_04, to_board: gunbc.fleet.fleet_asset_identity.gpu_board_01,
+      host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, from_board: gunbc.fleet.fleet_asset_identity.gpu_board_04, to_board: gunbc.fleet.fleet_asset_identity.gpu_board_01,
       instrument: "fixture" as std.types.NonEmptyStr,
       verdict: gunbc.fleet.gpu_interconnect_observation.PeerToPeerPossible { token: "OK" as std.types.NonEmptyStr },
       warrant: gunbc.fleet.gpu_interconnect_observation.ReadByThisSession { read_on: "fixture" as std.types.NonEmptyStr, instrument: "fixture" as std.types.NonEmptyStr },
@@ -127,8 +127,8 @@ fn bus_bw_of(c: gunbc.fleet.gpu_interconnect_observation.CollectiveTransportRead
 test fn the_collective_sweep_is_first_hand_and_the_two_arms_differ() -> Bool {
   let default_arm = arm_rows(arm: gunbc.fleet.gpu_interconnect_observation.srv1_nccl_arm_default)
   let disabled_arm = arm_rows(arm: gunbc.fleet.gpu_interconnect_observation.srv1_nccl_arm_p2p_disabled)
-  gunbc.fleet.gpu_interconnect_observation.gpu_pair_interconnect_readings_complete(host: gunbc.fleet.fleet_host_identity.operator_host_srv1, left_board: gunbc.fleet.fleet_asset_identity.gpu_board_04, right_board: gunbc.fleet.fleet_asset_identity.gpu_board_01)
-    && !gunbc.fleet.gpu_interconnect_observation.gpu_pair_interconnect_readings_complete(host: gunbc.fleet.fleet_host_identity.operator_host_srv1, left_board: gunbc.fleet.fleet_asset_identity.gpu_board_04, right_board: gunbc.fleet.fleet_asset_identity.gpu_board_05)
+  gunbc.fleet.gpu_interconnect_observation.gpu_pair_interconnect_readings_complete(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, left_board: gunbc.fleet.fleet_asset_identity.gpu_board_04, right_board: gunbc.fleet.fleet_asset_identity.gpu_board_01)
+    && !gunbc.fleet.gpu_interconnect_observation.gpu_pair_interconnect_readings_complete(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, left_board: gunbc.fleet.fleet_asset_identity.gpu_board_04, right_board: gunbc.fleet.fleet_asset_identity.gpu_board_05)
     && gunbc.fleet.gpu_interconnect_observation.srv1_collective_transport_readings.length() == 8
     && default_arm.length() == 4
     && disabled_arm.length() == 4
@@ -143,7 +143,7 @@ test fn the_collective_sweep_is_first_hand_and_the_two_arms_differ() -> Bool {
     && !disabled_arm.any(c => std.measure.bandwidth_count(b: bus_bw_of(c: c)) >= 10000000000)
     && any(gunbc.fleet.gpu_interconnect_observation.srv1_collective_read_executed_2026_11_09.containers_removed, c => std.algebra.string_contains(s: c as String, pattern: "lil-flash-next"))
     && gunbc.fleet.gpu_interconnect_observation.srv1_collective_transport_readings_unloaded_2026_11_09.all(r =>
-      r.instrument_sha256 == gunbc.fleet.gpu_interconnect_observation.srv1_collective_read_executed_2026_11_09.instrument_sha256 && r.host == gunbc.fleet.fleet_host_identity.operator_host_srv1)
+      r.instrument_sha256 == gunbc.fleet.gpu_interconnect_observation.srv1_collective_read_executed_2026_11_09.instrument_sha256 && r.host == gunbc.fleet.fleet_host_identity.operator_host_dc8318)
     && gunbc.fleet.gpu_interconnect_observation.srv1_collective_transport_readings_unloaded_2026_11_09.length() == 8
 }
 
@@ -335,7 +335,7 @@ test fn the_record_spans_are_computed_from_its_instants() -> Bool {
 }
 
 test fn the_causal_sentences_stay_explanations() -> Bool {
-  let srv1_explanations = gunbc.fleet.gpu_interconnect_observation.interconnect_explanations_on(host: gunbc.fleet.fleet_host_identity.operator_host_srv1)
+  let srv1_explanations = gunbc.fleet.gpu_interconnect_observation.interconnect_explanations_on(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318)
   gunbc.fleet.gpu_interconnect_observation.srv1_interconnect_explanations.length() == 3
     && srv1_explanations.filter(e => match e.standing { gunbc.fleet.gpu_interconnect_observation.Bet { claim: _, would_be_settled_by: _ } => true gunbc.fleet.gpu_interconnect_observation.Hypothesis { claim: _, would_be_settled_by: _ } => false }).length() == 1
     && srv1_explanations.filter(e => match e.standing { gunbc.fleet.gpu_interconnect_observation.Hypothesis { claim: _, would_be_settled_by: _ } => true gunbc.fleet.gpu_interconnect_observation.Bet { claim: _, would_be_settled_by: _ } => false }).length() == 2

@@ -123,7 +123,7 @@ fn emit_simple_string_interp(parts: List<v1.std.core.StringPart>, target: v1.com
       let fmt_parts = parts |> map(p => match p {
         v1.std.core.Text { value: v } =>
           let base = v1.compiler.emit_core_support.escape_string_literal_body(s: v)
-          let escaped = if has_interpolations { apply_escape_pairs(s: base, pairs: interp.escape_pairs) } else { base }
+          let escaped = if has_interpolations { extdeps.languages.string_literal.apply_string_escape_pairs(s: base, pairs: interp.escape_pairs) } else { base }
           InterpPart { format_segment: escaped, arg_expr: "" }
         v1.std.core.Interpolation { expr: e } =>
           InterpPart { format_segment: ph, arg_expr: emit_simple_expr(expr: e, target: target, source_indices: source_indices) }
@@ -142,7 +142,7 @@ fn emit_simple_string_interp(parts: List<v1.std.core.StringPart>, target: v1.com
       let segments = parts |> map(p => match p {
         v1.std.core.Text { value: v } =>
           let base = v1.compiler.emit_core_support.escape_string_literal_body(s: v)
-          if has_interpolations { apply_escape_pairs(s: base, pairs: interp.escape_pairs) } else { base }
+          if has_interpolations { extdeps.languages.string_literal.apply_string_escape_pairs(s: base, pairs: interp.escape_pairs) } else { base }
         v1.std.core.Interpolation { expr: e } =>
           concat("{", emit_simple_expr(expr: e, target: target, source_indices: source_indices), "}")
       })
@@ -390,14 +390,7 @@ fn emit_data_value_json(value: v1.std.core.Node, source_indices: Map<String, v1.
                 Present { value: spelling } => match spelling {
                   v1.compiler.infer_emit_info.DataVariantSpellingRefused { reason: r } => Refused { reason: r }
                   v1.compiler.infer_emit_info.DataVariantUntagged =>
-                    if (value.children |> count) == 0 {
-                      Emitted { json: "null" }
-                    } else {
-                      match emit_data_fields_json(value: value, source_indices: source_indices, variant_wire: variant_wire) {
-                        FragmentsRefused { reason: r } => Refused { reason: r }
-                        FragmentsAccumulated { pieces: ps } => Emitted { json: concat("{", ps |> join(separator: ", "), "}") }
-                      }
-                    }
+                    Refused { reason: concat("a data row holds ", key, " in its untagged wire form, which does not say which arm it is; build the value in a function") }
                   v1.compiler.infer_emit_info.DataVariantBareString { tag: t } =>
                     if (value.children |> count) == 0 {
                       Emitted { json: concat("\"", v1.compiler.emit_core_support.escape_json_string(s: t), "\"") }
@@ -471,26 +464,7 @@ fn test_file_path(module_name: String, target: v1.compiler.artifact.RenderTarget
 }
 
 fn escape_rust_interp_text(s: String) -> String {
-  let escaped = v1.compiler.emit_core_support.escape_string_literal_body(s: s)
-    |> split(delimiter: "{") |> join(separator: "{{")
-  escaped
-    |> split(delimiter: "}") |> join(separator: "}}")
-}
-
-fn escape_go_interp_text(s: String) -> String {
-  v1.compiler.emit_core_support.escape_string_literal_body(s: s)
-    |> split(delimiter: "%") |> join(separator: "%%")
-}
-
-fn escape_python_interp_text(s: String) -> String {
-  let escaped = v1.compiler.emit_core_support.escape_string_literal_body(s: s)
-    |> split(delimiter: "{") |> join(separator: "{{")
-  escaped
-    |> split(delimiter: "}") |> join(separator: "}}")
-}
-
-fn apply_escape_pairs(s: String, pairs: List<v1.compiler.languages.EscapePair>) -> String {
-  pairs |> fold(init: s, f: (acc, pair) => acc |> split(delimiter: pair.from) |> join(separator: pair.to))
+  extdeps.languages.string_literal.escape_cooked_interp_string_literal_body(s: s, pairs: extdeps.languages.rust.string_literal.rust_string_interp_escape_pairs)
 }
 
 fn emit_string_literal(s: String, suffix: String) -> String {
@@ -2581,18 +2555,19 @@ fn target_realizes_rest_result(target: v1.compiler.artifact.RenderTarget) -> Boo
 }
 
 fn rest_result_not_realized_fact(target: v1.compiler.artifact.RenderTarget) -> String {
-  concat("the ", render_target_name(target: target), " target has no realization of extdeps.transports.rest RestResult: a rest operation's answered and refused arms are lowered only by the rust renderer")
+  concat("the ", render_target_name(target: target), concat(" target has no realization of ", concat(v1.compiler.infer.rest_result_carrier_qualified_name(), ": a rest operation's answered and refused arms are lowered only by the rust renderer")))
 }
 
 fn rest_result_module_in_closure(typed: v1.compiler.infer_items.ResolvedGraph) -> Bool {
-  typed.modules |> any(tm => v1.compiler.infer_env.authored_name(env: tm.type_env, node: tm.module) == "extdeps.transports.rest")
+  let home = v1.compiler.infer.rest_result_carrier_declaration.module_path as String
+  typed.modules |> any(tm => v1.compiler.infer_env.authored_name(env: tm.type_env, node: tm.module) == home && tm.items |> any(item => v1.compiler.infer.rest_result_carrier_declaration_is_valid(decl: item, env: tm.type_env)))
 }
 
 fn rest_emission_refusal_fact(target: v1.compiler.artifact.RenderTarget, result_module_in_closure: Bool) -> String? {
   if !target_realizes_rest_result(target: target) {
     Present { value: rest_result_not_realized_fact(target: target) }
   } else if !result_module_in_closure {
-    Present { value: "extdeps.transports.rest is not in the emitted closure, so the operation's RestResult has no emitted declaration: import RestResult from extdeps.transports.rest in the module that declares this service" }
+    Present { value: concat(v1.compiler.infer.rest_result_carrier_qualified_name(), " is not in the emitted closure, so the operation's result carrier has no emitted declaration: the module that declares this service must reach the carrier's module") }
   } else {
     none
   }
@@ -3305,7 +3280,7 @@ fn emit_typed_string_interp_unified(parts: List<v1.std.core.StringPart>, target:
       let fmt_parts = parts |> map(p => match p {
         v1.std.core.Text { value: v } =>
           let base = v1.compiler.emit_core_support.escape_string_literal_body(s: v)
-          let escaped = if has_interpolations { apply_escape_pairs(s: base, pairs: interp.escape_pairs) } else { base }
+          let escaped = if has_interpolations { extdeps.languages.string_literal.apply_string_escape_pairs(s: base, pairs: interp.escape_pairs) } else { base }
           InterpPart { format_segment: escaped, arg_expr: "" }
         v1.std.core.Interpolation { expr: e } =>
           InterpPart { format_segment: ph, arg_expr: recurse(e) }
@@ -3322,7 +3297,7 @@ fn emit_typed_string_interp_unified(parts: List<v1.std.core.StringPart>, target:
       let segments = parts |> map(p => match p {
         v1.std.core.Text { value: v } =>
           let base = v1.compiler.emit_core_support.escape_string_literal_body(s: v)
-          if has_interpolations { apply_escape_pairs(s: base, pairs: interp.escape_pairs) } else { base }
+          if has_interpolations { extdeps.languages.string_literal.apply_string_escape_pairs(s: base, pairs: interp.escape_pairs) } else { base }
         v1.std.core.Interpolation { expr: e } =>
           concat("{", recurse(e), "}")
       })

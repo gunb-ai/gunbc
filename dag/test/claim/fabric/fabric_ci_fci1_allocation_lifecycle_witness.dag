@@ -105,7 +105,7 @@ fn fci1_projection_names_its_own_absence(subject: gunbc.instruments.fabric_contr
 test fn witness_fci1_subject_follows_the_roster_and_not_the_old_literal() -> Bool {
   let srv4_nine = gunbc.build_cache.build_cache_instance.RunnerSlotIdentity { host: "srv4", slot_index: 9 }
   let srv1_thirteen = gunbc.build_cache.build_cache_instance.RunnerSlotIdentity { host: "srv1", slot_index: 13 }
-  match gunbc.instruments.fabric_control_plane_live_probe.cp_probe_subject_from(roster: [srv4_nine], served_host: gunbc.fleet.fleet_host_identity.operator_host_srv4) {
+  match gunbc.instruments.fabric_control_plane_live_probe.cp_probe_subject_from(roster: [srv4_nine], served_host: gunbc.fleet.fleet_host_identity.operator_host_ab7230) {
     gunbc.instruments.fabric_control_plane_live_probe.CpProbeSubjectSelected { slot } => gunbc.build_cache.build_cache_instance.runner_slot_identity_equal(a: slot, b: srv4_nine)
     _ => false
   }
@@ -197,7 +197,7 @@ test fn witness_fci1_no_subject_is_admitted_by_nothing_grants_no_generation() ->
 test fn witness_fci1_no_subject_wire_never_decodes_as_a_cell_state() -> Bool {
   let why = "no fabric execution slot is committed"
   let wire = gunbc.instruments.fabric_control_plane_live_probe.fci1_allocation_prestate_wire(prestate: gunbc.fabric.fabric_required_build_cell.AllocationSlotNoSubject { why: why })
-  wire == join(["no-subject\n", why], "") as NonEmptyStr
+  wire == join(["no-subject\n", why], "") as std.types.NonEmptyStr
     && match gunbc.instruments.fabric_control_plane_live_probe.fci1_decode_allocation_prestate(wire: wire as String) {
       gunbc.fabric.fabric_required_build_cell.AllocationSlotUnreadable { path: _ } => true
       _ => false

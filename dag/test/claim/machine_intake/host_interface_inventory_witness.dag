@@ -2,7 +2,7 @@ module test.claim.machine_intake.host_interface_inventory_witness
 
 
 test fn every_row_address_is_the_observation_s_own() -> Bool {
-  let rows = gunbc.machine_intake.host_interface_inventory.host_interface_rows(host: gunbc.fleet.fleet_host_identity.operator_host_mtcollins1)
+  let rows = gunbc.machine_intake.host_interface_inventory.host_interface_rows(host: gunbc.fleet.fleet_host_identity.operator_host_4a10df)
   match std.list.first_where(xs: rows, keep: row => row.lan.binding.function == (gunbc.machine_intake.ethernet.FunctionObserved { function: gunbc.machine_intake.ethernet.BmcDedicated })) {
     std.optional.Absent => false
     std.optional.Present { value: dedicated } =>
@@ -14,7 +14,7 @@ test fn every_row_address_is_the_observation_s_own() -> Bool {
           std.optional.Absent => false
           std.optional.Present { value: second } => extdeps.network.mac.mac_addresses_are_equal(left: gunbc.machine_intake.ethernet.lan_configured_address(lan: second.lan), right: gunbc.machine_intake.ethernet.lan_configured_address(lan: gunbc.machine_intake.mtcollins1_platform_observation.mtcollins1_second_bmc_lan))
         }
-        && match gunbc.machine_intake.host_interface_inventory.host_operating_system_interface(host: gunbc.fleet.fleet_host_identity.operator_host_mtcollins1) {
+        && match gunbc.machine_intake.host_interface_inventory.host_operating_system_interface(host: gunbc.fleet.fleet_host_identity.operator_host_4a10df) {
           gunbc.machine_intake.host_interface_inventory.FunctionInterfaceUnread { gap: _ } => false
           gunbc.machine_intake.host_interface_inventory.FunctionInterfaceRead { lan: host_os } => extdeps.network.mac.mac_addresses_are_equal(left: gunbc.machine_intake.ethernet.lan_configured_address(lan: host_os), right: gunbc.machine_intake.ethernet.lan_configured_address(lan: gunbc.machine_intake.mtcollins1_platform_observation.mtcollins1_host_nic_interface))
         }
@@ -22,11 +22,11 @@ test fn every_row_address_is_the_observation_s_own() -> Bool {
 }
 
 test fn srv1_rows_come_from_the_primary_network_receipt() -> Bool {
-  match gunbc.machine_intake.host_interface_inventory.host_operating_system_interface(host: gunbc.fleet.fleet_host_identity.operator_host_srv1) {
+  match gunbc.machine_intake.host_interface_inventory.host_operating_system_interface(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318) {
     gunbc.machine_intake.host_interface_inventory.FunctionInterfaceUnread { gap: _ } => false
     gunbc.machine_intake.host_interface_inventory.FunctionInterfaceRead { lan: host_os } =>
       extdeps.network.mac.mac_addresses_are_equal(left: gunbc.machine_intake.ethernet.lan_configured_address(lan: host_os), right: gunbc.host.host_primary_network_observed.srv1_i210_mac)
-        && match std.list.first_where(xs: gunbc.machine_intake.host_interface_inventory.host_interface_rows(host: gunbc.fleet.fleet_host_identity.operator_host_srv1), keep: row => row.lan.binding.function == (gunbc.machine_intake.ethernet.FunctionObserved { function: gunbc.machine_intake.ethernet.BmcHostBus })) {
+        && match std.list.first_where(xs: gunbc.machine_intake.host_interface_inventory.host_interface_rows(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318), keep: row => row.lan.binding.function == (gunbc.machine_intake.ethernet.FunctionObserved { function: gunbc.machine_intake.ethernet.BmcHostBus })) {
           std.optional.Absent => false
           std.optional.Present { value: shared } => extdeps.network.mac.mac_addresses_are_equal(left: gunbc.machine_intake.ethernet.lan_configured_address(lan: shared.lan), right: gunbc.host.host_primary_network_observed.srv1_bmc_usb_nic_mac)
         }
@@ -35,7 +35,7 @@ test fn srv1_rows_come_from_the_primary_network_receipt() -> Bool {
 
 test fn mtjade1_controller_address_is_a_reading_not_a_placeholder() -> Bool {
   gunbc.machine_intake.mtjade1_factory_network.mtjade1_bmc_link_is_read()
-    && match gunbc.machine_intake.host_interface_inventory.host_controller_dedicated_interface(host: gunbc.fleet.fleet_host_identity.operator_host_mtjade1) {
+    && match gunbc.machine_intake.host_interface_inventory.host_controller_dedicated_interface(host: gunbc.fleet.fleet_host_identity.operator_host_61f0b4) {
       gunbc.machine_intake.host_interface_inventory.FunctionInterfaceUnread { gap: _ } => false
       gunbc.machine_intake.host_interface_inventory.FunctionInterfaceRead { lan: dedicated } => extdeps.network.mac.mac_addresses_are_equal(left: gunbc.machine_intake.ethernet.lan_configured_address(lan: dedicated), right: gunbc.machine_intake.mtjade1_factory_network.mtjade1_bmc_link_mac())
     }
@@ -46,14 +46,14 @@ test fn no_address_is_claimed_twice() -> Bool {
 }
 
 test fn a_missing_host_interface_is_reported_and_not_filled_in() -> Bool {
-  match gunbc.machine_intake.host_interface_inventory.host_operating_system_interface(host: gunbc.fleet.fleet_host_identity.operator_host_mtjade1) {
+  match gunbc.machine_intake.host_interface_inventory.host_operating_system_interface(host: gunbc.fleet.fleet_host_identity.operator_host_61f0b4) {
     gunbc.machine_intake.host_interface_inventory.FunctionInterfaceRead { lan: _ } => false
     gunbc.machine_intake.host_interface_inventory.FunctionInterfaceUnread { gap: gap } => match gap {
       gunbc.machine_intake.host_interface_inventory.FunctionUnread { host: h, function: f, consulted: consulted, statement: _ } =>
-        product.host_identity.host_identity_eq(a: h, b: gunbc.fleet.fleet_host_identity.operator_host_mtjade1) && f == gunbc.machine_intake.ethernet.HostData && std.algebra.non_empty(xs: consulted)
-          && match gunbc.machine_intake.host_interface_inventory.host_controller_dedicated_interface(host: gunbc.fleet.fleet_host_identity.operator_host_mtjade1) {
+        product.host_identity.host_identity_eq(a: h, b: gunbc.fleet.fleet_host_identity.operator_host_61f0b4) && f == gunbc.machine_intake.ethernet.HostData && std.algebra.non_empty(xs: consulted)
+          && match gunbc.machine_intake.host_interface_inventory.host_controller_dedicated_interface(host: gunbc.fleet.fleet_host_identity.operator_host_61f0b4) {
             gunbc.machine_intake.host_interface_inventory.FunctionInterfaceUnread { gap: _ } => false
-            gunbc.machine_intake.host_interface_inventory.FunctionInterfaceRead { lan: dedicated } => match gunbc.machine_intake.host_interface_inventory.host_operating_system_interface(host: gunbc.fleet.fleet_host_identity.operator_host_mtcollins1) {
+            gunbc.machine_intake.host_interface_inventory.FunctionInterfaceRead { lan: dedicated } => match gunbc.machine_intake.host_interface_inventory.host_operating_system_interface(host: gunbc.fleet.fleet_host_identity.operator_host_4a10df) {
               gunbc.machine_intake.host_interface_inventory.FunctionInterfaceUnread { gap: _ } => false
               gunbc.machine_intake.host_interface_inventory.FunctionInterfaceRead { lan: some_host_os } => !extdeps.network.mac.mac_addresses_are_equal(left: gunbc.machine_intake.ethernet.lan_configured_address(lan: dedicated), right: gunbc.machine_intake.ethernet.lan_configured_address(lan: some_host_os))
             }

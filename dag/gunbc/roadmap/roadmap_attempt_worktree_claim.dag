@@ -449,11 +449,11 @@ fn worktree_claim_ensure_pass_at(
         outcomes: map(keys, k =>
           match worktree_claim_read(claims: claims, reference: k) {
             WorktreeClaimHeld { claim: c, generation: _ } =>
-              match gunbc.roadmap.roadmap_session_placement.session_reference_ordinal(reference: c.reference, node_id: c.node_id, attempt_key: c.attempt_key) {
+              match gunbc.roadmap.session_unit_naming.session_reference_ordinal(reference: c.reference, node_id: c.node_id, attempt_key: c.attempt_key) {
                 Absent => WorktreeClaimKept { subject: k as String, reason: "the claim's reference is not a unit this attempt's naming can produce; it is kept" }
                 Present { value: ordinal } =>
-                  match gunbc.roadmap.roadmap_session_placement.session_unit_wire(node_id: c.node_id, attempt_key: c.attempt_key, ordinal: ordinal) {
-                    Absent => WorktreeClaimKept { subject: k as String, reason: gunbc.roadmap.roadmap_session_placement.session_unit_unnameable_detail(node_id: c.node_id, attempt_key: c.attempt_key, ordinal: ordinal) }
+                  match gunbc.roadmap.session_unit_naming.session_unit_wire(node_id: c.node_id, attempt_key: c.attempt_key, ordinal: ordinal) {
+                    Absent => WorktreeClaimKept { subject: k as String, reason: gunbc.roadmap.session_unit_naming.session_unit_unnameable_detail(node_id: c.node_id, attempt_key: c.attempt_key, ordinal: ordinal) }
                     Present { value: unit } =>
                       worktree_claim_ensure_one(
                         claims: claims, node_id: c.node_id, attempt_key: c.attempt_key, ordinal: ordinal,

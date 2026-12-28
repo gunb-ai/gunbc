@@ -166,7 +166,7 @@ fn rlm_timer_active() -> gunbc.live_deploy.unit_standing.BeltTimerStanding {
 
 fn rlm_release_binding(revision_hex: String) -> gunbc.live_deploy.release_binding.DeployedReleaseBinding {
   match extdeps.git.object_store.git_object_id_from_untagged_hex(hex: revision_hex) {
-    std.optional.Present { value: oid } => gunbc.live_deploy.release_binding.ReleaseBoundToTree { revision: oid, surface: Fnv1a64Structural { digest: rlm_fixture_surface as Fnv1a64StructuralDigestHex } }
+    std.optional.Present { value: oid } => gunbc.live_deploy.release_binding.ReleaseBoundToTree { revision: oid, surface: Fnv1a64Structural { digest: rlm_fixture_surface as std.content_hash.Fnv1a64StructuralDigestHex } }
     std.optional.Absent => gunbc.live_deploy.release_binding.ReleaseBindingUnobserved { cause: "fixture revision undecodable" }
   }
 }
@@ -609,8 +609,8 @@ test fn witness_routed_surface_mixed_is_incomplete_at_release_binding() -> Bool 
     std.optional.Absent => gunbc.live_deploy.release_binding.ReleaseBindingUnobserved { cause: "fixture revision undecodable" }
     std.optional.Present { value: oid } => gunbc.live_deploy.release_binding.ReleaseSurfaceMixed {
       revision: oid,
-      expected_surface: Fnv1a64Structural { digest: rlm_fixture_surface as Fnv1a64StructuralDigestHex },
-      process_surface: Fnv1a64Structural { digest: "ffffffffffffffff" as Fnv1a64StructuralDigestHex },
+      expected_surface: Fnv1a64Structural { digest: rlm_fixture_surface as std.content_hash.Fnv1a64StructuralDigestHex },
+      process_surface: Fnv1a64Structural { digest: "ffffffffffffffff" as std.content_hash.Fnv1a64StructuralDigestHex },
     }
   }
   incomplete_at(facts: with_release_binding(f: rlm_complete_facts(), b: b), member: "release_binding")

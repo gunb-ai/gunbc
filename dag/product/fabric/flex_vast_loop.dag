@@ -325,7 +325,7 @@ fn mint_flex_create_env(launch: product.fabric.flex_vast_template.FlexRentLaunch
   join([launch.env, " -e POOL_API_KEY=", extdeps.entropy.Urandom.ReadPassword(count: flex_pool_password_length_chars).password], "") as Secret
 }
 
-fn flex_create_perform(api_key: Secret, request: FlexCreateRequest, create_env: Secret) -> product.fabric.flex_vast_shadow.FlexCreateStanding uses net: Network {
+fn flex_create_perform(api_key: Secret, request: FlexCreateRequest, create_env: Secret) -> product.fabric.flex_vast_shadow.FlexCreateStanding uses net: std.resources.Network {
   let sent = extdeps.cloud.vast_ai.vast_ai.Asks.Create(
     api_key: api_key,
     offer_id: request.offer_id,
@@ -537,7 +537,7 @@ fn flex_created_outcome(input: FlexPassInput, request: FlexCreateRequest, intent
   }
 }
 
-fn flex_run_create(input: FlexPassInput, api_key: Secret, request: FlexCreateRequest, intent: FlexCreateIntent) -> FlexPassOutcome uses net: Network {
+fn flex_run_create(input: FlexPassInput, api_key: Secret, request: FlexCreateRequest, intent: FlexCreateIntent) -> FlexPassOutcome uses net: std.resources.Network {
   flex_created_outcome(input: input, request: request, intent: intent, standing: flex_create_perform(api_key: api_key, request: request, create_env: mint_flex_create_env(launch: request.launch)))
 }
 
@@ -615,7 +615,7 @@ fn flex_pass_step(input: FlexPassInput, releasing: FlexReleaseInputs?) -> FlexPa
   }
 }
 
-fn flex_run_pass(input: FlexPassInput, api_key: Secret, releasing: FlexReleaseInputs?) -> FlexPassOutcome uses net: Network {
+fn flex_run_pass(input: FlexPassInput, api_key: Secret, releasing: FlexReleaseInputs?) -> FlexPassOutcome uses net: std.resources.Network {
   match flex_pass_step(input: input, releasing: releasing) {
     FlexPassDone { outcome: outcome } => outcome
     FlexPassCreateDue { request: request, intent: intent } => flex_run_create(input: input, api_key: api_key, request: request, intent: intent)
@@ -639,7 +639,7 @@ fn flex_vast_destroy_target(roster: product.fabric.flex_vast_shadow.FlexInstance
   }
 }
 
-fn flex_vast_destroy_perform(api_key: Secret, roster: product.fabric.flex_vast_shadow.FlexInstancesStanding, ours: product.fabric.flex_market.FlexOwnerLabel, request: gunbc.serving.rented_release.RentedDestroyRequest) -> String uses net: Network {
+fn flex_vast_destroy_perform(api_key: Secret, roster: product.fabric.flex_vast_shadow.FlexInstancesStanding, ours: product.fabric.flex_market.FlexOwnerLabel, request: gunbc.serving.rented_release.RentedDestroyRequest) -> String uses net: std.resources.Network {
   match flex_vast_destroy_target(roster: roster, ours: ours, request: request) {
     std.optional.Absent => "destroy not sent: no instance of ours with that id is in this pass's complete Vast roster"
     std.optional.Present { value: target } =>

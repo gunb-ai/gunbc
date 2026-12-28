@@ -1,6 +1,5 @@
 module gunbc.compute.unit_bounds
 
-
 data compute_kill_mode_property: extdeps.systemd.SystemdUnitProperty = extdeps.systemd.KillModeProperty
 
 type UnitProcessBounds {
@@ -38,23 +37,12 @@ fn worker_root_equivalent_socket_denial_properties() -> std.types.List<extdeps.s
   [extdeps.systemd.systemd_run.NamedUnitSetting { property: extdeps.systemd.InaccessiblePathsProperty, value: join(worker_root_equivalent_socket_paths, separator: " ") as std.types.NonEmptyStr }]
 }
 
-data compute_unit_stop_timeout: std.measure.Second = std.measure.second(count: 90)
-data compute_unit_start_timeout: std.measure.Second = std.measure.second(count: 30)
-
 type ComputeUnitLeaseBound {
   work_deadline: std.types.EpochSecs
   runtime: std.measure.Second
   start_by: std.types.EpochSecs
   start_timeout: std.measure.Second
   stop_timeout: std.measure.Second
-}
-
-fn compute_unit_lease_margin_of(start_timeout: std.measure.Second, stop_timeout: std.measure.Second) -> std.nat.Nat {
-  2 * std.measure.second_count(s: start_timeout) + 2 * std.measure.second_count(s: stop_timeout)
-}
-
-fn compute_unit_lease_margin() -> std.nat.Nat {
-  compute_unit_lease_margin_of(start_timeout: compute_unit_start_timeout, stop_timeout: compute_unit_stop_timeout)
 }
 
 fn compute_unit_lease_bound_with(work_deadline: std.types.EpochSecs, now: std.types.EpochSecs, start_timeout: std.measure.Second, stop_timeout: std.measure.Second) -> ComputeUnitLeaseBound? {
@@ -77,7 +65,7 @@ fn compute_unit_lease_bound_with(work_deadline: std.types.EpochSecs, now: std.ty
 }
 
 fn compute_unit_lease_bound_at(work_deadline: std.types.EpochSecs, now: std.types.EpochSecs) -> ComputeUnitLeaseBound? {
-  compute_unit_lease_bound_with(work_deadline: work_deadline, now: now, start_timeout: compute_unit_start_timeout, stop_timeout: compute_unit_stop_timeout)
+  compute_unit_lease_bound_with(work_deadline: work_deadline, now: now, start_timeout: gunbc.compute.unit_timeouts.compute_unit_start_timeout, stop_timeout: gunbc.compute.unit_timeouts.compute_unit_stop_timeout)
 }
 
 data compute_unit_start_guard_variable: std.types.NonEmptyStr = "GUNBC_SEAT_START_GUARD" as std.types.NonEmptyStr
@@ -598,4 +586,36 @@ fn gunbc_user_work_wait_command(unit: std.types.NonEmptyStr, properties: std.typ
 
 fn compute_kill_mode_value() -> std.types.NonEmptyStr {
   extdeps.systemd.unit_file.systemd_kill_mode_wire(mode: extdeps.systemd.unit_file.KillModeControlGroup) as std.types.NonEmptyStr
+}
+
+type ComputeUnitLeaseReading
+  = ComputeUnitNotLeased
+  | ComputeUnitLeaseLaunchable { bound: ComputeUnitLeaseBound, properties: std.types.List<extdeps.systemd.systemd_run.SystemdRunProperty>, setenv: std.types.List<extdeps.systemd.systemd_run.SystemdSetenvBinding> }
+  | ComputeUnitLeaseSpent { expires_at: std.types.EpochSecs, now: std.types.EpochSecs }
+  | ComputeUnitLeaseUnlaunchable { cause: String }
+
+fn compute_unit_lease_reading_at(expires_at: std.types.EpochSecs, now: std.types.EpochSecs) -> ComputeUnitLeaseReading {
+  match gunbc.compute.compute_seat_term.compute_seat_term_deadline(expires_at: expires_at) {
+    std.optional.Absent => ComputeUnitLeaseSpent { expires_at: expires_at, now: now }
+    std.optional.Present { value: work_deadline } =>
+  match compute_unit_lease_bound_at(work_deadline: work_deadline, now: now) {
+    std.optional.Absent => ComputeUnitLeaseSpent { expires_at: expires_at, now: now }
+    std.optional.Present { value: bound } =>
+      match compute_unit_lease_properties(bound: bound) {
+        ComputeUnitLeasePropertiesRendered { properties, setenv } => ComputeUnitLeaseLaunchable { bound: bound, properties: properties, setenv: setenv }
+        ComputeUnitLeasePropertiesRefused { cause } => ComputeUnitLeaseUnlaunchable { cause: cause }
+      }
+  }
+  }
+}
+
+fn compute_unit_lease_reading(lease_expires_at: std.types.EpochSecs?) -> ComputeUnitLeaseReading {
+  match lease_expires_at {
+    std.optional.Absent => ComputeUnitNotLeased
+    std.optional.Present { value: e } =>
+      match gunbc.fabric.fabric_event_log_host.now_epoch_seconds() {
+        std.optional.Absent => ComputeUnitLeaseUnlaunchable { cause: "the host clock could not be read as epoch seconds, so the unit's lease bound cannot be rendered" }
+        std.optional.Present { value: now } => compute_unit_lease_reading_at(expires_at: e, now: now)
+      }
+  }
 }

@@ -3,7 +3,7 @@ module gunbc.host.per_boot_console_pin
 
 type AnchoredHostRow {
   host: product.host_identity.HostIdentity
-  anchor: gunbc.fleet.fleet_host_key_enrollment.KnownHostKeyRow?
+  anchor: gunbc.fleet.fleet_host_keys.KnownHostKeyRow?
   read_obligation: std.types.NonEmptyStr
   host_key_secret: extdeps.cloud.gcp.secret_ref.SecretRef
   address: extdeps.network.endpoint.SocketAddress
@@ -11,7 +11,7 @@ type AnchoredHostRow {
 
 type PerBootHostPin sole_constructor {
   boot_id: std.types.NonEmptyStr
-  anchor: gunbc.fleet.fleet_host_key_enrollment.KnownHostKeyRow
+  anchor: gunbc.fleet.fleet_host_keys.KnownHostKeyRow
 }
 
 type CheckedHostKey sole_constructor {
@@ -39,13 +39,13 @@ fn checked_host_key(boot_id: std.types.NonEmptyStr, key_type: String, key_b64: S
 fn per_boot_pin_from_checked_key(row: AnchoredHostRow, parsed: CheckedHostKey) -> PerBootHostPin {
   PerBootHostPin {
     boot_id: parsed.boot_id,
-    anchor: gunbc.fleet.fleet_host_key_enrollment.KnownHostKeyRow {
+    anchor: gunbc.fleet.fleet_host_keys.KnownHostKeyRow {
       host: row.host,
       address: row.address,
       key_type: parsed.key_type,
       public_key_base64: parsed.public_key_base64,
       sha256_fingerprint: parsed.sha256_fingerprint,
-      provenance: gunbc.fleet.fleet_host_key_enrollment.ConsolePerBoot {
+      provenance: gunbc.fleet.fleet_host_keys.ConsolePerBoot {
         boot_id: parsed.boot_id,
         channel: join(["the BMC serial console (SOL), printed by the image from the host key it generated at that boot; read obligation: ", row.read_obligation as String], "") as std.types.NonEmptyStr
       },

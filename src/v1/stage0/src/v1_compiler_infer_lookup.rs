@@ -717,7 +717,16 @@ pub fn census_qualified_return_type(
             env.clone(),
             owner_module_path.clone(),
         );
-        if ((r.diagnostics.clone().len() as i64) == 0) {
+        if !{
+            let mut __found = false;
+            for d in r.diagnostics.clone().iter().cloned() {
+                if crate::v1_std_core::is_error_diagnostic(d.diagnostic.clone()) {
+                    __found = true;
+                    break;
+                }
+            }
+            __found
+        } {
             {
                 let preserved = crate::v1_compiler_infer_resolve::preserve_nominal_brand_on_resolve(
                     raw_return.clone(),

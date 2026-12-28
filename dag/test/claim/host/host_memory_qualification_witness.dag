@@ -110,7 +110,7 @@ test fn a_duplicated_candidate_slot_is_refused() -> Bool {
 }
 
 data duplicated_documented_population: extdeps.boards.types.DimmPopulation = extdeps.boards.types.DimmPopulation {
-  board: extdeps.boards.asrock_rack.asrock_altrad8ud_board_authority,
+  board: extdeps.boards.asrock_altrad8ud_board.asrock_altrad8ud_board_authority,
   slots: ["A1", "A1"],
   authority: extdeps.cpu.ampere.ampere_altra_avl_authority,
 }
@@ -164,7 +164,7 @@ data rdimm_32g: extdeps.memory.types.DramModuleCatalogRow = extdeps.memory.types
 data observed_failures: std.types.List<gunbc.host.host_memory_qualification.PlatformTrainingFailure> = [gunbc.host.host_memory_qualification.altrad8ud_mrep_failure_observation]
 
 data decoded_failure: gunbc.host.host_memory_qualification.PlatformTrainingFailure = gunbc.host.host_memory_qualification.PlatformTrainingFailure {
-  board: extdeps.boards.asrock_rack.asrock_altrad8ud_board_authority,
+  board: extdeps.boards.asrock_altrad8ud_board.asrock_altrad8ud_board_authority,
   step: extdeps.memory.training.LrdimmDataBufferMrep,
   standing: gunbc.host.host_memory_qualification.DecodedFromPlatformSyndrome { register: "B5" },
   observed_population: ["A1"],
@@ -172,7 +172,7 @@ data decoded_failure: gunbc.host.host_memory_qualification.PlatformTrainingFailu
 }
 
 data unobserved_failure: gunbc.host.host_memory_qualification.PlatformTrainingFailure = gunbc.host.host_memory_qualification.PlatformTrainingFailure {
-  board: extdeps.boards.asrock_rack.asrock_altrad8ud_board_authority,
+  board: extdeps.boards.asrock_altrad8ud_board.asrock_altrad8ud_board_authority,
   step: extdeps.memory.training.LrdimmDataBufferMrep,
   standing: gunbc.host.host_memory_qualification.EvidenceUnobserved,
   observed_population: ["A1"],
@@ -184,7 +184,7 @@ test fn an_association_requires_a_sample_rather_than_refusing() -> Bool {
   match gunbc.host.host_memory_qualification.part_implication(
     candidate: lrdimm_32g,
     failures: observed_failures,
-    target_board: extdeps.boards.asrock_rack.asrock_altrad8ud_board_authority,
+    target_board: extdeps.boards.asrock_altrad8ud_board.asrock_altrad8ud_board_authority,
   ) {
     gunbc.host.host_memory_qualification.PartSampleQualificationRequired { step: _, standing: _ } => true
     gunbc.host.host_memory_qualification.PartImplicatedByFailingStep { step: _, standing: _ } => false
@@ -197,7 +197,7 @@ test fn a_decoded_syndrome_does_refuse() -> Bool {
   match gunbc.host.host_memory_qualification.part_implication(
     candidate: lrdimm_32g,
     failures: [decoded_failure],
-    target_board: extdeps.boards.asrock_rack.asrock_altrad8ud_board_authority,
+    target_board: extdeps.boards.asrock_altrad8ud_board.asrock_altrad8ud_board_authority,
   ) {
     gunbc.host.host_memory_qualification.PartImplicatedByFailingStep { step: _, standing: _ } => true
     _ => false
@@ -208,7 +208,7 @@ test fn an_unobserved_standing_names_the_missing_step() -> Bool {
   match gunbc.host.host_memory_qualification.part_implication(
     candidate: lrdimm_32g,
     failures: [unobserved_failure],
-    target_board: extdeps.boards.asrock_rack.asrock_altrad8ud_board_authority,
+    target_board: extdeps.boards.asrock_altrad8ud_board.asrock_altrad8ud_board_authority,
   ) {
     gunbc.host.host_memory_qualification.PartEvidenceUnresolved { step: s } => s == extdeps.memory.training.LrdimmDataBufferMrep
     _ => false
@@ -219,7 +219,7 @@ test fn registered_module_is_untouched_even_by_a_decoded_failure() -> Bool {
   match gunbc.host.host_memory_qualification.part_implication(
     candidate: rdimm_32g,
     failures: [decoded_failure],
-    target_board: extdeps.boards.asrock_rack.asrock_altrad8ud_board_authority,
+    target_board: extdeps.boards.asrock_altrad8ud_board.asrock_altrad8ud_board_authority,
   ) {
     gunbc.host.host_memory_qualification.PartNotImplicated => true
     _ => false
@@ -235,7 +235,7 @@ test fn unobserved_evidence_never_establishes_purchasing_compatibility() -> Bool
   match product.build_fulfillment.compatibility_of(implication: gunbc.host.host_memory_qualification.part_implication(
     candidate: lrdimm_32g,
     failures: [unobserved_failure],
-    target_board: extdeps.boards.asrock_rack.asrock_altrad8ud_board_authority,
+    target_board: extdeps.boards.asrock_altrad8ud_board.asrock_altrad8ud_board_authority,
   )) {
     product.build_fulfillment.CompatibilityEstablished => false
     _ => true
@@ -246,7 +246,7 @@ test fn unobserved_evidence_names_a_purchasing_obligation() -> Bool {
   match product.build_fulfillment.compatibility_of(implication: gunbc.host.host_memory_qualification.part_implication(
     candidate: lrdimm_32g,
     failures: [unobserved_failure],
-    target_board: extdeps.boards.asrock_rack.asrock_altrad8ud_board_authority,
+    target_board: extdeps.boards.asrock_altrad8ud_board.asrock_altrad8ud_board_authority,
   )) {
     product.build_fulfillment.CompatibilityEvidenceUnread { obligation: o } =>
       o == "observe platform training evidence for LRDIMM data-buffer read-phase calibration (MREP)"
@@ -258,7 +258,7 @@ test fn empty_failure_screen_does_not_establish_compatibility() -> Bool {
   match product.build_fulfillment.compatibility_of(implication: gunbc.host.host_memory_qualification.part_implication(
     candidate: lrdimm_32g,
     failures: [],
-    target_board: extdeps.boards.asrock_rack.asrock_altrad8ud_board_authority,
+    target_board: extdeps.boards.asrock_altrad8ud_board.asrock_altrad8ud_board_authority,
   )) {
     product.build_fulfillment.CompatibilityEvidenceUnread { obligation: _ } => true
     _ => false
@@ -269,7 +269,7 @@ test fn inapplicable_unobserved_step_does_not_establish_compatibility() -> Bool 
   match product.build_fulfillment.compatibility_of(implication: gunbc.host.host_memory_qualification.part_implication(
     candidate: rdimm_32g,
     failures: [unobserved_failure],
-    target_board: extdeps.boards.asrock_rack.asrock_altrad8ud_board_authority,
+    target_board: extdeps.boards.asrock_altrad8ud_board.asrock_altrad8ud_board_authority,
   )) {
     product.build_fulfillment.CompatibilityEvidenceUnread { obligation: _ } => true
     _ => false
@@ -280,12 +280,12 @@ test fn unresolved_evidence_does_not_hide_a_counterexample_in_either_order() -> 
   let before = product.build_fulfillment.compatibility_of(implication: gunbc.host.host_memory_qualification.part_implication(
     candidate: lrdimm_32g,
     failures: [unobserved_failure, decoded_failure],
-    target_board: extdeps.boards.asrock_rack.asrock_altrad8ud_board_authority,
+    target_board: extdeps.boards.asrock_altrad8ud_board.asrock_altrad8ud_board_authority,
   ))
   let after = product.build_fulfillment.compatibility_of(implication: gunbc.host.host_memory_qualification.part_implication(
     candidate: lrdimm_32g,
     failures: [decoded_failure, unobserved_failure],
-    target_board: extdeps.boards.asrock_rack.asrock_altrad8ud_board_authority,
+    target_board: extdeps.boards.asrock_altrad8ud_board.asrock_altrad8ud_board_authority,
   ))
   match before {
     product.build_fulfillment.CompatibilityRefutedForPlatform { reason: r } => match after {
@@ -307,7 +307,7 @@ test fn an_unrelated_failure_cannot_erase_the_missing_step() -> Bool {
   match gunbc.host.host_memory_qualification.part_implication(
     candidate: lrdimm_32g,
     failures: [unobserved_failure, unrelated],
-    target_board: extdeps.boards.asrock_rack.asrock_altrad8ud_board_authority,
+    target_board: extdeps.boards.asrock_altrad8ud_board.asrock_altrad8ud_board_authority,
   ) {
     gunbc.host.host_memory_qualification.PartEvidenceUnresolved { step: s } => s == extdeps.memory.training.LrdimmDataBufferMrep
     _ => false

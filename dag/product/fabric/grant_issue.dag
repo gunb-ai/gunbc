@@ -1,7 +1,7 @@
 module product.fabric.grant_issue
 
 
-type GrantIssueRefusal<P, Q: Quantity, S: Scale>
+type GrantIssueRefusal<P, Q: std.measure.Quantity, S: std.measure.Scale>
   = AttemptNamesAnotherWork {
       attempt_work: product.fabric.identity.FabricIdentity<P, product.fabric.identity.WorkKey>,
       subject_work: product.fabric.identity.FabricIdentity<P, product.fabric.identity.WorkKey>,
@@ -39,7 +39,7 @@ type CommittedReservations sole_constructor {
   lease: product.fabric.execution.LeaseIdentity
 }
 
-type ReservationJoin<Q: Quantity, S: Scale>
+type ReservationJoin<Q: std.measure.Quantity, S: std.measure.Scale>
   = ReservationsCommitted {
       account: product.fabric.budget.MoneyAccount,
       ledger: extdeps.accounting.encumbrance.EncumbranceLedger<Q, S>,
@@ -48,7 +48,7 @@ type ReservationJoin<Q: Quantity, S: Scale>
   | MoneyLedgerRefused { refusal: product.fabric.budget.MoneyRefusal }
   | ResourceLedgerRefused { refusal: extdeps.accounting.encumbrance.EncumbranceRefusal<Q, S> }
 
-fn commit_reservations<Q: Quantity, S: Scale>(
+fn commit_reservations<Q: std.measure.Quantity, S: std.measure.Scale>(
   account: product.fabric.budget.MoneyAccount,
   money_request: product.fabric.budget.MoneyReservationRequest,
   ledger: extdeps.accounting.encumbrance.EncumbranceLedger<Q, S>,
@@ -129,7 +129,7 @@ fn grants_for_attempt<P>(
   grants |> filter(g => product.fabric.identity.fabric_identity_eq(left: g.context.attempt, right: attempt))
 }
 
-type GrantIssue<P, Q: Quantity, S: Scale>
+type GrantIssue<P, Q: std.measure.Quantity, S: std.measure.Scale>
   = GrantCommitted {
       grant: product.fabric.execution.ExecutionGrant<P>,
       account: product.fabric.budget.MoneyAccount,
@@ -137,7 +137,7 @@ type GrantIssue<P, Q: Quantity, S: Scale>
     }
   | GrantRefused { refusal: GrantIssueRefusal<P, Q, S> }
 
-fn issue_grant<P, Q: Quantity, S: Scale>(
+fn issue_grant<P, Q: std.measure.Quantity, S: std.measure.Scale>(
   work: product.fabric.work.Work<P>,
   attempt: product.fabric.execution.Attempt<P>,
   selected: product.fabric.selection.SelectedOffer<P>,

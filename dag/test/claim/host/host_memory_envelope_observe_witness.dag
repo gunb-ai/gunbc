@@ -23,7 +23,7 @@ test fn an_unreachable_subject_refuses_and_never_reports_memory() -> Bool {
 
 test fn the_quiescent_receipt_carries_host_total_and_mem_available() -> Bool {
   let read = gunbc.host.host_memory_observation.HostMemAvailableQuiescentRead {
-    host: gunbc.fleet.fleet_host_identity.operator_host_srv1,
+    host: gunbc.fleet.fleet_host_identity.operator_host_dc8318,
     account: "fleet-automation-peer-executor" as std.types.NonEmptyStr,
     read_at: "2026-11-23T00:00:00Z" as std.types.NonEmptyStr,
     host_total: std.measure.kibibyte_to_byte_size(k: std.measure.kibibyte(count: 16777216)),
@@ -37,7 +37,7 @@ test fn the_quiescent_receipt_carries_host_total_and_mem_available() -> Bool {
 
 test fn witness_envelope_from_complete_meminfo_observes() -> Bool {
   match gunbc.host.host_memory_envelope_observe.host_memory_envelope_from_meminfo_text(
-    host: gunbc.fleet.fleet_host_identity.operator_host_srv1,
+    host: gunbc.fleet.fleet_host_identity.operator_host_dc8318,
     probed_at: gunbc.host.host_memory_envelope_observe.gunbc_srv1_memory_envelope_sleek_owl_397_first_probed_at,
     meminfo_text: envelope_meminfo_complete,
     active_runner_unit_count: 10,
@@ -46,7 +46,7 @@ test fn witness_envelope_from_complete_meminfo_observes() -> Bool {
   ) {
     gunbc.host.host_memory_envelope_observe.HostMemoryEnvelopeRefused { host: _, reason: _ } => false
     gunbc.host.host_memory_envelope_observe.HostMemoryEnvelopeObserved { observation: obs } =>
-      product.host_identity.host_identity_eq(a: obs.host, b: gunbc.fleet.fleet_host_identity.operator_host_srv1)
+      product.host_identity.host_identity_eq(a: obs.host, b: gunbc.fleet.fleet_host_identity.operator_host_dc8318)
         && (obs.probed_at as String) == (gunbc.host.host_memory_envelope_observe.gunbc_srv1_memory_envelope_sleek_owl_397_first_probed_at as String)
         && std.measure.byte_size_count(b: obs.mem_total) == std.measure.byte_size_count(b: std.measure.kibibyte_to_byte_size(k: std.measure.kibibyte(count: 16777216)))
         && std.measure.byte_size_count(b: obs.mem_available) == std.measure.byte_size_count(b: std.measure.kibibyte_to_byte_size(k: std.measure.kibibyte(count: 8388608)))
@@ -59,7 +59,7 @@ test fn witness_envelope_from_complete_meminfo_observes() -> Bool {
 
 test fn witness_envelope_missing_memavailable_refuses_not_widens() -> Bool {
   match gunbc.host.host_memory_envelope_observe.host_memory_envelope_from_meminfo_text(
-    host: gunbc.fleet.fleet_host_identity.operator_host_srv1,
+    host: gunbc.fleet.fleet_host_identity.operator_host_dc8318,
     probed_at: gunbc.host.host_memory_envelope_observe.gunbc_srv1_memory_envelope_sleek_owl_397_first_probed_at,
     meminfo_text: envelope_meminfo_without_available,
     active_runner_unit_count: 10,
@@ -68,7 +68,7 @@ test fn witness_envelope_missing_memavailable_refuses_not_widens() -> Bool {
   ) {
     gunbc.host.host_memory_envelope_observe.HostMemoryEnvelopeObserved { observation: _ } => false
     gunbc.host.host_memory_envelope_observe.HostMemoryEnvelopeRefused { host: h, reason: why } =>
-      product.host_identity.host_identity_eq(a: h, b: gunbc.fleet.fleet_host_identity.operator_host_srv1)
+      product.host_identity.host_identity_eq(a: h, b: gunbc.fleet.fleet_host_identity.operator_host_dc8318)
         && std.algebra.string_contains(s: why, pattern: "MemAvailable")
   }
 }
@@ -92,7 +92,7 @@ test fn witness_runner_parent_slice_is_read_though_not_top_level() -> Bool {
 
 test fn witness_envelope_projects_host_mem_available_observation() -> Bool {
   match gunbc.host.host_memory_envelope_observe.host_memory_envelope_from_meminfo_text(
-    host: gunbc.fleet.fleet_host_identity.operator_host_srv1,
+    host: gunbc.fleet.fleet_host_identity.operator_host_dc8318,
     probed_at: gunbc.host.host_memory_envelope_observe.gunbc_srv1_memory_envelope_sleek_owl_397_first_probed_at,
     meminfo_text: envelope_meminfo_complete,
     active_runner_unit_count: 0,
@@ -124,7 +124,7 @@ fn standing_is_sleek_owl_first(s: extdeps.external_authority.CitedFigureStanding
 
 test fn witness_sleek_owl_397_first_receipt_carries_the_sanctioned_srv1_values() -> Bool {
   let obs = gunbc.host.host_memory_envelope_observe.gunbc_srv1_memory_envelope_sleek_owl_397_first
-  product.host_identity.host_identity_eq(a: obs.host, b: gunbc.fleet.fleet_host_identity.operator_host_srv1)
+  product.host_identity.host_identity_eq(a: obs.host, b: gunbc.fleet.fleet_host_identity.operator_host_dc8318)
     && (obs.probed_at as String) == "2026-10-14T00:10:39Z"
     && std.measure.byte_size_count(b: obs.mem_total) == std.measure.byte_size_count(b: std.measure.kibibyte_to_byte_size(k: std.measure.kibibyte(count: 526641732)))
     && std.measure.byte_size_count(b: obs.mem_available) == std.measure.byte_size_count(b: std.measure.kibibyte_to_byte_size(k: std.measure.kibibyte(count: 168249292)))
@@ -179,7 +179,7 @@ test fn the_events_wire_renders_zeros_and_refusals_apart() -> Bool {
 
 test fn the_envelope_receipt_prints_slice_limits_and_events() -> Bool {
   let obs = match gunbc.host.host_memory_envelope_observe.host_memory_envelope_from_meminfo_text(
-    host: gunbc.fleet.fleet_host_identity.operator_host_srv1,
+    host: gunbc.fleet.fleet_host_identity.operator_host_dc8318,
     probed_at: gunbc.host.host_memory_envelope_observe.gunbc_srv1_memory_envelope_sleek_owl_397_first_probed_at,
     meminfo_text: envelope_meminfo_complete,
     active_runner_unit_count: 10,
@@ -199,7 +199,7 @@ test fn the_envelope_receipt_prints_slice_limits_and_events() -> Bool {
 
 test fn the_quiescent_receipt_carries_the_slice_block_both_ways() -> Bool {
   let read = gunbc.host.host_memory_observation.HostMemAvailableQuiescentRead {
-    host: gunbc.fleet.fleet_host_identity.operator_host_srv1,
+    host: gunbc.fleet.fleet_host_identity.operator_host_dc8318,
     account: "fleet-automation-peer-executor" as std.types.NonEmptyStr,
     read_at: "2026-11-27T00:00:00Z" as std.types.NonEmptyStr,
     host_total: std.measure.kibibyte_to_byte_size(k: std.measure.kibibyte(count: 526252472)),

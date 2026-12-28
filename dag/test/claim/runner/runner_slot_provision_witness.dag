@@ -97,10 +97,10 @@ test fn witness_enumeration_postcondition_red_on_under_count() -> Bool {
       provenance: gunbc.runner.runner_slot_provision.SlotProvenanceUnobserved,
     },
   ]
-  match gunbc.runner.runner_slot_provision.runner_slot_enumeration_postcondition(host: gunbc.fleet.fleet_host_identity.operator_host_srv3, observed: observed) {
+  match gunbc.runner.runner_slot_provision.runner_slot_enumeration_postcondition(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, observed: observed) {
     gunbc.runner.runner_slot_provision.RunnerSlotEnumerationMismatch { host: h, declared_count: d, observed_count: o } =>
-      h == gunbc.fleet.fleet_host_identity.operator_host_srv3
-        && d == provision_width_of(host: gunbc.fleet.fleet_host_identity.operator_host_srv3)
+      h == gunbc.fleet.fleet_host_identity.operator_host_74c35a
+        && d == provision_width_of(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a)
         && o == 1
         && d > o
     gunbc.runner.runner_slot_provision.RunnerSlotEnumerationMatched => false
@@ -149,13 +149,13 @@ test fn an_unobserved_host_refuses_instead_of_planning() -> Bool {
     Absent => false
     Present { value: artifact } =>
       match gunbc.runner.runner_slot_provision.runner_slot_converge_verdict(
-        host: gunbc.fleet.fleet_host_identity.operator_host_srv1,
+        host: gunbc.fleet.fleet_host_identity.operator_host_dc8318,
         deploy: wt_srv1_deploy(),
         artifact: artifact,
         observation: unobserved_fixture,
         retirement_evidence: no_retirement_evidence(),
       ) {
-        gunbc.runner.runner_slot_provision.RunnerSlotConvergeRefused { host: h, reason: _ } => (h as String) == (gunbc.fleet.fleet_host_identity.operator_host_srv1 as String)
+        gunbc.runner.runner_slot_provision.RunnerSlotConvergeRefused { host: h, reason: _ } => (h as String) == (gunbc.fleet.fleet_host_identity.operator_host_dc8318 as String)
         gunbc.runner.runner_slot_provision.RunnerSlotConvergePlanned { host: _, plan: _ } => false
       }
   }
@@ -166,7 +166,7 @@ test fn an_observed_host_plans_the_missing_slots() -> Bool {
     Absent => false
     Present { value: artifact } =>
       match gunbc.runner.runner_slot_provision.runner_slot_converge_verdict(
-        host: gunbc.fleet.fleet_host_identity.operator_host_srv1,
+        host: gunbc.fleet.fleet_host_identity.operator_host_dc8318,
         deploy: wt_srv1_deploy(),
         artifact: artifact,
         observation: observed_one_fixture(),
@@ -183,7 +183,7 @@ test fn an_observed_host_plans_the_missing_slots() -> Bool {
 
 test fn every_enrolled_host_resolves_and_none_is_unmodeled() -> Bool {
   all(
-    [gunbc.fleet.fleet_host_identity.operator_host_srv1, gunbc.fleet.fleet_host_identity.operator_host_srv2, gunbc.fleet.fleet_host_identity.operator_host_srv3, gunbc.fleet.fleet_host_identity.operator_host_srv4],
+    [gunbc.fleet.fleet_host_identity.operator_host_dc8318, gunbc.fleet.fleet_host_identity.operator_host_c7e1f9, gunbc.fleet.fleet_host_identity.operator_host_74c35a, gunbc.fleet.fleet_host_identity.operator_host_ab7230],
     h => match gunbc.runner.runner_host_deploy.runner_host_deploy_for(host: h) {
       gunbc.runner.runner_host_deploy.RunnerHostDeployFound { deploy: d } => (d.host as String) == (h as String)
       gunbc.runner.runner_host_deploy.RunnerHostDeployRefused { host: rh, cause: c } => (rh as String) == (h as String) && c != ""
@@ -194,11 +194,11 @@ test fn every_enrolled_host_resolves_and_none_is_unmodeled() -> Bool {
 }
 
 test fn srv2_resolves_as_its_ruled_zero_width_and_the_others_as_rows() -> Bool {
-  match gunbc.runner.runner_host_deploy.runner_host_deploy_for(host: gunbc.fleet.fleet_host_identity.operator_host_srv2) {
+  match gunbc.runner.runner_host_deploy.runner_host_deploy_for(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9) {
     gunbc.runner.runner_host_deploy.RunnerHostDeployZeroWidth { spec: sp } =>
-      (sp.host as String) == (gunbc.fleet.fleet_host_identity.operator_host_srv2 as String)
-        && gunbc.runner.runner_slot_allocation.host_ci_width_is_ruled_zero(host: gunbc.fleet.fleet_host_identity.operator_host_srv2)
-        && all([gunbc.fleet.fleet_host_identity.operator_host_srv1, gunbc.fleet.fleet_host_identity.operator_host_srv3, gunbc.fleet.fleet_host_identity.operator_host_srv4],
+      (sp.host as String) == (gunbc.fleet.fleet_host_identity.operator_host_c7e1f9 as String)
+        && gunbc.runner.runner_slot_allocation.host_ci_width_is_ruled_zero(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9)
+        && all([gunbc.fleet.fleet_host_identity.operator_host_dc8318, gunbc.fleet.fleet_host_identity.operator_host_74c35a, gunbc.fleet.fleet_host_identity.operator_host_ab7230],
           h => match gunbc.runner.runner_host_deploy.runner_host_deploy_for(host: h) {
             gunbc.runner.runner_host_deploy.RunnerHostDeployFound { deploy: d } => d.runner_count > 0
             gunbc.runner.runner_host_deploy.RunnerHostDeployRefused { host: _, cause: _ } => false
@@ -254,22 +254,22 @@ test fn no_deploy_row_out_commits_the_memory_budget() -> Bool {
 }
 
 test fn only_the_declared_overcommit_of_the_hosts_own_pool_row_lifts_the_memory_total() -> Bool {
-  match gunbc.runner.runner_slot_desired.host_build_pool_overcommit(host: gunbc.fleet.fleet_host_identity.operator_host_srv1) {
+  match gunbc.runner.runner_slot_desired.host_build_pool_overcommit(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318) {
     gunbc.runner.runner_slot_desired.NoBuildPoolOvercommitDeclared => false
     gunbc.runner.runner_slot_desired.BuildPoolOvercommitDeclared { drop: d, pool: _ } =>
-      admission_overrides_the_memory_total(host: gunbc.fleet.fleet_host_identity.operator_host_srv1, admission: gunbc.ci.ci_runner_placement.MemoryAdmittedUnderDeclaredOvercommit { drop: d })
-        && !admission_overrides_the_memory_total(host: gunbc.fleet.fleet_host_identity.operator_host_srv3, admission: gunbc.ci.ci_runner_placement.MemoryAdmittedUnderDeclaredOvercommit { drop: d })
+      admission_overrides_the_memory_total(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, admission: gunbc.ci.ci_runner_placement.MemoryAdmittedUnderDeclaredOvercommit { drop: d })
+        && !admission_overrides_the_memory_total(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, admission: gunbc.ci.ci_runner_placement.MemoryAdmittedUnderDeclaredOvercommit { drop: d })
         && !admission_overrides_the_memory_total(
-             host: gunbc.fleet.fleet_host_identity.operator_host_srv1,
+             host: gunbc.fleet.fleet_host_identity.operator_host_dc8318,
              admission: gunbc.ci.ci_runner_placement.MemoryAdmittedUnderDeclaredOvercommit {
                drop: std.decl_ref.decl_ref(module_path: "gunbc.rung_drop.rust_unit_tests_off_pull_requests", decl_name: "rust_unit_tests_off_pull_requests"),
              },
            )
-        && !admission_overrides_the_memory_total(host: gunbc.fleet.fleet_host_identity.operator_host_srv3, admission: gunbc.ci.ci_runner_placement.MemoryConserves)
+        && !admission_overrides_the_memory_total(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, admission: gunbc.ci.ci_runner_placement.MemoryConserves)
         && !plan_admits_count_under_declared_overcommit(
-             host: gunbc.fleet.fleet_host_identity.operator_host_srv3,
+             host: gunbc.fleet.fleet_host_identity.operator_host_74c35a,
              count: 1,
-             standing: gunbc.ci.ci_runner_placement.HostRunnerDeploymentRefused { refusal: gunbc.ci.ci_runner_placement.RefusedHostDeployment { host: gunbc.fleet.fleet_host_identity.operator_host_srv3, cause: gunbc.ci.ci_runner_placement.ZeroRunnerWidth } },
+             standing: gunbc.ci.ci_runner_placement.HostRunnerDeploymentRefused { refusal: gunbc.ci.ci_runner_placement.RefusedHostDeployment { host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, cause: gunbc.ci.ci_runner_placement.ZeroRunnerWidth } },
            )
   }
 }
@@ -281,7 +281,7 @@ test fn the_fabric_slots_are_not_provisioning_targets() -> Bool {
   )
   (any(names, n => n == "srv1-13") == false)
     && (any(names, n => n == "srv1-14") == false)
-    && std.algebra.length(xs: names) == provision_width_of(host: gunbc.fleet.fleet_host_identity.operator_host_srv1) - 2
+    && std.algebra.length(xs: names) == provision_width_of(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318) - 2
 }
 
 fn provision_width_of(host: product.host_identity.HostIdentity) -> Int {
@@ -300,14 +300,14 @@ fn resolution_count_is(r: gunbc.runner.runner_slot_allocation.RunnerWidthResolut
 
 test fn only_the_fabric_hosts_lose_provisioning_targets() -> Bool {
   std.algebra.length(xs: gunbc.runner.runner_slot_provision.desired_runner_slot_members(deploy: wt_srv1_deploy()))
-    == provision_width_of(host: gunbc.fleet.fleet_host_identity.operator_host_srv1) - 2
-    && resolution_count_is(r: gunbc.runner.runner_slot_allocation.host_fabric_slot_count(host: gunbc.fleet.fleet_host_identity.operator_host_srv1), expected: 2)
+    == provision_width_of(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318) - 2
+    && resolution_count_is(r: gunbc.runner.runner_slot_allocation.host_fabric_slot_count(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318), expected: 2)
     && std.algebra.length(xs: gunbc.runner.runner_slot_provision.desired_runner_slot_members(deploy: wt_srv3_deploy()))
-         == provision_width_of(host: gunbc.fleet.fleet_host_identity.operator_host_srv3)
-    && resolution_count_is(r: gunbc.runner.runner_slot_allocation.host_fabric_slot_count(host: gunbc.fleet.fleet_host_identity.operator_host_srv3), expected: 0)
+         == provision_width_of(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a)
+    && resolution_count_is(r: gunbc.runner.runner_slot_allocation.host_fabric_slot_count(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a), expected: 0)
     && std.algebra.length(xs: gunbc.runner.runner_slot_provision.desired_runner_slot_members(deploy: wt_srv4_deploy()))
-         == provision_width_of(host: gunbc.fleet.fleet_host_identity.operator_host_srv4)
-    && resolution_count_is(r: gunbc.runner.runner_slot_allocation.host_fabric_slot_count(host: gunbc.fleet.fleet_host_identity.operator_host_srv4), expected: 0)
+         == provision_width_of(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230)
+    && resolution_count_is(r: gunbc.runner.runner_slot_allocation.host_fabric_slot_count(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230), expected: 0)
 }
 
 
@@ -483,7 +483,7 @@ fn no_retirement_evidence() -> gunbc.runner.runner_slot_retirement.SlotRetiremen
 }
 
 fn srv1_deploy() -> gunbc.runner.runner_host_deploy.RunnerHostDeploy {
-  match gunbc.runner.runner_host_deploy.runner_host_deploy_for(host: gunbc.fleet.fleet_host_identity.operator_host_srv1) {
+  match gunbc.runner.runner_host_deploy.runner_host_deploy_for(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318) {
     gunbc.runner.runner_host_deploy.RunnerHostDeployFound { deploy: d } => d
     gunbc.runner.runner_host_deploy.RunnerHostDeployUnmodeled { host: _ } => fixture_five_slot_deploy()
     gunbc.runner.runner_host_deploy.RunnerHostDeployRefused { host: _, cause: _ } => fixture_five_slot_deploy()
@@ -579,14 +579,14 @@ fn line_emits_mask_for(lines: std.types.List<String>, unit: String) -> Bool {
 }
 
 test fn srv1_provision_plan_masks_the_authorized_remainder_when_07_through_12_are_complete() -> Bool {
-  match gunbc.runner.runner_width_transition.required_retirees_for_host(host: gunbc.fleet.fleet_host_identity.operator_host_srv1) {
+  match gunbc.runner.runner_width_transition.required_retirees_for_host(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318) {
     gunbc.runner.runner_width_transition.RetireesUnresolved { host: _, cause: _ } => false
     gunbc.runner.runner_width_transition.RetireesKnown { units: required } =>
-      match gunbc.runner.runner_slot_retirement.interruption_authorization_for_host(host: gunbc.fleet.fleet_host_identity.operator_host_srv1) {
+      match gunbc.runner.runner_slot_retirement.interruption_authorization_for_host(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318) {
         gunbc.runner.runner_slot_retirement.HostInterruptionAuthorizationAbsent { host: _, cause: _ } => false
         gunbc.runner.runner_slot_retirement.HostInterruptionAuthorizationPresent { authorization: auth } =>
           match gunbc.runner.runner_slot_retirement.transition_retirement_admission_over(
-            host: gunbc.fleet.fleet_host_identity.operator_host_srv1,
+            host: gunbc.fleet.fleet_host_identity.operator_host_dc8318,
             auth: auth,
             required: required,
             standings: srv1_this_run_standings(required: required),
@@ -914,21 +914,21 @@ fn wt_missing_deploy() -> gunbc.runner.runner_host_deploy.RunnerHostDeploy {
 }
 
 fn wt_srv1_deploy() -> gunbc.runner.runner_host_deploy.RunnerHostDeploy {
-  match gunbc.runner.runner_host_deploy.admitted_deploy_for(host: gunbc.fleet.fleet_host_identity.operator_host_srv1) {
+  match gunbc.runner.runner_host_deploy.admitted_deploy_for(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318) {
     Present { value: d } => d
     Absent => wt_missing_deploy()
   }
 }
 
 fn wt_srv3_deploy() -> gunbc.runner.runner_host_deploy.RunnerHostDeploy {
-  match gunbc.runner.runner_host_deploy.admitted_deploy_for(host: gunbc.fleet.fleet_host_identity.operator_host_srv3) {
+  match gunbc.runner.runner_host_deploy.admitted_deploy_for(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a) {
     Present { value: d } => d
     Absent => wt_missing_deploy()
   }
 }
 
 fn wt_srv4_deploy() -> gunbc.runner.runner_host_deploy.RunnerHostDeploy {
-  match gunbc.runner.runner_host_deploy.admitted_deploy_for(host: gunbc.fleet.fleet_host_identity.operator_host_srv4) {
+  match gunbc.runner.runner_host_deploy.admitted_deploy_for(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230) {
     Present { value: d } => d
     Absent => wt_missing_deploy()
   }

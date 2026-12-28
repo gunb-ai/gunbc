@@ -774,7 +774,7 @@ fn resume_receipt_source(verdict: gunbc.roadmap.roadmap_validation_oracle.Valida
 
 fn infra_refusal_verdict() -> gunbc.roadmap.roadmap_validation_oracle.ValidationVerdict {
   gunbc.roadmap.roadmap_validation_oracle.ValidationRefused { cause: gunbc.roadmap.roadmap_refused_retry.compute_refusal_cause(
-    ending: gunbc.compute.work_request.WorkEndedRefusedByInfrastructure,
+    ending: gunbc.compute.work_ending.WorkEndedRefusedByInfrastructure,
     document: "gunbc-compute: dependency <build:release:gunbc,claim_batch> ended failed",
   ) }
 }
@@ -830,13 +830,13 @@ test fn c4_a_candidate_refusal_still_holds_without_a_retry() -> Bool {
 
 test fn c5_the_real_compute_refusal_inhabits_the_shape() -> Bool {
   let source = resume_receipt_source(verdict: infra_refusal_verdict())
-  let lookalike = gunbc.roadmap.roadmap_validation_oracle.ValidationCommandRefused { program: gunbc.roadmap.roadmap_refused_retry.compute_refusal_program, reason: gunbc.roadmap.roadmap_refused_retry.compute_refusal_reason(ending: gunbc.compute.work_request.work_ending_wire(e: gunbc.compute.work_request.WorkEndedRefusedByInfrastructure), document: "x") }
+  let lookalike = gunbc.roadmap.roadmap_validation_oracle.ValidationCommandRefused { program: gunbc.roadmap.roadmap_refused_retry.compute_refusal_program, reason: gunbc.roadmap.roadmap_refused_retry.compute_refusal_reason(ending: gunbc.compute.work_ending.work_ending_wire(e: gunbc.compute.work_ending.WorkEndedRefusedByInfrastructure), document: "x") }
   (match gunbc.roadmap.roadmap_verification_receipt.belt_verification_refused_cause(source: source) {
     Present { value: cause } => match gunbc.roadmap.roadmap_refused_retry.refusal_cause_class(cause: cause) { gunbc.roadmap.roadmap_refused_retry.RefusalCauseInfrastructure => true  gunbc.roadmap.roadmap_refused_retry.RefusalCauseCandidate => false }
     Absent => false
   })
-    && (match gunbc.roadmap.roadmap_refused_retry.refusal_cause_class(cause: gunbc.roadmap.roadmap_refused_retry.compute_refusal_cause(ending: gunbc.compute.work_request.WorkEndedFailed, document: "x")) { gunbc.roadmap.roadmap_refused_retry.RefusalCauseInfrastructure => false  gunbc.roadmap.roadmap_refused_retry.RefusalCauseCandidate => true })
-    && (match gunbc.roadmap.roadmap_refused_retry.refusal_cause_class(cause: gunbc.roadmap.roadmap_refused_retry.compute_refusal_cause(ending: gunbc.compute.work_request.WorkEndedCancelled, document: "x")) { gunbc.roadmap.roadmap_refused_retry.RefusalCauseInfrastructure => false  gunbc.roadmap.roadmap_refused_retry.RefusalCauseCandidate => true })
+    && (match gunbc.roadmap.roadmap_refused_retry.refusal_cause_class(cause: gunbc.roadmap.roadmap_refused_retry.compute_refusal_cause(ending: gunbc.compute.work_ending.WorkEndedFailed, document: "x")) { gunbc.roadmap.roadmap_refused_retry.RefusalCauseInfrastructure => false  gunbc.roadmap.roadmap_refused_retry.RefusalCauseCandidate => true })
+    && (match gunbc.roadmap.roadmap_refused_retry.refusal_cause_class(cause: gunbc.roadmap.roadmap_refused_retry.compute_refusal_cause(ending: gunbc.compute.work_ending.WorkEndedCancelled, document: "x")) { gunbc.roadmap.roadmap_refused_retry.RefusalCauseInfrastructure => false  gunbc.roadmap.roadmap_refused_retry.RefusalCauseCandidate => true })
     && (match gunbc.roadmap.roadmap_verification_receipt.belt_verification_refused_cause(source: source) { Present { value: c } => gunbc.roadmap.roadmap_validation_oracle.validation_refusal_cause_detail(cause: c) == "the claim run ended refused_by_infrastructure: gunbc-compute: dependency <build:release:gunbc,claim_batch> ended failed"  Absent => false })
     && (match gunbc.roadmap.roadmap_refused_retry.refusal_cause_class(cause: lookalike) { gunbc.roadmap.roadmap_refused_retry.RefusalCauseInfrastructure => false  gunbc.roadmap.roadmap_refused_retry.RefusalCauseCandidate => true })
 }

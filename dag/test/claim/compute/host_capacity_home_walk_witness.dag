@@ -2,22 +2,22 @@ module test.claim.compute.host_capacity_home_walk_witness
 
 
 test fn rostered_host_resolves_its_ledger_by_host_not_its_instance() -> Bool {
-  let srv2_instance = match gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_for_host(host: "srv2") {
+  let srv2_instance = match gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_for_host(host: (gunbc.fleet.fleet_host_identity.operator_host_c7e1f9 as String)) {
     gunbc.roadmap.roadmap_dashboard_instance.DashboardInstanceForHost { instance: i } => Present { value: i }
     gunbc.roadmap.roadmap_dashboard_instance.DashboardInstanceHostUnknown { host: _ } => Absent
   }
-  match gunbc.compute.host_capacity.host_capacity_home_for(host: "srv2" as std.types.NonEmptyStr, rostered: true, resolved_instance: srv2_instance) {
+  match gunbc.compute.host_capacity.host_capacity_home_for(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9 as std.types.NonEmptyStr, rostered: true, resolved_instance: srv2_instance) {
     gunbc.compute.host_capacity.HostCapacityHomeUnknown { host: _ } => false
     gunbc.compute.host_capacity.HostCapacityHomeFound { home: h } => (h.instance_root as String) == "/opt/gunbc"
   }
 }
 
 test fn off_roster_host_keeps_its_instance_root() -> Bool {
-  let srv2_instance = match gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_for_host(host: "srv2") {
+  let srv2_instance = match gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_for_host(host: (gunbc.fleet.fleet_host_identity.operator_host_c7e1f9 as String)) {
     gunbc.roadmap.roadmap_dashboard_instance.DashboardInstanceForHost { instance: i } => Present { value: i }
     gunbc.roadmap.roadmap_dashboard_instance.DashboardInstanceHostUnknown { host: _ } => Absent
   }
-  match gunbc.compute.host_capacity.host_capacity_home_for(host: "srv2" as std.types.NonEmptyStr, rostered: false, resolved_instance: srv2_instance) {
+  match gunbc.compute.host_capacity.host_capacity_home_for(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9 as std.types.NonEmptyStr, rostered: false, resolved_instance: srv2_instance) {
     gunbc.compute.host_capacity.HostCapacityHomeUnknown { host: _ } => false
     gunbc.compute.host_capacity.HostCapacityHomeFound { home: h } => (h.instance_root as String) != "/opt/gunbc"
   }

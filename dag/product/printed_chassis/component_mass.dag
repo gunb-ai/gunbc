@@ -36,7 +36,7 @@ fn geometry_component(p:product.printed_chassis.assembly_geometry.AssemblyPart) 
  else {if p.id=="F1" || p.id=="F2" || p.id=="F3" {VendorNominal {mass:extdeps.fans.arctic.arctic_p8_mass}} else {MassNeeded {reason:SlicedOrWeighedPrint}}}
  MassComponent {id:if p.id=="CPU" {"COOLER"} else {p.id},quantity:1,mass:mass,at:envelope_centre(p:p),position:EnvelopeCentre}
 }
-fn dimm_count(population:extdeps.memory.types.HostMemoryPopulation) -> Int {fold(population.rows,init:0,f:(n,r)=>n+r.stick_count)}
+fn dimm_count(population:extdeps.memory.types.HostMemoryPopulation) -> Int {fold(population.rows,init:0,f:(n,r)=>n+(r.stick_count as Int))}
 
 fn node_components(population:extdeps.memory.types.HostMemoryPopulation) -> std.types.List<MassComponent> {
  let geometry=map(filter(product.printed_chassis.stack_geometry.cassette_parts(),p=>match p.kind {product.printed_chassis.assembly_geometry.Printed=>true product.printed_chassis.assembly_geometry.Purchased=>p.id=="CPU" || p.id=="F1" || p.id=="F2" || p.id=="F3" product.printed_chassis.assembly_geometry.Metal=>p.id=="CPU" || p.id=="F1" || p.id=="F2" || p.id=="F3" product.printed_chassis.assembly_geometry.Clearance=>p.id=="CPU" || p.id=="F1" || p.id=="F2" || p.id=="F3"}),p=>geometry_component(p:p))

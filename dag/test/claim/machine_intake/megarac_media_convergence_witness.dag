@@ -292,7 +292,7 @@ test fn a_withheld_stale_power_off_is_its_own_record_and_the_gate_refuses_it() -
       gunbc.machine_intake.megarac_boot_media_attach.MediaGateReady { evidence: _ } => false
     })
     && (match gunbc.machine_intake.megarac_boot_media_attach.megarac_boot_media_gate(record: withheld(cause: (gunbc.machine_intake.megarac_boot_diagnostic_bundle.LookSessionNotReleased { detail: "probe 000" }))) {
-      gunbc.machine_intake.megarac_boot_media_attach.MediaGateWithheld { reason: r } => std.algebra.string_contains(s: r as String, pattern: "session was NOT released")
+      gunbc.machine_intake.megarac_boot_media_attach.MediaGateWithheld { reason: r } => (r as String) == "media attach: withheld before any attach session or media write: the read-only look's session was not confirmed released: probe 000"
       gunbc.machine_intake.megarac_boot_media_attach.MediaGateReady { evidence: _ } => false
     })
     && std.algebra.string_contains(s: gunbc.machine_intake.megarac_boot_diagnostic_bundle.megarac_media_attach_text(record: withheld(cause: gunbc.machine_intake.megarac_boot_diagnostic_bundle.LookSecretFileLeft)), pattern: "WITHHELD before any attach session or media write")
@@ -643,7 +643,7 @@ test fn a_presentation_lost_after_a_confirmed_handoff_is_the_named_cause() -> Bo
 }
 
 test fn an_unaffirmed_look_or_an_unconfirmed_handoff_leaves_the_cause_alone() -> Bool {
-  let failed = gunbc.machine_intake.megarac_media_attach.MegaRacAttachResult { outcome: gunbc.machine_intake.megarac_media_attach.MegaRacSessionRefused { detail: "curl: (7)" }, session_release: gunbc.machine_intake.megarac_media_attach.SessionReleaseNotAttempted, baseline: none , secret_file: gunbc.machine_intake.megarac_media_attach.SecretFileRemoved }
+  let failed = gunbc.machine_intake.megarac_media_attach.MegaRacAttachResult { outcome: gunbc.machine_intake.megarac_media_attach.MegaRacSessionRefused { exit_code: 7 }, session_release: gunbc.machine_intake.megarac_media_attach.SessionReleaseNotAttempted, baseline: none , secret_file: gunbc.machine_intake.megarac_media_attach.SecretFileRemoved }
   let unchanged = "mtcollins1 boot: deadline reached without a host-capture terminal"
   attributed_reason(handoff: gunbc.machine_intake.megarac_boot_diagnostic_bundle.MegaRacHandoffAttempted { before: served_look, handoff: gunbc.machine_intake.megarac_boot_diagnostic_bundle.MegaRacHandoffConfirmed, after: served_look }, end: gunbc.machine_intake.megarac_boot_diagnostic_bundle.MegaRacEndMediaObserved { look: served_look, end_release: gunbc.machine_intake.megarac_boot_diagnostic_bundle.EndReleaseKeptHostOn }) == unchanged
     && attributed_reason(handoff: gunbc.machine_intake.megarac_boot_diagnostic_bundle.MegaRacHandoffAttempted { before: served_look, handoff: gunbc.machine_intake.megarac_boot_diagnostic_bundle.MegaRacHandoffConfirmed, after: failed }, end: gunbc.machine_intake.megarac_boot_diagnostic_bundle.MegaRacEndMediaObserved { look: failed, end_release: gunbc.machine_intake.megarac_boot_diagnostic_bundle.EndReleaseKeptHostOn }) == unchanged
@@ -652,7 +652,7 @@ test fn an_unaffirmed_look_or_an_unconfirmed_handoff_leaves_the_cause_alone() ->
 }
 
 test fn a_failed_look_is_indeterminate_not_lost() -> Bool {
-  let failed = gunbc.machine_intake.megarac_media_attach.MegaRacAttachResult { outcome: gunbc.machine_intake.megarac_media_attach.MegaRacSessionRefused { detail: "curl: (7)" }, session_release: gunbc.machine_intake.megarac_media_attach.SessionReleaseNotAttempted, baseline: none , secret_file: gunbc.machine_intake.megarac_media_attach.SecretFileRemoved }
+  let failed = gunbc.machine_intake.megarac_media_attach.MegaRacAttachResult { outcome: gunbc.machine_intake.megarac_media_attach.MegaRacSessionRefused { exit_code: 7 }, session_release: gunbc.machine_intake.megarac_media_attach.SessionReleaseNotAttempted, baseline: none , secret_file: gunbc.machine_intake.megarac_media_attach.SecretFileRemoved }
   (match gunbc.machine_intake.megarac_media_attach.presentation_still_served(result: failed) { gunbc.machine_intake.megarac_media_attach.PresentationUnobserved { reason: _ } => true _ => false })
     && only_finding_contains(findings: handoff_media_findings(h: gunbc.machine_intake.megarac_boot_diagnostic_bundle.MegaRacHandoffAttempted { before: served_look, handoff: gunbc.machine_intake.megarac_boot_diagnostic_bundle.MegaRacHandoffConfirmed, after: failed }), pattern: "INDETERMINATE")
 }

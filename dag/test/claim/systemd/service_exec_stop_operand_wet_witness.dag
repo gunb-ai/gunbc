@@ -8,7 +8,7 @@ fn run_text(words: std.types.List<String>) -> String {
       match std.algebra.list_tail(xs: words) {
         std.optional.Absent => ""
         std.optional.Present { value: arguments } => {
-          let ran = shell.Exec.RunArgv(program: program, arguments: arguments)
+          let ran = extdeps.shell.exec.shell.Exec.RunArgv(program: program, arguments: arguments)
           if ran.exit_code == 0 { std.algebra.trim(s: ran.stdout) } else { "" }
         }
       }
@@ -48,7 +48,7 @@ test fn the_stop_operand_is_composed_from_the_hook_environment_by_the_real_shell
     ) {
       extdeps.systemd.service_exec.ExecStopOperandCommandRefused { reason: _ } => false
       extdeps.systemd.service_exec.ExecStopOperandCommandReady { command } => {
-        let ran = shell.Exec.RunArgv(program: extdeps.tools.env.env_absolute_program().invocation as String, arguments: extdeps.tools.env.env_prefixed_args(bindings: stop_environment, command_argv: extdeps.exec.command.argv_words(command: command)))
+        let ran = extdeps.shell.exec.shell.Exec.RunArgv(program: extdeps.tools.env.env_absolute_program().invocation as String, arguments: extdeps.tools.env.env_prefixed_args(bindings: stop_environment, command_argv: extdeps.exec.command.argv_words(command: command)))
         ran.exit_code == 0
           && (match gunbc.spool_queue.spool_directory_listing(directory: dir) {
             gunbc.spool_queue.SpoolListed { names } => names == ["r+0123456789abcdef0123456789abcdef+exit-code+exited+3"]

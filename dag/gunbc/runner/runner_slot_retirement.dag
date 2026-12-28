@@ -145,7 +145,7 @@ data srv4_transition_interruption_authorization: InterruptionAuthorization = Int
 }
 
 fn srv1_transition_interruption_scope() -> std.types.List<std.types.NonEmptyStr> {
-  gunbc.runner.runner_slot_population_census.desired_unit_names_range(host: gunbc.fleet.fleet_host_identity.operator_host_srv1, slot: 13, limit: 50) |> map(u => u as std.types.NonEmptyStr)
+  gunbc.runner.runner_slot_population_census.desired_unit_names_range(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, slot: 13, limit: 50) |> map(u => u as std.types.NonEmptyStr)
 }
 
 data srv1_transition_interruption_authorization: InterruptionAuthorization = InterruptionAuthorization {
@@ -193,6 +193,16 @@ data srv3_width_cut_2026_12_17_interruption_authorization: InterruptionAuthoriza
   drain_first: srv3_width_cut_2026_12_17_retirees,
 }
 
+data srv3_width_cut_2026_12_23_retirees: std.types.List<std.types.NonEmptyStr> = [
+  "actions-runner@srv3-09.service" as std.types.NonEmptyStr,
+]
+
+data srv3_width_cut_2026_12_23_interruption_authorization: InterruptionAuthorization = InterruptionAuthorization {
+  scope: srv3_width_cut_2026_12_23_retirees,
+  operator_reason: "operator ruling of 2026-12-23 (gunbc.design_ruling srv3_ci_width_eight_while_its_memory_is_degraded_operator_ruled_2026_12_23): srv3's CI width is 8, so slot 9 is a retiree that srv3_width_cut_2026_12_17_interruption_authorization (slots 10-13) does not name. It is retired only after it drains; the ruling does not extend to srv3's committed slots, its sessions or its serving engine" as std.types.NonEmptyStr,
+  drain_first: srv3_width_cut_2026_12_23_retirees,
+}
+
 data srv4_width_cut_2026_12_17_retirees: std.types.List<std.types.NonEmptyStr> = [
   "actions-runner@srv4-12.service" as std.types.NonEmptyStr,
 ]
@@ -214,13 +224,13 @@ fn host_drain_unit_scope(host: product.host_identity.HostIdentity) -> std.types.
 }
 
 data srv4_host_drain_interruption_authorization: InterruptionAuthorization = InterruptionAuthorization {
-  scope: host_drain_unit_scope(host: gunbc.fleet.fleet_host_identity.operator_host_srv4),
+  scope: host_drain_unit_scope(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230),
   operator_reason: "operator decision 2026-11-18 (relayed by session clever-raven-401, msg_dd355648-562b-4f67-9aa9-fee2e5255448, quoting the operator verbatim: 'yeah you can drain the hosts, np'), given at host grain: the cap bracket's host drain on srv4 may stop that host's committed CI slots, which may be holding a job, in order to apply its committed width. The scope is the committed population the width authority derives for srv4, not a hand-written list, so it follows a width move. The decision does not extend to srv4's sessions, the deployment service, or anything else the host runs" as std.types.NonEmptyStr,
   drain_first: [],
 }
 
 data srv3_host_drain_interruption_authorization: InterruptionAuthorization = InterruptionAuthorization {
-  scope: host_drain_unit_scope(host: gunbc.fleet.fleet_host_identity.operator_host_srv3),
+  scope: host_drain_unit_scope(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a),
   operator_reason: "operator decision 2026-11-18 (relayed by session clever-raven-401, msg_dd355648-562b-4f67-9aa9-fee2e5255448, quoting the operator verbatim: 'yeah you can drain the hosts, np'), given at host grain on the same day as the srv3 width cut of gunb-ai/gunbc#16665: the cap bracket's host drain on srv3 may stop that host's committed CI slots, which may be holding a job, in order to apply its committed width. The scope is the committed population the width authority derives for srv3, not a hand-written list. It does not reach srv3-14..21, which the width-cut row names, nor srv3's sessions or its serving engine" as std.types.NonEmptyStr,
   drain_first: [],
 }
@@ -228,8 +238,8 @@ data srv3_host_drain_interruption_authorization: InterruptionAuthorization = Int
 type HostDrainRow sole_constructor { host: product.host_identity.HostIdentity, authorization: InterruptionAuthorization }
 
 data runner_host_drain_authorization_rows: std.types.List<HostDrainRow> = [
-  HostDrainRow { host: gunbc.fleet.fleet_host_identity.operator_host_srv4, authorization: srv4_host_drain_interruption_authorization },
-  HostDrainRow { host: gunbc.fleet.fleet_host_identity.operator_host_srv3, authorization: srv3_host_drain_interruption_authorization },
+  HostDrainRow { host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, authorization: srv4_host_drain_interruption_authorization },
+  HostDrainRow { host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, authorization: srv3_host_drain_interruption_authorization },
 ]
 
 type HostDrainAuthorization
@@ -272,11 +282,11 @@ type WidthDecisionAuthorization
   | WidthDecisionUnnamed
 
 fn host_width_interruption_authorization(host: product.host_identity.HostIdentity) -> WidthDecisionAuthorization {
-  if (host as String) == (gunbc.fleet.fleet_host_identity.operator_host_srv1 as String) {
+  if (host as String) == (gunbc.fleet.fleet_host_identity.operator_host_dc8318 as String) {
     WidthDecisionNamed { authorizations: [srv1_width_interruption_authorization] }
-  } else if (host as String) == (gunbc.fleet.fleet_host_identity.operator_host_srv3 as String) {
-    WidthDecisionNamed { authorizations: [srv3_width_cut_2026_11_18_interruption_authorization, srv3_width_cut_2026_12_17_interruption_authorization] }
-  } else if (host as String) == (gunbc.fleet.fleet_host_identity.operator_host_srv4 as String) {
+  } else if (host as String) == (gunbc.fleet.fleet_host_identity.operator_host_74c35a as String) {
+    WidthDecisionNamed { authorizations: [srv3_width_cut_2026_11_18_interruption_authorization, srv3_width_cut_2026_12_17_interruption_authorization, srv3_width_cut_2026_12_23_interruption_authorization] }
+  } else if (host as String) == (gunbc.fleet.fleet_host_identity.operator_host_ab7230 as String) {
     WidthDecisionNamed { authorizations: [srv4_transition_interruption_authorization, srv4_width_cut_2026_12_17_interruption_authorization] }
   } else {
     WidthDecisionUnnamed

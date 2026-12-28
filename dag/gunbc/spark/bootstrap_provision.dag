@@ -362,16 +362,12 @@ type SparkIamDelta {
   preserve: std.types.List<extdeps.cloud.gcp.iam.GcpIamBindingCell>
 }
 
-fn spark_condition_eq(a: extdeps.cloud.gcp.iam.IamCondition?, b: extdeps.cloud.gcp.iam.IamCondition?) -> Bool {
-  extdeps.cloud.gcp.iam.gcp_condition_eq(a: a, b: b)
-}
-
 fn spark_cell_eq(a: extdeps.cloud.gcp.iam.GcpIamBindingCell, b: extdeps.cloud.gcp.iam.GcpIamBindingCell) -> Bool {
-  extdeps.cloud.gcp.iam.gcp_cell_eq(a: a, b: b)
+  extdeps.cloud.gcp.iam.gcp_entry_eq(a: a, b: b)
 }
 
 fn spark_cell_in(c: extdeps.cloud.gcp.iam.GcpIamBindingCell, xs: std.types.List<extdeps.cloud.gcp.iam.GcpIamBindingCell>) -> Bool {
-  extdeps.cloud.gcp.iam.gcp_cell_in(c: c, xs: xs)
+  extdeps.cloud.gcp.iam.gcp_entry_in(c: c, xs: xs)
 }
 
 fn spark_iam_delta(
@@ -379,9 +375,10 @@ fn spark_iam_delta(
   desired_owned: std.types.List<extdeps.cloud.gcp.iam.GcpIamBindingCell>,
   owned_universe: std.types.List<extdeps.cloud.gcp.iam.GcpIamBindingCell>
 ) -> SparkIamDelta {
+  let removed = observed |> filter(c => spark_cell_in(c: c, xs: owned_universe) && !spark_cell_in(c: c, xs: desired_owned))
   SparkIamDelta {
-    add: desired_owned |> filter(c => !spark_cell_in(c: c, xs: observed)),
-    remove: observed |> filter(c => spark_cell_in(c: c, xs: owned_universe) && !spark_cell_in(c: c, xs: desired_owned)),
+    add: extdeps.cloud.gcp.iam.gcp_cells_to_add(observed: observed, desired: desired_owned, removed: removed),
+    remove: removed,
     preserve: observed |> filter(c => !spark_cell_in(c: c, xs: owned_universe))
   }
 }

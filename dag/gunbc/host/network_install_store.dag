@@ -2,14 +2,14 @@ module gunbc.host.network_install_store
 
 
 type NetworkInstallStore sole_constructor {
-  root: NonEmptyStr
+  root: std.types.NonEmptyStr
 }
 
-data network_install_store_subdirectory: NonEmptyStr = "network-install"
+data network_install_store_subdirectory: std.types.NonEmptyStr = "network-install"
 
 fn network_install_store_under(tree: gunbc.host_state_root.HostStateTree) -> NetworkInstallStore {
   NetworkInstallStore {
-    root: join([gunbc.host_state_root.host_state_tree_path(tree) as String, "/", network_install_store_subdirectory as String], "") as NonEmptyStr,
+    root: join([gunbc.host_state_root.host_state_tree_path(tree) as String, "/", network_install_store_subdirectory as String], "") as std.types.NonEmptyStr,
   }
 }
 
@@ -29,7 +29,7 @@ fn network_install_store_journal_commit(store: NetworkInstallStore, completion: 
   match gunbc.durable_cas_file_store.admit_cas_attempt_for_derived_payload(
     key: gunbc.host.network_install.network_install_journal_slot_key(host: completion.host, serial: completion.serial),
     expected: std.durable_compare_and_set.ExpectSlotAbsent,
-    proposed: join([completion.completed_at as String], "") as NonEmptyStr,
+    proposed: join([completion.completed_at as String], "") as std.types.NonEmptyStr,
   ) {
     gunbc.durable_cas_file_store.DerivedPayloadKeyNotSlotAddressable { key: _ } => false
     gunbc.durable_cas_file_store.DerivedPayloadAdmitted { verified: verified } => match gunbc.durable_cas_file_store.file_compare_and_set(
@@ -44,7 +44,7 @@ fn network_install_store_journal_commit(store: NetworkInstallStore, completion: 
   }
 }
 
-fn network_install_hold_slot_key(subject_wire: NonEmptyStr) -> NonEmptyStr {
+fn network_install_hold_slot_key(subject_wire: std.types.NonEmptyStr) -> std.types.NonEmptyStr {
   gunbc.machine_intake.arrival_interlock.arrival_slot_key(subject_wire: subject_wire)
 }
 
@@ -52,24 +52,24 @@ fn network_install_hold_reading(observed: std.durable_exclusive_hold.DurableHold
   match observed {
     std.durable_exclusive_hold.HoldSlotAbsent => gunbc.host.network_install.HoldFree
     std.durable_exclusive_hold.HoldSlotFree { generation: _, released_by: _ } => gunbc.host.network_install.HoldFree
-    std.durable_exclusive_hold.HoldSlotHeld { generation: _, owner: owner } => gunbc.host.network_install.HoldHeldBy { owner: owner as NonEmptyStr }
+    std.durable_exclusive_hold.HoldSlotHeld { generation: _, owner: owner } => gunbc.host.network_install.HoldHeldBy { owner: owner as std.types.NonEmptyStr }
     std.durable_exclusive_hold.HoldSlotUndecodable { generation: _, detail: detail } => gunbc.host.network_install.HoldUnreadable { detail: detail as String }
     std.durable_exclusive_hold.HoldObservationUnavailable { cause: cause } => gunbc.host.network_install.HoldUnreadable { detail: std.durable_compare_and_set.cas_unreadable_slot_detail(cause: cause) }
   }
 }
 
-fn network_install_store_hold_read(store: NetworkInstallStore, slot: NonEmptyStr) -> gunbc.host.network_install.NetworkInstallHoldReading {
+fn network_install_store_hold_read(store: NetworkInstallStore, slot: std.types.NonEmptyStr) -> gunbc.host.network_install.NetworkInstallHoldReading {
   network_install_hold_reading(observed: gunbc.durable_exclusive_hold_file_store.observe_file_hold(root: store.root, key: slot))
 }
 
 fn network_install_store_hold_acquire(
   store: NetworkInstallStore,
   request: gunbc.host.network_install.NetworkInstallHoldRequest,
-  slot: NonEmptyStr,
+  slot: std.types.NonEmptyStr,
 ) -> gunbc.host.network_install.NetworkInstallHoldReading {
   match gunbc.durable_exclusive_hold_file_store.file_hold_acquire(root: store.root, slot_key: slot, requested_owner: request.owner as std.durable_exclusive_hold.DurableHoldOwnerRef) {
-    gunbc.durable_exclusive_hold_file_store.FileHoldAcquired { slot_key: _, owner: _, generation: _, acquisition_fence: fence } => HoldAcquired { fence: fence }
-    gunbc.durable_exclusive_hold_file_store.FileHoldOccupied { slot_key: _, holder: holder, generation: _ } => gunbc.host.network_install.HoldHeldBy { owner: holder as NonEmptyStr }
+    gunbc.durable_exclusive_hold_file_store.FileHoldAcquired { slot_key: _, owner: _, generation: _, acquisition_fence: fence } => gunbc.host.network_install.HoldAcquired { fence: fence }
+    gunbc.durable_exclusive_hold_file_store.FileHoldOccupied { slot_key: _, holder: holder, generation: _ } => gunbc.host.network_install.HoldHeldBy { owner: holder as std.types.NonEmptyStr }
     gunbc.durable_exclusive_hold_file_store.FileHoldAcquireLost { slot_key: _ } => gunbc.host.network_install.HoldUnreadable { detail: "the hold was taken by another acquirer first" }
     gunbc.durable_exclusive_hold_file_store.FileHoldAcquireStoreUnavailable { slot_key: _, cause: _ } => gunbc.host.network_install.HoldUnreadable { detail: "the hold store could not be read" }
     gunbc.durable_exclusive_hold_file_store.FileHoldSlotUndecodable { slot_key: _, generation: _, detail: detail } => gunbc.host.network_install.HoldUnreadable { detail: detail as String }
@@ -79,8 +79,8 @@ fn network_install_store_hold_acquire(
 
 fn network_install_store_hold_release(
   store: NetworkInstallStore,
-  slot: NonEmptyStr,
-  owner: NonEmptyStr,
+  slot: std.types.NonEmptyStr,
+  owner: std.types.NonEmptyStr,
   authority: gunbc.host.network_install.NetworkInstallReleaseAuthority,
 ) -> Bool {
   let fence_to_present = match authority {
@@ -118,14 +118,14 @@ fn network_install_store_hold_release(
   }
 }
 
-fn network_install_edge_user_data_subject(mac: extdeps.network.mac.Eui48Address) -> NonEmptyStr {
-  join(["install-user-data ", extdeps.network.mac.render_mac_address(addr: mac) as String], "") as NonEmptyStr
+fn network_install_edge_user_data_subject(mac: extdeps.network.mac.Eui48Address) -> std.types.NonEmptyStr {
+  join(["install-user-data ", extdeps.network.mac.render_mac_address(addr: mac) as String], "") as std.types.NonEmptyStr
 }
 
 type NetworkInstallEdgeFileStanding
-  = EdgeFileNotAmongTheRun { subject: NonEmptyStr }
-  | EdgeFileSettled { path: NonEmptyStr }
-  | EdgeFileUnsettled { path: NonEmptyStr, reason: NonEmptyStr }
+  = EdgeFileNotAmongTheRun { subject: std.types.NonEmptyStr }
+  | EdgeFileSettled { path: std.types.NonEmptyStr }
+  | EdgeFileUnsettled { path: std.types.NonEmptyStr, reason: std.types.NonEmptyStr }
 
 fn network_install_edge_file_settled(standing: NetworkInstallEdgeFileStanding) -> Bool {
   match standing {
@@ -136,8 +136,8 @@ fn network_install_edge_file_settled(standing: NetworkInstallEdgeFileStanding) -
 }
 
 fn network_install_edge_file_standing(
-  files: List<gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeFileResult>,
-  subject: NonEmptyStr,
+  files: std.types.List<gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeFileResult>,
+  subject: std.types.NonEmptyStr,
 ) -> NetworkInstallEdgeFileStanding {
   fold(files, init: EdgeFileNotAmongTheRun { subject: subject }, f: (acc, r) => match acc {
     EdgeFileSettled { path: _ } => acc
@@ -145,15 +145,15 @@ fn network_install_edge_file_standing(
     EdgeFileNotAmongTheRun { subject: wanted } =>
       if (r.file.subject as String) == (wanted as String) {
         match r.outcome {
-          gunbc.fleet.site_pxe_edge_converge.EdgeFileWrittenAndReadBack => EdgeFileSettled { path: r.file.path as NonEmptyStr }
-          gunbc.fleet.site_pxe_edge_converge.EdgeFileLeftInPlace => EdgeFileSettled { path: r.file.path as NonEmptyStr }
+          gunbc.fleet.site_pxe_edge_converge.EdgeFileWrittenAndReadBack => EdgeFileSettled { path: r.file.path as std.types.NonEmptyStr }
+          gunbc.fleet.site_pxe_edge_converge.EdgeFileLeftInPlace => EdgeFileSettled { path: r.file.path as std.types.NonEmptyStr }
           gunbc.fleet.site_pxe_edge_converge.EdgeFileWriteRefused { step: step, reason: reason } => EdgeFileUnsettled {
-            path: r.file.path as NonEmptyStr,
-            reason: join([step as String, ": ", reason as String], "") as NonEmptyStr,
+            path: r.file.path as std.types.NonEmptyStr,
+            reason: join([step as String, ": ", reason as String], "") as std.types.NonEmptyStr,
           }
           gunbc.fleet.site_pxe_edge_converge.EdgeFileNotApplied { reason: reason } => EdgeFileUnsettled {
-            path: r.file.path as NonEmptyStr,
-            reason: join(["not applied: ", reason as String], "") as NonEmptyStr,
+            path: r.file.path as std.types.NonEmptyStr,
+            reason: join(["not applied: ", reason as String], "") as std.types.NonEmptyStr,
           }
         }
       } else {
@@ -163,7 +163,7 @@ fn network_install_edge_file_standing(
 }
 
 fn network_install_edge_install_admitted(
-  installs: List<gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeInstallStanding>,
+  installs: std.types.List<gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeInstallStanding>,
   mac: extdeps.network.mac.Eui48Address,
 ) -> Bool {
   fold(installs, init: false, f: (acc, s) => match s {
@@ -175,8 +175,8 @@ fn network_install_edge_install_admitted(
 fn network_install_store_binding_stage(
   target: gunbc.fleet.fleet_known_hosts_anchor.SshTarget,
   context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext,
-  decided_at: EpochMs,
-  client: NonEmptyStr,
+  decided_at: std.types.EpochMs,
+  client: std.types.NonEmptyStr,
   request: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeInstallRequest,
 ) -> gunbc.host.network_install.NetworkInstallBindingEvidence {
   let run = gunbc.fleet.site_pxe_edge_converge.run_site_pxe_edge(
@@ -211,7 +211,7 @@ fn network_install_store_binding_stage(
 fn network_install_store_binding_withdraw(
   target: gunbc.fleet.fleet_known_hosts_anchor.SshTarget,
   context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext,
-  decided_at: EpochMs,
+  decided_at: std.types.EpochMs,
   mac: extdeps.network.mac.Eui48Address,
 ) -> Bool {
   let run = gunbc.fleet.site_pxe_edge_converge.run_site_pxe_edge(

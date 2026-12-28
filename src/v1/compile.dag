@@ -119,7 +119,6 @@ type CompilePipelineOptions {
   analyze_equality_key_census: Bool
   declaration_scope: v1.compiler.infer.DeclarationScope
   program_source_closure: List<String>
-  program_import_facts: List<v1.compiler.infer.ImportFact>
 }
 
 type TestReferenceOccurrence {
@@ -293,11 +292,11 @@ fn test_reference_diagnostics(typed: v1.compiler.infer_items.ResolvedGraph, sour
 }
 
 fn default_compile_pipeline_options() -> CompilePipelineOptions {
-  CompilePipelineOptions { analyze_complexity: false, analyze_ownership: true, analyze_test_references: true, analyze_equality_key_census: true, declaration_scope: v1.compiler.infer.EveryDeclaration, program_source_closure: [], program_import_facts: [] }
+  CompilePipelineOptions { analyze_complexity: false, analyze_ownership: true, analyze_test_references: true, analyze_equality_key_census: true, declaration_scope: v1.compiler.infer.EveryDeclaration, program_source_closure: [] }
 }
 
 fn run_settle_compile_options(scope: v1.compiler.infer.DeclarationScope) -> CompilePipelineOptions {
-  CompilePipelineOptions { analyze_complexity: false, analyze_ownership: false, analyze_test_references: false, analyze_equality_key_census: false, declaration_scope: scope, program_source_closure: [], program_import_facts: [] }
+  CompilePipelineOptions { analyze_complexity: false, analyze_ownership: false, analyze_test_references: false, analyze_equality_key_census: false, declaration_scope: scope, program_source_closure: [] }
 }
 
 fn run_complexity_analysis(typed: v1.compiler.infer_items.ResolvedGraph, source_indices: Map<String, v1.std.core.NewlineIndex>) -> v1.compiler.complexity.ComplexityReport {
@@ -357,55 +356,55 @@ fn dag_node_missing_ref_error(node: v1.std.core.Node) -> v1.std.core.ErrorNode {
   )
 }
 
-fn dag_emit_check_ref_target(node: v1.std.core.Node, key_to_id: Map<String, String>) -> List<v1.std.core.ErrorNode> {
-  match map_get(key_to_id, v1.compiler.dag_collect.dag_node_key(node: node)) {
+fn dag_emit_check_ref_target(node: v1.std.core.Node, node_ids: v1.compiler.dag_collect_support.DagNodeIds) -> List<v1.std.core.ErrorNode> {
+  match v1.compiler.dag_collect.dag_node_id(node: node, ids: node_ids) {
     Present { value: _ } => []
     Absent => [dag_node_missing_ref_error(node: node)]
   }
 }
 
-fn dag_emit_check_optional_ref_target(value: v1.std.core.Node?, key_to_id: Map<String, String>) -> List<v1.std.core.ErrorNode> {
+fn dag_emit_check_optional_ref_target(value: v1.std.core.Node?, node_ids: v1.compiler.dag_collect_support.DagNodeIds) -> List<v1.std.core.ErrorNode> {
   match value {
-    Present { value: inner } => dag_emit_check_ref_target(node: inner, key_to_id: key_to_id)
+    Present { value: inner } => dag_emit_check_ref_target(node: inner, node_ids: node_ids)
     Absent => []
   }
 }
 
-fn dag_emit_check_inferred_ref_target(value: v1.std.core.InferredNode?, key_to_id: Map<String, String>) -> List<v1.std.core.ErrorNode> {
+fn dag_emit_check_inferred_ref_target(value: v1.std.core.InferredNode?, node_ids: v1.compiler.dag_collect_support.DagNodeIds) -> List<v1.std.core.ErrorNode> {
   match value {
-    Present { value: v1.std.core.Resolved { node: n } } => dag_emit_check_ref_target(node: n, key_to_id: key_to_id)
+    Present { value: v1.std.core.Resolved { node: n } } => dag_emit_check_ref_target(node: n, node_ids: node_ids)
     _ => []
   }
 }
 
-fn dag_emit_check_node_refs(node: v1.std.core.Node, key_to_id: Map<String, String>) -> List<v1.std.core.ErrorNode> {
+fn dag_emit_check_node_refs(node: v1.std.core.Node, node_ids: v1.compiler.dag_collect_support.DagNodeIds) -> List<v1.std.core.ErrorNode> {
   concat(
     if is_import_statement_node(n: node) {
       []
     } else {
-      node.children |> flat_map(c => dag_emit_check_ref_target(node: c, key_to_id: key_to_id))
+      node.children |> flat_map(c => dag_emit_check_ref_target(node: c, node_ids: node_ids))
     },
     if v1.compiler.dag_collect.is_module_shell_node(n: node) {
       []
     } else {
-      node.params |> flat_map(p => dag_emit_check_ref_target(node: p, key_to_id: key_to_id))
+      node.params |> flat_map(p => dag_emit_check_ref_target(node: p, node_ids: node_ids))
     },
-    node.uses |> flat_map(u => dag_emit_check_ref_target(node: u, key_to_id: key_to_id)),
-    dag_emit_check_optional_ref_target(value: node.body, key_to_id: key_to_id),
-    dag_emit_check_optional_ref_target(value: node.transport, key_to_id: key_to_id),
-    node.properties |> flat_map(p => dag_emit_check_ref_target(node: p, key_to_id: key_to_id)),
-    dag_emit_check_optional_ref_target(value: node.type_annotation, key_to_id: key_to_id),
+    node.uses |> flat_map(u => dag_emit_check_ref_target(node: u, node_ids: node_ids)),
+    dag_emit_check_optional_ref_target(value: node.body, node_ids: node_ids),
+    dag_emit_check_optional_ref_target(value: node.transport, node_ids: node_ids),
+    node.properties |> flat_map(p => dag_emit_check_ref_target(node: p, node_ids: node_ids)),
+    dag_emit_check_optional_ref_target(value: node.type_annotation, node_ids: node_ids),
     concat(
-      dag_emit_check_inferred_ref_target(value: node.inferred, key_to_id: key_to_id),
+      dag_emit_check_inferred_ref_target(value: node.inferred, node_ids: node_ids),
       match node.expr_data {
         ExprCall { call_semantics: call_semantics, descent_evidence: _ } => match call_semantics {
           Present { value: semantics } => match semantics {
             v1.std.core.ResolvedDirectCallSemantics { target: _, application_plan: plan } =>
               plan |> flat_map(application => concat(
-                dag_emit_check_ref_target(node: application.formal.declared_type, key_to_id: key_to_id),
+                dag_emit_check_ref_target(node: application.formal.declared_type, node_ids: node_ids),
                 concat(
-                  dag_emit_check_ref_target(node: application.formal.declaration_bound_conformance, key_to_id: key_to_id),
-                  dag_emit_check_ref_target(node: application.formal.substitution_basis, key_to_id: key_to_id)
+                  dag_emit_check_ref_target(node: application.formal.declaration_bound_conformance, node_ids: node_ids),
+                  dag_emit_check_ref_target(node: application.formal.substitution_basis, node_ids: node_ids)
                 )
               ))
             _ => []
@@ -418,37 +417,31 @@ fn dag_emit_check_node_refs(node: v1.std.core.Node, key_to_id: Map<String, Strin
   )
 }
 
-fn dag_emit_ref_errors(order: List<v1.std.core.Node>, key_to_id: Map<String, String>) -> List<v1.std.core.ErrorNode> {
-  order |> flat_map(n => dag_emit_check_node_refs(node: n, key_to_id: key_to_id))
-}
-
-fn build_dag_key_to_id(order: List<v1.std.core.Node>) -> Map<String, String> {
-  order |> enumerate |> fold(init: empty_map(), f: (acc, pair) =>
-    map_insert(acc, v1.compiler.dag_collect.dag_node_key(node: pair.second), concat("n", to_string(value: pair.first)))
-  )
+fn dag_emit_ref_errors(order: List<v1.std.core.Node>, node_ids: v1.compiler.dag_collect_support.DagNodeIds) -> List<v1.std.core.ErrorNode> {
+  order |> flat_map(n => dag_emit_check_node_refs(node: n, node_ids: node_ids))
 }
 
 fn dag_graph_source_indices(typed: v1.compiler.infer_items.ResolvedGraph) -> Map<String, v1.std.core.NewlineIndex> {
   typed.modules |> fold(init: empty_map(), f: (acc, m) => map_merge(acc, m.type_env.source_indices))
 }
 
-fn serialize_node_ref(node: v1.std.core.Node, key_to_id: Map<String, String>) -> String {
-  match map_get(key_to_id, v1.compiler.dag_collect.dag_node_key(node: node)) {
+fn serialize_node_ref(node: v1.std.core.Node, node_ids: v1.compiler.dag_collect_support.DagNodeIds) -> String {
+  match v1.compiler.dag_collect.dag_node_id(node: node, ids: node_ids) {
     Present { value: id } => concat("{\"$ref\": ", v1.compiler.dag_collect_support.json_quote(s: id), "}")
     Absent => "{\"$ref\": null}"
   }
 }
 
-fn json_optional_node_ref(value: v1.std.core.Node?, key_to_id: Map<String, String>) -> String {
+fn json_optional_node_ref(value: v1.std.core.Node?, node_ids: v1.compiler.dag_collect_support.DagNodeIds) -> String {
   match value {
-    Present { value: inner } => serialize_node_ref(node: inner, key_to_id: key_to_id)
+    Present { value: inner } => serialize_node_ref(node: inner, node_ids: node_ids)
     Absent => "null"
   }
 }
 
-fn json_optional_inferred_node_ref(value: v1.std.core.InferredNode?, key_to_id: Map<String, String>) -> String {
+fn json_optional_inferred_node_ref(value: v1.std.core.InferredNode?, node_ids: v1.compiler.dag_collect_support.DagNodeIds) -> String {
   match value {
-    Present { value: inner } => serialize_inferred_node_ref(inferred: inner, key_to_id: key_to_id)
+    Present { value: inner } => serialize_inferred_node_ref(inferred: inner, node_ids: node_ids)
     Absent => "null"
   }
 }
@@ -610,20 +603,20 @@ fn serialize_match_pattern(pattern: v1.std.core.MatchPattern, source_indices: Ma
   }
 }
 
-fn serialize_field_init(field_init: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>, key_to_id: Map<String, String>) -> String {
+fn serialize_field_init(field_init: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>, node_ids: v1.compiler.dag_collect_support.DagNodeIds) -> String {
   concat(
     "{\"name\": ", v1.compiler.dag_collect_support.json_quote(s: v1.std.core.field_init_node_name_at(n: field_init, source_indices: source_indices)),
-    ", \"value\": ", serialize_node_ref(node: v1.std.core.field_init_node_value(n: field_init), key_to_id: key_to_id),
+    ", \"value\": ", serialize_node_ref(node: v1.std.core.field_init_node_value(n: field_init), node_ids: node_ids),
     "}")
 }
 
-fn serialize_resolved_call_formal(value: v1.std.core.ResolvedCallFormal, key_to_id: Map<String, String>) -> String {
+fn serialize_resolved_call_formal(value: v1.std.core.ResolvedCallFormal, node_ids: v1.compiler.dag_collect_support.DagNodeIds) -> String {
   concat(
     "{\"formal_index\": ", to_string(value: value.formal_index),
     ", \"parameter_identity\": ", v1.compiler.dag_collect_support.json_quote(s: value.formal.parameter_identity),
-    ", \"declared_type\": ", serialize_node_ref(node: value.formal.declared_type, key_to_id: key_to_id),
-    ", \"declaration_bound_conformance\": ", serialize_node_ref(node: value.formal.declaration_bound_conformance, key_to_id: key_to_id),
-    ", \"substitution_basis\": ", serialize_node_ref(node: value.formal.substitution_basis, key_to_id: key_to_id),
+    ", \"declared_type\": ", serialize_node_ref(node: value.formal.declared_type, node_ids: node_ids),
+    ", \"declaration_bound_conformance\": ", serialize_node_ref(node: value.formal.declaration_bound_conformance, node_ids: node_ids),
+    ", \"substitution_basis\": ", serialize_node_ref(node: value.formal.substitution_basis, node_ids: node_ids),
     ", \"matched_argument_index\": ", match value.matched_argument_index {
       Present { value: index } => to_string(value: index)
       Absent => "null"
@@ -632,12 +625,12 @@ fn serialize_resolved_call_formal(value: v1.std.core.ResolvedCallFormal, key_to_
   )
 }
 
-fn serialize_call_semantics(value: v1.std.core.CallSemantics?, key_to_id: Map<String, String>) -> String {
+fn serialize_call_semantics(value: v1.std.core.CallSemantics?, node_ids: v1.compiler.dag_collect_support.DagNodeIds) -> String {
   match value {
     Present { value: v1.std.core.PlainCallSemantics { target: target } } =>
       concat("{\"kind\": \"PlainCallSemantics\", \"target\": ", serialize_call_target_identity(value: target), "}")
     Present { value: v1.std.core.ResolvedDirectCallSemantics { target: target, application_plan: plan } } =>
-      concat("{\"kind\": \"ResolvedDirectCallSemantics\", \"target\": ", serialize_call_target_identity(value: target), ", \"application_plan\": ", json_list(items: plan |> map(formal => serialize_resolved_call_formal(value: formal, key_to_id: key_to_id))), "}")
+      concat("{\"kind\": \"ResolvedDirectCallSemantics\", \"target\": ", serialize_call_target_identity(value: target), ", \"application_plan\": ", json_list(items: plan |> map(formal => serialize_resolved_call_formal(value: formal, node_ids: node_ids))), "}")
     Present { value: v1.std.core.LookupCallSemantics { target: target } } =>
       concat("{\"kind\": \"LookupCallSemantics\", \"target\": ", serialize_call_target_identity(value: target), "}")
     Present { value: v1.std.core.FunctionValueCallSemantics } =>
@@ -646,7 +639,7 @@ fn serialize_call_semantics(value: v1.std.core.CallSemantics?, key_to_id: Map<St
   }
 }
 
-fn serialize_method_semantics(value: v1.std.core.MethodSemantics?, source_indices: Map<String, v1.std.core.NewlineIndex>, key_to_id: Map<String, String>) -> String {
+fn serialize_method_semantics(value: v1.std.core.MethodSemantics?, source_indices: Map<String, v1.std.core.NewlineIndex>, node_ids: v1.compiler.dag_collect_support.DagNodeIds) -> String {
   match value {
     Present { value: v1.std.core.PlainMethodSemantics } =>
       "{\"kind\": \"PlainMethodSemantics\"}"
@@ -656,14 +649,14 @@ fn serialize_method_semantics(value: v1.std.core.MethodSemantics?, source_indice
         "{\"kind\": \"AlgebraMethodSemantics\", \"method_name\": ",
         v1.compiler.dag_collect_support.json_quote(s: mn),
         ", \"fold_accumulator_type\": ",
-        json_optional_node_ref(value: fold_accumulator_type, key_to_id: key_to_id),
+        json_optional_node_ref(value: fold_accumulator_type, node_ids: node_ids),
         "}")
     Present { value: v1.std.core.ServiceMethodSemantics { service_name: service_name, op_params: op_params } } =>
       concat(
         "{\"kind\": \"ServiceMethodSemantics\", \"service_name\": ",
         v1.compiler.dag_collect_support.json_quote(s: service_name),
         ", \"op_params\": ",
-        json_list(items: op_params |> map(p => serialize_param(param: p, source_indices: source_indices, key_to_id: key_to_id))),
+        json_list(items: op_params |> map(p => serialize_param(param: p, source_indices: source_indices, node_ids: node_ids))),
         "}")
     Absent => "null"
   }
@@ -739,7 +732,7 @@ fn serialize_descent_evidence(de: List<std.induction.SubValueRelation>?) -> Stri
   }
 }
 
-fn serialize_expr_data(expr_node: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>, key_to_id: Map<String, String>) -> String {
+fn serialize_expr_data(expr_node: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>, node_ids: v1.compiler.dag_collect_support.DagNodeIds) -> String {
   let ch = expr_node.children
   let name = v1.std.core.authored_name_at(source_indices: source_indices, node: expr_node)
   match expr_node.expr_data {
@@ -778,110 +771,110 @@ fn serialize_expr_data(expr_node: v1.std.core.Node, source_indices: Map<String, 
           Present { value: inner } => serialize_field_summary(summary: inner)
           Absent => "null"
         },
-        ", \"children\": ", json_list(items: ch |> map(c => serialize_node_ref(node: c, key_to_id: key_to_id))),
+        ", \"children\": ", json_list(items: ch |> map(c => serialize_node_ref(node: c, node_ids: node_ids))),
         "}")
     ExprCall { call_semantics: call_semantics, descent_evidence: de } =>
       let func = v1.std.core.expr_call_func_at(texpr: expr_node, source_indices: source_indices)
       concat(
         "{\"kind\": \"ExprCall\", \"func\": ", v1.compiler.dag_collect_support.json_quote(s: func),
-        ", \"call_semantics\": ", serialize_call_semantics(value: call_semantics, key_to_id: key_to_id),
+        ", \"call_semantics\": ", serialize_call_semantics(value: call_semantics, node_ids: node_ids),
         ", \"descent_evidence\": ", serialize_descent_evidence(de: de),
-        ", \"children\": ", json_list(items: ch |> map(c => serialize_node_ref(node: c, key_to_id: key_to_id))),
+        ", \"children\": ", json_list(items: ch |> map(c => serialize_node_ref(node: c, node_ids: node_ids))),
         "}")
     ExprMethodCall { method_semantics: method_semantics } =>
       let method = v1.std.core.expr_method_name_at(texpr: expr_node, source_indices: source_indices)
       concat(
         "{\"kind\": \"ExprMethodCall\", \"method\": ", v1.compiler.dag_collect_support.json_quote(s: method),
-        ", \"method_semantics\": ", serialize_method_semantics(value: method_semantics, source_indices: source_indices, key_to_id: key_to_id),
-        ", \"children\": ", json_list(items: ch |> map(c => serialize_node_ref(node: c, key_to_id: key_to_id))),
+        ", \"method_semantics\": ", serialize_method_semantics(value: method_semantics, source_indices: source_indices, node_ids: node_ids),
+        ", \"children\": ", json_list(items: ch |> map(c => serialize_node_ref(node: c, node_ids: node_ids))),
         "}")
     ExprBinOp { op: op, algebra_field: af } =>
       concat(
         "{\"kind\": \"ExprBinOp\", \"op\": ", v1.compiler.dag_collect_support.json_quote(s: bin_op_name(value: op)),
         ", \"algebra_field\": ", match af { Present { value: f } => v1.compiler.dag_collect_support.json_quote(s: v1.compiler.infer_types.algebra_field_kind_name(kind: f))  Absent => "null" },
-        ", \"children\": ", json_list(items: ch |> map(c => serialize_node_ref(node: c, key_to_id: key_to_id))),
+        ", \"children\": ", json_list(items: ch |> map(c => serialize_node_ref(node: c, node_ids: node_ids))),
         "}")
     ExprUnaryOp { op: op } =>
       concat(
         "{\"kind\": \"ExprUnaryOp\", \"op\": ", v1.compiler.dag_collect_support.json_quote(s: unary_op_name(value: op)),
-        ", \"children\": ", json_list(items: ch |> map(c => serialize_node_ref(node: c, key_to_id: key_to_id))),
+        ", \"children\": ", json_list(items: ch |> map(c => serialize_node_ref(node: c, node_ids: node_ids))),
         "}")
     ExprLambda =>
       let params = v1.std.core.lambda_param_names_at(texpr: expr_node, source_indices: source_indices)
       concat(
         "{\"kind\": \"ExprLambda\", \"params\": ", json_list(items: params |> map(p => v1.compiler.dag_collect_support.json_quote(s: p))),
-        ", \"children\": ", json_list(items: ch |> map(c => serialize_node_ref(node: c, key_to_id: key_to_id))),
+        ", \"children\": ", json_list(items: ch |> map(c => serialize_node_ref(node: c, node_ids: node_ids))),
         "}")
     ExprLet =>
       concat(
         "{\"kind\": \"ExprLet\", \"name\": ", v1.compiler.dag_collect_support.json_quote(s: name),
-        ", \"children\": ", json_list(items: ch |> map(c => serialize_node_ref(node: c, key_to_id: key_to_id))),
+        ", \"children\": ", json_list(items: ch |> map(c => serialize_node_ref(node: c, node_ids: node_ids))),
         "}")
     ExprRecordLit { parent_enum: parent_enum } =>
       let type_name = v1.std.core.record_lit_type_name_at(texpr: expr_node, source_indices: source_indices)
       concat(
         "{\"kind\": \"ExprRecordLit\", \"type_name\": ", json_optional_string(value: type_name),
         ", \"parent_enum\": ", json_optional_string(value: parent_enum),
-        ", \"children\": ", json_list(items: ch |> map(c => serialize_node_ref(node: c, key_to_id: key_to_id))),
+        ", \"children\": ", json_list(items: ch |> map(c => serialize_node_ref(node: c, node_ids: node_ids))),
         "}")
     ExprForEach =>
       let variable = v1.std.core.foreach_variable_at(texpr: expr_node, source_indices: source_indices)
       concat(
         "{\"kind\": \"ExprForEach\", \"variable\": ", v1.compiler.dag_collect_support.json_quote(s: variable),
-        ", \"children\": ", json_list(items: ch |> map(c => serialize_node_ref(node: c, key_to_id: key_to_id))),
+        ", \"children\": ", json_list(items: ch |> map(c => serialize_node_ref(node: c, node_ids: node_ids))),
         "}")
     ExprMatch =>
       concat(
         "{\"kind\": \"ExprMatch\"",
-        ", \"children\": ", json_list(items: ch |> map(c => serialize_node_ref(node: c, key_to_id: key_to_id))),
+        ", \"children\": ", json_list(items: ch |> map(c => serialize_node_ref(node: c, node_ids: node_ids))),
         "}")
     ExprIf =>
       concat(
         "{\"kind\": \"ExprIf\"",
-        ", \"children\": ", json_list(items: ch |> map(c => serialize_node_ref(node: c, key_to_id: key_to_id))),
+        ", \"children\": ", json_list(items: ch |> map(c => serialize_node_ref(node: c, node_ids: node_ids))),
         "}")
     ExprListLit =>
       concat(
         "{\"kind\": \"ExprListLit\"",
-        ", \"children\": ", json_list(items: ch |> map(c => serialize_node_ref(node: c, key_to_id: key_to_id))),
+        ", \"children\": ", json_list(items: ch |> map(c => serialize_node_ref(node: c, node_ids: node_ids))),
         "}")
     ExprStringInterp =>
       concat(
         "{\"kind\": \"ExprStringInterp\"",
-        ", \"children\": ", json_list(items: ch |> map(c => serialize_node_ref(node: c, key_to_id: key_to_id))),
+        ", \"children\": ", json_list(items: ch |> map(c => serialize_node_ref(node: c, node_ids: node_ids))),
         "}")
     ExprBlock =>
       concat(
         "{\"kind\": \"ExprBlock\"",
-        ", \"children\": ", json_list(items: ch |> map(c => serialize_node_ref(node: c, key_to_id: key_to_id))),
+        ", \"children\": ", json_list(items: ch |> map(c => serialize_node_ref(node: c, node_ids: node_ids))),
         "}")
     ExprCast =>
       concat(
         "{\"kind\": \"ExprCast\"",
-        ", \"children\": ", json_list(items: ch |> map(c => serialize_node_ref(node: c, key_to_id: key_to_id))),
+        ", \"children\": ", json_list(items: ch |> map(c => serialize_node_ref(node: c, node_ids: node_ids))),
         "}")
     ExprIndex =>
       concat(
         "{\"kind\": \"ExprIndex\"",
-        ", \"children\": ", json_list(items: ch |> map(c => serialize_node_ref(node: c, key_to_id: key_to_id))),
+        ", \"children\": ", json_list(items: ch |> map(c => serialize_node_ref(node: c, node_ids: node_ids))),
         "}")
     ExprSlice =>
       concat(
         "{\"kind\": \"ExprSlice\"",
-        ", \"children\": ", json_list(items: ch |> map(c => serialize_node_ref(node: c, key_to_id: key_to_id))),
+        ", \"children\": ", json_list(items: ch |> map(c => serialize_node_ref(node: c, node_ids: node_ids))),
         "}")
     ExprReturn =>
       concat(
         "{\"kind\": \"ExprReturn\"",
-        ", \"children\": ", json_list(items: ch |> map(c => serialize_node_ref(node: c, key_to_id: key_to_id))),
+        ", \"children\": ", json_list(items: ch |> map(c => serialize_node_ref(node: c, node_ids: node_ids))),
         "}")
   }
 }
 
-fn serialize_inferred_node_ref(inferred: v1.std.core.InferredNode, key_to_id: Map<String, String>) -> String {
+fn serialize_inferred_node_ref(inferred: v1.std.core.InferredNode, node_ids: v1.compiler.dag_collect_support.DagNodeIds) -> String {
   match inferred {
     v1.std.core.Resolved { node: node } =>
-      concat("{\"kind\": \"Resolved\", \"node\": ", serialize_node_ref(node: node, key_to_id: key_to_id), "}")
+      concat("{\"kind\": \"Resolved\", \"node\": ", serialize_node_ref(node: node, node_ids: node_ids), "}")
     v1.std.core.CompilerError { message: message, span: span } =>
       concat(
         "{\"kind\": \"CompilerError\", \"message\": ", v1.compiler.dag_collect_support.json_quote(s: message),
@@ -894,19 +887,19 @@ fn serialize_inferred_node_ref(inferred: v1.std.core.InferredNode, key_to_id: Ma
   }
 }
 
-fn serialize_resource_use(resource_use: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>, key_to_id: Map<String, String>) -> String {
+fn serialize_resource_use(resource_use: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>, node_ids: v1.compiler.dag_collect_support.DagNodeIds) -> String {
   concat(
     "{\"name\": ", v1.compiler.dag_collect_support.json_quote(s: v1.std.core.resource_use_name_at(n: resource_use, source_indices: source_indices)),
-    ", \"resource\": ", serialize_node_ref(node: v1.std.core.resource_use_resource(n: resource_use), key_to_id: key_to_id),
+    ", \"resource\": ", serialize_node_ref(node: v1.std.core.resource_use_resource(n: resource_use), node_ids: node_ids),
     ", \"span\": ", serialize_span(span: resource_use.span),
     "}")
 }
 
-fn serialize_param(param: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>, key_to_id: Map<String, String>) -> String {
+fn serialize_param(param: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>, node_ids: v1.compiler.dag_collect_support.DagNodeIds) -> String {
   concat(
     "{\"name\": ", v1.compiler.dag_collect_support.json_quote(s: v1.std.core.param_node_name_at(n: param, source_indices: source_indices)),
-    ", \"type_expr\": ", serialize_node_ref(node: v1.std.core.param_node_type_expr(n: param), key_to_id: key_to_id),
-    ", \"default_value\": ", json_optional_node_ref(value: v1.std.core.param_node_default_value(n: param), key_to_id: key_to_id),
+    ", \"type_expr\": ", serialize_node_ref(node: v1.std.core.param_node_type_expr(n: param), node_ids: node_ids),
+    ", \"default_value\": ", json_optional_node_ref(value: v1.std.core.param_node_default_value(n: param), node_ids: node_ids),
     ", \"span\": ", serialize_span(span: v1.std.core.param_node_span(n: param)),
     "}")
 }
@@ -917,11 +910,11 @@ fn is_import_statement_node(n: v1.std.core.Node) -> Bool {
       && (n.params |> count) == 0)
 }
 
-fn serialize_node_params_json(node: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>, key_to_id: Map<String, String>) -> String {
+fn serialize_node_params_json(node: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>, node_ids: v1.compiler.dag_collect_support.DagNodeIds) -> String {
   if v1.compiler.dag_collect.is_module_shell_node(n: node) {
     "[]"
   } else {
-    json_list(items: node.params |> map(param => serialize_param(param: param, source_indices: source_indices, key_to_id: key_to_id)))
+    json_list(items: node.params |> map(param => serialize_param(param: param, source_indices: source_indices, node_ids: node_ids)))
   }
 }
 
@@ -936,13 +929,13 @@ fn serialize_module_imports_json(node: v1.std.core.Node, source_indices: Map<Str
   }
 }
 
-fn serialize_node_record(node: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>, key_to_id: Map<String, String>) -> String {
+fn serialize_node_record(node: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>, node_ids: v1.compiler.dag_collect_support.DagNodeIds) -> String {
   concat(
     "{\"name\": ", v1.compiler.dag_collect_support.json_quote(s: v1.std.core.authored_name_at(source_indices: source_indices, node: node)),
     ", \"imports\": ", serialize_module_imports_json(node: node, source_indices: source_indices),
     ", \"span\": ", serialize_span(span: node.span),
     ", \"ident_span\": ", json_optional_span(value: node.ident_span),
-    ", \"children\": ", json_list(items: node.children |> map(child => serialize_node_ref(node: child, key_to_id: key_to_id))),
+    ", \"children\": ", json_list(items: node.children |> map(child => serialize_node_ref(node: child, node_ids: node_ids))),
     ", \"connective\": ",
     match node.connective {
       Conj => v1.compiler.dag_collect_support.json_quote(s: v1.compiler.dag_collect_support.connective_name(value: Conj))
@@ -950,34 +943,34 @@ fn serialize_node_record(node: v1.std.core.Node, source_indices: Map<String, v1.
       v1.std.core.NoConnective => "null"
       v1.std.core.Arrow => v1.compiler.dag_collect_support.json_quote(s: v1.compiler.dag_collect_support.connective_name(value: v1.std.core.Arrow))
     },
-    ", \"params\": ", serialize_node_params_json(node: node, source_indices: source_indices, key_to_id: key_to_id),
-    ", \"inferred\": ", json_optional_inferred_node_ref(value: node.inferred, key_to_id: key_to_id),
+    ", \"params\": ", serialize_node_params_json(node: node, source_indices: source_indices, node_ids: node_ids),
+    ", \"inferred\": ", json_optional_inferred_node_ref(value: node.inferred, node_ids: node_ids),
     ", \"return_cardinality\": ", v1.compiler.dag_collect_support.json_quote(s: cardinality_name(value: node.return_cardinality)),
-    ", \"uses\": ", json_list(items: node.uses |> map(item => serialize_resource_use(resource_use: item, source_indices: source_indices, key_to_id: key_to_id))),
-    ", \"body\": ", json_optional_node_ref(value: node.body, key_to_id: key_to_id),
-    ", \"transport\": ", json_optional_node_ref(value: node.transport, key_to_id: key_to_id),
-    ", \"properties\": ", json_list(items: node.properties |> map(prop => serialize_field_init(field_init: prop, source_indices: source_indices, key_to_id: key_to_id))),
-    ", \"type_annotation\": ", json_optional_node_ref(value: node.type_annotation, key_to_id: key_to_id),
+    ", \"uses\": ", json_list(items: node.uses |> map(item => serialize_resource_use(resource_use: item, source_indices: source_indices, node_ids: node_ids))),
+    ", \"body\": ", json_optional_node_ref(value: node.body, node_ids: node_ids),
+    ", \"transport\": ", json_optional_node_ref(value: node.transport, node_ids: node_ids),
+    ", \"properties\": ", json_list(items: node.properties |> map(prop => serialize_field_init(field_init: prop, source_indices: source_indices, node_ids: node_ids))),
+    ", \"type_annotation\": ", json_optional_node_ref(value: node.type_annotation, node_ids: node_ids),
     ", \"is_self_recursive\": ", json_bool(value: node.is_self_recursive),
     ", \"has_non_tail_self_call\": ", json_bool(value: node.has_non_tail_self_call),
-    ", \"expr_data\": ", serialize_expr_data(expr_node: node, source_indices: source_indices, key_to_id: key_to_id),
+    ", \"expr_data\": ", serialize_expr_data(expr_node: node, source_indices: source_indices, node_ids: node_ids),
     "}")
 }
 
-fn serialize_typed_module(module: v1.compiler.infer_items.TypedModule, key_to_id: Map<String, String>) -> String {
+fn serialize_typed_module(module: v1.compiler.infer_items.TypedModule, node_ids: v1.compiler.dag_collect_support.DagNodeIds) -> String {
   concat(
-    "{\"module\": ", serialize_node_ref(node: module.module, key_to_id: key_to_id),
-    ", \"items\": ", json_list(items: module.items |> map(item => serialize_node_ref(node: item, key_to_id: key_to_id))),
+    "{\"module\": ", serialize_node_ref(node: module.module, node_ids: node_ids),
+    ", \"items\": ", json_list(items: module.items |> map(item => serialize_node_ref(node: item, node_ids: node_ids))),
     ", \"item_registry_keys\": ", json_list(items: sorted_map_keys(module.item_registry) |> map(k => v1.compiler.dag_collect_support.json_quote(s: k))),
     "}")
 }
 
-fn serialize_dag_nodes_table(order: List<v1.std.core.Node>, source_indices: Map<String, v1.std.core.NewlineIndex>, key_to_id: Map<String, String>) -> String {
+fn serialize_dag_nodes_table(order: List<v1.std.core.Node>, source_indices: Map<String, v1.std.core.NewlineIndex>, node_ids: v1.compiler.dag_collect_support.DagNodeIds) -> String {
   order |> enumerate |> map(pair =>
     concat(
       v1.compiler.dag_collect_support.json_quote(s: concat("n", to_string(value: pair.first))),
       ": ",
-      serialize_node_record(node: pair.second, source_indices: source_indices, key_to_id: key_to_id))
+      serialize_node_record(node: pair.second, source_indices: source_indices, node_ids: node_ids))
   ) |> join(separator: ", ")
 }
 
@@ -995,18 +988,15 @@ fn serialize_diagnostic(diagnostic: v1.std.core.ErrorNode) -> String {
 fn emit_dag_artifact(typed: v1.compiler.infer_items.ResolvedGraph) -> v1.compiler.emit_core_support.EmitResult {
   let collected = v1.compiler.dag_collect.collect_dag_nodes(typed: typed)
   let _ = trace_mark("compile.emit.dag.collect.done")
-  if collected.collision_errors |> count > 0 {
-    return v1.compiler.emit_core_support.EmitResult { files: [], diagnostics: collected.collision_errors, emitted_edges: [], rust_crates: [] }
-  }
   let order = collected.order
-  let key_to_id = build_dag_key_to_id(order: order)
-  let ref_errors = dag_emit_ref_errors(order: order, key_to_id: key_to_id)
+  let node_ids = v1.compiler.dag_collect.build_dag_node_ids(order: order)
+  let ref_errors = dag_emit_ref_errors(order: order, node_ids: node_ids)
   if ref_errors |> count > 0 {
     return v1.compiler.emit_core_support.EmitResult { files: [], diagnostics: ref_errors, emitted_edges: [], rust_crates: [] }
   }
   let source_indices = dag_graph_source_indices(typed: typed)
-  let nodes_json = serialize_dag_nodes_table(order: order, source_indices: source_indices, key_to_id: key_to_id)
-  let modules_json = typed.modules |> map(m => serialize_typed_module(module: m, key_to_id: key_to_id)) |> join(separator: ", ")
+  let nodes_json = serialize_dag_nodes_table(order: order, source_indices: source_indices, node_ids: node_ids)
+  let modules_json = typed.modules |> map(m => serialize_typed_module(module: m, node_ids: node_ids)) |> join(separator: ", ")
   let diagnostics_json = typed.diagnostics |> map(d => serialize_diagnostic(diagnostic: d)) |> join(separator: ", ")
   let item_registry_json = sorted_map_keys(typed.item_registry) |> map(k => v1.compiler.dag_collect_support.json_quote(s: k)) |> join(separator: ", ")
   let json = concat(
@@ -1062,7 +1052,7 @@ fn emittable_graph_from_graph(typed: v1.compiler.infer_items.ResolvedGraph) -> E
 }
 
 fn emit_from_artifact_plan(emittable: EmittableGraph, artifact_plan: v1.compiler.artifact.ArtifactPlan) -> v1.compiler.emit_core_support.EmitResult {
-  emit_from_artifact_plan_with_partition_rows(emittable: emittable, artifact_plan: artifact_plan, partition_rows: gunbc.stage0.stage0_crate_partition_generated.generated_partition_crate_rows())
+  emit_from_artifact_plan_with_partition_rows(emittable: emittable, artifact_plan: artifact_plan, partition_rows: gunbc.stage0.stage0_crate_partition_generated.generated_partition_crate_rows)
 }
 
 fn emit_from_artifact_plan_with_partition_rows(emittable: EmittableGraph, artifact_plan: v1.compiler.artifact.ArtifactPlan, partition_rows: List<gunbc.stage0.stage0_crate_partition_generated.GeneratedPartitionCrateRow>) -> v1.compiler.emit_core_support.EmitResult {
@@ -1392,7 +1382,7 @@ fn compile_frontend_with_options(frontend: FrontendResult, options: CompilePipel
       let norm = v1.compiler.normalize.normalize_graph(graph: graph, source_indices: source_indices)
       let _ = trace_mark("compile.normalize.done")
       let norm_diags = norm.diagnostics
-      let pass = v1.compiler.infer.reconcile_scoped(graph: norm.graph, source_indices: source_indices, intern_table: frontend.intern_table, scope: options.declaration_scope, equality_key_census: options.analyze_equality_key_census, program_source_closure: options.program_source_closure, program_import_facts: options.program_import_facts)
+      let pass = v1.compiler.infer.reconcile_scoped(graph: norm.graph, source_indices: source_indices, intern_table: frontend.intern_table, scope: options.declaration_scope, equality_key_census: options.analyze_equality_key_census, program_source_closure: options.program_source_closure)
       let typed = pass.graph
       let _ = trace_mark("compile.reconcile.done")
       let typed_diags = typed.diagnostics
@@ -1421,7 +1411,7 @@ fn compile_frontend_with_options(frontend: FrontendResult, options: CompilePipel
         declarations: declarations,
         graph: typed,
         diagnostics: concat(frontend.diagnostics, norm_diags, all_diags, test_reference_diags, ambiguous_leaf_diags),
-        provider_demands: pass.provider_demands,
+        provider_demands: std.generated_provider.group_provider_demands(demands: concat(pass.provider_demands, v1.compiler.emit_rust.native_ingress_program_provider_demands(modules: typed.modules))),
         source_indices: source_indices,
         complexity: complexity,
         ownership: ownership,
@@ -1436,7 +1426,7 @@ fn emit_resolved_for_target(resolved: ResolvedPipelineResult, target: v1.compile
     resolved: resolved,
     target: target,
     selection: v1.compiler.artifact.RenderEveryModule,
-    partition_rows: gunbc.stage0.stage0_crate_partition_generated.generated_partition_crate_rows(),
+    partition_rows: gunbc.stage0.stage0_crate_partition_generated.generated_partition_crate_rows,
     output_form: v1.compiler.artifact.StandaloneAssembly
   )
 }
@@ -1446,7 +1436,7 @@ fn emit_resolved_for_target_in_output_form(resolved: ResolvedPipelineResult, tar
     resolved: resolved,
     target: target,
     selection: v1.compiler.artifact.RenderEveryModule,
-    partition_rows: gunbc.stage0.stage0_crate_partition_generated.generated_partition_crate_rows(),
+    partition_rows: gunbc.stage0.stage0_crate_partition_generated.generated_partition_crate_rows,
     output_form: output_form
   )
 }

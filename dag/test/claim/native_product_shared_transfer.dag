@@ -19,10 +19,10 @@ test fn the_store_directory_is_the_one_the_seed_commits_under() -> Bool {
 }
 
 test fn a_pull_request_is_attributed_by_its_head_repository() -> Bool {
-  let same = gunbc.native_product_shared_transfer.native_product_standing_for(event: "pull_request", head: "gunb-ai/gunbc", repository: "gunb-ai/gunbc") == gunbc.native_product_shared_store.SameRepoPullRequestRun
-  let fork = gunbc.native_product_shared_transfer.native_product_standing_for(event: "pull_request", head: "someone/gunbc", repository: "gunb-ai/gunbc") == gunbc.native_product_shared_store.ForkPullRequestRun
-  let unreadable = gunbc.native_product_shared_transfer.native_product_standing_for(event: "pull_request", head: "", repository: "gunb-ai/gunbc") == gunbc.native_product_shared_store.UnattributedRun
-  let queue = gunbc.native_product_shared_transfer.native_product_standing_for(event: "merge_group", head: "", repository: "gunb-ai/gunbc") == gunbc.native_product_shared_store.MergeGroupRun
-  let other = gunbc.native_product_shared_transfer.native_product_standing_for(event: "push", head: "gunb-ai/gunbc", repository: "gunb-ai/gunbc") == gunbc.native_product_shared_store.UnattributedRun
-  same && fork && unreadable && queue && other
+  let same = gunbc.native_product_shared_transfer.native_product_standing_for(event: "pull_request", head: "gunb-ai/gunbc", repository: "gunb-ai/gunbc", ref: "refs/pull/1/head") == gunbc.native_product_shared_store.SameRepoPullRequestRun
+  let fork = gunbc.native_product_shared_transfer.native_product_standing_for(event: "pull_request", head: "someone/gunbc", repository: "gunb-ai/gunbc", ref: "refs/pull/2/head") == gunbc.native_product_shared_store.ForkPullRequestRun
+  let unreadable = gunbc.native_product_shared_transfer.native_product_standing_for(event: "pull_request", head: "", repository: "gunb-ai/gunbc", ref: "refs/pull/3/head") == gunbc.native_product_shared_store.UnattributedRun
+  let push_main = gunbc.native_product_shared_transfer.native_product_standing_for(event: "push", head: "", repository: "gunb-ai/gunbc", ref: "refs/heads/main") == gunbc.native_product_shared_store.MainPushRun
+  let other = gunbc.native_product_shared_transfer.native_product_standing_for(event: "push", head: "gunb-ai/gunbc", repository: "gunb-ai/gunbc", ref: "refs/heads/topic") == gunbc.native_product_shared_store.UnattributedRun
+  same && fork && unreadable && push_main && other
 }

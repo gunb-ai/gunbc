@@ -1,0 +1,29 @@
+module test.claim.roadmap.roadmap_merged_unaccepted_bound_witness
+
+
+fn row(id: String, state: String, needs: std.types.List<String>) -> gunbc.roadmap.piece_rules.Row {
+  gunbc.roadmap.piece_rules.Row { id: id, state: state, needs: needs, checks: 1, changed: false }
+}
+
+fn path_from(a: String) -> std.types.List<gunbc.roadmap.piece_rules.Row> {
+  [row(id: "a", state: a, needs: []), row(id: "b", state: "judging", needs: ["a"]), row(id: "c", state: "open", needs: ["b"])]
+}
+
+test fn a_finished_grandparent_is_two_steps_ahead() -> Bool {
+  let blockers = gunbc.roadmap.piece_rules.blockers(rows: path_from(a: "finished"), roots: ["c"], id: "c", limit: 1)
+  any(blockers, x => x == "a") && any(blockers, x => x == "b")
+}
+
+test fn an_accepted_grandparent_is_one_step_ahead() -> Bool {
+  count(gunbc.roadmap.piece_rules.blockers(rows: path_from(a: "accepted"), roots: ["c"], id: "c", limit: 1)) == 0
+}
+
+test fn a_start_outside_the_active_closure_is_refused() -> Bool {
+  count(gunbc.roadmap.piece_rules.blockers(rows: path_from(a: "accepted"), roots: ["a"], id: "c", limit: 1)) > 0
+}
+
+test fn two_starts_cannot_consume_one_revision() -> Bool {
+  let first = gunbc.roadmap.piece_rules.current(expected: "h", actual: "h", expected_main: "m", main: "m")
+  let second = gunbc.roadmap.piece_rules.current(expected: "h", actual: "h2", expected_main: "m", main: "m")
+  first && !second
+}

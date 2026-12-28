@@ -347,7 +347,9 @@ fn roadmap_event_snapshot_close(layout: RoadmapEventCarrierLayout) -> CarrierSna
 }
 
 fn roadmap_event_append(layout: RoadmapEventCarrierLayout, event: gunbc.roadmap.roadmap_event_log.RoadmapEvent, operation: String = "") -> CarrierClosed<RoadmapEventAppend> {
-  if operation != "" && !roadmap_operation_identity_valid(operation: operation) {
+  if gunbc.roadmap.piece_switch.reserved(mode: gunbc.roadmap.piece_switch.mode, kind: event.kind) {
+    CarrierClosed { result: EventAppendRefused { id: gunbc.roadmap.roadmap_event_log.roadmap_event_envelope(e: event).id, step: "piece-authority", reason: "the acceptor owns this kind of event" }, close: SnapshotNotOpened }
+  } else if operation != "" && !roadmap_operation_identity_valid(operation: operation) {
     CarrierClosed { result: EventAppendRefused { id: gunbc.roadmap.roadmap_event_log.roadmap_event_envelope(e: event).id, step: "operation-invalid", reason: "operation identity must be 1–128 URL-safe ASCII characters" }, close: SnapshotNotOpened }
   } else {
     match roadmap_event_private_snapshot(layout: layout) {

@@ -72,9 +72,9 @@ fn workspace_commissioning_unit_bytes_match(release_dir: std.types.NonEmptyStr) 
 }
 
 fn workspace_commissioning_prior_broker_withdrawn() -> Bool {
-  let loaded = systemd.Systemctl.ShowProperty(unit: gunbc.runner.runner_microvm_slot_unit.microvm_slot_reserve_unit_name, property: "LoadState")
-  let active = systemd.Systemctl.ShowProperty(unit: gunbc.runner.runner_microvm_slot_unit.microvm_slot_reserve_unit_name, property: "ActiveState")
-  let pid = systemd.Systemctl.ShowProperty(unit: gunbc.runner.runner_microvm_slot_unit.microvm_slot_reserve_unit_name, property: "MainPID")
+  let loaded = extdeps.systemd.systemctl.systemd.Systemctl.ShowProperty(unit: gunbc.runner.runner_microvm_slot_unit.microvm_slot_reserve_unit_name, property: "LoadState")
+  let active = extdeps.systemd.systemctl.systemd.Systemctl.ShowProperty(unit: gunbc.runner.runner_microvm_slot_unit.microvm_slot_reserve_unit_name, property: "ActiveState")
+  let pid = extdeps.systemd.systemctl.systemd.Systemctl.ShowProperty(unit: gunbc.runner.runner_microvm_slot_unit.microvm_slot_reserve_unit_name, property: "MainPID")
   loaded.success && active.success && pid.success
     && std.algebra.trim(s: loaded.value) == "not-found" && std.algebra.trim(s: active.value) == "inactive" && std.algebra.trim(s: pid.value) == "0"
 }

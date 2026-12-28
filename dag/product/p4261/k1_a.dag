@@ -128,7 +128,7 @@ data k1_40ma_said: product.electrical.continuity.EvidenceRef = product.electrica
 
 data k1_j68_said: product.electrical.continuity.EvidenceRef = product.electrical.continuity.OperatorStatement { stated_on: "2026-10-21", verbatim: "I didn't read any voltage on that pin header on K1 at 40ma" }
 
-fn k1_pole(package: product.electrical.connectivity.ComponentInstanceIdentity, pole: std.nat.Nat, position: SwitchPolePosition) -> product.electrical.carrier_phase.SwitchPoleState {
+fn k1_pole(package: product.electrical.connectivity.ComponentInstanceIdentity, pole: std.nat.Nat, position: product.electrical.carrier_phase.SwitchPolePosition) -> product.electrical.carrier_phase.SwitchPoleState {
   product.electrical.carrier_phase.SwitchPoleState { package: package, pole: pole, position: position }
 }
 
@@ -181,18 +181,18 @@ data k1_vector_s2_as_p1: std.types.List<product.electrical.carrier_phase.SwitchP
 
 data k1_vector_s2_as_p1_s1_2_away: std.types.List<product.electrical.carrier_phase.SwitchPoleState> = [k1_pole(package: k1_s2, pole: 1, position: product.electrical.carrier_phase.TowardOnLegend), k1_pole(package: k1_s2, pole: 2, position: product.electrical.carrier_phase.AwayFromOnLegend), k1_pole(package: k1_s1, pole: 1, position: product.electrical.carrier_phase.TowardOnLegend), k1_pole(package: k1_s1, pole: 2, position: product.electrical.carrier_phase.AwayFromOnLegend)]
 
-fn k1_phase_at(key: std.types.NonEmptyStr, supply: product.electrical.carrier_phase.SupplyReading, vector: std.types.List<product.electrical.carrier_phase.SwitchPoleState>, indicators: IndicatorPattern, volts: std.types.List<product.electrical.carrier_phase.PhaseNodeVoltage>, evidence: std.types.List<product.electrical.continuity.EvidenceRef>) -> product.electrical.carrier_phase.CarrierPhaseObservation {
+fn k1_phase_at(key: std.types.NonEmptyStr, supply: product.electrical.carrier_phase.SupplyReading, vector: std.types.List<product.electrical.carrier_phase.SwitchPoleState>, indicators: product.electrical.carrier_phase.IndicatorPattern, volts: std.types.List<product.electrical.carrier_phase.PhaseNodeVoltage>, evidence: std.types.List<product.electrical.continuity.EvidenceRef>) -> product.electrical.carrier_phase.CarrierPhaseObservation {
   product.electrical.carrier_phase.CarrierPhaseObservation {
     key: key, asset: gunbc.fleet.fleet_asset_identity.p4261_k1_a, conditions: k1_live_bench, setting: product.electrical.carrier_phase.SettingUnrecorded, supply: supply, switch_vector: vector,
     held: Absent, recovering_from: Absent, settling: product.electrical.carrier_phase.SettlingUnrecorded, indicators: indicators, node_voltages: volts, aliased_voltages: [], evidence: evidence,
   }
 }
 
-fn k1_phase(key: std.types.NonEmptyStr, ma: std.nat.Nat, vector: std.types.List<product.electrical.carrier_phase.SwitchPoleState>, indicators: IndicatorPattern, volts: std.types.List<product.electrical.carrier_phase.PhaseNodeVoltage>, evidence: std.types.List<product.electrical.continuity.EvidenceRef>) -> product.electrical.carrier_phase.CarrierPhaseObservation {
+fn k1_phase(key: std.types.NonEmptyStr, ma: std.nat.Nat, vector: std.types.List<product.electrical.carrier_phase.SwitchPoleState>, indicators: product.electrical.carrier_phase.IndicatorPattern, volts: std.types.List<product.electrical.carrier_phase.PhaseNodeVoltage>, evidence: std.types.List<product.electrical.continuity.EvidenceRef>) -> product.electrical.carrier_phase.CarrierPhaseObservation {
   k1_phase_at(key: key, supply: product.p4261.bench.e1_read_ma(count: ma), vector: vector, indicators: indicators, volts: volts, evidence: evidence)
 }
 
-fn k1_transition(key: std.types.NonEmptyStr, from_phase: std.types.NonEmptyStr, stimulus: PhaseStimulus, to_phase: std.types.NonEmptyStr, supply_trace: std.types.List<product.electrical.carrier_phase.SupplyReading>, indicator_trace: std.types.List<IndicatorPattern>, evidence: std.types.List<product.electrical.continuity.EvidenceRef>) -> product.electrical.carrier_phase.CarrierTransitionObservation {
+fn k1_transition(key: std.types.NonEmptyStr, from_phase: std.types.NonEmptyStr, stimulus: product.electrical.carrier_phase.PhaseStimulus, to_phase: std.types.NonEmptyStr, supply_trace: std.types.List<product.electrical.carrier_phase.SupplyReading>, indicator_trace: std.types.List<product.electrical.carrier_phase.IndicatorPattern>, evidence: std.types.List<product.electrical.continuity.EvidenceRef>) -> product.electrical.carrier_phase.CarrierTransitionObservation {
   product.electrical.carrier_phase.CarrierTransitionObservation { key: key, asset: gunbc.fleet.fleet_asset_identity.p4261_k1_a, from_phase: from_phase, stimulus: stimulus, to_phase: to_phase, supply_trace: supply_trace, indicator_trace: indicator_trace, audible: product.electrical.carrier_phase.NoSoundReported, evidence: evidence }
 }
 

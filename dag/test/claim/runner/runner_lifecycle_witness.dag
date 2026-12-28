@@ -62,14 +62,14 @@ fn standing_width_agrees(standing: gunbc.runner.runner_slot_allocation.HostRunne
 }
 
 test fn witness_srv3_srv4_committed_width_agrees_with_the_derivation() -> Bool {
-  standing_width_agrees(standing: gunbc.runner.runner_slot_allocation.gunbc_runner_slot_allocation_srv3, host: gunbc.fleet.fleet_host_identity.operator_host_srv3)
-    && standing_width_agrees(standing: gunbc.runner.runner_slot_allocation.gunbc_runner_slot_allocation_srv4, host: gunbc.fleet.fleet_host_identity.operator_host_srv4)
+  standing_width_agrees(standing: gunbc.runner.runner_slot_allocation.gunbc_runner_slot_allocation_srv3, host: gunbc.fleet.fleet_host_identity.operator_host_74c35a)
+    && standing_width_agrees(standing: gunbc.runner.runner_slot_allocation.gunbc_runner_slot_allocation_srv4, host: gunbc.fleet.fleet_host_identity.operator_host_ab7230)
 }
 
 test fn witness_host_capacity_receipt_converged_shape() -> Bool {
   let w = 3
   let receipt = gunbc.runner.runner_lifecycle.HostRunnerCapacityReceipt {
-    host: gunbc.fleet.fleet_host_identity.operator_host_srv3,
+    host: gunbc.fleet.fleet_host_identity.operator_host_74c35a,
     requested_width: w,
     materialized_count: w,
     active_unit_count: w,
@@ -83,7 +83,7 @@ test fn witness_host_capacity_receipt_converged_shape() -> Bool {
 test fn witness_RED_host_capacity_receipt_one_count_short_does_not_converge() -> Bool {
   let w = 3
   !gunbc.runner.runner_lifecycle.host_runner_capacity_converged(receipt: gunbc.runner.runner_lifecycle.HostRunnerCapacityReceipt {
-    host: gunbc.fleet.fleet_host_identity.operator_host_srv3,
+    host: gunbc.fleet.fleet_host_identity.operator_host_74c35a,
     requested_width: w,
     materialized_count: w,
     active_unit_count: w,
@@ -92,7 +92,7 @@ test fn witness_RED_host_capacity_receipt_one_count_short_does_not_converge() ->
     slots: [],
   })
     && !gunbc.runner.runner_lifecycle.host_runner_capacity_converged(receipt: gunbc.runner.runner_lifecycle.HostRunnerCapacityReceipt {
-      host: gunbc.fleet.fleet_host_identity.operator_host_srv3,
+      host: gunbc.fleet.fleet_host_identity.operator_host_74c35a,
       requested_width: w,
       materialized_count: w - 1,
       active_unit_count: w,
@@ -103,7 +103,7 @@ test fn witness_RED_host_capacity_receipt_one_count_short_does_not_converge() ->
 }
 
 test fn witness_slot_identity_formats_zero_padded_unit() -> Bool {
-  let slot = gunbc.build_cache.build_cache_instance.RunnerSlotIdentity { host: gunbc.fleet.fleet_host_identity.operator_host_srv3, slot_index: 6 }
+  let slot = gunbc.build_cache.build_cache_instance.RunnerSlotIdentity { host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, slot_index: 6 }
   gunbc.build_cache.build_cache_instance.runner_slot_instance_name(slot: slot) == "srv3-06"
     && gunbc.runner.runner_unit.runner_slot_unit_name(slot: slot) == "actions-runner@srv3-06.service"
 }
@@ -123,13 +123,13 @@ fn fabric_member_has_no_github_add_sequence(slot: gunbc.build_cache.build_cache_
 test fn the_fabric_slot_cannot_be_registered_and_the_gate_is_not_vacuous() -> Bool {
   fabric_member_has_no_github_add_sequence(slot: gunbc.runner.runner_slot_allocation.srv1_microvm_shakedown_slot())
     && fabric_member_has_no_github_add_sequence(slot: gunbc.runner.runner_slot_allocation.srv1_revision_job_slot())
-    && sequence_registers_with_github(seq: gunbc.runner.runner_lifecycle.runner_slot_add_sequence_for(host: gunbc.fleet.fleet_host_identity.operator_host_srv3, slot_index: 6))
-    && sequence_registers_with_github(seq: gunbc.runner.runner_lifecycle.runner_slot_add_sequence_for(host: gunbc.fleet.fleet_host_identity.operator_host_srv4, slot_index: 6))
+    && sequence_registers_with_github(seq: gunbc.runner.runner_lifecycle.runner_slot_add_sequence_for(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, slot_index: 6))
+    && sequence_registers_with_github(seq: gunbc.runner.runner_lifecycle.runner_slot_add_sequence_for(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, slot_index: 6))
 }
 
 test fn the_incarnation_name_agrees_with_the_slot_name_above_the_old_enumerated_range() -> Bool {
-  let slot = gunbc.build_cache.build_cache_instance.RunnerSlotIdentity { host: gunbc.fleet.fleet_host_identity.operator_host_srv3, slot_index: 9 }
-  (gunbc.runner.runner_incarnation.runner_slot_incarnation(host: gunbc.fleet.fleet_host_identity.operator_host_srv3, slot_index: 9, unit_active: true).registration_name as String)
+  let slot = gunbc.build_cache.build_cache_instance.RunnerSlotIdentity { host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, slot_index: 9 }
+  (gunbc.runner.runner_incarnation.runner_slot_incarnation(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, slot_index: 9, unit_active: true).registration_name as String)
     == gunbc.build_cache.build_cache_instance.runner_slot_instance_name(slot: slot)
     && gunbc.build_cache.build_cache_instance.runner_slot_instance_name(slot: slot) == "srv3-09"
 }

@@ -784,12 +784,12 @@ type CurlSignedRun {
   stderr: String
 }
 
-fn curl_http_signature_get(url: std.types.NonEmptyStr, date: std.types.NonEmptyStr, authorization: std.types.NonEmptyStr, max_time: std.measure.Second) -> CurlSignedRun uses net: Network {
+fn curl_http_signature_get(url: std.types.NonEmptyStr, date: std.types.NonEmptyStr, authorization: std.types.NonEmptyStr, max_time: std.measure.Second) -> CurlSignedRun uses net: std.resources.Network {
   let run = curl.HttpSignature.SignedGet(url: url, date: date, authorization: authorization, max_seconds: to_string(std.measure.second_count(s: max_time)) as std.types.NonEmptyStr)
   CurlSignedRun { exit_code: run.exit_code, stdout: run.stdout, stderr: run.stderr }
 }
 
-fn curl_http_signature_post_json(url: std.types.NonEmptyStr, date: std.types.NonEmptyStr, authorization: std.types.NonEmptyStr, max_time: std.measure.Second, content_sha256: std.types.NonEmptyStr, retry_token: std.types.NonEmptyStr, body: String) -> CurlSignedRun uses net: Network {
+fn curl_http_signature_post_json(url: std.types.NonEmptyStr, date: std.types.NonEmptyStr, authorization: std.types.NonEmptyStr, max_time: std.measure.Second, content_sha256: std.types.NonEmptyStr, retry_token: std.types.NonEmptyStr, body: String) -> CurlSignedRun uses net: std.resources.Network {
   let run = curl.HttpSignature.SignedPostJson(url: url, date: date, authorization: authorization, max_seconds: to_string(std.measure.second_count(s: max_time)) as std.types.NonEmptyStr, content_sha256: content_sha256, retry_token: retry_token, body: body)
   CurlSignedRun { exit_code: run.exit_code, stdout: run.stdout, stderr: run.stderr }
 }

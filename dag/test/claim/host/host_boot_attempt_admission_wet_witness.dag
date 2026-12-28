@@ -51,7 +51,7 @@ fn refused_as_consumed(cause: gunbc.host.host_boot_attempt_admission.AttemptRece
 
 fn hold_taken_and_released(root: std.types.NonEmptyStr) -> Bool {
   let owner = "boot-run:wet-witness" as std.durable_exclusive_hold.DurableHoldOwnerRef
-  match gunbc.durable_exclusive_hold_file_store.file_hold_acquire(root: root, slot_key: gunbc.fleet.fleet_host_identity.operator_host_mtcollins1 as std.types.NonEmptyStr, requested_owner: owner) {
+  match gunbc.durable_exclusive_hold_file_store.file_hold_acquire(root: root, slot_key: gunbc.fleet.fleet_host_identity.operator_host_4a10df as std.types.NonEmptyStr, requested_owner: owner) {
     gunbc.durable_exclusive_hold_file_store.FileHoldAcquired { slot_key: k, owner: o, generation: g, acquisition_fence: fence } =>
       match gunbc.durable_exclusive_hold_file_store.file_hold_release_assess(root: root, slot_key: k, owner: o, presented: fence, released_by: "boot-run:wet-witness" as std.durable_exclusive_hold.DurableHoldReleaseRef) {
         gunbc.durable_exclusive_hold_file_store.FileHoldReleasePlanned { plan: p } =>
@@ -80,8 +80,8 @@ fn attempt_slot_controls(tree: gunbc.host_state_root.HostStateTree) -> Bool {
         match gunbc.host.managed_host_unit_hold.unit_hold_store(tree: tree) {
           gunbc.host.managed_host_unit_hold.UnitHoldStoreUnready { detail: _ } => false
           gunbc.host.managed_host_unit_hold.UnitHoldStoreReady { store: h } => {
-            let a = gunbc.host.host_boot_attempt_admission.attempt_slot_key(host: gunbc.fleet.fleet_host_identity.operator_host_mtcollins1, nonce: "nonce-a")
-            let b = gunbc.host.host_boot_attempt_admission.attempt_slot_key(host: gunbc.fleet.fleet_host_identity.operator_host_mtcollins1, nonce: "nonce-b")
+            let a = gunbc.host.host_boot_attempt_admission.attempt_slot_key(host: gunbc.fleet.fleet_host_identity.operator_host_4a10df, nonce: "nonce-a")
+            let b = gunbc.host.host_boot_attempt_admission.attempt_slot_key(host: gunbc.fleet.fleet_host_identity.operator_host_4a10df, nonce: "nonce-b")
             let first_a = consumed(c: gunbc.host.host_boot_attempt_admission.consume_attempt_slot(store: s, key: a, payload: "consumed by receipt-a"))
             let repeated_a = already_consumed(c: gunbc.host.host_boot_attempt_admission.consume_attempt_slot(store: s, key: a, payload: "consumed by receipt-a"))
             let then_b = consumed(c: gunbc.host.host_boot_attempt_admission.consume_attempt_slot(store: s, key: b, payload: "consumed by receipt-b"))

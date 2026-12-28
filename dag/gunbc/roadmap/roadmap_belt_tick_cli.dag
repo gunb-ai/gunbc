@@ -3,7 +3,7 @@ module gunbc.roadmap.roadmap_belt_tick_cli
 
 
 fn belt_run_once_cli() -> std.process.ProcessExit {
-  match extdeps.shell.shell.Env.Get(name: gunbc.host.host_layout.belt_spawn_workdir_env_var).value {
+  match gunbc.environment_value.environment_value_trimmed(name: gunbc.host.host_layout.belt_spawn_workdir_env_var) {
     Absent =>
       std.process.exit_failure(reason: "belt_run_once_cli: GUNBC_BELT_SPAWN_WORKDIR not set — the spawn root is a per-deployment fact and defaulting it would actuate production's tree (fail-closed)")
     Present { value: workdir } =>
@@ -118,7 +118,7 @@ fn belt_pair_serve_gate_over_fleet_ssh(instance: gunbc.roadmap.roadmap_dashboard
         instance: instance,
         observation: gunbc.live_deploy.deployed_tree_observation.observe_deployed_tree_at(
           context: context,
-          target: gunbc.fleet.fleet_ssh_locus.fleet_locus_ssh_target(host: instance.host_identity as product.host_identity.HostIdentity),
+          target: gunbc.fleet.fleet_reach_endpoint.fleet_locus_ssh_target(host: instance.host_identity as product.host_identity.HostIdentity),
           repo: instance.repo_root as std.types.NonEmptyStr,
         ),
       ),
@@ -245,7 +245,7 @@ fn belt_served_observation_exit(instance: gunbc.roadmap.roadmap_dashboard_instan
 }
 
 fn belt_observe_once_cli() -> std.process.ProcessExit {
-  match extdeps.shell.shell.Env.Get(name: gunbc.host.host_layout.belt_spawn_workdir_env_var).value {
+  match gunbc.environment_value.environment_value_trimmed(name: gunbc.host.host_layout.belt_spawn_workdir_env_var) {
     Absent =>
       std.process.exit_failure(reason: "belt_observe_once_cli: GUNBC_BELT_SPAWN_WORKDIR not set — the instance root is a per-deployment fact (fail-closed)")
     Present { value: workdir } =>
@@ -459,7 +459,7 @@ fn belt_integrate_one_cli(repo_root: String, node_id: gunbc.planning.piece.Minte
 
 
 fn belt_instance_from_env(entry: String, continuation: fn(gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> std.process.ProcessExit) -> std.process.ProcessExit {
-  match extdeps.shell.shell.Env.Get(name: gunbc.host.host_layout.belt_spawn_workdir_env_var).value {
+  match gunbc.environment_value.environment_value_trimmed(name: gunbc.host.host_layout.belt_spawn_workdir_env_var) {
     Absent => std.process.exit_failure(reason: join([entry, ": GUNBC_BELT_SPAWN_WORKDIR not set -- the instance is a per-deployment fact (fail-closed)"], ""))
     Present { value: workdir } =>
       if string_length(s: workdir) == 0 {

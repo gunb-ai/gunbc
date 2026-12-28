@@ -72,7 +72,7 @@ fn w_never_ran(e: gunbc.compute.restricted_compile_serve.RestrictedCompileBuildE
 data w_unit: String = "gunbc-compile@3-4242-2000.service"
 
 fn w_decided(t: gunbc.compute.restricted_compile_serve.RestrictedCompileTransfer) -> gunbc.compute.restricted_compile_serve.RestrictedCompileBuildEnd {
-  gunbc.compute.restricted_compile_serve.restricted_compile_build_end_decide(transfer: t, unit: std.optional.Present { value: w_unit as std.types.NonEmptyStr }, instances: gunbc.compute.work_provider_local.ComputeExecOk { stdout: concat(w_unit, " loaded active running"), stderr: "" }, unit_events: none)
+  gunbc.compute.restricted_compile_serve.restricted_compile_build_end_decide(transfer: t, unit: std.optional.Present { value: w_unit as std.types.NonEmptyStr }, instances: gunbc.compute.compute_exec.ComputeExecOk { stdout: concat(w_unit, " loaded active running"), stderr: "" }, unit_events: none)
 }
 
 test fn a_transfer_that_never_reached_the_build_service_releases_its_seat_at_once() -> Bool {
@@ -92,5 +92,5 @@ test fn a_transfer_that_never_reached_the_build_service_releases_its_seat_at_onc
     && !gunbc.compute.restricted_compile_serve.restricted_compile_build_end_releases(end: gunbc.compute.restricted_compile_serve.RestrictedCompileBuildUnconfirmed { reason: "the answer did not name its build unit" })
     && gunbc.compute.work_request.work_refusal_kind_word(r: gunbc.compute.work_request.BuildServiceUnreachable { exit_code: 1 }) == "build-service-unreachable"
     && std.algebra.string_contains(s: gunbc.compute.work_request.work_refusal_detail(r: gunbc.compute.work_request.BuildServiceUnreachable { exit_code: 1 }), pattern: "no build unit ran")
-    && (match gunbc.compute.remote_build.remote_build_ending_of_refusal(cause: (gunbc.compute.work_request.BuildServiceUnreachable { exit_code: 1 })) { gunbc.compute.remote_build_wire.ServeHostCannotServe => true  _ => false })
+    && (match gunbc.compute.remote_build_serve.remote_build_ending_of_refusal(cause: (gunbc.compute.work_request.BuildServiceUnreachable { exit_code: 1 })) { gunbc.compute.remote_build_wire.ServeHostCannotServe => true  _ => false })
 }

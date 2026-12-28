@@ -54,7 +54,7 @@ fn real_ref(module_path: String, decl: String) -> std.decl_ref.DeclarationRef {
 }
 
 fn current_unit_key() -> String {
-  match gunbc.fleet.fleet_machine_unit_binding.machine_unit_standing_in(admission: gunbc.fleet.fleet_machine_unit_binding.fleet_machine_unit_admission, machine: gunbc.fleet.fleet_host_identity.operator_host_mtcollins1) {
+  match gunbc.fleet.fleet_machine_unit_binding.machine_unit_standing_in(admission: gunbc.fleet.fleet_machine_unit_binding.fleet_machine_unit_admission, machine: gunbc.fleet.fleet_host_identity.operator_host_4a10df) {
     std.optional.Absent => ""
     std.optional.Present { value: u } =>
       match u {
@@ -65,22 +65,22 @@ fn current_unit_key() -> String {
 }
 
 fn retired_ledger() -> std.types.List<gunbc.fleet.machine_lifecycle.MachineRetirement> {
-  gunbc.fleet.machine_lifecycle.retired_ledger_with(ledger: [], machine: gunbc.fleet.fleet_host_identity.operator_host_mtcollins1)
+  gunbc.fleet.machine_lifecycle.retired_ledger_with(ledger: [], machine: gunbc.fleet.fleet_host_identity.operator_host_4a10df)
 }
 
 test fn fixture_board_swap_rebinds_the_handle() -> Bool {
   let swap = fixture_board_swap_evidence(
-    machine: gunbc.fleet.fleet_host_identity.operator_host_mtcollins1,
+    machine: gunbc.fleet.fleet_host_identity.operator_host_4a10df,
     endpoint: fixture_mtcollins1_bmc_endpoint,
     swapped_serial: swapped_board_serial,
   )
   match gunbc.fleet.machine_lifecycle.admit_machine_transition(
-    t: (gunbc.fleet.machine_lifecycle.RebindAfterBoardSwap { machine: gunbc.fleet.fleet_host_identity.operator_host_mtcollins1, replacement: swap, held_receipts: [receipt_for(unit: current_unit_key())] }),
+    t: (gunbc.fleet.machine_lifecycle.RebindAfterBoardSwap { machine: gunbc.fleet.fleet_host_identity.operator_host_4a10df, replacement: swap, held_receipts: [receipt_for(unit: current_unit_key())] }),
   ) {
     gunbc.fleet.machine_lifecycle.TransitionAdmitted { transition: _, effect: e, route: _ } =>
       match e {
         gunbc.fleet.machine_lifecycle.UnitRebound { machine: m, superseded: old, replacement: new, receipts_now_refused: rs } =>
-          product.host_identity.host_identity_eq(a: m, b: gunbc.fleet.fleet_host_identity.operator_host_mtcollins1)
+          product.host_identity.host_identity_eq(a: m, b: gunbc.fleet.fleet_host_identity.operator_host_4a10df)
             && (old.value as String) == old_board_serial
             && (new.value as String) == swapped_board_serial
             && rs.length() == 1
@@ -91,11 +91,11 @@ test fn fixture_board_swap_rebinds_the_handle() -> Bool {
 }
 
 test fn the_old_receipt_refuses_at_the_physical_binding_admission() -> Bool {
-  match gunbc.fleet.fleet_machine_unit_binding.machine_unit_standing_in(admission: gunbc.fleet.fleet_machine_unit_binding.fleet_machine_unit_admission, machine: gunbc.fleet.fleet_host_identity.operator_host_mtcollins1) {
+  match gunbc.fleet.fleet_machine_unit_binding.machine_unit_standing_in(admission: gunbc.fleet.fleet_machine_unit_binding.fleet_machine_unit_admission, machine: gunbc.fleet.fleet_host_identity.operator_host_4a10df) {
     std.optional.Absent => false
     std.optional.Present { value: standing } =>
       match gunbc.host.physical_machine_binding.physical_machine_admission(
-        host: gunbc.fleet.fleet_host_identity.operator_host_mtcollins1,
+        host: gunbc.fleet.fleet_host_identity.operator_host_4a10df,
         unit_standing: standing,
         current_subject: (std.optional.Present { value: receipt_for(unit: swapped_board_serial) }),
         fleet: std.optional.Absent,
@@ -109,15 +109,15 @@ test fn the_old_receipt_refuses_at_the_physical_binding_admission() -> Bool {
 
 test fn a_swap_to_the_same_board_refuses() -> Bool {
   let same = fixture_board_swap_evidence(
-    machine: gunbc.fleet.fleet_host_identity.operator_host_mtcollins1,
+    machine: gunbc.fleet.fleet_host_identity.operator_host_4a10df,
     endpoint: fixture_mtcollins1_bmc_endpoint,
     swapped_serial: old_board_serial,
   )
   match gunbc.fleet.machine_lifecycle.admit_machine_transition(
-    t: (gunbc.fleet.machine_lifecycle.RebindAfterBoardSwap { machine: gunbc.fleet.fleet_host_identity.operator_host_mtcollins1, replacement: same, held_receipts: [] }),
+    t: (gunbc.fleet.machine_lifecycle.RebindAfterBoardSwap { machine: gunbc.fleet.fleet_host_identity.operator_host_4a10df, replacement: same, held_receipts: [] }),
   ) {
     gunbc.fleet.machine_lifecycle.TransitionRefused { transition: _, cause: gunbc.fleet.machine_lifecycle.RebindToSameUnit { machine: m, unit: _ } } =>
-      product.host_identity.host_identity_eq(a: m, b: gunbc.fleet.fleet_host_identity.operator_host_mtcollins1)
+      product.host_identity.host_identity_eq(a: m, b: gunbc.fleet.fleet_host_identity.operator_host_4a10df)
     _ => false
   }
 }
@@ -132,15 +132,15 @@ test fn a_transition_on_an_unregistered_handle_refuses_naming_it() -> Bool {
 
 test fn a_rebind_without_a_current_binding_refuses() -> Bool {
   let swap = fixture_board_swap_evidence(
-    machine: gunbc.fleet.fleet_host_identity.operator_host_srv3,
+    machine: gunbc.fleet.fleet_host_identity.operator_host_74c35a,
     endpoint: fixture_srv3_bmc_endpoint,
     swapped_serial: "fixture-srv3-new-board",
   )
   match gunbc.fleet.machine_lifecycle.admit_machine_transition(
-    t: (gunbc.fleet.machine_lifecycle.RebindAfterBoardSwap { machine: gunbc.fleet.fleet_host_identity.operator_host_srv3, replacement: swap, held_receipts: [] }),
+    t: (gunbc.fleet.machine_lifecycle.RebindAfterBoardSwap { machine: gunbc.fleet.fleet_host_identity.operator_host_74c35a, replacement: swap, held_receipts: [] }),
   ) {
     gunbc.fleet.machine_lifecycle.TransitionRefused { transition: _, cause: gunbc.fleet.machine_lifecycle.RebindWithoutCurrentBinding { machine: m } } =>
-      product.host_identity.host_identity_eq(a: m, b: gunbc.fleet.fleet_host_identity.operator_host_srv3)
+      product.host_identity.host_identity_eq(a: m, b: gunbc.fleet.fleet_host_identity.operator_host_74c35a)
     _ => false
   }
 }
@@ -151,17 +151,17 @@ test fn a_rebind_of_a_read_machine_is_not_refused_for_lacking_a_binding() -> Boo
     _ => ""
   }
   let swap = fixture_board_swap_evidence(
-    machine: gunbc.fleet.fleet_host_identity.operator_host_srv1,
+    machine: gunbc.fleet.fleet_host_identity.operator_host_dc8318,
     endpoint: fixture_srv1_bmc_endpoint,
     swapped_serial: "fixture-srv1-new-board",
   )
   match gunbc.fleet.machine_lifecycle.admit_machine_transition(
-    t: (gunbc.fleet.machine_lifecycle.RebindAfterBoardSwap { machine: gunbc.fleet.fleet_host_identity.operator_host_srv1, replacement: swap, held_receipts: [] }),
+    t: (gunbc.fleet.machine_lifecycle.RebindAfterBoardSwap { machine: gunbc.fleet.fleet_host_identity.operator_host_dc8318, replacement: swap, held_receipts: [] }),
   ) {
     gunbc.fleet.machine_lifecycle.TransitionAdmitted { transition: _, effect: e, route: _ } =>
       match e {
         gunbc.fleet.machine_lifecycle.UnitRebound { machine: m, superseded: old, replacement: new, receipts_now_refused: rs } =>
-          product.host_identity.host_identity_eq(a: m, b: gunbc.fleet.fleet_host_identity.operator_host_srv1)
+          product.host_identity.host_identity_eq(a: m, b: gunbc.fleet.fleet_host_identity.operator_host_dc8318)
             && (old.value as String) == recorded_serial
             && (new.value as String) == "fixture-srv1-new-board"
             && rs.length() == 0
@@ -177,17 +177,17 @@ test fn a_rebind_of_the_second_read_machine_is_admitted_on_its_own_observed_seri
     _ => ""
   }
   let swap = fixture_board_swap_evidence(
-    machine: operator_host_srv2,
+    machine: operator_host_c7e1f9,
     endpoint: fixture_srv2_bmc_endpoint,
     swapped_serial: "fixture-srv2-new-board",
   )
   match gunbc.fleet.machine_lifecycle.admit_machine_transition(
-    t: (gunbc.fleet.machine_lifecycle.RebindAfterBoardSwap { machine: operator_host_srv2, replacement: swap, held_receipts: [] }),
+    t: (gunbc.fleet.machine_lifecycle.RebindAfterBoardSwap { machine: operator_host_c7e1f9, replacement: swap, held_receipts: [] }),
   ) {
     gunbc.fleet.machine_lifecycle.TransitionAdmitted { transition: _, effect: e, route: _ } =>
       match e {
         gunbc.fleet.machine_lifecycle.UnitRebound { machine: m, superseded: old, replacement: new, receipts_now_refused: rs } =>
-          product.host_identity.host_identity_eq(a: m, b: operator_host_srv2)
+          product.host_identity.host_identity_eq(a: m, b: operator_host_c7e1f9)
             && (old.value as String) == recorded_serial
             && (old.value as String) == "NS1NF9000200179"
             && (new.value as String) == "fixture-srv2-new-board"
@@ -200,7 +200,7 @@ test fn a_rebind_of_the_second_read_machine_is_admitted_on_its_own_observed_seri
 
 test fn a_participation_change_alters_only_the_runner_population() -> Bool {
   match gunbc.fleet.machine_lifecycle.admit_machine_transition(
-    t: (gunbc.fleet.machine_lifecycle.ChangeParticipation { machine: gunbc.fleet.fleet_host_identity.operator_host_srv3, to: [gunbc.fleet.fleet_enrollment.InferenceServingParticipation] }),
+    t: (gunbc.fleet.machine_lifecycle.ChangeParticipation { machine: gunbc.fleet.fleet_host_identity.operator_host_74c35a, to: [gunbc.fleet.fleet_enrollment.InferenceServingParticipation] }),
   ) {
     gunbc.fleet.machine_lifecycle.TransitionAdmitted { transition: _, effect: e, route: _ } =>
       match e {
@@ -212,13 +212,13 @@ test fn a_participation_change_alters_only_the_runner_population() -> Bool {
           runner_population_after: r_after,
           enrolled_population_unchanged: enrolled_same,
         } =>
-          product.host_identity.host_identity_eq(a: m, b: gunbc.fleet.fleet_host_identity.operator_host_srv3)
+          product.host_identity.host_identity_eq(a: m, b: gunbc.fleet.fleet_host_identity.operator_host_74c35a)
             && gunbc.fleet.fleet_enrollment.participation_list_contains(ps: before, wanted: gunbc.fleet.fleet_enrollment.CiRunnerParticipation)
             && !gunbc.fleet.fleet_enrollment.participation_list_contains(ps: after, wanted: gunbc.fleet.fleet_enrollment.CiRunnerParticipation)
-            && contains_machine(r_before, gunbc.fleet.fleet_host_identity.operator_host_srv3)
-            && !contains_machine(r_after, gunbc.fleet.fleet_host_identity.operator_host_srv3)
-            && same_members_apart_from(r_before, r_after, gunbc.fleet.fleet_host_identity.operator_host_srv3)
-            && contains_machine(r_after, gunbc.fleet.fleet_host_identity.operator_host_srv1)
+            && contains_machine(r_before, gunbc.fleet.fleet_host_identity.operator_host_74c35a)
+            && !contains_machine(r_after, gunbc.fleet.fleet_host_identity.operator_host_74c35a)
+            && same_members_apart_from(r_before, r_after, gunbc.fleet.fleet_host_identity.operator_host_74c35a)
+            && contains_machine(r_after, gunbc.fleet.fleet_host_identity.operator_host_dc8318)
             && enrolled_same
         _ => false
       }
@@ -228,10 +228,10 @@ test fn a_participation_change_alters_only_the_runner_population() -> Bool {
 
 test fn a_participation_change_that_changes_nothing_refuses() -> Bool {
   match gunbc.fleet.machine_lifecycle.admit_machine_transition(
-    t: (gunbc.fleet.machine_lifecycle.ChangeParticipation { machine: gunbc.fleet.fleet_host_identity.operator_host_srv1, to: [gunbc.fleet.fleet_enrollment.CiRunnerParticipation, gunbc.fleet.fleet_enrollment.InteractiveSessionParticipation] }),
+    t: (gunbc.fleet.machine_lifecycle.ChangeParticipation { machine: gunbc.fleet.fleet_host_identity.operator_host_dc8318, to: [gunbc.fleet.fleet_enrollment.CiRunnerParticipation, gunbc.fleet.fleet_enrollment.InteractiveSessionParticipation] }),
   ) {
     gunbc.fleet.machine_lifecycle.TransitionRefused { transition: _, cause: gunbc.fleet.machine_lifecycle.ParticipationUnchanged { machine: m } } =>
-      product.host_identity.host_identity_eq(a: m, b: gunbc.fleet.fleet_host_identity.operator_host_srv1)
+      product.host_identity.host_identity_eq(a: m, b: gunbc.fleet.fleet_host_identity.operator_host_dc8318)
     _ => false
   }
 }
@@ -258,9 +258,9 @@ fn same_members_apart_from(before: std.types.List<product.host_identity.HostIden
 }
 
 test fn a_retired_handle_cannot_be_reissued_into_the_registry() -> Bool {
-  let row = filter(gunbc.hostname_allocation.fleet_machine_registry, a => product.host_identity.host_identity_eq(a: a.fleet_slot, b: gunbc.fleet.fleet_host_identity.operator_host_mtcollins1))
+  let row = filter(gunbc.hostname_allocation.fleet_machine_registry, a => product.host_identity.host_identity_eq(a: a.fleet_slot, b: gunbc.fleet.fleet_host_identity.operator_host_4a10df))
   match gunbc.fleet.machine_lifecycle.registry_reissue_admission(ledger: retired_ledger(), rows: row) {
-    std.optional.Present { value: gunbc.fleet.machine_lifecycle.RetiredHandleReissued { machine: m } } => product.host_identity.host_identity_eq(a: m, b: gunbc.fleet.fleet_host_identity.operator_host_mtcollins1)
+    std.optional.Present { value: gunbc.fleet.machine_lifecycle.RetiredHandleReissued { machine: m } } => product.host_identity.host_identity_eq(a: m, b: gunbc.fleet.fleet_host_identity.operator_host_4a10df)
     _ => false
   }
 }
@@ -273,9 +273,9 @@ test fn an_unretired_registry_admits_its_own_rows() -> Bool {
 }
 
 test fn a_transition_on_a_retired_handle_refuses_naming_it() -> Bool {
-  match gunbc.fleet.machine_lifecycle.admit_machine_transition_in(ledger: retired_ledger(), t: (gunbc.fleet.machine_lifecycle.Rename { machine: gunbc.fleet.fleet_host_identity.operator_host_mtcollins1 })) {
+  match gunbc.fleet.machine_lifecycle.admit_machine_transition_in(ledger: retired_ledger(), t: (gunbc.fleet.machine_lifecycle.Rename { machine: gunbc.fleet.fleet_host_identity.operator_host_4a10df })) {
     gunbc.fleet.machine_lifecycle.TransitionRefused { transition: _, cause: gunbc.fleet.machine_lifecycle.MachineAlreadyRetired { machine: m } } =>
-      product.host_identity.host_identity_eq(a: m, b: gunbc.fleet.fleet_host_identity.operator_host_mtcollins1)
+      product.host_identity.host_identity_eq(a: m, b: gunbc.fleet.fleet_host_identity.operator_host_4a10df)
     _ => false
   }
 }
@@ -283,10 +283,10 @@ test fn a_transition_on_a_retired_handle_refuses_naming_it() -> Bool {
 test fn retire_and_replace_refuses_a_successor_that_reissues_the_retired_handle() -> Bool {
   match gunbc.fleet.machine_lifecycle.admit_machine_transition_in(
     ledger: retired_ledger(),
-    t: (gunbc.fleet.machine_lifecycle.ReplaceRetiredMachine { retired: gunbc.fleet.fleet_host_identity.operator_host_mtcollins1, replacement: gunbc.fleet.fleet_host_identity.operator_host_mtcollins1 }),
+    t: (gunbc.fleet.machine_lifecycle.ReplaceRetiredMachine { retired: gunbc.fleet.fleet_host_identity.operator_host_4a10df, replacement: gunbc.fleet.fleet_host_identity.operator_host_4a10df }),
   ) {
     gunbc.fleet.machine_lifecycle.TransitionRefused { transition: _, cause: gunbc.fleet.machine_lifecycle.RetiredHandleReissued { machine: m } } =>
-      product.host_identity.host_identity_eq(a: m, b: gunbc.fleet.fleet_host_identity.operator_host_mtcollins1)
+      product.host_identity.host_identity_eq(a: m, b: gunbc.fleet.fleet_host_identity.operator_host_4a10df)
     _ => false
   }
 }
@@ -294,12 +294,12 @@ test fn retire_and_replace_refuses_a_successor_that_reissues_the_retired_handle(
 test fn replace_admits_a_distinct_successor_with_no_facts_inherited() -> Bool {
   match gunbc.fleet.machine_lifecycle.admit_machine_transition_in(
     ledger: retired_ledger(),
-    t: (gunbc.fleet.machine_lifecycle.ReplaceRetiredMachine { retired: gunbc.fleet.fleet_host_identity.operator_host_mtcollins1, replacement: gunbc.fleet.fleet_host_identity.operator_host_3598aa }),
+    t: (gunbc.fleet.machine_lifecycle.ReplaceRetiredMachine { retired: gunbc.fleet.fleet_host_identity.operator_host_4a10df, replacement: gunbc.fleet.fleet_host_identity.operator_host_3598aa }),
   ) {
     gunbc.fleet.machine_lifecycle.TransitionAdmitted { transition: _, effect: e, route: _ } =>
       match e {
         gunbc.fleet.machine_lifecycle.MachineReplaced { retired: r, replacement: n } =>
-          product.host_identity.host_identity_eq(a: r, b: gunbc.fleet.fleet_host_identity.operator_host_mtcollins1)
+          product.host_identity.host_identity_eq(a: r, b: gunbc.fleet.fleet_host_identity.operator_host_4a10df)
             && product.host_identity.host_identity_eq(a: n, b: gunbc.fleet.fleet_host_identity.operator_host_3598aa)
         _ => false
       }
@@ -318,11 +318,11 @@ test fn replacing_a_live_handle_refuses() -> Bool {
 
 test fn retiring_a_machine_lists_its_artifacts_for_retirement() -> Bool {
   let name = gunbc.hostname_allocation.allocated_canonical_hostname(allocation: gunbc.hostname_allocation.fleet_machine_mtcollins1) as String
-  match gunbc.fleet.machine_lifecycle.admit_machine_transition(t: (gunbc.fleet.machine_lifecycle.Retire { machine: gunbc.fleet.fleet_host_identity.operator_host_mtcollins1 })) {
+  match gunbc.fleet.machine_lifecycle.admit_machine_transition(t: (gunbc.fleet.machine_lifecycle.Retire { machine: gunbc.fleet.fleet_host_identity.operator_host_4a10df })) {
     gunbc.fleet.machine_lifecycle.TransitionAdmitted { transition: _, effect: e, route: _ } =>
       match e {
         gunbc.fleet.machine_lifecycle.MachineRetired { machine: m, artifacts: artifacts } =>
-          product.host_identity.host_identity_eq(a: m, b: gunbc.fleet.fleet_host_identity.operator_host_mtcollins1)
+          product.host_identity.host_identity_eq(a: m, b: gunbc.fleet.fleet_host_identity.operator_host_4a10df)
             && any(artifacts, a => match a {
               gunbc.fleet.machine_lifecycle.AllocatedName { machine: _, name: n } => (n as String) == name
               _ => false
@@ -359,7 +359,7 @@ test fn retiring_a_machine_lists_its_artifacts_for_retirement() -> Bool {
 
 test fn the_retirement_list_carries_the_undeclared_kinds() -> Bool {
   let rows = gunbc.fleet.machine_lifecycle.undeclared_retirement_artifact_kind_rows
-  match gunbc.fleet.machine_lifecycle.admit_machine_transition(t: (gunbc.fleet.machine_lifecycle.Retire { machine: gunbc.fleet.fleet_host_identity.operator_host_mtcollins1 })) {
+  match gunbc.fleet.machine_lifecycle.admit_machine_transition(t: (gunbc.fleet.machine_lifecycle.Retire { machine: gunbc.fleet.fleet_host_identity.operator_host_4a10df })) {
     gunbc.fleet.machine_lifecycle.TransitionAdmitted { transition: _, effect: e, route: _ } =>
       match e {
         gunbc.fleet.machine_lifecycle.MachineRetired { machine: _, artifacts: artifacts } =>
@@ -367,7 +367,7 @@ test fn the_retirement_list_carries_the_undeclared_kinds() -> Bool {
             && artifacts.length() >= rows.length()
             && all(rows, r =>
               gunbc.fleet.machine_lifecycle.retirement_list_carries_owned_kind(
-                machine: gunbc.fleet.fleet_host_identity.operator_host_mtcollins1,
+                machine: gunbc.fleet.fleet_host_identity.operator_host_4a10df,
                 name: r.name as String,
                 step: owned_step_of_kind(kind: r),
               ))
@@ -397,9 +397,9 @@ fn owned_step_of_kind(kind: gunbc.fleet.machine_lifecycle.UndeclaredArtifactKind
 }
 
 test fn an_enrolled_registered_machine_reads_active_and_a_row_alone_reads_registered() -> Bool {
-  match gunbc.fleet.machine_lifecycle.machine_lifecycle_standing(machine: gunbc.fleet.fleet_host_identity.operator_host_mtcollins1) {
+  match gunbc.fleet.machine_lifecycle.machine_lifecycle_standing(machine: gunbc.fleet.fleet_host_identity.operator_host_4a10df) {
     gunbc.fleet.machine_lifecycle.MachineStanding { machine: m, status: s } =>
-      product.host_identity.host_identity_eq(a: m, b: gunbc.fleet.fleet_host_identity.operator_host_mtcollins1)
+      product.host_identity.host_identity_eq(a: m, b: gunbc.fleet.fleet_host_identity.operator_host_4a10df)
         && match s {
           gunbc.fleet.machine_lifecycle.Active => true
           _ => false
@@ -422,16 +422,16 @@ test fn an_enrolled_registered_machine_reads_active_and_a_row_alone_reads_regist
 }
 
 test fn a_retired_machine_reads_retired_though_its_row_and_enrollment_stay() -> Bool {
-  match gunbc.fleet.machine_lifecycle.machine_lifecycle_standing_in(ledger: retired_ledger(), machine: gunbc.fleet.fleet_host_identity.operator_host_mtcollins1) {
+  match gunbc.fleet.machine_lifecycle.machine_lifecycle_standing_in(ledger: retired_ledger(), machine: gunbc.fleet.fleet_host_identity.operator_host_4a10df) {
     gunbc.fleet.machine_lifecycle.MachineStanding { machine: m, status: s } =>
-      product.host_identity.host_identity_eq(a: m, b: gunbc.fleet.fleet_host_identity.operator_host_mtcollins1)
+      product.host_identity.host_identity_eq(a: m, b: gunbc.fleet.fleet_host_identity.operator_host_4a10df)
         && match s {
           gunbc.fleet.machine_lifecycle.Retired => true
           _ => false
         }
     _ => false
   }
-    && match gunbc.fleet.machine_lifecycle.machine_registry_row(machine: gunbc.fleet.fleet_host_identity.operator_host_mtcollins1) {
+    && match gunbc.fleet.machine_lifecycle.machine_registry_row(machine: gunbc.fleet.fleet_host_identity.operator_host_4a10df) {
       std.optional.Absent => false
       std.optional.Present { value: _ } => true
     }
@@ -452,12 +452,12 @@ test fn the_production_population_reads_no_retired_handle() -> Bool {
 
 test fn every_o4_transition_has_a_modeled_route_and_none_is_a_hand_step() -> Bool {
   let swap = fixture_board_swap_evidence(
-    machine: gunbc.fleet.fleet_host_identity.operator_host_mtcollins1,
+    machine: gunbc.fleet.fleet_host_identity.operator_host_4a10df,
     endpoint: fixture_mtcollins1_bmc_endpoint,
     swapped_serial: swapped_board_serial,
   )
   gunbc.fleet.machine_lifecycle.every_o4_transition_is_modeled(
-    machine: gunbc.fleet.fleet_host_identity.operator_host_mtcollins1,
+    machine: gunbc.fleet.fleet_host_identity.operator_host_4a10df,
     replacement: swap,
     held_receipts: [receipt_for(unit: current_unit_key())],
     successor: gunbc.fleet.fleet_host_identity.operator_host_3598aa,
@@ -466,19 +466,19 @@ test fn every_o4_transition_has_a_modeled_route_and_none_is_a_hand_step() -> Boo
 
 test fn the_rename_and_rebind_routes_cite_their_real_producers() -> Bool {
   let swap = fixture_board_swap_evidence(
-    machine: gunbc.fleet.fleet_host_identity.operator_host_mtcollins1,
+    machine: gunbc.fleet.fleet_host_identity.operator_host_4a10df,
     endpoint: fixture_mtcollins1_bmc_endpoint,
     swapped_serial: swapped_board_serial,
   )
-  let rename_legs = gunbc.fleet.machine_lifecycle.route_legs(r: gunbc.fleet.machine_lifecycle.machine_transition_route(t: gunbc.fleet.machine_lifecycle.Rename { machine: gunbc.fleet.fleet_host_identity.operator_host_mtcollins1 }))
-  let rebind_legs = gunbc.fleet.machine_lifecycle.route_legs(r: gunbc.fleet.machine_lifecycle.machine_transition_route(t: gunbc.fleet.machine_lifecycle.RebindAfterBoardSwap { machine: gunbc.fleet.fleet_host_identity.operator_host_mtcollins1, replacement: swap, held_receipts: [] }))
+  let rename_legs = gunbc.fleet.machine_lifecycle.route_legs(r: gunbc.fleet.machine_lifecycle.machine_transition_route(t: gunbc.fleet.machine_lifecycle.Rename { machine: gunbc.fleet.fleet_host_identity.operator_host_4a10df }))
+  let rebind_legs = gunbc.fleet.machine_lifecycle.route_legs(r: gunbc.fleet.machine_lifecycle.machine_transition_route(t: gunbc.fleet.machine_lifecycle.RebindAfterBoardSwap { machine: gunbc.fleet.fleet_host_identity.operator_host_4a10df, replacement: swap, held_receipts: [] }))
   all(rename_legs, leg => leg_names_a_resolvable_producer(leg: leg))
     && all(rebind_legs, leg => leg_names_a_resolvable_producer(leg: leg))
     && any(rename_legs, leg => leg_cites(module_path: "gunbc.hostname_allocation", decl: "hostname_allocation_admission", leg: leg))
     && any(rename_legs, leg => leg_cites(module_path: "gunbc.tailscale_machine_name_converge", decl: "tailscale_machine_name_plan", leg: leg))
     && any(rebind_legs, leg => leg_cites(module_path: "gunbc.fleet.fleet_machine_unit_binding", decl: "admit_machine_units", leg: leg))
     && any(rebind_legs, leg => leg_cites(module_path: "gunbc.host.physical_machine_binding", decl: "physical_machine_admission", leg: leg))
-    && any(gunbc.fleet.machine_lifecycle.route_legs(r: gunbc.fleet.machine_lifecycle.machine_transition_route(t: gunbc.fleet.machine_lifecycle.ChangeParticipation { machine: gunbc.fleet.fleet_host_identity.operator_host_srv3, to: [gunbc.fleet.fleet_enrollment.InferenceServingParticipation] })),
+    && any(gunbc.fleet.machine_lifecycle.route_legs(r: gunbc.fleet.machine_lifecycle.machine_transition_route(t: gunbc.fleet.machine_lifecycle.ChangeParticipation { machine: gunbc.fleet.fleet_host_identity.operator_host_74c35a, to: [gunbc.fleet.fleet_enrollment.InferenceServingParticipation] })),
       leg => leg_cites(module_path: "gunbc.runner.runner_host_deploy", decl: "runner_host_resolutions_among", leg: leg))
 }
 
@@ -491,11 +491,11 @@ test fn a_rename_without_a_drawn_pending_name_refuses() -> Bool {
 }
 
 test fn the_rename_effect_promotes_the_drawn_name_and_holds_the_handle() -> Bool {
-  match gunbc.fleet.machine_lifecycle.admit_machine_transition(t: (gunbc.fleet.machine_lifecycle.Rename { machine: gunbc.fleet.fleet_host_identity.operator_host_mtcollins1 })) {
+  match gunbc.fleet.machine_lifecycle.admit_machine_transition(t: (gunbc.fleet.machine_lifecycle.Rename { machine: gunbc.fleet.fleet_host_identity.operator_host_4a10df })) {
     gunbc.fleet.machine_lifecycle.TransitionAdmitted { transition: _, effect: e, route: _ } =>
       match e {
         gunbc.fleet.machine_lifecycle.NameAdvanced { before: prior, after: next } =>
-          product.host_identity.host_identity_eq(a: prior.allocation.fleet_slot, b: gunbc.fleet.fleet_host_identity.operator_host_mtcollins1)
+          product.host_identity.host_identity_eq(a: prior.allocation.fleet_slot, b: gunbc.fleet.fleet_host_identity.operator_host_4a10df)
             && product.host_identity.host_identity_eq(a: next.allocation.fleet_slot, b: prior.allocation.fleet_slot)
             && prior.allocation.next_name == std.optional.Present { value: next.allocation.name }
             && next.allocation.next_name == std.optional.Absent
@@ -668,12 +668,12 @@ fn leg_citation_is_pinned(leg: gunbc.fleet.machine_lifecycle.TransitionLeg) -> B
 
 test fn every_real_route_citation_is_a_declaration_the_corpus_declares() -> Bool {
   let swap = fixture_board_swap_evidence(
-    machine: gunbc.fleet.fleet_host_identity.operator_host_mtcollins1,
+    machine: gunbc.fleet.fleet_host_identity.operator_host_4a10df,
     endpoint: fixture_mtcollins1_bmc_endpoint,
     swapped_serial: swapped_board_serial,
   )
   let transitions = gunbc.fleet.machine_lifecycle.o4_transition_population(
-    machine: gunbc.fleet.fleet_host_identity.operator_host_mtcollins1,
+    machine: gunbc.fleet.fleet_host_identity.operator_host_4a10df,
     replacement: swap,
     held_receipts: [receipt_for(unit: current_unit_key())],
     successor: gunbc.fleet.fleet_host_identity.operator_host_3598aa,
@@ -791,18 +791,18 @@ data pinned_planned_route_sites: std.types.List<String> = [
 
 test fn the_planned_route_legs_are_exactly_the_pinned_sites() -> Bool {
   let swap = fixture_board_swap_evidence(
-    machine: gunbc.fleet.fleet_host_identity.operator_host_mtcollins1,
+    machine: gunbc.fleet.fleet_host_identity.operator_host_4a10df,
     endpoint: fixture_mtcollins1_bmc_endpoint,
     swapped_serial: swapped_board_serial,
   )
   let transitions = gunbc.fleet.machine_lifecycle.o4_transition_population(
-    machine: gunbc.fleet.fleet_host_identity.operator_host_mtcollins1,
+    machine: gunbc.fleet.fleet_host_identity.operator_host_4a10df,
     replacement: swap,
     held_receipts: [receipt_for(unit: current_unit_key())],
     successor: gunbc.fleet.fleet_host_identity.operator_host_3598aa,
   )
   let with_network_boot = concat(transitions, [gunbc.fleet.machine_lifecycle.Reprovision { machine: gunbc.fleet.fleet_host_identity.operator_host_021171 }])
-  !any(gunbc.fleet.machine_lifecycle.route_legs(r: gunbc.fleet.machine_lifecycle.machine_transition_route(t: gunbc.fleet.machine_lifecycle.Reprovision { machine: gunbc.fleet.fleet_host_identity.operator_host_mtcollins1 })), leg =>
+  !any(gunbc.fleet.machine_lifecycle.route_legs(r: gunbc.fleet.machine_lifecycle.machine_transition_route(t: gunbc.fleet.machine_lifecycle.Reprovision { machine: gunbc.fleet.fleet_host_identity.operator_host_4a10df })), leg =>
     any(pinned_planned_route_sites, pinned => pinned == planned_leg_key(leg: leg)))
     && all(with_network_boot, t =>
       all(gunbc.fleet.machine_lifecycle.route_legs(r: gunbc.fleet.machine_lifecycle.machine_transition_route(t: t)), leg =>
@@ -831,7 +831,7 @@ test fn a_route_whose_only_leg_is_an_unmodeled_gap_is_not_a_modeled_route() -> B
 
 test fn a_provider_guest_reprovision_reports_its_gap_instead_of_counting_as_modeled() -> Bool {
   let swap = fixture_board_swap_evidence(
-    machine: gunbc.fleet.fleet_host_identity.operator_host_mtcollins1,
+    machine: gunbc.fleet.fleet_host_identity.operator_host_4a10df,
     endpoint: fixture_mtcollins1_bmc_endpoint,
     swapped_serial: swapped_board_serial,
   )
@@ -841,7 +841,7 @@ test fn a_provider_guest_reprovision_reports_its_gap_instead_of_counting_as_mode
     && gunbc.fleet.machine_lifecycle.transition_unmodeled_gaps(t: reprovision).length() == 1
     && all(gunbc.fleet.machine_lifecycle.transition_unmodeled_gaps(t: reprovision), standing => gunbc.fleet.machine_lifecycle.deficit_has_no_owning_step(standing: standing))
     && gunbc.fleet.machine_lifecycle.every_o4_transition_is_modeled(
-      machine: gunbc.fleet.fleet_host_identity.operator_host_mtcollins1,
+      machine: gunbc.fleet.fleet_host_identity.operator_host_4a10df,
       replacement: swap,
       held_receipts: [receipt_for(unit: current_unit_key())],
       successor: gunbc.fleet.fleet_host_identity.operator_host_3598aa,
@@ -915,7 +915,7 @@ fn plan_block_carries(b: std.markdown.MarkdownBlock, pattern: String) -> Bool {
 
 
 test fn first_rename_projects_the_strata_route_and_credentials_together() -> Bool {
-  match gunbc.fleet.machine_lifecycle.admit_machine_transition(t: (gunbc.fleet.machine_lifecycle.Rename { machine: gunbc.fleet.fleet_host_identity.operator_host_srv4 })) {
+  match gunbc.fleet.machine_lifecycle.admit_machine_transition(t: (gunbc.fleet.machine_lifecycle.Rename { machine: gunbc.fleet.fleet_host_identity.operator_host_ab7230 })) {
     gunbc.fleet.machine_lifecycle.TransitionAdmitted { transition: _, effect: gunbc.fleet.machine_lifecycle.NameAdvanced { before: prior, after: next }, route: _ } =>
       gunbc.serving.strata_names.strata_names(machine: prior.allocation) == gunbc.serving.strata_names.srv4_strata_names
         && (gunbc.serving.strata_names.srv4_strata_names.deployment as String) == concat(prior.hostname as String, "-strata")

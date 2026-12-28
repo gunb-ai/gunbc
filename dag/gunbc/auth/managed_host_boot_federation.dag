@@ -20,7 +20,7 @@ type BootFederationRow sole_constructor {
 
 data boot_federation_rows: std.types.List<BootFederationRow> = [
   BootFederationRow {
-    host: gunbc.fleet.fleet_host_identity.operator_host_mtcollins1,
+    host: gunbc.fleet.fleet_host_identity.operator_host_4a10df,
     names: BootFederationNames {
       pool_id: "github-mtcollins1-boot",
       pool_display_name: "Mt. Collins boot (one job)",
@@ -198,7 +198,8 @@ fn pinned_version_accessor_grant_for(title_prefix: String, description: String, 
     target: target,
     role: extdeps.cloud.gcp.iam.role_secretmanager_secret_accessor,
     condition: std.optional.Present { value: extdeps.cloud.gcp.iam.IamCondition {
-      title: join([title_prefix, " pinned ", target.secret as String, " v", target.version as String], ""),
+      title: std.optional.Present { value: join([title_prefix, " pinned ", target.secret as String, " v", target.version as String], "") },
+      location: none,
       expression: join(["resource.name == \"", resource, "\""], ""),
       description: std.optional.Present { value: description },
     } },

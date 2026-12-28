@@ -9,7 +9,7 @@ type FlexVastKey
   = FlexVastKeyReady { key: Secret, resolved_version: std.types.NonEmptyStr }
   | FlexVastKeyRefused { cause: std.types.NonEmptyStr }
 
-fn flex_vast_key() -> FlexVastKey uses net: Network {
+fn flex_vast_key() -> FlexVastKey uses net: std.resources.Network {
   match gunbc.auth.access_token_source.resolve_access_token() {
     gunbc.auth.access_token_source.AccessTokenUpsertRequired { plan: plan } =>
       FlexVastKeyRefused { cause: concat("NO GCP ACCESS TOKEN: ", gunbc.auth.access_token_source.access_token_upsert_required_reason(plan: plan)) as std.types.NonEmptyStr }
@@ -47,7 +47,7 @@ type FlexInstanceWalk {
   refused: String?
 }
 
-fn flex_walk_instances(key: Secret, after: String?, walk: FlexInstanceWalk, budget: Int) -> FlexInstanceWalk uses net: Network {
+fn flex_walk_instances(key: Secret, after: String?, walk: FlexInstanceWalk, budget: Int) -> FlexInstanceWalk uses net: std.resources.Network {
   if budget <= 0 {
     walk
   } else {
@@ -79,7 +79,7 @@ type FlexChargeWalk {
   refused: String?
 }
 
-fn flex_walk_charges(key: Secret, filter: String, after: String?, walk: FlexChargeWalk, budget: Int) -> FlexChargeWalk uses net: Network {
+fn flex_walk_charges(key: Secret, filter: String, after: String?, walk: FlexChargeWalk, budget: Int) -> FlexChargeWalk uses net: std.resources.Network {
   if budget <= 0 {
     walk
   } else {
@@ -110,7 +110,7 @@ type FlexOfferSearch
   = FlexOffersAnswered { offers: std.types.List<extdeps.cloud.vast_ai.VastAiOffer>, hosts: std.types.List<extdeps.cloud.vast_ai.VastAiOfferHostResources> }
   | FlexOffersRefused { cause: String }
 
-fn flex_search(key: Secret, q: extdeps.cloud.vast_ai.VastAiOfferQuery) -> FlexOfferSearch uses net: Network {
+fn flex_search(key: Secret, q: extdeps.cloud.vast_ai.VastAiOfferQuery) -> FlexOfferSearch uses net: std.resources.Network {
   match extdeps.cloud.vast_ai.vast_ai.SearchOffers.Search(
     api_key: key, search_type: q.search_type, limit: q.limit,
     gpu_ram_min_mb: extdeps.cloud.vast_ai.vast_ai_wire_mb(b: q.gpu_ram_min), cuda_max_good_min: q.cuda_max_good_min as Int, cpu_ram_min_mb: extdeps.cloud.vast_ai.vast_ai_wire_mb(b: q.cpu_ram_min),
@@ -233,7 +233,7 @@ fn flex_member_line(m: FlexMemberWalls) -> String {
   ], "")
 }
 
-fn flex_pass_with_key(key: Secret, resolved_version: std.types.NonEmptyStr, now: std.types.EpochMs) -> String uses net: Network {
+fn flex_pass_with_key(key: Secret, resolved_version: std.types.NonEmptyStr, now: std.types.EpochMs) -> String uses net: std.resources.Network {
   let instance_walk = flex_walk_instances(key: key, after: none, walk: FlexInstanceWalk { pages: [], refused: none }, budget: flex_walk_page_budget)
   let instances = flex_instances_standing(walk: instance_walk)
   let filter = extdeps.cloud.vast_ai.vast_ai_charges_day_filter(range: extdeps.cloud.vast_ai.VastAiChargesDayRange { gte: product.fabric.flex_vast_shadow.flex_trial_charges_from / std.measure.milliseconds_per_second(), lte: now / std.measure.milliseconds_per_second() })
@@ -284,7 +284,7 @@ fn flex_pass_with_key(key: Secret, resolved_version: std.types.NonEmptyStr, now:
   }
 }
 
-fn pass() -> std.process.ProcessExit uses net: Network {
+fn pass() -> std.process.ProcessExit uses net: std.resources.Network {
   match gunbc.clock_read.observer_clock_read() {
     gunbc.clock_read.ObserverClockUnreadable { detail: d } => std.process.exit_failure(reason: concat("THE CLOCK COULD NOT BE READ: ", d))
     gunbc.clock_read.ObserverClockObserved { instant: at } =>

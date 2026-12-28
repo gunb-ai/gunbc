@@ -21,8 +21,10 @@
 // src/extdeps_languages_rust_derive_contracts.rs
 // src/extdeps_languages_rust_emit.rs
 // src/extdeps_languages_rust_representation.rs
+// src/extdeps_languages_rust_string_literal.rs
 // src/extdeps_languages_rust_syntax.rs
 // src/extdeps_languages_rust_types.rs
+// src/extdeps_languages_string_literal.rs
 // src/extdeps_linux_cgroup_v2_memory.rs
 // src/extdeps_posix_clock_gettime.rs
 // src/extdeps_rust_cargo.rs
@@ -41,6 +43,7 @@
 // src/gunbc_crate_partition.rs
 // src/gunbc_emitted_crate_workspace.rs
 // src/gunbc_host_memory_policy.rs
+// src/gunbc_instruments_multi_module_compile_fixture.rs
 // src/gunbc_invocation_termination.rs
 // src/gunbc_namespace_cut_namespace_reference_derived_closure_admission.rs
 // src/gunbc_namespace_cut_reference_derived_candidate.rs
@@ -118,7 +121,6 @@
 // src/std_trait_derive_shape.rs
 // src/std_types.rs
 // src/std_unicode_scalar.rs
-// src/std_unicode_types.rs
 // src/std_workspace_artifact.rs
 // src/v1_compiler_annotation_bind.rs
 // src/v1_compiler_artifact.rs

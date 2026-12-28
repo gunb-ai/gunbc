@@ -2,11 +2,11 @@ module test.claim.cooling_qualification_witness
 
 
 data srv3_installed_cooling: product.cooling_qualification.InstalledCoolingRealization = product.cooling_qualification.InstalledCoolingRealization {
-  host: gunbc.fleet.fleet_host_identity.operator_host_srv3,
+  host: gunbc.fleet.fleet_host_identity.operator_host_74c35a,
   cooler_asset: gunbc.fleet.fleet_asset_identity.cooler_01,
   cooler: extdeps.cooling.dynatron.dynatron_w1_catalog,
   processor: extdeps.cpu.ampere.altra_max_m12830_catalog,
-  baseboard_model: extdeps.boards.asrock_rack.asrock_altrad8ud_board_authority,
+  baseboard_model: extdeps.boards.asrock_altrad8ud_board.asrock_altrad8ud_board_authority,
 }
 
 data test_socket_standing: extdeps.external_authority.CitedFigureStanding = extdeps.external_authority.TranscribedUncited {
@@ -163,7 +163,7 @@ test fn design_power_exactly_equal_to_tdp_is_admitted() -> Bool {
 
 test fn host_without_modeled_cooler_is_unobserved_not_compatible() -> Bool {
   match product.cooling_qualification.installed_cooling_verdict_for_host(
-    host: gunbc.fleet.fleet_host_identity.operator_host_srv1,
+    host: gunbc.fleet.fleet_host_identity.operator_host_dc8318,
     realizations: gunbc.fleet.fleet_physical_inventory.installed_cooling_realizations,
   ) {
     product.cooling_qualification.CoolingDesignPowerUnestablished { host: _, standing: _ } => false
@@ -177,7 +177,7 @@ test fn host_without_modeled_cooler_is_unobserved_not_compatible() -> Bool {
 test fn unobserved_installed_cooling_does_not_admit_qualification() -> Bool {
   !product.cooling_qualification.cooling_catalog_verdict_admits_qualification(
     verdict: product.cooling_qualification.installed_cooling_verdict_for_host(
-      host: gunbc.fleet.fleet_host_identity.operator_host_srv1,
+      host: gunbc.fleet.fleet_host_identity.operator_host_dc8318,
       realizations: gunbc.fleet.fleet_physical_inventory.installed_cooling_realizations,
     ),
   )
@@ -186,7 +186,7 @@ test fn unobserved_installed_cooling_does_not_admit_qualification() -> Bool {
 test fn live_fleet_population_resolves_srv3_to_compatible() -> Bool {
   product.cooling_qualification.cooling_catalog_verdict_admits_qualification(
     verdict: product.cooling_qualification.installed_cooling_verdict_for_host(
-      host: gunbc.fleet.fleet_host_identity.operator_host_srv3,
+      host: gunbc.fleet.fleet_host_identity.operator_host_74c35a,
       realizations: gunbc.fleet.fleet_physical_inventory.installed_cooling_realizations,
     ),
   )
@@ -197,7 +197,7 @@ data cooling_catalog_carries_no_runtime_evidence_note: Bool = true
 test fn catalog_verdict_cannot_stand_in_for_runtime_thermal_evidence() -> Bool {
   match product.cooling_qualification.cooling_catalog_verdict(realization: srv3_installed_cooling) {
     product.cooling_qualification.CoolingCatalogCompatible { host: host, cooler_asset: asset, design_power_authority: _ } =>
-      host == gunbc.fleet.fleet_host_identity.operator_host_srv3 && asset == gunbc.fleet.fleet_asset_identity.cooler_01
+      host == gunbc.fleet.fleet_host_identity.operator_host_74c35a && asset == gunbc.fleet.fleet_asset_identity.cooler_01
     product.cooling_qualification.CoolingCatalogRefused { host: _, cause: _ } => false
     product.cooling_qualification.CoolingDesignPowerUnestablished { host: _, standing: _ } => false
     product.cooling_qualification.InstalledCoolingUnobserved { host: _ } => false
@@ -208,21 +208,21 @@ test fn catalog_verdict_cannot_stand_in_for_runtime_thermal_evidence() -> Bool {
 data duplicate_cooling_ab: std.types.List<product.cooling_qualification.InstalledCoolingRealization> = [
   srv3_installed_cooling,
   product.cooling_qualification.InstalledCoolingRealization {
-    host: gunbc.fleet.fleet_host_identity.operator_host_srv3,
+    host: gunbc.fleet.fleet_host_identity.operator_host_74c35a,
     cooler_asset: gunbc.fleet.fleet_asset_identity.cooler_01,
     cooler: extdeps.cooling.dynatron.dynatron_w1_catalog,
     processor: extdeps.cpu.ampere.altra_max_m12830_catalog,
-    baseboard_model: extdeps.boards.asrock_rack.asrock_altrad8ud_board_authority,
+    baseboard_model: extdeps.boards.asrock_altrad8ud_board.asrock_altrad8ud_board_authority,
   },
 ]
 
 data duplicate_cooling_ba: std.types.List<product.cooling_qualification.InstalledCoolingRealization> = [
   product.cooling_qualification.InstalledCoolingRealization {
-    host: gunbc.fleet.fleet_host_identity.operator_host_srv3,
+    host: gunbc.fleet.fleet_host_identity.operator_host_74c35a,
     cooler_asset: gunbc.fleet.fleet_asset_identity.cooler_01,
     cooler: extdeps.cooling.dynatron.dynatron_w1_catalog,
     processor: extdeps.cpu.ampere.altra_max_m12830_catalog,
-    baseboard_model: extdeps.boards.asrock_rack.asrock_altrad8ud_board_authority,
+    baseboard_model: extdeps.boards.asrock_altrad8ud_board.asrock_altrad8ud_board_authority,
   },
   srv3_installed_cooling,
 ]
@@ -239,17 +239,17 @@ fn verdict_is_ambiguous(v: product.cooling_qualification.CoolingCatalogVerdict) 
 }
 
 test fn witness_duplicate_installed_cooling_refuses_in_both_orders() -> Bool {
-  verdict_is_ambiguous(v: product.cooling_qualification.installed_cooling_verdict_for_host(host: gunbc.fleet.fleet_host_identity.operator_host_srv3, realizations: duplicate_cooling_ab))
-    && verdict_is_ambiguous(v: product.cooling_qualification.installed_cooling_verdict_for_host(host: gunbc.fleet.fleet_host_identity.operator_host_srv3, realizations: duplicate_cooling_ba))
+  verdict_is_ambiguous(v: product.cooling_qualification.installed_cooling_verdict_for_host(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, realizations: duplicate_cooling_ab))
+    && verdict_is_ambiguous(v: product.cooling_qualification.installed_cooling_verdict_for_host(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, realizations: duplicate_cooling_ba))
     && !product.cooling_qualification.cooling_catalog_verdict_admits_qualification(
-         verdict: product.cooling_qualification.installed_cooling_verdict_for_host(host: gunbc.fleet.fleet_host_identity.operator_host_srv3, realizations: duplicate_cooling_ab))
+         verdict: product.cooling_qualification.installed_cooling_verdict_for_host(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, realizations: duplicate_cooling_ab))
 }
 
 test fn witness_single_row_still_resolves_after_ambiguity_gate() -> Bool {
   product.cooling_qualification.cooling_catalog_verdict_admits_qualification(
-    verdict: product.cooling_qualification.installed_cooling_verdict_for_host(host: gunbc.fleet.fleet_host_identity.operator_host_srv3, realizations: gunbc.fleet.fleet_physical_inventory.installed_cooling_realizations))
+    verdict: product.cooling_qualification.installed_cooling_verdict_for_host(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, realizations: gunbc.fleet.fleet_physical_inventory.installed_cooling_realizations))
     && !product.cooling_qualification.cooling_catalog_verdict_admits_qualification(
-         verdict: product.cooling_qualification.installed_cooling_verdict_for_host(host: gunbc.fleet.fleet_host_identity.operator_host_srv1, realizations: gunbc.fleet.fleet_physical_inventory.installed_cooling_realizations))
+         verdict: product.cooling_qualification.installed_cooling_verdict_for_host(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, realizations: gunbc.fleet.fleet_physical_inventory.installed_cooling_realizations))
 }
 
 test fn cross_platform_socket_at_the_same_contact_count_is_refused() -> Bool {

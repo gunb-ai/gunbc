@@ -145,7 +145,7 @@ fn cas_first_generation_absent(root: std.types.NonEmptyStr, key: std.types.NonEm
   }
 }
 
-fn cas_absence_unestablished(cause: String) -> CasUnreadableSlot {
+fn cas_absence_unestablished(cause: String) -> std.durable_compare_and_set.CasUnreadableSlot {
   std.durable_compare_and_set.CasUnreadableReadRefused {
     detail: join(["an absent first generation is not an empty slot here: ", cause], "") as std.types.NonEmptyStr
   }
@@ -292,11 +292,11 @@ fn cas_observe_retained_slot(root: std.types.NonEmptyStr, key: std.types.NonEmpt
   }
 }
 
-fn cas_window_head_unsettled(attempts: Int) -> CasUnreadableSlot {
+fn cas_window_head_unsettled(attempts: Int) -> std.durable_compare_and_set.CasUnreadableSlot {
   std.durable_compare_and_set.CasUnreadableObservationBoundExceeded { bound: attempts }
 }
 
-fn cas_head_as_readable(generation: std.durable_compare_and_set.CasGeneration, value: std.types.NonEmptyStr) -> CasReadableSlot<std.types.NonEmptyStr> {
+fn cas_head_as_readable(generation: std.durable_compare_and_set.CasGeneration, value: std.types.NonEmptyStr) -> std.durable_compare_and_set.CasReadableSlot<std.types.NonEmptyStr> {
   std.durable_compare_and_set.CasReadablePresent {
     version: std.durable_compare_and_set.CasSlotVersion {
       generation: generation,
@@ -306,7 +306,7 @@ fn cas_head_as_readable(generation: std.durable_compare_and_set.CasGeneration, v
   }
 }
 
-fn cas_generation_unreadable(generation: std.durable_compare_and_set.CasGeneration, kind: extdeps.filesystem.filesystem_io.FilesystemFailureKind) -> CasUnreadableSlot {
+fn cas_generation_unreadable(generation: std.durable_compare_and_set.CasGeneration, kind: extdeps.filesystem.filesystem_io.FilesystemFailureKind) -> std.durable_compare_and_set.CasUnreadableSlot {
   std.durable_compare_and_set.CasUnreadableReadRefused {
     detail: concat(
       concat("generation ", std.integer.int_to_decimal_string(value: std.durable_compare_and_set.cas_generation_count(g: generation))),
@@ -315,7 +315,7 @@ fn cas_generation_unreadable(generation: std.durable_compare_and_set.CasGenerati
   }
 }
 
-fn cas_generation_read_kind_unrecognized(generation: std.durable_compare_and_set.CasGeneration, observed: String) -> CasUnreadableSlot {
+fn cas_generation_read_kind_unrecognized(generation: std.durable_compare_and_set.CasGeneration, observed: String) -> std.durable_compare_and_set.CasUnreadableSlot {
   std.durable_compare_and_set.CasUnreadableMalformed {
     detail: concat(
       concat("generation ", std.integer.int_to_decimal_string(value: std.durable_compare_and_set.cas_generation_count(g: generation))),

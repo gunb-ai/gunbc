@@ -1,0 +1,118 @@
+module gunbc.roadmap.piece_snapshot
+
+
+type Pull {
+  number: Int
+  head: String
+  body: String
+  url: String
+  merged: Int
+  at: String
+  commit: String
+  exempt: String
+}
+
+type Item {
+  piece: gunbc.planning.piece.Piece
+  events: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>
+  history: gunbc.roadmap.piece_history.History
+}
+
+type Snapshot {
+  main: String
+  head: String
+  items: std.types.List<Item>
+  pulls: std.types.List<Pull>
+}
+
+type Read = Loaded { snapshot: Snapshot } | Unavailable { reason: String }
+
+fn pull_json(pr: Pull) -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_object(members: [
+    gunbc.roadmap.piece_history.string_member(key: "repo", value: "gunb-ai/gunbc"),
+    gunbc.roadmap.piece_history.integer_member(key: "number", n: pr.number),
+    gunbc.roadmap.piece_history.string_member(key: "head", value: pr.head),
+    gunbc.roadmap.piece_history.string_member(key: "body", value: pr.body),
+    gunbc.roadmap.piece_history.string_member(key: "exempt_head", value: pr.exempt),
+    extdeps.languages.json.emit.json_kv(key: "merged", value: if pr.merged == 0 { extdeps.languages.json.emit.JsonNull } else { extdeps.languages.json.emit.json_int(n: pr.merged) }),
+  ])
+}
+
+fn named(pr: Pull, id: String, finishes: Bool) -> Bool {
+  pr.head != pr.exempt && any(split(s: pr.body, delimiter: "\n"), line =>
+    (starts_with(s: line, prefix: "Finishes:") && std.algebra.trim(s: substring(s: line, start: 9, end: string_length(s: line))) == id)
+    || (!finishes && starts_with(s: line, prefix: "Piece:") && std.algebra.trim(s: substring(s: line, start: 6, end: string_length(s: line))) == id))
+}
+
+fn deliveries(item: Item, pulls: std.types.List<Pull>) -> std.types.List<Pull> {
+  filter(pulls, pr => pr.merged > 0 && named(pr: pr, id: item.piece.id as String, finishes: false))
+}
+
+fn finish_order(item: Item, pulls: std.types.List<Pull>) -> Int {
+  let id = item.piece.id as String
+  let merged = filter(deliveries(item: item, pulls: pulls), pr => pr.merged > item.history.after_merge)
+  if backlog(item: item) || changed(item: item) || count(item.piece.checks) == 0 || item.history.state != "started" || !any(merged, pr => named(pr: pr, id: id, finishes: true))
+    || any(pulls, pr => pr.merged == 0 && named(pr: pr, id: id, finishes: false)) { 0 }
+  else { fold(merged, init: 0, f: (last, pr) => if pr.merged > last { pr.merged } else { last }) }
+}
+
+fn changed(item: Item) -> Bool {
+  let saved = item.history.saved
+  gunbc.roadmap.piece_history.text(doc: saved, key: "main") != "" && (gunbc.roadmap.piece_history.text(doc: saved, key: "name") != item.piece.name || gunbc.roadmap.piece_history.text(doc: saved, key: "requirements_digest") != gunbc.roadmap.piece_history.criteria(p: item.piece))
+}
+
+fn row(item: Item) -> gunbc.roadmap.piece_rules.Row {
+  gunbc.roadmap.piece_rules.Row { id: item.piece.id as String, state: item.history.state, checks: count(item.piece.checks), needs: map(item.piece.needs, n => n as String), changed: changed(item: item) }
+}
+
+fn backlog(item: Item) -> Bool {
+  item.history.state == "started" && gunbc.roadmap.piece_history.text(doc: item.history.saved, key: "main") == ""
+}
+
+fn export_item(item: Item) -> extdeps.languages.json.emit.JsonValue {
+  let h = item.history
+  extdeps.languages.json.emit.json_object(members: concat(gunbc.roadmap.piece_history.requirements(p: item.piece), [
+    gunbc.roadmap.piece_history.list_member(key: "dependencies", values: map(item.piece.needs, n => n as String)),
+    gunbc.roadmap.piece_history.string_member(key: "state", value: h.state),
+    gunbc.roadmap.piece_history.string_member(key: "worker", value: gunbc.roadmap.piece_history.worker(events: item.events)),
+    extdeps.languages.json.emit.json_kv(key: "saved", value: h.saved),
+    extdeps.languages.json.emit.json_kv(key: "backlog", value: extdeps.languages.json.emit.json_bool(b: backlog(item: item))),
+    gunbc.roadmap.piece_history.integer_member(key: "after_merge", n: h.after_merge),
+    gunbc.roadmap.piece_history.integer_member(key: "sequence", n: gunbc.roadmap.piece_history.number(doc: h.finish, key: "sequence")),
+    gunbc.roadmap.piece_history.list_member(key: "merges", values: gunbc.roadmap.piece_history.strings(doc: h.finish, key: "merges")),
+    gunbc.roadmap.piece_history.string_member(key: "last_verdict", value: h.verdict),
+    gunbc.roadmap.piece_history.list_member(key: "missing", values: h.missing),
+  ]))
+}
+
+fn document(snapshot: Snapshot) -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_object(members: [
+    gunbc.roadmap.piece_history.string_member(key: "head", value: snapshot.head),
+    gunbc.roadmap.piece_history.string_member(key: "main", value: snapshot.main),
+    gunbc.roadmap.piece_history.integer_member(key: "max_ahead", n: gunbc.planning.plan.max_ahead),
+    gunbc.roadmap.piece_history.list_member(key: "active_results", values: gunbc.planning.plan.active_roots()),
+    extdeps.languages.json.emit.json_kv(key: "pieces", value: extdeps.languages.json.emit.json_array(elements: map(snapshot.items, item => export_item(item: item)))),
+    extdeps.languages.json.emit.json_kv(key: "prs", value: extdeps.languages.json.emit.json_array(elements: map(snapshot.pulls, pr => pull_json(pr: pr)))),
+  ])
+}
+
+fn item_for(p: gunbc.planning.piece.Piece, events: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>) -> Item {
+  let own = filter(events, e => e.event.identity == p.identity)
+  Item { piece: p, events: own, history: gunbc.roadmap.piece_history.history(events: own) }
+}
+
+fn valid_plan(plan: gunbc.planning.piece.Plan) -> Bool {
+  count(plan.pieces) > 0 && !any(gunbc.planning.piece.plan_refusals(plan: plan), why => match why {
+    gunbc.planning.piece.NoChecks { piece: _ } => false
+    _ => true
+  }) && !any(gunbc.planning.plan.active_results, id => !any(gunbc.planning.plan.results, r => r.id == id))
+}
+
+fn snapshot_of(main: String, head: String, events: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>, pulls: std.types.List<Pull>) -> Read {
+  let plan = gunbc.planning.plan.plan
+  let rows = map(plan.pieces, p => item_for(p: p, events: events))
+  let readable = gunbc.roadmap.piece_rules.readable(plan: valid_plan(plan: plan), log: std.types.commit_sha_text_holds(head: head) && !any(rows, i => i.history.state == "unreadable"),
+    prs: !any(pulls, pr => pr.number <= 0 || !std.types.commit_sha_text_holds(head: pr.head) || pr.merged < 0 || (pr.merged > 0 && !std.types.commit_sha_text_holds(head: pr.commit))))
+  if !readable || !std.types.commit_sha_text_holds(head: main) { Unavailable { reason: "invalid plan, event chain, main commit or PR inventory" } }
+  else { Loaded { snapshot: Snapshot { main: main, head: head, items: rows, pulls: pulls } } }
+}

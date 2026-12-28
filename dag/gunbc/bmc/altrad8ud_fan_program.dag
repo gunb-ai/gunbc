@@ -27,12 +27,12 @@ data soc_backstop_operator_threshold: SocBackstop = SocBackstopOperatorThreshold
 }
 
 fn soc_backstop_for(host: FanHost) -> SocBackstop {
-  match filter(gunbc.fleet.fleet_cpu_heat_rejection.fleet_cpu_cooling_subjects, s => product.host_identity.host_identity_eq(a: s.host, b: host.host.identity)).first() {
+  match filter(gunbc.fleet.fleet_cpu_cooling_subject.fleet_cpu_cooling_subjects, s => product.host_identity.host_identity_eq(a: s.host, b: host.host.identity)).first() {
     std.optional.Absent => soc_backstop_operator_threshold
     std.optional.Present { value: subject } =>
       match subject.processor {
-        gunbc.fleet.fleet_cpu_heat_rejection.ProcessorUnread { read_obligation: _ } => soc_backstop_operator_threshold
-        gunbc.fleet.fleet_cpu_heat_rejection.ProcessorKnown { cpu } =>
+        gunbc.fleet.fleet_cpu_cooling_subject.ProcessorUnread { read_obligation: _ } => soc_backstop_operator_threshold
+        gunbc.fleet.fleet_cpu_cooling_subject.ProcessorKnown { cpu } =>
           match extdeps.cpu.ampere.ampere_altra_thermal_limits_for_catalog(row: cpu) {
             std.optional.Absent => soc_backstop_operator_threshold
             std.optional.Present { value: limits } => SocBackstopAtThrottle { at: limits.thermal_throttle_temperature }

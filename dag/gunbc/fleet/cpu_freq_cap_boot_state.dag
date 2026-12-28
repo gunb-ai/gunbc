@@ -54,7 +54,7 @@ data cpu_freq_cap_standing_reports: std.types.List<std.types.NonEmptyStr> = [
 ]
 
 data srv3_cpu_freq_cap: CpuFreqCapMechanism = CpuFreqCapMechanism {
-  host: gunbc.fleet.fleet_host_identity.operator_host_srv3,
+  host: gunbc.fleet.fleet_host_identity.operator_host_74c35a,
   unit_path: "/etc/systemd/system/cpu-freq-cap.service" as std.types.NonEmptyStr,
   unit_digest: gunbc.fleet.gpu_power_cap_boot_state.CapUnitDigestRead {
     sha256: "35b24e44a4384ecd43d70d15a7d2fe8c77a1106565e79bcedee9f5cda3a08630" as std.types.NonEmptyStr,
@@ -76,7 +76,7 @@ data srv3_cpu_freq_cap: CpuFreqCapMechanism = CpuFreqCapMechanism {
 }
 
 data srv4_cpu_freq_cap: CpuFreqCapMechanism = CpuFreqCapMechanism {
-  host: gunbc.fleet.fleet_host_identity.operator_host_srv4,
+  host: gunbc.fleet.fleet_host_identity.operator_host_ab7230,
   unit_path: "/etc/systemd/system/cpu-freq-cap.service" as std.types.NonEmptyStr,
   unit_digest: gunbc.fleet.gpu_power_cap_boot_state.CapUnitDigestRead {
     sha256: "35b24e44a4384ecd43d70d15a7d2fe8c77a1106565e79bcedee9f5cda3a08630" as std.types.NonEmptyStr,
@@ -98,7 +98,7 @@ data srv4_cpu_freq_cap: CpuFreqCapMechanism = CpuFreqCapMechanism {
 }
 
 data srv1_cpu_freq_cap: CpuFreqCapMechanism = CpuFreqCapMechanism {
-  host: gunbc.fleet.fleet_host_identity.operator_host_srv1,
+  host: gunbc.fleet.fleet_host_identity.operator_host_dc8318,
   unit_path: "/etc/systemd/system/cpu-freq-cap.service" as std.types.NonEmptyStr,
   unit_digest: gunbc.fleet.gpu_power_cap_boot_state.CapUnitDigestRead {
     sha256: "35b24e44a4384ecd43d70d15a7d2fe8c77a1106565e79bcedee9f5cda3a08630" as std.types.NonEmptyStr,
@@ -120,7 +120,7 @@ data srv1_cpu_freq_cap: CpuFreqCapMechanism = CpuFreqCapMechanism {
 }
 
 data srv2_cpu_freq_cap: CpuFreqCapMechanism = CpuFreqCapMechanism {
-  host: gunbc.fleet.fleet_host_identity.operator_host_srv2,
+  host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9,
   unit_path: "/etc/systemd/system/cpu-freq-cap.service" as std.types.NonEmptyStr,
   unit_digest: gunbc.fleet.gpu_power_cap_boot_state.CapUnitDigestRead {
     sha256: "35b24e44a4384ecd43d70d15a7d2fe8c77a1106565e79bcedee9f5cda3a08630" as std.types.NonEmptyStr,
@@ -469,5 +469,28 @@ fn cpu_freq_cap_row_frontier(m: CpuFreqCapMechanism) -> std.types.NonEmptyStr? {
         std.optional.Absent => std.optional.Present { value: gunbc.fleet.gpu_power_cap_boot_state.declared_path_host_hash_read }
         std.optional.Present { value: _ } => std.optional.Absent
       }
+  }
+}
+
+fn mechanism_ceiling_today(m: CpuFreqCapMechanism) -> std.measure.Hertz? {
+  match m.standing {
+    CeilingStands { applied_on: _ } => std.optional.Present { value: m.ceiling }
+    CeilingSuperseded { applied_on: _, superseded_on: _, superseded_by: _, figure_standing_today: f, why: _ } =>
+      match f {
+        FigureStated { ceiling: c } => std.optional.Present { value: c }
+        FigureUnread { what_would_discharge_it: _ } => none
+      }
+    CeilingStandingUnsaid { applied_on: _, unsaid_because: _, competing_reports: _, figure_standing_today: f } =>
+      match f {
+        FigureStated { ceiling: c } => std.optional.Present { value: c }
+        FigureUnread { what_would_discharge_it: _ } => none
+      }
+  }
+}
+
+fn host_clock_ceiling(host: product.host_identity.HostIdentity) -> std.measure.Hertz? {
+  match cpu_freq_cap_mechanisms_on(host: host).first() {
+    std.optional.Absent => none
+    std.optional.Present { value: m } => mechanism_ceiling_today(m: m)
   }
 }

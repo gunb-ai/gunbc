@@ -15,7 +15,7 @@ test fn a_operator_acl_serving_tag_is_admin_owned() -> Bool {
 }
 
 test fn a_operator_acl_has_dashboard_to_serving_port_grant() -> Bool {
-  let roster_ports = gunbc.serving.router_dev_policy.router_dev_upstream_ports(roster: gunbc.serving.router_dev_policy.router_dev_host_roster())
+  let roster_ports = gunbc.serving.router_dev_policy.router_dev_served_ports()
   let serving_rows = filter(gunbc.tailscale_operator_acl.operator_tailscale_acl_policy.grants, g => g.dst == [extdeps.tailscale.acl.sel_tag_serving()])
   let dashboard_on_declared_ports = filter(serving_rows, g =>
     (g.src == [extdeps.tailscale.acl.sel_tag_dashboard()])
@@ -82,7 +82,7 @@ fn plan_live_unreadable(plan: gunbc.tailscale_tailnet_converge.TailnetPolicyPlan
 test fn a_acl_model_leads_the_reported_fixture_by_the_serving_ports_only() -> Bool {
   let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: tailscale_acl_reported_reference_path)
   let undone = concat(extdeps.languages.json.emit.serialize_json(v: gunbc.tailscale_acl_emit.tailscale_acl_policy_json(policy: model_with_the_reported_serving_grant())), "\n")
-  let roster_ports = gunbc.serving.router_dev_policy.router_dev_upstream_ports(roster: gunbc.serving.router_dev_policy.router_dev_host_roster())
+  let roster_ports = gunbc.serving.router_dev_policy.router_dev_served_ports()
   read.success
     && plan_differs_in_grants_only(plan: gunbc.tailscale_tailnet_converge.tailnet_policy_plan(emitted: gunbc.tailscale_operator_acl.expected_tailscale_acl_json(), live: read.content))
     && plan_is_in_sync(plan: gunbc.tailscale_tailnet_converge.tailnet_policy_plan(emitted: undone, live: read.content))

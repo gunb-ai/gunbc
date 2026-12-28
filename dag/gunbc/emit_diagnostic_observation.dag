@@ -225,6 +225,26 @@ type CaptureExtent {
   retained: std.measure.ByteSize
 }
 
+type StderrCaptureExtent
+  = StderrCaptureExtentObserved { extent: CaptureExtent }
+  | StderrCaptureExtentUnwhole { field: std.types.NonEmptyStr, value: Int }
+
+fn stderr_capture_extent(truncated: Bool, total_bytes: Int, retained_bytes: Int) -> StderrCaptureExtent {
+  match std.checked_arithmetic.checked_int_to_nat(n: total_bytes) {
+    std.optional.Absent => StderrCaptureExtentUnwhole { field: "stderr_total_bytes", value: total_bytes }
+    std.optional.Present { value: total } => match std.checked_arithmetic.checked_int_to_nat(n: retained_bytes) {
+      std.optional.Absent => StderrCaptureExtentUnwhole { field: "stderr_retained_bytes", value: retained_bytes }
+      std.optional.Present { value: retained } => StderrCaptureExtentObserved {
+        extent: CaptureExtent {
+          truncated: truncated,
+          total: std.measure.byte_size(count: total),
+          retained: std.measure.byte_size(count: retained)
+        }
+      }
+    }
+  }
+}
+
 fn capture_overage_bytes(extent: CaptureExtent) -> Int {
   std.measure.byte_size_count(extent.total) - std.measure.byte_size_count(extent.retained)
 }

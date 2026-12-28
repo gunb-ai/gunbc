@@ -47,6 +47,9 @@ data excl_claim_run_route_load_dissolve: std.dissolution.DissolutionCondition = 
 data excl_run_and_test_one_entry_reason: String = "SUBSTANTIATED per-row (authored 2026-12-19 beside the entry it covers): all four arms of this file boot the compiled `gunbc` seed as a SUBPROCESS -- `gunbc run --entry <e> --function <f>` and `gunbc test --local --wet //test/claim/<fixture>:<fn>` -- each one asserting on its own side what a verb reports for a named function, so an arm says which verb broke. The hermetic envelope refuses those operations (`no mock_response for operation Run`, `for operation IsExecutable`), the class excl_install_media_reason names, and the file cannot be made hermetic: the subject IS the two verbs' own reported output, so mocking the invocation would let the arms pass against fabricated output. The file's two pure arms live in run_and_test_one_entry_witness.dag, which stays in hermetic discovery, so nothing here leaves discovery unserved. It stays out of the hermetic CI corpus exactly as run_verdict_exit_status_witness.dag does for the same reason."
 data excl_run_and_test_one_entry_dissolve: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(description: "the two verbs' evaluation of a named function becomes observable in-process -- a CI call can read the value `gunbc run --function` returns for an entry and the value the claim route computed for the same function, without spawning the CLI; then this row deletes and the file re-enrolls hermetically on local_repo_wet_schedule as ExpectedToHold.")
 
+data excl_rest_auth_pre_send_gate_reason: String = "SUBSTANTIATED per-row (authored 2026-12-24 beside the entry it covers): every arm drives shell.Exec.RunArgv to spawn the compiled `gunbc` seed as a SUBPROCESS -- `/usr/bin/env -i -C <toplevel> PATH=<named> [<named token>] <seed> run --entry dag/test/claim/rest_auth_pre_send_gate_fixture.dag --function <probe> --source-root dag --source-root src/v2` -- and adjudicates that child's exit status and stderr, so the hermetic envelope refuses each arm (`no mock_response for operation RunArgv`), the class excl_run_and_test_one_entry_reason names. The file cannot be made hermetic and cannot run in-process: the subject is the interpreter's pre-send credential guard as the CHILD observes it -- an InterpError raised by dispatch_rest ends the process that meets it, so a wet claim calling the same function would die at the guard before printing a verdict; the child boundary is what turns the refusal into an observable (status, stderr) pair, and the binary is an INPUT of the seed path so the same arms judge the native route when it serves `gunbc run`. The control arm resolves DNS for unreachable.invalid.example for real; the child gets a named minimal environment (env -i), so no ambient credential of the spawning shell reaches a request. The arms run on demand through `gunbc test --local --wet <label>` (wet cannot dispatch remotely); the CI per-PR path does not execute them."
+data excl_rest_auth_pre_send_gate_dissolve: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(description: "a refused pre-send credential guard becomes observable to an in-process CI call as a returned refusal value -- an evaluation seam that ends the evaluation, not the process -- so the arms can assert the guard's cause and the control's transport refusal without spawning the CLI; then this row deletes and the file re-enrolls on local_repo_wet_schedule as ExpectedToHold.")
+
 data excl_run_verdict_exit_status_reason: String = "SUBSTANTIATED per-row (found 2026-08-16, PR #8286 CI red, run 31922786399, batch 3 discovery-corpus, 3 of 9782): every fn in this file invokes the compiled `gunbc` seed as a SUBPROCESS and reads the status of that process, so the hermetic envelope refuses them — 'no mock_response for operation Run' and 'for operation IsExecutable', the class excl_install_media_reason names. The refusal is correct and the file cannot be made hermetic: the subject IS the process exit status, which no in-process assertion can observe, and mocking the invocation would let the witness pass against a fabricated status — precisely the defect it exists to detect. The file was authored into dag/test/claim/ and so was swept into unshrunk hermetic discovery by path; the witnesses were right and the enrolment was wrong. Per DESIGN 'witness cost derives from purpose', this row alone would only remove them from hermetic discovery, which is NOT an executing consumer — so all four fns are ALSO enrolled in bin_witness_wet_entries below, which is their real per-PR executing consumer under WitnessHasExecutingConsumer standing. Size is derived, not chosen: three subprocess invocations of a three-constructor fixture, one per arm of the driver's verdict map, plus one subprocess invocation of the same fixture through the `gunbc test` route to verify the `PASS` line it prints for a succeeding ProcessExit claim (added as a `gunbc run --claim-run` invocation in the PR that fixed the claim-run verdict printer, and moved to the `gunbc test` route when the claim-execution cutover deleted that flag)."
 
 data excl_run_verdict_exit_status_dissolve: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(description: "the driver's exit-status seam becomes observable without a subprocess — i.e. the verdict boundary migrates under the execution-corpus scope prefix and enrolls as ExecutionWitnessKind rows in gunbc.commit_workflow, the same terminal excl_bin_wet_dissolve names; then this row and the four roster entries delete together. Publishing a mock_response for Run/IsExecutable does NOT discharge it: a mocked status is authored data, so the assertions would be re-checked against the fixture rather than against the seam, which is the vacuous pass this file's refusal-polarity note already records once.")
@@ -237,8 +240,8 @@ data witness_exclusion_frontier: List<WitnessExclusionRow> = [
   WitnessExclusionRow {
     pattern: "fleet_revision_relation_wet_matrix.dag",
     classification: std.witness_admission.OfflineLocalRecipe,
-    reason: "wet/replay class (wet_integration_offline_note posture), substantiated by reading the carrier rather than by a floor red: every dispatching row reaches git.Inspect.MergeBase, which publishes no mock_response, so hermetic discovery REFUSES by construction rather than skipping. WHAT MAKES THIS ROW DIFFERENT FROM ITS SIBLINGS ABOVE, and the reason it is not merely 'another live-effects file': the recorded observations that WOULD make it hermetic already exist and are committed — the seven cases were recorded wet against a deterministic fixture repository and replay green from dag/test/fixture/fleet_revision_relation. The blocker is that there is no way to hand them to a floor run. v2.std.witness_evaluation WitnessEvaluationFrame carries `rest_fixtures: List<RestExchangeFixture>` and nothing else; its own note states that filesystem and environment replay bindings are intended to extend that carrier later, and no shell/service arm exists yet. The external store this file's recipe uses is a `gunbc test` flag (--fixture-store, carried by claim_batch before the claim-execution cutover) and claim_executor has no equivalent, so neither route reaches the required floor. So the honest state is: the composition is PROVEN, and its proof executes nowhere the floor can see. THE PURE HALF IS NOT EXCLUDED — the merge-base fold's exit-code and relation controls stay discovery-enrolled in fleet_main_revision_witness.dag per-PR (exit_one_is_an_answer_and_exit_one_two_eight_is_an_absence_of_one, one_merge_base_decides_both_directions, a_successful_probe_with_undecodable_output_refuses); only the effectful composition runs here.",
-    dissolution: std.dissolution.unbound_dissolution(description: "CLAIM_EXECUTOR GAINS THE EXTERNAL RECORDED-STORE ROUTE that the `gunbc test` route's --fixture-store already provides, so these nine rows' recorded answers reach a required-floor run. THIS TRIGGER WAS WRONG UNTIL 2026-08-22 AND NAMED A CHANGE THAT WOULD HAVE DISSOLVED NOTHING: it read 'a shell/service fixture arm on v2.std.witness_evaluation WitnessEvaluationFrame, beside rest_fixtures ... when it lands these nine rows enroll unchanged ... no second trigger is needed'. THERE ARE TWO DISJOINT REPLAY ROUTES AND THESE ROWS DO NOT USE THE FRAME ONE. The modeled route is WitnessEvaluationFrame's rest_fixtures resolved by extdeps.transports.rest rest_exchange_resolution, keyed by rest_bound_invocation_eq over named invocation fields; its only consumer in the corpus is dag/test/claim/rest_exchange_replay.dag. The external route is the host RecordedFixtureStore keyed by input_hash and selected by `gunbc test --fixture-store`. THIS FILE NEVER CONSTRUCTS WitnessEvaluationFrame — it names it only in prose — and its refusals under an emptied store read 'missing recorded fixture for git.Inspect.MergeBase (input_hash=...)', which is the external key; input_hash does not occur in rest.dag at all. So building the frame arm and deleting this exclusion on that basis would have enrolled nine rows that still cannot reach their fixtures. The frame's shell arm is still wanted for frame-route witnesses, and the frame's own note still anticipates it, but it is a DIFFERENT obligation and not this row's trigger. Evidence, executed 2026-08-22 rather than asserted: populated store 9 PASS; emptied store 2 PASS and 7 FAIL, each naming a distinct input_hash — the same asymmetry the control below specifies, which is what proves these rows consume recorded observations instead of reaching live git. The wet lane un-darkening is NOT the trigger either, because these rows do not need live git. Local recipe until then, and it carries its own discriminating controls: RECORD  gunbc test //test/claim/fleet_revision_relation_wet_matrix_test:identical_revisions_are_converged_without_dispatching_a_probe //test/claim/fleet_revision_relation_wet_matrix_test:identical_revisions_converge_even_when_the_path_is_not_a_repository //test/claim/fleet_revision_relation_wet_matrix_test:an_ancestor_current_is_a_forward_advance //test/claim/fleet_revision_relation_wet_matrix_test:an_ancestor_accepted_is_superseded //test/claim/fleet_revision_relation_wet_matrix_test:siblings_sharing_an_ancestor_are_neither_ancestor_of_the_other //test/claim/fleet_revision_relation_wet_matrix_test:an_orphan_root_has_no_common_ancestor //test/claim/fleet_revision_relation_wet_matrix_test:an_absent_object_is_unverifiable_not_unrelated //test/claim/fleet_revision_relation_wet_matrix_test:a_non_repository_path_is_unverifiable_rather_than_answering //test/claim/fleet_revision_relation_wet_matrix_test:no_merge_base_and_could_not_look_stay_distinguishable //test/claim/fleet_revision_relation_wet_matrix_test:landed_standing_inhabits_an_ancestor_as_landed //test/claim/fleet_revision_relation_wet_matrix_test:landed_standing_inhabits_a_sibling_as_not_landed --record --fixture-store dag/test/fixture/fleet_revision_relation ; REPLAY  the same command with --hermetic in place of --record ; CONTROL  replay again with --fixture-store pointing at an EMPTY directory — the two short-circuit rows must still PASS and the other seven must FAIL with `missing recorded fixture`, which is what proves the passing replay consumed recorded observations rather than reaching live git. The fixture repository is rebuilt by docs/plans/fleet-revision-relation-fixture.md")
+    reason: "The file builds a deterministic git repository itself in a fresh temporary directory and asks a live git to answer the relation, so hermetic discovery refuses it by construction; it is run by hand locally and no CI job runs it. The pure half (the merge-base fold and its exit-code and relation controls) stays discovery-enrolled in fleet_main_revision_witness.dag.",
+    dissolution: std.dissolution.unbound_dissolution(description: "a required CI run gains a local wet lane that can start a shell and a real git, so these rows enroll and execute there.")
   },
   WitnessExclusionRow {
     pattern: "external_model_scope_live_cover_witness.dag",
@@ -610,6 +613,11 @@ data witness_exclusion_frontier: List<WitnessExclusionRow> = [
     classification: std.witness_admission.BinWitnessWet,
     reason: excl_run_and_test_one_entry_reason,
     dissolution: excl_run_and_test_one_entry_dissolve},
+  WitnessExclusionRow {
+    pattern: "rest_auth_pre_send_gate_wet_witness.dag",
+    classification: std.witness_admission.BinWitnessWet,
+    reason: excl_rest_auth_pre_send_gate_reason,
+    dissolution: excl_rest_auth_pre_send_gate_dissolve},
   WitnessExclusionRow {
     pattern: "run_verdict_exit_status_witness.dag",
     classification: std.witness_admission.BinWitnessWet,
@@ -1123,11 +1131,6 @@ data witness_exclusion_frontier: List<WitnessExclusionRow> = [
     reason: excl_local_repo_wet_profile_store_reason,
     dissolution: excl_local_repo_wet_profile_store_dissolve},
   WitnessExclusionRow {
-    pattern: "roadmap_belt_publish_realization_wet_witness.dag",
-    classification: std.witness_admission.LocalRepoWetLane,
-    reason: excl_local_repo_wet_reason,
-    dissolution: excl_local_repo_wet_dissolve},
-  WitnessExclusionRow {
     pattern: "browser_ready_label_real_path_witness.dag",
     classification: std.witness_admission.LocalRepoWetLane,
     reason: excl_local_repo_wet_browser_ready_label_reason,
@@ -1184,6 +1187,62 @@ data witness_exclusion_frontier: List<WitnessExclusionRow> = [
     reason: excl_local_repo_wet_extdeps_placement_gate_reason,
     dissolution: excl_local_repo_wet_extdeps_placement_gate_dissolve}
 ]
+
+type FloorPreparedSubjectExclusionRow {
+  pattern: String
+  reason: String
+  dissolution: std.dissolution.DissolutionCondition
+}
+
+data floor_prepared_subject_exclusion_reason_probes: String = "MUST-NOT-RESOLVE PROBES. Every module under dag/test/probe/ declares in its own header that it must not resolve: each is a designed refusal, consumed BY CLASS AND SUBJECT from source text a fixture hands the compiler directly (gunbc.design_argument::guarantee_ladder), never as a module sitting in a closure. They sat out of the prepared subject only by accident -- no importer, no gate prefix -- and a CI run showed how thin that was: gunbc#11343 at 76923b733, run 34874099243, where the then-live touched-entry seed pulled an edited probe (test.probe.bare_string_from_boundary_probe) into Strict preparation as a floor blocker while interface-changed-consumers added no consumers. That seed fold is deleted; the designed refusals are not, so the row stays. An exclusion is not an escape hatch: Strict preparation resolves imports over the subject it assembles, so the day anything inside that subject imports such a module, the graph names a file the subject no longer carries and the run refuses there rather than passing with the module quietly absent."
+
+data floor_prepared_subject_exclusion_dissolve_probes: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(description: "a probe's designed refusal is reported by gunbc.compile_diagnostic_census from a source the fixture hands the compiler directly, without the probe module ever entering the prepared subject, so no path-level exclusion is needed to keep it out; then this row deletes.")
+
+
+
+data floor_prepared_subject_exclusion_reason_ownership_movable: String = "A WITNESS STAGED OFF THE AUTO-PATH BY ITS OWN RECORD. src/v2/test/manual/ownership_movable.dag imports v1.compiler.ownership (src/v1), outside the compile-clean gate's witness_layer_roots, and its import closure pulls src/v1/04_resolve.dag, which carries a pre-existing dark type error at 04_resolve.dag:237-238 -- both facts are stated by that file's own ownership_movable_witness_staged_offpath_dissolution_trigger, which also records it is NOT a live .dag regression guard today and where the real coverage sits (the compiled seed, exercised via rust_tests). Preparing it in Strict mode therefore refuses the whole subject for a witness no lane runs; the exclusion keeps the subject preparable, and the file's own dissolution row -- not this one -- owns when it comes back."
+
+data floor_prepared_subject_exclusion_dissolve_ownership_movable: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(description: "the v2-side witness over v2.compiler.use_site_verdict's node-attached fact replaces this file, per its own ownership_movable_witness_staged_offpath_dissolution_trigger; then it is an ordinary discoverable witness, resolves on clean main, and this row deletes.")
+
+data floor_prepared_subject_exclusion_reason_argv_expansion_receipt: String = "WET RECEIPT, AND IT HAS NO CI CONSUMER TODAY -- stated plainly rather than dressed up as an enrollment. test/manual/process_argv_expansion_receipt.dag case4_expansion_carrier_splices dispatches a real jq through jq.Process.RunWithStdin, which carries no mock_response, so the hermetic floor refuses it and one refusing member fails the run. Mocking is not the repair: the witness exists to prove that a REAL jq exits 0 only on two argv words rather than one concatenated one, and a mocked dispatch passes it without any process running. The first attempt at this fix added rows to gunbc.ci.ci_layer_roots (witness_exclusion_frontier + bin_witness_wet_entries) and asserted they would take effect. They did not: run_required_floor consulted the Rust list and nothing else, the CI receipt was an unchanged modules_excluded=2, and the wet batches those rosters feed were deleted with the old floor. Adding a row to a roster with no live consumer is specification-without-execution, so both rows were reverted rather than left standing. What this exclusion buys is a green floor; what it does NOT buy is coverage. The claim sits at UNEXECUTED-IN-CI with a local recipe recorded in the design note (section 15), and re-enrolls when a wet lane exists again -- which v2.workflow.required_floor deliberately defers until it can be asked against a live consumer."
+
+data floor_prepared_subject_exclusion_dissolve_argv_expansion_receipt: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(description: "a required wet lane executes this receipt (its jq dispatch observed as a real process), so it runs where it is admitted instead of being excluded from where it is not; then this row deletes.")
+
+data floor_prepared_subject_exclusion_reason_command_runner_argv_receipt: String = "Wet receipt for command_runner's transport-agnostic run site (the LocalExec/SshExec match collapsed onto command_over_transport). Excluded for the same reason as the row above and not a new class: hermetic evaluation replays an operation's declared mock_response and never constructs an argv, so \"the words reached the process unsplit\" is not observable hermetically. Enrolling it would assert the mock rather than the behaviour -- specification without execution."
+
+data floor_prepared_subject_exclusion_dissolve_command_runner_argv_receipt: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(description: "the mock_response surface can express a constructed argv, so the unsplit-words assertion is observable hermetically and the receipt enrolls as an ordinary discovery row; then this row deletes.")
+
+data floor_prepared_subject_exclusion_frontier: List<FloorPreparedSubjectExclusionRow> = [
+  FloorPreparedSubjectExclusionRow {
+    pattern: "test/probe/",
+    reason: floor_prepared_subject_exclusion_reason_probes,
+    dissolution: floor_prepared_subject_exclusion_dissolve_probes
+  },
+  FloorPreparedSubjectExclusionRow {
+    pattern: "test/manual/ownership_movable.dag",
+    reason: floor_prepared_subject_exclusion_reason_ownership_movable,
+    dissolution: floor_prepared_subject_exclusion_dissolve_ownership_movable
+  },
+  FloorPreparedSubjectExclusionRow {
+    pattern: "test/manual/process_argv_expansion_receipt.dag",
+    reason: floor_prepared_subject_exclusion_reason_argv_expansion_receipt,
+    dissolution: floor_prepared_subject_exclusion_dissolve_argv_expansion_receipt
+  },
+  FloorPreparedSubjectExclusionRow {
+    pattern: "test/manual/command_runner_local_argv_receipt.dag",
+    reason: floor_prepared_subject_exclusion_reason_command_runner_argv_receipt,
+    dissolution: floor_prepared_subject_exclusion_dissolve_command_runner_argv_receipt
+  },
+]
+
+fn floor_prepared_subject_exclusion_patterns() -> List<String> {
+  fold(floor_prepared_subject_exclusion_frontier, init: [], f: fn(acc, row) { concat(acc, [row.pattern]) })
+}
+
+fn floor_prepared_subject_exclusion_row_count() -> Int {
+  count(floor_prepared_subject_exclusion_frontier)
+}
+
 
 fn witness_exclusion_row_is_offline(row: WitnessExclusionRow) -> Bool {
   match row.classification {
@@ -1407,7 +1466,6 @@ fn witness_admission_fixture_exclusion_substrings() -> List<String> {
   )
 }
 
-data witness_exclusion_single_authority_reconciliation_note: String = "Single-authority reconciliation (module-identity-storage-binding Phase 0(b) follow-on; the prior note's dissolve-on FIRED 2026-07-22 via the group-of-units ruling): witness_exclusion_frontier is the ONE typed discovery-exclusion roster — every row carries pattern, consumer classification (the std.witness_admission WitnessConsumerCadence authority, no minted twin), reason, and dissolve_on. The former parallel lists witness_admission_offline_exclusion_substrings / witness_admission_fixture_exclusion_substrings are now DERIVED projections (classification filters) — the hand-kept containment alignment they needed is unwritable, so the old one-way-containment witness dissolved with them; test.claim.witness_exclusion_reconciliation now witnesses row well-formedness (no DiscoverySelection row; NoConsumer only for the synthetic admission RED-control path; nonempty reason and dissolve_on per row) and explicit-roster consistency (BinWitnessWet / rehomed / substrate-long-lane rows name files the corresponding rosters actually run). As of 2026-08-03 it is a PATH POLICY roster: exact witness admission moved to gunbc.explicit_witness_admission at function grain and a QuarantineProbeExpectRed row here is refused outright, because a substring pattern can only be checked for containment against a schedule row and containment is not identity. whole_tree_resolve_exclusion_substrings stays the ONE concat(witness_exclusion_substrings(), whole_tree_strict_resolve_exclusion_substrings) pattern authority in .dag; the host projection in cli_run.rs parses the frontier rows with the real front-end and must stay list-identical (Rust unit test witness_whole_tree_resolve_exclusion_matches_concat_authority). Strict-walk probe bins consume whole_tree_probe_exclusion_substrings() — pattern rows ∪ host-derived module-path closure (census_exclude_derive) with LiveImporterExclusion receipts. The roster is enrolled in gunbc.roster_registry as a DeclaredFrontier group. Dissolves when the enforcement-intent registry absorbs the roster or floor admission consumes per-row cost and consumer declarations directly."
 
 fn known_red_probe_roster() -> List<std.realization_schedule.ScheduleWitnessEntry> {
   concat(
@@ -1476,6 +1534,19 @@ data bin_witness_wet_entries: List<std.realization_schedule.ScheduleWitnessEntry
   bin_wet(entry: "dag/test/claim/claim_run_loads_through_the_run_route_wet_witness.dag", f: "run_verb_reports_its_store_beside_the_binary"),
   bin_wet(entry: "dag/test/claim/claim_run_loads_through_the_run_route_wet_witness.dag", f: "test_verb_reports_its_store_beside_the_binary"),
   bin_wet(entry: "dag/test/claim/run_and_test_one_entry_wet_witness.dag", f: "the_run_verb_reports_the_value_of_the_named_function"),
+  bin_wet(entry: "dag/test/claim/rest_auth_pre_send_gate_wet_witness.dag", f: "auth_declared_without_source_or_input_refuses_before_the_send"),
+  bin_wet(entry: "dag/test/claim/rest_auth_pre_send_gate_wet_witness.dag", f: "auth_declared_without_source_with_literal_endpoint_refuses_naming_the_host_in_the_service_field"),
+  bin_wet(entry: "dag/test/claim/rest_auth_pre_send_gate_wet_witness.dag", f: "auth_input_empty_refuses_before_the_send"),
+  bin_wet(entry: "dag/test/claim/rest_auth_pre_send_gate_wet_witness.dag", f: "auth_input_empty_with_borrowed_name_token_in_the_child_environment_refuses_naming_the_missing_fallback_and_says_nothing_of_the_token"),
+  bin_wet(entry: "dag/test/claim/rest_auth_pre_send_gate_wet_witness.dag", f: "auth_input_resolved_passes_the_guard_and_reaches_the_expected_host_without_publishing_the_token"),
+  bin_wet(entry: "dag/test/claim/rest_auth_pre_send_gate_wet_witness.dag", f: "auth_source_with_the_variable_absent_refuses_naming_the_absent_source"),
+  bin_wet(entry: "dag/test/claim/rest_auth_pre_send_gate_wet_witness.dag", f: "auth_source_with_the_variable_set_passes_the_guard_and_reaches_the_expected_host_without_publishing_the_token"),
+  bin_wet(entry: "dag/test/claim/rest_auth_pre_send_gate_wet_witness.dag", f: "endpoint_resolved_from_a_reference_shows_its_value_and_not_its_spelling_in_the_refusal"),
+  bin_wet(entry: "dag/test/claim/rest_auth_pre_send_gate_wet_witness.dag", f: "endpoint_resolving_empty_refuses_naming_the_key_and_the_reference_spelling"),
+  bin_wet(entry: "dag/test/claim/rest_auth_pre_send_gate_wet_witness.dag", f: "endpoint_bound_to_an_int_refuses_naming_the_key_and_the_reference_spelling"),
+  bin_wet(entry: "dag/test/claim/rest_auth_pre_send_gate_wet_witness.dag", f: "endpoint_absent_refuses_as_missing_naming_the_key_and_the_service"),
+  bin_wet(entry: "dag/test/claim/rest_auth_pre_send_gate_wet_witness.dag", f: "control_without_auth_gets_past_the_guard_and_fails_at_the_host_with_the_network_error_text"),
+
   bin_wet(entry: "dag/test/claim/run_and_test_one_entry_wet_witness.dag", f: "the_claim_route_holds_the_named_function_of_the_fixture"),
   bin_wet(entry: "dag/test/claim/run_and_test_one_entry_wet_witness.dag", f: "the_run_verb_serves_the_named_function_it_was_given_and_not_a_fixed_answer"),
   bin_wet(entry: "dag/test/claim/run_and_test_one_entry_wet_witness.dag", f: "the_entry_grain_route_holds_every_named_function_of_the_fixture"),
@@ -1920,7 +1991,7 @@ data falsifier_substrate_long_lane_rows: List<SubstrateLongLaneRow> = [
   SubstrateLongLaneRow {
     entry: "dag/test/claim/long/qualified_declaration_reference_emit_cross_module_witness.dag",
     function: "cross_module_qualified_reference_emits_call_from_correct_module",
-    reason: "the deleted Bool emit check's cross-module fixture (std.unicode.types.unicode_scalar_max_code_point — minimal std closure, not the heavy std.emit_on_demand roster the prior fixture dragged in): measured 5436-5544ms thread-CPU vs 5000ms fast-lane cap on srv_fleet_arm64 PR CI discovery batch 3. Same-module sibling stays per-PR in dag/test/claim/qualified_declaration_reference_emit_witness.dag.",
+    reason: "the deleted Bool emit check's cross-module fixture (minimal std closure, not the heavy std.emit_on_demand roster the prior fixture dragged in), measured while the constant stood in std.unicode.types: 5436-5544ms thread-CPU vs 5000ms fast-lane cap on srv_fleet_arm64 PR CI discovery batch 3. Same-module sibling stays per-PR in dag/test/claim/qualified_declaration_reference_emit_witness.dag.",
     dissolution: std.dissolution.unbound_dissolution(description: "eval lands under gunbc_ci_fast_lane_witness_eval_budget on a measured cold run and re-enrolls per-PR discovery; row deletes with the long-lane file")
   },
   SubstrateLongLaneRow {

@@ -1,0 +1,90 @@
+module test.claim.qualified_optional_call_witness
+
+fn optional_call_fixture(argument: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
+    modules: [
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(
+        path: "std/optional.dag",
+        content: "module std.optional\ntype Optional<T> = Absent | Present { value: T }\n"
+      ),
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(
+        path: "helpers/other.dag",
+        content: "module helpers.other\ntype Other = Present { value: String } | Nothing\n"
+      ),
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(
+        path: "reader.dag",
+        content: concat("module reader\nfn takes(previous: String?) -> Bool { true }\nfn probe() -> Bool { takes(previous: ", argument, ") }\n")
+      )
+    ],
+    entry: "reader.dag"
+  )
+}
+
+test fn qualified_present_fits_an_optional_formal() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(
+    fixture: optional_call_fixture(argument: "std.optional.Present { value: \"ok\" }")
+  )
+}
+
+test fn bare_present_fits_an_optional_formal() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(
+    fixture: optional_call_fixture(argument: "Present { value: \"ok\" }")
+  )
+}
+
+test fn none_fits_the_same_formal() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(
+    fixture: optional_call_fixture(argument: "none")
+  )
+}
+
+test fn another_owners_present_does_not_fit() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_primary_blocking_class(
+    fixture: optional_call_fixture(argument: "helpers.other.Present { value: \"ok\" }"),
+    expected_class: "TypeMismatch" as std.types.NonEmptyStr
+  )
+}
+
+test fn optional_type_name_is_not_a_variant() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_primary_blocking_class(
+    fixture: optional_call_fixture(argument: "std.optional.Optional { value: \"ok\" }"),
+    expected_class: "TypeMismatch" as std.types.NonEmptyStr
+  )
+}
+
+test fn qualified_present_requires_the_declared_payload() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_primary_blocking_class(
+    fixture: optional_call_fixture(argument: "std.optional.Present { value: 3 }"),
+    expected_class: "TypeMismatch" as std.types.NonEmptyStr
+  )
+}
+
+test fn none_seeded_fold_accepts_its_first_present_payload() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(
+    fixture: gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
+      modules: [
+        gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(
+          path: "std/optional.dag",
+          content: "module std.optional\ntype Optional<T> = Absent | Present { value: T }\n"
+        ),
+        gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(
+          path: "reader.dag",
+          content: "module reader\nfn first_label(xs: List<String>) -> String? {\n  fold(xs, init: none, f: (acc, x) =>\n    match acc {\n      std.optional.Present { value: v } => acc\n      std.optional.Absent => std.optional.Present { value: x }\n    })\n}\n"
+        )
+      ],
+      entry: "reader.dag"
+    )
+  )
+}
+
+fn optional_flag_value(flag: std.types.Bool? = none) -> std.types.Bool {
+  match flag {
+    std.optional.Present { value: v } => v
+    std.optional.Absent => false
+  }
+}
+
+test fn qualified_present_overrides_the_omitted_optional_default() -> Bool {
+  optional_flag_value(flag: std.optional.Present { value: true })
+    && (optional_flag_value() == false)
+}

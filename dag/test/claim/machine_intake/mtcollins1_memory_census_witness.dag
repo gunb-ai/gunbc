@@ -273,7 +273,7 @@ test fn every_observed_module_resolves_to_one_manufacturer_catalog_row() -> Bool
   })
 }
 
-fn bindings_of_part(part: NonEmptyStr) -> Int {
+fn bindings_of_part(part: std.types.NonEmptyStr) -> Int {
   fold(gunbc.machine_intake.mtcollins1_memory_census_observation.mtcollins1_firmware_channel_bindings, init: 0, f: fn(acc, b) { if b.part_number == part { acc + 1 } else { acc } })
 }
 
@@ -369,7 +369,7 @@ test fn the_measured_edac_tree_matches_what_the_authority_predicts() -> Bool {
 
 
 fn population_stick_total(pop: extdeps.memory.types.HostMemoryPopulation) -> Int {
-  fold(pop.rows, init: 0, f: fn(acc, r) { acc + r.stick_count })
+  fold(pop.rows, init: 0, f: fn(acc, r) { acc + (r.stick_count as Int) })
 }
 
 test fn the_kernel_usable_memory_agrees_with_the_catalogued_population() -> Bool {
@@ -382,6 +382,6 @@ test fn the_kernel_usable_memory_agrees_with_the_catalogued_population() -> Bool
 
 test fn the_population_rows_match_the_observed_part_counts() -> Bool {
   fold(gunbc.machine_intake.mtcollins1_memory_census_observation.mtcollins1_host_memory_population.rows, init: true, f: fn(acc, r) {
-    acc && bindings_of_part(part: r.module.part_number) == r.stick_count
+    acc && bindings_of_part(part: r.module.part_number) == (r.stick_count as Int)
   })
 }

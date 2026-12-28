@@ -116,7 +116,7 @@ fn gunbc_client_publish_archive(head: String, archive: String, staging: String) 
 }
 
 fn gunbc_client_publish_wet() -> std.process.ProcessExit {
-  let head = join(["gunbc_client_publish target=", gunbc_client_target_words(), " member=", gunbc.host.gunbc_client_install.gunbc_client_archive_member as String, " from=", gunbc_client_publish_built_directory, "\n"], "")
+  let head = join(["gunbc_client_publish target=", gunbc_client_target_words(), " members=", join(gunbc.host.gunbc_client_install.gunbc_client_archive_members, ","), " from=", gunbc_client_publish_built_directory, "\n"], "")
   match gunbc_client_runner_architecture() {
     GunbcClientArchitectureRefused { why: why } =>
       gunbc_client_publish_finish(receipt: join([head, "verdict=refused-architecture ", why, "\n"], ""), outcome: std.process.exit_failure(reason: concat("gunbc_client_publish: the pinned client target is not this runner's architecture: ", why)))
@@ -128,18 +128,74 @@ fn gunbc_client_publish_wet() -> std.process.ProcessExit {
   }
 }
 
+type GunbcClientPackReading
+  = GunbcClientPacked { program: String }
+  | GunbcClientPackRefused { why: String }
+
+data gunbc_client_pack_leaf: String = "pack"
+
+data gunbc_client_prepare_ready_marker: String = "prepare-client-program: ready "
+
+fn gunbc_client_pack_path(staging: String, member: String) -> std.types.FilePath {
+  join([staging, "/", gunbc_client_pack_leaf, "/", member], "") as std.types.FilePath
+}
+
+fn gunbc_client_prepare_command(staging: String) -> extdeps.exec.command.ArgvCommand {
+  gunbc.gunbc_cli_command.gunbc_installed_workspace_command(
+    binary: gunbc_client_pack_path(staging: staging, member: gunbc.host.gunbc_client_install.gunbc_client_archive_member as String) as std.types.NonEmptyStr,
+    source: ".",
+    arguments: ["stage0", "prepare-client-program"],
+  )
+}
+
+fn gunbc_client_prepared_program(run: extdeps.shell.exec.ProcessRunOutcome) -> GunbcClientPackReading {
+  match gunbc_client_run_refusal(run: run) {
+    std.optional.Present { value: why } => GunbcClientPackRefused { why: concat("the client program could not be prepared: ", why) }
+    std.optional.Absent => match run {
+      extdeps.shell.exec.ProcessNotSpawned { program: _, cause: c } => GunbcClientPackRefused { why: c as String }
+      extdeps.shell.exec.ProcessRan { observation: o } =>
+        match split(s: o.stderr, delimiter: "\n") |> filter(line => starts_with(s: line, prefix: gunbc_client_prepare_ready_marker)) |> first {
+          std.optional.Present { value: line } => GunbcClientPacked { program: std.algebra.trim(s: line) }
+          std.optional.Absent => GunbcClientPackRefused { why: "the client program preparation exited 0 without reporting a ready program" }
+        }
+    }
+  }
+}
+
+fn gunbc_client_pack(staging: String) -> GunbcClientPackReading {
+  let binary = gunbc_client_pack_path(staging: staging, member: gunbc.host.gunbc_client_install.gunbc_client_archive_member as String)
+  if extdeps.shell.shell.Mkdir.NewOwnerOnly(path: join([staging, "/", gunbc_client_pack_leaf], "") as std.types.FilePath).success == false {
+    GunbcClientPackRefused { why: "the pack directory could not be created" }
+  } else if extdeps.shell.shell.Copy.File(source: join([gunbc_client_publish_built_directory, "/", gunbc.host.gunbc_client_install.gunbc_client_archive_member as String], "") as std.types.FilePath, destination: binary).success == false {
+    GunbcClientPackRefused { why: "the built client could not be copied into the pack" }
+  } else if extdeps.shell.shell.Mkdir.NewOwnerOnly(path: gunbc_client_pack_path(staging: staging, member: gunbc.host.gunbc_client_install.gunbc_client_store_member as String)).success == false {
+    GunbcClientPackRefused { why: "the client's program store could not be created beside it" }
+  } else {
+    gunbc_client_prepared_program(run: gunbc.command_runner.run_shell_command_observe_outcome(command: gunbc_client_prepare_command(staging: staging), transport: (extdeps.exec.command.LocalExec {})))
+  }
+}
+
 fn gunbc_client_publish_built(head: String) -> std.process.ProcessExit {
   let staging = extdeps.shell.shell.Mktemp.Dir()
   if staging.success == false {
     gunbc_client_publish_finish(receipt: concat(head, "verdict=refused-no-staging\n"), outcome: std.process.exit_failure(reason: "gunbc_client_publish: no private staging directory could be minted"))
   } else {
-    let archive = join([staging.path as String, "/gunbc-client.tar"], "")
-    match gunbc_client_run_refusal(run: gunbc.command_runner.run_shell_command_observe_outcome(command: extdeps.tools.tar.tar_create_reproducible_member_command(archive: archive, from_directory: gunbc_client_publish_built_directory, member: gunbc.host.gunbc_client_install.gunbc_client_archive_member as String), transport: (extdeps.exec.command.LocalExec {}))) {
-      std.optional.Present { value: why } => {
+    match gunbc_client_pack(staging: staging.path as String) {
+      GunbcClientPackRefused { why: why } => {
         let removed = extdeps.shell.shell.Remove.RecursiveForce(path: staging.path)
-        gunbc_client_publish_finish(receipt: join([head, "verdict=refused-archive ", why, " staging_removed=", if removed.success { "yes" } else { "no" }, "\n"], ""), outcome: std.process.exit_failure(reason: concat("gunbc_client_publish: the client archive could not be built: ", why)))
+        gunbc_client_publish_finish(receipt: join([head, "verdict=refused-pack ", why, " staging_removed=", if removed.success { "yes" } else { "no" }, "\n"], ""), outcome: std.process.exit_failure(reason: concat("gunbc_client_publish: the client pack could not be built: ", why)))
       }
-      std.optional.Absent => gunbc_client_publish_archive(head: head, archive: archive, staging: staging.path as String)
+      GunbcClientPacked { program: program } => {
+        let packed = join([head, "program=", program, "\n"], "")
+        let archive = join([staging.path as String, "/gunbc-client.tar"], "")
+        match gunbc_client_run_refusal(run: gunbc.command_runner.run_shell_command_observe_outcome(command: extdeps.tools.tar.tar_create_reproducible_members_command(archive: archive, from_directory: join([staging.path as String, "/", gunbc_client_pack_leaf], ""), members: gunbc.host.gunbc_client_install.gunbc_client_archive_members), transport: (extdeps.exec.command.LocalExec {}))) {
+          std.optional.Present { value: why } => {
+            let removed = extdeps.shell.shell.Remove.RecursiveForce(path: staging.path)
+            gunbc_client_publish_finish(receipt: join([packed, "verdict=refused-archive ", why, " staging_removed=", if removed.success { "yes" } else { "no" }, "\n"], ""), outcome: std.process.exit_failure(reason: concat("gunbc_client_publish: the client archive could not be built: ", why)))
+          }
+          std.optional.Absent => gunbc_client_publish_archive(head: packed, archive: archive, staging: staging.path as String)
+        }
+      }
     }
   }
 }

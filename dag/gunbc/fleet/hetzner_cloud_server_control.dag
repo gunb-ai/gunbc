@@ -5,7 +5,7 @@ type HetznerCredentials
   = HetznerCredentialsReady { token: Secret }
   | HetznerCredentialsRefused { cause: std.types.NonEmptyStr }
 
-fn hetzner_credentials(token: gunbc.fleet.hetzner_cloud_acquisition.HetznerProjectToken) -> HetznerCredentials uses net: Network {
+fn hetzner_credentials(token: gunbc.fleet.hetzner_cloud_acquisition.HetznerProjectToken) -> HetznerCredentials uses net: std.resources.Network {
   match gunbc.auth.access_token_source.resolve_access_token() {
     gunbc.auth.access_token_source.AccessTokenUpsertRequired { plan: plan } =>
       HetznerCredentialsRefused { cause: concat("NO GCP ACCESS TOKEN: ", gunbc.auth.access_token_source.access_token_upsert_required_reason(plan: plan)) as std.types.NonEmptyStr }
@@ -26,7 +26,7 @@ fn hetzner_credentials(token: gunbc.fleet.hetzner_cloud_acquisition.HetznerProje
   }
 }
 
-fn read_acquired_server(token: Secret, acquisition: gunbc.fleet.provider_acquisition.ProviderResourceAcquisition) -> gunbc.fleet.hetzner_cloud_server_reading.AcquiredServerRead uses net: Network {
+fn read_acquired_server(token: Secret, acquisition: gunbc.fleet.provider_acquisition.ProviderResourceAcquisition) -> gunbc.fleet.hetzner_cloud_server_reading.AcquiredServerRead uses net: std.resources.Network {
   match gunbc.fleet.hetzner_cloud_server_reading.acquired_server_id(acquisition: acquisition) {
     std.optional.Absent => gunbc.fleet.hetzner_cloud_server_reading.AcquiredServerIdUnparsed { acquisition: acquisition }
     std.optional.Present { value: id } => gunbc.fleet.hetzner_cloud_server_reading.judge_acquired_server_read(
@@ -47,7 +47,7 @@ data hetzner_cloud_acquired_servers: std.types.List<gunbc.fleet.provider_acquisi
 
 data hetzner_cloud_server_read_receipt_path: String = "target/hetzner-cloud-server-read-receipt.txt"
 
-fn read() -> std.process.ProcessExit uses net: Network {
+fn read() -> std.process.ProcessExit uses net: std.resources.Network {
   match hetzner_credentials(token: gunbc.fleet.hetzner_cloud_acquisition.hetzner_cloud_default_read_token) {
     HetznerCredentialsRefused { cause: cause } => std.process.exit_failure(reason: cause as String)
     HetznerCredentialsReady { token: token } => {
