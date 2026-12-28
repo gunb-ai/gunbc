@@ -44,14 +44,26 @@ data managed_host_boot_once_and_oob_boot_handoff_gate_the_same_boot_once: gunbc.
     executions: std.algebra.FreeSemigroup {
       head: gunbc.integration_concern.RetainedExecutionResult {
         control: std.decl_ref.decl_ref(module_path: "test.claim.host.managed_host_boot_once_witness", decl_name: "w_a_legacy_boot_once_is_refused"),
-        run: "2026-12-28, main ad04bd28841, gunbc test --source-root dag --source-root src/v2 //test/claim/host/managed_host_boot_once_witness:all",
-        conclusion: "9 of 9 held. A one-shot boot outside the UEFI targets is refused by the sole_constructor with its cause, and the uefi_once fixture is accepted beside it.",
+        run: "2026-12-28, PR #19044 head containing c8b57025123, gunbc test --source-root dag --source-root src/v2 //test/claim/host/managed_host_boot_once_witness:all",
+        conclusion: "9 of 9 held, this claim over the verdict: a one-shot boot outside the UEFI targets is refused by the sole_constructor with its cause, and the uefi_once fixture is accepted beside it. It opens no transport, so the two matrix claims below are what counts the power calls.",
       },
-      tail: [gunbc.integration_concern.RetainedExecutionResult {
-        control: std.decl_ref.decl_ref(module_path: "test.claim.host.managed_host_boot_once_witness", decl_name: "a_permanent_override_read_back_resets_nothing"),
-        run: "2026-12-28, main ad04bd28841, gunbc test --source-root dag --source-root src/v2 //test/claim/host/managed_host_boot_once_witness:all",
-        conclusion: "Held beside its control: a permanent parameter-5 answer refuses the boot and sends no power action, while the matching answer issues power once.",
-      }],
+      tail: [
+        gunbc.integration_concern.RetainedExecutionResult {
+          control: std.decl_ref.decl_ref(module_path: "test.claim.machine_intake.mtcollins1_boot_acceptance_matrix", decl_name: "a_permanent_parameter_five_read_sets_no_power"),
+          run: "2026-12-28, PR #19044 head containing c8b57025123, gunbc test --source-root dag --source-root src/v2 //test/claim/machine_intake/mtcollins1_boot_acceptance_matrix:all",
+          conclusion: "Held: with the controller answering parameter 5 as a continuous override, the attempt ends BootSelectionNotOneShot, ChassisBootDevWithOptions is dispatched once and ChassisPowerControl not at all.",
+        },
+        gunbc.integration_concern.RetainedExecutionResult {
+          control: std.decl_ref.decl_ref(module_path: "test.claim.machine_intake.mtcollins1_boot_acceptance_matrix", decl_name: "a_matching_parameter_five_read_issues_power_once"),
+          run: "2026-12-28, PR #19044 head containing c8b57025123, gunbc test --source-root dag --source-root src/v2 //test/claim/machine_intake/mtcollins1_boot_acceptance_matrix:all",
+          conclusion: "Held as the control beside it: the matching one-shot answer dispatches ChassisBootDevWithOptions once and ChassisPowerControl once.",
+        },
+        gunbc.integration_concern.RetainedExecutionResult {
+          control: std.decl_ref.decl_ref(module_path: "test.claim.host.managed_host_boot_once_witness", decl_name: "w_a_mismatched_read_back_resets_nothing"),
+          run: "2026-12-28, PR #19044 head containing c8b57025123, gunbc test --source-root dag --source-root src/v2 //test/claim/host/managed_host_boot_once_witness:all",
+          conclusion: "Held: on the Redfish wire a continuous override resets nothing, the control for the surface that reads that answer.",
+        },
+      ],
     },
   } },
 }
