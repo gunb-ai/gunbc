@@ -14,6 +14,7 @@
 // Blaze status export — both refuse instrument producers by design — and any re-implementation
 // of witness selection, which is `gunbc.compute.test_selection`'s to own.
 
+use super::emitted_closure_compile_host::{create_private_probe_root, PrivateProbeRoot};
 use crate::cli_run;
 use crate::extdeps_linux_cgroup_v2_memory::{
     cgroup_memory_read_refusal_text, CgroupMemoryReadRefusal, CgroupMemorySnapshot,
@@ -1170,16 +1171,6 @@ struct NativeServeBindingRead {
     declared: Rc<im::Vector<crate::v1_interpreter::Value>>,
 }
 
-/// The unix-socket phase's directory, removed when the run ends by any path, including an early
-/// refusal between its creation and the run.
-struct NativeServeSocketDir(std::path::PathBuf);
-
-impl Drop for NativeServeSocketDir {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
-
 fn read_serve_binding<T>(
     entry: &str,
     function: &str,
@@ -1405,24 +1396,13 @@ fn run_interpreted_serve_program(entry: &str, fixture: Option<&str>) -> Invocati
 
         // The staged binary owns a new adjacent store. A second boot of
         // exactly those bytes is the only consumer of the first boot's work.
-        let nanos = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_nanos())
-            .unwrap_or(0);
-        let dir = std::env::temp_dir().join(format!(
-            "gunbc-interpreted-serve-parity-{}-{nanos}",
-            std::process::id()
-        ));
-        let stage_error = |cause: std::io::Error| {
+        let stage = create_private_probe_root(&std::env::temp_dir()).map_err(refuse)?;
+        let (binary, store) = stage_interpreted_serve_binary(&stage).map_err(|cause| {
             refuse(format!(
                 "could not stage the door at {}: {cause}",
-                dir.display()
+                stage.display()
             ))
-        };
-        let stage = InterpretedServeStage::take(dir.clone()).map_err(stage_error)?;
-        let binary = stage.stage_binary().map_err(stage_error)?;
-        let store = cli_run::resolved_program_store::store_root_beside(&binary)
-            .ok_or_else(|| refuse("no store beside the staged door".into()))?;
+        })?;
         let origin = variant_value(
             &probe.reader.ctx,
             "ParityOrigin",
@@ -1685,62 +1665,18 @@ fn interpreted_serve_response_declared_octets(head: &str, path: &str) -> Result<
     ))
 }
 
-/// THE STAGING TREE THIS INVOCATION CREATED, and nothing else.
-///
-/// The instrument stages one executable under a temporary name and starts both doors from it, so the tree
-/// belongs to this run and this run must remove it -- and it may remove ONLY what it made. The instrument
-/// used to create the directory inside one fallible block whose common error handler then removed the
-/// directory unconditionally: when the create refused because a directory of that name was already there,
-/// this invocation had never acquired the tree, and still deleted it. A pid-and-time name makes that
-/// collision unlikely, not impossible, and unlikelihood is not ownership.
-///
-/// So ownership is established by the only thing that can establish it -- an exclusive create that SUCCEEDED.
-/// `take` returns a guard, or it returns the refusal and hands back no guard, which is what makes the
-/// boundary structural: no path out of a failed creation can reach the directory at all. And cleanup is not a
-/// step to remember -- the tree goes when the guard goes, so a run that refuses part-way through binding its
-/// subjects leaves no staged executable behind without every early return having to carry a call. The doors
-/// are declared after this guard, so they are dropped (killed and reaped) before its files go.
-struct InterpretedServeStage {
-    dir: std::path::PathBuf,
-}
-
-impl InterpretedServeStage {
-    /// TAKE THE DIRECTORY BY CREATING IT EXCLUSIVELY. A name already in use is a refusal from a call that
-    /// acquired nothing, so the caller holds no claim on whatever that other directory contains.
-    fn take(dir: std::path::PathBuf) -> Result<Self, std::io::Error> {
-        std::fs::DirBuilder::new().create(&dir)?;
-        Ok(Self { dir })
-    }
-
-    /// COPY IN THE EXECUTABLE BOTH BOOTS RUN, and hand back the staged copy the doors are started from: the
-    /// same bytes for both arms, and the modelled store created beside it, so the reuse the instrument
-    /// measures happens beside the binary that is actually running.
-    fn stage_binary(&self) -> Result<std::path::PathBuf, std::io::Error> {
-        let exe = std::env::current_exe().map_err(std::io::Error::other)?;
-        let staged = self.dir.join("gunbc");
-        std::fs::copy(&exe, &staged)?;
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            std::fs::set_permissions(&staged, std::fs::Permissions::from_mode(0o755))?;
-        }
-        let store = cli_run::resolved_program_store::store_root_beside(&staged)
-            .ok_or_else(|| std::io::Error::other("the staged binary has no parent directory"))?;
-        let mut dirs = std::fs::DirBuilder::new();
-        {
-            use std::os::unix::fs::DirBuilderExt;
-            dirs.mode(0o700);
-        }
-        dirs.create(&store)?;
-        Ok(staged)
-    }
-}
-
-impl Drop for InterpretedServeStage {
-    /// DISPOSE OF WHAT THIS INVOCATION CREATED, by whatever way out the run took.
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.dir);
-    }
+/// Both boots use the same executable beside the same initially empty store.
+/// The private root outlives both services and cleans up even on a refusal.
+fn stage_interpreted_serve_binary(
+    stage: &PrivateProbeRoot,
+) -> std::io::Result<(std::path::PathBuf, std::path::PathBuf)> {
+    use std::os::unix::fs::DirBuilderExt;
+    let binary = stage.join("gunbc");
+    std::fs::copy(std::env::current_exe()?, &binary)?;
+    let store = cli_run::resolved_program_store::store_root_beside(&binary)
+        .ok_or_else(|| std::io::Error::other("the staged binary has no parent directory"))?;
+    std::fs::DirBuilder::new().mode(0o700).create(&store)?;
+    Ok((binary, store))
 }
 
 struct InterpretedServeDoor {
@@ -1937,34 +1873,20 @@ fn run_native_serve_program(entry: &'static str) -> InvocationOutcome {
     // process may enter, under /tmp because a socket path is bounded by sun_path (108 bytes) and a
     // deep temp root would not fit. The reader renders the argv over that path.
     let unix_socket_dir = if binding.phases.unix_socket {
-        let nanos = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_nanos())
-            .unwrap_or(0);
-        let dir = std::path::PathBuf::from(format!(
-            "/tmp/gunbc-native-serve-unix-{}-{nanos}",
-            std::process::id()
-        ));
-        let created = {
-            use std::os::unix::fs::DirBuilderExt;
-            std::fs::DirBuilder::new().mode(0o700).create(&dir)
-        };
-        if let Err(cause) = created {
-            return InvocationOutcome {
-                termination: InvocationTermination::InvocationSubjectUnreached,
-                message: format!(
-                    "{label_name}: NATIVE-SERVE REFUSAL cause=SocketDirectoryUncreated path={} — {cause}",
-                    dir.display()
-                ),
-            };
+        match create_private_probe_root(std::path::Path::new("/tmp")) {
+            Ok(dir) => Some(dir),
+            Err(cause) => {
+                return subject_unreached(format!(
+                    "{label_name}: NATIVE-SERVE REFUSAL cause=SocketDirectoryUncreated — {cause}"
+                ))
+            }
         }
-        Some(NativeServeSocketDir(dir))
     } else {
         None
     };
     let unix_socket_path = unix_socket_dir
         .as_ref()
-        .map(|dir| dir.0.join("serve.sock").display().to_string());
+        .map(|dir| dir.join("serve.sock").display().to_string());
     // Every launch's argv is the reader's (gunbc.http_ingress native_serve_probe_launch); a
     // phase the row does not declare owes no function.
     let unix_launch = |path: &str| words(UNIX_LAUNCH, vec![("socket_path", str_value(path))]);
@@ -1974,11 +1896,11 @@ fn run_native_serve_program(entry: &'static str) -> InvocationOutcome {
         Some(dir) => vec![
             (
                 cli_run::NativeServeContention::LiveListener,
-                dir.0.join("live.sock").display().to_string(),
+                dir.join("live.sock").display().to_string(),
             ),
             (
                 cli_run::NativeServeContention::HeldLock,
-                dir.0.join("locked.sock").display().to_string(),
+                dir.join("locked.sock").display().to_string(),
             ),
         ],
         None => Vec::new(),
@@ -7274,107 +7196,22 @@ mod test_batch_admission_controls {
 mod interpreted_serve_lifecycle_tests {
     use super::*;
 
-    /// THE PARENT A CONTROL HAS ACQUIRED, AND ONLY THEN OWNS. The fixture used to `remove_dir_all` a
-    /// predictable name and then create it, so anything already sitting at that name -- a pid recycled onto
-    /// this path, or simply a directory somebody else made first -- was deleted before this invocation had
-    /// any claim on it. That is the ownership defect this head fixed in production, reproduced inside the
-    /// thing that tests it. A parent is now taken by an EXCLUSIVE create: a name already held is left
-    /// exactly as it was and another is tried, and only a parent whose acquisition this run recorded exists
-    /// for it to clean up. Nothing here remembers to ask for the cleanup; the guard is the cleanup.
-    struct ControlParent {
-        dir: std::path::PathBuf,
-    }
-
-    impl ControlParent {
-        fn acquire(name: &str) -> Self {
-            for attempt in 0u32..16 {
-                let parent = std::env::temp_dir().join(format!(
-                    "gunbc-interpreted-serve-lifecycle-control-{name}-{}-{attempt}",
-                    std::process::id()
-                ));
-                match std::fs::DirBuilder::new().create(&parent) {
-                    // THE NAME IS THIS INVOCATION'S NOW, and only now is it this invocation's to remove.
-                    Ok(()) => return Self { dir: parent },
-                    Err(cause) if cause.kind() == std::io::ErrorKind::AlreadyExists => continue,
-                    Err(cause) => panic!(
-                        "the control could not acquire its own parent {}: {cause}",
-                        parent.display()
-                    ),
-                }
-            }
-            panic!(
-                "the control could not acquire a parent under {name}: every candidate name was already held"
-            )
-        }
-
-        fn path(&self) -> &std::path::Path {
-            &self.dir
-        }
-    }
-
-    impl Drop for ControlParent {
-        fn drop(&mut self) {
-            let _ = std::fs::remove_dir_all(&self.dir);
-        }
-    }
-
-    /// A CREATION REFUSAL MUST NOT COST ANYONE THEIR DIRECTORY. The instrument used to hand a collided name
-    /// to the same cleanup as a successful create: this invocation never had the tree, and deleted it anyway.
-    /// The guard can only be got by an exclusive create that succeeded, so this run asks for a name that is
-    /// already taken and checks that the thing inside it survives the refusal.
-    #[test]
-    fn staging_refuses_a_name_that_exists_and_leaves_the_other_directory_alone() {
-        let parent = ControlParent::acquire("unowned");
-        let dir = parent.path().join("staged");
-        std::fs::create_dir(&dir).expect("the control creates the directory in advance");
-        let sentinel = dir.join("a-file-this-run-did-not-write");
-        std::fs::write(&sentinel, b"somebody else's staged executable")
-            .expect("the control writes its sentinel");
-
-        let taken = InterpretedServeStage::take(dir.clone());
-        assert!(
-            taken.is_err(),
-            "taking a staging directory whose name is already in use must refuse, and it was granted"
-        );
-        drop(taken);
-        assert!(
-            sentinel.exists(),
-            "a refusal to create the staging directory deleted a directory this invocation never created: {}",
-            dir.display()
-        );
-    }
-
-    /// WHAT A RUN TOOK, A RUN LETS GO. The same guard that refuses an unowned name removes the tree it did
-    /// create, so no path out of a run -- held, refused, or returned early -- leaves a staged executable
-    /// behind, and no path has to remember to ask.
     #[test]
     fn staging_removes_the_directory_this_invocation_took_when_the_guard_goes() {
-        let parent = ControlParent::acquire("owned");
-        let dir = parent.path().join("staged");
-
-        let stage = InterpretedServeStage::take(dir.clone()).expect("a free name is taken");
-        assert!(dir.is_dir(), "taking the staging directory must create it");
-        assert!(
-            stage.stage_binary().is_ok(),
-            "the guard stages the executable both doors run beside the store"
+        use std::os::unix::fs::PermissionsExt;
+        let stage = create_private_probe_root(&std::env::temp_dir()).unwrap();
+        let dir = stage.path().to_owned();
+        let (binary, store) = stage_interpreted_serve_binary(&stage).unwrap();
+        assert_eq!(dir.metadata().unwrap().permissions().mode() & 0o777, 0o700);
+        assert_eq!(binary, dir.join("gunbc"));
+        assert!(binary.is_file());
+        assert_eq!(
+            store,
+            cli_run::resolved_program_store::store_root_beside(&binary).unwrap()
         );
-        assert!(
-            dir.join("gunbc").is_file(),
-            "the staged executable is there to boot"
-        );
-
-        let again = InterpretedServeStage::take(dir.clone());
-        assert!(
-            again.is_err(),
-            "a second invocation must not be handed the same staging tree"
-        );
-
+        assert!(store.read_dir().unwrap().next().is_none());
         drop(stage);
-        assert!(
-            !dir.exists(),
-            "the directory this invocation created outlived its guard: {}",
-            dir.display()
-        );
+        assert!(!dir.exists(), "the staging tree outlived its owner");
     }
 
     #[test]
