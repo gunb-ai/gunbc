@@ -1771,6 +1771,7 @@ type AttemptResultAnswer
   | AttemptAnswerOne { by: gunbc.roadmap.roadmap_event_log.RoadmapEventId, outcome: gunbc.roadmap.roadmap_event_log.AttemptResultOutcome }
   | AttemptAnswerEndingAfterFailure { by: gunbc.roadmap.roadmap_event_log.RoadmapEventId, outcome: gunbc.roadmap.roadmap_event_log.AttemptResultOutcome, failure: gunbc.roadmap.roadmap_event_log.RoadmapEventId }
   | AttemptAnswerContradictory { first: gunbc.roadmap.roadmap_event_log.RoadmapEventId }
+  | AttemptAnswerUnreadable { reason: String }
 
 type AttemptResultEntry { attempt: std.types.NonEmptyStr, claim: gunbc.roadmap.roadmap_event_log.RoadmapEventId, outcome: gunbc.roadmap.roadmap_event_log.AttemptResultOutcome }
 
@@ -1810,16 +1811,21 @@ fn attempt_result_answer(envs: std.types.List<gunbc.roadmap.roadmap_event_log.Ro
     std.optional.Present { value: other } => gunbc.roadmap.roadmap_event_log.AttemptAnswerOffIssue { by: other.id }
     std.optional.Absent => {
       let here = filter(of_attempt, e => e.event.identity == identity)
+      let node_envs = filter(envs, e => e.event.identity == identity)
+      let node_standing = gunbc.roadmap.roadmap_event_log.roadmap_node_standing(envs: node_envs)
       let other_claim = filter(here, e => match gunbc.roadmap.roadmap_event_log.attempt_result_entry_of_env(env: e) {
         std.optional.Present { value: entry } => (entry.claim as String) != (claim as String)
         std.optional.Absent => false
       })
       match other_claim.first() {
         std.optional.Present { value: other } => gunbc.roadmap.roadmap_event_log.AttemptAnswerOfOtherClaim { by: other.id }
-        std.optional.Absent => gunbc.roadmap.roadmap_event_log.attempt_result_answer_of_mine(node_events: filter(envs, e => e.event.identity == identity), mine: filter(here, e => match gunbc.roadmap.roadmap_event_log.attempt_result_entry_of_env(env: e) {
-          std.optional.Present { value: entry } => (entry.claim as String) == (claim as String)
-          std.optional.Absent => false
-        }))
+        std.optional.Absent => match node_standing {
+          gunbc.roadmap.roadmap_event_log.NodeHistoryIncomplete { missing_parents: _ } => gunbc.roadmap.roadmap_event_log.AttemptAnswerUnreadable { reason: gunbc.roadmap.roadmap_event_log.roadmap_node_standing_text(s: node_standing) }
+          _ => gunbc.roadmap.roadmap_event_log.attempt_result_answer_of_mine(node_events: node_envs, mine: filter(here, e => match gunbc.roadmap.roadmap_event_log.attempt_result_entry_of_env(env: e) {
+            std.optional.Present { value: entry } => (entry.claim as String) == (claim as String)
+            std.optional.Absent => false
+          }))
+        }
       }
     }
   }
@@ -1847,7 +1853,7 @@ fn attempt_result_answer_of_pair(node_events: std.types.List<gunbc.roadmap.roadm
     std.optional.Present { value: one } => match gunbc.roadmap.roadmap_event_log.attempt_result_entry_of_env(env: other) {
       std.optional.Absent => gunbc.roadmap.roadmap_event_log.AttemptAnswerContradictory { first: env.id }
       std.optional.Present { value: two } => match gunbc.roadmap.roadmap_event_log.roadmap_event_causal_chain(envs: node_events) {
-        std.optional.Absent => gunbc.roadmap.roadmap_event_log.AttemptAnswerContradictory { first: env.id }
+        std.optional.Absent => gunbc.roadmap.roadmap_event_log.AttemptAnswerUnreadable { reason: "no single causal chain carries the results of this attempt in what was read" }
         std.optional.Present { value: links } =>
           if !gunbc.roadmap.roadmap_event_log.attempt_result_outcome_is_ending(o: one.outcome) && gunbc.roadmap.roadmap_event_log.attempt_result_outcome_is_ending(o: two.outcome) && gunbc.roadmap.roadmap_event_log.attempt_result_stands_after(chain: links, before: env.id, after: other.id) {
             gunbc.roadmap.roadmap_event_log.AttemptAnswerEndingAfterFailure { by: other.id, outcome: two.outcome, failure: env.id }
@@ -1869,24 +1875,6 @@ fn attempt_result_stands_after(chain: std.types.List<gunbc.roadmap.roadmap_event
       std.optional.Present { value: after_idx } => after_idx > before_idx
     }
   }
-}
-
-fn claim_ending_results(envs: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>, claim: gunbc.roadmap.roadmap_event_log.RoadmapEventId) -> std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope> {
-  filter(envs, e => match gunbc.roadmap.roadmap_event_log.attempt_result_entry_of_env(env: e) {
-    std.optional.Present { value: entry } => (entry.claim as String) == (claim as String) && gunbc.roadmap.roadmap_event_log.attempt_result_outcome_is_ending(o: entry.outcome)
-    std.optional.Absent => false
-  })
-}
-
-fn claim_ending_result(envs: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>, claim: gunbc.roadmap.roadmap_event_log.RoadmapEventId) -> gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope? {
-  gunbc.roadmap.roadmap_event_log.claim_ending_results(envs: envs, claim: claim).first()
-}
-
-fn claim_ending_result_of_other_attempt(envs: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>, identity: gunbc.planning.piece.MintedIdentity, attempt: String, claim: gunbc.roadmap.roadmap_event_log.RoadmapEventId) -> gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope? {
-  filter(gunbc.roadmap.roadmap_event_log.claim_ending_results(envs: envs, claim: claim), e => e.event.identity == identity && match gunbc.roadmap.roadmap_event_log.attempt_result_entry_of_env(env: e) {
-    std.optional.Present { value: entry } => (entry.attempt as String) != attempt
-    std.optional.Absent => false
-  }).first()
 }
 
 fn claim_later_claim_stands(chain: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>, from_idx: Int, before_idx: Int) -> Bool {
@@ -2271,16 +2259,10 @@ fn roadmap_bound_result_admission(envs: std.types.List<RoadmapEventEnvelope>, bi
     gunbc.roadmap.roadmap_event_log.AttemptAnswerOne { by, outcome: standing } =>
       if standing == outcome {
         gunbc.roadmap.roadmap_event_log.ResultAlreadyOnLog { id: by }
+      } else if gunbc.roadmap.roadmap_event_log.attempt_result_outcome_is_ending(o: standing) || !gunbc.roadmap.roadmap_event_log.attempt_result_outcome_is_ending(o: outcome) {
+        gunbc.roadmap.roadmap_event_log.ResultNotAdmitted { step: "result-duplicate", reason: join(["attempt ", binding.attempt as String, " already has a final result on this issue (event ", by as String, ") that differs from the one offered (", gunbc.roadmap.roadmap_event_log.attempt_result_outcome_text(o: outcome), " for claim ", binding.claim as String, "); a second result is not written"], "") }
       } else {
-        match gunbc.roadmap.roadmap_event_log.claim_ending_result(envs: node_envs, claim: binding.claim) {
-          std.optional.Present { value: ending } => gunbc.roadmap.roadmap_event_log.ResultNotAdmitted { step: "result-duplicate", reason: join(["claim ", binding.claim as String, " already has its ending result (event ", ending.id as String, "); a claim has one ending result and no result after it"], "") }
-          std.optional.Absent =>
-            if gunbc.roadmap.roadmap_event_log.attempt_result_outcome_is_ending(o: standing) || !gunbc.roadmap.roadmap_event_log.attempt_result_outcome_is_ending(o: outcome) {
-              gunbc.roadmap.roadmap_event_log.ResultNotAdmitted { step: "result-duplicate", reason: join(["attempt ", binding.attempt as String, " already has a final result on this issue (event ", by as String, ") that differs from the one offered (", gunbc.roadmap.roadmap_event_log.attempt_result_outcome_text(o: outcome), " for claim ", binding.claim as String, "); a second result is not written"], "") }
-            } else {
-              gunbc.roadmap.roadmap_event_log.roadmap_result_admission_of_history(node_envs: node_envs, binding: binding, outcome: outcome)
-            }
-        }
+        gunbc.roadmap.roadmap_event_log.roadmap_result_admission_of_history(node_envs: node_envs, binding: binding, outcome: outcome)
       }
     gunbc.roadmap.roadmap_event_log.AttemptAnswerEndingAfterFailure { by, outcome: standing, failure: _ } =>
       if standing == outcome {
@@ -2289,10 +2271,9 @@ fn roadmap_bound_result_admission(envs: std.types.List<RoadmapEventEnvelope>, bi
         gunbc.roadmap.roadmap_event_log.ResultNotAdmitted { step: "result-duplicate", reason: join(["attempt ", binding.attempt as String, " already has its ending result on this issue (event ", by as String, "); the offered one (", gunbc.roadmap.roadmap_event_log.attempt_result_outcome_text(o: outcome), " for claim ", binding.claim as String, ") is a second ending"], "") }
       }
     gunbc.roadmap.roadmap_event_log.AttemptAnswerAbsent =>
-      match gunbc.roadmap.roadmap_event_log.claim_ending_result(envs: node_envs, claim: binding.claim) {
-        std.optional.Present { value: ending } => gunbc.roadmap.roadmap_event_log.ResultNotAdmitted { step: "result-duplicate", reason: join(["claim ", binding.claim as String, " already has its ending result (event ", ending.id as String, "); a claim has one ending result and no result after it"], "") }
-        std.optional.Absent => gunbc.roadmap.roadmap_event_log.roadmap_result_admission_of_history(node_envs: node_envs, binding: binding, outcome: outcome)
-      }
+      gunbc.roadmap.roadmap_event_log.roadmap_result_admission_of_history(node_envs: node_envs, binding: binding, outcome: outcome)
+    gunbc.roadmap.roadmap_event_log.AttemptAnswerUnreadable { reason } =>
+      gunbc.roadmap.roadmap_event_log.ResultNotAdmitted { step: "history", reason: reason }
   }
 }
 
