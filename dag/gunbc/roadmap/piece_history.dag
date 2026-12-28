@@ -88,6 +88,18 @@ fn freeze(p: gunbc.planning.piece.Piece, main: String, backlog: Bool) -> extdeps
   ]))
 }
 
+fn freeze_unclaimed(p: gunbc.planning.piece.Piece, main: String) -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_object(members: concat(requirements(p: p), [
+    string_member(key: "main", value: main),
+    extdeps.languages.json.emit.json_kv(key: "backlog", value: extdeps.languages.json.emit.json_bool(b: true)),
+    extdeps.languages.json.emit.json_kv(key: "unclaimed", value: extdeps.languages.json.emit.json_bool(b: true)),
+  ]))
+}
+
+fn needs_the_operator(p: gunbc.planning.piece.Piece, saved: extdeps.languages.json.emit.JsonValue) -> Bool {
+  count(approvals(p: p)) != 0 || yes(doc: saved, key: "unclaimed")
+}
+
 type History {
   state: String
   saved: extdeps.languages.json.emit.JsonValue

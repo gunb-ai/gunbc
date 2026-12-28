@@ -75,11 +75,17 @@ test fn finishing_unclaimed_work_fixes_its_requirements_first() -> Bool {
     snapshot: gunbc.roadmap.piece_snapshot.Snapshot { main: test.claim.roadmap.piece_latest_delivery_witness.sha_new(), head: test.claim.roadmap.piece_latest_delivery_witness.sha_old(), items: [item], pulls: merged },
     request: extdeps.languages.json.emit.JsonNull, principal: "acceptor", now: 0, at: "2026-12-11T09:02:00Z", day: "2026-12-11" as std.types.NonEmptyStr, probe_store: "" }
   let h = gunbc.roadmap.piece_history.history(events: gunbc.roadmap.piece_recorder.finished_events(ctx: ctx, item: item, order: 70, merged: merged, index: 0))
-  h.state == "finished" && gunbc.roadmap.piece_history.text(doc: h.saved, key: "requirements_digest") == gunbc.roadmap.piece_history.criteria(p: piece)
+  h.state == "finished" && gunbc.roadmap.piece_history.needs_the_operator(p: piece, saved: h.saved) && gunbc.roadmap.piece_history.text(doc: h.saved, key: "requirements_digest") == gunbc.roadmap.piece_history.criteria(p: piece)
     && gunbc.roadmap.piece_history.yes(doc: h.saved, key: "backlog") && gunbc.roadmap.piece_history.strings(doc: h.finish, key: "merges") == [test.claim.roadmap.piece_latest_delivery_witness.sha_old()]
 }
 
 test fn a_piece_with_no_checks_is_not_finished() -> Bool {
   let bare = gunbc.planning.piece.Piece { id: piece.id, identity: piece.identity, owner: piece.owner, name: piece.name, produces: piece.produces, delivers: [], needs: [], checks: [] }
   gunbc.roadmap.piece_snapshot.finish_order(item: gunbc.roadmap.piece_snapshot.item_for(p: bare, events: []), pulls: [pull(merged: 70, line: "Finishes: ")]) == 0
+}
+
+test fn only_work_with_no_recorded_start_or_an_approval_needs_the_operator() -> Bool {
+  let started = gunbc.roadmap.piece_history.freeze(p: piece, main: test.claim.roadmap.piece_latest_delivery_witness.sha_new(), backlog: false)
+  !gunbc.roadmap.piece_history.needs_the_operator(p: piece, saved: started)
+    && gunbc.roadmap.piece_history.needs_the_operator(p: piece, saved: gunbc.roadmap.piece_history.freeze_unclaimed(p: piece, main: test.claim.roadmap.piece_latest_delivery_witness.sha_new()))
 }
