@@ -282,3 +282,12 @@ test fn matching_buy_currency_is_admitted_and_a_mismatch_refuses() -> Bool {
   (selected_offer_key(sel: t_select_for_admission(admission: matched)) as String) == "offer-wait"
     && (selected_offer_key(sel: t_select_for_admission(admission: mismatched)) as String) == "none"
 }
+
+test fn both_turn_classes_enter_admission_by_their_own_objective() -> Bool {
+  let interactive = gunbc.harness.harness_cli.harness_cli_admission(class: gunbc.serving.turn_admission.InteractiveQualitySensitive)
+  let tolerant = gunbc.harness.harness_cli.harness_cli_admission(class: gunbc.serving.turn_admission.BatchQualityTolerant)
+  std.decl_ref.declaration_ref_eq(a: interactive.objective.profile, b: product.fabric.demand.id_latency_sensitive)
+    && std.decl_ref.declaration_ref_eq(a: tolerant.objective.profile, b: product.fabric.demand.id_debt_payoff)
+    && std.measure.money_amount_micro_count(m: product.fabric.demand.demand_delay_valuation(terms: tolerant).amount) == 0
+    && std.measure.money_amount_micro_count(m: product.fabric.demand.demand_delay_valuation(terms: interactive).amount) == 1
+}
