@@ -24,13 +24,13 @@ data key_b: String = "0123456789abcdef"
 data host: String = "srv2"
 
 fn unit_a() -> String {
-  match gunbc.roadmap.roadmap_session_placement.session_unit_wire(node_id: node_a, attempt_key: key_a, ordinal: 0) {
+  match gunbc.roadmap.session_unit_naming.session_unit_wire(node_id: node_a, attempt_key: key_a, ordinal: 0) {
     std.optional.Present { value: u } => u as String
     std.optional.Absent => ""
   }
 }
 fn unit_b() -> String {
-  match gunbc.roadmap.roadmap_session_placement.session_unit_wire(node_id: node_b, attempt_key: key_b, ordinal: 0) {
+  match gunbc.roadmap.session_unit_naming.session_unit_wire(node_id: node_b, attempt_key: key_b, ordinal: 0) {
     std.optional.Present { value: u } => u as String
     std.optional.Absent => ""
   }
@@ -41,12 +41,12 @@ fn grant_for(node_id: String, attempt_key: String, slot: gunbc.compute.attempt_l
     node_id: node_id,
     attempt_key: attempt_key,
     ordinal: 0,
-    unit: match gunbc.roadmap.roadmap_session_placement.session_unit_wire(node_id: node_id, attempt_key: attempt_key, ordinal: 0) {
+    unit: match gunbc.roadmap.session_unit_naming.session_unit_wire(node_id: node_id, attempt_key: attempt_key, ordinal: 0) {
       std.optional.Present { value: u } => u
       std.optional.Absent => "unnameable" as std.types.NonEmptyStr
     },
     lease: product.capacity.lease.LeaseGrant {
-      reference: match gunbc.roadmap.roadmap_session_placement.session_unit_wire(node_id: node_id, attempt_key: attempt_key, ordinal: 0) {
+      reference: match gunbc.roadmap.session_unit_naming.session_unit_wire(node_id: node_id, attempt_key: attempt_key, ordinal: 0) {
         std.optional.Present { value: u } => u
         std.optional.Absent => "unnameable" as std.types.NonEmptyStr
       },
@@ -91,7 +91,7 @@ fn held(rec: gunbc.compute.attempt_lifecycle.AttemptRecord) -> gunbc.compute.att
 
 fn release_for(node_id: String, attempt_key: String, grant_identity: String, fence: String) -> String {
   join(["{\"schema\":\"gunbc.session-placement/v1\",\"node_id\":\"", node_id, "\",\"attempt_key\":\"", attempt_key,
-    "\",\"reference\":\"", match gunbc.roadmap.roadmap_session_placement.session_unit_wire(node_id: node_id, attempt_key: attempt_key, ordinal: 0) {
+    "\",\"reference\":\"", match gunbc.roadmap.session_unit_naming.session_unit_wire(node_id: node_id, attempt_key: attempt_key, ordinal: 0) {
       std.optional.Present { value: u } => u as String
       std.optional.Absent => ""
     },
@@ -471,13 +471,13 @@ test fn a_launch_manager_naming_no_manager_refuses_the_record_and_names_the_fiel
 }
 
 fn unit_a_resumed(ordinal: Int) -> String {
-  match gunbc.roadmap.roadmap_session_placement.session_unit_wire(node_id: node_a, attempt_key: key_a, ordinal: ordinal) {
+  match gunbc.roadmap.session_unit_naming.session_unit_wire(node_id: node_a, attempt_key: key_a, ordinal: ordinal) {
     std.optional.Present { value: u } => u as String
     std.optional.Absent => ""
   }
 }
 fn unit_other_same_node(ordinal: Int) -> String {
-  match gunbc.roadmap.roadmap_session_placement.session_unit_wire(node_id: node_a, attempt_key: key_b, ordinal: ordinal) {
+  match gunbc.roadmap.session_unit_naming.session_unit_wire(node_id: node_a, attempt_key: key_b, ordinal: ordinal) {
     std.optional.Present { value: u } => u as String
     std.optional.Absent => ""
   }
@@ -488,12 +488,12 @@ test fn a_resumed_reference_round_trips_and_a_foreign_name_is_refused() -> Bool 
   let res2 = unit_a_resumed(ordinal: 2)
   let foreign_base = unit_other_same_node(ordinal: 0)
   let foreign_res3 = unit_other_same_node(ordinal: 3)
-  gunbc.roadmap.roadmap_session_placement.session_reference_ordinal(reference: base, node_id: node_a, attempt_key: key_a) == std.optional.Present { value: 0 }
-    && gunbc.roadmap.roadmap_session_placement.session_reference_ordinal(reference: res2, node_id: node_a, attempt_key: key_a) == std.optional.Present { value: 2 }
+  gunbc.roadmap.session_unit_naming.session_reference_ordinal(reference: base, node_id: node_a, attempt_key: key_a) == std.optional.Present { value: 0 }
+    && gunbc.roadmap.session_unit_naming.session_reference_ordinal(reference: res2, node_id: node_a, attempt_key: key_a) == std.optional.Present { value: 2 }
     && res2 != base
-    && gunbc.roadmap.roadmap_session_placement.session_reference_is_this_attempt_unit(reference: base, node_id: node_a, attempt_key: key_a)
-    && !gunbc.roadmap.roadmap_session_placement.session_reference_is_this_attempt_unit(reference: foreign_base, node_id: node_a, attempt_key: key_a)
-    && !gunbc.roadmap.roadmap_session_placement.session_reference_is_this_attempt_unit(reference: foreign_res3, node_id: node_a, attempt_key: key_a)
+    && gunbc.roadmap.session_unit_naming.session_reference_is_this_attempt_unit(reference: base, node_id: node_a, attempt_key: key_a)
+    && !gunbc.roadmap.session_unit_naming.session_reference_is_this_attempt_unit(reference: foreign_base, node_id: node_a, attempt_key: key_a)
+    && !gunbc.roadmap.session_unit_naming.session_reference_is_this_attempt_unit(reference: foreign_res3, node_id: node_a, attempt_key: key_a)
     && foreign_res3 != base
     && foreign_res3 != res2
 }

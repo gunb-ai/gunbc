@@ -1,11 +1,8 @@
 module std.checkpointed_workspace
 
 
-
-
-
 type WorkspaceEntry {
-  path: std.types.NonEmptyStr
+  path: std.checked_paths.CheckedRelativePath
   chunk: std.fabric_blob.FabricBlobAddress
   size: std.measure.ByteSize
 }
@@ -41,7 +38,8 @@ fn workspace_parent_links(parent: std.fabric_storage.FabricObjectRef?) -> std.ty
 }
 
 fn workspace_entry_line(entry: WorkspaceEntry) -> String {
-  join(["F", to_string(length(entry.path as String)), ":", entry.path as String, " ",
+  let path_text = std.checked_paths.checked_relative_path_text(path: entry.path) as String
+  join(["F", to_string(length(path_text)), ":", path_text, " ",
         std.fabric_blob.fabric_blob_object_name(address: entry.chunk) as String, " ", to_string(std.measure.measure_count(m: entry.size)), ";"], "")
 }
 
@@ -190,7 +188,11 @@ fn workspace_body_step(scan: WorkspaceBodyScan, c: Int) -> WorkspaceBodyScan {
                 if n < 0 || scan.path == "" {
                   workspace_body_malformed(scan: scan)
                 } else {
-                  WorkspaceBodyScan { kind: scan.kind, phase: BodyEntryStart, field: [], key: scan.key, generation: scan.generation, path: "", chunk: none, entries: std.algebra.Cons { head: WorkspaceEntry { path: scan.path as std.types.NonEmptyStr, chunk: chunk, size: std.measure.byte_size(count: n) }, tail: scan.entries } }
+                  match std.checked_paths.admit_checked_relative_path(text: scan.path) {
+                    std.checked_paths.CheckedPathRefused { text: _, cause: _ } => workspace_body_malformed(scan: scan)
+                    std.checked_paths.CheckedPathAdmitted { path: checked } =>
+                      WorkspaceBodyScan { kind: scan.kind, phase: BodyEntryStart, field: [], key: scan.key, generation: scan.generation, path: "", chunk: none, entries: std.algebra.Cons { head: WorkspaceEntry { path: checked, chunk: chunk, size: std.measure.byte_size(count: n) }, tail: scan.entries } }
+                  }
                 }
             }
         }
@@ -446,12 +448,12 @@ type WorkspaceFileRecovery
 
 fn workspace_file_recovery_of(entry: WorkspaceEntry, chunk: WorkspaceChunkReading?) -> WorkspaceFileRecovery {
   match chunk {
-    std.optional.Absent => WorkspaceFileUnavailable { path: entry.path, cause: ChunkNotSupplied }
+    std.optional.Absent => WorkspaceFileUnavailable { path: std.checked_paths.checked_relative_path_text(path: entry.path), cause: ChunkNotSupplied }
     std.optional.Present { value: c } =>
       if std.fabric_blob.fabric_blob_address_eq(a: c.address, b: entry.chunk) {
-        WorkspaceFileBytes { path: entry.path, content: c.content }
+        WorkspaceFileBytes { path: std.checked_paths.checked_relative_path_text(path: entry.path), content: c.content }
       } else {
-        WorkspaceFileUnavailable { path: entry.path, cause: ChunkAddressMismatch { named: c.address, asked: entry.chunk } }
+        WorkspaceFileUnavailable { path: std.checked_paths.checked_relative_path_text(path: entry.path), cause: ChunkAddressMismatch { named: c.address, asked: entry.chunk } }
       }
   }
 }

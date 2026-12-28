@@ -984,10 +984,10 @@ fn router_dev_h11_group(bus: String) -> String {
   concat("h11-strata@", bus)
 }
 
-fn router_dev_h11_naming(name: String, port: std.nat.Nat, bus: String, retiring: std.types.List<String>) -> RouterDevReplicaNaming {
+fn router_dev_h11_naming(card: std.nat.Nat, port: std.nat.Nat, bus: String, retiring: std.types.List<String>) -> RouterDevReplicaNaming {
   RouterDevReplicaNaming {
     group: router_dev_h11_group(bus: bus),
-    name: name,
+    name: gunbc.serving.serving_card_name.machine_card_name(machine: gunbc.hostname_allocation.fleet_machine_dan, card: card) as String,
     model: router_dev_iq3_s_model(),
     effort_effects: iq3_s_effort_rules(),
     scheme: UpstreamHttp,
@@ -1080,24 +1080,24 @@ type RouterDevReplicaNaming {
 
 fn router_dev_h11_namings() -> std.types.List<RouterDevReplicaNaming> {
   [
-    router_dev_h11_naming(name: "h11-05", port: 18081, bus: "85", retiring: ["h11-a16-0"]),
-    router_dev_h11_naming(name: "h11-07", port: 18083, bus: "87", retiring: ["h11-a16-2"]),
-    router_dev_h11_naming(name: "h11-08", port: 18084, bus: "88", retiring: ["h11-a16-3"]),
-    router_dev_h11_naming(name: "h11-88", port: 18088, bus: "c8", retiring: []),
+    router_dev_h11_naming(card: 0, port: 18081, bus: "85", retiring: ["h11-05", "h11-a16-0"]),
+    router_dev_h11_naming(card: 1, port: 18083, bus: "87", retiring: ["h11-07", "h11-a16-2"]),
+    router_dev_h11_naming(card: 2, port: 18084, bus: "88", retiring: ["h11-08", "h11-a16-3"]),
+    router_dev_h11_naming(card: 3, port: 18088, bus: "c8", retiring: ["h11-88"]),
   ]
 }
 
 fn router_dev_card_naming(names: gunbc.serving.strata_names.StrataNames, class: gunbc.serving.serving_layout.ServingCardClass, row: gunbc.serving.serving_layout.ServingCardRow, profile: gunbc.serving.serving_replica_profile.ServingReplicaProfile, retiring: std.types.List<String>) -> RouterDevReplicaNaming {
   RouterDevReplicaNaming {
     group: gunbc.serving.strata_names.strata_card_group(names: names, bus: row.bus) as String,
-    name: profile.id as String,
+    name: gunbc.serving.serving_card_name.serving_card_name(hostname: names.hostname, card: row.card) as String,
     model: class.launch.served_model_name as String,
     effort_effects: no_effort_rules(),
     scheme: UpstreamHttp,
     port: row.port,
     tls_name: std.optional.Absent,
     anchor: AnchorStrataProfile { profile: profile },
-    retiring: retiring,
+    retiring: concat([profile.id as String], retiring),
   }
 }
 
@@ -1209,8 +1209,8 @@ fn router_dev_head_shaped() -> std.types.List<RouterDevShaped> {
   match gunbc.fleet.fleet_tailnet.tailnet_host_from(machine: gunbc.fleet.fleet_host_identity.operator_host_dc8318) {
     std.optional.Absent => [RouterDevShapeRefused { reason: concat("router head refused: srv1 (the machine ", concat(gunbc.fleet.fleet_host_identity.operator_host_dc8318 as String, " that runs the router and its local vLLM head) has no tailnet name, so its engine's address cannot be derived on the fleet tailnet; a router upstream NEVER falls back to a loopback or LAN address — register srv1's hostname (gunbc.hostname_allocation) or take the head off the router route")) }]
     std.optional.Present { value: engine_host } => [
-      router_dev_shaped(shape: gunbc.serving.serving_replica_profile.replica_shape_named(p: gunbc.serving.serving_replica_profile.srv1_vllm_replica_0_profile, deployment: gunbc.serving.serving_replica_profile.srv1_vllm_replica_0_profile.id as String), row: (cap, retention, rests) => RouterDevUpstream { name: "srv1-vllm", scheme: UpstreamHttps, host: engine_host as String, port: 18000, tls_name: std.optional.Present { value: "pool-card" }, model: "Qwen3.8-Flash-Next", variant: gunbc.serving.served_layers.served_variant(model: gunbc.serving.serving_replica_profile.srv1_vllm_replica_0_profile.model), preference: gunbc.serving.router_placement_preference.placement_preference(profile: gunbc.serving.serving_replica_profile.srv1_vllm_replica_0_profile), capacity: cap, max_model_len: 229376, path_prefix: "", retiring_names: [], in_service: true, retention: retention, effort_effects: qwen3_effort_rules(), capacity_rests_on: rests }),
-      router_dev_shaped(shape: gunbc.serving.serving_replica_profile.replica_shape_named(p: gunbc.serving.serving_replica_profile.srv1_vllm_replica_1_profile, deployment: gunbc.serving.serving_replica_profile.srv1_vllm_replica_1_profile.id as String), row: (cap, retention, rests) => RouterDevUpstream { name: "srv1-vllm-1", scheme: UpstreamHttps, host: engine_host as String, port: 18001, tls_name: std.optional.Present { value: "pool-card" }, model: "Qwen3.8-Flash-Next", variant: gunbc.serving.served_layers.served_variant(model: gunbc.serving.serving_replica_profile.srv1_vllm_replica_1_profile.model), preference: gunbc.serving.router_placement_preference.placement_preference(profile: gunbc.serving.serving_replica_profile.srv1_vllm_replica_1_profile), capacity: cap, max_model_len: 229376, path_prefix: "", retiring_names: [], in_service: true, retention: retention, effort_effects: qwen3_effort_rules(), capacity_rests_on: rests }),
+      router_dev_shaped(shape: gunbc.serving.serving_replica_profile.replica_shape_named(p: gunbc.serving.serving_replica_profile.srv1_vllm_replica_0_profile, deployment: gunbc.serving.serving_replica_profile.srv1_vllm_replica_0_profile.id as String), row: (cap, retention, rests) => RouterDevUpstream { name: gunbc.serving.serving_card_name.machine_card_name(machine: gunbc.hostname_allocation.fleet_machine_srv1, card: 0) as String, scheme: UpstreamHttps, host: engine_host as String, port: 18000, tls_name: std.optional.Present { value: "pool-card" }, model: "Qwen3.8-Flash-Next", variant: gunbc.serving.served_layers.served_variant(model: gunbc.serving.serving_replica_profile.srv1_vllm_replica_0_profile.model), preference: gunbc.serving.router_placement_preference.placement_preference(profile: gunbc.serving.serving_replica_profile.srv1_vllm_replica_0_profile), capacity: cap, max_model_len: 229376, path_prefix: "", retiring_names: ["srv1-vllm"], in_service: true, retention: retention, effort_effects: qwen3_effort_rules(), capacity_rests_on: rests }),
+      router_dev_shaped(shape: gunbc.serving.serving_replica_profile.replica_shape_named(p: gunbc.serving.serving_replica_profile.srv1_vllm_replica_1_profile, deployment: gunbc.serving.serving_replica_profile.srv1_vllm_replica_1_profile.id as String), row: (cap, retention, rests) => RouterDevUpstream { name: gunbc.serving.serving_card_name.machine_card_name(machine: gunbc.hostname_allocation.fleet_machine_srv1, card: 1) as String, scheme: UpstreamHttps, host: engine_host as String, port: 18001, tls_name: std.optional.Present { value: "pool-card" }, model: "Qwen3.8-Flash-Next", variant: gunbc.serving.served_layers.served_variant(model: gunbc.serving.serving_replica_profile.srv1_vllm_replica_1_profile.model), preference: gunbc.serving.router_placement_preference.placement_preference(profile: gunbc.serving.serving_replica_profile.srv1_vllm_replica_1_profile), capacity: cap, max_model_len: 229376, path_prefix: "", retiring_names: ["srv1-vllm-1"], in_service: true, retention: retention, effort_effects: qwen3_effort_rules(), capacity_rests_on: rests }),
     ]
   }
 }
@@ -1563,6 +1563,13 @@ fn rendered_row_named(name: std.types.NonEmptyStr) -> RouterDevUpstream? {
   }
 }
 
+fn rendered_row_answering_to(name: std.types.NonEmptyStr) -> RouterDevUpstream? {
+  match router_dev_first_party() {
+    RouterDevFirstPartyRefused { reason: _ } => std.optional.Absent
+    RouterDevFirstPartyRows { rows: rs } => rs.filter(u => u.name == (name as String) || any(u.retiring_names, old => old == (name as String))).first()
+  }
+}
+
 fn upstream_cap_count(u: RouterDevUpstream) -> std.nat.Nat {
   match u.capacity {
     OwnedCap { turns: t } => t
@@ -1583,11 +1590,11 @@ fn live_row_named(name: std.types.NonEmptyStr) -> RouterLiveRow? {
 fn every_diverging_live_row_agrees_with_the_projection() -> Bool {
   fold(srv1_router_live_rows_2026_11_25, init: true, f: (ok, r) =>
     ok && match r.standing {
-      RowMatchesRender => match rendered_row_named(name: r.name) {
+      RowMatchesRender => match rendered_row_answering_to(name: r.name) {
         std.optional.Absent => false
         std.optional.Present { value: u } => upstream_cap_count(u: u) == r.live_cap && upstream_retain_count(u: u) == r.live_retain
       }
-      RowDivergesFromRender { diverging_fields: fields, why: _ } => match rendered_row_named(name: r.name) {
+      RowDivergesFromRender { diverging_fields: fields, why: _ } => match rendered_row_answering_to(name: r.name) {
         std.optional.Absent => false
         std.optional.Present { value: u } => fold(fields, init: true, f: (all, field) =>
           all && if field == ("cap" as std.types.NonEmptyStr) {
