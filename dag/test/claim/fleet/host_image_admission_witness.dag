@@ -18,7 +18,7 @@ fn john_manifest() -> gunbc.host.host_image_manifest.HostImageManifest {
     architecture: extdeps.toolchain.types.X86_64,
     image_stem: "gunbc-host-ubuntu-24.04.3-x86_64",
     nocloud_dir_on_iso: "gunbc-host",
-    user_data_body: "#cloud-config\n",
+    live_commands: extdeps.os.ubuntu_autoinstall.UbuntuAutoinstallLiveCommands { autoinstall_version: 1, early_commands: [] },
     console_kernel_arg: john_console_arg(),
     kernel_options: [],
     seed_files: [],
@@ -46,6 +46,7 @@ fn receipt_from(publication: gunbc.provisioning.seeded_install_media_publish.See
         publication: publication,
       )
     gunbc.host.host_image_manifest.HostImageBaseMediaAbsent { architecture: _ } => std.optional.Absent
+    gunbc.host.host_image_manifest.HostImageInstructionsRefused { reason: _ } => std.optional.Absent
   }
 }
 
@@ -54,6 +55,7 @@ fn x86_receipt() -> gunbc.host.host_image_manifest.HostImageBuildReceipt? {
     gunbc.host.host_image_manifest.HostImageBuildDerived { input: input } =>
       receipt_from(publication: holding_publication(input: input, digest: receipt_hex))
     gunbc.host.host_image_manifest.HostImageBaseMediaAbsent { architecture: _ } => std.optional.Absent
+    gunbc.host.host_image_manifest.HostImageInstructionsRefused { reason: _ } => std.optional.Absent
   }
 }
 

@@ -29,7 +29,7 @@ type HostImageManifest {
   architecture: extdeps.toolchain.types.Architecture
   image_stem: std.types.NonEmptyStr
   nocloud_dir_on_iso: std.types.NonEmptyStr
-  user_data_body: std.types.NonEmptyStr
+  live_commands: extdeps.os.ubuntu_autoinstall.UbuntuAutoinstallLiveCommands
   console_kernel_arg: extdeps.firmware.kernel_cmdline.KernelCmdlineArg
   kernel_options: std.types.List<extdeps.firmware.kernel_cmdline.KernelCmdlineArg>
   seed_files: std.types.List<extdeps.provisioning.ubuntu_seeded_install_media.NoCloudSeedFile>
@@ -42,34 +42,159 @@ type HostImageManifest {
 type HostImageBuild
   = HostImageBuildDerived { input: extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuildInput }
   | HostImageBaseMediaAbsent { architecture: extdeps.toolchain.types.Architecture }
+  | HostImageInstructionsRefused { reason: String }
 
 fn host_image_arch_of_input(input: extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuildInput) -> extdeps.toolchain.types.Architecture {
   host_image_arch_of_media(arch: input.stock_artifact.architecture)
+}
+
+fn host_image_name_code_point(cp: Int) -> Bool {
+  (cp >= 48 && cp <= 57) || (cp >= 65 && cp <= 90) || (cp >= 97 && cp <= 122) || cp == 46 || cp == 95 || cp == 45
+}
+
+fn host_image_value_code_point(cp: Int) -> Bool {
+  host_image_name_code_point(cp: cp) || cp == 44 || cp == 58 || cp == 47 || cp == 64 || cp == 43
+}
+
+fn host_image_is_name_text(s: String) -> Bool {
+  length(s) > 0 && fold(std.coercion.unicode_scalar_unfold(s: s), init: true, f: (acc, c) => acc && host_image_name_code_point(cp: std.unicode.char_class.unicode_char_code_point(c: c)))
+}
+
+fn host_image_is_value_text(s: String) -> Bool {
+  fold(std.coercion.unicode_scalar_unfold(s: s), init: true, f: (acc, c) => acc && host_image_value_code_point(cp: std.unicode.char_class.unicode_char_code_point(c: c)))
+}
+
+fn host_image_is_plain_kernel_argument(rendered: String) -> Bool {
+  let parts = split(s: rendered, delimiter: "=")
+  if count(parts) > 2 {
+    false
+  } else {
+    match get(xs: parts, index: 0) {
+      std.optional.Absent => false
+      std.optional.Present { value: name } =>
+        host_image_is_name_text(s: name)
+          && match get(xs: parts, index: 1) {
+            std.optional.Absent => true
+            std.optional.Present { value: v } => host_image_is_value_text(s: v)
+          }
+    }
+  }
+}
+
+data host_image_redirect_names: std.types.List<std.types.NonEmptyStr> = append(extdeps.cloud_init.cloud_init.cloud_init_kernel_cmdline_redirect_names, items: extdeps.os.ubuntu_autoinstall.subiquity_kernel_cmdline_redirect_names)
+
+fn host_image_redirect_matches(rendered: String) -> std.types.List<std.types.NonEmptyStr> {
+  let lowered = std.unicode.scalar.ascii_lowercase(s: rendered)
+  filter(host_image_redirect_names, r => (r as String) == lowered || starts_with(s: lowered, prefix: concat(r as String, "=")) || starts_with(s: lowered, prefix: concat(r as String, ":")))
+}
+
+fn host_image_console_name_ok(rendered: String) -> Bool {
+  let lowered = std.unicode.scalar.ascii_lowercase(s: rendered)
+  lowered == "console" || starts_with(s: lowered, prefix: "console=")
+}
+
+fn host_image_instructions_refusal(reason: String) -> HostImageBuild {
+  HostImageInstructionsRefused { reason: reason }
+}
+
+fn host_image_argument_redirect_reason(arg: extdeps.firmware.kernel_cmdline.KernelCmdlineArg) -> HostImageBuild? {
+  let rendered = extdeps.firmware.kernel_cmdline.kernel_cmdline_arg_wire(arg: arg)
+  let matches = host_image_redirect_matches(rendered: rendered)
+  match get(xs: matches, index: 0) {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: name } => std.optional.Present { value: host_image_instructions_refusal(reason: concat("kernel command line argument ", concat(name as String, " points the installer at other instructions; a host image manifest must not carry it"))) }
+  }
+}
+
+fn host_image_argument_not_plain_reason(arg: extdeps.firmware.kernel_cmdline.KernelCmdlineArg) -> HostImageBuild? {
+  let rendered = extdeps.firmware.kernel_cmdline.kernel_cmdline_arg_wire(arg: arg)
+  std.optional.Present { value: host_image_instructions_refusal(reason: concat("kernel command line argument ", concat(rendered, " is not a plain kernel argument; a host image manifest must carry only plain arguments"))) }
+}
+
+fn host_image_argument_refused(arg: extdeps.firmware.kernel_cmdline.KernelCmdlineArg) -> Bool {
+  let rendered = extdeps.firmware.kernel_cmdline.kernel_cmdline_arg_wire(arg: arg)
+  count(host_image_redirect_matches(rendered: rendered)) > 0 || !host_image_is_plain_kernel_argument(rendered: rendered)
+}
+
+fn host_image_argument_instructions_refusal(arg: extdeps.firmware.kernel_cmdline.KernelCmdlineArg) -> HostImageBuild? {
+  match host_image_argument_redirect_reason(arg: arg) {
+    std.optional.Present { value: r } => std.optional.Present { value: r }
+    std.optional.Absent =>
+      if host_image_is_plain_kernel_argument(rendered: extdeps.firmware.kernel_cmdline.kernel_cmdline_arg_wire(arg: arg)) {
+        std.optional.Absent
+      } else {
+        host_image_argument_not_plain_reason(arg: arg)
+      }
+  }
+}
+
+fn host_image_console_instructions_refusal(arg: extdeps.firmware.kernel_cmdline.KernelCmdlineArg) -> HostImageBuild? {
+  let rendered = extdeps.firmware.kernel_cmdline.kernel_cmdline_arg_wire(arg: arg)
+  if !host_image_console_name_ok(rendered: rendered) {
+    std.optional.Present { value: host_image_instructions_refusal(reason: concat("console kernel argument ", concat(rendered, " must set console; a host image manifest's console argument must be console"))) }
+  } else if host_image_is_plain_kernel_argument(rendered: rendered) {
+    std.optional.Absent
+  } else {
+    host_image_argument_not_plain_reason(arg: arg)
+  }
+}
+
+fn host_image_seed_directory_instructions_refusal(dir: std.types.NonEmptyStr) -> HostImageBuild? {
+  let s = dir as String
+  let segments = split(s: s, delimiter: "/")
+  let bad = length(s) == 0 || starts_with(s: s, prefix: "/") || count(segments) == 0 || any(segments, seg => length(seg) == 0 || seg == "." || seg == ".." || !host_image_is_value_text(s: seg))
+  if bad {
+    std.optional.Present { value: host_image_instructions_refusal(reason: concat("seed directory ", concat(s, " is not a plain relative path; a host image manifest must carry a plain seed directory"))) }
+  } else {
+    std.optional.Absent
+  }
+}
+
+fn host_image_manifest_instructions_refusal(manifest: HostImageManifest) -> HostImageBuild? {
+  match host_image_seed_directory_instructions_refusal(dir: manifest.nocloud_dir_on_iso) {
+    std.optional.Present { value: r } => std.optional.Present { value: r }
+    std.optional.Absent =>
+      match host_image_console_instructions_refusal(arg: manifest.console_kernel_arg) {
+        std.optional.Present { value: r } => std.optional.Present { value: r }
+        std.optional.Absent =>
+          match first(filter(manifest.kernel_options, arg => host_image_argument_refused(arg: arg))) {
+            std.optional.Absent => std.optional.Absent
+            std.optional.Present { value: arg } => host_image_argument_instructions_refusal(arg: arg)
+          }
+      }
+  }
 }
 
 fn host_image_build(manifest: HostImageManifest) -> HostImageBuild {
   match host_image_base_media_for_arch(architecture: manifest.architecture) {
     std.optional.Absent => HostImageBaseMediaAbsent { architecture: manifest.architecture }
     std.optional.Present { value: row } =>
-      HostImageBuildDerived {
-        input: extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuildInput {
-          stock_artifact: row.stock_media,
-          nocloud_dir_on_iso: manifest.nocloud_dir_on_iso,
-          user_data_body: manifest.user_data_body,
-          seed_files: manifest.seed_files,
-          seed_artifacts: manifest.seed_artifacts,
-          grub_kernel_cmdline: append(
-            append(
-              extdeps.provisioning.ubuntu_seeded_install_media.ubuntu_seeded_install_media_grub_kernel_cmdline(nocloud_dir: manifest.nocloud_dir_on_iso),
-              items: [manifest.console_kernel_arg],
-            ),
-            items: manifest.kernel_options,
-          ),
-          volume_id: manifest.volume_id,
-          pinned_dates: manifest.pinned_dates,
-          image_stem: manifest.image_stem,
-          builder_revision: manifest.builder_revision,
-        },
+      match host_image_manifest_instructions_refusal(manifest: manifest) {
+        std.optional.Present { value: refused } => refused
+        std.optional.Absent => match gunbc.os_install_emit.autoinstall_live_commands_user_data(payload: manifest.live_commands) {
+          gunbc.os_install_emit.AutoinstallUserDataRefused { reason: r } => HostImageInstructionsRefused { reason: r }
+        gunbc.os_install_emit.AutoinstallUserDataRendered { content: body } =>
+          HostImageBuildDerived {
+            input: extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuildInput {
+              stock_artifact: row.stock_media,
+              nocloud_dir_on_iso: manifest.nocloud_dir_on_iso,
+              user_data_body: body as std.types.NonEmptyStr,
+              seed_files: manifest.seed_files,
+              seed_artifacts: manifest.seed_artifacts,
+              grub_kernel_cmdline: append(
+                append(
+                  extdeps.provisioning.ubuntu_seeded_install_media.ubuntu_seeded_install_media_grub_kernel_cmdline(nocloud_dir: manifest.nocloud_dir_on_iso),
+                  items: [manifest.console_kernel_arg],
+                ),
+                items: manifest.kernel_options,
+              ),
+              volume_id: manifest.volume_id,
+              pinned_dates: manifest.pinned_dates,
+              image_stem: manifest.image_stem,
+              builder_revision: manifest.builder_revision,
+            },
+          }
+        }
       }
   }
 }
@@ -132,6 +257,7 @@ fn host_image_build_receipt(build: HostImageBuild, publication: gunbc.provisioni
         gunbc.provisioning.seeded_install_media_publish.SeededImagePublishedRecordNotWritten { built: _, path: _, work: _, staging_residue: _, record: _ } => std.optional.Absent
       }
       HostImageBaseMediaAbsent { architecture: _ } => std.optional.Absent
+      HostImageInstructionsRefused { reason: _ } => std.optional.Absent
     }
   } else {
     std.optional.Absent

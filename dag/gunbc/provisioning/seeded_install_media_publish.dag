@@ -138,7 +138,22 @@ fn publish_built_seeded_image(host: gunbc.host_command_binding.CommandHost, inpu
   }
 }
 
+fn seeded_image_publish_admission_gate(input: extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuildInput) -> SeededImagePublication? {
+  match extdeps.provisioning.ubuntu_seeded_install_media.seeded_install_media_seed_artifact_admission(input: input) {
+    extdeps.provisioning.ubuntu_seeded_install_media.SeedArtifactsRefused { refusals: refusals } =>
+      std.optional.Present { value: seeded_image_publication_refused(reason: join(map(refusals, r => extdeps.provisioning.ubuntu_seeded_install_media.seed_artifact_admission_refusal_text(refusal: r)), "; ")) }
+    extdeps.provisioning.ubuntu_seeded_install_media.SeedArtifactsAdmitted { artifacts: _ } => std.optional.Absent
+  }
+}
+
 fn publish_seeded_image(host: gunbc.host_command_binding.CommandHost, input: extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuildInput, stock_path: std.types.NonEmptyStr, boundary: SeededImageWriteBoundary) -> SeededImagePublication {
+  match seeded_image_publish_admission_gate(input: input) {
+    std.optional.Present { value: refused } => refused
+    std.optional.Absent => publish_seeded_image_admitted(host: host, input: input, stock_path: stock_path, boundary: boundary)
+  }
+}
+
+fn publish_seeded_image_admitted(host: gunbc.host_command_binding.CommandHost, input: extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuildInput, stock_path: std.types.NonEmptyStr, boundary: SeededImageWriteBoundary) -> SeededImagePublication {
   let dir = seeded_image_boundary_dir(boundary: boundary)
   match resolve_seeded_image(host: host, input: input, dir: dir) {
     SeededImageResolved { built: b, path: p } => SeededImageAlreadyPublished { built: b, path: p }
