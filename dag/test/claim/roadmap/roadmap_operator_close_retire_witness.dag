@@ -747,12 +747,12 @@ test fn a_retirement_ends_any_standing_and_nothing_moves_it_afterwards() -> Bool
 
 test fn the_close_route_refuses_anonymously_and_without_the_token() -> Bool {
   let anon = gunbc.roadmap.roadmap_serve.serve_issue_close_response_over(
-    instance: gunbc.roadmap.roadmap_dashboard_instance.srv2_preview_dashboard_instance(), plan: fn() { plan_with_nodes([operator_route_node]) },
+    instance: test.claim.fabric.fabric_storage_fixture.fabric_fixture_instance(root: "/tmp/gunbc_operator_close_retire_witness.close-anonymous"), plan: fn() { plan_with_nodes([operator_route_node]) },
     request: close_request(body: close_body_ready, node_id: operator_route_node), params: node_param(operator_route_node), read: fn(_repo, n) { merged_readback(n) })
   let e1 = claim("the anonymous close is refused: " + anon.body,
     anon.status == 403 && std.algebra.string_contains(s: anon.body, pattern: "google-oidc-session"))
   let csrf_less = gunbc.roadmap.roadmap_serve.serve_issue_close_response_over(
-    instance: gunbc.roadmap.roadmap_dashboard_instance.srv2_preview_dashboard_instance(), plan: fn() { plan_with_nodes([operator_route_node]) },
+    instance: test.claim.fabric.fabric_storage_fixture.fabric_fixture_instance(root: "/tmp/gunbc_operator_close_retire_witness.close-tokenless"), plan: fn() { plan_with_nodes([operator_route_node]) },
     request: close_request_as_operator(body: close_body_no_csrf, node_id: operator_route_node), params: node_param(operator_route_node), read: fn(_repo, n) { merged_readback(n) })
   let e2 = claim("the tokenless close is refused: " + csrf_less.body,
     csrf_less.status == 403 && std.algebra.string_contains(s: csrf_less.body, pattern: "CSRF token"))
@@ -761,20 +761,35 @@ test fn the_close_route_refuses_anonymously_and_without_the_token() -> Bool {
 
 test fn the_close_route_names_an_unknown_node_and_refuses_an_unreadable_lane() -> Bool {
   let unknown = gunbc.roadmap.roadmap_serve.serve_issue_close_response_over(
-    instance: gunbc.roadmap.roadmap_dashboard_instance.srv2_preview_dashboard_instance(), plan: fn() { plan_with_nodes([operator_route_node]) },
+    instance: test.claim.fabric.fabric_storage_fixture.fabric_fixture_instance(root: "/tmp/gunbc_operator_close_retire_witness.close-unknown-node"), plan: fn() { plan_with_nodes([operator_route_node]) },
     request: close_request_as_operator(body: close_body_ready, node_id: "not-a-node"), params: node_param("not-a-node"), read: fn(_repo, n) { merged_readback(n) })
   let e1 = claim("the unknown node is named: " + unknown.body, unknown.status == 404)
-  let lane_unreadable = gunbc.roadmap.roadmap_serve.serve_issue_close_response_over(
-    instance: gunbc.roadmap.roadmap_dashboard_instance.srv2_preview_dashboard_instance(), plan: fn() { plan_with_nodes([operator_route_node]) },
-    request: close_request_as_operator(body: close_body_ready, node_id: operator_route_node), params: node_param(operator_route_node), read: fn(_repo, _n) { gunbc.roadmap.roadmap_operator_acceptance.PrReadbackUnavailable { cause: "witness: github unavailable" as std.types.NonEmptyStr } })
-  let e2 = claim("an unreadable lane refuses fail-closed, not blind: " + lane_unreadable.body,
-    lane_unreadable.status == 503 && std.algebra.string_contains(s: lane_unreadable.body, pattern: "lane unavailable"))
+  let lane = wet_owned(fn_with: fn(instance, scratch) { unreadable_lane_close_witness(instance: instance, scratch: scratch) })
+  let e2 = claim("the unreadable-lane control ran on a readable event log and its scratch was swept", lane.result && lane.swept)
   e1 && e2
+}
+
+fn unreadable_lane_close_witness(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, scratch: test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapEventCarrierScratch) -> Bool {
+  match test.claim.roadmap.roadmap_event_carrier_fixture.roadmap_event_carrier_provision(instance: instance, scratch: scratch) {
+    test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapEventCarrierRefused { step: step, detail: detail } => claim(
+      "the wet event carrier could not be stood up at " + step + ": " + detail,
+      false,
+    )
+    test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapEventCarrierReady { instance: provisioned, layout: _ } => {
+      let lane_unreadable = gunbc.roadmap.roadmap_serve.serve_issue_close_response_over(
+        instance: provisioned, plan: fn() { plan_with_nodes([operator_route_node]) },
+        request: close_request_as_operator(body: close_body_ready, node_id: operator_route_node), params: node_param(operator_route_node),
+        read: fn(_repo, _n) { gunbc.roadmap.roadmap_operator_acceptance.PrReadbackUnavailable { cause: "witness: github unavailable" as std.types.NonEmptyStr } })
+      claim("an unreadable lane refuses fail-closed, not blind: " + lane_unreadable.body,
+        lane_unreadable.status == 502 && std.algebra.string_contains(s: lane_unreadable.body, pattern: "GitHub could not be read")
+          && std.algebra.string_contains(s: lane_unreadable.body, pattern: "witness: github unavailable"))
+    }
+  }
 }
 
 test fn a_close_with_a_probe_base_but_no_named_kind_is_refused_not_read_as_a_probe() -> Bool {
   let refused = gunbc.roadmap.roadmap_serve.serve_issue_close_response_over(
-    instance: gunbc.roadmap.roadmap_dashboard_instance.srv2_preview_dashboard_instance(), plan: fn() { plan_with_nodes([operator_route_node]) },
+    instance: test.claim.fabric.fabric_storage_fixture.fabric_fixture_instance(root: "/tmp/gunbc_operator_close_retire_witness.close-probe-without-kind"), plan: fn() { plan_with_nodes([operator_route_node]) },
     request: close_request_as_operator(body: close_body_probe_without_kind, node_id: operator_route_node), params: node_param(operator_route_node), read: fn(_repo, n) { merged_readback(n) })
   claim("a close with red_base filled but no red_kind is refused, not read as a probe: " + refused.body,
     refused.status == 400 && std.algebra.string_contains(s: refused.body, pattern: "red_kind")
@@ -784,21 +799,21 @@ test fn a_close_with_a_probe_base_but_no_named_kind_is_refused_not_read_as_a_pro
 test fn the_retire_route_refuses_anonymously_by_token_by_name_and_by_form() -> Bool {
   let retire_body = "key=op-serve-retire-1&csrf=csrf-opr&expected_revision=rev-1&reason=ended"
   let anon = gunbc.roadmap.roadmap_serve.serve_issue_retire_response_over(
-    instance: gunbc.roadmap.roadmap_dashboard_instance.srv2_preview_dashboard_instance(), plan: fn() { plan_with_nodes([operator_route_node]) },
+    instance: test.claim.fabric.fabric_storage_fixture.fabric_fixture_instance(root: "/tmp/gunbc_operator_close_retire_witness.retire-anonymous"), plan: fn() { plan_with_nodes([operator_route_node]) },
     request: close_request(body: retire_body, node_id: operator_route_node), params: node_param(operator_route_node))
   let e1 = claim("the anonymous retire is refused: " + anon.body,
     anon.status == 403 && std.algebra.string_contains(s: anon.body, pattern: "google-oidc-session"))
   let csrf_less = gunbc.roadmap.roadmap_serve.serve_issue_retire_response_over(
-    instance: gunbc.roadmap.roadmap_dashboard_instance.srv2_preview_dashboard_instance(), plan: fn() { plan_with_nodes([operator_route_node]) },
+    instance: test.claim.fabric.fabric_storage_fixture.fabric_fixture_instance(root: "/tmp/gunbc_operator_close_retire_witness.retire-tokenless"), plan: fn() { plan_with_nodes([operator_route_node]) },
     request: close_request_as_operator(body: "key=op-serve-retire-1&expected_revision=rev-1", node_id: operator_route_node), params: node_param(operator_route_node))
   let e2 = claim("the tokenless retire is refused: " + csrf_less.body,
     csrf_less.status == 403 && std.algebra.string_contains(s: csrf_less.body, pattern: "CSRF token"))
   let unknown = gunbc.roadmap.roadmap_serve.serve_issue_retire_response_over(
-    instance: gunbc.roadmap.roadmap_dashboard_instance.srv2_preview_dashboard_instance(), plan: fn() { plan_with_nodes([operator_route_node]) },
+    instance: test.claim.fabric.fabric_storage_fixture.fabric_fixture_instance(root: "/tmp/gunbc_operator_close_retire_witness.retire-unknown-node"), plan: fn() { plan_with_nodes([operator_route_node]) },
     request: close_request_as_operator(body: retire_body, node_id: "not-a-node"), params: node_param("not-a-node"))
   let e3 = claim("the unknown node is named: " + unknown.body, unknown.status == 404)
   let malformed = gunbc.roadmap.roadmap_serve.serve_issue_retire_response_over(
-    instance: gunbc.roadmap.roadmap_dashboard_instance.srv2_preview_dashboard_instance(), plan: fn() { plan_with_nodes([operator_route_node]) },
+    instance: test.claim.fabric.fabric_storage_fixture.fabric_fixture_instance(root: "/tmp/gunbc_operator_close_retire_witness.retire-malformed"), plan: fn() { plan_with_nodes([operator_route_node]) },
     request: close_request_as_operator(body: "key=op-serve-retire-1&csrf=csrf-opr&reason=ended", node_id: operator_route_node), params: node_param(operator_route_node))
   let e4 = claim("a retire without its expected revision is refused the form: " + malformed.body,
     malformed.status == 400 && std.algebra.string_contains(s: malformed.body, pattern: "expected_revision"))
