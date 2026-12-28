@@ -236,7 +236,7 @@ fn approval_filing_from_post(success: Bool, body: String) -> ApprovalFiling {
     if body == "" {
       ApprovalFilingRefused { reason: "POST /approvals returned no answer at all, so nothing is polled" }
     } else {
-      match gunbc.auth.approval_request_submission.submission_answer_refusal_entry(answer: body) {
+      match gunbc.auth.approval_request_submission.submission_answer_entry(answer: body) {
         std.optional.Present { value: ours } => ApprovalFilingRefused { reason: join(["POST /approvals did not answer 2xx, so nothing is polled: ", ours], "") }
         std.optional.Absent => ApprovalFilingRefused { reason: "POST /approvals did not answer 2xx, so nothing is polled; its answer is not shown" }
       }
@@ -244,7 +244,7 @@ fn approval_filing_from_post(success: Bool, body: String) -> ApprovalFiling {
   } else if gunbc.auth.approval_status_wire.submission_body_admits_poll(body: body) {
     ApprovalFiled
   } else {
-    match gunbc.auth.approval_request_submission.submission_answer_refusal_entry(answer: body) {
+    match gunbc.auth.approval_request_submission.submission_answer_entry(answer: body) {
       std.optional.Present { value: ours } => ApprovalFilingRefused { reason: join(["POST /approvals refused: ", ours], "") }
       std.optional.Absent => ApprovalFilingRefused { reason: "POST /approvals refused; its answer is not shown" }
     }

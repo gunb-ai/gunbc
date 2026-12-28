@@ -261,7 +261,7 @@ test fn status_text_round_trips_through_the_same_grammar() -> Bool {
     }
 }
 
-test fn filing_decision_refuses_a_503_whose_body_says_filed() -> Bool {
+test fn filing_decision_refuses_a_failed_post_whose_body_says_filed() -> Bool {
   match gunbc.auth.approval_gate.approval_filing_from_post(success: false, body: gunbc.auth.approval_status_wire.submission_filed_text(filed: true, reason: "approval submission: filed esc-1 but the publisher token is unavailable: absent")) {
     gunbc.auth.approval_gate.ApprovalFilingRefused { reason } =>
       reason == "POST /approvals did not answer 2xx, so nothing is polled; its answer is not shown"
@@ -473,6 +473,30 @@ test fn each_repeated_field_of_an_approved_or_denied_standing_prints_its_own_sen
       gunbc.auth.approval_status_wire.StatusUnreadable { detail } => detail == "denied standing repeats decided_at"
       _ => false
     }
+    && match gunbc.auth.approval_status_wire.parse_filed_approval_status(body: "standing=approved\nrevision=r-1\ndecided_by=operator\ndecided_at=2026-09-16T20:00:00Z\nexecute_by=2026-09-16T21:00:00Z\nexecute_by=2026-09-16T22:00:00Z\n") {
+      gunbc.auth.approval_status_wire.StatusUnreadable { detail } => detail == "approved standing repeats execute_by"
+      _ => false
+    }
+    && match gunbc.auth.approval_status_wire.parse_filed_approval_status(body: "standing=denied\nrevision=r-1\ndecided_by=operator\ndecided_at=2026-09-16T20:00:00Z\nreason=out of service\nreason=hold on\n") {
+      gunbc.auth.approval_status_wire.StatusUnreadable { detail } => detail == "denied standing repeats reason"
+      _ => false
+    }
+}
+
+test fn a_failed_post_naming_the_filed_not_notified_entry_prints_our_entry() -> Bool {
+  match gunbc.auth.approval_gate.approval_filing_from_post(success: false, body: gunbc.auth.approval_request_submission.submission_outcome_http_body(o: gunbc.auth.approval_request_submission.SubmissionFiledNotNotified { escalation_id: "esc-8" as std.types.NonEmptyStr, devices: gunbc.auth.approval_apns_publish.DeviceNotificationNoRecipient { unregistered: [], unreadable: [] } })) {
+    gunbc.auth.approval_gate.ApprovalFilingRefused { reason } =>
+      reason == "POST /approvals did not answer 2xx, so nothing is polled: filed without device notification"
+    gunbc.auth.approval_gate.ApprovalFiled => false
+  }
+}
+
+test fn a_failed_post_naming_the_already_filed_entry_prints_our_entry() -> Bool {
+  match gunbc.auth.approval_gate.approval_filing_from_post(success: false, body: gunbc.auth.approval_request_submission.submission_outcome_http_body(o: gunbc.auth.approval_request_submission.SubmissionAlreadyFiled { escalation_id: "esc-9" as std.types.NonEmptyStr })) {
+    gunbc.auth.approval_gate.ApprovalFilingRefused { reason } =>
+      reason == "POST /approvals did not answer 2xx, so nothing is polled: escalation already filed"
+    gunbc.auth.approval_gate.ApprovalFiled => false
+  }
 }
 
 test fn a_failed_post_carrying_the_key_unavailable_entry_prints_our_entry_without_the_answer_tail() -> Bool {
@@ -491,8 +515,8 @@ test fn a_failed_post_carrying_the_authority_entry_prints_our_entry_without_the_
   }
 }
 
-test fn a_2xx_refusal_naming_the_already_filed_entry_is_not_recognised() -> Bool {
-  match gunbc.auth.approval_gate.approval_filing_from_post(success: true, body: gunbc.auth.approval_status_wire.submission_filed_text(filed: false, reason: "approval submission: escalation already filed: esc-7 MARKER-AF")) {
+test fn a_2xx_refusal_naming_the_notified_entry_is_not_recognised() -> Bool {
+  match gunbc.auth.approval_gate.approval_filing_from_post(success: true, body: gunbc.auth.approval_status_wire.submission_filed_text(filed: false, reason: "approval submission: filed and notified: esc-7 MARKER-AF")) {
     gunbc.auth.approval_gate.ApprovalFilingRefused { reason } =>
       reason == "POST /approvals refused; its answer is not shown"
     gunbc.auth.approval_gate.ApprovalFiled => false
