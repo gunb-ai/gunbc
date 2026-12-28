@@ -29,10 +29,19 @@ fn supplied_approval(row: gunbc.live_deploy.desired.DesiredDeployment, action: g
 }
 
 fn admission_for(row: gunbc.live_deploy.desired.DesiredDeployment, action: gunbc.live_deploy.instance_release_move.InstanceMoveAction, rev: String, sum: String, current: gunbc.live_deploy.instance_release_move.CurrentSelectionReading) -> gunbc.live_deploy.instance_release_move.InstanceMoveAdmission {
+  admission_over(row: row, action: action, rev: rev, sum: sum, current: current, lineage: on_branch(rev: rev))
+}
+
+fn admission_over(row: gunbc.live_deploy.desired.DesiredDeployment, action: gunbc.live_deploy.instance_release_move.InstanceMoveAction, rev: String, sum: String, current: gunbc.live_deploy.instance_release_move.CurrentSelectionReading, lineage: extdeps.git.inspect.MergeBaseOutcome?) -> gunbc.live_deploy.instance_release_move.InstanceMoveAdmission {
   gunbc.live_deploy.instance_release_move.instance_move_admit(
     row: row, revision: rev, digest: sum, current: current, disposition: gunbc.convergence_failure_disposition.LeaveRefused,
     approval: fn() { supplied_approval(row: row, action: action, rev: rev, sum: sum) },
+    lineage: fn() { lineage },
   )
+}
+
+fn on_branch(rev: String) -> extdeps.git.inspect.MergeBaseOutcome? {
+  std.optional.Present { value: extdeps.git.inspect.MergeBaseReported { base_hex: rev } }
 }
 
 fn admission(row: gunbc.live_deploy.desired.DesiredDeployment, rev: String, sum: String, current: gunbc.live_deploy.instance_release_move.CurrentSelectionReading) -> gunbc.live_deploy.instance_release_move.InstanceMoveAdmission {
@@ -136,6 +145,7 @@ test fn an_owed_selection_that_is_not_the_operator_capability_refuses_at_admissi
   let a = gunbc.live_deploy.instance_release_move.instance_move_admit(
     row: prod(), revision: next, digest: held, current: selected_prior(), disposition: gunbc.convergence_failure_disposition.LeaveRefused,
     approval: fn() { gunbc.live_deploy.instance_release_move.MoveApprovalOwed { selection: manual } },
+    lineage: fn() { on_branch(rev: next) },
   )
   !gunbc.live_deploy.instance_release_move.instance_move_selects_capability(selection: manual)
     && match a {
@@ -682,3 +692,50 @@ test fn the_lab_launchers_retire_the_hand_era_drop_in_beside_the_move_drop_in() 
   }
 }
 
+fn off_branch_refusal(a: gunbc.live_deploy.instance_release_move.InstanceMoveAdmission) -> Bool {
+  match a {
+    gunbc.live_deploy.instance_release_move.MoveRevisionOffAdmittedBranch { instance_id: _, revision, admitted_ref, cause: _ } =>
+      revision == next && (admitted_ref as String) == "refs/remotes/origin/main"
+        && std.algebra.string_contains(s: refusal(a: a), pattern: next)
+        && std.algebra.string_contains(s: refusal(a: a), pattern: "refs/remotes/origin/main")
+        && std.algebra.string_contains(s: refusal(a: a), pattern: "no approval was filed")
+    _ => false
+  }
+}
+
+test fn a_production_revision_not_reachable_from_main_refuses_at_admission_naming_the_revision_and_the_ref() -> Bool {
+  let effect = gunbc.live_deploy.instance_release_move.MoveEffect
+  off_branch_refusal(a: admission_over(row: prod(), action: effect, rev: next, sum: held, current: selected_prior(), lineage: std.optional.Present { value: extdeps.git.inspect.MergeBaseReported { base_hex: prior } }))
+    && off_branch_refusal(a: admission_over(row: prod(), action: effect, rev: next, sum: held, current: selected_prior(), lineage: std.optional.Present { value: extdeps.git.inspect.NoCommonAncestor }))
+    && off_branch_refusal(a: admission_over(row: prod(), action: effect, rev: next, sum: held, current: selected_prior(), lineage: std.optional.Present { value: extdeps.git.inspect.MergeBaseRefused { exit_code: 128, stderr: "fatal: Not a valid object name" } }))
+    && owes_operator_capability(standing: admitted_standing(a: admission_over(row: prod(), action: effect, rev: next, sum: held, current: selected_prior(), lineage: on_branch(rev: next))))
+}
+
+test fn only_an_owed_approval_consults_the_revision_lineage() -> Bool {
+  let off_main = std.optional.Present { value: extdeps.git.inspect.MergeBaseReported { base_hex: prior } }
+  admitted_standing(a: admission_over(row: lab(), action: gunbc.live_deploy.instance_release_move.MoveEffect, rev: next, sum: held, current: selected_prior(), lineage: off_main)) == (std.optional.Present { value: gunbc.live_deploy.instance_release_move.MoveRunsUnwitnessed })
+    && admitted(a: admission_over(row: prod(), action: gunbc.live_deploy.instance_release_move.MoveVerify, rev: next, sum: held, current: selected_prior(), lineage: off_main)) != std.optional.Absent
+    && owes_operator_capability(standing: admitted_standing(a: admission_over(row: prod(), action: gunbc.live_deploy.instance_release_move.MoveEffect, rev: next, sum: held, current: selected_prior(), lineage: std.optional.Absent)))
+    && gunbc.live_deploy.instance_release_move.instance_move_introduces_revision(action: "move")
+    && gunbc.live_deploy.instance_release_move.instance_move_introduces_revision(action: "prepare")
+    && gunbc.live_deploy.instance_release_move.instance_move_introduces_revision(action: "switch")
+    && !gunbc.live_deploy.instance_release_move.instance_move_introduces_revision(action: "rollback")
+    && !gunbc.live_deploy.instance_release_move.instance_move_introduces_revision(action: "confirm")
+}
+
+fn rehearsal_target(sum: String) -> gunbc.live_deploy.release_pair_delivery.PairInvocationSelection {
+  gunbc.live_deploy.release_pair_delivery.pair_invocation_selection(base_root: "/opt/gunbc", head: next as std.types.CommitSha, digest: sum as std.types.NonEmptyStr)
+}
+
+test fn a_switch_refuses_without_the_admitted_rehearsal_of_its_own_revision_and_digest() -> Bool {
+  let target = rehearsal_target(sum: held)
+  let admitted_line = gunbc.live_deploy.instance_release_move.instance_move_rehearsal_admitted_line(target: target)
+  let other_digest = gunbc.live_deploy.instance_release_move.instance_move_rehearsal_admitted_line(target: rehearsal_target(sum: other))
+  gunbc.live_deploy.instance_release_move.instance_move_switch_rehearsal_refusal(target: target, record: std.optional.Present { value: concat(admitted_line, "\nreport") }) == std.optional.Absent
+    && std.algebra.string_contains(
+      s: match gunbc.live_deploy.instance_release_move.instance_move_switch_rehearsal_refusal(target: target, record: std.optional.Absent) { std.optional.Present { value } => value  std.optional.Absent => "" },
+      pattern: "there is none; run prepare first",
+    )
+    && gunbc.live_deploy.instance_release_move.instance_move_switch_rehearsal_refusal(target: target, record: std.optional.Present { value: other_digest }) != std.optional.Absent
+    && gunbc.live_deploy.instance_release_move.instance_move_switch_rehearsal_refusal(target: target, record: std.optional.Present { value: "startup rehearsal refused\nreport" }) != std.optional.Absent
+}

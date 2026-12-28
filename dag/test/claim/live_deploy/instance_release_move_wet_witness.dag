@@ -236,3 +236,69 @@ test fn an_install_target_is_converged_only_when_the_host_file_holds_the_rendere
     absent && written && held && differs && removed.success
   }
 }
+
+test fn the_real_lineage_route_refuses_a_production_revision_its_admitted_ref_does_not_reach() -> Bool {
+  let tmp = extdeps.shell.shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc-instance-move-lineage.XXXXXX")
+  if !tmp.success || (tmp.path as String) == "" { false } else {
+    let root = tmp.path as String
+    let made = sh(script: join([
+      "set -eu", "cd \"$1\"", "git init -q -b main repo",
+      "git -C repo config user.name lab", "git -C repo config user.email lab@example.test",
+      "for f in landed ahead", "do", "echo \"$f\" > repo/example", "git -C repo add example",
+      "git -C repo -c commit.gpgsign=false -c core.hooksPath=/dev/null commit -qm \"$f\"", "done",
+      "git -C repo update-ref refs/remotes/origin/main HEAD~1",
+    ], "\n"), root: root)
+    let repo = concat(root, "/repo")
+    let landed = std.algebra.trim(s: text(script: "git -C \"$1/repo\" rev-parse HEAD~1", root: root))
+    let ahead = std.algebra.trim(s: text(script: "git -C \"$1/repo\" rev-parse HEAD", root: root))
+    let row = gunbc.live_deploy.desired.srv1_production_desired_deployment()
+    let refused = gunbc.live_deploy.instance_release_move.instance_move_lineage_refusal(row: row, revision: ahead,
+      lineage: fn() { std.optional.Present { value: gunbc.live_deploy.instance_release_move.instance_move_revision_lineage(repository_path: repo, revision: ahead, admitted: row.admitted_branch) } })
+    let admitted_on_main = gunbc.live_deploy.instance_release_move.instance_move_lineage_refusal(row: row, revision: landed,
+      lineage: fn() { std.optional.Present { value: gunbc.live_deploy.instance_release_move.instance_move_revision_lineage(repository_path: repo, revision: landed, admitted: row.admitted_branch) } })
+    let named = match refused {
+      std.optional.Present { value: a } => match a {
+        gunbc.live_deploy.instance_release_move.MoveRevisionOffAdmittedBranch { instance_id: _, revision, admitted_ref, cause } =>
+          revision == ahead && (admitted_ref as String) == "refs/remotes/origin/main" && std.algebra.string_contains(s: cause, pattern: landed)
+        _ => false
+      }
+      std.optional.Absent => false
+    }
+    let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root as std.types.FilePath)
+    made && std.content_hash.lower_hex_40(value: ahead) && std.content_hash.lower_hex_40(value: landed)
+      && named && admitted_on_main == std.optional.Absent && removed.success
+  }
+}
+
+fn exit_reason(e: std.process.ProcessExit) -> String {
+  match e {
+    std.process.ExitFailure { code: _, reason } => reason
+    std.process.ExitSuccess => ""
+  }
+}
+
+test fn a_standalone_switch_with_no_admitted_rehearsal_refuses_before_any_effect() -> Bool {
+  let tmp = extdeps.shell.shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc-instance-move-switch.XXXXXX")
+  if !tmp.success || (tmp.path as String) == "" { false } else {
+    let root = tmp.path as String
+    let row = fixture_row(root: root)
+    let target = gunbc.live_deploy.release_pair_delivery.pair_invocation_selection(
+      base_root: root, head: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" as std.types.CommitSha,
+      digest: "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc" as std.types.NonEmptyStr,
+    )
+    let move = move_of(row: row, current: target, target: target, bootstrap: false, disposition: gunbc.convergence_failure_disposition.LeaveRefused)
+    let report = gunbc.live_deploy.instance_release_move.instance_move_rehearsal_report_path(target: target)
+    let absent = exit_reason(e: gunbc.live_deploy.instance_release_move.instance_move_switch(move: move, candidate: root))
+    let empty_after = text(script: "find \"$1\" -mindepth 1 | wc -l", root: root)
+    let placed = sh(script: "mkdir -p \"$(dirname \"$1\")\" && printf 'startup rehearsal refused\\n' > \"$1\"", root: report)
+    let refused_record = exit_reason(e: gunbc.live_deploy.instance_release_move.instance_move_switch(move: move, candidate: root))
+    let entries = split(s: text(script: "find \"$1\" -mindepth 1 | sort", root: root), delimiter: "\n")
+    let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root as std.types.FilePath)
+    std.algebra.string_contains(s: absent, pattern: "there is none; run prepare first")
+      && std.algebra.trim(s: empty_after) == "0"
+      && placed
+      && std.algebra.string_contains(s: refused_record, pattern: "does not admit them")
+      && count(entries) > 0 && all(entries, e => starts_with(s: report, prefix: e))
+      && removed.success
+  }
+}

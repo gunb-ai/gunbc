@@ -42,6 +42,7 @@ type InstanceMoveAdmission
   = MoveAdmitted { move: InstanceMove }
   | MoveRefused { reason: String }
   | MoveApprovalUnadmissible { instance_id: std.types.NonEmptyStr, selection: gunbc.auth.authorization_pattern_selection.AuthorizationPatternSelection }
+  | MoveRevisionOffAdmittedBranch { instance_id: std.types.NonEmptyStr, revision: String, admitted_ref: std.types.GitRef, cause: String }
 
 type InstanceMoveApproval
   = MoveApprovalNotOwed { risk: gunbc.deployment_risk.DeploymentRiskClass }
@@ -328,6 +329,40 @@ fn instance_move_admission_refusal(admission: InstanceMoveAdmission) -> String {
       "instance_release_move refuses instance ", instance_id as String, ": its effect derives a witness, and the authorization pattern selection ",
       instance_move_selection_text(selection: selection), ", which is not the operator-approved capability the move files and redeems on the host",
     ], "")
+    MoveRevisionOffAdmittedBranch { instance_id, revision, admitted_ref, cause } => join([
+      "instance_release_move refuses instance ", instance_id as String, ": revision ", revision, " is not on ", admitted_ref as String,
+      ", the only ref this deployment admits (", cause, "); no approval was filed and nothing ran. Fetch ", admitted_ref as String,
+      " in the candidate checkout if the revision has landed there",
+    ], "")
+  }
+}
+
+fn instance_move_introduces_revision(action: String) -> Bool {
+  action == "prepare" || action == "switch" || action == "move"
+}
+
+fn instance_move_revision_lineage(repository_path: String, revision: String, admitted: std.types.NonEmptyStr) -> extdeps.git.inspect.MergeBaseOutcome {
+  gunbc.live_deploy.pre_swap_admission.observe_merge_base_against_admitted(repository_path: repository_path, left: revision as std.types.GitRef, admitted: admitted)
+}
+
+fn instance_move_lineage_refusal(
+  row: gunbc.live_deploy.desired.DesiredDeployment,
+  revision: String,
+  lineage: fn() -> extdeps.git.inspect.MergeBaseOutcome?,
+) -> InstanceMoveAdmission? {
+  match lineage() {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: outcome } =>
+      match gunbc.live_deploy.pre_swap_admission.detached_head_on_admitted_branch(head: revision, admitted: row.admitted_branch, outcome: outcome) {
+        gunbc.live_deploy.pre_swap_admission.DetachedHeadOnAdmittedBranch { head: _, branch: _ } => std.optional.Absent
+        gunbc.live_deploy.pre_swap_admission.DetachedHeadNotOnAdmittedBranch { head: _, branch: _, cause } => std.optional.Present { value: MoveRevisionOffAdmittedBranch {
+          instance_id: row.instance.instance_id, revision: revision, admitted_ref: gunbc.live_deploy.pre_swap_admission.origin_tracking_ref(branch: row.admitted_branch), cause: cause,
+        } }
+        gunbc.live_deploy.pre_swap_admission.CheckoutNamedBranch { branch } => std.optional.Present { value: MoveRevisionOffAdmittedBranch {
+          instance_id: row.instance.instance_id, revision: revision, admitted_ref: gunbc.live_deploy.pre_swap_admission.origin_tracking_ref(branch: row.admitted_branch),
+          cause: concat("the lineage reading named the branch ", branch),
+        } }
+      }
   }
 }
 
@@ -338,6 +373,7 @@ fn instance_move_admit(
   current: CurrentSelectionReading,
   disposition: gunbc.convergence_failure_disposition.ConvergenceFailureDisposition,
   approval: fn() -> InstanceMoveApproval,
+  lineage: fn() -> extdeps.git.inspect.MergeBaseOutcome?,
 ) -> InstanceMoveAdmission {
   match instance_move_pair_root(row: row) {
     std.optional.Absent => MoveRefused { reason: "the deployment is not an operator-admitted pair at its declared instance root" }
@@ -350,7 +386,10 @@ fn instance_move_admit(
         match approval() {
           MoveApprovalOwed { selection } =>
             if instance_move_selects_capability(selection: selection) {
-              instance_move_admitted_over(row: row, root: root, revision: revision, digest: digest, current: current, disposition: disposition, approval: MoveOwesCapability { selection: selection })
+              match instance_move_lineage_refusal(row: row, revision: revision, lineage: lineage) {
+                std.optional.Present { value: refused } => refused
+                std.optional.Absent => instance_move_admitted_over(row: row, root: root, revision: revision, digest: digest, current: current, disposition: disposition, approval: MoveOwesCapability { selection: selection })
+              }
             } else {
               MoveApprovalUnadmissible { instance_id: row.instance.instance_id, selection: selection }
             }
@@ -1418,8 +1457,22 @@ fn instance_move_rehearsal_recorded_admitted(target: gunbc.live_deploy.release_p
 }
 
 fn instance_move_rehearsal_already_admitted(target: gunbc.live_deploy.release_pair_delivery.PairInvocationSelection) -> Bool {
+  instance_move_switch_rehearsal_refusal(target: target, record: instance_move_rehearsal_record_read(target: target)) == std.optional.Absent
+}
+
+fn instance_move_rehearsal_record_read(target: gunbc.live_deploy.release_pair_delivery.PairInvocationSelection) -> String? {
   let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: instance_move_rehearsal_report_path(target: target))
-  read.success && instance_move_rehearsal_recorded_admitted(target: target, record: read.content)
+  if read.success { std.optional.Present { value: read.content } } else { std.optional.Absent }
+}
+
+fn instance_move_switch_rehearsal_refusal(target: gunbc.live_deploy.release_pair_delivery.PairInvocationSelection, record: String?) -> std.optional.Optional<String> {
+  let wanted = join(["the switch needs the startup rehearsal prepare admits for revision ", target.head as String, " digest ", target.digest as String, " at ", instance_move_rehearsal_report_path(target: target)], "")
+  match record {
+    std.optional.Absent => std.optional.Present { value: concat(wanted, ", and there is none; run prepare first. Nothing was switched") }
+    std.optional.Present { value: body } =>
+      if instance_move_rehearsal_recorded_admitted(target: target, record: body) { std.optional.Absent }
+      else { std.optional.Present { value: concat(wanted, ", and the record there does not admit them; run prepare again. Nothing was switched") } }
+  }
 }
 
 fn instance_move_rehearsed(move: InstanceMove, rehearsal: gunbc.live_deploy.startup_rehearsal.DeploymentStartupRehearsal) -> std.process.ProcessExit {
@@ -1936,6 +1989,13 @@ fn instance_move_as_found(move: InstanceMove, before: gunbc.live_deploy.release_
 }
 
 fn instance_move_switch(move: InstanceMove, candidate: String) -> std.process.ProcessExit {
+  match instance_move_switch_rehearsal_refusal(target: move.target, record: instance_move_rehearsal_record_read(target: move.target)) {
+    std.optional.Present { value: why } => std.process.exit_failure(reason: why)
+    std.optional.Absent => instance_move_switch_rehearsed(move: move, candidate: candidate)
+  }
+}
+
+fn instance_move_switch_rehearsed(move: InstanceMove, candidate: String) -> std.process.ProcessExit {
   let row = move.row
   let target = move.target
   match instance_move_trigger_units(row: row, target: target) {
@@ -2374,10 +2434,12 @@ fn instance_release_move_cli(instance_id: String, action: String, revision: Stri
         row: row, revision: requested_revision, digest: requested_digest, current: current,
         disposition: gunbc.convergence_failure_disposition.convergence_failure_disposition_for(deployment: row.instance.deployment),
         approval: fn() { instance_move_owed_approval(row: row, action: instance_move_action_of(action: action), revision: requested_revision, digest: requested_digest) },
+        lineage: fn() { if instance_move_introduces_revision(action: action) { std.optional.Present { value: instance_move_revision_lineage(repository_path: std.algebra.trim(s: extdeps.git.inspect.git.Inspect.Toplevel().path as String), revision: requested_revision, admitted: row.admitted_branch) } } else { std.optional.Absent } },
       )
       match admission {
         MoveRefused { reason: _ } => std.process.exit_failure(reason: instance_move_admission_refusal(admission: admission))
         MoveApprovalUnadmissible { instance_id: _, selection: _ } => std.process.exit_failure(reason: instance_move_admission_refusal(admission: admission))
+        MoveRevisionOffAdmittedBranch { instance_id: _, revision: _, admitted_ref: _, cause: _ } => std.process.exit_failure(reason: instance_move_admission_refusal(admission: admission))
         MoveAdmitted { move } =>
           if action == "plan" {
             instance_move_write_plan(move: move, output: output)
