@@ -541,7 +541,6 @@ data network_install_client_bindings: std.types.List<NetworkInstallClientRow> = 
 type BootNicSource
   = ControllerNicReading
   | NetworkBootEdgeObservation
-  | BootNicCarrierObservation
 
 type BootNicReading {
   host: product.host_identity.HostIdentity
@@ -552,11 +551,16 @@ type BootNicReading {
 
 data observed_boot_nic_readings: std.types.List<BootNicReading> = []
 
+type BootNicCabledPort {
+  mac: std.types.NonEmptyStr
+  observed_at: std.types.NonEmptyStr
+}
+
 type ObservedBootNic
   = BootNicObserved { host: product.host_identity.HostIdentity, mac: std.types.NonEmptyStr }
   | BootNicUnread { host: product.host_identity.HostIdentity }
   | BootNicCandidatePortsUnconfirmed { host: product.host_identity.HostIdentity, candidate_ports: std.types.List<std.types.NonEmptyStr> }
-  | BootNicReadingsDisagree { host: product.host_identity.HostIdentity, readings: std.types.List<BootNicReading> }
+  | BootNicReadingsDisagree { host: product.host_identity.HostIdentity, readings: std.types.List<BootNicReading>, cabled: std.optional.Optional<BootNicCabledPort> }
   | BootNicReadingUnparseable { host: product.host_identity.HostIdentity, raw: std.types.NonEmptyStr }
   | BootNicControllerReadingsDiffer { host: product.host_identity.HostIdentity, readings: std.types.List<BootNicReading> }
   | BootNicCarrierPortsUnread { host: product.host_identity.HostIdentity, unread: std.types.List<std.types.NonEmptyStr> }
@@ -564,7 +568,7 @@ type ObservedBootNic
   | BootNicNoCarryingPort { host: product.host_identity.HostIdentity }
 
 type BootNicCarrier
-  = CarrierBootPort { mac: std.types.NonEmptyStr }
+  = CarrierBootPort { mac: std.types.NonEmptyStr, observed_at: std.types.NonEmptyStr }
   | CarrierNotRead
   | CarrierNoCarryingPort { host: product.host_identity.HostIdentity }
   | CarrierUnreadPorts { host: product.host_identity.HostIdentity, unread: std.types.List<std.types.NonEmptyStr> }
@@ -597,7 +601,7 @@ fn boot_nic_carrier_from(host: product.host_identity.HostIdentity, rows: std.typ
         CarrierManyPorts { host: host, macs: map(row.carrying, address => boot_nic_carrier_mac(address: address)) }
       } else {
         match std.algebra.list_head(xs: row.carrying) {
-          std.optional.Present { value: carrying } => CarrierBootPort { mac: boot_nic_carrier_mac(address: carrying) }
+          std.optional.Present { value: carrying } => CarrierBootPort { mac: boot_nic_carrier_mac(address: carrying), observed_at: row.observed_at }
           std.optional.Absent => CarrierNoCarryingPort { host: host }
         }
       }
@@ -640,11 +644,11 @@ fn boot_nic_verdict(host: product.host_identity.HostIdentity, readings: std.type
           CarrierUnreadPorts { host: _, unread: unread } => BootNicCarrierPortsUnread { host: host, unread: unread }
           CarrierManyPorts { host: _, macs: macs } => BootNicCarrierManyPorts { host: host, macs: macs }
           CarrierNoCarryingPort { host: _ } => BootNicNoCarryingPort { host: host }
-          CarrierBootPort { mac: port } =>
+          CarrierBootPort { mac: port, observed_at: at } =>
             if any(edges, other => !boot_nic_mac_eq(a: other.mac, b: port)) {
-              BootNicReadingsDisagree { host: host, readings: host_readings + [BootNicReading { host: host, source: BootNicCarrierObservation, mac: port, observed_at: 0 }] }
+              BootNicReadingsDisagree { host: host, readings: host_readings, cabled: std.optional.Present { value: BootNicCabledPort { mac: port, observed_at: at } } }
             } else if length(controller_macs) > 0 && !any(controller_macs, candidate => boot_nic_mac_eq(a: candidate, b: port)) {
-              BootNicReadingsDisagree { host: host, readings: host_readings + [BootNicReading { host: host, source: BootNicCarrierObservation, mac: port, observed_at: 0 }] }
+              BootNicReadingsDisagree { host: host, readings: host_readings, cabled: std.optional.Present { value: BootNicCabledPort { mac: port, observed_at: at } } }
             } else {
               BootNicObserved { host: host, mac: port }
             }
@@ -661,9 +665,9 @@ fn boot_nic_verdict(host: product.host_identity.HostIdentity, readings: std.type
                   }
                 std.optional.Present { value: edge } =>
                   if any(edges, other => !boot_nic_mac_eq(a: other.mac, b: edge.mac)) {
-                    BootNicReadingsDisagree { host: host, readings: host_readings }
+                    BootNicReadingsDisagree { host: host, readings: host_readings, cabled: std.optional.Absent }
                   } else if length(controller_macs) > 0 && !any(controller_macs, candidate => boot_nic_mac_eq(a: candidate, b: edge.mac)) {
-                    BootNicReadingsDisagree { host: host, readings: host_readings }
+                    BootNicReadingsDisagree { host: host, readings: host_readings, cabled: std.optional.Absent }
                   } else {
                     BootNicObserved { host: host, mac: edge.mac }
                   }
@@ -705,16 +709,18 @@ fn boot_nic_readings_reason(readings: std.types.List<BootNicReading>) -> String 
       let source_word = match reading.source {
         ControllerNicReading => "controller"
         NetworkBootEdgeObservation => "network-boot edge"
-        BootNicCarrierObservation => "board carrier"
       }
-      let part = if reading.source == BootNicCarrierObservation {
-        concat(reading.mac as String, concat(" via ", source_word))
-      } else {
-        concat(reading.mac as String, concat(" via ", concat(source_word, concat(" at ", to_string(value: reading.observed_at)))))
-      }
+      let part = concat(reading.mac as String, concat(" via ", concat(source_word, concat(" at ", to_string(value: reading.observed_at)))))
       if acc == "" { part } else { concat(acc, concat("; ", part)) }
     },
   )
+}
+
+fn boot_nic_cabled_reason(cabled: std.optional.Optional<BootNicCabledPort>) -> String {
+  match cabled {
+    std.optional.Absent => ""
+    std.optional.Present { value: c } => concat("; cabled boot port: ", concat(c.mac as String, concat(" at ", c.observed_at as String)))
+  }
 }
 
 fn boot_nic_verdict_request_reason(verdict: ObservedBootNic) -> String {
@@ -722,7 +728,7 @@ fn boot_nic_verdict_request_reason(verdict: ObservedBootNic) -> String {
     BootNicObserved { host: _, mac: _ } => "the observed boot port is not the request's client"
     BootNicUnread { host: _ } => "no boot-NIC reading names a boot port"
     BootNicCandidatePortsUnconfirmed { host: _, candidate_ports: ports } => concat("the controller named candidate ports but no network-boot edge observation selected one; candidates: ", boot_nic_ports_reason(ports: ports))
-    BootNicReadingsDisagree { host: _, readings: readings } => concat("the boot-NIC readings disagree on the boot port; readings: ", boot_nic_readings_reason(readings: readings))
+    BootNicReadingsDisagree { host: _, readings: readings, cabled: cabled } => concat("the boot-NIC readings disagree on the boot port; readings: ", concat(boot_nic_readings_reason(readings: readings), boot_nic_cabled_reason(cabled: cabled)))
     BootNicReadingUnparseable { host: _, raw: raw } => concat("a boot-NIC reading is not a parseable MAC: ", raw as String)
     BootNicControllerReadingsDiffer { host: _, readings: readings } => concat("the controller readings come from more than one reading time; readings: ", boot_nic_readings_reason(readings: readings))
     BootNicCarrierPortsUnread { host: _, unread: unread } => concat("a board port's link was not read, so the cabled boot port is not established; unread ports: ", boot_nic_ports_reason(ports: unread))
@@ -747,7 +753,7 @@ fn network_install_boot_nic_request_refusal(host: product.host_identity.HostIden
       }
     BootNicUnread { host: _ } => std.optional.Present { value: BootNicRequestRefusal { host: host, reason: boot_nic_verdict_request_reason(verdict: verdict) } }
     BootNicCandidatePortsUnconfirmed { host: _, candidate_ports: _ } => std.optional.Present { value: BootNicRequestRefusal { host: host, reason: boot_nic_verdict_request_reason(verdict: verdict) } }
-    BootNicReadingsDisagree { host: _, readings: _ } => std.optional.Present { value: BootNicRequestRefusal { host: host, reason: boot_nic_verdict_request_reason(verdict: verdict) } }
+    BootNicReadingsDisagree { host: _, readings: _, cabled: _ } => std.optional.Present { value: BootNicRequestRefusal { host: host, reason: boot_nic_verdict_request_reason(verdict: verdict) } }
     BootNicReadingUnparseable { host: _, raw: _ } => std.optional.Present { value: BootNicRequestRefusal { host: host, reason: boot_nic_verdict_request_reason(verdict: verdict) } }
     BootNicControllerReadingsDiffer { host: _, readings: _ } => std.optional.Present { value: BootNicRequestRefusal { host: host, reason: boot_nic_verdict_request_reason(verdict: verdict) } }
     BootNicCarrierPortsUnread { host: _, unread: _ } => std.optional.Present { value: BootNicRequestRefusal { host: host, reason: boot_nic_verdict_request_reason(verdict: verdict) } }
@@ -803,7 +809,7 @@ fn network_install_request_for(host: product.host_identity.HostIdentity) -> std.
           }
         BootNicUnread { host: _ } => std.optional.Absent
         BootNicCandidatePortsUnconfirmed { host: _, candidate_ports: _ } => std.optional.Absent
-        BootNicReadingsDisagree { host: _, readings: _ } => std.optional.Absent
+        BootNicReadingsDisagree { host: _, readings: _, cabled: _ } => std.optional.Absent
         BootNicReadingUnparseable { host: _, raw: _ } => std.optional.Absent
         BootNicControllerReadingsDiffer { host: _, readings: _ } => std.optional.Absent
         BootNicCarrierPortsUnread { host: _, unread: _ } => std.optional.Absent
