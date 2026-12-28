@@ -46,6 +46,7 @@ type MountinfoEntry {
   mount_id: Int
   parent_id: Int
   mount_point: String
+  mount_source: String
   fs_type: String
   super_options: std.types.List<String>
 }
@@ -59,6 +60,7 @@ type MountinfoEntryReading
   | MountinfoEntryRefused { cause: std.types.NonEmptyStr }
 
 data mountinfo_super_options_field_index: Int = 2
+data mountinfo_mount_source_field_index: Int = 1
 data mountinfo_mount_id_field_index: Int = 0
 data mountinfo_parent_id_field_index: Int = 1
 
@@ -88,13 +90,21 @@ fn mountinfo_entry_over_ids(id: Int, parent: Int, before: std.types.List<String>
       match after[0] {
         std.optional.Absent => MountinfoEntryRefused { cause: "the line has no filesystem type after its separator" as std.types.NonEmptyStr }
         std.optional.Present { value: fs } =>
-          match after[mountinfo_super_options_field_index] {
-            std.optional.Absent => MountinfoEntryRefused { cause: "the line has no super-options field after its separator" as std.types.NonEmptyStr }
-            std.optional.Present { value: options } =>
-              if string_contains(s: point, pattern: "\\") {
-                MountinfoEntryRefused { cause: "the mount point carries a kernel octal escape, which this model does not decode" as std.types.NonEmptyStr }
+          match after[mountinfo_mount_source_field_index] {
+            std.optional.Absent => MountinfoEntryRefused { cause: "the line has no mount source between its filesystem type and its super-options" as std.types.NonEmptyStr }
+            std.optional.Present { value: source } =>
+              if source == "" {
+                MountinfoEntryRefused { cause: "the line names an empty mount source between its filesystem type and its super-options" as std.types.NonEmptyStr }
               } else {
-                MountinfoEntryParsed { entry: MountinfoEntry { mount_id: id, parent_id: parent, mount_point: point, fs_type: fs, super_options: split(s: options, delimiter: ",") } }
+                match after[mountinfo_super_options_field_index] {
+                  std.optional.Absent => MountinfoEntryRefused { cause: "the line has no super-options field after its separator" as std.types.NonEmptyStr }
+                  std.optional.Present { value: options } =>
+                    if string_contains(s: point, pattern: "\\") {
+                      MountinfoEntryRefused { cause: "the mount point carries a kernel octal escape, which this model does not decode" as std.types.NonEmptyStr }
+                    } else {
+                      MountinfoEntryParsed { entry: MountinfoEntry { mount_id: id, parent_id: parent, mount_point: point, mount_source: source, fs_type: fs, super_options: split(s: options, delimiter: ",") } }
+                    }
+                }
               }
           }
       }

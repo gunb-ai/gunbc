@@ -1,0 +1,478 @@
+module gunbc.host.host_running_system_reader
+
+type MountTableReading
+  = MountTableEntries { entries: std.types.List<extdeps.linux.proc_mountinfo.MountinfoEntry> }
+  | MountTableUnread { why: std.types.NonEmptyStr }
+
+type LoopBacking
+  = LoopBackingRead { device: std.types.NonEmptyStr, backing_file: std.types.NonEmptyStr }
+  | LoopBackingUnread { device: std.types.NonEmptyStr, why: std.types.NonEmptyStr }
+
+type UptimeReading
+  = UptimeRead { uptime: std.measure.Millisecond }
+  | UptimeUnread { why: std.types.NonEmptyStr }
+
+type ReaderClockPoint
+  = ReaderClockPointRead { uptime: std.measure.Millisecond, boot_id: gunbc.host.host_boot_id.HostBootId }
+  | ReaderClockPointUnread { why: std.types.NonEmptyStr }
+
+type MountCategory
+  = CategoryRamOrPseudo
+  | CategoryOverlay
+  | CategoryLoop { device: std.types.NonEmptyStr }
+  | CategoryReadOnlyImageMedium { device: std.types.NonEmptyStr }
+  | CategoryBlockDevice { source: std.types.NonEmptyStr }
+  | CategoryOther
+  | CategoryKernelInterfaceFilesystem
+
+type BootRootStanding
+  = RamRootNothingOutsideRamMounted { source: std.types.NonEmptyStr, layers: std.types.List<std.types.NonEmptyStr> }
+  | RamRootWithOpenLayerReadings { source: std.types.NonEmptyStr, layers: std.types.List<std.types.NonEmptyStr>, unresolved: std.types.List<std.types.NonEmptyStr> }
+  | RootOnRamAndReadOnlyMedium { source: std.types.NonEmptyStr, layers: std.types.List<std.types.NonEmptyStr>, medium: std.types.NonEmptyStr }
+  | RootOnRamAndReadOnlyMediumWithOpenLayerReadings { source: std.types.NonEmptyStr, layers: std.types.List<std.types.NonEmptyStr>, medium: std.types.NonEmptyStr, unresolved: std.types.List<std.types.NonEmptyStr> }
+  | BootedFromDiskNotImage { source: std.types.NonEmptyStr, disk: std.types.NonEmptyStr, layer: std.types.NonEmptyStr? }
+  | BootRootUndetermined { why: std.types.NonEmptyStr }
+
+type ImageStartInterval
+  = StartIntervalBounded { earliest: std.measure.Millisecond, latest: std.measure.Millisecond }
+  | StartIntervalOpenBelow { latest: std.measure.Millisecond }
+  | StartIntervalRefusedBelowReaderClockStart { why: std.types.NonEmptyStr }
+
+type ImageStartVerdict
+  = StartFollowsBootIssueEstablished
+  | ImageStartsBeforeBootIssued
+  | StartUndecided { why: std.types.NonEmptyStr }
+  | StartReadingUnread { why: std.types.NonEmptyStr }
+
+data running_system_boot_id_path: String = "/proc/sys/kernel/random/boot_id"
+
+data running_system_device_prefix: String = "/dev/"
+
+data running_system_loop_device_prefix: String = "/dev/loop"
+
+data running_system_optical_device_prefix: String = "/dev/sr"
+
+data running_system_iso9660_fs_type: String = "iso9660"
+
+data running_system_overlay_option_lowerdir_prefix: String = "lowerdir="
+
+data running_system_overlay_option_upperdir_prefix: String = "upperdir="
+
+data running_system_overlay_option_lowerdir_append_prefix: String = "lowerdir+="
+
+data running_system_overlay_option_datadir_append_prefix: String = "datadir+="
+
+data running_system_overlay_gap_no_lower_layer: String = "no-lower-layer-read-from-overlay-root"
+
+data running_system_overlay_layer_separator: String = ":"
+
+data running_system_mount_table_command: extdeps.exec.command.ArgvCommand = extdeps.tools.gnu_coreutils.cat_command(path: extdeps.linux.procfs_path.procfs_path_literal(extdeps.linux.procfs_path.ProcSelfMountinfo) as String)
+
+data running_system_uptime_command: extdeps.exec.command.ArgvCommand = extdeps.tools.gnu_coreutils.cat_command(path: extdeps.linux.procfs_path.procfs_path_literal(extdeps.linux.procfs_path.ProcUptime) as String)
+
+data running_system_boot_id_command: extdeps.exec.command.ArgvCommand = extdeps.tools.gnu_coreutils.cat_command(path: running_system_boot_id_path)
+
+fn running_system_loop_backing_path(device: std.types.NonEmptyStr) -> String {
+  concat("/sys/block/", device as String, "/loop/backing_file")
+}
+
+fn running_system_loop_backing_command(device: std.types.NonEmptyStr) -> extdeps.exec.command.ArgvCommand {
+  extdeps.tools.gnu_coreutils.cat_command(path: running_system_loop_backing_path(device: device))
+}
+
+fn mount_category(entry: extdeps.linux.proc_mountinfo.MountinfoEntry) -> MountCategory {
+  if starts_with(s: entry.mount_source, prefix: running_system_loop_device_prefix) {
+    CategoryLoop { device: loop_device_name(entry.mount_source) }
+  } else if entry.fs_type == running_system_iso9660_fs_type && starts_with(s: entry.mount_source, prefix: running_system_optical_device_prefix) {
+    CategoryReadOnlyImageMedium { device: entry.mount_source as std.types.NonEmptyStr }
+  } else if starts_with(s: entry.mount_source, prefix: running_system_device_prefix) {
+    CategoryBlockDevice { source: entry.mount_source as std.types.NonEmptyStr }
+  } else {
+    match extdeps.filesystem.linux.linux_filesystem_kind_from_mount_type(mount_type: entry.fs_type as std.types.NonEmptyStr) {
+      extdeps.filesystem.linux.LinuxMemoryOnlyFs { filesystem: _ } => CategoryRamOrPseudo
+      extdeps.filesystem.linux.LinuxOverlayFs => CategoryOverlay
+      extdeps.filesystem.linux.LinuxKernelInterfaceFs { filesystem: _ } => CategoryKernelInterfaceFilesystem
+      _ => CategoryOther
+    }
+  }
+}
+
+fn loop_device_name(mount_source: String) -> std.types.NonEmptyStr {
+  substring(s: mount_source, start: string_length(s: running_system_device_prefix), end: string_length(s: mount_source)) as std.types.NonEmptyStr
+}
+
+fn mount_table_reading(leg: gunbc.host_command_binding.HostLeg) -> MountTableReading {
+  match leg {
+    gunbc.host_command_binding.LegNotDispatched { reason: r } => MountTableUnread { why: r as std.types.NonEmptyStr }
+    gunbc.host_command_binding.LegUnanswered { cause: c } => MountTableUnread { why: c as std.types.NonEmptyStr }
+    gunbc.host_command_binding.LegAnswered { exit_code: e, stdout: out, stderr: err } =>
+      if e != 0 {
+        MountTableUnread { why: concat("the mount table command answered with a non-zero exit:", err) as std.types.NonEmptyStr }
+      } else {
+        match extdeps.linux.proc_mountinfo.mountinfo_entries(content: out) {
+          extdeps.linux.proc_mountinfo.MountEntriesUndecodable { line: _, cause: c } => MountTableUnread { why: c }
+          extdeps.linux.proc_mountinfo.MountEntriesRead { entries: es } =>
+            if count(es) == 0 {
+              MountTableUnread { why: "the mount table names no mounts" as std.types.NonEmptyStr }
+            } else {
+              MountTableEntries { entries: es }
+            }
+        }
+      }
+  }
+}
+
+fn loop_backing_read(device: std.types.NonEmptyStr, leg: gunbc.host_command_binding.HostLeg) -> LoopBacking {
+  match leg {
+    gunbc.host_command_binding.LegNotDispatched { reason: r } => LoopBackingUnread { device: device, why: r as std.types.NonEmptyStr }
+    gunbc.host_command_binding.LegUnanswered { cause: c } => LoopBackingUnread { device: device, why: c as std.types.NonEmptyStr }
+    gunbc.host_command_binding.LegAnswered { exit_code: e, stdout: out, stderr: err } =>
+      if e != 0 {
+        LoopBackingUnread { device: device, why: concat("the loop backing file command answered with a non-zero exit:", err) as std.types.NonEmptyStr }
+      } else {
+        let content = std.algebra.trim(s: out)
+        if content == "" {
+          LoopBackingUnread { device: device, why: "the loop backing file answer is empty" as std.types.NonEmptyStr }
+        } else {
+          LoopBackingRead { device: device, backing_file: content as std.types.NonEmptyStr }
+        }
+      }
+  }
+}
+
+fn uptime_reading(leg: gunbc.host_command_binding.HostLeg) -> UptimeReading {
+  match leg {
+    gunbc.host_command_binding.LegNotDispatched { reason: r } => UptimeUnread { why: r as std.types.NonEmptyStr }
+    gunbc.host_command_binding.LegUnanswered { cause: c } => UptimeUnread { why: c as std.types.NonEmptyStr }
+    gunbc.host_command_binding.LegAnswered { exit_code: e, stdout: out, stderr: err } =>
+      if e != 0 {
+        UptimeUnread { why: concat("the uptime command answered with a non-zero exit:", err) as std.types.NonEmptyStr }
+      } else {
+        match extdeps.linux.proc_uptime.proc_uptime_parse(text: out) {
+          extdeps.linux.proc_uptime.UptimeObserved { uptime: u } => UptimeRead { uptime: u }
+          extdeps.linux.proc_uptime.UptimeRefused { detail: d } => UptimeUnread { why: d as std.types.NonEmptyStr }
+        }
+      }
+  }
+}
+
+fn reader_clock_point(uptime_leg: gunbc.host_command_binding.HostLeg, boot_id_leg: gunbc.host_command_binding.HostLeg) -> ReaderClockPoint {
+  match uptime_reading(leg: uptime_leg) {
+    UptimeUnread { why: why } => ReaderClockPointUnread { why: why }
+    UptimeRead { uptime: u } =>
+      match boot_id_leg {
+        gunbc.host_command_binding.LegNotDispatched { reason: r } => ReaderClockPointUnread { why: r as std.types.NonEmptyStr }
+        gunbc.host_command_binding.LegUnanswered { cause: c } => ReaderClockPointUnread { why: c as std.types.NonEmptyStr }
+        gunbc.host_command_binding.LegAnswered { exit_code: e, stdout: out, stderr: err } =>
+          if e != 0 {
+            ReaderClockPointUnread { why: concat("the boot id command answered with a non-zero exit:", err) as std.types.NonEmptyStr }
+          } else {
+            match gunbc.host.host_boot_id.host_boot_id_of_kernel_text(text: out) {
+              std.optional.Present { value: b } => ReaderClockPointRead { uptime: u, boot_id: b }
+              std.optional.Absent => ReaderClockPointUnread { why: "the boot id answer is not a boot id" as std.types.NonEmptyStr }
+            }
+          }
+      }
+  }
+}
+
+fn overlay_root_layers(options: std.types.List<String>) -> std.types.List<std.types.NonEmptyStr> {
+  fold(
+    options,
+    init: [],
+    f: (acc, option) =>
+      if starts_with(s: option, prefix: running_system_overlay_option_lowerdir_prefix) {
+        let value = text_after_prefix(text: option, prefix: running_system_overlay_option_lowerdir_prefix)
+        if string_contains(s: value, pattern: "\\") {
+          acc
+        } else {
+          fold(
+            split(s: value, delimiter: running_system_overlay_layer_separator),
+            init: acc,
+            f: (inner, layer) => if layer == "" { inner } else { list_push(inner, layer as std.types.NonEmptyStr) }
+          )
+        }
+      } else if starts_with(s: option, prefix: running_system_overlay_option_lowerdir_append_prefix) {
+        let appended_lower = text_after_prefix(text: option, prefix: running_system_overlay_option_lowerdir_append_prefix)
+        if appended_lower == "" || string_contains(s: appended_lower, pattern: "\\") { acc } else { list_push(acc, appended_lower as std.types.NonEmptyStr) }
+      } else if starts_with(s: option, prefix: running_system_overlay_option_datadir_append_prefix) {
+        let appended_data = text_after_prefix(text: option, prefix: running_system_overlay_option_datadir_append_prefix)
+        if appended_data == "" || string_contains(s: appended_data, pattern: "\\") { acc } else { list_push(acc, appended_data as std.types.NonEmptyStr) }
+      } else if starts_with(s: option, prefix: running_system_overlay_option_upperdir_prefix) {
+        let upper = text_after_prefix(text: option, prefix: running_system_overlay_option_upperdir_prefix)
+        if upper == "" || string_contains(s: upper, pattern: "\\") { acc } else { list_push(acc, upper as std.types.NonEmptyStr) }
+      } else {
+        acc
+      },
+  )
+}
+
+fn overlay_options_with_escaped_values(options: std.types.List<String>) -> std.types.List<std.types.NonEmptyStr> {
+  filter(options, option =>
+    (starts_with(s: option, prefix: running_system_overlay_option_lowerdir_prefix)
+      || starts_with(s: option, prefix: running_system_overlay_option_upperdir_prefix)
+      || starts_with(s: option, prefix: running_system_overlay_option_lowerdir_append_prefix)
+      || starts_with(s: option, prefix: running_system_overlay_option_datadir_append_prefix))
+      && string_contains(s: option, pattern: "\\")
+  )
+}
+
+fn overlay_lower_layer_gap(options: std.types.List<String>) -> std.types.List<std.types.NonEmptyStr> {
+  if any(options, option =>
+    starts_with(s: option, prefix: running_system_overlay_option_lowerdir_prefix)
+      || starts_with(s: option, prefix: running_system_overlay_option_lowerdir_append_prefix)) {
+    []
+  } else {
+    [running_system_overlay_gap_no_lower_layer as std.types.NonEmptyStr]
+  }
+}
+
+fn text_after_prefix(text: String, prefix: String) -> String {
+  substring(s: text, start: string_length(s: prefix), end: string_length(s: text))
+}
+
+fn read_backing_for_device(backings: std.types.List<LoopBacking>, device: std.types.NonEmptyStr) -> LoopBacking? {
+  std.list.first_where(backings, b => match b { LoopBackingRead { device: d, backing_file: _ } => (d as String) == (device as String) LoopBackingUnread { device: d, why: _ } => false })
+}
+
+fn holder_is_block_device(entries: std.types.List<extdeps.linux.proc_mountinfo.MountinfoEntry>, path: std.types.NonEmptyStr) -> extdeps.linux.proc_mountinfo.MountinfoEntry? {
+  match extdeps.linux.proc_mountinfo.mountinfo_mount_holding(entries: entries, path: path as String) {
+    extdeps.linux.proc_mountinfo.MountHolds { entry: e } =>
+      match mount_category(entry: e) {
+        CategoryBlockDevice { source: _ } => std.optional.Present { value: e }
+        _ => none
+      }
+    _ => none
+  }
+}
+
+fn layer_resolves_to_disk(entries: std.types.List<extdeps.linux.proc_mountinfo.MountinfoEntry>, root_id: Int, layer: std.types.NonEmptyStr, backings: std.types.List<LoopBacking>) -> extdeps.linux.proc_mountinfo.MountinfoEntry? {
+  match extdeps.linux.proc_mountinfo.mountinfo_mount_holding(entries: entries, path: layer as String) {
+    extdeps.linux.proc_mountinfo.MountHolds { entry: e } =>
+      if e.mount_id == root_id {
+        none
+      } else {
+        match mount_category(entry: e) {
+          CategoryBlockDevice { source: _ } => std.optional.Present { value: e }
+          CategoryLoop { device: device } =>
+            match read_backing_for_device(backings: backings, device: device) {
+              std.optional.Present { value: row } =>
+                match row {
+                  LoopBackingRead { device: _, backing_file: file } => holder_is_block_device(entries: entries, path: file)
+                  LoopBackingUnread { device: _, why: _ } => none
+                }
+              std.optional.Absent => none
+            }
+          _ => none
+        }
+      }
+    _ => none
+  }
+}
+
+fn first_blocking_mount(entries: std.types.List<extdeps.linux.proc_mountinfo.MountinfoEntry>, root_id: Int) -> extdeps.linux.proc_mountinfo.MountinfoEntry? {
+  let blockers = filter(entries, e => e.mount_id != root_id && match mount_category(entry: e) { CategoryBlockDevice { source: _ } => true CategoryOther => true _ => false })
+  blockers[0]
+}
+
+fn blocking_mount_reason(entry: extdeps.linux.proc_mountinfo.MountinfoEntry) -> std.types.NonEmptyStr {
+  concat("a-mount-prevents-a-root-in-ram:", entry.fs_type, ":", entry.mount_source) as std.types.NonEmptyStr
+}
+
+fn loop_devices(entries: std.types.List<extdeps.linux.proc_mountinfo.MountinfoEntry>) -> std.types.List<std.types.NonEmptyStr> {
+  fold(
+    entries,
+    init: [],
+    f: (acc, e) =>
+      match mount_category(entry: e) {
+        CategoryLoop { device: device } => if any(acc, d => (d as String) == (device as String)) { acc } else { list_push(acc, device) }
+        _ => acc
+      },
+  )
+}
+
+fn backing_entries_for_device(backings: std.types.List<LoopBacking>, device: std.types.NonEmptyStr) -> std.types.List<LoopBacking> {
+  filter(backings, b => match b { LoopBackingRead { device: d, backing_file: _ } => (d as String) == (device as String) LoopBackingUnread { device: d, why: _ } => (d as String) == (device as String) })
+}
+
+fn backing_is_conflicted(rows: std.types.List<LoopBacking>) -> Bool {
+  match rows[0] {
+    std.optional.Present { value: first } =>
+      match first {
+        LoopBackingRead { device: _, backing_file: base } => any(rows, r => match r { LoopBackingRead { device: _, backing_file: file } => (file as String) != (base as String) LoopBackingUnread { device: _, why: _ } => false })
+        LoopBackingUnread { device: _, why: _ } => false
+      }
+    std.optional.Absent => false
+  }
+}
+
+fn backing_file_is_unplaced(entries: std.types.List<extdeps.linux.proc_mountinfo.MountinfoEntry>, root_id: Int, backing_file: std.types.NonEmptyStr) -> Bool {
+  match extdeps.linux.proc_mountinfo.mountinfo_mount_holding(entries: entries, path: backing_file as String) {
+    extdeps.linux.proc_mountinfo.MountHolds { entry: e } => e.mount_id == root_id
+    extdeps.linux.proc_mountinfo.MountHoldsNone => true
+    extdeps.linux.proc_mountinfo.MountVisibilityUnresolved { cause: _ } => true
+  }
+}
+
+fn loop_backing_blocker(devices: std.types.List<std.types.NonEmptyStr>, backings: std.types.List<LoopBacking>) -> std.types.NonEmptyStr? {
+  match std.list.first_where(devices, device => count(backing_entries_for_device(backings: backings, device: device)) == 0 || backing_is_conflicted(rows: backing_entries_for_device(backings: backings, device: device))) {
+    std.optional.Present { value: device } => std.optional.Present {
+      value: match backing_is_conflicted(rows: backing_entries_for_device(backings: backings, device: device)) {
+        true => concat("conflicting-backing-readings-for-a-loop-device:", device as String) as std.types.NonEmptyStr
+        false => concat("a-loop-device-in-the-table-has-no-backing-file-read:", device as String) as std.types.NonEmptyStr
+      }
+    }
+    std.optional.Absent => std.optional.Absent
+  }
+}
+
+fn unresolved_loop_backings(entries: std.types.List<extdeps.linux.proc_mountinfo.MountinfoEntry>, root_id: Int, devices: std.types.List<std.types.NonEmptyStr>, backings: std.types.List<LoopBacking>) -> std.types.List<std.types.NonEmptyStr> {
+  fold(
+    devices,
+    init: [],
+    f: (acc, device) =>
+      match read_backing_for_device(backings: backings, device: device) {
+        std.optional.Present { value: read } =>
+          match read {
+            LoopBackingRead { device: _, backing_file: file } =>
+              if backing_file_is_unplaced(entries: entries, root_id: root_id, backing_file: file) { list_push(acc, device) } else { acc }
+            LoopBackingUnread { device: _, why: _ } => acc
+          }
+        std.optional.Absent => acc
+      },
+  )
+}
+
+fn accepted_root_standing(entries: std.types.List<extdeps.linux.proc_mountinfo.MountinfoEntry>, root: extdeps.linux.proc_mountinfo.MountinfoEntry, layers: std.types.List<std.types.NonEmptyStr>, layers_unresolved: std.types.List<std.types.NonEmptyStr>, options_open: std.types.List<std.types.NonEmptyStr>, backings: std.types.List<LoopBacking>) -> BootRootStanding {
+  match first_blocking_mount(entries: entries, root_id: root.mount_id) {
+    std.optional.Present { value: blocker } => BootRootUndetermined { why: blocking_mount_reason(entry: blocker) }
+    std.optional.Absent => {
+      let devices = loop_devices(entries: entries)
+      match loop_backing_blocker(devices: devices, backings: backings) {
+        std.optional.Present { value: why } => BootRootUndetermined { why: why }
+        std.optional.Absent => {
+          let unresolved = concat(concat(layers_unresolved, options_open), unresolved_loop_backings(entries: entries, root_id: root.mount_id, devices: devices, backings: backings))
+          match std.list.first_where(entries, e => match mount_category(entry: e) { CategoryReadOnlyImageMedium { device: _ } => true _ => false }) {
+            std.optional.Present { value: medium } =>
+              match mount_category(entry: medium) {
+                CategoryReadOnlyImageMedium { device: device } =>
+                  if count(unresolved) == 0 {
+                    RootOnRamAndReadOnlyMedium { source: root.mount_source as std.types.NonEmptyStr, layers: layers, medium: device }
+                  } else {
+                    RootOnRamAndReadOnlyMediumWithOpenLayerReadings { source: root.mount_source as std.types.NonEmptyStr, layers: layers, medium: device, unresolved: unresolved }
+                  }
+                _ =>
+                  if count(unresolved) == 0 {
+                    RamRootNothingOutsideRamMounted { source: root.mount_source as std.types.NonEmptyStr, layers: layers }
+                  } else {
+                    RamRootWithOpenLayerReadings { source: root.mount_source as std.types.NonEmptyStr, layers: layers, unresolved: unresolved }
+                  }
+              }
+            std.optional.Absent =>
+              if count(unresolved) == 0 {
+                RamRootNothingOutsideRamMounted { source: root.mount_source as std.types.NonEmptyStr, layers: layers }
+              } else {
+                RamRootWithOpenLayerReadings { source: root.mount_source as std.types.NonEmptyStr, layers: layers, unresolved: unresolved }
+              }
+          }
+        }
+      }
+    }
+  }
+}
+
+fn unresolved_layers(entries: std.types.List<extdeps.linux.proc_mountinfo.MountinfoEntry>, root_id: Int, layers: std.types.List<std.types.NonEmptyStr>) -> std.types.List<std.types.NonEmptyStr> {
+  filter(layers, layer => match extdeps.linux.proc_mountinfo.mountinfo_mount_holding(entries: entries, path: layer as String) {
+    extdeps.linux.proc_mountinfo.MountHolds { entry: e } => e.mount_id == root_id
+    _ => true
+  })
+}
+
+fn boot_root_standing(mounts: MountTableReading, backings: std.types.List<LoopBacking>) -> BootRootStanding {
+  match mounts {
+    MountTableUnread { why: why } => BootRootUndetermined { why: why }
+    MountTableEntries { entries: entries } =>
+      match extdeps.linux.proc_mountinfo.mountinfo_mount_holding(entries: entries, path: "/") {
+        extdeps.linux.proc_mountinfo.MountHoldsNone => BootRootUndetermined { why: "no mount in the table holds the root path" as std.types.NonEmptyStr }
+        extdeps.linux.proc_mountinfo.MountVisibilityUnresolved { cause: c } => BootRootUndetermined { why: c }
+        extdeps.linux.proc_mountinfo.MountHolds { entry: root } =>
+          match mount_category(entry: root) {
+            CategoryBlockDevice { source: source } => BootedFromDiskNotImage { source: root.mount_source as std.types.NonEmptyStr, disk: source, layer: std.optional.Absent }
+            CategoryOverlay => standing_of_ram_or_overlay_root(entries: entries, root: root, layers: overlay_root_layers(options: root.super_options), options_open: concat(overlay_options_with_escaped_values(options: root.super_options), overlay_lower_layer_gap(options: root.super_options)), backings: backings)
+            CategoryRamOrPseudo => standing_of_ram_or_overlay_root(entries: entries, root: root, layers: [], options_open: [], backings: backings)
+            _ => BootRootUndetermined { why: blocking_mount_reason(entry: root) }
+          }
+      }
+  }
+}
+
+fn standing_of_ram_or_overlay_root(entries: std.types.List<extdeps.linux.proc_mountinfo.MountinfoEntry>, root: extdeps.linux.proc_mountinfo.MountinfoEntry, layers: std.types.List<std.types.NonEmptyStr>, options_open: std.types.List<std.types.NonEmptyStr>, backings: std.types.List<LoopBacking>) -> BootRootStanding {
+  match std.list.first_where(layers, layer => layer_resolves_to_disk(entries: entries, root_id: root.mount_id, layer: layer, backings: backings) != none) {
+    std.optional.Present { value: layer } =>
+      match layer_resolves_to_disk(entries: entries, root_id: root.mount_id, layer: layer, backings: backings) {
+        std.optional.Present { value: disk_entry } =>
+          match mount_category(entry: disk_entry) {
+            CategoryBlockDevice { source: source } => BootedFromDiskNotImage { source: root.mount_source as std.types.NonEmptyStr, disk: source, layer: std.optional.Present { value: layer } }
+            _ => BootRootUndetermined { why: "unreachable: a disk layer without a block device source" as std.types.NonEmptyStr }
+          }
+        std.optional.Absent => BootRootUndetermined { why: "unreachable: a selected layer lost its disk entry" as std.types.NonEmptyStr }
+      }
+    std.optional.Absent => accepted_root_standing(entries: entries, root: root, layers: layers, layers_unresolved: unresolved_layers(entries: entries, root_id: root.mount_id, layers: layers), options_open: options_open, backings: backings)
+  }
+}
+
+fn reader_start_interval(reader_uptime_at_host_read_issue: std.measure.Millisecond, reader_uptime_at_host_read_answer: std.measure.Millisecond, host_uptime: std.measure.Millisecond) -> ImageStartInterval {
+  let host_floor_millis = std.measure.millisecond(count: std.measure.second_count(s: std.measure.millisecond_to_second_floor(m: host_uptime)) * std.measure.milliseconds_per_second())
+  match std.measure.measure_sub(a: reader_uptime_at_host_read_answer, b: host_floor_millis) {
+    std.measure.MeasureDifference { value: latest } =>
+      match std.measure.measure_sub(a: reader_uptime_at_host_read_issue, b: std.measure.millisecond(count: std.measure.millisecond_count(m: host_floor_millis) + std.measure.milliseconds_per_second())) {
+        std.measure.MeasureDifference { value: earliest } => StartIntervalBounded { earliest: earliest, latest: latest }
+        std.measure.MeasureSubtrahendExceedsMinuend => StartIntervalOpenBelow { latest: latest }
+      }
+    std.measure.MeasureSubtrahendExceedsMinuend => StartIntervalRefusedBelowReaderClockStart { why: "the host uptime exceeds the reader clock age at the host read answer" as std.types.NonEmptyStr }
+  }
+}
+
+fn image_start_verdict(reader_at_boot_issue: ReaderClockPoint, reader_at_host_read_issue: ReaderClockPoint, reader_at_host_read_answer: ReaderClockPoint, host_uptime: UptimeReading) -> ImageStartVerdict {
+  match reader_at_boot_issue {
+    ReaderClockPointUnread { why: why } => StartReadingUnread { why: why }
+    ReaderClockPointRead { uptime: issued, boot_id: issue_boot } =>
+      match reader_at_host_read_issue {
+        ReaderClockPointUnread { why: why } => StartReadingUnread { why: why }
+        ReaderClockPointRead { uptime: read_issue, boot_id: read_issue_boot } =>
+          match reader_at_host_read_answer {
+            ReaderClockPointUnread { why: why } => StartReadingUnread { why: why }
+            ReaderClockPointRead { uptime: answer, boot_id: answer_boot } =>
+              if (issue_boot.boot_id as String) != (read_issue_boot.boot_id as String) || (read_issue_boot.boot_id as String) != (answer_boot.boot_id as String) {
+                StartUndecided { why: "the reader's boot id changed between the boot issue and the reading" as std.types.NonEmptyStr }
+              } else if !std.measure.measure_le(a: issued, b: answer) {
+                StartUndecided { why: "the reader clock answer predates its issue reading" as std.types.NonEmptyStr }
+              } else if !std.measure.measure_le(a: issued, b: read_issue) || !std.measure.measure_le(a: read_issue, b: answer) {
+                StartUndecided { why: "the reader clock points are out of order" as std.types.NonEmptyStr }
+              } else {
+                match host_uptime {
+                  UptimeUnread { why: why } => StartReadingUnread { why: why }
+                  UptimeRead { uptime: u } =>
+                    match reader_start_interval(reader_uptime_at_host_read_issue: read_issue, reader_uptime_at_host_read_answer: answer, host_uptime: u) {
+                      StartIntervalRefusedBelowReaderClockStart { why: _ } => ImageStartsBeforeBootIssued
+                      StartIntervalBounded { earliest: earliest, latest: latest } =>
+                        if !std.measure.measure_le(a: issued, b: latest) {
+                          ImageStartsBeforeBootIssued
+                        } else if std.measure.measure_le(a: issued, b: earliest) {
+                          StartFollowsBootIssueEstablished
+                        } else {
+                          StartUndecided { why: "the start interval spans the boot issue" as std.types.NonEmptyStr }
+                        }
+                      StartIntervalOpenBelow { latest: latest } =>
+                        if !std.measure.measure_le(a: issued, b: latest) {
+                          ImageStartsBeforeBootIssued
+                        } else {
+                          StartUndecided { why: "the earliest possible start predates the reader clock start" as std.types.NonEmptyStr }
+                        }
+                    }
+                }
+              }
+          }
+      }
+  }
+}
