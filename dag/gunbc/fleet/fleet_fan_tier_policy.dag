@@ -439,7 +439,7 @@ data rosewill_stock_curve_obligation: std.types.NonEmptyStr = "generic case-fan 
 
 data generic_120_mm_case_fan_points: std.types.List<extdeps.fans.types.FanPublishedOperatingPoint> = [point(duty: 30, speed: 360), point(duty: 100, speed: 1200)]
 
-data rosewill_r4000u_stock_fans: FanGroupMembers = FanGroupMembersDeclared { members: [
+data rosewill_r4000u_stock_members: std.types.List<FanGroupMember> = [
   FanGroupMember {
     fan_count: 2,
     curve: DutySpeedAssumed { points: generic_120_mm_case_fan_points, read_obligation: rosewill_stock_curve_obligation },
@@ -450,7 +450,14 @@ data rosewill_r4000u_stock_fans: FanGroupMembers = FanGroupMembersDeclared { mem
     curve: DutySpeedAssumed { points: [point(duty: 30, speed: 600), point(duty: 100, speed: 2000)], read_obligation: rosewill_stock_curve_obligation },
     evidence: product.fan_noise_prior.FanFrameSizeOnly { frame: std.measure.millimeter(count: 80) },
   },
-] }
+]
+
+data rosewill_r4000u_stock_fans: FanGroupMembers = FanGroupMembersDeclared { members: rosewill_r4000u_stock_members }
+
+data srv2_fans_of_its_former_case: FanGroupMembers = FanGroupMembersAssumed {
+  members: rosewill_r4000u_stock_members,
+  read_obligation: "srv2 moved from its RSV-R4000U into the printed cassette, and which fans the cassette has is not read (gunbc.fleet.fleet_fan_placement asks). These are the stock fans of the former case, assumed so that the 71% srv2 runs today keeps a declared source; name the fans in the cassette and derive its duty from them" as std.types.NonEmptyStr,
+}
 
 fn generic_case_fans(read_obligation: std.types.NonEmptyStr) -> FanGroupMembers {
   FanGroupMembersAssumed {
@@ -488,7 +495,7 @@ data fleet_fan_shapes: std.types.List<HostFanShape> = [
     host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9,
     cpu_headers: [],
     chassis_headers: ["FAN2", "FAN3", "FAN4", "FAN5"],
-    chassis: rosewill_r4000u_stock_fans,
+    chassis: srv2_fans_of_its_former_case,
     accelerators: NoPassiveAcceleratorInZone,
     calibration: ShapeUncalibrated,
   },

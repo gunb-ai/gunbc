@@ -20,7 +20,8 @@ data breaker_remote_location_1: std.decl_ref.DeclarationRef = std.decl_ref.decl_
 
 type CircuitRating
   = RatingCited { carry_limit: std.measure.Watt, standing: extdeps.external_authority.CitedFigureStanding }
-  | RatingOperatorStated { stated_current: std.measure.Ampere, at: AssumedVoltage, stated_by: std.decl_ref.DeclarationRef }
+  | RatingListed { listed_current: std.measure.Ampere, at: AssumedVoltage, power_factor: AssumedPowerFactor, standing: extdeps.external_authority.CitedFigureStanding }
+  | RatingOperatorStated { stated_current: std.measure.Ampere, at: AssumedVoltage, power_factor: AssumedPowerFactor, stated_by: std.decl_ref.DeclarationRef }
   | RatingUnread { read_obligation: std.types.NonEmptyStr }
 
 type AssumedVoltage {
@@ -28,16 +29,56 @@ type AssumedVoltage {
   read_obligation: std.types.NonEmptyStr
 }
 
-fn watts_at(current: std.measure.Ampere, at: AssumedVoltage) -> std.measure.Watt {
-  std.measure.watt(count: std.measure.ampere_count(a: current) * std.measure.volt_count(v: at.volts))
+type AssumedPowerFactor {
+  factor: std.measure.Percent
+  read_obligation: std.types.NonEmptyStr
 }
 
-fn figures_text(current: std.measure.Ampere, at: AssumedVoltage) -> String {
+type CircuitAssumption {
+  assumed: std.types.NonEmptyStr
+  read_obligation: std.types.NonEmptyStr
+}
+
+fn apparent_limit_at(current: std.measure.Ampere, at: AssumedVoltage) -> std.measure.VoltAmpere {
+  std.measure.apparent_power_from_supply(supply_voltage: at.volts, rated_current: current)
+}
+
+fn watts_at(current: std.measure.Ampere, at: AssumedVoltage, power_factor: AssumedPowerFactor) -> std.optional.Optional<std.measure.Watt> {
+  match product.rack_power.real_power_at(apparent: apparent_limit_at(current: current, at: at), power_factor: power_factor.factor) {
+    product.rack_power.PowerReady { value: w } => std.optional.Present { value: w }
+    product.rack_power.PowerRefused { cause: _ } => std.optional.Absent
+  }
+}
+
+fn volts_text(at: AssumedVoltage) -> String {
+  join([std.nat.nat_to_decimal_string(value: std.measure.volt_count(v: at.volts)), " V"], "")
+}
+
+fn power_factor_text(power_factor: AssumedPowerFactor) -> String {
+  join(["power factor of ", std.nat.nat_to_decimal_string(value: std.measure.percent_count(p: power_factor.factor)), "%"], "")
+}
+
+fn figures_text(current: std.measure.Ampere, at: AssumedVoltage, power_factor: AssumedPowerFactor) -> String {
   join([
     std.nat.nat_to_decimal_string(value: std.measure.ampere_count(a: current)), " A, ",
-    std.nat.nat_to_decimal_string(value: std.measure.watt_count(w: watts_at(current: current, at: at))), " W at an assumed ",
-    std.nat.nat_to_decimal_string(value: std.measure.volt_count(v: at.volts)), " V",
+    std.nat.nat_to_decimal_string(value: std.measure.volt_ampere_count(v: apparent_limit_at(current: current, at: at))), " VA at an assumed ", volts_text(at: at), ", ",
+    match watts_at(current: current, at: at, power_factor: power_factor) {
+      std.optional.Present { value: w } => join([std.nat.nat_to_decimal_string(value: std.measure.watt_count(w: w)), " W"], "")
+      std.optional.Absent => "no watts"
+    },
+    " at an assumed ", power_factor_text(power_factor: power_factor),
   ], "")
+}
+
+fn supply_assumptions(at: AssumedVoltage, power_factor: AssumedPowerFactor) -> std.types.List<CircuitAssumption> {
+  [
+    CircuitAssumption { assumed: volts_text(at: at) as std.types.NonEmptyStr, read_obligation: at.read_obligation },
+    CircuitAssumption { assumed: join(["a ", power_factor_text(power_factor: power_factor)], "") as std.types.NonEmptyStr, read_obligation: power_factor.read_obligation },
+  ]
+}
+
+fn supply_read_obligation(at: AssumedVoltage, power_factor: AssumedPowerFactor) -> String {
+  join(map(supply_assumptions(at: at, power_factor: power_factor), a => a.read_obligation as String), ". ")
 }
 
 type MemberDrawBound
@@ -123,21 +164,28 @@ data assumed_supply_voltage: AssumedVoltage = AssumedVoltage {
   read_obligation: "120 V is assumed, not read: read the voltage at an outlet of the circuit under its load" as std.types.NonEmptyStr,
 }
 
+data assumed_load_power_factor: AssumedPowerFactor = AssumedPowerFactor {
+  factor: extdeps.power.eaton_ups_fundamentals.newer_it_equipment_power_factor.typical_from,
+  read_obligation: "a power factor of 90% is assumed, not read: Eaton's handbook gives 0.9 or greater as typical for servers (extdeps.power.eaton_ups_fundamentals newer_it_equipment_power_factor), which is no lower bound for these machines. Read watts and volt-amperes on the circuit under its load" as std.types.NonEmptyStr,
+}
+
 data strip_current: std.measure.Ampere = extdeps.power.yishu_surge_strip.yishu_10_ft_surge_strip_listing.maximum_current
 
 data surge_strip: SharedPowerCircuit = SharedPowerCircuit {
   identity: surge_strip_srv3_srv4,
-  label: join(["surge strip (", figures_text(current: strip_current, at: assumed_supply_voltage), ")"], "") as std.types.NonEmptyStr,
+  label: join(["surge strip (", figures_text(current: strip_current, at: assumed_supply_voltage, power_factor: assumed_load_power_factor), ")"], "") as std.types.NonEmptyStr,
   members: [
     gunbc.fleet.fleet_host_identity.operator_host_c7e1f9,
     gunbc.fleet.fleet_host_identity.operator_host_74c35a,
     gunbc.fleet.fleet_host_identity.operator_host_ab7230,
     gunbc.fleet.fleet_host_identity.operator_host_3598aa,
   ],
-  rating: RatingCited {
-    carry_limit: watts_at(current: strip_current, at: assumed_supply_voltage),
+  rating: RatingListed {
+    listed_current: strip_current,
+    at: assumed_supply_voltage,
+    power_factor: assumed_load_power_factor,
     standing: extdeps.external_authority.TranscribedUncited {
-      read_obligation: join(["10 A is what the listing of this strip gives, and a second retailer gives the same; the operator named the listing (gunbc.design_ruling::surge_strip_identity_and_members_2026_12_27). Read the rating plate on the strip itself. ", assumed_supply_voltage.read_obligation as String], "") as std.types.NonEmptyStr,
+      read_obligation: "10 A is what the listing of this strip gives, and a second retailer gives the same; the operator named the listing (gunbc.design_ruling::surge_strip_identity_and_members_2026_12_27). Read the rating plate on the strip itself" as std.types.NonEmptyStr,
     },
   },
   member_draw_bound: BoundUnstated {
@@ -147,7 +195,7 @@ data surge_strip: SharedPowerCircuit = SharedPowerCircuit {
 }
 
 fn breaker_label(carrying: String, current: std.measure.Ampere) -> std.types.NonEmptyStr {
-  join([carrying, " (", figures_text(current: current, at: assumed_supply_voltage), ")"], "") as std.types.NonEmptyStr
+  join([carrying, " (", figures_text(current: current, at: assumed_supply_voltage, power_factor: assumed_load_power_factor), ")"], "") as std.types.NonEmptyStr
 }
 
 data breaker_a_current: std.measure.Ampere = std.measure.ampere(count: 20)
@@ -167,6 +215,7 @@ data breaker_a_circuit: SharedPowerCircuit = SharedPowerCircuit {
   rating: RatingOperatorStated {
     stated_current: breaker_a_current,
     at: assumed_supply_voltage,
+    power_factor: assumed_load_power_factor,
     stated_by: gunbc.design_ruling.breaker_a_members_and_rating_2026_12_27.reference,
   },
   member_draw_bound: BoundUnstated {
@@ -189,6 +238,7 @@ data breaker_b_circuit: SharedPowerCircuit = SharedPowerCircuit {
   rating: RatingOperatorStated {
     stated_current: breaker_b_current,
     at: assumed_supply_voltage,
+    power_factor: assumed_load_power_factor,
     stated_by: gunbc.design_ruling.breaker_b_members_2026_12_27.reference,
   },
   member_draw_bound: BoundUnstated {
@@ -206,6 +256,7 @@ data breaker_remote_location_1_circuit: SharedPowerCircuit = SharedPowerCircuit 
   rating: RatingOperatorStated {
     stated_current: breaker_remote_location_1_current,
     at: assumed_supply_voltage,
+    power_factor: assumed_load_power_factor,
     stated_by: gunbc.design_ruling.dan_breaker_at_remote_location_1_2026_12_27.reference,
   },
   member_draw_bound: BoundUnstated {
@@ -242,12 +293,14 @@ type StripCapEffect
   | StripLowersNoCap { ruled_by: std.decl_ref.DeclarationRef }
 
 type StripBeneathBreaker {
+  identity: std.decl_ref.DeclarationRef
   strip: SharedPowerCircuit
   breaker: std.decl_ref.DeclarationRef
   cap_effect: StripCapEffect
 }
 
 data surge_strip_beneath_breaker_a: StripBeneathBreaker = StripBeneathBreaker {
+  identity: std.decl_ref.decl_ref(module_path: "gunbc.fleet.fleet_power_circuit", decl_name: "surge_strip_beneath_breaker_a"),
   strip: surge_strip,
   breaker: breaker_a,
   cap_effect: StripLowersNoCap { ruled_by: gunbc.design_ruling.surge_strip_lowers_no_cap_2026_12_27.reference },
@@ -256,7 +309,26 @@ data surge_strip_beneath_breaker_a: StripBeneathBreaker = StripBeneathBreaker {
 fn strip_bounds_caps(s: StripBeneathBreaker) -> Bool {
   match s.cap_effect {
     StripBoundsCaps => true
-    StripLowersNoCap { ruled_by: r } => !gunbc.design_ruling.ruling_is_rostered(reference: r)
+    StripLowersNoCap { ruled_by: r } => match gunbc.design_ruling.ruling_reach(reference: r, subject: s.identity) {
+      gunbc.design_ruling.RulingGoverns => false
+      gunbc.design_ruling.RulingGovernsAnother { governs: _ } => true
+      gunbc.design_ruling.RulingNotRostered => true
+    }
+  }
+}
+
+fn ref_text(r: std.decl_ref.DeclarationRef) -> String {
+  join([r.module_path as String, "::", r.decl_name as String], "")
+}
+
+fn cap_effect_text(s: StripBeneathBreaker) -> String {
+  match s.cap_effect {
+    StripBoundsCaps => "it bounds the caps of its hosts"
+    StripLowersNoCap { ruled_by: r } => match gunbc.design_ruling.ruling_reach(reference: r, subject: s.identity) {
+      gunbc.design_ruling.RulingGoverns => join(["it lowers no cap (", ref_text(r: r), ")"], "")
+      gunbc.design_ruling.RulingGovernsAnother { governs: g } => join(["it bounds the caps of its hosts, because the ruling cited to spare them (", ref_text(r: r), ") governs ", ref_text(r: g), " and not this strip"], "")
+      gunbc.design_ruling.RulingNotRostered => join(["it bounds the caps of its hosts, because the ruling cited to spare them is not in the roster (", ref_text(r: r), ")"], "")
+    }
   }
 }
 
@@ -265,13 +337,7 @@ fn strip_text(s: StripBeneathBreaker) -> String {
   join([
     s.strip.label as String, ", beneath ", s.breaker.decl_name as String, ", ",
     if trips == 0 { "no trip on record" } else { join(["opened ", std.nat.nat_to_decimal_string(value: trips), " times on record"], "") },
-    match s.cap_effect {
-      StripBoundsCaps => "; it bounds the caps of its hosts"
-      StripLowersNoCap { ruled_by: r } => join([
-        if strip_bounds_caps(s: s) { "; it bounds the caps of its hosts, because the ruling cited to spare them is not in the roster (" } else { "; it lowers no cap (" },
-        r.module_path as String, "::", r.decl_name as String, ")",
-      ], "")
-    },
+    "; ", cap_effect_text(s: s),
   ], "")
 }
 
@@ -300,7 +366,8 @@ fn circuit_trip_standing(t: CircuitTrip) -> extdeps.external_authority.CitedFigu
 fn circuit_carry_limit(c: SharedPowerCircuit) -> std.optional.Optional<std.measure.Watt> {
   match c.rating {
     RatingCited { carry_limit: w, standing: _ } => std.optional.Present { value: w }
-    RatingOperatorStated { stated_current: a, at: v, stated_by: _ } => std.optional.Present { value: watts_at(current: a, at: v) }
+    RatingListed { listed_current: a, at: v, power_factor: f, standing: _ } => watts_at(current: a, at: v, power_factor: f)
+    RatingOperatorStated { stated_current: a, at: v, power_factor: f, stated_by: _ } => watts_at(current: a, at: v, power_factor: f)
     RatingUnread { read_obligation: _ } => std.optional.Absent
   }
 }
@@ -308,8 +375,29 @@ fn circuit_carry_limit(c: SharedPowerCircuit) -> std.optional.Optional<std.measu
 fn circuit_rating_read_obligation(c: SharedPowerCircuit) -> std.optional.Optional<std.types.NonEmptyStr> {
   match c.rating {
     RatingCited { carry_limit: _, standing: s } => extdeps.external_authority.cited_figure_read_obligation(standing: s)
-    RatingOperatorStated { stated_current: _, at: v, stated_by: _ } => std.optional.Present { value: v.read_obligation }
+    RatingListed { listed_current: _, at: v, power_factor: f, standing: s } => std.optional.Present { value: match extdeps.external_authority.cited_figure_read_obligation(standing: s) {
+      std.optional.Present { value: o } => join([o as String, ". ", supply_read_obligation(at: v, power_factor: f)], "") as std.types.NonEmptyStr
+      std.optional.Absent => supply_read_obligation(at: v, power_factor: f) as std.types.NonEmptyStr
+    } }
+    RatingOperatorStated { stated_current: _, at: v, power_factor: f, stated_by: _ } => std.optional.Present { value: supply_read_obligation(at: v, power_factor: f) as std.types.NonEmptyStr }
     RatingUnread { read_obligation: o } => std.optional.Present { value: o }
+  }
+}
+
+fn rating_assumptions(r: CircuitRating) -> std.types.List<CircuitAssumption> {
+  match r {
+    RatingCited { carry_limit: _, standing: _ } => [] as std.types.List<CircuitAssumption>
+    RatingListed { listed_current: _, at: v, power_factor: f, standing: _ } => supply_assumptions(at: v, power_factor: f)
+    RatingOperatorStated { stated_current: _, at: v, power_factor: f, stated_by: _ } => supply_assumptions(at: v, power_factor: f)
+    RatingUnread { read_obligation: _ } => [] as std.types.List<CircuitAssumption>
+  }
+}
+
+fn circuit_assumptions(c: SharedPowerCircuit) -> std.types.List<CircuitAssumption> {
+  if any(nothing_else_on_the_breakers.about, r => std.decl_ref.declaration_ref_eq(a: r, b: c.identity)) {
+    concat(rating_assumptions(r: c.rating), [CircuitAssumption { assumed: nothing_else_on_the_breakers.assumed, read_obligation: nothing_else_on_the_breakers.read_obligation }])
+  } else {
+    rating_assumptions(r: c.rating)
   }
 }
 
@@ -328,5 +416,5 @@ fn limits_above(host: product.host_identity.HostIdentity) -> std.types.List<Shar
 }
 
 data fleet_power_circuit_frontier: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(
-  description: "gunbc.design_argument::consumption: read today by gunbc.serving.gpu_power_cap_pricing (the only fold that mints a hard constraint from a circuit, and it mints one only from a stated per-member bound, which no circuit carries) and by gunbc.fleet.gpu_cap_policy_derivation (which sums a circuit only when its rating is grounded) and by test.claim.serving.gpu_power_cap_pricing_witness. Since 2026-12-27 all three breakers carry a limit from the amperes the operator stated, at an assumed 120 V. The strip feeds srv2, srv3, srv4 and butch beneath breaker_a (surge_strip_beneath_breaker_a), so it is not in fleet_power_circuits; gunbc.fleet.gpu_cap_policy_derivation names it from strips_beneath_breakers and gunbc.fleet.gpu_cap_priced_actuation reads it through strips_feeding, and both state through strip_text that it lowers no cap. Since 2026-12-27 it carries the 10 A of its listing, so no circuit row is RatingUnread; that arm stays for a circuit added before its rating is read. TRIGGER: a per-member draw bound is stated for a circuit, or a wattmeter/UPS puts a measured draw on one, at which point a power ask against a named circuit becomes answerable in watts instead of in read obligations. FOLLOW-UP, not covered by that trigger: the strip's identity surge_strip_srv3_srv4 names two of its four hosts; rename it to one that names no host once the open branches that read it have landed. Separately and NOT covered by that trigger: the strip has no PhysicalAssetIdentity in product.placement_supply, so the circuit is named by a DeclarationRef only; giving it an asset identity is an inventory change, not this module's." as std.types.NonEmptyStr
+  description: "gunbc.design_argument::consumption: read today by gunbc.serving.gpu_power_cap_pricing (the only fold that mints a hard constraint from a circuit, and it mints one only from a stated per-member bound, which no circuit carries) and by gunbc.fleet.gpu_cap_policy_derivation (which sums a circuit only when its rating is grounded) and by test.claim.serving.gpu_power_cap_pricing_witness. Since 2026-12-27 all three breakers carry a limit from the amperes the operator stated, at an assumed 120 V and an assumed power factor of 90%, and circuit_assumptions hands both on to every answer built on them. The strip feeds srv2, srv3, srv4 and butch beneath breaker_a (surge_strip_beneath_breaker_a), so it is not in fleet_power_circuits; gunbc.fleet.gpu_cap_policy_derivation names it from strips_beneath_breakers and gunbc.fleet.gpu_cap_priced_actuation reads it through strips_feeding, and both state through strip_text that it lowers no cap. Since 2026-12-27 it carries the 10 A of its listing, so no circuit row is RatingUnread; that arm stays for a circuit added before its rating is read. TRIGGER: a per-member draw bound is stated for a circuit, or a wattmeter/UPS puts a measured draw on one, at which point a power ask against a named circuit becomes answerable in watts instead of in read obligations. FOLLOW-UP, not covered by that trigger: the strip's identity surge_strip_srv3_srv4 names two of its four hosts; rename it to one that names no host once the open branches that read it have landed. Separately and NOT covered by that trigger: the strip has no PhysicalAssetIdentity in product.placement_supply, so the circuit is named by a DeclarationRef only; giving it an asset identity is an inventory change, not this module's." as std.types.NonEmptyStr
 )

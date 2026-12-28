@@ -266,6 +266,19 @@ test fn w_a_hold_raises_one_group_above_its_ceiling_and_a_lower_hold_refuses() -
   }
 }
 
+fn case_fans_are_assumed(host: product.host_identity.HostIdentity, naming: String) -> Bool {
+  let shapes = filter(gunbc.fleet.fleet_fan_tier_policy.fleet_fan_shapes, s => product.host_identity.host_identity_eq(a: s.host, b: host))
+  shapes.length() == 1 && all(shapes, s => match s.chassis {
+    gunbc.fleet.fleet_fan_tier_policy.FanGroupMembersAssumed { members: _, read_obligation: o } => std.algebra.string_contains(s: o as String, pattern: naming)
+    _ => false
+  })
+}
+
+test fn w_srv2s_case_fans_are_assumed_from_its_former_case_and_srv1s_are_not() -> Bool {
+  case_fans_are_assumed(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9, naming: "which fans the cassette has is not read")
+    && !case_fans_are_assumed(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, naming: "")
+}
+
 test fn w_srv1_and_srv4_run_their_held_duties_and_srv2_its_derivation() -> Bool {
   duties_are(d: gunbc.fleet.fleet_fan_tier_policy.host_fan_group_duties(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318), cpu: 100, chassis: 100)
     && duties_are(d: gunbc.fleet.fleet_fan_tier_policy.host_fan_group_duties(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230), cpu: 22, chassis: 100)

@@ -1858,6 +1858,19 @@ fn ruling_is_rostered(reference: std.decl_ref.DeclarationRef) -> Bool {
   any(design_rulings(), r => r.reference.decl_name as String == name && std.decl_ref.declaration_ref_eq(a: r.reference, b: reference))
 }
 
+type RulingReach
+  = RulingGoverns
+  | RulingGovernsAnother { governs: std.decl_ref.DeclarationRef }
+  | RulingNotRostered
+
+fn ruling_reach(reference: std.decl_ref.DeclarationRef, subject: std.decl_ref.DeclarationRef) -> RulingReach {
+  let name = reference.decl_name as String
+  match filter(design_rulings(), r => r.reference.decl_name as String == name && std.decl_ref.declaration_ref_eq(a: r.reference, b: reference)).first() {
+    std.optional.Absent => RulingNotRostered
+    std.optional.Present { value: r } => if std.decl_ref.declaration_ref_eq(a: r.governs, b: subject) { RulingGoverns } else { RulingGovernsAnother { governs: r.governs } }
+  }
+}
+
 fn design_rulings() -> List<DesignRuling> {
   [
     one_bringup_workflow_with_image_location_as_policy_2026_12_26,

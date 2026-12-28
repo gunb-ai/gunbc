@@ -96,8 +96,13 @@ test fn witness_johns_third_card_is_the_one_nvidia_lists_under_its_device_id() -
     && gunbc.fleet.fleet_physical_inventory.gpu_board_assets.any(a => a.identity == gunbc.fleet.fleet_asset_identity.gpu_board_16 && a.catalog.decl_name == "nvidia_tesla_pg500_216_listing")
 }
 
-test fn witness_the_sold_a2s_remain_assets_though_seated_nowhere() -> Bool {
-  gunbc.fleet.fleet_physical_inventory.gpu_board_assets.any(a => a.identity == gunbc.fleet.fleet_asset_identity.gpu_board_07)
+fn a_plan_row_still_asks(naming: String) -> Bool {
+  any(gunbc.plans.fleet_hardware_fact_consumption.fleet_hardware_consumer_migrations, r => any(r.waits_on, w => std.algebra.string_contains(s: w as String, pattern: naming)))
+}
+
+test fn witness_the_four_a2s_waiting_to_be_sold_remain_assets_and_whether_they_were_sold_is_asked() -> Bool {
+  a_plan_row_still_asks(naming: "taken out of butch on 2026-11-17 been sold, and when?")
+    && gunbc.fleet.fleet_physical_inventory.gpu_board_assets.any(a => a.identity == gunbc.fleet.fleet_asset_identity.gpu_board_07)
     && gunbc.fleet.fleet_physical_inventory.gpu_board_assets.any(a => a.identity == gunbc.fleet.fleet_asset_identity.gpu_board_08)
     && gunbc.fleet.fleet_physical_inventory.gpu_board_assets.any(a => a.identity == gunbc.fleet.fleet_asset_identity.gpu_board_09)
     && gunbc.fleet.fleet_physical_inventory.gpu_board_assets.any(a => a.identity == gunbc.fleet.fleet_asset_identity.gpu_board_10)

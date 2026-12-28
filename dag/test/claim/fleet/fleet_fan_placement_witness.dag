@@ -29,6 +29,47 @@ test fn w_no_header_is_entered_twice_and_a_repeated_one_is_named() -> Bool {
     && gunbc.fleet.fleet_fan_placement.headers_entered_twice(entries: concat(ken, ken.skip(n: 2))).length() == 1
 }
 
+fn fan_rows(host: product.host_identity.HostIdentity, entries: std.types.List<gunbc.fleet.fleet_fan_placement.FanHeaderEntry>) -> std.types.List<gunbc.fleet.fleet_fan_placement.HostFanHeaders> {
+  map(gunbc.fleet.fleet_fan_placement.fan_header_rows_on(host: host), r => gunbc.fleet.fleet_fan_placement.HostFanHeaders { host: r.host, board: r.board, headers: entries })
+}
+
+test fn w_every_header_of_every_board_is_answered_once_and_a_missing_or_foreign_one_is_named() -> Bool {
+  let dan = gunbc.fleet.fleet_host_identity.operator_host_6ce85c
+  let short = flat_map(fan_rows(host: dan, entries: entries_without(host: dan, header: "FAN5")), r => gunbc.fleet.fleet_fan_placement.board_headers_not_answered_once(r: r))
+  let foreign = flat_map(fan_rows(host: dan, entries: concat(gunbc.fleet.fleet_fan_placement.fan_headers_on(host: dan), [gunbc.fleet.fleet_fan_placement.unread_header(header: "FAN9" as std.types.NonEmptyStr, because: "designed" as std.types.NonEmptyStr, ask: "designed" as std.types.NonEmptyStr)])), r => gunbc.fleet.fleet_fan_placement.headers_the_board_does_not_name(r: r))
+  gunbc.fleet.fleet_fan_placement.fleet_fan_headers.length() == 12
+    && gunbc.fleet.fleet_fan_placement.fleet_fan_headers.all(r => r.board.length() >= 5 && gunbc.fleet.fleet_fan_placement.board_headers_not_answered_once(r: r).length() == 0 && gunbc.fleet.fleet_fan_placement.headers_the_board_does_not_name(r: r).length() == 0)
+    && short.length() == 1 && short.all(h => (h as String) == "FAN5")
+    && foreign.length() == 1 && foreign.all(h => (h as String) == "FAN9")
+}
+
+fn asks_about(host: product.host_identity.HostIdentity, naming: String) -> Bool {
+  gunbc.fleet.fleet_fan_placement.tach_asks(entries: gunbc.fleet.fleet_fan_placement.fan_headers_on(host: host)).any(a => std.algebra.string_contains(s: a as String, pattern: naming))
+}
+
+test fn w_the_h11ssl_headers_without_a_speed_are_asked_about_and_not_empty() -> Bool {
+  asks_about(host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7, naming: "FAN2, FAN3, FAN4 and FAN5 of ken")
+    && asks_about(host: gunbc.fleet.fleet_host_identity.operator_host_6ce85c, naming: "FAN1, FAN2, FAN4, FAN5 and FANA of dan")
+    && asks_about(host: gunbc.fleet.fleet_host_identity.operator_host_ba61f9, naming: "FAN1, FAN3, FAN4, FAN5 and FANB of john")
+    && !asks_about(host: gunbc.fleet.fleet_host_identity.operator_host_c7692b, naming: "")
+}
+
+test fn w_srv2s_case_fans_are_unread_and_keep_the_reading_from_around_its_move() -> Bool {
+  let unread = flat_map(gunbc.fleet.fleet_fan_placement.fan_headers_on(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9), e => match e {
+    gunbc.fleet.fleet_fan_placement.HeaderUnread { header: _, earlier: t, because: _, ask: _ } => match t {
+      Present { value: r } => match r {
+        gunbc.fleet.fleet_fan_placement.TachReads { speed: s, duty: _, read_on: _ } => [std.measure.rpm_count(s)]
+        gunbc.fleet.fleet_fan_placement.TachReadingKeptByBoard { ask: _ } => [] as std.types.List<std.nat.Nat>
+      }
+      Absent => [] as std.types.List<std.nat.Nat>
+    }
+    _ => [] as std.types.List<std.nat.Nat>
+  })
+  unread == [1516, 1364, 1662, 1657]
+    && asks_about(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9, naming: "Which fans are fitted in srv2's cassette")
+    && !asks_about(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, naming: "")
+}
+
 fn air_is(host: product.host_identity.HostIdentity, air: gunbc.fleet.fleet_fan_placement.ChassisAirflow) -> Bool {
   let known = gunbc.fleet.fleet_fan_placement.air_known_on(host: host)
   known.length() > 0 && known.all(a => a == air)
