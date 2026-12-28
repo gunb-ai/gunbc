@@ -206,6 +206,102 @@ pub(super) fn write_output_files(
     Ok(())
 }
 
+pub(super) fn compile_local(
+    source_roots: Vec<String>,
+    output_dir: Option<String>,
+    target: Option<String>,
+    dependency_pool_index: String,
+    entry: Option<String>,
+    repository: Option<String>,
+    measured_root_demands: Option<String>,
+    missing_subject: fn() -> !,
+) -> ! {
+    let target = target.unwrap_or_else(|| cli_run::COMPILE_TARGET_WHEN_UNNAMED.to_string());
+    let render_targets = parse_render_targets(&target);
+    let pool_index = parse_dependency_pool_index(&dependency_pool_index);
+    let subject = match (entry, source_roots.first()) {
+        (Some(path), _) => cli_run::CompileSubject::Entry(path),
+        (None, Some(root)) => cli_run::CompileSubject::PrimaryRoot(root.clone()),
+        (None, None) => missing_subject(),
+    };
+    let run = cli_run::compile_emission(&cli_run::CompileRequest {
+        subject,
+        root_demand: cli_run::RootDemandDeclaration {
+            repository,
+            measured_root_demands,
+        },
+        source_roots,
+        primary_precedence: matches!(pool_index, DependencyPoolIndex::PrimaryPrecedence),
+        render_targets,
+        output_form: workspace_final_files_output_form(),
+    });
+    if !matches!(
+        &run.disposition,
+        cli_run::CompileDisposition::NotExecuted { .. }
+    ) {
+        eprintln!(
+            "resolved {} sources ({})",
+            run.closure_modules,
+            run.subject.scope_receipt().render()
+        );
+    }
+    let status = match &run.disposition {
+        cli_run::CompileDisposition::NotExecuted {
+            earlier_phase,
+            cause,
+        } => {
+            eprintln!("gunbc compile: {}: {}", earlier_phase, cause);
+            1
+        }
+        cli_run::CompileDisposition::Refused { phase, cause } => {
+            eprintln!("gunbc compile: refused at {}: {}", phase, cause);
+            for emission in &run.emissions {
+                render_diagnostics(&emission.result);
+            }
+            1
+        }
+        cli_run::CompileDisposition::Completed { emitted_count } => {
+            let multi_target = run.emissions.len() > 1;
+            let mut total_diagnostics = 0usize;
+            for emission in &run.emissions {
+                if let Some(output_dir) = &output_dir {
+                    let target_dir = if multi_target {
+                        format!("{}/{}", output_dir, emission.target_name)
+                    } else {
+                        output_dir.clone()
+                    };
+                    if let Err(refusal) = write_output_files(&target_dir, &emission.result) {
+                        refusal.verdict().apply();
+                    }
+                }
+                if multi_target {
+                    eprintln!(
+                        "compiled[{}]: {} files emitted, {} diagnostics",
+                        emission.target_name,
+                        emission.result.files.len(),
+                        emission.result.diagnostics.len()
+                    );
+                }
+                render_diagnostics(&emission.result);
+                total_diagnostics += emission.result.diagnostics.len();
+            }
+            eprintln!(
+                "compiled: {} files emitted, {} diagnostics",
+                emitted_count, total_diagnostics
+            );
+            if output_dir.is_none() {
+                eprintln!("gunbc compile: checked here; no --output-dir was named, so nothing was written");
+            }
+            0
+        }
+    };
+    Verdict {
+        status,
+        message: None,
+    }
+    .apply()
+}
+
 pub fn run_verb_host_body(
     host: &RetainedCliHost,
     source_roots: Vec<String>,

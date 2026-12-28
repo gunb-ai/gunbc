@@ -15,10 +15,7 @@ use v1_compiler::v1_std_core::{
 
 mod gunbc_cli_dispatch_host_generated;
 
-use gunbc_cli_dispatch_host_generated::{
-    end_process_without_teardown, parse_dependency_pool_index, parse_render_targets,
-    workspace_final_files_output_form, write_output_files, DependencyPoolIndex, Verdict,
-};
+use gunbc_cli_dispatch_host_generated::Verdict;
 
 fn main() {
     // THE OUTER BOUNDARY STARTS HERE (§5a amendment A), before argv decode: the CLI prints the
@@ -185,210 +182,19 @@ impl v1_compiler::gunbc_cli_dispatch_generated::CliDispatchHost for RetainedCliH
             }
             .apply(),
         }
-        let target = target.unwrap_or_else(|| cli_run::COMPILE_TARGET_WHEN_UNNAMED.to_string());
-        // THE SILENT-PICK PIGGYBACK GATE THAT STOOD IN THIS HANDLER IS DELETED, AND THE
-        // PARAGRAPH THAT DESCRIBED IT IS THE CITATION THE DELETION CORRECTS. It claimed a
-        // live check — "fn_parent_first_hit: red-on-any raw count here" — over a vector that
-        // cannot be non-empty: the only producer of `fn_parent_first_hits` is
-        // `v1.compiler.infer_sigs` `lookup_resolved_sig_with_telemetry`, reached solely from
-        // the `else` of `name_resolution_policy_is_namespace_only()` in `lookup_resolved_sig`
-        // (the legacy ImportScoped arm), and that policy is a thread-local defaulting to TRUE
-        // whose only setters are two Rust tests. So the gate was permanently green by
-        // construction and held no rung; removing it declares no `gunbc.rung_drop` row
-        // because there was no rung to drop — what ends is a false claim of coverage.
-        //
-        // A SECOND REASON, INDEPENDENT AND ALSO FATAL, applied to THIS copy only: it sits
-        // BELOW the `--source-root` transaction's `std::process::exit(0)`, so it guarded the
-        // legacy `--source-dir` flat scan and nothing in the repository passes that flag. The
-        // twin gate inside `cli_run::compile_emission` — the one every modern compile reaches
-        // — was armed and live, and is deleted in the same change for the first reason alone.
-        //
-        // The `v1_rt` recording hooks themselves are LEFT IN PLACE deliberately: they were
-        // PRESERVED by an operator decision (`gunbc.ci.ci_layer_roots`
-        // `resolution_divergence_silent_pick_gate_retirement_receipt`, 2026-08-18) whose
-        // stated premise — that they are a compile-path proxy — this measurement refutes.
-        // Overturning that preservation is the operator's call, not this change's; the
-        // refutation is recorded on the failure-mode row for that decision.
-        let render_targets = parse_render_targets(&target);
-        let pool_index = parse_dependency_pool_index(&dependency_pool_index);
-
-        // -- THE SCOPED SINGLE-TARGET COMPILE IS THE SHARED EMISSION TRANSACTION --
-        //
-        // This is the invocation the cargo board's producer uses
-        // (`docs/probes/curated_cargo_probe_one.sh`), and the SAME FUNCTION the required
-        // v2-emission phase calls: `cli_run::compile_entry_emission`. Before, the phase
-        // reproduced the closure load, census assembly, refusal check and silent-pick gate
-        // beside these, with three parameters kept equal by hand -- a gate drifting from the
-        // board's producer can green while the board refuses (gunbc.design_argument::single_authority).
-        // -- BOTH CLI SUBJECTS REACH THE ONE TRANSACTION --
-        //
-        // `--entry` compiles that file's reference-derived closure; without it, the first
-        // `--source-root` is the primary root and the rest a dependency pool. Until this
-        // landed the second case was a SECOND index/load/resolve/admit/compile/refuse
-        // pipeline open-coded here, two producers of one fact (gunbc.design_argument::single_authority). The handler keeps
-        // what is its own: writing the tree, rendering diagnostics, choosing an exit code.
-        //
-        // THE MULTI-TARGET CASE ROUTES HERE TOO, as of the transaction taking a target
-        // VECTOR. Briefly it did not -- a REGRESSION, not a scope statement:
-        // `--source-root X --target rust+dag` fell through to the `--source-dir` branch and
-        // exited "provide --source-root or --source-dir" over an argv that provided one. The
-        // transaction resolves once and emits per target, as the deleted loop did.
-        let cli_subject = match (&entry, &source_roots.is_empty()) {
-            (Some(entry_path), _) => Some(cli_run::CompileSubject::Entry(entry_path.clone())),
-            (None, false) => Some(cli_run::CompileSubject::PrimaryRoot(
-                source_roots[0].clone(),
-            )),
-            // No subject: neither `--entry` nor `--source-root`. Refused below.
-            (None, true) => None,
-        };
-        if let Some(subject) = cli_subject {
-            let multi_target = render_targets.len() > 1;
-            let run = cli_run::compile_emission(&cli_run::CompileRequest {
-                subject,
-                root_demand: cli_run::RootDemandDeclaration {
-                    repository: repository.clone(),
-                    measured_root_demands: measured_root_demands.clone(),
-                },
-                source_roots: source_roots.clone(),
-                primary_precedence: matches!(pool_index, DependencyPoolIndex::PrimaryPrecedence),
-                render_targets: render_targets.clone(),
-                output_form: workspace_final_files_output_form(),
-            });
-            match &run.disposition {
-                cli_run::CompileDisposition::NotExecuted {
-                    earlier_phase,
-                    cause,
-                } => {
-                    // The closure/census line is DELIBERATELY not printed: the transaction
-                    // never ran, so `resolved 0 sources` would report a resolve that did not
-                    // happen as one that found nothing.
-                    eprintln!("gunbc compile: {earlier_phase}: {cause}");
-                    cli_run::pre_entry_phase::print_invocation_receipt();
-                    end_process_without_teardown(1);
-                }
-                cli_run::CompileDisposition::Refused { phase, cause } => {
-                    eprintln!(
-                        "resolved {} sources ({})",
-                        run.closure_modules,
-                        run.subject.scope_receipt().render(),
-                    );
-                    // The tree is NOT written on a refusal: writing a partial tree the
-                    // compiler has disowned is a fabricated plausible output (gunbc.design_argument::fail_closed).
-                    eprintln!("gunbc compile: refused at {phase}: {cause}");
-                    for emission in &run.emissions {
-                        render_diagnostics(&emission.result);
-                    }
-                    cli_run::pre_entry_phase::print_invocation_receipt();
-                    end_process_without_teardown(1);
-                }
-                cli_run::CompileDisposition::Completed { emitted_count } => {
-                    eprintln!(
-                        "resolved {} sources ({})",
-                        run.closure_modules,
-                        run.subject.scope_receipt().render(),
-                    );
-                    // NOTHING IS MATERIALIZED UNTIL EVERY TARGET HAS COMPLETED. The
-                    // disposition above is over the whole emission set, so reaching here
-                    // means no target refused -- a per-target write inside the emit loop
-                    // would leave one target's tree on disk beside another's refusal, the
-                    // partial fabricated output gunbc.design_argument::fail_closed forbids.
-                    //
-                    // A single target writes to `output_dir` itself; several write to
-                    // `output_dir/<name>`, the layout the deleted loop used and downstream
-                    // consumers read.
-                    //
-                    // A check (`--local` with no --output-dir) writes nothing: the emission was
-                    // produced and judged, and there is no directory to materialize it in.
-                    let mut total_diagnostics = 0usize;
-                    for emission in &run.emissions {
-                        if let Some(output_dir) = &output_dir {
-                            let target_dir = if multi_target {
-                                format!("{}/{}", output_dir, emission.target_name)
-                            } else {
-                                output_dir.clone()
-                            };
-                            if let Err(refusal) = write_output_files(&target_dir, &emission.result)
-                            {
-                                refusal.verdict().apply();
-                            }
-                        }
-                        if multi_target {
-                            eprintln!(
-                                "compiled[{}]: {} files emitted, {} diagnostics",
-                                emission.target_name,
-                                emission.result.files.len(),
-                                emission.result.diagnostics.len()
-                            );
-                        }
-                        render_diagnostics(&emission.result);
-                        total_diagnostics += emission.result.diagnostics.len();
-                    }
-                    eprintln!(
-                        "compiled: {} files emitted, {} diagnostics",
-                        emitted_count, total_diagnostics
-                    );
-                    if output_dir.is_none() {
-                        eprintln!(
-                            "gunbc compile: checked here; no --output-dir was named, so nothing was written"
-                        );
-                    }
-                    cli_run::pre_entry_phase::print_invocation_receipt();
-                    end_process_without_teardown(0);
-                }
-            }
-        }
-
-        // THE WHOLE-ROOT PIPELINE THAT STOOD HERE IS DELETED, NOT DISABLED: ~200 lines
-        // re-implementing indexing, memory admission, entry-set discovery, the import walk,
-        // census fill and the refusal check `cli_run::compile_emission` owns. Every
-        // `--source-root` invocation routes through the transaction above, so keeping the
-        // code would be a second authority kept warm for nothing (gunbc.design_argument::replacement_migration, delete-first).
-        //
-        // WHAT STOOD BELOW -- THE `--source-dir` FLAT SCAN, the last fork in this handler --
-        // IS DELETED TOO: a legacy subject with no source roots, index or dependency pool,
-        // which the transaction's two subjects never described. Its grammar row is deleted
-        // from `gunbc.cli_dispatch_surface` in the same change, so the flag is refused by the
-        // generated surface before this host is reached, and this handler now has exactly two
-        // exits: the transaction above, or the up-front refusal it ends with.
-        //
-        // THE CENSUS BEHIND "ONE COMPILATION CONCEPT", AT CALL-SITE GRAIN RATHER THAN FILE
-        // GRAIN, because a file-grain claim is not checkable and this one was overstated
-        // once. Direct calls to the compile kernel (`compile_sources_with_options` /
-        // `compile_to_resolved_with_options` / `emit_resolved_for_target`) outside
-        // `cli_run::compile_emission`, in non-test code:
-        //
-        //   - main.rs, this handler: THE `--source-dir` ARM AND THE PIPELINE IT DROVE ARE
-        //     DELETED, not disabled. The flag's grammar row is deleted from
-        //     `gunbc.cli_dispatch_surface` in the same change, so clap refuses `--source-dir`
-        //     as an unknown option before this host is reached -- the fork this census listed
-        //     is gone rather than newly modelled, and this handler has no third subject.
-        //   - cli_run compile-clean oracle (2 sites) -- deliberately index- and
-        //     cache-independent; it exists to disagree with the via-index path.
-        //   - cli_run synthesized-resolved emit (1 site) -- emits a `ResolvedPipelineResult`
-        //     assembled in memory; no source set for a transaction to take.
-        //   - required_regen_host `compile_stage0` (1 site) -- calls `compile_sources` over
-        //     `regen_input_sources`. A FORK, declared: its subject is an EXACT SOURCE SET
-        //     from the regen roster, neither root nor entry; terminal form is a third
-        //     subject (`ExactSourceSet`) carrying the roster as authority. It also passes a
-        //     hardcoded refusal subject ("v2 self-compile") the transaction derives itself.
-        //
-        // THIS CENSUS WAS WRONG ONCE, IN THE DIRECTION THAT FLATTERS: its first revision
-        // omitted `required_regen_host`, present in the file-level count and lost in the
-        // call-site list transcribed from it. Caught in review. As the floor's own
-        // first-execution receipt records: a list transcribed from a wider measurement is
-        // not the measurement.
-        //
-        // NOT a claim that nothing else compiles: test files and witness bins call the
-        // kernel directly too, outside this census by scope, not because they were checked.
-        // THE `--source-dir` FLAT SCAN, ITS compile_subject AND THE PIPELINE IT DROVE ARE
-        // DELETED, NOT DISABLED. The flag's grammar row is deleted from
-        // `gunbc.cli_dispatch_surface` in the same change, so clap refuses `--source-dir` as
-        // an unknown option before this host is reached: there is no longer a subjectless
-        // invocation that could compile a directory with no root, index or dependency pool.
-        // Reaching here means neither `--entry` nor `--source-root` was given, and the
-        // transaction above is the only compilation this handler knows.
-        eprintln!("error: provide --source-root");
-        std::process::exit(1);
+        gunbc_cli_dispatch_host_generated::compile_local(
+            source_roots,
+            output_dir,
+            target,
+            dependency_pool_index,
+            entry,
+            repository,
+            measured_root_demands,
+            || {
+                eprintln!("error: provide --source-root");
+                std::process::exit(1);
+            },
+        )
     }
 
     fn stage0_verb(
@@ -669,7 +475,7 @@ mod exit_status_tests {
     /// the stronger outcome.
     #[test]
     fn a_writer_refusal_does_not_exit_as_a_compile_refusal() {
-        // The status a compile refusal exits with, at every compile arm in `main`.
+        // The status a compile refusal exits with, at every compile arm in `compile_local`.
         const COMPILE_REFUSAL_STATUS: i32 = 1;
         for refusal in [
             OutputWriteRefusal::OutputDirectoryNotCreated {
@@ -752,7 +558,7 @@ mod exit_status_tests {
     /// returns 0, every consumer of `gunbc run` reports green regardless of content.
     #[test]
     fn failure_is_never_zero() {
-        for code in [1, 2, 42, 127] {
+        for code in [1, 2, 42, 127, 255, 256, -256, -1, 258] {
             let (status, _) = cli_run::exit_status_for_class(
                 cli_run::ExitClass::Failure {
                     code,
@@ -760,8 +566,7 @@ mod exit_status_tests {
                 },
                 "main",
             );
-            assert_eq!(status, code);
-            assert_ne!(status, 0, "a Failure verdict must never exit 0");
+            assert_eq!(status, i32::from((code as u8).max(1)));
         }
     }
 

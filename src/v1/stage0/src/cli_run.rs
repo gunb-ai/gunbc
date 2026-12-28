@@ -99,9 +99,7 @@ mod native_product_cache;
 mod remote_client_slots;
 pub(crate) use remote_client_slots::bootstrap_declaration_entry;
 pub use remote_client_slots::{
-    execute_dag_verb, run_bootstrap_dag_operation, run_bootstrap_dag_operation_from_running_binary,
-    write_remote_client_unavailable_receipt, BootstrapSourceOrigin, DagVerbSpec,
-    RemoteClientUnavailable,
+    run_bootstrap_dag_operation, write_remote_client_unavailable_receipt, RemoteClientUnavailable,
 };
 pub mod required_ci_measurement;
 pub mod stage0_command;
@@ -2298,8 +2296,7 @@ pub enum WorkspaceRootBasis {
     /// The spawning unit named it through `GUNBC_WORKSPACE_ROOT`: a release locus, which is not a
     /// checkout, so neither rule above is consulted and a locus that is not one refuses.
     Spawned,
-    /// A bootstrap operation whose sources are the running binary's bound it to the slice exported
-    /// for its resolve (`bind_process_workspace_root_to_binary_slice`); no other rule is consulted.
+    /// The remote client resolves against the running binary's exported source slice.
     BinarySourceSlice,
 }
 
@@ -13034,8 +13031,8 @@ fn report_store_commit(root: &Path, commit: resolved_program_store::Commit, orig
     }
 }
 
-/// THE RUNNING BINARY'S OWN PROGRAM, RESOLVED FROM ITS SOURCE SLICE (gunbc.cli_dispatch_surface
-/// `RunningBinarySources`). The same resolve and the same store as [`load_entry_for_functions`], with
+/// The remote client loads its program from the running binary's source slice.
+/// This uses the same resolve and the same store as [`load_entry_for_functions`], with
 /// the two facts the worktree supplied there supplied by the binary instead: the sources are the
 /// slice `observe_binary_source_slice` read at the binary's revision, and the program's key is
 /// completed by that slice before any resolve (`resolved_program_store::lookup_addressed`), so a hit
@@ -14302,37 +14299,28 @@ pub fn cli_wire_outcome(class: CliWireClass, function: &str) -> Option<CliWireOu
     }
 }
 
-/// The `ExitClass` half of the map, shared by the wire path and the driver's plain
-/// `ProcessExit` path so the two cannot disagree about what a verdict means.
-///
-/// This IS the driver's `exit_status_for` — `main.rs` delegates to it and holds no match of its
-/// own — so the two paths cannot disagree about what a verdict means, including the refusal of
-/// `ExitFailure { code: 0 }`, a variant that claims failure while reporting success. That is a
-/// property of there being one implementation, not a discipline anyone has to maintain.
-///
-/// THE COMMENT USED TO CLAIM SOMETHING WEAKER AND FALSER: "kept byte-for-byte equivalent",
-/// asserting an equivalence held by care. It was not held. The relocation dropped the
-/// `status: refused — printing the value and exiting 0 would report success for a run whose
-/// outcome is unknown.` sentence from the `NotProcessExit` message, so the doc asserted byte
-/// equivalence against a message that had lost a line — the doc lied, not the code. Found by
-/// review 58567 on gunbc#9864. The sentence is restored rather than the claim weakened, because
-/// it carries the operator-facing reason the refusal exists: an unknown outcome reported as
-/// success is the fabricated plausible output gunbc.design_argument::fail_closed forbids.
+/// Native programs, wire responses and ordinary functions must agree on
+/// the exit byte. Keep the diagnostic for a literal zero failure code.
 pub fn exit_status_for_class(class: ExitClass, function: &str) -> (i32, Option<String>) {
     match class {
         ExitClass::Success => (0, None),
-        ExitClass::Failure { code: 0, reason } => (
-            1,
-            Some(format!(
-                "error: `{function}` returned ExitFailure with code 0, which claims failure \
+        ExitClass::Failure { code, reason } => {
+            let status = crate::std_process::failure_exit_status(code.into()) as i32;
+            if code != 0 {
+                return (status, reason);
+            }
+            let reason = reason
+                .map(|r| format!("\n  reason: {r}"))
+                .unwrap_or_default();
+            (
+                status,
+                Some(format!(
+                    "error: `{function}` returned ExitFailure with code 0, which claims failure \
                  and reports success.\n  status: refused — exiting 1 rather than honoring a \
-                 status that contradicts its own variant.{}",
-                reason
-                    .map(|r| format!("\n  reason: {r}"))
-                    .unwrap_or_default()
-            )),
-        ),
-        ExitClass::Failure { code, reason } => (code, reason),
+                 status that contradicts its own variant.{reason}"
+                )),
+            )
+        }
         ExitClass::NotProcessExit { type_name } => (
             2,
             Some(format!(

@@ -43,3 +43,14 @@ pub fn exit_ok(e: Rc<ProcessExit>) -> bool {
         crate::std_process::ProcessExit::ExitFailure { code, reason, .. } => false,
     }
 }
+
+pub fn failure_exit_status(code: i64) -> i64 {
+    {
+        let status = v1_rt::int_rem(v1_rt::int_add(v1_rt::int_rem(code.clone(), 256), 256), 256);
+        if (status.clone() == crate::extdeps_process_posix_exit::exit_code_success()) {
+            crate::extdeps_process_posix_exit::exit_code_general_error()
+        } else {
+            status.clone()
+        }
+    }
+}

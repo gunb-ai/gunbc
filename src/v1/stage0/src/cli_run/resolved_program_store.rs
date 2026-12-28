@@ -1089,13 +1089,10 @@ fn remove_orphan_manifests(root: &Path) -> Result<(), Fault> {
 
 // ── THE RUNNING BINARY'S SOURCE SLICE ───────────────────────────────────────────────────────────────
 //
-// A bootstrap operation whose CLI row declares `RunningBinarySources`
-// (gunbc.cli_dispatch_surface CliBootstrapSourceOrigin) runs a program that is a TOOL of the binary,
-// not a function of the caller's worktree: the remote-build client ships the worktree as its payload,
-// so resolving the client FROM that payload made every request pay the client's whole resolve and
-// made a sender whose branch broke any module of the client's closure unable to send at all. Its
-// sources are therefore the source roots AT THE REVISION THE BINARY WAS BUILT FROM, read out of the
-// checkout's object store, and its program is keyed by them.
+// The remote-build client ships the caller's worktree as its payload. Resolving the client
+// from that payload would force every request to resolve it again, and an edit in the client's
+// closure could prevent the sender from submitting the worktree. Instead the client reads
+// the source roots at the binary's revision from the checkout's object store.
 //
 // THE KEY, READ THROUGH std.materialization_ladder. The demand recurs once per process, unavoidably;
 // the provider is this store, whose retention is the family budget

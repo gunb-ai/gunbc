@@ -17837,6 +17837,7 @@ fn emit_gunbc_cli_dispatch_host_generated(crate_name: String) -> v1.std.core.Tex
       "// Authority: gunbc.cli_dispatch_surface.\n\n",
       "use super::*;\n\n",
       emit_main_pipeline_fns(crate_name: crate_name),
+      emit_local_compile_host_body(),
       emit_gunbc_cli_dispatch_host_boundary_methods()
     )
   }
@@ -17864,56 +17865,79 @@ fn emit_candidate_compile_host_method(params: String) -> String {
     "            eprintln!(\"REFUSED: emitted compiler writes its emission and has no remote check: name --output-dir\");\n",
     "            std::process::exit(2);\n",
     "        };\n",
-    "        let target = target.unwrap_or_else(|| cli_run::COMPILE_TARGET_WHEN_UNNAMED.to_string());\n",
-    "        let render_targets = parse_render_targets(&target);\n",
-    "        let pool_index = parse_dependency_pool_index(&dependency_pool_index);\n",
-    "        let subject = match (&entry, &source_roots.is_empty()) {\n",
-    "            (Some(entry_path), _) => Some(cli_run::CompileSubject::Entry(entry_path.clone())),\n",
-    "            (None, false) => Some(cli_run::CompileSubject::PrimaryRoot(source_roots[0].clone())),\n",
-    "            (None, true) => None,\n",
-    "        };\n",
-    "        if subject.is_none() {\n",
-    "            eprintln!(\"REFUSED: emitted compiler requires --source-root\");\n",
-    "            std::process::exit(2);\n",
+    "        gunbc_cli_dispatch_host_generated::compile_local(\n",
+    "            source_roots, Some(output_dir), target, dependency_pool_index, entry, repository, measured_root_demands,\n",
+    "            || {\n",
+    "                eprintln!(\"REFUSED: emitted compiler requires --source-root\");\n",
+    "                std::process::exit(2);\n",
+    "            },\n",
+    "        )\n",
+    "    }\n")
+}
+
+fn emit_local_compile_host_body() -> String {
+  concat(
+    "pub(super) fn compile_local(\n",
+    "    source_roots: Vec<String>,\n",
+    "    output_dir: Option<String>,\n",
+    "    target: Option<String>,\n",
+    "    dependency_pool_index: String,\n",
+    "    entry: Option<String>,\n",
+    "    repository: Option<String>,\n",
+    "    measured_root_demands: Option<String>,\n",
+    "    missing_subject: fn() -> !,\n",
+    ") -> ! {\n",
+    "    let target = target.unwrap_or_else(|| cli_run::COMPILE_TARGET_WHEN_UNNAMED.to_string());\n",
+    "    let render_targets = parse_render_targets(&target);\n",
+    "    let pool_index = parse_dependency_pool_index(&dependency_pool_index);\n",
+    "    let subject = match (entry, source_roots.first()) {\n",
+    "        (Some(path), _) => cli_run::CompileSubject::Entry(path),\n",
+    "        (None, Some(root)) => cli_run::CompileSubject::PrimaryRoot(root.clone()),\n",
+    "        (None, None) => missing_subject(),\n",
+    "    };\n",
+    "    let run = cli_run::compile_emission(&cli_run::CompileRequest {\n",
+    "        subject,\n",
+    "        root_demand: cli_run::RootDemandDeclaration { repository, measured_root_demands },\n",
+    "        source_roots,\n",
+    "        primary_precedence: matches!(pool_index, DependencyPoolIndex::PrimaryPrecedence),\n",
+    "        render_targets,\n",
+    "        output_form: workspace_final_files_output_form(),\n",
+    "    });\n",
+    "    if !matches!(&run.disposition, cli_run::CompileDisposition::NotExecuted { .. }) {\n",
+    "        eprintln!(\"resolved {} sources ({})\", run.closure_modules, run.subject.scope_receipt().render());\n",
+    "    }\n",
+    "    let status = match &run.disposition {\n",
+    "        cli_run::CompileDisposition::NotExecuted { earlier_phase, cause } => {\n",
+    "            eprintln!(\"gunbc compile: {}: {}\", earlier_phase, cause);\n",
+    "            1\n",
     "        }\n",
-    "        let run = cli_run::compile_emission(&cli_run::CompileRequest {\n",
-    "            subject: subject.unwrap(),\n",
-    "            root_demand: cli_run::RootDemandDeclaration { repository, measured_root_demands },\n",
-    "            source_roots,\n",
-    "            primary_precedence: matches!(pool_index, DependencyPoolIndex::PrimaryPrecedence),\n",
-    "            render_targets,\n",
-    "            output_form: workspace_final_files_output_form(),\n",
-    "        });\n",
-    "        match &run.disposition {\n",
-    "            cli_run::CompileDisposition::NotExecuted { earlier_phase, cause } => {\n",
-    "                eprintln!(\"gunbc compile: {}: {}\", earlier_phase, cause);\n",
-    "                cli_run::pre_entry_phase::print_invocation_receipt();\n",
-    "                end_process_without_teardown(1);\n",
-    "            }\n",
-    "            cli_run::CompileDisposition::Refused { phase, cause } => {\n",
-    "                eprintln!(\"resolved {} sources ({})\", run.closure_modules, run.subject.scope_receipt().render());\n",
-    "                eprintln!(\"gunbc compile: refused at {}: {}\", phase, cause);\n",
-    "                for emission in &run.emissions { render_diagnostics(&emission.result); }\n",
-    "                cli_run::pre_entry_phase::print_invocation_receipt();\n",
-    "                end_process_without_teardown(1);\n",
-    "            }\n",
-    "            cli_run::CompileDisposition::Completed { emitted_count } => {\n",
-    "                eprintln!(\"resolved {} sources ({})\", run.closure_modules, run.subject.scope_receipt().render());\n",
-    "                let multi_target = run.emissions.len() > 1;\n",
-    "                let mut total_diagnostics = 0usize;\n",
-    "                for emission in &run.emissions {\n",
+    "        cli_run::CompileDisposition::Refused { phase, cause } => {\n",
+    "            eprintln!(\"gunbc compile: refused at {}: {}\", phase, cause);\n",
+    "            for emission in &run.emissions { render_diagnostics(&emission.result); }\n",
+    "            1\n",
+    "        }\n",
+    "        cli_run::CompileDisposition::Completed { emitted_count } => {\n",
+    "            let multi_target = run.emissions.len() > 1;\n",
+    "            let mut total_diagnostics = 0usize;\n",
+    "            for emission in &run.emissions {\n",
+    "                if let Some(output_dir) = &output_dir {\n",
     "                    let target_dir = if multi_target { format!(\"{}/{}\", output_dir, emission.target_name) } else { output_dir.clone() };\n",
     "                    if let Err(refusal) = write_output_files(&target_dir, &emission.result) { refusal.verdict().apply(); }\n",
-    "                    if multi_target { eprintln!(\"compiled[{}]: {} files emitted, {} diagnostics\", emission.target_name, emission.result.files.len(), emission.result.diagnostics.len()); }\n",
-    "                    render_diagnostics(&emission.result);\n",
-    "                    total_diagnostics += emission.result.diagnostics.len();\n",
     "                }\n",
-    "                eprintln!(\"compiled: {} files emitted, {} diagnostics\", emitted_count, total_diagnostics);\n",
-    "                cli_run::pre_entry_phase::print_invocation_receipt();\n",
-    "                end_process_without_teardown(0);\n",
+    "                if multi_target { eprintln!(\"compiled[{}]: {} files emitted, {} diagnostics\", emission.target_name, emission.result.files.len(), emission.result.diagnostics.len()); }\n",
+    "                render_diagnostics(&emission.result);\n",
+    "                total_diagnostics += emission.result.diagnostics.len();\n",
     "            }\n",
+    "            eprintln!(\"compiled: {} files emitted, {} diagnostics\", emitted_count, total_diagnostics);\n",
+    "            if output_dir.is_none() {\n",
+    "                eprintln!(\"gunbc compile: checked here; no --output-dir was named, so nothing was written\");\n",
+    "            }\n",
+    "            0\n",
     "        }\n",
-    "    }\n")
+    "    };\n",
+    "    Verdict { status, message: None }.apply()\n",
+    "}\n",
+    "\n")
 }
 
 fn emit_candidate_cli_host(crate_name: String) -> String {
@@ -19082,11 +19106,7 @@ fn emit_retained_host_main_mod_uses(crate_name: String, pipeline_module: String)
     "}", ";\n",
     "use ", crate_name, "::cli_run;\n",
     "use ", crate_name, "::cli_run::stage0_command;\n",
-    "\nmod gunbc_cli_dispatch_host_generated;\n",
-    "use gunbc_cli_dispatch_host_generated::{\n",
-    "    end_process_without_teardown, parse_dependency_pool_index, parse_render_targets,\n",
-    "    workspace_final_files_output_form, write_output_files, DependencyPoolIndex,\n",
-    "};\n")
+    "\nmod gunbc_cli_dispatch_host_generated;\n")
 }
 
 fn emit_direct_ingest_driver_main_rs(crate_name: String, pipeline_module: String) -> v1.std.core.TextFile {
@@ -19932,7 +19952,7 @@ fn emit_native_cli_driver_main_rs(crate_name: String, pipeline_module: String, b
       "        \}", "\n",
       "        ProcessExit::ExitFailure \{ code, reason \} => \{", "\n",
       "            eprintln!(\"REFUSED: \{reason\}\");", "\n",
-      "            std::process::exit(if *code as u8 == 0 { 1 } else { *code as i32 });", "\n",
+      "            std::process::exit(", crate_name, "::std_process::failure_exit_status(*code) as i32);", "\n",
       "        \}", "\n",
       "    \}", "\n"))
 }
@@ -21307,7 +21327,7 @@ fn emit_source_root_eval_driver_main_rs(crate_name: String, pipeline_module: Str
       "    let plan = native_driver_parse(Rc::new(argv.into()));", "\n",
       "    if let ProcessExit::ExitFailure \{ code, reason \} = &*native_driver_plan_exit(plan.clone()) \{", "\n",
       "        eprintln!(\"\{reason\}\");", "\n",
-      "        std::process::exit(*code as i32);", "\n",
+      "        std::process::exit(", crate_name, "::std_process::failure_exit_status(*code) as i32);", "\n",
       "    \}", "\n",
       "    let source_roots: Vec<String> = native_driver_plan_source_roots(plan.clone()).iter().cloned().collect();", "\n",
       "    match &*plan \{", "\n",
@@ -21455,20 +21475,12 @@ fn cli_option_rust_type(opt: gunbc.cli_dispatch_surface.CliOptionRow) -> String 
   }
 }
 
-fn bootstrap_dag_operation_launcher(origin: gunbc.cli_dispatch_surface.CliBootstrapSourceOrigin) -> String {
-  match origin {
-    gunbc.cli_dispatch_surface.CallerWorktreeSources {} => "run_bootstrap_dag_operation"
-    gunbc.cli_dispatch_surface.RunningBinarySources {} => "run_bootstrap_dag_operation_from_running_binary"
-  }
-}
-
 fn cli_dispatch_runtime_module() -> String {
   "cli_run"
 }
 
 fn emit_bootstrap_dag_operation_match_arm(sub: gunbc.cli_dispatch_surface.CliSubcommandRow, binding: gunbc.cli_dispatch_surface.CliBootstrapDagOperationBinding, crate_name: String) -> DispatchArmFacts {
   let operation = gunbc.cli_dispatch_surface.admitted_bootstrap_operation_declaration(identity: binding.operation)
-  let launcher = bootstrap_dag_operation_launcher(origin: binding.source_origin)
   let fields = gunbc.cli_dispatch_surface.modeled_subcommand_bound_fields(sub: sub)
   let binds = fields |> join(separator: ", ")
   let roots = binding.source_roots |> map(root => concat("\"", root, "\".to_string()")) |> join(separator: ", ")
@@ -21484,7 +21496,7 @@ fn emit_bootstrap_dag_operation_match_arm(sub: gunbc.cli_dispatch_surface.CliSub
     } else { DispatchArmFacts {
       text: concat(
         "(Commands::", sub.variant, " { .. }, true) => { eprintln!(\"REFUSED: --dry-run cannot execute a bootstrap successor operation\"); std::process::exit(2); },\n",
-        "        (Commands::", sub.variant, " { ", binds, " }, false) => crate::", runtime_module, "::", launcher, "(\n",
+        "        (Commands::", sub.variant, " { ", binds, " }, false) => crate::", runtime_module, "::run_bootstrap_dag_operation(\n",
         "            &[", roots, "],\n",
         "            &crate::", runtime_module, "::bootstrap_declaration_entry(\"", operation.module_path, "\"),\n",
         "            \"", operation.module_path, "\",\n",

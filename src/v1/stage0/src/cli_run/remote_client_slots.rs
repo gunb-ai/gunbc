@@ -287,74 +287,11 @@ pub(crate) fn bootstrap_invocation_receipt_path(receipt_root: &str) -> Result<Pa
     Ok(Path::new(receipt_root).join(format!("receipt-{}-{sequence}", std::process::id())))
 }
 
-/// Where a `.dag`-backed CLI verb's program is resolved from: the realization of
-/// `gunbc.cli_dispatch_surface::CliBootstrapSourceOrigin`.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum BootstrapSourceOrigin {
-    CallerWorktree,
-    RunningBinary,
-}
-
-/// Table/data-driven specification for a `.dag`-backed CLI verb (`build`, `converge`, or
-/// default remote execution).
-pub struct DagVerbSpec<'a> {
-    pub origin: BootstrapSourceOrigin,
-    pub source_roots: &'a [String],
-    pub entry_path: &'a str,
-    pub declaration_module: &'a str,
-    pub declaration_name: &'a str,
-    pub public_operands: Vec<(String, String)>,
-    pub receipt_parameter: &'a str,
-    pub receipt_root: &'a str,
-}
-
 const REMOTE_BUILD_CLIENT_MODULE: &str = "gunbc.compute.remote_build_client";
 const REMOTE_BUILD_CLIENT_ENTRY_DECL: &str = "remote_build_operator_cli_entry";
 const REMOTE_BUILD_RECEIPT_ROOT: &str = ".gunbc-remote-receipts";
 const REMOTE_BUILD_IDENTITY_ENV: &str = "GUNBC_REMOTE_BUILD_IDENTITY_FILE";
 const REMOTE_BUILD_IDENTITY_HOME_REL: &str = ".ssh/gunbc-remote-build";
-
-pub fn run_bootstrap_dag_operation(
-    source_roots: &[String],
-    entry_path: &str,
-    declaration_module: &str,
-    declaration_name: &str,
-    public_operands: Vec<(String, String)>,
-    receipt_parameter: &str,
-    receipt_root: &str,
-) -> ! {
-    execute_dag_verb(DagVerbSpec {
-        origin: BootstrapSourceOrigin::CallerWorktree,
-        source_roots,
-        entry_path,
-        declaration_module,
-        declaration_name,
-        public_operands,
-        receipt_parameter,
-        receipt_root,
-    })
-}
-
-pub fn run_bootstrap_dag_operation_from_running_binary(
-    source_roots: &[String],
-    entry_path: &str,
-    declaration_module: &str,
-    declaration_name: &str,
-    public_operands: Vec<(String, String)>,
-    receipt_parameter: &str,
-    receipt_root: &str,
-) -> ! {
-    execute_dag_verb(DagVerbSpec {
-        origin: BootstrapSourceOrigin::RunningBinary,
-        source_roots,
-        entry_path,
-        declaration_module,
-        declaration_name,
-        public_operands,
-        receipt_parameter,
-        receipt_root,
-    })
-}
 
 fn exit_without_teardown(status: i32) -> ! {
     use std::io::Write;
@@ -363,32 +300,27 @@ fn exit_without_teardown(status: i32) -> ! {
     unsafe { libc::_exit(status) }
 }
 
-pub fn execute_dag_verb(mut spec: DagVerbSpec<'_>) -> ! {
+/// Build and converge resolve their modeled declaration in the caller's worktree.
+pub fn run_bootstrap_dag_operation(
+    source_roots: &[String],
+    entry_path: &str,
+    declaration_module: &str,
+    declaration_name: &str,
+    mut public_operands: Vec<(String, String)>,
+    receipt_parameter: &str,
+    receipt_root: &str,
+) -> ! {
     let Some(seed_identity) = super::SEED_BUILD_IDENTITY.get().copied() else {
         eprintln!(
             "REFUSED: no seed build identity was bound before dispatch, so a bootstrap receipt could not name the seed that ran it"
         );
         std::process::exit(2);
     };
-    if spec.source_roots.is_empty()
-        || spec.entry_path.is_empty()
-        || spec.declaration_module.is_empty()
-    {
+    if source_roots.is_empty() || entry_path.is_empty() || declaration_module.is_empty() {
         eprintln!("REFUSED: known bootstrap operation has an incomplete modeled binding");
         std::process::exit(2);
     }
-    let _remote_client_slots = if spec.declaration_module == REMOTE_BUILD_CLIENT_MODULE {
-        match admit_remote_client("gunbc remote") {
-            Ok(slots) => slots,
-            Err(why) => {
-                eprintln!("gunbc remote: REFUSED: {why}");
-                std::process::exit(2);
-            }
-        }
-    } else {
-        None
-    };
-    let receipt_path = match bootstrap_invocation_receipt_path(spec.receipt_root) {
+    let receipt_path = match bootstrap_invocation_receipt_path(receipt_root) {
         Ok(path) => path,
         Err(error) => {
             eprintln!("REFUSED: {error}");
@@ -396,63 +328,27 @@ pub fn execute_dag_verb(mut spec: DagVerbSpec<'_>) -> ! {
         }
     };
     let receipt_path = receipt_path.to_string_lossy().into_owned();
-    spec.public_operands
-        .push((spec.receipt_parameter.to_string(), receipt_path.clone()));
-    let qualified_declaration = format!("{}.{}", spec.declaration_module, spec.declaration_name);
+    public_operands.push((receipt_parameter.to_string(), receipt_path.clone()));
+    let qualified_declaration = format!("{declaration_module}.{declaration_name}");
     let store = match super::resolved_program_store_beside_running_binary() {
         Ok(store) => store,
         Err(cause) => {
-            eprintln!(
-                "REFUSED: bootstrap operation at `{}`: {cause}",
-                spec.entry_path
-            );
+            eprintln!("REFUSED: bootstrap operation at `{entry_path}`: {cause}");
             std::process::exit(cause.exit_status());
         }
     };
-    let loaded = match spec.origin {
-        BootstrapSourceOrigin::CallerWorktree => {
-            if let Err(cause) = super::bind_process_workspace_root(spec.source_roots) {
-                eprintln!(
-                    "REFUSED: bootstrap operation at `{}`: {cause}",
-                    spec.entry_path
-                );
-                std::process::exit(2);
-            }
-            super::load_entry_for_functions(
-                &super::EntrySession::per_entry(spec.source_roots),
-                super::ProgramEntry::Path(spec.entry_path),
-                std::slice::from_ref(&qualified_declaration),
-                crate::v1_interpreter::ExecutionMode::Wet,
-                store.as_deref(),
-                None,
-            )
-        }
-        BootstrapSourceOrigin::RunningBinary => {
-            let (repo, slice) = match super::running_binary_source_slice(
-                seed_identity,
-                spec.source_roots,
-            ) {
-                Ok(found) => found,
-                Err(cause) => {
-                    eprintln!(
-                            "REFUSED: bootstrap operation `{qualified_declaration}` runs from the running \
-                             binary's sources and could not read them: {cause}. Nothing was resolved or \
-                             sent"
-                        );
-                    std::process::exit(2);
-                }
-            };
-            super::load_entry_from_binary_slice(
-                &repo,
-                &slice,
-                spec.source_roots,
-                spec.entry_path,
-                std::slice::from_ref(&qualified_declaration),
-                crate::v1_interpreter::ExecutionMode::Wet,
-                store.as_deref(),
-            )
-        }
-    };
+    if let Err(cause) = super::bind_process_workspace_root(source_roots) {
+        eprintln!("REFUSED: bootstrap operation at `{entry_path}`: {cause}");
+        std::process::exit(2);
+    }
+    let loaded = super::load_entry_for_functions(
+        &super::EntrySession::per_entry(source_roots),
+        super::ProgramEntry::Path(entry_path),
+        std::slice::from_ref(&qualified_declaration),
+        crate::v1_interpreter::ExecutionMode::Wet,
+        store.as_deref(),
+        None,
+    );
     let (graph, ctx) = match loaded {
         Ok((graph, ctx, _subject)) => (graph, ctx),
         Err(cause) => {
@@ -462,26 +358,18 @@ pub fn execute_dag_verb(mut spec: DagVerbSpec<'_>) -> ! {
                     "refused"
                 }
             };
-            eprintln!(
-                "REFUSED: bootstrap operation {what} at `{}`: {cause}",
-                spec.entry_path
-            );
+            eprintln!("REFUSED: bootstrap operation {what} at `{entry_path}`: {cause}");
             std::process::exit(cause.exit_status());
         }
     };
-    let terminal = match super::run_named_function(
-        &ctx,
-        &qualified_declaration,
-        &spec.public_operands,
-    ) {
+    let terminal = match super::run_named_function(&ctx, &qualified_declaration, &public_operands) {
         Ok(value) => super::classify_exit(&value, &ctx),
         Err(super::NamedFunctionRefusal::FunctionAbsent) => {
             std::mem::forget(ctx);
             std::mem::forget(graph);
             eprintln!(
                 "REFUSED: bound bootstrap declaration `{qualified_declaration}` \
-                 is absent from `{}`",
-                spec.entry_path
+                 is absent from `{entry_path}`"
             );
             exit_without_teardown(1);
         }
@@ -519,22 +407,18 @@ pub fn execute_dag_verb(mut spec: DagVerbSpec<'_>) -> ! {
     match terminal {
         super::ExitClass::Success => {
             eprintln!(
-                "BOOTSTRAP-RECEIPT seed={seed_identity} entry={} \
-                 declaration={}.{} \
-                 class=BootstrapSuccessorOperation terminal=ExitSuccess",
-                spec.entry_path, spec.declaration_module, spec.declaration_name
+                "BOOTSTRAP-RECEIPT seed={seed_identity} entry={entry_path} \
+                 declaration={qualified_declaration} \
+                 class=BootstrapSuccessorOperation terminal=ExitSuccess"
             );
             exit_without_teardown(0);
         }
         super::ExitClass::Failure { code, reason } => {
-            let status = if code == 0 { 1 } else { code };
+            let status = crate::std_process::failure_exit_status(code.into()) as i32;
             eprintln!(
-                "BOOTSTRAP-RECEIPT seed={seed_identity} entry={} \
-                 declaration={}.{} \
+                "BOOTSTRAP-RECEIPT seed={seed_identity} entry={entry_path} \
+                 declaration={qualified_declaration} \
                  class=BootstrapSuccessorOperation terminal=ExitFailure({status}){}",
-                spec.entry_path,
-                spec.declaration_module,
-                spec.declaration_name,
                 reason
                     .map(|text| format!(" reason={text}"))
                     .unwrap_or_default()
@@ -543,9 +427,8 @@ pub fn execute_dag_verb(mut spec: DagVerbSpec<'_>) -> ! {
         }
         super::ExitClass::NotProcessExit { type_name } => {
             eprintln!(
-                "REFUSED: bootstrap declaration `{}.{}` \
-                 returned `{type_name}`, not ProcessExit",
-                spec.declaration_module, spec.declaration_name
+                "REFUSED: bootstrap declaration `{qualified_declaration}` \
+                 returned `{type_name}`, not ProcessExit"
             );
             exit_without_teardown(2);
         }
@@ -840,7 +723,7 @@ fn send_remote_operand(
             if let Some(text) = reason.filter(|text| !text.is_empty()) {
                 eprintln!("{text}");
             }
-            Ok(if code == 0 { 1 } else { code })
+            Ok(crate::std_process::failure_exit_status(code.into()) as i32)
         }
         super::ExitClass::NotProcessExit { type_name } => {
             Err(RemoteClientUnavailable::ClientNotProcessExit { type_name })
