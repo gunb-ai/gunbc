@@ -2455,8 +2455,7 @@ fn quote_detail(text: &str) -> String {
 ///
 /// The subject is narrowed to the modules the patterns can reach BEFORE discovery, so a batch of exact
 /// labels reads those modules rather than the corpus; the corpus roots arrive from the caller's
-/// `admitted_source_roots` (the witness-layer roots when no option was given) and are the floor's own
-/// authority for them.
+/// `admitted_source_roots` (the witness-layer roots when no option was given).
 fn claim_selection_scopes(patterns: &[TargetPattern]) -> Vec<cli_run::ClaimSelectionScope> {
     patterns
         .iter()
@@ -2478,7 +2477,7 @@ fn claim_selection_scopes(patterns: &[TargetPattern]) -> Vec<cli_run::ClaimSelec
 }
 
 /// ONE HELD CLAIM'S EVAL-STEP STANDING, AS THE REQUIRED FLOOR JUDGES IT. `gunbc.target_invocation`
-/// `ClaimRouteEvalStepStanding`, mirrored: the floor's answer reduced to whether it blocks, beside the budget
+/// `ClaimRouteEvalStepStanding`, mirrored: the policy's answer reduced to whether it blocks, beside the budget
 /// it was judged against, or no answer at all. The route decides none of it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum ClaimEvalStepStanding {
@@ -2505,14 +2504,12 @@ fn claim_eval_step_standing_fields(standing: &ClaimEvalStepStanding) -> String {
     }
 }
 
-/// The floor authority the standing is evaluated from, in the corpus this run reads -- the workspace's own
-/// tree, as the floor's discovery authority is (`FLOOR_DISCOVERY_PRODUCER_ENTRY`).
-const REQUIRED_FLOOR_STANDING_ENTRY: &str = "src/v2/workflow/required_floor.dag";
+const CLAIM_BUDGET_ENTRY: &str = "src/v2/workflow/claim_step_budget.dag";
 const STANDING_DECISION: &str = "claim_eval_step_decision";
 const CENSUS_DECISION: &str = "claim_census_step_decision";
-const REQUIRED_FLOOR_STANDING_FUNCTIONS: [&str; 2] = [STANDING_DECISION, CENSUS_DECISION];
+const CLAIM_BUDGET_FUNCTIONS: [&str; 2] = [STANDING_DECISION, CENSUS_DECISION];
 
-/// Share only the prepared floor program. Each held member is judged against
+/// Share only the prepared budget program. Each held member is judged against
 /// its own measured steps and the current bytes of any census subject.
 fn claim_eval_step_standings(
     acquisition: &cli_run::DemandAcquisition,
@@ -2525,18 +2522,18 @@ fn claim_eval_step_standings(
     if !members.iter().any(held) {
         return vec![None; members.len()];
     }
-    let entry = cli_run::process_workspace_root().join(REQUIRED_FLOOR_STANDING_ENTRY);
+    let entry = cli_run::process_workspace_root().join(CLAIM_BUDGET_ENTRY);
     let (_, ctx, _) = match cli_run::load_entry_for_functions(
         &cli_run::EntrySession::shared(acquisition),
         cli_run::ProgramEntry::Path(&entry.to_string_lossy()),
-        &REQUIRED_FLOOR_STANDING_FUNCTIONS,
+        &CLAIM_BUDGET_FUNCTIONS,
         crate::v1_interpreter::ExecutionMode::Hermetic,
         store,
         None,
     ) {
         Ok(loaded) => loaded,
         Err(refusal) => {
-            eprintln!("claim route: eval-step standing unjudged: {REQUIRED_FLOOR_STANDING_ENTRY} did not load: {refusal}");
+            eprintln!("claim route: eval-step standing unjudged: {CLAIM_BUDGET_ENTRY} did not load: {refusal}");
             return members
                 .iter()
                 .map(|m| held(m).then_some(ClaimEvalStepStanding::Unjudged))
@@ -2571,8 +2568,12 @@ fn claim_eval_step_standing_of(
 ) -> Result<ClaimEvalStepStanding, String> {
     use crate::v1_interpreter::{evaluate_entry, str_value, Value};
     let call = |function: &str, args: &[(Option<String>, Value)]| {
-        evaluate_entry(ctx, &format!("v2.workflow.required_floor.{function}"), args)
-            .map_err(|e| format!("{function}: {e}"))
+        evaluate_entry(
+            ctx,
+            &format!("v2.workflow.claim_step_budget.{function}"),
+            args,
+        )
+        .map_err(|e| format!("{function}: {e}"))
     };
     let named = |name: &str, value: Value| (Some(name.to_string()), value);
     let observed = i64::try_from(eval_steps)
@@ -2623,7 +2624,7 @@ fn claim_eval_step_standing_of(
                     })
                 }
                 _ => Err(format!(
-                    "invalid floor decision: {}",
+                    "invalid budget decision: {}",
                     ctx.format_value(&decision)
                 )),
             }
@@ -2633,13 +2634,13 @@ fn claim_eval_step_standing_of(
             fields,
             ..
         } if ctx.sym_eq(*variant_name, "ClaimEvalStepUnjudged") => Err(format!(
-            "the floor refused the corpus-census allowance: {}",
+            "the budget policy refused the corpus-census allowance: {}",
             ctx.field(fields, "reason")
                 .map(|r| ctx.format_value(r))
                 .unwrap_or_default()
         )),
         _ => Err(format!(
-            "unexpected floor decision: {}",
+            "unexpected budget decision: {}",
             ctx.format_value(&decision)
         )),
     }
@@ -2867,7 +2868,7 @@ pub struct TestInvocationOptions {
     pub fixture_store: Option<String>,
     /// Corpus the batch's labels are looked up in, replacing the default witness-layer roots.
     pub source_roots: Vec<String>,
-    /// `--eval-step-standing`: judge each held claim's eval steps by the required floor's step standing
+    /// `--eval-step-standing`: judge each held claim's eval steps by the explicit step budget
     /// for its identity and print it on the claim's line (`claim_eval_step_standings`).
     pub eval_step_standing: bool,
     /// The global `--dry-run`, handed over by the verb kernel the way `run` and `stage0` hand it over.
@@ -4226,7 +4227,7 @@ mod claim_route_result_contract_tests {
     }
 
     #[test]
-    fn standing_reuses_the_floor_program_and_rejudges_each_measurement() {
+    fn standing_reuses_the_budget_program_and_rejudges_each_measurement() {
         let root = cli_run::workspace_root();
         std::env::set_current_dir(&root).expect("enter workspace");
         let store = root
@@ -4260,13 +4261,13 @@ mod claim_route_result_contract_tests {
             .program_scope(
                 &store,
                 &root,
-                &root.join(REQUIRED_FLOOR_STANDING_ENTRY).to_string_lossy(),
-                &REQUIRED_FLOOR_STANDING_FUNCTIONS.map(str::to_owned),
+                &root.join(CLAIM_BUDGET_ENTRY).to_string_lossy(),
+                &CLAIM_BUDGET_FUNCTIONS.map(str::to_owned),
             )
             .unwrap();
         let key = match cli_run::resolved_program_store::lookup(&store, &root, &scope) {
             cli_run::resolved_program_store::Lookup::Hit { key, .. } => key,
-            _ => panic!("the second selection must be able to reuse the floor"),
+            _ => panic!("the second selection must be able to reuse the budget program"),
         };
         assert_eq!(judge(*budget_steps as u64), first);
         assert_eq!(

@@ -1879,6 +1879,7 @@ fn remote_test_request_of(selection: gunbc.compute.test_selection.TestSelection)
 }
 
 type RemoteTestClaim {
+  measurement: gunbc.target_invocation.ClaimMeasurement?
   entry: String
   label: String
   verdict: gunbc.target_invocation.ClaimRouteVerdict
@@ -1966,7 +1967,7 @@ fn remote_test_claim_fold_step(step: RemoteTestClaimFoldStep, entry: String, c: 
         std.optional.Absent => remote_test_claim_dropped(step: step, drop: RemoteTestClaimDrop { position: step.seen + 1, label: label, cause: DropUnknownVerdictWord { word: word } })
         std.optional.Present { value: verdict } => match gunbc.compute.remote_build_wire.remote_build_claim_standing_of(claim: c) {
           gunbc.compute.remote_build_wire.RemoteBuildClaimStandingMalformed => remote_test_claim_dropped(step: step, drop: RemoteTestClaimDrop { position: step.seen + 1, label: label, cause: DropStandingMalformed })
-          gunbc.compute.remote_build_wire.RemoteBuildClaimStandingOf { standing } => RemoteTestClaimFoldStep { seen: step.seen + 1, kept: concat(step.kept, [RemoteTestClaim { entry: entry, label: label, verdict: verdict, eval_step_standing: standing }]), answered: concat(step.answered, [label]), drop: step.drop }
+          gunbc.compute.remote_build_wire.RemoteBuildClaimStandingOf { standing } => RemoteTestClaimFoldStep { seen: step.seen + 1, kept: concat(step.kept, [RemoteTestClaim { measurement: gunbc.compute.remote_build_wire.remote_build_claim_measurement(claim: c), entry: entry, label: label, verdict: verdict, eval_step_standing: standing }]), answered: concat(step.answered, [label]), drop: step.drop }
         }
       }
     }
@@ -2310,7 +2311,7 @@ fn remote_test_claim_json(c: RemoteTestClaim) -> extdeps.languages.json.emit.Jso
       extdeps.languages.json.emit.json_kv(key: "label", value: extdeps.languages.json.emit.json_string(s: c.label)),
       extdeps.languages.json.emit.json_kv(key: "verdict", value: extdeps.languages.json.emit.json_string(s: gunbc.target_invocation.claim_route_verdict_word(verdict: c.verdict))),
     ],
-    gunbc.compute.remote_build_wire.remote_build_claim_standing_members(standing: c.eval_step_standing),
+    gunbc.compute.remote_build_wire.remote_build_claim_reading_members(standing: c.eval_step_standing, measurement: c.measurement),
   ))
 }
 
