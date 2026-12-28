@@ -112,7 +112,9 @@ fn lease(ctx: Context, item: gunbc.roadmap.piece_snapshot.Item) -> Decision {
   else {
     let token = join([ctx.snapshot.head, item.piece.identity as String, to_string(value: ctx.now)], "-")
     let body = extdeps.languages.json.emit.json_object(members: [gunbc.roadmap.piece_history.string_member(key: "token", value: token), gunbc.roadmap.piece_history.string_member(key: "main", value: ctx.snapshot.main), gunbc.roadmap.piece_history.integer_member(key: "expires", n: ctx.now + 3600000)])
-    Append { events: [mark(ctx: ctx, item: item, action: "piece_judging", body: body, parent: prior(item: item))], token: token }
+    let abandoned = filter(ctx.snapshot.items, other => other.piece.id != item.piece.id && other.history.state == "judging")
+    let back = map(abandoned, other => mark(ctx: ctx, item: other, action: "piece_finished", body: other.history.finish, parent: prior(item: other)))
+    Append { events: concat(back, [mark(ctx: ctx, item: item, action: "piece_judging", body: body, parent: prior(item: item))]), token: token }
   }
 }
 

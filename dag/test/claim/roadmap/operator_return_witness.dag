@@ -83,11 +83,15 @@ fn naming(item: gunbc.roadmap.piece_snapshot.Item, merged: Int) -> gunbc.roadmap
   gunbc.roadmap.piece_snapshot.Pull { number: 18001, head: test.claim.roadmap.piece_latest_delivery_witness.head_old(), body: concat("Finishes: ", item.piece.id as String), url: test.claim.roadmap.piece_latest_delivery_witness.thread_old(), merged: merged, at: test.claim.roadmap.piece_latest_delivery_witness.at_early(), commit: test.claim.roadmap.piece_latest_delivery_witness.sha_old(), exempt: "" }
 }
 
-fn heads(items: std.types.List<gunbc.roadmap.piece_snapshot.Item>, more: std.types.List<gunbc.roadmap.piece_snapshot.Pull> = []) -> std.types.List<String> {
-  let ctx = gunbc.roadmap.piece_recorder.Context {
+fn context(items: std.types.List<gunbc.roadmap.piece_snapshot.Item>, more: std.types.List<gunbc.roadmap.piece_snapshot.Pull>) -> gunbc.roadmap.piece_recorder.Context {
+  gunbc.roadmap.piece_recorder.Context {
     layout: gunbc.roadmap.roadmap_event_carrier.roadmap_event_carrier_layout_for_instance(instance: test.claim.fabric.fabric_storage_fixture.fabric_fixture_instance(root: "/nonexistent")),
     snapshot: gunbc.roadmap.piece_snapshot.Snapshot { main: test.claim.roadmap.piece_latest_delivery_witness.sha_new(), head: test.claim.roadmap.piece_latest_delivery_witness.sha_old(), items: items, pulls: concat(more, map(items, i => naming(item: i, merged: 70))) },
     request: extdeps.languages.json.emit.JsonNull, principal: "acceptor", now: 0, at: "2026-12-28T09:02:00Z", day: "2026-12-28" as std.types.NonEmptyStr, probe_store: "" }
+}
+
+fn heads(items: std.types.List<gunbc.roadmap.piece_snapshot.Item>, more: std.types.List<gunbc.roadmap.piece_snapshot.Pull> = []) -> std.types.List<String> {
+  let ctx = context(items: items, more: more)
   map(filter(items, i => gunbc.roadmap.piece_recorder.queue_head(ctx: ctx, item: i)), i => i.piece.id as String)
 }
 
@@ -125,4 +129,19 @@ test fn work_that_cannot_be_judged_yet_never_holds_the_queue() -> Bool {
 test fn a_judgement_in_progress_keeps_its_place() -> Bool {
   let returned_now = queued_piece(id: "returned", needs: [], state: "finished", verdict: "", sequence: 1)
   heads(items: [returned_now, queued_piece(id: "running", needs: [], state: "judging", verdict: "", sequence: 2)]) == ["running"]
+}
+
+test fn a_new_judgement_ends_the_one_it_overtook() -> Bool {
+  let overtaken = queued_piece(id: "overtaken", needs: [], state: "judging", verdict: "reject", sequence: 1)
+  let next = queued_piece(id: "next", needs: [], state: "finished", verdict: "", sequence: 2)
+  match gunbc.roadmap.piece_recorder.lease(ctx: context(items: [overtaken, next], more: [naming(item: overtaken, merged: 0)]), item: next) {
+    gunbc.roadmap.piece_recorder.Refuse { reason: _ } => false
+    gunbc.roadmap.piece_recorder.Append { events: written, token: _ } => count(written) == 2 && match written.first() {
+      Absent => false
+      Present { value: e } => {
+        let h = gunbc.roadmap.piece_history.step(h: overtaken.history, kind: e.event.kind)
+        h.state == "finished" && h.verdict == "reject" && gunbc.roadmap.piece_history.number(doc: h.finish, key: "sequence") == 1
+      }
+    }
+  }
 }
