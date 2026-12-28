@@ -1140,6 +1140,16 @@ fn credstore_copy_legs_of(legs: std.types.List<gunbc.live_deploy.apply_legs.Depl
   })
 }
 
+fn credstore_copy_leg_carries(leg: gunbc.live_deploy.apply_legs.DeployApplyLeg, credential: gunbc.roadmap.dispatch_worker_unit_confinement.DispatchWorkerCredential) -> Bool {
+  match leg {
+    gunbc.live_deploy.apply_legs.ApplyLegCredstoreCopy { step: _, source, dest, file_name } =>
+      (source as String) == (credential.custody_source as String)
+        && (dest as String) == (credential.credstore_path as String)
+        && (file_name as String) == (credential.identifier as String)
+    _ => false
+  }
+}
+
 test fn the_dedicated_worker_installs_exactly_the_credstore_files_its_unit_loads() -> Bool {
   let dedicated = test.claim.roadmap.dedicated_worker_probe.dedicated_worker_probe_instance()
   let legs = gunbc.live_deploy.apply_legs.credstore_copy_legs(instance: dedicated)
@@ -1149,6 +1159,7 @@ test fn the_dedicated_worker_installs_exactly_the_credstore_files_its_unit_loads
   let loads = filter(words, w => starts_with(s: w, prefix: "LoadCredential="))
   count(creds) != 0
     && count(copies) == count(creds) && count(loads) == count(creds)
+    && all(creds, c => count(filter(copies, l => credstore_copy_leg_carries(leg: l, credential: c))) == 1)
     && leg_index(legs: legs, step: "worker-credstore-dir") >= 0
     && leg_index(legs: legs, step: "worker-credstore-dir") < leg_index(legs: legs, step: "worker-credstore-copy")
     && all(copies, l => match l {
