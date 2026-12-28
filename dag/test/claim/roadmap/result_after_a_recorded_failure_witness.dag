@@ -207,6 +207,10 @@ fn rr_look_is_dropped(envelopes: std.types.List<gunbc.roadmap.roadmap_event_log.
   test.claim.roadmap.result_after_a_recorded_failure_witness.rr_history_is_readable(envelopes: envelopes) && !gunbc.roadmap.roadmap_result_returned.result_return_failed_look_still_worth(envs: envelopes, identity: test.claim.roadmap.roadmap_result_returned_witness.rr_identity(), attempt_key: test.claim.roadmap.roadmap_result_returned_witness.rr_attempt, binding: test.claim.roadmap.roadmap_result_returned_witness.rr_bound(claim: claim))
 }
 
+fn rr_look_goes_on(envelopes: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>, claim: gunbc.roadmap.roadmap_event_log.RoadmapEventId) -> Bool {
+  gunbc.roadmap.roadmap_result_returned.result_return_failed_look_still_worth(envs: envelopes, identity: test.claim.roadmap.roadmap_result_returned_witness.rr_identity(), attempt_key: test.claim.roadmap.roadmap_result_returned_witness.rr_attempt, binding: test.claim.roadmap.roadmap_result_returned_witness.rr_bound(claim: claim))
+}
+
 test fn a_lone_failed_result_leaves_the_attempt_owed_and_its_publication_settles_it() -> Bool {
   let c1 = test.claim.roadmap.roadmap_result_returned_witness.rr_claim_by(identity: test.claim.roadmap.roadmap_result_returned_witness.rr_identity(), requester: test.claim.roadmap.roadmap_result_returned_witness.rr_alice(), parent: none, at: "t1")
   let failed = test.claim.roadmap.roadmap_result_returned_witness.rr_result(identity: test.claim.roadmap.roadmap_result_returned_witness.rr_identity(), attempt: test.claim.roadmap.roadmap_result_returned_witness.rr_attempt, claim: c1.id, outcome: test.claim.roadmap.roadmap_result_returned_witness.rr_failed(), parent: c1.id, at: "t2")
@@ -347,7 +351,7 @@ test fn a_released_claim_still_leaves_a_publication_after_a_failure_read_as_the_
   test.claim.roadmap.result_after_a_recorded_failure_witness.between_admits(prefix: [c, f, r], tip: r.id, claim: c.id) && test.claim.roadmap.result_after_a_recorded_failure_witness.between_reads(envs: [c, f, r, p], want: p.id, claim: c.id)
 }
 
-test fn a_forked_history_is_refused_by_the_requester_the_precheck_and_the_admission() -> Bool {
+test fn a_forked_history_is_refused_by_the_requester_the_precheck_and_the_admission_and_the_look_goes_on() -> Bool {
   let c = test.claim.roadmap.result_after_a_recorded_failure_witness.between_claim()
   let p = test.claim.roadmap.result_after_a_recorded_failure_witness.between_published(parent: c.id, claim: c.id)
   let note = test.claim.roadmap.result_after_a_recorded_failure_witness.between_note(parent: c.id)
@@ -355,15 +359,54 @@ test fn a_forked_history_is_refused_by_the_requester_the_precheck_and_the_admiss
   test.claim.roadmap.result_after_a_recorded_failure_witness.rr_requester_unobserved_at(envs: envs, claim: c.id, step: "history")
     && test.claim.roadmap.result_after_a_recorded_failure_witness.rr_precheck_failed_at(p: test.claim.roadmap.result_after_a_recorded_failure_witness.rr_precheck_of(envs: envs, claim: c.id), step: "history")
     && test.claim.roadmap.result_after_a_recorded_failure_witness.rr_unreadable_history_refuses_at(envs: envs, claim: c.id, outcome: test.claim.roadmap.roadmap_result_returned_witness.rr_published(), step: "history")
+    && test.claim.roadmap.result_after_a_recorded_failure_witness.rr_look_goes_on(envelopes: envs, claim: c.id)
 }
 
-test fn a_bound_claim_missing_from_the_history_is_refused_by_the_requester_the_precheck_and_the_admission() -> Bool {
+test fn a_result_under_another_claim_in_a_forked_history_is_refused_by_all_four_and_the_look_goes_on() -> Bool {
+  let first = test.claim.roadmap.result_after_a_recorded_failure_witness.between_claim()
+  let second = test.claim.roadmap.roadmap_result_returned_witness.rr_claim_by(identity: test.claim.roadmap.roadmap_result_returned_witness.rr_identity(), requester: test.claim.roadmap.roadmap_result_returned_witness.rr_alice(), parent: std.optional.Present { value: first.id }, at: "t2")
+  let other_result = test.claim.roadmap.roadmap_result_returned_witness.rr_result(identity: test.claim.roadmap.roadmap_result_returned_witness.rr_identity(), attempt: test.claim.roadmap.roadmap_result_returned_witness.rr_attempt, claim: second.id, outcome: test.claim.roadmap.roadmap_result_returned_witness.rr_published(), parent: second.id, at: "t3")
+  let sibling = test.claim.roadmap.result_after_a_recorded_failure_witness.between_note(parent: first.id)
+  let envs = [first, second, other_result, sibling]
+  test.claim.roadmap.result_after_a_recorded_failure_witness.rr_requester_unobserved_at(envs: envs, claim: first.id, step: "history")
+    && test.claim.roadmap.result_after_a_recorded_failure_witness.rr_precheck_failed_at(p: test.claim.roadmap.result_after_a_recorded_failure_witness.rr_precheck_of(envs: envs, claim: first.id), step: "history")
+    && test.claim.roadmap.result_after_a_recorded_failure_witness.rr_unreadable_history_refuses_at(envs: envs, claim: first.id, outcome: test.claim.roadmap.roadmap_result_returned_witness.rr_published(), step: "history")
+    && test.claim.roadmap.result_after_a_recorded_failure_witness.rr_look_goes_on(envelopes: envs, claim: first.id)
+}
+
+test fn a_bound_claim_missing_from_the_history_is_refused_by_the_requester_the_precheck_and_the_admission_and_the_look_goes_on() -> Bool {
   let c = test.claim.roadmap.result_after_a_recorded_failure_witness.between_claim()
   let note = test.claim.roadmap.roadmap_result_returned_witness.rr_ev(identity: test.claim.roadmap.roadmap_result_returned_witness.rr_identity(), kind: gunbc.roadmap.roadmap_event_log.Progress { note: "a note alone on the issue" as std.types.NonEmptyStr }, parent: std.optional.Absent, author: test.claim.roadmap.roadmap_result_returned_witness.rr_bob(), at: "t1")
   let envs = [note]
   test.claim.roadmap.result_after_a_recorded_failure_witness.rr_requester_unobserved_at(envs: envs, claim: c.id, step: "claim")
     && test.claim.roadmap.result_after_a_recorded_failure_witness.rr_precheck_failed_at(p: test.claim.roadmap.result_after_a_recorded_failure_witness.rr_precheck_of(envs: envs, claim: c.id), step: "claim")
     && test.claim.roadmap.result_after_a_recorded_failure_witness.rr_admission_refused_at(envs: envs, claim: c.id, outcome: test.claim.roadmap.roadmap_result_returned_witness.rr_published(), step: "result-claim")
+    && test.claim.roadmap.result_after_a_recorded_failure_witness.rr_look_goes_on(envelopes: envs, claim: c.id)
+}
+
+test fn a_publication_under_a_claim_that_was_never_read_is_refused_by_all_four_and_the_look_goes_on() -> Bool {
+  let first = test.claim.roadmap.result_after_a_recorded_failure_witness.between_claim()
+  let second = test.claim.roadmap.roadmap_result_returned_witness.rr_claim_by(identity: test.claim.roadmap.roadmap_result_returned_witness.rr_identity(), requester: test.claim.roadmap.roadmap_result_returned_witness.rr_alice(), parent: std.optional.Present { value: first.id }, at: "t2")
+  let unread_claim = "0000000000000000" as gunbc.roadmap.roadmap_event_log.RoadmapEventId
+  let orphan = test.claim.roadmap.roadmap_result_returned_witness.rr_result(identity: test.claim.roadmap.roadmap_result_returned_witness.rr_identity(), attempt: test.claim.roadmap.roadmap_result_returned_witness.rr_attempt, claim: unread_claim, outcome: test.claim.roadmap.roadmap_result_returned_witness.rr_published(), parent: second.id, at: "t3")
+  let envs = [first, second, orphan]
+  test.claim.roadmap.result_after_a_recorded_failure_witness.rr_requester_unobserved_at(envs: envs, claim: unread_claim, step: "claim")
+    && test.claim.roadmap.result_after_a_recorded_failure_witness.rr_precheck_failed_at(p: test.claim.roadmap.result_after_a_recorded_failure_witness.rr_precheck_of(envs: envs, claim: unread_claim), step: "claim")
+    && test.claim.roadmap.result_after_a_recorded_failure_witness.rr_admission_refused_at(envs: envs, claim: unread_claim, outcome: test.claim.roadmap.roadmap_result_returned_witness.rr_published(), step: "result-claim")
+    && test.claim.roadmap.result_after_a_recorded_failure_witness.rr_look_goes_on(envelopes: envs, claim: unread_claim)
+}
+
+test fn a_missing_claim_is_refused_before_an_off_issue_result_is_considered() -> Bool {
+  let first = test.claim.roadmap.result_after_a_recorded_failure_witness.between_claim()
+  let second = test.claim.roadmap.roadmap_result_returned_witness.rr_claim_by(identity: test.claim.roadmap.roadmap_result_returned_witness.rr_identity(), requester: test.claim.roadmap.roadmap_result_returned_witness.rr_alice(), parent: std.optional.Present { value: first.id }, at: "t2")
+  let elsewhere_claim = test.claim.roadmap.roadmap_result_returned_witness.rr_claim_by(identity: test.claim.roadmap.roadmap_result_returned_witness.rr_other_identity(), requester: test.claim.roadmap.roadmap_result_returned_witness.rr_alice(), parent: std.optional.Absent, at: "t1")
+  let elsewhere_result = test.claim.roadmap.roadmap_result_returned_witness.rr_result(identity: test.claim.roadmap.roadmap_result_returned_witness.rr_other_identity(), attempt: test.claim.roadmap.roadmap_result_returned_witness.rr_attempt, claim: elsewhere_claim.id, outcome: test.claim.roadmap.roadmap_result_returned_witness.rr_published(), parent: elsewhere_claim.id, at: "t2")
+  let unread_claim = "1111111111111111" as gunbc.roadmap.roadmap_event_log.RoadmapEventId
+  let envs = [first, second, elsewhere_claim, elsewhere_result]
+  test.claim.roadmap.result_after_a_recorded_failure_witness.rr_requester_unobserved_at(envs: envs, claim: unread_claim, step: "claim")
+    && test.claim.roadmap.result_after_a_recorded_failure_witness.rr_precheck_failed_at(p: test.claim.roadmap.result_after_a_recorded_failure_witness.rr_precheck_of(envs: envs, claim: unread_claim), step: "claim")
+    && test.claim.roadmap.result_after_a_recorded_failure_witness.rr_admission_refused_at(envs: envs, claim: unread_claim, outcome: test.claim.roadmap.roadmap_result_returned_witness.rr_published(), step: "result-claim")
+    && test.claim.roadmap.result_after_a_recorded_failure_witness.rr_look_goes_on(envelopes: envs, claim: unread_claim)
 }
 
 fn between_claim() -> gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope {

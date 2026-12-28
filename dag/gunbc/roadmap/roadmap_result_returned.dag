@@ -99,6 +99,7 @@ fn result_return_decision(binding: gunbc.roadmap.roadmap_event_log.RoadmapResult
     gunbc.roadmap.roadmap_event_log.AttemptAnswerOffIssue { by: _ } => gunbc.roadmap.roadmap_result_returned.result_return_guard(binding: binding, outcome: outcome, envelopes: envelopes)
     gunbc.roadmap.roadmap_event_log.AttemptAnswerOfOtherClaim { by: _ } => gunbc.roadmap.roadmap_result_returned.result_return_guard(binding: binding, outcome: outcome, envelopes: envelopes)
     gunbc.roadmap.roadmap_event_log.AttemptAnswerUnreadable { reason: _ } => gunbc.roadmap.roadmap_result_returned.result_return_guard(binding: binding, outcome: outcome, envelopes: envelopes)
+    gunbc.roadmap.roadmap_event_log.AttemptAnswerClaimMissing { claim: _ } => gunbc.roadmap.roadmap_result_returned.result_return_guard(binding: binding, outcome: outcome, envelopes: envelopes)
   }
 }
 
@@ -183,6 +184,7 @@ fn result_return_precheck(identity: gunbc.planning.piece.MintedIdentity, attempt
         gunbc.roadmap.roadmap_event_log.AttemptAnswerEndingAfterFailure { by, outcome: _, failure: _ } => gunbc.roadmap.roadmap_result_returned.ResultPrecheckSettled { outcome: gunbc.roadmap.roadmap_result_returned.ResultReturnAlreadyRecorded { node_id: identity, attempt_key: attempt_key, event: by as String } }
         gunbc.roadmap.roadmap_event_log.AttemptAnswerContradictory { first } => gunbc.roadmap.roadmap_result_returned.ResultPrecheckSettled { outcome: gunbc.roadmap.roadmap_result_returned.ResultReturnFailed { node_id: identity, attempt_key: attempt_key, step: "result-duplicate", reason: join(["attempt ", attempt_key, " carries more than one result for claim ", claim as String, " (first event ", first as String, ")"], "") } }
         gunbc.roadmap.roadmap_event_log.AttemptAnswerUnreadable { reason } => gunbc.roadmap.roadmap_result_returned.ResultPrecheckSettled { outcome: gunbc.roadmap.roadmap_result_returned.ResultReturnFailed { node_id: identity, attempt_key: attempt_key, step: "history", reason: reason } }
+        gunbc.roadmap.roadmap_event_log.AttemptAnswerClaimMissing { claim } => gunbc.roadmap.roadmap_result_returned.ResultPrecheckSettled { outcome: gunbc.roadmap.roadmap_result_returned.ResultReturnFailed { node_id: identity, attempt_key: attempt_key, step: "claim", reason: join(["claim ", claim as String, " is not in what was read for issue ", identity as String, ", so nothing can be said about what attempt ", attempt_key, " returned"], "") } }
         gunbc.roadmap.roadmap_event_log.AttemptAnswerOffIssue { by: _ } => gunbc.roadmap.roadmap_result_returned.ResultPrecheckOwed { binding: bound }
         gunbc.roadmap.roadmap_event_log.AttemptAnswerOfOtherClaim { by: _ } => gunbc.roadmap.roadmap_result_returned.ResultPrecheckOwed { binding: bound }
       }
@@ -361,24 +363,16 @@ fn result_returned_observation_of(read: gunbc.roadmap.roadmap_event_carrier.Road
           gunbc.roadmap.roadmap_event_carrier.EventsReadRefused { identity: _, step, reason } => ResultReturnedUnobserved { step: join(["events/", step], ""), reason: reason }
           gunbc.roadmap.roadmap_event_carrier.EventsRead { identity: _, envelopes } => {
             let node_envelopes = result_envelopes_of_identity(envelopes: envelopes, identity: identity)
-            match gunbc.roadmap.roadmap_event_log.roadmap_history_unordered_reason(envs: node_envelopes) {
-              Present { value: why } => ResultReturnedUnobserved { step: "history", reason: join(["issue ", node_id as String, ": ", why], "") }
-              Absent => {
-                let results = gunbc.roadmap.roadmap_event_log.roadmap_results_for_attempt(envs: node_envelopes, attempt: attempt_key)
-                match gunbc.roadmap.roadmap_event_log.attempt_result_answer(envs: node_envelopes, identity: identity, attempt: attempt_key, claim: claim) {
-                  gunbc.roadmap.roadmap_event_log.AttemptAnswerAbsent =>
-                    match gunbc.roadmap.roadmap_event_log.roadmap_claim_return_to(envs: node_envelopes, claim: claim) {
-                      std.optional.Present { value: _ } => gunbc.roadmap.roadmap_result_returned.ResultNotReturned { attempt_key: attempt_key }
-                      std.optional.Absent => gunbc.roadmap.roadmap_result_returned.ResultReturnedUnobserved { step: "claim", reason: join(["claim ", claim as String, " is not in what was read for issue ", node_id as String, ", so nothing can be said about what attempt ", attempt_key, " returned"], "") }
-                    }
-                  gunbc.roadmap.roadmap_event_log.AttemptAnswerOne { by, outcome: _ } => gunbc.roadmap.roadmap_result_returned.result_returned_answer_of(results: results, by: by, node_id: node_id, node_envelopes: node_envelopes, claim: claim, attempt_key: attempt_key)
-                  gunbc.roadmap.roadmap_event_log.AttemptAnswerEndingAfterFailure { by, outcome: _, failure: _ } => gunbc.roadmap.roadmap_result_returned.result_returned_answer_of(results: results, by: by, node_id: node_id, node_envelopes: node_envelopes, claim: claim, attempt_key: attempt_key)
-                  gunbc.roadmap.roadmap_event_log.AttemptAnswerOfOtherClaim { by } => gunbc.roadmap.roadmap_result_returned.result_returned_answer_of(results: results, by: by, node_id: node_id, node_envelopes: node_envelopes, claim: claim, attempt_key: attempt_key)
-                  gunbc.roadmap.roadmap_event_log.AttemptAnswerOffIssue { by } => gunbc.roadmap.roadmap_result_returned.result_returned_answer_of(results: results, by: by, node_id: node_id, node_envelopes: node_envelopes, claim: claim, attempt_key: attempt_key)
-                  gunbc.roadmap.roadmap_event_log.AttemptAnswerContradictory { first: _ } => gunbc.roadmap.roadmap_result_returned.ResultReturnedUnobserved { step: "result-duplicate", reason: join(["issue ", node_id as String, " carries ", to_string(value: count(results)), " results for attempt ", attempt_key, "; an attempt has one"], "") }
-                  gunbc.roadmap.roadmap_event_log.AttemptAnswerUnreadable { reason } => gunbc.roadmap.roadmap_result_returned.ResultReturnedUnobserved { step: "history", reason: reason }
-                }
-              }
+            let results = gunbc.roadmap.roadmap_event_log.roadmap_results_for_attempt(envs: node_envelopes, attempt: attempt_key)
+            match gunbc.roadmap.roadmap_event_log.attempt_result_answer(envs: node_envelopes, identity: identity, attempt: attempt_key, claim: claim) {
+              gunbc.roadmap.roadmap_event_log.AttemptAnswerAbsent => gunbc.roadmap.roadmap_result_returned.ResultNotReturned { attempt_key: attempt_key }
+              gunbc.roadmap.roadmap_event_log.AttemptAnswerOne { by, outcome: _ } => gunbc.roadmap.roadmap_result_returned.result_returned_answer_of(results: results, by: by, node_id: node_id, node_envelopes: node_envelopes, claim: claim, attempt_key: attempt_key)
+              gunbc.roadmap.roadmap_event_log.AttemptAnswerEndingAfterFailure { by, outcome: _, failure: _ } => gunbc.roadmap.roadmap_result_returned.result_returned_answer_of(results: results, by: by, node_id: node_id, node_envelopes: node_envelopes, claim: claim, attempt_key: attempt_key)
+              gunbc.roadmap.roadmap_event_log.AttemptAnswerOfOtherClaim { by } => gunbc.roadmap.roadmap_result_returned.result_returned_answer_of(results: results, by: by, node_id: node_id, node_envelopes: node_envelopes, claim: claim, attempt_key: attempt_key)
+              gunbc.roadmap.roadmap_event_log.AttemptAnswerOffIssue { by } => gunbc.roadmap.roadmap_result_returned.result_returned_answer_of(results: results, by: by, node_id: node_id, node_envelopes: node_envelopes, claim: claim, attempt_key: attempt_key)
+              gunbc.roadmap.roadmap_event_log.AttemptAnswerContradictory { first: _ } => gunbc.roadmap.roadmap_result_returned.ResultReturnedUnobserved { step: "result-duplicate", reason: join(["issue ", node_id as String, " carries ", to_string(value: count(results)), " results for attempt ", attempt_key, "; an attempt has one"], "") }
+              gunbc.roadmap.roadmap_event_log.AttemptAnswerUnreadable { reason } => ResultReturnedUnobserved { step: "history", reason: join(["issue ", node_id as String, ": ", reason], "") }
+              gunbc.roadmap.roadmap_event_log.AttemptAnswerClaimMissing { claim: missing } => ResultReturnedUnobserved { step: "claim", reason: join(["claim ", missing as String, " is not in what was read for issue ", node_id as String, ", so nothing can be said about what attempt ", attempt_key, " returned"], "") }
             }
           }
         }
@@ -406,6 +400,7 @@ fn result_return_failed_look_still_worth(envs: std.types.List<gunbc.roadmap.road
         gunbc.roadmap.roadmap_event_log.AttemptAnswerOfOtherClaim { by: _ } => true
         gunbc.roadmap.roadmap_event_log.AttemptAnswerContradictory { first: _ } => true
         gunbc.roadmap.roadmap_event_log.AttemptAnswerUnreadable { reason: _ } => true
+        gunbc.roadmap.roadmap_event_log.AttemptAnswerClaimMissing { claim: _ } => true
         gunbc.roadmap.roadmap_event_log.AttemptAnswerEndingAfterFailure { by: _, outcome: _, failure: _ } => false
         gunbc.roadmap.roadmap_event_log.AttemptAnswerOne { by: one, outcome } =>
           if gunbc.roadmap.roadmap_event_log.attempt_result_outcome_is_ending(o: outcome) {

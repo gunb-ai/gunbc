@@ -1772,6 +1772,7 @@ type AttemptResultAnswer
   | AttemptAnswerEndingAfterFailure { by: gunbc.roadmap.roadmap_event_log.RoadmapEventId, outcome: gunbc.roadmap.roadmap_event_log.AttemptResultOutcome, failure: gunbc.roadmap.roadmap_event_log.RoadmapEventId }
   | AttemptAnswerContradictory { first: gunbc.roadmap.roadmap_event_log.RoadmapEventId }
   | AttemptAnswerUnreadable { reason: String }
+  | AttemptAnswerClaimMissing { claim: gunbc.roadmap.roadmap_event_log.RoadmapEventId }
 
 type AttemptResultEntry { attempt: std.types.NonEmptyStr, claim: gunbc.roadmap.roadmap_event_log.RoadmapEventId, outcome: gunbc.roadmap.roadmap_event_log.AttemptResultOutcome }
 
@@ -1805,26 +1806,33 @@ fn attempt_result_entry_of_env(env: gunbc.roadmap.roadmap_event_log.RoadmapEvent
 }
 
 fn attempt_result_answer(envs: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>, identity: gunbc.planning.piece.MintedIdentity, attempt: String, claim: gunbc.roadmap.roadmap_event_log.RoadmapEventId) -> gunbc.roadmap.roadmap_event_log.AttemptResultAnswer {
+  let node_envs = filter(envs, e => e.event.identity == identity)
+  match gunbc.roadmap.roadmap_event_log.roadmap_history_unordered_reason(envs: node_envs) {
+    std.optional.Present { value: why } => gunbc.roadmap.roadmap_event_log.AttemptAnswerUnreadable { reason: why }
+    std.optional.Absent => match gunbc.roadmap.roadmap_event_log.roadmap_claim_return_to(envs: node_envs, claim: claim) {
+      std.optional.Absent => gunbc.roadmap.roadmap_event_log.AttemptAnswerClaimMissing { claim: claim }
+      std.optional.Present { value: _ } => gunbc.roadmap.roadmap_event_log.attempt_result_answer_of_claim(envs: envs, node_envs: node_envs, identity: identity, attempt: attempt, claim: claim)
+    }
+  }
+}
+
+fn attempt_result_answer_of_claim(envs: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>, node_envs: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>, identity: gunbc.planning.piece.MintedIdentity, attempt: String, claim: gunbc.roadmap.roadmap_event_log.RoadmapEventId) -> gunbc.roadmap.roadmap_event_log.AttemptResultAnswer {
   let of_attempt = gunbc.roadmap.roadmap_event_log.roadmap_results_for_attempt(envs: envs, attempt: attempt)
   let off_issue = filter(of_attempt, e => e.event.identity != identity)
   match off_issue.first() {
     std.optional.Present { value: other } => gunbc.roadmap.roadmap_event_log.AttemptAnswerOffIssue { by: other.id }
     std.optional.Absent => {
       let here = filter(of_attempt, e => e.event.identity == identity)
-      let node_envs = filter(envs, e => e.event.identity == identity)
       let other_claim = filter(here, e => match gunbc.roadmap.roadmap_event_log.attempt_result_entry_of_env(env: e) {
         std.optional.Present { value: entry } => (entry.claim as String) != (claim as String)
         std.optional.Absent => false
       })
       match other_claim.first() {
         std.optional.Present { value: other } => gunbc.roadmap.roadmap_event_log.AttemptAnswerOfOtherClaim { by: other.id }
-        std.optional.Absent => match gunbc.roadmap.roadmap_event_log.roadmap_history_unordered_reason(envs: node_envs) {
-          std.optional.Present { value: why } => gunbc.roadmap.roadmap_event_log.AttemptAnswerUnreadable { reason: why }
-          std.optional.Absent => gunbc.roadmap.roadmap_event_log.attempt_result_answer_of_mine(node_events: node_envs, mine: filter(here, e => match gunbc.roadmap.roadmap_event_log.attempt_result_entry_of_env(env: e) {
-            std.optional.Present { value: entry } => (entry.claim as String) == (claim as String)
-            std.optional.Absent => false
-          }))
-        }
+        std.optional.Absent => gunbc.roadmap.roadmap_event_log.attempt_result_answer_of_mine(node_events: node_envs, mine: filter(here, e => match gunbc.roadmap.roadmap_event_log.attempt_result_entry_of_env(env: e) {
+          std.optional.Present { value: entry } => (entry.claim as String) == (claim as String)
+          std.optional.Absent => false
+        }))
       }
     }
   }
@@ -2273,14 +2281,13 @@ fn roadmap_bound_result_admission(envs: std.types.List<RoadmapEventEnvelope>, bi
       gunbc.roadmap.roadmap_event_log.roadmap_result_admission_of_history(node_envs: node_envs, binding: binding, outcome: outcome)
     gunbc.roadmap.roadmap_event_log.AttemptAnswerUnreadable { reason } =>
       gunbc.roadmap.roadmap_event_log.ResultNotAdmitted { step: "history", reason: reason }
+    gunbc.roadmap.roadmap_event_log.AttemptAnswerClaimMissing { claim } =>
+      gunbc.roadmap.roadmap_event_log.ResultNotAdmitted { step: "result-claim", reason: join(["claim ", claim as String, " is not a claim on issue ", binding.identity as String, "'s history"], "") }
   }
 }
 
 fn roadmap_result_admission_of_history(node_envs: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>, binding: gunbc.roadmap.roadmap_event_log.RoadmapResultBinding, outcome: gunbc.roadmap.roadmap_event_log.AttemptResultOutcome) -> gunbc.roadmap.roadmap_event_log.RoadmapResultAdmission {
-  match gunbc.roadmap.roadmap_event_log.roadmap_claim_return_to(envs: node_envs, claim: binding.claim) {
-    std.optional.Absent => gunbc.roadmap.roadmap_event_log.ResultNotAdmitted { step: "result-claim", reason: join(["claim ", binding.claim as String, " is not a claim on issue ", binding.identity as String, "'s history"], "") }
-    std.optional.Present { value: _ } => gunbc.roadmap.roadmap_event_log.ResultAdmitted { parent: match gunbc.roadmap.roadmap_event_log.roadmap_event_heads(envs: node_envs).first() { std.optional.Present { value: h } => std.optional.Present { value: h.id }  std.optional.Absent => none } }
-  }
+  gunbc.roadmap.roadmap_event_log.ResultAdmitted { parent: match gunbc.roadmap.roadmap_event_log.roadmap_event_heads(envs: node_envs).first() { std.optional.Present { value: h } => std.optional.Present { value: h.id }  std.optional.Absent => none } }
 }
 
 
