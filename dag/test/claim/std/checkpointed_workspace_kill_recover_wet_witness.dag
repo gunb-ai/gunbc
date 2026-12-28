@@ -83,18 +83,24 @@ fn ws_candidate(subject: String, slot: String, revision: String) -> std.attempt_
   }
 }
 
-fn ws_entry(chunk: std.fabric_blob.FabricBlobAddress, size: std.measure.ByteSize) -> std.checkpointed_workspace.WorkspaceEntry {
-  std.checkpointed_workspace.WorkspaceEntry { path: "src/main.rs", chunk: chunk, size: size }
+fn ws_entry(chunk: std.fabric_blob.FabricBlobAddress, size: std.measure.ByteSize) -> std.checkpointed_workspace.WorkspaceEntry? {
+  match std.checked_paths.admit_checked_relative_path(text: "src/main.rs") {
+    std.checked_paths.CheckedPathRefused { text: _, cause: _ } => std.optional.Absent
+    std.checked_paths.CheckedPathAdmitted { path: checked } => std.optional.Present { value: std.checkpointed_workspace.WorkspaceEntry { path: checked, chunk: chunk, size: size } }
+  }
 }
 
-fn ws_revision_object(subject: String, slot: String, chunk: std.fabric_blob.FabricBlobAddress, size: std.measure.ByteSize) -> std.fabric_storage.FabricObject {
-  std.checkpointed_workspace.workspace_head_entry_object(
-    entry: std.checkpointed_workspace.WorkspaceRevision {
-      writer: ws_writer(subject: subject, slot: slot, generation: 1),
-      parent: none,
-      entries: [ws_entry(chunk: chunk, size: size)],
-    }
-  )
+fn ws_revision_object(subject: String, slot: String, chunk: std.fabric_blob.FabricBlobAddress, size: std.measure.ByteSize) -> std.fabric_storage.FabricObject? {
+  match ws_entry(chunk: chunk, size: size) {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: fixture_entry } => std.optional.Present { value: std.checkpointed_workspace.workspace_head_entry_object(
+      entry: std.checkpointed_workspace.WorkspaceRevision {
+        writer: ws_writer(subject: subject, slot: slot, generation: 1),
+        parent: none,
+        entries: [fixture_entry],
+      }
+    ) }
+  }
 }
 
 fn subject_slot_spelling(subject: String, slot: String) -> String {
@@ -145,13 +151,16 @@ test fn one_invocation_that_ends_without_finalizing_leaves_its_files_recoverable
               gunbc.fabric.fabric_storage_file_blobs.FabricBlobFileStored { address: _, path: _ } => true
               gunbc.fabric.fabric_storage_file_blobs.FabricBlobFilePutRefused { address: _, cause: _ } => false
             }
-            let plan = match std.checkpointed_workspace.workspace_advance_plan(
+            let plan = match ws_entry(chunk: address, size: size) {
+              std.optional.Absent => std.optional.Absent
+              std.optional.Present { value: fixture_entry } => match std.checkpointed_workspace.workspace_advance_plan(
               writer: ws_writer(subject: subject, slot: slot, generation: 1),
-              change: (std.checkpointed_workspace.WorkspaceCommitRevision { entries: [ws_entry(chunk: address, size: size)] }),
+              change: (std.checkpointed_workspace.WorkspaceCommitRevision { entries: [fixture_entry] }),
               built_on: none
             ) {
               std.checkpointed_workspace.WorkspaceAdvancePlanned { plan: p } => std.optional.Present { value: p }
               _ => std.optional.Absent
+            }
             }
             match plan {
               std.optional.Absent => false
@@ -188,7 +197,7 @@ test fn one_invocation_that_ends_without_finalizing_leaves_its_files_recoverable
                   match first(es) {
                     std.optional.Present { value: e } =>
                       length(es) == 1
-                        && (e.path as String) == "src/main.rs"
+                        && (std.checked_paths.checked_relative_path_text(path: e.path) as String) == "src/main.rs"
                         && std.fabric_blob.fabric_blob_address_eq(a: e.chunk, b: address)
                         && std.measure.measure_count(m: e.size) == std.measure.measure_count(m: size)
                         && match gunbc.fabric.fabric_storage_file_blobs.fabric_blob_file_get(root: root, address: e.chunk) {
@@ -361,7 +370,10 @@ test fn a_head_naming_an_object_the_store_cannot_return_is_unreadable_naming_its
     std.optional.Present { value: digest } => {
   let chunk = std.fabric_blob.FabricBlobAddress { key: digest }
   let size = std.measure.byte_size(count: 14)
-  let target = std.fabric_storage.fabric_object_ref_of(object: ws_revision_object(subject: "stage-0-run-1", slot: "checkpoint-worker", chunk: chunk, size: size))
+  match ws_revision_object(subject: "stage-0-run-1", slot: "checkpoint-worker", chunk: chunk, size: size) {
+    std.optional.Absent => false
+    std.optional.Present { value: revision_fixture } => {
+  let target = std.fabric_storage.fabric_object_ref_of(object: revision_fixture)
   let recovery = std.checkpointed_workspace.workspace_recovery_of(reading: std.checkpointed_workspace.ReadingBodyAbsent { target: target, fault: std.fabric_storage.FabricObjectMissing { object: target } })
   let verdict = std.checkpointed_workspace.workspace_invocation_standing(
     invocation: ws_invocation(subject: "stage-0-run-1", slot: "checkpoint-worker", nonce: "run-a"),
@@ -382,6 +394,8 @@ test fn a_head_naming_an_object_the_store_cannot_return_is_unreadable_naming_its
     _ => false
   }
     }
+    }
+    }
   }
 }
 
@@ -391,7 +405,9 @@ test fn a_receipt_the_store_could_not_read_is_unobserved_never_an_ending_and_nev
     std.optional.Present { value: digest } => {
       let chunk = std.fabric_blob.FabricBlobAddress { key: digest }
       let size = std.measure.byte_size(count: 14)
-      let object = ws_revision_object(subject: "stage-0-run-1", slot: "checkpoint-worker", chunk: chunk, size: size)
+      match ws_revision_object(subject: "stage-0-run-1", slot: "checkpoint-worker", chunk: chunk, size: size) {
+        std.optional.Absent => false
+        std.optional.Present { value: object } => {
       let target = std.fabric_storage.fabric_object_ref_of(object: object)
       let recovery = std.checkpointed_workspace.workspace_recovery_of(reading: std.checkpointed_workspace.ReadingBodyHere { target: target, content: object })
       let verdict = std.checkpointed_workspace.workspace_invocation_standing(
@@ -407,6 +423,8 @@ test fn a_receipt_the_store_could_not_read_is_unobserved_never_an_ending_and_nev
         }
         _ => false
       }
+      }
+    }
     }
   }
 }
@@ -444,7 +462,9 @@ test fn the_interruption_point_is_read_off_the_recovered_entry_fence_and_revisio
     std.optional.Present { value: digest } => {
       let chunk = std.fabric_blob.FabricBlobAddress { key: digest }
       let size = std.measure.byte_size(count: 14)
-      let revision_object = ws_revision_object(subject: "stage-0-run-1", slot: "checkpoint-worker", chunk: chunk, size: size)
+      match ws_revision_object(subject: "stage-0-run-1", slot: "checkpoint-worker", chunk: chunk, size: size) {
+        std.optional.Absent => false
+        std.optional.Present { value: revision_object } => {
       let fence_object = std.checkpointed_workspace.workspace_head_entry_object(
         entry: std.checkpointed_workspace.WorkspaceFence {
           writer: ws_writer(subject: "stage-0-run-1", slot: "checkpoint-worker", generation: 1),
@@ -471,6 +491,8 @@ test fn the_interruption_point_is_read_off_the_recovered_entry_fence_and_revisio
           }
         _ => false
       }
+      }
+      }
     }
   }
 }
@@ -481,7 +503,9 @@ test fn an_invocation_whose_ending_was_never_observed_is_never_reported_interrup
     std.optional.Present { value: digest } => {
       let chunk = std.fabric_blob.FabricBlobAddress { key: digest }
       let size = std.measure.byte_size(count: 14)
-      let object = ws_revision_object(subject: "stage-0-run-1", slot: "checkpoint-worker", chunk: chunk, size: size)
+      match ws_revision_object(subject: "stage-0-run-1", slot: "checkpoint-worker", chunk: chunk, size: size) {
+        std.optional.Absent => false
+        std.optional.Present { value: object } => {
       let verdict = std.checkpointed_workspace.workspace_invocation_standing(
         invocation: ws_invocation(subject: "stage-0-run-1", slot: "checkpoint-worker", nonce: "run-b"),
         recovery: std.checkpointed_workspace.workspace_recovery_of(reading: std.checkpointed_workspace.ReadingBodyHere { target: std.fabric_storage.fabric_object_ref_of(object: object), content: object }),
@@ -491,6 +515,8 @@ test fn an_invocation_whose_ending_was_never_observed_is_never_reported_interrup
       match verdict {
         std.checkpointed_workspace.StandingUnobserved { invocation: _, cause: std.checkpointed_workspace.StandingLifecycleUnestablished } => true
         _ => false
+      }
+      }
       }
     }
   }
@@ -502,7 +528,9 @@ test fn a_checkpointed_invocation_still_running_is_reported_running_not_interrup
     std.optional.Present { value: digest } => {
       let chunk = std.fabric_blob.FabricBlobAddress { key: digest }
       let size = std.measure.byte_size(count: 14)
-      let object = ws_revision_object(subject: "stage-0-run-1", slot: "checkpoint-worker", chunk: chunk, size: size)
+      match ws_revision_object(subject: "stage-0-run-1", slot: "checkpoint-worker", chunk: chunk, size: size) {
+        std.optional.Absent => false
+        std.optional.Present { value: object } => {
       let verdict = std.checkpointed_workspace.workspace_invocation_standing(
         invocation: ws_invocation(subject: "stage-0-run-1", slot: "checkpoint-worker", nonce: "run-live"),
         recovery: std.checkpointed_workspace.workspace_recovery_of(reading: std.checkpointed_workspace.ReadingBodyHere { target: std.fabric_storage.fabric_object_ref_of(object: object), content: object }),
@@ -512,6 +540,8 @@ test fn a_checkpointed_invocation_still_running_is_reported_running_not_interrup
       match verdict {
         std.checkpointed_workspace.StandingObserved { standing: std.checkpointed_workspace.StandingRunning { invocation: i } } => i_nonce_matches(i: i, nonce: "run-live")
         _ => false
+      }
+      }
       }
     }
   }
@@ -523,7 +553,9 @@ test fn a_valid_entry_from_another_workspace_is_not_reported_as_this_invocation_
     std.optional.Present { value: digest } => {
       let chunk = std.fabric_blob.FabricBlobAddress { key: digest }
       let size = std.measure.byte_size(count: 14)
-      let object = ws_revision_object(subject: "stage-1-run-9", slot: "checkpoint-worker", chunk: chunk, size: size)
+      match ws_revision_object(subject: "stage-1-run-9", slot: "checkpoint-worker", chunk: chunk, size: size) {
+        std.optional.Absent => false
+        std.optional.Present { value: object } => {
       let recovery = std.checkpointed_workspace.workspace_recovery_of(reading: std.checkpointed_workspace.ReadingBodyHere { target: std.fabric_storage.fabric_object_ref_of(object: object), content: object })
       let foreign = std.checkpointed_workspace.workspace_invocation_standing(
         invocation: ws_invocation(subject: "stage-0-run-1", slot: "checkpoint-worker", nonce: "run-a"),
@@ -546,6 +578,8 @@ test fn a_valid_entry_from_another_workspace_is_not_reported_as_this_invocation_
             }
         _ => false
       }
+      }
+      }
     }
   }
 }
@@ -557,7 +591,9 @@ test fn recovered_file_bytes_must_answer_to_the_very_address_the_entry_names() -
       match std.content_hash.sha256_hex_digest(hex: "1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c5d6e7f809") {
         std.optional.Absent => false
         std.optional.Present { value: other } => {
-          let entry = ws_entry(chunk: std.fabric_blob.FabricBlobAddress { key: digest }, size: std.measure.byte_size(count: 14))
+          match ws_entry(chunk: std.fabric_blob.FabricBlobAddress { key: digest }, size: std.measure.byte_size(count: 14)) {
+            std.optional.Absent => false
+            std.optional.Present { value: entry } => {
           let bytes = "fn main() {} // the worker's only file" as std.types.NonEmptyStr
           match std.checkpointed_workspace.workspace_file_recovery_of(entry: entry, chunk: (std.optional.Present { value: (std.checkpointed_workspace.WorkspaceChunkReading { address: (std.fabric_blob.FabricBlobAddress { key: digest }), content: bytes }) })) {
             std.checkpointed_workspace.WorkspaceFileBytes { path: p, content: c } =>
@@ -572,6 +608,8 @@ test fn recovered_file_bytes_must_answer_to_the_very_address_the_entry_names() -
                   _ => false
                 }
             _ => false
+          }
+            }
           }
         }
       }
@@ -624,13 +662,16 @@ test fn the_finalized_receipt_stands_on_the_store_route_and_ends_only_its_own_in
               gunbc.fabric.fabric_storage_file_blobs.FabricBlobFileStored { address: _, path: _ } => true
               gunbc.fabric.fabric_storage_file_blobs.FabricBlobFilePutRefused { address: _, cause: _ } => false
             }
-            let plan = match std.checkpointed_workspace.workspace_advance_plan(
+            let plan = match ws_entry(chunk: address, size: size) {
+              std.optional.Absent => std.optional.Absent
+              std.optional.Present { value: fixture_entry } => match std.checkpointed_workspace.workspace_advance_plan(
               writer: ws_writer(subject: subject, slot: slot, generation: 1),
-              change: (std.checkpointed_workspace.WorkspaceCommitRevision { entries: [ws_entry(chunk: address, size: size)] }),
+              change: (std.checkpointed_workspace.WorkspaceCommitRevision { entries: [fixture_entry] }),
               built_on: none
             ) {
               std.checkpointed_workspace.WorkspaceAdvancePlanned { plan: p } => std.optional.Present { value: p }
               _ => std.optional.Absent
+            }
             }
             match plan {
               std.optional.Absent => false
@@ -673,9 +714,11 @@ test fn the_finalized_receipt_stands_on_the_store_route_and_ends_only_its_own_in
                           std.fabric_storage.ExpectHeadAbsent => true
                           ExpectHeadAt { object: _ } => false
                         }
-                        && match std.checkpointed_workspace.workspace_advance_plan(
+                        && match ws_entry(chunk: address, size: size) {
+                          std.optional.Absent => false
+                          std.optional.Present { value: fixture_entry } => match std.checkpointed_workspace.workspace_advance_plan(
                           writer: ws_writer(subject: subject, slot: slot, generation: 1),
-                          change: (std.checkpointed_workspace.WorkspaceCommitRevision { entries: [ws_entry(chunk: address, size: size)] }),
+                          change: (std.checkpointed_workspace.WorkspaceCommitRevision { entries: [fixture_entry] }),
                           built_on: (std.optional.Present { value: s })
                         ) {
                           std.checkpointed_workspace.WorkspaceAdvancePlanned { plan: ap } =>
@@ -684,6 +727,7 @@ test fn the_finalized_receipt_stands_on_the_store_route_and_ends_only_its_own_in
                               _ => false
                             }
                           _ => false
+                        }
                         }
                         && match gunbc.fabric.fabric_storage_file_store.fabric_storage_file_append(
                           root: store,
