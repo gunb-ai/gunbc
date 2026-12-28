@@ -22,8 +22,25 @@ data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdep
 
 data ping_binary_name: std.types.NonEmptyStr = "ping"
 
-data ping_no_reply_exit: Int = 1
+fn ping_once_argv(address: String, device: String) -> std.types.List<String> {
+  [ping_binary_name as String, "-c", "1", "-W", "1", "-I", device, address]
+}
 
-fn ping_once_argv(address: String) -> std.types.List<String> {
-  [ping_binary_name as String, "-c", "1", "-W", "1", address]
+type PingOnceResult = PingReplied | PingSilent | PingUnanswerable
+
+fn ping_once_received(stdout: String) -> String? {
+  match first(filter(map(split(s: stdout, delimiter: "\n"), l => split(s: l, delimiter: " ")), ws => starts_with(s: join(ws, " "), prefix: "1 packets transmitted, "))) {
+    Absent => none
+    Present { value: words } => words |> get(3)
+  }
+}
+
+fn ping_once_result(exit_code: Int, stdout: String) -> PingOnceResult {
+  match ping_once_received(stdout: stdout) {
+    Absent => PingUnanswerable
+    Present { value: n } =>
+      if exit_code == 0 && n == "1" { PingReplied }
+      else if exit_code == 1 && n == "0" { PingSilent }
+      else { PingUnanswerable }
+  }
 }

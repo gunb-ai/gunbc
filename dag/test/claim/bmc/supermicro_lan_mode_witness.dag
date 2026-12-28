@@ -32,21 +32,53 @@ fn exited(code: Int, stdout: String) -> gunbc.bmc.supermicro_lan_mode_control.Le
   gunbc.bmc.supermicro_lan_mode_control.LegExited { code: code, stdout: stdout }
 }
 
-data on_segment: String = "192.168.0.71 dev enP3p3s0f0 src 192.168.0.76 uid 0 \\    cache \n"
-data routed: String = "192.168.0.71 via 192.168.0.1 dev enP3p3s0f0 src 10.0.0.5 uid 0 \\    cache \n"
+type Observed {
+  argv: std.types.List<String>
+  reply: gunbc.bmc.supermicro_lan_mode_control.LegReply
+}
 
-fn probe(route: String, gateway: Int, cleared: Int, echo: Int, neighbours: String) -> gunbc.bmc.supermicro_lan_mode_control.ControllerProbe {
-  gunbc.bmc.supermicro_lan_mode_control.ControllerProbe {
-    route: exited(code: 0, stdout: route),
-    gateway: exited(code: gateway, stdout: ""),
-    cleared: exited(code: cleared, stdout: ""),
-    echo: exited(code: echo, stdout: ""),
-    neighbours: exited(code: 0, stdout: neighbours),
+data one_interface: String = "default via 192.168.0.1 dev lan0 proto dhcp src 192.168.0.76 metric 100 \n"
+data two_interfaces: String = "default via 10.0.0.1 dev other0 proto dhcp src 10.0.0.5 metric 50 \ndefault via 192.168.0.1 dev lan0 proto dhcp src 192.168.0.76 metric 100 \n"
+data only_the_other_interface: String = "default via 10.0.0.1 dev other0 proto dhcp src 10.0.0.5 metric 50 \n"
+data on_segment: String = "192.168.0.71 dev lan0 src 192.168.0.76 uid 0 \\    cache \n"
+data routed: String = "192.168.0.71 via 192.168.0.1 dev lan0 src 10.0.0.5 uid 0 \\    cache \n"
+data one_reply: String = "PING 192.168.0.71 (192.168.0.71) 56(84) bytes of data.\n\n--- 192.168.0.71 ping statistics ---\n1 packets transmitted, 1 received, 0% packet loss, time 0ms\n"
+data no_reply: String = "PING 192.168.0.71 (192.168.0.71) 56(84) bytes of data.\n\n--- 192.168.0.71 ping statistics ---\n1 packets transmitted, 0 received, 100% packet loss, time 0ms\n"
+data unresolved_neighbour: String = "192.168.0.71 INCOMPLETE \n"
+
+data answered: gunbc.bmc.supermicro_lan_mode_control.LegReply = gunbc.bmc.supermicro_lan_mode_control.LegExited { code: 0, stdout: one_reply }
+data silent: gunbc.bmc.supermicro_lan_mode_control.LegReply = gunbc.bmc.supermicro_lan_mode_control.LegExited { code: 1, stdout: no_reply }
+data sudo_failed: gunbc.bmc.supermicro_lan_mode_control.LegReply = gunbc.bmc.supermicro_lan_mode_control.LegExited { code: 1, stdout: "" }
+
+fn seen(defaults: String, route: String, gateway: gunbc.bmc.supermicro_lan_mode_control.LegReply, cleared: Int, echo: gunbc.bmc.supermicro_lan_mode_control.LegReply, neighbours: gunbc.bmc.supermicro_lan_mode_control.LegReply) -> std.types.List<Observed> {
+  [
+    Observed { argv: ["ip", "-o", "-4", "route", "show", "default"], reply: exited(code: 0, stdout: defaults) },
+    Observed { argv: ["ip", "-o", "-4", "route", "get", "192.168.0.71"], reply: exited(code: 0, stdout: route) },
+    Observed { argv: ["ping", "-c", "1", "-W", "1", "-I", "lan0", "192.168.0.1"], reply: gateway },
+    Observed { argv: ["ping", "-c", "1", "-W", "1", "-I", "other0", "10.0.0.1"], reply: answered },
+    Observed { argv: ["ip", "neigh", "flush", "to", "192.168.0.71", "dev", "lan0"], reply: exited(code: cleared, stdout: "") },
+    Observed { argv: ["ping", "-c", "1", "-W", "1", "-I", "lan0", "192.168.0.71"], reply: echo },
+    Observed { argv: ["ip", "neigh", "show", "to", "192.168.0.71", "dev", "lan0"], reply: neighbours },
+  ]
+}
+
+fn reply_to(observed: std.types.List<Observed>, argv: std.types.List<String>) -> gunbc.bmc.supermicro_lan_mode_control.LegReply {
+  match first(filter(observed, o => o.argv == argv)) {
+    std.optional.Absent => gunbc.bmc.supermicro_lan_mode_control.LegUnanswered { cause: "not a command this observer answers" }
+    std.optional.Present { value: o } => o.reply
   }
 }
 
-fn reach_of(p: gunbc.bmc.supermicro_lan_mode_control.ControllerProbe) -> gunbc.bmc.supermicro_lan_mode_control.ControllerReach {
-  gunbc.bmc.supermicro_lan_mode_control.controller_reach(reading: lionel(reply: " 00\n"), probe: p)
+fn reach_reading(reading: gunbc.bmc.supermicro_lan_mode_control.LanModeReading, observed: std.types.List<Observed>) -> gunbc.bmc.supermicro_lan_mode_control.ControllerReach {
+  gunbc.bmc.supermicro_lan_mode_control.controller_reach(reading: reading, observe: fn(argv) { reply_to(observed: observed, argv: argv) })
+}
+
+fn reach_of(observed: std.types.List<Observed>) -> gunbc.bmc.supermicro_lan_mode_control.ControllerReach {
+  reach_reading(reading: lionel(reply: " 00\n"), observed: observed)
+}
+
+fn echo_seen(echo: gunbc.bmc.supermicro_lan_mode_control.LegReply, neighbours: gunbc.bmc.supermicro_lan_mode_control.LegReply) -> std.types.List<Observed> {
+  seen(defaults: one_interface, route: on_segment, gateway: answered, cleared: 0, echo: echo, neighbours: neighbours)
 }
 
 fn unobservable(r: gunbc.bmc.supermicro_lan_mode_control.ControllerReach) -> Bool {
@@ -126,28 +158,46 @@ test fn a_switch_carries_its_own_way_back() -> Bool {
 }
 
 test fn only_the_controller_s_own_mac_counts_as_reached() -> Bool {
-  gunbc.bmc.supermicro_lan_mode_control.controller_is_reached(reach: reach_of(p: probe(route: on_segment, gateway: 0, cleared: 0, echo: 0, neighbours: lionel_neighbour)))
-    && unobservable(r: reach_of(p: probe(route: on_segment, gateway: 0, cleared: 0, echo: 0, neighbours: bridged_neighbour)))
-    && unobservable(r: reach_of(p: probe(route: on_segment, gateway: 0, cleared: 0, echo: 0, neighbours: "192.168.0.71 FAILED \n")))
+  gunbc.bmc.supermicro_lan_mode_control.controller_is_reached(reach: reach_of(observed: echo_seen(echo: answered, neighbours: exited(code: 0, stdout: lionel_neighbour))))
+    && unobservable(r: reach_of(observed: echo_seen(echo: answered, neighbours: exited(code: 0, stdout: bridged_neighbour))))
+    && unobservable(r: reach_of(observed: echo_seen(echo: answered, neighbours: exited(code: 0, stdout: unresolved_neighbour))))
 }
 
 test fn a_silent_controller_is_told_apart_from_an_observer_that_cannot_look() -> Bool {
-  unreached(r: reach_of(p: probe(route: on_segment, gateway: 0, cleared: 0, echo: 1, neighbours: "")))
-    && unobservable(r: reach_of(p: probe(route: on_segment, gateway: 1, cleared: 0, echo: 1, neighbours: "")))
-    && unobservable(r: reach_of(p: probe(route: on_segment, gateway: 0, cleared: 255, echo: 1, neighbours: "")))
-    && unobservable(r: reach_of(p: probe(route: on_segment, gateway: 0, cleared: 0, echo: 255, neighbours: "")))
-    && unobservable(r: reach_of(p: probe(route: routed, gateway: 0, cleared: 0, echo: 1, neighbours: "")))
+  let unresolved = exited(code: 0, stdout: unresolved_neighbour)
+  unreached(r: reach_of(observed: echo_seen(echo: silent, neighbours: unresolved)))
+    && unreached(r: reach_of(observed: echo_seen(echo: silent, neighbours: exited(code: 0, stdout: ""))))
+    && unobservable(r: reach_of(observed: echo_seen(echo: sudo_failed, neighbours: unresolved)))
+    && unobservable(r: reach_of(observed: echo_seen(echo: exited(code: 2, stdout: ""), neighbours: unresolved)))
+    && unobservable(r: reach_of(observed: seen(defaults: one_interface, route: on_segment, gateway: silent, cleared: 0, echo: silent, neighbours: unresolved)))
+    && unobservable(r: reach_of(observed: seen(defaults: one_interface, route: on_segment, gateway: answered, cleared: 1, echo: silent, neighbours: unresolved)))
+    && unobservable(r: reach_of(observed: seen(defaults: one_interface, route: routed, gateway: answered, cleared: 0, echo: silent, neighbours: unresolved)))
+}
+
+test fn silence_that_the_neighbour_table_contradicts_or_cannot_confirm_is_not_a_reading() -> Bool {
+  unobservable(r: reach_of(observed: echo_seen(echo: silent, neighbours: sudo_failed)))
+    && unobservable(r: reach_of(observed: echo_seen(echo: silent, neighbours: exited(code: 0, stdout: bridged_neighbour))))
+    && unobservable(r: reach_of(observed: echo_seen(echo: silent, neighbours: exited(code: 0, stdout: lionel_neighbour))))
+}
+
+test fn an_observer_with_two_interfaces_looks_through_the_one_facing_the_controller() -> Bool {
+  let own = exited(code: 0, stdout: lionel_neighbour)
+  gunbc.bmc.supermicro_lan_mode_control.controller_is_reached(reach: reach_of(observed: seen(defaults: two_interfaces, route: on_segment, gateway: answered, cleared: 0, echo: answered, neighbours: own)))
+    && unobservable(r: reach_of(observed: seen(defaults: two_interfaces, route: on_segment, gateway: silent, cleared: 0, echo: silent, neighbours: exited(code: 0, stdout: unresolved_neighbour))))
+    && unobservable(r: reach_of(observed: seen(defaults: only_the_other_interface, route: on_segment, gateway: answered, cleared: 0, echo: answered, neighbours: own)))
 }
 
 test fn a_controller_without_an_address_is_unreached_even_though_its_address_answers() -> Bool {
   let reading = gunbc.bmc.supermicro_lan_mode_control.lan_mode_reading(mc_info: mc_info(firmware: "3.16", manufacturer: "47488", product: "48145 (0xbc11)"), mode_reply: " 00\n", lan_print: "IP Address              : 0.0.0.0\nMAC Address             : 0c:c4:7a:45:1a:0e\n")
-  unreached(r: gunbc.bmc.supermicro_lan_mode_control.controller_reach(reading: reading, probe: probe(route: on_segment, gateway: 0, cleared: 0, echo: 0, neighbours: "")))
+  unreached(r: reach_reading(reading: reading, observed: echo_seen(echo: answered, neighbours: exited(code: 0, stdout: lionel_neighbour))))
+    && unobservable(r: reach_reading(reading: reading, observed: seen(defaults: one_interface, route: on_segment, gateway: silent, cleared: 0, echo: answered, neighbours: exited(code: 0, stdout: lionel_neighbour))))
 }
 
 test fn recovery_writes_only_when_the_observer_saw_the_controller_silent() -> Bool {
-  !refused(d: recovery(reach: reach_of(p: probe(route: on_segment, gateway: 0, cleared: 0, echo: 1, neighbours: ""))))
-    && refused(d: recovery(reach: reach_of(p: probe(route: on_segment, gateway: 255, cleared: 255, echo: 255, neighbours: ""))))
-    && refused(d: recovery(reach: reach_of(p: probe(route: on_segment, gateway: 0, cleared: 0, echo: 0, neighbours: bridged_neighbour))))
+  !refused(d: recovery(reach: reach_of(observed: echo_seen(echo: silent, neighbours: exited(code: 0, stdout: unresolved_neighbour)))))
+    && refused(d: recovery(reach: reach_of(observed: echo_seen(echo: sudo_failed, neighbours: exited(code: 0, stdout: unresolved_neighbour)))))
+    && refused(d: recovery(reach: reach_of(observed: echo_seen(echo: answered, neighbours: exited(code: 0, stdout: bridged_neighbour)))))
+    && refused(d: recovery(reach: reach_of(observed: echo_seen(echo: answered, neighbours: exited(code: 0, stdout: lionel_neighbour)))))
 }
 
 test fn an_unreached_controller_is_never_a_success_and_is_switched_only_to_recover() -> Bool {

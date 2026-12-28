@@ -61,39 +61,7 @@ fn observe_lan_mode(subject: gunbc.runner.runner_host_file_converge.FleetHostFil
 
 fn probe_controller(legs: LanModeLegs, reading: gunbc.bmc.supermicro_lan_mode_control.LanModeReading) -> gunbc.bmc.supermicro_lan_mode_control.ControllerReach
 {
-  match reading {
-    gunbc.bmc.supermicro_lan_mode_control.LanModeUnread { cause: c } => gunbc.bmc.supermicro_lan_mode_control.ReachUnobservable { cause: c }
-    gunbc.bmc.supermicro_lan_mode_control.LanModeRead { command: _, mode: _, bmc_address: address, bmc_mac: _ } => {
-      let a = extdeps.network.ipv4.render_ipv4_address(addr: address) as String
-      let device = observer_default_route(legs: legs)
-      let gateway = match device {
-        Absent => gunbc.bmc.supermicro_lan_mode_control.LegUnanswered { cause: "the observer names no default route" }
-        Present { value: r } => observer_leg(legs: legs, command: extdeps.iputils.ping.ping_once_argv(address: r.gateway))
-      }
-      let route = observer_leg(legs: legs, command: ["ip"] + extdeps.iproute2.ip_show.ip_show_ipv4_route_get_args(address: a))
-      let on_device = match device { Absent => ""  Present { value: r } => r.device as String }
-      let cleared = observer_leg(legs: legs, command: extdeps.exec.command.argv_words(command: extdeps.iproute2.ip_neigh.ip_neigh_flush_command(address: a, device: on_device)))
-      let echo = observer_leg(legs: legs, command: extdeps.iputils.ping.ping_once_argv(address: a))
-      let neighbours = observer_leg(legs: legs, command: extdeps.exec.command.argv_words(command: extdeps.iproute2.ip_neigh.ip_neigh_show_command(address: a, device: on_device)))
-      gunbc.bmc.supermicro_lan_mode_control.controller_reach(reading: reading, probe: gunbc.bmc.supermicro_lan_mode_control.ControllerProbe { route: route, gateway: gateway, cleared: cleared, echo: echo, neighbours: neighbours })
-    }
-  }
-}
-
-fn observer_leg(legs: LanModeLegs, command: std.types.List<String>) -> gunbc.bmc.supermicro_lan_mode_control.LegReply
-{
-  host_leg(on: legs.observer, context: legs.context, command: command)
-}
-
-fn observer_default_route(legs: LanModeLegs) -> extdeps.iproute2.ip_show.IpDefaultRoute4Record?
-{
-  match host_leg_stdout(on: legs.observer, context: legs.context, command: ["ip"] + extdeps.iproute2.ip_show.ip_show_ipv4_default_route_args) {
-    Absent => none
-    Present { value: out } => match extdeps.iproute2.ip_show.ip_oneline_records(stdout: out).first() {
-      Absent => none
-      Present { value: words } => extdeps.iproute2.ip_show.ip_default_route4_record(words: words)
-    }
-  }
+  gunbc.bmc.supermicro_lan_mode_control.controller_reach(reading: reading, observe: fn(argv) { host_leg(on: legs.observer, context: legs.context, command: argv) })
 }
 
 fn observe_lan_mode_restore(subject: gunbc.runner.runner_host_file_converge.FleetHostFileSubject, context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext) -> gunbc.bmc.supermicro_lan_mode_control.RestoreStanding

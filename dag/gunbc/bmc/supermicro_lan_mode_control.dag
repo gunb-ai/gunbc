@@ -42,13 +42,9 @@ type ControllerReach
   | ControllerUnreached { cause: std.types.NonEmptyStr }
   | ReachUnobservable { cause: std.types.NonEmptyStr }
 
-type ControllerProbe {
-  route: LegReply
-  gateway: LegReply
-  cleared: LegReply
-  echo: LegReply
-  neighbours: LegReply
-}
+type ObserverPath
+  = ObserverPathFound { device: String, gateway: String }
+  | ObserverPathRefused { cause: std.types.NonEmptyStr }
 
 type RestoreStanding
   = NoRestorePending
@@ -103,48 +99,88 @@ fn leg_succeeded(leg: LegReply) -> Bool {
   }
 }
 
-fn observer_is_on_the_segment(route: LegReply) -> Bool {
-  match route {
-    LegUnanswered { cause: _ } => false
-    LegExited { code: c, stdout: out } => c == 0 && match extdeps.iproute2.ip_show.ip_oneline_records(stdout: out).first() {
-      std.optional.Absent => false
-      std.optional.Present { value: words } => extdeps.iproute2.ip_show.ip_word_after(words: words, keyword: "via") == none
+fn leg_records(leg: LegReply) -> std.types.List<std.types.List<String>> {
+  match leg {
+    LegUnanswered { cause: _ } => []
+    LegExited { code: c, stdout: out } => if c == 0 { extdeps.iproute2.ip_show.ip_oneline_records(stdout: out) } else { [] }
+  }
+}
+
+fn on_link_device(route: LegReply) -> String? {
+  match first(leg_records(leg: route)) {
+    std.optional.Absent => none
+    std.optional.Present { value: words } => if extdeps.iproute2.ip_show.ip_word_after(words: words, keyword: "via") == none { extdeps.iproute2.ip_show.ip_word_after(words: words, keyword: "dev") } else { none }
+  }
+}
+
+fn default_routes(defaults: LegReply) -> std.types.List<extdeps.iproute2.ip_show.IpDefaultRoute4Record> {
+  flat_map(leg_records(leg: defaults), words => match extdeps.iproute2.ip_show.ip_default_route4_record(words: words) {
+    std.optional.Absent => []
+    std.optional.Present { value: r } => [r]
+  })
+}
+
+fn observer_path_on(routes: std.types.List<extdeps.iproute2.ip_show.IpDefaultRoute4Record>) -> ObserverPath {
+  match first(routes) {
+    std.optional.Absent => ObserverPathRefused { cause: "the observer has no gateway to check on the interface that faces the controller" }
+    std.optional.Present { value: r } => ObserverPathFound { device: r.device as String, gateway: r.gateway }
+  }
+}
+
+fn observer_path(address: extdeps.network.ipv4.Ipv4Address, observe: fn(std.types.List<String>) -> LegReply) -> ObserverPath {
+  let routes = default_routes(defaults: observe(["ip"] + extdeps.iproute2.ip_show.ip_show_ipv4_default_route_args))
+  if controller_has_no_address(address: address) { observer_path_on(routes: routes) }
+  else {
+    match on_link_device(route: observe(["ip"] + extdeps.iproute2.ip_show.ip_show_ipv4_route_get_args(address: extdeps.network.ipv4.render_ipv4_address(addr: address) as String))) {
+      std.optional.Absent => ObserverPathRefused { cause: "the observer does not share the controller's network segment" }
+      std.optional.Present { value: device } => observer_path_on(routes: filter(routes, r => (r.device as String) == device))
     }
   }
 }
 
-fn controller_reach(reading: LanModeReading, probe: ControllerProbe) -> ControllerReach {
+fn ping_reading(leg: LegReply) -> extdeps.iputils.ping.PingOnceResult {
+  match leg {
+    LegUnanswered { cause: _ } => extdeps.iputils.ping.PingUnanswerable
+    LegExited { code: c, stdout: out } => extdeps.iputils.ping.ping_once_result(exit_code: c, stdout: out)
+  }
+}
+
+fn controller_reach(reading: LanModeReading, observe: fn(std.types.List<String>) -> LegReply) -> ControllerReach {
   match reading {
     LanModeUnread { cause: c } => ReachUnobservable { cause: c }
-    LanModeRead { command: _, mode: _, bmc_address: address, bmc_mac: own } =>
-      if !leg_succeeded(leg: probe.gateway) { ReachUnobservable { cause: "the observer does not reach its own gateway" } }
-      else if controller_has_no_address(address: address) { ControllerUnreached { cause: "the controller holds no address" } }
-      else if !observer_is_on_the_segment(route: probe.route) { ReachUnobservable { cause: "the observer does not share the controller's network segment" } }
-      else if !leg_succeeded(leg: probe.cleared) { ReachUnobservable { cause: "the observer's neighbour entry could not be cleared" } }
-      else {
-        match probe.echo {
-          LegUnanswered { cause: c } => ReachUnobservable { cause: c }
-          LegExited { code: code, stdout: _ } =>
-            if code == extdeps.iputils.ping.ping_no_reply_exit { ControllerUnreached { cause: "the controller did not answer the observer" } }
-            else if code != 0 { ReachUnobservable { cause: "ping failed on the observer" } }
-            else { answering_controller(own: own, neighbours: probe.neighbours) }
+    LanModeRead { command: _, mode: _, bmc_address: address, bmc_mac: own } => match observer_path(address: address, observe: observe) {
+      ObserverPathRefused { cause: c } => ReachUnobservable { cause: c }
+      ObserverPathFound { device: device, gateway: gateway } => {
+        let a = extdeps.network.ipv4.render_ipv4_address(addr: address) as String
+        if ping_reading(leg: observe(extdeps.iputils.ping.ping_once_argv(address: gateway, device: device))) != extdeps.iputils.ping.PingReplied { ReachUnobservable { cause: "the observer does not reach its own gateway" } }
+        else if controller_has_no_address(address: address) { ControllerUnreached { cause: "the controller holds no address" } }
+        else if !leg_succeeded(leg: observe(extdeps.exec.command.argv_words(command: extdeps.iproute2.ip_neigh.ip_neigh_flush_command(address: a, device: device)))) { ReachUnobservable { cause: "the observer's neighbour entry could not be cleared" } }
+        else {
+          match ping_reading(leg: observe(extdeps.iputils.ping.ping_once_argv(address: a, device: device))) {
+            extdeps.iputils.ping.PingUnanswerable => ReachUnobservable { cause: "ping gave no reading on the observer" }
+            extdeps.iputils.ping.PingReplied => controller_neighbour(own: own, replied: true, neighbours: observe(extdeps.exec.command.argv_words(command: extdeps.iproute2.ip_neigh.ip_neigh_show_command(address: a, device: device))))
+            extdeps.iputils.ping.PingSilent => controller_neighbour(own: own, replied: false, neighbours: observe(extdeps.exec.command.argv_words(command: extdeps.iproute2.ip_neigh.ip_neigh_show_command(address: a, device: device))))
+          }
         }
       }
+    }
   }
 }
 
-fn answering_controller(own: extdeps.network.mac.Eui48Address, neighbours: LegReply) -> ControllerReach {
-  match neighbours {
-    LegUnanswered { cause: c } => ReachUnobservable { cause: c }
-    LegExited { code: code, stdout: out } => {
-      let macs = flat_map(flat_map(extdeps.iproute2.ip_show.ip_oneline_records(stdout: out), r => r), w => match extdeps.network.mac.parse_mac_address_any_case(text: w) {
-        extdeps.network.mac.MacParsed { address: m } => [m]
-        extdeps.network.mac.MacParseFailed { error: _ } => []
-      })
-      if code != 0 || length(macs) != 1 { ReachUnobservable { cause: "the observer's neighbour table does not name one MAC for the controller" } }
-      else if all(macs, m => extdeps.network.mac.mac_addresses_are_equal(left: own, right: m)) { ControllerReached }
-      else { ReachUnobservable { cause: "another MAC answers at the controller's address" } }
+fn controller_neighbour(own: extdeps.network.mac.Eui48Address, replied: Bool, neighbours: LegReply) -> ControllerReach {
+  if !leg_succeeded(leg: neighbours) { ReachUnobservable { cause: "the observer's neighbour table could not be read" } }
+  else {
+    let macs = flat_map(flat_map(leg_records(leg: neighbours), r => r), w => match extdeps.network.mac.parse_mac_address_any_case(text: w) {
+      extdeps.network.mac.MacParsed { address: m } => [m]
+      extdeps.network.mac.MacParseFailed { error: _ } => []
+    })
+    if !replied {
+      if length(macs) == 0 { ControllerUnreached { cause: "the controller did not answer the observer" } }
+      else { ReachUnobservable { cause: "a MAC answers at the controller's address, but ping does not" } }
     }
+    else if length(macs) != 1 { ReachUnobservable { cause: "the observer's neighbour table does not name one MAC for the controller" } }
+    else if all(macs, m => extdeps.network.mac.mac_addresses_are_equal(left: own, right: m)) { ControllerReached }
+    else { ReachUnobservable { cause: "another MAC answers at the controller's address" } }
   }
 }
 
@@ -199,7 +235,10 @@ fn lan_mode_decision(desired: extdeps.bmc.supermicro_lan_mode.SupermicroLanMode,
       LanModeUnread { cause: c } => std.upsert_decision.Refuse { reason: c }
       LanModeRead { command: command, mode: mode, bmc_address: _, bmc_mac: _ } => match reach {
         ReachUnobservable { cause: c } => std.upsert_decision.Refuse { reason: c }
-        ControllerReached => if mode == desired { std.upsert_decision.Noop } else { lan_mode_switch_plan(command: command, from: mode, to: desired) }
+        ControllerReached =>
+          if mode == desired { std.upsert_decision.Noop }
+          else if policy == RecoverUnreached { std.upsert_decision.Refuse { reason: "the observer already reaches the controller, so there is nothing to recover; ask for a switch" } }
+          else { lan_mode_switch_plan(command: command, from: mode, to: desired) }
         ControllerUnreached { cause: _ } =>
           if mode == desired { std.upsert_decision.Refuse { reason: "the controller already holds this mode and the observer does not reach it; recover it into another mode" } }
           else if policy == RecoverUnreached { lan_mode_switch_plan(command: command, from: mode, to: desired) }
