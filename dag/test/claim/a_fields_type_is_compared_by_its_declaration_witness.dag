@@ -1,0 +1,134 @@
+module test.claim.a_fields_type_is_compared_by_its_declaration_witness
+
+
+data source_module: String = "module ft.source\n\ntype Person { name: String }\n\ntype Ticket { holder: ft.source.Person }\n\ntype PersonAlias = ft.source.Person\n\ntype Booking {\n  ticket: Ticket\n  person: Person\n  alias: PersonAlias\n  tickets: std.types.List<Ticket>\n  persons: std.types.List<ft.source.Person>\n  seats: Int\n}\n\ntype Box<T> {\n  value: T\n  person: ft.source.Person\n}\n"
+
+data names_module: String = "module ft.names\n\ntype Guest = ft.source.Person\n\ntype Visit {\n  guest: Guest\n  ticket: ft.source.Ticket\n}\n"
+
+data algebra_module: String = "module std.algebra\n\ntype FreeMonoid<T> = Empty | Cons { head: T, tail: FreeMonoid<T> }\n\nfn fold_list<T, A>(xs: FreeMonoid<T>, empty: A, cons: fn(A, T) -> A) -> A {\n  empty\n}\n"
+
+data types_module: String = "module std.types\n\ntype List<element> = std.algebra.FreeMonoid<element>\n"
+
+fn fixture_modules(reader: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
+    modules: [
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "std/algebra.dag", content: test.claim.a_fields_type_is_compared_by_its_declaration_witness.algebra_module),
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "std/types.dag", content: test.claim.a_fields_type_is_compared_by_its_declaration_witness.types_module),
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "ft/source.dag", content: test.claim.a_fields_type_is_compared_by_its_declaration_witness.source_module),
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "ft/names.dag", content: test.claim.a_fields_type_is_compared_by_its_declaration_witness.names_module),
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "ft/reader.dag", content: concat("module ft.reader\n\n", reader)),
+    ],
+    entry: "ft/reader.dag",
+  )
+}
+
+fn refused(reader: String, diagnostic_class: String, subject_name: String) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_census(
+    fixture: test.claim.a_fields_type_is_compared_by_its_declaration_witness.fixture_modules(reader: reader),
+    rows: [gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: diagnostic_class, subject_name: subject_name, count: 1)],
+  )
+}
+
+fn accepted(reader: String) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_census(fixture: test.claim.a_fields_type_is_compared_by_its_declaration_witness.fixture_modules(reader: reader), rows: [])
+}
+
+test fn a_field_is_refused_as_an_argument_of_another_record_type() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  test.claim.a_fields_type_is_compared_by_its_declaration_witness.refused(
+    reader: "fn take(person: ft.source.Person) -> Bool {\n  person.name == \"a\"\n}\n\nfn read(booking: ft.source.Booking) -> Bool {\n  ft.reader.take(person: booking.ticket)\n}\n",
+    diagnostic_class: "DeclaredTypeNotInhabited",
+    subject_name: "direct call argument for parameter 'person'",
+  )
+}
+
+test fn a_field_is_refused_at_a_let_of_another_record_type() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  test.claim.a_fields_type_is_compared_by_its_declaration_witness.refused(
+    reader: "fn read(booking: ft.source.Booking) -> Bool {\n  let person: ft.source.Person = booking.ticket\n  person.name == \"a\"\n}\n",
+    diagnostic_class: "TypeMismatch",
+    subject_name: "Primitive(ft.source.Ticket)",
+  )
+}
+
+test fn a_field_is_refused_as_the_declared_return_of_another_record_type() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  test.claim.a_fields_type_is_compared_by_its_declaration_witness.refused(
+    reader: "fn read(booking: ft.source.Booking) -> ft.source.Person {\n  booking.ticket\n}\n",
+    diagnostic_class: "TypeMismatch",
+    subject_name: "Primitive(ft.source.Ticket)",
+  )
+}
+
+test fn a_field_is_refused_in_an_equality_with_another_record_type() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  test.claim.a_fields_type_is_compared_by_its_declaration_witness.refused(
+    reader: "fn read(booking: ft.source.Booking, person: ft.source.Person) -> Bool {\n  booking.ticket == person\n}\n",
+    diagnostic_class: "TypeMismatch",
+    subject_name: "Product(Person)",
+  )
+}
+
+test fn a_list_field_is_refused_where_a_list_of_another_record_type_is_declared() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  test.claim.a_fields_type_is_compared_by_its_declaration_witness.refused(
+    reader: "fn take(persons: std.types.List<ft.source.Person>) -> Bool {\n  true\n}\n\nfn read(booking: ft.source.Booking) -> Bool {\n  ft.reader.take(persons: booking.tickets)\n}\n",
+    diagnostic_class: "DeclaredTypeNotInhabited",
+    subject_name: "direct call argument for parameter 'persons'",
+  )
+}
+
+test fn an_element_of_a_list_field_is_refused_in_a_fold() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  test.claim.a_fields_type_is_compared_by_its_declaration_witness.refused(
+    reader: "fn take(person: ft.source.Person) -> Bool {\n  person.name == \"a\"\n}\n\nfn read(booking: ft.source.Booking) -> Bool {\n  std.algebra.fold_list(xs: booking.tickets, empty: true, cons: fn(rest, entry) { ft.reader.take(person: entry) })\n}\n",
+    diagnostic_class: "DeclaredTypeNotInhabited",
+    subject_name: "direct call argument for parameter 'person'",
+  )
+}
+
+test fn a_field_of_the_declared_record_type_is_an_argument() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  test.claim.a_fields_type_is_compared_by_its_declaration_witness.accepted(reader: "fn take(person: ft.source.Person) -> Bool {\n  person.name == \"a\"\n}\n\nfn read(booking: ft.source.Booking) -> Bool {\n  ft.reader.take(person: booking.person)\n}\n")
+}
+
+test fn a_field_read_through_another_field_is_an_argument() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  test.claim.a_fields_type_is_compared_by_its_declaration_witness.accepted(reader: "fn take(person: ft.source.Person) -> Bool {\n  person.name == \"a\"\n}\n\nfn read(booking: ft.source.Booking) -> Bool {\n  ft.reader.take(person: booking.ticket.holder)\n}\n")
+}
+
+test fn a_field_of_a_transparent_second_name_is_an_argument() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  test.claim.a_fields_type_is_compared_by_its_declaration_witness.accepted(reader: "fn take(person: ft.source.Person) -> Bool {\n  person.name == \"a\"\n}\n\nfn read(booking: ft.source.Booking) -> Bool {\n  ft.reader.take(person: booking.alias)\n}\n")
+}
+
+test fn a_field_is_a_let_and_a_declared_return_of_its_own_type() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  test.claim.a_fields_type_is_compared_by_its_declaration_witness.accepted(reader: "fn read(booking: ft.source.Booking) -> ft.source.Person {\n  let person: ft.source.Person = booking.person\n  person\n}\n")
+}
+
+test fn a_list_field_is_an_argument_and_its_elements_are_too() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  test.claim.a_fields_type_is_compared_by_its_declaration_witness.accepted(reader: "fn take(person: ft.source.Person) -> Bool {\n  person.name == \"a\"\n}\n\nfn all(persons: std.types.List<ft.source.Person>) -> Bool {\n  std.algebra.fold_list(xs: persons, empty: true, cons: fn(rest, entry) { ft.reader.take(person: entry) })\n}\n\nfn read(booking: ft.source.Booking) -> Bool {\n  ft.reader.all(persons: booking.persons)\n}\n")
+}
+
+test fn a_readers_own_record_of_the_same_name_does_not_stand_for_the_field() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  test.claim.a_fields_type_is_compared_by_its_declaration_witness.accepted(reader: "type Ticket { price: Int }\n\nfn take(ticket: ft.source.Ticket) -> Bool {\n  true\n}\n\nfn read(booking: ft.source.Booking) -> Bool {\n  ft.reader.take(ticket: booking.ticket)\n}\n")
+}
+
+test fn a_field_whose_type_is_a_second_name_of_another_modules_record_is_an_argument() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  test.claim.a_fields_type_is_compared_by_its_declaration_witness.accepted(reader: "fn take(person: ft.source.Person) -> Bool {\n  person.name == \"a\"\n}\n\nfn read(visit: ft.names.Visit) -> Bool {\n  ft.reader.take(person: visit.guest)\n}\n")
+}
+
+test fn a_field_beside_a_second_name_is_refused_as_the_declared_return() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  test.claim.a_fields_type_is_compared_by_its_declaration_witness.refused(
+    reader: "fn read(visit: ft.names.Visit) -> ft.source.Person {\n  visit.ticket\n}\n",
+    diagnostic_class: "TypeMismatch",
+    subject_name: "Primitive(ft.source.Ticket)",
+  )
+}
+
+test fn a_field_whose_type_is_a_type_parameter_is_an_argument() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  test.claim.a_fields_type_is_compared_by_its_declaration_witness.accepted(reader: "fn take(person: ft.source.Person) -> Bool {\n  person.name == \"a\"\n}\n\nfn read(box: ft.source.Box<ft.source.Person>) -> Bool {\n  ft.reader.take(person: box.value)\n}\n")
+}
+
+test fn a_field_whose_type_is_an_open_type_parameter_is_a_declared_return() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  test.claim.a_fields_type_is_compared_by_its_declaration_witness.accepted(reader: "fn open<T>(box: ft.source.Box<T>) -> T {\n  let inside: T = box.value\n  inside\n}\n")
+}
+
+test fn a_field_is_refused_as_an_argument_of_a_readers_own_record_of_the_same_name() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  test.claim.a_fields_type_is_compared_by_its_declaration_witness.refused(
+    reader: "type Ticket { price: Int }\n\nfn take(ticket: ft.reader.Ticket) -> Bool {\n  true\n}\n\nfn read(booking: ft.source.Booking) -> Bool {\n  ft.reader.take(ticket: booking.ticket)\n}\n",
+    diagnostic_class: "DeclaredTypeNotInhabited",
+    subject_name: "direct call argument for parameter 'ticket'",
+  )
+}

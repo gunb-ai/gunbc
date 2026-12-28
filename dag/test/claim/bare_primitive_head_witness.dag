@@ -39,6 +39,8 @@ data bph_subject_local: String = "module p\n\nfn concat(a: String, b: String) ->
 data bph_subject_no_authority: String = "module p\n\nfn join(a: String, b: String) -> String {\n  nonesuch_primitive_head(a, b)\n}\n"
 data bph_subject_split: String = "module p\n\nfn parts(a: String, b: String) -> String {\n  split(a, b)\n}\n"
 
+data bph_algebra_subject_roster_source: String = "module std.algebra\n\nfn collection_concat_shape(a: Int) -> Int {\n  a\n}\n"
+
 fn bph_resolve_reason(subject_src: String, peers: std.types.List<v2.compiler.source_authority.DagSourceReadWitness>) -> v2.std.node.Symbol {
   match v2.test.claim.body_let_annotation.bla_assemble_with_peers(p_src: subject_src, peers: peers) {
     v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.diagnostics_fatal_reason(d: d)
@@ -112,4 +114,330 @@ test fn bph_nested_name_decoy_reason_is_dedicated() -> Bool {
 
 test fn bph_head_with_no_collection_roster_row_admitted_by_declared_contract() -> Bool {
   bph_admits(subject_src: bph_subject_split, peers: bph_peers(contract_src: bph_contract_split))
+}
+
+fn bph_head_is_roster_row(head: v2.std.node.Symbol) -> Bool {
+  match v2.compiler.fold_lowering.collection_roster_row_optional(head: head) {
+    std.optional.Present { value: _ } => true
+    std.optional.Absent => false
+  }
+}
+
+fn bph_identity_paths(identity: v2.compiler.resolve.ResolvedReferenceIdentity) -> std.types.List<String> {
+  match identity {
+    v2.compiler.resolve.ResolvedToDeclaration { path: path } => [ v2.std.qualified_name.qualified_name_to_dotted_string(qn: path) ]
+    v2.compiler.resolve.ResolvedToKernelSymbol { symbol: _ } => []
+  }
+}
+
+fn bph_record_declaration_paths(record: v2.compiler.resolve.OccurrenceResolutionRecord) -> std.types.List<String> {
+  match record.binding {
+    v2.compiler.resolve.BoundToDeclaration { identity: identity } => bph_identity_paths(identity: identity)
+    v2.compiler.resolve.BoundCollectionRosterRung { identity: identity } => bph_identity_paths(identity: identity)
+    _ => []
+  }
+}
+
+fn bph_head_declaration_paths(subject_src: String, peers: std.types.List<v2.compiler.source_authority.DagSourceReadWitness>) -> std.types.List<String> {
+  match v2.test.claim.body_let_annotation.bla_assemble_with_peers(p_src: subject_src, peers: peers) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => []
+    v2.std.diagnostic.Accepted { value: resolved, diagnostics: _ } =>
+      std.algebra.list_flat_map(
+        xs: std.algebra.map_support_keys(m: resolved.occurrence_resolutions),
+        f: fn(id) {
+          match std.algebra.map_lookup(m: resolved.occurrence_resolutions, key: id) {
+            std.optional.Present { value: record } => bph_record_declaration_paths(record: record)
+            std.optional.Absent => []
+          }
+        }
+      )
+  }
+}
+
+data bph_algebra_with_roster_rows: String = "module std.algebra\n\nfn collection_concat_shape() -> Int {\n  0\n}\n\nfn collection_count_shape() -> Int {\n  0\n}\n"
+
+data bph_algebra_without_roster_rows: String = "module std.algebra\n\nfn other_shape() -> Int {\n  0\n}\n"
+
+test fn bph_roster_concat_admitted_when_row_declaration_is_in_the_program() -> Bool {
+  bph_admits(subject_src: bph_subject_plain, peers: bph_peers(contract_src: bph_algebra_with_roster_rows))
+}
+
+test fn bph_roster_count_admitted_when_row_declaration_is_in_the_program() -> Bool {
+  bph_admits(subject_src: bph_subject_count_stmt, peers: bph_peers(contract_src: bph_algebra_with_roster_rows))
+}
+
+test fn bph_roster_concat_without_row_declaration_refuses_unbound() -> Bool {
+  bph_refused_with(subject_src: bph_subject_plain, peers: bph_peers(contract_src: bph_algebra_without_roster_rows), reason: ^resolve_reason_unbound_symbol) && bph_head_is_roster_row(head: ^concat)
+}
+
+test fn bph_roster_count_without_row_declaration_refuses_unbound() -> Bool {
+  bph_refused_with(subject_src: bph_subject_count_stmt, peers: bph_peers(contract_src: bph_algebra_without_roster_rows), reason: ^resolve_reason_unbound_symbol) && bph_head_is_roster_row(head: ^count)
+}
+
+data bph_algebra_concat_row_is_record_type: String = "module std.algebra\n\nfn other_shape() -> Int {\n  0\n}\n\ntype collection_concat_shape {\n  name: String\n}\n"
+
+data bph_algebra_concat_row_is_alias: String = "module std.algebra\n\nfn other_shape() -> Int {\n  0\n}\n\ntype other_thing {\n  name: String\n}\n\ntype collection_concat_shape = std.algebra.other_thing\n"
+
+data bph_subject_type_slot: String = "module p\n\nfn f(x: concat) -> Int {\n  0\n}\n"
+
+test fn bph_roster_concat_row_as_record_type_refuses_unbound() -> Bool {
+  bph_refused_with(subject_src: bph_subject_plain, peers: bph_peers(contract_src: bph_algebra_concat_row_is_record_type), reason: ^resolve_reason_unbound_symbol) && bph_head_is_roster_row(head: ^concat)
+}
+
+test fn bph_roster_concat_row_as_alias_refuses_unbound() -> Bool {
+  bph_refused_with(subject_src: bph_subject_plain, peers: bph_peers(contract_src: bph_algebra_concat_row_is_alias), reason: ^resolve_reason_unbound_symbol) && bph_head_is_roster_row(head: ^concat)
+}
+
+test fn bph_roster_concat_in_type_slot_refuses_unbound() -> Bool {
+  bph_refused_with(subject_src: bph_subject_type_slot, peers: bph_peers(contract_src: bph_algebra_with_roster_rows), reason: ^resolve_reason_unbound_symbol) && bph_head_is_roster_row(head: ^concat)
+}
+
+data bph_subject_type_slot_split: String = "module p\n\nfn f(x: split) -> Int {\n  0\n}\n"
+
+test fn bph_primitive_split_in_type_slot_refuses_unbound() -> Bool {
+  bph_admits(subject_src: bph_subject_split, peers: bph_peers(contract_src: bph_contract_split)) && bph_refused_with(subject_src: bph_subject_type_slot_split, peers: bph_peers(contract_src: bph_contract_split), reason: ^resolve_reason_unbound_symbol)
+}
+
+data bph_subject_record_default_concat: String = "module p\n\ntype Config {\n  text: String = concat(\"a\", \"b\")\n}\n"
+
+test fn bph_record_default_concat_admitted_by_roster_row() -> Bool {
+  bph_admits(subject_src: bph_subject_record_default_concat, peers: bph_peers(contract_src: bph_algebra_with_roster_rows))
+}
+
+data bph_subject_record_default_split: String = "module p\n\ntype Config {\n  text: String = split(\"a\", \"b\")\n}\n"
+
+test fn bph_record_default_split_admitted_by_contract() -> Bool {
+  bph_admits(subject_src: bph_subject_record_default_split, peers: bph_peers(contract_src: bph_contract_split))
+}
+
+data bph_subject_bound_concat: String = "module p\n\nfn f<Q: concat>(x: Int) -> Int {\n  0\n}\n"
+
+test fn bph_type_param_bound_concat_refuses_unbound() -> Bool {
+  bph_refused_with(subject_src: bph_subject_bound_concat, peers: bph_peers(contract_src: bph_algebra_with_roster_rows), reason: ^resolve_reason_unbound_symbol)
+}
+
+data bph_subject_bound_split: String = "module p\n\nfn f<Q: split>(x: Int) -> Int {\n  0\n}\n"
+
+test fn bph_type_param_bound_split_refuses_unbound() -> Bool {
+  bph_refused_with(subject_src: bph_subject_bound_split, peers: bph_peers(contract_src: bph_contract_split), reason: ^resolve_reason_unbound_symbol)
+}
+
+data bph_peer_std_algebra_field: String = "module std\n\ntype algebra {\n  collection_concat_shape: fn(Int) -> Int\n}\n"
+
+test fn bph_row_path_as_field_of_other_module_refuses_unbound() -> Bool {
+  bph_refused_with(subject_src: bph_subject_plain, peers: bph_peers(contract_src: bph_peer_std_algebra_field), reason: ^resolve_reason_unbound_symbol)
+}
+
+data bph_peer_std_algebra_with_value_type: String = "module std.algebra\n\nfn other_shape() -> Int {\n  0\n}\n\ntype ShapeValue {\n  n: Int\n}\n"
+
+data bph_subject_uses_peer_type: String = "module p\n\nfn f(x: std.algebra.ShapeValue) -> Int {\n  0\n}\n"
+
+test fn bph_peer_declared_type_in_annotation_admitted() -> Bool {
+  bph_admits(subject_src: bph_subject_uses_peer_type, peers: bph_peers(contract_src: bph_peer_std_algebra_with_value_type))
+}
+
+data bph_subject_param_default_concat: String = "module p\n\nfn join(a: String, b: String = concat(\"a\", \"b\")) -> String {\n  a\n}\n"
+
+test fn bph_param_default_concat_admitted_by_roster_row() -> Bool {
+  bph_admits(subject_src: bph_subject_param_default_concat, peers: bph_peers(contract_src: bph_algebra_with_roster_rows))
+}
+
+data bph_subject_uses_peer_type_bare: String = "module p\n\nfn f(x: ShapeValue) -> Int {\n  0\n}\n"
+
+test fn bph_bare_peer_type_in_annotation_refuses_unbound() -> Bool {
+  bph_refused_with(subject_src: bph_subject_uses_peer_type_bare, peers: bph_peers(contract_src: bph_peer_std_algebra_with_value_type), reason: ^resolve_reason_unbound_symbol)
+}
+
+data bph_subject_record_field_type_concat: String = "module p\n\ntype Config {\n  text: concat\n}\n"
+
+test fn bph_record_field_type_concat_refuses_unbound() -> Bool {
+  bph_refused_with(subject_src: bph_subject_record_field_type_concat, peers: bph_peers(contract_src: bph_algebra_with_roster_rows), reason: ^resolve_reason_unbound_symbol)
+}
+
+data bph_subject_record_field_type_split: String = "module p\n\ntype Config {\n  text: split\n}\n"
+
+test fn bph_record_field_type_split_refuses_unbound() -> Bool {
+  bph_refused_with(subject_src: bph_subject_record_field_type_split, peers: bph_peers(contract_src: bph_contract_split), reason: ^resolve_reason_unbound_symbol)
+}
+
+data bph_std_module_record_algebra_field: String = "module std\n\ntype algebra {\n  collection_concat_shape: Int\n}\n"
+
+data bph_std_module_record_algebra_field_fn_type: String = "module std\n\ntype algebra {\n  collection_concat_shape: fn(Int) -> Int\n}\n"
+
+data bph_algebra_concat_row_is_alias_int: String = "module std.algebra\n\nfn other_shape() -> Int {\n  0\n}\n\ntype collection_concat_shape = Int\n"
+
+data bph_algebra_concat_row_is_alias_fn: String = "module std.algebra\n\nfn other_shape() -> Int {\n  0\n}\n\ntype collection_concat_shape = fn(Int) -> Int\n"
+
+test fn bph_row_as_field_with_peer_without_rows_refuses_unbound() -> Bool {
+  bph_refused_with(subject_src: bph_subject_plain, peers: [ bph_contract_peer(contract_src: bph_std_module_record_algebra_field), bph_contract_peer(contract_src: bph_algebra_without_roster_rows) ], reason: ^resolve_reason_unbound_symbol) && bph_head_is_roster_row(head: ^concat)
+}
+
+test fn bph_row_as_field_of_fn_type_with_peer_refuses_unbound() -> Bool {
+  bph_refused_with(subject_src: bph_subject_plain, peers: [ bph_contract_peer(contract_src: bph_std_module_record_algebra_field_fn_type), bph_contract_peer(contract_src: bph_algebra_without_roster_rows) ], reason: ^resolve_reason_unbound_symbol) && bph_head_is_roster_row(head: ^concat)
+}
+
+test fn bph_row_as_alias_int_refuses_unbound() -> Bool {
+  bph_refused_with(subject_src: bph_subject_plain, peers: bph_peers(contract_src: bph_algebra_concat_row_is_alias_int), reason: ^resolve_reason_unbound_symbol) && bph_head_is_roster_row(head: ^concat)
+}
+
+test fn bph_row_as_alias_fn_refuses_unbound() -> Bool {
+  bph_refused_with(subject_src: bph_subject_plain, peers: bph_peers(contract_src: bph_algebra_concat_row_is_alias_fn), reason: ^resolve_reason_unbound_symbol) && bph_head_is_roster_row(head: ^concat)
+}
+
+test fn bph_row_as_data_fn_typed_refuses_unbound() -> Bool {
+  bph_refused_with(subject_src: bph_subject_plain, peers: bph_peers(contract_src: bph_algebra_concat_row_is_data_fn_typed), reason: ^resolve_reason_unbound_symbol) && bph_head_is_roster_row(head: ^concat)
+}
+test fn bph_refused_roster_declaration_falls_back_to_primitive_contract() -> Bool {
+  let peers = [ bph_contract_peer(contract_src: bph_algebra_concat_row_is_record_type), bph_contract_peer(contract_src: bph_contract_base) ]
+  bph_admits(subject_src: bph_subject_plain, peers: peers)
+    && bph_head_is_roster_row(head: ^concat)
+    && bph_head_declaration_paths(subject_src: bph_subject_plain, peers: peers) == [ "std.primitives.concat_contract" ]
+}
+
+test fn bph_valid_roster_declaration_wins_over_primitive_contract() -> Bool {
+  let peers = [ bph_contract_peer(contract_src: bph_algebra_with_roster_rows), bph_contract_peer(contract_src: bph_contract_base) ]
+  bph_admits(subject_src: bph_subject_plain, peers: peers)
+    && bph_head_declaration_paths(subject_src: bph_subject_plain, peers: peers) == [ "std.algebra.collection_concat_shape" ]
+}
+
+test fn bph_valid_roster_declaration_wins_over_primitive_contract_reversed_peers() -> Bool {
+  let peers = [ bph_contract_peer(contract_src: bph_contract_base), bph_contract_peer(contract_src: bph_algebra_with_roster_rows) ]
+  bph_admits(subject_src: bph_subject_plain, peers: peers)
+    && bph_head_declaration_paths(subject_src: bph_subject_plain, peers: peers) == [ "std.algebra.collection_concat_shape" ]
+}
+
+data bph_algebra_concat_row_is_data_fn_typed: String = "module std.algebra\n\nfn collection_count_shape() -> Int {\n  0\n}\n\nfn concat_impl(x: Int) -> Int {\n  x\n}\n\ndata collection_concat_shape: fn(Int) -> Int = concat_impl\n"
+data bph_algebra_concat_row_is_generic_alias_fn: String = "module std.algebra\n\nfn other_shape() -> Int {\n  0\n}\n\ntype collection_concat_shape<T> = fn(T) -> T\n"
+
+test fn bph_row_as_generic_alias_fn_refuses_unbound() -> Bool {
+  bph_refused_with(subject_src: bph_subject_plain, peers: bph_peers(contract_src: bph_algebra_concat_row_is_generic_alias_fn), reason: ^resolve_reason_unbound_symbol) && bph_head_is_roster_row(head: ^concat)
+}
+
+data bph_algebra_with_generic_roster_row: String = "module std.algebra\n\nfn collection_concat_shape<T>(x: T) -> T {\n  x\n}\n\nfn collection_count_shape() -> Int {\n  0\n}\n"
+
+test fn bph_generic_row_declaration_admitted() -> Bool {
+  bph_admits(subject_src: bph_subject_plain, peers: bph_peers(contract_src: bph_algebra_with_generic_roster_row))
+}
+
+data bph_subject_type_param_roster_head: String = "module p\n\nfn f<concat>(x: concat) -> concat {\n  x\n}\n"
+
+test fn bph_type_param_named_like_roster_head_is_accepted() -> Bool {
+  bph_admits(subject_src: bph_subject_type_param_roster_head, peers: bph_peers(contract_src: bph_algebra_with_roster_rows))
+}
+
+data bph_subject_type_param_visible_type: String = "module p\n\ntype Widget {\n  w: Int\n}\n\nfn f<Widget>(x: Widget) -> Widget {\n  x\n}\n"
+
+test fn bph_type_param_named_like_visible_type_still_refused() -> Bool {
+  bph_refused_with(subject_src: bph_subject_type_param_visible_type, peers: bph_peers(contract_src: bph_algebra_with_roster_rows), reason: ^resolve_reason_type_parameter_shadows_visible_name)
+}
+
+fn bph_index_of_parsed(source: String, census: Bool) -> std.optional.Optional<v2.std.symbol_index.SymbolIndex> {
+  match v2.std.diagnostic.bind_outcome(
+    o: v2.compiler.tokenize.tokenize_prepared(text: source, file: ^bare_primitive_head_witness, prepared: v2.compiler.program_assembly.dag_prepared_lex()),
+    f: fn(tokens) { v2.test.claim.parse.supplied_token_stream_support.supplied_stream_parse(tokens: tokens) }
+  ) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.optional_absent()
+    v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } =>
+      if census {
+        match v2.compiler.normalize.normalize_census(parse_tree: tree) {
+          v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.optional_absent()
+          v2.std.diagnostic.Accepted { value: provider, diagnostics: _ } =>
+            std.optional.optional_present(
+              value: v2.compiler.symbol_index_fill.symbol_index_fill_module_roots(
+                index: v2.std.symbol_index.empty_symbol_index(),
+                roots: std.algebra.Cons { head: v2.compiler.normalized_tree.census_tree_binding_source(t: provider), tail: std.algebra.Empty }
+              )
+            )
+        }
+      } else {
+        match v2.compiler.normalize.normalize(parse_tree: tree) {
+          v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.optional_absent()
+          v2.std.diagnostic.Accepted { value: twin, diagnostics: _ } =>
+            std.optional.optional_present(
+              value: v2.compiler.symbol_index_fill.symbol_index_fill_module_roots(
+                index: v2.std.symbol_index.empty_symbol_index(),
+                roots: v2.compiler.normalized_tree.normalized_tree_roots_to_binding_sources(roots: std.algebra.Cons { head: twin, tail: std.algebra.Empty })
+              )
+            )
+        }
+      }
+  }
+}
+
+test fn bph_census_and_normalized_provider_agree_on_the_mark() -> Bool {
+  let row_path = v2.std.qualified_name.qualified_name_from_dotted_string(dotted: "std.algebra.collection_concat_shape")
+  match bph_index_of_parsed(source: bph_algebra_with_roster_rows, census: false) {
+    std.optional.Absent => false
+    std.optional.Present { value: norm_index } =>
+      match bph_index_of_parsed(source: bph_algebra_with_roster_rows, census: true) {
+        std.optional.Absent => false
+        std.optional.Present { value: census_index } =>
+          v2.std.symbol_index.symbol_index_declares_direct_module_fn_at(index: norm_index, qualified_path: row_path)
+            && v2.std.symbol_index.symbol_index_declares_direct_module_fn_at(index: census_index, qualified_path: row_path)
+      }
+  }
+}
+
+test fn bph_subject_fn_marks_reach_resolved_declarations() -> Bool {
+  let module_qn = v2.std.qualified_name.qualified_name_from_dotted_string(dotted: "std.algebra")
+  let row_path = v2.std.qualified_name.qualified_name_from_dotted_string(dotted: "std.algebra.collection_concat_shape")
+  match v2.std.diagnostic.bind_outcome(
+    o: v2.compiler.tokenize.tokenize_prepared(text: bph_algebra_subject_roster_source, file: ^bare_primitive_head_witness, prepared: v2.compiler.program_assembly.dag_prepared_lex()),
+    f: fn(tokens) { v2.test.claim.parse.supplied_token_stream_support.supplied_stream_parse(tokens: tokens) }
+  ) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } =>
+      match v2.compiler.normalize.normalize(parse_tree: tree) {
+        v2.std.diagnostic.Rejected { diagnostics: _ } => false
+        v2.std.diagnostic.Accepted { value: twin, diagnostics: _ } =>
+          let resolved = v2.compiler.resolve.resolved_tree_of(
+            root: twin.root,
+            symbol_index: v2.std.symbol_index.empty_symbol_index(),
+            closure_declarations: v2.std.symbol_index.empty_symbol_index(),
+            module_outcomes: [],
+            outcome_index: v2.compiler.resolve.empty_module_outcome_index(),
+            member_kinds: v2.std.member_declaration_kind.MemberKindsCaptured {
+              covered: [module_qn],
+              members: [v2.std.member_declaration_kind.QualifiedDeclaredMember { module: module_qn, name: ^collection_concat_shape, kind: v2.std.member_declaration_kind.DeclaredFnMember }]
+            },
+            type_declaration_modifiers: v2.compiler.body_lowering_fold.TypeDeclarationModifiersCaptured { by_module: std.algebra.empty_map() },
+            bindings: []
+          )
+          v2.std.symbol_index.symbol_index_declares_direct_module_fn_at(index: resolved.resolved_declarations, qualified_path: row_path)
+      }
+  }
+}
+
+test fn bph_record_provider_after_fn_provider_refuses() -> Bool {
+  bph_refused_with(subject_src: bph_subject_plain, peers: [ bph_contract_peer(contract_src: bph_algebra_with_roster_rows), bph_contract_peer(contract_src: bph_std_module_record_algebra_field) ], reason: ^resolve_reason_unbound_symbol) && bph_head_is_roster_row(head: ^concat)
+}
+
+test fn bph_record_provider_before_fn_provider_admits() -> Bool {
+  bph_admits(subject_src: bph_subject_plain, peers: [ bph_contract_peer(contract_src: bph_std_module_record_algebra_field), bph_contract_peer(contract_src: bph_algebra_with_roster_rows) ])
+}
+
+test fn bph_duplicate_fn_provider_keeps_the_mark() -> Bool {
+  let row_path = v2.std.qualified_name.qualified_name_from_dotted_string(dotted: "std.algebra.collection_concat_shape")
+  match v2.std.diagnostic.bind_outcome(
+    o: v2.compiler.tokenize.tokenize_prepared(text: bph_algebra_with_roster_rows, file: ^bare_primitive_head_witness, prepared: v2.compiler.program_assembly.dag_prepared_lex()),
+    f: fn(tokens) { v2.test.claim.parse.supplied_token_stream_support.supplied_stream_parse(tokens: tokens) }
+  ) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } =>
+      match v2.compiler.normalize.normalize(parse_tree: tree) {
+        v2.std.diagnostic.Rejected { diagnostics: _ } => false
+        v2.std.diagnostic.Accepted { value: twin, diagnostics: _ } =>
+          let sources = v2.compiler.normalized_tree.normalized_tree_roots_to_binding_sources(roots: std.algebra.Cons { head: twin, tail: std.algebra.Empty })
+          v2.std.symbol_index.symbol_index_declares_direct_module_fn_at(
+            index: v2.compiler.symbol_index_fill.symbol_index_fill_module_roots(
+              index: v2.compiler.symbol_index_fill.symbol_index_fill_module_roots(
+                index: v2.std.symbol_index.empty_symbol_index(),
+                roots: sources
+              ),
+              roots: sources
+            ),
+            qualified_path: row_path
+          )
+      }
+  }
 }

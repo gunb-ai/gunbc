@@ -437,7 +437,10 @@ fn timestamp_diff_seconds(end: std.types.Timestamp, start: std.types.Timestamp) 
           if end_secs < start_secs {
             DurationInconsistentTimestamps
           } else {
-            DurationComputed { duration_seconds: std.measure.second(end_secs - start_secs) }
+            match std.checked_arithmetic.checked_int_to_nat(n: end_secs - start_secs) {
+              std.optional.Absent => DurationInconsistentTimestamps
+              std.optional.Present { value: duration_secs } => DurationComputed { duration_seconds: std.measure.second(count: duration_secs) }
+            }
           }
       }
   }

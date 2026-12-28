@@ -1,0 +1,92 @@
+module test.claim.selected_declaration_paths_witness
+
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+data left_label: String = "//test/claim/selected_path_left:probe_selected_path"
+data right_label: String = "//test/claim/selected_path_right:probe_selected_path"
+data left_body: String = "[eval-sequence] enter test.claim.selected_path_left.probe_selected_path"
+data right_body: String = "[eval-sequence] enter test.claim.selected_path_right.probe_selected_path"
+data support_body: String = "[eval-sequence] enter test.claim.selected_path_right.support"
+
+fn check_target_request(verb: String, labels: std.types.List<String>, expected: std.types.List<String>) -> std.process.ProcessExit {
+  let root = extdeps.git.inspect.git.Inspect.Toplevel().path
+  let bin = concat(extdeps.rust.cargo.cargo_default_release_dir(build_root: root as String), "/gunbc")
+  let result = extdeps.gunbc.gunbc.WitnessBin.Run(
+    workdir: root,
+    bin_path: "env" as std.types.FilePath,
+    args: std.algebra.list_append(
+      left: ["GUNBC_EVAL_SEQUENCE=1", bin, verb, "--local", "--wet", "--source-root", "dag", "--source-root", "src/v2"],
+      right: labels
+    ),
+    stderr_capture: std.shell_stream_capture.Complete
+  )
+  let entries = filter(xs: std.host_text.string_split_on(s: result.stderr, delimiter: "\n"), predicate: fn(line) {
+    starts_with(s: line, prefix: "[eval-sequence] enter ")
+  })
+  let held = filter(xs: std.host_text.string_split_on(s: result.stdout, delimiter: "\n"), predicate: fn(line) {
+    std.algebra.string_contains(s: line, pattern: " HELD outcome=Pass")
+  })
+  let missing = std.algebra.length(xs: expected) == 0
+  let verdicts_match = if missing {
+    result.exit_code == 2 && std.algebra.length(xs: held) == 0 &&
+      std.algebra.string_contains(s: result.stdout, pattern: "//test/claim/selected_path_right:probe_left_only UNOBSERVED outcome=OperandSelectedNothing")
+  } else {
+    result.exit_code == 0 && std.algebra.length(xs: held) == std.algebra.length(xs: labels) &&
+      all(labels, label => std.algebra.string_contains(s: result.stdout, pattern: concat(label, " HELD outcome=Pass")))
+  }
+  if result.stderr_truncated || !verdicts_match {
+    std.process.exit_failure(reason: concat("Unexpected claim outcomes ", result.stdout))
+  } else {
+    test.claim.entry_sequence_wet_witness.compare_visits(expected: expected, observed: entries, step: 1)
+  }
+}
+
+fn check_labels(labels: std.types.List<String>, expected: std.types.List<String>) -> std.process.ProcessExit {
+  match check_target_request(verb: "run", labels: labels, expected: expected) {
+    std.process.ExitSuccess => check_target_request(verb: "test", labels: labels, expected: expected)
+    std.process.ExitFailure { code: c, reason: r } => std.process.ExitFailure { code: c, reason: r }
+  }
+}
+
+test fn selecting_the_left_claim_runs_its_own_body() -> std.process.ProcessExit {
+  check_labels(labels: [left_label], expected: [left_body, support_body])
+}
+
+test fn selecting_the_right_claim_runs_its_own_body() -> std.process.ProcessExit {
+  check_labels(labels: [right_label], expected: [right_body])
+}
+
+test fn selecting_both_owners_runs_each_once() -> std.process.ProcessExit {
+  check_labels(labels: [left_label, right_label], expected: [left_body, support_body, right_body])
+}
+
+test fn reversing_the_labels_preserves_discovery_order() -> std.process.ProcessExit {
+  check_labels(labels: [right_label, left_label], expected: [left_body, support_body, right_body])
+}
+
+test fn an_unmatched_label_executes_no_entry() -> std.process.ProcessExit {
+  check_labels(labels: ["//test/claim/selected_path_right:probe_left_only"], expected: [])
+}
+
+test fn mixing_a_target_and_a_function_request_never_executes_the_function() -> Bool {
+  let bin = test.claim.serving.demand_serve_program_image_wet_witness.w_built_binary()
+  all([["--entry", "dag/test/claim/selected_path_left.dag"], ["--function", "probe_selected_path"], ["--arg", "x=1"], ["--native"]], conflict => {
+    let result = test.claim.serving.demand_serve_program_image_wet_witness.w_run(
+      bin: bin,
+      args: concat(["run", "--local", left_label], conflict)
+    )
+    result.code == 2 && std.algebra.string_contains(s: result.stderr, pattern: "cannot be used with")
+      && !std.algebra.string_contains(s: result.stdout, pattern: "outcome=")
+  })
+}
+
+test fn the_run_help_shows_both_request_forms_and_the_legacy_spelling_cannot_run_an_entry() -> Bool {
+  let bin = test.claim.serving.demand_serve_program_image_wet_witness.w_built_binary()
+  let help = test.claim.serving.demand_serve_program_image_wet_witness.w_run(bin: bin, args: ["run", "--help"])
+  let invalid = test.claim.serving.demand_serve_program_image_wet_witness.w_run(
+    bin: bin, args: ["test", "--source-root", "dag", "--entry", "dag/test/claim/selected_path_left.dag", "--function", "probe_selected_path"]
+  )
+  help.code == 0 && all(["--entry", "--function", "--native", "TARGET_PATTERN", "--wet", "--local"], option =>
+    std.algebra.string_contains(s: help.stdout, pattern: option))
+    && invalid.code == 2 && !std.algebra.string_contains(s: invalid.stderr, pattern: "[workspace-root]")
+}

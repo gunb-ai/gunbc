@@ -1011,6 +1011,35 @@ fn probe_compiler_identity(compiler: &Path, crate_dir: &Path) -> Result<String, 
     Ok(identity)
 }
 
+/// The variables the `cc` crate builds a dependency's C code with. It reads each of them bare, as
+/// `HOST_<name>`, as `TARGET_<name>` and as `<name>_<target>`. `cc` doesn't read `LDFLAGS`; it goes
+/// with them because C toolchains do.
+const C_BUILD_VARIABLES: [&str; 12] = [
+    "CC",
+    "CXX",
+    "AR",
+    "ARFLAGS",
+    "RANLIB",
+    "RANLIBFLAGS",
+    "CFLAGS",
+    "CXXFLAGS",
+    "LDFLAGS",
+    "CXXSTDLIB",
+    "CROSS_COMPILE",
+    "CRATE_CC_NO_DEFAULTS",
+];
+
+fn is_c_build_variable(name: &str) -> bool {
+    let bare = name
+        .strip_prefix("HOST_")
+        .or_else(|| name.strip_prefix("TARGET_"))
+        .unwrap_or(name);
+    C_BUILD_VARIABLES.iter().any(|variable| {
+        bare.strip_prefix(variable)
+            .is_some_and(|rest| rest.is_empty() || rest.starts_with('_'))
+    })
+}
+
 /// The `Command` and its receipt description, from one construction, with `compiler` and its
 /// `identity` supplied by the caller that resolved them (so the pure env shape is testable
 /// without a toolchain, and the resolving arm is testable separately). Every channel named
@@ -1019,19 +1048,21 @@ fn probe_compiler_identity(compiler: &Path, crate_dir: &Path) -> Result<String, 
 /// THE ONE REMOVAL LOOP, injectable so the control exercises the SAME code the production
 /// spawn runs: `ambient` names the variables the spawn would inherit (production passes the
 /// process's own keys; the control passes a planted list) and every `CARGO_*` name outside the
-/// three the lane itself binds or folds is removed from the command. A control that mutated the
-/// harness process instead would leak its planted variables into sibling tests.
+/// three the lane itself binds or folds, and every C build variable, is removed from the command.
+/// A control that mutated the harness process instead would leak its planted variables into
+/// sibling tests.
 fn bind_probe_cargo_removals(
     command: &mut std::process::Command,
     ambient: impl IntoIterator<Item = std::ffi::OsString>,
 ) {
     for key in ambient {
         let name = key.to_string_lossy().into_owned();
-        if name.starts_with("CARGO_")
-            && !matches!(
-                name.as_str(),
-                "CARGO_HOME" | "CARGO_TARGET_DIR" | "CARGO_ENCODED_RUSTFLAGS"
-            )
+        if is_c_build_variable(&name)
+            || name.starts_with("CARGO_")
+                && !matches!(
+                    name.as_str(),
+                    "CARGO_HOME" | "CARGO_TARGET_DIR" | "CARGO_ENCODED_RUSTFLAGS"
+                )
         {
             command.env_remove(name);
         }
@@ -1082,7 +1113,8 @@ pub(crate) fn probe_cargo_command_bound(
     // lane itself binds or folds: `CARGO_HOME` (its config the digest folds), `CARGO_TARGET_DIR`
     // and `CARGO_ENCODED_RUSTFLAGS` (both set explicitly above). The completeness claim of the
     // build-configuration axis is bounded by this removal: the probe build never sees an
-    // ambient `CARGO_*` override, so none needs an axis.
+    // ambient `CARGO_*` override, so none needs an axis. The C build variables are removed for the
+    // same reason.
     bind_probe_cargo_removals(&mut command, std::env::vars_os().map(|(key, _)| key));
     (
         command,
@@ -2770,7 +2802,7 @@ fn discovered_cargo_config_digest_at(
 ///   src/cargo/core/workspace.rs L484-L518, src/cargo/util/toml/mod.rs L2439-L2447).
 /// This is ONE segment more than the conservative 26-count reading: `patch` is kept because
 /// `patch.*.*.path` values resolve under the `patch` table. The walk that consults this list
-/// (`cargo_segments_hit_semantic_key`) is deliberately over-approximate in three stated ways,
+/// (`cargo_config_key_facts`) is deliberately over-approximate in three stated ways,
 /// every one of which separates digests for distinct homes - a cache MISS, never a collision,
 /// the safe direction; the collision side is MISSING a key cargo really resolves:
 /// - VALUE-BLIND: the name fires whatever its value, including `relative = false`, which cargo
@@ -2830,93 +2862,98 @@ struct DiscoveredConfigFold {
     env_relative: Vec<String>,
 }
 
-/// Key-name walk over the ONE parsed TOML table every admitted config file receives: fires iff
-/// a DECODED key segment at any depth (tables, inline tables, arrays of tables; dotted keys
-/// split on `.`) equals a member of `CARGO_RELATIVE_SEMANTIC_KEYS`, regardless of the key's
-/// value. The three stated over-approximations (value-blind, case-insensitive, generic names)
-/// and the per-segment cargo sources are on the const. The walk fires wherever the retired
-/// line-scan fired (same trim, quote-trim and lowercase), plus every position the line-scan
-/// could not see: rhs inline tables (`[env] ASSET = { relative = true }`), decoded quoted and
-/// escaped keys, and any nesting depth. Unparseable TOML never reaches this walk:
-/// `collect_discovered_cargo_config` parses first and refuses with `CargoConfigUnparseable`.
-fn cargo_segments_hit_semantic_key(table: &toml::Table) -> bool {
-    fn segment_hits(key: &str) -> bool {
-        key.split('.')
-            .map(|segment| {
-                segment
-                    .trim()
-                    .trim_matches('"')
-                    .trim_matches('\'')
-                    .to_ascii_lowercase()
-            })
-            .any(|segment| CARGO_RELATIVE_SEMANTIC_KEYS.contains(&segment.as_str()))
-    }
-    fn value_hits(value: &toml::Value) -> bool {
-        match value {
-            toml::Value::Table(nested) => table_hits(nested),
-            toml::Value::Array(items) => items.iter().any(value_hits),
-            _ => false,
+/// Visit each decoded TOML key once. Every key contributes to the per-file root
+/// decision, including variable names. Only keys below a direct `[env]` variable
+/// can mark that variable relative. Arrays carry the same owner as their parent.
+///
+/// Cargo merges `[env]` into the nearer table and keeps its definition root
+/// (cargo@083ac5135f96 src/cargo/util/context/mod.rs L1328, config_value.rs L177,
+/// schema.rs L475-L502). A farther declaration can therefore bind a nearer file.
+/// Preserve exact variable names and table order for that cross-file union.
+fn cargo_config_key_facts(table: &toml::Table) -> (bool, Vec<String>, Vec<String>) {
+    let mut other_fires = false;
+    let mut inspect = |key: &str| {
+        let mut relative = false;
+        for segment in key.split('.') {
+            let segment = segment
+                .trim()
+                .trim_matches('"')
+                .trim_matches('\'')
+                .to_ascii_lowercase();
+            other_fires = other_fires || CARGO_RELATIVE_SEMANTIC_KEYS.contains(&segment.as_str());
+            relative |= segment == "relative";
         }
-    }
-    fn table_hits(table: &toml::Table) -> bool {
-        table
-            .iter()
-            .any(|(key, value)| segment_hits(key) || value_hits(value))
-    }
-    // The table/array walk recurses on INPUT-shaped values, so it runs under the value-depth
-    // guard like every other Value walker in this crate (gunbc.recurring_failure_mode
-    // recursion_over_value_depth_uncounted_by_the_call_limit; enforced by build.rs).
-    crate::v1_interpreter::value_depth_guarded(|| table_hits(table))
-}
-
-/// Decoded variable names declared by the file's TOP-LEVEL `[env]` table (exact `env`,
-/// case-sensitive - cargo looks the table up by exact key). A non-table `[env]` declares none.
-fn cargo_env_declarations(table: &toml::Table) -> Vec<String> {
-    match table.get("env") {
-        Some(toml::Value::Table(entries)) => entries.keys().cloned().collect(),
-        _ => Vec::new(),
-    }
-}
-
-/// Variables of the file's TOP-LEVEL `[env]` whose entry contains a decoded `relative` segment
-/// at any depth - VALUE-BLIND (`relative = false` counts; the chosen over-approximation and its
-/// safe direction are on `CARGO_RELATIVE_SEMANTIC_KEYS`). Cargo merges `[env]` across the
-/// discovered files, nearest first, and the winning entry KEEPS THE DEFINITION OF THE TABLE IT
-/// MERGED INTO (cargo@083ac5135f96 src/cargo/util/context/mod.rs L1328, config_value.rs L177,
-/// schema.rs L475-L502): a `relative` declared by a FARTHER file resolves a NEARER file's value
-/// against the NEARER file's root, so the declaration alone cannot bind the file that needs
-/// binding - the rule in `discovered_cargo_config_digest_at` unions these declarations across
-/// every folded file and binds every file that declares a variable any file made relative.
-fn cargo_env_relative_declarations(table: &toml::Table) -> Vec<String> {
-    let entries = match table.get("env") {
-        Some(toml::Value::Table(entries)) => entries,
-        _ => return Vec::new(),
+        relative
     };
-    fn relative_in(value: &toml::Value) -> bool {
-        match value {
-            toml::Value::Table(nested) => nested.iter().any(|(key, value)| {
-                key.split('.')
-                    .map(|segment| {
-                        segment
-                            .trim()
-                            .trim_matches('"')
-                            .trim_matches('\'')
-                            .to_ascii_lowercase()
-                    })
-                    .any(|segment| segment == "relative")
-                    || crate::v1_interpreter::value_depth_guarded(|| relative_in(value))
-            }),
-            toml::Value::Array(items) => items
-                .iter()
-                .any(|item| crate::v1_interpreter::value_depth_guarded(|| relative_in(item))),
-            _ => false,
+    let mut pending = Vec::new();
+    let mut variables = Vec::new();
+    for (key, value) in table {
+        inspect(key);
+        if let ("env", toml::Value::Table(entries)) = (key.as_str(), value) {
+            for (name, entry) in entries {
+                inspect(name);
+                pending.push((entry, Some(variables.len())));
+                variables.push((name, false));
+            }
+        } else {
+            pending.push((value, None));
         }
     }
-    entries
-        .iter()
-        .filter(|(_, value)| relative_in(value))
-        .map(|(key, _)| key.clone())
-        .collect()
+    while let Some((value, owner)) = pending.pop() {
+        match value {
+            toml::Value::Table(entries) => {
+                for (key, child) in entries {
+                    if let (true, Some(index)) = (inspect(key), owner) {
+                        variables[index].1 = true;
+                    }
+                    pending.push((child, owner));
+                }
+            }
+            toml::Value::Array(items) => pending.extend(items.iter().map(|item| (item, owner))),
+            _ => {}
+        }
+    }
+    let mut env_decls = Vec::with_capacity(variables.len());
+    let mut env_relative = Vec::new();
+    for (name, relative) in variables {
+        env_decls.push(name.clone());
+        if relative {
+            env_relative.push(name.clone());
+        }
+    }
+    (other_fires, env_decls, env_relative)
+}
+
+/// The key by which a config file replaces a dependency's source with a local folder: `paths`,
+/// `patch.*.*.path`, `source.*.directory` or `source.*.local-registry`. The lock's checksums cover
+/// a local registry's archives, but not the index cargo resolves features from.
+fn cargo_local_source_override(table: &toml::Table) -> Option<String> {
+    let nested = |key: &str| {
+        table
+            .get(key)
+            .and_then(toml::Value::as_table)
+            .into_iter()
+            .flatten()
+            .filter_map(|(name, value)| Some((name, value.as_table()?)))
+    };
+    if table.contains_key("paths") {
+        return Some("paths".to_string());
+    }
+    for (source, entries) in nested("source") {
+        for key in ["directory", "local-registry"] {
+            if entries.contains_key(key) {
+                return Some(format!("source.{source}.{key}"));
+            }
+        }
+    }
+    for (source, packages) in nested("patch") {
+        for (package, entry) in packages {
+            if entry.as_table().is_some_and(|e| e.contains_key("path")) {
+                return Some(format!("patch.{source}.{package}.path"));
+            }
+        }
+    }
+    None
 }
 
 /// One admitted config file: `Ok(None)` when cargo would find nothing there (absent), `Err` with
@@ -3147,13 +3184,22 @@ fn collect_discovered_cargo_config(
                         "CargoConfigUnparseable: {label}: the TOML parser reports {e}; cargo fails                  the build on this file, so this lane refuses the key"
                     )
                 })?;
+                if let Some(key) = cargo_local_source_override(&table) {
+                    return Err(format!(
+                        "CargoConfigLocalSourceUnsupported: {label} at {} takes a dependency's \
+                         source from a local folder through `{key}`; that folder's content is in \
+                         no key",
+                        path.display()
+                    ));
+                }
+                let (other_fires, env_decls, env_relative) = cargo_config_key_facts(&table);
                 folds.push(DiscoveredConfigFold {
                     label: label.to_string(),
                     path: path.to_path_buf(),
                     body,
-                    other_fires: cargo_segments_hit_semantic_key(&table),
-                    env_decls: cargo_env_declarations(&table),
-                    env_relative: cargo_env_relative_declarations(&table),
+                    other_fires,
+                    env_decls,
+                    env_relative,
                 });
                 let base = physical.parent().ok_or_else(|| {
                     format!(
@@ -3336,7 +3382,7 @@ pub(crate) fn toolchain_axis_for_key_observed(
     )
 }
 
-fn toolchain_axis_from_cargo(
+pub(crate) fn toolchain_axis_from_cargo(
     cargo: &str,
     build_location: &Path,
     rustc_identity: &str,
@@ -3694,6 +3740,56 @@ mod tests {
     // bound spawn removes the whole namespace except the variables the lane itself binds or
     // folds; the fetch copies the spawn's environment, so it carries the same removals.
     #[test]
+    fn the_probe_spawn_carries_no_ambient_c_build_variable() {
+        let forms = |name: &str| {
+            [
+                name.to_string(),
+                format!("HOST_{name}"),
+                format!("TARGET_{name}"),
+                format!("{name}_aarch64_unknown_linux_gnu"),
+                format!("{name}_aarch64-unknown-linux-gnu"),
+            ]
+        };
+        let planted: Vec<String> = [
+            "CC",
+            "CXX",
+            "AR",
+            "ARFLAGS",
+            "RANLIB",
+            "RANLIBFLAGS",
+            "CFLAGS",
+            "CXXFLAGS",
+            "LDFLAGS",
+            "CXXSTDLIB",
+            "CROSS_COMPILE",
+        ]
+        .iter()
+        .flat_map(|name| forms(name))
+        .chain(
+            [
+                "CRATE_CC_NO_DEFAULTS",
+                "CC_FORCE_DISABLE",
+                "CC_SHELL_ESCAPED_FLAGS",
+                "CC_KNOWN_WRAPPER_CUSTOM",
+            ]
+            .map(String::from),
+        )
+        .collect();
+        for name in planted {
+            let mut command = std::process::Command::new("true");
+            bind_probe_cargo_removals(&mut command, [std::ffi::OsString::from(&name)]);
+            let removed: Vec<_> = command.get_envs().collect();
+            assert_eq!(removed, [(std::ffi::OsStr::new(&name), None)], "{name}");
+        }
+        let mut command = std::process::Command::new("true");
+        bind_probe_cargo_removals(
+            &mut command,
+            ["PATH", "HOME", "CCACHE_DIR", "ARCH"].map(std::ffi::OsString::from),
+        );
+        assert_eq!(command.get_envs().count(), 0);
+    }
+
+    #[test]
     fn the_probe_spawn_carries_no_ambient_cargo_config_overrides() {
         // THE CONTROL DRIVES THE PRODUCTION REMOVAL LOOP DIRECTLY: the planted names are
         // passed in, not written into the harness process, so nothing leaks to sibling tests
@@ -3859,6 +3955,50 @@ mod tests {
             cause.contains("CargoConfigIncludeExtUnsupported"),
             "the refusal must name the extension rule: {cause}"
         );
+    }
+
+    #[test]
+    fn a_local_source_override_refuses_the_key() {
+        for (at, (config, key)) in [
+            ("paths = [\"vendor/im\"]\n", "`paths`"),
+            (
+                "[patch.crates-io]\nim = { path = \"vendor/im\" }\n",
+                "`patch.crates-io.im.path`",
+            ),
+            (
+                "[source.vendored]\ndirectory = \"vendor\"\n",
+                "`source.vendored.directory`",
+            ),
+            (
+                "[source.local]\nlocal-registry = \"vendor\"\n",
+                "`source.local.local-registry`",
+            ),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let direct = plant_cargo_config_scratch(&format!("local-source-{at}"), config, &[]);
+            let included = plant_cargo_config_scratch(
+                &format!("local-source-{at}-included"),
+                "include = [\"b.toml\"]",
+                &[("b.toml", config)],
+            );
+            for root in [direct, included] {
+                let cause = probe_build_configuration_for_key_with_roots(&root, None)
+                    .expect_err("a local source override must refuse");
+                assert!(
+                    cause.contains("CargoConfigLocalSourceUnsupported") && cause.contains(key),
+                    "{key}: {cause}"
+                );
+            }
+        }
+        let root = plant_cargo_config_scratch(
+            "local-source-admitted",
+            "[patch.crates-io]\nim = { git = \"https://example.com/im\" }\n",
+            &[],
+        );
+        probe_build_configuration_for_key_with_roots(&root, None)
+            .expect("a source the lock names is admitted");
     }
 
     #[test]
@@ -4070,9 +4210,8 @@ mod tests {
     // met the home directory itself (rust-lang/cargo@083ac5135f96
     // src/cargo/util/context/mod.rs L1670-1693). Identical configs in the met `.cargo`
     // directory (base/.cargo, met from base/build) and in a separate CARGO_HOME directory
-    // give the build's cargo TWO paths-source roots - a relative `paths = { mycrate =
-    // "vendor/mycrate" }` resolves against its defining config's directory - while with the met home skipped there is
-    // ONE. Pre-change both scenarios folded two entries and minted one digest.
+    // give the build's cargo TWO target files - a relative `build.target` entry resolves against its
+    // defining config's directory - while with the met home skipped there is ONE. Pre-change both scenarios folded two entries and minted one digest.
     #[test]
     fn a_home_equal_to_a_met_ancestor_cargo_dir_mints_once() {
         let scratch = build_probe_scratch("r9-home");
@@ -4082,20 +4221,23 @@ mod tests {
         std::fs::create_dir_all(&ancestor_cargo).expect("ancestor .cargo");
         std::fs::write(
             ancestor_cargo.join("config"),
-            "paths = [\"vendor/mycrate\"]\n",
+            "[build]\ntarget = [\"vendor/custom.json\"]\n",
         )
         .expect("ancestor config");
         let met = probe_build_configuration_for_key_with_roots(&build, Some(&ancestor_cargo))
             .expect("a home the ancestor walk met must mint");
         let other_home = scratch.join("home");
         std::fs::create_dir_all(&other_home).expect("home dir");
-        std::fs::write(other_home.join("config"), "paths = [\"vendor/mycrate\"]\n")
-            .expect("home config");
+        std::fs::write(
+            other_home.join("config"),
+            "[build]\ntarget = [\"vendor/custom.json\"]\n",
+        )
+        .expect("home config");
         let separate = probe_build_configuration_for_key_with_roots(&build, Some(&other_home))
             .expect("a separate home must mint");
         assert_ne!(
             met, separate,
-            "one override root and two override roots must not share a folded digest"
+            "one target file and two target files must not share a folded digest"
         );
         let _ = std::fs::remove_dir_all(scratch);
     }
@@ -4104,9 +4246,9 @@ mod tests {
     // comparison is raw `PathBuf` equality (rust-lang/cargo@083ac5135f96
     // src/cargo/util/context/mod.rs L1674-1691), so a home spelled as a SYMLINK to a met
     // ancestor `.cargo` is not met and cargo loads its config a second time - arrays
-    // ACCUMULATE (the paths list gains a second entry) and cargo's override roots become
-    // {scratch/override from the ancestor spelling, scratch/override from the link spelling},
-    // two roots even though both name the same directory, because each relative value keeps
+    // ACCUMULATE (the target list gains a second entry) and cargo's target files become
+    // {one from the ancestor spelling, one from the link spelling},
+    // two entries even though both name the same directory, because each relative value keeps
     // its own defining directory (src/cargo/util/context/value.rs L105-112). With the plain
     // met spelling the home is skipped and there is ONE discovery. The key must differ.
     // The round-9 physical-directory skip minted one key for both spellings; this control
@@ -4120,7 +4262,7 @@ mod tests {
         std::fs::create_dir_all(&ancestor_cargo).expect("ancestor .cargo");
         std::fs::write(
             ancestor_cargo.join("config"),
-            "paths = [\"vendor/mycrate\"]\n",
+            "[build]\ntarget = [\"vendor/custom.json\"]\n",
         )
         .expect("ancestor config");
         let met = probe_build_configuration_for_key_with_roots(&build, Some(&ancestor_cargo))
@@ -4131,15 +4273,15 @@ mod tests {
             .expect("the symlinked met home must mint");
         assert_ne!(
             met, linked,
-            "a symlinked home is a second discovery for cargo (two accumulating override \
-             roots), so it must not share the skipped-home key"
+            "a symlinked home is a second discovery for cargo (two accumulating target \
+             files), so it must not share the skipped-home key"
         );
         let _ = std::fs::remove_dir_all(scratch);
     }
 
     // ROUND-10 CONTROL (side-chat P1, the defining-root binding): two homes in DIFFERENT
-    // parent directories carrying byte-identical `paths = [\"vendor/mycrate\"]` give the build's
-    // cargo two DIFFERENT override roots - each relative entry resolves against its own
+    // parent directories carrying byte-identical relative `build.target` give the build's
+    // cargo two DIFFERENT target files - each relative entry resolves against its own
     // defining config's root, the directory above `.cargo` (rust-lang/cargo@083ac5135f96
     // src/cargo/util/context/value.rs L105-112; tests/testsuite/path.rs L1573) - so a digest
     // that folded bare bytes at a fixed label could never tell the runs apart. It must.
@@ -4152,17 +4294,23 @@ mod tests {
         let home2 = scratch.join("home2/.cargo");
         std::fs::create_dir_all(&home1).expect("home1 .cargo");
         std::fs::create_dir_all(&home2).expect("home2 .cargo");
-        std::fs::write(home1.join("config"), "paths = [\"vendor/mycrate\"]\n")
-            .expect("home1 config");
-        std::fs::write(home2.join("config"), "paths = [\"vendor/mycrate\"]\n")
-            .expect("home2 config");
+        std::fs::write(
+            home1.join("config"),
+            "[build]\ntarget = [\"vendor/custom.json\"]\n",
+        )
+        .expect("home1 config");
+        std::fs::write(
+            home2.join("config"),
+            "[build]\ntarget = [\"vendor/custom.json\"]\n",
+        )
+        .expect("home2 config");
         let first = probe_build_configuration_for_key_with_roots(&build, Some(&home1))
             .expect("home1 mints");
         let second = probe_build_configuration_for_key_with_roots(&build, Some(&home2))
             .expect("home2 mints");
         assert_ne!(
             first, second,
-            "byte-identical relative `paths` under distinct defining roots must not share a \
+            "byte-identical relative `build.target` under distinct defining roots must not share a \
              digest"
         );
         let _ = std::fs::remove_dir_all(scratch);
@@ -4283,6 +4431,31 @@ mod tests {
     }
 
     #[test]
+    fn only_keys_below_exact_env_variables_bind_merged_declarations() {
+        let table = r#"
+            [env]
+            ASSET = [[{ "nested.ReLaTiVe" = false }]]
+            BOTH = [{ relative = true }, { relative = false }]
+            DATA = { value = "relative" }
+            "relative" = "plain"
+            [ENV]
+            OTHER = { relative = true }
+            [tools.env]
+            EXTRA = { relative = true }
+        "#
+        .parse::<toml::Table>()
+        .unwrap();
+        let (bind, declared, relative) = cargo_config_key_facts(&table);
+        assert!(bind);
+        assert_eq!(declared, ["ASSET", "BOTH", "DATA", "relative"]);
+        assert_eq!(relative, ["ASSET", "BOTH"]);
+
+        let table =
+            r#"env = [{ asset = { "x.RELATIVE" = false } }]"#.parse::<toml::Table>().unwrap();
+        assert_eq!(cargo_config_key_facts(&table), (true, vec![], vec![]));
+    }
+
+    #[test]
     fn an_inline_env_relative_true_config_moves_the_fold_between_distinct_homes() {
         // Cargo 1.93 resolves { value = "assets", relative = true } against the DEFINITION ROOT
         // (cargo@083ac5135f96 src/cargo/util/context/schema.rs L492-L502), so byte-identical
@@ -4324,13 +4497,15 @@ mod tests {
     }
 
     #[test]
-    fn an_escaped_quoted_paths_key_changes_the_fold_between_distinct_homes() {
-        // The parser DECODES the escape to `paths`; the retired scanner trimmed quotes but never
-        // decoded, so it saw the literal back-u text and stayed silent.
-        let (a, b) = two_homes_same_bytes("r14-escape", "\"pat\\u0068s\" = [\"x\"]\n");
-        assert_ne!(
-            a, b,
-            "a decoded key segment equal to a semantic key must bind the definition root"
+    fn an_escaped_quoted_paths_key_refuses_the_key() {
+        let root = plant_cargo_config_scratch("r14-escape", "\"pat\\u0068s\" = [\"x\"]\n", &[]);
+        let cause = probe_build_configuration_for_key_with_roots(&root, None)
+            .expect_err("a decoded key segment equal to `paths` must refuse");
+        assert!(
+            cause.contains("CargoConfigLocalSourceUnsupported")
+                && cause.contains("`paths`")
+                && cause.contains("ancestor-0/.cargo/config.toml"),
+            "{cause}"
         );
     }
 
@@ -5149,6 +5324,7 @@ error: could not compile `probe` (lib) due to 1 previous error
             module_dir: src,
             modules: vec!["m".to_string()],
             crate_count: 1,
+            members: Vec::new(),
             files: vec!["src/lib.rs".to_string(), "src/m.rs".to_string()],
         };
         (workspace, root.join("target"))

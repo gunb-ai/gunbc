@@ -250,7 +250,7 @@ fn stop_attempt(unit: std.types.NonEmptyStr, slice: std.types.NonEmptyStr) -> gu
 
 fn stop_a_running_cell(unit: std.types.NonEmptyStr, slice: std.types.NonEmptyStr) -> gunbc.runner.runner_microvm_lifecycle.TeardownStop
 {
-  let asked = systemd.Systemctl.KillUnitTerm(unit: unit).success
+  let asked = extdeps.systemd.systemctl.systemd.Systemctl.KillUnitTerm(unit: unit).success
   match poll_until_quiet(slice: slice, polls_remaining: polls_for(bound: gunbc.runner.runner_microvm_attempt_bounds.attempt_stop_grace)) {
     CgroupQuiet =>
       if asked {
@@ -325,7 +325,7 @@ fn attempt_binding_env_setting(attempt_token: std.types.NonEmptyStr) -> extdeps.
 
 fn observe_unit_attempt_binding(unit: std.types.NonEmptyStr) -> gunbc.runner.runner_microvm_lifecycle.UnitAttemptBindingReading
 {
-  let shown = systemd.Systemctl.ShowProperty(
+  let shown = extdeps.systemd.systemctl.systemd.Systemctl.ShowProperty(
     unit: unit,
     property: extdeps.systemd.systemd_unit_property_wire(property: extdeps.systemd.EnvironmentProperty),
   )
@@ -402,7 +402,7 @@ fn clean_attempt_resources(
   if !stop_admits_cleanup(stop: stop) {
     CleanupSkippedStopNotQuiescent
   } else {
-    let table = extdeps.filesystem.filesystem_io.Filesystem.Read(path: extdeps.linux.procfs.procfs_path_literal(p: extdeps.linux.procfs.ProcSelfMountinfo) as String)
+    let table = extdeps.filesystem.filesystem_io.Filesystem.Read(path: extdeps.linux.procfs_path.procfs_path_literal(p: extdeps.linux.procfs_path.ProcSelfMountinfo) as String)
     if !table.success {
       CleanupSkippedMountTableUnreadable { detail: table.error }
     } else {
@@ -529,7 +529,7 @@ fn teardown_stop_label(stop: gunbc.runner.runner_microvm_lifecycle.TeardownStop)
 
 fn release_retained_unit(after: gunbc.runner.runner_microvm_lifecycle.AttemptTeardownReadback) -> Bool
 {
-  systemd.Systemctl.ResetFailedUnit(unit: after.observed.stop.unit).success
+  extdeps.systemd.systemctl.systemd.Systemctl.ResetFailedUnit(unit: after.observed.stop.unit).success
 }
 
 fn release_after_persist(readback: gunbc.runner.runner_microvm_lifecycle.AttemptTeardownReadback, persisted: gunbc.runner.runner_microvm_cell_readiness_store.CellReadinessStorePersist) -> Bool
@@ -602,10 +602,20 @@ fn read_workspace_superblock(workspace_path: String) -> gunbc.runner.runner_atte
         extdeps.tools.e2fsprogs.Ext2SuperblockUnreadable { cause: c } =>
           gunbc.runner.runner_attempt_launch.WorkspaceReadbackFailed { reason: join([workspace_path, ": ", c], "") as std.types.NonEmptyStr }
         extdeps.tools.e2fsprogs.Ext2SuperblockRead { magic: m, block_count: bc, block_size: bs } =>
-          gunbc.runner.runner_attempt_launch.WorkspaceSuperblockRead {
-            image_path: workspace_path,
-            ext_magic: m == extdeps.tools.e2fsprogs.ext2_superblock_magic,
-            bytes: std.measure.byte_size(count: bc * bs),
+          match std.checked_arithmetic.checked_int_to_nat(n: bc) {
+            std.optional.Absent =>
+              gunbc.runner.runner_attempt_launch.WorkspaceReadbackFailed { reason: join([workspace_path, ": dumpe2fs reported a negative block count"], "") as std.types.NonEmptyStr }
+            std.optional.Present { value: block_count_nat } =>
+              match std.checked_arithmetic.checked_int_to_nat(n: bs) {
+                std.optional.Absent =>
+                  gunbc.runner.runner_attempt_launch.WorkspaceReadbackFailed { reason: join([workspace_path, ": dumpe2fs reported a negative block size"], "") as std.types.NonEmptyStr }
+                std.optional.Present { value: block_size_nat } =>
+                  gunbc.runner.runner_attempt_launch.WorkspaceSuperblockRead {
+                    image_path: workspace_path,
+                    ext_magic: m == extdeps.tools.e2fsprogs.ext2_superblock_magic,
+                    bytes: std.measure.byte_size(count: std.nat.nat_mul(a: block_count_nat, b: block_size_nat)),
+                  }
+              }
           }
       }
   }
@@ -752,7 +762,7 @@ fn run_jailer_in_cell(attempt: gunbc.runner.runner_microvm_attempt_identity.Micr
 
 fn observe_unit_exit_status(unit: std.types.NonEmptyStr) -> gunbc.runner.runner_microvm_lifecycle.UnitExitStatusReading
 {
-  let shown = systemd.Systemctl.ShowProperty(
+  let shown = extdeps.systemd.systemctl.systemd.Systemctl.ShowProperty(
     unit: unit,
     property: extdeps.systemd.systemd_unit_property_wire(property: extdeps.systemd.ExecMainStatus),
   )
@@ -773,7 +783,7 @@ fn observe_unit_exit_status(unit: std.types.NonEmptyStr) -> gunbc.runner.runner_
 
 fn await_terminal(unit: std.types.NonEmptyStr, polls_remaining: Int) -> gunbc.runner.runner_microvm_lifecycle.TerminalTrigger
 {
-  if systemd.Systemctl.IsActive(unit: unit).active == false {
+  if extdeps.systemd.systemctl.systemd.Systemctl.IsActive(unit: unit).active == false {
     gunbc.runner.runner_microvm_lifecycle.VmmExited { status: observe_unit_exit_status(unit: unit) }
   } else if polls_remaining <= 0 {
     gunbc.runner.runner_microvm_lifecycle.DeadlineReached
@@ -875,7 +885,7 @@ type AttemptConsoleBinding
 fn bind_attempt_console(identity: gunbc.runner.runner_microvm_lifecycle.AttemptIdentity, launch: AttemptLaunch) -> AttemptConsoleBinding {
   match launch {
     VmmStarted { unit: u, receipt: _ } => {
-      let shown = systemd.Systemctl.ShowProperty(unit: u, property: extdeps.systemd.systemd_unit_property_wire(property: extdeps.systemd.InvocationIDProperty))
+      let shown = extdeps.systemd.systemctl.systemd.Systemctl.ShowProperty(unit: u, property: extdeps.systemd.systemd_unit_property_wire(property: extdeps.systemd.InvocationIDProperty))
       attempt_console_binding_of(
         identity: identity,
         unit: u,

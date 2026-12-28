@@ -23,7 +23,7 @@ fn review_write(dir: String) -> ReviewRun {
   }
 }
 
-fn v2_cli_exit(run: ReviewRun) -> std.process.ProcessExit {
+fn review_exit(run: ReviewRun) -> std.process.ProcessExit {
   match run {
     ReviewWritten { path: p, bytes: b } => std.process.ExitSuccess
     ReviewEmitRefusedRun { reason: r } => std.process.exit_failure(reason: join(["tokens review emit refused: ", r], ""))
@@ -32,12 +32,20 @@ fn v2_cli_exit(run: ReviewRun) -> std.process.ProcessExit {
 }
 
 fn review_write_arg(dir: String) -> std.process.ProcessExit {
-  v2_cli_exit(run: review_write(dir: dir))
+  review_exit(run: review_write(dir: dir))
+}
+
+fn v2_cli_exit(outcome: std.process.ProcessExit) -> std.process.ProcessExit {
+  outcome
+}
+
+fn v2_cli_outcome_text(outcome: std.process.ProcessExit) -> String {
+  ""
 }
 
 fn v2_cli_main(argv: std.types.List<String>) -> std.process.ProcessExit {
   match get(argv, 0) {
-    std.optional.Present { value: dir } => v2_cli_exit(run: review_write(dir: dir))
+    std.optional.Present { value: dir } => review_write_arg(dir: dir)
     std.optional.Absent => std.process.exit_failure(reason: "usage: gunb_ai_tokens_review <out-dir>")
   }
 }

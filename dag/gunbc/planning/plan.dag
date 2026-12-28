@@ -5,10 +5,23 @@ data results: std.types.List<gunbc.planning.result.Result> = gunbc.planning.resu
 
 data plan: gunbc.planning.piece.Plan = gunbc.planning.result.plan_with_results(pieces: gunbc.planning.piece.roster.piece_roster, results: gunbc.planning.result.roster.result_roster)
 
-data active_results: std.types.List<gunbc.planning.piece.ResultId> = []
+data active_results: std.types.List<gunbc.planning.piece.ResultId> = [
+  gunbc.planning.result.factory_takes_a_ranked_piece_to_accepted.factory_takes_a_ranked_piece_to_accepted.id,
+  gunbc.planning.result.converted_repository_rebuilds_with_v1.converted_repository_rebuilds_with_v1.id,
+  gunbc.planning.result.native_seven_typed.native_seven_typed.id,
+  gunbc.planning.result.new_compiler_runs_a_program.new_compiler_runs_a_program.id,
+  gunbc.planning.result.interpreter_answers_nothing_from_rust.interpreter_answers_nothing_from_rust.id,
+  gunbc.planning.result.a_new_machine_reaches_its_role_with_no_hand_step.a_new_machine_reaches_its_role_with_no_hand_step.id,
+  gunbc.planning.result.a_test_costs_only_what_it_reaches.a_test_costs_only_what_it_reaches.id,
+]
 
 data max_ahead: Int = 1
 
 fn active_roots() -> std.types.List<String> {
-  map(filter(plan.pieces, p => any(p.delivers, d => any(active_results, r => (d as String) == (r as String)))), p => p.id as String)
+  gunbc.planning.active_paths.active_root_order(
+    paths: gunbc.planning.active_paths.active_paths(
+      active_results: gunbc.planning.plan.active_results,
+      pieces: gunbc.planning.plan.plan.pieces,
+    ),
+  )
 }

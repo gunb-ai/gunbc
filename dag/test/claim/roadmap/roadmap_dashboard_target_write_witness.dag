@@ -6,8 +6,14 @@ data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.Su
 data first_body: String = "first-bytes\n"
 data second_body: String = "second-bytes\n"
 
-fn fx_root() -> String {
-  extdeps.shell.shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_target_write.XXXXXX").path
+type FxAllocation {
+  success: Bool
+  path: String
+}
+
+fn fx_root() -> FxAllocation {
+  let made = extdeps.shell.shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_target_write.XXXXXX")
+  FxAllocation { success: made.success, path: made.path as String }
 }
 
 fn local_instance_with_workdir(root: String) -> gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance {
@@ -51,7 +57,7 @@ fn local_instance_with_workdir(root: String) -> gunbc.roadmap.roadmap_dashboard_
 
 fn is_written(outcome: gunbc.roadmap.roadmap_dashboard_target_write.DashboardCreateNewOutcome) -> Bool {
   match outcome {
-    gunbc.roadmap.roadmap_dashboard_target_write.CreateNewWritten => true
+    gunbc.roadmap.roadmap_dashboard_target_write.CreateNewWritten { written: _ } => true
     gunbc.roadmap.roadmap_dashboard_target_write.CreateNewRefused { exit_code: _, stderr: _ } => false
     gunbc.roadmap.roadmap_dashboard_target_write.CreateNewNotDispatched { reason: _ } => false
     gunbc.roadmap.roadmap_dashboard_target_write.CreateNewStagingResidue { stage: _, landed: _, stderr: _ } => false
@@ -60,7 +66,7 @@ fn is_written(outcome: gunbc.roadmap.roadmap_dashboard_target_write.DashboardCre
 
 fn is_refused(outcome: gunbc.roadmap.roadmap_dashboard_target_write.DashboardCreateNewOutcome) -> Bool {
   match outcome {
-    gunbc.roadmap.roadmap_dashboard_target_write.CreateNewWritten => false
+    gunbc.roadmap.roadmap_dashboard_target_write.CreateNewWritten { written: _ } => false
     gunbc.roadmap.roadmap_dashboard_target_write.CreateNewRefused { exit_code: _, stderr: _ } => true
     gunbc.roadmap.roadmap_dashboard_target_write.CreateNewNotDispatched { reason: _ } => false
     gunbc.roadmap.roadmap_dashboard_target_write.CreateNewStagingResidue { stage: _, landed: _, stderr: _ } => false
@@ -69,7 +75,7 @@ fn is_refused(outcome: gunbc.roadmap.roadmap_dashboard_target_write.DashboardCre
 
 fn is_not_dispatched(outcome: gunbc.roadmap.roadmap_dashboard_target_write.DashboardCreateNewOutcome) -> Bool {
   match outcome {
-    gunbc.roadmap.roadmap_dashboard_target_write.CreateNewWritten => false
+    gunbc.roadmap.roadmap_dashboard_target_write.CreateNewWritten { written: _ } => false
     gunbc.roadmap.roadmap_dashboard_target_write.CreateNewRefused { exit_code: _, stderr: _ } => false
     gunbc.roadmap.roadmap_dashboard_target_write.CreateNewNotDispatched { reason: _ } => true
     gunbc.roadmap.roadmap_dashboard_target_write.CreateNewStagingResidue { stage: _, landed: _, stderr: _ } => false
@@ -77,7 +83,11 @@ fn is_not_dispatched(outcome: gunbc.roadmap.roadmap_dashboard_target_write.Dashb
 }
 
 test fn create_new_lands_then_refuses_over_existing_and_keeps_bytes_by_real_execution() -> Bool {
-  let root = fx_root()
+  let fx = fx_root()
+  if !fx.success || fx.path == "" {
+    false
+  } else {
+  let root = fx.path
   let path = concat(root, "/entry")
   let instance = local_instance_with_workdir(root: root)
   let first = gunbc.roadmap.roadmap_dashboard_target_write.dashboard_target_write_create_new(instance: instance, path: path as std.types.FilePath, content: first_body)
@@ -94,20 +104,28 @@ test fn create_new_lands_then_refuses_over_existing_and_keeps_bytes_by_real_exec
     && after_second.content == first_body
     && listed_second.entries == "entry"
     && cleaned.success
+  }
 }
-
 test fn create_new_into_a_missing_parent_refuses_and_publishes_nothing_by_real_execution() -> Bool {
-  let root = fx_root()
+  let fx = fx_root()
+  if !fx.success || fx.path == "" {
+    false
+  } else {
+  let root = fx.path
   let path = concat(root, "/absent_dir/entry")
   let outcome = gunbc.roadmap.roadmap_dashboard_target_write.dashboard_target_write_create_new(instance: local_instance_with_workdir(root: root), path: path as std.types.FilePath, content: first_body)
   let probe = extdeps.filesystem.filesystem_io.Filesystem.Read(path: path)
   let listed = extdeps.filesystem.filesystem_io.Filesystem.List(path: root)
   let cleaned = extdeps.shell.shell.Remove.RecursiveForce(path: root)
   is_refused(outcome: outcome) && !probe.success && listed.entries == "" && cleaned.success
+  }
 }
-
 test fn create_new_over_an_existing_directory_refuses_and_creates_nothing_inside_by_real_execution() -> Bool {
-  let root = fx_root()
+  let fx = fx_root()
+  if !fx.success || fx.path == "" {
+    false
+  } else {
+  let root = fx.path
   let path = concat(root, "/entry")
   let made = extdeps.shell.exec.shell.Exec.RunArgv(program: "mkdir", arguments: ["--", path])
   let outcome = gunbc.roadmap.roadmap_dashboard_target_write.dashboard_target_write_create_new(instance: local_instance_with_workdir(root: root), path: path as std.types.FilePath, content: first_body)
@@ -115,10 +133,14 @@ test fn create_new_over_an_existing_directory_refuses_and_creates_nothing_inside
   let listed = extdeps.filesystem.filesystem_io.Filesystem.List(path: root)
   let cleaned = extdeps.shell.shell.Remove.RecursiveForce(path: root)
   made.exit_code == 0 && is_refused(outcome: outcome) && inside.entries == "" && listed.entries == "entry" && cleaned.success
+  }
 }
-
 test fn create_new_over_a_symlink_to_a_directory_refuses_and_creates_nothing_inside_by_real_execution() -> Bool {
-  let root = fx_root()
+  let fx = fx_root()
+  if !fx.success || fx.path == "" {
+    false
+  } else {
+  let root = fx.path
   let dir = concat(root, "/dir")
   let path = concat(root, "/entry")
   let made = extdeps.shell.exec.shell.Exec.RunArgv(program: "mkdir", arguments: ["--", dir])
@@ -127,11 +149,84 @@ test fn create_new_over_a_symlink_to_a_directory_refuses_and_creates_nothing_ins
   let inside = extdeps.filesystem.filesystem_io.Filesystem.List(path: dir)
   let cleaned = extdeps.shell.shell.Remove.RecursiveForce(path: root)
   made.exit_code == 0 && linked.exit_code == 0 && is_refused(outcome: outcome) && inside.entries == "" && cleaned.success
+  }
 }
-
 test fn ssh_arm_routes_through_typed_argv_and_stops_without_a_staging_path() -> Bool {
   let instance = gunbc.roadmap.roadmap_dashboard_instance.srv1_live_dashboard_instance()
   let routed = gunbc.roadmap.roadmap_dashboard_target_write.dashboard_target_write_create_new(instance: instance, path: "/tmp/x/entry" as std.types.FilePath, content: first_body)
   let relative = gunbc.roadmap.roadmap_dashboard_target_write.dashboard_target_write_create_new(instance: instance, path: "x/entry" as std.types.FilePath, content: first_body)
   is_not_dispatched(outcome: routed) && is_not_dispatched(outcome: relative)
+}
+
+fn staged_carried_identity(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, path: String) -> gunbc.roadmap.roadmap_dashboard_target_write.DashboardEntryIdentity {
+  match gunbc.roadmap.roadmap_dashboard_target_write.dashboard_target_entry_identity(instance: instance, path: path as std.types.FilePath) {
+    gunbc.roadmap.roadmap_dashboard_target_write.EntryAdmitted { identity: identity } => identity
+    gunbc.roadmap.roadmap_dashboard_target_write.EntryIdentityUnreadable { detail: _ } =>
+      gunbc.roadmap.roadmap_dashboard_target_write.EntryIdentity { device_inode: "0:0" as std.types.NonEmptyStr, kind: "unreadable" as std.types.NonEmptyStr, regular: false }
+  }
+}
+
+test fn staged_bytes_refuses_a_symlink_at_the_staging_path_and_leaves_the_referent_byte_for_byte_by_real_execution() -> Bool {
+  let fx = fx_root()
+  if !fx.success || fx.path == "" {
+    false
+  } else {
+  let root = fx.path
+  let referent = concat(root, "/referent")
+  let stage = concat(root, "/stage")
+  let referent_bytes = "REFERENT-BYTES-UNCHANGED\n"
+  let planted = extdeps.filesystem.filesystem_io.Filesystem.Write(path: referent, content: referent_bytes)
+  let linked = extdeps.shell.exec.shell.Exec.RunArgv(program: "ln", arguments: ["-s", "--", referent, stage])
+  let instance = local_instance_with_workdir(root: root)
+  let carried = test.claim.roadmap.roadmap_dashboard_target_write_witness.staged_carried_identity(instance: instance, path: stage)
+  let staged = gunbc.roadmap.roadmap_dashboard_target_write.dashboard_target_write_staged_bytes(instance: instance, stage: stage, carried: carried, content: "NEW-BYTES\n")
+  let refused = match staged {
+    gunbc.roadmap.roadmap_dashboard_target_write.StagedBytesRefusedNotRegular { kind: kind } => kind == "symbolic link"
+    _ => false
+  }
+  let referent_unchanged = extdeps.filesystem.filesystem_io.Filesystem.Read(path: referent).content == referent_bytes
+  let still_a_link = extdeps.shell.exec.shell.Exec.RunArgv(program: "test", arguments: ["-L", stage]).exit_code == 0
+  let cleaned = extdeps.shell.shell.Remove.RecursiveForce(path: root)
+  planted.success && linked.exit_code == 0 && refused && referent_unchanged && still_a_link && cleaned.success
+  }
+}
+test fn staged_bytes_refuses_a_fifo_at_the_staging_path_by_real_execution() -> Bool {
+  let fx = fx_root()
+  if !fx.success || fx.path == "" {
+    false
+  } else {
+  let root = fx.path
+  let stage = concat(root, "/stage")
+  let made = extdeps.shell.exec.shell.Exec.RunArgv(program: "mkfifo", arguments: ["--", stage])
+  let instance = local_instance_with_workdir(root: root)
+  let carried = test.claim.roadmap.roadmap_dashboard_target_write_witness.staged_carried_identity(instance: instance, path: stage)
+  let staged = gunbc.roadmap.roadmap_dashboard_target_write.dashboard_target_write_staged_bytes(instance: instance, stage: stage, carried: carried, content: "NEW-BYTES\n")
+  let refused = match staged {
+    gunbc.roadmap.roadmap_dashboard_target_write.StagedBytesRefusedNotRegular { kind: kind } => kind == "fifo"
+    _ => false
+  }
+  let still_a_fifo = extdeps.shell.exec.shell.Exec.RunArgv(program: "test", arguments: ["-p", stage]).exit_code == 0
+  let cleaned = extdeps.shell.shell.Remove.RecursiveForce(path: root)
+  made.exit_code == 0 && refused && still_a_fifo && cleaned.success
+  }
+}
+test fn staged_bytes_writes_through_a_carried_regular_identity_by_real_execution() -> Bool {
+  let fx = fx_root()
+  if !fx.success || fx.path == "" {
+    false
+  } else {
+  let root = fx.path
+  let stage = concat(root, "/stage")
+  let planted = extdeps.filesystem.filesystem_io.Filesystem.Write(path: stage, content: "STALE\n")
+  let instance = local_instance_with_workdir(root: root)
+  let carried = test.claim.roadmap.roadmap_dashboard_target_write_witness.staged_carried_identity(instance: instance, path: stage)
+  let staged = gunbc.roadmap.roadmap_dashboard_target_write.dashboard_target_write_staged_bytes(instance: instance, stage: stage, carried: carried, content: "NEW-BYTES\n")
+  let written = match staged {
+    gunbc.roadmap.roadmap_dashboard_target_write.StagedBytesWritten => true
+    _ => false
+  }
+  let bytes_landed = extdeps.filesystem.filesystem_io.Filesystem.Read(path: stage).content == "NEW-BYTES\n"
+  let cleaned = extdeps.shell.shell.Remove.RecursiveForce(path: root)
+  planted.success && carried.regular && written && bytes_landed && cleaned.success
+  }
 }

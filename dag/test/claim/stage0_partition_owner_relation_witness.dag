@@ -1,0 +1,431 @@
+module test.claim.stage0_partition_owner_relation_witness
+
+data fixture_host_package: String = "fixture-host"
+
+data empty_roster_rows: std.types.List<v2.compiler.self_host.seed_retention_frontier.SeedRetentionFrontierRow> = []
+
+fn row(package: String, kind: gunbc.stage0.stage0_crate_partition_generated.GeneratedPartitionCrateKind, modules: List<String>) -> gunbc.stage0.stage0_crate_partition_generated.GeneratedPartitionCrateRow {
+  gunbc.stage0.stage0_crate_partition_generated.GeneratedPartitionCrateRow {
+    package_name: package,
+    crate_dir: concat("src/fixture/", package),
+    kind: kind,
+    modules: modules,
+    reexport_packages: [],
+    carries_non_empty_wrappers: false
+  }
+}
+
+fn single_owner_rows() -> List<gunbc.stage0.stage0_crate_partition_generated.GeneratedPartitionCrateRow> {
+  [
+    test.claim.stage0_partition_owner_relation_witness.row(package: "alpha", kind: gunbc.stage0.stage0_crate_partition_generated.GeneratedLayeredCoreCrate, modules: ["alpha_module", "probe_module"]),
+    test.claim.stage0_partition_owner_relation_witness.row(package: "beta", kind: gunbc.stage0.stage0_crate_partition_generated.GeneratedLayeredCoreCrate, modules: ["beta_module"])
+  ]
+}
+
+fn two_owner_rows() -> List<gunbc.stage0.stage0_crate_partition_generated.GeneratedPartitionCrateRow> {
+  [
+    test.claim.stage0_partition_owner_relation_witness.row(package: "alpha", kind: gunbc.stage0.stage0_crate_partition_generated.GeneratedLayeredCoreCrate, modules: ["alpha_module", "probe_module"]),
+    test.claim.stage0_partition_owner_relation_witness.row(package: "beta", kind: gunbc.stage0.stage0_crate_partition_generated.GeneratedFoundationCrate, modules: ["beta_module", "probe_module"])
+  ]
+}
+
+fn non_bearing_rows() -> List<gunbc.stage0.stage0_crate_partition_generated.GeneratedPartitionCrateRow> {
+  [
+    test.claim.stage0_partition_owner_relation_witness.row(package: "emit_core", kind: gunbc.stage0.stage0_crate_partition_generated.GeneratedEmitCoreCrate, modules: ["probe_module"]),
+    test.claim.stage0_partition_owner_relation_witness.row(package: "facade", kind: gunbc.stage0.stage0_crate_partition_generated.GeneratedFacadeCrate, modules: ["probe_module"])
+  ]
+}
+
+fn tree_with(rows: List<gunbc.stage0.stage0_crate_partition_generated.GeneratedPartitionCrateRow>) -> gunbc.stage0.stage0_emitted_edge_admission.Stage0EmittedTreePackages {
+  gunbc.stage0.stage0_emitted_edge_admission.Stage0EmittedTreePackages {
+    rows: rows,
+    host_shell_package_name: test.claim.stage0_partition_owner_relation_witness.fixture_host_package,
+    host_shell_dependencies: []
+  }
+}
+
+test fn the_unique_module_bearing_owner_is_found() -> Bool {
+  match gunbc.stage0.stage0_emitted_edge_admission.stage0_partition_module_owner_package_name(module_basename: "probe_module", rows: gunbc.stage0.stage0_emitted_edge_admission.stage0_generated_partition_rows_to_owner_inputs(rows: test.claim.stage0_partition_owner_relation_witness.single_owner_rows())) {
+    gunbc.stage0.stage0_emitted_edge_admission.Stage0PartitionModuleOwnerOwned { package_name: package_name } => package_name == "alpha"
+    _ => false
+  }
+}
+
+test fn a_module_in_no_partition_row_is_missing() -> Bool {
+  match gunbc.stage0.stage0_emitted_edge_admission.stage0_partition_module_owner_package_name(module_basename: "ghost_module", rows: gunbc.stage0.stage0_emitted_edge_admission.stage0_generated_partition_rows_to_owner_inputs(rows: test.claim.stage0_partition_owner_relation_witness.single_owner_rows())) {
+    gunbc.stage0.stage0_emitted_edge_admission.Stage0PartitionModuleOwnerMissing { module_basename: named } => named == "ghost_module"
+    _ => false
+  }
+}
+
+test fn a_module_claimed_by_two_module_bearing_rows_is_ambiguous() -> Bool {
+  match gunbc.stage0.stage0_emitted_edge_admission.stage0_partition_module_owner_package_name(module_basename: "probe_module", rows: gunbc.stage0.stage0_emitted_edge_admission.stage0_generated_partition_rows_to_owner_inputs(rows: test.claim.stage0_partition_owner_relation_witness.two_owner_rows())) {
+    gunbc.stage0.stage0_emitted_edge_admission.Stage0PartitionModuleOwnerAmbiguous { module_basename: named, packages: packages } =>
+      named == "probe_module" && std.algebra.length(xs: packages) == 2 && test.claim.stage0_partition_owner_relation_witness.has(packages, "alpha") && test.claim.stage0_partition_owner_relation_witness.has(packages, "beta")
+    _ => false
+  }
+}
+
+test fn non_module_bearing_kinds_own_nothing() -> Bool {
+  match gunbc.stage0.stage0_emitted_edge_admission.stage0_partition_module_owner_package_name(module_basename: "probe_module", rows: gunbc.stage0.stage0_emitted_edge_admission.stage0_generated_partition_rows_to_owner_inputs(rows: test.claim.stage0_partition_owner_relation_witness.non_bearing_rows())) {
+    gunbc.stage0.stage0_emitted_edge_admission.Stage0PartitionModuleOwnerMissing { module_basename: named } => named == "probe_module"
+    _ => false
+  }
+}
+
+test fn the_committed_owner_answers_are_pinned() -> Bool {
+  match gunbc.stage0.stage0_emitted_edge_admission.stage0_partition_module_owner_package_name(module_basename: "v1_rt", rows: gunbc.stage0.stage0_emitted_edge_admission.stage0_generated_partition_rows_to_owner_inputs(rows: gunbc.stage0.stage0_crate_partition_generated.generated_partition_crate_rows)) {
+    gunbc.stage0.stage0_emitted_edge_admission.Stage0PartitionModuleOwnerOwned { package_name: "v1-stage0-runtime" } =>
+      match gunbc.stage0.stage0_emitted_edge_admission.stage0_partition_module_owner_package_name(module_basename: "std_types", rows: gunbc.stage0.stage0_emitted_edge_admission.stage0_generated_partition_rows_to_owner_inputs(rows: gunbc.stage0.stage0_crate_partition_generated.generated_partition_crate_rows)) {
+        gunbc.stage0.stage0_emitted_edge_admission.Stage0PartitionModuleOwnerOwned { package_name: "v1-stage0-std-core" } =>
+          match gunbc.stage0.stage0_emitted_edge_admission.stage0_partition_module_owner_package_name(module_basename: "v1_compiler_infer", rows: gunbc.stage0.stage0_emitted_edge_admission.stage0_generated_partition_rows_to_owner_inputs(rows: gunbc.stage0.stage0_crate_partition_generated.generated_partition_crate_rows)) {
+            gunbc.stage0.stage0_emitted_edge_admission.Stage0PartitionModuleOwnerOwned { package_name: "v1-stage0-v1-infer" } => true
+            _ => false
+          }
+        _ => false
+      }
+    _ => false
+  }
+}
+
+test fn edge_admission_refuses_a_module_claimed_by_two_partition_rows() -> Bool {
+  match gunbc.stage0.stage0_emitted_edge_admission.stage0_emitted_edge_admission(
+    edges: [gunbc.rust_emitted_edge.semantic_source_reference_edge(from: "probe_module", to_module: "alpha_module")],
+    emitted_population: [],
+    packages: test.claim.stage0_partition_owner_relation_witness.tree_with(rows: test.claim.stage0_partition_owner_relation_witness.two_owner_rows())
+  ) {
+    gunbc.stage0.stage0_emitted_edge_admission.Stage0EmittedEdgesPartitionAmbiguous { ambiguous: ambiguous } =>
+      std.algebra.length(xs: ambiguous) == 1
+        && ambiguous |> all(a =>
+          a.module == "probe_module" && std.algebra.length(xs: a.packages) == 2 && test.claim.stage0_partition_owner_relation_witness.has(a.packages, "alpha") && test.claim.stage0_partition_owner_relation_witness.has(a.packages, "beta"))
+    _ => false
+  }
+}
+
+test fn edge_admission_admits_a_singly_owned_endpoint_pair() -> Bool {
+  match gunbc.stage0.stage0_emitted_edge_admission.stage0_emitted_edge_admission(
+    edges: [gunbc.rust_emitted_edge.semantic_source_reference_edge(from: "probe_module", to_module: "alpha_module")],
+    emitted_population: [],
+    packages: test.claim.stage0_partition_owner_relation_witness.tree_with(rows: test.claim.stage0_partition_owner_relation_witness.single_owner_rows())
+  ) {
+    gunbc.stage0.stage0_emitted_edge_admission.Stage0EmittedEdgesAdmitted { edge_count: n } => n == 1
+    _ => false
+  }
+}
+
+test fn the_owner_path_and_the_relation_agree_on_a_unique_owner() -> Bool {
+  match gunbc.stage0.stage0_emitted_edge_admission.stage0_partition_module_owner_package_name(module_basename: "probe_module", rows: gunbc.stage0.stage0_emitted_edge_admission.stage0_generated_partition_rows_to_owner_inputs(rows: test.claim.stage0_partition_owner_relation_witness.single_owner_rows())) {
+    gunbc.stage0.stage0_emitted_edge_admission.Stage0PartitionModuleOwnerOwned { package_name: relation_package } =>
+      match gunbc.stage0.stage0_emitted_edge_admission.stage0_emitted_module_owner(module_basename: "probe_module", host_shell_modules: [], host_shell_package_name: test.claim.stage0_partition_owner_relation_witness.fixture_host_package, owner_inputs: gunbc.stage0.stage0_emitted_edge_admission.stage0_generated_partition_rows_to_owner_inputs(rows: test.claim.stage0_partition_owner_relation_witness.single_owner_rows())) {
+        gunbc.stage0.stage0_emitted_edge_admission.Stage0EmittedModuleOwned { package_name: owner_package } =>
+          relation_package == "alpha" && owner_package == relation_package
+        _ => false
+      }
+    _ => false
+  }
+}
+
+test fn the_host_shell_still_owns_a_module_outside_every_partition_row() -> Bool {
+  match gunbc.stage0.stage0_emitted_edge_admission.stage0_emitted_module_owner(module_basename: "cli_run", host_shell_modules: ["cli_run"], host_shell_package_name: test.claim.stage0_partition_owner_relation_witness.fixture_host_package, owner_inputs: gunbc.stage0.stage0_emitted_edge_admission.stage0_generated_partition_rows_to_owner_inputs(rows: test.claim.stage0_partition_owner_relation_witness.single_owner_rows())) {
+    gunbc.stage0.stage0_emitted_edge_admission.Stage0EmittedModuleOwned { package_name: package_name } => package_name == test.claim.stage0_partition_owner_relation_witness.fixture_host_package
+    _ => false
+  }
+}
+
+fn has(xs: List<String>, wanted: String) -> Bool {
+  any(xs: xs, predicate: fn(x) { x == wanted })
+}
+
+fn v2_row(unit: String, package: String, kind: gunbc.crate_partition.Stage0PartitionCrateKind, modules: List<String>) -> gunbc.crate_partition.Stage0PartitionCrateRow {
+  gunbc.crate_partition.Stage0PartitionCrateRow {
+    unit_id: unit as gunbc.crate_partition.CompilationUnitId,
+    package_name: package,
+    crate_dir: concat("src/fixture/", package),
+    kind: kind,
+    modules: modules,
+    reexport_packages: [],
+    carries_non_empty_wrappers: false
+  }
+}
+
+test fn the_decider_accepts_a_unique_module_bearing_owner() -> Bool {
+  v2.workflow.rust_crate_partition.stage0_module_owner_resolved_in_rows(
+    rows: [test.claim.stage0_partition_owner_relation_witness.v2_row(unit: "fixture-unit-alpha", package: "alpha", kind: gunbc.crate_partition.Stage0FoundationCrate, modules: ["alpha_module", "probe_module"])],
+    module_basename: "probe_module")
+}
+
+test fn the_decider_rejects_two_claimants() -> Bool {
+  !v2.workflow.rust_crate_partition.stage0_module_owner_resolved_in_rows(
+    rows: [
+      test.claim.stage0_partition_owner_relation_witness.v2_row(unit: "fixture-unit-alpha", package: "alpha", kind: gunbc.crate_partition.Stage0FoundationCrate, modules: ["alpha_module", "probe_module"]),
+      test.claim.stage0_partition_owner_relation_witness.v2_row(unit: "fixture-unit-beta", package: "beta", kind: gunbc.crate_partition.Stage0LayeredCoreCrate, modules: ["beta_module", "probe_module"])
+    ],
+    module_basename: "probe_module")
+}
+
+test fn the_decider_rejects_a_module_in_no_module_bearing_row() -> Bool {
+  !v2.workflow.rust_crate_partition.stage0_module_owner_resolved_in_rows(
+    rows: [test.claim.stage0_partition_owner_relation_witness.v2_row(unit: "fixture-unit-emit", package: "emit_core", kind: gunbc.crate_partition.Stage0EmitCoreCrate, modules: ["probe_module"])],
+    module_basename: "probe_module")
+}
+
+test fn the_decider_agrees_with_the_relation_on_live_rows() -> Bool {
+  v2.workflow.rust_crate_partition.stage0_module_bearing_crate_rows()
+    |> all(row => row.modules |> all(m =>
+      v2.workflow.rust_crate_partition.stage0_module_owner_resolved_in_rows(rows: v2.workflow.rust_crate_partition.stage0_module_bearing_crate_rows(), module_basename: m)
+        == match gunbc.stage0.stage0_emitted_edge_admission.stage0_partition_module_owner_package_name(
+             module_basename: m,
+             rows: v2.workflow.rust_crate_partition.stage0_module_bearing_crate_rows() |> map(r => gunbc.crate_partition.stage0_partition_crate_row_to_owner_input(row: r))
+           ) {
+             gunbc.stage0.stage0_emitted_edge_admission.Stage0PartitionModuleOwnerOwned { package_name: _ } => true
+             gunbc.stage0.stage0_emitted_edge_admission.Stage0PartitionModuleOwnerMissing { module_basename: _ } => false
+             gunbc.stage0.stage0_emitted_edge_admission.Stage0PartitionModuleOwnerAmbiguous { module_basename: _, packages: _ } => false
+           }))
+}
+
+fn v2_fixture_row(package: String, modules: List<String>) -> gunbc.crate_partition.Stage0PartitionCrateRow {
+  gunbc.crate_partition.Stage0PartitionCrateRow {
+    unit_id: "unit-fixture-assembly" as gunbc.crate_partition.CompilationUnitId,
+    package_name: package,
+    crate_dir: concat("src/fixture/", package),
+    kind: gunbc.crate_partition.Stage0LayeredCoreCrate,
+    modules: modules,
+    reexport_packages: [],
+    carries_non_empty_wrappers: false
+  }
+}
+
+fn v2_ambiguous_fixture_rows() -> List<gunbc.crate_partition.Stage0PartitionCrateRow> {
+  [
+    test.claim.stage0_partition_owner_relation_witness.v2_fixture_row(package: "gamma", modules: ["shared_fixture_module"]),
+    test.claim.stage0_partition_owner_relation_witness.v2_fixture_row(package: "delta", modules: ["shared_fixture_module"])
+  ]
+}
+
+test fn edge_admission_refuses_an_ambiguously_claimed_edge_target() -> Bool {
+  match gunbc.stage0.stage0_emitted_edge_admission.stage0_emitted_edge_admission(
+    edges: [gunbc.rust_emitted_edge.semantic_source_reference_edge(from: "alpha_module", to_module: "probe_module")],
+    emitted_population: [],
+    packages: test.claim.stage0_partition_owner_relation_witness.tree_with(rows: test.claim.stage0_partition_owner_relation_witness.two_owner_rows())
+  ) {
+    gunbc.stage0.stage0_emitted_edge_admission.Stage0EmittedEdgesPartitionAmbiguous { ambiguous: ambiguous } =>
+      std.algebra.length(xs: ambiguous) == 1
+        && ambiguous |> all(entry =>
+          entry.module == "probe_module"
+            && std.algebra.length(xs: entry.packages) == 2
+            && test.claim.stage0_partition_owner_relation_witness.has(entry.packages, "alpha")
+            && test.claim.stage0_partition_owner_relation_witness.has(entry.packages, "beta"))
+    _ => false
+  }
+}
+
+test fn a_module_held_only_by_non_module_bearing_rows_is_in_the_host_shell_list() -> Bool {
+  gunbc.stage0.stage0_emitted_edge_admission.stage0_host_shell_module_names(
+    declared_modules: ["probe_module", "alpha_module"],
+    owner_inputs: gunbc.stage0.stage0_emitted_edge_admission.stage0_generated_partition_rows_to_owner_inputs(rows: test.claim.stage0_partition_owner_relation_witness.non_bearing_rows())
+  ) == ["probe_module", "alpha_module"]
+}
+
+test fn a_module_held_only_by_an_emit_core_row_is_not_in_the_partition_owned_list() -> Bool {
+  v2.compiler.self_host.stage0_executable_assembly.stage0_partition_owned_module_basenames(
+    partition_rows: [test.claim.stage0_partition_owner_relation_witness.v2_row(unit: "fixture-unit-emit-core", package: "emit_core", kind: gunbc.crate_partition.Stage0EmitCoreCrate, modules: ["probe_module"])]
+  ) == []
+    && v2.compiler.self_host.stage0_executable_assembly.stage0_partition_owned_module_basenames(
+      partition_rows: [test.claim.stage0_partition_owner_relation_witness.v2_row(unit: "fixture-unit-layered-core", package: "layered_core", kind: gunbc.crate_partition.Stage0LayeredCoreCrate, modules: ["probe_module"])]
+    ) == ["probe_module"]
+}
+
+test fn the_assembly_owner_resolution_refuses_two_claimants_naming_both_packages() -> Bool {
+  match v2.compiler.self_host.stage0_executable_assembly.stage0_resolve_executable_module_owner(
+    module_basename: "shared_fixture_module",
+    partition_rows: test.claim.stage0_partition_owner_relation_witness.v2_ambiguous_fixture_rows(),
+    emitted_module_basenames: [],
+    retained_pub_mod_basenames: [],
+    wet_lib_rows: [],
+    roster_by_path: v2.compiler.self_host.seed_retention_frontier.frontier_index_scan(rows: test.claim.stage0_partition_owner_relation_witness.empty_roster_rows, path_of: fn(row) { row.crate_relative_path }).by_path
+  ) {
+    v2.compiler.self_host.stage0_executable_assembly.Stage0AssemblyOwnerRefused { cause: cause } =>
+      match cause {
+        v2.compiler.self_host.stage0_executable_assembly.ModuleOwnedByTwoPartitionPackages { module_basename: m, packages: ps } =>
+          m == "shared_fixture_module"
+            && std.algebra.length(xs: ps) == 2
+            && test.claim.stage0_partition_owner_relation_witness.has(ps, "gamma")
+            && test.claim.stage0_partition_owner_relation_witness.has(ps, "delta")
+        _ => false
+      }
+    _ => false
+  }
+}
+
+test fn the_assembly_owner_resolution_resolves_a_singly_owned_partition_module() -> Bool {
+  match v2.compiler.self_host.stage0_executable_assembly.stage0_resolve_executable_module_owner(
+    module_basename: "assembly_probe",
+    partition_rows: [test.claim.stage0_partition_owner_relation_witness.v2_row(unit: "fixture-unit-epsilon", package: "epsilon", kind: gunbc.crate_partition.Stage0LayeredCoreCrate, modules: ["assembly_probe"])],
+    emitted_module_basenames: [],
+    retained_pub_mod_basenames: [],
+    wet_lib_rows: [],
+    roster_by_path: v2.compiler.self_host.seed_retention_frontier.frontier_index_scan(rows: test.claim.stage0_partition_owner_relation_witness.empty_roster_rows, path_of: fn(row) { row.crate_relative_path }).by_path
+  ) {
+    v2.compiler.self_host.stage0_executable_assembly.Stage0AssemblyOwnerResolved { owner: owner } =>
+      match owner {
+        v2.compiler.self_host.stage0_executable_assembly.EmittedPartitionOwner { module_basename: m, package_name: p } => m == "assembly_probe" && p == "epsilon"
+        _ => false
+      }
+    _ => false
+  }
+}
+
+test fn the_assembly_owner_resolution_refuses_a_module_with_no_surface() -> Bool {
+  match v2.compiler.self_host.stage0_executable_assembly.stage0_resolve_executable_module_owner(
+    module_basename: "no_such_assembly_module",
+    partition_rows: [test.claim.stage0_partition_owner_relation_witness.v2_row(unit: "fixture-unit-epsilon", package: "epsilon", kind: gunbc.crate_partition.Stage0LayeredCoreCrate, modules: ["assembly_probe"])],
+    emitted_module_basenames: [],
+    retained_pub_mod_basenames: [],
+    wet_lib_rows: [],
+    roster_by_path: v2.compiler.self_host.seed_retention_frontier.frontier_index_scan(rows: test.claim.stage0_partition_owner_relation_witness.empty_roster_rows, path_of: fn(row) { row.crate_relative_path }).by_path
+  ) {
+    v2.compiler.self_host.stage0_executable_assembly.Stage0AssemblyOwnerRefused { cause: cause } =>
+      match cause {
+        v2.compiler.self_host.stage0_executable_assembly.ModuleOwnedByNoSurface { module_basename: m } => m == "no_such_assembly_module"
+        _ => false
+      }
+    _ => false
+  }
+}
+
+test fn the_owner_path_refuses_two_claimants_naming_both_packages() -> Bool {
+  match gunbc.stage0.stage0_emitted_edge_admission.stage0_emitted_module_owner(
+    module_basename: "probe_module",
+    host_shell_modules: [],
+    host_shell_package_name: test.claim.stage0_partition_owner_relation_witness.fixture_host_package,
+    owner_inputs: gunbc.stage0.stage0_emitted_edge_admission.stage0_generated_partition_rows_to_owner_inputs(rows: test.claim.stage0_partition_owner_relation_witness.two_owner_rows())
+  ) {
+    gunbc.stage0.stage0_emitted_edge_admission.Stage0EmittedModuleOwnedByTwoPackages { module_basename: m, packages: ps } =>
+      m == "probe_module" && std.algebra.length(xs: ps) == 2 && test.claim.stage0_partition_owner_relation_witness.has(xs: ps, wanted: "alpha") && test.claim.stage0_partition_owner_relation_witness.has(xs: ps, wanted: "beta")
+    _ => false
+  }
+}
+
+test fn the_assembly_owner_resolution_refuses_an_owned_module_with_two_surfaces() -> Bool {
+  match v2.compiler.self_host.stage0_executable_assembly.stage0_resolve_executable_module_owner(
+    module_basename: "assembly_probe",
+    partition_rows: [test.claim.stage0_partition_owner_relation_witness.v2_row(unit: "fixture-unit-epsilon", package: "epsilon", kind: gunbc.crate_partition.Stage0LayeredCoreCrate, modules: ["assembly_probe"])],
+    emitted_module_basenames: [],
+    retained_pub_mod_basenames: ["assembly_probe"],
+    wet_lib_rows: [],
+    roster_by_path: v2.compiler.self_host.seed_retention_frontier.frontier_index_scan(rows: test.claim.stage0_partition_owner_relation_witness.empty_roster_rows, path_of: fn(row) { row.crate_relative_path }).by_path
+  ) {
+    v2.compiler.self_host.stage0_executable_assembly.Stage0AssemblyOwnerRefused { cause: cause } =>
+      match cause {
+        v2.compiler.self_host.stage0_executable_assembly.ModuleOwnedByTwoSurfaces { module_basename: m, surfaces: surfaces } =>
+          m == "assembly_probe" && std.algebra.length(xs: surfaces) == 2
+        _ => false
+      }
+    _ => false
+  }
+}
+
+test fn the_partition_owned_list_keeps_foundation_rows_and_drops_emit_core_rows() -> Bool {
+  let owned = v2.compiler.self_host.stage0_executable_assembly.stage0_partition_owned_module_basenames(
+    partition_rows: [
+      test.claim.stage0_partition_owner_relation_witness.v2_row(unit: "fixture-unit-zeta", package: "zeta", kind: gunbc.crate_partition.Stage0FoundationCrate, modules: ["foundation_owned"]),
+      test.claim.stage0_partition_owner_relation_witness.v2_row(unit: "fixture-unit-emit-core", package: "emit_core", kind: gunbc.crate_partition.Stage0EmitCoreCrate, modules: ["emit_core_owned"])
+    ]
+  )
+  if test.claim.stage0_partition_owner_relation_witness.has(xs: owned, wanted: "foundation_owned") { !(test.claim.stage0_partition_owner_relation_witness.has(xs: owned, wanted: "emit_core_owned")) } else { false }
+}
+
+fn lib_rs_cli_run_claimant_rows() -> List<gunbc.stage0.stage0_crate_partition_generated.GeneratedPartitionCrateRow> {
+  [
+    test.claim.stage0_partition_owner_relation_witness.row(package: "alpha", kind: gunbc.stage0.stage0_crate_partition_generated.GeneratedFoundationCrate, modules: ["cli_run"]),
+    test.claim.stage0_partition_owner_relation_witness.row(package: "beta", kind: gunbc.stage0.stage0_crate_partition_generated.GeneratedLayeredCoreCrate, modules: ["cli_run"])
+  ]
+}
+
+fn lib_rs_macro_spliced_claimant_rows() -> List<gunbc.stage0.stage0_crate_partition_generated.GeneratedPartitionCrateRow> {
+  [
+    test.claim.stage0_partition_owner_relation_witness.row(package: "alpha", kind: gunbc.stage0.stage0_crate_partition_generated.GeneratedFoundationCrate, modules: ["v1_interpreter_dispatch_generated"]),
+    test.claim.stage0_partition_owner_relation_witness.row(package: "beta", kind: gunbc.stage0.stage0_crate_partition_generated.GeneratedLayeredCoreCrate, modules: ["v1_interpreter_dispatch_generated"])
+  ]
+}
+
+test fn the_lib_rs_declaration_check_refuses_an_ambiguous_block_module_naming_it_and_both_packages() -> Bool {
+  match gunbc.stage0.stage0_emitted_edge_admission.stage0_lib_rs_declaration_owners(
+    declared_names: [],
+    written_names: [],
+    has_compiler_tests: true,
+    standalone: true,
+    owner_inputs: gunbc.stage0.stage0_emitted_edge_admission.stage0_generated_partition_rows_to_owner_inputs(rows: test.claim.stage0_partition_owner_relation_witness.lib_rs_cli_run_claimant_rows())
+  ) {
+    gunbc.stage0.stage0_emitted_edge_admission.Stage0LibRsDeclarationOwnersRefused { module_basename: module_basename, packages: packages } =>
+      module_basename == "cli_run"
+        && std.algebra.length(xs: packages) == 2
+        && test.claim.stage0_partition_owner_relation_witness.has(xs: packages, wanted: "alpha")
+        && test.claim.stage0_partition_owner_relation_witness.has(xs: packages, wanted: "beta")
+    gunbc.stage0.stage0_emitted_edge_admission.Stage0LibRsDeclarationOwnersChecked { host_shell_modules: _ } => false
+  }
+}
+
+test fn the_lib_rs_declaration_check_refuses_an_ambiguous_macro_spliced_block_module() -> Bool {
+  match gunbc.stage0.stage0_emitted_edge_admission.stage0_lib_rs_declaration_owners(
+    declared_names: [],
+    written_names: [],
+    has_compiler_tests: true,
+    standalone: true,
+    owner_inputs: gunbc.stage0.stage0_emitted_edge_admission.stage0_generated_partition_rows_to_owner_inputs(rows: test.claim.stage0_partition_owner_relation_witness.lib_rs_macro_spliced_claimant_rows())
+  ) {
+    gunbc.stage0.stage0_emitted_edge_admission.Stage0LibRsDeclarationOwnersRefused { module_basename: module_basename, packages: packages } =>
+      module_basename == "v1_interpreter_dispatch_generated"
+        && std.algebra.length(xs: packages) == 2
+        && test.claim.stage0_partition_owner_relation_witness.has(xs: packages, wanted: "alpha")
+        && test.claim.stage0_partition_owner_relation_witness.has(xs: packages, wanted: "beta")
+    gunbc.stage0.stage0_emitted_edge_admission.Stage0LibRsDeclarationOwnersChecked { host_shell_modules: _ } => false
+  }
+}
+
+test fn the_lib_rs_declaration_check_admits_the_live_rows() -> Bool {
+  match gunbc.stage0.stage0_emitted_edge_admission.stage0_lib_rs_declaration_owners(
+    declared_names: [],
+    written_names: [],
+    has_compiler_tests: true,
+    standalone: true,
+    owner_inputs: gunbc.stage0.stage0_emitted_edge_admission.stage0_generated_partition_rows_to_owner_inputs(rows: gunbc.stage0.stage0_crate_partition_generated.generated_partition_crate_rows)
+  ) {
+    gunbc.stage0.stage0_emitted_edge_admission.Stage0LibRsDeclarationOwnersChecked { host_shell_modules: _ } => true
+    gunbc.stage0.stage0_emitted_edge_admission.Stage0LibRsDeclarationOwnersRefused { module_basename: _, packages: _ } => false
+  }
+}
+
+test fn the_lib_rs_declaration_check_admits_double_rows_when_the_fixed_block_is_not_rendered() -> Bool {
+  match gunbc.stage0.stage0_emitted_edge_admission.stage0_lib_rs_declaration_owners(
+    declared_names: ["probe_module"],
+    written_names: [],
+    has_compiler_tests: false,
+    standalone: true,
+    owner_inputs: gunbc.stage0.stage0_emitted_edge_admission.stage0_generated_partition_rows_to_owner_inputs(rows: test.claim.stage0_partition_owner_relation_witness.lib_rs_cli_run_claimant_rows())
+  ) {
+    gunbc.stage0.stage0_emitted_edge_admission.Stage0LibRsDeclarationOwnersChecked { host_shell_modules: host_shell_modules } =>
+      host_shell_modules == ["probe_module"]
+    gunbc.stage0.stage0_emitted_edge_admission.Stage0LibRsDeclarationOwnersRefused { module_basename: _, packages: _ } => false
+  }
+}
+
+test fn the_lib_rs_declaration_check_skips_the_fixed_block_for_workspace_final_files() -> Bool {
+  match gunbc.stage0.stage0_emitted_edge_admission.stage0_lib_rs_declaration_owners(
+    declared_names: ["probe_module"],
+    written_names: [],
+    has_compiler_tests: true,
+    standalone: false,
+    owner_inputs: gunbc.stage0.stage0_emitted_edge_admission.stage0_generated_partition_rows_to_owner_inputs(rows: test.claim.stage0_partition_owner_relation_witness.lib_rs_cli_run_claimant_rows())
+  ) {
+    gunbc.stage0.stage0_emitted_edge_admission.Stage0LibRsDeclarationOwnersChecked { host_shell_modules: host_shell_modules } =>
+      host_shell_modules == ["probe_module"]
+    gunbc.stage0.stage0_emitted_edge_admission.Stage0LibRsDeclarationOwnersRefused { module_basename: _, packages: _ } => false
+  }
+}
+
+test fn every_macro_spliced_basename_is_rendered_with_macro_use_attribute() -> Bool {
+  let block = v2.compiler.self_host.stage0_crate_layout.format_pub_mod_declarations(basenames: gunbc.stage0.stage0_crate_layout_generated.generated_pub_mod_basenames)
+  gunbc.stage0.stage0_crate_layout_generated.generated_macro_use_pub_mod_basenames |> all(name =>
+    std.algebra.string_contains(s: block, pattern: concat("#[macro_use]\npub mod ", name, ";")))
+}

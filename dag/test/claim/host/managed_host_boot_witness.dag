@@ -18,7 +18,7 @@ fn eq_the_committed_build(f: extdeps.bmc.capability.BmcFirmwareReleaseIdentity) 
   }
 }
 
-fn fixture_evidence_at(h: ManagedHost, firmware: extdeps.bmc.capability.BmcFirmwareReleaseIdentity) -> gunbc.host.megarac_operation_standing.MegaRacOperationEvidence
+fn fixture_evidence_at(h: gunbc.host.managed_host.ManagedHost, firmware: extdeps.bmc.capability.BmcFirmwareReleaseIdentity) -> gunbc.host.megarac_operation_standing.MegaRacOperationEvidence
   admit_callers: [
     std.decl_ref.decl_ref(module_path: "test.claim.host.managed_host_boot_witness", decl_name: "w_a_bound_host_with_no_boot_selection_is_refused"),
     std.decl_ref.decl_ref(module_path: "test.claim.host.managed_host_boot_witness", decl_name: "w_a_build_reading_for_another_controller_grounds_no_capability_row"),
@@ -69,7 +69,10 @@ test fn w_the_real_row_admits_a_boot_with_its_medium_and_the_boot_selection() ->
       (s.medium.image_name as String) == "gunbc-mtcollins1-census-ubuntu-24.04.3-arm64-161b98b9bb389a80.iso"
         && (s.medium.digest as String) == "161b98b9bb389a803805b582203fe73fa9a3ec421e3783b6463528124c2bd513"
         && (s.medium.export.dir as String) == "/srv/bmc"
-        && (gunbc.host.managed_host_boot.boot_subject_machine(subject: s) as String) == "mtcollins1"
+        && (match gunbc.host.managed_host_boot.boot_subject_machine(subject: s) {
+          gunbc.host.managed_host_boot.ConsoleNameResolved { machine: m } => (m as String) == "mtcollins1"
+          gunbc.host.managed_host_boot.ConsoleNameUnallocated { host: _ } => false
+        })
         && (s.execution_revision as String) == (revision as String)
         && (match extdeps.bmc.ipmi_boot_selection.ipmi_boot_flags_parameter_hex(selection: s.selection) {
           Present { value: hex } => std.algebra.string_contains(s: extdeps.bmc.ipmitool_observed_output.ipmitool_bootparam5_cdrom_efi_next_boot, pattern: concat("Boot parameter data: ", hex))
@@ -209,7 +212,7 @@ test fn w_the_observed_reflash_resolves_the_machine_read_builds_row_and_still_ad
       gunbc.host.virtual_media_boot_selection.VirtualMediaBootSelectionAdmitted { selection: _, capability_row: _ } => true
     }
     let resolves_the_new_row = match gunbc.host.host_capability_row.host_capability_row(evidence: at_the_read_build, access: h.access) {
-      gunbc.host.host_capability_row.HostCapabilityRowResolved { lookup: gunbc.host.bmc_release_capability_catalog.MegaRacReleaseCapabilityKnown { row: row } } =>
+      gunbc.host.host_capability_row.HostCapabilityRowResolved { lookup: gunbc.host.bmc_release_capability_catalog.BmcReleaseCapabilityKnown { row: row } } =>
         eq_the_committed_build(f: row.firmware)
         && !extdeps.bmc.capability.bmc_firmware_release_identity_eq(a: row.firmware, b: extdeps.bmc.megarac.megarac_firmware_0_32)
         && !extdeps.bmc.capability.bmc_firmware_release_identity_eq(a: row.firmware, b: extdeps.bmc.megarac.megarac_firmware_0_45_3)
@@ -300,17 +303,17 @@ test fn w_a_reading_that_names_no_release_resolves_to_nothing_rather_than_a_neig
       gunbc.host.bmc_release_capability_catalog.MegaRacReleaseEstablishedByRead { firmware: _ } => false
       gunbc.host.bmc_release_capability_catalog.MegaRacReleaseEstablishedByAttestation { firmware: _ } => false
     })
-  let real_still_resolves = match gunbc.host.bmc_release_capability_catalog.megarac_release_capability_row_for(
+  let real_still_resolves = match gunbc.host.bmc_release_capability_catalog.bmc_release_capability_row_for(rows: gunbc.host.bmc_release_capability_catalog.bmc_release_capability_rows, 
     firmware: extdeps.bmc.megarac.megarac_firmware_0_32,
   ) {
-    gunbc.host.bmc_release_capability_catalog.MegaRacReleaseCapabilityKnown { row: row } =>
+    gunbc.host.bmc_release_capability_catalog.BmcReleaseCapabilityKnown { row: row } =>
       extdeps.bmc.capability.bmc_firmware_release_identity_eq(a: row.firmware, b: extdeps.bmc.megarac.megarac_firmware_0_32)
     _ => false
   }
-  let unread_build_refuses = match gunbc.host.bmc_release_capability_catalog.megarac_release_capability_row_for(
+  let unread_build_refuses = match gunbc.host.bmc_release_capability_catalog.bmc_release_capability_row_for(rows: gunbc.host.bmc_release_capability_catalog.bmc_release_capability_rows, 
     firmware: extdeps.bmc.capability.bmc_firmware_release_identity_of_wire(family: extdeps.bmc.endpoint.AmiMegaRac, wire: "9.9.9"),
   ) {
-    gunbc.host.bmc_release_capability_catalog.MegaRacReleaseCapabilityUncatalogued { firmware: _ } => true
+    gunbc.host.bmc_release_capability_catalog.BmcReleaseCapabilityUncatalogued { firmware: _ } => true
     _ => false
   }
   refused && real_still_resolves && unread_build_refuses
@@ -386,9 +389,9 @@ test fn w_the_0_45_row_is_machine_read_and_the_page_label_is_never_its_key() -> 
       let page_label_carries_no_row = all(gunbc.host.managed_host.managed_hosts(), h => match gunbc.host.host_capability_row.host_capability_row(
         evidence: fixture_evidence_at(h, extdeps.bmc.megarac.megarac_firmware_0_45_3), access: h.access,
       ) {
-        gunbc.host.host_capability_row.HostCapabilityRowResolved { lookup: gunbc.host.bmc_release_capability_catalog.MegaRacReleaseCapabilityKnown { row: _ } } => false
-        gunbc.host.host_capability_row.HostCapabilityRowResolved { lookup: gunbc.host.bmc_release_capability_catalog.MegaRacReleaseCapabilityUncatalogued { firmware: _ } } => true
-        gunbc.host.host_capability_row.HostCapabilityRowResolved { lookup: gunbc.host.bmc_release_capability_catalog.MegaRacReleaseCapabilityAmbiguous { firmware: _, count: _ } } => false
+        gunbc.host.host_capability_row.HostCapabilityRowResolved { lookup: gunbc.host.bmc_release_capability_catalog.BmcReleaseCapabilityKnown { row: _ } } => false
+        gunbc.host.host_capability_row.HostCapabilityRowResolved { lookup: gunbc.host.bmc_release_capability_catalog.BmcReleaseCapabilityUncatalogued { firmware: _ } } => true
+        gunbc.host.host_capability_row.HostCapabilityRowResolved { lookup: gunbc.host.bmc_release_capability_catalog.BmcReleaseCapabilityAmbiguous { firmware: _, count: _ } } => false
         gunbc.host.host_capability_row.HostCapabilityRowUnobserved { endpoint: _ } => false
         gunbc.host.host_capability_row.HostCapabilityRowNoCurrentRelease { endpoint: _ } => false
       })
@@ -399,7 +402,7 @@ test fn w_the_0_45_row_is_machine_read_and_the_page_label_is_never_its_key() -> 
 }
 
 test fn w_the_operator_attestation_instant_is_coherent_with_its_own_origin() -> Bool {
-  let attested = megarac_0_45_3_operator_attestation_instant
+  let attested = gunbc.host.bmc_release_capability_catalog.megarac_0_45_3_operator_attestation_instant
   let epoch_days = std.measure.nanosecond_count(n: attested.since_origin) == 1792108800000000000
   let epoch_domain = match attested.domain {
     std.measure.SharedMonotonic { origin: o } => (o as String) == "unix-epoch-1970-01-01T00:00:00Z"
@@ -445,7 +448,7 @@ test fn w_the_admitted_machine_boots_off_the_current_release_and_not_the_probed_
     Present { value: membership } => {
       let member = gunbc.host.managed_host.membership_host(membership: membership)
       let resolves_under = match gunbc.host.host_capability_row.host_capability_row(evidence: committed_evidence(), access: member.access) {
-        gunbc.host.host_capability_row.HostCapabilityRowResolved { lookup: gunbc.host.bmc_release_capability_catalog.MegaRacReleaseCapabilityKnown { row: row } } => Present { value: row.firmware }
+        gunbc.host.host_capability_row.HostCapabilityRowResolved { lookup: gunbc.host.bmc_release_capability_catalog.BmcReleaseCapabilityKnown { row: row } } => Present { value: row.firmware }
         _ => Absent
       }
       let is_the_current_release = match resolves_under {
@@ -495,7 +498,7 @@ test fn w_a_build_reading_for_another_controller_grounds_no_capability_row() -> 
     let own_resolves = match gunbc.machine_intake.mtcollins1_access_observation.mtcollins1_current_build_firmware {
       Absent => false
       Present { value: current } => match gunbc.host.host_capability_row.host_capability_row(evidence: fixture_evidence_at(h, current), access: h.access) {
-        gunbc.host.host_capability_row.HostCapabilityRowResolved { lookup: gunbc.host.bmc_release_capability_catalog.MegaRacReleaseCapabilityKnown { row: row } } => eq_the_committed_build(f: row.firmware)
+        gunbc.host.host_capability_row.HostCapabilityRowResolved { lookup: gunbc.host.bmc_release_capability_catalog.BmcReleaseCapabilityKnown { row: row } } => eq_the_committed_build(f: row.firmware)
         _ => false
       }
     }
@@ -790,6 +793,55 @@ test fn w_the_pxe_selection_refuses_each_missing_fact_and_needs_no_media_surface
             && extdeps.bmc.capability.release_row_has_capability(row: row, cap: extdeps.bmc.capability.CapabilityOemRemoteMedia)
             && unestablished && x86_32 && override_less && no_row && x86_64 && medialess
         }
+      }
+  }
+}
+
+fn subject_for_4a10df() -> gunbc.host.managed_host_boot.AdmittedBootSubject? {
+  match gunbc.host.managed_host_boot.boot_subject_admission_for(evidence: committed_evidence(), host: gunbc.fleet.fleet_host_identity.operator_host_4a10df, medium: gunbc.machine_intake.mtcollins1_census_image.mtcollins1_census_boot_medium, execution_revision: revision) {
+    gunbc.host.managed_host_boot.BootSubjectAdmitted { subject: s } => std.optional.Present { value: s }
+    gunbc.host.managed_host_boot.BootSubjectRefused { host: _, cause: _ } => none
+  }
+}
+
+fn join_capture_stamped_for(machine: std.types.NonEmptyStr) -> String {
+  let begin = gunbc.machine_intake.host_capture_envelope.host_capture_marker_line(machine: machine, marker: gunbc.machine_intake.host_capture_envelope.HostCaptureBegin).replace(from: "$GUNBC_BOOT_ID", to: "aaaaaaaa-0000-4000-8000-000000000001")
+  let end = gunbc.machine_intake.host_capture_envelope.host_capture_marker_line(machine: machine, marker: gunbc.machine_intake.host_capture_envelope.HostCaptureEnd).replace(from: "$GUNBC_BOOT_ID", to: "aaaaaaaa-0000-4000-8000-000000000001")
+  concat(begin, "\n", end, "\n")
+}
+
+test fn w_the_census_marker_the_image_writes_is_bound_by_the_reader_for_the_same_host() -> Bool {
+  match subject_for_4a10df() {
+    std.optional.Absent => false
+    std.optional.Present { value: s } =>
+      match gunbc.host.managed_host_boot.boot_subject_machine(subject: s) {
+        gunbc.host.managed_host_boot.ConsoleNameUnallocated { host: _ } => false
+        gunbc.host.managed_host_boot.ConsoleNameResolved { machine: reader } =>
+          (reader as String) == (gunbc.machine_intake.mtcollins1_census_image.mtcollins1_census_machine as String)
+            && (match gunbc.machine_intake.host_capture_envelope.host_capture_bind(capture: join_capture_stamped_for(gunbc.machine_intake.mtcollins1_census_image.mtcollins1_census_machine), machine: reader) {
+              gunbc.machine_intake.host_capture_envelope.HostCaptureBound { envelope: _ } => true
+              _ => false
+            })
+      }
+  }
+}
+
+test fn w_the_reader_reports_not_begun_for_a_capture_stamped_for_another_host() -> Bool {
+  match subject_for_4a10df() {
+    std.optional.Absent => false
+    std.optional.Present { value: s } =>
+      match gunbc.host.managed_host_boot.boot_subject_machine(subject: s) {
+        gunbc.host.managed_host_boot.ConsoleNameUnallocated { host: _ } => false
+        gunbc.host.managed_host_boot.ConsoleNameResolved { machine: reader } =>
+          match gunbc.hostname_allocation.canonical_hostname_for_fleet_slot(fleet_slot: gunbc.fleet.fleet_host_identity.operator_host_021171) {
+            std.optional.Present { value: other } =>
+              (other as String) != (reader as String)
+                && (match gunbc.machine_intake.host_capture_envelope.host_capture_bind(capture: join_capture_stamped_for(other as std.types.NonEmptyStr), machine: reader) {
+                  gunbc.machine_intake.host_capture_envelope.HostCaptureNotBegun => true
+                  _ => false
+                })
+            std.optional.Absent => false
+          }
       }
   }
 }
