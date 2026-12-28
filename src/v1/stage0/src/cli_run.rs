@@ -13484,8 +13484,8 @@ fn run_remotely(verb: RemoteVerb, operands: &[String], host: &str) -> RunVerdict
     }
 }
 
-/// The refusal a remote request answers when the remote client cannot be asked: the cause's
-/// wire word and detail, where its receipt is, and that nothing ran here.
+/// The refusal a remote request answers when the remote client cannot be asked: the cause's wire
+/// word and detail, where its receipt is, and that this side re-sends nothing.
 fn remote_client_unavailable_message(
     verb: RemoteVerb,
     operand: &str,
@@ -13497,7 +13497,7 @@ fn remote_client_unavailable_message(
         Err(why) => format!("no receipt was written: {why}"),
     };
     format!(
-        "gunbc {}: REFUSED: remote-client-unavailable ({}): {}; {operand} was not sent and nothing ran on this host; {receipt}. {}",
+        "gunbc {}: REFUSED: remote-client-unavailable ({}): {}; {operand} is not re-sent here; {receipt}. {}",
         verb.operation,
         cause.word(),
         cause.detail(),
@@ -13540,28 +13540,22 @@ mod test_route_tests {
     }
 
     /// THE RULING'S CONTROL: a remote client that cannot be asked is a typed refusal naming its
-    /// cause, its receipt and that nothing ran here -- never a local run.
+    /// cause, its receipt and that the operand is not re-sent here -- never a local run.
     #[test]
     fn an_unavailable_remote_client_is_a_typed_refusal_with_its_receipt() {
         let cause = super::RemoteClientUnavailable::IdentityFileAbsent {
             path: "/nowhere/key".to_string(),
         };
+        let receipt_path = std::path::PathBuf::from(".gunbc-remote-receipts/receipt-1-0");
         let text = super::remote_client_unavailable_message(
             super::RemoteVerb::TEST,
             "//test/claim/a_witness:all",
             &cause,
-            Ok(std::path::PathBuf::from(
-                ".gunbc-remote-receipts/receipt-1-0",
-            )),
+            Ok(receipt_path.clone()),
         );
-        assert!(
-            text.contains("REFUSED: remote-client-unavailable (identity-file-absent)"),
-            "{text}"
-        );
-        assert!(text.contains("/nowhere/key"), "{text}");
-        assert!(text.contains("nothing ran on this host"), "{text}");
-        assert!(
-            text.contains("receipt .gunbc-remote-receipts/receipt-1-0"),
+        assert_eq!(
+            text,
+            "gunbc test: REFUSED: remote-client-unavailable (identity-file-absent): the remote-build SSH identity file /nowhere/key is not present; //test/claim/a_witness:all is not re-sent here; receipt .gunbc-remote-receipts/receipt-1-0. --local, --wet and --record run here",
             "{text}"
         );
         let unwritten = super::remote_client_unavailable_message(
@@ -13570,9 +13564,23 @@ mod test_route_tests {
             &cause,
             Err("read-only".to_string()),
         );
-        assert!(
-            unwritten.contains("no receipt was written: read-only"),
+        assert_eq!(
+            unwritten,
+            "gunbc test: REFUSED: remote-client-unavailable (identity-file-absent): the remote-build SSH identity file /nowhere/key is not present; //test/claim/a_witness:all is not re-sent here; no receipt was written: read-only. --local, --wet and --record run here",
             "{unwritten}"
+        );
+        let dispatched = super::remote_client_unavailable_message(
+            super::RemoteVerb::TEST,
+            "//test/claim/a_witness:all",
+            &super::RemoteClientUnavailable::ClientRunRefused {
+                detail: "the client returned no answer".to_string(),
+            },
+            Ok(receipt_path),
+        );
+        assert_eq!(
+            dispatched,
+            "gunbc test: REFUSED: remote-client-unavailable (client-run-refused): the client returned no answer; //test/claim/a_witness:all is not re-sent here; receipt .gunbc-remote-receipts/receipt-1-0. --local, --wet and --record run here",
+            "{dispatched}"
         );
     }
 
@@ -13588,21 +13596,11 @@ mod test_route_tests {
                 ".gunbc-remote-receipts/receipt-2-0",
             )),
         );
-        assert!(
-            text.starts_with(
-                "gunbc compile: REFUSED: remote-client-unavailable (identity-unconfigured)"
-            ),
+        assert_eq!(
+            text,
+            "gunbc compile: REFUSED: remote-client-unavailable (identity-unconfigured): no remote-build SSH identity path is configured; dag/gunbc/a.dag is not re-sent here; receipt .gunbc-remote-receipts/receipt-2-0. --local checks here, and --output-dir emits here",
             "{text}"
         );
-        assert!(
-            text.contains("dag/gunbc/a.dag was not sent and nothing ran on this host"),
-            "{text}"
-        );
-        assert!(
-            text.contains("--local checks here, and --output-dir emits here"),
-            "{text}"
-        );
-        assert!(!text.contains("--wet"), "{text}");
     }
 }
 
