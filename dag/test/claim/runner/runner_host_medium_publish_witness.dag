@@ -17,6 +17,15 @@ fn built_of(input: extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeeded
   extdeps.provisioning.ubuntu_seeded_install_media.ubuntu_seeded_install_media_built(input: input, output_digest: test.fixture.measured_image_digest_fixture.measured_image_digest(hex: digest, path: "/srv/bmc/gunbc-runner-host.iso"))
 }
 
+fn resolved_of(input: extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuildInput) -> gunbc.provisioning.seeded_install_media_publish.SeededImageResolved {
+  let image_name = extdeps.provisioning.ubuntu_seeded_install_media.ubuntu_seeded_install_media_image_name(image_stem: input.image_stem, output_digest: digest)
+  let path = gunbc.machine_intake.boot_image_fetch.boot_image_published_path(export_dir: "/srv/bmc", image_name: image_name)
+  gunbc.provisioning.seeded_install_media_publish.SeededImageResolved {
+    built: extdeps.provisioning.ubuntu_seeded_install_media.ubuntu_seeded_install_media_built(input: input, output_digest: test.fixture.measured_image_digest_fixture.measured_image_digest(hex: digest, path: path)),
+    path: path,
+  }
+}
+
 test fn the_mtcollins1_runner_host_derives_an_image() -> Bool {
   match gunbc.runner.runner_host_medium.runner_host_medium_image(host: gunbc.runner.runner_host_medium_publish.mtcollins1_runner_host, baked: fixture_baked_release()) {
     gunbc.runner.runner_host_medium.RunnerHostMediumImageDerived { input: _, runner: _ } => true
@@ -212,8 +221,10 @@ test fn publish_refuses_a_reserved_seed_name_before_reusing_an_existing_publicat
 
 test fn publish_reuses_an_existing_matching_publication_when_admitted() -> Bool {
   let input = p2_publish_input(seed_files: [extdeps.provisioning.ubuntu_seeded_install_media.NoCloudSeedFile { name: "run.sh", content: "echo hi" }])
-  match gunbc.provisioning.seeded_install_media_publish.publish_seeded_image_resolving(host: gunbc.host_command_binding.LocalCommandHost, input: input, stock_path: "/srv/stock.iso", boundary: p2_boundary(), resolve: (h, i, d) => gunbc.provisioning.seeded_install_media_publish.SeededImageResolved { built: built_of(i), path: "/srv/bmc/gunbc-p2.iso" }) {
-    gunbc.provisioning.seeded_install_media_publish.SeededImageAlreadyPublished { built: _, path: _ } => true
+  let expected_path = gunbc.machine_intake.boot_image_fetch.boot_image_published_path(export_dir: "/srv/bmc", image_name: extdeps.provisioning.ubuntu_seeded_install_media.ubuntu_seeded_install_media_image_name(image_stem: input.image_stem, output_digest: digest))
+  match gunbc.provisioning.seeded_install_media_publish.publish_seeded_image_resolving(host: gunbc.host_command_binding.LocalCommandHost, input: input, stock_path: "/srv/stock.iso", boundary: p2_boundary(), resolve: (h, i, d) => resolved_of(input: i)) {
+    gunbc.provisioning.seeded_install_media_publish.SeededImageAlreadyPublished { built: b, path: p } =>
+      (p as String) == (expected_path as String) && (b.output_digest.path as String) == (p as String)
     _ => false
   }
 }
