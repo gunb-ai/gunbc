@@ -708,11 +708,12 @@ test fn a_run_the_edge_never_admitted_is_refused_by_the_edges_answer() -> Bool {
 test fn the_edge_answer_for_a_refused_run_is_not_blamed_on_a_moved_ledger() -> Bool {
   match gunbc.host.network_install_ci.network_install_ci_client_refused(host: unadmitted_host) {
     gunbc.host.network_install_ci.NetworkInstallCiIncomplete { missing: missing } =>
-      let causes = std.algebra.non_empty_to_list(xs: missing)
-      any(xs: causes, where: item =>
-        std.algebra.string_contains(s: item.cause as String, pattern: "network_install_edge_request_answer withheld it: "))
+      any(
+        xs: missing,
+        where: item => std.algebra.string_contains(s: item.cause as String, pattern: "network_install_edge_request_answer withheld it: ")
+      )
         && !any(
-          xs: causes,
+          xs: missing,
           where: item => std.algebra.string_contains(s: item.cause as String, pattern: "the ledger moved")
         )
     _ => false

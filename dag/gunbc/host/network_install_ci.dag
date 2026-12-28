@@ -809,13 +809,47 @@ fn network_install_ci_contents_missing(host: product.host_identity.HostIdentity)
   )
 }
 
+fn network_install_ci_client_answer(host: product.host_identity.HostIdentity) -> std.optional.Optional<gunbc.host.network_install.NetworkInstallClientRow> {
+  match gunbc.host.network_install.network_install_edge_request_answer(host: host) {
+    gunbc.host.network_install.EdgeRequestAdmitted { row: row, request: _ } => std.optional.Present { value: row }
+    gunbc.host.network_install.EdgeRequestClientRowAbsent { host: _ } => std.optional.Absent
+    gunbc.host.network_install.EdgeRequestClientRowsAmbiguous { host: _, rows: _ } => std.optional.Absent
+    gunbc.host.network_install.EdgeRequestClientMacUnreadable { host: _, mac: _, error: _ } => std.optional.Absent
+  }
+}
+
+fn network_install_ci_client_dropped(host: product.host_identity.HostIdentity) -> std.optional.Optional<NetworkInstallCiMissing> {
+  match gunbc.host.network_install.network_install_edge_request_refusal_text(
+    answer: gunbc.host.network_install.network_install_edge_request_answer(host: host)
+  ) {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: refusal } => std.optional.Present {
+      value: NetworkInstallCiMissing {
+        input: "install-client NIC row",
+        cause: join(
+          [
+            "gunbc.host.network_install network_install_edge_request_answer withheld it: ",
+            refusal as String
+          ],
+          ""
+        ) as std.types.NonEmptyStr,
+      }
+    }
+  }
+}
+
 fn network_install_ci_client_missing(host: product.host_identity.HostIdentity) -> std.types.List<NetworkInstallCiMissing> {
-  network_install_ci_dropped(
-    input: "install-client NIC row",
-    source: "gunbc.host.network_install network_install_client_for",
-    remedy: "the bound client MAC and boot architecture must be committed exactly once for the host",
-    standing: gunbc.host.network_install.network_install_client_for(host: host)
-  )
+  match network_install_ci_client_dropped(host: host) {
+    std.optional.Absent => []
+    std.optional.Present { value: dropped } => [ dropped ]
+  }
+}
+
+fn network_install_ci_client_refused(host: product.host_identity.HostIdentity) -> NetworkInstallCiResolution {
+  match network_install_ci_client_dropped(host: host) {
+    std.optional.Absent => network_install_ci_vanished(input: "install-client NIC row")
+    std.optional.Present { value: dropped } => NetworkInstallCiIncomplete { missing: [ dropped ] }
+  }
 }
 
 fn network_install_ci_unit_missing(host: product.host_identity.HostIdentity) -> std.types.List<NetworkInstallCiMissing> {
@@ -926,11 +960,11 @@ fn network_install_ci_build(
                       match network_install_ci_contents_row(host: host) {
                         std.optional.Absent => network_install_ci_vanished(input: "disk-contents report")
                         std.optional.Present { value: contents_report } =>
-                          match gunbc.host.network_install.network_install_client_for(host: host) {
-                            std.optional.Absent => network_install_ci_vanished(input: "install-client NIC row")
+                          match network_install_ci_client_answer(host: host) {
+                            std.optional.Absent => network_install_ci_client_refused(host: host)
                             std.optional.Present { value: client_row } =>
                               match gunbc.host.network_install.network_install_request_for(host: host) {
-                                std.optional.Absent => network_install_ci_vanished(input: "derived install request")
+                                std.optional.Absent => network_install_ci_client_refused(host: host)
                                 std.optional.Present { value: request } =>
                                   match network_install_ci_unit_row(host: host) {
                                     std.optional.Absent => network_install_ci_vanished(input: "bound unit key")

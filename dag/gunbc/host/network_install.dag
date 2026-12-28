@@ -569,11 +569,12 @@ fn network_install_edge_request_answer(host: product.host_identity.HostIdentity)
       if same != 1 {
         EdgeRequestClientRowsAmbiguous { host: host, rows: same }
       } else {
-        match extdeps.network.mac.parse_mac_address(text: row.mac as String) {
+        let parsed = extdeps.network.mac.parse_mac_address(text: row.mac as String)
+        match parsed {
           extdeps.network.mac.MacParsed { address: _ } => EdgeRequestAdmitted {
             row: row,
             request: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeInstallRequest {
-              client: extdeps.network.mac.parse_mac_address(text: row.mac as String),
+              client: parsed,
               target_disk: gunbc.fleet.machine_target_disk_observations.target_disk_reading_for(host: host),
               disk_admission_window: gunbc.fleet.machine_target_disk_observations.site_pxe_edge_disk_identity_admission_window,
               architecture: row.architecture,
