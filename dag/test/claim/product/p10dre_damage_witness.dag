@@ -57,3 +57,9 @@ test fn overview_does_not_mirror_the_connector_onto_the_rear() -> Bool {
     && count(filter(rows, r => location_class(row: r) == "corners")) == 4
     && count(filter(rows, r => location_class(row: r) == "front")) == 1
 }
+
+test fn the_photographed_board_has_one_registered_host() -> Bool {
+  let unit = gunbc.machine_intake.jwipc_p10dre_n4i_unit1_identity.unit1
+  all(product.p10dre.photographs.archive, photo => product.placement_supply.physical_asset_identity_eq(a: photo.board, b: unit.asset))
+    && count(filter(gunbc.hostname_allocation.fleet_machine_registry, r => (r.fleet_slot as String) == (unit.host as String))) == 1
+}

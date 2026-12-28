@@ -1,4 +1,6 @@
-# t10box · JWIPC P10DRE-N4I unit 1
+# yussuf · JWIPC P10DRE-N4I unit 1
+
+Fleet handle `host-2de75a` has the reserved name `yussuf`. The bench asset remains `jwipc-p10dre-n4i-unit1`. The operator identified BMC eth1 as `8c:32:23:13:7a:c5`. Its DHCP address can change. Verify the controller identity and credential rotation before enrollment. After a reliable POST, verify the host NIC separately, apply the registered name at install and verify LAN, host key and tailnet identity before any serving admission.
 
 **Bench decision, 2026-12-28. Keep power disconnected.** Inspect F1 and the displaced P1 first. Defer CPU swaps until the physical damage has been assessed and repaired. Both Gold 6262V processors were reported installed, J2 open and T10s removed.
 
