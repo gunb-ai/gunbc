@@ -644,7 +644,7 @@ fn realize_bmcweb_session_login_body(
   request_body_file: std.types.NonEmptyStr,
 ) -> std.realization_reconcile.Reconciliation<gunbc.host.host_effect.HostEffectIntent, gunbc.host.host_effect.HostEffectEvidence> {
   let login = extdeps.tools.curl.curl_bmcweb_session_login_command(
-    bmc_host: extdeps.boards.asrock_rack.asrock_srv3_live_bmc_host,
+    bmc_host: gunbc.fleet.fleet_intent.srv3_baseboard.bmc.host,
     request_body_file: request_body_file,
     response_path: gunbc.srv3.srv3_actuate_shell_paths.srv3_bmcweb_login_response_path as std.types.NonEmptyStr,
   )
@@ -6324,7 +6324,21 @@ fn dark_helper_prepare_command(directory: String, retention: WorkerHelperRetenti
   })
 }
 
+fn dark_helper_snapshot_over(verify: fn() -> DarkState, write: fn() -> DarkState) -> DarkState {
+  match verify() {
+    DarkOk => DarkOk
+    _ => write()
+  }
+}
+
 fn dark_helper_snapshot_at(locus: gunbc.live_deploy.release_locus.HelperLocus, tree: gunbc.live_deploy.release_locus.ReleaseLocus, source_root: String, transport: gunbc.host.host_effect.HostEffectTransport) -> DarkState {
+  dark_helper_snapshot_over(
+    verify: fn() { dark_helper_verify_at(locus: locus, tree: tree, transport: transport) },
+    write: fn() { dark_helper_snapshot_write_at(locus: locus, tree: tree, source_root: source_root, transport: transport) },
+  )
+}
+
+fn dark_helper_snapshot_write_at(locus: gunbc.live_deploy.release_locus.HelperLocus, tree: gunbc.live_deploy.release_locus.ReleaseLocus, source_root: String, transport: gunbc.host.host_effect.HostEffectTransport) -> DarkState {
   match dark_run_leg(state: DarkOk, transport: transport, leg: DarkLegArgv {
     step: DarkStepSnapshot,
     command: dark_helper_prepare_command(directory: tree.locus, retention: worker_helper_retention(locus: locus, transport: transport)),
