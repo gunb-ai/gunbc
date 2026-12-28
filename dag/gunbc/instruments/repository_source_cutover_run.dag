@@ -25,6 +25,10 @@ data entry_slice_checkout_label: String = "checkout"
 
 data entry_slice_carried_label: String = "carried"
 
+data entry_heal_roster_name: String = "generated.txt"
+
+data entry_heal_roster_missing_cause: String = "the heal work folder holds no generated roster at "
+
 data entry_missing_rounds_cause: String = "the receipt carries no rounds of requests"
 
 data entry_missing_modules_cause: String = "the receipt carries no modules of claim rows"
@@ -469,7 +473,21 @@ fn entry_slices(text: String) -> std.optional.Optional<EntrySlices> {
   fold(gunbc.heal_check.heal_lines(text: text), init: std.optional.Present { value: EntrySlices { checkout: entry_unread_slice(), carried: entry_unread_slice() } }, f: (acc, line) => entry_slice_step(acc: acc, line: line))
 }
 
+fn entry_heal_roster_path(work: String) -> String {
+  gunbc.heal_check.heal_join_path(dir: gunbc.heal_check.heal_emitted_dir(work: work), name: entry_heal_roster_name)
+}
+
 fn cutover_run_read(input: CutoverEntryInput) -> CutoverEntryOutcome {
+  match entry_file_read(path: entry_heal_roster_path(work: input.heal_work)) {
+    EntryReadBad { cause } => CutoverEntryFilesUnreadable {
+      path: entry_heal_roster_path(work: input.heal_work),
+      cause: concat(entry_heal_roster_missing_cause, cause),
+    }
+    EntryReadOk { content: _ } => cutover_run_read_after_heal(input: input)
+  }
+}
+
+fn cutover_run_read_after_heal(input: CutoverEntryInput) -> CutoverEntryOutcome {
   match entry_document(path: input.switched_receipt) {
     EntryDocumentBad { cause } => CutoverEntryFilesUnreadable { path: input.switched_receipt, cause: cause }
     EntryDocumentOk { doc: switched_doc } =>
