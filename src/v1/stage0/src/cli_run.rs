@@ -2519,11 +2519,32 @@ fn resolve_process_workspace_root() -> (PathBuf, WorkspaceRootBasis) {
 /// 🟡 dissolve-on: HAND-RUST gate retires when cli_run.rs Chunk F lands
 /// (docs/plans/cli-run-reconcile-defork.md) — refusal becomes the located
 /// `std.access.AccessDecision::Deny` from the single grant policy, not a parallel string check.
+/// THE ONE STRIP: the part of a path below the workspace root, in its GIVEN or its RESOLVED
+/// form, or none. Admission, the key builders and the recorder all strip through this function,
+/// so a path below the checkout answers the same way everywhere -- including a checkout reached
+/// through a link, whose resolved form differs from the spelling the process was given.
+pub(crate) fn part_below_workspace_root<'a>(
+    path: &'a Path,
+    ws: &Path,
+) -> Option<std::borrow::Cow<'a, Path>> {
+    if let Ok(rel) = path.strip_prefix(ws) {
+        return Some(std::borrow::Cow::Borrowed(rel));
+    }
+    if let Ok(canon_ws) = std::fs::canonicalize(ws) {
+        if let Ok(rel) = path.strip_prefix(&canon_ws) {
+            return Some(std::borrow::Cow::Borrowed(rel));
+        }
+    }
+    None
+}
+
 fn repo_relative_path(path: &Path) -> Result<String, String> {
     let ws = process_workspace_root();
-    path.strip_prefix(&ws)
-        .map(|p| p.to_string_lossy().replace('\\', "/"))
-        .map_err(|_| {
+    // STRIP FIRST, REWRITE ONLY THE RESULT: the unchanged path goes to the one strip function
+    // (given or resolved root); a backslash in what remains is rewritten after the strip.
+    part_below_workspace_root(path, &ws)
+        .map(|rel| rel.to_string_lossy().replace('\\', "/"))
+        .ok_or_else(|| {
             format!(
                 "repo_relative_path: path {} is not under process workspace root {} \
                  (compiled-in root was {})",
@@ -4804,13 +4825,15 @@ fn truncate_histogram_label(s: &str, max: usize) -> String {
 }
 
 /// Workspace-relative path for module-graph closure queries (`v2.lens.module_graph`).
+/// STRIP FIRST, REWRITE ONLY THE RESULT: the unchanged path goes to the key builders, which
+/// strip through the one function and rewrite what remains.
 fn workspace_relative_repo_path(path: &str) -> String {
-    let norm = path.strip_prefix("./").unwrap_or(path).replace('\\', "/");
-    let p = Path::new(&norm);
+    let norm = path.strip_prefix("./").unwrap_or(path);
+    let p = Path::new(norm);
     if p.is_absolute() {
         repo_relative_path_normalized(p)
     } else {
-        norm
+        norm.replace('\\', "/")
     }
 }
 
@@ -4823,10 +4846,14 @@ fn workspace_relative_repo_path(path: &str) -> String {
 /// reject. When the path cannot be made repo-relative, return it unchanged: `declares_repo_path`
 /// rejects it and the refusal fires (gunbc.design_argument::fail_closed: refuse, never abort-in-lieu).
 fn workspace_relative_entry_path(path: &str) -> String {
-    let norm = path.strip_prefix("./").unwrap_or(path).replace('\\', "/");
-    let p = Path::new(&norm);
+    // STRIP FIRST, REWRITE ONLY THE RESULT: the unchanged path goes to the one strip function
+    // (given or resolved root), so a clean relative entry anchored under the checkout in a
+    // checkout standing below an odd folder comes back relative, as on main -- no absolute
+    // key, no panic. The rewrites happen on what the strip left.
+    let norm = path.strip_prefix("./").unwrap_or(path);
+    let p = Path::new(norm);
     if p.is_relative() {
-        return norm;
+        return norm.replace('\\', "/");
     }
     if let Ok(rel) = repo_relative_path(p) {
         return rel;
@@ -4834,7 +4861,7 @@ fn workspace_relative_entry_path(path: &str) -> String {
     if let Ok(stripped) = p.strip_prefix(workspace_root()) {
         return stripped.to_string_lossy().replace('\\', "/");
     }
-    norm
+    norm.replace('\\', "/")
 }
 
 /// Identity mint for one BUILD of `ModuleGraphFactsLive` -- allocated where the corpus is

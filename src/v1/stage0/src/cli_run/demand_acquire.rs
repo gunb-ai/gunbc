@@ -237,21 +237,13 @@ pub(crate) fn refuse_unholdable_name(where_: &str, path: &Path) -> Result<(), St
     }
 }
 
-/// The name the key holds for an ABSOLUTE path: the part below the workspace root (or below
-/// its resolved form, for a place already resolved), or the whole path if it lies outside.
+/// The name the key holds for an ABSOLUTE path: the part below the workspace root through the
+/// ONE strip function (given or resolved form), or the whole path if it lies outside.
 pub(crate) fn name_under_root<'a>(path: &'a Path, ws: &Path) -> std::borrow::Cow<'a, Path> {
     if !path.is_absolute() {
         return std::borrow::Cow::Borrowed(path);
     }
-    if let Ok(rel) = path.strip_prefix(ws) {
-        return std::borrow::Cow::Borrowed(rel);
-    }
-    if let Ok(canon_ws) = std::fs::canonicalize(ws) {
-        if let Ok(rel) = path.strip_prefix(&canon_ws) {
-            return std::borrow::Cow::Borrowed(rel);
-        }
-    }
-    std::borrow::Cow::Borrowed(path)
+    super::part_below_workspace_root(path, ws).unwrap_or(std::borrow::Cow::Borrowed(path))
 }
 
 /// A LINK NAMED CLEANLY LEADS NOWHERE THE KEY CANNOT FOLLOW: its target, the place the target
@@ -1993,6 +1985,47 @@ mod tests {
             ))
             .is_none(),
             "a backslash above the workspace root gives no reason through the narrowing"
+        );
+        // BOTH PREFIX FORMS through the ONE strip function, on a given root whose resolved
+        // form differs: the key for a path below an odd folder's root is the clean relative
+        // one, spelled through the given root or through its resolved place.
+        let alias_base = dir.join("stripboth");
+        std::fs::create_dir_all(alias_base.join("we\\ird").join("ws").join("dag"))
+            .expect("the real root below the odd folder");
+        std::fs::write(
+            alias_base
+                .join("we\\ird")
+                .join("ws")
+                .join("dag")
+                .join("a.dag"),
+            "x",
+        )
+        .expect("the file below the root");
+        std::os::unix::fs::symlink(
+            alias_base.join("we\\ird").join("ws"),
+            alias_base.join("aliasws"),
+        )
+        .expect("the given form of the root is a link to the resolved place");
+        let given_root = alias_base.join("aliasws");
+        let file_below = alias_base
+            .join("we\\ird")
+            .join("ws")
+            .join("dag")
+            .join("a.dag");
+        let by_resolved = super::super::part_below_workspace_root(&file_below, &given_root)
+            .expect("the resolved form of the given root strips too");
+        assert_eq!(
+            by_resolved.to_string_lossy().replace('\\', "/"),
+            "dag/a.dag",
+            "the key for a path below a given odd root is the clean relative one"
+        );
+        let given_file_root = alias_base.join("we\\ird").join("ws");
+        let by_given = super::super::part_below_workspace_root(&file_below, &given_file_root)
+            .expect("the given form strips directly");
+        assert_eq!(
+            by_given.to_string_lossy().replace('\\', "/"),
+            "dag/a.dag",
+            "the same key from the given spelling"
         );
         let _ = std::fs::remove_dir_all(&dir);
     }
