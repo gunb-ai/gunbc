@@ -1,39 +1,43 @@
 module test.claim.inventory_admitted_ledger_seal_livetree_witness
 
-
-data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
-
 data forged_source: String = "module probe_ledger_forged_admitted\nimport product.inventory { AdmittedInventoryLedger, ProcurementLot, StockDistribution }\nfn forged(lot: ProcurementLot, distribution: StockDistribution) -> AdmittedInventoryLedger {\n  AdmittedInventoryLedger { lot: lot, events: [], distribution: distribution }\n}\n"
 
 data lawful_source: String = "module probe_ledger_lawful_admitted\nimport product.inventory { AdmittedInventoryLedger, ProcurementLot, StockDistribution }\nfn lawful(lot: ProcurementLot, distribution: StockDistribution, value: AdmittedInventoryLedger) -> AdmittedInventoryLedger {\n  value\n}\n"
 
-fn ledger_rows_of_subject(rows: std.types.List<gunbc.compile_diagnostic_census.CompileDiagnosticCensusRow>, wanted: String) -> std.types.List<gunbc.compile_diagnostic_census.CompileDiagnosticCensusRow> {
-  rows |> filter(r => r.subject_name == wanted)
+fn ledger_violation_selector() -> gunbc.instruments.multi_module_compile_fixture.CensusSelector {
+  gunbc.instruments.multi_module_compile_fixture.selector_located(
+    diagnostic_class: "SoleConstructorViolation",
+    subject_name: "AdmittedInventoryLedger",
+    severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking(),
+  )
 }
 
-fn ledger_seal_violation_count(source: String) -> Int {
-  match compile_dag_diagnostic_census(source) {
-    gunbc.compile_diagnostic_census.CensusObserved { rows: rows } => gunbc.compile_diagnostic_census.census_total_count(
-      rows: ledger_rows_of_subject(
-        rows: gunbc.compile_diagnostic_census.census_rows_of_class(
-          rows: gunbc.compile_diagnostic_census.census_blocking_rows(rows: rows),
-          wanted: "SoleConstructorViolation"
-        ),
-        wanted: "AdmittedInventoryLedger"
-      )
-    )
-    gunbc.compile_diagnostic_census.CensusNotRunnable { cause: _ } => 0 - 1
-  }
-}
+test data w_a_foreign_record_literal_of_the_admitted_ledger_refuses: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: forged_source)),
+    ledger_violation_selector(),
+    gunbc.instruments.multi_module_compile_fixture.cmp_at_least(),
+    1,
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences(),
+  )
 
-test fn w_a_foreign_record_literal_of_the_admitted_ledger_refuses() -> Bool {
-  ledger_seal_violation_count(source: forged_source) >= 1
-}
+test data w_lawful_foreign_use_of_the_admitted_ledger_is_unsealed: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: lawful_source)),
+    ledger_violation_selector(),
+    gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
+    0,
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences(),
+  )
 
-test fn w_lawful_foreign_use_of_the_admitted_ledger_is_unsealed() -> Bool {
-  ledger_seal_violation_count(source: lawful_source) == 0
-}
-
-test fn w_the_ledger_seal_is_the_only_difference_between_the_sources() -> Bool {
-  ledger_seal_violation_count(source: forged_source) - ledger_seal_violation_count(source: lawful_source) >= 1
-}
+test data w_the_ledger_seal_is_the_only_difference_between_the_sources: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census_pair(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: forged_source)),
+    source_b: lawful_source,
+    relation: gunbc.instruments.multi_module_compile_fixture.census_relation_count_delta(
+      selector: ledger_violation_selector(),
+      cmp: gunbc.instruments.multi_module_compile_fixture.delta_cmp_at_least(),
+      k: 1,
+      measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences(),
+    ),
+  )

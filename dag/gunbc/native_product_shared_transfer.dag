@@ -3,29 +3,35 @@ module gunbc.native_product_shared_transfer
 
 data native_product_key_variable: std.types.NonEmptyStr = "GUNBC_NATIVE_PRODUCT_KEY"
 data native_product_root_variable: std.types.NonEmptyStr = "GUNBC_NATIVE_CACHE_ROOT"
-data native_product_event_variable: std.types.NonEmptyStr = "GITHUB_EVENT_NAME"
 data native_product_executable_name: String = "executable"
 data native_product_manifest_name: String = "manifest.json"
 
 data native_product_head_repository_variable: std.types.NonEmptyStr = "GUNBC_PULL_REQUEST_HEAD_REPOSITORY"
 
-data native_product_repository_variable: std.types.NonEmptyStr = "GITHUB_REPOSITORY"
-
-fn native_product_standing_for(event: String, head: String, repository: String) -> gunbc.native_product_shared_store.NativeProductRunStanding {
-  if event == "pull_request" {
-    if head == "" || repository == "" { gunbc.native_product_shared_store.UnattributedRun }
+fn native_product_standing_for(event: String, head: String, repository: String, ref: String) -> gunbc.native_product_shared_store.NativeProductRunStanding {
+  if repository != gunbc.repository.gunbc_repository.full_name { gunbc.native_product_shared_store.UnattributedRun }
+  else if event == extdeps.github.actions.github_event_name_pull_request {
+    if head == "" { gunbc.native_product_shared_store.UnattributedRun }
     else if head == repository { gunbc.native_product_shared_store.SameRepoPullRequestRun }
     else { gunbc.native_product_shared_store.ForkPullRequestRun }
   }
-  else if event == "merge_group" { gunbc.native_product_shared_store.MergeGroupRun }
+  else if event == gunbc.native_product_shared_store.native_product_shared_writer_facts.event_name && ref == gunbc.native_product_shared_store.native_product_shared_writer_facts.ref { gunbc.native_product_shared_store.MainPushRun }
   else { gunbc.native_product_shared_store.UnattributedRun }
+}
+
+fn native_product_run_fact(name: std.types.NonEmptyStr) -> String {
+  match extdeps.shell.shell.Env.Get(name: name).value {
+    std.optional.Present { value: raw } => raw
+    std.optional.Absent => ""
+  }
 }
 
 fn native_product_run_standing() -> gunbc.native_product_shared_store.NativeProductRunStanding {
   native_product_standing_for(
-    event: gunbc.actions_run_binding.actions_variable_trimmed(name: native_product_event_variable as String),
-    head: gunbc.actions_run_binding.actions_variable_trimmed(name: native_product_head_repository_variable as String),
-    repository: gunbc.actions_run_binding.actions_variable_trimmed(name: native_product_repository_variable as String))
+    event: native_product_run_fact(name: extdeps.github.actions.github_event_name_env as std.types.NonEmptyStr),
+    head: native_product_run_fact(name: native_product_head_repository_variable),
+    repository: native_product_run_fact(name: extdeps.github.actions_environment.github_repository_variable_name),
+    ref: native_product_run_fact(name: extdeps.github.actions_environment.github_ref_variable_name))
 }
 
 fn native_product_store_dir(root: String) -> String {
@@ -49,7 +55,7 @@ fn native_product_finish(staging: gunbc.fabric.fabric_blob_r2.FabricBlobStaging,
   outcome
 }
 
-fn native_product_run_ok(run: ProcessRunOutcome) -> String? {
+fn native_product_run_ok(run: extdeps.shell.exec.ProcessRunOutcome) -> String? {
   match run {
     extdeps.shell.exec.ProcessNotSpawned { program: p, cause: c } => std.optional.Present { value: join([p as String, " did not run: ", c as String], "") }
     extdeps.shell.exec.ProcessRan { observation: o } => if o.exit_code == 0 { none } else { std.optional.Present { value: join(["exit ", to_string(o.exit_code), ": ", o.stderr], "") } }
@@ -84,7 +90,7 @@ fn native_product_restore_wet() -> std.process.ProcessExit {
   match gunbc.native_product_shared_store.native_product_blob_address(key_hex: key) {
     std.optional.Absent => std.process.exit_failure(reason: "native product restore: GUNBC_NATIVE_PRODUCT_KEY is not a lower-hex SHA-256 key; nothing restored")
     std.optional.Present { value: address } =>
-      if root == "" { std.process.exit_failure(reason: "native product restore: GUNBC_NATIVE_CACHE_ROOT is unset; there is no job-private store to restore into") }
+      if root == "" { std.process.exit_failure(reason: "native product restore: GUNBC_NATIVE_CACHE_ROOT is unset; there is no per-host store to restore into") }
       else {
         match gunbc.auth.access_token_source.select_access_token_source() {
           gunbc.auth.access_token_source.AccessTokenSourceUnavailable { cause: c } => std.process.exit_failure(reason: concat("native product restore: no credential, building cold: ", c as String))
@@ -109,10 +115,56 @@ fn native_product_restore_wet() -> std.process.ProcessExit {
 
 data native_product_committed_marker_name: String = "committed-this-run"
 
+type NativeProductMarkerStep
+  = NativeProductMarkerNothingToSave
+  | NativeProductMarkerUnreadable { why: String }
+  | NativeProductMarkerListed { name: String }
+
+fn native_product_marker_step(presence: extdeps.filesystem.filesystem_io.FilesystemEntryPresence) -> NativeProductMarkerStep {
+  match presence {
+    extdeps.filesystem.filesystem_io.FilesystemEntryPresenceIndeterminate { cause: c } => NativeProductMarkerUnreadable { why: join(["the committed marker could not be read: ", c], "") }
+    extdeps.filesystem.filesystem_io.FilesystemEntrySubjectRefused { directory: d, name: n, cause: c } => NativeProductMarkerUnreadable { why: join([n, " could not be looked at in ", d as String, ": ", c], "") }
+    extdeps.filesystem.filesystem_io.FilesystemEntryAbsent(_) => NativeProductMarkerNothingToSave
+    extdeps.filesystem.filesystem_io.FilesystemEntryListed { directory: _, name: n } => NativeProductMarkerListed { name: n }
+  }
+}
+
+type NativeProductMarkerKind
+  = NativeProductMarkerProceed
+  | NativeProductMarkerNotARegularFile { why: String }
+
+fn native_product_marker_kind(name: String, is_regular: Bool) -> NativeProductMarkerKind {
+  if is_regular { NativeProductMarkerProceed } else { NativeProductMarkerNotARegularFile { why: join([name, " is not a regular file"], "") } }
+}
+
+fn native_product_put_outcome(put: gunbc.fabric.fabric_blob_r2.FabricBlobPutResult) -> String? {
+  let upload = match put.verdict {
+    std.fabric_blob.FabricBlobPutPreconditionRefused { precondition: p } => std.optional.Present { value: std.fabric_blob.fabric_blob_precondition_words(p: p) }
+    std.fabric_blob.FabricBlobPutStep { delivery: delivery } => match delivery {
+      std.delivery.Answered { answer: std.fabric_blob.FabricBlobStored { address: _ }, running: _ } => none
+      std.delivery.Answered { answer: std.fabric_blob.FabricBlobOccupied { address: _ }, running: _ } => none
+      std.delivery.Answered { answer: std.fabric_blob.FabricBlobRejected { address: _, fault: f }, running: _ } => std.optional.Present { value: std.fabric_blob.fabric_blob_fault_text(fault: f) }
+      std.delivery.ProvenNotSent { cause: u } => std.optional.Present { value: std.fabric_blob.fabric_blob_not_sent_words(u: u) }
+      std.delivery.Uncertain { cause: u } => std.optional.Present { value: std.fabric_blob.fabric_blob_not_sent_words(u: u) }
+    }
+  }
+  match put.credential {
+    gunbc.cloudflare.r2_staged_transfer.WriteCredentialResidueRemains { cause: why } => std.optional.Present { value: match upload { std.optional.Present { value: u } => join(["upload: ", u, "; and the write credential was not shredded: ", why as String], "") std.optional.Absent => join(["the store holds the object, but the write credential was not shredded: ", why as String], "") } }
+    gunbc.cloudflare.r2_staged_transfer.WriteCredentialShredded => upload
+  }
+}
+
 fn native_product_save_one(key: String, store: String, token_source: gunbc.auth.access_token_source.AccessTokenSource) -> String? {
   match gunbc.native_product_shared_store.native_product_blob_address(key_hex: key) {
-    std.optional.Absent => none
-    std.optional.Present { value: address } => if extdeps.shell.shell.Test.IsFile(path: join([store, "/", key, "/", native_product_committed_marker_name], "") as std.types.FilePath).is_file == false { none } else {
+    std.optional.Absent => std.optional.Present { value: join([key, ": not a lowercase hex64 product key: the entry is not publishable, and this is a failure, not a skip"], "") }
+    std.optional.Present { value: address } => {
+      let presence = extdeps.filesystem.filesystem_io.listed_entry_presence(directory: join([store, "/", key], ""), name: native_product_committed_marker_name)
+      match native_product_marker_step(presence: presence) {
+        NativeProductMarkerUnreadable { why: why } => std.optional.Present { value: join([key, ": ", why], "") }
+        NativeProductMarkerNothingToSave => none
+        NativeProductMarkerListed { name } => match native_product_marker_kind(name: name, is_regular: extdeps.shell.shell.Test.IsFile(path: join([store, "/", key, "/", name], "")).is_file) {
+          NativeProductMarkerNotARegularFile { why: why } => std.optional.Present { value: join([key, ": ", why], "") }
+          NativeProductMarkerProceed => {
       let staging = extdeps.shell.shell.Mktemp.Dir()
       if staging.success == false { std.optional.Present { value: join([key, ": no private staging directory"], "") } }
       else {
@@ -130,15 +182,9 @@ fn native_product_save_one(key: String, store: String, token_source: gunbc.auth.
                   match gunbc.native_product_shared_store.native_product_shared_put(standing: native_product_run_standing(), address: address, reading: reading, token_source: token_source) {
                     gunbc.native_product_shared_store.NativeProductSharedPutNotAdmitted { cause: c } => std.optional.Present { value: join([key, ": not admitted: ", c as String], "") }
                     gunbc.native_product_shared_store.NativeProductSharedPutAnswered { result: r } =>
-                      match r.verdict {
-                        std.fabric_blob.FabricBlobPutPreconditionRefused { precondition: p } => std.optional.Present { value: join([key, ": ", std.fabric_blob.fabric_blob_precondition_words(p: p)], "") }
-                        std.fabric_blob.FabricBlobPutStep { delivery: delivery } => match delivery {
-                          std.delivery.Answered { answer: std.fabric_blob.FabricBlobStored { address: _ }, running: _ } => none
-                          std.delivery.Answered { answer: std.fabric_blob.FabricBlobOccupied { address: _ }, running: _ } => none
-                          std.delivery.Answered { answer: std.fabric_blob.FabricBlobRejected { address: _, fault: f }, running: _ } => std.optional.Present { value: join([key, ": ", std.fabric_blob.fabric_blob_fault_text(fault: f)], "") }
-                          std.delivery.ProvenNotSent { cause: u } => std.optional.Present { value: join([key, ": ", std.fabric_blob.fabric_blob_not_sent_words(u: u)], "") }
-                          std.delivery.Uncertain { cause: u } => std.optional.Present { value: join([key, ": ", std.fabric_blob.fabric_blob_not_sent_words(u: u)], "") }
-                        }
+                      match native_product_put_outcome(put: r) {
+                        std.optional.Present { value: why } => std.optional.Present { value: join([key, ": ", why], "") }
+                        std.optional.Absent => none
                       }
                   }
               }
@@ -146,6 +192,9 @@ fn native_product_save_one(key: String, store: String, token_source: gunbc.auth.
         }
         let _ = extdeps.shell.shell.Remove.RecursiveForce(path: staging.path)
         outcome
+      }
+          }
+        }
       }
     }
   }

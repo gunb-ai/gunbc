@@ -381,10 +381,14 @@ fn translate_arrow_body_not_a_type_expression_diagnostic(node: v2.std.node.Node)
   }
 }
 fn translate_arrow_carries_body(node: v2.std.node.Node) -> Bool {
-  match v2.std.node_query.find_arrow_body_child(root: node) {
-    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => true
-    v2.std.diagnostic.Rejected { diagnostics: r } =>
-      !((v2.std.diagnostic.diagnostics_fatal_reason(d: r) == ^arrow_body_child_missing) || (v2.std.diagnostic.diagnostics_fatal_reason(d: r) == ^arrow_body_child_not_arrow))
+  match node.kind {
+    v2.std.node.TypeNode { connective: v2.std.node.Arrow } =>
+      match v2.std.node.arrow_body_target_lookup(children: node.children) {
+        v2.std.node.Found { target: _ } => true
+        v2.std.node.Ambiguous => true
+        v2.std.node.NotFound => false
+      }
+    _ => false
   }
 }
 fn target_collection_choice_from_node(node: v2.std.node.Node) -> v2.std.diagnostic.Outcome<v2.std.compilers.target_model.TargetRepresentationChoice> {
@@ -1293,10 +1297,54 @@ fn type_expr_carrier_identity(node: v2.std.node.Node) -> v2.std.diagnostic.Outco
     std.optional.Absent => v2.compiler.target_serialize.type_expr_atom_binding(node: node)
   }
 }
-fn translate_outcome_is_catalog_lookup_miss(
-  diagnostics: v2.std.diagnostic.NonEmptyDiagnostics
-) -> Bool {
-  v2.std.diagnostic.diagnostics_fatal_reason(d: diagnostics) == ^target_atom_realization_lookup_miss
+fn translate_target_atom_realization_candidates(
+  target: v2.std.compilers.target_model.TargetModel,
+  source_carrier: v2.std.node.Node
+) -> v2.std.diagnostic.Outcome<v2.std.passing_candidate_fold.PassingCandidateFold<v2.std.compilers.target_model.TargetAtomRealization>> {
+  match v2.compiler.target_serialize.target_bundle_optional_child(
+    target: target,
+    edge_name: ^target_model_edge_atom_realizations
+  ) {
+    v2.std.diagnostic.Accepted { value: std.optional.Absent, diagnostics: d } =>
+      v2.std.diagnostic.outcome_with_diagnostics(
+        value: v2.std.passing_candidate_fold.NoPassingCandidate,
+        diagnostics: d
+      )
+    v2.std.diagnostic.Accepted { value: std.optional.Present { value: catalog }, diagnostics: d } =>
+      v2.std.diagnostic.bind_outcome_accepted(
+        od: d,
+        inner: v2.std.compilers.target_model.target_atom_realization_catalog_candidate_fold(
+          catalog: catalog,
+          source_carrier: source_carrier,
+          host_target_model: target
+        )
+      )
+    v2.std.diagnostic.Rejected { diagnostics: r } =>
+      v2.std.diagnostic.Rejected { diagnostics: r }
+  }
+}
+
+fn translate_optional_target_atom_realization_for_carrier(
+  target: v2.std.compilers.target_model.TargetModel,
+  source_carrier: v2.std.node.Node
+) -> v2.std.diagnostic.Outcome<std.optional.Optional<v2.std.compilers.target_model.TargetAtomRealization>> {
+  v2.std.diagnostic.bind_outcome(
+    o: translate_target_atom_realization_candidates(target: target, source_carrier: source_carrier),
+    f: fn(candidates) {
+      match candidates {
+        v2.std.passing_candidate_fold.NoPassingCandidate =>
+          v2.std.diagnostic.outcome_accepted(value: std.optional.optional_absent())
+        v2.std.passing_candidate_fold.OnePassingCandidate { candidate: row } =>
+          v2.std.diagnostic.outcome_accepted(value: std.optional.optional_present(value: row))
+        v2.std.passing_candidate_fold.ManyPassingCandidates =>
+          v2.std.diagnostic.outcome_rejected(
+            v2.std.compilers.target_model.target_atom_realization_lookup_ambiguous_diagnostic(
+              source_carrier: source_carrier
+            )
+          )
+      }
+    }
+  )
 }
 
 fn translate_apply_wrap_gate_to_value_expression(
@@ -1493,21 +1541,21 @@ fn translate_project_arrow_split_types(
 }
 
 fn translate_coerced_shell_base(coerced: v2.std.node.Node, target: v2.std.compilers.target_model.TargetModel) -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
-  match translate_target_atom_realization_for_carrier(
+  match translate_optional_target_atom_realization_for_carrier(
     target: target,
     source_carrier: coerced
   ) {
-    v2.std.diagnostic.Accepted { value: row, diagnostics: d } =>
+    v2.std.diagnostic.Accepted { value: std.optional.Absent, diagnostics: d } =>
+      v2.std.diagnostic.Accepted {
+        value: v2.std.node.node_rebuild(n: coerced, children: []),
+        diagnostics: d
+      }
+    v2.std.diagnostic.Accepted { value: std.optional.Present { value: row }, diagnostics: d } =>
       v2.std.diagnostic.Accepted {
         value: row.type_form.node,
         diagnostics: d
       }
-    v2.std.diagnostic.Rejected { diagnostics: r } =>
-      if translate_outcome_is_catalog_lookup_miss(diagnostics: r) {
-        v2.std.diagnostic.outcome_accepted(v2.std.node.node_rebuild(n: coerced, children: []))
-      } else {
-        v2.std.diagnostic.Rejected { diagnostics: r }
-      }
+    v2.std.diagnostic.Rejected { diagnostics: r } => v2.std.diagnostic.Rejected { diagnostics: r }
   }
 }
 
@@ -1588,45 +1636,6 @@ fn translate_use_site_ownership_source_carrier(source: v2.std.node.Node, coerced
     v2.std.node.ComputationNode { behavior: _ } => coerced
   }
 }
-fn target_atom_realizations_catalog_from_model(
-  target: v2.std.compilers.target_model.TargetModel,
-  source_carrier: v2.std.node.Node
-) -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
-  match v2.compiler.target_serialize.target_bundle_optional_child(
-    target: target,
-    edge_name: ^target_model_edge_atom_realizations
-  ) {
-    v2.std.diagnostic.Accepted { value: optional_catalog, diagnostics: d } =>
-      match optional_catalog {
-        std.optional.Absent =>
-          v2.std.diagnostic.outcome_rejected(
-            v2.std.compilers.target_model.target_atom_realization_lookup_miss_diagnostic(source_carrier: source_carrier)
-          )
-        std.optional.Present { value: catalog } =>
-          v2.std.diagnostic.Accepted { value: catalog, diagnostics: d }
-      }
-    v2.std.diagnostic.Rejected { diagnostics: r } =>
-      v2.std.diagnostic.Rejected { diagnostics: r }
-  }
-}
-fn translate_target_atom_realization_for_carrier(
-  target: v2.std.compilers.target_model.TargetModel,
-  source_carrier: v2.std.node.Node
-) -> v2.std.diagnostic.Outcome<v2.std.compilers.target_model.TargetAtomRealization> {
-  v2.std.diagnostic.bind_outcome(
-    o: target_atom_realizations_catalog_from_model(
-      target: target,
-      source_carrier: source_carrier
-    ),
-    f: fn(catalog) {
-      v2.std.compilers.target_model.target_atom_realization_lookup_in_catalog_node(
-        catalog: catalog,
-        source_carrier: source_carrier,
-        host_target_model: target
-      )
-    }
-  )
-}
 fn translate_shell_attach_value_expression(shell: v2.std.node.Node, value: v2.std.node.Node) -> v2.std.node.Node {
   match shell.kind {
     v2.std.node.TypeNode { connective: v2.std.node.Conj } =>
@@ -1674,11 +1683,16 @@ fn translate_atom_realization_value_from_source_at_use_site(
   target: v2.std.compilers.target_model.TargetModel,
   use_site: v2.std.compilers.target_model.TargetOwnershipUseSite
 ) -> v2.std.diagnostic.Outcome<std.optional.Optional<v2.std.node.Node>> {
-  match translate_target_atom_realization_for_carrier(
+  match translate_optional_target_atom_realization_for_carrier(
     target: target,
     source_carrier: coerced
   ) {
-    v2.std.diagnostic.Accepted { value: row, diagnostics: d } =>
+    v2.std.diagnostic.Accepted { value: std.optional.Absent, diagnostics: d } =>
+      v2.std.diagnostic.Accepted {
+        value: std.optional.optional_absent(),
+        diagnostics: d
+      }
+    v2.std.diagnostic.Accepted { value: std.optional.Present { value: row }, diagnostics: d } =>
       match v2.std.compilers.target_model.source_atom_value_for_realization_row(source: source, row: row) {
         std.optional.Absent =>
           v2.std.diagnostic.Accepted {
@@ -1705,12 +1719,7 @@ fn translate_atom_realization_value_from_source_at_use_site(
             }
           )
       }
-    v2.std.diagnostic.Rejected { diagnostics: r } =>
-      if translate_outcome_is_catalog_lookup_miss(diagnostics: r) {
-        v2.std.diagnostic.outcome_accepted(std.optional.optional_absent())
-      } else {
-        v2.std.diagnostic.Rejected { diagnostics: r }
-      }
+    v2.std.diagnostic.Rejected { diagnostics: r } => v2.std.diagnostic.Rejected { diagnostics: r }
   }
 }
 

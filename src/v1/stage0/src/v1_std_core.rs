@@ -973,11 +973,6 @@ pub enum CompilerDiagnostic {
         summary: String,
         span: Rc<crate::std_types::SourceSpan>,
     },
-    Stage0PartitionOwnerEmissionRefused {
-        module_basename: String,
-        packages: Rc<Vec<String>>,
-        span: Rc<crate::std_types::SourceSpan>,
-    },
 }
 
 #[derive(
@@ -1276,10 +1271,6 @@ pub fn diagnostic_to_span(d: Rc<CompilerDiagnostic>) -> Rc<SourceSpan> {
         crate::v1_std_core::CompilerDiagnostic::DeclarationRealizationProfile {
             span: s, ..
         } => s.clone(),
-        crate::v1_std_core::CompilerDiagnostic::Stage0PartitionOwnerEmissionRefused {
-            span: s,
-            ..
-        } => s.clone(),
     }
 }
 
@@ -1371,8 +1362,6 @@ pub fn diagnostic_to_message(d: Rc<CompilerDiagnostic>) -> String {
     crate::v1_std_core::CompilerDiagnostic::TypeNameCarriesNoRecordConstructor { type_name: t, declared_variants: vs, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("record literal names '".to_string(), t.clone()), "' which declares no record constructor: '".to_string()), t.clone()), "' is a union with variants [".to_string()), vs.clone().join(&", ".to_string())), "]; construct one of its variants instead (gunbc.design_argument::guarantee_ladder: a value inhabits its declared type)".to_string()),
     crate::v1_std_core::CompilerDiagnostic::DeclarationRealizationGap { reader: r, target_module: m, name: n, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("read outside the realized set: reading check '".to_string(), r.clone()), "' asked for the row of declaration '".to_string()), n.clone()), "' in module '".to_string()), m.clone()), "', which no demanded declaration names; realization refused instead of reporting it absent (declare the edge from '".to_string()), r.clone()), "' to '".to_string()), n.clone()), "' in v1.compiler.infer realization_edges, or the read is a silent miss)".to_string()),
     crate::v1_std_core::CompilerDiagnostic::DeclarationRealizationProfile { grain: g, summary: s, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat("declaration-grain realization [".to_string(), g.clone()), "]: ".to_string()), s.clone()),
-
-    crate::v1_std_core::CompilerDiagnostic::Stage0PartitionOwnerEmissionRefused { module_basename: m, packages: ps, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("stage0 partition owner emission refused for module '".to_string(), m.clone()), "': claimed by ".to_string()), ((ps.clone().len() as i64)).to_string()), " module-bearing partition packages [".to_string()), ps.clone().join(&", ".to_string())), "] — one relation decides which package owns a stage0 partition module (gunbc.stage0.stage0_emitted_edge_admission::stage0_partition_module_owner_package_name), and an ambiguous owner is refused at emission rather than rendered into the host shell twice".to_string()),
 }
 }
 
@@ -1767,10 +1756,6 @@ pub fn diagnostic_disposition(d: Rc<CompilerDiagnostic>) -> Rc<DiagnosticDisposi
     crate::v1_std_core::CompilerDiagnostic::DeclarationRealizationProfile { .. } => Rc::new(DiagnosticDisposition {
     severity: DiagnosticSeverity::SeverityNonError,
     gate: Rc::new(DiagnosticGateDisposition::GateAdvisoryTypecheck),
-}),
-    crate::v1_std_core::CompilerDiagnostic::Stage0PartitionOwnerEmissionRefused { .. } => Rc::new(DiagnosticDisposition {
-    severity: DiagnosticSeverity::SeverityError,
-    gate: Rc::new(DiagnosticGateDisposition::GateBlocking),
 }),
 }
 }
@@ -4164,18 +4149,11 @@ pub fn transport_auth_basic(
     )
 }
 
-pub fn transport_tls_posture(
+pub fn transport_tls(
     t: Rc<Node>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
-) -> Option<String> {
-    match find_property(
-        t.properties.clone(),
-        transport_tls_key(),
-        source_indices.clone(),
-    ) {
-        Some(n) => Some(authored_name_at(source_indices.clone(), n.clone())),
-        std::option::Option::None => std::option::Option::None,
-    }
+) -> Option<Rc<Node>> {
+    find_property(t.properties.clone(), transport_tls_key(), source_indices)
 }
 
 pub fn transport_headers(

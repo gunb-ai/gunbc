@@ -1123,6 +1123,32 @@ mod wire_body_encoding_tests {
         InterpContext::new(&graph, Rc::new(HashMap::new()), ExecutionMode::Hermetic)
     }
 
+    // A record field's wire key is the `from` key of its DECLARATION, so a serialized record needs
+    // its type declared in the loaded closure. These shapes live in
+    // dag/test/fixture/wire_body_encoding_types.dag and are loaded through the one execution route
+    // (`load_entry_for_functions`), the same route `gunbc run` takes.
+    fn fixture_ctx() -> InterpContext {
+        let root = crate::cli_run::workspace_root();
+        let roots = vec![
+            root.join("dag").display().to_string(),
+            root.join("src/v2").display().to_string(),
+        ];
+        let entry = root
+            .join("dag/test/fixture/wire_body_encoding_types.dag")
+            .display()
+            .to_string();
+        let (_, ctx, _) = crate::cli_run::load_entry_for_functions(
+            &crate::cli_run::EntrySession::per_entry(&roots),
+            crate::cli_run::ProgramEntry::Path(&entry),
+            &["w_wire_body_encoding_types_anchor"],
+            ExecutionMode::Hermetic,
+            None,
+            None,
+        )
+        .expect("the wire-body fixture resolves and typechecks");
+        ctx
+    }
+
     // WHAT A REST BODY DOES WITH AN ABSENT OPTIONAL FIELD, ESTABLISHED BY EXECUTION RATHER THAN BY
     // READING THE FUNCTION. `extdeps.github.rulesets` decodes one `parameters` key whose object
     // differs per rule type as the union of the readable shapes, so a required_status_checks rule
@@ -1135,9 +1161,9 @@ mod wire_body_encoding_tests {
     // dropped every field would pass the absence assertion.
     #[test]
     fn wire_body_omits_absent_optional_record_fields() {
-        let ctx = empty_ctx();
+        let ctx = fixture_ctx();
         let absent = v1_interpreter::Value::Record {
-            type_name: ctx.sym("RuleParameters"),
+            type_name: ctx.sym("WireRuleParameters"),
             fields: Rc::new(vec![
                 (ctx.sym("strict"), v1_interpreter::Value::Bool(false)),
                 (ctx.sym("grouping_strategy"), v1_interpreter::Value::Null),
@@ -1153,7 +1179,7 @@ mod wire_body_encoding_tests {
         assert_eq!(obj.len(), 1, "only the present field is sent: {json}");
 
         let present = v1_interpreter::Value::Record {
-            type_name: ctx.sym("RuleParameters"),
+            type_name: ctx.sym("WireRuleParameters"),
             fields: Rc::new(vec![
                 (ctx.sym("strict"), v1_interpreter::Value::Bool(false)),
                 (
@@ -1181,7 +1207,7 @@ mod wire_body_encoding_tests {
     // because the encoder emitted std Optional's internal `{"_variant":"Present","value":...}`.
     #[test]
     fn wire_body_encodes_optional_as_its_payload_or_omits_it() {
-        let ctx = empty_ctx();
+        let ctx = fixture_ctx();
         let s = |t: &str| v1_interpreter::str_value(t.to_string());
         let variant = |v: &str, fields: Vec<(v1_interpreter::Symbol, v1_interpreter::Value)>| {
             v1_interpreter::Value::Variant {
@@ -1192,7 +1218,7 @@ mod wire_body_encoding_tests {
         };
         let binding = |role: &str, member: &str, condition: v1_interpreter::Value| {
             v1_interpreter::Value::Record {
-                type_name: ctx.sym("GcpBinding"),
+                type_name: ctx.sym("WireGcpBinding"),
                 fields: Rc::new(vec![
                     (ctx.sym("role"), s(role)),
                     (
@@ -1204,7 +1230,7 @@ mod wire_body_encoding_tests {
             }
         };
         let expr = v1_interpreter::Value::Record {
-            type_name: ctx.sym("IamCondition"),
+            type_name: ctx.sym("WireIamCondition"),
             fields: Rc::new(vec![
                 (ctx.sym("title"), s("expires")),
                 (
@@ -1215,7 +1241,7 @@ mod wire_body_encoding_tests {
             ]),
         };
         let policy = v1_interpreter::Value::Record {
-            type_name: ctx.sym("GcpPolicy"),
+            type_name: ctx.sym("WireGcpPolicy"),
             fields: Rc::new(vec![
                 (
                     ctx.sym("bindings"),
@@ -4588,24 +4614,59 @@ pub(crate) fn qualified_reference_module_paths(
     refs: &entry_resolve::ParsedFileReferences,
     holds: impl Fn(&str) -> bool,
 ) -> BTreeSet<String> {
-    let dotted_names = refs
+    let mut modules = BTreeSet::new();
+    for_each_reference_target(refs, &refs.module_declared, holds, |owner, _| {
+        modules.extend(owner);
+    });
+    modules
+}
+
+/// Keep the suffix until the consumer decides whether it needs the module or
+/// its members. Both widths probe exactly the same candidates for a reference.
+fn for_each_reference_target(
+    refs: &entry_resolve::ParsedFileReferences,
+    declared: &BTreeSet<String>,
+    holds: impl Fn(&str) -> bool,
+    mut visit: impl FnMut(Option<String>, &[String]),
+) {
+    let dotted_local = declared.iter().any(|name| name.contains('.'));
+    // `holds` may read the source layout. Order the set-derived names before
+    // the first probe, since collecting the answers in order is too late.
+    let mut dotted_names: Vec<_> = refs
         .bare
         .iter()
         .chain(refs.authored_types.iter())
         .chain(refs.positions.undotted.iter())
         .filter(|name| name.contains('.'))
+        .collect();
+    dotted_names.sort_unstable();
+    dotted_names.dedup();
+    let dotted_names = dotted_names
+        .into_iter()
         .map(|name| name.split('.').map(str::to_string).collect::<Vec<_>>());
     // The walk records only maximal field chains (`collect_node_refs_inner`), so no recorded
     // chain is a receiver prefix naming a parent module the file never referenced.
     refs.positions
         .free_chains
         .iter()
-        .filter(|chain| !refs.module_declared.contains(&chain[0]))
+        .filter(|chain| !declared.contains(&chain[0]))
         .cloned()
         .chain(dotted_names)
         .chain(refs.declared_key_chains.iter().cloned())
-        .filter_map(|chain| longest_module_prefix(&chain, &holds))
-        .collect()
+        .for_each(|chain| {
+            // A service name can itself have several segments. Keep the
+            // longest declared prefix together before considering files.
+            if dotted_local {
+                if let Some(name) = longest_module_prefix(&chain, &|s| declared.contains(s)) {
+                    visit(None, &chain[..name.split('.').count()]);
+                    return;
+                }
+            }
+            if let Some(owner) = longest_module_prefix(&chain, &holds) {
+                let prefix = owner.split('.').count();
+                visit(Some(owner), &chain[prefix..]);
+            }
+        });
 }
 
 fn longest_module_prefix(chain: &[String], holds: &impl Fn(&str) -> bool) -> Option<String> {
@@ -7842,7 +7903,7 @@ impl WitnessRuntimeCause {
             }
             E::StringRealizationStraddle { .. } => WitnessRuntimeCause::StringRealizationStraddle,
             E::VariantRealizationRefused { .. } => WitnessRuntimeCause::VariantRealizationRefused,
-            E::CoproductTypeUnresolved { .. } => WitnessRuntimeCause::TypeError,
+            E::CastTypeUnresolved { .. } | E::CoproductTypeUnresolved { .. } => WitnessRuntimeCause::TypeError,
             E::PoolRootContributesNothing { .. } => WitnessRuntimeCause::PoolRootContributesNothing,
             E::DeclFactsKeyedReadRefused { .. } => WitnessRuntimeCause::DeclFactsKeyedReadRefused,
             E::PatternMatchFailure { .. } => WitnessRuntimeCause::PatternMatchFailure,
@@ -11090,11 +11151,6 @@ pub fn run_dag_parse_sweep(workspace: &Path, roots: &[&str]) -> Result<DagParseS
                     }
                     stack.push(path);
                 } else if path.extension().map(|ext| ext == "dag").unwrap_or(false) {
-                    if path.strip_prefix(workspace).ok()
-                        == Some(Path::new(namespace_baseline::DUPLICATE_ARM_FIXTURE))
-                    {
-                        continue;
-                    }
                     here.push(path);
                 }
             }
@@ -11336,12 +11392,20 @@ mod panic_payload_kind_tests {
 }
 
 pub fn run_claim(ctx: &v1_interpreter::InterpContext, function: &str) -> ClaimOutcome {
+    run_claim_at(ctx, function, function)
+}
+
+fn run_claim_at(
+    ctx: &v1_interpreter::InterpContext,
+    function: &str,
+    designation: &str,
+) -> ClaimOutcome {
     // ProcessExit is the wet-gate return convention (ExitSuccess => Pass, ExitFailure =>
     // ExitFailure carrying its typed reason). NotProcessExit stays NotBool — fail-closed
     // preserved for genuine type errors. Reuses pre-existing classify_exit.
     // A path left by an error some earlier evaluation absorbed must not be read as this one's.
     let _ = v1_interpreter::take_raise_path();
-    let evaluated = match run_claim_evaluation(ctx, function) {
+    let evaluated = match run_claim_evaluation(ctx, designation) {
         Ok(result) => result,
         Err((payload, payload_kind)) => {
             return ClaimOutcome::Panicked {
@@ -12346,11 +12410,9 @@ pub fn resolved_program_store_beside_running_binary(
 /// bootstrap operation row (`run_bootstrap_dag_operation`) reach evaluation through here and
 /// nowhere else, so there is one resolve for executing a function, not one per verb.
 ///
-/// `functions` are the designations the caller will execute, bare (`main`) or qualified
-/// (`a.b.entry`). The typecheck's `ReachableFrom` scope seeds on AUTHORED declaration names
-/// (`v1.compiler.infer` `realization_names`), so the scope is seeded with each designation's
-/// last segment -- the same reading `realization_includes` gives a qualified name. Seeding with
-/// the qualified spelling would match no declaration and realize nothing the function demands.
+/// Discovered claims arrive fully qualified. A bare command name is relative to the
+/// entry file in the store key. Acquisition qualifies it when it reads that module,
+/// so a store hit needs no separate source read to discover the module name.
 ///
 /// There is no fallback to the whole-tree `resolve_entry_graph`: a closure that does not settle
 /// refuses with the resolve's own located cause. The resolve already refuses every
@@ -12411,6 +12473,455 @@ pub fn load_entry_for_functions(
     Ok((graph, ctx, subject))
 }
 
+#[cfg(test)]
+#[test]
+fn a_transparent_alias_preserves_the_restriction_in_its_defining_scope() {
+    use crate::v1_std_core::{self as core, InferredNode};
+    let compile = |consumer: &str| {
+        let files = [
+            (
+                "pc/x.dag",
+                r#"module pc.x
+type Secret nominal_opaque = String
+type Credential = Secret
+type Hidden sole_constructor = String
+type Pass = Hidden
+type Closed sole_constructor { text: String }
+fn direct() -> String { ("abc" as Hidden) as String }
+fn indirect() -> String { ("abc" as Pass) as String }
+fn credential() -> Credential { "abc" as Credential }
+fn original() -> Secret { "abc" as Secret }
+"#,
+            ),
+            ("pc/mid.dag", "module pc.mid\ntype Next = pc.x.Credential\n"),
+            ("pc/m.dag", consumer),
+        ]
+        .into_iter()
+        .map(|(path, content)| {
+            Rc::new(v1_compiler_compile::SourceFile {
+                path: path.into(),
+                content: content.into(),
+            })
+        })
+        .collect();
+        v1_compiler_compile::compile_to_resolved(Rc::new(files))
+    };
+    let rejected = compile(
+        "module pc.m\nimport pc.x { Closed }\nfn bad() -> Closed { Closed { text: \"abc\" } }\n",
+    );
+    assert!(rejected.diagnostics.iter().any(|d| matches!(
+        &*d.diagnostic,
+        core::CompilerDiagnostic::SoleConstructorViolation { .. }
+    )));
+    let result = compile(
+        r#"module pc.m
+import pc.x { Hidden }
+type Secret nominal_opaque = Int
+fn outside() -> String { ("abc" as Hidden) as String }
+fn qualified() -> String { ("abc" as pc.x.Hidden) as String }
+fn across() -> String { ("abc" as pc.mid.Next) as String }
+"#,
+    );
+    assert!(!result
+        .diagnostics
+        .iter()
+        .any(|d| core::is_interpreter_blocking_diagnostic(d.diagnostic.clone())));
+    let graph = result.graph.as_ref().unwrap();
+    let owner = graph
+        .modules
+        .iter()
+        .find(|m| m.type_env.module_path == "pc.x")
+        .unwrap();
+    let mut failures = Vec::new();
+    for (alias, expected) in [("Credential", "Secret"), ("Pass", "Hidden")] {
+        let item = owner.items.iter().find(|it| it.name == alias).unwrap();
+        let Some(InferredNode::Resolved { node }) = item.inferred.as_deref() else {
+            panic!("{alias}")
+        };
+        if !node
+            .declaration
+            .as_ref()
+            .is_some_and(|d| d.module_path == "pc.x" && d.decl_name == expected)
+        {
+            failures.push(format!("{alias} lost pc.x.{expected}"));
+        }
+    }
+    let indices = Rc::new(
+        result
+            .source_indices
+            .iter()
+            .map(|(k, v)| (k.clone(), v.clone()))
+            .collect(),
+    );
+    let ctx =
+        v1_interpreter::InterpContext::new(graph, indices, v1_interpreter::ExecutionMode::Hermetic);
+    for f in [
+        "pc.x.direct",
+        "pc.x.indirect",
+        "pc.x.credential",
+        "pc.x.original",
+        "pc.m.outside",
+        "pc.m.qualified",
+        "pc.m.across",
+    ] {
+        match run_named_function(&ctx, f, &[]) {
+            Ok(answer) => assert_eq!(value_to_wire_json(&answer, &ctx).unwrap(), "abc", "{f}"),
+            Err(e) => failures.push(format!("{f} {e:?}")),
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+#[cfg(test)]
+#[test]
+fn a_local_integer_fold_and_its_casts_keep_the_checked_types() {
+    use crate::v1_compiler_infer_env::{self as env, TypeReferenceDeclarationReading as Reading};
+    use crate::v1_std_core as core;
+    let files = [
+        (
+            "std/algebra.dag",
+            r#"module std.algebra
+type GroupCompletion<M> { pos: M, neg: M }
+type FreeMonoid<T> = Empty | Cons { head: T, tail: FreeMonoid<T> }
+fn fold_list<T, A>(xs: FreeMonoid<T>, empty: A, cons: fn(A, T) -> A) -> A { empty }
+"#,
+        ),
+        (
+            "std/nat.dag",
+            r#"module std.nat
+type Nat = Zero | Succ { prev: std.nat.Nat }
+type DecimalDigit = D0 | D1
+fn decimal_digit_value(d: DecimalDigit) -> Int { 0 }
+"#,
+        ),
+        (
+            "v2/std/integer.dag",
+            r#"module v2.std.integer
+type Int = std.algebra.GroupCompletion<std.nat.Nat>
+fn int_add(a: Int, b: Int) -> Int { a + b }
+fn use_add(xs: std.algebra.FreeMonoid<std.nat.DecimalDigit>, digit: std.nat.DecimalDigit) -> Int {
+  std.algebra.fold_list(xs: xs, empty: std.nat.decimal_digit_value(d: digit),
+    cons: fn(acc, d) { int_add(a: acc, b: std.nat.decimal_digit_value(d: d)) })
+}
+fn cast_local() -> Int { 7.25 as Int }
+type N = Int
+fn cast_alias() -> Int { 7.25 as N }
+"#,
+        ),
+    ]
+    .into_iter()
+    .map(|(path, content)| {
+        Rc::new(v1_compiler_compile::SourceFile {
+            path: path.into(),
+            content: content.into(),
+        })
+    })
+    .collect();
+    let result = v1_compiler_compile::compile_to_resolved(Rc::new(files));
+    let graph = result.graph.as_ref().unwrap();
+    let module = graph
+        .modules
+        .iter()
+        .find(|m| m.type_env.module_path == "v2.std.integer")
+        .unwrap();
+    let indices = Rc::new(
+        result
+            .source_indices
+            .iter()
+            .map(|(k, v)| (k.clone(), v.clone()))
+            .collect(),
+    );
+    let ctx =
+        v1_interpreter::InterpContext::new(graph, indices, v1_interpreter::ExecutionMode::Hermetic);
+    let mut failures: Vec<_> = result
+        .diagnostics
+        .iter()
+        .filter(|d| core::is_interpreter_blocking_diagnostic(d.diagnostic.clone()))
+        .map(|d| core::diagnostic_to_message(d.diagnostic.clone()))
+        .collect();
+    for name in ["cast_local", "cast_alias"] {
+        let item = module.items.iter().find(|i| i.name == name).unwrap();
+        let mut work = vec![item.body.clone().unwrap()];
+        let cast = loop {
+            let n = work.pop().unwrap();
+            if matches!(&*n.expr_data, core::ExprData::ExprCast) {
+                break n;
+            }
+            work.extend(n.children.iter().cloned());
+        };
+        let checked = env::type_reference_declaration_reading(
+            core::cast_target(cast.clone()),
+            module.type_env.source_indices.clone(),
+            module.type_env.clone(),
+        );
+        let recorded = cast.type_annotation.as_ref().unwrap();
+        let agrees = match &*checked {
+            Reading::TypeReferenceNamesDeclaration { declaration } => {
+                recorded.declaration.as_ref() == Some(declaration)
+            }
+            Reading::TypeReferenceIsKernelType { name } => {
+                recorded.declaration.is_none()
+                    && core::resolved_node_is_kernel_identity_for_name(
+                        recorded.clone(),
+                        name.clone(),
+                    )
+            }
+            _ => false,
+        };
+        if !agrees {
+            failures.push(format!(
+                "{name} checked {checked:?}, recorded {:?} {:?}",
+                recorded.declaration, recorded.ident_span
+            ));
+        }
+        let answer = run_named_function(&ctx, &format!("v2.std.integer.{name}"), &[]);
+        if !matches!(answer, Ok(v1_interpreter::Value::Int(7))) {
+            failures.push(format!("{name} {answer:?}"));
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+#[cfg(test)]
+#[test]
+fn a_kernel_cast_and_an_alias_keep_the_type_the_checker_selected() {
+    use crate::v1_std_core::{self as core, InferredNode};
+    let mut failures = Vec::new();
+    for (header, name, owner, text) in [
+        ("", "String", None, true),
+        ("import pc.x", "String", None, true),
+        ("import pc.x { String }", "String", None, true),
+        ("type String { code: Int }", "String", Some("pc.y"), false),
+        (
+            "type Secret nominal_opaque = String",
+            "Secret",
+            Some("pc.y"),
+            true,
+        ),
+        (
+            "type Visibility = Secret | Public",
+            "Secret",
+            Some("std.types"),
+            false,
+        ),
+        ("", "Secret", Some("std.types"), false),
+        ("", "Int", None, false),
+    ] {
+        let compile = |body: &str| {
+            let files = [
+                (
+                    "pc/x.dag",
+                    "module pc.x\ntype String { code: Int }\n".to_owned(),
+                ),
+                (
+                    "pc/y.dag",
+                    format!("module pc.y\n{header}\ntype N = {name}\n{body}\n"),
+                ),
+            ]
+            .into_iter()
+            .map(|(path, content)| {
+                Rc::new(v1_compiler_compile::SourceFile {
+                    path: path.into(),
+                    content,
+                })
+            })
+            .collect();
+            v1_compiler_compile::compile_to_resolved(Rc::new(files))
+        };
+        let result = compile(if text && name == "String" {
+            "fn literal() -> N { \"abc\" }\nfn main() -> String { (\"abc\" as N) as String }"
+        } else if text {
+            "fn main() -> String { (\"abc\" as N) as String }"
+        } else {
+            ""
+        });
+        let blocked = |r: &v1_compiler_compile::ResolvedPipelineResult| {
+            r.diagnostics
+                .iter()
+                .any(|d| core::is_interpreter_blocking_diagnostic(d.diagnostic.clone()))
+        };
+        assert!(!blocked(&result), "{header} {name}");
+        let graph = result.graph.as_ref().unwrap();
+        let y = graph
+            .modules
+            .iter()
+            .find(|m| m.type_env.module_path == "pc.y")
+            .unwrap();
+        let alias = y.items.iter().find(|t| t.name == "N").unwrap();
+        let Some(InferredNode::Resolved { node }) = alias.inferred.as_deref() else {
+            panic!("{header} {name}")
+        };
+        let minted = core::resolved_node_is_kernel_identity_for_name(node.clone(), name.to_owned());
+        let declaration = node
+            .declaration
+            .as_ref()
+            .map(|d| (d.module_path.as_str(), d.decl_name.as_str()));
+        if declaration != owner.map(|m| (m, name)) || minted != (owner != Some("pc.y")) {
+            failures.push(format!(
+                "{header} N={name} declaration={declaration:?} minted={minted}"
+            ));
+        }
+        if name == "String" {
+            let field = compile("fn code(a: N) -> Int { a.code }");
+            assert_eq!(blocked(&field), text, "{header} N={name}");
+        }
+        if text {
+            let indices = Rc::new(
+                result
+                    .source_indices
+                    .iter()
+                    .map(|(k, v)| (k.clone(), v.clone()))
+                    .collect(),
+            );
+            let ctx = v1_interpreter::InterpContext::new(
+                graph,
+                indices,
+                v1_interpreter::ExecutionMode::Hermetic,
+            );
+            let answer = run_named_function(&ctx, "pc.y.main", &[]);
+            if !matches!(&answer,Ok(v1_interpreter::Value::Str(s)) if s.as_str()=="abc") {
+                failures.push(format!("{header} N={name} {answer:?}"));
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+#[cfg(test)]
+#[test]
+fn a_full_load_cast_follows_its_declaration_in_either_file_order() {
+    let workspace = workspace_root();
+    let dir = workspace
+        .join("target")
+        .join(format!("cast-owner-{}", std::process::id()));
+    let mut differences = Vec::new();
+    for (owner, other) in [("a", "z"), ("z", "a")] {
+        for wide in [false, true] {
+            let root = dir.join(format!("{owner}-{wide}"));
+            let store = dir.join(format!("store-{owner}-{wide}"));
+            std::fs::create_dir_all(root.join("pc")).unwrap();
+            std::fs::create_dir(&store).unwrap();
+            let actual = format!(
+                r#"module pc.{owner}
+type Secret nominal_opaque = String
+type Credential = Secret
+type Ticket nominal_opaque = String
+type NonEmptyStr = String where brand("NonEmptyStr")
+type PathSegment = NonEmptyStr where brand("PathSegment")
+type PhysicalMachineObservationIdentity = NonEmptyStr where brand("PhysicalMachineObservationIdentity")
+type SelSnapshotReading = SelSnapshotRead {{ raw: String }} | SelSnapshotNotTaken
+type FlexOccupancySum = OccupancyComputed {{ raw: String }} | OccupancyIncomplete
+fn snapshot() -> SelSnapshotReading {{ SelSnapshotRead {{ raw: "abc" }} }}
+fn occupancy() -> FlexOccupancySum {{ OccupancyComputed {{ raw: "abc" }} }}
+fn through_alias() -> String {{ ("abc" as Credential) as String }}
+fn ticket() -> String {{ ("abc" as Ticket) as String }}
+fn read_value() -> String {{ ("abc" as Secret) as String }}
+"#
+            );
+            std::fs::write(root.join(format!("pc/{owner}.dag")), actual).unwrap();
+            let extra = if wide {
+                let decoy = format!(
+                    "module pc.{other}\ntype Secret nominal_opaque = Int\ntype Ticket nominal_opaque = Int\ntype NonEmptyStr = Int\ntype PathSegment = Int\ntype PhysicalMachineObservationIdentity = Int\ntype SelSnapshotReading = OtherSnapshot | MissingSnapshot\ntype FlexOccupancySum = OtherCount | MissingCount\n"
+                );
+                std::fs::write(root.join(format!("pc/{other}.dag")), decoy).unwrap();
+                format!("import pc.{other}\n")
+            } else {
+                String::new()
+            };
+            let entry = root.join("pc/m.dag");
+            let source = format!(
+                r#"module pc.m
+import pc.{owner}
+{extra}
+type LocalToken = pc.{owner}.Credential
+type EntryName = pc.{owner}.NonEmptyStr where brand("EntryName")
+type WalkAttempt = pc.{owner}.PathSegment where brand("WalkAttempt")
+fn name() -> String {{ ("abc" as EntryName) as String }}
+fn segment() -> String {{ ("abc" as WalkAttempt) as String }}
+fn physical() -> String {{ ("abc" as pc.{owner}.PhysicalMachineObservationIdentity) as String }}
+fn read_snapshot() -> String {{
+  match pc.{owner}.snapshot() {{
+    pc.{owner}.SelSnapshotRead {{ raw: text }} => text
+    pc.{owner}.SelSnapshotNotTaken => "missing"
+  }}
+}}
+fn read_occupancy() -> String {{
+  match pc.{owner}.occupancy() {{
+    pc.{owner}.OccupancyComputed {{ raw: text }} => text
+    pc.{owner}.OccupancyIncomplete => "missing"
+  }}
+}}
+fn external() -> String {{ ("abc" as LocalToken) as String }}
+fn explicit() -> String {{ ("abc" as pc.{owner}.Secret) as String }}
+fn main() -> String {{ pc.{owner}.read_value() }}
+"#
+            );
+            std::fs::write(&entry, source).unwrap();
+            let roots = [root.to_string_lossy().into_owned()];
+            let functions = [
+                "pc.m.main".to_owned(),
+                "pc.m.name".to_owned(),
+                "pc.m.segment".to_owned(),
+                "pc.m.physical".to_owned(),
+                "pc.m.read_snapshot".to_owned(),
+                "pc.m.read_occupancy".to_owned(),
+                "pc.m.external".to_owned(),
+                "pc.m.explicit".to_owned(),
+                format!("pc.{owner}.through_alias"),
+                format!("pc.{owner}.ticket"),
+            ];
+            let mut requested = functions.to_vec();
+            if wide {
+                for name in [
+                    "Secret",
+                    "Ticket",
+                    "NonEmptyStr",
+                    "PathSegment",
+                    "PhysicalMachineObservationIdentity",
+                    "SelSnapshotReading",
+                    "FlexOccupancySum",
+                ] {
+                    requested.push(format!("pc.{other}.{name}"));
+                }
+            }
+            for stored in [false, true] {
+                let loaded = load_program(
+                    &EntrySession::per_entry(&roots),
+                    ProgramEntry::Path(entry.to_str().unwrap()),
+                    &requested,
+                    Some(&store),
+                    &workspace,
+                )
+                .unwrap_or_else(|e| panic!("pc.{owner} stored={stored} {e}"));
+                assert_eq!(matches!(loaded.route, LoadRoute::Stored { .. }), stored);
+                let (graph, ctx) = enter_loaded_program(
+                    loaded,
+                    &roots,
+                    v1_interpreter::ExecutionMode::Hermetic,
+                    None,
+                );
+                let owners: Vec<_> = graph
+                    .modules
+                    .iter()
+                    .filter(|m| m.items.iter().any(|item| item.name == "Secret"))
+                    .map(|m| m.type_env.module_path.as_str())
+                    .collect();
+                assert_eq!(owners.len(), if wide { 2 } else { 1 });
+                for function in &functions {
+                    let result = run_named_function(&ctx, function, &[]);
+                    if !matches!(&result, Ok(v1_interpreter::Value::Str(v)) if v.as_str() == "abc")
+                    {
+                        differences
+                            .push(format!("{function} {owners:?} stored={stored} {result:?}"));
+                    }
+                }
+            }
+        }
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+    assert!(differences.is_empty(), "{}", differences.join("\n"));
+}
+
 /// Hand a loaded program to the evaluator and print its pre-entry receipt: the reuse phases for a
 /// stored program, the resolve phases for a resolved one. Shared by [`load_entry_for_functions`] and
 /// [`load_entry_from_binary_slice`], so both origins report one receipt shape.
@@ -12424,12 +12935,13 @@ fn enter_loaded_program(
     v1_interpreter::InterpContext,
 ) {
     let started = std::time::Instant::now();
-    let ctx = make_eval_context_with_fixture_store(
+    let mut ctx = make_eval_context_with_fixture_store(
         loaded.graph.as_ref(),
         loaded.source_indices.clone(),
         execution_mode,
         fixture_store,
     );
+    ctx.omitted = loaded.omitted;
     match loaded.route {
         LoadRoute::Stored { lookup, .. } => report_reuse_pre_entry_phases(
             lookup,
@@ -12542,6 +13054,7 @@ pub(crate) enum LoadRoute {
 }
 
 pub(crate) struct LoadedProgram {
+    pub(crate) omitted: v1_interpreter::OmittedDeclarations,
     pub graph: Rc<v1_compiler_compile::ResolvedGraph>,
     pub source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
     pub subject: crate::v1_rt::Hash,
@@ -12552,11 +13065,9 @@ pub(crate) struct LoadedProgram {
 /// `gunbc test` selection holds: the resolved-program store first, then the demand-acquired resolve
 /// SCOPED to the requested functions, which the store then holds.
 ///
-/// `functions` are the designations the caller will execute, bare (`main`) or qualified
-/// (`a.b.entry`). The typecheck's `ReachableFrom` scope seeds on AUTHORED declaration names
-/// (`v1.compiler.infer` `realization_names`), so the scope is seeded with each designation's
-/// last segment -- the same reading `realization_includes` gives a qualified name. Seeding with
-/// the qualified spelling would match no declaration and realize nothing the function demands.
+/// Discovered claims arrive fully qualified. A bare command name is relative to the
+/// entry file in the store key. Acquisition qualifies it when it reads that module,
+/// so a store hit needs no separate source read to discover the module name.
 ///
 /// There is no fallback to the whole-tree `resolve_entry_graph`: a closure that does not settle
 /// refuses with the resolve's own located cause. The resolve already refuses every
@@ -12568,6 +13079,13 @@ pub(crate) fn load_program(
     resolved_program_store_root: Option<&std::path::Path>,
     workspace_root: &std::path::Path,
 ) -> Result<LoadedProgram, LoadEntryRefusal> {
+    if functions.is_empty() || functions.iter().any(|name| name.is_empty()) {
+        return Err(LoadEntryRefusal::Resolve(
+            EntryResolveRefusal::ResolveInfrastructure {
+                message: "a run requires at least one named declaration".to_owned(),
+            },
+        ));
+    }
     let resolve_started = std::time::Instant::now();
     // THE RESOLVED-PROGRAM STORE LOOKUP (gunbc.design_ruling::resolved_program_reuse_operator_ruled_2026_12_05;
     // hold lifted by resolved_program_store_host_wiring_hold_lifted_2026_12_09). The resolve
@@ -12614,10 +13132,13 @@ pub(crate) fn load_program(
                 eprintln!(
                     "[resolved-program] loaded stored program: resolve 0 modules, typing 0 functions"
                 );
+                #[cfg(feature = "interp_test_witness")]
+                demand_acquire::observe_graph("reuse", &record.graph);
                 return Ok(LoadedProgram {
                     graph: record.graph,
                     source_indices: record.source_indices,
                     subject: record.subject,
+                    omitted: record.omitted,
                     route: LoadRoute::Stored {
                         lookup: resolve_started.elapsed(),
                         key,
@@ -12662,9 +13183,12 @@ pub(crate) fn load_program(
     let resolved = resolved.map_err(LoadEntryRefusal::Resolve)?;
     let record = resolved_program_store::ResolvedProgramRecord {
         subject: subject_digest_for_closure(&resolved.sources),
+        omitted: resolved.omitted,
         graph: prepared_graph_without_typecheck_caches(&resolved.graph),
         source_indices: resolved.source_indices,
     };
+    #[cfg(feature = "interp_test_witness")]
+    demand_acquire::observe_graph("retain", &record.graph);
     let resolve = resolve_started.elapsed();
     // THE STORE COMMIT (miss path only): the program is keyed by the read set this resolve recorded,
     // published create-new, then its manifest, then the family budget is held. A commit that cannot
@@ -12680,6 +13204,7 @@ pub(crate) fn load_program(
         graph: record.graph,
         source_indices: record.source_indices,
         subject: record.subject,
+        omitted: record.omitted,
         route: LoadRoute::Resolved { resolve },
     })
 }
@@ -12806,6 +13331,7 @@ fn load_entry_from_binary_slice(
                     graph: record.graph,
                     source_indices: record.source_indices,
                     subject: record.subject,
+                    omitted: record.omitted,
                     route: LoadRoute::Stored {
                         lookup: resolve_started.elapsed(),
                         key,
@@ -12952,6 +13478,7 @@ fn resolve_and_commit_binary_slice(
     let resolved = resolved.map_err(LoadEntryRefusal::Resolve)?;
     let record = resolved_program_store::ResolvedProgramRecord {
         subject: subject_digest_for_closure(&resolved.sources),
+        omitted: resolved.omitted,
         graph: prepared_graph_without_typecheck_caches(&resolved.graph),
         source_indices: resolved.source_indices,
     };
@@ -12967,6 +13494,7 @@ fn resolve_and_commit_binary_slice(
         graph: record.graph,
         source_indices: record.source_indices,
         subject: record.subject,
+        omitted: record.omitted,
         route: LoadRoute::Resolved { resolve },
     })
 }
@@ -13035,6 +13563,129 @@ pub enum NamedFunctionRefusal {
     EvaluationFailed(v1_interpreter::InterpError),
 }
 
+/// How a name given with `--function` fails to name a function the loaded closure declares.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CommandFunctionRefusal {
+    EntryModuleNotInClosure {
+        function: String,
+        entry_file: String,
+        looked_up_as: String,
+    },
+    NotDeclaredInEntryModule {
+        module: String,
+        function: String,
+        entry_file: String,
+    },
+    DottedNameNotLoaded {
+        function: String,
+    },
+}
+
+impl CommandFunctionRefusal {
+    /// The name as it was given on the command line.
+    pub fn function(&self) -> &str {
+        match self {
+            Self::EntryModuleNotInClosure { function, .. }
+            | Self::NotDeclaredInEntryModule { function, .. }
+            | Self::DottedNameNotLoaded { function } => function,
+        }
+    }
+}
+
+impl std::fmt::Display for CommandFunctionRefusal {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::EntryModuleNotInClosure {
+                function,
+                entry_file,
+                looked_up_as,
+            } => write!(
+                f,
+                "no function `{function}` is declared in the entry `{entry_file}`: the loaded \
+closure holds no module for that file (looked up as `{looked_up_as}`)"
+            ),
+            Self::NotDeclaredInEntryModule {
+                module,
+                function,
+                entry_file,
+            } => write!(
+                f,
+                "no function `{function}` is declared in the entry `{entry_file}`: its module \
+`{module}` declares no such function"
+            ),
+            Self::DottedNameNotLoaded { function } => {
+                write!(f, "the loaded closure declares no function `{function}`")
+            }
+        }
+    }
+}
+
+/// `fn_nodes` holds every named item, a type or a data row included; only an item whose loaded
+/// kind is a function can be a run's entry, whether it takes parameters or declares effects.
+fn designation_is_declared_function(
+    ctx: &v1_interpreter::InterpContext,
+    designation: &str,
+) -> bool {
+    matches!(
+        ctx.lookup_fn_node(designation),
+        Some(node) if node.module_item_kind == crate::v1_std_core::ParsedModuleItemKind::ModuleItemFunction
+    )
+}
+
+/// The module that authored `entry_file`, from the loaded modules by their source file: a module
+/// the closure holds without a kept item still answers here.
+fn entry_module_designation(
+    ctx: &v1_interpreter::InterpContext,
+    entry_file: &str,
+) -> Option<String> {
+    ctx.modules
+        .iter()
+        .find(|module| module.module.span.file == entry_file)
+        .map(|module| crate::v1_std_core::authored_name_at(ctx.si(), module.module.clone()))
+}
+
+/// One designation per name given with `--function`, each checked against the loaded graph before
+/// any function runs: a bare name is looked up in the entry's module, a dotted name is used as
+/// written.
+pub fn command_function_designations(
+    ctx: &v1_interpreter::InterpContext,
+    entry_file: &str,
+    functions: &[String],
+) -> Result<Vec<String>, CommandFunctionRefusal> {
+    let entry_rel = workspace_relative_entry_path(entry_file);
+    let entry_module = entry_module_designation(ctx, &entry_rel);
+    let mut designations = Vec::with_capacity(functions.len());
+    for function in functions {
+        if function.contains('.') {
+            if designation_is_declared_function(ctx, function) {
+                designations.push(function.clone());
+                continue;
+            }
+            return Err(CommandFunctionRefusal::DottedNameNotLoaded {
+                function: function.clone(),
+            });
+        }
+        let Some(module) = entry_module.as_deref() else {
+            return Err(CommandFunctionRefusal::EntryModuleNotInClosure {
+                function: function.clone(),
+                entry_file: entry_file.to_string(),
+                looked_up_as: entry_rel.clone(),
+            });
+        };
+        let designation = format!("{module}.{function}");
+        if designation_is_declared_function(ctx, &designation) {
+            designations.push(designation);
+        } else {
+            return Err(CommandFunctionRefusal::NotDeclaredInEntryModule {
+                module: module.to_string(),
+                function: function.clone(),
+                entry_file: entry_file.to_string(),
+            });
+        }
+    }
+    Ok(designations)
+}
+
 /// Execute one named function over a loaded entry, binding named text arguments against the
 /// function's DECLARED parameter types (`bind_run_args_for_entry`, the one binder for argv text).
 pub fn run_named_function(
@@ -13047,7 +13698,7 @@ pub fn run_named_function(
     }
     let bound = bind_run_args_for_entry(ctx, function, text_args)
         .map_err(NamedFunctionRefusal::ArgumentRefused)?;
-    v1_interpreter::evaluate_entry(ctx, function, &bound)
+    v1_interpreter::evaluate_selected_entry(ctx, function, &bound)
         .map_err(NamedFunctionRefusal::EvaluationFailed)
 }
 
@@ -15111,19 +15762,34 @@ fn run_claims(
     if selected.is_empty() {
         return Ok(Vec::new());
     }
-    let selected_by_path: std::collections::HashMap<_, _> = selected
-        .iter()
-        .map(|(module, source)| (source.path.replace('\\', "/"), (module, source)))
-        .collect();
+    // Markers come from the same parse the selected program will consume.
+    // Only a source with policy inputs demands the policy program. Keep its
+    // validation ahead of every evaluation, including for an unmatched label.
     let session = EntrySession::shared(acquisition);
-    let rows = {
+    let mut policy_sources = Vec::new();
+    let mut entries = std::collections::HashMap::<String, Vec<String>>::new();
+    for (_, source) in &selected {
+        let path = source.path.replace('\\', "/");
+        if acquisition.needs_source_policy(source) {
+            policy_sources.push(source);
+        } else {
+            let marked = acquisition.marked_decls(source, &path)?;
+            let names = marked.into_iter().map(|d| d.name).collect();
+            entries.insert(path, names);
+        }
+    }
+    let rows = if policy_sources.is_empty() {
+        Vec::new()
+    } else {
         let anchored = FLOOR_DISCOVERY_PRODUCER_ENTRY.anchored(&process_workspace_root());
         let (_discovery_graph, discovery_ctx, _discovery_subject) = load_entry_for_functions(
             &session,
             ProgramEntry::Path(&anchored),
             &FLOOR_DISCOVERY_FUNCTIONS,
             v1_interpreter::ExecutionMode::Wet,
-            None,
+            // Reuse the discovery program under its own entry and roots.
+            // The fold below still judges the current selected sources.
+            resolved_program_store_root,
             None,
         )
         .map_err(|refusal| {
@@ -15135,36 +15801,27 @@ fn run_claims(
             };
             format!("floor discovery authority resolve: {cause}")
         })?;
-        floor_discovery_rows_over_sources(
-            &discovery_ctx,
-            acquisition,
-            selected.iter().map(|(_, sf)| sf),
-        )
-        .map_err(|refusal| refusal.rendered())?
+        floor_discovery_rows_over_sources(&discovery_ctx, acquisition, policy_sources)
+            .map_err(|refusal| refusal.rendered())?
     };
-    let mut groups: Vec<(&String, &Rc<v1_compiler_compile::SourceFile>, Vec<String>)> = Vec::new();
-    // THE ONE FOLD IS THE SINGLE AUTHORITY OVER IDENTITY UNIQUENESS -- the producer does NOT dedup.
-    // Every selected discovery row is enrolled as-is; if discovery names one claim under two entries,
-    // BOTH reach `claim_route_fold`, which drops the duplicate and fails the run closed as
-    // `SubjectUnreached` (fail_closed: a silent drop here would be an uncounted degradation, and a
-    // second outcome for A can never stand in for a missing B). The route owes exactly one outcome per
-    // identity BY THE FOLD'S REFUSAL, not by a producer-side `continue` that hides the discovery
-    // defect. In the normal case each identity is enrolled once, so this changes nothing.
     for row in rows {
-        let Some(&(module, source)) = selected_by_path.get(row.entry.as_str()) else {
-            return Err(format!(
-                "cause=FloorDiscoveryEntryOutsideSubject entry={} — the discovery authority \
-             enrolled an entry the selected subject does not hold",
-                row.entry
-            ));
-        };
-        if !claim_selected(module, &row.function) {
+        entries.entry(row.entry).or_default().push(row.function);
+    }
+    let mut groups = Vec::new();
+    for (module, source) in &selected {
+        let path = source.path.replace('\\', "/");
+        let Some(mut functions) = entries.remove(&path) else {
             continue;
+        };
+        functions.retain(|name| claim_selected(module, name));
+        if !functions.is_empty() {
+            groups.push((module, source, functions));
         }
-        match groups.last_mut() {
-            Some((previous, _, functions)) if *previous == module => functions.push(row.function),
-            _ => groups.push((module, source, vec![row.function])),
-        }
+    }
+    if let Some(path) = entries.keys().min() {
+        return Err(format!(
+            "cause=FloorDiscoveryEntryOutsideSubject entry={path} — the discovery authority enrolled an entry the selected subject does not hold"
+        ));
     }
     let mut members = Vec::new();
     for (module_path, entry_source, functions) in groups {
@@ -15178,13 +15835,19 @@ fn run_claims(
         // `outcome=`). A resolve finding is not a claim that evaluated and did not hold. Only a source
         // that cannot be enumerated AT ALL still refuses the whole route (above) -- never an unobserved
         // row for a claim we cannot name.
+        // Keep the public label for budgets and reporting. Loading and evaluation
+        // must agree on the declaration, including when two entries share a name.
+        let designations: Vec<_> = functions
+            .iter()
+            .map(|function| format!("{module_path}.{function}"))
+            .collect();
         let loaded = load_entry_for_functions(
             &session,
             ProgramEntry::Read {
                 module: module_path,
                 source: entry_source,
             },
-            &functions,
+            &designations,
             execution_mode,
             resolved_program_store_root,
             fixture_store.clone(),
@@ -15210,8 +15873,8 @@ fn run_claims(
                 }
             }
             Ok((_, ctx, _subject)) => {
-                for function in functions {
-                    let (outcome, receipt) = run_claim_measured(&ctx, &function);
+                for (function, designation) in functions.into_iter().zip(designations) {
+                    let (outcome, receipt) = run_claim_measured_at(&ctx, &function, &designation);
                     members.push(ClaimRouteMember {
                         module_path: module_path.clone(),
                         function,
@@ -19977,41 +20640,104 @@ pub fn collect_rest_transport_operations(
 
 type WireSerializeResult<T> = Result<T, String>;
 
-pub fn resolve_coproduct_wire_policy(
-    coproduct_name: &str,
-    modules: &[Rc<TypedModule>],
-    source_indices: &HashMap<String, Rc<NewlineIndex>>,
-) -> Option<Rc<crate::v1_compiler_emit_rust::RustEnumWireSerde>> {
-    use crate::v1_compiler_emit_rust::resolve_local_coproduct_wire_policy;
-    use crate::v1_std_core::module_imports;
-    let si = Rc::new(source_indices.clone());
-    let mut matches: Vec<Rc<crate::v1_compiler_emit_rust::RustEnumWireSerde>> = Vec::new();
-    for tm in modules {
-        let imports = module_imports(tm.module.clone());
-        if let Some(local) = resolve_local_coproduct_wire_policy(
-            coproduct_name.to_string(),
-            false,
-            tm.items.clone(),
-            imports,
-            si.clone(),
-        ) {
-            if local.error_message.is_none() {
-                matches.push(local);
-            }
-        }
+/// Whether a variant is std Optional's, whose wire form is its payload. The value carries only the
+/// name, so where another loaded module declares an `Optional` with the same arm, it refuses.
+pub(crate) fn is_std_optional(
+    type_name: &str,
+    variant_name: &str,
+    ctx: &v1_interpreter::InterpContext,
+) -> WireSerializeResult<bool> {
+    if type_name != "Optional" || !matches!(variant_name, "Present" | "Absent") {
+        return Ok(false);
     }
-    if matches.is_empty() {
-        None
-    } else if matches.len() == 1 {
-        Some(matches[0].clone())
-    } else {
-        let first = &matches[0];
-        if matches.iter().all(|m| m == first) {
-            Some(first.clone())
-        } else {
-            None
-        }
+    let foreign: Vec<String> = wire_candidates_with_arm(type_name, variant_name, ctx)
+        .into_iter()
+        .map(|(module, _)| module)
+        .filter(|module| module != "std.optional")
+        .collect();
+    if foreign.is_empty() {
+        return Ok(true);
     }
+    Err(format!(
+        "`Optional::{variant_name}` may be std.optional's or that of {}; rename the latter's type or arm",
+        foreign.join(", ")
+    ))
+}
+
+/// Whether a value that encodes as null is an arm whose declared form is null: a record sends it,
+/// while an absent `T?` is left out.
+fn is_arm_sent_as_null(
+    val: &v1_interpreter::Value,
+    ctx: &v1_interpreter::InterpContext,
+) -> WireSerializeResult<bool> {
+    let v1_interpreter::Value::Variant {
+        type_name,
+        variant_name,
+        fields,
+    } = val
+    else {
+        return Ok(false);
+    };
+    let arm = wire_resolve_sym(ctx, *variant_name);
+    if !is_std_optional(&wire_resolve_sym(ctx, *type_name), &arm, ctx)? {
+        return Ok(true);
+    }
+    match fields
+        .iter()
+        .find(|(k, _)| arm == "Present" && wire_resolve_sym(ctx, *k) == "value")
+    {
+        Some((_, payload)) => {
+            crate::v1_interpreter::value_depth_guarded(|| is_arm_sent_as_null(payload, ctx))
+        }
+        None => Ok(false),
+    }
+}
+
+fn wire_candidates_with_arm(
+    type_name: &str,
+    variant_name: &str,
+    ctx: &v1_interpreter::InterpContext,
+) -> Vec<(String, Rc<crate::v1_std_core::Node>)> {
+    v1_interpreter::wire_type_candidates(ctx, type_name)
+        .into_iter()
+        .filter(|(_, item)| {
+            item.connective == crate::v1_std_core::Connective::Disj
+                && item.children.iter().any(|arm| {
+                    crate::v1_std_core::authored_name_at(ctx.si(), arm.clone()) == variant_name
+                })
+        })
+        .collect()
+}
+
+/// The wire policy of a coproduct value at a place that declares no type: its label decides when it
+/// names one declaration with this arm, or several that all agree. Anything else refuses, naming
+/// the type, because the default form would replace a declared one silently.
+pub fn wire_coproduct_policy_for_value(
+    type_name: &str,
+    variant_name: &str,
+    ctx: &v1_interpreter::InterpContext,
+) -> WireSerializeResult<Rc<crate::v1_compiler_emit_rust::RustEnumWireSerde>> {
+    let candidates = wire_candidates_with_arm(type_name, variant_name, ctx);
+    let mut policies = candidates.iter().map(|(module, item)| {
+        let leaf = crate::v1_std_core::authored_name_at(ctx.si(), item.clone());
+        v1_interpreter::wire_coproduct_policy(ctx, module, &leaf, item)
+    });
+    let Some(first) = policies.next() else {
+        return Err(format!(
+            "no declaration of `{type_name}` with the arm `{variant_name}` is loaded, so its declared wire encoding cannot be applied"
+        ));
+    };
+    if policies.all(|other| other == first) {
+        return Ok(first);
+    }
+    Err(format!(
+        "the coproduct `{type_name}` is declared by more than one module in this closure ({}), and they declare different wire encodings",
+        candidates
+            .iter()
+            .map(|(module, _)| module.as_str())
+            .collect::<Vec<_>>()
+            .join(", ")
+    ))
 }
 
 fn wire_resolve_sym(ctx: &v1_interpreter::InterpContext, sym: v1_interpreter::Symbol) -> String {
@@ -20022,29 +20748,57 @@ pub fn value_to_wire_json(
     val: &v1_interpreter::Value,
     ctx: &v1_interpreter::InterpContext,
 ) -> WireSerializeResult<serde_json::Value> {
+    value_to_wire_json_at(val, ctx, v1_interpreter::WirePlace::Undeclared)
+}
+
+/// Encode a value at a place whose declared type is known. That type decides the field keys and the
+/// coproduct encodings all the way down; the value's own label decides only where nothing is
+/// declared.
+pub fn value_to_wire_json_at(
+    val: &v1_interpreter::Value,
+    ctx: &v1_interpreter::InterpContext,
+    place: v1_interpreter::WirePlace,
+) -> WireSerializeResult<serde_json::Value> {
     crate::v1_interpreter::value_depth_guarded(|| {
+        // A present `T?` is a std Optional when a program built it and the bare payload when a
+        // reply was decoded; the place's payload type applies to both.
+        let is_optional = match val {
+            v1_interpreter::Value::Variant {
+                type_name,
+                variant_name,
+                ..
+            } => is_std_optional(
+                &wire_resolve_sym(ctx, *type_name),
+                &wire_resolve_sym(ctx, *variant_name),
+                ctx,
+            )?,
+            _ => false,
+        };
+        let place = match place.optional_payload(ctx) {
+            Some(payload) if is_optional => payload,
+            Some(payload) => return value_to_wire_json_at(val, ctx, payload),
+            None => place,
+        };
         match val {
             // `T?` is std Optional, whose wire shape is the payload itself: Present encodes its
             // `value`, Absent encodes as null, which a record field omits (proto3 JSON / serde's
             // `Option`). Routing it through the coproduct policy emitted `{"_variant":"Present",
             // "value":...}`, which Google's IAM setIamPolicy refuses at policy.bindings[].condition.
             v1_interpreter::Value::Variant {
-                type_name,
                 variant_name,
                 fields,
-            } if wire_resolve_sym(ctx, *type_name) == "Optional" => {
-                match wire_resolve_sym(ctx, *variant_name).as_str() {
-                    "Absent" => Ok(serde_json::Value::Null),
-                    "Present" => match fields
-                        .iter()
-                        .find(|(k, _)| wire_resolve_sym(ctx, *k) == "value")
-                    {
-                        Some((_, v)) => value_to_wire_json(v, ctx),
-                        None => Err("Optional.Present carries no `value` field".to_string()),
-                    },
-                    other => Err(format!("Optional has no variant `{other}`")),
-                }
-            }
+                ..
+            } if is_optional => match wire_resolve_sym(ctx, *variant_name).as_str() {
+                "Absent" => Ok(serde_json::Value::Null),
+                "Present" => match fields
+                    .iter()
+                    .find(|(k, _)| wire_resolve_sym(ctx, *k) == "value")
+                {
+                    Some((_, v)) => value_to_wire_json_at(v, ctx, place),
+                    None => Err("Optional.Present carries no `value` field".to_string()),
+                },
+                other => Err(format!("Optional has no variant `{other}`")),
+            },
             v1_interpreter::Value::Variant {
                 type_name,
                 variant_name,
@@ -20054,6 +20808,7 @@ pub fn value_to_wire_json(
                 &wire_resolve_sym(ctx, *variant_name),
                 fields,
                 ctx,
+                place,
             ),
             v1_interpreter::Value::Null => Ok(serde_json::Value::Null),
             v1_interpreter::Value::Bool(b) => Ok(serde_json::Value::Bool(*b)),
@@ -20078,7 +20833,7 @@ pub fn value_to_wire_json(
                 let mut arr = Vec::with_capacity(items.len());
                 for (i, item) in items.iter().enumerate() {
                     let _at = crate::v1_interpreter::claim_json_nesting(0, &format!("[{i}]"))?;
-                    arr.push(value_to_wire_json(item, ctx)?);
+                    arr.push(value_to_wire_json_at(item, ctx, place.element(ctx))?);
                 }
                 Ok(serde_json::Value::Array(arr))
             }
@@ -20094,22 +20849,48 @@ pub fn value_to_wire_json(
             v1_interpreter::Value::Map(m) => {
                 let _object = crate::v1_interpreter::claim_json_nesting(1, "")?;
                 let mut obj = serde_json::Map::new();
+                let names: Vec<String> = m
+                    .iter()
+                    .filter_map(|(k, _)| match k.value_ref() {
+                        Value::Str(s) => Some(s.to_string()),
+                        _ => None,
+                    })
+                    .collect();
                 for (k, v) in m.iter() {
                     let key = match k.value_ref() {
                         Value::Str(s) => s.to_string(),
                         other => {
                             return Err(format!(
-                            "cannot serialize map with non-string key to JSON (got {other:?} key)"
-                        ))
+                                "cannot serialize map with non-string key to JSON (got {} key)",
+                                other.type_label_public()
+                            ))
                         }
                     };
-                    let _at = crate::v1_interpreter::claim_json_nesting(0, &format!(".{key}"))?;
-                    obj.insert(key, value_to_wire_json(v, ctx)?);
+                    let _at = crate::v1_interpreter::claim_json_nesting(0, "[*]")?;
+                    // A declared Map's keys are data. Any other map is a record a reply was decoded
+                    // into, so its keys are the authored names of the place's fields.
+                    let (value_place, out_key) = match place.map_value(ctx) {
+                        Some(value_place) => (value_place, key),
+                        None => match place.field(&key, ctx) {
+                            Some(declared) => declared,
+                            None if matches!(place, v1_interpreter::WirePlace::Undeclared) => (
+                                v1_interpreter::WirePlace::Undeclared,
+                                v1_interpreter::unowned_field_wire_key(ctx, &key, &names)?,
+                            ),
+                            None => (v1_interpreter::WirePlace::Undeclared, key),
+                        },
+                    };
+                    let sent = value_to_wire_json_at(v, ctx, value_place)?;
+                    insert_wire_key(&mut obj, out_key, sent, "a record")?;
                 }
                 Ok(serde_json::Value::Object(obj))
             }
             v1_interpreter::Value::Record { type_name, fields } => {
                 let record_type = wire_resolve_sym(ctx, *type_name);
+                let names: Vec<String> = fields
+                    .iter()
+                    .map(|(k, _)| wire_resolve_sym(ctx, *k))
+                    .collect();
                 let _object = crate::v1_interpreter::claim_json_nesting(1, "")?;
                 let mut obj = serde_json::Map::new();
                 for (k, v) in fields.iter() {
@@ -20117,16 +20898,27 @@ pub fn value_to_wire_json(
                         0,
                         &format!(".{}", wire_resolve_sym(ctx, *k)),
                     )?;
-                    let encoded = value_to_wire_json(v, ctx)?;
-                    if encoded.is_null() {
+                    let authored = wire_resolve_sym(ctx, *k);
+                    let (field_place, key) = match place.field(&authored, ctx) {
+                        Some(declared) => declared,
+                        None => (
+                            v1_interpreter::WirePlace::Undeclared,
+                            v1_interpreter::record_field_wire_key(
+                                ctx,
+                                &record_type,
+                                &authored,
+                                &names,
+                            )
+                            .map_err(|reason| {
+                                format!("cannot serialize record {record_type}: {reason}")
+                            })?,
+                        ),
+                    };
+                    let encoded = value_to_wire_json_at(v, ctx, field_place)?;
+                    if encoded.is_null() && !is_arm_sent_as_null(v, ctx)? {
                         continue;
                     }
-                    let key = v1_interpreter::record_field_wire_key(
-                        ctx,
-                        &record_type,
-                        &wire_resolve_sym(ctx, *k),
-                    );
-                    obj.insert(key, encoded);
+                    insert_wire_key(&mut obj, key, encoded, &record_type)?;
                 }
                 Ok(serde_json::Value::Object(obj))
             }
@@ -20146,17 +20938,53 @@ fn serialize_variant_to_wire_json(
     variant_name: &str,
     fields: &[(v1_interpreter::Symbol, v1_interpreter::Value)],
     ctx: &v1_interpreter::InterpContext,
+    place: v1_interpreter::WirePlace,
 ) -> WireSerializeResult<serde_json::Value> {
     use crate::v1_compiler_emit_rust::{
         data_path_wire_variant_tag, policy_is_string_variant, policy_is_untagged,
-        policy_serde_tag_field, rust_tagged_object_policy,
+        policy_serde_tag_field,
     };
-    let policy = resolve_coproduct_wire_policy(
-        type_name,
-        &ctx.modules.iter().cloned().collect::<std::vec::Vec<_>>(),
-        ctx.source_indices.as_ref(),
-    )
-    .unwrap_or_else(|| rust_tagged_object_policy());
+    let place = match place {
+        v1_interpreter::WirePlace::Undeclared => {
+            match wire_candidates_with_arm(type_name, variant_name, ctx).as_slice() {
+                [(_, item)] => v1_interpreter::WirePlace::at_declaration(item),
+                several => {
+                    // Which of them built the value is unknown, so none may rename a payload field.
+                    let renames = |item: &Rc<crate::v1_std_core::Node>| {
+                        let owner = v1_interpreter::WirePlace::at_declaration(item);
+                        fields.iter().any(|(k, _)| {
+                            let name = wire_resolve_sym(ctx, *k);
+                            owner.arm_field(variant_name, &name, ctx).1 != name
+                        })
+                    };
+                    if several.iter().any(|(_, item)| renames(item)) {
+                        return Err(format!(
+                            "`{type_name}::{variant_name}` is declared by more than one module in this closure ({}), and a declaration renames its payload; give the place a type",
+                            several
+                                .iter()
+                                .map(|(module, _)| module.as_str())
+                                .collect::<Vec<_>>()
+                                .join(", ")
+                        ));
+                    }
+                    place
+                }
+            }
+        }
+        declared => declared,
+    };
+    let (policy, spelled) = match place.declaration(ctx) {
+        Some((module, leaf, item)) => (
+            v1_interpreter::wire_coproduct_policy(ctx, &module, &leaf, &item),
+            format!("{module}.{leaf}"),
+        ),
+        None => (
+            wire_coproduct_policy_for_value(type_name, variant_name, ctx)?,
+            type_name.to_string(),
+        ),
+    };
+    let value_type_name = type_name;
+    let type_name = spelled.as_str();
 
     if policy.error_message.is_some() {
         return Err(policy
@@ -20166,7 +20994,7 @@ fn serialize_variant_to_wire_json(
     }
 
     if policy_is_untagged(policy.clone()) {
-        return serialize_untagged_variant(fields, ctx);
+        return serialize_untagged_variant(fields, ctx, &place, value_type_name, variant_name);
     }
 
     if policy_is_string_variant(policy.clone()) {
@@ -20189,7 +21017,14 @@ fn serialize_variant_to_wire_json(
             }
             let name = wire_resolve_sym(ctx, *k);
             let _at = crate::v1_interpreter::claim_json_nesting(0, &format!(".{name}"))?;
-            obj.insert(name, value_to_wire_json(v, ctx)?);
+            let (field_place, out_key) = place.arm_field(variant_name, &name, ctx);
+            let sent = value_to_wire_json_at(v, ctx, field_place)?;
+            insert_wire_key(
+                &mut obj,
+                out_key,
+                sent,
+                &format!("{type_name}::{variant_name}"),
+            )?;
         }
         return Ok(serde_json::Value::Object(obj));
     }
@@ -20206,22 +21041,65 @@ fn serialize_variant_to_wire_json(
         }
         let name = wire_resolve_sym(ctx, *k);
         let _at = crate::v1_interpreter::claim_json_nesting(0, &format!(".{name}"))?;
-        obj.insert(name, value_to_wire_json(v, ctx)?);
+        let (field_place, out_key) = place.arm_field(variant_name, &name, ctx);
+        let sent = value_to_wire_json_at(v, ctx, field_place)?;
+        insert_wire_key(
+            &mut obj,
+            out_key,
+            sent,
+            &format!("{type_name}::{variant_name}"),
+        )?;
     }
     Ok(serde_json::Value::Object(obj))
+}
+
+fn insert_wire_key(
+    obj: &mut serde_json::Map<String, serde_json::Value>,
+    key: String,
+    value: serde_json::Value,
+    of: &str,
+) -> WireSerializeResult<()> {
+    if obj.contains_key(&key) {
+        return Err(format!(
+            "{of}: two values would be sent under the key `{key}`"
+        ));
+    }
+    obj.insert(key, value);
+    Ok(())
 }
 
 fn serialize_untagged_variant(
     fields: &[(v1_interpreter::Symbol, v1_interpreter::Value)],
     ctx: &v1_interpreter::InterpContext,
+    place: &v1_interpreter::WirePlace,
+    type_name: &str,
+    variant_name: &str,
 ) -> WireSerializeResult<serde_json::Value> {
     let mut values: Vec<serde_json::Value> = fields
         .iter()
-        .map(|(_, v)| v)
-        .filter(|v| !matches!(v, v1_interpreter::Value::Null))
-        .map(|v| value_to_wire_json(v, ctx))
+        .filter(|(_, v)| !matches!(v, v1_interpreter::Value::Null))
+        .map(|(k, v)| {
+            let (field_place, _) = place.arm_field(variant_name, &wire_resolve_sym(ctx, *k), ctx);
+            value_to_wire_json_at(v, ctx, field_place)
+        })
         .collect::<Result<Vec<_>, _>>()?;
-    match values.len() {
+    // serde counts the arm's declared fields, not those that carry a value.
+    let arities: std::collections::BTreeSet<usize> = match place.arm_arity(variant_name, ctx) {
+        Some(arity) => [arity].into(),
+        None => wire_candidates_with_arm(type_name, variant_name, ctx)
+            .iter()
+            .filter_map(|(_, item)| {
+                v1_interpreter::WirePlace::at_declaration(item).arm_arity(variant_name, ctx)
+            })
+            .collect(),
+    };
+    if arities.len() > 1 {
+        return Err(format!(
+            "`{type_name}::{variant_name}` is declared by more than one module in this closure with a different number of fields; give the place a type"
+        ));
+    }
+    match arities.first().copied().unwrap_or(values.len()) {
+        1 if values.is_empty() => Ok(serde_json::Value::Null),
         0 => Ok(serde_json::Value::Null),
         1 => Ok(values.remove(0)),
         _ => {
@@ -20233,7 +21111,9 @@ fn serialize_untagged_variant(
                 }
                 let name = wire_resolve_sym(ctx, *k);
                 let _at = crate::v1_interpreter::claim_json_nesting(0, &format!(".{name}"))?;
-                obj.insert(name, value_to_wire_json(v, ctx)?);
+                let (field_place, out_key) = place.arm_field(variant_name, &name, ctx);
+                let sent = value_to_wire_json_at(v, ctx, field_place)?;
+                insert_wire_key(&mut obj, out_key, sent, variant_name)?;
             }
             Ok(serde_json::Value::Object(obj))
         }

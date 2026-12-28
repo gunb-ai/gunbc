@@ -1,7 +1,6 @@
 module test.claim.workspace_checkpoint_instrument
 
 
-
 fn instrument_writer(subject: String, slot: String, generation: Int, k: fn(std.attempt_workspace_identity.WorkspaceWriter) -> Bool) -> Bool {
   match std.attempt_workspace_identity.workspace_writer_of_spelling(subject: subject, slot: slot, generation: generation) {
     std.attempt_workspace_identity.WorkspaceWriterAdmitted { writer: w } => k(w)
@@ -27,8 +26,23 @@ fn address(c: String) -> std.fabric_blob.FabricBlobAddress {
   std.fabric_blob.FabricBlobAddress { key: digest(c: c) }
 }
 
-fn entry(path: String, c: String) -> std.checkpointed_workspace.WorkspaceEntry {
-  std.checkpointed_workspace.WorkspaceEntry { path: path as std.types.NonEmptyStr, chunk: address(c: c), size: std.measure.byte_size(count: 3) }
+fn entry(path: String, c: String) -> std.checkpointed_workspace.WorkspaceEntry? {
+  match std.checked_paths.admit_checked_relative_path(text: path) {
+    std.checked_paths.CheckedPathRefused { text: _, cause: _ } => std.optional.Absent
+    std.checked_paths.CheckedPathAdmitted { path: checked } => std.optional.Present { value: std.checkpointed_workspace.WorkspaceEntry { path: checked, chunk: address(c: c), size: std.measure.byte_size(count: 3) } }
+  }
+}
+
+fn all_present(entries: std.types.List<std.checkpointed_workspace.WorkspaceEntry?>) -> std.types.List<std.checkpointed_workspace.WorkspaceEntry>? {
+  match entries {
+    std.algebra.Empty => std.optional.Present { value: [] }
+    std.algebra.Cons { head: std.optional.Absent, tail: _ } => std.optional.Absent
+    std.algebra.Cons { head: std.optional.Present { value: e }, tail: rest } =>
+      match all_present(entries: rest) {
+        std.optional.Absent => std.optional.Absent
+        std.optional.Present { value: xs } => std.optional.Present { value: std.algebra.Cons { head: e, tail: xs } }
+      }
+  }
 }
 
 test fn btrfs_is_the_realized_snapshot_capability() -> Bool {
@@ -363,41 +377,99 @@ test fn an_ungrounded_cas_refuses_the_commit_with_its_read_obligation() -> Bool 
     read: gunbc.fabric.fabric_storage_r2_head.R2HeadCredential { access_key_id: "read-key", token_value: gunbc.secret_provision.fleet_secret_ref(secret_id: "cloudflare-r2-workspace-read-token") },
     write: gunbc.fabric.fabric_storage_r2_head.R2HeadCredential { access_key_id: "write-key", token_value: gunbc.secret_provision.fleet_secret_ref(secret_id: "cloudflare-r2-workspace-write-token") })
   instrument_writer(subject: "w", slot: "cas", generation: 1, k: fn(writer) {
-    match std.checkpointed_workspace.workspace_advance_plan(writer: writer, change: (std.checkpointed_workspace.WorkspaceCommitRevision { entries: [entry(path: "a", c: "a")] }), built_on: none) {
-      std.checkpointed_workspace.WorkspaceAdvancePlanned { plan: plan } =>
-        match gunbc.fabric.workspace_checkpoint_instrument.workspace_instrument_commit(admission: (gunbc.fabric.fabric_storage_r2_head.R2HeadCasNotGrounded { read_obligation: "race two If-Match puts on one tag" }), plan: plan, binding: binding, token_source: gunbc.auth.access_token_source.WorkloadIdentityToken).commit {
-          gunbc.fabric.workspace_checkpoint_instrument.InstrumentCommitCasNotGrounded { read_obligation: o } => (o as String) == "race two If-Match puts on one tag"
+    match all_present(entries: [entry(path: "a", c: "a")]) {
+      std.optional.Absent => false
+      std.optional.Present { value: fixture_entries } =>
+        match std.checkpointed_workspace.workspace_advance_plan(writer: writer, change: (std.checkpointed_workspace.WorkspaceCommitRevision { entries: fixture_entries }), built_on: none) {
+          std.checkpointed_workspace.WorkspaceAdvancePlanned { plan: plan } =>
+            match gunbc.fabric.workspace_checkpoint_instrument.workspace_instrument_commit(admission: (gunbc.fabric.fabric_storage_r2_head.R2HeadCasNotGrounded { read_obligation: "race two If-Match puts on one tag" }), plan: plan, binding: binding, token_source: gunbc.auth.access_token_source.WorkloadIdentityToken).commit {
+              gunbc.fabric.workspace_checkpoint_instrument.InstrumentCommitCasNotGrounded { read_obligation: o } => (o as String) == "race two If-Match puts on one tag"
+              other => false
+            }
           other => false
         }
-      other => false
     }
   })
 }
 
-fn restored(path: String, c: String) -> gunbc.fabric.workspace_checkpoint_instrument.WorkspaceRestoredFile {
-  gunbc.fabric.workspace_checkpoint_instrument.WorkspaceRestoredFile { path: path as std.types.NonEmptyStr, digest: digest(c: c) }
+fn restored(path: String, c: String) -> gunbc.fabric.workspace_checkpoint_instrument.WorkspaceRestoredFile? {
+  match std.checked_paths.admit_checked_relative_path(text: path) {
+    std.checked_paths.CheckedPathRefused { text: _, cause: _ } => std.optional.Absent
+    std.checked_paths.CheckedPathAdmitted { path: checked } =>
+      std.optional.Present { value: gunbc.fabric.workspace_checkpoint_instrument.WorkspaceRestoredFile { path: checked, digest: digest(c: c) } }
+  }
 }
 
-data barrier_entries: std.types.List<std.checkpointed_workspace.WorkspaceEntry> = [entry(path: "README.md", c: "a"), entry(path: "src/a.txt", c: "b")]
+fn all_present_files(files: std.types.List<gunbc.fabric.workspace_checkpoint_instrument.WorkspaceRestoredFile?>) -> std.types.List<gunbc.fabric.workspace_checkpoint_instrument.WorkspaceRestoredFile>? {
+  match files {
+    std.algebra.Empty => std.optional.Present { value: [] }
+    std.algebra.Cons { head: h, tail: rest } =>
+      match h {
+        std.optional.Absent => std.optional.Absent
+        std.optional.Present { value: f } =>
+          match all_present_files(files: rest) {
+            std.optional.Absent => std.optional.Absent
+            std.optional.Present { value: tail } => std.optional.Present { value: std.algebra.Cons { head: f, tail: tail } }
+          }
+      }
+  }
+}
+
+fn barrier_entries() -> std.types.List<std.checkpointed_workspace.WorkspaceEntry>? {
+  all_present(entries: [entry(path: "README.md", c: "a"), entry(path: "src/a.txt", c: "b")])
+}
 
 test fn an_identical_tree_restores_byte_equal() -> Bool {
-  match gunbc.fabric.workspace_checkpoint_instrument.workspace_restore_compare(barrier: barrier_entries, restored: [restored(path: "src/a.txt", c: "b"), restored(path: "README.md", c: "a")], uncommitted: address(c: "f")) {
-    gunbc.fabric.workspace_checkpoint_instrument.RestoreByteEqual { files: n } => n == 2
-    other => false
+  match barrier_entries() {
+    std.optional.Absent => false
+    std.optional.Present { value: barrier } =>
+      match all_present_files(files: [restored(path: "src/a.txt", c: "b"), restored(path: "README.md", c: "a")]) {
+        std.optional.Absent => false
+        std.optional.Present { value: files } =>
+          match gunbc.fabric.workspace_checkpoint_instrument.workspace_restore_compare(barrier: barrier, restored: files, uncommitted: address(c: "f")) {
+            gunbc.fabric.workspace_checkpoint_instrument.RestoreByteEqual { files: n } => n == 2
+            other => false
+          }
+      }
   }
 }
 
 test fn a_missing_extra_or_changed_file_is_its_own_refusal() -> Bool {
-  let missing = match gunbc.fabric.workspace_checkpoint_instrument.workspace_restore_compare(barrier: barrier_entries, restored: [restored(path: "README.md", c: "a")], uncommitted: address(c: "f")) { gunbc.fabric.workspace_checkpoint_instrument.RestoreMissingFile { path: p } => (p as String) == "src/a.txt"  other => false }
-  let extra = match gunbc.fabric.workspace_checkpoint_instrument.workspace_restore_compare(barrier: barrier_entries, restored: [restored(path: "README.md", c: "a"), restored(path: "src/a.txt", c: "b"), restored(path: "stray", c: "c")], uncommitted: address(c: "f")) { gunbc.fabric.workspace_checkpoint_instrument.RestoreExtraFile { path: p } => (p as String) == "stray"  other => false }
-  let changed = match gunbc.fabric.workspace_checkpoint_instrument.workspace_restore_compare(barrier: barrier_entries, restored: [restored(path: "README.md", c: "c"), restored(path: "src/a.txt", c: "b")], uncommitted: address(c: "f")) { gunbc.fabric.workspace_checkpoint_instrument.RestoreBytesDiffer { path: p } => (p as String) == "README.md"  other => false }
-  missing && extra && changed
+  match barrier_entries() {
+    std.optional.Absent => false
+    std.optional.Present { value: barrier } => {
+      let missing = match all_present_files(files: [restored(path: "README.md", c: "a")]) {
+        std.optional.Absent => false
+        std.optional.Present { value: files } =>
+          match gunbc.fabric.workspace_checkpoint_instrument.workspace_restore_compare(barrier: barrier, restored: files, uncommitted: address(c: "f")) { gunbc.fabric.workspace_checkpoint_instrument.RestoreMissingFile { path: p } => (p as String) == "src/a.txt"  other => false }
+      }
+      let extra = match all_present_files(files: [restored(path: "README.md", c: "a"), restored(path: "src/a.txt", c: "b"), restored(path: "stray", c: "c")]) {
+        std.optional.Absent => false
+        std.optional.Present { value: files } =>
+          match gunbc.fabric.workspace_checkpoint_instrument.workspace_restore_compare(barrier: barrier, restored: files, uncommitted: address(c: "f")) { gunbc.fabric.workspace_checkpoint_instrument.RestoreExtraFile { path: p } => (p as String) == "stray"  other => false }
+      }
+      let changed = match all_present_files(files: [restored(path: "README.md", c: "c"), restored(path: "src/a.txt", c: "b")]) {
+        std.optional.Absent => false
+        std.optional.Present { value: files } =>
+          match gunbc.fabric.workspace_checkpoint_instrument.workspace_restore_compare(barrier: barrier, restored: files, uncommitted: address(c: "f")) { gunbc.fabric.workspace_checkpoint_instrument.RestoreBytesDiffer { path: p } => (p as String) == "README.md"  other => false }
+      }
+      missing && extra && changed
+    }
+  }
 }
 
 test fn a_restored_file_holding_the_uncommitted_chunk_refuses() -> Bool {
-  match gunbc.fabric.workspace_checkpoint_instrument.workspace_restore_compare(barrier: barrier_entries, restored: [restored(path: "README.md", c: "a"), restored(path: "src/a.txt", c: "f")], uncommitted: address(c: "f")) {
-    gunbc.fabric.workspace_checkpoint_instrument.RestoreCarriesUncommittedChunk { path: p } => (p as String) == "src/a.txt"
-    other => false
+  match barrier_entries() {
+    std.optional.Absent => false
+    std.optional.Present { value: barrier } =>
+      match all_present_files(files: [restored(path: "README.md", c: "a"), restored(path: "src/a.txt", c: "f")]) {
+        std.optional.Absent => false
+        std.optional.Present { value: files } =>
+          match gunbc.fabric.workspace_checkpoint_instrument.workspace_restore_compare(barrier: barrier, restored: files, uncommitted: address(c: "f")) {
+            gunbc.fabric.workspace_checkpoint_instrument.RestoreCarriesUncommittedChunk { path: p } => (p as String) == "src/a.txt"
+            other => false
+          }
+      }
   }
 }
 
@@ -413,63 +485,91 @@ fn round_trips(e: std.checkpointed_workspace.WorkspaceHeadEntry) -> Bool {
 
 test fn a_revision_and_a_fence_decode_to_what_they_encode() -> Bool {
   instrument_writer(subject: "ops", slot: "lines", generation: 3, k: fn(w) {
-    let first = std.checkpointed_workspace.WorkspaceRevision { writer: w, parent: none, entries: [entry(path: "a dir/with; odd:name", c: "a"), entry(path: "b", c: "b")] }
+    match all_present(entries: [entry(path: "a dir/with; odd:name", c: "a"), entry(path: "b", c: "b")]) {
+      std.optional.Absent => false
+      std.optional.Present { value: first_entries } => {
+    let first = std.checkpointed_workspace.WorkspaceRevision { writer: w, parent: none, entries: first_entries }
     let parent = std.fabric_storage.fabric_object_ref_of(object: std.checkpointed_workspace.workspace_head_entry_object(entry: first))
     round_trips(e: first)
       && round_trips(e: std.checkpointed_workspace.WorkspaceRevision { writer: w, parent: std.optional.Present { value: parent }, entries: [] })
       && instrument_writer(subject: "ops", slot: "lines", generation: 4, k: fn(w4) {
            round_trips(e: std.checkpointed_workspace.WorkspaceFence { writer: w4, parent: std.optional.Present { value: parent } })
          })
+      }
+    }
   })
 }
 
 test fn a_multi_entry_revision_decodes_its_entries_in_order() -> Bool {
   instrument_writer(subject: "ops", slot: "lines", generation: 1, k: fn(w) {
-    let revision = std.checkpointed_workspace.WorkspaceRevision { writer: w, parent: none, entries: [entry(path: "c", c: "c"), entry(path: "a", c: "a"), entry(path: "b/d", c: "b"), entry(path: "e", c: "e")] }
+    match all_present(entries: [entry(path: "c", c: "c"), entry(path: "a", c: "a"), entry(path: "b/d", c: "b"), entry(path: "e", c: "e")]) {
+      std.optional.Absent => false
+      std.optional.Present { value: line_entries } => {
+    let revision = std.checkpointed_workspace.WorkspaceRevision { writer: w, parent: none, entries: line_entries }
     match std.checkpointed_workspace.workspace_head_entry_decode(object: std.checkpointed_workspace.workspace_head_entry_object(entry: revision)) {
       std.optional.Present { value: std.checkpointed_workspace.WorkspaceRevision { writer: read_back, parent: _, entries: es } } =>
         (std.attempt_workspace_identity.workspace_key_spelling(key: std.attempt_workspace_identity.workspace_writer_key(writer: read_back)) as String)
           == (std.attempt_workspace_identity.workspace_key_spelling(key: std.attempt_workspace_identity.workspace_writer_key(writer: w)) as String)
-        && map(es, e => e.path as String) == ["c", "a", "b/d", "e"] && round_trips(e: revision)
+        && map(es, e => std.checked_paths.checked_relative_path_text(path: e.path) as String) == ["c", "a", "b/d", "e"] && round_trips(e: revision)
       other => false
+    }
+      }
     }
   })
 }
 
-fn numbered_entries(n: Int, acc: std.types.List<std.checkpointed_workspace.WorkspaceEntry>) -> std.types.List<std.checkpointed_workspace.WorkspaceEntry> {
-  if n <= 0 { acc } else { numbered_entries(n: n - 1, acc: std.algebra.Cons { head: entry(path: join(["dir/file-", to_string(n), ".txt"], ""), c: "b"), tail: acc }) }
+fn numbered_entries(n: Int, acc: std.types.List<std.checkpointed_workspace.WorkspaceEntry>) -> std.types.List<std.checkpointed_workspace.WorkspaceEntry>? {
+  if n <= 0 {
+    std.optional.Present { value: acc }
+  } else {
+    match entry(path: join(["dir/file-", to_string(n), ".txt"], ""), c: "b") {
+      std.optional.Absent => std.optional.Absent
+      std.optional.Present { value: e } => numbered_entries(n: n - 1, acc: std.algebra.Cons { head: e, tail: acc })
+    }
+  }
 }
 
-fn non_ascii_entries(n: Int, acc: std.types.List<std.checkpointed_workspace.WorkspaceEntry>) -> std.types.List<std.checkpointed_workspace.WorkspaceEntry> {
-  if n <= 0 { acc } else { non_ascii_entries(n: n - 1, acc: std.algebra.Cons { head: entry(path: join(["caf\u{e9}/\u{4e2d}\u{6587} ", to_string(n), ";\u{1f600}:x.txt"], ""), c: "c"), tail: acc }) }
+fn non_ascii_entries(n: Int, acc: std.types.List<std.checkpointed_workspace.WorkspaceEntry>) -> std.types.List<std.checkpointed_workspace.WorkspaceEntry>? {
+  if n <= 0 {
+    std.optional.Present { value: acc }
+  } else {
+    match entry(path: join(["caf\u{e9}/\u{4e2d}\u{6587} ", to_string(n), ";\u{1f600}:x.txt"], ""), c: "c") {
+      std.optional.Absent => std.optional.Absent
+      std.optional.Present { value: e } => non_ascii_entries(n: n - 1, acc: std.algebra.Cons { head: e, tail: acc })
+    }
+  }
 }
 
 test fn non_ascii_paths_decode_in_order_and_round_trip() -> Bool {
-  let es = non_ascii_entries(n: 20, acc: [])
-  instrument_writer(subject: "\u{e9}quipe", slot: "\u{e9}quipe", generation: 2, k: fn(w) {
+  match non_ascii_entries(n: 20, acc: []) {
+    std.optional.Absent => false
+    std.optional.Present { value: es } => instrument_writer(subject: "\u{e9}quipe", slot: "\u{e9}quipe", generation: 2, k: fn(w) {
     let revision = std.checkpointed_workspace.WorkspaceRevision { writer: w, parent: none, entries: es }
     match std.checkpointed_workspace.workspace_head_entry_decode(object: std.checkpointed_workspace.workspace_head_entry_object(entry: revision)) {
       std.optional.Present { value: std.checkpointed_workspace.WorkspaceRevision { writer: got_writer, parent: _, entries: got } } =>
         (std.attempt_workspace_identity.workspace_key_spelling(key: std.attempt_workspace_identity.workspace_writer_key(writer: got_writer)) as String)
           == (std.attempt_workspace_identity.workspace_key_spelling(key: std.attempt_workspace_identity.workspace_writer_key(writer: w)) as String)
-        && map(got, e => e.path as String) == map(es, e => e.path as String) && round_trips(e: revision)
+        && map(got, e => std.checked_paths.checked_relative_path_text(path: e.path) as String) == map(es, e => std.checked_paths.checked_relative_path_text(path: e.path) as String) && round_trips(e: revision)
       other => false
     }
   })
+  }
 }
 
 test fn a_twenty_entry_revision_decodes_in_order_and_round_trips() -> Bool {
-  let es = numbered_entries(n: 20, acc: [])
-  instrument_writer(subject: "ops", slot: "lines", generation: 1, k: fn(w) {
+  match numbered_entries(n: 20, acc: []) {
+    std.optional.Absent => false
+    std.optional.Present { value: es } => instrument_writer(subject: "ops", slot: "lines", generation: 1, k: fn(w) {
     let revision = std.checkpointed_workspace.WorkspaceRevision { writer: w, parent: none, entries: es }
     match std.checkpointed_workspace.workspace_head_entry_decode(object: std.checkpointed_workspace.workspace_head_entry_object(entry: revision)) {
       std.optional.Present { value: std.checkpointed_workspace.WorkspaceRevision { writer: got_writer, parent: _, entries: got } } =>
         (std.attempt_workspace_identity.workspace_key_spelling(key: std.attempt_workspace_identity.workspace_writer_key(writer: got_writer)) as String)
           == (std.attempt_workspace_identity.workspace_key_spelling(key: std.attempt_workspace_identity.workspace_writer_key(writer: w)) as String)
-        && map(got, e => e.path as String) == map(es, e => e.path as String) && round_trips(e: revision)
+        && map(got, e => std.checked_paths.checked_relative_path_text(path: e.path) as String) == map(es, e => std.checked_paths.checked_relative_path_text(path: e.path) as String) && round_trips(e: revision)
       other => false
     }
   })
+  }
 }
 
 test fn a_body_that_is_not_a_head_entry_does_not_decode() -> Bool {
