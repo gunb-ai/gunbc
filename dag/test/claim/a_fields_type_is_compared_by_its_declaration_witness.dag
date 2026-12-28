@@ -14,7 +14,7 @@ fn fixture_modules(reader: String) -> gunbc.instruments.multi_module_compile_fix
     modules: [
       gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "std/algebra.dag", content: test.claim.a_fields_type_is_compared_by_its_declaration_witness.algebra_module),
       gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "std/types.dag", content: test.claim.a_fields_type_is_compared_by_its_declaration_witness.types_module),
-      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "ft/source.dag", content: source_module),
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "ft/source.dag", content: test.claim.a_fields_type_is_compared_by_its_declaration_witness.source_module),
       gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "ft/names.dag", content: test.claim.a_fields_type_is_compared_by_its_declaration_witness.names_module),
       gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "ft/reader.dag", content: concat("module ft.reader\n\n", reader)),
     ],
@@ -123,4 +123,12 @@ test fn a_field_whose_type_is_a_type_parameter_is_an_argument() -> gunbc.instrum
 
 test fn a_field_whose_type_is_an_open_type_parameter_is_a_declared_return() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   test.claim.a_fields_type_is_compared_by_its_declaration_witness.accepted(reader: "fn open<T>(box: ft.source.Box<T>) -> T {\n  let inside: T = box.value\n  inside\n}\n")
+}
+
+test fn a_field_is_refused_as_an_argument_of_a_readers_own_record_of_the_same_name() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  test.claim.a_fields_type_is_compared_by_its_declaration_witness.refused(
+    reader: "type Ticket { price: Int }\n\nfn take(ticket: ft.reader.Ticket) -> Bool {\n  true\n}\n\nfn read(booking: ft.source.Booking) -> Bool {\n  ft.reader.take(ticket: booking.ticket)\n}\n",
+    diagnostic_class: "DeclaredTypeNotInhabited",
+    subject_name: "direct call argument for parameter 'ticket'",
+  )
 }
