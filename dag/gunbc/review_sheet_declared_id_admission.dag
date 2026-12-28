@@ -188,7 +188,7 @@ type DeclaredIdPreflight
   = PreflightFileRead { file: extdeps.google.drive.DriveFile }
   | PreflightFileUnreadable { cause: std.types.NonEmptyStr }
 
-fn preflight_file_by_id(file_id: std.types.NonEmptyStr) -> DeclaredIdPreflight uses net: Network {
+fn preflight_file_by_id(file_id: std.types.NonEmptyStr) -> DeclaredIdPreflight uses net: std.resources.Network {
   match extdeps.google.drive.drive.Files.GetFile(file_id: file_id as String) {
     extdeps.transports.rest.RestAnswered { answer: read } => PreflightFileRead { file: read.file }
     extdeps.transports.rest.RestRefused { refusal } => match extdeps.transports.rest.classify_rest_refusal(standing: (extdeps.transports.rest.RestReadExchange { refusal: refusal })) {
@@ -236,7 +236,7 @@ fn admit_declared_id(
   subject: gunbc.review_sheet_identity.ReviewSheetIdentitySubject,
   disposition: gunbc.review_sheet_identity.ReviewSheetIdentityDisposition,
   declaration: gunbc.review_sheet_legacy_extent_producer.OperatorLegacyDeclaration,
-) -> DeclaredIdAdmission uses net: Network {
+) -> DeclaredIdAdmission uses net: std.resources.Network {
   match declared_id_candidacy(subject: subject, disposition: disposition, declaration: declaration) {
     SelectionNotOffered => NoDeclaredIdOffered
     SelectionRejected { cause: c } => DeclaredIdRefused { cause: c }

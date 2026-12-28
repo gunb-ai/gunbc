@@ -19,3 +19,137 @@ test fn an_unsent_publication_settles_on_withdrawal_and_a_lost_one_does_not() ->
   gunbc.auth.gcp_iam_bootstrap_authority.bootstrap_authority_action(observed: gunbc.auth.gcp_iam_bootstrap_authority.AuthorityAbsent, publication_elected: true, publication_closed: unsent_closed, retired: false, withdrawing: true, live: false) == gunbc.auth.gcp_iam_bootstrap_authority.AuthoritySettled
     && gunbc.auth.gcp_iam_bootstrap_authority.bootstrap_authority_action(observed: gunbc.auth.gcp_iam_bootstrap_authority.AuthorityAbsent, publication_elected: true, publication_closed: lost_closed, retired: false, withdrawing: true, live: false) == gunbc.auth.gcp_iam_bootstrap_authority.AuthorityRefused
 }
+
+fn observed_entries(cells: std.types.List<extdeps.cloud.gcp.iam.GcpIamBindingCell>) -> gunbc.auth.gcp_iam_bootstrap_authority.AuthorityPolicyReading {
+  gunbc.auth.gcp_iam_bootstrap_authority.authority_policy_reading(
+    cell: test.claim.gcp_iam_removal_witness.selected_removal(),
+    policy: extdeps.cloud.gcp.iam.GcpPolicy { etag: "e", version: 3, bindings: extdeps.cloud.gcp.iam.gcp_cells_bindings(cs: cells) })
+}
+
+fn after_closed_publication(reading: gunbc.auth.gcp_iam_bootstrap_authority.AuthorityPolicyReading) -> gunbc.auth.gcp_iam_bootstrap_authority.BootstrapAuthorityAction {
+  gunbc.auth.gcp_iam_bootstrap_authority.bootstrap_authority_policy_action(
+    reading: reading, publication_elected: true, publication_closed: true, retired: false, withdrawing: true, live: false)
+}
+
+test fn a_second_withdrawal_cannot_retire_a_closed_publication_with_a_twin() -> Bool {
+  let twin = test.claim.gcp_iam_removal_witness.foreign_twin()
+  match after_closed_publication(reading: observed_entries(cells: [twin])) {
+    gunbc.auth.gcp_iam_bootstrap_authority.AuthorityReadbackBlocked { reason } =>
+      reason.contains("same rule") && reason.contains("through another entry")
+    _ => false
+  }
+}
+
+test fn an_unconditional_entry_blocks_the_retirement_receipt() -> Bool {
+  match after_closed_publication(reading: observed_entries(cells: [test.claim.gcp_iam_removal_witness.unconditional_entry()])) {
+    gunbc.auth.gcp_iam_bootstrap_authority.AuthorityReadbackBlocked { reason } =>
+      reason.contains("unconditional") && reason.contains("through another entry")
+        && reason.contains("groups and parent resources")
+    _ => false
+  }
+}
+
+test fn withdrawal_retires_only_after_the_owned_entry_is_gone() -> Bool {
+  let owned = test.claim.gcp_iam_removal_witness.selected_removal()
+  let foreign = test.claim.gcp_iam_removal_witness.foreign_entry(title: "foreign", expression: "resource.name == 'other'")
+  (match after_closed_publication(reading: observed_entries(cells: [owned])) { gunbc.auth.gcp_iam_bootstrap_authority.RemoveAuthority => true  _ => false })
+    && (match after_closed_publication(reading: observed_entries(cells: [])) { gunbc.auth.gcp_iam_bootstrap_authority.AuthoritySettled => true  _ => false })
+    && (match after_closed_publication(reading: observed_entries(cells: [foreign])) { gunbc.auth.gcp_iam_bootstrap_authority.AuthoritySettled => true  _ => false })
+}
+
+test fn a_twin_left_after_removal_blocks_both_readback_and_recovery() -> Bool {
+  let owned = test.claim.gcp_iam_removal_witness.selected_removal()
+  let observed = test.claim.gcp_iam_removal_witness.removal_policy()
+  match extdeps.cloud.gcp.iam.reconcile_gcp_policy(observed: observed, desired_owned: [],
+    owned_universe: extdeps.cloud.gcp.iam.GcpIamOwnedCellUniverse { cells: [owned] }) {
+    extdeps.cloud.gcp.iam.GcpPolicyDeltaRequired { policy, added: _, removed: _, preserved: _ } => {
+      let remaining = extdeps.cloud.gcp.iam.gcp_policy_cells(p: policy)
+      let reading = gunbc.auth.gcp_iam_bootstrap_authority.authority_policy_reading(cell: owned, policy: policy)
+      let failure = gunbc.auth.gcp_iam_bootstrap_authority.authority_readback_failure(reading: reading, removing: true)
+      !extdeps.cloud.gcp.iam.gcp_entry_in(c: owned, xs: remaining)
+        && failure.contains("same rule")
+        && match after_closed_publication(reading: reading) {
+          gunbc.auth.gcp_iam_bootstrap_authority.AuthorityReadbackBlocked { reason } => reason == failure
+          _ => false
+        }
+    }
+    _ => false
+  }
+}
+
+test fn readback_names_the_selected_entry_if_it_is_still_present() -> Bool {
+  let owned = test.claim.gcp_iam_removal_witness.selected_removal()
+  let reason = gunbc.auth.gcp_iam_bootstrap_authority.authority_readback_failure(reading: observed_entries(cells: [owned]), removing: true)
+  reason.contains("the entry selected for removal is still present on this resource")
+}
+
+test fn a_grant_without_a_journal_cannot_adopt_the_same_rule_under_another_title() -> Bool {
+  let reason = gunbc.auth.gcp_iam_bootstrap_authority.unowned_authority_failure(
+    reading: observed_entries(cells: [test.claim.gcp_iam_removal_witness.foreign_twin()]), withdrawing: false)
+  reason.contains("no ownership journal") && reason.contains("refusing adoption")
+}
+
+test fn withdrawal_without_a_journal_distinguishes_an_unconditional_entry_from_an_empty_policy() -> Bool {
+  gunbc.auth.gcp_iam_bootstrap_authority.unowned_authority_failure(
+    reading: observed_entries(cells: [test.claim.gcp_iam_removal_witness.unconditional_entry()]), withdrawing: true).contains("unconditional")
+    && gunbc.auth.gcp_iam_bootstrap_authority.unowned_authority_failure(reading: observed_entries(cells: []), withdrawing: true) == ""
+}
+
+fn withdrawal_delta_matches(bindings: std.types.List<extdeps.cloud.gcp.iam.GcpBinding>, expected: Int, admitted: Bool) -> Bool {
+  let cell = test.claim.gcp_iam_removal_witness.selected_removal()
+  match extdeps.cloud.gcp.iam.reconcile_gcp_policy(
+    observed: extdeps.cloud.gcp.iam.GcpPolicy { etag: "e", version: 3, bindings: bindings }, desired_owned: [],
+    owned_universe: extdeps.cloud.gcp.iam.GcpIamOwnedCellUniverse { cells: [cell] }) {
+    extdeps.cloud.gcp.iam.GcpPolicyDeltaRequired { policy: _, added: _, removed, preserved: _ } =>
+      removed.length() == expected && gunbc.auth.gcp_iam_bootstrap_authority.authority_removal_matches(cell: cell, removed: removed) == admitted
+    _ => false
+  }
+}
+
+test fn two_identical_entries_in_one_binding_cannot_be_withdrawn_as_one() -> Bool {
+  let b = test.claim.gcp_iam_condition_witness.titled_binding(members: ["same", "same"], description: "one", location: none)
+  withdrawal_delta_matches(bindings: [b], expected: 2, admitted: false)
+}
+
+test fn two_identical_entries_in_separate_bindings_cannot_be_withdrawn_as_one() -> Bool {
+  let b = test.claim.gcp_iam_condition_witness.titled_binding(members: ["same"], description: "one", location: none)
+  withdrawal_delta_matches(bindings: [b, b], expected: 2, admitted: false)
+}
+
+test fn only_one_copy_of_the_selected_entry_is_admitted_for_withdrawal() -> Bool {
+  let b = test.claim.gcp_iam_condition_witness.titled_binding(members: ["same"], description: "one", location: none)
+  withdrawal_delta_matches(bindings: [b], expected: 1, admitted: true)
+    && !gunbc.auth.gcp_iam_bootstrap_authority.authority_removal_matches(
+      cell: test.claim.gcp_iam_removal_witness.selected_removal(), removed: [test.claim.gcp_iam_removal_witness.foreign_twin()])
+}
+
+fn hidden_condition_reading() -> gunbc.auth.gcp_iam_bootstrap_authority.AuthorityPolicyReading {
+  let cell = test.claim.gcp_iam_removal_witness.selected_removal()
+  let hidden = extdeps.cloud.gcp.iam.GcpBinding { role: concat(cell.role, "_withcond_123"), members: [cell.member], condition: none }
+  gunbc.auth.gcp_iam_bootstrap_authority.authority_policy_reading(cell: cell,
+    policy: extdeps.cloud.gcp.iam.GcpPolicy { bindings: [hidden], etag: "e", version: 1 })
+}
+
+test fn hidden_conditions_block_both_readback_and_the_unowned_gate() -> Bool {
+  let reading = hidden_condition_reading()
+  let reason = gunbc.auth.gcp_iam_bootstrap_authority.authority_readback_failure(reading: reading, removing: true)
+  reason.contains("hides conditions")
+    && gunbc.auth.gcp_iam_bootstrap_authority.unowned_authority_failure(reading: reading, withdrawing: true) == reason
+    && gunbc.auth.gcp_iam_bootstrap_authority.unowned_authority_failure(reading: reading, withdrawing: false) == reason
+}
+
+test fn retry_cannot_retire_when_the_policy_hides_conditions() -> Bool {
+  match after_closed_publication(reading: hidden_condition_reading()) {
+    gunbc.auth.gcp_iam_bootstrap_authority.AuthorityReadbackBlocked { reason } => reason.contains("hides conditions")
+    _ => false
+  }
+}
+
+test fn a_faithful_empty_policy_allows_readback_and_retirement() -> Bool {
+  let reading = observed_entries(cells: [])
+  gunbc.auth.gcp_iam_bootstrap_authority.authority_readback_failure(reading: reading, removing: true) == ""
+    && match after_closed_publication(reading: reading) {
+      gunbc.auth.gcp_iam_bootstrap_authority.AuthoritySettled => true
+      _ => false
+    }
+}

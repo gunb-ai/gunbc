@@ -1,0 +1,24 @@
+module test.claim.qualified_refinement_operand_witness
+
+
+data qro_branded_qualified_text_order_source: String = "module qro_branded_qualified_text_order\n\ntype Stamp = std.types.NonEmptyStr where brand(\"Stamp\")\n\nfn stamp_precedes(left: Stamp, right: Stamp) -> Bool \{\n  left < right\n\}\n"
+
+test fn ordering_a_brand_over_a_qualified_text_refinement_realizes_on_the_host_operator() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: qro_branded_qualified_text_order_source)),
+    "src/qro_branded_qualified_text_order.rs",
+    ["pub fn stamp_precedes("],
+    ["operator realization"]
+  )
+}
+
+data qro_qualified_text_alias_order_source: String = "module qro_qualified_text_alias_order\n\nfn instant_precedes(left: std.types.Timestamp, right: std.types.Timestamp) -> Bool \{\n  left < right\n\}\n"
+
+test fn ordering_a_qualified_alias_of_host_text_realizes_on_the_host_operator() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: qro_qualified_text_alias_order_source)),
+    "src/qro_qualified_text_alias_order.rs",
+    ["pub fn instant_precedes("],
+    ["operator realization"]
+  )
+}

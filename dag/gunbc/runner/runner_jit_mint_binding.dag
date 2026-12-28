@@ -25,7 +25,7 @@ fn jit_mint_credential_authority() -> gunbc.auth.github_credential.GitHubCredent
 }
 
 fn observe_jit_mint_control_plane(signer: extdeps.auth.jws.JwsSigningKeyRef, reason: std.types.NonEmptyStr) -> gunbc.auth.github_apps.GitHubAppControlPlaneState
-  uses net: Network
+  uses net: std.resources.Network
 {
   gunbc.auth.github_app_control_plane_observe.observe_github_app_control_plane(
     app: gunbc.github_effect_perform.lifecycle_controller_app,
@@ -60,7 +60,7 @@ fn unregistered_mint(performance: gunbc.github_effect_perform.JitMintPerformance
 }
 
 fn mint_under_observed_group(binding: JitMintBinding, state: gunbc.auth.github_apps.GitHubAppControlPlaneState) -> JitBoundMint
-  uses net: Network
+  uses net: std.resources.Network
 {
   match gunbc.github_effect_perform.mint_controller_installation_token(installation: gunbc.auth.github_apps.gunbai_ci_declared_installation_id, key: binding.signer) {
     gunbc.github_effect_perform.ControllerTokenNotMinted { performance: p } => unregistered_mint(performance: p)
@@ -77,7 +77,7 @@ fn mint_under_observed_group(binding: JitMintBinding, state: gunbc.auth.github_a
 }
 
 fn mint_for_binding(binding: JitMintBinding, state: gunbc.auth.github_apps.GitHubAppControlPlaneState) -> JitBoundMint
-  uses net: Network
+  uses net: std.resources.Network
 {
   match binding_dispatch(
     binding: binding,
@@ -99,13 +99,13 @@ type JitBindingDeregistration
   | JitBindingDeregistrationTokenRefused { performance: gunbc.github_effect_perform.JitMintPerformance }
 
 fn deregister_binding_registration(binding: JitMintBinding, state: gunbc.auth.github_apps.GitHubAppControlPlaneState, registration: gunbc.runner.runner_jit_deregistration.JitRegistration, exit: gunbc.runner.runner_jit_deregistration.JitSlotExit) -> JitBindingDeregistration
-  uses net: Network
+  uses net: std.resources.Network
 {
   deregister_binding_subject(binding: binding, state: state, subject: gunbc.runner.runner_jit_deregistration.AuthorizedDispatchRegistration { registration: registration }, exit: exit)
 }
 
 fn deregister_binding_subject(binding: JitMintBinding, state: gunbc.auth.github_apps.GitHubAppControlPlaneState, subject: gunbc.runner.runner_jit_deregistration.JitDeregistrationSubject, exit: gunbc.runner.runner_jit_deregistration.JitSlotExit) -> JitBindingDeregistration
-  uses net: Network
+  uses net: std.resources.Network
   admit_callers: [
     std.decl_ref.decl_ref(module_path: "gunbc.runner.runner_jit_mint_binding", decl_name: "deregister_binding_registration"),
     std.decl_ref.decl_ref(module_path: "gunbc.runner.runner_jit_mint_binding", decl_name: "deregister_binding_stopping_unit"),
@@ -146,7 +146,7 @@ type JitBindingStopDeregistration
   | JitBindingStopSubjectUnproven { cause: std.types.NonEmptyStr }
 
 fn deregister_binding_stopping_unit(binding: JitMintBinding, state: gunbc.auth.github_apps.GitHubAppControlPlaneState, exit: gunbc.runner.runner_jit_deregistration.JitSlotExit) -> JitBindingStopDeregistration
-  uses net: Network
+  uses net: std.resources.Network
   admit_callers: [std.decl_ref.decl_ref(module_path: "gunbc.runner.runner_service_slot_controller", decl_name: "service_slot_stop_with")]
 {
   match binding_stopping_subject(binding: binding) {

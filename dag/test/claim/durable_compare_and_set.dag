@@ -1,98 +1,98 @@
 module test.claim.durable_compare_and_set
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data witness_key: std.types.NonEmptyStr = "gunbc-owned-ci-fabric" as std.types.NonEmptyStr
 
-data occupied_at_seven: CasSlotObservation<std.types.NonEmptyStr> = CasObservedReadable {
-  readable: CasReadablePresent { version: CasSlotVersion {
+data occupied_at_seven: std.durable_compare_and_set.CasSlotObservation<std.types.NonEmptyStr> = std.durable_compare_and_set.CasObservedReadable {
+  readable: std.durable_compare_and_set.CasReadablePresent { version: std.durable_compare_and_set.CasSlotVersion {
     generation: 7,
-    content: content_hash_of_value(value: "state-at-seven" as std.types.NonEmptyStr),
+    content: std.content_hash.content_hash_of_value(value: "state-at-seven" as std.types.NonEmptyStr),
     value: "state-at-seven" as std.types.NonEmptyStr,
   } },
 }
 
-data occupied_at_nine: CasSlotObservation<std.types.NonEmptyStr> = CasObservedReadable {
-  readable: CasReadablePresent { version: CasSlotVersion {
+data occupied_at_nine: std.durable_compare_and_set.CasSlotObservation<std.types.NonEmptyStr> = std.durable_compare_and_set.CasObservedReadable {
+  readable: std.durable_compare_and_set.CasReadablePresent { version: std.durable_compare_and_set.CasSlotVersion {
     generation: 9,
-    content: content_hash_of_value(value: "state-at-nine" as std.types.NonEmptyStr),
+    content: std.content_hash.content_hash_of_value(value: "state-at-nine" as std.types.NonEmptyStr),
     value: "state-at-nine" as std.types.NonEmptyStr,
   } },
 }
 
-fn proposal(expected: CasExpectation) -> CasAttempt<std.types.NonEmptyStr> {
-  cas_attempt(
+fn proposal(expected: std.durable_compare_and_set.CasExpectation) -> std.durable_compare_and_set.CasAttempt<std.types.NonEmptyStr> {
+  std.durable_compare_and_set.cas_attempt(
     key: witness_key,
     expected: expected,
     proposed: "proposed-state" as std.types.NonEmptyStr,
-    proposed_content: content_hash_of_value(value: "proposed-state" as std.types.NonEmptyStr),
+    proposed_content: std.content_hash.content_hash_of_value(value: "proposed-state" as std.types.NonEmptyStr),
   )
 }
 
-fn committed_generation_of(outcome: CasOutcome<std.types.NonEmptyStr>) -> Int {
+fn committed_generation_of(outcome: std.durable_compare_and_set.CasOutcome<std.types.NonEmptyStr>) -> Int {
   match outcome {
-    CasCommitted { committed: v } => cas_generation_count(g: v.generation)
-    CasPreconditionFailed { expected: _, observed: _ } => 0
-    CasStoreRefused { cause: _ } => 0
+    std.durable_compare_and_set.CasCommitted { committed: v } => std.durable_compare_and_set.cas_generation_count(g: v.generation)
+    std.durable_compare_and_set.CasPreconditionFailed { expected: _, observed: _ } => 0
+    std.durable_compare_and_set.CasStoreRefused { cause: _ } => 0
   }
 }
 
 test fn a_create_against_an_absent_slot_commits_at_the_first_generation() -> Bool {
-  let outcome = cas_decide(attempt: proposal(expected: ExpectSlotAbsent), observed: CasObservedReadable { readable: CasReadableAbsent })
+  let outcome = std.durable_compare_and_set.cas_decide(attempt: proposal(expected: std.durable_compare_and_set.ExpectSlotAbsent), observed: std.durable_compare_and_set.CasObservedReadable { readable: std.durable_compare_and_set.CasReadableAbsent })
   committed_generation_of(outcome: outcome) == 1
 }
 
 test fn a_create_against_an_occupied_slot_refuses() -> Bool {
-  let outcome = cas_decide(attempt: proposal(expected: ExpectSlotAbsent), observed: occupied_at_seven)
+  let outcome = std.durable_compare_and_set.cas_decide(attempt: proposal(expected: std.durable_compare_and_set.ExpectSlotAbsent), observed: occupied_at_seven)
   match outcome {
-    CasPreconditionFailed { expected: _, observed: _ } => true
-    CasCommitted { committed: _ } => false
-    CasStoreRefused { cause: _ } => false
+    std.durable_compare_and_set.CasPreconditionFailed { expected: _, observed: _ } => true
+    std.durable_compare_and_set.CasCommitted { committed: _ } => false
+    std.durable_compare_and_set.CasStoreRefused { cause: _ } => false
   }
 }
 
 test fn an_update_from_the_current_generation_commits_at_the_next() -> Bool {
-  let outcome = cas_decide(
-    attempt: proposal(expected: ExpectSlotGeneration { generation: 7 }),
+  let outcome = std.durable_compare_and_set.cas_decide(
+    attempt: proposal(expected: std.durable_compare_and_set.ExpectSlotGeneration { generation: 7 }),
     observed: occupied_at_seven,
   )
   committed_generation_of(outcome: outcome) == 8
 }
 
 test fn an_update_from_a_superseded_generation_refuses_and_reports_the_current_head() -> Bool {
-  let outcome = cas_decide(
-    attempt: proposal(expected: ExpectSlotGeneration { generation: 7 }),
+  let outcome = std.durable_compare_and_set.cas_decide(
+    attempt: proposal(expected: std.durable_compare_and_set.ExpectSlotGeneration { generation: 7 }),
     observed: occupied_at_nine,
   )
   match outcome {
-    CasPreconditionFailed { expected: _, observed: o } => match o {
-      CasReadablePresent { version: v } => cas_generation_count(g: v.generation) == 9
-      CasReadableAbsent => false
+    std.durable_compare_and_set.CasPreconditionFailed { expected: _, observed: o } => match o {
+      std.durable_compare_and_set.CasReadablePresent { version: v } => std.durable_compare_and_set.cas_generation_count(g: v.generation) == 9
+      std.durable_compare_and_set.CasReadableAbsent => false
     }
-    CasCommitted { committed: _ } => false
-    CasStoreRefused { cause: _ } => false
+    std.durable_compare_and_set.CasCommitted { committed: _ } => false
+    std.durable_compare_and_set.CasStoreRefused { cause: _ } => false
   }
 }
 
 test fn the_loser_of_a_race_can_commit_against_the_generation_that_won() -> Bool {
-  let winner = cas_decide(
-    attempt: proposal(expected: ExpectSlotGeneration { generation: 7 }),
+  let winner = std.durable_compare_and_set.cas_decide(
+    attempt: proposal(expected: std.durable_compare_and_set.ExpectSlotGeneration { generation: 7 }),
     observed: occupied_at_seven,
   )
   let winner_landed = committed_generation_of(outcome: winner) == 8
 
-  let loser = cas_decide(
-    attempt: proposal(expected: ExpectSlotGeneration { generation: 7 }),
+  let loser = std.durable_compare_and_set.cas_decide(
+    attempt: proposal(expected: std.durable_compare_and_set.ExpectSlotGeneration { generation: 7 }),
     observed: occupied_at_seven_after_winner(),
   )
   let loser_refused = match loser {
-    CasPreconditionFailed { expected: _, observed: _ } => true
-    CasCommitted { committed: _ } => false
-    CasStoreRefused { cause: _ } => false
+    std.durable_compare_and_set.CasPreconditionFailed { expected: _, observed: _ } => true
+    std.durable_compare_and_set.CasCommitted { committed: _ } => false
+    std.durable_compare_and_set.CasStoreRefused { cause: _ } => false
   }
 
-  let retry = cas_decide(
-    attempt: proposal(expected: ExpectSlotGeneration { generation: 8 }),
+  let retry = std.durable_compare_and_set.cas_decide(
+    attempt: proposal(expected: std.durable_compare_and_set.ExpectSlotGeneration { generation: 8 }),
     observed: occupied_at_seven_after_winner(),
   )
   let retry_landed = committed_generation_of(outcome: retry) == 9
@@ -100,94 +100,72 @@ test fn the_loser_of_a_race_can_commit_against_the_generation_that_won() -> Bool
   winner_landed && loser_refused && retry_landed
 }
 
-fn occupied_at_seven_after_winner() -> CasSlotObservation<std.types.NonEmptyStr> {
-  CasObservedReadable {
-    readable: CasReadablePresent { version: CasSlotVersion {
+fn occupied_at_seven_after_winner() -> std.durable_compare_and_set.CasSlotObservation<std.types.NonEmptyStr> {
+  std.durable_compare_and_set.CasObservedReadable {
+    readable: std.durable_compare_and_set.CasReadablePresent { version: std.durable_compare_and_set.CasSlotVersion {
       generation: 8,
-      content: content_hash_of_value(value: "proposed-state" as std.types.NonEmptyStr),
+      content: std.content_hash.content_hash_of_value(value: "proposed-state" as std.types.NonEmptyStr),
       value: "proposed-state" as std.types.NonEmptyStr,
     } },
   }
 }
 
 test fn an_unreadable_slot_is_a_store_refusal_not_a_lost_race() -> Bool {
-  let malformed = cas_decide(
-    attempt: proposal(expected: ExpectSlotAbsent),
-    observed: CasObservedUnreadable { cause: CasUnreadableMalformed { detail: "head is not parseable" as std.types.NonEmptyStr } },
+  let malformed = std.durable_compare_and_set.cas_decide(
+    attempt: proposal(expected: std.durable_compare_and_set.ExpectSlotAbsent),
+    observed: std.durable_compare_and_set.CasObservedUnreadable { cause: std.durable_compare_and_set.CasUnreadableMalformed { detail: "head is not parseable" as std.types.NonEmptyStr } },
   )
-  let missing = cas_decide(
-    attempt: proposal(expected: ExpectSlotAbsent),
-    observed: CasObservedUnreadable { cause: CasUnreadableContentMissing { referenced: content_hash_of_value(value: "absent-object" as std.types.NonEmptyStr) } },
+  let missing = std.durable_compare_and_set.cas_decide(
+    attempt: proposal(expected: std.durable_compare_and_set.ExpectSlotAbsent),
+    observed: std.durable_compare_and_set.CasObservedUnreadable { cause: std.durable_compare_and_set.CasUnreadableContentMissing { referenced: std.content_hash.content_hash_of_value(value: "absent-object" as std.types.NonEmptyStr) } },
   )
-  let refused = cas_decide(
-    attempt: proposal(expected: ExpectSlotAbsent),
-    observed: CasObservedUnreadable { cause: CasUnreadableReadRefused { detail: "store unreachable" as std.types.NonEmptyStr } },
+  let refused = std.durable_compare_and_set.cas_decide(
+    attempt: proposal(expected: std.durable_compare_and_set.ExpectSlotAbsent),
+    observed: std.durable_compare_and_set.CasObservedUnreadable { cause: std.durable_compare_and_set.CasUnreadableReadRefused { detail: "store unreachable" as std.types.NonEmptyStr } },
   )
-  let beyond = cas_decide(
-    attempt: proposal(expected: ExpectSlotAbsent),
-    observed: CasObservedUnreadable { cause: CasUnreadableObservationBoundExceeded { bound: 4096 } },
+  let beyond = std.durable_compare_and_set.cas_decide(
+    attempt: proposal(expected: std.durable_compare_and_set.ExpectSlotAbsent),
+    observed: std.durable_compare_and_set.CasObservedUnreadable { cause: std.durable_compare_and_set.CasUnreadableObservationBoundExceeded { bound: 4096 } },
   )
   is_store_refusal(outcome: malformed)
     && is_store_refusal(outcome: missing)
     && is_store_refusal(outcome: refused)
     && is_store_refusal(outcome: beyond)
-    && cas_unreadable_slot_detail(cause: CasUnreadableObservationBoundExceeded { bound: 8 })
+    && std.durable_compare_and_set.cas_unreadable_slot_detail(cause: std.durable_compare_and_set.CasUnreadableObservationBoundExceeded { bound: 8 })
       == "observation bound exceeded: 8"
 }
 
-fn is_store_refusal(outcome: CasOutcome<std.types.NonEmptyStr>) -> Bool {
+fn is_store_refusal(outcome: std.durable_compare_and_set.CasOutcome<std.types.NonEmptyStr>) -> Bool {
   match outcome {
-    CasStoreRefused { cause: _ } => true
-    CasCommitted { committed: _ } => false
-    CasPreconditionFailed { expected: _, observed: _ } => false
+    std.durable_compare_and_set.CasStoreRefused { cause: _ } => true
+    std.durable_compare_and_set.CasCommitted { committed: _ } => false
+    std.durable_compare_and_set.CasPreconditionFailed { expected: _, observed: _ } => false
   }
 }
 
 test fn the_same_expectation_that_was_refused_when_unreadable_commits_when_absent() -> Bool {
   committed_generation_of(
-    outcome: cas_decide(attempt: proposal(expected: ExpectSlotAbsent), observed: CasObservedReadable { readable: CasReadableAbsent })
+    outcome: std.durable_compare_and_set.cas_decide(attempt: proposal(expected: std.durable_compare_and_set.ExpectSlotAbsent), observed: std.durable_compare_and_set.CasObservedReadable { readable: std.durable_compare_and_set.CasReadableAbsent })
   ) == 1
 }
 
-fn attempt_for(key: std.types.NonEmptyStr) -> CasAttempt<std.types.NonEmptyStr> {
-  cas_attempt(
-    key: key,
-    expected: ExpectSlotGeneration { generation: 7 },
-    proposed: "proposed-state" as std.types.NonEmptyStr,
-    proposed_content: content_hash_of_value(value: "proposed-state" as std.types.NonEmptyStr),
-  )
-}
-
-test fn known_gap_attempt_key_unconsumed_red_here_means_the_gap_was_closed() -> Bool {
-  let for_slot_a = cas_decide(
-    attempt: attempt_for(key: "slot-a" as std.types.NonEmptyStr),
-    observed: occupied_at_seven,
-  )
-  let for_slot_b = cas_decide(
-    attempt: attempt_for(key: "slot-b" as std.types.NonEmptyStr),
-    observed: occupied_at_seven,
-  )
-  committed_generation_of(outcome: for_slot_a) == 8
-    && committed_generation_of(outcome: for_slot_b) == 8
-}
-
-fn occupied_at(g: CasGeneration) -> CasSlotObservation<std.types.NonEmptyStr> {
-  CasObservedReadable { readable: CasReadablePresent { version: CasSlotVersion {
-    generation: g, content: content_hash_of_value(value: "state" as std.types.NonEmptyStr), value: "state" as std.types.NonEmptyStr,
+fn occupied_at(g: std.durable_compare_and_set.CasGeneration) -> std.durable_compare_and_set.CasSlotObservation<std.types.NonEmptyStr> {
+  std.durable_compare_and_set.CasObservedReadable { readable: std.durable_compare_and_set.CasReadablePresent { version: std.durable_compare_and_set.CasSlotVersion {
+    generation: g, content: std.content_hash.content_hash_of_value(value: "state" as std.types.NonEmptyStr), value: "state" as std.types.NonEmptyStr,
   } } }
 }
 
 test fn an_attempt_against_the_last_generation_refuses_as_exhausted_and_one_below_commits_to_it() -> Bool {
-  let max = int_inclusive_max()
-  let exhausted = match cas_decide(attempt: proposal(expected: ExpectSlotGeneration { generation: max }), observed: occupied_at(g: max)) {
-    CasStoreRefused { cause: c } => match c {
-      CasGenerationSpaceExhausted { head: h } => h == max
+  let max = std.checked_arithmetic.int_inclusive_max()
+  let exhausted = match std.durable_compare_and_set.cas_decide(attempt: proposal(expected: std.durable_compare_and_set.ExpectSlotGeneration { generation: max }), observed: occupied_at(g: max)) {
+    std.durable_compare_and_set.CasStoreRefused { cause: c } => match c {
+      std.durable_compare_and_set.CasGenerationSpaceExhausted { head: h } => h == max
       _ => false
     }
     _ => false
   }
-  let below = match cas_decide(attempt: proposal(expected: ExpectSlotGeneration { generation: max - 1 }), observed: occupied_at(g: max - 1)) {
-    CasCommitted { committed: v } => v.generation == max
+  let below = match std.durable_compare_and_set.cas_decide(attempt: proposal(expected: std.durable_compare_and_set.ExpectSlotGeneration { generation: max - 1 }), observed: occupied_at(g: max - 1)) {
+    std.durable_compare_and_set.CasCommitted { committed: v } => v.generation == max
     _ => false
   }
   exhausted && below

@@ -354,7 +354,7 @@ fn readback_after_deletes(
   token: gunbc.github_effect_perform.ControllerInstallationToken,
   subject: JitDeregistrationSubject,
   deletes: std.types.List<JitRunnerDeleteAttempt>,
-) -> DeletesThenReadback uses net: Network admit_callers: [
+) -> DeletesThenReadback uses net: std.resources.Network admit_callers: [
   std.decl_ref.decl_ref(module_path: "gunbc.runner.runner_jit_deregistration", decl_name: "ensure_jit_runner_deregistered"),
 ] {
   DeletesThenReadback {
@@ -395,7 +395,7 @@ fn ensure_jit_runner_deregistered(
   control_plane: gunbc.auth.github_apps.GitHubAppControlPlaneState,
   subject: JitDeregistrationSubject,
   exit: JitSlotExit,
-) -> JitDeregistration uses net: Network {
+) -> JitDeregistration uses net: std.resources.Network {
   match deregistration_credential_refusal(token: token, authority: authority, control_plane: control_plane, subject: subject) {
     std.optional.Present { value: r } => JitDeregistrationRefused { subject: subject, exit: exit, refusal: r }
     std.optional.Absent => {

@@ -58,7 +58,7 @@ test fn w_account_gate_carries_the_three_measured_validation_rules() -> Bool {
     extdeps.systems.nvidia_dgx_spark_setup.ForwardControlEnabledOnArrival => false
     extdeps.systems.nvidia_dgx_spark_setup.ForwardControlEnabledAfterScrollToEnd { scroll_container: _ } => false
     extdeps.systems.nvidia_dgx_spark_setup.ForwardControlEnabledWhenFieldsValidate { rules: rs } =>
-      length(rs) == 3
+      std.algebra.length(rs) == 3
       && fold(rs, init: true, f: (acc, r) => acc && account_rule_holds(r: r))
       && rule_kind_count(rs: rs, kind: "required") == 1
       && rule_kind_count(rs: rs, kind: "minimum") == 1
@@ -96,7 +96,7 @@ test fn w_exactly_one_screen_in_the_prefix_accepts_a_legal_agreement() -> Bool {
 test fn w_settings_screen_submits_exactly_language_and_timezone() -> Bool {
   match extdeps.systems.nvidia_dgx_spark_setup.oobe_screen_settings.effect {
     extdeps.systems.nvidia_dgx_spark_setup.SubmitsSelections { fields: f } =>
-      length(f) == 2
+      std.algebra.length(f) == 2
         && fold(f, init: false, f: (a, x) => a || x == extdeps.systems.nvidia_dgx_spark_setup.OobeLanguage)
         && fold(f, init: false, f: (a, x) => a || x == extdeps.systems.nvidia_dgx_spark_setup.OobeTimeZone)
         && !fold(f, init: false, f: (a, x) => a || x == extdeps.systems.nvidia_dgx_spark_setup.OobeAnalytics)
@@ -145,7 +145,7 @@ test fn w_both_runs_halted_awaiting_operator_authority_at_distinct_routes() -> B
       gunbc.spark.oobe_screen_observation.WalkReachedFlowCompletion => false
       gunbc.spark.oobe_screen_observation.WalkHaltedAwaitingOperatorAuthority { at_route: r } => r == "/welcome/account"
     }
-    && length(gunbc.spark.oobe_screen_observation.oobe_observation_runs) == 2
+    && std.algebra.length(gunbc.spark.oobe_screen_observation.oobe_observation_runs) == 2
 }
 
 test fn w_only_the_forwarded_run_names_a_proxy_locus() -> Bool {
@@ -337,7 +337,7 @@ test fn w_coverage_follows_the_screens_presented_subjects() -> Bool {
 fn entry_field_matches(
   c: extdeps.systems.nvidia_dgx_spark_setup.OobeControl,
   field: extdeps.systems.nvidia_dgx_spark_setup.FormFieldName,
-  placeholder: PlaceholderText,
+  placeholder: extdeps.systems.nvidia_dgx_spark_setup.PlaceholderText,
   secret: Bool,
 ) -> Bool {
   match c {
@@ -357,7 +357,7 @@ fn entry_field_matches(
   }
 }
 
-fn account_binds_entry_field(field: extdeps.systems.nvidia_dgx_spark_setup.FormFieldName, placeholder: PlaceholderText, secret: Bool) -> Bool {
+fn account_binds_entry_field(field: extdeps.systems.nvidia_dgx_spark_setup.FormFieldName, placeholder: extdeps.systems.nvidia_dgx_spark_setup.PlaceholderText, secret: Bool) -> Bool {
   fold(
     extdeps.systems.nvidia_dgx_spark_setup.oobe_screen_account.controls,
     init: false,
@@ -453,5 +453,5 @@ test fn w_a_verified_interface_across_sittings_is_refused_not_assembled() -> Boo
 }
 
 test fn w_the_union_still_reports_every_screen_ever_observed() -> Bool {
-  length(gunbc.spark.oobe_screen_observation.observed_screens_across_runs()) == 4
+  std.algebra.length(gunbc.spark.oobe_screen_observation.observed_screens_across_runs()) == 4
 }

@@ -1849,3 +1849,558 @@ fn emit_map_has(m: Map<String, Bool>, key: String) -> Bool {
     Absent => false
   }
 }
+
+
+data coproduct_wire_contract_declaration: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "std.serialization", decl_name: "CoproductWireContract")
+
+data variant_encoding_declaration: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "std.serialization", decl_name: "VariantEncoding")
+
+data variant_naming_declaration: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "std.serialization", decl_name: "VariantNaming")
+
+type DeclaredCoproductIdentity {
+  module_path: String
+  decl_name: String
+}
+
+type WireNamingDecision =
+  NamingAsAuthored
+| NamingSnakeCase
+| NamingScreamingSnakeCase
+| NamingStripPrefixAndSnakeCase { prefix: String }
+| NamingStripSuffixAndSnakeCase { suffix: String }
+| NamingStripPrefixSuffixAndSnakeCase { prefix: String, suffix: String }
+| NamingRefused { message: String }
+
+type WireEncodingDecision =
+  EncodingStringVariant { naming: WireNamingDecision }
+| EncodingInternallyTagged { tag_field: String, naming: WireNamingDecision }
+| EncodingUntagged
+| EncodingTaggedObject
+| EncodingRefused { message: String }
+
+type DeclaredWireContractRow {
+  target: DeclaredCoproductIdentity
+  encoding: WireEncodingDecision
+  declared_in: String
+  problem: String?
+}
+
+fn wire_literal_string(n: v1.std.core.Node) -> String? {
+  match n.expr_data {
+    v1.std.core.ExprLiteral { value: lv } => match lv {
+      LitStr { value: s } => Present { value: s }
+      _ => none
+    }
+    _ => none
+  }
+}
+
+fn wire_field_value(record: v1.std.core.Node, field_name: String, source_indices: Map<String, v1.std.core.NewlineIndex>) -> v1.std.core.Node? {
+  match v1.std.core.find_field_init_named(fields: record.children, name: field_name, source_indices: source_indices) {
+    Present { value: fi } => Present { value: v1.std.core.field_init_node_value(n: fi) }
+    Absent => none
+  }
+}
+
+fn wire_record_string_field(record: v1.std.core.Node, field_name: String, source_indices: Map<String, v1.std.core.NewlineIndex>) -> String? {
+  match wire_field_value(record: record, field_name: field_name, source_indices: source_indices) {
+    Present { value: value_node } => wire_literal_string(n: value_node)
+    Absent => none
+  }
+}
+
+fn wire_module_node(modules: List<v1.std.core.Node>, module_path: String, source_indices: Map<String, v1.std.core.NewlineIndex>) -> v1.std.core.Node? {
+  modules |> filter(m => v1.std.core.authored_name_at(source_indices: source_indices, node: m) == module_path) |> first
+}
+
+fn wire_type_item(module: v1.std.core.Node, decl_name: String, source_indices: Map<String, v1.std.core.NewlineIndex>) -> v1.std.core.Node? {
+  v1.std.core.module_items(n: module) |> filter(item =>
+    item.module_item_kind == v1.std.core.ModuleItemTypeDeclaration
+    && v1.std.core.authored_name_at(source_indices: source_indices, node: item) == decl_name) |> first
+}
+
+fn wire_coproduct_arm_names(module: v1.std.core.Node, decl_name: String, source_indices: Map<String, v1.std.core.NewlineIndex>) -> List<String> {
+  match wire_type_item(module: module, decl_name: decl_name, source_indices: source_indices) {
+    Present { value: item } =>
+      if item.connective == v1.std.core.Disj {
+        item.children |> map(arm => v1.std.core.authored_name_at(source_indices: source_indices, node: arm))
+      } else {
+        []
+      }
+    Absent => []
+  }
+}
+
+fn wire_declaration_names(d: std.decl_ref.DeclarationRef, anchor: std.decl_ref.DeclarationRef) -> Bool {
+  (d.module_path as String) == (anchor.module_path as String) && (d.decl_name as String) == (anchor.decl_name as String)
+}
+
+type WireArmParent {
+  module_path: String
+  decl_name: String
+}
+
+fn wire_arm_names_of_item(item: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> List<String> {
+  if item.connective == v1.std.core.Disj {
+    item.children |> map(arm => v1.std.core.authored_name_at(source_indices: source_indices, node: arm))
+  } else {
+    []
+  }
+}
+
+fn wire_coproduct_parents_with_arm(arm: String, modules: List<v1.std.core.Node>, source_indices: Map<String, v1.std.core.NewlineIndex>) -> List<WireArmParent> {
+  modules |> flat_map(m =>
+    let module_path = v1.std.core.authored_name_at(source_indices: source_indices, node: m)
+    v1.std.core.module_items(n: m)
+      |> filter(item => item.module_item_kind == v1.std.core.ModuleItemTypeDeclaration && wire_arm_names_of_item(item: item, source_indices: source_indices) |> any(name => name == arm))
+      |> map(item => WireArmParent { module_path: module_path, decl_name: v1.std.core.authored_name_at(source_indices: source_indices, node: item) }))
+}
+
+fn wire_node_spells_an_arm(node: v1.std.core.Node) -> Bool {
+  match node.expr_data {
+    v1.std.core.ExprRecordLit { parent_enum: _ } => true
+    v1.std.core.ExprVar { binding_kind: binding } => match binding {
+      Present { value: v1.std.core.VariantValueBinding { parent_enum: _, parent_identity: _ } } => true
+      _ => false
+    }
+    _ => false
+  }
+}
+
+fn wire_resolved_to_anchor(annotation: v1.std.core.Node, anchor_item: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>, hops: Int) -> Bool {
+  if node_declaration_identity(n: annotation, source_indices: source_indices) == node_declaration_identity(n: anchor_item, source_indices: source_indices) {
+    true
+  } else if hops <= 0 {
+    false
+  } else {
+    match annotation.inferred {
+      Present { value: v1.std.core.Resolved { node: r } } => wire_resolved_to_anchor(annotation: r, anchor_item: anchor_item, source_indices: source_indices, hops: hops - 1)
+      _ => false
+    }
+  }
+}
+
+fn wire_annotation_names(
+  annotation: v1.std.core.Node,
+  anchor: std.decl_ref.DeclarationRef,
+  modules: List<v1.std.core.Node>,
+  source_indices: Map<String, v1.std.core.NewlineIndex>,
+) -> Bool {
+  match v1.compiler.infer_types.declaration_carried_through_resolution(n: annotation, hops: 3) {
+    Present { value: d } => wire_declaration_names(d: d, anchor: anchor)
+    Absent => match wire_module_node(modules: modules, module_path: anchor.module_path as String, source_indices: source_indices) {
+      Absent => false
+      Present { value: module } => match wire_type_item(module: module, decl_name: anchor.decl_name as String, source_indices: source_indices) {
+        Absent => false
+        Present { value: item } => wire_resolved_to_anchor(annotation: annotation, anchor_item: item, source_indices: source_indices, hops: 3)
+      }
+    }
+  }
+}
+
+fn wire_declared_arm_name(
+  node: v1.std.core.Node,
+  anchor: std.decl_ref.DeclarationRef,
+  current_module: v1.std.core.Node,
+  modules: List<v1.std.core.Node>,
+  source_indices: Map<String, v1.std.core.NewlineIndex>,
+) -> String? {
+  let spelled = v1.std.core.authored_name_at(source_indices: source_indices, node: node)
+  let arm = v1.std.core.qualified_last_segment(name: spelled)
+  let prefix = v1.compiler.infer_env.qualified_all_but_last(name: spelled)
+  let anchor_module = anchor.module_path as String
+  if arm == "" || !wire_node_spells_an_arm(node: node) {
+    none
+  } else {
+    match wire_module_node(modules: modules, module_path: anchor_module, source_indices: source_indices) {
+      Absent => none
+      Present { value: module } =>
+        if !(wire_coproduct_arm_names(module: module, decl_name: anchor.decl_name as String, source_indices: source_indices) |> any(name => name == arm)) {
+          none
+        } else if prefix != "" {
+          if prefix == anchor_module {
+            Present { value: arm }
+          } else {
+            none
+          }
+        } else if match wire_type_item(module: current_module, decl_name: arm, source_indices: source_indices) {
+          Present { value: _ } => true
+          Absent => false
+        } {
+          none
+        } else {
+          let parents = wire_coproduct_parents_with_arm(arm: arm, modules: modules, source_indices: source_indices)
+          let only_parent = parents |> fold(init: "", f: (acc, p) =>
+            if acc == "" {
+              concat(p.module_path, concat("::", p.decl_name))
+            } else {
+              acc
+            })
+          if (parents |> count) == 1 && only_parent == concat(anchor_module, concat("::", anchor.decl_name as String)) {
+            Present { value: arm }
+          } else {
+            none
+          }
+        }
+    }
+  }
+}
+
+fn wire_data_item_in_module(module: v1.std.core.Node, name: String, source_indices: Map<String, v1.std.core.NewlineIndex>) -> v1.std.core.Node? {
+  v1.std.core.module_items(n: module) |> filter(item =>
+    item.module_item_kind == v1.std.core.ModuleItemDataValue
+    && v1.std.core.authored_name_at(source_indices: source_indices, node: item) == name) |> first
+}
+
+type WireAliasTarget {
+  module: v1.std.core.Node
+  item: v1.std.core.Node
+}
+
+fn wire_alias_target(
+  node: v1.std.core.Node,
+  current_module: v1.std.core.Node,
+  modules: List<v1.std.core.Node>,
+  source_indices: Map<String, v1.std.core.NewlineIndex>,
+) -> WireAliasTarget? {
+  let spelled = v1.std.core.authored_name_at(source_indices: source_indices, node: node)
+  let item_name = v1.std.core.qualified_last_segment(name: spelled)
+  let module_path = v1.compiler.infer_env.qualified_all_but_last(name: spelled)
+  if item_name == "" {
+    none
+  } else if module_path == "" {
+    match wire_data_item_in_module(module: current_module, name: item_name, source_indices: source_indices) {
+      Absent => none
+      Present { value: item } => Present { value: WireAliasTarget { module: current_module, item: item } }
+    }
+  } else {
+    match wire_module_node(modules: modules, module_path: module_path, source_indices: source_indices) {
+      Absent => none
+      Present { value: module } =>
+        match wire_data_item_in_module(module: module, name: item_name, source_indices: source_indices) {
+          Absent => none
+          Present { value: item } => Present { value: WireAliasTarget { module: module, item: item } }
+        }
+    }
+  }
+}
+
+fn resolve_declared_wire_naming(
+  node: v1.std.core.Node,
+  current_module: v1.std.core.Node,
+  modules: List<v1.std.core.Node>,
+  source_indices: Map<String, v1.std.core.NewlineIndex>,
+) -> WireNamingDecision {
+  match wire_declared_arm_name(node: node, anchor: variant_naming_declaration, current_module: current_module, modules: modules, source_indices: source_indices) {
+    Absent => NamingRefused { message: "the naming does not name an arm of the declared std.serialization.VariantNaming" }
+    Present { value: arm } => match arm {
+      "AsAuthored" => NamingAsAuthored
+      "SnakeCase" => NamingSnakeCase
+      "ScreamingSnakeCase" => NamingScreamingSnakeCase
+      "StripPrefixAndSnakeCase" => match wire_record_string_field(record: node, field_name: "prefix", source_indices: source_indices) {
+        Present { value: prefix } => NamingStripPrefixAndSnakeCase { prefix: prefix }
+        Absent => NamingRefused { message: concat("VariantNaming.StripPrefixAndSnakeCase names no prefix literal: ", arm) }
+      }
+      "StripSuffixAndSnakeCase" => match wire_record_string_field(record: node, field_name: "suffix", source_indices: source_indices) {
+        Present { value: suffix } => NamingStripSuffixAndSnakeCase { suffix: suffix }
+        Absent => NamingRefused { message: concat("VariantNaming.StripSuffixAndSnakeCase names no suffix literal: ", arm) }
+      }
+      "StripPrefixSuffixAndSnakeCase" => match wire_record_string_field(record: node, field_name: "prefix", source_indices: source_indices) {
+        Present { value: prefix } => match wire_record_string_field(record: node, field_name: "suffix", source_indices: source_indices) {
+          Present { value: suffix } => NamingStripPrefixSuffixAndSnakeCase { prefix: prefix, suffix: suffix }
+          Absent => NamingRefused { message: concat("VariantNaming.StripPrefixSuffixAndSnakeCase names no suffix literal: ", arm) }
+        }
+        Absent => NamingRefused { message: concat("VariantNaming.StripPrefixSuffixAndSnakeCase names no prefix literal: ", arm) }
+      }
+      _ => NamingRefused { message: concat("declared VariantNaming arm has no behaviour in this compiler: ", arm) }
+    }
+  }
+}
+
+fn resolve_declared_wire_encoding(
+  node: v1.std.core.Node,
+  current_module: v1.std.core.Node,
+  modules: List<v1.std.core.Node>,
+  source_indices: Map<String, v1.std.core.NewlineIndex>,
+  fuel: Int,
+) -> WireEncodingDecision {
+  if fuel <= 0 {
+    EncodingRefused { message: "the VariantEncoding alias chain exceeded its fuel" }
+  } else {
+    match wire_declared_arm_name(node: node, anchor: variant_encoding_declaration, current_module: current_module, modules: modules, source_indices: source_indices) {
+      Absent => if match node.expr_data { v1.std.core.ExprVar { binding_kind: _ } => true  _ => false } {
+        match wire_alias_target(node: node, current_module: current_module, modules: modules, source_indices: source_indices) {
+          Absent => EncodingRefused { message: "the VariantEncoding alias names no data item in the module graph" }
+          Present { value: target } => match target.item.body {
+            Present { value: body } => resolve_declared_wire_encoding(
+              node: body,
+              current_module: target.module,
+              modules: modules,
+              source_indices: source_indices,
+              fuel: fuel - 1)
+            Absent => EncodingRefused { message: "the VariantEncoding alias data item has no initializer" }
+          }
+        }
+      } else {
+        EncodingRefused { message: "the encoding does not name an arm of the declared std.serialization.VariantEncoding" }
+      }
+      Present { value: arm } => match arm {
+        "StringVariant" => match wire_field_value(record: node, field_name: "naming", source_indices: source_indices) {
+          Absent => EncodingRefused { message: "VariantEncoding.StringVariant names no naming" }
+          Present { value: naming_node } => EncodingStringVariant {
+            naming: resolve_declared_wire_naming(node: naming_node, current_module: current_module, modules: modules, source_indices: source_indices),
+          }
+        }
+        "InternallyTaggedObject" => match wire_record_string_field(record: node, field_name: "tag_field", source_indices: source_indices) {
+          Absent => EncodingRefused { message: "VariantEncoding.InternallyTaggedObject names no tag_field literal" }
+          Present { value: tag_field } => match wire_field_value(record: node, field_name: "naming", source_indices: source_indices) {
+            Absent => EncodingRefused { message: "VariantEncoding.InternallyTaggedObject names no naming" }
+            Present { value: naming_node } => EncodingInternallyTagged {
+              tag_field: tag_field,
+              naming: resolve_declared_wire_naming(node: naming_node, current_module: current_module, modules: modules, source_indices: source_indices),
+            }
+          }
+        }
+        "UntaggedVariant" => EncodingUntagged
+        "TaggedVariant" => EncodingTaggedObject
+        _ => EncodingRefused { message: concat("declared VariantEncoding arm has no behaviour in this compiler: ", arm) }
+      }
+    }
+  }
+}
+
+fn wire_row_is_coproduct_wire_contract(item: v1.std.core.Node, modules: List<v1.std.core.Node>, source_indices: Map<String, v1.std.core.NewlineIndex>) -> Bool {
+  match item.type_annotation {
+    Absent => false
+    Present { value: ta } => wire_annotation_names(annotation: ta, anchor: coproduct_wire_contract_declaration, modules: modules, source_indices: source_indices)
+  }
+}
+
+fn declared_wire_contract_row(
+  item: v1.std.core.Node,
+  current_module: v1.std.core.Node,
+  modules: List<v1.std.core.Node>,
+  source_indices: Map<String, v1.std.core.NewlineIndex>,
+) -> DeclaredWireContractRow? {
+  if item.module_item_kind != v1.std.core.ModuleItemDataValue {
+    none
+  } else if !wire_row_is_coproduct_wire_contract(item: item, modules: modules, source_indices: source_indices) {
+    none
+  } else {
+    let declared_in = v1.std.core.authored_name_at(source_indices: source_indices, node: current_module)
+    let row_name = v1.std.core.authored_name_at(source_indices: source_indices, node: item)
+    match wire_row_target(item: item, source_indices: source_indices) {
+      Absent =>
+        let where_ = concat("data ", concat(row_name, concat(" in module ", declared_in)))
+        let why = concat("the CoproductWireContract row ", concat(where_, " does not name its coproduct with a literal DeclarationRef"))
+        Present { value: DeclaredWireContractRow {
+          target: DeclaredCoproductIdentity { module_path: declared_in, decl_name: "" },
+          encoding: EncodingRefused { message: why },
+          declared_in: declared_in,
+          problem: Present { value: why },
+        } }
+      Present { value: target } => match item.body {
+        Absent => Present { value: DeclaredWireContractRow {
+          target: target,
+          encoding: EncodingRefused { message: "the CoproductWireContract row has no initializer" },
+          declared_in: declared_in,
+          problem: none,
+        } }
+        Present { value: body } => match wire_field_value(record: body, field_name: "encoding", source_indices: source_indices) {
+          Absent => Present { value: DeclaredWireContractRow {
+            target: target,
+            encoding: EncodingRefused { message: "the CoproductWireContract row names no encoding" },
+            declared_in: declared_in,
+            problem: none,
+          } }
+          Present { value: encoding_node } => Present { value: DeclaredWireContractRow {
+            target: target,
+            encoding: resolve_declared_wire_encoding(
+              node: encoding_node,
+              current_module: current_module,
+              modules: modules,
+              source_indices: source_indices,
+              fuel: 32),
+            declared_in: declared_in,
+            problem: none,
+          } }
+        }
+      }
+    }
+  }
+}
+
+fn wire_row_with_target_checked(row: DeclaredWireContractRow, modules: List<v1.std.core.Node>, source_indices: Map<String, v1.std.core.NewlineIndex>) -> DeclaredWireContractRow {
+  if row.problem != none {
+    row
+  } else {
+    match wire_module_node(modules: modules, module_path: row.target.module_path, source_indices: source_indices) {
+      Absent => row
+      Present { value: module } =>
+        if (wire_coproduct_arm_names(module: module, decl_name: row.target.decl_name, source_indices: source_indices) |> count) == 0 {
+          let why = concat("the CoproductWireContract row in module ", concat(row.declared_in, concat(" names ", concat(row.target.module_path, concat("::", concat(row.target.decl_name, ", which declares no coproduct"))))))
+          with(row, { problem: Present { value: why }, encoding: EncodingRefused { message: why } })
+        } else {
+          row
+        }
+    }
+  }
+}
+
+fn declared_module_wire_encoding(
+  item: v1.std.core.Node,
+  current_module: v1.std.core.Node,
+  modules: List<v1.std.core.Node>,
+  source_indices: Map<String, v1.std.core.NewlineIndex>,
+) -> WireEncodingDecision? {
+  if item.module_item_kind != v1.std.core.ModuleItemDataValue {
+    none
+  } else if v1.std.core.authored_name_at(source_indices: source_indices, node: item) != "wire_contract" {
+    none
+  } else {
+    match item.type_annotation {
+      Absent => none
+      Present { value: ta } =>
+        if !wire_annotation_names(annotation: ta, anchor: variant_encoding_declaration, modules: modules, source_indices: source_indices) {
+          none
+        } else {
+          match item.body {
+            Absent => Present { value: EncodingRefused { message: "the module-wide wire_contract row has no initializer" } }
+            Present { value: body } => Present { value: resolve_declared_wire_encoding(
+              node: body,
+              current_module: current_module,
+              modules: modules,
+              source_indices: source_indices,
+              fuel: 32) }
+          }
+        }
+    }
+  }
+}
+
+fn declared_module_wire_encoding_in_items(
+  items: List<v1.std.core.Node>,
+  module: v1.std.core.Node,
+  modules: List<v1.std.core.Node>,
+  source_indices: Map<String, v1.std.core.NewlineIndex>,
+) -> WireEncodingDecision? {
+  items |> flat_map(item => match declared_module_wire_encoding(
+    item: item,
+    current_module: module,
+    modules: modules,
+    source_indices: source_indices) {
+    Absent => []
+    Present { value: encoding } => [encoding]
+  }) |> first
+}
+
+fn one_module_wire_encoding(module_path: String, own: WireEncodingDecision?, sidecar: WireEncodingDecision?) -> WireEncodingDecision? {
+  match own {
+    Absent => sidecar
+    Present { value: _ } => match sidecar {
+      Absent => own
+      Present { value: _ } => Present {
+        value: EncodingRefused {
+          message: concat("the module ", concat(module_path, concat(" and its sidecar ", concat(module_path, "_contracts both declare a module-wide wire_contract; the type cannot pick one"))))
+        }
+      }
+    }
+  }
+}
+
+type WireRowReading =
+  WireRowAdmitted { target: DeclaredCoproductIdentity? }
+| WireRowPossible { reason: String }
+| WireRowRejected { reason: String }
+
+fn declared_anchor_name(anchor: std.decl_ref.DeclarationRef) -> String {
+  concat(anchor.module_path as String, concat(".", anchor.decl_name as String))
+}
+
+fn wire_row_target(item: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> DeclaredCoproductIdentity? {
+  match item.body {
+    Absent => none
+    Present { value: body } => match wire_field_value(record: body, field_name: "coproduct", source_indices: source_indices) {
+      Absent => none
+      Present { value: decl_ref_node } => match wire_record_string_field(record: decl_ref_node, field_name: "module_path", source_indices: source_indices) {
+        Absent => none
+        Present { value: module_path } => match wire_record_string_field(record: decl_ref_node, field_name: "decl_name", source_indices: source_indices) {
+          Absent => none
+          Present { value: decl_name } => Present { value: DeclaredCoproductIdentity { module_path: module_path, decl_name: decl_name } }
+        }
+      }
+    }
+  }
+}
+
+fn wire_row_reading_by_declaration_identity(
+  found: v1.std.core.Node,
+  anchor: v1.std.core.Node,
+  source_indices: Map<String, v1.std.core.NewlineIndex>,
+  item: v1.std.core.Node,
+) -> WireRowReading {
+  if node_declaration_identity(n: found, source_indices: source_indices) == node_declaration_identity(n: anchor, source_indices: source_indices) {
+    WireRowAdmitted { target: wire_row_target(item: item, source_indices: source_indices) }
+  } else {
+    WireRowRejected { reason: concat("the annotation resolves to a declaration in ", node_declaration_file(n: found)) }
+  }
+}
+
+fn declared_wire_contract_target_early(
+  item: v1.std.core.Node,
+  owner_module_path: String,
+  census: v1.compiler.infer_env.SymbolIndex,
+  source_indices: Map<String, v1.std.core.NewlineIndex>,
+) -> WireRowReading {
+  declared_wire_row_reading(item: item, owner_module_path: owner_module_path, anchor: coproduct_wire_contract_declaration, census: census, source_indices: source_indices)
+}
+
+fn declared_module_wire_encoding_row_early(
+  item: v1.std.core.Node,
+  owner_module_path: String,
+  census: v1.compiler.infer_env.SymbolIndex,
+  source_indices: Map<String, v1.std.core.NewlineIndex>,
+) -> WireRowReading {
+  declared_wire_row_reading(item: item, owner_module_path: owner_module_path, anchor: variant_encoding_declaration, census: census, source_indices: source_indices)
+}
+
+fn declared_wire_row_reading(
+  item: v1.std.core.Node,
+  owner_module_path: String,
+  anchor: std.decl_ref.DeclarationRef,
+  census: v1.compiler.infer_env.SymbolIndex,
+  source_indices: Map<String, v1.std.core.NewlineIndex>,
+) -> WireRowReading {
+  if item.module_item_kind != v1.std.core.ModuleItemDataValue {
+    WireRowRejected { reason: "the candidate row is not a data item" }
+  } else {
+    match item.type_annotation {
+      Absent => WireRowPossible { reason: "the candidate row carries no type annotation" }
+      Present { value: ta } =>
+        match v1.compiler.infer_env.type_reference_declaration_ref(n: ta, source_indices: source_indices, env: v1.compiler.infer_env.census_declaration_type_env(census: census, module_path: owner_module_path, tp_names: [], source_indices: source_indices)) {
+          Present { value: d } =>
+            if wire_declaration_names(d: d, anchor: anchor) {
+              WireRowAdmitted { target: wire_row_target(item: item, source_indices: source_indices) }
+            } else {
+              WireRowRejected { reason: concat("the annotation names ", concat(d.module_path as String, concat("::", d.decl_name as String))) }
+            }
+          Absent =>
+            match v1.compiler.infer_env.symbol_index_lookup(index: census, qualified_name: declared_anchor_name(anchor: anchor)) {
+              Absent => WireRowPossible { reason: "the anchor declaration is not loaded, so no annotation can be refused here" }
+              Present { value: anchor_node } =>
+                let authored = v1.std.core.authored_name_at(source_indices: source_indices, node: ta)
+                match v1.compiler.infer_env.symbol_index_lookup(index: census, qualified_name: authored) {
+                  Present { value: found } => wire_row_reading_by_declaration_identity(found: found, anchor: anchor_node, source_indices: source_indices, item: item)
+                  Absent =>
+                    match v1.compiler.infer_env.bare_occurrence_binding(index: census, name: authored, reference: ta) {
+                      v1.compiler.infer_env.BareOccurrenceDeclaredInItsFile { declaration: found } => wire_row_reading_by_declaration_identity(found: found, anchor: anchor_node, source_indices: source_indices, item: item)
+                      v1.compiler.infer_env.BareOccurrenceImportedByName { module_path: _, declaration: found } => wire_row_reading_by_declaration_identity(found: found, anchor: anchor_node, source_indices: source_indices, item: item)
+                      v1.compiler.infer_env.BareOccurrenceIsKernelName => WireRowRejected { reason: "the annotation names a kernel name" }
+                      _ => WireRowPossible { reason: "the annotation's scope cannot answer before inference" }
+                    }
+                }
+            }
+        }
+    }
+  }
+}

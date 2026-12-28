@@ -25,10 +25,9 @@ fn deploy_target_host_observed_hostname() -> String {
 }
 
 fn deploy_target_host_observed_runner_name() -> String {
-  let env = extdeps.shell.shell.Env.Get(name: "RUNNER_NAME" as std.types.NonEmptyStr)
-  match env.value {
-    Present { value: raw } => std.algebra.trim(raw)
-    Absent => ""
+  match gunbc.environment_value.environment_value_trimmed(name: "RUNNER_NAME" as std.types.NonEmptyStr) {
+    std.optional.Present { value: value } => value
+    std.optional.Absent => ""
   }
 }
 

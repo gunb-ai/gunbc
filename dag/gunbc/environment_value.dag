@@ -1,0 +1,14 @@
+module gunbc.environment_value
+
+fn environment_value_trimmed_of(value: String?) -> String? {
+  match value {
+    std.optional.Present { value: raw } =>
+      let trimmed = std.algebra.trim(s: raw)
+      if trimmed == "" { none } else { std.optional.Present { value: trimmed } }
+    std.optional.Absent => none
+  }
+}
+
+fn environment_value_trimmed(name: std.types.NonEmptyStr) -> String? {
+  environment_value_trimmed_of(value: extdeps.shell.shell.Env.Get(name: name).value)
+}

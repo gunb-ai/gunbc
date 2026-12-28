@@ -112,7 +112,7 @@ fn append_stream_readback_at(observed: AppendStreamObservation, standing: Append
   match standing {
     WriterStandingUnobserved { cause: c } => AppendLogStandingUnobserved { cause: c }
     WriterHoldsWindow { owner: o } => AppendLogOpenPrefix { records: observed.complete_records, head: head, writer: o }
-    WriterWindowReleased => if observed.tail_bytes.count == 0 {
+    WriterWindowReleased => if std.measure.measure_count(m: observed.tail_bytes) == 0 {
       AppendLogSettled { records: observed.complete_records, head: head }
     } else {
       AppendLogTornTail { complete_records: observed.complete_records, torn_bytes: observed.tail_bytes, head: head }

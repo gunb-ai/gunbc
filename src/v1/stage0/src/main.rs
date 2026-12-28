@@ -257,8 +257,48 @@ fn main() {
 const GUNBC_BUILD_IDENTITY: &str = env!("GUNBC_BUILD_IDENTITY");
 
 fn cli_command() -> clap::Command {
-    <v1_compiler::gunbc_cli_dispatch_generated::Cli as clap::CommandFactory>::command()
+    use clap::CommandFactory;
+    use v1_compiler::gunbc_cli_dispatch_generated::Cli;
+
+    // The model supplies two host signatures. Compose their options into one
+    // command before parsing, sharing --source-root. Never infer a request
+    // from the spelling of a flag value, or reparse after a failed parse.
+    let surface = Cli::command();
+    let target = surface.find_subcommand("test").expect("target producer");
+    let mut run = surface
+        .find_subcommand("run")
+        .expect("entry runner")
+        .clone()
+        .about("Run functions from an entry or execute named targets")
+        .mut_arg("functions", |arg| {
+            arg.help("Execute these functions in order over one load. Defaults to main.")
+        })
+        .mut_arg("entry", |arg| {
+            arg.help("Load this .dag entry for a function request")
+        })
+        .after_help("Example: gunbc run //test/claim/demand_probe:probe_independent");
+    for arg in target.get_arguments().cloned() {
+        run = match arg.get_id().as_str() {
+            "source_roots" => continue,
+            "operands" => {
+                run.arg(
+                    arg.required(false)
+                        .conflicts_with_all(["functions", "entry", "args"]),
+                )
+            }
+            _ => run.arg(arg.requires("operands")),
+        };
+    }
+    // The compatibility spelling cannot run an entry, even by accident.
+    let legacy = run
+        .clone()
+        .name("test")
+        .hide(true)
+        .mut_arg("operands", |arg| arg.required(true));
+    surface
         .version(GUNBC_BUILD_IDENTITY)
+        .mut_subcommand("run", |_| run)
+        .mut_subcommand("test", |_| legacy)
         .arg(
             clap::Arg::new(v1_compiler::cli_run::REQUIRE_OUTPUT_POLICY_FLAG)
                 .long(v1_compiler::cli_run::REQUIRE_OUTPUT_POLICY_FLAG)
@@ -277,6 +317,32 @@ fn parse_cli() -> v1_compiler::gunbc_cli_dispatch_generated::Cli {
     ) {
         eprintln!("error: {why}");
         std::process::exit(2);
+    }
+    // Adapt the single parsed target request to the generated producer ABI.
+    // The legacy spelling has no routing or execution branch of its own.
+    if let Some(("run" | "test", args)) = matches.subcommand() {
+        if let Some(operands) = args.get_many::<String>("operands") {
+            use v1_compiler::gunbc_cli_dispatch_generated::{Cli, Commands};
+            return Cli {
+                dry_run: matches.get_flag("dry_run"),
+                command: Commands::Test {
+                    operands: operands.cloned().collect(),
+                    source_roots: args
+                        .get_many::<String>("source_roots")
+                        .into_iter()
+                        .flatten()
+                        .cloned()
+                        .collect(),
+                    hermetic: args.get_flag("hermetic"),
+                    wet: args.get_flag("wet"),
+                    record: args.get_flag("record"),
+                    fixture_store: args.get_one::<String>("fixture_store").cloned(),
+                    eval_step_standing: args.get_flag("eval_step_standing"),
+                    local: args.get_flag("local"),
+                    host: args.get_one::<String>("host").cloned(),
+                },
+            };
+        }
     }
     match <v1_compiler::gunbc_cli_dispatch_generated::Cli as clap::FromArgMatches>::from_arg_matches_mut(
         &mut matches,
@@ -605,58 +671,18 @@ impl v1_compiler::gunbc_cli_dispatch_generated::CliDispatchHost for RetainedCliH
         local: bool,
         host: Option<String>,
     ) -> ! {
-        // Where the run happens is decided first, from what was asked and the process
-        // environment alone (`test_route`): a hermetic //test/claim request runs on a
-        // remote-build serving host through the same operation `gunbc remote test` invokes,
-        // and a remote refusal is the answer -- nothing falls back to this host.
-        // `--dry-run` is handed over here, the way `run_verb` and `stage0_verb` hand it over, so the
-        // route can either honour it (hermetic, local) or refuse it typed. A remote dispatch is itself
-        // a service call, so a mocked request never leaves this host: `test_route` refuses it before
-        // `run_remotely` is reached, which is the point where no ssh, bundle or host walk has
-        // started.
-        match test_route(
-            &operands,
-            local,
+        gunbc_cli_dispatch_host_generated::invoke_bound_target_producer_host_body(
+            self,
+            operands,
+            hermetic,
             wet,
             record,
-            self.dry_run,
-            &fixture_store,
-            &source_roots,
-            &host,
-            &|name| std::env::var(name).ok(),
-        ) {
-            TestRoute::Local => {}
-            TestRoute::Remote => {
-                run_remotely(RemoteVerb::TEST, &operands, host.as_deref().unwrap_or("")).apply()
-            }
-            TestRoute::Refused(why) => Verdict {
-                status: 2,
-                message: Some(format!("gunbc test: REFUSED: {why}")),
-            }
-            .apply(),
-        }
-        // The producer hand-off carries what clap parsed and invents nothing: no corpus root is
-        // added to a request that named none (the route applies the default pair), and no mode
-        // word is spelled for a request that named none (the route's default is hermetic).
-        let outcome = cli_run::target_invocation_host::test_verb_checked(
-            &cli_run::target_invocation_host::TestInvocationOptions {
-                operands,
-                hermetic,
-                wet,
-                record,
-                fixture_store,
-                source_roots,
-                eval_step_standing,
-                dry_run: self.dry_run,
-            },
-        );
-        Verdict {
-            status: v1_compiler::gunbc_invocation_termination::invocation_exit_status(
-                outcome.termination,
-            ) as i32,
-            message: Some(outcome.message),
-        }
-        .apply()
+            fixture_store,
+            source_roots,
+            eval_step_standing,
+            local,
+            host,
+        )
     }
 }
 
@@ -1710,9 +1736,22 @@ fn run_verb(
         status: 0,
         message: None,
     };
+    // A bare name is looked up in the entry's module; a dotted name is used as written.
     let mut failures: Vec<String> = Vec::new();
-    for function in &to_run {
-        let one = run_one_function(&ctx, function, entry_file, &run_args);
+    let designations: Vec<String> =
+        match cli_run::command_function_designations(&ctx, entry_file, &to_run) {
+            Ok(designations) => designations,
+            Err(cause) => {
+                verdict.status = 1;
+                failures.push(format!(
+                    "error: running `{}` in {entry_file}\n  cause: {cause}",
+                    cause.function()
+                ));
+                Vec::new()
+            }
+        };
+    for designation in &designations {
+        let one = run_one_function(&ctx, designation, entry_file, &run_args);
         if one.status != 0 {
             if let Some(m) = &one.message {
                 failures.push(m.clone());

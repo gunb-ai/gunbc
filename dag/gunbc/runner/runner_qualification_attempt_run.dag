@@ -139,7 +139,7 @@ fn qualification_attempt_bound(
   key: extdeps.auth.jws.JwsSigningKeyRef,
   token: gunbc.github_effect_perform.ControllerInstallationToken,
 ) -> std.process.ProcessExit
-  uses net: Network
+  uses net: std.resources.Network
   admit_callers: [std.decl_ref.decl_ref(module_path: "gunbc.runner.runner_qualification_attempt_run", decl_name: "qualification_attempt_held")]
 {
   let host = gunbc.runner.runner_initialization.runner_initialization_host(init: init)
@@ -173,7 +173,7 @@ fn qualification_attempt_bound(
 fn qualification_attempt_keyed(
   host: product.host_identity.HostIdentity, control: gunbc.host.host_control_route.HostControlStanding, attempt: std.types.NonEmptyStr, revision_text: String, wif: Secret, key_path: std.types.NonEmptyStr,
 ) -> std.process.ProcessExit
-  uses net: Network
+  uses net: std.resources.Network
   admit_callers: [std.decl_ref.decl_ref(module_path: "gunbc.runner.runner_qualification_attempt_run", decl_name: "qualification_attempt_wet")]
 {
   match gunbc.github_effect_perform.stage_controller_app_key(wif_access_token: wif, key_path: key_path) {
@@ -201,7 +201,7 @@ fn qualification_attempt_under_hold(
   host: product.host_identity.HostIdentity, control: gunbc.host.host_control_route.HostControlStanding, attempt: std.types.NonEmptyStr, accepted: gunbc.fleet.fleet_revision_acceptance.AcceptedFleetRevision<std.types.NonEmptyStr, std.types.NonEmptyStr>,
   key: extdeps.auth.jws.JwsSigningKeyRef, token: gunbc.github_effect_perform.ControllerInstallationToken,
 ) -> std.process.ProcessExit
-  uses net: Network
+  uses net: std.resources.Network
   admit_callers: [std.decl_ref.decl_ref(module_path: "gunbc.runner.runner_qualification_attempt_run", decl_name: "qualification_attempt_keyed")]
 {
   match gunbc.host.managed_host_unit_hold.qualification_acquire_unit_hold(host: host, run_id: attempt) {
@@ -214,7 +214,7 @@ fn qualification_attempt_held(
   host: product.host_identity.HostIdentity, control: gunbc.host.host_control_route.HostControlStanding, attempt: std.types.NonEmptyStr, accepted: gunbc.fleet.fleet_revision_acceptance.AcceptedFleetRevision<std.types.NonEmptyStr, std.types.NonEmptyStr>,
   hold: gunbc.host.managed_host_unit_hold.UnitHoldProof, key: extdeps.auth.jws.JwsSigningKeyRef, token: gunbc.github_effect_perform.ControllerInstallationToken,
 ) -> std.process.ProcessExit
-  uses net: Network
+  uses net: std.resources.Network
   admit_callers: [std.decl_ref.decl_ref(module_path: "gunbc.runner.runner_qualification_attempt_run", decl_name: "qualification_attempt_under_hold")]
 {
   match extdeps.shell.credentials.env_credential(env_var: qualification_attempt_github_token_env).token {
@@ -246,7 +246,7 @@ fn qualification_attempt_control(host: product.host_identity.HostIdentity) -> gu
 }
 
 fn qualification_attempt_wet() -> std.process.ProcessExit
-  uses net: Network
+  uses net: std.resources.Network
 {
   let host_name = gunbc.actions_run_binding.actions_variable_trimmed(name: gunbc.runner.runner_qualification_floor_job.qualification_attempt_subject_env_name)
   let wif = gunbc.actions_run_binding.actions_variable_trimmed(name: qualification_attempt_wif_env_name)

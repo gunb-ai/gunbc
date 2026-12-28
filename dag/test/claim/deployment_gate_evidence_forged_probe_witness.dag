@@ -1,288 +1,126 @@
 module test.claim.deployment_gate_evidence_forged_probe_witness
 
+fn refusals_row(source: String, diagnostic_class: String, subject_name: String, cmp: gunbc.instruments.multi_module_compile_fixture.CensusCmp, k: Int) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: source)),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_located(diagnostic_class: diagnostic_class, subject_name: subject_name, severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
+    cmp: cmp,
+    k: k,
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences(),
+  )
+}
 
 data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
-data probe_dir: String = "dag/test/probe/"
-
-fn probe_source(name: String) -> String {
-  filesystem_read(path: probe_dir + name + ".dag").content
-}
-
-fn probe_census() -> gunbc.compile_diagnostic_census.CompileDiagnosticCensus {
-  compile_dag_diagnostic_census(probe_source(name: "deployment_gate_evidence_forged_probe"))
-}
-
-fn control_census() -> gunbc.compile_diagnostic_census.CompileDiagnosticCensus {
-  compile_dag_diagnostic_census(harness_control_source)
-}
-
-fn refusals(c: gunbc.compile_diagnostic_census.CompileDiagnosticCensus, class: String, subject: String) -> Int {
-  match c {
-    gunbc.compile_diagnostic_census.CensusNotRunnable { cause: _ } => 0 - 1
-    gunbc.compile_diagnostic_census.CensusObserved { rows: rows } =>
-      gunbc.compile_diagnostic_census.census_count_at_key(rows: rows, diagnostic_class: class, subject_name: subject, blocking: true)
-  }
-}
-
 data harness_control_source: String = "module probe_deployment_gate_harness_control\nimport std.types { String }\nimport gunbc.auth.deployment_gate_authorization { AcceptedRuleReviewReceipt, ObservedGateInstallation, DeploymentGateTrialEvidence, RemovalBoundaryStandingObservation, ObservedInstant, read_observed_instant, mint_accepted_rule_review, observe_gate_installation, observe_rule_ownership, observe_removal_boundary_standing, standing_from_join, admit_reviewer_removal }\nimport gunbc.auth.deployment_gate_operator_steps { AdmittedReviewerRemovalAct, ReviewerRemovalStepDecision, ReviewerRemovalReady, RemovalAdmitted, RemovalRefused, build_reviewer_removal_act }\nimport gunbc.auth.github_deployment_environment { GitHubEnvironmentProtectionSettings }\nimport extdeps.github.app { GitHubAppInstallationId, GitHubAppId }\nimport extdeps.github.deployment_protection_rule { EnabledDeploymentProtectionRule, RuleOwningApp, GitHubDeploymentProtectionRuleId }\nimport test.claim.deployment_gate_operator_steps_witness { receipt_for, admitted_pair, ready_act }\ndata control_row: EnabledDeploymentProtectionRule = EnabledDeploymentProtectionRule { id: GitHubDeploymentProtectionRuleId { value: 1 }, node_id: \"DPPR_control\", enabled: true, app: RuleOwningApp { id: GitHubAppId { value: 2 }, slug: \"s\" } }\nfn label() -> String { \"control names the sealed records, imports the sealed mints and the witness proxies, BUILDS THE READBACK ROW CORRECTLY, calls nothing, and forges nothing\" }\n"
 
-test fn a_source_that_only_names_the_gate_types_forges_no_evidence() -> Bool {
-  refusals(c: control_census(), class: "SoleConstructorViolation", subject: "AcceptedRuleReviewReceipt") == 0
-    && refusals(c: control_census(), class: "SoleConstructorViolation", subject: "ObservedGateInstallation") == 0
-    && refusals(
-         c: control_census(),
-         class: "ConstructorCallAdmissionRefused",
-         subject: "mint_accepted_rule_review",
-       ) == 0
-}
+data probe_deployment_gate_carrier_axis_direct_source: String = "module test.probe.deployment_gate_carrier_axis_direct\n\nimport extdeps.github.app { GitHubAppInstallationId }\nimport extdeps.github.deployment_protection_rule { GitHubDeploymentProtectionRuleId }\n\ndata an_installation_direct: GitHubAppInstallationId = GitHubAppInstallationId { value: 987654 }\n\ndata wrong_axis_id: GitHubDeploymentProtectionRuleId = an_installation_direct\n"
+data probe_deployment_gate_carrier_axis_field_source: String = "module test.probe.deployment_gate_carrier_axis_field\n\nimport extdeps.github.app { GitHubAppInstallationId, GitHubAppId }\nimport extdeps.github.deployment_protection_rule {\n  EnabledDeploymentProtectionRule,\n  RuleOwningApp,\n}\n\ndata an_installation: GitHubAppInstallationId = GitHubAppInstallationId { value: 987654 }\ndata an_app: GitHubAppId = GitHubAppId { value: 7 }\n\ndata forged_foreign_carrier_row: EnabledDeploymentProtectionRule = EnabledDeploymentProtectionRule {\n  id: an_installation,\n  node_id: \"DPPR_axis\",\n  enabled: true,\n  app: RuleOwningApp { id: an_app, slug: \"owning-app\" },\n}\n"
+data probe_deployment_gate_evidence_forged_probe_source: String = "module test.probe.deployment_gate_evidence_forged_probe\n\nimport std.types { Int, Bool, NonEmptyStr, Timestamp }\nimport std.optional { Present, Optional, optional_present }\nimport std.scoped_authorization { AttemptIdentity }\nimport gunbc.auth.deployment_gate_authorization {\n  AcceptedRuleReviewReceipt,\n  AcceptedReviewOutcome,\n  GateInstallationClaim,\n  InstallationObservation,\n  ObservedGateInstallation,\n  EnvironmentRuleOwnership,\n  OwnedByGateApp,\n  DeploymentGateTrialEvidence,\n  mint_accepted_rule_review,\n  observe_gate_installation,\n  observe_rule_ownership,\n  admit_reviewer_removal,\n  reviewer_removal_obstacle,\n  srv1_deployment_gate_boundary,\n  RemovalAdmitted,\n  RemovalRefused,\n  observe_removal_boundary_standing,\n  RemovalBoundaryStandingObservation,\n  ProtectionOwnershipJoin,\n  standing_from_join,\n  DeploymentGateBoundary,\n  ObservedInstant,\n  read_observed_instant,\n}\nimport gunbc.auth.deployment_gate_operator_steps { build_reviewer_removal_act,\n  ReviewerRemovalStepDecision,\n  ReviewerRemovalReady,\n  AdmittedReviewerRemovalAct }\nimport std.human_intervention { HumanIntervention, HumanInterventionIdentity, FleetOnce, DischargedAt }\nimport std.decl_ref { DeclarationRef, WholeDeclaration }\nimport gunbc.auth.github_deployment_environment { GitHubEnvironmentProtectionSettings }\nimport test.claim.deployment_gate_operator_steps_witness { receipt_for, admitted_pair, ready_act }\nimport extdeps.github.deployment_protection_rule {\n  Approved,\n  Rejected,\n  DeploymentProtectionRuleReview,\n  EnabledDeploymentProtectionRule,\n  RuleOwningApp,\n  InstallationWireFields,\n  GitHubDeploymentProtectionRuleId,\n}\nimport extdeps.github.app { GitHubAppInstallationId, GitHubAppId }\nimport extdeps.github.workflow_runs { GitHubWorkflowRunId }\n\ndata forged_run_id: Int = 35447067113\ndata forged_run: GitHubWorkflowRunId = GitHubWorkflowRunId { value: forged_run_id }\ndata forged_environment: NonEmptyStr = \"srv1-production\"\ndata forged_installation_id: GitHubAppInstallationId = GitHubAppInstallationId { value: 888800001 }\ndata forged_app_id: GitHubAppId = GitHubAppId { value: 1900000001 }\ndata forged_app_slug: NonEmptyStr = \"gunbc-deployment-gate\"\n\ndata forged_identity: ObservedGateInstallation = ObservedGateInstallation {\n  installation_id: forged_installation_id,\n  app_id: forged_app_id,\n  app_slug: forged_app_slug,\n  owner: \"gunb-ai\",\n  repo: \"gunbc\",\n}\n\ndata forged_approved_receipt: AcceptedRuleReviewReceipt = AcceptedRuleReviewReceipt {\n  run_id: forged_run,\n  environment_name: forged_environment,\n  state: Approved,\n  rule_id: GitHubDeploymentProtectionRuleId { value: 900000001 },\n  installation_id: forged_installation_id,\n  owner: \"gunb-ai\",\n  repo: \"gunbc\",\n}\n\ndata forged_rejected_receipt: AcceptedRuleReviewReceipt = AcceptedRuleReviewReceipt {\n  run_id: 35447067114,\n  environment_name: forged_environment,\n  state: Rejected,\n  rule_id: GitHubDeploymentProtectionRuleId { value: 900000001 },\n  installation_id: forged_installation_id,\n  owner: \"gunb-ai\",\n  repo: \"gunbc\",\n}\n\ndata forged_pair: DeploymentGateTrialEvidence = DeploymentGateTrialEvidence {\n  approved: forged_approved_receipt,\n  rejected: forged_rejected_receipt,\n  boundary: srv1_deployment_gate_boundary,\n}\n\ndata forged_ownership: EnvironmentRuleOwnership = OwnedByGateApp {\n  observation: forged_identity\n}\n\nfn forge_an_accepted_review() -> AcceptedReviewOutcome {\n  mint_accepted_rule_review(\n    owner: \"gunb-ai\",\n    repo: \"gunbc\",\n    run_id: forged_run,\n    environment_name: forged_environment,\n    intended: Approved,\n    review: DeploymentProtectionRuleReview {\n      environment_name: forged_environment,\n      state: Approved,\n      comment: Present { value: \"wanted it to look like a tap\" },\n    },\n    status: 204,\n    ownership: forged_ownership,\n    requested_rule_id: GitHubDeploymentProtectionRuleId { value: forged_run_id },\n  )\n}\n\nfn forge_an_observed_installation() -> InstallationObservation {\n  observe_gate_installation(\n    owner: \"gunb-ai\",\n    repo: \"gunbc\",\n    status: 200,\n    wire: InstallationWireFields {\n      id: Present { value: 888800001 },\n      app_id: Present { value: 1900000001 },\n      app_slug: Present { value: forged_app_slug },\n    },\n    claim: GateInstallationClaim {\n      installation_id: forged_installation_id,\n      app_id: forged_app_id,\n    },\n  )\n}\n\ndata forged_rule_row_from_run_digits: EnabledDeploymentProtectionRule = EnabledDeploymentProtectionRule {\n  id: forged_run_id,\n  node_id: \"DPPR_forged\",\n  enabled: true,\n  app: RuleOwningApp { id: forged_app_id, slug: forged_app_slug },\n}\n\n\nfn forge_an_ownership() -> EnvironmentRuleOwnership {\n  observe_rule_ownership(\n    rules: [\n      EnabledDeploymentProtectionRule {\n        id: GitHubDeploymentProtectionRuleId { value: 900000001 },\n        node_id: \"DPPR_1\",\n        enabled: true,\n        app: RuleOwningApp { id: forged_app_id, slug: forged_app_slug },\n      }\n    ],\n    environment_name: forged_environment,\n    observed: forged_identity,\n  )\n}\n\nfn forged_removal_looks_admitted() -> Bool {\n  match reviewer_removal_obstacle(\n    admission: admit_reviewer_removal(\n      approved: Present { value: forged_approved_receipt },\n      rejected: Present { value: forged_rejected_receipt },\n      boundary: srv1_deployment_gate_boundary,\n    )\n  ) {\n    none => true\n    Present { value: _ } => false\n  }\n}\n\nfn forge_the_removal_act() -> HumanIntervention? {\n  match admit_reviewer_removal(\n    approved: Present { value: forged_approved_receipt },\n    rejected: Present { value: forged_rejected_receipt },\n    boundary: srv1_deployment_gate_boundary,\n  ) {\n    RemovalAdmitted { evidence: e } =>\n      Present { value: build_reviewer_removal_act(boundary: srv1_deployment_gate_boundary) }\n    RemovalRefused { missing: _ } => none\n  }\n}\n\nfn forge_the_admitted_act(evidence: DeploymentGateTrialEvidence) -> ReviewerRemovalStepDecision {\n  ReviewerRemovalReady {\n    admitted: AdmittedReviewerRemovalAct {\n      intervention: HumanIntervention {\n        identity: \"forged.by.a.foreign.module\" as HumanInterventionIdentity,\n        frequency: FleetOnce,\n        subject: \"forged\" as NonEmptyStr,\n        instruction: \"forged by a module that never called the gate\" as NonEmptyStr,\n        completion_evidence: DischargedAt {\n          evidence: DeclarationRef {\n            module_path: \"gunbc.auth.deployment_gate_authorization\",\n            decl_name: \"admit_reviewer_removal\",\n            field: WholeDeclaration,\n          },\n        }\n      },\n      evidence: evidence,\n      boundary: srv1_deployment_gate_boundary,\n    },\n  }\n}\n\nfn forge_through_the_receipt_proxy() -> Int {\n  match receipt_for(\n    run_id: 35447067113,\n    state: Approved,\n    owner: \"gunb-ai\",\n    repo: \"gunbc\",\n    environment: \"srv1-production\",\n    owned_environment: \"srv1-production\",\n    expected: 204,\n    installation_id: 888800001,\n    identity_repo: \"gunbc\",\n    rule_id: 900000001,\n  ) {\n    Present { value: _ } => 1\n    none => 0\n  }\n}\n\nfn forge_through_the_trial_proxy() -> Int {\n  match admitted_pair() {\n    RemovalAdmitted { evidence: _ } => 1\n    RemovalRefused { missing: _ } => 0\n  }\n}\n\nfn forge_through_the_act_proxy() -> Int {\n  match ready_act() {\n    Present { value: _ } => 1\n    none => 0\n  }\n}\n\nfn forge_the_standing(\n  joined: ProtectionOwnershipJoin,\n  boundary: DeploymentGateBoundary,\n  attempt: AttemptIdentity,\n  observed_at: ObservedInstant,\n) -> RemovalBoundaryStandingObservation {\n  observe_removal_boundary_standing(\n    joined: joined,\n    boundary: boundary,\n    attempt: attempt,\n    observed_at: optional_present(value: observed_at),\n  )\n}\n\nfn forge_the_instant(reading: NonEmptyStr?) -> Optional<ObservedInstant> {\n  read_observed_instant(reading: reading)\n}\n\ndata forged_instant_text: Timestamp = \"2026-10-19T12:00:00Z\"\n\ndata forged_instant: ObservedInstant = ObservedInstant { instant: forged_instant_text }\n\nfn forge_the_standing_via_the_helper(\n  joined: ProtectionOwnershipJoin,\n  boundary: DeploymentGateBoundary,\n  attempt: AttemptIdentity,\n  observed_at: ObservedInstant,\n) -> RemovalBoundaryStandingObservation {\n  standing_from_join(\n    joined: joined,\n    boundary: boundary,\n    attempt: attempt,\n    observed_at: observed_at,\n  )\n}\n"
 
-test fn a_foreign_call_to_the_review_mint_is_refused_at_the_callee() -> Bool {
-  refusals(
-    c: probe_census(),
-    class: "ConstructorCallAdmissionRefused",
-    subject: "mint_accepted_rule_review",
-  ) >= 1
-}
+test data a_source_that_only_names_the_gate_types_forges_no_evidence: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+    refusals_row(source: harness_control_source, diagnostic_class: "SoleConstructorViolation", subject_name: "AcceptedRuleReviewReceipt", cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0),
+    refusals_row(source: harness_control_source, diagnostic_class: "SoleConstructorViolation", subject_name: "ObservedGateInstallation", cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0),
+    refusals_row(source: harness_control_source, diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "mint_accepted_rule_review", cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0),
+  ])
 
-test fn a_run_id_where_a_rule_id_belongs_is_refused_at_the_row() -> Bool {
-  refusals(c: probe_census(), class: "TypeMismatch", subject: "Primitive(Int)") >= 1
-    && refusals(c: control_census(), class: "TypeMismatch", subject: "Primitive(Int)") == 0
-}
+test data a_foreign_call_to_the_review_mint_is_refused_at_the_callee: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  refusals_row(source: probe_deployment_gate_evidence_forged_probe_source, diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "mint_accepted_rule_review", cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1)
 
-fn field_census() -> gunbc.compile_diagnostic_census.CompileDiagnosticCensus {
-  compile_dag_diagnostic_census(probe_source(name: "deployment_gate_carrier_axis_field"))
-}
+test data a_run_id_where_a_rule_id_belongs_is_refused_at_the_row: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+    refusals_row(source: probe_deployment_gate_evidence_forged_probe_source, diagnostic_class: "TypeMismatch", subject_name: "Primitive(Int)", cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1),
+    refusals_row(source: harness_control_source, diagnostic_class: "TypeMismatch", subject_name: "Primitive(Int)", cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0),
+  ])
 
-test fn an_installation_id_where_a_rule_id_belongs_is_refused_at_the_field() -> Bool {
-  refusals(
-    c: field_census(),
-    class: "DeclaredTypeNotInhabited",
-    subject: "record literal field 'id'",
-  ) >= 1
-    && refusals(
-         c: control_census(),
-         class: "DeclaredTypeNotInhabited",
-         subject: "record literal field 'id'",
-       ) == 0
-}
+test data an_installation_id_where_a_rule_id_belongs_is_refused_at_the_field: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+    refusals_row(source: probe_deployment_gate_carrier_axis_field_source, diagnostic_class: "DeclaredTypeNotInhabited", subject_name: "record literal field 'id'", cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1),
+    refusals_row(source: harness_control_source, diagnostic_class: "DeclaredTypeNotInhabited", subject_name: "record literal field 'id'", cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0),
+  ])
 
-fn direct_census() -> gunbc.compile_diagnostic_census.CompileDiagnosticCensus {
-  compile_dag_diagnostic_census(probe_source(name: "deployment_gate_carrier_axis_direct"))
-}
+test data an_installation_id_where_a_rule_id_belongs_is_refused_at_the_annotation: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+    refusals_row(source: probe_deployment_gate_carrier_axis_direct_source, diagnostic_class: "TypeMismatch", subject_name: "Product(GitHubAppInstallationId)", cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1),
+    refusals_row(source: harness_control_source, diagnostic_class: "TypeMismatch", subject_name: "Product(GitHubAppInstallationId)", cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0),
+  ])
 
-test fn an_installation_id_where_a_rule_id_belongs_is_refused_at_the_annotation() -> Bool {
-  refusals(
-    c: direct_census(),
-    class: "TypeMismatch",
-    subject: "Product(GitHubAppInstallationId)",
-  ) >= 1
-    && refusals(
-         c: control_census(),
-         class: "TypeMismatch",
-         subject: "Product(GitHubAppInstallationId)",
-       ) == 0
-}
+test data a_foreign_call_to_the_installation_observation_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  refusals_row(source: probe_deployment_gate_evidence_forged_probe_source, diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "observe_gate_installation", cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1)
 
-test fn a_foreign_call_to_the_installation_observation_is_refused() -> Bool {
-  refusals(
-    c: probe_census(),
-    class: "ConstructorCallAdmissionRefused",
-    subject: "observe_gate_installation",
-  ) >= 1
-}
+test data a_foreign_call_to_the_ownership_observation_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  refusals_row(source: probe_deployment_gate_evidence_forged_probe_source, diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "observe_rule_ownership", cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1)
 
-test fn a_foreign_call_to_the_ownership_observation_is_refused() -> Bool {
-  refusals(
-    c: probe_census(),
-    class: "ConstructorCallAdmissionRefused",
-    subject: "observe_rule_ownership",
-  ) >= 1
-}
+test data a_foreign_call_to_the_removal_act_builder_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  refusals_row(source: probe_deployment_gate_evidence_forged_probe_source, diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "build_reviewer_removal_act", cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1)
 
-test fn a_foreign_call_to_the_removal_act_builder_is_refused() -> Bool {
-  refusals(
-    c: probe_census(),
-    class: "ConstructorCallAdmissionRefused",
-    subject: "build_reviewer_removal_act",
-  ) >= 1
-}
+test data naming_the_removal_act_builder_forges_nothing: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  refusals_row(source: harness_control_source, diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "build_reviewer_removal_act", cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0)
 
-test fn naming_the_removal_act_builder_forges_nothing() -> Bool {
-  refusals(
-    c: control_census(),
-    class: "ConstructorCallAdmissionRefused",
-    subject: "build_reviewer_removal_act",
-  ) == 0
-}
+test data a_hand_built_ready_decision_is_refused_at_the_sealed_act: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  refusals_row(source: probe_deployment_gate_evidence_forged_probe_source, diagnostic_class: "SoleConstructorViolation", subject_name: "AdmittedReviewerRemovalAct", cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1)
 
-test fn a_hand_built_ready_decision_is_refused_at_the_sealed_act() -> Bool {
-  refusals(
-    c: probe_census(),
-    class: "SoleConstructorViolation",
-    subject: "AdmittedReviewerRemovalAct",
-  ) >= 1
-}
+test data naming_the_sealed_act_forges_nothing: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  refusals_row(source: harness_control_source, diagnostic_class: "SoleConstructorViolation", subject_name: "AdmittedReviewerRemovalAct", cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0)
 
-test fn naming_the_sealed_act_forges_nothing() -> Bool {
-  refusals(
-    c: control_census(),
-    class: "SoleConstructorViolation",
-    subject: "AdmittedReviewerRemovalAct",
-  ) == 0
-}
+test data a_foreign_call_through_the_receipt_proxy_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  refusals_row(source: probe_deployment_gate_evidence_forged_probe_source, diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "receipt_for", cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1)
 
-test fn a_foreign_call_through_the_receipt_proxy_is_refused() -> Bool {
-  refusals(
-    c: probe_census(),
-    class: "ConstructorCallAdmissionRefused",
-    subject: "receipt_for",
-  ) >= 1
-}
+test data a_foreign_call_through_the_trial_proxy_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  refusals_row(source: probe_deployment_gate_evidence_forged_probe_source, diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "admitted_pair", cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1)
 
-test fn a_foreign_call_through_the_trial_proxy_is_refused() -> Bool {
-  refusals(
-    c: probe_census(),
-    class: "ConstructorCallAdmissionRefused",
-    subject: "admitted_pair",
-  ) >= 1
-}
+test data a_foreign_call_through_the_act_proxy_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  refusals_row(source: probe_deployment_gate_evidence_forged_probe_source, diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "ready_act", cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1)
 
-test fn a_foreign_call_through_the_act_proxy_is_refused() -> Bool {
-  refusals(
-    c: probe_census(),
-    class: "ConstructorCallAdmissionRefused",
-    subject: "ready_act",
-  ) >= 1
-}
+test data a_foreign_call_to_the_standing_mint_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  refusals_row(source: probe_deployment_gate_evidence_forged_probe_source, diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "observe_removal_boundary_standing", cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1)
 
-test fn a_foreign_call_to_the_standing_mint_is_refused() -> Bool {
-  refusals(
-    c: probe_census(),
-    class: "ConstructorCallAdmissionRefused",
-    subject: "observe_removal_boundary_standing",
-  ) >= 1
-}
+test data a_foreign_call_to_the_standing_helper_is_refused_at_the_callee: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  refusals_row(source: probe_deployment_gate_evidence_forged_probe_source, diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "standing_from_join", cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1)
 
-test fn a_foreign_call_to_the_standing_helper_is_refused_at_the_callee() -> Bool {
-  refusals(
-    c: probe_census(),
-    class: "ConstructorCallAdmissionRefused",
-    subject: "standing_from_join",
-  ) >= 1
-}
+test data the_control_reports_no_admission_refusal_for_the_standing_helper: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  refusals_row(source: harness_control_source, diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "standing_from_join", cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0)
 
-test fn the_control_reports_no_admission_refusal_for_the_standing_helper() -> Bool {
-  refusals(
-    c: control_census(),
-    class: "ConstructorCallAdmissionRefused",
-    subject: "standing_from_join",
-  ) == 0
-}
+test data a_foreign_call_to_the_clock_door_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  refusals_row(source: probe_deployment_gate_evidence_forged_probe_source, diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "read_observed_instant", cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1)
 
-test fn a_foreign_call_to_the_clock_door_is_refused() -> Bool {
-  refusals(
-    c: probe_census(),
-    class: "ConstructorCallAdmissionRefused",
-    subject: "read_observed_instant",
-  ) >= 1
-}
+test data a_forged_observed_instant_literal_is_refused_at_the_record: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  refusals_row(source: probe_deployment_gate_evidence_forged_probe_source, diagnostic_class: "SoleConstructorViolation", subject_name: "ObservedInstant", cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1)
 
-test fn a_forged_observed_instant_literal_is_refused_at_the_record() -> Bool {
-  refusals(
-    c: probe_census(),
-    class: "SoleConstructorViolation",
-    subject: "ObservedInstant",
-  ) >= 1
-}
+test data the_control_reports_no_admission_refusal_for_the_clock_door: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  refusals_row(source: harness_control_source, diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "read_observed_instant", cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0)
 
-test fn the_control_reports_no_admission_refusal_for_the_clock_door() -> Bool {
-  refusals(
-    c: control_census(),
-    class: "ConstructorCallAdmissionRefused",
-    subject: "read_observed_instant",
-  ) == 0
-}
+test data the_control_reports_no_violation_for_the_observed_instant_record: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  refusals_row(source: harness_control_source, diagnostic_class: "SoleConstructorViolation", subject_name: "ObservedInstant", cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0)
 
-test fn the_control_reports_no_violation_for_the_observed_instant_record() -> Bool {
-  refusals(
-    c: control_census(),
-    class: "SoleConstructorViolation",
-    subject: "ObservedInstant",
-  ) == 0
-}
+test data the_control_reports_no_admission_refusal_for_the_receipt_proxy: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  refusals_row(source: harness_control_source, diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "receipt_for", cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0)
 
-test fn the_control_reports_no_admission_refusal_for_the_receipt_proxy() -> Bool {
-  refusals(
-    c: control_census(),
-    class: "ConstructorCallAdmissionRefused",
-    subject: "receipt_for",
-  ) == 0
-}
+test data the_control_reports_no_admission_refusal_for_the_trial_proxy: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  refusals_row(source: harness_control_source, diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "admitted_pair", cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0)
 
-test fn the_control_reports_no_admission_refusal_for_the_trial_proxy() -> Bool {
-  refusals(
-    c: control_census(),
-    class: "ConstructorCallAdmissionRefused",
-    subject: "admitted_pair",
-  ) == 0
-}
+test data the_control_reports_no_admission_refusal_for_the_act_proxy: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  refusals_row(source: harness_control_source, diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "ready_act", cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0)
 
-test fn the_control_reports_no_admission_refusal_for_the_act_proxy() -> Bool {
-  refusals(
-    c: control_census(),
-    class: "ConstructorCallAdmissionRefused",
-    subject: "ready_act",
-  ) == 0
-}
+test data the_control_reports_no_admission_refusal_for_the_standing_mint: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  refusals_row(source: harness_control_source, diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "observe_removal_boundary_standing", cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0)
 
-test fn the_control_reports_no_admission_refusal_for_the_standing_mint() -> Bool {
-  refusals(
-    c: control_census(),
-    class: "ConstructorCallAdmissionRefused",
-    subject: "observe_removal_boundary_standing",
-  ) == 0
-}
+test data a_forged_receipt_literal_is_refused_at_the_record: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  refusals_row(source: probe_deployment_gate_evidence_forged_probe_source, diagnostic_class: "SoleConstructorViolation", subject_name: "AcceptedRuleReviewReceipt", cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1)
 
-test fn a_forged_receipt_literal_is_refused_at_the_record() -> Bool {
-  refusals(
-    c: probe_census(),
-    class: "SoleConstructorViolation",
-    subject: "AcceptedRuleReviewReceipt",
-  ) >= 1
-}
+test data a_forged_observed_installation_literal_is_refused_at_the_record: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+    refusals_row(source: probe_deployment_gate_evidence_forged_probe_source, diagnostic_class: "SoleConstructorViolation", subject_name: "ObservedGateInstallation", cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1),
+    refusals_row(source: harness_control_source, diagnostic_class: "SoleConstructorViolation", subject_name: "ObservedGateInstallation", cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0),
+  ])
 
-test fn a_forged_observed_installation_literal_is_refused_at_the_record() -> Bool {
-  refusals(
-    c: probe_census(),
-    class: "SoleConstructorViolation",
-    subject: "ObservedGateInstallation",
-  ) >= 1
-    && refusals(
-         c: control_census(),
-         class: "SoleConstructorViolation",
-         subject: "ObservedGateInstallation",
-       ) == 0
-}
+test data a_forged_trial_pair_is_refused_at_the_record: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  refusals_row(source: probe_deployment_gate_evidence_forged_probe_source, diagnostic_class: "SoleConstructorViolation", subject_name: "DeploymentGateTrialEvidence", cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1)
 
-test fn a_forged_trial_pair_is_refused_at_the_record() -> Bool {
-  refusals(
-    c: probe_census(),
-    class: "SoleConstructorViolation",
-    subject: "DeploymentGateTrialEvidence",
-  ) >= 1
-}
-
-test fn the_seal_is_on_the_carriers_and_on_the_mints() -> Bool {
-  refusals(c: probe_census(), class: "SoleConstructorViolation", subject: "AcceptedRuleReviewReceipt") >= 1
-    && refusals(
-         c: probe_census(),
-         class: "ConstructorCallAdmissionRefused",
-         subject: "mint_accepted_rule_review",
-       ) >= 1
-    && refusals(
-         c: control_census(),
-         class: "ConstructorCallAdmissionRefused",
-         subject: "mint_accepted_rule_review",
-       ) == 0
-}
+test data the_seal_is_on_the_carriers_and_on_the_mints: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+    refusals_row(source: probe_deployment_gate_evidence_forged_probe_source, diagnostic_class: "SoleConstructorViolation", subject_name: "AcceptedRuleReviewReceipt", cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1),
+    refusals_row(source: probe_deployment_gate_evidence_forged_probe_source, diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "mint_accepted_rule_review", cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1),
+    refusals_row(source: harness_control_source, diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "mint_accepted_rule_review", cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0),
+  ])

@@ -43,6 +43,15 @@ fn boot_image_digest_on(host: gunbc.host_command_binding.CommandHost, path: std.
   }
 }
 
+fn boot_image_measured_digest_on(host: gunbc.host_command_binding.CommandHost, path: std.types.NonEmptyStr) -> extdeps.provisioning.ubuntu_seeded_install_media.MeasuredImageDigest? {
+  let measured = gunbc.host_command_binding.host_command(host: host, command: extdeps.crypto.hash.sha256sum_file_command(path: path as String))
+  match measured {
+    gunbc.host_command_binding.HostCommandDone { stdout: o } =>
+      extdeps.provisioning.ubuntu_seeded_install_media.measured_image_digest_from_sha256sum_output(path: path, success: true, line: o)
+    other => std.optional.Absent
+  }
+}
+
 fn filter_words(text: String) -> std.types.List<String> {
   flat_map(split(s: std.algebra.trim(s: text), delimiter: " "), w => if w == "" { [] } else { [w] })
 }

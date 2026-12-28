@@ -1,0 +1,97 @@
+module test.claim.qualified_projection_text_field_witness
+
+data qptf_text_source: String = "module qptf.text\ntype Instant = String\ntype Token nominal_opaque = String\nfn text_filled(value: String) -> Bool \{\n  value != \"\"\n\}\ntype Filled = String where text_filled\n"
+
+data qptf_types_source: String = "module qptf.types\ntype Stamped \{\n  at: qptf.text.Filled\n\}\ntype Standing = Settled | Late \{ at: qptf.text.Instant \}\n"
+
+data qptf_qualified_reader_source: String = "module qptf.qualified_reader\n\nfn stamped_line(r: qptf.types.Stamped, which: String) -> String \{\n  which + \" stamped \" + r.at\n\}\n\nfn standing_line(s: qptf.types.Standing, which: String) -> String \{\n  match s \{\n    qptf.types.Settled => which\n    qptf.types.Late \{ at: a \} => which + \" late at \" + a\n  \}\n\}\n"
+
+data qptf_imported_reader_source: String = "module qptf.imported_reader\nimport qptf.types \{ Stamped, Standing, Settled, Late \}\n\nfn stamped_line(r: Stamped, which: String) -> String \{\n  which + \" stamped \" + r.at\n\}\n\nfn standing_line(s: Standing, which: String) -> String \{\n  match s \{\n    Settled => which\n    Late \{ at: a \} => which + \" late at \" + a\n  \}\n\}\n"
+
+data qptf_sealed_source: String = "module qptf.sealed\nimport qptf.text \{ Token, Instant \}\ntype Sealed \{\n  tok: Token\n\}\ntype Plain \{\n  at: Instant\n\}\n"
+
+data qptf_nominal_qualified_reader_source: String = "module qptf.nominal_qualified_reader\n\nfn reader_filled(value: String) -> Bool \{\n  value != \"\"\n\}\n\ntype ReaderFilled = String where reader_filled\n\nfn filled_reach(s: ReaderFilled) -> Int \{\n  1\n\}\n\nfn token_reach(r: qptf.sealed.Sealed) -> Int \{\n  filled_reach(s: r.tok)\n\}\n"
+
+data qptf_nominal_imported_reader_source: String = "module qptf.nominal_imported_reader\nimport qptf.sealed \{ Sealed \}\n\nfn reader_filled(value: String) -> Bool \{\n  value != \"\"\n\}\n\ntype ReaderFilled = String where reader_filled\n\nfn filled_reach(s: ReaderFilled) -> Int \{\n  1\n\}\n\nfn token_reach(r: Sealed) -> Int \{\n  filled_reach(s: r.tok)\n\}\n"
+
+data qptf_alias_qualified_reader_source: String = "module qptf.alias_qualified_reader\n\nfn reader_filled(value: String) -> Bool \{\n  value != \"\"\n\}\n\ntype ReaderFilled = String where reader_filled\n\nfn filled_reach(s: ReaderFilled) -> Int \{\n  1\n\}\n\nfn instant_reach(r: qptf.sealed.Plain) -> Int \{\n  filled_reach(s: r.at)\n\}\n"
+
+fn qptf_sealed_fixture(reader_path: String, reader_source: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
+    modules: [
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "qptf/text.dag", content: qptf_text_source),
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "qptf/sealed.dag", content: qptf_sealed_source),
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: reader_path, content: reader_source)
+    ],
+    entry: reader_path
+  )
+}
+
+fn qptf_inhabitance_class_count(fixture: gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest, diagnostic_class: String, k: Int) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: fixture,
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_classes([diagnostic_class], gunbc.instruments.multi_module_compile_fixture.severity_either()),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
+    k: k,
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()
+  )
+}
+
+fn qptf_fixture(reader_path: String, reader_source: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
+    modules: [
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "qptf/text.dag", content: qptf_text_source),
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "qptf/types.dag", content: qptf_types_source),
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: reader_path, content: reader_source)
+    ],
+    entry: reader_path
+  )
+}
+
+test fn a_qualified_record_field_of_text_refinement_type_concatenates_by_borrow() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    qptf_fixture(reader_path: "qptf/qualified_reader.dag", reader_source: qptf_qualified_reader_source),
+    "src/qptf_qualified_reader.rs",
+    ["+ &r.at.clone())"],
+    ["+ r.at.clone())"]
+  )
+}
+
+test fn a_qualified_variant_field_of_text_alias_type_concatenates_by_borrow() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    qptf_fixture(reader_path: "qptf/qualified_reader.dag", reader_source: qptf_qualified_reader_source),
+    "src/qptf_qualified_reader.rs",
+    ["+ &a.clone())"],
+    ["+ a.clone())"]
+  )
+}
+
+test fn the_imported_spelling_of_the_same_fields_concatenates_by_borrow() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    qptf_fixture(reader_path: "qptf/imported_reader.dag", reader_source: qptf_imported_reader_source),
+    "src/qptf_imported_reader.rs",
+    ["+ &r.at.clone())", "+ &a.clone())"],
+    ["+ r.at.clone())", "+ a.clone())"]
+  )
+}
+
+test fn a_qualified_field_of_nominal_opaque_alias_keeps_its_nominal_identity() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.rows_all([
+    qptf_inhabitance_class_count(fixture: qptf_sealed_fixture(reader_path: "qptf/nominal_qualified_reader.dag", reader_source: qptf_nominal_qualified_reader_source), diagnostic_class: "DeclaredTypeInhabitanceUndecided", k: 0),
+    qptf_inhabitance_class_count(fixture: qptf_sealed_fixture(reader_path: "qptf/nominal_qualified_reader.dag", reader_source: qptf_nominal_qualified_reader_source), diagnostic_class: "DeclaredTypeInhabitanceUnmodeled", k: 1)
+  ])
+}
+
+test fn the_imported_spelling_of_the_nominal_opaque_field_is_judged_the_same() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.rows_all([
+    qptf_inhabitance_class_count(fixture: qptf_sealed_fixture(reader_path: "qptf/nominal_imported_reader.dag", reader_source: qptf_nominal_imported_reader_source), diagnostic_class: "DeclaredTypeInhabitanceUndecided", k: 0),
+    qptf_inhabitance_class_count(fixture: qptf_sealed_fixture(reader_path: "qptf/nominal_imported_reader.dag", reader_source: qptf_nominal_imported_reader_source), diagnostic_class: "DeclaredTypeInhabitanceUnmodeled", k: 1)
+  ])
+}
+
+test fn a_qualified_field_of_transparent_alias_reaches_the_refinement_judgment() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.rows_all([
+    qptf_inhabitance_class_count(fixture: qptf_sealed_fixture(reader_path: "qptf/alias_qualified_reader.dag", reader_source: qptf_alias_qualified_reader_source), diagnostic_class: "DeclaredTypeInhabitanceUndecided", k: 1),
+    qptf_inhabitance_class_count(fixture: qptf_sealed_fixture(reader_path: "qptf/alias_qualified_reader.dag", reader_source: qptf_alias_qualified_reader_source), diagnostic_class: "DeclaredTypeInhabitanceUnmodeled", k: 0)
+  ])
+}
