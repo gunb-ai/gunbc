@@ -45,7 +45,7 @@ fn workload_identity_token_resolution(present: Bool, raw: String) -> AccessToken
 
 fn gcloud_access_ensure_refusal_reason(stderr: String) -> std.types.NonEmptyStr {
   if string_length(s: stderr) > 0 {
-    stderr as std.types.NonEmptyStr
+    "gcloud printed no access token; its message is not shown" as std.types.NonEmptyStr
   } else {
     "gcloud auth print-access-token failed without observable authentication deficit" as std.types.NonEmptyStr
   }
@@ -134,7 +134,7 @@ fn classify_supplied_token(read: extdeps.filesystem.filesystem_io.FilesystemRead
   match read {
     extdeps.filesystem.filesystem_io.FilesystemReadRefused { error } =>
       SuppliedTokenUnavailable {
-        cause: join(["the access token file could not be read: ", error], "") as std.types.NonEmptyStr,
+        cause: "the access token file could not be read" as std.types.NonEmptyStr,
       }
     extdeps.filesystem.filesystem_io.FilesystemReadSucceeded { content } => {
       let token = std.algebra.trim(s: content)

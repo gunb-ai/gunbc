@@ -640,3 +640,81 @@ test fn a_run_whose_lock_answer_was_unreadable_is_not_told_it_never_held_the_uni
     _ => true
   }
 }
+
+data unadmitted_host: product.host_identity.HostIdentity = "host-exi-unadmitted-77" as product.host_identity.HostIdentity
+
+data ci_run_id: std.types.NonEmptyStr = "network-install-exi-0001"
+
+data ci_decided_at: std.types.EpochMs = 1790003000000
+
+data ci_password_path: String = "/run/credentials/gunbc-network-install/host-exi-unadmitted-77.bmc-password"
+
+test fn a_refused_hold_release_after_a_completed_install_exits_failure() -> Bool {
+  let run_release = verdict_through_ports(
+    ports: release_refusing_ports(reason: store_refusal_reason),
+    carrying: gunbc.host.network_install.RunHoldAcquired { fence: acquired_fence }
+  )
+  let refusal = gunbc.host.network_install_ci.network_install_ci_release_refusal(run_release: run_release)
+  gunbc.host.network_install_ci.network_install_ci_release_decision(run_release: run_release) == false
+    && gunbc.host.network_install_ci.network_install_ci_release_verdict_label(run_release: run_release)
+      == "hold-release-refused (the next dispatch will refuse on this hold)"
+    && std.algebra.string_contains(s: refusal, pattern: "hold release refused: ")
+    && std.algebra.string_contains(s: refusal, pattern: store_refusal_reason as String)
+    && std.algebra.string_contains(s: refusal, pattern: "the install completed")
+}
+
+test fn a_released_hold_after_a_completed_install_exits_success() -> Bool {
+  let run_release = verdict_through_ports(
+    ports: release_releasing_ports(),
+    carrying: gunbc.host.network_install.RunHoldAcquired { fence: acquired_fence }
+  )
+  gunbc.host.network_install_ci.network_install_ci_release_decision(run_release: run_release) == true
+    && gunbc.host.network_install_ci.network_install_ci_release_verdict_label(run_release: run_release) == "hold-released"
+    && gunbc.host.network_install_ci.network_install_ci_release_refusal(run_release: run_release) == ""
+}
+
+test fn a_run_that_never_held_the_unit_exits_failure_with_no_refusal() -> Bool {
+  let run_release = verdict_through_ports(
+    ports: release_refusing_ports(reason: store_refusal_reason),
+    carrying: gunbc.host.network_install.RunHoldNeverHeld
+  )
+  gunbc.host.network_install_ci.network_install_ci_release_decision(run_release: run_release) == false
+    && gunbc.host.network_install_ci.network_install_ci_release_verdict_label(run_release: run_release)
+      == "hold-not-held (the run never held the unit; nothing was released)"
+    && gunbc.host.network_install_ci.network_install_ci_release_refusal(run_release: run_release) == ""
+}
+
+test fn a_run_the_edge_never_admitted_is_refused_by_the_edges_answer() -> Bool {
+  match gunbc.host.network_install.network_install_edge_request_refusal_text(
+    answer: gunbc.host.network_install.network_install_edge_request_answer(host: unadmitted_host)
+  ) {
+    std.optional.Absent => false
+    std.optional.Present { value: refusal } => any(
+      xs: gunbc.host.network_install_ci.network_install_ci_missing(
+        host: unadmitted_host,
+        dispatch_id: ci_run_id,
+        decided_at: ci_decided_at,
+        password_file: std.optional.Present { value: ci_password_path },
+        edge_view: std.optional.Present { value: gunbc.host.network_install_ci.CiEdgeReady }
+      ),
+      where: item =>
+        (item.input as String) == "install-client NIC row"
+          && std.algebra.string_contains(s: item.cause as String, pattern: "network_install_edge_request_answer withheld it: ")
+          && std.algebra.string_contains(s: item.cause as String, pattern: refusal as String)
+    )
+  }
+}
+
+test fn the_edge_answer_for_a_refused_run_is_not_blamed_on_a_moved_ledger() -> Bool {
+  match gunbc.host.network_install_ci.network_install_ci_client_refused(host: unadmitted_host) {
+    gunbc.host.network_install_ci.NetworkInstallCiIncomplete { missing: missing } =>
+      let causes = std.algebra.non_empty_to_list(xs: missing)
+      any(xs: causes, where: item =>
+        std.algebra.string_contains(s: item.cause as String, pattern: "network_install_edge_request_answer withheld it: "))
+        && !any(
+          xs: causes,
+          where: item => std.algebra.string_contains(s: item.cause as String, pattern: "the ledger moved")
+        )
+    _ => false
+  }
+}

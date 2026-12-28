@@ -538,7 +538,7 @@ type NetworkInstallClientRow {
 data network_install_client_bindings: std.types.List<NetworkInstallClientRow> = [
   NetworkInstallClientRow {
     host: gunbc.fleet.fleet_host_identity.operator_host_021171,
-    mac: gunbc.machine_intake.srv15_host_nic_observation.srv15_host_nic_mac,
+    mac: gunbc.machine_intake.srv15_host_nic_observation.srv15_lan1_nic_mac,
     architecture: extdeps.toolchain.types.Aarch64,
   },
 ]
@@ -555,22 +555,77 @@ fn network_install_client_for(host: product.host_identity.HostIdentity) -> std.o
   }
 }
 
-fn network_install_request_for(host: product.host_identity.HostIdentity) -> std.optional.Optional<gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeInstallRequest> {
-  match network_install_client_for(host: host) {
-    std.optional.Absent => std.optional.Absent
+type NetworkInstallEdgeRequestAnswer
+  = EdgeRequestAdmitted { row: NetworkInstallClientRow, request: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeInstallRequest }
+  | EdgeRequestClientRowAbsent { host: product.host_identity.HostIdentity }
+  | EdgeRequestClientRowsAmbiguous { host: product.host_identity.HostIdentity, rows: Int }
+  | EdgeRequestClientMacUnreadable { host: product.host_identity.HostIdentity, mac: std.types.NonEmptyStr, error: String }
+
+fn network_install_edge_request_answer(host: product.host_identity.HostIdentity) -> NetworkInstallEdgeRequestAnswer {
+  match std.list.first_where(xs: network_install_client_bindings, keep: row => row.host == host) {
+    std.optional.Absent => EdgeRequestClientRowAbsent { host: host }
     std.optional.Present { value: row } =>
-      let client = extdeps.network.mac.parse_mac_address(text: row.mac as String)
-      match client {
-        extdeps.network.mac.MacParsed { address: _ } => std.optional.Present {
-          value: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeInstallRequest {
-            client: client,
-            target_disk: gunbc.fleet.machine_target_disk_observations.target_disk_reading_for(host: host),
-            disk_admission_window: gunbc.fleet.machine_target_disk_observations.site_pxe_edge_disk_identity_admission_window,
-            architecture: row.architecture,
+      let same = count(filter(network_install_client_bindings, other => other.host == host))
+      if same != 1 {
+        EdgeRequestClientRowsAmbiguous { host: host, rows: same }
+      } else {
+        match extdeps.network.mac.parse_mac_address(text: row.mac as String) {
+          extdeps.network.mac.MacParsed { address: _ } => EdgeRequestAdmitted {
+            row: row,
+            request: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeInstallRequest {
+              client: extdeps.network.mac.parse_mac_address(text: row.mac as String),
+              target_disk: gunbc.fleet.machine_target_disk_observations.target_disk_reading_for(host: host),
+              disk_admission_window: gunbc.fleet.machine_target_disk_observations.site_pxe_edge_disk_identity_admission_window,
+              architecture: row.architecture,
+            },
+          }
+          extdeps.network.mac.MacParseFailed { error: error } => EdgeRequestClientMacUnreadable {
+            host: host,
+            mac: row.mac,
+            error: error,
           }
         }
-        extdeps.network.mac.MacParseFailed { error: _ } => std.optional.Absent
       }
+  }
+}
+
+fn network_install_edge_request_refusal_text(answer: NetworkInstallEdgeRequestAnswer) -> std.optional.Optional<std.types.NonEmptyStr> {
+  match answer {
+    EdgeRequestAdmitted { row: _, request: _ } => std.optional.Absent
+    EdgeRequestClientRowAbsent { host: host } => std.optional.Present { value: join(
+      ["no install-client NIC row names ", host as String],
+      ""
+    ) as std.types.NonEmptyStr }
+    EdgeRequestClientRowsAmbiguous { host: host, rows: rows } => std.optional.Present { value: join(
+      [
+        std.integer.int_to_decimal_string(value: rows),
+        " install-client NIC rows name ",
+        host as String,
+        "; the edge cannot answer which cable boots it"
+      ],
+      ""
+    ) as std.types.NonEmptyStr }
+    EdgeRequestClientMacUnreadable { host: host, mac: mac, error: error } => std.optional.Present { value: join(
+      [
+        "the install-client NIC row for ",
+        host as String,
+        " names the client ",
+        mac as String,
+        ", which does not parse (",
+        error,
+        ")"
+      ],
+      ""
+    ) as std.types.NonEmptyStr }
+  }
+}
+
+fn network_install_request_for(host: product.host_identity.HostIdentity) -> std.optional.Optional<gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeInstallRequest> {
+  match network_install_edge_request_answer(host: host) {
+    EdgeRequestAdmitted { row: _, request: request } => std.optional.Present { value: request }
+    EdgeRequestClientRowAbsent { host: _ } => std.optional.Absent
+    EdgeRequestClientRowsAmbiguous { host: _, rows: _ } => std.optional.Absent
+    EdgeRequestClientMacUnreadable { host: _, mac: _, error: _ } => std.optional.Absent
   }
 }
 
@@ -693,6 +748,22 @@ fn network_install_run_release_verdict(
         ) as std.types.NonEmptyStr
       }
     }
+  }
+}
+
+fn network_install_run_release_outcome(run_release: NetworkInstallRunRelease) -> NetworkInstallRunOutcome {
+  match run_release {
+    RunHoldNotHeld { outcome: outcome } => outcome
+    RunHoldReleased { outcome: outcome } => outcome
+    RunHoldReleaseRefused { outcome: outcome, refusal: _ } => outcome
+  }
+}
+
+fn network_install_run_answer_name(outcome: NetworkInstallRunOutcome) -> std.types.NonEmptyStr {
+  match outcome {
+    NetworkInstallRunRefused { receipt: _ } => "the install was refused"
+    NetworkInstallRunWithheld { receipt: _ } => "the install was withheld"
+    NetworkInstallRunCompleted { receipt: _ } => "the install completed"
   }
 }
 
