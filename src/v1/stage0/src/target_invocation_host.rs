@@ -367,7 +367,9 @@ fn run_producer(producer: TargetProducer, label: &str) -> InvocationOutcome {
         TargetProducer::InterpretedServeParityWitness { entry, fixture } => {
             run_interpreted_serve_program(entry, Some(fixture))
         }
-        TargetProducer::CliWireProgram { entry, function } => run_cli_wire_program(entry, function),
+        TargetProducer::CliWireProgram { entry, function } => {
+            run_cli_wire_program(function, entry, function)
+        }
         TargetProducer::EmittedCrateWorkspace => {
             run_emitted_crate_workspace(&emitted_crate_workspace_source_roots())
         }
@@ -377,7 +379,7 @@ fn run_producer(producer: TargetProducer, label: &str) -> InvocationOutcome {
             &crate::gunbc_stage0_stage0_cargo_manifest::stage0_package_root(),
         ),
         TargetProducer::CardinalityRealization => run_cardinality_realization(),
-        TargetProducer::SelfHostBehavioralEquivalence => run_cli_wire_census(
+        TargetProducer::SelfHostBehavioralEquivalence => run_cli_wire_program(
             "self-host-behavioral-equivalence",
             "dag/gunbc/instruments/self_host_behavioral_equivalence_take.dag",
             "take_self_host_behavioral_equivalence_receipt",
@@ -394,17 +396,9 @@ fn run_producer(producer: TargetProducer, label: &str) -> InvocationOutcome {
     }
 }
 
-/// Generic CliWireProgramProducer realization: entry and function are the binding's, never a
-/// string-match inside NativeClaimProgram.
-fn run_cli_wire_program(entry: &'static str, function: &'static str) -> InvocationOutcome {
-    run_cli_wire_census(function, entry, function)
-}
-
-/// ONE RUNNER FOR EVERY INSTRUMENT WHOSE `.dag` ENTRY ANSWERS A `CliWireResponse`: resolve the
-/// entry, evaluate the named function, print the wire bytes on every termination, and map the
-/// wire exit to a InvocationTermination through the one classifier in `cli_run`. A new instrument of that
-/// shape is a label row plus one arm naming its entry and function, never a second runner.
-fn run_cli_wire_census(
+/// Run a bound, zero-argument CliWireResponse projection and append the
+/// instrument's standing to the bytes supplied by the program.
+fn run_cli_wire_program(
     label: &'static str,
     entry: &'static str,
     function: &'static str,
@@ -417,49 +411,11 @@ fn run_cli_wire_census(
         Ok(reader) => reader,
         Err(cause) => return subject_unreached(format!("{label}: {cause}")),
     };
-    let value = match reader.call(function, vec![]) {
-        Ok(value) => value,
-        Err(cause) => return subject_unreached(format!("{label}: {cause}")),
-    };
-    match cli_run::classify_cli_wire(&value, &reader.ctx) {
-        cli_run::CliWireClass::Printable { bytes, exit } => {
-            let termination = match &exit {
-                cli_run::ExitClass::Success => InvocationTermination::InvocationObservationHeld,
-                cli_run::ExitClass::Failure { code: 1, .. } => {
-                    InvocationTermination::InvocationObservationDidNotHold
-                }
-                cli_run::ExitClass::Failure { .. } => InvocationTermination::InvocationRefused,
-                cli_run::ExitClass::NotProcessExit { .. } => {
-                    InvocationTermination::InvocationRefused
-                }
-            };
-            let reason = match exit {
-                cli_run::ExitClass::Success => format!("{label}: held"),
-                cli_run::ExitClass::Failure { reason, .. } => {
-                    reason.unwrap_or_else(|| format!("{label}: failed"))
-                }
-                cli_run::ExitClass::NotProcessExit { type_name } => {
-                    format!("{label}: wire exit is `{type_name}`, not a ProcessExit")
-                }
-            };
-            InvocationOutcome {
-                termination,
-                message: format!("{bytes}{reason}"),
-            }
-        }
-        cli_run::CliWireClass::Unprintable { cause } => InvocationOutcome {
-            termination: InvocationTermination::InvocationRefused,
-            message: format!("{label}: renderer refused: {cause}"),
-        },
-        cli_run::CliWireClass::NotCliWire { type_name } => InvocationOutcome {
-            termination: InvocationTermination::InvocationRefused,
-            message: format!("{label}: {function} returned `{type_name}`, not a CliWireResponse"),
-        },
-        cli_run::CliWireClass::MalformedCliWire { detail } => InvocationOutcome {
-            termination: InvocationTermination::InvocationRefused,
-            message: format!("{label}: malformed CliWireResponse: {detail}"),
-        },
+    let mut outcome = reader.report(label, function, vec![]);
+    if outcome.termination == InvocationTermination::InvocationObservationHeld {
+        outcome.message.push_str(&format!("{label}: held"));
     }
+    outcome
 }
 
 fn emitted_build_outcome(
@@ -701,6 +657,61 @@ impl<'a> InstrumentReader<'a> {
             .collect();
         crate::v1_interpreter::evaluate_entry(&self.ctx, function, &args)
             .map_err(|cause| format!("{} {name} failed: {cause}", self.path))
+    }
+
+    fn wire(
+        &self,
+        label: &str,
+        function: &str,
+        args: Vec<(&str, Value)>,
+    ) -> Result<(String, cli_run::ExitClass), InvocationOutcome> {
+        let value = self
+            .call(function, args)
+            .map_err(|cause| subject_unreached(format!("{label}: {cause}")))?;
+        let cause = match cli_run::classify_cli_wire(&value, &self.ctx) {
+            cli_run::CliWireClass::Printable { bytes, exit } => return Ok((bytes, exit)),
+            cli_run::CliWireClass::Unprintable { cause } => format!("renderer refused: {cause}"),
+            cli_run::CliWireClass::NotCliWire { type_name } => {
+                format!("{function} returned `{type_name}`, not a CliWireResponse")
+            }
+            cli_run::CliWireClass::MalformedCliWire { detail } => {
+                format!("malformed CliWireResponse: {detail}")
+            }
+        };
+        Err(InvocationOutcome {
+            termination: InvocationTermination::InvocationRefused,
+            message: format!("{label}: {cause}"),
+        })
+    }
+
+    /// Instrument reports keep their bytes even on a negative observation.
+    fn report(&self, label: &str, function: &str, args: Vec<(&str, Value)>) -> InvocationOutcome {
+        let (bytes, exit) = match self.wire(label, function, args) {
+            Ok(answer) => answer,
+            Err(outcome) => return outcome,
+        };
+        let (termination, reason) = match exit {
+            cli_run::ExitClass::Success => (
+                InvocationTermination::InvocationObservationHeld,
+                String::new(),
+            ),
+            cli_run::ExitClass::Failure { code, reason } => (
+                if code == 1 {
+                    InvocationTermination::InvocationObservationDidNotHold
+                } else {
+                    InvocationTermination::InvocationRefused
+                },
+                reason.unwrap_or_else(|| format!("{label}: failed")),
+            ),
+            cli_run::ExitClass::NotProcessExit { type_name } => (
+                InvocationTermination::InvocationRefused,
+                format!("{label}: wire exit is `{type_name}`, not a ProcessExit"),
+            ),
+        };
+        InvocationOutcome {
+            termination,
+            message: bytes + &reason,
+        }
     }
 }
 
@@ -1252,26 +1263,21 @@ impl<'a> ParityProbe<'a> {
         origin: Value,
     ) -> Result<(InvocationTermination, String, String), String> {
         let ctx = &self.reader.ctx;
-        let value = self.reader.call(
-            PARITY_READ,
-            vec![
-                ("plan", self.plan.clone()),
-                ("fresh", fresh.into_value(ctx)),
-                ("stored", stored.into_value(ctx)),
-                ("origin", origin),
-            ],
-        )?;
-        match cli_run::classify_cli_wire(&value, ctx) {
-            cli_run::CliWireClass::Printable { bytes, exit } => {
-                let (termination, verdict) = probe_verdict(exit);
-                Ok((termination, verdict, bytes))
-            }
-            cli_run::CliWireClass::Unprintable { cause } => Err(cause),
-            cli_run::CliWireClass::MalformedCliWire { detail } => Err(detail),
-            cli_run::CliWireClass::NotCliWire { type_name } => Err(format!(
-                "{PARITY_READ} returned {type_name}, expected CliWireResponse"
-            )),
-        }
+        let (bytes, exit) = self
+            .reader
+            .wire(
+                "interpreted-serve-parity",
+                PARITY_READ,
+                vec![
+                    ("plan", self.plan.clone()),
+                    ("fresh", fresh.into_value(ctx)),
+                    ("stored", stored.into_value(ctx)),
+                    ("origin", origin),
+                ],
+            )
+            .map_err(|outcome| outcome.message)?;
+        let (termination, verdict) = probe_verdict(exit);
+        Ok((termination, verdict, bytes))
     }
 }
 
@@ -4191,7 +4197,7 @@ fn typed_graph_exclusive_bytes_over(
     // THE HOST TRANSCRIBES, THE .dag FOLD DECIDES (gunbc.floor.typed_graph_exclusive_bytes). Every
     // reading crosses as primitives; a count past i64 refuses rather than clamping.
     const ENTRY: &str = "dag/gunbc/floor/typed_graph_exclusive_bytes.dag";
-    const REPORT: &str = "typed_graph_exclusive_report";
+    const REPORT: &str = "typed_graph_exclusive_wire";
     let roots = vec!["dag".to_string(), "src/v2".to_string()];
     let reader = match InstrumentReader::load(ENTRY, &roots, &[REPORT]) {
         Ok(reader) => reader,
@@ -4222,74 +4228,14 @@ fn typed_graph_exclusive_bytes_over(
         }
         readings.push(record_value(ctx, "TypedGraphClassReading", fields));
     }
-    let report = match reader.call(REPORT, vec![("readings", list_value(readings))]) {
-        Ok(v) => v,
-        Err(cause) => {
-            return subject_unreached(format!("{label}: the report could not be reached: {cause}"))
-        }
-    };
-    let bytes = |v: Option<&Value>| -> String {
-        match v {
-            Some(Value::Record { fields, .. }) => match ctx.field(fields, "count") {
-                Some(Value::Int(n)) => n.to_string(),
-                other => format!("{other:?}"),
-            },
-            Some(other) => ctx.format_value(other),
-            None => "<absent>".to_string(),
-        }
-    };
-    let Value::Variant {
-        variant_name,
-        fields,
-        ..
-    } = &report
-    else {
-        return InvocationOutcome {
-            termination: InvocationTermination::InvocationSubjectUnreached,
-            message: format!("{label}: unrecognised report {}", ctx.format_value(&report)),
-        };
-    };
-    if !ctx.sym_eq(*variant_name, "ExclusiveBytesReported") {
-        return InvocationOutcome {
-            termination: InvocationTermination::InvocationRefused,
-            message: format!("{label}: {}", ctx.format_value(&report)),
-        };
-    }
-    let mut lines = Vec::new();
-    if let Some(Value::List(cs)) = ctx.field(fields, "classes") {
-        for c in cs.iter() {
-            if let Value::Record { fields: cf, .. } = c {
-                let f = |n: &str| {
-                    ctx.field(cf, n)
-                        .map(|v| ctx.format_value(v))
-                        .unwrap_or_default()
-                };
-                lines.push(format!(
-                    "{label} class={} exclusive={} graph_total={} modules={} ancestry_entries={} own_entries={}",
-                    f("class"), bytes(ctx.field(cf, "exclusive")), bytes(ctx.field(cf, "graph_total")),
-                    f("modules"), f("ancestry_entries"), f("own_entries")
-                ));
-            }
-        }
-    }
-    let residual = match ctx.field(fields, "shared_or_unlisted") {
-        Some(Value::Variant {
-            variant_name,
-            fields: rf,
-            ..
-        }) if ctx.sym_eq(*variant_name, "MeasureDifference") => bytes(ctx.field(rf, "value")),
-        Some(other) => ctx.format_value(other),
-        None => "<absent>".to_string(),
-    };
-    lines.push(format!(
-        "{label} graph_total={} sum_of_exclusives={} shared_or_unlisted={residual} (gunbc.floor.typed_graph_exclusive_bytes; graph_total from the first run, every class from its own fresh resolve)",
-        bytes(ctx.field(fields, "graph_total")),
-        bytes(ctx.field(fields, "sum_of_exclusives")),
-    ));
-    InvocationOutcome {
-        termination: InvocationTermination::InvocationObservationHeld,
-        message: lines.join("\n"),
-    }
+    reader.report(
+        label,
+        REPORT,
+        vec![
+            ("label", str_value(label)),
+            ("readings", list_value(readings)),
+        ],
+    )
 }
 
 /// ONE SCRATCH CLAIM CORPUS, written where the module index will find it and named so two controls that
