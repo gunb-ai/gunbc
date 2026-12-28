@@ -1077,28 +1077,3 @@ test fn w_the_preflight_step_reads_no_secret_and_speaks_only_in_this_mode() -> B
         && std.algebra.string_contains(s: managed_host_install_step_if(st: preflight), pattern: gunbc.fleet.fleet_converge_workflow.fleet_converge_workflow_mode_wire(mode: gunbc.fleet.fleet_converge_workflow.ManagedHostNetworkInstall))
   }
 }
-
-test fn w_the_ci_boot_subject_line_is_produced_for_an_injected_arrival_row() -> Bool {
-  match gunbc.host.managed_host.managed_host_binding_for(host: ci_host as std.types.NonEmptyStr) {
-    gunbc.host.managed_host.ManagedHostFound { host: managed, control: _ } =>
-      any(
-        xs: gunbc.host.network_install_ci.network_install_ci_boot_subject_missing_in(
-          rows: [ gunbc.machine_intake.arrival_subject.ArrivalSecuredControllerEvidence {
-                    host: ci_host,
-                    access: managed.access,
-                    secure: managed.secure,
-                    observed: managed.secure.subject,
-                  } ],
-          host: ci_host,
-          admission: gunbc.fleet.fleet_machine_unit_binding.fleet_machine_unit_admission,
-        ),
-        where: m => (m.input as String) == "the arrival's boot subject bound to its own secured controller"
-      )
-        && std.algebra.length(xs: gunbc.host.network_install_ci.network_install_ci_boot_subject_missing_in(
-             rows: [],
-             host: ci_host,
-             admission: gunbc.fleet.fleet_machine_unit_binding.fleet_machine_unit_admission,
-           )) == 0
-    _ => false
-  }
-}

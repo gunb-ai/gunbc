@@ -984,7 +984,7 @@ fn install_capability_row() -> extdeps.bmc.capability.BmcFirmwareReleaseCapabili
 data wrong_family_capability_row: extdeps.bmc.capability.BmcFirmwareReleaseCapabilityRow = extdeps.bmc.capability.BmcFirmwareReleaseCapabilityRow {
   firmware: extdeps.bmc.capability.BmcFirmwareReleaseIdentity {
     family: extdeps.bmc.endpoint.AmiMegaRac,
-    raw_version: "6.37" as std.types.NonEmptyStr,
+    raw_version: "3.22.00" as std.types.NonEmptyStr,
     semantic_version: std.optional.Absent,
   },
   capabilities: [extdeps.bmc.capability.CapabilityPowerControl, extdeps.bmc.capability.CapabilityBootSourceOverride],
@@ -1348,7 +1348,8 @@ test fn w_the_run_refuses_a_capability_row_of_the_wrong_firmware_family() -> Boo
     std.optional.Absent => false
     std.optional.Present { value: text } =>
       std.algebra.string_contains(s: text, pattern: "but the bound route observed")
-        && std.algebra.string_contains(s: text, pattern: "6.37")
+        && std.algebra.string_contains(s: text, pattern: "Ami MegaRAC")
+        && std.algebra.string_contains(s: text, pattern: "OpenBMC")
         && std.algebra.string_contains(s: text, pattern: "3.22.00")
         && ! std.algebra.string_contains(s: text, pattern: "UNEXPECTED-HOLD")
         && run_fence_absent(carried: run_gate(intended_override: std.optional.Absent, run_host: install_unit, attempt_override: std.optional.Absent, capability_row_override: std.optional.Present { value: wrong_family_capability_row }))
