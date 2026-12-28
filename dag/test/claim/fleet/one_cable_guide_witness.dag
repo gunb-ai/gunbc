@@ -103,6 +103,25 @@ test fn the_read_machines_are_on_one_cable_and_srv1_and_dan_are_not() -> Bool {
     && gunbc.fleet.one_cable_guide.cable_standing(host: gunbc.fleet.fleet_host_identity.operator_host_6ce85c) == gunbc.fleet.one_cable_guide.CablingNotEstablished
 }
 
+test fn a_moved_bmc_is_reached_at_one_address_by_every_live_target() -> Bool {
+  gunbc.fleet.fleet_intent_network.srv3_bmc_endpoint.address == gunbc.fleet.fleet_intent.srv3_baseboard.bmc.host
+    && gunbc.os_install_actuator_selection.srv3_install_target_bmc_address == gunbc.fleet.fleet_intent.srv3_baseboard.bmc.host
+    && gunbc.fleet.fleet_intent_network.srv4_bmc_endpoint.address == gunbc.fleet.fleet_intent.srv4_baseboard.bmc.host
+    && gunbc.bmc.bmc_netboot_serve.srv4_bmc_netboot_serve_plan.bmc_host == gunbc.fleet.fleet_intent.srv4_baseboard.bmc.host
+    && gunbc.fleet.fleet_intent.srv3_baseboard.bmc.host != gunbc.fleet.fleet_intent.srv4_baseboard.bmc.host
+}
+
+fn boot_nic_carries_the_cable(boot: gunbc.host.host_network_diagnosis.BootNicAssignment, readings: std.types.List<gunbc.host.host_primary_network_observed.BoardCarrierReading>) -> Bool {
+  any(readings, r => product.host_identity.host_identity_eq(a: r.host, b: boot.host) && any(r.carrying, m => extdeps.network.mac.render_mac_address(addr: m) == boot.boot_nic.mac))
+}
+
+test fn a_machine_boots_from_the_nic_that_carries_its_cable() -> Bool {
+  let readings = gunbc.host.host_primary_network_observed.board_carrier_readings
+  let empty_port = gunbc.host.host_network_diagnosis.BootNicAssignment { host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, boot_nic: gunbc.host.host_network_diagnosis.srv4_lan_interface }
+  all(gunbc.host.host_network_diagnosis.boot_nic_inventory, b => boot_nic_carries_the_cable(boot: b, readings: readings))
+    && !boot_nic_carries_the_cable(boot: empty_port, readings: readings)
+}
+
 test fn the_two_records_of_butch_s_bmc_address_agree() -> Bool {
   (gunbc.fleet.fleet_intent.srv14_baseboard.bmc.host as String) == (gunbc.fleet.fleet_intent_network.srv14_bmc_endpoint.address as String)
 }

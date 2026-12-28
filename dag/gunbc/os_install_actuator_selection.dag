@@ -38,7 +38,7 @@ fn is_install_actuator_subject(host: product.host_identity.HostIdentity) -> Bool
   }
 }
 
-data srv3_install_target_bmc_address: std.types.NonEmptyStr = extdeps.boards.asrock_rack.asrock_srv3_live_bmc_host
+data srv3_install_target_bmc_address: std.types.NonEmptyStr = gunbc.fleet.fleet_intent.srv3_baseboard.bmc.host
 
 type ActuatorToolchainHostObservation {
   host: product.host_identity.HostIdentity
@@ -101,7 +101,6 @@ fn os_install_actuator_requirement_bmc_network_reach(
   host_identity_on_operator_lan(identity: candidate.identity)
     && reach_fact_for_host(facts: facts, identity: candidate.identity)
     && product.network_topology.network_reachability(from: product.network_topology.HostLan, to: product.network_topology.BmcManagement)
-    && gunbc.fleet.fleet_intent_network.srv3_bmc_endpoint.address == srv3_install_target_bmc_address
     && gunbc.fleet.fleet_intent_network.srv3_bmc_endpoint.locality == product.network_topology.Lan
     && gunbc.fleet.fleet_intent_network.operator_lan_segment.locality == product.network_topology.Lan
 }
