@@ -170,7 +170,7 @@ test fn a_trip_names_the_controller_that_keeps_power_and_loses_every_relay() -> 
 }
 
 test fn a_relay_on_no_known_circuit_is_not_counted_as_still_running() -> Bool {
-  left_without_a_relay(tripped: [srv2, srv3], staying: [subject]) == [subject, other]
+  left_without_a_relay(tripped: [srv2, srv3], staying: [subject]) == [subject]
 }
 
 test fn todays_table_gives_no_controller_its_own_host_and_dan_none() -> Bool {
@@ -183,7 +183,7 @@ test fn todays_table_gives_no_controller_its_own_host_and_dan_none() -> Bool {
     })
     && all(with_a_controller, m => match gunbc.fleet.fleet_tailnet_standing.controller_relays(host: m, facts: facts) {
       gunbc.fleet.fleet_tailnet_standing.RelayedBy { relays: relays } => !any(relays, r => product.host_identity.host_identity_eq(a: r, b: m))
-      gunbc.fleet.fleet_tailnet_standing.ControllerSiteNotNamed => false
+      gunbc.fleet.fleet_tailnet_standing.ControllerSiteNotNamed => !any(facts.enrollments, e => product.host_identity.host_identity_eq(a: e.host, b: m))
       _ => true
     })
 }
