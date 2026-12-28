@@ -94,18 +94,32 @@ type OctetResult =
     OctetOk { value: Octet }
   | OctetErr { error: Ipv4ParseError }
 
+fn octet_is_canonical(raw: String) -> Bool {
+  let chars = filter(split(s: raw, delimiter: ""), c => c != "")
+  let n = count(chars)
+  let all_digits = count(filter(chars, c => std.algebra.string_contains(s: "0123456789", pattern: c))) == n
+  match chars |> get(0) {
+    Absent => false
+    Present { value: first } => n > 0 && all_digits && (n == 1 || std.algebra.string_contains(s: "123456789", pattern: first))
+  }
+}
+
 fn parse_octet_at(parts: std.types.List<String>, position: Int) -> OctetResult {
   match parts |> get(position) {
     Absent => OctetErr { error: Ipv4WrongOctetCount { observed_count: std.algebra.length(xs: parts) } }
     Present { value: raw } =>
-      match parse_int(s: raw) {
-        Absent => OctetErr { error: Ipv4OctetNotNumeric { position: position, raw: raw } }
-        Present { value: n } =>
-          if n < 0 || n > 255 {
-            OctetErr { error: Ipv4OctetOutOfRange { position: position, value: n } }
-          } else {
-            OctetOk { value: n }
-          }
+      if octet_is_canonical(raw: raw) == false {
+        OctetErr { error: Ipv4OctetNotNumeric { position: position, raw: raw } }
+      } else {
+        match parse_int(s: raw) {
+          Absent => OctetErr { error: Ipv4OctetNotNumeric { position: position, raw: raw } }
+          Present { value: n } =>
+            if n < 0 || n > 255 {
+              OctetErr { error: Ipv4OctetOutOfRange { position: position, value: n } }
+            } else {
+              OctetOk { value: n }
+            }
+        }
       }
   }
 }

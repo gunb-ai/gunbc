@@ -1,0 +1,42 @@
+module test.claim.ipv4_octet_witness
+
+data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+
+fn refuses_not_numeric(text: String, position: Int, raw: String) -> Bool {
+  match extdeps.network.ipv4.parse_ipv4_address(text: text) {
+    extdeps.network.ipv4.Ipv4Parsed { address: _ } => false
+    extdeps.network.ipv4.Ipv4ParseFailed { error: extdeps.network.ipv4.Ipv4OctetNotNumeric { position: p, raw: r } } => p == position && r == raw
+    extdeps.network.ipv4.Ipv4ParseFailed { error: _ } => false
+  }
+}
+
+fn parses_to(text: String, o1: Int, o2: Int, o3: Int, o4: Int) -> Bool {
+  match extdeps.network.ipv4.parse_ipv4_address(text: text) {
+    extdeps.network.ipv4.Ipv4Parsed { address: a } => a.octet1 == o1 && a.octet2 == o2 && a.octet3 == o3 && a.octet4 == o4
+    extdeps.network.ipv4.Ipv4ParseFailed { error: _ } => false
+  }
+}
+
+test fn plus_signed_octet_refuses_as_not_numeric() -> Bool {
+  refuses_not_numeric(text: "192.168.1.+77", position: 3, raw: "+77")
+}
+
+test fn minus_signed_octet_refuses_as_not_numeric() -> Bool {
+  refuses_not_numeric(text: "192.168.1.-1", position: 3, raw: "-1")
+}
+
+test fn leading_zero_octet_refuses_as_not_numeric() -> Bool {
+  refuses_not_numeric(text: "192.168.01.4", position: 2, raw: "01")
+}
+
+test fn plus_signed_octet_in_first_position_refuses() -> Bool {
+  refuses_not_numeric(text: "+1.0.0.1", position: 0, raw: "+1")
+}
+
+test fn single_zero_octet_is_accepted() -> Bool {
+  parses_to(text: "192.168.0.1", o1: 192, o2: 168, o3: 0, o4: 1)
+}
+
+test fn unprefixed_multi_digit_octets_are_accepted() -> Bool {
+  parses_to(text: "10.168.1.255", o1: 10, o2: 168, o3: 1, o4: 255)
+}
