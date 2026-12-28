@@ -487,14 +487,14 @@ fn rlm_three_candidates() -> std.types.List<gunbc.roadmap.roadmap_belt.DesiredMe
 
 fn decision_admits_node(d: gunbc.roadmap.roadmap_belt_actuate.BeltLaunchDecision, id: String) -> Bool {
   match d {
-    gunbc.roadmap.roadmap_belt_actuate.BeltLaunchDecided { member: _, launch, answer: _ } => gunbc.roadmap.roadmap_launch_admission.launch_identity_node_id_text(id: launch) == id
+    gunbc.roadmap.roadmap_belt_actuate.BeltLaunchDecided { member: _, launch } => gunbc.roadmap.roadmap_launch_admission.launch_identity_node_id_text(id: launch) == id
     gunbc.roadmap.roadmap_belt_actuate.BeltLaunchWithheld { node_id: _, refusal: _ } => false
   }
 }
 
 fn decision_withheld_as(d: gunbc.roadmap.roadmap_belt_actuate.BeltLaunchDecision, id: String, label: String) -> Bool {
   match d {
-    gunbc.roadmap.roadmap_belt_actuate.BeltLaunchDecided { member: _, launch: _, answer: _ } => false
+    gunbc.roadmap.roadmap_belt_actuate.BeltLaunchDecided { member: _, launch: _ } => false
     gunbc.roadmap.roadmap_belt_actuate.BeltLaunchWithheld { node_id, refusal } => node_id == id && gunbc.roadmap.roadmap_launch_admission.launch_refusal_label(r: refusal) == label
   }
 }
@@ -565,7 +565,7 @@ fn page_label_and_reason_match(standing: gunbc.roadmap.roadmap_launch_admission.
           gunbc.roadmap.roadmap_belt_actuate.BeltLaunchWithheld { node_id: _, refusal } =>
             gunbc.roadmap.roadmap_launch_admission.launch_refusal_reason(r: refusal) == action.detail
               && gunbc.roadmap.roadmap_belt_actuate.belt_dispatch_status_label(r: gunbc.roadmap.roadmap_belt_actuate.SpawnNotAdmitted { node_id: parent_id(), refusal: refusal }) == action.label
-          gunbc.roadmap.roadmap_belt_actuate.BeltLaunchDecided { member: _, launch: _, answer: _ } => false
+          gunbc.roadmap.roadmap_belt_actuate.BeltLaunchDecided { member: _, launch: _ } => false
         })
   }
 }
@@ -681,7 +681,7 @@ test fn witness_page_post_timer_bind_one_identity() -> Bool {
     merged: [],
     start_answer: m => test.claim.roadmap.roadmap_launch_admission_witness.answer_start_initial(m: m),
   )).first() {
-    Present { value: gunbc.roadmap.roadmap_belt_actuate.BeltLaunchDecided { member: _, launch, answer: _ } } => Present { value: launch }
+    Present { value: gunbc.roadmap.roadmap_belt_actuate.BeltLaunchDecided { member: _, launch } } => Present { value: launch }
     _ => none
   }
   match page {

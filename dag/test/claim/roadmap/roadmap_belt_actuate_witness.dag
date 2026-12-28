@@ -194,13 +194,13 @@ test fn witness_named_exec_steps_locate_the_first_failure() -> Bool {
 
 test fn witness_spawn_member_refuses_observed_shape() -> Bool {
   let m = gunbc.roadmap.roadmap_belt.ObservedMember { node_id: "z", session: live_session(node_id: "z", verdict: std.upsert_decision.Converged) }
-  is_spawn_failed(o: gunbc.roadmap.roadmap_belt_actuate.belt_actuate_spawn_member(instance: gunbc.roadmap.roadmap_dashboard_instance.srv1_live_dashboard_instance(), m: m, workdir: "/", launch: gunbc.roadmap.roadmap_launch_admission.launch_identity_exemplar(), answer: gunbc.roadmap.roadmap_belt_actuate.StartWithheld { refusal: gunbc.roadmap.roadmap_launch_admission.LaunchGateNotEvaluated { gate: "witness: an ObservedMember never reaches a start" } }))
+  is_spawn_failed(o: gunbc.roadmap.roadmap_belt_actuate.belt_actuate_spawn_member(instance: gunbc.roadmap.roadmap_dashboard_instance.srv1_live_dashboard_instance(), m: m, workdir: "/", launch: gunbc.roadmap.roadmap_launch_admission.launch_identity_exemplar(), start_answer: m => gunbc.roadmap.roadmap_belt_actuate.belt_start_answer_for_member(instance: belt_pub_fresh_instance(tag: "gate"), m: m)))
 }
 
 test fn witness_identity_survives_actuation_failure() -> Bool {
   let m = gunbc.roadmap.roadmap_belt.ObservedMember { node_id: "z", session: live_session(node_id: "z", verdict: std.upsert_decision.Converged) }
   let id = gunbc.roadmap.roadmap_launch_admission.launch_identity_exemplar()
-  match gunbc.roadmap.roadmap_belt_actuate.belt_actuate_spawn_member(instance: gunbc.roadmap.roadmap_dashboard_instance.srv1_live_dashboard_instance(), m: m, workdir: "/", launch: id, answer: gunbc.roadmap.roadmap_belt_actuate.StartWithheld { refusal: gunbc.roadmap.roadmap_launch_admission.LaunchGateNotEvaluated { gate: "witness: an ObservedMember never reaches a start" } }) {
+  match gunbc.roadmap.roadmap_belt_actuate.belt_actuate_spawn_member(instance: gunbc.roadmap.roadmap_dashboard_instance.srv1_live_dashboard_instance(), m: m, workdir: "/", launch: id, start_answer: m => gunbc.roadmap.roadmap_belt_actuate.belt_start_answer_for_member(instance: belt_pub_fresh_instance(tag: "gate"), m: m)) {
     gunbc.roadmap.roadmap_belt_actuate.SpawnFailed { node_id: _, step, detail: _, provider: _, launch } =>
       step == "member-shape"
         && launch.node_id == id.node_id
@@ -551,8 +551,11 @@ fn every_launch_refusal_arm_has_an_exemplar() -> Bool {
 }
 
 test fn witness_band_fold_pins_operator_vocabulary() -> Bool {
-  gunbc.roadmap.roadmap_belt_actuate.belt_dispatch_label_band_rows().length() == 22
+  gunbc.roadmap.roadmap_belt_actuate.belt_dispatch_label_band_rows().length() == 25
     && band_key_for_label(label: "node_retired") == "loud"
+    && band_key_for_label(label: "claim_still_open") == "fail"
+    && band_key_for_label(label: "claim_stands_no_attempt") == "loud"
+    && band_key_for_label(label: "claim_state_unreadable") == "loud"
     && band_key_for_label(label: "no_placement_grant") == "loud"
     && band_key_for_label(label: "stale_session") == "loud"
     && band_key_for_label(label: "no_capacity") == "fail"
@@ -615,6 +618,9 @@ fn d4_wire_contract_labels() -> std.types.List<String> {
     "gate_not_evaluated",
     "no_placement_grant",
     "node_retired",
+    "claim_still_open",
+    "claim_stands_no_attempt",
+    "claim_state_unreadable",
   ]
 }
 

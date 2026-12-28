@@ -1815,7 +1815,6 @@ fn belt_start_claim_gate(
 fn belt_actuate_spawn_for_instance(
   instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance,
   node: gunbc.roadmap.roadmap_model.RoadmapNode,
-  probed_at: String,
   launch: gunbc.roadmap.roadmap_launch_admission.LaunchIdentity,
   request: gunbc.roadmap.roadmap_attempt_request_binding.AttemptLaunchRequest,
   executor: gunbc.roadmap.roadmap_dispatch_actuator.DispatchExecutorRequest,
@@ -1824,15 +1823,25 @@ fn belt_actuate_spawn_for_instance(
   match answer {
     gunbc.roadmap.roadmap_belt_actuate.StartWithheld { refusal } =>
       gunbc.roadmap.roadmap_belt_actuate.SpawnNotAdmitted { node_id: node.node as String, refusal: refusal }
-    gunbc.roadmap.roadmap_belt_actuate.StartPermitted { decision } => gunbc.roadmap.roadmap_belt_actuate.belt_actuate_spawn_after_claim_gate(
-      instance: instance,
-      node: node,
-      probed_at: probed_at,
-      launch: launch,
-      request: gunbc.roadmap.roadmap_belt_actuate.belt_start_request_for_decision(decision: decision, node: node, request: request),
-      executor: executor,
-      decision: decision,
-    )
+    gunbc.roadmap.roadmap_belt_actuate.StartPermitted { decision } => match gunbc.clock_read.clock_now_probed_at() {
+      Present { value: probed_at } => gunbc.roadmap.roadmap_belt_actuate.belt_actuate_spawn_after_claim_gate(
+        instance: instance,
+        node: node,
+        probed_at: probed_at as String,
+        launch: launch,
+        request: gunbc.roadmap.roadmap_belt_actuate.belt_start_request_for_decision(decision: decision, node: node, request: request),
+        executor: executor,
+        decision: decision,
+      )
+      Absent =>
+        SpawnFailed {
+          node_id: node.node as String,
+          step: "attempt-clock",
+          detail: "clock observation refused; an attempt without a stamp would collide with a later one — fail-closed, no unknown-stamped attempts",
+          provider: belt_dispatch_spawn_unselected_provider_wire_label(),
+          launch: launch,
+        }
+    }
   }
 }
 
@@ -2937,29 +2946,25 @@ fn belt_spawn_session_uuid(node_id: gunbc.planning.piece.MintedIdentity, attempt
   belt_uuid_dash(v: belt_uuid_rfc4122(hex: belt_uuid_hex32(node_id: node_id, attempt_key: attempt_key)))
 }
 
-fn belt_actuate_spawn_member(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, m: gunbc.roadmap.roadmap_belt.DispatchMember, workdir: String, launch: gunbc.roadmap.roadmap_launch_admission.LaunchIdentity, answer: gunbc.roadmap.roadmap_belt_actuate.BeltStartAnswer) -> BeltSpawnOutcome {
+fn belt_actuate_spawn_member(
+  instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance,
+  m: gunbc.roadmap.roadmap_belt.DispatchMember,
+  workdir: String,
+  launch: gunbc.roadmap.roadmap_launch_admission.LaunchIdentity,
+  start_answer: fn(gunbc.roadmap.roadmap_belt.DispatchMember) -> gunbc.roadmap.roadmap_belt_actuate.BeltStartAnswer,
+) -> BeltSpawnOutcome {
   match m {
-    gunbc.roadmap.roadmap_belt.DesiredMember { node } =>
-      match gunbc.clock_read.clock_now_probed_at() {
-        Present { value: probed_at } =>
-          belt_actuate_spawn_for_instance(
-            instance: instance,
-            node: node,
-            probed_at: probed_at as String,
-            launch: launch,
-            request: gunbc.roadmap.roadmap_attempt_request_binding.LaunchAutonomous { grain: gunbc.roadmap.roadmap_model.Pathless },
-            executor: gunbc.roadmap.roadmap_dispatch_actuator.ExecutorDefault,
-            answer: answer,
-          )
-        Absent =>
-          SpawnFailed {
-            node_id: node.identity as String,
-            step: "attempt-clock",
-            detail: "clock observation refused; an attempt without a stamp would collide with a later one — fail-closed, no unknown-stamped attempts",
-            provider: belt_dispatch_spawn_unselected_provider_wire_label(),
-            launch: launch,
-          }
-      }
+    gunbc.roadmap.roadmap_belt.DesiredMember { node } => {
+      let answer = start_answer(m)
+      belt_actuate_spawn_for_instance(
+        instance: instance,
+        node: node,
+        launch: launch,
+        request: gunbc.roadmap.roadmap_attempt_request_binding.LaunchAutonomous { grain: gunbc.roadmap.roadmap_model.Pathless },
+        executor: gunbc.roadmap.roadmap_dispatch_actuator.ExecutorDefault,
+        answer: answer,
+      )
+    }
     gunbc.roadmap.roadmap_belt.ObservedMember { node_id: nid, session: _ } =>
       SpawnFailed {
         node_id: nid,
@@ -3730,8 +3735,9 @@ fn belt_tick_for_instance(
   )
   let slots_cutover = belt_attempt_slots_cutover_pass(instance: instance)
   let settled = belt_session_settlement_pass(instance: instance)
+  let start_answer = m => gunbc.roadmap.roadmap_belt_actuate.belt_start_answer_for_member(instance: instance, m: m)
   let pass = belt_tick_launch_pass(
-    start_answer: m => gunbc.roadmap.roadmap_belt_actuate.belt_start_answer_for_member(instance: instance, m: m),
+    start_answer: start_answer,
     standing: standing,
     state: state,
     frontier: frontier,
@@ -3747,6 +3753,7 @@ fn belt_tick_for_instance(
     settled: settled,
     decisions: pass.decisions,
     workdir: spawn_workdir,
+    start_answer: start_answer,
   )
   let teardown_outcomes = pass.teardowns |> map(m => belt_actuate_teardown_member_for_instance(instance: instance, m: m))
   match belt_tick_wholesale_of(standing: standing) {
@@ -3774,7 +3781,7 @@ fn belt_tick_for_instance(
 }
 
 type BeltLaunchDecision
-  = BeltLaunchDecided { member: gunbc.roadmap.roadmap_belt.DispatchMember, launch: gunbc.roadmap.roadmap_launch_admission.LaunchIdentity, answer: gunbc.roadmap.roadmap_belt_actuate.BeltStartAnswer }
+  = BeltLaunchDecided { member: gunbc.roadmap.roadmap_belt.DispatchMember, launch: gunbc.roadmap.roadmap_launch_admission.LaunchIdentity }
   | BeltLaunchWithheld { node_id: String, refusal: gunbc.roadmap.roadmap_launch_admission.LaunchRefusal }
 
 type BeltTickAdmitFold {
@@ -3857,7 +3864,7 @@ fn belt_tick_admit(
           gunbc.roadmap.roadmap_belt_actuate.StartPermitted { decision: _ } =>
             gunbc.roadmap.roadmap_belt_actuate.BeltTickAdmitFold {
               reserved: acc.reserved + 1,
-              decisions: concat(acc.decisions, [ gunbc.roadmap.roadmap_belt_actuate.BeltLaunchDecided { member: m, launch: identity, answer: answer } ]),
+              decisions: concat(acc.decisions, [ gunbc.roadmap.roadmap_belt_actuate.BeltLaunchDecided { member: m, launch: identity } ]),
             }
         }
       }
@@ -3873,13 +3880,20 @@ fn belt_launch_member_node_id(m: gunbc.roadmap.roadmap_belt.DispatchMember) -> S
   }
 }
 
-fn belt_tick_spawn_after_settlement(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, settled: gunbc.roadmap.roadmap_session_placement.SessionSettlePass, decisions: std.types.List<BeltLaunchDecision>, workdir: String) -> std.types.List<BeltSpawnOutcome> {
+fn belt_tick_spawn_after_settlement(
+  instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance,
+  settled: gunbc.roadmap.roadmap_session_placement.SessionSettlePass,
+  decisions: std.types.List<BeltLaunchDecision>,
+  workdir: String,
+  start_answer: fn(gunbc.roadmap.roadmap_belt.DispatchMember) -> gunbc.roadmap.roadmap_belt_actuate.BeltStartAnswer,
+) -> std.types.List<BeltSpawnOutcome> {
   match settled {
-    gunbc.roadmap.roadmap_session_placement.SessionSettlePassRan { settlements: _ } => belt_tick_spawn_decided(instance: instance, decisions: decisions, workdir: workdir)
+    gunbc.roadmap.roadmap_session_placement.SessionSettlePassRan { settlements: _ } =>
+      belt_tick_spawn_decided(instance: instance, decisions: decisions, workdir: workdir, start_answer: start_answer)
     gunbc.roadmap.roadmap_session_placement.SessionSettlePassRefused { detail } =>
       decisions |> map(d => match d {
         BeltLaunchWithheld { node_id, refusal } => SpawnNotAdmitted { node_id: node_id, refusal: refusal }
-        BeltLaunchDecided { member, launch: _, answer: _ } =>
+        gunbc.roadmap.roadmap_belt_actuate.BeltLaunchDecided { member, launch: _ } =>
           SpawnNotAdmitted {
             node_id: belt_launch_member_node_id(m: member),
             refusal: gunbc.roadmap.roadmap_launch_admission.LaunchNoPlacementGrant { detail: gunbc.roadmap.roadmap_session_placement.session_settle_pass_wire(p: gunbc.roadmap.roadmap_session_placement.SessionSettlePassRefused { detail: detail }) },
@@ -3888,10 +3902,16 @@ fn belt_tick_spawn_after_settlement(instance: gunbc.roadmap.roadmap_dashboard_in
   }
 }
 
-fn belt_tick_spawn_decided(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, decisions: std.types.List<BeltLaunchDecision>, workdir: String) -> std.types.List<BeltSpawnOutcome> {
+fn belt_tick_spawn_decided(
+  instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance,
+  decisions: std.types.List<BeltLaunchDecision>,
+  workdir: String,
+  start_answer: fn(gunbc.roadmap.roadmap_belt.DispatchMember) -> gunbc.roadmap.roadmap_belt_actuate.BeltStartAnswer,
+) -> std.types.List<BeltSpawnOutcome> {
   decisions |> map(d => match d {
     BeltLaunchWithheld { node_id, refusal } => SpawnNotAdmitted { node_id: node_id, refusal: refusal }
-    BeltLaunchDecided { member, launch, answer } => belt_actuate_spawn_member(instance: instance, m: member, workdir: workdir, launch: launch, answer: answer)
+    gunbc.roadmap.roadmap_belt_actuate.BeltLaunchDecided { member, launch } =>
+      belt_actuate_spawn_member(instance: instance, m: member, workdir: workdir, launch: launch, start_answer: start_answer)
   })
 }
 
@@ -3908,6 +3928,7 @@ fn belt_tick_admit_and_spawn(
     instance: instance,
     decisions: gunbc.roadmap.roadmap_belt_actuate.belt_tick_admit(candidates: candidates, standing: standing, graph: graph, merged: merged, start_answer: start_answer),
     workdir: workdir,
+    start_answer: start_answer,
   )
 }
 
@@ -11327,26 +11348,14 @@ fn belt_dispatch_node_staged_over(
             launch: identity,
           }
         NodeFound { node } =>
-          match gunbc.clock_read.clock_now_probed_at() {
-            Present { value: probed_at } =>
-              belt_actuate_spawn_for_instance(
-                instance: instance,
-                node: node,
-                probed_at: probed_at as String,
-                launch: identity,
-                request: request,
-                executor: executor,
-                answer: gunbc.roadmap.roadmap_belt_actuate.belt_start_answer(instance: instance, identity: node.identity),
-              )
-            Absent =>
-              SpawnFailed {
-                node_id: node_id,
-                step: "attempt-clock",
-                detail: "clock observation refused; an attempt without a stamp would collide with a later one — fail-closed, no unknown-stamped attempts",
-                provider: belt_dispatch_spawn_unselected_provider_wire_label(),
-                launch: identity,
-              }
-          }
+          belt_actuate_spawn_for_instance(
+            instance: instance,
+            node: node,
+            launch: identity,
+            request: request,
+            executor: executor,
+            answer: gunbc.roadmap.roadmap_belt_actuate.belt_start_answer(instance: instance, identity: node.identity),
+          )
       }
   }
 }
@@ -11395,7 +11404,7 @@ fn launch_refusal_band(r: gunbc.roadmap.roadmap_launch_admission.LaunchRefusal) 
     gunbc.roadmap.roadmap_launch_admission.LaunchSessionMultiplicityConflict { session_names: _, session_count: _ } => BandLoud
     gunbc.roadmap.roadmap_launch_admission.LaunchGateNotEvaluated { gate: _ } => BandLoud
     gunbc.roadmap.roadmap_launch_admission.LaunchNoPlacementGrant { detail: _ } => BandLoud
-    gunbc.roadmap.roadmap_launch_admission.LaunchClaimStillOpen { claim: _, holder: _ } => gunbc.roadmap.roadmap_belt_actuate.BandOk
+    gunbc.roadmap.roadmap_launch_admission.LaunchClaimStillOpen { claim: _, holder: _ } => gunbc.roadmap.roadmap_belt_actuate.BandFail
     gunbc.roadmap.roadmap_launch_admission.LaunchClaimStandsNoAttempt { claim: _, holder: _ } => gunbc.roadmap.roadmap_belt_actuate.BandLoud
     gunbc.roadmap.roadmap_launch_admission.LaunchClaimStateUnreadable { reason: _ } => gunbc.roadmap.roadmap_belt_actuate.BandLoud
   }
