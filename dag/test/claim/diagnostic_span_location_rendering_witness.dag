@@ -91,8 +91,8 @@ fn unfiltered_output(result: WitnessOutcome) -> String {
   join([result.stdout, result.stderr], separator: "\n")
 }
 
-fn names_a_digit_after_file(text: String, file: String) -> Bool {
-  any(digits, d => contains(text, concat(concat(file, ":"), d)))
+fn names_a_colon_before_digit(text: String) -> Bool {
+  any(digits, d => contains(text, concat(":", d)))
 }
 
 fn shows_a_byte_offset(text: String) -> Bool {
@@ -109,7 +109,7 @@ fn refused_as_unlocated(result: WitnessOutcome, path: String) -> Bool {
     && has_line_equal(
       lines: split(s: text, delimiter: "\n"),
       line: join(["gunbc compile: demand-acquire: entry ", path, " has no `module` declaration, so a layout closure cannot start"], separator: ""))
-    && !names_a_digit_after_file(text: text, file: "no_lexemes.dag")
+    && !names_a_colon_before_digit(text: text)
     && !shows_a_byte_offset(text: text)
 }
 
@@ -347,6 +347,85 @@ fn no_verdict_reason(g: InstrumentRun) -> String {
   }
 }
 
+fn a_probe_ran_not_clean(g: InstrumentRun) -> Bool {
+  match g {
+    Ran { instrument: _, result: r } => !(r.success && r.exit_code == 0)
+    NoVerdict { instrument: _, cause: _ } => false
+  }
+}
+
+fn probes_verdict(prior: std.types.List<InstrumentRun>, final: InstrumentRun) -> std.process.ProcessExit {
+  let failures = filter(prior, a_probe_ran_not_clean)
+  if count(failures) > 0 {
+    std.process.ExitFailure {
+      code: extdeps.process.posix_exit.exit_code_general_error,
+      reason: "a probe that ran did not come out clean: the completed failure is reported before any missing instrument"
+    }
+  } else {
+    let prior_missing = map(filter(prior, is_no_verdict), no_verdict_reason)
+    if count(prior_missing) > 0 {
+      instrument_refusal(instrument: gunbc_instrument, cause: join(prior_missing, separator: "; "))
+    } else {
+      match final {
+        NoVerdict { instrument: i, cause: c } => instrument_refusal(instrument: i, cause: c)
+        Ran { instrument: _, result: _ } => std.process.ExitSuccess
+      }
+    }
+  }
+}
+
+fn exit_is_failure_with_code(e: std.process.ProcessExit, code: Int) -> Bool {
+  match e {
+    std.process.ExitFailure { code: c, reason: _ } => c == code
+    std.process.ExitSuccess => false
+  }
+}
+
+fn exit_is_success(e: std.process.ProcessExit) -> Bool {
+  match e {
+    std.process.ExitFailure { code: _, reason: _ } => false
+    std.process.ExitSuccess => true
+  }
+}
+
+fn exit_reason(e: std.process.ProcessExit) -> String {
+  match e {
+    std.process.ExitFailure { code: _, reason: r } => r
+    std.process.ExitSuccess => ""
+  }
+}
+
+test fn a_completed_probe_failure_outranks_a_later_missing_instrument() -> std.process.ProcessExit {
+  let clean = Ran { instrument: gunbc_instrument, result: silent_run() }
+  let refused = Ran {
+    instrument: gunbc_instrument,
+    result: WitnessOutcome {
+      success: false,
+      exit_code: extdeps.process.posix_exit.exit_code_general_error,
+      stdout: "",
+      stderr: ""
+    }
+  }
+  let missing = NoVerdict {
+    instrument: gunbc_instrument,
+    cause: "supplied for the ordering row: the instrument is not there"
+  }
+  let unobserved_code = gunbc.target_invocation.claim_route_verdict_exit(v: gunbc.target_invocation.ClaimUnobserved {})
+  let failed = probes_verdict(prior: [refused, missing], final: clean)
+  let unobserved_after_clean_prior = probes_verdict(prior: [clean, missing], final: clean)
+  let unobserved_final_missing = probes_verdict(prior: [clean], final: missing)
+  let proceeds = probes_verdict(prior: [clean, clean], final: clean)
+  verdict(
+    exit_is_failure_with_code(e: failed, code: extdeps.process.posix_exit.exit_code_general_error)
+      && contains(exit_reason(e: failed), needle: "did not come out clean")
+      && exit_is_failure_with_code(e: unobserved_after_clean_prior, code: unobserved_code)
+      && exit_is_failure_with_code(e: unobserved_final_missing, code: unobserved_code)
+      && exit_is_success(e: proceeds),
+    gunbc_instrument,
+    "a completed probe failure outranking a later missing instrument, and a missing instrument alone reading unobserved"
+  )
+}
+
 test fn an_end_of_input_refusal_after_a_comment_is_located_at_the_last_lexeme_in_line_col() -> std.process.ProcessExit {
   let root = scratch_root()
   if !scratch_is_usable(root: root) {
@@ -439,7 +518,12 @@ test fn a_file_with_no_lexemes_is_refused_as_unlocated_rather_than_at_a_fabricat
     return instrument_refusal(instrument: gunbc_instrument, cause: "no scratch root could be created, so no fixture exists to judge")
   }
   let path = write_fixture(root: root, name: "no_lexemes", file: "no_lexemes.dag", content: comments_only_source)
-  match compile_probe_gated(root: root, source_root: case_dir(root: root, name: "no_lexemes"), entry_path: path) {
+  let gate = compile_probe_gated(root: root, source_root: case_dir(root: root, name: "no_lexemes"), entry_path: path)
+  let ordered = probes_verdict(prior: [], final: gate)
+  if !exit_is_success(e: ordered) {
+    return ordered
+  }
+  match gate {
     NoVerdict { instrument: i, cause: c } => instrument_refusal(instrument: i, cause: c)
     Ran { instrument: i, result: result } => {
       let usable = discard_scratch(root: root)
@@ -500,12 +584,13 @@ test fn the_compile_lane_refuses_the_no_lexemes_file_while_reporting_the_valid_m
     compile_probe_gated(root: root, source_root: concat(root, "/src/v2"), entry_path: concat(root, "/src/v2/v2_module.dag")),
     compile_probe_gated(root: root, source_root: concat(root, "/test/primitive_runtime_body"), entry_path: concat(root, "/test/primitive_runtime_body/body_module.dag")),
   ]
-  let refusals = map(filter(clean_gates, is_no_verdict), no_verdict_reason)
-  if count(refusals) > 0 {
-    return instrument_refusal(instrument: gunbc_instrument, cause: join(refusals, separator: "; "))
+  let bad_gate = compile_probe_gated(root: root, source_root: concat(root, "/dag"), entry_path: concat(root, "/dag/no_lexemes.dag"))
+  let ordered = probes_verdict(prior: clean_gates, final: bad_gate)
+  if !exit_is_success(e: ordered) {
+    return ordered
   }
   let clean_ok = all(clean_gates, ran_clean)
-  match compile_probe_gated(root: root, source_root: concat(root, "/dag"), entry_path: concat(root, "/dag/no_lexemes.dag")) {
+  match bad_gate {
     NoVerdict { instrument: i, cause: c } => instrument_refusal(instrument: i, cause: c)
     Ran { instrument: i, result: bad_run } => {
       let bad_lines = split(s: unfiltered_output(result: bad_run), delimiter: "\n")
