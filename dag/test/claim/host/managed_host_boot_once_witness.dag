@@ -35,9 +35,7 @@ test fn the_uefi_once_boot_selection_is_accepted() -> gunbc.instruments.multi_mo
   gunbc.instruments.multi_module_compile_fixture.row_count(
     fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(
       source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: accepted_uefi_once_selection_source)),
-    selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(
-      classes: ["SoleConstructorViolation"],
-      severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(),
     cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
     k: 0,
     measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
@@ -108,6 +106,30 @@ test fn an_unbound_host_gets_no_controller() -> Bool {
   }
   match gunbc.host.managed_host_boot_once.bound_controller_of(standing: unbound) {
     gunbc.host.managed_host_boot_once.BoundControllerAbsent => true
+    _ => false
+  }
+}
+
+data nbd_fixture_system_locator: std.types.NonEmptyStr = "/redfish/v1/Systems/1" as std.types.NonEmptyStr
+
+fn nbd_boot_body(enabled: String) -> String {
+  extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "@odata.id", value: extdeps.languages.json.emit.json_string(s: nbd_fixture_system_locator as String)),
+    extdeps.languages.json.emit.json_kv(key: "Boot", value: extdeps.languages.json.emit.json_object(members: [
+      extdeps.languages.json.emit.json_kv(key: "BootSourceOverrideEnabled", value: extdeps.languages.json.emit.json_string(s: enabled)),
+      extdeps.languages.json.emit.json_kv(key: "BootSourceOverrideTarget", value: extdeps.languages.json.emit.json_string(s: "Cd")),
+      extdeps.languages.json.emit.json_kv(key: "BootSourceOverrideMode", value: extdeps.languages.json.emit.json_string(s: "UEFI")),
+    ])),
+  ]))
+}
+
+test fn w_a_mismatched_read_back_resets_nothing() -> Bool {
+  match gunbc.provisioning.nbd_boot_readback.nbd_boot_system_readback(system_locator: nbd_fixture_system_locator, body: nbd_boot_body(enabled: "Continuous")) {
+    gunbc.provisioning.nbd_boot_readback.NbdBootReadbackWrongOverride =>
+      match gunbc.provisioning.nbd_boot_readback.nbd_boot_system_readback(system_locator: nbd_fixture_system_locator, body: nbd_boot_body(enabled: "Once")) {
+        gunbc.provisioning.nbd_boot_readback.NbdBootReadbackMatched => true
+        _ => false
+      }
     _ => false
   }
 }
