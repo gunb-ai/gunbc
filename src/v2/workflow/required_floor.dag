@@ -546,10 +546,7 @@ fn claim_eval_step_standing_for_identity(
 type ClaimEvalStepDecision =
     ClaimEvalStepJudged { budget: std.nat.Nat, blocks: Bool }
   | ClaimEvalStepUnjudged { reason: String }
-
-fn claim_eval_step_subjects(identity: String) -> std.types.List<String> {
-  map(corpus_census_member_for(identity: identity, roster: corpus_census_roster), m => m.subject_path)
-}
+  | ClaimEvalStepNeedsSubject { path: String }
 
 fn claim_eval_step_judged(identity: String, observed: std.nat.Nat, budget: std.measure.EvalStepCount) -> ClaimEvalStepDecision {
   let standing = claim_eval_step_standing_for_identity(
@@ -561,15 +558,18 @@ fn claim_eval_step_judged(identity: String, observed: std.nat.Nat, budget: std.m
   }
 }
 
-fn claim_eval_step_decision(identity: String, observed: std.nat.Nat, subject_content: String) -> ClaimEvalStepDecision {
-  match claim_eval_step_subjects(identity: identity) {
+fn claim_eval_step_decision(identity: String, observed: std.nat.Nat) -> ClaimEvalStepDecision {
+  match corpus_census_member_for(identity: identity, roster: corpus_census_roster) {
     std.algebra.Empty => claim_eval_step_judged(identity: identity, observed: observed, budget: claim_eval_step_budget_for_identity(identity: identity))
-    std.algebra.Cons { head: _, tail: _ } =>
-      match corpus_census_eval_step_allowance(identity: identity, subject_content: subject_content) {
-        CensusAllowanceDerived { identity: _, subject_path: _, entry_count: _, budget_steps } =>
-          claim_eval_step_judged(identity: identity, observed: observed, budget: budget_steps)
-        CensusAllowanceRefused { identity: _, reason } => ClaimEvalStepUnjudged { reason: reason }
-      }
+    std.algebra.Cons { head: member, tail: _ } => ClaimEvalStepNeedsSubject { path: member.subject_path }
+  }
+}
+
+fn claim_census_step_decision(identity: String, observed: std.nat.Nat, subject_content: String) -> ClaimEvalStepDecision {
+  match corpus_census_eval_step_allowance(identity: identity, subject_content: subject_content) {
+    CensusAllowanceDerived { identity: _, subject_path: _, entry_count: _, budget_steps } =>
+      claim_eval_step_judged(identity: identity, observed: observed, budget: budget_steps)
+    CensusAllowanceRefused { identity: _, reason } => ClaimEvalStepUnjudged { reason: reason }
   }
 }
 

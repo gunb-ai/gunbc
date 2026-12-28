@@ -4050,8 +4050,9 @@ fn claim_eval_step_standing_fields(standing: &ClaimEvalStepStanding) -> String {
 /// The floor authority the standing is evaluated from, in the corpus this run reads -- the workspace's own
 /// tree, as the floor's discovery authority is (`FLOOR_DISCOVERY_PRODUCER_ENTRY`).
 const REQUIRED_FLOOR_STANDING_ENTRY: &str = "src/v2/workflow/required_floor.dag";
-const REQUIRED_FLOOR_STANDING_FUNCTIONS: [&str; 2] =
-    ["claim_eval_step_subjects", "claim_eval_step_decision"];
+const STANDING_DECISION: &str = "claim_eval_step_decision";
+const CENSUS_DECISION: &str = "claim_census_step_decision";
+const REQUIRED_FLOOR_STANDING_FUNCTIONS: [&str; 2] = [STANDING_DECISION, CENSUS_DECISION];
 
 /// Share only the prepared floor program. Each held member is judged against
 /// its own measured steps and the current bytes of any census subject.
@@ -4116,38 +4117,38 @@ fn claim_eval_step_standing_of(
             .map_err(|e| format!("{function}: {e}"))
     };
     let named = |name: &str, value: Value| (Some(name.to_string()), value);
-    let identity_arg = named("identity", str_value(identity));
-    let subjects = call(
-        REQUIRED_FLOOR_STANDING_FUNCTIONS[0],
-        std::slice::from_ref(&identity_arg),
-    )?;
-    let content =
-        match &subjects {
-            Value::List(paths) => match paths.iter().next() {
-                None => String::new(),
-                Some(Value::Str(path)) => std::fs::read_to_string(
-                    cli_run::process_workspace_root().join(path.to_string()),
-                )
-                .map_err(|e| format!("the corpus-census subject {path} could not be read: {e}"))?,
-                _ => return Err("a corpus-census subject path is not text".to_string()),
-            },
-            _ => {
-                return Err(format!(
-                    "unexpected census subjects: {}",
-                    ctx.format_value(&subjects)
-                ))
-            }
-        };
     let observed = i64::try_from(eval_steps)
         .map_err(|_| format!("{eval_steps} eval steps do not fit the count"))?;
-    let decision = call(
-        REQUIRED_FLOOR_STANDING_FUNCTIONS[1],
-        &[
-            identity_arg,
-            named("observed", Value::Int(observed)),
-            named("subject_content", str_value(content)),
-        ],
-    )?;
+    let args = [
+        named("identity", str_value(identity)),
+        named("observed", Value::Int(observed)),
+    ];
+    let decision = call(STANDING_DECISION, &args)?;
+    let decision = match &decision {
+        Value::Variant {
+            variant_name,
+            fields,
+            ..
+        } if ctx.sym_eq(*variant_name, "ClaimEvalStepNeedsSubject") => {
+            let Some(Value::Str(path)) = ctx.field(fields, "path") else {
+                return Err("a corpus-census subject path is not text".to_string());
+            };
+            let content = std::fs::read_to_string(
+                cli_run::process_workspace_root().join(path.to_string()),
+            )
+            .map_err(|e| format!("the corpus-census subject {path} could not be read: {e}"))?;
+            let [identity, observed] = args;
+            call(
+                CENSUS_DECISION,
+                &[
+                    identity,
+                    observed,
+                    named("subject_content", str_value(content)),
+                ],
+            )?
+        }
+        _ => decision,
+    };
     match &decision {
         Value::Variant {
             variant_name,
@@ -5883,11 +5884,20 @@ mod claim_route_result_contract_tests {
             let failed = member("test.claim.zz", "failed", O::Fail);
             claim_eval_step_standings(&acquisition, &[measured, failed], Some(&store))
         };
+        let acquisition = cli_run::DemandAcquisition::for_claims(&roots).unwrap();
+        assert_eq!(
+            claim_eval_step_standings(
+                &acquisition,
+                &[member("test.claim.zz", "failed", O::Fail)],
+                Some(&store)
+            ),
+            [None]
+        );
+        assert!(std::fs::read_dir(&store).unwrap().next().is_none());
         let first = judge(0);
         let [Some(ClaimEvalStepStanding::Admits { budget_steps }), None] = first.as_slice() else {
             panic!("expected a budget and an unjudged failure: {first:?}");
         };
-        let acquisition = cli_run::DemandAcquisition::for_claims(&roots).unwrap();
         let session = cli_run::EntrySession::shared(&acquisition);
         let scope = session
             .program_scope(
@@ -5910,6 +5920,19 @@ mod claim_route_result_contract_tests {
                 }),
                 None
             ]
+        );
+        let census = member(
+            "test.claim.action_use_admission_witness",
+            "census_fleet_converge_uses_are_modeled_and_executed_exactly",
+            O::Pass,
+        );
+        let verdict = claim_eval_step_standings(&acquisition, &[census], Some(&store));
+        assert!(
+            matches!(
+                verdict.as_slice(),
+                [Some(ClaimEvalStepStanding::Admits { budget_steps: census_budget })] if census_budget != budget_steps
+            ),
+            "{verdict:?}"
         );
         std::fs::write(
             cli_run::resolved_program_store::program_path(&store, &key),
