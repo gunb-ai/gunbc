@@ -31,7 +31,7 @@ fn attestation(note: String, by: gunbc.principal_projection.PrincipalRef) -> gun
 }
 
 fn refused(mode: gunbc.roadmap.piece_switch.Mode, events: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>, event: gunbc.roadmap.roadmap_event_log.RoadmapEvent) -> Bool {
-  match gunbc.roadmap.operator_attestation.refusal(mode: mode, events: events, event: event) {
+  match gunbc.roadmap.operator_attestation.refusal(mode: mode, notes: true, events: events, event: event) {
     Present { value: _ } => true
     Absent => false
   }
@@ -106,4 +106,11 @@ test fn the_note_form_is_shown_only_when_notes_are_on() -> Bool {
   let context = gunbc.roadmap.roadmap_issue_command.IssueFormContext { csrf: "c", operation: "op" }
   count(gunbc.roadmap.roadmap_page.issue_attest_forms(admitted: false, node_id: "n", command_context: context)) == 0
     && count(gunbc.roadmap.roadmap_page.issue_attest_forms(admitted: true, node_id: "n", command_context: context)) == 1
+}
+
+test fn the_log_refuses_a_note_from_any_writer_while_notes_are_off() -> Bool {
+  match gunbc.roadmap.operator_attestation.refusal(mode: gunbc.roadmap.piece_switch.WorkspaceDecides, notes: false, events: [], event: attestation(note: "I used it", by: operator_ref())) {
+    Present { value: why } => why == gunbc.roadmap.piece_switch.notes_held
+    Absent => false
+  }
 }
