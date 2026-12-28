@@ -31,10 +31,23 @@ fn ip_neigh_show_command(address: String, device: String) -> extdeps.exec.comman
   extdeps.exec.command.argv_command(program: ip_program(), arguments: ["neigh", "show", "to", address, "dev", device])
 }
 
+type IpNeighAddressFamily = V4Family | V6Family | OtherFamily
+
 type IpNeighEntry {
   address: extdeps.network.ipv4.Ipv4Address
   link: extdeps.network.mac.Eui48Address?
+  device: String?
   state: extdeps.linux.neighbour.NeighbourNudState
+}
+
+type IpNeighLine
+  = NeighbourEntryLine { entry: IpNeighEntry }
+  | AddressFamilySkipped { line: String, family: IpNeighAddressFamily }
+  | UndecodableLine { line: String }
+
+type NeighTokenScan {
+  pending: Bool
+  found: String?
 }
 
 fn neigh_words(line: String) -> std.types.List<String> {
@@ -53,55 +66,78 @@ fn neighbour_nud_state_from_word(word: String) -> extdeps.linux.neighbour.Neighb
   else { std.optional.Absent }
 }
 
-fn ipv4_in_words(words: std.types.List<String>) -> extdeps.network.ipv4.Ipv4Address? {
-  fold(words, init: none, f: (acc, w) =>
-    match acc {
-      std.optional.Present { value: a } => std.optional.Present { value: a }
-      std.optional.Absent =>
-        match extdeps.network.ipv4.parse_ipv4_address(text: w) {
-          extdeps.network.ipv4.Ipv4Parsed { address: a } => std.optional.Present { value: a }
-          extdeps.network.ipv4.Ipv4ParseFailed { error: _ } => std.optional.Absent
-        }
-    })
+fn word_has_colon(word: String) -> Bool {
+  count(split(s: word, delimiter: ":")) > 1
 }
 
-fn mac_in_words(words: std.types.List<String>) -> extdeps.network.mac.Eui48Address? {
-  fold(words, init: none, f: (acc, w) =>
-    match acc {
-      std.optional.Present { value: m } => std.optional.Present { value: m }
-      std.optional.Absent =>
-        match extdeps.network.mac.parse_mac_address_any_case(text: w) {
-          extdeps.network.mac.MacParsed { address: m } => std.optional.Present { value: m }
-          extdeps.network.mac.MacParseFailed { error: _ } => std.optional.Absent
-        }
-    })
+fn token_after(words: std.types.List<String>, key: String) -> String? {
+  match fold(words, init: NeighTokenScan { pending: false, found: std.optional.Absent }, f: (acc, w) =>
+    if acc.pending {
+      NeighTokenScan { pending: false, found: std.optional.Present { value: w } }
+    } else if w == key {
+      NeighTokenScan { pending: true, found: acc.found }
+    } else {
+      acc
+    }) {
+      NeighTokenScan { pending: _, found: found } => found
+    }
 }
 
-fn state_in_words(words: std.types.List<String>) -> extdeps.linux.neighbour.NeighbourNudState? {
-  fold(words, init: none, f: (acc, w) =>
-    match acc {
-      std.optional.Present { value: s } => std.optional.Present { value: s }
-      std.optional.Absent => neighbour_nud_state_from_word(word: w)
-    })
+fn parse_mac_token(token: String) -> extdeps.network.mac.Eui48Address? {
+  match extdeps.network.mac.parse_mac_address_any_case(text: token) {
+    extdeps.network.mac.MacParsed { address: address } => std.optional.Present { value: address }
+    extdeps.network.mac.MacParseFailed { error: _ } => std.optional.Absent
+  }
 }
 
-fn ip_neigh_entry_from_line(line: String) -> IpNeighEntry? {
-  let words = neigh_words(line: line)
-  match ipv4_in_words(words: words) {
-    std.optional.Absent => none
-    std.optional.Present { value: address } =>
-      match state_in_words(words: words) {
-        std.optional.Absent => none
+fn v4_line(words: std.types.List<String>, line: String, address: extdeps.network.ipv4.Ipv4Address) -> IpNeighLine {
+  match std.algebra.list_last(xs: words) {
+    std.optional.Absent => IpNeighLine.UndecodableLine { line: line }
+    std.optional.Present { value: last_word } =>
+      match neighbour_nud_state_from_word(word: last_word) {
+        std.optional.Absent => IpNeighLine.UndecodableLine { line: line }
         std.optional.Present { value: state } =>
-          std.optional.Present { value: IpNeighEntry { address: address, link: mac_in_words(words: words), state: state } }
+          let device = token_after(words: words, key: "dev")
+          match token_after(words: words, key: "lladdr") {
+            std.optional.Absent =>
+              IpNeighLine.NeighbourEntryLine { entry: IpNeighEntry { address: address, link: none, device: device, state: state } }
+            std.optional.Present { value: mac_token } =>
+              match parse_mac_token(token: mac_token) {
+                std.optional.Absent => IpNeighLine.UndecodableLine { line: line }
+                std.optional.Present { value: link } =>
+                  IpNeighLine.NeighbourEntryLine { entry: IpNeighEntry { address: address, link: std.optional.Present { value: link }, device: device, state: state } }
+              }
+          }
       }
   }
 }
 
-fn parse_ip_neigh_show(output: String) -> std.types.List<IpNeighEntry> {
+fn ip_neigh_line_from_line(line: String) -> IpNeighLine? {
+  let words = neigh_words(line: line)
+  match std.algebra.list_last(xs: words) {
+    std.optional.Absent => none
+    std.optional.Present { value: _ } =>
+      match words.first() {
+        std.optional.Absent => none
+        std.optional.Present { value: first_word } =>
+          match extdeps.network.ipv4.parse_ipv4_address(text: first_word) {
+            extdeps.network.ipv4.Ipv4ParseFailed { error: _ } =>
+              if word_has_colon(word: first_word) {
+                std.optional.Present { value: IpNeighLine.AddressFamilySkipped { line: line, family: V6Family } }
+              } else {
+                std.optional.Present { value: IpNeighLine.UndecodableLine { line: line } }
+              }
+            extdeps.network.ipv4.Ipv4Parsed { address: address } =>
+              std.optional.Present { value: v4_line(words: words, line: line, address: address) }
+          }
+      }
+  }
+}
+
+fn parse_ip_neigh_show(output: String) -> std.types.List<IpNeighLine> {
   fold(split(s: output, delimiter: "\n"), init: [], f: (acc, line) =>
-    match ip_neigh_entry_from_line(line: line) {
+    match ip_neigh_line_from_line(line: line) {
       std.optional.Absent => acc
-      std.optional.Present { value: entry } => std.algebra.list_snoc_item(xs: acc, item: entry)
+      std.optional.Present { value: parsed } => std.algebra.list_snoc_item(xs: acc, item: parsed)
     })
 }
