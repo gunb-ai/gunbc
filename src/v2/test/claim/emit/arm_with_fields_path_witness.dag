@@ -198,3 +198,77 @@ test fn a_record_is_never_written_with_an_arm_separator_holds() -> Bool {
         && !string_contains(s: awf_strip(text: text), pattern: "R::R")
   }
 }
+
+fn awfr_empty_payload() -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
+    children: [],
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
+  }
+}
+
+fn awfr_bind_arm(index: v2.std.symbol_index.SymbolIndex, arm_alias: v2.std.qualified_name.QualifiedName, declaring: v2.std.qualified_name.QualifiedName) -> v2.std.symbol_index.SymbolIndex {
+  let with_arm = v2.std.symbol_index.symbol_index_mark_declared_payload(
+    index: v2.std.symbol_index.symbol_index_insert(index: index, qualified_path: declaring, resolved: awfr_empty_payload()),
+    qualified_path: declaring,
+    kind: v2.std.symbol_index.VariantArmPayload
+  )
+  v2.std.symbol_index.symbol_index_mark_declared_payload(
+    index: v2.std.symbol_index.symbol_index_bind_at(
+      index: with_arm,
+      binding_path: arm_alias,
+      declaring_path: declaring,
+      resolved: awfr_empty_payload()
+    ),
+    qualified_path: arm_alias,
+    kind: v2.std.symbol_index.VariantArmPayload
+  )
+}
+
+fn awfr_hand_index() -> v2.std.symbol_index.SymbolIndex {
+  let with_module = v2.std.symbol_index.symbol_index_mark_module_root(
+    index: v2.std.symbol_index.empty_symbol_index(),
+    qualified_path: [ ^awf_prov ]
+  )
+  awfr_bind_arm(
+    index: awfr_bind_arm(
+      index: with_module,
+      arm_alias: [ ^E, ^Q ],
+      declaring: [ ^E, ^Q ]
+    ),
+    arm_alias: [ ^awf_prov, ^Q ],
+    declaring: [ ^awf_prov, ^E, ^Q ]
+  )
+}
+
+test fn a_known_arm_type_without_a_target_spelling_is_refused_holds() -> Bool {
+  match v2.compiler.target_serialize.construct_spelling_under_declared_type(
+    node: v2.std.qualified_name.declaration_reference_node(qn: [ ^E, ^Q ], occurrence_id: std.occurrence_identity.OccurrenceSynthetic),
+    index: awfr_hand_index(),
+    target: v2.extdeps.languages.rust.rust_target_model()
+  ) {
+    std.optional.Absent => false
+    std.optional.Present { value: outcome } =>
+      match outcome {
+        v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+        v2.std.diagnostic.Rejected { diagnostics: d } =>
+          d.head.reason == ^emit_construct_spelling_unavailable
+      }
+  }
+}
+
+test fn a_known_arm_type_with_a_target_spelling_is_written_under_its_type_holds() -> Bool {
+  match v2.compiler.target_serialize.construct_spelling_under_declared_type(
+    node: v2.std.qualified_name.declaration_reference_node(qn: [ ^awf_prov, ^Q ], occurrence_id: std.occurrence_identity.OccurrenceSynthetic),
+    index: awfr_hand_index(),
+    target: v2.extdeps.languages.rust.rust_target_model()
+  ) {
+    std.optional.Absent => false
+    std.optional.Present { value: outcome } =>
+      match outcome {
+        v2.std.diagnostic.Rejected { diagnostics: _ } => false
+        v2.std.diagnostic.Accepted { value: sym, diagnostics: _ } =>
+          v2.std.node.symbol_lexeme(sym: sym) == "crate::awf_prov::E::Q"
+      }
+  }
+}
