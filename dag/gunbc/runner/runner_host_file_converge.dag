@@ -934,7 +934,7 @@ fn runner_slot_unit_standing_wire(standing: RunnerSlotUnitStanding) -> String {
 type SlotReloadStatus = SlotReloadNotPending | SlotReloadOwed | SlotReloadUnobserved
 type SlotReloadReach = ReachesLiveCgroup | ReloadInert
 
-type SlotActivity = SlotRuns | SlotStopped | SlotActivityUnread
+type SlotActivity = SlotRuns | SlotStopping | SlotStopped | SlotActivityUnread
 
 type RunnerSlotUnitResult {
   unit: std.types.NonEmptyStr
@@ -955,7 +955,7 @@ fn slot_activity_for(unit: std.types.NonEmptyStr, show_stdout: String) -> SlotAc
             std.optional.Absent => SlotActivityUnread
             std.optional.Present { value: active } => match extdeps.systemd.parse_systemd_unit_active_state(raw: std.algebra.trim(s: active)) {
               std.optional.Absent => SlotActivityUnread
-              std.optional.Present { value: st } => if extdeps.systemd.systemd_unit_active_state_is_stopped(s: st) { SlotStopped } else { SlotRuns }
+              std.optional.Present { value: st } => if gunbc.runner.runner_slot_actuation.slot_state_active(active: st) { SlotRuns } else if gunbc.runner.runner_slot_actuation.slot_state_stopping(active: st) { SlotStopping } else { SlotStopped }
             }
           }
         }
@@ -3213,11 +3213,11 @@ type RunnerSlotCount
     }
 
 fn slot_activity_is_unread(result: RunnerSlotUnitResult) -> Bool {
-  match result.activity { SlotRuns => false SlotStopped => false SlotActivityUnread => true }
+  match result.activity { SlotRuns => false SlotStopping => false SlotStopped => false SlotActivityUnread => true }
 }
 
 fn slot_activity_is_running(result: RunnerSlotUnitResult) -> Bool {
-  match result.activity { SlotRuns => true SlotStopped => false SlotActivityUnread => false }
+  match result.activity { SlotRuns => true SlotStopping => false SlotStopped => false SlotActivityUnread => false }
 }
 
 fn names_unit(names: std.types.List<std.types.NonEmptyStr>, unit: std.types.NonEmptyStr) -> Bool {

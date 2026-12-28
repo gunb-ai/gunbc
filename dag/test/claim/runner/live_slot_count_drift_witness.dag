@@ -111,6 +111,13 @@ test fn a_slot_whose_state_systemd_did_not_report_or_we_do_not_know_is_unread() 
   read && is_unread(count: counted_from_show(activity: "")) && is_unread(count: counted_from_show(activity: "ActiveState=surprising\n"))
 }
 
+test fn a_slot_that_is_stopping_is_not_counted_as_running() -> Bool {
+  match counted_from_show(activity: "ActiveState=deactivating\n") {
+    std.optional.Present { value: gunbc.runner.runner_host_file_converge.SlotCountDiffers { declared: d, running: n, stopped: st, retiring: _, hand_started: _ } } => n == 0 && d > 0 && std.algebra.length(xs: st) == d
+    _ => false
+  }
+}
+
 test fn a_retiring_runner_and_a_hand_started_one_are_told_apart() -> Bool {
   match srv4_subject() {
     std.optional.Absent => false
