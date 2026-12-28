@@ -1,0 +1,27 @@
+module gunbc.planning.piece.each_model_and_quant_has_graded_runs_on_every_setup_it_fits
+
+
+data model_runs_module: gunbc.planning.piece.NewModule = gunbc.planning.piece.new_module(path: "gunbc.serving.setup_benchmark_model_runs")
+
+data model_runs_witness_module: gunbc.planning.piece.NewModule = gunbc.planning.piece.new_module(path: "test.claim.serving.setup_benchmark_model_runs_witness")
+
+data closing_module: gunbc.planning.piece.NewModule = gunbc.planning.piece.new_module(path: "test.claim.closing.every_active_setup_has_measured_tasks_succeeded")
+
+data each_model_and_quant_has_graded_runs_on_every_setup_it_fits: gunbc.planning.piece.Piece = gunbc.planning.piece.Piece {
+  id: gunbc.planning.piece.pid(s: "each-model-and-quant-has-graded-runs-on-every-setup-it-fits"),
+  identity: gunbc.planning.piece.minted(s: "rn_3W3TRAY9SQ5GWPHQT5S7FKSAEQ"),
+  owner: gunbc.planning.piece.ModelOwner,
+  name: "Each model and quant has graded runs on every listed setup it fits",
+  produces: [
+    gunbc.planning.piece.creates(module_path: model_runs_module),
+    gunbc.planning.piece.creates(module_path: model_runs_witness_module),
+    gunbc.planning.piece.creates(module_path: closing_module),
+  ],
+  delivers: [gunbc.planning.result.every_active_setup_has_measured_tasks_succeeded.every_active_setup_has_measured_tasks_succeeded.id],
+  needs: [
+    gunbc.planning.piece.each_listed_setup_has_a_graded_run_at_every_operating_point.each_listed_setup_has_a_graded_run_at_every_operating_point.id,
+  ],
+  checks: [
+    gunbc.planning.piece.owed_tests(module_path: model_runs_witness_module),
+  ],
+}

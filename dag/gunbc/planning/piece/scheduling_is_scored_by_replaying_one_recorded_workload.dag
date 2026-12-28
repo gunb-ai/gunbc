@@ -1,0 +1,24 @@
+module gunbc.planning.piece.scheduling_is_scored_by_replaying_one_recorded_workload
+
+
+data replay_module: gunbc.planning.piece.NewModule = gunbc.planning.piece.new_module(path: "gunbc.serving.workload_replay")
+
+data replay_witness_module: gunbc.planning.piece.NewModule = gunbc.planning.piece.new_module(path: "test.claim.serving.workload_replay_witness")
+
+data scheduling_is_scored_by_replaying_one_recorded_workload: gunbc.planning.piece.Piece = gunbc.planning.piece.Piece {
+  id: gunbc.planning.piece.pid(s: "scheduling-is-scored-by-replaying-one-recorded-workload"),
+  identity: gunbc.planning.piece.minted(s: "rn_GV9P14VTB18HH7NT1VE5YKNGG3"),
+  owner: gunbc.planning.piece.FleetOwner,
+  name: "Scheduling is scored by replaying one recorded workload on the same setup",
+  produces: [
+    gunbc.planning.piece.creates(module_path: replay_module),
+    gunbc.planning.piece.creates(module_path: replay_witness_module),
+  ],
+  delivers: [],
+  needs: [
+    gunbc.planning.piece.a_benchmark_run_keeps_every_seat_busy_and_grades_each_task_once.a_benchmark_run_keeps_every_seat_busy_and_grades_each_task_once.id,
+  ],
+  checks: [
+    gunbc.planning.piece.owed_tests(module_path: replay_witness_module),
+  ],
+}

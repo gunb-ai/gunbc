@@ -15,6 +15,7 @@ type ServingEngineBuild {
 
 type ServingEngineCell
   = StrataEngineCell { build: ServingEngineBuild, flags: extdeps.strata.serve_flags.StrataServeFlags }
+  | StrataQ4LiteEngineCell { build: ServingEngineBuild, launch: extdeps.strata.q4_lite.StrataQ4LiteLaunch }
 
 type ServingArtifactFile {
   name: std.types.NonEmptyStr
@@ -435,6 +436,7 @@ fn identity_gaps(cell: ServingCellIdentity) -> std.types.List<ServingBenchmarkGa
       std.optional.Present { value: _ } => []
       std.optional.Absent => [GapPoolWorkersUnpinned]
     }
+    StrataQ4LiteEngineCell { build: _, launch: _ } => []
   }
   let one_engine = if cell.topology.engines == 1 { [] } else { [GapEngineCountersCoverOneEngine { engines: cell.topology.engines }] }
   concat(concat(concat(no_gpu, topology), pool), one_engine)

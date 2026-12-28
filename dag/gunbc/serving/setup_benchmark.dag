@@ -1,0 +1,229 @@
+module gunbc.serving.setup_benchmark
+
+
+type SetupLoad
+  = LoadedAlone
+  | LoadedBeside { others: std.types.List<std.types.NonEmptyStr> }
+
+type StartingCache = StartsCold | StartsWarm
+
+type BenchmarkTaskSet {
+  name: std.types.NonEmptyStr
+  prompts: std.content_hash.Sha256Digest
+  grader: std.content_hash.Sha256Digest
+  tasks: std.types.List<std.types.NonEmptyStr>
+}
+
+type TaskBudget {
+  elapsed: std.measure.Microsecond
+  output: std.measure.TokenCount
+}
+
+type AttemptGrade
+  = GradeSucceeded
+  | GradeFailed { reason: std.types.NonEmptyStr }
+  | GradeAbsent
+
+type TaskAttempt {
+  task: std.types.NonEmptyStr
+  started: std.measure.Microsecond
+  ended: std.measure.Microsecond
+  input: std.observation.Measured<std.measure.TokenCount>
+  output: std.observation.Measured<std.measure.TokenCount>
+  grade: AttemptGrade
+}
+
+type SetupReadings {
+  gpu_energy: std.observation.Measured<std.measure.Joule>
+  wall_energy: std.observation.Measured<std.measure.Joule>
+  temperature_peak: std.observation.Measured<std.measure.Celsius>
+  memory_held: std.observation.Measured<std.measure.ByteSize>
+}
+
+type SetupRun {
+  cell: gunbc.serving.serving_benchmark_run_receipt.ServingCellIdentity
+  load: SetupLoad
+  cache: StartingCache
+  task_set: BenchmarkTaskSet
+  budget: TaskBudget
+  in_flight: std.nat.Nat
+  refill_bound: std.measure.Microsecond
+  attempts: std.types.List<TaskAttempt>
+  readings: SetupReadings
+}
+
+type MemoryTime {
+  held: std.measure.ByteSize
+  elapsed: std.measure.Microsecond
+}
+
+type SetupRunResult {
+  attempts: std.nat.Nat
+  tasks: std.nat.Nat
+  succeeded: std.nat.Nat
+  success: std.measure.Permille
+  elapsed: std.measure.Microsecond
+  succeeded_per_hour: std.algebra.FieldOfFractions<std.nat.Nat>
+  seats_busy: std.measure.Permille
+  latency_median: std.measure.Microsecond
+  latency_p95: std.measure.Microsecond
+  input: std.observation.Measured<std.measure.TokenCount>
+  output: std.observation.Measured<std.measure.TokenCount>
+  gpu_energy: std.observation.Measured<std.measure.Joule>
+  wall_energy: std.observation.Measured<std.measure.Joule>
+  memory_time: std.observation.Measured<MemoryTime>
+}
+
+type SetupRunGap
+  = RunHasNoSeats
+  | RunHasNoAttempts
+  | RunTakesNoTime
+  | TaskListedTwice { task: std.types.NonEmptyStr }
+  | TaskNotAttempted { task: std.types.NonEmptyStr }
+  | AttemptOutsideTaskSet { task: std.types.NonEmptyStr }
+  | AttemptEndsBeforeItStarts { task: std.types.NonEmptyStr }
+  | AttemptNotGraded { task: std.types.NonEmptyStr }
+  | MoreInFlightThanSeats { position: std.nat.Nat }
+  | SeatLeftIdle { position: std.nat.Nat, idle: std.measure.Microsecond }
+
+type SetupRunAdmission
+  = SetupRunAdmitted { run: SetupRun, result: SetupRunResult }
+  | SetupRunRefused { gaps: std.types.List<SetupRunGap> }
+
+fn us(t: std.measure.Microsecond) -> std.nat.Nat { std.measure.microsecond_count(m: t) }
+
+fn attempt_duration(a: TaskAttempt) -> std.nat.Nat { if us(t: a.ended) < us(t: a.started) { 0 } else { us(t: a.ended) - us(t: a.started) } }
+
+fn first_start(attempts: std.types.List<TaskAttempt>) -> std.nat.Nat {
+  fold(attempts, init: last_end(attempts: attempts), f: (acc, a) => std.nat.nat_min(a: acc, b: us(t: a.started)))
+}
+
+fn last_end(attempts: std.types.List<TaskAttempt>) -> std.nat.Nat {
+  fold(attempts, init: 0, f: (acc, a) => std.nat.nat_max(a: acc, b: us(t: a.ended)))
+}
+
+fn within_budget(a: TaskAttempt, budget: TaskBudget) -> Bool {
+  attempt_duration(a: a) <= us(t: budget.elapsed) && (match a.output {
+    std.observation.MeasuredValue { value: n } => std.measure.token_count_value(t: n) <= std.measure.token_count_value(t: budget.output)
+    std.observation.MeasuredUnavailable { cause: _ } => false
+  })
+}
+
+fn attempt_earns_credit(a: TaskAttempt, budget: TaskBudget) -> Bool {
+  match a.grade {
+    GradeSucceeded => within_budget(a: a, budget: budget)
+    GradeFailed { reason: _ } => false
+    GradeAbsent => false
+  }
+}
+
+fn tasks_succeeded(run: SetupRun) -> std.nat.Nat {
+  count(filter(run.task_set.tasks, t => any(run.attempts, a => a.task == t && attempt_earns_credit(a: a, budget: run.budget))))
+}
+
+type SeatScan {
+  position: std.nat.Nat
+  gaps: std.types.List<SetupRunGap>
+}
+
+fn seat_gaps(run: SetupRun) -> std.types.List<SetupRunGap> {
+  let starts = sort_by(map(run.attempts, a => us(t: a.started)), t => t)
+  let ends = sort_by(map(run.attempts, a => us(t: a.ended)), t => t)
+  let begin = first_start(attempts: run.attempts)
+  let bound = us(t: run.refill_bound)
+  fold(starts, init: SeatScan { position: 0, gaps: [] }, f: (acc, start) => {
+    let freed = if acc.position < run.in_flight { begin } else {
+      match get(xs: ends, index: acc.position - run.in_flight) {
+        std.optional.Present { value: e } => e
+        std.optional.Absent => begin
+      }
+    }
+    let found = if start < freed { [MoreInFlightThanSeats { position: acc.position }] }
+      else if start - freed > bound { [SeatLeftIdle { position: acc.position, idle: std.measure.microsecond(count: start - freed) }] }
+      else { [] as std.types.List<SetupRunGap> }
+    SeatScan { position: acc.position + 1, gaps: concat(acc.gaps, found) }
+  }).gaps
+}
+
+fn task_gaps(run: SetupRun) -> std.types.List<SetupRunGap> {
+  flat_map(run.task_set.tasks, t => {
+    let twice = if count(filter(run.task_set.tasks, o => o == t)) > 1 { [TaskListedTwice { task: t }] } else { [] as std.types.List<SetupRunGap> }
+    let missed = if any(run.attempts, a => a.task == t) { [] as std.types.List<SetupRunGap> } else { [TaskNotAttempted { task: t }] }
+    concat(twice, missed)
+  })
+}
+
+fn attempt_gaps(run: SetupRun) -> std.types.List<SetupRunGap> {
+  flat_map(run.attempts, a => {
+    let outside = if any(run.task_set.tasks, t => t == a.task) { [] as std.types.List<SetupRunGap> } else { [AttemptOutsideTaskSet { task: a.task }] }
+    let backwards = if us(t: a.ended) < us(t: a.started) { [AttemptEndsBeforeItStarts { task: a.task }] } else { [] as std.types.List<SetupRunGap> }
+    let ungraded = match a.grade {
+      GradeAbsent => [AttemptNotGraded { task: a.task }]
+      GradeSucceeded => [] as std.types.List<SetupRunGap>
+      GradeFailed { reason: _ } => [] as std.types.List<SetupRunGap>
+    }
+    concat(outside, concat(backwards, ungraded))
+  })
+}
+
+fn setup_run_gaps(run: SetupRun) -> std.types.List<SetupRunGap> {
+  if run.in_flight == 0 { [RunHasNoSeats] }
+  else if count(run.attempts) == 0 { [RunHasNoAttempts] }
+  else {
+    let timeless = if last_end(attempts: run.attempts) == first_start(attempts: run.attempts) { [RunTakesNoTime] } else { [] as std.types.List<SetupRunGap> }
+    concat(timeless, concat(task_gaps(run: run), concat(attempt_gaps(run: run), seat_gaps(run: run))))
+  }
+}
+
+fn tokens_total(readings: std.types.List<std.observation.Measured<std.measure.TokenCount>>) -> std.observation.Measured<std.measure.TokenCount> {
+  fold(readings, init: std.observation.MeasuredValue { value: std.measure.token_count(count: 0) }, f: (acc, r) => match acc {
+    std.observation.MeasuredUnavailable { cause: c } => std.observation.MeasuredUnavailable { cause: c }
+    std.observation.MeasuredValue { value: total } => match r {
+      std.observation.MeasuredUnavailable { cause: c } => std.observation.MeasuredUnavailable { cause: c }
+      std.observation.MeasuredValue { value: n } => std.observation.MeasuredValue { value: std.measure.measure_add(a: total, b: n) }
+    }
+  })
+}
+
+fn latency_at(attempts: std.types.List<TaskAttempt>, percent: std.nat.Nat) -> std.measure.Microsecond {
+  let sorted = sort_by(map(attempts, a => attempt_duration(a: a)), d => d)
+  let rank = (count(sorted) * percent + 99) / 100
+  match get(xs: sorted, index: if rank == 0 { 0 } else { rank - 1 }) {
+    std.optional.Present { value: d } => std.measure.microsecond(count: d)
+    std.optional.Absent => std.measure.microsecond(count: 0)
+  }
+}
+
+fn memory_time(held: std.observation.Measured<std.measure.ByteSize>, elapsed: std.measure.Microsecond) -> std.observation.Measured<MemoryTime> {
+  match held {
+    std.observation.MeasuredValue { value: b } => std.observation.MeasuredValue { value: MemoryTime { held: b, elapsed: elapsed } }
+    std.observation.MeasuredUnavailable { cause: c } => std.observation.MeasuredUnavailable { cause: c }
+  }
+}
+
+fn setup_run_result(run: SetupRun) -> SetupRunResult {
+  let elapsed = last_end(attempts: run.attempts) - first_start(attempts: run.attempts)
+  let succeeded = tasks_succeeded(run: run)
+  let busy = fold(run.attempts, init: 0, f: (acc, a) => acc + attempt_duration(a: a))
+  SetupRunResult {
+    attempts: count(run.attempts),
+    tasks: count(run.task_set.tasks),
+    succeeded: succeeded,
+    success: std.measure.permille(count: (succeeded * 1000) / count(run.task_set.tasks)),
+    elapsed: std.measure.microsecond(count: elapsed),
+    succeeded_per_hour: std.algebra.FieldOfFractions { num: succeeded * 3600000000, denom: elapsed },
+    seats_busy: std.measure.permille(count: (busy * 1000) / (elapsed * run.in_flight)),
+    latency_median: latency_at(attempts: run.attempts, percent: 50),
+    latency_p95: latency_at(attempts: run.attempts, percent: 95),
+    input: tokens_total(readings: map(run.attempts, a => a.input)),
+    output: tokens_total(readings: map(run.attempts, a => a.output)),
+    gpu_energy: run.readings.gpu_energy,
+    wall_energy: run.readings.wall_energy,
+    memory_time: memory_time(held: run.readings.memory_held, elapsed: std.measure.microsecond(count: elapsed)),
+  }
+}
+
+fn admit_setup_run(run: SetupRun) -> SetupRunAdmission {
+  let gaps = setup_run_gaps(run: run)
+  if count(gaps) == 0 { SetupRunAdmitted { run: run, result: setup_run_result(run: run) } } else { SetupRunRefused { gaps: gaps } }
+}

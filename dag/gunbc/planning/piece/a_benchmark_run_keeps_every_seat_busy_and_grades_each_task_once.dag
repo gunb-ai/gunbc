@@ -1,0 +1,23 @@
+module gunbc.planning.piece.a_benchmark_run_keeps_every_seat_busy_and_grades_each_task_once
+
+
+data setup_benchmark_module: gunbc.planning.piece.NewModule = gunbc.planning.piece.new_module(path: "gunbc.serving.setup_benchmark")
+
+data setup_benchmark_witness_module: gunbc.planning.piece.NewModule = gunbc.planning.piece.new_module(path: "test.claim.serving.setup_benchmark_witness")
+
+data a_benchmark_run_keeps_every_seat_busy_and_grades_each_task_once: gunbc.planning.piece.Piece = gunbc.planning.piece.Piece {
+  id: gunbc.planning.piece.pid(s: "a-benchmark-run-keeps-every-seat-busy-and-grades-each-task-once"),
+  identity: gunbc.planning.piece.minted(s: "rn_T0ECSPWTTJXZ3FA1B9XNZERDRR"),
+  owner: gunbc.planning.piece.FleetOwner,
+  name: "A benchmark run keeps every seat busy and grades each task once",
+  produces: [
+    gunbc.planning.piece.creates(module_path: setup_benchmark_module),
+    gunbc.planning.piece.changes(module_path: "gunbc.serving.serving_benchmark_run_receipt", decl_name: "ServingEngineCell"),
+    gunbc.planning.piece.creates(module_path: setup_benchmark_witness_module),
+  ],
+  delivers: [],
+  needs: [],
+  checks: [
+    gunbc.planning.piece.owed_tests(module_path: setup_benchmark_witness_module),
+  ],
+}
