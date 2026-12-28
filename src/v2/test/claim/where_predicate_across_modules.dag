@@ -39,21 +39,18 @@ fn wpam_published_predicate_bindings(real: v2.compiler.resolve.ResolvedTree) -> 
   match v2.std.symbol_index.symbol_index_lookup(index: real.resolved_declarations, qualified_path: [^m, ^lib, ^wpam_T]) {
     std.optional.Absent => []
     std.optional.Present { value: decl } =>
-      fold(
-        std.algebra.list_map(
-          xs: v2.std.node.node_subtree_nodes(root: decl),
-          f: n => match v2.std.qualified_name.declaration_reference_path_optional(node: n) {
-            std.optional.Present { value: qn } =>
-              match v2.std.qualified_name.qualified_name_last_segment(qn: qn) {
-                std.optional.Present { value: leaf } => if leaf == ^wpam_q { [qn] } else { [] }
+      match v2.std.type_binder.refinement_declaration_of_node(decl: decl) {
+        std.optional.Absent => []
+        std.optional.Present { value: refinement } =>
+          match v2.compiler.infer.infer_where_sole_predicate(where_clause: refinement.where_clause) {
+            std.optional.Absent => []
+            std.optional.Present { value: predicate } =>
+              match v2.std.qualified_name.declaration_reference_path_optional(node: predicate) {
+                std.optional.Present { value: qn } => [qn]
                 std.optional.Absent => []
               }
-            std.optional.Absent => []
           }
-        ),
-        init: [],
-        f: fn(acc, x) { concat(acc, x) }
-      )
+      }
   }
 }
 
