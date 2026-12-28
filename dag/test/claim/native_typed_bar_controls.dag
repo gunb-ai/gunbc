@@ -1,0 +1,210 @@
+module test.claim.native_typed_bar_controls
+
+data ntb_p_artifact: v2.std.artifact.Artifact = v2.std.artifact.Artifact {
+  kind: v2.std.artifact.SourceFile,
+  id: ^ntb_p_artifact,
+  file_path: "src/v2/pilot/native_typed_bar_controls_p.dag"
+}
+
+fn ntb_p_source(src: String) -> v2.compiler.source_authority.DagSourceReadWitness {
+  v2.compiler.source_authority.DagSourceReadWitness {
+    source: extdeps.communication.medium.Medium { carried: src, fidelity: extdeps.communication.medium.Lossless },
+    artifact: test.claim.native_typed_bar_controls.ntb_p_artifact,
+    compilation_unit: ^ntb_p_cu,
+    source_root: v2.std.cross_tree.import_model.V2Tree
+  }
+}
+
+fn ntb_admission() -> v2.compiler.name_resolve.Admission {
+  v2.compiler.name_resolve.Admission {
+    subject: v2.compiler.name_resolve.ResolutionSubject {
+      name: std.algebra.Cons { head: ^p, tail: std.algebra.Empty }
+    },
+    imports: std.algebra.Empty
+  }
+}
+
+fn ntb_assemble(src: String) -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
+  v2.compiler.program_assembly.assemble_program_from_ingest(
+    ingest: std.algebra.Cons {
+      head: test.claim.native_typed_bar_controls.ntb_p_source(src: src),
+      tail: std.algebra.Empty
+    },
+    admission: test.claim.native_typed_bar_controls.ntb_admission(),
+    lm: v2.extdeps.languages.dag.dag_language_model()
+  )
+}
+
+fn ntb_type_name_source() -> String {
+  "module p\n\ntype Widget { label: Int }\n\nfn bad() -> Int {\n  Widget()\n}\n"
+}
+
+fn ntb_right_call_source() -> String {
+  "module p\n\nfn callee(only_arg: Int) -> Int {\n  only_arg\n}\n\nfn consumer() -> Int {\n  callee(only_arg: 3)\n}\n"
+}
+
+fn ntb_infer_of(
+  resolved: v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree>
+) -> std.optional.Optional<v2.std.diagnostic.Outcome<v2.compiler.inferred_tree.ObligatedInferredTree>> {
+  match resolved {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.optional_absent()
+    v2.std.diagnostic.Accepted { value: root, diagnostics: _ } =>
+      std.optional.optional_present(value: v2.compiler.infer.infer(tree: root))
+  }
+}
+
+fn ntb_fatal_of(
+  o: v2.std.diagnostic.Outcome<v2.compiler.inferred_tree.ObligatedInferredTree>
+) -> std.optional.Optional<v2.std.diagnostic.NonEmptyDiagnostics> {
+  match o {
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => std.optional.optional_absent()
+    v2.std.diagnostic.Rejected { diagnostics: d } => std.optional.optional_present(value: d)
+  }
+}
+
+fn ntb_callee_path_is(callee: v2.std.node.Node, name: v2.std.node.Symbol) -> Bool {
+  match v2.std.qualified_name.declaration_reference_path_optional(node: callee) {
+    std.optional.Absent => false
+    std.optional.Present { value: path } =>
+      path == std.algebra.Cons {
+        head: ^p,
+        tail: std.algebra.Cons { head: name, tail: std.algebra.Empty }
+      }
+  }
+}
+
+fn ntb_correction_is_reference_to(
+  d: v2.std.diagnostic.NonEmptyDiagnostics,
+  name: v2.std.node.Symbol
+) -> Bool {
+  match v2.std.diagnostic.diagnostics_fatal(d: d).correction {
+    v2.std.diagnostic.Suggested { node: s } =>
+      test.claim.native_typed_bar_controls.ntb_callee_path_is(callee: s, name: name)
+    v2.std.diagnostic.Unavailable { reason: _ } => false
+  }
+}
+
+fn ntb_diagnostic_is_not_a_callee_finding(d: v2.std.diagnostic.Diagnostic) -> Bool {
+  d.reason != ^infer_reason_caller_admission_callee_unreadable
+    && d.reason != ^infer_reason_caller_admission_callee_unresolved
+}
+
+fn ntb_no_callee_finding(dd: v2.std.diagnostic.Diagnostics) -> Bool {
+  match dd {
+    v2.std.diagnostic.None => true
+    v2.std.diagnostic.Some { diagnostics: nl } =>
+      test.claim.native_typed_bar_controls.ntb_diagnostic_is_not_a_callee_finding(d: nl.head)
+        && std.algebra.fold_list(
+          xs: nl.tail,
+          empty: true,
+          cons: fn(rest, d) {
+            test.claim.native_typed_bar_controls.ntb_diagnostic_is_not_a_callee_finding(d: d) && rest
+          }
+        )
+  }
+}
+
+fn ntb_application_callee_is(node: v2.std.node.Node, name: v2.std.node.Symbol) -> Bool {
+  match node.kind {
+    v2.std.node.ComputationNode { behavior: v2.std.node.Transform } =>
+      match v2.compiler.infer.infer_application_callee_use(node: node) {
+        std.optional.Absent => false
+        std.optional.Present { value: callee } =>
+          test.claim.native_typed_bar_controls.ntb_callee_path_is(callee: callee, name: name)
+      }
+    v2.std.node.ComputationNode { behavior: _ } => false
+    v2.std.node.TypeNode { connective: _ } => false
+  }
+}
+
+fn ntb_applications_with_callee(node: v2.std.node.Node, name: v2.std.node.Symbol) -> std.types.List<v2.std.node.Node> {
+  let mine =
+    if test.claim.native_typed_bar_controls.ntb_application_callee_is(node: node, name: name) {
+      [node]
+    } else {
+      []
+    }
+  std.algebra.fold_list(
+    xs: node.children,
+    empty: mine,
+    cons: fn(rest, e) {
+      std.algebra.fold_list(
+        xs: test.claim.native_typed_bar_controls.ntb_applications_with_callee(node: e.target, name: name),
+        empty: rest,
+        cons: fn(inner, hit) { std.algebra.list_snoc_item(xs: inner, item: hit) }
+      )
+    }
+  )
+}
+
+fn ntb_unique_application(resolved: v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree>, name: v2.std.node.Symbol) -> std.optional.Optional<v2.std.node.Node> {
+  match resolved {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.optional_absent()
+    v2.std.diagnostic.Accepted { value: root, diagnostics: _ } =>
+      match test.claim.native_typed_bar_controls.ntb_applications_with_callee(node: root.root, name: name) {
+        std.algebra.Empty => std.optional.optional_absent()
+        std.algebra.Cons { head: app, tail: rest } =>
+          match rest {
+            std.algebra.Empty => std.optional.optional_present(value: app)
+            std.algebra.Cons { head: _, tail: _ } => std.optional.optional_absent()
+          }
+      }
+  }
+}
+
+fn ntb_type_name_assembled() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
+  test.claim.native_typed_bar_controls.ntb_assemble(src: test.claim.native_typed_bar_controls.ntb_type_name_source())
+}
+
+fn ntb_right_call_assembled() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
+  test.claim.native_typed_bar_controls.ntb_assemble(src: test.claim.native_typed_bar_controls.ntb_right_call_source())
+}
+
+fn ntb_right_call_inferred() -> std.optional.Optional<v2.std.diagnostic.Outcome<v2.compiler.inferred_tree.ObligatedInferredTree>> {
+  test.claim.native_typed_bar_controls.ntb_infer_of(resolved: test.claim.native_typed_bar_controls.ntb_right_call_assembled())
+}
+
+test fn a_type_name_program_is_assembled() -> Bool {
+  match test.claim.native_typed_bar_controls.ntb_unique_application(resolved: test.claim.native_typed_bar_controls.ntb_type_name_assembled(), name: ^Widget) {
+    std.optional.Present { value: _ } => true
+    std.optional.Absent => false
+  }
+}
+
+test fn a_right_call_program_is_assembled() -> Bool {
+  match test.claim.native_typed_bar_controls.ntb_unique_application(resolved: test.claim.native_typed_bar_controls.ntb_right_call_assembled(), name: ^callee) {
+    std.optional.Present { value: _ } => true
+    std.optional.Absent => false
+  }
+}
+
+test fn a_call_of_a_declared_type_name_refuses_at_typing() -> Bool {
+  let assembled = test.claim.native_typed_bar_controls.ntb_type_name_assembled()
+  match test.claim.native_typed_bar_controls.ntb_unique_application(resolved: assembled, name: ^Widget) {
+    std.optional.Absent => false
+    std.optional.Present { value: app } =>
+      match test.claim.native_typed_bar_controls.ntb_infer_of(resolved: assembled) {
+        std.optional.Absent => false
+        std.optional.Present { value: o } =>
+          match test.claim.native_typed_bar_controls.ntb_fatal_of(o: o) {
+            std.optional.Absent => false
+            std.optional.Present { value: d } =>
+              v2.std.diagnostic.diagnostics_fatal_reason(d: d) == ^infer_reason_caller_admission_callee_unreadable
+                && v2.std.diagnostic.locus_eq(a: v2.std.diagnostic.diagnostics_fatal(d: d).at, b: v2.std.diagnostic.node_locus(node: app))
+                && test.claim.native_typed_bar_controls.ntb_correction_is_reference_to(d: d, name: ^Widget)
+          }
+      }
+  }
+}
+
+test fn a_right_call_of_a_declared_function_is_accepted() -> Bool {
+  match test.claim.native_typed_bar_controls.ntb_right_call_inferred() {
+    std.optional.Absent => false
+    std.optional.Present { value: o } =>
+      match o {
+        v2.std.diagnostic.Rejected { diagnostics: _ } => false
+        v2.std.diagnostic.Accepted { value: _, diagnostics: dd } =>
+          test.claim.native_typed_bar_controls.ntb_no_callee_finding(dd: dd)
+      }
+  }
+}
