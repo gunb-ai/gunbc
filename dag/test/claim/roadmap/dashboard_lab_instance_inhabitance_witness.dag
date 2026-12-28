@@ -68,7 +68,7 @@ fn lab_twin_with_worker_account(worker: gunbc.roadmap.roadmap_deployment_stage.D
 }
 
 test fn the_service_user_worker_twin_keeps_its_owner_and_the_staged_mode() -> Bool {
-  let twin = lab_twin_with_worker_account(worker: gunbc.roadmap.roadmap_deployment_stage.DeclaredWorkerAccount { identity: gunbc.roadmap.roadmap_deployment_stage.WorkerIsServiceUser })
+  let twin = test.claim.roadmap.dashboard_lab_instance_inhabitance_witness.lab_twin_with_worker_account(worker: gunbc.roadmap.roadmap_deployment_stage.DeclaredWorkerAccount { identity: gunbc.roadmap.roadmap_deployment_stage.WorkerIsServiceUser })
   let identity_is_the_service_user =
     gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_worker_identity(instance: twin) == gunbc.roadmap.roadmap_deployment_stage.WorkerIsServiceUser
   let owner_is_the_directory_owner_pair =
@@ -77,24 +77,26 @@ test fn the_service_user_worker_twin_keeps_its_owner_and_the_staged_mode() -> Bo
   let staged_mode_is_kept =
     gunbc.managed_directory.declared_directory_mode_octal(
       m: gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_worker_writable_mode(instance: twin, staged: gunbc.managed_directory.DirectoryOwnerOnly),
-    ) == gunbc.managed_directory.declared_directory_mode_octal(m: gunbc.managed_directory.DirectoryOwnerOnly)
+    ) == "0700"
   identity_is_the_service_user && owner_is_the_directory_owner_pair && staged_mode_is_kept
 }
 
 test fn the_dedicated_worker_twin_of_the_lab_wears_the_dedicated_pair() -> Bool {
-  let twin = lab_twin_with_worker_account(worker: gunbc.roadmap.roadmap_deployment_stage.DeclaredWorkerAccount { identity: gunbc.roadmap.roadmap_deployment_stage.WorkerDedicatedAccount })
+  let twin = test.claim.roadmap.dashboard_lab_instance_inhabitance_witness.lab_twin_with_worker_account(worker: gunbc.roadmap.roadmap_deployment_stage.DeclaredWorkerAccount { identity: gunbc.roadmap.roadmap_deployment_stage.WorkerDedicatedAccount })
   let identity_is_dedicated =
     gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_worker_identity(instance: twin) == gunbc.roadmap.roadmap_deployment_stage.WorkerDedicatedAccount
   let worker_user_is_the_dedicated_account =
-    gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_worker_user(instance: twin) == gunbc.fleet.fleet_posix_accounts.fleet_posix_worker_user.name
+    gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_worker_user(instance: twin) == ("gunbc-worker" as std.types.NonEmptyStr)
   let owner_is_the_shared_group_pair =
     gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_worker_writable_owner(instance: twin).user == twin.directory_owner.user
-      && gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_worker_writable_owner(instance: twin).group == gunbc.fleet.fleet_posix_accounts.fleet_posix_worker_shared_group_name
+      && gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_worker_writable_owner(instance: twin).group == ("gunbc-attempt" as std.types.NonEmptyStr)
   let staged_mode_becomes_the_shared_pair =
     gunbc.managed_directory.declared_directory_mode_octal(
       m: gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_worker_writable_mode(instance: twin, staged: gunbc.managed_directory.DirectoryOwnerOnly),
-    ) == gunbc.managed_directory.declared_directory_mode_octal(m: gunbc.managed_directory.DirectoryOwnerGroupWritableSetgid)
-  identity_is_dedicated && worker_user_is_the_dedicated_account && owner_is_the_shared_group_pair && staged_mode_becomes_the_shared_pair
+    ) == "2770"
+  let git_worker_grant_mode_is_the_shared_octal =
+    gunbc.roadmap.roadmap_dashboard_instance.dashboard_git_worker_directory_mode_octal(mode: gunbc.roadmap.roadmap_dashboard_instance.dashboard_git_worker_granted_directory_mode) == "2770"
+  identity_is_dedicated && worker_user_is_the_dedicated_account && owner_is_the_shared_group_pair && staged_mode_becomes_the_shared_pair && git_worker_grant_mode_is_the_shared_octal
 }
 
 test fn witness_supplied_row_is_the_lab_row_at_a_supplied_root() -> Bool {

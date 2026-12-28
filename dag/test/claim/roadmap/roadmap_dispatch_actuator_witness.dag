@@ -782,35 +782,8 @@ test fn the_prepare_step_creates_the_publication_directory_with_the_attempt_dire
     && string_contains(s: wire, pattern: "-d")
 }
 
-fn lab_worker_twin(worker: gunbc.roadmap.roadmap_deployment_stage.DashboardWorkerAccountSelection) -> gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance {
-  gunbc.roadmap.roadmap_dashboard_instance.isolated_dashboard_instance_admitting(
-    deployment: gunbc.deployment_risk.srv1_lab_codex_feedback_deployment,
-    instance_id: "srv1-lab-worker-account-twin" as std.types.NonEmptyStr,
-    stage: gunbc.roadmap.roadmap_deployment_stage.Test,
-    layout: gunbc.host.host_layout.srv1_host_layout(),
-    root: gunbc.roadmap.roadmap_dashboard_instance.srv1_dashboard_lab_root,
-    serve_function: "roadmap_serve_handle_srv1_lab_worker_account_twin" as std.types.NonEmptyStr,
-    listen_port: 18091,
-    source_seed: gunbc.roadmap.roadmap_dashboard_instance.DashboardSeededByConvergence {
-      serve_binary_origin: gunbc.roadmap.roadmap_dashboard_instance.BuildInPlaceFromAdmittedRevision,
-      apply_workdir: gunbc.roadmap.roadmap_dashboard_instance.dashboard_apply_neutral_workdir,
-    },
-    actuation: gunbc.roadmap.roadmap_dashboard_instance.DashboardActuating,
-    actuator_host: gunbc.host.host_layout.srv1_host_layout().host_identity,
-    admitted_revision: gunbc.roadmap.roadmap_deployment_stage.DeclaredAcceptanceSource { source: gunbc.roadmap.roadmap_dashboard_instance.srv1_lab_admitted_revision_source },
-    dispatch_base_ref: gunbc.roadmap.roadmap_dashboard_instance.srv1_lab_admitted_revision_source.ref_name as std.types.NonEmptyStr,
-    publication_base_branch: gunbc.roadmap.roadmap_dashboard_instance.srv1_lab_publication_base_branch,
-    worker: worker,
-    provision_parent_root: gunbc.roadmap.roadmap_dashboard_instance.srv1_dashboard_lab_provision_parent,
-    belt_max_concurrent: gunbc.roadmap.roadmap_dashboard_instance.srv1_lab_belt_max_concurrent,
-    belt_spawn_mode_override: std.optional.Present { value: gunbc.roadmap.roadmap_spawn_mode.ManualReady },
-    materialization_store_root: gunbc.roadmap.roadmap_deployment_stage.DeclaredStore { root: std.optional.Present { value: std.materialization_store_grant.PersistentInstanceWorkspace { scope: gunbc.persistent_instance_roots.Srv1Lab } } },
-    dispatch_worker_memory_max: gunbc.roadmap.roadmap_dashboard_instance.srv1_lab_dispatch_worker_memory_max,
-  )
-}
-
 test fn the_service_user_worker_twin_attempt_directory_stays_one_owner_only_install() -> Bool {
-  let instance = lab_worker_twin(worker: gunbc.roadmap.roadmap_deployment_stage.DeclaredWorkerAccount { identity: gunbc.roadmap.roadmap_deployment_stage.WorkerIsServiceUser })
+  let instance = test.claim.roadmap.dashboard_lab_instance_inhabitance_witness.lab_twin_with_worker_account(worker: gunbc.roadmap.roadmap_deployment_stage.DeclaredWorkerAccount { identity: gunbc.roadmap.roadmap_deployment_stage.WorkerIsServiceUser })
   let node_id = "rnfx_BELTCAUSEPROBE" as gunbc.planning.piece.MintedIdentity
   let key = "a0123456789abcdef"
   let argvs = gunbc.roadmap.roadmap_dispatch_actuator.attempt_state_prepare_argvs_for_instance(instance: instance, node_id: node_id, attempt_key: key)
@@ -818,11 +791,11 @@ test fn the_service_user_worker_twin_attempt_directory_stays_one_owner_only_inst
   let scratch = std.filesystem.path_parent_directory(path: gunbc.roadmap.roadmap_attempt_state_store.attempt_log_member_text(instance: instance, node_id: node_id, attempt_key: key, member: gunbc.roadmap.roadmap_attempt_state_store.AttemptWorkerLog))
   let owner_only = extdeps.tools.gnu_coreutils.coreutils_directory_mode_operand(mode: gunbc.managed_directory.declared_directory_mode(m: gunbc.managed_directory.DirectoryOwnerOnly))
   std.algebra.length(xs: argvs) == 1
-    && all_owner_only_with(argvs: argvs, owner_only: owner_only, attempt_dir: attempt_dir, scratch: scratch)
+    && test.claim.roadmap.roadmap_dispatch_actuator_witness.all_owner_only_with(argvs: argvs, owner_only: owner_only, attempt_dir: attempt_dir, scratch: scratch)
 }
 
 test fn the_dedicated_worker_attempt_directory_is_group_traversable_and_its_scratch_group_writable() -> Bool {
-  let instance = lab_worker_twin(worker: gunbc.roadmap.roadmap_deployment_stage.DeclaredWorkerAccount { identity: gunbc.roadmap.roadmap_deployment_stage.WorkerDedicatedAccount })
+  let instance = test.claim.roadmap.dashboard_lab_instance_inhabitance_witness.lab_twin_with_worker_account(worker: gunbc.roadmap.roadmap_deployment_stage.DeclaredWorkerAccount { identity: gunbc.roadmap.roadmap_deployment_stage.WorkerDedicatedAccount })
   let node_id = "rnfx_BELTCAUSEPROBE" as gunbc.planning.piece.MintedIdentity
   let key = "a0123456789abcdef"
   let argvs = gunbc.roadmap.roadmap_dispatch_actuator.attempt_state_prepare_argvs_for_instance(instance: instance, node_id: node_id, attempt_key: key)
@@ -852,23 +825,23 @@ fn umask_of(props: std.types.List<extdeps.systemd.systemd_run.SystemdRunProperty
 }
 
 test fn the_service_user_worker_twin_unit_carries_no_umask() -> Bool {
-  let lab = umask_of(props: gunbc.roadmap.roadmap_dispatch_actuator.dispatch_worker_unit_properties(instance: lab_worker_twin(worker: gunbc.roadmap.roadmap_deployment_stage.DeclaredWorkerAccount { identity: gunbc.roadmap.roadmap_deployment_stage.WorkerIsServiceUser }), working_directory: "/wt", attempt_worktree: "/wt", worker_log_path: "/wt/log", granted: std.measure.kibibyte(count: 1048576), process_bounds: gunbc.roadmap.dispatch_worker_unit_confinement.session_process_bounds, exit_hook: "true" as std.types.NonEmptyStr, launch_route: gunbc.roadmap.roadmap_attempt_occurrence.UnitRunOnSystemManager))
+  let lab = test.claim.roadmap.roadmap_dispatch_actuator_witness.umask_of(props: gunbc.roadmap.roadmap_dispatch_actuator.dispatch_worker_unit_properties(instance: test.claim.roadmap.dashboard_lab_instance_inhabitance_witness.lab_twin_with_worker_account(worker: gunbc.roadmap.roadmap_deployment_stage.DeclaredWorkerAccount { identity: gunbc.roadmap.roadmap_deployment_stage.WorkerIsServiceUser }), working_directory: "/wt", attempt_worktree: "/wt", worker_log_path: "/wt/log", granted: std.measure.kibibyte(count: 1048576), process_bounds: gunbc.roadmap.dispatch_worker_unit_confinement.session_process_bounds, exit_hook: "true" as std.types.NonEmptyStr, launch_route: gunbc.roadmap.roadmap_attempt_occurrence.UnitRunOnSystemManager))
   count(lab) == 0
 }
 
 test fn the_dedicated_worker_unit_runs_at_umask_0002_and_the_service_user_unit_does_not() -> Bool {
-  let lab = umask_of(props: gunbc.roadmap.roadmap_dispatch_actuator.dispatch_worker_unit_properties(instance: lab_worker_twin(worker: gunbc.roadmap.roadmap_deployment_stage.DeclaredWorkerAccount { identity: gunbc.roadmap.roadmap_deployment_stage.WorkerDedicatedAccount }), working_directory: "/wt", attempt_worktree: "/wt", worker_log_path: "/wt/log", granted: std.measure.kibibyte(count: 1048576), process_bounds: gunbc.roadmap.dispatch_worker_unit_confinement.session_process_bounds, exit_hook: "true" as std.types.NonEmptyStr, launch_route: gunbc.roadmap.roadmap_attempt_occurrence.UnitRunOnSystemManager))
+  let lab = test.claim.roadmap.roadmap_dispatch_actuator_witness.umask_of(props: gunbc.roadmap.roadmap_dispatch_actuator.dispatch_worker_unit_properties(instance: test.claim.roadmap.dashboard_lab_instance_inhabitance_witness.lab_twin_with_worker_account(worker: gunbc.roadmap.roadmap_deployment_stage.DeclaredWorkerAccount { identity: gunbc.roadmap.roadmap_deployment_stage.WorkerDedicatedAccount }), working_directory: "/wt", attempt_worktree: "/wt", worker_log_path: "/wt/log", granted: std.measure.kibibyte(count: 1048576), process_bounds: gunbc.roadmap.dispatch_worker_unit_confinement.session_process_bounds, exit_hook: "true" as std.types.NonEmptyStr, launch_route: gunbc.roadmap.roadmap_attempt_occurrence.UnitRunOnSystemManager))
   let live = umask_of(props: gunbc.roadmap.roadmap_dispatch_actuator.dispatch_worker_unit_properties(instance: gunbc.roadmap.roadmap_dashboard_instance.srv1_live_dashboard_instance(), working_directory: "/wt", attempt_worktree: "/wt", worker_log_path: "/wt/log", granted: std.measure.kibibyte(count: 1048576), process_bounds: gunbc.roadmap.dispatch_worker_unit_confinement.session_process_bounds, exit_hook: "true" as std.types.NonEmptyStr, launch_route: gunbc.roadmap.roadmap_attempt_occurrence.UnitRunOnSystemManager))
   lab == ["0002"] && count(live) == 0
 }
 
 test fn the_service_user_worker_twin_worktree_grant_is_empty() -> Bool {
-  count(gunbc.roadmap.roadmap_dispatch_actuator.dispatch_attempt_worker_worktree_grant(instance: lab_worker_twin(worker: gunbc.roadmap.roadmap_deployment_stage.DeclaredWorkerAccount { identity: gunbc.roadmap.roadmap_deployment_stage.WorkerIsServiceUser }), attempt_worktree: "/opt/gunbc-lab/x/attempts/n-ak", group: "gunbc-attempt" as std.types.NonEmptyStr)) == 0
+  count(gunbc.roadmap.roadmap_dispatch_actuator.dispatch_attempt_worker_worktree_grant(instance: test.claim.roadmap.dashboard_lab_instance_inhabitance_witness.lab_twin_with_worker_account(worker: gunbc.roadmap.roadmap_deployment_stage.DeclaredWorkerAccount { identity: gunbc.roadmap.roadmap_deployment_stage.WorkerIsServiceUser }), attempt_worktree: "/opt/gunbc-lab/x/attempts/n-ak", group: "gunbc-attempt" as std.types.NonEmptyStr)) == 0
 }
 
 test fn the_dedicated_worker_worktree_grant_sweeps_then_proves_and_never_touches_the_pointer() -> Bool {
   let wt = "/opt/gunbc-lab/x/attempts/n-ak"
-  let lab = gunbc.roadmap.roadmap_dispatch_actuator.dispatch_attempt_worker_worktree_grant(instance: lab_worker_twin(worker: gunbc.roadmap.roadmap_deployment_stage.DeclaredWorkerAccount { identity: gunbc.roadmap.roadmap_deployment_stage.WorkerDedicatedAccount }), attempt_worktree: wt, group: "gunbc-attempt" as std.types.NonEmptyStr)
+  let lab = gunbc.roadmap.roadmap_dispatch_actuator.dispatch_attempt_worker_worktree_grant(instance: test.claim.roadmap.dashboard_lab_instance_inhabitance_witness.lab_twin_with_worker_account(worker: gunbc.roadmap.roadmap_deployment_stage.DeclaredWorkerAccount { identity: gunbc.roadmap.roadmap_deployment_stage.WorkerDedicatedAccount }), attempt_worktree: wt, group: "gunbc-attempt" as std.types.NonEmptyStr)
   let live = gunbc.roadmap.roadmap_dispatch_actuator.dispatch_attempt_worker_worktree_grant(instance: gunbc.roadmap.roadmap_dashboard_instance.srv1_live_dashboard_instance(), attempt_worktree: wt, group: "gunbc-attempt" as std.types.NonEmptyStr)
   let words = map(lab, c => extdeps.exec.command.argv_words(command: c))
   count(lab) == 2 && count(live) == 0
