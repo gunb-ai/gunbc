@@ -73,8 +73,7 @@ test fn w_a_data_only_supermicro_row_resolves_and_its_neighbour_release_does_not
 }
 
 data supermicro_witness_endpoint: extdeps.bmc.endpoint.BmcControllerEndpoint = extdeps.bmc.endpoint.BmcControllerEndpoint {
-  host: gunbc.fleet.fleet_host_identity.operator_host_ba61f9,
-  address: "192.168.10.61" as std.types.NonEmptyStr,
+  host: "192.0.2.61" as std.types.NonEmptyStr,
 }
 
 data supermicro_witness_observed_at: std.types.EpochMs = 1793300005000
@@ -104,13 +103,13 @@ fn supermicro_observed_access() -> extdeps.bmc.access_profile.BmcAccessObservati
 test fn w_two_rows_for_one_release_answer_ambiguous_with_count_two() -> Bool {
   let rows = [observed_row(firmware: supermicro_release(raw: "1.52")), observed_row(firmware: supermicro_release(raw: "1.52"))]
   match gunbc.host.bmc_release_capability_catalog.bmc_release_capability_row_for(rows: rows, firmware: supermicro_release(raw: "1.52")) {
-    gunbc.host.bmc_release_capability_catalog.BmcReleaseCapabilityAmbiguous { count: count } => count == 2
+    gunbc.host.bmc_release_capability_catalog.BmcReleaseCapabilityAmbiguous { firmware: _, count: count } => count == 2
     _ => false
   }
 }
 
 test fn w_host_capability_row_resolves_an_observed_supermicro_access() -> Bool {
-  match gunbc.host.host_capability_row.host_capability_row(evidence: gunbc.machine_intake.megarac_operation_evidence.megarac_operation_evidence_fixture_none(), access: supermicro_observed_access()) {
+  match gunbc.host.host_capability_row.host_capability_row(evidence: gunbc.host.megarac_managed_host.megarac_operation_evidence(), access: supermicro_observed_access()) {
     gunbc.host.host_capability_row.HostCapabilityRowResolved { lookup: gunbc.host.bmc_release_capability_catalog.BmcReleaseCapabilityUncatalogued { firmware: f } } =>
       extdeps.bmc.capability.bmc_firmware_release_identity_eq(a: f, b: supermicro_release(raw: "1.52"))
     _ => false
