@@ -17859,7 +17859,8 @@ fn build_module_context(contributions: List<ItemContribution>,
       v1.compiler.infer_items.FnItem =>
         match c.resolved_item.body {
           std.optional.Present { value: body_node } =>
-            let named = v1.compiler.infer_service.collect_named_service_calls(texpr: body_node, declared_services: declared_services, source_indices: env.source_indices)
+            let bound_names = v1.compiler.infer_service.collect_named_service_bound_names(texpr: body_node, params: c.resolved_item.params, source_indices: env.source_indices)
+            let named = v1.compiler.infer_service.collect_named_service_calls(texpr: body_node, declared_services: declared_services, bound_names: bound_names, source_indices: env.source_indices)
             let missing = named |> filter(n => !(c.item_info.service_names |> any(sv => sv == n)))
             if (missing |> count) == 0 {
               c
