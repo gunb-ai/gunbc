@@ -814,17 +814,23 @@ fn project_construct_relabel(
         v2.std.compilers.target_model.TargetValueExprRecordConstruct =>
           match construct_spelling_under_declared_type(node: node, index: index, target: target) {
             std.optional.Absent => outcome
-            std.optional.Present { value: spelling } =>
-              match v2.std.compilers.target_model.target_value_expr_record_construct_field_slots_from_wire(wire: expr.node) {
-                v2.std.diagnostic.Accepted { value: slots, diagnostics: _ } =>
-                  v2.std.diagnostic.outcome_accepted(
-                    value: v2.std.compilers.target_model.target_value_expression_record_construct(
-                      type_name: spelling,
-                      fields: slots
-                    )
-                  )
-                v2.std.diagnostic.Rejected { diagnostics: rd } =>
-                  v2.std.diagnostic.Accepted { value: expr, diagnostics: v2.std.diagnostic.Some { diagnostics: rd } }
+            std.optional.Present { value: spelling_outcome } =>
+              match spelling_outcome {
+                v2.std.diagnostic.Rejected { diagnostics: sd } =>
+                  v2.std.diagnostic.Rejected { diagnostics: sd }
+                v2.std.diagnostic.Accepted { value: spelling, diagnostics: _ } =>
+                  match v2.std.compilers.target_model.target_value_expr_record_construct_field_slots_from_wire(wire: expr.node) {
+                    v2.std.diagnostic.Accepted { value: slots, diagnostics: sd2 } =>
+                      v2.std.diagnostic.Accepted {
+                        value: v2.std.compilers.target_model.target_value_expression_record_construct(
+                          type_name: spelling,
+                          fields: slots
+                        ),
+                        diagnostics: v2.std.diagnostic.diagnostics_merge(outer: d, inner: sd2)
+                      }
+                    v2.std.diagnostic.Rejected { diagnostics: rd } =>
+                      v2.std.diagnostic.Rejected { diagnostics: rd }
+                  }
               }
           }
         _ => outcome
