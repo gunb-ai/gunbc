@@ -787,11 +787,9 @@ test fn the_service_user_worker_twin_attempt_directory_stays_one_owner_only_inst
   let node_id = "rnfx_BELTCAUSEPROBE" as gunbc.planning.piece.MintedIdentity
   let key = "a0123456789abcdef"
   let argvs = gunbc.roadmap.roadmap_dispatch_actuator.attempt_state_prepare_argvs_for_instance(instance: instance, node_id: node_id, attempt_key: key)
-  let attempt_dir = gunbc.roadmap.roadmap_attempt_state_store.attempt_state_directory_text(instance: instance, node_id: node_id, attempt_key: key, directory: gunbc.roadmap.roadmap_attempt_state_store.AttemptDirectoryRoot)
-  let scratch = std.filesystem.path_parent_directory(path: gunbc.roadmap.roadmap_attempt_state_store.attempt_log_member_text(instance: instance, node_id: node_id, attempt_key: key, member: gunbc.roadmap.roadmap_attempt_state_store.AttemptWorkerLog))
-  let owner_only = extdeps.tools.gnu_coreutils.coreutils_directory_mode_operand(mode: gunbc.managed_directory.declared_directory_mode(m: gunbc.managed_directory.DirectoryOwnerOnly))
-  std.algebra.length(xs: argvs) == 1
-    && test.claim.roadmap.roadmap_dispatch_actuator_witness.all_owner_only_with(argvs: argvs, owner_only: owner_only, attempt_dir: attempt_dir, scratch: scratch)
+  let command = fold(argvs, init: [] as std.types.List<String>, f: (acc, a) => concat(acc, concat([a.program], a.args)))
+  count(argvs) == 1
+    && join(command, separator: "\0") == join(["/usr/bin/install", "-d", "-m", "00700", "/opt/gunbc-lab/codex-provider-feedback-v0/attempt-state/rnfx_BELTCAUSEPROBE-aa0123456789abcdef", "/opt/gunbc-lab/codex-provider-feedback-v0/attempt-state/rnfx_BELTCAUSEPROBE-aa0123456789abcdef/worker", "/opt/gunbc-lab/codex-provider-feedback-v0/attempt-state/rnfx_BELTCAUSEPROBE-aa0123456789abcdef/publication", "/opt/gunbc-lab/codex-provider-feedback-v0/attempt-state/rnfx_BELTCAUSEPROBE-aa0123456789abcdef/verification", "/opt/gunbc-lab/codex-provider-feedback-v0/attempt-state/rnfx_BELTCAUSEPROBE-aa0123456789abcdef/review", "/opt/gunbc-lab/codex-provider-feedback-v0/attempt-state/rnfx_BELTCAUSEPROBE-aa0123456789abcdef/audit", "/opt/gunbc-lab/codex-provider-feedback-v0/attempt-state/rnfx_BELTCAUSEPROBE-aa0123456789abcdef/worker/provider-events.jsonl.wire/"], separator: "\0")
 }
 
 test fn the_dedicated_worker_attempt_directory_is_group_traversable_and_its_scratch_group_writable() -> Bool {
@@ -803,9 +801,9 @@ test fn the_dedicated_worker_attempt_directory_is_group_traversable_and_its_scra
   let scratch = std.filesystem.path_parent_directory(path: gunbc.roadmap.roadmap_attempt_state_store.attempt_log_member_text(instance: instance, node_id: node_id, attempt_key: key, member: gunbc.roadmap.roadmap_attempt_state_store.AttemptWorkerLog))
   let publication_dir = gunbc.roadmap.roadmap_attempt_state_store.attempt_state_directory_text(instance: instance, node_id: node_id, attempt_key: key, directory: gunbc.roadmap.roadmap_attempt_state_store.AttemptDirectoryPublication)
   let wire_dir = gunbc.roadmap.roadmap_attempt_state_store.attempt_state_directory_text(instance: instance, node_id: node_id, attempt_key: key, directory: gunbc.roadmap.roadmap_attempt_state_store.AttemptDirectoryWire)
-  let traverse = extdeps.tools.gnu_coreutils.coreutils_directory_mode_operand(mode: gunbc.managed_directory.declared_directory_mode(m: gunbc.managed_directory.DirectoryOwnerAllGroupTraverseSetgid))
-  let writable = extdeps.tools.gnu_coreutils.coreutils_directory_mode_operand(mode: gunbc.managed_directory.declared_directory_mode(m: gunbc.managed_directory.DirectoryOwnerGroupWritableSetgid))
-  let owner_only = extdeps.tools.gnu_coreutils.coreutils_directory_mode_operand(mode: gunbc.managed_directory.declared_directory_mode(m: gunbc.managed_directory.DirectoryOwnerOnly))
+  let traverse = "02750"
+  let writable = "02770"
+  let owner_only = "00700"
   let setgid_traverse = gunbc.managed_directory.declared_directory_mode(m: gunbc.managed_directory.DirectoryOwnerAllGroupTraverseSetgid)
   std.algebra.length(xs: argvs) == 3
     && any(argvs, a => any(a.args, w => w == attempt_dir) && any(a.args, w => w == traverse) && !any(a.args, w => w == scratch))
@@ -848,6 +846,7 @@ test fn the_dedicated_worker_worktree_grant_sweeps_then_proves_and_never_touches
     && all(words, ws => any(ws, w => w == join([wt, "/.git"], "")) && any(ws, w => w == "-prune"))
     && any(words, ws => any(ws, w => w == "g+w") && !any(ws, w => w == "-group"))
     && any(words, ws => any(ws, w => w == "-group") && any(ws, w => w == "gunbc-attempt") && any(ws, w => w == "false"))
+    && join(map(words, ws => if any(ws, w => w == "-group") { "P" } else { "S" }), separator: "") == "SP"
 }
 
 test fn the_service_user_worker_prepare_stays_one_owner_only_install() -> Bool {

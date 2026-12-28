@@ -35,9 +35,13 @@ test fn dashboard_lab_instance_inhabitance_shapes() -> Bool {
         && attempt_state_child == ("attempt-state" as std.types.NonEmptyStr)
     gunbc.roadmap.roadmap_dashboard_instance.DispatchStateHostShared { worktree_root: _, attempt_state_root: _ } => false
   }
+  let directory_owner_is_the_service_principal =
+    lab.directory_owner.user == gunbc.managed_directory.srv1_dashboard_service_principal().name
+      && lab.directory_owner.group == gunbc.managed_directory.srv1_dashboard_service_principal().name
   roots_are_the_production_pair
     && paths_are_the_production_derivation
     && dispatch_state_is_instance_owned
+    && directory_owner_is_the_service_principal
 }
 
 fn lab_twin_with_worker_account(worker: gunbc.roadmap.roadmap_deployment_stage.DashboardWorkerAccountSelection) -> gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance {
@@ -78,7 +82,11 @@ test fn the_service_user_worker_twin_keeps_its_owner_and_the_staged_mode() -> Bo
     gunbc.managed_directory.declared_directory_mode_octal(
       m: gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_worker_writable_mode(instance: twin, staged: gunbc.managed_directory.DirectoryOwnerOnly),
     ) == "0700"
-  identity_is_the_service_user && owner_is_the_directory_owner_pair && staged_mode_is_kept
+  let second_staged_mode_is_kept_too =
+    gunbc.managed_directory.declared_directory_mode_octal(
+      m: gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_worker_writable_mode(instance: twin, staged: gunbc.managed_directory.DirectoryOwnerAllGroupTraverseSetgid),
+    ) == "2750"
+  identity_is_the_service_user && owner_is_the_directory_owner_pair && staged_mode_is_kept && second_staged_mode_is_kept_too
 }
 
 test fn the_dedicated_worker_twin_of_the_lab_wears_the_dedicated_pair() -> Bool {
