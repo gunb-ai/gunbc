@@ -93,11 +93,13 @@ fn finished_events(ctx: Context, item: gunbc.roadmap.piece_snapshot.Item, order:
 fn finish(ctx: Context, item: gunbc.roadmap.piece_snapshot.Item, index: Int) -> Decision {
   let order = gunbc.roadmap.piece_snapshot.finish_order(item: item, pulls: ctx.snapshot.pulls)
   let merged = gunbc.roadmap.piece_snapshot.deliveries(item: item, pulls: ctx.snapshot.pulls)
-  let start = gunbc.roadmap.piece_history.text(doc: item.history.saved, key: "main")
-  let before_start = if start == "" { [] } else { filter(merged, pr => gunbc.roadmap.piece_store.ancestor(layout: ctx.layout, before: pr.commit, after: start)) }
   if order <= 0 || gunbc.roadmap.piece_snapshot.backlog(item: item) || (gunbc.roadmap.piece_snapshot.changed(item: item) && !gunbc.roadmap.piece_snapshot.unowned_change(item: item)) || count(item.piece.checks) == 0 { Refuse { reason: concat("not finished ", item.piece.id as String) } }
   else if any(merged, pr => !gunbc.roadmap.piece_store.ancestor(layout: ctx.layout, before: pr.commit, after: ctx.snapshot.main)) { Refuse { reason: "merge absent from main" } }
-  else { Append { events: finished_events(ctx: ctx, item: item, order: order, merged: merged, before_start: before_start, index: index), token: "" } }
+  else {
+    let start = gunbc.roadmap.piece_history.text(doc: item.history.saved, key: "main")
+    let before_start = if start == "" { [] } else { filter(merged, pr => gunbc.roadmap.piece_store.ancestor(layout: ctx.layout, before: pr.commit, after: start)) }
+    Append { events: finished_events(ctx: ctx, item: item, order: order, merged: merged, before_start: before_start, index: index), token: "" }
+  }
 }
 
 fn ahead(other: gunbc.roadmap.piece_snapshot.Item, item: gunbc.roadmap.piece_snapshot.Item) -> Bool {
