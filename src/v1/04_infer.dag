@@ -1342,8 +1342,10 @@ fn admission_default_call_scan(
     v1.std.core.ExprCall { call_semantics: cs, descent_evidence: _ } =>
       match cs {
         std.optional.Absent => DefaultCallScan { has_call: true, effectful: ["the call was not inferred"] }
-        std.optional.Present { value: v1.std.core.PlainCallSemantics { target: t, admission: _ } } => admission_default_scan_target(t: t, registry: registry)
-        std.optional.Present { value: v1.std.core.ResolvedDirectCallSemantics { target: t, application_plan: _, admission: _ } } => admission_default_scan_target(t: t, registry: registry)
+        std.optional.Present { value: v1.std.core.PlainCallSemantics { target: t, admission: v1.std.core.NoAdmissionEvidence } } => admission_default_scan_target(t: t, registry: registry)
+        std.optional.Present { value: v1.std.core.PlainCallSemantics { target: _, admission: _ } } => DefaultCallScan { has_call: true, effectful: [] }
+        std.optional.Present { value: v1.std.core.ResolvedDirectCallSemantics { target: t, application_plan: _, admission: v1.std.core.NoAdmissionEvidence } } => admission_default_scan_target(t: t, registry: registry)
+        std.optional.Present { value: v1.std.core.ResolvedDirectCallSemantics { target: _, application_plan: _, admission: _ } } => DefaultCallScan { has_call: true, effectful: [] }
         std.optional.Present { value: v1.std.core.LookupCallSemantics { target: t } } => admission_default_scan_target(t: t, registry: registry)
         std.optional.Present { value: v1.std.core.FunctionValueCallSemantics } => DefaultCallScan { has_call: true, effectful: [] }
       }
