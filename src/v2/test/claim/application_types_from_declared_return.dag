@@ -34,19 +34,60 @@ fn atd_infer_reason(src: String) -> v2.std.node.Symbol {
   }
 }
 
+data atd_q_artifact: v2.std.artifact.Artifact = v2.std.artifact.Artifact {
+  kind: v2.std.artifact.SourceFile,
+  id: ^application_types_from_declared_return_q_artifact,
+  file_path: "src/v2/pilot/application_types_from_declared_return_q.dag"
+}
+
+data atd_r_artifact: v2.std.artifact.Artifact = v2.std.artifact.Artifact {
+  kind: v2.std.artifact.SourceFile,
+  id: ^application_types_from_declared_return_r_artifact,
+  file_path: "src/v2/pilot/application_types_from_declared_return_r.dag"
+}
+
+fn atd_source(src: String, artifact: v2.std.artifact.Artifact, cu: v2.std.node.Symbol) -> v2.compiler.source_authority.DagSourceReadWitness {
+  v2.compiler.source_authority.DagSourceReadWitness {
+    source: extdeps.communication.medium.Medium { carried: src, fidelity: extdeps.communication.medium.Lossless },
+    artifact: artifact,
+    compilation_unit: cu,
+    source_root: v2.std.cross_tree.import_model.V2Tree
+  }
+}
+
+fn atd_assemble_with_peers(p_src: String, peers: std.types.List<v2.compiler.source_authority.DagSourceReadWitness>) -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
+  v2.compiler.program_assembly.assemble_program_from_ingest(
+    ingest: std.algebra.Cons {
+      head: v2.test.claim.application_types_from_declared_return.atd_source(
+        src: p_src,
+        artifact: v2.test.claim.type_param_binder_frame.tpb_artifact,
+        cu: ^type_param_binder_frame_cu
+      ),
+      tail: peers
+    },
+    admission: v2.compiler.name_resolve.Admission {
+      subject: v2.compiler.name_resolve.ResolutionSubject {
+        name: std.algebra.Cons { head: ^p, tail: std.algebra.Empty }
+      },
+      imports: std.algebra.Empty
+    },
+    lm: v2.extdeps.languages.dag.dag_language_model()
+  )
+}
+
 fn atd_primitive_infer_reason(src: String) -> v2.std.node.Symbol {
-  match v2.test.claim.body_let_annotation.bla_assemble_with_peers(
+  match v2.test.claim.application_types_from_declared_return.atd_assemble_with_peers(
     p_src: src,
     peers: [
-      v2.test.claim.body_let_annotation.bla_source(
+      v2.test.claim.application_types_from_declared_return.atd_source(
         src: v2.test.claim.application_types_from_declared_return.atd_primitive_peers,
-        artifact: v2.test.claim.body_let_annotation.bla_q_artifact,
-        cu: ^body_let_annotation_q_cu
+        artifact: v2.test.claim.application_types_from_declared_return.atd_q_artifact,
+        cu: ^application_types_from_declared_return_q_cu
       ),
-      v2.test.claim.body_let_annotation.bla_source(
+      v2.test.claim.application_types_from_declared_return.atd_source(
         src: v2.test.claim.application_types_from_declared_return.atd_primitive_roster,
-        artifact: v2.test.claim.body_let_annotation.bla_r_artifact,
-        cu: ^body_let_annotation_r_cu
+        artifact: v2.test.claim.application_types_from_declared_return.atd_r_artifact,
+        cu: ^application_types_from_declared_return_r_cu
       )
     ]
   ) {
