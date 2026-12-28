@@ -237,7 +237,19 @@ test fn acceptance_bare_head_stays_out_with_its_provider_loaded() -> Bool {
     v2.std.diagnostic.Accepted { value: fold, diagnostics: _ } =>
       v2.lens.module_graph.reference_derived_edge_fold_is_total(fold: fold)
         && !any(xs: fold.edges, predicate: fn(e) {
-          e.target_module == test.claim.namespace_reference_derived_closure_acceptance.acceptance_provider_module
+          if e.path == test.claim.namespace_reference_derived_closure_acceptance.acceptance_bare_subject_path {
+            if e.target_declared {
+              if e.target_module == test.claim.namespace_reference_derived_closure_acceptance.acceptance_std_integer_module {
+                false
+              } else {
+                true
+              }
+            } else {
+              true
+            }
+          } else {
+            true
+          }
         })
     v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
