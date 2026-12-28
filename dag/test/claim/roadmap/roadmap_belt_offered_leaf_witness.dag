@@ -165,7 +165,7 @@ fn loud(r: gunbc.roadmap.roadmap_launch_admission.LaunchRefusal) -> Bool {
 
 fn spawn_command_args(
   node: gunbc.roadmap.roadmap_model.RoadmapNode,
-  run: gunbc.roadmap.roadmap_dispatch_actuator.DispatchWorkerRun,
+  run: gunbc.roadmap.dispatch_worker_run_argv.DispatchWorkerRun,
   opens_claim: Bool,
 ) -> std.types.List<String> {
   match test.claim.roadmap.roadmap_dispatch_actuator_witness.fx_snapshot_free_plan(
@@ -386,7 +386,7 @@ test fn the_brief_names_the_leaf_only_where_a_claim_is_opened() -> Bool {
       std.optional.Absent => false
       std.optional.Present { value: node } =>
         any(
-          xs: spawn_command_args(node: node, run: gunbc.roadmap.roadmap_dispatch_actuator.DispatchWorkerFirst, opens_claim: true),
+          xs: spawn_command_args(node: node, run: gunbc.roadmap.dispatch_worker_run_argv.DispatchWorkerFirst, opens_claim: true),
           arg =>
             arg.starts_with("brief=")
               && string_contains(s: arg, pattern: join(["Node: ", piece.id as String], ""))
@@ -395,7 +395,7 @@ test fn the_brief_names_the_leaf_only_where_a_claim_is_opened() -> Bool {
           && !any(
             xs: spawn_command_args(
               node: node,
-              run: gunbc.roadmap.roadmap_dispatch_actuator.DispatchWorkerContinuedFrom { branch: "gunbc/feedfacefeedface" },
+              run: gunbc.roadmap.dispatch_worker_run_argv.DispatchWorkerContinuedFrom { branch: "gunbc/feedfacefeedface" },
               opens_claim: false,
             ),
             arg => arg.starts_with("brief=") && string_contains(s: arg, pattern: "Leaf: "),
