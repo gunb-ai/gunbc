@@ -206,6 +206,28 @@ pub(super) fn write_output_files(
     Ok(())
 }
 
+fn render_diagnostics(result: &PipelineResult) {
+    use v1_compiler::gunbc_cli_diagnostic::diagnostic_summary;
+    use v1_compiler::v1_compiler_compile::{cli_diagnostic, source_indices_by_file};
+    if result.diagnostics.is_empty() {
+        return;
+    }
+    let indices = source_indices_by_file(result.newline_indices.clone());
+    let written = write_advisories();
+    let mut blocking = 0;
+    for diagnostic in result.diagnostics.iter() {
+        let row = cli_diagnostic(diagnostic.clone(), indices.clone(), blocking, written);
+        blocking = row.blocking;
+        if !row.text.is_empty() {
+            eprintln!("{}", row.text);
+        }
+    }
+    eprintln!(
+        "\n{}",
+        diagnostic_summary(result.diagnostics.len() as i64, blocking, written)
+    );
+}
+
 pub(super) fn compile_local(
     source_roots: Vec<String>,
     output_dir: Option<String>,

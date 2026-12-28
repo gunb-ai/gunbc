@@ -284,12 +284,15 @@ test data w_candidate_renders_the_build_slice_identity_host_boundary_function_te
 test data w_candidate_qualifies_the_diagnostic_span_helpers_test: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
     fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(stage0_host_probe_source)),
-    emitted_file: "src/main.rs",
+    emitted_file: "src/gunbc_cli_dispatch_host_generated.rs",
     includes: [
-      "v1_compiler::v1_std_core::render_span_location",
-      "v1_compiler::v1_std_core::located_span_of"
+      "v1_compiler::v1_compiler_compile::\{cli_diagnostic, source_indices_by_file\}",
+      "v1_compiler::gunbc_cli_diagnostic::diagnostic_summary",
+      "let indices = source_indices_by_file(result.newline_indices.clone());",
+      "let row = cli_diagnostic(diagnostic.clone(), indices.clone(), blocking, written);",
+      "diagnostic_summary(result.diagnostics.len() as i64, blocking, written)"
     ],
-    excludes: []
+    excludes: ["fn render_one_diagnostic(", "byte_to_line_col("]
   )
 
 test data w_candidate_renders_the_main_instrumentation_test: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =

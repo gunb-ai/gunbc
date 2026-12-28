@@ -4,14 +4,10 @@
 
 use v1_compiler::cli_run::stage0_command;
 
-use im::HashMap;
 use std::rc::Rc;
 use v1_compiler::cli_run;
 use v1_compiler::gunbc_host_placement::{cli_compile_placement, CliCompilePlacement};
 use v1_compiler::v1_compiler_compile::PipelineResult;
-use v1_compiler::v1_std_core::{
-    byte_to_line_col, diagnostic_to_message, diagnostic_to_span, source_line_at, NewlineIndex,
-};
 
 mod gunbc_cli_dispatch_host_generated;
 
@@ -268,150 +264,10 @@ impl v1_compiler::gunbc_cli_dispatch_generated::CliDispatchHost for RetainedCliH
     }
 }
 
-/// Severity of one diagnostic, as a TOTAL partition.
-///
-/// The deleted `cli_run` pair asked two independent questions -- `..._is_hard` and an
-/// `..._is_advisory` ALLOWLIST -- so a non-blocking variant absent from the allowlist was counted
-/// by NEITHER: rendered to the terminal while every reported count read zero for it, the silent
-/// wrongness gunbc.design_argument::fail_closed forbids, reachable by adding a variant and forgetting a list. One classification
-/// with no third arm makes that unwritable: `hard + advisory == diagnostics.len()` by
-/// construction.
-///
-/// `is_interpreter_blocking_diagnostic` is the whole native answer. `cli_run` differed in one
-/// arm -- `UnlistedImportUse`, escalated to blocking via a policy read that reached a full source
-/// resolve, entry-graph build and interpreter run: the escape-hatch mechanism this cut removes,
-/// a projection owning a compiler invocation. The base predicate already answers `false` there,
-/// and import-list enforcement is being deleted at its root, so the override has no referent in
-/// the terminal model.
-/// A NOTE ON THE PARAMETER TYPE, wrong in both directions before the compiler could speak.
-/// `PipelineResult.diagnostics` is declared `Rc<Vec<Rc<ErrorNode>>>`, but
-/// `v1_compiler_compile.rs` opens with `use im::{.., Vector as Vec}`, so the field is an
-/// `im::Vector`: the declaring file's imports are part of the type. The deleted helpers'
-/// `compile_clean_im_vector_*` name was accurate and the signatures were "corrected" away from
-/// it on the strength of a declaration that reads as std `Vec`.
-enum DiagnosticSeverity {
-    Blocking,
-    Advisory,
-}
-
-fn classify_diagnostic(d: &Rc<v1_compiler::v1_std_core::ErrorNode>) -> DiagnosticSeverity {
-    if v1_compiler::v1_std_core::is_interpreter_blocking_diagnostic(d.diagnostic.clone()) {
-        DiagnosticSeverity::Blocking
-    } else {
-        DiagnosticSeverity::Advisory
-    }
-}
-
-fn blocking_diagnostic_count(
-    diagnostics: &im::Vector<Rc<v1_compiler::v1_std_core::ErrorNode>>,
-) -> usize {
-    diagnostics
-        .iter()
-        .filter(|d| matches!(classify_diagnostic(d), DiagnosticSeverity::Blocking))
-        .count()
-}
-
-fn render_diagnostics(result: &PipelineResult) {
-    if result.diagnostics.is_empty() {
-        return;
-    }
-
-    let index_map: HashMap<String, Rc<NewlineIndex>> = result
-        .newline_indices
-        .iter()
-        .map(|idx| (idx.file.clone(), idx.clone()))
-        .collect();
-
-    // An advisory is written only where the installed output policy lets its channel through;
-    // a blocking diagnostic always is. The counts below still cover the whole population, so a
-    // suppressed advisory is counted, never silent.
-    let advisories_written = v1_compiler::v1_interpreter::output_decision(
+fn write_advisories() -> bool {
+    v1_compiler::v1_interpreter::output_decision(
         v1_compiler::v1_interpreter::OutputChannel::AdvisoryDiagnostic,
-    ) != v1_compiler::v1_interpreter::OutputDecision::Suppressed;
-    for d in result.diagnostics.iter() {
-        if advisories_written || matches!(classify_diagnostic(d), DiagnosticSeverity::Blocking) {
-            render_one_diagnostic(d, &index_map, "");
-        }
-    }
-
-    let hard = blocking_diagnostic_count(result.diagnostics.as_ref());
-    // Derived, not separately scanned: the two counts partition one population, so they
-    // cannot disagree with the total or with each other.
-    let advisory = result.diagnostics.len() - hard;
-    if advisory > 0 {
-        eprintln!(
-            "\n{hard} blocking error(s), {advisory} advisory diagnostic(s) (policy: gunbc.compile_clean_diagnostic_policy){}",
-            if advisories_written {
-                ""
-            } else {
-                "; the advisories were not written: the installed output policy suppresses advisory diagnostics"
-            }
-        );
-    } else {
-        eprintln!("\n{hard} error(s)");
-    }
-}
-
-fn render_one_diagnostic(
-    d: &Rc<v1_compiler::v1_std_core::ErrorNode>,
-    index_map: &HashMap<String, Rc<NewlineIndex>>,
-    indent: &str,
-) {
-    let severity = match classify_diagnostic(d) {
-        DiagnosticSeverity::Advisory => "advisory",
-        DiagnosticSeverity::Blocking => "error",
-    };
-    let message = diagnostic_to_message(d.diagnostic.clone());
-    let span = diagnostic_to_span(d.diagnostic.clone());
-
-    let located = if span.file.is_empty() {
-        None
-    } else {
-        index_map.get(&span.file).map(|idx| {
-            let lc = byte_to_line_col(idx.clone(), span.start);
-            (idx, lc)
-        })
-    };
-    let location = if !span.file.is_empty() {
-        if let Some((_, lc)) = &located {
-            format!("{}:{}:{}", span.file, lc.line, lc.col)
-        } else {
-            span.file.clone()
-        }
-    } else if !d.module_name.is_empty() {
-        d.module_name.clone()
-    } else {
-        String::new()
-    };
-
-    if location.is_empty() {
-        eprintln!("{}{}: {}", indent, severity, message);
-    } else {
-        eprintln!("{}{}[{}]: {}", indent, severity, location, message);
-    }
-
-    {
-        if let Some((idx, lc)) = &located {
-            let line_text = source_line_at(Rc::clone(idx), lc.line);
-            let line_num = format!("{}", lc.line);
-            let gutter_width = line_num.len();
-            eprintln!("{} {} |", indent, " ".repeat(gutter_width));
-            eprintln!("{} {} | {}", indent, line_num, line_text);
-
-            let span_len = std::cmp::max(1, (span.end - span.start) as usize);
-            let col_offset = (lc.col - 1) as usize;
-            eprintln!(
-                "{} {} | {}{}",
-                indent,
-                " ".repeat(gutter_width),
-                " ".repeat(col_offset),
-                "^".repeat(std::cmp::min(
-                    span_len,
-                    line_text.len().saturating_sub(col_offset)
-                ))
-            );
-        }
-    }
+    ) != v1_compiler::v1_interpreter::OutputDecision::Suppressed
 }
 
 #[cfg(test)]
