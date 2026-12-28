@@ -129,7 +129,7 @@ fn pulls_wellformed(pulls: std.types.List<gunbc.roadmap.piece_snapshot.Pull>) ->
   !any(pulls, pr => pr.number <= 0 || !std.types.commit_sha_text_holds(head: pr.head) || pr.merged < 0 || (pr.merged > 0 && !std.types.commit_sha_text_holds(head: pr.commit)))
 }
 
-type DecisionFacts = OpenFacts { number: Int, names: std.types.List<String>, finishes: std.types.List<String> } | MergedFacts { number: Int, names: std.types.List<String>, finishes: std.types.List<String>, head: String, commit: String, url: String, at: String, merged: Int }
+type DecisionFacts = OpenFacts { number: Int, names: std.types.List<String> } | MergedFacts { number: Int, names: std.types.List<String>, finishes: std.types.List<String>, head: String, commit: String, url: String, at: String, merged: Int }
 
 fn decision_name_set(xs: std.types.List<String>) -> std.types.List<String> {
   let empty: std.types.List<String> = []
@@ -140,10 +140,10 @@ fn decision_name_set(xs: std.types.List<String>) -> std.types.List<String> {
 fn decision_facts(pulls: std.types.List<gunbc.roadmap.piece_snapshot.Pull>) -> std.types.List<gunbc.roadmap.piece_snapshot.DecisionFacts> {
   std.algebra.list_sort_by_key(
     xs: map(filter(pulls, pr => gunbc.roadmap.piece_snapshot.pull_bears_names(pr: pr)), pr => if pr.merged == 0
-      { gunbc.roadmap.piece_snapshot.OpenFacts { number: pr.number, names: gunbc.roadmap.piece_snapshot.decision_name_set(pr.names), finishes: gunbc.roadmap.piece_snapshot.decision_name_set(pr.finishes) } }
+      { gunbc.roadmap.piece_snapshot.OpenFacts { number: pr.number, names: gunbc.roadmap.piece_snapshot.decision_name_set(concat(pr.names, pr.finishes)) } }
       else { gunbc.roadmap.piece_snapshot.MergedFacts { number: pr.number, names: gunbc.roadmap.piece_snapshot.decision_name_set(pr.names), finishes: gunbc.roadmap.piece_snapshot.decision_name_set(pr.finishes), head: pr.head, commit: pr.commit, url: pr.url, at: pr.at, merged: pr.merged } }),
     key: f => match f {
-      gunbc.roadmap.piece_snapshot.OpenFacts { number: n, names: _, finishes: _ } => n
+      gunbc.roadmap.piece_snapshot.OpenFacts { number: n, names: _ } => n
       gunbc.roadmap.piece_snapshot.MergedFacts { number: n, names: _, finishes: _, head: _, commit: _, url: _, at: _, merged: _ } => n
     },
     order: std.algebra.int_total_order())
