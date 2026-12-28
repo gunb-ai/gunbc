@@ -50,6 +50,7 @@ fn complete_work(by: gunbc.roadmap.native_route_reading.SeedBuildSliceIdentity) 
     build_client: present(answer(input: "build-client:one-unit", answer: "sha:client-reply", exit: 0, by: by)),
     remote_compile: present(answer(input: "remote-compile:core", answer: "sha:artifact", exit: 0, by: by)),
     claims: std.optional.Present { value: [gunbc.repository_source_cutover_run.ClaimRequest { asked: asked_label, answers: [held_answer(label: asked_label, by: by)], exit: 0 }] },
+    carried: [held_answer(label: asked_label, by: by)],
   }
 }
 
@@ -116,11 +117,11 @@ fn comparison_answer_at(run: gunbc.repository_source_cutover_run.CutoverRun, kin
 }
 
 fn switched_claims(run: gunbc.repository_source_cutover_run.CutoverRun, requests: std.types.List<gunbc.repository_source_cutover_run.ClaimRequest>) -> gunbc.repository_source_cutover_run.CutoverRun {
-  switched_with_work(run: run, work: gunbc.repository_source_cutover_run.cutover_work_with_claims(work: run.switched.work, requests: some_requests(requests: requests)))
+  switched_with_work(run: run, work: gunbc.repository_source_cutover_run.cutover_work_with_claims(work: run.switched.work, requests: some_requests(requests: requests), carried: carried_by(requests: requests)))
 }
 
 fn comparison_claims(run: gunbc.repository_source_cutover_run.CutoverRun, requests: std.types.List<gunbc.repository_source_cutover_run.ClaimRequest>) -> gunbc.repository_source_cutover_run.CutoverRun {
-  comparison_with_work(run: run, work: gunbc.repository_source_cutover_run.cutover_work_with_claims(work: run.comparison.work, requests: some_requests(requests: requests)))
+  comparison_with_work(run: run, work: gunbc.repository_source_cutover_run.cutover_work_with_claims(work: run.comparison.work, requests: some_requests(requests: requests), carried: carried_by(requests: requests)))
 }
 
 fn report_of(run: gunbc.repository_source_cutover_run.CutoverRun) -> String {
@@ -144,13 +145,17 @@ fn some_requests(requests: std.types.List<gunbc.repository_source_cutover_run.Cl
   std.optional.Present { value: requests }
 }
 
+fn carried_by(requests: std.types.List<gunbc.repository_source_cutover_run.ClaimRequest>) -> std.types.List<gunbc.repository_source_cutover_run.ClaimAnswer> {
+  fold(requests, init: [], f: (acc, request) => concat(acc, request.answers))
+}
+
 fn run_with_claims_on_both_sides(switched_requests: std.types.List<gunbc.repository_source_cutover_run.ClaimRequest>, comparison_requests: std.types.List<gunbc.repository_source_cutover_run.ClaimRequest>) -> gunbc.repository_source_cutover_run.CutoverRun {
   let base = accepted_run()
   let sw = base.switched
   let co = base.comparison
   gunbc.repository_source_cutover_run.CutoverRun {
-    switched: gunbc.repository_source_cutover_run.CutoverSwitched { snapshot_commit: sw.snapshot_commit, snapshot_tree: sw.snapshot_tree, checkout_slice: sw.checkout_slice, binary_slice: sw.binary_slice, heal: sw.heal, work: gunbc.repository_source_cutover_run.cutover_work_with_claims(work: sw.work, requests: some_requests(requests: switched_requests)) },
-    comparison: gunbc.repository_source_cutover_run.CutoverComparison { snapshot_commit: co.snapshot_commit, snapshot_tree: co.snapshot_tree, work: gunbc.repository_source_cutover_run.cutover_work_with_claims(work: co.work, requests: some_requests(requests: comparison_requests)) },
+    switched: gunbc.repository_source_cutover_run.CutoverSwitched { snapshot_commit: sw.snapshot_commit, snapshot_tree: sw.snapshot_tree, checkout_slice: sw.checkout_slice, binary_slice: sw.binary_slice, heal: sw.heal, work: gunbc.repository_source_cutover_run.cutover_work_with_claims(work: sw.work, requests: some_requests(requests: switched_requests), carried: carried_by(requests: switched_requests)) },
+    comparison: gunbc.repository_source_cutover_run.CutoverComparison { snapshot_commit: co.snapshot_commit, snapshot_tree: co.snapshot_tree, work: gunbc.repository_source_cutover_run.cutover_work_with_claims(work: co.work, requests: some_requests(requests: comparison_requests), carried: carried_by(requests: comparison_requests)) },
   }
 }
 
@@ -348,7 +353,7 @@ test fn every_refusal_of_the_accepted_run_reads_as_a_line() -> Bool {
     gunbc.repository_source_cutover_run.WorkAnswerDiffers { kind: gunbc.repository_source_cutover_run.Cli, switched: "a" as std.types.NonEmptyStr, comparison: "b" as std.types.NonEmptyStr },
     gunbc.repository_source_cutover_run.LabelAskedOnOneSideOnly { side: gunbc.repository_source_cutover_run.Switched, label: asked_label },
     gunbc.repository_source_cutover_run.LabelNotAnswered { side: gunbc.repository_source_cutover_run.Switched, label: asked_label },
-    gunbc.repository_source_cutover_run.LabelNotAskedFor { side: gunbc.repository_source_cutover_run.Switched, asked: asked_label, answer_carried: other_label },
+    gunbc.repository_source_cutover_run.LabelNotAskedFor { side: gunbc.repository_source_cutover_run.Switched, answer_carried: other_label },
     gunbc.repository_source_cutover_run.LabelAnsweredTwice { side: gunbc.repository_source_cutover_run.Switched, label: asked_label, count: 2 },
     gunbc.repository_source_cutover_run.LabelNotHeld { side: gunbc.repository_source_cutover_run.Comparison, label: asked_label, verdict: gunbc.target_invocation.ClaimDidNotHold },
     gunbc.repository_source_cutover_run.VerdictDiffers { label: asked_label, switched: gunbc.target_invocation.ClaimHeld, comparison: gunbc.target_invocation.ClaimDidNotHold },

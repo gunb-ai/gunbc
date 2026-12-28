@@ -55,6 +55,7 @@ type CutoverWork {
   build_client: std.optional.Optional<WorkAnswer>
   remote_compile: std.optional.Optional<WorkAnswer>
   claims: std.optional.Optional<std.types.List<ClaimRequest>>
+  carried: std.types.List<ClaimAnswer>
 }
 
 type CutoverSwitched {
@@ -97,7 +98,7 @@ type CutoverRefusal
   | WorkAnswerDiffers { kind: CutoverWorkKind, switched: std.types.NonEmptyStr, comparison: std.types.NonEmptyStr }
   | LabelAskedOnOneSideOnly { side: CutoverSide, label: std.types.NonEmptyStr }
   | LabelNotAnswered { side: CutoverSide, label: std.types.NonEmptyStr }
-  | LabelNotAskedFor { side: CutoverSide, asked: std.types.NonEmptyStr, answer_carried: std.types.NonEmptyStr }
+  | LabelNotAskedFor { side: CutoverSide, answer_carried: std.types.NonEmptyStr }
   | LabelAnsweredTwice { side: CutoverSide, label: std.types.NonEmptyStr, count: Int }
   | LabelNotHeld { side: CutoverSide, label: std.types.NonEmptyStr, verdict: gunbc.target_invocation.ClaimRouteVerdict }
   | VerdictDiffers { label: std.types.NonEmptyStr, switched: gunbc.target_invocation.ClaimRouteVerdict, comparison: gunbc.target_invocation.ClaimRouteVerdict }
@@ -123,7 +124,7 @@ fn cutover_refusal_arm(cause: CutoverRefusal) -> String {
     WorkAnswerDiffers { kind: _, switched: _, comparison: _ } => "work-answer-differs"
     LabelAskedOnOneSideOnly { side: _, label: _ } => "label-asked-on-one-side-only"
     LabelNotAnswered { side: _, label: _ } => "label-not-answered"
-    LabelNotAskedFor { side: _, asked: _, answer_carried: _ } => "label-not-asked-for"
+    LabelNotAskedFor { side: _, answer_carried: _ } => "label-not-asked-for"
     LabelAnsweredTwice { side: _, label: _, count: _ } => "label-answered-twice"
     LabelNotHeld { side: _, label: _, verdict: _ } => "label-not-held"
     VerdictDiffers { label: _, switched: _, comparison: _ } => "verdict-differs"
@@ -135,18 +136,22 @@ fn cutover_refusal_arm(cause: CutoverRefusal) -> String {
 
 fn cutover_work_with(work: CutoverWork, kind: CutoverWorkKind, answer: std.optional.Optional<WorkAnswer>) -> CutoverWork {
   match kind {
-    FileRoute => CutoverWork { file_route: answer, text_route: work.text_route, cli: work.cli, evaluator: work.evaluator, build_client: work.build_client, remote_compile: work.remote_compile, claims: work.claims }
-    TextRoute => CutoverWork { file_route: work.file_route, text_route: answer, cli: work.cli, evaluator: work.evaluator, build_client: work.build_client, remote_compile: work.remote_compile, claims: work.claims }
-    Cli => CutoverWork { file_route: work.file_route, text_route: work.text_route, cli: answer, evaluator: work.evaluator, build_client: work.build_client, remote_compile: work.remote_compile, claims: work.claims }
-    Evaluator => CutoverWork { file_route: work.file_route, text_route: work.text_route, cli: work.cli, evaluator: answer, build_client: work.build_client, remote_compile: work.remote_compile, claims: work.claims }
-    BuildClient => CutoverWork { file_route: work.file_route, text_route: work.text_route, cli: work.cli, evaluator: work.evaluator, build_client: answer, remote_compile: work.remote_compile, claims: work.claims }
-    RemoteCompile => CutoverWork { file_route: work.file_route, text_route: work.text_route, cli: work.cli, evaluator: work.evaluator, build_client: work.build_client, remote_compile: answer, claims: work.claims }
-    Claims => CutoverWork { file_route: work.file_route, text_route: work.text_route, cli: work.cli, evaluator: work.evaluator, build_client: work.build_client, remote_compile: work.remote_compile, claims: work.claims }
+    FileRoute => CutoverWork { file_route: answer, text_route: work.text_route, cli: work.cli, evaluator: work.evaluator, build_client: work.build_client, remote_compile: work.remote_compile, claims: work.claims, carried: work.carried }
+    TextRoute => CutoverWork { file_route: work.file_route, text_route: answer, cli: work.cli, evaluator: work.evaluator, build_client: work.build_client, remote_compile: work.remote_compile, claims: work.claims, carried: work.carried }
+    Cli => CutoverWork { file_route: work.file_route, text_route: work.text_route, cli: answer, evaluator: work.evaluator, build_client: work.build_client, remote_compile: work.remote_compile, claims: work.claims, carried: work.carried }
+    Evaluator => CutoverWork { file_route: work.file_route, text_route: work.text_route, cli: work.cli, evaluator: answer, build_client: work.build_client, remote_compile: work.remote_compile, claims: work.claims, carried: work.carried }
+    BuildClient => CutoverWork { file_route: work.file_route, text_route: work.text_route, cli: work.cli, evaluator: work.evaluator, build_client: answer, remote_compile: work.remote_compile, claims: work.claims, carried: work.carried }
+    RemoteCompile => CutoverWork { file_route: work.file_route, text_route: work.text_route, cli: work.cli, evaluator: work.evaluator, build_client: work.build_client, remote_compile: answer, claims: work.claims, carried: work.carried }
+    Claims => CutoverWork { file_route: work.file_route, text_route: work.text_route, cli: work.cli, evaluator: work.evaluator, build_client: work.build_client, remote_compile: work.remote_compile, claims: work.claims, carried: work.carried }
   }
 }
 
-fn cutover_work_with_claims(work: CutoverWork, requests: std.optional.Optional<std.types.List<ClaimRequest>>) -> CutoverWork {
-  CutoverWork { file_route: work.file_route, text_route: work.text_route, cli: work.cli, evaluator: work.evaluator, build_client: work.build_client, remote_compile: work.remote_compile, claims: requests }
+fn cutover_work_with_claims(work: CutoverWork, requests: std.optional.Optional<std.types.List<ClaimRequest>>, carried: std.types.List<ClaimAnswer>) -> CutoverWork {
+  CutoverWork { file_route: work.file_route, text_route: work.text_route, cli: work.cli, evaluator: work.evaluator, build_client: work.build_client, remote_compile: work.remote_compile, claims: requests, carried: carried }
+}
+
+fn cutover_answers_carried(work: CutoverWork) -> std.types.List<ClaimAnswer> {
+  work.carried
 }
 
 fn cutover_side_name(side: CutoverSide) -> String {
@@ -212,7 +217,7 @@ fn cutover_refusal_report(cause: CutoverRefusal) -> String {
     WorkAnswerDiffers { kind, switched, comparison } => join(["the ", cutover_work_kind_name(kind), " answered ", comparison, " before the switch and ", switched, " after"], "")
     LabelAskedOnOneSideOnly { side, label } => join(["only the ", cutover_side_name(side), " side asked for ", label], "")
     LabelNotAnswered { side, label } => join([cutover_side_name(side), " was asked for ", label, " and answered nothing"], "")
-    LabelNotAskedFor { side, asked, answer_carried } => join(["the ", cutover_side_name(side), " request for ", asked, " was answered by ", answer_carried], "")
+    LabelNotAskedFor { side, answer_carried } => join(["the ", cutover_side_name(side), " side carried an answer for ", answer_carried, ", which its requests did not ask for"], "")
     LabelAnsweredTwice { side, label, count: n } => join(["the ", cutover_side_name(side), " side answered ", label, " ", to_string(n), " times"], "")
     LabelNotHeld { side, label, verdict: v } => join(["the ", cutover_side_name(side), " side did not hold ", label, " (", cutover_verdict_word(v), ")"], "")
     VerdictDiffers { label, switched, comparison } => join([label, " read ", cutover_verdict_word(comparison), " before the switch and ", cutover_verdict_word(switched), " after"], "")
@@ -323,13 +328,10 @@ fn cutover_off_binary_work(switched: CutoverSwitched) -> std.optional.Optional<C
 }
 
 fn cutover_off_binary_claim(switched: CutoverSwitched) -> std.optional.Optional<CutoverRefusal> {
-  let hits = filter(cutover_requests_of(work: switched.work), r => any(r.answers, a => a.answered_by != switched.binary_slice))
+  let hits = filter(cutover_answers_carried(work: switched.work), a => a.answered_by != switched.binary_slice)
   match std.algebra.list_head(xs: hits) {
     std.optional.Absent => std.optional.Absent
-    std.optional.Present { value: request } => match std.algebra.list_head(xs: filter(request.answers, a => a.answered_by != switched.binary_slice)) {
-      std.optional.Absent => std.optional.Absent
-      std.optional.Present { value: answer } => std.optional.Present { value: AnsweredByOtherBinary { side: Switched, kind: Claims, answered_by: answer.answered_by as std.types.NonEmptyStr, expected: switched.binary_slice as std.types.NonEmptyStr } }
-    }
+    std.optional.Present { value: answer } => std.optional.Present { value: AnsweredByOtherBinary { side: Switched, kind: Claims, answered_by: answer.answered_by as std.types.NonEmptyStr, expected: switched.binary_slice as std.types.NonEmptyStr } }
   }
 }
 
@@ -423,14 +425,11 @@ fn cutover_work_kind_refusal(switched: CutoverSwitched, comparison: CutoverCompa
   ))
 }
 
-fn cutover_stray_answer(side: CutoverSide, requests: std.types.List<ClaimRequest>) -> std.optional.Optional<CutoverRefusal> {
-  let hits = filter(requests, r => any(r.answers, a => a.label != r.asked))
+fn cutover_stray_answer(side: CutoverSide, work: CutoverWork, asked: std.types.List<std.types.NonEmptyStr>) -> std.optional.Optional<CutoverRefusal> {
+  let hits = filter(cutover_answers_carried(work: work), a => !cutover_label_in(labels: asked, label: a.label))
   match std.algebra.list_head(xs: hits) {
     std.optional.Absent => std.optional.Absent
-    std.optional.Present { value: request } => match std.algebra.list_head(xs: filter(request.answers, a => a.label != request.asked)) {
-      std.optional.Absent => std.optional.Absent
-      std.optional.Present { value: answer } => std.optional.Present { value: LabelNotAskedFor { side: side, asked: request.asked, answer_carried: answer.label } }
-    }
+    std.optional.Present { value: answer } => std.optional.Present { value: LabelNotAskedFor { side: side, answer_carried: answer.label } }
   }
 }
 
@@ -561,8 +560,8 @@ fn cutover_claim_refusal(switched: CutoverSwitched, comparison: CutoverCompariso
   cutover_first_refusal(checks: [
     cutover_one_side_label(side: Switched, labels: filter(after, l => !cutover_label_in(labels: before, label: l))),
     cutover_one_side_label(side: Comparison, labels: filter(before, l => !cutover_label_in(labels: after, label: l))),
-    cutover_stray_answer(side: Switched, requests: cutover_requests_of(work: switched.work)),
-    cutover_stray_answer(side: Comparison, requests: cutover_requests_of(work: comparison.work)),
+    cutover_stray_answer(side: Switched, work: switched.work, asked: concat(after, before)),
+    cutover_stray_answer(side: Comparison, work: comparison.work, asked: concat(after, before)),
     cutover_unanswered_label(side: Switched, work: switched.work, labels: after),
     cutover_unanswered_label(side: Comparison, work: comparison.work, labels: before),
     cutover_answered_twice(side: Switched, work: switched.work, labels: after),
