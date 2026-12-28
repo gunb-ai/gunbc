@@ -90,10 +90,11 @@ test fn a_nic_blamed_by_an_open_bet_is_not_admitted_as_primary() -> Bool {
     renderer: gunbc.host.host_primary_network_desired.srv1_primary_network_desired.renderer,
     addressing: gunbc.host.host_primary_network_desired.srv1_primary_network_desired.addressing,
     mtu: gunbc.host.host_primary_network_desired.srv1_primary_network_desired.mtu,
-    adopted: gunbc.host.host_primary_network_desired.srv1_primary_network_desired.adopted,
+    arriving_nic: none,
+    attachment: gunbc.host.host_primary_network_desired.srv1_primary_network_desired.attachment,
   }
-  (match gunbc.host.host_primary_network.primary_nic_admission(d: gunbc.host.host_primary_network_desired.srv1_primary_network_desired) { gunbc.host.host_primary_network.PrimaryNicAdmitted => true  gunbc.host.host_primary_network.PrimaryNicRefusedOpenBets { bets: _ } => false })
-    && (match gunbc.host.host_primary_network.primary_nic_admission(d: x550_row) { gunbc.host.host_primary_network.PrimaryNicRefusedOpenBets { bets: bs } => length(bs) == 2  gunbc.host.host_primary_network.PrimaryNicAdmitted => false })
+  (match gunbc.host.host_primary_network.primary_nic_admission(d: gunbc.host.host_primary_network_desired.srv1_primary_network_desired) { gunbc.host.host_primary_network.PrimaryNicAdmitted => true  gunbc.host.host_primary_network.PrimaryNicRefusedOpenBets { bets: _ } => false  gunbc.host.host_primary_network.PrimaryNicRefusedArrivingIsPrimary => false })
+    && (match gunbc.host.host_primary_network.primary_nic_admission(d: x550_row) { gunbc.host.host_primary_network.PrimaryNicRefusedOpenBets { bets: bs } => length(bs) == 2  gunbc.host.host_primary_network.PrimaryNicAdmitted => false  gunbc.host.host_primary_network.PrimaryNicRefusedArrivingIsPrimary => false })
 }
 
 test fn srv2_awaits_its_read_and_an_unrecorded_host_is_unmodeled() -> Bool {
@@ -314,4 +315,66 @@ test fn a_hand_set_resolver_is_remedied_by_the_swap_and_any_other_source_refuses
   (match gunbc.host.host_primary_network.plan_primary_network(d: d, observation: (gunbc.host.host_primary_network.PrimaryNetworkObservation { effective: hand_set, directory: foreign, owned: gunbc.runner.runner_host_file_converge.HostFileAbsent })) { std.upsert_decision.Apply { plan: s } => s.foreign == ["50-cloud-init.yaml"]  _ => false })
     && (match gunbc.host.host_primary_network.plan_primary_network(d: d, observation: (gunbc.host.host_primary_network.PrimaryNetworkObservation { effective: hand_set, directory: owned_only, owned: gunbc.runner.runner_host_file_converge.HostFileIdentical })) { std.upsert_decision.Refuse { reason: _ } => true  _ => false })
     && (match gunbc.host.host_primary_network.plan_primary_network(d: d, observation: (gunbc.host.host_primary_network.PrimaryNetworkObservation { effective: global, directory: foreign, owned: gunbc.runner.runner_host_file_converge.HostFileAbsent })) { std.upsert_decision.Refuse { reason: _ } => true  _ => false })
+}
+
+fn dan_moved(text: String) -> String {
+  replace(s: replace(s: replace(s: text, from: "eno1", to: "eno9"), from: "eno2", to: "eno1"), from: "eno9", to: "eno2")
+}
+
+fn dan_moved_links() -> String {
+  let up = "<BROADCAST,MULTICAST,UP,LOWER_UP>"
+  let down = "<BROADCAST,MULTICAST>"
+  replace(s: replace(s: replace(s: dan_ip_links, from: join(["eno2: ", up], ""), to: "eno2: <X>"), from: join(["eno1: ", down], ""), to: join(["eno1: ", up], "")), from: "eno2: <X>", to: join(["eno2: ", down], ""))
+}
+
+fn dan_verdict(d: gunbc.host.host_primary_network_desired.HostPrimaryNetworkDesired, links: String, addrs: String, route: String, resolvers: String) -> gunbc.host.host_primary_network.PrimaryEffectiveVerdict {
+  gunbc.host.host_primary_network.primary_effective_verdict(d: d, reads: gunbc.host.host_primary_network.PrimaryNetworkReads { links: links, ipv4_addresses: addrs, ipv4_default_route: route, resolvers: resolvers })
+}
+
+fn dan_promoted() -> gunbc.host.host_primary_network_desired.HostPrimaryNetworkDesired {
+  gunbc.host.host_primary_network.promoted_primary_network(d: gunbc.host.host_primary_network_desired.dan_primary_network_desired, arriving: gunbc.host.host_primary_network_observed.dan_eno1_mac)
+}
+
+test fn dan_s_moved_cable_asks_for_promotion_and_the_promoted_row_holds() -> Bool {
+  let d = gunbc.host.host_primary_network_desired.dan_primary_network_desired
+  (match dan_verdict(d: d, links: dan_moved_links(), addrs: dan_moved(text: dan_ip_addrs), route: dan_moved(text: dan_ip_default_route), resolvers: dan_moved(text: dan_resolvers)) { gunbc.host.host_primary_network.PrimaryMoveAwaitsPromotion { device: dv } => (dv as String) == "eno1"  _ => false })
+    && (match dan_verdict(d: dan_promoted(), links: dan_moved_links(), addrs: dan_moved(text: dan_ip_addrs), route: dan_moved(text: dan_ip_default_route), resolvers: dan_moved(text: dan_resolvers)) { gunbc.host.host_primary_network.PrimaryEffectiveHolds { device: dv } => (dv as String) == "eno1"  _ => false })
+    && (match dan_verdict(d: dan_promoted(), links: dan_ip_links, addrs: dan_ip_addrs, route: dan_ip_default_route, resolvers: dan_resolvers) { gunbc.host.host_primary_network.PrimaryNicNoCarrier { device: dv } => (dv as String) == "eno1"  _ => false })
+    && (match dan_verdict(d: d, links: dan_moved_links(), addrs: dan_moved(text: dan_ip_addrs), route: dan_moved(text: dan_ip_default_route), resolvers: replace(s: dan_moved(text: dan_resolvers), from: "10.57.165.1", to: "192.168.1.1")) { gunbc.host.host_primary_network.PrimaryLinkResolversDiverge { device: _, held: _, expected: _ } => true  _ => false })
+}
+
+test fn a_move_to_an_absent_or_identical_nic_refuses() -> Bool {
+  let d = gunbc.host.host_primary_network_desired.dan_primary_network_desired
+  let same = gunbc.host.host_primary_network_desired.HostPrimaryNetworkDesired { host: d.host, nic: d.nic, arriving_nic: Present { value: d.nic }, renderer: d.renderer, addressing: d.addressing, mtu: d.mtu, attachment: d.attachment }
+  (match dan_verdict(d: d, links: replace(s: dan_ip_links, from: "ac:1f:6b:e3:f6:b0", to: "ac:1f:6b:e3:f6:ff"), addrs: dan_ip_addrs, route: dan_ip_default_route, resolvers: dan_resolvers) { gunbc.host.host_primary_network.ArrivingNicNotPresent => true  _ => false })
+    && (match dan_verdict(d: d, links: dan_ip_links, addrs: dan_ip_addrs, route: dan_ip_default_route, resolvers: dan_resolvers) { gunbc.host.host_primary_network.PrimaryEffectiveHolds { device: _ } => true  _ => false })
+    && (match gunbc.host.host_primary_network.primary_nic_admission(d: same) { gunbc.host.host_primary_network.PrimaryNicRefusedArrivingIsPrimary => true  _ => false })
+}
+
+test fn a_second_default_route_is_refused_in_either_order() -> Bool {
+  let d = gunbc.host.host_primary_network_desired.dan_primary_network_desired
+  let other = replace(s: dan_ip_default_route, from: "eno2", to: "eno7")
+  all([concat(dan_ip_default_route, other), concat(other, dan_ip_default_route)], r => match dan_verdict(d: d, links: dan_ip_links, addrs: dan_ip_addrs, route: r, resolvers: dan_resolvers) { gunbc.host.host_primary_network.PrimaryUplinkOnAnotherDevice { device: _, default_device: o } => (o as String) == "eno7"  _ => false })
+}
+
+fn dan_route_verdict(route: String) -> gunbc.host.host_primary_network.PrimaryEffectiveVerdict {
+  dan_verdict(d: gunbc.host.host_primary_network_desired.dan_primary_network_desired, links: dan_ip_links, addrs: dan_ip_addrs, route: route, resolvers: dan_resolvers)
+}
+
+test fn the_default_route_must_be_sole_and_read_in_full() -> Bool {
+  let second = "default via 10.57.165.9 dev eno2 metric 200\n"
+  let no_gateway = "default dev eno7 scope link\n"
+  let multipath = "default proto static metric 100 \\\tnexthop via 10.57.165.1 dev eno2 weight 1 \\\tnexthop via 10.57.165.9 dev eno7 weight 1\n"
+  (match dan_route_verdict(route: concat(dan_ip_default_route, second)) { gunbc.host.host_primary_network.PrimaryDefaultRoutesRepeated { device: _, routes: n } => n == 2  _ => false })
+    && (match dan_route_verdict(route: concat(second, dan_ip_default_route)) { gunbc.host.host_primary_network.PrimaryDefaultRoutesRepeated { device: _, routes: n } => n == 2  _ => false })
+    && all([no_gateway, multipath], r => match dan_route_verdict(route: concat(dan_ip_default_route, r)) { gunbc.host.host_primary_network.PrimaryDefaultRouteUnread { route: _ } => true  _ => false })
+    && (match dan_route_verdict(route: dan_ip_default_route) { gunbc.host.host_primary_network.PrimaryEffectiveHolds { device: _ } => true  _ => false })
+    && (match dan_verdict(d: gunbc.host.host_primary_network_desired.dan_primary_network_desired, links: dan_moved_links(), addrs: dan_moved(text: dan_ip_addrs), route: concat(dan_moved(text: dan_ip_default_route), dan_moved(text: second)), resolvers: dan_moved(text: dan_resolvers)) { gunbc.host.host_primary_network.PrimaryDefaultRoutesRepeated { device: _, routes: _ } => true  _ => false })
+}
+
+test fn neither_port_is_required_at_boot_during_a_move_and_the_promoted_one_is() -> Bool {
+  let moving = gunbc.host.host_primary_network.primary_network_netplan_document(d: gunbc.host.host_primary_network_desired.dan_primary_network_desired).ethernets
+  let promoted = gunbc.host.host_primary_network.primary_network_netplan_document(d: dan_promoted()).ethernets
+  length(moving) == 2 && all(moving, x => x.optional) && any(moving, x => x.selector == extdeps.netplan.netplan.MatchByMacAddress { mac: gunbc.host.host_primary_network_observed.dan_eno1_mac })
+    && length(promoted) == 1 && all(promoted, x => !x.optional)
 }

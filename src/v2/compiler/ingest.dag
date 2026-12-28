@@ -238,10 +238,14 @@ fn grammar_relation_row_forward_token_selection(
   start_lhs: v2.std.node.Symbol
 ) -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
   let frontier = concrete_syntax_token_spine_classes(tokens: tokens)
-  match grammar_relation_row_forward_selection(frontier: frontier, rules: rules) {
-    v2.std.diagnostic.Accepted { value: emitted, diagnostics: d } =>
-      v2.std.diagnostic.Accepted { value: emitted, diagnostics: d }
-    v2.std.diagnostic.Rejected { diagnostics: _ } =>
+  match v2.std.grammar.grammar_relation_row_forward_token_spine_answer(frontier: frontier, rules: rules) {
+    v2.std.grammar.ForwardSpineFound { emitted: emitted } =>
+      v2.std.diagnostic.outcome_accepted(value: emitted)
+    v2.std.grammar.ForwardSpineAmbiguous { diagnostic: diagnostic } =>
+      v2.std.diagnostic.outcome_rejected(diagnostic)
+    v2.std.grammar.ForwardSpineUnreadable { diagnostics: diagnostics } =>
+      v2.std.diagnostic.Rejected { diagnostics: diagnostics }
+    v2.std.grammar.ForwardSpineNotFound =>
       v2.std.diagnostic.bind_outcome(
         o: v2.std.grammar.grammar_relation_rules_formal_productions(rules: rules),
         f: fn(productions) {

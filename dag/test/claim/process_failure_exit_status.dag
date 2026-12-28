@@ -1,0 +1,12 @@
+module test.claim.process_failure_exit_status
+
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+test fn an_exit_failure_cannot_report_a_successful_status_byte() -> Bool {
+  [0, 256, 512, -256, -512, 4294967296] |> all(code => std.process.failure_exit_status(code: code) == 1)
+}
+
+test fn an_observable_failure_keeps_its_status_byte() -> Bool {
+  [1, 2, 3, 37, 127, 255, 257, 258, -1, -2] |> map(code => std.process.failure_exit_status(code: code)) == [1, 2, 3, 37, 127, 255, 1, 2, 255, 254]
+}

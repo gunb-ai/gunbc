@@ -9646,41 +9646,30 @@ pub fn declared_realizes_as_kernel_numeric(
 }
 
 pub fn settled_product_declaration(n: Rc<Node>, env: Rc<TypeEnv>) -> Option<Rc<DeclarationRef>> {
+    match crate::v1_compiler_infer_env::settled_type(n, env.source_indices.clone(), env.clone(), 16)
     {
-        if ((n.declaration.clone() == std::option::Option::None)
-            && (n.connective.clone() != Connective::Conj))
-        {
-            return std::option::Option::None;
-        }
-        match crate::v1_compiler_infer_env::settled_type(
-            n.clone(),
-            env.source_indices.clone(),
-            env.clone(),
-            16,
-        ) {
-            Some(settled) => {
-                let head = settled.head.clone();
-                match crate::v1_compiler_infer_env::symbol_index_lookup(
-                    env.symbol_index.clone(),
-                    v1_rt::concat(
-                        v1_rt::concat(head.module_path.clone(), ".".to_string()),
-                        head.decl_name.clone(),
-                    ),
-                ) {
-                    Some(decl) => {
-                        if (crate::v1_compiler_infer_types::is_product_type(decl.clone())
-                            && !is_where_refinement_type(decl.clone()))
-                        {
-                            Some(head.clone())
-                        } else {
-                            std::option::Option::None
-                        }
+        Some(settled) => {
+            let head = settled.head.clone();
+            match crate::v1_compiler_infer_env::symbol_index_lookup(
+                env.symbol_index.clone(),
+                v1_rt::concat(
+                    v1_rt::concat(head.module_path.clone(), ".".to_string()),
+                    head.decl_name.clone(),
+                ),
+            ) {
+                Some(decl) => {
+                    if (crate::v1_compiler_infer_types::is_product_type(decl.clone())
+                        && !is_where_refinement_type(decl.clone()))
+                    {
+                        Some(head.clone())
+                    } else {
+                        std::option::Option::None
                     }
-                    std::option::Option::None => std::option::Option::None,
                 }
+                std::option::Option::None => std::option::Option::None,
             }
-            std::option::Option::None => std::option::Option::None,
         }
+        std::option::Option::None => std::option::Option::None,
     }
 }
 
@@ -36618,6 +36607,87 @@ pub fn census_duplicate_provider_diagnostics(
     }
 }
 
+pub fn service_providers(
+    module_nodes: Rc<Vec<Rc<Node>>>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> Rc<HashMap<String, Rc<Vec<Rc<ProviderEntry>>>>> {
+    module_nodes.iter().cloned().fold(
+        v1_rt::rc_empty_map::<String, Rc<Vec<Rc<ProviderEntry>>>>(),
+        |acc: Rc<HashMap<String, Rc<Vec<Rc<ProviderEntry>>>>>, module_node: Rc<Node>| {
+            let module_path =
+                crate::v1_std_core::authored_name_at(source_indices.clone(), module_node.clone());
+            crate::v1_std_core::module_items(module_node.clone())
+                .iter()
+                .cloned()
+                .fold(
+                    acc,
+                    |a: Rc<HashMap<String, Rc<Vec<Rc<ProviderEntry>>>>>, item: Rc<Node>| {
+                        let name = if (item.name.clone() == "".to_string()) {
+                            crate::v1_std_core::authored_name_at(
+                                source_indices.clone(),
+                                item.clone(),
+                            )
+                        } else {
+                            item.name.clone()
+                        };
+                        if ((item.module_item_kind.clone()
+                            != ParsedModuleItemKind::ModuleItemService)
+                            || (name.clone() == "".to_string()))
+                        {
+                            a.clone()
+                        } else {
+                            {
+                                let entry = Rc::new(ProviderEntry {
+                                    module_path: module_path.clone(),
+                                    name: name.clone(),
+                                    span: item.span.clone(),
+                                });
+                                match v1_rt::map_get(&a, name.clone()) {
+                                    std::option::Option::None => v1_rt::rc_map_insert(
+                                        a.clone(),
+                                        name.clone(),
+                                        Rc::new(vec![entry.clone()]),
+                                    ),
+                                    Some(xs) => v1_rt::rc_map_insert(
+                                        a.clone(),
+                                        name.clone(),
+                                        v1_rt::rc_list_push(xs.clone(), entry.clone()),
+                                    ),
+                                }
+                            }
+                        }
+                    },
+                )
+        },
+    )
+}
+
+pub fn service_name_diagnostics(
+    module_nodes: Rc<Vec<Rc<Node>>>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> Rc<Vec<Rc<ErrorNode>>> {
+    {
+        let providers = service_providers(module_nodes, source_indices);
+        Rc::new({
+            let mut __result = Vec::new();
+            for name in Rc::new(v1_rt::sorted_map_keys(&providers)).iter().cloned() {
+                __result.extend((*match v1_rt::map_get(&providers, name.clone()) {
+    std::option::Option::None => Rc::new(vec![]),
+    Some(xs) => if !has_two_distinct_providers(xs.clone()) {
+            Rc::new(vec![])
+        } else {
+            {
+                let owners = Rc::new({ let mut __result = Vec::new(); for p in xs.iter().cloned() { __result.push(p.module_path.clone()); } __result }).join(&", ".to_string());
+Rc::new({ let mut __result = Vec::new(); for p in xs.iter().cloned() { __result.push(inference_error(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("service '".to_string(), name.clone()), "' is declared more than once in this program, by: ".to_string()), owners.clone()), "; two services of one name cannot be loaded together yet".to_string()), p.span.clone(), p.module_path.clone())); } __result })
+}
+        },
+}).iter().cloned());
+            }
+            __result
+        })
+    }
+}
+
 pub fn symbol_index_with_bare_fill(
     closure: Rc<SymbolIndex>,
     tree: Rc<SymbolIndex>,
@@ -45697,20 +45767,24 @@ pub fn typecheck_reusing(
             }
             __result
         });
+        let module_nodes = Rc::new({
+            let mut __result = Vec::new();
+            for rm in graph.modules.clone().iter().cloned() {
+                __result.push(rm.module.clone());
+            }
+            __result
+        });
         Rc::new(TypecheckPass {
             graph: Rc::new(crate::v1_compiler_infer_items::TypedGraph {
                 modules: modules.clone(),
                 item_registry: analysed_registry.clone(),
                 diagnostics: v1_rt::concat(
-                    census_duplicate_provider_diagnostics(
-                        Rc::new({
-                            let mut __result = Vec::new();
-                            for rm in graph.modules.clone().iter().cloned() {
-                                __result.push(rm.module.clone());
-                            }
-                            __result
-                        }),
-                        source_indices.clone(),
+                    v1_rt::concat(
+                        census_duplicate_provider_diagnostics(
+                            module_nodes.clone(),
+                            source_indices.clone(),
+                        ),
+                        service_name_diagnostics(module_nodes.clone(), source_indices.clone()),
                     ),
                     v1_rt::concat(
                         v1_rt::concat(

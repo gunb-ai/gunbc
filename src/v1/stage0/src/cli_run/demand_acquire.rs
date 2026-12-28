@@ -2454,6 +2454,7 @@ fn module_graph_facts_from_acquired(
         &nodes,
     ));
     ModuleGraphFactsLive {
+        #[cfg(test)]
         build_id: crate::cli_run::next_facts_build_id(),
         nodes,
         adjacency,
