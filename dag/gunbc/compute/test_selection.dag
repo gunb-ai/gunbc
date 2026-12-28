@@ -179,14 +179,14 @@ type WitnessStanding
   = WitnessPlanned { function: String }
   | WitnessDeclined { function: String, policy: HomePolicyDecline }
 
-fn witness_standing(module_path: String, function: String) -> WitnessStanding {
+fn witness_standing(module_path: String, function: String, debt: std.types.Map<String, Bool>) -> WitnessStanding {
   match v2.workflow.required_floor.first_module_prefix_match(module_path: module_path, prefixes: v2.workflow.required_floor.long_home_prefixes()) {
     v2.workflow.required_floor.ModulePrefixMatched { prefix } => WitnessDeclined { function: function, policy: DeclinedLongHome { prefix: prefix } }
     v2.workflow.required_floor.ModulePrefixUnmatched =>
       match v2.workflow.required_floor.first_module_prefix_match(module_path: module_path, prefixes: v2.workflow.required_floor.fixture_home_prefixes()) {
         v2.workflow.required_floor.ModulePrefixMatched { prefix } => WitnessDeclined { function: function, policy: DeclinedFixtureHome { prefix: prefix } }
         v2.workflow.required_floor.ModulePrefixUnmatched =>
-          if v2.workflow.floor_cost_debt.floor_cost_debt_holds(name: join([module_path, ".", function], "")) {
+          if std.algebra.map_contains_key(m: debt, key: join([module_path, ".", function], "")) {
             WitnessDeclined { function: function, policy: DeclinedCostDebt }
           } else {
             WitnessPlanned { function: function }
@@ -275,13 +275,14 @@ fn select_test_claims(pattern: extdeps.bazel.target_pattern.TargetPattern, paths
       if count(in_scope) == 0 {
         TestSelectionRefused { cause: SelectionNoModule { pattern: rendered, storage_path: pattern_storage_path(pattern: pattern), nearest_namespace: nearest_namespace(pattern: pattern, paths: paths) } }
       } else {
+        let debt = fold(v2.workflow.floor_cost_debt.floor_cost_debt_roster(), init: std.algebra.empty_map(), f: (index, name) => std.algebra.map_insert(m: index, key: name, value: true))
         let matched = flat_map(in_scope, c => match c {
           CandidateModule { path, module_path, functions } => {
             let named = filter(functions, f => claim_label_matches(pattern: pattern, module_path: module_path, function: f))
             if count(named) == 0 {
               []
             } else {
-              let standings = map(named, f => witness_standing(module_path: module_path, function: f))
+              let standings = map(named, f => witness_standing(module_path: module_path, function: f, debt: debt))
               [ClaimModuleMatch {
                 path: path, module_path: module_path,
                 planned: flat_map(standings, s => match s { WitnessPlanned { function } => [function]  WitnessDeclined { function: _, policy: _ } => [] }),
