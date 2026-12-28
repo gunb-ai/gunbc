@@ -442,3 +442,179 @@ test fn a_cancel_reject_is_answered_by_its_own_message_not_by_an_execution_repor
     std.optional.Present { value: pending } => test.claim.fabric.market_product_mapping_witness.reject_answer_holds(standing: pending)
   }
 }
+
+fn response_to_label(response_to: extdeps.fix.fix_messages.CxlRejResponseTo) -> std.types.NonEmptyStr {
+  match response_to {
+    extdeps.fix.fix_messages.OrderCancelRequest => "cancel-request"
+    extdeps.fix.fix_messages.OrderCancelReplaceRequest => "cancel-replace"
+  }
+}
+
+fn side_label(side: extdeps.fix.fix_messages.Side) -> std.types.NonEmptyStr {
+  match side {
+    extdeps.fix.fix_messages.Buy => "buy"
+    extdeps.fix.fix_messages.Sell => "sell"
+  }
+}
+
+test fn a_sell_order_opens_and_its_report_carries_sell_and_its_ids() -> Bool {
+  match product.fabric.market.open_order(
+    message: test.claim.fabric.market_product_mapping_witness.order_message(side: extdeps.fix.fix_messages.Sell, quantity: 10, time_in_force: test.claim.fabric.market_product_mapping_witness.ioc(), expire_time: std.optional.Absent),
+    side: test.claim.fabric.market_product_mapping_witness.sell_side(),
+    order_id: "order-market-1",
+  ) {
+    product.fabric.market.Refused { reason: _ } => false
+    product.fabric.market.Next { standing: standing } => match product.fabric.market.execution_report(standing: standing, event: test.claim.fabric.market_product_mapping_witness.fill_event(quantity: 4, key: "grant-sell-1"), exec_id: "exec-sell-1") {
+      std.optional.Absent => false
+      std.optional.Present { value: report } =>
+        test.claim.fabric.market_product_mapping_witness.side_label(side: report.side) == "sell"
+          && report.order_id == "order-market-1"
+          && report.exec_id == "exec-sell-1"
+          && test.claim.fabric.market_product_mapping_witness.nat_equals(a: report.leaves_qty, b: 6)
+          && test.claim.fabric.market_product_mapping_witness.nat_equals(a: report.cum_qty, b: 4)
+    }
+  }
+}
+
+test fn execution_reading_answers_every_event_with_its_own_kind() -> Bool {
+  let cancel_request = match product.fabric.market.execution_reading(event: product.fabric.market.CancelRequested) {
+    product.fabric.market.Report { exec_type: exec_type } => test.claim.fabric.market_product_mapping_witness.exec_type_label(exec_type: exec_type) == "pending-cancel"
+    product.fabric.market.Reject { response_to: _ } => false
+  }
+  let cancel_confirm = match product.fabric.market.execution_reading(event: product.fabric.market.CancelConfirmed) {
+    product.fabric.market.Report { exec_type: exec_type } => test.claim.fabric.market_product_mapping_witness.exec_type_label(exec_type: exec_type) == "canceled"
+    product.fabric.market.Reject { response_to: _ } => false
+  }
+  let trade = match product.fabric.market.execution_reading(event: test.claim.fabric.market_product_mapping_witness.fill_event(quantity: 1, key: "grant-reading")) {
+    product.fabric.market.Report { exec_type: exec_type } => test.claim.fabric.market_product_mapping_witness.exec_type_label(exec_type: exec_type) == "trade"
+    product.fabric.market.Reject { response_to: _ } => false
+  }
+  let replaced = match product.fabric.market.execution_reading(event: product.fabric.market.Replace { quantity_ordered: 5 }) {
+    product.fabric.market.Report { exec_type: exec_type } => test.claim.fabric.market_product_mapping_witness.exec_type_label(exec_type: exec_type) == "replaced"
+    product.fabric.market.Reject { response_to: _ } => false
+  }
+  let expired = match product.fabric.market.execution_reading(event: product.fabric.market.Expire) {
+    product.fabric.market.Report { exec_type: exec_type } => test.claim.fabric.market_product_mapping_witness.exec_type_label(exec_type: exec_type) == "expired"
+    product.fabric.market.Reject { response_to: _ } => false
+  }
+  let status = match product.fabric.market.execution_reading(event: product.fabric.market.StatusAsked) {
+    product.fabric.market.Report { exec_type: exec_type } => test.claim.fabric.market_product_mapping_witness.exec_type_label(exec_type: exec_type) == "order-status"
+    product.fabric.market.Reject { response_to: _ } => false
+  }
+  let reject_holds = match product.fabric.market.execution_reading(event: product.fabric.market.CancelReject { response_to: extdeps.fix.fix_messages.OrderCancelRequest }) {
+    product.fabric.market.Report { exec_type: _ } => false
+    product.fabric.market.Reject { response_to: response_to } => test.claim.fabric.market_product_mapping_witness.response_to_label(response_to: response_to) == "cancel-request"
+  }
+  cancel_request && cancel_confirm && trade && replaced && expired && status && reject_holds
+}
+
+test fn a_grant_used_by_the_first_or_the_second_of_three_fills_is_recognised() -> Bool {
+  match test.claim.fabric.market_product_mapping_witness.open_ioc(quantity: 10) {
+    product.fabric.market.Refused { reason: _ } => false
+    product.fabric.market.Next { standing: start } => match product.fabric.market.order_advance(standing: start, event: test.claim.fabric.market_product_mapping_witness.fill_event(quantity: 3, key: "grant-one")) {
+      product.fabric.market.Refused { reason: _ } => false
+      product.fabric.market.Next { standing: first } => match product.fabric.market.order_advance(standing: first, event: test.claim.fabric.market_product_mapping_witness.fill_event(quantity: 2, key: "grant-two")) {
+        product.fabric.market.Refused { reason: _ } => false
+        product.fabric.market.Next { standing: second } =>
+          test.claim.fabric.market_product_mapping_witness.advance_label(advance: product.fabric.market.order_advance(standing: second, event: test.claim.fabric.market_product_mapping_witness.fill_event(quantity: 1, key: "grant-one"))) == "duplicate-grant"
+            && test.claim.fabric.market_product_mapping_witness.advance_label(advance: product.fabric.market.order_advance(standing: second, event: test.claim.fabric.market_product_mapping_witness.fill_event(quantity: 1, key: "grant-two"))) == "duplicate-grant"
+            && test.claim.fabric.market_product_mapping_witness.advance_label(advance: product.fabric.market.order_advance(standing: second, event: test.claim.fabric.market_product_mapping_witness.fill_event(quantity: 1, key: "grant-three"))) == "next"
+      }
+    }
+  }
+}
+
+test fn the_time_in_force_survives_an_accepted_event() -> Bool {
+  match product.fabric.market.open_order(
+    message: test.claim.fabric.market_product_mapping_witness.order_message(side: extdeps.fix.fix_messages.Buy, quantity: 10, time_in_force: std.optional.Present { value: extdeps.fix.fix_messages.FillOrKill }, expire_time: std.optional.Absent),
+    side: test.claim.fabric.market_product_mapping_witness.buy_side(),
+    order_id: "order-market-1",
+  ) {
+    product.fabric.market.Refused { reason: _ } => false
+    product.fabric.market.Next { standing: start } => match product.fabric.market.order_advance(standing: start, event: product.fabric.market.StatusAsked) {
+      product.fabric.market.Refused { reason: _ } => false
+      product.fabric.market.Next { standing: asked } => test.claim.fabric.market_product_mapping_witness.advance_label(advance: product.fabric.market.order_advance(standing: asked, event: test.claim.fabric.market_product_mapping_witness.fill_event(quantity: 4, key: "grant-fok-asked"))) == "partial-under-fill-or-kill"
+    }
+  }
+}
+
+type SettledRefusalCase<P> {
+  name: std.types.NonEmptyStr
+  event: product.fabric.market.OrderEvent<P>
+}
+
+fn settled_refusal_failures<P>(standing: product.fabric.market.OrderStanding<P>, cases: std.types.List<test.claim.fabric.market_product_mapping_witness.SettledRefusalCase<P>>) -> std.types.List<std.types.NonEmptyStr> {
+  fold(cases, init: [], f: fn(acc, case) {
+    match product.fabric.market.order_advance(standing: standing, event: case.event) {
+      product.fabric.market.Next { standing: _ } => concat(acc, [case.name])
+      product.fabric.market.Refused { reason: reason } => if test.claim.fabric.market_product_mapping_witness.refusal_label(reason: reason) == "order-settled" {
+        acc
+      } else {
+        concat(acc, [case.name])
+      }
+    }
+  })
+}
+
+test fn an_expired_and_a_cancelled_order_refuse_every_event() -> Bool {
+  let cases = [
+    test.claim.fabric.market_product_mapping_witness.SettledRefusalCase { name: "fill", event: test.claim.fabric.market_product_mapping_witness.fill_event(quantity: 2, key: "grant-settled-1") },
+    test.claim.fabric.market_product_mapping_witness.SettledRefusalCase { name: "cancel-requested", event: product.fabric.market.CancelRequested },
+    test.claim.fabric.market_product_mapping_witness.SettledRefusalCase { name: "cancel-confirmed", event: product.fabric.market.CancelConfirmed },
+    test.claim.fabric.market_product_mapping_witness.SettledRefusalCase { name: "replace", event: product.fabric.market.Replace { quantity_ordered: 5 } },
+    test.claim.fabric.market_product_mapping_witness.SettledRefusalCase { name: "expire", event: product.fabric.market.Expire },
+    test.claim.fabric.market_product_mapping_witness.SettledRefusalCase { name: "cancel-reject", event: product.fabric.market.CancelReject { response_to: extdeps.fix.fix_messages.OrderCancelRequest } },
+  ]
+  let expired = test.claim.fabric.market_product_mapping_witness.play(events: [product.fabric.market.Expire])
+  let cancelled = test.claim.fabric.market_product_mapping_witness.play(events: [product.fabric.market.CancelRequested, product.fabric.market.CancelConfirmed])
+  match expired {
+    std.optional.Absent => false
+    std.optional.Present { value: expired_standing } => match cancelled {
+      std.optional.Absent => false
+      std.optional.Present { value: cancelled_standing } =>
+        test.claim.fabric.market_product_mapping_witness.settled_refusal_failures(standing: expired_standing, cases: cases).length() == 0
+          && test.claim.fabric.market_product_mapping_witness.settled_refusal_failures(standing: cancelled_standing, cases: cases).length() == 0
+    }
+  }
+}
+
+test fn a_pending_cancel_with_nothing_left_stays_pending_until_a_reject() -> Bool {
+  match test.claim.fabric.market_product_mapping_witness.play(events: [product.fabric.market.CancelRequested, test.claim.fabric.market_product_mapping_witness.fill_event(quantity: 10, key: "grant-pending-full")]) {
+    std.optional.Absent => false
+    std.optional.Present { value: pending } =>
+      test.claim.fabric.market_product_mapping_witness.status_label(status: product.fabric.market.order_status(standing: pending)) == "pending-cancel"
+        && test.claim.fabric.market_product_mapping_witness.nat_equals(a: product.fabric.market.quantity_unmatched(standing: pending), b: 0)
+        && match product.fabric.market.order_advance(standing: pending, event: product.fabric.market.CancelReject { response_to: extdeps.fix.fix_messages.OrderCancelRequest }) {
+          product.fabric.market.Refused { reason: _ } => false
+          product.fabric.market.Next { standing: after } => test.claim.fabric.market_product_mapping_witness.status_label(status: product.fabric.market.order_status(standing: after)) == "filled"
+        }
+  }
+}
+
+test fn a_pending_cancel_survives_a_replace() -> Bool {
+  match test.claim.fabric.market_product_mapping_witness.play(events: [product.fabric.market.CancelRequested, product.fabric.market.Replace { quantity_ordered: 8 }]) {
+    std.optional.Absent => false
+    std.optional.Present { value: standing } =>
+      test.claim.fabric.market_product_mapping_witness.status_label(status: product.fabric.market.order_status(standing: standing)) == "pending-cancel"
+        && test.claim.fabric.market_product_mapping_witness.nat_equals(a: product.fabric.market.quantity_unmatched(standing: standing), b: 8)
+  }
+}
+
+test fn a_refused_event_gives_no_report() -> Bool {
+  match test.claim.fabric.market_product_mapping_witness.play(events: [test.claim.fabric.market_product_mapping_witness.fill_event(quantity: 4, key: "grant-reported")]) {
+    std.optional.Absent => false
+    std.optional.Present { value: standing } => match product.fabric.market.execution_report(standing: standing, event: test.claim.fabric.market_product_mapping_witness.fill_event(quantity: 2, key: "grant-reported"), exec_id: "exec-duplicate") {
+      std.optional.Present { value: _ } => false
+      std.optional.Absent => match product.fabric.market.execution_report(standing: standing, event: test.claim.fabric.market_product_mapping_witness.fill_event(quantity: 2, key: "grant-fresh"), exec_id: "exec-fresh") {
+        std.optional.Absent => false
+        std.optional.Present { value: _ } => match test.claim.fabric.market_product_mapping_witness.play(events: [product.fabric.market.CancelRequested, product.fabric.market.CancelConfirmed]) {
+          std.optional.Absent => false
+          std.optional.Present { value: cancelled } => match product.fabric.market.execution_report(standing: cancelled, event: test.claim.fabric.market_product_mapping_witness.fill_event(quantity: 2, key: "grant-after-cancel"), exec_id: "exec-after-cancel") {
+            std.optional.Present { value: _ } => false
+            std.optional.Absent => true
+          }
+        }
+      }
+    }
+  }
+}
