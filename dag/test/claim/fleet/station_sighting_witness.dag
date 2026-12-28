@@ -1,0 +1,188 @@
+module test.claim.fleet.station_sighting_witness
+
+
+fn ctrl_mac() -> extdeps.network.mac.Eui48Address {
+  extdeps.network.mac.mac_address(octet1: 172, octet2: 31, octet3: 107, octet4: 230, octet5: 114, octet6: 22)
+}
+
+fn ctrl_mac_b() -> extdeps.network.mac.Eui48Address {
+  extdeps.network.mac.mac_address(octet1: 172, octet2: 31, octet3: 107, octet4: 230, octet5: 114, octet6: 153)
+}
+
+fn gateway_mac() -> extdeps.network.mac.Eui48Address {
+  extdeps.network.mac.mac_address(octet1: 2, octet2: 1, octet3: 0, octet4: 0, octet5: 0, octet6: 1)
+}
+
+fn null_mac() -> extdeps.network.mac.Eui48Address {
+  extdeps.network.mac.mac_address(octet1: 0, octet2: 0, octet3: 0, octet4: 0, octet5: 0, octet6: 0)
+}
+
+fn group_mac() -> extdeps.network.mac.Eui48Address {
+  extdeps.network.mac.mac_address(octet1: 1, octet2: 0, octet3: 0, octet4: 0, octet5: 0, octet6: 1)
+}
+
+fn a249() -> extdeps.network.ipv4.Ipv4Address {
+  extdeps.network.ipv4.ipv4_address(octet1: 192, octet2: 168, octet3: 1, octet4: 249)
+}
+
+fn a236() -> extdeps.network.ipv4.Ipv4Address {
+  extdeps.network.ipv4.ipv4_address(octet1: 192, octet2: 168, octet3: 1, octet4: 236)
+}
+
+fn a200() -> extdeps.network.ipv4.Ipv4Address {
+  extdeps.network.ipv4.ipv4_address(octet1: 192, octet2: 168, octet3: 1, octet4: 200)
+}
+
+fn a237() -> extdeps.network.ipv4.Ipv4Address {
+  extdeps.network.ipv4.ipv4_address(octet1: 192, octet2: 168, octet3: 1, octet4: 237)
+}
+
+fn capture_at() -> extdeps.clock.CapturedInstant {
+  extdeps.clock.captured_point(at: 1793300000000)
+}
+
+fn now_at() -> extdeps.clock.CapturedInstant {
+  extdeps.clock.captured_point(at: 1793300060000)
+}
+
+fn late_capture() -> extdeps.clock.CapturedInstant {
+  extdeps.clock.captured_point(at: 1793300120000)
+}
+
+fn row_reachable(addr: extdeps.network.ipv4.Ipv4Address, mac: extdeps.network.mac.Eui48Address) -> gunbc.fleet.station_sighting.StationSightingRow {
+  gunbc.fleet.station_sighting.StationSightingRow { address: addr, mac: std.optional.Present { value: mac }, state: extdeps.linux.neighbour.NudReachable }
+}
+
+fn row_stale(addr: extdeps.network.ipv4.Ipv4Address, mac: extdeps.network.mac.Eui48Address) -> gunbc.fleet.station_sighting.StationSightingRow {
+  gunbc.fleet.station_sighting.StationSightingRow { address: addr, mac: std.optional.Present { value: mac }, state: extdeps.linux.neighbour.NudStale }
+}
+
+fn row_failed_no_mac(addr: extdeps.network.ipv4.Ipv4Address) -> gunbc.fleet.station_sighting.StationSightingRow {
+  gunbc.fleet.station_sighting.StationSightingRow { address: addr, mac: std.optional.Absent, state: extdeps.linux.neighbour.NudFailed }
+}
+
+fn no_known() -> std.types.List<gunbc.fleet.station_sighting.KnownStation> {
+  []
+}
+
+fn unit3_fixture() -> String {
+  "192.168.1.249  -> ac:1f:6b:e6:72:16   state REACHABLE\n192.168.1.236  <-> ac:1f:6b:e6:75:eb  state STALE"
+}
+
+test fn w_unit3_neighbour_fixture_yields_the_reachable_mac_as_the_candidate() -> Bool {
+  let rows = gunbc.fleet.station_sighting.station_rows_from_ip_neigh(entries: extdeps.iproute2.ip_neigh.parse_ip_neigh_show(output: unit3_fixture()))
+  let capture = gunbc.fleet.station_sighting.StationSightingCapture { observer: "srv1", captured_at: capture_at(), rows: rows }
+  match gunbc.fleet.station_sighting.station_from_sighting(capture: capture, known: no_known(), now: now_at()) {
+    gunbc.fleet.station_sighting.StationCandidateFound { observer: o, candidate: c } =>
+      o == "srv1" && extdeps.network.mac.mac_addresses_are_equal(left: c.mac, right: ctrl_mac()) && extdeps.network.ipv4.ipv4_address_eq(a: c.address, b: a249())
+    _ => false
+  }
+}
+
+test fn w_mixed_table_reports_the_one_unknown_as_candidate() -> Bool {
+  let rows = [
+    row_reachable(addr: a200(), mac: gateway_mac()),
+    row_reachable(addr: a249(), mac: ctrl_mac()),
+    row_stale(addr: a236(), mac: ctrl_mac_b()),
+  ]
+  let capture = gunbc.fleet.station_sighting.StationSightingCapture { observer: "srv1", captured_at: capture_at(), rows: rows }
+  let known = [gunbc.fleet.station_sighting.KnownStation { mac: gateway_mac(), address: a200() }]
+  match gunbc.fleet.station_sighting.station_from_sighting(capture: capture, known: known, now: now_at()) {
+    gunbc.fleet.station_sighting.StationCandidateFound { observer: o, candidate: c } =>
+      o == "srv1" && extdeps.network.mac.mac_addresses_are_equal(left: c.mac, right: ctrl_mac())
+    _ => false
+  }
+}
+
+test fn w_mixed_table_classifies_each_row_by_class() -> Bool {
+  let gateway = row_reachable(addr: a200(), mac: gateway_mac())
+  let stale = row_stale(addr: a236(), mac: ctrl_mac_b())
+  let unknown = row_reachable(addr: a249(), mac: ctrl_mac())
+  let known = [gunbc.fleet.station_sighting.KnownStation { mac: gateway_mac(), address: a200() }]
+  gunbc.fleet.station_sighting.station_row_class(row: gateway, known: known) == gunbc.fleet.station_sighting.RowKnown
+    && gunbc.fleet.station_sighting.station_row_class(row: stale, known: known) == gunbc.fleet.station_sighting.RowNotCurrent
+    && match gunbc.fleet.station_sighting.station_row_class(row: unknown, known: known) {
+      gunbc.fleet.station_sighting.RowUnknownCandidate { mac: m } => extdeps.network.mac.mac_addresses_are_equal(left: m, right: ctrl_mac())
+      _ => false
+    }
+}
+
+test fn w_empty_table_is_nobody_seen_from_the_observer() -> Bool {
+  let capture = gunbc.fleet.station_sighting.StationSightingCapture { observer: "srv9", captured_at: capture_at(), rows: [] }
+  match gunbc.fleet.station_sighting.station_from_sighting(capture: capture, known: no_known(), now: now_at()) {
+    gunbc.fleet.station_sighting.NoneSeenFromObserver { observer: o, captured_at: _ } => o == "srv9"
+    _ => false
+  }
+}
+
+test fn w_a_table_of_only_stale_rows_is_not_read_as_nobody_seen() -> Bool {
+  let rows = [row_stale(addr: a236(), mac: ctrl_mac())]
+  let capture = gunbc.fleet.station_sighting.StationSightingCapture { observer: "srv1", captured_at: capture_at(), rows: rows }
+  match gunbc.fleet.station_sighting.station_from_sighting(capture: capture, known: no_known(), now: now_at()) {
+    gunbc.fleet.station_sighting.NoUnknownStation { observer: o, captured_at: _ } => o == "srv1"
+    _ => false
+  }
+}
+
+test fn w_two_unknown_reachable_rows_are_ambiguous() -> Bool {
+  let rows = [
+    row_reachable(addr: a249(), mac: ctrl_mac()),
+    row_reachable(addr: a237(), mac: ctrl_mac_b()),
+  ]
+  let capture = gunbc.fleet.station_sighting.StationSightingCapture { observer: "srv1", captured_at: capture_at(), rows: rows }
+  match gunbc.fleet.station_sighting.station_from_sighting(capture: capture, known: no_known(), now: now_at()) {
+    gunbc.fleet.station_sighting.StationAmbiguous { candidates: c } => count(c) == 2
+    _ => false
+  }
+}
+
+test fn w_one_unknown_mac_on_two_addresses_is_refused() -> Bool {
+  let rows = [
+    row_reachable(addr: a249(), mac: ctrl_mac()),
+    row_reachable(addr: a237(), mac: ctrl_mac()),
+  ]
+  let capture = gunbc.fleet.station_sighting.StationSightingCapture { observer: "srv1", captured_at: capture_at(), rows: rows }
+  match gunbc.fleet.station_sighting.station_from_sighting(capture: capture, known: no_known(), now: now_at()) {
+    gunbc.fleet.station_sighting.StationConflict { mac: m } => extdeps.network.mac.mac_addresses_are_equal(left: m, right: ctrl_mac())
+    _ => false
+  }
+}
+
+test fn w_a_null_mac_row_is_unusable() -> Bool {
+  let row = row_reachable(addr: a249(), mac: null_mac())
+  gunbc.fleet.station_sighting.station_row_class(row: row, known: no_known()) == gunbc.fleet.station_sighting.RowUnusable { reason: gunbc.fleet.station_sighting.StationMacNull }
+}
+
+test fn w_a_group_mac_row_is_unusable() -> Bool {
+  let row = row_reachable(addr: a249(), mac: group_mac())
+  gunbc.fleet.station_sighting.station_row_class(row: row, known: no_known()) == gunbc.fleet.station_sighting.RowUnusable { reason: gunbc.fleet.station_sighting.StationMacGroup }
+}
+
+test fn w_a_failed_row_without_a_mac_is_unusable() -> Bool {
+  let row = row_failed_no_mac(addr: a249())
+  gunbc.fleet.station_sighting.station_row_class(row: row, known: no_known()) == gunbc.fleet.station_sighting.RowUnusable { reason: gunbc.fleet.station_sighting.StationMacAbsent }
+}
+
+test fn w_a_known_mac_is_classified_known() -> Bool {
+  let row = row_reachable(addr: a236(), mac: ctrl_mac())
+  let known = [gunbc.fleet.station_sighting.KnownStation { mac: ctrl_mac(), address: a236() }]
+  gunbc.fleet.station_sighting.station_row_class(row: row, known: known) == gunbc.fleet.station_sighting.RowKnown
+}
+
+test fn w_a_known_address_with_another_mac_is_an_address_conflict() -> Bool {
+  let row = row_reachable(addr: a236(), mac: ctrl_mac_b())
+  let known = [gunbc.fleet.station_sighting.KnownStation { mac: ctrl_mac(), address: a236() }]
+  match gunbc.fleet.station_sighting.station_row_class(row: row, known: known) {
+    gunbc.fleet.station_sighting.RowAddressConflict { address: a } => extdeps.network.ipv4.ipv4_address_eq(a: a, b: a236())
+    _ => false
+  }
+}
+
+test fn w_a_capture_later_than_now_is_refused() -> Bool {
+  let rows = [row_reachable(addr: a249(), mac: ctrl_mac())]
+  let capture = gunbc.fleet.station_sighting.StationSightingCapture { observer: "srv1", captured_at: late_capture(), rows: rows }
+  match gunbc.fleet.station_sighting.station_from_sighting(capture: capture, known: no_known(), now: now_at()) {
+    gunbc.fleet.station_sighting.StationCaptureAfterNow { observer: o, captured_at: _, now: _ } => o == "srv1"
+    _ => false
+  }
+}

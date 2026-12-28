@@ -1,0 +1,128 @@
+module gunbc.fleet.station_sighting
+
+
+type StationSightingRow {
+  address: extdeps.network.ipv4.Ipv4Address
+  mac: extdeps.network.mac.Eui48Address?
+  state: extdeps.linux.neighbour.NeighbourNudState
+}
+
+type StationSightingCapture {
+  observer: String
+  captured_at: extdeps.clock.CapturedInstant
+  rows: std.types.List<StationSightingRow>
+}
+
+type KnownStation {
+  mac: extdeps.network.mac.Eui48Address
+  address: extdeps.network.ipv4.Ipv4Address
+}
+
+type StationRowUnusable
+  = StationMacNull
+  | StationMacGroup
+  | StationMacAbsent
+
+type StationRowClass
+  = RowUnusable { reason: StationRowUnusable }
+  | RowNotCurrent
+  | RowKnown
+  | RowAddressConflict { address: extdeps.network.ipv4.Ipv4Address }
+  | RowUnknownCandidate { mac: extdeps.network.mac.Eui48Address }
+
+type StationCandidate {
+  address: extdeps.network.ipv4.Ipv4Address
+  mac: extdeps.network.mac.Eui48Address
+}
+
+type StationVerdict
+  = StationCaptureAfterNow { observer: String, captured_at: extdeps.clock.CapturedInstant, now: extdeps.clock.CapturedInstant }
+  | StationCaptureCannotBeOrdered { observer: String, captured_at: extdeps.clock.CapturedInstant, now: extdeps.clock.CapturedInstant }
+  | NoneSeenFromObserver { observer: String, captured_at: extdeps.clock.CapturedInstant }
+  | NoUnknownStation { observer: String, captured_at: extdeps.clock.CapturedInstant }
+  | StationCandidateFound { observer: String, captured_at: extdeps.clock.CapturedInstant, candidate: StationCandidate }
+  | StationAmbiguous { observer: String, captured_at: extdeps.clock.CapturedInstant, candidates: std.types.List<StationCandidate> }
+  | StationConflict { observer: String, captured_at: extdeps.clock.CapturedInstant, mac: extdeps.network.mac.Eui48Address }
+
+fn station_rows_from_ip_neigh(entries: std.types.List<extdeps.iproute2.ip_neigh.IpNeighEntry>) -> std.types.List<StationSightingRow> {
+  map(entries, e => StationSightingRow { address: e.address, mac: e.link, state: e.state })
+}
+
+fn state_is_reachable(state: extdeps.linux.neighbour.NeighbourNudState) -> Bool {
+  state == extdeps.linux.neighbour.NudReachable
+}
+
+fn is_known_mac(mac: extdeps.network.mac.Eui48Address, known: std.types.List<KnownStation>) -> Bool {
+  count(filter(known, k => extdeps.network.mac.mac_addresses_are_equal(left: k.mac, right: mac))) > 0
+}
+
+fn is_known_address(address: extdeps.network.ipv4.Ipv4Address, known: std.types.List<KnownStation>) -> Bool {
+  count(filter(known, k => extdeps.network.ipv4.ipv4_address_eq(a: k.address, b: address))) > 0
+}
+
+fn station_row_class(row: StationSightingRow, known: std.types.List<KnownStation>) -> StationRowClass {
+  match row.mac {
+    std.optional.Absent => RowUnusable { reason: StationMacAbsent }
+    std.optional.Present { value: mac } =>
+      if extdeps.network.mac.mac_address_is_null(addr: mac) {
+        RowUnusable { reason: StationMacNull }
+      } else if extdeps.network.mac.mac_address_transmission(addr: mac) == extdeps.network.mac.GroupAddress {
+        RowUnusable { reason: StationMacGroup }
+      } else if !state_is_reachable(state: row.state) {
+        RowNotCurrent
+      } else if is_known_mac(mac: mac, known: known) {
+        RowKnown
+      } else if is_known_address(address: row.address, known: known) {
+        RowAddressConflict { address: row.address }
+      } else {
+        RowUnknownCandidate { mac: mac }
+      }
+  }
+}
+
+fn candidate_rows(capture: StationSightingCapture, known: std.types.List<KnownStation>) -> std.types.List<StationCandidate> {
+  fold(capture.rows, init: [], f: (acc, row) =>
+    match station_row_class(row: row, known: known) {
+      RowUnknownCandidate { mac: mac } => std.algebra.list_snoc_item(xs: acc, item: StationCandidate { address: row.address, mac: mac })
+      _ => acc
+    })
+}
+
+fn first_conflicting_mac(candidates: std.types.List<StationCandidate>) -> extdeps.network.mac.Eui48Address? {
+  match filter(candidates, c => count(filter(candidates, d => extdeps.network.mac.mac_addresses_are_equal(left: c.mac, right: d.mac) && !extdeps.network.ipv4.ipv4_address_eq(a: c.address, b: d.address))) > 0).first() {
+    std.optional.Present { value: c } => std.optional.Present { value: c.mac }
+    std.optional.Absent => std.optional.Absent
+  }
+}
+
+fn decide_from(capture: StationSightingCapture, known: std.types.List<KnownStation>) -> StationVerdict {
+  let candidates = candidate_rows(capture: capture, known: known)
+  if count(capture.rows) == 0 {
+    NoneSeenFromObserver { observer: capture.observer, captured_at: capture.captured_at }
+  } else if count(candidates) == 0 {
+    NoUnknownStation { observer: capture.observer, captured_at: capture.captured_at }
+  } else {
+    match first_conflicting_mac(candidates: candidates) {
+      std.optional.Present { value: mac } => StationConflict { observer: capture.observer, captured_at: capture.captured_at, mac: mac }
+      std.optional.Absent => if count(candidates) == 1 {
+        match candidates.first() {
+          std.optional.Present { value: candidate } => StationCandidateFound { observer: capture.observer, captured_at: capture.captured_at, candidate: candidate }
+          std.optional.Absent => NoUnknownStation { observer: capture.observer, captured_at: capture.captured_at }
+        }
+      } else {
+        StationAmbiguous { observer: capture.observer, captured_at: capture.captured_at, candidates: candidates }
+      }
+    }
+  }
+}
+
+fn station_from_sighting(capture: StationSightingCapture, known: std.types.List<KnownStation>, now: extdeps.clock.CapturedInstant) -> StationVerdict {
+  match extdeps.clock.capture_versus_now(captured_at: capture.captured_at, now: now) {
+    extdeps.clock.CaptureAfterNow { captured_low: _, captured_high: _, now_low: _, now_high: _ } =>
+      StationCaptureAfterNow { observer: capture.observer, captured_at: capture.captured_at, now: now }
+    extdeps.clock.CaptureCannotBeOrdered =>
+      StationCaptureCannotBeOrdered { observer: capture.observer, captured_at: capture.captured_at, now: now }
+    extdeps.clock.CaptureBeforeNow { captured_low: _, captured_high: _, now_low: _, now_high: _ } =>
+      decide_from(capture: capture, known: known)
+  }
+}

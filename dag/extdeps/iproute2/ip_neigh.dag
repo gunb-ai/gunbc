@@ -30,3 +30,78 @@ fn ip_neigh_flush_command(address: String, device: String) -> extdeps.exec.comma
 fn ip_neigh_show_command(address: String, device: String) -> extdeps.exec.command.ArgvCommand {
   extdeps.exec.command.argv_command(program: ip_program(), arguments: ["neigh", "show", "to", address, "dev", device])
 }
+
+type IpNeighEntry {
+  address: extdeps.network.ipv4.Ipv4Address
+  link: extdeps.network.mac.Eui48Address?
+  state: extdeps.linux.neighbour.NeighbourNudState
+}
+
+fn neigh_words(line: String) -> std.types.List<String> {
+  filter(split(s: line, delimiter: " "), w => std.algebra.trim(s: w) != "")
+}
+
+fn neighbour_nud_state_from_word(word: String) -> extdeps.linux.neighbour.NeighbourNudState? {
+  if word == "REACHABLE" { std.optional.Present { value: extdeps.linux.neighbour.NudReachable } }
+  else if word == "STALE" { std.optional.Present { value: extdeps.linux.neighbour.NudStale } }
+  else if word == "DELAY" { std.optional.Present { value: extdeps.linux.neighbour.NudDelay } }
+  else if word == "PROBE" { std.optional.Present { value: extdeps.linux.neighbour.NudProbe } }
+  else if word == "FAILED" { std.optional.Present { value: extdeps.linux.neighbour.NudFailed } }
+  else if word == "INCOMPLETE" { std.optional.Present { value: extdeps.linux.neighbour.NudIncomplete } }
+  else if word == "NOARP" { std.optional.Present { value: extdeps.linux.neighbour.NudNoArp } }
+  else if word == "PERMANENT" { std.optional.Present { value: extdeps.linux.neighbour.NudPermanent } }
+  else { std.optional.Absent }
+}
+
+fn ipv4_in_words(words: std.types.List<String>) -> extdeps.network.ipv4.Ipv4Address? {
+  fold(words, init: none, f: (acc, w) =>
+    match acc {
+      std.optional.Present { value: a } => std.optional.Present { value: a }
+      std.optional.Absent =>
+        match extdeps.network.ipv4.parse_ipv4_address(text: w) {
+          extdeps.network.ipv4.Ipv4Parsed { address: a } => std.optional.Present { value: a }
+          extdeps.network.ipv4.Ipv4ParseFailed { error: _ } => std.optional.Absent
+        }
+    })
+}
+
+fn mac_in_words(words: std.types.List<String>) -> extdeps.network.mac.Eui48Address? {
+  fold(words, init: none, f: (acc, w) =>
+    match acc {
+      std.optional.Present { value: m } => std.optional.Present { value: m }
+      std.optional.Absent =>
+        match extdeps.network.mac.parse_mac_address_any_case(text: w) {
+          extdeps.network.mac.MacParsed { address: m } => std.optional.Present { value: m }
+          extdeps.network.mac.MacParseFailed { error: _ } => std.optional.Absent
+        }
+    })
+}
+
+fn state_in_words(words: std.types.List<String>) -> extdeps.linux.neighbour.NeighbourNudState? {
+  fold(words, init: none, f: (acc, w) =>
+    match acc {
+      std.optional.Present { value: s } => std.optional.Present { value: s }
+      std.optional.Absent => neighbour_nud_state_from_word(word: w)
+    })
+}
+
+fn ip_neigh_entry_from_line(line: String) -> IpNeighEntry? {
+  let words = neigh_words(line: line)
+  match ipv4_in_words(words: words) {
+    std.optional.Absent => none
+    std.optional.Present { value: address } =>
+      match state_in_words(words: words) {
+        std.optional.Absent => none
+        std.optional.Present { value: state } =>
+          std.optional.Present { value: IpNeighEntry { address: address, link: mac_in_words(words: words), state: state } }
+      }
+  }
+}
+
+fn parse_ip_neigh_show(output: String) -> std.types.List<IpNeighEntry> {
+  fold(split(s: output, delimiter: "\n"), init: [], f: (acc, line) =>
+    match ip_neigh_entry_from_line(line: line) {
+      std.optional.Absent => acc
+      std.optional.Present { value: entry } => std.algebra.list_snoc_item(xs: acc, item: entry)
+    })
+}
