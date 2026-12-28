@@ -38,7 +38,6 @@ type ClaimAnswer {
   label: std.types.NonEmptyStr
   verdict: gunbc.target_invocation.ClaimRouteVerdict
   standing: gunbc.target_invocation.ClaimRouteEvalStepStanding
-  answered_by: gunbc.roadmap.native_route_reading.SeedBuildSliceIdentity
 }
 
 type ClaimRequest {
@@ -87,7 +86,7 @@ type CutoverDeclaredPair {
 
 type CutoverRefusal
   = SnapshotTreeDiffers { side: CutoverSide, snapshot: std.types.NonEmptyStr, snapshot_tree: std.types.NonEmptyStr, declared: std.types.NonEmptyStr, declared_tree: std.types.NonEmptyStr }
-  | RevisionsEqual { revision: std.types.NonEmptyStr }
+  | DeclaredTreesEqual { switched: std.types.NonEmptyStr, comparison: std.types.NonEmptyStr, tree: std.types.NonEmptyStr }
   | SliceDiffers { checkout: std.types.NonEmptyStr, binary: std.types.NonEmptyStr }
   | HealNotEmittable { cause: std.types.NonEmptyStr }
   | HealFindings { findings: std.types.List<gunbc.heal_check.HealFinding> }
@@ -113,7 +112,7 @@ type CutoverVerdict
 fn cutover_refusal_arm(cause: CutoverRefusal) -> String {
   match cause {
     SnapshotTreeDiffers { side: _, snapshot: _, snapshot_tree: _, declared: _, declared_tree: _ } => "snapshot-tree-differs"
-    RevisionsEqual { revision: _ } => "revisions-equal"
+    DeclaredTreesEqual { switched: _, comparison: _, tree: _ } => "declared-trees-equal"
     SliceDiffers { checkout: _, binary: _ } => "slice-differs"
     HealNotEmittable { cause: _ } => "heal-not-emittable"
     HealFindings { findings: _ } => "heal-findings"
@@ -203,13 +202,38 @@ fn cutover_side_of_operand(name: String) -> std.optional.Optional<CutoverSide> {
   }
 }
 
+fn cutover_heal_finding_word(finding: gunbc.heal_check.HealFinding) -> String {
+  match finding {
+    gunbc.heal_check.MirrorDrifted { basename } => join(["a drifted mirror of ", basename], "")
+    gunbc.heal_check.MirrorAdmitted { basename, module } => join(["an admitted mirror of ", basename, " in ", module], "")
+    gunbc.heal_check.ArtifactDrifted { path } => join(["a drifted artifact at ", path], "")
+    gunbc.heal_check.EmittedNotCommitted { basename, why } => join(["an emitted file that is not committed: ", basename, " (", why, ")"], "")
+    gunbc.heal_check.CommittedNotEmitted { basename } => join(["a committed file the emitter does not produce: ", basename], "")
+    gunbc.heal_check.EmittedShadowsHandMaintained { basename, home } => join(["an emitted file that shadows a hand-maintained one: ", basename, " (", home, ")"], "")
+    gunbc.heal_check.HandMaintainedUndeclaredDivergence { basename } => join(["a hand-maintained file that diverges without a declaration: ", basename], "")
+    gunbc.heal_check.DivergenceDeclarationDissolved { basename } => join(["a divergence declaration that has dissolved: ", basename], "")
+    gunbc.heal_check.DivergenceDeclarationUnproduced { basename } => join(["a divergence declaration the emitter does not produce: ", basename], "")
+    gunbc.heal_check.HandMaintainedUnverifiable { basename, cause } => join(["a hand-maintained file that cannot be checked: ", basename, " (", cause, ")"], "")
+    gunbc.heal_check.ArtifactRefused { path, cause } => join(["an artifact the emitter refused: ", path, " (", cause, ")"], "")
+    gunbc.heal_check.PartitionCrateDrifted { path } => join(["a partition crate that drifted: ", path], "")
+    gunbc.heal_check.PartitionBoundaryUnverifiable { cause } => join(["a partition boundary that cannot be checked: ", cause], "")
+  }
+}
+
+fn cutover_heal_findings_report(findings: std.types.List<gunbc.heal_check.HealFinding>) -> String {
+  match std.algebra.list_head(xs: findings) {
+    std.optional.Absent => join(["heal reported ", to_string(count(findings)), " finding(s)"], "")
+    std.optional.Present { value: finding } => join(["heal reported ", to_string(count(findings)), " finding(s), the first is ", cutover_heal_finding_word(finding: finding)], "")
+  }
+}
+
 fn cutover_refusal_report(cause: CutoverRefusal) -> String {
   match cause {
     SnapshotTreeDiffers { side, snapshot, snapshot_tree, declared, declared_tree } => join(["the ", cutover_side_name(side), " receipt was emitted from ", snapshot, ", whose tree ", snapshot_tree, " is not the tree of the declared revision ", declared, " (", declared_tree, ")"], "")
-    RevisionsEqual { revision } => join(["the run declares one tree twice: ", revision], "")
+    DeclaredTreesEqual { switched, comparison, tree } => join(["the run declares one tree on both sides: ", switched, " and ", comparison, " both have tree ", tree], "")
     SliceDiffers { checkout, binary } => join(["the checkout carries ", binary, " and its build slice is ", checkout], "")
     HealNotEmittable { cause: c } => join(["heal refused to emit: ", c], "")
-    HealFindings { findings } => join(["heal reported ", to_string(count(findings)), " finding(s)"], "")
+    HealFindings { findings } => cutover_heal_findings_report(findings: findings)
     WorkKindMissing { side, kind } => join([cutover_side_name(side), " did not run the ", cutover_work_kind_name(kind), ". Its answer is: ", cutover_work_kind_answer_meaning(kind)], "")
     AnsweredByOtherBinary { side, kind, answered_by, expected } => join(["the ", cutover_side_name(side), " ", cutover_work_kind_name(kind), " was answered by ", answered_by, ", not by the emitting binary ", expected], "")
     WorkInputDiffers { kind, switched, comparison } => join(["the ", cutover_work_kind_name(kind), " was given ", comparison, " before the switch and ", switched, " after"], "")
@@ -313,14 +337,6 @@ fn cutover_off_binary_work(switched: CutoverSwitched) -> std.optional.Optional<C
   }
 }
 
-fn cutover_off_binary_claim(switched: CutoverSwitched) -> std.optional.Optional<CutoverRefusal> {
-  let hits = filter(cutover_answers_carried(work: switched.work), a => a.answered_by != switched.binary_slice)
-  match std.algebra.list_head(xs: hits) {
-    std.optional.Absent => std.optional.Absent
-    std.optional.Present { value: answer } => std.optional.Present { value: AnsweredByOtherBinary { side: Switched, kind: Claims, answered_by: answer.answered_by as std.types.NonEmptyStr, expected: switched.binary_slice as std.types.NonEmptyStr } }
-  }
-}
-
 fn cutover_work_input_refusal(work: CutoverWork, other: CutoverWork, kind: CutoverWorkKind) -> std.optional.Optional<CutoverRefusal> {
   match cutover_work_of(work: work, kind: kind) {
     std.optional.Absent => std.optional.Absent
@@ -372,8 +388,8 @@ fn cutover_work_answer_refusal(work: CutoverWork, other: CutoverWork, kind: Cuto
 }
 
 fn cutover_declared_pair_refusal(declared: CutoverDeclaredPair) -> std.optional.Optional<CutoverRefusal> {
-  if declared.switched_revision == declared.comparison_revision {
-    std.optional.Present { value: RevisionsEqual { revision: declared.switched_revision } }
+  if declared.switched_tree == declared.comparison_tree {
+    std.optional.Present { value: DeclaredTreesEqual { switched: declared.switched_revision, comparison: declared.comparison_revision, tree: declared.switched_tree } }
   } else {
     std.optional.Absent
   }
@@ -406,7 +422,7 @@ fn cutover_work_kind_refusal(switched: CutoverSwitched, comparison: CutoverCompa
   let missing_before = filter(cutover_work_kinds, k => !cutover_side_has_kind(work: comparison.work, kind: k))
   let kinds = filter(cutover_work_kinds, k => k != Claims)
   cutover_first_refusal(checks: concat(
-    [cutover_missing_kind(side: Switched, missing: missing), cutover_missing_kind(side: Comparison, missing: missing_before), cutover_off_binary_work(switched: switched), cutover_off_binary_claim(switched: switched)],
+    [cutover_missing_kind(side: Switched, missing: missing), cutover_missing_kind(side: Comparison, missing: missing_before), cutover_off_binary_work(switched: switched)],
     map(kinds, k => cutover_first_refusal(checks: [cutover_work_input_refusal(work: switched.work, other: comparison.work, kind: k), cutover_work_exit_refusal(work: switched.work, other: comparison.work, kind: k), cutover_work_answer_refusal(work: switched.work, other: comparison.work, kind: k)]))
   ))
 }

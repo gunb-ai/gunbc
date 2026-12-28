@@ -25,8 +25,8 @@ data asked_label: std.types.NonEmptyStr = "//test/claim/planning/piece_witness:t
 
 data other_label: std.types.NonEmptyStr = "//test/claim/planning/piece_witness:a_name_is_one_line"
 
-fn held_answer(label: std.types.NonEmptyStr, by: gunbc.roadmap.native_route_reading.SeedBuildSliceIdentity) -> gunbc.repository_source_cutover_run.ClaimAnswer {
-  gunbc.repository_source_cutover_run.ClaimAnswer { label: label, verdict: gunbc.target_invocation.ClaimHeld, standing: gunbc.target_invocation.ClaimEvalStepsAdmitted { eval_steps: 185, budget_steps: 72300 }, answered_by: by }
+fn held_answer(label: std.types.NonEmptyStr) -> gunbc.repository_source_cutover_run.ClaimAnswer {
+  gunbc.repository_source_cutover_run.ClaimAnswer { label: label, verdict: gunbc.target_invocation.ClaimHeld, standing: gunbc.target_invocation.ClaimEvalStepsAdmitted { eval_steps: 185, budget_steps: 72300 } }
 }
 
 fn answer(input: std.types.NonEmptyStr, answer: std.types.NonEmptyStr, exit: Int, by: gunbc.roadmap.native_route_reading.SeedBuildSliceIdentity) -> gunbc.repository_source_cutover_run.WorkAnswer {
@@ -49,8 +49,8 @@ fn complete_work(by: gunbc.roadmap.native_route_reading.SeedBuildSliceIdentity) 
     evaluator: present(answer(input: "eval:1 + 1", answer: "2", exit: 0, by: by)),
     build_client: present(answer(input: "build-client:one-unit", answer: "sha:client-reply", exit: 0, by: by)),
     remote_compile: present(answer(input: "remote-compile:core", answer: "sha:artifact", exit: 0, by: by)),
-    claims: std.optional.Present { value: [gunbc.repository_source_cutover_run.ClaimRequest { asked: asked_label, answers: [held_answer(label: asked_label, by: by)], exit: 0 }] },
-    carried: [held_answer(label: asked_label, by: by)],
+    claims: std.optional.Present { value: [gunbc.repository_source_cutover_run.ClaimRequest { asked: asked_label, answers: [held_answer(label: asked_label)], exit: 0 }] },
+    carried: [held_answer(label: asked_label)],
   }
 }
 
@@ -125,7 +125,11 @@ fn comparison_claims(run: gunbc.repository_source_cutover_run.CutoverRun, reques
 }
 
 fn report_of(run: gunbc.repository_source_cutover_run.CutoverRun) -> String {
-  match gunbc.repository_source_cutover_run.cutover_run_verdict(run: run, declared: declared()) {
+  report_of_pair(run: run, declared: declared())
+}
+
+fn report_of_pair(run: gunbc.repository_source_cutover_run.CutoverRun, declared: gunbc.repository_source_cutover_run.CutoverDeclaredPair) -> String {
+  match gunbc.repository_source_cutover_run.cutover_run_verdict(run: run, declared: declared) {
     gunbc.repository_source_cutover_run.CutoverAccepted => "accepted"
     gunbc.repository_source_cutover_run.Refused { cause } => gunbc.repository_source_cutover_run.cutover_refusal_report(cause: cause)
   }
@@ -163,16 +167,16 @@ fn request(asked: std.types.NonEmptyStr, answers: std.types.List<gunbc.repositor
   gunbc.repository_source_cutover_run.ClaimRequest { asked: asked, answers: answers, exit: exit }
 }
 
-fn changed_verdict_answer(label: std.types.NonEmptyStr, verdict: gunbc.target_invocation.ClaimRouteVerdict, by: gunbc.roadmap.native_route_reading.SeedBuildSliceIdentity) -> gunbc.repository_source_cutover_run.ClaimAnswer {
-  gunbc.repository_source_cutover_run.ClaimAnswer { label: label, verdict: verdict, standing: gunbc.target_invocation.ClaimEvalStepsAdmitted { eval_steps: 185, budget_steps: 72300 }, answered_by: by }
+fn changed_verdict_answer(label: std.types.NonEmptyStr, verdict: gunbc.target_invocation.ClaimRouteVerdict) -> gunbc.repository_source_cutover_run.ClaimAnswer {
+  gunbc.repository_source_cutover_run.ClaimAnswer { label: label, verdict: verdict, standing: gunbc.target_invocation.ClaimEvalStepsAdmitted { eval_steps: 185, budget_steps: 72300 } }
 }
 
-fn blocked_answer(label: std.types.NonEmptyStr, by: gunbc.roadmap.native_route_reading.SeedBuildSliceIdentity) -> gunbc.repository_source_cutover_run.ClaimAnswer {
-  gunbc.repository_source_cutover_run.ClaimAnswer { label: label, verdict: gunbc.target_invocation.ClaimHeld, standing: gunbc.target_invocation.ClaimEvalStepsBlocked { eval_steps: 84522, budget_steps: 72300 }, answered_by: by }
+fn blocked_answer(label: std.types.NonEmptyStr) -> gunbc.repository_source_cutover_run.ClaimAnswer {
+  gunbc.repository_source_cutover_run.ClaimAnswer { label: label, verdict: gunbc.target_invocation.ClaimHeld, standing: gunbc.target_invocation.ClaimEvalStepsBlocked { eval_steps: 84522, budget_steps: 72300 } }
 }
 
-fn unjudged_answer(label: std.types.NonEmptyStr, by: gunbc.roadmap.native_route_reading.SeedBuildSliceIdentity) -> gunbc.repository_source_cutover_run.ClaimAnswer {
-  gunbc.repository_source_cutover_run.ClaimAnswer { label: label, verdict: gunbc.target_invocation.ClaimHeld, standing: gunbc.target_invocation.ClaimEvalStepsUnjudged, answered_by: by }
+fn unjudged_answer(label: std.types.NonEmptyStr) -> gunbc.repository_source_cutover_run.ClaimAnswer {
+  gunbc.repository_source_cutover_run.ClaimAnswer { label: label, verdict: gunbc.target_invocation.ClaimHeld, standing: gunbc.target_invocation.ClaimEvalStepsUnjudged }
 }
 
 test fn the_accepted_run_is_accepted() -> Bool {
@@ -201,9 +205,10 @@ test fn a_comparison_run_that_asked_for_no_claims_is_refused() -> Bool {
   arm_of(run: run) == "work-kind-missing" && std.algebra.string_contains(s: report_of(run: run), pattern: "comparison did not run the claims")
 }
 
-test fn a_run_that_declares_one_tree_twice_is_refused() -> Bool {
-  let same = gunbc.repository_source_cutover_run.CutoverDeclaredPair { switched_revision: switched_revision, switched_tree: switched_tree, comparison_revision: switched_revision, comparison_tree: comparison_tree }
-  arm_of_pair(run: accepted_run(), declared: same) == "revisions-equal"
+test fn the_two_sides_named_differently_with_one_tree_are_refused() -> Bool {
+  let run = comparison_snapshot_of(run: switched_snapshot_of(run: accepted_run(), commit: other_revision, tree: switched_tree), commit: switched_revision, tree: switched_tree)
+  let one_tree = gunbc.repository_source_cutover_run.CutoverDeclaredPair { switched_revision: other_revision, switched_tree: switched_tree, comparison_revision: switched_revision, comparison_tree: switched_tree }
+  arm_of_pair(run: run, declared: one_tree) == "declared-trees-equal" && report_of_pair(run: run, declared: one_tree) == join(["the run declares one tree on both sides: ", other_revision, " and ", switched_revision, " both have tree ", switched_tree], "")
 }
 
 test fn a_checkout_carrying_another_binary_is_refused() -> Bool {
@@ -215,11 +220,13 @@ test fn a_heal_that_refuses_to_emit_is_refused() -> Bool {
 }
 
 test fn a_repairable_heal_finding_is_refused() -> Bool {
-  arm_of(run: switched_with_heal(run: accepted_run(), heal: gunbc.heal_check.HealChecked { work: "target/heal-check", mirrors: 198, artifacts: 13, findings: [gunbc.heal_check.MirrorDrifted { basename: "main.rs" }] })) == "heal-findings"
+  let run = switched_with_heal(run: accepted_run(), heal: gunbc.heal_check.HealChecked { work: "target/heal-check", mirrors: 198, artifacts: 13, findings: [gunbc.heal_check.MirrorDrifted { basename: "main.rs" }] })
+  arm_of(run: run) == "heal-findings" && report_of(run: run) == "heal reported 1 finding(s), the first is a drifted mirror of main.rs"
 }
 
 test fn an_unverifiable_heal_finding_is_refused() -> Bool {
-  arm_of(run: switched_with_heal(run: accepted_run(), heal: gunbc.heal_check.HealChecked { work: "target/heal-check", mirrors: 198, artifacts: 13, findings: [gunbc.heal_check.HandMaintainedUnverifiable { basename: "main.rs", cause: "no home recorded" }] })) == "heal-findings"
+  let run = switched_with_heal(run: accepted_run(), heal: gunbc.heal_check.HealChecked { work: "target/heal-check", mirrors: 198, artifacts: 13, findings: [gunbc.heal_check.HandMaintainedUnverifiable { basename: "main.rs", cause: "no home recorded" }] })
+  arm_of(run: run) == "heal-findings" && report_of(run: run) == "heal reported 1 finding(s), the first is a hand-maintained file that cannot be checked: main.rs (no home recorded)"
 }
 
 test fn a_kind_the_switched_side_never_ran_is_refused() -> Bool {
@@ -232,10 +239,6 @@ test fn a_kind_the_comparison_side_never_ran_is_refused() -> Bool {
 
 test fn an_answer_from_another_binary_is_refused() -> Bool {
   arm_of(run: switched_answer_at(run: accepted_run(), kind: gunbc.repository_source_cutover_run.BuildClient, value: present(answer(input: "build-client:one-unit", answer: "sha:client-reply", exit: 0, by: old_slice)))) == "answered-by-other-binary"
-}
-
-test fn a_claim_answer_from_another_binary_is_refused() -> Bool {
-  arm_of(run: switched_claims(run: accepted_run(), requests: [request(asked: asked_label, answers: [held_answer(label: asked_label, by: old_slice)], exit: 0)])) == "answered-by-other-binary"
 }
 
 test fn a_kind_given_another_input_is_refused() -> Bool {
@@ -255,11 +258,11 @@ test fn a_failing_kind_on_the_comparison_side_is_refused() -> Bool {
 }
 
 test fn a_label_only_the_switched_side_asked_is_refused() -> Bool {
-  arm_of(run: switched_claims(run: accepted_run(), requests: [request(asked: asked_label, answers: [held_answer(label: asked_label, by: emitting_slice)], exit: 0), request(asked: other_label, answers: [held_answer(label: other_label, by: emitting_slice)], exit: 0)])) == "label-asked-on-one-side-only"
+  arm_of(run: switched_claims(run: accepted_run(), requests: [request(asked: asked_label, answers: [held_answer(label: asked_label)], exit: 0), request(asked: other_label, answers: [held_answer(label: other_label)], exit: 0)])) == "label-asked-on-one-side-only"
 }
 
 test fn a_label_only_the_comparison_side_asked_is_refused() -> Bool {
-  arm_of(run: comparison_claims(run: accepted_run(), requests: [request(asked: asked_label, answers: [held_answer(label: asked_label, by: old_slice)], exit: 0), request(asked: other_label, answers: [held_answer(label: other_label, by: old_slice)], exit: 0)])) == "label-asked-on-one-side-only"
+  arm_of(run: comparison_claims(run: accepted_run(), requests: [request(asked: asked_label, answers: [held_answer(label: asked_label)], exit: 0), request(asked: other_label, answers: [held_answer(label: other_label)], exit: 0)])) == "label-asked-on-one-side-only"
 }
 
 test fn a_label_asked_and_never_answered_is_refused() -> Bool {
@@ -267,68 +270,68 @@ test fn a_label_asked_and_never_answered_is_refused() -> Bool {
 }
 
 test fn an_answer_for_a_label_nobody_asked_for_is_refused() -> Bool {
-  arm_of(run: switched_claims(run: accepted_run(), requests: [request(asked: asked_label, answers: [held_answer(label: other_label, by: emitting_slice)], exit: 0)])) == "label-not-asked-for"
+  arm_of(run: switched_claims(run: accepted_run(), requests: [request(asked: asked_label, answers: [held_answer(label: other_label)], exit: 0)])) == "label-not-asked-for"
 }
 
 test fn a_label_answered_twice_is_refused() -> Bool {
-  arm_of(run: switched_claims(run: accepted_run(), requests: [request(asked: asked_label, answers: [held_answer(label: asked_label, by: emitting_slice), held_answer(label: asked_label, by: emitting_slice)], exit: 0)])) == "label-answered-twice"
+  arm_of(run: switched_claims(run: accepted_run(), requests: [request(asked: asked_label, answers: [held_answer(label: asked_label), held_answer(label: asked_label)], exit: 0)])) == "label-answered-twice"
 }
 
 test fn an_answer_nobody_asked_for_on_the_comparison_side_is_refused() -> Bool {
-  let run = comparison_claims(run: accepted_run(), requests: [request(asked: asked_label, answers: [held_answer(label: other_label, by: old_slice)], exit: 0)])
+  let run = comparison_claims(run: accepted_run(), requests: [request(asked: asked_label, answers: [held_answer(label: other_label)], exit: 0)])
   arm_of(run: run) == "label-not-asked-for" && std.algebra.string_contains(s: report_of(run: run), pattern: other_label as String)
 }
 
 test fn a_label_that_read_one_way_before_and_another_after_names_both_verdicts() -> Bool {
-  let run = switched_claims(run: accepted_run(), requests: [request(asked: asked_label, answers: [gunbc.repository_source_cutover_run.ClaimAnswer { label: asked_label, verdict: gunbc.target_invocation.ClaimDidNotHold, standing: gunbc.target_invocation.ClaimEvalStepsAdmitted { eval_steps: 185, budget_steps: 72300 }, answered_by: emitting_slice }], exit: 0)])
+  let run = switched_claims(run: accepted_run(), requests: [request(asked: asked_label, answers: [gunbc.repository_source_cutover_run.ClaimAnswer { label: asked_label, verdict: gunbc.target_invocation.ClaimDidNotHold, standing: gunbc.target_invocation.ClaimEvalStepsAdmitted { eval_steps: 185, budget_steps: 72300 } }], exit: 0)])
   arm_of(run: run) == "verdict-differs" && report_of(run: run) == join([asked_label, " read held before the switch and did-not-hold after"], "")
 }
 
 test fn a_label_over_its_budget_on_the_comparison_side_is_refused() -> Bool {
-  let run = comparison_claims(run: accepted_run(), requests: [request(asked: asked_label, answers: [blocked_answer(label: asked_label, by: old_slice)], exit: 0)])
+  let run = comparison_claims(run: accepted_run(), requests: [request(asked: asked_label, answers: [blocked_answer(label: asked_label)], exit: 0)])
   arm_of(run: run) == "over-eval-step-budget" && std.algebra.string_contains(s: report_of(run: run), pattern: "comparison side put")
 }
 
 test fn a_label_left_unjudged_on_the_comparison_side_is_refused() -> Bool {
-  let run = comparison_claims(run: accepted_run(), requests: [request(asked: asked_label, answers: [unjudged_answer(label: asked_label, by: old_slice)], exit: 0)])
+  let run = comparison_claims(run: accepted_run(), requests: [request(asked: asked_label, answers: [unjudged_answer(label: asked_label)], exit: 0)])
   arm_of(run: run) == "budget-unjudged" && std.algebra.string_contains(s: report_of(run: run), pattern: asked_label as String)
 }
 
 test fn a_held_label_whose_command_failed_on_the_comparison_side_is_refused() -> Bool {
-  let run = comparison_claims(run: accepted_run(), requests: [request(asked: asked_label, answers: [held_answer(label: asked_label, by: old_slice)], exit: 3)])
+  let run = comparison_claims(run: accepted_run(), requests: [request(asked: asked_label, answers: [held_answer(label: asked_label)], exit: 3)])
   arm_of(run: run) == "held-with-non-zero-exit" && std.algebra.string_contains(s: report_of(run: run), pattern: "comparison side held")
 }
 
 test fn a_label_that_fell_on_one_side_only_is_refused() -> Bool {
-  arm_of(run: comparison_claims(run: accepted_run(), requests: [request(asked: asked_label, answers: [changed_verdict_answer(label: asked_label, verdict: gunbc.target_invocation.ClaimDidNotHold, by: old_slice)], exit: 1)])) == "verdict-differs"
+  arm_of(run: comparison_claims(run: accepted_run(), requests: [request(asked: asked_label, answers: [changed_verdict_answer(label: asked_label, verdict: gunbc.target_invocation.ClaimDidNotHold)], exit: 1)])) == "verdict-differs"
 }
 
 test fn a_label_that_fell_on_both_sides_is_refused() -> Bool {
-  let fell = changed_verdict_answer(label: asked_label, verdict: gunbc.target_invocation.ClaimDidNotHold, by: emitting_slice)
-  let fell_before = changed_verdict_answer(label: asked_label, verdict: gunbc.target_invocation.ClaimDidNotHold, by: old_slice)
+  let fell = changed_verdict_answer(label: asked_label, verdict: gunbc.target_invocation.ClaimDidNotHold)
+  let fell_before = changed_verdict_answer(label: asked_label, verdict: gunbc.target_invocation.ClaimDidNotHold)
   let both = [request(asked: asked_label, answers: [fell], exit: 1)]
   let both_before = [request(asked: asked_label, answers: [fell_before], exit: 1)]
   arm_of(run: run_with_claims_on_both_sides(switched_requests: both, comparison_requests: both_before)) == "label-not-held"
 }
 
 test fn a_label_unobserved_on_both_sides_is_refused() -> Bool {
-  let unobserved = changed_verdict_answer(label: asked_label, verdict: gunbc.target_invocation.ClaimUnobserved, by: emitting_slice)
-  let unobserved_before = changed_verdict_answer(label: asked_label, verdict: gunbc.target_invocation.ClaimUnobserved, by: old_slice)
+  let unobserved = changed_verdict_answer(label: asked_label, verdict: gunbc.target_invocation.ClaimUnobserved)
+  let unobserved_before = changed_verdict_answer(label: asked_label, verdict: gunbc.target_invocation.ClaimUnobserved)
   let both = [request(asked: asked_label, answers: [unobserved], exit: 2)]
   let both_before = [request(asked: asked_label, answers: [unobserved_before], exit: 2)]
   arm_of(run: run_with_claims_on_both_sides(switched_requests: both, comparison_requests: both_before)) == "label-not-held"
 }
 
 test fn a_label_over_its_budget_is_refused() -> Bool {
-  arm_of(run: switched_claims(run: accepted_run(), requests: [request(asked: asked_label, answers: [blocked_answer(label: asked_label, by: emitting_slice)], exit: 1)])) == "over-eval-step-budget"
+  arm_of(run: switched_claims(run: accepted_run(), requests: [request(asked: asked_label, answers: [blocked_answer(label: asked_label)], exit: 1)])) == "over-eval-step-budget"
 }
 
 test fn a_label_left_unjudged_against_the_budget_is_refused() -> Bool {
-  arm_of(run: switched_claims(run: accepted_run(), requests: [request(asked: asked_label, answers: [unjudged_answer(label: asked_label, by: emitting_slice)], exit: 0)])) == "budget-unjudged"
+  arm_of(run: switched_claims(run: accepted_run(), requests: [request(asked: asked_label, answers: [unjudged_answer(label: asked_label)], exit: 0)])) == "budget-unjudged"
 }
 
 test fn a_held_label_whose_command_failed_is_refused() -> Bool {
-  arm_of(run: switched_claims(run: accepted_run(), requests: [request(asked: asked_label, answers: [held_answer(label: asked_label, by: emitting_slice)], exit: 1)])) == "held-with-non-zero-exit"
+  arm_of(run: switched_claims(run: accepted_run(), requests: [request(asked: asked_label, answers: [held_answer(label: asked_label)], exit: 1)])) == "held-with-non-zero-exit"
 }
 
 test fn the_refusal_for_a_kind_never_run_says_what_its_answer_is() -> Bool {
@@ -342,7 +345,7 @@ test fn the_refusal_for_a_kind_never_run_says_what_its_answer_is() -> Bool {
 test fn every_refusal_of_the_accepted_run_reads_as_a_line() -> Bool {
   let causes = [
     gunbc.repository_source_cutover_run.SliceDiffers { checkout: "a" as std.types.NonEmptyStr, binary: "b" as std.types.NonEmptyStr },
-    gunbc.repository_source_cutover_run.RevisionsEqual { revision: "a" as std.types.NonEmptyStr },
+    gunbc.repository_source_cutover_run.DeclaredTreesEqual { switched: "a" as std.types.NonEmptyStr, comparison: "b" as std.types.NonEmptyStr, tree: "c" as std.types.NonEmptyStr },
     gunbc.repository_source_cutover_run.SnapshotTreeDiffers { side: gunbc.repository_source_cutover_run.Switched, snapshot: "a" as std.types.NonEmptyStr, snapshot_tree: "b" as std.types.NonEmptyStr, declared: "c" as std.types.NonEmptyStr, declared_tree: "d" as std.types.NonEmptyStr },
     gunbc.repository_source_cutover_run.HealNotEmittable { cause: "no" },
     gunbc.repository_source_cutover_run.HealFindings { findings: [gunbc.heal_check.MirrorDrifted { basename: "main.rs" }] },
