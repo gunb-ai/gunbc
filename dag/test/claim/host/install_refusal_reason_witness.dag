@@ -337,7 +337,7 @@ fn release_refusing_ports(reason: std.types.NonEmptyStr) -> gunbc.host.network_i
   gunbc.host.network_install.NetworkInstallRunPorts {
     read_journal: fn(query) { gunbc.host.network_install.JournalSlotAbsent },
     read_hold: fn(host) { gunbc.host.network_install.HoldFree },
-    acquire_hold: fn(request) { gunbc.host.network_install.HoldFree },
+    acquire_hold: fn(request) { gunbc.host.network_install.HoldAcquired { fence: acquired_fence } },
     stage_binding: fn(request) {
       gunbc.host.network_install.BindingStagedAndReadBack {
         client: "00:25:90:00:00:01" as std.types.NonEmptyStr,
@@ -717,5 +717,60 @@ test fn the_edge_answer_for_a_refused_run_is_not_blamed_on_a_moved_ledger() -> B
           where: item => std.algebra.string_contains(s: item.cause as String, pattern: "the ledger moved")
         )
     _ => false
+  }
+}
+
+fn run_refusal_text_of(outcome: gunbc.host.network_install.NetworkInstallRunOutcome) -> std.optional.Optional<std.types.NonEmptyStr> {
+  match outcome {
+    gunbc.host.network_install.NetworkInstallRunRefused { receipt: receipt } => std.optional.Present { value: receipt.refusal }
+    gunbc.host.network_install.NetworkInstallRunWithheld { receipt: receipt } => std.optional.Present { value: receipt.refusal }
+    gunbc.host.network_install.NetworkInstallRunCompleted { receipt: _ } => std.optional.Absent
+  }
+}
+
+fn carried_the_runs_own_refusal(outcome: gunbc.host.network_install.NetworkInstallRunOutcome) -> Bool {
+  match run_refusal_text_of(outcome: outcome) {
+    std.optional.Absent => false
+    std.optional.Present { value: text } =>
+      (text as String) == gunbc.host.network_install.network_install_refusal_text(
+        cause: gunbc.host.network_install.InstallClientUnknown { host: test.claim.host.network_install_witness.install_unit }
+      )
+  }
+}
+
+test fn a_run_refused_after_it_took_the_unit_releases_it_with_the_stores_refusal() -> Bool {
+  match test.claim.host.network_install_witness.run_gate_and_release(
+    ports: release_refusing_ports(reason: store_refusal_reason),
+    intended_override: std.optional.Absent,
+    run_host: test.claim.host.network_install_witness.install_unit,
+    attempt_override: std.optional.Absent,
+    capability_row_override: std.optional.Absent
+  ) {
+    std.optional.Absent => false
+    std.optional.Present { value: released } => match released {
+      gunbc.host.network_install.RunHoldReleaseRefused { outcome: outcome, refusal: refusal } =>
+        std.algebra.string_contains(s: refusal as String, pattern: store_refusal_reason as String)
+          && std.algebra.string_contains(s: refusal as String, pattern: "presented unit unit/ALTRAD8UD1L2T-000451 at generation 7")
+          && carried_the_runs_own_refusal(outcome: outcome)
+      gunbc.host.network_install.RunHoldReleased { outcome: _ } => false
+      gunbc.host.network_install.RunHoldNotHeld { outcome: _ } => false
+    }
+  }
+}
+
+test fn a_run_refused_after_it_took_the_unit_is_told_the_lock_was_released() -> Bool {
+  match test.claim.host.network_install_witness.run_gate_and_release(
+    ports: hold_answering_ports(hold: gunbc.host.network_install.HoldFree),
+    intended_override: std.optional.Absent,
+    run_host: test.claim.host.network_install_witness.install_unit,
+    attempt_override: std.optional.Absent,
+    capability_row_override: std.optional.Absent
+  ) {
+    std.optional.Absent => false
+    std.optional.Present { value: released } => match released {
+      gunbc.host.network_install.RunHoldReleased { outcome: outcome } => carried_the_runs_own_refusal(outcome: outcome)
+      gunbc.host.network_install.RunHoldReleaseRefused { outcome: _, refusal: _ } => false
+      gunbc.host.network_install.RunHoldNotHeld { outcome: _ } => false
+    }
   }
 }
