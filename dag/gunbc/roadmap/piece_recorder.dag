@@ -72,26 +72,29 @@ fn cancel(ctx: Context, item: gunbc.roadmap.piece_snapshot.Item) -> Decision {
   }
 }
 
+fn finished_events(ctx: Context, item: gunbc.roadmap.piece_snapshot.Item, order: Int, merged: std.types.List<gunbc.roadmap.piece_snapshot.Pull>, index: Int) -> std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope> {
+  let latest = fold(ctx.snapshot.items, init: 0, f: (acc, other) => {
+    let seq = gunbc.roadmap.piece_history.number(doc: other.history.finish, key: "sequence")
+    if seq > acc { seq } else { acc }
+  })
+  let frozen: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope> = if item.history.state != "open" { [] }
+    else { [mark(ctx: ctx, item: item, action: "piece_backlog", body: gunbc.roadmap.piece_history.freeze(p: item.piece, main: ctx.snapshot.main, backlog: true), parent: prior(item: item))] }
+  let records = fold(gunbc.roadmap.piece_recorder.deliveries_without_event(prs: merged, events: item.events), init: frozen, f: (acc, pr) => {
+    let parent = match acc.first() { Present { value: e } => Present { value: e.id } Absent => prior(item: item) }
+    let evidence = gunbc.roadmap.roadmap_event_log.PullRequestMergeEvidence { pr_url: pr.url as std.types.NonEmptyStr, head_sha: pr.head as std.types.NonEmptyStr, merged_at: pr.at as std.types.NonEmptyStr, merge_sha: pr.commit as std.types.NonEmptyStr }
+    concat([entry(ctx: ctx, item: item, kind: gunbc.roadmap.roadmap_event_log.PullRequestMergedEvent { merge: evidence }, parent: parent)], acc)
+  })
+  let parent = match records.first() { Present { value: e } => Present { value: e.id } Absent => prior(item: item) }
+  let body = extdeps.languages.json.emit.json_object(members: [gunbc.roadmap.piece_history.integer_member(key: "sequence", n: latest + 1 + index), gunbc.roadmap.piece_history.integer_member(key: "last_merge", n: order), gunbc.roadmap.piece_history.list_member(key: "merges", values: map(merged, pr => pr.commit))])
+  concat(records, [mark(ctx: ctx, item: item, action: "piece_finished", body: body, parent: parent)])
+}
+
 fn finish(ctx: Context, item: gunbc.roadmap.piece_snapshot.Item, index: Int) -> Decision {
   let order = gunbc.roadmap.piece_snapshot.finish_order(item: item, pulls: ctx.snapshot.pulls)
   let merged = gunbc.roadmap.piece_snapshot.deliveries(item: item, pulls: ctx.snapshot.pulls)
   if order <= 0 || gunbc.roadmap.piece_snapshot.backlog(item: item) || gunbc.roadmap.piece_snapshot.changed(item: item) || count(item.piece.checks) == 0 { Refuse { reason: concat("not finished ", item.piece.id as String) } }
   else if any(merged, pr => !gunbc.roadmap.piece_store.ancestor(layout: ctx.layout, before: pr.commit, after: ctx.snapshot.main)) { Refuse { reason: "merge absent from main" } }
-  else {
-    let latest = fold(ctx.snapshot.items, init: 0, f: (acc, other) => {
-      let seq = gunbc.roadmap.piece_history.number(doc: other.history.finish, key: "sequence")
-      if seq > acc { seq } else { acc }
-    })
-    let empty: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope> = []
-    let records = fold(gunbc.roadmap.piece_recorder.deliveries_without_event(prs: merged, events: item.events), init: empty, f: (acc, pr) => {
-      let parent = match acc.first() { Present { value: e } => Present { value: e.id } Absent => prior(item: item) }
-      let evidence = gunbc.roadmap.roadmap_event_log.PullRequestMergeEvidence { pr_url: pr.url as std.types.NonEmptyStr, head_sha: pr.head as std.types.NonEmptyStr, merged_at: pr.at as std.types.NonEmptyStr, merge_sha: pr.commit as std.types.NonEmptyStr }
-      concat([entry(ctx: ctx, item: item, kind: gunbc.roadmap.roadmap_event_log.PullRequestMergedEvent { merge: evidence }, parent: parent)], acc)
-    })
-    let parent = match records.first() { Present { value: e } => Present { value: e.id } Absent => prior(item: item) }
-    let body = extdeps.languages.json.emit.json_object(members: [gunbc.roadmap.piece_history.integer_member(key: "sequence", n: latest + 1 + index), gunbc.roadmap.piece_history.integer_member(key: "last_merge", n: order), gunbc.roadmap.piece_history.list_member(key: "merges", values: map(merged, pr => pr.commit))])
-    Append { events: concat(records, [mark(ctx: ctx, item: item, action: "piece_finished", body: body, parent: parent)]), token: "" }
-  }
+  else { Append { events: finished_events(ctx: ctx, item: item, order: order, merged: merged, index: index), token: "" } }
 }
 
 fn queue_head(ctx: Context, item: gunbc.roadmap.piece_snapshot.Item) -> Bool {

@@ -51,7 +51,7 @@ fn deliveries(item: Item, pulls: std.types.List<Pull>) -> std.types.List<Pull> {
 fn finish_order(item: Item, pulls: std.types.List<Pull>) -> Int {
   let id = item.piece.id as String
   let merged = filter(deliveries(item: item, pulls: pulls), pr => pr.merged > item.history.after_merge)
-  if backlog(item: item) || changed(item: item) || count(item.piece.checks) == 0 || item.history.state != "started" || !any(merged, pr => named(pr: pr, id: id, finishes: true))
+  if backlog(item: item) || changed(item: item) || count(item.piece.checks) == 0 || (item.history.state != "started" && item.history.state != "open") || !any(merged, pr => named(pr: pr, id: id, finishes: true))
     || any(pulls, pr => pr.merged == 0 && named(pr: pr, id: id, finishes: false)) { 0 }
   else { fold(merged, init: 0, f: (last, pr) => if pr.merged > last { pr.merged } else { last }) }
 }
@@ -69,7 +69,7 @@ fn backlog(item: Item) -> Bool {
   item.history.state == "started" && gunbc.roadmap.piece_history.text(doc: item.history.saved, key: "main") == ""
 }
 
-fn export_item(item: Item) -> extdeps.languages.json.emit.JsonValue {
+fn export_item(item: Item, pulls: std.types.List<Pull>) -> extdeps.languages.json.emit.JsonValue {
   let h = item.history
   extdeps.languages.json.emit.json_object(members: concat(gunbc.roadmap.piece_history.requirements(p: item.piece), [
     gunbc.roadmap.piece_history.list_member(key: "dependencies", values: map(item.piece.needs, n => n as String)),
@@ -78,6 +78,7 @@ fn export_item(item: Item) -> extdeps.languages.json.emit.JsonValue {
     extdeps.languages.json.emit.json_kv(key: "saved", value: h.saved),
     extdeps.languages.json.emit.json_kv(key: "backlog", value: extdeps.languages.json.emit.json_bool(b: backlog(item: item))),
     gunbc.roadmap.piece_history.integer_member(key: "after_merge", n: h.after_merge),
+    gunbc.roadmap.piece_history.integer_member(key: "finish_order", n: finish_order(item: item, pulls: pulls)),
     gunbc.roadmap.piece_history.integer_member(key: "sequence", n: gunbc.roadmap.piece_history.number(doc: h.finish, key: "sequence")),
     gunbc.roadmap.piece_history.list_member(key: "merges", values: gunbc.roadmap.piece_history.strings(doc: h.finish, key: "merges")),
     gunbc.roadmap.piece_history.string_member(key: "last_verdict", value: h.verdict),
@@ -91,7 +92,7 @@ fn document(snapshot: Snapshot) -> extdeps.languages.json.emit.JsonValue {
     gunbc.roadmap.piece_history.string_member(key: "main", value: snapshot.main),
     gunbc.roadmap.piece_history.integer_member(key: "max_ahead", n: gunbc.planning.plan.max_ahead),
     gunbc.roadmap.piece_history.list_member(key: "active_results", values: gunbc.planning.plan.active_roots()),
-    extdeps.languages.json.emit.json_kv(key: "pieces", value: extdeps.languages.json.emit.json_array(elements: map(snapshot.items, item => export_item(item: item)))),
+    extdeps.languages.json.emit.json_kv(key: "pieces", value: extdeps.languages.json.emit.json_array(elements: map(snapshot.items, item => export_item(item: item, pulls: snapshot.pulls)))),
     extdeps.languages.json.emit.json_kv(key: "prs", value: extdeps.languages.json.emit.json_array(elements: map(snapshot.pulls, pr => pull_json(pr: pr)))),
   ])
 }
