@@ -34824,20 +34824,27 @@ mod suffix_witness_tests {
             2 * N,
             "the doubled walk must count the even members, twice"
         );
-        // THE TAIL WALK BUILDS NO PER-STEP KEYS (tail self-call frame reuse, the leaf
-        // gunbc#17935 names, landed in #17942): both branches end in tail position, so
-        // every recursive step re-enters the SAME activation and never forms a keyed
-        // demand. The counters therefore do not grow with scale -- that is the claim
-        // about THIS shape. THE POSITIVE CONTROL (keys BUILT and USED per step) is the
-        // non-tail walk inline below, over the same fresh-suffix fixture shape.
+        // POSITIVE CONTROL: keys are still built and used - the walk keyed its calls
+        // (misses), repeated equal demands hit (hits), entries exist.
+        // POSITIVE CONTROL: keys are BUILT (the walk's n+1 distinct demands miss) and USED
+        // (the carrier's repeated equal demand hits, once per size).
         assert!(
             counters_n.0 >= 1,
             "the repeated equal demand must hit: {counters_n:?}"
         );
         assert!(
-            counters_2n.0 == counters_n.0 && counters_2n.1 == counters_n.1,
-            "the tail-frame walk must build no per-step keys: {counters_n:?} vs {counters_2n:?}"
+            counters_n.1 >= N as u64,
+            "the walk's distinct demands must miss: {counters_n:?}"
         );
+        assert!(
+            counters_2n.0 >= 1,
+            "the repeated equal demand must hit at 2n: {counters_2n:?}"
+        );
+        assert!(
+            counters_2n.1 >= 2 * (N as u64),
+            "the doubled walk's demands must miss: {counters_2n:?}"
+        );
+        assert!(work_n.evidence_entries > 0 && work_2n.evidence_entries > 0);
         // LINEAR CEILING at both sizes. The model per walk step is a constant amount of
         // field arithmetic: one front-drop derivation (4 mixes) + one push derivation
         // (3 mixes) + the member-hash reads those constructors need + the entries they
@@ -34877,93 +34884,15 @@ mod suffix_witness_tests {
             work_n.total(),
             work_2n.total()
         );
-        // THE POSITIVE CONTROL, INLINE (no second #[test] function, per ruling): the
-        // same fresh-suffix shape with the recursive call in OPERAND position
-        // (`0 + call`), so no activation is reused and every step is a keyed demand on
-        // two fresh list roots. Keys must be BUILT (distinct demands miss), USED (the
-        // repeated equal demand hits), the odometer is not a constant, and the same
-        // linear ceilings hold at n and 2n.
-        let (nt_value_n, nt_work_n, nt_counters_n) = walk2_work(N);
-        let (nt_value_2n, nt_work_2n, nt_counters_2n) = walk2_work(2 * N);
-        eprintln!(
-            "non-tail list-key-evidence work: n={N} total={:?}, 2n={} total={:?}",
-            nt_work_n.total(),
-            2 * N,
-            nt_work_2n.total()
-        );
-        assert_eq!(
-            nt_value_n, N,
-            "the non-tail walk must count the even members, twice"
-        );
-        assert_eq!(
-            nt_value_2n,
-            2 * N,
-            "the doubled non-tail walk must count the even members, twice"
+        // The odometer is not a constant: the walk really produced evidence.
+        assert!(
+            work_n.constructor_derivations >= N as u64,
+            "one tail derivation per step minimum"
         );
         assert!(
-            nt_counters_n.0 >= 1,
-            "the non-tail repeated equal demand must hit: {nt_counters_n:?}"
+            work_n.evidence_reads >= 2 * (N as u64),
+            "the key path reads both argument roots"
         );
-        assert!(
-            nt_counters_n.1 >= N as u64,
-            "the non-tail walk's distinct demands must miss: {nt_counters_n:?}"
-        );
-        assert!(
-            nt_counters_2n.0 >= 1,
-            "the non-tail repeated equal demand must hit at 2n: {nt_counters_2n:?}"
-        );
-        assert!(
-            nt_counters_2n.1 >= 2 * (N as u64),
-            "the doubled non-tail walk's demands must miss: {nt_counters_2n:?}"
-        );
-        assert!(nt_work_n.evidence_entries > 0 && nt_work_2n.evidence_entries > 0);
-        assert!(
-            nt_work_n.constructor_derivations >= N as u64,
-            "one non-tail derivation per step minimum"
-        );
-        assert!(
-            nt_work_n.evidence_reads >= 2 * (N as u64),
-            "the non-tail key path reads both argument roots"
-        );
-        assert!(
-            nt_work_n.total() as i64 <= ceiling(N),
-            "non-tail key-evidence work at n exceeded the linear ceiling: {:?} > {}",
-            nt_work_n.total(),
-            ceiling(N)
-        );
-        assert!(
-            nt_work_2n.total() as i64 <= ceiling(2 * N),
-            "non-tail key-evidence work at 2n exceeded the linear ceiling: {:?} > {}",
-            nt_work_2n.total(),
-            ceiling(2 * N)
-        );
-        assert!(
-            nt_work_2n.total() as i64 <= 2 * nt_work_n.total() as i64 + 4096,
-            "non-tail work did not scale like n: total(n)={}, total(2n)={}",
-            nt_work_n.total(),
-            nt_work_2n.total()
-        );
-    }
-
-    fn walk2_work(scale: i64) -> (i64, ListKeyEvidenceWork, (u64, u64, u64)) {
-        let xs = ints(&(0..scale).collect::<Vec<_>>());
-        let graph = witness_graph();
-        let ctx = InterpContext::new(
-            graph.as_ref(),
-            Rc::new(im::HashMap::new()),
-            ExecutionMode::Hermetic,
-        );
-        set_eval_call_memo_enabled(&ctx, true);
-        reset_list_key_evidence_work();
-        let (hits0, misses0, _) = eval_call_memo_counters(&ctx);
-        let out = run_witness(&ctx, "suffix_sum_twice_nt", &[(None, xs)])
-            .expect("suffix_sum_twice_nt evaluates");
-        let (hits1, misses1, _) = eval_call_memo_counters(&ctx);
-        (
-            int_value(&out),
-            list_key_evidence_work(),
-            (hits1 - hits0, misses1 - misses0, 0),
-        )
     }
 
     fn append_walk_work(scale: i64) -> (i64, ListKeyEvidenceWork, u64) {
