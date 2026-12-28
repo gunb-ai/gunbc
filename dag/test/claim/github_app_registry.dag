@@ -86,7 +86,7 @@ fn installation_of(
     app_id: app.app_id,
     app_slug: app.slug,
     html_url: bot_installation_locator,
-    account: extdeps.github.github.GitHubUser { login: "gunb-ai", id: 0, type: Organization },
+    account: extdeps.github.github.GitHubUser { login: "gunb-ai", id: 0, type: extdeps.github.github.Organization },
     repository_selection: extdeps.github.app.SelectionAll,
     permissions: map(perms, p => extdeps.github.app.as_observed_permission(p: p)),
     subscribed_events: [],
@@ -116,9 +116,9 @@ fn signer_accepted_as(app: gunbc.auth.github_apps.DeclaredGitHubApp) -> gunbc.au
   }
 }
 
-data sealed_bot_signer: gunbc.auth.github_apps.SignerCustody = signer_accepted_as(app: gunbc.auth.github_apps.gunbai_bot_declared)
+data sealed_bot_signer: gunbc.auth.github_apps.SignerCustody = test.claim.github_app_registry.signer_accepted_as(app: gunbc.auth.github_apps.gunbai_bot_declared)
 
-data cross_app_signer: gunbc.auth.github_apps.SignerCustody = signer_accepted_as(app: gunbc.auth.github_apps.gunbai_ci_declared)
+data cross_app_signer: gunbc.auth.github_apps.SignerCustody = test.claim.github_app_registry.signer_accepted_as(app: gunbc.auth.github_apps.gunbai_ci_declared)
 
 data unregistered_key_signer: gunbc.auth.github_apps.SignerCustody = gunbc.auth.github_apps.SignerReadbackFailed {
   cause: gunbc.auth.github_apps.SignerKeyRejected { status: 401, body: "{\"message\":\"A JSON web token could not be decoded\"}" },
@@ -142,11 +142,11 @@ data other_installation_credential: gunbc.auth.github_credential.GitHubCredentia
   profile: gunbc.auth.github_credential.GitHubCredentialProfileRef { name: "heal-branch-advance" }
 }
 
-data workflows_write_perm: extdeps.github.app.GitHubAppPermission = perm(axis: extdeps.github.app.WorkflowsAxis, access: extdeps.github.app.AppAccessWrite)
-data contents_write_perm: extdeps.github.app.GitHubAppPermission = perm(axis: extdeps.github.app.ContentsAxis, access: extdeps.github.app.AppAccessWrite)
-data metadata_read_perm: extdeps.github.app.GitHubAppPermission = perm(axis: extdeps.github.app.MetadataAxis, access: extdeps.github.app.AppAccessRead)
+data workflows_write_perm: extdeps.github.app.GitHubAppPermission = test.claim.github_app_registry.perm(axis: extdeps.github.app.WorkflowsAxis, access: extdeps.github.app.AppAccessWrite)
+data contents_write_perm: extdeps.github.app.GitHubAppPermission = test.claim.github_app_registry.perm(axis: extdeps.github.app.ContentsAxis, access: extdeps.github.app.AppAccessWrite)
+data metadata_read_perm: extdeps.github.app.GitHubAppPermission = test.claim.github_app_registry.perm(axis: extdeps.github.app.MetadataAxis, access: extdeps.github.app.AppAccessRead)
 
-data full_workflow_grant: std.types.List<extdeps.github.app.GitHubAppPermission> = [metadata_read_perm, contents_write_perm, workflows_write_perm]
+data full_workflow_grant: std.types.List<extdeps.github.app.GitHubAppPermission> = [test.claim.github_app_registry.metadata_read_perm, test.claim.github_app_registry.contents_write_perm, test.claim.github_app_registry.workflows_write_perm]
 
 fn observed_grant_with(
   custody: gunbc.auth.github_apps.SignerCustody,
@@ -654,7 +654,7 @@ test fn witness_unknown_provider_permission_survives_refusal_verbatim() -> Bool 
     app_id: gunbc.auth.github_apps.gunbai_bot_declared.app_id,
     app_slug: gunbc.auth.github_apps.gunbai_bot_declared.slug,
     html_url: bot_installation_locator,
-    account: extdeps.github.github.GitHubUser { login: "gunb-ai", id: 0, type: Organization },
+    account: extdeps.github.github.GitHubUser { login: "gunb-ai", id: 0, type: extdeps.github.github.Organization },
     repository_selection: extdeps.github.app.SelectionAll,
     permissions: [unknown, unknown],
     subscribed_events: [],
@@ -902,11 +902,11 @@ test fn witness_producer_binding_is_per_app_not_module_wide() -> Bool {
 }
 
 
-data org_runners_write_perm: extdeps.github.app.GitHubAppPermission = perm(
+data org_runners_write_perm: extdeps.github.app.GitHubAppPermission = test.claim.github_app_registry.perm(
   axis: extdeps.github.app.OrganizationSelfHostedRunnersAxis, access: extdeps.github.app.AppAccessWrite
 )
 
-data runner_grant: std.types.List<extdeps.github.app.GitHubAppPermission> = concat(full_workflow_grant, [org_runners_write_perm])
+data runner_grant: std.types.List<extdeps.github.app.GitHubAppPermission> = concat(test.claim.github_app_registry.full_workflow_grant, [test.claim.github_app_registry.org_runners_write_perm])
 
 data gunbai_org_ref: extdeps.github.effect.GitHubOrganizationRef = extdeps.github.effect.GitHubOrganizationRef { login: "gunb-ai" }
 
