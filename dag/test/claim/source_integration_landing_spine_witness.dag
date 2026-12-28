@@ -969,7 +969,7 @@ fn p0_closed_ones_agree(
 
 fn p0_admitted_as(
   candidates: gunbc.source_integration_landing_spine.LandingCandidateSpace,
-  receipt: std.types.NonEmptyStr,
+  receipt: std.content_hash.ContentHash,
 ) -> gunbc.source_integration_landing_spine.LandingAdmittedResult {
   gunbc.source_integration_landing_spine.LandingAdmittedResult {
     admission: gunbc.source_integration_landing_spine.LandingAdmissionReceipt {
@@ -978,7 +978,7 @@ fn p0_admitted_as(
         unique: test.claim.source_integration_landing_spine_witness.p0_closed_one().unique,
       },
       authority: "fixture-author",
-      receipt: std.content_hash.content_hash_of_value(value: receipt),
+      receipt: receipt,
     },
   }
 }
@@ -1020,7 +1020,7 @@ fn p0_commit_accepts_projection_of(
 test fn witness_p0_projection_with_the_recorded_facts_of_its_transition_commits() -> Bool {
   test.claim.source_integration_landing_spine_witness.p0_commit_accepts_projection_of(
     projected: test.claim.source_integration_landing_spine_witness.p0_transition(
-      admitted: test.claim.source_integration_landing_spine_witness.p0_admitted_as(candidates: test.claim.source_integration_landing_spine_witness.p0_own_candidates(), receipt: "admission-receipt-42"),
+      admitted: test.claim.source_integration_landing_spine_witness.p0_admitted_as(candidates: test.claim.source_integration_landing_spine_witness.p0_own_candidates(), receipt: std.content_hash.content_hash_of_value(value: "admission-receipt-42")),
       identity: "transition-42",
       result: "state-42",
     ),
@@ -1030,7 +1030,7 @@ test fn witness_p0_projection_with_the_recorded_facts_of_its_transition_commits(
 test fn witness_p0_projection_of_same_identity_and_other_result_refuses_commit() -> Bool {
   !test.claim.source_integration_landing_spine_witness.p0_commit_accepts_projection_of(
     projected: test.claim.source_integration_landing_spine_witness.p0_transition(
-      admitted: test.claim.source_integration_landing_spine_witness.p0_admitted_as(candidates: test.claim.source_integration_landing_spine_witness.p0_own_candidates(), receipt: "admission-receipt-42"),
+      admitted: test.claim.source_integration_landing_spine_witness.p0_admitted_as(candidates: test.claim.source_integration_landing_spine_witness.p0_own_candidates(), receipt: std.content_hash.content_hash_of_value(value: "admission-receipt-42")),
       identity: "transition-42",
       result: "state-43",
     ),
@@ -1040,7 +1040,22 @@ test fn witness_p0_projection_of_same_identity_and_other_result_refuses_commit()
 test fn witness_p0_projection_under_other_admission_receipt_refuses_commit() -> Bool {
   !test.claim.source_integration_landing_spine_witness.p0_commit_accepts_projection_of(
     projected: test.claim.source_integration_landing_spine_witness.p0_transition(
-      admitted: test.claim.source_integration_landing_spine_witness.p0_admitted_as(candidates: test.claim.source_integration_landing_spine_witness.p0_own_candidates(), receipt: "admission-receipt-43"),
+      admitted: test.claim.source_integration_landing_spine_witness.p0_admitted_as(candidates: test.claim.source_integration_landing_spine_witness.p0_own_candidates(), receipt: std.content_hash.content_hash_of_value(value: "admission-receipt-43")),
+      identity: "transition-42",
+      result: "state-42",
+    ),
+  )
+}
+
+test fn witness_p0_projection_under_admission_receipt_of_other_hash_family_refuses_commit() -> Bool {
+  !test.claim.source_integration_landing_spine_witness.p0_commit_accepts_projection_of(
+    projected: test.claim.source_integration_landing_spine_witness.p0_transition(
+      admitted: test.claim.source_integration_landing_spine_witness.p0_admitted_as(
+        candidates: test.claim.source_integration_landing_spine_witness.p0_own_candidates(),
+        receipt: std.content_hash.as_content_hash_cryptographic(
+          digest: std.content_hash.Sha256Digest { hex: "2c26b46b68ffc68ff99b453c1d30413413422d706483bfa0f98a5e886266e7ae" },
+        ),
+      ),
       identity: "transition-42",
       result: "state-42",
     ),
@@ -1055,7 +1070,7 @@ test fn witness_p0_projection_over_other_candidate_space_refuses_commit() -> Boo
           incompatible_core: "no result",
           counterexample: "none",
         }),
-        receipt: "admission-receipt-42",
+        receipt: std.content_hash.content_hash_of_value(value: "admission-receipt-42"),
       ),
       identity: "transition-42",
       result: "state-42",
