@@ -1221,7 +1221,7 @@ fn run_ports() -> gunbc.host.network_install.NetworkInstallRunPorts {
     withdraw_binding: _ => true,
     observe_install: _ => run_readings(),
     commit_completion: _ => true,
-    release_hold: (_, _, _) => true,
+    release_hold: (_, _, _) => gunbc.host.network_install.HoldReleased,
   }
 }
 
@@ -1229,12 +1229,36 @@ fn run_host_board() -> std.optional.Optional<extdeps.board_authority.BoardAuthor
   std.optional.Present { value: gunbc.fleet.fleet_intent.host_021171_baseboard.catalog.model }
 }
 
-fn run_gate(
+type RunGateCall {
+  ports: gunbc.host.network_install.NetworkInstallRunPorts
+  host: product.host_identity.HostIdentity
+  install_subject: gunbc.provisioning.network_install_receipt.NetworkInstallSubject
+  expected_serial: std.types.NonEmptyStr
+  dispatch_owner: std.types.NonEmptyStr
+  password_file_raw: String
+  request: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeInstallRequest?
+  population: std.types.List<gunbc.machine_intake.arrival_subject.ArrivalConvergePopulationRow>
+  managed: std.types.List<product.host_identity.HostIdentity>
+  intended_controller: extdeps.bmc.endpoint.BmcControllerEndpoint
+  evidence: gunbc.machine_intake.arrival_subject.ArrivalSecuredControllerEvidenceAdmitted
+  board: extdeps.board_authority.BoardAuthorityRef?
+  route: gunbc.machine_intake.bmc_write_controller.BmcWriteRoute
+  capability_row: extdeps.bmc.capability.BmcFirmwareReleaseCapabilityRow
+  qualification: gunbc.runner.runner_throughput_qualification.RunnerThroughputAssessment<product.host_identity.HostIdentity>?
+  reading: gunbc.provisioning.install_target_disk.TargetDiskReading
+  decided_at: std.types.EpochMs
+  window: std.types.Milliseconds
+  contents_report: gunbc.host.network_install.DiskContentsReport
+  os_observation: gunbc.host.network_install.NetworkInstallOsObservation
+}
+
+fn run_gate_call(
+  ports: gunbc.host.network_install.NetworkInstallRunPorts,
   intended_override: std.optional.Optional<extdeps.bmc.endpoint.BmcControllerEndpoint>,
   run_host: product.host_identity.HostIdentity,
   attempt_override: std.optional.Optional<gunbc.machine_intake.subject.UnitKey>,
   capability_row_override: std.optional.Optional<extdeps.bmc.capability.BmcFirmwareReleaseCapabilityRow>,
-) -> std.optional.Optional<gunbc.host.network_install.NetworkInstallRunCarried> {
+) -> std.optional.Optional<RunGateCall> {
   match host_021171_install_controller() {
     std.optional.Absent => std.optional.Absent
     std.optional.Present { value: controller } => match host_021171_admitted_standing_for(endpoint: controller) {
@@ -1246,8 +1270,8 @@ fn run_gate(
           std.optional.Absent => token.unit
         }) {
           std.optional.Absent => std.optional.Absent
-          std.optional.Present { value: subject } => std.optional.Present { value: gunbc.host.network_install.network_install_run(
-            ports: run_ports(),
+          std.optional.Present { value: subject } => std.optional.Present { value: RunGateCall {
+            ports: ports,
             host: run_host,
             install_subject: subject,
             expected_serial: expected_serial,
@@ -1273,10 +1297,89 @@ fn run_gate(
             window: window,
             contents_report: contents_report(partition_table: false, filesystems: [], readers: both_readers()),
             os_observation: gunbc.host.network_install.InstalledOsNotObserved
-          ) }
+          } }
         }
       }
     }
+  }
+}
+
+fn run_gate(
+  intended_override: std.optional.Optional<extdeps.bmc.endpoint.BmcControllerEndpoint>,
+  run_host: product.host_identity.HostIdentity,
+  attempt_override: std.optional.Optional<gunbc.machine_intake.subject.UnitKey>,
+  capability_row_override: std.optional.Optional<extdeps.bmc.capability.BmcFirmwareReleaseCapabilityRow>,
+) -> std.optional.Optional<gunbc.host.network_install.NetworkInstallRunCarried> {
+  match run_gate_call(
+    ports: run_ports(),
+    intended_override: intended_override,
+    run_host: run_host,
+    attempt_override: attempt_override,
+    capability_row_override: capability_row_override
+  ) {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: c } => std.optional.Present { value: gunbc.host.network_install.network_install_run(
+      ports: c.ports,
+      host: c.host,
+      install_subject: c.install_subject,
+      expected_serial: c.expected_serial,
+      dispatch_owner: c.dispatch_owner,
+      password_file_raw: c.password_file_raw,
+      request: c.request,
+      population: c.population,
+      managed: c.managed,
+      intended_controller: c.intended_controller,
+      evidence: c.evidence,
+      board: c.board,
+      route: c.route,
+      capability_row: c.capability_row,
+      qualification: c.qualification,
+      reading: c.reading,
+      decided_at: c.decided_at,
+      window: c.window,
+      contents_report: c.contents_report,
+      os_observation: c.os_observation
+    ) }
+  }
+}
+
+fn run_gate_and_release(
+  ports: gunbc.host.network_install.NetworkInstallRunPorts,
+  intended_override: std.optional.Optional<extdeps.bmc.endpoint.BmcControllerEndpoint>,
+  run_host: product.host_identity.HostIdentity,
+  attempt_override: std.optional.Optional<gunbc.machine_intake.subject.UnitKey>,
+  capability_row_override: std.optional.Optional<extdeps.bmc.capability.BmcFirmwareReleaseCapabilityRow>,
+) -> std.optional.Optional<gunbc.host.network_install.NetworkInstallRunRelease> {
+  match run_gate_call(
+    ports: ports,
+    intended_override: intended_override,
+    run_host: run_host,
+    attempt_override: attempt_override,
+    capability_row_override: capability_row_override
+  ) {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: c } => std.optional.Present { value: gunbc.host.network_install.network_install_run_and_release(
+      ports: c.ports,
+      host: c.host,
+      install_subject: c.install_subject,
+      expected_serial: c.expected_serial,
+      dispatch_owner: c.dispatch_owner,
+      password_file_raw: c.password_file_raw,
+      request: c.request,
+      population: c.population,
+      managed: c.managed,
+      intended_controller: c.intended_controller,
+      evidence: c.evidence,
+      board: c.board,
+      route: c.route,
+      capability_row: c.capability_row,
+      qualification: c.qualification,
+      reading: c.reading,
+      decided_at: c.decided_at,
+      window: c.window,
+      contents_report: c.contents_report,
+      os_observation: c.os_observation
+    ) }
   }
 }
 
@@ -1294,9 +1397,11 @@ fn run_refusal_of(carried: std.optional.Optional<gunbc.host.network_install.Netw
 fn run_fence_absent(carried: std.optional.Optional<gunbc.host.network_install.NetworkInstallRunCarried>) -> Bool {
   match carried {
     std.optional.Absent => false
-    std.optional.Present { value: carried } => match carried.acquired_fence {
-      std.optional.Absent => true
-      std.optional.Present { value: _ } => false
+    std.optional.Present { value: carried } => match carried.hold_carrying {
+      gunbc.host.network_install.RunHoldAcquired { fence: _ } => false
+      gunbc.host.network_install.RunHoldOwnHoldObserved => true
+      gunbc.host.network_install.RunHoldNeverHeld => true
+      gunbc.host.network_install.RunHoldUnknown { detail: _ } => true
     }
   }
 }
