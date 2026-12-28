@@ -146,7 +146,8 @@ fn service_edit_answer(dir: String, bin: String, second: String, warm: Bool, dup
   )
   let log = concat(out.stdout, out.stderr)
   !out.stderr_truncated && std.algebra.string_contains(s: log, pattern: "[resolved-program] reuse key=") == warm && if duplicate {
-    test.claim.one_service_name_wet_witness.refuses_two_owners(code: out.exit_code, log: log)
+    out.exit_code != 0 && std.algebra.string_contains(s: log,
+      pattern: "service 'Probe' is declared more than once in this program, by: test.claim.service_names.first, test.claim.service_names.second;")
   } else {
     test.claim.one_service_name_wet_witness.answers_normally(code: out.exit_code, log: log)
   }
@@ -172,4 +173,27 @@ test fn a_second_service_rechecks_the_whole_program_for_duplicate_names() -> std
     test.claim.checked_declaration_reuse_witness.service_edit_answer(dir: dir, bin: bin, second: distinct.text, warm: false, duplicate: false)
   let cleaned = test.claim.serving.demand_serve_program_image_wet_witness.w_cleanup(dirs: [dir, store])
   if held && cleaned { std.process.ExitSuccess } else { std.process.exit_failure(reason: "Service ownership after the edit disagreed with the expected answer") }
+}
+
+test fn an_edit_to_the_module_spelling_rechecks_the_local_owner() -> std.process.ProcessExit {
+  let dir = test.claim.serving.demand_serve_program_image_wet_witness.w_stage(label: "spelling")
+  let store = test.claim.serving.demand_serve_program_image_wet_witness.w_bin_dir(label: "spelling")
+  let bin = test.claim.serving.demand_serve_program_image_wet_witness.w_bin(dir: store, store: true)
+  let entry = concat(dir, "/p/q.dag")
+  let held = dir != "" && bin != "" &&
+    extdeps.shell.shell.Mkdir.Parents(path: concat(dir, "/p") as std.types.FilePath).success &&
+    all(["p .q", "p. q"], spelling =>
+      let source = concat("module ", spelling, "\nfn helper() -> Int { 7 }\n",
+        "fn go() -> std.process.ProcessExit { if helper() == 7 { std.process.ExitSuccess } else { std.process.exit_failure(reason: \"wrong answer\") } }\n")
+      if !extdeps.filesystem.filesystem_io.Filesystem.Write(path: entry, content: source).success { false } else {
+        let out = extdeps.gunbc.gunbc.WitnessBin.Run(
+          workdir: extdeps.git.inspect.git.Inspect.Toplevel().path,
+          bin_path: bin as std.types.FilePath,
+          args: ["run", "--entry", entry, "--function", "go", "--source-root", dir, "--source-root", "dag", "--source-root", "src/v2"],
+          stderr_capture: std.shell_stream_capture.Complete
+        )
+        out.exit_code == 0 && !out.stderr_truncated && std.algebra.string_contains(s: out.stderr, pattern: "[resolved-program] committed")
+      })
+  let cleaned = test.claim.serving.demand_serve_program_image_wet_witness.w_cleanup(dirs: [dir, store])
+  if held && cleaned { std.process.ExitSuccess } else { std.process.exit_failure(reason: "The local helper must resolve under both module spellings") }
 }

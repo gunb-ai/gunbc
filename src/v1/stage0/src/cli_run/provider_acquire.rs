@@ -238,6 +238,7 @@ impl CheckReuse {
         }
         let mut context = Sha256::new();
         context.update(encode_root(&options.program_source_closure));
+        let indices = compile::source_indices_by_file(parsed.newline_indices.clone());
         let mut inputs = std::collections::BTreeMap::new();
         for input in parsed.module_inputs.iter() {
             let module = &input.module;
@@ -256,6 +257,9 @@ impl CheckReuse {
             context.update(encode_root(&(
                 module.span.clone(),
                 module.name.clone(),
+                // Local references use the authored owner. Moving whitespace across
+                // a dot can preserve both the parsed name and its span.
+                crate::v1_std_core::authored_name_at(indices.clone(), module.clone()),
                 module.ident_span.clone(),
             )));
             for (i, item) in full.children.iter().enumerate() {
