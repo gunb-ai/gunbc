@@ -1243,7 +1243,10 @@ fn issue_event_payload(env: gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope
     gunbc.roadmap.roadmap_event_log.ResultReturned { attempt, claim, outcome } =>
       join(["result of attempt ", attempt as String, " for claim ", claim as String, ": ", gunbc.roadmap.roadmap_event_log.attempt_result_outcome_text(o: outcome)], "")
     gunbc.roadmap.roadmap_event_log.AcceptanceRecordedEvent { receipt, evidence: _ } =>
-      join(["accepted the closing check on ", receipt.accepted_on as String], "")
+      match receipt.red_control {
+        gunbc.roadmap.roadmap_status.OperatorAttested { note } => join(["accepted on the operator's word, not on a test, on ", receipt.accepted_on as String, ": ", note as String], "")
+        _ => join(["accepted the closing check on ", receipt.accepted_on as String], "")
+      }
     gunbc.roadmap.roadmap_event_log.AcceptanceRevokedEvent { receipt: _, disposition, revoked_by: _, revoked_on, reason } =>
       join(["revoked the acceptance on ", revoked_on as String, " (",
         gunbc.roadmap.roadmap_event_log.roadmap_acceptance_revocation_disposition_word(d: disposition), "): ", reason as String], "")
@@ -1683,6 +1686,7 @@ fn issue_comments_tab_nodes(view: gunbc.roadmap.roadmap_presentation.WorkRowView
     concat(disclosure_folded_nodes(d: view.disclosure, done: gunbc.roadmap.roadmap_presentation.work_lifecycle_key(l: view.lifecycle) == "done"), [
       issue_comments_stream_node(node_id: view.node_id, envs: events, profiles: view.profiles),
       issue_comment_composer_node(node_id: view.node_id, expected_revision: expected_revision, profiles: view.profiles, command_context: command_context),
+      issue_attest_form_nodes(node_id: view.node_id, command_context: command_context),
       issue_close_form_nodes(node_id: view.node_id, command_context: command_context),
       issue_retire_form_nodes(node_id: view.node_id, expected_revision: expected_revision, command_context: command_context),
     ])))]
@@ -2831,6 +2835,30 @@ fn issue_operator_text(name: String, label: String, value: String, placeholder: 
       std.markup.attr(name: "placeholder", value: placeholder),
       std.markup.attr(name: "required", value: ""),
     ], []),
+  ])
+}
+
+fn issue_attest_form_nodes(node_id: String, command_context: gunbc.roadmap.roadmap_issue_command.IssueFormContext) -> std.markup.Fragment {
+  gunbc.site.markup.el_attrs("form", [
+    std.markup.attr(name: "class", value: "issue-operator-form issue-attest-form"),
+    std.markup.attr(name: "method", value: "post"),
+    std.markup.attr(name: "enctype", value: "application/x-www-form-urlencoded"),
+    std.markup.attr(name: "action", value: gunbc.roadmap.roadmap_issue_location.issue_close_path(node_id: node_id)),
+  ], [
+    issue_operator_hidden(name: "csrf", value: command_context.csrf),
+    issue_operator_hidden(name: "basis", value: "note"),
+    issue_operator_disclosure(
+      summary: "Operator: accept with a note",
+      cls: "issue-attest-acceptance",
+      body: [
+        issue_operator_text(name: "repo", label: "Repository (owner/name)", value: "gunb-ai/gunbc", placeholder: "gunb-ai/gunbc"),
+        issue_operator_text(name: "pr", label: "Merged pull request #", value: "", placeholder: "14189"),
+        issue_operator_text(name: "note", label: "What you checked", value: "", placeholder: "why this is done"),
+      ]),
+    gunbc.site.markup.el_attrs("button", [
+      std.markup.attr(name: "class", value: "issue-operator-submit issue-action-text"),
+      std.markup.attr(name: "type", value: "submit"),
+    ], [ gunbc.site.markup.txt("Accept with this note") ]),
   ])
 }
 

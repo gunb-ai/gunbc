@@ -919,6 +919,13 @@ data operator_may_arbitrarily_retire_any_work_item: DesignRuling = DesignRuling 
   provenance: "Operator, relayed by silent-bee-845 on the daily-workspace close/advance slice: \"I should be allowed to arbitrarily retire any work item\". The operator RETIRE route (gunbc.roadmap.roadmap_serve, POST /issue/\{node\}/retire) ends any work item in any state and is recorded honestly as retired by <principal>, never as accepted; its only refusals are unknown node, already terminal, unauthenticated, and stale revision — never a lineage-state precondition; the lab-only lineage-retire route's \"only a ContinuationEnded lineage\" admission dies with that route (deleted per the same-day dispatch ruling, START FRESH superseding it) and is not carried to main. A closed or retired NODE is terminal — and terminality is never a separate operator-facing lineage state: the operator ruling of the same day (dispatch collapses to CONTINUE and START FRESH, retire-LINEAGE deleted, START FRESH superseding it) keeps the standing node-level, while the belt computes terminality internally from the node's own standing and durable acceptance (gunbc.roadmap.roadmap_belt_obligation and gunbc.roadmap.roadmap_belt_actuate read that one rule: no further verify/review/re-delivery spawns, fail closed on unreadable). Dispatch verbs CONTINUE and START FRESH refuse on a retired node with that reason; retired does not satisfy dependents, and a child held by a retired parent surfaces the reason visibly as 'blocked by retired <id>' (derived from the blocker's standing, no new label type) — the same use-found defect class as a_write_control_renders_disabled_with_no_visible_reason.",
 }
 
+data operator_may_accept_work_with_a_note: DesignRuling = DesignRuling {
+  reference: std.decl_ref.decl_ref(module_path: "gunbc.design_ruling", decl_name: "operator_may_accept_work_with_a_note"),
+  decided: "2026-11-17",
+  governs: std.decl_ref.decl_ref(module_path: "gunbc.planning.piece.roadmap_operator_attested_acceptance", decl_name: "roadmap_operator_attested_acceptance"),
+  provenance: "Operator, 2026-11-17, verbatim as quoted in gunbc#16621: \"i think manual acceptance should be allowed with a note\". RULED, in those words: the operator can accept work with a note. INTERPRETATION, NOT OPERATOR WORDS, taken from the piece declared in that pull request: the note stands in place of an executed control, only the operator's own signed-in principal can write it, and every reader shows it as attested and never as tested.",
+}
+
 data dispatch_is_continue_or_start_fresh: DesignRuling = DesignRuling {
   reference: std.decl_ref.decl_ref(module_path: "gunbc.design_ruling", decl_name: "dispatch_is_continue_or_start_fresh"),
   decided: "2026-11-04",
@@ -1985,6 +1992,7 @@ fn design_rulings() -> List<DesignRuling> {
     lab_is_paused_under_one_operator_order_2026_12_02,
     worker_session_memory_is_a_per_instance_policy_figure,
     operator_may_arbitrarily_retire_any_work_item,
+    operator_may_accept_work_with_a_note,
     machine_width_composition_has_an_intersection_carrier,
     bad_process_is_worse_than_no_process,
     the_mint_of_a_fleet_ssh_keypair_is_account_creation,

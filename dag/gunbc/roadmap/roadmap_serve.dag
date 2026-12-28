@@ -708,11 +708,11 @@ fn serve_issue_close_response_over(
               Absent => serve_text_response(status: 400, content_type: extdeps.http.server.text_plain_utf8, body: "close refused: repo and an integer pull number are required\n")
               Present { value: pr_number } => match extdeps.clock.clock_unix_millis_read() {
                 extdeps.clock.ClockUnixMillisRefused { detail: d } => serve_text_response(status: 503, content_type: extdeps.http.server.text_plain_utf8, body: join(["close refused: clock unread: ", d, "\n"], ""))
-                extdeps.clock.ClockUnixMillisObserved { millis: ms } => match gunbc.roadmap.roadmap_status.red_kind_parse(word: get("red_kind")) {
-                  gunbc.roadmap.roadmap_status.KindUnrecognized { given: g } => serve_text_response(status: 400, content_type: extdeps.http.server.text_plain_utf8, body: join(["close refused: the close form names its red standing — red_kind is exactly on_main or probe; ", g, " is neither, and an unnamed or misspelled arm is refused, never read as a probe\n"], ""))
-                  gunbc.roadmap.roadmap_status.KindNamed { kind: k } => match gunbc.roadmap.roadmap_status.red_observation_validate(kind: k, red_at: get("red_at"), green_at: get("green_at"), red_base: get("red_base"), probe_ref: get("probe_ref")) {
-                    gunbc.roadmap.roadmap_status.RedObsRefused { cause: c } => serve_text_response(status: 400, content_type: extdeps.http.server.text_plain_utf8, body: join(["close refused: ", serve_cause_words(cause: c), "\n"], ""))
-                    gunbc.roadmap.roadmap_status.RedObsBuilt { observation: observation } => match serve_node_identity(node_id: node_id) { Absent => serve_text_response(status: 404, content_type: extdeps.http.server.text_plain_utf8, body: serve_unminted_node_body(node_id: node_id)) Present { value: identity } => serve_close_answer(
+                extdeps.clock.ClockUnixMillisObserved { millis: ms } => {
+                  let day = gunbc.roadmap.roadmap_operator_acceptance.roadmap_operator_date_from_epoch_secs(secs: extdeps.clock.epoch_secs_of_millis(millis: ms))
+                  match serve_close_evidence(get: get, day: gunbc.roadmap.roadmap_operator_acceptance.roadmap_operator_render_civil_date(date: day)) {
+                    CloseEvidenceRefused { why } => serve_text_response(status: 400, content_type: extdeps.http.server.text_plain_utf8, body: join(["close refused: ", why, "\n"], ""))
+                    CloseEvidenceNamed { red_control, first_artifact } => match serve_node_identity(node_id: node_id) { Absent => serve_text_response(status: 404, content_type: extdeps.http.server.text_plain_utf8, body: serve_unminted_node_body(node_id: node_id)) Present { value: identity } => serve_close_answer(
                   instance: instance,
                   node_id: node_id,
                   inputs: gunbc.roadmap.roadmap_operator_acceptance.OperatorCloseInputs {
@@ -722,11 +722,9 @@ fn serve_issue_close_response_over(
                     repo: repo as std.types.NonEmptyStr,
                     pr_number: pr_number,
                     accepted_by: gunbc.principal_projection.principal_ref_label(p: author) as std.types.NonEmptyStr,
-                    accepted_on: gunbc.roadmap.roadmap_operator_acceptance.roadmap_operator_date_from_epoch_secs(secs: extdeps.clock.epoch_secs_of_millis(millis: ms)),
-                    witness_module: get("witness_module") as std.types.NonEmptyStr,
-                    witness_fn: get("witness_fn") as std.types.NonEmptyStr,
-                    observation: observation,
-                    first_artifact: get("first_artifact") as std.types.NonEmptyStr,
+                    accepted_on: day,
+                    red_control: red_control,
+                    first_artifact: first_artifact as std.types.NonEmptyStr,
                     further_artifacts: filter(
                       map(split(s: get("further_artifacts"), delimiter: ","), a => std.algebra.trim(a) as std.types.NonEmptyStr),
                       a => (a as String) != ""
@@ -742,6 +740,30 @@ fn serve_issue_close_response_over(
           }
           }
       } }
+    }
+  }
+}
+
+fn close_by_note(body: String) -> Bool { issue_form_field(body: body, name: "basis") == "note" }
+
+type CloseEvidence
+  = CloseEvidenceNamed { red_control: gunbc.roadmap.roadmap_status.RedControlEvidence, first_artifact: String }
+  | CloseEvidenceRefused { why: String }
+
+fn serve_close_evidence(get: fn(String) -> String, day: std.types.NonEmptyStr) -> CloseEvidence {
+  if get("basis") == "note" {
+    if std.algebra.trim(s: get("note")) == "" { CloseEvidenceRefused { why: "accepting on your word needs a note saying what you checked" } }
+    else { CloseEvidenceNamed { red_control: gunbc.roadmap.roadmap_status.OperatorAttested { note: get("note") as std.types.NonEmptyStr },
+      first_artifact: join(["https://github.com/", get("repo"), "/pull/", get("pr")], "") } }
+  } else {
+    match gunbc.roadmap.roadmap_status.red_kind_parse(word: get("red_kind")) {
+      gunbc.roadmap.roadmap_status.KindUnrecognized { given: g } => CloseEvidenceRefused { why: join(["the close form names its red standing — red_kind is exactly on_main or probe; ", g, " is neither, and an unnamed or misspelled arm is refused, never read as a probe"], "") }
+      gunbc.roadmap.roadmap_status.KindNamed { kind: k } => match gunbc.roadmap.roadmap_status.red_observation_validate(kind: k, red_at: get("red_at"), green_at: get("green_at"), red_base: get("red_base"), probe_ref: get("probe_ref")) {
+        gunbc.roadmap.roadmap_status.RedObsRefused { cause: c } => CloseEvidenceRefused { why: serve_cause_words(cause: c) }
+        gunbc.roadmap.roadmap_status.RedObsBuilt { observation } => CloseEvidenceNamed {
+          red_control: gunbc.roadmap.roadmap_status.RedControlExecuted { witness_module: get("witness_module") as std.types.NonEmptyStr, witness_fn: get("witness_fn") as std.types.NonEmptyStr, executed_on: day, observation: observation },
+          first_artifact: get("first_artifact") }
+      }
     }
   }
 }
@@ -797,6 +819,7 @@ fn serve_close_refusal_response(node_id: String, reason: gunbc.roadmap.roadmap_o
     CloseInvalidHistory { detail: d } => serve_text_response(status: 409, content_type: extdeps.http.server.text_plain_utf8, body: join(["close refused: the acceptance history refuses this event: ", d, "\n"], ""))
     CloseCapacityFull { budget: b } => serve_text_response(status: 507, content_type: extdeps.http.server.text_plain_utf8, body: join(["close refused: the acceptance log is at its read budget (", to_string(value: b), ")\n"], ""))
     CloseStaleHead => serve_text_response(status: 409, content_type: extdeps.http.server.text_plain_utf8, body: "close refused: the acceptance chain moved under this request; retry\n")
+    CloseAttestationRefused { reason: r } => serve_text_response(status: 403, content_type: extdeps.http.server.text_plain_utf8, body: join(["close refused: ", r, "\n"], ""))
     CloseChainWriteRefused { step: st, reason: r } => serve_text_response(status: 503, content_type: extdeps.http.server.text_plain_utf8, body: join(["close refused: acceptance write refused at ", st, ": ", r, "\n"], ""))
   }
 }
@@ -1319,7 +1342,7 @@ fn roadmap_serve_invoke_over(
     IssueAssignmentContextHandler => serve_issue_assignment_context_over(instance: instance, plan: plan(), request: request, params: params)
     IssueAssignHandler => if gunbc.roadmap.piece_switch.owns_starts(mode: gunbc.roadmap.piece_switch.mode) { serve_fabric_refusal(status: 403, reason: "the acceptor owns starts") } else { serve_issue_assign_response_over(instance: instance, plan: plan, request: request, params: params) }
     IssueCommentHandler => serve_issue_comment_response_over(instance: instance, plan: plan, request: request, params: params)
-    IssueCloseHandler => if gunbc.roadmap.piece_switch.owns_verdicts(mode: gunbc.roadmap.piece_switch.mode) { serve_fabric_refusal(status: 403, reason: "the acceptor owns verdicts") } else { serve_issue_close_response_over(instance: instance, plan: plan, request: request, params: params, read: serve_close_pr_readback) }
+    IssueCloseHandler => if gunbc.roadmap.piece_switch.owns_verdicts(mode: gunbc.roadmap.piece_switch.mode) && !close_by_note(body: request.body) { serve_fabric_refusal(status: 403, reason: "the acceptor owns verdicts") } else { serve_issue_close_response_over(instance: instance, plan: plan, request: request, params: params, read: serve_close_pr_readback) }
     IssueRetireHandler => serve_issue_retire_response_over(instance: instance, plan: plan, request: request, params: params)
     FabricNodeEventHandler => serve_fabric_node_event_response_over(instance: instance, request: request, params: params)
     FabricPiecesHandler => serve_fabric_pieces(instance: instance, request: request, revision: release_revision)

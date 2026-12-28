@@ -527,6 +527,10 @@ fn roadmap_merge_event_for_step(
 fn roadmap_acceptance_receipt_members(r: gunbc.roadmap.roadmap_model.RoadmapAcceptanceReceipt) -> std.types.List<extdeps.languages.json.emit.JsonKeyValue> {
   let red_members = match r.red_control {
     gunbc.roadmap.roadmap_status.RedControlNotRun {} => [extdeps.languages.json.emit.json_kv(key: "variant", value: extdeps.languages.json.emit.json_string(s: "red_control_not_run"))]
+    gunbc.roadmap.roadmap_status.OperatorAttested { note } => [
+      extdeps.languages.json.emit.json_kv(key: "variant", value: extdeps.languages.json.emit.json_string(s: "operator_attested")),
+      extdeps.languages.json.emit.json_kv(key: "note", value: extdeps.languages.json.emit.json_string(s: note as String)),
+    ]
     gunbc.roadmap.roadmap_status.RedControlExecuted { witness_module: wm, witness_fn: wf, executed_on: eo, observation: ob } => concat([
       extdeps.languages.json.emit.json_kv(key: "variant", value: extdeps.languages.json.emit.json_string(s: "red_control_executed")),
       extdeps.languages.json.emit.json_kv(key: "witness_module", value: extdeps.languages.json.emit.json_string(s: wm)),
@@ -1133,6 +1137,12 @@ type RoadmapRedControlRead
 
 fn roadmap_red_control_read(red: extdeps.languages.json.emit.JsonValue, variant: String) -> RoadmapRedControlRead {
   if variant == "red_control_not_run" { RedControlReadValue { control: gunbc.roadmap.roadmap_status.RedControlNotRun {} } }
+  else if variant == "operator_attested" {
+    match event_member_nonempty(doc: red, key: "note") {
+      Absent => RedControlReadRefused { detail: "an operator attestation carries no note" }
+      Present { value: note } => RedControlReadValue { control: gunbc.roadmap.roadmap_status.OperatorAttested { note: note as String } }
+    }
+  }
   else if variant == "red_control_executed" {
     match event_member_nonempty(doc: red, key: "witness_module") {
       Absent => RedControlReadRefused { detail: "an executed red control names no witness module" }
@@ -1160,7 +1170,7 @@ fn roadmap_red_control_read(red: extdeps.languages.json.emit.JsonValue, variant:
             }
         }
     }
-  } else { RedControlReadRefused { detail: join(["the red control's variant is not one of the two the log spells: ", variant]) } }
+  } else { RedControlReadRefused { detail: join(["the red control's variant is not one the log spells: ", variant]) } }
 }
 
 fn roadmap_red_control_decode(red: extdeps.languages.json.emit.JsonValue, variant: String) -> gunbc.roadmap.roadmap_status.RedControlEvidence? {
@@ -1510,7 +1520,10 @@ fn roadmap_node_standing_text_naming(s: RoadmapNodeStanding, name: fn(EventPrinc
     NodeBlocked { by, reason } => join(["blocked (", name(by), "): ", reason as String], "")
     NodeHandedBack { by, reason } => join(["handed back (", name(by), "): ", reason as String], "")
     NodeRetired { by, reason } => join(["retired by ", name(by), " (", reason as String, ")"], "")
-    NodeAccepted { by, receipt } => join(["accepted by ", name(by), " (", receipt.accepted_on, ")"], "")
+    NodeAccepted { by, receipt } => match receipt.red_control {
+      gunbc.roadmap.roadmap_status.OperatorAttested { note } => join(["ATTESTED, not tested: accepted by ", name(by), " (", receipt.accepted_on, "): ", note as String], "")
+      _ => join(["accepted by ", name(by), " (", receipt.accepted_on, ")"], "")
+    }
     NodeReadyForReview { by, pr, head } => join(["ready for review — published ", pr as String, " at ", head as String, "; reassigned for merge to ", name(by)], "")
     NodeForked { heads } => join(["forked history: ", to_string(value: count(heads)), " heads; two writers recorded without seeing each other"], "")
     NodeHistoryIncomplete { missing_parents } => join(["history incomplete: ", to_string(value: count(missing_parents)), " parent event(s) not present"], "")
@@ -1936,6 +1949,7 @@ fn roadmap_node_accepted_without_red_tree(envs: std.types.List<RoadmapEventEnvel
       match live.red_control {
         gunbc.roadmap.roadmap_status.RedControlTreeUnrecorded { witness_module: _, witness_fn: _, executed_on: _ } => true
         gunbc.roadmap.roadmap_status.RedControlNotRun => false
+        gunbc.roadmap.roadmap_status.OperatorAttested { note: _ } => false
         gunbc.roadmap.roadmap_status.RedControlExecuted { witness_module: _, witness_fn: _, executed_on: _, observation: _ } => false
       }
     NodeRetired { by: _, reason: _ } => false
@@ -1953,6 +1967,7 @@ fn roadmap_node_accepted_without_red_tree(envs: std.types.List<RoadmapEventEnvel
 fn roadmap_receipt_effective_red_control(receipt: gunbc.roadmap.roadmap_model.RoadmapAcceptanceReceipt, envs: std.types.List<RoadmapEventEnvelope>) -> gunbc.roadmap.roadmap_status.RedControlEvidence {
   match receipt.red_control {
     gunbc.roadmap.roadmap_status.RedControlNotRun => receipt.red_control
+    gunbc.roadmap.roadmap_status.OperatorAttested { note: _ } => receipt.red_control
     gunbc.roadmap.roadmap_status.RedControlExecuted { witness_module: _, witness_fn: _, executed_on: _, observation: _ } => receipt.red_control
     gunbc.roadmap.roadmap_status.RedControlTreeUnrecorded { witness_module: wm, witness_fn: wf, executed_on: eo } =>
       roadmap_red_control_upgraded(envs: envs, base: receipt.red_control, current: receipt.red_control, witness_module: wm, witness_fn: wf, executed_on: eo)

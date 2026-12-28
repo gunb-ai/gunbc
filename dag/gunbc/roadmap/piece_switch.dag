@@ -26,7 +26,7 @@ fn owns_starts(mode: Mode) -> Bool {
 
 fn reserved(mode: Mode, kind: gunbc.roadmap.roadmap_event_log.RoadmapEventKind) -> Bool {
   match kind {
-    gunbc.roadmap.roadmap_event_log.AcceptanceRecordedEvent { receipt: _, evidence: _ } => owns_verdicts(mode: mode)
+    gunbc.roadmap.roadmap_event_log.AcceptanceRecordedEvent { receipt, evidence: _ } => owns_verdicts(mode: mode) && !gunbc.roadmap.roadmap_status.acceptance_is_attested(e: receipt.red_control)
     gunbc.roadmap.roadmap_event_log.PieceTransition { action: _, payload: _ } => owns_verdicts(mode: mode)
     gunbc.roadmap.roadmap_event_log.Claimed { assignee: _, return_to: _, grain: _ } => owns_starts(mode: mode)
     gunbc.roadmap.roadmap_event_log.Released => owns_starts(mode: mode)
