@@ -539,8 +539,40 @@ test fn a_run_that_finds_the_unit_free_after_an_unknown_lock_answer_has_nothing_
     ports: hold_answering_ports(hold: gunbc.host.network_install.HoldFree),
     carrying: gunbc.host.network_install.RunHoldUnknown { detail: unreadable_lock_detail }
   ) {
-    gunbc.host.network_install.RunHoldNotHeld { outcome: outcome, why: _ } => completed_outcome_matches(outcome: outcome)
+    gunbc.host.network_install.RunHoldNotHeld { outcome: outcome, why: why } =>
+      completed_outcome_matches(outcome: outcome)
+        && std.algebra.string_contains(s: why as String, pattern: "the lock read free at release")
+        && std.algebra.string_contains(s: why as String, pattern: unreadable_lock_detail)
     _ => false
+  }
+}
+
+test fn a_run_whose_acquisition_answered_free_names_that_answer_and_not_an_unreadable_one() -> Bool {
+  match verdict_through_ports(
+    ports: hold_answering_ports(hold: gunbc.host.network_install.HoldFree),
+    carrying: gunbc.host.network_install.RunHoldUnknown {
+      detail: gunbc.host.network_install.acquire_free_answer_detail(host: witness_host)
+    }
+  ) {
+    gunbc.host.network_install.RunHoldNotHeld { outcome: outcome, why: why } =>
+      completed_outcome_matches(outcome: outcome)
+        && std.algebra.string_contains(s: why as String, pattern: "the acquisition answered that")
+        && !std.algebra.string_contains(s: why as String, pattern: "unreadable")
+    _ => false
+  }
+}
+
+test fn a_run_with_no_fence_of_its_own_does_not_ask_for_a_release_when_the_lock_answers_acquired() -> Bool {
+  match verdict_through_ports(
+    ports: hold_answering_ports(hold: gunbc.host.network_install.HoldAcquired { fence: acquired_fence }),
+    carrying: gunbc.host.network_install.RunHoldUnknown { detail: unreadable_lock_detail }
+  ) {
+    gunbc.host.network_install.RunHoldNotHeld { outcome: outcome, why: why } =>
+      completed_outcome_matches(outcome: outcome)
+        && std.algebra.string_contains(s: why as String, pattern: "no acquisition fence to release against")
+        && std.algebra.string_contains(s: why as String, pattern: unreadable_lock_detail)
+    gunbc.host.network_install.RunHoldReleased { outcome: _ } => false
+    gunbc.host.network_install.RunHoldReleaseRefused { outcome: _, refusal: _ } => false
   }
 }
 
@@ -657,7 +689,7 @@ test fn a_refused_hold_release_after_a_completed_install_exits_failure() -> Bool
   let refusal = gunbc.host.network_install_ci.network_install_ci_release_refusal(run_release: run_release)
   gunbc.host.network_install_ci.network_install_ci_release_decision(run_release: run_release) == false
     && gunbc.host.network_install_ci.network_install_ci_release_verdict_label(run_release: run_release)
-      == "hold-release-refused (the next dispatch will refuse on this hold)"
+      == "hold-release-refused"
     && std.algebra.string_contains(s: refusal, pattern: "hold release refused: ")
     && std.algebra.string_contains(s: refusal, pattern: store_refusal_reason as String)
     && std.algebra.string_contains(s: refusal, pattern: "the install completed")
@@ -680,7 +712,7 @@ test fn a_run_that_never_held_the_unit_exits_failure_with_no_refusal() -> Bool {
   )
   gunbc.host.network_install_ci.network_install_ci_release_decision(run_release: run_release) == false
     && gunbc.host.network_install_ci.network_install_ci_release_verdict_label(run_release: run_release)
-      == "hold-not-held (the run never held the unit; nothing was released)"
+      == "hold-not-held: the run never held the unit"
     && gunbc.host.network_install_ci.network_install_ci_release_refusal(run_release: run_release) == ""
 }
 
@@ -720,7 +752,7 @@ test fn the_edge_answer_for_a_refused_run_is_not_blamed_on_a_moved_ledger() -> B
   }
 }
 
-fn run_refusal_text_of(outcome: gunbc.host.network_install.NetworkInstallRunOutcome) -> std.optional.Optional<std.types.NonEmptyStr> {
+fn run_refusal_text_of(outcome: gunbc.host.network_install.NetworkInstallRunOutcome) -> std.optional.Optional<String> {
   match outcome {
     gunbc.host.network_install.NetworkInstallRunRefused { receipt: receipt } => std.optional.Present { value: receipt.refusal }
     gunbc.host.network_install.NetworkInstallRunWithheld { receipt: receipt } => std.optional.Present { value: receipt.refusal }
@@ -732,7 +764,7 @@ fn carried_the_runs_own_refusal(outcome: gunbc.host.network_install.NetworkInsta
   match run_refusal_text_of(outcome: outcome) {
     std.optional.Absent => false
     std.optional.Present { value: text } =>
-      (text as String) == gunbc.host.network_install.network_install_refusal_text(
+      text == gunbc.host.network_install.network_install_refusal_text(
         cause: gunbc.host.network_install.InstallClientUnknown { host: test.claim.host.network_install_witness.install_unit }
       )
   }

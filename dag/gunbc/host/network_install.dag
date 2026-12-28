@@ -1080,11 +1080,26 @@ fn network_install_run_release_verdict(
             ) as std.types.NonEmptyStr,
           }
         }
-      HoldAcquired { fence: _ } => network_install_run_release_after_answer(
-        answer: hold_release(ReleaseReattachToObservedHold),
-        outcome: outcome
-      )
-      HoldFree => RunHoldNotHeld { outcome: outcome, why: "the lock read free at release, after an unreadable first answer" as std.types.NonEmptyStr }
+      HoldAcquired { fence: _ } => RunHoldNotHeld {
+        outcome: outcome,
+        why: join(
+          [
+            "the run holds no acquisition fence to release against, and the lock answered acquired; the first answer was: ",
+            detail,
+          ],
+          ""
+        ) as std.types.NonEmptyStr
+      }
+      HoldFree => RunHoldNotHeld {
+        outcome: outcome,
+        why: join(
+          [
+            "the lock read free at release, so there is nothing this run may release; the first answer was: ",
+            detail,
+          ],
+          ""
+        ) as std.types.NonEmptyStr
+      }
       HoldUnreadable { detail: later } => RunHoldReleaseRefused {
         outcome: outcome,
         refusal: join(
@@ -1616,8 +1631,14 @@ fn network_install_boot_subject_cause_text(cause: gunbc.host.install_boot_subjec
   match cause {
     ArrivalNotAdmitted { subject: subject, cause: _ } =>
       concat("the unit is not an admitted arrival subject for this door (", subject as String, ")")
-    ControllerNotBound { subject: subject, standing: _ } =>
-      concat("the controller is not a bound, secured control route (", subject as String, ")")
+    ControllerNotBound { subject: subject, standing: standing } =>
+      concat(
+        "the controller is not a bound, secured control route (",
+        subject as String,
+        ": ",
+        gunbc.host.bmc_control_binding.bmc_control_standing_text(standing: standing),
+        ")"
+      )
     ControllerHasNoAccount { subject: subject } =>
       concat("the bound route names no managed account to drive it with (", subject as String, ")")
     ControllerIsNotTheBoundOne { subject: subject, wanted: wanted, bound: bound } =>
@@ -1643,10 +1664,10 @@ fn network_install_edge_install_refusal_text(refusal: gunbc.fleet.site_pxe_edge_
       join(["install-client-not-on-roster: ", extdeps.network.mac.render_mac_address(addr: mac) as String], "")
     gunbc.fleet.site_pxe_edge_converge.InstallImageNotServable { standing: standing } => match standing {
       gunbc.fleet.site_pxe_edge_converge.InstallerImageUnplaced { reason: reason } =>
-        join(["install-image-not-servable: the served chainloader is not placed: ", reason], "")
+        join(["install-image-not-servable: the served installer image is not placed: ", reason], "")
       gunbc.fleet.site_pxe_edge_converge.InstallerImageDigestMismatch { observed: observed, pinned: pinned } => join(
         [
-          "install-image-not-servable: the served chainloader digest ",
+          "install-image-not-servable: the served installer image digest ",
           std.content_hash.serialize_content_hash(hash: observed) as String,
           " is not the pinned ",
           std.content_hash.serialize_content_hash(hash: pinned) as String,
@@ -1720,8 +1741,14 @@ fn network_install_disk_cause_text(cause: gunbc.provisioning.install_target_disk
       concat("the target disk was never read (", host as String, ": ", why, ")")
     NoTargetDiskReported { host: host, source: _, captured_in: captured_in, report: report } =>
       concat("the reading reported no target disk (", host as String, " from ", captured_in, ": ", report, ")")
-    TargetDiskIdentityUnusable { host: host, source: _, cause: _ } =>
-      concat("the reported identity cannot be used as a match token (", host as String, ")")
+    TargetDiskIdentityUnusable { host: host, source: source, cause: _ } =>
+      concat(
+        "the reported identity cannot be used as a match token (",
+        host as String,
+        " from ",
+        gunbc.provisioning.install_target_disk.disk_identity_source_text(source: source),
+        ")"
+      )
     TargetDiskSerialNotReported { host: host, source: _, reported: _ } =>
       concat("the reading reported a model with no serial, which names no single disk (", host as String, ")")
     TargetDiskReadingFromTheFuture { host: host, read_at: read_at, decided_at: decided_at } =>

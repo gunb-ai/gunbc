@@ -260,6 +260,21 @@ fn network_install_edge_install_admitted(
   })
 }
 
+fn network_install_edge_unsettled_reason(
+  reason: std.types.NonEmptyStr,
+  gate_causes: std.types.List<gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeGateCause>,
+) -> std.types.NonEmptyStr {
+  let causes = map(
+    gate_causes,
+    cause => gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_gate_cause_text(cause: cause) as std.types.NonEmptyStr
+  )
+  if std.algebra.length(xs: causes) == 0 {
+    reason
+  } else {
+    join([reason, " (the edge's own gate: ", join(causes, "; "), ")"], "") as std.types.NonEmptyStr
+  }
+}
+
 fn network_install_store_binding_stage(
   target: gunbc.fleet.fleet_known_hosts_anchor.SshTarget,
   context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext,
@@ -292,7 +307,7 @@ fn network_install_store_binding_stage(
           EdgeFileUnsettled { path: path, reason: reason } => gunbc.host.network_install.BindingReadBackMismatch {
             client: client,
             path: path,
-            reason: reason,
+            reason: network_install_edge_unsettled_reason(reason: reason, gate_causes: run.gate_causes),
           }
         }
       }

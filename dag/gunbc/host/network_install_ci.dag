@@ -38,6 +38,10 @@ type NetworkInstallCiMissing {
   cause: std.types.NonEmptyStr
 }
 
+type NetworkInstallCiReaderSubject =
+  | ReaderSubjectPresent { subject: gunbc.runner.runner_host_file_converge.FleetHostFileSubject }
+  | ReaderSubjectRefused { reason: std.types.NonEmptyStr }
+
 type NetworkInstallCiEdgeView
   = CiEdgeReady
   | CiEdgeRefused { cause: String }
@@ -1200,6 +1204,14 @@ fn network_install_ci_build(
                                                         std.optional.Absent => network_install_ci_vanished(input: "pinned boot chain for the client architecture")
                                                         std.optional.Present { value: chain } =>
                                                           match network_install_ci_binding(request: request, decided_at: decided_at) {
+                                                            gunbc.fleet.site_pxe_edge_converge.RequestClientUnparseable { error: error } =>
+                                                              network_install_ci_binding_incomplete(
+                                                                admission: gunbc.fleet.site_pxe_edge_converge.RequestClientUnparseable { error: error }
+                                                              )
+                                                            gunbc.fleet.site_pxe_edge_converge.RequestWithheld { standing: standing } =>
+                                                              network_install_ci_binding_incomplete(
+                                                                admission: gunbc.fleet.site_pxe_edge_converge.RequestWithheld { standing: standing }
+                                                              )
                                                             gunbc.fleet.site_pxe_edge_converge.RequestBound { binding: binding } =>
                                                                   NetworkInstallCiReady {
                                                                     plan: NetworkInstallCiPlan {
@@ -1368,8 +1380,11 @@ fn network_install_ci_withdraw(
 
 fn network_install_ci_observe(plan: NetworkInstallCiPlan, query: gunbc.host.network_install.NetworkInstallInstallQuery) -> gunbc.provisioning.network_install_receipt.NetworkInstallReadings {
   match network_install_ci_reader_subject(host: plan.host) {
-    std.optional.Absent => gunbc.host.network_install_host_reader.network_install_host_readings_unauthorized(decided_at: query.decided_at)
-    std.optional.Present { value: subject } => match gunbc.provisioning.install_target_disk.admit_install_target_disk(reading: plan.reading, decided_at: plan.decided_at, window: plan.window) {
+    ReaderSubjectRefused { reason: reason } => gunbc.host.network_install_host_reader.network_install_host_readings_unauthorized(
+      decided_at: query.decided_at,
+      why: join(["the administrator ssh target was refused: ", reason], "") as std.types.NonEmptyStr
+    )
+    ReaderSubjectPresent { subject: subject } => match gunbc.provisioning.install_target_disk.admit_install_target_disk(reading: plan.reading, decided_at: plan.decided_at, window: plan.window) {
     gunbc.provisioning.install_target_disk.InstallTargetDiskAdmitted { target: target } =>
       gunbc.host.network_install_host_reader.network_install_host_readings(
         target: target,
@@ -1379,8 +1394,17 @@ fn network_install_ci_observe(plan: NetworkInstallCiPlan, query: gunbc.host.netw
           legs: gunbc.host.network_install_host_reader.network_install_host_legs(subject: subject, context: plan.edge_context)
         )
       )
-    gunbc.provisioning.install_target_disk.InstallTargetDiskWithheld { host: _, cause: _ } =>
-      gunbc.host.network_install_host_reader.network_install_host_readings_unauthorized(decided_at: query.decided_at)
+    gunbc.provisioning.install_target_disk.InstallTargetDiskWithheld { host: _, cause: cause } =>
+      gunbc.host.network_install_host_reader.network_install_host_readings_unauthorized(
+        decided_at: query.decided_at,
+        why: join(
+          [
+            "the target disk was withheld: ",
+            gunbc.host.network_install.network_install_disk_cause_text(cause: cause) as std.types.NonEmptyStr,
+          ],
+          ""
+        ) as std.types.NonEmptyStr
+      )
     }
   }
 }
@@ -1624,39 +1648,71 @@ fn network_install_ci_binding_withheld_cause(refusal: gunbc.fleet.site_pxe_edge_
   ) as std.types.NonEmptyStr
 }
 
+fn network_install_ci_binding_unparseable_lines(
+  error: extdeps.network.mac.MacParseError
+) -> std.types.List<NetworkInstallCiMissing> {
+  [
+    NetworkInstallCiMissing {
+      input: network_install_ci_binding_input(),
+      cause: join(
+        [
+          "gunbc.fleet.site_pxe_edge_converge site_pxe_edge_request_admission withheld it: ",
+          gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_gate_cause_text(
+            cause: gunbc.fleet.site_pxe_edge_converge.InstallRequestClientUnparseable { error: error }
+          ),
+        ],
+        ""
+      ) as std.types.NonEmptyStr,
+    }
+  ]
+}
+
+fn network_install_ci_binding_withheld_lines(
+  standing: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeInstallStanding
+) -> std.types.List<NetworkInstallCiMissing> {
+  match standing {
+    gunbc.fleet.site_pxe_edge_converge.InstallAdmitted { mac: _ } => [
+      NetworkInstallCiMissing {
+        input: network_install_ci_binding_input(),
+        cause: "the edge reports the client admitted while its answer carries no binding" as std.types.NonEmptyStr,
+      }
+    ]
+    gunbc.fleet.site_pxe_edge_converge.InstallWithheld { mac: _, refusals: refusals } =>
+      map(std.algebra.non_empty_to_list(xs: refusals), refusal =>
+        NetworkInstallCiMissing {
+          input: network_install_ci_binding_input(),
+          cause: network_install_ci_binding_withheld_cause(refusal: refusal),
+        })
+  }
+}
+
+fn network_install_ci_binding_incomplete(
+  admission: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeRequestAdmission
+) -> NetworkInstallCiResolution {
+  match admission {
+    gunbc.fleet.site_pxe_edge_converge.RequestBound { binding: _ } =>
+      NetworkInstallCiIncomplete {
+        missing: [ NetworkInstallCiMissing {
+          input: network_install_ci_binding_input(),
+          cause: "the edge bound the request while the plan took no binding" as std.types.NonEmptyStr,
+        } ]
+      }
+    gunbc.fleet.site_pxe_edge_converge.RequestClientUnparseable { error: error } =>
+      NetworkInstallCiIncomplete { missing: network_install_ci_binding_unparseable_lines(error: error) }
+    gunbc.fleet.site_pxe_edge_converge.RequestWithheld { standing: standing } =>
+      NetworkInstallCiIncomplete { missing: network_install_ci_binding_withheld_lines(standing: standing) }
+  }
+}
+
 fn network_install_ci_binding_missing_in(
   request: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeInstallRequest, decided_at: std.types.EpochMs
 ) -> std.types.List<NetworkInstallCiMissing> {
   match network_install_ci_binding(request: request, decided_at: decided_at) {
     gunbc.fleet.site_pxe_edge_converge.RequestBound { binding: _ } => []
-    gunbc.fleet.site_pxe_edge_converge.RequestClientUnparseable { error: error } => [
-      NetworkInstallCiMissing {
-        input: network_install_ci_binding_input(),
-        cause: join(
-          [
-            "gunbc.fleet.site_pxe_edge_converge site_pxe_edge_request_admission withheld it: ",
-            gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_gate_cause_text(
-              cause: gunbc.fleet.site_pxe_edge_converge.InstallRequestClientUnparseable { error: error }
-            ),
-          ],
-          ""
-        ) as std.types.NonEmptyStr,
-      }
-    ]
-    gunbc.fleet.site_pxe_edge_converge.RequestWithheld { standing: standing } => match standing {
-      gunbc.fleet.site_pxe_edge_converge.InstallAdmitted { mac: _ } => [
-        NetworkInstallCiMissing {
-          input: network_install_ci_binding_input(),
-          cause: "the edge reports the client admitted while its answer carries no binding" as std.types.NonEmptyStr,
-        }
-      ]
-      gunbc.fleet.site_pxe_edge_converge.InstallWithheld { mac: _, refusals: refusals } =>
-        map(std.algebra.non_empty_to_list(xs: refusals), refusal =>
-          NetworkInstallCiMissing {
-            input: network_install_ci_binding_input(),
-            cause: network_install_ci_binding_withheld_cause(refusal: refusal),
-          })
-    }
+    gunbc.fleet.site_pxe_edge_converge.RequestClientUnparseable { error: error } =>
+      network_install_ci_binding_unparseable_lines(error: error)
+    gunbc.fleet.site_pxe_edge_converge.RequestWithheld { standing: standing } =>
+      network_install_ci_binding_withheld_lines(standing: standing)
   }
 }
 
@@ -1704,10 +1760,14 @@ fn network_install_ci_os_observation(host: product.host_identity.HostIdentity) -
   }
 }
 
-fn network_install_ci_reader_subject(host: product.host_identity.HostIdentity) -> std.optional.Optional<gunbc.runner.runner_host_file_converge.FleetHostFileSubject> {
+fn network_install_ci_reader_subject(host: product.host_identity.HostIdentity) -> NetworkInstallCiReaderSubject {
   match gunbc.runner.runner_host_file_converge.administrator_ssh_target(host: host) {
-    SshTargetResolved { target: target } => std.optional.Present { value: gunbc.runner.runner_host_file_converge.FleetHostFileSubject { host: host, target: target } }
-    SshTargetRefused { endpoint: _, refusal: _ } => std.optional.Absent
+    SshTargetResolved { target: target } => ReaderSubjectPresent {
+      subject: gunbc.runner.runner_host_file_converge.FleetHostFileSubject { host: host, target: target }
+    }
+    SshTargetRefused { endpoint: endpoint, refusal: refusal } => ReaderSubjectRefused {
+      reason: gunbc.fleet.fleet_known_hosts_anchor.ssh_target_refusal_text(endpoint: endpoint, refusal: refusal) as std.types.NonEmptyStr
+    }
   }
 }
 
