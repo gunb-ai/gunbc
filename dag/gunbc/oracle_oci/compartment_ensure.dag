@@ -96,7 +96,7 @@ fn oci_live_namesakes(compartments: std.types.List<OciCompartment>) -> std.types
 fn classify_oci_compartment_ensure(read: OciCompartmentRead) -> std.upsert_decision.UpsertClassification<OciCompartmentCreatePlan> {
   match read {
     CompartmentReadRefused { cause } => oci_compartment_refuse(verdict: std.upsert_decision.UnknownRefused, reason: concat("THE COMPARTMENT READ WAS REFUSED, NOTHING CREATED: ", cause as String))
-    CompartmentReadInaccessible { status, body } => oci_compartment_refuse(verdict: std.upsert_decision.Inaccessible, reason: join(["OCI refused this API key (", to_string(status), "), NOTHING CREATED. Check that the key with fingerprint ", gunbc.oracle_oci.api.oci_api_key_id.fingerprint as String, " is still on the user, and that the user may inspect compartments: ", body], ""))
+    CompartmentReadInaccessible { status, body } => oci_compartment_refuse(verdict: std.upsert_decision.Inaccessible, reason: join(["the compartment read answered status ", to_string(status), ", NOTHING CREATED. Check that the key with fingerprint ", gunbc.oracle_oci.api.oci_api_key_id.fingerprint as String, " is still on the user, and that the user may inspect compartments: ", body], ""))
     CompartmentsListed { compartments } => {
       let live = oci_live_namesakes(compartments: compartments)
       if live.length() == 0 {
@@ -170,8 +170,21 @@ fn oci_compartment_stopped(line: String) -> OciCompartmentEnsureOutcome {
 fn oci_compartment_read_back_line(read: OciCompartmentRead) -> String {
   match read {
     CompartmentReadRefused { cause } => concat("THE COMPARTMENT READ WAS REFUSED AFTER THE CREATE WAS ACCEPTED, LOOK BEFORE RUNNING AGAIN: ", cause as String)
-    CompartmentReadInaccessible { status, body } => join(["OCI refused this API key on the read-back after the create was accepted (status ", to_string(status), "), LOOK BEFORE RUNNING AGAIN. Check that the key with fingerprint ", gunbc.oracle_oci.api.oci_api_key_id.fingerprint as String, " is still on the user, and that the user may inspect compartments"], "")
+    CompartmentReadInaccessible { status, body } => join(["the compartment read-back after the accepted create answered status ", to_string(status), ", LOOK BEFORE RUNNING AGAIN. Check that the key with fingerprint ", gunbc.oracle_oci.api.oci_api_key_id.fingerprint as String, " is still on the user, and that the user may inspect compartments"], "")
     CompartmentsListed { compartments } => ""
+  }
+}
+
+fn oci_compartment_after_create(read: OciCompartmentRead, header_file_remains: Bool) -> OciCompartmentEnsureOutcome {
+  match read {
+    CompartmentReadRefused { cause: _ } => gunbc.oracle_oci.compartment_ensure.oci_compartment_stopped(line: join([gunbc.oracle_oci.compartment_ensure.oci_compartment_read_back_line(read: read), gunbc.oracle_oci.api.oci_header_residue_note(remains: header_file_remains)], ""))
+    CompartmentReadInaccessible { status: _, body: _ } => gunbc.oracle_oci.compartment_ensure.oci_compartment_stopped(line: join([gunbc.oracle_oci.compartment_ensure.oci_compartment_read_back_line(read: read), gunbc.oracle_oci.api.oci_header_residue_note(remains: header_file_remains)], ""))
+    CompartmentsListed { compartments } =>
+      if gunbc.oracle_oci.compartment_ensure.oci_live_namesakes(compartments: compartments).length() == 0 {
+        gunbc.oracle_oci.compartment_ensure.oci_compartment_stopped(line: join([gunbc.oracle_oci.api.oci_create_answered_not_listed_line(kind: "compartment", name: gunbc.oracle_oci.compartment_ensure.oci_free_compartment_name as String), gunbc.oracle_oci.api.oci_header_residue_note(remains: header_file_remains)], ""))
+      } else {
+        gunbc.oracle_oci.compartment_ensure.oci_compartment_outcome(read: read, detail: concat("(readback after create)", gunbc.oracle_oci.api.oci_header_residue_note(remains: header_file_remains)))
+      }
   }
 }
 
@@ -182,12 +195,7 @@ fn apply_oci_compartment_create(plan: OciCompartmentCreatePlan) -> OciCompartmen
       if status != 200 {
         oci_compartment_stopped(line: join(["oci compartment create answered ", to_string(status), ": ", body, gunbc.oracle_oci.api.oci_header_residue_note(remains: header_file_remains)], ""))
       } else {
-        let read = read_oci_free_compartment()
-        match read {
-          CompartmentReadRefused { cause: _ } => oci_compartment_stopped(line: join([gunbc.oracle_oci.compartment_ensure.oci_compartment_read_back_line(read: read), gunbc.oracle_oci.api.oci_header_residue_note(remains: header_file_remains)], ""))
-          CompartmentReadInaccessible { status: _, body: _ } => oci_compartment_stopped(line: join([gunbc.oracle_oci.compartment_ensure.oci_compartment_read_back_line(read: read), gunbc.oracle_oci.api.oci_header_residue_note(remains: header_file_remains)], ""))
-          CompartmentsListed { compartments: _ } => oci_compartment_outcome(read: read, detail: concat("(readback after create)", gunbc.oracle_oci.api.oci_header_residue_note(remains: header_file_remains)))
-        }
+        oci_compartment_after_create(read: read_oci_free_compartment(), header_file_remains: header_file_remains)
       }
   }
 }
