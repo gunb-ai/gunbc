@@ -31,6 +31,7 @@ fn verdict_on(host: product.host_identity.HostIdentity, target: extdeps.bmc.endp
         gunbc.machine_intake.bmc_write_controller.NoControllerRowForHost { host: _ } => "no-row"
         gunbc.machine_intake.bmc_write_controller.ControllerRowIsAnotherEndpoint { host: _, row_endpoint: _, target: _ } => "another-endpoint"
         gunbc.machine_intake.bmc_write_controller.ControllerRowIsAnotherBoard { host: _, row_board: _, read_board: _ } => "another-board"
+        gunbc.machine_intake.bmc_write_controller.ControllerRowIsAnotherHost { host: _, row_host: _ } => "another-host"
         gunbc.machine_intake.bmc_write_controller.ControllerWritesHeld { host: _, reason: _, until: _ } => "held"
         gunbc.machine_intake.bmc_write_controller.StandingGrantNotAdmittedForController { host: _ } => "standing-grant-not-admitted"
       }
@@ -79,4 +80,25 @@ test fn a_reading_of_another_board_selects_no_controller() -> Bool {
   verdict_on(host: gunbc.fleet.fleet_host_identity.operator_host_021171, target: box2(), board: other, route: gunbc.machine_intake.bmc_write_controller.ByPerWriteApproval, qualification: no_release()) == "another-board"
     && verdict_on(host: gunbc.fleet.fleet_host_identity.operator_host_021171, target: box2(), board: undeclared, route: gunbc.machine_intake.bmc_write_controller.ByPerWriteApproval, qualification: no_release()) == "another-board"
     && verdict_on(host: gunbc.fleet.fleet_host_identity.operator_host_61f0b4, target: jade(), board: gunbc.machine_intake.bmc_write_controller.host_021171_bmc_write_controller.board, route: gunbc.machine_intake.bmc_write_controller.ByPerWriteApproval, qualification: qualified()) == "another-board"
+}
+
+fn row_verdict(row: gunbc.machine_intake.bmc_write_controller.BmcWriteControllerRow, host: product.host_identity.HostIdentity, target: extdeps.bmc.endpoint.BmcControllerEndpoint, board: extdeps.board_authority.BoardAuthorityRef?, route: gunbc.machine_intake.bmc_write_controller.BmcWriteRoute, qualification: gunbc.runner.runner_throughput_qualification.RunnerThroughputAssessment<product.host_identity.HostIdentity>?) -> String {
+  match gunbc.machine_intake.bmc_write_controller.select_bmc_write_controller_row(row: std.optional.Present { value: row }, host: host, target: target, board: board, route: route, qualification: qualification) {
+    gunbc.machine_intake.bmc_write_controller.BmcWriteControllerSelected { row: _ } => "selected"
+    gunbc.machine_intake.bmc_write_controller.BmcWriteControllerRefused { cause: c } =>
+      match c {
+        gunbc.machine_intake.bmc_write_controller.NoControllerRowForHost { host: _ } => "no-row"
+        gunbc.machine_intake.bmc_write_controller.ControllerRowIsAnotherEndpoint { host: _, row_endpoint: _, target: _ } => "another-endpoint"
+        gunbc.machine_intake.bmc_write_controller.ControllerRowIsAnotherBoard { host: _, row_board: _, read_board: _ } => "another-board"
+        gunbc.machine_intake.bmc_write_controller.ControllerRowIsAnotherHost { host: _, row_host: _ } => "another-host"
+        gunbc.machine_intake.bmc_write_controller.ControllerWritesHeld { host: _, reason: _, until: _ } => "held"
+        gunbc.machine_intake.bmc_write_controller.StandingGrantNotAdmittedForController { host: _ } => "standing-grant-not-admitted"
+      }
+  }
+}
+
+test fn w_a_controller_row_for_another_host_is_refused() -> Bool {
+  let foreign: product.host_identity.HostIdentity = gunbc.fleet.fleet_host_identity.operator_host_4a10df
+  row_verdict(row: gunbc.machine_intake.bmc_write_controller.host_021171_bmc_write_controller, host: foreign, target: gunbc.machine_intake.bmc_write_controller.host_021171_bmc_write_controller.endpoint, board: gunbc.machine_intake.bmc_write_controller.host_021171_bmc_write_controller.board, route: gunbc.machine_intake.bmc_write_controller.ByPerWriteApproval, qualification: qualified()) == "another-host"
+    && row_verdict(row: gunbc.machine_intake.bmc_write_controller.host_021171_bmc_write_controller, host: gunbc.fleet.fleet_host_identity.operator_host_021171, target: gunbc.machine_intake.bmc_write_controller.host_021171_bmc_write_controller.endpoint, board: gunbc.machine_intake.bmc_write_controller.host_021171_bmc_write_controller.board, route: gunbc.machine_intake.bmc_write_controller.ByPerWriteApproval, qualification: qualified()) == "selected"
 }

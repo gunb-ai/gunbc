@@ -81,6 +81,17 @@ fn bmc_control_binding_of(standing: BmcControlStanding) -> BmcControlBinding? {
   }
 }
 
+fn bmc_control_standing_text(standing: BmcControlStanding) -> std.types.NonEmptyStr {
+  match standing {
+    BmcControlBound { route: _ } => "the control route is bound" as std.types.NonEmptyStr
+    BmcControlAccessUnobserved { endpoint: endpoint } =>
+      concat("the access at ", concat(endpoint.host as String, " was never observed"))
+    BmcControlNotSecured { cause: cause } => gunbc.machine_intake.bmc_secure.bmc_secure_refusal_label(cause: cause)
+    BmcControlEndpointMismatch { observed: observed, secured: secured } =>
+      concat("the observed access endpoint ", concat(observed.host as String, concat(" is not the secured endpoint ", secured.host as String)))
+  }
+}
+
 fn bmc_control_bound_route(standing: BmcControlStanding) -> BmcControlBoundRoute? {
   match standing {
     BmcControlBound { route: r } => Present { value: r }
