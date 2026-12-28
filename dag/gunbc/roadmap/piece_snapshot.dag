@@ -58,7 +58,7 @@ fn named(pr: gunbc.roadmap.piece_snapshot.Pull, id: String, finishes: Bool) -> B
 }
 
 fn pull_bears_names(pr: gunbc.roadmap.piece_snapshot.Pull) -> Bool {
-  pr.head != pr.exempt && (pr.names != [] || pr.finishes != [])
+  pr.head != pr.exempt && (any(pr.names, n => n != "") || any(pr.finishes, f => f != ""))
 }
 
 fn deliveries(item: Item, pulls: std.types.List<Pull>) -> std.types.List<Pull> {
@@ -134,7 +134,7 @@ type DecisionFacts = OpenFacts { number: Int, names: std.types.List<String> } | 
 fn decision_name_set(xs: std.types.List<String>) -> std.types.List<String> {
   let empty: std.types.List<String> = []
   fold(std.algebra.list_sort_by_key(xs: xs, key: fn(x) { x }, order: std.algebra.string_total_order()), init: empty,
-    f: (acc, x) => if any(acc, y => y == x) { acc } else { concat(acc, [x]) })
+    f: (acc, x) => if x == "" { acc } else if any(acc, y => y == x) { acc } else { concat(acc, [x]) })
 }
 
 fn decision_facts(pulls: std.types.List<gunbc.roadmap.piece_snapshot.Pull>) -> std.types.List<gunbc.roadmap.piece_snapshot.DecisionFacts> {
