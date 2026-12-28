@@ -1683,7 +1683,7 @@ fn issue_detail_page(view: gunbc.roadmap.roadmap_presentation.WorkRowView, hiera
 fn issue_comments_tab_nodes(view: gunbc.roadmap.roadmap_presentation.WorkRowView, events: List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>, expected_revision: String, command_context: gunbc.roadmap.roadmap_issue_command.IssueFormContext = gunbc.roadmap.roadmap_issue_command.IssueFormContext { operation: "", csrf: "" }) -> List<std.markup.Fragment> {
   [gunbc.site.markup.el_class("div", "issue-reading-surface", concat(
     [issue_description_node(view: view)],
-    concat(disclosure_folded_nodes(d: view.disclosure, done: gunbc.roadmap.roadmap_presentation.work_lifecycle_key(l: view.lifecycle) == "done"), [
+    concat(concat(issue_return_form_nodes(node_id: view.node_id, events: events, expected_revision: expected_revision, command_context: command_context), disclosure_folded_nodes(d: view.disclosure, done: gunbc.roadmap.roadmap_presentation.work_lifecycle_key(l: view.lifecycle) == "done")), [
       issue_comments_stream_node(node_id: view.node_id, envs: events, profiles: view.profiles),
       issue_comment_composer_node(node_id: view.node_id, expected_revision: expected_revision, profiles: view.profiles, command_context: command_context),
     ] + issue_attest_forms(admitted: gunbc.roadmap.piece_switch.notes_admitted, node_id: view.node_id, command_context: command_context) + [
@@ -2836,6 +2836,39 @@ fn issue_operator_text(name: String, label: String, value: String, placeholder: 
       std.markup.attr(name: "required", value: ""),
     ], []),
   ])
+}
+
+fn issue_return_button(choice: String, label: String) -> std.markup.Fragment {
+  gunbc.site.markup.el_attrs("button", [
+    std.markup.attr(name: "class", value: "issue-operator-submit issue-action-text"),
+    std.markup.attr(name: "type", value: "submit"),
+    std.markup.attr(name: "name", value: "choice"),
+    std.markup.attr(name: "value", value: choice),
+  ], [ gunbc.site.markup.txt(label) ])
+}
+
+fn issue_return_form_nodes(node_id: String, events: List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>, expected_revision: String, command_context: gunbc.roadmap.roadmap_issue_command.IssueFormContext) -> List<std.markup.Fragment> {
+  let history = gunbc.roadmap.piece_history.history(events: events)
+  if history.state != "cannot_tell" { [] }
+  else {
+    [ gunbc.site.markup.el_attrs("form", [
+      std.markup.attr(name: "class", value: "issue-operator-form issue-return-form"),
+      std.markup.attr(name: "method", value: "post"),
+      std.markup.attr(name: "enctype", value: "application/x-www-form-urlencoded"),
+      std.markup.attr(name: "action", value: gunbc.roadmap.roadmap_issue_location.issue_return_path(node_id: node_id)),
+    ], [
+      issue_operator_hidden(name: "key", value: concat(command_context.operation, "-return")),
+      issue_operator_hidden(name: "csrf", value: command_context.csrf),
+      issue_operator_hidden(name: "expected_revision", value: expected_revision),
+      gunbc.site.markup.el_class("p", "issue-operator-return-reason", [ gunbc.site.markup.txt(concat("Waiting on the operator: ", join(history.missing, "; "))) ]),
+      gunbc.site.markup.el_attrs("label", [std.markup.attr(name: "class", value: "issue-operator-field")], [
+        gunbc.site.markup.txt("What is missing (needed to send it back)"),
+        gunbc.site.markup.el_attrs("input", [ std.markup.attr(name: "name", value: "note"), std.markup.attr(name: "type", value: "text"), std.markup.attr(name: "value", value: "") ], []),
+      ]),
+      issue_return_button(choice: "back", label: "Send back to the worker"),
+      issue_return_button(choice: "again", label: "Check it again"),
+    ]) ]
+  }
 }
 
 fn issue_attest_forms(admitted: Bool, node_id: String, command_context: gunbc.roadmap.roadmap_issue_command.IssueFormContext) -> List<std.markup.Fragment> {
