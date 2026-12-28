@@ -560,12 +560,16 @@ fn provider_execution_fold_event(
     gunbc.roadmap.roadmap_provider_events.RunResumed =>
       match gunbc.roadmap.roadmap_provider_events.provider_execution_terminality(state: state) {
         gunbc.roadmap.roadmap_provider_events.TerminalityEventsRefused => state
-        _ => gunbc.roadmap.roadmap_provider_events.ProviderStarting { activity: "resumed" }
+        gunbc.roadmap.roadmap_provider_events.TerminalityCompleted { activity: _ } => gunbc.roadmap.roadmap_provider_events.ProviderStarting { activity: "resumed" }
+        gunbc.roadmap.roadmap_provider_events.TerminalityRefused => gunbc.roadmap.roadmap_provider_events.ProviderStarting { activity: "resumed" }
+        _ => state
       }
     gunbc.roadmap.roadmap_provider_events.RunRedelivered =>
       match gunbc.roadmap.roadmap_provider_events.provider_execution_terminality(state: state) {
         gunbc.roadmap.roadmap_provider_events.TerminalityEventsRefused => state
-        _ => gunbc.roadmap.roadmap_provider_events.ProviderStarting { activity: "resumed" }
+        gunbc.roadmap.roadmap_provider_events.TerminalityCompleted { activity: _ } => gunbc.roadmap.roadmap_provider_events.ProviderStarting { activity: "resumed" }
+        gunbc.roadmap.roadmap_provider_events.TerminalityRefused => gunbc.roadmap.roadmap_provider_events.ProviderStarting { activity: "resumed" }
+        _ => state
       }
     _ => match gunbc.roadmap.roadmap_provider_events.provider_execution_terminality(state: state) {
       gunbc.roadmap.roadmap_provider_events.TerminalityCompleted { activity: _ } => state
