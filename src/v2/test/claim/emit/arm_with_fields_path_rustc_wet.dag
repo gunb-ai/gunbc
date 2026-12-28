@@ -2,7 +2,20 @@ module v2.test.claim.emit.arm_with_fields_path_rustc_wet
 
 data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
-fn awfr_observation_label(observation: v2.workflow.dag_acceptance.TargetCompileObservation) -> Symbol {
+data awfr_c_p: std.types.Char = 112
+data awfr_c_u: std.types.Char = 117
+data awfr_c_b: std.types.Char = 98
+data awfr_c_sp: std.types.Char = 32
+data awfr_c_e: std.types.Char = 101
+data awfr_c_n: std.types.Char = 110
+data awfr_c_m: std.types.Char = 109
+data awfr_c_s: std.types.Char = 115
+data awfr_c_t: std.types.Char = 116
+data awfr_c_r: std.types.Char = 114
+data awfr_c_c: std.types.Char = 99
+data awfr_c_f: std.types.Char = 102
+
+fn awfr_observation_label(observation: v2.workflow.dag_acceptance.TargetCompileObservation) -> v2.std.node.Symbol {
   match observation {
     v2.workflow.dag_acceptance.TargetCompileDecided { verdict: verdict } =>
       match verdict {
@@ -14,18 +27,49 @@ fn awfr_observation_label(observation: v2.workflow.dag_acceptance.TargetCompileO
   }
 }
 
+fn awfr_nd(s: std.types.Char, t: std.algebra.FreeMonoid<std.types.Char>) -> std.algebra.FreeSemigroup<std.types.Char> {
+  std.algebra.FreeSemigroup { head: s, tail: t }
+}
+
+fn awfr_cns(h: std.types.Char, t: std.algebra.FreeMonoid<std.types.Char>) -> std.algebra.FreeMonoid<std.types.Char> {
+  std.algebra.Cons { head: h, tail: t }
+}
+
+fn awfr_nd_pub_enum() -> std.algebra.FreeSemigroup<std.types.Char> {
+  awfr_nd(awfr_c_p, awfr_cns(awfr_c_u, awfr_cns(awfr_c_b, awfr_cns(awfr_c_sp, awfr_cns(awfr_c_e, awfr_cns(awfr_c_n, awfr_cns(awfr_c_u, awfr_cns(awfr_c_m, awfr_cns(awfr_c_sp, std.algebra.Empty)))))))))
+}
+
+fn awfr_nd_enum() -> std.algebra.FreeSemigroup<std.types.Char> {
+  awfr_nd(awfr_c_e, awfr_cns(awfr_c_n, awfr_cns(awfr_c_u, awfr_cns(awfr_c_m, awfr_cns(awfr_c_sp, std.algebra.Empty)))))
+}
+
+fn awfr_nd_pub_struct() -> std.algebra.FreeSemigroup<std.types.Char> {
+  awfr_nd(awfr_c_p, awfr_cns(awfr_c_u, awfr_cns(awfr_c_b, awfr_cns(awfr_c_sp, awfr_cns(awfr_c_s, awfr_cns(awfr_c_t, awfr_cns(awfr_c_r, awfr_cns(awfr_c_u, awfr_cns(awfr_c_c, awfr_cns(awfr_c_t, awfr_cns(awfr_c_sp, std.algebra.Empty)))))))))))
+}
+
+fn awfr_nd_struct() -> std.algebra.FreeSemigroup<std.types.Char> {
+  awfr_nd(awfr_c_s, awfr_cns(awfr_c_t, awfr_cns(awfr_c_r, awfr_cns(awfr_c_u, awfr_cns(awfr_c_c, awfr_cns(awfr_c_t, awfr_cns(awfr_c_sp, std.algebra.Empty)))))))
+}
+
+fn awfr_nd_pub_fn() -> std.algebra.FreeSemigroup<std.types.Char> {
+  awfr_nd(awfr_c_p, awfr_cns(awfr_c_u, awfr_cns(awfr_c_b, awfr_cns(awfr_c_sp, awfr_cns(awfr_c_f, awfr_cns(awfr_c_n, awfr_cns(awfr_c_sp, std.algebra.Empty)))))))
+}
+
+fn awfr_nd_fn() -> std.algebra.FreeSemigroup<std.types.Char> {
+  awfr_nd(awfr_c_f, awfr_cns(awfr_c_n, awfr_cns(awfr_c_sp, std.algebra.Empty)))
+}
+
 fn awfr_pubify(text: String) -> String {
-  let normalized = string_replace(
-    s: string_replace(s: string_replace(s: string_replace(s: text, from: "pub enum ", to: "enum "), from: "enum ", to: "pub enum "), from: "pub struct ", to: "struct "),
-    from: "struct ",
-    to: "pub struct "
-  )
-  string_replace(s: string_replace(s: normalized, from: "pub fn ", to: "fn "), from: "fn ", to: "pub fn ")
+  let strip_enum = v2.std.text.string_replace(source: text, needle: awfr_nd_pub_enum(), replacement: "enum ")
+  let pub_enum = v2.std.text.string_replace(source: strip_enum, needle: awfr_nd_enum(), replacement: "pub enum ")
+  let strip_struct = v2.std.text.string_replace(source: pub_enum, needle: awfr_nd_pub_struct(), replacement: "struct ")
+  let pub_struct = v2.std.text.string_replace(source: strip_struct, needle: awfr_nd_struct(), replacement: "pub struct ")
+  let strip_fn = v2.std.text.string_replace(source: pub_struct, needle: awfr_nd_pub_fn(), replacement: "fn ")
+  v2.std.text.string_replace(source: strip_fn, needle: awfr_nd_fn(), replacement: "pub fn ")
 }
 
 fn awfr_frame(module_name: String, text: String) -> String {
-  string_concat(s: string_concat(s: string_concat(s: "pub mod ", s: module_name), s: " { "), s: awfr_pubify(text: text))
-    + " }"
+  "pub mod " + module_name + " { " + awfr_pubify(text: text) + " }"
 }
 
 fn awfr_emit_k_text() -> std.optional.Optional<String> {
@@ -78,7 +122,7 @@ test fn rustc_accepts_the_emitted_two_module_program_under_a_pub_frame() -> Bool
 }
 
 fn awfr_build_and_compile(k_text: String, z_text: String) -> Bool {
-  let unit_source = string_concat(s: awfr_frame(module_name: "test_claim_k", text: k_text), s: awfr_frame(module_name: "test_claim_z_arm1", text: z_text))
+  let unit_source = awfr_frame(module_name: "test_claim_k", text: k_text) + awfr_frame(module_name: "test_claim_z_arm1", text: z_text)
   if string_contains(s: unit_source, pattern: "crate::test_claim_k::E::Q { k: 3 }") {
     awfr_observation_label(observation: v2.workflow.dag_acceptance_rustc.rustc_target_compile_observation(source: unit_source)) == ^awfr_observed_accepted
   } else {
