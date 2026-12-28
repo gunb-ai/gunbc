@@ -271,9 +271,9 @@ fn ci_resolve_missing_text(host: product.host_identity.HostIdentity) -> String {
 }
 
 test fn w_the_ci_receipt_names_a_machine_whose_boot_nic_is_unread() -> Bool {
-  let text = ci_resolve_missing_text(host: installed_host)
+  let text = ci_resolve_missing_text(host: unread_host)
   std.algebra.string_contains(s: text, pattern: "observed boot NIC for the install client")
-    && std.algebra.string_contains(s: text, pattern: "host-3598aa")
+    && std.algebra.string_contains(s: text, pattern: "host-synthetic-unread")
     && std.algebra.string_contains(s: text, pattern: "network-boot edge")
 }
 
@@ -479,7 +479,7 @@ test fn w_a_matching_staging_request_reaches_the_stage_binding_port() -> Bool {
 test fn w_a_carrier_port_read_from_another_host_is_refused_before_the_stage_binding_port() -> Bool {
   match gunbc.host.network_install.network_install_staging_decision(port: failing_stage_port(), host: installed_host, readings: [], carrier: gunbc.host.network_install.boot_nic_carrier(host: bobo_host), request: mismatch_request()) {
     gunbc.host.network_install.StagingRefused { cause: cause } =>
-      std.algebra.string_contains(s: gunbc.host.network_install.network_install_refusal_text(cause: cause), pattern: "another host's board carrier reading")
+      std.algebra.string_contains(s: gunbc.host.network_install.network_install_refusal_text(cause: cause), pattern: "a different host's board carrier reading")
         && ! std.algebra.string_contains(s: gunbc.host.network_install.network_install_refusal_text(cause: cause), pattern: "UNEXPECTED-STAGE")
     gunbc.host.network_install.Staged { binding: _ } => false
   }

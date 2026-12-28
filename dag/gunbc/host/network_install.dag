@@ -642,6 +642,10 @@ fn boot_nic_carrier_later(acc: std.optional.Optional<gunbc.host.host_primary_net
   }
 }
 
+fn boot_nic_newest_carrier_row(rows: std.types.List<gunbc.host.host_primary_network_observed.BoardCarrierReading>) -> std.optional.Optional<gunbc.host.host_primary_network_observed.BoardCarrierReading> {
+  std.algebra.fold_list(xs: rows, empty: std.optional.Absent, cons: boot_nic_carrier_later)
+}
+
 fn boot_nic_single_row_carrier(host: product.host_identity.HostIdentity, row: gunbc.host.host_primary_network_observed.BoardCarrierReading) -> BootNicCarrier {
   if length(row.unread) > 0 {
     CarrierUnreadPorts { host: host, unread: boot_nic_row_rendered_unread(row: row) }
@@ -661,7 +665,7 @@ fn boot_nic_carrier_from(host: product.host_identity.HostIdentity, rows: std.typ
   let host_rows = filter(rows, row => product.host_identity.host_identity_eq(a: row.host, b: host))
   match std.algebra.list_head(xs: filter(host_rows, row => match boot_nic_row_instant(row: row) { std.optional.Absent => true std.optional.Present { value: _ } => false })) {
     std.optional.Present { value: bad } => CarrierTimeMalformed { host: host, raw: bad.observed_at }
-    std.optional.Absent => match std.algebra.fold_list(xs: host_rows, empty: std.optional.Absent, cons: boot_nic_carrier_later) {
+    std.optional.Absent => match boot_nic_newest_carrier_row(rows: host_rows) {
       std.optional.Absent => CarrierNotRead
       std.optional.Present { value: newest } => match boot_nic_row_instant(row: newest) {
         std.optional.Absent => CarrierTimeMalformed { host: host, raw: newest.observed_at }
