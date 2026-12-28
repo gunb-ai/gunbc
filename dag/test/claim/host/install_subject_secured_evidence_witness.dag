@@ -305,6 +305,13 @@ data arrival_write_row: gunbc.machine_intake.bmc_write_controller.BmcWriteContro
   admission: gunbc.machine_intake.bmc_write_controller.WritesAdmitted { discharge: gunbc.machine_intake.bmc_write_controller.StandingGrantOrPerWriteApproval },
 }
 
+data arrival_write_row_per_write_only: gunbc.machine_intake.bmc_write_controller.BmcWriteControllerRow = gunbc.machine_intake.bmc_write_controller.BmcWriteControllerRow {
+  host: arrival_unit,
+  endpoint: arrival_controller,
+  board: std.optional.Absent,
+  admission: gunbc.machine_intake.bmc_write_controller.WritesAdmitted { discharge: gunbc.machine_intake.bmc_write_controller.PerWriteApprovalOnly },
+}
+
 fn arrival_unit_inputs(serial: std.types.NonEmptyStr) -> gunbc.machine_intake.subject.UnitIdentityInputs {
   gunbc.machine_intake.subject.BmcObserved {
     bmc_endpoint: arrival_bmc_endpoint,
@@ -757,6 +764,83 @@ test fn w_a_provider_unit_key_is_refused_by_the_lookup() -> Bool {
               gunbc.machine_intake.subject.ProviderUnitKey { provider: _ } => true
               gunbc.machine_intake.subject.BoardUnitKey => false
             }
+        _ => false
+      }
+  }
+}
+
+fn run_guard(
+  intended_controller: extdeps.bmc.endpoint.BmcControllerEndpoint,
+  evidence: gunbc.machine_intake.arrival_subject.ArrivalSecuredControllerEvidenceAdmitted,
+  route: gunbc.machine_intake.bmc_write_controller.BmcWriteRoute,
+  controller_row: gunbc.machine_intake.bmc_write_controller.BmcWriteControllerRow?,
+) -> std.optional.Optional<gunbc.host.network_install.NetworkInstallDispatchRefusalCause> {
+  gunbc.host.network_install.network_install_run_boot_subject_guard(
+    population: [arrival_population_row],
+    managed: [],
+    intended_controller: intended_controller,
+    evidence: evidence,
+    board: std.optional.Absent,
+    route: route,
+    capability_row: arrival_capability_row,
+    qualification: std.optional.Absent,
+    controller_row: controller_row,
+  )
+}
+
+test fn w_the_run_guard_refuses_a_wrong_endpoint_before_any_write() -> Bool {
+  match arrival_secured_admitted(endpoint: arrival_controller) {
+    std.optional.Absent => false
+    std.optional.Present { value: secured } =>
+      match test.fixture.arrival_secured_controller_evidence_fixture.admitted_arrival_secured_evidence(
+        host: arrival_unit,
+        access: arrival_access_observation(endpoint: arrival_controller),
+        secure: secured,
+        admission: arrival_admission(),
+      ) {
+        std.optional.Present { value: admitted } =>
+          match run_guard(
+            intended_controller: other_controller,
+            evidence: admitted,
+            route: gunbc.machine_intake.bmc_write_controller.ByStandingGrant,
+            controller_row: arrival_write_row,
+          ) {
+            std.optional.Present {
+              value: gunbc.host.network_install.BootSubjectRefused {
+                cause: gunbc.host.install_boot_subject.ControllerIsNotTheBoundOne { subject: refused, wanted: wanted, bound: bound },
+              }
+            } => refused == arrival_unit && wanted.host == other_controller.host && bound.host == arrival_controller.host
+            _ => false
+          }
+        _ => false
+      }
+  }
+}
+
+test fn w_the_run_guard_refuses_a_write_controller_that_refuses_the_route_before_any_write() -> Bool {
+  match arrival_secured_admitted(endpoint: arrival_controller) {
+    std.optional.Absent => false
+    std.optional.Present { value: secured } =>
+      match test.fixture.arrival_secured_controller_evidence_fixture.admitted_arrival_secured_evidence(
+        host: arrival_unit,
+        access: arrival_access_observation(endpoint: arrival_controller),
+        secure: secured,
+        admission: arrival_admission(),
+      ) {
+        std.optional.Present { value: admitted } =>
+          match run_guard(
+            intended_controller: arrival_controller,
+            evidence: admitted,
+            route: gunbc.machine_intake.bmc_write_controller.ByStandingGrant,
+            controller_row: arrival_write_row_per_write_only,
+          ) {
+            std.optional.Present {
+              value: gunbc.host.network_install.BootSubjectRefused {
+                cause: gunbc.host.install_boot_subject.WriteControllerRefused { subject: refused, cause: _ },
+              }
+            } => refused == arrival_unit
+            _ => false
+          }
         _ => false
       }
   }

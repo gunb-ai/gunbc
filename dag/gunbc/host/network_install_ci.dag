@@ -702,6 +702,7 @@ fn network_install_ci_committed_missing(host: product.host_identity.HostIdentity
   )
     + network_install_ci_evidence_missing(host: host)
     + network_install_ci_controller_missing(host: host)
+    + network_install_ci_boot_subject_missing(host: host)
     + network_install_ci_capability_missing(host: host)
     + network_install_ci_disk_missing(host: host)
     + network_install_ci_contents_missing(host: host)
@@ -710,6 +711,41 @@ fn network_install_ci_committed_missing(host: product.host_identity.HostIdentity
     + network_install_ci_binding_missing(host: host, decided_at: decided_at)
     + network_install_ci_trust_missing()
     + network_install_ci_edge_missing()
+}
+
+fn network_install_ci_boot_subject_missing(host: product.host_identity.HostIdentity) -> std.types.List<NetworkInstallCiMissing> {
+  let admission = gunbc.fleet.fleet_machine_unit_binding.fleet_machine_unit_admission
+  match gunbc.machine_intake.arrival_subject.arrival_secured_controller_evidence_for(host: host, admission: admission) {
+    std.optional.Absent => []
+    std.optional.Present { value: evidence } => match gunbc.machine_intake.bmc_write_controller.bmc_write_controller_row(host: host) {
+      std.optional.Absent => []
+      std.optional.Present { value: controller_row } => match network_install_ci_route(row: controller_row) {
+        std.optional.Absent => []
+        std.optional.Present { value: route } => match network_install_ci_capability_row(host: host, admission: admission) {
+          std.optional.Absent => []
+          std.optional.Present { value: capability_row } =>
+            match gunbc.host.install_boot_subject.admit_install_boot_subject_with_controller_row(
+              population: gunbc.machine_intake.arrival_subject.arrival_converge_population,
+              managed: network_install_ci_managed_list(),
+              intended_controller: controller_row.endpoint,
+              evidence: evidence,
+              board: controller_row.board,
+              route: route,
+              capability_row: capability_row,
+              qualification: std.optional.Absent,
+              controller_row: controller_row,
+            ) {
+              gunbc.host.install_boot_subject.InstallBootSubjectAdmitted { subject: _ } => []
+              gunbc.host.install_boot_subject.InstallBootSubjectRefused { cause: cause } =>
+                [ NetworkInstallCiMissing {
+                    input: "the arrival's boot subject bound to its own secured controller",
+                    cause: gunbc.host.network_install.network_install_boot_subject_cause_text(cause: cause) as std.types.NonEmptyStr,
+                  } ]
+            }
+        }
+      }
+    }
+  }
 }
 
 fn network_install_ci_evidence_missing(host: product.host_identity.HostIdentity) -> std.types.List<NetworkInstallCiMissing> {
