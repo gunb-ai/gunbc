@@ -152,8 +152,8 @@ type LanModeHost
   | LanModeHostRefused { reason: String }
 
 fn lan_mode_host(raw: String) -> LanModeHost {
-  match gunbc.hostname_allocation.registered_host_handle(raw: raw) {
-    Absent => LanModeHostRefused { reason: concat("not a registered machine: ", raw) }
+  match gunbc.hostname_allocation.operator_host_named(label: raw as std.types.NonEmptyStr) {
+    Absent => LanModeHostRefused { reason: concat("no one machine is named ", raw) }
     Present { value: h } => match gunbc.runner.runner_host_file_converge.administrator_ssh_target(host: h) {
       gunbc.fleet.fleet_known_hosts_anchor.SshTargetRefused { endpoint: e, refusal: why } => LanModeHostRefused { reason: gunbc.fleet.fleet_known_hosts_anchor.ssh_target_refusal_text(endpoint: e, refusal: why) }
       gunbc.fleet.fleet_known_hosts_anchor.SshTargetResolved { target: t } => LanModeHostReady { subject: gunbc.runner.runner_host_file_converge.FleetHostFileSubject { host: h, target: t } }
