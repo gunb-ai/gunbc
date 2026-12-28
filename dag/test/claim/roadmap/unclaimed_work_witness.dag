@@ -186,3 +186,23 @@ test fn finished_work_nobody_holds_takes_new_requirements_without_a_restart() ->
   order(events: queued_with(start: []), pulls: merged) == 80 && order(events: queued_with(start: claimed()), pulls: merged) == 0
     && asks_the_operator(h: h) && gunbc.roadmap.piece_history.text(doc: h.saved, key: "requirements_digest") == gunbc.roadmap.piece_history.criteria(p: piece)
 }
+
+fn cancelled(events: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>, merged: std.types.List<gunbc.roadmap.piece_snapshot.Pull>) -> gunbc.roadmap.piece_history.History {
+  let item = gunbc.roadmap.piece_snapshot.item_for(p: piece, events: events)
+  let base = context(item: item, merged: merged)
+  let asked = extdeps.languages.json.emit.json_object(members: [gunbc.roadmap.piece_history.string_member(key: "worker", value: gunbc.roadmap.piece_history.worker(events: events))])
+  match gunbc.roadmap.piece_recorder.cancel(ctx: gunbc.roadmap.piece_recorder.Context { layout: base.layout, snapshot: base.snapshot, request: asked, principal: base.principal, now: base.now, at: base.at, day: base.day, probe_store: "" }, item: item) {
+    gunbc.roadmap.piece_recorder.Refuse { reason } => gunbc.roadmap.piece_history.empty(state: reason)
+    gunbc.roadmap.piece_recorder.Append { events: written, token: _ } => gunbc.roadmap.piece_history.history(events: concat(written, events))
+  }
+}
+
+test fn a_start_that_failed_after_a_rejection_can_be_cancelled() -> Bool {
+  let rejected = judged(start: [], action: "piece_rejected")
+  let head = match rejected.first() { Present { value: e } => Present { value: e.id } Absent => none }
+  let reclaimed = concat([test.claim.roadmap.roadmap_claim_balance_witness.cb_claim(identity: piece.identity, parent: head, at: "2026-12-11T09:05:00Z")], rejected)
+  let restarted = moved(events: reclaimed, action: "piece_started", body: gunbc.roadmap.piece_history.freeze(p: piece, main: test.claim.roadmap.piece_latest_delivery_witness.sha_new(), backlog: false))
+  let old = cancelled(events: restarted, merged: [pull(merged: 70, line: "Finishes: ")])
+  let new = cancelled(events: restarted, merged: [pull(merged: 70, line: "Finishes: "), pull(merged: 80, line: "Piece: ")])
+  old.state == "open" && old.after_merge == 70 && new.state != "open"
+}
