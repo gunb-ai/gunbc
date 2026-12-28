@@ -1301,11 +1301,17 @@ fn admission_default_call_scan(
     v1.std.core.ExprLiteral { value: _ } => no_call
     v1.std.core.ExprElaboratedLiteral { value: _, elaboration: _ } => no_call
     v1.std.core.ExprError { kind: _, message: _ } => no_call
-    v1.std.core.ExprVar { binding_kind: _ } =>
+    v1.std.core.ExprVar { binding_kind: bk } =>
       if param_names |> any(x => x == n.name) {
         no_call
       } else if map_has(scope.locals, n.name) || map_has(scope.body_locals, n.name) {
         no_call
+      } else if match bk {
+        std.optional.Present { value: v1.std.core.FunctionValueBinding { declared: _, admission: v1.std.core.Admitted { bindings: _ } } } => true
+        std.optional.Present { value: v1.std.core.FunctionValueBinding { declared: _, admission: v1.std.core.Refused } } => true
+        _ => false
+      } {
+        DefaultCallScan { has_call: true, effectful: [] }
       } else {
         match admission_declared_identity_for(scope: scope, name: n.name, reference: n) {
           std.optional.Present { value: declared } =>
@@ -14856,7 +14862,7 @@ fn infer_item(item: v1.std.core.Node, scope: InferScope, data_values: List<v1.st
       enclosing_declared_type_param_names: v1.compiler.infer_resolve.fn_type_param_names(item: item, source_indices: scope.type_env.source_indices)
     }
     let defaults = parameter_defaults_inferred(item: item, scope: defaults_scope)
-    let admission_bound_names = v1.compiler.infer_service.collect_named_service_bound_names(texpr: item.body.value, params: item.params, source_indices: scope.type_env.source_indices)
+    let admission_bound_names = item.params |> map(p => v1.std.core.param_node_name_at(n: p, source_indices: scope.type_env.source_indices))
     let param_default_diags = defaults.params |> flat_map(p => admission_param_default_diags(
       p: p,
       scope: defaults_scope,
@@ -14930,7 +14936,7 @@ fn infer_item(item: v1.std.core.Node, scope: InferScope, data_values: List<v1.st
       enclosing_declared_type_param_names: v1.compiler.infer_resolve.fn_type_param_names(item: item, source_indices: scope.type_env.source_indices)
     }
     let defaults = parameter_defaults_inferred(item: item, scope: defaults_scope)
-    let admission_bound_names = v1.compiler.infer_service.collect_named_service_bound_names(texpr: item, params: item.params, source_indices: scope.type_env.source_indices)
+    let admission_bound_names = item.params |> map(p => v1.std.core.param_node_name_at(n: p, source_indices: scope.type_env.source_indices))
     let param_default_diags = defaults.params |> flat_map(p => admission_param_default_diags(
       p: p,
       scope: defaults_scope,

@@ -692,3 +692,8 @@ data default_imported_nullary_fixture: gunbc.instruments.multi_module_compile_fi
 
 test data a_bare_imported_nullary_effectful_call_in_a_default_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   one_refusal_located_fixture(default_imported_nullary_fixture, caller_resource_admission_refused_class, "probe.ra_import_nullary_default.with_default -> probe.ra_import_nullary.tick", 1)
+
+data body_shadow_default_source: String = "module probe.ra_body_shadow_default\nimport std.resources \{ Filesystem \}\nfn needs_fs() -> Int uses fs: Filesystem \{\n  0\n\}\nfn with_default(v: fn() -> Int = needs_fs) -> Int \{\n  let needs_fs = 1\n  needs_fs\n\}\nfn outer() -> Int \{\n  with_default()\n\}\n"
+
+test data a_body_binder_does_not_hide_an_effectful_default: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  one_refusal_located(body_shadow_default_source, caller_resource_admission_refused_class, "probe.ra_body_shadow_default.with_default -> probe.ra_body_shadow_default.needs_fs", 1)
