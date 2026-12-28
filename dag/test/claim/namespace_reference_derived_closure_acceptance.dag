@@ -21,6 +21,20 @@ data acceptance_std_types_path: String = "dag/std/types.dag"
 
 data acceptance_unrelated_path: String = "dag/test/fixture/reference_derived_graph/unrelated_same_spelled.dag"
 
+data acceptance_bare_subject_module: String = "test.fixture.reference_derived_graph.consumer_bare_head"
+
+data acceptance_binop_operand_subject_module: String = "test.fixture.reference_derived_graph.consumer_binop_operand"
+
+data acceptance_std_integer_module: String = "std.integer"
+data acceptance_std_types_module: String = "std.types"
+data acceptance_consumer_both_module: String = "test.fixture.reference_derived_graph.consumer_both"
+data acceptance_software_module: String = "extdeps.software"
+data acceptance_software_path: String = "dag/extdeps/software.dag"
+data acceptance_software_reference_targets: List<String> = [
+  "extdeps.external_authority",
+  "extdeps.uri"
+]
+
 fn acceptance_population_paths(subject_path: String) -> List<String> {
   [acceptance_provider_path, subject_path, acceptance_std_types_path]
 }
@@ -148,55 +162,92 @@ fn acceptance_admissions_with(
   )
 }
 
-fn bare_head_projection_clean(projection: List<std.types.FilePath>, provider: String) -> Bool {
-  !any(xs: projection, p => (p as String) == provider)
-}
-
-test fn acceptance_bare_head_clean() -> Bool {
-  match acceptance_fold(
-    population_paths: acceptance_population_paths(subject_path: acceptance_bare_subject_path),
-    importer_path: acceptance_bare_subject_path
+fn acceptance_reference_target_set(
+  subject_module: String,
+  subject_path: String
+) -> std.optional.Optional<List<String>> {
+  match v2.lens.module_graph.reference_derived_resolution_facts(
+    pool_roots: ["dag"],
+    importers: [v2.lens.module_graph.ModuleDeclarationFact { module: subject_module, path: subject_path }],
+    exclude_substrings: []
   ) {
-    v2.std.diagnostic.Accepted { value: fold, diagnostics: _ } =>
-      v2.lens.module_graph.reference_derived_edge_fold_is_total(fold: fold)
-        && bare_head_projection_clean(
-          projection: map(xs: fold.edges, e => e.target_module as std.types.FilePath),
-          provider: acceptance_provider_module
+    v2.std.diagnostic.Accepted { value: edges, diagnostics: _ } =>
+      std.optional.Present {
+        value: std.list.distinct_by_key(
+          xs: map(
+            xs: filter(
+              xs: edges,
+              predicate: fn(e) {
+                e.path == subject_path
+              }
+            ),
+            e => e.target_module
+          ),
+          key: s => s
         )
-    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+      }
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.Absent
   }
 }
 
-test fn bare_head_supplied_leak_is_caught() -> Bool {
-  !bare_head_projection_clean(
-    projection: [acceptance_provider_module as std.types.FilePath],
-    provider: acceptance_provider_module
+fn acceptance_import_list_set(module_name: String) -> List<String> {
+  std.list.distinct_by_key(
+    xs: v2.lens.module_graph.module_import_names(module_name: module_name),
+    key: s => s
   )
 }
 
-test fn bare_head_supplied_clean_twin() -> Bool {
-  bare_head_projection_clean(
-    projection: [acceptance_unrelated_module as std.types.FilePath],
-    provider: acceptance_provider_module
+test fn acceptance_production_module_dependencies_come_from_references() -> Bool {
+  match test.claim.namespace_reference_derived_closure_acceptance.acceptance_reference_target_set(
+    subject_module: test.claim.namespace_reference_derived_closure_acceptance.acceptance_software_module,
+    subject_path: test.claim.namespace_reference_derived_closure_acceptance.acceptance_software_path
+  ) {
+    std.optional.Present { value: targets } =>
+      test.claim.namespace_reference_derived_closure_acceptance.acceptance_same_string_set(
+        a: targets,
+        b: test.claim.namespace_reference_derived_closure_acceptance.acceptance_software_reference_targets
+      )
+    std.optional.Absent => false
+  }
+}
+
+test fn acceptance_bare_head_clean() -> Bool {
+  match test.claim.namespace_reference_derived_closure_acceptance.acceptance_reference_target_set(
+    subject_module: test.claim.namespace_reference_derived_closure_acceptance.acceptance_bare_subject_module,
+    subject_path: test.claim.namespace_reference_derived_closure_acceptance.acceptance_bare_subject_path
+  ) {
+    std.optional.Present { value: targets } =>
+      test.claim.namespace_reference_derived_closure_acceptance.acceptance_same_string_set(a: targets, b: [test.claim.namespace_reference_derived_closure_acceptance.acceptance_std_integer_module])
+    std.optional.Absent => false
+  }
+}
+
+test fn acceptance_e_targets_derive_from_mentions() -> Bool {
+  test.claim.namespace_reference_derived_closure_acceptance.acceptance_same_string_set(
+    a: test.claim.namespace_reference_derived_closure_acceptance.acceptance_import_list_set(module_name: test.claim.namespace_reference_derived_closure_acceptance.acceptance_consumer_both_module),
+    b: [
+      test.claim.namespace_reference_derived_closure_acceptance.acceptance_std_types_module,
+      test.claim.namespace_reference_derived_closure_acceptance.acceptance_provider_module
+    ]
   )
+    && match test.claim.namespace_reference_derived_closure_acceptance.acceptance_reference_target_set(
+        subject_module: test.claim.namespace_reference_derived_closure_acceptance.acceptance_consumer_both_module,
+        subject_path: test.claim.namespace_reference_derived_closure_acceptance.acceptance_subject_path
+      ) {
+        std.optional.Present { value: targets } =>
+          test.claim.namespace_reference_derived_closure_acceptance.acceptance_same_string_set(a: targets, b: [test.claim.namespace_reference_derived_closure_acceptance.acceptance_provider_module])
+        std.optional.Absent => false
+      }
 }
 
 test fn binop_operand_qualified_call_reaches_provider_through_the_fold() -> Bool {
-  match acceptance_fold(
-    population_paths: acceptance_population_paths(subject_path: acceptance_binop_operand_subject_path),
-    importer_path: acceptance_binop_operand_subject_path
+  match test.claim.namespace_reference_derived_closure_acceptance.acceptance_reference_target_set(
+    subject_module: test.claim.namespace_reference_derived_closure_acceptance.acceptance_binop_operand_subject_module,
+    subject_path: test.claim.namespace_reference_derived_closure_acceptance.acceptance_binop_operand_subject_path
   ) {
-    v2.std.diagnostic.Accepted { value: fold, diagnostics: _ } =>
-      v2.lens.module_graph.reference_derived_edge_fold_is_total(fold: fold)
-        && any(
-          xs: fold.edges,
-          predicate: fn(e) {
-            std.algebra.string_contains(s: e.path, pattern: "consumer_binop_operand.dag")
-              && e.target_module == acceptance_provider_module
-              && e.target_declared
-          }
-        )
-    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    std.optional.Present { value: targets } =>
+      test.claim.namespace_reference_derived_closure_acceptance.acceptance_same_string_set(a: targets, b: [test.claim.namespace_reference_derived_closure_acceptance.acceptance_provider_module])
+    std.optional.Absent => false
   }
 }
 
@@ -278,9 +329,9 @@ test fn production_establishes_e_and_f_and_pool_perturbation_is_caught() -> Bool
 }
 
 test fn acceptance_e_established_over_designed_values() -> Bool {
-  acceptance_is_established(
+  acceptance_sc_admission_shape(
     admission: acceptance_designed_repeated_admission(projection: acceptance_designed_projection_provider_once())
-  )
+  ) == "Established:RepeatedMentionsCollapseDependency"
 }
 
 test fn acceptance_e_duplicated_dependency_refuses() -> Bool {
@@ -290,9 +341,21 @@ test fn acceptance_e_duplicated_dependency_refuses() -> Bool {
 }
 
 test fn acceptance_f_established_over_designed_values() -> Bool {
-  acceptance_is_established(
+  acceptance_sc_admission_shape(
     admission: acceptance_unrelated_admission_from(projection: acceptance_designed_projection_provider_once())
-  )
+  ) == "Established:UnrelatedLoadedFileExcluded"
+}
+
+test fn acceptance_e_unrelated_only_wrong_file_refuses() -> Bool {
+  acceptance_sc_admission_shape(
+    admission: acceptance_designed_repeated_admission(projection: [acceptance_unrelated_module as std.types.FilePath])
+  ) == "Refused:RepeatedMentionsCollapseDependency:RepeatedMentionDuplicatedDependency"
+}
+
+test fn acceptance_f_unrelated_only_wrong_file_refuses() -> Bool {
+  acceptance_sc_admission_shape(
+    admission: acceptance_unrelated_admission_from(projection: [acceptance_unrelated_module as std.types.FilePath])
+  ) == "Refused:UnrelatedLoadedFileExcluded:UnrelatedLoadedFileDependencyLeaked"
 }
 
 test fn acceptance_f_unrelated_leak_is_caught() -> Bool {
