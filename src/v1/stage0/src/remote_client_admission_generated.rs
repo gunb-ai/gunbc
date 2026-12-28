@@ -55,14 +55,15 @@ pub enum RemoteClientAdmission {
     Admitted {
         charged: u64,
     },
+    WaitsBehindOlder {
+        older: u64,
+    },
     WaitsForBudget {
         need: u64,
         free: u64,
-        ahead: u64,
     },
     WaitsForHeadroom {
         need_kib: u64,
-        ahead_kib: u64,
         available_kib: u64,
         headroom_kib: u64,
     },
@@ -74,44 +75,164 @@ pub enum RemoteClientAdmission {
 pub struct RemoteClientAccountingOverflow {
     pub need: u64,
     pub charged: u64,
-    pub ahead: u64,
 }
 
 pub fn remote_client_admission(
     need: u64,
     budget: u64,
     charged: u64,
-    ahead: u64,
+    older: u64,
     available_kib: u64,
     installed_kib: u64,
 ) -> Result<RemoteClientAdmission, RemoteClientAccountingOverflow> {
-    let overflow = RemoteClientAccountingOverflow {
-        need,
-        charged,
-        ahead,
-    };
+    let overflow = RemoteClientAccountingOverflow { need, charged };
     let kib = |units: u64| {
         units
             .checked_mul(REMOTE_CLIENT_MEMORY_UNIT_KIB)
             .ok_or(overflow)
     };
     let free = budget.saturating_sub(charged);
-    let wanted = ahead.checked_add(need).ok_or(overflow)?;
-    let committed_kib = kib(charged.checked_add(wanted).ok_or(overflow)?)?;
+    let after = charged.checked_add(need).ok_or(overflow)?;
     let headroom_kib = remote_client_headroom_kib(installed_kib);
-    let floor_kib = committed_kib.checked_add(headroom_kib).ok_or(overflow)?;
-    Ok(if free < wanted {
-        RemoteClientAdmission::WaitsForBudget { need, free, ahead }
+    let floor_kib = kib(after)?.checked_add(headroom_kib).ok_or(overflow)?;
+    Ok(if older > 0 {
+        RemoteClientAdmission::WaitsBehindOlder { older }
+    } else if free < need {
+        RemoteClientAdmission::WaitsForBudget { need, free }
     } else if available_kib < floor_kib {
         RemoteClientAdmission::WaitsForHeadroom {
             need_kib: kib(need)?,
-            ahead_kib: kib(ahead)?,
             available_kib,
             headroom_kib,
         }
     } else {
-        RemoteClientAdmission::Admitted {
-            charged: charged.checked_add(need).ok_or(overflow)?,
-        }
+        RemoteClientAdmission::Admitted { charged: after }
     })
 }
+
+/// One row of the table the .dag rule and this decision are both run over: `expected` is the .dag
+/// rule's own answer, evaluated when this file is generated.
+pub struct RemoteClientAdmissionCase {
+    pub name: &'static str,
+    pub need: u64,
+    pub budget: u64,
+    pub charged: u64,
+    pub older: u64,
+    pub available_kib: u64,
+    pub installed_kib: u64,
+    pub expected: RemoteClientAdmission,
+}
+
+pub const REMOTE_CLIENT_ADMISSION_PARITY: &[RemoteClientAdmissionCase] = &[
+    RemoteClientAdmissionCase {
+        name: "a lone cheap client is admitted",
+        need: 6,
+        budget: 160,
+        charged: 0,
+        older: 0,
+        available_kib: 1099511627776,
+        installed_kib: 131166556,
+        expected: RemoteClientAdmission::Admitted { charged: 6 },
+    },
+    RemoteClientAdmissionCase {
+        name: "the last cheap client that fits the budget is admitted",
+        need: 6,
+        budget: 160,
+        charged: 154,
+        older: 0,
+        available_kib: 1099511627776,
+        installed_kib: 131166556,
+        expected: RemoteClientAdmission::Admitted { charged: 160 },
+    },
+    RemoteClientAdmissionCase {
+        name: "a full budget holds the next client",
+        need: 6,
+        budget: 160,
+        charged: 155,
+        older: 0,
+        available_kib: 1099511627776,
+        installed_kib: 131166556,
+        expected: RemoteClientAdmission::WaitsForBudget { need: 6, free: 5 },
+    },
+    RemoteClientAdmissionCase {
+        name: "a request over the whole budget waits",
+        need: 161,
+        budget: 160,
+        charged: 0,
+        older: 0,
+        available_kib: 1099511627776,
+        installed_kib: 131166556,
+        expected: RemoteClientAdmission::WaitsForBudget {
+            need: 161,
+            free: 160,
+        },
+    },
+    RemoteClientAdmissionCase {
+        name: "the headroom floor holds a client the budget admits",
+        need: 6,
+        budget: 160,
+        charged: 0,
+        older: 0,
+        available_kib: 41943040,
+        installed_kib: 131166556,
+        expected: RemoteClientAdmission::WaitsForHeadroom {
+            need_kib: 786432,
+            available_kib: 41943040,
+            headroom_kib: 41943040,
+        },
+    },
+    RemoteClientAdmissionCase {
+        name: "an older expensive client waits for headroom",
+        need: 12,
+        budget: 160,
+        charged: 0,
+        older: 0,
+        available_kib: 43384832,
+        installed_kib: 131166556,
+        expected: RemoteClientAdmission::WaitsForHeadroom {
+            need_kib: 1572864,
+            available_kib: 43384832,
+            headroom_kib: 41943040,
+        },
+    },
+    RemoteClientAdmissionCase {
+        name: "memory rises: a younger cheap client still waits behind the older one",
+        need: 6,
+        budget: 160,
+        charged: 0,
+        older: 1,
+        available_kib: 44302336,
+        installed_kib: 131166556,
+        expected: RemoteClientAdmission::WaitsBehindOlder { older: 1 },
+    },
+    RemoteClientAdmissionCase {
+        name: "memory rises: the older head is admitted",
+        need: 12,
+        budget: 160,
+        charged: 0,
+        older: 0,
+        available_kib: 44302336,
+        installed_kib: 131166556,
+        expected: RemoteClientAdmission::Admitted { charged: 12 },
+    },
+    RemoteClientAdmissionCase {
+        name: "a growing client is registered at its own older place: the younger waits behind it",
+        need: 12,
+        budget: 160,
+        charged: 0,
+        older: 1,
+        available_kib: 1099511627776,
+        installed_kib: 131166556,
+        expected: RemoteClientAdmission::WaitsBehindOlder { older: 1 },
+    },
+    RemoteClientAdmissionCase {
+        name: "the growing client at the head is admitted to its whole footprint",
+        need: 12,
+        budget: 160,
+        charged: 0,
+        older: 0,
+        available_kib: 1099511627776,
+        installed_kib: 131166556,
+        expected: RemoteClientAdmission::Admitted { charged: 12 },
+    },
+];

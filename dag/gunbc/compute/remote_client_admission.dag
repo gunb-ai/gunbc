@@ -95,18 +95,21 @@ fn remote_client_footprint_units(mode: gunbc.compute.remote_client_admission.Rem
 
 type RemoteClientAdmission
   = RemoteClientAdmitted { charged: std.nat.Nat }
-  | RemoteClientWaitsForBudget { need: std.nat.Nat, free: std.nat.Nat, ahead: std.nat.Nat }
-  | RemoteClientWaitsForHeadroom { need: std.measure.Kibibyte, ahead: std.measure.Kibibyte, available: std.measure.Kibibyte, headroom: std.measure.Kibibyte }
+  | RemoteClientWaitsBehindOlder { older: std.nat.Nat }
+  | RemoteClientWaitsForBudget { need: std.nat.Nat, free: std.nat.Nat }
+  | RemoteClientWaitsForHeadroom { need: std.measure.Kibibyte, available: std.measure.Kibibyte, headroom: std.measure.Kibibyte }
 
-fn remote_client_admission(need: std.nat.Nat, budget: std.nat.Nat, charged: std.nat.Nat, ahead: std.nat.Nat, available: std.measure.Kibibyte, installed: std.measure.Kibibyte) -> gunbc.compute.remote_client_admission.RemoteClientAdmission {
+fn remote_client_admission(need: std.nat.Nat, budget: std.nat.Nat, charged: std.nat.Nat, older: std.nat.Nat, available: std.measure.Kibibyte, installed: std.measure.Kibibyte) -> gunbc.compute.remote_client_admission.RemoteClientAdmission {
   let free = std.nat.nat_saturating_sub(a: budget, b: charged)
   let unit = std.measure.kibibyte_count(k: gunbc.compute.remote_client_admission.remote_client_memory_unit)
-  let committed = std.measure.kibibyte(count: (charged + ahead + need) * unit)
+  let committed = std.measure.kibibyte(count: (charged + need) * unit)
   let headroom = gunbc.compute.remote_client_admission.remote_client_memory_headroom(installed: installed)
-  if free < ahead + need {
-    gunbc.compute.remote_client_admission.RemoteClientWaitsForBudget { need: need, free: free, ahead: ahead }
+  if older > 0 {
+    gunbc.compute.remote_client_admission.RemoteClientWaitsBehindOlder { older: older }
+  } else if free < need {
+    gunbc.compute.remote_client_admission.RemoteClientWaitsForBudget { need: need, free: free }
   } else if std.measure.kibibyte_count(k: available) < std.measure.kibibyte_count(k: committed) + std.measure.kibibyte_count(k: headroom) {
-    gunbc.compute.remote_client_admission.RemoteClientWaitsForHeadroom { need: std.measure.kibibyte(count: need * unit), ahead: std.measure.kibibyte(count: ahead * unit), available: available, headroom: headroom }
+    gunbc.compute.remote_client_admission.RemoteClientWaitsForHeadroom { need: std.measure.kibibyte(count: need * unit), available: available, headroom: headroom }
   } else {
     gunbc.compute.remote_client_admission.RemoteClientAdmitted { charged: charged + need }
   }
