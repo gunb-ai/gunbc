@@ -55,7 +55,7 @@ Every mutating action runs under the deployment-execution lease (`gunbc.live_dep
 
 `switch` publishes the release. Its steps are one typed fold (`instance_move_switch_steps`):
 
-1. **Pause the triggers.** The trigger set is derived from the row's emitted install plan: every `.path` and `.timer` unit it installs or starts, less the move's own units (`instance_move_trigger_units`). The active ones are stopped and added to `<instance root>/.gunbc-move-paused-triggers`, which keeps any units an earlier attempt left paused.
+1. **Pause the triggers.** The trigger set is derived from the row's emitted install plan: every `.path` and `.timer` unit it installs or starts (`instance_move_trigger_units`). The release-bound units and the delivery service are services, so they are never in it. The active ones are stopped and added to `<instance root>/.gunbc-move-paused-triggers`, which keeps any units an earlier attempt left paused.
 2. **Classify workers.** With the triggers paused, every active worker is classified by `gunbc.live_deploy.instance_release_move` `instance_move_worker_safety`. A worker pinned to this instance's helper snapshot continues across the restart. Each of these defers the switch and is named in the message:
    - an unpinned worker;
    - an unattributable worker;

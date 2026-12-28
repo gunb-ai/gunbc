@@ -160,6 +160,11 @@ fn instance_move_leg_units(leg: gunbc.live_deploy.apply_legs.DeployApplyLeg) -> 
     gunbc.live_deploy.apply_legs.ApplyLegSystemctl { step: _, action: _, unit } => [unit as String]
     gunbc.live_deploy.apply_legs.ApplyLegDiagnosedSystemctl { step: _, action: _, unit } => [unit as String]
     gunbc.live_deploy.apply_legs.ApplyLegHostProvision { fact: _, leg: inner } => instance_move_leg_units(leg: inner)
+    gunbc.live_deploy.apply_legs.ApplyLegRetract { step: _, leg: retired } =>
+      match retired {
+        gunbc.live_deploy.retract_legs.RetractDisableIfLoaded { unit } => [unit as String]
+        _ => []
+      }
     _ => []
   }
 }

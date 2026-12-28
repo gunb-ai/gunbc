@@ -83,12 +83,20 @@ test fn the_lab_owes_no_approval_by_derivation() -> Bool {
 
 test fn a_prod_move_refuses_at_admission_naming_the_filing_frontier() -> Bool {
   let prod = admitted_at_root(row: gunbc.live_deploy.desired.srv1_production_desired_deployment())
-  let owed = gunbc.live_deploy.instance_release_move.instance_move_approval_for(row: prod, revision: next, digest: held, oidc_now: test.claim.live_deploy.apply_emission_projection.claim_oidc_now_for(spec: gunbc.live_deploy.desired.selected_deployment_spec(row: prod)))
+  let owed = gunbc.live_deploy.instance_release_move.instance_move_approval(row: prod, legs: gunbc.live_deploy.instance_release_move.instance_move_privileged_legs(row: prod, revision: next as std.types.CommitSha, triggers: []))
   let prod_refusal = refusal(a: gunbc.live_deploy.instance_release_move.instance_move_admit(
     row: prod, revision: next, digest: held, current: selected_prior(), disposition: gunbc.convergence_failure_disposition.LeaveRefused, approval: fn() { owed },
   ))
-  std.algebra.string_contains(s: prod_refusal, pattern: "derives a witness")
+  gunbc.auth.authorization_pattern_selection.witness_required(e: gunbc.live_deploy.instance_release_move.instance_move_privileged_effect(row: prod, legs: gunbc.live_deploy.instance_release_move.instance_move_privileged_legs(row: prod, revision: next as std.types.CommitSha, triggers: [])))
+    && std.algebra.string_contains(s: prod_refusal, pattern: "derives a witness")
     && std.algebra.string_contains(s: prod_refusal, pattern: gunbc.live_deploy.provisioned_host_fact.live_deploy_host_provisioning_route_frontier)
+}
+
+test fn an_underivable_trigger_set_owes_an_approval_and_never_admits() -> Bool {
+  match gunbc.live_deploy.instance_release_move.instance_move_approval_for(row: lab(), revision: next, digest: held, oidc_now: std.optional.Absent) {
+    gunbc.live_deploy.instance_release_move.MoveApprovalNotOwed { risk: _ } => false
+    gunbc.live_deploy.instance_release_move.MoveApprovalOwed { reason } => std.algebra.string_contains(s: reason, pattern: "observer clock unreadable")
+  }
 }
 
 fn failed_move(disposition: gunbc.convergence_failure_disposition.ConvergenceFailureDisposition, bootstrap: Bool) -> gunbc.live_deploy.instance_release_move.InstanceMove {
@@ -171,6 +179,7 @@ test fn the_move_pauses_every_emitted_path_and_timer_unit_and_never_its_own_rele
         && all(emitted, u => any(triggers, t => t == u))
         && all(triggers, t => gunbc.live_deploy.instance_release_move.instance_move_unit_can_start_work(unit: t))
         && any(triggers, t => t == (gunbc.live_deploy.spec.deployment_pair_delivery_timer_unit_name(names: row.names) as String))
+        && any(triggers, t => t == (gunbc.live_deploy.spec.deployment_publication_timer_unit_name(names: row.names) as String))
         && any(triggers, t => t == (gunbc.live_deploy.spec.deployment_belt_answer_path_unit_name(names: row.names) as String))
         && !any(triggers, t => any(excluded, e => e == t))
         && all(released, u => any(excluded, e => e == u))
