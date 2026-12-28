@@ -1577,13 +1577,6 @@ mod compiler_tests {
         result.expect("kernel_mint_reachable_without_std_optional_refuses_typed panicked");
     }
 
-    // AN UNSTAMPED BARE `Optional` FOLLOWS THE TYPECHECKER'S lookup_binding ORDER: own file, then
-    // the file's named import (followed through re-exports), then the kernel
-    // (v1.compiler.infer_env bare_occurrence_binding). The member references of a coproduct body reach
-    // the emitter from the type environment's copy with no Node.declaration, so the census route is
-    // the emitter's own decision. The case here is the kernel arm: with no import naming Optional,
-    // the payload is the kernel's. Importing a non-mint Optional is refused at the import; the claim
-    // row importing_a_non_mint_optional_refuses_at_the_import holds that.
     #[test]
     fn a_bare_optional_carries_the_declaration_it_resolves_to() {
         use crate::v1_compiler_compile::SourceFile;
