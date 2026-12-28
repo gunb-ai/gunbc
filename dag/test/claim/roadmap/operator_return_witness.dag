@@ -1,0 +1,69 @@
+module test.claim.roadmap.operator_return_witness
+
+
+fn moved(previous: gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope, action: String, body: String) -> gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope {
+  test.claim.roadmap.acceptance_before_starts_witness.after(previous: previous, kind: gunbc.roadmap.roadmap_event_log.PieceTransition { action: action as std.types.NonEmptyStr, payload: body as std.types.NonEmptyStr }, at: "2026-12-11T09:01:00Z")
+}
+
+fn referred_events() -> std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope> {
+  let start = test.claim.roadmap.acceptance_before_starts_witness.claimed()
+  let done = moved(previous: start, action: "piece_finished", body: "\{\"sequence\":4,\"last_merge\":70\}")
+  let judging = moved(previous: done, action: "piece_judging", body: "\{\"token\":\"t\"\}")
+  [moved(previous: judging, action: "piece_cannot_tell", body: "\{\"missing\":[\"no result\"]\}"), judging, done, start]
+}
+
+fn after_referral(action: String, body: String) -> gunbc.roadmap.piece_history.History {
+  let events = referred_events()
+  match events.first() {
+    Absent => gunbc.roadmap.piece_history.empty(state: "unreadable")
+    Present { value: last } => gunbc.roadmap.piece_history.history(events: concat([moved(previous: last, action: action, body: body)], events))
+  }
+}
+
+fn returned(again: Bool, note: String, by: gunbc.principal_projection.PrincipalRef) -> gunbc.roadmap.roadmap_event_log.RoadmapEvent {
+  gunbc.roadmap.roadmap_event_log.RoadmapEvent { identity: test.claim.roadmap.acceptance_before_starts_witness.identity(), author: gunbc.roadmap.roadmap_event_log.EventPrincipalAuthenticated { ref: by }, parent: none,
+    recorded_at: "2026-12-28T09:00:00Z", kind: gunbc.roadmap.operator_attestation.return_kind(again: again, note: note) }
+}
+
+fn ruling(mode: gunbc.roadmap.piece_switch.Mode, events: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>, event: gunbc.roadmap.roadmap_event_log.RoadmapEvent) -> String {
+  match gunbc.roadmap.operator_attestation.decision(mode: mode, events: events, event: event) {
+    gunbc.roadmap.operator_attestation.OperatorAdmitted => "admitted"
+    gunbc.roadmap.operator_attestation.OperatorRefused { reason: _ } => "refused"
+    gunbc.roadmap.operator_attestation.NotOperatorDecision => "not the operator's"
+  }
+}
+
+test fn a_second_check_judges_the_same_merge_again() -> Bool {
+  let h = after_referral(action: "piece_recheck", body: "\{\"missing\":[]\}")
+  h.state == "started" && h.after_merge == 0 && h.verdict == "" && count(h.missing) == 0
+}
+
+test fn a_piece_sent_back_waits_for_a_new_merge_and_carries_the_reason() -> Bool {
+  let h = after_referral(action: "piece_rejected", body: "\{\"missing\":[\"the button does nothing\"]\}")
+  h.state == "started" && h.after_merge == 70 && h.verdict == "reject" && h.missing == ["the button does nothing"]
+}
+
+test fn a_restart_after_a_referral_waits_for_a_new_merge() -> Bool {
+  let h = after_referral(action: "piece_started", body: "\{\"main\":\"m\"\}")
+  h.state == "started" && h.after_merge == 70
+}
+
+test fn the_operator_returns_only_a_referred_piece_and_says_why() -> Bool {
+  let on = gunbc.roadmap.piece_switch.AcceptorDecidesVerdicts
+  let me = test.claim.roadmap.roadmap_attested_acceptance_witness.operator_ref()
+  [ruling(mode: on, events: referred_events(), event: returned(again: true, note: "", by: me)),
+    ruling(mode: on, events: referred_events(), event: returned(again: false, note: "the button does nothing", by: me)),
+    ruling(mode: on, events: referred_events(), event: returned(again: false, note: " ", by: me)),
+    ruling(mode: on, events: referred_events().skip(n: 1), event: returned(again: true, note: "", by: me)),
+    ruling(mode: gunbc.roadmap.piece_switch.WorkspaceDecides, events: referred_events(), event: returned(again: true, note: "", by: me)),
+    ruling(mode: on, events: referred_events(), event: returned(again: true, note: "", by: test.claim.roadmap.roadmap_attested_acceptance_witness.someone_else()))]
+    == ["admitted", "admitted", "refused", "refused", "refused", "not the operator's"]
+}
+
+test fn a_return_reads_back_from_the_log() -> Bool {
+  let env = gunbc.roadmap.roadmap_event_log.roadmap_event_envelope(e: returned(again: true, note: "", by: test.claim.roadmap.roadmap_attested_acceptance_witness.operator_ref()))
+  match gunbc.roadmap.roadmap_event_log.roadmap_event_decode(text: gunbc.roadmap.roadmap_event_log.roadmap_event_wire_text(env: env)) {
+    gunbc.roadmap.roadmap_event_log.RoadmapEventDecoded { envelope } => gunbc.roadmap.operator_attestation.returns_a_piece(event: envelope.event)
+    gunbc.roadmap.roadmap_event_log.RoadmapEventUndecodable { reason: _ } => false
+  }
+}
