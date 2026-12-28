@@ -835,6 +835,16 @@ fn network_install_ci_boot_nic_missing(host: product.host_identity.HostIdentity)
           input: "observed boot NIC for the install client" as std.types.NonEmptyStr,
           cause: concat("machine ", concat(named as String, concat(": ", concat(gunbc.host.network_install.boot_nic_verdict_request_reason(verdict: verdict), "; cable a board port to the boot network and record a board carrier reading with that port carrying.")))),
         } ]
+    gunbc.host.network_install.BootNicCarrierTimeMalformed { host: named, raw: _ } =>
+      [ NetworkInstallCiMissing {
+          input: "observed boot NIC for the install client" as std.types.NonEmptyStr,
+          cause: concat("machine ", concat(named as String, concat(": ", concat(gunbc.host.network_install.boot_nic_verdict_request_reason(verdict: verdict), "; record the board carrier reading time in canonical UTC form.")))),
+        } ]
+    gunbc.host.network_install.BootNicCarrierRowsDisagree { host: named } =>
+      [ NetworkInstallCiMissing {
+          input: "observed boot NIC for the install client" as std.types.NonEmptyStr,
+          cause: concat("machine ", concat(named as String, concat(": ", concat(gunbc.host.network_install.boot_nic_verdict_request_reason(verdict: verdict), "; delete the superseded board carrier rows so the newest instant is a single reading.")))),
+        } ]
   }
 }
 
