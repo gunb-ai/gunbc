@@ -90,3 +90,20 @@ test fn an_attestation_reads_back_as_attested_and_never_as_tested() -> Bool {
     }
   }
 }
+
+fn close_refused(mode: gunbc.roadmap.piece_switch.Mode, notes: Bool, by_note: Bool) -> Bool {
+  match gunbc.roadmap.piece_switch.close_refusal(mode: mode, notes: notes, by_note: by_note) { Present { value: _ } => true Absent => false }
+}
+
+test fn a_note_is_refused_until_notes_are_turned_on() -> Bool {
+  let modes = [gunbc.roadmap.piece_switch.WorkspaceDecides, gunbc.roadmap.piece_switch.AcceptorDecidesVerdicts]
+  map(modes, m => close_refused(mode: m, notes: false, by_note: true)) == [true, true]
+    && map(modes, m => close_refused(mode: m, notes: true, by_note: true)) == [false, false]
+    && map(modes, m => close_refused(mode: m, notes: false, by_note: false)) == [false, true]
+}
+
+test fn the_note_form_is_shown_only_when_notes_are_on() -> Bool {
+  let context = gunbc.roadmap.roadmap_issue_command.IssueFormContext { csrf: "c", operation: "op" }
+  count(gunbc.roadmap.roadmap_page.issue_attest_forms(admitted: false, node_id: "n", command_context: context)) == 0
+    && count(gunbc.roadmap.roadmap_page.issue_attest_forms(admitted: true, node_id: "n", command_context: context)) == 1
+}
