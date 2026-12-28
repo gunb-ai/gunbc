@@ -228,9 +228,9 @@ service shell.Find {
     readonly
     transport shell {
       argv: [
-        "sh", "-c",
-        "export LC_ALL=C; d=$(mktemp -d) || exit 1; find \"$1\" \\( -type f -o -type l \\) -printf '%y\\t%m\\t%P\\t//%s\\t%l\\0' > \"$d/f\"; rc=$?; if [ $rc -eq 0 ]; then sort -z < \"$d/f\"; rc=$?; fi; rm -rf \"$d\"; exit $rc",
-        "sh", "{root}",
+        "bash", "-c",
+        "set -o pipefail; export LC_ALL=C; case \"$1\" in \"\") exit 64;; /*) r=\"$1\";; *) r=\"./$1\";; esac; find \"$r\" \\( -type f -o -type l \\) -printf '%y\\t%m\\t%P\\t//%s\\t%l\\0' | sort -z | { iconv -f UTF-8 -t UTF-16LE | iconv -f UTF-16LE -t UTF-8 || exit 65; }",
+        "bash", "{root}",
       ]
     }
     exit {

@@ -121,3 +121,97 @@ test fn pack_refuses_a_placeholder_name_holding_a_line_feed() -> Bool {
     }
   })
 }
+
+
+fn receipt_words() -> String {
+  match extdeps.filesystem.filesystem_io.Filesystem.Read(path: gunbc.fabric.workspace_source.workspace_source_receipt_path as String) {
+    r => if r.success { r.content } else { "receipt-unreadable" }
+  }
+}
+
+fn tally_with(members: std.types.List<std.types.NonEmptyStr>, placeholders: std.types.List<gunbc.fabric.workspace_source.WorkspaceTranscriptPlaceholder>, link_targets: std.types.List<std.types.NonEmptyStr>) -> gunbc.fabric.workspace_source.WorkspaceSourceTally {
+  gunbc.fabric.workspace_source.WorkspaceSourceTally {
+    members: members,
+    files: 1,
+    symlinks: 0,
+    excluded: 0,
+    excluded_credentials: 0,
+    excluded_credential_members: [],
+    excluded_credential_bytes: std.measure.byte_size(count: 0),
+    excluded_transcripts: 0,
+    excluded_transcript_bytes: std.measure.byte_size(count: 0),
+    transcript_placeholders: placeholders,
+    build_output: 0,
+    link_targets: link_targets,
+  }
+}
+
+test fn a_placeholder_with_a_tab_in_its_name_packs_and_reads_back() -> Bool {
+  test.claim.workspace_source_pack_archive_real_execution.with_temp_dir(scenario: dir => {
+    let real = join([dir, "/real"], "")
+    let made = extdeps.shell.shell.Mkdir.Parents(path: real as std.types.FilePath).success
+    let readme = extdeps.filesystem.filesystem_io.Filesystem.WriteCreateNew(path: join([real, "/README.md"], ""), content: "readme\n").success
+    if made == false || readme == false {
+      false
+    } else {
+      let plan = [gunbc.fabric.workspace_source.WorkspaceTranscriptPlaceholder { member: test.claim.workspace_source_pack_archive_real_execution.relative_to_root(path: join([real, "/tr\tanscript.jsonl"], "")) as std.types.NonEmptyStr, size: std.measure.byte_size(count: 64) }]
+      test.claim.workspace_source_pack_archive_real_execution.pack(dir: dir, plan: plan, swap_in_real_content: false) == "clean 2"
+    }
+  })
+}
+
+test fn a_name_with_a_line_feed_refuses_before_any_staging() -> Bool {
+  test.claim.workspace_source_pack_archive_real_execution.with_temp_dir(scenario: dir => {
+    let real = join([dir, "/real"], "")
+    let made = extdeps.shell.shell.Mkdir.Parents(path: real as std.types.FilePath).success
+      && extdeps.shell.shell.Mkdir.Parents(path: join([dir, "/target"], "") as std.types.FilePath).success
+    let readme = extdeps.filesystem.filesystem_io.Filesystem.WriteCreateNew(path: join([real, "/README.md"], ""), content: "readme\n").success
+    if made == false || readme == false {
+      false
+    } else {
+      let tally = test.claim.workspace_source_pack_archive_real_execution.tally_with(
+        members: [test.claim.workspace_source_pack_archive_real_execution.relative_to_root(path: join([real, "/README.md"], "")) as std.types.NonEmptyStr],
+        placeholders: [gunbc.fabric.workspace_source.WorkspaceTranscriptPlaceholder { member: test.claim.workspace_source_pack_archive_real_execution.relative_to_root(path: join([real, "/tr\nanscript.jsonl"], "")) as std.types.NonEmptyStr, size: std.measure.byte_size(count: 64) }],
+        link_targets: [] as std.types.List<std.types.NonEmptyStr>,
+      )
+      let outcome = gunbc.fabric.workspace_source.workspace_source_pack_readable(head: "round3 name ", tallies: [tally])
+      let refused = match outcome {
+        std.process.ExitSuccess => false
+        std.process.ExitFailure { code: _, reason: _ } => true
+      }
+      let receipt = test.claim.workspace_source_pack_archive_real_execution.receipt_words()
+      refused
+        && std.algebra.string_contains(s: receipt, pattern: "verdict=refused-member-name-holds-line-feed list=placeholders position=1")
+        && std.algebra.string_contains(s: receipt, pattern: "refused-placeholder-unstaged") == false
+        && std.algebra.string_contains(s: receipt, pattern: "tr\nanscript") == false
+    }
+  })
+}
+
+test fn a_link_target_with_a_line_feed_refuses_before_any_staging() -> Bool {
+  test.claim.workspace_source_pack_archive_real_execution.with_temp_dir(scenario: dir => {
+    let real = join([dir, "/real"], "")
+    let made = extdeps.shell.shell.Mkdir.Parents(path: real as std.types.FilePath).success
+      && extdeps.shell.shell.Mkdir.Parents(path: join([dir, "/target"], "") as std.types.FilePath).success
+    let readme = extdeps.filesystem.filesystem_io.Filesystem.WriteCreateNew(path: join([real, "/README.md"], ""), content: "readme\n").success
+    if made == false || readme == false {
+      false
+    } else {
+      let tally = test.claim.workspace_source_pack_archive_real_execution.tally_with(
+        members: [test.claim.workspace_source_pack_archive_real_execution.relative_to_root(path: join([real, "/README.md"], "")) as std.types.NonEmptyStr],
+        placeholders: [] as std.types.List<gunbc.fabric.workspace_source.WorkspaceTranscriptPlaceholder>,
+        link_targets: ["x\ny" as std.types.NonEmptyStr],
+      )
+      let outcome = gunbc.fabric.workspace_source.workspace_source_pack_readable(head: "round3 target ", tallies: [tally])
+      let refused = match outcome {
+        std.process.ExitSuccess => false
+        std.process.ExitFailure { code: _, reason: _ } => true
+      }
+      let receipt = test.claim.workspace_source_pack_archive_real_execution.receipt_words()
+      refused
+        && std.algebra.string_contains(s: receipt, pattern: "verdict=refused-link-target-holds-line-feed position=1")
+        && std.algebra.string_contains(s: receipt, pattern: "refused-placeholder-unstaged") == false
+        && std.algebra.string_contains(s: receipt, pattern: "x\ny") == false
+    }
+  })
+}

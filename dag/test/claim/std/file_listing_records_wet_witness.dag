@@ -126,3 +126,73 @@ test fn a_symlink_record_with_a_target_still_decodes() -> Bool {
     _ => false
   }
 }
+
+fn run_bash(script: String, arg: String) -> Bool {
+  match extdeps.posix.sh_invocation.posix_sh_exec_with_operand_command(command: ["bash", "-c", script, "bash"], operand: [extdeps.posix.sh_invocation.PosixShOperandText { text: arg }]) {
+    extdeps.posix.sh_invocation.PosixShExecWithOperandReady { command } =>
+      gunbc.command_runner.run_shell_commands(commands: [command], transport: extdeps.exec.command.LocalExec) == std.process.ExitSuccess
+    extdeps.posix.sh_invocation.PosixShExecWithOperandRefused { reason: _ } => false
+  }
+}
+
+test fn a_listing_refuses_a_later_malformed_record_with_its_own_number() -> Bool {
+  match extdeps.shell.file_listing_records(output: "f\t644\tok.txt\t//3\t\0oops\0") {
+    extdeps.shell.FileListingMalformed { record_number: n, fault: _ } => n == 2
+    extdeps.shell.FileListingRecords { records: _ } => false
+  }
+}
+
+test fn a_relative_root_beginning_with_a_dash_lists_its_own_tree() -> Bool {
+  let folder = "-Lqc-rel-listing"
+  let made = extdeps.shell.shell.Mkdir.NewOwnerOnly(path: folder as std.types.FilePath).success
+    && extdeps.filesystem.filesystem_io.Filesystem.WriteCreateNew(path: join([folder, "/one"], ""), content: "hello").success
+  let found = extdeps.shell.shell.Find.FilesAndSymlinksWithMode(root: folder as std.types.FilePath)
+  let listed = made && found.success
+    && match extdeps.shell.file_listing_records(output: found.stdout) {
+      extdeps.shell.FileListingMalformed { record_number: _, fault: _ } => false
+      extdeps.shell.FileListingRecords { records: records } => records.map(r => r.path as String) == ["one"]
+    }
+  let removed = extdeps.shell.shell.Remove.RecursiveForce(path: folder as std.types.FilePath).success
+  listed && removed
+}
+
+test fn two_names_differing_only_in_an_invalid_byte_refuse_the_listing() -> Bool {
+  match test.claim.std.file_listing_records_wet_witness.wet_folder(prefix: "list-inv") {
+    std.optional.Absent => false
+    std.optional.Present { value: dir } => {
+      let planted = test.claim.std.file_listing_records_wet_witness.run_bash(script: "printf x > \"$1/inv$(printf \"\\377\")a\"; printf x > \"$1/inv$(printf \"\\376\")a\"", arg: dir)
+      let found = extdeps.shell.shell.Find.FilesAndSymlinksWithMode(root: dir as std.types.FilePath)
+      let removed = extdeps.shell.shell.Remove.RecursiveForce(path: dir as std.types.FilePath).success
+      planted && found.success == false && removed
+    }
+  }
+}
+
+test fn a_name_above_the_private_use_area_refuses_the_listing() -> Bool {
+  match test.claim.std.file_listing_records_wet_witness.wet_folder(prefix: "list-f4") {
+    std.optional.Absent => false
+    std.optional.Present { value: dir } => {
+      let planted = test.claim.std.file_listing_records_wet_witness.run_bash(script: "printf x > \"$1/wide$(printf \"\\364\\220\\200\\200\")x\"", arg: dir)
+      let found = extdeps.shell.shell.Find.FilesAndSymlinksWithMode(root: dir as std.types.FilePath)
+      let removed = extdeps.shell.shell.Remove.RecursiveForce(path: dir as std.types.FilePath).success
+      planted && found.success == false && removed
+    }
+  }
+}
+
+test fn the_listing_holds_no_file_of_its_own_with_tmpdir_inside_the_tree() -> Bool {
+  let tree = "qc-listing-tmpdir-tree"
+  let cleaned = extdeps.shell.shell.Remove.RecursiveForce(path: tree as std.types.FilePath).success
+  let made = cleaned
+    && extdeps.shell.shell.Mkdir.NewOwnerOnly(path: tree as std.types.FilePath).success
+    && extdeps.filesystem.filesystem_io.Filesystem.WriteCreateNew(path: join([tree, "/one"], ""), content: "hello").success
+    && extdeps.filesystem.filesystem_io.Filesystem.WriteCreateNew(path: join([tree, "/two"], ""), content: "hello").success
+  let found = extdeps.shell.shell.Find.FilesAndSymlinksWithMode(root: tree as std.types.FilePath)
+  let listed = made && found.success
+    && match extdeps.shell.file_listing_records(output: found.stdout) {
+      extdeps.shell.FileListingMalformed { record_number: _, fault: _ } => false
+      extdeps.shell.FileListingRecords { records: records } => records.map(r => r.path as String) == ["one", "two"]
+    }
+  let removed = extdeps.shell.shell.Remove.RecursiveForce(path: tree as std.types.FilePath).success
+  listed && removed
+}
