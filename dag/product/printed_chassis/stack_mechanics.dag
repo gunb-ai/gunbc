@@ -5,6 +5,7 @@ data standard_gravity: std.measure.MicrometrePerSecondSquared = std.measure.micr
 
 data pi_ten_thousandths: std.nat.Nat = 31416
 data no_mass: std.nat.Nat = 0
+data no_height: std.nat.Nat = 0
 
 type MassBasis
   = VendorStated
@@ -116,7 +117,7 @@ type StackAdmission
   | StackRefusedUnweighed { unweighed: std.types.List<String> }
 
 fn mass_above_level(unit: std.measure.Gram, station: product.printed_chassis.power_cassette.PowerCassette, node_count: std.nat.Nat, level: std.nat.Nat) -> std.measure.Gram {
-  let nodes_above = nodes_above(node_count: node_count, node_index_from_bottom: level)
+  let nodes_above = product.printed_chassis.power_cassette.nodes_above(node_count: node_count, node_index_from_bottom: level)
   let station_above = match station.placement { product.printed_chassis.power_cassette.TopOfColumn => std.measure.gram_count(g: station.mass) product.printed_chassis.power_cassette.BottomOfColumn => no_mass product.printed_chassis.power_cassette.BesideColumn => no_mass }
   std.measure.gram(count: nodes_above * std.measure.gram_count(g: unit) + station_above)
 }
@@ -130,13 +131,17 @@ fn pillar_critical_load(sheet: extdeps.printing.fdm.FilamentTechnicalDataSheetRo
 }
 
 fn centre_of_mass_height_mm(unit: std.measure.Gram, station: product.printed_chassis.power_cassette.PowerCassette, node_count: std.nat.Nat) -> std.measure.Millimeter {
-  let p = product.printed_chassis.stack_geometry.stack_pitch() / 1000
-  let offset = match station.placement {product.printed_chassis.power_cassette.BottomOfColumn=>p product.printed_chassis.power_cassette.TopOfColumn=>0 product.printed_chassis.power_cassette.BesideColumn=>0}
-  let node_moment = node_count * std.measure.gram_count(g: unit) * (node_count * p + 2 * offset) / 2
-  let station_height = match station.placement { product.printed_chassis.power_cassette.TopOfColumn => node_count * p + p / 2 product.printed_chassis.power_cassette.BottomOfColumn => p / 2 product.printed_chassis.power_cassette.BesideColumn => p / 2 }
-  let station_term = match station.placement { product.printed_chassis.power_cassette.TopOfColumn => std.measure.gram_count(g: station.mass) * station_height product.printed_chassis.power_cassette.BottomOfColumn => std.measure.gram_count(g: station.mass) * station_height product.printed_chassis.power_cassette.BesideColumn => no_mass }
-  let total = match station.placement { product.printed_chassis.power_cassette.TopOfColumn => node_count * std.measure.gram_count(g: unit) + std.measure.gram_count(g: station.mass) product.printed_chassis.power_cassette.BottomOfColumn => node_count * std.measure.gram_count(g: unit) + std.measure.gram_count(g: station.mass) product.printed_chassis.power_cassette.BesideColumn => node_count * std.measure.gram_count(g: unit) }
-  if total == 0 { std.measure.millimeter(count: 0) } else { std.measure.millimeter(count: (node_moment + station_term) / total) }
+  match product.printed_chassis.stack_geometry.stack_pitch_mm() {
+    std.optional.Absent => std.measure.millimeter(count: no_height)
+    std.optional.Present { value: p } => {
+      let offset = match station.placement {product.printed_chassis.power_cassette.BottomOfColumn=>p product.printed_chassis.power_cassette.TopOfColumn=>0 product.printed_chassis.power_cassette.BesideColumn=>0}
+      let node_moment = node_count * std.measure.gram_count(g: unit) * (node_count * p + 2 * offset) / 2
+      let station_height = match station.placement { product.printed_chassis.power_cassette.TopOfColumn => node_count * p + p / 2 product.printed_chassis.power_cassette.BottomOfColumn => p / 2 product.printed_chassis.power_cassette.BesideColumn => p / 2 }
+      let station_term = match station.placement { product.printed_chassis.power_cassette.TopOfColumn => std.measure.gram_count(g: station.mass) * station_height product.printed_chassis.power_cassette.BottomOfColumn => std.measure.gram_count(g: station.mass) * station_height product.printed_chassis.power_cassette.BesideColumn => no_mass }
+      let total = match station.placement { product.printed_chassis.power_cassette.TopOfColumn => node_count * std.measure.gram_count(g: unit) + std.measure.gram_count(g: station.mass) product.printed_chassis.power_cassette.BottomOfColumn => node_count * std.measure.gram_count(g: unit) + std.measure.gram_count(g: station.mass) product.printed_chassis.power_cassette.BesideColumn => node_count * std.measure.gram_count(g: unit) }
+      if total == 0 { std.measure.millimeter(count: no_height) } else { std.measure.millimeter(count: (node_moment + station_term) / total) }
+    }
+  }
 }
 
 fn column_mass(unit: std.measure.Gram, station: product.printed_chassis.power_cassette.PowerCassette, node_count: std.nat.Nat) -> std.measure.Gram {
@@ -146,9 +151,14 @@ fn column_mass(unit: std.measure.Gram, station: product.printed_chassis.power_ca
 
 fn tip_force(unit: std.measure.Gram, station: product.printed_chassis.power_cassette.PowerCassette, node_count: std.nat.Nat) -> std.measure.Newton {
   let station_levels = match station.placement {product.printed_chassis.power_cassette.BesideColumn=>0 product.printed_chassis.power_cassette.TopOfColumn=>1 product.printed_chassis.power_cassette.BottomOfColumn=>1}
-  let h = (node_count + station_levels) * (product.printed_chassis.stack_geometry.stack_pitch()/1000)
-  let half_base = product.printed_chassis.stack_geometry.footprint_half_width() / 1000
-  if h == 0 { std.measure.newton(count: no_mass) } else { std.measure.newton(count: std.measure.millinewton_count(f: weight_mn(m: column_mass(unit: unit, station: station, node_count: node_count))) * half_base / h / 1000) }
+  match product.printed_chassis.stack_geometry.stack_pitch_mm() {
+    std.optional.Absent => std.measure.newton(count: no_mass)
+    std.optional.Present { value: pitch } => {
+      let h = (node_count + station_levels) * pitch
+      let half_base = product.printed_chassis.stack_geometry.footprint_half_width() / 1000
+      if h == 0 { std.measure.newton(count: no_mass) } else { std.measure.newton(count: std.measure.millinewton_count(f: weight_mn(m: column_mass(unit: unit, station: station, node_count: node_count))) * half_base / h / 1000) }
+    }
+  }
 }
 
 fn tip_acceleration(unit: std.measure.Gram, station: product.printed_chassis.power_cassette.PowerCassette, node_count: std.nat.Nat) -> std.measure.MicrometrePerSecondSquared {
