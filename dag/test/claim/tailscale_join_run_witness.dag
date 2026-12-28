@@ -41,9 +41,8 @@ fn wire_of(resolution: gunbc.fleet.fleet_known_hosts_anchor.SshTargetResolution)
   }
 }
 
-fn target_is(target: gunbc.fleet.fleet_known_hosts_anchor.SshTarget, host: product.host_identity.HostIdentity) -> Bool {
-  (gunbc.fleet.fleet_known_hosts_anchor.ssh_target_wire(target: target) as String)
-    == wire_of(resolution: gunbc.runner.runner_host_file_converge.administrator_ssh_target(host: host))
+fn administrator_wire(host: product.host_identity.HostIdentity) -> String {
+  wire_of(resolution: gunbc.runner.runner_host_file_converge.administrator_ssh_target(host: host))
 }
 
 fn printed(exit_code: Int, text: String) -> gunbc.typed_argv_exec.TypedArgvExecOutcome {
@@ -97,12 +96,16 @@ fn elevated_answer(argv: std.types.List<String>, lock_exit: Int) -> gunbc.fleet.
 }
 
 fn legs_of(fleet: FakeFleet) -> gunbc.tailscale_join_converge.TailscaleJoinLegs {
-  let is_subject = subject => subject.host == fleet.subject && target_is(target: subject.target, host: fleet.subject)
+  let subject_wire = administrator_wire(host: fleet.subject)
+  let observer_wire = administrator_wire(host: fleet.observer)
+  let wire = target => gunbc.fleet.fleet_known_hosts_anchor.ssh_target_wire(target: target) as String
+  let is_subject = subject => subject.host == fleet.subject && wire(subject.target) == subject_wire
   gunbc.tailscale_join_converge.TailscaleJoinLegs {
     read: fn(target, argv) {
-      if target_is(target: target, host: fleet.subject) {
+      let addressed = wire(target)
+      if addressed == subject_wire {
         subject_answer(argv: argv, status: fleet.subject_status)
-      } else if target_is(target: target, host: fleet.observer) {
+      } else if addressed == observer_wire {
         observer_answer(argv: argv, status: fleet.observer_status)
       } else {
         gunbc.typed_argv_exec.TypedArgvExecRefused { reason: marked_as_misaddressed }
@@ -126,6 +129,7 @@ fn legs_of(fleet: FakeFleet) -> gunbc.tailscale_join_converge.TailscaleJoinLegs 
         Present { value: gunbc.tailscale_join_converge.PlacementRefused { cause: marked_as_misaddressed } }
       }
     },
+    pinned_key: fn(target) { if wire(target) == subject_wire { Present { value: "SHA256:dan" } } else { Absent } },
   }
 }
 
@@ -151,7 +155,7 @@ test fn a_joined_dan_is_read_back_on_dan_and_from_srv1() -> Bool {
   let receipt = gunbc.tailscale_join_converge.tailscale_join_run_receipt(run: run)
   gunbc.tailscale_join_converge.tailscale_join_run_settled(run: run)
     && std.algebra.string_contains(s: receipt, pattern: "tailscale_join host=host-6ce85c outcome=noop ")
-    && std.algebra.string_contains(s: receipt, pattern: " observer=host-dc8318 path=relayed")
+    && std.algebra.string_contains(s: receipt, pattern: " ssh_host_key=SHA256:dan observer=host-dc8318 path=relayed")
     && std.algebra.string_contains(s: receipt, pattern: "key_copy=gone")
 }
 

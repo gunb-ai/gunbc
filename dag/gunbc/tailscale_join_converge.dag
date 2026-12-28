@@ -13,6 +13,7 @@ type TailscaleJoinLegs {
   fetch_key: fn() -> TailscaleJoinKeyFetch
   install: fn(gunbc.fleet.host_credential_custody_converge.CustodyHost) -> String?
   place_key: fn(gunbc.fleet.host_credential_custody_converge.CustodyHost, String, extdeps.cloud.gcp.secret_manager.SmResolvedVersionIdentity) -> TailscaleJoinPlacement?
+  pinned_key: fn(gunbc.fleet.fleet_known_hosts_anchor.SshTarget) -> String?
 }
 
 fn tailscale_join_legs_over_ssh(context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext) -> TailscaleJoinLegs {
@@ -27,6 +28,9 @@ fn tailscale_join_legs_over_ssh(context: gunbc.fleet.fleet_known_hosts_anchor.Fl
     install: fn(subject) { tailscale_join_install_leg(subject: subject, context: context) },
     place_key: fn(subject, material, resolved_version) {
       tailscale_join_place_key(subject: subject, context: context, material: material, resolved_version: resolved_version)
+    },
+    pinned_key: fn(target) {
+      tailscale_join_checked_key_fingerprint(checked: gunbc.fleet.fleet_known_hosts_anchor.known_host_rows_checked_for(target: target))
     },
   }
 }
@@ -549,8 +553,8 @@ fn tailscale_join_read_nodes(
   }
 }
 
-fn tailscale_join_node_has_name_key(node: extdeps.tailscale.status_node.TailscaleStatusNode, name_key: String) -> Bool {
-  gunbc.tailscale_tailnet_converge.tailnet_dns_name_key(name: node.dns_name as String) == name_key
+fn tailscale_join_node_is_named(node: extdeps.tailscale.status_node.TailscaleStatusNode, name: std.types.NonEmptyStr) -> Bool {
+  gunbc.tailscale_tailnet_converge.tailnet_dns_names_equal(a: node.dns_name as String, b: name as String)
 }
 
 type TailscaleJoinObserverView
@@ -639,8 +643,7 @@ fn tailscale_join_agreement_of(
   required_tags: std.types.List<String>,
   seen: TailscaleJoinObserverView,
 ) -> TailscaleJoinAgreement {
-  let name_key = gunbc.tailscale_tailnet_converge.tailnet_dns_name_key(name: expected as String)
-  if !tailscale_join_node_has_name_key(node: node, name_key: name_key) {
+  if !tailscale_join_node_is_named(node: node, name: expected) {
     DeviceDisagreed {
       cause: concat("the machine's own device is not named ", concat(expected as String, "; Tailscale adds a number when another device already holds the name")),
     }
@@ -693,13 +696,11 @@ fn tailscale_join_listing_of(nodes: extdeps.tailscale.status_node.TailscaleStatu
     extdeps.tailscale.status_node.StatusNodesUnreadable { cause: cause } => ListingUnread { cause: cause }
     extdeps.tailscale.status_node.StatusBackendNotRunning { state: state } =>
       ListingUnread { cause: concat("Tailscale is not Running but ", extdeps.tailscale.status_node.tailscale_backend_state_name(state: state)) }
-    extdeps.tailscale.status_node.StatusNodesRead { own: own, peers: peers, unread_peers: unread } => {
-      let name_key = gunbc.tailscale_tailnet_converge.tailnet_dns_name_key(name: name as String)
+    extdeps.tailscale.status_node.StatusNodesRead { own: own, peers: peers, unread_peers: unread } =>
       ListingRead {
-        under_the_name: filter(concat([own], peers), n => tailscale_join_node_has_name_key(node: n, name_key: name_key)),
+        under_the_name: filter(concat([own], peers), n => tailscale_join_node_is_named(node: n, name: name)),
         unread_entries: unread,
       }
-    }
   }
 }
 
@@ -740,13 +741,14 @@ fn tailscale_join_readback(
   let on_host = tailscale_join_read_nodes(target: subject.target, legs: legs)
   let seen = tailscale_join_observe_device(observer: observer, legs: legs, expected: expected)
   let boot_after_device = tailscale_join_read_boot(target: subject.target, legs: legs)
+  let pinned_key = legs.pinned_key
   tailscale_join_bind_device(
     host: subject.host,
     expected: expected,
     required_tags: tailscale_join_required_tags(host: subject.host),
     reading: TailscaleJoinDeviceReading {
       observer: observer.host,
-      ssh_host_key: tailscale_join_checked_key_fingerprint(checked: gunbc.fleet.fleet_known_hosts_anchor.known_host_rows_checked_for(target: subject.target)),
+      ssh_host_key: pinned_key(subject.target),
       boot_at_start: boot_at_start,
       boot_before_device: boot_before_device,
       on_host: on_host,
