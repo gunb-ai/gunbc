@@ -268,6 +268,17 @@ pub mod gunbc_native_claim_program;
     suspicious_double_ref_op,
     clippy::all
 )]
+pub mod gunbc_native_hit_evidence;
+#[allow(
+    unused_imports,
+    unused_variables,
+    unused_mut,
+    unused_parens,
+    dead_code,
+    non_shorthand_field_patterns,
+    suspicious_double_ref_op,
+    clippy::all
+)]
 pub mod gunbc_rust_crate_package_ident;
 #[allow(
     unused_imports,
