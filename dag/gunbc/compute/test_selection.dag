@@ -116,17 +116,49 @@ fn claim_candidate_paths(pattern: extdeps.bazel.target_pattern.TargetPattern, pa
   }
 }
 
+type DeclarationScan {
+  quoted: Bool
+  names: std.types.List<String>
+}
+
+fn quote_escaped(prefix: String) -> Bool {
+  if prefix.ends_with("\\\\") {
+    quote_escaped(prefix: prefix.substring(start: 0, end: prefix.length() - 2))
+  } else { prefix.ends_with("\\") }
+}
+
+type DeclarationLine {
+  quoted: Bool
+  comment: Bool
+}
+
+fn declaration_line_quoted(line: String, quoted: Bool) -> Bool {
+  if !std.algebra.string_contains(s: line, pattern: "\"") { quoted } else {
+    let parts = line.split(sep: "\"")
+    let before_quotes = std.algebra.take_prefix(xs: parts, n: count(parts) - 1)
+    fold(before_quotes, init: DeclarationLine { quoted: quoted, comment: false }, f: (state, part) =>
+      if state.comment || (!state.quoted && std.algebra.string_contains(s: part, pattern: "//")) {
+        DeclarationLine { quoted: false, comment: true }
+      } else if state.quoted && quote_escaped(prefix: part) {
+        state
+      } else {
+        DeclarationLine { quoted: !state.quoted, comment: false }
+      }
+    ).quoted
+  }
+}
+
 fn test_declaration_names(content: String) -> std.types.List<String> {
-  flat_map(content.split(sep: "\n"), line => {
+  fold(content.split(sep: "\n"), init: DeclarationScan { quoted: false, names: [] }, f: (state, line) => {
+    let quoted = declaration_line_quoted(line: line, quoted: state.quoted)
     let t = std.algebra.trim(s: line)
-    if text_has_prefix(text: t, prefix: "test fn ") {
-      first_token_name(rest: t.substring(start: 8, end: t.length()), stop: "(")
+    let names = if state.quoted { state.names } else if text_has_prefix(text: t, prefix: "test fn ") {
+      concat(state.names, first_token_name(rest: t.substring(start: 8, end: t.length()), stop: "("))
     } else if text_has_prefix(text: t, prefix: "test data ") {
-      first_token_name(rest: t.substring(start: 10, end: t.length()), stop: ":")
-    } else {
-      []
-    }
-  })
+      concat(state.names, first_token_name(rest: t.substring(start: 10, end: t.length()), stop: ":"))
+    } else { state.names }
+    DeclarationScan { quoted: quoted, names: names }
+  }).names
 }
 
 fn first_token_name(rest: String, stop: String) -> std.types.List<String> {
