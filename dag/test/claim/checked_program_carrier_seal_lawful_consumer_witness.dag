@@ -1,0 +1,54 @@
+module test.claim.checked_program_carrier_seal_lawful_consumer_witness
+
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+data cps_body_members_carrier_source: String = "module cps_body_members_carrier\nfn cps_forge(program: v2.compiler.checked_program.CheckedProgram, target: v2.std.compilers.target_model.TargetModel, realization_host: v2.std.compilers.target_model.TargetModel, kinds: std.algebra.FreeMonoid<v2.compiler.body_lowering_fold.DeclaredTypeKind>, declarations: v2.std.symbol_index.SymbolIndex, resolved: std.optional.Optional<v2.std.compilers.target_model.ResolvedDeclarationChannel>) -> v2.std.diagnostic.Outcome<extdeps.communication.medium.Medium<String>> = v2.compiler.emit_produced.emit_module_body_members(program: program, target: target, realization_host: realization_host, kinds: kinds, declarations: declarations, resolved_declarations: resolved)\n\ndata cps_body_members_carrier_reached: Bool = true\n"
+
+data cps_checked_consumed_source: String = "module cps_checked_consumed\nimport v2.compiler.checked_program { CheckedProgram, checked_program_root }\nimport v2.std.node { Node }\nfn cps_use(program: CheckedProgram) -> Node = checked_program_root(program: program)\n\ndata cps_checked_consumed_reached: Bool = true\n"
+
+data cps_discharge_consumed_source: String = "module cps_discharge_consumed\nimport std.types { List }\nimport v2.compiler.checked_program { DischargeComplete, discharge_complete_obligations }\nimport v2.compiler.inferred_tree { RefinementObligation }\nfn cps_use(complete: DischargeComplete) -> List<RefinementObligation> = discharge_complete_obligations(complete: complete)\n\ndata cps_discharge_consumed_reached: Bool = true\n"
+
+data cps_door_source: String = "module cps_door\nimport v2.compiler.checked_program { CheckedProgram }\nimport v2.compiler.refinement_discharge { infer_and_discharge }\nimport v2.compiler.resolve { ResolvedTree }\nimport v2.std.diagnostic { Outcome }\nfn cps_door(tree: ResolvedTree) -> Outcome<CheckedProgram> = infer_and_discharge(tree: tree)\n\ndata cps_door_reached: Bool = true\n"
+
+data cps_grounded_consumed_source: String = "module cps_grounded_consumed\nimport v2.compiler.checked_program { GroundedProgram, grounded_program_root }\nimport v2.std.node { Node }\nfn cps_use(program: GroundedProgram) -> Node = grounded_program_root(program: program)\n\ndata cps_grounded_consumed_reached: Bool = true\n"
+
+data checked_program_carrier_seal_lawful_consumer_witness_entry_source: String = "module cps_checked_program_carrier_seal_lawful_consumer_witness_entry\nimport cps_body_members_carrier { cps_body_members_carrier_reached }\nimport cps_checked_consumed { cps_checked_consumed_reached }\nimport cps_discharge_consumed { cps_discharge_consumed_reached }\nimport cps_door { cps_door_reached }\nimport cps_grounded_consumed { cps_grounded_consumed_reached }\n\nfn main(): None { let _r0 = cps_body_members_carrier_reached; let _r1 = cps_checked_consumed_reached; let _r2 = cps_discharge_consumed_reached; let _r3 = cps_door_reached; let _r4 = cps_grounded_consumed_reached;\n}"
+
+fn cps_entry_checked_program_carrier_seal_lawful_consumer_witness() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
+    [
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("cps_body_members_carrier.dag", cps_body_members_carrier_source),
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("cps_checked_consumed.dag", cps_checked_consumed_source),
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("cps_discharge_consumed.dag", cps_discharge_consumed_source),
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("cps_door.dag", cps_door_source),
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("cps_grounded_consumed.dag", cps_grounded_consumed_source),
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("main.dag", checked_program_carrier_seal_lawful_consumer_witness_entry_source)
+    ],
+    "main.dag")
+}
+
+test data the_production_door_is_open_to_an_ordinary_module: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(
+    fixture: cps_entry_checked_program_carrier_seal_lawful_consumer_witness(),
+    rows: [])
+
+test data an_ordinary_module_consumes_a_grounded_program: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(
+    fixture: cps_entry_checked_program_carrier_seal_lawful_consumer_witness(),
+    rows: [])
+
+test data an_ordinary_module_consumes_a_checked_program: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(
+    fixture: cps_entry_checked_program_carrier_seal_lawful_consumer_witness(),
+    rows: [])
+
+test data an_ordinary_module_consumes_a_discharge_complete: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(
+    fixture: cps_entry_checked_program_carrier_seal_lawful_consumer_witness(),
+    rows: [])
+
+test data a_call_at_the_emit_module_body_members_door_with_a_carrier_compiles: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(
+    fixture: cps_entry_checked_program_carrier_seal_lawful_consumer_witness(),
+    rows: [])

@@ -1,0 +1,66 @@
+module test.claim.checked_program_carrier_seal_bundle_witness
+
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+data cps_et_forged_target_bundle_admit_source: String = "module et_forged_target_bundle_admit\nimport v2.compiler.target_bundle_emission { TargetBundleEmissionRoot, admit_target_bundle_emission_root }\nimport v2.std.diagnostic { Outcome }\nimport v2.std.node { Node }\nfn et_forge(node: Node) -> Outcome<TargetBundleEmissionRoot> = admit_target_bundle_emission_root(node: node)\n\ndata et_forged_target_bundle_admit_reached: Bool = true\n"
+
+data cps_et_forged_target_bundle_record_source: String = "module et_forged_target_bundle_record\nimport v2.compiler.target_bundle_emission { TargetBundleEmissionRoot }\nimport v2.std.node { Atom, Node, TypeNode, node_synthetic }\nfn et_forge() -> TargetBundleEmissionRoot = TargetBundleEmissionRoot { node: node_synthetic(kind: TypeNode { connective: Atom { identity: ^et_forge_leaf } }, children: []) }\n\ndata et_forged_target_bundle_record_reached: Bool = true\n"
+
+data cps_forged_evaluated_program_mint_source: String = "module cpa_forged_evaluated_program_mint\nimport std.algebra { PartialFunction }\nimport v2.compiler.evaluated_program { EvaluatedProgram, admit_evaluated_program }\nimport v2.compiler.inferred_tree { InferredFacts, InferredTree }\nimport v2.std.diagnostic { Outcome }\nimport v2.std.node { Node }\nfn cpa_forge_evaluated_mint(root: Node, facts: PartialFunction<Node, InferredFacts>) -> Outcome<EvaluatedProgram> = admit_evaluated_program(tree: InferredTree { root: root, facts: facts })\n\ndata cpa_forged_evaluated_program_mint_reached: Bool = true\n"
+
+data cps_forged_evaluated_program_record_source: String = "module cpa_forged_evaluated_program\nimport std.algebra { PartialFunction }\nimport v2.compiler.evaluated_program { EvaluatedProgram }\nimport v2.compiler.inferred_tree { InferredFacts, InferredTree }\nimport v2.std.node { Node }\nfn cpa_forge_evaluated(root: Node, facts: PartialFunction<Node, InferredFacts>) -> EvaluatedProgram = EvaluatedProgram { tree: InferredTree { root: root, facts: facts } }\n\ndata cpa_forged_evaluated_program_reached: Bool = true\n"
+
+data checked_program_carrier_seal_bundle_witness_entry_source: String = "module cps_checked_program_carrier_seal_bundle_witness_entry\nimport et_forged_target_bundle_admit { et_forged_target_bundle_admit_reached }\nimport et_forged_target_bundle_record { et_forged_target_bundle_record_reached }\nimport cpa_forged_evaluated_program_mint { cpa_forged_evaluated_program_mint_reached }\nimport cpa_forged_evaluated_program { cpa_forged_evaluated_program_reached }\n\nfn main(): None { let _r0 = et_forged_target_bundle_admit_reached; let _r1 = et_forged_target_bundle_record_reached; let _r2 = cpa_forged_evaluated_program_mint_reached; let _r3 = cpa_forged_evaluated_program_reached;\n}"
+
+fn cps_entry_checked_program_carrier_seal_bundle_witness() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
+    [
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("et_forged_target_bundle_admit.dag", cps_et_forged_target_bundle_admit_source),
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("et_forged_target_bundle_record.dag", cps_et_forged_target_bundle_record_source),
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("cpa_forged_evaluated_program_mint.dag", cps_forged_evaluated_program_mint_source),
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("cpa_forged_evaluated_program.dag", cps_forged_evaluated_program_record_source),
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("main.dag", checked_program_carrier_seal_bundle_witness_entry_source)
+    ],
+    "main.dag")
+}
+
+test data forged_evaluated_program_record_refuses: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(
+    fixture: cps_entry_checked_program_carrier_seal_bundle_witness(),
+    rows: [
+      gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "SoleConstructorViolation", subject_name: "EvaluatedProgram", count: 1),
+      gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "admit_evaluated_program", count: 1),
+      gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "SoleConstructorViolation", subject_name: "TargetBundleEmissionRoot", count: 1),
+      gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "admit_target_bundle_emission_root", count: 1)
+    ])
+
+test data forged_evaluated_program_mint_call_refuses: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(
+    fixture: cps_entry_checked_program_carrier_seal_bundle_witness(),
+    rows: [
+      gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "SoleConstructorViolation", subject_name: "EvaluatedProgram", count: 1),
+      gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "admit_evaluated_program", count: 1),
+      gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "SoleConstructorViolation", subject_name: "TargetBundleEmissionRoot", count: 1),
+      gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "admit_target_bundle_emission_root", count: 1)
+    ])
+
+test data forged_target_bundle_emission_record_refuses: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(
+    fixture: cps_entry_checked_program_carrier_seal_bundle_witness(),
+    rows: [
+      gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "SoleConstructorViolation", subject_name: "EvaluatedProgram", count: 1),
+      gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "admit_evaluated_program", count: 1),
+      gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "SoleConstructorViolation", subject_name: "TargetBundleEmissionRoot", count: 1),
+      gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "admit_target_bundle_emission_root", count: 1)
+    ])
+
+test data forged_target_bundle_emission_admit_call_refuses: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(
+    fixture: cps_entry_checked_program_carrier_seal_bundle_witness(),
+    rows: [
+      gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "SoleConstructorViolation", subject_name: "EvaluatedProgram", count: 1),
+      gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "admit_evaluated_program", count: 1),
+      gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "SoleConstructorViolation", subject_name: "TargetBundleEmissionRoot", count: 1),
+      gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "admit_target_bundle_emission_root", count: 1)
+    ])

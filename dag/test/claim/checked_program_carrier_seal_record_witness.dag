@@ -1,0 +1,50 @@
+module test.claim.checked_program_carrier_seal_record_witness
+
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+data cps_forged_checked_source: String = "module cpa_forged_checked_only\nimport std.algebra { PartialFunction }\nimport v2.compiler.checked_program { CheckedProgram, DischargeComplete, GroundedProgram }\nimport v2.compiler.inferred_tree { InferredFacts }\nimport v2.std.node { Node }\nfn cpa_forge(grounded: GroundedProgram, discharged: DischargeComplete) -> CheckedProgram = CheckedProgram { grounded: grounded, discharged: discharged }\n\ndata cpa_forged_checked_only_reached: Bool = true\n"
+
+data cps_forged_discharge_source: String = "module cpa_forged_discharge\nimport v2.compiler.checked_program { DischargeComplete }\nimport v2.compiler.inferred_tree { RefinementObligation }\nimport std.types { List }\nfn cpa_forge(obligations: List<RefinementObligation>) -> DischargeComplete = DischargeComplete { discharged: obligations }\n\ndata cpa_forged_discharge_reached: Bool = true\n"
+
+data cps_forged_grounded_source: String = "module cpa_forged_grounded\nimport std.algebra { PartialFunction }\nimport std.optional { Absent, Optional }\nimport v2.compiler.checked_program { GroundedProgram }\nimport v2.compiler.inferred_tree { InferredFacts }\nimport v2.std.node { Atom, Node, TypeNode, node_synthetic }\nfn cpa_forge() -> GroundedProgram = GroundedProgram { root: node_synthetic(kind: TypeNode { connective: Atom { identity: ^cpa_forge_leaf } }, children: []), facts: PartialFunction { lookup: fn(n) { Absent } } }\n\ndata cpa_forged_grounded_reached: Bool = true\n"
+
+data checked_program_carrier_seal_record_witness_entry_source: String = "module cps_checked_program_carrier_seal_record_witness_entry\nimport cpa_forged_checked_only { cpa_forged_checked_only_reached }\nimport cpa_forged_discharge { cpa_forged_discharge_reached }\nimport cpa_forged_grounded { cpa_forged_grounded_reached }\n\nfn main(): None { let _r0 = cpa_forged_checked_only_reached; let _r1 = cpa_forged_discharge_reached; let _r2 = cpa_forged_grounded_reached;\n}"
+
+fn cps_entry_checked_program_carrier_seal_record_witness() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
+    [
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("cpa_forged_checked_only.dag", cps_forged_checked_source),
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("cpa_forged_discharge.dag", cps_forged_discharge_source),
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("cpa_forged_grounded.dag", cps_forged_grounded_source),
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("main.dag", checked_program_carrier_seal_record_witness_entry_source)
+    ],
+    "main.dag")
+}
+
+test data a_forged_grounded_record_refuses_at_its_sealed_type: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(
+    fixture: cps_entry_checked_program_carrier_seal_record_witness(),
+    rows: [
+      gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "SoleConstructorViolation", subject_name: "GroundedProgram", count: 1),
+      gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "SoleConstructorViolation", subject_name: "CheckedProgram", count: 1),
+      gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "SoleConstructorViolation", subject_name: "DischargeComplete", count: 1)
+    ])
+
+test data a_forged_checked_record_refuses_at_its_sealed_type: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(
+    fixture: cps_entry_checked_program_carrier_seal_record_witness(),
+    rows: [
+      gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "SoleConstructorViolation", subject_name: "GroundedProgram", count: 1),
+      gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "SoleConstructorViolation", subject_name: "CheckedProgram", count: 1),
+      gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "SoleConstructorViolation", subject_name: "DischargeComplete", count: 1)
+    ])
+
+test data a_forged_discharge_record_refuses_at_its_sealed_type: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(
+    fixture: cps_entry_checked_program_carrier_seal_record_witness(),
+    rows: [
+      gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "SoleConstructorViolation", subject_name: "GroundedProgram", count: 1),
+      gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "SoleConstructorViolation", subject_name: "CheckedProgram", count: 1),
+      gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "SoleConstructorViolation", subject_name: "DischargeComplete", count: 1)
+    ])

@@ -1,0 +1,150 @@
+module test.claim.checked_program_carrier_seal_outside_admission_witness
+
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+data cps_forged_checked_mint_source: String = "module cpa_forged_checked_mint\nimport std.algebra { PartialFunction }\nimport v2.compiler.checked_program { CheckedProgram, DischargeComplete, GroundedProgram, admit_checked_program }\nimport v2.compiler.inferred_tree { InferredFacts }\nimport v2.std.diagnostic { Outcome }\nimport v2.std.node { Node }\nfn cpa_forge(grounded: GroundedProgram, complete: DischargeComplete) -> Outcome<CheckedProgram> = admit_checked_program(grounded: grounded, discharged: complete)\n\ndata cpa_forged_checked_mint_reached: Bool = true\n"
+
+data cps_forged_discharge_mint_source: String = "module cpa_forged_discharge_mint\nimport std.types { List }\nimport v2.compiler.checked_program { DischargeComplete, discharge_complete_mint }\nimport v2.compiler.inferred_tree { RefinementObligation }\nfn cpa_forge(obligations: List<RefinementObligation>) -> DischargeComplete = discharge_complete_mint(discharged: obligations)\n\ndata cpa_forged_discharge_mint_reached: Bool = true\n"
+
+data cps_forged_door_helper_source: String = "module cpa_forged_door_helper\nimport std.algebra { PartialFunction }\nimport v2.compiler.checked_program { GroundedProgram }\nimport v2.compiler.inferred_tree { InferredFacts }\nimport v2.std.diagnostic { Outcome }\nimport v2.std.node { Node }\nimport v2.test.claim.checked_program_admission { cpa_grounded_from }\nfn cpa_forge(root: Node, facts: PartialFunction<Node, InferredFacts>) -> Outcome<GroundedProgram> = cpa_grounded_from(root: root, facts: facts)\n\ndata cpa_forged_door_helper_reached: Bool = true\n"
+
+data cps_forged_enrichment_source: String = "module cpa_forged_enrichment\nimport std.algebra { PartialFunction }\nimport v2.compiler.checked_program { CheckedProgram, checked_program_enriched }\nimport v2.compiler.inferred_tree { InferredFacts }\nimport v2.std.diagnostic { Outcome }\nimport v2.std.node { Node }\nfn cpa_forge(program: CheckedProgram, facts: PartialFunction<Node, InferredFacts>) -> Outcome<CheckedProgram> = checked_program_enriched(program: program, facts: facts)\n\ndata cpa_forged_enrichment_reached: Bool = true\n"
+
+data cps_forged_grounded_mint_source: String = "module cpa_forged_grounded_mint\nimport std.algebra { PartialFunction }\nimport std.optional { Absent }\nimport v2.compiler.checked_program { GroundedProgram, admit_grounded_program }\nimport v2.compiler.inferred_tree { InferredFacts }\nimport v2.std.diagnostic { Outcome }\nimport v2.std.node { Node }\nfn cpa_forge(root: Node, facts: PartialFunction<Node, InferredFacts>) -> Outcome<GroundedProgram> = admit_grounded_program(root: root, facts: facts)\n\ndata cpa_forged_grounded_mint_reached: Bool = true\n"
+
+data cps_forged_mint_over_grounded_source: String = "module cpa_forged_mint_over_grounded\nimport std.algebra { PartialFunction }\nimport v2.compiler.checked_program { CheckedProgram, DischargeComplete, mint_checked_over_grounded }\nimport v2.compiler.inferred_tree { InferredFacts }\nimport v2.std.diagnostic { Outcome }\nimport v2.std.node { Node }\nfn cpa_forge(root: Node, facts: PartialFunction<Node, InferredFacts>, complete: DischargeComplete) -> Outcome<CheckedProgram> = mint_checked_over_grounded(root: root, facts: facts, discharged: complete)\n\ndata cpa_forged_mint_over_grounded_reached: Bool = true\n"
+
+data cps_forged_reproject_source: String = "module cpa_forged_reproject\nimport v2.compiler.checked_program { CheckedProgram, checked_program_subtree_of_admitted }\nimport v2.std.node { Node }\nfn cpa_forge(program: CheckedProgram, root: Node) -> CheckedProgram = checked_program_subtree_of_admitted(program: program, root: root)\n\ndata cpa_forged_reproject_reached: Bool = true\n"
+
+data cps_forged_rescope_source: String = "module cpa_forged_rescope\nimport std.algebra { PartialFunction }\nimport v2.compiler.checked_program { CheckedProgram, checked_program_rescoped_to_partition }\nimport v2.compiler.inferred_tree { InferredFacts }\nimport v2.std.diagnostic { Outcome }\nimport v2.std.node { Node }\nfn cpa_forge(program: CheckedProgram, root: Node, facts: PartialFunction<Node, InferredFacts>) -> Outcome<CheckedProgram> = checked_program_rescoped_to_partition(program: program, root: root, facts: facts)\n\ndata cpa_forged_rescope_reached: Bool = true\n"
+
+data checked_program_carrier_seal_outside_admission_witness_entry_source: String = "module cps_checked_program_carrier_seal_outside_admission_witness_entry\nimport cpa_forged_checked_mint { cpa_forged_checked_mint_reached }\nimport cpa_forged_discharge_mint { cpa_forged_discharge_mint_reached }\nimport cpa_forged_door_helper { cpa_forged_door_helper_reached }\nimport cpa_forged_enrichment { cpa_forged_enrichment_reached }\nimport cpa_forged_grounded_mint { cpa_forged_grounded_mint_reached }\nimport cpa_forged_mint_over_grounded { cpa_forged_mint_over_grounded_reached }\nimport cpa_forged_reproject { cpa_forged_reproject_reached }\nimport cpa_forged_rescope { cpa_forged_rescope_reached }\n\nfn main(): None { let _r0 = cpa_forged_checked_mint_reached; let _r1 = cpa_forged_discharge_mint_reached; let _r2 = cpa_forged_door_helper_reached; let _r3 = cpa_forged_enrichment_reached; let _r4 = cpa_forged_grounded_mint_reached; let _r5 = cpa_forged_mint_over_grounded_reached; let _r6 = cpa_forged_reproject_reached; let _r7 = cpa_forged_rescope_reached;\n}"
+
+fn cps_entry_checked_program_carrier_seal_outside_admission_witness() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
+    [
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("cpa_forged_checked_mint.dag", cps_forged_checked_mint_source),
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("cpa_forged_discharge_mint.dag", cps_forged_discharge_mint_source),
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("cpa_forged_door_helper.dag", cps_forged_door_helper_source),
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("cpa_forged_enrichment.dag", cps_forged_enrichment_source),
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("cpa_forged_grounded_mint.dag", cps_forged_grounded_mint_source),
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("cpa_forged_mint_over_grounded.dag", cps_forged_mint_over_grounded_source),
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("cpa_forged_reproject.dag", cps_forged_reproject_source),
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("cpa_forged_rescope.dag", cps_forged_rescope_source),
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("main.dag", checked_program_carrier_seal_outside_admission_witness_entry_source)
+    ],
+    "main.dag")
+}
+
+test data an_outside_admit_grounded_program_call_refuses: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(
+    fixture: cps_entry_checked_program_carrier_seal_outside_admission_witness(),
+    rows: [
+      gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "admit_grounded_program", count: 1),
+      gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "admit_checked_program", count: 1),
+      gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "discharge_complete_mint", count: 1),
+      gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "checked_program_enriched", count: 1),
+      gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "cpa_grounded_from", count: 1),
+      gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "mint_checked_over_grounded", count: 1),
+      gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "checked_program_rescoped_to_partition", count: 1),
+      gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "checked_program_subtree_of_admitted", count: 1)
+    ])
+
+test data an_outside_admit_checked_program_call_refuses: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(
+    fixture: cps_entry_checked_program_carrier_seal_outside_admission_witness(),
+    rows: [
+      gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "admit_grounded_program", count: 1),
+      gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "admit_checked_program", count: 1),
+      gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "discharge_complete_mint", count: 1),
+      gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "checked_program_enriched", count: 1),
+      gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "cpa_grounded_from", count: 1),
+      gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "mint_checked_over_grounded", count: 1),
+      gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "checked_program_rescoped_to_partition", count: 1),
+      gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "checked_program_subtree_of_admitted", count: 1)
+    ])
+
+test data an_outside_discharge_complete_mint_call_refuses: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(
+    fixture: cps_entry_checked_program_carrier_seal_outside_admission_witness(),
+    rows: [
+      gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "admit_grounded_program", count: 1),
+      gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "admit_checked_program", count: 1),
+      gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "discharge_complete_mint", count: 1),
+      gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "checked_program_enriched", count: 1),
+      gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "cpa_grounded_from", count: 1),
+      gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "mint_checked_over_grounded", count: 1),
+      gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "checked_program_rescoped_to_partition", count: 1),
+      gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "checked_program_subtree_of_admitted", count: 1)
+    ])
+
+test data an_outside_checked_program_enriched_call_refuses: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(
+    fixture: cps_entry_checked_program_carrier_seal_outside_admission_witness(),
+    rows: [
+      gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "admit_grounded_program", count: 1),
+      gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "admit_checked_program", count: 1),
+      gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "discharge_complete_mint", count: 1),
+      gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "checked_program_enriched", count: 1),
+      gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "cpa_grounded_from", count: 1),
+      gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "mint_checked_over_grounded", count: 1),
+      gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "checked_program_rescoped_to_partition", count: 1),
+      gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "checked_program_subtree_of_admitted", count: 1)
+    ])
+
+test data an_outside_call_of_the_admitted_grounded_helper_refuses: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(
+    fixture: cps_entry_checked_program_carrier_seal_outside_admission_witness(),
+    rows: [
+      gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "admit_grounded_program", count: 1),
+      gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "admit_checked_program", count: 1),
+      gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "discharge_complete_mint", count: 1),
+      gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "checked_program_enriched", count: 1),
+      gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "cpa_grounded_from", count: 1),
+      gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "mint_checked_over_grounded", count: 1),
+      gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "checked_program_rescoped_to_partition", count: 1),
+      gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "checked_program_subtree_of_admitted", count: 1)
+    ])
+
+test data forged_mint_over_grounded_call_refuses: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(
+    fixture: cps_entry_checked_program_carrier_seal_outside_admission_witness(),
+    rows: [
+      gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "admit_grounded_program", count: 1),
+      gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "admit_checked_program", count: 1),
+      gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "discharge_complete_mint", count: 1),
+      gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "checked_program_enriched", count: 1),
+      gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "cpa_grounded_from", count: 1),
+      gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "mint_checked_over_grounded", count: 1),
+      gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "checked_program_rescoped_to_partition", count: 1),
+      gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "checked_program_subtree_of_admitted", count: 1)
+    ])
+
+test data forged_rescope_call_refuses: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(
+    fixture: cps_entry_checked_program_carrier_seal_outside_admission_witness(),
+    rows: [
+      gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "admit_grounded_program", count: 1),
+      gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "admit_checked_program", count: 1),
+      gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "discharge_complete_mint", count: 1),
+      gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "checked_program_enriched", count: 1),
+      gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "cpa_grounded_from", count: 1),
+      gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "mint_checked_over_grounded", count: 1),
+      gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "checked_program_rescoped_to_partition", count: 1),
+      gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "checked_program_subtree_of_admitted", count: 1)
+    ])
+
+test data forged_reproject_call_refuses: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(
+    fixture: cps_entry_checked_program_carrier_seal_outside_admission_witness(),
+    rows: [
+      gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "admit_grounded_program", count: 1),
+      gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "admit_checked_program", count: 1),
+      gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "discharge_complete_mint", count: 1),
+      gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "checked_program_enriched", count: 1),
+      gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "cpa_grounded_from", count: 1),
+      gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "mint_checked_over_grounded", count: 1),
+      gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "checked_program_rescoped_to_partition", count: 1),
+      gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "checked_program_subtree_of_admitted", count: 1)
+    ])
