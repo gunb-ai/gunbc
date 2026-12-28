@@ -103,12 +103,19 @@ fn is_unread(count: gunbc.runner.runner_host_file_converge.RunnerSlotCount?) -> 
   }
 }
 
-test fn a_slot_whose_state_systemd_did_not_report_or_we_do_not_know_is_unread() -> Bool {
-  let read = match counted_from_show(activity: "ActiveState=active\n") {
+test fn slots_systemd_reports_active_are_counted_as_running() -> Bool {
+  match counted_from_show(activity: "ActiveState=active\n") {
     std.optional.Present { value: gunbc.runner.runner_host_file_converge.SlotCountAsDeclared { count: _ } } => true
     _ => false
   }
-  read && is_unread(count: counted_from_show(activity: "")) && is_unread(count: counted_from_show(activity: "ActiveState=surprising\n"))
+}
+
+test fn a_slot_whose_state_systemd_did_not_report_is_unread() -> Bool {
+  is_unread(count: counted_from_show(activity: ""))
+}
+
+test fn a_slot_in_a_state_we_do_not_know_is_unread() -> Bool {
+  is_unread(count: counted_from_show(activity: "ActiveState=surprising\n"))
 }
 
 test fn a_slot_that_is_stopping_is_not_counted_as_running() -> Bool {
