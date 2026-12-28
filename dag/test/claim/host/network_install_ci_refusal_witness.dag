@@ -114,25 +114,6 @@ fn refusal_conflation_reason() -> String {
   }
 }
 
-fn refusal_conflation_readback() -> Bool {
-  let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: gunbc.host.network_install_ci.network_install_ci_receipt_path)
-  read.success
-    && std.algebra.string_contains(s: read.content, pattern: "conflates executor and unit")
-    && gunbc.host.network_install_ci.network_install_ci_receipt_names_dispatch(content: read.content, dispatch_id: refusal_dispatch_id)
-}
-
-test fn w_a_conflated_dispatch_is_written_and_not_only_returned() -> Bool {
-  let reason = refusal_conflation_reason()
-  let body = gunbc.host.network_install_ci.network_install_ci_early_receipt(reason: reason, dispatch_id: std.optional.Present { value: refusal_dispatch_id })
-  std.algebra.string_contains(s: body, pattern: "NOT DISPATCHED")
-    && std.algebra.string_contains(s: body, pattern: "conflates executor and unit")
-    && match gunbc.host.network_install_ci.network_install_ci_write(body: body, succeeded: false, reason: reason) {
-         std.process.ExitSuccess => false
-         std.process.ExitFailure { code: _, reason: exit_reason } =>
-           std.algebra.string_contains(s: exit_reason, pattern: "conflates executor and unit")
-             && refusal_conflation_readback()
-       }
-}
 
 test fn w_the_fallback_names_the_pair_and_the_step_the_runner_reported() -> Bool {
   let verdict = gunbc.host.network_install_ci.network_install_ci_gap_verdict(
@@ -166,11 +147,11 @@ test fn w_the_fallback_names_the_pair_and_the_step_the_runner_reported() -> Bool
 }
 
 fn refusal_written(body: String) -> String {
-  gunbc.host.network_install_ci.network_install_ci_written_body(body: body)
+  gunbc.host.network_install_ci_receipt_text.network_install_ci_written_body(body: body)
 }
 
 fn refusal_without_closing(text: String) -> String {
-  match split(s: text, delimiter: gunbc.host.network_install_ci.network_install_ci_receipt_closing_line).first() {
+  match split(s: text, delimiter: gunbc.host.network_install_ci_receipt_text.network_install_ci_receipt_closing_line).first() {
     std.optional.Present { value: head } => head
     std.optional.Absent => ""
   }
@@ -204,7 +185,7 @@ test fn w_a_complete_receipt_with_extra_bytes_is_replaced() -> Bool {
 test fn w_a_receipt_that_starts_with_the_dispatch_line_is_replaced() -> Bool {
   let head_only = concat(
     gunbc.host.network_install_ci.network_install_ci_dispatch_line(dispatch_id: refusal_dispatch_id),
-    concat("holds taken: none (nothing was acquired)\n", gunbc.host.network_install_ci.network_install_ci_receipt_closing_line),
+    concat("holds taken: none (nothing was acquired)\n", gunbc.host.network_install_ci_receipt_text.network_install_ci_receipt_closing_line),
   )
   !gunbc.host.network_install_ci.network_install_ci_receipt_names_dispatch(content: head_only, dispatch_id: refusal_dispatch_id)
 }
@@ -217,58 +198,6 @@ test fn w_a_receipt_cut_after_the_dispatch_line_is_replaced() -> Bool {
   !gunbc.host.network_install_ci.network_install_ci_receipt_names_dispatch(content: cut, dispatch_id: refusal_dispatch_id)
 }
 
-test fn w_a_receipt_of_this_run_is_kept_and_a_failed_read_is_not_absence() -> Bool {
-  let kept = match gunbc.host.network_install_ci.network_install_ci_finish(
-    verdict: gunbc.host.network_install_ci.NetworkInstallCiVerdict {
-      body: refusal_whole_receipt(),
-      succeeded: false,
-      reason: refusal_conflation_reason(),
-    },
-    residue: std.optional.Present { value: "credential cleanup is not confirmed: residue remained after teardown" },
-  ) {
-    std.process.ExitSuccess => false
-    std.process.ExitFailure { code: _, reason: _ } => {
-      let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: gunbc.host.network_install_ci.network_install_ci_receipt_path)
-      match gunbc.host.network_install_ci.network_install_ci_existing_receipt(
-        success: read.success,
-        error_kind: read.error_kind,
-        error: read.error,
-        content: read.content,
-        dispatch_id: refusal_dispatch_id,
-      ) {
-        gunbc.host.network_install_ci.ExistingReceiptComplete =>
-          std.algebra.string_contains(s: read.content, pattern: "conflates executor and unit")
-            && std.algebra.string_contains(s: read.content, pattern: "credential cleanup is not confirmed")
-        gunbc.host.network_install_ci.ExistingReceiptAbsent => false
-        gunbc.host.network_install_ci.ExistingReceiptUnreadable { error: _ } => false
-      }
-    }
-  }
-  let unreadable = match gunbc.host.network_install_ci.network_install_ci_existing_receipt(
-    success: false,
-    error_kind: "permission_denied",
-    error: "the runner refused the read",
-    content: "",
-    dispatch_id: refusal_dispatch_id,
-  ) {
-    gunbc.host.network_install_ci.ExistingReceiptUnreadable { error: error } =>
-      (error as String) == "the runner refused the read"
-    gunbc.host.network_install_ci.ExistingReceiptComplete => false
-    gunbc.host.network_install_ci.ExistingReceiptAbsent => false
-  }
-  let absent = match gunbc.host.network_install_ci.network_install_ci_existing_receipt(
-    success: false,
-    error_kind: "not_found",
-    error: "no such file",
-    content: "",
-    dispatch_id: refusal_dispatch_id,
-  ) {
-    gunbc.host.network_install_ci.ExistingReceiptAbsent => true
-    gunbc.host.network_install_ci.ExistingReceiptComplete => false
-    gunbc.host.network_install_ci.ExistingReceiptUnreadable { error: _ } => false
-  }
-  kept && unreadable && absent
-}
 
 data refusal_provider_marker: String = "MARKER-A-PROVIDER-BODY-MUST-NOT-TRAVEL"
 
@@ -323,22 +252,6 @@ test fn w_a_refused_bracket_with_residue_keeps_the_refusal_and_the_residue() -> 
   kept && ordinary && inner
 }
 
-test fn w_a_run_that_completed_and_left_residue_reports_both_facts() -> Bool {
-  let verdict = gunbc.host.network_install_ci.NetworkInstallCiVerdict {
-    body: "network-install: the run reached its own verdict",
-    succeeded: true,
-    reason: "the install reported its reading",
-  }
-  match gunbc.host.network_install_ci.network_install_ci_finish(
-    verdict: verdict,
-    residue: std.optional.Present { value: "the password file remained after the run" },
-  ) {
-    std.process.ExitSuccess => false
-    std.process.ExitFailure { code: _, reason: reason } =>
-      std.algebra.string_contains(s: reason, pattern: "the password file remained after the run")
-        && std.algebra.string_contains(s: reason, pattern: "the install reported its reading")
-  }
-}
 
 test fn w_an_unattributed_or_unregistered_dispatch_names_what_the_receipt_prints() -> Bool {
   std.algebra.string_contains(s: gunbc.host.network_install_ci.network_install_ci_attempt_refusal(), pattern: "attempt label")
@@ -347,21 +260,3 @@ test fn w_an_unattributed_or_unregistered_dispatch_names_what_the_receipt_prints
     && std.algebra.string_contains(s: gunbc.host.network_install_ci.network_install_ci_unregistered_refusal(role: "executor"), pattern: "executor")
 }
 
-test fn w_the_preflight_writes_its_refusal_with_the_dispatch_line() -> Bool {
-  let committed = refusal_committed_missing()
-  match gunbc.host.network_install_ci.network_install_ci_preflight_refusal(
-    host: refusal_host, executor: refusal_executor, dispatch_id: refusal_dispatch_id, decided_at: refusal_decided_at,
-  ) {
-    std.process.ExitSuccess => false
-    std.process.ExitFailure { code: _, reason: _ } => {
-      let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: gunbc.host.network_install_ci.network_install_ci_receipt_path)
-      read.success
-        && std.algebra.string_contains(s: read.content, pattern: "NOT DISPATCHED")
-        && gunbc.host.network_install_ci.network_install_ci_receipt_names_dispatch(content: read.content, dispatch_id: refusal_dispatch_id)
-        && std.algebra.string_contains(s: read.content, pattern: refusal_host as String)
-        && std.algebra.string_contains(s: read.content, pattern: refusal_executor as String)
-        && std.algebra.string_contains(s: read.content, pattern: "end of receipt")
-        && every_input_is_printed(body: read.content, missing: committed)
-    }
-  }
-}

@@ -23,6 +23,8 @@ fn startup_rehearsal_compile_verdict(rehearsal: gunbc.live_deploy.startup_rehear
   match rehearsal {
     gunbc.live_deploy.startup_rehearsal.DeploymentRehearsalUnprepared { detail } =>
       gunbc.live_deploy.pre_swap_admission.ServeEntryCompileUnobserved { detail: join(["the startup rehearsal could not be prepared: ", detail], "") }
+    gunbc.live_deploy.startup_rehearsal.DeploymentRehearsalIsolationRefused { refusal } =>
+      gunbc.live_deploy.pre_swap_admission.ServeEntryCompileUnobserved { detail: concat("the startup rehearsal refused to run: ", gunbc.live_deploy.startup_rehearsal.rehearsal_isolation_text(refusal: refusal)) }
     gunbc.live_deploy.startup_rehearsal.DeploymentRehearsed { instance_id: _, services: _ } => {
       let refusals = gunbc.live_deploy.startup_rehearsal.deployment_startup_rehearsal_refusals(r: rehearsal)
       if count(refusals) == 0 {
