@@ -262,8 +262,9 @@ fn route_messages(
     let scope = if requested.is_empty() {
         Rc::new(infer::DeclarationScope::EveryDeclaration)
     } else {
-        // Each requested name is a declaration of one module of the graph; the root names that
-        // module, never a split of the spelling.
+        // A root names the module that declares it, never a split of the spelling. A seed that
+        // names no declaration (a bare service-op spelling such as `RestReplay`) selects through
+        // the projection below and is no root; typecheck_scoped reads only the scope's variant.
         let owner_of = |name: &str| {
             graph.modules.iter().find_map(|m| {
                 crate::v1_std_core::module_items(m.module.clone())
@@ -275,16 +276,20 @@ fn route_messages(
             })
         };
         Rc::new(infer::DeclarationScope::ReachableFrom {
-            requested: Rc::new(
-                requested
+            requested: Rc::new({
+                let roots: im::Vector<_> = requested
                     .iter()
-                    .map(|name| {
-                        let owner = owner_of(name)
-                            .unwrap_or_else(|| panic!("no module of the graph declares '{name}'"));
-                        crate::std_decl_ref::decl_ref(owner, name.to_string())
+                    .filter_map(|name| {
+                        owner_of(name)
+                            .map(|owner| crate::std_decl_ref::decl_ref(owner, name.to_string()))
                     })
-                    .collect(),
-            ),
+                    .collect();
+                assert!(
+                    !roots.is_empty(),
+                    "no requested seed names a declaration of the graph: {requested:?}"
+                );
+                roots
+            }),
         })
     };
     let graph = if requested.is_empty() {
