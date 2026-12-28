@@ -272,3 +272,30 @@ test fn a_known_arm_type_with_a_target_spelling_is_written_under_its_type_holds(
       }
   }
 }
+
+test fn a_broken_field_wire_refuses_the_relabel_holds() -> Bool {
+  let broken = v2.std.compilers.target_model.TargetValueExpression {
+    kind: v2.std.compilers.target_model.TargetValueExprRecordConstruct,
+    node: v2.std.node.Node {
+      kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^awfr_broken_wire } },
+      children: [
+        v2.std.node.Edge {
+          label: v2.std.node.StructuralLabel { label: ^awfr_broken_label },
+          target: awfr_empty_payload(),
+          declaration: v2.std.node.NotADeclaration
+        }
+      ],
+      occurrence_id: std.occurrence_identity.OccurrenceSynthetic
+    }
+  }
+  match v2.compiler.target_serialize.project_construct_relabel(
+    outcome: v2.std.diagnostic.Accepted { value: broken, diagnostics: v2.std.diagnostic.None },
+    node: v2.std.qualified_name.declaration_reference_node(qn: [ ^awf_prov, ^Q ], occurrence_id: std.occurrence_identity.OccurrenceSynthetic),
+    index: awfr_hand_index(),
+    target: v2.extdeps.languages.rust.rust_target_model()
+  ) {
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: d } =>
+      d.head.reason == ^target_value_expr_operand_wire_malformed
+  }
+}
