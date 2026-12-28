@@ -2835,6 +2835,49 @@ pub fn authored_name(env: Rc<TypeEnv>, node: Rc<Node>) -> String {
 }
 
 pub fn lookup_type_for(env: Rc<TypeEnv>, node: Rc<Node>) -> Option<Rc<Node>> {
+    {
+        let answer = lookup_type_binding_for(env.clone(), node.clone());
+        match answer.clone() {
+            Some(_) => answer.clone(),
+            std::option::Option::None => {
+                let name = authored_name(env.clone(), node.clone());
+                if (((name.clone() != "".to_string())
+                    && (node.connective.clone() == Connective::NoConnective))
+                    && !is_unsolved_type_variable(node.clone()))
+                {
+                    match node.declaration.clone() {
+                        Some(d) => {
+                            if !crate::std_decl_ref::declaration_ref_is_type_parameter(d.clone()) {
+                                v1_rt::resolution_type_lookup_miss(
+                                    d.module_path.clone(),
+                                    d.decl_name.clone(),
+                                    node.span.start.clone(),
+                                    node.span.file.clone(),
+                                )
+                            }
+                        }
+                        std::option::Option::None => {
+                            if ((!crate::std_types::is_kernel_type(name.clone())
+                                && !crate::std_types::is_container_type(name.clone()))
+                                && !crate::v1_std_core::expr_is_any_literal(node.clone()))
+                            {
+                                v1_rt::resolution_type_lookup_miss(
+                                    qualified_all_but_last(name.clone()),
+                                    crate::v1_std_core::qualified_last_segment(name.clone()),
+                                    node.span.start.clone(),
+                                    node.span.file.clone(),
+                                )
+                            }
+                        }
+                    }
+                }
+                std::option::Option::None
+            }
+        }
+    }
+}
+
+pub fn lookup_type_binding_for(env: Rc<TypeEnv>, node: Rc<Node>) -> Option<Rc<Node>> {
     match node.ident.clone() {
         Some(id) => match lookup_type(env.clone(), id.clone()) {
             Some(resolved) => {
@@ -4686,6 +4729,19 @@ pub fn settled_rhs(
                 },
             }
         }
+    }
+}
+
+pub fn declaration_has_sole_constructor(decl: Rc<Node>) -> bool {
+    {
+        let mut __found = false;
+        for p in decl.properties.clone().iter().cloned() {
+            if (p.name.clone() == "sole_constructor".to_string()) {
+                __found = true;
+                break;
+            }
+        }
+        __found
     }
 }
 

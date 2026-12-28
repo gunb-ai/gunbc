@@ -1,0 +1,124 @@
+module test.claim.fleet.host_image_admission_witness
+
+
+data image_name: std.types.NonEmptyStr = "gunbc-host-ubuntu-24.04.3-x86_64.iso"
+data peer_image_name: std.types.NonEmptyStr = "gunbc-host-ubuntu-24.04.3-x86_64-recovery.iso"
+data receipt_hex: std.types.NonEmptyStr = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+data other_hex: std.types.NonEmptyStr = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+data published_path: std.types.NonEmptyStr = "/srv/bmc/gunbc-host.iso"
+data expected_digest: std.content_hash.ContentHash = std.content_hash.Sha256Hash(std.content_hash.Sha256Digest { hex: receipt_hex })
+data other_digest: std.content_hash.ContentHash = std.content_hash.Sha256Hash(std.content_hash.Sha256Digest { hex: other_hex })
+
+fn john_console_arg() -> extdeps.firmware.kernel_cmdline.KernelCmdlineArg {
+  extdeps.firmware.kernel_cmdline.KernelKeyValue { key: "console", value: "ttyS0,115200" }
+}
+
+fn john_manifest() -> gunbc.host.host_image_manifest.HostImageManifest {
+  gunbc.host.host_image_manifest.HostImageManifest {
+    architecture: extdeps.toolchain.types.X86_64,
+    image_stem: "gunbc-host-ubuntu-24.04.3-x86_64",
+    nocloud_dir_on_iso: "gunbc-host",
+    live_commands: extdeps.os.ubuntu_autoinstall.UbuntuAutoinstallLiveCommands { early_commands: [] },
+    console_kernel_arg: john_console_arg(),
+    seed_files: [],
+    seed_artifacts: [],
+    volume_id: "GUNBC_HOST_2404_3",
+    pinned_dates: gunbc.provisioning.seeded_install_media_policy.seeded_install_media_pinned_dates,
+    builder_revision: gunbc.provisioning.seeded_install_media_policy.seeded_install_media_builder_revision,
+  }
+}
+
+fn holding_publication(input: extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuildInput, digest: std.types.NonEmptyStr) -> gunbc.provisioning.seeded_install_media_publish.SeededImagePublication {
+  gunbc.provisioning.seeded_install_media_publish.SeededImagePublished {
+    built: extdeps.provisioning.ubuntu_seeded_install_media.ubuntu_seeded_install_media_built(input: input, output_digest: test.fixture.measured_image_digest_fixture.measured_image_digest(hex: digest, path: published_path)),
+    path: published_path,
+    work: gunbc.host_command_binding.Removed { dir: "/var/tmp/gunbc-image-staging/scratch" },
+    staging_residue: std.optional.Absent,
+  }
+}
+
+fn receipt_from(publication: gunbc.provisioning.seeded_install_media_publish.SeededImagePublication) -> gunbc.host.host_image_manifest.HostImageBuildReceipt? {
+  match gunbc.host.host_image_manifest.host_image_build(manifest: john_manifest()) {
+    gunbc.host.host_image_manifest.HostImageBuildDerived { input: input } =>
+      gunbc.host.host_image_manifest.host_image_build_receipt(
+        build: gunbc.host.host_image_manifest.host_image_build(manifest: john_manifest()),
+        publication: publication,
+      )
+    gunbc.host.host_image_manifest.HostImageBaseMediaAbsent { architecture: _ } => std.optional.Absent
+    gunbc.host.host_image_manifest.HostImageInstructionsRefused { reason: _ } => std.optional.Absent
+  }
+}
+
+fn x86_receipt() -> gunbc.host.host_image_manifest.HostImageBuildReceipt? {
+  match gunbc.host.host_image_manifest.host_image_build(manifest: john_manifest()) {
+    gunbc.host.host_image_manifest.HostImageBuildDerived { input: input } =>
+      receipt_from(publication: holding_publication(input: input, digest: receipt_hex))
+    gunbc.host.host_image_manifest.HostImageBaseMediaAbsent { architecture: _ } => std.optional.Absent
+    gunbc.host.host_image_manifest.HostImageInstructionsRefused { reason: _ } => std.optional.Absent
+  }
+}
+
+fn observed(digest: std.content_hash.ContentHash) -> gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeChainloaderObservation {
+  gunbc.fleet.site_pxe_edge_converge.ChainloaderDigestObserved { digest: digest }
+}
+
+fn unobservable(reason: String) -> gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeChainloaderObservation {
+  gunbc.fleet.site_pxe_edge_converge.ChainloaderDigestUnobservable { reason: reason }
+}
+
+test fn a_host_image_read_back_at_its_receipt_digest_is_servable() -> Bool {
+  match x86_receipt() {
+    std.optional.Absent => false
+    std.optional.Present { value: receipt } =>
+      match gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_host_image_standing(receipt: receipt, name: image_name, observation: observed(digest: expected_digest)) {
+        gunbc.fleet.site_pxe_edge_converge.HostImageServable { name: n, digest: d } => (n as String) == (image_name as String) && std.content_hash.content_hash_equal(left: d, right: expected_digest)
+        gunbc.fleet.site_pxe_edge_converge.HostImageWithheld { name: _, withhold: _ } => false
+      }
+  }
+}
+
+test fn a_host_image_with_other_bytes_is_withheld_naming_the_expected_and_read_digests() -> Bool {
+  match x86_receipt() {
+    std.optional.Absent => false
+    std.optional.Present { value: receipt } =>
+      match gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_host_image_standing(receipt: receipt, name: image_name, observation: observed(digest: other_digest)) {
+        gunbc.fleet.site_pxe_edge_converge.HostImageServable { name: _, digest: _ } => false
+        gunbc.fleet.site_pxe_edge_converge.HostImageWithheld { name: n, withhold: gunbc.fleet.site_pxe_edge_converge.HostImageDigestDiffers { expected: e, observed: o } } =>
+          (n as String) == (image_name as String)
+            && std.content_hash.content_hash_equal(left: e, right: expected_digest)
+            && std.content_hash.content_hash_equal(left: o, right: other_digest)
+        gunbc.fleet.site_pxe_edge_converge.HostImageWithheld { name: _, withhold: _ } => false
+      }
+  }
+}
+
+test fn an_unreadable_host_image_is_withheld_with_the_reason_carried() -> Bool {
+  match x86_receipt() {
+    std.optional.Absent => false
+    std.optional.Present { value: receipt } =>
+      match gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_host_image_standing(receipt: receipt, name: image_name, observation: unobservable(reason: "sha256sum reported a permission error")) {
+        gunbc.fleet.site_pxe_edge_converge.HostImageServable { name: _, digest: _ } => false
+        gunbc.fleet.site_pxe_edge_converge.HostImageWithheld { name: n, withhold: gunbc.fleet.site_pxe_edge_converge.HostImageDigestUnobservable { reason: r } } =>
+          (n as String) == (image_name as String) && r == "sha256sum reported a permission error"
+        gunbc.fleet.site_pxe_edge_converge.HostImageWithheld { name: _, withhold: _ } => false
+      }
+  }
+}
+
+test fn one_host_image_with_wrong_bytes_leaves_the_other_servable() -> Bool {
+  match x86_receipt() {
+    std.optional.Absent => false
+    std.optional.Present { value: receipt } => {
+      let bad = gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_host_image_standing(receipt: receipt, name: peer_image_name, observation: observed(digest: other_digest))
+      let good = gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_host_image_standing(receipt: receipt, name: image_name, observation: observed(digest: expected_digest))
+      (match bad {
+        gunbc.fleet.site_pxe_edge_converge.HostImageWithheld { name: n, withhold: gunbc.fleet.site_pxe_edge_converge.HostImageDigestDiffers { expected: _, observed: _ } } => (n as String) == (peer_image_name as String)
+        _ => false
+      })
+        && (match good {
+          gunbc.fleet.site_pxe_edge_converge.HostImageServable { name: n, digest: _ } => (n as String) == (image_name as String)
+          _ => false
+        })
+    }
+  }
+}

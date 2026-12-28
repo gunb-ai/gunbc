@@ -2,27 +2,17 @@ module gunbc.instruments.merge_admission_capture
 
 
 
-fn env_var(name: std.types.NonEmptyStr) -> String? {
-  let env = extdeps.shell.shell.Env.Get(name: name)
-  match env.value {
-    Present { value: raw } =>
-      let line = std.algebra.trim(raw)
-      if line == "" { none } else { Present { value: line } }
-    Absent => none
-  }
-}
-
 fn capture_walk_attempt_id() -> gunbc.merge_admission_subject.WalkAttemptId? {
-  match env_var(name: "GUNBC_WALK_ATTEMPT_ID") {
+  match gunbc.environment_value.environment_value_trimmed(name: "GUNBC_WALK_ATTEMPT_ID") {
     Present { value: explicit } => gunbc.merge_admission_subject.compose_explicit_walk_attempt_id(explicit: explicit)
     Absent =>
-      match env_var(name: "GITHUB_RUN_ID") {
+      match gunbc.environment_value.environment_value_trimmed(name: "GITHUB_RUN_ID") {
         Absent => none
         Present { value: run_id } =>
-          match env_var(name: "GITHUB_RUN_ATTEMPT") {
+          match gunbc.environment_value.environment_value_trimmed(name: "GITHUB_RUN_ATTEMPT") {
             Absent => none
             Present { value: run_attempt } =>
-              match env_var(name: "GITHUB_JOB") {
+              match gunbc.environment_value.environment_value_trimmed(name: "GITHUB_JOB") {
                 Absent => none
                 Present { value: job } => gunbc.merge_admission_subject.compose_walk_attempt_id(
                   run_id: run_id,
@@ -44,7 +34,7 @@ fn tested_checkout_base_ref(event_name: String) -> std.types.GitRef {
 }
 
 fn current_event_name() -> String {
-  match env_var(name: "GITHUB_EVENT_NAME") {
+  match gunbc.environment_value.environment_value_trimmed(name: "GITHUB_EVENT_NAME") {
     Present { value: event_name } => event_name
     Absent => "workflow_dispatch"
   }

@@ -1,0 +1,312 @@
+module test.claim.a_value_put_into_a_path_is_taken_as_it_is_witness
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+data braced_word: String = "\{other\}"
+
+data plain_word: String = "first"
+
+service test.PathValues {
+  config { endpoint: "https://path-values.invalid" }
+
+  operation NoteEscaped {
+    input { word: String, other: String }
+    output { path: String from "path", success: Bool from "write_success" }
+    transport file { path: "/shelf/\{word\}" }
+  }
+
+  operation NoteInterpolated {
+    input { word: String, other: String }
+    output { path: String from "path", success: Bool from "write_success" }
+    transport file { path: "/shelf/{word}" }
+  }
+
+  operation NoteUnfilled {
+    input { word: String }
+    output { path: String from "path", success: Bool from "write_success" }
+    transport file { path: "/shelf/\{absent_word\}" }
+  }
+
+  operation NoteUnclosed {
+    input { word: String }
+    output { path: String from "path", success: Bool from "write_success" }
+    transport file { path: "/shelf/\{word" }
+  }
+
+  operation NoteComputed {
+    input { word: String }
+    output { path: String from "path", success: Bool from "write_success" }
+    transport file { path: join(["/shelf/", word], "") }
+  }
+
+  operation NoteNumbered {
+    input { word: String }
+    output { path: String from "path", success: Bool from "write_success" }
+    transport file { path: 17 }
+  }
+
+  operation AskBraced {
+    output { message: String from "message" }
+    readonly
+    transport rest { method: extdeps.ietf.http_semantics.GET, path: "/answer/{braced_word}" }
+  }
+
+  operation AskPlain {
+    output { message: String from "message" }
+    readonly
+    transport rest { method: extdeps.ietf.http_semantics.GET, path: "/answer/{plain_word}" }
+  }
+
+  operation AskUnfilled {
+    input { word: String }
+    output { message: String from "message" }
+    readonly
+    transport rest { method: extdeps.ietf.http_semantics.GET, path: "/answer/\{absent_word\}" }
+  }
+}
+
+data replay_store: String = "path-values"
+
+data realization_identity: std.types.NonEmptyStr = "path-values-files" as std.types.NonEmptyStr
+
+fn path_value_operation(operation: String) -> std.operation_argv.OperationRef {
+  std.operation_argv.OperationRef { path: "dag/test/claim/a_value_put_into_a_path_is_taken_as_it_is_witness.dag", service: "test.PathValues", operation: operation }
+}
+
+fn service_grant(service: String, verb: std.effect_grant.Verb, binding: std.effect_grant.HandlerBinding) -> std.effect_grant.Grant {
+  std.effect_grant.Grant {
+    verb: verb
+    root: std.effect_grant.NamespacePosition { tree: std.effect_grant.ServiceOpTree { service: service }, path: [] }
+    binding: binding
+    lifecycle: std.effect_grant.LifecycleByConstruction
+  }
+}
+
+fn answer_frame(operation: String, locator: String) -> v2.std.witness_evaluation.WitnessEvaluationFrame<Unit> {
+  v2.std.witness_evaluation.WitnessEvaluationFrame {
+    envelope: std.effect_grant.Envelope {
+      frame: std.materialization_ladder.Frame { name: "path-values", kind: std.materialization_ladder.SharedStateFrame }
+      grants: [test.claim.a_value_put_into_a_path_is_taken_as_it_is_witness.service_grant(service: "test.PathValues", verb: std.effect_grant.Read, binding: std.effect_grant.Replay { fixture_store: test.claim.a_value_put_into_a_path_is_taken_as_it_is_witness.replay_store })]
+    }
+    rest_fixtures: [extdeps.transports.rest.RestExchangeFixture {
+      store: test.claim.a_value_put_into_a_path_is_taken_as_it_is_witness.replay_store
+      invocation: extdeps.transports.rest.RestBoundOperationInvocation {
+        at: test.claim.a_value_put_into_a_path_is_taken_as_it_is_witness.path_value_operation(operation: operation)
+        method: extdeps.ietf.http_semantics.GET
+        target: extdeps.uri.Uri { scheme: extdeps.uri.Https, locator: locator }
+        input_digest: std.content_hash.Fnv1a64Structural { digest: "0000000000000000" }
+        auth_identity: extdeps.transports.rest.RestUnauthenticated
+      }
+      observation: extdeps.transports.rest.RestResponseObserved {
+        status: 200
+        body: extdeps.transports.rest.RestBodyRead { body: "\{\"message\":\"answered\"\}" }
+      }
+    }]
+    realization: none
+  }
+}
+
+fn registration_frame() -> v2.std.witness_evaluation.WitnessEvaluationFrame<Unit> {
+  let recorded = std.effect_grant.Replay { fixture_store: test.claim.a_value_put_into_a_path_is_taken_as_it_is_witness.replay_store }
+  v2.std.witness_evaluation.WitnessEvaluationFrame {
+    envelope: std.effect_grant.Envelope {
+      frame: std.materialization_ladder.Frame { name: "path-values", kind: std.materialization_ladder.SharedStateFrame }
+      grants: [test.claim.a_value_put_into_a_path_is_taken_as_it_is_witness.service_grant(service: "github.ActionsJitRunners", verb: std.effect_grant.Read, binding: recorded), test.claim.a_value_put_into_a_path_is_taken_as_it_is_witness.service_grant(service: "github.ActionsJitRunners", verb: std.effect_grant.Write, binding: recorded)]
+    }
+    rest_fixtures: []
+    realization: none
+  }
+}
+
+fn written_binding(at: std.operation_argv.OperationRef) -> v2.std.operation_realization.OperationBinding<String> {
+  v2.std.operation_realization.OperationBinding {
+    at: at,
+    handler: fn(state, _call) {
+      v2.std.operation_realization.OperationObserved {
+        observation: v2.std.operation_realization.FileObserved {
+          observation: extdeps.transports.file.FileOperationSucceeded { byte_count: std.measure.byte_size(count: std.nat.Zero), content: "" }
+        },
+        state: state,
+        elapsed: std.measure.second(count: 0),
+      }
+    },
+  }
+}
+
+fn file_frame(service: String, at: std.operation_argv.OperationRef) -> v2.std.witness_evaluation.WitnessEvaluationFrame<String> {
+  let modeled = std.effect_grant.ModeledRealization { realization: test.claim.a_value_put_into_a_path_is_taken_as_it_is_witness.realization_identity as String }
+  v2.std.witness_evaluation.WitnessEvaluationFrame {
+    envelope: std.effect_grant.Envelope {
+      frame: std.materialization_ladder.Frame { name: "path-values-files", kind: std.materialization_ladder.SharedStateFrame }
+      grants: [test.claim.a_value_put_into_a_path_is_taken_as_it_is_witness.service_grant(service: service, verb: std.effect_grant.Read, binding: modeled), test.claim.a_value_put_into_a_path_is_taken_as_it_is_witness.service_grant(service: service, verb: std.effect_grant.Write, binding: modeled)]
+    }
+    rest_fixtures: []
+    realization: std.optional.Present { value: v2.std.operation_realization.OperationRealization {
+      identity: test.claim.a_value_put_into_a_path_is_taken_as_it_is_witness.realization_identity,
+      initial: "",
+      epoch: v2.std.operation_realization.virtual_clock_origin(),
+      bindings: [test.claim.a_value_put_into_a_path_is_taken_as_it_is_witness.written_binding(at: at)],
+      advance: fn(state, _now) { state },
+    } }
+  }
+}
+
+fn framed_text<S>(frame: v2.std.witness_evaluation.WitnessEvaluationFrame<S>, subject: fn(Bool) -> String) -> String {
+  match v2.std.witness_evaluation.evaluate_in_witness_frame(frame: frame, subject: subject) {
+    v2.std.witness_evaluation.WitnessReturned { value } => value
+    v2.std.witness_evaluation.WitnessRefused { diagnostic } => concat("refused: ", v2.std.witness_evaluation.witness_diagnostic_rendered_reason(diagnostic: diagnostic))
+    v2.std.witness_evaluation.WitnessInterrupted { at: _, route: _, state: _ } => "interrupted"
+  }
+}
+
+fn note_escaped_path(word: String, other: String) -> String {
+  concat(test.PathValues.NoteEscaped(word: word, other: other).path, concat(" beside ", other))
+}
+
+fn note_interpolated_path(word: String, other: String) -> String {
+  concat(test.PathValues.NoteInterpolated(word: word, other: other).path, concat(" beside ", other))
+}
+
+fn written_path(path: String, other: String) -> String {
+  concat(extdeps.filesystem.filesystem_io.Filesystem.Write(path: path, content: "note").path, concat(" beside ", other))
+}
+
+fn created_path(path: String, other: String) -> String {
+  concat(extdeps.filesystem.filesystem_io.Filesystem.WriteCreateNew(path: path, content: "note").path, concat(" beside ", other))
+}
+
+fn escaped_text(word: String) -> String {
+  test.claim.a_value_put_into_a_path_is_taken_as_it_is_witness.framed_text(frame: test.claim.a_value_put_into_a_path_is_taken_as_it_is_witness.file_frame(service: "test.PathValues", at: test.claim.a_value_put_into_a_path_is_taken_as_it_is_witness.path_value_operation(operation: "NoteEscaped")), subject: fn(_scope) { test.claim.a_value_put_into_a_path_is_taken_as_it_is_witness.note_escaped_path(word: word, other: "plain") })
+}
+
+fn interpolated_text(word: String) -> String {
+  test.claim.a_value_put_into_a_path_is_taken_as_it_is_witness.framed_text(frame: test.claim.a_value_put_into_a_path_is_taken_as_it_is_witness.file_frame(service: "test.PathValues", at: test.claim.a_value_put_into_a_path_is_taken_as_it_is_witness.path_value_operation(operation: "NoteInterpolated")), subject: fn(_scope) { test.claim.a_value_put_into_a_path_is_taken_as_it_is_witness.note_interpolated_path(word: word, other: "plain") })
+}
+
+fn unfilled_text() -> String {
+  test.claim.a_value_put_into_a_path_is_taken_as_it_is_witness.framed_text(frame: test.claim.a_value_put_into_a_path_is_taken_as_it_is_witness.file_frame(service: "test.PathValues", at: test.claim.a_value_put_into_a_path_is_taken_as_it_is_witness.path_value_operation(operation: "NoteUnfilled")), subject: fn(_scope) { test.PathValues.NoteUnfilled(word: "first").path })
+}
+
+fn written_text(path: String) -> String {
+  test.claim.a_value_put_into_a_path_is_taken_as_it_is_witness.framed_text(frame: test.claim.a_value_put_into_a_path_is_taken_as_it_is_witness.file_frame(service: "Filesystem", at: gunbc.filesystem_model.filesystem_operation(operation: "Write")), subject: fn(_scope) { test.claim.a_value_put_into_a_path_is_taken_as_it_is_witness.written_path(path: path, other: "plain") })
+}
+
+fn created_text(path: String) -> String {
+  test.claim.a_value_put_into_a_path_is_taken_as_it_is_witness.framed_text(frame: test.claim.a_value_put_into_a_path_is_taken_as_it_is_witness.file_frame(service: "Filesystem", at: gunbc.filesystem_model.filesystem_operation(operation: "WriteCreateNew")), subject: fn(_scope) { test.claim.a_value_put_into_a_path_is_taken_as_it_is_witness.created_path(path: path, other: "plain") })
+}
+
+fn asked_braced(other: String) -> String {
+  match test.PathValues.AskBraced() {
+    extdeps.transports.rest.RestAnswered { answer } => concat(answer.message, concat(" beside ", other))
+    extdeps.transports.rest.RestRefused { refusal } => extdeps.transports.rest.rest_refusal_text(o: refusal)
+  }
+}
+
+fn asked_plain() -> String {
+  match test.PathValues.AskPlain() {
+    extdeps.transports.rest.RestAnswered { answer } => answer.message
+    extdeps.transports.rest.RestRefused { refusal } => extdeps.transports.rest.rest_refusal_text(o: refusal)
+  }
+}
+
+fn asked_unfilled() -> String {
+  match test.PathValues.AskUnfilled(word: "first") {
+    extdeps.transports.rest.RestAnswered { answer } => answer.message
+    extdeps.transports.rest.RestRefused { refusal } => extdeps.transports.rest.rest_refusal_text(o: refusal)
+  }
+}
+
+fn asked_braced_text() -> String {
+  test.claim.a_value_put_into_a_path_is_taken_as_it_is_witness.framed_text(frame: test.claim.a_value_put_into_a_path_is_taken_as_it_is_witness.answer_frame(operation: "AskBraced", locator: "path-values.invalid/answer/\{other\}"), subject: fn(_scope) { test.claim.a_value_put_into_a_path_is_taken_as_it_is_witness.asked_braced(other: "plain") })
+}
+
+fn asked_plain_text() -> String {
+  test.claim.a_value_put_into_a_path_is_taken_as_it_is_witness.framed_text(frame: test.claim.a_value_put_into_a_path_is_taken_as_it_is_witness.answer_frame(operation: "AskPlain", locator: "path-values.invalid/answer/first"), subject: fn(_scope) { test.claim.a_value_put_into_a_path_is_taken_as_it_is_witness.asked_plain() })
+}
+
+fn asked_unfilled_text() -> String {
+  test.claim.a_value_put_into_a_path_is_taken_as_it_is_witness.framed_text(frame: test.claim.a_value_put_into_a_path_is_taken_as_it_is_witness.answer_frame(operation: "AskUnfilled", locator: "path-values.invalid/answer/\{absent_word\}"), subject: fn(_scope) { test.claim.a_value_put_into_a_path_is_taken_as_it_is_witness.asked_unfilled() })
+}
+
+fn unclosed_text() -> String {
+  test.claim.a_value_put_into_a_path_is_taken_as_it_is_witness.framed_text(frame: test.claim.a_value_put_into_a_path_is_taken_as_it_is_witness.file_frame(service: "test.PathValues", at: test.claim.a_value_put_into_a_path_is_taken_as_it_is_witness.path_value_operation(operation: "NoteUnclosed")), subject: fn(_scope) { test.PathValues.NoteUnclosed(word: "first").path })
+}
+
+fn computed_text() -> String {
+  test.claim.a_value_put_into_a_path_is_taken_as_it_is_witness.framed_text(frame: test.claim.a_value_put_into_a_path_is_taken_as_it_is_witness.file_frame(service: "test.PathValues", at: test.claim.a_value_put_into_a_path_is_taken_as_it_is_witness.path_value_operation(operation: "NoteComputed")), subject: fn(_scope) { test.PathValues.NoteComputed(word: "first").path })
+}
+
+fn numbered_text() -> String {
+  test.claim.a_value_put_into_a_path_is_taken_as_it_is_witness.framed_text(frame: test.claim.a_value_put_into_a_path_is_taken_as_it_is_witness.file_frame(service: "test.PathValues", at: test.claim.a_value_put_into_a_path_is_taken_as_it_is_witness.path_value_operation(operation: "NoteNumbered")), subject: fn(_scope) { test.PathValues.NoteNumbered(word: "first").path })
+}
+
+fn registered(organization: std.types.NonEmptyStr) -> String {
+  match extdeps.github.actions_jit_runner.github.ActionsJitRunners.GenerateOrganizationJitConfig(installation_token: "fixture" as Secret, org: organization, name: "runner" as std.types.NonEmptyStr, runner_group_id: 1, labels: ["fixture"], work_folder: "work" as std.types.NonEmptyStr) {
+    extdeps.transports.rest.RestAnswered { answer: _ } => "answered"
+    extdeps.transports.rest.RestRefused { refusal } => extdeps.transports.rest.rest_refusal_text(o: refusal)
+  }
+}
+
+fn registered_text(organization: std.types.NonEmptyStr) -> String {
+  test.claim.a_value_put_into_a_path_is_taken_as_it_is_witness.framed_text(frame: test.claim.a_value_put_into_a_path_is_taken_as_it_is_witness.registration_frame(), subject: fn(_scope) { test.claim.a_value_put_into_a_path_is_taken_as_it_is_witness.registered(organization: organization) })
+}
+
+test fn a_placeholder_in_a_file_path_is_filled_with_its_value() -> Bool {
+  test.claim.a_value_put_into_a_path_is_taken_as_it_is_witness.escaped_text(word: "first") == "/shelf/first beside plain" && test.claim.a_value_put_into_a_path_is_taken_as_it_is_witness.interpolated_text(word: "first") == "/shelf/first beside plain"
+}
+
+test fn a_value_with_braces_stands_in_a_file_path_as_it_is() -> Bool {
+  test.claim.a_value_put_into_a_path_is_taken_as_it_is_witness.escaped_text(word: "\{other\}") == "/shelf/\{other\} beside plain"
+}
+
+test fn a_value_with_braces_stands_in_an_interpolated_file_path_as_it_is() -> Bool {
+  test.claim.a_value_put_into_a_path_is_taken_as_it_is_witness.interpolated_text(word: "\{other\}") == "/shelf/\{other\} beside plain"
+}
+
+test fn a_placeholder_in_a_file_path_that_finds_no_value_is_refused_by_name() -> Bool {
+  test.claim.a_value_put_into_a_path_is_taken_as_it_is_witness.unfilled_text() == "refused: modeled operation realization refused test.PathValues.NoteUnfilled: harness fault: a file operation's transport path did not resolve: undefined variable: absent_word (no real transport, recorded fixture or published mock was consulted)"
+}
+
+test fn the_path_of_a_write_holds_a_name_with_braces() -> Bool {
+  test.claim.a_value_put_into_a_path_is_taken_as_it_is_witness.written_text(path: "/shelf/\{other\}") == "/shelf/\{other\} beside plain"
+}
+
+test fn the_path_of_a_create_holds_a_name_with_braces() -> Bool {
+  test.claim.a_value_put_into_a_path_is_taken_as_it_is_witness.created_text(path: "/shelf/\{other\}") == "/shelf/\{other\} beside plain"
+}
+
+test fn the_paths_of_a_write_and_a_create_hold_a_plain_name() -> Bool {
+  test.claim.a_value_put_into_a_path_is_taken_as_it_is_witness.written_text(path: "/shelf/first") == "/shelf/first beside plain" && test.claim.a_value_put_into_a_path_is_taken_as_it_is_witness.created_text(path: "/shelf/first") == "/shelf/first beside plain"
+}
+
+test fn a_value_stands_in_an_address() -> Bool {
+  test.claim.a_value_put_into_a_path_is_taken_as_it_is_witness.asked_plain_text() == "answered"
+}
+
+test fn a_value_with_braces_stands_in_an_address_as_it_is() -> Bool {
+  test.claim.a_value_put_into_a_path_is_taken_as_it_is_witness.asked_braced_text() == "answered beside plain"
+}
+
+test fn a_placeholder_in_an_address_that_finds_no_value_is_refused_by_name() -> Bool {
+  test.claim.a_value_put_into_a_path_is_taken_as_it_is_witness.asked_unfilled_text() == "refused: undefined variable: absent_word"
+}
+
+test fn an_opening_brace_in_a_path_without_its_closing_one_is_refused() -> Bool {
+  test.claim.a_value_put_into_a_path_is_taken_as_it_is_witness.unclosed_text() == "refused: modeled operation realization refused test.PathValues.NoteUnclosed: harness fault: a file operation's transport path did not resolve: type error: the transport path opens a placeholder and does not close it (no real transport, recorded fixture or published mock was consulted)"
+}
+
+test fn a_computed_path_is_refused() -> Bool {
+  test.claim.a_value_put_into_a_path_is_taken_as_it_is_witness.computed_text() == "refused: modeled operation realization refused test.PathValues.NoteComputed: harness fault: a file operation's transport path did not resolve: type error: the transport path is neither a string literal nor an interpolation (no real transport, recorded fixture or published mock was consulted)"
+}
+
+test fn a_number_as_a_path_is_refused() -> Bool {
+  test.claim.a_value_put_into_a_path_is_taken_as_it_is_witness.numbered_text() == "refused: modeled operation realization refused test.PathValues.NoteNumbered: harness fault: a file operation's transport path did not resolve: type error: the transport path is neither a string literal nor an interpolation (no real transport, recorded fixture or published mock was consulted)"
+}
+
+test fn a_runner_registration_asks_under_the_name_of_its_organization() -> Bool {
+  test.claim.a_value_put_into_a_path_is_taken_as_it_is_witness.registered_text(organization: "first" as std.types.NonEmptyStr) == "refused: type error: missing exact REST replay fixture for bound invocation https://api.github.com/orgs/first/actions/runners/generate-jitconfig as BearerToken; real transport refused"
+}
+
+test fn a_runner_registration_asks_under_a_name_with_braces_as_it_is() -> Bool {
+  test.claim.a_value_put_into_a_path_is_taken_as_it_is_witness.registered_text(organization: "\{name\}" as std.types.NonEmptyStr) == "refused: type error: missing exact REST replay fixture for bound invocation https://api.github.com/orgs/\{name\}/actions/runners/generate-jitconfig as BearerToken; real transport refused"
+}

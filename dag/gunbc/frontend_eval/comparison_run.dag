@@ -1,0 +1,265 @@
+module gunbc.frontend_eval.comparison_run
+
+
+data design_path: String = "CLAUDE.md"
+
+data request_deadline: std.measure.Second = std.measure.second(count: 600)
+
+data completion_ceiling: Int = 16384
+
+data busy_rounds: std.nat.Nat = 300
+
+data busy_wait: std.measure.Second = std.measure.second(count: 3)
+
+fn compared_model_directory(model: gunbc.frontend_eval.comparison.ComparedModel) -> String {
+  concat("target/model-eval/", gunbc.frontend_eval.comparison.compared_model_id(model: model))
+}
+
+type PreparedTask
+  = TaskPrepared { system: String, user: String, original: String }
+  | TaskNotPrepared { detail: String }
+
+fn repair_prompt(task: gunbc.frontend_eval.task.EvalTask, broken: String) -> String {
+  join([
+    "This source file is written in a small typed functional language. It contains exactly one error, inside the declaration `",
+    task.subject.decl_name as String,
+    "`. The rest of the file is correct and shows the language's syntax.\n\n",
+    broken,
+    "\n\nReply with the complete corrected declaration `",
+    task.subject.decl_name as String,
+    "` in one code block, once, and nothing else. Change only what the error requires.",
+  ], "")
+}
+
+fn prepare_repair(task: gunbc.frontend_eval.task.EvalTask) -> PreparedTask {
+  let source = extdeps.filesystem.filesystem_io.Filesystem.Read(path: task.subject_path)
+  if !source.success {
+    TaskNotPrepared { detail: join(["could not read ", task.subject_path, ": ", source.error], "") }
+  } else if gunbc.frontend_eval.control.mutation_site_occurrences(haystack: source.content, needle: task.mutation.old) != 1 {
+    TaskNotPrepared { detail: "the planted error's site does not occur exactly once in the source" }
+  } else {
+    TaskPrepared { system: "", user: repair_prompt(task: task, broken: replace(source.content, task.mutation.old, task.mutation.new)), original: source.content }
+  }
+}
+
+fn prepare_principle(task: gunbc.frontend_eval.principle_task.PrincipleTask, system: String) -> PreparedTask {
+  TaskPrepared { system: system, user: gunbc.frontend_eval.principle_task.principle_prompt(task: task), original: "" }
+}
+
+fn claims_guidance() -> String {
+  join(concat(["Judge by these principles."], map(gunbc.design_argument.design_propositions, p => concat("- ", p.statement))), "\n")
+}
+
+fn prepare(task: gunbc.frontend_eval.comparison.ComparisonTask, design: String) -> PreparedTask {
+  match task {
+    gunbc.frontend_eval.comparison.RepairTask { task: t } => prepare_repair(task: t)
+    gunbc.frontend_eval.comparison.PrincipleTaskBare { task: t } => prepare_principle(task: t, system: "")
+    gunbc.frontend_eval.comparison.PrincipleTaskWithClaims { task: t } => prepare_principle(task: t, system: claims_guidance())
+    gunbc.frontend_eval.comparison.PrincipleTaskWithDesign { task: t } => prepare_principle(task: t, system: design)
+  }
+}
+
+fn message(role: String, content: String) -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_object([
+    extdeps.languages.json.emit.json_kv(key: "role", value: extdeps.languages.json.emit.json_string(s: role)),
+    extdeps.languages.json.emit.json_kv(key: "content", value: extdeps.languages.json.emit.json_string(s: content)),
+  ])
+}
+
+fn reasoning_members() -> std.types.List<extdeps.languages.json.emit.JsonKeyValue> {
+  match gunbc.harness.harness_reasoning_wire.harness_fabric_router_reasoning_kwargs(level: gunbc.harness.harness_reasoning_wire.ReasoningStandard) {
+    gunbc.harness.harness_reasoning_wire.ReasoningKwargsAdmitted { kwargs: k } => k
+    gunbc.harness.harness_reasoning_wire.ReasoningLevelUnsupported { unit: _, level: _, cause: _ } => []
+  }
+}
+
+fn request_json(session: String, model: gunbc.frontend_eval.comparison.ComparedModel, system: String, user: String) -> String {
+  let asked = [message(role: "user", content: user)]
+  let messages = if system == "" { asked } else { concat([message(role: "system", content: system)], asked) }
+  extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object(members: concat([
+    extdeps.languages.json.emit.json_kv(key: "model", value: extdeps.languages.json.emit.json_string(s: gunbc.frontend_eval.comparison.compared_model_id(model: model))),
+    extdeps.languages.json.emit.json_kv(key: "user", value: extdeps.languages.json.emit.json_string(s: session)),
+    extdeps.languages.json.emit.json_kv(key: "max_tokens", value: extdeps.languages.json.emit.json_int(n: completion_ceiling)),
+    extdeps.languages.json.emit.json_kv(key: "messages", value: extdeps.languages.json.emit.json_array(elements: messages)),
+  ], reasoning_members())))
+}
+
+fn block_text(block: gunbc.harness.harness_wire.HarnessWireBlock) -> String {
+  match block {
+    gunbc.harness.harness_wire.WireTextBlock { text: t } => t
+    gunbc.harness.harness_wire.WireThinkingBlock { thinking: _ } => ""
+    gunbc.harness.harness_wire.WireToolUseBlock { id: _, name: _, input: _ } => ""
+  }
+}
+
+fn row_from_body(task: gunbc.frontend_eval.comparison.ComparisonTask, original: String, body: String, answered_by: String, elapsed: std.observation.Measured<std.measure.Nanosecond>) -> gunbc.frontend_eval.comparison.ComparisonRow {
+  match gunbc.harness.harness_wire.harness_decode_chat_completion(unit: gunbc.harness.harness_reasoning_wire.Qwen38FlashNextOnFabricRouter, body: body) {
+    gunbc.harness.harness_wire.HarnessResponseUnreadable { cause: c } =>
+      gunbc.frontend_eval.comparison.row_not_run(task: task, detail: c, spend: gunbc.frontend_eval.comparison.attempt_spend(usage: gunbc.harness.harness_wire.UsageUnreadable { cause: c }, elapsed: elapsed), answered_by: answered_by)
+    gunbc.harness.harness_wire.HarnessResponseParsed { blocks: bs, stop_reason: stop, usage: u } => {
+      let spend = gunbc.frontend_eval.comparison.attempt_spend(usage: u, elapsed: elapsed)
+      let answer = join(map(bs, b => block_text(block: b)), "")
+      let finished = match stop { extdeps.llm.anthropic_messages_api.EndTurn => true _ => false }
+      if !finished { gunbc.frontend_eval.comparison.row_not_run(task: task, detail: concat("the reply stopped early: ", gunbc.harness.harness_wire.harness_stop_reason_wire(reason: stop)), spend: spend, answered_by: answered_by) }
+      else if std.algebra.trim(s: answer) == "" { gunbc.frontend_eval.comparison.row_not_run(task: task, detail: "the reply carries no text", spend: spend, answered_by: answered_by) }
+      else {
+        gunbc.frontend_eval.comparison.ComparisonRow { task: task, grade: gunbc.frontend_eval.comparison.grade_answer(task: task, original: original, answer: answer), spend: spend, answer: answer, answered_by: answered_by }
+      }
+    }
+  }
+}
+
+fn row_not_sent(task: gunbc.frontend_eval.comparison.ComparisonTask, detail: String) -> gunbc.frontend_eval.comparison.ComparisonRow {
+  gunbc.frontend_eval.comparison.row_not_run(task: task, detail: detail, spend: gunbc.frontend_eval.comparison.nothing_spent(cause: "no answer was requested" as std.types.NonEmptyStr), answered_by: "")
+}
+
+type AskOutcome
+  = Settled { row: gunbc.frontend_eval.comparison.ComparisonRow }
+  | RouterBusy { detail: String, elapsed: std.observation.Measured<std.measure.Nanosecond> }
+
+type AskWalk {
+  outcome: AskOutcome?
+  refused: std.types.List<std.observation.Measured<std.measure.Nanosecond>>
+}
+
+data nothing_asked: AskWalk = AskWalk { outcome: none, refused: [] }
+
+fn walk_after(walk: AskWalk, outcome: AskOutcome) -> AskWalk {
+  AskWalk {
+    outcome: std.optional.Present { value: outcome },
+    refused: match outcome {
+      Settled { row: _ } => walk.refused
+      RouterBusy { detail: _, elapsed: e } => concat(walk.refused, [e])
+    },
+  }
+}
+
+fn walk_is_settled(walk: AskWalk) -> Bool {
+  match walk.outcome {
+    std.optional.Absent => false
+    std.optional.Present { value: o } => match o {
+      Settled { row: _ } => true
+      RouterBusy { detail: _, elapsed: _ } => false
+    }
+  }
+}
+
+fn ask_once(url: std.types.NonEmptyStr, header_file: std.types.NonEmptyStr, scratch: String, session: String, model: gunbc.frontend_eval.comparison.ComparedModel, design: String, task: gunbc.frontend_eval.comparison.ComparisonTask) -> AskOutcome {
+  match prepare(task: task, design: design) {
+    TaskNotPrepared { detail: d } => Settled { row: row_not_sent(task: task, detail: d) }
+    TaskPrepared { system: s, user: u, original: o } => {
+      let body_file = concat(scratch, "/request.json")
+      let wrote = extdeps.filesystem.filesystem_io.Filesystem.Write(path: body_file, content: request_json(session: session, model: model, system: s, user: u))
+      if !wrote.success {
+        Settled { row: row_not_sent(task: task, detail: concat("could not write the request: ", wrote.error)) }
+      } else {
+        let r = gunbc.harness.harness_operator_route.operator_pinned_post_request(
+          url: url,
+          request_body_file: body_file as std.types.NonEmptyStr,
+          response_headers_file: concat(scratch, "/response.headers") as std.types.NonEmptyStr,
+          max_seconds: to_string(std.measure.second_count(s: request_deadline)) as std.types.NonEmptyStr,
+          hf: header_file,
+        )
+        let started = observed_monotonic_nanos(concat(gunbc.frontend_eval.comparison.task_id(task: task), "-sent"))
+        let posted = extdeps.http.client.http.Client.PostJsonFromFileWithHeaderFilePinned(
+          url: r.url,
+          request_body_file: r.request_body_file,
+          header_file: r.header_file,
+          response_headers_file: r.response_headers_file,
+          ca_file: r.ca_file,
+          pinned_pubkey_file: r.pinned_pubkey_file,
+          max_seconds: r.max_seconds,
+        )
+        let elapsed = std.observation.MeasuredValue { value: std.measure.nanosecond(count: observed_monotonic_nanos(concat(gunbc.frontend_eval.comparison.task_id(task: task), "-answered")) - started) }
+        let unfinished = gunbc.frontend_eval.comparison.attempt_spend(usage: gunbc.harness.harness_wire.UsageUnreadable { cause: "the reply carries no usage" }, elapsed: elapsed)
+        let headers = extdeps.filesystem.filesystem_io.Filesystem.Read(path: r.response_headers_file as String)
+        let dump = if headers.success { extdeps.http.header_dump.HeaderDumpRead { text: headers.content } } else { extdeps.http.header_dump.HeaderDumpUnread { cause: headers.error } }
+        if posted.success {
+          Settled { row: match gunbc.frontend_eval.comparison.answering_server(asked: model, dump: dump) {
+            gunbc.frontend_eval.comparison.ServedByAnother { detail: d } => gunbc.frontend_eval.comparison.row_not_run(task: task, detail: d, spend: unfinished, answered_by: "")
+            gunbc.frontend_eval.comparison.ServedByAskedModel { identity: i } => row_from_body(task: task, original: o, body: posted.body, answered_by: i, elapsed: elapsed)
+          } }
+        } else {
+          let detail = concat("curl exit ", to_string(posted.exit_code))
+          match extdeps.http.header_dump.http_header_dump_status(dump: dump) {
+            std.optional.Absent => Settled { row: gunbc.frontend_eval.comparison.row_not_run(task: task, detail: detail, spend: unfinished, answered_by: "") }
+            std.optional.Present { value: status } =>
+              if status == 429 { RouterBusy { detail: "HTTP 429", elapsed: elapsed } }
+              else { Settled { row: gunbc.frontend_eval.comparison.row_not_run(task: task, detail: join([detail, ", HTTP ", to_string(status)], ""), spend: unfinished, answered_by: "") } }
+          }
+        }
+      }
+    }
+  }
+}
+
+fn ask(url: std.types.NonEmptyStr, header_file: std.types.NonEmptyStr, scratch: String, session: String, model: gunbc.frontend_eval.comparison.ComparedModel, design: String, task: gunbc.frontend_eval.comparison.ComparisonTask) -> gunbc.frontend_eval.comparison.ComparisonRow {
+  let label = gunbc.frontend_eval.comparison.task_id(task: task)
+  let started = observed_monotonic_nanos(concat(label, "-asked"))
+  let walk = fold(std.nat.nat_range_inclusive(lo: 1, hi: busy_rounds), init: nothing_asked, f: (acc, round) =>
+    if walk_is_settled(walk: acc) { acc }
+    else {
+      let waited = round == 1 || extdeps.tools.sleep.sleep.Delay.Seconds(seconds: to_string(std.measure.second_count(s: busy_wait)) as std.types.NonEmptyStr).success
+      walk_after(walk: acc, outcome: if waited { ask_once(url: url, header_file: header_file, scratch: scratch, session: session, model: model, design: design, task: task) }
+        else { Settled { row: row_not_sent(task: task, detail: "the wait for a busy router failed") } })
+    })
+  let elapsed = std.observation.MeasuredValue { value: std.measure.nanosecond(count: observed_monotonic_nanos(concat(label, "-settled")) - started) }
+  settled_row(task: task, walk: walk, elapsed: elapsed)
+}
+
+fn settled_row(task: gunbc.frontend_eval.comparison.ComparisonTask, walk: AskWalk, elapsed: std.observation.Measured<std.measure.Nanosecond>) -> gunbc.frontend_eval.comparison.ComparisonRow {
+  gunbc.frontend_eval.comparison.row_with_waits(row: match walk.outcome {
+    std.optional.Absent => row_not_sent(task: task, detail: "no attempt was made")
+    std.optional.Present { value: o } => match o {
+      Settled { row: r } => r
+      RouterBusy { detail: d, elapsed: _ } => row_not_sent(task: task, detail: concat("the router stayed busy: ", d))
+    }
+  }, refused: walk.refused, elapsed: elapsed)
+}
+
+fn run_session(url: std.types.NonEmptyStr, header_dir: std.types.NonEmptyStr, header_file: std.types.NonEmptyStr, model: gunbc.frontend_eval.comparison.ComparedModel, tasks: std.types.List<gunbc.frontend_eval.comparison.ComparisonTask>, design: String, out: String) -> std.process.ProcessExit {
+  let session = join(["model-eval-", gunbc.frontend_eval.comparison.compared_model_id(model: model), "-", std.filesystem.path_basename(path: header_dir as String)], "")
+  write_outcome(out: out, model: model, rows: map(tasks, t => ask(url: url, header_file: header_file, scratch: header_dir as String, session: session, model: model, design: design, task: t)))
+}
+
+fn write_outcome(out: String, model: gunbc.frontend_eval.comparison.ComparedModel, rows: std.types.List<gunbc.frontend_eval.comparison.ComparisonRow>) -> std.process.ProcessExit {
+  let report = extdeps.filesystem.filesystem_io.Filesystem.Write(path: concat(out, "/report.md"), content: concat(gunbc.frontend_eval.comparison.comparison_report(model: model, rows: rows), "\n"))
+  let answers = extdeps.filesystem.filesystem_io.Filesystem.Write(path: concat(out, "/answers.md"), content: gunbc.frontend_eval.comparison.answers_text(rows: rows))
+  let missing = gunbc.frontend_eval.comparison.count_grade(rows: rows, key: "not_run")
+  if !report.success { std.process.exit_failure(reason: concat("could not write the report: ", report.error)) }
+  else if !answers.success { std.process.exit_failure(reason: concat("could not write the answers: ", answers.error)) }
+  else if missing > 0 { std.process.exit_failure(reason: join([to_string(missing), " of ", to_string(count(rows)), " tasks did not run; see ", out, "/report.md"], "")) }
+  else { std.process.ExitSuccess }
+}
+
+fn run_model(model: gunbc.frontend_eval.comparison.ComparedModel) -> std.process.ProcessExit {
+  run_tasks(model: model, tasks: gunbc.frontend_eval.comparison.comparison_tasks(), out: compared_model_directory(model: model))
+}
+
+fn run_sample(model: gunbc.frontend_eval.comparison.ComparedModel) -> std.process.ProcessExit {
+  let sample = flat_map(gunbc.frontend_eval.comparison.comparison_families, f =>
+    take(filter(gunbc.frontend_eval.comparison.comparison_tasks(), t => gunbc.frontend_eval.comparison.family_key(family: gunbc.frontend_eval.comparison.task_family(task: t)) == gunbc.frontend_eval.comparison.family_key(family: f)), n: 1))
+  run_tasks(model: model, tasks: sample, out: concat(compared_model_directory(model: model), "-sample"))
+}
+
+fn run_tasks(model: gunbc.frontend_eval.comparison.ComparedModel, tasks: std.types.List<gunbc.frontend_eval.comparison.ComparisonTask>, out: String) -> std.process.ProcessExit {
+  let route = gunbc.harness.harness_operator_route.harness_router_operator_route
+  let design = extdeps.filesystem.filesystem_io.Filesystem.Read(path: design_path)
+  let dir = extdeps.shell.shell.Mkdir.Parents(path: out as std.types.FilePath)
+  if !design.success { std.process.exit_failure(reason: concat("could not read the design document: ", design.error)) }
+  else if !dir.success { std.process.exit_failure(reason: concat("could not create ", out)) }
+  else {
+    match gunbc.harness.harness_operator_route.operator_chat_completions_url(route: route) {
+      std.optional.Absent => std.process.exit_failure(reason: "the router URL could not be composed")
+      std.optional.Present { value: url } =>
+        match gunbc.harness.harness_operator_route.operator_open_header(route: route) {
+          gunbc.harness.harness_operator_route.OperatorHeaderRefused { detail: d } => std.process.exit_failure(reason: d)
+          gunbc.harness.harness_operator_route.OperatorHeaderOpened { header_dir: hd, header_file: hf } => {
+            let written = run_session(url: url, header_dir: hd, header_file: hf, model: model, tasks: tasks, design: design.content, out: out)
+            if gunbc.harness.harness_operator_route.operator_close_header(header_dir: hd) { written }
+            else { std.process.exit_failure(reason: concat("the credential directory could not be removed: ", hd as String)) }
+          }
+        }
+    }
+  }
+}

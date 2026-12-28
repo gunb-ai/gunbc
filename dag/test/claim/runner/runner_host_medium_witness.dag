@@ -13,6 +13,7 @@ fn fixture_baked_release() -> gunbc.runner.runner_host_medium.RunnerHostBakedRel
 
 data mtcollins1_runner_host: gunbc.runner.runner_host_medium.RunnerHostMediumHost = gunbc.runner.runner_host_medium.RunnerHostMediumHost {
   machine: gunbc.machine_intake.mtcollins1_census_image.mtcollins1_census_machine,
+  architecture: extdeps.toolchain.types.Aarch64,
   console_device: gunbc.machine_intake.mtcollins1_census_image.mtcollins1_census_console_device,
   console_kernel_arg: gunbc.machine_intake.mtcollins1_census_image.mtcollins1_census_console_arg,
 }
@@ -113,6 +114,7 @@ test fn the_runner_image_derives_with_the_slot_runner_and_a_program_that_never_h
     }
     gunbc.runner.runner_host_medium.RunnerHostMediumRunnerUnpublished { binary_release: _ } => false
     gunbc.runner.runner_host_medium.RunnerHostMediumUserDataRefused { reason: _ } => false
+    gunbc.runner.runner_host_medium.RunnerHostMediumBaseMediaAbsent { architecture: _ } => false
   }
 }
 
@@ -222,6 +224,7 @@ test fn the_seed_artifact_digest_keys_the_build_and_its_url_does_not() -> Bool {
     }
     gunbc.runner.runner_host_medium.RunnerHostMediumRunnerUnpublished { binary_release: _ } => false
     gunbc.runner.runner_host_medium.RunnerHostMediumUserDataRefused { reason: _ } => false
+    gunbc.runner.runner_host_medium.RunnerHostMediumBaseMediaAbsent { architecture: _ } => false
   }
 }
 
@@ -233,6 +236,7 @@ fn admission_refuses_with(input: extdeps.provisioning.ubuntu_seeded_install_medi
       extdeps.provisioning.ubuntu_seeded_install_media.SeedArtifactNameReserved { name: _ } => cause == "reserved"
       extdeps.provisioning.ubuntu_seeded_install_media.SeedArtifactNameCollidesWithSeedFile { name: _ } => cause == "collides"
       extdeps.provisioning.ubuntu_seeded_install_media.SeedArtifactNameDuplicated { name: _ } => cause == "duplicated"
+      extdeps.provisioning.ubuntu_seeded_install_media.SeedImageStemNotABasename { stem: _ } => false
     })
   }
 }
@@ -258,6 +262,72 @@ test fn seed_artifact_names_are_admitted_only_as_fresh_basenames() -> Bool {
     }
     gunbc.runner.runner_host_medium.RunnerHostMediumRunnerUnpublished { binary_release: _ } => false
     gunbc.runner.runner_host_medium.RunnerHostMediumUserDataRefused { reason: _ } => false
+    gunbc.runner.runner_host_medium.RunnerHostMediumBaseMediaAbsent { architecture: _ } => false
+  }
+}
+
+fn with_seed_files(input: extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuildInput, files: std.types.List<extdeps.provisioning.ubuntu_seeded_install_media.NoCloudSeedFile>) -> extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuildInput {
+  extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuildInput {
+    stock_artifact: input.stock_artifact,
+    nocloud_dir_on_iso: input.nocloud_dir_on_iso,
+    user_data_body: input.user_data_body,
+    seed_files: files,
+    seed_artifacts: input.seed_artifacts,
+    grub_kernel_cmdline: input.grub_kernel_cmdline,
+    volume_id: input.volume_id,
+    pinned_dates: input.pinned_dates,
+    image_stem: input.image_stem,
+    builder_revision: input.builder_revision,
+  }
+}
+
+fn seed_file_admission_cause(input: extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuildInput, files: std.types.List<extdeps.provisioning.ubuntu_seeded_install_media.NoCloudSeedFile>) -> String {
+  match extdeps.provisioning.ubuntu_seeded_install_media.seeded_install_media_seed_artifact_admission(input: with_seed_files(input: input, files: files)) {
+    extdeps.provisioning.ubuntu_seeded_install_media.SeedArtifactsAdmitted { artifacts: _ } => "admitted"
+    extdeps.provisioning.ubuntu_seeded_install_media.SeedArtifactsRefused { refusals: rs } =>
+      if any(rs, r => match r { extdeps.provisioning.ubuntu_seeded_install_media.SeedArtifactNameReserved { name: _ } => true _ => false }) { "reserved" }
+      else if any(rs, r => match r { extdeps.provisioning.ubuntu_seeded_install_media.SeedArtifactNameNotABasename { name: _ } => true _ => false }) { "basename" }
+      else if any(rs, r => match r { extdeps.provisioning.ubuntu_seeded_install_media.SeedArtifactNameDuplicated { name: _ } => true _ => false }) { "duplicated" }
+      else { "other" }
+  }
+}
+
+fn seed_file_named(n: String) -> extdeps.provisioning.ubuntu_seeded_install_media.NoCloudSeedFile {
+  extdeps.provisioning.ubuntu_seeded_install_media.NoCloudSeedFile { name: n as std.types.NonEmptyStr, content: "witness seed" as std.types.NonEmptyStr }
+}
+
+test fn the_runner_user_data_body_is_the_rendered_live_commands_and_carries_no_storage() -> Bool {
+  match gunbc.runner.runner_host_medium.runner_host_medium_image(host: mtcollins1_runner_host, baked: fixture_baked_release()) {
+    gunbc.runner.runner_host_medium.RunnerHostMediumImageDerived { input: input, runner: _ } => {
+      let rendered = match gunbc.os_install_emit.autoinstall_live_commands_user_data(payload: gunbc.host.host_image_manifest.host_image_augmented_live_commands(nocloud_dir: gunbc.runner.runner_host_medium.runner_host_medium_nocloud_dir, live_commands: gunbc.runner.runner_host_medium.runner_host_medium_live_commands)) {
+        gunbc.os_install_emit.AutoinstallUserDataRendered { content: content } => content
+        gunbc.os_install_emit.AutoinstallUserDataRefused { reason: _ } => ""
+      }
+      (input.user_data_body as String) == rendered
+        && string_contains(s: input.user_data_body as String, pattern: "autoinstall:")
+        && string_contains(s: input.user_data_body as String, pattern: "interactive-sections")
+        && string_contains(s: input.user_data_body as String, pattern: "*")
+        && !string_contains(s: input.user_data_body as String, pattern: "storage")
+    }
+    gunbc.runner.runner_host_medium.RunnerHostMediumRunnerUnpublished { binary_release: _ } => false
+    gunbc.runner.runner_host_medium.RunnerHostMediumUserDataRefused { reason: _ } => false
+    gunbc.runner.runner_host_medium.RunnerHostMediumBaseMediaAbsent { architecture: _ } => false
+  }
+}
+
+test fn seed_files_that_shadow_nocloud_files_or_duplicate_are_refused() -> Bool {
+  match gunbc.runner.runner_host_medium.runner_host_medium_image(host: mtcollins1_runner_host, baked: fixture_baked_release()) {
+    gunbc.runner.runner_host_medium.RunnerHostMediumImageDerived { input: input, runner: _ } => {
+      let base = input.seed_files
+      seed_file_admission_cause(input: input, files: append(base, items: [seed_file_named(n: "user-data")])) == "reserved"
+        && seed_file_admission_cause(input: input, files: append(base, items: [seed_file_named(n: "vendor-data")])) == "reserved"
+        && seed_file_admission_cause(input: input, files: append(base, items: [seed_file_named(n: "../../boot/grub/x")])) == "basename"
+        && seed_file_admission_cause(input: input, files: append(base, items: [seed_file_named(n: gunbc.runner.runner_host_medium.runner_host_medium_program_file as String)])) == "duplicated"
+        && seed_file_admission_cause(input: input, files: append(base, items: [seed_file_named(n: "witness-note")])) == "admitted"
+    }
+    gunbc.runner.runner_host_medium.RunnerHostMediumRunnerUnpublished { binary_release: _ } => false
+    gunbc.runner.runner_host_medium.RunnerHostMediumUserDataRefused { reason: _ } => false
+    gunbc.runner.runner_host_medium.RunnerHostMediumBaseMediaAbsent { architecture: _ } => false
   }
 }
 
@@ -324,6 +394,7 @@ test fn a_seed_artifact_pin_is_judged_with_its_algorithm_not_by_hex_alone() -> B
     }
     gunbc.runner.runner_host_medium.RunnerHostMediumRunnerUnpublished { binary_release: _ } => false
     gunbc.runner.runner_host_medium.RunnerHostMediumUserDataRefused { reason: _ } => false
+    gunbc.runner.runner_host_medium.RunnerHostMediumBaseMediaAbsent { architecture: _ } => false
   }
 }
 

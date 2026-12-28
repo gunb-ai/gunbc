@@ -23,7 +23,7 @@ test fn w_host_021171_s_committed_controller_row_resolves_endpoint_board_and_rou
   }
 }
 
-data host_021171_bmc_address: String = "192.168.0.48"
+data host_021171_bmc_address: String = "192.168.0.77"
 
 test fn w_the_expected_serial_is_read_from_the_dated_row_and_not_typed_by_the_entry() -> Bool {
   match gunbc.host.network_install_ci.network_install_ci_reported_serial(host: ci_host) {
@@ -49,33 +49,252 @@ test fn w_the_admitted_binding_carries_bobo_s_bound_mac_from_his_nic_row() -> Bo
     std.optional.Absent => false
     std.optional.Present { value: request } =>
       match gunbc.host.network_install_ci.network_install_ci_binding(request: request, decided_at: ci_decided_at) {
-        std.optional.Absent => false
-        std.optional.Present { value: binding } =>
+        gunbc.fleet.site_pxe_edge_converge.RequestWithheld { standing: _ } => false
+        gunbc.fleet.site_pxe_edge_converge.RequestClientUnparseable { error: _ } => false
+        gunbc.fleet.site_pxe_edge_converge.RequestBound { binding: binding } =>
           (extdeps.network.mac.render_mac_address(addr: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_binding_mac(binding: binding)) as String)
-            == (gunbc.machine_intake.srv15_host_nic_observation.srv15_host_nic_mac as String)
+            == (gunbc.machine_intake.srv15_host_nic_observation.srv15_lan1_nic_mac as String)
       }
   }
 }
 
 test fn w_the_chain_resolver_reports_the_pin_ledger_and_never_a_chain_of_its_own() -> Bool {
-  match gunbc.host.network_install.network_install_client_for(host: ci_host) {
+  all(xs: pinned_architectures(), where: architecture =>
+    match gunbc.host.network_install_ci.network_install_ci_chain(architecture: architecture) {
+      std.optional.Absent => ! any(xs: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_chain_pins, where: pin =>
+        match pin {
+          gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeChainPinned { chain: pinned } =>
+            pinned.architecture == architecture && edge_boots_an_install(chain: pinned)
+          gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeChainUnpinned { architecture: _, audience: _, obligation: _ } => false
+        })
+      std.optional.Present { value: chain } =>
+        chain.architecture == architecture
+          && edge_boots_an_install(chain: chain)
+          && ledger_holds_exactly(chain: chain)
+    })
+}
+
+test fn w_an_x86_64_unit_gets_the_chain_the_edge_boots_its_install_from() -> Bool {
+  match gunbc.host.network_install_ci.network_install_ci_chain(architecture: extdeps.toolchain.types.X86_64) {
     std.optional.Absent => false
-    std.optional.Present { value: client_row } =>
-      match gunbc.host.network_install_ci.network_install_ci_chain(architecture: client_row.architecture) {
-        std.optional.Absent => ! any(xs: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_chain_pins, where: pin => pin_pinned_for(architecture: client_row.architecture, pin: pin))
-        std.optional.Present { value: chain } =>
-          chain.architecture == client_row.architecture
-            && gunbc.site_pxe_edge.site_edge_chain_audience_word(audience: chain.audience)
-              == gunbc.site_pxe_edge.site_edge_chain_audience_word(audience: gunbc.site_pxe_edge.InstallBoundClients)
-      }
+    std.optional.Present { value: chain } =>
+      chain.architecture == extdeps.toolchain.types.X86_64
+        && ledger_holds_exactly(chain: chain)
+        && (match gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_install_chain(
+              architecture: extdeps.toolchain.types.X86_64,
+              chains: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_pinned_chains(pins: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_chain_pins),
+            ) {
+              std.optional.Absent => false
+              std.optional.Present { value: install } => chain_matches_entry(pinned: install.chain, chain: chain)
+            })
   }
 }
 
-fn pin_pinned_for(architecture: extdeps.toolchain.types.Architecture, pin: SitePxeEdgeChainPin) -> Bool {
-  match pin {
-    gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeChainPinned { chain: chain } =>
-      chain.architecture == architecture && chain.audience == gunbc.site_pxe_edge.InstallBoundClients
-    gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeChainUnpinned { architecture: _, audience: _, obligation: _ } => false
+test fn w_the_aarch64_answer_stays_the_install_bound_pin() -> Bool {
+  match gunbc.host.network_install_ci.network_install_ci_chain(architecture: extdeps.toolchain.types.Aarch64) {
+    std.optional.Absent => false
+    std.optional.Present { value: chain } =>
+      chain.architecture == extdeps.toolchain.types.Aarch64
+        && chain.audience == gunbc.site_pxe_edge.InstallBoundClients
+        && ledger_holds_exactly(chain: chain)
+        && edge_boots_an_install(chain: chain)
+  }
+}
+
+test fn w_the_ledger_check_rejects_a_chain_whose_member_verifier_changed() -> Bool {
+  match gunbc.host.network_install_ci.network_install_ci_chain(architecture: extdeps.toolchain.types.X86_64) {
+    std.optional.Absent => false
+    std.optional.Present { value: chain } =>
+      ledger_holds_exactly(chain: chain)
+        && ! ledger_holds_exactly(chain: with_first_member_verifier_changed(chain: chain))
+  }
+}
+
+test fn w_the_ledger_check_rejects_the_first_two_members_swapped() -> Bool {
+  match gunbc.host.network_install_ci.network_install_ci_chain(architecture: extdeps.toolchain.types.X86_64) {
+    std.optional.Absent => false
+    std.optional.Present { value: chain } =>
+      ledger_holds_exactly(chain: chain)
+        && ! ledger_holds_exactly(chain: with_first_two_members_swapped(chain: chain))
+  }
+}
+
+test fn w_the_ledger_check_rejects_a_chain_taken_from_other_media() -> Bool {
+  match gunbc.host.network_install_ci.network_install_ci_chain(architecture: extdeps.toolchain.types.X86_64) {
+    std.optional.Absent => false
+    std.optional.Present { value: chain } =>
+      ledger_holds_exactly(chain: chain)
+        && ! ledger_holds_exactly(chain: with_media_replaced(
+              chain: chain,
+              media: extdeps.provisioning.ubuntu_install_media.noble_numbat_2404_5_live_server_arm64,
+            ))
+  }
+}
+
+fn pinned_architectures() -> std.types.List<extdeps.toolchain.types.Architecture> {
+  fold(
+    gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_chain_pins,
+    init: [],
+    f: (acc, pin) => match pin {
+      gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeChainPinned { chain: chain } =>
+        if any(xs: acc, where: seen => seen == chain.architecture) { acc } else { acc + [chain.architecture] }
+      gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeChainUnpinned { architecture: architecture, audience: _, obligation: _ } =>
+        if any(xs: acc, where: seen => seen == architecture) { acc } else { acc + [architecture] }
+    },
+  )
+}
+
+fn edge_boots_an_install(chain: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgePinnedChain) -> Bool {
+  match gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_install_chain_of(chain: chain) {
+    std.optional.Present { value: _ } => true
+    std.optional.Absent => false
+  }
+}
+
+fn ledger_holds_exactly(chain: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgePinnedChain) -> Bool {
+  any(xs: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_chain_pins, where: pin =>
+    match pin {
+      gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeChainPinned { chain: pinned } => chain_matches_entry(pinned: pinned, chain: chain)
+      gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeChainUnpinned { architecture: _, audience: _, obligation: _ } => false
+    })
+}
+
+fn chain_matches_entry(pinned: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgePinnedChain, chain: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgePinnedChain) -> Bool {
+  pinned.architecture == chain.architecture
+    && pinned.audience == chain.audience
+    && (pinned.citation as String) == (chain.citation as String)
+    && chain_media_matches(pinned: pinned, chain: chain)
+    && members_in_order_match(
+        pinned: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_pinned_members(chain: pinned),
+        chain: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_pinned_members(chain: chain),
+      )
+}
+
+fn members_in_order_match(pinned: std.types.List<gunbc.fleet.site_pxe_edge_converge.SitePxeEdgePinnedMember>, chain: std.types.List<gunbc.fleet.site_pxe_edge_converge.SitePxeEdgePinnedMember>) -> Bool {
+  std.algebra.zip_eq(
+    a: pinned,
+    b: chain,
+    eq: (pinned_member, chain_member) => member_matches(pinned: pinned_member, chain: chain_member),
+  )
+}
+
+fn member_matches(pinned: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgePinnedMember, chain: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgePinnedMember) -> Bool {
+  pinned.member.role == chain.member.role
+    && pinned.member.verifier == chain.member.verifier
+    && (pinned.member.served_path as String) == (chain.member.served_path as String)
+    && std.content_hash.content_hash_equal(
+        left: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_member_digest(m: pinned),
+        right: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_member_digest(m: chain),
+      )
+}
+
+fn chain_media_matches(pinned: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgePinnedChain, chain: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgePinnedChain) -> Bool {
+  match gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_chain_media(chain: pinned) {
+    gunbc.fleet.site_pxe_edge_converge.ChainMediaOne { media: pinned_media } =>
+      match gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_chain_media(chain: chain) {
+        gunbc.fleet.site_pxe_edge_converge.ChainMediaOne { media: chain_media } => media_matches(pinned: pinned_media, chain: chain_media)
+        gunbc.fleet.site_pxe_edge_converge.ChainMediaRefused { cause: _ } => false
+      }
+    gunbc.fleet.site_pxe_edge_converge.ChainMediaRefused { cause: _ } => false
+  }
+}
+
+fn media_matches(pinned: extdeps.provisioning.ubuntu_install_media.UbuntuInstallMediaArtifactRow, chain: extdeps.provisioning.ubuntu_install_media.UbuntuInstallMediaArtifactRow) -> Bool {
+  pinned.content_sha256 == chain.content_sha256
+    && (extdeps.provisioning.ubuntu_install_media.ubuntu_install_media_filename(artifact: pinned) as String)
+        == (extdeps.provisioning.ubuntu_install_media.ubuntu_install_media_filename(artifact: chain) as String)
+    && (pinned.point_release as String) == (chain.point_release as String)
+    && (extdeps.provisioning.ubuntu_install_media.ubuntu_install_media_architecture_wire(arch: pinned.architecture) as String)
+        == (extdeps.provisioning.ubuntu_install_media.ubuntu_install_media_architecture_wire(arch: chain.architecture) as String)
+    && (extdeps.provisioning.ubuntu_install_media.ubuntu_install_media_flavor_wire(flavor: pinned.flavor) as String)
+        == (extdeps.provisioning.ubuntu_install_media.ubuntu_install_media_flavor_wire(flavor: chain.flavor) as String)
+}
+
+fn with_first_member_verifier_changed(chain: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgePinnedChain) -> gunbc.fleet.site_pxe_edge_converge.SitePxeEdgePinnedChain {
+  gunbc.fleet.site_pxe_edge_converge.SitePxeEdgePinnedChain {
+    architecture: chain.architecture,
+    audience: chain.audience,
+    members: std.algebra.FreeSemigroup {
+      head: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgePinnedMember {
+        member: extdeps.provisioning.network_boot.NetworkBootLoaderMember {
+          role: chain.members.head.member.role,
+          served_path: chain.members.head.member.served_path,
+          verifier: other_verifier(verifier: chain.members.head.member.verifier),
+        },
+        source: chain.members.head.source,
+      },
+      tail: chain.members.tail,
+    },
+    citation: chain.citation,
+  }
+}
+
+fn other_verifier(verifier: extdeps.provisioning.network_boot.NetworkBootLoaderVerifier) -> extdeps.provisioning.network_boot.NetworkBootLoaderVerifier {
+  match verifier {
+    extdeps.provisioning.network_boot.FirmwareSignatureDatabase => extdeps.provisioning.network_boot.NotAuthenticated
+    extdeps.provisioning.network_boot.ShimVendorCertificate => extdeps.provisioning.network_boot.NotAuthenticated
+    extdeps.provisioning.network_boot.ShimLockProtocol => extdeps.provisioning.network_boot.NotAuthenticated
+    extdeps.provisioning.network_boot.NotAuthenticated => extdeps.provisioning.network_boot.ShimLockProtocol
+  }
+}
+
+type SwapWalk {
+  swapped: Bool
+  pending: std.optional.Optional<gunbc.fleet.site_pxe_edge_converge.SitePxeEdgePinnedMember>
+  head: std.optional.Optional<gunbc.fleet.site_pxe_edge_converge.SitePxeEdgePinnedMember>
+  tail: std.types.List<gunbc.fleet.site_pxe_edge_converge.SitePxeEdgePinnedMember>
+}
+
+fn with_first_two_members_swapped(chain: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgePinnedChain) -> gunbc.fleet.site_pxe_edge_converge.SitePxeEdgePinnedChain {
+  let walked = fold(
+    gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_pinned_members(chain: chain),
+    init: SwapWalk {
+      swapped: false,
+      pending: std.optional.Absent,
+      head: std.optional.Absent,
+      tail: [],
+    },
+    f: (acc, m) => if acc.swapped {
+      SwapWalk { swapped: true, pending: acc.pending, head: acc.head, tail: acc.tail + [m] }
+    } else {
+      match acc.pending {
+        std.optional.Absent => SwapWalk { swapped: false, pending: std.optional.Present { value: m }, head: acc.head, tail: acc.tail }
+        std.optional.Present { value: p } => SwapWalk { swapped: true, pending: std.optional.Absent, head: std.optional.Present { value: m }, tail: acc.tail + [p] }
+      }
+    },
+  )
+  match walked.head {
+    std.optional.Absent => chain
+    std.optional.Present { value: head } => gunbc.fleet.site_pxe_edge_converge.SitePxeEdgePinnedChain {
+      architecture: chain.architecture,
+      audience: chain.audience,
+      members: std.algebra.FreeSemigroup { head: head, tail: walked.tail },
+      citation: chain.citation,
+    }
+  }
+}
+
+fn with_media_replaced(chain: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgePinnedChain, media: extdeps.provisioning.ubuntu_install_media.UbuntuInstallMediaArtifactRow) -> gunbc.fleet.site_pxe_edge_converge.SitePxeEdgePinnedChain {
+  gunbc.fleet.site_pxe_edge_converge.SitePxeEdgePinnedChain {
+    architecture: chain.architecture,
+    audience: chain.audience,
+    members: std.algebra.FreeSemigroup {
+      head: with_member_media(member: chain.members.head, media: media),
+      tail: map(chain.members.tail, m => with_member_media(member: m, media: media)),
+    },
+    citation: chain.citation,
+  }
+}
+
+fn with_member_media(member: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgePinnedMember, media: extdeps.provisioning.ubuntu_install_media.UbuntuInstallMediaArtifactRow) -> gunbc.fleet.site_pxe_edge_converge.SitePxeEdgePinnedMember {
+  gunbc.fleet.site_pxe_edge_converge.SitePxeEdgePinnedMember {
+    member: member.member,
+    source: match member.source {
+      gunbc.fleet.site_pxe_edge_converge.VerifiedMediaSource { media: _, source: s, pin: p, digest: d } =>
+        gunbc.fleet.site_pxe_edge_converge.VerifiedMediaSource { media: media, source: s, pin: p, digest: d }
+      gunbc.fleet.site_pxe_edge_converge.IpxeBuildSource { build: b } => gunbc.fleet.site_pxe_edge_converge.IpxeBuildSource { build: b }
+      gunbc.fleet.site_pxe_edge_converge.RenderedSource { content: c, digest: d } => gunbc.fleet.site_pxe_edge_converge.RenderedSource { content: c, digest: d }
+    },
   }
 }
 
@@ -90,16 +309,16 @@ test fn w_host_021171_is_not_dispatched_today_and_the_refusal_names_everything_m
   }
 }
 
-test fn w_the_refusal_names_the_missing_bmc_secure_standing_and_the_1d_c_frontier() -> Bool {
+test fn w_the_refusal_names_the_missing_secured_controller_evidence_and_its_producer() -> Bool {
   any(
     xs: gunbc.host.network_install_ci.network_install_ci_missing(
     host: ci_host, dispatch_id: ci_dispatch_id, decided_at: ci_decided_at,
     password_file: std.optional.Present { value: ci_password_path }, edge_view: std.optional.Present { value: gunbc.host.network_install_ci.CiEdgeReady },
   ),
     where: item =>
-      std.algebra.string_contains(s: item.input as String, pattern: "BmcSecureStanding")
-        && std.algebra.string_contains(s: item.cause as String, pattern: "managed_host_binding_for")
-        && std.algebra.string_contains(s: item.cause as String, pattern: "1d-c")
+      std.algebra.string_contains(s: item.input as String, pattern: "secured-controller evidence")
+        && std.algebra.string_contains(s: item.cause as String, pattern: "arrival_secured_controller_evidence")
+        && std.algebra.string_contains(s: item.cause as String, pattern: "bringup-records-a-new-units-readings-itself")
   )
 }
 
@@ -108,19 +327,11 @@ test fn w_the_refusal_names_the_arrival_row_and_the_unit_key_binding_too() -> Bo
     host: ci_host, dispatch_id: ci_dispatch_id, decided_at: ci_decided_at,
     password_file: std.optional.Present { value: ci_password_path }, edge_view: std.optional.Present { value: gunbc.host.network_install_ci.CiEdgeReady },
   )
-  let arrival_absent = match gunbc.machine_intake.arrival_subject.arrival_population_row_in(population: gunbc.machine_intake.arrival_subject.arrival_converge_population, wire: ci_host as String) {
-    std.optional.Absent => true
-    std.optional.Present { value: _ } => false
-  }
-  let unit_absent = match gunbc.host.network_install_ci.network_install_ci_unit_row(host: ci_host) {
-    std.optional.Absent => true
-    std.optional.Present { value: _ } => false
-  }
   let names_arrival = any(xs: missing, where: item =>
-    std.algebra.string_contains(s: item.input as String, pattern: "arrival population row"))
+    std.algebra.string_contains(s: item.input as String, pattern: "secured-controller evidence"))
   let names_unit = any(xs: missing, where: item =>
-    std.algebra.string_contains(s: item.input as String, pattern: "unit key"))
-  arrival_absent == names_arrival && unit_absent == names_unit
+    std.algebra.string_contains(s: item.cause as String, pattern: "machine-unit evidence row"))
+  names_arrival && names_unit
 }
 
 test fn w_the_entry_refuses_to_write_the_fact_that_authorizes_its_own_erase() -> Bool {
@@ -243,7 +454,11 @@ fn controller_row_with(admission: gunbc.machine_intake.bmc_write_controller.BmcW
 }
 
 test fn w_a_run_that_never_authorized_a_disk_gets_a_reading_that_cannot_complete() -> Bool {
-  let readings = gunbc.host.network_install_host_reader.network_install_host_readings_unauthorized(decided_at: ci_decided_at)
+  let readings = gunbc.host.network_install_host_reader.network_install_host_readings_unauthorized(
+    decided_at: ci_decided_at,
+    why: "no target disk was authorized for this run" as std.types.NonEmptyStr,
+    unasked: gunbc.host.network_install_host_reader.UnaskedForWantOfADisk
+  )
   match readings.host.root {
     gunbc.provisioning.network_install_receipt.InstalledRootUnread { why: why } =>
       std.algebra.string_contains(s: why as String, pattern: "no target disk")
@@ -401,7 +616,7 @@ test fn w_every_credential_stage_refusal_names_the_unit_and_refuses_outright() -
     && std.algebra.string_contains(s: bracket, pattern: ci_host as String)
     && std.algebra.string_contains(s: pair, pattern: "no install is dispatched")
     && std.algebra.string_contains(s: pin, pattern: "never invented")
-    && std.algebra.string_contains(s: fetch, pattern: "not written")
+    && std.algebra.string_contains(s: fetch, pattern: "no install is dispatched")
     && std.algebra.string_contains(s: bracket, pattern: "did not open")
 }
 
@@ -432,13 +647,474 @@ test fn w_the_real_credential_route_refuses_a_pairless_unit_at_the_pair_gate() -
         lane: "network-install" as std.types.NonEmptyStr,
         host: gunbc.fleet.fleet_host_identity.operator_host_ab7230,
         stage: stage,
-        consequence: "the credential is not written and no install is dispatched" as std.types.NonEmptyStr,
+        consequence: "no install is dispatched" as std.types.NonEmptyStr,
       )
-      std.algebra.string_contains(s: text, pattern: "srv4")
+      std.algebra.string_contains(s: text, pattern: gunbc.fleet.fleet_host_identity.operator_host_ab7230 as String)
         && std.algebra.string_contains(s: text, pattern: "federation pair")
         && std.algebra.string_contains(s: text, pattern: "no install is dispatched")
         && !std.algebra.string_contains(s: text, pattern: "the closure ran")
     }
     gunbc.auth.managed_accessor_credential.ManagedAccessorCredentialCompleted { value: _ } => false
+    gunbc.auth.managed_accessor_credential.ManagedAccessorCredentialCompletedResidue { value: _, cause: _ } => false
+    gunbc.auth.managed_accessor_credential.ManagedAccessorCredentialRefusedResidue { stage: _, cause: _ } => false
   }
+}
+
+fn fleet_converge_job_steps() -> std.types.List<extdeps.github.actions.Step> {
+  match v2.std.diagnostic.outcome_accepted_value(gunbc.fleet.fleet_converge_workflow.fleet_converge_job()) {
+    std.optional.Present { value: job } => job.steps
+    std.optional.Absent => []
+  }
+}
+
+fn managed_host_install_fallback_step() -> std.optional.Optional<extdeps.github.actions.Step> {
+  v2.std.diagnostic.outcome_accepted_value(gunbc.fleet.fleet_converge_workflow.fleet_converge_managed_host_network_install_receipt_fallback_step())
+}
+
+fn managed_host_install_preflight_step() -> std.optional.Optional<extdeps.github.actions.Step> {
+  v2.std.diagnostic.outcome_accepted_value(gunbc.fleet.fleet_converge_workflow.fleet_converge_managed_host_network_install_preflight_step())
+}
+
+fn managed_host_install_step_id_at(st: extdeps.github.actions.Step) -> String {
+  match st {
+    extdeps.github.actions.RunStep { name: _, id: i, run: _, shell: _, env: _, working_directory: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } =>
+      match i { std.optional.Present { value: v } => v std.optional.Absent => "" }
+    extdeps.github.actions.UsesStep { name: _, id: i, uses: _, with: _, env: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } =>
+      match i { std.optional.Present { value: v } => v std.optional.Absent => "" }
+  }
+}
+
+fn managed_host_install_step_run(st: extdeps.github.actions.Step) -> String {
+  match st {
+    extdeps.github.actions.RunStep { name: _, id: _, run: r, shell: _, env: _, working_directory: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } => r
+    _ => ""
+  }
+}
+
+fn managed_host_install_env_value(st: extdeps.github.actions.Step, key: String) -> String {
+  match st {
+    extdeps.github.actions.RunStep { name: _, id: _, run: _, shell: _, env: e, working_directory: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } =>
+      match e {
+        std.optional.Present { value: kvs } =>
+          fold(kvs, init: "", f: (acc, kv) => if kv.key == key {
+            match kv.value { extdeps.languages.yaml.types.YamlString { value: v } => v _ => acc }
+          } else {
+            acc
+          })
+        std.optional.Absent => ""
+      }
+    _ => ""
+  }
+}
+
+fn managed_host_install_step_env(st: extdeps.github.actions.Step) -> std.types.List<String> {
+  match st {
+    extdeps.github.actions.RunStep { name: _, id: _, run: _, shell: _, env: e, working_directory: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } =>
+      match e { std.optional.Present { value: kvs } => map(kvs, kv => kv.key) std.optional.Absent => [] }
+    extdeps.github.actions.UsesStep { name: _, id: _, uses: _, with: _, env: e, if_condition: _, continue_on_error: _, timeout_minutes: _ } =>
+      match e { std.optional.Present { value: kvs } => map(kvs, kv => kv.key) std.optional.Absent => [] }
+  }
+}
+
+fn managed_host_install_upload_path(st: extdeps.github.actions.Step) -> String {
+  match st {
+    extdeps.github.actions.UsesStep { name: _, id: _, uses: _, with: w, env: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } =>
+      match w {
+        std.optional.Present { value: entries } =>
+          fold(entries, init: "", f: (acc, kv) =>
+            if kv.key == "path" {
+              match kv.value { extdeps.languages.yaml.types.YamlString { value: v } => v _ => acc }
+            } else {
+              acc
+            })
+        std.optional.Absent => ""
+      }
+    _ => ""
+  }
+}
+
+fn managed_host_install_target() -> gunbc.ci.ci_run_step_target.GunbcRunStepTarget {
+  gunbc.host.network_install_ci_step.gunbc_ci_managed_host_network_install_target
+}
+
+fn run_steps_of(target: gunbc.ci.ci_run_step_target.GunbcRunStepTarget, steps: std.types.List<extdeps.github.actions.Step>) -> std.types.List<extdeps.github.actions.Step> {
+  filter(steps, st => std.algebra.string_contains(s: managed_host_install_step_run(st: st), pattern: target.declaration.decl_name as String))
+}
+
+fn receipt_reaches_the_operator(steps: std.types.List<extdeps.github.actions.Step>) -> Bool {
+  let written = gunbc.host.network_install_ci.network_install_ci_receipt_path as String
+  let runs = run_steps_of(target: managed_host_install_target(), steps: steps)
+  let uploads = filter(steps, st => managed_host_install_step_id_at(st: st) == gunbc.fleet.fleet_converge_workflow.fleet_converge_managed_host_network_install_upload_step_id)
+  count(runs) == 1
+    && count(uploads) == 1
+    && std.algebra.string_contains(s: managed_host_install_step_run(st: runs.first().value), pattern: concat("$ROOT/", written))
+    && managed_host_install_upload_path(st: uploads.first().value) == written
+}
+
+fn install_run_step(run: String, env: std.optional.Optional<std.types.List<extdeps.languages.yaml.types.YamlKeyValue>>) -> extdeps.github.actions.Step {
+  extdeps.github.actions.RunStep {
+    name: std.optional.Present { value: "Managed host network install" },
+    id: std.optional.Present { value: gunbc.fleet.fleet_converge_workflow.fleet_converge_managed_host_network_install_entry_step_id },
+    run: run,
+    shell: none,
+    env: env,
+    working_directory: none,
+    if_condition: std.optional.Present { value: gunbc.fleet.fleet_converge_workflow.fleet_converge_managed_host_network_install_step_if },
+    continue_on_error: none,
+    timeout_minutes: none,
+  }
+}
+
+fn install_upload_step(path: String) -> extdeps.github.actions.Step {
+  extdeps.github.actions.UsesStep {
+    name: none,
+    id: std.optional.Present { value: gunbc.fleet.fleet_converge_workflow.fleet_converge_managed_host_network_install_upload_step_id },
+    uses: gunbc.action_use_admission.upload_artifact_action,
+    with: std.optional.Present { value: [ extdeps.languages.yaml.types.kv(key: "path", value: extdeps.languages.yaml.types.yaml_string(s: path)) ] },
+    env: std.optional.Absent,
+    if_condition: none,
+    continue_on_error: none,
+    timeout_minutes: none,
+  }
+}
+
+fn install_run_reading(written: String) -> String {
+  let entry = managed_host_install_target().declaration.decl_name as String
+  concat("gunbc run ", concat(entry, concat(" cat \"$ROOT/", concat(written, "\""))))
+}
+
+test fn w_the_receipt_the_entry_writes_is_the_receipt_the_generated_step_uploads() -> Bool {
+  receipt_reaches_the_operator(steps: fleet_converge_job_steps())
+}
+
+test fn w_a_receipt_written_where_the_step_does_not_look_is_refused_by_the_same_rule() -> Bool {
+  let written = gunbc.host.network_install_ci.network_install_ci_receipt_path as String
+  let elsewhere = concat("target/", concat(written, "-elsewhere"))
+  let run = install_run_step(run: install_run_reading(written: written), env: std.optional.Absent)
+  let other_run = install_run_step(run: install_run_reading(written: elsewhere), env: std.optional.Absent)
+  receipt_reaches_the_operator(steps: [run, install_upload_step(path: written)])
+    && !receipt_reaches_the_operator(steps: [other_run, install_upload_step(path: written)])
+    && !receipt_reaches_the_operator(steps: [run, install_upload_step(path: elsewhere)])
+    && !receipt_reaches_the_operator(steps: [run, run, install_upload_step(path: written)])
+}
+
+fn managed_host_install_step_if(st: extdeps.github.actions.Step) -> String {
+  match st {
+    extdeps.github.actions.RunStep { name: _, id: _, run: _, shell: _, env: _, working_directory: _, if_condition: c, continue_on_error: _, timeout_minutes: _ } =>
+      match c { std.optional.Present { value: v } => v std.optional.Absent => "" }
+    extdeps.github.actions.UsesStep { name: _, id: _, uses: _, with: _, env: _, if_condition: c, continue_on_error: _, timeout_minutes: _ } =>
+      match c { std.optional.Present { value: v } => v std.optional.Absent => "" }
+  }
+}
+
+type ManagedHostInstallStepScan {
+  seen: Int
+  found: std.optional.Optional<Int>
+}
+
+fn managed_host_install_secret_step_ids() -> std.types.List<String> {
+  gunbc.fleet.fleet_converge_workflow.fleet_converge_credential_minting_step_ids()
+}
+
+fn managed_host_install_step_at(steps: std.types.List<extdeps.github.actions.Step>, id: String) -> Int {
+  match fold(
+    steps,
+    init: ManagedHostInstallStepScan { seen: 0, found: std.optional.Absent },
+    f: (acc, st) =>
+      match acc.found {
+        std.optional.Present { value: _ } => acc
+        std.optional.Absent =>
+          if managed_host_install_step_id_at(st: st) == id {
+            ManagedHostInstallStepScan { seen: acc.seen + 1, found: std.optional.Present { value: acc.seen } }
+          } else {
+            ManagedHostInstallStepScan { seen: acc.seen + 1, found: std.optional.Absent }
+          }
+      },
+  ).found {
+    std.optional.Present { value: at } => at
+    std.optional.Absent => 0 - 1
+  }
+}
+
+fn managed_host_install_fallback_if_text(steps: std.types.List<extdeps.github.actions.Step>) -> String {
+  match managed_host_install_step_with_id(steps: steps, id: gunbc.fleet.fleet_converge_workflow.fleet_converge_managed_host_network_install_fallback_step_id) {
+    std.optional.Present { value: fallback } => managed_host_install_step_if(st: fallback)
+    std.optional.Absent => ""
+  }
+}
+
+fn managed_host_install_preflight_precedes_secrets(steps: std.types.List<extdeps.github.actions.Step>) -> Bool {
+  let preflight = managed_host_install_step_at(steps: steps, id: gunbc.fleet.fleet_converge_workflow.fleet_converge_managed_host_network_install_preflight_step_id)
+  let secrets = managed_host_install_secret_step_ids()
+  preflight >= 0
+    && count(secrets) > 0
+    && all(secrets, secret => {
+      let at = managed_host_install_step_at(steps: steps, id: secret)
+      at < 0 || at > preflight
+    })
+}
+
+fn managed_host_install_step_with_id(steps: std.types.List<extdeps.github.actions.Step>, id: String) -> std.optional.Optional<extdeps.github.actions.Step> {
+  filter(steps, st => managed_host_install_step_id_at(st: st) == id).first()
+}
+
+fn managed_host_install_step_moved_to_end(steps: std.types.List<extdeps.github.actions.Step>, id: String) -> std.types.List<extdeps.github.actions.Step> {
+  match managed_host_install_step_with_id(steps: steps, id: id) {
+    std.optional.Absent => steps
+    std.optional.Present { value: moved } =>
+      concat(filter(steps, st => managed_host_install_step_id_at(st: st) != id), [moved])
+  }
+}
+
+fn managed_host_install_fallback_in_order(steps: std.types.List<extdeps.github.actions.Step>) -> Bool {
+  let entry = managed_host_install_step_at(steps: steps, id: gunbc.fleet.fleet_converge_workflow.fleet_converge_managed_host_network_install_entry_step_id)
+  let fallback = managed_host_install_step_at(steps: steps, id: gunbc.fleet.fleet_converge_workflow.fleet_converge_managed_host_network_install_fallback_step_id)
+  let upload = managed_host_install_step_at(steps: steps, id: gunbc.fleet.fleet_converge_workflow.fleet_converge_managed_host_network_install_upload_step_id)
+  entry >= 0
+    && fallback == entry + 1
+    && upload == fallback + 1
+    && std.algebra.string_contains(
+      s: managed_host_install_fallback_if_text(steps: steps),
+      pattern: "always()",
+    )
+}
+
+test fn w_the_preflight_precedes_every_step_that_reads_a_secret() -> Bool {
+  managed_host_install_preflight_precedes_secrets(steps: fleet_converge_job_steps())
+}
+
+test fn w_a_preflight_moved_past_the_secret_block_is_refused_by_the_same_rule() -> Bool {
+  let steps = fleet_converge_job_steps()
+  managed_host_install_preflight_precedes_secrets(steps: steps)
+    && !managed_host_install_preflight_precedes_secrets(steps: managed_host_install_step_moved_to_end(steps: steps, id: gunbc.fleet.fleet_converge_workflow.fleet_converge_managed_host_network_install_preflight_step_id))
+}
+
+test fn w_the_receipt_of_record_falls_back_after_the_entry_and_before_the_upload() -> Bool {
+  managed_host_install_fallback_in_order(steps: fleet_converge_job_steps())
+}
+
+test fn w_a_fallback_moved_past_the_upload_is_refused_by_the_same_rule() -> Bool {
+  let steps = fleet_converge_job_steps()
+  managed_host_install_fallback_in_order(steps: steps)
+    && !managed_host_install_fallback_in_order(steps: managed_host_install_step_moved_to_end(steps: steps, id: gunbc.fleet.fleet_converge_workflow.fleet_converge_managed_host_network_install_fallback_step_id))
+}
+
+test fn w_a_fallback_without_always_is_refused_by_the_same_rule() -> Bool {
+  let steps = fleet_converge_job_steps()
+  match managed_host_install_step_with_id(steps: steps, id: gunbc.fleet.fleet_converge_workflow.fleet_converge_managed_host_network_install_fallback_step_id) {
+    std.optional.Absent => false
+    std.optional.Present { value: fallback } =>
+      managed_host_install_fallback_in_order(steps: steps)
+        && !managed_host_install_fallback_in_order(
+          steps: map(
+            steps,
+            st => if managed_host_install_step_id_at(st: st) == gunbc.fleet.fleet_converge_workflow.fleet_converge_managed_host_network_install_fallback_step_id {
+              extdeps.github.actions.RunStep {
+                  name: fallback.name,
+                  id: fallback.id,
+                  run: managed_host_install_step_run(st: fallback),
+                  shell: none,
+                  env: fallback.env,
+                  working_directory: none,
+                  if_condition: std.optional.Present { value: gunbc.fleet.fleet_converge_workflow.fleet_converge_managed_host_network_install_step_if },
+                  continue_on_error: none,
+                  timeout_minutes: none,
+                }
+            } else {
+              st
+            },
+          ),
+        )
+  }
+}
+
+test fn w_the_fallback_step_names_the_run_it_speaks_for() -> Bool {
+  match managed_host_install_fallback_step() {
+    std.optional.Absent => false
+    std.optional.Present { value: fallback } =>
+      any(managed_host_install_step_env(st: fallback), k => k == gunbc.actions_run_binding.fleet_converge_step_outcomes_env_name as String)
+        && any(managed_host_install_step_env(st: fallback), k => k == gunbc.actions_run_binding.fleet_converge_job_status_env_name as String)
+        && std.algebra.string_contains(s: managed_host_install_step_run(st: fallback), pattern: "network_install_ci_workflow_gap_receipt")
+  }
+}
+
+fn managed_host_install_env_is_identity_only(st: extdeps.github.actions.Step) -> Bool {
+  let keys = managed_host_install_step_env(st: st)
+  count(keys) == 2
+    && any(keys, k => k == gunbc.actions_run_binding.fleet_converge_expected_host_env_name as String)
+    && any(keys, k => k == gunbc.actions_run_binding.fleet_converge_arrival_subject_env_name as String)
+}
+
+fn managed_host_install_fallback_guards_verified_bins(condition: String) -> Bool {
+  std.algebra.string_contains(
+    s: condition,
+    pattern: concat("steps.", concat(gunbc.fleet.fleet_workflow_steps.ci_release_bins_step_id, ".outcome == 'success'")),
+  )
+}
+
+fn managed_host_install_reported_ids_cover(steps: std.types.List<extdeps.github.actions.Step>, reported: std.types.List<String>) -> Bool {
+  let running = managed_host_install_steps_this_mode_runs_before_the_entry(steps: steps)
+  count(running) > 0
+    && all(running, st => {
+      let name = managed_host_install_step_id_at(st: st)
+      name != "" && any(reported, r => r == name)
+    })
+}
+
+fn managed_host_install_steps_this_mode_runs_before_the_entry(steps: std.types.List<extdeps.github.actions.Step>) -> std.types.List<extdeps.github.actions.Step> {
+  let wire = gunbc.fleet.fleet_converge_workflow.fleet_converge_workflow_mode_wire(mode: gunbc.fleet.fleet_converge_workflow.ManagedHostNetworkInstall)
+  let entry = managed_host_install_step_at(steps: steps, id: gunbc.fleet.fleet_converge_workflow.fleet_converge_managed_host_network_install_entry_step_id)
+  filter(enumerate_steps_before(steps: steps, at: entry), st => {
+    let condition = managed_host_install_step_if(st: st)
+    !std.algebra.string_contains(s: condition, pattern: "github.event.inputs.mode == ")
+      || std.algebra.string_contains(s: condition, pattern: wire)
+  })
+}
+
+fn enumerate_steps_before(steps: std.types.List<extdeps.github.actions.Step>, at: Int) -> std.types.List<extdeps.github.actions.Step> {
+  fold(
+    steps,
+    init: ManagedHostInstallPrefix { seen: 0, taken: [] },
+    f: (acc, st) =>
+      if acc.seen < at {
+        ManagedHostInstallPrefix { seen: acc.seen + 1, taken: concat(acc.taken, [st]) }
+      } else {
+        acc
+      },
+  ).taken
+}
+
+type ManagedHostInstallPrefix {
+  seen: Int
+  taken: std.types.List<extdeps.github.actions.Step>
+}
+
+test fn w_every_step_this_mode_runs_before_the_entry_is_reported_to_the_receipt() -> Bool {
+  let steps = fleet_converge_job_steps()
+  let reported = gunbc.fleet.fleet_converge_workflow.fleet_converge_managed_host_install_reported_step_ids()
+  managed_host_install_reported_ids_cover(steps: steps, reported: reported)
+    && count(managed_host_install_steps_this_mode_runs_before_the_entry(steps: steps)) > 0
+}
+
+test fn w_a_step_this_mode_runs_that_is_unreported_is_refused_by_the_same_rule() -> Bool {
+  let steps = fleet_converge_job_steps()
+  let reported = gunbc.fleet.fleet_converge_workflow.fleet_converge_managed_host_install_reported_step_ids()
+  managed_host_install_reported_ids_cover(steps: steps, reported: reported)
+    && !managed_host_install_reported_ids_cover(
+      steps: steps,
+      reported: filter(reported, r => r != gunbc.fleet.fleet_converge_workflow.fleet_converge_managed_host_network_install_preflight_step_id),
+    )
+}
+
+fn managed_host_install_reported_ids_are_distinct(reported: std.types.List<String>) -> Bool {
+  all(reported, name => count(filter(reported, other => other == name)) == 1)
+}
+
+test fn w_the_reported_step_ids_are_named_once_each() -> Bool {
+  let reported = gunbc.fleet.fleet_converge_workflow.fleet_converge_managed_host_install_reported_step_ids()
+  managed_host_install_reported_ids_are_distinct(reported: reported)
+    && any(reported, r => r == gunbc.fleet.fleet_converge_workflow.fleet_converge_managed_host_network_install_preflight_step_id)
+}
+
+fn managed_host_install_entry_outcome(step: String, outcome: String) -> gunbc.host.network_install_ci.NetworkInstallCiStepOutcome {
+  gunbc.host.network_install_ci.NetworkInstallCiStepOutcome { step: step, outcome: outcome }
+}
+
+test fn w_the_generated_block_reports_the_install_entry_itself() -> Bool {
+  let entry = gunbc.fleet.fleet_converge_workflow.fleet_converge_managed_host_network_install_entry_step_id
+  match managed_host_install_fallback_step() {
+    std.optional.Absent => false
+    std.optional.Present { value: fallback } =>
+      any(managed_host_install_step_env(st: fallback), k => k == gunbc.actions_run_binding.fleet_converge_expected_host_env_name as String)
+        && any(managed_host_install_step_env(st: fallback), k => k == gunbc.actions_run_binding.fleet_converge_arrival_subject_env_name as String)
+        && std.algebra.string_contains(
+          s: managed_host_install_env_value(st: fallback, key: gunbc.actions_run_binding.fleet_converge_step_outcomes_env_name as String),
+          pattern: concat(entry, concat("=${{ steps.", concat(entry, ".outcome }}"))),
+        )
+  }
+}
+
+test fn w_the_entry_reading_distinguishes_skipped_failed_and_missing() -> Bool {
+  let entry = gunbc.fleet.fleet_converge_workflow.fleet_converge_managed_host_network_install_entry_step_id
+  let skipped = gunbc.host.network_install_ci.network_install_ci_entry_reading(outcomes: [managed_host_install_entry_outcome(step: entry, outcome: "skipped")])
+  let failed = gunbc.host.network_install_ci.network_install_ci_entry_reading(outcomes: [managed_host_install_entry_outcome(step: entry, outcome: "failure")])
+  let completed = gunbc.host.network_install_ci.network_install_ci_entry_reading(outcomes: [managed_host_install_entry_outcome(step: entry, outcome: "success")])
+  let cancelled = gunbc.host.network_install_ci.network_install_ci_entry_reading(outcomes: [managed_host_install_entry_outcome(step: entry, outcome: "cancelled")])
+  let missing = gunbc.host.network_install_ci.network_install_ci_entry_reading(outcomes: [])
+  std.algebra.string_contains(s: skipped, pattern: "was reported as skipped by the runner")
+    && std.algebra.string_contains(s: failed, pattern: "ran and died")
+    && std.algebra.string_contains(s: completed, pattern: "reported success")
+    && std.algebra.string_contains(s: cancelled, pattern: "cancelled")
+    && !std.algebra.string_contains(s: cancelled, pattern: "ran and died")
+    && cancelled != failed
+    && std.algebra.string_contains(s: missing, pattern: "not among the steps")
+    && skipped != failed
+    && failed != completed
+    && completed != missing
+}
+
+test fn w_the_fallback_waits_for_verified_binaries_before_it_writes() -> Bool {
+  match managed_host_install_fallback_step() {
+    std.optional.Absent => false
+    std.optional.Present { value: fallback } =>
+      managed_host_install_fallback_guards_verified_bins(condition: managed_host_install_step_if(st: fallback))
+  }
+}
+
+test fn w_a_fallback_that_writes_without_verified_binaries_is_refused_by_the_same_rule() -> Bool {
+  match managed_host_install_fallback_step() {
+    std.optional.Absent => false
+    std.optional.Present { value: fallback } =>
+      managed_host_install_fallback_guards_verified_bins(condition: managed_host_install_step_if(st: fallback))
+        && !managed_host_install_fallback_guards_verified_bins(
+          condition: gunbc.fleet.fleet_converge_workflow.fleet_converge_managed_host_network_install_step_if,
+        )
+  }
+}
+
+test fn w_the_preflight_step_reads_no_secret_and_speaks_only_in_this_mode() -> Bool {
+  match managed_host_install_preflight_step() {
+    std.optional.Absent => false
+    std.optional.Present { value: preflight } =>
+      managed_host_install_env_is_identity_only(st: preflight)
+        && !std.algebra.string_contains(s: managed_host_install_step_run(st: preflight), pattern: "access_token")
+        && !std.algebra.string_contains(s: managed_host_install_step_if(st: preflight), pattern: "always()")
+        && std.algebra.string_contains(s: managed_host_install_step_if(st: preflight), pattern: gunbc.fleet.fleet_converge_workflow.fleet_converge_workflow_mode_wire(mode: gunbc.fleet.fleet_converge_workflow.ManagedHostNetworkInstall))
+  }
+}
+
+data ci_foreign_controller_address: std.types.NonEmptyStr = "203.0.113.91" as std.types.NonEmptyStr
+
+data ci_foreign_controller: extdeps.bmc.endpoint.BmcControllerEndpoint = extdeps.bmc.endpoint.BmcControllerEndpoint { host: ci_foreign_controller_address }
+
+data ci_committed_controller: extdeps.bmc.endpoint.BmcControllerEndpoint = extdeps.bmc.endpoint.BmcControllerEndpoint { host: host_021171_bmc_address as std.types.NonEmptyStr }
+
+fn ci_injected_arrival_rows(endpoint: extdeps.bmc.endpoint.BmcControllerEndpoint) -> std.types.List<gunbc.machine_intake.arrival_subject.ArrivalSecuredControllerEvidence> {
+  let secure = test.claim.host.network_install_witness.host_021171_secured_standing(endpoint: endpoint)
+  [ gunbc.machine_intake.arrival_subject.ArrivalSecuredControllerEvidence { host: ci_host, access: test.claim.host.network_install_witness.host_021171_access_observation(endpoint: endpoint), secure: secure, observed: secure.subject } ]
+}
+
+test fn w_the_ci_boot_subject_line_names_the_endpoint_refusal_for_a_foreign_bound_controller() -> Bool {
+  let lines = gunbc.host.network_install_ci.network_install_ci_boot_subject_missing_in(
+    rows: ci_injected_arrival_rows(endpoint: ci_foreign_controller),
+    host: ci_host,
+    admission: test.claim.host.network_install_witness.host_021171_unit_admission(),
+    capability_row_override: std.optional.Present { value: test.claim.host.network_install_witness.install_capability_row() },
+  )
+  std.algebra.length(xs: lines) == 1
+    && any(xs: lines, predicate: fn(m) {
+      (m.input as String) == "the arrival's boot subject bound to its own secured controller"
+        && std.algebra.string_contains(s: m.cause as String, pattern: "the run named controller")
+        && std.algebra.string_contains(s: m.cause as String, pattern: "but the unit is bound to")
+        && std.algebra.string_contains(s: m.cause as String, pattern: ci_foreign_controller_address as String)
+    })
+}
+
+test fn w_the_ci_boot_subject_line_is_absent_for_the_bound_controller() -> Bool {
+  std.algebra.length(xs: gunbc.host.network_install_ci.network_install_ci_boot_subject_missing_in(
+    rows: ci_injected_arrival_rows(endpoint: ci_committed_controller),
+    host: ci_host,
+    admission: test.claim.host.network_install_witness.host_021171_unit_admission(),
+    capability_row_override: std.optional.Present { value: test.claim.host.network_install_witness.install_capability_row() },
+  )) == 0
 }

@@ -1,10 +1,6 @@
+
+
 module v1.compiler.emit_rust
-
-
-
-
-
-
 
 fn render_rust_applied_via_emit_info(n: v1.std.core.Node, shared_types: v1.compiler.infer_emit_info.SharedTypes, source_indices: Map<String, v1.std.core.NewlineIndex>, emit_info: v1.compiler.infer_emit_info.EmitGraphInfo) -> String {
   render_rust_applied_type_shared(n: n, generic_param_names: emit_info.fn_generic_param_names, shared_types: shared_types, source_indices: source_indices, variant_to_enum: emit_info.value_refs.variant_to_enum, env: emit_info.fn_type_env)
@@ -300,6 +296,7 @@ fn render_rust_optional_carrier_inner(n: v1.std.core.Node, generic_param_names: 
 fn render_rust_optional_carrier_applied(n: v1.std.core.Node, generic_param_names: List<String>, shared_types: v1.compiler.infer_emit_info.SharedTypes, source_indices: Map<String, v1.std.core.NewlineIndex>, variant_to_enum: Map<String, String>, env: v1.compiler.infer_env.TypeEnv) -> String {
   v1.compiler.emit_core_support.apply_type_template1(template: extdeps.languages.rust.types.rust_optional_template, arg0: render_rust_optional_carrier_inner(n: n, generic_param_names: generic_param_names, shared_types: shared_types, source_indices: source_indices, variant_to_enum: variant_to_enum, env: env))
 }
+
 fn render_rust_text_carrier(shared_types: v1.compiler.infer_emit_info.SharedTypes) -> String {
   render_rust_shared_type_if_needed(type_name: "String", rendered: "String", shared_types: shared_types)
 }
@@ -1610,7 +1607,6 @@ fn rust_visibility_prefix() -> String {
 fn rust_items() -> v1.compiler.languages.ItemKeywords {
   v1.compiler.emit_core_support.language_spec(target: v1.compiler.artifact.Rust).items
 }
-
 
 fn rust_nominal_ord_type_decl_ord_eligible(decl: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> Bool {
   v1.compiler.trait_derive_emit.rust_nominal_identity_carrier_shape_eligible(n: decl, source_indices: source_indices)
@@ -2965,9 +2961,9 @@ fn emit_rust_selected(typed: v1.compiler.infer_items.ResolvedGraph, declarations
   if native_effect_refusals |> count > 0 {
     return v1.compiler.emit_core_support.EmitResult { files: [], diagnostics: native_effect_refusals, emitted_edges: [], rust_crates: [] }
   }
-  let main_file = emit_main_rs(modules: typed.modules, has_services: has_services, crate_name: crate_name, effects: native_effects, ingress: native_ingress)
+  let main_file = emit_main_rs(modules: typed.modules, crate_name: crate_name, effects: native_effects, ingress: native_ingress)
   let cli_dispatch_file = if has_pipeline { [emit_gunbc_cli_dispatch_generated(crate_name: crate_name)] } else { [] }
-  let cli_host_boundary_file = if has_pipeline { [emit_gunbc_cli_dispatch_host_generated()] } else { [] }
+  let cli_host_boundary_file = if has_pipeline { [emit_gunbc_cli_dispatch_host_generated(crate_name: crate_name)] } else { [] }
   let rt_file = emit_v2_rt_module()
   let compiler_tests_file = if has_pipeline { [emit_compiler_tests_module()] } else { [] }
   let shared_codec_impls_file = [emit_shared_codec_impls_module(
@@ -3008,16 +3004,41 @@ fn emit_rust_selected(typed: v1.compiler.infer_items.ResolvedGraph, declarations
     cli_host_boundary_file |> map(f => f.path),
     test_file_paths
   )
+    let lib_rs_admission = admit_lib_rs_module_owners(
+    all_module_paths: all_mod_paths,
+    written_module_paths: concat(
+      shared_codec_impls_file |> map(f => f.path),
+      compiler_tests_file |> map(f => f.path),
+      cli_host_boundary_file |> map(f => f.path)
+    ),
+    has_compiler_tests: has_pipeline,
+    standalone: match output_form {
+      v1.compiler.artifact.StandaloneAssembly => true
+      v1.compiler.artifact.WorkspaceFinalFiles => false
+    },
+    partition_rows: partition_rows
+  )
+  let lib_rs_refusals = match lib_rs_admission {
+    EmitLibRsAdmissionAdmitted { shell_names: _ } => []
+    EmitLibRsAdmissionRefused { module_basename: module_basename, packages: packages } =>
+      [v1.std.core.make_error_node(
+        diagnostic: v1.std.core.Stage0PartitionOwnerEmissionRefused { module_basename: module_basename, packages: packages, span: v1.std.core.no_span() },
+        module_name: module_basename)]
+  }
+  if lib_rs_refusals |> count > 0 {
+    return v1.compiler.emit_core_support.EmitResult { files: [], diagnostics: concat(module_refusals, lib_rs_refusals), emitted_edges: [], rust_crates: [] }
+  }
+  let lib_rs_shell_names = match lib_rs_admission {
+    EmitLibRsAdmissionAdmitted { shell_names: names } => names
+    EmitLibRsAdmissionRefused { module_basename: _, packages: _ } => []
+  }
   let head_files = match output_form {
-    v1.compiler.artifact.StandaloneAssembly => [
-      emit_lib_rs_from_paths(
-        all_module_paths: all_mod_paths,
-        has_compiler_tests: has_pipeline,
-        partition_rows: partition_rows
-      ),
-      main_file
-    ]
-    v1.compiler.artifact.WorkspaceFinalFiles => [main_file]
+    v1.compiler.artifact.StandaloneAssembly => emit_standalone_rust_lane(
+      shell_names: lib_rs_shell_names,
+      has_compiler_tests: has_pipeline,
+      main_file: main_file
+    )
+    v1.compiler.artifact.WorkspaceFinalFiles => emit_workspace_final_lane(main_file: main_file)
   }
   let manifest_files = match output_form {
     v1.compiler.artifact.StandaloneAssembly => [emit_emitted_population_manifest(paths: emitted_paths)]
@@ -3118,7 +3139,6 @@ fn emitted_fragment_edges(emissions: List<ModuleEmission>, generated_files: List
   let from_generated = generated_files |> flat_map(s => generated_fragment_edges(source: s, module_basenames: module_basenames))
   concat(from_published, from_generated)
 }
-
 
 fn rust_module_emit_path(module_name: String) -> String {
   concat(rust_source_root(), gunbc.rust_emitted_edge.rust_module_emit_filename(module_name: module_name), rust_source_ext())
@@ -3283,14 +3303,6 @@ fn order_partial_lib_rs_mod_names(mod_names: List<String>) -> List<String> {
   )
 }
 
-fn lib_rs_module_is_partition_owned(partition_rows: List<gunbc.stage0.stage0_crate_partition_generated.GeneratedPartitionCrateRow>, mod_name: String) -> Bool {
-  partition_rows
-    |> any(row =>
-      gunbc.stage0.stage0_partition_package_graph.stage0_partition_row_is_module_bearing_package(row: row)
-        && (row.modules |> any(m => m == mod_name))
-    )
-}
-
 fn stage0_package_name_to_crate_ident(package_name: String) -> String {
   replace(package_name, "-", "_")
 }
@@ -3299,64 +3311,6 @@ fn stage0_host_shell_partition_reexport_block(item_attr: String) -> String {
   gunbc.stage0.stage0_executable_assembly_generated.generated_host_shell_partition_dependencies
     |> map(pkg => concat(item_attr, "pub use ", stage0_package_name_to_crate_ident(package_name: pkg), "::*;"))
     |> join(separator: "\n")
-}
-
-fn emit_lib_rs_from_paths(all_module_paths: List<String>, has_compiler_tests: Bool, partition_rows: List<gunbc.stage0.stage0_crate_partition_generated.GeneratedPartitionCrateRow>) -> v1.std.core.TextFile {
-  let file_derived_names = all_module_paths |> map(lib_rs_mod_name_from_path)
-  let shell_names = if has_compiler_tests {
-    file_derived_names |> filter(n => !lib_rs_module_is_partition_owned(partition_rows: partition_rows, mod_name: n))
-  } else {
-    file_derived_names
-  }
-  let mod_names = if has_compiler_tests {
-    order_lib_rs_mod_names(mod_names: shell_names)
-  } else {
-    order_partial_lib_rs_mod_names(mod_names: shell_names)
-  }
-  let root_is_mixed_authorship = has_compiler_tests
-  let generated_item_attr = if root_is_mixed_authorship {
-    generated_rust_item_allow_attr()
-  } else {
-    ""
-  }
-  let root_allow_block = if root_is_mixed_authorship {
-    ""
-  } else {
-    concat(generated_rust_crate_allow_block(), "\n")
-  }
-
-  let mod_decls = mod_names
-    |> map(n => concat(generated_item_attr, emit_lib_rs_mod_decl(mod_name: n)))
-
-  let hand_maintained_mods = if has_compiler_tests {
-    gunbc.stage0.stage0_crate_layout_generated.generated_pub_mod_block
-  } else {
-    ""
-  }
-  let test_mod = if has_compiler_tests {
-    concat("\n\n#[cfg(test)]\n", generated_item_attr, "mod compiler_tests;")
-  } else {
-    ""
-  }
-  let partition_reexports = if has_compiler_tests {
-    concat(stage0_host_shell_partition_reexport_block(item_attr: generated_item_attr), "\n\n")
-  } else {
-    ""
-  }
-  let shared_types = emit_non_empty_wrappers()
-  let content = concat("// Generated by v1 compiler -- do not edit.\n\n",
-    root_allow_block,
-    "#![deny(unreachable_patterns)]\n",
-
-    "#![recursion_limit = \"256\"]\n\n",
-    generated_item_attr,
-    "use im::\{OrdSet as BTreeSet, Vector as Vec\};\n\n",
-    partition_reexports,
-    mod_decls |> join(separator: "\n"),
-    hand_maintained_mods,
-    "\n\n", shared_types,
-    test_mod)
-  v1.std.core.TextFile { path: concat(rust_source_root(), "lib", rust_source_ext()), content: concat(content, "\n") }
 }
 
 fn build_module_export_sets(modules: List<v1.compiler.infer_items.TypedModule>) -> Map<String, Map<String, Bool>> {
@@ -7787,9 +7741,6 @@ fn v1_call_site_static_forwarded_param_names(
   }
 }
 
-
-
-
 fn v1_fn_call_forwarding_relation(
   fn_decl_identity_items: Map<String, v1.std.core.Node>,
   fn_decl_items: Map<String, v1.std.core.Node>,
@@ -7918,7 +7869,6 @@ fn v1_call_forwarding_bound_param_names_from_relation(generic_param_names: List<
     )
   )
 }
-
 
 fn v1_fn_map_key_bound_table(
   fn_decl_items: Map<String, v1.std.core.Node>,
@@ -8968,6 +8918,7 @@ fn v1_fn_bound_fixpoint(
   let fuel_used = if fuel > round_bound { fuel } else { round_bound }
   v1_fn_bound_sweep(callers: callers, consumers: consumers, order: order, dirty: bound_fixpoint_initial_dirty(order), table: table, visits: empty_map(), fuel: fuel_used, recomputations: 0)
 }
+
 fn rust_body_is_bare_self_call(name: String, body: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> Bool {
   match body.expr_data {
     v1.std.core.ExprCall { call_semantics: _, descent_evidence: _ } =>
@@ -9822,6 +9773,7 @@ fn unique_variant_parent(type_summaries: v1.compiler.infer_emit_info.TypeSummary
     none
   }
 }
+
 fn rust_optional_variant_spelling(name: String) -> String {
   if is_some_like_variant_name(name: name) { "Some" } else { "std::option::Option::None" }
 }
@@ -16041,10 +15993,10 @@ fn emit_rest_call(op_name: String, transport: v1.std.core.Node, registry: Map<St
   if has_config_auth && has_basic_auth {
     "compile_error!(\"rest transport declares both config-level auth and auth_basic - one auth authority per operation (gunbc.design_argument::single_authority)\");"
   } else {
-  let client_init = emit_rest_client_init(transport: transport, source_indices: source_indices)
+  let client_init = emit_rest_client_init(transport: transport, source_indices: source_indices, env: env)
   let url_line = emit_rest_url_line(transport: transport, op_name: op_name, base: emit_rest_url_base(endpoint_answer: endpoint_answer), source_indices: source_indices)
-  let http_method = emit_rest_http_method(transport: transport, source_indices: source_indices)
-  let auth_line = emit_rest_auth_line(transport: transport, service_item: service_item, http_method: http_method, source_indices: source_indices)
+  let http_method = emit_rest_http_method(transport: transport, source_indices: source_indices, env: env)
+  let auth_line = emit_rest_auth_line(transport: transport, service_item: service_item, http_method: http_method, source_indices: source_indices, env: env)
   let basic_auth_line = emit_rest_basic_auth_line(transport: transport, source_indices: source_indices)
   let query_line = emit_rest_query_line(transport: transport, source_indices: source_indices)
   let body_line = emit_rest_body_line(transport: transport, source_indices: source_indices)
@@ -16063,15 +16015,86 @@ fn emit_rest_call(op_name: String, transport: v1.std.core.Node, registry: Map<St
   }
 }
 
-fn emit_rest_client_init(transport: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> String {
-  match v1.std.core.transport_tls_posture(t: transport, source_indices: source_indices) {
-    Present { value: p } =>
-      if p == "InsecureAcceptAnyCert" {
-        "let client = reqwest::Client::builder().user_agent(\"gunbc/1.0\").danger_accept_invalid_certs(true).build()?;"
-      } else if p == "VerifyPeer" {
-        "let client = reqwest::Client::builder().user_agent(\"gunbc/1.0\").build()?;"
+type RestDeclaredArm
+  = RestArmOfDeclaration { arm: String }
+  | RestArmRefused { reason: String }
+
+fn rest_declared_arm(value: v1.std.core.Node, owner: std.decl_ref.DeclarationRef, source_indices: Map<String, v1.std.core.NewlineIndex>, env: v1.compiler.infer_env.TypeEnv) -> RestDeclaredArm {
+  let expected = concat("a variant of ", std.decl_ref.declaration_ref_display_key(ref: owner))
+  match value.inferred {
+    Present { value: v1.std.core.Resolved { node: owner_node } } =>
+      match v1.compiler.infer_env.declaration_reading_of_type_node(rt: owner_node, source_indices: source_indices, env: env) {
+        v1.compiler.infer_env.TypeNodeNamesDeclaration { declaration: resolved } =>
+          if std.decl_ref.declaration_ref_eq(a: resolved, b: owner) {
+            let arm = v1.std.core.qualified_last_segment(name: v1.std.core.authored_name_at(source_indices: source_indices, node: value))
+            match v1.std.core.find_child_named(n: owner_node, name: arm, source_indices: source_indices) {
+              Present { value: _ } => RestArmOfDeclaration { arm: arm }
+              Absent => RestArmRefused { reason: concat("expected ", concat(expected, concat(", found '", concat(arm, "', which it does not declare")))) }
+            }
+          } else {
+            RestArmRefused { reason: concat("expected ", concat(expected, concat(", found a value of ", std.decl_ref.declaration_ref_display_key(ref: resolved)))) }
+          }
+        v1.compiler.infer_env.TypeNodeUnidentified { cause: cause } =>
+          if rest_value_is_unbound_bare_name(value: value, source_indices: source_indices) {
+            rest_bare_arm_of_owner(value: value, owner: owner, expected: expected, source_indices: source_indices, env: env)
+          } else {
+            RestArmRefused { reason: concat("expected ", concat(expected, concat(", found a value whose type names no declaration: ", rest_type_node_unidentified_text(cause: cause)))) }
+          }
+      }
+    _ =>
+      if rest_value_is_unbound_bare_name(value: value, source_indices: source_indices) {
+        rest_bare_arm_of_owner(value: value, owner: owner, expected: expected, source_indices: source_indices, env: env)
       } else {
-        concat("compile_error!(\"rest transport tls: unrecognized posture '", p, "'\");")
+        RestArmRefused { reason: concat("expected ", concat(expected, ", found a value whose type is not resolved")) }
+      }
+  }
+}
+
+fn rest_value_is_unbound_bare_name(value: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> Bool {
+  let unqualified = v1.compiler.infer_env.qualified_all_but_last(name: v1.std.core.authored_name_at(source_indices: source_indices, node: value)) == ""
+  match value.expr_data {
+    v1.std.core.ExprVar { binding_kind: Absent } => unqualified
+    _ => false
+  }
+}
+
+fn rest_bare_arm_of_owner(value: v1.std.core.Node, owner: std.decl_ref.DeclarationRef, expected: String, source_indices: Map<String, v1.std.core.NewlineIndex>, env: v1.compiler.infer_env.TypeEnv) -> RestDeclaredArm {
+  let arm = v1.std.core.authored_name_at(source_indices: source_indices, node: value)
+  match v1.compiler.infer_env.declaration_node_of_ref(d: owner, env: env) {
+    Present { value: owner_decl } =>
+      match v1.compiler.infer_env.variant_arm_type_projection(env: env, owner: owner_decl, name: arm) {
+        Present { value: _ } => RestArmOfDeclaration { arm: arm }
+        Absent => RestArmRefused { reason: concat("expected ", concat(expected, concat(", found '", concat(arm, "', which it does not declare as a unit arm")))) }
+      }
+    Absent => RestArmRefused { reason: concat("expected ", concat(expected, ", which no module in this closure declares")) }
+  }
+}
+
+fn rest_type_node_unidentified_text(cause: v1.compiler.infer_env.TypeNodeUnidentifiedCause) -> String {
+  match cause {
+    v1.compiler.infer_env.TypeNodeAuthoredNameEmpty => "its type node carries no name"
+    v1.compiler.infer_env.TypeNodeNameDeclaredNowhere { name: n } => concat("no module declares ", n)
+    v1.compiler.infer_env.TypeNodeSpanDeclaresNothing { name: n } => concat("the span of ", concat(n, " declares nothing"))
+    v1.compiler.infer_env.TypeNodeCarriesNoSpan { name: n } => concat(n, " carries no span")
+    v1.compiler.infer_env.TypeNodeQualifierMatchesNoDeclarer { qualified: q } => concat("no declarer matches the qualifier of ", q)
+  }
+}
+
+fn rest_arm_refused_compile_error(property: String, reason: String) -> String {
+  concat("compile_error!(\"rest transport ", concat(property, concat(": ", concat(v1.compiler.emit_core_support.escape_string_literal_body(s: reason), "\");"))))
+}
+
+fn emit_rest_client_init(transport: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>, env: v1.compiler.infer_env.TypeEnv) -> String {
+  match v1.std.core.transport_tls(t: transport, source_indices: source_indices) {
+    Present { value: tls } =>
+      match rest_declared_arm(value: tls, owner: v1.compiler.infer_service.rest_tls_posture_declaration, source_indices: source_indices, env: env) {
+        RestArmOfDeclaration { arm: p } =>
+          if p == "InsecureAcceptAnyCert" {
+            "let client = reqwest::Client::builder().user_agent(\"gunbc/1.0\").danger_accept_invalid_certs(true).build()?;"
+          } else {
+            "let client = reqwest::Client::builder().user_agent(\"gunbc/1.0\").build()?;"
+          }
+        RestArmRefused { reason: r } => rest_arm_refused_compile_error(property: "tls", reason: r)
       }
     Absent => "let client = reqwest::Client::builder().user_agent(\"gunbc/1.0\").build()?;"
   }
@@ -16098,16 +16121,13 @@ fn emit_rest_basic_auth_line(transport: v1.std.core.Node, source_indices: Map<St
   }
 }
 
-fn emit_rest_http_method(transport: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> String {
+fn emit_rest_http_method(transport: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>, env: v1.compiler.infer_env.TypeEnv) -> String {
   match v1.std.core.transport_method(t: transport, source_indices: source_indices) {
-    Present { value: m } => match m.inferred {
-      Present { value: v1.std.core.Resolved { node: _ } } =>
-        let method_name = v1.std.core.expr_var_name_at(texpr: m, source_indices: source_indices)
-        std.unicode.scalar.ascii_lowercase(s: method_name)
-      _ =>
-
-        concat("compile_error!(\"transport method type not resolved\")")
-    }
+    Present { value: m } =>
+      match rest_declared_arm(value: m, owner: v1.compiler.infer_service.rest_http_method_declaration, source_indices: source_indices, env: env) {
+        RestArmOfDeclaration { arm: method_name } => std.unicode.scalar.ascii_lowercase(s: method_name)
+        RestArmRefused { reason: r } => concat("compile_error!(\"rest transport method: ", concat(v1.compiler.emit_core_support.escape_string_literal_body(s: r), "\")"))
+      }
     Absent => "compile_error!(\"transport method not specified\")"
   }
 }
@@ -16160,7 +16180,7 @@ fn emit_rest_url_line(transport: v1.std.core.Node, op_name: String, base: String
   }
 }
 
-fn emit_rest_auth_line(transport: v1.std.core.Node, service_item: v1.std.core.Node, http_method: String, source_indices: Map<String, v1.std.core.NewlineIndex>) -> String {
+fn emit_rest_auth_line(transport: v1.std.core.Node, service_item: v1.std.core.Node, http_method: String, source_indices: Map<String, v1.std.core.NewlineIndex>, env: v1.compiler.infer_env.TypeEnv) -> String {
   let auth_scheme = v1.std.core.service_config_auth(n: service_item, source_indices: source_indices)
   let auth_input = v1.std.core.service_config_auth_input(n: service_item, source_indices: source_indices)
   match auth_scheme {
@@ -16174,21 +16194,25 @@ fn emit_rest_auth_line(transport: v1.std.core.Node, service_item: v1.std.core.No
           Absent => "compile_error!(\"service config has auth but no auth_input or auth_source\")"
         }
       }
-      match auth.expr_data {
-        v1.std.core.ExprVar { binding_kind: _ } =>
-          concat("let request = client.", http_method, "(&url)\n    .header(\"Authorization\", format!(\"Bearer {}\", ", token_param, "));")
-        v1.std.core.ExprCall { call_semantics: _, descent_evidence: _ } =>
-          let header_name = match auth.children |> first {
-            Present { value: arg_node } => match v1.std.core.arg_value(n: arg_node).expr_data {
-              v1.std.core.ExprLiteral { value: LitStr { value: s } } => s
-              _ => v1.compiler.emit.emit_simple_expr(expr: v1.std.core.arg_value(n: arg_node), target: v1.compiler.artifact.Rust, source_indices: source_indices)
+      match rest_declared_arm(value: auth, owner: v1.compiler.infer_service.rest_auth_scheme_declaration, source_indices: source_indices, env: env) {
+        RestArmOfDeclaration { arm: scheme } =>
+          if scheme == "Bearer" {
+            concat("let request = client.", http_method, "(&url)\n    .header(\"Authorization\", format!(\"Bearer {}\", ", token_param, "));")
+          } else if scheme == "Header" {
+            match auth.children |> first {
+              Present { value: arg_node } =>
+                let header_name = match v1.std.core.arg_value(n: arg_node).expr_data {
+                  v1.std.core.ExprLiteral { value: LitStr { value: s } } => s
+                  _ => v1.compiler.emit.emit_simple_expr(expr: v1.std.core.arg_value(n: arg_node), target: v1.compiler.artifact.Rust, source_indices: source_indices)
+                }
+                concat("let request = client.", http_method, "(&url)\n    .header(\"", header_name, "\", ", token_param, ");")
+              Absent => concat("compile_error!(\"rest transport auth: scheme Header carries no header name\"); let request = client.", http_method, "(&url);")
             }
-            Absent => "x-api-key"
+          } else {
+            concat("compile_error!(\"rest transport auth: scheme ", concat(scheme, concat(" is not realized by the rest transport\"); let request = client.", concat(http_method, "(&url);"))))
           }
-          concat("let request = client.", http_method, "(&url)\n    .header(\"", header_name, "\", ", token_param, ");")
-        _ =>
-
-          concat("compile_error!(\"unrecognized auth scheme expression shape\"); let request = client.", http_method, "(&url);")
+        RestArmRefused { reason: r } =>
+          concat("compile_error!(\"rest transport auth: ", concat(v1.compiler.emit_core_support.escape_string_literal_body(s: r), concat("\"); let request = client.", concat(http_method, "(&url);"))))
       }
     }
     Absent => {
@@ -16445,15 +16469,15 @@ fn emit_from_key_extraction(op_node: v1.std.core.Node, source_indices: Map<Strin
   }
 }
 
-fn emit_plain_response_body(op_node: v1.std.core.Node, transport: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> String {
-  let is_text = match v1.std.core.transport_response_format(t: transport, source_indices: source_indices) {
-    Present { value: fmt } => v1.std.core.authored_name_at(source_indices: source_indices, node: fmt) == "Text"
-    Absent => false
-  }
-  if is_text {
-    "Ok(__rest_text.clone())"
-  } else {
-    "let result = serde_json::from_str(&__rest_text)?;\nOk(result)"
+fn emit_plain_response_body(op_node: v1.std.core.Node, transport: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>, env: v1.compiler.infer_env.TypeEnv) -> String {
+  let json_body = "let result = serde_json::from_str(&__rest_text)?;\nOk(result)"
+  match v1.std.core.transport_response_format(t: transport, source_indices: source_indices) {
+    Present { value: fmt } =>
+      match rest_declared_arm(value: fmt, owner: v1.compiler.infer_service.rest_wire_format_declaration, source_indices: source_indices, env: env) {
+        RestArmOfDeclaration { arm: a } => if a == "Text" { "Ok(__rest_text.clone())" } else { json_body }
+        RestArmRefused { reason: r } => rest_arm_refused_compile_error(property: "response_format", reason: r)
+      }
+    Absent => json_body
   }
 }
 
@@ -16497,7 +16521,7 @@ fn emit_rust_rest_result_lowering(op_node: v1.std.core.Node, transport: v1.std.c
   let decode = if has_from_key_fields(op_node: op_node, source_indices: source_indices) {
     emit_from_key_extraction(op_node: op_node, source_indices: source_indices, shared_types: shared_types, env: env)
   } else {
-    emit_plain_response_body(op_node: op_node, transport: transport, source_indices: source_indices)
+    emit_plain_response_body(op_node: op_node, transport: transport, source_indices: source_indices, env: env)
   }
   concat(
     "let response = match request.send().await {\n",
@@ -17536,7 +17560,7 @@ fn emit_host_boundary_function(sub: gunbc.cli_dispatch_surface.CliSubcommandRow,
 }
 
 fn run_verb_host_body_argument_slots() -> List<String> {
-  ["source_roots", "functions", "entry", "@host.dry_run", "args"]
+  ["source_roots", "native", "functions", "entry", "@host.dry_run", "args"]
 }
 
 fn host_body_argument_text(ty: String, field: String, passing: String) -> String {
@@ -17566,7 +17590,7 @@ fn run_verb_host_body_slot_argument(sub: gunbc.cli_dispatch_surface.CliSubcomman
     let ty = cli_dispatch_field_type(sub: sub, field: slot)
     let bound = (gunbc.cli_dispatch_surface.modeled_subcommand_bound_fields(sub: sub) |> filter(name => name == slot) |> count) > 0
     if bound {
-      host_body_argument_text(ty: ty, field: slot, passing: "by_reference")
+      host_body_argument_text(ty: ty, field: slot, passing: if ty == "bool" { "by_value" } else { "by_reference" })
     } else {
       concat("        compile_error!(\"REFUSED: run_verb host body slot names a field the run row does not bind: ", concat(slot, "\"),\n"))
     }
@@ -17582,14 +17606,10 @@ fn emit_run_verb_host_boundary_function(sub: gunbc.cli_dispatch_surface.CliSubco
     "    host: &RetainedCliHost,\n",
     param_fields,
     ") -> ! {\n",
-    "    // The body the seed kept by hand. The command grammar, this parameter list and the\n",
-    "    // types in it are the model's, from gunbc.cli_dispatch_surface. What is host-side is\n",
-    "    // what the body REACHES: the host's run machinery, the host's dry_run field, and the\n",
-    "    // run verdict that decides the exit.\n",
-    "    super::run_verb(\n",
+    "    let cli_run::RunVerdict { status, message } = cli_run::run_verb(\n",
     call_args,
-    "    )\n",
-    "    .apply()\n",
+    "    );\n",
+    "    Verdict { status, message }.apply()\n",
     "}\n")
 }
 
@@ -17685,7 +17705,7 @@ fn emit_identity_verb_host_boundary_function(sub: gunbc.cli_dispatch_surface.Cli
 
 fn test_producer_kernel_path(method: String) -> String? {
   if method == "invoke_bound_target_producer" {
-    Present { value: "v1_compiler::cli_run::target_invocation_host::test_verb_checked" }
+    Present { value: "cli_run::dispatch_test" }
   } else {
     none
   }
@@ -17699,67 +17719,11 @@ fn test_producer_kernel_options_path(method: String) -> String {
   }
 }
 
-fn test_producer_route_call(method: String) -> String {
-  if method == "invoke_bound_target_producer" {
-    "super::test_route"
-  } else {
-    ""
-  }
-}
-
-fn test_producer_remote_dispatch_call(method: String) -> String {
-  if method == "invoke_bound_target_producer" {
-    "super::run_remotely"
-  } else {
-    ""
-  }
-}
-
-fn test_producer_remote_verb(method: String) -> String {
-  if method == "invoke_bound_target_producer" {
-    "super::RemoteVerb::TEST"
-  } else {
-    ""
-  }
-}
-
-fn test_producer_refusal_prefix(method: String) -> String {
-  if method == "invoke_bound_target_producer" {
-    "gunbc test: REFUSED: "
-  } else {
-    ""
-  }
-}
-
-fn test_producer_route_argument_slots(method: String) -> List<String> {
-  if method == "invoke_bound_target_producer" {
-    ["operands", "local", "wet", "record", "@host.dry_run", "fixture_store", "source_roots", "host", "@env_reader"]
-  } else {
-    []
-  }
-}
-
 fn test_producer_route_slot_argument(sub: gunbc.cli_dispatch_surface.CliSubcommandRow, slot: String) -> String {
-  if slot == "@host.dry_run" {
-    "        cli_host.dry_run,\n"
-  } else if slot == "@env_reader" {
-    "        &|name| std::env::var(name).ok(),\n"
+  if (gunbc.cli_dispatch_surface.modeled_subcommand_bound_fields(sub: sub) |> any(name => name == slot)) {
+    concat("        ", slot, ",\n")
   } else {
-    let ty = cli_dispatch_field_type(sub: sub, field: slot)
-    let bound = (gunbc.cli_dispatch_surface.modeled_subcommand_bound_fields(sub: sub) |> filter(name => name == slot) |> count) > 0
-    if bound {
-      route_slot_argument_text(ty: ty, field: slot)
-    } else {
-      concat("        compile_error!(\"REFUSED: test producer route slot names a field the test row does not bind: ", concat(slot, "\"),\n"))
-    }
-  }
-}
-
-fn route_slot_argument_text(ty: String, field: String) -> String {
-  if ty == "Vec<String>" || ty == "Option<String>" {
-    concat("        &", concat(field, ",\n"))
-  } else {
-    concat("        ", concat(field, ",\n"))
+    concat("        compile_error!(\"REFUSED: test producer route slot names a field the test row does not bind: ", slot, "\"),\n")
   }
 }
 
@@ -17787,7 +17751,7 @@ fn test_producer_kernel_option_text(sub: gunbc.cli_dispatch_surface.CliSubcomman
 fn emit_test_producer_host_boundary_function(sub: gunbc.cli_dispatch_surface.CliSubcommandRow, method: String) -> String {
   let fields = gunbc.cli_dispatch_surface.modeled_subcommand_bound_fields(sub: sub)
   let param_fields = fields |> map(field => concat("    ", concat(field, concat(": ", concat(cli_dispatch_field_type(sub: sub, field: field), ",\n"))))) |> join(separator: "")
-  let route_args = test_producer_route_argument_slots(method: method) |> map(slot => test_producer_route_slot_argument(sub: sub, slot: slot)) |> join(separator: "")
+  let route_args = ["local", "host"] |> map(slot => test_producer_route_slot_argument(sub: sub, slot: slot)) |> join(separator: "")
   let kernel_options = test_producer_kernel_option_slots(method: method) |> map(slot => test_producer_kernel_option_text(sub: sub, slot: slot)) |> join(separator: "")
   match test_producer_kernel_path(method: method) {
     Present { value: kernel } => concat(
@@ -17795,43 +17759,13 @@ fn emit_test_producer_host_boundary_function(sub: gunbc.cli_dispatch_surface.Cli
       "    cli_host: &RetainedCliHost,\n",
       param_fields,
       ") -> ! {\n",
-      "    // The body the seed kept by hand, now emitted. The command grammar, this parameter\n",
-      "    // list and the types in it are the model's, from gunbc.cli_dispatch_surface. What is\n",
-      "    // host-side is what the body REACHES: the routing it decides (`test_route`, and the\n",
-      "    // remote dispatch that route chooses), the producer kernel it hands the request to,\n",
-      "    // and the test verdict that decides the exit through the host's own apply, which is\n",
-      "    // the one place the exit code becomes a process exit.\n",
-      "    match ", test_producer_route_call(method: method), "(\n",
-      route_args,
-      "    ) {\n",
-      "        super::TestRoute::Local => {}\n",
-      "        super::TestRoute::Remote => ", test_producer_remote_dispatch_call(method: method), "(\n",
-      "            ", test_producer_remote_verb(method: method), ",\n",
-      "            &operands,\n",
-      "            host.as_deref().unwrap_or(\"\"),\n",
-      "        )\n",
-      "        .apply(),\n",
-      "        super::TestRoute::Refused(why) => super::Verdict {\n",
-      "            status: 2,\n",
-      "            message: Some(format!(\"", test_producer_refusal_prefix(method: method), "\{why\}\")),\n",
-      "        }\n",
-      "        .apply(),\n",
-      "    }\n",
-      "    // The producer hand-off carries what clap parsed and invents nothing: no corpus root is\n",
-      "    // added to a request that named none (the route applies the default pair), and no mode\n",
-      "    // word is spelled for a request that named none (the route's default is hermetic).\n",
-      "    let outcome = ", kernel, "(\n",
+      "    let cli_run::RunVerdict { status, message } = ", kernel, "(\n",
       "        &", test_producer_kernel_options_path(method: method), " {\n",
       kernel_options,
       "        },\n",
+      route_args,
       "    );\n",
-      "    super::Verdict {\n",
-      "        status: v1_compiler::gunbc_invocation_termination::invocation_exit_status(\n",
-      "            outcome.termination,\n",
-      "        ) as i32,\n",
-      "        message: Some(outcome.message),\n",
-      "    }\n",
-      "    .apply()\n",
+      "    Verdict { status, message }.apply()\n",
       "}\n")
     Absent => concat("compile_error!(\"REFUSED: test producer host body has no kernel for method ", concat(method, "\");\n"), "\n")
   }
@@ -17847,18 +17781,20 @@ fn emit_gunbc_cli_dispatch_host_boundary_methods() -> String {
   }) |> join(separator: "\n")
 }
 
-fn emit_gunbc_cli_dispatch_host_generated() -> v1.std.core.TextFile {
+fn emit_gunbc_cli_dispatch_host_generated(crate_name: String) -> v1.std.core.TextFile {
   v1.std.core.TextFile {
     path: concat(rust_source_root(), "gunbc_cli_dispatch_host_generated", rust_source_ext()),
     content: concat(
       "// Generated by v1 compiler -- do not edit.\n",
       "// Authority: gunbc.cli_dispatch_surface.\n\n",
       "use super::*;\n\n",
+      emit_main_pipeline_fns(crate_name: crate_name),
+      emit_main_diagnostic_fns(crate_name: crate_name),
+      emit_local_compile_host_body(),
       emit_gunbc_cli_dispatch_host_boundary_methods()
     )
   }
 }
-
 
 
 fn emit_candidate_refusal_host_method(method: String, params: String, verb: String) -> String {
@@ -17881,357 +17817,79 @@ fn emit_candidate_compile_host_method(params: String) -> String {
     "            eprintln!(\"REFUSED: emitted compiler writes its emission and has no remote check: name --output-dir\");\n",
     "            std::process::exit(2);\n",
     "        };\n",
-    "        let target = target.unwrap_or_else(|| cli_run::COMPILE_TARGET_WHEN_UNNAMED.to_string());\n",
-    "        let render_targets = parse_render_targets(&target);\n",
-    "        let pool_index = parse_dependency_pool_index(&dependency_pool_index);\n",
-    "        let subject = match (&entry, &source_roots.is_empty()) {\n",
-    "            (Some(entry_path), _) => Some(cli_run::CompileSubject::Entry(entry_path.clone())),\n",
-    "            (None, false) => Some(cli_run::CompileSubject::PrimaryRoot(source_roots[0].clone())),\n",
-    "            (None, true) => None,\n",
-    "        };\n",
-    "        if subject.is_none() {\n",
-    "            eprintln!(\"REFUSED: emitted compiler requires --source-root\");\n",
-    "            std::process::exit(2);\n",
-    "        }\n",
-    "        let run = cli_run::compile_emission(&cli_run::CompileRequest {\n",
-    "            subject: subject.unwrap(),\n",
-    "            root_demand: cli_run::RootDemandDeclaration { repository: repository.clone(), measured_root_demands: measured_root_demands.clone() },\n",
-    "            source_roots: source_roots.iter().cloned().collect(),\n",
-    "            primary_precedence: matches!(pool_index, DependencyPoolIndex::PrimaryPrecedence),\n",
-    "            render_targets: render_targets.iter().map(|(_, target)| target.clone()).collect(),\n",
-    "            output_form: workspace_final_files_output_form(),\n",
-    "        });\n",
-    "        match &run.disposition {\n",
-    "            cli_run::CompileDisposition::NotExecuted { earlier_phase, cause } => {\n",
-    "                eprintln!(\"gunbc compile: {}: {}\", earlier_phase, cause);\n",
-    "                cli_run::pre_entry_phase::print_invocation_receipt();\n",
-    "                end_process_without_teardown(1);\n",
-    "            }\n",
-    "            cli_run::CompileDisposition::Refused { phase, cause } => {\n",
-    "                eprintln!(\"resolved {} sources ({})\", run.closure_modules, run.subject.scope_receipt().render());\n",
-    "                eprintln!(\"gunbc compile: refused at {}: {}\", phase, cause);\n",
-    "                for emission in &run.emissions { render_diagnostics(&emission.result); }\n",
-    "                cli_run::pre_entry_phase::print_invocation_receipt();\n",
-    "                end_process_without_teardown(1);\n",
-    "            }\n",
-    "            cli_run::CompileDisposition::Completed { emitted_count } => {\n",
-    "                eprintln!(\"resolved {} sources ({})\", run.closure_modules, run.subject.scope_receipt().render());\n",
-    "                let multi_target = run.emissions.len() > 1;\n",
-    "                let mut total_diagnostics = 0usize;\n",
-    "                for emission in &run.emissions {\n",
-    "                    let target_dir = if multi_target { format!(\"{}/{}\", output_dir, emission.target_name) } else { output_dir.clone() };\n",
-    "                    if let Err(refusal) = write_output_files(&target_dir, &emission.result) { refusal.verdict().apply(); }\n",
-    "                    if multi_target { eprintln!(\"compiled[{}]: {} files emitted, {} diagnostics\", emission.target_name, emission.result.files.len(), emission.result.diagnostics.len()); }\n",
-    "                    render_diagnostics(&emission.result);\n",
-    "                    total_diagnostics += emission.result.diagnostics.len();\n",
-    "                }\n",
-    "                eprintln!(\"compiled: {} files emitted, {} diagnostics\", emitted_count, total_diagnostics);\n",
-    "                cli_run::pre_entry_phase::print_invocation_receipt();\n",
-    "                end_process_without_teardown(0);\n",
-    "            }\n",
-    "        }\n",
+    "        gunbc_cli_dispatch_host_generated::compile_local(\n",
+    "            source_roots, Some(output_dir), target, dependency_pool_index, entry, repository, measured_root_demands,\n",
+    "            || {\n",
+    "                eprintln!(\"REFUSED: emitted compiler requires --source-root\");\n",
+    "                std::process::exit(2);\n",
+    "            },\n",
+    "        )\n",
     "    }\n")
 }
 
-fn emit_candidate_run_host_helpers() -> String {
+fn emit_local_compile_host_body() -> String {
   concat(
-    "\n",
-    "fn decode_run_args(raw: &[String]) -> Result<Vec<(String, String)>, String> \{\n",
-    "    cli_run::parse_run_arg_specs(raw)\n",
-    "\}\n",
-    "\n",
-    "fn functions_to_run(functions: &[String]) -> Vec<String> \{\n",
-    "    if functions.is_empty() \{\n",
-    "        return vec![\"main\".to_string()];\n",
-    "    \}\n",
-    "    functions.to_vec()\n",
-    "\}\n",
-    "\n",
-    "fn run_verb(\n",
-    "    source_roots: &[String],\n",
-    "    functions: &[String],\n",
-    "    entry: Option<&str>,\n",
-    "    dry_run: bool,\n",
-    "    args: &[String],\n",
-    ") -> Verdict \{\n",
-    "    if source_roots.is_empty() \{\n",
-    "        return Verdict \{\n",
-    "            status: 1,\n",
-    "            message: Some(format!(\"error: provide at least one --source-root\")),\n",
-    "        \};\n",
-    "    \}\n",
-    "\n",
-    "    // THE WORKSPACE ROOT IS BOUND HERE, AND IT IS BOUND FIRST.\n",
-    "    //\n",
-    "    // Everything downstream keys module-graph facts and content indices against it, so it must be\n",
-    "    // decided before the first read rather than discovered on first use -- and it is decided HERE\n",
-    "    // because this is the only place that holds the request's source roots. Discovery is the\n",
-    "    // incumbent authority and is asked first, so a run inside a checkout resolves exactly as it\n",
-    "    // always did; the request names the base only where there is no checkout to discover one from,\n",
-    "    // and a run that can name no base at all refuses with a located cause instead of aborting\n",
-    "    // inside a helper thirty frames down.\n",
-    "    // THE CHOICE IS REPORTED, NOT INFERRED. Two rules can name the base and they key the module\n",
-    "    // graph differently, so which one answered is a fact the operator of a run is entitled to see\n",
-    "    // without reconstructing it from their own cwd. A selection nobody can observe is how a\n",
-    "    // fall-through becomes indistinguishable from a silent widen.\n",
-    "    let bound = cli_run::pre_entry_phase::timed(\n",
-    "        \"workspace_discovery\",\n",
-    "        cli_run::pre_entry_phase::PhaseScale::Closure,\n",
-    "        || cli_run::bind_process_workspace_root(source_roots),\n",
-    "    );\n",
-    "    match bound \{\n",
-    "        Ok((root, basis)) => \{\n",
-    "            eprintln!(\"[workspace-root] \{\} \{\}\", basis.wire(), root.display());\n",
-    "        \}\n",
-    "        Err(cause) => \{\n",
-    "            return Verdict \{\n",
-    "                status: 2,\n",
-    "                message: Some(format!(\"error: \{cause\}\")),\n",
-    "            \};\n",
-    "        \}\n",
-    "    \}\n",
-    "\n",
-    "    // Refuse a malformed --arg BEFORE the compile, so the diagnostic is the first thing\n",
-    "    // printed rather than the last thing after a minute of resolution.\n",
-    "    let run_args = match decode_run_args(args) \{\n",
-    "        Ok(parsed) => parsed,\n",
-    "        Err(message) => \{\n",
-    "            return Verdict \{\n",
-    "                status: 2,\n",
-    "                message: Some(format!(\"error: \{message\}\")),\n",
-    "            \};\n",
-    "        \}\n",
-    "    \};\n",
-    "\n",
-    "    let Some(entry_file) = entry else \{\n",
-    "        return Verdict \{\n",
-    "            status: 2,\n",
-    "            message: Some(format!(\n",
-    "                \"error: --entry <file.dag> is required.\\n  \\\n",
-    "             cause: this seam resolves an entry's import closure; the whole-tree run the \\\n",
-    "             deleted handler also served is not implemented here.\\n  \\\n",
-    "             status: refused rather than approximated — loading every file under \\\n",
-    "             --source-root would answer a different question with the same exit code.\"\n",
-    "            )),\n",
-    "        \};\n",
-    "    \};\n",
-    "\n",
-    "    let to_run = functions_to_run(functions);\n",
-    "\n",
-    "    // DATED RECORD (claim-execution cutover, gunbc.plans.claim_execution_consolidation): this verb\n",
-    "    // once ran claims under `--claim-run`, and a defect in its mode selection let a mocked effect\n",
-    "    // with no bound mock dispatch the REAL effect against the host (a gunbc.design_argument::fail_closed\n",
-    "    // fail-open with a live side effect: the mocked journalctl ran live against srv1's journal). The\n",
-    "    // fix made the claim mode the SAME Hermetic fail-closed mode `--dry-run` already meant, decided by\n",
-    "    // the ONE shared authority `cli_run::execution_mode_for`\n",
-    "    // (gunbc.design_argument::earliest_unjustified_boundary: one flag-to-mode function for both\n",
-    "    // entrypoints, so they cannot diverge again). Claims are no longer executed here at all: the\n",
-    "    // `gunbc test` route is the one claim entrypoint and carries that fail-closed rule.\n",
-    "    let execution_mode = cli_run::execution_mode_for(None, false, dry_run);\n",
-    "    // THE ONE EXECUTION ROUTE (`cli_run::load_entry_for_functions`): the demand-acquired closure,\n",
-    "    // scoped to the functions this run executes, is the only resolve -- for this verb and for\n",
-    "    // every bootstrap operation row. Whole-tree `resolve_entry_graph` stays the compile / floor\n",
-    "    // consumer, never a run fallback. The resolve refuses every interpreter-blocking diagnostic\n",
-    "    // itself, so no second gate over the same set follows it here.\n",
-    "    // THE RESOLVED-PROGRAM STORE IS NAMED BY THE BINARY: the provisioned directory beside the\n",
-    "    // executable this process runs (gunbc.design_ruling\n",
-    "    // resolved_program_store_beside_the_binary_operator_ruled_2026_12_10). Every unit already names its\n",
-    "    // binary, so no flag and no environment variable carries the store.\n",
-    "    let store = match cli_run::resolved_program_store_beside_running_binary() \{\n",
-    "        Ok(store) => store,\n",
-    "        Err(cause) => \{\n",
-    "            return Verdict \{\n",
-    "                status: cause.exit_status(),\n",
-    "                message: Some(format!(\"error: \{cause\}\")),\n",
-    "            \};\n",
-    "        \}\n",
-    "    \};\n",
-    "    let (graph, ctx) = match cli_run::load_entry_for_functions(\n",
-    "        &cli_run::EntrySession::per_entry(source_roots),\n",
-    "        cli_run::ProgramEntry::Path(entry_file),\n",
-    "        &to_run,\n",
-    "        execution_mode,\n",
-    "        store.as_deref(),\n",
-    "        None,\n",
-    "    ) \{\n",
-    "        Ok((graph, ctx, _loaded_subject)) => (graph, ctx),\n",
-    "        Err(cause) => \{\n",
-    "            let what = match cause \{\n",
-    "                cli_run::LoadEntryRefusal::Resolve(_) => \"resolve failed\",\n",
-    "                cli_run::LoadEntryRefusal::Store(_)\n",
-    "                | cli_run::LoadEntryRefusal::WrongAccount(_) => \"run refused\",\n",
-    "            \};\n",
-    "            return Verdict \{\n",
-    "                status: cause.exit_status(),\n",
-    "                message: Some(format!(\"error: \{what\} for \{entry_file\}\\n  cause: \{cause\}\")),\n",
-    "            \};\n",
-    "        \}\n",
-    "    \};\n",
-    "\n",
-    "    // ONE LOAD, MANY FUNCTIONS. Each function's verdict is decided exactly as it was when a run\n",
-    "    // executed one; the run's verdict is the FIRST non-zero status, and the run stops at the first\n",
-    "    // failure, because a later function may depend on the effects of an earlier one. Claims are not\n",
-    "    // run here any more (gunbc.plans.claim_execution_consolidation): the `gunbc test` route is the\n",
-    "    // one claim entrypoint and owns the 1 > 2 > 0 precedence over there.\n",
-    "    let mut verdict = Verdict \{\n",
-    "        status: 0,\n",
-    "        message: None,\n",
-    "    \};\n",
-    "    let mut failures: Vec<String> = Vec::new();\n",
-    "    for function in &to_run \{\n",
-    "        let one = run_one_function(&ctx, function, entry_file, &run_args);\n",
-    "        if one.status != 0 \{\n",
-    "            if let Some(m) = &one.message \{\n",
-    "                failures.push(m.clone());\n",
-    "            \}\n",
-    "            if verdict.status == 0 \{\n",
-    "                verdict.status = one.status;\n",
-    "            \}\n",
-    "            break;\n",
-    "        \} else if let Some(m) = &one.message \{\n",
-    "            eprintln!(\"\{m\}\");\n",
-    "        \}\n",
-    "    \}\n",
-    "    if verdict.status != 0 \{\n",
-    "        verdict.message = Some(failures.join(\"\\n\"));\n",
-    "    \}\n",
-    "    // THE VERDICT IS DECIDED, SO NOTHING IS FREED. `Verdict::apply` ends the process and the OS\n",
-    "    // reclaims the loaded corpus whole; dropping it here first walked its Rc/Value graph (~6.6 GB\n",
-    "    // RSS) AFTER the answer was known. Measured on the mtcollins1 SOL notice watcher, whose step\n",
-    "    // trap bounds it by its exit (10 s allowance; run 37102391062 went red on it): 27 s from the\n",
-    "    // decided verdict to process end before this change, 12.9 s with only this forget, ~1.5 s\n",
-    "    // with the `_exit` in `Verdict::apply` as well. Nothing either value owns does work in Drop:\n",
-    "    // every effect is performed synchronously during evaluation, and InterpContext holds only\n",
-    "    // in-memory caches.\n",
-    "    std::mem::forget(ctx);\n",
-    "    std::mem::forget(graph);\n",
-    "    verdict\n",
-    "\}\n",
-    "\n",
-    "fn run_one_function(\n",
-    "    ctx: &v1_compiler::v1_interpreter::InterpContext,\n",
-    "    function: &str,\n",
-    "    entry_file: &str,\n",
-    "    run_args: &[(String, String)],\n",
-    ") -> Verdict \{\n",
-    "    match cli_run::run_named_function(ctx, function, run_args) \{\n",
-    "        // The verdict a `.dag` entry returns IS the run's outcome. A Bool is an ordinary value\n",
-    "        // and says nothing about success: claims are executed by the `gunbc test` route, not here. `cli_run::classify_exit`\n",
-    "        // is the single authority for reading the ProcessExit variant; `exit_status_for`\n",
-    "        // is the total map from that class to a status.\n",
-    "        Ok(value) => \{\n",
-    "            // AN INGRESS BINDING IS A DEPLOYMENT FACT THE RUN REALIZES (gunbc.http_ingress,\n",
-    "            // gunbc.plans.converged_ingress). Serving is not a verb: an entry that answers a bound\n",
-    "            // HttpIngressAdmission is served by this process -- bind, accept, one independent\n",
-    "            // handler evaluation per request -- and a refused one exits before any listener\n",
-    "            // exists. Read from the answer's type, never from the entry's name.\n",
-    "            match cli_run::http_ingress_host::ingress_answer(&value, ctx) \{\n",
-    "                cli_run::http_ingress_host::IngressAnswer::NotABinding => \{\}\n",
-    "                cli_run::http_ingress_host::IngressAnswer::Refused(reason) => \{\n",
-    "                    return Verdict \{\n",
-    "                        status: 2,\n",
-    "                        message: Some(format!(\"REFUSED: ingress binding `\{function\}`: \{reason\}\")),\n",
-    "                    \}\n",
-    "                \}\n",
-    "                cli_run::http_ingress_host::IngressAnswer::Bound(binding) => \{\n",
-    "                    let (status, message) = cli_run::http_ingress_host::realize(ctx, binding);\n",
-    "                    return Verdict \{\n",
-    "                        status,\n",
-    "                        message: Some(message),\n",
-    "                    \};\n",
-    "                \}\n",
-    "            \}\n",
-    "            // A `CliWireResponse` is an ANSWER PLUS A VERDICT, and it is the only return shape\n",
-    "            // that carries bytes for the operator. Binding it HERE rather than under a new\n",
-    "            // `scm` subcommand keeps dispatch peripheral (gunbc.design_argument::single_authority): one binding serves every\n",
-    "            // wire-returning entry -- `scm_log_cli_response`, `scm_status_cli_response`, and\n",
-    "            // whatever else renders next -- instead of the host growing an arm per verb.\n",
-    "            //\n",
-    "            // Before this, such a function hit `classify_exit`'s `NotProcessExit` arm and the\n",
-    "            // run refused with \"wrap the result in ExitSuccess / ExitFailure\", which is why\n",
-    "            // gunbc.scm.render's two wire functions had no consumer outside their witness\n",
-    "            // test: the answer was computed and discarded.\n",
-    "            //\n",
-    "            // A non-wire value falls through unchanged, so every existing `ProcessExit` entry\n",
-    "            // behaves exactly as it did.\n",
-    "            match cli_run::cli_wire_outcome(cli_run::classify_cli_wire(&value, ctx), function) \{\n",
-    "                Some(outcome) => \{\n",
-    "                    if let Some(bytes) = outcome.stdout \{\n",
-    "                        use std::io::Write;\n",
-    "                        let mut out = std::io::stdout();\n",
-    "                        // Written verbatim: the .dag renderer already decided every byte,\n",
-    "                        // including trailing newlines. `print!` plus an implicit flush-at-exit\n",
-    "                        // is not enough when the process exits nonzero, so flush explicitly\n",
-    "                        // and refuse rather than silently dropping the answer.\n",
-    "                        if let Err(err) = out.write_all(bytes.as_bytes()).and_then(|()| out.flush())\n",
-    "                        \{\n",
-    "                            return Verdict \{\n",
-    "                                status: 1,\n",
-    "                                message: Some(format!(\n",
-    "                                    \"error: `\{function\}` rendered \{\} bytes that could not be \\\n",
-    "                                     written to stdout.\\n  cause: \{err\}\\n  status: refused — \\\n",
-    "                                     exiting nonzero rather than reporting success for an \\\n",
-    "                                     answer the operator never received.\",\n",
-    "                                    bytes.len()\n",
-    "                                )),\n",
-    "                            \};\n",
-    "                        \}\n",
-    "                    \}\n",
-    "                    Verdict \{\n",
-    "                        status: outcome.status,\n",
-    "                        message: outcome.message,\n",
-    "                    \}\n",
-    "                \}\n",
-    "                None => \{\n",
-    "                    let (status, message) =\n",
-    "                        exit_status_for(cli_run::classify_exit(&value, ctx), function);\n",
-    "                    Verdict \{ status, message \}\n",
-    "                \}\n",
-    "            \}\n",
-    "        \}\n",
-    "        // An argument the declared parameter types do not admit is no observation: exit 2.\n",
-    "        Err(cli_run::NamedFunctionRefusal::ArgumentRefused(message)) => Verdict \{\n",
-    "            status: 2,\n",
-    "            message: Some(format!(\"error: \{message\}\")),\n",
-    "        \},\n",
-    "        // An absent function or an evaluation error is a failed run: exit 1. The claim route's\n",
-    "        // NO-OBSERVATION (exit 2) discipline for a refused host effect lives with the\n",
-    "        // `gunbc test` route now.\n",
-    "        Err(cli_run::NamedFunctionRefusal::FunctionAbsent) => Verdict \{\n",
-    "            status: 1,\n",
-    "            message: Some(format!(\n",
-    "                \"error: evaluating \{function\} in \{entry_file\}\\n  cause: no function \\\n",
-    "                 `\{function\}` is declared in the loaded closure\"\n",
-    "            )),\n",
-    "        \},\n",
-    "        Err(cli_run::NamedFunctionRefusal::EvaluationFailed(err)) => Verdict \{\n",
-    "            status: 1,\n",
-    "            message: Some(format!(\n",
-    "                \"error: evaluating \{function\} in \{entry_file\}\\n  cause: \{err:?\}\"\n",
-    "            )),\n",
-    "        \},\n",
-    "    \}\n",
-    "\}\n",
-    "\n",
-    "/// Total and pure, the arm has nowhere to drop a verdict: every `ExitClass` yields a status,\n",
-    "/// `Failure` cannot yield 0 (its code is the status, and the .dag side cannot construct\n",
-    "/// `ExitFailure` with code 0 -- see the assertion below), and re-introducing the defect means\n",
-    "/// editing THIS function rather than forgetting a case.\n",
-    "///\n",
-    "/// RUNG, HONESTLY: a construction, not an enrolled check. The tests below are Rust, and CI runs\n",
-    "/// no Rust suite (removed 2026-07-11, operator ruling, local-only), so the class is\n",
-    "/// `mechanically preventable` ONLY where the suite is run by hand; in CI it rests on the\n",
-    "/// totality above. The planted-drift control is a manual procedure recorded in the PR.\n",
-    "fn exit_status_for(class: cli_run::ExitClass, function: &str) -> (i32, Option<String>) \{\n",
-    "    // ONE AUTHORITY, in the lib. This function used to carry the match itself, and when the\n",
-    "    // wire path needed the same decision the copy became a gunbc.design_argument::single_authority fork -- two places deciding what\n",
-    "    // a verdict means, free to drift. The body moved to `cli_run::exit_status_for_class`, where\n",
-    "    // it is also REACHABLE BY AN EXECUTING TEST: `rust-unit-tests` runs\n",
-    "    // `cargo test -p v1-compiler --lib`, and this file is a BIN target whose tests are compiled\n",
-    "    // by clippy and run by nobody.\n",
-    "    cli_run::exit_status_for_class(class, function)\n",
-    "\}\n",
-  )
+    "pub(super) fn compile_local(\n",
+    "    source_roots: Vec<String>,\n",
+    "    output_dir: Option<String>,\n",
+    "    target: Option<String>,\n",
+    "    dependency_pool_index: String,\n",
+    "    entry: Option<String>,\n",
+    "    repository: Option<String>,\n",
+    "    measured_root_demands: Option<String>,\n",
+    "    missing_subject: fn() -> !,\n",
+    ") -> ! {\n",
+    "    let target = target.unwrap_or_else(|| cli_run::COMPILE_TARGET_WHEN_UNNAMED.to_string());\n",
+    "    let render_targets = parse_render_targets(&target);\n",
+    "    let pool_index = parse_dependency_pool_index(&dependency_pool_index);\n",
+    "    let subject = match (entry, source_roots.first()) {\n",
+    "        (Some(path), _) => cli_run::CompileSubject::Entry(path),\n",
+    "        (None, Some(root)) => cli_run::CompileSubject::PrimaryRoot(root.clone()),\n",
+    "        (None, None) => missing_subject(),\n",
+    "    };\n",
+    "    let run = cli_run::compile_emission(&cli_run::CompileRequest {\n",
+    "        subject,\n",
+    "        root_demand: cli_run::RootDemandDeclaration { repository, measured_root_demands },\n",
+    "        source_roots,\n",
+    "        primary_precedence: matches!(pool_index, DependencyPoolIndex::PrimaryPrecedence),\n",
+    "        render_targets,\n",
+    "        output_form: workspace_final_files_output_form(),\n",
+    "    });\n",
+    "    if !matches!(&run.disposition, cli_run::CompileDisposition::NotExecuted { .. }) {\n",
+    "        eprintln!(\"resolved {} sources ({})\", run.closure_modules, run.subject.scope_receipt().render());\n",
+    "    }\n",
+    "    let status = match &run.disposition {\n",
+    "        cli_run::CompileDisposition::NotExecuted { earlier_phase, cause } => {\n",
+    "            eprintln!(\"gunbc compile: {}: {}\", earlier_phase, cause);\n",
+    "            1\n",
+    "        }\n",
+    "        cli_run::CompileDisposition::Refused { phase, cause } => {\n",
+    "            eprintln!(\"gunbc compile: refused at {}: {}\", phase, cause);\n",
+    "            for emission in &run.emissions { render_diagnostics(&emission.result); }\n",
+    "            1\n",
+    "        }\n",
+    "        cli_run::CompileDisposition::Completed { emitted_count } => {\n",
+    "            let multi_target = run.emissions.len() > 1;\n",
+    "            let mut total_diagnostics = 0usize;\n",
+    "            for emission in &run.emissions {\n",
+    "                if let Some(output_dir) = &output_dir {\n",
+    "                    let target_dir = if multi_target { format!(\"{}/{}\", output_dir, emission.target_name) } else { output_dir.clone() };\n",
+    "                    if let Err(refusal) = write_output_files(&target_dir, &emission.result) { refusal.verdict().apply(); }\n",
+    "                }\n",
+    "                if multi_target { eprintln!(\"compiled[{}]: {} files emitted, {} diagnostics\", emission.target_name, emission.result.files.len(), emission.result.diagnostics.len()); }\n",
+    "                render_diagnostics(&emission.result);\n",
+    "                total_diagnostics += emission.result.diagnostics.len();\n",
+    "            }\n",
+    "            eprintln!(\"compiled: {} files emitted, {} diagnostics\", emitted_count, total_diagnostics);\n",
+    "            if output_dir.is_none() {\n",
+    "                eprintln!(\"gunbc compile: checked here; no --output-dir was named, so nothing was written\");\n",
+    "            }\n",
+    "            0\n",
+    "        }\n",
+    "    };\n",
+    "    Verdict { status, message: None }.apply()\n",
+    "}\n",
+    "\n")
 }
 
 fn emit_candidate_cli_host(crate_name: String) -> String {
@@ -18339,7 +17997,9 @@ data compiler_entry_source_root_eval_driver: String = "SourceRootEvalDriver"
 data compiler_entry_direct_ingest_driver: String = "DirectIngestDriver"
 
 data compiler_entry_native_cli_driver: String = "NativeCliDriver"
+
 data compiler_entry_native_claim_driver: String = "NativeClaimDriver"
+
 data compiler_entry_native_ingress_driver: String = "NativeIngressDriver"
 
 type CompilerPipelineEntryDecl {
@@ -18439,6 +18099,13 @@ fn compiler_pipeline_entry_is_native_ingress(modules: List<v1.compiler.infer_ite
 fn compiler_pipeline_entry_is_native_cli(modules: List<v1.compiler.infer_items.TypedModule>) -> Bool {
   match compiler_pipeline_entry_decl(modules: modules) {
     Present { value: d } => d.driver == compiler_entry_native_cli_driver
+    Absent => false
+  }
+}
+
+fn native_cli_declared_at_entry(modules: List<v1.compiler.infer_items.TypedModule>, entry: std.types.FilePath) -> Bool {
+  match compiler_pipeline_entry_decl(modules: modules) {
+    Present { value: d } => d.driver == compiler_entry_native_cli_driver && d.span.file == entry
     Absent => false
   }
 }
@@ -19125,6 +18792,7 @@ fn native_entry_function_name(modules: List<v1.compiler.infer_items.TypedModule>
 }
 
 data native_cli_entry_function: String = "v2_cli_main"
+
 data native_claim_entry_function: String = "native_claim_report"
 
 fn native_effect_decl_sites(modules: List<v1.compiler.infer_items.TypedModule>, kind: v1.std.core.ParsedModuleItemKind, name: String) -> List<v1.compiler.emit.NativeEffectDeclSite> {
@@ -19288,7 +18956,7 @@ fn native_effect_call_arguments(admissions: List<v1.compiler.emit.NativeEffectRe
     |> join(separator: "")
 }
 
-fn emit_main_rs(modules: List<v1.compiler.infer_items.TypedModule>, has_services: Bool, crate_name: String, effects: NativeEntryEffects?, ingress: NativeIngressResolution?) -> v1.std.core.TextFile {
+fn emit_main_rs(modules: List<v1.compiler.infer_items.TypedModule>, crate_name: String, effects: NativeEntryEffects?, ingress: NativeIngressResolution?) -> v1.std.core.TextFile {
   let retained_host_pipeline = compiler_pipeline_entry_is_retained_host(modules: modules)
   let pipeline_module = compiler_pipeline_entry_module_name(modules: modules)
   if compiler_pipeline_entry_is_ambiguous(modules: modules) {
@@ -19342,16 +19010,9 @@ fn emit_main_rs(modules: List<v1.compiler.infer_items.TypedModule>, has_services
     "// Generated by v1 compiler -- do not edit.\n\n",
     "#![allow(unused_parens, clippy::all, clippy::disallowed_macros)]\n\n"
   )
-  let crate_use = if has_services {
-    concat("use ", crate_name, "::dry_run::DryRunMode;\n")
-  } else {
-    ""
-  }
   let content = concat(
-    header, crate_use, emit_retained_host_main_mod_uses(crate_name: crate_name, pipeline_module: pipeline_module), "\n",
-    "\n\n",
-    "\n\n",
-    concat(emit_main_pipeline_fns(crate_name: crate_name, pipeline_module: pipeline_module), emit_candidate_cli_host(crate_name: crate_name), emit_candidate_run_host_helpers()),
+    header, emit_retained_host_main_mod_uses(crate_name: crate_name, pipeline_module: pipeline_module), "\n",
+    emit_candidate_cli_host(crate_name: crate_name),
     concat(
       "fn main() {\n",
       "    // THE OUTER BOUNDARY STARTS HERE (§5a amendment A), before argv decode: the CLI prints the\n",
@@ -19382,24 +19043,15 @@ fn emit_main_rs(modules: List<v1.compiler.infer_items.TypedModule>, has_services
       "        Err(error) => error.format(&mut command).exit(),\n",
       "    }\n",
       "}\n"), "\n",
-    emit_main_diagnostic_fns(crate_name: crate_name)
+    "fn write_advisories() -> bool { true }\n"
   )
   v1.std.core.TextFile { path: concat(rust_source_root(), "main", rust_source_ext()), content: content }
 }
 
 fn emit_retained_host_main_mod_uses(crate_name: String, pipeline_module: String) -> String {
   let pipeline_mod = gunbc.rust_emitted_edge.module_to_filename(name: pipeline_module)
-  let core_mod = gunbc.rust_emitted_edge.module_to_filename(name: "v1.std.core")
   concat(
-    "\nuse im::HashMap;\n",
-    "use std::rc::Rc;\n",
-    "use ", crate_name, "::", pipeline_mod, ";\n",
-    "use ", crate_name, "::", pipeline_mod, "::PipelineResult;\n",
-    "use ", crate_name, "::", core_mod, "::", "{",
-    "\n    diagnostic_to_message, diagnostic_to_span,\n",
-    "    byte_to_line_col, source_line_at, NewlineIndex,\n",
-    "    CompilerDiagnostic,\n",
-    "}", ";\n",
+    "\nuse ", crate_name, "::", pipeline_mod, "::PipelineResult;\n",
     "use ", crate_name, "::cli_run;\n",
     "use ", crate_name, "::cli_run::stage0_command;\n",
     "\nmod gunbc_cli_dispatch_host_generated;\n")
@@ -19490,13 +19142,58 @@ fn emit_host_acquisition_rs(crate_name: String) -> String {
     "}\n")
 }
 
+fn emit_native_process_main_rs(
+  bindings: List<NativeEffectBindingText>,
+  preamble: String,
+  setup: String,
+  entry_fn: String,
+  inputs: List<String>,
+  result_name: String,
+  transport_refusal: String,
+  terminal: String
+) -> v1.std.core.TextFile {
+  let effectful = (bindings |> count) > 0
+  let binding_lines = bindings |> map(b => b.binding_line) |> join(separator: "")
+  let effect_args = bindings |> map(b => b.argument)
+  let args = concat(inputs, effect_args) |> join(separator: ", ")
+  let call = concat(entry_fn, "(", args, ")")
+  let answer = if effectful {
+    concat(
+      "match ", call, ".await \{\n",
+      "        Ok(", result_name, ") => ", result_name, ",\n",
+      "        Err(cause) => \{ eprintln!(\"", transport_refusal, ": native effect transport: \{\}\", cause); std::process::exit(2); \}\n",
+      "    \}")
+  } else { call }
+  v1.std.core.TextFile {
+    path: concat(rust_source_root(), "main", rust_source_ext()),
+    content: concat(
+      "// Generated by v1 compiler -- do not edit.\n\n",
+      "#![allow(unused_parens, clippy::all, clippy::disallowed_macros)]\n\n",
+      preamble,
+      if effectful { "#[tokio::main(flavor = \"current_thread\")]\nasync " } else { "" },
+      "fn main() \{\n",
+      setup,
+      binding_lines,
+      "    let ", result_name, " = ", answer, ";\n",
+      terminal,
+      "\}\n")
+  }
+}
+
 fn emit_native_claim_driver_main_rs(crate_name: String, pipeline_module: String, bindings: List<NativeEffectBindingText>) -> v1.std.core.TextFile {
   let pipeline_mod = gunbc.rust_emitted_edge.module_to_filename(name: pipeline_module)
-  if (bindings |> count) == 0 {
-    emit_native_claim_driver_pure_main_rs(crate_name: crate_name, pipeline_mod: pipeline_mod)
-  } else {
-    emit_native_claim_driver_effect_main_rs(crate_name: crate_name, pipeline_mod: pipeline_mod, bindings: bindings)
-  }
+  emit_native_process_main_rs(
+    bindings: bindings,
+    preamble: concat(
+      "use ", crate_name, "::std_compiler_entry::NativeClaimTerminal;\n",
+      "use ", crate_name, "::", pipeline_mod, "::", native_claim_entry_function, ";\n\n",
+      native_claim_allocator_lines(bindings: bindings, crate_name: crate_name)),
+    setup: native_claim_allocator_registration_lines(bindings: bindings, crate_name: crate_name),
+    entry_fn: native_claim_entry_function,
+    inputs: [],
+    result_name: "report",
+    transport_refusal: "NO OBSERVATION",
+    terminal: native_claim_terminal_exit_lines())
 }
 
 fn native_claim_terminal_exit_lines() -> String {
@@ -19532,51 +19229,6 @@ fn native_claim_allocator_registration_lines(bindings: List<NativeEffectBindingT
   if native_binds_allocation_counter(bindings: bindings, crate_name: crate_name) {
     concat("    ", crate_name, "::v1_rt::register_counting_allocator(&COUNTING_ALLOCATOR);", "\n")
   } else { "" }
-}
-
-fn emit_native_claim_driver_effect_main_rs(crate_name: String, pipeline_mod: String, bindings: List<NativeEffectBindingText>) -> v1.std.core.TextFile {
-  let binding_lines = bindings |> map(b => b.binding_line) |> join(separator: "")
-  let effect_args = bindings |> map(b => b.argument) |> join(separator: ", ")
-  v1.std.core.TextFile {
-    path: concat(rust_source_root(), "main", rust_source_ext()),
-    content: concat(
-      "// Generated by v1 compiler -- do not edit.", "\n",
-      "\n",
-      "#![allow(unused_parens, clippy::all, clippy::disallowed_macros)]", "\n",
-      "\n",
-      "use ", crate_name, "::std_compiler_entry::NativeClaimTerminal;", "\n",
-      "use ", crate_name, "::", pipeline_mod, "::native_claim_report;", "\n",
-      "\n",
-      native_claim_allocator_lines(bindings: bindings, crate_name: crate_name),
-      "#[tokio::main(flavor = \"current_thread\")]", "\n",
-      "async fn main() \{", "\n",
-      native_claim_allocator_registration_lines(bindings: bindings, crate_name: crate_name),
-      binding_lines,
-      "    let report = match native_claim_report(", effect_args, ").await \{", "\n",
-      "        Ok(report) => report,", "\n",
-      "        Err(cause) => \{ eprintln!(\"NO OBSERVATION: native effect transport: \{\}\", cause); std::process::exit(2); \}", "\n",
-      "    \};", "\n",
-      native_claim_terminal_exit_lines(),
-      "\}", "\n")
-  }
-}
-
-fn emit_native_claim_driver_pure_main_rs(crate_name: String, pipeline_mod: String) -> v1.std.core.TextFile {
-  v1.std.core.TextFile {
-    path: concat(rust_source_root(), "main", rust_source_ext()),
-    content: concat(
-      "// Generated by v1 compiler -- do not edit.", "\n",
-      "\n",
-      "#![allow(unused_parens, clippy::all, clippy::disallowed_macros)]", "\n",
-      "\n",
-      "use ", crate_name, "::std_compiler_entry::NativeClaimTerminal;", "\n",
-      "use ", crate_name, "::", pipeline_mod, "::native_claim_report;", "\n",
-      "\n",
-      "fn main() \{", "\n",
-      "    let report = native_claim_report();", "\n",
-      native_claim_terminal_exit_lines(),
-      "\}", "\n")
-  }
 }
 
 fn native_ingress_rust_path(crate_name: String, r: NativeIngressRef) -> String {
@@ -20221,43 +19873,36 @@ fn native_ingress_call_arguments(parts: String) -> String {
 
 fn emit_native_cli_driver_main_rs(crate_name: String, pipeline_module: String, bindings: List<NativeEffectBindingText>) -> v1.std.core.TextFile {
   let pipeline_mod = gunbc.rust_emitted_edge.module_to_filename(name: pipeline_module)
-  let binding_lines = bindings |> map(b => b.binding_line) |> join(separator: "")
-  let effect_args = bindings |> map(b => concat(", ", b.argument)) |> join(separator: "")
-  v1.std.core.TextFile {
-    path: concat(rust_source_root(), "main", rust_source_ext()),
-    content: concat(
-      "// Generated by v1 compiler -- do not edit.", "\n",
-      "\n",
-      "#![allow(unused_parens, clippy::all, clippy::disallowed_macros)]", "\n",
-      "\n",
-      "use std::rc::Rc;", "\n",
-      "\n",
-      "use ", crate_name, "::std_process::ProcessExit;", "\n",
-      "use ", crate_name, "::", pipeline_mod, "::\{", "\n",
-      "    v2_cli_exit, v2_cli_outcome_text, v2_cli_main,", "\n",
-      "\};", "\n",
-      "\n",
-      "#[tokio::main(flavor = \"current_thread\")]", "\n",
-      "async fn main() \{", "\n",
-      "    let argv: Vec<String> = std::env::args().skip(1).collect();", "\n",
-      binding_lines,
-      "    let outcome = match v2_cli_main(Rc::new(argv.into())", effect_args, ").await {", "\n",
-      "        Ok(outcome) => outcome,", "\n",
-      "        Err(cause) => { eprintln!(\"REFUSED: native effect transport: {}\", cause); std::process::exit(2); }", "\n",
-      "    };", "\n",
+  emit_native_process_main_rs(
+    bindings: bindings,
+    preamble: concat(
+      "use std::rc::Rc;\n\n",
+      "use ", crate_name, "::std_process::ProcessExit;\n",
+      "use ", crate_name, "::", pipeline_mod, "::\{\n",
+      "    v2_cli_exit, v2_cli_outcome_text, ", native_cli_entry_function, ",\n",
+      "\};\n\n"),
+    setup: "    let argv: Vec<String> = std::env::args().skip(1).collect();\n",
+    entry_fn: native_cli_entry_function,
+    inputs: ["Rc::new(argv.into())"],
+    result_name: "outcome",
+    transport_refusal: "REFUSED",
+    terminal: concat(
       "    let text = v2_cli_outcome_text(outcome.clone());", "\n",
-      "    print!(\"\{text\}\");", "\n",
+      "    use std::io::Write;", "\n",
+      "    let mut out = std::io::stdout();", "\n",
+      "    if let Err(cause) = out.write_all(text.as_bytes()).and_then(|()| out.flush()) {", "\n",
+      "        eprintln!(\"REFUSED: native CLI stdout: {}\", cause);", "\n",
+      "        std::process::exit(1);", "\n",
+      "    }", "\n",
       "    match &*v2_cli_exit(outcome) \{", "\n",
       "        ProcessExit::ExitSuccess => \{", "\n",
       "            std::process::exit(0);", "\n",
       "        \}", "\n",
       "        ProcessExit::ExitFailure \{ code, reason \} => \{", "\n",
       "            eprintln!(\"REFUSED: \{reason\}\");", "\n",
-      "            std::process::exit(*code as i32);", "\n",
+      "            std::process::exit(", crate_name, "::std_process::failure_exit_status(*code) as i32);", "\n",
       "        \}", "\n",
-      "    \}", "\n",
-      "\}", "\n")
-  }
+      "    \}", "\n"))
 }
 
 fn emit_source_root_eval_driver_main_rs(crate_name: String, pipeline_module: String) -> v1.std.core.TextFile {
@@ -21630,7 +21275,7 @@ fn emit_source_root_eval_driver_main_rs(crate_name: String, pipeline_module: Str
       "    let plan = native_driver_parse(Rc::new(argv.into()));", "\n",
       "    if let ProcessExit::ExitFailure \{ code, reason \} = &*native_driver_plan_exit(plan.clone()) \{", "\n",
       "        eprintln!(\"\{reason\}\");", "\n",
-      "        std::process::exit(*code as i32);", "\n",
+      "        std::process::exit(", crate_name, "::std_process::failure_exit_status(*code) as i32);", "\n",
       "    \}", "\n",
       "    let source_roots: Vec<String> = native_driver_plan_source_roots(plan.clone()).iter().cloned().collect();", "\n",
       "    match &*plan \{", "\n",
@@ -21778,20 +21423,12 @@ fn cli_option_rust_type(opt: gunbc.cli_dispatch_surface.CliOptionRow) -> String 
   }
 }
 
-fn bootstrap_dag_operation_launcher(origin: gunbc.cli_dispatch_surface.CliBootstrapSourceOrigin) -> String {
-  match origin {
-    gunbc.cli_dispatch_surface.CallerWorktreeSources {} => "run_bootstrap_dag_operation"
-    gunbc.cli_dispatch_surface.RunningBinarySources {} => "run_bootstrap_dag_operation_from_running_binary"
-  }
-}
-
 fn cli_dispatch_runtime_module() -> String {
   "cli_run"
 }
 
 fn emit_bootstrap_dag_operation_match_arm(sub: gunbc.cli_dispatch_surface.CliSubcommandRow, binding: gunbc.cli_dispatch_surface.CliBootstrapDagOperationBinding, crate_name: String) -> DispatchArmFacts {
   let operation = gunbc.cli_dispatch_surface.admitted_bootstrap_operation_declaration(identity: binding.operation)
-  let launcher = bootstrap_dag_operation_launcher(origin: binding.source_origin)
   let fields = gunbc.cli_dispatch_surface.modeled_subcommand_bound_fields(sub: sub)
   let binds = fields |> join(separator: ", ")
   let roots = binding.source_roots |> map(root => concat("\"", root, "\".to_string()")) |> join(separator: ", ")
@@ -21807,7 +21444,7 @@ fn emit_bootstrap_dag_operation_match_arm(sub: gunbc.cli_dispatch_surface.CliSub
     } else { DispatchArmFacts {
       text: concat(
         "(Commands::", sub.variant, " { .. }, true) => { eprintln!(\"REFUSED: --dry-run cannot execute a bootstrap successor operation\"); std::process::exit(2); },\n",
-        "        (Commands::", sub.variant, " { ", binds, " }, false) => crate::", runtime_module, "::", launcher, "(\n",
+        "        (Commands::", sub.variant, " { ", binds, " }, false) => crate::", runtime_module, "::run_bootstrap_dag_operation(\n",
         "            &[", roots, "],\n",
         "            &crate::", runtime_module, "::bootstrap_declaration_entry(\"", operation.module_path, "\"),\n",
         "            \"", operation.module_path, "\",\n",
@@ -21820,17 +21457,14 @@ fn emit_bootstrap_dag_operation_match_arm(sub: gunbc.cli_dispatch_surface.CliSub
   }
 }
 
-fn emit_main_pipeline_fns(crate_name: String, pipeline_module: String) -> String {
-  let pipeline_mod = gunbc.rust_emitted_edge.module_to_filename(name: pipeline_module)
+fn emit_main_pipeline_fns(crate_name: String) -> String {
   let artifact_mod = gunbc.rust_emitted_edge.module_to_filename(name: "v1.compiler.artifact")
   concat(
-    emit_collect_dag_files_fn(),
-    emit_extract_module_path_fn(),
     emit_dep_pool_type_and_fns(),
-    emit_compile_target_helpers(crate_name: crate_name, pipeline_mod: pipeline_mod, artifact_mod: artifact_mod))
+    emit_compile_target_helpers(crate_name: crate_name, artifact_mod: artifact_mod))
 }
 
-fn emit_compile_target_helpers(crate_name: String, pipeline_mod: String, artifact_mod: String) -> String {
+fn emit_compile_target_helpers(crate_name: String, artifact_mod: String) -> String {
   concat(
     "fn render_target_from_name(target: &str) -> Option<", crate_name, "::", artifact_mod, "::RenderTarget> {\n",
     "    match target {\n",
@@ -21842,7 +21476,7 @@ fn emit_compile_target_helpers(crate_name: String, pipeline_mod: String, artifac
     "    }\n",
     "}\n",
     "\n",
-    "fn parse_render_targets(target: &str) -> Vec<(String, ", crate_name, "::", artifact_mod, "::RenderTarget)> {\n",
+    "pub(super) fn parse_render_targets(target: &str) -> Vec<", crate_name, "::", artifact_mod, "::RenderTarget> {\n",
     "    let mut targets = Vec::new();\n",
     "    for part in target.split('+') {\n",
     "        let trimmed = part.trim();\n",
@@ -21850,7 +21484,7 @@ fn emit_compile_target_helpers(crate_name: String, pipeline_mod: String, artifac
     "            continue;\n",
     "        }\n",
     "        match render_target_from_name(trimmed) {\n",
-    "            Some(render_target) => targets.push((trimmed.to_string(), render_target)),\n",
+    "            Some(render_target) => targets.push(render_target),\n",
     "            None => {\n",
     "                eprintln!(\"unknown target: {}. supported: rust, python, go, dag, rust+dag\", target);\n",
     "                std::process::exit(1);\n",
@@ -21864,64 +21498,40 @@ fn emit_compile_target_helpers(crate_name: String, pipeline_mod: String, artifac
     "    targets\n",
     "}\n",
     "\n",
-    "// THE WORKSPACE-FINAL-FILES FORM FOR THE EMITTED CANDIDATE KERNEL'S `compile`. CompileRequest\n",
-    "// carries a stated RustEmitOutputForm (no silent default -- gunbc.design_argument::declared_intent);\n",
-    "// the retained host kernel's `compile` verb realizes its Rust emission as a partitioned Cargo\n",
-    "// workspace through write_output_files -> write_emitted_workspace, which supersedes the standalone\n",
-    "// crate root and population manifest by path (v1.compiler.emitted_workspace emitted_file_placement\n",
-    "// PlacedSuperseded). Rendering those two bodies here and discarding them is the anti-pattern\n",
-    "// gunbc.recurring_failure_mode a_producer_renders_an_output_its_consumer_discards; so the request\n",
-    "// states WorkspaceFinalFiles and the emitter renders each final file once, where it is consumed.\n",
-    "// It lives beside parse_render_targets, the sibling that already spells the artifact-module path,\n",
-    "// because the kernel's compile method reaches the artifact module through this helper\n",
-    "// (crate_name/artifact_mod are in scope only here).\n",
-    "fn workspace_final_files_output_form() -> ", crate_name, "::", artifact_mod, "::RustEmitOutputForm {\n",
+    "// The workspace writer supplies its own manifest and crate root.\n",
+    "pub(super) fn workspace_final_files_output_form() -> ", crate_name, "::", artifact_mod, "::RustEmitOutputForm {\n",
     "    ", crate_name, "::", artifact_mod, "::RustEmitOutputForm::WorkspaceFinalFiles\n",
     "}\n",
     "\n",
-    "// THE VERDICT IS THE CONSTRUCTION HALF. A pure mapping was not enough: the defect a\n",
-    "// planted-drift control caught was an arm that PRINTED AND FELL THROUGH, never calling any\n",
-    "// mapping -- a driver can always decline to call a function. With the verdict as RETURN TYPE,\n",
-    "// every arm of a host verb must produce a `Verdict`, one place maps it to a status, and a\n",
-    "// forgotten failure report is a TYPE ERROR rather than a silent zero exit.\n",
-    "struct Verdict {\n",
-    "    status: i32,\n",
-    "    message: Option<String>,\n",
+    "// Share the verdict and its process exit across the bootstrap and candidate CLIs.\n",
+    "pub(super) struct Verdict {\n",
+    "    pub(super) status: i32,\n",
+    "    pub(super) message: Option<String>,\n",
     "}\n",
     "\n",
     "impl Verdict {\n",
-    "    /// THE ONE place a verdict becomes a process status. Nothing else in this file calls\n",
-    "    /// `std::process::exit` for a verb outcome. `OutputWriteRefusal::verdict` is the second\n",
-    "    /// producer and not a verb outcome: the output writer's refusal, which before this change\n",
-    "    /// had no channel. The carrier is reused rather than a second status-plus-message pair, so\n",
-    "    /// the writer's status is decided where the writer refuses and nowhere else.\n",
-    "    fn apply(self) -> ! {\n",
+    "    pub(super) fn apply(self) -> ! {\n",
     "        if let Some(message) = self.message {\n",
     "            eprintln!(\"{}\", message);\n",
     "        }\n",
-    "        // THE INVOCATION ROWS PRINT BEFORE THE `_exit` BELOW: an `atexit` hook would not run\n",
-    "        // here, and the compile route reaches this function when writing the emitted tree is\n",
-    "        // refused -- exactly the failure an operator needs the receipt for.\n",
     "        cli_run::pre_entry_phase::print_invocation_receipt();\n",
     "        end_process_without_teardown(self.status)\n",
     "    }\n",
     "}\n",
     "\n",
-    "/// THE ONE boundary at which the CLI ends the process without exit-time teardown, shared by\n",
-    "/// `Verdict::apply` and the compile route. CLI routes only: in-process callers (tests) never\n",
-    "/// reach it and release normally. The caller prints the invocation receipt FIRST, because `_exit`\n",
-    "/// skips every exit hook.\n",
-    "fn end_process_without_teardown(status: i32) -> ! {\n",
+    "/// Print the invocation receipt before calling this function. _exit skips exit hooks.\n",
+    "pub(super) fn end_process_without_teardown(status: i32) -> ! {\n",
     "    {\n",
     "        use std::io::Write;\n",
     "        let _ = std::io::stdout().flush();\n",
     "        let _ = std::io::stderr().flush();\n",
     "    }\n",
+    "    // SAFETY: _exit accepts every status and never returns. Both streams are flushed.\n",
     "    unsafe { libc::_exit(status) }\n",
     "}\n",
     "\n",
     "#[derive(Debug, Clone, PartialEq, Eq)]\n",
-    "enum OutputWriteRefusal {\n",
+    "pub(super) enum OutputWriteRefusal {\n",
     "    OutputDirectoryNotCreated { path: String, cause: String },\n",
     "    ParentDirectoryNotCreated { path: String, file: String, cause: String },\n",
     "    FileNotWritten { path: String, cause: String },\n",
@@ -21931,7 +21541,7 @@ fn emit_compile_target_helpers(crate_name: String, pipeline_mod: String, artifac
     "\n",
     "impl std::fmt::Display for OutputWriteRefusal {\n",
     "    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {\n",
-    "        write!(f, \"gunbc compile: output write refused: \" )?;\n",
+    "        write!(f, \"gunbc compile: output write refused: \")?;\n",
     "        match self {\n",
     "            Self::OutputDirectoryNotCreated { path, cause } => write!(f, \"could not create output directory {}: {}\", path, cause),\n",
     "            Self::ParentDirectoryNotCreated { path, file, cause } => write!(f, \"could not create parent directory {} for {}: {}\", path, file, cause),\n",
@@ -21942,11 +21552,8 @@ fn emit_compile_target_helpers(crate_name: String, pipeline_mod: String, artifac
     "}\n",
     "\n",
     "impl OutputWriteRefusal {\n",
-    "    /// THE BOUNDARY TRANSLATION, so no call site decides a status of its own. `1` already\n",
-    "    /// means \"the compile refused, or the arguments were bad\"; reusing it would re-fuse at the\n",
-    "    /// exit status -- what a machine consumer reads -- exactly what the typed refusal above\n",
-    "    /// splits at the message. So the writer gets its own, `3`, chosen here only.\n",
-    "    fn verdict(self) -> Verdict {\n",
+    "    /// Status 3 distinguishes output failures from a compiler refusal (1).\n",
+    "    pub(super) fn verdict(self) -> Verdict {\n",
     "        Verdict {\n",
     "            status: 3,\n",
     "            message: Some(self.to_string()),\n",
@@ -21954,7 +21561,7 @@ fn emit_compile_target_helpers(crate_name: String, pipeline_mod: String, artifac
     "    }\n",
     "}\n",
     "\n",
-    "fn write_output_files(output_dir: &str, result: &", crate_name, "::", pipeline_mod, "::PipelineResult) -> Result<(), OutputWriteRefusal> {\n",
+    "pub(super) fn write_output_files(output_dir: &str, result: &PipelineResult) -> Result<(), OutputWriteRefusal> {\n",
     "    // A RUST EMISSION NAMES ITS CRATE AND OWNS NO MANIFEST: its layout is the partition plan's,\n",
     "    // written by the one workspace writer every emitted-Rust route uses. The top package sits at\n",
     "    // `output_dir`, so a reader finds Cargo.toml, src/lib.rs and src/main.rs where a crate is.\n",
@@ -21992,48 +21599,10 @@ fn emit_compile_target_helpers(crate_name: String, pipeline_mod: String, artifac
     "\n")
 }
 
-fn emit_collect_dag_files_fn() -> String {
-  concat(
-    "/// Recursively find all .dag files under a directory.\n",
-    "/// Fail-closed: panics on unreadable directory entries.\n",
-    "fn collect_dag_files(dir: &std::path::Path, files: &mut Vec<std::path::PathBuf>) {\n",
-    "    let mut entries: Vec<_> = std::fs::read_dir(dir)\n",
-    "        .unwrap_or_else(|e| panic!(\"failed to read dir {:?}: {}\", dir, e))\n",
-    "        .map(|e| e.unwrap_or_else(|e| panic!(\"failed to read dir entry in {:?}: {}\", dir, e)))\n",
-    "        .collect();\n",
-    "    entries.sort_by_key(|e| e.file_name());\n",
-    "    for entry in entries {\n",
-    "        let path = entry.path();\n",
-    "        if path.is_dir() {\n",
-    "            collect_dag_files(&path, files);\n",
-    "        } else if path.extension().map(|e| e == \"dag\").unwrap_or(false) {\n",
-    "            files.push(path);\n",
-    "        }\n",
-    "    }\n",
-    "}\n\n")
-}
-
-fn emit_extract_module_path_fn() -> String {
-  concat(
-    "/// Extract the `module x.y.z` declaration from a .dag file's first lines.\n",
-    "fn extract_module_path(content: &str) -> Option<String> {\n",
-    "    for line in content.lines() {\n",
-    "        let trimmed = line.trim();\n",
-    "        if trimmed.starts_with(\"module \") {\n",
-    "            return Some(trimmed[\"module \".len()..].trim().to_string());\n",
-    "        }\n",
-    "        if !trimmed.is_empty() && !trimmed.starts_with(\"//\") {\n",
-    "            break;\n",
-    "        }\n",
-    "    }\n",
-    "    None\n",
-    "}\n\n")
-}
-
 fn emit_dep_pool_type_and_fns() -> String {
   concat(
-    "#[derive(Clone, Copy, PartialEq, Eq)]\nenum DependencyPoolIndex {\n    Strict,\n    PrimaryPrecedence,\n}\n\n",
-    "fn parse_dependency_pool_index(value: &str) -> DependencyPoolIndex {\n",
+    "#[derive(Clone, Copy, PartialEq, Eq)]\npub(super) enum DependencyPoolIndex {\n    Strict,\n    PrimaryPrecedence,\n}\n\n",
+    "pub(super) fn parse_dependency_pool_index(value: &str) -> DependencyPoolIndex {\n",
     "    match value {\n",
     "        \"strict\" => DependencyPoolIndex::Strict,\n",
     "        \"primary-precedence\" => DependencyPoolIndex::PrimaryPrecedence,\n",
@@ -22042,145 +21611,27 @@ fn emit_dep_pool_type_and_fns() -> String {
     "            std::process::exit(1);\n",
     "        }\n",
     "    }\n",
-    "}\n\n",
-    "fn insert_module_path(\n",
-    "    index: &mut HashMap<String, std::path::PathBuf>,\n",
-    "    module_path: String,\n",
-    "    path: std::path::PathBuf,\n",
-    "    within_root: &mut HashMap<String, std::path::PathBuf>,\n",
-    ") {\n",
-    "    if let Some(existing) = within_root.get(&module_path) {\n",
-    "        panic!(\"duplicate module path '{}' within source root: declared in both {:?} and {:?}\", module_path, existing, path);\n",
-    "    }\n",
-    "    within_root.insert(module_path.clone(), path.clone());\n",
-    "    index.insert(module_path, path);\n",
-    "}\n\n",
-    "fn index_source_root(root: &str, index: &mut HashMap<String, std::path::PathBuf>, pool_fill_only: bool) {\n",
-    "    let root_path = std::path::Path::new(root);\n",
-    "    if !root_path.exists() {\n",
-    "        panic!(\"source root does not exist: {}\", root);\n",
-    "    }\n",
-    "    let mut dag_files = Vec::new();\n",
-    "    collect_dag_files(root_path, &mut dag_files);\n",
-    "    let mut within_root = HashMap::new();\n",
-    "    for path in dag_files {\n",
-    "        let content = std::fs::read_to_string(&path)\n",
-    "            .unwrap_or_else(|e| panic!(\"failed to read {:?}: {}\", path, e));\n",
-    "        if let Some(module_path) = extract_module_path(&content) {\n",
-    "            if pool_fill_only {\n",
-    "                if index.contains_key(&module_path) {\n",
-    "                    continue;\n",
-    "                }\n",
-    "                insert_module_path(index, module_path, path, &mut within_root);\n",
-    "            } else if let Some(existing) = index.get(&module_path) {\n",
-    "                panic!(\"duplicate module path '{}': declared in both {:?} and {:?}\", module_path, existing, path);\n",
-    "            } else {\n",
-    "                insert_module_path(index, module_path, path, &mut within_root);\n",
-    "            }\n",
-    "        }\n",
-    "    }\n",
-    "}\n\n",
-    "fn build_module_index(source_roots: &[String], pool_index: DependencyPoolIndex) -> HashMap<String, std::path::PathBuf> {\n",
-    "    let mut index = HashMap::new();\n",
-    "    if source_roots.is_empty() {\n",
-    "        return index;\n",
-    "    }\n",
-    "    match pool_index {\n",
-    "        DependencyPoolIndex::Strict => {\n",
-    "            for root in source_roots {\n",
-    "                index_source_root(root, &mut index, false);\n",
-    "            }\n",
-    "        }\n",
-    "        DependencyPoolIndex::PrimaryPrecedence => {\n",
-    "            index_source_root(&source_roots[0], &mut index, false);\n",
-    "            for root in &source_roots[1..] {\n",
-    "                index_source_root(root, &mut index, true);\n",
-    "            }\n",
-    "        }\n",
-    "    }\n",
-    "    index\n",
     "}\n\n")
 }
 
 fn emit_main_diagnostic_fns(crate_name: String) -> String {
-  let core_mod = gunbc.rust_emitted_edge.module_to_filename(name: "v1.std.core")
+  let pipeline = gunbc.rust_emitted_edge.module_to_filename(name: "v1.compiler.compile")
+  let display = gunbc.rust_emitted_edge.module_to_filename(name: "gunbc.cli_diagnostic")
   concat(
-    "\nfn render_diagnostics(result: &PipelineResult) {\n",
-    "    if result.diagnostics.is_empty() {\n",
-    "        return;\n",
+    "fn render_diagnostics(result: &PipelineResult) {\n",
+    "    use ", crate_name, "::", pipeline, "::\{cli_diagnostic, source_indices_by_file\};\n",
+    "    use ", crate_name, "::", display, "::diagnostic_summary;\n",
+    "    if result.diagnostics.is_empty() { return; }\n",
+    "    let indices = source_indices_by_file(result.newline_indices.clone());\n",
+    "    let written = write_advisories();\n",
+    "    let mut blocking = 0;\n",
+    "    for diagnostic in result.diagnostics.iter() {\n",
+    "        let row = cli_diagnostic(diagnostic.clone(), indices.clone(), blocking, written);\n",
+    "        blocking = row.blocking;\n",
+    "        if !row.text.is_empty() { eprintln!(\"{}\", row.text); }\n",
     "    }\n",
-    "\n",
-    "    let index_map: HashMap<String, Rc<NewlineIndex>> = result\n",
-    "        .newline_indices\n",
-    "        .iter()\n",
-    "        .map(|idx| (idx.file.clone(), idx.clone()))\n",
-    "        .collect();\n",
-    "\n",
-    "    for d in result.diagnostics.iter() {\n",
-    "        render_one_diagnostic(d, &index_map, \"\");\n",
-    "    }\n",
-    "\n",
-    "    eprintln!(\"\\n{} error(s)\", result.diagnostics.len());\n",
-    "}\n",
-    "\n",
-    "fn render_one_diagnostic(\n",
-    "    d: &", crate_name, "::", core_mod, "::ErrorNode,\n",
-    "    index_map: &HashMap<String, Rc<NewlineIndex>>,\n",
-    "    indent: &str,\n",
-    ") {\n",
-    "    let severity = \"error\";\n",
-    "    let message = diagnostic_to_message(d.diagnostic.clone());\n",
-    "    let span = diagnostic_to_span(d.diagnostic.clone());\n",
-    "\n",
-    "    // THE LOCATION IS THE AUTHORITY'S, not this function's. One renderer in the seed owns\n",
-    "    // `file:line:col` AND the words for \"there is no position\", which is what keeps this CLI\n",
-    "    // line and the compile lane's line for the SAME diagnostic in the same units -- they were\n",
-    "    // measured disagreeing (`(m.dag:133-134)` here, `error[m.dag:9:5]` there) while both were\n",
-    "    // arithmetically right. A diagnostic with no file at all falls back to its module name,\n",
-    "    // which is attribution rather than a location.\n",
-    "    let location = if span.file.is_empty() {\n",
-    "        if d.module_name.is_empty() {\n",
-    "            String::new()\n",
-    "        } else {\n",
-    "            d.module_name.clone()\n",
-    "        }\n",
-    "    } else {\n",
-    "        ", crate_name, "::", core_mod, "::render_span_location(span.clone(), Rc::new(index_map.clone()))\n",
-    "    };\n",
-    "\n",
-    "    if location.is_empty() {\n",
-    "        eprintln!(\"{}{}: {}\", indent, severity, message);\n",
-    "    } else {\n",
-    "        eprintln!(\"{}{}[{}]: {}\", indent, severity, location, message);\n",
-    "    }\n",
-    "\n",
-    "    if !span.file.is_empty() {\n",
-    "        if let Some(idx) = index_map.get(&span.file) {\n",
-    "            // The excerpt below is THIS printer's layout, but its LINE AND COLUMN come from\n",
-    "            // the authority, so the caret cannot drift away from the location printed above\n",
-    "            // it. No located span, no excerpt: a caret at a column we do not know is the\n",
-    "            // fabricated position this whole block exists to stop.\n",
-    "            let located = ", crate_name, "::", core_mod, "::located_span_of(span.clone(), Rc::new(index_map.clone()));\n",
-    "            if let Some(at) = located.as_ref() {\n",
-    "            let line_text = source_line_at(idx.clone(), at.start_line);\n",
-    "            let line_num = format!(\"{}\", at.start_line);\n",
-    "            let gutter_width = line_num.len();\n",
-    "            eprintln!(\"{} {} |\", indent, \" \".repeat(gutter_width));\n",
-    "            eprintln!(\"{} {} | {}\", indent, line_num, line_text);\n",
-    "\n",
-    "            let span_len = std::cmp::max(1, (span.end - span.start) as usize);\n",
-    "            let col_offset = (at.start_col - 1) as usize;\n",
-    "            eprintln!(\n",
-    "                \"{} {} | {}{}\",\n",
-    "                indent,\n",
-    "                \" \".repeat(gutter_width),\n",
-    "                \" \".repeat(col_offset),\n",
-    "                \"^\".repeat(std::cmp::min(span_len, line_text.len().saturating_sub(col_offset)))\n",
-    "            );\n",
-    "            }\n",
-    "        }\n",
-    "    }\n",
-    "}\n")
+    "    eprintln!(\"\\n{}\", diagnostic_summary(result.diagnostics.len() as i64, blocking, written));\n",
+    "}\n\n")
 }
 
 fn emit_dry_run_module() -> GeneratedFileFacts {
@@ -22203,4 +21654,86 @@ fn emit_dry_run_module() -> GeneratedFileFacts {
     "}\n"
   )
   GeneratedFileFacts { file: v1.std.core.TextFile { path: concat(rust_source_root(), "dry_run", rust_source_ext()), content: content }, crate_targets: [] }
+}
+
+type EmitLibRsAdmission
+  = EmitLibRsAdmissionAdmitted { shell_names: List<String> }
+  | EmitLibRsAdmissionRefused { module_basename: String, packages: List<String> }
+
+fn admit_lib_rs_module_owners(all_module_paths: List<String>, written_module_paths: List<String>, has_compiler_tests: Bool, standalone: Bool, partition_rows: List<gunbc.stage0.stage0_crate_partition_generated.GeneratedPartitionCrateRow>) -> EmitLibRsAdmission {
+  let file_derived_names = all_module_paths |> map(lib_rs_mod_name_from_path)
+  let written_names = written_module_paths |> map(lib_rs_mod_name_from_path)
+  let owner_inputs = gunbc.stage0.stage0_emitted_edge_admission.stage0_generated_partition_rows_to_owner_inputs(rows: partition_rows)
+  match gunbc.stage0.stage0_emitted_edge_admission.stage0_lib_rs_declaration_owners(declared_names: file_derived_names, written_names: written_names, has_compiler_tests: has_compiler_tests, standalone: standalone, owner_inputs: owner_inputs) {
+    gunbc.stage0.stage0_emitted_edge_admission.Stage0LibRsDeclarationOwnersRefused { module_basename: module_basename, packages: packages } =>
+      EmitLibRsAdmissionRefused { module_basename: module_basename, packages: packages }
+    gunbc.stage0.stage0_emitted_edge_admission.Stage0LibRsDeclarationOwnersChecked { host_shell_modules: host_shell_modules } => EmitLibRsAdmissionAdmitted {
+      shell_names: if has_compiler_tests {
+        host_shell_modules
+      } else {
+        file_derived_names
+      }
+    }
+  }
+}
+
+fn render_lib_rs_from_paths(shell_names: List<String>, has_compiler_tests: Bool) -> v1.std.core.TextFile {
+  let mod_names = if has_compiler_tests {
+    order_lib_rs_mod_names(mod_names: shell_names)
+  } else {
+    order_partial_lib_rs_mod_names(mod_names: shell_names)
+  }
+  let root_is_mixed_authorship = has_compiler_tests
+  let generated_item_attr = if root_is_mixed_authorship {
+    generated_rust_item_allow_attr()
+  } else {
+    ""
+  }
+  let root_allow_block = if root_is_mixed_authorship {
+    ""
+  } else {
+    concat(generated_rust_crate_allow_block(), "\n")
+  }
+
+  let mod_decls = mod_names
+    |> map(n => concat(generated_item_attr, emit_lib_rs_mod_decl(mod_name: n)))
+
+  let hand_maintained_mods = if has_compiler_tests {
+    gunbc.stage0.stage0_crate_layout_generated.generated_pub_mod_block
+  } else {
+    ""
+  }
+  let test_mod = if has_compiler_tests {
+    concat("\n\n#[cfg(test)]\n", generated_item_attr, "mod compiler_tests;")
+  } else {
+    ""
+  }
+  let partition_reexports = if has_compiler_tests {
+    concat(stage0_host_shell_partition_reexport_block(item_attr: generated_item_attr), "\n\n")
+  } else {
+    ""
+  }
+  let shared_types = emit_non_empty_wrappers()
+  let content = concat("// Generated by v1 compiler -- do not edit.\n\n",
+    root_allow_block,
+    "#![deny(unreachable_patterns)]\n",
+
+    "#![recursion_limit = \"256\"]\n\n",
+    generated_item_attr,
+    "use im::\{OrdSet as BTreeSet, Vector as Vec\};\n\n",
+    partition_reexports,
+    mod_decls |> join(separator: "\n"),
+    hand_maintained_mods,
+    "\n\n", shared_types,
+    test_mod)
+  v1.std.core.TextFile { path: concat(rust_source_root(), "lib", rust_source_ext()), content: concat(content, "\n") }
+}
+
+fn emit_standalone_rust_lane(shell_names: List<String>, has_compiler_tests: Bool, main_file: v1.std.core.TextFile) -> List<v1.std.core.TextFile> {
+  let lib_file = render_lib_rs_from_paths(shell_names: shell_names, has_compiler_tests: has_compiler_tests)
+  [lib_file, main_file]
+}
+
+fn emit_workspace_final_lane(main_file: v1.std.core.TextFile) -> List<v1.std.core.TextFile> {
+  [main_file]
 }

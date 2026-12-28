@@ -56,7 +56,7 @@ use crate::v1_std_core::{
 };
 use im::HashMap;
 use std::cell::{Cell, RefCell};
-use std::collections::{BTreeMap, BTreeSet, HashSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::path::Path;
 #[cfg(test)]
 use std::path::PathBuf;
@@ -644,30 +644,32 @@ pub(crate) fn build_import_adjacency(
     adjacency
 }
 
-/// Worklist BFS over pre-normalized adjacency (O(V+E) per entry).
+/// Return the newly reached part of this provider's import closure in path order.
+/// A fresh set gives the full closure. Within one traversal a previously reached
+/// importer has already contributed every path downstream of it.
 pub fn import_closure_from_adjacency(
     entry_path: &str,
     adjacency: &HashMap<String, Vec<String>>,
+    reached: &mut HashSet<String>,
 ) -> Vec<String> {
     let entry_path = workspace_relative_repo_path(entry_path);
-    let mut reached: HashSet<String> = HashSet::new();
-    reached.insert(entry_path.clone());
-    let mut queue: VecDeque<String> = VecDeque::from([entry_path]);
-
-    while let Some(importer) = queue.pop_front() {
-        let Some(targets) = adjacency.get(&importer) else {
-            continue;
-        };
-        for path in targets {
-            if reached.insert(path.clone()) {
-                queue.push_back(path.clone());
+    if !reached.insert(entry_path.clone()) {
+        return Vec::new();
+    }
+    let mut paths = vec![entry_path];
+    let mut cursor = 0;
+    while cursor < paths.len() {
+        if let Some(targets) = adjacency.get(&paths[cursor]) {
+            for path in targets {
+                if reached.insert(path.clone()) {
+                    paths.push(path.clone());
+                }
             }
         }
+        cursor += 1;
     }
-
-    let mut result: Vec<String> = reached.into_iter().collect();
-    result.sort();
-    result
+    paths.sort();
+    paths
 }
 
 pub(crate) fn build_module_graph_facts_live_uncached(
@@ -707,7 +709,7 @@ pub(crate) fn build_module_graph_facts_live_uncached(
     // The two consumers take DIFFERENT tiers on purpose, and conflating them is what made this look
     // impossible: for the LOADER an over-connected edge is harmless (a superset just compiles extra
     // modules), while for SELECTION it is precisely the thing that destroys the answer. The loader
-    // (the loader's one pass today, `extend_with_reference_closure` through
+    // (the loader's one pass today, `extend_sources_via_demanded_edges` through
     // `extend_sources_to_both_closure_fixpoint`) is deliberately left alone; the bare-name loader
     // this measurement was taken against, `extend_with_bare_reference_closure`, was retired with
     // the whole-tree census.
@@ -765,6 +767,7 @@ pub(crate) fn build_module_graph_facts_live_uncached(
         .map(|n| (workspace_relative_repo_path(&n.path), n.module.clone()))
         .collect();
     ModuleGraphFactsLive {
+        #[cfg(test)]
         build_id: crate::cli_run::next_facts_build_id(),
         nodes,
         adjacency,
@@ -791,7 +794,7 @@ pub fn import_closure_live_paths_with_facts(
     entry_path: &str,
     facts: &ModuleGraphFactsLive,
 ) -> Vec<String> {
-    import_closure_from_adjacency(entry_path, &facts.adjacency)
+    import_closure_from_adjacency(entry_path, &facts.adjacency, &mut HashSet::new())
 }
 
 // ── THE V2 EMISSION TRANSACTION: ONE PRODUCER, TWO CONSUMERS ─────────────────
@@ -864,9 +867,7 @@ pub(crate) fn load_sources_for_entry_with_pool(
         return Ok(cached.clone());
     }
     // The import closure only: the module-path reference half is the fixpoint's own
-    // (`extend_with_reference_closure_for_pool`), read from the index's one parse per file.
-    // Running `extend_with_reference_closure` first answered the same question from a second,
-    // per-entry full parse of every closure file.
+    // (`extend_sources_via_demanded_edges`), read from the index's one parse per file.
     let sources =
         load_import_closure_for_entry(&index.source_files, &index.module_graph_facts, entry_path)?;
     let sources = extend_sources_to_both_closure_fixpoint(sources, index)?;
@@ -874,19 +875,6 @@ pub(crate) fn load_sources_for_entry_with_pool(
         .entry_closure_sources
         .borrow_mut()
         .insert(cache_key, sources.clone());
-    Ok(sources)
-}
-
-#[cfg(test)]
-pub(crate) fn load_sources_for_entry_with_index(
-    index: &MultiEntryIndex,
-    entry_path: &str,
-) -> Result<Vec<Rc<v1_compiler_compile::SourceFile>>, String> {
-    let sources =
-        load_import_closure_for_entry(&index.source_files, &index.module_graph_facts, entry_path)?;
-    let mut sources = extend_with_reference_closure(sources, index)?;
-    sources.sort_by(|a, b| a.path.cmp(&b.path));
-    sources.dedup_by(|a, b| a.path == b.path);
     Ok(sources)
 }
 
@@ -924,12 +912,7 @@ pub fn resolve_entry_graph(
     ),
     String,
 > {
-    // Keep the independent whole-pool route for resolver equivalence controls
-    // (proven behaviorally identical to the cold import-adjacency resolve by
-    // resolve_typed_cache_equivalence_test): with imports stripped (namespace
-    // wave 1) an entry's dependencies are name-derived, and the old
-    // `load_sources_for_entry_with_index` walk only follows import edges — a
-    // stripped fixed entry (e.g. the floor runner) failed to resolve at all.
+    // Keep the independent whole-pool route for resolver equivalence controls.
     let index = try_process_shared_index(source_roots)?;
     resolve_entry_with_index(&index, entry_file)
 }
@@ -1211,32 +1194,6 @@ pub(crate) fn memoized_process_shared_index(
 ) -> Option<Rc<MultiEntryIndex>> {
     let roots_key = canonical_shared_index_roots(source_roots).join("\u{1f}");
     PROCESS_RESOLVE_INDEX.with(|s| s.borrow()[0].get(&roots_key).cloned())
-}
-
-/// THE STRICT INDEX FOR A READER WHOSE ROOTS ARE A BUILTIN'S ARGUMENT. Over the layer roots
-/// (`witness_layer_roots`) it is the run's pool and is read from the shared memo; over any other
-/// roots -- a fixture a witness names -- it is a one-shot read of a pool nothing else reads, so
-/// the reader owns the index and drops it with the read. The same split
-/// `emit_host::resolve_roots_for_call_edge_pool` makes; it keeps a fixture out of the shared
-/// memo, where `try_process_shared_index_for_pool` refuses a second pool.
-#[track_caller]
-#[cfg(test)]
-pub(crate) fn try_index_for_run_or_owned_pool(
-    source_roots: &[String],
-) -> Result<Rc<MultiEntryIndex>, String> {
-    let layers = super::witness_layer_roots();
-    if !source_roots.is_empty()
-        && source_roots
-            .iter()
-            .all(|root| layers.iter().any(|layer| layer == root))
-    {
-        return try_process_shared_index(source_roots);
-    }
-    let roots = canonical_shared_index_roots(source_roots);
-    Ok(Rc::new(new_multi_entry_index_shell(
-        try_build_module_index(&roots)?,
-        &roots,
-    )))
 }
 
 /// Fallible twin of `process_shared_index`. The MEMO IS ONLY WRITTEN ON SUCCESS -- a failed
@@ -2370,22 +2327,7 @@ pub fn reference_edges_as_import_facts(
         .collect()
 }
 
-#[cfg(test)]
-/// Parse a `.dag` module's source text through the real front-end. Returns the module node, or
-/// `None` on a parse error (the whole-tree compile reports such errors loudly; the module graph
-/// simply omits its edges, and the corpus stays green because a syntax-broken file never resolves).
-pub(crate) fn parse_module_node_tolerant(
-    rel: &str,
-    content: &str,
-) -> Option<Rc<crate::v1_std_core::Node>> {
-    parse_module_node_located(rel, content)
-        .ok()
-        .map(|(tree, _)| tree)
-}
-
-/// `parse_module_node_tolerant` that keeps the parse refusal's located cause: `file:line:col:
-/// message` from the `ErrorNode` the parser already computed (gunbc.design_argument::fail_closed, gunbc.design_argument::earliest_unjustified_boundary -- the span is
-/// in hand at the parse and must survive the seam into the closure-load diagnostic).
+/// Preserve the parser's file, line and column through closure-load diagnostics.
 pub(crate) fn parse_module_node_located(
     rel: &str,
     content: &str,
@@ -2742,13 +2684,17 @@ pub(crate) struct ParsedFileReferences {
     /// return or field type in `inferred: Resolved`. Kept apart from `bare` so the reference-edge
     /// producer's population is unchanged by this reader.
     pub(crate) authored_types: std::collections::HashSet<String>,
+    /// A cast needs the declaration carrying its representation at run time.
+    /// A primitive return annotation alone makes no such read.
+    pub(crate) cast_targets: BTreeSet<String>,
     /// The module paths the file's `import` lines name, as the parser read them.
     pub(crate) imports: Vec<String>,
     /// The names this module binds for itself (`module_self_bound_names`): a bare occurrence of
     /// one is bound by that declaration and is never a reference out.
     pub(crate) self_declared: BTreeSet<String>,
     pub(crate) module_declared: BTreeSet<String>,
-    /// The full paths a runtime key row this module declares lists (`declared_key_row_chains`),
+    pub(crate) declared_keys: Vec<Rc<crate::v1_compiler_infer::RealizationEdge>>,
+    /// The full paths a runtime key row this module declares lists,
     /// split into segments: dependency edges no expression in the file spells.
     pub(crate) declared_key_chains: Vec<Vec<String>>,
 }
@@ -2793,9 +2739,11 @@ service client.Reader {
 fn raw_parse_authored_type_names(
     node: &Rc<crate::v1_std_core::Node>,
     out: &mut std::collections::HashSet<String>,
+    casts: &mut BTreeSet<String>,
 ) {
     if matches!(&*node.expr_data, crate::v1_std_core::ExprData::ExprCast) {
         for ty in node.children.iter().skip(1) {
+            casts.insert(ty.name.clone());
             raw_type_names(ty, out);
         }
     }
@@ -2829,7 +2777,7 @@ fn raw_parse_authored_type_names(
         .chain(node.body.iter())
         .chain(node.transport.iter());
     for child in slots {
-        raw_parse_authored_type_names(child, out);
+        raw_parse_authored_type_names(child, out, casts);
     }
 }
 
@@ -2907,20 +2855,12 @@ pub(super) fn parsed_file_references_in_tree(
     // file's newline index rides beside the tree; a missing index would leave those names unbound
     // and let them resolve as references.
     let file_indices = Rc::new(im::hashmap! {lines.file.clone() => lines.clone()});
-    // THIS PRODUCER ANSWERS BEFORE ANY SUBJECT IS PREPARED, so it has no declaration index to
-    // classify against and cannot decide DeclaredElsewhere / NamesNothingKnown: every unbound
-    // name classifies as a reference, and the consumer's census decides what it names.
-    let mut scratch_tally: BTreeMap<ExprVarClass, usize> = BTreeMap::new();
-    let mut scratch_unclassified: Vec<String> = Vec::new();
     let mut classify = ExprVarClassification {
-        decl_index: None,
-        module_exists: Some(module_exists),
+        module_exists,
         module_path_heads: std::collections::HashSet::new(),
         dotted_head_nodes: std::collections::HashSet::new(),
-        tally: &mut scratch_tally,
-        unclassified: &mut scratch_unclassified,
+        tally: BTreeMap::new(),
         module: self_module.to_string(),
-        value_refs: std::collections::BTreeSet::new(),
         occurrences: 0,
         free_reference_edges: 0,
         bound_occurrences_suppressed: 0,
@@ -2950,68 +2890,50 @@ pub(super) fn parsed_file_references_in_tree(
     }
     let positions = std::mem::take(&mut classify.bare_positions);
     let mut authored_types = std::collections::HashSet::new();
-    raw_parse_authored_type_names(tree, &mut authored_types);
+    let mut cast_targets = BTreeSet::new();
+    raw_parse_authored_type_names(tree, &mut authored_types, &mut cast_targets);
     let imports = parsed_import_paths(tree);
+    let declared_keys = declared_row_keys(tree, self_module);
+    let declared_key_chains = declared_keys
+        .iter()
+        .filter(|edge| crate::v1_compiler_infer::runtime_key_reader_designates((*edge).clone()))
+        .map(|edge| edge.name.split('.').map(str::to_string).collect())
+        .collect();
     Ok(ParsedFileReferences {
         bare,
         chains,
         positions,
         authored_types,
+        cast_targets,
         imports,
         self_declared: module_self_bound_names(tree),
         module_declared: super::collect_module_decl_names(tree).into_iter().collect(),
-        declared_key_chains: declared_key_row_chains(tree, self_module),
+        declared_keys,
+        declared_key_chains,
     })
 }
 
 /// A RUNTIME KEY ROW IS A REFERENCE SITE. `v1.compiler.infer` `runtime_key_readers` names the rows
 /// (`DeclaredKeyRow`) whose string elements a host reads BY NAME at execution -- an ingress entry's
 /// `*_served_handlers`, the witness frame's host reads -- and `runtime_key_reader_designates`
-/// decides which elements name a declaration: a key spelled by its full path. Such a key is a
+/// decides which elements name a foreign module. A key spelled by its full path is a
 /// dependency edge exactly like a qualified reference, and nothing else in the file carries it:
 /// when an entry's only mention of its handler module is the key, a closure built from references
 /// alone omits the module, and the host refuses its own launch (the fabric storage unit after
 /// #18431 removed the import that had carried the edge). Both predicates are the realization
 /// audit's own, so the module this edge loads is the one that audit then requires to declare the
 /// key, and a key whose module no root holds is still refused there, by name.
-fn declared_key_row_chains(
+fn declared_row_keys(
     tree: &Rc<crate::v1_std_core::Node>,
     self_module: &str,
-) -> Vec<Vec<String>> {
-    let mut chains = Vec::new();
-    for reader in crate::v1_compiler_infer::runtime_key_readers().iter() {
-        let crate::v1_compiler_infer::RuntimeKeyReader::DeclaredKeyRow {
-            name,
-            reader_module,
-            row_name,
-        } = &**reader
-        else {
-            continue;
-        };
-        if reader_module != self_module {
-            continue;
-        }
-        for item in tree.children.iter() {
-            if item.module_item_kind
-                != crate::v1_std_core::ParsedModuleItemKind::ModuleItemDataValue
-                || &item.name != row_name
-            {
-                continue;
-            }
-            for key in crate::v1_compiler_infer::runtime_key_declared_row_keys(item.clone()).iter()
-            {
-                let edge = Rc::new(crate::v1_compiler_infer::RealizationEdge {
-                    reader: name.clone(),
-                    name: key.clone(),
-                    span: item.span.clone(),
-                });
-                if crate::v1_compiler_infer::runtime_key_reader_designates(edge) {
-                    chains.push(key.split('.').map(str::to_string).collect());
-                }
-            }
-        }
-    }
-    chains
+) -> Vec<Rc<crate::v1_compiler_infer::RealizationEdge>> {
+    crate::v1_compiler_infer_demand_key::declared_row_keys(
+        self_module.to_owned(),
+        tree.children.clone(),
+    )
+    .iter()
+    .cloned()
+    .collect()
 }
 
 /// THE PER-FILE HALF: one file's reference edges, from that file's own full parse and the pool

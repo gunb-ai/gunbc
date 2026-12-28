@@ -1,0 +1,144 @@
+module product.p10dre.damage
+
+
+data design: product.electrical.connectivity.ElectricalDesignIdentity = "jwipc-p10dre-n4i-unit1-as-found" as product.electrical.connectivity.ElectricalDesignIdentity
+
+type Finding
+  = VisibleDamage { inspection: product.electrical.bench_session.DamageInspection }
+  | VacantPads
+  | SuspectedLift
+  | ReportedBreakAfterPhoto
+
+type Site {
+  finding: Finding
+  view: product.electrical.photograph.PhotographCitation
+  terminals: std.types.List<product.electrical.connectivity.ElectricalTerminalRef>
+}
+
+fn point(local: std.types.NonEmptyStr, pad: std.types.NonEmptyStr) -> product.electrical.connectivity.ElectricalTerminalRef {
+  product.electrical.connectivity.terminal_ref(
+    component: product.electrical.connectivity.component_instance_identity(design: design, local_identity: local),
+    terminal: pad as product.electrical.connectivity.TerminalIdentity
+  )
+}
+
+fn site(local: std.types.NonEmptyStr, pads: std.types.List<std.types.NonEmptyStr>, finding: Finding, photo: product.electrical.photograph.Photograph, left: std.nat.Nat, top: std.nat.Nat, width: std.nat.Nat, height: std.nat.Nat) -> Site {
+  Site {
+    finding: finding,
+    view: product.electrical.photograph.InStore {
+      content: photo.content,
+      region: std.optional.Present { value: product.electrical.photograph.PixelRegion { left: left, top: top, width: width, height: height } },
+    },
+    terminals: map(pads, p => point(local: local, pad: p)),
+  }
+}
+
+data sites: std.types.List<Site> = [
+  site(local: "P1", pads: ["top", "bottom"], finding: VisibleDamage { inspection: product.electrical.bench_session.DamageSeen { description: "tan body displaced sideways beside 2R2" } },
+    photo: product.p10dre.photographs.phase_end, left: 1650, top: 740, width: 440, height: 520),
+  site(local: "P2", pads: ["top", "bottom"], finding: VacantPads,
+    photo: product.p10dre.photographs.phase_end, left: 1510, top: 1940, width: 350, height: 520),
+  site(local: "K1", pads: ["upper left", "upper right", "lower"], finding: SuspectedLift,
+    photo: product.p10dre.photographs.kl3_gap, left: 1390, top: 1370, width: 1150, height: 1340),
+  site(local: "K2", pads: ["left", "right"], finding: VacantPads,
+    photo: product.p10dre.photographs.kl3_gap, left: 3020, top: 1560, width: 750, height: 410),
+  site(local: "K3", pads: ["left", "right"], finding: VacantPads,
+    photo: product.p10dre.photographs.kl3_gap, left: 2600, top: 530, width: 760, height: 420),
+  site(local: "F1", pads: ["lower left", "upper right"], finding: VisibleDamage { inspection: product.electrical.bench_session.DamageSeen { description: "broken tan body with material remaining at the opposite end" } },
+    photo: product.p10dre.photographs.fracture, left: 1060, top: 750, width: 1490, height: 1270),
+  site(local: "JPWR2", pads: ["latch corner nearest JPWR1"], finding: ReportedBreakAfterPhoto,
+    photo: product.p10dre.photographs.eps_before, left: 930, top: 2610, width: 310, height: 330),
+]
+
+type ReportedConnection {
+  net: product.electrical.connectivity.ElectricalNet
+  evidence: product.electrical.continuity.EvidenceRef
+}
+
+data input_link: ReportedConnection = ReportedConnection {
+  net: product.electrical.connectivity.ElectricalNet {
+    identity: product.electrical.connectivity.net_identity(design: design, local_identity: "reported EPS input continuity"),
+    members: [point(local: "JPWR1", pad: "12V contact unspecified"), point(local: "JPWR2", pad: "12V contact unspecified")],
+  },
+  evidence: product.electrical.continuity.OperatorStatement { stated_on: "2026-12-28", verbatim: "the two 12v are connected" },
+}
+
+fn unresolved_pads(rows: std.types.List<Site>, nets: std.types.List<ReportedConnection>) -> std.types.List<product.electrical.connectivity.ElectricalTerminalRef> {
+  filter(flat_map(rows, r => r.terminals), t => !any(nets, n => product.electrical.connectivity.net_contains_terminal(net: n.net, t: t)))
+}
+
+type TraceCandidate {
+  view: product.electrical.photograph.PhotographCitation
+  path: product.electrical.connectivity.ElectricalNet
+}
+
+fn candidate(label: std.types.NonEmptyStr, members: std.types.List<product.electrical.connectivity.ElectricalTerminalRef>) -> TraceCandidate {
+  TraceCandidate {
+    view: product.electrical.photograph.InStore {
+      content: product.p10dre.photographs.kl3_gap.content,
+      region: std.optional.Present { value: product.electrical.photograph.PixelRegion { left: 1600, top: 490, width: 2350, height: 1990 } },
+    },
+    path: product.electrical.connectivity.ElectricalNet {
+      identity: product.electrical.connectivity.net_identity(design: design, local_identity: label),
+      members: members,
+    },
+  }
+}
+
+data visible_paths: std.types.List<TraceCandidate> = [
+  candidate(label: "K1 branch", members: [
+    point(local: "K1", pad: "upper right"),
+    point(local: "K4", pad: "bottom"),
+    point(local: "K5", pad: "top"),
+  ]),
+  candidate(label: "K2 branch", members: [
+    point(local: "K4", pad: "top"),
+    point(local: "K2", pad: "left"),
+    point(local: "K6", pad: "left"),
+  ]),
+  candidate(label: "K3 branch", members: [
+    point(local: "K7", pad: "right"),
+    point(local: "K3", pad: "left"),
+  ]),
+]
+
+type OverviewArea = Cpu2Bank | DimmCorner | ExpansionCorner
+
+fn overview_box(area: OverviewArea) -> product.electrical.photograph.PixelRegion {
+  match area {
+    Cpu2Bank => product.electrical.photograph.PixelRegion { left: 410, top: 1530, width: 460, height: 380 }
+    DimmCorner => product.electrical.photograph.PixelRegion { left: 80, top: 1700, width: 300, height: 270 }
+    ExpansionCorner => product.electrical.photograph.PixelRegion { left: 950, top: 300, width: 370, height: 290 }
+  }
+}
+
+fn overview_view(area: OverviewArea) -> product.electrical.photograph.PhotographCitation {
+  product.electrical.photograph.InStore {
+    content: product.p10dre.photographs.overview.content,
+    region: std.optional.Present { value: overview_box(area: area) },
+  }
+}
+
+type Registration
+  = QuarterTurnCounterclockwise { destination: product.electrical.photograph.PhotographCitation }
+  | UnorderedPair { first: product.electrical.photograph.PhotographCitation, second: product.electrical.photograph.PhotographCitation }
+  | OppositeFace
+  | Unlocated
+
+fn registration(row: Site) -> Registration {
+  match row.view {
+    product.electrical.photograph.InStore { content, region: _ } =>
+      if std.content_hash.content_hash_eq_cryptographic(left: content, right: product.p10dre.photographs.phase_end.content) {
+        QuarterTurnCounterclockwise { destination: overview_view(area: Cpu2Bank) }
+      } else {
+        if std.content_hash.content_hash_eq_cryptographic(left: content, right: product.p10dre.photographs.eps_before.content) {
+          OppositeFace
+        } else {
+          if std.content_hash.content_hash_eq_cryptographic(left: content, right: product.p10dre.photographs.kl3_gap.content) || std.content_hash.content_hash_eq_cryptographic(left: content, right: product.p10dre.photographs.fracture.content) {
+            UnorderedPair { first: overview_view(area: DimmCorner), second: overview_view(area: ExpansionCorner) }
+          } else { Unlocated }
+        }
+      }
+    product.electrical.photograph.BytesNotInStore { taken_on: _, locator: _, obligation: _ } => Unlocated
+  }
+}

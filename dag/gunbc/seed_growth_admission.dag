@@ -36,7 +36,6 @@ data seed_growth_admission_g0_population_note: String = "G0 CENSUS HOST: gunbc.r
 
 fn seed_growth_justification_roster() -> std.types.List<gunbc.seed_growth.SeedGrowthJustification> {
   [
-    gunbc.claim_scope_fixture_seed_growth.claim_scope_fixture_seed_growth_justification,
     gunbc.anonymous_record_resolution_seed_growth.anonymous_record_resolution_seed_growth_justification,
     gunbc.floor.floor_non_verdict_enrollment.floor_non_verdict_seed_growth_justification,
     gunbc.listing_completeness_seed_growth.listing_completeness_seed_growth_justification,
@@ -98,6 +97,7 @@ fn seed_growth_justification_roster() -> std.types.List<gunbc.seed_growth.SeedGr
     gunbc.namespace_cut.parsed_import_statement_bridge_seed_growth.parsed_import_statement_bridge_seed_growth_justification,
     gunbc.qualified_pipe_callee_seed_growth.qualified_pipe_callee_seed_growth_justification,
     gunbc.target_invocation_seed_growth.target_invocation_seed_growth_justification,
+    gunbc.target_invocation_seed_growth.instrument_reader_seed_growth_justification,
     gunbc.emitted_crate_workspace_seed_growth.emitted_crate_workspace_seed_growth_justification,
     gunbc.bootstrap_operation_seed_growth.bootstrap_operation_seed_growth_justification,
     gunbc.bootstrap_operation_seed_growth.cli_dispatch_host_boundary_seed_growth_justification,
@@ -113,12 +113,12 @@ fn seed_growth_justification_roster() -> std.types.List<gunbc.seed_growth.SeedGr
     gunbc.param_binder_seed_growth.param_binder_seed_growth_justification,
     gunbc.user_work_observed_bound_seed_growth.user_work_observed_bound_seed_growth_justification,
     gunbc.floor_arm_set_consumer_seed_growth.floor_arm_set_consumer_seed_growth_justification,
-    gunbc.scope_rank_view_seed_growth.scope_rank_view_seed_growth_justification,
     gunbc.floor_teardown_attribution_seed_growth.floor_teardown_attribution_seed_growth_justification,
     gunbc.native_cache_root_seed_growth.native_cache_root_seed_growth_justification,
     gunbc.modeled_operation_realization_seed_growth.modeled_operation_realization_seed_growth_justification,
     gunbc.observation_file_effect_seed_growth.observation_file_effect_seed_growth_justification,
     gunbc.floor_checker_input_seed_growth.floor_checker_input_seed_growth_justification,
+    gunbc.interpreter_eval_correctness_seed_growth.interpreter_type_identity_seed_growth,
     gunbc.interpreter_eval_correctness_seed_growth.match_arm_guard_seed_growth_justification,
     gunbc.interpreter_eval_correctness_seed_growth.value_depth_seed_growth_justification,
     gunbc.interpreter_eval_correctness_seed_growth.value_drop_binding_adaptation_seed_growth_justification,
@@ -144,15 +144,11 @@ fn seed_growth_justification_well_formed(j: gunbc.seed_growth.SeedGrowthJustific
   j.reason != ""
     && j.trigger != ""
     && j.current_boundary != ""
-    && std.algebra.length(xs: j.hand_authored_declarations) > 0
+    && std.algebra.non_empty(xs: j.hand_authored_declarations)
 }
 
 fn seed_growth_roster_all_declarations() -> std.types.List<std.decl_ref.DeclarationRef> {
-  std.algebra.fold_list(
-    xs: seed_growth_justification_roster(),
-    empty: [] as std.types.List<std.decl_ref.DeclarationRef>,
-    cons: fn(acc, j) { std.algebra.list_append(left: acc, right: j.hand_authored_declarations) }
-  )
+  seed_growth_justification_roster() |> flat_map(j => j.hand_authored_declarations)
 }
 
 fn seed_growth_roster_declaration_keys() -> std.types.List<String> {
@@ -192,13 +188,9 @@ fn seed_growth_roster_duplicate_keys() -> std.types.List<String> {
   filter(xs: keys, predicate: fn(key) { seed_growth_key_count(counts: counts, key: key) > 1 })
 }
 
-fn seed_growth_roster_has_duplicate_keys() -> Bool {
-  let keys = seed_growth_roster_declaration_keys()
+fn seed_growth_has_duplicate_keys(keys: std.types.List<String>) -> Bool {
   let counts = seed_growth_key_counts(keys: keys)
-  any(
-    xs: keys,
-    predicate: fn(key) { seed_growth_key_count(counts: counts, key: key) > 1 }
-  )
+  std.algebra.length(xs: std.algebra.map_support_keys(m: counts)) != std.algebra.length(xs: keys)
 }
 
 fn seed_growth_uncitable_item_keys() -> std.types.List<String> {
@@ -353,14 +345,9 @@ fn seed_growth_admit_change(
 
 fn seed_growth_roster_mechanical_checks_holds() -> Bool {
   let roster = seed_growth_justification_roster()
-  std.algebra.length(xs: roster) >= 1
-    && std.algebra.fold_list(
-      xs: roster,
-      empty: true,
-      cons: fn(ok, j) { ok && seed_growth_justification_well_formed(j: j) }
-    )
-    && std.algebra.length(xs: seed_growth_roster_all_declarations()) > 0
-    && !seed_growth_roster_has_duplicate_keys()
+  std.algebra.non_empty(xs: roster)
+    && (roster |> all(j => seed_growth_justification_well_formed(j: j)))
+    && !seed_growth_has_duplicate_keys(keys: seed_growth_roster_declaration_keys())
 }
 
 fn seed_growth_roster_well_formed_gate_holds() -> Bool {

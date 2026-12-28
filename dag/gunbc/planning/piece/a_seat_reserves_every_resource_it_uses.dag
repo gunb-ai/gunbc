@@ -1,0 +1,21 @@
+module gunbc.planning.piece.a_seat_reserves_every_resource_it_uses
+
+
+data a_seat_reserves_every_resource_it_uses_witness_module: gunbc.planning.piece.NewModule = gunbc.planning.piece.new_module(path: "test.claim.compute.seat_reserves_every_resource_witness")
+
+data a_seat_reserves_every_resource_it_uses: gunbc.planning.piece.Piece = gunbc.planning.piece.Piece {
+  id: gunbc.planning.piece.pid(s: "a-seat-reserves-every-resource-it-uses"),
+  identity: gunbc.planning.piece.minted(s: "rn_JHXMRH4GQGXSZCFFJ0X4798KRM"),
+  owner: gunbc.planning.piece.FleetOwner,
+  name: "A seat reserves CPU, memory, tasks and watts in one admission",
+  produces: [
+    gunbc.planning.piece.creates(module_path: gunbc.planning.piece.a_seat_reserves_every_resource_it_uses.a_seat_reserves_every_resource_it_uses_witness_module),
+    gunbc.planning.piece.changes(module_path: "gunbc.compute.host_capacity", decl_name: "ComputeReservation"),
+    gunbc.planning.piece.changes(module_path: "gunbc.compute.host_capacity", decl_name: "HostCapacityPool"),
+  ],
+  delivers: [],
+  needs: [gunbc.planning.piece.fabric_admission_and_delegation.fabric_admission_and_delegation.id],
+  checks: [
+    gunbc.planning.piece.owed_tests(module_path: gunbc.planning.piece.a_seat_reserves_every_resource_it_uses.a_seat_reserves_every_resource_it_uses_witness_module),
+  ],
+}

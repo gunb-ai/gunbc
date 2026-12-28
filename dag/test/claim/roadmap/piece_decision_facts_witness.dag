@@ -1,0 +1,224 @@
+module test.claim.roadmap.piece_decision_facts_witness
+
+fn open_pr(number: Int, head: String, exempt: String, body: String) -> gunbc.roadmap.piece_snapshot.Pull {
+  gunbc.roadmap.piece_snapshot.Pull { number: number, head: head, body: body, url: concat("https://github.com/gunb-ai/gunbc/pull/", to_string(value: number)), merged: 0, at: "", commit: "", exempt: exempt,
+    names: gunbc.roadmap.piece_snapshot.piece_names(body: body),
+    finishes: gunbc.roadmap.piece_snapshot.finish_names(body: body) }
+}
+
+fn merged_pr(number: Int, head: String, commit: String, at: String, body: String) -> gunbc.roadmap.piece_snapshot.Pull {
+  gunbc.roadmap.piece_snapshot.Pull { number: number, head: head, body: body, url: concat("https://github.com/gunb-ai/gunbc/pull/", to_string(value: number)), merged: 1700000000 + number, at: at, commit: commit, exempt: "",
+    names: gunbc.roadmap.piece_snapshot.piece_names(body: body),
+    finishes: gunbc.roadmap.piece_snapshot.finish_names(body: body) }
+}
+
+fn merged_pull(number: Int, url: String, head: String, merged: Int, at: String, commit: String, body: String) -> gunbc.roadmap.piece_snapshot.Pull {
+  gunbc.roadmap.piece_snapshot.Pull { number: number, head: head, body: body, url: url, merged: merged, at: at, commit: commit, exempt: "",
+    names: gunbc.roadmap.piece_snapshot.piece_names(body: body),
+    finishes: gunbc.roadmap.piece_snapshot.finish_names(body: body) }
+}
+
+fn fixture_item(id: String) -> gunbc.roadmap.piece_snapshot.Item {
+  gunbc.roadmap.piece_snapshot.Item { piece: gunbc.planning.piece.Piece { id: gunbc.planning.piece.pid(s: id), identity: gunbc.planning.piece.minted(s: concat("facts_piece_", id)), owner: gunbc.planning.piece.PlanningOwner, name: id, produces: [], delivers: [], needs: [], checks: [gunbc.planning.piece.owed_tests(module_path: gunbc.planning.piece.new_module(path: "test.claim.facts"))] },
+    events: [], history: gunbc.roadmap.piece_history.empty(state: "started") }
+}
+
+test fn a_push_to_an_open_naming_pr_is_equal() -> Bool {
+  gunbc.roadmap.piece_snapshot.decision_facts(pulls: [test.claim.roadmap.piece_decision_facts_witness.open_pr(number: 5, head: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", exempt: "", body: "Piece: p1")])
+    == gunbc.roadmap.piece_snapshot.decision_facts(pulls: [test.claim.roadmap.piece_decision_facts_witness.open_pr(number: 5, head: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", exempt: "", body: "Piece: p1")])
+}
+
+test fn an_open_pull_that_starts_naming_differs() -> Bool {
+  gunbc.roadmap.piece_snapshot.decision_facts(pulls: [test.claim.roadmap.piece_decision_facts_witness.open_pr(number: 5, head: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", exempt: "", body: "work in progress")])
+    != gunbc.roadmap.piece_snapshot.decision_facts(pulls: [test.claim.roadmap.piece_decision_facts_witness.open_pr(number: 5, head: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", exempt: "", body: "Piece: p1")])
+}
+
+test fn a_lost_exemption_differs() -> Bool {
+  gunbc.roadmap.piece_snapshot.decision_facts(pulls: [test.claim.roadmap.piece_decision_facts_witness.open_pr(number: 7, head: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", exempt: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", body: "Piece: p1")])
+    != gunbc.roadmap.piece_snapshot.decision_facts(pulls: [test.claim.roadmap.piece_decision_facts_witness.open_pr(number: 7, head: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", exempt: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", body: "Piece: p1")])
+}
+
+test fn a_new_merge_of_another_piece_differs() -> Bool {
+  gunbc.roadmap.piece_snapshot.decision_facts(pulls: [test.claim.roadmap.piece_decision_facts_witness.open_pr(number: 5, head: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", exempt: "", body: "Piece: p1"),
+    test.claim.roadmap.piece_decision_facts_witness.open_pr(number: 9, head: "cccccccccccccccccccccccccccccccccccccccc", exempt: "", body: "Finishes: q1")])
+    != gunbc.roadmap.piece_snapshot.decision_facts(pulls: [test.claim.roadmap.piece_decision_facts_witness.merged_pr(number: 5, head: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", commit: "dddddddddddddddddddddddddddddddddddddddd", at: "2026-12-09T09:00:00Z", body: "Piece: p1"),
+    test.claim.roadmap.piece_decision_facts_witness.open_pr(number: 9, head: "cccccccccccccccccccccccccccccccccccccccc", exempt: "", body: "Finishes: q1")])
+}
+
+test fn another_commit_for_a_naming_merged_pr_differs() -> Bool {
+  gunbc.roadmap.piece_snapshot.decision_facts(pulls: [test.claim.roadmap.piece_decision_facts_witness.merged_pr(number: 5, head: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", commit: "dddddddddddddddddddddddddddddddddddddddd", at: "2026-12-09T09:00:00Z", body: "Piece: p1")])
+    != gunbc.roadmap.piece_snapshot.decision_facts(pulls: [test.claim.roadmap.piece_decision_facts_witness.merged_pr(number: 5, head: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", commit: "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee", at: "2026-12-09T09:00:00Z", body: "Piece: p1")])
+}
+
+test fn a_description_edit_that_keeps_the_names_is_equal() -> Bool {
+  gunbc.roadmap.piece_snapshot.decision_facts(pulls: [test.claim.roadmap.piece_decision_facts_witness.open_pr(number: 5, head: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", exempt: "", body: "Piece: p1\nnow with more prose"),
+    test.claim.roadmap.piece_decision_facts_witness.merged_pr(number: 6, head: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", commit: "dddddddddddddddddddddddddddddddddddddddd", at: "2026-12-09T09:00:00Z", body: "Finishes: q1")])
+    == gunbc.roadmap.piece_snapshot.decision_facts(pulls: [test.claim.roadmap.piece_decision_facts_witness.open_pr(number: 5, head: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", exempt: "", body: "Piece: p1\nshorter text"),
+    test.claim.roadmap.piece_decision_facts_witness.merged_pr(number: 6, head: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", commit: "dddddddddddddddddddddddddddddddddddddddd", at: "2026-12-09T09:00:00Z", body: "Finishes: q1\nthe commit stands")])
+}
+
+test fn another_order_of_prs_and_of_names_is_equal() -> Bool {
+  gunbc.roadmap.piece_snapshot.decision_facts(pulls: [test.claim.roadmap.piece_decision_facts_witness.open_pr(number: 9, head: "cccccccccccccccccccccccccccccccccccccccc", exempt: "", body: "Finishes: q1\nFinishes: a1\nFinishes: q1"),
+    test.claim.roadmap.piece_decision_facts_witness.open_pr(number: 5, head: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", exempt: "", body: "Piece: p1")])
+    == gunbc.roadmap.piece_snapshot.decision_facts(pulls: [test.claim.roadmap.piece_decision_facts_witness.open_pr(number: 5, head: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", exempt: "", body: "Piece: p1"),
+    test.claim.roadmap.piece_decision_facts_witness.open_pr(number: 9, head: "cccccccccccccccccccccccccccccccccccccccc", exempt: "", body: "Finishes: a1\nFinishes: q1")])
+}
+
+test fn an_open_pull_that_renames_its_piece_differs() -> Bool {
+  gunbc.roadmap.piece_snapshot.decision_facts(pulls: [test.claim.roadmap.piece_decision_facts_witness.open_pr(number: 5, head: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", exempt: "", body: "Piece: p1")])
+    != gunbc.roadmap.piece_snapshot.decision_facts(pulls: [test.claim.roadmap.piece_decision_facts_witness.open_pr(number: 5, head: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", exempt: "", body: "Piece: p2")])
+}
+
+test fn a_merged_pull_that_renames_its_finishes_line_differs() -> Bool {
+  gunbc.roadmap.piece_snapshot.decision_facts(pulls: [test.claim.roadmap.piece_decision_facts_witness.merged_pr(number: 6, head: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", commit: "dddddddddddddddddddddddddddddddddddddddd", at: "2026-12-09T09:00:00Z", body: "Finishes: q1")])
+    != gunbc.roadmap.piece_snapshot.decision_facts(pulls: [test.claim.roadmap.piece_decision_facts_witness.merged_pr(number: 6, head: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", commit: "dddddddddddddddddddddddddddddddddddddddd", at: "2026-12-09T09:00:00Z", body: "Finishes: q2")])
+}
+
+test fn a_merged_pull_naming_only_finishes_is_a_delivery() -> Bool {
+  count(gunbc.roadmap.piece_snapshot.deliveries(item: test.claim.roadmap.piece_decision_facts_witness.fixture_item(id: "x"),
+    pulls: [test.claim.roadmap.piece_decision_facts_witness.merged_pr(number: 5, head: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", commit: "dddddddddddddddddddddddddddddddddddddddd", at: "2026-12-09T09:00:00Z", body: "Finishes: x")])) == 1
+}
+
+test fn a_finishes_line_is_named_under_both_flags() -> Bool {
+  gunbc.roadmap.piece_snapshot.named(pr: test.claim.roadmap.piece_decision_facts_witness.merged_pr(number: 5, head: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", commit: "dddddddddddddddddddddddddddddddddddddddd", at: "2026-12-09T09:00:00Z", body: "Finishes: x"), id: "x", finishes: false)
+    && gunbc.roadmap.piece_snapshot.named(pr: test.claim.roadmap.piece_decision_facts_witness.merged_pr(number: 5, head: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", commit: "dddddddddddddddddddddddddddddddddddddddd", at: "2026-12-09T09:00:00Z", body: "Finishes: x"), id: "x", finishes: true)
+}
+
+test fn a_piece_line_is_named_under_false_and_not_under_true() -> Bool {
+  gunbc.roadmap.piece_snapshot.named(pr: test.claim.roadmap.piece_decision_facts_witness.open_pr(number: 5, head: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", exempt: "", body: "Piece: p1"), id: "p1", finishes: false)
+    && !gunbc.roadmap.piece_snapshot.named(pr: test.claim.roadmap.piece_decision_facts_witness.open_pr(number: 5, head: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", exempt: "", body: "Piece: p1"), id: "p1", finishes: true)
+}
+
+test fn a_broken_head_as_the_second_listing_is_unreadable() -> Bool {
+  gunbc.roadmap.piece_snapshot.decision_listing_compare(
+    before: gunbc.roadmap.piece_snapshot.decision_facts_listed(pulls: [test.claim.roadmap.piece_decision_facts_witness.open_pr(number: 5, head: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", exempt: "", body: "Piece: p1")]),
+    after: gunbc.roadmap.piece_snapshot.decision_facts_listed(pulls: [test.claim.roadmap.piece_decision_facts_witness.open_pr(number: 5, head: "not-a-sha", exempt: "", body: "Piece: p1")]))
+    == gunbc.roadmap.piece_snapshot.ComparisonUnreadable {}
+}
+
+test fn a_broken_head_as_the_first_listing_is_unreadable() -> Bool {
+  gunbc.roadmap.piece_snapshot.decision_listing_compare(
+    before: gunbc.roadmap.piece_snapshot.decision_facts_listed(pulls: [test.claim.roadmap.piece_decision_facts_witness.open_pr(number: 5, head: "not-a-sha", exempt: "", body: "Piece: p1")]),
+    after: gunbc.roadmap.piece_snapshot.decision_facts_listed(pulls: [test.claim.roadmap.piece_decision_facts_witness.open_pr(number: 5, head: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", exempt: "", body: "Piece: p1")]))
+    == gunbc.roadmap.piece_snapshot.ComparisonUnreadable {}
+}
+
+test fn each_fact_of_a_merged_pull_counts() -> Bool {
+  test.claim.roadmap.piece_decision_facts_witness.merged_facts_base() != test.claim.roadmap.piece_decision_facts_witness.merged_facts_head()
+    && test.claim.roadmap.piece_decision_facts_witness.merged_facts_base() != test.claim.roadmap.piece_decision_facts_witness.merged_facts_commit()
+    && test.claim.roadmap.piece_decision_facts_witness.merged_facts_base() != test.claim.roadmap.piece_decision_facts_witness.merged_facts_url()
+    && test.claim.roadmap.piece_decision_facts_witness.merged_facts_base() != test.claim.roadmap.piece_decision_facts_witness.merged_facts_at()
+    && test.claim.roadmap.piece_decision_facts_witness.merged_facts_base() != test.claim.roadmap.piece_decision_facts_witness.merged_facts_merged()
+    && test.claim.roadmap.piece_decision_facts_witness.merged_facts_base() != test.claim.roadmap.piece_decision_facts_witness.merged_facts_number()
+}
+
+fn merged_facts_base() -> std.types.List<gunbc.roadmap.piece_snapshot.DecisionFacts> {
+  gunbc.roadmap.piece_snapshot.decision_facts(pulls: [test.claim.roadmap.piece_decision_facts_witness.merged_pull(number: 8, url: "https://github.com/gunb-ai/gunbc/pull/8", head: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", merged: 1700000008, at: "2026-12-20T00:00:00Z", commit: "1111111111111111111111111111111111111111", body: "Piece: p1")])
+}
+
+fn merged_facts_head() -> std.types.List<gunbc.roadmap.piece_snapshot.DecisionFacts> {
+  gunbc.roadmap.piece_snapshot.decision_facts(pulls: [test.claim.roadmap.piece_decision_facts_witness.merged_pull(number: 8, url: "https://github.com/gunb-ai/gunbc/pull/8", head: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", merged: 1700000008, at: "2026-12-20T00:00:00Z", commit: "1111111111111111111111111111111111111111", body: "Piece: p1")])
+}
+
+fn merged_facts_commit() -> std.types.List<gunbc.roadmap.piece_snapshot.DecisionFacts> {
+  gunbc.roadmap.piece_snapshot.decision_facts(pulls: [test.claim.roadmap.piece_decision_facts_witness.merged_pull(number: 8, url: "https://github.com/gunb-ai/gunbc/pull/8", head: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", merged: 1700000008, at: "2026-12-20T00:00:00Z", commit: "2222222222222222222222222222222222222222", body: "Piece: p1")])
+}
+
+fn merged_facts_url() -> std.types.List<gunbc.roadmap.piece_snapshot.DecisionFacts> {
+  gunbc.roadmap.piece_snapshot.decision_facts(pulls: [test.claim.roadmap.piece_decision_facts_witness.merged_pull(number: 8, url: "https://github.com/gunb-ai/gunbc/pull/9", head: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", merged: 1700000008, at: "2026-12-20T00:00:00Z", commit: "1111111111111111111111111111111111111111", body: "Piece: p1")])
+}
+
+fn merged_facts_at() -> std.types.List<gunbc.roadmap.piece_snapshot.DecisionFacts> {
+  gunbc.roadmap.piece_snapshot.decision_facts(pulls: [test.claim.roadmap.piece_decision_facts_witness.merged_pull(number: 8, url: "https://github.com/gunb-ai/gunbc/pull/8", head: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", merged: 1700000008, at: "2026-12-21T00:00:00Z", commit: "1111111111111111111111111111111111111111", body: "Piece: p1")])
+}
+
+fn merged_facts_merged() -> std.types.List<gunbc.roadmap.piece_snapshot.DecisionFacts> {
+  gunbc.roadmap.piece_snapshot.decision_facts(pulls: [test.claim.roadmap.piece_decision_facts_witness.merged_pull(number: 8, url: "https://github.com/gunb-ai/gunbc/pull/8", head: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", merged: 1700000009, at: "2026-12-20T00:00:00Z", commit: "1111111111111111111111111111111111111111", body: "Piece: p1")])
+}
+
+fn merged_facts_number() -> std.types.List<gunbc.roadmap.piece_snapshot.DecisionFacts> {
+  gunbc.roadmap.piece_snapshot.decision_facts(pulls: [test.claim.roadmap.piece_decision_facts_witness.merged_pull(number: 9, url: "https://github.com/gunb-ai/gunbc/pull/8", head: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", merged: 1700000008, at: "2026-12-20T00:00:00Z", commit: "1111111111111111111111111111111111111111", body: "Piece: p1")])
+}
+
+test fn an_open_pull_whose_finishes_line_changes_differs() -> Bool {
+  gunbc.roadmap.piece_snapshot.decision_facts(pulls: [test.claim.roadmap.piece_decision_facts_witness.open_pr(number: 5, head: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", exempt: "", body: "Piece: p1")])
+    != gunbc.roadmap.piece_snapshot.decision_facts(pulls: [test.claim.roadmap.piece_decision_facts_witness.open_pr(number: 5, head: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", exempt: "", body: "Piece: p1\nFinishes: f1")])
+}
+
+fn named_open_prs(body: String) -> std.types.List<gunbc.roadmap.piece_snapshot.Pull> {
+  [test.claim.roadmap.piece_decision_facts_witness.open_pr(number: 5, head: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", exempt: "", body: body)]
+}
+
+test fn the_listing_comparison_answers_same_and_differ() -> Bool {
+  gunbc.roadmap.piece_snapshot.decision_listing_compare(
+    before: gunbc.roadmap.piece_snapshot.decision_facts_listed(pulls: test.claim.roadmap.piece_decision_facts_witness.named_open_prs(body: "Piece: p1")),
+    after: gunbc.roadmap.piece_snapshot.decision_facts_listed(pulls: test.claim.roadmap.piece_decision_facts_witness.named_open_prs(body: "Piece: p1")))
+    == gunbc.roadmap.piece_snapshot.ComparisonSame {}
+    && gunbc.roadmap.piece_snapshot.decision_listing_compare(
+      before: gunbc.roadmap.piece_snapshot.decision_facts_listed(pulls: test.claim.roadmap.piece_decision_facts_witness.named_open_prs(body: "Piece: p1")),
+      after: gunbc.roadmap.piece_snapshot.decision_facts_listed(pulls: test.claim.roadmap.piece_decision_facts_witness.named_open_prs(body: "Piece: p2")))
+      == gunbc.roadmap.piece_snapshot.ComparisonDiffer {}
+}
+
+test fn an_open_pull_moving_a_name_between_the_two_lines_is_equal() -> Bool {
+  gunbc.roadmap.piece_snapshot.decision_facts(pulls: test.claim.roadmap.piece_decision_facts_witness.named_open_prs(body: "Piece: p1"))
+    == gunbc.roadmap.piece_snapshot.decision_facts(pulls: test.claim.roadmap.piece_decision_facts_witness.named_open_prs(body: "Finishes: p1"))
+}
+
+test fn a_merged_pull_moving_a_name_between_the_two_lines_differs() -> Bool {
+  gunbc.roadmap.piece_snapshot.decision_facts(pulls: [test.claim.roadmap.piece_decision_facts_witness.merged_pr(number: 5, head: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", commit: "dddddddddddddddddddddddddddddddddddddddd", at: "2026-12-09T09:00:00Z", body: "Piece: p1")])
+    != gunbc.roadmap.piece_snapshot.decision_facts(pulls: [test.claim.roadmap.piece_decision_facts_witness.merged_pr(number: 5, head: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", commit: "dddddddddddddddddddddddddddddddddddddddd", at: "2026-12-09T09:00:00Z", body: "Finishes: p1")])
+}
+
+test fn a_merged_pull_changing_its_piece_line_differs() -> Bool {
+  gunbc.roadmap.piece_snapshot.decision_facts(pulls: [test.claim.roadmap.piece_decision_facts_witness.merged_pr(number: 5, head: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", commit: "dddddddddddddddddddddddddddddddddddddddd", at: "2026-12-09T09:00:00Z", body: "Piece: p1")])
+    != gunbc.roadmap.piece_snapshot.decision_facts(pulls: [test.claim.roadmap.piece_decision_facts_witness.merged_pr(number: 5, head: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", commit: "dddddddddddddddddddddddddddddddddddddddd", at: "2026-12-09T09:00:00Z", body: "Piece: p2")])
+}
+
+test fn an_open_pull_that_names_nothing_adds_no_facts() -> Bool {
+  gunbc.roadmap.piece_snapshot.decision_facts(pulls: [test.claim.roadmap.piece_decision_facts_witness.open_pr(number: 5, head: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", exempt: "", body: "Piece: p1"), test.claim.roadmap.piece_decision_facts_witness.open_pr(number: 9, head: "cccccccccccccccccccccccccccccccccccccccc", exempt: "", body: "work in progress")])
+    == gunbc.roadmap.piece_snapshot.decision_facts(pulls: [test.claim.roadmap.piece_decision_facts_witness.open_pr(number: 5, head: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", exempt: "", body: "Piece: p1")])
+}
+
+test fn a_merged_naming_pull_against_an_empty_listing_differs() -> Bool {
+  let none_pulls: std.types.List<gunbc.roadmap.piece_snapshot.Pull> = []
+  gunbc.roadmap.piece_snapshot.decision_facts(pulls: none_pulls)
+    != gunbc.roadmap.piece_snapshot.decision_facts(pulls: [test.claim.roadmap.piece_decision_facts_witness.merged_pr(number: 5, head: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", commit: "dddddddddddddddddddddddddddddddddddddddd", at: "2026-12-09T09:00:00Z", body: "Piece: p1")])
+}
+
+fn doc_value(number: Int, head: String, url: String, body: String) -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "number", value: extdeps.languages.json.emit.json_int(n: number)),
+    extdeps.languages.json.emit.json_kv(key: "headRefOid", value: extdeps.languages.json.emit.json_string(s: head)),
+    extdeps.languages.json.emit.json_kv(key: "url", value: extdeps.languages.json.emit.json_string(s: url)),
+    extdeps.languages.json.emit.json_kv(key: "state", value: extdeps.languages.json.emit.json_string(s: "OPEN")),
+    extdeps.languages.json.emit.json_kv(key: "body", value: extdeps.languages.json.emit.json_string(s: body)),
+    extdeps.languages.json.emit.json_kv(key: "mergedAt", value: extdeps.languages.json.emit.json_string(s: "")),
+    extdeps.languages.json.emit.json_kv(key: "mergeCommit", value: extdeps.languages.json.emit.json_object(members: [extdeps.languages.json.emit.json_kv(key: "oid", value: extdeps.languages.json.emit.json_string(s: ""))]))])
+}
+
+fn baseline_with_backlog(number: Int, head: String, body: String) -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_object(members: [extdeps.languages.json.emit.json_kv(key: "backlog", value: extdeps.languages.json.emit.json_array(elements: [
+    extdeps.languages.json.emit.json_object(members: [
+      extdeps.languages.json.emit.json_kv(key: "number", value: extdeps.languages.json.emit.json_int(n: number)),
+      extdeps.languages.json.emit.json_kv(key: "head", value: extdeps.languages.json.emit.json_string(s: head)),
+      extdeps.languages.json.emit.json_kv(key: "body", value: extdeps.languages.json.emit.json_string(s: body))])]))])
+}
+
+test fn an_open_pull_that_gains_an_empty_piece_line_is_equal() -> Bool {
+  gunbc.roadmap.piece_snapshot.decision_facts(pulls: [test.claim.roadmap.piece_decision_facts_witness.open_pr(number: 5, head: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", exempt: "", body: "Piece: p1")])
+    == gunbc.roadmap.piece_snapshot.decision_facts(pulls: [test.claim.roadmap.piece_decision_facts_witness.open_pr(number: 5, head: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", exempt: "", body: "Piece: p1\nPiece:")])
+}
+
+test fn a_pull_whose_only_line_is_an_empty_finishes_adds_no_facts() -> Bool {
+  gunbc.roadmap.piece_snapshot.decision_facts(pulls: [test.claim.roadmap.piece_decision_facts_witness.open_pr(number: 5, head: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", exempt: "", body: "Piece: p1"), test.claim.roadmap.piece_decision_facts_witness.open_pr(number: 9, head: "cccccccccccccccccccccccccccccccccccccccc", exempt: "", body: "Finishes:")])
+    == gunbc.roadmap.piece_snapshot.decision_facts(pulls: [test.claim.roadmap.piece_decision_facts_witness.open_pr(number: 5, head: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", exempt: "", body: "Piece: p1")])
+}
+
+test fn the_pull_built_from_a_document_derives_its_names() -> Bool {
+  let head = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  let own = gunbc.roadmap.piece_store.pull(doc: test.claim.roadmap.piece_decision_facts_witness.doc_value(number: 12, head: head, url: "https://github.com/gunb-ai/gunbc/pull/12", body: "Piece: p1\nFinishes: f1"), baseline: extdeps.languages.json.emit.json_object(members: []))
+  let from_baseline = gunbc.roadmap.piece_store.pull(doc: test.claim.roadmap.piece_decision_facts_witness.doc_value(number: 12, head: head, url: "https://github.com/gunb-ai/gunbc/pull/12", body: "ignored while the baseline carries the pull"), baseline: test.claim.roadmap.piece_decision_facts_witness.baseline_with_backlog(number: 12, head: head, body: "Piece: b1\nFinishes: b2"))
+  own.names == ["p1"] && own.finishes == ["f1"]
+    && from_baseline.body == "Piece: b1\nFinishes: b2" && from_baseline.names == ["b1"] && from_baseline.finishes == ["b2"]
+}

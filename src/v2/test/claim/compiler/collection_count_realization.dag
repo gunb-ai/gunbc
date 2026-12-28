@@ -4,15 +4,15 @@ module v2.test.claim.compiler.collection_count_realization
 
 data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-data ccc_route_source: String = "module p\n\nimport v2.std.collection { List }\nimport std.algebra { collection_count_shape }\n\ntype Pair {\n  target: Int\n}\n\nfn f(xs: List<Pair>) -> Bool {\n  count(xs) == 0\n}\n\nfn g(xs: List<Pair>) -> Int {\n  count(xs)\n}\n"
+data ccc_route_source: String = "module p\n\ntype Pair {\n  target: Int\n}\n\nfn f(xs: std.types.List<Pair>) -> Bool {\n  count(xs) == 0\n}\n\nfn g(xs: std.types.List<Pair>) -> Int {\n  count(xs)\n}\n"
 
 type CccRouteReading {
   row_references: Int
   infer_accepted: Bool
 }
 
-fn ccc_route_reading() -> CccRouteReading {
-  match v2.test.claim.compiler.infer_fold_member_instance.fmi_assemble(src: ccc_route_source) {
+fn ccc_reading_of(o: v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree>) -> CccRouteReading {
+  match o {
     v2.std.diagnostic.Rejected { diagnostics: _ } => CccRouteReading { row_references: 0, infer_accepted: false }
     v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } =>
       CccRouteReading {
@@ -27,9 +27,36 @@ fn ccc_route_reading() -> CccRouteReading {
   }
 }
 
-test fn ccc_route_runs_on_the_real_path() -> Bool {
+fn ccc_route_reading() -> CccRouteReading {
+  ccc_reading_of(v2.test.claim.compiler.infer_fold_member_instance.fmi_assemble(src: ccc_route_source))
+}
+
+fn ccc_row_binds_readably() -> Bool {
   let r = ccc_route_reading()
   r.row_references == 2 && r.infer_accepted
+}
+
+test fn ccc_route_runs_on_the_real_path() -> Bool {
+  ccc_row_binds_readably()
+}
+
+data ccc_control_source: String = "module p\n\ntype Pair {\n  target: Int\n}\n\nfn f(xs: std.types.List<Pair>) -> Int {\n  count(xs)\n}\n"
+
+fn ccc_control_peers() -> std.types.List<v2.compiler.source_authority.DagSourceReadWitness> {
+  [
+    v2.test.claim.body_let_annotation.bla_source(src: "module std.types\n\ntype List<T> = | Empty | Cons { head: T, tail: List<T> }\n", artifact: v2.test.claim.body_let_annotation.bla_q_artifact, cu: ^body_let_annotation_q_cu)
+  ]
+}
+
+fn ccc_row_absent_refuses_unbound() -> Bool {
+  match v2.test.claim.body_let_annotation.bla_assemble_with_peers(p_src: ccc_control_source, peers: ccc_control_peers()) {
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.diagnostics_fatal_reason(d: d) == ^resolve_reason_unbound_symbol
+  }
+}
+
+test fn ccc_control_algebra_absent_refuses_unbound() -> Bool {
+  ccc_row_absent_refuses_unbound()
 }
 
 fn ccc_arrow() -> std.optional.Optional<v2.std.node.Node> {

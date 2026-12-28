@@ -10,12 +10,12 @@ fn wet_subject(module_path: String, function: String) -> gunbc.instruments.known
     identity: v2.workflow.floor2_prepared_subject.WitnessIdentity { module_path: module_path, function: function },
     entry: gunbc.instruments.known_red_derivation.Placed { path: fixture_entry() },
     function: function,
-    origin: WetLane
+    origin: gunbc.instruments.known_red_derivation.WetLane
   }
 }
 
 fn enrolled_fixture() -> gunbc.instruments.known_red_derivation.KnownRedSubject {
-  first_or_fail(subjects: filter(xs: gunbc.instruments.known_red_derivation.known_red_subjects(), predicate: fn(s) { s.origin == RequiredFloor }))
+  first_or_fail(subjects: filter(xs: gunbc.instruments.known_red_derivation.known_red_subjects(), predicate: fn(s) { s.origin == gunbc.instruments.known_red_derivation.RequiredFloor }))
 }
 
 fn first_or_fail(subjects: std.types.List<gunbc.instruments.known_red_derivation.KnownRedSubject>) -> gunbc.instruments.known_red_derivation.KnownRedSubject {
@@ -26,7 +26,7 @@ fn first_or_fail(subjects: std.types.List<gunbc.instruments.known_red_derivation
       identity: v2.workflow.floor2_prepared_subject.WitnessIdentity { module_path: "no.enrolment.authority", function: "roster_is_empty" },
       entry: gunbc.instruments.known_red_derivation.Placed { path: "src/no/enrolment/authority.dag" },
       function: "roster_is_empty",
-      origin: RequiredFloor
+      origin: gunbc.instruments.known_red_derivation.RequiredFloor
     }
   }
 }
@@ -48,7 +48,7 @@ fn known_red_no_subject() -> gunbc.instruments.known_red_derivation.KnownRedSubj
     identity: v2.workflow.floor2_prepared_subject.WitnessIdentity { module_path: "no.enrolment.placeholder", function: "none" },
     entry: gunbc.instruments.known_red_derivation.Placed { path: "src/no/enrolment/placeholder.dag" },
     function: "none",
-    origin: RequiredFloor
+    origin: gunbc.instruments.known_red_derivation.RequiredFloor
   }
 }
 
@@ -60,21 +60,21 @@ fn claim_of(subject: gunbc.instruments.known_red_derivation.KnownRedSubject) -> 
   )
 }
 
-fn known_red_optional_string_is(o: Optional<String>, want: String) -> Bool {
+fn known_red_optional_string_is(o: std.optional.Optional<String>, want: String) -> Bool {
   match o {
     std.optional.Absent => false
     std.optional.Present { value: v } => v == want
   }
 }
 
-fn known_red_optional_terminal_is(o: Optional<v2.workflow.floor_terminal_ledger.ClaimAttemptTerminal>, want: v2.workflow.floor_terminal_ledger.ClaimAttemptTerminal) -> Bool {
+fn known_red_optional_terminal_is(o: std.optional.Optional<v2.workflow.floor_terminal_ledger.ClaimAttemptTerminal>, want: v2.workflow.floor_terminal_ledger.ClaimAttemptTerminal) -> Bool {
   match o {
     std.optional.Absent => false
     std.optional.Present { value: v } => v == want
   }
 }
 
-fn known_red_terminal_is_absent(o: Optional<v2.workflow.floor_terminal_ledger.ClaimAttemptTerminal>) -> Bool {
+fn known_red_terminal_is_absent(o: std.optional.Optional<v2.workflow.floor_terminal_ledger.ClaimAttemptTerminal>) -> Bool {
   match o {
     std.optional.Absent => true
     std.optional.Present { value: _ } => false
@@ -139,15 +139,15 @@ fn unknown_arm_verdict(subject: gunbc.instruments.known_red_derivation.KnownRedS
 }
 
 fn child(claims: std.types.List<gunbc.instruments.host_prelude.ClaimRun>, stdout: String) -> gunbc.instruments.known_red_derivation.KnownRedChildRun {
-  Invoked { claims: claims, exit_code: 0, stdout: stdout, stderr: "" }
+  gunbc.instruments.known_red_derivation.Invoked { claims: claims, exit_code: 0, stdout: stdout, stderr: "" }
 }
 
 fn silent_child(claims: std.types.List<gunbc.instruments.host_prelude.ClaimRun>) -> gunbc.instruments.known_red_derivation.KnownRedChildRun {
-  Invoked { claims: claims, exit_code: 0, stdout: "no verdict here\n", stderr: "harness printed no verdict" }
+  gunbc.instruments.known_red_derivation.Invoked { claims: claims, exit_code: 0, stdout: "no verdict here\n", stderr: "harness printed no verdict" }
 }
 
 fn not_started_child(claims: std.types.List<gunbc.instruments.host_prelude.ClaimRun>, cause: String) -> gunbc.instruments.known_red_derivation.KnownRedChildRun {
-  NotStarted { claims: claims, cause: cause }
+  gunbc.instruments.known_red_derivation.NotStarted { claims: claims, cause: cause }
 }
 
 fn claim_run(function: String) -> gunbc.instruments.host_prelude.ClaimRun {
@@ -242,7 +242,7 @@ test fn a_child_that_exited_nonzero_with_no_verdict_lines_refuses_and_is_not_rea
     head: "0000000000000000000000000000000000000010",
     subjects: [s],
     children: [
-      Invoked {
+      gunbc.instruments.known_red_derivation.Invoked {
         claims: [claim_run(function: "the_child_that_died")],
         exit_code: 137,
         stdout: "no verdicts, killed\n",
@@ -254,7 +254,7 @@ test fn a_child_that_exited_nonzero_with_no_verdict_lines_refuses_and_is_not_rea
     head: "0000000000000000000000000000000000000010",
     subjects: [s],
     children: [
-      Invoked {
+      gunbc.instruments.known_red_derivation.Invoked {
         claims: [claim_run(function: "the_child_that_died")],
         exit_code: 1,
         stdout: fail_verdict_of(function: "the_child_that_died"),
@@ -321,7 +321,7 @@ fn subjects_for_entry(entry: String, per_entry: Int) -> std.types.List<gunbc.ins
             identity: v2.workflow.floor2_prepared_subject.WitnessIdentity { module_path: known_red_module_of_path(path: entry), function: concat("f", gunbc.instruments.known_red_derivation.known_red_int_text(n: i)) },
             entry: gunbc.instruments.known_red_derivation.Placed { path: entry },
             function: concat("f", gunbc.instruments.known_red_derivation.known_red_int_text(n: i)),
-            origin: WetLane
+            origin: gunbc.instruments.known_red_derivation.WetLane
           }
         ]
       )
@@ -396,7 +396,7 @@ test fn a_duplicated_identity_is_refused_where_every_count_still_agrees() -> Boo
 
 test fn the_wet_population_is_the_wet_lanes_own_schedule_row_for_row() -> Bool {
   let schedule = v2.workflow.local_repo_wet_terminal.local_repo_wet_schedule()
-  let wet = gunbc.instruments.known_red_derivation.known_red_subjects() |> filter(s => s.origin == WetLane)
+  let wet = gunbc.instruments.known_red_derivation.known_red_subjects() |> filter(s => s.origin == gunbc.instruments.known_red_derivation.WetLane)
   (schedule |> length) > 0
     && (wet |> length) == (schedule |> length)
     && join(map(wet, s => gunbc.instruments.known_red_derivation.known_red_subject_qualified(s: s)), "\n")
@@ -422,8 +422,8 @@ test fn every_row_and_the_printed_report_carry_the_head_the_run_printed() -> Boo
 
 test fn subjects_carry_the_paths_the_authorities_publish_and_the_instrument_invents_none() -> Bool {
   let schedule = v2.workflow.local_repo_wet_terminal.local_repo_wet_schedule()
-  let wet = filter(xs: gunbc.instruments.known_red_derivation.known_red_subjects(), predicate: fn(s) { s.origin == WetLane })
-  let floor = filter(xs: gunbc.instruments.known_red_derivation.known_red_subjects(), predicate: fn(s) { s.origin == RequiredFloor })
+  let wet = filter(xs: gunbc.instruments.known_red_derivation.known_red_subjects(), predicate: fn(s) { s.origin == gunbc.instruments.known_red_derivation.WetLane })
+  let floor = filter(xs: gunbc.instruments.known_red_derivation.known_red_subjects(), predicate: fn(s) { s.origin == gunbc.instruments.known_red_derivation.RequiredFloor })
   (schedule |> length) > 0
     && (floor |> length) > 0
     && join(map(gunbc.instruments.known_red_derivation.known_red_dispatchable(subjects: wet), x => x.path), "\n") == join(map(schedule, w => w.entry), "\n")
@@ -462,7 +462,7 @@ fn unplaceable_subject(name: String) -> gunbc.instruments.known_red_derivation.K
     identity: v2.workflow.floor2_prepared_subject.WitnessIdentity { module_path: name, function: "unplaceable" },
     entry: gunbc.instruments.known_red_derivation.known_red_roster_entry(module_path: name),
     function: "unplaceable",
-    origin: RequiredFloor
+    origin: gunbc.instruments.known_red_derivation.RequiredFloor
   }
 }
 
@@ -575,7 +575,7 @@ fn subject_at(entry: String, module_path: String, function: String) -> gunbc.ins
     identity: v2.workflow.floor2_prepared_subject.WitnessIdentity { module_path: module_path, function: function },
     entry: gunbc.instruments.known_red_derivation.Placed { path: entry },
     function: function,
-    origin: WetLane
+    origin: gunbc.instruments.known_red_derivation.WetLane
   }
 }
 
@@ -604,13 +604,13 @@ fn known_red_no_row() -> gunbc.instruments.known_red_derivation.KnownRedDerivati
     identity: v2.workflow.floor2_prepared_subject.WitnessIdentity { module_path: "no.row", function: "no_row" },
     head: "0000000000000000000000000000000000000000",
     entry: gunbc.instruments.known_red_derivation.Underivable { name: "no.row", cause: "no row was produced" },
-    origin: WetLane,
-    expectation: ExpectedToHold {},
+    origin: gunbc.instruments.known_red_derivation.WetLane,
+    expectation: v2.workflow.floor_terminal_ledger.ExpectedToHold {},
     terminal: v2.workflow.floor_terminal_ledger.NotAttempted { halted_by: gunbc.instruments.known_red_derivation.known_red_no_line_cause },
     disposition: v2.workflow.floor_terminal_ledger.claim_disposition(
-      row: ClaimTerminalRow {
+      row: v2.workflow.floor_terminal_ledger.ClaimTerminalRow {
         identity: v2.workflow.floor2_prepared_subject.WitnessIdentity { module_path: "no.row", function: "no_row" },
-        expectation: ExpectedToHold {},
+        expectation: v2.workflow.floor_terminal_ledger.ExpectedToHold {},
         terminal: v2.workflow.floor_terminal_ledger.NotAttempted { halted_by: "no row" }
       }
     )
@@ -624,7 +624,7 @@ fn known_red_row_observed(r: gunbc.instruments.known_red_derivation.KnownRedDeri
 fn known_red_row_holds(r: gunbc.instruments.known_red_derivation.KnownRedDerivationRow, holds: Bool) -> Bool {
   match r.terminal {
     v2.workflow.floor_terminal_ledger.Returned { observation: v2.workflow.floor_terminal_ledger.ObservedVerdict { holds: h } } => h == holds
-    v2.workflow.floor_terminal_ledger.Returned { observation: ObservationUnrepresentable { reason: _ } } => false
+    v2.workflow.floor_terminal_ledger.Returned { observation: v2.workflow.floor_terminal_ledger.ObservationUnrepresentable { reason: _ } } => false
     v2.workflow.floor_terminal_ledger.RuntimeErrored { message: _ } => false
     v2.workflow.floor_terminal_ledger.Panicked { payload: _ } => false
     v2.workflow.floor_terminal_ledger.NotAttempted { halted_by: _ } => false
@@ -636,7 +636,7 @@ fn known_red_row_holds(r: gunbc.instruments.known_red_derivation.KnownRedDerivat
 }
 
 test fn the_roster_population_derives_under_both_roots_rather_than_collapsing_into_one() -> Bool {
-  let floor = filter(xs: gunbc.instruments.known_red_derivation.known_red_subjects(), predicate: fn(s) { s.origin == RequiredFloor })
+  let floor = filter(xs: gunbc.instruments.known_red_derivation.known_red_subjects(), predicate: fn(s) { s.origin == gunbc.instruments.known_red_derivation.RequiredFloor })
   any(xs: gunbc.instruments.known_red_derivation.known_red_dispatchable(subjects: floor), predicate: fn(x) { known_red_under_src_v2(entry: x.path) })
     && any(xs: gunbc.instruments.known_red_derivation.known_red_dispatchable(subjects: floor), predicate: fn(x) { known_red_under_dag(entry: x.path) })
 }
@@ -714,15 +714,15 @@ test fn a_definite_finding_exits_1_even_when_another_subject_was_never_observed(
 
 test fn every_refusal_is_classified_and_neither_class_is_the_default() -> Bool {
   let refusals = [
-    LocalRepoWetExecutorNotInvoked { scheduled: 7 },
-    WitnessBinRefusedToBuild { cause: "gunbc test refused to build" },
-    HeadCommitUnreadable,
-    DispatchedPopulationNotComplete { missing: ["test.claim.examples.known_red_fixture.a_claim"] },
-    ChildExitedNonzeroWithoutVerdicts { children: ["gunbc test"] },
-    VerdictIdentityAmbiguous { names: ["the_ambiguous_witness"] },
-    SubjectDefectsCarried { defects: ["entry file absent"] },
-    StaleEnrolmentNowPassing { identities: ["test.claim.examples.known_red_fixture.a_paid_debt"] },
-    UnaccountedRedWithoutEnrolment { identities: ["test.claim.examples.known_red_fixture.an_unaccounted_red"] }
+    gunbc.instruments.known_red_derivation.LocalRepoWetExecutorNotInvoked { scheduled: 7 },
+    gunbc.instruments.known_red_derivation.WitnessBinRefusedToBuild { cause: "gunbc test refused to build" },
+    gunbc.instruments.known_red_derivation.HeadCommitUnreadable,
+    gunbc.instruments.known_red_derivation.DispatchedPopulationNotComplete { missing: ["test.claim.examples.known_red_fixture.a_claim"] },
+    gunbc.instruments.known_red_derivation.ChildExitedNonzeroWithoutVerdicts { children: ["gunbc test"] },
+    gunbc.instruments.known_red_derivation.VerdictIdentityAmbiguous { names: ["the_ambiguous_witness"] },
+    gunbc.instruments.known_red_derivation.SubjectDefectsCarried { defects: ["entry file absent"] },
+    gunbc.instruments.known_red_derivation.StaleEnrolmentNowPassing { identities: ["test.claim.examples.known_red_fixture.a_paid_debt"] },
+    gunbc.instruments.known_red_derivation.UnaccountedRedWithoutEnrolment { identities: ["test.claim.examples.known_red_fixture.an_unaccounted_red"] }
   ]
   let codes = map(refusals, r => gunbc.instruments.known_red_derivation.known_red_exit_code_of(r: r))
   let twos = filter(xs: codes, predicate: fn(c) { c == 2 })
@@ -731,11 +731,11 @@ test fn every_refusal_is_classified_and_neither_class_is_the_default() -> Bool {
     && (length(xs: filter(xs: codes, predicate: fn(c) { c != 1 && c != 2 })) == 0)
     && (length(xs: twos) == 7)
     && (length(xs: ones) == 2)
-    && gunbc.instruments.known_red_derivation.known_red_exit_code_of(r: LocalRepoWetExecutorNotInvoked { scheduled: 1 }) == 2
-    && gunbc.instruments.known_red_derivation.known_red_exit_code_of(r: HeadCommitUnreadable) == 2
-    && gunbc.instruments.known_red_derivation.known_red_exit_code_of(r: ChildExitedNonzeroWithoutVerdicts { children: ["gunbc test"] }) == 2
-    && gunbc.instruments.known_red_derivation.known_red_exit_code_of(r: StaleEnrolmentNowPassing { identities: ["x"] }) == 1
-    && gunbc.instruments.known_red_derivation.known_red_exit_code_of(r: UnaccountedRedWithoutEnrolment { identities: ["x"] }) == 1
+    && gunbc.instruments.known_red_derivation.known_red_exit_code_of(r: gunbc.instruments.known_red_derivation.LocalRepoWetExecutorNotInvoked { scheduled: 1 }) == 2
+    && gunbc.instruments.known_red_derivation.known_red_exit_code_of(r: gunbc.instruments.known_red_derivation.HeadCommitUnreadable) == 2
+    && gunbc.instruments.known_red_derivation.known_red_exit_code_of(r: gunbc.instruments.known_red_derivation.ChildExitedNonzeroWithoutVerdicts { children: ["gunbc test"] }) == 2
+    && gunbc.instruments.known_red_derivation.known_red_exit_code_of(r: gunbc.instruments.known_red_derivation.StaleEnrolmentNowPassing { identities: ["x"] }) == 1
+    && gunbc.instruments.known_red_derivation.known_red_exit_code_of(r: gunbc.instruments.known_red_derivation.UnaccountedRedWithoutEnrolment { identities: ["x"] }) == 1
 }
 
 fn route_gap_verdict(subject: gunbc.instruments.known_red_derivation.KnownRedSubject) -> String {
@@ -818,13 +818,13 @@ test fn two_populations_sharing_one_identity_collapse_to_one_wet_lane_copy() -> 
     identity: v2.workflow.floor2_prepared_subject.WitnessIdentity { module_path: "test.claim.examples.known_red_fixture", function: "the_dual_identity" },
     entry: gunbc.instruments.known_red_derivation.Placed { path: fixture_entry() },
     function: "the_dual_identity",
-    origin: RequiredFloor
+    origin: gunbc.instruments.known_red_derivation.RequiredFloor
   }
   let collapsed = gunbc.instruments.known_red_derivation.known_red_dedup(rest: [wet_copy, roster_copy], seen: [])
   (length(xs: collapsed) == 1)
     && match collapsed {
       Cons { head: h, tail: _ } =>
-        gunbc.instruments.known_red_derivation.known_red_same_identity(a: h.identity, b: wet_copy.identity) && h.origin == WetLane
+        gunbc.instruments.known_red_derivation.known_red_same_identity(a: h.identity, b: wet_copy.identity) && h.origin == gunbc.instruments.known_red_derivation.WetLane
       Empty => false
     }
 }
@@ -834,14 +834,14 @@ test fn a_child_plan_carries_its_subjects_lane_and_the_route_follows_it() -> Boo
     result: gunbc.instruments.host_prelude.gunbc_test_claims_argv(
         source_roots: ["dag"],
         claims: [claim_run(function: "the_wet_route_claim")],
-        mode: gunbc.instruments.known_red_derivation.known_red_subject_population_batch_mode(p: WetLane)
+        mode: gunbc.instruments.known_red_derivation.known_red_subject_population_batch_mode(p: gunbc.instruments.known_red_derivation.WetLane)
       )
   )
   let hermetic_argv = route_argv_text(
     result: gunbc.instruments.host_prelude.gunbc_test_claims_argv(
         source_roots: ["dag"],
         claims: [claim_run(function: "the_hermetic_route_claim")],
-        mode: gunbc.instruments.known_red_derivation.known_red_subject_population_batch_mode(p: RequiredFloor)
+        mode: gunbc.instruments.known_red_derivation.known_red_subject_population_batch_mode(p: gunbc.instruments.known_red_derivation.RequiredFloor)
       )
   )
   let rec_argv = route_argv_text(
@@ -1173,9 +1173,9 @@ test fn the_decoder_deferral_carrier_names_the_capability_the_owner_and_the_trig
 
 test fn the_bound_decoder_trigger_is_unobservable_to_the_keyed_census() -> Bool {
   match v2.lens.module_graph.module_declaration_reading(module_name: gunbc.instruments.known_red_derivation.known_red_transport_decoder_target.module_path as String) {
-    v2.lens.module_graph.ModuleDeclarationNotThere { module_name: _, cause: _ } => true
+    v2.lens.module_graph.ModuleDeclarationNotThere { module_name: _, cause: _ } => false
     v2.lens.module_graph.ModuleDeclarationRead { fact: _ } => false
-    v2.lens.module_graph.ModuleDeclarationUnreadable { module_name: _, cause: _ } => false
+    v2.lens.module_graph.ModuleDeclarationUnreadable { module_name: _, cause: c } => std.algebra.string_contains(s: c, pattern: "so its absence is not established")
   }
 }
 test fn the_floor_uncovered_cause_cites_the_withdrawal_row_by_its_identity() -> Bool {

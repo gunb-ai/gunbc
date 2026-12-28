@@ -266,6 +266,14 @@ fn route_messages(
             requested: Rc::new(requested.iter().map(|s| s.to_string()).collect()),
         })
     };
+    let graph = if requested.is_empty() {
+        graph.clone()
+    } else {
+        Rc::new(crate::v1_compiler_resolve::ModuleGraph {
+            modules: super::demand_acquire::fixture_projection(&graph.modules, requested, si),
+            ..(**graph).clone()
+        })
+    };
     let pass = infer::typecheck_scoped(
         graph.clone(),
         si.clone(),
@@ -279,6 +287,22 @@ fn route_messages(
         .iter()
         .map(|d| crate::v1_std_core::diagnostic_to_message(d.diagnostic.clone()))
         .collect()
+}
+
+fn fixture_realization(
+    modules: Rc<im::Vector<Rc<crate::v1_compiler_resolve::ResolvedModule>>>,
+    seeds: Rc<im::Vector<String>>,
+    census: Rc<crate::v1_compiler_infer_env::SymbolIndex>,
+    si: Rc<im::HashMap<String, Rc<crate::v1_std_core::NewlineIndex>>>,
+) -> Rc<infer::Realization> {
+    let names: Vec<_> = seeds.iter().map(String::as_str).collect();
+    let projected = super::demand_acquire::fixture_projection(&modules, &names, &si);
+    let index = infer::build_symbol_index_census(projected.clone(), si.clone());
+    Rc::new(infer::Realization {
+        active: true,
+        realized: infer::realization_declared_names(projected, index, si.clone()),
+        declared: infer::realization_declared_names(modules, census, si),
+    })
 }
 
 // pub(super): the ONE census+realization grain helper, shared with
@@ -295,7 +319,7 @@ pub(super) fn grain_demand(
             .collect::<im::Vector<String>>(),
     );
     let census = infer::build_symbol_index_census(modules.clone(), si.clone());
-    let realization = infer::realization_of(modules.clone(), seeds.clone(), census, si.clone());
+    let realization = fixture_realization(modules.clone(), seeds.clone(), census, si.clone());
     Rc::new(DeclarationDemand::OnlyDeclarations {
         names: realization.realized.clone(),
         realization: realization.clone(),
@@ -442,7 +466,7 @@ fn a_read_outside_the_realized_set_refuses_typed() {
     let (_sources, _intern, si, modules) = grain_fixture_graph();
     let seeds: Rc<im::Vector<String>> = Rc::new(im::vector!["reached_entry".to_string()]);
     let census = infer::build_symbol_index_census(modules.clone(), si.clone());
-    let realization = infer::realization_of(modules.clone(), seeds, census, si.clone());
+    let realization = fixture_realization(modules.clone(), seeds, census, si.clone());
     let edges: Rc<im::Vector<Rc<infer::RealizationEdge>>> = Rc::new(im::vector![
         Rc::new(infer::RealizationEdge {
             reader: "inhabitance_row".to_string(),
@@ -605,7 +629,7 @@ fn realization_edges_producer_body() {
     );
 
     let census = infer::build_symbol_index_census(modules.clone(), si.clone());
-    let realization = infer::realization_of(modules.clone(), seeds, census, si.clone());
+    let realization = fixture_realization(modules.clone(), seeds, census, si.clone());
 
     // The audit must be ACTIVE: this is the whole reason the default census witness was not enough.
     assert!(
@@ -1357,8 +1381,8 @@ fn serve_entry_realizes_the_host_declared_key_row() {
 /// THE OTHER HALF OF THAT CLASS, measured on srv1 with the binary built from 819918c4 and re-measured
 /// on this seed: the ingress host also consults the served HANDLER by name (`qualified_function_exists`,
 /// src/v1/stage0/src/cli_run/http_ingress_host.rs realize_in), and the handler a deployment starts with
-/// arrives on the command line (`gunbc run --arg handler=...`, rendered by gunbc.live_deploy.emit
-/// live_deploy_serve_unit_ingress_args). No declaration names it, so the demanded run does not realize
+/// arrives on the command line (`gunbc run --arg handler=...`, rendered from the
+/// gunbc.live_deploy.served_ingress dashboard_serve_ingress row). No declaration names it, so the demanded run does not realize
 /// it and the unit refuses at startup -- `REFUSED: ingress binding: runtime-keyed reads not realized by
 /// this execution's loaded index: gunbc.roadmap.roadmap_serve.roadmap_serve_handle`, which stopped the
 /// production roadmap deploy (T6 step 5b). The repair is the SAME declared route as the fold row above:
@@ -1911,7 +1935,7 @@ fn wire_contract_read_seed_body() {
         graph_from("dag/extdeps/github/workflow_runs.dag");
     let seed_fn = "github_workflow_run_id_is_positive";
     let census = infer::build_symbol_index_census(modules.clone(), si.clone());
-    let realization = infer::realization_of(
+    let realization = fixture_realization(
         modules.clone(),
         Rc::new(im::vector![seed_fn.to_string()]),
         census,
@@ -2036,7 +2060,7 @@ fn grain_seeds_the_wire_contract_alias_chain_in_the_host_module_scope() {
     merged.extend(modules_real.iter().cloned());
     let si = Rc::new((*si_hom).clone().union((*si_real).clone()));
     let census = infer::build_symbol_index_census(Rc::new(merged.clone().into()), si.clone());
-    let realization = infer::realization_of(
+    let realization = fixture_realization(
         Rc::new(merged.into()),
         Rc::new(im::vector!["demanded_entry".to_string()]),
         census,
@@ -2205,7 +2229,7 @@ fn a_host_read_path_that_names_no_declaration_refuses() {
                 "rest_success_reaches_the_answered_arm".to_string()
             ]);
             let census = infer::build_symbol_index_census(modules.clone(), si.clone());
-            let realization = infer::realization_of(modules.clone(), seeds, census, si.clone());
+            let realization = fixture_realization(modules.clone(), seeds, census, si.clone());
             let edge = |name: &str| {
                 Rc::new(infer::RealizationEdge {
                     reader: "witness_frame_host_reads".to_string(),

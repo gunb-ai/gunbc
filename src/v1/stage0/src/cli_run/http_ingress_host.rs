@@ -1222,12 +1222,11 @@ mod tests {
         let (_, ctx, _) = crate::cli_run::load_entry_for_functions(
             &crate::cli_run::EntrySession::per_entry(&roots),
             crate::cli_run::ProgramEntry::Path(&entry),
+            // Demand the fixture's reference to the handler. The declaration
+            // reference in the binding is data and cannot load the handler.
             &[
                 "serve_seam_direct_mode_ingress",
-                "serve_seam_probe",
-                "http_ingress_handler_identity",
-                "http_ingress_fact_plan",
-                "http_ingress_listener_refusal",
+                "serve_seam_direct_handler_bodies",
             ],
             v1_interpreter::ExecutionMode::Wet,
             None,
