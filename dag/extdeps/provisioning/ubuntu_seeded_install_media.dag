@@ -92,9 +92,57 @@ type SeededInstallMediaPinnedDates {
   file_date: std.types.NonEmptyStr
 }
 
+type MeasuredImageDigest sole_constructor {
+  hex: std.types.NonEmptyStr
+  path: std.types.NonEmptyStr
+}
+
+fn measured_image_digest_from_sha256sum_output(path: std.types.NonEmptyStr, success: Bool, line: String) -> MeasuredImageDigest?
+  admit_callers: [
+    decl_ref(module_path: "extdeps.provisioning.ubuntu_seeded_install_media_remaster", decl_name: "install_media_remaster_digest"),
+    decl_ref(module_path: "gunbc.machine_intake.boot_image_fetch", decl_name: "boot_image_measured_digest_on"),
+    decl_ref(module_path: "test.fixture.measured_image_digest_fixture", decl_name: "measured_image_digest"),
+    decl_ref(module_path: "test.fixture.measured_image_digest_fixture", decl_name: "measured_image_digest_line_result"),
+  ]
+{
+  if success == false {
+    std.optional.Absent
+  } else {
+    match measured_image_digest_hex_field(line: line) {
+      std.optional.Absent => std.optional.Absent
+      std.optional.Present { value: hex_field } =>
+        match std.content_hash.sha256_hex_digest(hex: hex_field) {
+          std.optional.Absent => std.optional.Absent
+          std.optional.Present { value: _ } =>
+            if measured_image_digest_named_path(line: line, hex_field: hex_field) == (path as String) {
+              std.optional.Present { value: MeasuredImageDigest { hex: hex_field as std.types.NonEmptyStr, path: path } }
+            } else {
+              std.optional.Absent
+            }
+        }
+    }
+  }
+}
+
+fn measured_image_digest_hex_field(line: String) -> String? {
+  get(xs: filter(split(s: std.algebra.trim(s: line), delimiter: " "), f => f.length() > 0), index: 0)
+}
+
+fn measured_image_digest_named_path(line: String, hex_field: String) -> String {
+  let trimmed = std.algebra.trim(s: line)
+  let tail = std.algebra.trim(s: substring(s: trimmed, start: hex_field.length(), end: trimmed.length()))
+  if tail.length() == 0 {
+    tail
+  } else if (substring(s: tail, start: 0, end: 1)) == "*" {
+    substring(s: tail, start: 1, end: tail.length())
+  } else {
+    tail
+  }
+}
+
 type UbuntuSeededInstallMediaBuilt {
   build_key: std.types.NonEmptyStr
-  output_digest: std.types.NonEmptyStr
+  output_digest: MeasuredImageDigest
   image_name: std.types.NonEmptyStr
 }
 
@@ -219,11 +267,11 @@ fn ubuntu_seeded_install_media_name_digest_prefix(image_stem: std.types.NonEmpty
   }
 }
 
-fn ubuntu_seeded_install_media_built(input: UbuntuSeededInstallMediaBuildInput, output_digest: std.types.NonEmptyStr) -> UbuntuSeededInstallMediaBuilt {
+fn ubuntu_seeded_install_media_built(input: UbuntuSeededInstallMediaBuildInput, output_digest: MeasuredImageDigest) -> UbuntuSeededInstallMediaBuilt {
   UbuntuSeededInstallMediaBuilt {
     build_key: seeded_install_media_build_key(input: input),
     output_digest: output_digest,
-    image_name: ubuntu_seeded_install_media_image_name(image_stem: input.image_stem, output_digest: output_digest),
+    image_name: ubuntu_seeded_install_media_image_name(image_stem: input.image_stem, output_digest: output_digest.hex),
   }
 }
 

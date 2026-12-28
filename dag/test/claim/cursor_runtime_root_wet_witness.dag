@@ -77,7 +77,7 @@ fn wet_logging_stand_in(scratch: String, hang_on_list_models: Bool) -> extdeps.e
   let log = join([scratch, "/invocations.log"], "")
   let hang = if hang_on_list_models { "case \"$*\" in *--list-models*) exec sleep 90;; esac\n" } else { "" }
   let _ = extdeps.filesystem.filesystem_io.Filesystem.Write(path: wrapper, content: join(["#!/bin/sh\nk=; if [ -n \"$CURSOR_API_KEY\" ]; then k=set; fi\nprintf 'key=%s argv=%s\\n' \"$k\" \"$*\" >> ", log, "\n", hang, "exec ", cursor_wet_user_copy, " \"$@\"\n"], ""))
-  let _ = shell.Exec.RunArgv(program: "chmod", arguments: ["0700", wrapper])
+  let _ = extdeps.shell.exec.shell.Exec.RunArgv(program: "chmod", arguments: ["0700", wrapper])
   extdeps.exec.program.uncataloged_program(invocation: wrapper as std.types.NonEmptyStr)
 }
 
@@ -114,7 +114,7 @@ fn wet_unavailable_sandbox_stops_the_ordering_before_the_key_probe(presence: ext
 }
 
 fn wet_ambient_key_is_set() -> Bool {
-  shell.Exec.RunArgv(program: "sh", arguments: ["-c", "[ -n \"$CURSOR_API_KEY\" ]"]).exit_code == 0
+  extdeps.shell.exec.shell.Exec.RunArgv(program: "sh", arguments: ["-c", "[ -n \"$CURSOR_API_KEY\" ]"]).exit_code == 0
 }
 
 fn wet_stalled_key_probe_is_bounded() -> Bool {
