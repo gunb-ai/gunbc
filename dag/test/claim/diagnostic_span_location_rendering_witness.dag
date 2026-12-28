@@ -23,6 +23,8 @@ data observed_offset_shapes: std.types.List<String> = ["m.dag:90-90", "m.dag:64-
 
 data eof_after_comment_position: String = "m.dag:6:4:"
 
+data eof_parse_refusal_text: String = "expected RBrace, found Eof"
+
 data eof_after_comment_consumed_position: String = "m.dag:7:19:"
 
 data unavailable_scratch_root: String = "/p/a/t/h/that/cannot/exist/gunbc-diagnostic-span-location"
@@ -429,7 +431,7 @@ test fn an_end_of_input_refusal_after_a_comment_is_located_at_the_last_lexeme_in
       let text = join(lines, separator: "\n")
       let usable = discard_scratch(root: root)
       let refused_our_file = result.exit_code != 0 && contains(text, "m.dag")
-      let is_our_refusal = contains(text, "unterminated function body")
+      let is_our_refusal = contains(text, test.claim.diagnostic_span_location_rendering_witness.eof_parse_refusal_text)
       verdict(
         usable && (
           refused_our_file && is_our_refusal
@@ -457,7 +459,7 @@ test fn an_end_of_input_refusal_without_a_comment_is_located_in_line_col_too() -
       let text = join(lines, separator: "\n")
       let usable = discard_scratch(root: root)
       let refused_our_file = result.exit_code != 0 && contains(text, "m.dag")
-      let is_our_refusal = contains(text, "unterminated function body")
+      let is_our_refusal = contains(text, test.claim.diagnostic_span_location_rendering_witness.eof_parse_refusal_text)
       verdict(
         usable && (
           refused_our_file && is_our_refusal
