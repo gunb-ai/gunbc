@@ -13,6 +13,10 @@ type ServedIngressAnswer
   | AnswersInWireProtocol { protocol: String }
   | AnswersStatus { status: std.types.HttpStatus }
 
+type ServedIngressDelivery
+  = ReleaseBound
+  | OwnInstallRoute { route: std.decl_ref.DeclarationRef }
+
 type ServedIngressProbe {
   path: std.types.NonEmptyStr
   answer: ServedIngressAnswer
@@ -29,6 +33,7 @@ type ServedIngress {
   wall_limit: std.evaluation_budget.EvaluationLimit
   startup_bound: std.measure.Second
   probe: ServedIngressProbe
+  delivery: ServedIngressDelivery
 }
 
 fn served_ingress_role_word(role: ServedIngressRole) -> String {
@@ -68,6 +73,7 @@ fn dashboard_ingress_over(
     wall_limit: wall_limit,
     startup_bound: gunbc.live_deploy.service_ready.live_deploy_service_ready_poll_bound,
     probe: dashboard_instance_document_probe(spec: spec),
+    delivery: ReleaseBound,
   }
 }
 
@@ -112,6 +118,7 @@ fn fabric_storage_door_ingress(spec: gunbc.live_deploy.spec.DeploymentSpec, door
       path: gunbc.fabric.fabric_storage_address.fabric_storage_route_prefix as std.types.NonEmptyStr,
       answer: AnswersInWireProtocol { protocol: gunbc.fabric.fabric_storage_wire.fabric_storage_wire_protocol },
     },
+    delivery: ReleaseBound,
   }
 }
 
@@ -131,6 +138,7 @@ fn approval_broker_ingress(spec: gunbc.live_deploy.spec.DeploymentSpec, port: st
       path: gunbc.site.brand.site_favicon_path as std.types.NonEmptyStr,
       answer: AnswersStatus { status: 200 },
     },
+    delivery: OwnInstallRoute { route: std.decl_ref.decl_ref(module_path: "gunbc.live_deploy.apply", decl_name: "approval_broker_dark_install_wet") },
   }
 }
 
@@ -152,6 +160,17 @@ fn deployment_served_ingresses(spec: gunbc.live_deploy.spec.DeploymentSpec) -> s
       ),
     ),
   ))
+}
+
+fn served_ingress_release_bound(ingress: ServedIngress) -> Bool {
+  match ingress.delivery {
+    ReleaseBound => true
+    OwnInstallRoute { route: _ } => false
+  }
+}
+
+fn deployment_release_bound_units(spec: gunbc.live_deploy.spec.DeploymentSpec) -> std.types.List<ServedIngress> {
+  filter(deployment_served_ingresses(spec: spec), i => served_ingress_release_bound(ingress: i))
 }
 
 fn ingress_limit_ms(limit: std.evaluation_budget.EvaluationLimit) -> Int? {
