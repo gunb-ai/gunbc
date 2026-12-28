@@ -1,0 +1,102 @@
+module test.claim.fabric.fabric_delegation_witness
+
+
+type WattBudget = product.capacity.delegated_budget.DelegatedBudget<std.measure.Power, std.measure.One>
+type WattOutcome = product.capacity.delegated_budget.DelegationOutcome<std.measure.Power, std.measure.One>
+
+data long: std.nat.Nat = 1000
+
+fn circuit(law: std.resource_release_law.ReleaseLaw) -> WattBudget {
+  product.capacity.delegated_budget.budget_of(pool: product.capacity.pool.pool_of(
+    identity: "circuit", ceiling: std.measure.watt(count: 100), replenishment: product.capacity.pool.NoReplenishment, release_law: law))
+}
+
+fn after(outcome: WattOutcome, next: fn(WattBudget) -> WattOutcome) -> WattOutcome {
+  match outcome {
+    product.capacity.delegated_budget.BudgetAdvanced { budget: b } => next(b)
+    product.capacity.delegated_budget.BudgetRefused { refusal: r } => product.capacity.delegated_budget.BudgetRefused { refusal: r }
+  }
+}
+
+fn share(budget: WattBudget, name: std.types.NonEmptyStr, watts: std.nat.Nat, at: std.types.EpochSecs, term: std.nat.Nat) -> WattOutcome {
+  product.capacity.delegated_budget.delegate_share(budget: budget, share: name, amount: std.measure.watt(count: watts), at: at, term_seconds: term)
+}
+
+fn wanted(name: std.types.NonEmptyStr, reference: std.types.NonEmptyStr, watts: std.nat.Nat) -> product.capacity.delegated_budget.Draw<std.measure.Power, std.measure.One> {
+  product.capacity.delegated_budget.Draw { share: name, reference: reference, amount: std.measure.watt(count: watts) }
+}
+
+fn two_hosts(law: std.resource_release_law.ReleaseLaw, term: std.nat.Nat) -> WattOutcome {
+  after(outcome: share(budget: circuit(law: law), name: "host a", watts: 60, at: 0, term: term), next: b => share(budget: b, name: "host b", watts: 40, at: 0, term: term))
+}
+
+fn committed(outcome: WattOutcome, at: std.types.EpochSecs) -> Int {
+  match outcome {
+    product.capacity.delegated_budget.BudgetRefused { refusal: _ } => -1
+    product.capacity.delegated_budget.BudgetAdvanced { budget: b } => match product.capacity.delegated_budget.budget_reading_at(budget: b, at: at) {
+      product.capacity.pool.PoolRead { committed: c, ceiling: _, headroom: _, over_committed: _ } => std.measure.watt_count(w: c)
+      product.capacity.pool.PoolReadingRefused { at: _, anchor: _ } => -1
+    }
+  }
+}
+
+fn advanced(outcome: WattOutcome) -> Bool {
+  match outcome {
+    product.capacity.delegated_budget.BudgetAdvanced { budget: _ } => true
+    product.capacity.delegated_budget.BudgetRefused { refusal: _ } => false
+  }
+}
+
+test fn shares_never_add_up_to_more_than_the_parent() -> Bool {
+  let two = two_hosts(law: std.resource_release_law.QuiescenceRequired, term: long)
+  let third = after(outcome: two, next: b => share(budget: b, name: "host c", watts: 1, at: 1, term: long))
+  advanced(outcome: two) && match third {
+    product.capacity.delegated_budget.BudgetRefused { refusal: product.capacity.delegated_budget.ParentRefused { refusal: _ } } => true
+    _ => false
+  }
+}
+
+test fn a_share_bounds_its_own_draws_and_its_draws_are_not_charged_twice() -> Bool {
+  let two = two_hosts(law: std.resource_release_law.QuiescenceRequired, term: long)
+  let full = after(outcome: two, next: b => product.capacity.delegated_budget.draw(budget: b, wanted: wanted(name: "host a", reference: "job 1", watts: 60), at: 1, term_seconds: long))
+  let over = after(outcome: full, next: b => product.capacity.delegated_budget.draw(budget: b, wanted: wanted(name: "host a", reference: "job 2", watts: 1), at: 1, term_seconds: long))
+  committed(outcome: full, at: 2) == 100 && match over {
+    product.capacity.delegated_budget.BudgetRefused { refusal: product.capacity.delegated_budget.ShareRefused { share: s, refusal: _ } } => s == "host a"
+    _ => false
+  }
+}
+
+test fn draws_commit_together_or_not_at_all() -> Bool {
+  let two = two_hosts(law: std.resource_release_law.QuiescenceRequired, term: long)
+  let both = after(outcome: two, next: b => product.capacity.delegated_budget.draw_all(budget: b, wanted: [wanted(name: "host a", reference: "job", watts: 60), wanted(name: "host b", reference: "job", watts: 40)], at: 1, term_seconds: long))
+  let one_too_big = after(outcome: two, next: b => product.capacity.delegated_budget.draw_all(budget: b, wanted: [wanted(name: "host a", reference: "job", watts: 60), wanted(name: "host b", reference: "job", watts: 41)], at: 1, term_seconds: long))
+  advanced(outcome: both) && !advanced(outcome: one_too_big)
+}
+
+test fn an_expired_share_stays_charged_while_its_work_may_still_run() -> Bool {
+  let short = two_hosts(law: std.resource_release_law.FencedResource, term: 10)
+  let running = after(outcome: short, next: b => product.capacity.delegated_budget.draw(budget: b, wanted: wanted(name: "host a", reference: "job", watts: 5), at: 1, term_seconds: 100))
+  let taken = after(outcome: running, next: b => share(budget: b, name: "host c", watts: 41, at: 50, term: long))
+  let fits = after(outcome: running, next: b => share(budget: b, name: "host c", watts: 40, at: 50, term: long))
+  let ended = after(outcome: running, next: b => product.capacity.delegated_budget.release_draw(budget: b, share: "host a", reference: "job", reason: "finished", at: 50))
+  committed(outcome: running, at: 50) == 60 && !advanced(outcome: taken) && advanced(outcome: fits) && committed(outcome: ended, at: 51) == 0
+}
+
+test fn an_expired_share_takes_no_new_draws() -> Bool {
+  let short = two_hosts(law: std.resource_release_law.QuiescenceRequired, term: 10)
+  match after(outcome: short, next: b => product.capacity.delegated_budget.draw(budget: b, wanted: wanted(name: "host a", reference: "job", watts: 1), at: 10, term_seconds: long)) {
+    product.capacity.delegated_budget.BudgetRefused { refusal: product.capacity.delegated_budget.ShareEnded { share: s } } => s == "host a"
+    _ => false
+  }
+}
+
+test fn a_share_in_use_cannot_be_returned_and_a_returned_one_frees_the_parent() -> Bool {
+  let running = after(outcome: two_hosts(law: std.resource_release_law.QuiescenceRequired, term: long), next: b => product.capacity.delegated_budget.draw(budget: b, wanted: wanted(name: "host a", reference: "job", watts: 5), at: 1, term_seconds: long))
+  let early = after(outcome: running, next: b => product.capacity.delegated_budget.return_share(budget: b, share: "host a", reason: "done", at: 2))
+  let ended = after(outcome: running, next: b => product.capacity.delegated_budget.release_draw(budget: b, share: "host a", reference: "job", reason: "finished", at: 2))
+  let returned = after(outcome: ended, next: b => product.capacity.delegated_budget.return_share(budget: b, share: "host a", reason: "done", at: 3))
+  committed(outcome: returned, at: 4) == 40 && match early {
+    product.capacity.delegated_budget.BudgetRefused { refusal: product.capacity.delegated_budget.ShareStillInUse { share: s } } => s == "host a"
+    _ => false
+  }
+}
