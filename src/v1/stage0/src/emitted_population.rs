@@ -121,7 +121,6 @@
 // src/std_trait_derive_shape.rs
 // src/std_types.rs
 // src/std_unicode_scalar.rs
-// src/std_unicode_types.rs
 // src/std_workspace_artifact.rs
 // src/v1_compiler_annotation_bind.rs
 // src/v1_compiler_artifact.rs

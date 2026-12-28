@@ -294,7 +294,7 @@ fn workspace_commit_is_committed(c: WorkspaceInstrumentCommit) -> Bool {
 }
 
 type WorkspaceRestoredFile {
-  path: std.types.NonEmptyStr
+  path: std.checked_paths.CheckedRelativePath
   digest: std.content_hash.Sha256Digest
 }
 
@@ -306,8 +306,8 @@ type WorkspaceRestoreComparison
   | RestoreCarriesUncommittedChunk { path: std.types.NonEmptyStr }
 
 fn workspace_restore_compare(barrier: std.types.List<std.checkpointed_workspace.WorkspaceEntry>, restored: std.types.List<WorkspaceRestoredFile>, uncommitted: std.fabric_blob.FabricBlobAddress) -> WorkspaceRestoreComparison {
-  let by_path: std.types.Map<String, std.content_hash.Sha256Digest> = std.algebra.map_from_entries(entries: map(restored, f => std.algebra.MapIntroductionEntry { key: f.path as String, value: f.digest }))
-  let barrier_paths: std.types.Map<String, Bool> = std.algebra.map_from_entries(entries: map(barrier, e => std.algebra.MapIntroductionEntry { key: e.path as String, value: true }))
+  let by_path: std.types.Map<String, std.content_hash.Sha256Digest> = std.algebra.map_from_entries(entries: map(restored, f => std.algebra.MapIntroductionEntry { key: std.checked_paths.checked_relative_path_text(path: f.path) as String, value: f.digest }))
+  let barrier_paths: std.types.Map<String, Bool> = std.algebra.map_from_entries(entries: map(barrier, e => std.algebra.MapIntroductionEntry { key: std.checked_paths.checked_relative_path_text(path: e.path) as String, value: true }))
   match workspace_restore_first_uncommitted(restored: restored, uncommitted: uncommitted) {
     std.optional.Present { value: p } => RestoreCarriesUncommittedChunk { path: p }
     std.optional.Absent =>
@@ -326,7 +326,7 @@ fn workspace_restore_first_uncommitted(restored: std.types.List<WorkspaceRestore
   match restored {
     std.algebra.Empty => none
     std.algebra.Cons { head: f, tail: rest } =>
-      if std.content_hash.content_hash_eq_cryptographic(left: f.digest, right: uncommitted.key) { std.optional.Present { value: f.path } } else { workspace_restore_first_uncommitted(restored: rest, uncommitted: uncommitted) }
+      if std.content_hash.content_hash_eq_cryptographic(left: f.digest, right: uncommitted.key) { std.optional.Present { value: std.checked_paths.checked_relative_path_text(path: f.path) } } else { workspace_restore_first_uncommitted(restored: rest, uncommitted: uncommitted) }
   }
 }
 
@@ -334,10 +334,10 @@ fn workspace_restore_barrier_fault(barrier: std.types.List<std.checkpointed_work
   match barrier {
     std.algebra.Empty => none
     std.algebra.Cons { head: e, tail: rest } =>
-      match map_get(by_path, e.path as String) {
-        std.optional.Absent => std.optional.Present { value: RestoreMissingFile { path: e.path } }
+      match map_get(by_path, std.checked_paths.checked_relative_path_text(path: e.path) as String) {
+        std.optional.Absent => std.optional.Present { value: RestoreMissingFile { path: std.checked_paths.checked_relative_path_text(path: e.path) } }
         std.optional.Present { value: d } =>
-          if std.content_hash.content_hash_eq_cryptographic(left: d, right: e.chunk.key) { workspace_restore_barrier_fault(barrier: rest, by_path: by_path) } else { std.optional.Present { value: RestoreBytesDiffer { path: e.path } } }
+          if std.content_hash.content_hash_eq_cryptographic(left: d, right: e.chunk.key) { workspace_restore_barrier_fault(barrier: rest, by_path: by_path) } else { std.optional.Present { value: RestoreBytesDiffer { path: std.checked_paths.checked_relative_path_text(path: e.path) } } }
       }
   }
 }
@@ -346,8 +346,8 @@ fn workspace_restore_extra(restored: std.types.List<WorkspaceRestoredFile>, barr
   match restored {
     std.algebra.Empty => none
     std.algebra.Cons { head: f, tail: rest } =>
-      match map_get(barrier_paths, f.path as String) {
-        std.optional.Absent => std.optional.Present { value: f.path }
+      match map_get(barrier_paths, std.checked_paths.checked_relative_path_text(path: f.path) as String) {
+        std.optional.Absent => std.optional.Present { value: std.checked_paths.checked_relative_path_text(path: f.path) }
         std.optional.Present { value: _ } => workspace_restore_extra(restored: rest, barrier_paths: barrier_paths)
       }
   }
@@ -567,11 +567,20 @@ fn workspace_chunk_of_line(root: std.types.NonEmptyStr, line: String, token_sour
 }
 
 fn workspace_chunk_of_file(root: std.types.NonEmptyStr, relative: String, token_source: gunbc.auth.access_token_source.AccessTokenSource) -> WorkspaceChunkOutcome {
+  match std.checked_paths.admit_checked_relative_path(text: relative) {
+    std.checked_paths.CheckedPathRefused { text: _, cause: c } =>
+      ChunkRefused { detail: c, custody: workspace_custody_clean }
+    std.checked_paths.CheckedPathAdmitted { path: checked } => workspace_chunk_of_checked_file(root: root, checked: checked, token_source: token_source)
+  }
+}
+
+fn workspace_chunk_of_checked_file(root: std.types.NonEmptyStr, checked: std.checked_paths.CheckedRelativePath, token_source: gunbc.auth.access_token_source.AccessTokenSource) -> WorkspaceChunkOutcome {
+  let relative = std.checked_paths.checked_relative_path_text(path: checked) as String
   match std.fabric_blob.read_staged_fabric_blob(path: join([root as String, "/", relative], "") as std.types.NonEmptyStr) {
     std.fabric_blob.FabricBlobReadRefused { fault: f } => ChunkRefused { detail: join([relative, ": ", std.fabric_blob.fabric_blob_fault_text(fault: f)], ""), custody: workspace_custody_clean }
     std.fabric_blob.FabricBlobRead { reading: r } => {
       let address = std.fabric_blob.FabricBlobAddress { key: std.fabric_blob.fabric_blob_reading_digest(reading: r) }
-      let entry = std.checkpointed_workspace.WorkspaceEntry { path: relative as std.types.NonEmptyStr, chunk: address, size: std.fabric_blob.fabric_blob_reading_size(reading: r) }
+      let entry = std.checkpointed_workspace.WorkspaceEntry { path: checked, chunk: address, size: std.fabric_blob.fabric_blob_reading_size(reading: r) }
       let put = gunbc.fabric.fabric_blob_r2.put_workspace_chunk(address: address, reading: r, token_source: token_source)
       let custody = workspace_custody_of_credential(c: put.credential)
       match put.verdict {
@@ -1098,17 +1107,17 @@ type WorkspaceEntryRestore {
 fn workspace_restore_entry(dir: std.types.NonEmptyStr, entry: std.checkpointed_workspace.WorkspaceEntry, token_source: gunbc.auth.access_token_source.AccessTokenSource) -> WorkspaceEntryRestore {
   let fetched = gunbc.fabric.fabric_blob_r2.get_workspace_chunk(address: entry.chunk, token_source: token_source)
   match fetched.verdict {
-    std.fabric_blob.FabricBlobAbsent { address: _ } => WorkspaceEntryRestore { failures: [join([entry.path as String, ": the chunk is absent"], "")], custody: workspace_custody_of_r2_staging(s: gunbc.fabric.fabric_blob_r2.release_fabric_blob_staging(staging: fetched.staging)) }
-    std.fabric_blob.FabricBlobGetUnavailable { address: _, fault: f } => WorkspaceEntryRestore { failures: [join([entry.path as String, ": ", std.fabric_blob.fabric_blob_fault_text(fault: f)], "")], custody: workspace_custody_of_r2_staging(s: gunbc.fabric.fabric_blob_r2.release_fabric_blob_staging(staging: fetched.staging)) }
+    std.fabric_blob.FabricBlobAbsent { address: _ } => WorkspaceEntryRestore { failures: [join([std.checked_paths.checked_relative_path_text(path: entry.path) as String, ": the chunk is absent"], "")], custody: workspace_custody_of_r2_staging(s: gunbc.fabric.fabric_blob_r2.release_fabric_blob_staging(staging: fetched.staging)) }
+    std.fabric_blob.FabricBlobGetUnavailable { address: _, fault: f } => WorkspaceEntryRestore { failures: [join([std.checked_paths.checked_relative_path_text(path: entry.path) as String, ": ", std.fabric_blob.fabric_blob_fault_text(fault: f)], "")], custody: workspace_custody_of_r2_staging(s: gunbc.fabric.fabric_blob_r2.release_fabric_blob_staging(staging: fetched.staging)) }
     std.fabric_blob.FabricBlobFetched { address: _, reading: r } =>
       if !std.content_hash.content_hash_eq_cryptographic(left: std.fabric_blob.fabric_blob_reading_digest(reading: r), right: entry.chunk.key) {
-        WorkspaceEntryRestore { failures: [join([entry.path as String, ": the fetched bytes do not hash to the chunk's address"], "")], custody: workspace_custody_of_r2_staging(s: gunbc.fabric.fabric_blob_r2.release_fabric_blob_staging(staging: fetched.staging)) }
+        WorkspaceEntryRestore { failures: [join([std.checked_paths.checked_relative_path_text(path: entry.path) as String, ": the fetched bytes do not hash to the chunk's address"], "")], custody: workspace_custody_of_r2_staging(s: gunbc.fabric.fabric_blob_r2.release_fabric_blob_staging(staging: fetched.staging)) }
       } else {
-        let target = join([dir as String, "/", entry.path as String], "")
+        let target = join([dir as String, "/", std.checked_paths.checked_relative_path_text(path: entry.path) as String], "")
         let made = extdeps.shell.shell.Mkdir.Parents(path: workspace_dirname(path: target) as std.types.FilePath)
         let copied = extdeps.shell.shell.Copy.File(source: std.fabric_blob.fabric_blob_reading_path(reading: r) as std.types.FilePath, destination: target as std.types.FilePath)
         let custody = workspace_custody_of_r2_staging(s: gunbc.fabric.fabric_blob_r2.release_fabric_blob_staging(staging: fetched.staging))
-        WorkspaceEntryRestore { failures: if made.success && copied.success { [] } else { [join([entry.path as String, ": the chunk could not be written to its path"], "")] }, custody: custody }
+        WorkspaceEntryRestore { failures: if made.success && copied.success { [] } else { [join([std.checked_paths.checked_relative_path_text(path: entry.path) as String, ": the chunk could not be written to its path"], "")] }, custody: custody }
       }
   }
 }
@@ -1133,9 +1142,13 @@ fn workspace_restored_file(dir: std.types.NonEmptyStr, line: String) -> Workspac
       if kind != "f" || relative == "" {
         none
       } else {
-        match std.fabric_blob.read_staged_fabric_blob(path: join([dir as String, "/", relative], "") as std.types.NonEmptyStr) {
-          std.fabric_blob.FabricBlobReadRefused { fault: _ } => none
-          std.fabric_blob.FabricBlobRead { reading: r } => std.optional.Present { value: WorkspaceRestoredFile { path: relative as std.types.NonEmptyStr, digest: std.fabric_blob.fabric_blob_reading_digest(reading: r) } }
+        match std.checked_paths.admit_checked_relative_path(text: relative) {
+          std.checked_paths.CheckedPathRefused { text: _, cause: _ } => none
+          std.checked_paths.CheckedPathAdmitted { path: checked } =>
+            match std.fabric_blob.read_staged_fabric_blob(path: join([dir as String, "/", std.checked_paths.checked_relative_path_text(path: checked) as String], "") as std.types.NonEmptyStr) {
+              std.fabric_blob.FabricBlobReadRefused { fault: _ } => none
+              std.fabric_blob.FabricBlobRead { reading: r } => std.optional.Present { value: WorkspaceRestoredFile { path: checked, digest: std.fabric_blob.fabric_blob_reading_digest(reading: r) } }
+            }
         }
       }
     std.algebra.Cons { head: _, tail: _ } => none
