@@ -49,11 +49,11 @@ fn canned_response(path: String, fixture: String, fresh: Bool) -> String {
 fn canned_receipt_lines(fixture: String, fresh: Bool) -> std.types.List<String> {
   if fresh {
     let miss = "[resolved-program] miss key="
-    if fixture == "red-no-commit-line" { [miss] } else { [miss, "[resolved-program] committed entry key="] }
+    if fixture == "red-no-commit-line" { [miss] } else { [miss, "[resolved-program] committed entry key=control bytes=1"] }
   } else if fixture == "red-no-reuse-line" {
     []
   } else {
-    let reuse = ["[resolved-program] reuse key=", "[resolved-program] resolve 0 modules, typing 0 functions"]
+    let reuse = ["[resolved-program] reuse key=control compiler=test", "[resolved-program] resolve 0 modules, typing 0 functions"]
     if fixture == "red-reuse-receipt-reports-resolving" {
       concat(reuse, [
         "[pre-entry] phase=resolve_entry_graph_inclusive ms=612004 files=1781",
@@ -113,6 +113,7 @@ fn seam_observation(
   paths: std.types.List<String>,
   statuses: std.types.List<Int>,
   restart: String,
+  reused: String,
 ) -> gunbc.cli_wire.CliWireResponse {
   let plan = gunbc.instruments.interpreted_serve_parity_probe.ParityPlan {
     argv: ["run"], requests: paths, announce_prefix: "listening:", announce_suffix: " handler=test",
@@ -124,14 +125,14 @@ fn seam_observation(
       answers: answers, receipt: "listening:7 handler=test\n[resolved-program] committed entry key=one",
     },
     stored: gunbc.instruments.interpreted_serve_parity_probe.ParityBoot {
-      answers: answers, receipt: concat(restart, "\n[resolved-program] reuse key=one\nresolve 0 modules, typing 0 functions"),
+      answers: answers, receipt: concat(restart, "\n[resolved-program] reuse key=", reused, "\nresolve 0 modules, typing 0 functions"),
     },
     origin: gunbc.instruments.interpreted_serve_parity_probe.StagedDoor { door: "door", store: "store" },
   )
 }
 
 test fn a_live_report_names_each_status_pair_in_request_order() -> Bool {
-  match seam_observation(paths: ["/first", "/second"], statuses: [200, 410], restart: "listening:9 handler=test") {
+  match seam_observation(paths: ["/first", "/second"], statuses: [200, 410], restart: "listening:9 handler=test", reused: "one") {
     gunbc.cli_wire.CliWirePrintable { bytes, exit } =>
       std.process.exit_ok(e: exit)
       && std.algebra.string_contains(s: bytes, pattern: concat(
@@ -140,6 +141,8 @@ test fn a_live_report_names_each_status_pair_in_request_order() -> Bool {
       ))
       && std.algebra.string_contains(s: bytes, pattern: "receipt of the fresh start")
       && std.algebra.string_contains(s: bytes, pattern: "receipt of the stored product")
+      && std.algebra.string_contains(s: bytes, pattern: "[resolved-program] committed entry key=one")
+      && std.algebra.string_contains(s: bytes, pattern: "[resolved-program] reuse key=one")
     gunbc.cli_wire.CliWireUnprintable { cause: _ } => false
   }
 }
@@ -156,17 +159,41 @@ fn refused_with(answer: gunbc.cli_wire.CliWireResponse, code: Int, detail: Strin
 
 test fn a_zip_cannot_turn_an_empty_or_short_exchange_into_parity() -> Bool {
   let restart = "listening:9 handler=test"
-  refused_with(answer: seam_observation(paths: [], statuses: [], restart: restart), code: 1, detail: "nonempty exchange")
-    && refused_with(answer: seam_observation(paths: ["/a", "/b"], statuses: [200], restart: restart), code: 1, detail: "1/1 of 2 requests")
-    && refused_with(answer: seam_observation(paths: ["/a"], statuses: [200, 200], restart: restart), code: 1, detail: "2/2 of 1 requests")
+  refused_with(answer: seam_observation(paths: [], statuses: [], restart: restart, reused: "one"), code: 1, detail: "nonempty exchange")
+    && refused_with(answer: seam_observation(paths: ["/a", "/b"], statuses: [200], restart: restart, reused: "one"), code: 1, detail: "1/1 of 2 requests")
+    && refused_with(answer: seam_observation(paths: ["/a"], statuses: [200, 200], restart: restart, reused: "one"), code: 1, detail: "2/2 of 1 requests")
 }
 
 test fn the_announcement_is_one_line_and_reuse_excludes_typing() -> Bool {
   refused_with(
-    answer: seam_observation(paths: ["/a"], statuses: [200], restart: "listening:9\nother handler=test"),
+    answer: seam_observation(paths: ["/a"], statuses: [200], restart: "listening:9\nother handler=test", reused: "one"),
     code: 2, detail: "restart never announced",
   ) && refused_with(
-    answer: seam_observation(paths: ["/a"], statuses: [200], restart: "listening:9 handler=test\n[pre-entry] phase=closure_typecheck"),
+    answer: seam_observation(paths: ["/a"], statuses: [200], restart: "listening:9 handler=test\n[pre-entry] phase=closure_typecheck", reused: "one"),
     code: 1, detail: "receipt carries [pre-entry] phase=closure_typecheck",
+  )
+}
+
+test fn matching_answers_cannot_hide_an_unrelated_or_ambiguous_restart() -> Bool {
+  let restart = "listening:9 handler=test"
+  refused_with(
+    answer: seam_observation(paths: ["/a"], statuses: [200], restart: restart, reused: "two"),
+    code: 1, detail: "reused key two but the fresh start committed one",
+  ) && refused_with(
+    answer: seam_observation(paths: ["/a"], statuses: [200], restart: restart, reused: ""),
+    code: 1, detail: "restart's receipt lacks",
+  ) && refused_with(
+    answer: seam_observation(paths: ["/a"], statuses: [200], restart: restart, reused: "one\n[resolved-program] reuse key=two"),
+    code: 1, detail: "restart's receipt lacks",
+  )
+}
+
+test fn an_invalid_port_and_two_equal_server_errors_are_not_parity() -> Bool {
+  refused_with(
+    answer: seam_observation(paths: ["/a"], statuses: [200], restart: "listening:0 handler=test", reused: "one"),
+    code: 2, detail: "restart never announced",
+  ) && refused_with(
+    answer: seam_observation(paths: ["/a"], statuses: [500], restart: "listening:9 handler=test", reused: "one"),
+    code: 1, detail: "fresh start refused a route",
   )
 }

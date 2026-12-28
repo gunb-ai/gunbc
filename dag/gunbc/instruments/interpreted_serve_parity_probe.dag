@@ -64,9 +64,10 @@ fn interpreted_serve_parity_read(
   }
   let verdict = interpreted_serve_parity_judge(plan: plan, fresh: fresh, stored: stored, arms: arms)
   let attribution = match origin {
-    StagedDoor { door, store } => [
-      receipt_attribution(arm: "the fresh start", door: door, store: store),
-      receipt_attribution(arm: "the stored product", door: door, store: store),
+    StagedDoor { door: _, store: _ } => [
+      arms,
+      receipt_attribution(arm: "the fresh start", receipt: fresh.receipt),
+      receipt_attribution(arm: "the stored product", receipt: stored.receipt),
     ]
     CannedExchange => [arms]
   }
@@ -74,38 +75,59 @@ fn interpreted_serve_parity_read(
     concat(" -- compared; fresh start answered ", to_string(value: a.status), ", stored product answered ", to_string(value: b.status))
   })
   let rows = std.algebra.zip_map(a: plan.requests, b: cases, f: fn(path, result) { concat("case ", path, result) })
-  let report = "the reader walked the requests it selected and accepted no exception: this entry serves no freshness law and normalises no member, so a pair of arms agrees only when it agrees byte for byte."
   let coverage = match origin {
     CannedExchange => []
-    StagedDoor { door: _, store: _ } => concat(
-      plan.requests |> map(path => concat("GET ", path, " -- compared (the seam probe's echoing route, named by test.fixture.serve_seam_probe)")),
-      ["Compared the seam door's two probe routes. The seam arm exercises the instrument's own transport and judgment over the smallest served program."],
-    )
+    StagedDoor { door: _, store: _ } =>
+      if std.process.exit_ok(e: verdict) {
+        plan.requests |> map(path => concat("GET ", path, " -- compared (test.fixture.serve_seam_probe)"))
+      } else { [] as std.types.List<String> }
   }
   gunbc.cli_wire.CliWirePrintable {
     exit: verdict,
-    bytes: concat("accepted by the reader: ", report, "\n  ", join(concat(rows, concat(attribution, coverage)), "\n  ")),
+    bytes: concat(
+      "the reader accepted no exception to exact status and body byte equality",
+      "\n  ", join(concat(rows, concat(attribution, coverage)), "\n  "),
+    ),
   }
 }
 
-fn receipt_attribution(arm: String, door: String, store: String) -> String {
-  concat(
-    "receipt of ", arm, ": the stderr of the door ", door, " started with the resolved-program store ", store,
-    " beside it; the [pre-entry] and [resolved-program] rows below are that door's own and no other arm's",
-  )
+fn receipt_attribution(arm: String, receipt: String) -> String {
+  let evidence = split(s: receipt, delimiter: "\n") |> filter(line => starts_with(s: line, prefix: "[resolved-program] "))
+  concat("receipt of ", arm, " from the door's stderr", "\n    ", join(evidence, "\n    "))
+}
+
+fn receipt_key(receipt: String, marker: String) -> String? {
+  let rows = split(s: receipt, delimiter: "\n") |> filter(line => starts_with(s: line, prefix: marker))
+  match rows {
+    std.algebra.Cons { head: row, tail: std.algebra.Empty } =>
+      let rest = substring(s: row, start: string_length(s: marker), end: string_length(s: row))
+      match split(s: rest, delimiter: " ") |> first {
+        std.optional.Present { value: key } => if key == "" { none } else { std.optional.Present { value: key } }
+        std.optional.Absent => none
+      }
+    _ => none
+  }
 }
 
 fn interpreted_serve_parity_judge(
   plan: ParityPlan, fresh: ParityBoot, stored: ParityBoot, arms: String,
 ) -> std.process.ProcessExit {
   let committed = "[resolved-program] committed entry key="
-  if !std.algebra.string_contains(s: fresh.receipt, pattern: committed) {
-    return std.process.exit_failure(reason: concat("interpreted-serve-parity: DID-NOT-HOLD the fresh start's receipt lacks ", committed))
+  let reused = "[resolved-program] reuse key="
+  match receipt_key(receipt: fresh.receipt, marker: committed) {
+    std.optional.Absent => return std.process.exit_failure(reason: concat("interpreted-serve-parity: DID-NOT-HOLD the fresh start's receipt lacks ", committed, " with one unambiguous key"))
+    std.optional.Present { value: written } => match receipt_key(receipt: stored.receipt, marker: reused) {
+      std.optional.Absent => return std.process.exit_failure(reason: concat("interpreted-serve-parity: DID-NOT-HOLD the restart's receipt lacks ", reused, " with one unambiguous key"))
+      std.optional.Present { value: loaded } => if written != loaded {
+        return std.process.exit_failure(reason: concat(
+          "interpreted-serve-parity: DID-NOT-HOLD the restart reused key ", loaded, " but the fresh start committed ", written,
+        ))
+      }
+    }
   }
-  let required = ["[resolved-program] reuse key=", "resolve 0 modules, typing 0 functions"]
-  match required |> filter(line => !std.algebra.string_contains(s: stored.receipt, pattern: line)) |> first {
-    std.optional.Present { value: line } => return std.process.exit_failure(reason: concat("interpreted-serve-parity: DID-NOT-HOLD the restart's receipt lacks ", line))
-    std.optional.Absent => {}
+  let idle = "resolve 0 modules, typing 0 functions"
+  if !std.algebra.string_contains(s: stored.receipt, pattern: idle) {
+    return std.process.exit_failure(reason: concat("interpreted-serve-parity: DID-NOT-HOLD the restart's receipt lacks ", idle))
   }
   let forbidden = ["[pre-entry] phase=resolve_entry_graph_inclusive", "[pre-entry] phase=closure_typecheck"]
   match forbidden |> filter(row => std.algebra.string_contains(s: stored.receipt, pattern: row)) |> first {
@@ -139,9 +161,20 @@ fn interpreted_serve_parity_judge(
 }
 
 fn boot_announced(plan: ParityPlan, receipt: String) -> Bool {
-  split(s: receipt, delimiter: "\n") |> any(line =>
-    starts_with(s: line, prefix: plan.announce_prefix) && ends_with(s: line, suffix: plan.announce_suffix)
-  )
+  split(s: receipt, delimiter: "\n") |> any(line => {
+    if !starts_with(s: line, prefix: plan.announce_prefix) || !ends_with(s: line, suffix: plan.announce_suffix) {
+      false
+    } else {
+      let digits = substring(s: line, start: string_length(s: plan.announce_prefix), end: string_length(s: line) - string_length(s: plan.announce_suffix))
+      match parse_int(s: digits) {
+        std.optional.Absent => false
+        std.optional.Present { value: port } => match std.types.checked_port(n: port) {
+          std.optional.Absent => false
+          std.optional.Present { value: _ } => to_string(value: port) == digits
+        }
+      }
+    }
+  })
 }
 
 fn first_server_error(requests: std.types.List<String>, answers: std.types.List<ParityAnswer>) -> String? {
