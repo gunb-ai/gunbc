@@ -1,0 +1,188 @@
+module gunbc.bmc.supermicro_lan_mode_apply
+
+
+data lan_mode_attempt_raw: String = "supermicro-lan-mode"
+data lan_mode_restore_unit: std.types.NonEmptyStr = "gunbc-bmc-lan-mode-restore"
+data lan_mode_restore_timer: std.types.NonEmptyStr = "gunbc-bmc-lan-mode-restore.timer"
+data lan_mode_restore_service: std.types.NonEmptyStr = "gunbc-bmc-lan-mode-restore.service"
+data lan_mode_restore_delay: std.measure.Second = std.measure.second(count: 300)
+
+data lan_mode_polls: std.types.List<Int> = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
+data lan_mode_poll_wait: std.measure.Second = std.measure.second(count: 3)
+data lan_mode_sustained_polls: Int = 5
+
+type LanModeLegs {
+  subject: gunbc.runner.runner_host_file_converge.FleetHostFileSubject
+  observer: gunbc.runner.runner_host_file_converge.FleetHostFileSubject
+  context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext
+}
+
+fn host_leg(on: gunbc.runner.runner_host_file_converge.FleetHostFileSubject, context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext, command: std.types.List<String>) -> gunbc.bmc.supermicro_lan_mode_control.LegReply
+{
+  match gunbc.runner.runner_host_file_converge.run_fleet_host_leg(subject: on, context: context, leg: (gunbc.runner.runner_host_file_converge.LegElevated { command: command })) {
+    gunbc.typed_argv_exec.TypedArgvExecOverran { deadline: _ } => gunbc.bmc.supermicro_lan_mode_control.LegUnanswered { cause: "the machine did not answer in time" }
+    gunbc.typed_argv_exec.TypedArgvExecRefused { reason: r } => gunbc.bmc.supermicro_lan_mode_control.LegUnanswered { cause: r as std.types.NonEmptyStr }
+    gunbc.typed_argv_exec.TypedArgvExecConverged { result: r } => gunbc.bmc.supermicro_lan_mode_control.LegExited { code: r.exit_code, stdout: r.stdout, stderr: r.stderr }
+  }
+}
+
+fn host_leg_ok(on: gunbc.runner.runner_host_file_converge.FleetHostFileSubject, context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext, command: std.types.List<String>) -> Bool
+{
+  gunbc.bmc.supermicro_lan_mode_control.leg_succeeded(leg: host_leg(on: on, context: context, command: command))
+}
+
+fn host_leg_stdout(on: gunbc.runner.runner_host_file_converge.FleetHostFileSubject, context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext, command: std.types.List<String>) -> String?
+{
+  match host_leg(on: on, context: context, command: command) {
+    gunbc.bmc.supermicro_lan_mode_control.LegUnanswered { cause: _ } => none
+    gunbc.bmc.supermicro_lan_mode_control.LegExited { code: c, stdout: out, stderr: _ } => if c == 0 { Present { value: out } } else { none }
+  }
+}
+
+fn observe_lan_mode(subject: gunbc.runner.runner_host_file_converge.FleetHostFileSubject, context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext) -> gunbc.bmc.supermicro_lan_mode_control.LanModeReading
+{
+  match host_leg_stdout(on: subject, context: context, command: ["ipmitool", "mc", "info"]) {
+    Absent => gunbc.bmc.supermicro_lan_mode_control.LanModeUnread { cause: "ipmitool mc info did not answer on the host" }
+    Present { value: info } => match gunbc.bmc.supermicro_lan_mode_control.lan_command_of(mc_info: info) {
+      Absent => gunbc.bmc.supermicro_lan_mode_control.lan_mode_reading(mc_info: info, mode_reply: "", lan_print: "")
+      Present { value: command } => match extdeps.bmc.supermicro_lan_mode.supermicro_lan_mode_get_argv(form: command.form) {
+        Absent => gunbc.bmc.supermicro_lan_mode_control.LanModeUnread { cause: "this command form has no modeled read" }
+        Present { value: argv } => match host_leg_stdout(on: subject, context: context, command: argv) {
+          Absent => gunbc.bmc.supermicro_lan_mode_control.LanModeUnread { cause: "the LAN mode read did not answer on the host" }
+          Present { value: reply } => match host_leg_stdout(on: subject, context: context, command: ["ipmitool", "lan", "print", "1"]) {
+            Absent => gunbc.bmc.supermicro_lan_mode_control.LanModeUnread { cause: "ipmitool lan print did not answer on the host" }
+            Present { value: lan } => gunbc.bmc.supermicro_lan_mode_control.lan_mode_reading(mc_info: info, mode_reply: reply, lan_print: lan)
+          }
+        }
+      }
+    }
+  }
+}
+
+fn probe_controller(legs: LanModeLegs, reading: gunbc.bmc.supermicro_lan_mode_control.LanModeReading) -> gunbc.bmc.supermicro_lan_mode_control.ControllerReach
+{
+  gunbc.bmc.supermicro_lan_mode_control.controller_reach(reading: reading, observe: fn(argv) { host_leg(on: legs.observer, context: legs.context, command: argv) })
+}
+
+fn observe_lan_mode_restore(subject: gunbc.runner.runner_host_file_converge.FleetHostFileSubject, context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext) -> gunbc.bmc.supermicro_lan_mode_control.RestoreStanding
+{
+  gunbc.bmc.supermicro_lan_mode_control.restore_standing(units: host_leg(on: subject, context: context, command: extdeps.systemd.systemctl.systemctl_show_properties_argv(units: [lan_mode_restore_timer, lan_mode_restore_service], properties: [extdeps.systemd.ActiveState])))
+}
+
+fn cancel_lan_mode_restore(legs: LanModeLegs) -> Bool
+{
+  let _s = host_leg(on: legs.subject, context: legs.context, command: extdeps.systemd.systemctl.systemctl_stop_argv(unit: lan_mode_restore_timer))
+  gunbc.bmc.supermicro_lan_mode_control.restore_refusal(standing: observe_lan_mode_restore(subject: legs.subject, context: legs.context)) == none
+}
+
+fn lan_mode_settles(legs: LanModeLegs, mode: extdeps.bmc.supermicro_lan_mode.SupermicroLanMode) -> Bool
+{
+  let run = fold(lan_mode_polls, init: 0, f: (held, _n) =>
+    if held >= lan_mode_sustained_polls { held } else {
+      let _w = host_leg(on: legs.observer, context: legs.context, command: ["sleep", to_string(std.measure.second_count(s: lan_mode_poll_wait))])
+      let after = observe_lan_mode(subject: legs.subject, context: legs.context)
+      if gunbc.bmc.supermicro_lan_mode_control.lan_mode_holds(desired: mode, after: after, reach: probe_controller(legs: legs, reading: after)) { held + 1 } else { 0 }
+    }
+  )
+  run >= lan_mode_sustained_polls
+}
+
+fn arm_lan_mode_restore(legs: LanModeLegs, restore: std.types.List<String>) -> Bool
+{
+  match extdeps.systemd.systemd_run.systemd_run_delayed_unit_command(unit: lan_mode_restore_unit, delay: lan_mode_restore_delay, command_argv: restore) {
+    extdeps.systemd.systemd_run.SystemdRunCommandRefused { cause: _ } => false
+    extdeps.systemd.systemd_run.SystemdRunCommandReady { command: c } =>
+      host_leg_ok(on: legs.subject, context: legs.context, command: extdeps.exec.command.argv_words(command: c))
+        && host_leg_ok(on: legs.subject, context: legs.context, command: extdeps.systemd.systemctl.systemctl_is_active_argv(unit: lan_mode_restore_timer))
+  }
+}
+
+fn switch_lan_mode(legs: LanModeLegs, desired: extdeps.bmc.supermicro_lan_mode.SupermicroLanMode, policy: gunbc.bmc.supermicro_lan_mode_control.LanSwitchPolicy) -> gunbc.bmc.supermicro_lan_mode_control.LanModeOutcome
+{
+  let restore = observe_lan_mode_restore(subject: legs.subject, context: legs.context)
+  let before = observe_lan_mode(subject: legs.subject, context: legs.context)
+  let reach = probe_controller(legs: legs, reading: before)
+  gunbc.bmc.supermicro_lan_mode_control.switch_lan_mode_over(
+    desired: desired,
+    decision: gunbc.bmc.supermicro_lan_mode_control.lan_mode_decision(desired: desired, reading: before, reach: reach, restore: restore, policy: policy),
+    ports: gunbc.bmc.supermicro_lan_mode_control.LanModePorts {
+      arm: fn(argv) { arm_lan_mode_restore(legs: legs, restore: argv) },
+      write: fn(argv) { host_leg_ok(on: legs.subject, context: legs.context, command: argv) },
+      settles: fn(_stage, mode) { lan_mode_settles(legs: legs, mode: mode) },
+      cancel: fn() { cancel_lan_mode_restore(legs: legs) },
+      restore: fn() { observe_lan_mode_restore(subject: legs.subject, context: legs.context) },
+    },
+  )
+}
+
+type LanModeHost
+  = LanModeHostReady { subject: gunbc.runner.runner_host_file_converge.FleetHostFileSubject }
+  | LanModeHostRefused { reason: String }
+
+fn lan_mode_host(raw: String) -> LanModeHost {
+  match gunbc.hostname_allocation.operator_host_named(label: raw as std.types.NonEmptyStr) {
+    Absent => LanModeHostRefused { reason: concat("no one machine is named ", raw) }
+    Present { value: h } => match gunbc.runner.runner_host_file_converge.administrator_ssh_target(host: h) {
+      gunbc.fleet.fleet_known_hosts_anchor.SshTargetRefused { endpoint: e, refusal: why } => LanModeHostRefused { reason: gunbc.fleet.fleet_known_hosts_anchor.ssh_target_refusal_text(endpoint: e, refusal: why) }
+      gunbc.fleet.fleet_known_hosts_anchor.SshTargetResolved { target: t } => LanModeHostReady { subject: gunbc.runner.runner_host_file_converge.FleetHostFileSubject { host: h, target: t } }
+    }
+  }
+}
+
+fn lan_mode_exit(text: String, settled: Bool) -> std.process.ProcessExit
+{
+  let w = extdeps.filesystem.filesystem_io.Filesystem.Write(path: "target/supermicro-lan-mode-receipt.txt", content: concat(text, "\n"))
+  if !w.success { std.process.exit_failure(reason: join(["receipt write failed: ", w.error, "; ", text], "")) }
+  else if settled { std.process.ExitSuccess }
+  else { std.process.exit_failure(reason: text) }
+}
+
+fn supermicro_lan_mode_observe_wet(host: String) -> std.process.ProcessExit
+{
+  match lan_mode_host(raw: host) {
+    LanModeHostRefused { reason: r } => std.process.exit_failure(reason: r)
+    LanModeHostReady { subject: subject } => match gunbc.fleet.fleet_ssh_locus.prepare_fleet_ssh_agent_context(attempt_raw: lan_mode_attempt_raw) {
+      gunbc.fleet.fleet_ssh_locus.FleetSshContextRefused { cause: c } => std.process.exit_failure(reason: c)
+      gunbc.fleet.fleet_ssh_locus.FleetSshContextReady { context: context, receipt: _ } => {
+        let reading = observe_lan_mode(subject: subject, context: context)
+        let restore = observe_lan_mode_restore(subject: subject, context: context)
+        lan_mode_exit(text: join([host, ": ", gunbc.bmc.supermicro_lan_mode_control.lan_mode_reading_text(reading: reading, restore: restore)], ""), settled: gunbc.bmc.supermicro_lan_mode_control.lan_mode_was_read(reading: reading))
+      }
+    }
+  }
+}
+
+fn supermicro_lan_mode_wet(host: String, observer: String, mode: String, policy: gunbc.bmc.supermicro_lan_mode_control.LanSwitchPolicy) -> std.process.ProcessExit
+{
+  match extdeps.bmc.supermicro_lan_mode.supermicro_lan_mode_named(name: mode) {
+    Absent => std.process.exit_failure(reason: concat("not a LAN mode (dedicated, onboard or failover): ", mode))
+    Present { value: desired } => match lan_mode_host(raw: host) {
+      LanModeHostRefused { reason: r } => std.process.exit_failure(reason: r)
+      LanModeHostReady { subject: subject } => match lan_mode_host(raw: observer) {
+        LanModeHostRefused { reason: r } => std.process.exit_failure(reason: r)
+        LanModeHostReady { subject: watcher } =>
+          if product.host_identity.host_identity_eq(a: subject.host, b: watcher.host) { std.process.exit_failure(reason: "the observer must be another machine: a host cannot reach its own controller through a shared port") }
+          else {
+            match gunbc.fleet.fleet_ssh_locus.prepare_fleet_ssh_agent_context(attempt_raw: lan_mode_attempt_raw) {
+              gunbc.fleet.fleet_ssh_locus.FleetSshContextRefused { cause: c } => std.process.exit_failure(reason: c)
+              gunbc.fleet.fleet_ssh_locus.FleetSshContextReady { context: context, receipt: _ } => {
+                let outcome = switch_lan_mode(legs: LanModeLegs { subject: subject, observer: watcher, context: context }, desired: desired, policy: policy)
+                let text = join([host, ": ", gunbc.bmc.supermicro_lan_mode_control.lan_mode_outcome_text(o: outcome)], "")
+                lan_mode_exit(text: text, settled: gunbc.bmc.supermicro_lan_mode_control.lan_mode_outcome_settled(o: outcome))
+              }
+            }
+          }
+      }
+    }
+  }
+}
+
+fn supermicro_lan_mode_switch_wet(host: String, observer: String, mode: String) -> std.process.ProcessExit
+{
+  supermicro_lan_mode_wet(host: host, observer: observer, mode: mode, policy: gunbc.bmc.supermicro_lan_mode_control.SwitchWhileReached)
+}
+
+fn supermicro_lan_mode_recover_wet(host: String, observer: String, mode: String) -> std.process.ProcessExit
+{
+  supermicro_lan_mode_wet(host: host, observer: observer, mode: mode, policy: gunbc.bmc.supermicro_lan_mode_control.RecoverUnreached)
+}

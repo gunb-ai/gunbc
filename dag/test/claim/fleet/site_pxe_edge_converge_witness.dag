@@ -921,6 +921,18 @@ test fn an_installer_image_with_other_bytes_withholds_every_binding() -> Bool {
   }
 }
 
+test fn an_installer_image_that_cannot_be_read_is_withheld() -> Bool {
+  match image() {
+    std.optional.Absent => false
+    std.optional.Present { value: i } =>
+      match gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_image_standing(image: i, observation: gunbc.fleet.site_pxe_edge_converge.ChainloaderDigestUnobservable { reason: "sha256sum: No such file" }) {
+        gunbc.fleet.site_pxe_edge_converge.InstallerImageUnplaced { reason: r } => r == "sha256sum: No such file"
+        gunbc.fleet.site_pxe_edge_converge.InstallerImageServable { image: _ } => false
+        gunbc.fleet.site_pxe_edge_converge.InstallerImageDigestMismatch { observed: _, pinned: _ } => false
+      }
+  }
+}
+
 test fn an_unresolved_seed_origin_name_withholds_the_binding() -> Bool {
   match x86_roster(macs: [x86_mac]) {
     Absent => false
