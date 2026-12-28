@@ -671,9 +671,9 @@ fn network_install_run(
     std.optional.Absent => if (evidence.host as String) != (host as String) {
       NetworkInstallRunCarried {
         outcome: NetworkInstallRunRefused {
-          receipt: network_install_refused_receipt(
+          receipt: network_install_cause_refused_receipt(
             host: host, serial: expected_serial, decided_at: decided_at,
-            refusal: "the secured-controller evidence is bound to another host than the dispatched host"
+            cause: EvidenceHostIsNotTheDispatchedHost { host: host, evidence_host: evidence.host }
           ),
         },
         acquired_fence: none,
@@ -1024,6 +1024,8 @@ fn network_install_refusal_text(cause: NetworkInstallDispatchRefusalCause) -> St
       concat("no credential path for ", host as String, "; the controller was not contacted")
     InstalledOsAlreadyObserved { host: host, evidence: evidence } =>
       concat("an installed OS was observed on ", host as String, " (", evidence, ")")
+    EvidenceHostIsNotTheDispatchedHost { host: host, evidence_host: evidence_host } =>
+      concat("the secured-controller evidence is bound to host ", evidence_host as String, ", not the dispatched host ", host as String)
   }
 }
 
