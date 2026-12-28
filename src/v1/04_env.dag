@@ -1395,6 +1395,28 @@ fn authored_name(env: TypeEnv, node: v1.std.core.Node) -> String {
 }
 
 fn lookup_type_for(env: TypeEnv, node: v1.std.core.Node) -> v1.std.core.Node? {
+  let answer = lookup_type_binding_for(env: env, node: node)
+  match answer {
+    Present { value: _ } => answer
+    Absent =>
+      let name = authored_name(env: env, node: node)
+      if name != "" && node.connective == v1.std.core.NoConnective && !is_unsolved_type_variable(n: node) {
+        match node.declaration {
+          Present { value: d } =>
+            if !std.decl_ref.declaration_ref_is_type_parameter(ref: d) {
+              resolution_type_lookup_miss(owner: d.module_path as String, name: d.decl_name as String, start: node.span.start, file: node.span.file)
+            }
+          Absent =>
+            if !std.types.is_kernel_type(name: name) && !std.types.is_container_type(name: name) && !v1.std.core.expr_is_any_literal(expr: node) {
+              resolution_type_lookup_miss(owner: qualified_all_but_last(name: name), name: v1.std.core.qualified_last_segment(name: name), start: node.span.start, file: node.span.file)
+            }
+        }
+      }
+      Absent
+  }
+}
+
+fn lookup_type_binding_for(env: TypeEnv, node: v1.std.core.Node) -> v1.std.core.Node? {
   match node.ident {
     Present { value: id } =>
       match lookup_type(env: env, ident: id) {
@@ -2207,6 +2229,10 @@ fn settled_rhs(rhs: v1.std.core.Node, head: std.decl_ref.DeclarationRef, source_
         Absent => none
       }
   }
+}
+
+fn declaration_has_sole_constructor(decl: v1.std.core.Node) -> Bool {
+  decl.properties |> any(p => p.name == "sole_constructor")
 }
 
 fn declaration_is_nominal_opaque(decl: v1.std.core.Node) -> Bool {

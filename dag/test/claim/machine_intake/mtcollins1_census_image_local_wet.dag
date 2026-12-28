@@ -164,7 +164,7 @@ fn census_input_supplied() -> extdeps.provisioning.ubuntu_seeded_install_media.U
 fn census_image_path_in(dir: std.types.NonEmptyStr, digest: std.types.NonEmptyStr) -> std.types.NonEmptyStr {
   gunbc.machine_intake.boot_image_fetch.boot_image_published_path(
     export_dir: dir,
-    image_name: extdeps.provisioning.ubuntu_seeded_install_media.ubuntu_seeded_install_media_built(input: census_input_supplied(), output_digest: digest).image_name,
+    image_name: extdeps.provisioning.ubuntu_seeded_install_media.ubuntu_seeded_install_media_built(input: census_input_supplied(), output_digest: test.fixture.measured_image_digest_fixture.measured_image_digest(hex: digest, path: concat(dir as String, "/image.iso") as std.types.NonEmptyStr)).image_name,
   )
 }
 
@@ -191,7 +191,7 @@ test fn a_removed_image_is_absent_not_diverged_by_real_execution() -> Bool {
   }
   let wrote_same = extdeps.filesystem.filesystem_io.Filesystem.Write(path: image as String, content: "census-image-bytes")
   let resolved = match gunbc.provisioning.seeded_install_media_publish.resolve_seeded_image(host: gunbc.host_command_binding.LocalCommandHost, input: census_input_supplied(), dir: d) {
-    gunbc.provisioning.seeded_install_media_publish.SeededImageResolved { built: b, path: p } => b.output_digest == digest && p == image
+    gunbc.provisioning.seeded_install_media_publish.SeededImageResolved { built: b, path: p } => b.output_digest.hex == digest && p == image
     _ => false
   }
   let cleaned = extdeps.shell.shell.Remove.RecursiveForce(path: dir.path)

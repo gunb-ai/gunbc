@@ -117,6 +117,20 @@ data jwipc_p10dre_n4i_catalog: extdeps.boards.types.BaseboardCatalogRow = extdep
   vendor: extdeps.vendor.jwipc.jwipc,
   bmc_firmware: extdeps.bmc.endpoint.AmiMegaRac,
   onboard_ethernet_ports: extdeps.boards.types.PortRowsNotRead { obligation: "JWIPC publishes two versions: LAN1 and LAN2 are i210 on both, and LAN3 and LAN4 are i225 on the 2023 spec sheet and i210 on the 2024 one. Neither sheet states a disable switch: read LAN3's controller on a held board and find its switch" },
+  rear_panel: jwipc_p10dre_n4i_rear_panel,
+}
+
+data jwipc_p10dre_n4i_rear_panel: extdeps.boards.types.RearPanel = extdeps.boards.types.RearPanelRead {
+  left_to_right: [
+    extdeps.boards.types.RearConnectorColumn { top_to_bottom: [extdeps.boards.types.RearSerial] },
+    extdeps.boards.types.RearConnectorColumn { top_to_bottom: [extdeps.boards.types.RearBmcLan { label: "IPMI" }, extdeps.boards.types.RearUsb, extdeps.boards.types.RearUsb] },
+    extdeps.boards.types.RearConnectorColumn { top_to_bottom: [extdeps.boards.types.RearHostLan { designator: "LAN2" }, extdeps.boards.types.RearHostLan { designator: "LAN1" }] },
+    extdeps.boards.types.RearConnectorColumn { top_to_bottom: [extdeps.boards.types.RearHostLan { designator: "LAN4" }, extdeps.boards.types.RearHostLan { designator: "LAN3" }] },
+    extdeps.boards.types.RearConnectorColumn { top_to_bottom: [extdeps.boards.types.RearUsb, extdeps.boards.types.RearUsb] },
+    extdeps.boards.types.RearConnectorColumn { top_to_bottom: [extdeps.boards.types.RearVga] },
+    extdeps.boards.types.RearConnectorColumn { top_to_bottom: [extdeps.boards.types.RearButton { label: "UID" }] },
+  ],
+  citation: "P10DRE-N4I spec sheet (jwipc_p10dre_n4i_spec_sheet_authority), page 2, product view",
 }
 
 data jwipc_p10dre_n4i_bmc_chip: extdeps.bmc.aspeed_ast2500.AspeedAst2500CatalogRow = extdeps.bmc.aspeed_ast2500.aspeed_ast2500_catalog

@@ -143,7 +143,7 @@ fn witness_conditional_post(tailnet: WitnessTailnet, if_match: String, body: Str
 }
 
 fn witness_verdict_of(dump: String) -> std.delivery.Delivery<gunbc.tailscale_tailnet_converge.TailnetPolicyWriteAnswer, std.types.NonEmptyStr> {
-  gunbc.tailscale_tailnet_converge.tailnet_policy_write_verdict(answer: extdeps.tailscale.acl_api.tailscale_policy_file_answer(status: extdeps.http.header_dump.http_header_dump_status(dump: extdeps.http.header_dump.HeaderDumpRead { text: dump })), body: "")
+  gunbc.tailscale_tailnet_converge.tailnet_policy_write_verdict(answer: extdeps.tailscale.acl_api.tailscale_policy_file_answer(status: extdeps.http.header_dump.http_header_dump_status(dump: extdeps.http.header_dump.HeaderDumpRead { text: dump })))
 }
 
 fn verdict_kind(v: std.delivery.Delivery<gunbc.tailscale_tailnet_converge.TailnetPolicyWriteAnswer, std.types.NonEmptyStr>) -> String {
@@ -338,8 +338,8 @@ test fn a_host_without_exactly_one_device_is_a_counted_refusal() -> Bool {
 }
 
 test fn the_tag_write_is_admitted_over_the_approved_tags_and_read_back_as_a_set() -> Bool {
-  let change = gunbc.tailscale_tailnet_converge.TailnetTagChange { name: "srv4.tailecbe08.ts.net" as std.types.NonEmptyStr, node_id: "n4" as std.types.NonEmptyStr, current: ["tag:ci"], desired: ["tag:ci", "tag:serving"] }
-  let untagged = gunbc.tailscale_tailnet_converge.TailnetTagChange { name: "srv4.tailecbe08.ts.net" as std.types.NonEmptyStr, node_id: "n4" as std.types.NonEmptyStr, current: [], desired: ["tag:ci"] }
+  let change = gunbc.tailscale_tailnet_converge.TailnetTagChange { host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, name: "srv4.tailecbe08.ts.net" as std.types.NonEmptyStr, node_id: "n4" as std.types.NonEmptyStr, current: ["tag:ci"], desired: ["tag:ci", "tag:serving"] }
+  let untagged = gunbc.tailscale_tailnet_converge.TailnetTagChange { host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, name: "srv4.tailecbe08.ts.net" as std.types.NonEmptyStr, node_id: "n4" as std.types.NonEmptyStr, current: [], desired: ["tag:ci"] }
   let readback_ok = match gunbc.tailscale_tailnet_converge.tailnet_device_tags_readback(desired: change.desired, read_back: ["tag:serving", "tag:ci"]) {
     gunbc.tailscale_tailnet_converge.TailnetTagsReadBackMatches => true
     gunbc.tailscale_tailnet_converge.TailnetTagsReadBackMismatch { desired: _, read_back: _ } => false
@@ -394,7 +394,7 @@ fn witness_policy_approval() -> gunbc.tailscale_tailnet_converge.TailnetPolicyWr
 
 fn witness_tags_approval() -> gunbc.tailscale_tailnet_converge.TailnetDeviceTagsWriteApproval {
   gunbc.tailscale_tailnet_converge.TailnetDeviceTagsWriteApproval {
-    changes: [gunbc.tailscale_tailnet_converge.TailnetTagChange { name: "srv4.tailecbe08.ts.net" as std.types.NonEmptyStr, node_id: "n4" as std.types.NonEmptyStr, current: ["tag:ci"], desired: ["tag:ci", "tag:serving"] }],
+    changes: [gunbc.tailscale_tailnet_converge.TailnetTagChange { host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, name: "srv4.tailecbe08.ts.net" as std.types.NonEmptyStr, node_id: "n4" as std.types.NonEmptyStr, current: ["tag:ci"], desired: ["tag:ci", "tag:serving"] }],
     execution_revision: "rev-1" as std.types.NonEmptyStr,
   }
 }
