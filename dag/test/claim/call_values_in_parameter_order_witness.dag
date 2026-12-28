@@ -1,0 +1,104 @@
+module test.claim.call_values_in_parameter_order_witness
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+data cvp_mix_source: String = "module cvp.mix\nimport std.types { Int }\n\nfn mix(a: Int, b: Int = 7, c: Int) -> Int { a * 100 + b * 10 + c }\n\nfn mix_named() -> Int { mix(a: 1, c: 3) }\n\nfn mix_positional() -> Int { mix(1, 2, 3) }\n\nfn mix_named_full() -> Int { mix(a: 1, b: 2, c: 3) }\n"
+
+fn cvp_mix_fixture() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(
+    gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(
+      test.claim.call_values_in_parameter_order_witness.cvp_mix_source)
+  )
+}
+
+data cvp_step_source: String = "module cvp.step\nimport std.types { Int }\n\nfn step(n: Int, acc: Int) -> Int {\n  if n == 0 { acc } else { step(acc: acc + n, n: n - 1) }\n}\n"
+
+fn cvp_step_fixture() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(
+    gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(
+      test.claim.call_values_in_parameter_order_witness.cvp_step_source)
+  )
+}
+
+data cvp_rot_source: String = "module cvp.rot\nimport std.types { Int }\n\nfn rot(a: Int, b: Int, c: Int) -> Int {\n  if a == 0 { c } else { rot(b: c - 1, c: a, a: b + 1) }\n}\n"
+
+fn cvp_rot_fixture() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(
+    gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(
+      test.claim.call_values_in_parameter_order_witness.cvp_rot_source)
+  )
+}
+
+data cvp_mid_source: String = "module cvp.mid\nimport std.types { Int }\n\nfn mid(a: Int, b: Int = 5, c: Int = 6) -> Int { a + b + c }\n\nfn mid_named() -> Int { mid(a: 1, c: 3) }\n\nfn two_defaults() -> Int { two(b: 9) }\n\nfn two(a: Int = 1, b: Int = 2, c: Int = 3) -> Int { a + b + c }\n"
+
+fn cvp_mid_fixture() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(
+    gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(
+      test.claim.call_values_in_parameter_order_witness.cvp_mid_source)
+  )
+}
+
+data cvp_links_source: String = "module cvp.links\nimport std.types { Int, List }\n\nfn links(n: Int, acc: List<Int>) -> List<Int> {\n  if n == 0 { acc } else { Cons { head: n, tail: links(acc: cons(n, acc), n: n - 1) } }\n}\n"
+
+fn cvp_links_fixture() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(
+    gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(
+      test.claim.call_values_in_parameter_order_witness.cvp_links_source)
+  )
+}
+
+test data a_named_call_that_leaves_a_default_out_emits_the_default_at_its_parameter_place: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    test.claim.call_values_in_parameter_order_witness.cvp_mix_fixture(),
+    "src/cvp_mix.rs",
+    ["mix(1, 7, 3"],
+    ["mix(1, 3, 7", "compile_error!("]
+  )
+
+test data a_named_call_and_a_positional_call_emit_the_same_call_text: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    test.claim.call_values_in_parameter_order_witness.cvp_mix_fixture(),
+    "src/cvp_mix.rs",
+    ["mix(1, 2, 3", "mix(1, 7, 3"],
+    ["compile_error!("]
+  )
+
+test data a_self_tail_call_with_named_arguments_reassigns_each_loop_slot_to_its_parameter_value: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    test.claim.call_values_in_parameter_order_witness.cvp_step_fixture(),
+    "src/cvp_step.rs",
+    ["loop {", "__tco_loop_n = n - 1", "__tco_loop_acc = acc + n"],
+    ["__tco_loop_n = acc + n", "__tco_loop_acc = n - 1", "compile_error!(", "stacker::maybe_grow"]
+  )
+
+test data a_three_parameter_self_tail_call_cycle_reassigns_by_parameter_place: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    test.claim.call_values_in_parameter_order_witness.cvp_rot_fixture(),
+    "src/cvp_rot.rs",
+    ["__tco_loop_a = b + 1", "__tco_loop_b = c - 1", "__tco_loop_c = a"],
+    ["__tco_loop_a = c - 1", "__tco_loop_b = a", "__tco_loop_c = b + 1", "compile_error!("]
+  )
+
+test data a_default_in_the_middle_left_out_is_emitted_at_its_place: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    test.claim.call_values_in_parameter_order_witness.cvp_mid_fixture(),
+    "src/cvp_mid.rs",
+    ["mid(1, 5, 3"],
+    ["mid(1, 3, 5", "mid(1, 3,", "compile_error!("]
+  )
+
+test data of_two_defaults_only_the_second_given_the_first_is_emitted_at_its_place: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    test.claim.call_values_in_parameter_order_witness.cvp_mid_fixture(),
+    "src/cvp_mid.rs",
+    ["tw(1, 9, 3"],
+    ["tw(9, 2, 3", "tw(1, 2, 9", "tw(9,", "compile_error!("]
+  )
+
+test data a_trmc_self_tail_call_with_named_arguments_reassigns_by_parameter_place: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    test.claim.call_values_in_parameter_order_witness.cvp_links_fixture(),
+    "src/cvp_links.rs",
+    ["__trmc_out", "__tco_loop_n = n - 1"],
+    ["__tco_loop_n = acc", "compile_error!("]
+  )
