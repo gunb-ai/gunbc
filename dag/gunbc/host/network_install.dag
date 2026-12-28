@@ -214,6 +214,8 @@ type NetworkInstallDispatchRefusalCause
   | BootNicRequestRefusal { host: product.host_identity.HostIdentity, reason: String }
   | BootCredentialMissing { host: product.host_identity.HostIdentity }
   | InstalledOsAlreadyObserved { host: product.host_identity.HostIdentity, evidence: std.types.NonEmptyStr }
+  | EvidenceHostIsNotTheDispatchedHost { host: product.host_identity.HostIdentity, evidence_host: product.host_identity.HostIdentity }
+  | AttemptUnitIsNotTheEvidenceUnit { host: product.host_identity.HostIdentity, attempt_unit: gunbc.machine_intake.subject.UnitKey, evidence_unit: gunbc.machine_intake.subject.UnitKey }
 
 type NetworkInstallDispatch
   = NetworkInstallDispatchAdmitted {
@@ -234,8 +236,7 @@ fn network_install_dispatch_admission(
   expected_serial: std.types.NonEmptyStr,
   dispatch_owner: std.types.NonEmptyStr,
   intended_controller: extdeps.bmc.endpoint.BmcControllerEndpoint,
-  observed: extdeps.bmc.access_profile.BmcAccessObservationStanding,
-  secured: gunbc.machine_intake.bmc_secure.BmcSecureStanding,
+  evidence: gunbc.machine_intake.arrival_subject.ArrivalSecuredControllerEvidenceAdmitted,
   board: extdeps.board_authority.BoardAuthorityRef?,
   route: gunbc.machine_intake.bmc_write_controller.BmcWriteRoute,
   capability_row: extdeps.bmc.capability.BmcFirmwareReleaseCapabilityRow,
@@ -249,17 +250,21 @@ fn network_install_dispatch_admission(
   binding: NetworkInstallBindingEvidence,
   os_observation: NetworkInstallOsObservation
 ) -> NetworkInstallDispatch {
+  if (evidence.host as String) != (host as String) {
+    NetworkInstallDispatchRefused { cause: EvidenceHostIsNotTheDispatchedHost { host: host, evidence_host: evidence.host } }
+  } else {
   match network_install_journal_and_hold_gate(
     journal: journal, hold: hold, host: host, expected_serial: expected_serial, dispatch_owner: dispatch_owner
   ) {
     std.optional.Absent => network_install_admit_subject(
       population: population, managed: managed, host: host, expected_serial: expected_serial,
-      intended_controller: intended_controller, observed: observed, secured: secured, board: board,
+      intended_controller: intended_controller, evidence: evidence, board: board,
       route: route, capability_row: capability_row, qualification: qualification,
       reading: reading, decided_at: decided_at,
       window: window, contents_report: contents_report, binding: binding, os_observation: os_observation
     )
     std.optional.Present { value: cause } => NetworkInstallDispatchRefused { cause: cause }
+  }
   }
 }
 
@@ -297,8 +302,7 @@ fn network_install_admit_subject(
   host: product.host_identity.HostIdentity,
   expected_serial: std.types.NonEmptyStr,
   intended_controller: extdeps.bmc.endpoint.BmcControllerEndpoint,
-  observed: extdeps.bmc.access_profile.BmcAccessObservationStanding,
-  secured: gunbc.machine_intake.bmc_secure.BmcSecureStanding,
+  evidence: gunbc.machine_intake.arrival_subject.ArrivalSecuredControllerEvidenceAdmitted,
   board: extdeps.board_authority.BoardAuthorityRef?,
   route: gunbc.machine_intake.bmc_write_controller.BmcWriteRoute,
   capability_row: extdeps.bmc.capability.BmcFirmwareReleaseCapabilityRow,
@@ -325,8 +329,8 @@ fn network_install_admit_subject(
       }
     }
     BindingStagedAndReadBack { client: _, path: _ } => match gunbc.host.install_boot_subject.admit_install_boot_subject(
-      population: population, managed: managed, subject: host, intended_controller: intended_controller,
-      observed: observed, secured: secured, board: board, route: route, capability_row: capability_row,
+      population: population, managed: managed, intended_controller: intended_controller,
+      evidence: evidence, board: board, route: route, capability_row: capability_row,
       qualification: qualification
     ) {
       gunbc.host.install_boot_subject.InstallBootSubjectRefused { cause: cause } =>
@@ -974,8 +978,7 @@ fn network_install_run(
   population: std.types.List<gunbc.machine_intake.arrival_subject.ArrivalConvergePopulationRow>,
   managed: std.types.List<product.host_identity.HostIdentity>,
   intended_controller: extdeps.bmc.endpoint.BmcControllerEndpoint,
-  observed: extdeps.bmc.access_profile.BmcAccessObservationStanding,
-  secured: gunbc.machine_intake.bmc_secure.BmcSecureStanding,
+  evidence: gunbc.machine_intake.arrival_subject.ArrivalSecuredControllerEvidenceAdmitted,
   board: extdeps.board_authority.BoardAuthorityRef?,
   route: gunbc.machine_intake.bmc_write_controller.BmcWriteRoute,
   capability_row: extdeps.bmc.capability.BmcFirmwareReleaseCapabilityRow,
@@ -999,12 +1002,46 @@ fn network_install_run(
       },
       acquired_fence: none,
     }
-    std.optional.Absent => match ports.acquire_hold(request: NetworkInstallHoldRequest { host: host, owner: dispatch_owner }) {
+    std.optional.Absent => if (evidence.host as String) != (host as String) {
+      NetworkInstallRunCarried {
+        outcome: NetworkInstallRunRefused {
+          receipt: network_install_cause_refused_receipt(
+            host: host, serial: expected_serial, decided_at: decided_at,
+            cause: EvidenceHostIsNotTheDispatchedHost { host: host, evidence_host: evidence.host }
+          ),
+        },
+        acquired_fence: none,
+      }
+    } else if !gunbc.machine_intake.subject.unit_key_equal(a: install_subject.attempt.unit, b: evidence.unit) {
+      NetworkInstallRunCarried {
+        outcome: NetworkInstallRunRefused {
+          receipt: network_install_cause_refused_receipt(
+            host: host, serial: expected_serial, decided_at: decided_at,
+            cause: AttemptUnitIsNotTheEvidenceUnit { host: host, attempt_unit: install_subject.attempt.unit, evidence_unit: evidence.unit }
+          ),
+        },
+        acquired_fence: none,
+      }
+    } else {
+      match network_install_run_boot_subject_guard(
+        population: population, managed: managed, intended_controller: intended_controller,
+        evidence: evidence, board: board, route: route, capability_row: capability_row, qualification: qualification,
+        controller_row: gunbc.machine_intake.bmc_write_controller.bmc_write_controller_row(host: host)
+      ) {
+        std.optional.Present { value: cause } => NetworkInstallRunCarried {
+          outcome: NetworkInstallRunRefused {
+            receipt: network_install_cause_refused_receipt(
+              host: host, serial: expected_serial, decided_at: decided_at, cause: cause
+            ),
+          },
+          acquired_fence: none,
+        }
+        std.optional.Absent => match ports.acquire_hold(request: NetworkInstallHoldRequest { host: host, owner: dispatch_owner }) {
       HoldAcquired { fence: fence } => NetworkInstallRunCarried {
         outcome: network_install_run_staged(
           ports: ports, host: host, install_subject: install_subject, expected_serial: expected_serial, dispatch_owner: dispatch_owner,
           password_file_raw: password_file_raw, request: request, population: population, managed: managed,
-          intended_controller: intended_controller, observed: observed, secured: secured, board: board,
+          intended_controller: intended_controller, evidence: evidence, board: board,
           route: route, capability_row: capability_row, qualification: qualification, reading: reading,
           decided_at: decided_at, window: window, contents_report: contents_report,
           os_observation: os_observation, journal: journal
@@ -1017,7 +1054,7 @@ fn network_install_run(
             outcome: network_install_run_staged(
               ports: ports, host: host, install_subject: install_subject, expected_serial: expected_serial, dispatch_owner: dispatch_owner,
               password_file_raw: password_file_raw, request: request, population: population, managed: managed,
-              intended_controller: intended_controller, observed: observed, secured: secured, board: board,
+              intended_controller: intended_controller, evidence: evidence, board: board,
               route: route, capability_row: capability_row, qualification: qualification, reading: reading,
               decided_at: decided_at, window: window, contents_report: contents_report,
               os_observation: os_observation, journal: journal
@@ -1048,7 +1085,7 @@ fn network_install_run(
         outcome: network_install_run_staged(
           ports: ports, host: host, install_subject: install_subject, expected_serial: expected_serial, dispatch_owner: dispatch_owner,
           password_file_raw: password_file_raw, request: request, population: population, managed: managed,
-          intended_controller: intended_controller, observed: observed, secured: secured, board: board,
+          intended_controller: intended_controller, evidence: evidence, board: board,
           route: route, capability_row: capability_row, qualification: qualification, reading: reading,
           decided_at: decided_at, window: window, contents_report: contents_report,
           os_observation: os_observation, journal: journal
@@ -1056,6 +1093,30 @@ fn network_install_run(
         acquired_fence: none,
       }
     }
+    }
+    }
+  }
+}
+
+fn network_install_run_boot_subject_guard(
+  population: std.types.List<gunbc.machine_intake.arrival_subject.ArrivalConvergePopulationRow>,
+  managed: std.types.List<product.host_identity.HostIdentity>,
+  intended_controller: extdeps.bmc.endpoint.BmcControllerEndpoint,
+  evidence: gunbc.machine_intake.arrival_subject.ArrivalSecuredControllerEvidenceAdmitted,
+  board: extdeps.board_authority.BoardAuthorityRef?,
+  route: gunbc.machine_intake.bmc_write_controller.BmcWriteRoute,
+  capability_row: extdeps.bmc.capability.BmcFirmwareReleaseCapabilityRow,
+  qualification: gunbc.runner.runner_throughput_qualification.RunnerThroughputAssessment<product.host_identity.HostIdentity>?,
+  controller_row: gunbc.machine_intake.bmc_write_controller.BmcWriteControllerRow?,
+) -> std.optional.Optional<NetworkInstallDispatchRefusalCause> {
+  match gunbc.host.install_boot_subject.admit_install_boot_subject_with_controller_row(
+    population: population, managed: managed, intended_controller: intended_controller,
+    evidence: evidence, board: board, route: route, capability_row: capability_row,
+    qualification: qualification, controller_row: controller_row
+  ) {
+    gunbc.host.install_boot_subject.InstallBootSubjectAdmitted { subject: _ } => std.optional.Absent
+    gunbc.host.install_boot_subject.InstallBootSubjectRefused { cause: cause } =>
+      std.optional.Present { value: BootSubjectRefused { cause: cause } }
   }
 }
 
@@ -1070,8 +1131,7 @@ fn network_install_run_staged(
   population: std.types.List<gunbc.machine_intake.arrival_subject.ArrivalConvergePopulationRow>,
   managed: std.types.List<product.host_identity.HostIdentity>,
   intended_controller: extdeps.bmc.endpoint.BmcControllerEndpoint,
-  observed: extdeps.bmc.access_profile.BmcAccessObservationStanding,
-  secured: gunbc.machine_intake.bmc_secure.BmcSecureStanding,
+  evidence: gunbc.machine_intake.arrival_subject.ArrivalSecuredControllerEvidenceAdmitted,
   board: extdeps.board_authority.BoardAuthorityRef?,
   route: gunbc.machine_intake.bmc_write_controller.BmcWriteRoute,
   capability_row: extdeps.bmc.capability.BmcFirmwareReleaseCapabilityRow,
@@ -1105,8 +1165,7 @@ fn network_install_run_staged(
             provision_subject: install_subject,
             dispatch: network_install_dispatch_admission(
               population: population, managed: managed, host: host, expected_serial: expected_serial,
-              dispatch_owner: dispatch_owner, intended_controller: intended_controller, observed: observed,
-              secured: secured, board: board, route: route, capability_row: capability_row,
+              dispatch_owner: dispatch_owner, intended_controller: intended_controller, evidence: evidence, board: board, route: route, capability_row: capability_row,
               qualification: qualification, journal: journal,
               hold: HoldHeldBy { owner: dispatch_owner },
               reading: reading, decided_at: decided_at, window: window, contents_report: contents_report,
@@ -1362,6 +1421,10 @@ fn network_install_refusal_text(cause: NetworkInstallDispatchRefusalCause) -> St
       concat("no credential path for ", host as String, "; the controller was not contacted")
     InstalledOsAlreadyObserved { host: host, evidence: evidence } =>
       concat("an installed OS was observed on ", host as String, " (", evidence, ")")
+    EvidenceHostIsNotTheDispatchedHost { host: host, evidence_host: evidence_host } =>
+      concat("the secured-controller evidence is bound to host ", evidence_host as String, ", not the dispatched host ", host as String)
+    AttemptUnitIsNotTheEvidenceUnit { host: host, attempt_unit: attempt_unit, evidence_unit: evidence_unit } =>
+      concat("the install attempt names unit ", attempt_unit.value as String, " but the secured-controller evidence is bound to unit ", evidence_unit.value as String, " for ", host as String)
   }
 }
 
@@ -1377,7 +1440,17 @@ fn network_install_boot_subject_cause_text(cause: gunbc.host.install_boot_subjec
       concat("the run named controller ", wanted.host as String, " but the unit is bound to ", bound.host as String)
     WriteControllerRefused { subject: subject, cause: _ } =>
       concat("the unit's committed write controller refuses a boot-device write (", subject as String, ")")
+    FirmwareReleaseIsNotTheObservedOne { subject: subject, capability_release: capability_release, observed_release: observed_release } =>
+      concat("the boot capability row is for ", network_install_firmware_release_text(identity: capability_release), " but the bound route observed ", network_install_firmware_release_text(identity: observed_release), " for ", subject as String)
   }
+}
+
+fn network_install_firmware_release_text(identity: extdeps.bmc.capability.BmcFirmwareReleaseIdentity) -> String {
+  concat(match identity.family {
+    extdeps.bmc.endpoint.OpenBmc => "OpenBMC",
+    extdeps.bmc.endpoint.AmiMegaRac => "Ami MegaRAC",
+    extdeps.bmc.endpoint.SupermicroAten => "Supermicro ATEN",
+  }, " ", identity.raw_version as String)
 }
 
 fn network_install_disk_cause_text(cause: gunbc.provisioning.install_target_disk.InstallTargetDiskWithheldCause) -> String {
@@ -1477,8 +1550,7 @@ fn network_install_run_and_release(
   population: std.types.List<gunbc.machine_intake.arrival_subject.ArrivalConvergePopulationRow>,
   managed: std.types.List<product.host_identity.HostIdentity>,
   intended_controller: extdeps.bmc.endpoint.BmcControllerEndpoint,
-  observed: extdeps.bmc.access_profile.BmcAccessObservationStanding,
-  secured: gunbc.machine_intake.bmc_secure.BmcSecureStanding,
+  evidence: gunbc.machine_intake.arrival_subject.ArrivalSecuredControllerEvidenceAdmitted,
   board: extdeps.board_authority.BoardAuthorityRef?,
   route: gunbc.machine_intake.bmc_write_controller.BmcWriteRoute,
   capability_row: extdeps.bmc.capability.BmcFirmwareReleaseCapabilityRow,
@@ -1500,8 +1572,7 @@ fn network_install_run_and_release(
     population: population,
     managed: managed,
     intended_controller: intended_controller,
-    observed: observed,
-    secured: secured,
+    evidence: evidence,
     board: board,
     route: route,
     capability_row: capability_row,

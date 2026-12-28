@@ -1,10 +1,6 @@
+
+
 module v1.compiler.emit_rust
-
-
-
-
-
-
 
 fn render_rust_applied_via_emit_info(n: v1.std.core.Node, shared_types: v1.compiler.infer_emit_info.SharedTypes, source_indices: Map<String, v1.std.core.NewlineIndex>, emit_info: v1.compiler.infer_emit_info.EmitGraphInfo) -> String {
   render_rust_applied_type_shared(n: n, generic_param_names: emit_info.fn_generic_param_names, shared_types: shared_types, source_indices: source_indices, variant_to_enum: emit_info.value_refs.variant_to_enum, env: emit_info.fn_type_env)
@@ -300,6 +296,7 @@ fn render_rust_optional_carrier_inner(n: v1.std.core.Node, generic_param_names: 
 fn render_rust_optional_carrier_applied(n: v1.std.core.Node, generic_param_names: List<String>, shared_types: v1.compiler.infer_emit_info.SharedTypes, source_indices: Map<String, v1.std.core.NewlineIndex>, variant_to_enum: Map<String, String>, env: v1.compiler.infer_env.TypeEnv) -> String {
   v1.compiler.emit_core_support.apply_type_template1(template: extdeps.languages.rust.types.rust_optional_template, arg0: render_rust_optional_carrier_inner(n: n, generic_param_names: generic_param_names, shared_types: shared_types, source_indices: source_indices, variant_to_enum: variant_to_enum, env: env))
 }
+
 fn render_rust_text_carrier(shared_types: v1.compiler.infer_emit_info.SharedTypes) -> String {
   render_rust_shared_type_if_needed(type_name: "String", rendered: "String", shared_types: shared_types)
 }
@@ -1610,7 +1607,6 @@ fn rust_visibility_prefix() -> String {
 fn rust_items() -> v1.compiler.languages.ItemKeywords {
   v1.compiler.emit_core_support.language_spec(target: v1.compiler.artifact.Rust).items
 }
-
 
 fn rust_nominal_ord_type_decl_ord_eligible(decl: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> Bool {
   v1.compiler.trait_derive_emit.rust_nominal_identity_carrier_shape_eligible(n: decl, source_indices: source_indices)
@@ -3008,16 +3004,41 @@ fn emit_rust_selected(typed: v1.compiler.infer_items.ResolvedGraph, declarations
     cli_host_boundary_file |> map(f => f.path),
     test_file_paths
   )
+    let lib_rs_admission = admit_lib_rs_module_owners(
+    all_module_paths: all_mod_paths,
+    written_module_paths: concat(
+      shared_codec_impls_file |> map(f => f.path),
+      compiler_tests_file |> map(f => f.path),
+      cli_host_boundary_file |> map(f => f.path)
+    ),
+    has_compiler_tests: has_pipeline,
+    standalone: match output_form {
+      v1.compiler.artifact.StandaloneAssembly => true
+      v1.compiler.artifact.WorkspaceFinalFiles => false
+    },
+    partition_rows: partition_rows
+  )
+  let lib_rs_refusals = match lib_rs_admission {
+    EmitLibRsAdmissionAdmitted { shell_names: _ } => []
+    EmitLibRsAdmissionRefused { module_basename: module_basename, packages: packages } =>
+      [v1.std.core.make_error_node(
+        diagnostic: v1.std.core.Stage0PartitionOwnerEmissionRefused { module_basename: module_basename, packages: packages, span: v1.std.core.no_span() },
+        module_name: module_basename)]
+  }
+  if lib_rs_refusals |> count > 0 {
+    return v1.compiler.emit_core_support.EmitResult { files: [], diagnostics: concat(module_refusals, lib_rs_refusals), emitted_edges: [], rust_crates: [] }
+  }
+  let lib_rs_shell_names = match lib_rs_admission {
+    EmitLibRsAdmissionAdmitted { shell_names: names } => names
+    EmitLibRsAdmissionRefused { module_basename: _, packages: _ } => []
+  }
   let head_files = match output_form {
-    v1.compiler.artifact.StandaloneAssembly => [
-      emit_lib_rs_from_paths(
-        all_module_paths: all_mod_paths,
-        has_compiler_tests: has_pipeline,
-        partition_rows: partition_rows
-      ),
-      main_file
-    ]
-    v1.compiler.artifact.WorkspaceFinalFiles => [main_file]
+    v1.compiler.artifact.StandaloneAssembly => emit_standalone_rust_lane(
+      shell_names: lib_rs_shell_names,
+      has_compiler_tests: has_pipeline,
+      main_file: main_file
+    )
+    v1.compiler.artifact.WorkspaceFinalFiles => emit_workspace_final_lane(main_file: main_file)
   }
   let manifest_files = match output_form {
     v1.compiler.artifact.StandaloneAssembly => [emit_emitted_population_manifest(paths: emitted_paths)]
@@ -3118,7 +3139,6 @@ fn emitted_fragment_edges(emissions: List<ModuleEmission>, generated_files: List
   let from_generated = generated_files |> flat_map(s => generated_fragment_edges(source: s, module_basenames: module_basenames))
   concat(from_published, from_generated)
 }
-
 
 fn rust_module_emit_path(module_name: String) -> String {
   concat(rust_source_root(), gunbc.rust_emitted_edge.rust_module_emit_filename(module_name: module_name), rust_source_ext())
@@ -3283,14 +3303,6 @@ fn order_partial_lib_rs_mod_names(mod_names: List<String>) -> List<String> {
   )
 }
 
-fn lib_rs_module_is_partition_owned(partition_rows: List<gunbc.stage0.stage0_crate_partition_generated.GeneratedPartitionCrateRow>, mod_name: String) -> Bool {
-  partition_rows
-    |> any(row =>
-      gunbc.stage0.stage0_partition_package_graph.stage0_partition_row_is_module_bearing_package(row: row)
-        && (row.modules |> any(m => m == mod_name))
-    )
-}
-
 fn stage0_package_name_to_crate_ident(package_name: String) -> String {
   replace(package_name, "-", "_")
 }
@@ -3299,64 +3311,6 @@ fn stage0_host_shell_partition_reexport_block(item_attr: String) -> String {
   gunbc.stage0.stage0_executable_assembly_generated.generated_host_shell_partition_dependencies
     |> map(pkg => concat(item_attr, "pub use ", stage0_package_name_to_crate_ident(package_name: pkg), "::*;"))
     |> join(separator: "\n")
-}
-
-fn emit_lib_rs_from_paths(all_module_paths: List<String>, has_compiler_tests: Bool, partition_rows: List<gunbc.stage0.stage0_crate_partition_generated.GeneratedPartitionCrateRow>) -> v1.std.core.TextFile {
-  let file_derived_names = all_module_paths |> map(lib_rs_mod_name_from_path)
-  let shell_names = if has_compiler_tests {
-    file_derived_names |> filter(n => !lib_rs_module_is_partition_owned(partition_rows: partition_rows, mod_name: n))
-  } else {
-    file_derived_names
-  }
-  let mod_names = if has_compiler_tests {
-    order_lib_rs_mod_names(mod_names: shell_names)
-  } else {
-    order_partial_lib_rs_mod_names(mod_names: shell_names)
-  }
-  let root_is_mixed_authorship = has_compiler_tests
-  let generated_item_attr = if root_is_mixed_authorship {
-    generated_rust_item_allow_attr()
-  } else {
-    ""
-  }
-  let root_allow_block = if root_is_mixed_authorship {
-    ""
-  } else {
-    concat(generated_rust_crate_allow_block(), "\n")
-  }
-
-  let mod_decls = mod_names
-    |> map(n => concat(generated_item_attr, emit_lib_rs_mod_decl(mod_name: n)))
-
-  let hand_maintained_mods = if has_compiler_tests {
-    gunbc.stage0.stage0_crate_layout_generated.generated_pub_mod_block
-  } else {
-    ""
-  }
-  let test_mod = if has_compiler_tests {
-    concat("\n\n#[cfg(test)]\n", generated_item_attr, "mod compiler_tests;")
-  } else {
-    ""
-  }
-  let partition_reexports = if has_compiler_tests {
-    concat(stage0_host_shell_partition_reexport_block(item_attr: generated_item_attr), "\n\n")
-  } else {
-    ""
-  }
-  let shared_types = emit_non_empty_wrappers()
-  let content = concat("// Generated by v1 compiler -- do not edit.\n\n",
-    root_allow_block,
-    "#![deny(unreachable_patterns)]\n",
-
-    "#![recursion_limit = \"256\"]\n\n",
-    generated_item_attr,
-    "use im::\{OrdSet as BTreeSet, Vector as Vec\};\n\n",
-    partition_reexports,
-    mod_decls |> join(separator: "\n"),
-    hand_maintained_mods,
-    "\n\n", shared_types,
-    test_mod)
-  v1.std.core.TextFile { path: concat(rust_source_root(), "lib", rust_source_ext()), content: concat(content, "\n") }
 }
 
 fn build_module_export_sets(modules: List<v1.compiler.infer_items.TypedModule>) -> Map<String, Map<String, Bool>> {
@@ -7787,9 +7741,6 @@ fn v1_call_site_static_forwarded_param_names(
   }
 }
 
-
-
-
 fn v1_fn_call_forwarding_relation(
   fn_decl_identity_items: Map<String, v1.std.core.Node>,
   fn_decl_items: Map<String, v1.std.core.Node>,
@@ -7918,7 +7869,6 @@ fn v1_call_forwarding_bound_param_names_from_relation(generic_param_names: List<
     )
   )
 }
-
 
 fn v1_fn_map_key_bound_table(
   fn_decl_items: Map<String, v1.std.core.Node>,
@@ -8968,6 +8918,7 @@ fn v1_fn_bound_fixpoint(
   let fuel_used = if fuel > round_bound { fuel } else { round_bound }
   v1_fn_bound_sweep(callers: callers, consumers: consumers, order: order, dirty: bound_fixpoint_initial_dirty(order), table: table, visits: empty_map(), fuel: fuel_used, recomputations: 0)
 }
+
 fn rust_body_is_bare_self_call(name: String, body: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> Bool {
   match body.expr_data {
     v1.std.core.ExprCall { call_semantics: _, descent_evidence: _ } =>
@@ -9822,6 +9773,7 @@ fn unique_variant_parent(type_summaries: v1.compiler.infer_emit_info.TypeSummary
     none
   }
 }
+
 fn rust_optional_variant_spelling(name: String) -> String {
   if is_some_like_variant_name(name: name) { "Some" } else { "std::option::Option::None" }
 }
@@ -17932,7 +17884,6 @@ fn emit_gunbc_cli_dispatch_host_generated() -> v1.std.core.TextFile {
 }
 
 
-
 fn emit_candidate_refusal_host_method(method: String, params: String, verb: String) -> String {
   concat(
     "    fn ", method, "(&self", if params == "" { "" } else { concat(", ", params) }, ") -> ! {\n",
@@ -18411,7 +18362,9 @@ data compiler_entry_source_root_eval_driver: String = "SourceRootEvalDriver"
 data compiler_entry_direct_ingest_driver: String = "DirectIngestDriver"
 
 data compiler_entry_native_cli_driver: String = "NativeCliDriver"
+
 data compiler_entry_native_claim_driver: String = "NativeClaimDriver"
+
 data compiler_entry_native_ingress_driver: String = "NativeIngressDriver"
 
 type CompilerPipelineEntryDecl {
@@ -19197,6 +19150,7 @@ fn native_entry_function_name(modules: List<v1.compiler.infer_items.TypedModule>
 }
 
 data native_cli_entry_function: String = "v2_cli_main"
+
 data native_claim_entry_function: String = "native_claim_report"
 
 fn native_effect_decl_sites(modules: List<v1.compiler.infer_items.TypedModule>, kind: v1.std.core.ParsedModuleItemKind, name: String) -> List<v1.compiler.emit.NativeEffectDeclSite> {
@@ -22275,4 +22229,86 @@ fn emit_dry_run_module() -> GeneratedFileFacts {
     "}\n"
   )
   GeneratedFileFacts { file: v1.std.core.TextFile { path: concat(rust_source_root(), "dry_run", rust_source_ext()), content: content }, crate_targets: [] }
+}
+
+type EmitLibRsAdmission
+  = EmitLibRsAdmissionAdmitted { shell_names: List<String> }
+  | EmitLibRsAdmissionRefused { module_basename: String, packages: List<String> }
+
+fn admit_lib_rs_module_owners(all_module_paths: List<String>, written_module_paths: List<String>, has_compiler_tests: Bool, standalone: Bool, partition_rows: List<gunbc.stage0.stage0_crate_partition_generated.GeneratedPartitionCrateRow>) -> EmitLibRsAdmission {
+  let file_derived_names = all_module_paths |> map(lib_rs_mod_name_from_path)
+  let written_names = written_module_paths |> map(lib_rs_mod_name_from_path)
+  let owner_inputs = gunbc.stage0.stage0_emitted_edge_admission.stage0_generated_partition_rows_to_owner_inputs(rows: partition_rows)
+  match gunbc.stage0.stage0_emitted_edge_admission.stage0_lib_rs_declaration_owners(declared_names: file_derived_names, written_names: written_names, has_compiler_tests: has_compiler_tests, standalone: standalone, owner_inputs: owner_inputs) {
+    gunbc.stage0.stage0_emitted_edge_admission.Stage0LibRsDeclarationOwnersRefused { module_basename: module_basename, packages: packages } =>
+      EmitLibRsAdmissionRefused { module_basename: module_basename, packages: packages }
+    gunbc.stage0.stage0_emitted_edge_admission.Stage0LibRsDeclarationOwnersChecked { host_shell_modules: host_shell_modules } => EmitLibRsAdmissionAdmitted {
+      shell_names: if has_compiler_tests {
+        host_shell_modules
+      } else {
+        file_derived_names
+      }
+    }
+  }
+}
+
+fn render_lib_rs_from_paths(shell_names: List<String>, has_compiler_tests: Bool) -> v1.std.core.TextFile {
+  let mod_names = if has_compiler_tests {
+    order_lib_rs_mod_names(mod_names: shell_names)
+  } else {
+    order_partial_lib_rs_mod_names(mod_names: shell_names)
+  }
+  let root_is_mixed_authorship = has_compiler_tests
+  let generated_item_attr = if root_is_mixed_authorship {
+    generated_rust_item_allow_attr()
+  } else {
+    ""
+  }
+  let root_allow_block = if root_is_mixed_authorship {
+    ""
+  } else {
+    concat(generated_rust_crate_allow_block(), "\n")
+  }
+
+  let mod_decls = mod_names
+    |> map(n => concat(generated_item_attr, emit_lib_rs_mod_decl(mod_name: n)))
+
+  let hand_maintained_mods = if has_compiler_tests {
+    gunbc.stage0.stage0_crate_layout_generated.generated_pub_mod_block
+  } else {
+    ""
+  }
+  let test_mod = if has_compiler_tests {
+    concat("\n\n#[cfg(test)]\n", generated_item_attr, "mod compiler_tests;")
+  } else {
+    ""
+  }
+  let partition_reexports = if has_compiler_tests {
+    concat(stage0_host_shell_partition_reexport_block(item_attr: generated_item_attr), "\n\n")
+  } else {
+    ""
+  }
+  let shared_types = emit_non_empty_wrappers()
+  let content = concat("// Generated by v1 compiler -- do not edit.\n\n",
+    root_allow_block,
+    "#![deny(unreachable_patterns)]\n",
+
+    "#![recursion_limit = \"256\"]\n\n",
+    generated_item_attr,
+    "use im::\{OrdSet as BTreeSet, Vector as Vec\};\n\n",
+    partition_reexports,
+    mod_decls |> join(separator: "\n"),
+    hand_maintained_mods,
+    "\n\n", shared_types,
+    test_mod)
+  v1.std.core.TextFile { path: concat(rust_source_root(), "lib", rust_source_ext()), content: concat(content, "\n") }
+}
+
+fn emit_standalone_rust_lane(shell_names: List<String>, has_compiler_tests: Bool, main_file: v1.std.core.TextFile) -> List<v1.std.core.TextFile> {
+  let lib_file = render_lib_rs_from_paths(shell_names: shell_names, has_compiler_tests: has_compiler_tests)
+  [lib_file, main_file]
+}
+
+fn emit_workspace_final_lane(main_file: v1.std.core.TextFile) -> List<v1.std.core.TextFile> {
+  [main_file]
 }
