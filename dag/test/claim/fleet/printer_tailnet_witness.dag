@@ -1,0 +1,31 @@
+module test.claim.fleet.printer_tailnet_witness
+
+fn found(s:std.types.NonEmptyStr) -> gunbc.fleet.printer_project_delivery.PrinterAddressLookup {
+ gunbc.fleet.printer_project_delivery.PrinterAddressFound {address:s}
+}
+fn rejects(xs:std.types.List<gunbc.fleet.printer_project_delivery.PrinterAddressLookup>) -> Bool {
+ match gunbc.fleet.printer_tailnet.routes(lookups:xs) {
+  gunbc.fleet.printer_tailnet.RoutePlanRefused {cause:_}=>true
+  gunbc.fleet.printer_tailnet.PrinterRoutes {hosts:_}=>false
+ }
+}
+test fn printer_inventory_yields_only_exact_hosts() -> Bool {
+ match gunbc.fleet.printer_tailnet.inventory_routes() {
+  gunbc.fleet.printer_tailnet.RoutePlanRefused {cause:_}=>false
+  gunbc.fleet.printer_tailnet.PrinterRoutes {hosts:hs}=>{
+   let routes=gunbc.fleet.printer_tailnet.host_routes(hosts:hs)
+   let inventory=product.printed_chassis.manufacturing_manifest.owned_printer_inventory
+   count(routes)==count(inventory) && all(inventory,p=>match gunbc.fleet.printer_project_delivery.printer_endpoint_address(printer:p.identity) {
+    gunbc.fleet.printer_project_delivery.PrinterAddressFound {address:s}=>any(routes,r=>r==concat(s as String,"/32"))
+    _=>false
+   })
+  }
+ }
+}
+test fn mixed_invalid_input_never_emits_partial_routes() -> Bool {
+ let ok=found(s:"10.1.2.3")
+ rejects(xs:[]) && rejects(xs:[ok,ok]) && rejects(xs:[ok,found(s:"10.0.0.0/8")])
+ && rejects(xs:[ok,found(s:"192.0.2.1")])
+ && rejects(xs:[ok,gunbc.fleet.printer_project_delivery.PrinterAddressUnknown {printer:gunbc.fleet.fleet_asset_identity.printer_01}])
+ && rejects(xs:[gunbc.fleet.printer_project_delivery.PrinterAddressAmbiguous {printer:gunbc.fleet.fleet_asset_identity.printer_01},ok])
+}

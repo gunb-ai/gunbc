@@ -40,14 +40,14 @@ type BatchMutationStanding
 fn perform_batch_write(
   spreadsheet_id: std.types.NonEmptyStr,
   bound: gunbc.review_sheet_sheets.TabBoundWritePlan,
-) -> BatchMutationStanding uses net: Network {
+) -> BatchMutationStanding uses net: std.resources.Network {
   match batch_values_request(spreadsheet_id: spreadsheet_id, bound: bound) {
     BatchRequestUnlowerable { refusals: rs } => BatchDidNotCommit { cause: BatchNotIssued { refusals: rs } }
     BatchRequestBuilt { request: req } => issue_batch_request(request: req)
   }
 }
 
-fn issue_batch_request(request: BatchValuesRequest) -> BatchMutationStanding uses net: Network admit_callers: [
+fn issue_batch_request(request: BatchValuesRequest) -> BatchMutationStanding uses net: std.resources.Network admit_callers: [
   std.decl_ref.decl_ref(module_path: "gunbc.review_sheet_batch_actuator", decl_name: "perform_batch_write")
 ] {
   match extdeps.google.sheets.sheets.Spreadsheets.BatchUpdateValues(
@@ -125,7 +125,7 @@ fn reassess_after_write(
   tab: std.types.NonEmptyStr,
   projection: gunbc.review_sheet_projection.ReviewSheetProjection,
   erasures: std.types.List<gunbc.review_sheet_projection.DerivedPayloadErasure>,
-) -> gunbc.review_sheet_sheets.ReviewSheetEnsureAssessment uses net: Network {
+) -> gunbc.review_sheet_sheets.ReviewSheetEnsureAssessment uses net: std.resources.Network {
   let requested = gunbc.review_sheet_sheets.review_sheet_get_values_request(tab: tab)
   match gunbc.review_sheet_sheets.sheet_a1_range_wire(range: requested) {
     extdeps.google.sheets.A1TitleApostropheUnsupported { title: _ } =>
@@ -149,7 +149,7 @@ fn write_and_verify_review_sheet(
   bound: gunbc.review_sheet_sheets.TabBoundWritePlan,
   projection: gunbc.review_sheet_projection.ReviewSheetProjection,
   erasures: std.types.List<gunbc.review_sheet_projection.DerivedPayloadErasure>,
-) -> ReviewSheetWriteReceipt uses net: Network {
+) -> ReviewSheetWriteReceipt uses net: std.resources.Network {
   match write_dispatch(standing: perform_batch_write(spreadsheet_id: spreadsheet_id, bound: bound)) {
     ReceiptSettled { receipt: r } => r
     ReadbackOwed { commit: c } =>

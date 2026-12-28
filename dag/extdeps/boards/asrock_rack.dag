@@ -40,9 +40,9 @@ data asrock_altrad8ud_srv3_nbd_proxy_ws_dry_run_authority: extdeps.external_auth
   }
 }
 
-data asrock_altrad8ud_1l2t_lan1: extdeps.boards.types.OnboardEthernetPortRow = extdeps.boards.types.OnboardEthernetPortRow { designator: "LAN1", controller: "Intel X550", bmc_sharing: extdeps.boards.types.BmcSharingStated, switch: extdeps.boards.types.SwitchNotStated { coarser: std.optional.Absent }, citation: "manual v1.20 section 1.6, I/O panel item 3: 10G LAN RJ-45 Port (LAN1, shared NIC)" }
-data asrock_altrad8ud_1l2t_lan2: extdeps.boards.types.OnboardEthernetPortRow = extdeps.boards.types.OnboardEthernetPortRow { designator: "LAN2", controller: "Intel X550", bmc_sharing: extdeps.boards.types.BmcSharingNotStated, switch: extdeps.boards.types.SwitchNotStated { coarser: std.optional.Absent }, citation: "manual v1.20 section 1.6, I/O panel item 2: 10G LAN RJ-45 Port (LAN2)" }
-data asrock_altrad8ud_1l2t_lan3: extdeps.boards.types.OnboardEthernetPortRow = extdeps.boards.types.OnboardEthernetPortRow { designator: "LAN3", controller: "Intel i210", bmc_sharing: extdeps.boards.types.BmcSharingNotStated, switch: extdeps.boards.types.SwitchNotStated { coarser: std.optional.Absent }, citation: "manual v1.20 section 1.6, I/O panel item 5: 1G LAN RJ-45 Port (LAN3)" }
+data asrock_altrad8ud_1l2t_lan1: extdeps.boards.types.OnboardEthernetPortRow = extdeps.boards.types.OnboardEthernetPortRow { designator: "LAN1", controller: "Intel X550", bmc_sharing: extdeps.boards.types.BmcSharingStated, switch: extdeps.boards.types.SwitchNotStated { coarser: std.optional.Absent }, citation: "manual v1.20 section 1.6, I/O panel item 3: 10G LAN RJ-45 Port (LAN1, shared NIC)", management_hold: std.optional.Present { value: extdeps.network.intel_x550.intel_x550_mng_veto } }
+data asrock_altrad8ud_1l2t_lan2: extdeps.boards.types.OnboardEthernetPortRow = extdeps.boards.types.OnboardEthernetPortRow { designator: "LAN2", controller: "Intel X550", bmc_sharing: extdeps.boards.types.BmcSharingNotStated, switch: extdeps.boards.types.SwitchNotStated { coarser: std.optional.Absent }, citation: "manual v1.20 section 1.6, I/O panel item 2: 10G LAN RJ-45 Port (LAN2)", management_hold: std.optional.Present { value: extdeps.network.intel_x550.intel_x550_mng_veto } }
+data asrock_altrad8ud_1l2t_lan3: extdeps.boards.types.OnboardEthernetPortRow = extdeps.boards.types.OnboardEthernetPortRow { designator: "LAN3", controller: "Intel i210", bmc_sharing: extdeps.boards.types.BmcSharingNotStated, switch: extdeps.boards.types.SwitchNotStated { coarser: std.optional.Absent }, citation: "manual v1.20 section 1.6, I/O panel item 5: 1G LAN RJ-45 Port (LAN3)", management_hold: std.optional.Present { value: extdeps.network.intel_i210.intel_i210_keep_phy_link_up } }
 
 data asrock_altrad8ud_1l2t_catalog: extdeps.boards.types.BaseboardCatalogRow = extdeps.boards.types.BaseboardCatalogRow {
   model: extdeps.boards.asrock_altrad8ud_board.asrock_altrad8ud_board_authority,
@@ -50,6 +50,7 @@ data asrock_altrad8ud_1l2t_catalog: extdeps.boards.types.BaseboardCatalogRow = e
   vendor: extdeps.vendor.asrock_rack.asrock_rack,
   bmc_firmware: OpenBmc,
   onboard_ethernet_ports: extdeps.boards.types.PortRowsStated { rows: [asrock_altrad8ud_1l2t_lan1, asrock_altrad8ud_1l2t_lan2, asrock_altrad8ud_1l2t_lan3] },
+  rear_panel: asrock_altrad8ud_1l2t_rear_panel,
 }
 
 data asrock_altrad8ud_redfish_system_id: std.types.NonEmptyStr = "system"
@@ -208,8 +209,6 @@ type BmcLiveReadOnlyProbeRow {
   verdict: BmcReadOnlyProbeVerdict
   probed_at: std.types.NonEmptyStr
 }
-
-data asrock_srv3_live_bmc_host: std.types.NonEmptyStr = "192.168.1.192"
 
 data asrock_srv3_live_readonly_probe_rows: std.types.List<BmcLiveReadOnlyProbeRow> = [
   BmcLiveReadOnlyProbeRow {
@@ -720,16 +719,17 @@ data asrock_altrad8ud_fan_header_current_limit_standing: extdeps.external_author
   read_obligation: "Manual v1.20 states no per-header current limit for FAN1-FAN5. Ground against an ASRock Rack support statement before loading one header with a daisy-chained fan bank.",
 }
 
-type RearIoPort
-  = RearVga
-  | RearLan2TenGbe
-  | RearLan1TenGbeSharedNic
-  | RearUsb3Pair12
-  | RearLan3OneGbe
-  | RearUsb3Pair34
-  | RearIpmiLan
-  | RearUidSwitch
-data asrock_altrad8ud_rear_io_ports: std.types.List<RearIoPort> = [RearVga, RearLan2TenGbe, RearLan1TenGbeSharedNic, RearUsb3Pair12, RearLan3OneGbe, RearUsb3Pair34, RearIpmiLan, RearUidSwitch]
+data asrock_altrad8ud_1l2t_rear_panel: extdeps.boards.types.RearPanel = extdeps.boards.types.RearPanelRead {
+  left_to_right: [
+    extdeps.boards.types.RearConnectorColumn { top_to_bottom: [extdeps.boards.types.RearVga] },
+    extdeps.boards.types.RearConnectorColumn { top_to_bottom: [extdeps.boards.types.RearHostLan { designator: "LAN2" }] },
+    extdeps.boards.types.RearConnectorColumn { top_to_bottom: [extdeps.boards.types.RearHostLan { designator: "LAN1" }] },
+    extdeps.boards.types.RearConnectorColumn { top_to_bottom: [extdeps.boards.types.RearHostLan { designator: "LAN3" }, extdeps.boards.types.RearUsb, extdeps.boards.types.RearUsb] },
+    extdeps.boards.types.RearConnectorColumn { top_to_bottom: [extdeps.boards.types.RearBmcLan { label: "IPMI" }, extdeps.boards.types.RearUsb, extdeps.boards.types.RearUsb] },
+    extdeps.boards.types.RearConnectorColumn { top_to_bottom: [extdeps.boards.types.RearButton { label: "UID" }] },
+  ],
+  citation: "manual v1.20 section 1.6, I/O Panel figure and table, page 11",
+}
 
 fn asrock_altrad8ud_function_switch(f: extdeps.boards.types.BoardFunction) -> extdeps.boards.types.BoardFunctionSwitch {
   match f {
@@ -787,3 +787,41 @@ data asrock_altrad8ud_soc_vrd_temperature_limit: extdeps.cited_field.RowField<st
 data asrock_altrad8ud_dimm_vrd_temperature_limit: extdeps.cited_field.RowField<std.measure.Celsius> = extdeps.cited_field.NeedsReading {
   read_obligation: "Identify the DIMM-rail VRM controller and power stages of the ALTRAD8UD-1L2T (board BOM or ASRock Rack support) and read their datasheets for maximum junction temperature, relating it to the CPU0_DIMMVRDTemp sensor location; manual v1.20 gives no regulator limit."
 }
+
+type BoardDrawingWindow {
+  rear_px: Int, front_px: Int, memory_edge_px: Int, pcie_edge_px: Int,
+  manual: extdeps.external_authority.ExternalAuthority, printed_page: std.nat.Nat,
+  pixels_per_pdf_point: std.nat.Nat, standing: extdeps.external_authority.CitedFigureStanding
+}
+
+data altrad8ud_layout_figure: BoardDrawingWindow = BoardDrawingWindow {
+  rear_px: 114, front_px: 708, memory_edge_px: 229, pcie_edge_px: 771,
+  manual: extdeps_external_authority_anchor, printed_page: 6, pixels_per_pdf_point: 2,
+  standing: extdeps.external_authority.TranscribedUncited {
+    read_obligation: "Estimated from ALTRAD8UD-1L2T manual v1.20 section 1.4, page origin at upper left. Confirm socket centers from rear and non-PCIe edges on a dimensioned mechanical drawing or fitted board before fixing a rigid mating interface."
+  }
+}
+
+type PowerSocketEstimate {
+  connector: LayoutConnectorEdge, kind: BoardPowerConnectorKind,
+  from_rear: std.measure.Micrometer, from_memory_edge: std.measure.Micrometer,
+  standing: extdeps.external_authority.CitedFigureStanding
+}
+
+fn altrad8ud_power_center(item: std.nat.Nat, u_px: Int, v_px: Int, kind: BoardPowerConnectorKind) -> std.types.List<PowerSocketEstimate> {
+  let f = altrad8ud_layout_figure
+  let depth = std.measure.micrometer_count(m: asrock_altrad8ud_extent_depth) as Int
+  let width = std.measure.micrometer_count(m: asrock_altrad8ud_extent_along_rear_io) as Int
+  map(filter(asrock_altrad8ud_service_connector_edges, c => c.layout_item == item), c => PowerSocketEstimate {
+    connector: c, kind: kind,
+    from_rear: std.measure.micrometer(count: (u_px - f.rear_px) * depth / (f.front_px - f.rear_px)),
+    from_memory_edge: std.measure.micrometer(count: (v_px - f.memory_edge_px) * width / (f.pcie_edge_px - f.memory_edge_px)),
+    standing: f.standing
+  })
+}
+
+data altrad8ud_power_estimates: std.types.List<PowerSocketEstimate> = concat(
+  altrad8ud_power_center(item: 6, u_px: 618, v_px: 242, kind: MicroFitAtx4PinSignal),
+  concat(altrad8ud_power_center(item: 7, u_px: 626, v_px: 275, kind: Atx12V8Pin),
+    concat(altrad8ud_power_center(item: 13, u_px: 687, v_px: 518, kind: Atx12V8Pin),
+           altrad8ud_power_center(item: 15, u_px: 687, v_px: 558, kind: Atx12V8Pin))))

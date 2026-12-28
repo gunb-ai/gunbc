@@ -39,13 +39,13 @@ fn workspace_public_key_from_file(reference: std.types.NonEmptyStr, path: String
   let restricted = match mode { extdeps.tools.stat.StatFieldRead { value: value } => value == "400" || value == "600" || value == "644" extdeps.tools.stat.StatFieldUnread { detail: _ } => false }
   if !owned || !restricted { WorkspacePublicKeyNotAdmitted { reason: "workspace public-key catalog file is not root-owned and protected against other writers" } }
   else {
-    let read = std.resources.Filesystem.Read(path: path)
+    let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: path)
     if !read.success { WorkspacePublicKeyNotAdmitted { reason: "workspace public-key catalog file is unreadable" } }
     else { match workspace_public_key(reference: reference, text: read.content) {
       WorkspacePublicKeyRefused => WorkspacePublicKeyNotAdmitted { reason: "workspace public key contains options, extra records or an unsupported algorithm" }
       WorkspacePublicKeyTextAdmitted { key: text } => {
         let checked = gunbc.command_runner.run_shell_command_capture(command: extdeps.ssh.openssh_client_commands.ssh_keygen_fingerprint_command(key_file: path), transport: extdeps.exec.command.LocalExec)
-        let again = std.resources.Filesystem.Read(path: path)
+        let again = extdeps.filesystem.filesystem_io.Filesystem.Read(path: path)
         if !gunbc.command_runner.process_outcome_admitted(outcome: checked) || !again.success || again.content != read.content {
           WorkspacePublicKeyNotAdmitted { reason: "OpenSSH refused the public key or its catalog content changed during admission" }
         } else { WorkspacePublicKeyAdmitted { key: WorkspacePublicKey { reference: reference, line: text.line } } }

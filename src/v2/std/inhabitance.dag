@@ -128,14 +128,16 @@ fn inhabitance_declared_singleton(declared: v2.std.node.Node) -> v2.std.find_wit
 }
 
 fn inhabitance_node_mentions_type_variable(n: v2.std.node.Node, type_variables: std.types.List<v2.std.node.Symbol>) -> Bool {
-  fold(v2.std.node.node_subtree_nodes(root: n), init: false, f: fn(acc, m) {
-    acc || (match m.kind {
-      v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: id } } =>
-        fold(type_variables, init: false, f: fn(found, v) { found || (v == id) })
-      v2.std.node.TypeNode { connective: _ } => false
-      v2.std.node.ComputationNode { behavior: _ } => false
-    })
-  })
+  match v2.std.qualified_name.resolved_reference_path_optional(node: n, kind: v2.std.node.DeclarationReferenceKind) {
+    std.optional.Present { value: _ } => false
+    std.optional.Absent =>
+      (match n.kind {
+        v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: id } } =>
+          fold(type_variables, init: false, f: fn(found, v) { found || (v == id) })
+        v2.std.node.TypeNode { connective: _ } => false
+        v2.std.node.ComputationNode { behavior: _ } => false
+      }) || fold(n.children, init: false, f: fn(found, e) { found || inhabitance_node_mentions_type_variable(n: e.target, type_variables: type_variables) })
+  }
 }
 
 fn inhabitance_node_undecidable_reason(
@@ -569,7 +571,8 @@ fn inhabitance_application_refusal_reason(
   position: DeclaredTypePosition,
   find_witness_reason: v2.std.node.Symbol
 ) -> v2.std.node.Symbol {
-  if find_witness_reason == ^find_witness_reason_no_candidate {
+  if find_witness_reason == ^find_witness_reason_no_candidate
+    || find_witness_reason == ^infer_generic_formal_shape_mismatch {
     inhabitance_no_candidate_reason(position: position)
   } else {
     find_witness_reason

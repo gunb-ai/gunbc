@@ -51,17 +51,22 @@ fn workspace_commissioning_directive_decode_with_tree(body: extdeps.languages.js
                                           Absent => WorkspaceCommissioningDirectiveRefused { reason: "commissioning image digest is invalid" }
                                           Present { value: _ } => match filter(gunbc.runner.runner_slot_allocation.workspace_execution_slot_identities(), slot => (gunbc.build_cache.build_cache_instance.runner_slot_storage_key(slot: slot) as String) == slot_name).first() {
                                             Absent => WorkspaceCommissioningDirectiveRefused { reason: "commissioning slot is not designated for workspace use" }
-                                            Present { value: slot } => {
+                                            Present { value: slot } => match std.checked_arithmetic.checked_int_to_nat(n: cpu) {
+                                              Absent => WorkspaceCommissioningDirectiveRefused { reason: "commissioning identity, budget or source revision is invalid" }
+                                              Present { value: cpu_count } => match std.checked_arithmetic.checked_int_to_nat(n: memory) {
+                                                Absent => WorkspaceCommissioningDirectiveRefused { reason: "commissioning identity, budget or source revision is invalid" }
+                                                Present { value: memory_count } => {
                                               let provenance = gunbc.workspace_commissioning_transaction.WorkspaceCommissioningProvenance {
                                                 slot: slot, plan_hash: plan_hash as std.types.NonEmptyStr, source_revision: revision as std.types.NonEmptyStr, installed_tree_digest: tree_digest,
                                                 controller_digest: controller_digest as std.types.NonEmptyStr, guest_image_digest: image_digest as std.types.NonEmptyStr,
-                                                cpu_budget: std.measure.hardware_thread_count(count: cpu), attempt_envelope: std.measure.byte_size(memory),
+                                                cpu_budget: std.measure.hardware_thread_count(count: cpu_count), attempt_envelope: std.measure.byte_size(count: memory_count),
                                                 no_swap: no_swap, sanitation_observation: sanitation as std.types.NonEmptyStr,
                                               }
                                               if extdeps.languages.json.emit.serialize_json(v: body) == (gunbc.workspace_commissioning_store.workspace_commissioning_record_text(record: (gunbc.workspace_commissioning_transaction.WorkspaceCommissioningPrepared { provenance: provenance })) as String) {
                                                 WorkspaceCommissioningDirectiveReady { provenance: provenance }
                                               } else { WorkspaceCommissioningDirectiveRefused { reason: "commissioning credential has unknown, duplicate or inconsistent fields" } }
                                             }
+                                          } }
                                           }
                                         }
                                       } }

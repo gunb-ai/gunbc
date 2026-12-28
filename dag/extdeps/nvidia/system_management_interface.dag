@@ -391,7 +391,12 @@ fn nvidia_smi_utc_timestamp_micros(raw: String) -> std.measure.Microsecond? {
     match nat_cell(cells: secs, i: 1) { std.optional.Absent => none, std.optional.Present { value: ms } =>
       if mo < 1 || mo > 12 || d < 1 || d > 31 || h > 23 || mi > 59 || s > 60 || ms > 999 { none } else {
         let unix = extdeps.units.iso8601_calendar.iso8601_unix_seconds_at(date: extdeps.units.iso8601_calendar.Iso8601CivilDate { year: y, month: mo, day: d }, since_midnight: extdeps.units.iso8601_calendar.iso8601_seconds_since_midnight(hour: h, minute: mi, second: s))
-        if unix < 0 { none } else { std.optional.Present { value: std.measure.microsecond(count: unix * std.measure.micro_per_unit() + ms * std.measure.milli_per_unit()) } }
+        if unix < 0 { none } else {
+          match std.checked_arithmetic.checked_int_magnitude(a: unix) {
+            std.checked_arithmetic.CheckedNatReady { value: seconds } => std.optional.Present { value: std.measure.microsecond(count: seconds * std.measure.micro_per_unit() + ms * std.measure.milli_per_unit()) }
+            _ => none
+          }
+        }
       }
     } } } } } } }
   }

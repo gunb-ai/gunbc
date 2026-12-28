@@ -87,7 +87,7 @@ fn roadmap_serve_own_route_specs() -> std.types.List<extdeps.http.server.ServedR
     extdeps.http.server.ServedRouteSpec { method: extdeps.ietf.http_semantics.GET, raw: gunbc.roadmap.roadmap_site_surface_render.roadmap_site_dispatch_url_path as String, handler: DispatchJsonHandler },
     extdeps.http.server.ServedRouteSpec { method: extdeps.ietf.http_semantics.GET, raw: gunbc.roadmap.roadmap_site_surface_render.roadmap_site_health_path as String, handler: HealthzHandler },
     extdeps.http.server.ServedRouteSpec { method: extdeps.ietf.http_semantics.GET, raw: gunbc.roadmap.roadmap_serve_readiness.roadmap_serve_readiness_path as String, handler: RoadmapServeReadinessHandler },
-    extdeps.http.server.ServedRouteSpec { method: extdeps.ietf.http_semantics.GET, raw: "/instance.json", handler: DashboardInstanceHandler },
+    extdeps.http.server.ServedRouteSpec { method: extdeps.ietf.http_semantics.GET, raw: gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_document_path as String, handler: DashboardInstanceHandler },
     extdeps.http.server.ServedRouteSpec { method: extdeps.ietf.http_semantics.GET, raw: "/provider.json", handler: ProviderReadinessHandler },
     extdeps.http.server.ServedRouteSpec { method: extdeps.ietf.http_semantics.GET, raw: "/sessions.json", handler: SessionsJsonHandler },
     extdeps.http.server.ServedRouteSpec { method: extdeps.ietf.http_semantics.GET, raw: "/attempts.json", handler: AttemptsJsonHandler },
@@ -971,7 +971,7 @@ fn serve_fabric_pieces(
   revision: std.types.CommitSha,
 ) -> extdeps.http.server.ServeHttpResponse {
   let path = "/fabric/pieces"
-  if !gunbc.roadmap.piece_switch.enabled { serve_fabric_refusal(status: 403, reason: "automatic acceptance is off") }
+  if !gunbc.roadmap.piece_switch.owns_verdicts(mode: gunbc.roadmap.piece_switch.mode) { serve_fabric_refusal(status: 403, reason: "automatic acceptance is off") }
   else {
     let keyring = gunbc.auth.mac_keyring.read_mac_keyring(path: concat(instance.instance_root as String, "/piece-recorder-key") as std.types.NonEmptyStr, key_id: "piece-recorder/1" as extdeps.crypto.mac.MacKeyId)
     match gunbc.roadmap.roadmap_fabric_write.fabric_write_verify(action: gunbc.roadmap.roadmap_fabric_write.FabricRecordPieces, path: path, body: request.body, keyring: keyring, now: extdeps.clock.clock_unix_millis_read()) {
@@ -1209,7 +1209,7 @@ fn dashboard_instance_json_members(instance: gunbc.roadmap.roadmap_dashboard_ins
   let plan = gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_provision_plan_rows(instance: instance)
   [
     extdeps.languages.json.emit.json_kv(key: "schema", value: extdeps.languages.json.emit.json_string(s: gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_health_schema)),
-    extdeps.languages.json.emit.json_kv(key: "instance_id", value: extdeps.languages.json.emit.json_string(s: instance.instance_id as String)),
+    extdeps.languages.json.emit.json_kv(key: gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_id_member, value: extdeps.languages.json.emit.json_string(s: instance.instance_id as String)),
     extdeps.languages.json.emit.json_kv(key: "host_identity", value: extdeps.languages.json.emit.json_string(s: instance.host_identity as String)),
     extdeps.languages.json.emit.json_kv(
       key: "actuation",
@@ -1317,13 +1317,13 @@ fn roadmap_serve_invoke_over(
     DispatchAssetHandler => serve_text_response(status: 200, content_type: extdeps.http.server.text_javascript_utf8, body: gunbc.roadmap.roadmap_component.dispatch_client_js_source())
     IssueDetailPageHandler => serve_issue_detail_response_over(instance: instance, plan: plan(), params: params, request: request)
     IssueAssignmentContextHandler => serve_issue_assignment_context_over(instance: instance, plan: plan(), request: request, params: params)
-    IssueAssignHandler => if gunbc.roadmap.piece_switch.enabled { serve_fabric_refusal(status: 403, reason: "automatic acceptance owns starts and verdicts") } else { serve_issue_assign_response_over(instance: instance, plan: plan, request: request, params: params) }
+    IssueAssignHandler => if gunbc.roadmap.piece_switch.owns_starts(mode: gunbc.roadmap.piece_switch.mode) { serve_fabric_refusal(status: 403, reason: "the acceptor owns starts") } else { serve_issue_assign_response_over(instance: instance, plan: plan, request: request, params: params) }
     IssueCommentHandler => serve_issue_comment_response_over(instance: instance, plan: plan, request: request, params: params)
-    IssueCloseHandler => if gunbc.roadmap.piece_switch.enabled { serve_fabric_refusal(status: 403, reason: "automatic acceptance owns starts and verdicts") } else { serve_issue_close_response_over(instance: instance, plan: plan, request: request, params: params, read: serve_close_pr_readback) }
+    IssueCloseHandler => if gunbc.roadmap.piece_switch.owns_verdicts(mode: gunbc.roadmap.piece_switch.mode) { serve_fabric_refusal(status: 403, reason: "the acceptor owns verdicts") } else { serve_issue_close_response_over(instance: instance, plan: plan, request: request, params: params, read: serve_close_pr_readback) }
     IssueRetireHandler => serve_issue_retire_response_over(instance: instance, plan: plan, request: request, params: params)
     FabricNodeEventHandler => serve_fabric_node_event_response_over(instance: instance, request: request, params: params)
     FabricPiecesHandler => serve_fabric_pieces(instance: instance, request: request, revision: release_revision)
-    FabricAcceptanceHandler => if gunbc.roadmap.piece_switch.enabled { serve_fabric_refusal(status: 403, reason: "automatic acceptance owns starts and verdicts") } else { serve_fabric_acceptance_response_over(instance: instance, request: request) }
+    FabricAcceptanceHandler => if gunbc.roadmap.piece_switch.owns_verdicts(mode: gunbc.roadmap.piece_switch.mode) { serve_fabric_refusal(status: 403, reason: "the acceptor owns verdicts") } else { serve_fabric_acceptance_response_over(instance: instance, request: request) }
     IssueQueryHandler => serve_issue_query(instance: instance, request: request)
     IssueViewPreferencesReadHandler => serve_issue_view_preferences_over(instance: instance, request: request, saving: false)
     IssueViewPreferencesSaveHandler => serve_issue_view_preferences_over(instance: instance, request: request, saving: true)

@@ -278,7 +278,7 @@ fn runner_guest_tree_commands(root: String, image: gunbc.runner.runner_microvm.R
 }
 
 fn runner_guest_resolver_link_target() -> String {
-  extdeps.linux.procfs.procfs_path_literal(p: extdeps.linux.procfs.ProcNetPnp) as String
+  extdeps.linux.procfs_path.procfs_path_literal(p: extdeps.linux.procfs_path.ProcNetPnp) as String
 }
 
 fn runner_guest_tree_resolv_conf_path(root: String, image: gunbc.runner.runner_microvm.RunnerGuestImage) -> String {
@@ -333,10 +333,7 @@ data runner_guest_image_receipt_dir: String = "target"
 data runner_guest_image_receipt_path: String = "target/runner-guest-image-standing.txt"
 
 fn executor_home_wet() -> String? {
-  match extdeps.shell.shell.Env.Get(name: "HOME" as std.types.NonEmptyStr).value {
-    Absent => none
-    Present { value: h } => if std.algebra.trim(s: h) == "" { none } else { Present { value: h } }
-  }
+  gunbc.environment_value.environment_value_trimmed(name: "HOME" as std.types.NonEmptyStr)
 }
 
 fn measure_artifact_wet(root: String, artifact: gunbc.compute.vm_guest_artifacts.GuestBaseArtifact) -> gunbc.compute.vm_guest_artifacts.GuestArtifactVerdict {

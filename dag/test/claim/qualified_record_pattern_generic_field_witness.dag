@@ -1,0 +1,42 @@
+module test.claim.qualified_record_pattern_generic_field_witness
+
+
+fn located_rows(source: String, diagnostic_class: String, subject_name: String, cmp: gunbc.instruments.multi_module_compile_fixture.CensusCmp, k: Int) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: source)),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_located(diagnostic_class: diagnostic_class, subject_name: subject_name, severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
+    cmp: cmp,
+    k: k,
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_rows(),
+  )
+}
+
+data generic_record_head: String = "module probe_qrg\ntype Outcome\n  = Got { n: Int }\n  | Missing { why: String }\ntype Elsewhere\n  = Away { at: Int }\n  | Gone\ntype Boxed<T> {\n  result: T\n  note: Int\n}\nfn boxed_outcome() -> Boxed<Outcome> {\n  probe_qrg.Boxed { result: probe_qrg.Got { n: 3 }, note: 1 }\n}\n"
+
+data qualified_outer_qualified_inner: String = "fn read_qualified() -> Int {\n  match boxed_outcome() {\n    probe_qrg.Boxed { result: probe_qrg.Got { n: n }, note: _ } => n\n    probe_qrg.Boxed { result: probe_qrg.Missing { why: _ }, note: _ } => 0\n  }\n}\n"
+
+data bare_outer_bare_inner: String = "fn read_bare() -> Int {\n  match boxed_outcome() {\n    Boxed { result: Got { n: n }, note: _ } => n\n    Boxed { result: Missing { why: _ }, note: _ } => 0\n  }\n}\n"
+
+data qualified_outer_foreign_qualified_inner: String = "fn read_foreign_qualified() -> Int {\n  match boxed_outcome() {\n    probe_qrg.Boxed { result: probe_qrg.Away { at: a }, note: _ } => a\n    probe_qrg.Boxed { result: probe_qrg.Missing { why: _ }, note: _ } => 0\n  }\n}\n"
+
+data qualified_outer_foreign_bare_inner: String = "fn read_foreign_bare() -> Int {\n  match boxed_outcome() {\n    probe_qrg.Boxed { result: Away { at: a }, note: _ } => a\n    probe_qrg.Boxed { result: Missing { why: _ }, note: _ } => 0\n  }\n}\n"
+
+test data a_qualified_record_pattern_reads_its_generic_field_at_the_instantiated_type: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_blocking_classes_eq(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: concat(generic_record_head, qualified_outer_qualified_inner))),
+    classes: ["VariantNotFound", "UnresolvedType", "NonExhaustiveMatch"],
+    k: 0,
+  )
+
+test data the_bare_spelling_of_the_same_match_stays_clean: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_blocking_classes_eq(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: concat(generic_record_head, bare_outer_bare_inner))),
+    classes: ["VariantNotFound", "NonExhaustiveMatch"],
+    k: 0,
+  )
+
+test data a_qualified_variant_of_another_coproduct_in_the_generic_field_refuses: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  located_rows(source: concat(generic_record_head, qualified_outer_foreign_qualified_inner), diagnostic_class: "VariantNotFound", subject_name: "probe_qrg.Away", cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 1)
+
+test data a_bare_variant_of_another_coproduct_in_the_generic_field_refuses: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  located_rows(source: concat(generic_record_head, qualified_outer_foreign_bare_inner), diagnostic_class: "VariantNotFound", subject_name: "Away", cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 1)

@@ -495,10 +495,9 @@ fn expectation_line_count(stdout: String) -> Int {
 }
 
 fn converge_generation_reading() -> String {
-  let env = extdeps.shell.shell.Env.Get(name: extdeps.github.actions_environment.github_run_id_variable_name as std.types.NonEmptyStr)
-  match env.value {
-    Present { value: raw } => std.algebra.trim(s: raw)
-    Absent => ""
+  match gunbc.environment_value.environment_value_trimmed(name: extdeps.github.actions_environment.github_run_id_variable_name as std.types.NonEmptyStr) {
+    std.optional.Present { value: raw } => raw
+    std.optional.Absent => ""
   }
 }
 
@@ -612,10 +611,9 @@ fn bind_requested_host(expected: String, observed: String) -> HostBinding {
 }
 
 fn expected_host_reading() -> String {
-  let env = extdeps.shell.shell.Env.Get(name: gunbc.actions_run_binding.fleet_converge_expected_host_env_name as std.types.NonEmptyStr)
-  match env.value {
-    Present { value: raw } => std.algebra.trim(s: raw)
-    Absent => ""
+  match gunbc.environment_value.environment_value_trimmed(name: gunbc.actions_run_binding.fleet_converge_expected_host_env_name as std.types.NonEmptyStr) {
+    std.optional.Present { value: raw } => raw
+    std.optional.Absent => ""
   }
 }
 

@@ -336,7 +336,7 @@ fn audit_refuses_naming_one_of_its_own_packages(
 data unclassified_but_seeded_packages: std.types.List<gunbc.provisioning.ubuntu_autoinstall_seed.PackageIntent> = [
   gunbc.provisioning.ubuntu_autoinstall_seed.UnclassifiedPackage {
     name: "some-fleet-exporter" as std.types.NonEmptyStr,
-    answers: debconf_answer(
+    answers: gunbc.provisioning.ubuntu_autoinstall_seed.debconf_answer(
       owner: "some-fleet-exporter" as std.types.NonEmptyStr,
       kind: extdeps.debian.debconf.AnswerString,
       label: "some-fleet-exporter/dummy" as std.types.NonEmptyStr,
@@ -707,11 +707,11 @@ test fn the_h11ssl_amd64_seed_renders_from_its_rows() -> Bool {
                      gunbc.provisioning.ubuntu_autoinstall_seed.DocumentRefused { reason: _ } => false
                      gunbc.provisioning.ubuntu_autoinstall_seed.DocumentBuilt { payload: payload, content: content } =>
                        document_names_no_password_field(content: content)
-                         && !content.contains(needle: "identity")
-                         && content.contains(needle: "lock_passwd: true")
-                         && content.contains(needle: "allow-pw: false")
-                         && content.contains(needle: extdeps.ssh.keys.ssh_public_key_canonical_line(k: provisioning_key))
-                         && !content.contains(needle: extdeps.ssh.keys.ssh_public_key_line(k: provisioning_key))
+                         && !std.algebra.string_contains(s: content, pattern: "identity")
+                         && std.algebra.string_contains(s: content, pattern: "lock_passwd: true")
+                         && std.algebra.string_contains(s: content, pattern: "allow-pw: false")
+                         && std.algebra.string_contains(s: content, pattern: extdeps.ssh.keys.ssh_public_key_canonical_line(k: provisioning_key))
+                         && !std.algebra.string_contains(s: content, pattern: extdeps.ssh.keys.ssh_public_key_line(k: provisioning_key))
                          && (match gunbc.provisioning.public_nocloud_seed.admit_public_nocloud_seed( client_mac: x86_client_mac(), user_data: gunbc.os_install_emit.autoinstall_user_data_document(payload: payload), ) {
                               gunbc.provisioning.public_nocloud_seed.PublicSeedAdmitted { seed: minted } =>
                                 gunbc.provisioning.public_nocloud_seed.public_nocloud_seed_user_data(seed: minted).contains(needle: "lock_passwd: true")
@@ -1667,8 +1667,8 @@ test fn the_refusal_names_the_package_in_its_archive_spelling() -> Bool {
       match gunbc.provisioning.ubuntu_autoinstall_seed.audit_ubuntu_autoinstall_seed( network: network_posture, install_packages: unseeded_tzdata_packages, late_packages: [], locale: gunbc.provisioning.ubuntu_autoinstall_seed.EnUsUtf8, entry: entry, strategy: gunbc.boot_artifact_delivery.BootFromRemovableMedia, client_arch: none, architecture: extdeps.toolchain.types.Aarch64, credential: seeded_handle, ) {
         gunbc.provisioning.ubuntu_autoinstall_seed.SeedRefused { cause: gunbc.provisioning.ubuntu_autoinstall_seed.PackagePrompts { name: named, question: asked } } =>
           named == "tzdata" as std.types.NonEmptyStr
-            && asked.contains("tzdata/Areas")
-            && asked.contains("tzdata/Zones/")
+            && std.algebra.string_contains(s: asked, pattern: "tzdata/Areas")
+            && std.algebra.string_contains(s: asked, pattern: "tzdata/Zones/")
             && gunbc.provisioning.ubuntu_autoinstall_seed.known_prompting_package_name(package: gunbc.provisioning.ubuntu_autoinstall_seed.TzdataPackage) == named
         _ => false
       }
@@ -2095,9 +2095,9 @@ test fn a_seed_with_no_password_locks_the_account_instead_of_setting_a_default()
             gunbc.provisioning.ubuntu_autoinstall_seed.DocumentRefused { reason: _ } => false
             gunbc.provisioning.ubuntu_autoinstall_seed.DocumentBuilt { payload: _, content: content } =>
               document_names_no_password_field(content: content)
-                && !content.contains(password_lock_marker)
-                && content.contains(needle: "lock_passwd: true")
-                && content.contains(needle: "allow-pw: false")
+                && !std.algebra.string_contains(s: content, pattern: password_lock_marker)
+                && std.algebra.string_contains(s: content, pattern: "lock_passwd: true")
+                && std.algebra.string_contains(s: content, pattern: "allow-pw: false")
           }
       }
   }
@@ -2640,7 +2640,7 @@ test fn an_unexpected_segment_count_is_refused_as_not_a_digest() -> Bool {
 test fn an_unclassified_row_carries_the_answer_it_was_given() -> Bool {
   let seeded = gunbc.provisioning.ubuntu_autoinstall_seed.package_intent_diagnostic(intent: gunbc.provisioning.ubuntu_autoinstall_seed.UnclassifiedPackage {
     name: "some-fleet-exporter" as std.types.NonEmptyStr,
-    answers: debconf_answer(
+    answers: gunbc.provisioning.ubuntu_autoinstall_seed.debconf_answer(
       owner: "some-fleet-exporter" as std.types.NonEmptyStr,
       kind: extdeps.debian.debconf.AnswerString,
       label: "some-fleet-exporter/dummy" as std.types.NonEmptyStr,
@@ -2720,9 +2720,9 @@ test fn a_verified_silence_closes_no_question_but_is_still_shipped() -> Bool {
                 network: network_posture,
                 install_packages: clean_packages,
                 late_packages: [(gunbc.provisioning.ubuntu_autoinstall_seed.QuestionAnswered {
-                  package: CloudInitPackage,
+                  package: gunbc.provisioning.ubuntu_autoinstall_seed.CloudInitPackage,
                     answers: gunbc.provisioning.ubuntu_autoinstall_seed.debconf_answer_for(
-                      package: CloudInitPackage,
+                      package: gunbc.provisioning.ubuntu_autoinstall_seed.CloudInitPackage,
                       kind: extdeps.debian.debconf.AnswerMultiselect,
                       label: "cloud-init/datasources" as std.types.NonEmptyStr,
                       value: "None" as std.types.NonEmptyStr,
@@ -2870,7 +2870,7 @@ test fn everything_the_shipping_library_accepted_is_accepted_here_too() -> Bool 
     && stored_hash_gap_row_count() == 4
     && refused_row_count() == 13
     && std.algebra.length(xs: gunbc.provisioning.ubuntu_autoinstall_seed.crypt_library_acceptance.observed_on) == 3
-    && gunbc.provisioning.ubuntu_autoinstall_seed.crypt_library_acceptance.observed_build.contains("4.4.36-4build1")
+    && std.algebra.string_contains(s: gunbc.provisioning.ubuntu_autoinstall_seed.crypt_library_acceptance.observed_build, pattern: "4.4.36-4build1")
 }
 
 test fn everything_the_shipping_library_refused_is_refused_here_by_the_matching_arm() -> Bool {
@@ -3144,13 +3144,13 @@ test fn an_answer_record_written_by_another_package_closes_nothing_and_the_seed_
 data impersonated_tzdata_packages: std.types.List<gunbc.provisioning.ubuntu_autoinstall_seed.PackageIntent> = [
   gunbc.provisioning.ubuntu_autoinstall_seed.QuestionAnswered {
     package: gunbc.provisioning.ubuntu_autoinstall_seed.TzdataPackage,
-    answers: std.algebra.list_append(left: debconf_answer(
+    answers: std.algebra.list_append(left: gunbc.provisioning.ubuntu_autoinstall_seed.debconf_answer(
       owner: "openssh-server" as std.types.NonEmptyStr,
       kind: extdeps.debian.debconf.AnswerSelect,
       label: "tzdata/Areas" as std.types.NonEmptyStr,
       value: "America" as std.types.NonEmptyStr,
     ),
-      right: debconf_answer(
+      right: gunbc.provisioning.ubuntu_autoinstall_seed.debconf_answer(
         owner: "openssh-server" as std.types.NonEmptyStr,
         kind: extdeps.debian.debconf.AnswerSelect,
         label: "tzdata/Zones/America" as std.types.NonEmptyStr,
@@ -3209,7 +3209,7 @@ fn archive_authority() -> extdeps.external_authority.ExternalAuthority {
 test fn the_measurement_states_the_cause_it_could_not_observe() -> Bool {
   match gunbc.provisioning.ubuntu_autoinstall_seed.crypt_library_acceptance.owed {
     std.optional.Absent => false
-    std.optional.Present { value: owed } => owed.contains("*0") && owed.contains("errno=22")
+    std.optional.Present { value: owed } => std.algebra.string_contains(s: owed, pattern: "*0") && std.algebra.string_contains(s: owed, pattern: "errno=22")
   }
 }
 
@@ -3268,12 +3268,12 @@ test fn the_binding_digests_the_bytes_the_renderer_produced_not_a_summary_of_its
       match gunbc.provisioning.ubuntu_autoinstall_seed.seed_document(seed: pair.seed) {
         gunbc.provisioning.ubuntu_autoinstall_seed.DocumentRefused { reason: _ } => false
         gunbc.provisioning.ubuntu_autoinstall_seed.DocumentBuilt { payload: payload, content: content } =>
-          content.contains("#cloud-config")
-            && content.contains("autoinstall")
-            && content.contains("gunbc-admin")
-            && content.contains("allow-pw")
-            && content.contains(rig_credential_digest)
-            && !content.contains("changeme")
+          std.algebra.string_contains(s: content, pattern: "#cloud-config")
+            && std.algebra.string_contains(s: content, pattern: "autoinstall")
+            && std.algebra.string_contains(s: content, pattern: "gunbc-admin")
+            && std.algebra.string_contains(s: content, pattern: "allow-pw")
+            && std.algebra.string_contains(s: content, pattern: rig_credential_digest)
+            && !std.algebra.string_contains(s: content, pattern: "changeme")
             && document_digest_matches_content(binding_digest: pair.binding.document_digest, content: content)
             && document_body_is_the_emitters_own(payload: payload, body: content)
       }
@@ -3607,7 +3607,7 @@ test fn a_flag_mints_and_renders_while_the_answer_projection_skips_it() -> Bool 
 }
 
 test fn an_answer_whose_owner_carries_a_space_closes_nothing_and_the_seed_is_refused() -> Bool {
-  match std.algebra.length(xs: debconf_answer(
+  match std.algebra.length(xs: gunbc.provisioning.ubuntu_autoinstall_seed.debconf_answer(
     owner: "tzdata extra" as std.types.NonEmptyStr,
     kind: extdeps.debian.debconf.AnswerSelect,
     label: "tzdata/Areas" as std.types.NonEmptyStr,
@@ -3620,7 +3620,7 @@ test fn an_answer_whose_owner_carries_a_space_closes_nothing_and_the_seed_is_ref
             network: network_posture,
             install_packages: [(gunbc.provisioning.ubuntu_autoinstall_seed.QuestionAnswered {
               package: gunbc.provisioning.ubuntu_autoinstall_seed.TzdataPackage,
-              answers: debconf_answer(
+              answers: gunbc.provisioning.ubuntu_autoinstall_seed.debconf_answer(
                 owner: "tzdata extra" as std.types.NonEmptyStr,
                 kind: extdeps.debian.debconf.AnswerSelect,
                 label: "tzdata/Areas" as std.types.NonEmptyStr,
@@ -3901,8 +3901,8 @@ test fn the_served_document_installs_the_ssh_server_exactly_when_the_package_set
       match binding_with_packages(packages: packages_without_openssh()) {
         std.optional.Absent => false
         std.optional.Present { value: without_ssh } =>
-          with_ssh.served.user_data.contains(needle: "install-server")
-            && !without_ssh.served.user_data.contains(needle: "install-server")
+          std.algebra.string_contains(s: with_ssh.served.user_data, pattern: "install-server")
+            && !std.algebra.string_contains(s: without_ssh.served.user_data, pattern: "install-server")
       }
   }
 }
@@ -3949,7 +3949,7 @@ test fn the_preseed_carries_the_records_of_an_unclassified_row() -> Bool {
   match gunbc.provisioning.ubuntu_autoinstall_seed.seed_preseed_file(intents: [
     (gunbc.provisioning.ubuntu_autoinstall_seed.UnclassifiedPackage {
       name: "some-asker" as std.types.NonEmptyStr,
-      answers: debconf_answer(
+      answers: gunbc.provisioning.ubuntu_autoinstall_seed.debconf_answer(
         owner: "some-asker" as std.types.NonEmptyStr,
         kind: extdeps.debian.debconf.AnswerString,
         label: "some-asker/first" as std.types.NonEmptyStr,

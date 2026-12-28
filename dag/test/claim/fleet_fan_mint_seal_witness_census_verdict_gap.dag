@@ -1,0 +1,28 @@
+module test.claim.fleet_fan_mint_seal_witness_census_verdict_gap
+
+fn fan_census_of(source: String) -> gunbc.compile_diagnostic_census.CompileDiagnosticCensus {
+  compile_dag_diagnostic_census(source)
+}
+
+fn clean_verdict(source: String, expect_clean: Bool) -> gunbc.compile_census_probe.CensusVerdict {
+  match fan_census_of(source: legal_baseline_source) {
+    gunbc.compile_diagnostic_census.CensusObserved { rows: base } => match fan_census_of(source: source) {
+      gunbc.compile_diagnostic_census.CensusObserved { rows: with_fn } =>
+        gunbc.compile_census_probe.census_premise(name: "the blocking histogram equals the baseline's exactly when the module is clean", holds: gunbc.compile_diagnostic_census.census_blocking_histograms_equal(a: base, b: with_fn) == expect_clean)
+      gunbc.compile_diagnostic_census.CensusNotRunnable { cause: cause } => gunbc.compile_census_probe.CensusUnobserved { cause: cause }
+    }
+    gunbc.compile_diagnostic_census.CensusNotRunnable { cause: cause } => gunbc.compile_census_probe.CensusUnobserved { cause: cause }
+  }
+}
+
+data moduleless_source: String = "fn probe_fan_moduleless() -> Int { 1 }\n"
+
+data legal_baseline_source: String = "module probe_fan_legal\nimport std.types { Int }\nimport gunbc.fleet.fleet_fan_converge { FleetFanReadReceipt }\n"
+
+test fn a_census_that_cannot_run_is_unobserved_not_clean() -> Bool {
+  match clean_verdict(source: moduleless_source, expect_clean: false) {
+    gunbc.compile_census_probe.CensusUnobserved { cause: _ } => true
+    gunbc.compile_census_probe.CensusHeld {} => false
+    gunbc.compile_census_probe.CensusDisagreed { reason: _ } => false
+  }
+}

@@ -2,7 +2,7 @@ module test.manual.systemd_unit_run_live_observation
 
 
 fn live_unit_observation(unit: String) -> UnitInvocationObservation
-  uses fs: Filesystem
+  uses fs: std.resources.Filesystem
 {
   let inv = extdeps.systemd.systemctl.systemd.Systemctl.ShowProperty(unit: unit, property: extdeps.systemd.systemd_unit_property_wire(property: extdeps.systemd.InvocationIDProperty))
   let boot = extdeps.filesystem.filesystem_io.Filesystem.Read(path: extdeps.linux.kernel_random.kernel_boot_id_path)
@@ -12,7 +12,7 @@ fn live_unit_observation(unit: String) -> UnitInvocationObservation
 }
 
 fn systemd_unit_run_live_observation(unit: String, other_unit: String, expected_invocation: String, expected_boot_id: String, expected_btime: String) -> std.process.ProcessExit
-  uses fs: Filesystem
+  uses fs: std.resources.Filesystem
 {
   match live_unit_observation(unit: unit) {
     gunbc.systemd_unit_invocation_liveness.UnitInvocationPresent { unit: _, run: r } => {

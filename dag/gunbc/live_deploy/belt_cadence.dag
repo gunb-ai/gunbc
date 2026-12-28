@@ -20,7 +20,7 @@ type EntryCompileSample {
   standing: extdeps.external_authority.CitedFigureStanding
 }
 
-data verify_entry_compile_samples: List<EntryCompileSample> = [
+data verify_entry_compile_samples: std.types.List<EntryCompileSample> = [
   EntryCompileSample {
     entry: "dag/gunbc/roadmap/roadmap_belt_tick_cli.dag",
     seconds: std.measure.second(count: 4143),
@@ -33,24 +33,24 @@ data verify_entry_compile_samples: List<EntryCompileSample> = [
   },
 ]
 
-data verify_entries_ceiling: Nat = 2
-data verify_run_headroom_percent: Nat = 50
+data verify_entries_ceiling: std.nat.Nat = 2
+data verify_run_headroom_percent: std.nat.Nat = 50
 data verify_run_slack: std.measure.Second = std.measure.second(count: 900)
 
 type VerifyRunBound
   = VerifyRunBounded { bound: std.measure.Second, entries: Int }
-  | VerifyRunProvisional { bound: std.measure.Second, entries: Int, unsampled: List<String>, borrowed_entry: String, borrowed_seconds: std.measure.Second }
+  | VerifyRunProvisional { bound: std.measure.Second, entries: Int, unsampled: std.types.List<String>, borrowed_entry: String, borrowed_seconds: std.measure.Second }
   | VerifyRunOverCeiling { entries: Int, ceiling: Int }
   | VerifyRunUnsampled { entry: String }
 
-fn verify_entry_sample_seconds(samples: List<EntryCompileSample>, entry: String) -> Nat? {
+fn verify_entry_sample_seconds(samples: std.types.List<EntryCompileSample>, entry: String) -> std.nat.Nat? {
   match filter(samples, s => s.entry == entry) {
     Empty {} => none
     Cons { head: first, tail: _ } => Present { value: std.measure.second_count(s: first.seconds) }
   }
 }
 
-fn verify_slowest_sample(samples: List<EntryCompileSample>) -> EntryCompileSample? {
+fn verify_slowest_sample(samples: std.types.List<EntryCompileSample>) -> EntryCompileSample? {
   let slowest = fold(samples, init: std.measure.second_count(s: std.measure.second(count: 0)), f: (acc, s) => if std.measure.second_count(s: s.seconds) > acc { std.measure.second_count(s: s.seconds) } else { acc })
   match filter(samples, s => std.measure.second_count(s: s.seconds) == slowest) {
     Empty {} => none
@@ -58,7 +58,7 @@ fn verify_slowest_sample(samples: List<EntryCompileSample>) -> EntryCompileSampl
   }
 }
 
-fn verify_run_bound_for(entries: List<String>, samples: List<EntryCompileSample>, ceiling: Nat, headroom_percent: Nat, slack: std.measure.Second) -> VerifyRunBound {
+fn verify_run_bound_for(entries: std.types.List<String>, samples: std.types.List<EntryCompileSample>, ceiling: std.nat.Nat, headroom_percent: std.nat.Nat, slack: std.measure.Second) -> VerifyRunBound {
   if length(entries) > std.integer.nat_to_int(n: ceiling) {
     VerifyRunOverCeiling { entries: length(entries), ceiling: std.integer.nat_to_int(n: ceiling) }
   } else {
@@ -87,7 +87,7 @@ fn verify_run_bound_for(entries: List<String>, samples: List<EntryCompileSample>
   }
 }
 
-fn verify_uncited_sample_count(samples: List<EntryCompileSample>) -> Int {
+fn verify_uncited_sample_count(samples: std.types.List<EntryCompileSample>) -> Int {
   length(filter(samples, s => match s.standing {
     extdeps.external_authority.TranscribedUncited { read_obligation: _ } => true
     extdeps.external_authority.CitedToAuthority { authority: _ } => false
@@ -135,7 +135,7 @@ fn instance_obligation_run_bound(kind: gunbc.roadmap.roadmap_belt_obligation.Bel
   }
 }
 
-fn verify_outer_run_bound_for(samples: List<EntryCompileSample>, ceiling: Nat, headroom_percent: Nat, slack: std.measure.Second) -> std.measure.Second {
+fn verify_outer_run_bound_for(samples: std.types.List<EntryCompileSample>, ceiling: std.nat.Nat, headroom_percent: std.nat.Nat, slack: std.measure.Second) -> std.measure.Second {
   let slowest = match verify_slowest_sample(samples: samples) {
     Present { value: v } => std.measure.second_count(s: v.seconds)
     Absent => 0

@@ -107,13 +107,14 @@ fn gap_text(g: gunbc.serving.serving_benchmark_run_receipt.ServingBenchmarkGap) 
   }
 }
 
-fn level_line(l: gunbc.serving.serving_benchmark_run_receipt.ServingLevelResult) -> String {
+fn level_line(telemetry: std.types.List<gunbc.serving.serving_benchmark_run_receipt.LevelTelemetry>, l: gunbc.serving.serving_benchmark_run_receipt.ServingLevelResult) -> String {
   join([
     "level active=", to_string(l.active),
     " rounds=", to_string(l.rounds),
     " generated=", to_string(std.measure.token_count_value(t: l.generated)),
     " window_us=", to_string(std.measure.microsecond_count(m: l.window)),
     " aggregate_e2e_milli_tps=", to_string(std.measure.milli_tokens_per_second_count(r: l.aggregate_end_to_end)),
+    gunbc.serving.serving_benchmark_run_receipt.group_energy_text(telemetry: telemetry, active: l.active, window_us: std.measure.microsecond_count(m: l.window), tokens: std.measure.token_count_value(t: l.generated)),
     " decode_median_milli_tps=", to_string(std.measure.milli_tokens_per_second_count(r: l.decode_median)),
     " completed_turns_per_hour=", to_string(std.measure.events_per_hour_count(r: l.completed_turns_per_hour)),
     " engine_cpu_millicores=", to_string(std.measure.millicore_count(m: l.engine_cpu_busy)),
@@ -298,7 +299,7 @@ fn admitted_report(inputs: PinnedInputs, principal_facts: String, before: String
                               not_held(stdout: concat(section(title: "refused", body: join(map(g, x => concat(gap_text(g: x), "\n")), "")), evidence_out), reason: concat("receipt refused: ", join(map(g, x => gap_text(g: x)), "; ")))
                             gunbc.serving.serving_benchmark_run_receipt.ServingBenchmarkRunAdmitted { receipt: _, levels: ls } =>
                               std.compiler_entry.NativeClaimReport {
-                                stdout: concat(section(title: concat("admitted ", serving_benchmark_run_version.name as String), body: join(map(ls, l => level_line(l: l)), "")), evidence_out),
+                                stdout: concat(section(title: concat("admitted ", serving_benchmark_run_version.name as String), body: join(map(ls, l => level_line(telemetry: telemetry, l: l)), "")), evidence_out),
                                 terminal: std.compiler_entry.NativeClaimHeld,
                               }
                           }
