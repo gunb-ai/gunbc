@@ -122,7 +122,7 @@ fn controller_removal(port: extdeps.boards.types.OnboardEthernetPortRow, sibling
         route: r,
       }
       std.optional.Absent => RemovalUnmodeled {
-        cause: join(["no port on the ", port.controller as String, " is admitted, but its PCIe path has not been read on this board (gunbc.fleet.board_function_topology ethernet_controller_topology_rows), so the host has no route to remove it"], "") as std.types.NonEmptyStr,
+        cause: join(["no port on the ", port.controller as String, " is admitted, but its mapped controller or PCIe path is unresolved, so the host has no route to remove it"], "") as std.types.NonEmptyStr,
       }
     }
   }
@@ -155,7 +155,9 @@ fn host_side_removal(host: product.host_identity.HostIdentity, catalog: extdeps.
         port: port,
         siblings: siblings,
         sibling_admissions: map(siblings, s => board_function_admission(host: host, f: extdeps.boards.types.OnboardEthernetPort { port: s })),
-        route: gunbc.fleet.board_function_topology.ethernet_controller_detach_route(catalog: catalog, controller: port.controller),
+        route: if extdeps.boards.types.board_port_route_identified(catalog: catalog, port: port) {
+          gunbc.fleet.board_function_topology.ethernet_controller_detach_route(catalog: catalog, controller: port.controller)
+        } else { std.optional.Absent },
       )
     }
     extdeps.boards.types.PcieErrorFirmwareFirstHandling => RemovalUnmodeled {
@@ -208,7 +210,7 @@ fn machine_board_function_plans(row: gunbc.fleet.machine_board.MachineBoardRow) 
   match row.board {
     gunbc.fleet.machine_board.MachineBoardCatalogued { catalog, source: _ } =>
       concat(map(board_functions, f => function_plan(host: row.host, f: f, removal: board_function_removal(host: row.host, catalog: catalog, f: f))), port_plans(host: row.host, catalog: catalog))
-    gunbc.fleet.machine_board.MachineBoardUncatalogued { board, rear_panel: _, obligation } => map(board_functions, f => function_plan(
+    gunbc.fleet.machine_board.MachineBoardUncatalogued { physical: _, board, rear_panel: _, obligation } => map(board_functions, f => function_plan(
       host: row.host,
       f: f,
       removal: RemovalUnmodeled { cause: concat(board as String, concat(" has no board catalog row: ", obligation as String)) as std.types.NonEmptyStr },

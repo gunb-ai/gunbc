@@ -50,8 +50,15 @@ fn one_cable_jacks_on(positions: std.types.List<extdeps.boards.types.RearConnect
 
 fn machine_one_cable_jacks(board: gunbc.fleet.machine_board.MachineBoardStanding) -> OneCableJacks {
   match board {
-    gunbc.fleet.machine_board.MachineBoardCatalogued { catalog, source: _ } => one_cable_jacks(ports: catalog.onboard_ethernet_ports, panel: catalog.rear_panel)
-    gunbc.fleet.machine_board.MachineBoardUncatalogued { board: _, rear_panel, obligation } => one_cable_jacks(ports: extdeps.boards.types.PortRowsNotRead { obligation: obligation }, panel: rear_panel)
+    gunbc.fleet.machine_board.MachineBoardCatalogued { catalog, source: _ } =>
+      match catalog.onboard_ethernet_ports {
+        extdeps.boards.types.PortRowsNotRead { obligation } => OneCableJacksUnknown { cause: obligation }
+        extdeps.boards.types.PortRowsStated { rows: _ } =>
+          if extdeps.boards.types.catalog_ports_mapped(catalog: catalog) {
+            one_cable_jacks(ports: catalog.onboard_ethernet_ports, panel: catalog.rear_panel)
+          } else { OneCableJacksUnknown { cause: "reconcile the controller instance, BMC connection and rear port with the board map" } }
+      }
+    gunbc.fleet.machine_board.MachineBoardUncatalogued { physical: _, board: _, rear_panel, obligation } => one_cable_jacks(ports: extdeps.boards.types.PortRowsNotRead { obligation: obligation }, panel: rear_panel)
     gunbc.fleet.machine_board.MachineBoardProviderOwned { provider } => OneCableJacksUnknown { cause: provider }
   }
 }
@@ -63,6 +70,8 @@ fn connector_text(c: extdeps.boards.types.RearConnector) -> String {
     extdeps.boards.types.RearVga => "VGA"
     extdeps.boards.types.RearSerial => "serial"
     extdeps.boards.types.RearUsb => "USB"
+    extdeps.boards.types.RearIndicator { label } => concat(label as String, " indicator")
+    extdeps.boards.types.RearDebug => "debug"
     extdeps.boards.types.RearPs2 => "PS/2"
     extdeps.boards.types.RearButton { label } => concat(label as String, " button")
   }
@@ -162,7 +171,7 @@ fn port_interruptions(port: extdeps.boards.types.OnboardEthernetPortRow) -> Stri
 fn machine_interruptions(board: gunbc.fleet.machine_board.MachineBoardStanding) -> String {
   match board {
     gunbc.fleet.machine_board.MachineBoardCatalogued { catalog, source: _ } => shared_port_interruptions(ports: catalog.onboard_ethernet_ports)
-    gunbc.fleet.machine_board.MachineBoardUncatalogued { board: _, rear_panel: _, obligation: _ } => ""
+    gunbc.fleet.machine_board.MachineBoardUncatalogued { physical: _, board: _, rear_panel: _, obligation: _ } => ""
     gunbc.fleet.machine_board.MachineBoardProviderOwned { provider: _ } => ""
   }
 }

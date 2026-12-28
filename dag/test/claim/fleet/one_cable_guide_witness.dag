@@ -159,3 +159,77 @@ test fn a_hold_covers_resets_and_never_a_power_off() -> Bool {
       && extdeps.network.management_link.management_link_across(hold: h, event: extdeps.network.management_link.MainPowerLoss) == extdeps.network.management_link.LinkMayDrop)
     && extdeps.network.management_link.management_link_across(hold: extdeps.network.management_link.ManagementLinkHold { register: "designed", enabled_by: "designed", holds_through: [], does_not_hold_through: [], citation: "designed" }, event: extdeps.network.management_link.HostPcieReset) == extdeps.network.management_link.LinkOutcomeNotStated
 }
+
+test fn every_machine_accounts_for_its_physical_board() -> Bool {
+  length(gunbc.fleet.machine_board.machine_board_rows) == length(gunbc.hostname_allocation.operator_hosts)
+    && all(gunbc.hostname_allocation.operator_hosts, h => length(filter(gunbc.fleet.machine_board.machine_board_rows, r => product.host_identity.host_identity_eq(a: r.host, b: h))) == 1)
+    && all(gunbc.fleet.machine_board.machine_board_rows, r => gunbc.fleet.machine_board.machine_board_map_named(board: r.board))
+}
+
+fn map_with_paths(layout: extdeps.boards.types.BoardLayout, paths: std.types.List<extdeps.boards.types.BoardPath>) -> extdeps.boards.types.BoardLayout {
+  extdeps.boards.types.BoardLayout { subject: layout.subject, source: layout.source, frame: layout.frame, parts: layout.parts, paths: paths, read_obligation: layout.read_obligation }
+}
+
+test fn missing_or_ambiguous_paths_never_name_a_controller() -> Bool {
+  let layout = extdeps.boards.asrock_rack.altra_physical_layout
+  let lan = extdeps.boards.asrock_rack.asrock_altrad8ud_1l2t_lan1
+  let copper = filter(layout.paths, e => e.target == lan.designator && e.signal == extdeps.boards.types.PathCopper)
+  let dangling = extdeps.boards.types.BoardPath { origin: "missing", target: "LAN1", signal: extdeps.boards.types.PathCopper, standing: extdeps.boards.types.DiagramStated, basis: "negative control" }
+  let doubled = map_with_paths(layout: layout, paths: concat(layout.paths, copper))
+  let no_sideband = map_with_paths(layout: layout, paths: filter(layout.paths, e => e.signal != extdeps.boards.types.PathSideband))
+  length(copper) == 1
+    && (match extdeps.boards.types.board_nic_instance(layout: doubled, port: lan) { std.optional.Absent => true  _ => false })
+    && !extdeps.boards.types.board_sideband_matches(layout: no_sideband, instance: "X550", sharing: lan.bmc_sharing)
+    && !extdeps.boards.types.board_layout_well_formed(layout: map_with_paths(layout: layout, paths: [dangling]))
+    && !extdeps.boards.types.board_layout_well_formed(layout: map_with_paths(layout: layout, paths: []))
+}
+
+test fn a_controller_model_is_not_an_instance() -> Bool {
+  let a = extdeps.boards.asrock_rack.asrock_altrad8ud_1l2t_catalog
+  let s = extdeps.boards.supermicro_h11ssl.supermicro_h11ssl_catalog
+  extdeps.boards.types.catalog_ports_mapped(catalog: a) && extdeps.boards.types.catalog_ports_mapped(catalog: s)
+    && extdeps.boards.types.board_port_route_identified(catalog: a, port: extdeps.boards.asrock_rack.asrock_altrad8ud_1l2t_lan1)
+    && !extdeps.boards.types.board_port_route_identified(catalog: s, port: extdeps.boards.supermicro_h11ssl.supermicro_h11ssl_lan1)
+    && !extdeps.boards.types.catalog_ports_mapped(catalog: extdeps.boards.gigabyte.gigabyte_mp72_hb0_catalog)
+    && !extdeps.boards.types.catalog_ports_mapped(catalog: extdeps.boards.jwipc_p10dre_n4i.jwipc_p10dre_n4i_catalog)
+    && same_nic_instance(layout: a.layout, left: extdeps.boards.asrock_rack.asrock_altrad8ud_1l2t_lan1, right: extdeps.boards.asrock_rack.asrock_altrad8ud_1l2t_lan2)
+    && !same_nic_instance(layout: s.layout, left: extdeps.boards.supermicro_h11ssl.supermicro_h11ssl_lan1, right: extdeps.boards.supermicro_h11ssl.supermicro_h11ssl_lan2)
+}
+
+fn same_nic_instance(layout: extdeps.boards.types.BoardLayout, left: extdeps.boards.types.OnboardEthernetPortRow, right: extdeps.boards.types.OnboardEthernetPortRow) -> Bool {
+  match extdeps.boards.types.board_nic_instance(layout: layout, port: left) {
+    std.optional.Absent => false
+    std.optional.Present { value: a } => match extdeps.boards.types.board_nic_instance(layout: layout, port: right) {
+      std.optional.Absent => false
+      std.optional.Present { value: b } => a == b
+    }
+  }
+}
+
+test fn altra_layout_uses_unique_sites_and_resolved_ends() -> Bool {
+  extdeps.boards.types.board_layout_well_formed(layout: extdeps.boards.asrock_rack.altra_physical_layout)
+}
+
+test fn h11_layout_uses_unique_sites_and_resolved_ends() -> Bool {
+  extdeps.boards.types.board_layout_well_formed(layout: extdeps.boards.supermicro_h11ssl.h11_physical_layout)
+}
+
+test fn mp72_layout_uses_unique_sites_and_resolved_ends() -> Bool {
+  extdeps.boards.types.board_layout_well_formed(layout: extdeps.boards.gigabyte.mp72_physical_layout)
+}
+
+test fn jwipc_layout_uses_unique_sites_and_resolved_ends() -> Bool {
+  extdeps.boards.types.board_layout_well_formed(layout: extdeps.boards.jwipc_p10dre_n4i.jwipc_physical_layout)
+}
+
+test fn collins_layout_uses_unique_sites_and_resolved_ends() -> Bool {
+  extdeps.boards.types.board_layout_well_formed(layout: extdeps.ampere.mt_collins_1u_product_brief.specifications.collins_physical_layout)
+}
+
+test fn jade_layout_uses_unique_sites_and_resolved_ends() -> Bool {
+  extdeps.boards.types.board_layout_well_formed(layout: extdeps.ocp.mt_jade.platform.jade_physical_layout)
+}
+
+test fn h8_layout_uses_unique_sites_and_resolved_ends() -> Bool {
+  extdeps.boards.types.board_layout_well_formed(layout: extdeps.boards.h8dg6_layout.h8_physical_layout)
+}
