@@ -1077,3 +1077,39 @@ test fn w_the_preflight_step_reads_no_secret_and_speaks_only_in_this_mode() -> B
         && std.algebra.string_contains(s: managed_host_install_step_if(st: preflight), pattern: gunbc.fleet.fleet_converge_workflow.fleet_converge_workflow_mode_wire(mode: gunbc.fleet.fleet_converge_workflow.ManagedHostNetworkInstall))
   }
 }
+
+data ci_foreign_controller_address: std.types.NonEmptyStr = "203.0.113.91" as std.types.NonEmptyStr
+
+data ci_foreign_controller: extdeps.bmc.endpoint.BmcControllerEndpoint = extdeps.bmc.endpoint.BmcControllerEndpoint { host: ci_foreign_controller_address }
+
+data ci_committed_controller: extdeps.bmc.endpoint.BmcControllerEndpoint = extdeps.bmc.endpoint.BmcControllerEndpoint { host: host_021171_bmc_address as std.types.NonEmptyStr }
+
+fn ci_injected_arrival_rows(endpoint: extdeps.bmc.endpoint.BmcControllerEndpoint) -> std.types.List<gunbc.machine_intake.arrival_subject.ArrivalSecuredControllerEvidence> {
+  let secure = test.claim.host.network_install_witness.host_021171_secured_standing(endpoint: endpoint)
+  [ gunbc.machine_intake.arrival_subject.ArrivalSecuredControllerEvidence { host: ci_host, access: test.claim.host.network_install_witness.host_021171_access_observation(endpoint: endpoint), secure: secure, observed: secure.subject } ]
+}
+
+test fn w_the_ci_boot_subject_line_names_the_endpoint_refusal_for_a_foreign_bound_controller() -> Bool {
+  let lines = gunbc.host.network_install_ci.network_install_ci_boot_subject_missing_in(
+    rows: ci_injected_arrival_rows(endpoint: ci_foreign_controller),
+    host: ci_host,
+    admission: test.claim.host.network_install_witness.host_021171_unit_admission(),
+    capability_row_override: std.optional.Present { value: test.claim.host.network_install_witness.install_capability_row() },
+  )
+  std.algebra.length(xs: lines) == 1
+    && any(xs: lines, predicate: fn(m) {
+      (m.input as String) == "the arrival's boot subject bound to its own secured controller"
+        && std.algebra.string_contains(s: m.cause as String, pattern: "the run named controller")
+        && std.algebra.string_contains(s: m.cause as String, pattern: "but the unit is bound to")
+        && std.algebra.string_contains(s: m.cause as String, pattern: ci_foreign_controller_address as String)
+    })
+}
+
+test fn w_the_ci_boot_subject_line_is_absent_for_the_bound_controller() -> Bool {
+  std.algebra.length(xs: gunbc.host.network_install_ci.network_install_ci_boot_subject_missing_in(
+    rows: ci_injected_arrival_rows(endpoint: ci_committed_controller),
+    host: ci_host,
+    admission: test.claim.host.network_install_witness.host_021171_unit_admission(),
+    capability_row_override: std.optional.Present { value: test.claim.host.network_install_witness.install_capability_row() },
+  )) == 0
+}

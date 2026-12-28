@@ -713,18 +713,19 @@ fn network_install_ci_boot_subject_missing(host: product.host_identity.HostIdent
     rows: gunbc.machine_intake.arrival_subject.arrival_secured_controller_evidence,
     host: host,
     admission: gunbc.fleet.fleet_machine_unit_binding.fleet_machine_unit_admission,
+    capability_row_override: std.optional.Absent,
   )
 }
 
-fn network_install_ci_boot_subject_missing_in(rows: std.types.List<gunbc.machine_intake.arrival_subject.ArrivalSecuredControllerEvidence>, host: product.host_identity.HostIdentity, admission: gunbc.fleet.fleet_machine_unit_binding.MachineUnitAdmission) -> std.types.List<NetworkInstallCiMissing> {
+fn network_install_ci_boot_subject_missing_in(rows: std.types.List<gunbc.machine_intake.arrival_subject.ArrivalSecuredControllerEvidence>, host: product.host_identity.HostIdentity, admission: gunbc.fleet.fleet_machine_unit_binding.MachineUnitAdmission, capability_row_override: std.optional.Optional<extdeps.bmc.capability.BmcFirmwareReleaseCapabilityRow>) -> std.types.List<NetworkInstallCiMissing> {
   match gunbc.machine_intake.arrival_subject.arrival_secured_controller_evidence_in(rows: rows, host: host, admission: admission) {
     gunbc.machine_intake.arrival_subject.ArrivalSecuredControllerEvidenceFound { admitted: evidence } => match gunbc.machine_intake.bmc_write_controller.bmc_write_controller_row(host: host) {
       std.optional.Absent => []
       std.optional.Present { value: controller_row } => match network_install_ci_route(row: controller_row) {
         std.optional.Absent => []
-        std.optional.Present { value: route } => match network_install_ci_capability_row_for(evidence: evidence) {
+        std.optional.Present { value: route } => match network_install_ci_capability_row_or_override(evidence: evidence, override: capability_row_override) {
           std.optional.Present { value: capability_row } =>
-            match gunbc.host.install_boot_subject.admit_install_boot_subject_with_controller_row(
+            match gunbc.host.network_install.network_install_run_boot_subject_guard(
               population: gunbc.machine_intake.arrival_subject.arrival_converge_population,
               managed: network_install_ci_managed_list(),
               intended_controller: controller_row.endpoint,
@@ -735,12 +736,13 @@ fn network_install_ci_boot_subject_missing_in(rows: std.types.List<gunbc.machine
               qualification: std.optional.Absent,
               controller_row: std.optional.Present { value: controller_row },
             ) {
-              gunbc.host.install_boot_subject.InstallBootSubjectAdmitted { subject: _ } => []
-              gunbc.host.install_boot_subject.InstallBootSubjectRefused { cause: cause } =>
+              std.optional.Absent => []
+              std.optional.Present { value: gunbc.host.network_install.BootSubjectRefused { cause: cause } } =>
                 [ NetworkInstallCiMissing {
                     input: "the arrival's boot subject bound to its own secured controller",
                     cause: gunbc.host.network_install.network_install_boot_subject_cause_text(cause: cause) as std.types.NonEmptyStr,
                   } ]
+              std.optional.Present { value: _ } => []
             }
           std.optional.Absent => []
         }
@@ -1478,6 +1480,13 @@ fn network_install_ci_capability_row(host: product.host_identity.HostIdentity, a
   match gunbc.machine_intake.arrival_subject.arrival_secured_controller_evidence_for(host: host, admission: admission) {
     std.optional.Absent => std.optional.Absent
     std.optional.Present { value: evidence } => network_install_ci_capability_row_for(evidence: evidence)
+  }
+}
+
+fn network_install_ci_capability_row_or_override(evidence: gunbc.machine_intake.arrival_subject.ArrivalSecuredControllerEvidenceAdmitted, override: std.optional.Optional<extdeps.bmc.capability.BmcFirmwareReleaseCapabilityRow>) -> std.optional.Optional<extdeps.bmc.capability.BmcFirmwareReleaseCapabilityRow> {
+  match override {
+    std.optional.Present { value: capability_row } => std.optional.Present { value: capability_row }
+    std.optional.Absent => network_install_ci_capability_row_for(evidence: evidence)
   }
 }
 
