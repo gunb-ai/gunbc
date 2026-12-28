@@ -4373,30 +4373,6 @@ fn try_index_source_root_into_module_index(
     Ok(())
 }
 
-fn extend_with_reference_closure_for_pool(
-    sources: Vec<Rc<v1_compiler_compile::SourceFile>>,
-    mei: &MultiEntryIndex,
-) -> Result<Vec<Rc<v1_compiler_compile::SourceFile>>, String> {
-    extend_sources_via_demanded_edges(sources, &pool_path_lookup(mei), |source| {
-        let edges = build_both_closure_edge_index(mei, source)?;
-        let file = workspace_relative_repo_path(&source.path);
-        // This consumer owns its path list, so it takes spelled `String`s; the index keeps the
-        // interned endpoints.
-        edges
-            .ref_out
-            .get(&file)
-            .cloned()
-            .map(|row| {
-                row.iter()
-                    .map(|path| path.to_string())
-                    .collect::<Vec<String>>()
-            })
-            .ok_or_else(|| {
-                format!("closure_edge_demand: reference edges absent after production for '{file}'")
-            })
-    })
-}
-
 /// The module paths one source references, read from its full parse
 /// (`entry_resolve::parsed_file_references`): the paths its `import` lines name, and the modules
 /// its qualified references demand (`qualified_reference_module_paths`; a bare single identifier
@@ -4638,10 +4614,8 @@ fn workspace_relative_entry_path(path: &str) -> String {
     norm
 }
 
-/// Identity mint for one BUILD of `ModuleGraphFactsLive` -- allocated where the corpus is
-/// actually scanned, never at a use site. A `Clone` of a built value keeps its mint, so a value
-/// that came out of the facts memo shares its parent's mint; two independent scans of the same
-/// pool get two different mints even when their content agrees. See the field's doc.
+/// The scratch-index tests distinguish independent scans even if the files agree.
+#[cfg(test)]
 pub(crate) fn next_facts_build_id() -> u64 {
     static NEXT: AtomicU64 = AtomicU64::new(1);
     NEXT.fetch_add(1, Ordering::Relaxed)
@@ -4652,15 +4626,8 @@ pub(crate) fn next_facts_build_id() -> u64 {
 /// corpus on every `resolve_transitively` call (Phase 1 perf receipt, gunbc.design_argument::minimize_redundancy).
 #[derive(Clone)]
 pub struct ModuleGraphFactsLive {
-    /// Identity of the BUILD that produced this value, minted where the corpus is actually read
-    /// (`build_module_graph_facts_live_uncached`, `resolve_entry_graph_demand_acquired`) and
-    /// carried by `Clone`. Two values with the SAME id are the same scan of the same pool -- the
-    /// process-level facts memo hands out clones of one build, so a scratch that acquired its
-    /// facts from the memo shares the base's id, while two independent scans never share one.
-    /// That makes it the release-live witness for "this scratch's facts ARE the underlay's
-    /// facts": a content comparison of two clones could agree while the underlying builds
-    /// differed, and a `debug_assert_eq!` is compiled out exactly where the census runs
-    /// (every census build is `--release`). Read by `MultiEntryIndex::pool_identity_proof`.
+    /// Only the scratch underlay proof needs to distinguish a clone from another scan.
+    #[cfg(test)]
     pub(crate) build_id: u64,
     pub(crate) nodes: Vec<ModuleDeclarationFactRaw>,
     pub(crate) adjacency: HashMap<String, Vec<String>>,
@@ -6033,227 +6000,127 @@ fn bare_candidates_from_references(refs: &entry_resolve::ParsedFileReferences) -
     }
 }
 
-/// WHAT SHAPE OF DEPENDENCY ROW a consumer demands from the edge index. One admission, two
-/// consumers, two shapes -- and the shapes must never be interchanged.
-///
-/// Entry traversal asks which SOURCE ROWS to pull, so it needs the closure spelled: a row naming a
-/// reference target's whole import closure is what makes the reached source set complete
-/// (`extend_sources_to_both_closure_fixpoint`). The regen affected set asks WHO IS AFFECTED, and it
-/// walks rows IN REVERSE -- a reverse walk over direct rows already takes the closure, so spelling it
-/// first multiplies rows without adding reachability. Measured on a drain-shaped pool: 2,065,084
-/// composed rows against 61,044 direct ones (run 43817027204), the same affected members, and the
-/// round died in the model evaluating the composed form
+/// Each demanded row shares the index's source snapshots for its direct providers.
+/// Storing their transitive import closures here multiplied endpoints across rows
 /// (#gunbc.recurring_failure_mode.an_edge_index_spells_each_endpoint_once_per_occurrence::an_edge_index_spells_each_endpoint_once_per_occurrence).
-
-/// Outgoing rows materialized only for sources visited by a closure demand. The index
-/// owns each row once and shares it across entry loads; whole-pool coverage is an explicit
-/// regen/floor demand, never a prerequisite for compiling one entry.
-#[derive(Clone, Default)]
+#[derive(Default)]
 struct BothClosureEdgeIndex {
-    /// workspace-relative file path → files pulled by dotted module-path refs.
-    ///
-    /// ENDPOINTS ARE INTERNED, ONE `Rc<str>` PER PATH FOR THE PROCESS. A row spells the WHOLE
-    /// import closure of every provider the file pulls, so endpoint occurrences run two orders of
-    /// magnitude above the module count; an owned `String` per occurrence makes the container cost
-    /// dozens of times the bytes it spells, the mode recorded in
-    /// #gunbc.recurring_failure_mode.an_edge_index_spells_each_endpoint_once_per_occurrence::an_edge_index_spells_each_endpoint_once_per_occurrence.
-    /// Interning makes an
-    /// endpoint a refcount bump, and the interpreter's `Value::Str` then shares those same bytes on
-    /// the way to the model instead of spelling each one a third time.
-    ref_out: HashMap<String, Rc<[Rc<str>]>>,
+    ref_out: HashMap<String, Rc<[Rc<v1_compiler_compile::SourceFile>]>>,
 }
 
-/// A BFS asks for outgoing edges only when it visits a source. Admission is separate:
-/// an unrelated bad reference must refuse without materializing its outgoing edges.
+/// Parsed imports and qualified references select providers in module order.
+/// Keep each provider's indexed imports in path order before advancing to the
+/// next provider. This preserves which unreadable source refuses first, even
+/// when the initial sources include fixtures or several providers share imports.
 fn extend_sources_via_demanded_edges(
     mut sources: Vec<Rc<v1_compiler_compile::SourceFile>>,
-    path_lookup: &HashMap<String, Rc<v1_compiler_compile::SourceFile>>,
-    mut edges_for: impl FnMut(&Rc<v1_compiler_compile::SourceFile>) -> Result<Vec<String>, String>,
+    index: &MultiEntryIndex,
+    expanded: &mut HashSet<String>,
 ) -> Result<Vec<Rc<v1_compiler_compile::SourceFile>>, String> {
+    let path_lookup = pool_path_lookup(index);
     let mut known_paths: HashSet<String> = sources
         .iter()
         .flat_map(|s| [s.path.clone(), workspace_relative_repo_path(&s.path)])
         .collect();
-    let mut queue: VecDeque<_> = sources.iter().cloned().collect();
-    while let Some(source) = queue.pop_front() {
+    let mut cursor = 0;
+    while cursor < sources.len() {
+        let source = &sources[cursor];
         let file_rel = workspace_relative_repo_path(&source.path);
-        for rel in edges_for(&source)? {
-            if known_paths.contains(&rel) {
+        for provider in build_both_closure_edge_index(index, source)?.iter() {
+            let dep_rel = workspace_relative_repo_path(&provider.path);
+            let started = std::time::Instant::now();
+            let paths = import_closure_from_adjacency(
+                &dep_rel,
+                &index.module_graph_facts.adjacency,
+                expanded,
+            );
+            if paths.is_empty() {
                 continue;
             }
-            let Some(dep_sf) = path_lookup.get(&rel).cloned() else {
-                return Err(format!(
-                    "closure_edge_map: pulled path '{rel}' (from '{file_rel}') has no \
-                     provenance in module index (fail-closed)"
-                ));
-            };
-            known_paths.insert(rel);
-            known_paths.insert(dep_sf.path.clone());
-            sources.push(dep_sf.clone());
-            queue.push_back(dep_sf);
+            resolve_stage_slot_add(|st| {
+                st.edge_index_closure_expand += started.elapsed().as_nanos();
+                st.edge_index_closure_expand_calls += 1;
+            });
+            for path in paths {
+                let rel = workspace_relative_repo_path(&path);
+                if known_paths.contains(&rel) {
+                    continue;
+                }
+                let Some(dep_sf) = path_lookup.get(&rel) else {
+                    return Err(format!(
+                        "closure_edge_map: pulled path '{rel}' (from '{file_rel}') has no \
+                         provenance in module index (fail-closed)"
+                    ));
+                };
+                known_paths.insert(rel);
+                known_paths.insert(dep_sf.path.clone());
+                sources.push(dep_sf.clone());
+            }
         }
+        cursor += 1;
     }
     Ok(sources)
 }
 
-// ONE INTERNED `Rc<str>` PER WORKSPACE-RELATIVE MODULE PATH, for the whole process. The edge index
-// and the edge list it feeds both name the same handful of paths over and over; spelling each
-// occurrence is what makes the container cost more than the data it spells, the mode recorded in
-// #gunbc.recurring_failure_mode.an_edge_index_spells_each_endpoint_once_per_occurrence::an_edge_index_spells_each_endpoint_once_per_occurrence.
-thread_local! {
-    static MODULE_PATH_INTERNER: RefCell<HashMap<Rc<str>, Rc<str>>> =
-        RefCell::new(HashMap::new());
-}
-
-fn intern_module_path(path: &str) -> Rc<str> {
-    MODULE_PATH_INTERNER.with(|table| {
-        let mut table = table.borrow_mut();
-        if let Some(hit) = table.get(path) {
-            return Rc::clone(hit);
-        }
-        let interned: Rc<str> = Rc::from(path);
-        table.insert(Rc::clone(&interned), Rc::clone(&interned));
-        interned
-    })
-}
-
-// ONE PROVIDER CLOSURE PER FACTS BUILD, shared by every file that pulls it. A row is the union of the
-// full import closure of each provider the file references, so the same provider's closure was walked,
-// spelled and owned once per REQUESTING file. The expansion is a pure function of (facts build,
-// provider path) -- the same key the facts memo itself uses -- so sharing it cannot change which
-// paths any row holds.
-thread_local! {
-    static INTERNED_IMPORT_CLOSURES: RefCell<HashMap<u64, HashMap<Rc<str>, Rc<[Rc<str>]>>>> =
-        RefCell::new(HashMap::new());
-}
-
-fn interned_import_closure(provider_path: &str, facts: &ModuleGraphFactsLive) -> Rc<[Rc<str>]> {
-    INTERNED_IMPORT_CLOSURES.with(|cache| {
-        if let Some(hit) = cache
+/// Return one demanded row. Scratch indexes may read a shared row only after
+/// proving the identity of the underlying pool.
+fn build_both_closure_edge_index(
+    index: &MultiEntryIndex,
+    source: &Rc<v1_compiler_compile::SourceFile>,
+) -> Result<Rc<[Rc<v1_compiler_compile::SourceFile>]>, String> {
+    let file = workspace_relative_repo_path(&source.path);
+    let lookup = |pool: &MultiEntryIndex| {
+        pool.both_closure_edges
             .borrow()
-            .get(&facts.build_id)
-            .and_then(|row| row.get(provider_path))
-        {
-            return Rc::clone(hit);
+            .as_ref()?
+            .ref_out
+            .get(&file)
+            .cloned()
+    };
+    if let Some(row) = lookup(index) {
+        return Ok(row);
+    }
+    #[cfg(test)]
+    if let Some(base) = scratch_underlay_if_proven(index)? {
+        if let Some(row) = lookup(&base) {
+            return Ok(row);
         }
-        let row: Rc<[Rc<str>]> = Rc::from(
-            import_closure_live_paths_with_facts(provider_path, facts)
-                .into_iter()
-                .map(|path| intern_module_path(&workspace_relative_repo_path(&path)))
-                .collect::<Vec<Rc<str>>>()
-                .into_boxed_slice(),
-        );
-        let key = Rc::from(provider_path);
-        let mut cache = cache.borrow_mut();
-        match cache.get_mut(&facts.build_id) {
-            Some(by_provider) => {
-                by_provider.insert(key, Rc::clone(&row));
-            }
-            None => {
-                let mut by_provider = HashMap::new();
-                by_provider.insert(key, Rc::clone(&row));
-                cache.insert(facts.build_id, by_provider);
-            }
-        }
-        row
-    })
-}
-
-/// One resolver, two consumers: admission discards selected providers, and a demanded
-/// edge row expands them. Candidate classification remains `closure_bare_disposition`,
-/// which consumes `v1.compiler.infer_env::global_bare_chain_candidates`.
-fn reference_pull_paths_for_source(
-    sf: &Rc<v1_compiler_compile::SourceFile>,
-    entry_index: &MultiEntryIndex,
-) -> Result<Rc<[Rc<str>]>, String> {
-    let index = &entry_index.source_files;
-    let facts = &entry_index.module_graph_facts;
-    let refs = parsed_file_references_of(entry_index, sf).map_err(|cause| {
+    }
+    let ref_started = std::time::Instant::now();
+    let refs = parsed_file_references_of(index, source).map_err(|cause| {
         format!(
-            "reference_closure: '{}' has no readable reference set (cause={cause}); its \
-             module-path references cannot be followed (fail-closed)",
-            workspace_relative_repo_path(&sf.path)
+            "reference_closure: '{file}' has no readable reference set (cause={cause}); its \
+             module-path references cannot be followed (fail-closed)"
         )
     })?;
-    let mut pulled: Vec<Rc<str>> = Vec::new();
-    let mut pulled_set: HashSet<Rc<str>> = HashSet::new();
-    for module_path in module_paths_of_references(&refs, &pool_module_names(entry_index)) {
-        let Some(dep) = index.get(&module_path) else {
+    let mut direct = Vec::new();
+    for module_path in module_paths_of_references(&refs, &pool_module_names(index)) {
+        let Some(dep) = index.source_files.get(&module_path) else {
             continue;
         };
         let dep_rel = workspace_relative_repo_path(&dep.path);
-        if !facts.declares_repo_path(&dep_rel) {
+        if !index.module_graph_facts.declares_repo_path(&dep_rel) {
             return Err(format!(
                 "reference_closure: referenced module '{module_path}' at '{dep_rel}' \
                  has no provenance in the module-graph facts pool (fail-closed)"
             ));
         }
-        let expand_started = std::time::Instant::now();
-        let expanded = interned_import_closure(&dep_rel, facts);
-        resolve_stage_slot_add(|st| {
-            st.edge_index_closure_expand += expand_started.elapsed().as_nanos();
-            st.edge_index_closure_expand_calls += 1;
-        });
-        for path in expanded.iter() {
-            if pulled_set.insert(Rc::clone(path)) {
-                pulled.push(Rc::clone(path));
-            }
-        }
+        direct.push(dep.clone());
     }
-    Ok(Rc::from(pulled.into_boxed_slice()))
-}
-
-/// The one edge memo. It has no runtime invalidation surface today --
-/// `MultiEntryIndex.source_files` is fixed once the pool is resolved, so the corpus cannot change
-/// under the memo while the process lives, and a proven scratch base is read through
-/// `scratch_underlay_if_proven`.
-fn edge_index_memo(index: &MultiEntryIndex) -> &RefCell<Option<Rc<BothClosureEdgeIndex>>> {
-    &index.both_closure_edges
-}
-
-/// Materialize one demanded source row: the reference-derived edges of ONE file, published into
-/// the index's memo. Only reached rows exist — a consumer needing every row of a population asks
-/// for each file it reached, which is the whole subject when the subject is the tree.
-fn build_both_closure_edge_index(
-    index: &MultiEntryIndex,
-    source: &Rc<v1_compiler_compile::SourceFile>,
-) -> Result<Rc<BothClosureEdgeIndex>, String> {
-    let file = workspace_relative_repo_path(&source.path);
-    let memo = edge_index_memo(index);
-    if let Some(hit) = memo.borrow().as_ref() {
-        if hit.ref_out.contains_key(&file) {
-            return Ok(hit.clone());
-        }
-    }
-    // Gated on the underlay identity proof like every other read-through. On refusal the `?`
-    // propagates the located Err (fail-closed, gunbc.design_argument::fail_closed) -- this index does NOT quietly build its own
-    // edge index, because a scratch that cannot prove its pool is exactly the state where "build
-    // it yourself from local data" would answer the wrong question. The build-below path is for
-    // an index with no underlay at all.
-    #[cfg(test)]
-    if let Some(base) = scratch_underlay_if_proven(index)? {
-        if let Some(hit) = edge_index_memo(&base).borrow().as_ref() {
-            if hit.ref_out.contains_key(&file) {
-                return Ok(hit.clone());
-            }
-        }
-    }
-    let ref_started = std::time::Instant::now();
-    let ref_paths = reference_pull_paths_for_source(source, index)?;
+    let providers: Rc<[_]> = direct.into();
     resolve_stage_slot_add(|st| st.edge_index_ref_half += ref_started.elapsed().as_nanos());
     let publish_started = std::time::Instant::now();
-    let mut slot = memo.borrow_mut();
+    let mut slot = index.both_closure_edges.borrow_mut();
     let edges = slot.get_or_insert_with(|| {
         resolve_stage_slot_add(|st| st.edge_index_builds += 1);
-        Rc::new(BothClosureEdgeIndex::default())
+        BothClosureEdgeIndex::default()
     });
-    let row = Rc::make_mut(edges);
-    row.ref_out.insert(file.clone(), ref_paths);
+    edges.ref_out.insert(file, providers.clone());
     resolve_stage_slot_add(|st| {
         st.edge_index_source_files += 1;
         st.edge_index_publish += publish_started.elapsed().as_nanos();
     });
-    Ok(edges.clone())
+    Ok(providers)
 }
 
 #[cfg(test)]
@@ -7084,15 +6951,10 @@ mod closure_edge_demand_tests {
         assert!(Rc::ptr_eq(&first_a, &again_a), "the resident pool is kept");
     }
 
-    /// THE INTERNER AT ITS OWN GRAIN. The sharing the test above pins is the roster's; the interner
-    /// serves the OTHER half of the index -- a provider's import closure, which the edge index reads
-    /// once for every provider that reaches it. Two providers that both reach one module must get the
-    /// SAME allocation for it, and one provider asked twice must get the memo's row back: one
-    /// spelling per (provider, closure member) is what measured 71.7 MB of path bytes held by
-    /// 5.56 GB resident
-    /// (gunbc.recurring_failure_mode.an_edge_index_spells_each_endpoint_once_per_occurrence).
+    /// Two providers share one endpoint and one downstream import. Only the
+    /// traversal carries the transitive reach of the shared module.
     #[test]
-    fn interned_import_closures_share_one_allocation_per_module() {
+    fn direct_rows_share_sources_and_expand_each_import_once() {
         let fixture = Fixture::new(&[
             (
                 "dag/provider.dag",
@@ -7111,38 +6973,91 @@ mod closure_edge_demand_tests {
                 "module chain.second\nimport chain.mid { read }\nfn b() -> Int { read() }\n",
             ),
         ]);
-        let index = fixture.index();
-        let facts = &index.module_graph_facts;
-        let rel = |module: &str| {
-            let source = index.source_files.get(module).unwrap_or_else(|| {
-                panic!("the pool index must carry '{module}'");
-            });
-            workspace_relative_repo_path(&source.path)
-        };
-        let provider_path = rel("chain.provider");
-        let mid = interned_import_closure(&rel("chain.mid"), facts);
-        let again = interned_import_closure(&rel("chain.mid"), facts);
-        assert!(
-            Rc::ptr_eq(&mid, &again),
-            "one provider asked twice got two closure rows instead of the memo's"
+        let mut index = fixture.index();
+        let source = |module: &str| index.source_files.get(module).unwrap().clone();
+        let first = source("chain.first");
+        let second = source("chain.second");
+        let mid = source("chain.mid");
+        let provider = source("chain.provider");
+        let row = build_both_closure_edge_index(&index, &first).unwrap();
+        let again = build_both_closure_edge_index(&index, &first).unwrap();
+        assert!(Rc::ptr_eq(&row, &again));
+        let other = build_both_closure_edge_index(&index, &second).unwrap();
+        for direct in [&row, &other] {
+            assert_eq!(direct.len(), 1);
+            assert!(Rc::ptr_eq(&direct[0], &mid));
+        }
+
+        // Exercise a back edge in the indexed imports. Both seeds must
+        // reach the same two files, even with the direct rows already warm.
+        index.module_graph_facts.adjacency.insert(
+            workspace_relative_repo_path(&provider.path),
+            vec![workspace_relative_repo_path(&mid.path)],
         );
-        let first = interned_import_closure(&rel("chain.first"), facts);
-        let in_mid = mid
-            .iter()
-            .find(|path| ***path == *provider_path)
-            .expect("chain.mid's closure must name the provider file");
-        let in_first = first
-            .iter()
-            .find(|path| ***path == *provider_path)
-            .unwrap_or_else(|| {
-                panic!(
-                "chain.first's closure must reach the provider file through chain.mid, got {:?}",
-                first.iter().map(|path| path.to_string()).collect::<Vec<_>>()
-            )
-            });
+        let before = resolve_stage_totals().edge_index_closure_expand_calls;
+        let files =
+            extend_sources_to_both_closure_fixpoint(vec![first.clone(), second.clone()], &index)
+                .unwrap();
+        let after = resolve_stage_totals().edge_index_closure_expand_calls;
+        assert_eq!(after - before, 1);
+        assert_eq!(files.len(), 4);
+        for (file, expected) in files.iter().zip([&first, &mid, &provider, &second]) {
+            assert!(Rc::ptr_eq(file, expected));
+        }
+    }
+
+    #[test]
+    fn indexed_imports_keep_provider_order_even_for_an_existing_seed() {
+        let fixture = Fixture::new(&[
+            (
+                "entry.dag",
+                "module probe.entry\nfn main() -> Int { probe.right.f() + probe.left.f() }\n",
+            ),
+            ("left.dag", "module probe.left\nfn f() -> Int { 1 }\n"),
+            ("right.dag", "module probe.right\nfn f() -> Int { 2 }\n"),
+            ("late.dag", "module probe.late\nfn g() -> Int { 3 }\n"),
+        ]);
+        let mut index = fixture.index();
+        let source = |module: &str| index.source_files.get(module).unwrap().clone();
+        let entry = source("probe.entry");
+        let left = source("probe.left");
+        let right = source("probe.right");
+        let late = source("probe.late");
+
+        // These edges exist only in the loader's adjacency. The left provider
+        // is already a seed, so source membership cannot be used as the set
+        // of expanded imports. Each provider's imports are visited in path order.
+        let left_path = workspace_relative_repo_path(&left.path);
+        let right_path = workspace_relative_repo_path(&right.path);
+        index.module_graph_facts.adjacency.insert(
+            left_path.clone(),
+            vec![workspace_relative_repo_path(&late.path)],
+        );
+        let seeds = vec![entry.clone(), left];
+        let mut expanded = HashSet::new();
+        let visited =
+            extend_sources_via_demanded_edges(seeds.clone(), &index, &mut expanded).unwrap();
+        assert_eq!(visited.len(), 4);
+        assert!(Rc::ptr_eq(&visited[2], &late));
+        assert!(Rc::ptr_eq(&visited[3], &right));
+
+        // The first missing path is sorted within the first provider.
+        // A global sort or a direct-only traversal loses this refusal.
+        index.module_graph_facts.adjacency.insert(
+            left_path,
+            vec!["z-missing.dag".into(), "b-missing.dag".into()],
+        );
+        index
+            .module_graph_facts
+            .adjacency
+            .insert(right_path, vec!["a-missing.dag".into()]);
+        let Err(cause) = extend_sources_to_both_closure_fixpoint(seeds, &index) else {
+            panic!("missing import provenance must refuse the closure");
+        };
+        assert!(cause.contains("b-missing.dag"), "{cause}");
         assert!(
-            Rc::ptr_eq(in_mid, in_first),
-            "one module was spelled once per provider instead of interned once for the pool"
+            cause.contains(&workspace_relative_repo_path(&entry.path)),
+            "{cause}"
         );
     }
 }
@@ -7223,10 +7138,13 @@ pub(crate) fn extend_sources_to_both_closure_fixpoint(
     mut sources: Vec<Rc<v1_compiler_compile::SourceFile>>,
     mei: &MultiEntryIndex,
 ) -> Result<Vec<Rc<v1_compiler_compile::SourceFile>>, String> {
+    // A seed or a newly added ancestor can already be present as a source
+    // without its imports having been followed. Track those two facts separately.
+    let mut expanded = HashSet::new();
     loop {
         let before = sources.len();
         let pool_started = std::time::Instant::now();
-        sources = extend_with_reference_closure_for_pool(sources, mei)?;
+        sources = extend_sources_via_demanded_edges(sources, mei, &mut expanded)?;
         resolve_stage_slot_add(|s| {
             s.load_pool_reference_closure += pool_started.elapsed().as_nanos();
             s.load_fixpoint_rounds += 1;
@@ -8216,7 +8134,7 @@ pub struct MultiEntryIndex {
     /// (`build_both_closure_edge_index`). The whole-pool fill that used to answer
     /// every row (`whole_pool_closure_edge_index`) was the census's, and is retired
     /// with it: a claim run now asks for the edges its entry demanded, never for every row.
-    both_closure_edges: RefCell<Option<Rc<BothClosureEdgeIndex>>>,
+    both_closure_edges: RefCell<Option<BothClosureEdgeIndex>>,
     /// Fixture-scratch read-through: the process-shared index. Writes stay on this index.
     #[cfg(test)]
     scratch_underlay: RefCell<Option<Rc<MultiEntryIndex>>>,
@@ -8832,7 +8750,7 @@ pub struct ResolveStageNanos {
     // These phases are included in `load` and excluded from the exclusive sum.
     /// `resolve_transitively` — the import-edge closure, including its file reads.
     pub load_import_closure: u128,
-    /// `extend_with_reference_closure_for_pool` inside the same fixpoint.
+    /// `extend_sources_via_demanded_edges` inside the same fixpoint.
     pub load_pool_reference_closure: u128,
     /// Fixpoint iterations (a round is one pool-reference pass; the bare-name pass
     /// that used to pair with it was the whole-tree census and is retired).
@@ -8848,33 +8766,16 @@ pub struct ResolveStageNanos {
     /// `a_bare_reference_only_the_census_could_answer_refuses` pins; this row is what that
     /// refusal costs.
     pub load_layout_ancestor_probes: u128,
-    /// MEASUREMENT INSTRUMENTATION (CONFIDENCE-0 edge-index receipt, commissioned
-    /// 2026-08-09). These rows decompose the demanded-edge index the pool reference
-    /// closure builds — `load_pool_reference_closure` — along the seams the constructor
-    /// ACTUALLY has, rather than a presumed stage pipeline: the dotted-reference half,
-    /// the import-closure expansion inside it, and publish. The bare-name half the
-    /// constructor used to carry (`edge_index_bare_half`, its candidate parse, its name
-    /// universe and its resolve loop) was the whole-tree census; it is retired and its
-    /// rows left with it. These rows are INCLUSIVE, so they never enter `sum_exclusive`
-    /// and cannot break the accounting law. Dissolve-on: either the memo fix lands and
-    /// these retire to a regression control, or the v2 materialization substrate absorbs
-    /// the closure. `edge_index_builds` is the row that separates the operator's two
-    /// outcomes — construction fundamentally slow (optimize the measured stage) versus
-    /// construction merely repeated (materialize once). It is a COUNT and not nanos
-    /// deliberately: a cache HIT still adds its own small elapsed time to its parent
-    /// window, so `nanos == 0` is unassertable on a second query and "small" is not a
-    /// claim this partition's accounting style permits.
+    /// Inclusive components of load_pool_reference_closure. Rows belong to
+    /// the index, while import traversal belongs to one source closure.
     pub edge_index_builds: u128,
-    /// Source files enumerated by the constructor's one loop.
+    /// Direct provider rows materialized on this index.
     pub edge_index_source_files: u128,
-    /// `reference_pull_paths_for_source` — the dotted-reference half, summed per file.
+    /// Time spent selecting direct providers, summed over materialized rows.
     pub edge_index_ref_half: u128,
-    /// `import_closure_live_paths_with_facts` — the NAMED SUSPECT. A module's import
-    /// closure is a pure function of the adjacency map, and `import_closure_from_adjacency`
-    /// recomputes it from nothing on every call (fresh HashSet + VecDeque, a String
-    /// clone per edge, then a sort), once per (source file, referenced module) pair.
+    /// Time spent following previously unvisited import subgraphs.
     pub edge_index_closure_expand: u128,
-    /// Calls to that expansion — the multiplicity the per-call cost is paid at.
+    /// Provider walks started across all rounds of the fixpoint.
     pub edge_index_closure_expand_calls: u128,
     /// Cold builds of the typechecker's same-tree bare underlay
     /// (`tree_bare_census_for_root`) — the MISSES only. A HIT costs a memo clone and is

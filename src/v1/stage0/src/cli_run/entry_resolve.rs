@@ -56,7 +56,7 @@ use crate::v1_std_core::{
 };
 use im::HashMap;
 use std::cell::{Cell, RefCell};
-use std::collections::{BTreeMap, BTreeSet, HashSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::path::Path;
 #[cfg(test)]
 use std::path::PathBuf;
@@ -644,30 +644,32 @@ pub(crate) fn build_import_adjacency(
     adjacency
 }
 
-/// Worklist BFS over pre-normalized adjacency (O(V+E) per entry).
+/// Return the newly reached part of this provider's import closure in path order.
+/// A fresh set gives the full closure. Within one traversal a previously reached
+/// importer has already contributed every path downstream of it.
 pub fn import_closure_from_adjacency(
     entry_path: &str,
     adjacency: &HashMap<String, Vec<String>>,
+    reached: &mut HashSet<String>,
 ) -> Vec<String> {
     let entry_path = workspace_relative_repo_path(entry_path);
-    let mut reached: HashSet<String> = HashSet::new();
-    reached.insert(entry_path.clone());
-    let mut queue: VecDeque<String> = VecDeque::from([entry_path]);
-
-    while let Some(importer) = queue.pop_front() {
-        let Some(targets) = adjacency.get(&importer) else {
-            continue;
-        };
-        for path in targets {
-            if reached.insert(path.clone()) {
-                queue.push_back(path.clone());
+    if !reached.insert(entry_path.clone()) {
+        return Vec::new();
+    }
+    let mut paths = vec![entry_path];
+    let mut cursor = 0;
+    while cursor < paths.len() {
+        if let Some(targets) = adjacency.get(&paths[cursor]) {
+            for path in targets {
+                if reached.insert(path.clone()) {
+                    paths.push(path.clone());
+                }
             }
         }
+        cursor += 1;
     }
-
-    let mut result: Vec<String> = reached.into_iter().collect();
-    result.sort();
-    result
+    paths.sort();
+    paths
 }
 
 pub(crate) fn build_module_graph_facts_live_uncached(
@@ -707,7 +709,7 @@ pub(crate) fn build_module_graph_facts_live_uncached(
     // The two consumers take DIFFERENT tiers on purpose, and conflating them is what made this look
     // impossible: for the LOADER an over-connected edge is harmless (a superset just compiles extra
     // modules), while for SELECTION it is precisely the thing that destroys the answer. The loader
-    // (the loader's one pass today, `extend_with_reference_closure_for_pool` through
+    // (the loader's one pass today, `extend_sources_via_demanded_edges` through
     // `extend_sources_to_both_closure_fixpoint`) is deliberately left alone; the bare-name loader
     // this measurement was taken against, `extend_with_bare_reference_closure`, was retired with
     // the whole-tree census.
@@ -765,6 +767,7 @@ pub(crate) fn build_module_graph_facts_live_uncached(
         .map(|n| (workspace_relative_repo_path(&n.path), n.module.clone()))
         .collect();
     ModuleGraphFactsLive {
+        #[cfg(test)]
         build_id: crate::cli_run::next_facts_build_id(),
         nodes,
         adjacency,
@@ -791,7 +794,7 @@ pub fn import_closure_live_paths_with_facts(
     entry_path: &str,
     facts: &ModuleGraphFactsLive,
 ) -> Vec<String> {
-    import_closure_from_adjacency(entry_path, &facts.adjacency)
+    import_closure_from_adjacency(entry_path, &facts.adjacency, &mut HashSet::new())
 }
 
 // ── THE V2 EMISSION TRANSACTION: ONE PRODUCER, TWO CONSUMERS ─────────────────
@@ -864,7 +867,7 @@ pub(crate) fn load_sources_for_entry_with_pool(
         return Ok(cached.clone());
     }
     // The import closure only: the module-path reference half is the fixpoint's own
-    // (`extend_with_reference_closure_for_pool`), read from the index's one parse per file.
+    // (`extend_sources_via_demanded_edges`), read from the index's one parse per file.
     let sources =
         load_import_closure_for_entry(&index.source_files, &index.module_graph_facts, entry_path)?;
     let sources = extend_sources_to_both_closure_fixpoint(sources, index)?;
