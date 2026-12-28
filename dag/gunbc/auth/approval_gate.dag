@@ -218,12 +218,18 @@ fn approval_filing_from_post(success: Bool, body: String) -> ApprovalFiling {
     if body == "" {
       ApprovalFilingRefused { reason: "POST /approvals returned no answer at all, so nothing is polled" }
     } else {
-      ApprovalFilingRefused { reason: join(["POST /approvals did not answer 2xx, so nothing is polled: ", body], "") }
+      match gunbc.auth.approval_request_submission.submission_answer_refusal_entry(answer: body) {
+        std.optional.Present { value: ours } => ApprovalFilingRefused { reason: join(["POST /approvals did not answer 2xx, so nothing is polled: ", ours], "") }
+        std.optional.Absent => ApprovalFilingRefused { reason: "POST /approvals did not answer 2xx, so nothing is polled; its answer is not shown" }
+      }
     }
   } else if gunbc.auth.approval_status_wire.submission_body_admits_poll(body: body) {
     ApprovalFiled
   } else {
-    ApprovalFilingRefused { reason: join(["POST /approvals refused: ", body], "") }
+    match gunbc.auth.approval_request_submission.submission_answer_refusal_entry(answer: body) {
+      std.optional.Present { value: ours } => ApprovalFilingRefused { reason: join(["POST /approvals refused: ", ours], "") }
+      std.optional.Absent => ApprovalFilingRefused { reason: "POST /approvals refused; its answer is not shown" }
+    }
   }
 }
 
@@ -244,8 +250,8 @@ fn approval_file_stored_request_at(dial: gunbc.auth.approval_request_client.Dial
   } else {
     let key_read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: sub_path)
     match extdeps.filesystem.filesystem_io.filesystem_read_outcome(content: key_read.content, success: key_read.success, error: key_read.error) {
-      extdeps.filesystem.filesystem_io.FilesystemReadRefused { error } =>
-        ApprovalFilingRefused { reason: join(["submission MAC key unreadable: ", error], "") }
+      extdeps.filesystem.filesystem_io.FilesystemReadRefused { error: _ } =>
+        ApprovalFilingRefused { reason: "submission MAC key unreadable" }
       extdeps.filesystem.filesystem_io.FilesystemReadSucceeded { content } =>
       match gunbc.auth.approval_request_client.sign_stored_request(key_material: std.algebra.trim(s: content), request: stored) {
         gunbc.auth.approval_request_client.SubmissionMacKeyNotHex { key_id: k } => ApprovalFilingRefused { reason: join(["submission MAC key is not hex: ", k as String], "") }
@@ -257,7 +263,7 @@ fn approval_file_stored_request_at(dial: gunbc.auth.approval_request_client.Dial
             let body_path = join([tmp, "/", body_file_name], "")
             let written = extdeps.filesystem.filesystem_io.Filesystem.WriteOwnerOnly(path: body_path, content: gunbc.auth.approval_request_submission.submission_envelope_json(request: stored, tag_hex: tag))
             if !written.success {
-              ApprovalFilingRefused { reason: join(["could not write the submit body: ", written.error], "") }
+              ApprovalFilingRefused { reason: "could not write the submit body" }
             } else {
               let posted = extdeps.http.client.http.Client.PostJsonFromFile(url: gunbc.auth.approval_request_client.approval_submit_url(dial: dial), request_body_file: body_path as std.types.NonEmptyStr, max_seconds: to_string(std.measure.second_count(s: submit_timeout)) as std.types.NonEmptyStr)
               let _wiped = extdeps.filesystem.filesystem_io.Filesystem.Delete(path: body_path)
