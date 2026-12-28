@@ -1,0 +1,10 @@
+/home/briansrls/.worktrees/gunbc/witty-hawk-640-e/tmp/gunbc-emit-compile-356957-1798471641867377663-0/target/release/deps/stacker-22abcad39f8ee0db.d: /session-home/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/stacker-0.1.24/src/lib.rs /session-home/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/stacker-0.1.24/src/backends/mod.rs /session-home/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/stacker-0.1.24/src/backends/unix.rs /session-home/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/stacker-0.1.24/src/mmap_stack_restore_guard.rs
+
+/home/briansrls/.worktrees/gunbc/witty-hawk-640-e/tmp/gunbc-emit-compile-356957-1798471641867377663-0/target/release/deps/libstacker-22abcad39f8ee0db.rlib: /session-home/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/stacker-0.1.24/src/lib.rs /session-home/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/stacker-0.1.24/src/backends/mod.rs /session-home/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/stacker-0.1.24/src/backends/unix.rs /session-home/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/stacker-0.1.24/src/mmap_stack_restore_guard.rs
+
+/home/briansrls/.worktrees/gunbc/witty-hawk-640-e/tmp/gunbc-emit-compile-356957-1798471641867377663-0/target/release/deps/libstacker-22abcad39f8ee0db.rmeta: /session-home/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/stacker-0.1.24/src/lib.rs /session-home/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/stacker-0.1.24/src/backends/mod.rs /session-home/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/stacker-0.1.24/src/backends/unix.rs /session-home/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/stacker-0.1.24/src/mmap_stack_restore_guard.rs
+
+/session-home/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/stacker-0.1.24/src/lib.rs:
+/session-home/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/stacker-0.1.24/src/backends/mod.rs:
+/session-home/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/stacker-0.1.24/src/backends/unix.rs:
+/session-home/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/stacker-0.1.24/src/mmap_stack_restore_guard.rs:

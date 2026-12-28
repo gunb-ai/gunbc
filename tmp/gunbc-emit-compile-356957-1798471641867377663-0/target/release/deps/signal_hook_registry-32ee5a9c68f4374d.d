@@ -1,0 +1,9 @@
+/home/briansrls/.worktrees/gunbc/witty-hawk-640-e/tmp/gunbc-emit-compile-356957-1798471641867377663-0/target/release/deps/signal_hook_registry-32ee5a9c68f4374d.d: /session-home/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/signal-hook-registry-1.4.9/src/lib.rs /session-home/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/signal-hook-registry-1.4.9/src/half_lock.rs /session-home/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/signal-hook-registry-1.4.9/src/vec_map.rs
+
+/home/briansrls/.worktrees/gunbc/witty-hawk-640-e/tmp/gunbc-emit-compile-356957-1798471641867377663-0/target/release/deps/libsignal_hook_registry-32ee5a9c68f4374d.rlib: /session-home/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/signal-hook-registry-1.4.9/src/lib.rs /session-home/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/signal-hook-registry-1.4.9/src/half_lock.rs /session-home/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/signal-hook-registry-1.4.9/src/vec_map.rs
+
+/home/briansrls/.worktrees/gunbc/witty-hawk-640-e/tmp/gunbc-emit-compile-356957-1798471641867377663-0/target/release/deps/libsignal_hook_registry-32ee5a9c68f4374d.rmeta: /session-home/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/signal-hook-registry-1.4.9/src/lib.rs /session-home/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/signal-hook-registry-1.4.9/src/half_lock.rs /session-home/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/signal-hook-registry-1.4.9/src/vec_map.rs
+
+/session-home/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/signal-hook-registry-1.4.9/src/lib.rs:
+/session-home/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/signal-hook-registry-1.4.9/src/half_lock.rs:
+/session-home/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/signal-hook-registry-1.4.9/src/vec_map.rs:
