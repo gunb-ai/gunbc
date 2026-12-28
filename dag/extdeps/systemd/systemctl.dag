@@ -266,6 +266,17 @@ fn systemctl_user_restart_argv(unit: std.types.NonEmptyStr) -> std.types.List<St
   ["systemctl", "--user", systemctl_restart_verb as String, unit as String]
 }
 
+fn systemctl_list_busy_user_service_units_command(uid: Int, patterns: std.types.List<String>) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(
+    program: systemctl_absolute_program(),
+    arguments: concat([
+      systemctl_user_machine_connector(uid: uid), "--user",
+      "list-units", "--type=service", "--state=active,activating,reloading,deactivating",
+      "--plain", "--no-legend", "--no-pager", "--full",
+    ], patterns),
+  )
+}
+
 fn systemctl_user_machine_connector(uid: Int) -> String {
   concat("--machine=", concat(to_string(uid), "@"))
 }
