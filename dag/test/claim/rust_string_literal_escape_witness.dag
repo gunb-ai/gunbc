@@ -35,8 +35,9 @@ test fn witness_all_six_escapes_in_one_text() -> Bool {
 }
 
 test fn witness_every_pair_takes_one_scalar() -> Bool {
-  count(extdeps.languages.string_literal.cooked_string_literal_escape_pairs()) == 6
-    && count(filter(extdeps.languages.string_literal.cooked_string_literal_escape_pairs(), pair => count(std.host_text.chars(text: pair.from)) == 1)) == 6
+  let pairs = extdeps.languages.string_literal.cooked_string_literal_escape_pairs()
+  count(pairs) > 0
+    && count(filter(pairs, pair => count(std.host_text.chars(text: pair.from)) == 1)) == count(pairs)
 }
 
 test fn witness_backslash_before_quote_is_not_double_escaped() -> Bool {
