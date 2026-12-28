@@ -2641,7 +2641,7 @@ fn delivery_dispatch(run: DeliveryRun, state: DeliveryProgress) -> DeliveryProgr
 fn delivery_drive(run: DeliveryRun, state: DeliveryProgress, polls: Int, overlap: std.types.List<DeliverySeatObservation>) -> DeliveryEngine {
   let filled = fold(run.placement.order, init: state, f: (s, _) => delivery_dispatch(run: run, state: s))
   if count(filled.active) == 0 {
-    filled.engine
+    if filled.launched > state.launched { delivery_drive(run: run, state: filled, polls: polls, overlap: overlap) } else { filled.engine }
   } else {
     let observation = if polls == (std.measure.second_count(s: gunbc.fleet.fleet_known_hosts_anchor.serving_probe_cold_answer_read) as Int) && count(filled.active) > 1 && run.caller == none {
       delivery_overlap(context: run.context, active: filled.active)
@@ -2679,7 +2679,11 @@ fn drive_shared_source(run: DeliveryRun, first: gunbc.compute.delivery_demands.D
           std.optional.Absent => results
           std.optional.Present { value: error } => map(results, r => delivery_cleanup_failure(result: r, error: error))
         }
-        remote_build_ran(snapshot: first.request.snapshot, source: first.request.source, results: recorded)
+        if count(recorded) == count(run.bindings) {
+          remote_build_ran(snapshot: first.request.snapshot, source: first.request.source, results: recorded)
+        } else {
+          RemoteBuildNotSent { step: "delivery settlement", detail: "the engine did not settle every request" }
+        }
       }
     }
   }
@@ -2774,7 +2778,11 @@ fn delivery_overlap(context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecut
 
 
 fn delivery_population(operations: std.types.List<gunbc.compute.remote_build.RemoteBuildOperation>) -> Bool {
-  count(operations) > 1 && count(operations) <= count(gunbc.compute.remote_build.remote_build_candidates()) && all(operations, op => match op { gunbc.compute.remote_build.RemoteRunClaims { modules } => count(modules) == 1  _ => false })
+  count(operations) > 0 && all(operations, op => match op {
+    gunbc.compute.remote_build.RemoteRunClaims { modules } => count(modules) > 0
+    gunbc.compute.remote_build.RemoteCompileEntry { entry: _ } => true
+    _ => false
+  })
 }
 
 fn delivery_reap_remaining(run: DeliveryRun, state: DeliveryProgress, overlap: std.types.List<DeliverySeatObservation>) -> DeliveryEngine {
