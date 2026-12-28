@@ -108,28 +108,30 @@ fn is_zero_address(address: extdeps.network.ipv4.Ipv4Address) -> Bool {
 }
 
 fn station_row_class(row: StationSightingRow, known: std.types.List<KnownStation>) -> StationRowClass {
-  match row.mac {
-    std.optional.Absent => RowUnusable { reason: StationMacAbsent }
-    std.optional.Present { value: mac } =>
-      if !state_is_reachable(state: row.state) {
-        RowNotCurrent
-      } else if extdeps.network.mac.mac_address_is_null(addr: mac) {
-        RowUnusable { reason: StationMacNull }
-      } else if extdeps.network.mac.mac_address_transmission(addr: mac) == extdeps.network.mac.GroupAddress {
-        RowUnusable { reason: StationMacGroup }
-      } else if is_zero_address(address: row.address) {
-        RowUnusable { reason: StationAddressZero }
-      } else if is_known_mac(mac: mac, known: known) {
-        if is_known_mac_at(mac: mac, address: row.address, known: known) {
-          RowKnown
-        } else {
+  if state_is_reachable(state: row.state) == false {
+    RowNotCurrent
+  } else {
+    match row.mac {
+      std.optional.Absent => RowUnusable { reason: StationMacAbsent }
+      std.optional.Present { value: mac } =>
+        if extdeps.network.mac.mac_address_is_null(addr: mac) {
+          RowUnusable { reason: StationMacNull }
+        } else if extdeps.network.mac.mac_address_transmission(addr: mac) == extdeps.network.mac.GroupAddress {
+          RowUnusable { reason: StationMacGroup }
+        } else if is_zero_address(address: row.address) {
+          RowUnusable { reason: StationAddressZero }
+        } else if is_known_mac(mac: mac, known: known) {
+          if is_known_mac_at(mac: mac, address: row.address, known: known) {
+            RowKnown
+          } else {
+            RowAddressConflict { address: row.address }
+          }
+        } else if is_known_address(address: row.address, known: known) {
           RowAddressConflict { address: row.address }
+        } else {
+          RowUnknownCandidate { mac: mac }
         }
-      } else if is_known_address(address: row.address, known: known) {
-        RowAddressConflict { address: row.address }
-      } else {
-        RowUnknownCandidate { mac: mac }
-      }
+    }
   }
 }
 

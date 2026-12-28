@@ -192,17 +192,42 @@ fn neighbour_state_words() -> std.types.List<String> {
   ["REACHABLE", "STALE", "DELAY", "PROBE", "FAILED", "INCOMPLETE", "NOARP", "PERMANENT"]
 }
 
+fn proto_tail(words: std.types.List<String>) -> std.types.List<String>? {
+  let last_word = std.algebra.list_last(xs: words)
+  let dangling_proto = last_word == std.optional.Present { value: "proto" }
+  match std.algebra.list_last(xs: all_but_last(ws: words)) {
+    std.optional.Present { value: second_last } =>
+      if second_last == "proto" {
+        std.optional.Present { value: all_but_last(ws: all_but_last(ws: words)) }
+      } else if dangling_proto {
+        std.optional.Absent
+      } else {
+        std.optional.Present { value: words }
+      }
+    std.optional.Absent =>
+      if dangling_proto {
+        std.optional.Absent
+      } else {
+        std.optional.Present { value: words }
+      }
+  }
+}
+
 fn v4_line(words: std.types.List<String>, line: String, address: extdeps.network.ipv4.Ipv4Address) -> IpNeighLine {
-  match std.algebra.list_last(xs: words) {
+  match proto_tail(words: words) {
     std.optional.Absent => IpNeighLine.UndecodableLine { line: line }
-    std.optional.Present { value: last_word } =>
-      match neighbour_nud_state_from_word(word: last_word) {
+    std.optional.Present { value: rest } =>
+      match std.algebra.list_last(xs: rest) {
         std.optional.Absent => IpNeighLine.UndecodableLine { line: line }
-        std.optional.Present { value: state } =>
-          match scan_v4_middle(middle: all_but_last(ws: words)) {
+        std.optional.Present { value: last_word } =>
+          match neighbour_nud_state_from_word(word: last_word) {
             std.optional.Absent => IpNeighLine.UndecodableLine { line: line }
-            std.optional.Present { value: body } =>
-              IpNeighLine.NeighbourEntryLine { entry: IpNeighEntry { address: address, link: body.mac, device: body.device, state: state } }
+            std.optional.Present { value: state } =>
+              match scan_v4_middle(middle: all_but_last(ws: rest)) {
+                std.optional.Absent => IpNeighLine.UndecodableLine { line: line }
+                std.optional.Present { value: body } =>
+                  IpNeighLine.NeighbourEntryLine { entry: IpNeighEntry { address: address, link: body.mac, device: body.device, state: state } }
+              }
           }
       }
   }
