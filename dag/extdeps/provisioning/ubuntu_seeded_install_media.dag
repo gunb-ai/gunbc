@@ -232,6 +232,21 @@ fn seeded_install_media_build_key(input: UbuntuSeededInstallMediaBuildInput) -> 
   ).digest as std.types.NonEmptyStr
 }
 
+fn seeded_install_media_build_key_without_seed_named(input: UbuntuSeededInstallMediaBuildInput, name: std.types.NonEmptyStr) -> std.types.NonEmptyStr {
+  seeded_install_media_build_key(input: UbuntuSeededInstallMediaBuildInput {
+    stock_artifact: input.stock_artifact,
+    nocloud_dir_on_iso: input.nocloud_dir_on_iso,
+    user_data_body: input.user_data_body,
+    seed_files: filter(input.seed_files, f => (f.name as String) != (name as String)),
+    seed_artifacts: input.seed_artifacts,
+    grub_kernel_cmdline: input.grub_kernel_cmdline,
+    volume_id: input.volume_id,
+    pinned_dates: input.pinned_dates,
+    image_stem: input.image_stem,
+    builder_revision: input.builder_revision,
+  })
+}
+
 data seeded_install_media_name_digest_width: Int = 16
 
 fn ubuntu_seeded_install_media_image_name(image_stem: std.types.NonEmptyStr, output_digest: std.types.NonEmptyStr) -> std.types.NonEmptyStr {

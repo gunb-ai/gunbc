@@ -994,3 +994,14 @@ test fn a_close_by_note_is_read_as_an_attestation_and_needs_the_note() -> Bool {
   }
   noted && blank && tested
 }
+
+fn return_choice(body: String) -> String {
+  match gunbc.roadmap.roadmap_serve.serve_return_choice(body: concat("key=op-return-1&expected_revision=rev-1&", body)) {
+    gunbc.roadmap.roadmap_serve.ReturnNamed { kind } => gunbc.roadmap.roadmap_event_log.roadmap_event_kind_word(k: kind)
+    gunbc.roadmap.roadmap_serve.ReturnRefused { why: _ } => "refused"
+  }
+}
+
+test fn a_return_names_its_choice_and_a_send_back_says_why() -> Bool {
+  map(["choice=again&note=", "choice=back&note=it%20does%20nothing", "choice=back&note=%20", "note=x"], b => return_choice(body: b)) == ["piece_recheck", "piece_rejected", "refused", "refused"]
+}
