@@ -313,6 +313,32 @@ fn host_021171_admitted_standing_for(endpoint: extdeps.bmc.endpoint.BmcControlle
   }
 }
 
+data host_021171_unit_bmc_endpoint: extdeps.bmc.endpoint.BmcEndpoint = extdeps.bmc.endpoint.BmcEndpoint {
+  host: gunbc.fleet.fleet_host_identity.operator_host_021171 as std.types.NonEmptyStr,
+  protocol: extdeps.bmc.endpoint.Redfish,
+}
+
+fn host_021171_unit_admission() -> gunbc.fleet.fleet_machine_unit_binding.MachineUnitAdmission {
+  gunbc.fleet.fleet_machine_unit_binding.admit_machine_units(
+    evidence: [ test.fixture.arrival_secured_controller_evidence_fixture.machine_unit_board_evidence(
+      machine: gunbc.fleet.fleet_host_identity.operator_host_021171,
+      bmc_endpoint: host_021171_unit_bmc_endpoint,
+      serial: host_021171_witness_unit_serial ) ]
+  )
+}
+
+fn host_021171_arrival_token(
+  endpoint: extdeps.bmc.endpoint.BmcControllerEndpoint,
+  secured: gunbc.machine_intake.bmc_secure.BmcSecureStanding,
+) -> std.optional.Optional<gunbc.machine_intake.arrival_subject.ArrivalSecuredControllerEvidenceAdmitted> {
+  test.fixture.arrival_secured_controller_evidence_fixture.admitted_arrival_secured_evidence(
+    host: gunbc.fleet.fleet_host_identity.operator_host_021171,
+    access: host_021171_access_observation(endpoint: endpoint),
+    secure: secured,
+    admission: host_021171_unit_admission()
+  )
+}
+
 fn host_021171_committed_standing() -> std.optional.Optional<gunbc.machine_intake.bmc_secure.BmcSecureStanding> {
   match host_021171_committed_rows() {
     std.optional.Absent => std.optional.Absent
@@ -343,15 +369,16 @@ fn dispatch(
     std.optional.Absent => gunbc.host.network_install.NetworkInstallDispatchRefused { cause: gunbc.host.network_install.JournalUnreadable { host: install_unit, serial: expected_serial, detail: "srv15's committed BMC write-controller row is absent, so there is no endpoint to mint the standing this witness drives against; see w_srv15_is_refused_by_the_committed_inputs_for_want_of_a_standing" } }
     std.optional.Present { value: controller } => match host_021171_admitted_standing_for(endpoint: controller) {
       std.optional.Absent => gunbc.host.network_install.NetworkInstallDispatchRefused { cause: gunbc.host.network_install.JournalUnreadable { host: install_unit, serial: expected_serial, detail: "derive_bmc_secure refused the supplied srv15 rotation observation, so no admitted standing exists to drive these gates with" } }
-      std.optional.Present { value: secured } => gunbc.host.network_install.network_install_dispatch_admission(
+      std.optional.Present { value: secured } => match host_021171_arrival_token(endpoint: controller, secured: secured) {
+        std.optional.Absent => gunbc.host.network_install.NetworkInstallDispatchRefused { cause: gunbc.host.network_install.JournalUnreadable { host: install_unit, serial: expected_serial, detail: "the shared arrival-evidence fixture could not mint a secured-controller token for srv15 from its own committed standing" } }
+        std.optional.Present { value: token } => gunbc.host.network_install.network_install_dispatch_admission(
         population: population,
         managed: [],
         host: install_unit,
         expected_serial: expected_serial,
         dispatch_owner: dispatch_owner,
         intended_controller: controller,
-        observed: host_021171_access_observation(endpoint: controller),
-        secured: secured,
+        evidence: token,
         board: std.optional.Present { value: gunbc.fleet.fleet_intent.host_021171_baseboard.catalog.model },
         route: gunbc.machine_intake.bmc_write_controller.ByPerWriteApproval,
         capability_row: install_capability_row(),
@@ -365,6 +392,7 @@ fn dispatch(
         binding: binding,
         os_observation: gunbc.host.network_install.InstalledOsNotObserved
       )
+      }
     }
   }
 }
@@ -374,15 +402,16 @@ fn dispatch_with_os(os_observation: gunbc.host.network_install.NetworkInstallOsO
     std.optional.Absent => gunbc.host.network_install.NetworkInstallDispatchRefused { cause: gunbc.host.network_install.JournalUnreadable { host: install_unit, serial: expected_serial, detail: "srv15's committed BMC write-controller row is absent, so there is no endpoint to mint the standing this witness drives against; see w_srv15_is_refused_by_the_committed_inputs_for_want_of_a_standing" } }
     std.optional.Present { value: controller } => match host_021171_admitted_standing_for(endpoint: controller) {
       std.optional.Absent => gunbc.host.network_install.NetworkInstallDispatchRefused { cause: gunbc.host.network_install.JournalUnreadable { host: install_unit, serial: expected_serial, detail: "derive_bmc_secure refused the supplied srv15 rotation observation, so no admitted standing exists to drive these gates with" } }
-      std.optional.Present { value: secured } => gunbc.host.network_install.network_install_dispatch_admission(
+      std.optional.Present { value: secured } => match host_021171_arrival_token(endpoint: controller, secured: secured) {
+        std.optional.Absent => gunbc.host.network_install.NetworkInstallDispatchRefused { cause: gunbc.host.network_install.JournalUnreadable { host: install_unit, serial: expected_serial, detail: "the shared arrival-evidence fixture could not mint a secured-controller token for srv15 from its own committed standing" } }
+        std.optional.Present { value: token } => gunbc.host.network_install.network_install_dispatch_admission(
         population: population_of(host: install_unit),
         managed: [],
         host: install_unit,
         expected_serial: expected_serial,
         dispatch_owner: dispatch_owner,
         intended_controller: controller,
-        observed: host_021171_access_observation(endpoint: controller),
-        secured: secured,
+        evidence: token,
         board: std.optional.Present { value: gunbc.fleet.fleet_intent.host_021171_baseboard.catalog.model },
         route: gunbc.machine_intake.bmc_write_controller.ByPerWriteApproval,
         capability_row: install_capability_row(),
@@ -396,6 +425,7 @@ fn dispatch_with_os(os_observation: gunbc.host.network_install.NetworkInstallOsO
         binding: staged_binding(),
         os_observation: os_observation
       )
+      }
     }
   }
 }
@@ -792,12 +822,13 @@ test fn only_the_controller_bound_to_the_arrival_can_supply_the_boot_subject() -
     std.optional.Absent => false
     std.optional.Present { value: controller } => match host_021171_admitted_standing_for(endpoint: controller) {
       std.optional.Absent => false
-      std.optional.Present { value: secured } => {
+      std.optional.Present { value: secured } => match host_021171_arrival_token(endpoint: controller, secured: secured) {
+      std.optional.Absent => false
+      std.optional.Present { value: token } => {
         let other = missing_controller_endpoint()
         all([controller, other], intended => match gunbc.host.install_boot_subject.admit_install_boot_subject(
-          population: population_of(host: install_unit), managed: [], subject: install_unit,
-          intended_controller: intended, observed: host_021171_access_observation(endpoint: controller),
-          secured: secured, board: (std.optional.Present { value: gunbc.fleet.fleet_intent.host_021171_baseboard.catalog.model }),
+          population: population_of(host: install_unit), managed: [],
+          intended_controller: intended, evidence: token, board: (std.optional.Present { value: gunbc.fleet.fleet_intent.host_021171_baseboard.catalog.model }),
           route: gunbc.machine_intake.bmc_write_controller.ByPerWriteApproval, capability_row: install_capability_row(), qualification: std.optional.Absent,
         ) {
           gunbc.host.install_boot_subject.InstallBootSubjectAdmitted { subject } =>
@@ -807,6 +838,7 @@ test fn only_the_controller_bound_to_the_arrival_can_supply_the_boot_subject() -
             intended.host != controller.host && subject == install_unit && wanted.host == other.host && bound.host == controller.host
           _ => false
         }) && other.host != controller.host
+      }
       }
     }
   }

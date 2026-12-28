@@ -326,19 +326,11 @@ test fn w_the_refusal_names_the_arrival_row_and_the_unit_key_binding_too() -> Bo
     host: ci_host, dispatch_id: ci_dispatch_id, decided_at: ci_decided_at,
     password_file: std.optional.Present { value: ci_password_path }, edge_view: std.optional.Present { value: gunbc.host.network_install_ci.CiEdgeReady },
   )
-  let arrival_absent = match gunbc.machine_intake.arrival_subject.arrival_population_row_in(population: gunbc.machine_intake.arrival_subject.arrival_converge_population, wire: ci_host as String) {
-    std.optional.Absent => true
-    std.optional.Present { value: _ } => false
-  }
-  let unit_absent = match gunbc.host.network_install_ci.network_install_ci_unit_row(host: ci_host) {
-    std.optional.Absent => true
-    std.optional.Present { value: _ } => false
-  }
   let names_arrival = any(xs: missing, where: item =>
-    std.algebra.string_contains(s: item.input as String, pattern: "arrival population row"))
+    std.algebra.string_contains(s: item.input as String, pattern: "secured-controller evidence"))
   let names_unit = any(xs: missing, where: item =>
-    std.algebra.string_contains(s: item.input as String, pattern: "unit key"))
-  arrival_absent == names_arrival && unit_absent == names_unit
+    std.algebra.string_contains(s: item.cause as String, pattern: "machine-unit evidence row"))
+  names_arrival && names_unit
 }
 
 test fn w_the_entry_refuses_to_write_the_fact_that_authorizes_its_own_erase() -> Bool {

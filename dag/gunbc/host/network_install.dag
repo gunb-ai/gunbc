@@ -212,6 +212,7 @@ type NetworkInstallDispatchRefusalCause
   | InstallClientUnknown { host: product.host_identity.HostIdentity }
   | BootCredentialMissing { host: product.host_identity.HostIdentity }
   | InstalledOsAlreadyObserved { host: product.host_identity.HostIdentity, evidence: std.types.NonEmptyStr }
+  | EvidenceHostIsNotTheDispatchedHost { host: product.host_identity.HostIdentity, evidence_host: product.host_identity.HostIdentity }
 
 type NetworkInstallDispatch
   = NetworkInstallDispatchAdmitted {
@@ -246,6 +247,9 @@ fn network_install_dispatch_admission(
   binding: NetworkInstallBindingEvidence,
   os_observation: NetworkInstallOsObservation
 ) -> NetworkInstallDispatch {
+  if (evidence.host as String) != (host as String) {
+    NetworkInstallDispatchRefused { cause: EvidenceHostIsNotTheDispatchedHost { host: host, evidence_host: evidence.host } }
+  } else {
   match network_install_journal_and_hold_gate(
     journal: journal, hold: hold, host: host, expected_serial: expected_serial, dispatch_owner: dispatch_owner
   ) {
@@ -257,6 +261,7 @@ fn network_install_dispatch_admission(
       window: window, contents_report: contents_report, binding: binding, os_observation: os_observation
     )
     std.optional.Present { value: cause } => NetworkInstallDispatchRefused { cause: cause }
+  }
   }
 }
 
@@ -321,7 +326,7 @@ fn network_install_admit_subject(
       }
     }
     BindingStagedAndReadBack { client: _, path: _ } => match gunbc.host.install_boot_subject.admit_install_boot_subject(
-      population: population, managed: managed, subject: host, intended_controller: intended_controller,
+      population: population, managed: managed, intended_controller: intended_controller,
       evidence: evidence, board: board, route: route, capability_row: capability_row,
       qualification: qualification
     ) {
@@ -663,7 +668,17 @@ fn network_install_run(
       },
       acquired_fence: none,
     }
-    std.optional.Absent => match ports.acquire_hold(request: NetworkInstallHoldRequest { host: host, owner: dispatch_owner }) {
+    std.optional.Absent => if (evidence.host as String) != (host as String) {
+      NetworkInstallRunCarried {
+        outcome: NetworkInstallRunRefused {
+          receipt: network_install_refused_receipt(
+            host: host, serial: expected_serial, decided_at: decided_at,
+            refusal: "the secured-controller evidence is bound to another host than the dispatched host"
+          ),
+        },
+        acquired_fence: none,
+      }
+    } else match ports.acquire_hold(request: NetworkInstallHoldRequest { host: host, owner: dispatch_owner }) {
       HoldAcquired { fence: fence } => NetworkInstallRunCarried {
         outcome: network_install_run_staged(
           ports: ports, host: host, install_subject: install_subject, expected_serial: expected_serial, dispatch_owner: dispatch_owner,

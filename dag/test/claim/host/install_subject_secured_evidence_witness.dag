@@ -297,6 +297,17 @@ fn serial_bound_to_another_admission() -> gunbc.fleet.fleet_machine_unit_binding
   gunbc.fleet.fleet_machine_unit_binding.admit_machine_units(evidence: [arrival_unit_evidence(machine: thief_unit, serial: arrival_unit_serial)])
 }
 
+data foreign_unit_host: product.host_identity.HostIdentity = "host-synthetic-foreign-unit"
+
+fn foreign_unit_bound_admission() -> gunbc.fleet.fleet_machine_unit_binding.MachineUnitAdmission {
+  gunbc.fleet.fleet_machine_unit_binding.admit_machine_units(
+    evidence: [ test.fixture.arrival_secured_controller_evidence_fixture.machine_unit_board_evidence(
+      machine: foreign_unit_host,
+      bmc_endpoint: arrival_bmc_endpoint,
+      serial: foreign_unit_serial ) ]
+  )
+}
+
 fn contested_admission() -> gunbc.fleet.fleet_machine_unit_binding.MachineUnitAdmission {
   gunbc.fleet.fleet_machine_unit_binding.admit_machine_units(
     evidence: [
@@ -354,7 +365,6 @@ fn arrival_stale_evidence_row(secure: gunbc.machine_intake.bmc_secure.BmcSecureS
 fn admit_arrival_with_row(
   population: std.types.List<gunbc.machine_intake.arrival_subject.ArrivalConvergePopulationRow>,
   managed: std.types.List<product.host_identity.HostIdentity>,
-  subject: product.host_identity.HostIdentity,
   intended_controller: extdeps.bmc.endpoint.BmcControllerEndpoint,
   evidence: gunbc.machine_intake.arrival_subject.ArrivalSecuredControllerEvidenceAdmitted,
   board: extdeps.board_authority.BoardAuthorityRef?,
@@ -366,7 +376,6 @@ fn admit_arrival_with_row(
   gunbc.host.install_boot_subject.admit_install_boot_subject_with_controller_row(
     population: population,
     managed: managed,
-    subject: subject,
     intended_controller: intended_controller,
     evidence: evidence,
     board: board,
@@ -381,16 +390,16 @@ test fn w_the_arrival_is_admitted_with_its_own_secured_and_unit_evidence() -> Bo
   match arrival_secured_admitted(endpoint: arrival_controller) {
     std.optional.Absent => false
     std.optional.Present { value: secured } =>
-      match gunbc.machine_intake.arrival_subject.arrival_secured_controller_evidence_in(
-        rows: [arrival_secured_evidence_row(secure: secured)],
+      match test.fixture.arrival_secured_controller_evidence_fixture.admitted_arrival_secured_evidence(
         host: arrival_unit,
+        access: arrival_access_observation(endpoint: arrival_controller),
+        secure: secured,
         admission: arrival_admission(),
       ) {
-        gunbc.machine_intake.arrival_subject.ArrivalSecuredControllerEvidenceFound { admitted: admitted } =>
+        std.optional.Present { value: admitted } =>
           match admit_arrival_with_row(
             population: [arrival_population_row],
             managed: [],
-            subject: arrival_unit,
             intended_controller: arrival_controller,
             evidence: admitted,
             board: std.optional.Absent,
@@ -413,16 +422,16 @@ test fn w_evidence_bound_to_another_controller_is_refused() -> Bool {
   match arrival_secured_admitted(endpoint: arrival_controller) {
     std.optional.Absent => false
     std.optional.Present { value: secured } =>
-      match gunbc.machine_intake.arrival_subject.arrival_secured_controller_evidence_in(
-        rows: [arrival_secured_evidence_row(secure: secured)],
+      match test.fixture.arrival_secured_controller_evidence_fixture.admitted_arrival_secured_evidence(
         host: arrival_unit,
+        access: arrival_access_observation(endpoint: arrival_controller),
+        secure: secured,
         admission: arrival_admission(),
       ) {
-        gunbc.machine_intake.arrival_subject.ArrivalSecuredControllerEvidenceFound { admitted: admitted } =>
+        std.optional.Present { value: admitted } =>
           match admit_arrival_with_row(
             population: [arrival_population_row],
             managed: [],
-            subject: arrival_unit,
             intended_controller: other_controller,
             evidence: admitted,
             board: std.optional.Absent,
@@ -446,16 +455,16 @@ test fn w_a_managed_arrival_with_evidence_is_refused_as_managed() -> Bool {
   match arrival_secured_admitted(endpoint: arrival_controller) {
     std.optional.Absent => false
     std.optional.Present { value: secured } =>
-      match gunbc.machine_intake.arrival_subject.arrival_secured_controller_evidence_in(
-        rows: [arrival_secured_evidence_row(secure: secured)],
+      match test.fixture.arrival_secured_controller_evidence_fixture.admitted_arrival_secured_evidence(
         host: arrival_unit,
+        access: arrival_access_observation(endpoint: arrival_controller),
+        secure: secured,
         admission: arrival_admission(),
       ) {
-        gunbc.machine_intake.arrival_subject.ArrivalSecuredControllerEvidenceFound { admitted: admitted } =>
+        std.optional.Present { value: admitted } =>
           match admit_arrival_with_row(
             population: [arrival_population_row],
             managed: [arrival_unit],
-            subject: arrival_unit,
             intended_controller: arrival_controller,
             evidence: admitted,
             board: std.optional.Absent,
@@ -615,13 +624,33 @@ test fn w_a_foreign_standing_cannot_reach_admission() -> Bool {
         host: arrival_unit,
         admission: arrival_admission(),
       ) {
-        gunbc.machine_intake.arrival_subject.ArrivalSecuredControllerEvidenceFound { admitted: admitted } =>
+        gunbc.machine_intake.arrival_subject.ArrivalSecuredControllerEvidenceSerialDiffers {
+          host: refused_host, standing: standing_key, bound: bound_key
+        } =>
+          refused_host == arrival_unit
+            && (standing_key.value as String) == (foreign_unit_serial as String)
+            && (bound_key.value as String) == (arrival_unit_serial as String)
+        _ => false
+      }
+  }
+}
+
+test fn the_admission_takes_its_host_from_the_evidence_not_the_supplied_subject() -> Bool {
+  match foreign_secured_admitted(endpoint: arrival_controller) {
+    std.optional.Absent => false
+    std.optional.Present { value: foreign } =>
+      match test.fixture.arrival_secured_controller_evidence_fixture.admitted_arrival_secured_evidence(
+        host: foreign_unit_host,
+        access: arrival_access_observation(endpoint: arrival_controller),
+        secure: foreign,
+        admission: foreign_unit_bound_admission(),
+      ) {
+        std.optional.Present { value: token } =>
           match admit_arrival_with_row(
             population: [arrival_population_row],
             managed: [],
-            subject: arrival_unit,
             intended_controller: arrival_controller,
-            evidence: admitted,
+            evidence: token,
             board: std.optional.Absent,
             route: gunbc.machine_intake.bmc_write_controller.ByStandingGrant,
             capability_row: arrival_capability_row,
@@ -629,9 +658,12 @@ test fn w_a_foreign_standing_cannot_reach_admission() -> Bool {
             controller_row: arrival_write_row,
           ) {
             gunbc.host.install_boot_subject.InstallBootSubjectAdmitted { subject: _ } => false
-            gunbc.host.install_boot_subject.InstallBootSubjectRefused { cause: _ } => true
+            gunbc.host.install_boot_subject.InstallBootSubjectRefused {
+              cause: gunbc.host.install_boot_subject.ArrivalNotAdmitted { subject: refused, cause: _ }
+            } => refused == foreign_unit_host
+            _ => false
           }
-        _ => true
+        std.optional.Absent => false
       }
   }
 }
