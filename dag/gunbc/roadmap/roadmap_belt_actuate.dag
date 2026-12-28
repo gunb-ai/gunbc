@@ -2937,7 +2937,7 @@ fn belt_spawn_session_uuid(node_id: gunbc.planning.piece.MintedIdentity, attempt
   belt_uuid_dash(v: belt_uuid_rfc4122(hex: belt_uuid_hex32(node_id: node_id, attempt_key: attempt_key)))
 }
 
-fn belt_actuate_spawn_member(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, m: gunbc.roadmap.roadmap_belt.DispatchMember, workdir: String, launch: gunbc.roadmap.roadmap_launch_admission.LaunchIdentity, answer: BeltStartAnswer) -> BeltSpawnOutcome {
+fn belt_actuate_spawn_member(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, m: gunbc.roadmap.roadmap_belt.DispatchMember, workdir: String, launch: gunbc.roadmap.roadmap_launch_admission.LaunchIdentity, answer: gunbc.roadmap.roadmap_belt_actuate.BeltStartAnswer) -> BeltSpawnOutcome {
   match m {
     gunbc.roadmap.roadmap_belt.DesiredMember { node } =>
       match gunbc.clock_read.clock_now_probed_at() {
@@ -3630,7 +3630,7 @@ fn belt_tick_launch_pass_refused(
   graph: gunbc.roadmap.roadmap_launch_admission.LaunchGraphStanding,
   merged: std.types.List<Int>,
   host_refusal: gunbc.roadmap.roadmap_launch_admission.LaunchRefusal,
-  answers: std.types.List<gunbc.roadmap.roadmap_belt_actuate.BeltStartAnswerForItem>,
+  start_answer: fn(gunbc.roadmap.roadmap_belt.DispatchMember) -> gunbc.roadmap.roadmap_belt_actuate.BeltStartAnswer,
 ) -> BeltLaunchPass {
   BeltLaunchPass {
     reconcile: belt_tick_empty_reconcile(state: state),
@@ -3640,7 +3640,7 @@ fn belt_tick_launch_pass_refused(
       standing: standing,
       graph: graph,
       merged: merged,
-      answers: answers,
+      start_answer: start_answer,
     ),
     teardowns: [],
   }
@@ -3654,7 +3654,7 @@ fn belt_tick_launch_pass_observed(
   graph: gunbc.roadmap.roadmap_launch_admission.LaunchGraphStanding,
   merged: std.types.List<Int>,
   live: std.types.List<gunbc.roadmap.roadmap_dispatch_actuator.DispatchLiveSession>,
-  answers: std.types.List<gunbc.roadmap.roadmap_belt_actuate.BeltStartAnswerForItem>,
+  start_answer: fn(gunbc.roadmap.roadmap_belt.DispatchMember) -> gunbc.roadmap.roadmap_belt_actuate.BeltStartAnswer,
 ) -> BeltLaunchPass {
   let classified = belt_tick_classify_sessions(live: live)
   let r = gunbc.roadmap.roadmap_belt.belt_reconcile(
@@ -3666,7 +3666,7 @@ fn belt_tick_launch_pass_observed(
   BeltLaunchPass {
     reconcile: r,
     host_refusal: none,
-    decisions: belt_tick_admit(candidates: r.upserts, standing: standing, graph: graph, merged: merged, answers: answers),
+    decisions: belt_tick_admit(candidates: r.upserts, standing: standing, graph: graph, merged: merged, start_answer: start_answer),
     teardowns: concat(r.teardowns, map(classified.stale, s => gunbc.roadmap.roadmap_belt.ObservedMember { node_id: s.node_id, session: s })),
   }
 }
@@ -3678,28 +3678,28 @@ fn belt_tick_launch_pass(
   graph: gunbc.roadmap.roadmap_launch_admission.LaunchGraphStanding,
   merged: std.types.List<Int>,
   tmux_live: std.types.List<gunbc.roadmap.roadmap_dispatch_actuator.DispatchLiveSession>,
-  answers: std.types.List<gunbc.roadmap.roadmap_belt_actuate.BeltStartAnswerForItem>,
+  start_answer: fn(gunbc.roadmap.roadmap_belt.DispatchMember) -> gunbc.roadmap.roadmap_belt_actuate.BeltStartAnswer,
 ) -> BeltLaunchPass {
   match gunbc.roadmap.roadmap_launch_admission.launch_host_refusal(standing: standing) {
     Present { value: r } =>
-      belt_tick_launch_pass_refused(standing: standing, state: state, frontier: frontier, graph: graph, merged: merged, answers: answers, host_refusal: r)
+      belt_tick_launch_pass_refused(standing: standing, state: state, frontier: frontier, graph: graph, merged: merged, start_answer: start_answer, host_refusal: r)
     Absent =>
       match standing {
         gunbc.roadmap.roadmap_launch_admission.LaunchHostObserved { instance_id: _, actuation: _, transition: _, revision: _, sessions, capacity, mode: _, orders: _ } =>
           match sessions {
             gunbc.roadmap.roadmap_launch_admission.LaunchSessionsObserved { live: _ } =>
-              belt_tick_launch_pass_observed(standing: standing, capacity: capacity, state: state, frontier: frontier, graph: graph, merged: merged, live: tmux_live, answers: answers)
+              belt_tick_launch_pass_observed(standing: standing, capacity: capacity, state: state, frontier: frontier, graph: graph, merged: merged, live: tmux_live, start_answer: start_answer)
             gunbc.roadmap.roadmap_launch_admission.LaunchSessionsUnobserved { reason } =>
-              belt_tick_launch_pass_refused(standing: standing, state: state, frontier: frontier, graph: graph, merged: merged, answers: answers, host_refusal: gunbc.roadmap.roadmap_launch_admission.LaunchSessionsUnobservable { reason: reason })
+              belt_tick_launch_pass_refused(standing: standing, state: state, frontier: frontier, graph: graph, merged: merged, start_answer: start_answer, host_refusal: gunbc.roadmap.roadmap_launch_admission.LaunchSessionsUnobservable { reason: reason })
             gunbc.roadmap.roadmap_launch_admission.LaunchSessionsPending =>
-              belt_tick_launch_pass_refused(standing: standing, state: state, frontier: frontier, graph: graph, merged: merged, answers: answers, host_refusal: gunbc.roadmap.roadmap_launch_admission.LaunchGateNotEvaluated { gate: "sessions" })
+              belt_tick_launch_pass_refused(standing: standing, state: state, frontier: frontier, graph: graph, merged: merged, start_answer: start_answer, host_refusal: gunbc.roadmap.roadmap_launch_admission.LaunchGateNotEvaluated { gate: "sessions" })
           }
         gunbc.roadmap.roadmap_launch_admission.LaunchHostObserveOnly { instance_id } =>
-          belt_tick_launch_pass_refused(standing: standing, state: state, frontier: frontier, graph: graph, merged: merged, answers: answers, host_refusal: gunbc.roadmap.roadmap_launch_admission.LaunchInstanceActuationRefused { instance_id: instance_id, reason: "observe-only instance reached the launch pass without a host refusal; fail-closed" })
+          belt_tick_launch_pass_refused(standing: standing, state: state, frontier: frontier, graph: graph, merged: merged, start_answer: start_answer, host_refusal: gunbc.roadmap.roadmap_launch_admission.LaunchInstanceActuationRefused { instance_id: instance_id, reason: "observe-only instance reached the launch pass without a host refusal; fail-closed" })
         gunbc.roadmap.roadmap_launch_admission.LaunchHostHalted { instance_id: _, gate: _, refusal } =>
-          belt_tick_launch_pass_refused(standing: standing, state: state, frontier: frontier, graph: graph, merged: merged, answers: answers, host_refusal: refusal)
+          belt_tick_launch_pass_refused(standing: standing, state: state, frontier: frontier, graph: graph, merged: merged, start_answer: start_answer, host_refusal: refusal)
         gunbc.roadmap.roadmap_launch_admission.LaunchHostUnobserved { reason } =>
-          belt_tick_launch_pass_refused(standing: standing, state: state, frontier: frontier, graph: graph, merged: merged, answers: answers, host_refusal: gunbc.roadmap.roadmap_launch_admission.LaunchNoActuatingInstance { reason: reason })
+          belt_tick_launch_pass_refused(standing: standing, state: state, frontier: frontier, graph: graph, merged: merged, start_answer: start_answer, host_refusal: gunbc.roadmap.roadmap_launch_admission.LaunchNoActuatingInstance { reason: reason })
       }
   }
 }
@@ -3731,10 +3731,7 @@ fn belt_tick_for_instance(
   let slots_cutover = belt_attempt_slots_cutover_pass(instance: instance)
   let settled = belt_session_settlement_pass(instance: instance)
   let pass = belt_tick_launch_pass(
-    answers: gunbc.roadmap.roadmap_belt_actuate.belt_tick_start_answers(
-      instance: instance,
-      members: gunbc.roadmap.roadmap_belt.belt_desired_members(frontier: frontier),
-    ),
+    start_answer: m => gunbc.roadmap.roadmap_belt_actuate.belt_start_answer_for_member(instance: instance, m: m),
     standing: standing,
     state: state,
     frontier: frontier,
@@ -3777,7 +3774,7 @@ fn belt_tick_for_instance(
 }
 
 type BeltLaunchDecision
-  = BeltLaunchDecided { member: gunbc.roadmap.roadmap_belt.DispatchMember, launch: gunbc.roadmap.roadmap_launch_admission.LaunchIdentity, answer: BeltStartAnswer }
+  = BeltLaunchDecided { member: gunbc.roadmap.roadmap_belt.DispatchMember, launch: gunbc.roadmap.roadmap_launch_admission.LaunchIdentity, answer: gunbc.roadmap.roadmap_belt_actuate.BeltStartAnswer }
   | BeltLaunchWithheld { node_id: String, refusal: gunbc.roadmap.roadmap_launch_admission.LaunchRefusal }
 
 type BeltTickAdmitFold {
@@ -3789,24 +3786,17 @@ type BeltStartAnswer
   = StartWithheld { refusal: gunbc.roadmap.roadmap_launch_admission.LaunchRefusal }
   | StartPermitted { decision: gunbc.roadmap.roadmap_attempt_continuation.ContinuationPlan }
 
-type BeltStartAnswerForItem {
-  node_id: String
-  answer: gunbc.roadmap.roadmap_belt_actuate.BeltStartAnswer
-}
-
-fn belt_tick_start_answers(
+fn belt_start_answer_for_member(
   instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance,
-  members: std.types.List<gunbc.roadmap.roadmap_belt.DispatchMember>
-) -> std.types.List<gunbc.roadmap.roadmap_belt_actuate.BeltStartAnswerForItem> {
-  let empty: std.types.List<gunbc.roadmap.roadmap_belt_actuate.BeltStartAnswerForItem> = []
-  fold(members, init: empty, f: (acc, m) =>
-    match m {
-      gunbc.roadmap.roadmap_belt.DesiredMember { node } => append(acc, gunbc.roadmap.roadmap_belt_actuate.BeltStartAnswerForItem {
-        node_id: node.node as String,
-        answer: gunbc.roadmap.roadmap_belt_actuate.belt_start_answer(instance: instance, identity: node.identity),
-      })
-      gunbc.roadmap.roadmap_belt.ObservedMember { node_id: _, session: _ } => acc
-    })
+  m: gunbc.roadmap.roadmap_belt.DispatchMember
+) -> gunbc.roadmap.roadmap_belt_actuate.BeltStartAnswer {
+  match m {
+    gunbc.roadmap.roadmap_belt.DesiredMember { node } =>
+      gunbc.roadmap.roadmap_belt_actuate.belt_start_answer(instance: instance, identity: node.identity)
+    gunbc.roadmap.roadmap_belt.ObservedMember { node_id: _, session } => gunbc.roadmap.roadmap_belt_actuate.StartWithheld {
+      refusal: gunbc.roadmap.roadmap_launch_admission.LaunchAlreadyLive { session_name: session.session_name },
+    }
+  }
 }
 
 fn belt_start_answer(
@@ -3834,52 +3824,42 @@ fn belt_start_claim_opens_a_claim(decision: gunbc.roadmap.roadmap_attempt_contin
   }
 }
 
-fn belt_tick_start_answer_for(
-  answers: std.types.List<gunbc.roadmap.roadmap_belt_actuate.BeltStartAnswerForItem>,
-  node_id: String
-) -> gunbc.roadmap.roadmap_belt_actuate.BeltStartAnswer {
-  match (filter(answers, a => a.node_id == node_id)).first() {
-    std.optional.Absent => gunbc.roadmap.roadmap_belt_actuate.StartWithheld {
-      refusal: gunbc.roadmap.roadmap_launch_admission.LaunchGateNotEvaluated { gate: "start" },
-    }
-    std.optional.Present { value: a } => a.answer
-  }
-}
-
 fn belt_tick_admit(
   candidates: std.types.List<gunbc.roadmap.roadmap_belt.DispatchMember>,
   standing: gunbc.roadmap.roadmap_launch_admission.LaunchHostStanding,
   graph: gunbc.roadmap.roadmap_launch_admission.LaunchGraphStanding,
   merged: std.types.List<Int>,
-  answers: std.types.List<gunbc.roadmap.roadmap_belt_actuate.BeltStartAnswerForItem>,
+  start_answer: fn(gunbc.roadmap.roadmap_belt.DispatchMember) -> gunbc.roadmap.roadmap_belt_actuate.BeltStartAnswer,
 ) -> std.types.List<BeltLaunchDecision> {
   let folded = fold(candidates, init: BeltTickAdmitFold { reserved: 0, decisions: [] }, f: fn(acc, m) {
     let node_id = belt_launch_member_node_id(m: m)
-    let answer = gunbc.roadmap.roadmap_belt_actuate.belt_tick_start_answer_for(answers: answers, node_id: node_id)
-    match answer {
-      gunbc.roadmap.roadmap_belt_actuate.StartWithheld { refusal } =>
+    match gunbc.roadmap.roadmap_launch_admission.launch_admission(
+      cause: gunbc.roadmap.roadmap_spawn_mode.Timer,
+      standing: standing,
+      graph: graph,
+      merged: merged,
+      node_id: node_id,
+      reserved: acc.reserved,
+    ) {
+      gunbc.roadmap.roadmap_launch_admission.LaunchRefused { refusal } =>
         BeltTickAdmitFold {
           reserved: acc.reserved,
           decisions: concat(acc.decisions, [ BeltLaunchWithheld { node_id: node_id, refusal: refusal } ]),
         }
-      gunbc.roadmap.roadmap_belt_actuate.StartPermitted { decision: _ } => match gunbc.roadmap.roadmap_launch_admission.launch_admission(
-        cause: gunbc.roadmap.roadmap_spawn_mode.Timer,
-        standing: standing,
-        graph: graph,
-        merged: merged,
-        node_id: node_id,
-        reserved: acc.reserved,
-      ) {
-        gunbc.roadmap.roadmap_launch_admission.LaunchRefused { refusal } =>
-          BeltTickAdmitFold {
-            reserved: acc.reserved,
-            decisions: concat(acc.decisions, [ BeltLaunchWithheld { node_id: node_id, refusal: refusal } ]),
-          }
-        gunbc.roadmap.roadmap_launch_admission.LaunchAdmitted { identity } =>
-          BeltTickAdmitFold {
-            reserved: acc.reserved + 1,
-            decisions: concat(acc.decisions, [ BeltLaunchDecided { member: m, launch: identity, answer: answer } ]),
-          }
+      gunbc.roadmap.roadmap_launch_admission.LaunchAdmitted { identity } => {
+        let answer = start_answer(m)
+        match answer {
+          gunbc.roadmap.roadmap_belt_actuate.StartWithheld { refusal } =>
+            BeltTickAdmitFold {
+              reserved: acc.reserved,
+              decisions: concat(acc.decisions, [ BeltLaunchWithheld { node_id: node_id, refusal: refusal } ]),
+            }
+          gunbc.roadmap.roadmap_belt_actuate.StartPermitted { decision: _ } =>
+            BeltTickAdmitFold {
+              reserved: acc.reserved + 1,
+              decisions: concat(acc.decisions, [ BeltLaunchDecided { member: m, launch: identity, answer: answer } ]),
+            }
+        }
       }
     }
   })
@@ -3922,11 +3902,11 @@ fn belt_tick_admit_and_spawn(
   graph: gunbc.roadmap.roadmap_launch_admission.LaunchGraphStanding,
   merged: std.types.List<Int>,
   workdir: String,
-  answers: std.types.List<gunbc.roadmap.roadmap_belt_actuate.BeltStartAnswerForItem>,
+  start_answer: fn(gunbc.roadmap.roadmap_belt.DispatchMember) -> gunbc.roadmap.roadmap_belt_actuate.BeltStartAnswer,
 ) -> std.types.List<BeltSpawnOutcome> {
   belt_tick_spawn_decided(
     instance: instance,
-    decisions: belt_tick_admit(candidates: candidates, standing: standing, graph: graph, merged: merged, answers: answers),
+    decisions: belt_tick_admit(candidates: candidates, standing: standing, graph: graph, merged: merged, start_answer: start_answer),
     workdir: workdir,
   )
 }
