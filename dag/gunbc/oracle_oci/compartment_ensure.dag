@@ -220,12 +220,9 @@ data oci_compartment_ensure_receipt_path: String = "target/oci-compartment-ensur
 
 fn ensure() -> std.process.ProcessExit uses net: std.resources.Network {
   let outcome = ensure_oci_free_compartment()
-  let written = extdeps.filesystem.filesystem_io.Filesystem.Write(path: oci_compartment_ensure_receipt_path, content: outcome.line)
-  if !written.success {
-    std.process.exit_failure(reason: concat("THE RECEIPT COULD NOT BE WRITTEN: ", written.error))
-  } else if oci_compartment_held(outcome: outcome) {
-    std.process.ExitSuccess
-  } else {
-    std.process.exit_failure(reason: outcome.line)
-  }
+  gunbc.oracle_oci.receipt_exit.oci_write_receipt_and_exit(
+    path: oci_compartment_ensure_receipt_path,
+    outcome_text: outcome.line,
+    held: oci_compartment_held(outcome: outcome),
+  )
 }
