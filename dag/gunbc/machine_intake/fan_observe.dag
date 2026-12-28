@@ -250,12 +250,12 @@ type FanHeldObservation {
   run_verbose: gunbc.machine_intake.bmc_fan_observation.RunVerboseCapture
 }
 
-data fan_unit_hold_owner_run_env: std.types.NonEmptyStr = "GITHUB_RUN_ID" as std.types.NonEmptyStr
-
-data fan_unit_hold_owner_absent_reason: std.types.NonEmptyStr = "GITHUB_RUN_ID is unset, so the unit hold has no run-owned owner" as std.types.NonEmptyStr
+fn fan_unit_hold_owner_absent_reason() -> std.types.NonEmptyStr {
+  concat(extdeps.github.actions_environment.github_run_id_variable_name, " is unset, so the unit hold has no run-owned owner") as std.types.NonEmptyStr
+}
 
 fn fan_unit_hold_owner() -> std.types.Optional<std.types.NonEmptyStr> {
-  let run_id = gunbc.actions_run_binding.actions_variable_trimmed(name: fan_unit_hold_owner_run_env)
+  let run_id = gunbc.actions_run_binding.actions_variable_trimmed(name: extdeps.github.actions_environment.github_run_id_variable_name as std.types.NonEmptyStr)
   if run_id == "" {
     std.optional.Absent
   } else {
@@ -270,7 +270,7 @@ fn fan_observe_under_unit_hold<R>(
   refused: fn(std.types.NonEmptyStr) -> std.process.ProcessExit,
 ) -> std.process.ProcessExit {
   match fan_unit_hold_owner() {
-    std.optional.Absent => refused(fan_unit_hold_owner_absent_reason)
+    std.optional.Absent => refused(fan_unit_hold_owner_absent_reason())
     std.optional.Present { value: run_id } =>
       match gunbc.host.managed_host_unit_hold.boot_run_acquire_unit_hold(host: host, run_id: run_id, tree: gunbc.host_state_root.host_state_tree()) {
         gunbc.host.managed_host_unit_hold.UnitHoldRefused { reason: refusal } => refused(refusal)
