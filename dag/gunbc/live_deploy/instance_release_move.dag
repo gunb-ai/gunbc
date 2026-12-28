@@ -372,8 +372,25 @@ fn instance_move_checkout(path: String, head: std.types.CommitSha) -> Bool {
   instance_move_checkout_at(path: path, head: head, strict: true)
 }
 
-fn instance_move_candidate_checkout(path: String, head: std.types.CommitSha) -> Bool {
-  instance_move_checkout_at(path: path, head: head, strict: false)
+fn instance_move_candidate_refusal(path: String, head: std.types.CommitSha) -> std.optional.Optional<String> {
+  let running = std.algebra.trim(extdeps.git.inspect.git.Inspect.Toplevel().path as String)
+  if !instance_move_command_matches(command: extdeps.tools.gnu_coreutils.realpath_canonical_command(path: path), expected: path) {
+    std.optional.Present { value: concat("the candidate path is not canonical: ", path) }
+  } else if running != path {
+    std.optional.Present { value: join(["the move runs from the checkout ", running, ", not the candidate ", path, "; what a move executes is what it ships"], "") }
+  } else if !instance_move_command_matches(command: extdeps.git.git_rev_parse_head_command(repository_dir: path), expected: head as String) {
+    std.optional.Present { value: concat("the candidate checkout is not at the requested revision ", head as String) }
+  } else {
+    match gunbc.live_deploy.candidate.observe_candidate_checkout() {
+      gunbc.live_deploy.candidate.CandidateCheckoutClean => std.optional.Absent
+      gunbc.live_deploy.candidate.CandidateCheckoutUnobservable { detail } => std.optional.Present { value: detail }
+      gunbc.live_deploy.candidate.CandidateCheckoutDirty { tracked_changes, staged_changes, untracked_deployed_paths, ignored_deployed_paths } =>
+        std.optional.Present { value: gunbc.live_deploy.candidate.candidate_unobservable_detail(cause: gunbc.live_deploy.candidate.CandidateCheckoutNotClean {
+          tracked_changes: tracked_changes, staged_changes: staged_changes,
+          untracked_deployed_paths: untracked_deployed_paths, ignored_deployed_paths: ignored_deployed_paths,
+        }) }
+    }
+  }
 }
 
 fn instance_move_file_digest(path: String) -> String? {
@@ -829,8 +846,8 @@ fn instance_move_verify_candidate(move: InstanceMove, candidate: String) -> std.
   let binary = instance_move_candidate_binary(candidate: candidate)
   if !starts_with(s: candidate, prefix: "/") {
     std.optional.Present { value: "the candidate must be an absolute checkout path" }
-  } else if !instance_move_candidate_checkout(path: candidate, head: move.target.head) {
-    std.optional.Present { value: "the candidate checkout is not a clean checkout of the requested revision" }
+  } else if instance_move_candidate_refusal(path: candidate, head: move.target.head) != std.optional.Absent {
+    instance_move_candidate_refusal(path: candidate, head: move.target.head)
   } else if instance_move_file_digest(path: binary) != (std.optional.Present { value: move.target.digest as String }) {
     std.optional.Present { value: concat("the candidate executable does not carry the requested digest: ", binary) }
   } else {
