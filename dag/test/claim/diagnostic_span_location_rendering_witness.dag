@@ -268,19 +268,19 @@ fn marker_probe(root: String) -> test.claim.diagnostic_span_location_rendering_w
   }
 }
 
-fn gate_refused_as_absent(gate: InstrumentRun, instrument: String) -> Bool {
+fn gate_refused_as_absent(gate: test.claim.diagnostic_span_location_rendering_witness.InstrumentRun, instrument: String) -> Bool {
   match gate {
-    Ran { instrument: _, result: _ } => false
-    NoVerdict { instrument: i, cause: c } =>
+    test.claim.diagnostic_span_location_rendering_witness.Ran { instrument: _, result: _ } => false
+    test.claim.diagnostic_span_location_rendering_witness.NoVerdict { instrument: i, cause: c } =>
       i == instrument && contains(c, instrument) && contains(c, "is not present")
   }
 }
 
 fn presence_is_absent(instrument: String, entry: String) -> Bool {
-  match instrument_presence(instrument: instrument, entry: entry) {
-    InstrumentPresent { instrument: _, directory: _ } => false
-    InstrumentAbsent { instrument: i, directory: _ } => i == instrument
-    InstrumentPresenceUnobserved { instrument: _, cause: _ } => false
+  match test.claim.diagnostic_span_location_rendering_witness.instrument_presence(instrument: instrument, entry: entry) {
+    test.claim.diagnostic_span_location_rendering_witness.InstrumentPresent { instrument: _, directory: _ } => false
+    test.claim.diagnostic_span_location_rendering_witness.InstrumentAbsent { instrument: i, directory: _ } => i == instrument
+    test.claim.diagnostic_span_location_rendering_witness.InstrumentPresenceUnobserved { instrument: _, cause: _ } => false
   }
 }
 
@@ -449,10 +449,10 @@ test fn an_end_of_input_refusal_after_a_comment_is_located_at_the_last_lexeme_in
       verdict(
         usable && (
           refused_our_file
-            && any_line_with_wording_and_position(
+            && test.claim.diagnostic_span_location_rendering_witness.any_line_with_wording_and_position(
               lines: lines,
               wording: test.claim.diagnostic_span_location_rendering_witness.eof_parse_refusal_text,
-              position: eof_after_comment_position
+              position: test.claim.diagnostic_span_location_rendering_witness.eof_after_comment_position
             )
             && !any_line_with(lines: lines, needle: eof_after_comment_consumed_position)
             && !shows_an_offset_run(text: text, file: "m.dag")
@@ -480,10 +480,10 @@ test fn an_end_of_input_refusal_without_a_comment_is_located_in_line_col_too() -
       verdict(
         usable && (
           refused_our_file
-            && any_line_with_wording_and_position(
+            && test.claim.diagnostic_span_location_rendering_witness.any_line_with_wording_and_position(
               lines: lines,
               wording: test.claim.diagnostic_span_location_rendering_witness.eof_parse_refusal_text,
-              position: eof_plain_position
+              position: test.claim.diagnostic_span_location_rendering_witness.eof_plain_position
             )
             && !shows_an_offset_run(text: text, file: "m.dag")
         ),
@@ -638,8 +638,8 @@ test fn a_missing_instrument_makes_the_row_refuse_rather_than_judge_nothing() ->
     entry: test.claim.diagnostic_span_location_rendering_witness.absent_instrument_entry,
     run: fn() { test.claim.diagnostic_span_location_rendering_witness.silent_run() }
   )
-  let refused = gate_refused_as_absent(gate: gate, instrument: absent_instrument)
-  let presence_says_absent = presence_is_absent(
+  let refused = test.claim.diagnostic_span_location_rendering_witness.gate_refused_as_absent(gate: gate, instrument: test.claim.diagnostic_span_location_rendering_witness.absent_instrument)
+  let presence_says_absent = test.claim.diagnostic_span_location_rendering_witness.presence_is_absent(
     instrument: test.claim.diagnostic_span_location_rendering_witness.absent_instrument,
     entry: test.claim.diagnostic_span_location_rendering_witness.absent_instrument_entry
   )
