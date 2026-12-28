@@ -1147,7 +1147,8 @@ test fn the_dedicated_worker_installs_exactly_the_credstore_files_its_unit_loads
   let creds = gunbc.roadmap.dispatch_worker_unit_confinement.dispatch_worker_credentials(instance: dedicated)
   let words = worker_start_words(instance: dedicated)
   let loads = filter(words, w => starts_with(s: w, prefix: "LoadCredential="))
-  count(copies) == count(creds) && count(loads) == count(creds)
+  count(creds) != 0
+    && count(copies) == count(creds) && count(loads) == count(creds)
     && leg_index(legs: legs, step: "worker-credstore-dir") >= 0
     && leg_index(legs: legs, step: "worker-credstore-dir") < leg_index(legs: legs, step: "worker-credstore-copy")
     && all(copies, l => match l {
