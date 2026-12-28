@@ -11,6 +11,16 @@ data temps_ubuntu6: gunbc.machine_intake.held_evidence.HeldEvidence = gunbc.mach
   sha256: "c8b550ee0c61755913ed194db683987a2038f03e90d83568a67bb60f410834a0" as std.content_hash.Sha256DigestHex,
 }
 
+data fan_limits_read: gunbc.machine_intake.held_evidence.HeldEvidence = gunbc.machine_intake.held_evidence.HeldEvidence {
+  label: "artifacts/bmc/h8dg6-fans-2026-12-28/readings-after.txt",
+  sha256: "b048640db90beab145de85c4ece3c773a68c254a69c0b1a57c80c1aaac752d70" as std.content_hash.Sha256DigestHex,
+}
+
+data fans_settled_at_the_floor: gunbc.machine_intake.held_evidence.HeldEvidence = gunbc.machine_intake.held_evidence.HeldEvidence {
+  label: "artifacts/bmc/h8dg6-fans-2026-12-28/readings-settle.txt",
+  sha256: "6aa26946cd9638c76e126ffae6330df98dbb3c4443d20e509116c8a8584b3777" as std.content_hash.Sha256DigestHex,
+}
+
 type H8dg6FanSpeed {
   header: std.types.NonEmptyStr
   speed: std.measure.RevolutionsPerMinute
@@ -58,6 +68,63 @@ data h8dg6_fans_after_output_1_was_lowered: H8dg6FanReading = H8dg6FanReading {
     H8dg6FanSpeed { header: "FAN8", speed: std.measure.rpm(5476) },
   ],
   without_a_reading: ["FAN5", "FAN6"],
+}
+
+data h8dg6_fans_at_the_quiet_floor: H8dg6FanReading = H8dg6FanReading {
+  unit: gunbc.machine_intake.supermicro_h8dg6_unit.h8dg6_unit,
+  read_at: "2026-12-28, after 05:33:56Z",
+  capture: fans_settled_at_the_floor,
+  output: "W83795 output 1",
+  duty_register: 51,
+  speeds: [
+    H8dg6FanSpeed { header: "FAN1", speed: std.measure.rpm(676) },
+    H8dg6FanSpeed { header: "FAN2", speed: std.measure.rpm(729) },
+    H8dg6FanSpeed { header: "FAN3", speed: std.measure.rpm(676) },
+    H8dg6FanSpeed { header: "FAN4", speed: std.measure.rpm(676) },
+    H8dg6FanSpeed { header: "FAN7", speed: std.measure.rpm(2500) },
+    H8dg6FanSpeed { header: "FAN8", speed: std.measure.rpm(1764) },
+  ],
+  without_a_reading: ["FAN5", "FAN6"],
+}
+
+type H8dg6LimitsKnownFrom
+  = LimitsReadBack { read_at: std.types.NonEmptyStr, capture: gunbc.machine_intake.held_evidence.HeldEvidence }
+  | LimitsFromSessionNotes { read_obligation: std.types.NonEmptyStr }
+
+type H8dg6FanAlarmLimits {
+  unit: gunbc.machine_intake.supermicro_h8dg6_unit.H8dg6Unit
+  headers: std.types.List<std.types.NonEmptyStr>
+  lower_non_critical_raw: std.nat.Nat
+  lower_critical_raw: std.nat.Nat
+  lower_non_recoverable_raw: std.nat.Nat
+  known_from: H8dg6LimitsKnownFrom
+}
+
+data h8dg6_fan_alarm_limits_before_the_quiet_floor: H8dg6FanAlarmLimits = H8dg6FanAlarmLimits {
+  unit: gunbc.machine_intake.supermicro_h8dg6_unit.h8dg6_unit,
+  headers: ["FAN1", "FAN2", "FAN3", "FAN4", "FAN7", "FAN8"],
+  lower_non_critical_raw: 28,
+  lower_critical_raw: 24,
+  lower_non_recoverable_raw: 20,
+  known_from: LimitsFromSessionNotes { read_obligation: "read the management controller's fan limits after it was set back to its defaults" },
+}
+
+data h8dg6_fan_alarm_limits: H8dg6FanAlarmLimits = H8dg6FanAlarmLimits {
+  unit: gunbc.machine_intake.supermicro_h8dg6_unit.h8dg6_unit,
+  headers: ["FAN1", "FAN2", "FAN3", "FAN4", "FAN7", "FAN8"],
+  lower_non_critical_raw: 14,
+  lower_critical_raw: 12,
+  lower_non_recoverable_raw: 10,
+  known_from: LimitsReadBack { read_at: "2026-12-28T05:25:02Z", capture: fan_limits_read },
+}
+
+fn fan_speed_of_raw(raw: std.nat.Nat) -> std.measure.RevolutionsPerMinute {
+  std.measure.rpm(count: raw * raw)
+}
+
+fn headers_under_their_alarm_limit(reading: H8dg6FanReading, limits: H8dg6FanAlarmLimits) -> std.types.List<std.types.NonEmptyStr> {
+  let limit = std.measure.rpm_count(r: fan_speed_of_raw(raw: limits.lower_non_critical_raw))
+  map(filter(reading.speeds, s => any(limits.headers, h => h == s.header) && (std.measure.rpm_count(r: s.speed) < limit)), s => s.header)
 }
 
 fn output_seen_to_drive(before: H8dg6FanReading, after: H8dg6FanReading) -> gunbc.fleet.fleet_fan_wiring.FanControlOutput {
@@ -332,5 +399,5 @@ fn h8dg6_processor_fans_against_rating(reading: H8dg6FanReading) -> std.types.Li
 }
 
 data supermicro_h8dg6_fan_wiring_consumer_frontier: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(
-  description: "gunbc.design_argument::consumption: only claims read this board's rows today. gunbc.fleet.fleet_fan_wiring fan_group_separation and duty_at_fan are called by this module and by claims, and by no fan program. TRIGGER: gunbc.planning.piece.fans_follow_the_hottest_card_with_a_cutoff lands: before it lets the case fans follow a card it reads h8dg6_fan_group_separation, because while one output drives every fan the processor fans rise with them, and it may not take a separation that still assumes the drawing as established. SUFFICIENT FOR: h8dg6_fan_groups, h8dg6_fan_headers_as_measured and h8dg6_fan_group_separation have a production reader. The load run and the comparison with rated speeds are the evidence behind those rows and decide nothing themselves." as std.types.NonEmptyStr
+  description: "gunbc.design_argument::consumption: only claims read this board's rows today. gunbc.fleet.fleet_fan_wiring fan_group_separation and duty_at_fan are called by this module and by claims, and by no fan program. TRIGGER ONE: gunbc.planning.piece.fans_follow_the_hottest_card_with_a_cutoff lands: before it lets the case fans follow a card it reads h8dg6_fan_group_separation, because while one output drives every fan the processor fans rise with them, and it may not take a separation that still assumes the drawing as established. TRIGGER TWO: gunbc.planning.piece.supermicro_h8dg6_fan_actuation lands: before it writes a lower duty it reads headers_under_their_alarm_limit, because at the quiet floor the case fans run under the limits the board had before. SUFFICIENT FOR: one gives h8dg6_fan_groups, h8dg6_fan_headers_as_measured and h8dg6_fan_group_separation a production reader, two gives the alarm limits and the reading at the floor one. The load run and the comparison with rated speeds are the evidence behind those rows and decide nothing themselves." as std.types.NonEmptyStr
 )
