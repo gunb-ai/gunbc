@@ -17853,6 +17853,40 @@ fn build_module_context(contributions: List<ItemContribution>,
     module_name: String,
     global_variant_base: Map<String, v1.compiler.infer_env.GlobalBareLookupState>,
     service_census: Map<String, List<v1.compiler.infer_service.OpEntry>>?) -> ModuleContext {
+  let declared_services = contributions |> filter(c => c.resolved_item.transport != none) |> map(c => v1.std.core.authored_name_at(source_indices: env.source_indices, node: c.resolved_item))
+  let contributions = contributions |> map(c =>
+    match c.item_info.kind {
+      v1.compiler.infer_items.FnItem =>
+        match c.resolved_item.body {
+          std.optional.Present { value: body_node } =>
+            let named = v1.compiler.infer_service.collect_named_service_calls(texpr: body_node, declared_services: declared_services, source_indices: env.source_indices)
+            let missing = named |> filter(n => !(c.item_info.service_names |> any(sv => sv == n)))
+            if (missing |> count) == 0 {
+              c
+            } else {
+              ItemContribution {
+                resolved_item: c.resolved_item,
+                resolve_diagnostics: c.resolve_diagnostics,
+                func_sig: c.func_sig,
+                svc_entries: c.svc_entries,
+                svc_local: c.svc_local,
+                item_info: v1.compiler.infer_items.ItemInfo {
+                  name: c.item_info.name,
+                  module_name: c.item_info.module_name,
+                  kind: c.item_info.kind,
+                  service_names: concat(c.item_info.service_names, missing),
+                  resource_requirements: c.item_info.resource_requirements,
+                  params: c.item_info.params,
+                  is_self_recursive: c.item_info.is_self_recursive,
+                  has_non_tail_self_call: c.item_info.has_non_tail_self_call
+                }
+              }
+            }
+          std.optional.Absent => c
+        }
+      _ => c
+    }
+  )
   let local = fold_module_contributions(
     remaining: contributions,
     resolved_items: [],

@@ -47,6 +47,30 @@ fn extract_typed_service_name(receiver: v1.std.core.Node, source_indices: Map<St
   service_receiver_resolved_name(receiver: receiver, source_indices: source_indices)
 }
 
+fn collect_named_service_calls(texpr: v1.std.core.Node, declared_services: List<String>, source_indices: Map<String, v1.std.core.NewlineIndex>) -> List<String> {
+  let result = collect_named_service_calls_into(texpr: texpr, acc: UniqueAccum { seen: empty_map(), result: [] }, declared_services: declared_services, source_indices: source_indices)
+  result.result
+}
+
+fn collect_named_service_calls_into(texpr: v1.std.core.Node, acc: UniqueAccum, declared_services: List<String>, source_indices: Map<String, v1.std.core.NewlineIndex>) -> UniqueAccum {
+  let this_acc = match texpr.expr_data {
+    v1.std.core.ExprMethodCall { method_semantics: _ } =>
+      let r = v1.std.core.method_receiver(texpr: texpr)
+      match r.expr_data {
+        v1.std.core.ExprVar { binding_kind: _ } =>
+          let receiver_name = v1.std.core.authored_name_at(source_indices: source_indices, node: r)
+          if declared_services |> any(s => s == receiver_name) {
+            if v1.compiler.infer_types.emit_map_has(m: acc.seen, key: receiver_name) { acc }
+            else { UniqueAccum { seen: map_insert(acc.seen, receiver_name, true), result: list_push(acc.result, receiver_name) } }
+          } else { acc }
+        _ => acc
+      }
+    _ => acc
+  }
+  let result = texpr.children |> fold(init: this_acc, f: (a, child) => collect_named_service_calls_into(texpr: child, acc: a, declared_services: declared_services, source_indices: source_indices))
+  result
+}
+
 fn collect_typed_service_calls(texpr: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> List<String> {
   let result = collect_typed_service_calls_into(texpr: texpr, acc: UniqueAccum { seen: empty_map(), result: [] }, source_indices: source_indices)
   result.result

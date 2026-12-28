@@ -1,0 +1,14 @@
+/home/briansrls/.worktrees/gunbc/gentle-lynx-282-adm2/.heavy-target/release/deps/serde-9a5398480ed2f3ea.d: /session-home/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde-1.0.228/src/lib.rs /session-home/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde-1.0.228/src/integer128.rs /session-home/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde-1.0.228/src/private/mod.rs /session-home/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde-1.0.228/src/private/de.rs /session-home/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde-1.0.228/src/private/ser.rs /home/briansrls/.worktrees/gunbc/gentle-lynx-282-adm2/.heavy-target/release/build/serde-126dad6787773e92/out/private.rs
+
+/home/briansrls/.worktrees/gunbc/gentle-lynx-282-adm2/.heavy-target/release/deps/libserde-9a5398480ed2f3ea.rlib: /session-home/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde-1.0.228/src/lib.rs /session-home/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde-1.0.228/src/integer128.rs /session-home/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde-1.0.228/src/private/mod.rs /session-home/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde-1.0.228/src/private/de.rs /session-home/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde-1.0.228/src/private/ser.rs /home/briansrls/.worktrees/gunbc/gentle-lynx-282-adm2/.heavy-target/release/build/serde-126dad6787773e92/out/private.rs
+
+/home/briansrls/.worktrees/gunbc/gentle-lynx-282-adm2/.heavy-target/release/deps/libserde-9a5398480ed2f3ea.rmeta: /session-home/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde-1.0.228/src/lib.rs /session-home/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde-1.0.228/src/integer128.rs /session-home/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde-1.0.228/src/private/mod.rs /session-home/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde-1.0.228/src/private/de.rs /session-home/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde-1.0.228/src/private/ser.rs /home/briansrls/.worktrees/gunbc/gentle-lynx-282-adm2/.heavy-target/release/build/serde-126dad6787773e92/out/private.rs
+
+/session-home/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde-1.0.228/src/lib.rs:
+/session-home/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde-1.0.228/src/integer128.rs:
+/session-home/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde-1.0.228/src/private/mod.rs:
+/session-home/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde-1.0.228/src/private/de.rs:
+/session-home/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde-1.0.228/src/private/ser.rs:
+/home/briansrls/.worktrees/gunbc/gentle-lynx-282-adm2/.heavy-target/release/build/serde-126dad6787773e92/out/private.rs:
+
+# env-dep:OUT_DIR=/home/briansrls/.worktrees/gunbc/gentle-lynx-282-adm2/.heavy-target/release/build/serde-126dad6787773e92/out

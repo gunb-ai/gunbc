@@ -658,8 +658,8 @@ data service_default_source: String = "module probe.ra_svc_def\nservice BsdStore
 
 data service_direct_source: String = "module probe.ra_svc_direct\nservice BsdStore \{\n  operation Ping \{\n    input \{ arg: String \}\n    output \{ exit_code: Int from \"exit_code\" \}\n    readonly\n    transport shell \{ argv: [\"true\", arg] \}\n    exit \{ 0 => Unit  nonzero => Unit }\n    mock_response \{ 0 => \{ exit_code: 0 } \"hermetic\" \}\n  \}\n\}\n\nfn bsd_calls() -> Int \{\n  BsdStore.Ping(arg: \"x\").exit_code\n\}\nfn go() -> Int \{\n  bsd_calls()\n\}\n"
 
-test data a_function_value_of_a_function_that_uses_only_a_service_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  one_refusal_located(service_value_source, caller_resource_admission_refused_class, "probe.ra_svc_value.go -> probe.ra_svc_value.bsd_calls", 1)
+test data a_function_value_of_a_function_that_uses_only_a_service_stays_admitted: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  no_admission_rows_single(service_value_source)
 
 test data a_default_calling_a_function_that_uses_only_a_service_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   one_refusal_located(service_default_source, caller_resource_admission_refused_class, "probe.ra_svc_def.with_default -> probe.ra_svc_def.bsd_calls", 1)
