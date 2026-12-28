@@ -69,10 +69,6 @@ data all_specimens: std.types.List<std.decl_ref.DeclarationRef> = [
 
 data all_targets: std.types.List<std.decl_ref.DeclarationRef> = [evaluator_target, seed_rust_target, native_v2_target]
 
-data list_erasure_owner: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "gunbc.recurring_failure_mode.accepted_source_emits_uncompilable_target", decl_name: "accepted_source_emits_uncompilable_target")
-
-data seed_rust_list_defects: std.types.List<v2.std.node.Symbol> = [^render_rust_optional_carrier_inner]
-
 data native_closure_causes: std.types.List<v2.std.node.Symbol> = [
   ^body_lowering_reason_field_refinement_unmodeled,
   ^normalized_tree_reason_wrapper_retention_not_normalized,
@@ -109,7 +105,7 @@ data realization_support_rows: std.types.List<RealizationSupportRow> = [
   supported(target: seed_rust_target, specimen: specimen_4_absent_collection),
   supported(target: seed_rust_target, specimen: specimen_5_present_empty_collection),
   supported(target: seed_rust_target, specimen: specimen_6_present_absent_entries),
-  expected_red(target: seed_rust_target, specimen: specimen_6_list_present_absent_list_entries, defects: seed_rust_list_defects, owner: list_erasure_owner),
+  supported(target: seed_rust_target, specimen: specimen_6_list_present_absent_list_entries),
   supported(target: seed_rust_target, specimen: specimen_7_foreign_missing),
   supported(target: seed_rust_target, specimen: specimen_8_foreign_null),
   supported(target: seed_rust_target, specimen: specimen_9_foreign_invalid),
@@ -221,11 +217,13 @@ test fn a_duplicate_pair_is_refused_in_either_order() -> Bool {
     && !target_is_covered(rows: a, target: seed_rust_target)
     && !expectation_is_realizes(l: realization_support(rows: a, target: seed_rust_target, specimen: specimen_8_foreign_null))
     && target_realizes_all(rows: rows_reversed(rows: realization_support_rows), target: evaluator_target)
-    && !target_realizes_all(rows: rows_reversed(rows: realization_support_rows), target: seed_rust_target)
+    && !target_realizes_all(rows: rows_reversed(rows: a), target: seed_rust_target)
 }
 
-test fn the_seed_rust_path_is_not_declared_to_realize_everything() -> Bool {
-  !target_realizes_all(rows: realization_support_rows, target: seed_rust_target)
+test fn only_the_seed_and_evaluator_are_declared_to_realize_every_specimen() -> Bool {
+  target_realizes_all(rows: realization_support_rows, target: seed_rust_target)
+    && target_realizes_all(rows: realization_support_rows, target: evaluator_target)
+    && !target_realizes_all(rows: realization_support_rows, target: native_v2_target)
 }
 
 type SpecimenProgram {
@@ -429,10 +427,10 @@ data green_observations: std.types.List<ObservationRecord> = [
   seed_observed(specimen: specimen_4_absent_collection, outcome: ObservedRealized { tag: "40" }),
   seed_observed(specimen: specimen_5_present_empty_collection, outcome: ObservedRealized { tag: "50" }),
   seed_observed(specimen: specimen_6_present_absent_entries, outcome: ObservedRealized { tag: "71" }),
-  seed_observed(specimen: specimen_6_list_present_absent_list_entries, outcome: ObservedRed { detail: "emitted crate does not compile" }),
+  seed_observed(specimen: specimen_6_list_present_absent_list_entries, outcome: ObservedRealized { tag: "71" }),
   seed_observed(specimen: specimen_7_foreign_missing, outcome: ObservedRealized { tag: "80" }),
-  seed_observed(specimen: specimen_8_foreign_null, outcome: ObservedRed { detail: "emitted program panicked" }),
-  seed_observed(specimen: specimen_9_foreign_invalid, outcome: ObservedRed { detail: "emitted program panicked" }),
+  seed_observed(specimen: specimen_8_foreign_null, outcome: ObservedRealized { tag: "81" }),
+  seed_observed(specimen: specimen_9_foreign_invalid, outcome: ObservedRealized { tag: "92" }),
   seed_observed(specimen: specimen_10_char_at_position, outcome: ObservedRealized { tag: "103" }),
   native_refused(specimen: specimen_1_absent),
   native_refused(specimen: specimen_2_present_absent),
@@ -484,8 +482,23 @@ test fn a_realizes_row_flipped_goes_red() -> Bool {
 }
 
 test fn an_expected_red_that_passes_goes_red() -> Bool {
-  standing_code(obs: replaced_pair(obs: green_observations, record: seed_observed(specimen: specimen_8_foreign_null, outcome: ObservedRealized { tag: "81" }), target: seed_rust_target, specimen: specimen_8_foreign_null)) == 1
-    && standing_code(obs: replaced_pair(obs: green_observations, record: seed_observed(specimen: specimen_6_list_present_absent_list_entries, outcome: ObservedRealized { tag: "71" }), target: seed_rust_target, specimen: specimen_6_list_present_absent_list_entries)) == 1
+  let specimen = specimen_6_list_present_absent_list_entries
+  let former = expected_red(
+    target: seed_rust_target, specimen: specimen, defects: [^render_rust_optional_carrier_inner],
+    owner: std.decl_ref.decl_ref(module_path: "gunbc.recurring_failure_mode.accepted_source_emits_uncompilable_target", decl_name: "accepted_source_emits_uncompilable_target"),
+  )
+  let failed = seed_observed(specimen: specimen, outcome: ObservedRed { detail: "emitted crate does not compile" })
+  let realized = seed_observed(specimen: specimen, outcome: ObservedRealized { tag: "71" })
+  exit_code_of(e: cardinality_realization_standing_over(rows: [former], observations: [failed])) == 0
+    && exit_code_of(e: cardinality_realization_standing_over(rows: [former], observations: [realized])) == 1
+    && standing_code(obs: replaced_pair(obs: green_observations, record: failed, target: seed_rust_target, specimen: specimen)) == 1
+}
+
+test fn the_list_spelling_must_keep_the_absent_entry() -> Bool {
+  let specimen = specimen_6_list_present_absent_list_entries
+  let erased = seed_observed(specimen: specimen, outcome: ObservedRealized { tag: "70" })
+  standing_code(obs: green_observations) == 0
+    && standing_code(obs: replaced_pair(obs: green_observations, record: erased, target: seed_rust_target, specimen: specimen)) == 1
 }
 
 test fn a_refusal_row_flipped_goes_red() -> Bool {
