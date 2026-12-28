@@ -1,0 +1,122 @@
+module v2.test.claim.where_predicate_across_modules
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+data wpam_a_owner_source: String = "module v2.test.wpam.a_owner\n\nfn wpam_p(n: Int) -> Bool {\n  false\n}\n\ntype WpamNi = Int where wpam_p\n\ntype WpamBox { r: WpamNi }\n"
+
+data wpam_b_owner_source: String = "module v2.test.wpam.b_owner\n\nfn wpam_p(n: Int) -> Bool {\n  true\n}\n\ntype WpamNi = Int where wpam_p\n\ntype WpamBox { r: WpamNi }\n"
+
+data wpam_a_user_source: String = "module v2.test.wpam.a_user\n\nimport v2.test.wpam.a_owner { WpamBox, WpamNi }\n\ndata wpam_field: WpamBox = WpamBox { r: 1 }\n"
+
+data wpam_b_user_source: String = "module v2.test.wpam.b_user\n\nimport v2.test.wpam.b_owner { WpamBox, WpamNi }\n\ndata wpam_field: WpamBox = WpamBox { r: 1 }\n"
+
+data wpam_c_owner_source: String = "module v2.test.wpam.c_owner\n\nfn wpam_p(n: Int) -> Bool {\n  false\n}\n\ntype WpamNi = Int where wpam_p\n\ntype WpamBox { r: WpamNi }\n"
+
+data wpam_c_user_source: String = "module v2.test.wpam.c_user\n\nimport v2.test.wpam.c_owner { WpamBox, WpamNi }\n\nfn wpam_p(n: Int) -> Bool {\n  true\n}\n\ndata wpam_field: WpamBox = WpamBox { r: 1 }\n"
+
+data wpam_d_fatype_source: String = "module v2.test.wpam.d_fatype\n\ntype WpamForeign = Int where wpam_foreign_check\n\ntype WpamForeignBox { n: WpamForeign }\n"
+
+data wpam_d_fother_source: String = "module v2.test.wpam.d_fother\n\nfn wpam_foreign_check(n: Int) -> Bool {\n  false\n}\n"
+
+data wpam_d_user_source: String = "module v2.test.wpam.d_user\n\nimport v2.test.wpam.d_fatype { WpamForeign, WpamForeignBox }\nimport v2.test.wpam.d_fother { wpam_foreign_check }\n\ndata wpam_field: WpamForeignBox = WpamForeignBox { n: 1 }\n"
+
+fn wpam_read(source: String, id: v2.std.node.Symbol, unit: v2.std.node.Symbol, path: String) -> v2.compiler.source_authority.DagSourceReadWitness {
+  v2.compiler.source_authority.DagSourceReadWitness {
+    source: extdeps.communication.medium.Medium { carried: source, fidelity: extdeps.communication.medium.Lossless },
+    artifact: v2.std.artifact.Artifact { kind: v2.std.artifact.SourceFile, id: id, file_path: path },
+    compilation_unit: unit,
+    source_root: v2.std.cross_tree.import_model.DagTree
+  }
+}
+
+data wpam_a_ingest: v2.compiler.source_authority.SourceRootIngest = [
+  wpam_read(source: wpam_a_owner_source, id: ^wpam_a_owner_read, unit: ^wpam_a_cu, path: "src/v2/test/fixture/wpam/a_owner.dag"),
+  wpam_read(source: wpam_a_user_source, id: ^wpam_a_user_read, unit: ^wpam_a_cu, path: "src/v2/test/fixture/wpam/a_user.dag")
+]
+
+data wpam_b_ingest: v2.compiler.source_authority.SourceRootIngest = [
+  wpam_read(source: wpam_b_owner_source, id: ^wpam_b_owner_read, unit: ^wpam_b_cu, path: "src/v2/test/fixture/wpam/b_owner.dag"),
+  wpam_read(source: wpam_b_user_source, id: ^wpam_b_user_read, unit: ^wpam_b_cu, path: "src/v2/test/fixture/wpam/b_user.dag")
+]
+
+data wpam_c_ingest: v2.compiler.source_authority.SourceRootIngest = [
+  wpam_read(source: wpam_c_owner_source, id: ^wpam_c_owner_read, unit: ^wpam_c_cu, path: "src/v2/test/fixture/wpam/c_owner.dag"),
+  wpam_read(source: wpam_c_user_source, id: ^wpam_c_user_read, unit: ^wpam_c_cu, path: "src/v2/test/fixture/wpam/c_user.dag")
+]
+
+data wpam_d_ingest: v2.compiler.source_authority.SourceRootIngest = [
+  wpam_read(source: wpam_d_fatype_source, id: ^wpam_d_fatype_read, unit: ^wpam_d_cu, path: "src/v2/test/fixture/wpam/d_fatype.dag"),
+  wpam_read(source: wpam_d_fother_source, id: ^wpam_d_fother_read, unit: ^wpam_d_cu, path: "src/v2/test/fixture/wpam/d_fother.dag"),
+  wpam_read(source: wpam_d_user_source, id: ^wpam_d_user_read, unit: ^wpam_d_cu, path: "src/v2/test/fixture/wpam/d_user.dag")
+]
+
+fn wpam_resolve(ingest: v2.compiler.source_authority.SourceRootIngest, subject: String) -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
+  match v2.compiler.program_assembly.module_roots_from_source_root_ingest(ingest: ingest, lm: v2.extdeps.languages.dag.dag_language_model()) {
+    v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.Rejected { diagnostics: d }
+    v2.std.diagnostic.Accepted { value: roots, diagnostics: _ } =>
+      v2.compiler.name_resolve.resolve_in_context(
+        context: v2.compiler.name_resolve.resolution_context(lm: v2.extdeps.languages.dag.dag_language_model(), roots: roots, index: v2.std.cross_tree.resolution.source_root_index_empty(), active_roots: std.algebra.Empty, policy: v2.std.resolution_policy.default_name_resolution_policy()),
+        admission: v2.compiler.name_resolve.Admission {
+          subject: v2.compiler.name_resolve.ResolutionSubject { name: v2.std.qualified_name.qualified_name_from_dotted_string(dotted: subject) },
+          imports: std.algebra.Empty
+        }
+      ).resolved
+  }
+}
+
+fn wpam_end_to_end_reason_is(ingest: v2.compiler.source_authority.SourceRootIngest, subject: String, reason: v2.std.node.Symbol) -> Bool {
+  match wpam_resolve(ingest: ingest, subject: subject) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: r, diagnostics: _ } =>
+      match v2.compiler.refinement_discharge.infer_and_discharge(tree: r) {
+        v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+        v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.diagnostics_fatal_reason(d: d) == reason
+      }
+  }
+}
+
+fn wpam_end_to_end_admits(ingest: v2.compiler.source_authority.SourceRootIngest, subject: String) -> Bool {
+  match wpam_resolve(ingest: ingest, subject: subject) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: r, diagnostics: _ } =>
+      match v2.compiler.refinement_discharge.infer_and_discharge(tree: r) {
+        v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => true
+        v2.std.diagnostic.Rejected { diagnostics: _ } => false
+      }
+  }
+}
+
+test fn wpam_violating_literal_from_other_module_is_refused_by_the_type_predicate() -> Bool {
+  wpam_end_to_end_reason_is(ingest: wpam_a_ingest, subject: "v2.test.wpam.a_user", reason: ^refinement_predicate_violated)
+}
+
+test fn wpam_satisfying_literal_from_other_module_admits() -> Bool {
+  wpam_end_to_end_admits(ingest: wpam_b_ingest, subject: "v2.test.wpam.b_user")
+}
+
+test fn wpam_using_module_same_name_predicate_does_not_take_its_place() -> Bool {
+  wpam_end_to_end_reason_is(ingest: wpam_c_ingest, subject: "v2.test.wpam.c_user", reason: ^refinement_predicate_violated)
+}
+
+test fn wpam_predicate_standing_only_in_another_module_is_refused_by_name() -> Bool {
+  match wpam_resolve(ingest: wpam_d_ingest, subject: "v2.test.wpam.d_user") {
+    v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.diagnostics_fatal_reason(d: d) == ^resolve_reason_where_predicate_unbound
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+  }
+}
+
+data wpam_t_owner_source: String = "module v2.test.wpam.t_owner\n\nfn wpam_foreign_check(n: Int) -> Bool {\n  true\n}\n\ntype WpamForeign = Int where wpam_foreign_check\n\ntype WpamForeignBox { n: WpamForeign }\n"
+
+data wpam_t_fother_source: String = "module v2.test.wpam.t_fother\n\nfn wpam_foreign_check(n: Int) -> Bool {\n  false\n}\n"
+
+data wpam_t_user_source: String = "module v2.test.wpam.t_user\n\nimport v2.test.wpam.t_owner { WpamForeign, WpamForeignBox }\nimport v2.test.wpam.t_fother { wpam_foreign_check }\n\ndata wpam_field: WpamForeignBox = WpamForeignBox { n: 1 }\n"
+
+data wpam_t_ingest: v2.compiler.source_authority.SourceRootIngest = [
+  wpam_read(source: wpam_t_owner_source, id: ^wpam_t_owner_read, unit: ^wpam_t_cu, path: "src/v2/test/fixture/wpam/t_owner.dag"),
+  wpam_read(source: wpam_t_fother_source, id: ^wpam_t_fother_read, unit: ^wpam_t_cu, path: "src/v2/test/fixture/wpam/t_fother.dag"),
+  wpam_read(source: wpam_t_user_source, id: ^wpam_t_user_read, unit: ^wpam_t_cu, path: "src/v2/test/fixture/wpam/t_user.dag")
+]
+
+test fn wpam_predicate_declared_in_the_types_own_module_is_accepted_across_modules() -> Bool {
+  wpam_end_to_end_admits(ingest: wpam_t_ingest, subject: "v2.test.wpam.t_user")
+}
