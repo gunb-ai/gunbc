@@ -16,7 +16,7 @@ fn matrix_grant(service: String, verb: std.effect_grant.Verb) -> std.effect_gran
 }
 
 data matrix_services: std.types.List<String> = [
-  "diagnostic.ipmi.Tool", "megarac.Media", "Filesystem", "shell.Env", "sleep.Delay",
+  "diagnostic.ipmi.Tool", "megarac.Media", "redfish.Http", "Filesystem", "shell.Env", "sleep.Delay",
   "gunbc.machine_intake.sol_hold", "shell.Exec", "ssh.Session", "Clock", "linux.Procfs", "shell.Move", "os.Hostname", "shell.Mkdir", "shell.Path", "shell.Stat",
   "shell.Mktemp", "shell.Remove",
 ]
@@ -987,6 +987,131 @@ test fn an_unobservable_holder_is_refused_not_recovered() -> Bool {
     Present { value: v2.std.witness_evaluation.WitnessReturned { value, route } } =>
       string_contains(s: outcome_reason(a: value), pattern: "whose liveness could not be observed")
         && count(filter(route, r => is_controller_write(r: r))) == 0
+    _ => false
+  }
+}
+
+data controller_call_prefixes: std.types.List<String> = ["diagnostic.ipmi.Tool.", "megarac.Media.", "redfish.Http.", "gunbc.machine_intake.sol_hold."]
+
+fn is_controller_call(r: v2.std.operation_realization.DispatchRecord) -> Bool {
+  any(controller_call_prefixes, p => starts_with(s: operation_name(r: r), prefix: p))
+}
+
+fn closed_conclusion_of(toolchain: gunbc.runner.runner_browser_toolchain.RunnerBrowserToolchainResolution) -> gunbc.machine_intake.megarac_boot_diagnostic_bundle.BootDiagnosticBundle {
+  let attempt = boot_with_toolchain(toolchain: toolchain)
+  let _exit = gunbc.machine_intake.mtcollins1_boot_run.mtcollins1_boot_conclude(attempt: attempt)
+  gunbc.machine_intake.mtcollins1_boot_run.mtcollins1_boot_bundle_of_attempt(attempt: attempt, run: gunbc.host.boot_attempt.AttemptRunId { run_id: "4141" as std.types.NonEmptyStr }, capture_path: sol_capture_path)
+}
+
+fn closed_run_attempt(world: gunbc.machine_intake.mtcollins1_boot_dry_realization.MtCollins1BootWorld) -> v2.std.witness_evaluation.WitnessEvaluation<gunbc.machine_intake.megarac_boot_diagnostic_bundle.BootDiagnosticBundle, gunbc.machine_intake.mtcollins1_boot_dry_realization.MtCollins1BootWorld> {
+  v2.std.witness_evaluation.evaluate_in_witness_frame(frame: matrix_frame(world: world), subject: fn(_scope) { closed_conclusion_of(toolchain: ready_toolchain()) })
+}
+
+fn closed_run_after(realization: v2.std.operation_realization.OperationRealization<gunbc.machine_intake.mtcollins1_boot_dry_realization.MtCollins1BootWorld>) -> v2.std.witness_evaluation.WitnessEvaluation<gunbc.machine_intake.megarac_boot_diagnostic_bundle.BootDiagnosticBundle, gunbc.machine_intake.mtcollins1_boot_dry_realization.MtCollins1BootWorld>? {
+  match v2.std.witness_evaluation.evaluate_in_witness_frame(frame: matrix_frame_over(realization: realization), subject: fn(_scope) { boot_with_toolchain(toolchain: ready_toolchain()) }) {
+    v2.std.witness_evaluation.WitnessInterrupted { at, state, now: interrupted_clock } => {
+      let next = as_another_run_in(w: state, run_id: "4243", pid_namespace: worker_pid_namespace)
+      if at.invocation.at.operation != "StartMedia" { none } else {
+        Present { value: v2.std.witness_evaluation.evaluate_in_witness_frame(
+          frame: matrix_frame_over(realization: gunbc.machine_intake.mtcollins1_boot_dry_realization.mtcollins1_boot_dry_realization(identity: realization_identity, initial: next, epoch: interrupted_clock)),
+          subject: fn(_scope) { closed_conclusion_of(toolchain: ready_toolchain()) }
+        ) }
+      }
+    }
+    _ => none
+  }
+}
+
+fn named_reads_lie_within_the_hold(route: std.types.List<v2.std.operation_realization.DispatchRecord>, name: String) -> Bool {
+  let holds = ordinals_where(route: route, keep: is_hold_write)
+  let reads = ordinals_where(route: route, keep: fn(r) { operation_name(r: r) == name })
+  match holds.first() {
+    Absent => false
+    Present { value: acquired } => match holds.last() {
+      Absent => false
+      Present { value: released } => count(holds) >= 2 && !is_empty(reads) && all(reads, o => acquired < o && o < released)
+    }
+  }
+}
+
+fn no_controller_call_outlives_the_hold(route: std.types.List<v2.std.operation_realization.DispatchRecord>) -> Bool {
+  match ordinals_where(route: route, keep: is_hold_write).last() {
+    Present { value: released } => all(ordinals_where(route: route, keep: is_controller_call), o => o < released)
+    Absent => count(filter(route, r => is_controller_call(r: r))) == 0
+  }
+}
+
+fn closing_was_read(v: gunbc.machine_intake.megarac_boot_diagnostic_bundle.SelSnapshotReading) -> Bool {
+  match v { gunbc.machine_intake.megarac_boot_diagnostic_bundle.SelSnapshotNotTaken { reason: _ } => false  _ => true }
+}
+
+fn hold_refusal_is_named(reason: String) -> Bool {
+  string_contains(s: reason, pattern: "the unit hold was refused") && string_contains(s: reason, pattern: "which is alive")
+}
+
+fn sel_names_the_hold_refusal(v: gunbc.machine_intake.megarac_boot_diagnostic_bundle.SelSnapshotReading) -> Bool {
+  match v { gunbc.machine_intake.megarac_boot_diagnostic_bundle.SelSnapshotNotTaken { reason: r } => hold_refusal_is_named(r as String)  _ => false }
+}
+
+fn sdr_cache_names_the_hold_refusal(v: gunbc.machine_intake.megarac_boot_diagnostic_bundle.SdrCacheReading) -> Bool {
+  match v { gunbc.machine_intake.megarac_boot_diagnostic_bundle.SdrCacheNotTaken { reason: r } => hold_refusal_is_named(r as String)  _ => false }
+}
+
+fn sensors_names_the_hold_refusal(v: gunbc.machine_intake.megarac_boot_diagnostic_bundle.SensorReading) -> Bool {
+  match v { gunbc.machine_intake.megarac_boot_diagnostic_bundle.SensorsNotTaken { reason: r } => hold_refusal_is_named(r as String)  _ => false }
+}
+
+fn smpro_names_the_hold_refusal(v: gunbc.host.smpro_platform_capability.SmproReading) -> Bool {
+  match v { gunbc.host.smpro_platform_capability.SmproNotTaken { reason: r } => hold_refusal_is_named(r as String)  _ => false }
+}
+
+fn memory_names_the_hold_refusal(v: gunbc.machine_intake.megarac_boot_diagnostic_bundle.InventoryReading) -> Bool {
+  match v.memory { gunbc.machine_intake.megarac_boot_diagnostic_bundle.MembersNotTaken { reason: r } => hold_refusal_is_named(r as String)  _ => false }
+}
+
+fn processors_names_the_hold_refusal(v: gunbc.machine_intake.megarac_boot_diagnostic_bundle.InventoryReading) -> Bool {
+  match v.processors { gunbc.machine_intake.megarac_boot_diagnostic_bundle.MembersNotTaken { reason: r } => hold_refusal_is_named(r as String)  _ => false }
+}
+
+test fn the_closing_diagnostics_are_taken_while_the_unit_hold_is_held() -> Bool {
+  match closed_run_attempt(world: healthy_census_world()) {
+    v2.std.witness_evaluation.WitnessReturned { value: bundle, route } =>
+      closing_was_read(v: bundle.sel_after)
+        && named_reads_lie_within_the_hold(route: route, name: "diagnostic.ipmi.Tool.SelListAuthenticatedCached")
+        && count_named(route: route, name: "diagnostic.ipmi.Tool.SelListAuthenticatedCached") >= 2
+        && named_reads_lie_within_the_hold(route: route, name: "diagnostic.ipmi.Tool.SdrElistAuthenticatedCached")
+        && named_reads_lie_within_the_hold(route: route, name: "redfish.Http.GetResourceByPath")
+        && named_reads_lie_within_the_hold(route: route, name: "diagnostic.ipmi.Tool.MasterWriteReadAuthenticated")
+        && no_controller_call_outlives_the_hold(route: route)
+    _ => false
+  }
+}
+
+test fn a_run_refused_a_live_holder_reads_no_controller_at_conclusion() -> Bool {
+  match closed_run_after(realization: stopped_after_start_media(realization: fresh_realization())) {
+    Present { value: v2.std.witness_evaluation.WitnessReturned { value: bundle, route } } =>
+      string_contains(s: bundle.outcome, pattern: "which is alive")
+        && count(filter(route, r => is_controller_call(r: r))) == 0
+        && sel_names_the_hold_refusal(v: bundle.sel_before)
+        && sel_names_the_hold_refusal(v: bundle.sel_after)
+        && sdr_cache_names_the_hold_refusal(v: bundle.sdr_cache)
+        && sensors_names_the_hold_refusal(v: bundle.sensors)
+        && smpro_names_the_hold_refusal(v: bundle.smpro)
+        && memory_names_the_hold_refusal(v: bundle.inventory)
+        && processors_names_the_hold_refusal(v: bundle.inventory)
+    _ => false
+  }
+}
+
+test fn a_recovered_dead_holder_still_takes_its_closing_diagnostics() -> Bool {
+  match closed_run_after(realization: killed_after_start_media(realization: fresh_realization())) {
+    Present { value: v2.std.witness_evaluation.WitnessReturned { value: bundle, route } } =>
+      !string_contains(s: bundle.outcome, pattern: "is held by")
+        && closing_was_read(v: bundle.sel_after)
+        && named_reads_lie_within_the_hold(route: route, name: "diagnostic.ipmi.Tool.SelListAuthenticatedCached")
+        && named_reads_lie_within_the_hold(route: route, name: "diagnostic.ipmi.Tool.SdrElistAuthenticatedCached")
+        && named_reads_lie_within_the_hold(route: route, name: "redfish.Http.GetResourceByPath")
+        && no_controller_call_outlives_the_hold(route: route)
     _ => false
   }
 }

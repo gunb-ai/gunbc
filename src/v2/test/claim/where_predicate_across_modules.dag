@@ -1,0 +1,134 @@
+module v2.test.claim.where_predicate_across_modules
+
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+data wpam_artifact: v2.std.artifact.Artifact = v2.std.artifact.Artifact {
+  kind: v2.std.artifact.SourceFile,
+  id: ^where_predicate_across_modules_artifact,
+  file_path: "src/v2/pilot/where_predicate_across_modules_pilot.dag"
+}
+
+fn wpam_file(src: String, id: v2.std.node.Symbol) -> v2.compiler.source_authority.DagSourceReadWitness {
+  v2.compiler.source_authority.DagSourceReadWitness {
+    source: extdeps.communication.medium.Medium { carried: src, fidelity: extdeps.communication.medium.Lossless },
+    artifact: v2.test.claim.where_predicate_across_modules.wpam_artifact,
+    compilation_unit: id,
+    source_root: v2.std.cross_tree.import_model.V2Tree
+  }
+}
+
+fn wpam_assemble_view(ingest: std.types.List<v2.compiler.source_authority.DagSourceReadWitness>, second: v2.std.node.Symbol) -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
+  v2.compiler.program_assembly.assemble_program_from_ingest(
+    ingest: ingest,
+    admission: v2.compiler.name_resolve.Admission {
+      subject: v2.compiler.name_resolve.ResolutionSubject {
+        name: std.algebra.Cons { head: ^m, tail: std.algebra.Cons { head: second, tail: std.algebra.Empty } }
+      },
+      imports: std.algebra.Empty
+    },
+    lm: v2.extdeps.languages.dag.dag_language_model()
+  )
+}
+
+fn wpam_app_view(ingest: std.types.List<v2.compiler.source_authority.DagSourceReadWitness>) -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
+  v2.test.claim.where_predicate_across_modules.wpam_assemble_view(ingest: ingest, second: ^app)
+}
+
+fn wpam_published_predicate_bindings(real: v2.compiler.resolve.ResolvedTree) -> std.types.List<v2.std.qualified_name.QualifiedName> {
+  match v2.std.symbol_index.symbol_index_lookup(index: real.resolved_declarations, qualified_path: [^m, ^lib, ^wpam_T]) {
+    std.optional.Absent => []
+    std.optional.Present { value: decl } =>
+      match v2.std.type_binder.refinement_declaration_of_node(decl: decl) {
+        std.optional.Absent => []
+        std.optional.Present { value: refinement } =>
+          match v2.compiler.infer.infer_where_sole_predicate(where_clause: refinement.where_clause) {
+            std.optional.Absent => []
+            std.optional.Present { value: predicate } =>
+              match v2.std.qualified_name.declaration_reference_path_optional(node: predicate) {
+                std.optional.Present { value: qn } => [qn]
+                std.optional.Absent => []
+              }
+          }
+      }
+  }
+}
+
+fn wpam_published_predicate_binds_to_the_types_module(ingest: std.types.List<v2.compiler.source_authority.DagSourceReadWitness>) -> Bool {
+  match v2.test.claim.where_predicate_across_modules.wpam_app_view(ingest: ingest) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: real, diagnostics: _ } =>
+      v2.test.claim.where_predicate_across_modules.wpam_published_predicate_bindings(real: real) == [[^m, ^lib, ^wpam_q]]
+  }
+}
+
+fn wpam_lib_with_predicate() -> String {
+  "module m.lib\n\ntype wpam_T = Int where wpam_q\n\nfn wpam_q(value: Int) -> Bool {\n  true\n}\n"
+}
+
+fn wpam_lib_without_predicate() -> String {
+  "module m.lib\n\ntype wpam_T = Int where wpam_q\n"
+}
+
+fn wpam_other_with_predicate() -> String {
+  "module m.other\n\nfn wpam_q(value: Int) -> Bool {\n  true\n}\n"
+}
+
+fn wpam_app_plain() -> String {
+  "module m.app\n\nfn wpam_use(t: m.lib.wpam_T) -> Bool {\n  true\n}\n"
+}
+
+fn wpam_app_declaring_the_same_name() -> String {
+  "module m.app\n\nfn wpam_use(t: m.lib.wpam_T) -> Bool {\n  true\n}\n\nfn wpam_q(value: Int) -> Bool {\n  true\n}\n"
+}
+
+fn wpam_app_reaching_the_other_module() -> String {
+  "module m.app\n\nfn wpam_use(t: m.lib.wpam_T) -> Bool {\n  m.other.wpam_q(1)\n}\n"
+}
+
+fn wpam_two_module_ingest(lib: String, app: String) -> std.types.List<v2.compiler.source_authority.DagSourceReadWitness> {
+  [v2.test.claim.where_predicate_across_modules.wpam_file(src: lib, id: ^wpam_lib_cu), v2.test.claim.where_predicate_across_modules.wpam_file(src: app, id: ^wpam_app_cu)]
+}
+
+fn wpam_three_module_ingest(lib: String, other: String, app: String) -> std.types.List<v2.compiler.source_authority.DagSourceReadWitness> {
+  [v2.test.claim.where_predicate_across_modules.wpam_file(src: lib, id: ^wpam_lib_cu), v2.test.claim.where_predicate_across_modules.wpam_file(src: other, id: ^wpam_other_cu), v2.test.claim.where_predicate_across_modules.wpam_file(src: app, id: ^wpam_app_cu)]
+}
+
+
+fn wpam_chain_has_reason(d: v2.std.diagnostic.NonEmptyDiagnostics, reason: v2.std.node.Symbol) -> Bool {
+  any(concat([d.head], d.tail), x => x.reason == reason)
+}
+
+fn wpam_reason_stands_at_the_predicate(d: v2.std.diagnostic.NonEmptyDiagnostics, reason: v2.std.node.Symbol) -> Bool {
+  any(concat([d.head], d.tail), x =>
+    x.reason == reason
+      && match x.at {
+        v2.std.diagnostic.NodeLocus { anchor: anchor } => match anchor.at.node.kind {
+          v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: identity } } => identity == ^wpam_q
+          _ => false
+        }
+        _ => false
+      }
+  )
+}
+
+test fn wpam_predicate_binds_to_the_path_of_the_types_own_module() -> Bool {
+  v2.test.claim.where_predicate_across_modules.wpam_published_predicate_binds_to_the_types_module(ingest: v2.test.claim.where_predicate_across_modules.wpam_two_module_ingest(lib: v2.test.claim.where_predicate_across_modules.wpam_lib_with_predicate(), app: v2.test.claim.where_predicate_across_modules.wpam_app_plain()))
+}
+
+test fn wpam_same_name_in_the_using_module_does_not_take_the_place() -> Bool {
+  v2.test.claim.where_predicate_across_modules.wpam_published_predicate_binds_to_the_types_module(ingest: v2.test.claim.where_predicate_across_modules.wpam_two_module_ingest(lib: v2.test.claim.where_predicate_across_modules.wpam_lib_with_predicate(), app: v2.test.claim.where_predicate_across_modules.wpam_app_declaring_the_same_name()))
+}
+
+test fn wpam_predicate_standing_only_in_another_module_refuses_at_the_predicate() -> Bool {
+  match v2.test.claim.where_predicate_across_modules.wpam_app_view(ingest: v2.test.claim.where_predicate_across_modules.wpam_three_module_ingest(lib: v2.test.claim.where_predicate_across_modules.wpam_lib_without_predicate(), other: v2.test.claim.where_predicate_across_modules.wpam_other_with_predicate(), app: v2.test.claim.where_predicate_across_modules.wpam_app_reaching_the_other_module())) {
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: d } =>
+      v2.test.claim.where_predicate_across_modules.wpam_chain_has_reason(d: d, reason: ^resolve_reason_where_predicate_unbound)
+        && v2.test.claim.where_predicate_across_modules.wpam_reason_stands_at_the_predicate(d: d, reason: ^resolve_reason_where_predicate_unbound)
+  }
+}
+
+test fn wpam_predicate_declared_in_the_types_module_is_accepted_across_modules() -> Bool {
+  v2.test.claim.where_predicate_across_modules.wpam_published_predicate_binds_to_the_types_module(ingest: v2.test.claim.where_predicate_across_modules.wpam_three_module_ingest(lib: v2.test.claim.where_predicate_across_modules.wpam_lib_with_predicate(), other: v2.test.claim.where_predicate_across_modules.wpam_other_with_predicate(), app: v2.test.claim.where_predicate_across_modules.wpam_app_reaching_the_other_module()))
+}
