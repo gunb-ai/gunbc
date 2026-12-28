@@ -34,9 +34,11 @@
 //! and its containers alike. The containers read the host kernel's `/proc/meminfo`, so every
 //! process of the pool derives the same budget. `GUNBC_REMOTE_CLIENT_SLOT_DIR` overrides it.
 //!
-//! NOT A FALLBACK. Admission only delays the client; it never runs anything here instead, a
-//! request larger than the whole budget waits rather than refusing, and an unreadable
-//! `/proc/meminfo` or a retired count variable refuses (exit 2) rather than running uncapped.
+//! NOT A FALLBACK. Admission only delays the client; it never runs anything here instead. A
+//! request larger than the host's whole budget can never be admitted, and under strict arrival
+//! order it would hold every waiter behind it for good, so it refuses (exit 2) at once, naming its
+//! need and the budget. An unreadable `/proc/meminfo` or a retired count variable refuses (exit 2)
+//! rather than running uncapped.
 
 use crate::remote_client_admission_generated::{
     remote_client_admission, remote_client_budget_units, RemoteClientAdmission,
@@ -428,18 +430,30 @@ pub(crate) fn charge(
             }
             return Ok(charge);
         }
+        if let RemoteClientAdmission::NeverFits { need, budget } = decision {
+            drop(admit);
+            let _ = std::fs::remove_file(&wait_path);
+            drop(wait_file);
+            return Err(format!(
+                "{verb}: this {} client's need of {need} units ({} MiB) exceeds the host's remote-client budget of {budget} units ({} MiB), so it can never be admitted (gunbc.compute.remote_client_admission); nothing is compiled or sent, and no waiter behind it is held",
+                mode.word(),
+                mib(need),
+                mib(budget),
+            ));
+        }
         drop(admit);
         let line = match decision {
-            RemoteClientAdmission::Admitted { .. } => continue,
+            RemoteClientAdmission::Admitted { .. } | RemoteClientAdmission::NeverFits { .. } => {
+                continue
+            }
             RemoteClientAdmission::WaitsBehindOlder { older } => format!(
                 "{verb}: waiting for local client memory: this {} client is behind {older} older waiters, admitted in the order they arrived (gunbc.compute.remote_client_admission); nothing is compiled or sent until it is first and fits",
                 mode.word(),
             ),
             RemoteClientAdmission::WaitsForBudget { need, free } => format!(
-                "{verb}: waiting for local client memory: this {} client needs {} MiB{}; {} of the host's {} MiB remote-client budget is charged (gunbc.compute.remote_client_admission); nothing is compiled or sent until it fits",
+                "{verb}: waiting for local client memory: this {} client needs {} MiB; {} of the host's {} MiB remote-client budget is charged (gunbc.compute.remote_client_admission); nothing is compiled or sent until it fits",
                 mode.word(),
                 mib(need),
-                if need > budget { ", more than the whole budget, so it waits until the budget grows" } else { "" },
                 mib(budget.saturating_sub(free)),
                 mib(budget),
             ),
@@ -1462,26 +1476,40 @@ mod tests {
     }
 
     #[test]
-    fn a_request_over_the_whole_budget_waits_and_is_never_refused() {
+    fn a_request_over_the_whole_budget_refuses_and_holds_no_waiter_behind_it() {
         let d = scratch("over");
         let budget = EXPENSIVE.footprint_units() - 1;
-        let over = ask(&d, EXPENSIVE, budget, Arc::new(roomy));
+        let (tx, rx) = mpsc::channel();
+        let dir = d.clone();
+        std::thread::spawn(move || {
+            let _ = tx.send(charge(
+                &dir,
+                ClientCharge::default(),
+                EXPENSIVE,
+                budget,
+                &roomy,
+                "t",
+                |_| {},
+            ));
+        });
+        let refused = rx
+            .recv_timeout(Duration::from_secs(3))
+            .expect("under strict order an over-budget head would hold every waiter behind it for good, so it refuses at once instead of waiting")
+            .expect_err("a need over the whole budget can never be admitted");
         assert!(
-            over.within(Duration::from_secs(3)).is_none(),
-            "an over-budget request neither returns a charge nor an error: it waits"
+            refused.contains(&format!("need of {} units", EXPENSIVE.footprint_units()))
+                && refused.contains(&format!("budget of {budget} units"))
+                && refused.contains("can never be admitted"),
+            "{refused}"
         );
-        let lines = over.lines.lock().unwrap();
-        assert!(
-            lines
-                .iter()
-                .any(|l| l.contains("more than the whole budget")),
-            "{lines:?}"
-        );
+        assert_eq!(charged_units(&d).unwrap(), 0, "nothing was charged");
         assert_eq!(
-            charged_units(&d).unwrap(),
-            0,
-            "nothing was charged, and nothing ran"
+            older_live_waiters(&d, WaitPlace { ticket: u64::MAX }),
+            Ok(0),
+            "the refused client left no ticket ahead of anyone"
         );
+        let cheap = now_charge(&d, CHEAP, budget);
+        assert_eq!(cheap.units(), CHEAP.footprint_units());
     }
 
     #[test]

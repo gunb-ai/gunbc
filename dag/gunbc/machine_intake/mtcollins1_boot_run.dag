@@ -565,6 +565,7 @@ fn mtcollins1_boot_medium_refusal(medium: gunbc.host.boot_medium.BootMedium) -> 
 type MtCollins1BootTerminalCause
   = TerminalMediumPrintsNoTerminal { image: std.types.NonEmptyStr, reason: std.types.NonEmptyStr }
   | TerminalCaptureUnbound { reason: String }
+  | TerminalConsoleNameUnallocated { host: product.host_identity.HostIdentity }
   | TerminalRunnerHostNotUp { refusals: List<gunbc.runner.runner_host_medium.RunnerHostUpRefusal> }
   | TerminalSectionAbsent { name: String }
   | TerminalSectionUnterminated { name: String }
@@ -917,11 +918,15 @@ fn mtcollins1_boot_terminal_verdict(capture: String, subject: gunbc.host.managed
   match subject.medium.terminal {
     gunbc.host.boot_medium.BootMediumNoTerminal { reason: r } => TerminalRefused { causes: [TerminalMediumPrintsNoTerminal { image: subject.medium.image_name, reason: r }] }
     gunbc.host.boot_medium.BootMediumVolumeLabel { label: label } =>
-      match gunbc.machine_intake.host_capture_envelope.host_capture_bind(capture: capture, machine: gunbc.host.managed_host_boot.boot_subject_machine(subject: subject)) {
-        gunbc.machine_intake.host_capture_envelope.HostCaptureNotBegun => mtcollins1_boot_pre_os_verdict(capture: capture)
-        gunbc.machine_intake.host_capture_envelope.HostCaptureUnbound { reason: r } => TerminalRefused { causes: [TerminalCaptureUnbound { reason: r }] }
-        gunbc.machine_intake.host_capture_envelope.HostCaptureOpen { envelope: envelope } => terminal_over_open(envelope: envelope, topology: topology, label: label)
-        gunbc.machine_intake.host_capture_envelope.HostCaptureBound { envelope: envelope } => terminal_over_closed(envelope: envelope, topology: topology, label: label)
+      match gunbc.host.managed_host_boot.boot_subject_machine(subject: subject) {
+        gunbc.host.managed_host_boot.ConsoleNameUnallocated { host: h } => TerminalRefused { causes: [TerminalConsoleNameUnallocated { host: h }] }
+        gunbc.host.managed_host_boot.ConsoleNameResolved { machine: machine } =>
+          match gunbc.machine_intake.host_capture_envelope.host_capture_bind(capture: capture, machine: machine) {
+            gunbc.machine_intake.host_capture_envelope.HostCaptureNotBegun => mtcollins1_boot_pre_os_verdict(capture: capture)
+            gunbc.machine_intake.host_capture_envelope.HostCaptureUnbound { reason: r } => TerminalRefused { causes: [TerminalCaptureUnbound { reason: r }] }
+            gunbc.machine_intake.host_capture_envelope.HostCaptureOpen { envelope: envelope } => terminal_over_open(envelope: envelope, topology: topology, label: label)
+            gunbc.machine_intake.host_capture_envelope.HostCaptureBound { envelope: envelope } => terminal_over_closed(envelope: envelope, topology: topology, label: label)
+          }
       }
     gunbc.host.boot_medium.BootMediumRunnerHostUp { label: _ } => match gunbc.runner.runner_host_medium.runner_host_up_readback(capture: capture, subject: subject) {
       gunbc.runner.runner_host_medium.RunnerHostUpPending { reason: r } => TerminalPending { reason: r }
@@ -936,6 +941,7 @@ fn mtcollins1_boot_terminal_cause_text(cause: MtCollins1BootTerminalCause) -> St
     TerminalMediumPrintsNoTerminal { image: i, reason: r } =>
       concat("the admitted medium ", i as String, " prints no terminal: ", r as String)
     TerminalCaptureUnbound { reason: r } => concat("capture does not bind: ", r)
+    TerminalConsoleNameUnallocated { host: h } => concat("the boot subject's host ", concat(h as String, " has no allocated hostname, so its console report cannot be bound"))
     TerminalRunnerHostNotUp { refusals: rs } => concat("runner host not up: ", join(map(rs, x => gunbc.runner.runner_host_medium.runner_host_up_refusal_text(refusal: x)), "; "))
     TerminalSectionAbsent { name: n } => concat("closed envelope carries no ", n, " section")
     TerminalSectionUnterminated { name: n } => concat("closed envelope's ", n, " section never printed its EXIT line")
@@ -1444,7 +1450,7 @@ fn mtcollins1_boot_watched_fan_settle(
 ) -> FanSettleWatch {
   let seen = mtcollins1_sol_watch_observe(pid_path: pid_path, capture_path: capture_path, subject: subject)
   let reported = mtcollins1_boot_screen_boundary_report(screen: screen, already: screen_reported)
-  let ended = match seen.phase { CensusEnded => true CensusNotBegun => false CensusRunning => false CensusUnbound => false CensusPhaseUnread => false }
+  let ended = match seen.phase { CensusEnded => true CensusNotBegun => false CensusRunning => false CensusUnbound => false CensusConsoleNameUnallocated { host: _ } => false CensusPhaseUnread => false }
   let live_at = match seen.channel { SolChannelLive => seen.at as String SolChannelNotLive { collector: _, client: _ } => last_live_at }
   let lost = match watch_tick(verdict: seen.verdict, channel: seen.channel) {
     WatchChannelLost { collector: l, client: c, last: why } => std.optional.Present { value: mtcollins1_boot_watch_channel_lost(seen: seen, collector: l, client: c, last: why, last_live_at: last_live_at, capture_path: capture_path, password_file: password_file, screen: screen) }
@@ -1477,14 +1483,19 @@ type CensusPhase
   | CensusRunning
   | CensusEnded
   | CensusUnbound
+  | CensusConsoleNameUnallocated { host: product.host_identity.HostIdentity }
   | CensusPhaseUnread
 
 fn mtcollins1_census_phase(capture: String, subject: gunbc.host.managed_host_boot.AdmittedBootSubject) -> CensusPhase {
-  match gunbc.machine_intake.host_capture_envelope.host_capture_bind(capture: capture, machine: gunbc.host.managed_host_boot.boot_subject_machine(subject: subject)) {
-    gunbc.machine_intake.host_capture_envelope.HostCaptureNotBegun => CensusNotBegun
-    gunbc.machine_intake.host_capture_envelope.HostCaptureOpen { envelope: _ } => CensusRunning
-    gunbc.machine_intake.host_capture_envelope.HostCaptureBound { envelope: _ } => CensusEnded
-    gunbc.machine_intake.host_capture_envelope.HostCaptureUnbound { reason: _ } => CensusUnbound
+  match gunbc.host.managed_host_boot.boot_subject_machine(subject: subject) {
+    gunbc.host.managed_host_boot.ConsoleNameUnallocated { host: h } => CensusConsoleNameUnallocated { host: h }
+    gunbc.host.managed_host_boot.ConsoleNameResolved { machine: machine } =>
+      match gunbc.machine_intake.host_capture_envelope.host_capture_bind(capture: capture, machine: machine) {
+        gunbc.machine_intake.host_capture_envelope.HostCaptureNotBegun => CensusNotBegun
+        gunbc.machine_intake.host_capture_envelope.HostCaptureOpen { envelope: _ } => CensusRunning
+        gunbc.machine_intake.host_capture_envelope.HostCaptureBound { envelope: _ } => CensusEnded
+        gunbc.machine_intake.host_capture_envelope.HostCaptureUnbound { reason: _ } => CensusUnbound
+      }
   }
 }
 
