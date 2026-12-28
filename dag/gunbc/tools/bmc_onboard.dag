@@ -106,47 +106,6 @@ fn bmc_refusal_text(body: String) -> String {
   }
 }
 
-type BmcReadbackTarget
-  = BmcReadbackAddressed { identity: extdeps.cloud.gcp.secret_manager.SmResolvedVersionIdentity, version: std.types.NonEmptyStr }
-  | BmcReadbackForeignSecret
-  | BmcReadbackUnaddressable
-
-fn bmc_readback_target(
-  stored_name: String,
-  project: extdeps.cloud.gcp.gcp.GcpProjectId,
-  project_number: String,
-  secret: std.types.NonEmptyStr,
-) -> BmcReadbackTarget {
-  match extdeps.cloud.gcp.secret_manager.decode_sm_resolved_version_identity_wire(name: stored_name) {
-    extdeps.cloud.gcp.secret_manager.SmResolvedVersionIdentityDecodeRefused { cause: _ } =>
-      BmcReadbackUnaddressable
-    extdeps.cloud.gcp.secret_manager.SmResolvedVersionIdentityDecoded { identity: identity } =>
-      match extdeps.cloud.gcp.secret_manager.sm_resolved_version_secret_resource(identity: identity) {
-        extdeps.cloud.gcp.secret_manager.SmVersionSecretNotAVersionResource { supplied: _ } =>
-          BmcReadbackUnaddressable
-        extdeps.cloud.gcp.secret_manager.SmVersionSecretProjected { secret_resource: secret_resource } =>
-          if !extdeps.cloud.gcp.secret_ref.gcp_resource_names_this_secret(
-            returned: secret_resource as String,
-            project: project,
-            project_number: project_number,
-            secret: secret) {
-            BmcReadbackForeignSecret
-          } else {
-            match extdeps.cloud.gcp.secret_manager.sm_resolved_version_id(identity: identity) {
-              extdeps.cloud.gcp.secret_manager.SmVersionIdNotAVersionResource { supplied: _ } =>
-                BmcReadbackUnaddressable
-              extdeps.cloud.gcp.secret_manager.SmVersionIdProjected { version: v } =>
-                if extdeps.cloud.gcp.secret_manager.sm_written_version_is_a_number(version: v) {
-                  gunbc.tools.bmc_onboard.BmcReadbackAddressed { identity: identity, version: v }
-                } else {
-                  BmcReadbackUnaddressable
-                }
-            }
-          }
-      }
-  }
-}
-
 type BmcCustodyContainer
   = BmcCustodyEstablished
   | BmcCustodyRefused { reason: String }
@@ -218,16 +177,17 @@ fn bmc_store_credential_verified(secret_id: std.types.NonEmptyStr, token: Secret
         extdeps.transports.rest.RestRefused { refusal } =>
           return BmcCustodyRefused { reason: bmc_add_version_refusal_reason(refusal: refusal) }
         extdeps.transports.rest.RestAnswered { answer: stored } =>
-          match gunbc.tools.bmc_onboard.bmc_readback_target(
-            stored_name: stored.name as String,
+          match extdeps.cloud.gcp.secret_ref.sm_answer_names_our_numbered_version(
+            name: stored.name as String,
             project: gunbc.fleet.fleet_secrets_config.fleet_secrets_gcp_project,
             project_number: gunbc.auth.github_gcp_federation.fleet_secrets_project_number,
-            secret: secret_id) {
-            BmcReadbackUnaddressable =>
+            secret: secret_id,
+          ) {
+            extdeps.cloud.gcp.secret_ref.SmAnsweredNoNumberedVersion =>
               return BmcCustodyRefused { reason: "store: AddVersion returned a name this run cannot address a read-back against; the name is not shown" }
-            BmcReadbackForeignSecret =>
-              return gunbc.tools.bmc_onboard.BmcCustodyRefused { reason: "store: AddVersion answered about a version of another secret than the one this run wrote to; the names are not shown" }
-            BmcReadbackAddressed { identity: stored_identity, version: stored_version } =>
+            extdeps.cloud.gcp.secret_ref.SmAnsweredForeignSecret =>
+              return gunbc.tools.bmc_onboard.BmcCustodyRefused { reason: "store: AddVersion answered about a version of another secret than the one this run asked to write to; the names are not shown" }
+            extdeps.cloud.gcp.secret_ref.SmAnsweredOwnVersion { identity: stored_identity, version: stored_version } =>
               return bmc_readback_outcome(
                 secret_id: secret_id,
                 host_label: host_label,
@@ -271,25 +231,33 @@ fn bmc_readback_outcome(
           stored_payload == expected_payload
         extdeps.cloud.gcp.secret_manager.SmAccessVersionPayloadDecodeRefused { cause: _ } => false
       }
-      match extdeps.cloud.gcp.secret_manager.decode_sm_resolved_version_identity_wire(name: readback.name as String) {
-        extdeps.cloud.gcp.secret_manager.SmResolvedVersionIdentityDecodeRefused { cause: _ } =>
-          BmcCustodyRefused { reason: "store: GCP read-back resolved version identity refused by wire decoder" }
-        extdeps.cloud.gcp.secret_manager.SmResolvedVersionIdentityDecoded { identity: readback_identity } =>
-          match extdeps.cloud.gcp.secret_manager.sm_resolved_version_secret_resource(identity: readback_identity) {
-            extdeps.cloud.gcp.secret_manager.SmVersionSecretNotAVersionResource { supplied: _ } =>
-              gunbc.tools.bmc_onboard.BmcCustodyRefused { reason: "store: GCP read-back resolved version identity refused by wire decoder" }
-            extdeps.cloud.gcp.secret_manager.SmVersionSecretProjected { secret_resource: secret_resource } =>
-              if !extdeps.cloud.gcp.secret_ref.gcp_resource_names_this_secret(
-                returned: secret_resource as String,
-                project: project,
-                project_number: project_number,
-                secret: secret_id) {
-                gunbc.tools.bmc_onboard.BmcCustodyRefused { reason: "store: the read-back answered about a version of another secret than the one this run wrote to; the names are not shown" }
-              } else if !readback_ok || stored_identity != readback_identity {
+      match extdeps.cloud.gcp.secret_ref.sm_answer_names_our_numbered_version(
+        name: readback.name as String,
+        project: project,
+        project_number: project_number,
+        secret: secret_id,
+      ) {
+        extdeps.cloud.gcp.secret_ref.SmAnsweredForeignSecret =>
+          gunbc.tools.bmc_onboard.BmcCustodyRefused { reason: "store: the read-back answered about a version of another secret than the one this run asked for; the names are not shown" }
+        extdeps.cloud.gcp.secret_ref.SmAnsweredNoNumberedVersion =>
+          gunbc.tools.bmc_onboard.BmcCustodyRefused { reason: concat("store: GCP durability read-back mismatch -- refusing to use the credential on ", host_label, "; secret ", secret_id) }
+        extdeps.cloud.gcp.secret_ref.SmAnsweredOwnVersion { version: seen_version } =>
+          match extdeps.cloud.gcp.secret_ref.sm_answer_names_our_numbered_version(
+            name: stored_identity as String,
+            project: project,
+            project_number: project_number,
+            secret: secret_id,
+          ) {
+            extdeps.cloud.gcp.secret_ref.SmAnsweredOwnVersion { version: stored_version } =>
+              if !readback_ok || (seen_version as String) != (stored_version as String) {
                 gunbc.tools.bmc_onboard.BmcCustodyRefused { reason: concat("store: GCP durability read-back mismatch -- refusing to use the credential on ", host_label, "; secret ", secret_id) }
               } else {
                 BmcCustodyEstablished
               }
+            extdeps.cloud.gcp.secret_ref.SmAnsweredForeignSecret =>
+              gunbc.tools.bmc_onboard.BmcCustodyRefused { reason: concat("store: GCP durability read-back mismatch -- refusing to use the credential on ", host_label, "; secret ", secret_id) }
+            extdeps.cloud.gcp.secret_ref.SmAnsweredNoNumberedVersion =>
+              gunbc.tools.bmc_onboard.BmcCustodyRefused { reason: concat("store: GCP durability read-back mismatch -- refusing to use the credential on ", host_label, "; secret ", secret_id) }
           }
       }
     }
