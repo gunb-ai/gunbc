@@ -168,6 +168,36 @@ fn cutover_work_kind_name(kind: CutoverWorkKind) -> String {
   }
 }
 
+fn cutover_work_kind_of_operand(name: String) -> std.optional.Optional<CutoverWorkKind> {
+  if name == "file-route" {
+    std.optional.Present { value: FileRoute }
+  } else if name == "text-route" {
+    std.optional.Present { value: TextRoute }
+  } else if name == "cli" {
+    std.optional.Present { value: Cli }
+  } else if name == "evaluator" {
+    std.optional.Present { value: Evaluator }
+  } else if name == "build-client" {
+    std.optional.Present { value: BuildClient }
+  } else if name == "remote-compile" {
+    std.optional.Present { value: RemoteCompile }
+  } else if name == "claims" {
+    std.optional.Present { value: Claims }
+  } else {
+    std.optional.Absent
+  }
+}
+
+fn cutover_side_of_operand(name: String) -> std.optional.Optional<CutoverSide> {
+  if name == "switched" {
+    std.optional.Present { value: Switched }
+  } else if name == "comparison" {
+    std.optional.Present { value: Comparison }
+  } else {
+    std.optional.Absent
+  }
+}
+
 fn cutover_verdict_report(verdict: CutoverVerdict) -> String {
   match verdict {
     CutoverAccepted => "cutover run accepted"
