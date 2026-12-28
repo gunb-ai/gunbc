@@ -1763,6 +1763,8 @@ fn design_rulings() -> List<DesignRuling> {
     one_bringup_workflow_with_image_location_as_policy_2026_12_26,
     machines_and_their_controllers_join_the_tailnet_as_part_of_install_2026_12_27,
     lionel_runs_from_its_own_ssd_2026_12_27,
+    a_separate_credential_only_makes_join_keys_2026_12_28,
+    every_host_at_a_site_relays_the_other_controllers_2026_12_28,
     the_factory_result_is_ranked_first_and_priority_is_derived_2026_12_26,
     the_factory_merges_and_acceptance_judges_delivery_afterwards_2026_12_26,
     machines_are_homogeneous_with_ci_the_one_exception_2026_12_26,
@@ -3162,7 +3164,7 @@ data machines_and_their_controllers_join_the_tailnet_as_part_of_install_2026_12_
   reference: std.decl_ref.decl_ref(module_path: "gunbc.design_ruling", decl_name: "machines_and_their_controllers_join_the_tailnet_as_part_of_install_2026_12_27"),
   decided: "2026-12-27",
   governs: std.decl_ref.decl_ref(module_path: "gunbc.plans.new_server_bringup", decl_name: "new_server_bringup_plan"),
-  provenance: "Operator, 2026-12-27, quoted in the brief given to the session that recorded this row, which did not hear it directly. Operator words, verbatim: \"ok just make sure this is all modeled, i think machines and their bmc's coming onto the tailscale should be part of install etc\". The brief also quotes earlier words, whose date it does not give: \"i am trying to use tailnet for everything\". RULED, in those words: a machine and its BMC come onto the tailnet as part of install, and this is modeled. INTERPRETATION, NOT OPERATOR WORDS: an install is complete only when the host answers at its tailnet name and its controller answers through the tailnet, both read back; a controller cannot run Tailscale, so another host at its site offers a route to that one address; no join waits on a stored key with an expiry date. All of this is in section 11 of the plan. NOT DECIDED: whether to create a credential that may mint join keys, which fleet reader may reach the controllers, and which hosts relay.",
+  provenance: "Operator, 2026-12-27, quoted in the brief given to the session that recorded this row, which did not hear it directly. Operator words, verbatim: \"ok just make sure this is all modeled, i think machines and their bmc's coming onto the tailscale should be part of install etc\". The brief also quotes earlier words, whose date it does not give: \"i am trying to use tailnet for everything\". RULED, in those words: a machine and its BMC come onto the tailnet as part of install, and this is modeled. INTERPRETATION, NOT OPERATOR WORDS: an install is complete only when the host answers at its tailnet name and its controller answers through the tailnet, both read back; a controller cannot run Tailscale, so another host at its site offers a route to that one address; no join waits on a stored key with an expiry date. All of this is in section 11 of the plan. NOT DECIDED: which fleet reader may reach the controllers. The credential that makes join keys and the hosts that relay have rulings of their own, both of 2026-12-28.",
 }
 
 data lionel_runs_from_its_own_ssd_2026_12_27: DesignRuling = DesignRuling {
@@ -3170,6 +3172,20 @@ data lionel_runs_from_its_own_ssd_2026_12_27: DesignRuling = DesignRuling {
   decided: "2026-12-27",
   governs: std.decl_ref.decl_ref(module_path: "gunbc.plans.new_server_bringup", decl_name: "new_server_bringup_plan"),
   provenance: "Operator, 2026-12-27, relayed by the coordinating session to the session that recorded this row, which did not hear it directly. Operator words, verbatim, typing errors included: \"would you be intereste din stalling the OS on this so it's more stable?\", then \"installing the ssd now\" and \"can you install that ssd\". DECIDED: lionel (host-c33c42) runs from its own SSD. That is a named exception to gunbc.design_ruling::diskless_is_the_default_delivery_2026_12_07, which stands: diskless stays the default, and this row covers no other machine. REASON, IN THE OPERATOR'S WORDS: \"so it's more stable\". OBSERVED, NOT OPERATOR WORDS: in RAM, each start needed the driver, the models, the SSH key and the network identity put back by hand; from the disk, two plain starts on 2026-12-27 came up ready by themselves, each answering SSH after 104 seconds. WHAT STILL DEPENDS ON THE NETWORK: the board starts through legacy BIOS only, so it cannot take a unified kernel image, and the drive has no expansion ROM, so the BIOS cannot start from it. Kernel and initrd still come from the network boot server; only the root is on the drive. The RAM system stays as the backup entry. OPEN HAND STEP: the kernel is held at 6.8.0-71 and the NVIDIA driver at 595.112.07, because a new kernel also needs a new copy on the boot server. NOT DECIDED: a USB stick with the bootloader, which would remove that dependency.",
+}
+
+data a_separate_credential_only_makes_join_keys_2026_12_28: DesignRuling = DesignRuling {
+  reference: std.decl_ref.decl_ref(module_path: "gunbc.design_ruling", decl_name: "a_separate_credential_only_makes_join_keys_2026_12_28"),
+  decided: "2026-12-28",
+  governs: std.decl_ref.decl_ref(module_path: "gunbc.tailscale_join_key_credential", decl_name: "tailscale_join_key_credential_verdict"),
+  provenance: "Operator, 2026-12-28, relayed by the coordinating session to the session that recorded this row, which did not hear it directly. The question was whether to create a separate Tailscale credential that can only make join keys. Operator words, verbatim: \"yeah thats fine, as long as its clearly modeled etc\". RULED: the credential may exist, and its model comes with it. INTERPRETATION, NOT OPERATOR WORDS: it holds the scope auth_keys and the tag of a fleet host and nothing else; the join makes one key per run with it and uses no other credential; a credential with another scope or other tags is refused before a key is made. Creating it at Tailscale is the operator's own step, and it is not created or stored before the change that models it has landed.",
+}
+
+data every_host_at_a_site_relays_the_other_controllers_2026_12_28: DesignRuling = DesignRuling {
+  reference: std.decl_ref.decl_ref(module_path: "gunbc.design_ruling", decl_name: "every_host_at_a_site_relays_the_other_controllers_2026_12_28"),
+  decided: "2026-12-28",
+  governs: std.decl_ref.decl_ref(module_path: "gunbc.fleet.fleet_tailnet_standing", decl_name: "controller_relays"),
+  provenance: "Operator, 2026-12-28, relayed by the coordinating session to the session that recorded this row, which did not hear it directly. The question before had been which three hosts relay the controllers. Operator words, verbatim: \"is it possible to just have an N by N relay? like i don't really care, is it a performance concern? like to have all hosts be relays for all other known hosts/bmc?\". TAKEN AS RULED by the coordinating session: every host relays, and nobody names relays. INTERPRETATION, NOT OPERATOR WORDS: a controller is relayed by the enrolled machines at its own site that have a lasting tailnet identity, except its own host, which is down exactly when the controller is needed; the set is derived, so a new machine joins it by being enrolled. ON THE PERFORMANCE QUESTION: Tailscale sends the traffic for one route through one relay at a time and keeps the others in reserve, so more relays add no load. WHAT IT DOES NOT COVER: a machine alone at its site has no other host, so its controller needs another path. No route is offered or approved by this row.",
 }
 
 data the_factory_merges_and_acceptance_judges_delivery_afterwards_2026_12_26: DesignRuling = DesignRuling {
