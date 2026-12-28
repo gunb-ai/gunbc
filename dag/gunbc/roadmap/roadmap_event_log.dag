@@ -1932,14 +1932,14 @@ type RoadmapAcceptanceHistoryAdmission
   | AcceptanceHistoryRefused
   | AcceptanceHistoryUnreadable { detail: String }
 
-fn roadmap_acceptance_history_admission(envs: std.types.List<RoadmapEventEnvelope>, line: gunbc.roadmap.roadmap_model.RoadmapAcceptanceEvent) -> RoadmapAcceptanceHistoryAdmission {
+fn roadmap_acceptance_history_admission(envs: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>, line: gunbc.roadmap.roadmap_model.RoadmapAcceptanceEvent) -> gunbc.roadmap.roadmap_event_log.RoadmapAcceptanceHistoryAdmission {
   match gunbc.roadmap.roadmap_event_log.roadmap_acceptance_event_rows(envs: envs) {
-    std.optional.Absent => AcceptanceHistoryUnreadable { detail: "the events written for this node do not order into one line after another" }
+    std.optional.Absent => gunbc.roadmap.roadmap_event_log.AcceptanceHistoryUnreadable { detail: "the events written for this node do not order into one line after another" }
     std.optional.Present { value: rows } => match gunbc.roadmap.roadmap_model.replay_acceptance_history(events: map(rows, row => row.line)) {
-      std.optional.Absent => AcceptanceHistoryUnreadable { detail: "the acceptances and revocations already written for this node do not replay" }
+      std.optional.Absent => gunbc.roadmap.roadmap_event_log.AcceptanceHistoryUnreadable { detail: "the acceptances and revocations already written for this node do not replay" }
       std.optional.Present { value: state } => match gunbc.roadmap.roadmap_model.replay_acceptance_event(state: state, event: line) {
-        std.optional.Absent => AcceptanceHistoryRefused
-        std.optional.Present { value: _ } => AcceptanceHistoryAdmitted
+        std.optional.Absent => gunbc.roadmap.roadmap_event_log.AcceptanceHistoryRefused
+        std.optional.Present { value: _ } => gunbc.roadmap.roadmap_event_log.AcceptanceHistoryAdmitted
       }
     }
   }
