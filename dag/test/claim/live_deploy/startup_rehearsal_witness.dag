@@ -201,7 +201,7 @@ test fn the_rehearsal_runs_the_units_own_arguments_on_a_private_socket() -> Bool
     source: "/scratch/candidate/tree" as std.types.NonEmptyStr,
     revision: "0123456789abcdef0123456789abcdef01234567" as std.types.CommitSha,
   }
-  let words = extdeps.exec.command.argv_words(command: gunbc.live_deploy.startup_rehearsal.rehearsal_command(candidate: candidate, ingress: ingress, socket: witness_socket))
+  let words = extdeps.exec.command.argv_words(command: gunbc.live_deploy.startup_rehearsal.rehearsal_command(candidate: candidate, ingress: ingress, socket: witness_socket, bindings: gunbc.live_deploy.startup_rehearsal.rehearsal_base_bindings(user: "svc", dir: "/scratch/rehearsal")))
   let joined = join(words, " ")
   std.algebra.string_contains(s: joined, pattern: join(["--entry ", spec.service.serve_entry as String, " --function ", gunbc.live_deploy.spec.roadmap_ingress_function as String], ""))
     && std.algebra.string_contains(s: joined, pattern: join(["handler=", spec.service.serve_function as String], ""))
@@ -209,4 +209,66 @@ test fn the_rehearsal_runs_the_units_own_arguments_on_a_private_socket() -> Bool
     && !std.algebra.string_contains(s: joined, pattern: "listener=tcp:")
     && std.algebra.string_contains(s: joined, pattern: "release_revision=0123456789abcdef0123456789abcdef01234567")
     && std.algebra.string_contains(s: joined, pattern: "/scratch/candidate/gunbc run")
+}
+
+fn lab_spec() -> gunbc.live_deploy.spec.DeploymentSpec {
+  gunbc.live_deploy.desired.selected_deployment_spec(row: gunbc.live_deploy.desired.srv1_lab_desired_deployment())
+}
+
+fn names_only_rehearsal_paths(word: String, live_roots: std.types.List<String>, own: std.types.List<String>) -> Bool {
+  starts_with(s: word, prefix: concat(gunbc.auth.oidc_deployment_config.oidc_config_env_var as String, "="))
+    || !any(live_roots, r => std.algebra.string_contains(s: word, pattern: r))
+    || any(own, o => std.algebra.string_contains(s: word, pattern: o))
+}
+
+test fn the_rehearsal_runs_under_the_units_identity_with_every_state_path_in_its_own_directory() -> Bool {
+  let spec = lab_spec()
+  let root = spec.service.instance_root as String
+  let dir = concat(root, "/startup-rehearsal.abc123")
+  let placed = gunbc.live_deploy.release_pair_delivery.pair_invocation_selection(base_root: root, head: "0123456789abcdef0123456789abcdef01234567" as std.types.CommitSha, digest: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef" as std.types.NonEmptyStr)
+  let candidate = gunbc.live_deploy.startup_rehearsal.StartupRehearsalCandidate {
+    binary: placed.executable as std.types.NonEmptyStr, source: placed.source_root as std.types.NonEmptyStr, revision: placed.head,
+  }
+  let user = spec.service.service_user as String
+  match gunbc.live_deploy.startup_rehearsal.rehearsal_environment(user: user, directives: gunbc.live_deploy.startup_rehearsal.rehearsal_unit_environment(spec: spec), dir: dir) {
+    gunbc.live_deploy.startup_rehearsal.RehearsalEnvironmentRefused { refusal: _ } => false
+    gunbc.live_deploy.startup_rehearsal.RehearsalEnvironmentReady { bindings } => {
+      let ingresses = gunbc.live_deploy.served_ingress.deployment_served_ingresses(spec: spec)
+      let words = flat_map(ingresses, i => extdeps.exec.command.argv_words(command: gunbc.live_deploy.startup_rehearsal.rehearsal_command(
+        candidate: candidate, ingress: i, socket: gunbc.live_deploy.startup_rehearsal.rehearsal_socket_path(dir: dir, ingress: i), bindings: bindings,
+      )))
+      let live = [root, spec.service.repo_root as String, "/run/user/", gunbc.live_deploy.serve_binary.fixed_serve_binary_path(binary: spec.service.serve_binary)]
+      count(ingresses) > 0
+        && all(words, w => names_only_rehearsal_paths(word: w, live_roots: live, own: [dir, placed.locus]))
+        && any(words, w => w == (extdeps.tools.env.env_ignore_environment_flag as String))
+        && any(words, w => w == concat("USER=", user))
+        && any(words, w => w == concat("HOME=", dir))
+        && any(words, w => w == join([gunbc.live_deploy.emit.user_manager_runtime_dir_env as String, "=", dir], ""))
+        && any(words, w => w == join([gunbc.live_deploy.emit.user_manager_bus_address_env as String, "=", gunbc.live_deploy.emit.user_manager_bus_address(runtime_dir: dir)], ""))
+        && !any(words, w => starts_with(s: w, prefix: gunbc.live_deploy.spec.release_pair_launch_base_root_env as String))
+    }
+  }
+}
+
+test fn a_unit_setting_an_unclassified_variable_or_file_refuses_the_rehearsal_and_names_it() -> Bool {
+  let directives = concat(gunbc.live_deploy.startup_rehearsal.rehearsal_unit_environment(spec: lab_spec()), [
+    extdeps.systemd.unit_file.Environment { assignment: "GUNBC_NEW_STATE_ROOT=/opt/gunbc-lab/state" as std.types.NonEmptyStr },
+  ])
+  let filed = [extdeps.systemd.unit_file.EnvironmentFile { path: "/etc/gunbc/env" as std.types.NonEmptyStr }]
+  gunbc.live_deploy.startup_rehearsal.rehearsal_environment(user: "svc", directives: directives, dir: "/scratch/r") == (gunbc.live_deploy.startup_rehearsal.RehearsalEnvironmentRefused { refusal: gunbc.live_deploy.startup_rehearsal.RehearsalEnvironmentUnclassified { name: "GUNBC_NEW_STATE_ROOT" } })
+    && gunbc.live_deploy.startup_rehearsal.rehearsal_environment(user: "svc", directives: filed, dir: "/scratch/r") == (gunbc.live_deploy.startup_rehearsal.RehearsalEnvironmentRefused { refusal: gunbc.live_deploy.startup_rehearsal.RehearsalEnvironmentFileUnclassified { path: "/etc/gunbc/env" } })
+    && std.algebra.string_contains(s: gunbc.live_deploy.startup_rehearsal.deployment_startup_rehearsal_report(r: gunbc.live_deploy.startup_rehearsal.DeploymentRehearsalIsolationRefused { refusal: gunbc.live_deploy.startup_rehearsal.RehearsalEnvironmentUnclassified { name: "GUNBC_NEW_STATE_ROOT" } }), pattern: "GUNBC_NEW_STATE_ROOT")
+    && count(gunbc.live_deploy.startup_rehearsal.deployment_startup_rehearsal_refusals(r: gunbc.live_deploy.startup_rehearsal.DeploymentRehearsalIsolationRefused { refusal: gunbc.live_deploy.startup_rehearsal.RehearsalEnvironmentUnclassified { name: "GUNBC_NEW_STATE_ROOT" } })) == 1
+}
+
+fn principal(stdout: String, success: Bool) -> extdeps.access.posix_effective_principal.EffectivePosixPrincipalObservationResult {
+  extdeps.access.posix_effective_principal.effective_posix_principal_observation(outcome: extdeps.access.posix_effective_principal.EffectivePosixPrincipalReadOutcome {
+    read: (extdeps.access.posix_effective_principal.EffectivePosixPrincipalRead {}), exit_code: if success { 0 } else { 1 }, success: success, stdout: stdout, stderr: if success { "" } else { "whoami: cannot find name" },
+  })
+}
+
+test fn the_rehearsal_refuses_to_run_as_anyone_but_the_units_user() -> Bool {
+  gunbc.live_deploy.startup_rehearsal.rehearsal_identity(unit_user: "svc", running: principal(stdout: "svc\n", success: true)) == std.optional.Absent
+    && gunbc.live_deploy.startup_rehearsal.rehearsal_identity(unit_user: "svc", running: principal(stdout: "root\n", success: true)) == (std.optional.Present { value: gunbc.live_deploy.startup_rehearsal.RehearsalUserMismatch { unit_user: "svc", running_user: "root" } })
+    && gunbc.live_deploy.startup_rehearsal.rehearsal_identity(unit_user: "svc", running: principal(stdout: "", success: false)) == (std.optional.Present { value: gunbc.live_deploy.startup_rehearsal.RehearsalUserUnobservable { cause: "whoami: cannot find name" } })
 }
