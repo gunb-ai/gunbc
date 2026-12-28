@@ -15,10 +15,17 @@ fn remote_build_client_identity_file() -> std.types.NonEmptyStr? {
   )
 }
 
-fn remote_build_client_identity_file_of(named: String?, home: String?) -> std.types.NonEmptyStr? {
+fn remote_build_client_named_identity_file(named: String?) -> std.types.NonEmptyStr? {
   match named {
     std.optional.Present { value: n } =>
-      if std.algebra.trim(s: n) == "" { remote_build_client_home_identity_file_of(home: home) } else { std.optional.Present { value: std.algebra.trim(s: n) as std.types.NonEmptyStr } }
+      if std.algebra.trim(s: n) == "" { none } else { std.optional.Present { value: std.algebra.trim(s: n) as std.types.NonEmptyStr } }
+    std.optional.Absent => none
+  }
+}
+
+fn remote_build_client_identity_file_of(named: String?, home: String?) -> std.types.NonEmptyStr? {
+  match remote_build_client_named_identity_file(named: named) {
+    std.optional.Present { value: named_path } => std.optional.Present { value: named_path }
     std.optional.Absent => remote_build_client_home_identity_file_of(home: home)
   }
 }
