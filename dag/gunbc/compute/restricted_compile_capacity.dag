@@ -172,7 +172,7 @@ type RestrictedCompileGuardState
 
 type RestrictedCompileGuardReading
   = GuardReadingTaken { at_seconds: Int, cpu_max_celsius: Int, accelerator_max_celsius: Int }
-  | GuardReadingUnreadable { at_seconds: Int }
+  | GuardReadingIncomplete { at_seconds: Int, cpu_max_celsius: Int?, accelerator_max_celsius: Int? }
 
 fn restricted_compile_guard_accelerators_installed(host: product.host_identity.HostIdentity) -> Int? {
   match std.list.first_where(gunbc.fleet.fleet_intent.fleet_intent_supplied_hosts, h => h.identity == host) {
@@ -181,12 +181,20 @@ fn restricted_compile_guard_accelerators_installed(host: product.host_identity.H
   }
 }
 
+fn rcg_accelerator_max(accelerators_read: std.types.List<Int>) -> Int? {
+  if length(list: accelerators_read) == 0 {
+    none
+  } else {
+    std.optional.Present { value: fold(accelerators_read, init: 0, f: (m, c) => if c > m { c } else { m }) }
+  }
+}
+
 fn restricted_compile_guard_reading(at_seconds: Int, cpu_max_celsius: Int?, accelerators_read: std.types.List<Int>, accelerators_installed: Int) -> RestrictedCompileGuardReading {
   match cpu_max_celsius {
-    std.optional.Absent => GuardReadingUnreadable { at_seconds: at_seconds }
+    std.optional.Absent => GuardReadingIncomplete { at_seconds: at_seconds, cpu_max_celsius: none, accelerator_max_celsius: rcg_accelerator_max(accelerators_read: accelerators_read) }
     std.optional.Present { value: cpu } =>
       if length(list: accelerators_read) != accelerators_installed || accelerators_installed <= 0 {
-        GuardReadingUnreadable { at_seconds: at_seconds }
+        GuardReadingIncomplete { at_seconds: at_seconds, cpu_max_celsius: cpu_max_celsius, accelerator_max_celsius: rcg_accelerator_max(accelerators_read: accelerators_read) }
       } else {
         GuardReadingTaken { at_seconds: at_seconds, cpu_max_celsius: cpu, accelerator_max_celsius: fold(accelerators_read, init: 0, f: (m, c) => if c > m { c } else { m }) }
       }
@@ -206,7 +214,7 @@ fn restricted_compile_guard_admits(state: RestrictedCompileGuardState) -> Bool {
 fn rcg_reading_at(reading: RestrictedCompileGuardReading) -> Int {
   match reading {
     GuardReadingTaken { at_seconds, cpu_max_celsius: _, accelerator_max_celsius: _ } => at_seconds
-    GuardReadingUnreadable { at_seconds } => at_seconds
+    GuardReadingIncomplete { at_seconds, cpu_max_celsius: _, accelerator_max_celsius: _ } => at_seconds
   }
 }
 
@@ -226,6 +234,22 @@ fn rcg_unreadable(stop: RestrictedCompileThermalStop, run: Int, held: Bool, at: 
     } else {
       GuardRunnable { unreadable_run: run + 1, last_at: std.optional.Present { value: at } }
     }
+  }
+}
+
+fn rcg_incomplete(stop: RestrictedCompileThermalStop, run: Int, held: Bool, at: Int, cpu: Int?, accelerator: Int?) -> RestrictedCompileGuardState {
+  let hot = match accelerator {
+    std.optional.Present { value: a } => a >= stop.accelerator_stop_celsius
+    std.optional.Absent => false
+  }
+  match cpu {
+    std.optional.Present { value: c } =>
+      if c > stop.cpu_max_celsius {
+        GuardLatched { latch: GuardLatchedCpuOverLimit { celsius: c } }
+      } else {
+        rcg_unreadable(stop: stop, run: run, held: held || hot, at: at)
+      }
+    std.optional.Absent => rcg_unreadable(stop: stop, run: run, held: held || hot, at: at)
   }
 }
 
@@ -249,7 +273,7 @@ fn restricted_compile_guard_step(stop: RestrictedCompileThermalStop, state: Rest
   match state {
     GuardLatched { latch } => GuardLatched { latch: latch }
     GuardRunnable { unreadable_run, last_at: _ } => match reading {
-      GuardReadingUnreadable { at_seconds } => rcg_unreadable(stop: stop, run: unreadable_run, held: false, at: at_seconds)
+      GuardReadingIncomplete { at_seconds, cpu_max_celsius, accelerator_max_celsius } => rcg_incomplete(stop: stop, run: unreadable_run, held: false, at: at_seconds, cpu: cpu_max_celsius, accelerator: accelerator_max_celsius)
       GuardReadingTaken { at_seconds, cpu_max_celsius, accelerator_max_celsius } =>
         if cpu_max_celsius > stop.cpu_max_celsius {
           GuardLatched { latch: GuardLatchedCpuOverLimit { celsius: cpu_max_celsius } }
@@ -262,7 +286,7 @@ fn restricted_compile_guard_step(stop: RestrictedCompileThermalStop, state: Rest
         }
     }
     GuardAcceleratorHeld { cool_since, unreadable_run, last_at } => match reading {
-      GuardReadingUnreadable { at_seconds } => rcg_unreadable(stop: stop, run: unreadable_run, held: true, at: at_seconds)
+      GuardReadingIncomplete { at_seconds, cpu_max_celsius, accelerator_max_celsius } => rcg_incomplete(stop: stop, run: unreadable_run, held: true, at: at_seconds, cpu: cpu_max_celsius, accelerator: accelerator_max_celsius)
       GuardReadingTaken { at_seconds, cpu_max_celsius, accelerator_max_celsius } =>
         if cpu_max_celsius > stop.cpu_max_celsius {
           GuardLatched { latch: GuardLatchedCpuOverLimit { celsius: cpu_max_celsius } }
