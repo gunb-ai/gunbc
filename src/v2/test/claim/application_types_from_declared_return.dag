@@ -3,17 +3,17 @@ module v2.test.claim.application_types_from_declared_return
 
 data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-data atd_undecided_argument_call: String = "module p\n\ntype D {\n  seen: Int\n  reason: Bool\n}\n\nfn mk(x: Int) -> D {\n  D { seen: x, reason: true }\n}\n\nfn r(x: Int) -> Bool {\n  mk(x: x).reason\n}\n\"
+data atd_undecided_argument_call: String = "module p\n\ntype D {\n  seen: Int\n  reason: Bool\n}\n\nfn mk(x: Int) -> D {\n  D { seen: x, reason: true }\n}\n\nfn r(x: Int) -> Bool {\n  mk(x: x).reason\n}\n"
 
-data atd_undeclared_field_call: String = "module p\n\ntype D {\n  seen: Int\n  reason: Bool\n}\n\nfn mk(x: Int) -> D {\n  D { seen: x, reason: true }\n}\n\nfn r(x: Int) -> Bool {\n  mk(x: x).nope\n}\n\"
+data atd_undeclared_field_call: String = "module p\n\ntype D {\n  seen: Int\n  reason: Bool\n}\n\nfn mk(x: Int) -> D {\n  D { seen: x, reason: true }\n}\n\nfn r(x: Int) -> Bool {\n  mk(x: x).nope\n}\n"
 
-data atd_decided_argument_call: String = "module p\n\ntype D {\n  seen: Int\n  reason: Bool\n}\n\nfn mk(x: Int) -> D {\n  D { seen: x, reason: true }\n}\n\nfn r() -> Bool {\n  mk(x: 1).reason\n}\n\"
+data atd_decided_argument_call: String = "module p\n\ntype D {\n  seen: Int\n  reason: Bool\n}\n\nfn mk(x: Int) -> D {\n  D { seen: x, reason: true }\n}\n\nfn r() -> Bool {\n  mk(x: 1).reason\n}\n"
 
-data atd_wrong_typed_argument_call: String = "module p\n\ntype D {\n  seen: Int\n  reason: Bool\n}\n\nfn mk(x: Int) -> D {\n  D { seen: x, reason: true }\n}\n\nfn r() -> Bool {\n  mk(x: \"s\").reason\n}\n\"
+data atd_wrong_typed_argument_call: String = "module p\n\ntype D {\n  seen: Int\n  reason: Bool\n}\n\nfn mk(x: Int) -> D {\n  D { seen: x, reason: true }\n}\n\nfn r() -> Bool {\n  mk(x: \"s\").reason\n}\n"
 
 data atd_generic_call_on_a_written_parameter: String = "module p\n\ntype D {\n  reason: Int\n}\n\nfn pick<T>(x: T) -> T {\n  x\n}\n\nfn r(arg: Int) -> Int {\n  pick(x: arg)\n}\n"
 
-data atd_projection_off_a_call_result_as_an_argument: String = "module p\n\ntype D {\n  seen: Int\n  reason: Bool\n}\n\nfn mk(x: Int) -> D {\n  D { seen: x, reason: true }\n}\n\nfn take(n: Int) -> Bool {\n  n == 1\n}\n\nfn r() -> Bool {\n  take(n: mk(x: 1).seen)\n}\n\"
+data atd_projection_off_a_call_result_as_an_argument: String = "module p\n\ntype D {\n  seen: Int\n  reason: Bool\n}\n\nfn mk(x: Int) -> D {\n  D { seen: x, reason: true }\n}\n\nfn take(n: Int) -> Bool {\n  n == 1\n}\n\nfn r() -> Bool {\n  take(n: mk(x: 1).seen)\n}\n"
 
 data atd_roster_primitive_call: String = "module p\n\nimport std.types { List }\n\nfn r() -> List<Int> {\n  collection_concat_shape([], [])\n}\n"
 
@@ -255,18 +255,10 @@ fn atd_call_of_a_formal_nobody_declares() -> v2.std.node.Node {
     kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
     children: [ param ]
   )
-  let signature = v2.std.arrow_signature.declared_signature(params: [ param ], source: source)
-  let arrow = v2.std.node.node_synthetic(
-    kind: v2.std.node.TypeNode { connective: v2.std.node.Arrow },
-    children: [
-      signature.domain,
-      v2.std.node.Edge {
-        label: v2.std.node.Positional,
-        target: v2.extdeps.languages.dag.dag_type_atom_node(identity: ^dag_binding_type_int),
-        declaration: v2.std.node.NotADeclaration
-      },
-      signature.order
-    ]
+  let arrow = v2.std.arrow_signature.declared_signature_arrow(
+    params: [ param ],
+    codomain: v2.extdeps.languages.dag.dag_type_atom_node(identity: ^Bool),
+    source: source
   )
   v2.std.node.node_synthetic(
     kind: v2.std.node.ComputationNode { behavior: v2.std.node.Transform },
@@ -320,6 +312,21 @@ fn atd_supplied_call_grounds_as(node: v2.std.node.Node, wanted: v2.std.node.Node
             v2.compiler.inferred_tree.GroundingNoValue { node: _ } => false
           }
       }
+  }
+}
+
+fn atd_supplied_call_grounds_as_the_denotation_of(node: v2.std.node.Node, binding: v2.std.node.Symbol) -> Bool {
+  match v2.extdeps.languages.dag.dag_binding_denotation(sym: binding) {
+    std.optional.Absent => false
+    std.optional.Present { value: denoted } =>
+      v2.test.claim.application_types_from_declared_return.atd_supplied_call_grounds_as(node: node, wanted: denoted)
+  }
+}
+
+fn atd_kernel_denotation_exists(sym: v2.std.node.Symbol) -> Bool {
+  match v2.extdeps.languages.dag.dag_binding_denotation(sym: sym) {
+    std.optional.Present { value: _ } => true
+    std.optional.Absent => false
   }
 }
 
@@ -409,9 +416,9 @@ fn atd_row_c_an_undecidable_formal_keeps_its_reason_and_the_call_is_typed_held()
     node: application,
     wanted: ^inhabitance_undecidable_formal_unresolved
   )
-    && v2.test.claim.application_types_from_declared_return.atd_supplied_call_grounds_as(
+    && v2.test.claim.application_types_from_declared_return.atd_supplied_call_grounds_as_the_denotation_of(
       node: application,
-      wanted: v2.extdeps.languages.dag.dag_type_atom_node(identity: ^dag_binding_type_int)
+      binding: ^Bool
     )
 }
 
@@ -460,13 +467,13 @@ test fn atd_callee_without_a_declared_result_leaves_the_call_ungrounded() -> Boo
   v2.test.claim.application_types_from_declared_return.atd_row_f_one_callee_without_a_declared_result_leaves_the_call_ungrounded_held()
 }
 
-fn atd_row_f_two_roster_primitive_call_keeps_its_verdict_and_fatal_reason_held() -> Bool {
+fn atd_row_f_two_roster_primitive_call_refuses_without_declared_signature_authority_held() -> Bool {
   v2.test.claim.application_types_from_declared_return.atd_primitive_infer_reason(src: v2.test.claim.application_types_from_declared_return.atd_roster_primitive_call)
-    == ^accepted
+    == ^infer_reason_primitive_without_declared_signature_authority
 }
 
-test fn atd_roster_primitive_call_keeps_its_verdict_and_fatal_reason() -> Bool {
-  v2.test.claim.application_types_from_declared_return.atd_row_f_two_roster_primitive_call_keeps_its_verdict_and_fatal_reason_held()
+test fn atd_roster_primitive_call_refuses_without_declared_signature_authority() -> Bool {
+  v2.test.claim.application_types_from_declared_return.atd_row_f_two_roster_primitive_call_refuses_without_declared_signature_authority_held()
 }
 
 fn atd_row_g_call_with_every_argument_decided_is_derived_held() -> Bool {
