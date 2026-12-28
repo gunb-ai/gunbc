@@ -17,8 +17,16 @@ fn prepare_member_parser() -> v2.compiler.member_parse.MemberParserPrepared {
   }
 }
 
+fn member_lexed(lex: v2.compiler.tokenize.PreparedLexRules, key: String, content: String) -> v2.std.diagnostic.Outcome<v2.std.compilers.lexing.LexArtifact> {
+  v2.compiler.tokenize.tokenize_artifact_prepared(text: content, file: v2.std.node.symbol_intern_lexeme(lexeme: key), prepared: lex)
+}
+
 fn member_tokens(lex: v2.compiler.tokenize.PreparedLexRules, key: String, content: String) -> v2.std.diagnostic.Outcome<v2.std.compilers.lexing.TokenStream> {
-  v2.compiler.tokenize.tokenize_prepared(text: content, file: v2.std.node.symbol_intern_lexeme(lexeme: key), prepared: lex)
+  match v2.compiler.member_parse.member_lexed(lex: lex, key: key, content: content) {
+    v2.std.diagnostic.Rejected { diagnostics: ds } => v2.std.diagnostic.Rejected { diagnostics: ds }
+    v2.std.diagnostic.Accepted { value: artifact, diagnostics: ds } =>
+      v2.std.diagnostic.Accepted { value: v2.std.compilers.lexing.lex_artifact_semantic_tokens(artifact: artifact), diagnostics: ds }
+  }
 }
 
 fn member_tokens_parsed(grammar: v2.compiler.parse.PreparedGrammar, tokens: v2.std.diagnostic.Outcome<v2.std.compilers.lexing.TokenStream>) -> v2.std.diagnostic.Outcome<v2.compiler.parse.ParseArtifact> {

@@ -2,10 +2,10 @@
 // Source module: v1.compiler.emit_rust
 
 use self::AliasDeclArityVerdict::*;
-use self::AnonymousRecordLiteralExpectation::*;
 use self::BoundFixpointOutcome::*;
 use self::ClosedAliasPeelVerdict::*;
 use self::DyingLitShape::*;
+use self::EmitLibRsAdmission::*;
 use self::FieldStorage::*;
 use self::FmArmAnalysis::*;
 use self::FmLoweringRefusal::*;
@@ -25,7 +25,6 @@ use self::NativeIngressStartupReading::*;
 use self::PhantomMarkerDecision::*;
 use self::PhantomZstMarker::*;
 use self::RecordLiteralPhantom::*;
-use self::RecordLiteralRealization::*;
 use self::RestDeclaredArm::*;
 use self::RestRefusalArm::*;
 use self::RustCallablePosition::*;
@@ -7132,6 +7131,7 @@ pub struct EmitRustContext {
     pub emit_info: Rc<crate::v1_compiler_infer_emit_info::EmitGraphInfo>,
     pub registry: Rc<HashMap<String, Rc<crate::v1_compiler_infer_items::ItemInfo>>>,
     pub data_items: Rc<HashMap<String, Rc<crate::v1_std_core::Node>>>,
+    pub anonymous_record_diags: Rc<Vec<Rc<crate::v1_std_core::ErrorNode>>>,
     pub effectful_recursion_diags: Rc<Vec<Rc<crate::v1_std_core::ErrorNode>>>,
     pub svc_module_map: Rc<HashMap<String, String>>,
     pub test_projections: Rc<Vec<Rc<crate::v1_compiler_emit_core_support::TestProjection>>>,
@@ -7292,6 +7292,35 @@ pub fn build_emit_rust_context(
             dying_base_sites: v1_rt::rc_empty_map::<String, String>(),
         });
         let registry = typed.item_registry.clone();
+        let anonymous_record_diags = Rc::new({
+            let mut __result = Vec::new();
+            for tm in typed.modules.clone().iter().cloned() {
+                __result.extend(
+                    (*Rc::new({
+                        let mut __result = Vec::new();
+                        for item in tm.items.clone().iter().cloned() {
+                            __result.extend(
+                                (*ambiguous_anonymous_record_literal_diagnostics(
+                                    item.clone(),
+                                    emit_info.value_refs.type_summaries.clone(),
+                                    tm.type_env.source_indices.clone(),
+                                    crate::v1_std_core::authored_name_at(
+                                        tm.type_env.source_indices.clone(),
+                                        tm.module.clone(),
+                                    ),
+                                ))
+                                .iter()
+                                .cloned(),
+                            );
+                        }
+                        __result
+                    }))
+                    .iter()
+                    .cloned(),
+                );
+            }
+            __result
+        });
         let effectful_recursion_diags = Rc::new({
             let mut __result = Vec::new();
             for tm in typed.modules.clone().iter().cloned() {
@@ -7347,6 +7376,7 @@ pub fn build_emit_rust_context(
             emit_info: emit_info.clone(),
             registry: registry.clone(),
             data_items: data_items.clone(),
+            anonymous_record_diags: anonymous_record_diags.clone(),
             effectful_recursion_diags: effectful_recursion_diags.clone(),
             svc_module_map: svc_module_map.clone(),
             test_projections: test_projections.clone(),
@@ -7414,6 +7444,15 @@ pub fn emit_rust_selected(
         let module_index = ctx.module_index.clone();
         let unlisted_type_names_by_module = ctx.unlisted_type_names_by_module.clone();
         let shared_types = emit_info.shared_types.clone();
+        let anonymous_record_diags = ctx.anonymous_record_diags.clone();
+        if ((anonymous_record_diags.clone().len() as i64) > 0) {
+            return Rc::new(crate::v1_compiler_emit_core_support::EmitResult {
+                files: Rc::new(vec![]),
+                diagnostics: anonymous_record_diags.clone(),
+                emitted_edges: Rc::new(vec![]),
+                rust_crates: Rc::new(vec![]),
+            });
+        }
         let effectful_recursion_diags = ctx.effectful_recursion_diags.clone();
         if ((effectful_recursion_diags.clone().len() as i64) > 0) {
             return Rc::new(crate::v1_compiler_emit_core_support::EmitResult {
@@ -7861,13 +7900,85 @@ pub fn emit_rust_selected(
             ),
             test_file_paths.clone(),
         );
+        let lib_rs_admission = admit_lib_rs_module_owners(
+            all_mod_paths.clone(),
+            v1_rt::concat(
+                v1_rt::concat(
+                    Rc::new({
+                        let mut __result = Vec::new();
+                        for f in shared_codec_impls_file.iter().cloned() {
+                            __result.push(f.path.clone());
+                        }
+                        __result
+                    }),
+                    Rc::new({
+                        let mut __result = Vec::new();
+                        for f in compiler_tests_file.iter().cloned() {
+                            __result.push(f.path.clone());
+                        }
+                        __result
+                    }),
+                ),
+                Rc::new({
+                    let mut __result = Vec::new();
+                    for f in cli_host_boundary_file.iter().cloned() {
+                        __result.push(f.path.clone());
+                    }
+                    __result
+                }),
+            ),
+            has_pipeline.clone(),
+            match output_form.clone() {
+                crate::v1_compiler_artifact::RustEmitOutputForm::StandaloneAssembly => true,
+                crate::v1_compiler_artifact::RustEmitOutputForm::WorkspaceFinalFiles => false,
+            },
+            partition_rows,
+        );
+        let lib_rs_refusals = match (*lib_rs_admission.clone()).clone() {
+            crate::v1_compiler_emit_rust::EmitLibRsAdmission::EmitLibRsAdmissionAdmitted {
+                shell_names: _,
+                ..
+            } => Rc::new(vec![]),
+            crate::v1_compiler_emit_rust::EmitLibRsAdmission::EmitLibRsAdmissionRefused {
+                module_basename,
+                packages,
+                ..
+            } => Rc::new(vec![crate::v1_std_core::make_error_node(
+                Rc::new(CompilerDiagnostic::Stage0PartitionOwnerEmissionRefused {
+                    module_basename: module_basename.clone(),
+                    packages: packages.clone(),
+                    span: crate::v1_std_core::no_span(),
+                }),
+                module_basename.clone(),
+            )]),
+        };
+        if ((lib_rs_refusals.clone().len() as i64) > 0) {
+            return Rc::new(crate::v1_compiler_emit_core_support::EmitResult {
+                files: Rc::new(vec![]),
+                diagnostics: v1_rt::concat(module_refusals.clone(), lib_rs_refusals.clone()),
+                emitted_edges: Rc::new(vec![]),
+                rust_crates: Rc::new(vec![]),
+            });
+        }
+        let lib_rs_shell_names = match (*lib_rs_admission.clone()).clone() {
+            crate::v1_compiler_emit_rust::EmitLibRsAdmission::EmitLibRsAdmissionAdmitted {
+                shell_names: names,
+                ..
+            } => names.clone(),
+            crate::v1_compiler_emit_rust::EmitLibRsAdmission::EmitLibRsAdmissionRefused {
+                ..
+            } => Rc::new(vec![]),
+        };
         let head_files = match output_form.clone() {
-            crate::v1_compiler_artifact::RustEmitOutputForm::StandaloneAssembly => Rc::new(vec![
-                emit_lib_rs_from_paths(all_mod_paths.clone(), has_pipeline.clone(), partition_rows),
-                main_file.clone(),
-            ]),
+            crate::v1_compiler_artifact::RustEmitOutputForm::StandaloneAssembly => {
+                emit_standalone_rust_lane(
+                    lib_rs_shell_names,
+                    has_pipeline.clone(),
+                    main_file.clone(),
+                )
+            }
             crate::v1_compiler_artifact::RustEmitOutputForm::WorkspaceFinalFiles => {
-                Rc::new(vec![main_file.clone()])
+                emit_workspace_final_lane(main_file.clone())
             }
         };
         let manifest_files = match output_form.clone() {
@@ -8650,113 +8761,12 @@ pub fn order_partial_lib_rs_mod_names(mod_names: Rc<Vec<String>>) -> Rc<Vec<Stri
     )
 }
 
-pub fn lib_rs_module_is_partition_owned(
-    partition_rows: Rc<Vec<Rc<GeneratedPartitionCrateRow>>>,
-    mod_name: String,
-) -> bool {
-    {
-        let mut __found = false;
-        for row in partition_rows.iter().cloned() {
-            if (crate::gunbc_stage0_stage0_partition_package_graph::stage0_partition_row_is_module_bearing_package(row.clone()) && { let mut __found = false; for m in row.modules.clone().iter().cloned() { if (m.clone() == mod_name.clone()) { __found = true; break; } } __found }) { __found = true; break; }
-        }
-        __found
-    }
-}
-
 pub fn stage0_package_name_to_crate_ident(package_name: String) -> String {
     v1_rt::replace(package_name.clone(), "-".to_string(), "_".to_string())
 }
 
 pub fn stage0_host_shell_partition_reexport_block(item_attr: String) -> String {
     Rc::new({ let mut __result = Vec::new(); for pkg in crate::gunbc_stage0_stage0_executable_assembly_generated::generated_host_shell_partition_dependencies().iter().cloned() { __result.push(v1_rt::concat(v1_rt::concat(v1_rt::concat(item_attr.clone(), "pub use ".to_string()), stage0_package_name_to_crate_ident(pkg.clone())), "::*;".to_string())); } __result }).join(&"\n".to_string())
-}
-
-pub fn emit_lib_rs_from_paths(
-    all_module_paths: Rc<Vec<String>>,
-    has_compiler_tests: bool,
-    partition_rows: Rc<Vec<Rc<GeneratedPartitionCrateRow>>>,
-) -> Rc<TextFile> {
-    {
-        let file_derived_names = Rc::new(
-            all_module_paths
-                .iter()
-                .cloned()
-                .map(lib_rs_mod_name_from_path)
-                .collect::<Vec<_>>(),
-        );
-        let shell_names = if has_compiler_tests.clone() {
-            Rc::new({
-                let mut __result = Vec::new();
-                for n in file_derived_names.iter().cloned() {
-                    if !lib_rs_module_is_partition_owned(partition_rows.clone(), n.clone()) {
-                        __result.push(n);
-                    }
-                }
-                __result
-            })
-        } else {
-            file_derived_names.clone()
-        };
-        let mod_names = if has_compiler_tests.clone() {
-            order_lib_rs_mod_names(shell_names.clone())
-        } else {
-            order_partial_lib_rs_mod_names(shell_names.clone())
-        };
-        let root_is_mixed_authorship = has_compiler_tests.clone();
-        let generated_item_attr = if root_is_mixed_authorship.clone() {
-            generated_rust_item_allow_attr()
-        } else {
-            "".to_string()
-        };
-        let root_allow_block = if root_is_mixed_authorship.clone() {
-            "".to_string()
-        } else {
-            v1_rt::concat(generated_rust_crate_allow_block(), "\n".to_string())
-        };
-        let mod_decls = Rc::new({
-            let mut __result = Vec::new();
-            for n in mod_names.iter().cloned() {
-                __result.push(v1_rt::concat(
-                    generated_item_attr.clone(),
-                    emit_lib_rs_mod_decl(n.clone()),
-                ));
-            }
-            __result
-        });
-        let hand_maintained_mods = if has_compiler_tests.clone() {
-            crate::gunbc_stage0_stage0_crate_layout_generated::generated_pub_mod_block()
-        } else {
-            "".to_string()
-        };
-        let test_mod = if has_compiler_tests.clone() {
-            v1_rt::concat(
-                v1_rt::concat(
-                    "\n\n#[cfg(test)]\n".to_string(),
-                    generated_item_attr.clone(),
-                ),
-                "mod compiler_tests;".to_string(),
-            )
-        } else {
-            "".to_string()
-        };
-        let partition_reexports = if has_compiler_tests.clone() {
-            v1_rt::concat(
-                stage0_host_shell_partition_reexport_block(generated_item_attr.clone()),
-                "\n\n".to_string(),
-            )
-        } else {
-            "".to_string()
-        };
-        let shared_types = emit_non_empty_wrappers();
-        let content = v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("// Generated by v1 compiler -- do not edit.\n\n".to_string(), root_allow_block.clone()), "#![deny(unreachable_patterns)]\n".to_string()), "#![recursion_limit = \"256\"]\n\n".to_string()), generated_item_attr.clone()), "use im::{OrdSet as BTreeSet, Vector as Vec};\n\n".to_string()), partition_reexports.clone()), mod_decls.clone().join(&"\n".to_string())), hand_maintained_mods.clone()), "\n\n".to_string()), shared_types.clone()), test_mod.clone());
-        Rc::new(crate::v1_std_core::TextFile {
-            path: v1_rt::concat(
-                v1_rt::concat(rust_source_root(), "lib".to_string()),
-                rust_source_ext(),
-            ),
-            content: v1_rt::concat(content.clone(), "\n".to_string()),
-        })
-    }
 }
 
 pub fn build_module_export_sets(
@@ -8802,6 +8812,65 @@ pub fn emit_inferred_type_leaf_name(
             }
         }
         _ => "".to_string(),
+    }
+}
+
+pub fn anonymous_record_lit_surface_name(
+    n: Rc<Node>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+    type_summaries: Rc<TypeSummaryIndex>,
+) -> String {
+    {
+        let lit_field_names = Rc::new({
+            let mut __result = Vec::new();
+            for f in n.children.clone().iter().cloned() {
+                __result.push(crate::v1_std_core::field_init_node_name_at(
+                    f.clone(),
+                    source_indices.clone(),
+                ));
+            }
+            __result
+        });
+        let field_type_hints = n.children.clone().iter().cloned().fold(
+            v1_rt::rc_empty_map::<String, String>(),
+            |acc: Rc<HashMap<String, String>>, f: Rc<crate::v1_std_core::Node>| {
+                let fname =
+                    crate::v1_std_core::field_init_node_name_at(f.clone(), source_indices.clone());
+                let fval = crate::v1_std_core::field_init_node_value(f.clone());
+                match fval.inferred.clone().as_deref().cloned() {
+                    Some(crate::v1_std_core::InferredNode::Resolved {
+                        node: type_node, ..
+                    }) => v1_rt::rc_map_insert(
+                        acc.clone(),
+                        fname.clone(),
+                        crate::v1_std_core::authored_name_at(
+                            source_indices.clone(),
+                            type_node.clone(),
+                        ),
+                    ),
+                    _ => acc.clone(),
+                }
+            },
+        );
+        match find_struct_name_by_fields(lit_field_names, field_type_hints, type_summaries.clone())
+        {
+            Some(sn) => sn.clone(),
+            std::option::Option::None => {
+                let rt = crate::v1_compiler_infer_types::resolved_type(n.clone());
+                let rt_name =
+                    crate::v1_std_core::authored_name_at(source_indices.clone(), rt.clone());
+                if ((rt.ident_span.clone() != std::option::Option::None)
+                    && (crate::v1_compiler_infer_emit_info::type_summary_decided(
+                        type_summaries.clone(),
+                        rt_name.clone(),
+                    ) != std::option::Option::None))
+                {
+                    rt_name.clone()
+                } else {
+                    "".to_string()
+                }
+            }
+        }
     }
 }
 
@@ -8861,6 +8930,30 @@ pub fn record_lit_variant_payload_struct_surfaces(
     }
 }
 
+pub fn record_lit_field_type_hints(
+    n: Rc<Node>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> Rc<HashMap<String, String>> {
+    n.children.clone().iter().cloned().fold(
+        v1_rt::rc_empty_map::<String, String>(),
+        |acc: Rc<HashMap<String, String>>, f: Rc<crate::v1_std_core::Node>| {
+            let fname =
+                crate::v1_std_core::field_init_node_name_at(f.clone(), source_indices.clone());
+            let fval = crate::v1_std_core::field_init_node_value(f.clone());
+            match fval.inferred.clone().as_deref().cloned() {
+                Some(crate::v1_std_core::InferredNode::Resolved {
+                    node: type_node, ..
+                }) => v1_rt::rc_map_insert(
+                    acc.clone(),
+                    fname.clone(),
+                    crate::v1_std_core::authored_name_at(source_indices.clone(), type_node.clone()),
+                ),
+                _ => acc.clone(),
+            }
+        },
+    )
+}
+
 pub fn record_lit_resolved_ctor_import_names(
     type_name: String,
     n: Rc<Node>,
@@ -8878,29 +8971,38 @@ pub fn record_lit_resolved_ctor_import_names(
             }
             std::option::Option::None => Rc::new(vec![]),
         };
-        let inferred = emit_inferred_type_leaf_name(n, source_indices);
-        let inferred_is_struct = match crate::v1_compiler_infer_emit_info::type_summary_decided(
-            type_summaries,
-            inferred.clone(),
-        ) {
-            Some(summary) => match (*summary.repr.clone()).clone() {
-                crate::v1_compiler_infer_emit_info::TypeRepr::StructRepr => true,
-                _ => false,
-            },
-            std::option::Option::None => false,
-        };
-        let from_inferred = if ((((type_name.clone() != "".to_string())
-            && (inferred.clone() != "".to_string()))
-            && (inferred.clone() != type_name.clone()))
-            && inferred_is_struct.clone())
-        {
-            Rc::new(vec![inferred.clone()])
+        let from_fields = if (type_name.clone() != "".to_string()) {
+            {
+                let lit_field_names = Rc::new({
+                    let mut __result = Vec::new();
+                    for f in n.children.clone().iter().cloned() {
+                        __result.push(crate::v1_std_core::field_init_node_name_at(
+                            f.clone(),
+                            source_indices.clone(),
+                        ));
+                    }
+                    __result
+                });
+                let field_type_hints =
+                    record_lit_field_type_hints(n.clone(), source_indices.clone());
+                match find_struct_name_by_fields(lit_field_names, field_type_hints, type_summaries)
+                {
+                    Some(sn) => {
+                        if ((sn.clone() != "".to_string()) && (sn.clone() != type_name.clone())) {
+                            Rc::new(vec![sn.clone()])
+                        } else {
+                            Rc::new(vec![])
+                        }
+                    }
+                    std::option::Option::None => Rc::new(vec![]),
+                }
+            }
         } else {
             Rc::new(vec![])
         };
         crate::v1_compiler_emit_core_support::unique_strings(v1_rt::concat(
             from_template.clone(),
-            from_inferred.clone(),
+            from_fields.clone(),
         ))
     }
 }
@@ -8931,7 +9033,18 @@ pub fn record_lit_ref_names(
                     if (inferred.clone() != "".to_string()) {
                         Rc::new(vec![inferred.clone()])
                     } else {
-                        Rc::new(vec![])
+                        {
+                            let anon = anonymous_record_lit_surface_name(
+                                n.clone(),
+                                source_indices.clone(),
+                                type_summaries.clone(),
+                            );
+                            if (anon.clone() != "".to_string()) {
+                                Rc::new(vec![anon.clone()])
+                            } else {
+                                Rc::new(vec![])
+                            }
+                        }
                     }
                 }
             };
@@ -30746,14 +30859,30 @@ pub fn emit_rust_expr_record_lit(
                 Some(n) => n.clone(),
                 std::option::Option::None => "".to_string(),
             };
-            let peeled_type_name = record_lit_peeled_type_name(
-                variant_name.clone(),
-                tn.clone(),
-                parent_enum.clone(),
-                expanded_rt.clone(),
-                emit_info.clone(),
-                si.clone(),
-            );
+            let concrete_peel_would_erase_optional_ctor = (is_optional_variant_name(variant_name.clone()) && match (*crate::v1_compiler_infer_emit_info::variant_belongs_to_enum(emit_info.value_refs.type_summaries.clone(), variant_name.clone(), crate::v1_std_core::authored_name_at(si.clone(), expanded_rt.clone()))).clone() {
+    crate::v1_compiler_infer_emit_info::TypeSummaryQuestion::QuestionDecided { value: v, .. } => (v.clone() == false),
+    crate::v1_compiler_infer_emit_info::TypeSummaryQuestion::QuestionNotDeclared => true,
+    crate::v1_compiler_infer_emit_info::TypeSummaryQuestion::QuestionNameAmbiguous { leaf: _, .. } => false,
+});
+            let peeled_type_name = if ((((parent_enum.clone() == std::option::Option::None)
+                && (expanded_rt.connective.clone() == Connective::Conj))
+                && (expanded_rt.ident_span.clone() != std::option::Option::None))
+                && !concrete_peel_would_erase_optional_ctor.clone())
+            {
+                {
+                    let concrete =
+                        crate::v1_std_core::authored_name_at(si.clone(), expanded_rt.clone());
+                    if ((concrete.clone() != "".to_string())
+                        && (concrete.clone() != variant_name.clone()))
+                    {
+                        Some(concrete.clone())
+                    } else {
+                        tn.clone()
+                    }
+                }
+            } else {
+                tn.clone()
+            };
             match v1_rt::map_get(
                 &emit_info.dying_base_sites.clone(),
                 crate::v1_compiler_emit_core_support::to_string(expr.span.start.clone()),
@@ -30835,41 +30964,6 @@ pub fn emit_rust_expr_record_lit(
             "emit_rust_expr_record_lit expected ExprRecordLit".to_string(),
             RenderTarget::Rust,
         ),
-    }
-}
-
-pub fn record_lit_peeled_type_name(
-    variant_name: String,
-    type_name: Option<String>,
-    parent_enum: Option<String>,
-    expanded: Rc<Node>,
-    emit_info: Rc<EmitGraphInfo>,
-    si: Rc<HashMap<String, Rc<NewlineIndex>>>,
-) -> Option<String> {
-    {
-        let concrete_peel_would_erase_optional_ctor = (is_optional_variant_name(variant_name.clone()) && match (*crate::v1_compiler_infer_emit_info::variant_belongs_to_enum(emit_info.value_refs.type_summaries.clone(), variant_name.clone(), crate::v1_std_core::authored_name_at(si.clone(), expanded.clone()))).clone() {
-    crate::v1_compiler_infer_emit_info::TypeSummaryQuestion::QuestionDecided { value: v, .. } => (v.clone() == false),
-    crate::v1_compiler_infer_emit_info::TypeSummaryQuestion::QuestionNotDeclared => true,
-    crate::v1_compiler_infer_emit_info::TypeSummaryQuestion::QuestionNameAmbiguous { leaf: _, .. } => false,
-});
-        if ((((parent_enum.clone() == std::option::Option::None)
-            && (expanded.connective.clone() == Connective::Conj))
-            && (expanded.ident_span.clone() != std::option::Option::None))
-            && !concrete_peel_would_erase_optional_ctor.clone())
-        {
-            {
-                let concrete = crate::v1_std_core::authored_name_at(si.clone(), expanded.clone());
-                if ((concrete.clone() != "".to_string())
-                    && (concrete.clone() != variant_name.clone()))
-                {
-                    Some(concrete.clone())
-                } else {
-                    type_name
-                }
-            }
-        } else {
-            type_name
-        }
     }
 }
 
@@ -39285,6 +39379,49 @@ pub fn record_field_expected_type(
     }
 }
 
+pub fn struct_candidates_by_field_names(
+    field_names: Rc<Vec<String>>,
+    type_summaries: Rc<TypeSummaryIndex>,
+) -> Rc<Vec<Rc<TypeSummary>>> {
+    {
+        let n_fields = (field_names.clone().len() as i64);
+        if (n_fields.clone() == 0) {
+            return Rc::new(vec![]);
+        }
+        Rc::new({
+            let mut __result = Vec::new();
+            for summary in crate::v1_compiler_infer_emit_info::type_summary_values(type_summaries)
+                .iter()
+                .cloned()
+            {
+                if match (*summary.repr.clone()).clone() {
+                    crate::v1_compiler_infer_emit_info::TypeRepr::StructRepr => {
+                        ({
+                            let mut __all = true;
+                            for fn_name in field_names.iter().cloned() {
+                                if !(v1_rt::map_contains_key(
+                                    &summary.field_type_map.clone(),
+                                    fn_name.clone(),
+                                )) {
+                                    __all = false;
+                                    break;
+                                }
+                            }
+                            __all
+                        } && ((Rc::new(v1_rt::map_keys(&summary.field_type_map.clone())).len()
+                            as i64)
+                            == n_fields.clone()))
+                    }
+                    _ => false,
+                } {
+                    __result.push(summary);
+                }
+            }
+            __result
+        })
+    }
+}
+
 pub fn effectful_self_recursion_diagnostics(
     tm: Rc<TypedModule>,
     registry: Rc<HashMap<String, Rc<ItemInfo>>>,
@@ -39359,280 +39496,134 @@ pub fn effectful_self_recursion_diagnostics(
     }
 }
 
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-#[serde(tag = "_variant")]
-pub enum AnonymousRecordLiteralExpectation {
-    LiteralMintedItsOwnProduct,
-    ExpectedAnonymousProduct { roster: Rc<Vec<String>> },
-    ExpectedNominalType { name: String },
-}
-
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-#[serde(tag = "_variant")]
-pub enum RecordLiteralRealization {
-    RecordLiteralStruct { name: String },
-    RecordLiteralTuple { roster: Rc<Vec<String>> },
-    RecordLiteralUnrealizable,
-}
-
-pub fn record_literal_realization(
-    type_name: Option<String>,
-    resolved_type: Rc<Node>,
-    shared_types: Rc<SharedTypes>,
-    emit_info: Rc<EmitGraphInfo>,
-    si: Rc<HashMap<String, Rc<NewlineIndex>>>,
-) -> Rc<RecordLiteralRealization> {
+pub fn anonymous_record_struct_candidates(
+    field_names: Rc<Vec<String>>,
+    field_type_hints: Rc<HashMap<String, String>>,
+    type_summaries: Rc<TypeSummaryIndex>,
+) -> Rc<Vec<Rc<TypeSummary>>> {
     {
-        let qualified_name = match explicit_record_struct_name(
-            type_name,
-            resolved_type.clone(),
-            shared_types,
-            si.clone(),
-        ) {
-            Some(sn) => Some(sn.clone()),
-            std::option::Option::None => {
-                let rt_name =
-                    crate::v1_std_core::authored_name_at(si.clone(), resolved_type.clone());
-                if ((resolved_type.ident_span.clone() != std::option::Option::None)
-                    && (crate::v1_compiler_infer_emit_info::type_summary_decided(
-                        emit_info.value_refs.type_summaries.clone(),
-                        rt_name.clone(),
-                    ) != std::option::Option::None))
-                {
-                    Some(rt_name.clone())
-                } else {
-                    std::option::Option::None
-                }
-            }
-        };
-        match qualified_name.clone() {
-            Some(qn) => Rc::new(RecordLiteralRealization::RecordLiteralStruct { name: qn.clone() }),
-            std::option::Option::None => {
-                if (crate::v1_compiler_infer_types::is_product_type(resolved_type.clone())
-                    && (resolved_type.ident_span.clone() == std::option::Option::None))
-                {
-                    Rc::new(RecordLiteralRealization::RecordLiteralTuple {
-                        roster: Rc::new({
-                            let mut __result = Vec::new();
-                            for c in resolved_type.children.clone().iter().cloned() {
-                                __result.push(crate::v1_std_core::authored_name_at(
-                                    si.clone(),
-                                    c.clone(),
-                                ));
+        let candidates = struct_candidates_by_field_names(field_names, type_summaries);
+        if ((candidates.clone().len() as i64) <= 1) {
+            candidates.clone()
+        } else {
+            {
+                let typed_candidates = Rc::new({
+                    let mut __result = Vec::new();
+                    for cand in candidates.iter().cloned() {
+                        if {
+                            let mut __all = true;
+                            for fname in Rc::new(v1_rt::sorted_map_keys(&field_type_hints))
+                                .iter()
+                                .cloned()
+                            {
+                                if !(match v1_rt::map_get(&field_type_hints, fname.clone()) {
+                                    Some(hint_type) => match v1_rt::map_get(
+                                        &cand.field_type_map.clone(),
+                                        fname.clone(),
+                                    ) {
+                                        Some(cand_type) => (cand_type.clone() == hint_type.clone()),
+                                        std::option::Option::None => true,
+                                    },
+                                    std::option::Option::None => true,
+                                }) {
+                                    __all = false;
+                                    break;
+                                }
                             }
-                            __result
-                        }),
-                    })
+                            __all
+                        } {
+                            __result.push(cand);
+                        }
+                    }
+                    __result
+                });
+                if ((typed_candidates.clone().len() as i64) == 1) {
+                    typed_candidates.clone()
                 } else {
-                    Rc::new(RecordLiteralRealization::RecordLiteralUnrealizable)
+                    candidates.clone()
                 }
             }
         }
     }
 }
 
-pub fn emit_anonymous_product_literal(
-    fields: Rc<Vec<Rc<Node>>>,
-    roster: Rc<Vec<String>>,
-    registry: Rc<HashMap<String, Rc<ItemInfo>>>,
-    scope: Rc<InferScope>,
-    depth: i64,
-    shared_types: Rc<SharedTypes>,
-    emit_info: Rc<EmitGraphInfo>,
-) -> String {
-    {
-        let si = scope.type_env.source_indices.clone();
-        let vals = Rc::new({
-            let mut __result = Vec::new();
-            for name in roster.iter().cloned() {
-                __result.push(
-                    match crate::v1_std_core::find_field_init_named(
-                        fields.clone(),
-                        name.clone(),
-                        si.clone(),
-                    ) {
-                        Some(f) => emit_typed_expr(
-                            crate::v1_std_core::field_init_node_value(f.clone()),
-                            registry.clone(),
-                            scope.clone(),
-                            depth.clone(),
-                            shared_types.clone(),
-                            emit_info.clone(),
-                            1024,
-                        ),
-                        std::option::Option::None => v1_rt::concat(
-                            v1_rt::concat(
-                                "compile_error!(\"anonymous record literal supplies no field '"
-                                    .to_string(),
-                                name.clone(),
-                            ),
-                            "' of its type\")".to_string(),
-                        ),
-                    },
-                );
-            }
-            __result
-        });
-        if ((vals.clone().len() as i64) == 1) {
-            match vals.clone().first().cloned() {
-                Some(v) => v.clone(),
-                std::option::Option::None => "()".to_string(),
-            }
-        } else {
-            v1_rt::concat(
-                v1_rt::concat("(".to_string(), vals.clone().join(&", ".to_string())),
-                ")".to_string(),
-            )
-        }
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-pub struct AnonymousRecordLiteralCensusRow {
-    pub module_name: String,
-    pub span: Rc<crate::std_types::SourceSpan>,
-    pub at: Option<crate::v1_std_core::LineCol>,
-    pub field_names: Rc<Vec<String>>,
-    pub expectation: Rc<AnonymousRecordLiteralExpectation>,
-    pub realization: Rc<RecordLiteralRealization>,
-}
-
-pub fn anonymous_record_literal_minted_its_type(lit: Rc<Node>, resolved: Rc<Node>) -> bool {
-    ((((resolved.connective.clone() == Connective::Conj)
-        && (resolved.ident_span.clone() == std::option::Option::None))
-        && (Rc::new({
-            let mut __result = Vec::new();
-            for c in resolved.children.clone().iter().cloned() {
-                __result.push(c.span.start.clone());
-            }
-            __result
-        }) == Rc::new({
-            let mut __result = Vec::new();
-            for c in lit.children.clone().iter().cloned() {
-                __result.push(c.span.start.clone());
-            }
-            __result
-        })))
-        && (Rc::new({
-            let mut __result = Vec::new();
-            for c in resolved.children.clone().iter().cloned() {
-                __result.push(c.span.end.clone());
-            }
-            __result
-        }) == Rc::new({
-            let mut __result = Vec::new();
-            for c in lit.children.clone().iter().cloned() {
-                __result.push(c.span.end.clone());
-            }
-            __result
-        })))
-}
-
-pub fn anonymous_record_literal_expectation_of(
-    lit: Rc<Node>,
-    resolved: Rc<Node>,
-    si: Rc<HashMap<String, Rc<NewlineIndex>>>,
-) -> Rc<AnonymousRecordLiteralExpectation> {
-    if anonymous_record_literal_minted_its_type(lit, resolved.clone()) {
-        Rc::new(AnonymousRecordLiteralExpectation::LiteralMintedItsOwnProduct)
-    } else {
-        if ((resolved.connective.clone() == Connective::Conj)
-            && (resolved.ident_span.clone() == std::option::Option::None))
-        {
-            Rc::new(
-                AnonymousRecordLiteralExpectation::ExpectedAnonymousProduct {
-                    roster: Rc::new({
-                        let mut __result = Vec::new();
-                        for c in resolved.children.clone().iter().cloned() {
-                            __result
-                                .push(crate::v1_std_core::authored_name_at(si.clone(), c.clone()));
-                        }
-                        __result
-                    }),
-                },
-            )
-        } else {
-            Rc::new(AnonymousRecordLiteralExpectation::ExpectedNominalType {
-                name: crate::v1_std_core::authored_name_at(si.clone(), resolved.clone()),
-            })
-        }
-    }
-}
-
-pub fn anonymous_record_literal_census_rows(
+pub fn ambiguous_anonymous_record_literal_diagnostics(
     n: Rc<Node>,
-    tm: Rc<TypedModule>,
+    type_summaries: Rc<TypeSummaryIndex>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
     module_name: String,
-    shared_types: Rc<SharedTypes>,
-    emit_info: Rc<EmitGraphInfo>,
-) -> Rc<Vec<Rc<AnonymousRecordLiteralCensusRow>>> {
+) -> Rc<Vec<Rc<ErrorNode>>> {
     stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
-        let si = tm.type_env.source_indices.clone();
         let current = match (*n.expr_data.clone()).clone() {
-            crate::v1_std_core::ExprData::ExprRecordLit {
-                parent_enum: pe, ..
-            } => match crate::v1_std_core::record_lit_type_name_at(n.clone(), si.clone()) {
-                Some(_) => Rc::new(vec![]),
-                std::option::Option::None => {
-                    if ((pe.clone() != std::option::Option::None)
-                        || ((n.children.clone().len() as i64) == 0))
-                    {
-                        Rc::new(vec![])
-                    } else {
+            crate::v1_std_core::ExprData::ExprRecordLit { parent_enum: _, .. } => {
+                match crate::v1_std_core::record_lit_type_name_at(n.clone(), source_indices.clone())
+                {
+                    Some(_) => Rc::new(vec![]),
+                    std::option::Option::None => {
+                        let resolved = crate::v1_compiler_infer_types::resolved_type(n.clone());
+                        if ((((n.children.clone().len() as i64) > 1)
+                            && crate::v1_compiler_infer_types::is_product_type(resolved.clone()))
+                            && (resolved.ident_span.clone() == std::option::Option::None))
                         {
-                            let resolved = crate::v1_compiler_infer_types::resolved_type(n.clone());
-                            let expanded = crate::v1_compiler_infer::expand_type_for_field_access(
-                                resolved.clone(),
-                                tm.type_env.clone(),
-                                module_name.clone(),
-                            )
-                            .resolved
-                            .clone();
-                            let peeled = record_lit_peeled_type_name(
-                                "".to_string(),
-                                std::option::Option::None,
-                                pe.clone(),
-                                expanded.clone(),
-                                emit_info.clone(),
-                                si.clone(),
-                            );
-                            Rc::new(vec![Rc::new(AnonymousRecordLiteralCensusRow {
-                                module_name: module_name.clone(),
-                                span: n.span.clone(),
-                                at: match v1_rt::map_get(&si, n.span.file.clone()) {
-                                    Some(index) => Some(crate::v1_std_core::byte_to_line_col(
-                                        index.clone(),
-                                        n.span.start.clone(),
-                                    )),
-                                    std::option::Option::None => std::option::Option::None,
-                                },
-                                field_names: Rc::new({
+                            {
+                                let field_names = Rc::new({
                                     let mut __result = Vec::new();
                                     for f in n.children.clone().iter().cloned() {
                                         __result.push(crate::v1_std_core::field_init_node_name_at(
                                             f.clone(),
-                                            si.clone(),
+                                            source_indices.clone(),
                                         ));
                                     }
                                     __result
-                                }),
-                                expectation: anonymous_record_literal_expectation_of(
-                                    n.clone(),
-                                    resolved.clone(),
-                                    si.clone(),
-                                ),
-                                realization: record_literal_realization(
-                                    peeled,
-                                    expanded.clone(),
-                                    shared_types.clone(),
-                                    emit_info.clone(),
-                                    si.clone(),
-                                ),
-                            })])
+                                });
+                                let field_type_hints =
+                                    record_lit_field_type_hints(n.clone(), source_indices.clone());
+                                let candidates = anonymous_record_struct_candidates(
+                                    field_names,
+                                    field_type_hints,
+                                    type_summaries.clone(),
+                                );
+                                if ((candidates.clone().len() as i64) > 1) {
+                                    {
+                                        let candidate_names = Rc::new({
+                                            let mut __keyed: Vec<_> = Rc::new({
+                                                let mut __result = Vec::new();
+                                                for c in candidates.iter().cloned() {
+                                                    __result.push(c.name.clone());
+                                                }
+                                                __result
+                                            })
+                                            .iter()
+                                            .cloned()
+                                            .map(|__e: String| {
+                                                let __k =
+                                                    (|name: String| name.clone())(__e.clone());
+                                                (__k, __e)
+                                            })
+                                            .collect();
+                                            __keyed.sort_by(|__x, __y| {
+                                                v1_rt::canonical_key_cmp(&__x.0, &__y.0)
+                                            });
+                                            __keyed
+                                                .into_iter()
+                                                .map(|(_, __e)| __e)
+                                                .collect::<Vec<_>>()
+                                        });
+                                        Rc::new(vec![crate::v1_std_core::make_error_node(Rc::new(CompilerDiagnostic::AmbiguousAnonymousRecordLiteral {
+    candidates: candidate_names.clone(),
+    span: n.span.clone(),
+}), module_name.clone())])
+                                    }
+                                } else {
+                                    Rc::new(vec![])
+                                }
+                            }
+                        } else {
+                            Rc::new(vec![])
                         }
                     }
                 }
-            },
+            }
             _ => Rc::new(vec![]),
         };
         let direct = v1_rt::concat(
@@ -39640,12 +39631,11 @@ pub fn anonymous_record_literal_census_rows(
                 let mut __result = Vec::new();
                 for c in n.children.clone().iter().cloned() {
                     __result.extend(
-                        (*anonymous_record_literal_census_rows(
+                        (*ambiguous_anonymous_record_literal_diagnostics(
                             c.clone(),
-                            tm.clone(),
+                            type_summaries.clone(),
+                            source_indices.clone(),
                             module_name.clone(),
-                            shared_types.clone(),
-                            emit_info.clone(),
                         ))
                         .iter()
                         .cloned(),
@@ -39657,12 +39647,11 @@ pub fn anonymous_record_literal_census_rows(
                 let mut __result = Vec::new();
                 for c in n.params.clone().iter().cloned() {
                     __result.extend(
-                        (*anonymous_record_literal_census_rows(
+                        (*ambiguous_anonymous_record_literal_diagnostics(
                             c.clone(),
-                            tm.clone(),
+                            type_summaries.clone(),
+                            source_indices.clone(),
                             module_name.clone(),
-                            shared_types.clone(),
-                            emit_info.clone(),
                         ))
                         .iter()
                         .cloned(),
@@ -39676,12 +39665,11 @@ pub fn anonymous_record_literal_census_rows(
                 let mut __result = Vec::new();
                 for c in n.uses.clone().iter().cloned() {
                     __result.extend(
-                        (*anonymous_record_literal_census_rows(
+                        (*ambiguous_anonymous_record_literal_diagnostics(
                             c.clone(),
-                            tm.clone(),
+                            type_summaries.clone(),
+                            source_indices.clone(),
                             module_name.clone(),
-                            shared_types.clone(),
-                            emit_info.clone(),
                         ))
                         .iter()
                         .cloned(),
@@ -39693,12 +39681,11 @@ pub fn anonymous_record_literal_census_rows(
                 let mut __result = Vec::new();
                 for c in n.properties.clone().iter().cloned() {
                     __result.extend(
-                        (*anonymous_record_literal_census_rows(
+                        (*ambiguous_anonymous_record_literal_diagnostics(
                             c.clone(),
-                            tm.clone(),
+                            type_summaries.clone(),
+                            source_indices.clone(),
                             module_name.clone(),
-                            shared_types.clone(),
-                            emit_info.clone(),
                         ))
                         .iter()
                         .cloned(),
@@ -39709,33 +39696,30 @@ pub fn anonymous_record_literal_census_rows(
         );
         let optional_nodes = v1_rt::concat(
             match n.body.clone() {
-                Some(b) => anonymous_record_literal_census_rows(
+                Some(b) => ambiguous_anonymous_record_literal_diagnostics(
                     b.clone(),
-                    tm.clone(),
+                    type_summaries.clone(),
+                    source_indices.clone(),
                     module_name.clone(),
-                    shared_types.clone(),
-                    emit_info.clone(),
                 ),
                 std::option::Option::None => Rc::new(vec![]),
             },
             v1_rt::concat(
                 match n.transport.clone() {
-                    Some(t) => anonymous_record_literal_census_rows(
+                    Some(t) => ambiguous_anonymous_record_literal_diagnostics(
                         t.clone(),
-                        tm.clone(),
+                        type_summaries.clone(),
+                        source_indices.clone(),
                         module_name.clone(),
-                        shared_types.clone(),
-                        emit_info.clone(),
                     ),
                     std::option::Option::None => Rc::new(vec![]),
                 },
                 match n.type_annotation.clone() {
-                    Some(t) => anonymous_record_literal_census_rows(
+                    Some(t) => ambiguous_anonymous_record_literal_diagnostics(
                         t.clone(),
-                        tm.clone(),
+                        type_summaries.clone(),
+                        source_indices.clone(),
                         module_name.clone(),
-                        shared_types.clone(),
-                        emit_info.clone(),
                     ),
                     std::option::Option::None => Rc::new(vec![]),
                 },
@@ -39751,266 +39735,39 @@ pub fn anonymous_record_literal_census_rows(
     })
 }
 
-pub fn anonymous_record_literal_census(
-    typed: Rc<ResolvedGraph>,
-) -> Rc<Vec<Rc<AnonymousRecordLiteralCensusRow>>> {
+pub fn find_struct_name_by_fields(
+    field_names: Rc<Vec<String>>,
+    field_type_hints: Rc<HashMap<String, String>>,
+    type_summaries: Rc<TypeSummaryIndex>,
+) -> Option<String> {
     {
-        let emit_info = crate::v1_compiler_infer::build_emit_graph_info(
-            typed.modules.clone(),
-            typed.item_registry.clone(),
-        );
-        let shared_types = build_shared_types(
-            emit_info.value_refs.type_summaries.clone(),
-            emit_info.recursive_type_set.clone(),
-            RenderTarget::Rust,
-            emit_info.type_decl_items.clone(),
-        );
-        Rc::new({
-            let mut __result = Vec::new();
-            for tm in typed.modules.clone().iter().cloned() {
-                __result.extend(
-                    (*{
-                        let module_name = crate::v1_std_core::authored_name_at(
-                            tm.type_env.source_indices.clone(),
-                            tm.module.clone(),
-                        );
-                        Rc::new({
-                            let mut __result = Vec::new();
-                            for item in tm.items.clone().iter().cloned() {
-                                __result.extend(
-                                    (*anonymous_record_literal_census_rows(
-                                        item.clone(),
-                                        tm.clone(),
-                                        module_name.clone(),
-                                        shared_types.clone(),
-                                        emit_info.clone(),
-                                    ))
-                                    .iter()
-                                    .cloned(),
-                                );
-                            }
-                            __result
-                        })
-                    })
-                    .iter()
-                    .cloned(),
-                );
+        let candidates =
+            anonymous_record_struct_candidates(field_names, field_type_hints, type_summaries);
+        if ((candidates.clone().len() as i64) == 1) {
+            match candidates.clone().first().cloned() {
+                Some(s) => Some(s.name.clone()),
+                std::option::Option::None => std::option::Option::None,
             }
-            __result
-        })
-    }
-}
-
-pub fn anonymous_record_literal_expectation_word(
-    e: Rc<AnonymousRecordLiteralExpectation>,
-) -> String {
-    match (*e.clone()).clone() {
-    crate::v1_compiler_emit_rust::AnonymousRecordLiteralExpectation::LiteralMintedItsOwnProduct => "none".to_string(),
-    crate::v1_compiler_emit_rust::AnonymousRecordLiteralExpectation::ExpectedAnonymousProduct { roster: _, .. } => "anonymous".to_string(),
-    crate::v1_compiler_emit_rust::AnonymousRecordLiteralExpectation::ExpectedNominalType { name: _, .. } => "nominal".to_string(),
-}
-}
-
-pub fn anonymous_record_literal_arm_word(a: Rc<RecordLiteralRealization>) -> String {
-    match (*a.clone()).clone() {
-        crate::v1_compiler_emit_rust::RecordLiteralRealization::RecordLiteralTuple {
-            roster: _,
-            ..
-        } => "tuple".to_string(),
-        crate::v1_compiler_emit_rust::RecordLiteralRealization::RecordLiteralStruct {
-            name: _,
-            ..
-        } => "nominal".to_string(),
-        crate::v1_compiler_emit_rust::RecordLiteralRealization::RecordLiteralUnrealizable => {
-            "unresolvable".to_string()
+        } else {
+            std::option::Option::None
         }
     }
 }
 
-pub fn anonymous_record_literal_order_word(row: Rc<AnonymousRecordLiteralCensusRow>) -> String {
-    match (*row.realization.clone()).clone() {
-        crate::v1_compiler_emit_rust::RecordLiteralRealization::RecordLiteralTuple {
-            roster: r,
-            ..
-        } => {
-            if (r.clone() == row.field_names.clone()) {
-                "order=type".to_string()
-            } else {
-                "order=differs".to_string()
+pub fn find_unique_struct_name_by_fields(
+    field_names: Rc<Vec<String>>,
+    type_summaries: Rc<TypeSummaryIndex>,
+) -> Option<String> {
+    {
+        let candidates = struct_candidates_by_field_names(field_names, type_summaries);
+        if ((candidates.clone().len() as i64) == 1) {
+            match candidates.clone().first().cloned() {
+                Some(s) => Some(s.name.clone()),
+                std::option::Option::None => std::option::Option::None,
             }
+        } else {
+            std::option::Option::None
         }
-        _ => "order=n/a".to_string(),
-    }
-}
-
-pub fn anonymous_record_literal_census_line(row: Rc<AnonymousRecordLiteralCensusRow>) -> String {
-    {
-        let loc = match row.at.clone() {
-            Some(lc) => v1_rt::concat(
-                v1_rt::concat(
-                    v1_rt::concat(
-                        v1_rt::concat(row.span.file.clone(), ":".to_string()),
-                        crate::v1_compiler_emit_core_support::to_string(lc.line.clone()),
-                    ),
-                    ":".to_string(),
-                ),
-                crate::v1_compiler_emit_core_support::to_string(lc.col.clone()),
-            ),
-            std::option::Option::None => v1_rt::concat(
-                v1_rt::concat(row.span.file.clone(), "@".to_string()),
-                crate::v1_compiler_emit_core_support::to_string(row.span.start.clone()),
-            ),
-        };
-        let detail = match (*row.realization.clone()).clone() {
-            crate::v1_compiler_emit_rust::RecordLiteralRealization::RecordLiteralTuple {
-                roster: r,
-                ..
-            } => v1_rt::concat(
-                v1_rt::concat("(".to_string(), r.clone().join(&",".to_string())),
-                ")".to_string(),
-            ),
-            crate::v1_compiler_emit_rust::RecordLiteralRealization::RecordLiteralStruct {
-                name: n,
-                ..
-            } => n.clone(),
-            crate::v1_compiler_emit_rust::RecordLiteralRealization::RecordLiteralUnrealizable => {
-                "".to_string()
-            }
-        };
-        let expected = match (*row.expectation.clone()).clone() {
-    crate::v1_compiler_emit_rust::AnonymousRecordLiteralExpectation::ExpectedNominalType { name: n, .. } => n.clone(),
-    crate::v1_compiler_emit_rust::AnonymousRecordLiteralExpectation::ExpectedAnonymousProduct { roster: r, .. } => v1_rt::concat(v1_rt::concat("{".to_string(), r.clone().join(&",".to_string())), "}".to_string()),
-    crate::v1_compiler_emit_rust::AnonymousRecordLiteralExpectation::LiteralMintedItsOwnProduct => "".to_string(),
-};
-        v1_rt::concat(
-            v1_rt::concat(
-                v1_rt::concat(
-                    v1_rt::concat(
-                        v1_rt::concat(
-                            v1_rt::concat(
-                                v1_rt::concat(
-                                    v1_rt::concat(
-                                        v1_rt::concat(
-                                            v1_rt::concat(
-                                                v1_rt::concat(
-                                                    v1_rt::concat(
-                                                        v1_rt::concat(
-                                                            v1_rt::concat(
-                                                                v1_rt::concat(
-                                                                    "row\t".to_string(),
-                                                                    loc.clone(),
-                                                                ),
-                                                                "\t".to_string(),
-                                                            ),
-                                                            row.module_name.clone(),
-                                                        ),
-                                                        "\t{".to_string(),
-                                                    ),
-                                                    row.field_names.clone().join(&",".to_string()),
-                                                ),
-                                                "}\texpect=".to_string(),
-                                            ),
-                                            anonymous_record_literal_expectation_word(
-                                                row.expectation.clone(),
-                                            ),
-                                        ),
-                                        "\t".to_string(),
-                                    ),
-                                    expected.clone(),
-                                ),
-                                "\tarm=".to_string(),
-                            ),
-                            anonymous_record_literal_arm_word(row.realization.clone()),
-                        ),
-                        "\t".to_string(),
-                    ),
-                    detail.clone(),
-                ),
-                "\t".to_string(),
-            ),
-            anonymous_record_literal_order_word(row.clone()),
-        )
-    }
-}
-
-pub fn anonymous_record_literal_census_report(
-    rows: Rc<Vec<Rc<AnonymousRecordLiteralCensusRow>>>,
-) -> Rc<Vec<String>> {
-    {
-        let expectations = Rc::new(vec![
-            "none".to_string(),
-            "anonymous".to_string(),
-            "nominal".to_string(),
-        ]);
-        let arms = Rc::new(vec![
-            "tuple".to_string(),
-            "nominal".to_string(),
-            "unresolvable".to_string(),
-        ]);
-        let cells = Rc::new({
-            let mut __result = Vec::new();
-            for e in expectations.iter().cloned() {
-                __result.extend(
-                    (*Rc::new({
-                        let mut __result = Vec::new();
-                        for a in arms.iter().cloned() {
-                            __result.push({
-                                let k = (Rc::new({
-                                    let mut __result = Vec::new();
-                                    for r in rows.iter().cloned() {
-                                        if ((anonymous_record_literal_expectation_word(
-                                            r.expectation.clone(),
-                                        ) == e.clone())
-                                            && (anonymous_record_literal_arm_word(
-                                                r.realization.clone(),
-                                            ) == a.clone()))
-                                        {
-                                            __result.push(r);
-                                        }
-                                    }
-                                    __result
-                                })
-                                .len() as i64);
-                                v1_rt::concat(
-                                    v1_rt::concat(
-                                        v1_rt::concat(
-                                            v1_rt::concat(
-                                                v1_rt::concat(
-                                                    "cell\texpect=".to_string(),
-                                                    e.clone(),
-                                                ),
-                                                "\tarm=".to_string(),
-                                            ),
-                                            a.clone(),
-                                        ),
-                                        "\t".to_string(),
-                                    ),
-                                    crate::v1_compiler_emit_core_support::to_string(k.clone()),
-                                )
-                            });
-                        }
-                        __result
-                    }))
-                    .iter()
-                    .cloned(),
-                );
-            }
-            __result
-        });
-        let total = v1_rt::concat(
-            "total\t".to_string(),
-            crate::v1_compiler_emit_core_support::to_string((rows.clone().len() as i64)),
-        );
-        v1_rt::concat(
-            Rc::new({
-                let mut __result = Vec::new();
-                for r in rows.iter().cloned() {
-                    __result.push(anonymous_record_literal_census_line(r.clone()));
-                }
-                __result
-            }),
-            v1_rt::concat(cells.clone(), Rc::new(vec![total.clone()])),
-        )
     }
 }
 
@@ -40068,40 +39825,6 @@ pub fn record_lit_is_host_freemonoid_cons(tn: String, effective_parent: Option<S
     ((tn.clone() == "Cons".to_string()) && parent_enum_is_freemonoid(effective_parent))
 }
 
-pub fn record_lit_alias_target_struct_name(
-    alias_name: String,
-    scope: Rc<InferScope>,
-    emit_info: Rc<EmitGraphInfo>,
-) -> Option<String> {
-    match crate::v1_compiler_infer_env::lookup_binding_by_name(
-        scope.type_env.clone(),
-        alias_name.clone(),
-    ) {
-        Some(binding) => match binding.alias_rhs.clone() {
-            Some(rhs) => {
-                let head = crate::v1_std_core::qualified_last_segment(
-                    crate::v1_std_core::authored_name_at(
-                        scope.type_env.source_indices.clone(),
-                        rhs.clone(),
-                    ),
-                );
-                if (((head.clone() != "".to_string()) && (head.clone() != alias_name.clone()))
-                    && (crate::v1_compiler_infer_emit_info::type_summary_decided(
-                        emit_info.value_refs.type_summaries.clone(),
-                        head.clone(),
-                    ) != std::option::Option::None))
-                {
-                    Some(head.clone())
-                } else {
-                    std::option::Option::None
-                }
-            }
-            std::option::Option::None => std::option::Option::None,
-        },
-        std::option::Option::None => std::option::Option::None,
-    }
-}
-
 pub fn emit_typed_record_lit(
     type_name: Option<String>,
     fields: Rc<Vec<Rc<Node>>>,
@@ -40114,19 +39837,34 @@ pub fn emit_typed_record_lit(
     emit_info: Rc<EmitGraphInfo>,
 ) -> String {
     {
-        let realization = record_literal_realization(
+        let struct_name = explicit_record_struct_name(
             type_name.clone(),
             resolved_type.clone(),
             shared_types.clone(),
-            emit_info.clone(),
             scope.type_env.source_indices.clone(),
         );
-        let bare_qualified_name = match (*realization.clone()).clone() {
-            crate::v1_compiler_emit_rust::RecordLiteralRealization::RecordLiteralStruct {
-                name: qn,
-                ..
-            } => Some(crate::v1_std_core::qualified_last_segment(qn.clone())),
-            _ => std::option::Option::None,
+        let qualified_name = match struct_name.clone() {
+            Some(sn) => Some(sn.clone()),
+            std::option::Option::None => {
+                let rt_name = crate::v1_std_core::authored_name_at(
+                    scope.type_env.source_indices.clone(),
+                    resolved_type.clone(),
+                );
+                if ((resolved_type.ident_span.clone() != std::option::Option::None)
+                    && (crate::v1_compiler_infer_emit_info::type_summary_decided(
+                        emit_info.value_refs.type_summaries.clone(),
+                        rt_name.clone(),
+                    ) != std::option::Option::None))
+                {
+                    Some(rt_name.clone())
+                } else {
+                    std::option::Option::None
+                }
+            }
+        };
+        let bare_qualified_name = match qualified_name.clone() {
+            Some(qn) => Some(crate::v1_std_core::qualified_last_segment(qn.clone())),
+            std::option::Option::None => std::option::Option::None,
         };
         let bare_parent_enum = match parent_enum.clone() {
             Some(pe) => Some(crate::v1_std_core::qualified_last_segment(pe.clone())),
@@ -40140,22 +39878,225 @@ pub fn emit_typed_record_lit(
             },
         };
         match bare_qualified_name.clone() {
-            std::option::Option::None => match (*realization.clone()).clone() {
-                crate::v1_compiler_emit_rust::RecordLiteralRealization::RecordLiteralTuple {
-                    roster: roster,
-                    ..
-                } => emit_anonymous_product_literal(
-                    fields.clone(),
-                    roster.clone(),
-                    registry.clone(),
-                    scope.clone(),
-                    depth.clone(),
-                    shared_types.clone(),
-                    emit_info.clone(),
-                ),
-                _ => "compile_error!(\"cannot resolve anonymous record type in emitter\")"
-                    .to_string(),
-            },
+            std::option::Option::None => {
+                let is_product =
+                    crate::v1_compiler_infer_types::is_product_type(resolved_type.clone());
+                if (is_product.clone()
+                    && (resolved_type.ident_span.clone() == std::option::Option::None))
+                {
+                    if ((fields.clone().len() as i64) == 1) {
+                        match fields.clone().first().cloned() {
+                            Some(f) => {
+                                let fname0 = crate::v1_std_core::field_init_node_name_at(
+                                    f.clone(),
+                                    scope.type_env.source_indices.clone(),
+                                );
+                                let fexpect0 = match struct_name.clone() {
+                                    Some(sn0) => rust_struct_field_type_node_variant_aware(
+                                        scope.clone(),
+                                        emit_info.clone(),
+                                        sn0.clone(),
+                                        fname0.clone(),
+                                    ),
+                                    std::option::Option::None => std::option::Option::None,
+                                };
+                                let fval0 = emit_typed_expr(crate::v1_std_core::field_init_node_value(f.clone()), registry.clone(), scope.clone(), depth.clone(), shared_types.clone(), crate::v1_compiler_infer_emit_info::emit_info_with_expected_type(emit_info.clone(), fexpect0), 1024);
+                                let single_field_names = Rc::new({
+                                    let mut __result = Vec::new();
+                                    for ff in fields.iter().cloned() {
+                                        __result.push(crate::v1_std_core::field_init_node_name_at(
+                                            ff.clone(),
+                                            scope.type_env.source_indices.clone(),
+                                        ));
+                                    }
+                                    __result
+                                });
+                                let single_candidates = anonymous_record_struct_candidates(
+                                    single_field_names,
+                                    v1_rt::rc_empty_map::<String, String>(),
+                                    emit_info.value_refs.type_summaries.clone(),
+                                );
+                                if ((single_candidates.clone().len() as i64) == 1) {
+                                    match single_candidates.clone().first().cloned() {
+                                        Some(cand) => {
+                                            let r_sn = cand.name.clone();
+                                            if rust_record_field_needs_fn_rc(
+                                                scope.clone(),
+                                                r_sn.clone(),
+                                                fname0.clone(),
+                                            ) {
+                                                {
+                                                    let wrapped_val = wrap_rust_record_field_value(fval0, Some(crate::v1_std_core::field_init_node_value(f.clone())), scope.clone(), emit_info.clone(), shared_types.clone(), r_sn.clone(), fname0.clone());
+                                                    let struct_lit = v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(r_sn.clone(), " {\n    ".to_string()), crate::v1_compiler_emit::emit_ident(fname0.clone(), RenderTarget::Rust)), ": ".to_string()), wrapped_val.clone()), ",\n}".to_string());
+                                                    if v1_rt::set_contains(
+                                                        &shared_types.identity_shared.clone(),
+                                                        cand.key.clone(),
+                                                    ) {
+                                                        rust_shared_wrap_ctor(struct_lit.clone())
+                                                    } else {
+                                                        struct_lit.clone()
+                                                    }
+                                                }
+                                            } else {
+                                                fval0.clone()
+                                            }
+                                        }
+                                        std::option::Option::None => fval0.clone(),
+                                    }
+                                } else {
+                                    if ((single_candidates.clone().len() as i64) > 1) {
+                                        "compile_error!(\"ambiguous anonymous record literal shape; add a nominal type\")".to_string()
+                                    } else {
+                                        fval0.clone()
+                                    }
+                                }
+                            }
+                            std::option::Option::None => {
+                                "compile_error!(\"empty anonymous record literal\")".to_string()
+                            }
+                        }
+                    } else {
+                        {
+                            let lit_field_names = Rc::new({
+                                let mut __result = Vec::new();
+                                for f in fields.iter().cloned() {
+                                    __result.push(crate::v1_std_core::field_init_node_name_at(
+                                        f.clone(),
+                                        scope.type_env.source_indices.clone(),
+                                    ));
+                                }
+                                __result
+                            });
+                            let field_type_hints = fields.iter().cloned().fold(
+                                v1_rt::rc_empty_map::<String, String>(),
+                                |acc: Rc<HashMap<String, String>>, f: Rc<Node>| {
+                                    let fname = crate::v1_std_core::field_init_node_name_at(
+                                        f.clone(),
+                                        scope.type_env.source_indices.clone(),
+                                    );
+                                    let fval = crate::v1_std_core::field_init_node_value(f.clone());
+                                    match fval.inferred.clone().as_deref().cloned() {
+                                        Some(crate::v1_std_core::InferredNode::Resolved {
+                                            node: type_node,
+                                            ..
+                                        }) => v1_rt::rc_map_insert(
+                                            acc.clone(),
+                                            fname.clone(),
+                                            crate::v1_std_core::authored_name_at(
+                                                scope.type_env.source_indices.clone(),
+                                                type_node.clone(),
+                                            ),
+                                        ),
+                                        _ => acc.clone(),
+                                    }
+                                },
+                            );
+                            let resolution_candidates = anonymous_record_struct_candidates(
+                                lit_field_names,
+                                field_type_hints,
+                                emit_info.value_refs.type_summaries.clone(),
+                            );
+                            if ((resolution_candidates.clone().len() as i64) == 1) {
+                                match resolution_candidates.clone().first().cloned() {
+                                    Some(cand) => {
+                                        let resolved_sn = cand.name.clone();
+                                        let field_strs = Rc::new({
+                                            let mut __result = Vec::new();
+                                            for f in fields.iter().cloned() {
+                                                __result.push({
+                                    let fname = crate::v1_std_core::field_init_node_name_at(f.clone(), scope.type_env.source_indices.clone());
+let fval = emit_typed_expr(crate::v1_std_core::field_init_node_value(f.clone()), registry.clone(), scope.clone(), depth.clone(), shared_types.clone(), emit_info.clone(), 1024);
+v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("    ".to_string(), crate::v1_compiler_emit::emit_ident(fname.clone(), RenderTarget::Rust)), ": ".to_string()), fval.clone()), ",".to_string())
+});
+                                            }
+                                            __result
+                                        });
+                                        let body = field_strs.clone().join(&"\n".to_string());
+                                        let struct_lit = v1_rt::concat(
+                                            v1_rt::concat(
+                                                v1_rt::concat(
+                                                    resolved_sn.clone(),
+                                                    " {\n".to_string(),
+                                                ),
+                                                body.clone(),
+                                            ),
+                                            "\n}".to_string(),
+                                        );
+                                        if v1_rt::set_contains(
+                                            &shared_types.identity_shared.clone(),
+                                            cand.key.clone(),
+                                        ) {
+                                            rust_shared_wrap_ctor(struct_lit.clone())
+                                        } else {
+                                            struct_lit.clone()
+                                        }
+                                    }
+                                    std::option::Option::None => {
+                                        let vals = Rc::new({
+                                            let mut __result = Vec::new();
+                                            for f in fields.iter().cloned() {
+                                                __result.push(emit_typed_expr(
+                                                    crate::v1_std_core::field_init_node_value(
+                                                        f.clone(),
+                                                    ),
+                                                    registry.clone(),
+                                                    scope.clone(),
+                                                    depth.clone(),
+                                                    shared_types.clone(),
+                                                    emit_info.clone(),
+                                                    1024,
+                                                ));
+                                            }
+                                            __result
+                                        });
+                                        v1_rt::concat(
+                                            v1_rt::concat(
+                                                "(".to_string(),
+                                                vals.clone().join(&", ".to_string()),
+                                            ),
+                                            ")".to_string(),
+                                        )
+                                    }
+                                }
+                            } else {
+                                if ((resolution_candidates.clone().len() as i64) > 1) {
+                                    "compile_error!(\"ambiguous anonymous record literal shape; add a nominal type\")".to_string()
+                                } else {
+                                    {
+                                        let vals = Rc::new({
+                                            let mut __result = Vec::new();
+                                            for f in fields.iter().cloned() {
+                                                __result.push(emit_typed_expr(
+                                                    crate::v1_std_core::field_init_node_value(
+                                                        f.clone(),
+                                                    ),
+                                                    registry.clone(),
+                                                    scope.clone(),
+                                                    depth.clone(),
+                                                    shared_types.clone(),
+                                                    emit_info.clone(),
+                                                    1024,
+                                                ));
+                                            }
+                                            __result
+                                        });
+                                        v1_rt::concat(
+                                            v1_rt::concat(
+                                                "(".to_string(),
+                                                vals.clone().join(&", ".to_string()),
+                                            ),
+                                            ")".to_string(),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    "compile_error!(\"cannot resolve anonymous record type in emitter\")"
+                        .to_string()
+                }
+            }
             Some(tn) => {
                 let si = scope.type_env.source_indices.clone();
                 if crate::v1_compiler_emit::keyed_container_has_target_inhabitant(
@@ -40179,28 +40120,34 @@ pub fn emit_typed_record_lit(
                         )
                         .resolved
                         .clone();
-                        let canonical = crate::v1_std_core::authored_name_at(
-                            si.clone(),
-                            resolved_struct.clone(),
-                        );
-                        if ((((resolved_struct.connective.clone() == Connective::Conj)
-                            && (canonical.clone() != "".to_string()))
-                            && (canonical.clone() != tn.clone()))
-                            && (crate::v1_compiler_infer_emit_info::type_summary_decided(
-                                emit_info.value_refs.type_summaries.clone(),
-                                canonical.clone(),
-                            ) != std::option::Option::None))
-                        {
-                            canonical.clone()
-                        } else {
-                            match record_lit_alias_target_struct_name(
-                                tn.clone(),
-                                scope.clone(),
-                                emit_info.clone(),
-                            ) {
-                                Some(target) => target.clone(),
-                                std::option::Option::None => tn.clone(),
+                        if (resolved_struct.connective.clone() == Connective::Conj) {
+                            {
+                                let resolved_field_names = Rc::new({
+                                    let mut __result = Vec::new();
+                                    for c in resolved_struct.children.clone().iter().cloned() {
+                                        __result.push(crate::v1_std_core::authored_name_at(
+                                            si.clone(),
+                                            c.clone(),
+                                        ));
+                                    }
+                                    __result
+                                });
+                                match find_unique_struct_name_by_fields(
+                                    resolved_field_names,
+                                    emit_info.value_refs.type_summaries.clone(),
+                                ) {
+                                    Some(canonical) => {
+                                        if (canonical.clone() != tn.clone()) {
+                                            canonical.clone()
+                                        } else {
+                                            tn.clone()
+                                        }
+                                    }
+                                    std::option::Option::None => tn.clone(),
+                                }
                             }
+                        } else {
+                            tn.clone()
                         }
                     }
                 };
@@ -54533,6 +54480,139 @@ pub fn emit_dry_run_module() -> Rc<GeneratedFileFacts> {
             crate_targets: Rc::new(vec![]),
         })
     }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(tag = "_variant")]
+pub enum EmitLibRsAdmission {
+    EmitLibRsAdmissionAdmitted {
+        shell_names: Rc<Vec<String>>,
+    },
+    EmitLibRsAdmissionRefused {
+        module_basename: String,
+        packages: Rc<Vec<String>>,
+    },
+}
+
+pub fn admit_lib_rs_module_owners(
+    all_module_paths: Rc<Vec<String>>,
+    written_module_paths: Rc<Vec<String>>,
+    has_compiler_tests: bool,
+    standalone: bool,
+    partition_rows: Rc<Vec<Rc<GeneratedPartitionCrateRow>>>,
+) -> Rc<EmitLibRsAdmission> {
+    {
+        let file_derived_names = Rc::new(
+            all_module_paths
+                .iter()
+                .cloned()
+                .map(lib_rs_mod_name_from_path)
+                .collect::<Vec<_>>(),
+        );
+        let written_names = Rc::new(
+            written_module_paths
+                .iter()
+                .cloned()
+                .map(lib_rs_mod_name_from_path)
+                .collect::<Vec<_>>(),
+        );
+        let owner_inputs = crate::gunbc_stage0_stage0_emitted_edge_admission::stage0_generated_partition_rows_to_owner_inputs(partition_rows);
+        match (*crate::gunbc_stage0_stage0_emitted_edge_admission::stage0_lib_rs_declaration_owners(file_derived_names.clone(), written_names, has_compiler_tests.clone(), standalone, owner_inputs)).clone() {
+    crate::gunbc_stage0_stage0_emitted_edge_admission::Stage0LibRsDeclarationOwners::Stage0LibRsDeclarationOwnersRefused { module_basename, packages, .. } => Rc::new(EmitLibRsAdmission::EmitLibRsAdmissionRefused {
+    module_basename: module_basename.clone(),
+    packages: packages.clone(),
+}),
+    crate::gunbc_stage0_stage0_emitted_edge_admission::Stage0LibRsDeclarationOwners::Stage0LibRsDeclarationOwnersChecked { host_shell_modules: host_shell_modules, .. } => Rc::new(EmitLibRsAdmission::EmitLibRsAdmissionAdmitted {
+    shell_names: if has_compiler_tests.clone() {
+            host_shell_modules.clone()
+        } else {
+            file_derived_names.clone()
+        },
+}),
+}
+    }
+}
+
+pub fn render_lib_rs_from_paths(
+    shell_names: Rc<Vec<String>>,
+    has_compiler_tests: bool,
+) -> Rc<TextFile> {
+    {
+        let mod_names = if has_compiler_tests.clone() {
+            order_lib_rs_mod_names(shell_names.clone())
+        } else {
+            order_partial_lib_rs_mod_names(shell_names.clone())
+        };
+        let root_is_mixed_authorship = has_compiler_tests.clone();
+        let generated_item_attr = if root_is_mixed_authorship.clone() {
+            generated_rust_item_allow_attr()
+        } else {
+            "".to_string()
+        };
+        let root_allow_block = if root_is_mixed_authorship.clone() {
+            "".to_string()
+        } else {
+            v1_rt::concat(generated_rust_crate_allow_block(), "\n".to_string())
+        };
+        let mod_decls = Rc::new({
+            let mut __result = Vec::new();
+            for n in mod_names.iter().cloned() {
+                __result.push(v1_rt::concat(
+                    generated_item_attr.clone(),
+                    emit_lib_rs_mod_decl(n.clone()),
+                ));
+            }
+            __result
+        });
+        let hand_maintained_mods = if has_compiler_tests.clone() {
+            crate::gunbc_stage0_stage0_crate_layout_generated::generated_pub_mod_block()
+        } else {
+            "".to_string()
+        };
+        let test_mod = if has_compiler_tests.clone() {
+            v1_rt::concat(
+                v1_rt::concat(
+                    "\n\n#[cfg(test)]\n".to_string(),
+                    generated_item_attr.clone(),
+                ),
+                "mod compiler_tests;".to_string(),
+            )
+        } else {
+            "".to_string()
+        };
+        let partition_reexports = if has_compiler_tests.clone() {
+            v1_rt::concat(
+                stage0_host_shell_partition_reexport_block(generated_item_attr.clone()),
+                "\n\n".to_string(),
+            )
+        } else {
+            "".to_string()
+        };
+        let shared_types = emit_non_empty_wrappers();
+        let content = v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("// Generated by v1 compiler -- do not edit.\n\n".to_string(), root_allow_block.clone()), "#![deny(unreachable_patterns)]\n".to_string()), "#![recursion_limit = \"256\"]\n\n".to_string()), generated_item_attr.clone()), "use im::{OrdSet as BTreeSet, Vector as Vec};\n\n".to_string()), partition_reexports.clone()), mod_decls.clone().join(&"\n".to_string())), hand_maintained_mods.clone()), "\n\n".to_string()), shared_types.clone()), test_mod.clone());
+        Rc::new(crate::v1_std_core::TextFile {
+            path: v1_rt::concat(
+                v1_rt::concat(rust_source_root(), "lib".to_string()),
+                rust_source_ext(),
+            ),
+            content: v1_rt::concat(content.clone(), "\n".to_string()),
+        })
+    }
+}
+
+pub fn emit_standalone_rust_lane(
+    shell_names: Rc<Vec<String>>,
+    has_compiler_tests: bool,
+    main_file: Rc<TextFile>,
+) -> Rc<Vec<Rc<TextFile>>> {
+    {
+        let lib_file = render_lib_rs_from_paths(shell_names, has_compiler_tests);
+        Rc::new(vec![lib_file.clone(), main_file.clone()])
+    }
+}
+
+pub fn emit_workspace_final_lane(main_file: Rc<TextFile>) -> Rc<Vec<Rc<TextFile>>> {
+    Rc::new(vec![main_file.clone()])
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
