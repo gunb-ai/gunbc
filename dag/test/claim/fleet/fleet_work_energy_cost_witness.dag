@@ -85,12 +85,12 @@ test fn witness_changed_assembly_refuses_the_stale_measured_reading() -> Bool {
   }
 }
 
-test fn witness_srv2s_inherited_draw_is_refused_because_its_cooler_and_fans_are_not_in_it() -> Bool {
+test fn witness_srv2s_inherited_draw_is_refused_because_its_cooler_is_not_in_it() -> Bool {
   match gunbc.fleet.fleet_work_energy_cost.work_energy_cost(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9 as std.types.NonEmptyStr, duration: std.measure.second(count: 600)) {
     gunbc.fleet.fleet_work_energy_cost.EnergyCostRefused { cause: cause } => match cause {
       gunbc.fleet.fleet_work_energy_cost.ReadingAppliesToSupersededAssembly { host: h, provenance: _, measure_against: current } =>
         ((h as String) == (gunbc.fleet.fleet_host_identity.operator_host_c7e1f9 as String))
-          && [gunbc.fleet.fleet_host_assembly.cooler_srv2, gunbc.fleet.fleet_host_assembly.case_fans_srv2].all(part =>
+          && [gunbc.fleet.fleet_host_assembly.cooler_srv2].all(part =>
             std.list.list_member(xs: current, x: part, eq: product.placement_supply.physical_asset_identity_eq)
               && !std.list.list_member(xs: gunbc.fleet.fleet_host_power.srv2_power.applies_to, x: part, eq: product.placement_supply.physical_asset_identity_eq))
       gunbc.fleet.fleet_work_energy_cost.NoPowerProfileDeclared { host: _ } => false

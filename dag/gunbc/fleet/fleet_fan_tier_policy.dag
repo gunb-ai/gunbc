@@ -21,6 +21,7 @@ type FanGroupMember {
 
 type FanGroupMembers
   = FanGroupMembersDeclared { members: std.types.List<FanGroupMember> }
+  | FanGroupWithoutFans { evidence: gunbc.fleet.fleet_host_assembly.PartEvidence }
   | FanGroupMembersAssumed { members: std.types.List<FanGroupMember>, read_obligation: std.types.NonEmptyStr }
 
 fn catalog_duty_speed_points(row: extdeps.fans.types.FanCatalogRow) -> std.types.List<extdeps.fans.types.FanPublishedOperatingPoint> {
@@ -133,6 +134,7 @@ fn group_level_at(members: std.types.List<FanGroupMember>, duty: std.nat.Nat) ->
 
 type FanGroupCeiling
   = FanGroupDutyCeiling { duty: std.measure.Percent, level: extdeps.units.iec_61672.AWeightedSoundPressureLevel, budget: extdeps.units.iec_61672.AWeightedSoundPressureLevel }
+  | FanGroupHasNoFans { evidence: gunbc.fleet.fleet_host_assembly.PartEvidence }
   | FanGroupTierUnreachableAtQuietestDuty { level: extdeps.units.iec_61672.AWeightedSoundPressureLevel, budget: extdeps.units.iec_61672.AWeightedSoundPressureLevel }
   | FanGroupLevelUnpriced { cause: std.types.NonEmptyStr }
   | FanGroupMembersNotRead { read_obligation: std.types.NonEmptyStr }
@@ -168,7 +170,15 @@ fn climb_duty(members: std.types.List<FanGroupMember>, budget: extdeps.units.iec
 fn group_ceiling_of(members: FanGroupMembers, budget: extdeps.units.iec_61672.AWeightedSoundPressureLevel) -> FanGroupCeiling {
   match members {
     FanGroupMembersDeclared { members: ms } => group_duty_ceiling(members: ms, budget: budget)
+    FanGroupWithoutFans { evidence: e } => FanGroupHasNoFans { evidence: e }
     FanGroupMembersAssumed { members: ms, read_obligation: _ } => group_duty_ceiling(members: ms, budget: budget)
+  }
+}
+
+fn group_has_no_fans(ceiling: FanGroupCeiling) -> Bool {
+  match ceiling {
+    FanGroupHasNoFans { evidence: _ } => true
+    _ => false
   }
 }
 
@@ -435,11 +445,11 @@ fn point(duty: std.nat.Nat, speed: std.nat.Nat) -> extdeps.fans.types.FanPublish
   extdeps.fans.types.FanPublishedOperatingPoint { duty: std.measure.percent(count: duty), speed: std.measure.rpm(speed), sound_pressure: std.optional.Absent }
 }
 
-data rosewill_stock_curve_obligation: std.types.NonEmptyStr = "generic case-fan speeds assumed (120 mm 1200 rpm, 80 mm 2000 rpm at full; 30 % of full at and below 30 % duty): read the fans' labels on srv1 or srv2, or their tach at 30 % and 100 % duty"
+data rosewill_stock_curve_obligation: std.types.NonEmptyStr = "generic case-fan speeds assumed (120 mm 1200 rpm, 80 mm 2000 rpm at full; 30 % of full at and below 30 % duty): read the fans' labels on srv1, or their tach at 30 % and 100 % duty"
 
 data generic_120_mm_case_fan_points: std.types.List<extdeps.fans.types.FanPublishedOperatingPoint> = [point(duty: 30, speed: 360), point(duty: 100, speed: 1200)]
 
-data rosewill_r4000u_stock_members: std.types.List<FanGroupMember> = [
+data rosewill_r4000u_stock_fans: FanGroupMembers = FanGroupMembersDeclared { members: [
   FanGroupMember {
     fan_count: 2,
     curve: DutySpeedAssumed { points: generic_120_mm_case_fan_points, read_obligation: rosewill_stock_curve_obligation },
@@ -450,14 +460,7 @@ data rosewill_r4000u_stock_members: std.types.List<FanGroupMember> = [
     curve: DutySpeedAssumed { points: [point(duty: 30, speed: 600), point(duty: 100, speed: 2000)], read_obligation: rosewill_stock_curve_obligation },
     evidence: product.fan_noise_prior.FanFrameSizeOnly { frame: std.measure.millimeter(count: 80) },
   },
-]
-
-data rosewill_r4000u_stock_fans: FanGroupMembers = FanGroupMembersDeclared { members: rosewill_r4000u_stock_members }
-
-data srv2_fans_of_its_former_case: FanGroupMembers = FanGroupMembersAssumed {
-  members: rosewill_r4000u_stock_members,
-  read_obligation: "srv2 moved from its RSV-R4000U into the printed cassette, and which fans the cassette has is not read (gunbc.fleet.fleet_fan_placement asks). These are the stock fans of the former case, assumed so that the 71% srv2 runs today keeps a declared source; name the fans in the cassette and derive its duty from them" as std.types.NonEmptyStr,
-}
+] }
 
 fn generic_case_fans(read_obligation: std.types.NonEmptyStr) -> FanGroupMembers {
   FanGroupMembersAssumed {
@@ -493,9 +496,9 @@ data fleet_fan_shapes: std.types.List<HostFanShape> = [
   },
   HostFanShape {
     host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9,
-    cpu_headers: [],
-    chassis_headers: ["FAN2", "FAN3", "FAN4", "FAN5"],
-    chassis: srv2_fans_of_its_former_case,
+    cpu_headers: ["FAN1"],
+    chassis_headers: [],
+    chassis: FanGroupWithoutFans { evidence: gunbc.fleet.fleet_host_assembly.srv2_only_fan_statement },
     accelerators: NoPassiveAcceleratorInZone,
     calibration: ShapeUncalibrated,
   },
@@ -622,7 +625,7 @@ fn fan_tier_policy_for(shape: HostFanShape, budget: extdeps.units.iec_61672.AWei
     std.optional.Absent => std.optional.Absent
     std.optional.Present { value: a } =>
       match ceiling_level(ceiling: chassis) {
-        std.optional.Absent => std.optional.Absent
+        std.optional.Absent => if group_has_no_fans(ceiling: chassis) { std.optional.Present { value: a } } else { std.optional.Absent }
         std.optional.Present { value: b } => product.acoustic_ceiling.levels_sum(levels: [a, b])
       }
   }
@@ -668,7 +671,7 @@ type FanGroupDuties {
   cpu_headers: std.types.List<std.types.NonEmptyStr>
   cpu: std.measure.Percent
   chassis_headers: std.types.List<std.types.NonEmptyStr>
-  chassis: std.measure.Percent
+  chassis: std.measure.Percent?
 }
 
 fn ceiling_duty(ceiling: FanGroupCeiling) -> std.measure.Percent? {
@@ -701,30 +704,40 @@ fn duty_hold_for(host: product.host_identity.HostIdentity, holds: std.types.List
   filter(holds, h => product.host_identity.host_identity_eq(a: h.host, b: host)).first()
 }
 
+type FanGroupDuty
+  = FanGroupDriven { duty: std.measure.Percent }
+  | FanGroupDrivesNoFan
+  | FanGroupDutyUnresolved
+
+fn group_duty_under(ceiling: FanGroupCeiling, hold: std.measure.Percent?) -> FanGroupDuty {
+  match ceiling {
+    FanGroupDutyCeiling { duty: c, level: _, budget: _ } =>
+      match held_group_duty(ceiling: c, hold: hold) {
+        std.optional.Absent => FanGroupDutyUnresolved
+        std.optional.Present { value: d } => FanGroupDriven { duty: d }
+      }
+    FanGroupHasNoFans { evidence: _ } =>
+      match hold {
+        std.optional.Absent => FanGroupDrivesNoFan
+        std.optional.Present { value: _ } => FanGroupDutyUnresolved
+      }
+    _ => FanGroupDutyUnresolved
+  }
+}
+
 fn fan_group_duties_under(p: HostFanTierPolicy, holds: std.types.List<FanGroupDutyHold>) -> FanGroupDuties? {
   let hold = duty_hold_for(host: p.host, holds: holds)
   let cpu_hold = match hold { std.optional.Absent => std.optional.Absent  std.optional.Present { value: h } => h.cpu }
   let chassis_hold = match hold { std.optional.Absent => std.optional.Absent  std.optional.Present { value: h } => h.chassis }
-  match ceiling_duty(ceiling: p.cpu) {
-    std.optional.Absent => std.optional.Absent
-    std.optional.Present { value: cpu_ceiling } =>
-      match ceiling_duty(ceiling: p.chassis) {
-        std.optional.Absent => std.optional.Absent
-        std.optional.Present { value: chassis_ceiling } =>
-          match held_group_duty(ceiling: cpu_ceiling, hold: cpu_hold) {
-            std.optional.Absent => std.optional.Absent
-            std.optional.Present { value: cpu } =>
-              match held_group_duty(ceiling: chassis_ceiling, hold: chassis_hold) {
-                std.optional.Absent => std.optional.Absent
-                std.optional.Present { value: chassis } => std.optional.Present { value: FanGroupDuties {
-                  cpu_headers: p.cpu_headers,
-                  cpu: cpu,
-                  chassis_headers: p.chassis_headers,
-                  chassis: chassis,
-                } }
-              }
-          }
+  match group_duty_under(ceiling: p.cpu, hold: cpu_hold) {
+    FanGroupDriven { duty: cpu } =>
+      match group_duty_under(ceiling: p.chassis, hold: chassis_hold) {
+        FanGroupDriven { duty: chassis } => std.optional.Present { value: FanGroupDuties { cpu_headers: p.cpu_headers, cpu: cpu, chassis_headers: p.chassis_headers, chassis: std.optional.Present { value: chassis } } }
+        FanGroupDrivesNoFan => std.optional.Present { value: FanGroupDuties { cpu_headers: p.cpu_headers, cpu: cpu, chassis_headers: p.chassis_headers, chassis: std.optional.Absent } }
+        FanGroupDutyUnresolved => std.optional.Absent
       }
+    FanGroupDrivesNoFan => std.optional.Absent
+    FanGroupDutyUnresolved => std.optional.Absent
   }
 }
 
