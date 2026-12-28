@@ -98,7 +98,8 @@ pub use crate::v1_compiler_infer_env::{
 use crate::v1_compiler_infer_items::ItemKind::*;
 use crate::v1_compiler_infer_items::ModuleTypecheckProgress::*;
 pub use crate::v1_compiler_infer_items::{
-    ItemInfo, ItemKind, ModuleInterface, ModuleTypecheckProgress, ResourceRequirement, TypedModule,
+    CheckedDeclaration, ItemInfo, ItemKind, ModuleInterface, ModuleTypecheckProgress,
+    ResourceRequirement, TypedModule,
 };
 use crate::v1_compiler_infer_lookup::ConstructorDeclarationLookup::*;
 use crate::v1_compiler_infer_lookup::DeclarationLookupFailure::*;
@@ -32684,7 +32685,7 @@ pub fn infer_items(
     scope: Rc<InferScope>,
 ) -> Rc<Vec<Rc<TypedItemResult>>> {
     infer_items_demanded(
-        v1_rt::rc_empty_map::<String, Rc<Node>>(),
+        v1_rt::rc_empty_map::<String, Rc<CheckedDeclaration>>(),
         items,
         scope,
         Rc::new(DeclarationDemand::AllDeclarations),
@@ -32693,7 +32694,7 @@ pub fn infer_items(
 }
 
 pub fn infer_items_demanded(
-    retained: Rc<HashMap<String, Rc<Node>>>,
+    retained: Rc<HashMap<String, Rc<CheckedDeclaration>>>,
     items: Rc<Vec<Rc<Node>>>,
     scope: Rc<InferScope>,
     demand: Rc<DeclarationDemand>,
@@ -32740,8 +32741,10 @@ pub fn infer_items_demanded(
                     } else {
                         match v1_rt::map_get(&retained, item.name.clone()) {
                             Some(checked) => Rc::new(TypedItemResult {
-                                item: checked.clone(),
-                                emissions: infer_emissions_concat_all(Rc::new(vec![])),
+                                item: checked.item.clone(),
+                                emissions: infer_emissions_of_diagnostics(
+                                    checked.diagnostics.clone(),
+                                ),
                             }),
                             std::option::Option::None => {
                                 let r =
@@ -44019,7 +44022,7 @@ pub fn typecheck_module_demanded(
         service_census,
         equality_key_census,
         program_source_closure,
-        v1_rt::rc_empty_map::<String, Rc<Node>>(),
+        v1_rt::rc_empty_map::<String, Rc<CheckedDeclaration>>(),
     )
 }
 
@@ -44036,7 +44039,7 @@ pub fn typecheck_module_reusing(
     service_census: Option<Rc<HashMap<String, Rc<Vec<Rc<OpEntry>>>>>>,
     equality_key_census: bool,
     program_source_closure: Rc<Vec<String>>,
-    retained: Rc<HashMap<String, Rc<Node>>>,
+    retained: Rc<HashMap<String, Rc<CheckedDeclaration>>>,
 ) -> Rc<TypecheckModuleResult> {
     {
         let realization = declaration_demand_realization(demand.clone());
@@ -44070,6 +44073,7 @@ pub fn typecheck_module_reusing(
         if ((env_errors.clone().len() as i64) > 0) {
             return Rc::new(TypecheckModuleResult {
                 typed: Rc::new(crate::v1_compiler_infer_items::TypedModule {
+                    checks: Rc::new(vec![]),
                     progress: ModuleTypecheckProgress::AbandonedBeforeItems,
                     module: resolved.module.clone(),
                     items: Rc::new(vec![]),
@@ -44110,6 +44114,7 @@ pub fn typecheck_module_reusing(
         if ((realized_items.clone().len() as i64) == 0) {
             return Rc::new(TypecheckModuleResult {
                 typed: Rc::new(crate::v1_compiler_infer_items::TypedModule {
+                    checks: Rc::new(vec![]),
                     progress: ModuleTypecheckProgress::AbandonedBeforeItems,
                     module: resolved.module.clone(),
                     items: Rc::new(vec![]),
@@ -44357,6 +44362,18 @@ pub fn typecheck_module_reusing(
         });
         Rc::new(TypecheckModuleResult {
             typed: Rc::new(crate::v1_compiler_infer_items::TypedModule {
+                checks: Rc::new({
+                    let mut __result = Vec::new();
+                    for result in typed_item_results.iter().cloned() {
+                        __result.push(Rc::new(
+                            crate::v1_compiler_infer_items::CheckedDeclaration {
+                                item: result.item.clone(),
+                                diagnostics: result.emissions.diagnostics.clone(),
+                            },
+                        ));
+                    }
+                    __result
+                }),
                 progress: ModuleTypecheckProgress::ItemsChecked,
                 module: typed_module.clone(),
                 items: grounded.items.clone(),
@@ -45549,7 +45566,7 @@ pub fn typecheck_scoped(
         scope,
         equality_key_census,
         program_source_closure,
-        v1_rt::rc_empty_map::<String, Rc<HashMap<String, Rc<Node>>>>(),
+        v1_rt::rc_empty_map::<String, Rc<HashMap<String, Rc<CheckedDeclaration>>>>(),
     )
 }
 
@@ -45560,7 +45577,7 @@ pub fn typecheck_reusing(
     scope: Rc<DeclarationScope>,
     equality_key_census: bool,
     program_source_closure: Rc<Vec<String>>,
-    retained: Rc<HashMap<String, Rc<HashMap<String, Rc<Node>>>>>,
+    retained: Rc<HashMap<String, Rc<HashMap<String, Rc<CheckedDeclaration>>>>>,
 ) -> Rc<TypecheckPass> {
     {
         let intern_table = seed_kernel_intern_table(intern_table.clone());
@@ -45953,7 +45970,7 @@ pub fn effect_incompleteness_diagnostics(
 }
 
 pub fn realize_module(
-    retained: Rc<HashMap<String, Rc<HashMap<String, Rc<Node>>>>>,
+    retained: Rc<HashMap<String, Rc<HashMap<String, Rc<CheckedDeclaration>>>>>,
     name: String,
     resolved_by_name: Rc<HashMap<String, Rc<ResolvedModule>>>,
     state: Rc<RealizeState>,
@@ -45979,7 +45996,9 @@ pub fn realize_module(
                     );
                     let previous = match v1_rt::map_get(&retained, name.clone()) {
                         Some(checked) => checked.clone(),
-                        std::option::Option::None => v1_rt::rc_empty_map::<String, Rc<Node>>(),
+                        std::option::Option::None => {
+                            v1_rt::rc_empty_map::<String, Rc<CheckedDeclaration>>()
+                        }
                     };
                     let tc_result = typecheck_module_reusing(
                         resolved.clone(),
@@ -46303,6 +46322,7 @@ pub fn rewire_type_env_parent_links(
                         m.type_env.source_indices.clone(),
                     );
                     Rc::new(crate::v1_compiler_infer_items::TypedModule {
+                        checks: m.checks.clone(),
                         progress: m.progress.clone(),
                         module: m.module.clone(),
                         items: m.items.clone(),
@@ -46376,6 +46396,7 @@ pub fn rewire_func_env_parent_links(
                         __result
                     }));
                 Rc::new(crate::v1_compiler_infer_items::TypedModule {
+                    checks: m.checks.clone(),
                     progress: m.progress.clone(),
                     module: m.module.clone(),
                     items: m.items.clone(),
@@ -46428,7 +46449,7 @@ pub fn reconcile_scoped(
         scope,
         equality_key_census,
         program_source_closure,
-        v1_rt::rc_empty_map::<String, Rc<HashMap<String, Rc<Node>>>>(),
+        v1_rt::rc_empty_map::<String, Rc<HashMap<String, Rc<CheckedDeclaration>>>>(),
     )
 }
 
@@ -46439,7 +46460,7 @@ pub fn reconcile_reusing(
     scope: Rc<DeclarationScope>,
     equality_key_census: bool,
     program_source_closure: Rc<Vec<String>>,
-    retained: Rc<HashMap<String, Rc<HashMap<String, Rc<Node>>>>>,
+    retained: Rc<HashMap<String, Rc<HashMap<String, Rc<CheckedDeclaration>>>>>,
 ) -> Rc<ReconciledPass> {
     {
         let pass = typecheck_reusing(

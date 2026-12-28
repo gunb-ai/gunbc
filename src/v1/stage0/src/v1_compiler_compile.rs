@@ -28,7 +28,7 @@ pub use crate::v1_compiler_dag_collect_support::DagNodeIds;
 pub use crate::v1_compiler_emit_core_support::EmitResult;
 pub use crate::v1_compiler_infer::DeclarationScope;
 use crate::v1_compiler_infer::DeclarationScope::*;
-pub use crate::v1_compiler_infer_items::{ResolvedGraph, TypedModule};
+pub use crate::v1_compiler_infer_items::{CheckedDeclaration, ResolvedGraph, TypedModule};
 pub use crate::v1_compiler_ownership::{analyze_ownership, OwnershipProof};
 pub use crate::v1_compiler_parse::ParseResult;
 pub use crate::v1_compiler_resolve::ModuleOccurrenceInput;
@@ -3539,14 +3539,14 @@ pub fn compile_frontend_with_options(
     compile_frontend_reusing(
         frontend,
         options,
-        v1_rt::rc_empty_map::<String, Rc<HashMap<String, Rc<Node>>>>(),
+        v1_rt::rc_empty_map::<String, Rc<HashMap<String, Rc<CheckedDeclaration>>>>(),
     )
 }
 
 pub fn compile_frontend_reusing(
     frontend: Rc<FrontendResult>,
     options: Rc<CompilePipelineOptions>,
-    retained: Rc<HashMap<String, Rc<HashMap<String, Rc<Node>>>>>,
+    retained: Rc<HashMap<String, Rc<HashMap<String, Rc<CheckedDeclaration>>>>>,
 ) -> Rc<ResolvedPipelineResult> {
     {
         let _ = v1_rt::trace_mark("compile.frontend.done".to_string());

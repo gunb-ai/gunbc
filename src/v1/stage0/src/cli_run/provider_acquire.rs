@@ -22,7 +22,7 @@ use crate::v1_compiler_compile::{
     self as compile, CompilePipelineOptions, ResolvedPipelineResult, SourceFile,
 };
 use crate::v1_compiler_infer;
-use crate::v1_compiler_infer_items::TypedModule;
+use crate::v1_compiler_infer_items::{CheckedDeclaration, TypedModule};
 use crate::v1_std_core::{ErrorNode, NewlineIndex};
 use im::HashMap;
 use std::rc::Rc;
@@ -215,13 +215,12 @@ impl ParsedSource {
 
 pub(super) type ParsedSources = std::collections::HashMap<String, Rc<ParsedSource>>;
 
-type Retained = HashMap<String, Rc<HashMap<String, Rc<crate::v1_std_core::Node>>>>;
+type Retained = HashMap<String, Rc<HashMap<String, Rc<CheckedDeclaration>>>>;
 
 #[derive(Default)]
 pub(super) struct CheckReuse {
     pub previous: Option<super::resolved_program_store::ResolvedProgramRecord>,
     pub inputs: Option<super::resolved_program_store::CheckInputs>,
-    started: bool,
 }
 
 impl CheckReuse {
@@ -303,32 +302,12 @@ impl CheckReuse {
         Some((format!("{:x}", context.finalize()), inputs))
     }
 
-    fn retained(&self, parsed: &compile::FrontendAccum) -> Option<Retained> {
-        use crate::v1_std_core::{CompilerDiagnostic, InferredNode};
+    fn retained(&self) -> Option<Retained> {
         let old = self.previous.as_ref()?;
         let (prior_context, prior) = old.checks.as_ref()?;
         let (context, current) = self.inputs.as_ref()?;
         if context != prior_context {
             return None;
-        }
-        // analyze_item resolves every declared return type before infer_item.
-        // Only diagnostics rebuilt independently of the retained bodies may
-        // be absent from their emissions.
-        let mut returns = std::collections::HashSet::new();
-        for input in parsed.module_inputs.iter() {
-            for item in input.module.children.iter() {
-                if let Some(InferredNode::Resolved { node }) = item.inferred.as_deref() {
-                    returns.insert((&node.span.file, node.span.start, node.span.end));
-                }
-            }
-        }
-        for d in old.graph.diagnostics.iter() {
-            match d.diagnostic.as_ref() {
-                CompilerDiagnostic::DeclarationRealizationProfile { .. } => {}
-                CompilerDiagnostic::UnlistedImportUse { span, .. }
-                    if returns.contains(&(&span.file, span.start, span.end)) => {}
-                _ => return None,
-            }
         }
         let mut invalid = std::collections::HashSet::new();
         let mut visibility = std::collections::HashSet::new();
@@ -353,16 +332,25 @@ impl CheckReuse {
         for module in old.graph.modules.iter() {
             let owner = module.func_env.name.clone();
             let mut items = HashMap::new();
-            for item in module.items.iter() {
+            for check in module.checks.iter() {
+                let item = &check.item;
                 let key = (owner.clone(), item.name.clone());
-                if !prior.contains_key(&key)
-                    || item.is_self_recursive
-                    || items.insert(item.name.clone(), item.clone()).is_some()
-                {
+                // A generated declaration has no authored body fingerprint.
+                // Check it and its readers again, including on earlier rounds
+                // where one of its inferred callees is not yet in scope.
+                if !prior.contains_key(&key) {
+                    invalid.insert(key);
+                    continue;
+                }
+                if items.insert(item.name.clone(), check.clone()).is_some() {
                     return None;
                 }
                 count += 1;
-                if invalid.is_empty() || invalid.contains(&key) {
+                if item.span.file != module.module.span.file {
+                    invalid.insert(key);
+                    continue;
+                }
+                if invalid.contains(&key) {
                     continue;
                 }
                 // A newly visible or removed declaration can change a formerly
@@ -560,23 +548,19 @@ impl BatchFrontend {
         let mut checked = Retained::new();
         let mut unchanged = None;
         if let Some(state) = reuse.as_deref_mut() {
-            // A retry acquired new evidence from an earlier check. Until those
-            // reads are stored, only a single settled round supplies checks.
-            state.inputs = if std::mem::replace(&mut state.started, true) {
-                None
-            } else {
-                CheckReuse::inputs(&parsed, &self.files, &options)
-            };
+            // Compare each round with the last settled program. Acquisition
+            // still derives the current round's reads. Only the final round's
+            // inputs travel with the graph when the loader publishes it.
+            state.inputs = CheckReuse::inputs(&parsed, &self.files, &options);
             if state.inputs.is_some()
                 && state
                     .previous
                     .as_ref()
                     .is_some_and(|p| p.checks == state.inputs)
             {
-                unchanged = state.previous.take().map(|p| p.graph);
+                unchanged = state.previous.as_ref().map(|p| p.graph.clone());
             } else {
-                checked = state.retained(&parsed).unwrap_or_default();
-                state.previous = None;
+                checked = state.retained().unwrap_or_default();
             }
         }
         let mut parsed = parsed;
@@ -646,10 +630,11 @@ impl BatchFrontend {
         if let Some(graph) = result.graph.as_ref() {
             for m in graph.modules.iter() {
                 let retained = checked.get(&m.func_env.name);
-                for item in m.items.iter() {
+                for check in m.checks.iter() {
+                    let item = &check.item;
                     let reused = retained
                         .and_then(|items| items.get(&item.name))
-                        .is_some_and(|old| Rc::ptr_eq(old, item));
+                        .is_some_and(|old| Rc::ptr_eq(&old.item, item));
                     super::demand_acquire::observe_load(
                         if reused { "reuse" } else { "typed" },
                         &format!("{}.{}", m.func_env.name, item.name),
@@ -1248,7 +1233,7 @@ pub(super) mod tests {
     /// crossing is the nonempty-transport half). Over the parsed `src/v1/04_infer.dag`:
     /// an `InferEmissions` record literal appears only inside its authority functions, and a
     /// `.diagnostics` / `.provider_demands` read off an emissions value appears only there and at
-    /// `typecheck_module_demanded`'s stage-boundary finalization. Construction is identified exactly, by the
+    /// `typecheck_module_reusing`'s stage-boundary finalization. Construction is identified exactly, by the
     /// literal's type name. Projection is identified SYNTACTICALLY -- a field read whose base is a
     /// `.emissions` field or a local whose name ends in `emissions` -- so a projection through a
     /// differently-named local escapes it; the next rung is the same reader over the typed graph,
@@ -1264,7 +1249,7 @@ pub(super) mod tests {
             "infer_emissions_filter_diagnostics",
             "infer_emissions_concat_all",
         ];
-        const FINALIZATION: &str = "typecheck_module_demanded";
+        const FINALIZATION: &str = "typecheck_module_reusing";
         let path = "src/v1/04_infer.dag";
         let content = std::fs::read_to_string(super::super::process_workspace_root().join(path))
             .expect("04_infer.dag is readable");

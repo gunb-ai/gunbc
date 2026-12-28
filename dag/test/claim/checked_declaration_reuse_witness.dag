@@ -131,3 +131,127 @@ test fn two_roots_recheck_only_the_changed_function_and_its_readers() -> std.pro
 test fn run_and_test_share_checks_and_judge_both_claims_again_after_edits() -> std.process.ProcessExit {
   test.claim.checked_declaration_reuse_witness.check_series(claims: true)
 }
+
+fn diagnostic_source(edited: Bool) -> String {
+  concat(
+    "module probe_recheck.app\n",
+    "fn probe_recheck_first() -> std.process.ProcessExit {\n",
+    "  let word = \"ok\"\n",
+    "  let label = word as std.types.NonEmptyStr\n",
+    "  if probe_recheck.app.countdown(n: 3) == 0 { std.process.ExitSuccess }\n",
+    "  else { std.process.ExitFailure { code: 41, reason: label } }\n",
+    "}\n",
+    "fn countdown(n: Int) -> Int {\n",
+    "  if n == 0 { 0 } else { countdown(n: n - 1) }\n",
+    "}\n",
+    "fn probe_recheck_second() -> std.process.ProcessExit {\n",
+    "  let word = \"ok\"\n",
+    "  let label = ",
+    if edited { "\"ok\"" } else { "word" },
+    " as std.types.NonEmptyStr\n",
+    "  if 4 == 4 { std.process.ExitSuccess }\n",
+    "  else { std.process.ExitFailure { code: 42, reason: label } }\n",
+    "}\n"
+  )
+}
+
+fn inferred_source(edited: Bool) -> String {
+  concat(
+    "module probe_recheck.app\n",
+    "type LocatedValues { value: std.types.Map<String, v2.std.diagnostic.Locus> }\n",
+    "fn probe_recheck_first() -> std.process.ProcessExit {\n",
+    "  let a = probe_recheck.app.LocatedValues { value: std.algebra.empty_map() }\n",
+    "  if a == a { std.process.ExitSuccess }\n",
+    "  else { std.process.ExitFailure { code: 41, reason: \"map equality\" } }\n",
+    "}\n",
+    "fn probe_recheck_second() -> std.process.ProcessExit {\n",
+    "  if 2 == ", if edited { "1" } else { "2" }, " { std.process.ExitSuccess }\n",
+    "  else { std.process.ExitFailure { code: 42, reason: \"changed\" } }\n",
+    "}\n"
+  )
+}
+
+type PairedEdit = RemoveOneWarning | ChangeBesideDerivedEquality
+
+fn check_pair(dir: String, bin: String, change: test.claim.checked_declaration_reuse_witness.PairedEdit, edited: Bool) -> std.process.ProcessExit {
+  let path = concat(dir, "/app.dag")
+  let derived = change == test.claim.checked_declaration_reuse_witness.ChangeBesideDerivedEquality
+  let source = if derived {
+    test.claim.checked_declaration_reuse_witness.inferred_source(edited: edited)
+  } else {
+    test.claim.checked_declaration_reuse_witness.diagnostic_source(edited: edited)
+  }
+  let staged = extdeps.filesystem.filesystem_io.Filesystem.Write(path: path, content: source)
+  if !staged.success { return std.process.exit_failure(reason: "Cannot stage the edit fixture") }
+  let first = "probe_recheck.app.probe_recheck_first"
+  let second = "probe_recheck.app.probe_recheck_second"
+  let result = extdeps.gunbc.gunbc.WitnessBin.Run(
+    workdir: extdeps.git.inspect.git.Inspect.Toplevel().path,
+    bin_path: "env" as std.types.FilePath,
+    args: ["GUNBC_LOAD_SEQUENCE=1", bin, "run", "--dry-run", "--source-root", dir,
+      "--source-root", "dag", "--source-root", "src/v2", "--entry", path, "--function", first, "--function", second],
+    stderr_capture: std.shell_stream_capture.Complete
+  )
+  let answer = if edited && derived {
+    result.exit_code == 42 && std.algebra.string_contains(s: result.stderr, pattern: "changed")
+  } else { result.exit_code == 0 }
+  if !answer || result.stderr_truncated {
+    return std.process.exit_failure(reason: "The staged pair failed to return the expected answers")
+  }
+  let lines = std.host_text.string_split_on(s: result.stderr, delimiter: "\n")
+  if derived {
+    let required = ["std.algebra.map_values_eq", "v2.std.diagnostic.locus_eq", "probe_recheck.app.equality_derivedLocatedValues"]
+    if !all(required, name => count(filter(lines, l => l == concat("[load-sequence] retain ", name))) == 1) {
+      return std.process.exit_failure(reason: "The selected graph lost a comparison or its callee")
+    }
+    let location = "probe_recheck.app.LocatedValues"
+    let comparison = "probe_recheck.app.equality_derivedLocatedValues"
+    let work = filter(lines, l => starts_with(s: l, prefix: "[load-sequence] typed probe_recheck.app.") ||
+      starts_with(s: l, prefix: "[load-sequence] reuse probe_recheck.app."))
+    let typed = "[load-sequence] typed "
+    let expected = [
+      concat(typed, location), concat(typed, first), concat(typed, second), concat(typed, comparison),
+      concat(if edited { "[load-sequence] reuse " } else { typed }, location),
+      concat(typed, first), concat(typed, second), concat(typed, comparison)
+    ]
+    return test.claim.entry_sequence_wet_witness.compare_visits(expected: expected, observed: work, step: 2)
+  }
+  let work = filter(lines, l => starts_with(s: l, prefix: "[load-sequence] typed ") || starts_with(s: l, prefix: "[load-sequence] reuse "))
+  let declarations = ["std.types.Bool", "std.types.NonEmptyStr", "std.types.string_non_empty", first, "probe_recheck.app.countdown", second, "std.process.ProcessExit"]
+  let expected = map(declarations, name =>
+    concat("[load-sequence] ", if edited && name != second { "reuse " } else { "typed " }, name))
+  let prefix = concat("[load-diagnostic] retain ", path, ":")
+  let seen = filter(lines, line => starts_with(s: line, prefix: prefix))
+  let signatures = ["53..76", "119..140", "386..409", "452..473"]
+  let casts = if edited { ["116..118"] } else { ["116..118", "449..451"] }
+  let spans = std.algebra.list_append(left: signatures, right: casts)
+  if count(seen) != count(spans) || !all(spans, span => count(filter(seen, line => line == concat(prefix, span))) == 1) {
+    std.process.exit_failure(reason: concat("Unexpected diagnostic spans ", join(seen, ", ")))
+  } else {
+    test.claim.entry_sequence_wet_witness.compare_visits(expected: expected, observed: work, step: 1)
+  }
+}
+
+fn paired_edit(change: test.claim.checked_declaration_reuse_witness.PairedEdit) -> std.process.ProcessExit {
+  let dir = test.claim.serving.demand_serve_program_image_wet_witness.w_stage(label: "checks")
+  let store = test.claim.serving.demand_serve_program_image_wet_witness.w_bin_dir(label: "checks")
+  let bin = test.claim.serving.demand_serve_program_image_wet_witness.w_bin(dir: store, store: true)
+  let verdict = if dir == "" || bin == "" {
+    std.process.exit_failure(reason: "Cannot stage the edit")
+  } else {
+    match test.claim.checked_declaration_reuse_witness.check_pair(change: change, dir: dir, bin: bin, edited: false) {
+      std.process.ExitSuccess => test.claim.checked_declaration_reuse_witness.check_pair(change: change, dir: dir, bin: bin, edited: true)
+      std.process.ExitFailure { code: c, reason: r } => std.process.ExitFailure { code: c, reason: r }
+    }
+  }
+  let cleaned = test.claim.serving.demand_serve_program_image_wet_witness.w_cleanup(dirs: [dir, store])
+  if cleaned { verdict } else { std.process.exit_failure(reason: "Cannot remove the edit fixture") }
+}
+
+test fn editing_one_cast_keeps_the_other_diagnostic_and_reuses_the_recursive_helper() -> std.process.ProcessExit {
+  test.claim.checked_declaration_reuse_witness.paired_edit(change: test.claim.checked_declaration_reuse_witness.RemoveOneWarning)
+}
+
+test fn a_changed_answer_rechecks_beside_a_derived_comparison_without_losing_its_callees() -> std.process.ProcessExit {
+  test.claim.checked_declaration_reuse_witness.paired_edit(change: test.claim.checked_declaration_reuse_witness.ChangeBesideDerivedEquality)
+}

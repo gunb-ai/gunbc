@@ -469,6 +469,13 @@ pub(super) fn observe_graph(action: &str, graph: &v1_compiler_compile::ResolvedG
         for module in graph.modules.iter() {
             observe_items(action, &module.module, &module.items);
         }
+        for diagnostic in graph.diagnostics.iter() {
+            let span = crate::v1_std_core::diagnostic_to_span(diagnostic.diagnostic.clone());
+            eprintln!(
+                "[load-diagnostic] {action} {}:{}..{}",
+                span.file, span.start, span.end
+            );
+        }
     }
 }
 

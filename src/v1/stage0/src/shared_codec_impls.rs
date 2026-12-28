@@ -465,6 +465,21 @@ impl crate::shared_codec::SharedCodec for crate::v1_compiler_infer_env::CensusIm
     }
 }
 
+impl crate::shared_codec::SharedCodec for crate::v1_compiler_infer_items::CheckedDeclaration {
+    fn encode(&self, enc: &mut crate::shared_codec::Encoder) {
+        self.item.encode(enc);
+        self.diagnostics.encode(enc);
+    }
+    fn decode(
+        dec: &mut crate::shared_codec::Decoder<'_>,
+    ) -> Result<Self, crate::shared_codec::DecodeError> {
+        Ok(crate::v1_compiler_infer_items::CheckedDeclaration {
+            item: crate::shared_codec::SharedCodec::decode(dec)?,
+            diagnostics: crate::shared_codec::SharedCodec::decode(dec)?,
+        })
+    }
+}
+
 impl crate::shared_codec::SharedCodec for crate::std_algebra::CollectionSizeEffect {
     fn encode(&self, enc: &mut crate::shared_codec::Encoder) {
         match self {
@@ -4098,6 +4113,7 @@ impl crate::shared_codec::SharedCodec for crate::v1_compiler_type_head_exposure:
 
 impl crate::shared_codec::SharedCodec for crate::v1_compiler_infer_items::TypedModule {
     fn encode(&self, enc: &mut crate::shared_codec::Encoder) {
+        self.checks.encode(enc);
         self.module.encode(enc);
         self.items.encode(enc);
         self.progress.encode(enc);
@@ -4112,6 +4128,7 @@ impl crate::shared_codec::SharedCodec for crate::v1_compiler_infer_items::TypedM
         dec: &mut crate::shared_codec::Decoder<'_>,
     ) -> Result<Self, crate::shared_codec::DecodeError> {
         Ok(crate::v1_compiler_infer_items::TypedModule {
+            checks: crate::shared_codec::SharedCodec::decode(dec)?,
             module: crate::shared_codec::SharedCodec::decode(dec)?,
             items: crate::shared_codec::SharedCodec::decode(dec)?,
             progress: crate::shared_codec::SharedCodec::decode(dec)?,

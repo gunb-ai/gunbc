@@ -140,7 +140,14 @@ pub fn module_typecheck_progress_sibling_field_dissolution_trigger() -> Rc<Disso
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct CheckedDeclaration {
+    pub item: Rc<crate::v1_std_core::Node>,
+    pub diagnostics: Rc<Vec<Rc<crate::v1_std_core::ErrorNode>>>,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct TypedModule {
+    pub checks: Rc<Vec<Rc<CheckedDeclaration>>>,
     pub module: Rc<crate::v1_std_core::Node>,
     pub items: Rc<Vec<Rc<crate::v1_std_core::Node>>>,
     pub progress: ModuleTypecheckProgress,
