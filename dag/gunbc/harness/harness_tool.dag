@@ -718,18 +718,14 @@ fn harness_unimplemented_tool_detail(tool: gunbc.harness.harness_tool_kind.Harne
 
 fn harness_validate_worktree(environment: HarnessToolEnvironment, kind: String, target: String) -> HarnessToolOutcome {
   let worktree = environment.working_directory as String
-  let identity_file = gunbc.harness.harness_operator_route.harness_validation_identity_file(
-    named: gunbc.environment_value.environment_value_trimmed(name: gunbc.compute.remote_build_client.remote_build_client_identity_file_variable as std.types.NonEmptyStr),
-    custody: gunbc.harness.harness_operator_route.operator_credential_custody(),
-  )
   if kind == "test" {
     harness_validation_outcome(
-      exit: gunbc.compute.remote_build_client.remote_test_cli(worktree: worktree, pattern: target, receipt_path: gunbc.compute.test_run.test_process_receipt_path(worktree: worktree), identity_file: identity_file),
+      exit: gunbc.compute.remote_build_client.remote_test_cli(worktree: worktree, pattern: target, receipt_path: gunbc.compute.test_run.test_process_receipt_path(worktree: worktree)),
       receipt_path: gunbc.compute.test_run.test_process_receipt_path(worktree: worktree),
     )
   } else if kind == "compile" {
     harness_validation_outcome(
-      exit: gunbc.compute.remote_build_client.remote_compile_cli(worktree: worktree, entry: target, receipt_path: gunbc.compute.test_run.compile_process_receipt_path(worktree: worktree), identity_file: identity_file),
+      exit: gunbc.compute.remote_build_client.remote_compile_cli(worktree: worktree, entry: target, receipt_path: gunbc.compute.test_run.compile_process_receipt_path(worktree: worktree)),
       receipt_path: gunbc.compute.test_run.compile_process_receipt_path(worktree: worktree),
     )
   } else {

@@ -189,16 +189,6 @@ fn operator_custody_file_path(custody: OperatorCredentialCustody, file: gunbc.ha
   }
 }
 
-fn harness_validation_identity_file(named: String?, custody: OperatorCredentialCustody) -> String? {
-  match gunbc.compute.remote_build_client.remote_build_client_named_identity_file(named: named) {
-    std.optional.Present { value: named_path } => std.optional.Present { value: named_path as String }
-    std.optional.Absent => match operator_custody_file_path(custody: custody, file: gunbc.harness.harness_operator_credential.operator_remote_build_credential_file) {
-      std.optional.Present { value: handed } => std.optional.Present { value: handed as String }
-      std.optional.Absent => none
-    }
-  }
-}
-
 fn operator_credential_path(route: HarnessOperatorRoute) -> std.types.NonEmptyStr? {
   operator_custody_file_path(custody: operator_credential_custody(), file: route.credential)
 }
