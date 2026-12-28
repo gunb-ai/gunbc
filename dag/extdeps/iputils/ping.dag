@@ -1,0 +1,42 @@
+module extdeps.iputils.ping
+
+
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
+    locator: "man7.org/linux/man-pages/man8/ping.8.html"
+  }
+}
+
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
+      module_path: "extdeps.iputils.ping",
+      decl_name: "ping_binary_name",
+      field: std.decl_ref.WholeDeclaration
+    }
+  },
+  first_citation: extdeps_external_authority_anchor,
+  further_citations: []
+}
+
+data ping_binary_name: std.types.NonEmptyStr = "ping"
+
+fn ping_once_argv(address: String, device: String) -> std.types.List<String> {
+  [ping_binary_name as String, "-c", "1", "-W", "1", "-I", device, address]
+}
+
+type PingOnceResult = PingReplied | PingSilent | PingUnanswerable
+
+data ping_once_answered_summary: String = "1 packets transmitted, 1 received, 0% packet loss,"
+data ping_once_silent_summary: String = "1 packets transmitted, 0 received, 100% packet loss,"
+
+fn ping_once_summary_is(stdout: String, summary: String) -> Bool {
+  any(split(s: stdout, delimiter: "\n"), l => starts_with(s: l, prefix: summary))
+}
+
+fn ping_once_result(exit_code: Int, stdout: String, stderr: String) -> PingOnceResult {
+  if exit_code == 0 && ping_once_summary_is(stdout: stdout, summary: ping_once_answered_summary) { PingReplied }
+  else if exit_code == 1 && std.algebra.trim(s: stderr) == "" && ping_once_summary_is(stdout: stdout, summary: ping_once_silent_summary) { PingSilent }
+  else { PingUnanswerable }
+}
