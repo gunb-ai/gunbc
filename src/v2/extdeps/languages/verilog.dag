@@ -961,8 +961,8 @@ fn verilog_named_edge(name: v2.std.node.Symbol, target: v2.std.node.Node) -> v2.
 
 fn verilog_row_or_empty(lhs: v2.std.node.Symbol, emitted: v2.std.node.Node) -> v2.std.node.Node {
   match verilog_relation_row_for(lhs: lhs, emitted: emitted) {
-    Holds { value: row } => row
-    Violates { diagnostic: _ } => verilog_conj(children: [])
+    v2.std.witness.Holds { value: row } => row
+    v2.std.witness.Violates { diagnostic: _ } => verilog_conj(children: [])
   }
 }
 
@@ -1196,7 +1196,7 @@ type VerilogEmission
 
 fn verilog_emit_module(module_node: v2.std.node.Node, spellings: std.types.Map<v2.std.node.Symbol, String>) -> VerilogEmission {
   match verilog_relation_row_for(lhs: ^verilog_production_ansi_module_decl, emitted: module_node) {
-    Holds { value: row } =>
+    v2.std.witness.Holds { value: row } =>
       match v2.compiler.target_serialize.target_serialize_derived_row_bounded(
         remaining: 4096,
         target: verilog_target_model_for(row: row, spellings: spellings),
@@ -1205,7 +1205,7 @@ fn verilog_emit_module(module_node: v2.std.node.Node, spellings: std.types.Map<v
         v2.std.diagnostic.Accepted { value: text, diagnostics: _ } => VerilogEmitted { source: v2.std.compilers.target_model.render_target_text(t: text) }
         v2.std.diagnostic.Rejected { diagnostics: d } => VerilogEmissionRefused { reason: v2.std.diagnostic.diagnostics_fatal_reason(d: d) }
       }
-    Violates { diagnostic: d } => VerilogEmissionRefused { reason: d.reason }
+    v2.std.witness.Violates { diagnostic: d } => VerilogEmissionRefused { reason: d.reason }
   }
 }
 

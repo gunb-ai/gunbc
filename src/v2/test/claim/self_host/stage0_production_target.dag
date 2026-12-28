@@ -98,6 +98,10 @@ type Stage0BoundaryRead
   | Stage0BoundaryReadEmpty
   | Stage0BoundaryReadCarried { source: String }
 
+fn stage0_source_carried(read: v2.compiler.source_authority.DagSourceReadWitness) -> String {
+  read.source.carried
+}
+
 fn stage0_boundary_read_of(path: String) -> Stage0BoundaryRead {
   match v2.compiler.source_authority_read.source_root_ingest_from_source_refs(
     refs: (std.algebra.Cons { head: v2.compiler.source_authority_read.source_ref_for_observed_storage_path(path: path, source_root: v2.std.cross_tree.import_model.V2Tree), tail: std.algebra.Empty })
@@ -106,7 +110,7 @@ fn stage0_boundary_read_of(path: String) -> Stage0BoundaryRead {
     v2.std.diagnostic.Accepted { value: ingest, diagnostics: _ } =>
       match ingest {
         std.algebra.Empty => Stage0BoundaryReadEmpty
-        std.algebra.Cons { head: read, tail: _ } => Stage0BoundaryReadCarried { source: read.source.carried }
+        std.algebra.Cons { head: read, tail: _ } => Stage0BoundaryReadCarried { source: v2.test.claim.self_host.stage0_production_target.stage0_source_carried(read: read) }
       }
   }
 }
