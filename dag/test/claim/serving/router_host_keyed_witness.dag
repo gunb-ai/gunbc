@@ -106,7 +106,7 @@ test fn witness_h11_and_srv3_rows_serve_under_the_host_keyed_fold() -> Bool {
   match gunbc.serving.router_dev_policy.router_dev_first_party() {
     gunbc.serving.router_dev_policy.RouterDevFirstPartyRefused { reason: _ } => false
     gunbc.serving.router_dev_policy.RouterDevFirstPartyRows { rows: rs } =>
-      row_in_service(rs, gunbc.serving.serving_card_name.machine_card_name(machine: gunbc.hostname_allocation.fleet_machine_dan, card: 0) as String) && row_in_service(rs, gunbc.serving.serving_card_name.machine_card_name(machine: gunbc.hostname_allocation.fleet_machine_dan, card: 1) as String) && row_in_service(rs, gunbc.serving.serving_card_name.machine_card_name(machine: gunbc.hostname_allocation.fleet_machine_dan, card: 2) as String) && row_in_service(rs, gunbc.serving.serving_card_name.machine_card_name(machine: gunbc.hostname_allocation.fleet_machine_dan, card: 3) as String)
+      row_in_service(rs, gunbc.serving.serving_card_name.machine_card_name(machine: gunbc.hostname_allocation.fleet_machine_dan, card: 0) as String) && row_in_service(rs, gunbc.serving.serving_card_name.machine_card_name(machine: gunbc.hostname_allocation.fleet_machine_dan, card: 1) as String)
       && row_in_service(rs, gunbc.serving.serving_card_name.machine_card_name(machine: gunbc.hostname_allocation.fleet_machine_srv3, card: 0) as String) && row_in_service(rs, gunbc.serving.serving_card_name.machine_card_name(machine: gunbc.hostname_allocation.fleet_machine_srv3, card: 1) as String)
   }
 }
@@ -217,10 +217,10 @@ fn renamed_rows() -> std.types.List<RenamedRow> {
   [
     RenamedRow { machine: gunbc.hostname_allocation.fleet_machine_srv1, card: 0, old: "srv1-vllm" },
     RenamedRow { machine: gunbc.hostname_allocation.fleet_machine_srv1, card: 1, old: "srv1-vllm-1" },
-    RenamedRow { machine: gunbc.hostname_allocation.fleet_machine_dan, card: 0, old: "h11-05" },
-    RenamedRow { machine: gunbc.hostname_allocation.fleet_machine_dan, card: 1, old: "h11-07" },
-    RenamedRow { machine: gunbc.hostname_allocation.fleet_machine_dan, card: 2, old: "h11-08" },
-    RenamedRow { machine: gunbc.hostname_allocation.fleet_machine_dan, card: 3, old: "h11-88" },
+    RenamedRow { machine: gunbc.hostname_allocation.fleet_machine_dan, card: 0, old: "dan-strata-0" },
+    RenamedRow { machine: gunbc.hostname_allocation.fleet_machine_dan, card: 1, old: "dan-strata-1" },
+    RenamedRow { machine: gunbc.hostname_allocation.fleet_machine_ken, card: 0, old: "ken" },
+    RenamedRow { machine: gunbc.hostname_allocation.fleet_machine_john, card: 0, old: "john" },
     RenamedRow { machine: gunbc.hostname_allocation.fleet_machine_srv3, card: 0, old: "srv3-strata-0" },
     RenamedRow { machine: gunbc.hostname_allocation.fleet_machine_srv3, card: 1, old: "srv3-strata-1" },
     RenamedRow { machine: gunbc.hostname_allocation.fleet_machine_srv4, card: 0, old: "srv4-strata-0" },
@@ -232,10 +232,28 @@ test fn witness_every_renamed_row_still_answers_for_its_old_name() -> Bool {
   match gunbc.serving.router_dev_policy.router_dev_first_party() {
     gunbc.serving.router_dev_policy.RouterDevFirstPartyRefused { reason: _ } => false
     gunbc.serving.router_dev_policy.RouterDevFirstPartyRows { rows: rs } =>
-      count(rs) == count(renamed_rows())
-        && all(renamed_rows(), r => match row_named(rs, gunbc.serving.serving_card_name.machine_card_name(machine: r.machine, card: r.card) as String) {
+      all(rs, u => count(u.retiring_names) > 0) && all(renamed_rows(), r => match row_named(rs, gunbc.serving.serving_card_name.machine_card_name(machine: r.machine, card: r.card) as String) {
           std.optional.Present { value: u } => any(u.retiring_names, n => n == r.old)
           std.optional.Absent => false
         })
+  }
+}
+
+test fn witness_every_row_has_one_set_of_turn_figures_and_no_figures_lack_a_row() -> Bool {
+  let turns = gunbc.serving.router_card_turns.router_card_turns()
+  match gunbc.serving.router_dev_policy.router_dev_first_party() {
+    gunbc.serving.router_dev_policy.RouterDevFirstPartyRefused { reason: _ } => false
+    gunbc.serving.router_dev_policy.RouterDevFirstPartyRows { rows: rs } =>
+      count(rs) == count(turns)
+        && all(rs, u => count(filter(turns, t => t.card == u.name)) == 1)
+        && all(turns, t => std.measure.tokens_per_second_count(r: t.turn.prefill.rate) > 0 && std.measure.second_count(s: gunbc.serving.router_card_turns.reply_seconds(figure: t.turn.reply)) > 0)
+  }
+}
+
+test fn witness_every_served_port_is_granted_to_the_router() -> Bool {
+  let ports = gunbc.serving.router_dev_policy.router_dev_served_ports()
+  match gunbc.serving.router_dev_policy.router_dev_first_party() {
+    gunbc.serving.router_dev_policy.RouterDevFirstPartyRefused { reason: _ } => false
+    gunbc.serving.router_dev_policy.RouterDevFirstPartyRows { rows: rs } => all(rs, u => starts_with(s: u.name, prefix: "srv1-") || count(filter(ports, p => p == u.port)) == 1)
   }
 }
