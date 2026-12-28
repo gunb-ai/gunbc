@@ -1,0 +1,280 @@
+module gunbc.compute.machine_room
+
+
+type HeatReading {
+  part: gunbc.compute.part_temperature_limit.HeatedPart
+  sensor: std.types.NonEmptyStr
+  sample: product.host_health.TemperatureSample
+  read_at: std.types.EpochSecs
+}
+
+type CircuitDraw
+  = DrawMeasured { watts: std.measure.Watt, read_at: std.types.EpochSecs }
+  | DrawAtMost { watts: std.measure.Watt }
+
+type CircuitLoad {
+  circuit: std.decl_ref.DeclarationRef?
+  draw: CircuitDraw
+}
+
+type RoomBefore = TookNewWork | WasResting
+
+type RestingHealth
+  = HealthCheckPassed { read_at: std.types.EpochSecs }
+  | HealthCheckFailed { cause: std.types.NonEmptyStr }
+  | HealthCheckMissing
+
+type RoomSubject
+  = WholeHost
+  | OneAccelerator
+
+type RoomRefusal
+  = NoHeatReading { part: gunbc.compute.part_temperature_limit.HeatedPart }
+  | HeatReadingUnavailable { sensor: std.types.NonEmptyStr }
+  | HeatReadingOld { sensor: std.types.NonEmptyStr }
+  | TooHot { sensor: std.types.NonEmptyStr, read: std.measure.Celsius, limit: gunbc.compute.part_temperature_limit.PartTemperatureLimit, needed: std.measure.CelsiusDelta }
+  | NoCircuitDraw { circuit: String }
+  | CircuitDrawOld { circuit: String }
+  | CircuitFull { circuit: String, drawn: std.measure.Watt, usable: std.measure.Watt }
+  | RestingWithoutHealthCheck { why: std.types.NonEmptyStr }
+
+type MachineRoom
+  = TakesNewWork
+  | TakesNoNewWork { first: RoomRefusal, others: std.types.List<RoomRefusal> }
+
+data stop_below_limit: std.measure.CelsiusDelta = std.measure.celsius_delta(count: 5)
+data resume_below_limit: std.measure.CelsiusDelta = std.measure.celsius_delta(count: 8)
+data stop_circuit_share: std.measure.Percent = std.measure.percent(count: 80)
+data resume_circuit_share: std.measure.Percent = std.measure.percent(count: 75)
+data reading_lasts: std.measure.Second = std.measure.second(count: 60)
+data conservative_circuit_limit: std.measure.Watt = std.measure.watt(count: 1200)
+
+fn degrees_needed(before: RoomBefore) -> std.measure.CelsiusDelta {
+  match before { TookNewWork => stop_below_limit WasResting => resume_below_limit }
+}
+
+fn circuit_share(before: RoomBefore) -> std.measure.Percent {
+  match before { TookNewWork => stop_circuit_share WasResting => resume_circuit_share }
+}
+
+fn is_current(read_at: std.types.EpochSecs, now: std.types.EpochSecs) -> Bool {
+  read_at <= now && now - read_at <= std.measure.second_count(s: reading_lasts)
+}
+
+fn parts_that_must_be_read(subject: RoomSubject) -> std.types.List<gunbc.compute.part_temperature_limit.HeatedPart> {
+  match subject {
+    WholeHost => [gunbc.compute.part_temperature_limit.HeatedProcessor, gunbc.compute.part_temperature_limit.HeatedMemory]
+    OneAccelerator => [gunbc.compute.part_temperature_limit.HeatedAccelerator]
+  }
+}
+
+fn reading_is_present(reading: HeatReading) -> Bool {
+  match reading.sample {
+    product.host_health.TemperatureReadingPresent { celsius: _ } => true
+    product.host_health.TemperatureReadingUnavailable => false
+    product.host_health.TemperatureSensorDisabled => false
+  }
+}
+
+fn heat_refusals(
+  host: gunbc.fleet.fleet_intent.ComputeHost,
+  reading: HeatReading,
+  before: RoomBefore,
+  now: std.types.EpochSecs,
+) -> std.types.List<RoomRefusal> {
+  match reading.sample {
+    product.host_health.TemperatureSensorDisabled => []
+    product.host_health.TemperatureReadingUnavailable => [HeatReadingUnavailable { sensor: reading.sensor }]
+    product.host_health.TemperatureReadingPresent { celsius: read } =>
+      if !is_current(read_at: reading.read_at, now: now) {
+        [HeatReadingOld { sensor: reading.sensor }]
+      } else {
+        let limit = gunbc.compute.part_temperature_limit.host_part_temperature_limit(host: host, part: reading.part)
+        let needed = degrees_needed(before: before)
+        let below = std.measure.celsius_count(c: gunbc.compute.part_temperature_limit.part_temperature_limit_celsius(limit: limit)) - std.measure.celsius_count(c: read)
+        if below >= std.measure.celsius_delta_count(delta: needed) { [] } else { [TooHot { sensor: reading.sensor, read: read, limit: limit, needed: needed }] }
+      }
+  }
+}
+
+type CircuitToJudge {
+  identity: std.decl_ref.DeclarationRef?
+  label: String
+  carries: std.measure.Watt
+}
+
+fn circuits_to_judge(circuits: std.types.List<gunbc.fleet.fleet_power_circuit.SharedPowerCircuit>) -> std.types.List<CircuitToJudge> {
+  if std.algebra.non_empty(xs: circuits) {
+    map(circuits, c => CircuitToJudge {
+      identity: std.optional.Present { value: gunbc.fleet.fleet_power_circuit.circuit_identity(c: c) },
+      label: gunbc.fleet.fleet_power_circuit.circuit_label(c: c) as String,
+      carries: match gunbc.fleet.fleet_power_circuit.circuit_carry_limit(c: c) {
+        std.optional.Present { value: w } => w
+        std.optional.Absent => conservative_circuit_limit
+      },
+    })
+  } else {
+    [CircuitToJudge { identity: std.optional.Absent, label: "the unrecorded circuit this machine is on", carries: conservative_circuit_limit }]
+  }
+}
+
+fn same_circuit(a: std.decl_ref.DeclarationRef?, b: std.decl_ref.DeclarationRef?) -> Bool {
+  match a {
+    std.optional.Absent => match b { std.optional.Absent => true std.optional.Present { value: _ } => false }
+    std.optional.Present { value: x } => match b {
+      std.optional.Absent => false
+      std.optional.Present { value: y } => std.decl_ref.declaration_ref_eq(a: x, b: y)
+    }
+  }
+}
+
+fn usable_watts(circuit: CircuitToJudge, before: RoomBefore) -> std.measure.Watt {
+  std.measure.watt(count: std.measure.watt_count(w: circuit.carries) * std.measure.percent_count(p: circuit_share(before: before)) / 100)
+}
+
+fn full_refusals(circuit: CircuitToJudge, drawn: std.measure.Watt, usable: std.measure.Watt) -> std.types.List<RoomRefusal> {
+  if std.measure.watt_count(w: drawn) < std.measure.watt_count(w: usable) { [] } else { [CircuitFull { circuit: circuit.label, drawn: drawn, usable: usable }] }
+}
+
+fn draw_refusals(circuit: CircuitToJudge, draw: CircuitDraw, before: RoomBefore, now: std.types.EpochSecs) -> std.types.List<RoomRefusal> {
+  let usable = usable_watts(circuit: circuit, before: before)
+  match draw {
+    DrawAtMost { watts: w } => full_refusals(circuit: circuit, drawn: w, usable: usable)
+    DrawMeasured { watts: w, read_at: at } => if is_current(read_at: at, now: now) { full_refusals(circuit: circuit, drawn: w, usable: usable) } else { [CircuitDrawOld { circuit: circuit.label }] }
+  }
+}
+
+fn circuit_refusals(circuit: CircuitToJudge, loads: std.types.List<CircuitLoad>, before: RoomBefore, now: std.types.EpochSecs) -> std.types.List<RoomRefusal> {
+  let known = filter(loads, l => same_circuit(a: l.circuit, b: circuit.identity))
+  if std.algebra.non_empty(xs: known) {
+    flat_map(known, l => draw_refusals(circuit: circuit, draw: l.draw, before: before, now: now))
+  } else {
+    [NoCircuitDraw { circuit: circuit.label }]
+  }
+}
+
+fn health_refusals(before: RoomBefore, health: RestingHealth, now: std.types.EpochSecs) -> std.types.List<RoomRefusal> {
+  match before {
+    TookNewWork => []
+    WasResting => match health {
+      HealthCheckPassed { read_at: at } => if is_current(read_at: at, now: now) { [] } else { [RestingWithoutHealthCheck { why: "the last health check is too old" as std.types.NonEmptyStr }] }
+      HealthCheckFailed { cause: c } => [RestingWithoutHealthCheck { why: c }]
+      HealthCheckMissing => [RestingWithoutHealthCheck { why: "no health check has run since it rested" as std.types.NonEmptyStr }]
+    }
+  }
+}
+
+fn machine_room_on(
+  host: gunbc.fleet.fleet_intent.ComputeHost,
+  subject: RoomSubject,
+  circuits: std.types.List<gunbc.fleet.fleet_power_circuit.SharedPowerCircuit>,
+  heat: std.types.List<HeatReading>,
+  loads: std.types.List<CircuitLoad>,
+  before: RoomBefore,
+  health: RestingHealth,
+  now: std.types.EpochSecs,
+) -> MachineRoom {
+  let unread = map(
+    filter(parts_that_must_be_read(subject: subject), p => !any(heat, r => r.part == p && reading_is_present(reading: r))),
+    p => NoHeatReading { part: p },
+  )
+  let refusals = flat_map([
+    unread,
+    flat_map(heat, r => heat_refusals(host: host, reading: r, before: before, now: now)),
+    flat_map(circuits_to_judge(circuits: circuits), c => circuit_refusals(circuit: c, loads: loads, before: before, now: now)),
+    health_refusals(before: before, health: health, now: now),
+  ], group => group)
+  match first(refusals) {
+    std.optional.Absent => TakesNewWork
+    std.optional.Present { value: r } => TakesNoNewWork { first: r, others: refusals.skip(n: 1) }
+  }
+}
+
+fn machine_room(
+  host: gunbc.fleet.fleet_intent.ComputeHost,
+  subject: RoomSubject,
+  heat: std.types.List<HeatReading>,
+  loads: std.types.List<CircuitLoad>,
+  before: RoomBefore,
+  health: RestingHealth,
+  now: std.types.EpochSecs,
+) -> MachineRoom {
+  machine_room_on(host: host, subject: subject, circuits: gunbc.fleet.fleet_power_circuit.circuits_carrying(host: host.identity), heat: heat, loads: loads, before: before, health: health, now: now)
+}
+
+fn room_next(room: MachineRoom) -> RoomBefore {
+  match room { TakesNewWork => TookNewWork TakesNoNewWork { first: _, others: _ } => WasResting }
+}
+
+fn heated_part_text(part: gunbc.compute.part_temperature_limit.HeatedPart) -> String {
+  match part {
+    gunbc.compute.part_temperature_limit.HeatedProcessor => "processor"
+    gunbc.compute.part_temperature_limit.HeatedMemory => "memory"
+    gunbc.compute.part_temperature_limit.HeatedRegulator => "regulator"
+    gunbc.compute.part_temperature_limit.HeatedAccelerator => "accelerator"
+    gunbc.compute.part_temperature_limit.HeatedStorage => "storage"
+  }
+}
+
+fn limit_text(limit: gunbc.compute.part_temperature_limit.PartTemperatureLimit) -> String {
+  let degrees = concat(to_string(std.measure.celsius_count(c: gunbc.compute.part_temperature_limit.part_temperature_limit_celsius(limit: limit))), " C")
+  match limit {
+    gunbc.compute.part_temperature_limit.StatedPartLimit { limit: _ } => concat("limit ", degrees)
+    gunbc.compute.part_temperature_limit.ConservativePartLimit { limit: _, read_obligation: o } => join(["conservative limit ", degrees, ", to raise it: ", o as String], "")
+  }
+}
+
+fn room_refusal_text(refusal: RoomRefusal) -> String {
+  match refusal {
+    NoHeatReading { part: p } => join(["no ", heated_part_text(part: p), " temperature was read"], "")
+    HeatReadingUnavailable { sensor: s } => join([s as String, " gave no temperature"], "")
+    HeatReadingOld { sensor: s } => join([s as String, ": the temperature reading is too old"], "")
+    TooHot { sensor: s, read: r, limit: l, needed: n } => join([
+      s as String, " is at ", to_string(std.measure.celsius_count(c: r)), " C and must be at least ", to_string(std.measure.celsius_delta_count(delta: n)), " C below its ", limit_text(limit: l),
+    ], "")
+    NoCircuitDraw { circuit: c } => concat("no power draw is known for ", c)
+    CircuitDrawOld { circuit: c } => concat("the power reading is too old for ", c)
+    CircuitFull { circuit: c, drawn: d, usable: u } => join([c, " carries ", to_string(std.measure.watt_count(w: d)), " W of the ", to_string(std.measure.watt_count(w: u)), " W it may"], "")
+    RestingWithoutHealthCheck { why: w } => concat("resting until a health check passes: ", w as String)
+  }
+}
+
+fn machine_room_text(room: MachineRoom) -> String {
+  match room {
+    TakesNewWork => "takes new work"
+    TakesNoNewWork { first: f, others: o } => concat("takes no new work: ", join(map(concat([f], o), r => room_refusal_text(refusal: r)), "; "))
+  }
+}
+
+fn openbmc_sensor_part(sensor: String) -> gunbc.compute.part_temperature_limit.HeatedPart? {
+  if sensor == "TEMP_SOC" {
+    std.optional.Present { value: gunbc.compute.part_temperature_limit.HeatedProcessor }
+  } else if any(["TEMP_Core_VRD", "TEMP_SOC_VRD", "TEMP_DIMM_VRD", "TEMP_RCA_VR", "TEMP_VR"], n => n == sensor) {
+    std.optional.Present { value: gunbc.compute.part_temperature_limit.HeatedRegulator }
+  } else if starts_with(s: sensor, prefix: "TEMP_DIMM_") {
+    std.optional.Present { value: gunbc.compute.part_temperature_limit.HeatedMemory }
+  } else if starts_with(s: sensor, prefix: "TEMP_M2_") {
+    std.optional.Present { value: gunbc.compute.part_temperature_limit.HeatedStorage }
+  } else {
+    std.optional.Absent
+  }
+}
+
+fn board_sensor_part(sensor: std.types.NonEmptyStr) -> gunbc.compute.part_temperature_limit.HeatedPart? {
+  match gunbc.machine_intake.megarac_fan_thermal_guard.megarac_guard_sensor_class(sensor: sensor) {
+    std.optional.Absent => openbmc_sensor_part(sensor: sensor as String)
+    std.optional.Present { value: role } => match role {
+      product.fleet_fan_policy.SocJunction => std.optional.Present { value: gunbc.compute.part_temperature_limit.HeatedProcessor }
+      product.fleet_fan_policy.DimmChannel => std.optional.Present { value: gunbc.compute.part_temperature_limit.HeatedMemory }
+      product.fleet_fan_policy.VoltageRegulator => std.optional.Present { value: gunbc.compute.part_temperature_limit.HeatedRegulator }
+      product.fleet_fan_policy.ChassisOutlet => std.optional.Absent
+    }
+  }
+}
+
+fn board_heat_readings(windows: std.types.List<product.host_health.TemperatureWindow>, read_at: std.types.EpochSecs) -> std.types.List<HeatReading> {
+  flat_map(windows, w => match board_sensor_part(sensor: w.sensor) {
+    std.optional.Absent => []
+    std.optional.Present { value: p } => map(w.samples, s => HeatReading { part: p, sensor: w.sensor, sample: s, read_at: read_at })
+  })
+}
