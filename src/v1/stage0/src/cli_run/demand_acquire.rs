@@ -150,13 +150,9 @@ pub(crate) fn read_set_replay(reads: &AcquiredReads) {
 }
 
 /// Start collecting every read-set fact this process records, until [`read_set_collect_take`].
-/// A collection already running is KEPT: a fact marked into it by an earlier acquire on this
-/// thread survives the resolve that adopts it, so a marked set can never be diluted to publish.
 pub(crate) fn read_set_collect_begin() {
     if let Ok(mut slot) = READ_SET_COLLECTOR.lock() {
-        if slot.is_none() {
-            *slot = Some(AcquiredReads::default());
-        }
+        *slot = Some(AcquiredReads::default());
     }
 }
 
@@ -413,12 +409,7 @@ fn read_set_record_to(
     read_set_record_acquired(out, kind, path, observation.as_deref());
 }
 
-pub(crate) fn read_set_record_acquired(
-    out: Option<String>,
-    kind: &str,
-    path: &str,
-    listing: Option<&str>,
-) {
+fn read_set_record_acquired(out: Option<String>, kind: &str, path: &str, listing: Option<&str>) {
     READ_FACT_FRAMES.with(|frames| {
         for frame in frames.borrow_mut().iter_mut() {
             frame.insert(kind, path, listing);
