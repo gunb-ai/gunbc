@@ -1,0 +1,69 @@
+module test.claim.v1_tlc_generic_evidence_witness
+
+
+data alpha_source: String = "module tge.alpha\n\ntype Thing {\n  n: Int\n}\n\nfn make_a() -> tge.alpha.Thing {\n  tge.alpha.Thing { n: 1 }\n}\n"
+
+data beta_source: String = "module tge.beta\n\ntype Thing {\n  n: Int\n}\n\nfn make_b() -> tge.beta.Thing {\n  tge.beta.Thing { n: 2 }\n}\n"
+
+data direct_right_source: String = "module tge.direct_right\n\nfn take(x: tge.alpha.Thing) -> Int {\n  x.n\n}\n\nfn use() -> Int {\n  take(x: tge.alpha.make_a())\n}\n"
+
+data direct_wrong_source: String = "module tge.direct_wrong\n\nfn take(x: tge.alpha.Thing) -> Int {\n  x.n\n}\n\nfn use() -> Int {\n  take(x: tge.beta.make_b())\n}\n"
+
+data alias_right_source: String = "module tge.alias_right\n\ntype ThingAlias = tge.alpha.Thing\n\nfn take(x: ThingAlias) -> Int {\n  x.n\n}\n\nfn use() -> Int {\n  take(x: tge.alpha.make_a())\n}\n"
+
+data alias_wrong_source: String = "module tge.alias_wrong\n\ntype ThingAlias = tge.alpha.Thing\n\nfn take(x: ThingAlias) -> Int {\n  x.n\n}\n\nfn use() -> Int {\n  take(x: tge.beta.make_b())\n}\n"
+
+data nested_right_source: String = "module tge.nested_right\n\nfn take(xs: std.types.List<tge.alpha.Thing>) -> Int {\n  1\n}\n\nfn alpha_list() -> std.types.List<tge.alpha.Thing> {\n  [tge.alpha.make_a()]\n}\n\nfn beta_list() -> std.types.List<tge.beta.Thing> {\n  [tge.beta.Thing { n: 2 }]\n}\n\nfn use() -> Int {\n  take(xs: alpha_list())\n}\n"
+
+data nested_wrong_source: String = "module tge.nested_wrong\n\nfn take(xs: std.types.List<tge.alpha.Thing>) -> Int {\n  1\n}\n\nfn alpha_list() -> std.types.List<tge.alpha.Thing> {\n  [tge.alpha.make_a()]\n}\n\nfn beta_list() -> std.types.List<tge.beta.Thing> {\n  [tge.beta.Thing { n: 2 }]\n}\n\nfn use() -> Int {\n  take(xs: beta_list())\n}\n"
+
+data generic_right_source: String = "module tge.generic_right\n\nfn pick<T>(a: T, b: T) -> T {\n  a\n}\n\nfn use() -> Int {\n  pick(a: tge.alpha.make_a(), b: tge.alpha.make_a()).n\n}\n"
+
+data generic_wrong_source: String = "module tge.generic_wrong\n\nfn pick<T>(a: T, b: T) -> T {\n  a\n}\n\nfn use() -> Int {\n  pick(a: tge.alpha.make_a(), b: tge.beta.make_b()).n\n}\n"
+
+data unresolved_right_source: String = "module tge.unresolved_right\n\nfn take(x: Missing) -> Int {\n  1\n}\n\nfn use() -> Int {\n  take(x: tge.alpha.make_a())\n}\n"
+
+data unresolved_wrong_source: String = "module tge.unresolved_wrong\n\nfn take(x: Missing) -> Int {\n  1\n}\n\nfn use() -> Int {\n  take(x: tge.beta.make_b())\n}\n"
+
+fn owner_manifest(entry_path: String, entry_source: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.manifest_fixture([
+    gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "tge/alpha.dag", content: alpha_source),
+    gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "tge/beta.dag", content: beta_source),
+    gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: entry_path, content: entry_source),
+  ], entry: entry_path)
+}
+
+test fn a_direct_formal_judges_the_owner_of_its_declared_type() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.rows_all([
+    gunbc.instruments.multi_module_compile_fixture.row_count(fixture: owner_manifest(entry_path: "tge/direct_right.dag", entry_source: direct_right_source), selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_rows()),
+    gunbc.instruments.multi_module_compile_fixture.row_located_blocking_eq(fixture: owner_manifest(entry_path: "tge/direct_wrong.dag", entry_source: direct_wrong_source), diagnostic_class: "DeclaredTypeNotInhabited", subject_name: "direct call argument for parameter 'x'", k: 1),
+  ])
+}
+
+test fn an_aliased_formal_judges_the_same_owner_as_the_direct_one() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.rows_all([
+    gunbc.instruments.multi_module_compile_fixture.row_count(fixture: owner_manifest(entry_path: "tge/alias_right.dag", entry_source: alias_right_source), selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_rows()),
+    gunbc.instruments.multi_module_compile_fixture.row_located_blocking_eq(fixture: owner_manifest(entry_path: "tge/alias_wrong.dag", entry_source: alias_wrong_source), diagnostic_class: "DeclaredTypeNotInhabited", subject_name: "direct call argument for parameter 'x'", k: 1),
+  ])
+}
+
+test fn a_nested_formal_judges_the_owner_of_its_element() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.rows_all([
+    gunbc.instruments.multi_module_compile_fixture.row_count(fixture: owner_manifest(entry_path: "tge/nested_right.dag", entry_source: nested_right_source), selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_rows()),
+    gunbc.instruments.multi_module_compile_fixture.row_located_blocking_eq(fixture: owner_manifest(entry_path: "tge/nested_wrong.dag", entry_source: nested_wrong_source), diagnostic_class: "DeclaredTypeNotInhabited", subject_name: "direct call argument for parameter 'xs'", k: 1),
+  ])
+}
+
+test fn two_owners_of_one_generic_formal_refuse_at_the_second_argument() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.rows_all([
+    gunbc.instruments.multi_module_compile_fixture.row_count(fixture: owner_manifest(entry_path: "tge/generic_right.dag", entry_source: generic_right_source), selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_rows()),
+    gunbc.instruments.multi_module_compile_fixture.row_located_blocking_eq(fixture: owner_manifest(entry_path: "tge/generic_wrong.dag", entry_source: generic_wrong_source), diagnostic_class: "DeclaredTypeNotInhabited", subject_name: "direct call argument for parameter 'b'", k: 1),
+  ])
+}
+
+test fn an_unresolved_formal_keeps_its_unknown_and_gains_nothing_from_a_wrong_owner() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.rows_all([
+    gunbc.instruments.multi_module_compile_fixture.row_located_blocking_eq(fixture: owner_manifest(entry_path: "tge/unresolved_right.dag", entry_source: unresolved_right_source), diagnostic_class: "UnresolvedType", subject_name: "Missing", k: 1),
+    gunbc.instruments.multi_module_compile_fixture.row_located_blocking_eq(fixture: owner_manifest(entry_path: "tge/unresolved_wrong.dag", entry_source: unresolved_wrong_source), diagnostic_class: "UnresolvedType", subject_name: "Missing", k: 1),
+  ])
+}
