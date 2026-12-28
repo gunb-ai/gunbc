@@ -183,7 +183,7 @@ test fn every_target_specimen_pair_has_a_declared_row() -> Bool {
 
 fn rows_without_pair(rows: std.types.List<RealizationSupportRow>, target: std.decl_ref.DeclarationRef, specimen: std.decl_ref.DeclarationRef) -> std.types.List<RealizationSupportRow> {
   std.algebra.fold_list(xs: rows, empty: [], cons: fn(acc, r) {
-    if std.decl_ref.declaration_ref_eq(a: r.target, b: target) && std.decl_ref.declaration_ref_eq(a: r.specimen, b: specimen) { acc } else { acc + [r] }
+    if row_matches(row: r, target: target, specimen: specimen) { acc } else { std.algebra.list_snoc_item(xs: acc, item: r) }
   })
 }
 
@@ -195,8 +195,8 @@ test fn a_missing_pair_is_a_typed_refusal_not_support() -> Bool {
 
 test fn a_duplicate_pair_is_refused_in_either_order() -> Bool {
   let dup = supported(target: seed_rust_target, specimen: specimen_8_foreign_null)
-  let a = realization_support_rows + [dup]
-  let b = [dup] + realization_support_rows
+  let a = std.algebra.list_snoc_item(xs: realization_support_rows, item: dup)
+  let b = std.algebra.Cons { head: dup, tail: realization_support_rows }
   !lookup_is_declared(l: realization_support(rows: a, target: seed_rust_target, specimen: specimen_8_foreign_null))
     && !lookup_is_declared(l: realization_support(rows: b, target: seed_rust_target, specimen: specimen_8_foreign_null))
     && !target_is_covered(rows: a, target: seed_rust_target)
@@ -256,19 +256,15 @@ type PlannedObservation {
 }
 
 fn instrument_plan_over(rows: std.types.List<RealizationSupportRow>) -> std.types.List<PlannedObservation> {
-  std.algebra.fold_list(
-    xs: rows,
-    empty: [],
-    cons: fn(acc, row) {
-      if std.decl_ref.declaration_ref_eq(a: row.target, b: seed_rust_target) {
-        acc + [PlannedObservation { route: SeedRoute { entry: program_field(specimen: row.specimen, want_entry: true) }, target: row.target, specimen: row.specimen }]
-      } else if std.decl_ref.declaration_ref_eq(a: row.target, b: native_v2_target) {
-        acc + [PlannedObservation { route: NativeRoute { module: row.specimen.module_path as String }, target: row.target, specimen: row.specimen }]
-      } else {
-        acc
-      }
+  std.algebra.list_flat_map(xs: rows, f: fn(row) {
+    if std.decl_ref.declaration_ref_eq(a: row.target, b: seed_rust_target) {
+      [PlannedObservation { route: SeedRoute { entry: program_field(specimen: row.specimen, want_entry: true) }, target: row.target, specimen: row.specimen }]
+    } else if std.decl_ref.declaration_ref_eq(a: row.target, b: native_v2_target) {
+      [PlannedObservation { route: NativeRoute { module: row.specimen.module_path as String }, target: row.target, specimen: row.specimen }]
+    } else {
+      []
     }
-  )
+  })
 }
 
 fn instrument_plan() -> std.types.List<PlannedObservation> { instrument_plan_over(rows: realization_support_rows) }
@@ -332,7 +328,7 @@ fn observations_of_row(observations: std.types.List<ObservationRecord>, row: Rea
     xs: observations,
     empty: [],
     cons: fn(acc, o) {
-      if std.decl_ref.declaration_ref_eq(a: o.target, b: row.target) && std.decl_ref.declaration_ref_eq(a: o.specimen, b: row.specimen) { acc + [o] } else { acc }
+      if row_matches(row: row, target: o.target, specimen: o.specimen) { std.algebra.list_snoc_item(xs: acc, item: o) } else { acc }
     }
   )
 }
@@ -360,13 +356,13 @@ fn judgment_line(row: RealizationSupportRow, j: RowJudgment, want_disagreement: 
 }
 
 fn judgment_lines(rows: std.types.List<RealizationSupportRow>, observations: std.types.List<ObservationRecord>, want_disagreement: Bool) -> std.types.List<String> {
-  std.algebra.fold_list(
-    xs: rows,
-    empty: [],
-    cons: fn(acc, row) {
-      if is_instrumented_target(t: row.target) { acc + judgment_line(row: row, j: judge_row(row: row, observations: observations), want_disagreement: want_disagreement) } else { acc }
+  std.algebra.list_flat_map(xs: rows, f: fn(row) {
+    if is_instrumented_target(t: row.target) {
+      judgment_line(row: row, j: judge_row(row: row, observations: observations), want_disagreement: want_disagreement)
+    } else {
+      []
     }
-  )
+  })
 }
 
 fn joined_lines(lines: std.types.List<String>) -> String {
@@ -435,12 +431,12 @@ fn exit_code_of(e: std.process.ProcessExit) -> Int {
 
 fn without_pair(obs: std.types.List<ObservationRecord>, target: std.decl_ref.DeclarationRef, specimen: std.decl_ref.DeclarationRef) -> std.types.List<ObservationRecord> {
   std.algebra.fold_list(xs: obs, empty: [], cons: fn(acc, o) {
-    if std.decl_ref.declaration_ref_eq(a: o.target, b: target) && std.decl_ref.declaration_ref_eq(a: o.specimen, b: specimen) { acc } else { acc + [o] }
+    if std.decl_ref.declaration_ref_eq(a: o.target, b: target) && std.decl_ref.declaration_ref_eq(a: o.specimen, b: specimen) { acc } else { std.algebra.list_snoc_item(xs: acc, item: o) }
   })
 }
 
 fn replaced_pair(obs: std.types.List<ObservationRecord>, record: ObservationRecord, target: std.decl_ref.DeclarationRef, specimen: std.decl_ref.DeclarationRef) -> std.types.List<ObservationRecord> {
-  without_pair(obs: obs, target: target, specimen: specimen) + [record]
+  std.algebra.list_snoc_item(xs: without_pair(obs: obs, target: target, specimen: specimen), item: record)
 }
 
 fn standing_code(obs: std.types.List<ObservationRecord>) -> Int {
@@ -509,7 +505,7 @@ test fn a_refusal_row_flipped_goes_red() -> Bool {
 test fn a_pair_with_no_observation_is_exit_two_and_a_disagreement_outranks_it() -> Bool {
   standing_code(obs: without_pair(obs: green_observations, target: seed_rust_target, specimen: specimen_3_present_present)) == 2
     && standing_code(obs: replaced_pair(obs: green_observations, record: seed_observed(specimen: specimen_3_present_present, outcome: ObservedUnreached { detail: "build infra" }), target: seed_rust_target, specimen: specimen_3_present_present)) == 2
-    && standing_code(obs: green_observations + [seed_observed(specimen: specimen_3_present_present, outcome: ObservedRealized { tag: "37" })]) == 2
+    && standing_code(obs: std.algebra.list_snoc_item(xs: green_observations, item: seed_observed(specimen: specimen_3_present_present, outcome: ObservedRealized { tag: "37" }))) == 2
     && standing_code(obs: replaced_pair(obs: without_pair(obs: green_observations, target: seed_rust_target, specimen: specimen_3_present_present), record: seed_observed(specimen: specimen_1_absent, outcome: ObservedRed { detail: "x" }), target: seed_rust_target, specimen: specimen_1_absent)) == 1
 }
 
