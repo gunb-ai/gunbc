@@ -438,11 +438,11 @@ test fn an_unreadable_event_log_refuses_the_close_rather_than_appending_blind() 
 }
 
 test fn a_duplicate_acceptance_of_one_node_refuses_the_whole_load_located() -> Bool {
-  let run = wet_owned(fn_with: fn(instance, scratch) { duplicate_acceptance_witness(instance: instance, scratch: scratch) })
+  let run = wet_owned(fn_with: fn(instance, _scratch) { duplicate_acceptance_witness(instance: instance) })
   run.result && run.swept
 }
 
-fn duplicate_acceptance_witness(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, scratch: test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapEventCarrierScratch) -> Bool {
+fn duplicate_acceptance_witness(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> Bool {
   match true {
     _ => {
       let layout = gunbc.roadmap.roadmap_event_carrier.roadmap_event_carrier_layout_for_instance(instance: instance)
@@ -535,11 +535,11 @@ test fn a_terminal_lineage_owes_nothing_and_an_open_one_owes_the_unsettled_revie
 }
 
 test fn a_retired_nodes_lineage_is_terminal_to_the_belt() -> Bool {
-  let run = wet_owned(fn_with: fn(instance, scratch) { retired_belt_lineage_witness(instance: instance, scratch: scratch) })
+  let run = wet_owned(fn_with: fn(instance, _scratch) { retired_belt_lineage_witness(instance: instance) })
   run.result && run.swept
 }
 
-fn retired_belt_lineage_witness(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, scratch: test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapEventCarrierScratch) -> Bool {
+fn retired_belt_lineage_witness(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> Bool {
   match true {
     _ => {
       let layout = gunbc.roadmap.roadmap_event_carrier.roadmap_event_carrier_layout_for_instance(instance: instance)
@@ -573,7 +573,7 @@ fn retired_belt_lineage_witness(instance: gunbc.roadmap.roadmap_dashboard_instan
   }
 }
 
-fn launch_gate_refusal_witness(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, scratch: test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapEventCarrierScratch) -> Bool {
+fn launch_gate_refusal_witness(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> Bool {
     match true {
       _ => {
         let layout = gunbc.roadmap.roadmap_event_carrier.roadmap_event_carrier_layout_for_instance(instance: instance)
@@ -606,12 +606,12 @@ fn launch_gate_refusal_witness(instance: gunbc.roadmap.roadmap_dashboard_instanc
 }
 
 test fn the_launch_gate_refuses_a_retired_node_and_leaves_an_open_node_alone() -> Bool {
-  let run = wet_owned(fn_with: fn(instance, scratch) { launch_gate_refusal_witness(instance: instance, scratch: scratch) })
+  let run = wet_owned(fn_with: fn(instance, _scratch) { launch_gate_refusal_witness(instance: instance) })
   run.result && run.swept
 }
 
 test fn the_wet_carrier_scenario_is_swept_after_the_launch_gate_claim() -> Bool {
-  let run = wet_owned(fn_with: fn(instance, scratch) { launch_gate_refusal_witness(instance: instance, scratch: scratch) })
+  let run = wet_owned(fn_with: fn(instance, _scratch) { launch_gate_refusal_witness(instance: instance) })
   claim("the launch-gate claim judged true over the committed log", run.result)
     && claim("the run reported the scenario scratch it minted", string_length(s: run.root) > 0)
     && claim("the sweep of that scratch reported success", run.swept)
@@ -760,12 +760,12 @@ test fn the_close_route_names_an_unknown_node_and_refuses_an_unreadable_lane() -
     instance: test.claim.fabric.fabric_storage_fixture.fabric_fixture_instance(root: "/tmp/gunbc_operator_close_retire_witness.close-unknown-node"), plan: fn() { plan_with_nodes([operator_route_node]) },
     request: close_request_as_operator(body: close_body_ready, node_id: "not-a-node"), params: node_param("not-a-node"), read: fn(_repo, n) { merged_readback(n) })
   let e1 = claim("the unknown node is named: " + unknown.body, unknown.status == 404)
-  let lane = wet_owned(fn_with: fn(instance, scratch) { unreadable_lane_close_witness(instance: instance, scratch: scratch) })
+  let lane = wet_owned(fn_with: fn(instance, _scratch) { unreadable_lane_close_witness(instance: instance) })
   let e2 = claim("the unreadable-lane control ran on a readable event log and its scratch was swept", lane.result && lane.swept)
   e1 && e2
 }
 
-fn unreadable_lane_close_witness(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, scratch: test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapEventCarrierScratch) -> Bool {
+fn unreadable_lane_close_witness(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> Bool {
   match true {
     _ => {
       let lane_unreadable = gunbc.roadmap.roadmap_serve.serve_issue_close_response_over(
