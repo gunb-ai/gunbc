@@ -347,7 +347,7 @@ fn roadmap_event_snapshot_close(layout: RoadmapEventCarrierLayout) -> CarrierSna
 }
 
 fn roadmap_event_append(layout: RoadmapEventCarrierLayout, event: gunbc.roadmap.roadmap_event_log.RoadmapEvent, operation: String = "") -> CarrierClosed<RoadmapEventAppend> {
-  if gunbc.roadmap.piece_switch.reserved(mode: gunbc.roadmap.piece_switch.mode, kind: event.kind) {
+  if gunbc.roadmap.piece_switch.reserved(mode: gunbc.roadmap.piece_switch.mode, kind: event.kind) && !gunbc.roadmap.operator_attestation.returns_a_piece(event: event) {
     CarrierClosed { result: EventAppendRefused { id: gunbc.roadmap.roadmap_event_log.roadmap_event_envelope(e: event).id, step: "piece-authority", reason: "the acceptor owns this kind of event" }, close: SnapshotNotOpened }
   } else if operation != "" && !roadmap_operation_identity_valid(operation: operation) {
     CarrierClosed { result: EventAppendRefused { id: gunbc.roadmap.roadmap_event_log.roadmap_event_envelope(e: event).id, step: "operation-invalid", reason: "operation identity must be 1–128 URL-safe ASCII characters" }, close: SnapshotNotOpened }
@@ -388,9 +388,12 @@ fn roadmap_event_append_after_no_operation_receipt(
   match roadmap_events_read_synced(layout: layout, identity: event.identity) {
     EventsReadRefused { identity: _, step, reason } => EventAppendRefused { id: env.id, step: step, reason: reason }
     EventsRead { identity: _, envelopes } => if any(envelopes, existing => existing.id == env.id) { EventAlreadyPresent { id: env.id } }
-      else { match gunbc.roadmap.operator_attestation.refusal(mode: gunbc.roadmap.piece_switch.mode, notes: gunbc.roadmap.piece_switch.notes_admitted, events: envelopes, event: event) {
-      Present { value: why } => EventAppendRefused { id: env.id, step: "attestation", reason: why }
-      Absent => if !gunbc.roadmap.roadmap_event_log.roadmap_event_admitted_after(envs: envelopes, event: event) {
+      else { match gunbc.roadmap.operator_attestation.decision(mode: gunbc.roadmap.piece_switch.mode, notes: gunbc.roadmap.piece_switch.notes_admitted, events: envelopes, event: event) {
+      gunbc.roadmap.operator_attestation.OperatorRefused { reason: why } => EventAppendRefused { id: env.id, step: "attestation", reason: why }
+      gunbc.roadmap.operator_attestation.OperatorAdmitted => roadmap_event_publish_if_parent_admitted(
+        layout: layout, event: event, env: env, operation: operation, receipt_path: receipt_path,
+        expected_commit: expected_commit, envelopes: envelopes)
+      gunbc.roadmap.operator_attestation.NotOperatorDecision => if !gunbc.roadmap.roadmap_event_log.roadmap_event_admitted_after(envs: envelopes, event: event) {
         match event.kind {
           gunbc.roadmap.roadmap_event_log.ResultReturned { attempt: _, claim: _, outcome: _ } =>
             EventAppendRefused { id: env.id, step: "result-requires-binding", reason: "a result is written only through the bound result append, which builds it from the attempt's own binding; the generic append does not admit one" }
