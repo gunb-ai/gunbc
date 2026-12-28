@@ -15,24 +15,24 @@ type ReplanDecision {
   node: gunbc.planning.piece.MintedIdentity,
   answers: std.types.NonEmptyStr,
   cause: std.types.NonEmptyStr,
-  outcome: ReplanDecisionOutcome
+  outcome: gunbc.roadmap.roadmap_replan_decision.ReplanDecisionOutcome
 }
 
 type ReplanDecisionRead
-  = ReplanDecisionDecoded { decision: ReplanDecision }
+  = ReplanDecisionDecoded { decision: gunbc.roadmap.roadmap_replan_decision.ReplanDecision }
   | ReplanDecisionUnknownOutcome { word: String }
   | ReplanDecisionMalformed { cause: String }
 
-fn replan_decision_outcome_word(outcome: ReplanDecisionOutcome) -> String {
+fn replan_decision_outcome_word(outcome: gunbc.roadmap.roadmap_replan_decision.ReplanDecisionOutcome) -> String {
   match outcome {
-    BriefCorrected { revision: _, cause: _, admitted_again: _ } => "brief_corrected"
-    ReEstimated { estimate: _, basis: _ } => "re_estimated"
-    Split { first_child: _, second_child: _, further_children: _ } => "split"
-    PropertyAlreadyHolds { pull_request: _, head: _ } => "property_already_holds"
-    AnotherLaneOwnsTheNeed { node: _, depends_on: _ } => "another_lane_owns_the_need"
-    NeedHasGone { reason: _ } => "need_has_gone"
-    DefectAboveThisNode { parent: _ } => "defect_above"
-    EvidenceDoesNotBear { reason: _ } => "evidence_does_not_bear"
+    gunbc.roadmap.roadmap_replan_decision.BriefCorrected { revision: _, cause: _, admitted_again: _ } => "brief_corrected"
+    gunbc.roadmap.roadmap_replan_decision.ReEstimated { estimate: _, basis: _ } => "re_estimated"
+    gunbc.roadmap.roadmap_replan_decision.Split { first_child: _, second_child: _, further_children: _ } => "split"
+    gunbc.roadmap.roadmap_replan_decision.PropertyAlreadyHolds { pull_request: _, head: _ } => "property_already_holds"
+    gunbc.roadmap.roadmap_replan_decision.AnotherLaneOwnsTheNeed { node: _, depends_on: _ } => "another_lane_owns_the_need"
+    gunbc.roadmap.roadmap_replan_decision.NeedHasGone { reason: _ } => "need_has_gone"
+    gunbc.roadmap.roadmap_replan_decision.DefectAboveThisNode { parent: _ } => "defect_above"
+    gunbc.roadmap.roadmap_replan_decision.EvidenceDoesNotBear { reason: _ } => "evidence_does_not_bear"
   }
 }
 
@@ -60,18 +60,18 @@ fn rd_children_idents(children: std.types.List<String>) -> std.types.List<gunbc.
   fold(children, init: gunbc.roadmap.roadmap_replan_decision.rd_no_children(), f: (acc, child) => concat(acc, [child as gunbc.planning.piece.MintedIdentity]))
 }
 
-fn replan_decision_outcome_payload(outcome: ReplanDecisionOutcome) -> std.types.List<extdeps.languages.json.emit.JsonKeyValue> {
+fn replan_decision_outcome_payload(outcome: gunbc.roadmap.roadmap_replan_decision.ReplanDecisionOutcome) -> std.types.List<extdeps.languages.json.emit.JsonKeyValue> {
   match outcome {
-    BriefCorrected { revision, cause, admitted_again } => [
+    gunbc.roadmap.roadmap_replan_decision.BriefCorrected { revision, cause, admitted_again } => [
       gunbc.roadmap.roadmap_replan_decision.rd_string_member(key: "revision", value: revision as String),
       gunbc.roadmap.roadmap_replan_decision.rd_string_member(key: "cause", value: cause as String),
       gunbc.roadmap.roadmap_replan_decision.rd_string_member(key: "admitted_again", value: admitted_again as String),
     ]
-    ReEstimated { estimate, basis } => [
+    gunbc.roadmap.roadmap_replan_decision.ReEstimated { estimate, basis } => [
       gunbc.roadmap.roadmap_replan_decision.rd_string_member(key: "estimate", value: estimate as String),
       gunbc.roadmap.roadmap_replan_decision.rd_string_member(key: "basis", value: basis as String),
     ]
-    Split { first_child, second_child, further_children } => concat(
+    gunbc.roadmap.roadmap_replan_decision.Split { first_child, second_child, further_children } => concat(
       [
         gunbc.roadmap.roadmap_replan_decision.rd_string_member(key: "first_child", value: first_child as String),
         gunbc.roadmap.roadmap_replan_decision.rd_string_member(key: "second_child", value: second_child as String),
@@ -81,27 +81,27 @@ fn replan_decision_outcome_payload(outcome: ReplanDecisionOutcome) -> std.types.
         value: extdeps.languages.json.emit.json_array(elements: gunbc.roadmap.roadmap_replan_decision.rd_children_json(children: further_children)),
       )],
     )
-    PropertyAlreadyHolds { pull_request, head } => [
+    gunbc.roadmap.roadmap_replan_decision.PropertyAlreadyHolds { pull_request, head } => [
       gunbc.roadmap.roadmap_replan_decision.rd_string_member(key: "pull_request", value: pull_request as String),
       gunbc.roadmap.roadmap_replan_decision.rd_string_member(key: "head", value: head as String),
     ]
-    AnotherLaneOwnsTheNeed { node, depends_on } => [
+    gunbc.roadmap.roadmap_replan_decision.AnotherLaneOwnsTheNeed { node, depends_on } => [
       gunbc.roadmap.roadmap_replan_decision.rd_string_member(key: "node", value: node as String),
       gunbc.roadmap.roadmap_replan_decision.rd_string_member(key: "depends_on", value: depends_on as String),
     ]
-    NeedHasGone { reason } => [
+    gunbc.roadmap.roadmap_replan_decision.NeedHasGone { reason } => [
       gunbc.roadmap.roadmap_replan_decision.rd_string_member(key: "reason", value: reason as String),
     ]
-    DefectAboveThisNode { parent } => [
+    gunbc.roadmap.roadmap_replan_decision.DefectAboveThisNode { parent } => [
       gunbc.roadmap.roadmap_replan_decision.rd_string_member(key: "parent", value: parent as String),
     ]
-    EvidenceDoesNotBear { reason } => [
+    gunbc.roadmap.roadmap_replan_decision.EvidenceDoesNotBear { reason } => [
       gunbc.roadmap.roadmap_replan_decision.rd_string_member(key: "reason", value: reason as String),
     ]
   }
 }
 
-fn replan_decision_object(decision: ReplanDecision) -> extdeps.languages.json.emit.JsonValue {
+fn replan_decision_object(decision: gunbc.roadmap.roadmap_replan_decision.ReplanDecision) -> extdeps.languages.json.emit.JsonValue {
   extdeps.languages.json.emit.json_object(members: [
     gunbc.roadmap.roadmap_replan_decision.rd_string_member(key: "node", value: decision.node as String),
     gunbc.roadmap.roadmap_replan_decision.rd_string_member(key: "answers", value: decision.answers as String),
@@ -118,7 +118,7 @@ fn replan_decision_object(decision: ReplanDecision) -> extdeps.languages.json.em
   ])
 }
 
-fn replan_decision_wire_text(decision: ReplanDecision) -> String {
+fn replan_decision_wire_text(decision: gunbc.roadmap.roadmap_replan_decision.ReplanDecision) -> String {
   extdeps.languages.json.emit.serialize_json(v: gunbc.roadmap.roadmap_replan_decision.replan_decision_object(decision: decision))
 }
 
@@ -129,14 +129,14 @@ type RdString
   | RdStringNotString
   | RdStringEmpty
 
-fn rd_string(obj: extdeps.languages.json.emit.JsonValue, key: String) -> RdString {
+fn rd_string(obj: extdeps.languages.json.emit.JsonValue, key: String) -> gunbc.roadmap.roadmap_replan_decision.RdString {
   match extdeps.languages.json.parse.json_object_unique_member(v: obj, key: key) {
-    extdeps.languages.json.parse.JsonMemberAbsent => RdStringMissing
-    extdeps.languages.json.parse.JsonMemberDuplicated { count: _ } => RdStringDuplicated
-    extdeps.languages.json.parse.JsonMemberNotAnObject => RdStringNotString
+    extdeps.languages.json.parse.JsonMemberAbsent => gunbc.roadmap.roadmap_replan_decision.RdStringMissing
+    extdeps.languages.json.parse.JsonMemberDuplicated { count: _ } => gunbc.roadmap.roadmap_replan_decision.RdStringDuplicated
+    extdeps.languages.json.parse.JsonMemberNotAnObject => gunbc.roadmap.roadmap_replan_decision.RdStringNotString
     extdeps.languages.json.parse.JsonMemberFound { value: extdeps.languages.json.emit.JsonString { value: s } } =>
-      if s == "" { RdStringEmpty } else { RdStringOk { value: s } }
-    extdeps.languages.json.parse.JsonMemberFound { value: _ } => RdStringNotString
+      if s == "" { gunbc.roadmap.roadmap_replan_decision.RdStringEmpty } else { gunbc.roadmap.roadmap_replan_decision.RdStringOk { value: s } }
+    extdeps.languages.json.parse.JsonMemberFound { value: _ } => gunbc.roadmap.roadmap_replan_decision.RdStringNotString
   }
 }
 
@@ -144,21 +144,21 @@ type RdMembers
   = RdMembersOne { key: String, value: extdeps.languages.json.emit.JsonValue }
   | RdMembersNotOne
 
-fn rd_single_member(obj: extdeps.languages.json.emit.JsonValue) -> RdMembers {
+fn rd_single_member(obj: extdeps.languages.json.emit.JsonValue) -> gunbc.roadmap.roadmap_replan_decision.RdMembers {
   match obj {
     extdeps.languages.json.emit.JsonObject { members: ms } =>
       if fold(ms, init: 0, f: (acc, kv) => acc + 1) != 1 {
-        RdMembersNotOne
+        gunbc.roadmap.roadmap_replan_decision.RdMembersNotOne
       } else {
         match fold(
           ms,
           init: extdeps.languages.json.emit.json_kv(key: "", value: extdeps.languages.json.emit.JsonNull),
           f: (acc, kv) => kv,
         ) {
-          extdeps.languages.json.emit.JsonKeyValue { key: k, value: v } => RdMembersOne { key: k, value: v }
+          extdeps.languages.json.emit.JsonKeyValue { key: k, value: v } => gunbc.roadmap.roadmap_replan_decision.RdMembersOne { key: k, value: v }
         }
       }
-    _ => RdMembersNotOne
+    _ => gunbc.roadmap.roadmap_replan_decision.RdMembersNotOne
   }
 }
 
@@ -174,198 +174,198 @@ type RdStrings
   = RdStringsOk { values: std.types.List<String> }
   | RdStringsFault
 
-fn rd_strings(obj: extdeps.languages.json.emit.JsonValue, key: String) -> RdStrings {
+fn rd_strings(obj: extdeps.languages.json.emit.JsonValue, key: String) -> gunbc.roadmap.roadmap_replan_decision.RdStrings {
   match extdeps.languages.json.parse.json_object_unique_member(v: obj, key: key) {
-    extdeps.languages.json.parse.JsonMemberAbsent => RdStringsFault
-    extdeps.languages.json.parse.JsonMemberDuplicated { count: _ } => RdStringsFault
-    extdeps.languages.json.parse.JsonMemberNotAnObject => RdStringsFault
+    extdeps.languages.json.parse.JsonMemberAbsent => gunbc.roadmap.roadmap_replan_decision.RdStringsFault
+    extdeps.languages.json.parse.JsonMemberDuplicated { count: _ } => gunbc.roadmap.roadmap_replan_decision.RdStringsFault
+    extdeps.languages.json.parse.JsonMemberNotAnObject => gunbc.roadmap.roadmap_replan_decision.RdStringsFault
     extdeps.languages.json.parse.JsonMemberFound { value: extdeps.languages.json.emit.JsonArray { elements: els } } =>
       fold(
         els,
-        init: RdStringsOk { values: [] },
+        init: gunbc.roadmap.roadmap_replan_decision.RdStringsOk { values: [] },
         f: (acc, e) =>
           match acc {
-            RdStringsFault => RdStringsFault
-            RdStringsOk { values: vs } =>
+            gunbc.roadmap.roadmap_replan_decision.RdStringsFault => gunbc.roadmap.roadmap_replan_decision.RdStringsFault
+            gunbc.roadmap.roadmap_replan_decision.RdStringsOk { values: vs } =>
               match e {
                 extdeps.languages.json.emit.JsonString { value: s } =>
-                  if s == "" { RdStringsFault } else { RdStringsOk { values: concat(vs, [s]) } }
-                _ => RdStringsFault
+                  if s == "" { gunbc.roadmap.roadmap_replan_decision.RdStringsFault } else { gunbc.roadmap.roadmap_replan_decision.RdStringsOk { values: concat(vs, [s]) } }
+                _ => gunbc.roadmap.roadmap_replan_decision.RdStringsFault
               }
           },
       )
-    extdeps.languages.json.parse.JsonMemberFound { value: _ } => RdStringsFault
+    extdeps.languages.json.parse.JsonMemberFound { value: _ } => gunbc.roadmap.roadmap_replan_decision.RdStringsFault
   }
 }
 
 type RdOutcomeRead
-  = RdOutcomeOk { outcome: ReplanDecisionOutcome }
+  = RdOutcomeOk { outcome: gunbc.roadmap.roadmap_replan_decision.ReplanDecisionOutcome }
   | RdOutcomeUnknownWord { word: String }
   | RdOutcomeMalformed { cause: String }
 
-fn rd_outcome(word: String, payload: extdeps.languages.json.emit.JsonValue) -> RdOutcomeRead {
+fn rd_outcome(word: String, payload: extdeps.languages.json.emit.JsonValue) -> gunbc.roadmap.roadmap_replan_decision.RdOutcomeRead {
   match word {
     "brief_corrected" =>
       if gunbc.roadmap.roadmap_replan_decision.rd_member_count(obj: payload) != 3 {
-        RdOutcomeMalformed { cause: "a corrected brief carries members besides revision, cause and admitted_again" }
+        gunbc.roadmap.roadmap_replan_decision.RdOutcomeMalformed { cause: "a corrected brief does not carry exactly revision, cause and admitted_again" }
       } else {
         match gunbc.roadmap.roadmap_replan_decision.rd_string(obj: payload, key: "revision") {
-          RdStringOk { value: revision } =>
+          gunbc.roadmap.roadmap_replan_decision.RdStringOk { value: revision } =>
             match gunbc.roadmap.roadmap_replan_decision.rd_string(obj: payload, key: "cause") {
-              RdStringOk { value: brief_cause } =>
+              gunbc.roadmap.roadmap_replan_decision.RdStringOk { value: brief_cause } =>
                 match gunbc.roadmap.roadmap_replan_decision.rd_string(obj: payload, key: "admitted_again") {
-                  RdStringOk { value: admitted_again } => RdOutcomeOk { outcome: BriefCorrected {
+                  gunbc.roadmap.roadmap_replan_decision.RdStringOk { value: admitted_again } => gunbc.roadmap.roadmap_replan_decision.RdOutcomeOk { outcome: gunbc.roadmap.roadmap_replan_decision.BriefCorrected {
                     revision: revision as std.types.NonEmptyStr,
                     cause: brief_cause as std.types.NonEmptyStr,
                     admitted_again: admitted_again as std.types.NonEmptyStr,
                   } }
-                  _ => RdOutcomeMalformed { cause: "a corrected brief does not say it was admitted again" }
+                  _ => gunbc.roadmap.roadmap_replan_decision.RdOutcomeMalformed { cause: "a corrected brief does not say it was admitted again" }
                 }
-              _ => RdOutcomeMalformed { cause: "a corrected brief states no cause" }
+              _ => gunbc.roadmap.roadmap_replan_decision.RdOutcomeMalformed { cause: "a corrected brief states no cause" }
             }
-          _ => RdOutcomeMalformed { cause: "a corrected brief names no revision" }
+          _ => gunbc.roadmap.roadmap_replan_decision.RdOutcomeMalformed { cause: "a corrected brief names no revision" }
         }
       }
     "re_estimated" =>
       if gunbc.roadmap.roadmap_replan_decision.rd_member_count(obj: payload) != 2 {
-        RdOutcomeMalformed { cause: "a re-estimate carries members besides estimate and basis" }
+        gunbc.roadmap.roadmap_replan_decision.RdOutcomeMalformed { cause: "a re-estimate does not carry exactly estimate and basis" }
       } else {
         match gunbc.roadmap.roadmap_replan_decision.rd_string(obj: payload, key: "estimate") {
-          RdStringOk { value: estimate } =>
+          gunbc.roadmap.roadmap_replan_decision.RdStringOk { value: estimate } =>
             match gunbc.roadmap.roadmap_replan_decision.rd_string(obj: payload, key: "basis") {
-              RdStringOk { value: basis } => RdOutcomeOk { outcome: ReEstimated {
+              gunbc.roadmap.roadmap_replan_decision.RdStringOk { value: basis } => gunbc.roadmap.roadmap_replan_decision.RdOutcomeOk { outcome: gunbc.roadmap.roadmap_replan_decision.ReEstimated {
                 estimate: estimate as std.types.NonEmptyStr,
                 basis: basis as std.types.NonEmptyStr,
               } }
-              _ => RdOutcomeMalformed { cause: "a re-estimate states no basis" }
+              _ => gunbc.roadmap.roadmap_replan_decision.RdOutcomeMalformed { cause: "a re-estimate states no basis" }
             }
-          _ => RdOutcomeMalformed { cause: "a re-estimate names no estimate" }
+          _ => gunbc.roadmap.roadmap_replan_decision.RdOutcomeMalformed { cause: "a re-estimate names no estimate" }
         }
       }
     "split" =>
       if gunbc.roadmap.roadmap_replan_decision.rd_member_count(obj: payload) != 3 {
-        RdOutcomeMalformed { cause: "a split carries members besides first_child, second_child and further_children" }
+        gunbc.roadmap.roadmap_replan_decision.RdOutcomeMalformed { cause: "a split does not carry exactly first_child, second_child and further_children" }
       } else {
         match gunbc.roadmap.roadmap_replan_decision.rd_string(obj: payload, key: "first_child") {
-          RdStringOk { value: first_child } =>
+          gunbc.roadmap.roadmap_replan_decision.RdStringOk { value: first_child } =>
             match gunbc.roadmap.roadmap_replan_decision.rd_string(obj: payload, key: "second_child") {
-              RdStringOk { value: second_child } =>
+              gunbc.roadmap.roadmap_replan_decision.RdStringOk { value: second_child } =>
                 match gunbc.roadmap.roadmap_replan_decision.rd_strings(obj: payload, key: "further_children") {
-                  RdStringsOk { values: children } => RdOutcomeOk { outcome: Split {
+                  gunbc.roadmap.roadmap_replan_decision.RdStringsOk { values: children } => gunbc.roadmap.roadmap_replan_decision.RdOutcomeOk { outcome: gunbc.roadmap.roadmap_replan_decision.Split {
                     first_child: first_child as gunbc.planning.piece.MintedIdentity,
                     second_child: second_child as gunbc.planning.piece.MintedIdentity,
                     further_children: gunbc.roadmap.roadmap_replan_decision.rd_children_idents(children: children),
                   } }
-                  RdStringsFault => RdOutcomeMalformed { cause: "a split names a further child that is not a word, or an empty one" }
+                  gunbc.roadmap.roadmap_replan_decision.RdStringsFault => gunbc.roadmap.roadmap_replan_decision.RdOutcomeMalformed { cause: "a split names a further child that is not a word, or an empty one" }
                 }
-              _ => RdOutcomeMalformed { cause: "a split names no second child" }
+              _ => gunbc.roadmap.roadmap_replan_decision.RdOutcomeMalformed { cause: "a split names no second child" }
             }
-          _ => RdOutcomeMalformed { cause: "a split names no first child" }
+          _ => gunbc.roadmap.roadmap_replan_decision.RdOutcomeMalformed { cause: "a split names no first child" }
         }
       }
     "property_already_holds" =>
       if gunbc.roadmap.roadmap_replan_decision.rd_member_count(obj: payload) != 2 {
-        RdOutcomeMalformed { cause: "a held property carries members besides the pull request and its head" }
+        gunbc.roadmap.roadmap_replan_decision.RdOutcomeMalformed { cause: "a held property does not carry exactly the pull request and its head" }
       } else {
         match gunbc.roadmap.roadmap_replan_decision.rd_string(obj: payload, key: "pull_request") {
-          RdStringOk { value: pull_request } =>
+          gunbc.roadmap.roadmap_replan_decision.RdStringOk { value: pull_request } =>
             match gunbc.roadmap.roadmap_replan_decision.rd_string(obj: payload, key: "head") {
-              RdStringOk { value: head } => RdOutcomeOk { outcome: PropertyAlreadyHolds {
+              gunbc.roadmap.roadmap_replan_decision.RdStringOk { value: head } => gunbc.roadmap.roadmap_replan_decision.RdOutcomeOk { outcome: gunbc.roadmap.roadmap_replan_decision.PropertyAlreadyHolds {
                 pull_request: pull_request as std.types.NonEmptyStr,
                 head: head as std.types.NonEmptyStr,
               } }
-              _ => RdOutcomeMalformed { cause: "a held property names no head that earned it" }
+              _ => gunbc.roadmap.roadmap_replan_decision.RdOutcomeMalformed { cause: "a held property names no head that earned it" }
             }
-          _ => RdOutcomeMalformed { cause: "a held property names no pull request that earned it" }
+          _ => gunbc.roadmap.roadmap_replan_decision.RdOutcomeMalformed { cause: "a held property names no pull request that earned it" }
         }
       }
     "another_lane_owns_the_need" =>
       if gunbc.roadmap.roadmap_replan_decision.rd_member_count(obj: payload) != 2 {
-        RdOutcomeMalformed { cause: "another lane carries members besides node and depends_on" }
+        gunbc.roadmap.roadmap_replan_decision.RdOutcomeMalformed { cause: "another lane does not carry exactly node and depends_on" }
       } else {
         match gunbc.roadmap.roadmap_replan_decision.rd_string(obj: payload, key: "node") {
-          RdStringOk { value: other_node } =>
+          gunbc.roadmap.roadmap_replan_decision.RdStringOk { value: other_node } =>
             match gunbc.roadmap.roadmap_replan_decision.rd_string(obj: payload, key: "depends_on") {
-              RdStringOk { value: depends_on } => RdOutcomeOk { outcome: AnotherLaneOwnsTheNeed {
+              gunbc.roadmap.roadmap_replan_decision.RdStringOk { value: depends_on } => gunbc.roadmap.roadmap_replan_decision.RdOutcomeOk { outcome: gunbc.roadmap.roadmap_replan_decision.AnotherLaneOwnsTheNeed {
                 node: other_node as gunbc.planning.piece.MintedIdentity,
                 depends_on: depends_on as std.types.NonEmptyStr,
               } }
-              _ => RdOutcomeMalformed { cause: "another lane does not say what this one still depends on" }
+              _ => gunbc.roadmap.roadmap_replan_decision.RdOutcomeMalformed { cause: "another lane does not say what this one still depends on" }
             }
-          _ => RdOutcomeMalformed { cause: "another lane names no node" }
+          _ => gunbc.roadmap.roadmap_replan_decision.RdOutcomeMalformed { cause: "another lane names no node" }
         }
       }
     "need_has_gone" =>
       if gunbc.roadmap.roadmap_replan_decision.rd_member_count(obj: payload) != 1 {
-        RdOutcomeMalformed { cause: "a gone need carries members besides its reason" }
+        gunbc.roadmap.roadmap_replan_decision.RdOutcomeMalformed { cause: "a gone need does not carry exactly its reason" }
       } else {
         match gunbc.roadmap.roadmap_replan_decision.rd_string(obj: payload, key: "reason") {
-          RdStringOk { value: reason } => RdOutcomeOk { outcome: NeedHasGone { reason: reason as std.types.NonEmptyStr } }
-          _ => RdOutcomeMalformed { cause: "a gone need states no reason" }
+          gunbc.roadmap.roadmap_replan_decision.RdStringOk { value: reason } => gunbc.roadmap.roadmap_replan_decision.RdOutcomeOk { outcome: gunbc.roadmap.roadmap_replan_decision.NeedHasGone { reason: reason as std.types.NonEmptyStr } }
+          _ => gunbc.roadmap.roadmap_replan_decision.RdOutcomeMalformed { cause: "a gone need states no reason" }
         }
       }
     "defect_above" =>
       if gunbc.roadmap.roadmap_replan_decision.rd_member_count(obj: payload) != 1 {
-        RdOutcomeMalformed { cause: "a defect above carries members besides the parent" }
+        gunbc.roadmap.roadmap_replan_decision.RdOutcomeMalformed { cause: "a defect above does not carry exactly the parent" }
       } else {
         match gunbc.roadmap.roadmap_replan_decision.rd_string(obj: payload, key: "parent") {
-          RdStringOk { value: parent } => RdOutcomeOk { outcome: DefectAboveThisNode { parent: parent as gunbc.planning.piece.MintedIdentity } }
-          _ => RdOutcomeMalformed { cause: "a defect above names no parent that owes the replan" }
+          gunbc.roadmap.roadmap_replan_decision.RdStringOk { value: parent } => gunbc.roadmap.roadmap_replan_decision.RdOutcomeOk { outcome: gunbc.roadmap.roadmap_replan_decision.DefectAboveThisNode { parent: parent as gunbc.planning.piece.MintedIdentity } }
+          _ => gunbc.roadmap.roadmap_replan_decision.RdOutcomeMalformed { cause: "a defect above names no parent that owes the replan" }
         }
       }
     "evidence_does_not_bear" =>
       if gunbc.roadmap.roadmap_replan_decision.rd_member_count(obj: payload) != 1 {
-        RdOutcomeMalformed { cause: "an unswaying evidence carries members besides its reason" }
+        gunbc.roadmap.roadmap_replan_decision.RdOutcomeMalformed { cause: "an unswaying evidence does not carry exactly its reason" }
       } else {
         match gunbc.roadmap.roadmap_replan_decision.rd_string(obj: payload, key: "reason") {
-          RdStringOk { value: reason } => RdOutcomeOk { outcome: EvidenceDoesNotBear { reason: reason as std.types.NonEmptyStr } }
-          _ => RdOutcomeMalformed { cause: "continuing unchanged states no reason" }
+          gunbc.roadmap.roadmap_replan_decision.RdStringOk { value: reason } => gunbc.roadmap.roadmap_replan_decision.RdOutcomeOk { outcome: gunbc.roadmap.roadmap_replan_decision.EvidenceDoesNotBear { reason: reason as std.types.NonEmptyStr } }
+          _ => gunbc.roadmap.roadmap_replan_decision.RdOutcomeMalformed { cause: "continuing unchanged states no reason" }
         }
       }
-    other => RdOutcomeUnknownWord { word: other }
+    other => gunbc.roadmap.roadmap_replan_decision.RdOutcomeUnknownWord { word: other }
   }
 }
 
-fn replan_decision_from_object(obj: extdeps.languages.json.emit.JsonValue) -> ReplanDecisionRead {
+fn replan_decision_from_object(obj: extdeps.languages.json.emit.JsonValue) -> gunbc.roadmap.roadmap_replan_decision.ReplanDecisionRead {
   if gunbc.roadmap.roadmap_replan_decision.rd_member_count(obj: obj) != 4 {
-    ReplanDecisionMalformed { cause: "the decision does not carry exactly node, answers, cause and outcome" }
+    gunbc.roadmap.roadmap_replan_decision.ReplanDecisionMalformed { cause: "the decision does not carry exactly node, answers, cause and outcome" }
   } else {
     match gunbc.roadmap.roadmap_replan_decision.rd_string(obj: obj, key: "node") {
-      RdStringOk { value: node } =>
+      gunbc.roadmap.roadmap_replan_decision.RdStringOk { value: node } =>
         match gunbc.roadmap.roadmap_replan_decision.rd_string(obj: obj, key: "answers") {
-          RdStringOk { value: answers } =>
+          gunbc.roadmap.roadmap_replan_decision.RdStringOk { value: answers } =>
             match gunbc.roadmap.roadmap_replan_decision.rd_string(obj: obj, key: "cause") {
-              RdStringOk { value: cause } =>
+              gunbc.roadmap.roadmap_replan_decision.RdStringOk { value: cause } =>
                 match extdeps.languages.json.parse.json_object_unique_member(v: obj, key: "outcome") {
                   extdeps.languages.json.parse.JsonMemberFound { value: outcome_value } =>
                     match gunbc.roadmap.roadmap_replan_decision.rd_single_member(obj: outcome_value) {
-                      RdMembersOne { key: word, value: payload } =>
+                      gunbc.roadmap.roadmap_replan_decision.RdMembersOne { key: word, value: payload } =>
                         match gunbc.roadmap.roadmap_replan_decision.rd_outcome(word: word, payload: payload) {
-                          RdOutcomeOk { outcome: decided } => ReplanDecisionDecoded { decision: ReplanDecision {
+                          gunbc.roadmap.roadmap_replan_decision.RdOutcomeOk { outcome: decided } => gunbc.roadmap.roadmap_replan_decision.ReplanDecisionDecoded { decision: gunbc.roadmap.roadmap_replan_decision.ReplanDecision {
                             node: node as gunbc.planning.piece.MintedIdentity,
                             answers: answers as std.types.NonEmptyStr,
                             cause: cause as std.types.NonEmptyStr,
                             outcome: decided,
                           } }
-                          RdOutcomeUnknownWord { word: unseen } => ReplanDecisionUnknownOutcome { word: unseen }
-                          RdOutcomeMalformed { cause: why } => ReplanDecisionMalformed { cause: why }
+                          gunbc.roadmap.roadmap_replan_decision.RdOutcomeUnknownWord { word: unseen } => gunbc.roadmap.roadmap_replan_decision.ReplanDecisionUnknownOutcome { word: unseen }
+                          gunbc.roadmap.roadmap_replan_decision.RdOutcomeMalformed { cause: why } => gunbc.roadmap.roadmap_replan_decision.ReplanDecisionMalformed { cause: why }
                         }
-                      RdMembersNotOne => ReplanDecisionMalformed { cause: "the outcome is not one word with its content" }
+                      gunbc.roadmap.roadmap_replan_decision.RdMembersNotOne => gunbc.roadmap.roadmap_replan_decision.ReplanDecisionMalformed { cause: "the outcome is not one word with its content" }
                     }
-                  _ => ReplanDecisionMalformed { cause: "the decision carries no single outcome" }
+                  _ => gunbc.roadmap.roadmap_replan_decision.ReplanDecisionMalformed { cause: "the decision carries no single outcome" }
                 }
-              _ => ReplanDecisionMalformed { cause: "the decision states no classifier cause as a word" }
+              _ => gunbc.roadmap.roadmap_replan_decision.ReplanDecisionMalformed { cause: "the decision states no classifier cause as a word" }
             }
-          _ => ReplanDecisionMalformed { cause: "the decision answers no escalation as a word" }
+          _ => gunbc.roadmap.roadmap_replan_decision.ReplanDecisionMalformed { cause: "the decision answers no escalation as a word" }
         }
-      _ => ReplanDecisionMalformed { cause: "the decision names no node as a word" }
+      _ => gunbc.roadmap.roadmap_replan_decision.ReplanDecisionMalformed { cause: "the decision names no node as a word" }
     }
   }
 }
 
-fn replan_decision_decode_text(text: String) -> ReplanDecisionRead {
+fn replan_decision_decode_text(text: String) -> gunbc.roadmap.roadmap_replan_decision.ReplanDecisionRead {
   match extdeps.languages.json.parse.parse_json_document(s: text) {
-    extdeps.languages.json.parse.JsonDocumentUnreadable { gap } => ReplanDecisionMalformed { cause: extdeps.languages.json.parse.json_document_gap_text(gap: gap) }
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap } => gunbc.roadmap.roadmap_replan_decision.ReplanDecisionMalformed { cause: extdeps.languages.json.parse.json_document_gap_text(gap: gap) }
     extdeps.languages.json.parse.JsonDocumentParsed { value: doc } => gunbc.roadmap.roadmap_replan_decision.replan_decision_from_object(obj: doc)
   }
 }
