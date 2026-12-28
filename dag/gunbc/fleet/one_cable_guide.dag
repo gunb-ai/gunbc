@@ -55,7 +55,7 @@ fn machine_one_cable_jacks(board: gunbc.fleet.machine_board.MachineBoardStanding
         extdeps.boards.types.PortRowsNotRead { obligation } => OneCableJacksUnknown { cause: obligation }
         extdeps.boards.types.PortRowsStated { rows: _ } =>
           if extdeps.boards.types.catalog_ports_mapped(catalog: catalog) {
-            one_cable_jacks(ports: catalog.onboard_ethernet_ports, panel: catalog.rear_panel)
+            one_cable_jacks(ports: catalog.onboard_ethernet_ports, panel: extdeps.boards.types.layout_rear_panel(layout: catalog.layout))
           } else { OneCableJacksUnknown { cause: "reconcile the controller instance, BMC connection and rear port with the board map" } }
       }
     gunbc.fleet.machine_board.MachineBoardUncatalogued { physical: _, board: _, rear_panel, obligation } => one_cable_jacks(ports: extdeps.boards.types.PortRowsNotRead { obligation: obligation }, panel: rear_panel)
