@@ -95,6 +95,7 @@ fn remote_client_footprint_units(mode: gunbc.compute.remote_client_admission.Rem
 
 type RemoteClientAdmission
   = RemoteClientAdmitted { charged: std.nat.Nat }
+  | RemoteClientNeverFits { need: std.nat.Nat, budget: std.nat.Nat }
   | RemoteClientWaitsBehindOlder { older: std.nat.Nat }
   | RemoteClientWaitsForBudget { need: std.nat.Nat, free: std.nat.Nat }
   | RemoteClientWaitsForHeadroom { need: std.measure.Kibibyte, available: std.measure.Kibibyte, headroom: std.measure.Kibibyte }
@@ -104,7 +105,9 @@ fn remote_client_admission(need: std.nat.Nat, budget: std.nat.Nat, charged: std.
   let unit = std.measure.kibibyte_count(k: gunbc.compute.remote_client_admission.remote_client_memory_unit)
   let committed = std.measure.kibibyte(count: (charged + need) * unit)
   let headroom = gunbc.compute.remote_client_admission.remote_client_memory_headroom(installed: installed)
-  if older > 0 {
+  if need > budget {
+    gunbc.compute.remote_client_admission.RemoteClientNeverFits { need: need, budget: budget }
+  } else if older > 0 {
     gunbc.compute.remote_client_admission.RemoteClientWaitsBehindOlder { older: older }
   } else if free < need {
     gunbc.compute.remote_client_admission.RemoteClientWaitsForBudget { need: need, free: free }

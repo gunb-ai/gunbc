@@ -55,6 +55,10 @@ pub enum RemoteClientAdmission {
     Admitted {
         charged: u64,
     },
+    NeverFits {
+        need: u64,
+        budget: u64,
+    },
     WaitsBehindOlder {
         older: u64,
     },
@@ -95,7 +99,9 @@ pub fn remote_client_admission(
     let after = charged.checked_add(need).ok_or(overflow)?;
     let headroom_kib = remote_client_headroom_kib(installed_kib);
     let floor_kib = kib(after)?.checked_add(headroom_kib).ok_or(overflow)?;
-    Ok(if older > 0 {
+    Ok(if need > budget {
+        RemoteClientAdmission::NeverFits { need, budget }
+    } else if older > 0 {
         RemoteClientAdmission::WaitsBehindOlder { older }
     } else if free < need {
         RemoteClientAdmission::WaitsForBudget { need, free }
@@ -155,16 +161,42 @@ pub const REMOTE_CLIENT_ADMISSION_PARITY: &[RemoteClientAdmissionCase] = &[
         expected: RemoteClientAdmission::WaitsForBudget { need: 6, free: 5 },
     },
     RemoteClientAdmissionCase {
-        name: "a request over the whole budget waits",
+        name: "a request over the whole budget can never be admitted and refuses",
         need: 161,
         budget: 160,
         charged: 0,
         older: 0,
         available_kib: 1099511627776,
         installed_kib: 131166556,
-        expected: RemoteClientAdmission::WaitsForBudget {
+        expected: RemoteClientAdmission::NeverFits {
             need: 161,
-            free: 160,
+            budget: 160,
+        },
+    },
+    RemoteClientAdmissionCase {
+        name: "a request over the whole budget refuses even behind an older waiter",
+        need: 161,
+        budget: 160,
+        charged: 0,
+        older: 1,
+        available_kib: 1099511627776,
+        installed_kib: 131166556,
+        expected: RemoteClientAdmission::NeverFits {
+            need: 161,
+            budget: 160,
+        },
+    },
+    RemoteClientAdmissionCase {
+        name: "a request of exactly the whole budget waits for it",
+        need: 160,
+        budget: 160,
+        charged: 1,
+        older: 0,
+        available_kib: 1099511627776,
+        installed_kib: 131166556,
+        expected: RemoteClientAdmission::WaitsForBudget {
+            need: 160,
+            free: 159,
         },
     },
     RemoteClientAdmissionCase {

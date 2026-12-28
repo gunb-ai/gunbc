@@ -65,8 +65,10 @@ test fn an_expensive_client_waits_where_a_cheap_one_still_fits() -> Bool {
     && test.claim.compute.remote_client_admission_witness.waits_for_budget(a: test.claim.compute.remote_client_admission_witness.decide(need: test.claim.compute.remote_client_admission_witness.expensive(), charged: charged, older: 0))
 }
 
-test fn a_request_over_the_whole_budget_waits_and_is_not_refused() -> Bool {
-  test.claim.compute.remote_client_admission_witness.waits_for_budget(a: test.claim.compute.remote_client_admission_witness.decide(need: test.claim.compute.remote_client_admission_witness.budget() + 1, charged: 0, older: 0))
+test fn a_request_over_the_whole_budget_refuses_and_one_of_exactly_the_budget_waits() -> Bool {
+  let b = test.claim.compute.remote_client_admission_witness.budget()
+  match test.claim.compute.remote_client_admission_witness.decide(need: b + 1, charged: 0, older: 1) { gunbc.compute.remote_client_admission.RemoteClientNeverFits { need, budget } => need == b + 1 && budget == b  _ => false }
+    && test.claim.compute.remote_client_admission_witness.waits_for_budget(a: test.claim.compute.remote_client_admission_witness.decide(need: b, charged: 1, older: 0))
 }
 
 test fn a_younger_client_waits_behind_an_older_live_waiter_however_much_is_free() -> Bool {

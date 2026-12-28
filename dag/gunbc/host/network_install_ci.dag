@@ -210,15 +210,9 @@ fn network_install_ci_dispatch_line(dispatch_id: std.types.NonEmptyStr) -> Strin
   concat(network_install_ci_dispatch_label, concat(dispatch_id as String, "\n"))
 }
 
-data network_install_ci_receipt_closing_line: String = "end of receipt\n"
-
-fn network_install_ci_written_body(body: String) -> String {
-  concat(body, network_install_ci_receipt_closing_line)
-}
-
 fn network_install_ci_receipt_names_dispatch(content: String, dispatch_id: std.types.NonEmptyStr) -> Bool {
   std.algebra.string_contains(s: content, pattern: concat("\n", network_install_ci_dispatch_line(dispatch_id: dispatch_id)))
-    && ends_with(s: content, suffix: network_install_ci_receipt_closing_line)
+    && ends_with(s: content, suffix: gunbc.host.network_install_ci_receipt_text.network_install_ci_receipt_closing_line)
 }
 
 fn network_install_ci_env_text(name: String) -> String {
@@ -1123,7 +1117,7 @@ fn network_install_ci_mac_text(mac: extdeps.network.mac.Eui48Address) -> std.typ
 fn network_install_ci_write(body: String, succeeded: Bool, reason: String) -> std.process.ProcessExit {
   let written = extdeps.filesystem.filesystem_io.Filesystem.Write(
     path: network_install_ci_receipt_path,
-    content: network_install_ci_written_body(body: body),
+    content: gunbc.host.network_install_ci_receipt_text.network_install_ci_written_body(body: body),
   )
   match extdeps.filesystem.filesystem_io.filesystem_write_outcome(
     path: network_install_ci_receipt_path,
