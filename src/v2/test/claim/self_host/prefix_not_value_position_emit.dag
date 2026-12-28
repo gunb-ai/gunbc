@@ -62,12 +62,60 @@ fn probe_conj(children: std.types.List<v2.std.node.Node>) -> v2.std.node.Node {
 }
 
 fn probe_int_literal(value: Int) -> v2.std.node.Node {
+  if value < 0 {
+    probe_transform(
+      operation: v2.std.compilers.target_model.canonical_operation_op_negate(),
+      operands: [probe_int_literal_atom(value: 0 - value)]
+    )
+  } else {
+    probe_int_literal_atom(value: value)
+  }
+}
+
+fn probe_int_literal_atom(value: Int) -> v2.std.node.Node {
   v2.std.node.node_synthetic(
     kind: v2.std.node.TypeNode {
-      connective: v2.std.node.Atom { identity: v2.std.node.symbol_intern_lexeme(lexeme: std.integer.int_to_decimal_string(value: value)) }
+      connective: v2.std.node.Atom { identity: ^dag_token_int_literal }
     },
-    children: []
+    children: [
+      v2.std.node.Edge {
+        label: v2.std.node.Authored { name: ^integer_literal_magnitude_field },
+        target: probe_decimal_magnitude_node(value: value),
+        declaration: v2.std.node.NotADeclaration
+      }
+    ]
   )
+}
+
+fn probe_decimal_magnitude_node(value: Int) -> v2.std.node.Node {
+  v2.std.node.fold_list_node(
+    xs: probe_decimal_digit_items(value: value),
+    item_node: fn(digit) { v2.std.integer.integer_decimal_digit_node(digit: digit) }
+  )
+}
+
+fn probe_decimal_digit_items(value: Int) -> std.types.List<std.nat.DecimalDigit> {
+  if value < 10 {
+    [probe_decimal_digit_of_unit(value: value)]
+  } else {
+    std.algebra.list_append(
+      left: probe_decimal_digit_items(value: value / 10),
+      right: [probe_decimal_digit_of_unit(value: value % 10)]
+    )
+  }
+}
+
+fn probe_decimal_digit_of_unit(value: Int) -> std.nat.DecimalDigit {
+  if value == 0 { std.nat.D0 }
+  else if value == 1 { std.nat.D1 }
+  else if value == 2 { std.nat.D2 }
+  else if value == 3 { std.nat.D3 }
+  else if value == 4 { std.nat.D4 }
+  else if value == 5 { std.nat.D5 }
+  else if value == 6 { std.nat.D6 }
+  else if value == 7 { std.nat.D7 }
+  else if value == 8 { std.nat.D8 }
+  else { std.nat.D9 }
 }
 
 fn probe_operator_node(operation: v2.std.compilers.target_model.CanonicalOperation) -> v2.std.node.Node {

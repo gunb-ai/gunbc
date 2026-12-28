@@ -6628,6 +6628,7 @@ fn target_operator_shape_emit_primitive_apply_tokens(
   projection: TargetValueExpressionProjection,
   operands: std.types.List<TargetValueExpression>,
   grouping: std.optional.Optional<TargetOperatorGrouping>,
+  canonical_op: CanonicalOperation,
   catalog: TargetRealizationCatalog,
   expr: TargetValueExpression
 ) -> v2.std.diagnostic.Outcome<std.types.List<ConcreteSyntaxToken>> {
@@ -6641,6 +6642,8 @@ fn target_operator_shape_emit_primitive_apply_tokens(
               at_right: false,
               delimited: false,
               enclosing_grouping: grouping,
+              enclosing_is_prefix: false,
+              enclosing_operation: std.optional.optional_absent(),
               projection: projection,
               catalog: catalog
             ),
@@ -6651,6 +6654,8 @@ fn target_operator_shape_emit_primitive_apply_tokens(
                   at_right: true,
                   delimited: false,
                   enclosing_grouping: grouping,
+                  enclosing_is_prefix: false,
+                  enclosing_operation: std.optional.optional_absent(),
                   projection: projection,
                   catalog: catalog
                 ),
@@ -6685,6 +6690,8 @@ fn target_operator_shape_emit_primitive_apply_tokens(
               at_right: true,
               delimited: false,
               enclosing_grouping: grouping,
+              enclosing_is_prefix: true,
+              enclosing_operation: std.optional.optional_present(value: canonical_op),
               projection: projection,
               catalog: catalog
             ),
@@ -6796,6 +6803,8 @@ fn target_value_expression_operands_tokens(
               at_right: true,
               delimited: delimited,
               enclosing_grouping: std.optional.optional_absent(),
+              enclosing_is_prefix: false,
+              enclosing_operation: std.optional.optional_absent(),
               projection: projection,
               catalog: catalog
             ),
@@ -6833,6 +6842,8 @@ fn target_value_expression_operand_grouped_tokens(
   at_right: Bool,
   delimited: Bool,
   enclosing_grouping: std.optional.Optional<TargetOperatorGrouping>,
+  enclosing_is_prefix: Bool,
+  enclosing_operation: std.optional.Optional<CanonicalOperation>,
   projection: TargetValueExpressionProjection,
   catalog: TargetRealizationCatalog
 ) -> v2.std.diagnostic.Outcome<std.types.List<ConcreteSyntaxToken>> {
@@ -6844,6 +6855,8 @@ fn target_value_expression_operand_grouped_tokens(
         at_right: at_right,
         delimited: delimited,
         enclosing_grouping: enclosing_grouping,
+        enclosing_is_prefix: enclosing_is_prefix,
+        enclosing_operation: enclosing_operation,
         catalog: catalog
       ) {
         v2.std.diagnostic.outcome_accepted(value: tokens)
@@ -6873,6 +6886,8 @@ fn target_value_expression_operand_needs_grouping(
   at_right: Bool,
   delimited: Bool,
   enclosing_grouping: std.optional.Optional<TargetOperatorGrouping>,
+  enclosing_is_prefix: Bool,
+  enclosing_operation: std.optional.Optional<CanonicalOperation>,
   catalog: TargetRealizationCatalog
 ) -> Bool {
   if delimited {
@@ -6892,6 +6907,11 @@ fn target_value_expression_operand_needs_grouping(
                   true
                 } else if operand_grouping.binding_power > enclosing.binding_power {
                   false
+                } else if enclosing_is_prefix && target_value_expression_enclosing_operation_matches(
+                  enclosing_operation: enclosing_operation,
+                  operand_op: operand_op
+                ) {
+                  false
                 } else {
                   at_right
                   || (enclosing.associativity
@@ -6902,6 +6922,17 @@ fn target_value_expression_operand_needs_grouping(
         }
       std.optional.Absent => !target_value_expression_operand_is_primary(expr: operand)
     }
+  }
+}
+
+fn target_value_expression_enclosing_operation_matches(
+  enclosing_operation: std.optional.Optional<CanonicalOperation>,
+  operand_op: CanonicalOperation
+) -> Bool {
+  match enclosing_operation {
+    std.optional.Present { value: enclosing_op } =>
+      canonical_operation_equal(left: operand_op, right: enclosing_op)
+    std.optional.Absent => false
   }
 }
 
@@ -6978,6 +7009,7 @@ fn target_value_expression_primitive_apply_to_concrete_tokens(
                     projection: projection,
                     operands: operands,
                     grouping: operator_row.grouping,
+                    canonical_op: canonical_op,
                     catalog: catalog,
                     expr: expr
                   )
