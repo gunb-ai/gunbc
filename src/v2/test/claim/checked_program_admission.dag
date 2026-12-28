@@ -111,19 +111,19 @@ fn cpa_grounded_from(
   v2.compiler.checked_program.admit_grounded_program(root: root, facts: facts)
 }
 
-type cpa_grounding_answer = GroundingAccepted | GroundingRejected { reason: v2.std.node.Symbol }
+type CpaGroundingAnswer = GroundingAccepted | GroundingRejected { reason: v2.std.node.Symbol }
 
 fn cpa_grounding_verdict(
   root: v2.std.node.Node,
   facts: std.algebra.PartialFunction<v2.std.node.Node, v2.compiler.inferred_tree.InferredFacts>
-) -> v2.test.claim.checked_program_admission.cpa_grounding_answer {
+) -> v2.test.claim.checked_program_admission.CpaGroundingAnswer {
   match v2.test.claim.checked_program_admission.cpa_grounded_from(root: root, facts: facts) {
     v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => v2.test.claim.checked_program_admission.GroundingAccepted
     v2.std.diagnostic.Rejected { diagnostics: d } => v2.test.claim.checked_program_admission.GroundingRejected { reason: d.head.reason }
   }
 }
 
-fn cpa_verdict_accepted(v: v2.test.claim.checked_program_admission.cpa_grounding_answer) -> Bool {
+fn cpa_verdict_accepted(v: v2.test.claim.checked_program_admission.CpaGroundingAnswer) -> Bool {
   match v {
     v2.test.claim.checked_program_admission.GroundingAccepted => true
     v2.test.claim.checked_program_admission.GroundingRejected { reason: _ } => false
@@ -131,7 +131,7 @@ fn cpa_verdict_accepted(v: v2.test.claim.checked_program_admission.cpa_grounding
 }
 
 fn cpa_verdict_refused_with(
-  v: v2.test.claim.checked_program_admission.cpa_grounding_answer,
+  v: v2.test.claim.checked_program_admission.CpaGroundingAnswer,
   reason: v2.std.node.Symbol
 ) -> Bool {
   match v {
