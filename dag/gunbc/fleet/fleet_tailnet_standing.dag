@@ -179,67 +179,117 @@ fn node_key_expiry_text(host: product.host_identity.HostIdentity, view: gunbc.fl
   }
 }
 
-data controller_relay_hosts: std.types.List<product.host_identity.HostIdentity> = [gunbc.fleet.fleet_host_identity.operator_host_c7e1f9]
-
-data relays_owed_per_controller: std.nat.Nat = 2
-
-type ControllerRelayStanding
-  = ControllerHasItsRelays
-  | ControllerShortOfRelays { relays: std.types.List<product.host_identity.HostIdentity> }
-  | ControllerSiteNotNamed
-
-type SiteRelayVerdict
-  = SiteControllersAreRelayed
-  | SiteShortOfRelays { machines: std.types.List<product.host_identity.HostIdentity> }
-
-fn host_is_at_site(
-  host: product.host_identity.HostIdentity,
-  site: product.placement_supply.SiteIdentity,
-  assignments: std.types.List<gunbc.fleet.fleet_site_locale.HostSiteAssignment>,
-) -> Bool {
-  match filter(assignments, a => product.host_identity.host_identity_eq(a: a.host, b: host)) {
-    Cons { head: only, tail: Empty } => only.site == site
-    _ => false
+fn delivery_keeps_the_tailnet_identity(delivery: gunbc.fleet.fleet_host_backing.OwnedOsDelivery) -> Bool {
+  match delivery {
+    gunbc.fleet.fleet_host_backing.InstalledViaVirtualMedia => true
+    gunbc.fleet.fleet_host_backing.InstalledViaNetworkBoot => true
+    gunbc.fleet.fleet_host_backing.ApplianceImage => true
+    gunbc.fleet.fleet_host_backing.RamImageBoot => false
   }
 }
 
-fn controller_relay_standing(
+fn backing_keeps_the_tailnet_identity(backing: gunbc.fleet.fleet_host_backing.HostBacking) -> Bool {
+  match backing {
+    gunbc.fleet.fleet_host_backing.OwnedMachine { provisioning: p } =>
+      gunbc.fleet.fleet_tailnet_standing.delivery_keeps_the_tailnet_identity(delivery: gunbc.fleet.fleet_host_backing.owned_provisioning_delivery(provisioning: p))
+    gunbc.fleet.fleet_host_backing.ProviderGuest { route: _, entitlement: _, resource: _ } => true
+  }
+}
+
+type RelayFacts {
+  enrollments: std.types.List<gunbc.fleet.fleet_enrollment.HostEnrollmentIntent>
+  view: gunbc.fleet.fleet_tailnet_standing.TailnetView
+  sites: std.types.List<gunbc.fleet.fleet_site_locale.HostSiteAssignment>
+}
+
+fn hosts_that_can_relay(facts: gunbc.fleet.fleet_tailnet_standing.RelayFacts) -> std.types.List<product.host_identity.HostIdentity> {
+  let view = facts.view
+  filter(
+    map(
+      filter(facts.enrollments, e => gunbc.fleet.fleet_tailnet_standing.backing_keeps_the_tailnet_identity(backing: e.backing)),
+      e => e.host,
+    ),
+    h => any(view.hosts, x => product.host_identity.host_identity_eq(a: x, b: h))
+      && !any(view.node_keys_expiring, k => product.host_identity.host_identity_eq(a: k.host, b: h)),
+  )
+}
+
+type ControllerRelays
+  = RelayedBy { relays: std.types.List<product.host_identity.HostIdentity> }
+  | NoOtherHostAtItsSite
+  | NoOtherHostCanRelay
+  | ControllerSiteNotNamed
+
+fn controller_relays(
   host: product.host_identity.HostIdentity,
-  relay_hosts: std.types.List<product.host_identity.HostIdentity>,
-  assignments: std.types.List<gunbc.fleet.fleet_site_locale.HostSiteAssignment>,
-) -> gunbc.fleet.fleet_tailnet_standing.ControllerRelayStanding {
-  match filter(assignments, a => product.host_identity.host_identity_eq(a: a.host, b: host)) {
+  facts: gunbc.fleet.fleet_tailnet_standing.RelayFacts,
+) -> gunbc.fleet.fleet_tailnet_standing.ControllerRelays {
+  match filter(facts.sites, a => product.host_identity.host_identity_eq(a: a.host, b: host)) {
     Cons { head: only, tail: Empty } => {
-      let relays = filter(std.list.distinct_by_key(xs: relay_hosts, key: r => r as String), r =>
-        !product.host_identity.host_identity_eq(a: r, b: host)
-          && gunbc.fleet.fleet_tailnet_standing.host_is_at_site(host: r, site: only.site, assignments: assignments))
-      if count(relays) >= relays_owed_per_controller {
-        gunbc.fleet.fleet_tailnet_standing.ControllerHasItsRelays
+      let others = filter(facts.sites, a => a.site == only.site && !product.host_identity.host_identity_eq(a: a.host, b: host))
+      let relays = filter(gunbc.fleet.fleet_tailnet_standing.hosts_that_can_relay(facts: facts), r =>
+        any(others, a => product.host_identity.host_identity_eq(a: a.host, b: r)))
+      if count(others) == 0 {
+        gunbc.fleet.fleet_tailnet_standing.NoOtherHostAtItsSite
+      } else if count(relays) == 0 {
+        gunbc.fleet.fleet_tailnet_standing.NoOtherHostCanRelay
       } else {
-        gunbc.fleet.fleet_tailnet_standing.ControllerShortOfRelays { relays: relays }
+        gunbc.fleet.fleet_tailnet_standing.RelayedBy { relays: relays }
       }
     }
     _ => gunbc.fleet.fleet_tailnet_standing.ControllerSiteNotNamed
   }
 }
 
-fn site_relay_verdict(
-  site: product.placement_supply.SiteIdentity,
-  machines: std.types.List<product.host_identity.HostIdentity>,
-  relay_hosts: std.types.List<product.host_identity.HostIdentity>,
-  assignments: std.types.List<gunbc.fleet.fleet_site_locale.HostSiteAssignment>,
-) -> gunbc.fleet.fleet_tailnet_standing.SiteRelayVerdict {
-  let short = filter(machines, m =>
-    gunbc.fleet.fleet_tailnet_standing.host_is_at_site(host: m, site: site, assignments: assignments)
-      && match gunbc.fleet.fleet_tailnet_standing.controller_relay_standing(host: m, relay_hosts: relay_hosts, assignments: assignments) {
-        gunbc.fleet.fleet_tailnet_standing.ControllerHasItsRelays => false
-        gunbc.fleet.fleet_tailnet_standing.ControllerShortOfRelays { relays: _ } => true
-        gunbc.fleet.fleet_tailnet_standing.ControllerSiteNotNamed => true
+fn relays_left_after_a_trip(
+  relays: std.types.List<product.host_identity.HostIdentity>,
+  tripped: gunbc.fleet.fleet_power_circuit.SharedPowerCircuit,
+  circuits: std.types.List<gunbc.fleet.fleet_power_circuit.SharedPowerCircuit>,
+) -> std.types.List<product.host_identity.HostIdentity> {
+  filter(relays, r =>
+    any(circuits, c => gunbc.fleet.fleet_power_circuit.circuit_carries(c: c, host: r))
+      && !gunbc.fleet.fleet_power_circuit.circuit_carries(c: tripped, host: r))
+}
+
+fn controllers_a_trip_leaves_without_a_relay(
+  controllers: std.types.List<product.host_identity.HostIdentity>,
+  facts: gunbc.fleet.fleet_tailnet_standing.RelayFacts,
+  tripped: gunbc.fleet.fleet_power_circuit.SharedPowerCircuit,
+  circuits: std.types.List<gunbc.fleet.fleet_power_circuit.SharedPowerCircuit>,
+) -> std.types.List<product.host_identity.HostIdentity> {
+  filter(controllers, m =>
+    !gunbc.fleet.fleet_power_circuit.circuit_carries(c: tripped, host: m)
+      && match gunbc.fleet.fleet_tailnet_standing.controller_relays(host: m, facts: facts) {
+        gunbc.fleet.fleet_tailnet_standing.RelayedBy { relays: relays } =>
+          count(gunbc.fleet.fleet_tailnet_standing.relays_left_after_a_trip(relays: relays, tripped: tripped, circuits: circuits)) == 0
+        gunbc.fleet.fleet_tailnet_standing.NoOtherHostAtItsSite => false
+        gunbc.fleet.fleet_tailnet_standing.NoOtherHostCanRelay => false
+        gunbc.fleet.fleet_tailnet_standing.ControllerSiteNotNamed => false
       })
-  if count(short) == 0 {
-    gunbc.fleet.fleet_tailnet_standing.SiteControllersAreRelayed
+}
+
+fn machine_names_text(hosts: std.types.List<product.host_identity.HostIdentity>) -> String {
+  join(map(hosts, h => gunbc.fleet.fleet_tailnet_standing.machine_name_text(host: h)), ", ")
+}
+
+fn controller_relays_text(relays: gunbc.fleet.fleet_tailnet_standing.ControllerRelays) -> String {
+  match relays {
+    gunbc.fleet.fleet_tailnet_standing.RelayedBy { relays: hosts } => gunbc.fleet.fleet_tailnet_standing.machine_names_text(hosts: hosts)
+    gunbc.fleet.fleet_tailnet_standing.NoOtherHostAtItsSite => "none: no other host at its site"
+    gunbc.fleet.fleet_tailnet_standing.NoOtherHostCanRelay => "none: no other host at its site has a lasting tailnet identity"
+    gunbc.fleet.fleet_tailnet_standing.ControllerSiteNotNamed => "undecided: its site is not named"
+  }
+}
+
+fn trip_text(
+  tripped: gunbc.fleet.fleet_power_circuit.SharedPowerCircuit,
+  left_without: std.types.List<product.host_identity.HostIdentity>,
+) -> String {
+  let circuit = gunbc.fleet.fleet_power_circuit.circuit_label(c: tripped) as String
+  if count(left_without) == 0 {
+    concat(circuit, ": every relayed controller off it keeps a relay")
   } else {
-    gunbc.fleet.fleet_tailnet_standing.SiteShortOfRelays { machines: short }
+    join([circuit, ": no relay is left for ", gunbc.fleet.fleet_tailnet_standing.machine_names_text(hosts: left_without)], "")
   }
 }
 
@@ -247,9 +297,25 @@ type MachineTailnetRow {
   machine: String
   host: String
   controller: String
+  relays: String
+}
+
+fn relay_facts_today() -> gunbc.fleet.fleet_tailnet_standing.RelayFacts {
+  gunbc.fleet.fleet_tailnet_standing.RelayFacts {
+    enrollments: gunbc.fleet.fleet_enrollment.fleet_enrollments,
+    view: gunbc.fleet.fleet_tailnet_standing.tailnet_view_from_srv2,
+    sites: gunbc.fleet.fleet_site_locale.fleet_host_site_assignments,
+  }
+}
+
+fn machines_with_a_controller_of_ours() -> std.types.List<product.host_identity.HostIdentity> {
+  filter(gunbc.hostname_allocation.operator_hosts, h =>
+    !gunbc.spark.dgx_procurement.dgx_spark_host_disposed(host: h)
+      && gunbc.fleet.fleet_tailnet_standing.controller_standing_today(host: h) != gunbc.fleet.fleet_tailnet_standing.NoControllerOfOurs)
 }
 
 fn fleet_tailnet_rows() -> std.types.List<gunbc.fleet.fleet_tailnet_standing.MachineTailnetRow> {
+  let facts = gunbc.fleet.fleet_tailnet_standing.relay_facts_today()
   map(filter(gunbc.hostname_allocation.operator_hosts, h => !gunbc.spark.dgx_procurement.dgx_spark_host_disposed(host: h)), h =>
     gunbc.fleet.fleet_tailnet_standing.MachineTailnetRow {
       machine: gunbc.fleet.fleet_tailnet_standing.machine_name_text(host: h),
@@ -262,7 +328,22 @@ fn fleet_tailnet_rows() -> std.types.List<gunbc.fleet.fleet_tailnet_standing.Mac
         gunbc.fleet.fleet_tailnet_standing.node_key_expiry_text(host: h, view: gunbc.fleet.fleet_tailnet_standing.tailnet_view_from_srv2),
       ),
       controller: gunbc.fleet.fleet_tailnet_standing.controller_tailnet_standing_text(standing: gunbc.fleet.fleet_tailnet_standing.controller_standing_today(host: h)),
+      relays: if gunbc.fleet.fleet_tailnet_standing.controller_standing_today(host: h) == gunbc.fleet.fleet_tailnet_standing.NoControllerOfOurs {
+        ""
+      } else {
+        gunbc.fleet.fleet_tailnet_standing.controller_relays_text(relays: gunbc.fleet.fleet_tailnet_standing.controller_relays(host: h, facts: facts))
+      },
     })
+}
+
+fn trip_lines_today() -> std.types.List<String> {
+  let circuits = gunbc.fleet.fleet_power_circuit.fleet_power_circuits()
+  let facts = gunbc.fleet.fleet_tailnet_standing.relay_facts_today()
+  let controllers = gunbc.fleet.fleet_tailnet_standing.machines_with_a_controller_of_ours()
+  map(circuits, c => gunbc.fleet.fleet_tailnet_standing.trip_text(
+    tripped: c,
+    left_without: gunbc.fleet.fleet_tailnet_standing.controllers_a_trip_leaves_without_a_relay(controllers: controllers, facts: facts, tripped: c, circuits: circuits),
+  ))
 }
 
 fn controller_standing_today(host: product.host_identity.HostIdentity) -> gunbc.fleet.fleet_tailnet_standing.ControllerTailnetStanding {
@@ -275,19 +356,4 @@ fn controller_standing_today(host: product.host_identity.HostIdentity) -> gunbc.
     view: gunbc.fleet.fleet_tailnet_standing.tailnet_view_from_srv2,
     endpoints: gunbc.fleet.fleet_intent_network.fleet_intent_network.endpoints,
   )
-}
-
-fn machines_short_of_relays_today() -> std.types.List<String> {
-  let machines = filter(gunbc.hostname_allocation.operator_hosts, h =>
-    gunbc.fleet.fleet_tailnet_standing.controller_standing_today(host: h) != gunbc.fleet.fleet_tailnet_standing.NoControllerOfOurs)
-  flat_map(std.list.distinct_by_key(xs: gunbc.fleet.fleet_site_locale.fleet_host_site_assignments, key: a => a.site as String), a =>
-    match gunbc.fleet.fleet_tailnet_standing.site_relay_verdict(
-      site: a.site,
-      machines: machines,
-      relay_hosts: gunbc.fleet.fleet_tailnet_standing.controller_relay_hosts,
-      assignments: gunbc.fleet.fleet_site_locale.fleet_host_site_assignments,
-    ) {
-      gunbc.fleet.fleet_tailnet_standing.SiteControllersAreRelayed => []
-      gunbc.fleet.fleet_tailnet_standing.SiteShortOfRelays { machines: short } => map(short, m => gunbc.fleet.fleet_tailnet_standing.machine_name_text(host: m))
-    })
 }
