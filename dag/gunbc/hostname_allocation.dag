@@ -348,6 +348,22 @@ fn canonical_hostname_for_fleet_slot(fleet_slot: product.host_identity.HostIdent
   canonical_hostname_in_admission(admission: fleet_name_admission, fleet_slot: fleet_slot)
 }
 
+type HostNameVerdict
+  = HostNameMatches
+  | HostNameUnallocated { machine: product.host_identity.HostIdentity }
+  | HostNameAnsweredAsAnother { asked: std.types.NonEmptyStr, answered_as: std.types.NonEmptyStr }
+
+fn host_name_verdict(machine: product.host_identity.HostIdentity, reported_name: std.types.NonEmptyStr) -> HostNameVerdict {
+  match canonical_hostname_for_fleet_slot(fleet_slot: machine) {
+    std.optional.Absent => HostNameUnallocated { machine: machine }
+    std.optional.Present { value: allocated } => if std.algebra.trim(s: reported_name as String) != (allocated as String) {
+      HostNameAnsweredAsAnother { asked: allocated as std.types.NonEmptyStr, answered_as: reported_name }
+    } else {
+      HostNameMatches
+    }
+  }
+}
+
 type HumanNameDrawOutcome
   = HumanNameDrawn { name: HumanName }
   | HumanNameDrawExhausted { entropy: Int, taken_forms: std.types.List<String> }
