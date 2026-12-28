@@ -288,47 +288,28 @@ fn fleet_power_circuits() -> std.types.List<SharedPowerCircuit> {
   [breaker_a_circuit, breaker_b_circuit, breaker_remote_location_1_circuit]
 }
 
-type StripCapEffect
-  = StripBoundsCaps
-  | StripLowersNoCap { ruled_by: std.decl_ref.DeclarationRef }
-
 type StripBeneathBreaker {
   identity: std.decl_ref.DeclarationRef
   strip: SharedPowerCircuit
   breaker: std.decl_ref.DeclarationRef
-  cap_effect: StripCapEffect
+  approved_limits_stay: std.decl_ref.DeclarationRef?
 }
 
 data surge_strip_beneath_breaker_a: StripBeneathBreaker = StripBeneathBreaker {
   identity: std.decl_ref.decl_ref(module_path: "gunbc.fleet.fleet_power_circuit", decl_name: "surge_strip_beneath_breaker_a"),
   strip: surge_strip,
   breaker: breaker_a,
-  cap_effect: StripLowersNoCap { ruled_by: gunbc.design_ruling.surge_strip_lowers_no_cap_2026_12_27.reference },
-}
-
-fn strip_bounds_caps(s: StripBeneathBreaker) -> Bool {
-  match s.cap_effect {
-    StripBoundsCaps => true
-    StripLowersNoCap { ruled_by: r } => match gunbc.design_ruling.ruling_reach(reference: r, subject: s.identity) {
-      gunbc.design_ruling.RulingGoverns => false
-      gunbc.design_ruling.RulingGovernsAnother { governs: _ } => true
-      gunbc.design_ruling.RulingNotRostered => true
-    }
-  }
+  approved_limits_stay: std.optional.Present { value: gunbc.design_ruling.limits_in_force_behind_the_strip_stay_2026_12_27.reference },
 }
 
 fn ref_text(r: std.decl_ref.DeclarationRef) -> String {
   join([r.module_path as String, "::", r.decl_name as String], "")
 }
 
-fn cap_effect_text(s: StripBeneathBreaker) -> String {
-  match s.cap_effect {
-    StripBoundsCaps => "it bounds the caps of its hosts"
-    StripLowersNoCap { ruled_by: r } => match gunbc.design_ruling.ruling_reach(reference: r, subject: s.identity) {
-      gunbc.design_ruling.RulingGoverns => join(["it lowers no cap (", ref_text(r: r), ")"], "")
-      gunbc.design_ruling.RulingGovernsAnother { governs: g } => join(["it bounds the caps of its hosts, because the ruling cited to spare them (", ref_text(r: r), ") governs ", ref_text(r: g), " and not this strip"], "")
-      gunbc.design_ruling.RulingNotRostered => join(["it bounds the caps of its hosts, because the ruling cited to spare them is not in the roster (", ref_text(r: r), ")"], "")
-    }
+fn approved_limits_text(s: StripBeneathBreaker) -> String {
+  match s.approved_limits_stay {
+    std.optional.Present { value: r } => join(["; limits already approved and in force behind it stay as they are (", ref_text(r: r), ")"], "")
+    std.optional.Absent => ""
   }
 }
 
@@ -337,7 +318,7 @@ fn strip_text(s: StripBeneathBreaker) -> String {
   join([
     s.strip.label as String, ", beneath ", s.breaker.decl_name as String, ", ",
     if trips == 0 { "no trip on record" } else { join(["opened ", std.nat.nat_to_decimal_string(value: trips), " times on record"], "") },
-    "; ", cap_effect_text(s: s),
+    "; it bounds every limit derived behind it, as a breaker does", approved_limits_text(s: s),
   ], "")
 }
 
@@ -416,5 +397,5 @@ fn limits_above(host: product.host_identity.HostIdentity) -> std.types.List<Shar
 }
 
 data fleet_power_circuit_frontier: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(
-  description: "gunbc.design_argument::consumption: read today by gunbc.serving.gpu_power_cap_pricing (the only fold that mints a hard constraint from a circuit, and it mints one only from a stated per-member bound, which no circuit carries) and by gunbc.fleet.gpu_cap_policy_derivation (which sums a circuit only when its rating is grounded) and by test.claim.serving.gpu_power_cap_pricing_witness. Since 2026-12-27 all three breakers carry a limit from the amperes the operator stated, at an assumed 120 V and an assumed power factor of 90%, and circuit_assumptions hands both on to every answer built on them. The strip feeds srv2, srv3, srv4 and butch beneath breaker_a (surge_strip_beneath_breaker_a), so it is not in fleet_power_circuits; gunbc.fleet.gpu_cap_policy_derivation names it from strips_beneath_breakers and gunbc.fleet.gpu_cap_priced_actuation reads it through strips_feeding, and both state through strip_text that it lowers no cap. Since 2026-12-27 it carries the 10 A of its listing, so no circuit row is RatingUnread; that arm stays for a circuit added before its rating is read. TRIGGER: a per-member draw bound is stated for a circuit, or a wattmeter/UPS puts a measured draw on one, at which point a power ask against a named circuit becomes answerable in watts instead of in read obligations. FOLLOW-UP, not covered by that trigger: the strip's identity surge_strip_srv3_srv4 names two of its four hosts; rename it to one that names no host once the open branches that read it have landed. Separately and NOT covered by that trigger: the strip has no PhysicalAssetIdentity in product.placement_supply, so the circuit is named by a DeclarationRef only; giving it an asset identity is an inventory change, not this module's." as std.types.NonEmptyStr
+  description: "gunbc.design_argument::consumption: read today by gunbc.serving.gpu_power_cap_pricing (the only fold that mints a hard constraint from a circuit, and it mints one only from a stated per-member bound, which no circuit carries) and by gunbc.fleet.gpu_cap_policy_derivation (which sums a circuit only when its rating is grounded) and by test.claim.serving.gpu_power_cap_pricing_witness. Since 2026-12-27 all three breakers carry a limit from the amperes the operator stated, at an assumed 120 V and an assumed power factor of 90%, and circuit_assumptions hands both on to every answer built on them. The strip feeds srv2, srv3, srv4 and butch beneath breaker_a (surge_strip_beneath_breaker_a), so it is not in fleet_power_circuits; gunbc.fleet.gpu_cap_policy_derivation names it from strips_beneath_breakers and gunbc.fleet.gpu_cap_priced_actuation reads it through strips_feeding, and both state through strip_text that it bounds every limit derived behind it. A second strip changes nothing by being bought: its capacity counts once it has a row here and the machines moved onto it are members of that row and no longer of this one. Since 2026-12-27 it carries the 10 A of its listing, so no circuit row is RatingUnread; that arm stays for a circuit added before its rating is read. TRIGGER: a per-member draw bound is stated for a circuit, or a wattmeter/UPS puts a measured draw on one, at which point a power ask against a named circuit becomes answerable in watts instead of in read obligations. FOLLOW-UP, not covered by that trigger: the strip's identity surge_strip_srv3_srv4 names two of its four hosts; rename it to one that names no host once the open branches that read it have landed. Separately and NOT covered by that trigger: the strip has no PhysicalAssetIdentity in product.placement_supply, so the circuit is named by a DeclarationRef only; giving it an asset identity is an inventory change, not this module's." as std.types.NonEmptyStr
 )
