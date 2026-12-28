@@ -43,6 +43,7 @@ type WorkflowAttemptEvidence {
   review: gunbc.roadmap.roadmap_review_function.ReviewReport
   goal_audit: std.types.List<gunbc.roadmap.roadmap_review_role.CriterionReviewEvidence>
   session_placement: gunbc.roadmap.roadmap_session_placement.SessionPlacementObservation
+  worker_newest_started_slot: Int?
 }
 
 type WorkflowAttemptProgress {
@@ -242,13 +243,48 @@ fn workflow_provider_from_observed(
       ], ""),
     }
   } else {
-    provider_execution_with_session_standing(
-      parsed: gunbc.roadmap.roadmap_provider_events.provider_execution_state(
-        parsed: gunbc.roadmap.roadmap_provider_events.parse_codex_jsonl(text: evidence.provider_events),
-      ),
-      recovery: evidence.session_recovery,
-      process: evidence.process,
-    )
+    let parsed = gunbc.roadmap.roadmap_provider_events.parse_codex_jsonl(text: evidence.provider_events)
+    let folded = gunbc.roadmap.roadmap_provider_events.provider_execution_state(parsed: parsed)
+    match gunbc.roadmap.roadmap_provider_events.provider_execution_terminality(state: folded) {
+      gunbc.roadmap.roadmap_provider_events.TerminalityCompleted { activity: _ } =>
+        workflow_provider_conclusion_standing(folded: folded, facts: gunbc.roadmap.roadmap_provider_events.provider_run_boundary_facts(parsed: parsed), newest_slot: evidence.worker_newest_started_slot, recovery: evidence.session_recovery, process: evidence.process)
+      gunbc.roadmap.roadmap_provider_events.TerminalityRefused =>
+        workflow_provider_conclusion_standing(folded: folded, facts: gunbc.roadmap.roadmap_provider_events.provider_run_boundary_facts(parsed: parsed), newest_slot: evidence.worker_newest_started_slot, recovery: evidence.session_recovery, process: evidence.process)
+      gunbc.roadmap.roadmap_provider_events.TerminalityEventsRefused =>
+        workflow_provider_conclusion_standing(folded: folded, facts: gunbc.roadmap.roadmap_provider_events.provider_run_boundary_facts(parsed: parsed), newest_slot: evidence.worker_newest_started_slot, recovery: evidence.session_recovery, process: evidence.process)
+      _ => provider_execution_with_session_standing(parsed: folded, recovery: evidence.session_recovery, process: evidence.process)
+    }
+  }
+}
+
+fn workflow_provider_conclusion_is_the_newest_slot(facts: gunbc.roadmap.roadmap_provider_events.ProviderRunBoundaryFacts, newest_slot: Int?) -> Bool {
+  match newest_slot {
+    std.optional.Absent => false
+    std.optional.Present { value: s } =>
+      if facts.boundary_lines == 0 {
+        s <= 1
+      } else {
+        match facts.newest_named_unit {
+          std.optional.Absent => s <= 1
+          std.optional.Present { value: l } => l >= s
+        }
+      }
+  }
+}
+
+fn workflow_provider_conclusion_standing(
+  folded: gunbc.roadmap.roadmap_provider_events.ProviderExecutionState,
+  facts: gunbc.roadmap.roadmap_provider_events.ProviderRunBoundaryFacts,
+  newest_slot: Int?,
+  recovery: gunbc.harness.harness_session_recovery.SessionRecovery,
+  process: gunbc.worker_lifecycle.WorkerProcessEvidence,
+) -> gunbc.roadmap.roadmap_provider_events.ProviderExecutionState {
+  if workflow_provider_conclusion_is_the_newest_slot(facts: facts, newest_slot: newest_slot) {
+    provider_execution_with_session_standing(parsed: folded, recovery: recovery, process: process)
+  } else if match newest_slot { std.optional.Absent => true std.optional.Present { value: s } => s > 1 && facts.boundary_lines > 0 && match facts.newest_named_unit { std.optional.Absent => true std.optional.Present { value: _ } => false } } {
+    gunbc.roadmap.roadmap_provider_events.ProviderStarting { activity: "which run wrote this can't be read" }
+  } else {
+    gunbc.roadmap.roadmap_provider_events.ProviderStarting { activity: "resumed, nothing written yet" }
   }
 }
 

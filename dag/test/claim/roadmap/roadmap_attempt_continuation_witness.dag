@@ -616,7 +616,7 @@ fn is_capture_owed(p: gunbc.roadmap.roadmap_attempt_continuation.ContinuationPla
 }
 
 test fn a_never_started_worker_owes_no_capture_and_its_continue_starts_a_worker() -> Bool {
-  let standing = gunbc.roadmap.roadmap_belt_obligation.belt_capture_obligation_standing(provider: never_started_provider(), run_gone_session_ended: false, segments: submission_pending(), worker_never_started: true, counts: gunbc.roadmap.roadmap_provider_events.ProviderRunBoundaryCounts { boundaries_written: 1, resume_slots_may_have_started: 1 })
+  let standing = gunbc.roadmap.roadmap_belt_obligation.belt_capture_obligation_standing(provider: never_started_provider(), run_gone_session_ended: false, segments: submission_pending(), worker_never_started: true)
   let plan = gunbc.roadmap.roadmap_attempt_continuation.continuation_plan(obs: Present { value: pri_unsettled(obligation: standing, recovery: gunbc.harness.harness_session_recovery.SessionRecoveryNone) })
   (match standing { gunbc.roadmap.roadmap_belt_obligation.CaptureObligationNothingRan => true, _ => false })
     && continued_on(plan: plan, pattern: "without handing in a candidate")
@@ -624,9 +624,9 @@ test fn a_never_started_worker_owes_no_capture_and_its_continue_starts_a_worker(
 }
 
 test fn a_worker_whose_provider_reached_terminal_still_owes_its_capture() -> Bool {
-  let completed = gunbc.roadmap.roadmap_belt_obligation.belt_capture_obligation_standing(provider: gunbc.roadmap.roadmap_provider_events.ProviderCompleted { activity: "Agent complete" }, run_gone_session_ended: false, segments: submission_pending(), worker_never_started: false, counts: gunbc.roadmap.roadmap_provider_events.ProviderRunBoundaryCounts { boundaries_written: 1, resume_slots_may_have_started: 1 })
-  let failed_but_unplaced = gunbc.roadmap.roadmap_belt_obligation.belt_capture_obligation_standing(provider: gunbc.roadmap.roadmap_provider_events.ProviderFailed { activity: "provider process exited", detail: "exit 1" }, run_gone_session_ended: false, segments: submission_pending(), worker_never_started: true, counts: gunbc.roadmap.roadmap_provider_events.ProviderRunBoundaryCounts { boundaries_written: 1, resume_slots_may_have_started: 1 })
-  let started_open = gunbc.roadmap.roadmap_belt_obligation.belt_capture_obligation_standing(provider: never_started_provider(), run_gone_session_ended: false, segments: submission_pending(), worker_never_started: false, counts: gunbc.roadmap.roadmap_provider_events.ProviderRunBoundaryCounts { boundaries_written: 1, resume_slots_may_have_started: 1 })
+  let completed = gunbc.roadmap.roadmap_belt_obligation.belt_capture_obligation_standing(provider: gunbc.roadmap.roadmap_provider_events.ProviderCompleted { activity: "Agent complete" }, run_gone_session_ended: false, segments: submission_pending(), worker_never_started: false)
+  let failed_but_unplaced = gunbc.roadmap.roadmap_belt_obligation.belt_capture_obligation_standing(provider: gunbc.roadmap.roadmap_provider_events.ProviderFailed { activity: "provider process exited", detail: "exit 1" }, run_gone_session_ended: false, segments: submission_pending(), worker_never_started: true)
+  let started_open = gunbc.roadmap.roadmap_belt_obligation.belt_capture_obligation_standing(provider: never_started_provider(), run_gone_session_ended: false, segments: submission_pending(), worker_never_started: false)
   (match completed { gunbc.roadmap.roadmap_belt_obligation.CaptureObligationOutstanding => true, _ => false })
     && (match failed_but_unplaced { gunbc.roadmap.roadmap_belt_obligation.CaptureObligationOutstanding => true, _ => false })
     && (match started_open { gunbc.roadmap.roadmap_belt_obligation.CaptureObligationNotOutstanding => true, _ => false })
@@ -637,10 +637,10 @@ test fn a_worker_whose_provider_reached_terminal_still_owes_its_capture() -> Boo
 
 test fn a_gone_worker_with_an_uncaptured_head_owes_its_capture_to_the_pass() -> Bool {
   let killed_mid_turn = gunbc.roadmap.roadmap_provider_events.ProviderRunning { activity: "turn 4" }
-  let standing = gunbc.roadmap.roadmap_belt_obligation.belt_capture_obligation_standing(provider: killed_mid_turn, run_gone_session_ended: true, segments: submission_pending(), worker_never_started: false, counts: gunbc.roadmap.roadmap_provider_events.ProviderRunBoundaryCounts { boundaries_written: 1, resume_slots_may_have_started: 1 })
-  let commit = gunbc.roadmap.roadmap_belt_commit.belt_commit_decision(provider: killed_mid_turn, run_gone_session_ended: true, node_id: "n1", attempt_key: "a1", entries_nul: " M a.dag\0", submission: gunbc.roadmap.roadmap_submission.SubmissionAbsent, captures: [], counts: gunbc.roadmap.roadmap_provider_events.ProviderRunBoundaryCounts { boundaries_written: 1, resume_slots_may_have_started: 1 })
+  let standing = gunbc.roadmap.roadmap_belt_obligation.belt_capture_obligation_standing(provider: killed_mid_turn, run_gone_session_ended: true, segments: submission_pending(), worker_never_started: false)
+  let commit = gunbc.roadmap.roadmap_belt_commit.belt_commit_decision(provider: killed_mid_turn, run_gone_session_ended: true, node_id: "n1", attempt_key: "a1", entries_nul: " M a.dag\0", submission: gunbc.roadmap.roadmap_submission.SubmissionAbsent, captures: [])
   (match standing { gunbc.roadmap.roadmap_belt_obligation.CaptureObligationOutstanding => true, _ => false })
-    && gunbc.roadmap.roadmap_belt_obligation.belt_attempt_obligation_outstanding(kind: gunbc.roadmap.roadmap_belt_obligation.CaptureObligation, provider: killed_mid_turn, run_gone_session_ended: true, segments: submission_pending(), counts: gunbc.roadmap.roadmap_provider_events.ProviderRunBoundaryCounts { boundaries_written: 1, resume_slots_may_have_started: 1 })
+    && gunbc.roadmap.roadmap_belt_obligation.belt_attempt_obligation_outstanding(kind: gunbc.roadmap.roadmap_belt_obligation.CaptureObligation, provider: killed_mid_turn, run_gone_session_ended: true, segments: submission_pending())
     && (match commit { gunbc.roadmap.roadmap_belt_commit.CheckpointCommitNeeded { message: _, note: _ } => true, _ => false })
     && is_capture_owed(p: gunbc.roadmap.roadmap_attempt_continuation.continuation_plan(obs: Present { value: pri_unsettled(obligation: standing, recovery: gunbc.harness.harness_session_recovery.SessionRecoveryNone) }))
 }
@@ -648,8 +648,8 @@ test fn a_gone_worker_with_an_uncaptured_head_owes_its_capture_to_the_pass() -> 
 test fn a_live_worker_is_joined_and_owes_no_capture() -> Bool {
   let live = gunbc.roadmap.roadmap_provider_events.ProviderRunning { activity: "turn 4" }
   let gone = gunbc.roadmap.roadmap_attempt_continuation.worker_run_gone(worker_terminal: false, host_liveness: holder_unobservable_for_test(), operator: gunbc.roadmap.roadmap_attempt_continuation.OperatorNotConfirmed)
-  let standing = gunbc.roadmap.roadmap_belt_obligation.belt_capture_obligation_standing(provider: live, run_gone_session_ended: gone, segments: submission_pending(), worker_never_started: false, counts: gunbc.roadmap.roadmap_provider_events.ProviderRunBoundaryCounts { boundaries_written: 1, resume_slots_may_have_started: 1 })
-  let commit = gunbc.roadmap.roadmap_belt_commit.belt_commit_decision(provider: live, run_gone_session_ended: gone, node_id: "n1", attempt_key: "a1", entries_nul: " M a.dag\0", submission: gunbc.roadmap.roadmap_submission.SubmissionAbsent, captures: [], counts: gunbc.roadmap.roadmap_provider_events.ProviderRunBoundaryCounts { boundaries_written: 1, resume_slots_may_have_started: 1 })
+  let standing = gunbc.roadmap.roadmap_belt_obligation.belt_capture_obligation_standing(provider: live, run_gone_session_ended: gone, segments: submission_pending(), worker_never_started: false)
+  let commit = gunbc.roadmap.roadmap_belt_commit.belt_commit_decision(provider: live, run_gone_session_ended: gone, node_id: "n1", attempt_key: "a1", entries_nul: " M a.dag\0", submission: gunbc.roadmap.roadmap_submission.SubmissionAbsent, captures: [])
   let plan = gunbc.roadmap.roadmap_attempt_continuation.continuation_plan(obs: Present { value: pri_stands_live(liveness: holder_unobservable_for_test(), operator: gunbc.roadmap.roadmap_attempt_continuation.OperatorNotConfirmed) })
   !gone
     && (match standing { gunbc.roadmap.roadmap_belt_obligation.CaptureObligationNotOutstanding => true, _ => false })
@@ -665,7 +665,7 @@ test fn a_recovery_record_holds_the_session_open_and_nothing_else_does() -> Bool
 }
 
 test fn a_never_started_worker_with_an_unreadable_recovery_record_stays_refused() -> Bool {
-  let standing = gunbc.roadmap.roadmap_belt_obligation.belt_capture_obligation_standing(provider: never_started_provider(), run_gone_session_ended: false, segments: submission_pending(), worker_never_started: true, counts: gunbc.roadmap.roadmap_provider_events.ProviderRunBoundaryCounts { boundaries_written: 1, resume_slots_may_have_started: 1 })
+  let standing = gunbc.roadmap.roadmap_belt_obligation.belt_capture_obligation_standing(provider: never_started_provider(), run_gone_session_ended: false, segments: submission_pending(), worker_never_started: true)
   let malformed = gunbc.roadmap.roadmap_attempt_continuation.continuation_plan(obs: Present { value: pri_unsettled(obligation: standing, recovery: gunbc.harness.harness_session_recovery.SessionRecoveryMalformed { mismatch: "bad line" }) })
   let unreadable = gunbc.roadmap.roadmap_attempt_continuation.continuation_plan(obs: Present { value: pri_unsettled(obligation: standing, recovery: gunbc.harness.harness_session_recovery.SessionRecoveryUnreadable { detail: "EIO" }) })
   (match malformed { gunbc.roadmap.roadmap_attempt_continuation.Refuse { cause: gunbc.roadmap.roadmap_attempt_continuation.RecoveryRecordMalformed { mismatch: m }, reason: _ } => m == "bad line", _ => false })

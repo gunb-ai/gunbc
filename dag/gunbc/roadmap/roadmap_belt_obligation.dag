@@ -123,17 +123,15 @@ fn belt_attempt_outstanding(
   provider: gunbc.roadmap.roadmap_provider_events.ProviderExecutionState,
   run_gone_session_ended: Bool,
   segments: std.types.List<gunbc.roadmap.roadmap_workflow_stage.WorkflowSegment>,
-  counts: gunbc.roadmap.roadmap_provider_events.ProviderRunBoundaryCounts,
 ) -> std.types.List<BeltAttemptObligationKind> {
-  belt_attempt_obligation_order |> filter(kind => gunbc.roadmap.roadmap_belt_obligation.belt_attempt_obligation_outstanding(kind: kind, provider: provider, run_gone_session_ended: run_gone_session_ended, segments: segments, counts: counts))
+  belt_attempt_obligation_order |> filter(kind => gunbc.roadmap.roadmap_belt_obligation.belt_attempt_obligation_outstanding(kind: kind, provider: provider, run_gone_session_ended: run_gone_session_ended, segments: segments))
 }
 
 fn belt_worker_ended(
   provider: gunbc.roadmap.roadmap_provider_events.ProviderExecutionState,
   run_gone_session_ended: Bool,
-  counts: gunbc.roadmap.roadmap_provider_events.ProviderRunBoundaryCounts,
 ) -> Bool {
-  (gunbc.roadmap.roadmap_belt_obligation.belt_provider_terminal(provider: provider) && gunbc.roadmap.roadmap_provider_events.provider_conclusion_is_the_current_runs(counts: counts))
+  gunbc.roadmap.roadmap_belt_obligation.belt_provider_terminal(provider: provider)
     || run_gone_session_ended
 }
 
@@ -142,10 +140,9 @@ fn belt_attempt_obligation_outstanding(
   provider: gunbc.roadmap.roadmap_provider_events.ProviderExecutionState,
   run_gone_session_ended: Bool,
   segments: std.types.List<gunbc.roadmap.roadmap_workflow_stage.WorkflowSegment>,
-  counts: gunbc.roadmap.roadmap_provider_events.ProviderRunBoundaryCounts,
 ) -> Bool {
   match kind {
-    CaptureObligation => gunbc.roadmap.roadmap_belt_obligation.belt_worker_ended(provider: provider, run_gone_session_ended: run_gone_session_ended, counts: counts) && gunbc.roadmap.roadmap_belt_obligation.belt_segment_unsettled(segments: segments, kind: gunbc.roadmap.roadmap_workflow_stage.SubmissionWorkflowSegment)
+    CaptureObligation => gunbc.roadmap.roadmap_belt_obligation.belt_worker_ended(provider: provider, run_gone_session_ended: run_gone_session_ended) && gunbc.roadmap.roadmap_belt_obligation.belt_segment_unsettled(segments: segments, kind: gunbc.roadmap.roadmap_workflow_stage.SubmissionWorkflowSegment)
     VerifyObligation => belt_segment_complete(segments: segments, kind: gunbc.roadmap.roadmap_workflow_stage.SubmissionWorkflowSegment) && belt_segment_unsettled(segments: segments, kind: gunbc.roadmap.roadmap_workflow_stage.VerificationWorkflowSegment)
     ReviewObligation => belt_segment_complete(segments: segments, kind: gunbc.roadmap.roadmap_workflow_stage.VerificationWorkflowSegment) && belt_segment_unsettled(segments: segments, kind: gunbc.roadmap.roadmap_workflow_stage.ReviewWorkflowSegment)
     AuditObligation => belt_segment_complete(segments: segments, kind: gunbc.roadmap.roadmap_workflow_stage.VerificationWorkflowSegment) && belt_segment_unsettled(segments: segments, kind: gunbc.roadmap.roadmap_workflow_stage.GoalAuditWorkflowSegment)
@@ -163,11 +160,10 @@ fn belt_capture_obligation_standing(
   run_gone_session_ended: Bool,
   segments: std.types.List<gunbc.roadmap.roadmap_workflow_stage.WorkflowSegment>,
   worker_never_started: Bool,
-  counts: gunbc.roadmap.roadmap_provider_events.ProviderRunBoundaryCounts,
 ) -> CaptureObligationStanding {
   if worker_never_started && !belt_provider_terminal(provider: provider) {
     CaptureObligationNothingRan
-  } else if gunbc.roadmap.roadmap_belt_obligation.belt_attempt_obligation_outstanding(kind: CaptureObligation, provider: provider, run_gone_session_ended: run_gone_session_ended, segments: segments, counts: counts) {
+  } else if gunbc.roadmap.roadmap_belt_obligation.belt_attempt_obligation_outstanding(kind: CaptureObligation, provider: provider, run_gone_session_ended: run_gone_session_ended, segments: segments) {
     CaptureObligationOutstanding
   } else {
     CaptureObligationNotOutstanding

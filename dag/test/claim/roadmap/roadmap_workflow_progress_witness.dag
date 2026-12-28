@@ -71,6 +71,7 @@ fn fixture_evidence(
     goal_audit: [],
     session_placement: gunbc.roadmap.roadmap_session_placement.SessionPlacementAbsent { unit: "" },
   }
+    worker_newest_started_slot: std.optional.Absent,
 }
 
 fn fixture_evidence_with_standing(
@@ -106,6 +107,7 @@ fn fixture_evidence_with_standing(
     goal_audit: base.goal_audit,
     session_placement: base.session_placement,
   }
+    worker_newest_started_slot: base.worker_newest_started_slot,
 }
 
 fn segment_detail(
@@ -398,6 +400,7 @@ test fn forged_admission_receipt_cannot_complete_environment() -> Bool {
     integration: gunbc.roadmap.roadmap_fanin.IntegrationReceiptAbsent,
     goal_audit: base.goal_audit,
     session_placement: base.session_placement,
+    worker_newest_started_slot: base.worker_newest_started_slot,
   }
   let progress = gunbc.roadmap.roadmap_workflow_progress.workflow_attempt_progress(evidence: forged)
   segment_state(progress.segments, "environment") != "" 
@@ -435,6 +438,7 @@ test fn persisted_staging_failure_precedes_empty_event_stream() -> Bool {
     integration: gunbc.roadmap.roadmap_fanin.IntegrationReceiptAbsent,
     goal_audit: base.goal_audit,
     session_placement: base.session_placement,
+    worker_newest_started_slot: base.worker_newest_started_slot,
   })
   match progress.provider {
     gunbc.roadmap.roadmap_provider_events.ProviderFailed { activity: "dispatch staging failed", detail } =>
@@ -487,6 +491,7 @@ fn legacy_attempt_progress() -> gunbc.roadmap.roadmap_workflow_progress.Workflow
     integration: gunbc.roadmap.roadmap_fanin.IntegrationReceiptAbsent,
     goal_audit: [],
     session_placement: gunbc.roadmap.roadmap_session_placement.SessionPlacementAbsent { unit: "" },
+    worker_newest_started_slot: std.optional.Absent,
   })
 }
 
@@ -534,6 +539,7 @@ test fn readable_but_invalid_admission_receipt_refuses_progress() -> Bool {
     integration: gunbc.roadmap.roadmap_fanin.IntegrationReceiptAbsent,
     goal_audit: base.goal_audit,
     session_placement: base.session_placement,
+    worker_newest_started_slot: base.worker_newest_started_slot,
   })
   match progress.provider {
     gunbc.roadmap.roadmap_provider_events.ProviderEventsRefused { activity: "environment admission refused", detail: _ } =>
@@ -668,6 +674,7 @@ fn publication_segment_of(
     integration: gunbc.roadmap.roadmap_fanin.IntegrationReceiptAbsent,
     goal_audit: [],
     session_placement: base.session_placement,
+    worker_newest_started_slot: base.worker_newest_started_slot,
   })
   fold(progress.segments, init: gunbc.roadmap.roadmap_workflow_stage.WorkflowSegment {
     kind: gunbc.roadmap.roadmap_workflow_stage.PublicationWorkflowSegment,
@@ -821,6 +828,7 @@ fn evidence_with_worktree(base: gunbc.roadmap.roadmap_workflow_progress.Workflow
     goal_audit: base.goal_audit,
     session_placement: base.session_placement,
   }
+    worker_newest_started_slot: base.worker_newest_started_slot,
 }
 
 test fn a_missing_worktree_refuses_the_workspace_segment() -> Bool {
@@ -901,6 +909,7 @@ fn evidence_with_capture(base: gunbc.roadmap.roadmap_workflow_progress.WorkflowA
     goal_audit: base.goal_audit,
     session_placement: base.session_placement,
   }
+    worker_newest_started_slot: base.worker_newest_started_slot,
 }
 
 test fn an_ended_worker_is_owed_its_capture_until_the_commit_step_settles_it() -> Bool {
@@ -912,9 +921,9 @@ test fn an_ended_worker_is_owed_its_capture_until_the_commit_step_settles_it() -
   let settled = gunbc.roadmap.roadmap_workflow_progress.workflow_attempt_progress(evidence: evidence_with_capture(base: ended, capture: gunbc.roadmap.roadmap_submission.CaptureAbsent))
   segment_state(owed.segments, "submission") == "pending"
     && segment_detail(owed.segments, "submission").contains("has not run")
-    && gunbc.roadmap.roadmap_belt_obligation.belt_attempt_obligation_outstanding(kind: gunbc.roadmap.roadmap_belt_obligation.CaptureObligation, provider: owed.provider, run_gone_session_ended: false, segments: owed.segments, counts: gunbc.roadmap.roadmap_provider_events.ProviderRunBoundaryCounts { boundaries_written: 1, resume_slots_may_have_started: 1 })
+    && gunbc.roadmap.roadmap_belt_obligation.belt_attempt_obligation_outstanding(kind: gunbc.roadmap.roadmap_belt_obligation.CaptureObligation, provider: owed.provider, run_gone_session_ended: false, segments: owed.segments)
     && segment_state(settled.segments, "submission") == "failed"
-    && !gunbc.roadmap.roadmap_belt_obligation.belt_attempt_obligation_outstanding(kind: gunbc.roadmap.roadmap_belt_obligation.CaptureObligation, provider: settled.provider, run_gone_session_ended: false, segments: settled.segments, counts: gunbc.roadmap.roadmap_provider_events.ProviderRunBoundaryCounts { boundaries_written: 1, resume_slots_may_have_started: 1 })
+    && !gunbc.roadmap.roadmap_belt_obligation.belt_attempt_obligation_outstanding(kind: gunbc.roadmap.roadmap_belt_obligation.CaptureObligation, provider: settled.provider, run_gone_session_ended: false, segments: settled.segments)
 }
 
 

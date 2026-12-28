@@ -724,7 +724,7 @@ test fn a_detail_partition_fold_matches_the_detail_reader() -> Bool {
 }
 
 test fn session_resumed_and_recovery_needed_lines_are_observed_not_refused() -> Bool {
-  (match gunbc.roadmap.roadmap_provider_events.classify_provider_event_line(raw: gunbc.harness.harness_session_recovery.session_event_resumed(ordinal: 1, round: 2, cause: "engine refused")) {
+  (match gunbc.roadmap.roadmap_provider_events.classify_provider_event_line(raw: gunbc.harness.harness_session_recovery.session_event_resumed(ordinal: 1, round: 2, cause: "engine refused", unit_ordinal: std.optional.Absent)) {
     gunbc.roadmap.roadmap_provider_events.ProviderEventObserved { kind: _ } => true
     _ => false
   }) && (match gunbc.roadmap.roadmap_provider_events.classify_provider_event_line(raw: "{\"type\":\"turn.recovery_needed\",\"round\":2}") {
@@ -734,7 +734,7 @@ test fn session_resumed_and_recovery_needed_lines_are_observed_not_refused() -> 
 }
 
 test fn a_stream_carrying_the_recovery_pair_is_not_refused_and_leaves_the_state_unchanged() -> Bool {
-  let text = concat(concat("{\"type\":\"turn.started\"}\n", "{\"type\":\"turn.recovery_needed\",\"round\":2}\n"), concat(concat(gunbc.harness.harness_session_recovery.session_event_resumed(ordinal: 1, round: 2, cause: "engine refused"), "\n"), "{\"type\":\"turn.completed\"}\n"))
+  let text = concat(concat("{\"type\":\"turn.started\"}\n", "{\"type\":\"turn.recovery_needed\",\"round\":2}\n"), concat(concat(gunbc.harness.harness_session_recovery.session_event_resumed(ordinal: 1, round: 2, cause: "engine refused", unit_ordinal: std.optional.Absent), "\n"), "{\"type\":\"turn.completed\"}\n"))
   match gunbc.roadmap.roadmap_provider_events.provider_execution_state(parsed: gunbc.roadmap.roadmap_provider_events.parse_codex_jsonl(text: text)) {
     gunbc.roadmap.roadmap_provider_events.ProviderCompleted { activity: _ } => true
     _ => false

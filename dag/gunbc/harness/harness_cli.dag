@@ -76,6 +76,7 @@ fn harness_macbook_config(backend: HarnessBoundBackend) -> gunbc.harness.harness
     environment: harness_macbook_environment(),
     completion: gunbc.harness.harness_turn.CompletesOnProviderStop,
     backend_access: backend.access,
+    unit_ordinal: std.optional.Absent,
   }
 }
 
@@ -347,6 +348,7 @@ fn harness_worker_config(
   backend: HarnessBoundBackend,
   system_prompt: String,
   supervision: gunbc.harness.harness_turn.HarnessSupervision,
+  worker_unit_ordinal: Int?,
 ) -> gunbc.harness.harness_turn.HarnessTurnConfig {
   gunbc.harness.harness_turn.HarnessTurnConfig {
     backend_url: backend.url,
@@ -369,6 +371,7 @@ fn harness_worker_config(
     ),
     completion: gunbc.harness.harness_turn.CompletesOnProviderStop,
     backend_access: backend.access,
+    unit_ordinal: worker_unit_ordinal,
   }
 }
 
@@ -478,11 +481,12 @@ fn harness_worker_cli(
   alignment_chain_fingerprint: String,
   supervision_prompt: String,
   supervision_dir: String,
+  worker_unit_ordinal: String,
 ) -> std.process.ProcessExit {
   harness_worker_turn_cli(
     worktree: worktree, brief: brief, timeout_program: timeout_program, request_scratch_path: request_scratch_path,
     events_path: events_path, repo_root: repo_root, gunbc_program: gunbc_program, attempt_identity: attempt_identity,
-    alignment_chain_fingerprint: alignment_chain_fingerprint, supervision_prompt: supervision_prompt, supervision_dir: supervision_dir, turn: none, run: WorkerRunFresh,
+    alignment_chain_fingerprint: alignment_chain_fingerprint, supervision_prompt: supervision_prompt, supervision_dir: supervision_dir, turn: none, run: WorkerRunFresh, worker_unit_ordinal: worker_unit_ordinal,
   )
 }
 
@@ -498,11 +502,12 @@ fn harness_worker_resume_cli(
   alignment_chain_fingerprint: String,
   supervision_prompt: String,
   supervision_dir: String,
+  worker_unit_ordinal: String,
 ) -> std.process.ProcessExit {
   harness_worker_turn_cli(
     worktree: worktree, brief: brief, timeout_program: timeout_program, request_scratch_path: request_scratch_path,
     events_path: events_path, repo_root: repo_root, gunbc_program: gunbc_program, attempt_identity: attempt_identity,
-    alignment_chain_fingerprint: alignment_chain_fingerprint, supervision_prompt: supervision_prompt, supervision_dir: supervision_dir, turn: none, run: WorkerRunResume,
+    alignment_chain_fingerprint: alignment_chain_fingerprint, supervision_prompt: supervision_prompt, supervision_dir: supervision_dir, turn: none, run: WorkerRunResume, worker_unit_ordinal: worker_unit_ordinal,
   )
 }
 
@@ -527,7 +532,7 @@ fn harness_durable_worker_cli(
     Present { value: turn } => harness_worker_turn_cli(
       worktree: worktree, brief: brief, timeout_program: timeout_program, request_scratch_path: request_scratch_path,
       events_path: events_path, repo_root: repo_root, gunbc_program: gunbc_program, attempt_identity: attempt_identity,
-      alignment_chain_fingerprint: alignment_chain_fingerprint, supervision_prompt: supervision_prompt, supervision_dir: supervision_dir, turn: Present { value: turn }, run: WorkerRunFresh,
+      alignment_chain_fingerprint: alignment_chain_fingerprint, supervision_prompt: supervision_prompt, supervision_dir: supervision_dir, turn: Present { value: turn }, run: WorkerRunFresh, worker_unit_ordinal: "1",
     )
   }
 }
@@ -550,6 +555,7 @@ fn harness_worker_turn_cli(
   supervision_dir: String,
   run: HarnessWorkerRun,
   turn: gunbc.harness.harness_seat.HarnessCallerTurn?,
+  worker_unit_ordinal: String,
 ) -> std.process.ProcessExit {
   match harness_worker_supervision(chain_fingerprint: alignment_chain_fingerprint, check_prompt: supervision_prompt, check_directory: supervision_dir) {
     none => std.process.ExitFailure { code: 2, reason: "harness worker refused: no alignment chain fingerprint was passed, and a dispatched worker is always supervised against its chain; a local probe runs harness_run_turn with Unsupervised instead" }
@@ -572,6 +578,7 @@ fn harness_worker_turn_cli(
               backend: backend,
               system_prompt: system_prompt,
               supervision: supervision,
+              worker_unit_ordinal: parse_int(s: worker_unit_ordinal),
             )
           let outcome = match run {
             WorkerRunFresh => gunbc.harness.harness_turn.harness_run_turn(config: config, prompt: brief, step_budget: harness_worker_step_budget)
@@ -625,6 +632,7 @@ fn harness_reviewer_config(
     ),
     completion: gunbc.harness.harness_turn.CompletesWhenEntryPresent { directory: verdict_dir, name: verdict_name },
     backend_access: backend.access,
+    unit_ordinal: std.optional.Absent,
   }
 }
 
@@ -717,6 +725,7 @@ fn harness_auditor_config(
     ),
     completion: gunbc.harness.harness_turn.CompletesWhenEntryPresent { directory: verdict_dir, name: verdict_name },
     backend_access: backend.access,
+    unit_ordinal: std.optional.Absent,
   }
 }
 
@@ -843,6 +852,7 @@ fn harness_hosted_probe_cli(worktree: String, timeout_program: String, request_s
                 backend: backend,
                 system_prompt: harness_default_system_prompt,
                 supervision: gunbc.harness.harness_turn.Unsupervised,
+                worker_unit_ordinal: std.optional.Absent,
               ),
               prompt: harness_probe_prompt,
               step_budget: harness_default_step_budget,

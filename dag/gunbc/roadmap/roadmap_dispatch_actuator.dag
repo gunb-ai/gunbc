@@ -1151,6 +1151,7 @@ fn gunbc_harness_spawn_argv(
   alignment_chain_fingerprint: String,
   supervision_prompt: String,
   supervision_dir: String,
+  worker_unit_ordinal: String,
 ) -> std.types.List<String> {
   concat(
     [gunbc_program, "run"],
@@ -1170,6 +1171,7 @@ fn gunbc_harness_spawn_argv(
         "--arg", join(["alignment_chain_fingerprint=", alignment_chain_fingerprint], ""),
         "--arg", join(["supervision_prompt=", supervision_prompt], ""),
         "--arg", join(["supervision_dir=", supervision_dir], ""),
+        "--arg", join(["worker_unit_ordinal=", worker_unit_ordinal], ""),
       ],
     ),
   )
@@ -1268,6 +1270,11 @@ fn dispatch_harness_worker_argv_for_attempt(
     alignment_chain_fingerprint: alignment_chain_fingerprint,
     supervision_prompt: supervision_prompt,
     supervision_dir: gunbc.roadmap.roadmap_attempt_state_store.attempt_state_directory_text(instance: instance, node_id: node_id, attempt_key: attempt_key, directory: gunbc.roadmap.roadmap_attempt_state_store.AttemptDirectoryWorker),
+    worker_unit_ordinal: match run {
+      DispatchWorkerResumed { ordinal } => to_string(value: ordinal)
+      DispatchWorkerFirst => "1"
+      DispatchWorkerContinuedFrom { branch: _ } => "1"
+    },
   )
 }
 

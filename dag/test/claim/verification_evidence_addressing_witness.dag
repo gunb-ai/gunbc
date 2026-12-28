@@ -234,6 +234,7 @@ fn fixture_evidence(
   source: gunbc.roadmap.roadmap_verification_receipt.VerificationReceiptFileSource,
 ) -> gunbc.roadmap.roadmap_workflow_progress.WorkflowAttemptEvidence {
   fixture_evidence_with_capture(selection: selection, subject: subject, source: source, capture: gunbc.roadmap.roadmap_submission.CaptureAbsent)
+    worker_newest_started_slot: std.optional.Absent,
 }
 
 fn fixture_evidence_with_capture(
@@ -284,6 +285,7 @@ fn fixture_evidence_with_capture(
     goal_audit: [],
     session_placement: gunbc.roadmap.roadmap_session_placement.SessionPlacementAbsent { unit: "" },
   }
+    worker_newest_started_slot: std.optional.Absent,
 }
 
 fn fixture_ready_capture() -> gunbc.roadmap.roadmap_submission.SubmissionCaptureObservation {
@@ -328,7 +330,7 @@ fn segment_state_of(progress: gunbc.roadmap.roadmap_workflow_progress.WorkflowAt
 }
 
 fn verify_is_outstanding(progress: gunbc.roadmap.roadmap_workflow_progress.WorkflowAttemptProgress) -> Bool {
-  count(gunbc.roadmap.roadmap_belt_obligation.belt_attempt_outstanding(provider: progress.provider, run_gone_session_ended: false, segments: progress.segments, counts: gunbc.roadmap.roadmap_provider_events.ProviderRunBoundaryCounts { boundaries_written: 1, resume_slots_may_have_started: 1 })
+  count(gunbc.roadmap.roadmap_belt_obligation.belt_attempt_outstanding(provider: progress.provider, run_gone_session_ended: false, segments: progress.segments)
     |> filter(k => gunbc.roadmap.roadmap_belt_obligation.belt_attempt_obligation_kind_key(kind: k) == "verify")) > 0
 }
 
