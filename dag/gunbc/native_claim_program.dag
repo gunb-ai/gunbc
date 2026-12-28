@@ -63,14 +63,15 @@ fn native_claim_row(line: String) -> NativeClaimRowParse {
 }
 
 fn native_claim_rows(lines: std.types.List<String>, acc: std.types.List<NativeClaimRow>) -> NativeClaimRowsParse {
-  match lines {
-    std.algebra.Empty => NativeClaimRowsParsed { rows: acc }
-    std.algebra.Cons { head: line, tail: rest } =>
-      match native_claim_row(line: line) {
-        NativeClaimRowParsed { row: r } => native_claim_rows(lines: rest, acc: acc |> list_push(r))
-        NativeClaimRowMalformed { line: bad } => NativeClaimRowsMalformed { line: bad }
-      }
-  }
+  lines |> fold(init: NativeClaimRowsParsed { rows: acc }, f: (state, line) =>
+    match state {
+      NativeClaimRowsMalformed { line: bad } => state
+      NativeClaimRowsParsed { rows } =>
+        match native_claim_row(line: line) {
+          NativeClaimRowParsed { row: r } => NativeClaimRowsParsed { rows: rows |> list_push(r) }
+          NativeClaimRowMalformed { line: bad } => NativeClaimRowsMalformed { line: bad }
+        }
+    })
 }
 
 fn occurrences(xs: std.types.List<String>, x: String) -> Int {
@@ -128,5 +129,25 @@ fn native_claim_program_standing(stdout: String, status: Int) -> std.process.Pro
       } else {
         no_observation(reason: concat("exit status ", concat(to_string(value: status), concat(" disagrees with the rows (", concat(to_string(value: failed |> count), " not held)")))))
       }
+  }
+}
+
+type NativeClaimVerdict {
+  termination: gunbc.invocation_termination.InvocationTermination
+  message: String
+}
+
+fn native_claim_verdict(stdout: String, status: Int) -> NativeClaimVerdict {
+  match native_claim_program_standing(stdout: stdout, status: status) {
+    std.process.ExitSuccess => NativeClaimVerdict {
+      termination: gunbc.invocation_termination.InvocationObservationHeld,
+      message: "held"
+    }
+    std.process.ExitFailure { code, reason } => NativeClaimVerdict {
+      termination: if code == native_claim_not_held_code {
+        gunbc.invocation_termination.InvocationObservationDidNotHold
+      } else { gunbc.invocation_termination.InvocationSubjectUnreached },
+      message: reason
+    }
   }
 }

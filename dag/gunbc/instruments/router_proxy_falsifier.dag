@@ -1125,6 +1125,7 @@ fn falsifier_cases(daemon_control: DaemonReading) -> std.types.List<FalsifierCas
     case_of(identity: "policy_world_starts", held: policy_started == 0 && legacy_started == 0 && all(policy_ready, a => contains(s: a, p: "404")), observed: join(policy_ready, ",")),
     case_of(identity: "policy_every_rule_has_a_red", held: gunbc.instruments.router_policy_cases.every_rule_has_a_scenario(), observed: ""),
     case_of(identity: "policy_stats_state_each_figure_and_move", held: contains(s: policy_stats, p: "\"arbitrage_margin\":\{") && contains(s: policy_stats, p: "\"aa>ab\":1") && contains(s: policy_stats, p: "\"owned_slots\":["), observed: policy_stats),
+    case_of(identity: "a_row_gone_unused_is_forgotten_and_a_used_busy_or_paid_one_is_kept", held: legacy_reloaded.exit_code == 0 && all([legacy_stats, legacy_stats_again], s => !contains(s: s, p: "idle-gone") && contains(s: s, p: "\"used-gone\"") && contains(s: s, p: "\"busy-gone\"") && contains(s: s, p: "\"paid-gone\"") && contains(s: s, p: "\"moved\":\{\"cb>ca\":7}")), observed: legacy_stats),
     case_of(identity: "renamed_state_is_carried_once", held: legacy_reloaded.exit_code == 0 && legacy_reloaded_again.exit_code == 0 && all([legacy_stats, legacy_stats_again], s => !contains(s: s, p: "old-ca") && contains(s: s, p: "\"requests\":9") && contains(s: s, p: "\"comparison_value_usd\":1.5") && contains(s: s, p: "\"comparison_value_usd\":2.25") && contains(s: s, p: "\"turn_s\":50")) && contains(s: legacy_turn, p: "served_by=ca"), observed: concat(legacy_stats, legacy_turn)),
     case_of(identity: "daemon_red_absent_daemon_reads_unavailable", held: match daemon_control { DaemonUnavailable { stderr: _ } => true DaemonAnswered => false }, observed: match daemon_control { DaemonUnavailable { stderr: _ } => "unavailable" DaemonAnswered => "answered" }),
     case_of(identity: "world_starts", held: written && started_fixture == 0 && started_router == 0 && started_unreachable == 0 && contains(s: ready_sink, p: "404") && contains(s: ready_router, p: "404") && contains(s: ready_unreachable, p: "404"), observed: concat(concat(ready_sink, ready_router), ready_unreachable)),
@@ -1198,7 +1199,7 @@ fn falsifier_cases(daemon_control: DaemonReading) -> std.types.List<FalsifierCas
       && route_is(text: withdrawn_stats, name: "aq1", state: "resting") && route_member_is(text: withdrawn_stats, name: "aq1", key: "cap", literal: "0") && route_spend_holds(text: withdrawn_stats, name: "aq1", stop_key: "now_unix")
       && route_is(text: withdrawn_stats, name: "aq2", state: "in_service") && route_member_is(text: withdrawn_stats, name: "aq2", key: "spend_usd", literal: "null") && route_member_is(text: withdrawn_stats, name: "aq2", key: "hourly_usd", literal: "null")
       && route_member_is(text: withdrawn_stats, name: "aq2", key: "comparison_value_usd", literal: "0")
-      && route_is(text: withdrawn_stats, name: "oq", state: "gone") && route_member_is(text: withdrawn_stats, name: "oq", key: "requests", literal: "0")
+      && count(route_named(text: withdrawn_stats, name: "oq")) == 0
       && route_is(text: bound_slot_stats, name: "aq1", state: "gone") && route_int(text: bound_slot_stats, name: "aq1", key: "gone_unix") > 1700000000 && route_member_is(text: bound_slot_stats, name: "aq1", key: "requests", literal: "1")
       && route_member_is(text: bound_slot_stats, name: "aq1", key: "hourly_usd", literal: "3.6") && route_spend_holds(text: bound_slot_stats, name: "aq1", stop_key: "gone_unix"),
       observed: concat(one_line(s: withdrawn_stats), concat(" | ", one_line(s: bound_slot_stats)))),
@@ -1374,6 +1375,7 @@ fn falsifier_expected_identities() -> std.types.List<String> {
     "policy_world_starts",
     "policy_every_rule_has_a_red",
     "policy_stats_state_each_figure_and_move",
+    "a_row_gone_unused_is_forgotten_and_a_used_busy_or_paid_one_is_kept",
     "renamed_state_is_carried_once",
     "world_is_removed",
   ]

@@ -9,8 +9,30 @@ test data w_candidate_renders_the_cli_dispatch_host_test: gunbc.instruments.mult
   gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
     fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(stage0_host_probe_source)),
     emitted_file: "src/main.rs",
-    includes: ["struct RetainedCliHost", "CliDispatchHost for RetainedCliHost"],
-    excludes: []
+    includes: [
+      "struct RetainedCliHost",
+      "CliDispatchHost for RetainedCliHost",
+      "gunbc_cli_dispatch_host_generated::compile_local(",
+      "source_roots, Some(output_dir), target, dependency_pool_index, entry, repository, measured_root_demands,",
+      "REFUSED: emitted compiler requires --source-root",
+      "REFUSED: emitted compiler writes its emission and has no remote check: name --output-dir",
+      "REFUSED: emitted compiler compiles here, and --host"
+    ],
+    excludes: [
+      "cli_run::compile_emission(",
+      "fn compile_local(",
+      "struct Verdict",
+      "fn end_process_without_teardown",
+      "enum OutputWriteRefusal",
+      "fn write_output_files(",
+      "fn collect_dag_files(",
+      "fn extract_module_path(",
+      "fn insert_module_path(",
+      "fn index_source_root(",
+      "fn build_module_index(",
+      "fn parse_render_targets(",
+      "fn parse_dependency_pool_index("
+    ]
   )
 
 test data w_candidate_renders_the_stage0_delegation_test: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
@@ -77,31 +99,23 @@ test data w_candidate_renders_the_invoke_bound_host_boundary_function_test: gunb
       "    local: bool,",
       "    host: Option<String>,",
       ") -> ! \{",
-      "    match super::test_route(",
-      "        &operands,",
-      "        local,",
-      "        wet,",
-      "        record,",
-      "        cli_host.dry_run,",
-      "        &fixture_store,",
-      "        &source_roots,",
-      "        &host,",
-      "        &|name| std::env::var(name).ok(),",
-      "    ) \{",
-      "        super::TestRoute::Local => \{\}",
-      "        super::TestRoute::Remote => super::run_remotely(",
-      "            super::RemoteVerb::TEST,",
-      "        super::TestRoute::Refused(why) => super::Verdict \{",
-      "            message: Some(format!(\"gunbc test: REFUSED: \{why\}\")),",
-      "    let outcome = v1_compiler::cli_run::target_invocation_host::test_verb_checked(",
+      "    let cli_run::RunVerdict \{ status, message \} = cli_run::dispatch_test(",
       "        &v1_compiler::cli_run::target_invocation_host::TestInvocationOptions \{",
+      "            operands,",
+      "            wet,",
+      "            record,",
+      "            fixture_store,",
+      "            source_roots,",
       "            dry_run: cli_host.dry_run,",
-      "        status: v1_compiler::gunbc_invocation_termination::invocation_exit_status(",
-      "        message: Some(outcome.message),",
-      "    \}",
-      "    .apply()"
+      "        local,",
+      "        host,",
+      "    Verdict \{ status, message \}.apply()"
     ],
     excludes: [
+      "super::test_route(",
+      "super::run_remotely(",
+      "super::TestRoute::",
+      "test_verb_checked(",
       "REFUSED: test producer route slot names a field the test row does not bind",
       "REFUSED: test producer kernel option names a field the test row does not bind",
       "REFUSED: test producer host body has no kernel for method",
@@ -139,14 +153,20 @@ test data w_candidate_renders_the_invoke_bound_bool_argument_test: gunbc.instrum
 test data w_candidate_renders_the_verdict_scaffold_test: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
     fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(stage0_host_probe_source)),
-    emitted_file: "src/main.rs",
+    emitted_file: "src/gunbc_cli_dispatch_host_generated.rs",
     includes: [
-      "struct Verdict",
-      "fn end_process_without_teardown",
+      "pub(super) struct Verdict",
+      "pub(super) fn end_process_without_teardown",
+      "cli_run::pre_entry_phase::print_invocation_receipt();",
+      "pub(super) fn parse_dependency_pool_index(",
+      "pub(super) fn parse_render_targets(",
+      "targets.push(render_target)",
+      "pub(super) fn write_output_files(",
+      "cli_run::write_emitted_workspace(",
       "WorkspaceNotWritten",
-      "verdict().apply()"
+      "status: 3,"
     ],
-    excludes: []
+    excludes: ["targets.push((trimmed.to_string(), render_target))"]
   )
 
 test data w_candidate_renders_the_run_verb_delegation_test: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
@@ -155,7 +175,7 @@ test data w_candidate_renders_the_run_verb_delegation_test: gunbc.instruments.mu
     emitted_file: "src/main.rs",
     includes: [
       "fn run_verb(",
-      "gunbc_cli_dispatch_host_generated::run_verb_host_body(\n            self,\n            source_roots,\n            functions,\n            entry,\n            args,\n        )"
+      "gunbc_cli_dispatch_host_generated::run_verb_host_body(\n            self,\n            source_roots,\n            native,\n            functions,\n            entry,\n            args,\n        )"
     ],
     excludes: [
       "REFUSED: generated candidate has no retained CLI host body for run",
@@ -171,18 +191,20 @@ test data w_candidate_renders_the_run_verb_host_boundary_function_test: gunbc.in
       "pub fn run_verb_host_body(",
       "    host: &RetainedCliHost,",
       "    source_roots: Vec<String>,",
+      "    native: bool,",
       "    functions: Vec<String>,",
       "    entry: Option<String>,",
       "    args: Vec<String>,",
       ") -> ! {",
-      "    super::run_verb(",
+      "    let cli_run::RunVerdict { status, message } = cli_run::run_verb(",
       "        &source_roots,",
+      "        native,",
       "        &functions,",
       "        entry.as_deref(),",
       "        host.dry_run,",
       "        &args,",
-      "    )",
-      "    .apply()"
+      "    );",
+      "    Verdict { status, message }.apply()"
     ],
     excludes: [
       "REFUSED: run_verb host body slot names a field the run row does not bind",
@@ -262,12 +284,15 @@ test data w_candidate_renders_the_build_slice_identity_host_boundary_function_te
 test data w_candidate_qualifies_the_diagnostic_span_helpers_test: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
     fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(stage0_host_probe_source)),
-    emitted_file: "src/main.rs",
+    emitted_file: "src/gunbc_cli_dispatch_host_generated.rs",
     includes: [
-      "v1_compiler::v1_std_core::render_span_location",
-      "v1_compiler::v1_std_core::located_span_of"
+      "v1_compiler::v1_compiler_compile::\{cli_diagnostic, source_indices_by_file\}",
+      "v1_compiler::gunbc_cli_diagnostic::diagnostic_summary",
+      "let indices = source_indices_by_file(result.newline_indices.clone());",
+      "let row = cli_diagnostic(diagnostic.clone(), indices.clone(), blocking, written);",
+      "diagnostic_summary(result.diagnostics.len() as i64, blocking, written)"
     ],
-    excludes: []
+    excludes: ["fn render_one_diagnostic(", "byte_to_line_col("]
   )
 
 test data w_candidate_renders_the_main_instrumentation_test: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
@@ -299,26 +324,35 @@ test data w_candidate_renders_the_main_comment_blocks_and_drops_the_clap_import_
 test data w_candidate_kernel_exits_via_the_invocation_receipt_test: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
     fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(stage0_host_probe_source)),
-    emitted_file: "src/main.rs",
+    emitted_file: "src/gunbc_cli_dispatch_host_generated.rs",
     includes: [
-      "end_process_without_teardown(1);",
-      "end_process_without_teardown(0);",
-      "REFUSED: emitted compiler requires --source-root"
+      "pub(super) fn compile_local(",
+      "let render_targets = parse_render_targets(&target);",
+      "let pool_index = parse_dependency_pool_index(&dependency_pool_index);",
+      "cli_run::CompileSubject::Entry(path)",
+      "cli_run::CompileSubject::PrimaryRoot(root.clone())",
+      "(None, None) => missing_subject(),",
+      "cli_run::compile_emission(&cli_run::CompileRequest",
+      "primary_precedence: matches!(pool_index, DependencyPoolIndex::PrimaryPrecedence)",
+      "        render_targets,",
+      "if let Some(output_dir) = &output_dir",
+      "verdict().apply()",
+      "Verdict { status, message: None }.apply()"
     ],
-    excludes: []
+    excludes: ["cli_run::remote_compile("]
   )
 
-test data w_candidate_renders_the_free_run_verb_machinery_test: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+test data w_candidate_has_no_second_run_implementation_test: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
     fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(stage0_host_probe_source)),
     emitted_file: "src/main.rs",
-    includes: [
+    includes: ["gunbc_cli_dispatch_host_generated::run_verb_host_body("],
+    excludes: [
       "fn decode_run_args(raw: &[String]) -> Result<Vec<(String, String)>, String> {",
       "fn functions_to_run(functions: &[String]) -> Vec<String> {",
       "fn run_one_function(",
       "ctx: &v1_compiler::v1_interpreter::InterpContext,",
       "cli_run::load_entry_for_functions(",
       "cli_run::run_named_function(ctx, function, run_args)"
-    ],
-    excludes: []
+    ]
   )
