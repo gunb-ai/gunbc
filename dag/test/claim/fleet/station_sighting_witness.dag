@@ -34,7 +34,11 @@ fn wide_now() -> extdeps.clock.CapturedInstant {
 }
 
 fn row(address: extdeps.network.ipv4.Ipv4Address, mac_value: extdeps.network.mac.Eui48Address?, state: extdeps.linux.neighbour.NeighbourNudState) -> gunbc.fleet.station_sighting.StationSightingRow {
-  gunbc.fleet.station_sighting.StationSightingRow { address: address, mac: mac_value, state: state }
+  gunbc.fleet.station_sighting.StationSightingRow { address: address, mac: mac_value, device: std.optional.Absent, state: state }
+}
+
+fn row_dev(address: extdeps.network.ipv4.Ipv4Address, mac_value: extdeps.network.mac.Eui48Address, device: String) -> gunbc.fleet.station_sighting.StationSightingRow {
+  gunbc.fleet.station_sighting.StationSightingRow { address: address, mac: std.optional.Present { value: mac_value }, device: std.optional.Present { value: device }, state: extdeps.linux.neighbour.NudReachable }
 }
 
 fn reachable_row(address: extdeps.network.ipv4.Ipv4Address, mac_value: extdeps.network.mac.Eui48Address) -> gunbc.fleet.station_sighting.StationSightingRow {
@@ -46,7 +50,12 @@ fn stale_row(address: extdeps.network.ipv4.Ipv4Address, mac_value: extdeps.netwo
 }
 
 fn capture_with(rows: std.types.List<gunbc.fleet.station_sighting.StationSightingRow>) -> gunbc.fleet.station_sighting.StationSightingCapture {
-  gunbc.fleet.station_sighting.StationSightingCapture { observer: observer(), captured_at: capture_at(), rows: rows }
+  gunbc.fleet.station_sighting.StationSightingCapture { observer: observer(), captured_at: capture_at(), rows: rows, undecodable: [], skipped: [] }
+}
+
+fn capture_from_lines(output: String) -> gunbc.fleet.station_sighting.StationSightingCapture {
+  let projection = gunbc.fleet.station_sighting.station_projection_from_ip_neigh(lines: extdeps.iproute2.ip_neigh.parse_ip_neigh_show(output: output))
+  gunbc.fleet.station_sighting.StationSightingCapture { observer: observer(), captured_at: capture_at(), rows: projection.rows, undecodable: projection.undecodable, skipped: projection.skipped }
 }
 
 fn ctl_known() -> std.types.List<gunbc.fleet.station_sighting.KnownStation> {
@@ -57,13 +66,12 @@ fn parse_first(output: String) -> extdeps.iproute2.ip_neigh.IpNeighLine? {
   extdeps.iproute2.ip_neigh.parse_ip_neigh_show(output: output).first()
 }
 
-fn unit3_output() -> String {
+fn constructed_neigh_output() -> String {
   "192.168.1.20 lladdr 02:aa:bb:cc:dd:ee REACHABLE\n192.168.1.21 lladdr 02:11:22:33:44:55 REACHABLE\n192.168.1.123 lladdr 02:11:22:33:44:66 STALE\n"
 }
 
-test fn w_unit3_real_output_finds_candidate() -> Bool {
-  let lines = extdeps.iproute2.ip_neigh.parse_ip_neigh_show(output: unit3_output())
-  let capture = capture_with(rows: gunbc.fleet.station_sighting.station_rows_from_ip_neigh(lines: lines))
+test fn w_constructed_table_finds_candidate() -> Bool {
+  let capture = capture_from_lines(output: constructed_neigh_output())
   match gunbc.fleet.station_sighting.station_from_sighting(capture: capture, known: ctl_known(), now: now_at()) {
     gunbc.fleet.station_sighting.StationFound { classification: _, candidate: candidate } =>
       extdeps.network.mac.mac_addresses_are_equal(left: candidate.mac, right: mac(2, 17, 34, 51, 68, 85))
@@ -88,22 +96,33 @@ test fn w_known_only_no_unknown() -> Bool {
 }
 
 test fn w_only_stale_no_unknown_but_rows_present() -> Bool {
-  match gunbc.fleet.station_sighting.station_from_sighting(capture: capture_with(rows: [stale_row(ip192(1, 123), mac(0, 17, 34, 51, 68, 102))]), known: ctl_known(), now: now_at()) {
+  match gunbc.fleet.station_sighting.station_from_sighting(capture: capture_with(rows: [stale_row(ip192(1, 123), mac(2, 17, 34, 51, 68, 102))]), known: ctl_known(), now: now_at()) {
     gunbc.fleet.station_sighting.NoUnknownStation { classification: c } =>
       count(c.not_current) == 1 && count(c.unknown_candidates) == 0
     _ => false
   }
 }
 
-test fn w_conflict_known_address_other_mac() -> Bool {
-  match gunbc.fleet.station_sighting.station_from_sighting(capture: capture_with(rows: [reachable_row(ip192(1, 20), mac(0, 99, 99, 99, 99, 99))]), known: ctl_known(), now: now_at()) {
-    gunbc.fleet.station_sighting.StationConflict { classification: c, reason: _ } => count(c.address_conflicts) == 1
+test fn w_lone_conflict_is_visible_not_a_verdict() -> Bool {
+  match gunbc.fleet.station_sighting.station_from_sighting(capture: capture_with(rows: [reachable_row(ip192(1, 20), mac(2, 99, 99, 99, 99, 99))]), known: ctl_known(), now: now_at()) {
+    gunbc.fleet.station_sighting.NoUnknownStation { classification: c } => count(c.address_conflicts) == 1
+    _ => false
+  }
+}
+
+test fn w_conflict_elsewhere_does_not_hide_candidate() -> Bool {
+  let rows = [reachable_row(ip192(1, 77), mac(2, 3, 3, 3, 3, 3)), reachable_row(ip192(1, 20), mac(2, 99, 99, 99, 99, 99))]
+  match gunbc.fleet.station_sighting.station_from_sighting(capture: capture_with(rows: rows), known: ctl_known(), now: now_at()) {
+    gunbc.fleet.station_sighting.StationFound { classification: c, candidate: candidate } =>
+      count(c.address_conflicts) == 1
+      && count(c.unknown_candidates) == 1
+      && extdeps.network.mac.mac_addresses_are_equal(left: candidate.mac, right: mac(2, 3, 3, 3, 3, 3))
     _ => false
   }
 }
 
 test fn w_ambiguous_two_unknowns() -> Bool {
-  let rows = [reachable_row(ip192(1, 50), mac(0, 1, 1, 1, 1, 1)), reachable_row(ip192(1, 51), mac(0, 2, 2, 2, 2, 2))]
+  let rows = [reachable_row(ip192(1, 50), mac(2, 1, 1, 1, 1, 1)), reachable_row(ip192(1, 51), mac(2, 2, 2, 2, 2, 2))]
   match gunbc.fleet.station_sighting.station_from_sighting(capture: capture_with(rows: rows), known: ctl_known(), now: now_at()) {
     gunbc.fleet.station_sighting.StationAmbiguous { classification: _, candidates: candidates } => count(candidates) == 2
     _ => false
@@ -111,31 +130,28 @@ test fn w_ambiguous_two_unknowns() -> Bool {
 }
 
 test fn w_null_mac_unusable() -> Bool {
-  let rows = [reachable_row(ip192(1, 5), mac(0, 0, 0, 0, 0, 0))]
-  match gunbc.fleet.station_sighting.station_from_sighting(capture: capture_with(rows: rows), known: ctl_known(), now: now_at()) {
+  match gunbc.fleet.station_sighting.station_from_sighting(capture: capture_with(rows: [reachable_row(ip192(1, 5), mac(0, 0, 0, 0, 0, 0))]), known: ctl_known(), now: now_at()) {
     gunbc.fleet.station_sighting.NoUnknownStation { classification: c } => count(c.unusable) == 1
     _ => false
   }
 }
 
 test fn w_group_mac_unusable() -> Bool {
-  let rows = [reachable_row(ip192(1, 6), mac(1, 0, 0, 0, 0, 0))]
-  match gunbc.fleet.station_sighting.station_from_sighting(capture: capture_with(rows: rows), known: ctl_known(), now: now_at()) {
+  match gunbc.fleet.station_sighting.station_from_sighting(capture: capture_with(rows: [reachable_row(ip192(1, 6), mac(1, 0, 0, 0, 0, 0))]), known: ctl_known(), now: now_at()) {
     gunbc.fleet.station_sighting.NoUnknownStation { classification: c } => count(c.unusable) == 1
     _ => false
   }
 }
 
 test fn w_absent_mac_unusable() -> Bool {
-  let rows = [row(address: ip192(1, 7), mac_value: std.optional.Absent, state: extdeps.linux.neighbour.NudReachable)]
-  match gunbc.fleet.station_sighting.station_from_sighting(capture: capture_with(rows: rows), known: ctl_known(), now: now_at()) {
+  match gunbc.fleet.station_sighting.station_from_sighting(capture: capture_with(rows: [row(address: ip192(1, 7), mac_value: std.optional.Absent, state: extdeps.linux.neighbour.NudReachable)]), known: ctl_known(), now: now_at()) {
     gunbc.fleet.station_sighting.NoUnknownStation { classification: c } => count(c.unusable) == 1
     _ => false
   }
 }
 
 test fn w_capture_after_now() -> Bool {
-  let capture = gunbc.fleet.station_sighting.StationSightingCapture { observer: observer(), captured_at: late_capture(), rows: [reachable_row(ip192(1, 21), mac(2, 17, 34, 51, 68, 85))] }
+  let capture = gunbc.fleet.station_sighting.StationSightingCapture { observer: observer(), captured_at: late_capture(), rows: [reachable_row(ip192(1, 21), mac(2, 17, 34, 51, 68, 85))], undecodable: [], skipped: [] }
   match gunbc.fleet.station_sighting.station_from_sighting(capture: capture, known: ctl_known(), now: now_at()) {
     gunbc.fleet.station_sighting.StationCaptureAfterNow { observer: o, captured_at: _, now: _ } => o == observer()
     _ => false
@@ -149,15 +165,32 @@ test fn w_capture_cannot_be_ordered() -> Bool {
   }
 }
 
+test fn w_undecodable_lines_refuse_the_verdict() -> Bool {
+  match gunbc.fleet.station_sighting.station_from_sighting(capture: capture_from_lines(output: "this is not a neighbour table"), known: ctl_known(), now: now_at()) {
+    gunbc.fleet.station_sighting.StationUndecodableLines { observer: _, captured_at: _, lines: lines } => count(lines) == 1
+    _ => false
+  }
+}
+
+test fn w_skipped_ipv6_carried_not_refused() -> Bool {
+  let output = "fe80::1 dev eth0 lladdr 02:aa:bb:cc:dd:ee REACHABLE\n192.168.1.90 lladdr 02:cd:ef:01:23:45 REACHABLE\n"
+  match gunbc.fleet.station_sighting.station_from_sighting(capture: capture_from_lines(output: output), known: ctl_known(), now: now_at()) {
+    gunbc.fleet.station_sighting.StationFound { classification: c, candidate: candidate } =>
+      count(c.skipped) == 1
+      && extdeps.network.ipv4.ipv4_address_eq(a: candidate.address, b: ip192(1, 90))
+    _ => false
+  }
+}
+
 test fn w_mixed_table_shows_all_classes_beside_candidate() -> Bool {
   let rows = [
-    reachable_row(ip192(1, 1), mac(0, 20, 40, 60, 80, 100)),
+    reachable_row(ip192(1, 1), mac(2, 20, 40, 60, 80, 100)),
     reachable_row(ip192(1, 20), ctl_mac()),
-    reachable_row(ip192(1, 77), mac(0, 3, 3, 3, 3, 3)),
-    stale_row(ip192(1, 123), mac(0, 4, 4, 4, 4, 4)),
+    reachable_row(ip192(1, 77), mac(2, 3, 3, 3, 3, 3)),
+    stale_row(ip192(1, 123), mac(2, 4, 4, 4, 4, 4)),
   ]
   let known = [
-    gunbc.fleet.station_sighting.KnownStation { mac: mac(0, 20, 40, 60, 80, 100), address: ip192(1, 1) },
+    gunbc.fleet.station_sighting.KnownStation { mac: mac(2, 20, 40, 60, 80, 100), address: ip192(1, 1) },
     gunbc.fleet.station_sighting.KnownStation { mac: ctl_mac(), address: ip192(1, 20) },
   ]
   match gunbc.fleet.station_sighting.station_from_sighting(capture: capture_with(rows: rows), known: known, now: now_at()) {
@@ -165,13 +198,13 @@ test fn w_mixed_table_shows_all_classes_beside_candidate() -> Bool {
       count(c.known) == 2
       && count(c.not_current) == 1
       && count(c.unknown_candidates) == 1
-      && extdeps.network.mac.mac_addresses_are_equal(left: candidate.mac, right: mac(0, 3, 3, 3, 3, 3))
+      && extdeps.network.mac.mac_addresses_are_equal(left: candidate.mac, right: mac(2, 3, 3, 3, 3, 3))
     _ => false
   }
 }
 
 test fn w_candidate_in_conflict_is_refused() -> Bool {
-  let x_mac = mac(0, 202, 254, 202, 254, 202)
+  let x_mac = mac(2, 202, 254, 202, 254, 202)
   let rows = [reachable_row(ip192(1, 20), x_mac), reachable_row(ip192(1, 77), x_mac)]
   match gunbc.fleet.station_sighting.station_from_sighting(capture: capture_with(rows: rows), known: ctl_known(), now: now_at()) {
     gunbc.fleet.station_sighting.StationConflict { classification: _, reason: gunbc.fleet.station_sighting.OneMacTwoAddresses { mac: mac_value } } =>
@@ -181,10 +214,18 @@ test fn w_candidate_in_conflict_is_refused() -> Bool {
 }
 
 test fn w_one_address_two_macs_refused() -> Bool {
-  let rows = [reachable_row(ip192(1, 80), mac(0, 5, 5, 5, 5, 5)), reachable_row(ip192(1, 80), mac(0, 6, 6, 6, 6, 6))]
+  let rows = [reachable_row(ip192(1, 80), mac(2, 5, 5, 5, 5, 5)), reachable_row(ip192(1, 80), mac(2, 6, 6, 6, 6, 6))]
   match gunbc.fleet.station_sighting.station_from_sighting(capture: capture_with(rows: rows), known: ctl_known(), now: now_at()) {
     gunbc.fleet.station_sighting.StationConflict { classification: _, reason: gunbc.fleet.station_sighting.OneAddressTwoMacs { address: address } } =>
       extdeps.network.ipv4.ipv4_address_eq(a: address, b: ip192(1, 80))
+    _ => false
+  }
+}
+
+test fn w_same_address_two_devices_is_not_a_conflict() -> Bool {
+  let rows = [row_dev(ip192(1, 80), mac(2, 5, 5, 5, 5, 5), "eth0"), row_dev(ip192(1, 80), mac(2, 6, 6, 6, 6, 6), "eth1")]
+  match gunbc.fleet.station_sighting.station_from_sighting(capture: capture_with(rows: rows), known: ctl_known(), now: now_at()) {
+    gunbc.fleet.station_sighting.StationAmbiguous { classification: _, candidates: candidates } => count(candidates) == 2
     _ => false
   }
 }
@@ -241,4 +282,151 @@ test fn w_full_line_fields_read() -> Bool {
 
 test fn w_header_and_blank_lines_dropped() -> Bool {
   count(extdeps.iproute2.ip_neigh.parse_ip_neigh_show(output: "\n \n\t\n")) == 0
+}
+
+fn bmc_mac() -> extdeps.network.mac.Eui48Address {
+  mac(172, 31, 107, 230, 114, 22)
+}
+
+fn host_nic_mac() -> extdeps.network.mac.Eui48Address {
+  mac(172, 31, 107, 230, 117, 235)
+}
+
+test fn w_constructed_unit3_recorded_values() -> Bool {
+  let output = "192.168.1.249 lladdr ac:1f:6b:e6:72:16 REACHABLE\n192.168.1.236 lladdr ac:1f:6b:e6:75:eb STALE\n"
+  match gunbc.fleet.station_sighting.station_from_sighting(capture: capture_from_lines(output: output), known: ctl_known(), now: now_at()) {
+    gunbc.fleet.station_sighting.StationFound { classification: c, candidate: candidate } =>
+      extdeps.network.ipv4.ipv4_address_eq(a: candidate.address, b: ip192(1, 249))
+      && extdeps.network.mac.mac_addresses_are_equal(left: candidate.mac, right: bmc_mac())
+      && count(c.not_current) == 1
+      && match c.not_current.first() {
+        std.optional.Present { value: r } => match r.mac {
+          std.optional.Present { value: m } => extdeps.network.mac.mac_addresses_are_equal(left: m, right: host_nic_mac())
+          std.optional.Absent => false
+        }
+        std.optional.Absent => false
+      }
+    _ => false
+  }
+}
+
+test fn w_known_mac_at_wrong_address_is_a_conflict() -> Bool {
+  let rows = [reachable_row(ip192(1, 77), ctl_mac()), reachable_row(ip192(1, 77), mac(2, 8, 8, 8, 8, 8))]
+  match gunbc.fleet.station_sighting.station_from_sighting(capture: capture_with(rows: rows), known: ctl_known(), now: now_at()) {
+    gunbc.fleet.station_sighting.StationConflict { classification: _, reason: gunbc.fleet.station_sighting.OneAddressTwoMacs { address: address } } =>
+      extdeps.network.ipv4.ipv4_address_eq(a: address, b: ip192(1, 77))
+    _ => false
+  }
+}
+
+test fn w_known_mac_at_wrong_address_is_a_conflict_reversed() -> Bool {
+  let rows = [reachable_row(ip192(1, 77), mac(2, 8, 8, 8, 8, 8)), reachable_row(ip192(1, 77), ctl_mac())]
+  match gunbc.fleet.station_sighting.station_from_sighting(capture: capture_with(rows: rows), known: ctl_known(), now: now_at()) {
+    gunbc.fleet.station_sighting.StationConflict { classification: _, reason: gunbc.fleet.station_sighting.OneAddressTwoMacs { address: address } } =>
+      extdeps.network.ipv4.ipv4_address_eq(a: address, b: ip192(1, 77))
+    _ => false
+  }
+}
+
+test fn w_known_mac_wrong_address_alone_is_only_visible() -> Bool {
+  match gunbc.fleet.station_sighting.station_from_sighting(capture: capture_with(rows: [reachable_row(ip192(1, 77), ctl_mac())]), known: ctl_known(), now: now_at()) {
+    gunbc.fleet.station_sighting.NoUnknownStation { classification: c } => count(c.address_conflicts) == 1 && count(c.known) == 0
+    _ => false
+  }
+}
+
+test fn w_duplicate_identical_rows_find_one() -> Bool {
+  let rows = [reachable_row(ip192(1, 77), mac(2, 3, 3, 3, 3, 3)), reachable_row(ip192(1, 77), mac(2, 3, 3, 3, 3, 3))]
+  match gunbc.fleet.station_sighting.station_from_sighting(capture: capture_with(rows: rows), known: ctl_known(), now: now_at()) {
+    gunbc.fleet.station_sighting.StationFound { classification: _, candidate: candidate } =>
+      extdeps.network.mac.mac_addresses_are_equal(left: candidate.mac, right: mac(2, 3, 3, 3, 3, 3))
+    _ => false
+  }
+}
+
+test fn w_zero_address_is_no_candidate() -> Bool {
+  let zero = extdeps.network.ipv4.ipv4_address(octet1: 0, octet2: 0, octet3: 0, octet4: 0)
+  match gunbc.fleet.station_sighting.station_from_sighting(capture: capture_with(rows: [reachable_row(zero, mac(2, 9, 9, 9, 9, 9))]), known: ctl_known(), now: now_at()) {
+    gunbc.fleet.station_sighting.NoUnknownStation { classification: c } => count(c.unusable) == 1 && count(c.unknown_candidates) == 0
+    _ => false
+  }
+}
+
+test fn w_failed_row_with_mac_is_not_current() -> Bool {
+  let rows = [row(address: ip192(1, 99), mac_value: std.optional.Present { value: mac(2, 7, 7, 7, 7, 7) }, state: extdeps.linux.neighbour.NudFailed)]
+  match gunbc.fleet.station_sighting.station_from_sighting(capture: capture_with(rows: rows), known: ctl_known(), now: now_at()) {
+    gunbc.fleet.station_sighting.NoUnknownStation { classification: c } => count(c.not_current) == 1 && count(c.unknown_candidates) == 0
+    _ => false
+  }
+}
+
+test fn w_broken_lladdr_then_good_is_undecodable() -> Bool {
+  match parse_first(output: "192.168.1.5 lladdr zz:zz:zz:zz:zz:zz lladdr 02:aa:bb:cc:dd:ee REACHABLE") {
+    std.optional.Present { value: extdeps.iproute2.ip_neigh.UndecodableLine { line: _ } } => true
+    _ => false
+  }
+}
+
+test fn w_two_states_is_undecodable() -> Bool {
+  match parse_first(output: "192.168.1.5 lladdr 02:aa:bb:cc:dd:ee FAILED REACHABLE") {
+    std.optional.Present { value: extdeps.iproute2.ip_neigh.UndecodableLine { line: _ } } => true
+    _ => false
+  }
+}
+
+test fn w_unknown_word_is_undecodable() -> Bool {
+  match parse_first(output: "192.168.1.5 lladdr 02:aa:bb:cc:dd:ee bogusword REACHABLE") {
+    std.optional.Present { value: extdeps.iproute2.ip_neigh.UndecodableLine { line: _ } } => true
+    _ => false
+  }
+}
+
+test fn w_garbage_colon_is_not_ipv6() -> Bool {
+  match parse_first(output: "garbage: lladdr 02:aa:bb:cc:dd:ee REACHABLE") {
+    std.optional.Present { value: extdeps.iproute2.ip_neigh.UndecodableLine { line: _ } } => true
+    _ => false
+  }
+}
+
+test fn w_repeated_dev_is_undecodable() -> Bool {
+  match parse_first(output: "192.168.1.5 dev eth0 dev eth1 lladdr 02:aa:bb:cc:dd:ee REACHABLE") {
+    std.optional.Present { value: extdeps.iproute2.ip_neigh.UndecodableLine { line: _ } } => true
+    _ => false
+  }
+}
+
+test fn w_embedded_ipv6_with_v4_is_skipped_not_undecodable() -> Bool {
+  match parse_first(output: "::ffff:1.2.3.4 dev eth0 lladdr 02:aa:bb:cc:dd:ee REACHABLE") {
+    std.optional.Present { value: extdeps.iproute2.ip_neigh.AddressFamilySkipped { line: _, family: extdeps.iproute2.ip_neigh.V6Family } } => true
+    _ => false
+  }
+}
+
+test fn w_full_compressed_ipv6_is_skipped() -> Bool {
+  match parse_first(output: "2001:db8::ff00:42:8329 lladdr 02:aa:bb:cc:dd:ee REACHABLE") {
+    std.optional.Present { value: extdeps.iproute2.ip_neigh.AddressFamilySkipped { line: _, family: extdeps.iproute2.ip_neigh.V6Family } } => true
+    _ => false
+  }
+}
+
+test fn w_extern_valid_flag_is_entry() -> Bool {
+  match parse_first(output: "192.168.1.5 dev eth0 lladdr 02:aa:bb:cc:dd:ee extern_valid REACHABLE") {
+    std.optional.Present { value: extdeps.iproute2.ip_neigh.NeighbourEntryLine { entry: e } } =>
+      e.device == std.optional.Present { value: "eth0" } && e.state == extdeps.linux.neighbour.NudReachable
+    _ => false
+  }
+}
+
+test fn w_offload_router_proxy_flags_are_entry() -> Bool {
+  match parse_first(output: "192.168.1.5 router proxy offload lladdr 02:aa:bb:cc:dd:ee REACHABLE") {
+    std.optional.Present { value: extdeps.iproute2.ip_neigh.NeighbourEntryLine { entry: _ } } => true
+    _ => false
+  }
+}
+
+test fn w_old_non_printed_words_are_undecodable() -> Bool {
+  match parse_first(output: "192.168.1.5 used confirmed lladdr 02:aa:bb:cc:dd:ee REACHABLE") {
+    std.optional.Present { value: extdeps.iproute2.ip_neigh.UndecodableLine { line: _ } } => true
+    _ => false
+  }
 }

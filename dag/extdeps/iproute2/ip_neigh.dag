@@ -5,6 +5,13 @@ module extdeps.iproute2.ip_neigh
 data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
   uri: extdeps.uri.Uri {
     scheme: extdeps.uri.Https
+    locator: "github.com/iproute2/iproute2/blob/master/ip/ipneigh.c"
+  }
+}
+
+data extdeps_print_neigh_man_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "man7.org/linux/man-pages/man8/ip-neighbour.8.html"
   }
 }
@@ -18,7 +25,7 @@ data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdep
     }
   },
   first_citation: extdeps_external_authority_anchor,
-  further_citations: []
+  further_citations: [extdeps_print_neigh_man_anchor]
 }
 
 fn ip_program() -> extdeps.exec.program.ProgramIdentity = extdeps.exec.program.uncataloged_program(invocation: "ip")
@@ -45,13 +52,35 @@ type IpNeighLine
   | AddressFamilySkipped { line: String, family: IpNeighAddressFamily }
   | UndecodableLine { line: String }
 
-type NeighTokenScan {
-  pending: Bool
-  found: String?
-}
-
 fn neigh_words(line: String) -> std.types.List<String> {
   filter(split(s: line, delimiter: " "), w => std.algebra.trim(s: w) != "")
+}
+
+type AllButLast {
+  acc: std.types.List<String>
+  prev: String?
+}
+
+type AllButFirst {
+  acc: std.types.List<String>
+  skipped: Bool
+}
+
+fn all_but_first(ws: std.types.List<String>) -> std.types.List<String> {
+  fold(ws, init: AllButFirst { acc: [], skipped: false }, f: (st, w) =>
+    if st.skipped {
+      AllButFirst { acc: std.algebra.list_snoc_item(xs: st.acc, item: w), skipped: true }
+    } else {
+      AllButFirst { acc: st.acc, skipped: true }
+    }).acc
+}
+
+fn all_but_last(ws: std.types.List<String>) -> std.types.List<String> {
+  fold(ws, init: AllButLast { acc: [], prev: std.optional.Absent }, f: (st, w) =>
+    match st.prev {
+      std.optional.Absent => AllButLast { acc: st.acc, prev: std.optional.Present { value: w } }
+      std.optional.Present { value: p } => AllButLast { acc: std.algebra.list_snoc_item(xs: st.acc, item: p), prev: std.optional.Present { value: w } }
+    }).acc
 }
 
 fn neighbour_nud_state_from_word(word: String) -> extdeps.linux.neighbour.NeighbourNudState? {
@@ -66,21 +95,8 @@ fn neighbour_nud_state_from_word(word: String) -> extdeps.linux.neighbour.Neighb
   else { std.optional.Absent }
 }
 
-fn word_has_colon(word: String) -> Bool {
-  count(split(s: word, delimiter: ":")) > 1
-}
-
-fn token_after(words: std.types.List<String>, key: String) -> String? {
-  match fold(words, init: NeighTokenScan { pending: false, found: std.optional.Absent }, f: (acc, w) =>
-    if acc.pending {
-      NeighTokenScan { pending: false, found: std.optional.Present { value: w } }
-    } else if w == key {
-      NeighTokenScan { pending: true, found: acc.found }
-    } else {
-      acc
-    }) {
-      NeighTokenScan { pending: _, found: found } => found
-    }
+fn is_neigh_flag(word: String) -> Bool {
+  word == "router" || word == "proxy" || word == "managed" || word == "extern_learn" || word == "offload" || word == "extern_valid"
 }
 
 fn parse_mac_token(token: String) -> extdeps.network.mac.Eui48Address? {
@@ -90,6 +106,92 @@ fn parse_mac_token(token: String) -> extdeps.network.mac.Eui48Address? {
   }
 }
 
+fn hex_characters() -> String { "0123456789abcdefABCDEF" }
+
+fn digit_characters() -> String { "0123456789" }
+
+fn characters_of(word: String) -> std.types.List<String> {
+  filter(split(s: word, delimiter: ""), c => c != "")
+}
+
+fn group_is_all_in(group: String, allowed: String) -> Bool {
+  let cs = characters_of(word: group)
+  count(cs) > 0 && count(filter(cs, c => std.algebra.string_contains(s: allowed, pattern: c))) == count(cs)
+}
+
+fn is_hex_group(group: String) -> Bool {
+  group != "" && count(characters_of(word: group)) <= 4 && group_is_all_in(group: group, allowed: hex_characters())
+}
+
+fn is_dotted_quad(group: String) -> Bool {
+  let parts = split(s: group, delimiter: ".")
+  count(parts) == 4 && count(filter(parts, p => p != "" && count(characters_of(word: p)) <= 3 && group_is_all_in(group: p, allowed: digit_characters()))) == 4
+}
+
+fn ipv6_groups_ok(groups: std.types.List<String>) -> Bool {
+  let nonempty = filter(groups, g => g != "")
+  let quads = filter(nonempty, g => is_dotted_quad(group: g))
+  count(quads) <= 1
+  && count(filter(nonempty, g => !is_hex_group(group: g) && !is_dotted_quad(group: g))) == 0
+  && match std.algebra.list_last(xs: groups) {
+    std.optional.Absent => false
+    std.optional.Present { value: last } => count(quads) == 0 || (is_dotted_quad(group: last) && count(quads) == 1)
+  }
+}
+
+fn is_ipv6_shape(word: String) -> Bool {
+  let groups = split(s: word, delimiter: ":")
+  count(groups) >= 2
+  && count(filter(groups, g => g == "")) <= 2
+  && count(filter(groups, g => g != "")) >= 1
+  && ipv6_groups_ok(groups: groups)
+}
+
+type V4BodyScan {
+  device: String?
+  mac: extdeps.network.mac.Eui48Address?
+  dev_seen: Bool
+  lladdr_seen: Bool
+  pending: String?
+  bad: Bool
+  flags: std.types.List<String>
+}
+
+fn scan_v4_middle(middle: std.types.List<String>) -> V4BodyScan? {
+  let done = fold(middle, init: V4BodyScan { device: std.optional.Absent, mac: std.optional.Absent, dev_seen: false, lladdr_seen: false, pending: std.optional.Absent, bad: false, flags: [] }, f: (st, w) =>
+    match st.pending {
+      std.optional.Present { value: "dev" } =>
+        V4BodyScan { device: std.optional.Present { value: w }, mac: st.mac, dev_seen: st.dev_seen, lladdr_seen: st.lladdr_seen, pending: std.optional.Absent, bad: st.bad, flags: st.flags }
+      std.optional.Present { value: "lladdr" } =>
+        match parse_mac_token(token: w) {
+          std.optional.Absent => V4BodyScan { device: st.device, mac: st.mac, dev_seen: st.dev_seen, lladdr_seen: st.lladdr_seen, pending: std.optional.Absent, bad: true, flags: st.flags }
+          std.optional.Present { value: link } => V4BodyScan { device: st.device, mac: std.optional.Present { value: link }, dev_seen: st.dev_seen, lladdr_seen: st.lladdr_seen, pending: std.optional.Absent, bad: st.bad, flags: st.flags }
+        }
+      std.optional.Absent =>
+        if w == "dev" {
+          V4BodyScan { device: st.device, mac: st.mac, dev_seen: true, lladdr_seen: st.lladdr_seen, pending: std.optional.Present { value: "dev" }, bad: st.bad || st.dev_seen, flags: st.flags }
+        } else if w == "lladdr" {
+          V4BodyScan { device: st.device, mac: st.mac, dev_seen: st.dev_seen, lladdr_seen: true, pending: std.optional.Present { value: "lladdr" }, bad: st.bad || st.lladdr_seen, flags: st.flags }
+        } else if count(filter(neighbour_state_words(), s => s == w)) > 0 {
+          V4BodyScan { device: st.device, mac: st.mac, dev_seen: st.dev_seen, lladdr_seen: st.lladdr_seen, pending: std.optional.Absent, bad: true, flags: st.flags }
+        } else if is_neigh_flag(word: w) {
+          V4BodyScan { device: st.device, mac: st.mac, dev_seen: st.dev_seen, lladdr_seen: st.lladdr_seen, pending: std.optional.Absent, bad: st.bad || count(filter(st.flags, f => f == w)) > 0, flags: std.algebra.list_snoc_item(xs: st.flags, item: w) }
+        } else {
+          V4BodyScan { device: st.device, mac: st.mac, dev_seen: st.dev_seen, lladdr_seen: st.lladdr_seen, pending: std.optional.Absent, bad: true, flags: st.flags }
+        }
+      std.optional.Present { value: _ } => V4BodyScan { device: st.device, mac: st.mac, dev_seen: st.dev_seen, lladdr_seen: st.lladdr_seen, pending: std.optional.Absent, bad: true, flags: st.flags }
+    })
+  if done.bad || done.pending != std.optional.Absent {
+    std.optional.Absent
+  } else {
+    std.optional.Present { value: done }
+  }
+}
+
+fn neighbour_state_words() -> std.types.List<String> {
+  ["REACHABLE", "STALE", "DELAY", "PROBE", "FAILED", "INCOMPLETE", "NOARP", "PERMANENT"]
+}
+
 fn v4_line(words: std.types.List<String>, line: String, address: extdeps.network.ipv4.Ipv4Address) -> IpNeighLine {
   match std.algebra.list_last(xs: words) {
     std.optional.Absent => IpNeighLine.UndecodableLine { line: line }
@@ -97,16 +199,10 @@ fn v4_line(words: std.types.List<String>, line: String, address: extdeps.network
       match neighbour_nud_state_from_word(word: last_word) {
         std.optional.Absent => IpNeighLine.UndecodableLine { line: line }
         std.optional.Present { value: state } =>
-          let device = token_after(words: words, key: "dev")
-          match token_after(words: words, key: "lladdr") {
-            std.optional.Absent =>
-              IpNeighLine.NeighbourEntryLine { entry: IpNeighEntry { address: address, link: none, device: device, state: state } }
-            std.optional.Present { value: mac_token } =>
-              match parse_mac_token(token: mac_token) {
-                std.optional.Absent => IpNeighLine.UndecodableLine { line: line }
-                std.optional.Present { value: link } =>
-                  IpNeighLine.NeighbourEntryLine { entry: IpNeighEntry { address: address, link: std.optional.Present { value: link }, device: device, state: state } }
-              }
+          match scan_v4_middle(middle: all_but_last(ws: words)) {
+            std.optional.Absent => IpNeighLine.UndecodableLine { line: line }
+            std.optional.Present { value: body } =>
+              IpNeighLine.NeighbourEntryLine { entry: IpNeighEntry { address: address, link: body.mac, device: body.device, state: state } }
           }
       }
   }
@@ -114,22 +210,18 @@ fn v4_line(words: std.types.List<String>, line: String, address: extdeps.network
 
 fn ip_neigh_line_from_line(line: String) -> IpNeighLine? {
   let words = neigh_words(line: line)
-  match std.algebra.list_last(xs: words) {
+  match words.first() {
     std.optional.Absent => none
-    std.optional.Present { value: _ } =>
-      match words.first() {
-        std.optional.Absent => none
-        std.optional.Present { value: first_word } =>
-          match extdeps.network.ipv4.parse_ipv4_address(text: first_word) {
-            extdeps.network.ipv4.Ipv4ParseFailed { error: _ } =>
-              if word_has_colon(word: first_word) {
-                std.optional.Present { value: IpNeighLine.AddressFamilySkipped { line: line, family: V6Family } }
-              } else {
-                std.optional.Present { value: IpNeighLine.UndecodableLine { line: line } }
-              }
-            extdeps.network.ipv4.Ipv4Parsed { address: address } =>
-              std.optional.Present { value: v4_line(words: words, line: line, address: address) }
+    std.optional.Present { value: first_word } =>
+      match extdeps.network.ipv4.parse_ipv4_address(text: first_word) {
+        extdeps.network.ipv4.Ipv4ParseFailed { error: _ } =>
+          if is_ipv6_shape(word: first_word) {
+            std.optional.Present { value: IpNeighLine.AddressFamilySkipped { line: line, family: V6Family } }
+          } else {
+            std.optional.Present { value: IpNeighLine.UndecodableLine { line: line } }
           }
+        extdeps.network.ipv4.Ipv4Parsed { address: address } =>
+          std.optional.Present { value: v4_line(words: all_but_first(ws: words), line: line, address: address) }
       }
   }
 }
