@@ -682,15 +682,13 @@ data shadowed_nullary_default_source: String = "module probe.ra_shadow_nullary\n
 test data a_lambda_binder_spelled_like_an_effectful_nullary_function_stays_admitted: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   no_admission_rows_single(shadowed_nullary_default_source)
 
-data imported_nullary_callee_source: String = "module probe.ra_import_nullary\nimport std.resources \{ Filesystem \}\nfn needs() -> Int uses fs: Filesystem \{\n  0\n\}\n"
+data default_imported_nullary_caller_source: String = "module probe.ra_import_nullary_default\nimport std.resources \{ Filesystem \}\nimport probe.ra_import_nullary\nfn with_default(v: String = tick()) -> String \{\n  v\n\}\nfn outer() -> String \{\n  with_default()\n\}\n"
 
-data imported_nullary_caller_source: String = "module probe.ra_import_nullary_caller\nimport std.resources \{ Filesystem \}\nimport probe.ra_import_nullary\nfn with_default(v: Int = needs()) -> Int \{\n  v\n\}\nfn outer() -> Int \{\n  with_default()\n\}\n"
-
-data imported_nullary_fixture: gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest =
-  gunbc.instruments.multi_module_compile_fixture.manifest_fixture(modules: [gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "probe/ra_import_nullary_caller.dag", content: imported_nullary_caller_source),
+data default_imported_nullary_fixture: gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest =
+  gunbc.instruments.multi_module_compile_fixture.manifest_fixture(modules: [gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "probe/ra_import_nullary_default.dag", content: default_imported_nullary_caller_source),
      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "probe/ra_import_nullary.dag", content: imported_nullary_callee_source),
      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "std/resources.dag", content: std_resources_source)],
-    entry: "probe/ra_import_nullary_caller.dag")
+    entry: "probe/ra_import_nullary_default.dag")
 
 test data a_bare_imported_nullary_effectful_call_in_a_default_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  one_refusal_located_fixture(imported_nullary_fixture, caller_resource_admission_refused_class, "probe.ra_import_nullary_caller.with_default -> probe.ra_import_nullary.needs", 1)
+  one_refusal_located_fixture(default_imported_nullary_fixture, caller_resource_admission_refused_class, "probe.ra_import_nullary_default.with_default -> probe.ra_import_nullary.tick", 1)
