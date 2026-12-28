@@ -172,19 +172,26 @@ fn acceptance_reference_target_set(
     exclude_substrings: []
   ) {
     v2.std.diagnostic.Accepted { value: edges, diagnostics: _ } =>
-      std.optional.Present {
-        value: std.list.distinct_by_key(
-          xs: map(
-            xs: filter(
+      if any(xs: edges, predicate: fn(e) {
+        if e.path == subject_path {
+          if e.target_declared { false } else { true }
+        } else {
+          true
+        }
+      }) {
+        std.optional.Absent
+      } else {
+        std.optional.Present {
+          value: std.list.distinct_by_key(
+            xs: std.algebra.list_map(
               xs: edges,
-              predicate: fn(e) {
-                e.path == subject_path
+              f: fn(e) {
+                e.target_module
               }
             ),
-            e => e.target_module
-          ),
-          key: s => s
-        )
+            key: s => s
+          )
+        }
       }
     v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.Absent
   }
@@ -219,6 +226,20 @@ test fn acceptance_bare_head_clean() -> Bool {
     std.optional.Present { value: targets } =>
       test.claim.namespace_reference_derived_closure_acceptance.acceptance_same_string_set(a: targets, b: [test.claim.namespace_reference_derived_closure_acceptance.acceptance_std_integer_module])
     std.optional.Absent => false
+  }
+}
+
+test fn acceptance_bare_head_stays_out_with_its_provider_loaded() -> Bool {
+  match test.claim.namespace_reference_derived_closure_acceptance.acceptance_fold(
+    population_paths: test.claim.namespace_reference_derived_closure_acceptance.acceptance_population_paths(subject_path: test.claim.namespace_reference_derived_closure_acceptance.acceptance_bare_subject_path),
+    importer_path: test.claim.namespace_reference_derived_closure_acceptance.acceptance_bare_subject_path
+  ) {
+    v2.std.diagnostic.Accepted { value: fold, diagnostics: _ } =>
+      v2.lens.module_graph.reference_derived_edge_fold_is_total(fold: fold)
+        && !any(xs: fold.edges, predicate: fn(e) {
+          e.target_module == test.claim.namespace_reference_derived_closure_acceptance.acceptance_provider_module
+        })
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
