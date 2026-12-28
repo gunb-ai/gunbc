@@ -534,11 +534,18 @@ fn witness_lifecycle_event_word(event: gunbc.harness.harness_session_recovery.Se
 
 fn lifecycle_variant_is_read(t: gunbc.harness.harness_session_recovery.SessionLifecycleEventType) -> Bool {
   let line = witness_lifecycle_line(t: t)
-  let classified = match gunbc.roadmap.roadmap_provider_events.classify_provider_event_line(raw: line) {
-    gunbc.roadmap.roadmap_provider_events.ProviderEventObserved { kind: gunbc.roadmap.roadmap_provider_events.HarnessSessionRecoveryNotice } => true
-    _ => false
+  let kind_label = match gunbc.roadmap.roadmap_provider_events.classify_provider_event_line(raw: line) {
+    gunbc.roadmap.roadmap_provider_events.ProviderEventObserved { kind: gunbc.roadmap.roadmap_provider_events.RunResumed } => "run boundary: resumed"
+    gunbc.roadmap.roadmap_provider_events.ProviderEventObserved { kind: gunbc.roadmap.roadmap_provider_events.RunRedelivered } => "run boundary: redelivered"
+    gunbc.roadmap.roadmap_provider_events.ProviderEventObserved { kind: gunbc.roadmap.roadmap_provider_events.HarnessSessionRecoveryNotice } => "recovery notice"
+    _ => "not a lifecycle line"
   }
-  classified && witness_lifecycle_event_word(event: gunbc.harness.harness_session_recovery.session_recovery_event_of_line(line: line)) == gunbc.harness.harness_session_recovery.session_lifecycle_event_type_word(t: t)
+  let expected_label = match t {
+    gunbc.harness.harness_session_recovery.LifecycleResumed => "run boundary: resumed"
+    gunbc.harness.harness_session_recovery.LifecycleRequestRedelivered => "run boundary: redelivered"
+    _ => "recovery notice"
+  }
+  kind_label == expected_label && witness_lifecycle_event_word(event: gunbc.harness.harness_session_recovery.session_recovery_event_of_line(line: line)) == gunbc.harness.harness_session_recovery.session_lifecycle_event_type_word(t: t)
 }
 
 test fn every_listed_lifecycle_variant_is_written_and_read_through_the_one_decoder() -> Bool {

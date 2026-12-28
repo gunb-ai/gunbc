@@ -912,9 +912,9 @@ test fn an_ended_worker_is_owed_its_capture_until_the_commit_step_settles_it() -
   let settled = gunbc.roadmap.roadmap_workflow_progress.workflow_attempt_progress(evidence: evidence_with_capture(base: ended, capture: gunbc.roadmap.roadmap_submission.CaptureAbsent))
   segment_state(owed.segments, "submission") == "pending"
     && segment_detail(owed.segments, "submission").contains("has not run")
-    && gunbc.roadmap.roadmap_belt_obligation.belt_attempt_obligation_outstanding(kind: gunbc.roadmap.roadmap_belt_obligation.CaptureObligation, provider: owed.provider, run_gone_session_ended: false, segments: owed.segments)
+    && gunbc.roadmap.roadmap_belt_obligation.belt_attempt_obligation_outstanding(kind: gunbc.roadmap.roadmap_belt_obligation.CaptureObligation, provider: owed.provider, run_gone_session_ended: false, segments: owed.segments, counts: gunbc.roadmap.roadmap_provider_events.ProviderRunBoundaryCounts { boundaries_written: 1, resume_slots_may_have_started: 1 })
     && segment_state(settled.segments, "submission") == "failed"
-    && !gunbc.roadmap.roadmap_belt_obligation.belt_attempt_obligation_outstanding(kind: gunbc.roadmap.roadmap_belt_obligation.CaptureObligation, provider: settled.provider, run_gone_session_ended: false, segments: settled.segments)
+    && !gunbc.roadmap.roadmap_belt_obligation.belt_attempt_obligation_outstanding(kind: gunbc.roadmap.roadmap_belt_obligation.CaptureObligation, provider: settled.provider, run_gone_session_ended: false, segments: settled.segments, counts: gunbc.roadmap.roadmap_provider_events.ProviderRunBoundaryCounts { boundaries_written: 1, resume_slots_may_have_started: 1 })
 }
 
 

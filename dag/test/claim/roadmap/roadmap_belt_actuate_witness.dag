@@ -2311,15 +2311,15 @@ test fn the_worker_process_terminal_read_settles_only_a_recorded_exit() -> Bool 
     && !gunbc.roadmap.roadmap_belt_actuate.belt_worker_process_terminal(evidence: gunbc.worker_lifecycle.WorkerProcessRunning { command: "x" as std.types.NonEmptyStr })
     && !gunbc.roadmap.roadmap_belt_actuate.belt_worker_process_terminal(evidence: gunbc.worker_lifecycle.WorkerProcessAbsent)
     && !gunbc.roadmap.roadmap_belt_actuate.belt_worker_process_terminal(evidence: gunbc.worker_lifecycle.WorkerProcessUnobserved { reason: "x" as std.types.NonEmptyStr })
-    && gunbc.roadmap.roadmap_belt_actuate.belt_attempt_worker_terminal(provider: gunbc.roadmap.roadmap_provider_events.ProviderEventsRefused { activity: "x", detail: "y" }, evidence: gunbc.worker_lifecycle.WorkerProcessAbsent)
-    && gunbc.roadmap.roadmap_belt_actuate.belt_attempt_worker_terminal(provider: gunbc.roadmap.roadmap_provider_events.ProviderRunning { activity: "x" }, evidence: gunbc.worker_lifecycle.WorkerProcessExited { exit_code: 1, last_command: "x" })
-    && !gunbc.roadmap.roadmap_belt_actuate.belt_attempt_worker_terminal(provider: gunbc.roadmap.roadmap_provider_events.ProviderEventsRefused { activity: "x", detail: "y" }, evidence: gunbc.worker_lifecycle.WorkerProcessRunning { command: "x" as std.types.NonEmptyStr })
-    && !gunbc.roadmap.roadmap_belt_actuate.belt_attempt_worker_terminal(provider: gunbc.roadmap.roadmap_provider_events.ProviderRunning { activity: "x" }, evidence: gunbc.worker_lifecycle.WorkerProcessAbsent)
+    && gunbc.roadmap.roadmap_belt_actuate.belt_attempt_worker_terminal(provider: gunbc.roadmap.roadmap_provider_events.ProviderEventsRefused { activity: "x", detail: "y" }, evidence: gunbc.worker_lifecycle.WorkerProcessAbsent, counts: gunbc.roadmap.roadmap_provider_events.ProviderRunBoundaryCounts { boundaries_written: 1, resume_slots_may_have_started: 1 })
+    && gunbc.roadmap.roadmap_belt_actuate.belt_attempt_worker_terminal(provider: gunbc.roadmap.roadmap_provider_events.ProviderRunning { activity: "x" }, evidence: gunbc.worker_lifecycle.WorkerProcessExited { exit_code: 1, last_command: "x" }, counts: gunbc.roadmap.roadmap_provider_events.ProviderRunBoundaryCounts { boundaries_written: 1, resume_slots_may_have_started: 1 })
+    && !gunbc.roadmap.roadmap_belt_actuate.belt_attempt_worker_terminal(provider: gunbc.roadmap.roadmap_provider_events.ProviderEventsRefused { activity: "x", detail: "y" }, evidence: gunbc.worker_lifecycle.WorkerProcessRunning { command: "x" as std.types.NonEmptyStr }, counts: gunbc.roadmap.roadmap_provider_events.ProviderRunBoundaryCounts { boundaries_written: 1, resume_slots_may_have_started: 1 })
+    && !gunbc.roadmap.roadmap_belt_actuate.belt_attempt_worker_terminal(provider: gunbc.roadmap.roadmap_provider_events.ProviderRunning { activity: "x" }, evidence: gunbc.worker_lifecycle.WorkerProcessAbsent, counts: gunbc.roadmap.roadmap_provider_events.ProviderRunBoundaryCounts { boundaries_written: 1, resume_slots_may_have_started: 1 })
 }
 
 test fn a_worker_waiting_for_a_seat_is_not_terminal_until_it_exits() -> Bool {
-  !gunbc.roadmap.roadmap_belt_actuate.belt_attempt_worker_terminal(provider: gunbc.roadmap.roadmap_provider_events.ProviderAwaitingSeat { detail: "group-b busy" }, evidence: gunbc.worker_lifecycle.WorkerProcessRunning { command: "gunbc" as std.types.NonEmptyStr })
-    && gunbc.roadmap.roadmap_belt_actuate.belt_attempt_worker_terminal(provider: gunbc.roadmap.roadmap_provider_events.ProviderAwaitingSeat { detail: "group-b busy" }, evidence: gunbc.worker_lifecycle.WorkerProcessExited { exit_code: 1, last_command: "gunbc" })
+  !gunbc.roadmap.roadmap_belt_actuate.belt_attempt_worker_terminal(provider: gunbc.roadmap.roadmap_provider_events.ProviderAwaitingSeat { detail: "group-b busy" }, evidence: gunbc.worker_lifecycle.WorkerProcessRunning { command: "gunbc" as std.types.NonEmptyStr }, counts: gunbc.roadmap.roadmap_provider_events.ProviderRunBoundaryCounts { boundaries_written: 1, resume_slots_may_have_started: 1 })
+    && gunbc.roadmap.roadmap_belt_actuate.belt_attempt_worker_terminal(provider: gunbc.roadmap.roadmap_provider_events.ProviderAwaitingSeat { detail: "group-b busy" }, evidence: gunbc.worker_lifecycle.WorkerProcessExited { exit_code: 1, last_command: "gunbc" }, counts: gunbc.roadmap.roadmap_provider_events.ProviderRunBoundaryCounts { boundaries_written: 1, resume_slots_may_have_started: 1 })
 }
 
 test fn the_one_node_attempt_scope_admits_only_its_node() -> Bool {
@@ -2989,7 +2989,7 @@ fn never_started_fixture_continuation_joins(loaded: gunbc.roadmap.roadmap_dispat
     obs: Present { value: (gunbc.roadmap.roadmap_attempt_continuation.PriorExecutionObservation {
       attempt_key: "cd172fe81b806160",
       branch: "dispatch/rnfx_node-a-acd172fe81b806160",
-      worker_terminal: gunbc.roadmap.roadmap_belt_actuate.belt_attempt_worker_terminal(provider: gunbc.roadmap.roadmap_provider_events.ProviderNotStarted, evidence: evidence),
+      worker_terminal: gunbc.roadmap.roadmap_belt_actuate.belt_attempt_worker_terminal(provider: gunbc.roadmap.roadmap_provider_events.ProviderNotStarted, evidence: evidence, counts: gunbc.roadmap.roadmap_provider_events.ProviderRunBoundaryCounts { boundaries_written: 1, resume_slots_may_have_started: 1 }),
       standing: (gunbc.roadmap.roadmap_attempt_continuation.WorktreeStands { path: "/wt/fixture", capture: gunbc.roadmap.roadmap_submission.CaptureAbsent, recovery: gunbc.harness.harness_session_recovery.SessionRecoveryNone }),
       prior_run_host_liveness: (std.durable_exclusive_hold.HolderLivenessUnobservable { cause: "this witness does not exercise the host's own verdict" as std.types.NonEmptyStr }),
       operator_worker_gone: gunbc.roadmap.roadmap_attempt_continuation.OperatorNotConfirmed,
@@ -3070,7 +3070,7 @@ fn resume_never_started_plan_joins(evidence: gunbc.worker_lifecycle.WorkerProces
     obs: Present { value: (gunbc.roadmap.roadmap_attempt_continuation.PriorExecutionObservation {
       attempt_key: "cd172fe81b806160",
       branch: "dispatch/rnfx_node-a-acd172fe81b806160",
-      worker_terminal: gunbc.roadmap.roadmap_belt_actuate.belt_attempt_worker_terminal(provider: (gunbc.roadmap.roadmap_provider_events.ProviderRunning { activity: "request pending at round 50" }), evidence: evidence),
+      worker_terminal: gunbc.roadmap.roadmap_belt_actuate.belt_attempt_worker_terminal(provider: (gunbc.roadmap.roadmap_provider_events.ProviderRunning { activity: "request pending at round 50" }), evidence: evidence, counts: gunbc.roadmap.roadmap_provider_events.ProviderRunBoundaryCounts { boundaries_written: 1, resume_slots_may_have_started: 1 }),
       standing: (gunbc.roadmap.roadmap_attempt_continuation.WorktreeStands { path: "/wt/fixture", capture: gunbc.roadmap.roadmap_submission.CaptureAbsent, recovery: gunbc.harness.harness_session_recovery.SessionRecoveryNone }),
       prior_run_host_liveness: (std.durable_exclusive_hold.HolderLivenessUnobservable { cause: "this witness does not exercise the host's own verdict" as std.types.NonEmptyStr }),
       operator_worker_gone: gunbc.roadmap.roadmap_attempt_continuation.OperatorNotConfirmed,

@@ -34,7 +34,7 @@ fn standing_route_read(text: String, exit_code: Int) -> StandingRouteReading {
   let stream = gunbc.roadmap.roadmap_belt_actuate.belt_attempt_provider_stream(instance: inst, node_id: test.claim.roadmap.roadmap_belt_obligation_witness.standing_node as gunbc.planning.piece.MintedIdentity, attempt_key: test.claim.roadmap.roadmap_belt_obligation_witness.standing_key)
   let continuation = gunbc.roadmap.roadmap_belt_actuate.belt_prior_attempt_recovery(instance: inst, node_id: test.claim.roadmap.roadmap_belt_obligation_witness.standing_node as gunbc.planning.piece.MintedIdentity, attempt_key: test.claim.roadmap.roadmap_belt_obligation_witness.standing_key)
   let progress = gunbc.roadmap.roadmap_workflow_progress.workflow_attempt_progress(evidence: test.claim.roadmap.roadmap_belt_obligation_witness.standing_evidence(stream: stream, exit_code: exit_code))
-  let outstanding = test.claim.roadmap.roadmap_belt_obligation_witness.keys(kinds: gunbc.roadmap.roadmap_belt_obligation.belt_attempt_outstanding(provider: progress.provider, run_gone_session_ended: false, segments: progress.segments))
+  let outstanding = test.claim.roadmap.roadmap_belt_obligation_witness.keys(kinds: gunbc.roadmap.roadmap_belt_obligation.belt_attempt_outstanding(provider: progress.provider, run_gone_session_ended: false, segments: progress.segments, counts: gunbc.roadmap.roadmap_provider_events.ProviderRunBoundaryCounts { boundaries_written: 1, resume_slots_may_have_started: 1 }))
   let projected = gunbc.roadmap.roadmap_belt_actuate.provider_event_projection_events(observation: stream.events)
   let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root).success
   StandingRouteReading {
@@ -109,11 +109,11 @@ fn never_started_route_read() -> NeverStartedRouteReading {
     run_gone_session_ended: false,
     segments: progress.segments,
     worker_never_started: gunbc.roadmap.roadmap_belt_actuate.belt_worker_never_started_over(ordinals: gunbc.roadmap.roadmap_session_placement.SessionWorkerOrdinals { ordinals: [0] }, start_of: o => gunbc.roadmap.roadmap_dispatch_actuator.AttemptUnitNeverStarted),
-  )
+  , counts: gunbc.roadmap.roadmap_provider_events.ProviderRunBoundaryCounts { boundaries_written: 1, resume_slots_may_have_started: 1 })
   let plan = gunbc.roadmap.roadmap_attempt_continuation.continuation_plan(obs: std.optional.Present { value: gunbc.roadmap.roadmap_attempt_continuation.PriorExecutionObservation {
     attempt_key: test.claim.roadmap.roadmap_belt_obligation_witness.standing_key,
     branch: "dispatch/session-standing-node-a5e5510e5e5510e55",
-    worker_terminal: gunbc.roadmap.roadmap_belt_actuate.belt_attempt_worker_terminal(provider: progress.provider, evidence: progress.process),
+    worker_terminal: gunbc.roadmap.roadmap_belt_actuate.belt_attempt_worker_terminal(provider: progress.provider, evidence: progress.process, counts: gunbc.roadmap.roadmap_provider_events.ProviderRunBoundaryCounts { boundaries_written: 1, resume_slots_may_have_started: 1 }),
     prior_run_host_liveness: std.durable_exclusive_hold.HolderLivenessUnobservable { cause: "no held unit ever started" as std.types.NonEmptyStr },
     operator_worker_gone: gunbc.roadmap.roadmap_attempt_continuation.OperatorNotConfirmed,
     worker_slot_ordinals: gunbc.roadmap.roadmap_session_placement.SessionWorkerOrdinals { ordinals: [0] },
@@ -131,7 +131,7 @@ fn never_started_route_read() -> NeverStartedRouteReading {
     setup: made_worker && made_repo && wrote && removed && gunbc.roadmap.roadmap_belt_actuate.provider_event_projection_readable(observation: stream.events),
     continuation: continuation,
     progress: progress,
-    outstanding: test.claim.roadmap.roadmap_belt_obligation_witness.keys(kinds: gunbc.roadmap.roadmap_belt_obligation.belt_attempt_outstanding(provider: progress.provider, run_gone_session_ended: false, segments: progress.segments)),
+    outstanding: test.claim.roadmap.roadmap_belt_obligation_witness.keys(kinds: gunbc.roadmap.roadmap_belt_obligation.belt_attempt_outstanding(provider: progress.provider, run_gone_session_ended: false, segments: progress.segments, counts: gunbc.roadmap.roadmap_provider_events.ProviderRunBoundaryCounts { boundaries_written: 1, resume_slots_may_have_started: 1 })),
     capture: capture,
     plan: plan,
   }
