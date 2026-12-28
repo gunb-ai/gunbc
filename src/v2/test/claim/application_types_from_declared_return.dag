@@ -11,6 +11,14 @@ data atd_lamgen_missing_field_call: String = "module p\n\ntype R {\n  s: Int\n}\
 
 data atd_lamgen_declared_field_call: String = "module p\n\ntype R {\n  s: Int\n}\n\nfn mk<T>(n: fn(T) -> Int) -> R {\n  R { s: 1 }\n}\n\nfn a() -> Int {\n  mk(n: fn(q) { 1 }).s\n}\n"
 
+data atd_undecided_call_returned_against_another_declared_type: String = "module p\n\ntype R {\n  s: Int\n}\n\nfn mk<T>(n: fn(T) -> Int) -> R {\n  R { s: 1 }\n}\n\nfn b() -> Bool {\n  mk(n: fn(q) { 1 })\n}\n"
+
+data atd_undecided_call_returned_at_its_declared_type: String = "module p\n\ntype R {\n  s: Int\n}\n\nfn mk<T>(n: fn(T) -> Int) -> R {\n  R { s: 1 }\n}\n\nfn b() -> R {\n  mk(n: fn(q) { 1 })\n}\n"
+
+data atd_undecided_call_as_argument_of_another_type: String = "module p\n\ntype R {\n  s: Int\n}\n\ntype D {\n  s: Int\n}\n\nfn mk<T>(n: fn(T) -> Int) -> R {\n  R { s: 1 }\n}\n\nfn takes(d: D) -> Int {\n  1\n}\n\nfn c() -> Int {\n  takes(d: mk(n: fn(q) { 1 }))\n}\n"
+
+data atd_undecided_call_as_argument_of_its_own_type: String = "module p\n\ntype R {\n  s: Int\n}\n\nfn takes(r: R) -> Int {\n  1\n}\n\nfn mk<T>(n: fn(T) -> Int) -> R {\n  R { s: 1 }\n}\n\nfn c() -> Int {\n  takes(r: mk(n: fn(q) { 1 }))\n}\n"
+
 fn atd_infer_reason(src: String) -> v2.std.node.Symbol {
   match v2.test.claim.type_param_binder_frame.tpb_assemble(src: src) {
     v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.diagnostics_fatal_reason(d: d)
@@ -146,4 +154,44 @@ fn atd_row_call_with_every_argument_decided_is_derived_held() -> Bool {
 
 test fn atd_call_with_every_argument_decided_types_as_its_declared_field_type() -> Bool {
   v2.test.claim.application_types_from_declared_return.atd_row_call_with_every_argument_decided_is_derived_held()
+}
+
+fn atd_row_returning_an_undecided_call_against_another_declared_type_refuses_held() -> Bool {
+  v2.test.claim.application_types_from_declared_return.atd_infer_reason(
+    src: v2.test.claim.application_types_from_declared_return.atd_undecided_call_returned_against_another_declared_type
+  ) == ^arrow_body_does_not_inhabit_declared_return
+}
+
+test fn atd_returning_an_undecided_call_against_another_declared_type_refuses() -> Bool {
+  v2.test.claim.application_types_from_declared_return.atd_row_returning_an_undecided_call_against_another_declared_type_refuses_held()
+}
+
+fn atd_row_returning_an_undecided_call_at_its_declared_type_is_accepted_held() -> Bool {
+  v2.test.claim.application_types_from_declared_return.atd_infer_reason(
+    src: v2.test.claim.application_types_from_declared_return.atd_undecided_call_returned_at_its_declared_type
+  ) == ^accepted
+}
+
+test fn atd_returning_an_undecided_call_at_its_declared_type_is_accepted() -> Bool {
+  v2.test.claim.application_types_from_declared_return.atd_row_returning_an_undecided_call_at_its_declared_type_is_accepted_held()
+}
+
+fn atd_row_undecided_call_as_argument_of_another_type_refuses_held() -> Bool {
+  v2.test.claim.application_types_from_declared_return.atd_infer_reason(
+    src: v2.test.claim.application_types_from_declared_return.atd_undecided_call_as_argument_of_another_type
+  ) == ^application_argument_does_not_inhabit
+}
+
+test fn atd_undecided_call_as_argument_of_another_type_refuses() -> Bool {
+  v2.test.claim.application_types_from_declared_return.atd_row_undecided_call_as_argument_of_another_type_refuses_held()
+}
+
+fn atd_row_undecided_call_as_argument_of_its_own_type_is_accepted_held() -> Bool {
+  v2.test.claim.application_types_from_declared_return.atd_infer_reason(
+    src: v2.test.claim.application_types_from_declared_return.atd_undecided_call_as_argument_of_its_own_type
+  ) == ^accepted
+}
+
+test fn atd_undecided_call_as_argument_of_its_own_type_is_accepted() -> Bool {
+  v2.test.claim.application_types_from_declared_return.atd_row_undecided_call_as_argument_of_its_own_type_is_accepted_held()
 }
