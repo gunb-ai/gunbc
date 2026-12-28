@@ -3,19 +3,17 @@ module v2.test.claim.application_types_from_declared_return
 
 data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-data atd_undecided_argument_call: String = "module p\n\ntype D {\n  reason: Int\n}\n\nfn mk(x: Int) -> D {\n  D { reason: x }\n}\n\nfn r(x: Int) -> Int {\n  mk(x: x).reason\n}\n"
+data atd_undecided_argument_call: String = "module p\n\ntype D {\n  seen: Int\n  reason: Bool\n}\n\nfn mk(x: Int) -> D {\n  D { seen: x, reason: true }\n}\n\nfn r(x: Int) -> Bool {\n  mk(x: x).reason\n}\n\"
 
-data atd_argument_without_the_projection: String = "module p\n\ntype D {\n  reason: Int\n}\n\nfn mk(x: Int) -> D {\n  D { reason: x }\n}\n\nfn r(x: Int) -> D {\n  mk(x: x)\n}\n"
+data atd_undeclared_field_call: String = "module p\n\ntype D {\n  seen: Int\n  reason: Bool\n}\n\nfn mk(x: Int) -> D {\n  D { seen: x, reason: true }\n}\n\nfn r(x: Int) -> Bool {\n  mk(x: x).nope\n}\n\"
 
-data atd_undeclared_field_call: String = "module p\n\ntype D {\n  reason: Int\n}\n\nfn mk(x: Int) -> D {\n  D { reason: x }\n}\n\nfn r(x: Int) -> Int {\n  mk(x: x).nope\n}\n"
+data atd_decided_argument_call: String = "module p\n\ntype D {\n  seen: Int\n  reason: Bool\n}\n\nfn mk(x: Int) -> D {\n  D { seen: x, reason: true }\n}\n\nfn r() -> Bool {\n  mk(x: 1).reason\n}\n\"
 
-data atd_decided_argument_call: String = "module p\n\ntype D {\n  reason: Int\n}\n\nfn mk(x: Int) -> D {\n  D { reason: x }\n}\n\nfn r() -> Int {\n  mk(x: 1).reason\n}\n"
-
-data atd_wrong_typed_argument_call: String = "module p\n\ntype D {\n  reason: Int\n}\n\nfn mk(x: Int) -> D {\n  D { reason: x }\n}\n\nfn r() -> Int {\n  mk(x: \"s\").reason\n}\n"
+data atd_wrong_typed_argument_call: String = "module p\n\ntype D {\n  seen: Int\n  reason: Bool\n}\n\nfn mk(x: Int) -> D {\n  D { seen: x, reason: true }\n}\n\nfn r() -> Bool {\n  mk(x: \"s\").reason\n}\n\"
 
 data atd_generic_call_on_a_written_parameter: String = "module p\n\ntype D {\n  reason: Int\n}\n\nfn pick<T>(x: T) -> T {\n  x\n}\n\nfn r(arg: Int) -> Int {\n  pick(x: arg)\n}\n"
 
-data atd_projection_off_a_call_result_as_an_argument: String = "module p\n\ntype D {\n  reason: Int\n}\n\nfn mk(x: Int) -> D {\n  D { reason: x }\n}\n\nfn take(n: Int) -> Bool {\n  n == 1\n}\n\nfn r() -> Bool {\n  take(n: mk(x: 1).reason)\n}\n"
+data atd_projection_off_a_call_result_as_an_argument: String = "module p\n\ntype D {\n  seen: Int\n  reason: Bool\n}\n\nfn mk(x: Int) -> D {\n  D { seen: x, reason: true }\n}\n\nfn take(n: Int) -> Bool {\n  n == 1\n}\n\nfn r() -> Bool {\n  take(n: mk(x: 1).seen)\n}\n\"
 
 data atd_roster_primitive_call: String = "module p\n\nimport std.types { List }\n\nfn r() -> List<Int> {\n  collection_concat_shape([], [])\n}\n"
 
@@ -100,66 +98,9 @@ fn atd_primitive_infer_reason(src: String) -> v2.std.node.Symbol {
   }
 }
 
-fn atd_diagnostic_reasons_are_carried(bare: v2.std.diagnostic.Diagnostics, full: v2.std.diagnostic.Diagnostics) -> Bool {
-  match bare {
-    v2.std.diagnostic.None => true
-    v2.std.diagnostic.Some { diagnostics: nds } =>
-      v2.std.diagnostic.diagnostics_has_reason(d: full, reason: nds.head.reason)
-        && fold(nds.tail, init: true, f: fn(acc, x) {
-          acc && v2.std.diagnostic.diagnostics_has_reason(d: full, reason: x.reason)
-        })
-  }
-}
 
-fn atd_argument_alone_diagnostic_answer(wanted: v2.std.node.Symbol) -> Bool {
-  match v2.test.claim.type_param_binder_frame.tpb_assemble(src: v2.test.claim.application_types_from_declared_return.atd_argument_without_the_projection) {
-    v2.std.diagnostic.Rejected { diagnostics: _ } => false
-    v2.std.diagnostic.Accepted { value: bare_tree, diagnostics: _ } =>
-      match v2.compiler.infer.infer(tree: bare_tree) {
-        v2.std.diagnostic.Rejected { diagnostics: _ } => false
-        v2.std.diagnostic.Accepted { value: _, diagnostics: bare_d } =>
-          v2.std.diagnostic.diagnostics_has_reason(d: bare_d, reason: wanted)
-      }
-  }
-}
 
-fn atd_argument_alone_carries_no_diagnostic() -> Bool {
-  match v2.test.claim.type_param_binder_frame.tpb_assemble(src: v2.test.claim.application_types_from_declared_return.atd_argument_without_the_projection) {
-    v2.std.diagnostic.Rejected { diagnostics: _ } => false
-    v2.std.diagnostic.Accepted { value: bare_tree, diagnostics: _ } =>
-      match v2.compiler.infer.infer(tree: bare_tree) {
-        v2.std.diagnostic.Rejected { diagnostics: _ } => false
-        v2.std.diagnostic.Accepted { value: _, diagnostics: bare_d } =>
-          match bare_d {
-            v2.std.diagnostic.None => true
-            v2.std.diagnostic.Some { diagnostics: _ } => false
-          }
-      }
-  }
-}
 
-fn atd_argument_diagnostics_are_carried_beside_the_result(bare_src: String, full_src: String) -> Bool {
-  match v2.test.claim.type_param_binder_frame.tpb_assemble(src: bare_src) {
-    v2.std.diagnostic.Rejected { diagnostics: _ } => false
-    v2.std.diagnostic.Accepted { value: bare_tree, diagnostics: _ } =>
-      match v2.compiler.infer.infer(tree: bare_tree) {
-        v2.std.diagnostic.Rejected { diagnostics: _ } => false
-        v2.std.diagnostic.Accepted { value: _, diagnostics: bare_d } =>
-          match v2.test.claim.type_param_binder_frame.tpb_assemble(src: full_src) {
-            v2.std.diagnostic.Rejected { diagnostics: _ } => false
-            v2.std.diagnostic.Accepted { value: full_tree, diagnostics: _ } =>
-              match v2.compiler.infer.infer(tree: full_tree) {
-                v2.std.diagnostic.Rejected { diagnostics: _ } => false
-                v2.std.diagnostic.Accepted { value: _, diagnostics: full_d } =>
-                  v2.test.claim.application_types_from_declared_return.atd_diagnostic_reasons_are_carried(
-                    bare: bare_d,
-                    full: full_d
-                  )
-              }
-          }
-      }
-  }
-}
 
 fn atd_declared_field_type_node_count(src: String, field: v2.std.node.Symbol) -> Int {
   match v2.test.claim.type_param_binder_frame.tpb_assemble(src: src) {
@@ -305,6 +246,83 @@ fn atd_call_grounds_as_the_argument_declares(src: String, callee_dotted: String,
   }
 }
 
+fn atd_call_of_a_formal_nobody_declares() -> v2.std.node.Node {
+  let param = v2.std.node_query.binder_edge(
+    name: ^atd_undecidable_param_x,
+    type_node: v2.extdeps.languages.dag.dag_type_atom_node(identity: ^atd_type_nobody_declares)
+  )
+  let source = v2.std.node.node_synthetic(
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
+    children: [ param ]
+  )
+  let signature = v2.std.arrow_signature.declared_signature(params: [ param ], source: source)
+  let arrow = v2.std.node.node_synthetic(
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Arrow },
+    children: [
+      signature.domain,
+      v2.std.node.Edge {
+        label: v2.std.node.Positional,
+        target: v2.extdeps.languages.dag.dag_type_atom_node(identity: ^dag_binding_type_int),
+        declaration: v2.std.node.NotADeclaration
+      },
+      signature.order
+    ]
+  )
+  v2.std.node.node_synthetic(
+    kind: v2.std.node.ComputationNode { behavior: v2.std.node.Transform },
+    children: [
+      v2.std.node.Edge {
+        label: v2.std.node.Positional,
+        target: arrow,
+        declaration: v2.std.node.NotADeclaration
+      },
+      v2.std.node.Edge {
+        label: v2.std.node.Positional,
+        target: v2.extdeps.languages.dag.dag_int_literal_fixture_one(),
+        declaration: v2.std.node.NotADeclaration
+      }
+    ]
+  )
+}
+
+fn atd_supplied_infer_is_refused(node: v2.std.node.Node) -> Bool {
+  match v2.compiler.infer.infer(
+    tree: v2.test.lens_common.infer_fixture.claim_resolved_tree_without_declarations(root: node)
+  ) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => true
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+  }
+}
+
+fn atd_supplied_outcome_carries(node: v2.std.node.Node, wanted: v2.std.node.Symbol) -> Bool {
+  match v2.compiler.infer.infer(
+    tree: v2.test.lens_common.infer_fixture.claim_resolved_tree_without_declarations(root: node)
+  ) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: _, diagnostics: d } =>
+      v2.std.diagnostic.diagnostics_has_reason(d: d, reason: wanted)
+  }
+}
+
+fn atd_supplied_call_grounds_as(node: v2.std.node.Node, wanted: v2.std.node.Node) -> Bool {
+  match v2.compiler.infer.infer(
+    tree: v2.test.lens_common.infer_fixture.claim_resolved_tree_without_declarations(root: node)
+  ) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: inferred, diagnostics: _ } =>
+      match inferred.facts.lookup(node) {
+        std.optional.Absent => false
+        std.optional.Present { value: facts } =>
+          match facts.grounding {
+            v2.compiler.inferred_tree.DerivedGrounding { grounding: g } =>
+              v2.std.node.node_equal_ignoring_provenance(a: g.witness.structural.evidence, b: wanted)
+            v2.compiler.inferred_tree.GroundingNotDerived { node: _, site: _, cause: _ } => false
+            v2.compiler.inferred_tree.GroundingNoValue { node: _ } => false
+          }
+      }
+  }
+}
+
 fn atd_callee_domain() -> v2.std.node.Node {
   v2.std.node.node_synthetic(
     kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
@@ -385,19 +403,20 @@ test fn atd_undeclared_field_off_a_typed_call_result_refuses_at_the_field() -> B
   v2.test.claim.application_types_from_declared_return.atd_row_b_undeclared_field_off_a_typed_call_result_is_refused_at_the_field_held()
 }
 
-fn atd_row_c_the_argument_alone_keeps_every_diagnostic_it_gets_held() -> Bool {
-  v2.test.claim.application_types_from_declared_return.atd_argument_diagnostics_are_carried_beside_the_result(
-    bare_src: v2.test.claim.application_types_from_declared_return.atd_argument_without_the_projection,
-    full_src: v2.test.claim.application_types_from_declared_return.atd_undecided_argument_call
+fn atd_row_c_an_undecidable_formal_keeps_its_reason_and_the_call_is_typed_held() -> Bool {
+  let application = v2.test.claim.application_types_from_declared_return.atd_call_of_a_formal_nobody_declares()
+  v2.test.claim.application_types_from_declared_return.atd_supplied_outcome_carries(
+    node: application,
+    wanted: ^inhabitance_undecidable_formal_unresolved
   )
-    && v2.test.claim.application_types_from_declared_return.atd_field_type_is_the_declared_one(
-      src: v2.test.claim.application_types_from_declared_return.atd_undecided_argument_call,
-      field: ^reason
+    && v2.test.claim.application_types_from_declared_return.atd_supplied_call_grounds_as(
+      node: application,
+      wanted: v2.extdeps.languages.dag.dag_type_atom_node(identity: ^dag_binding_type_int)
     )
 }
 
-test fn atd_the_argument_alone_keeps_every_diagnostic_it_gets_beside_the_typed_result() -> Bool {
-  v2.test.claim.application_types_from_declared_return.atd_row_c_the_argument_alone_keeps_every_diagnostic_it_gets_held()
+test fn atd_an_undecidable_formal_keeps_its_reason_and_the_call_types_as_its_declared_result() -> Bool {
+  v2.test.claim.application_types_from_declared_return.atd_row_c_an_undecidable_formal_keeps_its_reason_and_the_call_is_typed_held()
 }
 
 fn atd_row_d_wrong_typed_argument_is_refused_with_the_inhabitance_reason_held() -> Bool {
