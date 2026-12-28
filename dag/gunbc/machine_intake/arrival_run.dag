@@ -560,6 +560,18 @@ fn arrival_epoch_from_version(version: std.types.NonEmptyStr) -> ArrivalEpochRea
   }
 }
 
+fn arrival_run_credential_residue(outcome: std.process.ProcessExit, cause: std.types.NonEmptyStr) -> std.process.ProcessExit {
+  match outcome {
+    std.process.ExitSuccess =>
+      std.process.exit_failure(reason: concat("ARRIVAL WET COMPLETED WITH CREDENTIAL RESIDUE: the arrival reached its own verdict; ", (cause as String)))
+    std.process.ExitFailure { code: code, reason: reason } =>
+      std.process.ExitFailure {
+        code: code,
+        reason: concat(reason, concat("; the credential bracket left residue: ", (cause as String))),
+      }
+  }
+}
+
 fn arrival_run_wet_after_hold(subject: gunbc.machine_intake.arrival_subject.ArrivalSubjectAdmitted, run_wire: std.types.NonEmptyStr) -> std.process.ProcessExit
   uses fs: std.resources.Filesystem
 {
@@ -587,12 +599,24 @@ fn arrival_run_wet_after_hold(subject: gunbc.machine_intake.arrival_subject.Arri
             },
           ) {
             gunbc.auth.managed_accessor_credential.ManagedAccessorCredentialCompleted { value: outcome } => outcome
+            gunbc.auth.managed_accessor_credential.ManagedAccessorCredentialCompletedResidue { value: outcome, cause: cause } =>
+              arrival_run_credential_residue(outcome: outcome, cause: cause)
             gunbc.auth.managed_accessor_credential.ManagedAccessorCredentialRefused { stage: stage } =>
               std.process.exit_failure(reason: gunbc.auth.managed_accessor_credential.managed_accessor_credential_refusal(
                 lane: "ARRIVAL WET" as std.types.NonEmptyStr,
                 host: subject.host,
                 stage: stage,
                 consequence: "the arrival performs no controller traffic and writes nothing" as std.types.NonEmptyStr,
+              ))
+            gunbc.auth.managed_accessor_credential.ManagedAccessorCredentialRefusedResidue { stage: stage, cause: cause } =>
+              std.process.exit_failure(reason: concat(
+                gunbc.auth.managed_accessor_credential.managed_accessor_credential_refusal(
+                  lane: "ARRIVAL WET" as std.types.NonEmptyStr,
+                  host: subject.host,
+                  stage: stage,
+                  consequence: "the arrival performs no controller traffic and writes nothing" as std.types.NonEmptyStr,
+                ),
+                concat("; the credential bracket left residue: ", (cause as String)),
               ))
           }
         }

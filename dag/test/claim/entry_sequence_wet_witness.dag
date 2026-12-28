@@ -1,0 +1,103 @@
+module test.claim.entry_sequence_wet_witness
+
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+data fixture: String = "dag/test/claim/entry_sequence_fixture.dag"
+data owner: String = "test.claim.entry_sequence_fixture."
+data marker: String = "[eval-sequence] "
+
+fn declaration(action: String, name: String) -> String {
+  join([marker, action, " ", owner, name], "")
+}
+
+fn visit(site: String) -> String {
+  join([marker, "visit ", fixture, "@", site], "")
+}
+
+fn entry_name(left: Bool) -> String {
+  if left { "probe_entry_sequence_left" } else { "probe_entry_sequence_right" }
+}
+
+fn expected_visits(left: Bool) -> std.types.List<String> {
+  let entry = entry_name(left: left)
+  let arm = if left { "left" } else { "right" }
+  [
+    declaration(action: "call", name: entry),
+    declaration(action: "enter", name: entry),
+    visit(site: if left { "202..208" } else { "292..298" }),
+    visit(site: if left { "215..219" } else { "305..310" }),
+    declaration(action: "call", name: "choose"),
+    declaration(action: "enter", name: "choose"),
+    visit(site: "96..98"),
+    visit(site: "99..103"),
+    visit(site: if left { "106..110" } else { "122..127" }),
+    declaration(action: "call", name: arm),
+    declaration(action: "enter", name: arm),
+    visit(site: if left { "365..366" } else { "431..432" }),
+    declaration(action: "leave", name: arm),
+    declaration(action: "leave", name: "choose"),
+    declaration(action: "leave", name: entry),
+  ]
+}
+
+fn compare_visits(expected: std.types.List<String>, observed: std.types.List<String>, step: Int) -> std.process.ProcessExit {
+  match expected {
+    std.algebra.Empty => match observed {
+      std.algebra.Empty => std.process.ExitSuccess
+      std.algebra.Cons { head: extra, tail: _ } =>
+        std.process.exit_failure(reason: join(["Unexpected evaluation step ", to_string(step), " observed ", extra], ""))
+    }
+    std.algebra.Cons { head: want, tail: remaining } => match observed {
+      std.algebra.Empty =>
+        std.process.exit_failure(reason: join(["Missing evaluation step ", to_string(step), " expected ", want], ""))
+      std.algebra.Cons { head: got, tail: rest } =>
+        if got == want { compare_visits(expected: remaining, observed: rest, step: step + 1) }
+        else { std.process.exit_failure(reason: join(["Evaluation step ", to_string(step), " expected ", want, " observed ", got], "")) }
+    }
+  }
+}
+
+fn check_entry(left: Bool, claim: Bool, target_verb: String = "test") -> std.process.ProcessExit {
+  let root = extdeps.git.inspect.git.Inspect.Toplevel().path
+  let bin = concat(extdeps.rust.cargo.cargo_default_release_dir(build_root: root as String), "/gunbc")
+  let entry = entry_name(left: left)
+  let label = concat("//test/claim/entry_sequence_fixture:", entry)
+  let command = if claim {
+    [target_verb, "--local", "--wet", "--source-root", "dag", "--source-root", "src/v2", label]
+  } else {
+    ["run", "--dry-run", "--entry", fixture, "--function", entry, "--source-root", "dag", "--source-root", "src/v2"]
+  }
+  let result = extdeps.gunbc.gunbc.WitnessBin.Run(
+    workdir: root,
+    bin_path: "env" as std.types.FilePath,
+    args: std.algebra.list_append(left: ["GUNBC_EVAL_SEQUENCE=1", bin], right: command),
+    stderr_capture: std.shell_stream_capture.Complete
+  )
+  let rows = filter(xs: std.host_text.string_split_on(s: result.stderr, delimiter: "\n"), predicate: fn(line) {
+    starts_with(s: line, prefix: marker)
+  })
+  if result.exit_code != 0 || result.stderr_truncated {
+    std.process.exit_failure(reason: result.stderr)
+  } else if claim && !std.algebra.string_contains(s: result.stdout, pattern: concat(label, " HELD outcome=Pass")) {
+    std.process.exit_failure(reason: concat("Missing held claim ", label))
+  } else {
+    compare_visits(expected: expected_visits(left: left), observed: rows, step: 1)
+  }
+}
+
+test fn run_visits_the_left_arm_only() -> std.process.ProcessExit {
+  check_entry(left: true, claim: false)
+}
+
+test fn test_visits_the_left_arm_only() -> std.process.ProcessExit {
+  check_entry(left: true, claim: true)
+}
+
+test fn run_visits_the_right_arm_only() -> std.process.ProcessExit {
+  check_entry(left: false, claim: false)
+}
+
+test fn test_visits_the_right_arm_only() -> std.process.ProcessExit {
+  check_entry(left: false, claim: true)
+}

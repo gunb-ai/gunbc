@@ -22,12 +22,12 @@ fn sealed_write(dest: String, root: String, body: String) -> gunbc.typed_remote_
 }
 
 fn is_regular_file(path: String) -> Bool {
-  let ran = shell.Exec.RunArgv(program: "find", arguments: [path, "-maxdepth", "0", "-type", "f"])
+  let ran = extdeps.shell.exec.shell.Exec.RunArgv(program: "find", arguments: [path, "-maxdepth", "0", "-type", "f"])
   ran.exit_code == 0 && any(split(s: ran.stdout, delimiter: "\n"), l => std.algebra.trim(s: l) == path)
 }
 
 fn is_symlink(path: String) -> Bool {
-  shell.Exec.RunArgv(program: "test", arguments: ["-L", path]).exit_code == 0
+  extdeps.shell.exec.shell.Exec.RunArgv(program: "test", arguments: ["-L", path]).exit_code == 0
 }
 
 fn run_production_argv(argv: std.types.List<String>, stdin_payload: String) -> Bool {
@@ -35,9 +35,9 @@ fn run_production_argv(argv: std.types.List<String>, stdin_payload: String) -> B
     Absent => false
     Present { value: prog } =>
       if stdin_payload == "" {
-        shell.Exec.RunArgv(program: prog as std.types.NonEmptyStr, arguments: argv |> skip(n: 1)).exit_code == 0
+        extdeps.shell.exec.shell.Exec.RunArgv(program: prog as std.types.NonEmptyStr, arguments: argv |> skip(n: 1)).exit_code == 0
       } else {
-        shell.Exec.RunArgvStdin(
+        extdeps.shell.exec.shell.Exec.RunArgvStdin(
           program: prog as std.types.NonEmptyStr,
           arguments: argv |> skip(n: 1),
           stdin_payload: stdin_payload,
@@ -63,9 +63,9 @@ test fn a_planted_staging_symlink_does_not_publish_or_touch_its_referent_by_real
   let dest = concat(custody, "/receipt")
   let staging = concat(dest, ".gunbc-staging")
   let referent = concat(reader, "/pwned")
-  let mk = shell.Exec.RunArgv(program: "mkdir", arguments: ["-p", custody, reader]).exit_code == 0
+  let mk = extdeps.shell.exec.shell.Exec.RunArgv(program: "mkdir", arguments: ["-p", custody, reader]).exit_code == 0
   let planted_ref = extdeps.filesystem.filesystem_io.Filesystem.Write(path: referent, content: planted_referent_body)
-  let planted_link = shell.Exec.RunArgv(program: "ln", arguments: ["-s", referent, staging]).exit_code == 0
+  let planted_link = extdeps.shell.exec.shell.Exec.RunArgv(program: "ln", arguments: ["-s", referent, staging]).exit_code == 0
   let published = match sealed_write(dest: dest, root: root, body: published_body) {
     Absent => false
     Present { value: w } =>
@@ -86,7 +86,7 @@ test fn an_ordinary_publication_lands_a_regular_file_by_real_execution() -> Bool
   let root = fx_root()
   let custody = concat(root, "/custody")
   let dest = concat(custody, "/receipt")
-  let mk = shell.Exec.RunArgv(program: "mkdir", arguments: ["-p", custody]).exit_code == 0
+  let mk = extdeps.shell.exec.shell.Exec.RunArgv(program: "mkdir", arguments: ["-p", custody]).exit_code == 0
   let published = match sealed_write(dest: dest, root: root, body: published_body) {
     Absent => false
     Present { value: w } => run_pre_compare(write: w)
@@ -101,7 +101,7 @@ test fn a_second_publication_over_an_existing_regular_receipt_stays_a_regular_fi
   let root = fx_root()
   let custody = concat(root, "/custody")
   let dest = concat(custody, "/receipt")
-  let mk = shell.Exec.RunArgv(program: "mkdir", arguments: ["-p", custody]).exit_code == 0
+  let mk = extdeps.shell.exec.shell.Exec.RunArgv(program: "mkdir", arguments: ["-p", custody]).exit_code == 0
   let prior = extdeps.filesystem.filesystem_io.Filesystem.Write(path: dest, content: "prior-regular\n")
   let published = match sealed_write(dest: dest, root: root, body: published_body) {
     Absent => false
@@ -114,7 +114,7 @@ test fn a_second_publication_over_an_existing_regular_receipt_stays_a_regular_fi
 }
 
 fn fx_principal(flag: String) -> String {
-  std.algebra.trim(s: shell.Exec.RunArgv(program: "id", arguments: [flag]).stdout)
+  std.algebra.trim(s: extdeps.shell.exec.shell.Exec.RunArgv(program: "id", arguments: [flag]).stdout)
 }
 
 fn fx_pairing_row(path: std.types.NonEmptyStr, reader: std.types.NonEmptyStr, publisher: std.types.NonEmptyStr) -> gunbc.fleet.host_credential_custody_roster.HostCredentialCustodyRow {
@@ -153,7 +153,7 @@ test fn the_real_take_accepts_the_production_export_publication() -> Bool {
   }
   let material = "paired-custody-material\n"
   let version = "projects/gunbai-secrets/secrets/cursor-api-key-harness/versions/1" as extdeps.cloud.gcp.secret_manager.SmResolvedVersionIdentity
-  let mk = shell.Exec.RunArgv(program: "mkdir", arguments: ["-p", root]).exit_code == 0
+  let mk = extdeps.shell.exec.shell.Exec.RunArgv(program: "mkdir", arguments: ["-p", root]).exit_code == 0
   let placed = extdeps.filesystem.filesystem_io.Filesystem.Write(path: path as String, content: material)
   let planned = gunbc.fleet.host_credential_custody_converge.plan_host_custody_export(
     placement_settled: true,
