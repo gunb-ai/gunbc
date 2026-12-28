@@ -454,3 +454,23 @@ test fn a_module_that_made_no_observation_alone_reads_as_exit_2() -> Bool {
   let alone = w_terminations_run(selections: [w_selected(path: "dag/test/claim/c_witness.dag", stem: "c_witness", planned: ["k"])])
   w_modules_words(run: alone) == ["dag/test/claim/c_witness.dag refused:claim-module-made-no-observation"] && gunbc.compute.remote_build_client.remote_test_exit_status(run: alone) == 2
 }
+
+fn w_independent_rounds(failed: std.types.List<String>, unobserved: std.types.List<String>) -> gunbc.compute.remote_build_client.RemoteTestRounds {
+  gunbc.compute.remote_build_client.remote_test_rounds(
+    modules: gunbc.compute.remote_build_client.remote_test_claim_modules(selections: w_two_modules()),
+    separate: true,
+    send: ops => w_ran(results: flat_map(ops, op => w_result_of(op: op, answer: w_serve(asked: w_op_modules(op: op), kill: none, failed: failed, unobserved: unobserved)))),
+  )
+}
+
+test fn independent_deliveries_preserve_labelled_answers_and_exit_policy() -> Bool {
+  let held = w_independent_rounds(failed: [], unobserved: [])
+  let false_label = ["//test/claim/a_witness:g"]
+  let missing = ["//test/claim/b_witness:h"]
+  let mixed = w_independent_rounds(failed: false_label, unobserved: missing)
+  let together = w_rounds(selections: w_two_modules(), kill: none, failed: false_label, unobserved: missing)
+  w_round_entries(run: held) == [[["dag/test/claim/a_witness.dag"], ["dag/test/claim/b_witness.dag"]]]
+    && gunbc.compute.remote_build_client.remote_test_exit_status(run: held) == 0
+    && mixed.modules == together.modules
+    && gunbc.compute.remote_build_client.remote_test_exit_status(run: mixed) == gunbc.compute.remote_build_client.remote_test_exit_status(run: together)
+}
