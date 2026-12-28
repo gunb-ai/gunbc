@@ -5,19 +5,35 @@ data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.Su
 
 data fx_digest: std.content_hash.Sha256Digest = std.content_hash.Sha256Digest { hex: "1111111111111111111111111111111111111111111111111111111111111111" }
 
-data fx_cell: gunbc.serving.serving_benchmark_run_receipt.ServingCellIdentity = gunbc.serving.serving_benchmark_run_receipt.ServingCellIdentity {
+data fx_launch: extdeps.strata.q4_lite.StrataQ4LiteLaunch = extdeps.strata.q4_lite.StrataQ4LiteLaunch {
+  build: extdeps.strata.q4_lite.StrataQ4LiteBuild {
+    upstream_commit: gunbc.serving.serving_layout.qwen4_compact_q4_lite_upstream_commit,
+    cuda_arch: "70" as std.types.NonEmptyStr,
+    deploy_patch_sha256: gunbc.serving.serving_layout.qwen4_compact_q4_lite_deploy_patch_sha256,
+  },
+  served_model_name: "qwen4-35b-a3b-compact" as std.types.NonEmptyStr,
+  kv_format: extdeps.strata.serve_flags.StrataKvInt8,
+  max_context: std.measure.token_count(count: 229376),
+  parallel: std.measure.positive_slot_count(count: std.measure.positive_measure_count(predecessor: 1)),
+  packing: extdeps.strata.q4_lite.StrataQ4LitePackedS8Copies,
+  drafter: extdeps.strata.q4_lite.StrataQ4LiteMtpDrafter { speculative_tokens: 2 },
+}
+
+data fx_gpu: gunbc.serving.serving_benchmark_run_receipt.ObservedGpu = gunbc.serving.serving_benchmark_run_receipt.ObservedGpu {
+  name: "Tesla V100-SXM2-16GB" as std.types.NonEmptyStr,
+  uuid: "GPU-fixture" as std.types.NonEmptyStr,
+  vbios: "88.00.4F.00.09" as std.types.NonEmptyStr,
+  driver: "580.178.04" as std.types.NonEmptyStr,
+  memory: std.measure.mebibyte(count: 16384),
+  power_limit: std.measure.milliwatt(count: 150000),
+  link_max: extdeps.storage.types.PcieLink { generation: extdeps.storage.types.Gen3, lane_count: 16 },
+}
+
+fn fx_cell(gpus: std.types.List<gunbc.serving.serving_benchmark_run_receipt.ObservedGpu>, engines: std.nat.Nat) -> gunbc.serving.serving_benchmark_run_receipt.ServingCellIdentity { gunbc.serving.serving_benchmark_run_receipt.ServingCellIdentity {
   host: gunbc.fleet.fleet_host_identity.operator_host_ba61f9,
   cpu: gunbc.serving.serving_benchmark_run_receipt.ObservedCpu { model: extdeps.linux.proc_cpuinfo.CpuArmMidr { implementer: 65, variant: 3, part: 3340, revision: 1 }, logical_cpus: std.measure.hardware_thread_count(count: 128) },
   memory: std.measure.byte_size(count: 137438953472),
-  gpus: [gunbc.serving.serving_benchmark_run_receipt.ObservedGpu {
-    name: "Tesla V100-SXM2-16GB" as std.types.NonEmptyStr,
-    uuid: "GPU-fixture" as std.types.NonEmptyStr,
-    vbios: "88.00.4F.00.09" as std.types.NonEmptyStr,
-    driver: "580.178.04" as std.types.NonEmptyStr,
-    memory: std.measure.mebibyte(count: 16384),
-    power_limit: std.measure.milliwatt(count: 150000),
-    link_max: extdeps.storage.types.PcieLink { generation: extdeps.storage.types.Gen3, lane_count: 16 },
-  }],
+  gpus: gpus,
   engine: gunbc.serving.serving_benchmark_run_receipt.StrataQ4LiteEngineCell {
     build: gunbc.serving.serving_benchmark_run_receipt.ServingEngineBuild {
       upstream: extdeps.uri.Uri { scheme: extdeps.uri.Https, locator: "github.com/Niko1221/Strata" as std.types.NonEmptyStr },
@@ -25,11 +41,11 @@ data fx_cell: gunbc.serving.serving_benchmark_run_receipt.ServingCellIdentity = 
       patches: [],
       binary: fx_digest,
     },
-    launch: gunbc.serving.serving_layout.tesla_t10_sm75_card_class.launch,
+    launch: fx_launch,
   },
   artifact: gunbc.serving.serving_benchmark_run_receipt.ServingArtifact { name: "fixture-weights" as std.types.NonEmptyStr, quantization: "q4_lite" as std.types.NonEmptyStr, files: [gunbc.serving.serving_benchmark_run_receipt.ServingArtifactFile { name: "fixture" as std.types.NonEmptyStr, digest: fx_digest }] },
-  topology: gunbc.serving.serving_benchmark_run_receipt.ServingTopology { engines: 1, gpus_per_engine: 1 },
-}
+  topology: gunbc.serving.serving_benchmark_run_receipt.ServingTopology { engines: engines, gpus_per_engine: 1 },
+} }
 
 fn seconds(n: std.nat.Nat) -> std.measure.Microsecond { std.measure.microsecond(count: n * 1000000) }
 
@@ -53,13 +69,17 @@ fn failed(task: String, from: std.nat.Nat, to: std.nat.Nat) -> gunbc.serving.set
 }
 
 fn run_of(attempts: std.types.List<gunbc.serving.setup_benchmark.TaskAttempt>, budget_seconds: std.nat.Nat) -> gunbc.serving.setup_benchmark.SetupRun {
+  run_on(cell: fx_cell(gpus: [fx_gpu], engines: 1), attempts: attempts, budget_seconds: budget_seconds, budget_output: 32768, in_flight: 2)
+}
+
+fn run_on(cell: gunbc.serving.serving_benchmark_run_receipt.ServingCellIdentity, attempts: std.types.List<gunbc.serving.setup_benchmark.TaskAttempt>, budget_seconds: std.nat.Nat, budget_output: std.nat.Nat, in_flight: std.nat.Nat) -> gunbc.serving.setup_benchmark.SetupRun {
   gunbc.serving.setup_benchmark.SetupRun {
-    cell: fx_cell,
+    cell: cell,
     load: gunbc.serving.setup_benchmark.LoadedAlone,
     cache: gunbc.serving.setup_benchmark.StartsCold,
     task_set: gunbc.serving.setup_benchmark.BenchmarkTaskSet { name: "fixture/1" as std.types.NonEmptyStr, prompts: fx_digest, grader: fx_digest, tasks: ["a" as std.types.NonEmptyStr, "b" as std.types.NonEmptyStr, "c" as std.types.NonEmptyStr, "d" as std.types.NonEmptyStr] },
-    budget: gunbc.serving.setup_benchmark.TaskBudget { elapsed: seconds(n: budget_seconds), output: std.measure.token_count(count: 32768) },
-    in_flight: 2,
+    budget: gunbc.serving.setup_benchmark.TaskBudget { elapsed: seconds(n: budget_seconds), output: std.measure.token_count(count: budget_output) },
+    in_flight: in_flight,
     refill_bound: seconds(n: 1),
     attempts: attempts,
     readings: gunbc.serving.setup_benchmark.SetupReadings {
@@ -145,4 +165,42 @@ test fn an_unread_energy_stays_unread_and_memory_time_keeps_both_factors() -> Bo
         && std.measure.microsecond_count(m: r.latency_median) == 20000000 && std.measure.microsecond_count(m: r.latency_p95) == 20000000
     std.optional.Absent => false
   }
+}
+
+data fx_retried: std.types.List<gunbc.serving.setup_benchmark.TaskAttempt> = concat(fx_full, [passed(task: "c", from: 30, to: 40)])
+
+fn succeeded_on(attempts: std.types.List<gunbc.serving.setup_benchmark.TaskAttempt>, budget_seconds: std.nat.Nat, budget_output: std.nat.Nat) -> std.nat.Nat? {
+  match result_of(run: run_on(cell: fx_cell(gpus: [fx_gpu], engines: 1), attempts: attempts, budget_seconds: budget_seconds, budget_output: budget_output, in_flight: 2)) {
+    std.optional.Present { value: r } => std.optional.Present { value: r.succeeded }
+    std.optional.Absent => std.optional.Absent
+  }
+}
+
+test fn a_retry_spends_the_same_budget_as_the_attempt_before_it() -> Bool {
+  succeeded_on(attempts: fx_retried, budget_seconds: 15, budget_output: 32768) == std.optional.Present { value: 1 }
+    && succeeded_on(attempts: fx_retried, budget_seconds: 60, budget_output: 75) == std.optional.Present { value: 3 }
+    && succeeded_on(attempts: fx_retried, budget_seconds: 60, budget_output: 100) == std.optional.Present { value: 4 }
+}
+
+test fn a_run_that_never_fills_its_declared_seats_is_refused() -> Bool {
+  let four = [passed(task: "a", from: 0, to: 10), passed(task: "b", from: 0, to: 10), passed(task: "c", from: 0, to: 10), passed(task: "d", from: 0, to: 10)]
+  let cell = fx_cell(gpus: [fx_gpu], engines: 1)
+  refused_with(run: run_on(cell: cell, attempts: four, budget_seconds: 60, budget_output: 32768, in_flight: 8), wanted: g => match g {
+    gunbc.serving.setup_benchmark.PeakBelowDeclared { observed: o, declared: d } => o == 4 && d == 8
+    _ => false
+  }) && (match result_of(run: run_on(cell: cell, attempts: four, budget_seconds: 60, budget_output: 32768, in_flight: 4)) {
+    std.optional.Present { value: r } => r.in_flight == 4 && r.engine_slots == 2
+    std.optional.Absent => false
+  })
+}
+
+test fn a_setup_without_cards_or_with_too_few_for_its_engines_is_refused() -> Bool {
+  let two = run_on(cell: fx_cell(gpus: [fx_gpu, fx_gpu], engines: 2), attempts: fx_full, budget_seconds: 60, budget_output: 32768, in_flight: 2)
+  refused_with(run: run_on(cell: fx_cell(gpus: [], engines: 1), attempts: fx_full, budget_seconds: 60, budget_output: 32768, in_flight: 2), wanted: g => match g {
+    gunbc.serving.setup_benchmark.SetupNotIdentified { gap: gunbc.serving.serving_benchmark_run_receipt.GapNoGpu } => true
+    _ => false
+  }) && refused_with(run: run_on(cell: fx_cell(gpus: [fx_gpu], engines: 2), attempts: fx_full, budget_seconds: 60, budget_output: 32768, in_flight: 2), wanted: g => match g {
+    gunbc.serving.setup_benchmark.SetupNotIdentified { gap: gunbc.serving.serving_benchmark_run_receipt.GapTopologyDoesNotCoverGpus { engines: e, gpus_per_engine: _, gpus: n } } => e == 2 && n == 1
+    _ => false
+  }) && (match result_of(run: two) { std.optional.Present { value: r } => r.engine_slots == 4  std.optional.Absent => false })
 }

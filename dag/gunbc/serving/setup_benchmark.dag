@@ -64,6 +64,8 @@ type SetupRunResult {
   success: std.measure.Permille
   elapsed: std.measure.Microsecond
   succeeded_per_hour: std.algebra.FieldOfFractions<std.nat.Nat>
+  in_flight: std.nat.Nat
+  engine_slots: std.nat.Nat
   seats_busy: std.measure.Permille
   latency_median: std.measure.Microsecond
   latency_p95: std.measure.Microsecond
@@ -84,6 +86,8 @@ type SetupRunGap
   | AttemptEndsBeforeItStarts { task: std.types.NonEmptyStr }
   | AttemptNotGraded { task: std.types.NonEmptyStr }
   | MoreInFlightThanSeats { position: std.nat.Nat }
+  | PeakBelowDeclared { observed: std.nat.Nat, declared: std.nat.Nat }
+  | SetupNotIdentified { gap: gunbc.serving.serving_benchmark_run_receipt.ServingBenchmarkGap }
   | SeatLeftIdle { position: std.nat.Nat, idle: std.measure.Microsecond }
 
 type SetupRunAdmission
@@ -102,23 +106,50 @@ fn last_end(attempts: std.types.List<TaskAttempt>) -> std.nat.Nat {
   fold(attempts, init: 0, f: (acc, a) => std.nat.nat_max(a: acc, b: us(t: a.ended)))
 }
 
-fn within_budget(a: TaskAttempt, budget: TaskBudget) -> Bool {
-  attempt_duration(a: a) <= us(t: budget.elapsed) && (match a.output {
-    std.observation.MeasuredValue { value: n } => std.measure.token_count_value(t: n) <= std.measure.token_count_value(t: budget.output)
-    std.observation.MeasuredUnavailable { cause: _ } => false
-  })
+type TaskWalk {
+  spent: std.nat.Nat
+  read: Bool
+  credited: Bool
 }
 
-fn attempt_earns_credit(a: TaskAttempt, budget: TaskBudget) -> Bool {
-  match a.grade {
-    GradeSucceeded => within_budget(a: a, budget: budget)
-    GradeFailed { reason: _ } => false
-    GradeAbsent => false
-  }
+fn task_attempts(attempts: std.types.List<TaskAttempt>, task: std.types.NonEmptyStr) -> std.types.List<TaskAttempt> {
+  sort_by(filter(attempts, a => a.task == task), a => us(t: a.started))
+}
+
+fn task_earns_credit(attempts: std.types.List<TaskAttempt>, budget: TaskBudget) -> Bool {
+  let begin = first_start(attempts: attempts)
+  fold(attempts, init: TaskWalk { spent: 0, read: true, credited: false }, f: (acc, a) => {
+    let walk = match a.output {
+      std.observation.MeasuredValue { value: n } => TaskWalk { spent: acc.spent + std.measure.token_count_value(t: n), read: acc.read, credited: acc.credited }
+      std.observation.MeasuredUnavailable { cause: _ } => TaskWalk { spent: acc.spent, read: false, credited: acc.credited }
+    }
+    let within = walk.read && walk.spent <= std.measure.token_count_value(t: budget.output) && us(t: a.ended) <= begin + us(t: budget.elapsed)
+    match a.grade {
+      GradeSucceeded => TaskWalk { spent: walk.spent, read: walk.read, credited: walk.credited || within }
+      GradeFailed { reason: _ } => walk
+      GradeAbsent => walk
+    }
+  }).credited
 }
 
 fn tasks_succeeded(run: SetupRun) -> std.nat.Nat {
-  count(filter(run.task_set.tasks, t => any(run.attempts, a => a.task == t && attempt_earns_credit(a: a, budget: run.budget))))
+  count(filter(run.task_set.tasks, t => task_earns_credit(attempts: task_attempts(attempts: run.attempts, task: t), budget: run.budget)))
+}
+
+fn peak_in_flight(attempts: std.types.List<TaskAttempt>) -> std.nat.Nat {
+  fold(attempts, init: 0, f: (acc, a) => std.nat.nat_max(a: acc, b: count(filter(attempts, b => us(t: b.started) <= us(t: a.started) && us(t: a.started) < us(t: b.ended)))))
+}
+
+fn slot_count_nat(slots: std.measure.PositiveSlotCount) -> std.nat.Nat {
+  match slots { std.measure.PositiveSlotCountValue { count: n } => std.measure.positive_measure_count_nat(count: n) }
+}
+
+fn engine_slots(cell: gunbc.serving.serving_benchmark_run_receipt.ServingCellIdentity) -> std.nat.Nat {
+  let each = match cell.engine {
+    gunbc.serving.serving_benchmark_run_receipt.StrataEngineCell { build: _, flags: f } => slot_count_nat(slots: f.parallel)
+    gunbc.serving.serving_benchmark_run_receipt.StrataQ4LiteEngineCell { build: _, launch: l } => slot_count_nat(slots: l.parallel)
+  }
+  each * cell.topology.engines
 }
 
 type SeatScan {
@@ -171,7 +202,10 @@ fn setup_run_gaps(run: SetupRun) -> std.types.List<SetupRunGap> {
   else if count(run.attempts) == 0 { [RunHasNoAttempts] }
   else {
     let timeless = if last_end(attempts: run.attempts) == first_start(attempts: run.attempts) { [RunTakesNoTime] } else { [] as std.types.List<SetupRunGap> }
-    concat(timeless, concat(task_gaps(run: run), concat(attempt_gaps(run: run), seat_gaps(run: run))))
+    let peak = peak_in_flight(attempts: run.attempts)
+    let unfilled = if peak < run.in_flight { [PeakBelowDeclared { observed: peak, declared: run.in_flight }] } else { [] as std.types.List<SetupRunGap> }
+    let unidentified = map(gunbc.serving.serving_benchmark_run_receipt.setup_identity_gaps(cell: run.cell), g => SetupNotIdentified { gap: g })
+    concat(unidentified, concat(timeless, concat(unfilled, concat(task_gaps(run: run), concat(attempt_gaps(run: run), seat_gaps(run: run))))))
   }
 }
 
@@ -212,6 +246,8 @@ fn setup_run_result(run: SetupRun) -> SetupRunResult {
     success: std.measure.permille(count: (succeeded * 1000) / count(run.task_set.tasks)),
     elapsed: std.measure.microsecond(count: elapsed),
     succeeded_per_hour: std.algebra.FieldOfFractions { num: succeeded * 3600000000, denom: elapsed },
+    in_flight: run.in_flight,
+    engine_slots: engine_slots(cell: run.cell),
     seats_busy: std.measure.permille(count: (busy * 1000) / (elapsed * run.in_flight)),
     latency_median: latency_at(attempts: run.attempts, percent: 50),
     latency_p95: latency_at(attempts: run.attempts, percent: 95),
