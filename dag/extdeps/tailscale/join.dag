@@ -446,18 +446,20 @@ fn tailscale_ping_verdict(exit_code: Int, stdout: String) -> extdeps.tailscale.j
 }
 
 fn tailscale_pong_of(line: String) -> std.optional.Optional<TailscalePong> {
-  match split(s: line, delimiter: " (") {
-    Cons { head: from, tail: Cons { head: rest, tail: Empty } } =>
-      match split(s: rest, delimiter: ") via ") {
-        Cons { head: at, tail: Cons { head: route, tail: Empty } } =>
+  match tailscale_text_after(text: line, marker: " (") {
+    std.optional.Present { value: rest } =>
+      match tailscale_text_after(text: rest, marker: ") via ") {
+        std.optional.Present { value: route } => {
+          let from = tailscale_text_before(text: line, marker: " (")
           tailscale_pong_from(
             node_name: substring(s: from, start: string_length(s: tailscale_ping_pong_prefix), end: string_length(s: from)),
-            address: tailscale_text_before(text: at, marker: ","),
+            address: tailscale_text_before(text: tailscale_text_before(text: rest, marker: ") via "), marker: ","),
             path: tailscale_ping_path_of(via: tailscale_text_before(text: route, marker: " in ")),
           )
-        _ => std.optional.Absent
+        }
+        std.optional.Absent => std.optional.Absent
       }
-    _ => std.optional.Absent
+    std.optional.Absent => std.optional.Absent
   }
 }
 
@@ -484,8 +486,13 @@ fn tailscale_ping_path_of(via: String) -> std.optional.Optional<TailscalePingPat
 }
 
 fn tailscale_text_before(text: String, marker: String) -> String {
-  match split(s: text, delimiter: marker) {
-    Cons { head: head, tail: _ } => head
-    Empty => text
+  match split(s: text, delimiter: marker).first() {
+    std.optional.Present { value: head } => head
+    std.optional.Absent => text
   }
+}
+
+fn tailscale_text_after(text: String, marker: String) -> std.optional.Optional<String> {
+  let parts = split(s: text, delimiter: marker)
+  if count(parts) == 2 { parts |> skip(n: 1) |> first } else { std.optional.Absent }
 }
