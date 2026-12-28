@@ -93,8 +93,8 @@ data supermicro_h11ssl_bmc_firmware_family_standing: extdeps.external_authority.
   authority: extdeps.bmc.supermicro.supermicro_bmc_resources_authority,
 }
 
-data supermicro_h11ssl_lan1: extdeps.boards.types.OnboardEthernetPortRow = extdeps.boards.types.OnboardEthernetPortRow { designator: "LAN1", controller: "Intel i210", bmc_sharing: extdeps.boards.types.BmcSharingNotStated, switch: extdeps.boards.types.JumperSwitch { designator: "JPL1", off_position: "pins 2-3 (pins 1-2, enabled, is the default)", citation: "manual p.13 jumper table and layout legend (JPL1:LAN1 2-3 DISABLE)" }, citation: "manual pp.15,17" }
-data supermicro_h11ssl_lan2: extdeps.boards.types.OnboardEthernetPortRow = extdeps.boards.types.OnboardEthernetPortRow { designator: "LAN2", controller: "Intel i210", bmc_sharing: extdeps.boards.types.BmcSharingNotStated, switch: extdeps.boards.types.JumperSwitch { designator: "JPL2", off_position: "pins 2-3 (pins 1-2, enabled, is the default)", citation: "manual p.13 jumper table and layout legend (JPL2:LAN2 2-3 DISABLE)" }, citation: "manual pp.15,17" }
+data supermicro_h11ssl_lan1: extdeps.boards.types.OnboardEthernetPortRow = extdeps.boards.types.OnboardEthernetPortRow { designator: "LAN1", controller: "Intel i210", bmc_sharing: extdeps.boards.types.BmcSharingStatedForVendorFamily { citation: "Supermicro BMC Server Management Feature Guide (May 2022), page 2: failover prefers an active dedicated port and otherwise uses the shared LAN; it names no port. FAQ 9830 names LAN1 for X8 boards" }, switch: extdeps.boards.types.JumperSwitch { designator: "JPL1", off_position: "pins 2-3 (pins 1-2, enabled, is the default)", citation: "manual p.13 jumper table and layout legend (JPL1:LAN1 2-3 DISABLE)" }, citation: "manual pp.15,17", management_hold: std.optional.Present { value: extdeps.network.intel_i210.intel_i210_keep_phy_link_up } }
+data supermicro_h11ssl_lan2: extdeps.boards.types.OnboardEthernetPortRow = extdeps.boards.types.OnboardEthernetPortRow { designator: "LAN2", controller: "Intel i210", bmc_sharing: extdeps.boards.types.BmcSharingNotStated, switch: extdeps.boards.types.JumperSwitch { designator: "JPL2", off_position: "pins 2-3 (pins 1-2, enabled, is the default)", citation: "manual p.13 jumper table and layout legend (JPL2:LAN2 2-3 DISABLE)" }, citation: "manual pp.15,17", management_hold: std.optional.Present { value: extdeps.network.intel_i210.intel_i210_keep_phy_link_up } }
 
 data supermicro_h11ssl_catalog: extdeps.boards.types.BaseboardCatalogRow = extdeps.boards.types.BaseboardCatalogRow {
   model: supermicro_h11ssl_board_authority,
@@ -102,6 +102,7 @@ data supermicro_h11ssl_catalog: extdeps.boards.types.BaseboardCatalogRow = extde
   vendor: extdeps.vendor.supermicro.supermicro,
   bmc_firmware: extdeps.bmc.endpoint.SupermicroAten,
   onboard_ethernet_ports: extdeps.boards.types.PortRowsStated { rows: [supermicro_h11ssl_lan1, supermicro_h11ssl_lan2] },
+  rear_panel: supermicro_h11ssl_rear_panel,
 }
 
 type H11sslCpuFamily = Epyc7001 | Epyc7002
@@ -285,8 +286,18 @@ fn supermicro_h11ssl_storage_support(variant: H11sslVariant) -> H11sslStorageSup
 }
 data supermicro_h11ssl_sata_dom_power_headers: std.types.List<std.types.NonEmptyStr> = ["JSD1", "JSD2"]
 
-type H11sslRearPort = RearCom1 | RearIpmiLan | RearUsb2Pair | RearUsb3Pair | RearLan1 | RearLan2 | RearVga | RearUidSwitch
-data supermicro_h11ssl_rear_io_ports: std.types.List<H11sslRearPort> = [RearCom1, RearIpmiLan, RearUsb2Pair, RearUsb3Pair, RearLan1, RearLan2, RearVga, RearUidSwitch]
+data supermicro_h11ssl_rear_panel: extdeps.boards.types.RearPanel = extdeps.boards.types.RearPanelRead {
+  left_to_right: [
+    extdeps.boards.types.RearConnectorColumn { top_to_bottom: [extdeps.boards.types.RearSerial] },
+    extdeps.boards.types.RearConnectorColumn { top_to_bottom: [extdeps.boards.types.RearBmcLan { label: "IPMI_LAN" }, extdeps.boards.types.RearUsb, extdeps.boards.types.RearUsb] },
+    extdeps.boards.types.RearConnectorColumn { top_to_bottom: [extdeps.boards.types.RearUsb, extdeps.boards.types.RearUsb] },
+    extdeps.boards.types.RearConnectorColumn { top_to_bottom: [extdeps.boards.types.RearHostLan { designator: "LAN1" }] },
+    extdeps.boards.types.RearConnectorColumn { top_to_bottom: [extdeps.boards.types.RearHostLan { designator: "LAN2" }] },
+    extdeps.boards.types.RearConnectorColumn { top_to_bottom: [extdeps.boards.types.RearVga] },
+    extdeps.boards.types.RearConnectorColumn { top_to_bottom: [extdeps.boards.types.RearButton { label: "UID" }] },
+  ],
+  citation: "MNL-2085 section 2.5, Figure 2-1, page 36",
+}
 type H11sslLanPort = Lan1 | Lan2
 data supermicro_h11ssl_lan_ports: std.types.List<H11sslLanPort> = [Lan1, Lan2]
 data supermicro_h11ssl_lan_max_speed: std.measure.Bandwidth = std.measure.bandwidth(count: 1000000000)

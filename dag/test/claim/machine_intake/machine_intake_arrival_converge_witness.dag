@@ -7,7 +7,7 @@ data run_a: gunbc.fleet.convergence_fold.ConvergenceRunId = "o1c1-witness-run-a"
 
 data run_b: gunbc.fleet.convergence_fold.ConvergenceRunId = "o1c1-witness-run-b" as gunbc.fleet.convergence_fold.ConvergenceRunId
 
-data mtjade1_key: gunbc.fleet.convergence_fold.StepSubjectKey = "mtjade1" as gunbc.fleet.convergence_fold.StepSubjectKey
+data mtjade1_key: gunbc.fleet.convergence_fold.StepSubjectKey = gunbc.fleet.fleet_host_identity.operator_host_61f0b4 as std.types.NonEmptyStr as gunbc.fleet.convergence_fold.StepSubjectKey
 
 fn instance_step_is(s: gunbc.fleet.convergence_fold.StepInstanceStanding<gunbc.machine_intake.arrival_converge.ArrivalStepReceipt, gunbc.machine_intake.arrival_converge.ArrivalStepRefusal, gunbc.machine_intake.arrival_converge.ArrivalStepIncomplete>, step: std.decl_ref.DeclarationRef) -> Bool {
   match s {
@@ -104,7 +104,7 @@ fn prior_life_archived_from_the_bound_subject(s: gunbc.fleet.convergence_fold.St
           gunbc.machine_intake.arrival_converge.PriorLifeBoundaryReceipt { receipt: p } =>
             std.decl_ref.declaration_ref_eq(a: gunbc.machine_intake.prior_life_boundary.prior_life_receipt_consumed_identity(r: p).step_identity, b: gunbc.machine_intake.arrival_converge.identity_bind_provisional_step_ref)
               && ((gunbc.machine_intake.prior_life_boundary.prior_life_receipt_consumed_identity(r: p).run as std.types.NonEmptyStr) as String) == "o1c1-witness-run-a"
-              && ((gunbc.machine_intake.prior_life_boundary.prior_life_receipt_consumed_identity(r: p).subject as std.types.NonEmptyStr) as String) == "mtjade1"
+              && ((gunbc.machine_intake.prior_life_boundary.prior_life_receipt_consumed_identity(r: p).subject as std.types.NonEmptyStr) as String) == (gunbc.fleet.fleet_host_identity.operator_host_61f0b4 as String)
               && (match gunbc.machine_intake.prior_life_boundary.prior_life_receipt_application(r: p) { gunbc.machine_intake.prior_life_boundary.ArchiveWritten { write: _, within: _ } => true  _ => false })
               && (match gunbc.machine_intake.prior_life_boundary.prior_life_receipt_boundary(r: p) { gunbc.machine_intake.prior_life_boundary.LogsArchivedWithBaselineCursor { cursor: c } => std.content_hash.content_hash_equal(left: gunbc.machine_intake.prior_life_boundary.baseline_cursor_archive(c: c), right: gunbc.machine_intake.prior_life_boundary.prior_life_archive_digest(a: gunbc.machine_intake.prior_life_boundary.prior_life_receipt_archive(r: p))) && gunbc.machine_intake.prior_life_boundary.baseline_cursor_sel_final_record(c: c) == Present { value: "1" } })
               && (gunbc.machine_intake.prior_life_boundary.prior_life_realization_display(r: gunbc.machine_intake.prior_life_boundary.prior_life_receipt_realization(r: p)) as String) == "gunbc.machine_intake.prior_life_boundary dry realization over gunbc.bmc_model BmcWorld and a dry archive store"
@@ -572,7 +572,7 @@ test fn w_a_lost_archive_write_leaves_the_run_incomplete_at_prior_life_boundary(
 test fn w_mtjade1_fru_and_smbios_reads_are_sealed_observations_of_the_unit() -> Bool {
   (match gunbc.machine_intake.mtjade1_access_observation.read_mtjade1_fru() {
     gunbc.machine_intake.mtjade1_access_observation.FruObserved { observation: o } =>
-      (o.subject as String) == "mtjade1"
+      (o.subject as String) == (gunbc.fleet.fleet_host_identity.operator_host_61f0b4 as String)
         && (o.fields.board_serial as String) == "B810301000412080005AJ0C1"
         && (o.fields.chassis_part_number as String) == "B60.0300E.0001"
         && (o.fields.chassis_serial as String) == "21000012N0A1"
@@ -580,7 +580,7 @@ test fn w_mtjade1_fru_and_smbios_reads_are_sealed_observations_of_the_unit() -> 
   })
     && match gunbc.machine_intake.mtjade1_access_observation.read_mtjade1_smbios_type2() {
       gunbc.machine_intake.mtjade1_access_observation.SmbiosObserved { observation: o } =>
-        (o.subject as String) == "mtjade1"
+        (o.subject as String) == (gunbc.fleet.fleet_host_identity.operator_host_61f0b4 as String)
           && (o.serial as String) == "B810301000412080005AJ0C1"
           && match o.source {
             SmbiosFromCommittedCapture { capture_path: _, capture_sha256: _, sol_session: a } => (gunbc.machine_intake.mtjade1_access_observation.sol_session_controller(a: a).host as String) == "192.168.1.246"
@@ -594,9 +594,9 @@ fn agreement_of(smbios_controller: std.types.NonEmptyStr, smbios_serial: std.typ
   gunbc.machine_intake.arrival_converge.classify_board_serial_agreement(
     unit: mtjade1_key,
     accessed: extdeps.bmc.endpoint.BmcControllerEndpoint { host: "192.168.1.246" },
-    fru_subject: "mtjade1",
+    fru_subject: gunbc.fleet.fleet_host_identity.operator_host_61f0b4 as std.types.NonEmptyStr,
     fru_serial: "B810301000412080005AJ0C1",
-    smbios_subject: "mtjade1",
+    smbios_subject: gunbc.fleet.fleet_host_identity.operator_host_61f0b4 as std.types.NonEmptyStr,
     smbios_controller: Present { value: extdeps.bmc.endpoint.BmcControllerEndpoint { host: smbios_controller } },
     smbios_serial: smbios_serial,
   )
@@ -754,7 +754,7 @@ fn stopped_on_unmet_access_precondition<R, C, I>(v: gunbc.fleet.convergence_fold
         Present { value: s } => match s {
           gunbc.fleet.convergence_fold.InstanceRefused { key: _, cause: c } => match c {
             gunbc.fleet.convergence_fold.PreconditionUnmet { precondition: p, consumed: _ } =>
-              std.decl_ref.declaration_ref_eq(a: p.step_identity, b: gunbc.machine_intake.arrival_converge.access_discover_step_ref) && ((p.subject as std.types.NonEmptyStr) as String) == "mtjade1" && ((p.run as std.types.NonEmptyStr) as String) == "o1c1-witness-run-a"
+              std.decl_ref.declaration_ref_eq(a: p.step_identity, b: gunbc.machine_intake.arrival_converge.access_discover_step_ref) && ((p.subject as std.types.NonEmptyStr) as String) == (gunbc.fleet.fleet_host_identity.operator_host_61f0b4 as String) && ((p.run as std.types.NonEmptyStr) as String) == "o1c1-witness-run-a"
             _ => false
           }
           _ => false
@@ -2113,6 +2113,35 @@ test fn w_a_post_write_build_that_disagrees_with_the_forced_response_makes_bmc_s
             _ => false
           }
         _ => false
+      }
+  }
+}
+
+test fn the_recorded_fru_and_smbios_reads_agree_under_the_units_own_step_subject() -> std.process.ProcessExit {
+  let row = gunbc.machine_intake.arrival_unit_captures.mtjade1_arrival_capture_row
+  let subject = gunbc.machine_intake.arrival_unit_captures.arrival_step_subject(row: row)
+  match test.claim.machine_intake.machine_intake_arrival_converge_witness.established_access(o: test.claim.machine_intake.machine_intake_arrival_converge_witness.real_access(run: test.claim.machine_intake.machine_intake_arrival_converge_witness.run_a, subject: subject, read: gunbc.machine_intake.arrival_unit_captures.read_unit_manager_capture(row: row))) {
+    std.optional.Absent => std.process.exit_failure(reason: "the recorded manager capture did not establish access under the unit's own step subject")
+    std.optional.Present { value: access } =>
+      match gunbc.machine_intake.arrival_converge.identity_bind_provisional(
+        key: gunbc.fleet.convergence_fold.step_instance_key(run: test.claim.machine_intake.machine_intake_arrival_converge_witness.run_a, step: gunbc.machine_intake.arrival_converge.identity_bind_provisional_step_ref, subject: subject),
+        access: access,
+        inputs: gunbc.machine_intake.arrival_converge.unit_identity_bind_inputs(row: row),
+      ) {
+        gunbc.fleet.convergence_fold.StepEstablished { receipt: gunbc.machine_intake.arrival_converge.IdentityBindReceipt { receipt: gunbc.machine_intake.arrival_converge.IdentityBoundProvisional { consumed_access: ca, subject: s, agreement: g } } } =>
+          if gunbc.fleet.convergence_fold.step_instance_key_eq(a: ca, b: gunbc.fleet.convergence_fold.step_instance_key(run: test.claim.machine_intake.machine_intake_arrival_converge_witness.run_a, step: gunbc.machine_intake.arrival_converge.access_discover_step_ref, subject: subject)) && ((g.serial as String) == "B810301000412080005AJ0C1") && ((s.subject.unit_key.value as String) == "B810301000412080005AJ0C1") && (match g.second { gunbc.machine_intake.arrival_converge.HostSmbiosReading { observation: _ } => true  _ => false }) {
+            std.process.ExitSuccess
+          } else {
+            std.process.exit_failure(reason: "identity bound under the unit's own step subject, but with other content")
+          }
+        gunbc.fleet.convergence_fold.StepRefused { key: _, cause: c } =>
+          match c {
+            gunbc.machine_intake.arrival_converge.IdentityBindObserveRefused { cause: gunbc.machine_intake.arrival_converge.BoardSerialsNotInAgreement { cause: gunbc.machine_intake.arrival_converge.FruObservedForAnotherUnit { subject: u } } } => std.process.exit_failure(reason: "the FRU reading is refused as another unit's: " + (u as String))
+            gunbc.machine_intake.arrival_converge.IdentityBindObserveRefused { cause: gunbc.machine_intake.arrival_converge.BoardSerialsNotInAgreement { cause: gunbc.machine_intake.arrival_converge.SmbiosObservedForAnotherUnit { subject: u } } } => std.process.exit_failure(reason: "the SMBIOS reading is refused as another unit's: " + (u as String))
+            gunbc.machine_intake.arrival_converge.ReadOnlyPhaseRefused { phase: _, reason: r } => std.process.exit_failure(reason: "identity bind refused: " + (r as String))
+            _ => std.process.exit_failure(reason: "identity bind refused for another reason")
+          }
+        _ => std.process.exit_failure(reason: "identity bind gave neither establishment nor refusal")
       }
   }
 }

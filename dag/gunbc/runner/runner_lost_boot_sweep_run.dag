@@ -70,7 +70,14 @@ fn lost_boot_current_joined(host: std.types.NonEmptyStr, recorded: gunbc.host.ho
 }
 
 fn lost_boot_current_from_capture(host: std.types.NonEmptyStr, capture: String, observed: CurrentBootObservation) -> LostBootCurrentInput {
-  match gunbc.runner.runner_host_medium.runner_host_up_readback_of(capture: capture, machine: host, label: gunbc.runner.runner_host_medium.runner_host_medium_volume_id) {
+  match gunbc.host.managed_host_boot.boot_console_name_of_host(host: host as product.host_identity.HostIdentity) {
+    gunbc.host.managed_host_boot.ConsoleNameUnallocated { host: h } => LostBootCurrentRefused { cause: concat("lost-boot sweep: the host ", concat(h as String, " has no allocated hostname, so its console report cannot be bound")) }
+    gunbc.host.managed_host_boot.ConsoleNameResolved { machine: machine } => lost_boot_current_over_machine(host: host, capture: capture, observed: observed, machine: machine)
+  }
+}
+
+fn lost_boot_current_over_machine(host: std.types.NonEmptyStr, capture: String, observed: CurrentBootObservation, machine: std.types.NonEmptyStr) -> LostBootCurrentInput {
+  match gunbc.runner.runner_host_medium.runner_host_up_readback_of(capture: capture, machine: machine, label: gunbc.runner.runner_host_medium.runner_host_medium_volume_id) {
     gunbc.runner.runner_host_medium.RunnerHostUpPending { reason: r } => LostBootCurrentRefused { cause: concat("lost-boot sweep: the host capture is not a closed envelope: ", r) }
     gunbc.runner.runner_host_medium.RunnerHostUpRefused { refusals: rs } => LostBootCurrentRefused { cause: concat("lost-boot sweep: the host capture does not establish runner-host-up: ", join(map(rs, x => gunbc.runner.runner_host_medium.runner_host_up_refusal_text(refusal: x)), "; ")) }
     gunbc.runner.runner_host_medium.RunnerHostUpObserved { up: up } =>

@@ -42,6 +42,10 @@ data ip_show_link_args: std.types.List<String> = ["-o", "link", "show"]
 data ip_show_ipv4_addr_args: std.types.List<String> = ["-o", "-4", "addr", "show"]
 data ip_show_ipv4_default_route_args: std.types.List<String> = ["-o", "-4", "route", "show", "default"]
 
+fn ip_show_ipv4_route_get_args(address: String) -> std.types.List<String> {
+  ["-o", "-4", "route", "get", address]
+}
+
 fn ip_oneline_words(line: String) -> std.types.List<String> {
   filter(map(split(s: line, delimiter: " "), w => replace(s: w, from: "\\", to: "")), w => w != "")
 }
@@ -141,4 +145,11 @@ fn ip_default_route4_record(words: std.types.List<String>) -> IpDefaultRoute4Rec
         }
       }
   }
+}
+
+fn ip_default_route4_interpretable(words: std.types.List<String>) -> Bool {
+  (match ip_default_route4_record(words: words) { Present { value: _ } => true  Absent => false })
+    && length(filter(words, w => w == "via")) == 1
+    && length(filter(words, w => w == "dev")) == 1
+    && !any(words, w => std.algebra.string_contains(s: w, pattern: "nexthop"))
 }

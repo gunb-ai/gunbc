@@ -491,9 +491,17 @@ fn page_write_arg(dir: String) -> std.process.ProcessExit {
   page_exit(run: page_write(dir: dir))
 }
 
+fn v2_cli_exit(outcome: std.process.ProcessExit) -> std.process.ProcessExit {
+  outcome
+}
+
+fn v2_cli_outcome_text(outcome: std.process.ProcessExit) -> String {
+  ""
+}
+
 fn v2_cli_main(argv: std.types.List<String>) -> std.process.ProcessExit {
   match get(argv, 0) {
-    std.optional.Present { value: dir } => page_exit(run: page_write(dir: dir))
+    std.optional.Present { value: dir } => page_write_arg(dir: dir)
     std.optional.Absent => std.process.exit_failure(reason: "usage: gunb_ai_page <out-dir>")
   }
 }

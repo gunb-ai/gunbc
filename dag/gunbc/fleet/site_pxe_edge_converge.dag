@@ -9,20 +9,13 @@ type SitePxeEdgeLanBinding
   | LanBindingRouteUninterpretable { record: String }
   | LanBindingUnobservable { reason: String }
 
-fn site_pxe_edge_default_route_interpretable(words: std.types.List<String>) -> Bool {
-  (match extdeps.iproute2.ip_show.ip_default_route4_record(words: words) { Present { value: _ } => true  Absent => false })
-    && length(filter(words, w => w == "via")) == 1
-    && length(filter(words, w => w == "dev")) == 1
-    && !any(words, w => std.algebra.string_contains(s: w, pattern: "nexthop"))
-}
-
 fn site_pxe_edge_route_metric(r: extdeps.iproute2.ip_show.IpDefaultRoute4Record) -> Int {
   match r.metric { Absent => 0  Present { value: m } => m }
 }
 
 fn site_pxe_edge_lan_binding_of(route_stdout: String, addr_stdout: String) -> SitePxeEdgeLanBinding {
   let records = extdeps.iproute2.ip_show.ip_oneline_records(stdout: route_stdout)
-  match first(filter(records, ws => !site_pxe_edge_default_route_interpretable(words: ws))) {
+  match first(filter(records, ws => !extdeps.iproute2.ip_show.ip_default_route4_interpretable(words: ws))) {
     Present { value: unread } => LanBindingRouteUninterpretable { record: join(unread, " ") }
     Absent => site_pxe_edge_lan_binding_of_interpretable(records: records, addr_stdout: addr_stdout)
   }
@@ -341,9 +334,9 @@ fn site_pxe_edge_pinned_chains(pins: std.types.List<SitePxeEdgeChainPin>) -> std
   })
 }
 
-data srv14_install_client: extdeps.network.mac.MacParseResult = extdeps.network.mac.parse_mac_address(text: gunbc.machine_intake.srv14_host_nic_observation.srv14_host_nic_mac as String)
+data srv14_install_client: extdeps.network.mac.MacParseResult = extdeps.network.mac.MacParsed { address: gunbc.host.host_primary_network_observed.butch_x550_port0_mac }
 
-data host_021171_install_client: extdeps.network.mac.MacParseResult = extdeps.network.mac.parse_mac_address(text: gunbc.machine_intake.srv15_host_nic_observation.srv15_host_nic_mac as String)
+data host_021171_install_client: extdeps.network.mac.MacParseResult = extdeps.network.mac.parse_mac_address(text: gunbc.machine_intake.srv15_host_nic_observation.srv15_lan1_nic_mac as String)
 
 fn site_pxe_edge_key_only_autoinstall(disk: gunbc.provisioning.install_target_disk.InstallTargetDisk, name: extdeps.dns.domain_name.DnsLabel) -> extdeps.os.ubuntu_autoinstall.UbuntuAutoinstallPayload {
   extdeps.os.ubuntu_autoinstall.UbuntuAutoinstallPayload {
@@ -567,14 +560,27 @@ fn site_pxe_edge_ipxe_build_causes(build: SitePxeEdgeChainloaderBuildReceipt, me
   })
 }
 
+type SitePxeEdgeDigestVerdict
+  = DigestAgrees
+  | DigestUnobservable { reason: String }
+  | DigestMismatch { observed: std.content_hash.ContentHash, expected: std.content_hash.ContentHash }
+
+fn site_pxe_edge_digest_verdict(expected: std.content_hash.ContentHash, observation: SitePxeEdgeChainloaderObservation) -> SitePxeEdgeDigestVerdict {
+  match observation {
+    ChainloaderDigestUnobservable { reason: r } => DigestUnobservable { reason: r }
+    ChainloaderDigestObserved { digest: d } =>
+      if std.content_hash.content_hash_equal(left: d, right: expected) { DigestAgrees } else { DigestMismatch { observed: d, expected: expected } }
+  }
+}
+
 fn site_pxe_edge_digest_causes(member: SitePxeEdgePinnedMember, observations: std.types.List<SitePxeEdgeMemberObservation>) -> std.types.List<SitePxeEdgeChainCause> {
   match std.list.first_where(xs: observations, keep: o => (o.served_path as String) == (member.member.served_path as String)) {
     Absent => [MemberUnobservable { served_path: member.member.served_path, reason: "no digest was taken of this member" }]
     Present { value: o } =>
-      match o.digest {
-        ChainloaderDigestUnobservable { reason: r } => [MemberUnobservable { served_path: member.member.served_path, reason: r }]
-        ChainloaderDigestObserved { digest: d } =>
-          if std.content_hash.content_hash_equal(left: d, right: site_pxe_edge_member_digest(m: member)) { [] } else { [MemberDigestMismatch { served_path: member.member.served_path, observed: d, pinned: site_pxe_edge_member_digest(m: member) }] }
+      match site_pxe_edge_digest_verdict(expected: site_pxe_edge_member_digest(m: member), observation: o.digest) {
+        DigestAgrees => []
+        DigestUnobservable { reason: r } => [MemberUnobservable { served_path: member.member.served_path, reason: r }]
+        DigestMismatch { observed: d, expected: p } => [MemberDigestMismatch { served_path: member.member.served_path, observed: d, pinned: p }]
       }
   }
 }
@@ -988,10 +994,30 @@ type SitePxeEdgeImageStanding
   | InstallerImageDigestMismatch { observed: std.content_hash.ContentHash, pinned: std.content_hash.ContentHash }
 
 fn site_pxe_edge_image_standing(image: SitePxeEdgeInstallerImage, observation: SitePxeEdgeChainloaderObservation) -> SitePxeEdgeImageStanding {
-  match observation {
-    ChainloaderDigestUnobservable { reason: r } => InstallerImageUnplaced { reason: r }
-    ChainloaderDigestObserved { digest: d } =>
-      if std.content_hash.content_hash_equal(left: d, right: image.digest) { InstallerImageServable { image: image } } else { InstallerImageDigestMismatch { observed: d, pinned: image.digest } }
+  match site_pxe_edge_digest_verdict(expected: image.digest, observation: observation) {
+    DigestAgrees => InstallerImageServable { image: image }
+    DigestUnobservable { reason: r } => InstallerImageUnplaced { reason: r }
+    DigestMismatch { observed: d, expected: p } => InstallerImageDigestMismatch { observed: d, pinned: p }
+  }
+}
+
+type HostImageWithhold
+  = HostImageDigestUnobservable { reason: String }
+  | HostImageDigestDiffers { expected: std.content_hash.ContentHash, observed: std.content_hash.ContentHash }
+
+type SitePxeEdgeHostImageStanding
+  = HostImageServable { name: std.types.NonEmptyStr, digest: std.content_hash.ContentHash }
+  | HostImageWithheld { name: std.types.NonEmptyStr, withhold: HostImageWithhold }
+
+fn site_pxe_edge_host_image_standing(receipt: gunbc.host.host_image_manifest.HostImageBuildReceipt, name: std.types.NonEmptyStr, observation: SitePxeEdgeChainloaderObservation) -> SitePxeEdgeHostImageStanding {
+  match std.content_hash.sha256_hex_digest(hex: receipt.digest.hex as String) {
+    std.optional.Absent => std.error_primitives.absurd(std.error_primitives.pure_dag_seam_unreachable())
+    std.optional.Present { value: d } =>
+      match site_pxe_edge_digest_verdict(expected: std.content_hash.Sha256Hash(d), observation: observation) {
+        DigestAgrees => HostImageServable { name: name, digest: std.content_hash.Sha256Hash(d) }
+        DigestUnobservable { reason: r } => HostImageWithheld { name: name, withhold: HostImageDigestUnobservable { reason: r } }
+        DigestMismatch { observed: o, expected: e } => HostImageWithheld { name: name, withhold: HostImageDigestDiffers { expected: e, observed: o } }
+      }
   }
 }
 
@@ -1132,6 +1158,7 @@ fn site_pxe_edge_live_role_identity(role: SitePxeEdgeLiveRole) -> SitePxeEdgeLiv
       match gunbc.runner.runner_host_medium.runner_host_medium_image(host: h, baked: b) {
         gunbc.runner.runner_host_medium.RunnerHostMediumRunnerUnpublished { binary_release: _ } => LiveRoleIdentityRefused { reason: "the runner host image has no published arm64 runner tarball for the release (runner_host_medium_image)" }
         gunbc.runner.runner_host_medium.RunnerHostMediumUserDataRefused { reason: r } => LiveRoleIdentityRefused { reason: r }
+        gunbc.runner.runner_host_medium.RunnerHostMediumBaseMediaAbsent { architecture: _ } => LiveRoleIdentityRefused { reason: "the runner host image has no base media row for its architecture (runner_host_medium_image)" }
         gunbc.runner.runner_host_medium.RunnerHostMediumImageDerived { input: i, runner: _ } => LiveRoleIdentity { build: i, commands: gunbc.runner.runner_host_medium.runner_host_medium_live_commands }
       }
   }
@@ -1202,7 +1229,7 @@ fn site_pxe_edge_live_build_standing_at(role: SitePxeEdgeLiveRole, build: extdep
             LiveBuildNotTheImages { reason: "the derivation record names another build key than this build input's" }
           } else if (rel.path as String) != (served_path as String) {
             LiveBuildNotTheImages { reason: "the build relation was read for another served path than the image being admitted's" }
-          } else if std.content_hash.content_hash_equal(left: std.content_hash.Sha256Hash((std.content_hash.Sha256Digest { hex: rel.built.output_digest as String })), right: image.digest) == false {
+          } else if std.content_hash.content_hash_equal(left: std.content_hash.Sha256Hash((std.content_hash.Sha256Digest { hex: rel.built.output_digest.hex as String })), right: image.digest) == false {
             LiveBuildNotTheImages { reason: "the derivation record's measured output digest is not the pinned image's digest" }
           } else {
             LiveBuildEstablished
@@ -2207,9 +2234,10 @@ fn site_pxe_edge_posix_digest(target: gunbc.fleet.fleet_known_hosts_anchor.SshTa
 }
 
 fn site_pxe_edge_digest_agrees(observation: SitePxeEdgeChainloaderObservation, pinned: std.content_hash.ContentHash) -> Bool {
-  match observation {
-    ChainloaderDigestObserved { digest: d } => std.content_hash.content_hash_equal(left: d, right: pinned)
-    ChainloaderDigestUnobservable { reason: _ } => false
+  match site_pxe_edge_digest_verdict(expected: pinned, observation: observation) {
+    DigestAgrees => true
+    DigestUnobservable { reason: _ } => false
+    DigestMismatch { observed: _, expected: _ } => false
   }
 }
 
@@ -2894,6 +2922,62 @@ fn site_pxe_edge_run_text(run: SitePxeEdgeRun, overall_succeeded: Bool) -> Strin
 
 data site_pxe_edge_converge_attempt_raw: String = "site-pxe-edge-converge-ci"
 
+fn site_pxe_edge_ci_mode_word(mode: SitePxeEdgeMode) -> String {
+  match mode {
+    SitePxeEdgeObserveOnly => "observe"
+    SitePxeEdgeApply => "apply"
+  }
+}
+
+fn site_pxe_edge_ci_early_receipt(mode: SitePxeEdgeMode, host_word: String, reason: String) -> String {
+  join(
+    ["site_pxe_edge_converge CI: NOT RUN\nmode=", site_pxe_edge_ci_mode_word(mode), "\nhost=", host_word, "\nreason: ", reason, "\nholds taken: none (nothing was acquired)\n"],
+    "",
+  )
+}
+
+fn site_pxe_edge_ci_refuse(mode: SitePxeEdgeMode, host_word: String, reason: String) -> std.process.ProcessExit {
+  let written = extdeps.filesystem.filesystem_io.Filesystem.Write(
+    path: site_pxe_edge_converge_receipt_path,
+    content: gunbc.host.network_install_ci_receipt_text.network_install_ci_written_body(body: site_pxe_edge_ci_early_receipt(mode: mode, host_word: host_word, reason: reason)),
+  )
+  match extdeps.filesystem.filesystem_io.filesystem_write_outcome(
+    path: site_pxe_edge_converge_receipt_path,
+    success: written.success,
+    error: written.error
+  ) {
+    extdeps.filesystem.filesystem_io.FilesystemWritten { path: _ } => std.process.exit_failure(reason: reason)
+    extdeps.filesystem.filesystem_io.FilesystemWriteRefused { path: path, error: error } =>
+      std.process.exit_failure(
+        reason: join(["site_pxe_edge_converge: the receipt could not be written to ", path, ": ", error, "; refusal: ", reason], "")
+      )
+  }
+}
+
+fn site_pxe_edge_ci_env_refusal(mode: SitePxeEdgeMode, variable: String, detail: String) -> std.process.ProcessExit {
+  site_pxe_edge_ci_refuse(
+    mode: mode,
+    host_word: variable,
+    reason: join(["site_pxe_edge_converge: ", variable, " ", detail, "; one host per run, named by the dispatch"], "")
+  )
+}
+
+fn site_pxe_edge_ci_unregistered_refusal(mode: SitePxeEdgeMode, raw_host: String) -> std.process.ProcessExit {
+  site_pxe_edge_ci_refuse(
+    mode: mode,
+    host_word: raw_host,
+    reason: "site_pxe_edge_converge: dispatch requires a registered machine handle"
+  )
+}
+
+fn site_pxe_edge_ci_clock_refusal(mode: SitePxeEdgeMode, raw_host: String, detail: String) -> std.process.ProcessExit {
+  site_pxe_edge_ci_refuse(
+    mode: mode,
+    host_word: raw_host,
+    reason: join(["site_pxe_edge_converge: the observer clock is unreadable (", detail, "); installs cannot be authorized against a time nobody can state"], "")
+  )
+}
+
 
 data site_pxe_edge_no_install_requests: std.types.List<SitePxeEdgeInstallRequest> = []
 
@@ -2905,19 +2989,19 @@ fn site_pxe_edge_ci_wet(mode: SitePxeEdgeMode) -> std.process.ProcessExit
 {
   match gunbc.actions_run_binding.actions_variable_read(name: gunbc.actions_run_binding.fleet_converge_expected_host_env_name) {
     gunbc.actions_run_binding.ActionsVariableAbsent { variable: v, detail: d } =>
-      std.process.exit_failure(reason: join(["site_pxe_edge_converge: ", v, " ", d, "; one host per run, named by the dispatch"], ""))
+      site_pxe_edge_ci_env_refusal(mode: mode, variable: v, detail: d)
     gunbc.actions_run_binding.ActionsVariablePresent { value: raw_host } =>
       match gunbc.hostname_allocation.registered_host_handle(raw: raw_host) {
-        Absent => std.process.exit_failure(reason: "site_pxe_edge_converge: dispatch requires a registered machine handle")
+        Absent => site_pxe_edge_ci_unregistered_refusal(mode: mode, raw_host: raw_host)
         Present { value: host } =>
           match site_pxe_edge_subject(host: host) {
-            SitePxeEdgeSubjectRefused { cause: c } => std.process.exit_failure(reason: c)
+            SitePxeEdgeSubjectRefused { cause: c } => site_pxe_edge_ci_refuse(mode: mode, host_word: raw_host, reason: c)
             SitePxeEdgeSubjectAdmitted { target: target } =>
               match gunbc.fleet.fleet_ssh_locus.prepare_fleet_ssh_agent_context(attempt_raw: site_pxe_edge_converge_attempt_raw) {
-                gunbc.fleet.fleet_ssh_locus.FleetSshContextRefused { cause: c } => std.process.exit_failure(reason: c)
+                gunbc.fleet.fleet_ssh_locus.FleetSshContextRefused { cause: c } => site_pxe_edge_ci_refuse(mode: mode, host_word: raw_host, reason: c)
                 gunbc.fleet.fleet_ssh_locus.FleetSshContextReady { context: context, receipt: context_receipt } => match gunbc.clock_read.observer_clock_read() {
                   gunbc.clock_read.ObserverClockUnreadable { detail: d } =>
-                    std.process.exit_failure(reason: join(["site_pxe_edge_converge: the observer clock is unreadable (", d, "); installs cannot be authorized against a time nobody can state"], ""))
+                    site_pxe_edge_ci_clock_refusal(mode: mode, raw_host: raw_host, detail: d)
                   gunbc.clock_read.ObserverClockObserved { instant: instant } => {
                     let decided_at = gunbc.clock_read.observer_instant_millis(instant: instant)
                     let run = run_site_pxe_edge(

@@ -412,13 +412,6 @@ fn service_slot_pass(admission: ServiceSlotMintAdmission, key: ServiceSlotKeyHel
   )
 }
 
-fn service_slot_env(name: String) -> String? {
-  match extdeps.shell.shell.Env.Get(name: name as std.types.NonEmptyStr).value {
-    std.optional.Absent => none
-    std.optional.Present { value: v } => if std.algebra.trim(s: v) == "" { none } else { std.optional.Present { value: std.algebra.trim(s: v) } }
-  }
-}
-
 fn service_slot_host_control(identity: product.host_identity.HostIdentity) -> gunbc.host.host_control_route.HostControlStanding? {
   match gunbc.host.managed_host.managed_host_binding_for(host: identity as std.types.NonEmptyStr) {
     gunbc.host.managed_host.ManagedHostFound { host: _, control: c } => std.optional.Present { value: gunbc.host.host_control_route.bmc_controlled_host(host: identity, standing: c) }
@@ -445,7 +438,7 @@ fn service_slot_unit_standing() -> ServiceSlotUnitStanding
     std.decl_ref.decl_ref(module_path: "gunbc.runner.runner_service_slot_controller", decl_name: "service_slot_stop_main"),
   ]
 {
-  match service_slot_env(name: service_slot_unit_env_name) {
+  match gunbc.environment_value.environment_value_trimmed(name: service_slot_unit_env_name as std.types.NonEmptyStr) {
     std.optional.Absent => ServiceSlotUnitRefused { reason: join(["service slot controller: ", service_slot_unit_env_name, " is not set"], "") }
     std.optional.Present { value: unit } =>
       match gunbc.hostname_read.hostname_short_read(transport: gunbc.host.host_effect.LocalShell) {
@@ -481,7 +474,7 @@ fn service_slot_release_read() -> gunbc.runner.runner_service_slot_release_admis
   let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: gunbc.cli_run_workspace_root_scaffold.release_locus_tree_receipt_name)
   gunbc.runner.runner_service_slot_release_admission.service_slot_release_admission(
     receipt: gunbc.live_deploy.release_locus.observe_release_tree_receipt(success: read.success, body: read.content, error: concat("the tree receipt in the unit's working directory: ", read.error) as std.types.NonEmptyStr),
-    accepted: service_slot_env(name: gunbc.runner.runner_service_slot_release_admission.service_slot_accepted_revision_env_name),
+    accepted: gunbc.environment_value.environment_value_trimmed(name: gunbc.runner.runner_service_slot_release_admission.service_slot_accepted_revision_env_name as std.types.NonEmptyStr),
   )
 }
 
@@ -499,7 +492,7 @@ fn service_slot_controller_main() -> std.process.ProcessExit
         ServiceSlotListenerUserUnspecified { host: h } => std.process.exit_failure(reason: join(["service slot ", unit, ": no runner user is declared for ", h as String], ""))
         ServiceSlotIdentityUngrounded { name: n, cause: c } => std.process.exit_failure(reason: join(["service slot ", unit, ": the identity ", n as String, " could not be grounded from the readback: ", c as String], ""))
         ServiceSlotIsolated { isolated: isolated } =>
-          match service_slot_pass_id_of(raw: service_slot_env(name: service_slot_invocation_env_name)) {
+          match service_slot_pass_id_of(raw: gunbc.environment_value.environment_value_trimmed(name: service_slot_invocation_env_name as std.types.NonEmptyStr)) {
             ServiceSlotPassIdRefused { cause: c } => std.process.exit_failure(reason: join(["service slot ", unit, ": ", c as String], ""))
             ServiceSlotPassIdRead { pass: pass } => service_slot_pass_exit(pass: service_slot_pass(admission: admission, key: key, isolated: isolated, pass: pass))
           }

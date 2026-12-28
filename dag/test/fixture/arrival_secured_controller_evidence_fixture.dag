@@ -1,0 +1,39 @@
+module test.fixture.arrival_secured_controller_evidence_fixture
+
+fn machine_unit_board_evidence(
+  machine: product.host_identity.HostIdentity,
+  bmc_endpoint: extdeps.bmc.endpoint.BmcEndpoint,
+  serial: std.types.NonEmptyStr,
+) -> gunbc.fleet.fleet_machine_unit_binding.MachineUnitEvidence {
+  gunbc.fleet.fleet_machine_unit_binding.MachineUnitEvidence {
+    machine: machine,
+    inputs: gunbc.machine_intake.subject.BmcObserved {
+      bmc_endpoint: bmc_endpoint,
+      board_serial_observations: [gunbc.machine_intake.subject.BoardSerialObservation { source: gunbc.machine_intake.subject.BmcFru, serial: serial }],
+    },
+    out_of_band: gunbc.fleet.fleet_host_smbios_observation.OutOfBandNeverTaken { machine: machine },
+  }
+}
+
+fn admitted_arrival_secured_evidence(
+  host: product.host_identity.HostIdentity,
+  access: extdeps.bmc.access_profile.BmcAccessObservationStanding,
+  secure: gunbc.machine_intake.bmc_secure.BmcSecureStanding,
+  admission: gunbc.fleet.fleet_machine_unit_binding.MachineUnitAdmission,
+) -> std.optional.Optional<gunbc.machine_intake.arrival_subject.ArrivalSecuredControllerEvidenceAdmitted> {
+  match gunbc.machine_intake.arrival_subject.arrival_secured_controller_evidence_in(
+    rows: [ gunbc.machine_intake.arrival_subject.ArrivalSecuredControllerEvidence { host: host, access: access, secure: secure, observed: secure.subject } ],
+    host: host,
+    admission: admission,
+  ) {
+    gunbc.machine_intake.arrival_subject.ArrivalSecuredControllerEvidenceFound { admitted: admitted } => std.optional.Present { value: admitted }
+    gunbc.machine_intake.arrival_subject.ArrivalSecuredControllerEvidenceAbsent => std.optional.Absent
+    gunbc.machine_intake.arrival_subject.ArrivalSecuredControllerEvidenceDuplicate { host: _ } => std.optional.Absent
+    gunbc.machine_intake.arrival_subject.ArrivalSecuredControllerEvidenceNoBoundUnit { host: _ } => std.optional.Absent
+    gunbc.machine_intake.arrival_subject.ArrivalSecuredControllerEvidenceSerialDiffers { host: _, standing: _, bound: _ } => std.optional.Absent
+    gunbc.machine_intake.arrival_subject.ArrivalSecuredControllerEvidenceSerialHeldByAnother { host: _, holder: _, unit: _ } => std.optional.Absent
+    gunbc.machine_intake.arrival_subject.ArrivalSecuredControllerEvidenceStaleStanding { host: _, axes: _ } => std.optional.Absent
+    gunbc.machine_intake.arrival_subject.ArrivalSecuredControllerEvidenceUnitNotBoard { host: _, unit: _ } => std.optional.Absent
+    gunbc.machine_intake.arrival_subject.ArrivalSecuredControllerEvidenceControllerNotBound { host: _, standing: _ } => std.optional.Absent
+  }
+}
