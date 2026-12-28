@@ -157,7 +157,7 @@ fn fan_observe_with(host: FanObserveHost, password_file: std.types.NonEmptyStr, 
   ]
 {
   fan_observe_under_unit_hold(
-    acquire: fn(run_id) { gunbc.host.managed_host_unit_hold.boot_run_acquire_unit_hold(host: host.host, run_id: run_id, tree: gunbc.host_state_root.host_state_tree()) },
+    hold_acquire: fn(run_id) { gunbc.host.managed_host_unit_hold.boot_run_acquire_unit_hold(host: host.host, run_id: run_id, tree: gunbc.host_state_root.host_state_tree()) },
     observe: fn() {
       let run_verbose = fan_verbose_series(host: host, password_file: password_file)
       FanHeldObservation {
@@ -203,7 +203,7 @@ fn fan_observe_boot_phase_with(host: FanObserveHost, password_file: std.types.No
   ]
 {
   fan_observe_under_unit_hold(
-    acquire: fn(run_id) { gunbc.host.managed_host_unit_hold.boot_run_acquire_unit_hold(host: host.host, run_id: run_id, tree: gunbc.host_state_root.host_state_tree()) },
+    hold_acquire: fn(run_id) { gunbc.host.managed_host_unit_hold.boot_run_acquire_unit_hold(host: host.host, run_id: run_id, tree: gunbc.host_state_root.host_state_tree()) },
     observe: fn() { fan_policy_series(host: host, password_file: password_file, policy: policy) },
     finish: fn(series, released) { fan_write_boot_phase_held_observation(host: host, policy: policy, series: series, released: released) },
     refused: fn(cause) { fan_write_boot_phase_hold_refusal(policy: policy, cause: cause) },
@@ -264,7 +264,7 @@ fn fan_unit_hold_owner() -> std.optional.Optional<std.types.NonEmptyStr> {
 }
 
 fn fan_observe_under_unit_hold<R>(
-  acquire: fn(std.types.NonEmptyStr) -> gunbc.host.managed_host_unit_hold.UnitHoldAcquisition,
+  hold_acquire: fn(std.types.NonEmptyStr) -> gunbc.host.managed_host_unit_hold.UnitHoldAcquisition,
   observe: fn() -> R,
   finish: fn(R, std.process.ProcessExit) -> std.process.ProcessExit,
   refused: fn(std.types.NonEmptyStr) -> std.process.ProcessExit,
@@ -272,7 +272,7 @@ fn fan_observe_under_unit_hold<R>(
   match fan_unit_hold_owner() {
     std.optional.Absent => refused(fan_unit_hold_owner_absent_reason())
     std.optional.Present { value: run_id } =>
-      match acquire(run_id) {
+      match hold_acquire(run_id) {
         gunbc.host.managed_host_unit_hold.UnitHoldRefused { reason: refusal } => refused(refusal)
         gunbc.host.managed_host_unit_hold.UnitHeld { proof: proof } =>
           finish(observe(), gunbc.host.managed_host_unit_hold.unit_hold_release(proof: proof, outcome: std.process.ExitSuccess))
