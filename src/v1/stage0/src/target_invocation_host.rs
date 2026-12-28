@@ -679,89 +679,74 @@ fn run_emitted_crate_workspace(source_roots: &[String]) -> InvocationOutcome {
     }
 }
 
-/// THE NATIVE CLAIM PROGRAM PRODUCER: emit, build and run a `NativeClaimDriver` entry, then let the
-/// `.dag` reader decide what the run established. The host decides nothing about the cases -- it
-/// hands the program's stdout and status to `gunbc.native_claim_program`
-/// `native_claim_program_standing` and maps that fold's `ProcessExit` through the one classifier
-/// (`cli_run::classify_exit`): success is held, code 1 is an observation that did not hold, and code
-/// 2 -- a roster/row join that breaks, a status the rows do not support, a signal -- is no
-/// observation. The source roots are the instrument's own fact, as for every sibling here.
+/// Resolve only the requested live projection. The registry carries entry paths,
+/// while deadlines and service plans must come from the invoking worktree.
+fn instrument_binding<T>(
+    entry: &str,
+    function: &str,
+    decode: impl FnOnce(
+        &crate::v1_interpreter::InterpContext,
+        &crate::v1_interpreter::Value,
+    ) -> Result<T, String>,
+) -> Result<T, String> {
+    use crate::v1_interpreter::{evaluate_entry, str_value, ExecutionMode};
+    const BINDINGS: &str = "dag/gunbc/instrument_targets.dag";
+    let roots = cli_run::default_source_roots();
+    let (_, ctx, _) = cli_run::load_entry_for_functions(
+        &cli_run::EntrySession::per_entry(&roots),
+        cli_run::ProgramEntry::Path(BINDINGS),
+        &[function],
+        ExecutionMode::Wet,
+        None,
+        None,
+    )
+    .map_err(|cause| format!("resolve failed for {BINDINGS}: {cause}"))?;
+    let value = evaluate_entry(
+        &ctx,
+        function,
+        &[(Some("entry".to_string()), str_value(entry))],
+    )
+    .map_err(|cause| format!("{function} failed: {cause}"))?;
+    decode(&ctx, &value)
+}
+
 fn native_claim_child_deadline_from_binding(
     entry: &str,
     label_name: &str,
 ) -> Result<std::time::Duration, InvocationOutcome> {
-    const READER: &str = "dag/gunbc/instrument_targets.dag";
+    use crate::v1_interpreter::Value;
     let authority = NATIVE_CLAIM_RUNTIME_AUTHORITY_MODULES[0];
-    let ungrounded = |detail: String| -> InvocationOutcome {
-        InvocationOutcome {
-            termination: InvocationTermination::InvocationRefused,
-            message: format!(
-                "{label_name}: NATIVE-CLAIM REFUSAL cause=NativeClaimDeadlineUngrounded \
-                 module={authority} entry={entry} — {detail}"
-            ),
-        }
-    };
     const DEADLINE: &str = "native_claim_child_deadline_count";
-    let roots = cli_run::default_source_roots();
-    let (_, ctx, _) = match cli_run::load_entry_for_functions(
-        &cli_run::EntrySession::per_entry(&roots),
-        cli_run::ProgramEntry::Path(READER),
-        &[DEADLINE],
-        crate::v1_interpreter::ExecutionMode::Wet,
-        None,
-        None,
-    ) {
-        Ok(resolved) => resolved,
-        Err(cause) => {
-            return Err(ungrounded(format!("resolve failed for {READER}: {cause}")));
+    instrument_binding(entry, DEADLINE, |ctx, value| {
+        let Value::Variant {
+            variant_name,
+            fields,
+            ..
+        } = value
+        else {
+            return Err(format!("{DEADLINE} is not an Optional"));
+        };
+        if ctx.sym_eq(*variant_name, "Absent") {
+            return Err("no NativeClaimProgramProducer binding for this entry".to_string());
         }
-    };
-    let value = match crate::v1_interpreter::evaluate_entry(
-        &ctx,
-        DEADLINE,
-        &[(
-            Some("entry".to_string()),
-            crate::v1_interpreter::str_value(entry),
-        )],
-    ) {
-        Ok(value) => value,
-        Err(cause) => {
-            return Err(ungrounded(format!(
-                "native_claim_child_deadline_count failed: {cause}"
-            )));
+        if !ctx.sym_eq(*variant_name, "Present") {
+            return Err(format!("{DEADLINE} is not Present or Absent"));
         }
-    };
-    let crate::v1_interpreter::Value::Variant {
-        variant_name,
-        fields,
-        ..
-    } = &value
-    else {
-        return Err(ungrounded(
-            "native_claim_child_deadline_count is not an Optional".to_string(),
-        ));
-    };
-    if ctx.sym_eq(*variant_name, "Absent") {
-        return Err(ungrounded(
-            "no NativeClaimProgramProducer binding for this entry".to_string(),
-        ));
-    }
-    if !ctx.sym_eq(*variant_name, "Present") {
-        return Err(ungrounded(
-            "native_claim_child_deadline_count is not Present or Absent".to_string(),
-        ));
-    }
-    match ctx.field(fields, "value") {
-        Some(crate::v1_interpreter::Value::Int(n)) if *n > 0 => {
-            Ok(std::time::Duration::from_millis(*n as u64))
+        match ctx.field(fields, "value") {
+            Some(Value::Int(n)) if *n > 0 => Ok(std::time::Duration::from_millis(*n as u64)),
+            Some(Value::Int(n)) => Err(format!(
+                "{DEADLINE} returned {n}ms — a child deadline must be strictly positive"
+            )),
+            other => Err(format!("{DEADLINE} expected a positive Int, got {other:?}")),
         }
-        Some(crate::v1_interpreter::Value::Int(n)) => Err(ungrounded(format!(
-            "native_claim_child_deadline_count returned {n}ms — a child deadline must be strictly positive"
-        ))),
-        other => Err(ungrounded(format!(
-            "native_claim_child_deadline_count expected a positive Int, got {other:?}"
-        ))),
-    }
+    })
+    .map_err(|detail| InvocationOutcome {
+        termination: InvocationTermination::InvocationRefused,
+        message: format!(
+            "{label_name}: NATIVE-CLAIM REFUSAL cause=NativeClaimDeadlineUngrounded \
+             module={authority} entry={entry} — {detail}"
+        ),
+    })
 }
 
 /// THE CARDINALITY REALIZATION INSTRUMENT (`gunbc.cardinality_realization_seed_growth`). The plan,
@@ -1041,6 +1026,7 @@ fn run_cardinality_realization() -> InvocationOutcome {
     }
 }
 
+/// Run a NativeClaimDriver and classify its report with gunbc.native_claim_program.
 fn run_native_claim_program(entry: &'static str) -> InvocationOutcome {
     let label_name = "native-claim";
     if let Err(e) = std::env::set_current_dir(cli_run::workspace_root()) {
@@ -1105,17 +1091,12 @@ fn run_native_claim_program(entry: &'static str) -> InvocationOutcome {
     }
 }
 
-/// THE NATIVE SERVE PROGRAM BINDING READ: the reader module, the phases the row declares and the
-/// reader's own judgment of them, all `.dag` facts the host only carries. The row is
-/// `gunbc.target_binding` `NativeServeProgramProducer { entry, probe }` read through
-/// `gunbc.instrument_targets` (`native_serve_probe_reader_for_entry` and the per-phase answers); the
-/// join of declared to judged phases is `gunbc.native_serve_probe_plan` `native_serve_phase_refusals`,
-/// exposed by the reader as `native_serve_probe_phases_refused`. A non-empty join refuses before
-/// anything is built or spawned.
+/// One live probe supplies the reader, the phases to launch and their
+/// declared order. The reader checks the declaration before any build.
 struct NativeServeBindingRead {
     reader: String,
     phases: cli_run::NativeServePhases,
-    declared: Vec<String>,
+    declared: Rc<im::Vector<crate::v1_interpreter::Value>>,
 }
 
 /// The unix-socket phase's directory, removed when the run ends by any path, including an early
@@ -1128,85 +1109,69 @@ impl Drop for NativeServeSocketDir {
     }
 }
 
-fn read_native_serve_binding(entry: &str) -> Result<NativeServeBindingRead, String> {
-    const BINDINGS: &str = "dag/gunbc/instrument_targets.dag";
-    const READER: &str = "native_serve_probe_reader_for_entry";
-    const DECLARED: &str = "native_serve_probe_declared_names_for_entry";
-    const PEER: &str = "native_serve_probe_runs_peer";
-    const REFUSED_LAUNCH: &str = "native_serve_probe_runs_refused_launch";
-    const DEADLINE: &str = "native_serve_probe_runs_deadline_exit";
-    const UNIX_SOCKET: &str = "native_serve_probe_runs_unix_socket";
-    let roots = cli_run::default_source_roots();
-    let (_, ctx, _) = cli_run::load_entry_for_functions(
-        &cli_run::EntrySession::per_entry(&roots),
-        cli_run::ProgramEntry::Path(BINDINGS),
-        &[
-            READER,
-            DECLARED,
-            PEER,
-            REFUSED_LAUNCH,
-            DEADLINE,
-            UNIX_SOCKET,
-        ],
-        crate::v1_interpreter::ExecutionMode::Wet,
-        None,
-        None,
-    )
-    .map_err(|cause| format!("resolve failed for {BINDINGS}: {cause}"))?;
-    let ask = |function: &str| -> Result<crate::v1_interpreter::Value, String> {
-        crate::v1_interpreter::evaluate_entry(
-            &ctx,
-            function,
-            &[(
-                Some("entry".to_string()),
-                crate::v1_interpreter::str_value(entry),
-            )],
-        )
-        .map_err(|cause| format!("{BINDINGS} {function} failed: {cause}"))
-    };
-    let flag = |function: &str| -> Result<bool, String> {
-        match ask(function)? {
-            crate::v1_interpreter::Value::Bool(b) => Ok(b),
-            other => Err(format!("{function} is not a Bool: {other:?}")),
-        }
-    };
-    let reader_value = ask(READER)?;
-    let reader = match &reader_value {
-        crate::v1_interpreter::Value::Variant {
-            variant_name,
-            fields,
-            ..
-        } if ctx.sym_eq(*variant_name, "Present") => match ctx.field(fields, "value") {
-            Some(crate::v1_interpreter::Value::Str(s)) => s.to_string(),
+fn read_serve_binding<T>(
+    entry: &str,
+    function: &str,
+    producer: &str,
+    decode: impl FnOnce(
+        String,
+        &crate::v1_interpreter::InterpContext,
+        &[(crate::v1_interpreter::Symbol, crate::v1_interpreter::Value)],
+    ) -> Result<T, String>,
+) -> Result<T, String> {
+    use crate::v1_interpreter::Value;
+    instrument_binding(entry, function, |ctx, value| {
+        let fields = match present_value(ctx, value) {
+            Some(Value::Record { fields, .. }) => fields,
+            Some(other) => {
+                return Err(format!(
+                    "{function} returned a malformed binding: {other:?}"
+                ))
+            }
+            None => return Err(format!("no {producer} binding names the entry {entry}")),
+        };
+        let reader = match ctx.field(fields, "reader") {
+            Some(Value::Str(s)) => s.to_string(),
             other => return Err(format!("the probe reader is not a String: {other:?}")),
-        },
-        _ => {
-            return Err(format!(
-                "no NativeServeProgramProducer binding names the entry {entry}"
-            ))
-        }
-    };
-    let declared_value = ask(DECLARED)?;
-    let declared = match &declared_value {
-        crate::v1_interpreter::Value::List(items) => items
-            .iter()
-            .map(|item| match item {
-                crate::v1_interpreter::Value::Str(s) => Ok(s.to_string()),
-                other => Err(format!("a declared phase is not a String: {other:?}")),
-            })
-            .collect::<Result<Vec<String>, String>>()?,
-        other => return Err(format!("the declared phases are not a List: {other:?}")),
-    };
-    Ok(NativeServeBindingRead {
-        reader,
-        phases: cli_run::NativeServePhases {
-            peer_instance: flag(PEER)?,
-            refused_launch: flag(REFUSED_LAUNCH)?,
-            deadline_exit: flag(DEADLINE)?,
-            unix_socket: flag(UNIX_SOCKET)?,
-        },
-        declared,
+        };
+        decode(reader, ctx, fields)
     })
+}
+
+fn read_native_serve_binding(entry: &str) -> Result<NativeServeBindingRead, String> {
+    use crate::v1_interpreter::Value;
+    const READ: &str = "native_serve_binding_for_entry";
+    read_serve_binding(
+        entry,
+        READ,
+        "NativeServeProgramProducer",
+        |reader, ctx, fields| {
+            // Only strings cross into the reader's separate symbol table.
+            let declared = match ctx.field(fields, "declared") {
+                Some(Value::List(items)) => {
+                    if let Some(other) = items.iter().find(|item| !matches!(item, Value::Str(_))) {
+                        return Err(format!("a declared phase is not a String: {other:?}"));
+                    }
+                    items.clone()
+                }
+                other => return Err(format!("the declared phases are not a List: {other:?}")),
+            };
+            let flag = |name: &str| match ctx.field(fields, name) {
+                Some(Value::Bool(b)) => Ok(*b),
+                other => Err(format!("{READ}.{name} is not a Bool: {other:?}")),
+            };
+            Ok(NativeServeBindingRead {
+                reader,
+                phases: cli_run::NativeServePhases {
+                    peer_instance: flag("peer_instance")?,
+                    refused_launch: flag("refused_launch")?,
+                    deadline_exit: flag("deadline_exit")?,
+                    unix_socket: flag("unix_socket")?,
+                },
+                declared,
+            })
+        },
+    )
 }
 
 /// WHAT ONE INTERPRETED-SERVE PARITY BOOT OBSERVED: the door's own announcement line, the status and
@@ -1235,55 +1200,20 @@ fn present_value<'a>(
     }
 }
 
-/// THE HOST READ POINT for the interpreted parity producer's binding row: the reader module and the
-/// boot budget are read from `gunbc.instrument_targets` exactly as `read_native_serve_binding` reads
-/// the emitted one, so this producer branches on no binding and holds no per-entry fact.
 fn read_interpreted_serve_binding(entry: &str) -> Result<(String, u64), String> {
-    const BINDINGS: &str = "dag/gunbc/instrument_targets.dag";
-    const READER: &str = "interpreted_serve_probe_reader_for_entry";
-    const DEADLINE: &str = "interpreted_serve_probe_admit_deadline_ms_for_entry";
-    let roots = cli_run::default_source_roots();
-    let (_, ctx, _) = cli_run::load_entry_for_functions(
-        &cli_run::EntrySession::per_entry(&roots),
-        cli_run::ProgramEntry::Path(BINDINGS),
-        &[READER, DEADLINE],
-        crate::v1_interpreter::ExecutionMode::Wet,
-        None,
-        None,
+    use crate::v1_interpreter::Value;
+    read_serve_binding(
+        entry,
+        "interpreted_serve_binding_for_entry",
+        "InterpretedServeProgramProducer",
+        |reader, ctx, fields| match ctx.field(fields, "admit_deadline_ms") {
+            Some(Value::Int(ms)) if *ms > 0 => Ok((reader, *ms as u64)),
+            Some(Value::Int(_)) => Err(format!(
+                "the binding's boot budget for {entry} is not positive"
+            )),
+            _ => Err(format!("the binding names no boot budget for {entry}")),
+        },
     )
-    .map_err(|cause| format!("resolve failed for {BINDINGS}: {cause}"))?;
-    let ask = |function: &str| -> Result<crate::v1_interpreter::Value, String> {
-        crate::v1_interpreter::evaluate_entry(
-            &ctx,
-            function,
-            &[(
-                Some("entry".to_string()),
-                crate::v1_interpreter::str_value(entry),
-            )],
-        )
-        .map_err(|cause| format!("{BINDINGS} {function} failed: {cause}"))
-    };
-
-    let reader_value = ask(READER)?;
-    let reader = match present_value(&ctx, &reader_value) {
-        Some(crate::v1_interpreter::Value::Str(s)) => s.to_string(),
-        _ => {
-            return Err(format!(
-                "no InterpretedServeProgramProducer binding names the entry {entry}"
-            ))
-        }
-    };
-    let deadline_value = ask(DEADLINE)?;
-    let admit_deadline_ms = match present_value(&ctx, &deadline_value) {
-        Some(crate::v1_interpreter::Value::Int(ms)) => *ms,
-        _ => return Err(format!("the binding names no boot budget for {entry}")),
-    };
-    if admit_deadline_ms <= 0 {
-        return Err(format!(
-            "the binding's boot budget for {entry} is not positive"
-        ));
-    }
-    Ok((reader, admit_deadline_ms as u64))
 }
 
 /// THE INTERPRETED SERVE PROGRAM PRODUCER: start the entry's OWN door -- `gunbc run` of its admit
@@ -3203,18 +3133,13 @@ fn run_native_serve_program(entry: &'static str) -> InvocationOutcome {
     };
     // A DECLARED PHASE THE READER CANNOT JUDGE (or a judged phase nobody declared) STOPS THE LINE
     // before anything is built: the join is the reader's native_serve_probe_phases_refused.
-    let declared_value = crate::v1_interpreter::Value::List(std::rc::Rc::new(
-        binding
-            .declared
-            .iter()
-            .map(|name| crate::v1_interpreter::str_value(name))
-            .collect::<Vec<_>>()
-            .into(),
-    ));
     let refusals = crate::v1_interpreter::evaluate_entry(
         &ctx,
         PHASES,
-        &[(Some("declared".to_string()), declared_value)],
+        &[(
+            Some("declared".to_string()),
+            crate::v1_interpreter::Value::List(binding.declared),
+        )],
     );
     match &refusals {
         Ok(crate::v1_interpreter::Value::List(items)) if items.is_empty() => {}
