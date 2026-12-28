@@ -56,6 +56,7 @@ type RedControlEvidence
 type HandbackEvidence
   = HandbackNotDelivered
   | HandbackDelivered { first_artifact: std.types.NonEmptyStr, further_artifacts: List<std.types.NonEmptyStr> }
+  | HandbackOnPullRequest { pr_url: std.types.NonEmptyStr, head_sha: std.types.NonEmptyStr }
 
 fn red_control_evidence_satisfied(e: RedControlEvidence) -> Bool {
   match e {
@@ -151,6 +152,7 @@ fn handback_evidence_satisfied(e: HandbackEvidence) -> Bool {
   match e {
     HandbackNotDelivered => false
     HandbackDelivered { first_artifact: _, further_artifacts: _ } => true
+    gunbc.roadmap.roadmap_status.HandbackOnPullRequest { pr_url: _, head_sha: _ } => true
   }
 }
 
