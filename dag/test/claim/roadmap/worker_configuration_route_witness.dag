@@ -1,0 +1,51 @@
+module test.claim.roadmap.worker_configuration_route_witness
+
+
+fn worker_binding() -> gunbc.harness.harness_seat.HarnessSeatBinding {
+  let unit = gunbc.harness.harness_operator_route.harness_operator_unit_policy
+  gunbc.harness.harness_seat.HarnessOperatorBound {
+    url: "https://worker-backend.invalid/v1",
+    model: gunbc.harness.harness_reasoning_wire.harness_unit_model_id(unit: unit),
+    unit: unit,
+    header_dir: "/worker/headers" as std.types.NonEmptyStr,
+    header_file: "/worker/headers/authorization" as std.types.NonEmptyStr,
+  }
+}
+
+fn worker_supervision() -> gunbc.harness.harness_turn.HarnessSupervision {
+  gunbc.harness.harness_turn.SupervisedRounds {
+    chain_fingerprint: "fixture-chain-fingerprint",
+    check_prompt: "check the attempt against its chain",
+    check_directory: "/worker/supervision",
+    round_steps: gunbc.harness.harness_cli.harness_worker_step_budget,
+  }
+}
+
+fn worker_configuration(backend: gunbc.harness.harness_cli.HarnessBoundBackend) -> gunbc.harness.harness_turn.HarnessTurnConfig {
+  gunbc.harness.harness_cli.harness_dispatched_worker_config(
+    worktree: "/worker/worktree" as std.types.FilePath,
+    timeout_program: "timeout" as std.types.FilePath,
+    request_scratch_path: "/worker/scratch/request.json" as std.types.FilePath,
+    events_path: "/worker/events.jsonl" as std.types.FilePath,
+    backend: backend,
+    system_prompt: "fixture worker system prompt",
+    supervision: worker_supervision(),
+  )
+}
+
+fn quoted_validate_worktree_name() -> String {
+  extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_string(s: "validate_worktree"))
+}
+
+test fn the_worker_configuration_offers_the_routed_validation_tool_in_its_contract() -> Bool {
+  match gunbc.harness.harness_cli.harness_binding_answer(binding: worker_binding()) {
+    gunbc.harness.harness_cli.BindingReady { backend } => {
+      let config = worker_configuration(backend: backend)
+      let contract = gunbc.harness.harness_turn.harness_tool_contract_wire(shape: config.wire_shape, validation: config.environment.validation)
+      contract == gunbc.harness.harness_turn.harness_tool_contract_wire(shape: config.wire_shape, validation: gunbc.harness.harness_tool.ValidationRoutedRemote)
+        && contract.contains(quoted_validate_worktree_name())
+    }
+    gunbc.harness.harness_cli.BindingRefused { detail: _ } => false
+    gunbc.harness.harness_cli.BindingPending { detail: _ } => false
+  }
+}

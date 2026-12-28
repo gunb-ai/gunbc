@@ -1,0 +1,128 @@
+module test.claim.front_end_input_layout_consumer
+
+data fixture_sample: std.types.List<String> = ["v2.std.machine", "v2.std.module_identity"]
+
+data fixture_single_name: std.types.List<String> = ["v2.std.machine"]
+
+data fixture_witness_root: String = "src/v2"
+
+data fixture_absent_relative: String = "test/claim/front_end_input_no_such_file_zx.dag"
+
+data fixture_specimen_relative: String = "front_end_input_specimen_beyond_window_zx.dag"
+
+data fixture_specimen_root: String = "fixtures/front_end_inputs"
+
+data fixture_specimen_declared: String = "a.b"
+
+fn bindings() -> std.types.List<v2.compiler.module_acquisition.SourceRootBinding> {
+  [v2.compiler.module_acquisition.SourceRootBinding { tree: v2.std.cross_tree.import_model.V2Tree {}, host_directory: fixture_witness_root }]
+}
+
+fn with_env(f: fn(v2.compiler.module_acquisition.AcquisitionEnv) -> Bool) -> Bool {
+  match v2.compiler.module_acquisition.acquisition_env(layout: v2.cli.repository_layout.repository_storage_layout(), bindings: bindings()) {
+    v2.compiler.module_acquisition.AcquisitionEnvReady { env: env } => f(env)
+    v2.compiler.module_acquisition.AcquisitionEnvUnprepared { diagnostics: _ } => false
+  }
+}
+
+fn file_of(name: String) -> std.optional.Optional<v2.compiler.source_authority.ModuleFileRef> {
+  match v2.compiler.source_authority.module_file(layout: v2.cli.repository_layout.repository_storage_layout(), name: name) {
+    v2.compiler.source_authority.ModuleFileDerived { file: file } => std.optional.Present { value: file }
+    v2.compiler.source_authority.ModuleNameUnderivable { name: _, cause: _ } => std.optional.Absent
+  }
+}
+
+fn sample_files() -> std.types.List<v2.compiler.source_authority.ModuleFileRef> {
+  std.algebra.fold_list(xs: fixture_sample, empty: [], cons: fn(acc, name) {
+    match file_of(name: name) {
+      std.optional.Present { value: file } => std.algebra.Cons { head: file, tail: acc }
+      std.optional.Absent => acc
+    }
+  })
+}
+
+fn all_declared_as(headers: std.types.List<v2.compiler.source_authority.LayoutFileHeader>, names: std.types.List<String>) -> Bool {
+  match std.algebra.list_head(xs: headers) {
+    std.optional.Absent => std.algebra.length(xs: names) == 0
+    std.optional.Present { value: header } =>
+      match std.algebra.list_head(xs: names) {
+        std.optional.Absent => false
+        std.optional.Present { value: name } =>
+          match header.declared {
+            v2.compiler.module_header.ModuleHeaderDeclared { module: declared } => declared == name && all_declared_as(headers: std.algebra.skip(xs: headers, n: 1), names: std.algebra.skip(xs: names, n: 1))
+            v2.compiler.module_header.ModuleHeaderAbsent => false
+            v2.compiler.module_header.ModuleHeaderRefused { cause: _ } => false
+          }
+      }
+  }
+}
+
+test fn the_layout_consumer_reads_headers_from_view_bytes_holds() -> Bool {
+  with_env(fn(env) {
+    match v2.cli.layout_verbs.layout_headers_go(view: v2.cli.shared_input_view.shared_input_view_empty(env: env), env: env, host_directory: fixture_witness_root, pending: std.algebra.list_reverse(xs: sample_files()), acc: []) {
+      v2.cli.layout_verbs.LayoutGathered { view: view, headers: headers } =>
+        std.algebra.length(xs: headers) == 2
+          && all_declared_as(headers: std.algebra.list_reverse(xs: headers), names: fixture_sample)
+          && v2.cli.shared_input_view.shared_input_census_phase_tag_count(view: view, allowed: ["read"]) == 1
+          && v2.cli.shared_input_view.shared_input_retained_files(view: view) == 0
+          && v2.cli.shared_input_view.shared_input_retained_lexes(view: view) == 0
+      v2.cli.layout_verbs.LayoutHeadersRefused { cause: _ } => false
+    }
+  })
+}
+
+test fn the_layout_consumer_second_pass_reads_again_and_gives_the_same_header_holds() -> Bool {
+  with_env(fn(env) {
+    match std.algebra.list_head(xs: std.algebra.list_reverse(xs: sample_files())) {
+      std.optional.Absent => false
+      std.optional.Present { value: head_file } => {
+        let files = std.algebra.Cons { head: head_file, tail: [] }
+        match v2.cli.layout_verbs.layout_headers_go(view: v2.cli.shared_input_view.shared_input_view_empty(env: env), env: env, host_directory: fixture_witness_root, pending: files, acc: []) {
+          v2.cli.layout_verbs.LayoutGathered { view: first_pass, headers: first_headers } =>
+            match v2.cli.layout_verbs.layout_headers_go(view: first_pass, env: env, host_directory: fixture_witness_root, pending: files, acc: []) {
+              v2.cli.layout_verbs.LayoutGathered { view: second_pass, headers: second_headers } =>
+                std.algebra.length(xs: first_headers) == 1
+                  && all_declared_as(headers: std.algebra.list_reverse(xs: second_headers), names: fixture_single_name)
+                  && v2.cli.shared_input_view.shared_input_census_phase_tag_count(view: first_pass, allowed: ["read"]) == 1
+                  && v2.cli.shared_input_view.shared_input_census_phase_tag_count(view: second_pass, allowed: ["read"]) == 1
+                  && v2.cli.shared_input_view.shared_input_retained_files(view: second_pass) == 0
+            v2.cli.layout_verbs.LayoutHeadersRefused { cause: _ } => false
+            }
+          v2.cli.layout_verbs.LayoutHeadersRefused { cause: _ } => false
+        }
+      }
+    }
+  })
+}
+
+test fn the_layout_consumer_keeps_a_lexical_error_beyond_the_header_window_in_the_body_holds() -> Bool {
+  with_env(fn(env) {
+    let file = v2.compiler.source_authority.ModuleFileRef { tree: v2.std.cross_tree.import_model.V2Tree {}, relative_path: fixture_specimen_relative }
+    let view = v2.cli.shared_input_view.shared_input_file_read(view: v2.cli.shared_input_view.shared_input_view_empty(env: env), host_directory: fixture_specimen_root, file: file)
+    match v2.cli.layout_verbs.layout_headers_go(view: view, env: env, host_directory: fixture_specimen_root, pending: [file], acc: []) {
+      v2.cli.layout_verbs.LayoutGathered { view: gathered, headers: headers } =>
+        match std.algebra.list_head(xs: headers) {
+          std.optional.Present { value: header } =>
+            match header.declared {
+              v2.compiler.module_header.ModuleHeaderDeclared { module: declared } =>
+                declared == fixture_specimen_declared
+                  && v2.cli.shared_input_view.shared_input_census_phase_tag_count(view: gathered, allowed: ["read"]) == 1
+                  && v2.cli.shared_input_view.shared_input_retained_files(view: gathered) == 0
+              v2.compiler.module_header.ModuleHeaderAbsent => false
+              v2.compiler.module_header.ModuleHeaderRefused { cause: _ } => false
+            }
+          std.optional.Absent => false
+        }
+      v2.cli.layout_verbs.LayoutHeadersRefused { cause: _ } => false
+    }
+  })
+}
+
+test fn the_layout_consumer_refuses_a_listed_file_the_filesystem_lacks_with_its_cause_holds() -> Bool {
+  with_env(fn(env) {
+    match v2.cli.layout_verbs.layout_headers_go(view: v2.cli.shared_input_view.shared_input_view_empty(env: env), env: env, host_directory: fixture_witness_root, pending: [v2.compiler.source_authority.ModuleFileRef { tree: v2.std.cross_tree.import_model.V2Tree {}, relative_path: fixture_absent_relative }], acc: []) {
+      v2.cli.layout_verbs.LayoutHeadersRefused { cause: cause } => std.algebra.string_contains(s: cause, pattern: "absent")
+      v2.cli.layout_verbs.LayoutGathered { view: _, headers: _ } => false
+    }
+  })
+}
