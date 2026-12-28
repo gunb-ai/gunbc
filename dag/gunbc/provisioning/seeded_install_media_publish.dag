@@ -147,21 +147,23 @@ fn seeded_image_publish_admission_gate(input: extdeps.provisioning.ubuntu_seeded
 }
 
 fn publish_seeded_image(host: gunbc.host_command_binding.CommandHost, input: extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuildInput, stock_path: std.types.NonEmptyStr, boundary: SeededImageWriteBoundary) -> SeededImagePublication {
-  match seeded_image_publish_admission_gate(input: input) {
-    std.optional.Present { value: refused } => refused
-    std.optional.Absent => publish_seeded_image_admitted(host: host, input: input, stock_path: stock_path, boundary: boundary)
-  }
+  publish_seeded_image_resolving(host: host, input: input, stock_path: stock_path, boundary: boundary, resolve: (h, i, d) => resolve_seeded_image(host: h, input: i, dir: d))
 }
 
-fn publish_seeded_image_admitted(host: gunbc.host_command_binding.CommandHost, input: extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuildInput, stock_path: std.types.NonEmptyStr, boundary: SeededImageWriteBoundary) -> SeededImagePublication {
-  let dir = seeded_image_boundary_dir(boundary: boundary)
-  match resolve_seeded_image(host: host, input: input, dir: dir) {
-    SeededImageResolved { built: b, path: p } => SeededImageAlreadyPublished { built: b, path: p }
-    SeededImageRecordDiverged { path: p, recorded: r, observed: o } =>
-      seeded_image_publication_refused(reason: concat("derivation record names ", r as String, " but ", p as String, " reads ", o as String))
-    SeededImageUnobservable { reason: r } => seeded_image_publication_refused(reason: r)
-    SeededImageRecordedImageAbsent { path: _, recorded: _ } => build_and_publish_seeded_image(host: host, input: input, stock_path: stock_path, boundary: boundary)
-    SeededImageNotBuilt { record_path: _ } => build_and_publish_seeded_image(host: host, input: input, stock_path: stock_path, boundary: boundary)
+fn publish_seeded_image_resolving(host: gunbc.host_command_binding.CommandHost, input: extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuildInput, stock_path: std.types.NonEmptyStr, boundary: SeededImageWriteBoundary, resolve: fn(gunbc.host_command_binding.CommandHost, extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuildInput, std.types.NonEmptyStr) -> SeededImageResolution) -> SeededImagePublication {
+  match seeded_image_publish_admission_gate(input: input) {
+    std.optional.Present { value: refused } => refused
+    std.optional.Absent => {
+      let dir = seeded_image_boundary_dir(boundary: boundary)
+      match resolve(host, input, dir) {
+        SeededImageResolved { built: b, path: p } => SeededImageAlreadyPublished { built: b, path: p }
+        SeededImageRecordDiverged { path: p, recorded: r, observed: o } =>
+          seeded_image_publication_refused(reason: concat("derivation record names ", r as String, " but ", p as String, " reads ", o as String))
+        SeededImageUnobservable { reason: r } => seeded_image_publication_refused(reason: r)
+        SeededImageRecordedImageAbsent { path: _, recorded: _ } => build_and_publish_seeded_image(host: host, input: input, stock_path: stock_path, boundary: boundary)
+        SeededImageNotBuilt { record_path: _ } => build_and_publish_seeded_image(host: host, input: input, stock_path: stock_path, boundary: boundary)
+      }
+    }
   }
 }
 

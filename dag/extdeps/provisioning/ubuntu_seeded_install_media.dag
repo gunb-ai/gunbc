@@ -38,6 +38,7 @@ type SeedArtifactAdmissionRefusal
   | SeedArtifactNameReserved { name: std.types.NonEmptyStr }
   | SeedArtifactNameCollidesWithSeedFile { name: std.types.NonEmptyStr }
   | SeedArtifactNameDuplicated { name: std.types.NonEmptyStr }
+  | SeedImageStemNotABasename { stem: std.types.NonEmptyStr }
 
 type SeedArtifactAdmission
   = SeedArtifactsAdmitted { artifacts: std.types.List<AdmittedSeedArtifact> }
@@ -63,7 +64,8 @@ fn seed_file_name_refusals(input: UbuntuSeededInstallMediaBuildInput, file: NoCl
 }
 
 fn seeded_install_media_seed_artifact_admission(input: UbuntuSeededInstallMediaBuildInput) -> SeedArtifactAdmission {
-  let refusals = append(flat_map(input.seed_artifacts, a => seed_artifact_name_refusals(input: input, artifact: a)), items: flat_map(input.seed_files, f => seed_file_name_refusals(input: input, file: f)))
+  let stem_refusals = if std.types.path_segment_is_safe(raw: input.image_stem as String) { [] } else { [SeedImageStemNotABasename { stem: input.image_stem }] }
+  let refusals = append(stem_refusals, items: append(flat_map(input.seed_artifacts, a => seed_artifact_name_refusals(input: input, artifact: a)), items: flat_map(input.seed_files, f => seed_file_name_refusals(input: input, file: f))))
   if count(refusals) == 0 {
     SeedArtifactsAdmitted {
       artifacts: map(input.seed_artifacts, a => AdmittedSeedArtifact { basename: SeedArtifactBasename { value: a.name }, source: a.source, digest: a.digest }),
@@ -79,6 +81,7 @@ fn seed_artifact_admission_refusal_text(refusal: SeedArtifactAdmissionRefusal) -
     SeedArtifactNameReserved { name: n } => concat("seed name ", concat(n as String, " is a NoCloud datasource file"))
     SeedArtifactNameCollidesWithSeedFile { name: n } => concat("seed name ", concat(n as String, " is already a text seed file"))
     SeedArtifactNameDuplicated { name: n } => concat("seed name ", concat(n as String, " is named by more than one seed entry"))
+    SeedImageStemNotABasename { stem: s } => concat("image stem ", concat(s as String, " is not a single path component"))
   }
 }
 
