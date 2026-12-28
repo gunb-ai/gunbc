@@ -552,21 +552,6 @@ pub fn execute_dag_verb(mut spec: DagVerbSpec<'_>) -> ! {
     }
 }
 
-/// Outcome of sending a `gunbc test` request to a remote-build serving host.
-///
-/// There is no third arm that runs the request here: when the remote client cannot be asked at
-/// all, the answer is a typed refusal with its receipt (operator ruling 2026-12-20: `gunbc test`
-/// never falls back to local execution; `--wet` and `--record` are the local routes).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum RemoteDispatchOutcome {
-    /// The remote client ran and decided the terminal: its receipt and reason are printed and the
-    /// process exits with `status`. A walk that found no host free is one of these -- the client's
-    /// own typed not-sent answer, carrying its own receipt.
-    Completed { status: i32 },
-    /// The remote client could not be asked: nothing was sent and nothing ran here.
-    Refused { cause: RemoteClientUnavailable },
-}
-
 /// Why the remote client could not be asked. Each arm is located at the step that failed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RemoteClientUnavailable {
@@ -659,11 +644,8 @@ pub(crate) fn remote_identity_file_from_env(
     }
 }
 
-/// Run `operation` (`"test"` or `"compile"`) for `target` on a remote-build serving host in-process, through the
-/// remote client's own entry, with `host` as its pin (empty: the client walks the roster). The pin
-/// is read by the client (`gunbc.compute.remote_build` `remote_build_host_pin`), never here.
 /// The program the remote client runs: one entry function, read from the running binary's own
-/// sources under these roots. `try_remote_dag_operation` loads it on every dispatch and
+/// sources under these roots. `try_remote_dag_operations` loads it once per batch and
 /// [`prepare_remote_client_program`] stores it at publish time, so both name the program from here and
 /// the stored program's key (compiler, roots, entry, function, slice) is the one the dispatch looks up.
 struct RemoteClientProgram {
@@ -684,6 +666,38 @@ impl RemoteClientProgram {
                 "{REMOTE_BUILD_CLIENT_MODULE}.{REMOTE_BUILD_CLIENT_ENTRY_DECL}"
             ),
         })
+    }
+
+    fn load(
+        &self,
+        seed_identity: &str,
+        mode: crate::v1_interpreter::ExecutionMode,
+        store: Option<&Path>,
+    ) -> Result<
+        (
+            super::resolved_program_store::BinarySourceSlice,
+            crate::v1_interpreter::InterpContext,
+        ),
+        RemoteClientUnavailable,
+    > {
+        let (repo, slice) =
+            super::running_binary_source_slice(seed_identity, &self.source_roots)
+                .map_err(|detail| RemoteClientUnavailable::ClientSourceUnresolved { detail })?;
+        let (graph, ctx, _) = super::load_entry_from_binary_slice(
+            &repo,
+            &slice,
+            &self.source_roots,
+            &self.entry_path,
+            std::slice::from_ref(&self.qualified_declaration),
+            mode,
+            store,
+        )
+        .map_err(|cause| RemoteClientUnavailable::ClientLoadRefused {
+            detail: cause.to_string(),
+        })?;
+        // The launcher leaves the deeply nested graph for process teardown.
+        std::mem::forget(graph);
+        Ok((slice, ctx))
     }
 }
 
@@ -709,131 +723,127 @@ pub fn prepare_remote_client_program() -> Result<String, String> {
              first"
                 .to_string()
         })?;
-    let (repo, slice) = super::running_binary_source_slice(seed_identity, &program.source_roots)?;
-    let functions = std::slice::from_ref(&program.qualified_declaration);
-    let (graph, ctx, _subject) = super::load_entry_from_binary_slice(
-        &repo,
-        &slice,
-        &program.source_roots,
-        &program.entry_path,
-        functions,
-        crate::v1_interpreter::ExecutionMode::Hermetic,
-        Some(&root),
-    )
-    .map_err(|cause| cause.to_string())?;
-    std::mem::forget(ctx);
-    std::mem::forget(graph);
+    let (slice, _ctx) = program
+        .load(
+            seed_identity,
+            crate::v1_interpreter::ExecutionMode::Hermetic,
+            Some(&root),
+        )
+        .map_err(|cause| cause.detail())?;
     super::binary_slice_stored_key(
         &root,
         &slice,
         &program.source_roots,
         &program.entry_path,
-        functions,
+        std::slice::from_ref(&program.qualified_declaration),
     )
 }
 
-pub fn try_remote_dag_operation(
+fn check_remote_identity() -> Result<(), RemoteClientUnavailable> {
+    let path = remote_identity_file_from_env(&|name| std::env::var(name).ok())
+        .ok_or(RemoteClientUnavailable::IdentityUnconfigured)?;
+    if !path.is_file() {
+        return Err(RemoteClientUnavailable::IdentityFileAbsent {
+            path: path.display().to_string(),
+        });
+    }
+    Ok(())
+}
+
+/// A cold binary slice binds the process to its export directory. Resolve it
+/// once, and hold both client slots until the last operand has finished.
+pub(super) fn try_remote_dag_operations<'a>(
+    operation: &str,
+    targets: &'a [String],
+    host: &str,
+) -> Result<i32, (&'a str, RemoteClientUnavailable)> {
+    let Some(first) = targets.first() else {
+        return Ok(0);
+    };
+    let opening = |cause| (first.as_str(), cause);
+    check_remote_identity().map_err(opening)?;
+    let seed_identity = super::SEED_BUILD_IDENTITY
+        .get()
+        .copied()
+        .ok_or_else(|| opening(RemoteClientUnavailable::SeedIdentityUnbound))?;
+    let _slots = admit_remote_client(&format!("gunbc {operation} (remote)"))
+        .map_err(|detail| opening(RemoteClientUnavailable::ClientSlotRefused { detail }))?;
+    let unresolved = |detail| opening(RemoteClientUnavailable::ClientSourceUnresolved { detail });
+    let program = RemoteClientProgram::of_running_binary().map_err(unresolved)?;
+    let store = super::resolved_program_store_beside_running_binary()
+        .map_err(|cause| unresolved(cause.to_string()))?;
+    let (_, mut ctx) = program
+        .load(
+            seed_identity,
+            crate::v1_interpreter::ExecutionMode::Wet,
+            store.as_deref(),
+        )
+        .map_err(opening)?;
+    let mut worst = 0;
+    for (i, target) in targets.iter().enumerate() {
+        let at_target = |cause| (target.as_str(), cause);
+        if i != 0 {
+            check_remote_identity().map_err(at_target)?;
+            ctx = ctx.fresh_evaluation();
+        }
+        let path = bootstrap_invocation_receipt_path(REMOTE_BUILD_RECEIPT_ROOT)
+            .map_err(|detail| at_target(RemoteClientUnavailable::ReceiptPathRefused { detail }))?;
+        let status = send_remote_operand(
+            &ctx,
+            &program.qualified_declaration,
+            operation,
+            target,
+            host,
+            &path,
+        )
+        .map_err(at_target)?;
+        worst = worst.max(status.clamp(0, 2));
+    }
+    Ok(worst)
+}
+
+fn send_remote_operand(
+    ctx: &crate::v1_interpreter::InterpContext,
+    declaration: &str,
     operation: &str,
     target: &str,
     host: &str,
-) -> RemoteDispatchOutcome {
-    let refused = |cause| RemoteDispatchOutcome::Refused { cause };
-    let env = |name: &str| std::env::var(name).ok();
-    let Some(identity_path) = remote_identity_file_from_env(&env) else {
-        return refused(RemoteClientUnavailable::IdentityUnconfigured);
-    };
-    if !identity_path.is_file() {
-        return refused(RemoteClientUnavailable::IdentityFileAbsent {
-            path: identity_path.display().to_string(),
-        });
-    }
-    let Some(seed_identity) = super::SEED_BUILD_IDENTITY.get().copied() else {
-        return refused(RemoteClientUnavailable::SeedIdentityUnbound);
-    };
-    let _remote_client_slots = match admit_remote_client(&format!("gunbc {operation} (remote)")) {
-        Ok(slots) => slots,
-        Err(detail) => return refused(RemoteClientUnavailable::ClientSlotRefused { detail }),
-    };
-    let receipt_path = match bootstrap_invocation_receipt_path(REMOTE_BUILD_RECEIPT_ROOT) {
-        Ok(path) => path.to_string_lossy().into_owned(),
-        Err(detail) => return refused(RemoteClientUnavailable::ReceiptPathRefused { detail }),
-    };
-    let program = match RemoteClientProgram::of_running_binary() {
-        Ok(program) => program,
-        Err(detail) => return refused(RemoteClientUnavailable::ClientSourceUnresolved { detail }),
-    };
-    let qualified_declaration = program.qualified_declaration.clone();
-    let store = match super::resolved_program_store_beside_running_binary() {
-        Ok(store) => store,
-        Err(cause) => {
-            return refused(RemoteClientUnavailable::ClientSourceUnresolved {
-                detail: cause.to_string(),
-            })
-        }
-    };
-    let (repo, slice) =
-        match super::running_binary_source_slice(seed_identity, &program.source_roots) {
-            Ok(found) => found,
-            Err(detail) => {
-                return refused(RemoteClientUnavailable::ClientSourceUnresolved { detail })
-            }
-        };
-    let (graph, ctx, _subject) = match super::load_entry_from_binary_slice(
-        &repo,
-        &slice,
-        &program.source_roots,
-        &program.entry_path,
-        std::slice::from_ref(&qualified_declaration),
-        crate::v1_interpreter::ExecutionMode::Wet,
-        store.as_deref(),
-    ) {
-        Ok(loaded) => loaded,
-        Err(cause) => {
-            return refused(RemoteClientUnavailable::ClientLoadRefused {
-                detail: cause.to_string(),
-            })
-        }
-    };
-    let operands = vec![
+    receipt_path: &Path,
+) -> Result<i32, RemoteClientUnavailable> {
+    let operands = [
         ("operation".to_string(), operation.to_string()),
         ("target".to_string(), target.to_string()),
         ("identity_file".to_string(), String::new()),
         ("host".to_string(), host.to_string()),
         ("isolation".to_string(), String::new()),
         ("wait_bound".to_string(), String::new()),
-        ("receipt_path".to_string(), receipt_path.clone()),
+        (
+            "receipt_path".to_string(),
+            receipt_path.to_string_lossy().into_owned(),
+        ),
     ];
-    let terminal = match super::run_named_function(&ctx, &qualified_declaration, &operands) {
-        Ok(value) => super::classify_exit(&value, &ctx),
-        Err(err) => {
-            std::mem::forget(ctx);
-            std::mem::forget(graph);
-            return refused(RemoteClientUnavailable::ClientRunRefused {
-                detail: format!("{err:?}"),
-            });
+    let value = super::run_named_function(ctx, declaration, &operands).map_err(|err| {
+        RemoteClientUnavailable::ClientRunRefused {
+            detail: format!("{err:?}"),
         }
-    };
-    std::mem::forget(ctx);
-    std::mem::forget(graph);
-    let receipt = std::fs::read_to_string(&receipt_path).unwrap_or_default();
+    })?;
+    let receipt = std::fs::read_to_string(receipt_path).unwrap_or_default();
     if !receipt.is_empty() {
         print!("{receipt}");
         if !receipt.ends_with('\n') {
             println!();
         }
     }
-    match terminal {
-        super::ExitClass::Success => RemoteDispatchOutcome::Completed { status: 0 },
+    match super::classify_exit(&value, ctx) {
+        super::ExitClass::Success => Ok(0),
         super::ExitClass::Failure { code, reason } => {
             if let Some(text) = reason.filter(|text| !text.is_empty()) {
                 eprintln!("{text}");
             }
-            RemoteDispatchOutcome::Completed {
-                status: if code == 0 { 1 } else { code },
-            }
+            Ok(if code == 0 { 1 } else { code })
         }
         super::ExitClass::NotProcessExit { type_name } => {
-            refused(RemoteClientUnavailable::ClientNotProcessExit { type_name })
+            Err(RemoteClientUnavailable::ClientNotProcessExit { type_name })
         }
     }
 }

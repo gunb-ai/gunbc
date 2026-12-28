@@ -100,8 +100,8 @@ mod remote_client_slots;
 pub(crate) use remote_client_slots::bootstrap_declaration_entry;
 pub use remote_client_slots::{
     execute_dag_verb, run_bootstrap_dag_operation, run_bootstrap_dag_operation_from_running_binary,
-    try_remote_dag_operation, write_remote_client_unavailable_receipt, BootstrapSourceOrigin,
-    DagVerbSpec, RemoteClientUnavailable, RemoteDispatchOutcome,
+    write_remote_client_unavailable_receipt, BootstrapSourceOrigin, DagVerbSpec,
+    RemoteClientUnavailable,
 };
 pub mod required_ci_measurement;
 pub mod stage0_command;
@@ -13569,28 +13569,20 @@ fn run_remotely(verb: RemoteVerb, operands: &[String], host: &str) -> RunVerdict
         "gunbc {}: attempting remote execution by default; receipts in .gunbc-remote-receipts/. {}.",
         verb.operation, verb.runs_here
     );
-    let mut worst = 0;
-    for operand in operands {
-        match try_remote_dag_operation(verb.operation, operand.as_str(), host) {
-            RemoteDispatchOutcome::Completed { status } => {
-                worst = worst.max(status.clamp(0, 2));
-            }
-            RemoteDispatchOutcome::Refused { cause } => {
-                return RunVerdict {
-                    status: 2,
-                    message: Some(remote_client_unavailable_message(
-                        verb,
-                        operand,
-                        &cause,
-                        write_remote_client_unavailable_receipt(&cause),
-                    )),
-                };
-            }
-        }
-    }
-    RunVerdict {
-        status: worst,
-        message: None,
+    match remote_client_slots::try_remote_dag_operations(verb.operation, operands, host) {
+        Ok(status) => RunVerdict {
+            status,
+            message: None,
+        },
+        Err((operand, cause)) => RunVerdict {
+            status: 2,
+            message: Some(remote_client_unavailable_message(
+                verb,
+                operand,
+                &cause,
+                write_remote_client_unavailable_receipt(&cause),
+            )),
+        },
     }
 }
 

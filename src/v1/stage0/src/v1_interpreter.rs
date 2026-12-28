@@ -9076,6 +9076,15 @@ impl InterpContext {
         })
     }
 
+    /// Reuse the resolved declarations for the next entry, discarding all
+    /// evaluation state, including cached effects, counters and deadlines.
+    pub(crate) fn fresh_evaluation(self) -> Self {
+        let mut next =
+            Self::over_scope_indexes(self.indexes, self.execution_mode, self.fixture_store);
+        next.omitted = self.omitted;
+        next
+    }
+
     /// Join shared immutable indexes with FRESH MUTABLE STATE — the per-claim constructor,
     /// cheap by construction: clones `Rc` handles, allocates empty caches, walks no module.
     ///
