@@ -12,12 +12,28 @@ data acceptance_unrelated_module: String = "test.fixture.reference_derived_graph
 data acceptance_subject_path: String = "dag/test/fixture/reference_derived_graph/consumer_both.dag"
 
 data acceptance_repeated_subject_path: String = "dag/test/fixture/reference_derived_graph/consumer_repeated_mention.dag"
+data acceptance_bare_subject_path: String = "dag/test/fixture/reference_derived_graph/consumer_bare_head.dag"
+data acceptance_binop_operand_subject_path: String = "dag/test/fixture/reference_derived_graph/consumer_binop_operand.dag"
 
 data acceptance_provider_path: String = "dag/test/fixture/reference_derived_graph/provider.dag"
 
 data acceptance_std_types_path: String = "dag/std/types.dag"
 
 data acceptance_unrelated_path: String = "dag/test/fixture/reference_derived_graph/unrelated_same_spelled.dag"
+
+data acceptance_bare_subject_module: String = "test.fixture.reference_derived_graph.consumer_bare_head"
+
+data acceptance_binop_operand_subject_module: String = "test.fixture.reference_derived_graph.consumer_binop_operand"
+
+data acceptance_std_integer_module: String = "std.integer"
+data acceptance_std_types_module: String = "std.types"
+data acceptance_consumer_both_module: String = "test.fixture.reference_derived_graph.consumer_both"
+data acceptance_software_module: String = "extdeps.software"
+data acceptance_software_path: String = "dag/extdeps/software.dag"
+data acceptance_software_reference_targets: List<String> = [
+  "extdeps.external_authority",
+  "extdeps.uri"
+]
 
 fn acceptance_population_paths(subject_path: String) -> List<String> {
   [acceptance_provider_path, subject_path, acceptance_std_types_path]
@@ -111,15 +127,6 @@ fn acceptance_injected_leaked_projection() -> List<std.types.FilePath> {
   ]
 }
 
-fn acceptance_repeated_mention_admission() -> gunbc.namespace_cut.namespace_reference_derived_closure_admission.ReferenceDerivedClosureAdmission {
-  gunbc.namespace_cut.namespace_reference_derived_closure_admission.assess_reference_binding_observation(
-    observation: std.reference_binding_observation.RepeatedMentionDependencyObservation {
-      provider_file: acceptance_provider_module as std.types.FilePath,
-      projected_dependencies: acceptance_projection_of(subject_path: acceptance_repeated_subject_path),
-    }
-  )
-}
-
 fn acceptance_unrelated_admission_from(projection: List<std.types.FilePath>) -> gunbc.namespace_cut.namespace_reference_derived_closure_admission.ReferenceDerivedClosureAdmission {
   gunbc.namespace_cut.namespace_reference_derived_closure_admission.assess_reference_binding_observation(
     observation: std.reference_binding_observation.UnrelatedLoadedFileObservation {
@@ -136,9 +143,145 @@ fn acceptance_production_admissions() -> List<gunbc.namespace_cut.namespace_refe
     sibling_branch: acceptance_sc_b_admission_established(),
     later_declaration: acceptance_sc_c_admission_established(),
     distinct_homonyms: acceptance_sc_d_admission_established(),
-    repeated_mention: acceptance_repeated_mention_admission(),
+    repeated_mention: acceptance_designed_repeated_admission(projection: acceptance_projection_of(subject_path: acceptance_repeated_subject_path)),
     unrelated_loaded_file: acceptance_unrelated_admission_from(projection: acceptance_projection_perturbed(subject_path: acceptance_subject_path))
   )
+}
+
+fn acceptance_admissions_with(
+  repeated: gunbc.namespace_cut.namespace_reference_derived_closure_admission.ReferenceDerivedClosureAdmission,
+  unrelated: gunbc.namespace_cut.namespace_reference_derived_closure_admission.ReferenceDerivedClosureAdmission
+) -> List<gunbc.namespace_cut.namespace_reference_derived_closure_admission.ReferenceDerivedClosureAdmission> {
+  gunbc.namespace_cut.namespace_reference_derived_closure_contract.namespace_reference_derived_closure_acceptance_admissions(
+    same_file_neighbour: acceptance_sc_a_admission_established(),
+    sibling_branch: acceptance_sc_b_admission_established(),
+    later_declaration: acceptance_sc_c_admission_established(),
+    distinct_homonyms: acceptance_sc_d_admission_established(),
+    repeated_mention: repeated,
+    unrelated_loaded_file: unrelated
+  )
+}
+
+fn acceptance_reference_target_set(
+  subject_module: String,
+  subject_path: String
+) -> std.optional.Optional<List<String>> {
+  match v2.lens.module_graph.reference_derived_resolution_facts(
+    pool_roots: ["dag"],
+    importers: [v2.lens.module_graph.ModuleDeclarationFact { module: subject_module, path: subject_path }],
+    exclude_substrings: []
+  ) {
+    v2.std.diagnostic.Accepted { value: edges, diagnostics: _ } =>
+      if any(xs: edges, predicate: fn(e) {
+        if e.path == subject_path {
+          if e.target_declared { false } else { true }
+        } else {
+          true
+        }
+      }) {
+        std.optional.Absent
+      } else {
+        std.optional.Present {
+          value: std.list.distinct_by_key(
+            xs: std.algebra.list_map(
+              xs: edges,
+              f: fn(e) {
+                e.target_module
+              }
+            ),
+            key: s => s
+          )
+        }
+      }
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.Absent
+  }
+}
+
+fn acceptance_import_list_set(module_name: String) -> List<String> {
+  std.list.distinct_by_key(
+    xs: v2.lens.module_graph.module_import_names(module_name: module_name),
+    key: s => s
+  )
+}
+
+test fn acceptance_production_module_dependencies_come_from_references() -> Bool {
+  match test.claim.namespace_reference_derived_closure_acceptance.acceptance_reference_target_set(
+    subject_module: test.claim.namespace_reference_derived_closure_acceptance.acceptance_software_module,
+    subject_path: test.claim.namespace_reference_derived_closure_acceptance.acceptance_software_path
+  ) {
+    std.optional.Present { value: targets } =>
+      test.claim.namespace_reference_derived_closure_acceptance.acceptance_same_string_set(
+        a: targets,
+        b: test.claim.namespace_reference_derived_closure_acceptance.acceptance_software_reference_targets
+      )
+    std.optional.Absent => false
+  }
+}
+
+test fn acceptance_bare_head_clean() -> Bool {
+  match test.claim.namespace_reference_derived_closure_acceptance.acceptance_reference_target_set(
+    subject_module: test.claim.namespace_reference_derived_closure_acceptance.acceptance_bare_subject_module,
+    subject_path: test.claim.namespace_reference_derived_closure_acceptance.acceptance_bare_subject_path
+  ) {
+    std.optional.Present { value: targets } =>
+      test.claim.namespace_reference_derived_closure_acceptance.acceptance_same_string_set(a: targets, b: [test.claim.namespace_reference_derived_closure_acceptance.acceptance_std_integer_module])
+    std.optional.Absent => false
+  }
+}
+
+test fn acceptance_bare_head_stays_out_with_its_provider_loaded() -> Bool {
+  match test.claim.namespace_reference_derived_closure_acceptance.acceptance_fold(
+    population_paths: test.claim.namespace_reference_derived_closure_acceptance.acceptance_population_paths(subject_path: test.claim.namespace_reference_derived_closure_acceptance.acceptance_bare_subject_path),
+    importer_path: test.claim.namespace_reference_derived_closure_acceptance.acceptance_bare_subject_path
+  ) {
+    v2.std.diagnostic.Accepted { value: fold, diagnostics: _ } =>
+      v2.lens.module_graph.reference_derived_edge_fold_is_total(fold: fold)
+        && !any(xs: fold.edges, predicate: fn(e) {
+          if e.path == test.claim.namespace_reference_derived_closure_acceptance.acceptance_bare_subject_path {
+            if e.target_declared {
+              if e.target_module == test.claim.namespace_reference_derived_closure_acceptance.acceptance_std_integer_module {
+                false
+              } else {
+                true
+              }
+            } else {
+              true
+            }
+          } else {
+            true
+          }
+        })
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+  }
+}
+
+test fn acceptance_e_targets_derive_from_mentions() -> Bool {
+  test.claim.namespace_reference_derived_closure_acceptance.acceptance_same_string_set(
+    a: test.claim.namespace_reference_derived_closure_acceptance.acceptance_import_list_set(module_name: test.claim.namespace_reference_derived_closure_acceptance.acceptance_consumer_both_module),
+    b: [
+      test.claim.namespace_reference_derived_closure_acceptance.acceptance_std_types_module,
+      test.claim.namespace_reference_derived_closure_acceptance.acceptance_provider_module
+    ]
+  )
+    && match test.claim.namespace_reference_derived_closure_acceptance.acceptance_reference_target_set(
+        subject_module: test.claim.namespace_reference_derived_closure_acceptance.acceptance_consumer_both_module,
+        subject_path: test.claim.namespace_reference_derived_closure_acceptance.acceptance_subject_path
+      ) {
+        std.optional.Present { value: targets } =>
+          test.claim.namespace_reference_derived_closure_acceptance.acceptance_same_string_set(a: targets, b: [test.claim.namespace_reference_derived_closure_acceptance.acceptance_provider_module])
+        std.optional.Absent => false
+      }
+}
+
+test fn binop_operand_qualified_call_reaches_provider_through_the_fold() -> Bool {
+  match test.claim.namespace_reference_derived_closure_acceptance.acceptance_reference_target_set(
+    subject_module: test.claim.namespace_reference_derived_closure_acceptance.acceptance_binop_operand_subject_module,
+    subject_path: test.claim.namespace_reference_derived_closure_acceptance.acceptance_binop_operand_subject_path
+  ) {
+    std.optional.Present { value: targets } =>
+      test.claim.namespace_reference_derived_closure_acceptance.acceptance_same_string_set(a: targets, b: [test.claim.namespace_reference_derived_closure_acceptance.acceptance_provider_module])
+    std.optional.Absent => false
+  }
 }
 
 fn acceptance_is_established(
@@ -151,6 +294,44 @@ fn acceptance_is_established(
   }
 }
 
+fn acceptance_missing_over(
+  admissions: List<gunbc.namespace_cut.namespace_reference_derived_closure_admission.ReferenceDerivedClosureAdmission>
+) -> Bool {
+  let missing = gunbc.namespace_cut.namespace_reference_derived_closure_contract.reference_derived_closure_missing_capabilities(
+    admissions: admissions
+  )
+  length(xs: missing) == 0
+}
+
+fn acceptance_designed_projection_provider_once() -> List<std.types.FilePath> {
+  [acceptance_provider_module as std.types.FilePath]
+}
+
+fn acceptance_designed_projection_provider_duplicated() -> List<std.types.FilePath> {
+  [
+    acceptance_provider_module as std.types.FilePath,
+    acceptance_provider_module as std.types.FilePath
+  ]
+}
+
+fn acceptance_designed_projection_unrelated_leaked() -> List<std.types.FilePath> {
+  [
+    acceptance_provider_module as std.types.FilePath,
+    acceptance_unrelated_module as std.types.FilePath
+  ]
+}
+
+fn acceptance_designed_repeated_admission(
+  projection: List<std.types.FilePath>
+) -> gunbc.namespace_cut.namespace_reference_derived_closure_admission.ReferenceDerivedClosureAdmission {
+  gunbc.namespace_cut.namespace_reference_derived_closure_admission.assess_reference_binding_observation(
+    observation: std.reference_binding_observation.RepeatedMentionDependencyObservation {
+      provider_file: acceptance_provider_module as std.types.FilePath,
+      projected_dependencies: projection,
+    }
+  )
+}
+
 test fn witness_namespace_reference_derived_closure_closing_contract_holds() -> Bool {
   gunbc.namespace_cut.namespace_reference_derived_closure_contract.reference_derived_closure_closing_contract_holds(admissions: acceptance_production_admissions())
 }
@@ -158,11 +339,14 @@ test fn witness_namespace_reference_derived_closure_closing_contract_holds() -> 
 test fn production_establishes_e_and_f_and_pool_perturbation_is_caught() -> Bool {
   let production = acceptance_projection_of(subject_path: acceptance_subject_path)
   let perturbed = acceptance_projection_perturbed(subject_path: acceptance_subject_path)
-  acceptance_is_established(admission: acceptance_repeated_mention_admission())
-    && acceptance_is_established(
-      admission: acceptance_unrelated_admission_from(projection: production)
-    )
-    && gunbc.namespace_cut.namespace_reference_derived_closure_contract.reference_derived_closure_closing_contract_holds(admissions: acceptance_production_admissions())
+  let repeated = acceptance_designed_repeated_admission(
+    projection: acceptance_projection_of(subject_path: acceptance_repeated_subject_path)
+  )
+  let unrelated = acceptance_unrelated_admission_from(projection: production)
+  let closed_admissions = acceptance_admissions_with(repeated: repeated, unrelated: unrelated)
+  acceptance_is_established(admission: repeated)
+    && acceptance_is_established(admission: unrelated)
+    && gunbc.namespace_cut.namespace_reference_derived_closure_contract.reference_derived_closure_closing_contract_holds(admissions: closed_admissions)
     && any(xs: production, p => p == (acceptance_provider_module as std.types.FilePath))
     && !any(xs: production, p => p == (acceptance_unrelated_module as std.types.FilePath))
     && acceptance_same_string_set(
@@ -170,44 +354,56 @@ test fn production_establishes_e_and_f_and_pool_perturbation_is_caught() -> Bool
       b: perturbed |> map(p => p as String)
     )
     && !any(xs: perturbed, p => p == (acceptance_unrelated_module as std.types.FilePath))
-    && !acceptance_is_established(admission: acceptance_unrelated_admission_from(projection: acceptance_injected_leaked_projection()))
-}
-
-test fn acceptance_e_established_from_production() -> Bool {
-  acceptance_is_established(admission: acceptance_repeated_mention_admission())
-}
-
-test fn acceptance_f_established_from_production() -> Bool {
-  acceptance_is_established(
-    admission: acceptance_unrelated_admission_from(
-      projection: acceptance_projection_perturbed(subject_path: acceptance_subject_path)
+    && !acceptance_is_established(
+      admission: acceptance_unrelated_admission_from(projection: acceptance_injected_leaked_projection())
     )
-  )
+    && acceptance_missing_over(admissions: closed_admissions)
+    && acceptance_sc_inhabit_ready()
 }
 
-fn acceptance_capability_name(
-  c: gunbc.namespace_cut.namespace_reference_derived_closure_admission.ReferenceDerivedClosureCapability
-) -> String {
-  match c {
-    gunbc.namespace_cut.namespace_reference_derived_closure_admission.SameFileEarlierNeighbourVisible => "SameFileEarlierNeighbourVisible"
-    gunbc.namespace_cut.namespace_reference_derived_closure_admission.SiblingDecisionBranchExcluded => "SiblingDecisionBranchExcluded"
-    gunbc.namespace_cut.namespace_reference_derived_closure_admission.LaterDeclarationExcluded => "LaterDeclarationExcluded"
-    gunbc.namespace_cut.namespace_reference_derived_closure_admission.DistinctSameSpelledDeclarationsPreserved => "DistinctSameSpelledDeclarationsPreserved"
-    gunbc.namespace_cut.namespace_reference_derived_closure_admission.RepeatedMentionsCollapseDependency => "RepeatedMentionsCollapseDependency"
-    gunbc.namespace_cut.namespace_reference_derived_closure_admission.UnrelatedLoadedFileExcluded => "UnrelatedLoadedFileExcluded"
-  }
+test fn acceptance_e_established_over_designed_values() -> Bool {
+  acceptance_sc_admission_shape(
+    admission: acceptance_designed_repeated_admission(projection: acceptance_designed_projection_provider_once())
+  ) == "Established:RepeatedMentionsCollapseDependency"
 }
 
-fn acceptance_missing_is_empty() -> Bool {
-  let missing = gunbc.namespace_cut.namespace_reference_derived_closure_contract.reference_derived_closure_missing_capabilities(
-    admissions: acceptance_production_admissions()
-  )
-  let names = missing |> map(c => acceptance_capability_name(c: c))
-  acceptance_same_string_set(a: names, b: [])
+test fn acceptance_e_duplicated_dependency_refuses() -> Bool {
+  acceptance_sc_admission_shape(
+    admission: acceptance_designed_repeated_admission(projection: acceptance_designed_projection_provider_duplicated())
+  ) == "Refused:RepeatedMentionsCollapseDependency:RepeatedMentionDuplicatedDependency"
+}
+
+test fn acceptance_f_established_over_designed_values() -> Bool {
+  acceptance_sc_admission_shape(
+    admission: acceptance_unrelated_admission_from(projection: acceptance_designed_projection_provider_once())
+  ) == "Established:UnrelatedLoadedFileExcluded"
+}
+
+test fn acceptance_e_unrelated_only_wrong_file_refuses() -> Bool {
+  acceptance_sc_admission_shape(
+    admission: acceptance_designed_repeated_admission(projection: [acceptance_unrelated_module as std.types.FilePath])
+  ) == "Refused:RepeatedMentionsCollapseDependency:RepeatedMentionDuplicatedDependency"
+}
+
+test fn acceptance_f_unrelated_only_wrong_file_refuses() -> Bool {
+  acceptance_sc_admission_shape(
+    admission: acceptance_unrelated_admission_from(projection: [acceptance_unrelated_module as std.types.FilePath])
+  ) == "Refused:UnrelatedLoadedFileExcluded:UnrelatedLoadedFileDependencyLeaked"
+}
+
+test fn acceptance_f_unrelated_leak_is_caught() -> Bool {
+  acceptance_sc_admission_shape(
+    admission: acceptance_unrelated_admission_from(projection: acceptance_designed_projection_unrelated_leaked())
+  ) == "Refused:UnrelatedLoadedFileExcluded:UnrelatedLoadedFileDependencyLeaked"
 }
 
 test fn acceptance_closing_frontier_is_empty() -> Bool {
-  acceptance_missing_is_empty()
+  acceptance_missing_over(
+    admissions: acceptance_admissions_with(
+      repeated: acceptance_designed_repeated_admission(projection: acceptance_designed_projection_provider_once()),
+      unrelated: acceptance_unrelated_admission_from(projection: acceptance_designed_projection_provider_once())
+    )
+  )
 }
 
 data acceptance_sc_module: String = "test.claim.sc267_subject"
@@ -356,6 +552,19 @@ fn acceptance_sc_inputs(
     module_paths: module_paths,
     exposure_rows: exposure_rows,
     authored_order_rows: authored_order_rows,
+  }
+}
+
+fn acceptance_capability_name(
+  c: gunbc.namespace_cut.namespace_reference_derived_closure_admission.ReferenceDerivedClosureCapability
+) -> String {
+  match c {
+    gunbc.namespace_cut.namespace_reference_derived_closure_admission.SameFileEarlierNeighbourVisible => "SameFileEarlierNeighbourVisible"
+    gunbc.namespace_cut.namespace_reference_derived_closure_admission.SiblingDecisionBranchExcluded => "SiblingDecisionBranchExcluded"
+    gunbc.namespace_cut.namespace_reference_derived_closure_admission.LaterDeclarationExcluded => "LaterDeclarationExcluded"
+    gunbc.namespace_cut.namespace_reference_derived_closure_admission.DistinctSameSpelledDeclarationsPreserved => "DistinctSameSpelledDeclarationsPreserved"
+    gunbc.namespace_cut.namespace_reference_derived_closure_admission.RepeatedMentionsCollapseDependency => "RepeatedMentionsCollapseDependency"
+    gunbc.namespace_cut.namespace_reference_derived_closure_admission.UnrelatedLoadedFileExcluded => "UnrelatedLoadedFileExcluded"
   }
 }
 
@@ -686,7 +895,8 @@ fn acceptance_sc_inhabit_ready() -> Bool {
                         index: v2.std.symbol_index.empty_symbol_index(),
                         root: scoped.tree.root,
                         record_declarations: v2.compiler.normalized_tree.normalized_tree_record_declarations(t: scoped.tree),
-                        resource_declarations: v2.compiler.normalized_tree.normalized_tree_resource_declarations(t: scoped.tree)
+                        resource_declarations: v2.compiler.normalized_tree.normalized_tree_resource_declarations(t: scoped.tree),
+                        fn_declarations: v2.compiler.normalized_tree.normalized_tree_fn_declarations(t: scoped.tree)
                       )
                       match v2.compiler.occurrence_transport_assembly.assemble_occurrence_transport(
                         tree: scoped.tree,
@@ -779,6 +989,3 @@ fn acceptance_sc_inhabit_asserts(
     )
 }
 
-test fn production_occurrence_transport_assembly_inhabits_the_route() -> Bool {
-  acceptance_sc_inhabit_ready()
-}

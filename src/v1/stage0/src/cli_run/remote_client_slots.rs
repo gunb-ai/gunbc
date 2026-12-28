@@ -20,10 +20,12 @@
 //! order: on arrival each draws a ticket from a monotonic sequence kept in the unit directory,
 //! under the admission lock, and only the oldest live waiter is ever decided -- a younger one waits
 //! while any older one does, however much is free -- so the head of the queue is held back by
-//! nothing but its own footprint, and an expensive client is never starved by cheap ones. The
-//! charge is held by the process until it exits, so a client that runs several labels keeps the
-//! memory it retains between them charged; a charge that must grow releases its units and
-//! re-registers at its own ticket in one step under the admission lock. A directory or a file the
+//! nothing but its own footprint, and an expensive client is never starved by cheap ones. One
+//! request loads its program once and is charged once, whatever its operand count, and the charge
+//! is held until the request's last operand has finished and released on every way out of it,
+//! refusals and errors included; a charge that must grow (a stored program gone since the probe,
+//! resolved instead) releases its units and re-registers at its own ticket in one step under the
+//! admission lock. A directory or a file the
 //! accounting cannot read refuses rather than counting as empty. The locks live on open file descriptors
 //! (close-on-exec), so the kernel releases them when the process ends, however it ends; there are
 //! no pid files to go stale.
@@ -90,8 +92,9 @@ fn read_host_memory() -> Result<HostMemory, String> {
     parse_meminfo(&text)
 }
 
-/// The memory units this process holds. It lives in [`HELD_CHARGE`] from the first admission until
-/// the process exits; dropping it (or the process ending) releases every unit.
+/// The memory units one remote request holds for its one loaded program. It is a local of the
+/// request ([`run_charged_batch`]), so every way out of the request -- an answer, a refusal or an
+/// error -- drops it, and dropping it (or the process ending) releases every unit.
 #[derive(Debug, Default)]
 pub(crate) struct ClientCharge {
     units: Vec<File>,
@@ -105,8 +108,6 @@ impl ClientCharge {
         self.units.len() as u64
     }
 }
-
-static HELD_CHARGE: std::sync::Mutex<Option<ClientCharge>> = std::sync::Mutex::new(None);
 
 /// Whether this process is exempt: a served/deployed unit (`GUNBC_WORKSPACE_ROOT`) or CI
 /// (`GITHUB_ACTIONS=true`) -- the same exemptions `gunbc test`'s route reads.
@@ -502,36 +503,66 @@ pub(crate) fn slot_dir(env: &dyn Fn(&str) -> Option<String>, worktree: &Path) ->
     }
 }
 
-/// The admission the remote client's launcher calls before it loads anything, with the load mode
-/// it is about to use. The charge is kept in [`HELD_CHARGE`] for the rest of the process. `Ok` once
-/// charged or when exempt; `Err` is the refusal text.
-pub(crate) fn admit_remote_client(verb: &str, mode: RemoteClientLoadMode) -> Result<(), String> {
-    let env = |name: &str| std::env::var(name).ok();
-    if exempt(&env) {
-        return Ok(());
+/// Where and against what a remote request is charged: the host's unit directory, its budget and
+/// its memory reading. `None` for the directory is an exempt process (a served unit or CI), which
+/// is charged nothing.
+struct RemoteClientAdmissionSite {
+    dir: Option<PathBuf>,
+    budget: u64,
+    memory: Box<dyn Fn() -> Result<HostMemory, String>>,
+    verb: String,
+}
+
+impl RemoteClientAdmissionSite {
+    fn of_host(verb: &str) -> Result<Self, String> {
+        let env = |name: &str| std::env::var(name).ok();
+        let verb = verb.to_string();
+        if exempt(&env) {
+            return Ok(Self {
+                dir: None,
+                budget: 0,
+                memory: Box::new(read_host_memory),
+                verb,
+            });
+        }
+        if let Some(name) = retired_count_env(&env) {
+            return Err(format!(
+                "{name} is set, but the remote client is no longer admitted by a count: it is charged its memory footprint against the host's budget (gunbc.compute.remote_client_admission). Unset {name}"
+            ));
+        }
+        let host = read_host_memory()?;
+        let worktree = std::env::current_dir().map_err(|e| {
+            format!("cannot read the working directory to find its unit directory: {e}")
+        })?;
+        let worktree = worktree.canonicalize().unwrap_or(worktree);
+        Ok(Self {
+            dir: Some(slot_dir(&env, &worktree)),
+            budget: remote_client_budget_units(host.installed_kib),
+            memory: Box::new(read_host_memory),
+            verb,
+        })
     }
-    if let Some(name) = retired_count_env(&env) {
-        return Err(format!(
-            "{name} is set, but the remote client is no longer admitted by a count: it is charged its memory footprint against the host's budget (gunbc.compute.remote_client_admission). Unset {name}"
-        ));
+
+    /// Charge `current` up to `mode`'s footprint, waiting as the admission decides.
+    fn charge(
+        &self,
+        current: ClientCharge,
+        mode: RemoteClientLoadMode,
+    ) -> Result<ClientCharge, String> {
+        let Some(dir) = &self.dir else {
+            return Ok(current);
+        };
+        charge(
+            dir,
+            current,
+            mode,
+            self.budget,
+            &*self.memory,
+            &self.verb,
+            |l| eprintln!("{l}"),
+        )
+        .map_err(|e| format!("{e} (set {SLOT_DIR_ENV} to a writable directory)"))
     }
-    let host = read_host_memory()?;
-    let budget = remote_client_budget_units(host.installed_kib);
-    let worktree = std::env::current_dir().map_err(|e| {
-        format!("cannot read the working directory to find its unit directory: {e}")
-    })?;
-    let worktree = worktree.canonicalize().unwrap_or(worktree);
-    let dir = slot_dir(&env, &worktree);
-    let mut held = HELD_CHARGE
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let current = held.take().unwrap_or_default();
-    let charged = charge(&dir, current, mode, budget, &read_host_memory, verb, |l| {
-        eprintln!("{l}")
-    })
-    .map_err(|e| format!("{e} (set {SLOT_DIR_ENV} to a writable directory)"))?;
-    *held = Some(charged);
-    Ok(())
 }
 
 /// The load mode of a client whose program comes from the running binary's slice: a stored program
@@ -578,74 +609,11 @@ pub(crate) fn bootstrap_invocation_receipt_path(receipt_root: &str) -> Result<Pa
     Ok(Path::new(receipt_root).join(format!("receipt-{}-{sequence}", std::process::id())))
 }
 
-/// Where a `.dag`-backed CLI verb's program is resolved from: the realization of
-/// `gunbc.cli_dispatch_surface::CliBootstrapSourceOrigin`.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum BootstrapSourceOrigin {
-    CallerWorktree,
-    RunningBinary,
-}
-
-/// Table/data-driven specification for a `.dag`-backed CLI verb (`build`, `converge`, or
-/// default remote execution).
-pub struct DagVerbSpec<'a> {
-    pub origin: BootstrapSourceOrigin,
-    pub source_roots: &'a [String],
-    pub entry_path: &'a str,
-    pub declaration_module: &'a str,
-    pub declaration_name: &'a str,
-    pub public_operands: Vec<(String, String)>,
-    pub receipt_parameter: &'a str,
-    pub receipt_root: &'a str,
-}
-
 const REMOTE_BUILD_CLIENT_MODULE: &str = "gunbc.compute.remote_build_client";
 const REMOTE_BUILD_CLIENT_ENTRY_DECL: &str = "remote_build_operator_cli_entry";
 const REMOTE_BUILD_RECEIPT_ROOT: &str = ".gunbc-remote-receipts";
 const REMOTE_BUILD_IDENTITY_ENV: &str = "GUNBC_REMOTE_BUILD_IDENTITY_FILE";
 const REMOTE_BUILD_IDENTITY_HOME_REL: &str = ".ssh/gunbc-remote-build";
-
-pub fn run_bootstrap_dag_operation(
-    source_roots: &[String],
-    entry_path: &str,
-    declaration_module: &str,
-    declaration_name: &str,
-    public_operands: Vec<(String, String)>,
-    receipt_parameter: &str,
-    receipt_root: &str,
-) -> ! {
-    execute_dag_verb(DagVerbSpec {
-        origin: BootstrapSourceOrigin::CallerWorktree,
-        source_roots,
-        entry_path,
-        declaration_module,
-        declaration_name,
-        public_operands,
-        receipt_parameter,
-        receipt_root,
-    })
-}
-
-pub fn run_bootstrap_dag_operation_from_running_binary(
-    source_roots: &[String],
-    entry_path: &str,
-    declaration_module: &str,
-    declaration_name: &str,
-    public_operands: Vec<(String, String)>,
-    receipt_parameter: &str,
-    receipt_root: &str,
-) -> ! {
-    execute_dag_verb(DagVerbSpec {
-        origin: BootstrapSourceOrigin::RunningBinary,
-        source_roots,
-        entry_path,
-        declaration_module,
-        declaration_name,
-        public_operands,
-        receipt_parameter,
-        receipt_root,
-    })
-}
 
 fn exit_without_teardown(status: i32) -> ! {
     use std::io::Write;
@@ -654,68 +622,27 @@ fn exit_without_teardown(status: i32) -> ! {
     unsafe { libc::_exit(status) }
 }
 
-pub fn execute_dag_verb(mut spec: DagVerbSpec<'_>) -> ! {
+/// Build and converge resolve their modeled declaration in the caller's worktree.
+pub fn run_bootstrap_dag_operation(
+    source_roots: &[String],
+    entry_path: &str,
+    declaration_module: &str,
+    declaration_name: &str,
+    mut public_operands: Vec<(String, String)>,
+    receipt_parameter: &str,
+    receipt_root: &str,
+) -> ! {
     let Some(seed_identity) = super::SEED_BUILD_IDENTITY.get().copied() else {
         eprintln!(
             "REFUSED: no seed build identity was bound before dispatch, so a bootstrap receipt could not name the seed that ran it"
         );
         std::process::exit(2);
     };
-    if spec.source_roots.is_empty()
-        || spec.entry_path.is_empty()
-        || spec.declaration_module.is_empty()
-    {
+    if source_roots.is_empty() || entry_path.is_empty() || declaration_module.is_empty() {
         eprintln!("REFUSED: known bootstrap operation has an incomplete modeled binding");
         std::process::exit(2);
     }
-    let qualified_declaration = format!("{}.{}", spec.declaration_module, spec.declaration_name);
-    let store = match super::resolved_program_store_beside_running_binary() {
-        Ok(store) => store,
-        Err(cause) => {
-            eprintln!(
-                "REFUSED: bootstrap operation at `{}`: {cause}",
-                spec.entry_path
-            );
-            std::process::exit(cause.exit_status());
-        }
-    };
-    // The running binary's slice is read before admission, because it decides the load mode the
-    // client is charged for; reading it costs a few git object lookups, not the load.
-    let binary_slice = match spec.origin {
-        BootstrapSourceOrigin::CallerWorktree => None,
-        BootstrapSourceOrigin::RunningBinary => {
-            match super::running_binary_source_slice(seed_identity, spec.source_roots) {
-                Ok(found) => Some(found),
-                Err(cause) => {
-                    eprintln!(
-                        "REFUSED: bootstrap operation `{qualified_declaration}` runs from the running \
-                         binary's sources and could not read them: {cause}. Nothing was resolved or \
-                         sent"
-                    );
-                    std::process::exit(2);
-                }
-            }
-        }
-    };
-    if spec.declaration_module == REMOTE_BUILD_CLIENT_MODULE {
-        // A caller-worktree program is found in the store only by re-observing its read set, which
-        // is the load itself, so it is charged as the resolve it may be.
-        let mode = match &binary_slice {
-            None => RemoteClientLoadMode::InProcessResolve,
-            Some((_, slice)) => binary_slice_load_mode(
-                store.as_deref(),
-                slice,
-                spec.source_roots,
-                spec.entry_path,
-                std::slice::from_ref(&qualified_declaration),
-            ),
-        };
-        if let Err(why) = admit_remote_client("gunbc remote", mode) {
-            eprintln!("gunbc remote: REFUSED: {why}");
-            std::process::exit(2);
-        }
-    }
-    let receipt_path = match bootstrap_invocation_receipt_path(spec.receipt_root) {
+    let receipt_path = match bootstrap_invocation_receipt_path(receipt_root) {
         Ok(path) => path,
         Err(error) => {
             eprintln!("REFUSED: {error}");
@@ -723,43 +650,27 @@ pub fn execute_dag_verb(mut spec: DagVerbSpec<'_>) -> ! {
         }
     };
     let receipt_path = receipt_path.to_string_lossy().into_owned();
-    spec.public_operands
-        .push((spec.receipt_parameter.to_string(), receipt_path.clone()));
-    let loaded = match &binary_slice {
-        None => {
-            if let Err(cause) = super::bind_process_workspace_root(spec.source_roots) {
-                eprintln!(
-                    "REFUSED: bootstrap operation at `{}`: {cause}",
-                    spec.entry_path
-                );
-                std::process::exit(2);
-            }
-            super::load_entry_for_functions(
-                &super::EntrySession::per_entry(spec.source_roots),
-                super::ProgramEntry::Path(spec.entry_path),
-                std::slice::from_ref(&qualified_declaration),
-                crate::v1_interpreter::ExecutionMode::Wet,
-                store.as_deref(),
-                None,
-            )
+    public_operands.push((receipt_parameter.to_string(), receipt_path.clone()));
+    let qualified_declaration = format!("{declaration_module}.{declaration_name}");
+    let store = match super::resolved_program_store_beside_running_binary() {
+        Ok(store) => store,
+        Err(cause) => {
+            eprintln!("REFUSED: bootstrap operation at `{entry_path}`: {cause}");
+            std::process::exit(cause.exit_status());
         }
-        Some((repo, slice)) => super::load_entry_from_binary_slice(
-            repo,
-            slice,
-            spec.source_roots,
-            spec.entry_path,
-            std::slice::from_ref(&qualified_declaration),
-            crate::v1_interpreter::ExecutionMode::Wet,
-            store.as_deref(),
-            &mut || {
-                if spec.declaration_module == REMOTE_BUILD_CLIENT_MODULE {
-                    admit_remote_client("gunbc remote", RemoteClientLoadMode::InProcessResolve)
-                } else {
-                    Ok(())
-                }
-            },
-        ),
     };
+    if let Err(cause) = super::bind_process_workspace_root(source_roots) {
+        eprintln!("REFUSED: bootstrap operation at `{entry_path}`: {cause}");
+        std::process::exit(2);
+    }
+    let loaded = super::load_entry_for_functions(
+        &super::EntrySession::per_entry(source_roots),
+        super::ProgramEntry::Path(entry_path),
+        std::slice::from_ref(&qualified_declaration),
+        crate::v1_interpreter::ExecutionMode::Wet,
+        store.as_deref(),
+        None,
+    );
     let (graph, ctx) = match loaded {
         Ok((graph, ctx, _subject)) => (graph, ctx),
         Err(cause) => {
@@ -769,26 +680,18 @@ pub fn execute_dag_verb(mut spec: DagVerbSpec<'_>) -> ! {
                     "refused"
                 }
             };
-            eprintln!(
-                "REFUSED: bootstrap operation {what} at `{}`: {cause}",
-                spec.entry_path
-            );
+            eprintln!("REFUSED: bootstrap operation {what} at `{entry_path}`: {cause}");
             std::process::exit(cause.exit_status());
         }
     };
-    let terminal = match super::run_named_function(
-        &ctx,
-        &qualified_declaration,
-        &spec.public_operands,
-    ) {
+    let terminal = match super::run_named_function(&ctx, &qualified_declaration, &public_operands) {
         Ok(value) => super::classify_exit(&value, &ctx),
         Err(super::NamedFunctionRefusal::FunctionAbsent) => {
             std::mem::forget(ctx);
             std::mem::forget(graph);
             eprintln!(
                 "REFUSED: bound bootstrap declaration `{qualified_declaration}` \
-                 is absent from `{}`",
-                spec.entry_path
+                 is absent from `{entry_path}`"
             );
             exit_without_teardown(1);
         }
@@ -826,22 +729,18 @@ pub fn execute_dag_verb(mut spec: DagVerbSpec<'_>) -> ! {
     match terminal {
         super::ExitClass::Success => {
             eprintln!(
-                "BOOTSTRAP-RECEIPT seed={seed_identity} entry={} \
-                 declaration={}.{} \
-                 class=BootstrapSuccessorOperation terminal=ExitSuccess",
-                spec.entry_path, spec.declaration_module, spec.declaration_name
+                "BOOTSTRAP-RECEIPT seed={seed_identity} entry={entry_path} \
+                 declaration={qualified_declaration} \
+                 class=BootstrapSuccessorOperation terminal=ExitSuccess"
             );
             exit_without_teardown(0);
         }
         super::ExitClass::Failure { code, reason } => {
-            let status = if code == 0 { 1 } else { code };
+            let status = crate::std_process::failure_exit_status(code.into()) as i32;
             eprintln!(
-                "BOOTSTRAP-RECEIPT seed={seed_identity} entry={} \
-                 declaration={}.{} \
+                "BOOTSTRAP-RECEIPT seed={seed_identity} entry={entry_path} \
+                 declaration={qualified_declaration} \
                  class=BootstrapSuccessorOperation terminal=ExitFailure({status}){}",
-                spec.entry_path,
-                spec.declaration_module,
-                spec.declaration_name,
                 reason
                     .map(|text| format!(" reason={text}"))
                     .unwrap_or_default()
@@ -850,28 +749,12 @@ pub fn execute_dag_verb(mut spec: DagVerbSpec<'_>) -> ! {
         }
         super::ExitClass::NotProcessExit { type_name } => {
             eprintln!(
-                "REFUSED: bootstrap declaration `{}.{}` \
-                 returned `{type_name}`, not ProcessExit",
-                spec.declaration_module, spec.declaration_name
+                "REFUSED: bootstrap declaration `{qualified_declaration}` \
+                 returned `{type_name}`, not ProcessExit"
             );
             exit_without_teardown(2);
         }
     }
-}
-
-/// Outcome of sending a `gunbc test` request to a remote-build serving host.
-///
-/// There is no third arm that runs the request here: when the remote client cannot be asked at
-/// all, the answer is a typed refusal with its receipt (operator ruling 2026-12-20: `gunbc test`
-/// never falls back to local execution; `--wet` and `--record` are the local routes).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum RemoteDispatchOutcome {
-    /// The remote client ran and decided the terminal: its receipt and reason are printed and the
-    /// process exits with `status`. A walk that found no host free is one of these -- the client's
-    /// own typed not-sent answer, carrying its own receipt.
-    Completed { status: i32 },
-    /// The remote client could not be asked: nothing was sent and nothing ran here.
-    Refused { cause: RemoteClientUnavailable },
 }
 
 /// Why the remote client could not be asked. Each arm is located at the step that failed.
@@ -966,11 +849,8 @@ pub(crate) fn remote_identity_file_from_env(
     }
 }
 
-/// Run `operation` (`"test"` or `"compile"`) for `target` on a remote-build serving host in-process, through the
-/// remote client's own entry, with `host` as its pin (empty: the client walks the roster). The pin
-/// is read by the client (`gunbc.compute.remote_build` `remote_build_host_pin`), never here.
 /// The program the remote client runs: one entry function, read from the running binary's own
-/// sources under these roots. `try_remote_dag_operation` loads it on every dispatch and
+/// sources under these roots. `try_remote_dag_operations` loads it once per batch and
 /// [`prepare_remote_client_program`] stores it at publish time, so both name the program from here and
 /// the stored program's key (compiler, roots, entry, function, slice) is the one the dispatch looks up.
 struct RemoteClientProgram {
@@ -991,6 +871,61 @@ impl RemoteClientProgram {
                 "{REMOTE_BUILD_CLIENT_MODULE}.{REMOTE_BUILD_CLIENT_ENTRY_DECL}"
             ),
         })
+    }
+
+    /// The running binary's source slice for this program. It is read before the request is
+    /// charged, because whether its program is already stored decides the load mode it is charged
+    /// for; reading it costs a few git object lookups, not the load.
+    fn slice(
+        &self,
+        seed_identity: &str,
+    ) -> Result<(PathBuf, super::resolved_program_store::BinarySourceSlice), RemoteClientUnavailable>
+    {
+        super::running_binary_source_slice(seed_identity, &self.source_roots)
+            .map_err(|detail| RemoteClientUnavailable::ClientSourceUnresolved { detail })
+    }
+
+    /// The load mode the slice's program would be loaded in.
+    fn load_mode(
+        &self,
+        store: Option<&Path>,
+        slice: &super::resolved_program_store::BinarySourceSlice,
+    ) -> RemoteClientLoadMode {
+        binary_slice_load_mode(
+            store,
+            slice,
+            &self.source_roots,
+            &self.entry_path,
+            std::slice::from_ref(&self.qualified_declaration),
+        )
+    }
+
+    /// Load the program once. `before_resolve` runs on the loader's resolve arm only, before it
+    /// resolves anything, so a stored entry gone since the probe is charged as the resolve it is.
+    fn load(
+        &self,
+        repo: &Path,
+        slice: &super::resolved_program_store::BinarySourceSlice,
+        mode: crate::v1_interpreter::ExecutionMode,
+        store: Option<&Path>,
+        before_resolve: &mut dyn FnMut() -> Result<(), String>,
+    ) -> Result<crate::v1_interpreter::InterpContext, RemoteClientUnavailable> {
+        let (graph, ctx, _) = super::load_entry_from_binary_slice(
+            repo,
+            slice,
+            &self.source_roots,
+            &self.entry_path,
+            std::slice::from_ref(&self.qualified_declaration),
+            mode,
+            store,
+            before_resolve,
+        )
+        .map_err(|cause| RemoteClientUnavailable::ClientLoadRefused {
+            detail: cause.to_string(),
+        })?;
+        // The launcher leaves the deeply nested graph for process teardown.
+        std::mem::forget(graph);
+        Ok(ctx)
     }
 }
 
@@ -1016,89 +951,36 @@ pub fn prepare_remote_client_program() -> Result<String, String> {
              first"
                 .to_string()
         })?;
-    let (repo, slice) = super::running_binary_source_slice(seed_identity, &program.source_roots)?;
-    let functions = std::slice::from_ref(&program.qualified_declaration);
-    let (graph, ctx, _subject) = super::load_entry_from_binary_slice(
-        &repo,
-        &slice,
-        &program.source_roots,
-        &program.entry_path,
-        functions,
-        crate::v1_interpreter::ExecutionMode::Hermetic,
-        Some(&root),
-        &mut || Ok(()),
-    )
-    .map_err(|cause| cause.to_string())?;
-    std::mem::forget(ctx);
-    std::mem::forget(graph);
+    let (repo, slice) = program
+        .slice(seed_identity)
+        .map_err(|cause| cause.detail())?;
+    let _ctx = program
+        .load(
+            &repo,
+            &slice,
+            crate::v1_interpreter::ExecutionMode::Hermetic,
+            Some(&root),
+            &mut || Ok(()),
+        )
+        .map_err(|cause| cause.detail())?;
     super::binary_slice_stored_key(
         &root,
         &slice,
         &program.source_roots,
         &program.entry_path,
-        functions,
+        std::slice::from_ref(&program.qualified_declaration),
     )
 }
 
-/// What identifies the client program a remote dispatch loads: it is a pure function of the
-/// running binary's source slice, the entry and the declaration, so within one process every label
-/// asks for the same one.
-#[derive(Clone, Debug, PartialEq, Eq)]
-struct CarriedClientKey {
-    entry_path: String,
-    declaration: String,
-    closure: String,
-}
-
-/// The client program a multi-label process loaded for its first label. Every label's load used to
-/// be retained for the rest of the process, so a run of N labels held N copies while charged for
-/// one; the first is carried to every later label instead, and it is the one the charge covers.
-struct CarriedClient {
-    key: CarriedClientKey,
-    graph: Rc<crate::v1_compiler_compile::ResolvedGraph>,
-    ctx: crate::v1_interpreter::InterpContext,
-}
-
-thread_local! {
-    /// Leaked, as every load was retained before: the process never tears the program down.
-    static CARRIED_CLIENT: std::cell::Cell<Option<&'static CarriedClient>> =
-        const { std::cell::Cell::new(None) };
-}
-
-/// The client program for one dispatch: the one this process already carries when the key is the
-/// same, else `load`ed once and carried for the rest of the process. A process is bound to the one
-/// source slice its first resolve exported, so a second load that took the resolve arm would export
-/// another slice and refuse ("the workspace root was already bound"); carrying is what makes a
-/// later label run rather than load.
-fn carried_client(
-    key: CarriedClientKey,
-    load: impl FnOnce() -> Result<
-        (
-            Rc<crate::v1_compiler_compile::ResolvedGraph>,
-            crate::v1_interpreter::InterpContext,
-        ),
-        RemoteClientUnavailable,
-    >,
-) -> Result<&'static CarriedClient, RemoteClientUnavailable> {
-    // A later label of this process: the program its first label loaded is the same program (the
-    // key is the running binary's own slice, entry and declaration), is still retained and still
-    // charged, so it is run again rather than loaded again. A different program in the same process
-    // would be a second retained load the charge does not cover, so it refuses.
-    if let Some(held) = CARRIED_CLIENT.with(|c| c.get()) {
-        if held.key != key {
-            return Err(RemoteClientUnavailable::ClientRunRefused {
-                detail: format!(
-                    "this process already carries the client program {:?} and was asked for {key:?}; a second retained program would be uncharged, so nothing was loaded",
-                    held.key
-                ),
-            });
-        }
-        return Ok(held);
+fn check_remote_identity() -> Result<(), RemoteClientUnavailable> {
+    let path = remote_identity_file_from_env(&|name| std::env::var(name).ok())
+        .ok_or(RemoteClientUnavailable::IdentityUnconfigured)?;
+    if !path.is_file() {
+        return Err(RemoteClientUnavailable::IdentityFileAbsent {
+            path: path.display().to_string(),
+        });
     }
-    let (graph, ctx) = load()?;
-    let held: &'static CarriedClient = Box::leak(Box::new(CarriedClient { key, graph, ctx }));
-    CARRIED_CLIENT.with(|c| c.set(Some(held)));
-    Ok(held)
+    Ok(())
 }
 
 /// The operation whose operands the remote client answers together
@@ -1110,10 +992,11 @@ const REMOTE_TEST_OPERATION: &str = "test";
 const REMOTE_TARGET_SEPARATOR: &str = "\n";
 
 /// The dispatches one remote invocation makes: a test invocation's labels are ONE dispatch, so one
-/// process loads the client once, takes one snapshot and demands one build however many labels it
-/// names -- a dispatch per label loaded the client again, and a second load that took the resolve arm
-/// exported a second slice and refused with "the workspace root was already bound". A compile names
-/// one entry per request, so it stays one dispatch per operand.
+/// process takes one snapshot, makes one selection and demands one build however many labels it
+/// names -- the client answers operands joined by the target separator together
+/// (`gunbc.compute.remote_build_client` `remote_build_operator_cli_dispatch`). A dispatch per label
+/// asked for one snapshot, one selection and one build per label. A compile names one entry per
+/// request, so it stays one dispatch per operand.
 pub fn remote_dispatch_batches(operation: &str, operands: &[String]) -> Vec<String> {
     if operation == REMOTE_TEST_OPERATION {
         vec![operands.join(REMOTE_TARGET_SEPARATOR)]
@@ -1122,139 +1005,163 @@ pub fn remote_dispatch_batches(operation: &str, operands: &[String]) -> Vec<Stri
     }
 }
 
-/// `targets` are the invocation's operands, one per line (`gunbc.compute.remote_build_client`
-/// `remote_build_operator_cli_target_separator`): the client answers them together, so one
-/// invocation is one snapshot and one set of requests however many labels it names.
-pub fn try_remote_dag_operation(
+/// A cold binary slice binds the process to its export directory. Resolve it once, and hold its
+/// one memory charge until the last operand has finished.
+pub(super) fn try_remote_dag_operations<'a>(
     operation: &str,
-    targets: &str,
+    targets: &'a [String],
     host: &str,
-) -> RemoteDispatchOutcome {
-    let refused = |cause| RemoteDispatchOutcome::Refused { cause };
-    let env = |name: &str| std::env::var(name).ok();
-    let Some(identity_path) = remote_identity_file_from_env(&env) else {
-        return refused(RemoteClientUnavailable::IdentityUnconfigured);
+) -> Result<i32, (&'a str, RemoteClientUnavailable)> {
+    let Some(first) = targets.first() else {
+        return Ok(0);
     };
-    if !identity_path.is_file() {
-        return refused(RemoteClientUnavailable::IdentityFileAbsent {
-            path: identity_path.display().to_string(),
-        });
-    }
-    let Some(seed_identity) = super::SEED_BUILD_IDENTITY.get().copied() else {
-        return refused(RemoteClientUnavailable::SeedIdentityUnbound);
+    let opening = |cause| (first.as_str(), cause);
+    check_remote_identity().map_err(opening)?;
+    let seed_identity = super::SEED_BUILD_IDENTITY
+        .get()
+        .copied()
+        .ok_or_else(|| opening(RemoteClientUnavailable::SeedIdentityUnbound))?;
+    let unresolved = |detail| opening(RemoteClientUnavailable::ClientSourceUnresolved { detail });
+    let program = RemoteClientProgram::of_running_binary().map_err(unresolved)?;
+    let store = super::resolved_program_store_beside_running_binary()
+        .map_err(|cause| unresolved(cause.to_string()))?;
+    let (repo, slice) = program.slice(seed_identity).map_err(opening)?;
+    let mode = program.load_mode(store.as_deref(), &slice);
+    let site = RemoteClientAdmissionSite::of_host(&format!("gunbc {operation} (remote)"))
+        .map_err(|detail| opening(RemoteClientUnavailable::ClientSlotRefused { detail }))?;
+    run_charged_batch(
+        targets,
+        &site,
+        mode,
+        |before_resolve| {
+            program.load(
+                &repo,
+                &slice,
+                crate::v1_interpreter::ExecutionMode::Wet,
+                store.as_deref(),
+                before_resolve,
+            )
+        },
+        check_remote_identity,
+        |ctx, target| {
+            let path = bootstrap_invocation_receipt_path(REMOTE_BUILD_RECEIPT_ROOT)
+                .map_err(|detail| RemoteClientUnavailable::ReceiptPathRefused { detail })?;
+            send_remote_operand(
+                ctx,
+                &program.qualified_declaration,
+                operation,
+                target,
+                host,
+                &path,
+            )
+        },
+    )
+}
+
+/// One request's operands against one loaded program, charged once. The charge is a local here, so
+/// every way out -- the last answer, a refusal, an error at any operand -- drops it and releases its
+/// units. The program is loaded once and charged once whatever the operand count; between operands
+/// its mutable evaluation state is discarded (`InterpContext::fresh_evaluation`), so no operand sees
+/// another's memos, effects or deadlines.
+fn run_charged_batch<'a>(
+    targets: &'a [String],
+    site: &RemoteClientAdmissionSite,
+    mode: RemoteClientLoadMode,
+    load: impl FnOnce(
+        &mut dyn FnMut() -> Result<(), String>,
+    ) -> Result<crate::v1_interpreter::InterpContext, RemoteClientUnavailable>,
+    before_operand: impl Fn() -> Result<(), RemoteClientUnavailable>,
+    mut send: impl FnMut(
+        &crate::v1_interpreter::InterpContext,
+        &'a str,
+    ) -> Result<i32, RemoteClientUnavailable>,
+) -> Result<i32, (&'a str, RemoteClientUnavailable)> {
+    let Some(first) = targets.first() else {
+        return Ok(0);
     };
-    let program = match RemoteClientProgram::of_running_binary() {
-        Ok(program) => program,
-        Err(detail) => return refused(RemoteClientUnavailable::ClientSourceUnresolved { detail }),
-    };
-    let qualified_declaration = program.qualified_declaration.clone();
-    let store = match super::resolved_program_store_beside_running_binary() {
-        Ok(store) => store,
-        Err(cause) => {
-            return refused(RemoteClientUnavailable::ClientSourceUnresolved {
-                detail: cause.to_string(),
-            })
+    let opening = |cause| (first.as_str(), cause);
+    let mut held = site
+        .charge(ClientCharge::default(), mode)
+        .map_err(|detail| opening(RemoteClientUnavailable::ClientSlotRefused { detail }))?;
+    let mut resolve_refused: Option<String> = None;
+    let loaded = load(&mut || match site.charge(
+        std::mem::take(&mut held),
+        RemoteClientLoadMode::InProcessResolve,
+    ) {
+        Ok(grown) => {
+            held = grown;
+            Ok(())
         }
-    };
-    let (repo, slice) =
-        match super::running_binary_source_slice(seed_identity, &program.source_roots) {
-            Ok(found) => found,
-            Err(detail) => {
-                return refused(RemoteClientUnavailable::ClientSourceUnresolved { detail })
-            }
-        };
-    let verb = format!("gunbc {operation} (remote)");
-    let carried_key = CarriedClientKey {
-        entry_path: program.entry_path.clone(),
-        declaration: qualified_declaration.clone(),
-        closure: slice.closure.to_string(),
-    };
-    let held = carried_client(carried_key, || {
-        // The slice and the store are read before admission because together they decide
-        // the load mode the client is charged for; neither loads anything. If the stored
-        // entry is gone by the time the loader looks, the loader's resolve arm extends the
-        // charge to a resolve before it resolves anything.
-        let mode = binary_slice_load_mode(
-            store.as_deref(),
-            &slice,
-            &program.source_roots,
-            &program.entry_path,
-            std::slice::from_ref(&qualified_declaration),
-        );
-        admit_remote_client(&verb, mode)
-            .map_err(|detail| RemoteClientUnavailable::ClientSlotRefused { detail })?;
-        let mut admitted_resolve: Option<String> = None;
-        let loaded = super::load_entry_from_binary_slice(
-            &repo,
-            &slice,
-            &program.source_roots,
-            &program.entry_path,
-            std::slice::from_ref(&qualified_declaration),
-            crate::v1_interpreter::ExecutionMode::Wet,
-            store.as_deref(),
-            &mut || {
-                admit_remote_client(&verb, RemoteClientLoadMode::InProcessResolve)
-                    .inspect_err(|detail| admitted_resolve = Some(detail.clone()))
-            },
-        );
-        match loaded {
-            Ok((graph, ctx, _subject)) => Ok((graph, ctx)),
-            Err(_) if admitted_resolve.is_some() => {
-                Err(RemoteClientUnavailable::ClientSlotRefused {
-                    detail: admitted_resolve.unwrap_or_default(),
-                })
-            }
-            Err(cause) => Err(RemoteClientUnavailable::ClientLoadRefused {
-                detail: cause.to_string(),
-            }),
+        Err(detail) => {
+            resolve_refused = Some(detail.clone());
+            Err(detail)
         }
     });
-    let held = match held {
-        Ok(held) => held,
-        Err(cause) => return refused(cause),
+    let mut ctx = match (loaded, resolve_refused) {
+        (Ok(ctx), _) => ctx,
+        (Err(_), Some(detail)) => {
+            return Err(opening(RemoteClientUnavailable::ClientSlotRefused {
+                detail,
+            }))
+        }
+        (Err(cause), None) => return Err(opening(cause)),
     };
-    let receipt_path = match bootstrap_invocation_receipt_path(REMOTE_BUILD_RECEIPT_ROOT) {
-        Ok(path) => path.to_string_lossy().into_owned(),
-        Err(detail) => return refused(RemoteClientUnavailable::ReceiptPathRefused { detail }),
-    };
-    let operands = vec![
+    let mut worst = 0;
+    for (i, target) in targets.iter().enumerate() {
+        let at_target = |cause| (target.as_str(), cause);
+        if i != 0 {
+            before_operand().map_err(at_target)?;
+            ctx = ctx.fresh_evaluation();
+        }
+        let status = send(&ctx, target).map_err(at_target)?;
+        worst = worst.max(status.clamp(0, 2));
+    }
+    drop(held);
+    Ok(worst)
+}
+
+fn send_remote_operand(
+    ctx: &crate::v1_interpreter::InterpContext,
+    declaration: &str,
+    operation: &str,
+    target: &str,
+    host: &str,
+    receipt_path: &Path,
+) -> Result<i32, RemoteClientUnavailable> {
+    let operands = [
         ("operation".to_string(), operation.to_string()),
-        ("targets".to_string(), targets.to_string()),
+        ("target".to_string(), target.to_string()),
         ("identity_file".to_string(), String::new()),
         ("host".to_string(), host.to_string()),
         ("isolation".to_string(), String::new()),
         ("wait_bound".to_string(), String::new()),
-        ("receipt_path".to_string(), receipt_path.clone()),
+        (
+            "receipt_path".to_string(),
+            receipt_path.to_string_lossy().into_owned(),
+        ),
     ];
-    // The program stays in the process's carried slot for the rest of the process (it was retained
-    // before too); the run borrows it.
-    let ran = match super::run_named_function(&held.ctx, &qualified_declaration, &operands) {
-        Ok(value) => Ok(super::classify_exit(&value, &held.ctx)),
-        Err(err) => Err(format!("{err:?}")),
-    };
-    let terminal = match ran {
-        Ok(terminal) => terminal,
-        Err(detail) => return refused(RemoteClientUnavailable::ClientRunRefused { detail }),
-    };
-    let receipt = std::fs::read_to_string(&receipt_path).unwrap_or_default();
+    let value = super::run_named_function(ctx, declaration, &operands).map_err(|err| {
+        RemoteClientUnavailable::ClientRunRefused {
+            detail: format!("{err:?}"),
+        }
+    })?;
+    let receipt = std::fs::read_to_string(receipt_path).unwrap_or_default();
     if !receipt.is_empty() {
         print!("{receipt}");
         if !receipt.ends_with('\n') {
             println!();
         }
     }
-    match terminal {
-        super::ExitClass::Success => RemoteDispatchOutcome::Completed { status: 0 },
+    match super::classify_exit(&value, ctx) {
+        super::ExitClass::Success => Ok(0),
         super::ExitClass::Failure { code, reason } => {
             if let Some(text) = reason.filter(|text| !text.is_empty()) {
                 eprintln!("{text}");
             }
-            RemoteDispatchOutcome::Completed {
-                status: if code == 0 { 1 } else { code },
-            }
+            Ok(crate::std_process::failure_exit_status(code.into()) as i32)
         }
         super::ExitClass::NotProcessExit { type_name } => {
-            refused(RemoteClientUnavailable::ClientNotProcessExit { type_name })
+            Err(RemoteClientUnavailable::ClientNotProcessExit { type_name })
         }
     }
 }
@@ -1636,6 +1543,221 @@ mod tests {
         drop(younger);
     }
 
+    /// Run `body` in a child of this test binary, so the process-wide workspace-root binding it
+    /// makes is that child's alone.
+    fn in_child_process(test: &str, body: impl FnOnce()) {
+        const CHILD: &str = "GUNBC_REMOTE_CLIENT_SLOTS_TEST_CHILD";
+        if std::env::var_os(CHILD).is_some() {
+            body();
+            return;
+        }
+        let out = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([test, "--exact", "--nocapture", "--test-threads=1"])
+            .env(CHILD, "1")
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "the child running {test} failed:\n{}\n{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+        assert!(
+            String::from_utf8_lossy(&out.stdout).contains("test result: ok. 1 passed"),
+            "the child must run {test} itself, not match nothing and pass:\n{}",
+            String::from_utf8_lossy(&out.stdout)
+        );
+    }
+
+    fn git(repo: &Path, args: &[&str]) -> String {
+        let out = std::process::Command::new("git")
+            .arg("-C")
+            .arg(repo)
+            .args(args)
+            .env("GIT_AUTHOR_NAME", "t")
+            .env("GIT_AUTHOR_EMAIL", "t@t")
+            .env("GIT_COMMITTER_NAME", "t")
+            .env("GIT_COMMITTER_EMAIL", "t@t")
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "git {args:?}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        String::from_utf8_lossy(&out.stdout).trim().to_string()
+    }
+
+    /// A one-module repository whose entry reads a `data` row, so an evaluation leaves a cached row
+    /// behind it.
+    fn one_module_slice() -> (
+        PathBuf,
+        super::super::resolved_program_store::BinarySourceSlice,
+    ) {
+        use super::super::resolved_program_store::{BinarySourceRevision, BinarySourceSlice};
+        let repo = scratch("slice-repo");
+        git(&repo, &["init", "-q"]);
+        std::fs::create_dir_all(repo.join("dag")).unwrap();
+        std::fs::write(
+            repo.join("dag/carried.dag"),
+            "module carried\n\ndata answer: Int = 41\n\nfn main() -> Int {\n  answer + 1\n}\n",
+        )
+        .unwrap();
+        git(&repo, &["add", "dag"]);
+        git(&repo, &["commit", "-q", "-m", "slice"]);
+        let slice = BinarySourceSlice {
+            revision: BinarySourceRevision::Commit {
+                commit: git(&repo, &["rev-parse", "HEAD"]),
+            },
+            roots: vec![("dag".to_string(), git(&repo, &["rev-parse", "HEAD:dag"]))],
+            closure: "carried-fixture".to_string(),
+        };
+        (repo, slice)
+    }
+
+    fn scratch_site(d: &Path) -> RemoteClientAdmissionSite {
+        RemoteClientAdmissionSite {
+            dir: Some(d.to_path_buf()),
+            budget: 4 * EXPENSIVE.footprint_units(),
+            memory: Box::new(roomy),
+            verb: "t".to_string(),
+        }
+    }
+
+    #[test]
+    fn a_test_invocations_labels_are_one_dispatch_and_a_compiles_entries_are_one_each() {
+        let labels: Vec<String> = [
+            "//test/claim/a_witness:f",
+            "//test/claim/a_witness:g",
+            "//test/claim/b_witness:all",
+        ]
+        .iter()
+        .map(|l| l.to_string())
+        .collect();
+        assert_eq!(
+            remote_dispatch_batches("test", &labels),
+            vec!["//test/claim/a_witness:f\n//test/claim/a_witness:g\n//test/claim/b_witness:all".to_string()],
+            "two claims of one witness and a third label are one dispatch, so the invocation asks for one snapshot and one set of requests"
+        );
+        assert_eq!(
+            remote_dispatch_batches("compile", &labels),
+            labels,
+            "a compile request names one entry, so each operand is its own dispatch"
+        );
+    }
+
+    #[test]
+    fn a_later_operand_refused_leaves_no_charge_and_no_operand_sees_anothers_state() {
+        in_child_process(
+            "cli_run::remote_client_slots::tests::a_later_operand_refused_leaves_no_charge_and_no_operand_sees_anothers_state",
+            || {
+                let d = scratch("batch");
+                let site = scratch_site(&d);
+                let (repo, slice) = one_module_slice();
+                let targets: Vec<String> = ["first", "second", "third"]
+                    .iter()
+                    .map(|t| t.to_string())
+                    .collect();
+                let mut seen: Vec<(String, usize, u64)> = Vec::new();
+                let mut loads = 0;
+                let answer = run_charged_batch(
+                    &targets,
+                    &site,
+                    CHEAP,
+                    |before_resolve| {
+                        loads += 1;
+                        let (graph, ctx, _) = super::super::load_entry_from_binary_slice(
+                            &repo,
+                            &slice,
+                            &["dag".to_string()],
+                            "dag/carried.dag",
+                            &["carried.main".to_string()],
+                            crate::v1_interpreter::ExecutionMode::Hermetic,
+                            None,
+                            before_resolve,
+                        )
+                        .map_err(|cause| RemoteClientUnavailable::ClientLoadRefused {
+                            detail: cause.to_string(),
+                        })?;
+                        std::mem::forget(graph);
+                        Ok(ctx)
+                    },
+                    || Ok(()),
+                    |ctx, target| {
+                        seen.push((
+                            target.to_string(),
+                            ctx.cached_data_rows(),
+                            charged_units(&d).unwrap(),
+                        ));
+                        super::super::run_named_function(ctx, "carried.main", &[]).map_err(
+                            |err| RemoteClientUnavailable::ClientRunRefused {
+                                detail: format!("{err:?}"),
+                            },
+                        )?;
+                        assert!(
+                            ctx.cached_data_rows() > 0,
+                            "the operand's evaluation cached the data row it read"
+                        );
+                        if target == "third" {
+                            Err(RemoteClientUnavailable::ClientRunRefused {
+                                detail: "refused at the third operand".to_string(),
+                            })
+                        } else {
+                            Ok(0)
+                        }
+                    },
+                );
+                assert_eq!(
+                    answer,
+                    Err((
+                        "third",
+                        RemoteClientUnavailable::ClientRunRefused {
+                            detail: "refused at the third operand".to_string()
+                        }
+                    ))
+                );
+                assert_eq!(loads, 1, "three operands are one load");
+                let resolve = EXPENSIVE.footprint_units();
+                assert_eq!(
+                    seen,
+                    vec![
+                        ("first".to_string(), 0, resolve),
+                        ("second".to_string(), 0, resolve),
+                        ("third".to_string(), 0, resolve),
+                    ],
+                    "each operand starts from no cached state, and the one load is charged once, as the resolve it was"
+                );
+                assert_eq!(
+                    charged_units(&d).unwrap(),
+                    0,
+                    "the refused request left no charge behind"
+                );
+                assert_eq!(older_live_waiters(&d, WaitPlace { ticket: u64::MAX }), Ok(0));
+                let refused_load = run_charged_batch(
+                    &targets,
+                    &site,
+                    CHEAP,
+                    |_| {
+                        Err(RemoteClientUnavailable::ClientLoadRefused {
+                            detail: "no program".to_string(),
+                        })
+                    },
+                    || Ok(()),
+                    |_, _| Ok(0),
+                );
+                assert!(matches!(
+                    refused_load,
+                    Err(("first", RemoteClientUnavailable::ClientLoadRefused { .. }))
+                ));
+                assert_eq!(
+                    charged_units(&d).unwrap(),
+                    0,
+                    "a refused load leaves no charge behind"
+                );
+            },
+        );
+    }
+
     fn load_refusal(asked: &mut u32, answer: Result<(), String>) -> String {
         use super::super::resolved_program_store::{BinarySourceRevision, BinarySourceSlice};
         let zero = "0".repeat(40);
@@ -1702,149 +1824,6 @@ mod tests {
             charged_units(&d).unwrap(),
             EXPENSIVE.footprint_units(),
             "the grown charge holds its whole footprint and nothing beside it"
-        );
-    }
-
-    /// Run `body` in a child of this test binary, so the process-wide workspace-root binding it
-    /// makes is that child's alone.
-    fn in_child_process(test: &str, body: impl FnOnce()) {
-        const CHILD: &str = "GUNBC_REMOTE_CLIENT_SLOTS_TEST_CHILD";
-        if std::env::var_os(CHILD).is_some() {
-            body();
-            return;
-        }
-        let out = std::process::Command::new(std::env::current_exe().unwrap())
-            .args([test, "--exact", "--nocapture", "--test-threads=1"])
-            .env(CHILD, "1")
-            .output()
-            .unwrap();
-        assert!(
-            out.status.success(),
-            "the child running {test} failed:\n{}\n{}",
-            String::from_utf8_lossy(&out.stdout),
-            String::from_utf8_lossy(&out.stderr)
-        );
-        assert!(
-            String::from_utf8_lossy(&out.stdout).contains("test result: ok. 1 passed"),
-            "the child must run {test} itself, not match nothing and pass:\n{}",
-            String::from_utf8_lossy(&out.stdout)
-        );
-    }
-
-    fn git(repo: &Path, args: &[&str]) -> String {
-        let out = std::process::Command::new("git")
-            .arg("-C")
-            .arg(repo)
-            .args(args)
-            .env("GIT_AUTHOR_NAME", "t")
-            .env("GIT_AUTHOR_EMAIL", "t@t")
-            .env("GIT_COMMITTER_NAME", "t")
-            .env("GIT_COMMITTER_EMAIL", "t@t")
-            .output()
-            .unwrap();
-        assert!(
-            out.status.success(),
-            "git {args:?}: {}",
-            String::from_utf8_lossy(&out.stderr)
-        );
-        String::from_utf8_lossy(&out.stdout).trim().to_string()
-    }
-
-    /// A committed one-module slice, so a load takes the resolve arm (no store) and exports it.
-    fn one_module_slice() -> (
-        PathBuf,
-        super::super::resolved_program_store::BinarySourceSlice,
-    ) {
-        use super::super::resolved_program_store::{BinarySourceRevision, BinarySourceSlice};
-        let repo = scratch("slice-repo");
-        git(&repo, &["init", "-q"]);
-        std::fs::create_dir_all(repo.join("dag")).unwrap();
-        std::fs::write(
-            repo.join("dag/carried.dag"),
-            "module carried\n\nfn main() -> Bool {\n  true\n}\n",
-        )
-        .unwrap();
-        git(&repo, &["add", "dag"]);
-        git(&repo, &["commit", "-q", "-m", "slice"]);
-        let slice = BinarySourceSlice {
-            revision: BinarySourceRevision::Commit {
-                commit: git(&repo, &["rev-parse", "HEAD"]),
-            },
-            roots: vec![("dag".to_string(), git(&repo, &["rev-parse", "HEAD:dag"]))],
-            closure: "carried-fixture".to_string(),
-        };
-        (repo, slice)
-    }
-
-    #[test]
-    fn a_second_operand_runs_the_carried_program_where_a_second_load_refuses_on_the_bound_root() {
-        in_child_process(
-            "cli_run::remote_client_slots::tests::a_second_operand_runs_the_carried_program_where_a_second_load_refuses_on_the_bound_root",
-            || {
-                let (repo, slice) = one_module_slice();
-                let load = || {
-                    super::super::load_entry_from_binary_slice(
-                        &repo,
-                        &slice,
-                        &["dag".to_string()],
-                        "dag/carried.dag",
-                        &["carried.main".to_string()],
-                        crate::v1_interpreter::ExecutionMode::Hermetic,
-                        None,
-                        &mut || Ok(()),
-                    )
-                };
-                let key = || CarriedClientKey {
-                    entry_path: "dag/carried.dag".to_string(),
-                    declaration: "carried.main".to_string(),
-                    closure: slice.closure.clone(),
-                };
-                let mut loads = 0;
-                let mut operand = || {
-                    carried_client(key(), || {
-                        loads += 1;
-                        load()
-                            .map(|(graph, ctx, _)| (graph, ctx))
-                            .map_err(|cause| RemoteClientUnavailable::ClientLoadRefused {
-                                detail: cause.to_string(),
-                            })
-                    })
-                    .map(|held| held as *const CarriedClient)
-                };
-                let first = operand().expect("the first operand loads the client");
-                let second = operand().expect("the second operand runs the carried client");
-                assert_eq!(first, second, "both operands run one program");
-                assert_eq!(loads, 1, "the second operand loads nothing");
-                // Main's client loaded once per operand: a second load takes the resolve arm,
-                // exports a second slice and refuses on the root the first one bound.
-                let again = load().map(|_| ()).expect_err("a second load in one process refuses");
-                assert!(
-                    again.to_string().contains("the workspace root was already bound"),
-                    "{again}"
-                );
-            },
-        );
-    }
-
-    #[test]
-    fn a_test_invocations_labels_are_one_dispatch_and_a_compiles_entries_are_one_each() {
-        let labels: Vec<String> = [
-            "//test/claim/a_witness:f",
-            "//test/claim/a_witness:g",
-            "//test/claim/b_witness:all",
-        ]
-        .iter()
-        .map(|l| l.to_string())
-        .collect();
-        assert_eq!(
-            remote_dispatch_batches("test", &labels),
-            vec!["//test/claim/a_witness:f\n//test/claim/a_witness:g\n//test/claim/b_witness:all".to_string()],
-            "two claims of one witness and a third label are one dispatch, so the process loads the client once"
-        );
-        assert_eq!(
-            remote_dispatch_batches("compile", &labels),
-            labels,
-            "a compile request names one entry, so each operand is its own dispatch"
         );
     }
 
