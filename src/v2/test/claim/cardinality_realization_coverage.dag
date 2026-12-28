@@ -448,9 +448,21 @@ fn standing_code(obs: std.types.List<ObservationRecord>) -> Int {
   exit_code_of(e: cardinality_realization_standing(observations: obs))
 }
 
+fn planned_once(plan: std.types.List<PlannedObservation>, target: std.decl_ref.DeclarationRef, specimen: std.decl_ref.DeclarationRef) -> Bool {
+  std.algebra.count_where(xs: plan, predicate: fn(step) {
+    std.decl_ref.declaration_ref_eq(a: step.target, b: target) && std.decl_ref.declaration_ref_eq(a: step.specimen, b: specimen)
+  }) == 1
+}
+
 test fn the_instrument_plan_names_every_seed_and_native_row_once() -> Bool {
-  std.algebra.length(xs: instrument_plan()) == 22
-    && std.algebra.fold_list(xs: all_specimens, empty: true, cons: fn(acc, s) { acc && program_field(specimen: s, want_entry: true) != "" && program_field(specimen: s, want_entry: false) != "" })
+  let plan = instrument_plan()
+  std.algebra.length(xs: plan) == 22
+    && std.algebra.for_all(xs: all_specimens, predicate: fn(s) {
+      std.types.string_non_empty(value: program_field(specimen: s, want_entry: true))
+        && std.types.string_non_empty(value: program_field(specimen: s, want_entry: false))
+        && planned_once(plan: plan, target: seed_rust_target, specimen: s)
+        && planned_once(plan: plan, target: native_v2_target, specimen: s)
+    })
 }
 
 test fn agreeing_observations_hold() -> Bool {
