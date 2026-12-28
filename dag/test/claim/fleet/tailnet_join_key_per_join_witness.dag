@@ -19,20 +19,8 @@ fn the_client(client_id: std.types.NonEmptyStr?) -> gunbc.tailscale_oauth_client
   }
 }
 
-fn credential_row(id: String, key_type: String, scopes: std.types.List<String>, tags: std.types.List<String>, invalid: Bool?) -> extdeps.tailscale.key_api.TailscaleKey {
-  extdeps.tailscale.key_api.TailscaleKey {
-    id: id,
-    key_type: Present { value: key_type },
-    description: Absent,
-    capabilities: Absent,
-    scopes: Present { value: scopes },
-    tags: Present { value: tags },
-    invalid: invalid,
-  }
-}
-
-fn refusal_of(seen: extdeps.tailscale.key_api.TailscaleKey) -> String {
-  match gunbc.tailscale_oauth_client.tailscale_oauth_client_verdict(client: the_client(client_id: Present { value: recorded_id }), client_id: recorded_id, seen: seen) {
+fn refusal_of(granted: std.types.List<String>?) -> String {
+  match gunbc.tailscale_oauth_client.tailscale_oauth_client_verdict(client: gunbc.tailscale_join_key_credential.tailscale_join_key_client, granted: granted) {
     gunbc.tailscale_oauth_client.OAuthClientAsDeclared => "none"
     gunbc.tailscale_oauth_client.OAuthClientDiffers { cause: cause } => cause
   }
@@ -46,22 +34,20 @@ test fn the_credential_makes_keys_and_nothing_else() -> Bool {
 }
 
 test fn only_a_credential_with_exactly_the_declared_scope_is_used() -> Bool {
-  refusal_of(seen: credential_row(id: "kJOIN", key_type: "client", scopes: ["auth_keys"], tags: ["tag:ci"], invalid: Absent)) == "none"
-    && refusal_of(seen: credential_row(id: "kJOIN", key_type: "client", scopes: ["auth_keys", "devices:core"], tags: ["tag:ci"], invalid: Absent)) == "the credential's scope is not exactly auth_keys"
-    && refusal_of(seen: credential_row(id: "kJOIN", key_type: "client", scopes: ["all"], tags: ["tag:ci"], invalid: Absent)) == "the credential's scope is not exactly auth_keys"
-    && refusal_of(seen: credential_row(id: "kJOIN", key_type: "client", scopes: [], tags: ["tag:ci"], invalid: Absent)) == "the credential's scope is not exactly auth_keys"
+  refusal_of(granted: Present { value: ["auth_keys"] }) == "none"
+    && refusal_of(granted: Present { value: ["auth_keys", "devices:core"] }) == "the credential's scope is not exactly auth_keys"
+    && refusal_of(granted: Present { value: ["all"] }) == "the credential's scope is not exactly auth_keys"
+    && refusal_of(granted: Present { value: [] }) == "the credential's scope is not exactly auth_keys"
+    && refusal_of(granted: Absent) == "Tailscale's answer does not state the credential's scopes"
 }
 
-test fn only_a_credential_with_exactly_the_declared_tags_is_used() -> Bool {
-  refusal_of(seen: credential_row(id: "kJOIN", key_type: "client", scopes: ["auth_keys"], tags: ["tag:ci", "tag:dashboard"], invalid: Absent)) == "the credential's tags are not exactly tag:ci"
-    && refusal_of(seen: credential_row(id: "kJOIN", key_type: "client", scopes: ["auth_keys"], tags: ["tag:dashboard"], invalid: Absent)) == "the credential's tags are not exactly tag:ci"
-    && refusal_of(seen: credential_row(id: "kJOIN", key_type: "client", scopes: ["auth_keys"], tags: [], invalid: Absent)) == "the credential's tags are not exactly tag:ci"
+fn owners_of(tag: std.types.NonEmptyStr) -> std.types.List<String> {
+  flat_map(extdeps.tailscale.acl.operator_tailscale_acl_tag_owners(), r => if r.tag == tag { map(r.owners, o => o as String) } else { [] })
 }
 
-test fn a_revoked_or_another_credential_is_not_used() -> Bool {
-  refusal_of(seen: credential_row(id: "kJOIN", key_type: "client", scopes: ["auth_keys"], tags: ["tag:ci"], invalid: Present { value: true })) == "the credential has been revoked"
-    && refusal_of(seen: credential_row(id: "kOTHER", key_type: "client", scopes: ["auth_keys"], tags: ["tag:ci"], invalid: Absent)) == "Tailscale answered about another credential than the one asked for"
-    && refusal_of(seen: credential_row(id: "kJOIN", key_type: "auth", scopes: ["auth_keys"], tags: ["tag:ci"], invalid: Absent)) == "the recorded id does not belong to an OAuth client"
+test fn no_tag_lets_a_credential_with_other_tags_make_the_join_key() -> Bool {
+  let owners = owners_of(tag: gunbc.tailscale_fleet_auth_key.tailscale_fleet_node_tag)
+  count(owners) > 0 && !any(owners, o => starts_with(s: o, prefix: "tag:"))
 }
 
 test fn an_unrecorded_credential_names_what_is_owed_and_grants_nobody_its_secret() -> Bool {
@@ -85,9 +71,6 @@ fn auth_key(id: String, description: String, invalid: Bool?) -> extdeps.tailscal
     id: id,
     key_type: Present { value: "auth" },
     description: Present { value: description },
-    capabilities: Absent,
-    scopes: Absent,
-    tags: Absent,
     invalid: invalid,
   }
 }
@@ -107,13 +90,11 @@ fn created(reusable: Bool?, ephemeral: Bool?, tags: std.types.List<String>?, mat
 }
 
 fn api(
-  row: gunbc.tailscale_join_key.JoinKeyRow,
   rows: gunbc.tailscale_join_key.JoinKeyRows,
   creation: gunbc.tailscale_join_key.JoinKeyCreation,
   deletion: String?,
 ) -> gunbc.tailscale_join_key.JoinKeyApi {
   gunbc.tailscale_join_key.JoinKeyApi {
-    read: fn(t, id) { row },
     list: fn(t) { rows },
     create: fn(t, description) {
       if description == "gunbc join host-6ce85c" { creation } else { gunbc.tailscale_join_key.JoinKeyNotCreated { cause: "made for another machine" } }
@@ -123,25 +104,21 @@ fn api(
 }
 
 fn api_that_lists(keys: std.types.List<extdeps.tailscale.key_api.TailscaleKey>, creation: gunbc.tailscale_join_key.JoinKeyCreation, deletion: String?) -> gunbc.tailscale_join_key.JoinKeyApi {
-  api(row: gunbc.tailscale_join_key.JoinKeyRowUnread { cause: "status 404" }, rows: gunbc.tailscale_join_key.JoinKeyRowsRead { keys: keys }, creation: creation, deletion: deletion)
+  api(rows: gunbc.tailscale_join_key.JoinKeyRowsRead { keys: keys }, creation: creation, deletion: deletion)
 }
 
-fn opening(row: gunbc.tailscale_join_key.JoinKeyRow, answer: gunbc.tailscale_tailnet_answer.TailscaleApiToken) -> String {
-  let the_api = api(row: row, rows: gunbc.tailscale_join_key.JoinKeyRowsUnread { cause: "unused" }, creation: gunbc.tailscale_join_key.JoinKeyNotCreated { cause: "unused" }, deletion: Absent)
-  match gunbc.tailscale_join_key.join_key_credential_checked(api: the_api, client_id: recorded_id, token: answer) {
+fn opening(succeeded: Bool, body: String) -> String {
+  match gunbc.tailscale_join_key.join_key_credential_of(token: gunbc.tailscale_tailnet_answer.tailscale_api_token_of_answer(succeeded: succeeded, body: body)) {
     gunbc.tailscale_join_key.JoinKeyCredentialOpen { token: t } => concat("open ", t as String)
     gunbc.tailscale_join_key.JoinKeyCredentialNotOpened { cause: cause } => cause
   }
 }
 
-test fn a_token_is_used_only_after_its_credential_was_read() -> Bool {
-  let ready = gunbc.tailscale_tailnet_answer.TailscaleApiTokenReady { token: run_token }
-  let declared = gunbc.tailscale_join_key.JoinKeyRowRead { key: credential_row(id: "kJOIN", key_type: "client", scopes: ["auth_keys"], tags: ["tag:ci"], invalid: Absent) }
-  let wider = gunbc.tailscale_join_key.JoinKeyRowRead { key: credential_row(id: "kJOIN", key_type: "client", scopes: ["all"], tags: ["tag:ci"], invalid: Absent) }
-  opening(row: declared, answer: ready) == "open token-of-the-run"
-    && opening(row: wider, answer: ready) == "the credential's scope is not exactly auth_keys"
-    && opening(row: gunbc.tailscale_join_key.JoinKeyRowUnread { cause: "status 403" }, answer: ready) == "the credential's own row could not be read: status 403"
-    && opening(row: declared, answer: gunbc.tailscale_tailnet_answer.TailscaleApiTokenRefused { cause: "no token" }) == "no token"
+test fn a_token_is_used_only_when_its_answer_states_exactly_the_declared_scope() -> Bool {
+  opening(succeeded: true, body: "{\"access_token\":\"T\",\"token_type\":\"Bearer\",\"expires_in\":3600,\"scope\":\"auth_keys\"}") == "open T"
+    && opening(succeeded: true, body: "{\"access_token\":\"T\",\"token_type\":\"Bearer\",\"expires_in\":3600,\"scope\":\"auth_keys devices:core\"}") == "the credential's scope is not exactly auth_keys"
+    && opening(succeeded: true, body: "{\"access_token\":\"T\",\"token_type\":\"Bearer\",\"expires_in\":3600}") == "Tailscale's answer does not state the credential's scopes"
+    && opening(succeeded: false, body: "{\"message\":\"revoked\"}") == "the Tailscale token endpoint did not issue a token; its answer is not shown"
 }
 
 fn making(keys: std.types.List<extdeps.tailscale.key_api.TailscaleKey>, creation: gunbc.tailscale_join_key.JoinKeyCreation, deletion: String?) -> String {
@@ -186,7 +163,7 @@ test fn only_the_usable_keys_of_this_machine_are_found() -> Bool {
     && !usable_by_dan(key: auth_key(id: "k1", description: "gunbc join host-6ce85c", invalid: Present { value: true }))
     && !usable_by_dan(key: auth_key(id: "k1", description: "gunbc join host-dc8318", invalid: Absent))
     && !usable_by_dan(key: auth_key(id: "k1", description: "a key someone made by hand", invalid: Absent))
-    && !usable_by_dan(key: credential_row(id: "k1", key_type: "client", scopes: ["auth_keys"], tags: ["tag:ci"], invalid: Absent))
+    && !usable_by_dan(key: extdeps.tailscale.key_api.TailscaleKey { id: "k1", key_type: Present { value: "client" }, description: Present { value: "gunbc join host-6ce85c" }, invalid: Absent })
 }
 
 fn removal_text(result: gunbc.tailscale_join_key.UnusedJoinKeys) -> String {
@@ -224,7 +201,6 @@ test fn a_deletion_counts_only_when_a_second_list_shows_it() -> Bool {
 
 test fn a_list_that_was_not_read_leaves_the_question_open() -> Bool {
   let unread = api(
-    row: gunbc.tailscale_join_key.JoinKeyRowUnread { cause: "status 404" },
     rows: gunbc.tailscale_join_key.JoinKeyRowsUnread { cause: "status 403" },
     creation: created(reusable: Absent, ephemeral: Absent, tags: Present { value: ["tag:ci"] }, material: "MATERIAL"),
     deletion: Absent,

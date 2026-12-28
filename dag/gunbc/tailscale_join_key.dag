@@ -3,10 +3,6 @@ module gunbc.tailscale_join_key
 
 data tailscale_join_key_form_file_name: String = "tailscale-join-key-oauth-token.form"
 
-type JoinKeyRow
-  = JoinKeyRowRead { key: extdeps.tailscale.key_api.TailscaleKey }
-  | JoinKeyRowUnread { cause: String }
-
 type JoinKeyRows
   = JoinKeyRowsRead { keys: std.types.List<extdeps.tailscale.key_api.TailscaleKey> }
   | JoinKeyRowsUnread { cause: String }
@@ -16,26 +12,9 @@ type JoinKeyCreation
   | JoinKeyNotCreated { cause: String }
 
 type JoinKeyApi {
-  read: fn(Secret, std.types.NonEmptyStr) -> JoinKeyRow
   list: fn(Secret) -> JoinKeyRows
   create: fn(Secret, String) -> JoinKeyCreation
   delete: fn(Secret, String) -> String?
-}
-
-fn join_key_read_over_rest(token: Secret, key_id: std.types.NonEmptyStr) -> JoinKeyRow uses net: std.resources.Network {
-  match extdeps.tailscale.key_api.tailscale.KeyAdmin.GetKey(api_key: token, tailnet: extdeps.tailscale.acl_api.tailscale_api_default_tailnet, key_id: key_id) {
-    extdeps.transports.rest.RestRefused { refusal: r } => JoinKeyRowUnread { cause: extdeps.transports.rest.rest_refusal_text(o: r) }
-    extdeps.transports.rest.RestAnswered { answer: got } =>
-      JoinKeyRowRead { key: extdeps.tailscale.key_api.TailscaleKey {
-        id: got.id,
-        key_type: got.key_type,
-        description: Absent,
-        capabilities: Absent,
-        scopes: got.scopes,
-        tags: got.tags,
-        invalid: got.invalid,
-      } }
-  }
 }
 
 fn join_key_list_over_rest(token: Secret) -> JoinKeyRows uses net: std.resources.Network {
@@ -71,7 +50,6 @@ fn join_key_delete_over_rest(token: Secret, key_id: String) -> String? uses net:
 
 fn join_key_api_over_rest() -> JoinKeyApi uses net: std.resources.Network {
   JoinKeyApi {
-    read: fn(token, key_id) { join_key_read_over_rest(token: token, key_id: key_id) },
     list: fn(token) { join_key_list_over_rest(token: token) },
     create: fn(token, description) { join_key_create_over_rest(token: token, description: description) },
     delete: fn(token, key_id) { join_key_delete_over_rest(token: token, key_id: key_id) },
@@ -83,34 +61,21 @@ type JoinKeyCredential
   | JoinKeyCredentialNotOpened { cause: String }
 
 fn join_key_credential_open() -> JoinKeyCredential uses net: std.resources.Network {
-  let client = gunbc.tailscale_join_key_credential.tailscale_join_key_client
-  match gunbc.tailscale_oauth_client.tailscale_oauth_client_standing(client: client) {
-    gunbc.tailscale_oauth_client.OAuthClientOwed { obligation: o } => JoinKeyCredentialNotOpened { cause: o as String }
-    gunbc.tailscale_oauth_client.OAuthClientRecorded { client_id: id } =>
-      join_key_credential_checked(
-        api: join_key_api_over_rest(),
-        client_id: id,
-        token: gunbc.tailscale_api_token.tailscale_oauth_client_token(client: client, form_file_name: tailscale_join_key_form_file_name),
-      )
-  }
+  join_key_credential_of(
+    token: gunbc.tailscale_api_token.tailscale_oauth_client_token(
+      client: gunbc.tailscale_join_key_credential.tailscale_join_key_client,
+      form_file_name: tailscale_join_key_form_file_name,
+    ),
+  )
 }
 
-fn join_key_credential_checked(
-  api: JoinKeyApi,
-  client_id: std.types.NonEmptyStr,
-  token: gunbc.tailscale_tailnet_answer.TailscaleApiToken,
-) -> JoinKeyCredential {
-  let read = api.read
+fn join_key_credential_of(token: gunbc.tailscale_tailnet_answer.TailscaleApiToken) -> JoinKeyCredential {
   match token {
     gunbc.tailscale_tailnet_answer.TailscaleApiTokenRefused { cause: cause } => JoinKeyCredentialNotOpened { cause: cause }
-    gunbc.tailscale_tailnet_answer.TailscaleApiTokenReady { token: ready } =>
-      match read(ready, client_id) {
-        JoinKeyRowUnread { cause: cause } => JoinKeyCredentialNotOpened { cause: concat("the credential's own row could not be read: ", cause) }
-        JoinKeyRowRead { key: seen } =>
-          match gunbc.tailscale_oauth_client.tailscale_oauth_client_verdict(client: gunbc.tailscale_join_key_credential.tailscale_join_key_client, client_id: client_id, seen: seen) {
-            gunbc.tailscale_oauth_client.OAuthClientDiffers { cause: cause } => JoinKeyCredentialNotOpened { cause: cause }
-            gunbc.tailscale_oauth_client.OAuthClientAsDeclared => JoinKeyCredentialOpen { token: ready }
-          }
+    gunbc.tailscale_tailnet_answer.TailscaleApiTokenReady { token: ready, scopes: granted } =>
+      match gunbc.tailscale_oauth_client.tailscale_oauth_client_verdict(client: gunbc.tailscale_join_key_credential.tailscale_join_key_client, granted: granted) {
+        gunbc.tailscale_oauth_client.OAuthClientDiffers { cause: cause } => JoinKeyCredentialNotOpened { cause: cause }
+        gunbc.tailscale_oauth_client.OAuthClientAsDeclared => JoinKeyCredentialOpen { token: ready }
       }
   }
 }

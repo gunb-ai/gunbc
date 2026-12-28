@@ -39,9 +39,6 @@ type TailscaleKey {
   id: String
   key_type: String? from "keyType"
   description: String?
-  capabilities: TailscaleKeyCapabilities?
-  scopes: std.types.List<String>?
-  tags: std.types.List<String>?
   invalid: Bool?
 }
 
@@ -60,7 +57,6 @@ type TailscaleKeyApiError {
 }
 
 data tailscale_key_type_auth: std.types.NonEmptyStr = "auth"
-data tailscale_key_type_client: std.types.NonEmptyStr = "client"
 data tailscale_key_description_max_characters: Int = 50
 
 service tailscale.KeyAdmin {
@@ -87,31 +83,6 @@ service tailscale.KeyAdmin {
     }
     response {
       200 => TailscaleKeyList
-      401 => TailscaleKeyApiError
-      403 => TailscaleKeyApiError
-      404 => TailscaleKeyApiError
-      5xx => TailscaleKeyApiError
-    }
-  }
-
-  operation GetKey {
-    requires std.resources.Network
-    input {
-      api_key: Secret
-      tailnet: std.types.NonEmptyStr
-      key_id: std.types.NonEmptyStr
-    }
-    output {
-      id: String
-      key_type: String? from "keyType"
-      scopes: std.types.List<String>?
-      tags: std.types.List<String>?
-      invalid: Bool?
-    }
-    readonly
-    transport rest { method: GET, path: "/api/v2/tailnet/\{tailnet\}/keys/\{key_id\}" }
-    response {
-      200 => TailscaleKey
       401 => TailscaleKeyApiError
       403 => TailscaleKeyApiError
       404 => TailscaleKeyApiError
@@ -146,6 +117,7 @@ service tailscale.KeyAdmin {
     }
     response {
       200 => TailscaleCreatedKey
+      400 => TailscaleKeyApiError
       401 => TailscaleKeyApiError
       403 => TailscaleKeyApiError
       404 => TailscaleKeyApiError

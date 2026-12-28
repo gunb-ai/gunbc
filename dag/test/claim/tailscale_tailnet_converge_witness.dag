@@ -24,7 +24,7 @@ fn is_live_unreadable(p: gunbc.tailscale_tailnet_converge.TailnetPolicyPlan) -> 
 fn token_unreadable(body: String) -> Bool {
   match extdeps.tailscale.oauth.tailscale_oauth_token_of(body: body) {
     extdeps.tailscale.oauth.TailscaleOAuthTokenUnreadable { cause: _ } => true
-    extdeps.tailscale.oauth.TailscaleOAuthTokenIssued { access_token: _, expires_in: _ } => false
+    extdeps.tailscale.oauth.TailscaleOAuthTokenIssued { access_token: _, expires_in: _, scopes: _ } => false
   }
 }
 
@@ -500,7 +500,7 @@ test fn the_token_form_encodes_and_the_token_answer_is_read_or_refused() -> Bool
     std.optional.Absent => false
   }
   let issued = match extdeps.tailscale.oauth.tailscale_oauth_token_of(body: "{\"access_token\":\"tskey-api-x\",\"token_type\":\"Bearer\",\"expires_in\":3600}") {
-    extdeps.tailscale.oauth.TailscaleOAuthTokenIssued { access_token: t, expires_in: n } => ((t as String) == "tskey-api-x") && (n == 3600)
+    extdeps.tailscale.oauth.TailscaleOAuthTokenIssued { access_token: t, expires_in: n, scopes: s } => ((t as String) == "tskey-api-x") && (n == 3600) && (s == std.optional.Absent)
     extdeps.tailscale.oauth.TailscaleOAuthTokenUnreadable { cause: _ } => false
   }
   form_ok && issued

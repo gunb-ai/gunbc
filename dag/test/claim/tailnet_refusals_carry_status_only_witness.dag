@@ -17,7 +17,7 @@ test fn the_refusal_of_an_unaccepted_token_answer_carries_no_answer() -> Bool {
     body: join(["{\"error\": \"", answer_marker, "\"}"], ""),
   ) {
     gunbc.tailscale_tailnet_answer.TailscaleApiTokenRefused { cause } => cause == token_not_issued_cause
-    gunbc.tailscale_tailnet_answer.TailscaleApiTokenReady { token: _ } => false
+    gunbc.tailscale_tailnet_answer.TailscaleApiTokenReady { token: _, scopes: _ } => false
   }
 }
 
@@ -27,7 +27,7 @@ test fn the_refusal_of_an_unreadable_token_answer_carries_no_answer() -> Bool {
     body: join(["not a token object, it carries ", answer_marker], ""),
   ) {
     gunbc.tailscale_tailnet_answer.TailscaleApiTokenRefused { cause } => cause == token_answer_unreadable_cause
-    gunbc.tailscale_tailnet_answer.TailscaleApiTokenReady { token: _ } => false
+    gunbc.tailscale_tailnet_answer.TailscaleApiTokenReady { token: _, scopes: _ } => false
   }
 }
 
@@ -37,7 +37,7 @@ test fn the_refusal_of_a_fractional_expires_in_carries_no_answer() -> Bool {
     body: "{\"access_token\": \"a-issued-token\", \"expires_in\": 3600.75}",
   ) {
     gunbc.tailscale_tailnet_answer.TailscaleApiTokenRefused { cause } => cause == token_answer_unreadable_cause
-    gunbc.tailscale_tailnet_answer.TailscaleApiTokenReady { token: _ } => false
+    gunbc.tailscale_tailnet_answer.TailscaleApiTokenReady { token: _, scopes: _ } => false
   }
 }
 
@@ -46,7 +46,7 @@ test fn a_token_answer_that_carries_a_token_and_a_life_is_ready() -> Bool {
     succeeded: true,
     body: "{\"access_token\": \"a-issued-token\", \"expires_in\": 3600}",
   ) {
-    gunbc.tailscale_tailnet_answer.TailscaleApiTokenReady { token: t } => (t as String) == "a-issued-token"
+    gunbc.tailscale_tailnet_answer.TailscaleApiTokenReady { token: t, scopes: _ } => (t as String) == "a-issued-token"
     gunbc.tailscale_tailnet_answer.TailscaleApiTokenRefused { cause: _ } => false
   }
 }

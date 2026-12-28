@@ -48,24 +48,15 @@ type TailscaleOAuthClientVerdict
   = OAuthClientAsDeclared
   | OAuthClientDiffers { cause: String }
 
-fn tailscale_oauth_client_verdict(
-  client: TailscaleOAuthClient,
-  client_id: std.types.NonEmptyStr,
-  seen: extdeps.tailscale.key_api.TailscaleKey,
-) -> TailscaleOAuthClientVerdict {
-  let scopes = match seen.scopes { std.optional.Present { value: s } => s std.optional.Absent => [] }
-  let tags = match seen.tags { std.optional.Present { value: t } => t std.optional.Absent => [] }
-  if seen.id != (client_id as String) {
-    OAuthClientDiffers { cause: "Tailscale answered about another credential than the one asked for" }
-  } else if seen.key_type != Present { value: extdeps.tailscale.key_api.tailscale_key_type_client as String } {
-    OAuthClientDiffers { cause: "the recorded id does not belong to an OAuth client" }
-  } else if seen.invalid == Present { value: true } {
-    OAuthClientDiffers { cause: "the credential has been revoked" }
-  } else if !tailscale_same_members(a: scopes, b: tailscale_oauth_client_scope_wires(client: client)) {
-    OAuthClientDiffers { cause: concat("the credential's scope is not exactly ", join(tailscale_oauth_client_scope_wires(client: client), ", ")) }
-  } else if !tailscale_same_members(a: tags, b: tailscale_oauth_client_tag_wires(client: client)) {
-    OAuthClientDiffers { cause: concat("the credential's tags are not exactly ", join(tailscale_oauth_client_tag_wires(client: client), ", ")) }
-  } else {
-    OAuthClientAsDeclared
+fn tailscale_oauth_client_verdict(client: TailscaleOAuthClient, granted: std.types.List<String>?) -> TailscaleOAuthClientVerdict {
+  let wanted = tailscale_oauth_client_scope_wires(client: client)
+  match granted {
+    std.optional.Absent => OAuthClientDiffers { cause: "Tailscale's answer does not state the credential's scopes" }
+    std.optional.Present { value: scopes } =>
+      if tailscale_same_members(a: scopes, b: wanted) {
+        OAuthClientAsDeclared
+      } else {
+        OAuthClientDiffers { cause: concat("the credential's scope is not exactly ", join(wanted, ", ")) }
+      }
   }
 }

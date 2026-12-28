@@ -106,8 +106,16 @@ fn tailscale_oauth_client_credentials_form(client_id: std.types.NonEmptyStr, cli
   }
 }
 
+fn tailscale_oauth_granted_scopes(answer: extdeps.languages.json.emit.JsonValue) -> std.types.List<String>? {
+  match extdeps.languages.json.parse.json_field_string(obj: answer, key: "scope") {
+    extdeps.languages.json.parse.FieldRead { value: listed } => std.optional.Present { value: filter(split(s: listed, delimiter: " "), s => s != "") }
+    extdeps.languages.json.parse.FieldAbsent => std.optional.Absent
+    extdeps.languages.json.parse.FieldMalformed { cause: _ } => std.optional.Absent
+  }
+}
+
 type TailscaleOAuthTokenReading
-  = TailscaleOAuthTokenIssued { access_token: Secret, expires_in: Int }
+  = TailscaleOAuthTokenIssued { access_token: Secret, expires_in: Int, scopes: std.types.List<String>? }
   | TailscaleOAuthTokenUnreadable { cause: std.types.NonEmptyStr }
 
 fn tailscale_oauth_token_of(body: String) -> TailscaleOAuthTokenReading {
@@ -123,7 +131,7 @@ fn tailscale_oauth_token_of(body: String) -> TailscaleOAuthTokenReading {
             TailscaleOAuthTokenUnreadable { cause: "the token response's access_token is empty" as std.types.NonEmptyStr }
           } else {
             match extdeps.languages.json.parse.json_field_int(obj: doc, key: "expires_in") {
-              extdeps.languages.json.parse.FieldRead { value: n } => TailscaleOAuthTokenIssued { access_token: token as Secret, expires_in: n }
+              extdeps.languages.json.parse.FieldRead { value: n } => TailscaleOAuthTokenIssued { access_token: token as Secret, expires_in: n, scopes: tailscale_oauth_granted_scopes(answer: doc) }
               extdeps.languages.json.parse.FieldAbsent => TailscaleOAuthTokenUnreadable { cause: "the token response carries no expires_in" as std.types.NonEmptyStr }
               extdeps.languages.json.parse.FieldMalformed { cause: c } => TailscaleOAuthTokenUnreadable { cause: concat("the token response's expires_in is malformed: ", c) as std.types.NonEmptyStr }
             }

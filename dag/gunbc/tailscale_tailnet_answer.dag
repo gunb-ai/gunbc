@@ -2,7 +2,7 @@ module gunbc.tailscale_tailnet_answer
 
 
 type TailscaleApiToken
-  = TailscaleApiTokenReady { token: Secret }
+  = TailscaleApiTokenReady { token: Secret, scopes: std.types.List<String>? }
   | TailscaleApiTokenRefused { cause: String }
 
 type TailnetPolicyRead
@@ -16,7 +16,7 @@ fn tailscale_api_token_of_answer(succeeded: Bool, body: String) -> TailscaleApiT
     match extdeps.tailscale.oauth.tailscale_oauth_token_of(body: body) {
       extdeps.tailscale.oauth.TailscaleOAuthTokenUnreadable { cause: _ } =>
         TailscaleApiTokenRefused { cause: "the Tailscale token endpoint answered without a readable token; its answer is not shown" }
-      extdeps.tailscale.oauth.TailscaleOAuthTokenIssued { access_token: t, expires_in: _ } => TailscaleApiTokenReady { token: t }
+      extdeps.tailscale.oauth.TailscaleOAuthTokenIssued { access_token: t, expires_in: _, scopes: s } => TailscaleApiTokenReady { token: t, scopes: s }
     }
   }
 }
