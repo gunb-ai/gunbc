@@ -432,13 +432,13 @@ test fn an_unknown_write_outcome_is_not_reported_as_a_lost_value() -> Bool {
     && !string_contains(s: content, pattern: "is lost")
 }
 
-test fn a_landed_unverified_version_points_at_this_runs_newest_version() -> Bool {
+test fn a_landed_unverified_version_is_disabled_only_once_shown_to_be_this_attempts() -> Bool {
   let content = gunbc.cloudflare.r2_token_mint_run.r2_orphan_receipt_content(
     token: witness_minted_token(),
     cause: "A VERSION LANDED BUT DID NOT VERIFY" as std.types.NonEmptyStr,
     custody: gunbc.cloudflare.r2_token_mint_run.VersionLandedUnverified,
   )
-  content == "token_id=witnesstokenid\nstored=unverified\nstore_refusal=A VERSION LANDED BUT DID NOT VERIFY\naction=DISABLE THE VERSION THIS RUN ADDED rather than rewriting it: list the secret's versions, the newest one of this run is meant; then decide on the token: a version did land, so this is not the lost-value case.\nreconcile=gunbc run --source-root dag --source-root src/v2 --entry dag/gunbc/cloudflare/r2_token_mint_run.dag --function list_account_tokens_for_reconcile"
+  content == "token_id=witnesstokenid\nstored=unverified\nstore_refusal=A VERSION LANDED BUT DID NOT VERIFY\naction=DISABLE THE VERSION THIS RUN ADDED rather than rewriting it: list the secret's versions, and disable one only once it's shown to be this attempt's; then decide on the token: a version did land, so this is not the lost-value case.\nreconcile=gunbc run --source-root dag --source-root src/v2 --entry dag/gunbc/cloudflare/r2_token_mint_run.dag --function list_account_tokens_for_reconcile"
 }
 
 test fn a_non_writing_entry_waives_the_container_with_a_stated_reason() -> Bool {

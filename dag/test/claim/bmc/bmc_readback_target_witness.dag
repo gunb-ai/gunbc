@@ -7,6 +7,12 @@ data addressable_name_by_number: String = "projects/582015116396/secrets/bmc-wit
 
 data marker_shaped_own_version_name: String = "projects/gunbai-secrets/secrets/bmc-witness-secret/versions/ZQXV7T"
 
+data moving_alias_name: String = "projects/gunbai-secrets/secrets/bmc-witness-secret/versions/latest"
+
+data zero_version_name: String = "projects/gunbai-secrets/secrets/bmc-witness-secret/versions/0"
+
+data empty_version_name: String = "projects/gunbai-secrets/secrets/bmc-witness-secret/versions/"
+
 test fn a_returned_version_name_by_id_addresses_that_exact_version() -> Bool {
   match gunbc.tools.bmc_onboard.bmc_readback_target(
     stored_name: test.claim.bmc.bmc_readback_target_witness.addressable_name,
@@ -33,13 +39,13 @@ test fn a_returned_version_name_by_number_addresses_that_exact_version() -> Bool
 
 test fn the_addressed_version_is_never_the_moving_alias() -> Bool {
   match gunbc.tools.bmc_onboard.bmc_readback_target(
-    stored_name: test.claim.bmc.bmc_readback_target_witness.addressable_name,
+    stored_name: test.claim.bmc.bmc_readback_target_witness.moving_alias_name,
     project: "gunbai-secrets" as extdeps.cloud.gcp.gcp.GcpProjectId,
     project_number: "582015116396",
     secret: "bmc-witness-secret") {
-    gunbc.tools.bmc_onboard.BmcReadbackAddressed { identity: _, version: v } => (v as String) != "latest"
+    gunbc.tools.bmc_onboard.BmcReadbackAddressed { identity: _, version: _ } => false
     gunbc.tools.bmc_onboard.BmcReadbackForeignSecret => false
-    gunbc.tools.bmc_onboard.BmcReadbackUnaddressable => false
+    gunbc.tools.bmc_onboard.BmcReadbackUnaddressable => true
   }
 }
 
@@ -79,15 +85,39 @@ test fn a_secret_without_a_version_segment_refuses() -> Bool {
   }
 }
 
-test fn a_marker_shaped_own_version_name_is_still_addressed() -> Bool {
+test fn a_marker_shaped_own_version_name_is_unaddressable() -> Bool {
   match gunbc.tools.bmc_onboard.bmc_readback_target(
     stored_name: test.claim.bmc.bmc_readback_target_witness.marker_shaped_own_version_name,
     project: "gunbai-secrets" as extdeps.cloud.gcp.gcp.GcpProjectId,
     project_number: "582015116396",
     secret: "bmc-witness-secret") {
-    gunbc.tools.bmc_onboard.BmcReadbackAddressed { identity: id, version: _ } => (id as String) == test.claim.bmc.bmc_readback_target_witness.marker_shaped_own_version_name
+    gunbc.tools.bmc_onboard.BmcReadbackAddressed { identity: _, version: _ } => false
     gunbc.tools.bmc_onboard.BmcReadbackForeignSecret => false
-    gunbc.tools.bmc_onboard.BmcReadbackUnaddressable => false
+    gunbc.tools.bmc_onboard.BmcReadbackUnaddressable => true
+  }
+}
+
+test fn a_zero_version_answer_is_unaddressable() -> Bool {
+  match gunbc.tools.bmc_onboard.bmc_readback_target(
+    stored_name: test.claim.bmc.bmc_readback_target_witness.zero_version_name,
+    project: "gunbai-secrets" as extdeps.cloud.gcp.gcp.GcpProjectId,
+    project_number: "582015116396",
+    secret: "bmc-witness-secret") {
+    gunbc.tools.bmc_onboard.BmcReadbackAddressed { identity: _, version: _ } => false
+    gunbc.tools.bmc_onboard.BmcReadbackForeignSecret => false
+    gunbc.tools.bmc_onboard.BmcReadbackUnaddressable => true
+  }
+}
+
+test fn an_empty_version_answer_is_unaddressable() -> Bool {
+  match gunbc.tools.bmc_onboard.bmc_readback_target(
+    stored_name: test.claim.bmc.bmc_readback_target_witness.empty_version_name,
+    project: "gunbai-secrets" as extdeps.cloud.gcp.gcp.GcpProjectId,
+    project_number: "582015116396",
+    secret: "bmc-witness-secret") {
+    gunbc.tools.bmc_onboard.BmcReadbackAddressed { identity: _, version: _ } => false
+    gunbc.tools.bmc_onboard.BmcReadbackForeignSecret => false
+    gunbc.tools.bmc_onboard.BmcReadbackUnaddressable => true
   }
 }
 

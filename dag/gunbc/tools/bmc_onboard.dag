@@ -136,7 +136,11 @@ fn bmc_readback_target(
               extdeps.cloud.gcp.secret_manager.SmVersionIdNotAVersionResource { supplied: _ } =>
                 BmcReadbackUnaddressable
               extdeps.cloud.gcp.secret_manager.SmVersionIdProjected { version: v } =>
-                gunbc.tools.bmc_onboard.BmcReadbackAddressed { identity: identity, version: v }
+                if extdeps.cloud.gcp.secret_manager.sm_written_version_is_a_number(version: v) {
+                  gunbc.tools.bmc_onboard.BmcReadbackAddressed { identity: identity, version: v }
+                } else {
+                  BmcReadbackUnaddressable
+                }
             }
           }
       }
