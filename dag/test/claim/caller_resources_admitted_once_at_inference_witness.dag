@@ -671,3 +671,26 @@ data service_shadow_source: String = "module probe.ra_svc_shadow\nservice BsdSto
 
 test data a_method_call_on_a_binder_spelled_like_the_service_stays_admitted: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   no_admission_rows_single(service_shadow_source)
+
+data qual_nullary_default_source: String = "module probe.ra_qual_default\nfn nav() -> String \{\n  \"n\"\n\}\nfn page(n: String = probe.ra_qual_default.nav()) -> String \{\n  n\n\}\nfn go() -> String \{\n  page()\n\}\n"
+
+test data a_pure_qualified_nullary_call_in_a_parameter_default_stays_admitted: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  no_admission_rows_single(qual_nullary_default_source)
+
+data shadowed_nullary_default_source: String = "module probe.ra_shadow_nullary\nimport std.resources \{ Filesystem \}\nfn needs_fs() -> Int uses fs: Filesystem \{\n  0\n\}\nfn with_default(v: fn(Int) -> Int = (needs_fs) => needs_fs) -> fn(Int) -> Int \{\n  v\n\}\nfn outer() -> fn(Int) -> Int \{\n  with_default()\n\}\n"
+
+test data a_lambda_binder_spelled_like_an_effectful_nullary_function_stays_admitted: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  no_admission_rows_single(shadowed_nullary_default_source)
+
+data imported_nullary_callee_source: String = "module probe.ra_import_nullary\nimport std.resources \{ Filesystem \}\nfn needs() -> Int uses fs: Filesystem \{\n  0\n\}\n"
+
+data imported_nullary_caller_source: String = "module probe.ra_import_nullary_caller\nimport std.resources \{ Filesystem \}\nimport probe.ra_import_nullary\nfn with_default(v: Int = needs()) -> Int \{\n  v\n\}\nfn outer() -> Int \{\n  with_default()\n\}\n"
+
+data imported_nullary_fixture: gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest =
+  gunbc.instruments.multi_module_compile_fixture.manifest_fixture(modules: [gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "probe/ra_import_nullary_caller.dag", content: imported_nullary_caller_source),
+     gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "probe/ra_import_nullary.dag", content: imported_nullary_callee_source),
+     gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "std/resources.dag", content: std_resources_source)],
+    entry: "probe/ra_import_nullary_caller.dag")
+
+test data a_bare_imported_nullary_effectful_call_in_a_default_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  one_refusal_located_fixture(imported_nullary_fixture, caller_resource_admission_refused_class, "probe.ra_import_nullary_caller.with_default -> probe.ra_import_nullary.needs", 1)

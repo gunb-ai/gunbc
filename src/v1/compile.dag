@@ -196,8 +196,9 @@ fn function_value_target(texpr: v1.std.core.Node, visible: Map<String, String>, 
       match bk {
         Present { value: kind } =>
           match kind {
-            v1.std.core.FunctionValueBinding => visible_or_qualified_key(visible: visible, name: v1.std.core.authored_name_at(source_indices: source_indices, node: texpr))
+            v1.std.core.FunctionValueBinding { declared: _, admission: _ } => visible_or_qualified_key(visible: visible, name: v1.std.core.authored_name_at(source_indices: source_indices, node: texpr))
             v1.std.core.ParameterPassedAsValue => visible_or_qualified_key(visible: visible, name: v1.std.core.authored_name_at(source_indices: source_indices, node: texpr))
+            v1.std.core.ValueNameUndecided { name: _ } => visible_or_qualified_key(visible: visible, name: v1.std.core.authored_name_at(source_indices: source_indices, node: texpr))
             v1.std.core.LocalValueBinding => none
             v1.std.core.VariantValueBinding { parent_enum: _, parent_identity: _ } => none
             v1.std.core.MatchBoundBinding => none
@@ -485,8 +486,9 @@ fn field_value_shape_name(value: v1.std.core.FieldValueShape) -> String {
 fn var_binding_kind_name(value: v1.std.core.VarBindingKind) -> String {
   match value {
     v1.std.core.LocalValueBinding => "LocalValueBinding"
-    v1.std.core.FunctionValueBinding => "FunctionValueBinding"
+    v1.std.core.FunctionValueBinding { declared: _, admission: _ } => "FunctionValueBinding"
     v1.std.core.ParameterPassedAsValue => "ParameterPassedAsValue"
+    v1.std.core.ValueNameUndecided { name: _ } => "ValueNameUndecided"
     v1.std.core.VariantValueBinding { parent_enum: _, parent_identity: _ } => "VariantValueBinding"
     v1.std.core.MatchBoundBinding => "MatchBoundBinding"
     v1.std.core.ServiceValueBinding => "ServiceValueBinding"

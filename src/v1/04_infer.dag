@@ -822,7 +822,7 @@ fn infer_var_binding_kind(scope: InferScope, name: String, binding: v1.compiler.
             std.optional.Absent =>
               match admission_declared_identity_for(scope: scope, name: name, reference: reference) {
                 std.optional.Present { value: declared } => v1.std.core.FunctionValueBinding { declared: declared, admission: v1.std.core.NoAdmissionEvidence }
-                std.optional.Absent => v1.std.core.ParameterPassedAsValue
+                std.optional.Absent => v1.std.core.ValueNameUndecided { name: name }
               }
           }
       }
@@ -1410,7 +1410,9 @@ fn admission_param_default_diags(
   match v1.std.core.param_node_default_value(n: p) {
     std.optional.Absent => []
     std.optional.Present { value: dv } =>
-      let scan = admission_default_call_scan(n: dv, registry: registry, scope: scope, param_names: param_names, source_indices: source_indices)
+      let own_bound = v1.compiler.infer_service.collect_named_service_bound_names(texpr: dv, params: [], source_indices: source_indices)
+      let all_bound = fold(own_bound, init: param_names, f: (a, bn) => if a |> any(x => x == bn) { a } else { list_push(a, bn) })
+      let scan = admission_default_call_scan(n: dv, registry: registry, scope: scope, param_names: all_bound, source_indices: source_indices)
       let pname = v1.std.core.param_node_name_at(n: p, source_indices: scope.type_env.source_indices)
       let generic_uninferred = param_is_generic_decl(p: p, source_indices: scope.type_env.source_indices)
         || ((generic_names |> count) > 0 && admission_type_node_mentions(n: v1.std.core.param_node_type_expr(n: p), names: generic_names, source_indices: source_indices))
@@ -2920,6 +2922,8 @@ fn call_admission_exit(result: InferResult, scope: InferScope) -> InferResult {
             typed: admission_rebuild_node(n: result.typed, children: result.typed.children, params: result.typed.params, properties: result.typed.properties, body: result.typed.body, type_annotation: result.typed.type_annotation, transport: result.typed.transport, expr_data: v1.std.core.ExprVar { binding_kind: std.optional.Present { value: v1.std.core.FunctionValueBinding { declared: declared, admission: judged_admission } } }),
             emissions: infer_emissions_concat(left: result.emissions, right: infer_emissions_of_diagnostics(diagnostics: judged_diagnostics))
           }
+        std.optional.Present { value: v1.std.core.ValueNameUndecided { name: n } } =>
+          call_admission_refused_result(result: result, scope: scope, callee: n, reason: "the name is not a parameter, not a bound value, and not a declaration the inference can name; a value used bare must be classifiable by its declaration")
         _ => result
       }
     _ => result
@@ -14821,15 +14825,6 @@ fn infer_item(item: v1.std.core.Node, scope: InferScope, data_values: List<v1.st
       enclosing_declared_type_param_names: v1.compiler.infer_resolve.fn_type_param_names(item: item, source_indices: scope.type_env.source_indices)
     }
     let fn_return_expected = if item.inferred != none { Present { value: v1.compiler.infer_types.resolved_type(n: item) } } else { none }
-    let param_default_diags = item.params |> flat_map(p => admission_param_default_diags(
-      p: p,
-      scope: fn_scope,
-      registry: fn_scope.item_registry,
-      caller_identity: v1.std.core.callable_identity(id: (v1.std.core.DeclaredCallableIdentity { owner_module_path: fn_scope.module_name, decl_name: fn_decl_name })),
-      generic_names: admission_generic_param_names(n: item, scope: fn_scope),
-      param_names: item.params |> map(p => v1.std.core.param_node_name_at(n: p, source_indices: scope.type_env.source_indices)),
-      source_indices: scope.type_env.source_indices
-    ))
     let body_result = infer_expr(texpr: item.body.value, scope: fn_scope, expected: fn_return_expected)
     let body_typed = body_result.typed
     let body_emissions = body_result.emissions
@@ -14844,7 +14839,31 @@ fn infer_item(item: v1.std.core.Node, scope: InferScope, data_values: List<v1.st
     let annotated_body = if is_recursive {
       annotate_descent_evidence(body: body_typed, fn_name: v1.std.core.authored_name_at(source_indices: scope.type_env.source_indices, node: item), params: item.params, type_env: scope.type_env, scope_locals: fn_scope.locals, func_env: scope.func_env)
     } else { body_typed }
-    let defaults = parameter_defaults_inferred(item: item, scope: scope)
+    let defaults_scope = InferScope {
+      type_env: scope.type_env,
+      func_env: scope.func_env,
+      locals: scope.locals,
+      body_locals: scope.body_locals,
+      match_bound_names: scope.match_bound_names,
+      module_name: scope.module_name,
+      service_registry: scope.service_registry,
+      item_registry: fn_scope.item_registry,
+      caller_decl_name: fn_decl_name,
+      lambda_param_provenance: scope.lambda_param_provenance,
+      in_flight_lambda_param_names: [],
+      enclosing_declared_type_param_names: v1.compiler.infer_resolve.fn_type_param_names(item: item, source_indices: scope.type_env.source_indices)
+    }
+    let defaults = parameter_defaults_inferred(item: item, scope: defaults_scope)
+    let admission_bound_names = v1.compiler.infer_service.collect_named_service_bound_names(texpr: item.body.value, params: item.params, source_indices: scope.type_env.source_indices)
+    let param_default_diags = defaults.params |> flat_map(p => admission_param_default_diags(
+      p: p,
+      scope: defaults_scope,
+      registry: fn_scope.item_registry,
+      caller_identity: v1.std.core.callable_identity(id: (v1.std.core.DeclaredCallableIdentity { owner_module_path: fn_scope.module_name, decl_name: fn_decl_name })),
+      generic_names: admission_generic_param_names(n: item, scope: fn_scope),
+      param_names: admission_bound_names,
+      source_indices: scope.type_env.source_indices
+    ))
     TypedItemResult {
       item: v1.std.core.Node {
         ident: Absent,
@@ -14893,7 +14912,32 @@ fn infer_item(item: v1.std.core.Node, scope: InferScope, data_values: List<v1.st
     }
   }
   else if item.params |> count > 0 && item.body == none {
-    let defaults = parameter_defaults_inferred(item: item, scope: scope)
+    let decl_name = v1.std.core.authored_name_at(source_indices: scope.type_env.source_indices, node: item)
+    let defaults_scope = InferScope {
+      type_env: scope.type_env,
+      func_env: scope.func_env,
+      locals: scope.locals,
+      body_locals: scope.body_locals,
+      match_bound_names: scope.match_bound_names,
+      module_name: scope.module_name,
+      service_registry: scope.service_registry,
+      item_registry: scope.item_registry,
+      caller_decl_name: decl_name,
+      lambda_param_provenance: scope.lambda_param_provenance,
+      in_flight_lambda_param_names: [],
+      enclosing_declared_type_param_names: v1.compiler.infer_resolve.fn_type_param_names(item: item, source_indices: scope.type_env.source_indices)
+    }
+    let defaults = parameter_defaults_inferred(item: item, scope: defaults_scope)
+    let admission_bound_names = v1.compiler.infer_service.collect_named_service_bound_names(texpr: item, params: item.params, source_indices: scope.type_env.source_indices)
+    let param_default_diags = defaults.params |> flat_map(p => admission_param_default_diags(
+      p: p,
+      scope: defaults_scope,
+      registry: scope.item_registry,
+      caller_identity: v1.std.core.callable_identity(id: (v1.std.core.DeclaredCallableIdentity { owner_module_path: scope.module_name, decl_name: decl_name })),
+      generic_names: admission_generic_param_names(n: item, scope: defaults_scope),
+      param_names: admission_bound_names,
+      source_indices: scope.type_env.source_indices
+    ))
     TypedItemResult {
       item: v1.std.core.Node {
         ident: Absent,
@@ -14903,7 +14947,7 @@ fn infer_item(item: v1.std.core.Node, scope: InferScope, data_values: List<v1.st
                properties: typed_properties, type_annotation: typed_anno,
         is_self_recursive: false, has_non_tail_self_call: false, match_pattern: none, module_item_kind: item.module_item_kind, declaration_marker: item.declaration_marker, declaration: item.declaration, expr_data: v1.std.core.NoExprData
       },
-      emissions: infer_emissions_concat_all(chunks: [transport_emissions, props_emissions, defaults.emissions])
+      emissions: infer_emissions_concat_all(chunks: [transport_emissions, props_emissions, defaults.emissions, infer_emissions_of_diagnostics(diagnostics: param_default_diags)])
     }
   }
   else {
