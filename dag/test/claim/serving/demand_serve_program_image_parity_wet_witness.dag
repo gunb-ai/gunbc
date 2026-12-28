@@ -53,7 +53,7 @@ fn canned_receipt_lines(fixture: String, fresh: Bool) -> std.types.List<String> 
   } else if fixture == "red-no-reuse-line" {
     []
   } else {
-    let reuse = ["[resolved-program] reuse key=control compiler=test", "[resolved-program] resolve 0 modules, typing 0 functions"]
+    let reuse = ["[resolved-program] reuse key=control compiler=test", "[resolved-program] loaded stored program: resolve 0 modules, typing 0 functions"]
     if fixture == "red-reuse-receipt-reports-resolving" {
       concat(reuse, [
         "[pre-entry] phase=resolve_entry_graph_inclusive ms=612004 files=1781",
@@ -115,6 +115,15 @@ fn seam_observation(
   restart: String,
   reused: String,
 ) -> gunbc.cli_wire.CliWireResponse {
+  seam_with_receipt(paths: paths, statuses: statuses, receipt: concat(
+    restart, "\n[resolved-program] reuse key=", reused,
+    "\n[resolved-program] loaded stored program: resolve 0 modules, typing 0 functions",
+  ))
+}
+
+fn seam_with_receipt(
+  paths: std.types.List<String>, statuses: std.types.List<Int>, receipt: String,
+) -> gunbc.cli_wire.CliWireResponse {
   let plan = gunbc.instruments.interpreted_serve_parity_probe.ParityPlan {
     argv: ["run"], requests: paths, announce_prefix: "listening:", announce_suffix: " handler=test",
   }
@@ -125,7 +134,7 @@ fn seam_observation(
       answers: answers, receipt: "listening:7 handler=test\n[resolved-program] committed entry key=one",
     },
     stored: gunbc.instruments.interpreted_serve_parity_probe.ParityBoot {
-      answers: answers, receipt: concat(restart, "\n[resolved-program] reuse key=", reused, "\nresolve 0 modules, typing 0 functions"),
+      answers: answers, receipt: receipt,
     },
     origin: gunbc.instruments.interpreted_serve_parity_probe.StagedDoor { door: "door", store: "store" },
   )
@@ -171,6 +180,16 @@ test fn the_announcement_is_one_line_and_reuse_excludes_typing() -> Bool {
   ) && refused_with(
     answer: seam_observation(paths: ["/a"], statuses: [200], restart: "listening:9 handler=test\n[pre-entry] phase=closure_typecheck", reused: "one"),
     code: 1, detail: "receipt carries [pre-entry] phase=closure_typecheck",
+  )
+}
+
+test fn a_diagnostic_quoting_the_expected_receipt_is_not_evidence_of_reuse() -> Bool {
+  refused_with(
+    answer: seam_with_receipt(paths: ["/a"], statuses: [200], receipt: concat(
+      "listening:9 handler=test\n[resolved-program] reuse key=one\n",
+      "error: missing [resolved-program] loaded stored program: resolve 0 modules, typing 0 functions",
+    )),
+    code: 1, detail: "restart's receipt lacks [resolved-program] loaded stored program",
   )
 }
 

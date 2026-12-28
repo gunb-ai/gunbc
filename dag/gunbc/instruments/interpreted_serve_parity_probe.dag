@@ -125,8 +125,8 @@ fn interpreted_serve_parity_judge(
       }
     }
   }
-  let idle = "resolve 0 modules, typing 0 functions"
-  if !std.algebra.string_contains(s: stored.receipt, pattern: idle) {
+  let idle = "[resolved-program] loaded stored program: resolve 0 modules, typing 0 functions"
+  if !(split(s: stored.receipt, delimiter: "\n") |> any(line => line == idle)) {
     return std.process.exit_failure(reason: concat("interpreted-serve-parity: DID-NOT-HOLD the restart's receipt lacks ", idle))
   }
   let forbidden = ["[pre-entry] phase=resolve_entry_graph_inclusive", "[pre-entry] phase=closure_typecheck"]
