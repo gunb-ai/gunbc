@@ -1,0 +1,349 @@
+module test.claim.machine_intake.host_capture_mixed_envelope_witness
+
+
+data mtcollins1_machine: std.types.NonEmptyStr = "mtcollins1"
+
+fn mixed_envelope_lines() -> std.types.List<String> {
+  [
+    "=====GUNBC-HOST-CAPTURE mtcollins1 attempt=1 begin 2026-01-01T00:00:00Z=====\n",
+    "----SECTION nproc----\n",
+    "----ARGV nproc: nproc\n",
+    "80\n",
+    "----EXIT nproc: 0\n",
+    "=====GUNBC-HOST-CAPTURE otherhost attempt=2 begin 2026-01-01T00:00:05Z=====\n",
+    "----SECTION hostname----\n",
+    "----ARGV hostname: hostname\n",
+    "otherhost\n",
+    "----EXIT hostname: 0\n",
+  ]
+}
+
+fn clean_envelope_lines() -> std.types.List<String> {
+  [
+    "=====GUNBC-HOST-CAPTURE mtcollins1 attempt=1 begin 2026-01-01T00:00:00Z=====\n",
+    "----SECTION nproc----\n",
+    "----ARGV nproc: nproc\n",
+    "80\n",
+    "----EXIT nproc: 0\n",
+  ]
+}
+
+fn foreign_before_begin_lines() -> std.types.List<String> {
+  [
+    "=====GUNBC-HOST-CAPTURE otherhost attempt=2 begin 2026-01-01T00:00:00Z=====\n",
+    "=====GUNBC-HOST-CAPTURE mtcollins1 attempt=1 begin 2026-01-01T00:00:05Z=====\n",
+    "----SECTION nproc----\n",
+    "----ARGV nproc: nproc\n",
+    "80\n",
+    "----EXIT nproc: 0\n",
+  ]
+}
+
+fn foreign_after_close_lines() -> std.types.List<String> {
+  [
+    "=====GUNBC-HOST-CAPTURE mtcollins1 attempt=1 begin 2026-01-01T00:00:00Z=====\n",
+    "----SECTION nproc----\n",
+    "----ARGV nproc: nproc\n",
+    "80\n",
+    "----EXIT nproc: 0\n",
+    "=====GUNBC-HOST-CAPTURE mtcollins1 attempt=1 end 2026-01-01T00:00:05Z=====\n",
+    "=====GUNBC-HOST-CAPTURE otherhost attempt=2 begin 2026-01-01T00:00:10Z=====\n",
+    "----SECTION hostname----\n",
+    "----ARGV hostname: hostname\n",
+    "otherhost\n",
+    "----EXIT hostname: 0\n",
+  ]
+}
+
+fn foreign_end_inside_open_envelope_lines() -> std.types.List<String> {
+  [
+    "=====GUNBC-HOST-CAPTURE otherhost attempt=2 begin 2026-01-01T00:00:00Z=====\n",
+    "=====GUNBC-HOST-CAPTURE mtcollins1 attempt=1 begin 2026-01-01T00:00:05Z=====\n",
+    "----SECTION nproc----\n",
+    "----ARGV nproc: nproc\n",
+    "80\n",
+    "=====GUNBC-HOST-CAPTURE otherhost attempt=2 end 2026-01-01T00:00:10Z=====\n",
+    "----EXIT nproc: 0\n",
+  ]
+}
+
+fn same_machine_other_run_end_lines() -> std.types.List<String> {
+  [
+    "=====GUNBC-HOST-CAPTURE mtcollins1 attempt=1 begin 2026-01-01T00:00:00Z=====\n",
+    "----SECTION nproc----\n",
+    "----ARGV nproc: nproc\n",
+    "80\n",
+    "=====GUNBC-HOST-CAPTURE mtcollins1 attempt=2 end 2026-01-01T00:00:10Z=====\n",
+    "----EXIT nproc: 0\n",
+  ]
+}
+
+fn malformed_same_machine_end_inside_open_lines() -> std.types.List<String> {
+  [
+    "=====GUNBC-HOST-CAPTURE mtcollins1 attempt=1 begin 2026-01-01T00:00:00Z=====\n",
+    "----SECTION nproc----\n",
+    "----ARGV nproc: nproc\n",
+    "80\n",
+    "=====GUNBC-HOST-CAPTURE mtcollins1 notarun end 2026-01-01T00:00:05Z=====\n",
+    "----EXIT nproc: 0\n",
+    "=====GUNBC-HOST-CAPTURE mtcollins1 attempt=1 end 2026-01-01T00:00:10Z=====\n",
+  ]
+}
+
+fn no_run_field_other_machine_inside_open_lines() -> std.types.List<String> {
+  [
+    "=====GUNBC-HOST-CAPTURE mtcollins1 attempt=1 begin 2026-01-01T00:00:00Z=====\n",
+    "----SECTION nproc----\n",
+    "----ARGV nproc: nproc\n",
+    "80\n",
+    "=====GUNBC-HOST-CAPTURE otherhost begin 2026-01-01T00:00:05Z=====\n",
+    "----EXIT nproc: 0\n",
+    "=====GUNBC-HOST-CAPTURE mtcollins1 attempt=1 end 2026-01-01T00:00:10Z=====\n",
+  ]
+}
+
+fn attempt_and_boot_id_same_value_lines() -> std.types.List<String> {
+  [
+    "=====GUNBC-HOST-CAPTURE mtcollins1 attempt=aaaaaaaa-0000-4000-8000-000000000007 begin 2026-01-01T00:00:00Z=====\n",
+    "----SECTION nproc----\n",
+    "----ARGV nproc: nproc\n",
+    "80\n",
+    "=====GUNBC-HOST-CAPTURE mtcollins1 boot-id=aaaaaaaa-0000-4000-8000-000000000007 end 2026-01-01T00:00:05Z=====\n",
+    "----EXIT nproc: 0\n",
+    "=====GUNBC-HOST-CAPTURE mtcollins1 attempt=aaaaaaaa-0000-4000-8000-000000000007 end 2026-01-01T00:00:10Z=====\n",
+  ]
+}
+
+fn unreadable_before_begin_lines() -> std.types.List<String> {
+  [
+    "=====GUNBC-HOST-CAPTURE otherhost begin 2026-01-01T00:00:00Z=====\n",
+    "=====GUNBC-HOST-CAPTURE mtcollins1 attempt=1 begin 2026-01-01T00:00:05Z=====\n",
+    "----SECTION nproc----\n",
+    "----ARGV nproc: nproc\n",
+    "80\n",
+    "----EXIT nproc: 0\n",
+    "=====GUNBC-HOST-CAPTURE mtcollins1 attempt=1 end 2026-01-01T00:00:10Z=====\n",
+  ]
+}
+
+fn unreadable_after_matched_end_lines() -> std.types.List<String> {
+  [
+    "=====GUNBC-HOST-CAPTURE mtcollins1 attempt=1 begin 2026-01-01T00:00:00Z=====\n",
+    "----SECTION nproc----\n",
+    "----ARGV nproc: nproc\n",
+    "80\n",
+    "----EXIT nproc: 0\n",
+    "=====GUNBC-HOST-CAPTURE mtcollins1 attempt=1 end 2026-01-01T00:00:05Z=====\n",
+    "=====GUNBC-HOST-CAPTURE otherhost begin 2026-01-01T00:00:10Z=====\n",
+    "----SECTION hostname----\n",
+    "----ARGV hostname: hostname\n",
+    "otherhost\n",
+    "----EXIT hostname: 0\n",
+  ]
+}
+
+fn bind(lines: std.types.List<String>) -> gunbc.machine_intake.host_capture_envelope.HostCaptureBinding {
+  gunbc.machine_intake.host_capture_envelope.host_capture_bind(capture: join(lines, ""), machine: mtcollins1_machine)
+}
+
+test fn a_foreign_begin_marker_inside_an_open_envelope_refuses_the_capture() -> Bool {
+  match bind(mixed_envelope_lines()) {
+    gunbc.machine_intake.host_capture_envelope.HostCaptureUnbound { reason: reason } =>
+      std.algebra.string_contains(s: reason, pattern: "appeared inside the open envelope for")
+        && std.algebra.string_contains(s: reason, pattern: "mtcollins1")
+        && std.algebra.string_contains(s: reason, pattern: "otherhost")
+        && std.algebra.string_contains(s: reason, pattern: "attempt=1")
+        && std.algebra.string_contains(s: reason, pattern: "attempt=2")
+    _ => false
+  }
+}
+
+test fn a_foreign_end_marker_inside_an_open_envelope_refuses_the_capture() -> Bool {
+  match bind(foreign_end_inside_open_envelope_lines()) {
+    gunbc.machine_intake.host_capture_envelope.HostCaptureUnbound { reason: reason } =>
+      std.algebra.string_contains(s: reason, pattern: "appeared inside the open envelope for")
+        && std.algebra.string_contains(s: reason, pattern: "mtcollins1")
+        && std.algebra.string_contains(s: reason, pattern: "otherhost")
+    _ => false
+  }
+}
+
+test fn an_end_marker_for_another_run_of_the_same_machine_inside_the_open_envelope_refuses_the_capture() -> Bool {
+  match bind(same_machine_other_run_end_lines()) {
+    gunbc.machine_intake.host_capture_envelope.HostCaptureUnbound { reason: reason } =>
+      std.algebra.string_contains(s: reason, pattern: "appeared inside the open envelope for")
+        && std.algebra.string_contains(s: reason, pattern: "mtcollins1")
+        && std.algebra.string_contains(s: reason, pattern: "attempt=1")
+        && std.algebra.string_contains(s: reason, pattern: "attempt=2")
+    _ => false
+  }
+}
+
+test fn a_malformed_end_of_the_same_machine_inside_an_open_envelope_refuses_the_capture() -> Bool {
+  match bind(malformed_same_machine_end_inside_open_lines()) {
+    gunbc.machine_intake.host_capture_envelope.HostCaptureUnbound { reason: reason } =>
+      std.algebra.string_contains(s: reason, pattern: "unreadable envelope marker")
+        && std.algebra.string_contains(s: reason, pattern: "notarun")
+    _ => false
+  }
+}
+
+test fn a_marker_without_a_run_field_from_another_machine_inside_an_open_envelope_refuses_the_capture() -> Bool {
+  match bind(no_run_field_other_machine_inside_open_lines()) {
+    gunbc.machine_intake.host_capture_envelope.HostCaptureUnbound { reason: reason } =>
+      std.algebra.string_contains(s: reason, pattern: "unreadable envelope marker")
+        && std.algebra.string_contains(s: reason, pattern: "otherhost")
+    _ => false
+  }
+}
+
+test fn the_refusal_distinguishes_attempt_from_boot_id_with_the_same_value() -> Bool {
+  match bind(attempt_and_boot_id_same_value_lines()) {
+    gunbc.machine_intake.host_capture_envelope.HostCaptureUnbound { reason: reason } =>
+      std.algebra.string_contains(s: reason, pattern: "appeared inside the open envelope for")
+        && std.algebra.string_contains(s: reason, pattern: "attempt=aaaaaaaa-0000-4000-8000-000000000007")
+        && std.algebra.string_contains(s: reason, pattern: "boot-id=aaaaaaaa-0000-4000-8000-000000000007")
+    _ => false
+  }
+}
+
+test fn a_capture_with_no_foreign_marker_is_accepted() -> Bool {
+  match bind(clean_envelope_lines()) {
+    gunbc.machine_intake.host_capture_envelope.HostCaptureOpen { envelope: e } =>
+      (e.machine as String) == (mtcollins1_machine as String)
+        && length(e.sections) == 1
+    gunbc.machine_intake.host_capture_envelope.HostCaptureUnbound { reason: _ } => false
+    gunbc.machine_intake.host_capture_envelope.HostCaptureBound { envelope: _ } => false
+    gunbc.machine_intake.host_capture_envelope.HostCaptureNotBegun => false
+  }
+}
+
+test fn a_foreign_begin_marker_before_the_begin_is_ignored() -> Bool {
+  match bind(foreign_before_begin_lines()) {
+    gunbc.machine_intake.host_capture_envelope.HostCaptureOpen { envelope: e } =>
+      (e.machine as String) == (mtcollins1_machine as String)
+        && length(e.sections) == 1
+    gunbc.machine_intake.host_capture_envelope.HostCaptureUnbound { reason: _ } => false
+    gunbc.machine_intake.host_capture_envelope.HostCaptureBound { envelope: _ } => false
+    gunbc.machine_intake.host_capture_envelope.HostCaptureNotBegun => false
+  }
+}
+
+test fn a_foreign_begin_marker_after_the_envelope_closed_is_accepted() -> Bool {
+  match bind(foreign_after_close_lines()) {
+    gunbc.machine_intake.host_capture_envelope.HostCaptureBound { envelope: e } =>
+      (e.machine as String) == (mtcollins1_machine as String)
+        && length(e.sections) == 1
+    gunbc.machine_intake.host_capture_envelope.HostCaptureUnbound { reason: _ } => false
+    gunbc.machine_intake.host_capture_envelope.HostCaptureOpen { envelope: _ } => false
+    gunbc.machine_intake.host_capture_envelope.HostCaptureNotBegun => false
+  }
+}
+
+test fn an_unreadable_marker_before_the_begin_stays_harmless() -> Bool {
+  match bind(unreadable_before_begin_lines()) {
+    gunbc.machine_intake.host_capture_envelope.HostCaptureBound { envelope: e } =>
+      (e.machine as String) == (mtcollins1_machine as String)
+        && length(e.sections) == 1
+    gunbc.machine_intake.host_capture_envelope.HostCaptureUnbound { reason: _ } => false
+    gunbc.machine_intake.host_capture_envelope.HostCaptureOpen { envelope: _ } => false
+    gunbc.machine_intake.host_capture_envelope.HostCaptureNotBegun => false
+  }
+}
+
+test fn an_unreadable_marker_after_the_matched_end_stays_harmless() -> Bool {
+  match bind(unreadable_after_matched_end_lines()) {
+    gunbc.machine_intake.host_capture_envelope.HostCaptureBound { envelope: e } =>
+      (e.machine as String) == (mtcollins1_machine as String)
+        && length(e.sections) == 1
+    gunbc.machine_intake.host_capture_envelope.HostCaptureUnbound { reason: _ } => false
+    gunbc.machine_intake.host_capture_envelope.HostCaptureOpen { envelope: _ } => false
+    gunbc.machine_intake.host_capture_envelope.HostCaptureNotBegun => false
+  }
+}
+
+fn bare_tag_alone_inside_open_lines() -> std.types.List<String> {
+  [
+    "=====GUNBC-HOST-CAPTURE mtcollins1 attempt=1 begin 2026-01-01T00:00:00Z=====\n",
+    "----SECTION nproc----\n",
+    "----ARGV nproc: nproc\n",
+    "80\n",
+    "=====GUNBC-HOST-CAPTURE\n",
+    "----EXIT nproc: 0\n",
+    "=====GUNBC-HOST-CAPTURE mtcollins1 attempt=1 end 2026-01-01T00:00:10Z=====\n",
+  ]
+}
+
+fn tab_after_tag_inside_open_lines() -> std.types.List<String> {
+  [
+    "=====GUNBC-HOST-CAPTURE mtcollins1 attempt=1 begin 2026-01-01T00:00:00Z=====\n",
+    "----SECTION nproc----\n",
+    "----ARGV nproc: nproc\n",
+    "80\n",
+    "=====GUNBC-HOST-CAPTURE\tmtcollins1 attempt=2 begin 2026-01-01T00:00:05Z=====\n",
+    "----EXIT nproc: 0\n",
+    "=====GUNBC-HOST-CAPTURE mtcollins1 attempt=1 end 2026-01-01T00:00:10Z=====\n",
+  ]
+}
+
+fn bare_tag_with_own_end_before_foreign_marker_lines() -> std.types.List<String> {
+  [
+    "=====GUNBC-HOST-CAPTURE mtcollins1 attempt=1 begin 2026-01-01T00:00:00Z=====\n",
+    "----SECTION nproc----\n",
+    "----ARGV nproc: nproc\n",
+    "80\n",
+    "GUNBC-HOST-CAPTURE mtcollins1 attempt=1 end =====GUNBC-HOST-CAPTURE otherhost attempt=2 begin 2026-01-01T00:00:05Z=====\n",
+    "----EXIT nproc: 0\n",
+    "=====GUNBC-HOST-CAPTURE mtcollins1 attempt=1 end 2026-01-01T00:00:10Z=====\n",
+  ]
+}
+
+fn second_begin_same_machine_lines() -> std.types.List<String> {
+  [
+    "=====GUNBC-HOST-CAPTURE mtcollins1 attempt=1 begin 2026-01-01T00:00:00Z=====\n",
+    "----SECTION nproc----\n",
+    "----ARGV nproc: nproc\n",
+    "80\n",
+    "=====GUNBC-HOST-CAPTURE mtcollins1 attempt=2 begin 2026-01-01T00:00:05Z=====\n",
+    "----EXIT nproc: 0\n",
+    "=====GUNBC-HOST-CAPTURE mtcollins1 attempt=1 end 2026-01-01T00:00:10Z=====\n",
+  ]
+}
+
+test fn a_bare_tag_alone_inside_an_open_envelope_refuses_the_capture() -> Bool {
+  match bind(bare_tag_alone_inside_open_lines()) {
+    gunbc.machine_intake.host_capture_envelope.HostCaptureUnbound { reason: reason } =>
+      std.algebra.string_contains(s: reason, pattern: "unreadable envelope marker")
+        && std.algebra.string_contains(s: reason, pattern: "=====GUNBC-HOST-CAPTURE")
+    _ => false
+  }
+}
+
+test fn a_tab_after_the_tag_inside_an_open_envelope_refuses_the_capture() -> Bool {
+  match bind(tab_after_tag_inside_open_lines()) {
+    gunbc.machine_intake.host_capture_envelope.HostCaptureUnbound { reason: reason } =>
+      std.algebra.string_contains(s: reason, pattern: "unreadable envelope marker")
+        && std.algebra.string_contains(s: reason, pattern: "mtcollins1")
+    _ => false
+  }
+}
+
+test fn a_bare_tag_with_our_end_fields_before_a_foreign_marker_refuses_the_capture() -> Bool {
+  match bind(bare_tag_with_own_end_before_foreign_marker_lines()) {
+    gunbc.machine_intake.host_capture_envelope.HostCaptureUnbound { reason: reason } =>
+      std.algebra.string_contains(s: reason, pattern: "appeared inside the open envelope for")
+        && std.algebra.string_contains(s: reason, pattern: "otherhost")
+        && std.algebra.string_contains(s: reason, pattern: "attempt=2")
+    _ => false
+  }
+}
+
+test fn a_second_begin_of_the_same_machine_names_both_runs() -> Bool {
+  match bind(second_begin_same_machine_lines()) {
+    gunbc.machine_intake.host_capture_envelope.HostCaptureUnbound { reason: reason } =>
+      std.algebra.string_contains(s: reason, pattern: "second begin marker")
+        && std.algebra.string_contains(s: reason, pattern: "attempt=1")
+        && std.algebra.string_contains(s: reason, pattern: "attempt=2")
+    _ => false
+  }
+}

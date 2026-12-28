@@ -4,8 +4,7 @@ module gunbc.roadmap.roadmap_operator_acceptance
 fn roadmap_operator_acceptance_receipt_is_closable(receipt: gunbc.roadmap.roadmap_model.RoadmapAcceptanceReceipt) -> Bool {
   let attested = gunbc.roadmap.roadmap_status.acceptance_is_attested(e: receipt.red_control) && gunbc.roadmap.roadmap_status.red_control_evidence_satisfied(e: receipt.red_control)
   let red_ran = gunbc.roadmap.roadmap_status.red_control_evidence_is_valid_red(e: receipt.red_control)
-  let handback_given = match receipt.handback { gunbc.roadmap.roadmap_status.HandbackDelivered { first_artifact: _, further_artifacts: _ } => true  gunbc.roadmap.roadmap_status.HandbackNotDelivered => false }
-  (red_ran || attested) && handback_given
+  (red_ran || attested) && gunbc.roadmap.roadmap_status.handback_evidence_satisfied(e: receipt.handback)
 }
 
 fn roadmap_operator_acceptance_receipt_line(receipt: gunbc.roadmap.roadmap_model.RoadmapAcceptanceReceipt) -> String {
