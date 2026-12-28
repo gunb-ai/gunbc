@@ -1,0 +1,18 @@
+module gunbc.planning.piece.build_seats_ask_the_room_check
+
+
+data build_seats_ask_the_room_check_witness_module: gunbc.planning.piece.NewModule = gunbc.planning.piece.new_module(path: "test.claim.compute.build_seat_room_witness")
+
+data build_seats_ask_the_room_check: gunbc.planning.piece.Piece = gunbc.planning.piece.Piece {
+  id: gunbc.planning.piece.pid(s: "build-seats-ask-the-room-check"),
+  identity: gunbc.planning.piece.minted(s: "rn_A1H8HV1R8CR8Y21V45NS3331AX"),
+  owner: gunbc.planning.piece.FleetOwner,
+  name: "A build seat opens only when the room check admits it",
+  produces: [
+    gunbc.planning.piece.creates(module_path: gunbc.planning.piece.build_seats_ask_the_room_check.build_seats_ask_the_room_check_witness_module),
+    gunbc.planning.piece.changes(module_path: "gunbc.compute.remote_build_serve_front_door", decl_name: "remote_build_serve_front_door_admission"),
+  ],
+  delivers: [],
+  needs: [gunbc.planning.piece.one_check_answers_whether_a_machine_has_room.one_check_answers_whether_a_machine_has_room.id, gunbc.planning.piece.a_seat_reserves_every_resource_it_uses.a_seat_reserves_every_resource_it_uses.id],
+  checks: [gunbc.planning.piece.owed_tests(module_path: gunbc.planning.piece.build_seats_ask_the_room_check.build_seats_ask_the_room_check_witness_module)],
+}
