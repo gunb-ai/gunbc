@@ -80,10 +80,12 @@ test fn w_the_fan_rule_and_the_headers_name_the_same_hosts_without_case_fans_and
 
 type AssumedFans { fans: Int, full_speed: std.nat.Nat }
 
+fn standing_still() -> std.nat.Nat { 0 }
+
 fn assumed_fans(ms: std.types.List<gunbc.fleet.fleet_fan_tier_policy.FanGroupMember>) -> std.types.List<AssumedFans> {
   map(ms, m => AssumedFans {
     fans: m.fan_count,
-    full_speed: fold(gunbc.fleet.fleet_fan_tier_policy.curve_points(curve: m.curve), init: 0, f: (acc, x) => if std.measure.rpm_count(x.speed) > acc { std.measure.rpm_count(x.speed) } else { acc }),
+    full_speed: fold(gunbc.fleet.fleet_fan_tier_policy.curve_points(curve: m.curve), init: standing_still(), f: (acc, x) => if std.measure.rpm_count(x.speed) > acc { std.measure.rpm_count(x.speed) } else { acc }),
   })
 }
 
