@@ -200,7 +200,17 @@ fn instrument_exit_verdict(instrument: String, result: WitnessOutcome) -> Instru
         cause: concat("the instrument ", concat(instrument, " exited 126: it exists but could not be executed, so it judged nothing"))
       }
     } else {
-      Ran { instrument: instrument, result: result }
+      if result.exit_code == test.claim.diagnostic_span_location_rendering_witness.exit_code_run_ended_by_signal {
+        test.claim.diagnostic_span_location_rendering_witness.NoVerdict {
+          instrument: instrument,
+          cause: join([
+            "the instrument ", instrument,
+            " ended by a signal: the shell transport spells a signal-killed run's missing exit code as -1, and a run killed by a signal judged nothing",
+          ], separator: "")
+        }
+      } else {
+        test.claim.diagnostic_span_location_rendering_witness.Ran { instrument: instrument, result: result }
+      }
     }
   }
 }
@@ -208,11 +218,11 @@ fn instrument_exit_verdict(instrument: String, result: WitnessOutcome) -> Instru
 fn instrument_gate(
   instrument: String,
   entry: String,
-  result: WitnessOutcome
+  run: fn() -> test.claim.diagnostic_span_location_rendering_witness.WitnessOutcome
 ) -> InstrumentRun {
   match instrument_presence(instrument: instrument, entry: entry) {
     InstrumentPresent { instrument: i, directory: _ } =>
-      instrument_exit_verdict(instrument: i, result: result)
+      test.claim.diagnostic_span_location_rendering_witness.instrument_exit_verdict(instrument: i, result: run())
     InstrumentAbsent { instrument: i, directory: d } =>
       NoVerdict {
         instrument: i,
@@ -287,10 +297,10 @@ fn refusal_carries_cause(exit: std.process.ProcessExit, needle: String) -> Bool 
 }
 
 fn compiled_gated(root: String, name: String, content: String) -> InstrumentRun {
-  instrument_gate(
-    instrument: gunbc_instrument,
-    entry: gunbc_instrument_entry,
-    result: compiled(root: root, name: name, content: content)
+  test.claim.diagnostic_span_location_rendering_witness.instrument_gate(
+    instrument: test.claim.diagnostic_span_location_rendering_witness.gunbc_instrument,
+    entry: test.claim.diagnostic_span_location_rendering_witness.gunbc_instrument_entry,
+    run: fn() { test.claim.diagnostic_span_location_rendering_witness.compiled(root: root, name: name, content: content) }
   )
 }
 
@@ -329,10 +339,10 @@ fn compile_probe(root: String, source_root: String, entry_path: String) -> Witne
 }
 
 fn compile_probe_gated(root: String, source_root: String, entry_path: String) -> InstrumentRun {
-  instrument_gate(
-    instrument: gunbc_instrument,
-    entry: gunbc_instrument_entry,
-    result: compile_probe(root: root, source_root: source_root, entry_path: entry_path)
+  test.claim.diagnostic_span_location_rendering_witness.instrument_gate(
+    instrument: test.claim.diagnostic_span_location_rendering_witness.gunbc_instrument,
+    entry: test.claim.diagnostic_span_location_rendering_witness.gunbc_instrument_entry,
+    run: fn() { test.claim.diagnostic_span_location_rendering_witness.compile_probe(root: root, source_root: source_root, entry_path: entry_path) }
   )
 }
 
@@ -600,10 +610,10 @@ test fn the_compile_lane_refuses_the_no_lexemes_file_while_reporting_the_valid_m
 }
 
 test fn a_missing_instrument_makes_the_row_refuse_rather_than_judge_nothing() -> Bool {
-  let gate = instrument_gate(
-    instrument: absent_instrument,
-    entry: absent_instrument_entry,
-    result: silent_run()
+  let gate = test.claim.diagnostic_span_location_rendering_witness.instrument_gate(
+    instrument: test.claim.diagnostic_span_location_rendering_witness.absent_instrument,
+    entry: test.claim.diagnostic_span_location_rendering_witness.absent_instrument_entry,
+    run: fn() { test.claim.diagnostic_span_location_rendering_witness.silent_run() }
   )
   let refused = gate_refused_as_no_verdict(gate: gate, instrument: absent_instrument)
   let names_the_instrument = refusal_carries_cause(exit: instrument_no_verdict_refusal(gate: gate), needle: absent_instrument)
@@ -638,7 +648,7 @@ test fn an_absent_instrument_is_never_run() -> std.process.ProcessExit {
   let gate = test.claim.diagnostic_span_location_rendering_witness.instrument_gate(
     instrument: test.claim.diagnostic_span_location_rendering_witness.absent_instrument,
     entry: test.claim.diagnostic_span_location_rendering_witness.absent_instrument_entry,
-    result: test.claim.diagnostic_span_location_rendering_witness.marker_probe(root: root)
+    run: fn() { test.claim.diagnostic_span_location_rendering_witness.marker_probe(root: root) }
   )
   match extdeps.filesystem.filesystem_io.listed_entry_presence(directory: root, name: "marker.txt") {
     extdeps.filesystem.filesystem_io.FilesystemEntryListed { directory: _, name: _ } => {
