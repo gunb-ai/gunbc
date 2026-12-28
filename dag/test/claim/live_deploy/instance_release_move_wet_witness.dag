@@ -133,3 +133,40 @@ test fn a_fixed_install_becomes_a_pair_moves_coherently_and_restores_only_under_
     passed && removed.success
   }
 }
+
+fn candidate_admits(root: String, head: String) -> Bool {
+  gunbc.live_deploy.instance_release_move.instance_move_candidate_checkout(path: concat(root, "/candidate"), head: head as std.types.CommitSha)
+}
+
+fn candidate_states(root: String) -> Bool {
+  let head = text(script: "git -C \"$1/candidate\" rev-parse HEAD", root: root)
+  let built = candidate_admits(root: root, head: head)
+    && !gunbc.live_deploy.instance_release_move.instance_move_checkout(path: concat(root, "/candidate"), head: head as std.types.CommitSha)
+  let untracked = sh(script: "echo stray > \"$1/candidate/stray.dag\"", root: root)
+    && !candidate_admits(root: root, head: head)
+    && sh(script: "rm \"$1/candidate/stray.dag\"", root: root)
+  let modified = sh(script: "echo edited >> \"$1/candidate/example\"", root: root)
+    && !candidate_admits(root: root, head: head)
+    && sh(script: "git -C \"$1/candidate\" checkout -q -- example", root: root)
+  let moved = candidate_admits(root: root, head: head)
+    && !candidate_admits(root: root, head: text(script: "git -C \"$1/candidate\" rev-parse HEAD~1", root: root))
+  head != "" && built && untracked && modified && moved
+}
+
+test fn a_candidate_build_root_admits_its_ignored_build_output_and_refuses_any_other_difference() -> Bool {
+  let tmp = extdeps.shell.shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc-instance-move-candidate.XXXXXX")
+  if !tmp.success || (tmp.path as String) == "" { false } else {
+    let root = tmp.path as String
+    let made = sh(script: join([
+      "set -eu", "cd \"$1\"", "git init -q -b main candidate",
+      "git -C candidate config user.name lab", "git -C candidate config user.email lab@example.test",
+      "echo target/ > candidate/.gitignore",
+      "for f in before after", "do", "echo \"$f\" > candidate/example", "git -C candidate add .gitignore example",
+      "git -C candidate -c commit.gpgsign=false -c core.hooksPath=/dev/null commit -qm \"$f\"", "done",
+      "mkdir -p candidate/target/release", "printf '#!/bin/sh\\necho candidate\\n' > candidate/target/release/gunbc",
+    ], "\n"), root: root)
+    let passed = made && candidate_states(root: root)
+    let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root as std.types.FilePath)
+    passed && removed.success
+  }
+}

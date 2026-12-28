@@ -372,6 +372,14 @@ fn instance_move_checkout(path: String, head: std.types.CommitSha) -> Bool {
   instance_move_checkout_at(path: path, head: head, strict: true)
 }
 
+// A candidate is a build root: the executable the move installs lives under its ignored cargo target
+// directory, so ignored paths are admitted here while tracked and untracked ones are not. Nothing ignored
+// travels: the release source is fetched from the candidate by revision, and the executable is held to
+// its digest.
+fn instance_move_candidate_checkout(path: String, head: std.types.CommitSha) -> Bool {
+  instance_move_checkout_at(path: path, head: head, strict: false)
+}
+
 fn instance_move_file_digest(path: String) -> String? {
   match gunbc.command_runner.run_shell_command_capture(command: extdeps.crypto.hash.sha256sum_file_command(path: path), transport: extdeps.exec.command.LocalExec) {
     extdeps.shell.exec.ProcessOutputPresent { text } => gunbc.live_deploy.release_pair_activation_exec.exec_sha256_hex_of(text: text)
@@ -825,7 +833,7 @@ fn instance_move_verify_candidate(move: InstanceMove, candidate: String) -> std.
   let binary = instance_move_candidate_binary(candidate: candidate)
   if !starts_with(s: candidate, prefix: "/") {
     std.optional.Present { value: "the candidate must be an absolute checkout path" }
-  } else if !instance_move_checkout(path: candidate, head: move.target.head) {
+  } else if !instance_move_candidate_checkout(path: candidate, head: move.target.head) {
     std.optional.Present { value: "the candidate checkout is not a clean checkout of the requested revision" }
   } else if instance_move_file_digest(path: binary) != (std.optional.Present { value: move.target.digest as String }) {
     std.optional.Present { value: concat("the candidate executable does not carry the requested digest: ", binary) }
