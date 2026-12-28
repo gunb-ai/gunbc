@@ -1,0 +1,300 @@
+module gunbc.instruments.router_policy_cases
+
+
+type PolicyCard {
+  name: String
+  tier: Int
+  cap: Int
+  extra: String
+}
+
+type RuleRemoved
+  = RemovingChangesTheAnswer { rule: gunbc.serving.router_turn_rules.RouterRule, answers: std.types.List<String> }
+  | GuardOfTheFullRouter
+
+type PolicyScenario {
+  name: String
+  cards: std.types.List<PolicyCard>
+  steps: std.types.List<String>
+  answers: std.types.List<String>
+  removed: RuleRemoved
+}
+
+fn card(name: String, tier: Int) -> PolicyCard { PolicyCard { name: name, tier: tier, cap: 1, extra: "" } }
+
+fn card_with(name: String, tier: Int, extra: String) -> PolicyCard { PolicyCard { name: name, tier: tier, cap: 1, extra: extra } }
+
+fn turn_member(prefill: Int, reply: Int, charge: Int) -> String {
+  ",\"turn\":\{\"prefill\":" + to_string(prefill) + ",\"reply_s\":" + to_string(reply) + ",\"charge_percent\":" + to_string(charge) + "}"
+}
+
+fn retain_member(n: Int) -> String { ",\"retain\":" + to_string(n) }
+
+fn dead_port_member() -> String { ",\"port\":19199" }
+
+fn policy_scenarios() -> std.types.List<PolicyScenario> {
+  concat(more_policy_scenarios(), [
+    PolicyScenario {
+      name: "freeslots", cards: [card_with(name: "ea", tier: 1, extra: ",\"tokens_per_kilojoule\":900"), PolicyCard { name: "eb", tier: 1, cap: 2, extra: ",\"tokens_per_kilojoule\":10" }],
+      steps: ["ask new n ''"],
+      answers: ["new 200 eb"],
+      removed: GuardOfTheFullRouter,
+    },
+    PolicyScenario {
+      name: "upward", cards: [card(name: "ua", tier: 1), card(name: "ub", tier: 0)],
+      steps: ["ask bind c /ua", "ask move c ''"],
+      answers: ["bind 200 ua", "move 200 ub"],
+      removed: RemovingChangesTheAnswer { rule: gunbc.serving.router_turn_rules.MoveUpward, answers: ["bind 200 ua", "move 200 ua"] },
+    },
+    PolicyScenario {
+      name: "upwardline", cards: [card(name: "va", tier: 1), card(name: "vb", tier: 0)],
+      steps: ["ask bind c /va", "ask line y /vb", "hold 2 x /vb", "ask wait y /vb", "wait", "ask stay c ''"],
+      answers: ["bind 200 va", "line 200 vb", "wait 429 -", "stay 200 va"],
+      removed: GuardOfTheFullRouter,
+    },
+    PolicyScenario {
+      name: "sideways", cards: [card(name: "sa", tier: 0), card(name: "sb", tier: 0)],
+      steps: ["ask bind c /sa", "hold 3 x /sa", "ask soon c ''", "sleep 1.2", "ask later c ''", "wait"],
+      answers: ["bind 200 sa", "soon 429 -", "later 200 sb"],
+      removed: RemovingChangesTheAnswer { rule: gunbc.serving.router_turn_rules.MoveSideways, answers: ["bind 200 sa", "soon 429 -", "later 429 -"] },
+    },
+    PolicyScenario {
+      name: "longwait", cards: [card(name: "la", tier: 1), card(name: "lb", tier: 1)],
+      steps: ["ask bind c /la", "hold 5 x /la", "ask soon c ''", "sleep 1.5", "ask still c ''", "sleep 1.8", "ask later c ''", "wait"],
+      answers: ["bind 200 la", "soon 429 -", "still 429 -", "later 200 lb"],
+      removed: RemovingChangesTheAnswer { rule: gunbc.serving.router_turn_rules.MoveAfterLongWait, answers: ["bind 200 la", "soon 429 -", "still 429 -", "later 429 -"] },
+    },
+    PolicyScenario {
+      name: "longwaitretain", cards: [card(name: "ra", tier: 1), card_with(name: "rb", tier: 1, extra: retain_member(n: 1))],
+      steps: ["ask bind c /ra", "ask keep e /rb", "hold 5 x /ra", "ask soon c ''", "sleep 3.3", "ask later c ''", "wait"],
+      answers: ["bind 200 ra", "keep 200 rb", "soon 429 -", "later 429 -"],
+      removed: GuardOfTheFullRouter,
+    },
+    PolicyScenario {
+      name: "line", cards: [card(name: "na", tier: 0), card(name: "nb", tier: 1)],
+      steps: ["ask bind y /na", "hold 2 x /na", "ask wait y /na", "wait", "ask new n ''"],
+      answers: ["bind 200 na", "wait 429 -", "new 200 nb"],
+      removed: RemovingChangesTheAnswer { rule: gunbc.serving.router_turn_rules.LinedCardRanksLast, answers: ["bind 200 na", "wait 429 -", "new 200 na"] },
+    },
+    PolicyScenario {
+      name: "arbitrage", cards: [card_with(name: "aa", tier: 0, extra: turn_member(prefill: 1000, reply: 100, charge: 0)), card_with(name: "ab", tier: 1, extra: turn_member(prefill: 1000, reply: 10, charge: 3))],
+      steps: ["ask bind c /aa", "hold 3 x /aa", "ask soon c ''", "sleep 1.2", "ask later c ''", "wait", "ask held c ''"],
+      answers: ["bind 200 aa", "soon 429 -", "later 200 ab", "held 200 ab"],
+      removed: RemovingChangesTheAnswer { rule: gunbc.serving.router_turn_rules.MoveByArbitrage, answers: ["bind 200 aa", "soon 429 -", "later 429 -", "held 200 aa"] },
+    },
+    PolicyScenario {
+      name: "arbitragegain", cards: [card_with(name: "ga", tier: 0, extra: turn_member(prefill: 1000, reply: 100, charge: 0)), card_with(name: "gb", tier: 1, extra: turn_member(prefill: 1000, reply: 190, charge: 3))],
+      steps: ["ask bind c /ga", "hold 2 x /ga", "ask soon c ''", "sleep 1.2", "ask later c ''", "wait"],
+      answers: ["bind 200 ga", "soon 429 -", "later 429 -"],
+      removed: GuardOfTheFullRouter,
+    },
+    PolicyScenario {
+      name: "arbitragereread", cards: [card_with(name: "ha", tier: 0, extra: turn_member(prefill: 1000, reply: 100, charge: 0)), card_with(name: "hb", tier: 1, extra: turn_member(prefill: 10, reply: 10, charge: 3))],
+      steps: ["ask bind c /ha", "hold 2 x /ha", "ask soon c ''", "sleep 1.2", "ask later c ''", "wait"],
+      answers: ["bind 200 ha", "soon 429 -", "later 429 -"],
+      removed: GuardOfTheFullRouter,
+    },
+    PolicyScenario {
+      name: "arbitragebound", cards: [card_with(name: "ia", tier: 0, extra: turn_member(prefill: 1000, reply: 100, charge: 0)), card_with(name: "ib", tier: 1, extra: turn_member(prefill: 1000, reply: 10, charge: 3))],
+      steps: ["ask bind c /ia", "ask keep e /ib", "hold 2 x /ia", "ask soon c ''", "sleep 1.2", "ask later c ''", "wait"],
+      answers: ["bind 200 ia", "keep 200 ib", "soon 429 -", "later 429 -"],
+      removed: GuardOfTheFullRouter,
+    },
+    PolicyScenario {
+      name: "oldest", cards: [card(name: "qa", tier: 1)],
+      steps: ["hold 3 x ''", "ask first w ''", "sleep 1", "ask again w ''", "wait", "ask new n ''", "ask turn w ''"],
+      answers: ["first 429 -", "again 429 -", "new 429 -", "turn 200 qa"],
+      removed: RemovingChangesTheAnswer { rule: gunbc.serving.router_turn_rules.OldestWaiterFirst, answers: ["first 429 -", "again 429 -", "new 200 qa", "turn 200 qa"] },
+    },
+    PolicyScenario {
+      name: "failed", cards: [card_with(name: "fa", tier: 0, extra: dead_port_member()), card(name: "fb", tier: 1)],
+      steps: ["ask dead c ''", "sleep 1.3", "ask next c ''"],
+      answers: ["dead 502 -", "next 200 fb"],
+      removed: RemovingChangesTheAnswer { rule: gunbc.serving.router_turn_rules.AvoidFailedCard, answers: ["dead 502 -", "next 502 -"] },
+    },
+    PolicyScenario {
+      name: "failedonly", cards: [card_with(name: "oa", tier: 0, extra: dead_port_member())],
+      steps: ["ask dead c ''", "sleep 1.3", "ask next c ''"],
+      answers: ["dead 502 -", "next 502 -"],
+      removed: GuardOfTheFullRouter,
+    },
+  ])
+}
+
+fn more_policy_scenarios() -> std.types.List<PolicyScenario> {
+  [
+    PolicyScenario {
+      name: "reserved", cards: [card(name: "ka", tier: 1), card(name: "kb", tier: 0), card(name: "kc", tier: 1)],
+      steps: ["ask bind c /ka", "ask bound w /kc", "hold 6 x /kc", "hold 2 y /kb", "ask first w ''", "sleep 1", "ask again w ''", "sleep 0.9", "ask stay c ''", "ask turn w ''", "wait"],
+      answers: ["bind 200 ka", "bound 200 kc", "first 429 -", "again 429 -", "stay 200 ka", "turn 200 kb"],
+      removed: RemovingChangesTheAnswer { rule: gunbc.serving.router_turn_rules.OldestWaiterFirst, answers: ["bind 200 ka", "bound 200 kc", "first 429 -", "again 429 -", "stay 200 kb", "turn 200 kb"] },
+    },
+    PolicyScenario {
+      name: "failedback", cards: [card(name: "ja", tier: 0), card_with(name: "jb", tier: 1, extra: retain_member(n: 1))],
+      steps: ["ask keep e /jb", "ask bad c /ja '?fail=1'", "sleep 1.3", "ask back c ''"],
+      answers: ["keep 200 jb", "bad 500 -", "back 200 ja"],
+      removed: GuardOfTheFullRouter,
+    },
+    PolicyScenario {
+      name: "longturn", cards: [card_with(name: "za", tier: 1, extra: retain_member(n: 1))],
+      steps: ["hold 7 c /za", "wait", "ask new n /za"],
+      answers: ["new 429 -"],
+      removed: GuardOfTheFullRouter,
+    },
+    PolicyScenario {
+      name: "longline", cards: [card_with(name: "ya", tier: 1, extra: retain_member(n: 2))],
+      steps: ["ask bind c /ya", "hold 7 x /ya", "sleep 4", "ask wait c /ya", "wait", "ask new n /ya"],
+      answers: ["bind 200 ya", "wait 429 -", "new 429 -"],
+      removed: GuardOfTheFullRouter,
+    },
+  ]
+}
+
+fn scenario_model(s: PolicyScenario) -> String { "p-" + s.name }
+
+fn policy_card_json(s: PolicyScenario, c: PolicyCard) -> String {
+  let port = if c.extra == dead_port_member() { "" } else { ",\"port\":19109" }
+  "\{\"name\":\"" + c.name + "\",\"scheme\":\"http\",\"host\":\"127.0.0.1\"" + port + ",\"key\":\"" + c.name + "\",\"model\":\"m-" + c.name + "\",\"tier\":" + to_string(c.tier) + ",\"cap\":" + to_string(c.cap)
+    + ",\"layers\":[\"" + scenario_model(s: s) + "\",\"" + scenario_model(s: s) + "/" + c.name + "\"]" + c.extra + "}"
+}
+
+fn policy_upstreams_json() -> String {
+  "[" + join(flat_map(policy_scenarios(), s => map(s.cards, c => policy_card_json(s: s, c: c))), ",") + "]"
+}
+
+fn quick(value: std.nat.Nat, like: gunbc.serving.router_turn_policy.PolicyFigure) -> gunbc.serving.router_turn_policy.PolicyFigure {
+  gunbc.serving.router_turn_policy.PolicyFigure { value: value, unit: like.unit, source: "fixture" as std.types.NonEmptyStr, uncertainty: "fixture" as std.types.NonEmptyStr }
+}
+
+fn quick_policy() -> gunbc.serving.router_turn_policy.RouterTurnPolicy {
+  let live = gunbc.serving.router_turn_policy.srv1_router_turn_policy
+  gunbc.serving.router_turn_policy.RouterTurnPolicy {
+    retry_after: live.retry_after,
+    waiter_live: live.waiter_live,
+    last_refusal_memory: live.last_refusal_memory,
+    recent_use: quick(value: 6, like: live.recent_use),
+    sideways_tier: live.sideways_tier,
+    sideways_after: quick(value: 1, like: live.sideways_after),
+    long_wait: quick(value: 3, like: live.long_wait),
+    ejection: quick(value: 1, like: live.ejection),
+    failed_card_avoided: live.failed_card_avoided,
+    arbitrage: live.arbitrage,
+    arbitrage_after: quick(value: 1, like: live.arbitrage_after),
+    arbitrage_every: quick(value: 1, like: live.arbitrage_every),
+    arbitrage_turns: live.arbitrage_turns,
+    arbitrage_margin: live.arbitrage_margin,
+    arbitrage_reread_max: live.arbitrage_reread_max,
+    arbitrage_hold: live.arbitrage_hold,
+    turn_mean_weight: live.turn_mean_weight,
+  }
+}
+
+type PolicyRouter {
+  container: std.types.NonEmptyStr
+  port: std.types.Port
+  rules: std.types.List<gunbc.serving.router_turn_rules.RouterRule>
+}
+
+fn policy_router_port(place: std.nat.Nat) -> std.types.Port { 18450 + place }
+
+fn full_policy_router() -> PolicyRouter {
+  PolicyRouter { container: "gunbc-rpf-policy-full" as std.types.NonEmptyStr, port: policy_router_port(place: 0), rules: gunbc.serving.router_turn_rules.router_rules }
+}
+
+fn router_without(rule: gunbc.serving.router_turn_rules.RouterRule, place: std.nat.Nat) -> PolicyRouter {
+  let text = gunbc.serving.router_turn_rules.router_rule_text(rule: rule)
+  PolicyRouter {
+    container: concat("gunbc-rpf-policy-without-", replace(text, "_", "-")) as std.types.NonEmptyStr,
+    port: policy_router_port(place: place),
+    rules: filter(gunbc.serving.router_turn_rules.router_rules, r => gunbc.serving.router_turn_rules.router_rule_text(rule: r) != text),
+  }
+}
+
+fn policy_routers() -> std.types.List<PolicyRouter> {
+  [
+    full_policy_router(),
+    router_without(rule: gunbc.serving.router_turn_rules.LinedCardRanksLast, place: 1),
+    router_without(rule: gunbc.serving.router_turn_rules.MoveUpward, place: 2),
+    router_without(rule: gunbc.serving.router_turn_rules.MoveSideways, place: 3),
+    router_without(rule: gunbc.serving.router_turn_rules.MoveAfterLongWait, place: 4),
+    router_without(rule: gunbc.serving.router_turn_rules.MoveByArbitrage, place: 5),
+    router_without(rule: gunbc.serving.router_turn_rules.OldestWaiterFirst, place: 6),
+    router_without(rule: gunbc.serving.router_turn_rules.AvoidFailedCard, place: 7),
+  ]
+}
+
+fn router_lacks(r: PolicyRouter, rule: gunbc.serving.router_turn_rules.RouterRule) -> Bool {
+  !any(r.rules, x => gunbc.serving.router_turn_rules.router_rule_text(rule: x) == gunbc.serving.router_turn_rules.router_rule_text(rule: rule))
+}
+
+type PolicyRun { router: PolicyRouter, scenario: PolicyScenario, answers: std.types.List<String> }
+
+fn policy_runs() -> std.types.List<PolicyRun> {
+  flat_map(policy_scenarios(), s => concat(
+    [PolicyRun { router: full_policy_router(), scenario: s, answers: s.answers }],
+    match s.removed {
+      GuardOfTheFullRouter => []
+      RemovingChangesTheAnswer { rule: rule, answers: a } => map(filter(policy_routers(), r => router_lacks(r: r, rule: rule)), r => PolicyRun { router: r, scenario: s, answers: a })
+    },
+  ))
+}
+
+fn every_rule_has_a_scenario() -> Bool {
+  all(gunbc.serving.router_turn_rules.router_rules, rule => any(policy_scenarios(), s => match s.removed {
+    RemovingChangesTheAnswer { rule: r, answers: a } => gunbc.serving.router_turn_rules.router_rule_text(rule: r) == gunbc.serving.router_turn_rules.router_rule_text(rule: rule) && a != s.answers
+    GuardOfTheFullRouter => false
+  }))
+}
+
+fn run_tag(r: PolicyRun) -> String { to_string(r.router.port) + "-" + r.scenario.name }
+
+fn policy_run_text(r: PolicyRun) -> String {
+  "( t=" + run_tag(r: r) + "; p=" + to_string(r.router.port) + "; m=" + scenario_model(s: r.scenario) + "; " + join(r.scenario.steps, "; ") + " ) &"
+}
+
+fn policy_script() -> String {
+  join(concat([
+    "send() \{ curl -k -sS --max-time 25 -H 'Authorization: Bearer ck-falsifier' -H \"x-session-id: $t-$1\" -d \"\{\\\"model\\\":\\\"$m$2\\\"}\" -w ' code=%\{http_code}' \"https://127.0.0.1:$p/v1/chat/completions$3\" 2>/dev/null | tr '\\n' ' '; }",
+    "ask() \{ o=$(send \"$2\" \"$3\" \"$4\"); k=$(echo \"$o\" | sed -n 's/.*served_by=\\([a-z]*\\).*/\\1/p'); echo \"$t $1 $\{o##*code=} $\{k:--}\"; }",
+    "hold() \{ send \"$2\" \"$3\" \"?hold=$1\" >/dev/null & sleep 0.4; }",
+  ], concat(map(policy_runs(), r => policy_run_text(r: r)), ["wait", "echo end"])), "\n")
+}
+
+fn policy_upstream_lines() -> std.types.List<String> {
+  [
+    "ngx.req.read_body()",
+    "if ngx.var.arg_fail then return ngx.exit(500) end",
+    "if ngx.var.arg_hold then ngx.sleep(tonumber(ngx.var.arg_hold)) end",
+    "ngx.say('\{\"note\":\"served_by=', (ngx.var.http_authorization or ''):gsub('^Bearer ', ''), '\",\"usage\":\{\"prompt_tokens\":7000,\"completion_tokens\":3000,\"prompt_tokens_details\":\{\"cached_tokens\":7000}}}')",
+  ]
+}
+
+fn run_answers(output: String, r: PolicyRun) -> std.types.List<String> {
+  let head = concat(run_tag(r: r), " ")
+  map(filter(split(s: output, delimiter: "\n"), l => starts_with(s: l, prefix: head)), l => replace(replace(l, head, ""), "\r", ""))
+}
+
+fn legacy_state_lines() -> String {
+  join([
+    "if state:add('seeded', 1) then state:set('session:legacy-c', 'old-ca', 600) state:set('seen:legacy-c', ngx.now(), 600) state:set('turn_s:old-ca', 50)",
+    "state:set('meter:v2:route:old-ca:requests', 7) state:set('meter:v2:route:old-ca:value', 1.5) state:set('meter:v2:route:old-ca:listed', 'in_service')",
+    "state:set('meter:v2:route:ca:requests', 2) state:set('meter:v2:owned:m-c:value', 2.25) state:set('meter:v2:owned:m-c:requests', 9)",
+    "for _, n in ipairs(\{'idle-gone', 'used-gone', 'busy-gone', 'paid-gone'}) do state:set('meter:v2:route:' .. n .. ':listed', 'in_service') state:set('meter:v2:route:' .. n .. ':model', 'm-c') end",
+    "state:set('meter:v2:route:used-gone:requests', 5) state:set('active:busy-gone', 1) state:set('meter:v2:route:paid-gone:hourly_micro', 3600000) state:set('meter:v2:route:paid-gone:billed_since', 1700000000) state:set('turn_s:idle-gone', 9) state:set('active:idle-gone', 0) state:set('upstream:idle-gone:502', 1) state:set('moved:idle-gone>ca', 1) state:set('moved:cb>old-ca', 3) state:set('moved:cb>ca', 4) state:set('moved:ca>old-ca', 6)",
+    "end ROUTER_KEYS = \{}",
+  ], " ")
+}
+
+fn legacy_upstreams_json() -> String {
+  "[\{\"name\":\"ca\",\"scheme\":\"http\",\"host\":\"127.0.0.1\",\"port\":19109,\"key\":\"ca\",\"model\":\"m-c\",\"tier\":1,\"cap\":1,\"retiring_names\":[\"old-ca\"],\"turn\":\{\"prefill\":1000,\"reply_s\":10,\"charge_percent\":0}},\{\"name\":\"cb\",\"scheme\":\"http\",\"host\":\"127.0.0.1\",\"port\":19109,\"key\":\"cb\",\"model\":\"m-c\",\"tier\":1,\"cap\":4}]"
+}
+
+fn legacy_router() -> PolicyRouter {
+  PolicyRouter { container: "gunbc-rpf-policy-legacy" as std.types.NonEmptyStr, port: policy_router_port(place: 8), rules: gunbc.serving.router_turn_rules.router_rules }
+}
+
+fn with_legacy_state(config: String) -> String { replace(config, "ROUTER_KEYS = \{}", legacy_state_lines()) }
+
+fn run_identity(r: PolicyRun) -> String {
+  "policy_" + r.scenario.name + (if count(r.router.rules) == count(gunbc.serving.router_turn_rules.router_rules) { "" } else { "_red_without_its_rule" })
+}

@@ -9646,41 +9646,30 @@ pub fn declared_realizes_as_kernel_numeric(
 }
 
 pub fn settled_product_declaration(n: Rc<Node>, env: Rc<TypeEnv>) -> Option<Rc<DeclarationRef>> {
+    match crate::v1_compiler_infer_env::settled_type(n, env.source_indices.clone(), env.clone(), 16)
     {
-        if ((n.declaration.clone() == std::option::Option::None)
-            && (n.connective.clone() != Connective::Conj))
-        {
-            return std::option::Option::None;
-        }
-        match crate::v1_compiler_infer_env::settled_type(
-            n.clone(),
-            env.source_indices.clone(),
-            env.clone(),
-            16,
-        ) {
-            Some(settled) => {
-                let head = settled.head.clone();
-                match crate::v1_compiler_infer_env::symbol_index_lookup(
-                    env.symbol_index.clone(),
-                    v1_rt::concat(
-                        v1_rt::concat(head.module_path.clone(), ".".to_string()),
-                        head.decl_name.clone(),
-                    ),
-                ) {
-                    Some(decl) => {
-                        if (crate::v1_compiler_infer_types::is_product_type(decl.clone())
-                            && !is_where_refinement_type(decl.clone()))
-                        {
-                            Some(head.clone())
-                        } else {
-                            std::option::Option::None
-                        }
+        Some(settled) => {
+            let head = settled.head.clone();
+            match crate::v1_compiler_infer_env::symbol_index_lookup(
+                env.symbol_index.clone(),
+                v1_rt::concat(
+                    v1_rt::concat(head.module_path.clone(), ".".to_string()),
+                    head.decl_name.clone(),
+                ),
+            ) {
+                Some(decl) => {
+                    if (crate::v1_compiler_infer_types::is_product_type(decl.clone())
+                        && !is_where_refinement_type(decl.clone()))
+                    {
+                        Some(head.clone())
+                    } else {
+                        std::option::Option::None
                     }
-                    std::option::Option::None => std::option::Option::None,
                 }
+                std::option::Option::None => std::option::Option::None,
             }
-            std::option::Option::None => std::option::Option::None,
         }
+        std::option::Option::None => std::option::Option::None,
     }
 }
 

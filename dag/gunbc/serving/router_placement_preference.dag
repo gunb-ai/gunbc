@@ -34,15 +34,17 @@ fn placement_preference(profile: gunbc.serving.serving_replica_profile.ServingRe
   )
 }
 
-fn router_preference_lines() -> std.types.List<String> {
-  [
-    "local function placed_before(c, best)",
-    "  if best == nil then return true end",
-    "  local cr, br = c.overflow and 1 or 0, best.overflow and 1 or 0",
-    "  if cr ~= br then return cr < br end",
-    "  local cp, bp = tonumber(c.tokens_per_kilojoule) or -1, tonumber(best.tokens_per_kilojoule) or -1",
-    "  if cp ~= bp then return cp > bp end",
-    "  return free_slots(c) > free_slots(best)",
-    "end",
-  ]
+type PlacementTier = FastestTier | SlowerTier
+
+fn placement_tier(variant: gunbc.serving.served_layers.ServedVariant?) -> PlacementTier {
+  match variant {
+    std.optional.Present { value: v } => match v.weights {
+      gunbc.serving.served_layers.WeightsNvfp4 => FastestTier
+      gunbc.serving.served_layers.WeightsIq3S => SlowerTier
+      gunbc.serving.served_layers.WeightsQ4Lite => SlowerTier
+    }
+    std.optional.Absent => SlowerTier
+  }
 }
+
+fn placement_tier_number(tier: PlacementTier) -> std.nat.Nat { match tier { FastestTier => 0 SlowerTier => 1 } }

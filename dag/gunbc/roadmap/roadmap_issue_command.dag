@@ -56,7 +56,10 @@ fn issue_command_acceptance_evidence_law(receipt: gunbc.roadmap.roadmap_model.Ro
   match gunbc.roadmap.roadmap_event_log.roadmap_acceptance_day(text: receipt.accepted_on as String) {
     Absent => Present { value: join(["accepted_on '", receipt.accepted_on as String,
       "' is not a calendar day in the form YYYY-MM-DD: a four-digit year, a month the one day-in-month rule admits, and a day inside that month. A receipt that states no day is refused rather than folded"], "") }
-    Present { value: _ } => match evidence {
+    std.optional.Present { value: _ } => match receipt.handback {
+      gunbc.roadmap.roadmap_status.HandbackOnPullRequest { pr_url: _, head_sha: _ } =>
+        gunbc.roadmap.roadmap_event_log.roadmap_acceptance_hands_name_one_pull_request(receipt: receipt, evidence: evidence)
+      _ => match evidence {
       gunbc.roadmap.roadmap_event_log.AcceptedOnPullRequestHead { pr_url: _, head_sha: _ } => none
       gunbc.roadmap.roadmap_event_log.EarnedByPullRequest { pr_url: _, merged_at: _, head_sha: _ } => none
       gunbc.roadmap.roadmap_event_log.NoPullRequest =>
@@ -69,6 +72,7 @@ fn issue_command_acceptance_evidence_law(receipt: gunbc.roadmap.roadmap_model.Ro
             "A live acceptance names the pull request it was earned by — an absent field may only mean this fact never carried ",
             "one, never that nobody looked"], "") }
         }
+      }
     }
   }
 }
