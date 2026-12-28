@@ -701,6 +701,14 @@ fn emit_nullary_coproduct_arm_path_absent_diagnostic(body: v2.std.node.Node) -> 
   }
 }
 
+fn emit_construct_spelling_unavailable_diagnostic(body: v2.std.node.Node) -> v2.std.diagnostic.Diagnostic {
+  v2.std.diagnostic.Diagnostic {
+    reason: ^emit_construct_spelling_unavailable,
+    at: v2.std.diagnostic.node_locus(node: body),
+    correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
+  }
+}
+
 fn construct_declaration_reference_optional(node: v2.std.node.Node) -> std.optional.Optional<v2.std.node.Node> {
   match v2.std.node_query.construct_tag_optional(n: node) {
     std.optional.Present { value: reference } => std.optional.optional_present(value: reference)
@@ -716,7 +724,7 @@ fn construct_spelling_under_declared_type(
   node: v2.std.node.Node,
   index: v2.std.symbol_index.SymbolIndex,
   target: v2.std.compilers.target_model.TargetModel
-) -> std.optional.Optional<v2.std.node.Symbol> {
+) -> std.optional.Optional<v2.std.diagnostic.Outcome<v2.std.node.Symbol>> {
   match construct_declaration_reference_optional(node: node) {
     std.optional.Absent => std.optional.optional_absent()
     std.optional.Present { value: reference } =>
@@ -734,9 +742,15 @@ fn construct_spelling_under_declared_type(
                   ) {
                     std.optional.Present { value: spelling } =>
                       std.optional.optional_present(
-                        value: v2.std.node.symbol_intern_lexeme(lexeme: spelling)
+                        value: v2.std.diagnostic.outcome_accepted(
+                          value: v2.std.node.symbol_intern_lexeme(lexeme: spelling)
+                        )
                       )
-                    std.optional.Absent => std.optional.optional_absent()
+                    std.optional.Absent => std.optional.optional_present(
+                      value: v2.std.diagnostic.outcome_rejected(
+                        d: emit_construct_spelling_unavailable_diagnostic(body: node)
+                      )
+                    )
                   }
                 std.optional.Absent => std.optional.optional_absent()
               }
@@ -749,9 +763,15 @@ fn construct_spelling_under_declared_type(
                 ) {
                   std.optional.Present { value: spelling } =>
                     std.optional.optional_present(
-                      value: v2.std.node.symbol_intern_lexeme(lexeme: spelling)
+                      value: v2.std.diagnostic.outcome_accepted(
+                        value: v2.std.node.symbol_intern_lexeme(lexeme: spelling)
+                      )
                     )
-                  std.optional.Absent => std.optional.optional_absent()
+                  std.optional.Absent => std.optional.optional_present(
+                    value: v2.std.diagnostic.outcome_rejected(
+                      d: emit_construct_spelling_unavailable_diagnostic(body: node)
+                    )
+                  )
                 }
               } else {
                 std.optional.optional_absent()
@@ -767,10 +787,15 @@ fn project_nullary_arm_binding(
   target: v2.std.compilers.target_model.TargetModel
 ) -> v2.std.diagnostic.Outcome<v2.std.compilers.target_model.TargetValueExpression> {
   match construct_spelling_under_declared_type(node: node, index: index, target: target) {
-    std.optional.Present { value: binding } =>
-      v2.std.diagnostic.outcome_accepted(
-        value: v2.std.compilers.target_model.target_value_expression_binding_ref(binding: binding)
-      )
+    std.optional.Present { value: spelling_outcome } =>
+      match spelling_outcome {
+        v2.std.diagnostic.Accepted { value: binding, diagnostics: _ } =>
+          v2.std.diagnostic.outcome_accepted(
+            value: v2.std.compilers.target_model.target_value_expression_binding_ref(binding: binding)
+          )
+        v2.std.diagnostic.Rejected { diagnostics: rd } =>
+          v2.std.diagnostic.Rejected { diagnostics: rd }
+      }
     std.optional.Absent =>
       v2.std.diagnostic.outcome_rejected(d: emit_nullary_coproduct_arm_path_absent_diagnostic(body: node))
   }
