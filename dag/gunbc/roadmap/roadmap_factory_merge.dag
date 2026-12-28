@@ -137,12 +137,34 @@ fn factory_merge_path_or_previous_in_rulings(file: gunbc.roadmap.roadmap_factory
     }
 }
 
+fn gunbc.roadmap.roadmap_factory_merge.factory_merge_path_admitted(path: String) -> Bool {
+  match std.checked_paths.admit_checked_relative_path(text: path) {
+    std.checked_paths.CheckedPathAdmitted { path: _ } => true
+    std.checked_paths.CheckedPathRefused { text: _, cause: _ } => false
+  }
+}
+
+fn gunbc.roadmap.roadmap_factory_merge.factory_merge_path_or_previous_unadmitted(file: gunbc.roadmap.roadmap_factory_merge.MergeChangedFile) -> Bool {
+  !gunbc.roadmap.roadmap_factory_merge.factory_merge_path_admitted(path: file.path) ||
+    match file.previous {
+      std.optional.Present { value: previous_path } => !gunbc.roadmap.roadmap_factory_merge.factory_merge_path_admitted(path: previous_path)
+      std.optional.Absent => false
+    }
+}
+
+fn gunbc.roadmap.roadmap_factory_merge.factory_merge_distinct_new_names(files: std.types.List<gunbc.roadmap.roadmap_factory_merge.MergeChangedFile>) -> std.types.List<String> {
+  fold(files, init: [], f: fn(acc, file) {
+    if !std.algebra.contains(xs: acc, item: file.path, eq: v2.std.text.string_eq) { concat(acc, [file.path]) } else { acc }
+  })
+}
+
 fn factory_merge_changed_answer(changed: gunbc.roadmap.roadmap_factory_merge.MergeChangedPathsReading, head_sha: std.types.CommitSha) -> gunbc.roadmap.roadmap_factory_merge.FactoryMergeStepAnswer {
   match changed {
     gunbc.roadmap.roadmap_factory_merge.MergeChangedPathsUnreadable => gunbc.roadmap.roadmap_factory_merge.StepRefuses { rule: "changed paths unreadable" }
     gunbc.roadmap.roadmap_factory_merge.MergeChangedPathsAt { head_sha: read_head_sha, files: changed_files, named_count: named_count } =>
       if read_head_sha != head_sha { gunbc.roadmap.roadmap_factory_merge.StepRefuses { rule: "changed paths head mismatch" } }
-      else if named_count != count(changed_files) { gunbc.roadmap.roadmap_factory_merge.StepRefuses { rule: "changed file count mismatch" } }
+      else if any(changed_files, file => gunbc.roadmap.roadmap_factory_merge.factory_merge_path_or_previous_unadmitted(file: file)) { gunbc.roadmap.roadmap_factory_merge.StepRefuses { rule: "changed path unreadable" } }
+      else if named_count != count(gunbc.roadmap.roadmap_factory_merge.factory_merge_distinct_new_names(files: changed_files)) { gunbc.roadmap.roadmap_factory_merge.StepRefuses { rule: "changed file count mismatch" } }
       else if any(changed_files, file => gunbc.roadmap.roadmap_factory_merge.factory_merge_path_or_previous_in_src_v1(file: file)) { gunbc.roadmap.roadmap_factory_merge.StepRefuses { rule: "src/v1 excluded" } }
       else if any(changed_files, file => gunbc.roadmap.roadmap_factory_merge.factory_merge_path_or_previous_in_rulings(file: file)) { gunbc.roadmap.roadmap_factory_merge.StepRefuses { rule: "plan rulings excluded" } }
       else { gunbc.roadmap.roadmap_factory_merge.StepPassed }
@@ -155,7 +177,8 @@ fn factory_merge_check_state_at_head(name: std.types.NonEmptyStr, head_sha: std.
   else if any(reported, reading => reading.state == gunbc.roadmap.roadmap_factory_merge.MergeCheckFailed) { gunbc.roadmap.roadmap_factory_merge.MergeCheckFailed }
   else if any(reported, reading => reading.state == gunbc.roadmap.roadmap_factory_merge.MergeCheckUnreadable) { gunbc.roadmap.roadmap_factory_merge.MergeCheckUnreadable }
   else if any(reported, reading => reading.state == gunbc.roadmap.roadmap_factory_merge.MergeCheckRunning) { gunbc.roadmap.roadmap_factory_merge.MergeCheckRunning }
-  else { gunbc.roadmap.roadmap_factory_merge.MergeCheckSuccess }
+  else if std.algebra.for_all(xs: reported, predicate: fn(reading) { reading.state == gunbc.roadmap.roadmap_factory_merge.MergeCheckSuccess }) { gunbc.roadmap.roadmap_factory_merge.MergeCheckSuccess }
+  else { gunbc.roadmap.roadmap_factory_merge.MergeCheckNotReported }
 }
 
 fn factory_merge_required_answer(state: gunbc.roadmap.roadmap_factory_merge.MergeCheckState) -> gunbc.roadmap.roadmap_factory_merge.FactoryMergeStepAnswer {
@@ -219,7 +242,8 @@ fn factory_merge_decision(inputs: gunbc.roadmap.roadmap_factory_merge.FactoryMer
 fn factory_merge_after(expected_head_sha: std.types.CommitSha, reading: gunbc.roadmap.roadmap_factory_merge.MergeSendReading) -> gunbc.roadmap.roadmap_factory_merge.FactoryMergeAfterAnswer {
   match reading {
     gunbc.roadmap.roadmap_factory_merge.MergedAt { head_sha: merged_head_sha } =>
-      if merged_head_sha == expected_head_sha { gunbc.roadmap.roadmap_factory_merge.MergedAtOurHead { head_sha: merged_head_sha } }
+      if !std.types.commit_sha_text_holds(head: merged_head_sha) || !std.types.commit_sha_text_holds(head: expected_head_sha) { gunbc.roadmap.roadmap_factory_merge.AskAgainNextPass { reason: "merged answer unreadable" } }
+      else if merged_head_sha == expected_head_sha { gunbc.roadmap.roadmap_factory_merge.MergedAtOurHead { head_sha: merged_head_sha } }
       else { gunbc.roadmap.roadmap_factory_merge.MergedAtOtherHead { expected: expected_head_sha, actual: merged_head_sha } }
     gunbc.roadmap.roadmap_factory_merge.StillOpen => gunbc.roadmap.roadmap_factory_merge.AskAgainNextPass { reason: "still open" }
     gunbc.roadmap.roadmap_factory_merge.ClosedUnmerged => gunbc.roadmap.roadmap_factory_merge.MergeSendRefused { rule: "closed unmerged" }
