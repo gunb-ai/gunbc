@@ -1490,13 +1490,16 @@ fn network_install_ci_capability_row_or_override(evidence: gunbc.machine_intake.
 }
 
 fn network_install_ci_capability_row_for(evidence: gunbc.machine_intake.arrival_subject.ArrivalSecuredControllerEvidenceAdmitted) -> std.optional.Optional<extdeps.bmc.capability.BmcFirmwareReleaseCapabilityRow> {
-  match gunbc.host.host_capability_row.host_capability_row(evidence: gunbc.host.megarac_managed_host.megarac_operation_evidence(), access: evidence.access) {
+  match gunbc.host.host_capability_row.host_capability_row(
+    access: evidence.access,
+    release: gunbc.host.host_capability_row.controller_release_standing(evidence: gunbc.host.megarac_managed_host.megarac_operation_evidence(), access: evidence.access),
+  ) {
     gunbc.host.host_capability_row.HostCapabilityRowUnobserved { endpoint: _ } => std.optional.Absent
     gunbc.host.host_capability_row.HostCapabilityRowNoCurrentRelease { endpoint: _ } => std.optional.Absent
     gunbc.host.host_capability_row.HostCapabilityRowResolved { lookup: lookup } => match lookup {
-      gunbc.host.bmc_release_capability_catalog.MegaRacReleaseCapabilityKnown { row: capability } => std.optional.Present { value: capability }
-      gunbc.host.bmc_release_capability_catalog.MegaRacReleaseCapabilityUncatalogued { firmware: _ } => std.optional.Absent
-      gunbc.host.bmc_release_capability_catalog.MegaRacReleaseCapabilityAmbiguous { firmware: _, count: _ } => std.optional.Absent
+      gunbc.host.bmc_release_capability_catalog.BmcReleaseCapabilityKnown { row: capability } => std.optional.Present { value: capability }
+      gunbc.host.bmc_release_capability_catalog.BmcReleaseCapabilityUncatalogued { firmware: _ } => std.optional.Absent
+      gunbc.host.bmc_release_capability_catalog.BmcReleaseCapabilityAmbiguous { firmware: _, count: _ } => std.optional.Absent
     }
   }
 }
