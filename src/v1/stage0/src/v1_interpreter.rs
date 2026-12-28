@@ -12212,7 +12212,11 @@ fn variant_parts(ctx: &InterpContext, value: &Value) -> Option<(String, Rc<Vec<(
     }
 }
 
-fn record_value(ctx: &InterpContext, type_name: &str, fields: Vec<(&str, Value)>) -> Value {
+pub(crate) fn record_value(
+    ctx: &InterpContext,
+    type_name: &str,
+    fields: Vec<(&str, Value)>,
+) -> Value {
     Value::Record {
         type_name: ctx.sym(type_name),
         fields: Rc::new(sorted_fields(
@@ -12221,7 +12225,7 @@ fn record_value(ctx: &InterpContext, type_name: &str, fields: Vec<(&str, Value)>
     }
 }
 
-fn variant_value(
+pub(crate) fn variant_value(
     ctx: &InterpContext,
     type_name: &str,
     variant: &str,

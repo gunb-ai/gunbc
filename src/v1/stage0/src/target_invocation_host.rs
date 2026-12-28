@@ -30,6 +30,9 @@ use crate::instrument_registry_generated::{
     CLAIM_ROUTE_VERDICT_WORD_DID_NOT_HOLD, CLAIM_ROUTE_VERDICT_WORD_HELD,
     CLAIM_ROUTE_VERDICT_WORD_UNOBSERVED,
 };
+use crate::v1_interpreter::{
+    list_value, record_value, str_value, variant_value, InterpContext, Value,
+};
 
 use crate::{
     extdeps_bazel_label as labels, extdeps_bazel_target_pattern as patterns,
@@ -357,9 +360,11 @@ fn run_producer(producer: TargetProducer, label: &str) -> InvocationOutcome {
         TargetProducer::V2NativeFrontier => run_v2_native_frontier(&self_host_source_roots()),
         TargetProducer::NativeClaimProgram { entry } => run_native_claim_program(entry),
         TargetProducer::NativeServeProgram { entry } => run_native_serve_program(entry),
-        TargetProducer::InterpretedServeProgram { entry } => run_interpreted_serve_program(entry),
+        TargetProducer::InterpretedServeProgram { entry } => {
+            run_interpreted_serve_program(entry, None)
+        }
         TargetProducer::InterpretedServeParityWitness { entry, fixture } => {
-            run_interpreted_serve_parity_witness(entry, fixture)
+            run_interpreted_serve_program(entry, Some(fixture))
         }
         TargetProducer::CliWireProgram { entry, function } => run_cli_wire_program(entry, function),
         TargetProducer::EmittedCrateWorkspace => {
@@ -679,35 +684,118 @@ fn run_emitted_crate_workspace(source_roots: &[String]) -> InvocationOutcome {
     }
 }
 
-/// Resolve only the requested live projection. The registry carries entry paths,
-/// while deadlines and service plans must come from the invoking worktree.
+/// Load only the projections this instrument will call. As for `run --function`,
+/// a bare name belongs to the entry file, even when an import has a homonym.
+struct InstrumentReader<'a> {
+    path: &'a str,
+    ctx: InterpContext,
+    functions: std::collections::HashMap<String, String>,
+}
+
+impl<'a> InstrumentReader<'a> {
+    fn load(path: &'a str, roots: &[String], names: &[&str]) -> Result<Self, String> {
+        let names: Vec<_> = names.iter().map(|name| name.to_string()).collect();
+        let (_, ctx, _) = cli_run::load_entry_for_functions(
+            &cli_run::EntrySession::per_entry(roots),
+            cli_run::ProgramEntry::Path(path),
+            &names,
+            crate::v1_interpreter::ExecutionMode::Wet,
+            None,
+            None,
+        )
+        .map_err(|cause| format!("resolve failed for {path}: {cause}"))?;
+        let selected = cli_run::command_function_designations(&ctx, path, &names)
+            .map_err(|cause| cause.to_string())?;
+        Ok(Self {
+            path,
+            ctx,
+            functions: names.into_iter().zip(selected).collect(),
+        })
+    }
+
+    fn call(&self, name: &str, args: Vec<(&str, Value)>) -> Result<Value, String> {
+        let function = self
+            .functions
+            .get(name)
+            .ok_or_else(|| format!("{}: {name} was not requested", self.path))?;
+        let args: Vec<_> = args
+            .into_iter()
+            .map(|(k, v)| (Some(k.to_owned()), v))
+            .collect();
+        crate::v1_interpreter::evaluate_entry(&self.ctx, function, &args)
+            .map_err(|cause| format!("{} {name} failed: {cause}", self.path))
+    }
+}
+
 fn instrument_binding<T>(
     entry: &str,
     function: &str,
-    decode: impl FnOnce(
-        &crate::v1_interpreter::InterpContext,
-        &crate::v1_interpreter::Value,
-    ) -> Result<T, String>,
+    decode: impl FnOnce(&InterpContext, &Value) -> Result<T, String>,
 ) -> Result<T, String> {
-    use crate::v1_interpreter::{evaluate_entry, str_value, ExecutionMode};
-    const BINDINGS: &str = "dag/gunbc/instrument_targets.dag";
-    let roots = cli_run::default_source_roots();
-    let (_, ctx, _) = cli_run::load_entry_for_functions(
-        &cli_run::EntrySession::per_entry(&roots),
-        cli_run::ProgramEntry::Path(BINDINGS),
+    let reader = InstrumentReader::load(
+        "dag/gunbc/instrument_targets.dag",
+        &cli_run::default_source_roots(),
         &[function],
-        ExecutionMode::Wet,
-        None,
-        None,
-    )
-    .map_err(|cause| format!("resolve failed for {BINDINGS}: {cause}"))?;
-    let value = evaluate_entry(
-        &ctx,
-        function,
-        &[(Some("entry".to_string()), str_value(entry))],
-    )
-    .map_err(|cause| format!("{function} failed: {cause}"))?;
-    decode(&ctx, &value)
+    )?;
+    let value = reader.call(function, vec![("entry", str_value(entry))])?;
+    decode(&reader.ctx, &value)
+}
+
+fn instrument_strings(value: &Value, what: &str) -> Result<Vec<String>, String> {
+    let Value::List(items) = value else {
+        return Err(format!("{what} is not a List: {value:?}"));
+    };
+    items
+        .iter()
+        .map(|item| match item {
+            Value::Str(s) => Ok(s.to_string()),
+            _ => Err(format!("{what} carries a non-String: {item:?}")),
+        })
+        .collect()
+}
+
+fn instrument_field<'a>(
+    ctx: &InterpContext,
+    value: &'a Value,
+    name: &str,
+) -> Result<&'a Value, String> {
+    let Value::Record { fields, .. } = value else {
+        return Err(format!(
+            "expected a record with field {name}, got {value:?}"
+        ));
+    };
+    ctx.field(fields, name)
+        .ok_or_else(|| format!("missing field {name}"))
+}
+
+fn instrument_text(value: &Value, what: &str) -> Result<String, String> {
+    match value {
+        Value::Str(s) => Ok(s.to_string()),
+        other => Err(format!("{what} is not a String: {other:?}")),
+    }
+}
+
+/// A negative observation and a failure to reach the subject are distinct
+/// outcomes of a probe, including when the probe returns a rendered report.
+fn probe_verdict(exit: cli_run::ExitClass) -> (InvocationTermination, String) {
+    match exit {
+        cli_run::ExitClass::Success => (
+            InvocationTermination::InvocationObservationHeld,
+            "held".to_string(),
+        ),
+        cli_run::ExitClass::Failure { code: 1, reason } => (
+            InvocationTermination::InvocationObservationDidNotHold,
+            reason.unwrap_or_else(|| "not held".to_string()),
+        ),
+        cli_run::ExitClass::Failure { reason, .. } => (
+            InvocationTermination::InvocationSubjectUnreached,
+            reason.unwrap_or_else(|| "no observation".to_string()),
+        ),
+        cli_run::ExitClass::NotProcessExit { type_name } => (
+            InvocationTermination::InvocationRefused,
+            format!("the probe reader returned `{type_name}`, not a ProcessExit"),
+        ),
+    }
 }
 
 fn native_claim_child_deadline_from_binding(
@@ -1002,24 +1090,7 @@ fn run_cardinality_realization() -> InvocationOutcome {
         Ok(value) => cli_run::classify_exit(&value, &ctx),
         Err(cause) => return unreached(format!("the standing failed: {cause}")),
     };
-    let (termination, verdict) = match standing {
-        cli_run::ExitClass::Success => (
-            InvocationTermination::InvocationObservationHeld,
-            "held".to_string(),
-        ),
-        cli_run::ExitClass::Failure { code: 1, reason } => (
-            InvocationTermination::InvocationObservationDidNotHold,
-            reason.unwrap_or_else(|| "not held".to_string()),
-        ),
-        cli_run::ExitClass::Failure { reason, .. } => (
-            InvocationTermination::InvocationSubjectUnreached,
-            reason.unwrap_or_else(|| "no observation".to_string()),
-        ),
-        cli_run::ExitClass::NotProcessExit { type_name } => (
-            InvocationTermination::InvocationRefused,
-            format!("the standing returned `{type_name}`, not a ProcessExit"),
-        ),
-    };
+    let (termination, verdict) = probe_verdict(standing);
     InvocationOutcome {
         termination,
         message: format!("{}\n{label_name}: {verdict}", rendered.join("\n")),
@@ -1174,15 +1245,6 @@ fn read_native_serve_binding(entry: &str) -> Result<NativeServeBindingRead, Stri
     )
 }
 
-/// WHAT ONE INTERPRETED-SERVE PARITY BOOT OBSERVED: the door's own announcement line, the status and
-/// body of every request answered in order, and the arm's whole stderr (its receipt).
-struct InterpretedServeBoot {
-    announcement: String,
-    statuses: Vec<i64>,
-    bodies: Vec<String>,
-    receipt: String,
-}
-
 /// THE `Optional` A READER PROJECTION ANSWERS: the value a `Present` carries, or nothing. One
 /// shape-checked read, so a projection that answers `Absent` is indistinguishable from a projection
 /// that answers the wrong type -- both are the refusal the caller already spells.
@@ -1216,1396 +1278,287 @@ fn read_interpreted_serve_binding(entry: &str) -> Result<(String, u64), String> 
     )
 }
 
-/// THE INTERPRETED SERVE PROGRAM PRODUCER: start the entry's OWN door -- `gunbc run` of its admit
-/// function, the handler and budgets the reader names, an OS-chosen loopback listener -- over one
-/// staged store directory, twice, and hand the bytes to that reader's judgment (the model is
-/// gunbc.interpreted_serve_parity_probe_plan; the reader is the binding row's). The host decides
-/// nothing: the reader module, budgets, roots, handler, requests, receipt lines and the announcement
-/// contract all come from the reader, and the answer-or-refusal is its `ProcessExit`, classified
-/// through the same classifier the claim and native producers use.
-///
-/// THE ARMS. The staged directory holds a copy of THIS binary and the modeled store beside it
-/// (`cli_run::resolved_program_store::store_root_beside`, no flag and no environment fact involved).
-/// The first boot finds the store empty, resolves, commits an entry, and answers; the second boots
-/// the same copy from the same store and must answer the same bytes while its receipt says it reused
-/// and paid neither resolve nor typing. Only the reader decides whether that is so; the host carries.
-///
-/// WHY A COPY AND A FRESH DIRECTORY. The store is keyed by closure content, seed build and scope, and
-/// located beside the binary -- so an instrument that reused the running binary's own neighbourhood
-/// would race every other run of this image, and an arm that accidentally inherited a committed entry
-/// would be judged on a store it never filled. A fresh directory per run is the only honest starting
-/// state for "the first start commits, the restart reuses".
-fn run_interpreted_serve_program(entry: &'static str) -> InvocationOutcome {
-    let label_name = "interpreted-serve-parity";
-    // A READER PROJECTION THAT WILL NOT ANSWER IS A REFUSAL OF THIS RUN, located by the projection's
-    // own name: the host holds no default and guesses at no name, budget or request.
-    macro_rules! need {
-        ($result:expr) => {
-            match $result {
-                Ok(value) => value,
-                Err(cause) => {
-                    return InvocationOutcome {
-                        termination: InvocationTermination::InvocationRefused,
-                        message: format!("{label_name}: {cause}"),
-                    }
-                }
-            }
-        };
-    }
-    if let Err(e) = std::env::set_current_dir(cli_run::workspace_root()) {
-        return InvocationOutcome {
-            termination: InvocationTermination::InvocationRefused,
-            message: format!("{label_name}: refused: could not anchor at the workspace root: {e}"),
-        };
-    }
-    let (reader, admit_deadline_ms) = match read_interpreted_serve_binding(entry) {
-        Ok(read) => read,
-        Err(cause) => {
-            return InvocationOutcome {
-                termination: InvocationTermination::InvocationRefused,
-                message: format!("{label_name}: the binding row is unreadable: {cause}"),
-            }
-        }
-    };
-    #[allow(non_snake_case)]
-    let READER: &str = reader.as_str();
-    const ADMIT: &str = "interpreted_serve_probe_admit_fn_for_entry";
-    const HANDLER: &str = "interpreted_serve_probe_handler_for_entry";
-    const HANDLER_MODULE: &str = "interpreted_serve_probe_handler_module_for_entry";
-    const ROOTS: &str = "interpreted_serve_probe_source_roots_for_entry";
-    const CPU: &str = "interpreted_serve_probe_cpu_limit_ms_for_entry";
-    const WALL: &str = "interpreted_serve_probe_wall_limit_ms_for_entry";
-    const REVISION: &str = "interpreted_serve_probe_release_revision";
-    const REQUESTS: &str = "interpreted_serve_probe_requests_for_entry";
-    const FRESH: &str = "interpreted_serve_probe_fresh_receipt_lines";
-    const REUSE: &str = "interpreted_serve_probe_reuse_receipt_lines";
-    const ANN_PREFIX: &str = "interpreted_serve_probe_announcement_prefix";
-    const ANN_SUFFIX: &str = "interpreted_serve_probe_announcement_suffix";
-    const JUDGE: &str = "interpreted_serve_parity_judge";
-    // WHAT THE READER OWES THE COVERAGE OF THE MOUNTED TABLE: the parameterised templates whose subject it
-    // binds, the source document each subject is read from, the bound path itself, the line that explains a
-    // subject that could not be read, one disposition row per mounted row, the summary sentence, and the
-    // sentence saying which door an arm's receipt came from.
-    const SUBJECT_TEMPLATES: &str = "interpreted_serve_probe_subject_templates_for_entry";
-    const SUBJECT_SOURCE: &str = "interpreted_serve_probe_subject_source_for_template";
-    const SUBJECT_OF: &str = "interpreted_serve_probe_subject_of";
-    const SUBJECT_REFUSAL: &str = "interpreted_serve_probe_subject_refusal";
-    const DISPOSITION_ROWS: &str = "interpreted_serve_probe_disposition_rows";
-    const COVERAGE: &str = "interpreted_serve_probe_coverage_summary";
-    const ARM_ATTRIBUTION: &str = "interpreted_serve_probe_receipt_attribution";
-    // WHAT THE INSTRUMENT SAYS ABOUT ONE CASE IT SENT, statuses and all: composed by the reader, because
-    // what a status means (a matched unauthenticated refusal is refusal-case coverage, not the ledger's
-    // answer) is the instrument's judgment and not the host's.
-    const CASE_ROW: &str = "interpreted_serve_probe_case_row";
-    // THE READER'S OWN ACCOUNT, loaded beside its judgment. The host prints what the reader accepted; a
-    // function the run did not load is not silence, it is a defect in the instrument, so `REPORT` is
-    // resolved here and a failure to answer is printed by `interpreted_serve_accepted_report` rather than
-    // passed off as "accepted nothing".
-    const REPORT: &str = "interpreted_serve_parity_report";
-    let roots = cli_run::default_source_roots();
-    let (_, ctx, _) = match cli_run::load_entry_for_functions(
-        &cli_run::EntrySession::per_entry(&roots),
-        cli_run::ProgramEntry::Path(READER),
-        &[
-            ADMIT,
-            HANDLER,
-            HANDLER_MODULE,
-            ROOTS,
-            CPU,
-            WALL,
-            REVISION,
-            REQUESTS,
-            FRESH,
-            REUSE,
-            ANN_PREFIX,
-            ANN_SUFFIX,
-            JUDGE,
-            REPORT,
-            SUBJECT_TEMPLATES,
-            SUBJECT_SOURCE,
-            SUBJECT_OF,
-            SUBJECT_REFUSAL,
-            DISPOSITION_ROWS,
-            COVERAGE,
-            ARM_ATTRIBUTION,
-            CASE_ROW,
-        ],
-        crate::v1_interpreter::ExecutionMode::Wet,
-        None,
-        None,
-    ) {
-        Ok(resolved) => resolved,
-        Err(cause) => {
-            return InvocationOutcome {
-                termination: InvocationTermination::InvocationSubjectUnreached,
-                message: format!("{label_name}: resolve failed for {READER}: {cause}"),
-            };
-        }
-    };
-    let text = |value: &crate::v1_interpreter::Value| -> Option<String> {
-        match value {
-            crate::v1_interpreter::Value::Str(s) => Some(s.to_string()),
-            _ => None,
-        }
-    };
-    let ask_entry = |function: &str| -> Result<crate::v1_interpreter::Value, String> {
-        crate::v1_interpreter::evaluate_entry(
-            &ctx,
-            function,
-            &[(
-                Some("entry".to_string()),
-                crate::v1_interpreter::str_value(entry),
-            )],
-        )
-        .map_err(|cause| format!("{label_name}: {READER} {function} failed: {cause}"))
-    };
-    let ask_plain = |function: &str| -> Result<crate::v1_interpreter::Value, String> {
-        crate::v1_interpreter::evaluate_entry(&ctx, function, &[])
-            .map_err(|cause| format!("{label_name}: {READER} {function} failed: {cause}"))
-    };
-    // A READER FUNCTION THAT TAKES ONE ARGUMENT, then three: the template a subject is bound for, and the
-    // door and store an arm's receipt came from. The argument NAMES are the reader's own -- the host passes
-    // bytes by the name the reader declares them under, as it does for every other reader call.
-    let ask_one_arg =
-        |function: &str, argument: &str| -> Result<crate::v1_interpreter::Value, String> {
-            crate::v1_interpreter::evaluate_entry(
-                &ctx,
-                function,
-                &[(
-                    Some("template".to_string()),
-                    crate::v1_interpreter::str_value(argument),
-                )],
-            )
-            .map_err(|cause| format!("{label_name}: {READER} {function} failed: {cause}"))
-        };
-    let ask_case_row = |request: &str, status1: i64, status2: i64| -> String {
-        match crate::v1_interpreter::evaluate_entry(
-            &ctx,
-            CASE_ROW,
-            &[
-                (
-                    Some("request".to_string()),
-                    crate::v1_interpreter::str_value(request),
-                ),
-                (
-                    Some("status1".to_string()),
-                    crate::v1_interpreter::Value::Int(status1),
-                ),
-                (
-                    Some("status2".to_string()),
-                    crate::v1_interpreter::Value::Int(status2),
-                ),
-            ],
-        ) {
-            Ok(value) => present_value(&ctx, &value)
-                .and_then(|v| text(v))
-                .unwrap_or_else(|| format!("case {request} -- (the reader gave no line)")),
-            Err(_) => format!("case {request} -- (the reader gave no line)"),
-        }
-    };
-    let ask_two = |function: &str,
-                   arm: &str,
-                   door: &str,
-                   store: &str|
-     -> Result<crate::v1_interpreter::Value, String> {
-        crate::v1_interpreter::evaluate_entry(
-            &ctx,
-            function,
-            &[
-                (
-                    Some("arm".to_string()),
-                    crate::v1_interpreter::str_value(arm),
-                ),
-                (
-                    Some("door".to_string()),
-                    crate::v1_interpreter::str_value(door),
-                ),
-                (
-                    Some("store".to_string()),
-                    crate::v1_interpreter::str_value(store),
-                ),
-            ],
-        )
-        .map_err(|cause| format!("{label_name}: {READER} {function} failed: {cause}"))
-    };
-    let one_string = |value: crate::v1_interpreter::Value, what: &str| -> Result<String, String> {
-        text(&value).ok_or(format!("{what} is not a String: {value:?}"))
-    };
-    let a_string_list =
-        |value: crate::v1_interpreter::Value, what: &str| -> Result<Vec<String>, String> {
-            match &value {
-                crate::v1_interpreter::Value::List(items) => items
-                    .iter()
-                    .map(|item| text(item).ok_or(format!("{what} carries a non-String: {item:?}")))
-                    .collect(),
-                other => Err(format!("{what} is not a List: {other:?}")),
-            }
-        };
-    let admit = need!(one_string(need!(ask_entry(ADMIT)), "the admit function"));
-    let handler = need!(one_string(need!(ask_entry(HANDLER)), "the handler"));
-    let handler_module = need!(one_string(
-        need!(ask_entry(HANDLER_MODULE)),
-        "the handler module"
-    ));
-    let serve_roots = need!(a_string_list(need!(ask_entry(ROOTS)), "the source roots"));
-    if serve_roots.is_empty() {
-        return InvocationOutcome {
-            termination: InvocationTermination::InvocationRefused,
-            message: format!("{label_name}: {READER} names no source root for {entry}"),
-        };
-    }
-    let cpu_limit_ms = match need!(ask_entry(CPU)) {
-        crate::v1_interpreter::Value::Int(n) => n,
-        other => {
-            return InvocationOutcome {
-                termination: InvocationTermination::InvocationRefused,
-                message: format!("{label_name}: the cpu budget is not an Int: {other:?}"),
-            }
-        }
-    };
-    let wall_limit_ms = match need!(ask_entry(WALL)) {
-        crate::v1_interpreter::Value::Int(n) => n,
-        other => {
-            return InvocationOutcome {
-                termination: InvocationTermination::InvocationRefused,
-                message: format!("{label_name}: the wall budget is not an Int: {other:?}"),
-            }
-        }
-    };
-    let release_revision = need!(one_string(
-        need!(ask_plain(REVISION)),
-        "the release revision"
-    ));
-    let requests = need!(a_string_list(need!(ask_entry(REQUESTS)), "the requests"));
-    if requests.is_empty() {
-        return InvocationOutcome {
-            termination: InvocationTermination::InvocationRefused,
-            message: format!("{label_name}: {READER} names no request for {entry}: parity between zero answers is not parity"),
-        };
-    }
-    let fresh_lines = need!(a_string_list(
-        need!(ask_plain(FRESH)),
-        "the fresh receipt lines"
-    ));
-    let reuse_lines = need!(a_string_list(
-        need!(ask_plain(REUSE)),
-        "the reuse receipt lines"
-    ));
-    let announce_prefix = need!(one_string(
-        need!(ask_plain(ANN_PREFIX)),
-        "the announcement prefix"
-    ));
-    let announce_suffix = match crate::v1_interpreter::evaluate_entry(
-        &ctx,
-        ANN_SUFFIX,
-        &[
-            (
-                Some("handler_module".to_string()),
-                crate::v1_interpreter::str_value(&handler_module),
-            ),
-            (
-                Some("handler".to_string()),
-                crate::v1_interpreter::str_value(&handler),
-            ),
-            (
-                Some("release_revision".to_string()),
-                crate::v1_interpreter::str_value(&release_revision),
-            ),
-            (
-                Some("cpu_limit_ms".to_string()),
-                crate::v1_interpreter::Value::Int(cpu_limit_ms),
-            ),
-            (
-                Some("wall_limit_ms".to_string()),
-                crate::v1_interpreter::Value::Int(wall_limit_ms),
-            ),
-        ],
-    ) {
-        Ok(value) => match one_string(value, "the announcement suffix") {
-            Ok(suffix) => suffix,
-            Err(cause) => {
-                return InvocationOutcome {
-                    termination: InvocationTermination::InvocationSubjectUnreached,
-                    message: format!("{label_name}: {READER} {ANN_SUFFIX} failed: {cause}"),
-                }
-            }
-        },
-        Err(cause) => {
-            return InvocationOutcome {
-                termination: InvocationTermination::InvocationSubjectUnreached,
-                message: format!("{label_name}: {READER} {ANN_SUFFIX} failed: {cause}"),
-            }
-        }
-    };
-
-    // THE STAGED ARM: this image's own bytes, copied, with the modeled store beside it. A copy, not
-    // the running binary itself: the store lives beside the binary, and the arms must not touch any
-    // store this image's neighbourhood happens to already hold.
-    let nanos = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_nanos())
-        .unwrap_or(0);
-    let stage_dir = std::path::PathBuf::from(format!(
-        "/tmp/gunbc-interpreted-serve-parity-{}-{nanos}",
-        std::process::id()
-    ));
-    let refuse_stage = |cause: std::io::Error| InvocationOutcome {
-        termination: InvocationTermination::InvocationRefused,
-        message: format!(
-            "{label_name}: refused: could not stage the door at {}: {cause}",
-            stage_dir.display()
-        ),
-    };
-    // THE GUARD IS TAKEN BY AN EXCLUSIVE CREATE, so ownership is a fact and not a name: a refusal hands
-    // back no guard, and nothing from here on can reach a directory this invocation never acquired.
-    let stage = match InterpretedServeStage::take(stage_dir.clone()) {
-        Ok(stage) => stage,
-        Err(cause) => return refuse_stage(cause),
-    };
-    let staged_exe = match stage.stage_binary() {
-        Ok(staged) => staged,
-        Err(cause) => return refuse_stage(cause),
-    };
-
-    let mut argv: Vec<String> = vec!["run".to_string()];
-    for root in &serve_roots {
-        argv.push("--source-root".to_string());
-        argv.push(root.clone());
-    }
-    argv.extend([
-        "--entry".to_string(),
-        entry.to_string(),
-        "--function".to_string(),
-        admit.clone(),
-        "--arg".to_string(),
-        format!("handler={handler}"),
-        "--arg".to_string(),
-        "listener=tcp:127.0.0.1:0".to_string(),
-        "--arg".to_string(),
-        format!("release_revision={release_revision}"),
-        "--arg".to_string(),
-        format!("cpu_limit_ms={cpu_limit_ms}"),
-        "--arg".to_string(),
-        format!("wall_limit_ms={wall_limit_ms}"),
-    ]);
-
-    // THE SUBJECTS, BOUND ONCE. The plain cases are asked of both arms as the mounted table orders them;
-    // then the FIRST arm's own answer to a subject's source document is handed to the reader, which decides
-    // what an existing subject is and what the bound path is. That one bound path -- never a per-boot choice
-    // -- goes to both arms. When the reader cannot read a subject from what the door served, nothing is
-    // invented: the template stays unrun, and the reader's own refusal line says which document it read, for
-    // which member, who owes it and what releases it.
-    let store_note = match cli_run::resolved_program_store::store_root_beside(&staged_exe) {
-        Some(store) => store.display().to_string(),
-        None => "(no parent directory beside the staged door)".to_string(),
-    };
-    let door_note = staged_exe.display().to_string();
-    let templates = need!(a_string_list(
-        need!(ask_entry(SUBJECT_TEMPLATES)),
-        "the parameterised templates"
-    ));
-    let attribution1 = need!(one_string(
-        need!(ask_two(
-            ARM_ATTRIBUTION,
-            "the fresh start",
-            &door_note,
-            &store_note
-        )),
-        "the first arm's receipt attribution"
-    ));
-    let mut door1 = match interpreted_serve_door_start(
-        &staged_exe,
-        &argv,
-        admit_deadline_ms,
-        &announce_prefix,
-        &announce_suffix,
-    ) {
-        Ok(door) => door,
-        Err(outcome) => {
-            return outcome;
-        }
-    };
-    if let Err(outcome) = door1.send(&requests) {
-        return outcome;
-    }
-    let mut bound: Vec<String> = Vec::new();
-    // ONE ROW PER TEMPLATE, handed to the reader with the disposition request: `{template}|{path}` when the
-    // subject was read from a document this arm fetched, `{template}|` when the served state carried no
-    // subject of the right kind. The reader's disposition row for a compared-subject case is written from
-    // THIS and nothing else, so the report cannot say a case was compared and also that it could not be
-    // bound -- which is what the two independent derivations did on srv1 on 2026-12-13.
-    let mut binding_rows: Vec<String> = Vec::new();
-    for template in &templates {
-        let source = match one_string(
-            need!(ask_one_arg(SUBJECT_SOURCE, template)),
-            "the subject's source route",
-        ) {
-            Ok(source) => source,
-            Err(cause) => {
-                return InvocationOutcome {
-                    termination: InvocationTermination::InvocationRefused,
-                    message: format!("{label_name}: {cause}"),
-                };
-            }
-        };
-        let body_at = requests.iter().position(|p| *p == source);
-        let answer = match body_at {
-            Some(index) => door1.bodies.get(index).cloned(),
-            None => None,
-        };
-        match answer {
-            None => binding_rows.push(format!("{template}|")),
-            Some(body) => {
-                let binding = crate::v1_interpreter::evaluate_entry(
-                    &ctx,
-                    SUBJECT_OF,
-                    &[
-                        (
-                            Some("template".to_string()),
-                            crate::v1_interpreter::str_value(template),
-                        ),
-                        (
-                            Some("body".to_string()),
-                            crate::v1_interpreter::str_value(&body),
-                        ),
-                    ],
-                );
-                match binding {
-                    Err(cause) => {
-                        return InvocationOutcome {
-                            termination: InvocationTermination::InvocationRefused,
-                            message: format!(
-                                "{label_name}: {READER} {SUBJECT_OF} failed for {template}: {cause}"
-                            ),
-                        };
-                    }
-                    Ok(value) => match present_value(&ctx, &value).and_then(|v| text(v)) {
-                        Some(path) => {
-                            bound.push(path.clone());
-                            binding_rows.push(format!("{template}|{path}"));
-                        }
-                        None => binding_rows.push(format!("{template}|")),
-                    },
-                }
-            }
-        }
-    }
-    if let Err(outcome) = door1.send(&bound) {
-        return outcome;
-    }
-    let boot1 = door1.finish();
-    let requests: Vec<String> = requests
-        .iter()
-        .cloned()
-        .chain(bound.iter().cloned())
-        .collect();
-    let attribution2 = need!(one_string(
-        need!(ask_two(
-            ARM_ATTRIBUTION,
-            "the stored product",
-            &door_note,
-            &store_note
-        )),
-        "the second arm's receipt attribution"
-    ));
-    let boot2 = match interpreted_serve_boot(
-        &staged_exe,
-        &argv,
-        admit_deadline_ms,
-        &announce_prefix,
-        &announce_suffix,
-        &requests,
-    ) {
-        Ok(boot) => boot,
-        Err(outcome) => {
-            return outcome;
-        }
-    };
-    // THE DISPOSITION ROWS, AND NOTHING ELSE, SAY WHAT EACH CASE WAS. The reader writes a compared-subject
-    // row from the host's own binding result (one `{template}|{path}` row per template, `{template}|` when no
-    // subject of the right kind was served), so a case is reported as compared exactly when a path was bound
-    // and sent to both arms, and as NOT RUN exactly when it was not -- the two independent derivations that
-    // contradicted each other on srv1 (2026-12-13) are gone with this argument.
-    let disposition_rows = need!(a_string_list(
-        need!(crate::v1_interpreter::evaluate_entry(
-            &ctx,
-            DISPOSITION_ROWS,
-            &[
-                (
-                    Some("entry".to_string()),
-                    crate::v1_interpreter::str_value(entry),
-                ),
-                (
-                    Some("bound".to_string()),
-                    crate::v1_interpreter::list_value(
-                        binding_rows
-                            .iter()
-                            .map(|r| crate::v1_interpreter::str_value(r))
-                            .collect::<Vec<_>>(),
-                    ),
-                ),
-            ],
-        )
-        .map_err(|cause| format!("{READER} {DISPOSITION_ROWS} failed: {cause}"))),
-        "the disposition rows"
-    ));
-    let coverage = need!(one_string(
-        need!(ask_entry(COVERAGE)),
-        "the coverage summary"
-    ));
-
-    // HAND THE BYTES TO THE READER. The host compares nothing: the reader's ProcessExit, classified
-    // through the same classifier as every other instrument, is the verdict.
-    let value_list =
-        |items: Vec<crate::v1_interpreter::Value>| crate::v1_interpreter::list_value(items);
-    let to_value = |boot: &InterpretedServeBoot| {
-        (
-            value_list(
-                boot.statuses
-                    .iter()
-                    .map(|n| crate::v1_interpreter::Value::Int(*n))
-                    .collect(),
-            ),
-            value_list(
-                boot.bodies
-                    .iter()
-                    .map(|b| crate::v1_interpreter::str_value(b))
-                    .collect(),
-            ),
-            crate::v1_interpreter::str_value(&boot.receipt),
-        )
-    };
-    let (boot1_statuses, boot1_bodies, boot1_receipt) = to_value(&boot1);
-    let (boot2_statuses, boot2_bodies, boot2_receipt) = to_value(&boot2);
-    let requests_value = value_list(
-        requests
-            .iter()
-            .map(|r| crate::v1_interpreter::str_value(r))
-            .collect(),
-    );
-    let lines_value = |lines: &[String]| {
-        value_list(
-            lines
-                .iter()
-                .map(|l| crate::v1_interpreter::str_value(l))
-                .collect(),
-        )
-    };
-    // WHAT EACH ARM RAN ON, in the host's own words: the one staged door both arms started and the
-    // one resolved-program store they share. These are the only files this instrument put in place, so
-    // anything else a route reads while answering -- an instance's receipts dir, an event-log snapshot
-    // -- is the model's state, shared by the two arms and not staged by this instrument. The reader
-    // carries the string into a disagreement's verdict and never compares it.
-    let arms = match cli_run::resolved_program_store::store_root_beside(&staged_exe) {
-        Some(store) => format!(
-            "both arms ran the staged door {} with the resolved-program store {} (the only state this instrument staged)",
-            staged_exe.display(),
-            store.display()
-        ),
-        None => format!(
-            "both arms ran the staged door {} (its store has no parent directory)",
-            staged_exe.display()
-        ),
-    };
-    let judgment = crate::v1_interpreter::evaluate_entry(
-        &ctx,
-        JUDGE,
-        &[
-            (
-                Some("entry".to_string()),
-                crate::v1_interpreter::str_value(entry),
-            ),
-            (Some("requests".to_string()), requests_value),
-            (Some("boot1_statuses".to_string()), boot1_statuses),
-            (Some("boot1_bodies".to_string()), boot1_bodies),
-            (Some("boot1_receipt".to_string()), boot1_receipt),
-            (Some("boot2_statuses".to_string()), boot2_statuses),
-            (Some("boot2_bodies".to_string()), boot2_bodies),
-            (Some("boot2_receipt".to_string()), boot2_receipt),
-            (Some("fresh_lines".to_string()), lines_value(&fresh_lines)),
-            (Some("reuse_lines".to_string()), lines_value(&reuse_lines)),
-            (
-                Some("arms".to_string()),
-                crate::v1_interpreter::str_value(&arms),
-            ),
-        ],
-    );
-    let standing = match judgment {
-        Ok(value) => cli_run::classify_exit(&value, &ctx),
-        Err(cause) => {
-            return InvocationOutcome {
-                termination: InvocationTermination::InvocationSubjectUnreached,
-                message: format!("{label_name}: the probe reader failed: {cause}"),
-            }
-        }
-    };
-    let (termination, verdict) = match standing {
-        cli_run::ExitClass::Success => (
-            InvocationTermination::InvocationObservationHeld,
-            "held".to_string(),
-        ),
-        cli_run::ExitClass::Failure { code: 1, reason } => (
-            InvocationTermination::InvocationObservationDidNotHold,
-            reason.unwrap_or_else(|| "not held".to_string()),
-        ),
-        cli_run::ExitClass::Failure { reason, .. } => (
-            InvocationTermination::InvocationSubjectUnreached,
-            reason.unwrap_or_else(|| "no observation".to_string()),
-        ),
-        cli_run::ExitClass::NotProcessExit { type_name } => (
-            InvocationTermination::InvocationRefused,
-            format!("the probe reader returned `{type_name}`, not a ProcessExit"),
-        ),
-    };
-    let report = interpreted_serve_accepted_report(&ctx, &requests, &boot1, &boot2);
-    let report_note = if report.is_empty() {
-        String::new()
-    } else {
-        format!("\n  accepted by the reader: {report}")
-    };
-    // WHAT THE INSTRUMENT SAYS ABOUT ITS OWN COVERAGE, in the reader's words: the arm each receipt came from,
-    // one disposition row per row of the mounted table, the subjects that could not be bound and why, and the
-    // summary that says coverage is partial and where the deferred cases are named. These are printed whether
-    // the verdict held or not: a green that does not say what it did not ask is not evidence of coverage.
-    let mut coverage_lines: Vec<String> = Vec::new();
-    // ONE LINE PER CASE THE ARM SENT, with the status each arm answered: a green that only says "the arms
-    // agreed" does not show WHAT it asked, and a matched 401 would otherwise read as coverage of a route
-    // the arm never had a principal for.
-    for (index, path) in requests.iter().enumerate() {
-        if let (Some(status1), Some(status2)) = (
-            boot1.statuses.get(index).copied(),
-            boot2.statuses.get(index).copied(),
-        ) {
-            coverage_lines.push(ask_case_row(path, status1, status2));
-        }
-    }
-    coverage_lines.push(attribution1);
-    coverage_lines.push(attribution2);
-    coverage_lines.extend(disposition_rows.iter().cloned());
-    coverage_lines.push(coverage);
-    let coverage_note = coverage_lines
-        .iter()
-        .map(|line| format!("\n  {line}"))
-        .collect::<Vec<_>>()
-        .join("");
-    InvocationOutcome {
-        termination,
-        message: format!(
-            "{label_name}: entry={entry} reader={READER} arms=2 requests={} boot1=\"{}\" boot2=\"{}\" -- {verdict}{report_note}{coverage_note}",
-            requests.len(),
-            boot1.announcement,
-            boot2.announcement,
-        ),
-    }
+struct InterpretedServeBoot {
+    announcement: String,
+    answers: Vec<(i64, String)>,
+    receipt: String,
 }
 
-/// THE READER'S OWN WORDS ON ANY EXCEPTION IT ACCEPTED. A verdict is a `ProcessExit`, and a held verdict
-/// carries no text -- only a failure does -- so the instrument asks the reader (the same module, the same
-/// predicate) what it accepted and prints the answer verbatim. The host decides nothing here: an empty
-/// string means the reader accepted nothing, and a failure to ask is printed as a failure rather than passed
-/// off as silence, because a missing sentence about an accepted exception is how a route difference would
-/// come to look like ordinary parity.
-fn interpreted_serve_accepted_report(
-    ctx: &crate::v1_interpreter::InterpContext,
-    requests: &[String],
-    boot1: &InterpretedServeBoot,
-    boot2: &InterpretedServeBoot,
-) -> String {
-    const REPORT: &str = "interpreted_serve_parity_report";
-    let value_list =
-        |items: Vec<crate::v1_interpreter::Value>| crate::v1_interpreter::list_value(items);
-    let statuses = |boot: &InterpretedServeBoot| {
-        value_list(
-            boot.statuses
-                .iter()
-                .map(|n| crate::v1_interpreter::Value::Int(*n))
-                .collect(),
-        )
-    };
-    let bodies = |boot: &InterpretedServeBoot| {
-        value_list(
-            boot.bodies
-                .iter()
-                .map(|b| crate::v1_interpreter::str_value(b))
-                .collect(),
-        )
-    };
-    match crate::v1_interpreter::evaluate_entry(
-        ctx,
-        REPORT,
-        &[
-            (
-                Some("requests".to_string()),
-                value_list(
-                    requests
-                        .iter()
-                        .map(|r| crate::v1_interpreter::str_value(r))
-                        .collect(),
-                ),
-            ),
-            (Some("boot1_statuses".to_string()), statuses(boot1)),
-            (Some("boot1_bodies".to_string()), bodies(boot1)),
-            (Some("boot2_statuses".to_string()), statuses(boot2)),
-            (Some("boot2_bodies".to_string()), bodies(boot2)),
-        ],
-    ) {
-        Ok(crate::v1_interpreter::Value::Str(ref text)) => text.to_string(),
-        Ok(_) => "<the reader's report answered something other than a String>".to_string(),
-        Err(cause) => format!("<the reader's report failed: {cause}>"),
-    }
-}
-
-/// THE CANNED-BYTE WITNESS FOR THE PARITY INSTRUMENT. The instrument's judgment is one reader
-/// function; a working instrument cannot show that its answer discriminates, so this host feeds THAT
-/// HOW A READER FUNCTION ANSWERS THE CANNED ARM, in words: a text as written, a list joined by ` | `, a
-/// `Present` by the value it carries and an `Absent` as "(absent)". The canned arm prints what the reader
-/// computed rather than merely proving it ran, so the canned message carries the same coverage rows, subject
-/// templates and case row the real arm prints -- and a reader function that cannot be evaluated is caught by
-/// a canned label, not only by the real route that used to be the only one to enter it.
-fn render_interpreted_serve_surface_value(
-    ctx: &crate::v1_interpreter::InterpContext,
-    value: &crate::v1_interpreter::Value,
-) -> String {
-    // GUARDED AT EVERY LEVEL: this walks a Value's own nesting, and an unguarded walker over value depth is
-    // the standing recurring failure mode (gunbc.recurring_failure_mode
-    // recursion_over_value_depth_uncounted_by_the_call_limit) -- the build gate refuses one that does not run
-    // under the depth guard, so the walk is entered through it exactly as the interpreter's own walkers are.
-    crate::v1_interpreter::value_depth_guarded(|| match value {
-        crate::v1_interpreter::Value::Str(text) => text.to_string(),
-        crate::v1_interpreter::Value::Int(n) => n.to_string(),
-        crate::v1_interpreter::Value::List(items) => items
-            .iter()
-            .map(|item| render_interpreted_serve_surface_value(ctx, item))
-            .collect::<Vec<_>>()
-            .join(" | "),
-        crate::v1_interpreter::Value::Variant { .. } => match present_value(ctx, value) {
-            Some(inner) => render_interpreted_serve_surface_value(ctx, inner),
-            None => "(absent)".to_string(),
-        },
-        other => format!("{other:?}"),
-    })
-}
-
-/// function canned bytes of the two boots -- the same shapes the real boots carry -- and reports held
-/// exactly when the judgment answers what the stem expects (`canned_arm_expectation`: 0 held, 1
-/// did-not-hold, 2 subject-unreached). No door, no socket, no store: only bytes and the model's rule.
-/// The names live in the witness module; the comparison lives only in the reader's judge.
-fn run_interpreted_serve_parity_witness(
-    entry: &'static str,
-    fixture: &'static str,
-) -> InvocationOutcome {
-    const LABEL_NAME: &str = "interpreted-serve-parity-witness";
-    const WITNESS: &str =
-        "dag/test/claim/serving/demand_serve_program_image_parity_wet_witness.dag";
-    const CANNED: &str = "canned_arm_lines";
-    const EXPECT: &str = "canned_arm_expectation";
-    const NOTE: &str = "canned_arm_note";
-    const JUDGE: &str = "interpreted_serve_parity_judge";
-    // WHAT THE READER OWES THE COVERAGE OF THE MOUNTED TABLE: the parameterised templates whose subject it
-    // binds, the source document each subject is read from, the bound path itself, the line that explains a
-    // subject that could not be read, one disposition row per mounted row, the summary sentence, and the
-    // sentence saying which door an arm's receipt came from.
-    const SUBJECT_TEMPLATES: &str = "interpreted_serve_probe_subject_templates_for_entry";
-    const SUBJECT_SOURCE: &str = "interpreted_serve_probe_subject_source_for_template";
-    const SUBJECT_OF: &str = "interpreted_serve_probe_subject_of";
-    const SUBJECT_REFUSAL: &str = "interpreted_serve_probe_subject_refusal";
-    const DISPOSITION_ROWS: &str = "interpreted_serve_probe_disposition_rows";
-    const COVERAGE: &str = "interpreted_serve_probe_coverage_summary";
-    const ARM_ATTRIBUTION: &str = "interpreted_serve_probe_receipt_attribution";
-    // WHAT THE INSTRUMENT SAYS ABOUT ONE CASE IT SENT, statuses and all: composed by the reader, because
-    // what a status means (a matched unauthenticated refusal is refusal-case coverage, not the ledger's
-    // answer) is the instrument's judgment and not the host's.
-    const CASE_ROW: &str = "interpreted_serve_probe_case_row";
-    const REPORT: &str = "interpreted_serve_parity_report";
-    let refuse = |cause: String| InvocationOutcome {
-        termination: InvocationTermination::InvocationRefused,
-        message: format!("{LABEL_NAME}: refused: {cause}"),
-    };
-    let unreached = |cause: String| InvocationOutcome {
-        termination: InvocationTermination::InvocationSubjectUnreached,
-        message: format!("{LABEL_NAME}: {cause}"),
-    };
-    let (reader, _) = match read_interpreted_serve_binding(entry) {
-        Ok(read) => read,
-        Err(cause) => return refuse(cause),
-    };
-    #[allow(non_snake_case)]
-    let READER: &str = reader.as_str();
-    let roots = cli_run::default_source_roots();
-    let (_, wctx, _) = match cli_run::load_entry_for_functions(
-        &cli_run::EntrySession::per_entry(&roots),
-        cli_run::ProgramEntry::Path(WITNESS),
-        &[CANNED, EXPECT, NOTE],
-        crate::v1_interpreter::ExecutionMode::Wet,
-        None,
-        None,
-    ) {
-        Ok(resolved) => resolved,
-        Err(cause) => return unreached(format!("resolve failed for {WITNESS}: {cause}")),
-    };
-    let (_, ctx, _) = match cli_run::load_entry_for_functions(
-        &cli_run::EntrySession::per_entry(&roots),
-        cli_run::ProgramEntry::Path(READER),
-        &[
-            "interpreted_serve_probe_requests_for_entry",
-            "interpreted_serve_probe_fresh_receipt_lines",
-            "interpreted_serve_probe_reuse_receipt_lines",
-            JUDGE,
-            REPORT,
-            // THE SURFACE THE REAL ARM ENTERS, loaded here too. Resolve type-checks the closures the
-            // requested functions reach, so a canned label used to compile five reader functions while the
-            // roadmap arm compiles thirteen -- and srv1 found the difference: every canned label HELD at
-            // 3258ff52f9f while the roadmap arm died with "method 'case_subject_templates' not found",
-            // because that derivation is reached only through the subject templates. A reader branch that
-            // only the real route compiles is a hole in the canned coverage, so the canned arm compiles and
-            // calls the whole surface now, and a branch that does not compile refuses the canned labels too.
-            SUBJECT_TEMPLATES,
-            SUBJECT_SOURCE,
-            SUBJECT_OF,
-            SUBJECT_REFUSAL,
-            DISPOSITION_ROWS,
-            COVERAGE,
-            ARM_ATTRIBUTION,
-            CASE_ROW,
-        ],
-        crate::v1_interpreter::ExecutionMode::Wet,
-        None,
-        None,
-    ) {
-        Ok(resolved) => resolved,
-        Err(cause) => return unreached(format!("resolve failed for {READER}: {cause}")),
-    };
-    let ask_witness = |function: &str, extra: Vec<(&str, crate::v1_interpreter::Value)>| {
-        let mut args = vec![
-            (
-                Some("entry".to_string()),
-                crate::v1_interpreter::str_value(entry),
-            ),
-            (
-                Some("fixture".to_string()),
-                crate::v1_interpreter::str_value(fixture),
-            ),
-        ];
-        args.extend(
-            extra
-                .into_iter()
-                .map(|(name, value)| (Some(name.to_string()), value)),
-        );
-        crate::v1_interpreter::evaluate_entry(&wctx, function, &args)
-    };
-    let expectation = match ask_witness(EXPECT, vec![]) {
-        Ok(crate::v1_interpreter::Value::Int(n)) => n,
-        Ok(other) => return refuse(format!("the stem's expectation is not an Int: {other:?}")),
-        Err(cause) => return unreached(format!("{WITNESS} {EXPECT} failed: {cause}")),
-    };
-    // A stem that expects the arms to agree outright names the sentence its reader must have
-    // printed; a stem that expects a disagreement names nothing, because which layer refuses
-    // first is not its point -- a canned 5xx is caught by the boot's own no-5xx rule before
-    // the parity reader sees it, and that is the same instrument refusing.
-    let required_note = match ask_witness(NOTE, vec![]) {
-        Ok(crate::v1_interpreter::Value::Str(ref text)) => text.trim().to_string(),
-        Ok(other) => {
-            return refuse(format!(
-                "the stem's required sentence is not a String: {other:?}"
-            ))
-        }
-        Err(cause) => return unreached(format!("{WITNESS} {NOTE} failed: {cause}")),
-    };
-    let required_note = if expectation == 0 {
-        required_note
-    } else {
-        String::new()
-    };
-    // WHAT THE ARM'S TRANSPORT REFUSED, if it refused: the one sentence the held message has to carry so a
-    // run that expected the truncation says WHY it refused and not merely that it did.
-    let transport: std::cell::RefCell<Option<String>> = std::cell::RefCell::new(None);
-    let canned_boot = |arm: &str| -> Result<Option<InterpretedServeBoot>, InvocationOutcome> {
-        let canned = match ask_witness(CANNED, vec![("arm", crate::v1_interpreter::str_value(arm))])
-        {
-            Ok(value) => value,
-            Err(cause) => {
-                return Err(unreached(format!("{WITNESS} {CANNED} failed: {cause}")));
-            }
-        };
-        let items = match &canned {
-            crate::v1_interpreter::Value::List(items) => items.clone(),
-            other => return Err(refuse(format!("the canned arm is not a List: {other:?}"))),
-        };
-        let lines = items
-            .iter()
-            .map(|item| match item {
-                crate::v1_interpreter::Value::Str(line) => Ok(line.to_string()),
-                other => Err(refuse(format!("a canned line is not a String: {other:?}"))),
+impl InterpretedServeBoot {
+    fn into_value(self, ctx: &InterpContext) -> Value {
+        let answers = self
+            .answers
+            .into_iter()
+            .map(|(status, body)| {
+                record_value(
+                    ctx,
+                    "ParityAnswer",
+                    vec![("status", Value::Int(status)), ("body", str_value(body))],
+                )
             })
-            .collect::<Result<Vec<_>, _>>()?;
-        if lines.iter().any(|l| l == "X") {
-            return Ok(None);
-        }
-        let mut statuses = Vec::new();
-        let mut bodies = Vec::new();
-        let mut receipt_lines = Vec::new();
-        for line in lines {
-            if let Some(rest) = line.strip_prefix("S ") {
-                // THE CANNED RESPONSE GOES THROUGH THE SAME FRAMING ROUTE AS A REAL ONE. The line states
-                // what the canned door's head block declared -- its status and its content-length -- and the
-                // body that followed it, and `interpreted_serve_framed_response` decides what the arm
-                // answered: a declared count that is not the body's own octet count is the truncated-response
-                // case, and it is reported as an exchange that never completed -- no boot, nothing to compare --
-                // rather than handed to the reader as a body that might happen to compare equal. A stem that
-                // expects that refusal (red-transport-truncated) is judged like every other stem. One rule, one
-                // route, no second transport to drift.
-                let (head, body) = match rest.split_once('|') {
-                    Some((head, body)) => (head, body),
-                    None => {
-                        return Err(refuse(format!("a canned response carries no body: {line}")))
-                    }
-                };
-                let (code, declared) = match head.split_once(' ') {
-                    Some((code, declared)) => (code, declared),
-                    None => {
-                        return Err(refuse(format!(
-                            "a canned response declares no status and octet count: {line}"
-                        )))
-                    }
-                };
-                if declared.parse::<usize>().is_err() {
-                    return Err(refuse(format!(
-                        "a canned response declares an octet count that is not a count: {line}"
-                    )));
-                }
-                let raw = format!(
-                    "HTTP/1.1 {} OK\r\ncontent-length: {}\r\n\r\n{}",
-                    code, declared, body
-                );
-                match interpreted_serve_framed_response(raw.as_bytes(), "the canned arm's route") {
-                    Ok((status, framed)) => {
-                        statuses.push(status);
-                        bodies.push(framed);
-                    }
-                    Err(cause) => {
-                        // THE EXCHANGE NEVER COMPLETED, which is an OBSERVATION the stem can expect: the
-                        // instrument must refuse rather than compare, and a stem that expects exactly that
-                        // (red-transport-truncated) is judged like every other stem, not refused before its
-                        // expectation is read. The cause is kept so the held message says what the transport
-                        // refused, and the same disposition -- no boot -- is what the caller judges.
-                        *transport.borrow_mut() = Some(format!(
-                            "the canned arm's exchange did not complete: {cause}"
-                        ));
-                        return Ok(None);
-                    }
-                }
-            } else if let Some(rest) = line.strip_prefix("R ") {
-                receipt_lines.push(rest.to_string());
-            } else {
-                return Err(refuse(format!(
-                    "a canned line carries no shape tag: {line}"
-                )));
-            }
-        }
-        Ok(Some(InterpretedServeBoot {
-            announcement: String::new(),
-            statuses,
-            bodies,
-            receipt: receipt_lines.join("\n"),
-        }))
-    };
-    let boot1 = match canned_boot("1") {
-        Err(outcome) => return outcome,
-        Ok(Some(boot)) => boot,
-        Ok(None) => {
-            let why = transport
-                .borrow()
-                .clone()
-                .unwrap_or_else(|| "the door died before exchanging".to_string());
-            return if expectation == 2 {
-                InvocationOutcome {
-                    termination: InvocationTermination::InvocationObservationHeld,
-                    message: format!("{LABEL_NAME}: entry={entry} fixture={fixture} -- held: {why}, and the instrument is required to refuse rather than compare"),
-                }
-            } else {
-                unreached(format!(
-                    "the canned arm produced no exchange ({why}), which the stem {fixture} does not expect"
-                ))
-            };
-        }
-    };
-    let boot2 = match canned_boot("2") {
-        Err(outcome) => return outcome,
-        Ok(Some(boot)) => boot,
-        Ok(None) => {
-            let why = transport
-                .borrow()
-                .clone()
-                .unwrap_or_else(|| "the door died before exchanging".to_string());
-            return if expectation == 2 {
-                InvocationOutcome {
-                    termination: InvocationTermination::InvocationObservationHeld,
-                    message: format!("{LABEL_NAME}: entry={entry} fixture={fixture} -- held: {why}, and the instrument is required to refuse rather than compare"),
-                }
-            } else {
-                unreached(format!(
-                    "the canned arm produced no exchange ({why}), which the stem {fixture} does not expect"
-                ))
-            };
-        }
-    };
-    let ask_reader = |function: &str, entry_arg: bool| {
-        let args: Vec<(Option<String>, crate::v1_interpreter::Value)> = if entry_arg {
-            vec![(
-                Some("entry".to_string()),
-                crate::v1_interpreter::str_value(entry),
-            )]
-        } else {
-            vec![]
-        };
-        crate::v1_interpreter::evaluate_entry(&ctx, function, &args)
-    };
-    let as_strings = |value: &crate::v1_interpreter::Value| -> Vec<String> {
-        match value {
-            crate::v1_interpreter::Value::List(items) => items
-                .iter()
-                .filter_map(|item| match item {
-                    crate::v1_interpreter::Value::Str(s) => Some(s.to_string()),
-                    _ => None,
-                })
-                .collect(),
-            _ => Vec::new(),
-        }
-    };
-    let requests = match ask_reader("interpreted_serve_probe_requests_for_entry", true) {
-        Ok(value) => as_strings(&value),
-        Err(cause) => return unreached(format!("{READER} requests failed: {cause}")),
-    };
-    let fresh_lines = match ask_reader("interpreted_serve_probe_fresh_receipt_lines", false) {
-        Ok(value) => as_strings(&value),
-        Err(cause) => return unreached(format!("{READER} fresh lines failed: {cause}")),
-    };
-    let reuse_lines = match ask_reader("interpreted_serve_probe_reuse_receipt_lines", false) {
-        Ok(value) => as_strings(&value),
-        Err(cause) => return unreached(format!("{READER} reuse lines failed: {cause}")),
-    };
-    let value_list =
-        |items: Vec<crate::v1_interpreter::Value>| crate::v1_interpreter::list_value(items);
-    // WHAT EACH ARM RAN ON, for a canned arm: nothing at all. This witness starts no door and stages
-    // no store -- the reader judged bytes the host supplied -- and the string says so, so a verdict
-    // that quotes its arms' state can never be mistaken for the real arm's account of a staged door.
-    let arms = String::from(
-        "canned arms: no door was started and no store was staged; the reader judged bytes the host \
-         supplied, and the bound-subject cases are exercised only by the real arm, which reads a subject \
-         from a document a live arm fetched",
-    );
-    let judgment = crate::v1_interpreter::evaluate_entry(
-        &ctx,
-        JUDGE,
-        &[
-            (
-                Some("entry".to_string()),
-                crate::v1_interpreter::str_value(entry),
-            ),
-            (
-                Some("requests".to_string()),
-                value_list(
-                    requests
-                        .iter()
-                        .map(|r| crate::v1_interpreter::str_value(r))
-                        .collect(),
-                ),
-            ),
-            (
-                Some("boot1_statuses".to_string()),
-                value_list(
-                    boot1
-                        .statuses
-                        .iter()
-                        .map(|n| crate::v1_interpreter::Value::Int(*n))
-                        .collect(),
-                ),
-            ),
-            (
-                Some("boot1_bodies".to_string()),
-                value_list(
-                    boot1
-                        .bodies
-                        .iter()
-                        .map(|b| crate::v1_interpreter::str_value(b))
-                        .collect(),
-                ),
-            ),
-            (
-                Some("boot1_receipt".to_string()),
-                crate::v1_interpreter::str_value(&boot1.receipt),
-            ),
-            (
-                Some("boot2_statuses".to_string()),
-                value_list(
-                    boot2
-                        .statuses
-                        .iter()
-                        .map(|n| crate::v1_interpreter::Value::Int(*n))
-                        .collect(),
-                ),
-            ),
-            (
-                Some("boot2_bodies".to_string()),
-                value_list(
-                    boot2
-                        .bodies
-                        .iter()
-                        .map(|b| crate::v1_interpreter::str_value(b))
-                        .collect(),
-                ),
-            ),
-            (
-                Some("boot2_receipt".to_string()),
-                crate::v1_interpreter::str_value(&boot2.receipt),
-            ),
-            (
-                Some("fresh_lines".to_string()),
-                value_list(
-                    fresh_lines
-                        .iter()
-                        .map(|l| crate::v1_interpreter::str_value(l))
-                        .collect(),
-                ),
-            ),
-            (
-                Some("reuse_lines".to_string()),
-                value_list(
-                    reuse_lines
-                        .iter()
-                        .map(|l| crate::v1_interpreter::str_value(l))
-                        .collect(),
-                ),
-            ),
-            (
-                Some("arms".to_string()),
-                crate::v1_interpreter::str_value(&arms),
-            ),
-        ],
-    );
-    let standing = match judgment {
-        Ok(value) => cli_run::classify_exit(&value, &ctx),
-        Err(cause) => return unreached(format!("the probe reader failed: {cause}")),
-    };
-    let actual: i64 = match standing {
-        cli_run::ExitClass::Success => 0,
-        cli_run::ExitClass::Failure { code: 1, .. } => 1,
-        cli_run::ExitClass::Failure { .. } => 2,
-        cli_run::ExitClass::NotProcessExit { type_name } => {
-            return refuse(format!(
-                "the probe reader returned `{type_name}`, not a ProcessExit"
+            .collect::<Vec<_>>();
+        record_value(
+            ctx,
+            "ParityBoot",
+            vec![
+                ("answers", list_value(answers)),
+                ("receipt", str_value(self.receipt)),
+            ],
+        )
+    }
+}
+
+struct ParityProbe<'a> {
+    reader: InstrumentReader<'a>,
+    plan: Value,
+    argv: Vec<String>,
+    requests: Vec<String>,
+    prefix: String,
+    suffix: String,
+}
+
+const PARITY_PLAN: &str = "interpreted_serve_probe_plan";
+const PARITY_READ: &str = "interpreted_serve_parity_read";
+
+impl<'a> ParityProbe<'a> {
+    fn load(reader: InstrumentReader<'a>, entry: &str) -> Result<Self, String> {
+        let result = reader.call(PARITY_PLAN, vec![("entry", str_value(entry))])?;
+        let plan = present_value(&reader.ctx, &result)
+            .ok_or_else(|| format!("{} returned no plan for {entry}", reader.path))?;
+        let field = |name| instrument_field(&reader.ctx, plan, name);
+        let argv = instrument_strings(field("argv")?, "the launch argv")?;
+        let requests = instrument_strings(field("requests")?, "the requests")?;
+        let prefix = instrument_text(field("announce_prefix")?, "the announcement prefix")?;
+        let suffix = instrument_text(field("announce_suffix")?, "the announcement suffix")?;
+        if argv.is_empty() || requests.is_empty() || prefix.is_empty() || suffix.is_empty() {
+            return Err(format!(
+                "{}: incomplete launch or empty request list for {entry}",
+                reader.path
             ));
         }
-    };
-    let reason = match &standing {
-        cli_run::ExitClass::Failure {
-            reason: Some(reason),
-            ..
-        } => reason.clone(),
-        _ => String::new(),
-    };
-    // The reader's accepted exceptions travel with the canned verdict too: a stem that passes BY ACCEPTING
-    // something must show what it accepted, or a green canned arm would be indistinguishable from one that
-    // silently ignored a status difference.
-    let report = interpreted_serve_accepted_report(&ctx, &requests, &boot1, &boot2);
-    let report_note = if report.is_empty() {
-        String::new()
-    } else {
-        format!("; accepted by the reader: {report}")
-    };
-    // WHAT THE STEM OWES THE READER IN WORDS, not only in a verdict. A stem that passes by ACCEPTING
-    // something is discriminating only if the instrument states what it accepted: without the sentence,
-    // a green arm that judged the difference and a green arm that never saw it are the same output, and
-    // the exception could widen in silence. A stem that expects outright agreement is held only when the
-    // reader says it accepted nothing. The sentence required is a phrase from the one the reader owns for
-    // that exception, so the check is on its content; the reader's words are checked, never written here.
-    // THE SURFACE CALLED, not only loaded. Every function the real arm asks the reader for is asked here as
-    // well, with the canned arm's own inputs, and its answer travels in the message -- so a canned green
-    // shows the coverage machinery ran over the same mounted table the real arm walks, and a reader function
-    // that fails to evaluate fails the canned labels as well. The bound subjects are the one thing a canned
-    // arm cannot do: a subject is read from a document a live arm fetched, and the arms' own sentence below
-    // says that no door was started and no store was staged.
-    let ask_surface = |function: &str,
-                       args: Vec<(&str, crate::v1_interpreter::Value)>|
-     -> Result<String, InvocationOutcome> {
-        let spelled: Vec<(Option<String>, crate::v1_interpreter::Value)> = args
-            .into_iter()
-            .map(|(name, value)| (Some(name.to_string()), value))
-            .collect();
-        match crate::v1_interpreter::evaluate_entry(&ctx, function, &spelled) {
-            Ok(value) => Ok(render_interpreted_serve_surface_value(&ctx, &value)),
-            Err(cause) => Err(unreached(format!(
-                "{READER} {function} failed on the canned arm: {cause}"
-            ))),
-        }
-    };
-    // THE SUBJECT TEMPLATES FIRST, because the binder, the source and the refusal line are all asked ABOUT
-    // one of them: the same derivation the real arm binds its subjects from, so a canned arm that could not
-    // compute them cannot reach the verdict either.
-    let templates = match ask_surface(
-        SUBJECT_TEMPLATES,
-        vec![("entry", crate::v1_interpreter::str_value(entry))],
-    ) {
-        Ok(text) => text,
-        Err(outcome) => return outcome,
-    };
-    let template = templates
-        .split(" | ")
-        .next()
-        .unwrap_or("")
-        .trim()
-        .to_string();
-    // WHAT THE CANNED ARMS SAY ABOUT THE SUBJECT CASES. A canned arm starts no door, so it reads no subject
-    // from a served document: the row for every template carries the reader's own `canned_binding_marker`
-    // (gunbc.instruments.interpreted_serve_parity_probe, `canned_binding_marker`), and the reader's
-    // disposition row says so in its own words. A canned green therefore shows the subject cases reported as
-    // belonging to the real arm -- never as bound, and never as a fact about the served state.
-    let canned_binding_rows: Vec<crate::v1_interpreter::Value> = templates
-        .split(" | ")
-        .map(|t| t.trim())
-        .filter(|t| !t.is_empty())
-        .map(|t| crate::v1_interpreter::str_value(format!("{t}|canned")))
-        .collect();
-    let mut surface: Vec<String> = vec![
-        format!("{SUBJECT_TEMPLATES} = {templates}"),
-        match ask_surface(
-            SUBJECT_SOURCE,
-            vec![("template", crate::v1_interpreter::str_value(&template))],
-        ) {
-            Ok(text) => format!("{SUBJECT_SOURCE}({template}) = {text}"),
-            Err(outcome) => return outcome,
-        },
-        // THE BINDER OVER A CANNED BODY, which carries no subject: the honest answer is Absent and the
-        // refusal line is what the report says then. An invented subject would be the failure the side chat
-        // named -- two 404s on a made-up id standing in for evidence.
-        match ask_surface(
-            SUBJECT_OF,
+        Ok(Self {
+            plan: plan.clone(),
+            reader,
+            argv,
+            requests,
+            prefix,
+            suffix,
+        })
+    }
+
+    /// Both sources of responses pass through the same framer, then through
+    /// this reader with the very plan that supplied the request order.
+    fn read(
+        &self,
+        fresh: InterpretedServeBoot,
+        stored: InterpretedServeBoot,
+        origin: Value,
+    ) -> Result<(InvocationTermination, String, String), String> {
+        let ctx = &self.reader.ctx;
+        let value = self.reader.call(
+            PARITY_READ,
             vec![
-                ("template", crate::v1_interpreter::str_value(&template)),
-                (
-                    "body",
-                    crate::v1_interpreter::str_value(
-                        boot1.bodies.first().map(|b| b.as_str()).unwrap_or(""),
-                    ),
-                ),
+                ("plan", self.plan.clone()),
+                ("fresh", fresh.into_value(ctx)),
+                ("stored", stored.into_value(ctx)),
+                ("origin", origin),
             ],
-        ) {
-            Ok(text) => format!("{SUBJECT_OF}({template}) = {text}"),
-            Err(outcome) => return outcome,
-        },
-        match ask_surface(
-            SUBJECT_REFUSAL,
-            vec![("template", crate::v1_interpreter::str_value(&template))],
-        ) {
-            Ok(text) => format!("{SUBJECT_REFUSAL}({template}) = {text}"),
-            Err(outcome) => return outcome,
-        },
-        match ask_surface(
-            DISPOSITION_ROWS,
-            vec![
-                ("entry", crate::v1_interpreter::str_value(entry)),
-                (
-                    "bound",
-                    crate::v1_interpreter::list_value(canned_binding_rows.clone()),
-                ),
-            ],
-        ) {
-            Ok(text) => format!("{DISPOSITION_ROWS} = {text}"),
-            Err(outcome) => return outcome,
-        },
-        match ask_surface(
-            COVERAGE,
-            vec![("entry", crate::v1_interpreter::str_value(entry))],
-        ) {
-            Ok(text) => format!("{COVERAGE} = {text}"),
-            Err(outcome) => return outcome,
-        },
-        match ask_surface(
-            ARM_ATTRIBUTION,
-            vec![
-                ("arm", crate::v1_interpreter::str_value("the fresh start")),
-                (
-                    "door",
-                    crate::v1_interpreter::str_value("(no door: a canned arm)"),
-                ),
-                (
-                    "store",
-                    crate::v1_interpreter::str_value("(no store: a canned arm)"),
-                ),
-            ],
-        ) {
-            Ok(text) => format!("{ARM_ATTRIBUTION} = {text}"),
-            Err(outcome) => return outcome,
-        },
-        match ask_surface(
-            CASE_ROW,
-            vec![
-                (
-                    "request",
-                    crate::v1_interpreter::str_value(
-                        requests.first().map(|r| r.as_str()).unwrap_or(""),
-                    ),
-                ),
-                ("status1", crate::v1_interpreter::Value::Int(200)),
-                ("status2", crate::v1_interpreter::Value::Int(200)),
-            ],
-        ) {
-            Ok(text) => format!("{CASE_ROW} = {text}"),
-            Err(outcome) => return outcome,
-        },
-    ];
-    let surface_note = format!(
-        "; the canned arm resolved and called the reader surface the real arm enters: {}",
-        surface.join(" ;; ")
-    );
-    const ACCEPTS_NOTHING: &str = "accepted no exception";
-    // The phrase is a fragment of the sentence the reader owns for that case (the probe's
-    // `interpreted_serve_parity_report`); it is checked for, never written here.
-    let missing_sentence = if required_note.is_empty() {
-        if report.contains(ACCEPTS_NOTHING) {
-            None
-        } else {
-            Some(format!(
-                "the stem expects the two arms to agree outright, yet the reader did not say it {ACCEPTS_NOTHING}: {report}"
-            ))
-        }
-    } else if report.contains(required_note.as_str()) {
-        None
-    } else {
-        Some(format!(
-            "the reader never said what it accepted: the stem requires its report to contain `{required_note}` -- {report}"
-        ))
-    };
-    if actual == expectation {
-        match missing_sentence {
-            None => InvocationOutcome {
-                termination: InvocationTermination::InvocationObservationHeld,
-                message: format!(
-                    "{LABEL_NAME}: entry={entry} fixture={fixture} -- held: the judgment answered {actual}, which is what the stem expects, and the reader said what it accepted ({reason}){report_note}{surface_note}"
-                ),
-            },
-            Some(cause) => InvocationOutcome {
-                termination: InvocationTermination::InvocationObservationDidNotHold,
-                message: format!(
-                    "{LABEL_NAME}: entry={entry} fixture={fixture} -- DID-NOT-HOLD: {cause}"
-                ),
-            },
-        }
-    } else {
-        InvocationOutcome {
-            termination: InvocationTermination::InvocationObservationDidNotHold,
-            message: format!(
-                "{LABEL_NAME}: entry={entry} fixture={fixture} -- DID-NOT-HOLD: the judgment answered {actual}, the stem {fixture} expects {expectation} ({reason}){report_note}{surface_note}"
-            ),
+        )?;
+        match cli_run::classify_cli_wire(&value, ctx) {
+            cli_run::CliWireClass::Printable { bytes, exit } => {
+                let (termination, verdict) = probe_verdict(exit);
+                Ok((termination, verdict, bytes))
+            }
+            cli_run::CliWireClass::Unprintable { cause } => Err(cause),
+            cli_run::CliWireClass::MalformedCliWire { detail } => Err(detail),
+            cli_run::CliWireClass::NotCliWire { type_name } => Err(format!(
+                "{PARITY_READ} returned {type_name}, expected CliWireResponse"
+            )),
         }
     }
 }
 
-/// ONE ARM: start the staged door, wait for its OWN announcement (the pinned line, port the only
-/// free part -- a listener armed differently is not this run's door), exchange every request over
-/// real TCP in order, and stop it. A door that exits or stalls before announcing, or that fails an
-/// exchange, answers `Err` with the located outcome: it is never a pair of equal failures compared
-/// as parity.
+fn run_interpreted_serve_program(entry: &str, fixture: Option<&str>) -> InvocationOutcome {
+    let label = if fixture.is_some() {
+        "interpreted-serve-parity-witness"
+    } else {
+        "interpreted-serve-parity"
+    };
+    let refuse = |cause: String| InvocationOutcome {
+        termination: InvocationTermination::InvocationRefused,
+        message: format!("{label}: refused: {cause}"),
+    };
+    let unreached = |cause: String| subject_unreached(format!("{label}: {cause}"));
+    let run = || -> Result<InvocationOutcome, InvocationOutcome> {
+        std::env::set_current_dir(cli_run::workspace_root())
+            .map_err(|cause| refuse(format!("could not anchor at the workspace root: {cause}")))?;
+        let (reader_path, deadline) = read_interpreted_serve_binding(entry)
+            .map_err(|cause| refuse(format!("the binding row is unreadable: {cause}")))?;
+        let roots = cli_run::default_source_roots();
+        let reader = InstrumentReader::load(&reader_path, &roots, &[PARITY_PLAN, PARITY_READ])
+            .map_err(unreached)?;
+        let probe = ParityProbe::load(reader, entry).map_err(refuse)?;
+        if let Some(fixture) = fixture {
+            return run_interpreted_serve_parity_witness(&probe, entry, fixture, &roots)
+                .map_err(unreached);
+        }
+
+        // The staged binary owns a new adjacent store. A second boot of
+        // exactly those bytes is the only consumer of the first boot's work.
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let dir = std::env::temp_dir().join(format!(
+            "gunbc-interpreted-serve-parity-{}-{nanos}",
+            std::process::id()
+        ));
+        let stage_error = |cause: std::io::Error| {
+            refuse(format!(
+                "could not stage the door at {}: {cause}",
+                dir.display()
+            ))
+        };
+        let stage = InterpretedServeStage::take(dir.clone()).map_err(stage_error)?;
+        let binary = stage.stage_binary().map_err(stage_error)?;
+        let store = cli_run::resolved_program_store::store_root_beside(&binary)
+            .ok_or_else(|| refuse("no store beside the staged door".into()))?;
+        let origin = variant_value(
+            &probe.reader.ctx,
+            "ParityOrigin",
+            "StagedDoor",
+            vec![
+                ("door", str_value(binary.to_string_lossy())),
+                ("store", str_value(store.to_string_lossy())),
+            ],
+        );
+        let boot = || {
+            interpreted_serve_boot(
+                &binary,
+                &probe.argv,
+                deadline,
+                &probe.prefix,
+                &probe.suffix,
+                &probe.requests,
+            )
+        };
+        let fresh = boot()?;
+        let stored = boot()?;
+        let summary = format!(
+            "{label}: entry={entry} reader={reader_path} arms=2 requests={} boot1=\"{}\" boot2=\"{}\"",
+            probe.requests.len(), fresh.announcement, stored.announcement,
+        );
+        let (termination, verdict, report) =
+            probe.read(fresh, stored, origin).map_err(unreached)?;
+        Ok(InvocationOutcome {
+            termination,
+            message: format!("{summary} -- {verdict}\n  {report}"),
+        })
+    };
+    run().unwrap_or_else(|outcome| outcome)
+}
+
+/// Malformed fixtures and evaluator failures cannot satisfy a negative
+/// control. Only a declared boot exit, an actual framing refusal, or the
+/// reader's answer is evidence the witness may judge.
+fn run_interpreted_serve_parity_witness(
+    probe: &ParityProbe<'_>,
+    entry: &str,
+    fixture: &str,
+    roots: &[String],
+) -> Result<InvocationOutcome, String> {
+    const WITNESS: &str =
+        "dag/test/claim/serving/demand_serve_program_image_parity_wet_witness.dag";
+    const BOOT: &str = "canned_boot";
+    const MATCHES: &str = "canned_observation_matches";
+    let witness = InstrumentReader::load(WITNESS, roots, &[BOOT, MATCHES])?;
+    let ctx = &witness.ctx;
+    let observation = |arm, fields| variant_value(ctx, "CannedObservation", arm, fields);
+    let check = |observed: Value, detail: String| -> Result<InvocationOutcome, String> {
+        let result = witness.call(
+            MATCHES,
+            vec![("fixture", str_value(fixture)), ("observed", observed)],
+        )?;
+        let (termination, verdict) = match result {
+            Value::Bool(true) => (InvocationTermination::InvocationObservationHeld, "held"),
+            Value::Bool(false) => (
+                InvocationTermination::InvocationObservationDidNotHold,
+                "DID-NOT-HOLD",
+            ),
+            other => return Err(format!("{MATCHES} returned {other:?}, expected Bool")),
+        };
+        Ok(InvocationOutcome {
+            termination,
+            message: format!("interpreted-serve-parity-witness: entry={entry} fixture={fixture} -- {verdict}: {detail}"),
+        })
+    };
+    let mut boots = Vec::new();
+    for fresh in [true, false] {
+        let result = witness.call(
+            BOOT,
+            vec![
+                ("fixture", str_value(fixture)),
+                ("fresh", Value::Bool(fresh)),
+                (
+                    "requests",
+                    list_value(probe.requests.iter().map(str_value).collect::<Vec<_>>()),
+                ),
+                ("announce_prefix", str_value(&probe.prefix)),
+                ("announce_suffix", str_value(&probe.suffix)),
+            ],
+        )?;
+        if matches!(&result, Value::Variant { variant_name, .. } if ctx.sym_eq(*variant_name, "Absent"))
+        {
+            return check(
+                observation("BootExited", vec![]),
+                "the door died before exchanging".into(),
+            );
+        }
+        let boot = present_value(ctx, &result)
+            .ok_or_else(|| format!("{BOOT} did not return an Optional"))?;
+        let receipt = instrument_text(
+            instrument_field(ctx, boot, "receipt")?,
+            "the canned receipt",
+        )?;
+        let frames = instrument_strings(
+            instrument_field(ctx, boot, "responses")?,
+            "the canned responses",
+        )?;
+        let mut answers = Vec::new();
+        for frame in frames {
+            match interpreted_serve_framed_response(frame.as_bytes(), "the canned arm's route") {
+                Ok(answer) => answers.push(answer),
+                Err(cause) => {
+                    return check(
+                        observation("ExchangeIncomplete", vec![("cause", str_value(&cause))]),
+                        cause,
+                    )
+                }
+            }
+        }
+        boots.push(InterpretedServeBoot {
+            announcement: String::new(),
+            answers,
+            receipt,
+        });
+    }
+    let [fresh, stored] = boots.try_into().map_err(|_| "expected two canned boots")?;
+    let origin = variant_value(&probe.reader.ctx, "ParityOrigin", "CannedExchange", vec![]);
+    let (termination, reason, report) = probe.read(fresh, stored, origin)?;
+    let status = invocation_exit_status(termination);
+    check(
+        observation(
+            "ReaderAnswered",
+            vec![
+                ("status", Value::Int(status)),
+                ("reason", str_value(&reason)),
+                ("report", str_value(&report)),
+            ],
+        ),
+        format!("the judgment answered {status} ({reason}); {report}"),
+    )
+}
+
 /// ONE REQUEST, ONE RESPONSE, ONE CONNECTION, and the response is taken through the one framing route this
 /// instrument has (`interpreted_serve_framed_response`, which is also what a canned arm goes through, so
 /// there is no second transport rule to drift). The door's ingress caps what it reads from us
@@ -2790,26 +1743,9 @@ impl Drop for InterpretedServeStage {
     }
 }
 
-/// A DOOR THIS INSTRUMENT HAS STARTED AND NOT YET CLOSED.
-///
-/// The instrument used to spawn a door, ask it every route and kill it in one breath. It cannot do that any
-/// more: a parameterised case has to be bound from a document the door has already served (the subject comes
-/// from the served state, never from an id this run made up), and the SAME bound path must then go to BOTH
-/// arms. So the door's life is in three parts, and the caller -- not the door -- decides when each batch of
-/// requests goes out:
-///   * `interpreted_serve_door_start` spawns the staged door and waits for the announcement that says it
-///     bound under the contract this run armed it with;
-///   * `send` puts one request per connection to the door and keeps the answers, in order, appending to what
-///     the arm has already answered -- so a second batch extends the same exchange rather than replacing it;
-///   * `finish` closes the door and takes its whole stderr as its receipt.
-/// The pipes are drained as they fill, not to end-of-stream: a door that has bound stays alive serving, so a
-/// reader that waited for EOF would see nothing until the door was killed, and the announcement -- the fact
-/// that the door bound under the contract this run armed -- arrives long before any close.
+/// Keep draining the child's pipes while it serves. The guard reaps the
+/// process even if an exchange fails before we collect its receipt.
 struct InterpretedServeDoor {
-    /// THE CHILD THIS RUN STARTED AND STILL OWNS, until it has been killed and reaped -- by `finish`, or by
-    /// the `Drop` below when a refusal skips that. The option is what lets both be true at once: the door can
-    /// be dropped without being consumed (so an early return reaps what it started), and `finish` can still
-    /// take the answers out of it. `None` says the child is gone and there is nothing left to close.
     child: Option<std::process::Child>,
     /// THE TWO PIPE DRAINERS, while the door is alive. They end when the pipes close, which is after the
     /// child is gone; `finish` takes them to join once it has reaped the child.
@@ -2819,49 +1755,15 @@ struct InterpretedServeDoor {
     port: u16,
     announce_prefix: String,
     announce_suffix: String,
-    statuses: Vec<i64>,
-    bodies: Vec<String>,
 }
 
 impl Drop for InterpretedServeDoor {
-    /// A DOOR THIS INSTRUMENT STARTED AND DID NOT CLOSE STILL HAS TO BE CLOSED. The instrument's early
-    /// refusals between the first boot and the second -- a subject source that refused, a served document that
-    /// carried no subject -- used to return straight out of the run, dropping the child handle and leaving
-    /// the door listening on its port: the refusal the report carried was paid for by an orphan process this
-    /// run had started. Killing and reaping is therefore what DROPPING a door does, so it happens on every
-    /// way out, and no refusal path has to remember it. `finish` is still how a run closes a door it means to
-    /// read the receipt of; it kills the child first so the readers it joins reach their end.
     fn drop(&mut self) {
         self.reap();
     }
 }
 
 impl InterpretedServeDoor {
-    /// ONE REQUEST PER CONNECTION, appended to what this arm has already answered. A transport failure is
-    /// SUBJECT-UNREACHED with the door killed: an exchange that did not complete is not a difference between
-    /// two answers, and nothing may be compared after it.
-    fn send(&mut self, paths: &[String]) -> Result<(), InvocationOutcome> {
-        for path in paths {
-            match interpreted_serve_http_exchange(self.port, path) {
-                Ok((status, body)) => {
-                    self.statuses.push(status);
-                    self.bodies.push(body);
-                }
-                Err(cause) => {
-                    // The door is dropped as this refusal unwinds, and dropping a door it started is what
-                    // kills and reaps it: a transport failure cannot leave a listener answering on the port.
-                    return Err(InvocationOutcome {
-                        termination: InvocationTermination::InvocationSubjectUnreached,
-                        message: format!(
-                            "interpreted-serve-parity: the request {path} failed: {cause}"
-                        ),
-                    });
-                }
-            }
-        }
-        Ok(())
-    }
-
     /// KILL AND REAP THE CHILD THIS DOOR OWNS, and give the ownership up so nothing reaches it twice. Every
     /// way out of a started door comes through here: `finish` asks for it, and a run that returns without
     /// asking gets it from `Drop`.
@@ -2875,7 +1777,7 @@ impl InterpretedServeDoor {
     /// CLOSE THE DOOR AND TAKE ITS RECEIPT. The whole stderr is the receipt the reader judges: the
     /// announcement, the `[resolved-program]` lines the run verb wrote for THIS boot, and the `[pre-entry]`
     /// phase rows that say what the boot spent before it answered.
-    fn finish(&mut self) -> InterpretedServeBoot {
+    fn finish(mut self, answers: Vec<(i64, String)>) -> InterpretedServeBoot {
         self.reap();
         if let Some(reader) = self.out_reader.take() {
             let _ = reader.join();
@@ -2894,8 +1796,7 @@ impl InterpretedServeDoor {
             .to_string();
         InterpretedServeBoot {
             announcement,
-            statuses: std::mem::take(&mut self.statuses),
-            bodies: std::mem::take(&mut self.bodies),
+            answers,
             receipt: stderr,
         }
     }
@@ -3032,13 +1933,9 @@ fn interpreted_serve_door_start(
         port,
         announce_prefix: announce_prefix.to_string(),
         announce_suffix: announce_suffix.to_string(),
-        statuses: Vec::new(),
-        bodies: Vec::new(),
     })
 }
 
-/// START A DOOR, ASK IT EVERY PATH NAMED AND CLOSE IT -- the one-batch form, for an arm whose cases need no
-/// binding. The two-batch flow the roadmap arm uses is the same three phases in the caller's own order.
 fn interpreted_serve_boot(
     binary: &std::path::Path,
     argv: &[String],
@@ -3047,15 +1944,24 @@ fn interpreted_serve_boot(
     announce_suffix: &str,
     requests: &[String],
 ) -> Result<InterpretedServeBoot, InvocationOutcome> {
-    let mut door = interpreted_serve_door_start(
+    let door = interpreted_serve_door_start(
         binary,
         argv,
         admit_deadline_ms,
         announce_prefix,
         announce_suffix,
     )?;
-    door.send(requests)?;
-    Ok(door.finish())
+    let answers = requests
+        .iter()
+        .map(|path| {
+            interpreted_serve_http_exchange(door.port, path).map_err(|cause| {
+                subject_unreached(format!(
+                    "interpreted-serve-parity: the request {path} failed: {cause}"
+                ))
+            })
+        })
+        .collect::<Result<_, _>>()?;
+    Ok(door.finish(answers))
 }
 
 /// THE NATIVE SERVE PROGRAM PRODUCER: emit, build and start a `NativeIngressDriver` entry, exchange
@@ -3082,8 +1988,6 @@ fn run_native_serve_program(entry: &'static str) -> InvocationOutcome {
             }
         }
     };
-    #[allow(non_snake_case)]
-    let READER: &str = binding.reader.as_str();
     const PHASES: &str = "native_serve_probe_phases_refused";
     const REQUESTS: &str = "native_serve_probe_requests";
     const STANDING: &str = "native_serve_probe_standing";
@@ -3104,131 +2008,41 @@ fn run_native_serve_program(entry: &'static str) -> InvocationOutcome {
     if binding.phases.deadline_exit {
         requested.extend([DEADLINE_LAUNCHES, DEADLINE_REQUESTS]);
     }
-    let roots = cli_run::default_source_roots();
-    let (_, ctx, _) = match cli_run::load_entry_for_functions(
-        &cli_run::EntrySession::per_entry(&roots),
-        cli_run::ProgramEntry::Path(READER),
+    let reader = match InstrumentReader::load(
+        &binding.reader,
+        &cli_run::default_source_roots(),
         &requested,
-        crate::v1_interpreter::ExecutionMode::Wet,
-        None,
-        None,
     ) {
-        Ok(resolved) => resolved,
-        Err(cause) => {
-            return InvocationOutcome {
-                termination: InvocationTermination::InvocationSubjectUnreached,
-                message: format!("{label_name}: resolve failed for {READER}: {cause}"),
-            };
-        }
+        Ok(reader) => reader,
+        Err(cause) => return subject_unreached(format!("{label_name}: {cause}")),
     };
-    let read = |function: &str| -> Result<crate::v1_interpreter::Value, String> {
-        crate::v1_interpreter::evaluate_entry(&ctx, function, &[])
-            .map_err(|cause| format!("{label_name}: {READER} {function} failed: {cause}"))
-    };
-    let text = |value: &crate::v1_interpreter::Value| -> Option<String> {
-        match value {
-            crate::v1_interpreter::Value::Str(s) => Some(s.to_string()),
-            _ => None,
-        }
-    };
-    // A DECLARED PHASE THE READER CANNOT JUDGE (or a judged phase nobody declared) STOPS THE LINE
-    // before anything is built: the join is the reader's native_serve_probe_phases_refused.
-    let refusals = crate::v1_interpreter::evaluate_entry(
-        &ctx,
-        PHASES,
-        &[(
-            Some("declared".to_string()),
-            crate::v1_interpreter::Value::List(binding.declared),
-        )],
-    );
-    match &refusals {
-        Ok(crate::v1_interpreter::Value::List(items)) if items.is_empty() => {}
-        Ok(crate::v1_interpreter::Value::List(items)) => {
-            let causes: Vec<String> = items.iter().filter_map(|item| text(item)).collect();
-            return InvocationOutcome {
-                termination: InvocationTermination::InvocationRefused,
-                message: format!(
-                    "{label_name}: NATIVE-SERVE REFUSAL cause=PhaseUnsatisfied entry={entry} reader={READER} — {}",
-                    causes.join("; ")
-                ),
-            };
-        }
-        Ok(other) => {
-            return InvocationOutcome {
-                termination: InvocationTermination::InvocationRefused,
-                message: format!(
-                "{label_name}: {READER} native_serve_probe_phases_refused is not a List: {other:?}"
+    // Check the live declaration against exactly the phases this reader judges
+    // before staging sockets or preparing a binary.
+    let refusals = reader
+        .call(PHASES, vec![("declared", Value::List(binding.declared))])
+        .and_then(|v| instrument_strings(&v, PHASES));
+    match refusals {
+        Ok(causes) if causes.is_empty() => {}
+        Ok(causes) => return InvocationOutcome {
+            termination: InvocationTermination::InvocationRefused,
+            message: format!(
+                "{label_name}: NATIVE-SERVE REFUSAL cause=PhaseUnsatisfied entry={entry} reader={} — {}",
+                binding.reader, causes.join("; ")
             ),
-            }
-        }
-        Err(cause) => {
-            return InvocationOutcome {
-                termination: InvocationTermination::InvocationSubjectUnreached,
-                message: format!(
-                    "{label_name}: {READER} native_serve_probe_phases_refused failed: {cause}"
-                ),
-            }
-        }
+        },
+        Err(cause) => return subject_unreached(format!("{label_name}: {cause}")),
     }
-    // The requests may depend on the peer's bound port, which only exists once the peer is up (and
-    // is -1 for a row declaring no peer), so they are read from the reader module with that port as
-    // its argument -- still every byte there.
-    let requests_for_peer_port = |peer_port: i64| -> Result<Vec<String>, String> {
-        let value = crate::v1_interpreter::evaluate_entry(
-            &ctx,
-            REQUESTS,
-            &[(
-                Some("peer_port".to_string()),
-                crate::v1_interpreter::Value::Int(peer_port),
-            )],
-        )
-        .map_err(|cause| {
-            format!("{label_name}: {READER} native_serve_probe_requests failed: {cause}")
-        })?;
-        match &value {
-            crate::v1_interpreter::Value::List(items) => items
-                .iter()
-                .map(|item| text(item).ok_or("a request is not a String".to_string()))
-                .collect::<Result<Vec<String>, String>>(),
-            _ => Err("native_serve_probe_requests is not a List".to_string()),
-        }
+    let words = |name, args| instrument_strings(&reader.call(name, args)?, name);
+    let argvs = |name| -> Result<Vec<Vec<String>>, String> {
+        let Value::List(items) = &reader.call(name, vec![])? else {
+            return Err(format!("{name} is not a list of launches"));
+        };
+        items.iter().map(|v| instrument_strings(v, name)).collect()
     };
-    let deadline_requests_for_silent_port = |silent_port: i64| -> Result<Vec<String>, String> {
-        let value = crate::v1_interpreter::evaluate_entry(
-            &ctx,
-            DEADLINE_REQUESTS,
-            &[(
-                Some("silent_port".to_string()),
-                crate::v1_interpreter::Value::Int(silent_port),
-            )],
-        )
-        .map_err(|cause| {
-            format!("{label_name}: {READER} native_serve_probe_deadline_requests failed: {cause}")
-        })?;
-        match &value {
-            crate::v1_interpreter::Value::List(items) => items
-                .iter()
-                .map(|item| text(item).ok_or("a deadline request is not a String".to_string()))
-                .collect::<Result<Vec<String>, String>>(),
-            _ => Err("native_serve_probe_deadline_requests is not a List".to_string()),
-        }
-    };
-    let words = |value: &crate::v1_interpreter::Value| -> Option<Vec<String>> {
-        match value {
-            crate::v1_interpreter::Value::List(items) => {
-                items.iter().map(|item| text(item)).collect()
-            }
-            _ => None,
-        }
-    };
-    let argvs = |value: &crate::v1_interpreter::Value| -> Option<Vec<Vec<String>>> {
-        match value {
-            crate::v1_interpreter::Value::List(items) => {
-                items.iter().map(|item| words(item)).collect()
-            }
-            _ => None,
-        }
-    };
+    // The requests can depend on a port chosen only once the peer starts.
+    let requests_for_peer_port = |port| words(REQUESTS, vec![("peer_port", Value::Int(port))]);
+    let deadline_requests_for_silent_port =
+        |port| words(DEADLINE_REQUESTS, vec![("silent_port", Value::Int(port))]);
     // UNDER THE UNIX-SOCKET PHASE the host chooses the socket's path, in a fresh directory only this
     // process may enter, under /tmp because a socket path is bounded by sun_path (108 bytes) and a
     // deep temp root would not fit. The reader renders the argv over that path.
@@ -3263,20 +2077,7 @@ fn run_native_serve_program(entry: &'static str) -> InvocationOutcome {
         .map(|dir| dir.0.join("serve.sock").display().to_string());
     // Every launch's argv is the reader's (gunbc.http_ingress native_serve_probe_launch); a
     // phase the row does not declare owes no function.
-    let unix_launch = |path: &str| -> Result<Vec<String>, String> {
-        let value = crate::v1_interpreter::evaluate_entry(
-            &ctx,
-            UNIX_LAUNCH,
-            &[(
-                Some("socket_path".to_string()),
-                crate::v1_interpreter::str_value(path),
-            )],
-        )
-        .map_err(|cause| {
-            format!("{label_name}: {READER} native_serve_probe_unix_launch_argv failed: {cause}")
-        })?;
-        words(&value).ok_or_else(|| "the unix launch argv is not a List of String".to_string())
-    };
+    let unix_launch = |path: &str| words(UNIX_LAUNCH, vec![("socket_path", str_value(path))]);
     // The contended paths, one per way another realization can be found at a path.
     let unix_contended_paths: Vec<(cli_run::NativeServeContention, String)> = match &unix_socket_dir
     {
@@ -3295,20 +2096,19 @@ fn run_native_serve_program(entry: &'static str) -> InvocationOutcome {
     let plan = (|| -> Result<cli_run::NativeServeLaunches, String> {
         let subject = match &unix_socket_path {
             Some(path) => unix_launch(path)?,
-            None => words(&read(LAUNCH)?).ok_or("the launch argv is not a List of String")?,
+            None => words(LAUNCH, vec![])?,
         };
         let unix_contended = unix_contended_paths
             .iter()
             .map(|(contention, path)| Ok((*contention, path.clone(), unix_launch(path)?)))
             .collect::<Result<Vec<_>, String>>()?;
         let refused = if binding.phases.refused_launch {
-            argvs(&read(REFUSED_LAUNCHES)?).ok_or("the refused launches are not a List of argv")?
+            argvs(REFUSED_LAUNCHES)?
         } else {
             Vec::new()
         };
         let deadline = if binding.phases.deadline_exit {
-            argvs(&read(DEADLINE_LAUNCHES)?)
-                .ok_or("the deadline launches are not a List of argv")?
+            argvs(DEADLINE_LAUNCHES)?
         } else {
             Vec::new()
         };
@@ -3346,115 +2146,58 @@ fn run_native_serve_program(entry: &'static str) -> InvocationOutcome {
             }
         }
     };
-    let statuses = |items: &[Option<i32>]| -> crate::v1_interpreter::Value {
-        crate::v1_interpreter::Value::List(std::rc::Rc::new(
+    let statuses = |items: &[Option<i32>]| {
+        list_value(
             items
                 .iter()
-                .map(|s| crate::v1_interpreter::Value::Int(i64::from(s.unwrap_or(-1))))
-                .collect::<Vec<_>>()
-                .into(),
-        ))
+                .map(|s| Value::Int(i64::from(s.unwrap_or(-1))))
+                .collect::<Vec<_>>(),
+        )
     };
-    let texts = |items: &[String]| -> crate::v1_interpreter::Value {
-        crate::v1_interpreter::Value::List(std::rc::Rc::new(
-            items
-                .iter()
-                .map(|r| crate::v1_interpreter::Value::Str(r.clone().into()))
-                .collect::<Vec<_>>()
-                .into(),
-        ))
-    };
-    let refused_status = i64::from(
-        run.refused_statuses
-            .first()
-            .copied()
-            .flatten()
-            .unwrap_or(-1),
-    );
-    let args = [
+    let texts = |items: &[String]| list_value(items.iter().map(str_value).collect::<Vec<_>>());
+    let refused_status = run
+        .refused_statuses
+        .first()
+        .copied()
+        .flatten()
+        .unwrap_or(-1);
+    let args = vec![
+        ("announcement", str_value(&run.announcement)),
+        ("peer_announcement", str_value(&run.peer_announcement)),
+        ("peer_port", Value::Int(run.peer_port)),
+        ("responses", texts(&run.responses)),
+        ("refused_statuses", statuses(&run.refused_statuses)),
+        ("refused_stderrs", texts(&run.refused_stderrs)),
+        ("deadline_announcements", texts(&run.deadline_announcements)),
+        ("deadline_responses", texts(&run.deadline_responses)),
         (
-            Some("announcement".to_string()),
-            crate::v1_interpreter::Value::Str(run.announcement.clone().into()),
-        ),
-        (
-            Some("peer_announcement".to_string()),
-            crate::v1_interpreter::Value::Str(run.peer_announcement.clone().into()),
-        ),
-        (
-            Some("peer_port".to_string()),
-            crate::v1_interpreter::Value::Int(run.peer_port),
-        ),
-        (Some("responses".to_string()), texts(&run.responses)),
-        (
-            Some("refused_statuses".to_string()),
-            statuses(&run.refused_statuses),
-        ),
-        (
-            Some("refused_stderrs".to_string()),
-            texts(&run.refused_stderrs),
-        ),
-        (
-            Some("deadline_announcements".to_string()),
-            texts(&run.deadline_announcements),
-        ),
-        (
-            Some("deadline_responses".to_string()),
-            texts(&run.deadline_responses),
-        ),
-        (
-            Some("deadline_exit_statuses".to_string()),
+            "deadline_exit_statuses",
             statuses(&run.deadline_exit_statuses),
         ),
+        ("unix_peer_account", str_value(&run.unix_peer_account)),
         (
-            Some("unix_peer_account".to_string()),
-            crate::v1_interpreter::Value::Str(run.unix_peer_account.clone().into()),
-        ),
-        (
-            Some("unix_contended_statuses".to_string()),
+            "unix_contended_statuses",
             statuses(&run.unix_contended_statuses),
         ),
+        ("unix_contended_stderrs", texts(&run.unix_contended_stderrs)),
         (
-            Some("unix_contended_stderrs".to_string()),
-            texts(&run.unix_contended_stderrs),
-        ),
-        (
-            Some("unix_contended_kept".to_string()),
-            crate::v1_interpreter::Value::List(std::rc::Rc::new(
+            "unix_contended_kept",
+            list_value(
                 run.unix_contended_kept
                     .iter()
-                    .map(|k| crate::v1_interpreter::Value::Bool(*k))
-                    .collect::<Vec<_>>()
-                    .into(),
-            )),
+                    .copied()
+                    .map(Value::Bool)
+                    .collect::<Vec<_>>(),
+            ),
         ),
     ];
-    let standing = match crate::v1_interpreter::evaluate_entry(&ctx, STANDING, &args) {
-        Ok(value) => cli_run::classify_exit(&value, &ctx),
+    let standing = match reader.call(STANDING, args) {
+        Ok(value) => cli_run::classify_exit(&value, &reader.ctx),
         Err(cause) => {
-            return InvocationOutcome {
-                termination: InvocationTermination::InvocationSubjectUnreached,
-                message: format!("{label_name}: the probe reader failed: {cause}"),
-            }
+            return subject_unreached(format!("{label_name}: the probe reader failed: {cause}"))
         }
     };
-    let (termination, verdict) = match standing {
-        cli_run::ExitClass::Success => (
-            InvocationTermination::InvocationObservationHeld,
-            "held".to_string(),
-        ),
-        cli_run::ExitClass::Failure { code: 1, reason } => (
-            InvocationTermination::InvocationObservationDidNotHold,
-            reason.unwrap_or_else(|| "not held".to_string()),
-        ),
-        cli_run::ExitClass::Failure { reason, .. } => (
-            InvocationTermination::InvocationSubjectUnreached,
-            reason.unwrap_or_else(|| "no observation".to_string()),
-        ),
-        cli_run::ExitClass::NotProcessExit { type_name } => (
-            InvocationTermination::InvocationRefused,
-            format!("the probe reader returned `{type_name}`, not a ProcessExit"),
-        ),
-    };
+    let (termination, verdict) = probe_verdict(standing);
     InvocationOutcome {
         termination,
         message: format!(
@@ -7353,7 +6096,7 @@ mod registry_rows_identity_tests {
 
     /// One row as the identity join reads it: producer variant name, entry, function and fixture.
     /// `fixture` is part of the identity: production dispatches on it (`run_producer` hands
-    /// `(entry, fixture)` to `run_interpreted_serve_parity_witness`, whose canned arm and expected
+    /// `(entry, fixture)` to `run_interpreted_serve_program`, whose canned arm and expected
     /// verdict differ per fixture), and the parity witnesses all share one entry and differ ONLY by
     /// fixture -- omitting it makes twenty distinct producers compare equal.
     type RowReading = (String, Option<String>, Option<String>, Option<String>);
@@ -7572,7 +6315,7 @@ mod registry_rows_identity_tests {
     }
 
     /// RED: the twenty parity witnesses share one entry and differ ONLY by `fixture`, which
-    /// production dispatches on (`run_producer` -> `run_interpreted_serve_parity_witness(entry,
+    /// production dispatches on (`run_producer` -> `run_interpreted_serve_program(entry,
     /// fixture)`; canned arm and expected verdict are per-fixture). A fixture-only change is the
     /// silent hazard: with `fixture` absent from the reading it compares equal and nothing reports
     /// it. The check must fail and name that label.
