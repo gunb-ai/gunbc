@@ -563,24 +563,22 @@ fn roster_verdict_is_standalone(a: gunbc.serving.serving_replica_profile.StrataP
     }
 }
 
-fn laid_out_naming_is_standalone(names: gunbc.serving.strata_names.StrataNames, layout: gunbc.serving.serving_layout.ServingLayoutResult, n: gunbc.serving.router_dev_policy.RouterDevReplicaNaming) -> Bool {
-  match n.anchor {
-    gunbc.serving.router_dev_policy.AnchorStrataProfile { profile: p } =>
-      roster_verdict_is_standalone(a: gunbc.serving.serving_replica_profile.replica_parking_agreement(p: p, layout: layout, group: gunbc.serving.router_dev_policy.router_dev_row_group(names: names, n: n)))
-    gunbc.serving.router_dev_policy.AnchorSetByOperator { turns: _, conversations: _, variant: _, service: _, read_obligation: _ } => true
-  }
-}
-
 test fn witness_no_live_strata_launch_leaves_the_policy_to_the_build() -> Bool {
   let hosts = gunbc.serving.router_dev_policy.router_dev_host_roster()
-  let laid_out = filter(hosts, r => match r.layout { gunbc.serving.router_dev_policy.HostLaidOut { layout: _ } => true gunbc.serving.router_dev_policy.HostNotLaidOut => false })
-  laid_out.length() > 0
-    && all(laid_out, r => match r.layout {
-      gunbc.serving.router_dev_policy.HostNotLaidOut => false
-      gunbc.serving.router_dev_policy.HostLaidOut { layout: l } => match gunbc.serving.strata_names.strata_names_of_host(host: r.host) {
-        std.optional.Absent => false
-        std.optional.Present { value: names } => all(r.namings, n => laid_out_naming_is_standalone(names: names, layout: l, n: n))
-      }
+  hosts.length() > 0
+    && fold(hosts, init: true, f: (acc, r) => if !acc {
+      false
+    } else {
+      fold(r.namings, init: true, f: (inner, n) => if !inner {
+        false
+      } else {
+        match n.anchor {
+          gunbc.serving.router_dev_policy.AnchorStrataProfile { profile: p } =>
+            roster_verdict_is_standalone(a: gunbc.serving.serving_replica_profile.replica_parking_agreement(
+              p: p, layout: r.layout, group: n.group as std.types.NonEmptyStr,
+            ))
+        }
+      })
     })
 }
 

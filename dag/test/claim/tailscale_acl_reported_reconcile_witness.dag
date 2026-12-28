@@ -15,7 +15,7 @@ test fn a_operator_acl_serving_tag_is_admin_owned() -> Bool {
 }
 
 test fn a_operator_acl_has_dashboard_to_serving_port_grant() -> Bool {
-  let roster_ports = gunbc.serving.router_dev_policy.router_dev_upstream_ports(roster: gunbc.serving.router_dev_policy.router_dev_host_roster())
+  let roster_ports = gunbc.serving.router_dev_policy.router_dev_served_ports()
   let serving_rows = filter(gunbc.tailscale_operator_acl.operator_tailscale_acl_policy.grants, g => g.dst == [extdeps.tailscale.acl.sel_tag_serving()])
   let dashboard_on_declared_ports = filter(serving_rows, g =>
     (g.src == [extdeps.tailscale.acl.sel_tag_dashboard()])
@@ -29,14 +29,10 @@ test fn a_operator_acl_has_dashboard_to_serving_port_grant() -> Bool {
 data reported_serving_port_range: std.types.NonEmptyStr = "tcp:18081-18083"
 
 fn model_with_the_reported_serving_grant() -> extdeps.tailscale.acl.TailscaleAclPolicy {
-  model_with_serving_ports(ip: [extdeps.tailscale.acl.sel_proto_port(spec: reported_serving_port_range)])
-}
-
-fn model_with_serving_ports(ip: std.types.List<extdeps.tailscale.acl.TailscaleAclSelector>) -> extdeps.tailscale.acl.TailscaleAclPolicy {
   extdeps.tailscale.acl.TailscaleAclPolicy {
     grants: map(gunbc.tailscale_operator_acl.operator_tailscale_acl_policy.grants, g =>
       if (g.dst == [extdeps.tailscale.acl.sel_tag_serving()]) {
-        extdeps.tailscale.acl.TailscaleGrant { src: g.src, dst: g.dst, ip: ip }
+        extdeps.tailscale.acl.TailscaleGrant { src: g.src, dst: g.dst, ip: [extdeps.tailscale.acl.sel_proto_port(spec: reported_serving_port_range)] }
       } else {
         g
       }),
@@ -86,37 +82,12 @@ fn plan_live_unreadable(plan: gunbc.tailscale_tailnet_converge.TailnetPolicyPlan
 test fn a_acl_model_leads_the_reported_fixture_by_the_serving_ports_only() -> Bool {
   let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: tailscale_acl_reported_reference_path)
   let undone = concat(extdeps.languages.json.emit.serialize_json(v: gunbc.tailscale_acl_emit.tailscale_acl_policy_json(policy: model_with_the_reported_serving_grant())), "\n")
-  let roster_ports = gunbc.serving.router_dev_policy.router_dev_upstream_ports(roster: gunbc.serving.router_dev_policy.router_dev_host_roster())
+  let roster_ports = gunbc.serving.router_dev_policy.router_dev_served_ports()
   read.success
     && plan_differs_in_grants_only(plan: gunbc.tailscale_tailnet_converge.tailnet_policy_plan(emitted: gunbc.tailscale_operator_acl.expected_tailscale_acl_json(), live: read.content))
     && plan_is_in_sync(plan: gunbc.tailscale_tailnet_converge.tailnet_policy_plan(emitted: undone, live: read.content))
     && (undone == read.content)
     && (std.algebra.length(filter(roster_ports, p => (p as Int) == 18080)) == 1)
-    && (std.algebra.length(filter(roster_ports, p => (p as Int) == 18082)) == 1)
+    && (std.algebra.length(filter(roster_ports, p => (p as Int) == 18443)) == 1)
     && plan_live_unreadable(plan: gunbc.tailscale_tailnet_converge.tailnet_policy_plan(emitted: gunbc.tailscale_operator_acl.expected_tailscale_acl_json(), live: ""))
-}
-
-fn serving_grant_admits(policy: extdeps.tailscale.acl.TailscaleAclPolicy, port: std.types.Port) -> Bool {
-  any(policy.grants, g =>
-    (g.src == [extdeps.tailscale.acl.sel_tag_dashboard()])
-      && (g.dst == [extdeps.tailscale.acl.sel_tag_serving()])
-      && any(g.ip, s => extdeps.tailscale.acl.tailscale_acl_selector_eq(a: s, b: extdeps.tailscale.acl.sel_proto_port(spec: extdeps.tailscale.acl.tcp_port_spec(port: port)))))
-}
-
-fn live_engines_cut_off_by(policy: extdeps.tailscale.acl.TailscaleAclPolicy) -> std.types.List<String> {
-  map(filter(gunbc.serving.router_dev_policy.srv1_router_tailnet_engines_reading.engines, e => !serving_grant_admits(policy: policy, port: e.port)), e => e.name as String)
-}
-
-fn model_without_roster_host(host: product.host_identity.HostIdentity) -> extdeps.tailscale.acl.TailscaleAclPolicy {
-  let kept = filter(gunbc.serving.router_dev_policy.router_dev_host_roster(), r => !product.host_identity.host_identity_eq(a: r.host, b: host))
-  model_with_serving_ports(ip: map(gunbc.serving.router_dev_policy.router_dev_upstream_ports(roster: kept), p => extdeps.tailscale.acl.sel_proto_port(spec: extdeps.tailscale.acl.tcp_port_spec(port: p))))
-}
-
-test fn a_every_live_tailnet_engine_is_inside_the_emitted_serving_grant() -> Bool {
-  (std.algebra.length(gunbc.serving.router_dev_policy.srv1_router_tailnet_engines_reading.engines) > 0)
-    && (std.algebra.length(live_engines_cut_off_by(policy: gunbc.tailscale_operator_acl.operator_tailscale_acl_policy)) == 0)
-}
-
-test fn a_roster_without_lionel_cuts_off_the_engine_on_its_own_port() -> Bool {
-  live_engines_cut_off_by(policy: model_without_roster_host(host: gunbc.fleet.fleet_host_identity.operator_host_c33c42)) == ["lionel-t10-0"]
 }

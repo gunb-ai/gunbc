@@ -267,21 +267,23 @@ type CaShippedRow { name: String, cap: std.nat.Nat, retain: std.nat.Nat }
 
 fn ca_shipped_rows() -> std.types.List<CaShippedRow> {
   [
-    CaShippedRow { name: "srv1-0", cap: 4, retain: 16 },
-    CaShippedRow { name: "srv1-1", cap: 4, retain: 16 },
-    CaShippedRow { name: "srv3-0", cap: 1, retain: 1 },
-    CaShippedRow { name: "srv3-1", cap: 1, retain: 1 },
-    CaShippedRow { name: "srv4-0", cap: 1, retain: 1 },
-    CaShippedRow { name: "srv4-1", cap: 1, retain: 1 },
-    CaShippedRow { name: "dan-0", cap: 1, retain: 4 },
-    CaShippedRow { name: "dan-1", cap: 1, retain: 4 },
+    CaShippedRow { name: gunbc.serving.serving_card_name.machine_card_name(machine: gunbc.hostname_allocation.fleet_machine_srv1, card: 0) as String, cap: 4, retain: 28 },
+    CaShippedRow { name: gunbc.serving.serving_card_name.machine_card_name(machine: gunbc.hostname_allocation.fleet_machine_srv1, card: 1) as String, cap: 4, retain: 28 },
+    CaShippedRow { name: gunbc.serving.serving_card_name.machine_card_name(machine: gunbc.hostname_allocation.fleet_machine_srv3, card: 0) as String, cap: 1, retain: 1 },
+    CaShippedRow { name: gunbc.serving.serving_card_name.machine_card_name(machine: gunbc.hostname_allocation.fleet_machine_srv3, card: 1) as String, cap: 1, retain: 1 },
+    CaShippedRow { name: gunbc.serving.serving_card_name.machine_card_name(machine: gunbc.hostname_allocation.fleet_machine_srv4, card: 0) as String, cap: 1, retain: 1 },
+    CaShippedRow { name: gunbc.serving.serving_card_name.machine_card_name(machine: gunbc.hostname_allocation.fleet_machine_srv4, card: 1) as String, cap: 1, retain: 1 },
+    CaShippedRow { name: gunbc.serving.serving_card_name.machine_card_name(machine: gunbc.hostname_allocation.fleet_machine_dan, card: 0) as String, cap: 1, retain: 4 },
+    CaShippedRow { name: gunbc.serving.serving_card_name.machine_card_name(machine: gunbc.hostname_allocation.fleet_machine_dan, card: 1) as String, cap: 1, retain: 4 },
+    CaShippedRow { name: gunbc.serving.serving_card_name.machine_card_name(machine: gunbc.hostname_allocation.fleet_machine_ken, card: 0) as String, cap: 2, retain: 6 },
+    CaShippedRow { name: gunbc.serving.serving_card_name.machine_card_name(machine: gunbc.hostname_allocation.fleet_machine_john, card: 0) as String, cap: 2, retain: 6 },
     CaShippedRow { name: "lionel-0", cap: 1, retain: 1 },
     CaShippedRow { name: "lionel-1", cap: 1, retain: 1 },
     CaShippedRow { name: "lionel-2", cap: 1, retain: 1 },
   ]
 }
 
-test fn the_router_rows_carry_their_derived_or_operator_set_cap_and_retain() -> Bool {
+test fn the_router_rows_carry_their_cap_and_retain() -> Bool {
   match gunbc.serving.router_dev_policy.router_dev_first_party() {
     gunbc.serving.router_dev_policy.RouterDevFirstPartyRefused { reason: _ } => false
     gunbc.serving.router_dev_policy.RouterDevFirstPartyRows { rows: rs } =>
@@ -369,7 +371,7 @@ test fn a_retention_grant_tightens_held_and_an_unmodeled_one_is_carried() -> Boo
 
 test fn a_refused_layout_or_unknown_group_refuses_the_shape() -> Bool {
   ca_refused(s: gunbc.serving.serving_capacity_anchor.serving_capacity_shape(a: ca_anchor_grant(g: gunbc.serving.serving_capacity_anchor.serving_replica_grant_for(layout: gunbc.serving.serving_layout.ServingLayoutRefused { refusal: gunbc.serving.serving_layout.ServingLayoutNoGroups }, deployment: "fixture", group: "any" as std.types.NonEmptyStr)), p: ca_policy()))
-    && ca_refused(s: gunbc.serving.serving_capacity_anchor.serving_capacity_shape(a: ca_anchor_grant(g: gunbc.serving.serving_capacity_anchor.serving_replica_grant_for(layout: test.claim.serving.retired_a16_host_fixtures.fx_a16_layout, deployment: "fixture", group: "no-such-group" as std.types.NonEmptyStr)), p: ca_policy()))
+    && ca_refused(s: gunbc.serving.serving_capacity_anchor.serving_capacity_shape(a: ca_anchor_grant(g: gunbc.serving.serving_capacity_anchor.serving_replica_grant_for(layout: gunbc.serving.serving_layout.host_6ce85c_layout, deployment: "fixture", group: "no-such-group" as std.types.NonEmptyStr)), p: ca_policy()))
 }
 
 fn ca_anchor_cited_store(n: std.nat.Nat) -> gunbc.serving.serving_capacity_anchor.ServingCapacityAnchor {

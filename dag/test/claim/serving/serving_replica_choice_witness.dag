@@ -2,14 +2,14 @@ module test.claim.serving.serving_replica_choice_witness
 
 
 test fn the_unread_fleet_refuses_on_every_host() -> Bool {
-  fold([srv1(), srv3(), srv4()], init: true, f: (acc, host) => acc && match gunbc.serving.serving_replica_choice.host_configuration_choice_today(host: host) {
+  fold([srv1(), srv3(), srv4(), h11()], init: true, f: (acc, host) => acc && match gunbc.serving.serving_replica_choice.host_configuration_choice_today(host: host) {
     std.decision.SelectionNeedsEvidence { needs: ns } => ns.length() > 0
     _ => false
   })
 }
 
 test fn the_unread_fleet_never_answers_with_a_configuration() -> Bool {
-  fold([srv1(), srv3(), srv4()], init: true, f: (acc, host) => acc && match gunbc.serving.serving_replica_choice.host_configuration_choice_today(host: host) {
+  fold([srv1(), srv3(), srv4(), h11()], init: true, f: (acc, host) => acc && match gunbc.serving.serving_replica_choice.host_configuration_choice_today(host: host) {
     std.decision.SelectedWithin { candidate: _, receipt: _ } => false
     _ => true
   })
@@ -28,13 +28,13 @@ test fn the_monthly_bill_is_declared_and_unfunded() -> Bool {
   gunbc.serving.serving_replica_choice.funded_axes().length() == 5
     && !gunbc.serving.serving_replica_choice.funded_axes().any(a => std.decl_ref.declaration_ref_identity(reference: a.identity).digest == std.decl_ref.declaration_ref_identity(reference: gunbc.serving.serving_replica_choice.ax_host_cost_month).digest)
     && std.algebra.string_contains(s: gunbc.serving.serving_replica_choice.monthly_axis_obligation(host: srv1()) as String, pattern: "monthly" as String)
-    && fold([srv1(), srv3(), srv4()], init: true, f: (acc, host) => acc && fold(gunbc.serving.serving_replica_choice.host_choice_field(host: host), init: true, f: (inner, c) =>
+    && fold([srv1(), srv3(), srv4(), h11()], init: true, f: (acc, host) => acc && fold(gunbc.serving.serving_replica_choice.host_choice_field(host: host), init: true, f: (inner, c) =>
       inner && !c.readings.any(r => std.decl_ref.declaration_ref_identity(reference: r.axis).digest == std.decl_ref.declaration_ref_identity(reference: gunbc.serving.serving_replica_choice.ax_host_cost_month).digest)
         && !c.missing_inputs.any(g => std.decl_ref.declaration_ref_identity(reference: g.axis).digest == std.decl_ref.declaration_ref_identity(reference: gunbc.serving.serving_replica_choice.ax_host_cost_month).digest)))
 }
 
 test fn every_candidate_accounts_for_every_funded_axis() -> Bool {
-  fold([srv1(), srv3(), srv4()], init: true, f: (acc, host) => acc && fold(gunbc.serving.serving_replica_choice.host_choice_field(host: host), init: true, f: (inner, c) =>
+  fold([srv1(), srv3(), srv4(), h11()], init: true, f: (acc, host) => acc && fold(gunbc.serving.serving_replica_choice.host_choice_field(host: host), init: true, f: (inner, c) =>
     inner && all_axes(axes: gunbc.serving.serving_replica_choice.funded_axes(), entry: c)))
 }
 
@@ -77,6 +77,7 @@ test fn each_host_gets_its_own_decision() -> Bool {
 fn srv1() -> product.host_identity.HostIdentity { gunbc.fleet.fleet_host_identity.operator_host_dc8318 }
 fn srv3() -> product.host_identity.HostIdentity { gunbc.fleet.fleet_host_identity.operator_host_74c35a }
 fn srv4() -> product.host_identity.HostIdentity { gunbc.fleet.fleet_host_identity.operator_host_ab7230 }
+fn h11() -> product.host_identity.HostIdentity { gunbc.fleet.fleet_host_identity.operator_host_6ce85c }
 
 fn fixture_identity(name: String) -> std.decl_ref.DeclarationRef {
   std.decl_ref.decl_ref(module_path: "gunbc.serving.serving_replica_choice", decl_name: name)
