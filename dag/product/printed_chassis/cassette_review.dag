@@ -39,11 +39,11 @@ data cassette_readme:String=join(["Cassette r",product.printed_chassis.cassette.
 fn cassette_printable(root:product.printed_chassis.printable_assembly.PrintedAssemblyRoot,parts:std.types.List<product.printed_chassis.assembly_geometry.AssemblyPart>,joints:std.types.List<product.printed_chassis.assembly_geometry.MechanicalInterface>,connections:std.types.List<product.printed_chassis.puzzle_join.Connection>,keepouts:std.types.List<String>) -> product.printed_chassis.printable_assembly.PrintableAssembly {
  product.printed_chassis.printable_assembly.PrintableAssembly {root:root,parts:parts,interfaces:joints,required_keepouts:keepouts,assembly_members:cassette_scope_members(parts:parts),package:"cassette",schema:"gunbc.cassette-review.v1",readme:cassette_readme,presentation:cassette_presentation_members(connections:connections,joints:joints)}
 }
-fn rack_review_selection_for(seat:product.printed_chassis.board_seat.BoardSeat) -> product.printed_chassis.printable_assembly.PrintableAssemblySelection {rack_review_selection_with(seat:seat,tray:product.printed_chassis.tray.tray_realization())}
+fn rack_review_selection_for(seat:product.printed_chassis.board_seat.BoardSeat) -> product.printed_chassis.printable_assembly.PrintableAssemblySelection {rack_review_selection_with(seat:seat,tray:product.printed_chassis.tray.tray_for_seat(seat:seat))}
 fn rack_review_selection_with(seat:product.printed_chassis.board_seat.BoardSeat,tray:product.printed_chassis.tray.TrayRealization) -> product.printed_chassis.printable_assembly.PrintableAssemblySelection {
  match seat {
   product.printed_chassis.board_seat.BoardSeatRefused {cause:c}=>product.printed_chassis.printable_assembly.PrintableAssemblyRefused {reason:concat("The board seat refused, so the cassette panels would carry no posts and no socket window: ",c as String)}
-  product.printed_chassis.board_seat.BoardSeatReady {posts:_,window:_}=>match tray {
+  product.printed_chassis.board_seat.BoardSeatReady {geometry:_}=>match tray {
    product.printed_chassis.tray.TrayRefused {reason:r}=>product.printed_chassis.printable_assembly.PrintableAssemblyRefused {reason:concat("The tray cannot be realized for the selected printer: ",r)}
    product.printed_chassis.tray.TrayRealized {parts:pieces,connections:cs,interfaces:tray_joints,dock_holders:docks,report:_}=>product.printed_chassis.printable_assembly.PrintableAssemblyReady {assembly:cassette_printable(root:product.printed_chassis.printable_assembly.CassetteRackReview,parts:all_parts_with(tray:pieces),joints:product.printed_chassis.cassette.interfaces_with(seat:seat,tray_ids:map(pieces,p=>p.id),tray_joints:tray_joints,dock_holders:docks),connections:cs,keepouts:[])}
   }

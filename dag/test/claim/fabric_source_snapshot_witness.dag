@@ -25,16 +25,16 @@ test fn composition_wire_carries_the_public_root() -> Bool {
 }
 
 fn path_is_refused(text: String) -> Bool {
-  match gunbc.fabric.fabric_source_snapshot.admit_relative_source_path(text: text) {
-    gunbc.fabric.fabric_source_snapshot.RelativePathRefused { text: _, cause: _ } => true
-    gunbc.fabric.fabric_source_snapshot.RelativePathAdmitted { path: _ } => false
+  match std.checked_paths.admit_checked_relative_path(text: text) {
+    std.checked_paths.CheckedPathRefused { text: _, cause: _ } => true
+    std.checked_paths.CheckedPathAdmitted { path: _ } => false
   }
 }
 
 fn inside(composition: gunbc.fabric.fabric_source_snapshot.SourceComposition, text: String) -> Bool {
-  match gunbc.fabric.fabric_source_snapshot.admit_relative_source_path(text: text) {
-    gunbc.fabric.fabric_source_snapshot.RelativePathRefused { text: _, cause: _ } => false
-    gunbc.fabric.fabric_source_snapshot.RelativePathAdmitted { path: p } =>
+  match std.checked_paths.admit_checked_relative_path(text: text) {
+    std.checked_paths.CheckedPathRefused { text: _, cause: _ } => false
+    std.checked_paths.CheckedPathAdmitted { path: p } =>
       gunbc.fabric.fabric_source_snapshot.snapshot_path_inside_composition(composition: composition, path: p)
   }
 }
@@ -127,4 +127,57 @@ test fn the_base_rule_is_stricter_than_the_ancestry_rule() -> Bool {
   gunbc.fabric.fabric_source_snapshot.level_is_safe(observed: observed(owner: "root", mode: "1777", sticky: true), trusted: me)
     && !gunbc.fabric.fabric_source_snapshot.base_is_admissible(observed: observed(owner: "root", mode: "1777", sticky: true), trusted: me)
     && !gunbc.fabric.fabric_source_snapshot.base_is_admissible(observed: observed(owner: "builder", mode: "755", sticky: false), trusted: me)
+}
+
+fn fixture_composition() -> gunbc.fabric.fabric_source_snapshot.SourceComposition {
+  gunbc.fabric.fabric_source_snapshot.PublicAndPrivateComposition {
+    public_root: "b" as std.types.NonEmptyStr,
+    private_root: "public" as std.types.NonEmptyStr,
+  }
+}
+
+fn identity_refusal_text(acc: gunbc.fabric.fabric_source_snapshot.SnapshotIdentityAcc) -> String {
+  match acc.refusal {
+    std.optional.Present { value: gunbc.fabric.fabric_source_snapshot.SnapshotIdentityPathRefused { cause: gunbc.fabric.fabric_source_snapshot.SnapshotPathNotRelative { path: p, cause: c } } } => join(["path-not-relative:", p, ":", c], "")
+    std.optional.Present { value: gunbc.fabric.fabric_source_snapshot.SnapshotIdentityPathRefused { cause: gunbc.fabric.fabric_source_snapshot.SnapshotPathOutsideComposition { path: _, composition: _ } } } => "outside"
+    std.optional.Present { value: gunbc.fabric.fabric_source_snapshot.SnapshotIdentityPathRefused { cause: _ } } => "other-cause"
+    std.optional.Present { value: gunbc.fabric.fabric_source_snapshot.SnapshotIdentityDuplicatePath { path: _ } } => "duplicate"
+    std.optional.Absent => "none"
+  }
+}
+
+test fn the_identity_step_refuses_a_name_the_rule_refuses_and_admits_a_lawful_one() -> Bool {
+  match std.content_hash.sha256_hex_digest(hex: "89427e487454c1b5b3cafc50013e056c2d496587b9922f4e8600a3b3c7e3be4f") {
+    std.optional.Absent => false
+    std.optional.Present { value: parsed } =>
+      {
+        let digest = extdeps.crypto.hash.sha256_digest(hex: parsed.hex as std.types.NonEmptyStr)
+        let refused = gunbc.fabric.fabric_source_snapshot.snapshot_identity_step(
+          composition: fixture_composition(),
+          acc: gunbc.fabric.fabric_source_snapshot.SnapshotIdentityAcc { admitted: 0, last: none, refusal: none },
+          file: gunbc.fabric.fabric_source_snapshot.SnapshotSourceFile { directory: "b" as std.types.NonEmptyStr, name: "../../a.txt" as std.types.NonEmptyStr, digest: digest },
+        )
+        let lawful = gunbc.fabric.fabric_source_snapshot.snapshot_identity_step(
+          composition: fixture_composition(),
+          acc: gunbc.fabric.fabric_source_snapshot.SnapshotIdentityAcc { admitted: 0, last: none, refusal: none },
+          file: gunbc.fabric.fabric_source_snapshot.SnapshotSourceFile { directory: "public" as std.types.NonEmptyStr, name: "a.txt" as std.types.NonEmptyStr, digest: digest },
+        )
+        identity_refusal_text(acc: refused) == "path-not-relative:b/../../a.txt:the path holds a parent-directory segment and would leave the destination"
+          && identity_refusal_text(acc: lawful) == "none"
+          && lawful.admitted == 1
+      }
+  }
+}
+
+test fn the_composition_subject_rule_refuses_a_name_the_rule_refuses_and_admits_a_lawful_one() -> Bool {
+  let composition = gunbc.fabric.fabric_source_snapshot.PublicAndPrivateComposition {
+    public_root: "public" as std.types.NonEmptyStr,
+    private_root: "dag" as std.types.NonEmptyStr,
+  }
+  !gunbc.compute.work_provider_local.compute_subject_in_composition(composition: composition, path: "/a/b")
+    && !gunbc.compute.work_provider_local.compute_subject_in_composition(composition: composition, path: "public/../public/x.dag")
+    && !gunbc.compute.work_provider_local.compute_subject_in_composition(composition: composition, path: "dag/test/../claim/x.dag")
+    && !gunbc.compute.work_provider_local.compute_subject_in_composition(composition: composition, path: "publicity/x.dag")
+    && gunbc.compute.work_provider_local.compute_subject_in_composition(composition: composition, path: "public/dag/x.dag")
+    && gunbc.compute.work_provider_local.compute_subject_in_composition(composition: composition, path: "dag/x.dag")
 }

@@ -459,13 +459,13 @@ fn fci1_bounded_controls_legs(gunbc_bin: String, checkout_root: String, verdict_
 }
 
 fn fci1_bounded_controls_run() -> std.process.ProcessExit {
-  match gunbc.instruments.fabric_ci_calibration_actuator.fabric_ci_env_required(name: "FCI1_GUNBC_BIN") {
+  match gunbc.environment_value.environment_value_trimmed(name: "FCI1_GUNBC_BIN") {
     std.optional.Absent => fci1_refused(reason: "ControlRefused: FCI1_GUNBC_BIN unset")
     std.optional.Present { value: gunbc_bin } =>
-      match gunbc.instruments.fabric_ci_calibration_actuator.fabric_ci_env_required(name: "FCI1_CHECKOUT_ROOT") {
+      match gunbc.environment_value.environment_value_trimmed(name: "FCI1_CHECKOUT_ROOT") {
         std.optional.Absent => fci1_refused(reason: "ControlRefused: FCI1_CHECKOUT_ROOT unset")
         std.optional.Present { value: checkout_root } =>
-          match gunbc.instruments.fabric_ci_calibration_actuator.fabric_ci_env_required(name: "FCI1_VERDICT_PATH") {
+          match gunbc.environment_value.environment_value_trimmed(name: "FCI1_VERDICT_PATH") {
             std.optional.Absent => fci1_refused(reason: "ControlRefused: FCI1_VERDICT_PATH unset")
             std.optional.Present { value: verdict_path } => fci1_bounded_controls_on_host(gunbc_bin: gunbc_bin, checkout_root: checkout_root, verdict_path: verdict_path)
           }

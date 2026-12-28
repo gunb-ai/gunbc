@@ -28,3 +28,29 @@ data finding_wire_contract: std.serialization.CoproductWireContract = {
   coproduct: std.decl_ref.DeclarationRef { module_path: "test.fixture.rest_exchange_replay_probe_homonym", decl_name: "Finding", field: std.decl_ref.WholeDeclaration },
   encoding: std.serialization.StringVariant { naming: std.serialization.SnakeCase }
 }
+
+type WireFormat = Folded | Flat
+
+type Verb = TRACE | FETCH
+
+service test.RestReplayOwnMethod {
+  config { endpoint: "https://rest-replay.invalid" }
+
+  operation Ask {
+    output {
+      message: String from "message"
+    }
+    readonly
+    transport rest { method: TRACE, path: "/answer" }
+  }
+
+  operation AskInput {
+    input {
+      PATCH: extdeps.ietf.http_semantics.HttpMethod
+    }
+    output {
+      message: String from "message"
+    }
+    transport rest { method: PATCH, path: "/answer" }
+  }
+}
