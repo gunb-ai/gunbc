@@ -1797,6 +1797,7 @@ fn design_rulings() -> List<DesignRuling> {
     network_citizenship_is_least_capability_at_every_stage_2026_12_16,
     remote_build_bobo_restricted_pool_eight_seats_operator_admitted_2026_12_16,
     remote_build_sam_restricted_pool_seven_seats_operator_ruled_2026_12_16,
+    selecting_a_module_visits_its_import_lines_2026_12_28,
     gunbhub_secrets_are_references_and_committed_files_are_bounded_2026_12_16,
     gunbhub_withholds_secrets_from_unauthorized_viewers_2026_12_13,
     gunbhub_store_is_lossless_content_addressed_and_path_classified_2026_12_13,
@@ -2496,6 +2497,13 @@ data aws_spot_any_region_quota_requested_2026_11_25: DesignRuling = DesignRuling
   decided: "2026-11-25",
   governs: std.decl_ref.decl_ref(module_path: "gunbc.fleet.flex_aws_pass", decl_name: "flex_aws_scan_regions"),
   provenance: "Operator, same session: asked whether to set up us-west-2 and eu-north-1 ahead of their quota grants, verbatim \"yes please.\", and then \"i can do non US if they have nthem for GPU as well\". ACTED 2026-11-25: us-west-2 and eu-north-1 provisioned (security group admitting the router host on 18000, notice queue with the interruption and rebalance rules, weights bucket and its /gunbc-flex/weights-bucket parameter, weights and tuning cache copied server-side from us-east-1); G and VT spot quota increases of 24 vCPU requested in the remaining six g7e regions (us-east-2, eu-west-2, eu-central-1, ap-south-1, ap-northeast-1, ap-northeast-2), all PENDING at filing. Each of those regions is set up only once AWS grants its quota.",
+}
+
+data selecting_a_module_visits_its_import_lines_2026_12_28: DesignRuling = DesignRuling {
+  reference: std.decl_ref.decl_ref(module_path: "gunbc.design_ruling", decl_name: "selecting_a_module_visits_its_import_lines_2026_12_28"),
+  decided: "2026-12-28",
+  governs: std.decl_ref.decl_ref(module_path: "gunbc.plans.declaration_acquisition", decl_name: "declaration_acquisition_plan"),
+  provenance: "Operator ruling of 2026-12-28, relayed by the coordinating session to the worker on gunbc#18991; the words below are the coordinator's relay, not verbatim operator words. The question: a fixture module with no declarations has no declaration root, so the run route's declaration-grain settle never visited it, and its import lines went unchecked or were misreported (Codex on gunbc#18991: `module probe` with `import std.types` reported UnresolvedImport, and `import nonexistent.provider { Missing }` refused the closure instead of reporting a located UnresolvedImport). RULED, as relayed: selecting a module counts as visiting it. A selected module's own import lines are checked even when it has no declarations. A whole-module import demands that the imported module exists, at header grain. A named import demands that the name exists in it. Nothing else is fetched. Both Codex cases report a located UnresolvedImport. `gunbc run` with no function named still refuses as it does today. The visit sits on the run route itself, in the demand acquisition keyed on the selected module, not as a census special case, so one route answers both. The same relay names three reds: `import std.types` fetches only std.types' header and reports no error; `import nonexistent.provider { Missing }` reports a located UnresolvedImport; `import std.types { NoSuchName }` reports a located error. So of the two Codex cases, only the missing-module one reports UnresolvedImport. INTERPRETATION (not the operator's words): the import-line demands are the ones v1.compiler.infer_demand_key visible_reads already makes on a module's first visit; what changes is that a selection naming no declaration still visits its module, and the fixture settle stops promoting specifically imported names to settle roots."
 }
 
 data acceptance_is_earned_on_a_head_and_the_merge_is_its_own_event: DesignRuling = DesignRuling {

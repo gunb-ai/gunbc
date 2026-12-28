@@ -556,9 +556,11 @@ pub(crate) const FIXTURE_SOURCE_PATH: &str = "test.dag";
 /// equality-key analyses on, as the whole-closure compile had them); only the scope is the
 /// fixture's demand.
 ///
-/// Roots: every module-scope declaration of the fixture. A fixture that declares nothing still
-/// demands what it imports, so its roots are its specifically imported names. A fixture that
-/// neither declares nor imports by name demands no other module and compiles alone.
+/// Roots: every module-scope declaration of the fixture, possibly none. Selecting the fixture's
+/// module visits it (`gunbc.design_ruling::selecting_a_module_visits_its_import_lines_2026_12_28`),
+/// so a fixture that declares nothing still has its import lines checked: a whole import demands
+/// the imported module at header grain, a named import demands that name, and nothing else is
+/// fetched.
 ///
 /// A fixture that does not parse needs no closure to report its parse diagnostics: it compiles
 /// alone, with no acquisition, and the compile reports them. That is the same compile the parse
@@ -599,7 +601,7 @@ pub(crate) fn settle_single_source_fixture_over(
     };
     let si = Rc::new(im::hashmap! {lines.file.clone() => lines.clone()});
     let module = extract_module_path(content).unwrap_or_default();
-    let mut roots: im::Vector<Rc<crate::std_decl_ref::DeclarationRef>> = tree
+    let roots: im::Vector<Rc<crate::std_decl_ref::DeclarationRef>> = tree
         .children
         .iter()
         .map(|item| {
@@ -609,22 +611,6 @@ pub(crate) fn settle_single_source_fixture_over(
             )
         })
         .collect();
-    if roots.is_empty() {
-        roots = tree
-            .params
-            .iter()
-            .filter(|import| !crate::v1_std_core::import_is_all((*import).clone()))
-            .flat_map(|import| {
-                crate::v1_std_core::import_specific_names_at((*import).clone(), si.clone())
-                    .iter()
-                    .map(|name| crate::std_decl_ref::decl_ref(import.name.clone(), name.clone()))
-                    .collect::<im::Vector<_>>()
-            })
-            .collect();
-    }
-    if roots.is_empty() {
-        return alone(source);
-    }
     let acquisition = DemandAcquisition::for_entry(
         source_roots,
         demand_acquire::CustomRootDuplicate::FirstRootWins,
@@ -1257,6 +1243,122 @@ mod fixture_closure_union_tests {
                 panic!("the dotted fixture refused: {rows:?}")
             }
         }
+    }
+
+    // gunbc.design_ruling selecting_a_module_visits_its_imports_2026_12_28: selecting a module
+    // counts as visiting it, so a fixture with no declarations still has its own import lines
+    // checked. A whole-module import demands the imported module at header grain, and a named
+    // import demands the name in it; nothing else is fetched.
+    fn settle_declaration_free_fixture(
+        source: &str,
+    ) -> (
+        Vec<Rc<v1_compiler_compile::SourceFile>>,
+        Rc<v1_compiler_compile::ResolvedPipelineResult>,
+    ) {
+        super::settle_single_source_fixture_over(
+            &crate::cli_run::default_source_roots(),
+            super::FIXTURE_SOURCE_PATH,
+            source,
+        )
+        .unwrap_or_else(|refusal| {
+            panic!("the declaration-free fixture refused its closure: {refusal:?}")
+        })
+    }
+
+    fn the_import_line_diagnostic(
+        source: &str,
+        resolved: &v1_compiler_compile::ResolvedPipelineResult,
+        located: impl Fn(&crate::v1_std_core::CompilerDiagnostic) -> bool,
+    ) -> Rc<crate::std_types::SourceSpan> {
+        let found: Vec<_> = resolved
+            .diagnostics
+            .iter()
+            .filter(|d| located(&d.diagnostic))
+            .map(|d| crate::v1_std_core::diagnostic_to_span(d.diagnostic.clone()))
+            .collect();
+        let [span] = found.as_slice() else {
+            let all: Vec<_> = resolved
+                .diagnostics
+                .iter()
+                .map(|d| format!("{:?}", d.diagnostic))
+                .collect();
+            panic!("expected exactly one located import diagnostic, got {all:?}")
+        };
+        let import_line = source.find("import").unwrap() as i64;
+        assert!(
+            span.file == super::FIXTURE_SOURCE_PATH
+                && span.start >= import_line
+                && span.start < span.end
+                && span.end as usize <= source.len(),
+            "the import diagnostic is not located on the fixture's import line: {span:?}"
+        );
+        span.clone()
+    }
+
+    #[test]
+    fn a_declaration_free_whole_import_fetches_only_the_imported_header() {
+        let _serial = INDEX_TEST_LOCK.lock().unwrap_or_else(|p| p.into_inner());
+        let source = "module probe\nimport std.types\n";
+        let (sources, resolved) = settle_declaration_free_fixture(source);
+        let blocking = super::fixture_blocking_rows(&resolved.diagnostics);
+        assert!(
+            blocking.is_empty(),
+            "an imported module that exists is an error: {blocking:?}"
+        );
+        let fetched: Vec<_> = sources
+            .iter()
+            .filter(|s| s.path != super::FIXTURE_SOURCE_PATH)
+            .map(|s| s.path.clone())
+            .collect();
+        assert!(
+            fetched.len() == 1
+                && sources
+                    .iter()
+                    .any(|s| s.path == fetched[0] && s.content.starts_with("module std.types\n")),
+            "only std.types is fetched: {fetched:?}"
+        );
+        let graph = resolved
+            .graph
+            .as_ref()
+            .expect("the settle compiled a graph");
+        let expanded: Vec<_> = graph
+            .modules
+            .iter()
+            .filter(|m| m.module.name != "probe")
+            .map(|m| (m.module.name.clone(), m.items.len()))
+            .collect();
+        assert!(
+            expanded.iter().all(|(_, items)| *items == 0),
+            "std.types is demanded at header grain, so none of its declarations is expanded: {expanded:?}"
+        );
+    }
+
+    #[test]
+    fn a_declaration_free_import_of_a_missing_module_reports_a_located_unresolved_import() {
+        let _serial = INDEX_TEST_LOCK.lock().unwrap_or_else(|p| p.into_inner());
+        let source = "module probe\nimport nonexistent.provider { Missing }\n";
+        let (_, resolved) = settle_declaration_free_fixture(source);
+        the_import_line_diagnostic(source, &resolved, |d| {
+            matches!(
+                d,
+                crate::v1_std_core::CompilerDiagnostic::UnresolvedImport { module_path, .. }
+                    if module_path == "nonexistent.provider"
+            )
+        });
+    }
+
+    #[test]
+    fn a_declaration_free_import_of_a_missing_name_reports_a_located_error() {
+        let _serial = INDEX_TEST_LOCK.lock().unwrap_or_else(|p| p.into_inner());
+        let source = "module probe\nimport std.types { NoSuchName }\n";
+        let (_, resolved) = settle_declaration_free_fixture(source);
+        the_import_line_diagnostic(source, &resolved, |d| {
+            matches!(
+                d,
+                crate::v1_std_core::CompilerDiagnostic::MissingExport { name, module_path, .. }
+                    if name == "NoSuchName" && module_path == "std.types"
+            )
+        });
     }
 
     #[test]

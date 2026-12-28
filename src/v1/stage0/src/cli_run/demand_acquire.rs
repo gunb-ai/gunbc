@@ -553,25 +553,25 @@ struct AcquiredLayoutClosure {
 
 type Members = BTreeMap<String, BTreeSet<String>>;
 
+// Selecting a module counts as visiting it
+// (gunbc.design_ruling::selecting_a_module_visits_its_import_lines_2026_12_28). The selected
+// module is a member of the roots even when no declaration of it is named, so its first visit
+// demands what its own import lines name -- a whole import at header grain, a named import by
+// that name -- and nothing else.
 fn selected_roots(
+    module: &str,
     scope: &Rc<v1_compiler_infer::DeclarationScope>,
-) -> Result<Option<Members>, ResolveFailure> {
+) -> Option<Members> {
     if matches!(
         &**scope,
         v1_compiler_infer::DeclarationScope::EveryDeclaration
     ) {
-        return Ok(None);
+        return None;
     }
     let mut roots = Members::new();
+    roots.entry(module.to_owned()).or_default();
     enqueue_reads(&mut roots, &demand::named_roots(scope.clone()));
-    if roots.is_empty() {
-        return Err(
-            "a named load requires a nonempty selection of declaration paths"
-                .to_string()
-                .into(),
-        );
-    }
-    Ok(Some(roots))
+    Some(roots)
 }
 
 // A list literal, for example, can produce a declared type the author never
@@ -1543,7 +1543,7 @@ impl DemandAcquisition {
         // evaluating an authored placeholder (P1-4 of
         // gunbc.plans.interpreter_back_doors::running-program-closure-is-compiler-generated).
         let entry_path = source.path.clone();
-        let roots = selected_roots(&options.declaration_scope)?;
+        let roots = selected_roots(module, &options.declaration_scope);
         let mut work = DeclarationWork::default();
         let type_lookups = work.type_lookups.clone();
         let extend = |work: &mut DeclarationWork, roots: &Members| {
