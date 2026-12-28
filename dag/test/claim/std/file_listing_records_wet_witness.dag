@@ -1,0 +1,97 @@
+module test.claim.std.file_listing_records_wet_witness
+
+
+fn wet_folder(prefix: String) -> std.optional.Optional<String> {
+  let made = extdeps.shell.shell.Mktemp.DirWithTemplate(template: join(["/tmp/", prefix, ".XXXXXX"], ""))
+  if made.success {
+    std.optional.Present { value: made.path as String }
+  } else {
+    std.optional.Absent
+  }
+}
+
+fn write_file(dir: String, folder: String, name: String, content: String) -> Bool {
+  let parent = if folder == "" { dir } else { join([dir, "/", folder], "") }
+  extdeps.shell.shell.Mkdir.Parents(path: parent as std.types.FilePath).success
+    && extdeps.filesystem.filesystem_io.Filesystem.WriteCreateNew(path: join([parent, "/", name], ""), content: content).success
+}
+
+fn listed_paths(dir: String) -> std.types.List<String> {
+  let found = extdeps.shell.shell.Find.FilesAndSymlinksWithMode(root: dir as std.types.FilePath)
+  if !found.success {
+    []
+  } else {
+    match extdeps.shell.file_listing_records(output: found.stdout) {
+      extdeps.shell.FileListingMalformed { record_number: _, fault: _ } => []
+      extdeps.shell.FileListingRecords { records: records } => records.map(r => r.path as String)
+    }
+  }
+}
+
+fn listing_raw(dir: String) -> String {
+  let found = extdeps.shell.shell.Find.FilesAndSymlinksWithMode(root: dir as std.types.FilePath)
+  if found.success {
+    found.stdout
+  } else {
+    ""
+  }
+}
+
+fn null_count(s: String) -> Int {
+  length(split(s: s, delimiter: "\0")) - 1
+}
+
+test fn a_name_with_line_feed_and_tab_is_listed_unchanged() -> Bool {
+  match wet_folder(prefix: "list-weird") {
+    std.optional.Absent => false
+    std.optional.Present { value: dir } => {
+      let listed = write_file(dir: dir, folder: "", name: "li\nne\t.txt", content: "hello")
+        && listed_paths(dir: dir) == ["li\nne\t.txt"]
+      let removed = extdeps.shell.shell.Remove.RecursiveForce(path: dir as std.types.FilePath).success
+      listed && removed
+    }
+  }
+}
+
+test fn the_listing_orders_names_with_space_dash_and_dot_after_the_shorter_name() -> Bool {
+  match wet_folder(prefix: "list-order") {
+    std.optional.Absent => false
+    std.optional.Present { value: dir } => {
+      let listed = write_file(dir: dir, folder: "", name: "a", content: "hello")
+        && write_file(dir: dir, folder: "", name: "a b", content: "hello")
+        && write_file(dir: dir, folder: "", name: "a-b", content: "hello")
+        && write_file(dir: dir, folder: "", name: "a.b", content: "hello")
+        && write_file(dir: dir, folder: "", name: "ab", content: "hello")
+        && listed_paths(dir: dir) == ["a", "a b", "a-b", "a.b", "ab"]
+      let removed = extdeps.shell.shell.Remove.RecursiveForce(path: dir as std.types.FilePath).success
+      listed && removed
+    }
+  }
+}
+
+test fn the_listing_returns_a_name_ending_in_a_tab_unchanged() -> Bool {
+  match wet_folder(prefix: "list-tabtail") {
+    std.optional.Absent => false
+    std.optional.Present { value: dir } => {
+      let listed = write_file(dir: dir, folder: "", name: "a", content: "hello")
+        && write_file(dir: dir, folder: "", name: "a\t", content: "hello")
+        && listed_paths(dir: dir) == ["a\t", "a"]
+      let removed = extdeps.shell.shell.Remove.RecursiveForce(path: dir as std.types.FilePath).success
+      listed && removed
+    }
+  }
+}
+
+test fn the_listing_ends_each_record_of_its_own_folder_with_a_null_byte() -> Bool {
+  match wet_folder(prefix: "list-rawnul") {
+    std.optional.Absent => false
+    std.optional.Present { value: dir } => {
+      let shaped = write_file(dir: dir, folder: "", name: "one.txt", content: "hello")
+        && write_file(dir: dir, folder: "", name: "two\nlines.txt", content: "hello")
+        && ends_with(s: listing_raw(dir: dir), suffix: "\0")
+        && null_count(s: listing_raw(dir: dir)) == 2
+      let removed = extdeps.shell.shell.Remove.RecursiveForce(path: dir as std.types.FilePath).success
+      shaped && removed
+    }
+  }
+}

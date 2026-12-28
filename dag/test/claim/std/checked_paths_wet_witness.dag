@@ -60,18 +60,6 @@ fn upload_exit_text(root: String) -> String {
   }
 }
 
-fn listed_paths(dir: String) -> std.types.List<String> {
-  let found = extdeps.shell.shell.Find.FilesAndSymlinksWithMode(root: dir as std.types.FilePath)
-  if !found.success {
-    []
-  } else {
-    match extdeps.shell.file_listing_records(output: found.stdout) {
-      extdeps.shell.FileListingMalformed { record_number: _, fault: _ } => []
-      extdeps.shell.FileListingRecords { records: records } => records.map(r => r.path as String)
-    }
-  }
-}
-
 fn capture_refusal_text(acc: gunbc.fabric.fabric_source_snapshot.SnapshotCaptureAcc) -> String {
   match acc.refusal {
     std.optional.Present { value: gunbc.fabric.fabric_source_snapshot.SnapshotPathNotRelative { path: p, cause: c } } => join(["path-not-relative:", p, ":", c], "")
@@ -269,38 +257,6 @@ test fn the_upload_of_a_missing_folder_refuses_with_its_exit_code() -> Bool {
     std.optional.Absent => false
     std.optional.Present { value: dir } =>
       upload_exit_text(root: join([dir, "/gone"], "")) == "the workspace could not be enumerated (exit 1)"
-  }
-}
-
-test fn a_name_with_line_feed_and_tab_is_listed_unchanged() -> Bool {
-  match wet_folder(prefix: "list-weird") {
-    std.optional.Absent => false
-    std.optional.Present { value: dir } =>
-      write_file(dir: dir, folder: "", name: "li\nne\t.txt", content: "hello")
-        && listed_paths(dir: dir) == ["li\nne\t.txt"]
-  }
-}
-
-test fn the_listing_orders_names_with_space_dash_and_dot_after_the_shorter_name() -> Bool {
-  match wet_folder(prefix: "list-order") {
-    std.optional.Absent => false
-    std.optional.Present { value: dir } =>
-      write_file(dir: dir, folder: "", name: "a", content: "hello")
-        && write_file(dir: dir, folder: "", name: "a b", content: "hello")
-        && write_file(dir: dir, folder: "", name: "a-b", content: "hello")
-        && write_file(dir: dir, folder: "", name: "a.b", content: "hello")
-        && write_file(dir: dir, folder: "", name: "ab", content: "hello")
-        && listed_paths(dir: dir) == ["a", "a b", "a-b", "a.b", "ab"]
-  }
-}
-
-test fn the_listing_returns_a_name_ending_in_a_tab_unchanged() -> Bool {
-  match wet_folder(prefix: "list-tabtail") {
-    std.optional.Absent => false
-    std.optional.Present { value: dir } =>
-      write_file(dir: dir, folder: "", name: "a", content: "hello")
-        && write_file(dir: dir, folder: "", name: "a\t", content: "hello")
-        && listed_paths(dir: dir) == ["a\t", "a"]
   }
 }
 
