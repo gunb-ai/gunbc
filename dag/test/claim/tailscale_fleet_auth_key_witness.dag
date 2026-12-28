@@ -270,9 +270,10 @@ test fn w_new_argv_admissions_are_alive() -> Bool {
     destination: "host.example" as std.types.NonEmptyStr,
     count: 1,
     timeout: std.measure.second(count: 5),
+    until_direct: false,
   )) {
     extdeps.tailscale.join.TailscalePingCommandBuilt { command: command } =>
-      command.arguments.count() == 4
+      command.arguments == ["ping", "-c=1", "--timeout=5s", "--until-direct=false", "host.example"]
         && match command.arguments {
           Cons { head: head, tail: _ } => head == "ping"
           Empty => false
@@ -323,11 +324,13 @@ test fn w_wet_entry_selection_admits_only_the_population() -> Bool {
       acc && match gunbc.tailscale_join_converge.tailscale_join_host_selection(supplied: h as String) {
         gunbc.tailscale_join_converge.JoinHostSelected { host: selected } => product.host_identity.host_identity_eq(a: selected, b: h)
         gunbc.tailscale_join_converge.JoinHostUnrostered { supplied: _ } => false
+        gunbc.tailscale_join_converge.JoinHostUnnamed { cause: _ } => false
       }
     },
   )
     && match gunbc.tailscale_join_converge.tailscale_join_host_selection(supplied: "not-a-fleet-host") {
       gunbc.tailscale_join_converge.JoinHostUnrostered { supplied: s } => s == "not-a-fleet-host"
+      gunbc.tailscale_join_converge.JoinHostUnnamed { cause: _ } => false
       gunbc.tailscale_join_converge.JoinHostSelected { host: _ } => false
     }
 }

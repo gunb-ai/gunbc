@@ -4,6 +4,10 @@ data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAutho
   uri: extdeps.uri.Uri { scheme: extdeps.uri.Https, locator: "github.com/tailscale/tailscale/blob/main/ipn/ipnstate/ipnstate.go" }
 }
 
+data extdeps_backend_state_citation: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri { scheme: extdeps.uri.Https, locator: "github.com/tailscale/tailscale/blob/v1.106.7/ipn/backend.go" }
+}
+
 data extdeps_machine_names_citation: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
   uri: extdeps.uri.Uri { scheme: extdeps.uri.Https, locator: "tailscale.com/docs/concepts/machine-names" }
 }
@@ -17,18 +21,67 @@ data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdep
     }
   }
   first_citation: extdeps_external_authority_anchor
-  further_citations: [extdeps_machine_names_citation]
+  further_citations: [extdeps_backend_state_citation, extdeps_machine_names_citation]
+}
+
+type TailscaleBackendState
+  = BackendNoState
+  | BackendInUseOtherUser
+  | BackendNeedsLogin
+  | BackendNeedsMachineAuth
+  | BackendStopped
+  | BackendStarting
+  | BackendRunning
+
+data tailscale_backend_states: std.types.List<TailscaleBackendState> = [
+  BackendNoState,
+  BackendInUseOtherUser,
+  BackendNeedsLogin,
+  BackendNeedsMachineAuth,
+  BackendStopped,
+  BackendStarting,
+  BackendRunning,
+]
+
+fn tailscale_backend_state_name(state: TailscaleBackendState) -> String {
+  match state {
+    BackendNoState => "NoState"
+    BackendInUseOtherUser => "InUseOtherUser"
+    BackendNeedsLogin => "NeedsLogin"
+    BackendNeedsMachineAuth => "NeedsMachineAuth"
+    BackendStopped => "Stopped"
+    BackendStarting => "Starting"
+    BackendRunning => "Running"
+  }
+}
+
+type TailscaleBackendStateReading
+  = BackendStateRead { state: TailscaleBackendState }
+  | BackendStateUnreadable { cause: String }
+
+fn tailscale_backend_state_of(document: extdeps.languages.json.emit.JsonValue) -> TailscaleBackendStateReading {
+  match extdeps.languages.json.parse.json_field_string(obj: document, key: "BackendState") {
+    extdeps.languages.json.parse.FieldRead { value: name } =>
+      match filter(tailscale_backend_states, s => tailscale_backend_state_name(state: s) == name).first() {
+        std.optional.Present { value: state } => BackendStateRead { state: state }
+        std.optional.Absent => BackendStateUnreadable { cause: "BackendState is none of the state names in Tailscale's ipn/backend.go" }
+      }
+    extdeps.languages.json.parse.FieldAbsent => BackendStateUnreadable { cause: "status JSON carries no BackendState member" }
+    extdeps.languages.json.parse.FieldMalformed { cause: cause } => BackendStateUnreadable { cause: cause }
+  }
 }
 
 type TailscaleStatusNode {
   id: std.types.NonEmptyStr
   dns_name: std.types.NonEmptyStr
+  addresses: std.types.List<String>
   tags: std.types.List<String>
   key_expiry: std.optional.Optional<String>
 }
 
 type TailscaleStatusNodes
   = StatusNodesRead { own: TailscaleStatusNode, peers: std.types.List<TailscaleStatusNode>, unread_peers: std.nat.Nat }
+  | StatusBackendNotRunning { state: TailscaleBackendState }
   | StatusNodesUnreadable { cause: String }
 
 fn tailscale_status_nodes(status_json: String) -> TailscaleStatusNodes {
@@ -36,18 +89,26 @@ fn tailscale_status_nodes(status_json: String) -> TailscaleStatusNodes {
     extdeps.languages.json.parse.JsonDocumentUnreadable { gap: gap } =>
       StatusNodesUnreadable { cause: extdeps.languages.json.parse.json_document_gap_text(gap: gap) }
     extdeps.languages.json.parse.JsonDocumentParsed { value: document } =>
-      match extdeps.languages.json.parse.json_field(obj: document, key: "Self") {
-        extdeps.languages.json.parse.FieldRead { value: subject } =>
-          match tailscale_status_node_of(subject: subject) {
-            std.optional.Present { value: own } =>
-              tailscale_status_nodes_with_peers(own: own, document: document)
-            std.optional.Absent =>
-              StatusNodesUnreadable { cause: "the status document's Self carries no usable ID, DNSName, Tags or KeyExpiry" }
-          }
-        extdeps.languages.json.parse.FieldAbsent => StatusNodesUnreadable { cause: "the status document has no Self member" }
-        extdeps.languages.json.parse.FieldMalformed { cause: _ } =>
-          StatusNodesUnreadable { cause: "the status document's Self member is unusable" }
+      match tailscale_backend_state_of(document: document) {
+        BackendStateUnreadable { cause: cause } => StatusNodesUnreadable { cause: cause }
+        BackendStateRead { state: BackendRunning } => tailscale_status_nodes_while_running(document: document)
+        BackendStateRead { state: other } => StatusBackendNotRunning { state: other }
       }
+  }
+}
+
+fn tailscale_status_nodes_while_running(document: extdeps.languages.json.emit.JsonValue) -> TailscaleStatusNodes {
+  match extdeps.languages.json.parse.json_field(obj: document, key: "Self") {
+    extdeps.languages.json.parse.FieldRead { value: subject } =>
+      match tailscale_status_node_of(subject: subject) {
+        std.optional.Present { value: own } =>
+          tailscale_status_nodes_with_peers(own: own, document: document)
+        std.optional.Absent =>
+          StatusNodesUnreadable { cause: "the status document's Self carries no usable ID, DNSName, TailscaleIPs, Tags or KeyExpiry" }
+      }
+    extdeps.languages.json.parse.FieldAbsent => StatusNodesUnreadable { cause: "the status document has no Self member" }
+    extdeps.languages.json.parse.FieldMalformed { cause: _ } =>
+      StatusNodesUnreadable { cause: "the status document's Self member is unusable" }
   }
 }
 
@@ -88,30 +149,32 @@ fn tailscale_status_node_of(subject: extdeps.languages.json.emit.JsonValue) -> s
   }
 }
 
+fn tailscale_status_member_strings(subject: extdeps.languages.json.emit.JsonValue, key: String) -> std.optional.Optional<std.types.List<String>> {
+  match extdeps.languages.json.parse.json_field_string_list(obj: subject, key: key) {
+    extdeps.languages.json.parse.FieldMalformed { cause: _ } => std.optional.Absent
+    extdeps.languages.json.parse.FieldAbsent => std.optional.Present { value: [] }
+    extdeps.languages.json.parse.FieldRead { value: values } => std.optional.Present { value: values }
+  }
+}
+
 fn tailscale_status_node_from(
   subject: extdeps.languages.json.emit.JsonValue,
   id: std.types.NonEmptyStr,
   dns_name: std.types.NonEmptyStr,
 ) -> std.optional.Optional<TailscaleStatusNode> {
-  match extdeps.languages.json.parse.json_field_string_list(obj: subject, key: "Tags") {
-    extdeps.languages.json.parse.FieldMalformed { cause: _ } => std.optional.Absent
-    extdeps.languages.json.parse.FieldAbsent => tailscale_status_node_expiring(subject: subject, id: id, dns_name: dns_name, tags: [])
-    extdeps.languages.json.parse.FieldRead { value: tags } =>
-      tailscale_status_node_expiring(subject: subject, id: id, dns_name: dns_name, tags: tags)
-  }
-}
-
-fn tailscale_status_node_expiring(
-  subject: extdeps.languages.json.emit.JsonValue,
-  id: std.types.NonEmptyStr,
-  dns_name: std.types.NonEmptyStr,
-  tags: std.types.List<String>,
-) -> std.optional.Optional<TailscaleStatusNode> {
-  match extdeps.languages.json.parse.json_field_string(obj: subject, key: "KeyExpiry") {
-    extdeps.languages.json.parse.FieldMalformed { cause: _ } => std.optional.Absent
-    extdeps.languages.json.parse.FieldAbsent =>
-      std.optional.Present { value: TailscaleStatusNode { id: id, dns_name: dns_name, tags: tags, key_expiry: std.optional.Absent } }
-    extdeps.languages.json.parse.FieldRead { value: at } =>
-      std.optional.Present { value: TailscaleStatusNode { id: id, dns_name: dns_name, tags: tags, key_expiry: std.optional.Present { value: at } } }
+  match tailscale_status_member_strings(subject: subject, key: "TailscaleIPs") {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: addresses } =>
+      match tailscale_status_member_strings(subject: subject, key: "Tags") {
+        std.optional.Absent => std.optional.Absent
+        std.optional.Present { value: tags } =>
+          match extdeps.languages.json.parse.json_field_string(obj: subject, key: "KeyExpiry") {
+            extdeps.languages.json.parse.FieldMalformed { cause: _ } => std.optional.Absent
+            extdeps.languages.json.parse.FieldAbsent =>
+              std.optional.Present { value: TailscaleStatusNode { id: id, dns_name: dns_name, addresses: addresses, tags: tags, key_expiry: std.optional.Absent } }
+            extdeps.languages.json.parse.FieldRead { value: at } =>
+              std.optional.Present { value: TailscaleStatusNode { id: id, dns_name: dns_name, addresses: addresses, tags: tags, key_expiry: std.optional.Present { value: at } } }
+          }
+      }
   }
 }

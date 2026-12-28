@@ -61,3 +61,58 @@ test fn every_registered_machine_we_still_have_stands_in_the_table_once() -> Boo
   count(owned) > 0
     && map(gunbc.fleet.fleet_tailnet_standing.fleet_tailnet_rows(), r => r.machine) == map(owned, h => gunbc.fleet.fleet_tailnet_standing.machine_name_text(host: h))
 }
+
+data relay_one: product.host_identity.HostIdentity = gunbc.fleet.fleet_host_identity.operator_host_c7e1f9
+data relay_two: product.host_identity.HostIdentity = gunbc.fleet.fleet_host_identity.operator_host_74c35a
+data relay_three: product.host_identity.HostIdentity = gunbc.fleet.fleet_host_identity.operator_host_3598aa
+
+fn at_site(host: product.host_identity.HostIdentity, site: String) -> gunbc.fleet.fleet_site_locale.HostSiteAssignment {
+  gunbc.fleet.fleet_site_locale.HostSiteAssignment { host: host, site: site as product.placement_supply.SiteIdentity }
+}
+
+fn four_machines_at_one_site() -> std.types.List<gunbc.fleet.fleet_site_locale.HostSiteAssignment> {
+  map([subject, relay_one, relay_two, relay_three], h => at_site(host: h, site: "site-a"))
+}
+
+fn short_of_relays(
+  relay_hosts: std.types.List<product.host_identity.HostIdentity>,
+  assignments: std.types.List<gunbc.fleet.fleet_site_locale.HostSiteAssignment>,
+) -> std.types.List<product.host_identity.HostIdentity> {
+  match gunbc.fleet.fleet_tailnet_standing.site_relay_verdict(
+    site: "site-a" as product.placement_supply.SiteIdentity,
+    machines: [subject, relay_one, relay_two, relay_three],
+    relay_hosts: relay_hosts,
+    assignments: assignments,
+  ) {
+    gunbc.fleet.fleet_tailnet_standing.SiteControllersAreRelayed => []
+    gunbc.fleet.fleet_tailnet_standing.SiteShortOfRelays { machines: short } => short
+  }
+}
+
+test fn three_relays_give_every_controller_two() -> Bool {
+  short_of_relays(relay_hosts: [relay_one, relay_two, relay_three], assignments: four_machines_at_one_site()) == []
+}
+
+test fn two_relays_that_cover_each_other_fall_short_for_their_own_controllers() -> Bool {
+  short_of_relays(relay_hosts: [relay_one, relay_two], assignments: four_machines_at_one_site()) == [relay_one, relay_two]
+}
+
+test fn a_relay_that_is_listed_twice_counts_once() -> Bool {
+  short_of_relays(relay_hosts: [relay_one, relay_one], assignments: four_machines_at_one_site()) == [subject, relay_one, relay_two, relay_three]
+}
+
+test fn a_relay_at_another_site_or_at_none_does_not_count() -> Bool {
+  let relays = [relay_one, relay_two, relay_three]
+  short_of_relays(relay_hosts: relays, assignments: [at_site(host: subject, site: "site-a"), at_site(host: relay_one, site: "site-a"), at_site(host: relay_two, site: "site-b")]) == [subject, relay_one]
+}
+
+test fn a_machine_that_names_no_single_site_is_not_counted_as_relayed() -> Bool {
+  let relays = [relay_one, relay_two, relay_three]
+  let unnamed = gunbc.fleet.fleet_tailnet_standing.controller_relay_standing(host: subject, relay_hosts: relays, assignments: [])
+  let named_twice = gunbc.fleet.fleet_tailnet_standing.controller_relay_standing(
+    host: subject,
+    relay_hosts: relays,
+    assignments: concat(four_machines_at_one_site(), [at_site(host: subject, site: "site-b")]),
+  )
+  unnamed == gunbc.fleet.fleet_tailnet_standing.ControllerSiteNotNamed && named_twice == gunbc.fleet.fleet_tailnet_standing.ControllerSiteNotNamed
+}

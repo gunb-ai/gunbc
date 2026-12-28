@@ -389,7 +389,7 @@ test fn w_the_pong_texts_name_only_the_expected_peer() -> Bool {
     expected: "srv1" as std.types.NonEmptyStr,
     exit_code: 1,
   )
-    == "the router got no pong from srv1, ping exit=1"
+    == "no pong from srv1, ping exit=1"
     && gunbc.tailscale_join_converge.tailscale_join_wrong_peer_cause(expected: "srv1" as std.types.NonEmptyStr)
       == "the pong named another peer than srv1"
 }
@@ -411,7 +411,7 @@ test fn w_the_codename_refusal_names_only_the_pinned_suite() -> Bool {
 
 test fn w_the_pong_line_without_a_name_says_only_that() -> Bool {
   match extdeps.tailscale.join.tailscale_ping_verdict(exit_code: 0, stdout: "pong from ") {
-    extdeps.tailscale.join.PingUnreadable { cause: cause } => cause == "the pong line carries no node name"
+    extdeps.tailscale.join.PingUnreadable { cause: cause } => cause == "a pong line does not carry a node name, an address and a path"
     _ => false
   }
 }
@@ -491,7 +491,7 @@ test fn w_the_ping_leg_never_writes_the_answer_into_its_refusal() -> Bool {
     stdout: "MARK-NO-PONG junk naming srvX (100.64.0.1)",
   ) {
     extdeps.tailscale.join.PingUnreadable { cause: cause } => cause == "ping exited 0 without a pong line"
-    extdeps.tailscale.join.PingAnswered { node_name: _, line: _ } => false
+    extdeps.tailscale.join.PingAnswered { node_name: _, address: _, path: _ } => false
     extdeps.tailscale.join.PingNoAnswer { exit_code: _ } => false
   }
 }
@@ -597,11 +597,11 @@ test fn w_the_apt_repo_install_plan_has_the_ten_step_order() -> Bool {
 }
 
 test fn w_the_srv4_pong_from_the_dispatch_settles_a_correct_join() -> Bool {
-  let srv4_pong = "pong from srv4 (100.120.40.7) via <derp-7> in 18ms"
+  let srv4_pong = "pong from srv4 (100.120.40.7) via DERP(nyc) in 18ms"
   match gunbc.fleet.fleet_tailnet.tailnet_host_from(machine: gunbc.fleet.fleet_host_identity.operator_host_ab7230) {
     Present { value: expected_fqdn } =>
       match extdeps.tailscale.join.tailscale_ping_verdict(exit_code: 0, stdout: srv4_pong) {
-        extdeps.tailscale.join.PingAnswered { node_name: node_name, line: _ } =>
+        extdeps.tailscale.join.PingAnswered { node_name: node_name, address: _, path: _ } =>
           node_name == "srv4"
             && gunbc.tailscale_join_converge.tailscale_ping_pong_is_expected(expected: expected_fqdn, node_name: node_name)
         _ => false
@@ -611,17 +611,58 @@ test fn w_the_srv4_pong_from_the_dispatch_settles_a_correct_join() -> Bool {
 }
 
 test fn w_a_pong_from_a_different_node_still_refuses_the_read_back() -> Bool {
-  let wrong_pong = "pong from srv3 (100.120.40.3) via <derp-7> in 21ms"
+  let wrong_pong = "pong from srv3 (100.120.40.3) via DERP(nyc) in 21ms"
   match gunbc.fleet.fleet_tailnet.tailnet_host_from(machine: gunbc.fleet.fleet_host_identity.operator_host_ab7230) {
     Present { value: expected_fqdn } =>
       match extdeps.tailscale.join.tailscale_ping_verdict(exit_code: 0, stdout: wrong_pong) {
-        extdeps.tailscale.join.PingAnswered { node_name: node_name, line: _ } =>
+        extdeps.tailscale.join.PingAnswered { node_name: node_name, address: _, path: _ } =>
           node_name == "srv3"
             && !gunbc.tailscale_join_converge.tailscale_ping_pong_is_expected(expected: expected_fqdn, node_name: node_name)
         _ => false
       }
     _ => false
   }
+}
+
+fn pong_reads_as(stdout: String, path: extdeps.tailscale.join.TailscalePingPath) -> Bool {
+  match extdeps.tailscale.join.tailscale_ping_verdict(exit_code: 0, stdout: stdout) {
+    extdeps.tailscale.join.PingAnswered { node_name: name, address: address, path: read } => name == "srv4" && address == "100.64.0.9" && read == path
+    _ => false
+  }
+}
+
+test fn w_a_relayed_answer_is_an_answer_and_says_relayed() -> Bool {
+  pong_reads_as(stdout: "pong from srv4 (100.64.0.9) via DERP(nyc) in 31ms\npong from srv4 (100.64.0.9) via DERP(nyc) in 29ms\n", path: extdeps.tailscale.join.PingPathRelayed)
+    && pong_reads_as(stdout: "pong from srv4 (100.64.0.9) via peer-relay(192.0.2.7:7777:vni:1) in 12ms\n", path: extdeps.tailscale.join.PingPathRelayed)
+}
+
+test fn w_one_direct_answer_among_relayed_ones_says_direct() -> Bool {
+  pong_reads_as(stdout: "pong from srv4 (100.64.0.9) via DERP(nyc) in 31ms\npong from srv4 (100.64.0.9) via 192.0.2.7:41641 in 1ms\n", path: extdeps.tailscale.join.PingPathDirect)
+}
+
+test fn w_a_timeout_before_the_answer_does_not_hide_it() -> Bool {
+  pong_reads_as(stdout: "ping \"100.64.0.9\" timed out\npong from srv4 (100.64.0.9) via DERP(nyc) in 31ms\n", path: extdeps.tailscale.join.PingPathRelayed)
+}
+
+test fn w_answers_from_two_addresses_are_not_one_answer() -> Bool {
+  match extdeps.tailscale.join.tailscale_ping_verdict(exit_code: 0, stdout: "pong from srv4 (100.64.0.9) via DERP(nyc) in 31ms\npong from srv4 (100.64.0.8) via DERP(nyc) in 30ms\n") {
+    extdeps.tailscale.join.PingUnreadable { cause: cause } => cause == "the pong lines do not all come from one node at one address"
+    _ => false
+  }
+}
+
+test fn w_no_answer_in_any_try_is_no_answer() -> Bool {
+  match extdeps.tailscale.join.tailscale_ping_verdict(exit_code: 1, stdout: "ping \"100.64.0.9\" timed out\nno reply\n") {
+    extdeps.tailscale.join.PingNoAnswer { exit_code: code } => code == 1
+    _ => false
+  }
+}
+
+test fn w_all_tries_fit_into_one_read_of_the_observer() -> Bool {
+  let pause_after_an_answer = 1
+  gunbc.tailscale_join_converge.tailscale_join_ping_count > 1
+    && gunbc.tailscale_join_converge.tailscale_join_ping_count * (std.measure.second_count(gunbc.tailscale_join_converge.tailscale_join_ping_timeout) + pause_after_an_answer)
+      < std.measure.second_count(gunbc.fleet.fleet_known_hosts_anchor.fleet_ssh_leg_deadline(kind: gunbc.fleet.fleet_known_hosts_anchor.ProbeLeg))
 }
 
 test fn w_the_fleet_join_argv_never_enables_tailscale_ssh() -> Bool {
