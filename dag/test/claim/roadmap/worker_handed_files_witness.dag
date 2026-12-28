@@ -116,7 +116,15 @@ test fn an_absent_handed_file_is_refused_by_name() -> Bool {
       std.optional.Absent => false
       std.optional.Present { value: why } => std.algebra.string_contains(
         s: why,
-        pattern: join([extdeps.systemd.unit_file.systemd_system_credstore_directory as String, "/gunbc-remote-build-", dedicated.instance_id as String], ""),
+        pattern: join([extdeps.systemd.unit_file.systemd_system_credstore_directory as String, "/", gunbc.harness.harness_operator_credential.operator_remote_build_credential_file.identifier as String, "-", dedicated.instance_id as String], ""),
       )
     }
+}
+
+test fn the_handed_check_asks_nothing_of_a_worker_with_no_handed_credential() -> Bool {
+  let service_user = gunbc.roadmap.roadmap_dashboard_instance.srv1_lab_dashboard_instance()
+  match gunbc.roadmap.attempt_system_unit_launch.attempt_worker_handed_files_refusal(instance: service_user) {
+    std.optional.Absent => true
+    std.optional.Present { value: _ } => false
+  }
 }
