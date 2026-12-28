@@ -1,0 +1,79 @@
+module test.claim.runner.live_slot_count_drift_witness
+
+
+fn srv4_subject() -> gunbc.runner.runner_host_file_converge.RunnerHostFileSubject? {
+  match gunbc.runner.runner_host_file_converge.runner_host_file_subject(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230) {
+    gunbc.runner.runner_host_file_converge.RunnerHostFileSubjectAdmitted { subject: s } => std.optional.Present { value: s }
+    _ => std.optional.Absent
+  }
+}
+
+fn unit(name: std.types.NonEmptyStr, reach: gunbc.runner.runner_host_file_converge.SlotReloadReach) -> gunbc.runner.runner_host_file_converge.RunnerSlotUnitResult {
+  gunbc.runner.runner_host_file_converge.RunnerSlotUnitResult {
+    unit: name,
+    standing: gunbc.runner.runner_host_file_converge.SlotTeardownEffective,
+    reload: gunbc.runner.runner_host_file_converge.SlotReloadNotPending,
+    reach: reach,
+  }
+}
+
+fn counted(subject: gunbc.runner.runner_host_file_converge.RunnerHostFileSubject, units: std.types.List<gunbc.runner.runner_host_file_converge.RunnerSlotUnitResult>) -> gunbc.runner.runner_host_file_converge.RunnerSlotCount {
+  gunbc.runner.runner_host_file_converge.runner_slot_count(subject: subject, population: gunbc.runner.runner_host_file_converge.SlotPopulationObserved { units: units })
+}
+
+fn all_running(subject: gunbc.runner.runner_host_file_converge.RunnerHostFileSubject) -> std.types.List<gunbc.runner.runner_host_file_converge.RunnerSlotUnitResult> {
+  map(subject.desired_units, d => unit(name: d, reach: gunbc.runner.runner_host_file_converge.ReachesLiveCgroup))
+}
+
+test fn a_host_running_every_declared_slot_reports_no_difference() -> Bool {
+  match srv4_subject() {
+    std.optional.Absent => false
+    std.optional.Present { value: s } => match counted(subject: s, units: all_running(subject: s)) {
+      gunbc.runner.runner_host_file_converge.SlotCountAsDeclared { count: n } => n > 0 && n == std.algebra.length(xs: s.desired_units)
+      _ => false
+    }
+  }
+}
+
+test fn a_declared_slot_stopped_by_hand_is_named() -> Bool {
+  match srv4_subject() {
+    std.optional.Absent => false
+    std.optional.Present { value: s } => match first(s.desired_units) {
+      std.optional.Absent => false
+      std.optional.Present { value: off } =>
+        let units = concat([unit(name: off, reach: gunbc.runner.runner_host_file_converge.ReloadInert)], filter(all_running(subject: s), u => (u.unit as String) != (off as String)))
+        let count = counted(subject: s, units: units)
+        match count {
+          gunbc.runner.runner_host_file_converge.SlotCountDiffers { declared: d, running: r, stopped: st, extra: x } =>
+            d == r + 1 && map(st, n => n as String) == [off as String] && std.algebra.length(xs: x) == 0
+              && contains(gunbc.runner.runner_host_file_converge.runner_slot_count_line(count: count), off as String)
+          _ => false
+        }
+    }
+  }
+}
+
+test fn a_runner_started_by_hand_is_named_and_never_a_drain_candidate() -> Bool {
+  match srv4_subject() {
+    std.optional.Absent => false
+    std.optional.Present { value: s } =>
+      let hand: std.types.NonEmptyStr = "actions-runner@hand-started.service"
+      let count = counted(subject: s, units: concat(all_running(subject: s), [unit(name: hand, reach: gunbc.runner.runner_host_file_converge.ReachesLiveCgroup)]))
+      match count {
+        gunbc.runner.runner_host_file_converge.SlotCountDiffers { declared: d, running: r, stopped: st, extra: x } =>
+          r == d + 1 && std.algebra.length(xs: st) == 0 && map(x, n => n as String) == [hand as String]
+            && !any(gunbc.runner.runner_host_file_converge.runner_host_drain_units(subject: s), u => (u as String) == (hand as String))
+        _ => false
+      }
+  }
+}
+
+test fn an_unread_host_or_slot_is_not_reported_as_matching() -> Bool {
+  match srv4_subject() {
+    std.optional.Absent => false
+    std.optional.Present { value: s } =>
+      let refused = gunbc.runner.runner_host_file_converge.runner_slot_count(subject: s, population: gunbc.runner.runner_host_file_converge.SlotPopulationUnobservable { reason: "no route" })
+      let blind = counted(subject: s, units: map(all_running(subject: s), u => gunbc.runner.runner_host_file_converge.RunnerSlotUnitResult { unit: u.unit, standing: gunbc.runner.runner_host_file_converge.SlotUnitUnread, reload: u.reload, reach: u.reach }))
+      all([refused, blind], c => match c { gunbc.runner.runner_host_file_converge.SlotCountUnread { reason: _ } => true _ => false })
+  }
+}

@@ -3177,6 +3177,53 @@ fn runner_host_hand_started_units(
   )
 }
 
+type RunnerSlotCount
+  = SlotCountUnread { reason: String }
+  | SlotCountAsDeclared { count: std.nat.Nat }
+  | SlotCountDiffers { declared: std.nat.Nat, running: std.nat.Nat, stopped: std.types.List<std.types.NonEmptyStr>, extra: std.types.List<std.types.NonEmptyStr> }
+
+fn runner_slot_unit_was_read(result: RunnerSlotUnitResult) -> Bool {
+  match result.standing { SlotUnitUnread => false _ => true }
+}
+
+fn runner_slot_unit_runs(result: RunnerSlotUnitResult) -> Bool {
+  match result.reach { ReachesLiveCgroup => true ReloadInert => false }
+}
+
+fn runner_slot_count(subject: RunnerHostFileSubject, population: RunnerSlotPopulation) -> RunnerSlotCount {
+  match population {
+    SlotPopulationUnobservable { reason: why } => SlotCountUnread { reason: why }
+    SlotPopulationObserved { units: us } => {
+      let unread = map(filter(us, u => !runner_slot_unit_was_read(result: u)), u => u.unit as String)
+      let running = filter(us, u => runner_slot_unit_runs(result: u) && !any(subject.fabric_units, f => (f as String) == (u.unit as String)))
+      let stopped = filter(subject.desired_units, d => !any(running, u => (u.unit as String) == (d as String)))
+      let extra = map(filter(running, u => !any(subject.desired_units, d => (d as String) == (u.unit as String))), u => u.unit)
+      if std.algebra.non_empty(xs: unread) {
+        SlotCountUnread { reason: concat("no reading of ", join(unread, ", ")) }
+      } else if std.algebra.non_empty(xs: stopped) || std.algebra.non_empty(xs: extra) {
+        SlotCountDiffers { declared: std.algebra.length(xs: subject.desired_units), running: std.algebra.length(xs: running), stopped: stopped, extra: extra }
+      } else {
+        SlotCountAsDeclared { count: std.algebra.length(xs: running) }
+      }
+    }
+  }
+}
+
+fn runner_slot_names_text(names: std.types.List<std.types.NonEmptyStr>) -> String {
+  if std.algebra.non_empty(xs: names) { join(map(names, n => n as String), ", ") } else { "none" }
+}
+
+fn runner_slot_count_line(count: RunnerSlotCount) -> String {
+  match count {
+    SlotCountUnread { reason: why } => join(["slot-count UNREAD ", why, "\n"], "")
+    SlotCountAsDeclared { count: n } => join(["slot-count as declared: ", to_string(n), " running\n"], "")
+    SlotCountDiffers { declared: d, running: n, stopped: s, extra: x } => join([
+      "slot-count DIFFERS from the repository: ", to_string(n), " running, ", to_string(d), " declared; declared but not running: ", runner_slot_names_text(names: s),
+      "; running but not declared (reported, not drained): ", runner_slot_names_text(names: x), "\n",
+    ], "")
+  }
+}
+
 fn runner_host_hand_capacity_notices(
   subject: RunnerHostFileSubject,
   population: RunnerSlotPopulation,
@@ -4129,6 +4176,7 @@ fn runner_host_file_run_text(run: RunnerHostFileRun) -> String {
     runner_host_cap_phase_text(phase: run.cap_phase),
     retired_residue_result_line(result: run.residue),
     "manager-reload=", runner_host_manager_reload_wire(reload: run.reload), "\n",
+    runner_slot_count_line(count: runner_slot_count(subject: run.subject, population: run.slots)),
     runner_slot_population_text(population: run.slots),
     join(map(run.deploy_readings, r => concat(gunbc.ci.deploy_slot_tenancy.deploy_slot_host_reading_line(r: r), "\n")), ""),
     "terminal=", if runner_host_file_run_succeeded(run: run) { "succeeded" } else { "REFUSED" }, "\n",
