@@ -619,7 +619,7 @@ test fn a_resumed_request_starts_under_the_plan_ordinal_bearing_unit() -> Bool {
   match gunbc.roadmap.attempt_system_unit_launch.attempt_system_unit_start_facts_for_request(instance: lab, request: instance_request_with_ordinal(instance: lab, ordinal: 2)) {
     gunbc.roadmap.attempt_system_unit_launch.AttemptSystemUnitStartUnderivable { reason: _ } => false
     gunbc.roadmap.attempt_system_unit_launch.AttemptSystemUnitStartDerived { facts } =>
-      match gunbc.roadmap.roadmap_session_placement.session_unit_wire(node_id: "rn_n1", attempt_key: "k1", ordinal: 2) {
+      match gunbc.roadmap.session_unit_naming.session_unit_wire(node_id: "rn_n1", attempt_key: "k1", ordinal: 2) {
         std.optional.Present { value: expected } => (extdeps.systemd.systemd_unit_name_wire(name: facts.unit) as String) == (expected as String)
         std.optional.Absent => false
       }
@@ -653,7 +653,7 @@ test fn the_first_run_starts_under_the_base_unit() -> Bool {
   match gunbc.roadmap.attempt_system_unit_launch.attempt_system_unit_start_facts_for_request(instance: lab, request: instance_request(instance: lab)) {
     gunbc.roadmap.attempt_system_unit_launch.AttemptSystemUnitStartUnderivable { reason: _ } => false
     gunbc.roadmap.attempt_system_unit_launch.AttemptSystemUnitStartDerived { facts } =>
-      match gunbc.roadmap.roadmap_session_placement.session_unit_wire(node_id: "rn_n1", attempt_key: "k1", ordinal: 0) {
+      match gunbc.roadmap.session_unit_naming.session_unit_wire(node_id: "rn_n1", attempt_key: "k1", ordinal: 0) {
         std.optional.Present { value: expected } => (extdeps.systemd.systemd_unit_name_wire(name: facts.unit) as String) == (expected as String)
         std.optional.Absent => false
       }
@@ -1210,9 +1210,9 @@ test fn a_claimed_body_refusal_carries_the_read_error() -> Bool {
 }
 
 fn harness_argv_for_worker(lab: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, ordinal: Int) -> std.types.List<String> {
-  gunbc.roadmap.roadmap_dispatch_actuator.dispatch_harness_worker_argv_for_attempt(
+  gunbc.roadmap.dispatch_worker_run_argv.dispatch_harness_worker_argv_for_attempt(
     instance: lab, node_id: "rn_n1" as gunbc.planning.piece.MintedIdentity, attempt_key: "k1",
-    run: if ordinal == 0 { gunbc.roadmap.roadmap_dispatch_actuator.DispatchWorkerFirst } else { gunbc.roadmap.roadmap_dispatch_actuator.DispatchWorkerResumed { ordinal: ordinal } },
+    run: if ordinal == 0 { gunbc.roadmap.dispatch_worker_run_argv.DispatchWorkerFirst } else { gunbc.roadmap.dispatch_worker_run_argv.DispatchWorkerResumed { ordinal: ordinal } },
     gunbc_program: lab.serve_binary as String, repo_root: lab.repo_root as String,
     worktree_path: gunbc.roadmap.dispatch_worker_unit_confinement.dispatch_worktree_path_for_instance(instance: lab, node_id: "rn_n1" as gunbc.planning.piece.MintedIdentity, attempt_key: "k1"),
     brief: join(["example = ", lab.serve_binary as String, " test\n=="], ""),
@@ -1250,8 +1250,8 @@ fn harness_worker_pinned(ordinal: Int) -> Bool {
           let exe = join([helper, "/", gunbc.ci.ci_release_bins.gunbc_release_bin_name], "")
           let entered = gunbc.roadmap.dispatch_worker_traversal.dispatch_worker_handed_paths(instance: lab, plan: plan)
           let required = [
-            exe, join([helper, "/dag"], ""), join([helper, "/src/v2"], ""), join([helper, "/", gunbc.roadmap.roadmap_dispatch_actuator.gunbc_harness_worker_entry], ""),
-            if ordinal == 0 { gunbc.roadmap.roadmap_dispatch_actuator.gunbc_harness_worker_function } else { gunbc.roadmap.roadmap_dispatch_actuator.gunbc_harness_worker_resume_function },
+            exe, join([helper, "/dag"], ""), join([helper, "/src/v2"], ""), join([helper, "/", gunbc.roadmap.dispatch_worker_run_argv.gunbc_harness_worker_entry], ""),
+            if ordinal == 0 { gunbc.roadmap.dispatch_worker_run_argv.gunbc_harness_worker_function } else { gunbc.roadmap.dispatch_worker_run_argv.gunbc_harness_worker_resume_function },
             concat("repo_root=", helper), concat("gunbc_program=", exe),
             concat("worktree=", original.attempt_worktree), "supervision_prompt=keep = unchanged",
             join(["brief=example = ", lab.serve_binary as String, " test\n=="], ""),

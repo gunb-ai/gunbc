@@ -18,7 +18,7 @@ fn eq_the_committed_build(f: extdeps.bmc.capability.BmcFirmwareReleaseIdentity) 
   }
 }
 
-fn fixture_evidence_at(h: ManagedHost, firmware: extdeps.bmc.capability.BmcFirmwareReleaseIdentity) -> gunbc.host.megarac_operation_standing.MegaRacOperationEvidence
+fn fixture_evidence_at(h: gunbc.host.managed_host.ManagedHost, firmware: extdeps.bmc.capability.BmcFirmwareReleaseIdentity) -> gunbc.host.megarac_operation_standing.MegaRacOperationEvidence
   admit_callers: [
     std.decl_ref.decl_ref(module_path: "test.claim.host.managed_host_boot_witness", decl_name: "w_a_bound_host_with_no_boot_selection_is_refused"),
     std.decl_ref.decl_ref(module_path: "test.claim.host.managed_host_boot_witness", decl_name: "w_a_build_reading_for_another_controller_grounds_no_capability_row"),
@@ -69,7 +69,10 @@ test fn w_the_real_row_admits_a_boot_with_its_medium_and_the_boot_selection() ->
       (s.medium.image_name as String) == "gunbc-mtcollins1-census-ubuntu-24.04.3-arm64-161b98b9bb389a80.iso"
         && (s.medium.digest as String) == "161b98b9bb389a803805b582203fe73fa9a3ec421e3783b6463528124c2bd513"
         && (s.medium.export.dir as String) == "/srv/bmc"
-        && (gunbc.host.managed_host_boot.boot_subject_machine(subject: s) as String) == "mtcollins1"
+        && (match gunbc.host.managed_host_boot.boot_subject_machine(subject: s) {
+          gunbc.host.managed_host_boot.ConsoleNameResolved { machine: m } => (m as String) == "mtcollins1"
+          gunbc.host.managed_host_boot.ConsoleNameUnallocated { host: _ } => false
+        })
         && (s.execution_revision as String) == (revision as String)
         && (match extdeps.bmc.ipmi_boot_selection.ipmi_boot_flags_parameter_hex(selection: s.selection) {
           Present { value: hex } => std.algebra.string_contains(s: extdeps.bmc.ipmitool_observed_output.ipmitool_bootparam5_cdrom_efi_next_boot, pattern: concat("Boot parameter data: ", hex))
@@ -399,7 +402,7 @@ test fn w_the_0_45_row_is_machine_read_and_the_page_label_is_never_its_key() -> 
 }
 
 test fn w_the_operator_attestation_instant_is_coherent_with_its_own_origin() -> Bool {
-  let attested = megarac_0_45_3_operator_attestation_instant
+  let attested = gunbc.host.bmc_release_capability_catalog.megarac_0_45_3_operator_attestation_instant
   let epoch_days = std.measure.nanosecond_count(n: attested.since_origin) == 1792108800000000000
   let epoch_domain = match attested.domain {
     std.measure.SharedMonotonic { origin: o } => (o as String) == "unix-epoch-1970-01-01T00:00:00Z"
@@ -790,6 +793,55 @@ test fn w_the_pxe_selection_refuses_each_missing_fact_and_needs_no_media_surface
             && extdeps.bmc.capability.release_row_has_capability(row: row, cap: extdeps.bmc.capability.CapabilityOemRemoteMedia)
             && unestablished && x86_32 && override_less && no_row && x86_64 && medialess
         }
+      }
+  }
+}
+
+fn subject_for_4a10df() -> gunbc.host.managed_host_boot.AdmittedBootSubject? {
+  match gunbc.host.managed_host_boot.boot_subject_admission_for(evidence: committed_evidence(), host: gunbc.fleet.fleet_host_identity.operator_host_4a10df, medium: gunbc.machine_intake.mtcollins1_census_image.mtcollins1_census_boot_medium, execution_revision: revision) {
+    gunbc.host.managed_host_boot.BootSubjectAdmitted { subject: s } => std.optional.Present { value: s }
+    gunbc.host.managed_host_boot.BootSubjectRefused { host: _, cause: _ } => none
+  }
+}
+
+fn join_capture_stamped_for(machine: std.types.NonEmptyStr) -> String {
+  let begin = gunbc.machine_intake.host_capture_envelope.host_capture_marker_line(machine: machine, marker: gunbc.machine_intake.host_capture_envelope.HostCaptureBegin).replace(from: "$GUNBC_BOOT_ID", to: "aaaaaaaa-0000-4000-8000-000000000001")
+  let end = gunbc.machine_intake.host_capture_envelope.host_capture_marker_line(machine: machine, marker: gunbc.machine_intake.host_capture_envelope.HostCaptureEnd).replace(from: "$GUNBC_BOOT_ID", to: "aaaaaaaa-0000-4000-8000-000000000001")
+  concat(begin, "\n", end, "\n")
+}
+
+test fn w_the_census_marker_the_image_writes_is_bound_by_the_reader_for_the_same_host() -> Bool {
+  match subject_for_4a10df() {
+    std.optional.Absent => false
+    std.optional.Present { value: s } =>
+      match gunbc.host.managed_host_boot.boot_subject_machine(subject: s) {
+        gunbc.host.managed_host_boot.ConsoleNameUnallocated { host: _ } => false
+        gunbc.host.managed_host_boot.ConsoleNameResolved { machine: reader } =>
+          (reader as String) == (gunbc.machine_intake.mtcollins1_census_image.mtcollins1_census_machine as String)
+            && (match gunbc.machine_intake.host_capture_envelope.host_capture_bind(capture: join_capture_stamped_for(gunbc.machine_intake.mtcollins1_census_image.mtcollins1_census_machine), machine: reader) {
+              gunbc.machine_intake.host_capture_envelope.HostCaptureBound { envelope: _ } => true
+              _ => false
+            })
+      }
+  }
+}
+
+test fn w_the_reader_reports_not_begun_for_a_capture_stamped_for_another_host() -> Bool {
+  match subject_for_4a10df() {
+    std.optional.Absent => false
+    std.optional.Present { value: s } =>
+      match gunbc.host.managed_host_boot.boot_subject_machine(subject: s) {
+        gunbc.host.managed_host_boot.ConsoleNameUnallocated { host: _ } => false
+        gunbc.host.managed_host_boot.ConsoleNameResolved { machine: reader } =>
+          match gunbc.hostname_allocation.canonical_hostname_for_fleet_slot(fleet_slot: gunbc.fleet.fleet_host_identity.operator_host_021171) {
+            std.optional.Present { value: other } =>
+              (other as String) != (reader as String)
+                && (match gunbc.machine_intake.host_capture_envelope.host_capture_bind(capture: join_capture_stamped_for(other as std.types.NonEmptyStr), machine: reader) {
+                  gunbc.machine_intake.host_capture_envelope.HostCaptureNotBegun => true
+                  _ => false
+                })
+            std.optional.Absent => false
+          }
       }
   }
 }
