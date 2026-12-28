@@ -680,6 +680,19 @@ test fn w_a_disk_that_is_not_the_one_dispatched_refuses() -> Bool {
   }
 }
 
+test fn w_the_evidence_host_mismatch_names_both_hosts() -> Bool {
+  gunbc.host.network_install.network_install_refusal_text(cause: gunbc.host.network_install.EvidenceHostIsNotTheDispatchedHost {
+    host: install_unit,
+    evidence_host: gunbc.fleet.fleet_host_identity.operator_host_4a10df,
+  })
+    == concat(
+      "the secured-controller evidence is bound to host ",
+      gunbc.fleet.fleet_host_identity.operator_host_4a10df as String,
+      ", not the dispatched host ",
+      install_unit as String,
+    )
+}
+
 test fn w_the_capture_that_reported_nothing_admits_the_erase() -> Bool {
   match gunbc.host.network_install.admit_target_disk_contents(
     report: contents_report(partition_table: false, filesystems: [], readers: both_readers()),
