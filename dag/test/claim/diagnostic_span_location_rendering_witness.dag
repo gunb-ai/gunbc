@@ -143,7 +143,7 @@ data gunbc_instrument_entry: String = "gunbc"
 data absent_instrument: String = "target/release/gunbc-no-such-instrument"
 data absent_instrument_entry: String = "gunbc-no-such-instrument"
 
-data exit_code_run_ended_by_signal: Int = -1
+data exit_code_run_ended_without_a_code: Int = -1
 
 fn instrument_directory() -> String {
   concat(extdeps.git.inspect.git.Inspect.Toplevel().path as String, "/target/release")
@@ -205,7 +205,7 @@ fn instrument_exit_verdict(instrument: String, result: WitnessOutcome) -> Instru
           instrument: instrument,
           cause: join([
             "the instrument ", instrument,
-            " ended by a signal: the shell transport spells a signal-killed run's missing exit code as -1, and a run killed by a signal judged nothing",
+            " ended without an exit code (killed by a signal or by the time limit), so it judged nothing",
           ], separator: "")
         }
       } else {
@@ -620,12 +620,12 @@ test fn a_missing_instrument_makes_the_row_refuse_rather_than_judge_nothing() ->
   refused && names_the_instrument
 }
 
-test fn a_run_ended_by_a_signal_reads_unobserved() -> Bool {
+test fn a_run_ended_without_an_exit_code_reads_unobserved() -> Bool {
   match test.claim.diagnostic_span_location_rendering_witness.instrument_exit_verdict(
     instrument: test.claim.diagnostic_span_location_rendering_witness.gunbc_instrument,
     result: test.claim.diagnostic_span_location_rendering_witness.WitnessOutcome {
       success: false,
-      exit_code: test.claim.diagnostic_span_location_rendering_witness.exit_code_run_ended_by_signal,
+      exit_code: test.claim.diagnostic_span_location_rendering_witness.exit_code_run_ended_without_a_code,
       stdout: "",
       stderr: ""
     }
@@ -685,5 +685,19 @@ test fn an_absent_instrument_is_never_run() -> std.process.ProcessExit {
         cause: join(["the marker's presence could not be observed in ", d, " for ", n, ": ", c], separator: "")
       )
     }
+  }
+}
+
+test fn a_run_killed_by_a_signal_reads_unobserved() -> Bool {
+  let toplevel = extdeps.git.inspect.git.Inspect.Toplevel()
+  let result = extdeps.gunbc.gunbc.WitnessBin.Run(
+    workdir: toplevel.path,
+    bin_path: "sh",
+    args: ["-c", "kill -9 $$"]
+  )
+  match test.claim.diagnostic_span_location_rendering_witness.instrument_exit_verdict(instrument: "sh", result: result) {
+    test.claim.diagnostic_span_location_rendering_witness.NoVerdict { instrument: i, cause: c } =>
+      i == "sh" && contains(c, "ended without an exit code")
+    test.claim.diagnostic_span_location_rendering_witness.Ran { instrument: _, result: _ } => false
   }
 }
