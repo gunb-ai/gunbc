@@ -942,13 +942,18 @@ fn tailscale_join_taken_name_refusal(listing: TailscaleJoinListing) -> std.optio
 }
 
 fn tailscale_join_leftover_refusal(left: TailscaleJoinLeftover) -> std.optional.Optional<String> {
-  flat_map(
+  let causes = flat_map(
     flat_map(tailscale_join_steps, step => tailscale_join_residues_of(step: step)),
     residue => match tailscale_join_residue_refusal(residue: residue, left: left) {
       std.optional.Present { value: cause } => [cause]
       std.optional.Absent => []
     },
-  ).first()
+  )
+  if count(causes) == 0 {
+    std.optional.Absent
+  } else {
+    std.optional.Present { value: join(std.list.distinct_by_key(xs: causes, key: cause => cause), "; ") }
+  }
 }
 
 type TailscaleJoinOutcome
