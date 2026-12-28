@@ -331,7 +331,7 @@ test fn a_refused_gate_never_prepares_the_serve_program() -> Bool {
     let executable = sh_ok(script: "chmod +x \"$1\"", arg: candidate.executable)
     let sum = sha256_first(path: candidate.executable)
     let selection = gunbc.live_deploy.release_pair_delivery.pair_invocation_selection(base_root: root, head: head_b(), digest: sum as std.types.NonEmptyStr)
-    let refused = match gunbc.live_deploy.release_pair_activation_exec.exec_prepare_dashboard_pair(selection: selection) {
+    let refused = match gunbc.live_deploy.release_pair_activation_exec.exec_prepare_dashboard_pair(selection: selection, entries: [ready_entry_a()]) {
       gunbc.live_deploy.release_pair_activation_exec.PlacementDone {} => false
       gunbc.live_deploy.release_pair_activation_exec.PlacementContinuationRefused { cause: _ } => true
     }
@@ -340,6 +340,45 @@ test fn a_refused_gate_never_prepares_the_serve_program() -> Bool {
     made.success && written.success && executable && sum != "" && refused
       && calls.success && calls.content == "run\n" && removed.success
   }
+}
+
+fn ready_entry_a() -> gunbc.live_deploy.dashboard_release_programs.DashboardProgramEntry {
+  gunbc.live_deploy.dashboard_release_programs.dashboard_program_entry(entry: "dag/a.dag", function: "a_cli")
+}
+
+fn ready_entry_b() -> gunbc.live_deploy.dashboard_release_programs.DashboardProgramEntry {
+  gunbc.live_deploy.dashboard_release_programs.dashboard_program_entry(entry: "dag/b.dag", function: "b_cli")
+}
+
+fn prepare_with_ready_lines(entries: std.types.List<gunbc.live_deploy.dashboard_release_programs.DashboardProgramEntry>) -> String {
+  let scratch = extdeps.shell.shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc-ready.XXXXXX")
+  if !scratch.success || (scratch.path as String) == "" {
+    "unprovisioned"
+  } else {
+    let root = scratch.path as String
+    let candidate = gunbc.live_deploy.release_pair_delivery.pair_invocation_selection(base_root: root, head: head_b(), digest: hex64_a() as std.types.NonEmptyStr)
+    let made = extdeps.shell.shell.Mkdir.Parents(path: candidate.source_root as std.types.FilePath)
+    let script = "#!/bin/sh\nif [ \"$1\" = stage0 ]; then echo 'prepare-programs: ready dag/a.dag a_cli key=0f' >&2; fi\nexit 0\n"
+    let written = extdeps.filesystem.filesystem_io.Filesystem.Write(path: candidate.executable, content: script)
+    let executable = sh_ok(script: "chmod +x \"$1\"", arg: candidate.executable)
+    let sum = sha256_first(path: candidate.executable)
+    let selection = gunbc.live_deploy.release_pair_delivery.pair_invocation_selection(base_root: root, head: head_b(), digest: sum as std.types.NonEmptyStr)
+    let done = match gunbc.live_deploy.release_pair_activation_exec.exec_prepare_dashboard_pair(selection: selection, entries: entries) {
+      gunbc.live_deploy.release_pair_activation_exec.PlacementDone {} => "done"
+      gunbc.live_deploy.release_pair_activation_exec.PlacementContinuationRefused { cause } =>
+        if std.algebra.string_contains(s: cause, pattern: "no ready key for: dag/b.dag b_cli") { "refused-unready-b" } else { concat("refused: ", cause as String) }
+    }
+    let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root as std.types.FilePath)
+    if made.success && written.success && executable && sum != "" && removed.success { done } else { "unprovisioned" }
+  }
+}
+
+test fn prepare_admits_a_release_whose_every_entry_reports_ready() -> Bool {
+  prepare_with_ready_lines(entries: [ready_entry_a()]) == "done"
+}
+
+test fn prepare_refuses_naming_an_entry_with_no_ready_line() -> Bool {
+  prepare_with_ready_lines(entries: [ready_entry_a(), ready_entry_b()]) == "refused-unready-b"
 }
 
 test fn the_second_deliver_replaces_the_sibling_riding_the_switch() -> Bool {

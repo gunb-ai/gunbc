@@ -62,6 +62,13 @@ data srv4_unused_port: extdeps.netplan.netplan.InterfaceObservation = extdeps.ne
   carrier: extdeps.netplan.netplan.CarrierUnobserved,
 }
 
+data srv4_lan1_interface: extdeps.netplan.netplan.InterfaceObservation = extdeps.netplan.netplan.InterfaceObservation {
+  name: "enP3p3s0f0",
+  mac: extdeps.network.mac.render_mac_address(addr: gunbc.host.host_primary_network_observed.srv4_x550_port0_mac),
+  admin: extdeps.netplan.netplan.AdminUpConfigured,
+  carrier: extdeps.netplan.netplan.CarrierPresent,
+}
+
 type BootNicAssignment {
   host: product.host_identity.HostIdentity
   boot_nic: extdeps.netplan.netplan.InterfaceObservation
@@ -69,7 +76,7 @@ type BootNicAssignment {
 
 data srv4_boot_nic_assignment: BootNicAssignment = BootNicAssignment {
   host: gunbc.fleet.fleet_host_identity.operator_host_ab7230,
-  boot_nic: srv4_lan_interface,
+  boot_nic: srv4_lan1_interface,
 }
 
 data boot_nic_inventory: std.types.List<BootNicAssignment> = [srv4_boot_nic_assignment]

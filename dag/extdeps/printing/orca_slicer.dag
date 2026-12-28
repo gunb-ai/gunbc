@@ -44,7 +44,14 @@ fn orca_version_probe_command(executable: OrcaExecutable) -> extdeps.exec.comman
   extdeps.exec.command.argv_command(program: extdeps.exec.program.uncataloged_program(invocation: executable.program), arguments: ["--appimage-extract-and-run", "--help"])
 }
 
+type PlateArrangement = KeepPackedPlacement | ArrangeObjects
+
+fn arrangement_argument(mode:PlateArrangement) -> String {
+  match mode { KeepPackedPlacement => "0" ArrangeObjects => "1" }
+}
+
 fn orca_slice_to_project_command(
+  arrangement: PlateArrangement,
   executable: OrcaExecutable,
   input_model: String,
   output_project: String,
@@ -56,7 +63,7 @@ fn orca_slice_to_project_command(
     program: extdeps.exec.program.uncataloged_program(invocation: executable.program),
     arguments: [
       "--appimage-extract-and-run",
-      "--arrange", "1", "--orient", "0", "--ensure-on-bed",
+      "--arrange", arrangement_argument(mode:arrangement), "--orient", "0", "--ensure-on-bed",
       "--slice", "0",
       "--load-settings", concat(concat(printer_profile, ";"), process_profile),
       "--load-filaments", filament_profile,
