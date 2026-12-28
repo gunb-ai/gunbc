@@ -1,0 +1,28 @@
+module gunbc.planning.piece.each_listed_card_setup_has_a_ceiling_run
+
+
+data readings_module: gunbc.planning.piece.NewModule = gunbc.planning.piece.new_module(path: "gunbc.serving.card_ceiling_readings")
+
+data readings_witness_module: gunbc.planning.piece.NewModule = gunbc.planning.piece.new_module(path: "test.claim.serving.card_ceiling_readings_witness")
+
+data closing_module: gunbc.planning.piece.NewModule = gunbc.planning.piece.new_module(path: "test.claim.closing.every_active_card_setup_has_a_measured_ceiling")
+
+data each_listed_card_setup_has_a_ceiling_run: gunbc.planning.piece.Piece = gunbc.planning.piece.Piece {
+  id: gunbc.planning.piece.pid(s: "each-listed-card-setup-has-a-ceiling-run"),
+  identity: gunbc.planning.piece.minted(s: "rn_61C2RRP4X9EV0PDA5H4MXZWZRZ"),
+  owner: gunbc.planning.piece.FleetOwner,
+  name: "Each listed card setup has a recorded ceiling run",
+  produces: [
+    gunbc.planning.piece.creates(module_path: readings_module),
+    gunbc.planning.piece.creates(module_path: readings_witness_module),
+    gunbc.planning.piece.creates(module_path: closing_module),
+  ],
+  delivers: [gunbc.planning.result.every_active_card_setup_has_a_measured_ceiling.every_active_card_setup_has_a_measured_ceiling.id],
+  needs: [
+    gunbc.planning.piece.a_card_ceiling_is_read_with_every_seat_kept_busy.a_card_ceiling_is_read_with_every_seat_kept_busy.id,
+    gunbc.planning.piece.each_active_card_and_combination_is_a_listed_setup.each_active_card_and_combination_is_a_listed_setup.id,
+  ],
+  checks: [
+    gunbc.planning.piece.owed_tests(module_path: readings_witness_module),
+  ],
+}
