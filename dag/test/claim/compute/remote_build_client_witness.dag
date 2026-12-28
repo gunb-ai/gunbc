@@ -1437,3 +1437,35 @@ test fn a_readback_probe_is_admitted_until_the_attempts_deadline_even_where_a_re
     && !gunbc.compute.remote_build_client.remote_build_next_probe_admitted(now: answer_by - interval - probe + 1, deadline: answer_by)
     && !gunbc.compute.remote_build_client.remote_build_probe_admitted(now: answer_by - probe + 1, deadline: answer_by)
 }
+
+test fn one_bundle_unlocks_two_distinct_deliveries_and_stale_completion_is_inert() -> Bool {
+  match w_request() {
+    std.optional.Absent => false
+    std.optional.Present { value: request } => {
+      let a = gunbc.compute.delivery_demands.bind_delivery(request: request)
+      let b = gunbc.compute.delivery_demands.bind_delivery(request: gunbc.compute.remote_build.RemoteBuildRequest {
+        snapshot: request.snapshot, source: request.source, requirements: request.requirements,
+        operation: gunbc.compute.remote_build.RemoteCompileEntry { entry: "dag/y.dag" as std.types.FilePath },
+      })
+      let empty: v2.std.demand_engine.DemandEngine<String> = v2.std.demand_engine.demand_engine_empty()
+      let plan = gunbc.compute.delivery_demands.delivery_plan(empty: empty, bindings: [a, b])
+      let refused = v2.std.demand_engine.demand_engine_settle(e: plan, id: a.source, state: v2.std.demand_engine.DemandRefused)
+      let ready = v2.std.demand_engine.demand_engine_settle(e: plan, id: a.source, state: v2.std.demand_engine.DemandAvailable { value: "bundle" })
+      let running = v2.std.demand_engine.demand_engine_settle(e: ready, id: b.delivery, state: v2.std.demand_engine.DemandRunning)
+      let finished = gunbc.compute.delivery_demands.finish_delivery(engine: running, id: b.delivery, result: "answer")
+      let late = gunbc.compute.delivery_demands.finish_delivery(engine: finished, id: b.delivery, result: "late")
+      plan.ready == [a.source] && count(plan.entry_order) == 3 && count(refused.ready) == 0
+        && count(ready.ready) == 2 && running.ready == [a.delivery]
+        && match v2.std.demand_engine.demand_engine_next(e: running, offer: v2.std.demand_engine.DemandLeaseOffer { seats: 1 }) {
+          v2.std.demand_engine.DemandNotAdmitted { cause: v2.std.demand_engine.BlockedWaitingForCapacity } => true
+          _ => false
+        }
+        && match v2.std.demand_engine.demand_engine_next(e: running, offer: v2.std.demand_engine.DemandLeaseOffer { seats: 2 }) {
+          v2.std.demand_engine.DemandAdmitted { identity } => identity == a.delivery
+          _ => false
+        }
+        && late.in_flight == 0 && late.completion_order == finished.completion_order
+        && gunbc.compute.delivery_demands.delivery_value(engine: late, id: b.delivery) == std.optional.Present { value: "answer" }
+    }
+  }
+}
