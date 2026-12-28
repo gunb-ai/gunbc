@@ -508,7 +508,7 @@ fn network_install_receipt_lines(receipt: NetworkInstallRunReceipt) -> std.types
       std.optional.Absent => "target_model=<not reported: serial-only pin>"
       std.optional.Present { value: model } => concat("target_model=", model as String)
     },
-    concat("install_decided_at=", receipt.decided_at as String),
+    concat("install_decided_at=", std.integer.int_to_decimal_string(value: receipt.decided_at)),
     concat("edge_binding_path=", receipt.binding_path),
     concat("boot_issued=", if receipt.boot_issued { "true" } else { "false" }),
     concat("boot_readback=", receipt.boot_readback),
@@ -1588,7 +1588,17 @@ fn network_install_withdrawn_boot_receipt(
 fn network_install_refusal_text(cause: NetworkInstallDispatchRefusalCause) -> String {
   match cause {
     InstallAlreadyCompleted { host: host, serial: serial, completed_at: completed_at } =>
-      concat("a completed install for ", host as String, " disk ", serial, " was already recorded at ", completed_at as String)
+      join(
+        [
+          "a completed install for ",
+          host as String,
+          " disk ",
+          serial,
+          " was already recorded at ",
+          std.integer.int_to_decimal_string(value: completed_at),
+        ],
+        ""
+      )
     JournalUnreadable { host: host, serial: serial, detail: detail } =>
       concat("the completion journal for ", host as String, " disk ", serial, " would not answer (", detail, ")")
     JournalPayloadMalformed { host: host, serial: serial, payload: payload } =>
@@ -1679,15 +1689,26 @@ fn network_install_edge_install_refusal_text(refusal: gunbc.fleet.site_pxe_edge_
     }
     gunbc.fleet.site_pxe_edge_converge.SeedOriginNameUnresolved { name: name, probe: probe } => match probe {
       gunbc.site_pxe_edge.BootNetworkProbeSucceeded { observation: _, observed_at: observed_at } => join(
-        ["seed-origin-name-unresolved: the boot network answered at ", observed_at as String, ", but not with ", name as String],
+        [
+          "seed-origin-name-unresolved: the boot network answered at ",
+          std.integer.int_to_decimal_string(value: observed_at),
+          ", but not with ",
+          name as String,
+        ],
         ""
       )
       gunbc.site_pxe_edge.BootNetworkProbeFailed { observation: _, observed_at: observed_at } => join(
-        ["seed-origin-name-unresolved: the boot-network probe failed at ", observed_at as String, " and ", name as String, " stands unproven"],
+        [
+          "seed-origin-name-unresolved: the boot-network probe failed at ",
+          std.integer.int_to_decimal_string(value: observed_at),
+          " and ",
+          name as String,
+          " stands unproven",
+        ],
         ""
       )
       gunbc.site_pxe_edge.BootNetworkProbeUnobserved => join(
-        ["seed-origin-name-unresolved: no boot-network probe was made for ", name as String],
+        ["seed-origin-name-unresolved: the boot-network probe gave no reading for ", name as String],
         ""
       )
     }
@@ -1752,9 +1773,33 @@ fn network_install_disk_cause_text(cause: gunbc.provisioning.install_target_disk
     TargetDiskSerialNotReported { host: host, source: _, reported: _ } =>
       concat("the reading reported a model with no serial, which names no single disk (", host as String, ")")
     TargetDiskReadingFromTheFuture { host: host, read_at: read_at, decided_at: decided_at } =>
-      concat("the reading is dated after the instant it was decided (", host as String, " read_at ", read_at as String, " > ", decided_at as String, ")")
+      join(
+        [
+          "the reading is dated after the instant it was decided (",
+          host as String,
+          " read_at ",
+          std.integer.int_to_decimal_string(value: read_at),
+          " > ",
+          std.integer.int_to_decimal_string(value: decided_at),
+          ")"
+        ],
+        ""
+      )
     TargetDiskReadingStale { host: host, read_at: read_at, decided_at: decided_at, deadline: deadline } =>
-      concat("the reading went stale before it was decided (", host as String, " read_at ", read_at as String, " deadline ", deadline as String, " decided ", decided_at as String, ")")
+      join(
+        [
+          "the reading went stale before it was decided (",
+          host as String,
+          " read_at ",
+          std.integer.int_to_decimal_string(value: read_at),
+          " deadline ",
+          std.integer.int_to_decimal_string(value: deadline),
+          " decided ",
+          std.integer.int_to_decimal_string(value: decided_at),
+          ")"
+        ],
+        ""
+      )
   }
 }
 

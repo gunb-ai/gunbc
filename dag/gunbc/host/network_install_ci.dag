@@ -1382,7 +1382,8 @@ fn network_install_ci_observe(plan: NetworkInstallCiPlan, query: gunbc.host.netw
   match network_install_ci_reader_subject(host: plan.host) {
     ReaderSubjectRefused { reason: reason } => gunbc.host.network_install_host_reader.network_install_host_readings_unauthorized(
       decided_at: query.decided_at,
-      why: join(["the administrator ssh target was refused: ", reason], "") as std.types.NonEmptyStr
+      why: join(["the administrator ssh target was refused: ", reason], "") as std.types.NonEmptyStr,
+      unasked: gunbc.host.network_install_host_reader.UnaskedForWantOfTheHost
     )
     ReaderSubjectPresent { subject: subject } => match gunbc.provisioning.install_target_disk.admit_install_target_disk(reading: plan.reading, decided_at: plan.decided_at, window: plan.window) {
     gunbc.provisioning.install_target_disk.InstallTargetDiskAdmitted { target: target } =>
@@ -1403,7 +1404,8 @@ fn network_install_ci_observe(plan: NetworkInstallCiPlan, query: gunbc.host.netw
             gunbc.host.network_install.network_install_disk_cause_text(cause: cause) as std.types.NonEmptyStr,
           ],
           ""
-        ) as std.types.NonEmptyStr
+        ) as std.types.NonEmptyStr,
+        unasked: gunbc.host.network_install_host_reader.UnaskedForWantOfADisk
       )
     }
   }

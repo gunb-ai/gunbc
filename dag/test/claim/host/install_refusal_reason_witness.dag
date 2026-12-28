@@ -969,6 +969,89 @@ test fn a_completed_install_with_a_released_lock_is_told_it_completed() -> Bool 
     )
 }
 
+test fn a_seed_origin_refusal_says_no_reading_and_carries_the_edges_probe_answer() -> Bool {
+  match gunbc.host.network_install_store.network_install_edge_install_outcome(
+    installs: [
+      withheld_for(refusal: gunbc.fleet.site_pxe_edge_converge.SeedOriginNameUnresolved {
+        name: "edge-seed.example.internal" as std.types.NonEmptyStr,
+        probe: gunbc.site_pxe_edge.BootNetworkProbeUnobserved,
+      }),
+    ],
+    mac: client,
+    seed_origin: gunbc.fleet.site_pxe_edge_converge.SeedOriginUnobserved { reason: "the dig leg answered rc=9 after 2s" }
+  ) {
+    gunbc.host.network_install_store.EdgeInstallAdmitted => false
+    gunbc.host.network_install_store.EdgeInstallNoStandingForClient => false
+    gunbc.host.network_install_store.EdgeInstallWithheld { reason: reason } =>
+      std.algebra.string_contains(s: reason as String, pattern: "gave no reading")
+        && !std.algebra.string_contains(s: reason as String, pattern: "was not made")
+        && std.algebra.string_contains(s: reason as String, pattern: "the edge's own seed origin")
+        && std.algebra.string_contains(s: reason as String, pattern: "the dig leg answered rc=9 after 2s")
+  }
+}
+
+test fn a_chain_refusal_is_not_strengthened_with_the_seed_origin_line() -> Bool {
+  match gunbc.host.network_install_store.network_install_edge_install_outcome(
+    installs: [
+      withheld_for(refusal: gunbc.fleet.site_pxe_edge_converge.InstallChainNotServable),
+    ],
+    mac: client,
+    seed_origin: gunbc.fleet.site_pxe_edge_converge.SeedOriginUnobserved { reason: "the dig leg answered rc=9 after 2s" }
+  ) {
+    gunbc.host.network_install_store.EdgeInstallAdmitted => false
+    gunbc.host.network_install_store.EdgeInstallNoStandingForClient => false
+    gunbc.host.network_install_store.EdgeInstallWithheld { reason: reason } =>
+      std.algebra.string_contains(s: reason as String, pattern: "install-chain-not-servable")
+        && !std.algebra.string_contains(s: reason as String, pattern: "the edge's own seed origin")
+  }
+}
+
+test fn a_closed_gate_turns_the_edges_absence_into_a_withholding_that_names_the_gate() -> Bool {
+  match gunbc.host.network_install_store.network_install_edge_gate_answer(
+    client: "00:25:90:00:00:01" as std.types.NonEmptyStr,
+    statement: "the edge answers no install standing for this client" as std.types.NonEmptyStr,
+    gate_causes: [gunbc.fleet.site_pxe_edge_converge.LanBindingUnreadable { reason: "ip -br addr answered rc=2" }]
+  ) {
+    gunbc.host.network_install.BindingWithheld { client: _, reason: reason } =>
+      std.algebra.string_contains(s: reason as String, pattern: "lan-binding-unreadable")
+        && std.algebra.string_contains(s: reason as String, pattern: "ip -br addr answered rc=2")
+    gunbc.host.network_install.BindingAbsent { client: _ } => false
+    gunbc.host.network_install.BindingStagedAndReadBack { client: _, path: _ } => false
+    gunbc.host.network_install.BindingWriteFailed { client: _, reason: _ } => false
+    gunbc.host.network_install.BindingReadBackMismatch { client: _, path: _, reason: _ } => false
+  }
+}
+
+test fn an_open_gate_leaves_the_edges_absence_an_absence() -> Bool {
+  match gunbc.host.network_install_store.network_install_edge_gate_answer(
+    client: "00:25:90:00:00:01" as std.types.NonEmptyStr,
+    statement: "the edge answers no install standing for this client" as std.types.NonEmptyStr,
+    gate_causes: []
+  ) {
+    gunbc.host.network_install.BindingAbsent { client: client_found } =>
+      (client_found as String) == "00:25:90:00:00:01"
+    gunbc.host.network_install.BindingWithheld { client: _, reason: _ } => false
+    gunbc.host.network_install.BindingStagedAndReadBack { client: _, path: _ } => false
+    gunbc.host.network_install.BindingWriteFailed { client: _, reason: _ } => false
+    gunbc.host.network_install.BindingReadBackMismatch { client: _, path: _, reason: _ } => false
+  }
+}
+
+test fn a_withheld_binding_names_the_gate_that_closed_and_says_so_only_when_one_did() -> Bool {
+  let closed = gunbc.host.network_install_store.network_install_edge_unsettled_reason(
+    reason: "install-chain-not-servable: no served chain admits this client" as std.types.NonEmptyStr,
+    gate_causes: [gunbc.fleet.site_pxe_edge_converge.DnsmasqBinaryAbsent { reason: "no dnsmasq binary on the edge" }]
+  )
+  let open_gate = gunbc.host.network_install_store.network_install_edge_unsettled_reason(
+    reason: "install-chain-not-servable: no served chain admits this client" as std.types.NonEmptyStr,
+    gate_causes: []
+  )
+  std.algebra.string_contains(s: closed as String, pattern: "install-chain-not-servable")
+    && std.algebra.string_contains(s: closed as String, pattern: "dnsmasq-binary-absent")
+    && std.algebra.string_contains(s: open_gate as String, pattern: "install-chain-not-servable")
+    && !std.algebra.string_contains(s: open_gate as String, pattern: "the edge's own gate")
+}
+
 fn withheld_for(refusal: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeInstallRefusal) -> gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeInstallStanding {
   withheld_for_mac(mac: client, refusal: refusal)
 }
@@ -1010,7 +1093,8 @@ test fn a_withheld_live_standing_before_an_admitted_install_still_stages() -> Bo
       withheld_for(refusal: gunbc.fleet.site_pxe_edge_converge.InstallChainNotServable),
       gunbc.fleet.site_pxe_edge_converge.InstallAdmitted { mac: client },
     ],
-    mac: client
+    mac: client,
+    seed_origin: gunbc.fleet.site_pxe_edge_converge.SeedOriginUnobserved { reason: "the dig leg answered rc=9 after 2s" }
   ) {
     gunbc.host.network_install_store.EdgeInstallAdmitted => true
     gunbc.host.network_install_store.EdgeInstallWithheld { reason: _ } => false
@@ -1029,7 +1113,8 @@ test fn two_withheld_standings_of_one_client_give_both_reasons_in_one_line() -> 
         refusal: gunbc.fleet.site_pxe_edge_converge.InstallMacBoundMoreThanOnce { mac: other_client }
       ),
     ],
-    mac: client
+    mac: client,
+    seed_origin: gunbc.fleet.site_pxe_edge_converge.SeedOriginUnobserved { reason: "the dig leg answered rc=9 after 2s" }
   ) {
     gunbc.host.network_install_store.EdgeInstallAdmitted => false
     gunbc.host.network_install_store.EdgeInstallNoStandingForClient => false
@@ -1038,5 +1123,6 @@ test fn two_withheld_standings_of_one_client_give_both_reasons_in_one_line() -> 
         && std.algebra.string_contains(s: reason as String, pattern: "seed-origin-name-row-unallocated")
         && std.algebra.string_contains(s: reason as String, pattern: "; ")
         && !std.algebra.string_contains(s: reason as String, pattern: "install-mac-bound-more-than-once")
+        && !std.algebra.string_contains(s: reason as String, pattern: "the edge's own seed origin")
   }
 }
