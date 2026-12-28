@@ -23,6 +23,13 @@ type FanGroupMembers
   = FanGroupMembersDeclared { members: std.types.List<FanGroupMember> }
   | FanGroupWithoutFans { evidence: gunbc.fleet.fleet_host_assembly.PartEvidence }
   | FanGroupMembersAssumed { members: std.types.List<FanGroupMember>, read_obligation: std.types.NonEmptyStr }
+  | FanGroupModelUnknown { seen_at: std.decl_ref.DeclarationRef, interim: InterimFanDuty, read_obligation: std.types.NonEmptyStr }
+
+type InterimFanDuty {
+  duty: std.measure.Percent
+  rests_on: std.types.NonEmptyStr
+  ends: std.dissolution.DissolutionCondition
+}
 
 fn catalog_duty_speed_points(row: extdeps.fans.types.FanCatalogRow) -> std.types.List<extdeps.fans.types.FanPublishedOperatingPoint> {
   if count(row.published_points) >= 2 {
@@ -135,6 +142,7 @@ fn group_level_at(members: std.types.List<FanGroupMember>, duty: std.nat.Nat) ->
 type FanGroupCeiling
   = FanGroupDutyCeiling { duty: std.measure.Percent, level: extdeps.units.iec_61672.AWeightedSoundPressureLevel, budget: extdeps.units.iec_61672.AWeightedSoundPressureLevel }
   | FanGroupHasNoFans { evidence: gunbc.fleet.fleet_host_assembly.PartEvidence }
+  | FanGroupInterimDuty { interim: InterimFanDuty }
   | FanGroupTierUnreachableAtQuietestDuty { level: extdeps.units.iec_61672.AWeightedSoundPressureLevel, budget: extdeps.units.iec_61672.AWeightedSoundPressureLevel }
   | FanGroupLevelUnpriced { cause: std.types.NonEmptyStr }
   | FanGroupMembersNotRead { read_obligation: std.types.NonEmptyStr }
@@ -172,6 +180,7 @@ fn group_ceiling_of(members: FanGroupMembers, budget: extdeps.units.iec_61672.AW
     FanGroupMembersDeclared { members: ms } => group_duty_ceiling(members: ms, budget: budget)
     FanGroupWithoutFans { evidence: e } => FanGroupHasNoFans { evidence: e }
     FanGroupMembersAssumed { members: ms, read_obligation: _ } => group_duty_ceiling(members: ms, budget: budget)
+    FanGroupModelUnknown { seen_at: _, interim: i, read_obligation: _ } => FanGroupInterimDuty { interim: i }
   }
 }
 
@@ -462,17 +471,18 @@ data rosewill_r4000u_stock_fans: FanGroupMembers = FanGroupMembersDeclared { mem
   },
 ] }
 
-fn generic_case_fans(read_obligation: std.types.NonEmptyStr) -> FanGroupMembers {
-  FanGroupMembersAssumed {
-    members: [
-      FanGroupMember {
-        fan_count: 3,
-        curve: DutySpeedAssumed { points: generic_120_mm_case_fan_points, read_obligation: read_obligation },
-        evidence: product.fan_noise_prior.FanFrameSizeOnly { frame: std.measure.millimeter(count: 120) },
-      },
-    ],
-    read_obligation: read_obligation,
-  }
+data recorded_fan_speeds: std.decl_ref.DeclarationRef = std.decl_ref.DeclarationRef { module_path: "gunbc.fleet.fleet_fan_placement" as std.types.NonEmptyStr, decl_name: "fleet_fan_headers" as std.types.NonEmptyStr, field: std.decl_ref.WholeDeclaration }
+
+data butch_interim_chassis_duty: InterimFanDuty = InterimFanDuty {
+  duty: std.measure.percent(count: 79),
+  rests_on: "nothing known about these fans. 79 is what this rule gave while it took them for three 120 mm fans that turn 1200 rpm at full. On 2026-12-17 they turned 2405 to 2484 rpm at 79, so they are not those fans, and 79 is no longer a noise limit. It stays because butch's board already runs it" as std.types.NonEmptyStr,
+  ends: std.dissolution.unbound_dissolution(description: "dissolves when butch's case fans are named, by the operator or from their labels, and their catalog row replaces FanGroupModelUnknown in fleet_fan_shapes, so that the duty is derived again; or when the selection of gunbc.plans.host_thermal_operating_point cut 1 gives butch its duties" as std.types.NonEmptyStr),
+}
+
+data bobo_interim_chassis_duty: InterimFanDuty = InterimFanDuty {
+  duty: std.measure.percent(count: 79),
+  rests_on: "nothing known about these fans, as on butch: 79 is what this rule gave for the same three 1200 rpm fans, and bobo's were read at up to 2800 rpm on 2026-12-27. Nothing writes this duty to bobo, which has no gunbc.bmc.altrad8ud_fan_program FanHost row; on 2026-12-17 its board ran these fans at full (artifacts/host-observations/fleet-memory-and-fan-census-2026-12-17/census.json)" as std.types.NonEmptyStr,
+  ends: std.dissolution.unbound_dissolution(description: "dissolves when bobo's case fans are named, by the operator or from their labels, and their catalog row replaces FanGroupModelUnknown in fleet_fan_shapes, so that the duty is derived again; or when the selection of gunbc.plans.host_thermal_operating_point cut 1 gives bobo its duties" as std.types.NonEmptyStr),
 }
 
 data arctic_p8_three_chassis_fans: FanGroupMembers = FanGroupMembersDeclared { members: [catalog_member(row: extdeps.fans.arctic.arctic_p8_pwm_pst_catalog, fan_count: 3)] }
@@ -522,15 +532,15 @@ data fleet_fan_shapes: std.types.List<HostFanShape> = [
     host: gunbc.fleet.fleet_host_identity.operator_host_3598aa,
     cpu_headers: ["FAN1"],
     chassis_headers: ["FAN2", "FAN3", "FAN4"],
-    chassis: generic_case_fans(read_obligation: "butch's chassis fans are assumed to be three generic 120 mm case fans: the operator can name them (gunbc.fleet.fleet_fan_wiring has the headers, not the fans)"),
+    chassis: FanGroupModelUnknown { seen_at: recorded_fan_speeds, interim: butch_interim_chassis_duty, read_obligation: "Which three case fans are in butch?" as std.types.NonEmptyStr },
     accelerators: NoPassiveAcceleratorInZone,
     calibration: ShapeUncalibrated,
   },
   HostFanShape {
     host: gunbc.fleet.fleet_host_identity.operator_host_021171,
-    cpu_headers: [],
-    chassis_headers: [],
-    chassis: generic_case_fans(read_obligation: "bobo's chassis fans are assumed to be three generic 120 mm case fans, and its fan headers have never been read: the operator can name the fans, and a BMC read once it is on the network gives the headers"),
+    cpu_headers: ["FAN1"],
+    chassis_headers: ["FAN2", "FAN3", "FAN4"],
+    chassis: FanGroupModelUnknown { seen_at: recorded_fan_speeds, interim: bobo_interim_chassis_duty, read_obligation: "Which three case fans are in bobo?" as std.types.NonEmptyStr },
     accelerators: NoPassiveAcceleratorInZone,
     calibration: ShapeUncalibrated,
   },
@@ -713,6 +723,11 @@ fn group_duty_under(ceiling: FanGroupCeiling, hold: std.measure.Percent?) -> Fan
   match ceiling {
     FanGroupDutyCeiling { duty: c, level: _, budget: _ } =>
       match held_group_duty(ceiling: c, hold: hold) {
+        std.optional.Absent => FanGroupDutyUnresolved
+        std.optional.Present { value: d } => FanGroupDriven { duty: d }
+      }
+    FanGroupInterimDuty { interim: i } =>
+      match held_group_duty(ceiling: i.duty, hold: hold) {
         std.optional.Absent => FanGroupDutyUnresolved
         std.optional.Present { value: d } => FanGroupDriven { duty: d }
       }

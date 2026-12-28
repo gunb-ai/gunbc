@@ -78,6 +78,40 @@ test fn w_the_fan_rule_and_the_headers_name_the_same_hosts_without_case_fans_and
     && !no_case_fan_is_fitted(entries: concat(gunbc.fleet.fleet_fan_placement.fan_headers_on(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9), entries_named(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, header: "FAN2")))
 }
 
+fn assumed_full_speeds(shape: gunbc.fleet.fleet_fan_tier_policy.HostFanShape) -> std.types.List<std.nat.Nat> {
+  let members = match shape.chassis {
+    gunbc.fleet.fleet_fan_tier_policy.FanGroupMembersDeclared { members: ms } => ms
+    gunbc.fleet.fleet_fan_tier_policy.FanGroupMembersAssumed { members: ms, read_obligation: _ } => ms
+    _ => [] as std.types.List<gunbc.fleet.fleet_fan_tier_policy.FanGroupMember>
+  }
+  flat_map(members, m => match m.curve {
+    gunbc.fleet.fleet_fan_tier_policy.DutySpeedAssumed { points: ps, read_obligation: _ } => map(ps, x => std.measure.rpm_count(x.speed))
+    gunbc.fleet.fleet_fan_tier_policy.DutySpeedFromCatalog { row: _ } => [] as std.types.List<std.nat.Nat>
+  })
+}
+
+fn case_fan_speeds(host: product.host_identity.HostIdentity) -> std.types.List<std.nat.Nat> {
+  flat_map(gunbc.fleet.fleet_fan_placement.fan_headers_on(host: host), e => match e {
+    gunbc.fleet.fleet_fan_placement.HeaderWithFan { header: _, group: gunbc.fleet.fleet_fan_tier_policy.ChassisFans, tach: gunbc.fleet.fleet_fan_placement.TachReads { speed: s, duty: _, read_on: _ }, place: _, air: _ } => [std.measure.rpm_count(s)]
+    _ => [] as std.types.List<std.nat.Nat>
+  })
+}
+
+fn a_reading_disproves(assumed: std.types.List<std.nat.Nat>, read: std.types.List<std.nat.Nat>) -> Bool {
+  assumed.length() > 0 && read.any(r => assumed.all(a => r > a))
+}
+
+test fn w_the_case_fans_of_butch_and_bobo_turned_faster_than_the_fan_once_assumed_and_only_srv1_still_assumes_one() -> Bool {
+  let once_assumed = map(gunbc.fleet.fleet_fan_tier_policy.generic_120_mm_case_fan_points, x => std.measure.rpm_count(x.speed))
+  let butch = case_fan_speeds(host: gunbc.fleet.fleet_host_identity.operator_host_3598aa)
+  let bobo = case_fan_speeds(host: gunbc.fleet.fleet_host_identity.operator_host_021171)
+  let still = gunbc.fleet.fleet_fan_tier_policy.fleet_fan_shapes.filter(s => a_reading_disproves(assumed: assumed_full_speeds(shape: s), read: case_fan_speeds(host: s.host)))
+  butch.length() == 3 && a_reading_disproves(assumed: once_assumed, read: butch)
+    && bobo == [2800, 2800, 1800] && a_reading_disproves(assumed: once_assumed, read: bobo)
+    && !a_reading_disproves(assumed: once_assumed, read: [1196, 1096])
+    && map(still, s => s.host as String) == [gunbc.fleet.fleet_host_identity.operator_host_dc8318 as String]
+}
+
 fn entries_named(host: product.host_identity.HostIdentity, header: String) -> std.types.List<gunbc.fleet.fleet_fan_placement.FanHeaderEntry> {
   gunbc.fleet.fleet_fan_placement.fan_headers_on(host: host).filter(e => (gunbc.fleet.fleet_fan_placement.header_name(e: e) as String) == header)
 }
