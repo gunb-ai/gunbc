@@ -247,49 +247,54 @@ data megarac_release_capability_catalog: std.types.List<MegaRacReleaseCapability
   },
 ]
 
-type MegaRacReleaseCapabilityLookup
-  = MegaRacReleaseCapabilityKnown { row: extdeps.bmc.capability.BmcFirmwareReleaseCapabilityRow }
-  | MegaRacReleaseCapabilityUncatalogued { firmware: extdeps.bmc.capability.BmcFirmwareReleaseIdentity }
-  | MegaRacReleaseCapabilityAmbiguous { firmware: extdeps.bmc.capability.BmcFirmwareReleaseIdentity, count: Int }
+type BmcReleaseCapabilityLookup
+  = BmcReleaseCapabilityKnown { row: extdeps.bmc.capability.BmcFirmwareReleaseCapabilityRow }
+  | BmcReleaseCapabilityUncatalogued { firmware: extdeps.bmc.capability.BmcFirmwareReleaseIdentity }
+  | BmcReleaseCapabilityAmbiguous { firmware: extdeps.bmc.capability.BmcFirmwareReleaseIdentity, count: Int }
 
-fn megarac_release_capability_row_for(firmware: extdeps.bmc.capability.BmcFirmwareReleaseIdentity) -> MegaRacReleaseCapabilityLookup {
-  let hit = filter(
-    megarac_release_capability_catalog,
-    entry => {
-      let derived = megarac_version_establishment(standing: entry.standing)
-      match derived {
-        MegaRacReleaseEstablishedByRead { firmware: established } =>
-          extdeps.bmc.capability.bmc_firmware_release_identity_eq(a: established, b: firmware)
-        MegaRacReleaseEstablishedByAttestation { firmware: established } =>
-          extdeps.bmc.capability.bmc_firmware_release_identity_eq(a: established, b: firmware)
-        MegaRacReleaseEstablishmentRefused { standing: _, cause: _ } => false
-      }
-    },
-  )
+fn bmc_release_capability_row_for(
+  rows: std.types.List<extdeps.bmc.capability.BmcFirmwareReleaseCapabilityRow>,
+  firmware: extdeps.bmc.capability.BmcFirmwareReleaseIdentity,
+) -> BmcReleaseCapabilityLookup {
+  let hit = filter(rows, r => extdeps.bmc.capability.bmc_firmware_release_identity_eq(a: r.firmware, b: firmware))
   let n = count(hit)
   if n == 0 {
-    MegaRacReleaseCapabilityUncatalogued { firmware: firmware }
+    BmcReleaseCapabilityUncatalogued { firmware: firmware }
   } else if n == 1 {
     match hit |> first() {
-      std.optional.Present { value: entry } => match megarac_version_establishment(standing: entry.standing) {
-        MegaRacReleaseEstablishedByRead { firmware: derived } => MegaRacReleaseCapabilityKnown {
-          row: extdeps.bmc.capability.BmcFirmwareReleaseCapabilityRow {
-            firmware: derived,
-            capabilities: megarac_release_capabilities_of(evidence: entry.evidence),
-          },
-        }
-        MegaRacReleaseEstablishedByAttestation { firmware: derived } => MegaRacReleaseCapabilityKnown {
-          row: extdeps.bmc.capability.BmcFirmwareReleaseCapabilityRow {
-            firmware: derived,
-            capabilities: megarac_release_capabilities_of(evidence: entry.evidence),
-          },
-        }
-        MegaRacReleaseEstablishmentRefused { standing: _, cause: _ } =>
-          MegaRacReleaseCapabilityUncatalogued { firmware: firmware }
-      }
-      std.optional.Absent => MegaRacReleaseCapabilityUncatalogued { firmware: firmware }
+      std.optional.Present { value: row } => BmcReleaseCapabilityKnown { row: row }
+      std.optional.Absent => BmcReleaseCapabilityUncatalogued { firmware: firmware }
     }
   } else {
-    MegaRacReleaseCapabilityAmbiguous { firmware: firmware, count: n }
+    BmcReleaseCapabilityAmbiguous { firmware: firmware, count: n }
   }
 }
+
+data bmc_release_capability_other_family_rows: std.types.List<extdeps.bmc.capability.BmcFirmwareReleaseCapabilityRow> = []
+
+data bmc_release_capability_rows: std.types.List<extdeps.bmc.capability.BmcFirmwareReleaseCapabilityRow> = concat(
+  bmc_release_capability_other_family_rows,
+  fold(megarac_release_capability_catalog, init: [], f: fn(acc, entry) {
+    match megarac_version_establishment(standing: entry.standing) {
+      MegaRacReleaseEstablishedByRead { firmware: established } => concat(
+        [
+          extdeps.bmc.capability.BmcFirmwareReleaseCapabilityRow {
+            firmware: established,
+            capabilities: megarac_release_capabilities_of(evidence: entry.evidence),
+          },
+        ],
+        acc,
+      )
+      MegaRacReleaseEstablishedByAttestation { firmware: established } => concat(
+        [
+          extdeps.bmc.capability.BmcFirmwareReleaseCapabilityRow {
+            firmware: established,
+            capabilities: megarac_release_capabilities_of(evidence: entry.evidence),
+          },
+        ],
+        acc,
+      )
+      MegaRacReleaseEstablishmentRefused { standing: _, cause: _ } => acc
+    }
+  }),
+)

@@ -174,17 +174,15 @@ fn instance_move_trigger_units_of(legs: std.types.List<gunbc.live_deploy.apply_l
     if instance_move_unit_can_start_work(unit: u) && !any(acc, a => a == u) { concat(acc, [u]) } else { acc })
 }
 
-fn instance_move_emitted_plan(row: gunbc.live_deploy.desired.DesiredDeployment, target: gunbc.live_deploy.release_pair_delivery.PairInvocationSelection, oidc_now: std.measure.Second?) -> gunbc.live_deploy.apply_legs.DeployApplyPlan {
-  let spec = instance_move_spec(row: row)
-  gunbc.live_deploy.apply_legs.deploy_apply_plan_legs(
-    spec: spec,
-    plan: gunbc.live_deploy.member_identity.full_install_plan(
-      roster: gunbc.live_deploy.member_observe.deployment_member_roster(spec: spec),
-      target: gunbc.live_deploy.member_identity.ReleaseTarget { revision: target.head, executable: extdeps.crypto.hash.sha256_digest(hex: target.digest), unit: spec.service.unit_name },
-    ),
-    source_root: target.source_root,
-    oidc_now: oidc_now,
+fn instance_move_install_plan(spec: gunbc.live_deploy.spec.DeploymentSpec, target: gunbc.live_deploy.release_pair_delivery.PairInvocationSelection) -> gunbc.live_deploy.member_identity.ReleaseEffectPlan {
+  gunbc.live_deploy.member_identity.full_install_plan(
+    roster: gunbc.live_deploy.member_observe.deployment_member_roster(spec: spec),
+    target: gunbc.live_deploy.member_identity.ReleaseTarget { revision: target.head, executable: extdeps.crypto.hash.sha256_digest(hex: target.digest), unit: spec.service.unit_name },
   )
+}
+
+fn instance_move_trigger_plan(spec: gunbc.live_deploy.spec.DeploymentSpec, target: gunbc.live_deploy.release_pair_delivery.PairInvocationSelection) -> gunbc.live_deploy.apply_legs.DeployApplyPlan {
+  gunbc.live_deploy.apply_legs.deploy_apply_trigger_unit_plan(spec: spec, plan: instance_move_install_plan(spec: spec, target: target), source_root: target.source_root)
 }
 
 fn instance_move_trigger_units_of_plan(plan: gunbc.live_deploy.apply_legs.DeployApplyPlan) -> MoveTriggerUnits {
@@ -194,8 +192,8 @@ fn instance_move_trigger_units_of_plan(plan: gunbc.live_deploy.apply_legs.Deploy
   }
 }
 
-fn instance_move_trigger_units(row: gunbc.live_deploy.desired.DesiredDeployment, target: gunbc.live_deploy.release_pair_delivery.PairInvocationSelection, oidc_now: std.measure.Second?) -> MoveTriggerUnits {
-  instance_move_trigger_units_of_plan(plan: instance_move_emitted_plan(row: row, target: target, oidc_now: oidc_now))
+fn instance_move_trigger_units(row: gunbc.live_deploy.desired.DesiredDeployment, target: gunbc.live_deploy.release_pair_delivery.PairInvocationSelection) -> MoveTriggerUnits {
+  instance_move_trigger_units_of_plan(plan: instance_move_trigger_plan(spec: instance_move_spec(row: row), target: target))
 }
 
 fn instance_move_trigger_legs(units: std.types.List<String>, start: Bool) -> std.types.List<gunbc.live_deploy.apply_legs.DeployApplyLeg> {
@@ -236,15 +234,19 @@ fn instance_move_approval(row: gunbc.live_deploy.desired.DesiredDeployment, legs
   }
 }
 
-fn instance_move_approval_for(row: gunbc.live_deploy.desired.DesiredDeployment, revision: String, digest: String, oidc_now: std.measure.Second?) -> InstanceMoveApproval {
+fn instance_move_approval_for(row: gunbc.live_deploy.desired.DesiredDeployment, revision: String, digest: String) -> InstanceMoveApproval {
   let target = gunbc.live_deploy.release_pair_delivery.pair_invocation_selection(base_root: row.instance.instance_root as String, head: revision as std.types.CommitSha, digest: digest as std.types.NonEmptyStr)
-  match instance_move_trigger_units(row: row, target: target, oidc_now: oidc_now) {
+  instance_move_approval_over(row: row, revision: target.head, triggers: instance_move_trigger_units(row: row, target: target))
+}
+
+fn instance_move_approval_over(row: gunbc.live_deploy.desired.DesiredDeployment, revision: std.types.CommitSha, triggers: MoveTriggerUnits) -> InstanceMoveApproval {
+  match triggers {
     MoveTriggersUnderivable { cause } =>
-      match instance_move_approval(row: row, legs: instance_move_privileged_legs(row: row, revision: target.head, triggers: [])) {
+      match instance_move_approval(row: row, legs: instance_move_privileged_legs(row: row, revision: revision, triggers: [])) {
         MoveApprovalOwed { reason } => MoveApprovalOwed { reason: reason }
         MoveApprovalNotOwed { risk: _ } => MoveApprovalOwed { reason: concat("instance_release_move refuses before deriving its effect: ", cause) }
       }
-    MoveTriggersDerived { units } => instance_move_approval(row: row, legs: instance_move_privileged_legs(row: row, revision: target.head, triggers: units))
+    MoveTriggersDerived { units } => instance_move_approval(row: row, legs: instance_move_privileged_legs(row: row, revision: revision, triggers: units))
   }
 }
 
@@ -954,7 +956,7 @@ fn instance_move_prepare(move: InstanceMove, candidate: String) -> std.process.P
     std.optional.Absent => instance_move_prepare_over(
       placed: fn() { instance_move_ready(target: target) },
       place: fn() { instance_move_place_release(row: move.row, selection: target, from: candidate, member: instance_move_candidate_binary(candidate: candidate)) },
-      fetched: fn() { instance_move_run_ok(command: extdeps.git.git_rev_parse_tree_command(repository_dir: move.row.instance.repo_root as String, revision: concat(target.head as String, "^{commit}"))) },
+      fetched: fn() { instance_move_run_ok(command: extdeps.git.git_rev_parse_tree_command(repository_dir: move.row.instance.repo_root as String, revision: concat(target.head as String, "^\{commit}"))) },
       fetch: fn() {
         if instance_move_run_ok(command: extdeps.git.git_fetch_revision_command(repository_dir: move.row.instance.repo_root as String, remote: candidate, revision: target.head as String)) { std.optional.Absent }
         else { std.optional.Present { value: "the instance checkout could not fetch the candidate revision" } }
@@ -1346,7 +1348,7 @@ fn instance_move_as_found(move: InstanceMove, before: gunbc.live_deploy.release_
 fn instance_move_switch(move: InstanceMove, candidate: String) -> std.process.ProcessExit {
   let row = move.row
   let target = move.target
-  match instance_move_trigger_units(row: row, target: target, oidc_now: gunbc.auth.tracker_web_oauth_client.tracker_web_oidc_deploy_now_epoch()) {
+  match instance_move_trigger_units(row: row, target: target) {
     MoveTriggersUnderivable { cause } => std.process.exit_failure(reason: concat(cause, "; refusing before any effect"))
     MoveTriggersDerived { units: triggers } =>
       match instance_move_launcher_legs(row: row, revision: target.head) {
@@ -1599,7 +1601,7 @@ fn instance_release_move_cli(instance_id: String, action: String, revision: Stri
       match instance_move_admit(
         row: row, revision: requested_revision, digest: requested_digest, current: current,
         disposition: gunbc.convergence_failure_disposition.convergence_failure_disposition_for(deployment: row.instance.deployment),
-        approval: fn() { instance_move_approval_for(row: row, revision: requested_revision, digest: requested_digest, oidc_now: gunbc.auth.tracker_web_oauth_client.tracker_web_oidc_deploy_now_epoch()) },
+        approval: fn() { instance_move_approval_for(row: row, revision: requested_revision, digest: requested_digest) },
       ) {
         MoveRefused { reason } => std.process.exit_failure(reason: reason)
         MoveAdmitted { move } =>
