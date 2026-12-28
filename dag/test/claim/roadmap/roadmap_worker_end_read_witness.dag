@@ -183,6 +183,38 @@ fn worker_end_row_body_10() -> Bool {
   test.claim.roadmap.roadmap_worker_end_read_witness.boundaries_of(text: text) == 0 && !test.claim.roadmap.roadmap_worker_end_read_witness.worker_terminal_of(text: text, slots: 1)
 }
 
+fn worker_end_row_body_11() -> Bool {
+  let text = test.claim.roadmap.roadmap_worker_end_read_witness.stream_of(lines: [test.claim.roadmap.roadmap_worker_end_read_witness.started_line(), test.claim.roadmap.roadmap_worker_end_read_witness.failed_line()])
+  test.claim.roadmap.roadmap_worker_end_read_witness.boundaries_of(text: text) == 0
+    && !gunbc.roadmap.roadmap_belt_obligation.belt_worker_ended(
+      provider: test.claim.roadmap.roadmap_worker_end_read_witness.fold_of(text: text),
+      run_gone_session_ended: false,
+      counts: test.claim.roadmap.roadmap_worker_end_read_witness.counts_of(text: text, slots: 1),
+    )
+    && test.claim.roadmap.roadmap_worker_end_read_witness.keys_of(kinds: gunbc.roadmap.roadmap_belt_obligation.belt_attempt_outstanding(
+      provider: test.claim.roadmap.roadmap_worker_end_read_witness.fold_of(text: text),
+      run_gone_session_ended: false,
+      segments: test.claim.roadmap.roadmap_worker_end_read_witness.submission_pending_segments(),
+      counts: test.claim.roadmap.roadmap_worker_end_read_witness.counts_of(text: text, slots: 1),
+    )) == ""
+}
+
+fn worker_end_row_body_12() -> Bool {
+  let text = test.claim.roadmap.roadmap_worker_end_read_witness.stream_of(lines: [test.claim.roadmap.roadmap_worker_end_read_witness.started_line(), test.claim.roadmap.roadmap_worker_end_read_witness.resumed_line(), test.claim.roadmap.roadmap_worker_end_read_witness.completed_line()])
+  test.claim.roadmap.roadmap_worker_end_read_witness.boundaries_of(text: text) == 1
+    && gunbc.roadmap.roadmap_belt_obligation.belt_worker_ended(
+      provider: test.claim.roadmap.roadmap_worker_end_read_witness.fold_of(text: text),
+      run_gone_session_ended: false,
+      counts: test.claim.roadmap.roadmap_worker_end_read_witness.counts_of(text: text, slots: 1),
+    )
+    && test.claim.roadmap.roadmap_worker_end_read_witness.keys_of(kinds: gunbc.roadmap.roadmap_belt_obligation.belt_attempt_outstanding(
+      provider: test.claim.roadmap.roadmap_worker_end_read_witness.fold_of(text: text),
+      run_gone_session_ended: false,
+      segments: test.claim.roadmap.roadmap_worker_end_read_witness.submission_pending_segments(),
+      counts: test.claim.roadmap.roadmap_worker_end_read_witness.counts_of(text: text, slots: 1),
+    )) == "capture"
+}
+
 test fn a_running_resumed_worker_is_not_ended() -> Bool {
   test.claim.roadmap.roadmap_worker_end_read_witness.worker_end_row_body_1()
 }
@@ -221,4 +253,12 @@ test fn a_conclusion_after_the_last_boundary_with_a_silent_new_slot_is_not_ended
 
 test fn a_refused_run_with_a_started_silent_resume_slot_is_not_ended() -> Bool {
   test.claim.roadmap.roadmap_worker_end_read_witness.worker_end_row_body_10()
+}
+
+test fn a_concluded_run_with_a_started_silent_resume_slot_owes_no_capture() -> Bool {
+  test.claim.roadmap.roadmap_worker_end_read_witness.worker_end_row_body_11()
+}
+
+test fn a_conclusion_after_the_last_start_owes_the_capture() -> Bool {
+  test.claim.roadmap.roadmap_worker_end_read_witness.worker_end_row_body_12()
 }
