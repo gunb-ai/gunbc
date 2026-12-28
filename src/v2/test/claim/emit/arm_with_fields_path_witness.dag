@@ -1,0 +1,200 @@
+module v2.test.claim.emit.arm_with_fields_path_witness
+
+data awf_space_char: std.types.Char = 32
+data awf_newline_char: std.types.Char = 10
+data awf_tab_char: std.types.Char = 9
+
+fn awf_strip(text: String) -> String {
+  std.coercion.unicode_scalar_fold(
+    xs: v2.std.text.string_replace(
+      source: v2.std.text.string_replace(
+        source: v2.std.text.string_replace(
+          source: text,
+          needle: std.algebra.FreeSemigroup { head: awf_space_char, tail: std.algebra.Empty },
+          replacement: std.algebra.Empty
+        ),
+        needle: std.algebra.FreeSemigroup { head: awf_newline_char, tail: std.algebra.Empty },
+        replacement: std.algebra.Empty
+      ),
+      needle: std.algebra.FreeSemigroup { head: awf_tab_char, tail: std.algebra.Empty },
+      replacement: std.algebra.Empty
+    )
+  )
+}
+
+fn awf_contains(text: String, needle: String) -> Bool {
+  string_contains(s: awf_strip(text: text), pattern: awf_strip(text: needle))
+}
+
+fn awf_locus() -> v2.std.node.Node {
+  v2.std.node.node_synthetic(
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^awf_locus } },
+    children: []
+  )
+}
+
+fn awf_witness(
+  source: String,
+  unit: v2.std.node.Symbol,
+  file_path: String
+) -> v2.compiler.source_authority.DagSourceReadWitness {
+  v2.compiler.source_authority.DagSourceReadWitness {
+    source: extdeps.communication.medium.Medium { carried: source, fidelity: extdeps.communication.medium.Lossless },
+    artifact: v2.std.artifact.Artifact { kind: v2.std.artifact.SourceFile, id: unit, file_path: file_path },
+    compilation_unit: unit,
+    source_root: v2.std.cross_tree.import_model.DagTree
+  }
+}
+
+fn awf_member_text(
+  emission: v2.compiler.self_host.closure_emission.ClosureEmission,
+  entry: v2.std.qualified_name.QualifiedName
+) -> std.optional.Optional<String> {
+  match std.algebra.list_find_first(
+    xs: emission.modules,
+    predicate: fn(member) {
+      match member {
+        v2.compiler.self_host.closure_emission.ClosureMemberEmitted { module: m, text: _, references: _ } => m == entry
+        v2.compiler.self_host.closure_emission.ClosureMemberRefused { module: _, diagnostics: _ } => false
+      }
+    }
+  ) {
+    std.optional.Absent => std.optional.optional_absent()
+    std.optional.Present { value: member } =>
+      match member {
+        v2.compiler.self_host.closure_emission.ClosureMemberEmitted { module: _, text: t, references: _ } =>
+          std.optional.optional_present(value: t)
+        v2.compiler.self_host.closure_emission.ClosureMemberRefused { module: _, diagnostics: _ } =>
+          std.optional.optional_absent()
+      }
+  }
+}
+
+fn awf_emit_text(sources: std.types.List<v2.compiler.source_authority.DagSourceReadWitness>, entry: String) -> std.optional.Optional<String> {
+  let entry_qn = v2.std.qualified_name.qualified_name_from_dotted_string(dotted: entry)
+  match v2.compiler.self_host.closure_emission.emit_closure_from_ingest_located(
+    ingest: sources,
+    entry: entry_qn,
+    entry_locus: awf_locus(),
+    target: v2.extdeps.languages.rust.rust_target_model()
+  ).outcome {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.optional_absent()
+    v2.std.diagnostic.Accepted { value: ce, diagnostics: _ } => awf_member_text(emission: ce, entry: entry_qn)
+  }
+}
+
+data awf_rec_source: String = "module test.claim.afv_rec\n\ntype R { k: Int }\n\nfn a() -> R { R { k: 3 } }\n"
+data awf_null_source: String = "module test.claim.afv_null\n\ntype E = Ok | Bad { code: Int }\n\nfn a() -> E { Ok }\n"
+data awf_val_source: String = "module test.claim.afv_val\n\ntype E = Ok | Bad { code: Int }\n\nfn a() -> E { Bad { code: 3 } }\n"
+data awf_mat_source: String = "module test.claim.afv_mat\n\ntype E = Ok | Bad { code: Int }\n\nfn a(e: E) -> Int { match e { Ok => 0, Bad { code: c } => c } }\n"
+data awf_k_source: String = "module test.claim.k\n\ntype R { k: Int }\n\ntype E = P | Q { k: Int }\n"
+data awf_zrec_source: String = "module test.claim.z_rec\n\nfn a() -> test.claim.k.R { test.claim.k.R { k: 3 } }\n"
+data awf_zarm0_source: String = "module test.claim.z_arm0\n\nfn a() -> test.claim.k.E { test.claim.k.E.P }\n"
+data awf_zarm1_source: String = "module test.claim.z_arm1\n\nfn a() -> test.claim.k.E { test.claim.k.E.Q { k: 3 } }\n"
+data awf_zmat_source: String = "module test.claim.z_mat\n\nfn a(e: test.claim.k.E) -> Int { match e { test.claim.k.E.P => 0, test.claim.k.E.Q { k: c } => c } }\n"
+
+fn awf_one_module_text(source: String, entry: String, unit: v2.std.node.Symbol) -> std.optional.Optional<String> {
+  awf_emit_text(
+    sources: [awf_witness(source: source, unit: unit, file_path: "src/v2/test/fixture/arm_with_fields_path/entry.dag")],
+    entry: entry
+  )
+}
+
+fn awf_two_module_text(z_source: String, z_entry: String, z_unit: v2.std.node.Symbol) -> std.optional.Optional<String> {
+  awf_emit_text(
+    sources: [
+      awf_witness(source: awf_k_source, unit: ^awf_k_unit, file_path: "src/v2/test/fixture/arm_with_fields_path/k.dag"),
+      awf_witness(source: z_source, unit: z_unit, file_path: "src/v2/test/fixture/arm_with_fields_path/z.dag")
+    ],
+    entry: z_entry
+  )
+}
+
+fn awf_text_contains_one_module(source: String, entry: String, unit: v2.std.node.Symbol, expected: String) -> Bool {
+  match awf_one_module_text(source: source, entry: entry, unit: unit) {
+    std.optional.Absent => false
+    std.optional.Present { value: text } => awf_contains(text: text, needle: expected)
+  }
+}
+
+fn awf_text_contains_two_module(z_source: String, z_entry: String, z_unit: v2.std.node.Symbol, expected: String) -> Bool {
+  match awf_two_module_text(z_source: z_source, z_entry: z_entry, z_unit: z_unit) {
+    std.optional.Absent => false
+    std.optional.Present { value: text } => awf_contains(text: text, needle: expected)
+  }
+}
+
+test fn a_record_construct_is_written_under_its_declared_type_holds() -> Bool {
+  awf_text_contains_one_module(
+    source: awf_rec_source,
+    entry: "test.claim.afv_rec",
+    unit: ^awf_rec_unit,
+    expected: "crate::test_claim_afv_rec::R { k: 3 }"
+  )
+}
+
+test fn a_nullary_arm_value_is_written_under_its_declared_type_holds() -> Bool {
+  awf_text_contains_one_module(
+    source: awf_null_source,
+    entry: "test.claim.afv_null",
+    unit: ^awf_null_unit,
+    expected: "crate::test_claim_afv_null::E::Ok"
+  )
+}
+
+test fn an_arm_value_with_fields_is_written_under_its_declared_type_holds() -> Bool {
+  awf_text_contains_one_module(
+    source: awf_val_source,
+    entry: "test.claim.afv_val",
+    unit: ^awf_val_unit,
+    expected: "crate::test_claim_afv_val::E::Bad { code: 3 }"
+  )
+}
+
+test fn arm_patterns_with_and_without_fields_are_written_under_their_declared_type_holds() -> Bool {
+  match awf_one_module_text(source: awf_mat_source, entry: "test.claim.afv_mat", unit: ^awf_mat_unit) {
+    std.optional.Absent => false
+    std.optional.Present { value: text } =>
+      awf_contains(text: text, needle: "crate::test_claim_afv_mat::E::Ok =>")
+        && awf_contains(text: text, needle: "crate::test_claim_afv_mat::E::Bad { code: c } =>")
+  }
+}
+
+test fn two_module_constructs_are_written_under_their_declared_type_holds() -> Bool {
+  awf_text_contains_two_module(
+    z_source: awf_zrec_source,
+    z_entry: "test.claim.z_rec",
+    z_unit: ^awf_zrec_unit,
+    expected: "crate::test_claim_k::R { k: 3 }"
+  )
+    && awf_text_contains_two_module(
+      z_source: awf_zarm0_source,
+      z_entry: "test.claim.z_arm0",
+      z_unit: ^awf_zarm0_unit,
+      expected: "crate::test_claim_k::E::P"
+    )
+    && awf_text_contains_two_module(
+      z_source: awf_zarm1_source,
+      z_entry: "test.claim.z_arm1",
+      z_unit: ^awf_zarm1_unit,
+      expected: "crate::test_claim_k::E::Q { k: 3 }"
+    )
+}
+
+test fn two_module_match_patterns_are_written_under_their_declared_type_holds() -> Bool {
+  match awf_two_module_text(z_source: awf_zmat_source, z_entry: "test.claim.z_mat", z_unit: ^awf_zmat_unit) {
+    std.optional.Absent => false
+    std.optional.Present { value: text } =>
+      awf_contains(text: text, needle: "crate::test_claim_k::E::P =>")
+        && awf_contains(text: text, needle: "crate::test_claim_k::E::Q { k: c } =>")
+  }
+}
+
+test fn a_record_is_never_written_with_an_arm_separator_holds() -> Bool {
+  match awf_one_module_text(source: awf_rec_source, entry: "test.claim.afv_rec", unit: ^awf_rec_unit) {
+    std.optional.Absent => false
+    std.optional.Present { value: text } =>
+      awf_contains(text: text, needle: "crate::test_claim_afv_rec::R { k: 3 }")
+        && !string_contains(s: awf_strip(text: text), pattern: "R::R")
+  }
+}

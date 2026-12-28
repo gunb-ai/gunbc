@@ -701,37 +701,114 @@ fn emit_nullary_coproduct_arm_path_absent_diagnostic(body: v2.std.node.Node) -> 
   }
 }
 
-fn nullary_coproduct_arm_binding_spelling(body: v2.std.node.Node) -> std.optional.Optional<v2.std.node.Symbol> {
-  match v2.std.qualified_name.declaration_reference_path_optional(node: body) {
-    std.optional.Absent => std.optional.Absent
-    std.optional.Present { value: path } =>
-      match v2.std.qualified_name.qualified_name_last_segment(qn: path) {
-        std.optional.Absent => std.optional.Absent
-        std.optional.Present { value: leaf } =>
-          match v2.std.qualified_name.qualified_name_last_segment(qn: v2.std.qualified_name.qualified_name_init(qn: path)) {
-            std.optional.Absent => std.optional.Present { value: leaf }
-            std.optional.Present { value: parent } =>
-              std.optional.Present {
-                value: v2.std.node.symbol_intern_lexeme(
-                  lexeme: concat(v2.std.node.symbol_lexeme(sym: parent), concat("::", v2.std.node.symbol_lexeme(sym: leaf)))
-                )
+fn construct_declaration_reference_optional(node: v2.std.node.Node) -> std.optional.Optional<v2.std.node.Node> {
+  match v2.std.node_query.construct_tag_optional(n: node) {
+    std.optional.Present { value: reference } => std.optional.optional_present(value: reference)
+    std.optional.Absent =>
+      match v2.std.qualified_name.declaration_reference_path_optional(node: node) {
+        std.optional.Present { value: _ } => std.optional.optional_present(value: node)
+        std.optional.Absent => std.optional.optional_absent()
+      }
+  }
+}
+
+fn construct_spelling_under_declared_type(
+  node: v2.std.node.Node,
+  index: v2.std.symbol_index.SymbolIndex,
+  target: v2.std.compilers.target_model.TargetModel
+) -> std.optional.Optional<v2.std.node.Symbol> {
+  match construct_declaration_reference_optional(node: node) {
+    std.optional.Absent => std.optional.optional_absent()
+    std.optional.Present { value: reference } =>
+      match v2.std.qualified_name.declaration_reference_path_optional(node: reference) {
+        std.optional.Absent => std.optional.optional_absent()
+        std.optional.Present { value: path } =>
+          match v2.compiler.infer.infer_coproduct_arm_type_path(node: reference, index: index) {
+            std.optional.Present { value: type_path } =>
+              match v2.std.qualified_name.qualified_name_last_segment(qn: path) {
+                std.optional.Present { value: arm } =>
+                  match v2.std.compilers.target_model.target_construct_spelling_optional(
+                    target: target,
+                    type_path: type_path,
+                    arm_name: std.optional.optional_present(value: arm)
+                  ) {
+                    std.optional.Present { value: spelling } =>
+                      std.optional.optional_present(
+                        value: v2.std.node.symbol_intern_lexeme(lexeme: spelling)
+                      )
+                    std.optional.Absent => std.optional.optional_absent()
+                  }
+                std.optional.Absent => std.optional.optional_absent()
+              }
+            std.optional.Absent =>
+              if v2.compiler.infer.infer_record_type_declared(node: reference, index: index) {
+                match v2.std.compilers.target_model.target_construct_spelling_optional(
+                  target: target,
+                  type_path: path,
+                  arm_name: std.optional.optional_absent()
+                ) {
+                  std.optional.Present { value: spelling } =>
+                    std.optional.optional_present(
+                      value: v2.std.node.symbol_intern_lexeme(lexeme: spelling)
+                    )
+                  std.optional.Absent => std.optional.optional_absent()
+                }
+              } else {
+                std.optional.optional_absent()
               }
           }
       }
   }
 }
 
-fn inferred_facts_for_projected_node(node_facts: std.algebra.PartialFunction<v2.std.node.Node, v2.compiler.inferred_tree.InferredFacts>, node: v2.std.node.Node) -> std.optional.Optional<v2.compiler.inferred_tree.InferredFacts> {
-  node_facts.lookup(node)
-}
-
-fn project_nullary_arm_binding(node: v2.std.node.Node) -> v2.std.diagnostic.Outcome<v2.std.compilers.target_model.TargetValueExpression> {
-  match nullary_coproduct_arm_binding_spelling(body: node) {
+fn project_nullary_arm_binding(
+  node: v2.std.node.Node,
+  index: v2.std.symbol_index.SymbolIndex,
+  target: v2.std.compilers.target_model.TargetModel
+) -> v2.std.diagnostic.Outcome<v2.std.compilers.target_model.TargetValueExpression> {
+  match construct_spelling_under_declared_type(node: node, index: index, target: target) {
     std.optional.Present { value: binding } =>
-      v2.std.diagnostic.outcome_accepted(v2.std.compilers.target_model.target_value_expression_binding_ref(binding: binding))
+      v2.std.diagnostic.outcome_accepted(
+        value: v2.std.compilers.target_model.target_value_expression_binding_ref(binding: binding)
+      )
     std.optional.Absent =>
       v2.std.diagnostic.outcome_rejected(d: emit_nullary_coproduct_arm_path_absent_diagnostic(body: node))
   }
+}
+
+fn project_construct_relabel(
+  outcome: v2.std.diagnostic.Outcome<v2.std.compilers.target_model.TargetValueExpression>,
+  node: v2.std.node.Node,
+  index: v2.std.symbol_index.SymbolIndex,
+  target: v2.std.compilers.target_model.TargetModel
+) -> v2.std.diagnostic.Outcome<v2.std.compilers.target_model.TargetValueExpression> {
+  match outcome {
+    v2.std.diagnostic.Rejected { diagnostics: r } => outcome
+    v2.std.diagnostic.Accepted { value: expr, diagnostics: d } =>
+      match expr.kind {
+        v2.std.compilers.target_model.TargetValueExprRecordConstruct =>
+          match construct_spelling_under_declared_type(node: node, index: index, target: target) {
+            std.optional.Absent => outcome
+            std.optional.Present { value: spelling } =>
+              match v2.std.compilers.target_model.target_value_expr_record_construct_field_slots_from_wire(wire: expr.node) {
+                v2.std.diagnostic.Accepted { value: slots, diagnostics: _ } =>
+                  v2.std.diagnostic.outcome_accepted(
+                    value: v2.std.compilers.target_model.target_value_expression_record_construct(
+                      type_name: spelling,
+                      fields: slots
+                    )
+                  )
+                v2.std.diagnostic.Rejected { diagnostics: rd } =>
+                  v2.std.diagnostic.Accepted { value: expr, diagnostics: rd }
+              }
+          }
+        _ => outcome
+      }
+  }
+}
+
+fn inferred_facts_for_projected_node(node_facts: std.algebra.PartialFunction<v2.std.node.Node, v2.compiler.inferred_tree.InferredFacts>, node: v2.std.node.Node) -> std.optional.Optional<v2.compiler.inferred_tree.InferredFacts> {
+  node_facts.lookup(node)
 }
 
 fn match_arm_pattern_nodes(arrow: v2.std.node.Node) -> std.types.List<v2.std.node.Node> {
@@ -777,7 +854,7 @@ fn project_nested_node_with_facts(
   match node.kind {
     v2.std.node.TypeNode { connective: v2.std.node.Conj } =>
       if project_nested_pattern_without_facts(node: node, node_facts: node_facts, declarations: declarations, patterns: patterns) {
-        project_nullary_arm_binding(node: node)
+        project_nullary_arm_binding(node: node, index: declarations, target: target)
       } else {
         project_value_node_from_inferred_facts(
           arrow: arrow,
@@ -828,25 +905,35 @@ fn project_value_node_from_inferred_facts(
         index: declarations,
         facts: facts
       ) {
-        project_nullary_arm_binding(node: node)
+        project_nullary_arm_binding(node: node, index: declarations, target: target)
       } else {
-        project_value_node_structurally(
+        project_construct_relabel(
+          outcome: project_value_node_structurally(
+            arrow: arrow,
+            node: node,
+            target: target,
+            node_facts: node_facts,
+            declarations: declarations,
+            handle_transform: handle_transform
+          ),
+          node: node,
+          index: declarations,
+          target: target
+        )
+      }
+    std.optional.Absent =>
+      project_construct_relabel(
+        outcome: project_value_node_structurally(
           arrow: arrow,
           node: node,
           target: target,
           node_facts: node_facts,
           declarations: declarations,
           handle_transform: handle_transform
-        )
-      }
-    std.optional.Absent =>
-      project_value_node_structurally(
-        arrow: arrow,
+        ),
         node: node,
-        target: target,
-        node_facts: node_facts,
-        declarations: declarations,
-        handle_transform: handle_transform
+        index: declarations,
+        target: target
       )
   }
 }
