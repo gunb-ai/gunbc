@@ -4,8 +4,8 @@ module test.claim.fabric.fabric_writer_identity_observe_witness
 data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 test fn the_subject_is_admitted_only_when_the_dispatch_names_the_running_host() -> Bool {
-  (match gunbc.fabric.fabric_writer_identity_observe.fabric_writer_identity_subject(dispatched: "srv2", kernel_hostname: "srv2") { gunbc.fabric.fabric_writer_identity_observe.FabricWriterIdentitySubjectAdmitted { host: h } => (h as String) == "srv2"  _ => false })
-    && (match gunbc.fabric.fabric_writer_identity_observe.fabric_writer_identity_subject(dispatched: "srv2", kernel_hostname: "srv3") { gunbc.fabric.fabric_writer_identity_observe.FabricWriterIdentitySubjectRefused { reason: r } => r.contains("srv2") && r.contains("srv3")  _ => false })
+  (match gunbc.fabric.fabric_writer_identity_observe.fabric_writer_identity_subject(dispatched: "srv2", kernel_hostname: "srv2") { gunbc.fabric.fabric_writer_identity_observe.FabricWriterIdentitySubjectAdmitted { host: h } => (h as String) == (gunbc.fleet.fleet_host_identity.operator_host_c7e1f9 as String)  _ => false })
+    && (match gunbc.fabric.fabric_writer_identity_observe.fabric_writer_identity_subject(dispatched: "srv2", kernel_hostname: "srv3") { gunbc.fabric.fabric_writer_identity_observe.FabricWriterIdentitySubjectRefused { reason: r } => r.contains(gunbc.fleet.fleet_host_identity.operator_host_c7e1f9 as String) && r.contains(gunbc.fleet.fleet_host_identity.operator_host_74c35a as String)  _ => false })
     && (match gunbc.fabric.fabric_writer_identity_observe.fabric_writer_identity_subject(dispatched: "", kernel_hostname: "srv2") { gunbc.fabric.fabric_writer_identity_observe.FabricWriterIdentitySubjectRefused { reason: _ } => true  _ => false })
     && (match gunbc.fabric.fabric_writer_identity_observe.fabric_writer_identity_subject(dispatched: "srv2", kernel_hostname: "") { gunbc.fabric.fabric_writer_identity_observe.FabricWriterIdentitySubjectRefused { reason: _ } => true  _ => false })
 }
