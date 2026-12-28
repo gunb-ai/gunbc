@@ -385,7 +385,7 @@ fn result_returned_observation_of(read: gunbc.roadmap.roadmap_event_carrier.Road
 fn result_returned_answer_of(results: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>, by: gunbc.roadmap.roadmap_event_log.RoadmapEventId, node_id: gunbc.roadmap.roadmap_model.RoadmapNodeId, node_envelopes: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>, claim: gunbc.roadmap.roadmap_event_log.RoadmapEventId, attempt_key: String) -> gunbc.roadmap.roadmap_result_returned.ResultReturnedObservation {
   match filter(results, e => (e.id as String) == (by as String)).first() {
     std.optional.Present { value: env } => gunbc.roadmap.roadmap_result_returned.result_returned_observation_of_envelope(node: node_id as std.types.NonEmptyStr as gunbc.roadmap.roadmap_model.RoadmapNodeId, env: env, node_envelopes: node_envelopes, bound_claim: claim)
-    std.optional.Absent => gunbc.roadmap.roadmap_result_returned.ResultNotReturned { attempt_key: attempt_key }
+    std.optional.Absent => gunbc.roadmap.roadmap_result_returned.ResultReturnedUnobserved { step: "answer-not-on-log", reason: join(["the selection named event ", by as String, " as this attempt's answer, but that event is not among the results read for this issue"], "") }
   }
 }
 
@@ -396,30 +396,27 @@ fn result_return_failed_look_still_worth(envs: std.types.List<gunbc.roadmap.road
     gunbc.roadmap.roadmap_attempt_request_record.RequestBindingAbsent => true
     gunbc.roadmap.roadmap_attempt_request_record.RequestBindingRead { binding: gunbc.roadmap.roadmap_attempt_request_record.RequestAutonomous } => true
     gunbc.roadmap.roadmap_attempt_request_record.RequestBindingRead { binding: gunbc.roadmap.roadmap_attempt_request_record.RequestClaimBound { claim } } =>
-      match filter(gunbc.roadmap.roadmap_event_log.roadmap_results_for_attempt(envs: envs, attempt: attempt_key), e => e.event.identity == identity).first() {
-        std.optional.Absent => true
-        std.optional.Present { value: _ } => match gunbc.roadmap.roadmap_event_log.attempt_result_answer(envs: node_envs, identity: identity, attempt: attempt_key, claim: claim) {
-          gunbc.roadmap.roadmap_event_log.AttemptAnswerAbsent => true
-          gunbc.roadmap.roadmap_event_log.AttemptAnswerOffIssue { by: _ } => true
-          gunbc.roadmap.roadmap_event_log.AttemptAnswerOfOtherClaim { by: _ } => true
-          gunbc.roadmap.roadmap_event_log.AttemptAnswerContradictory { first: _ } => true
-          gunbc.roadmap.roadmap_event_log.AttemptAnswerUnreadable { reason: _ } => true
-          gunbc.roadmap.roadmap_event_log.AttemptAnswerEndingAfterFailure { by: _, outcome: _, failure: _ } => false
-          gunbc.roadmap.roadmap_event_log.AttemptAnswerOne { by: one, outcome } =>
-            if gunbc.roadmap.roadmap_event_log.attempt_result_outcome_is_ending(o: outcome) {
-              false
-            } else {
-              match gunbc.roadmap.roadmap_event_log.claim_closure_after_entry(envs: node_envs, entry: one, claim: claim) {
-                gunbc.roadmap.roadmap_event_log.ClaimSettledByResult { by: _ } => false
-                gunbc.roadmap.roadmap_event_log.ClaimClosedByRelease { by: _ } => false
-                gunbc.roadmap.roadmap_event_log.ClaimClosedByRetirement { by: _ } => false
-                gunbc.roadmap.roadmap_event_log.ClaimClosedByAcceptance { by: _ } => false
-                gunbc.roadmap.roadmap_event_log.ClaimNotSettled => true
-                gunbc.roadmap.roadmap_event_log.ClaimHistoryUnestablished { reason: _ } => true
-              }
+      match gunbc.roadmap.roadmap_event_log.attempt_result_answer(envs: node_envs, identity: identity, attempt: attempt_key, claim: claim) {
+        gunbc.roadmap.roadmap_event_log.AttemptAnswerAbsent => true
+        gunbc.roadmap.roadmap_event_log.AttemptAnswerOffIssue { by: _ } => true
+        gunbc.roadmap.roadmap_event_log.AttemptAnswerOfOtherClaim { by: _ } => true
+        gunbc.roadmap.roadmap_event_log.AttemptAnswerContradictory { first: _ } => true
+        gunbc.roadmap.roadmap_event_log.AttemptAnswerUnreadable { reason: _ } => true
+        gunbc.roadmap.roadmap_event_log.AttemptAnswerEndingAfterFailure { by: _, outcome: _, failure: _ } => false
+        gunbc.roadmap.roadmap_event_log.AttemptAnswerOne { by: one, outcome } =>
+          if gunbc.roadmap.roadmap_event_log.attempt_result_outcome_is_ending(o: outcome) {
+            false
+          } else {
+            match gunbc.roadmap.roadmap_event_log.claim_closure_after_entry(envs: node_envs, entry: one, claim: claim) {
+              gunbc.roadmap.roadmap_event_log.ClaimSettledByResult { by: _ } => false
+              gunbc.roadmap.roadmap_event_log.ClaimClosedByRelease { by: _ } => false
+              gunbc.roadmap.roadmap_event_log.ClaimClosedByRetirement { by: _ } => false
+              gunbc.roadmap.roadmap_event_log.ClaimClosedByAcceptance { by: _ } => false
+              gunbc.roadmap.roadmap_event_log.ClaimNotSettled => true
+              gunbc.roadmap.roadmap_event_log.ClaimHistoryUnestablished { reason: _ } => true
             }
+          }
         }
-      }
   }
 }
 

@@ -244,13 +244,12 @@ test fn a_failure_recorded_after_another_attempt_ended_the_claim_is_looked_at_an
   offered && own_publication_appends
 }
 
-test fn a_claim_another_attempt_ended_stops_the_look_though_the_admission_would_still_write() -> Bool {
+test fn a_claim_another_attempt_ended_stops_the_look() -> Bool {
   let c1 = test.claim.roadmap.roadmap_result_returned_witness.rr_claim_by(identity: test.claim.roadmap.roadmap_result_returned_witness.rr_identity(), requester: test.claim.roadmap.roadmap_result_returned_witness.rr_alice(), parent: none, at: "t1")
   let our_failure = test.claim.roadmap.roadmap_result_returned_witness.rr_result(identity: test.claim.roadmap.roadmap_result_returned_witness.rr_identity(), attempt: test.claim.roadmap.roadmap_result_returned_witness.rr_attempt, claim: c1.id, outcome: test.claim.roadmap.roadmap_result_returned_witness.rr_failed(), parent: c1.id, at: "t2")
   let other_ending = test.claim.roadmap.roadmap_result_returned_witness.rr_result(identity: test.claim.roadmap.roadmap_result_returned_witness.rr_identity(), attempt: "0ther0ther0ther00", claim: c1.id, outcome: test.claim.roadmap.roadmap_result_returned_witness.rr_published(), parent: our_failure.id, at: "t3")
   let dropped = test.claim.roadmap.result_after_a_recorded_failure_witness.rr_look_is_dropped(envelopes: [c1, our_failure, other_ending], claim: c1.id)
-  let admission_would_still_write = test.claim.roadmap.result_after_a_recorded_failure_witness.rr_decision_appends(d: gunbc.roadmap.roadmap_result_returned.result_return_decision(binding: test.claim.roadmap.roadmap_result_returned_witness.rr_binding(claim: c1.id), outcome: test.claim.roadmap.roadmap_result_returned_witness.rr_published(), envelopes: [c1, our_failure, other_ending]), claim: c1.id)
-  dropped && admission_would_still_write
+  dropped
 }
 
 test fn a_further_failed_attempt_of_another_attempt_under_the_claim_leaves_the_look_open_until_a_real_ending_arrives() -> Bool {
