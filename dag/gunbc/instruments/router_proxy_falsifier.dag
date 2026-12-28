@@ -423,13 +423,13 @@ fn shipped_row_effort_rule_is(name: String, client: String, to: String) -> Bool 
 }
 
 fn shipped_h11_05_renders_derived_retain_and_cap() -> Bool {
-  shipped_rows_hold(p: all_rows => shipped_h11_05_rows_hold(rows: filter(all_rows, u => u.name == "h11-05")))
+  shipped_rows_hold(p: all_rows => shipped_h11_05_rows_hold(rows: filter(all_rows, u => u.name == gunbc.serving.serving_card_name.machine_card_name(machine: gunbc.hostname_allocation.fleet_machine_dan, card: 0) as String)))
 }
 
 fn shipped_h11_05_rows_hold(rows: std.types.List<gunbc.serving.router_dev_policy.RouterDevUpstream>) -> Bool {
   count(rows) == 1 && all(rows, u => match u.retention {
-    gunbc.serving.router_dev_policy.RetentionAdmitted { conversations: n } => shipped_row_member_is(name: "h11-05", key: "retain", want: extdeps.languages.json.emit.json_int(n: n as Int)) && match u.capacity {
-      gunbc.serving.router_dev_policy.OwnedCap { turns: t } => shipped_row_member_is(name: "h11-05", key: "cap", want: extdeps.languages.json.emit.json_int(n: t as Int))
+    gunbc.serving.router_dev_policy.RetentionAdmitted { conversations: n } => shipped_row_member_is(name: gunbc.serving.serving_card_name.machine_card_name(machine: gunbc.hostname_allocation.fleet_machine_dan, card: 0) as String, key: "retain", want: extdeps.languages.json.emit.json_int(n: n as Int)) && match u.capacity {
+      gunbc.serving.router_dev_policy.OwnedCap { turns: t } => shipped_row_member_is(name: gunbc.serving.serving_card_name.machine_card_name(machine: gunbc.hostname_allocation.fleet_machine_dan, card: 0) as String, key: "cap", want: extdeps.languages.json.emit.json_int(n: t as Int))
       _ => false
     }
     _ => false
@@ -438,8 +438,8 @@ fn shipped_h11_05_rows_hold(rows: std.types.List<gunbc.serving.router_dev_policy
 
 fn h11_population_with_ungranted() -> std.types.List<gunbc.serving.router_dev_policy.RouterDevReplicaNaming> {
   concat(gunbc.serving.router_dev_policy.router_dev_h11_namings(), [
-    gunbc.serving.router_dev_policy.router_dev_h11_naming(name: "h11-85", port: 18085, bus: "c5", retiring: []),
-    gunbc.serving.router_dev_policy.router_dev_h11_naming(name: "h11-87", port: 18087, bus: "c7", retiring: []),
+    gunbc.serving.router_dev_policy.router_dev_h11_naming(card: 4, port: 18085, bus: "c5", retiring: []),
+    gunbc.serving.router_dev_policy.router_dev_h11_naming(card: 5, port: 18087, bus: "c7", retiring: []),
   ])
 }
 
@@ -464,7 +464,7 @@ fn h11_without_one_granted_naming() -> std.types.List<gunbc.serving.router_dev_p
 }
 
 fn h11_with_a_duplicate_naming() -> std.types.List<gunbc.serving.router_dev_policy.RouterDevReplicaNaming> {
-  concat(h11_population_with_ungranted(), [gunbc.serving.router_dev_policy.router_dev_h11_naming(name: "h11-05b", port: 19081, bus: "85", retiring: [])])
+  concat(h11_population_with_ungranted(), [gunbc.serving.router_dev_policy.router_dev_h11_naming(card: 6, port: 19081, bus: "85", retiring: [])])
 }
 
 fn h11_refused_layout() -> gunbc.serving.serving_layout.ServingLayoutResult { gunbc.serving.serving_layout.ServingLayoutRefused { refusal: gunbc.serving.serving_layout.ServingLayoutNoGroups } }
@@ -514,21 +514,21 @@ fn srv3_naming_for_a_group_nothing_grants() -> Bool {
 fn card_rows_named(rs: std.types.List<gunbc.serving.router_dev_policy.RouterDevUpstream>, zero: String, one: String) -> Bool {
   count(rs) == 2
     && count(filter(rs, u => u.name == zero && u.port == 18080 && any(u.retiring_names, n => n == "srv3-strata" || n == "srv4-strata"))) == 1
-    && count(filter(rs, u => u.name == one && u.port == 18081 && count(u.retiring_names) == 0)) == 1
+    && count(filter(rs, u => u.name == one && u.port == 18081 && count(u.retiring_names) == 1)) == 1
     && all(rs, u => match u.scheme { gunbc.serving.router_dev_policy.UpstreamHttp => true _ => false })
 }
 
 fn srv3_one_row_per_card() -> Bool {
   match gunbc.serving.router_dev_policy.router_dev_replica_projection(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, layout: gunbc.serving.serving_layout.srv3_layout, namings: gunbc.serving.router_dev_policy.router_dev_srv3_namings()) {
     gunbc.serving.router_dev_policy.RouterDevReplicaRefused { reason: _ } => false
-    gunbc.serving.router_dev_policy.RouterDevReplicaProjected { rows: rs } => card_rows_named(rs: rs, zero: "srv3-strata-0", one: "srv3-strata-1")
+    gunbc.serving.router_dev_policy.RouterDevReplicaProjected { rows: rs } => card_rows_named(rs: rs, zero: gunbc.serving.serving_card_name.machine_card_name(machine: gunbc.hostname_allocation.fleet_machine_srv3, card: 0) as String, one: gunbc.serving.serving_card_name.machine_card_name(machine: gunbc.hostname_allocation.fleet_machine_srv3, card: 1) as String)
   }
 }
 
 fn srv4_one_row_per_card() -> Bool {
   match gunbc.serving.router_dev_policy.router_dev_replica_projection(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, layout: gunbc.serving.serving_layout.srv4_layout, namings: gunbc.serving.router_dev_policy.router_dev_srv4_namings()) {
     gunbc.serving.router_dev_policy.RouterDevReplicaRefused { reason: _ } => false
-    gunbc.serving.router_dev_policy.RouterDevReplicaProjected { rows: rs } => card_rows_named(rs: rs, zero: "srv4-strata-0", one: "srv4-strata-1")
+    gunbc.serving.router_dev_policy.RouterDevReplicaProjected { rows: rs } => card_rows_named(rs: rs, zero: gunbc.serving.serving_card_name.machine_card_name(machine: gunbc.hostname_allocation.fleet_machine_srv4, card: 0) as String, one: gunbc.serving.serving_card_name.machine_card_name(machine: gunbc.hostname_allocation.fleet_machine_srv4, card: 1) as String)
   }
 }
 
@@ -835,7 +835,7 @@ fn fourth_strata_host_joins_as_a_row() -> Bool {
   ]
   match gunbc.serving.router_dev_policy.router_dev_first_party_for_roster(roster) {
     gunbc.serving.router_dev_policy.RouterDevFirstPartyRefused { reason: _ } => false
-    gunbc.serving.router_dev_policy.RouterDevFirstPartyRows { rows: rs } => row_is_in_service(rs: rs, name: "b4a-read-host-0") && row_is_in_service(rs: rs, name: "b4a-read-host-1") && row_is_present(rs: rs, name: "srv3-strata-0")
+    gunbc.serving.router_dev_policy.RouterDevFirstPartyRows { rows: rs } => row_is_in_service(rs: rs, name: "b4a-read-host-0") && row_is_in_service(rs: rs, name: "b4a-read-host-1") && row_is_present(rs: rs, name: gunbc.serving.serving_card_name.machine_card_name(machine: gunbc.hostname_allocation.fleet_machine_srv3, card: 0) as String)
   }
 }
 
@@ -847,7 +847,7 @@ fn unread_replica_named_not_in_service() -> Bool {
   ]
   match gunbc.serving.router_dev_policy.router_dev_first_party_for_roster(roster) {
     gunbc.serving.router_dev_policy.RouterDevFirstPartyRefused { reason: _ } => false
-    gunbc.serving.router_dev_policy.RouterDevFirstPartyRows { rows: rs } => row_is_present(rs: rs, name: "b4a-unread-host-0") && !row_is_in_service(rs: rs, name: "b4a-unread-host-0") && !row_is_in_service(rs: rs, name: "b4a-unread-host-1") && row_is_in_service(rs: rs, name: "srv3-strata-0")
+    gunbc.serving.router_dev_policy.RouterDevFirstPartyRows { rows: rs } => row_is_present(rs: rs, name: "b4a-unread-host-0") && !row_is_in_service(rs: rs, name: "b4a-unread-host-0") && !row_is_in_service(rs: rs, name: "b4a-unread-host-1") && row_is_in_service(rs: rs, name: gunbc.serving.serving_card_name.machine_card_name(machine: gunbc.hostname_allocation.fleet_machine_srv3, card: 0) as String)
   }
 }
 
@@ -855,7 +855,7 @@ data no_tailnet_name_identity: product.host_identity.HostIdentity = "b4a-read"
 
 fn srv3_strata_address_is_a_tailnet_name() -> Bool {
   match gunbc.serving.router_dev_policy.router_dev_replica_projection(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, layout: gunbc.serving.serving_layout.srv3_layout, namings: gunbc.serving.router_dev_policy.router_dev_srv3_namings()) {
-    gunbc.serving.router_dev_policy.RouterDevReplicaProjected { rows: rs } => match first(filter(rs, r => (r.name as String) == "srv3-strata-0")) {
+    gunbc.serving.router_dev_policy.RouterDevReplicaProjected { rows: rs } => match first(filter(rs, r => (r.name as String) == gunbc.serving.serving_card_name.machine_card_name(machine: gunbc.hostname_allocation.fleet_machine_srv3, card: 0) as String)) {
       std.optional.Present { value: u } => u.host == "srv3.tailecbe08.ts.net"
       std.optional.Absent => false
     }
@@ -1164,8 +1164,8 @@ fn falsifier_cases(daemon_control: DaemonReading) -> std.types.List<FalsifierCas
     case_of(identity: "dev_a_retired_name_binding_is_one_owner_for_model_conflict_retention_and_trim", held: w11.success && renamed_again.exit_code == 0 && reloaded_again.exit_code == 0 && contains(s: reloaded_again_models, p: "4324") && contains(s: retired_other_model, p: "\n409 exit=0") && contains(s: renamed_new_session, p: "\n429 exit=0") && w12.success && lowered_again.exit_code == 0 && reloaded_zero.exit_code == 0 && contains(s: reloaded_zero_models, p: "4325") && contains(s: trim_old_names, p: "\"h1c\"") && contains(s: trim_old_names, p: "\"unbound\":1"), observed: concat(one_line(s: retired_other_model), concat(one_line(s: renamed_new_session), one_line(s: trim_old_names)))),
     case_of(identity: "dev_rented_stats_count_uncapped_turns_in_flight", held: rented_reports_uncapped_in_flight(text: uncapped_inflight), observed: one_line(s: uncapped_inflight)),
     case_of(identity: "dev_rented_pool_full_keeps_capped_zero_and_uncapped_distinct", held: contains(s: mixed_pool_stats, p: "\"full\":false") && contains(s: zero_pool_stats, p: "\"full\":true"), observed: concat(one_line(s: mixed_pool_stats), one_line(s: zero_pool_stats))),
-    case_of(identity: "shipped_rows_render_the_derived_retain_cap_and_effort_values", held: shipped_h11_05_renders_derived_retain_and_cap() && shipped_row_effort_rule_is(name: "srv1-vllm", client: "high", to: "xhigh"), observed: ""),
-    case_of(identity: "h11_rows_follow_the_layout_grant", held: h11_projection_summary(layout: gunbc.serving.serving_layout.host_6ce85c_layout, engines: h11_population_with_ungranted()) == "h11-05:2,h11-07:1,h11-08:1,h11-88:1" && shipped_json_holds(p: j => !contains(s: j, p: "h11-85") && !contains(s: j, p: "h11-87")) && shipped_row_member_is(name: "h11-05", key: "retain", want: extdeps.languages.json.emit.json_int(n: 2)) && shipped_row_member_is(name: "h11-07", key: "retain", want: extdeps.languages.json.emit.json_int(n: 1)) && shipped_row_member_is(name: "h11-08", key: "retain", want: extdeps.languages.json.emit.json_int(n: 1)) && shipped_row_member_is(name: "h11-88", key: "retain", want: extdeps.languages.json.emit.json_int(n: 1)), observed: h11_projection_summary(layout: gunbc.serving.serving_layout.host_6ce85c_layout, engines: h11_population_with_ungranted())),
+    case_of(identity: "shipped_rows_render_the_derived_retain_cap_and_effort_values", held: shipped_h11_05_renders_derived_retain_and_cap() && shipped_row_effort_rule_is(name: gunbc.serving.serving_card_name.machine_card_name(machine: gunbc.hostname_allocation.fleet_machine_srv1, card: 0) as String, client: "high", to: "xhigh"), observed: ""),
+    case_of(identity: "h11_rows_follow_the_layout_grant", held: h11_projection_summary(layout: gunbc.serving.serving_layout.host_6ce85c_layout, engines: h11_population_with_ungranted()) == "dan-0:2,dan-1:1,dan-2:1,dan-3:1" && shipped_json_holds(p: j => !contains(s: j, p: "dan-4") && !contains(s: j, p: "dan-5")) && shipped_row_member_is(name: gunbc.serving.serving_card_name.machine_card_name(machine: gunbc.hostname_allocation.fleet_machine_dan, card: 0) as String, key: "retain", want: extdeps.languages.json.emit.json_int(n: 2)) && shipped_row_member_is(name: gunbc.serving.serving_card_name.machine_card_name(machine: gunbc.hostname_allocation.fleet_machine_dan, card: 1) as String, key: "retain", want: extdeps.languages.json.emit.json_int(n: 1)) && shipped_row_member_is(name: gunbc.serving.serving_card_name.machine_card_name(machine: gunbc.hostname_allocation.fleet_machine_dan, card: 2) as String, key: "retain", want: extdeps.languages.json.emit.json_int(n: 1)) && shipped_row_member_is(name: gunbc.serving.serving_card_name.machine_card_name(machine: gunbc.hostname_allocation.fleet_machine_dan, card: 3) as String, key: "retain", want: extdeps.languages.json.emit.json_int(n: 1)), observed: h11_projection_summary(layout: gunbc.serving.serving_layout.host_6ce85c_layout, engines: h11_population_with_ungranted())),
     case_of(identity: "bindings_keep_the_live_key_scheme_in_router_state", held: contains(s: dev_text(), p: "lua_shared_dict router_state ") && !contains(s: dev_text(), p: "router_bindings") && contains(s: dev_text(), p: "state:get('session:' .. session)") && contains(s: dev_text(), p: "state:set('session:' .. session, pick.name") && contains(s: dev_text(), p: "k:sub(1, 8) == 'session:'"), observed: ""),
     case_of(identity: "a_refused_layout_refuses_the_h11_projection_and_stops_the_write", held: h11_summary_is_refused(text: h11_projection_summary(layout: h11_refused_layout(), engines: h11_population_with_ungranted())) && h11_refused_layout_stops_the_write(), observed: h11_projection_summary(layout: h11_refused_layout(), engines: h11_population_with_ungranted())),
     case_of(identity: "a_granted_replica_without_or_with_two_namings_is_refused", held: h11_summary_is_refused(text: h11_projection_summary(layout: gunbc.serving.serving_layout.host_6ce85c_layout, engines: h11_without_one_granted_naming())) && h11_summary_is_refused(text: h11_projection_summary(layout: gunbc.serving.serving_layout.host_6ce85c_layout, engines: h11_with_a_duplicate_naming())), observed: concat(h11_projection_summary(layout: gunbc.serving.serving_layout.host_6ce85c_layout, engines: h11_without_one_granted_naming()), concat(" | ", h11_projection_summary(layout: gunbc.serving.serving_layout.host_6ce85c_layout, engines: h11_with_a_duplicate_naming())))),
