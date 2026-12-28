@@ -299,3 +299,25 @@ test fn a_broken_field_wire_refuses_the_relabel_holds() -> Bool {
       d.head.reason == ^target_value_expr_operand_wire_malformed
   }
 }
+
+test fn a_target_without_reference_form_has_nothing_to_relabel_holds() -> Bool {
+  match v2.compiler.target_serialize.construct_spelling_under_declared_type(
+    node: v2.std.qualified_name.declaration_reference_node(qn: [ ^awf_prov, ^Q ], occurrence_id: std.occurrence_identity.OccurrenceSynthetic),
+    index: awfr_hand_index(),
+    target: v2.extdeps.languages.typescript.ts_sg2_type_expr_target_model()
+  ) {
+    std.optional.Absent => true
+    std.optional.Present { value: _ } => false
+  }
+}
+
+test fn a_target_without_reference_form_refuses_nothing_when_rust_refuses_holds() -> Bool {
+  match v2.compiler.target_serialize.construct_spelling_under_declared_type(
+    node: v2.std.qualified_name.declaration_reference_node(qn: [ ^E, ^Q ], occurrence_id: std.occurrence_identity.OccurrenceSynthetic),
+    index: awfr_hand_index(),
+    target: v2.extdeps.languages.typescript.ts_sg2_type_expr_target_model()
+  ) {
+    std.optional.Absent => true
+    std.optional.Present { value: _ } => false
+  }
+}
