@@ -2036,3 +2036,51 @@ test fn a_clock_advancing_exactly_the_pace_while_reads_run_to_the_ceiling_ends_i
     _ => false
   }
 }
+
+fn param5_permanent_override_handler(w: gunbc.machine_intake.mtcollins1_boot_dry_realization.MtCollins1BootWorld, call: v2.std.operation_realization.OperationCall) -> v2.std.operation_realization.OperationStep<gunbc.machine_intake.mtcollins1_boot_dry_realization.MtCollins1BootWorld> {
+  v2.std.operation_realization.OperationObserved {
+    observation: v2.std.operation_realization.ShellObserved { observation: extdeps.transports.shell.ShellProcessExited { exit_code: 0, stdout: "Set Boot Parameter 5\nParameter 5 data: Boot Flag Valid / Options apply to all future boots / BIOS EFI boot / Force PXE\n", stderr: "" } },
+    state: w,
+    elapsed: std.measure.second(count: 1),
+  }
+}
+
+fn matrix_param5_permanent_override_frame(world: gunbc.machine_intake.mtcollins1_boot_dry_realization.MtCollins1BootWorld) -> v2.std.witness_evaluation.WitnessEvaluationFrame<gunbc.machine_intake.mtcollins1_boot_dry_realization.MtCollins1BootWorld> {
+  let production = gunbc.machine_intake.mtcollins1_boot_dry_realization.mtcollins1_boot_dry_realization(identity: realization_identity, initial: world, epoch: v2.std.operation_realization.virtual_clock_origin())
+  let standing = std.list.first_where(xs: production.bindings, keep: fn(b) { b.at.operation == "ChassisBootParamGet" })
+  matrix_frame_over(realization: v2.std.operation_realization.OperationRealization {
+    identity: production.identity,
+    initial: production.initial,
+    epoch: production.epoch,
+    advance: production.advance,
+    bindings: concat(xs: filter(production.bindings, b => !(b.at.operation == "ChassisBootParamGet")), ys: match standing {
+      Present { value: b } => [v2.std.operation_realization.OperationBinding { at: b.at, handler: param5_permanent_override_handler }]
+      Absent => []
+    }),
+  })
+}
+
+fn run_attempt_with_param5_permanent_override(world: gunbc.machine_intake.mtcollins1_boot_dry_realization.MtCollins1BootWorld) -> v2.std.witness_evaluation.WitnessEvaluation<gunbc.machine_intake.mtcollins1_boot_run.MtCollins1BootAttempt, gunbc.machine_intake.mtcollins1_boot_dry_realization.MtCollins1BootWorld> {
+  v2.std.witness_evaluation.evaluate_in_witness_frame(
+    frame: matrix_param5_permanent_override_frame(world: world),
+    subject: fn(_scope) { boot_with_toolchain(toolchain: ready_toolchain()) },
+  )
+}
+
+test fn a_permanent_parameter_five_read_sets_no_power() -> Bool {
+  match run_attempt_with_param5_permanent_override(world: world_with_stale_override(lines: [])) {
+    v2.std.witness_evaluation.WitnessReturned { value: _, route } =>
+      count_named(route: route, name: "diagnostic.ipmi.Tool.ChassisBootDevWithOptions") == 1
+        && count_named(route: route, name: "diagnostic.ipmi.Tool.ChassisPowerControl") == 0
+    _ => false
+  }
+}
+
+test fn a_matching_parameter_five_read_issues_power_once() -> Bool {
+  match run_attempt(world: healthy_census_world()) {
+    v2.std.witness_evaluation.WitnessReturned { value: _, route } =>
+      count_named(route: route, name: "diagnostic.ipmi.Tool.ChassisBootDevWithOptions") == 1
+        && count_named(route: route, name: "diagnostic.ipmi.Tool.ChassisPowerControl") == 1
+    _ => false
+  }
+}
