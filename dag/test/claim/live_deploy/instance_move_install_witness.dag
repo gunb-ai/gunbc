@@ -1,0 +1,177 @@
+module test.claim.live_deploy.instance_move_install_witness
+
+data prior: String = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+data next: String = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+data held: String = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+
+fn lab() -> gunbc.live_deploy.desired.DesiredDeployment {
+  gunbc.live_deploy.desired.srv1_lab_desired_deployment()
+}
+
+fn prod() -> gunbc.live_deploy.desired.DesiredDeployment {
+  gunbc.live_deploy.desired.srv1_production_desired_deployment()
+}
+
+fn lab_spec() -> gunbc.live_deploy.spec.DeploymentSpec {
+  gunbc.live_deploy.desired.selected_deployment_spec(row: lab())
+}
+
+fn lab_plan_legs(full: Bool) -> gunbc.live_deploy.apply_legs.DeployApplyPlan {
+  let spec = lab_spec()
+  let target = test.claim.live_deploy.deploy_release_fixture.deploy_witness_release_target(spec: spec)
+  let plan = if full { test.claim.live_deploy.deploy_release_fixture.deploy_witness_full_install_plan(spec: spec) }
+    else { gunbc.live_deploy.member_identity.uniform_release_plan(roster: gunbc.live_deploy.member_observe.deployment_member_roster(spec: spec), target: target, mutation_for: m => gunbc.live_deploy.member_identity.KeepMember) }
+  gunbc.live_deploy.apply_legs.deploy_apply_plan_legs(spec: spec, plan: gunbc.live_deploy.instance_release_move.instance_move_install_member_plan(plan: plan), source_root: "/src", oidc_now: test.claim.live_deploy.apply_emission_projection.claim_oidc_now_for(spec: spec))
+}
+
+fn ready_legs(plan: gunbc.live_deploy.apply_legs.DeployApplyPlan) -> std.types.List<gunbc.live_deploy.apply_legs.DeployApplyLeg> {
+  match plan {
+    gunbc.live_deploy.apply_legs.ApplyPlanReady { legs } => legs
+    gunbc.live_deploy.apply_legs.ApplyPlanRefused { step: _, reason: _ } => []
+  }
+}
+
+fn installed_content(legs: std.types.List<gunbc.live_deploy.apply_legs.DeployApplyLeg>, path: String) -> extdeps.filesystem.filesystem_io.FilesystemFileObservation {
+  let matching = flat_map(legs, l => match l {
+    gunbc.live_deploy.apply_legs.ApplyLegInstallFile { step: _, command: _, dest, source } => if dest != path { [] } else { match source {
+      gunbc.live_deploy.apply_legs.Payload { bytes } => [bytes]
+      gunbc.live_deploy.apply_legs.Staged { source: _ } => []
+    } }
+    _ => []
+  })
+  match matching {
+    std.algebra.Cons { head: bytes, tail: _ } => extdeps.filesystem.filesystem_io.FilesystemFileRead { path: path, content: bytes }
+    std.algebra.Empty => extdeps.filesystem.filesystem_io.FilesystemFileIndeterminate { cause: concat("no fixture content for ", path) }
+  }
+}
+
+fn install_of(plan: gunbc.live_deploy.apply_legs.DeployApplyPlan, observe: fn(String) -> extdeps.filesystem.filesystem_io.FilesystemFileObservation, changed_before: Bool) -> gunbc.live_deploy.instance_release_move.InstanceMoveInstall {
+  gunbc.live_deploy.instance_release_move.instance_move_install_of_legs(row: lab(), plan: plan, observe: observe, changed_before: changed_before)
+}
+
+fn mutating(leg: gunbc.live_deploy.apply_legs.DeployApplyLeg) -> Bool {
+  match leg {
+    gunbc.live_deploy.apply_legs.ApplyLegInstallFile { step: _, command: _, dest: _, source: _ } => true
+    _ => gunbc.live_deploy.apply_legs.deploy_apply_leg_restarts(leg: leg)
+  }
+}
+
+fn switch_legs(install: gunbc.live_deploy.instance_release_move.InstanceMoveInstall) -> std.types.List<gunbc.live_deploy.apply_legs.DeployApplyLeg> {
+  match install {
+    gunbc.live_deploy.instance_release_move.InstallLegs { prepare: _, switch, changed: _ } => switch
+    gunbc.live_deploy.instance_release_move.InstallRefused { step: _, reason: _ } => []
+  }
+}
+
+fn prepare_legs(install: gunbc.live_deploy.instance_release_move.InstanceMoveInstall) -> std.types.List<gunbc.live_deploy.apply_legs.DeployApplyLeg> {
+  match install {
+    gunbc.live_deploy.instance_release_move.InstallLegs { prepare, switch: _, changed: _ } => prepare
+    gunbc.live_deploy.instance_release_move.InstallRefused { step: _, reason: _ } => []
+  }
+}
+
+test fn a_rerun_on_an_installed_host_writes_no_file_and_restarts_nothing() -> Bool {
+  let plan = lab_plan_legs(full: false)
+  let legs = ready_legs(plan: plan)
+  let install = install_of(plan: plan, observe: fn(path) { installed_content(legs: legs, path: path) }, changed_before: false)
+  let owed = concat(prepare_legs(install: install), switch_legs(install: install))
+  count(filter(legs, l => mutating(leg: l))) > 0
+    && count(owed) > 0
+    && !any(owed, l => mutating(leg: l))
+    && match install {
+      gunbc.live_deploy.instance_release_move.InstallLegs { prepare: _, switch: _, changed } => !changed
+      _ => false
+    }
+}
+
+data unit_dest: String = "/etc/systemd/system/gunbc-fixture-tree-remote.service"
+data unit_bytes: String = "[Unit]\nDescription=rendered\n"
+
+fn release_unit() -> std.types.NonEmptyStr {
+  match first(gunbc.live_deploy.instance_release_move.instance_move_release_units(row: lab())) {
+    std.optional.Present { value: u } => u.unit
+    std.optional.Absent => "no-release-unit" as std.types.NonEmptyStr
+  }
+}
+
+fn designed_legs() -> std.types.List<gunbc.live_deploy.apply_legs.DeployApplyLeg> {
+  [
+    gunbc.live_deploy.apply_legs.ApplyLegObjectSource,
+    gunbc.live_deploy.apply_legs.ApplyLegReport { step: "report", line: "install" },
+    gunbc.live_deploy.apply_legs.ApplyLegInstallFile {
+      step: "tree-remote-unit", command: extdeps.tools.gnu_coreutils.mkdir_parents_command(path: "/etc/systemd/system"),
+      dest: unit_dest, source: gunbc.live_deploy.apply_legs.Payload { bytes: unit_bytes },
+    },
+    gunbc.live_deploy.apply_legs.ApplyLegCommand { step: "daemon-reload", command: extdeps.sudo.elevation.sudo_elevate_command(command: extdeps.systemd.systemctl.systemctl_daemon_reload_argv()) },
+    gunbc.live_deploy.apply_legs.ApplyLegSystemctl { step: "tree-remote-enable", action: gunbc.live_deploy.apply_legs.Enable, unit: "gunbc-fixture-tree-remote.service" },
+    gunbc.live_deploy.apply_legs.ApplyLegSystemctl { step: "tree-remote-restart", action: gunbc.live_deploy.apply_legs.Restart, unit: "gunbc-fixture-tree-remote.service" },
+    gunbc.live_deploy.apply_legs.ApplyLegSystemctl { step: "serve-restart", action: gunbc.live_deploy.apply_legs.Restart, unit: release_unit() },
+  ]
+}
+
+fn host_holding(content: String, path: String) -> extdeps.filesystem.filesystem_io.FilesystemFileObservation {
+  extdeps.filesystem.filesystem_io.FilesystemFileRead { path: path, content: content }
+}
+
+fn designed_install(observe: fn(String) -> extdeps.filesystem.filesystem_io.FilesystemFileObservation, changed_before: Bool) -> gunbc.live_deploy.instance_release_move.InstanceMoveInstall {
+  install_of(plan: gunbc.live_deploy.apply_legs.ApplyPlanReady { legs: designed_legs() }, observe: observe, changed_before: changed_before)
+}
+
+fn switch_steps(install: gunbc.live_deploy.instance_release_move.InstanceMoveInstall) -> std.types.List<String> {
+  map(switch_legs(install: install), l => gunbc.live_deploy.apply_legs.deploy_apply_leg_step(leg: l))
+}
+
+fn prepare_steps(install: gunbc.live_deploy.instance_release_move.InstanceMoveInstall) -> std.types.List<String> {
+  map(prepare_legs(install: install), l => gunbc.live_deploy.apply_legs.deploy_apply_leg_step(leg: l))
+}
+
+test fn a_drifted_unit_owes_its_write_and_the_restarts_but_never_a_release_unit_restart() -> Bool {
+  let drifted_host = designed_install(observe: fn(path) { host_holding(content: "an older unit", path: path) }, changed_before: false)
+  let converged_host = designed_install(observe: fn(path) { host_holding(content: unit_bytes, path: path) }, changed_before: false)
+  release_unit() != ("no-release-unit" as std.types.NonEmptyStr)
+    && switch_steps(install: drifted_host) == ["tree-remote-unit", "daemon-reload", "tree-remote-enable", "tree-remote-restart"]
+    && switch_steps(install: converged_host) == ["tree-remote-enable"]
+    && prepare_steps(install: drifted_host) == prepare_steps(install: converged_host)
+}
+
+test fn an_interrupted_install_keeps_its_restarts_owed_until_its_marker_is_removed() -> Bool {
+  let resumed = designed_install(observe: fn(path) { host_holding(content: unit_bytes, path: path) }, changed_before: true)
+  switch_steps(install: resumed) == ["daemon-reload", "tree-remote-enable", "tree-remote-restart"]
+    && !any(prepare_steps(install: resumed), s => s == "tree-remote-unit")
+}
+
+test fn an_unreadable_install_target_refuses_the_install_rather_than_rewriting_it() -> Bool {
+  match designed_install(observe: fn(path) { extdeps.filesystem.filesystem_io.FilesystemFileIndeterminate { cause: "permission denied" } }, changed_before: false) {
+    gunbc.live_deploy.instance_release_move.InstallRefused { step, reason } => step == "install-file-readback" && std.algebra.string_contains(s: reason, pattern: "permission denied")
+    _ => false
+  }
+}
+
+test fn prepare_takes_only_legs_no_running_unit_can_observe() -> Bool {
+  let plan = lab_plan_legs(full: true)
+  let legs = ready_legs(plan: plan)
+  let install = install_of(plan: plan, observe: fn(path) { extdeps.filesystem.filesystem_io.FilesystemFileRead { path: path, content: "a host that has never been installed" } }, changed_before: false)
+  let prepare = prepare_legs(install: install)
+  let switch = switch_legs(install: install)
+  count(prepare) > 0 && count(switch) > 0
+    && all(prepare, l => gunbc.live_deploy.instance_release_move.instance_move_install_prepares(leg: l) && !mutating(leg: l))
+    && all(switch, l => !gunbc.live_deploy.instance_release_move.instance_move_install_prepares(leg: l))
+    && any(switch, l => mutating(leg: l))
+}
+
+test fn a_deployment_holding_the_role_singletons_refuses_the_install_and_names_the_broker_route() -> Bool {
+  let move = gunbc.live_deploy.instance_release_move.InstanceMove {
+    row: prod(),
+    current: gunbc.live_deploy.release_pair_delivery.pair_invocation_selection(base_root: "/opt/gunbc", head: prior as std.types.CommitSha, digest: held as std.types.NonEmptyStr),
+    target: gunbc.live_deploy.release_pair_delivery.pair_invocation_selection(base_root: "/opt/gunbc", head: next as std.types.CommitSha, digest: held as std.types.NonEmptyStr),
+    bootstrap: false,
+    disposition: gunbc.convergence_failure_disposition.LeaveRefused,
+  }
+  let candidate = gunbc.live_deploy.candidate_identity.CandidateRelease { revision: next as std.types.CommitSha, expected_surface_identity: std.content_hash.content_hash_atom(value: "surface" as std.types.NonEmptyStr) }
+  gunbc.live_deploy.spec.deployment_owns_the_host_approval_broker(spec: gunbc.live_deploy.desired.selected_deployment_spec(row: prod()))
+    && !gunbc.live_deploy.spec.deployment_owns_the_host_approval_broker(spec: lab_spec())
+    && match gunbc.live_deploy.instance_release_move.instance_move_install_plan(move: move, candidate: candidate) {
+      gunbc.live_deploy.apply_legs.ApplyPlanRefused { step, reason } => step == "approval-broker" && std.algebra.string_contains(s: reason, pattern: "gunbc_ci_approval_broker_dark_install_target")
+      _ => false
+    }
+}

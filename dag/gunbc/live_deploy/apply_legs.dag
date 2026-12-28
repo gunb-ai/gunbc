@@ -1718,3 +1718,75 @@ fn deploy_apply_membership_plan(spec: gunbc.live_deploy.spec.DeploymentSpec, pla
     )
   }
 }
+
+type InstallFileStanding
+  = InstallFileConverged
+  | InstallFileOwed
+  | InstallFileUnobservable { cause: String }
+
+fn deploy_apply_install_file_standing(reading: extdeps.filesystem.filesystem_io.FilesystemFileObservation, expected: String) -> InstallFileStanding {
+  match reading {
+    extdeps.filesystem.filesystem_io.FilesystemFileRead { path: _, content } => if content == expected { InstallFileConverged } else { InstallFileOwed }
+    extdeps.filesystem.filesystem_io.FilesystemFileAbsent(_) => InstallFileOwed
+    extdeps.filesystem.filesystem_io.FilesystemFileIndeterminate { cause } => InstallFileUnobservable { cause: cause }
+    extdeps.filesystem.filesystem_io.FilesystemFileObservationsDisagree { path: _, cause } => InstallFileUnobservable { cause: cause }
+    extdeps.filesystem.filesystem_io.FilesystemFileSubjectRefused { directory: _, name: _, cause } => InstallFileUnobservable { cause: cause }
+  }
+}
+
+fn deploy_apply_install_leg_standing(leg: DeployApplyLeg, observe: fn(String) -> extdeps.filesystem.filesystem_io.FilesystemFileObservation) -> InstallFileStanding? {
+  match leg {
+    ApplyLegInstallFile { step: _, command: _, dest, source } => match source {
+      Payload { bytes } => std.optional.Present { value: deploy_apply_install_file_standing(reading: observe(dest), expected: bytes) }
+      Staged { source: staged } => match observe(staged) {
+        extdeps.filesystem.filesystem_io.FilesystemFileRead { path: _, content } => std.optional.Present { value: deploy_apply_install_file_standing(reading: observe(dest), expected: content) }
+        _ => std.optional.Present { value: InstallFileUnobservable { cause: concat("the staged source cannot be read back: ", staged) } }
+      }
+    }
+    _ => std.optional.Absent
+  }
+}
+
+fn deploy_apply_leg_restarts(leg: DeployApplyLeg) -> Bool {
+  match leg {
+    ApplyLegSystemctl { step: _, action, unit: _ } => action != Enable
+    ApplyLegDiagnosedSystemctl { step: _, action, unit: _ } => action != Enable
+    ApplyLegCommand { step: _, command } => command == extdeps.sudo.elevation.sudo_elevate_command(command: extdeps.systemd.systemctl.systemctl_daemon_reload_argv())
+    _ => false
+  }
+}
+
+type DeployApplyOwedLegs
+  = ApplyLegsOwed { legs: std.types.List<DeployApplyLeg>, changed: Bool }
+  | ApplyLegsUnobservable { step: String, cause: String }
+
+type StandingLeg {
+  leg: DeployApplyLeg
+  standing: InstallFileStanding?
+}
+
+fn deploy_apply_owed_legs(
+  legs: std.types.List<DeployApplyLeg>,
+  observe: fn(String) -> extdeps.filesystem.filesystem_io.FilesystemFileObservation,
+  changed_before: Bool,
+) -> DeployApplyOwedLegs {
+  let read = map(legs, l => StandingLeg { leg: l, standing: deploy_apply_install_leg_standing(leg: l, observe: observe) })
+  let unobservable = flat_map(read, r => match r.standing {
+    std.optional.Present { value: InstallFileUnobservable { cause } } => [join([deploy_apply_leg_step(leg: r.leg), ": ", cause], "")]
+    _ => []
+  })
+  let owed_files = count(filter(read, r => r.standing == (std.optional.Present { value: InstallFileOwed })))
+  if count(unobservable) > 0 {
+    ApplyLegsUnobservable { step: "install-file-readback", cause: join(unobservable, "; ") }
+  } else {
+    let changed = changed_before || owed_files > 0
+    ApplyLegsOwed {
+      legs: flat_map(read, r => match r.standing {
+        std.optional.Present { value: InstallFileConverged } => []
+        std.optional.Present { value: _ } => [r.leg]
+        std.optional.Absent => if !changed && deploy_apply_leg_restarts(leg: r.leg) { [] } else { [r.leg] }
+      }),
+      changed: changed,
+    }
+  }
+}
