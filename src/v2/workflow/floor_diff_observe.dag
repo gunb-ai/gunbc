@@ -58,15 +58,15 @@ fn floor_base_ref_store_reason(name: String) -> String {
 }
 
 fn floor_env_override_or(env_name: std.types.NonEmptyStr, default: String) -> String {
-  let env = extdeps.shell.shell.Env.Get(name: env_name)
-  match env.value {
+  let env = gunbc.environment_value.environment_value_trimmed(name: env_name)
+  match env {
     std.optional.Present { value: raw } => raw
     std.optional.Absent => default
   }
 }
 
 fn floor_env_optional(env_name: std.types.NonEmptyStr) -> String? {
-  extdeps.shell.shell.Env.Get(name: env_name).value
+  gunbc.environment_value.environment_value_trimmed(name: env_name)
 }
 
 fn floor_push_before_refusal(prefix: String, detail: String) -> gunbc.diff_baseline.PushBeforeInput {
@@ -243,8 +243,8 @@ fn floor_run_git_diff_unified(base: String, head: String, mode: gunbc.ci.ci_diff
 }
 
 fn floor_observe_git_diff_unified(policy: gunbc.ci.ci_diff_policy.DiffPolicy) -> FloorUnifiedDiffResult {
-  let unified_injection = extdeps.shell.shell.Env.Get(name: "GUNBC_CI_DIFF_UNIFIED" as std.types.NonEmptyStr)
-  match unified_injection.value {
+  let unified_injection = gunbc.environment_value.environment_value_trimmed(name: "GUNBC_CI_DIFF_UNIFIED" as std.types.NonEmptyStr)
+  match unified_injection {
     std.optional.Present { value: injected } => UnifiedDiffOk { text: injected }
     std.optional.Absent =>
       match floor_resolve_baseline(policy: policy) {
@@ -408,8 +408,8 @@ fn floor_run_git_diff_name_status(base: String, head: String, mode: gunbc.ci.ci_
 }
 
 fn floor_observe_git_diff_name_status(policy: gunbc.ci.ci_diff_policy.DiffPolicy) -> FloorNameStatusDiffResult {
-  let name_status_injection = extdeps.shell.shell.Env.Get(name: "GUNBC_CI_DIFF_NAME_STATUS" as std.types.NonEmptyStr)
-  match name_status_injection.value {
+  let name_status_injection = gunbc.environment_value.environment_value_trimmed(name: "GUNBC_CI_DIFF_NAME_STATUS" as std.types.NonEmptyStr)
+  match name_status_injection {
     std.optional.Present { value: injected } =>
       floor_name_status_from_raw(raw: floor_decode_injected_name_status(injected: injected))
     std.optional.Absent =>

@@ -357,7 +357,7 @@ fn token_lifetime_wire(s: std.measure.Second) -> String {
 
 type AccessTokenLifetime sole_constructor { seconds: std.measure.Second }
 
-fn admit_token_lifetime(s: std.measure.Second) -> Optional<AccessTokenLifetime> {
+fn admit_token_lifetime(s: std.measure.Second) -> std.optional.Optional<AccessTokenLifetime> {
   if std.measure.second_count(s: s) < 1 {
     std.optional.Absent
   } else if std.measure.second_count(s: s) > std.measure.second_count(s: default_token_lifetime.ordinary_maximum) {
@@ -817,7 +817,7 @@ fn acquire_impersonated_access(
   match std.credentials.observe_acquisition_clock(label: "gcp-iam-generate-access-token") {
     std.credentials.AcquisitionClockUnread { detail: d } => GcpImpersonatedAccessClockUnread { detail: d }
     std.credentials.AcquisitionClockObserved { reading: acq } =>
-      match gcp.IAM.GenerateAccessToken(
+      match extdeps.cloud.gcp.iam.gcp.IAM.GenerateAccessToken(
         access_token: source_token,
         target_sa: target_service_account,
         scope: scopes,

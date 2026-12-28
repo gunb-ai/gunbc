@@ -5,6 +5,7 @@ use self::AliasDeclArityVerdict::*;
 use self::BoundFixpointOutcome::*;
 use self::ClosedAliasPeelVerdict::*;
 use self::DyingLitShape::*;
+use self::EmitLibRsAdmission::*;
 use self::FieldStorage::*;
 use self::FmArmAnalysis::*;
 use self::FmLoweringRefusal::*;
@@ -24,6 +25,7 @@ use self::NativeIngressStartupReading::*;
 use self::PhantomMarkerDecision::*;
 use self::PhantomZstMarker::*;
 use self::RecordLiteralPhantom::*;
+use self::RestDeclaredArm::*;
 use self::RestRefusalArm::*;
 use self::RustCallablePosition::*;
 use self::RustWireForm::*;
@@ -107,7 +109,8 @@ pub use crate::v1_compiler_infer_emit_info::{
     EmitGraphInfo, FnCallForwarding, SharedTypes, TypeDeclIndex, TypeSummary, TypeSummaryIndex,
     TypeSummaryQuestion, TypeSurfaceOccurrence, ValueRefIndex,
 };
-pub use crate::v1_compiler_infer_env::{authored_name, TypeEnv};
+use crate::v1_compiler_infer_env::TypeNodeUnidentifiedCause::*;
+pub use crate::v1_compiler_infer_env::{authored_name, TypeEnv, TypeNodeUnidentifiedCause};
 use crate::v1_compiler_infer_items::ItemKind::*;
 use crate::v1_compiler_infer_items::ItemLookup::*;
 pub use crate::v1_compiler_infer_items::{
@@ -7897,13 +7900,85 @@ pub fn emit_rust_selected(
             ),
             test_file_paths.clone(),
         );
+        let lib_rs_admission = admit_lib_rs_module_owners(
+            all_mod_paths.clone(),
+            v1_rt::concat(
+                v1_rt::concat(
+                    Rc::new({
+                        let mut __result = Vec::new();
+                        for f in shared_codec_impls_file.iter().cloned() {
+                            __result.push(f.path.clone());
+                        }
+                        __result
+                    }),
+                    Rc::new({
+                        let mut __result = Vec::new();
+                        for f in compiler_tests_file.iter().cloned() {
+                            __result.push(f.path.clone());
+                        }
+                        __result
+                    }),
+                ),
+                Rc::new({
+                    let mut __result = Vec::new();
+                    for f in cli_host_boundary_file.iter().cloned() {
+                        __result.push(f.path.clone());
+                    }
+                    __result
+                }),
+            ),
+            has_pipeline.clone(),
+            match output_form.clone() {
+                crate::v1_compiler_artifact::RustEmitOutputForm::StandaloneAssembly => true,
+                crate::v1_compiler_artifact::RustEmitOutputForm::WorkspaceFinalFiles => false,
+            },
+            partition_rows,
+        );
+        let lib_rs_refusals = match (*lib_rs_admission.clone()).clone() {
+            crate::v1_compiler_emit_rust::EmitLibRsAdmission::EmitLibRsAdmissionAdmitted {
+                shell_names: _,
+                ..
+            } => Rc::new(vec![]),
+            crate::v1_compiler_emit_rust::EmitLibRsAdmission::EmitLibRsAdmissionRefused {
+                module_basename,
+                packages,
+                ..
+            } => Rc::new(vec![crate::v1_std_core::make_error_node(
+                Rc::new(CompilerDiagnostic::Stage0PartitionOwnerEmissionRefused {
+                    module_basename: module_basename.clone(),
+                    packages: packages.clone(),
+                    span: crate::v1_std_core::no_span(),
+                }),
+                module_basename.clone(),
+            )]),
+        };
+        if ((lib_rs_refusals.clone().len() as i64) > 0) {
+            return Rc::new(crate::v1_compiler_emit_core_support::EmitResult {
+                files: Rc::new(vec![]),
+                diagnostics: v1_rt::concat(module_refusals.clone(), lib_rs_refusals.clone()),
+                emitted_edges: Rc::new(vec![]),
+                rust_crates: Rc::new(vec![]),
+            });
+        }
+        let lib_rs_shell_names = match (*lib_rs_admission.clone()).clone() {
+            crate::v1_compiler_emit_rust::EmitLibRsAdmission::EmitLibRsAdmissionAdmitted {
+                shell_names: names,
+                ..
+            } => names.clone(),
+            crate::v1_compiler_emit_rust::EmitLibRsAdmission::EmitLibRsAdmissionRefused {
+                ..
+            } => Rc::new(vec![]),
+        };
         let head_files = match output_form.clone() {
-            crate::v1_compiler_artifact::RustEmitOutputForm::StandaloneAssembly => Rc::new(vec![
-                emit_lib_rs_from_paths(all_mod_paths.clone(), has_pipeline.clone(), partition_rows),
-                main_file.clone(),
-            ]),
+            crate::v1_compiler_artifact::RustEmitOutputForm::StandaloneAssembly => {
+                emit_standalone_rust_lane(
+                    lib_rs_shell_names,
+                    has_pipeline.clone(),
+                    main_file.clone(),
+                )
+            }
             crate::v1_compiler_artifact::RustEmitOutputForm::WorkspaceFinalFiles => {
-                Rc::new(vec![main_file.clone()])
+                emit_workspace_final_lane(main_file.clone())
             }
         };
         let manifest_files = match output_form.clone() {
@@ -8686,113 +8761,12 @@ pub fn order_partial_lib_rs_mod_names(mod_names: Rc<Vec<String>>) -> Rc<Vec<Stri
     )
 }
 
-pub fn lib_rs_module_is_partition_owned(
-    partition_rows: Rc<Vec<Rc<GeneratedPartitionCrateRow>>>,
-    mod_name: String,
-) -> bool {
-    {
-        let mut __found = false;
-        for row in partition_rows.iter().cloned() {
-            if (crate::gunbc_stage0_stage0_partition_package_graph::stage0_partition_row_is_module_bearing_package(row.clone()) && { let mut __found = false; for m in row.modules.clone().iter().cloned() { if (m.clone() == mod_name.clone()) { __found = true; break; } } __found }) { __found = true; break; }
-        }
-        __found
-    }
-}
-
 pub fn stage0_package_name_to_crate_ident(package_name: String) -> String {
     v1_rt::replace(package_name.clone(), "-".to_string(), "_".to_string())
 }
 
 pub fn stage0_host_shell_partition_reexport_block(item_attr: String) -> String {
     Rc::new({ let mut __result = Vec::new(); for pkg in crate::gunbc_stage0_stage0_executable_assembly_generated::generated_host_shell_partition_dependencies().iter().cloned() { __result.push(v1_rt::concat(v1_rt::concat(v1_rt::concat(item_attr.clone(), "pub use ".to_string()), stage0_package_name_to_crate_ident(pkg.clone())), "::*;".to_string())); } __result }).join(&"\n".to_string())
-}
-
-pub fn emit_lib_rs_from_paths(
-    all_module_paths: Rc<Vec<String>>,
-    has_compiler_tests: bool,
-    partition_rows: Rc<Vec<Rc<GeneratedPartitionCrateRow>>>,
-) -> Rc<TextFile> {
-    {
-        let file_derived_names = Rc::new(
-            all_module_paths
-                .iter()
-                .cloned()
-                .map(lib_rs_mod_name_from_path)
-                .collect::<Vec<_>>(),
-        );
-        let shell_names = if has_compiler_tests.clone() {
-            Rc::new({
-                let mut __result = Vec::new();
-                for n in file_derived_names.iter().cloned() {
-                    if !lib_rs_module_is_partition_owned(partition_rows.clone(), n.clone()) {
-                        __result.push(n);
-                    }
-                }
-                __result
-            })
-        } else {
-            file_derived_names.clone()
-        };
-        let mod_names = if has_compiler_tests.clone() {
-            order_lib_rs_mod_names(shell_names.clone())
-        } else {
-            order_partial_lib_rs_mod_names(shell_names.clone())
-        };
-        let root_is_mixed_authorship = has_compiler_tests.clone();
-        let generated_item_attr = if root_is_mixed_authorship.clone() {
-            generated_rust_item_allow_attr()
-        } else {
-            "".to_string()
-        };
-        let root_allow_block = if root_is_mixed_authorship.clone() {
-            "".to_string()
-        } else {
-            v1_rt::concat(generated_rust_crate_allow_block(), "\n".to_string())
-        };
-        let mod_decls = Rc::new({
-            let mut __result = Vec::new();
-            for n in mod_names.iter().cloned() {
-                __result.push(v1_rt::concat(
-                    generated_item_attr.clone(),
-                    emit_lib_rs_mod_decl(n.clone()),
-                ));
-            }
-            __result
-        });
-        let hand_maintained_mods = if has_compiler_tests.clone() {
-            crate::gunbc_stage0_stage0_crate_layout_generated::generated_pub_mod_block()
-        } else {
-            "".to_string()
-        };
-        let test_mod = if has_compiler_tests.clone() {
-            v1_rt::concat(
-                v1_rt::concat(
-                    "\n\n#[cfg(test)]\n".to_string(),
-                    generated_item_attr.clone(),
-                ),
-                "mod compiler_tests;".to_string(),
-            )
-        } else {
-            "".to_string()
-        };
-        let partition_reexports = if has_compiler_tests.clone() {
-            v1_rt::concat(
-                stage0_host_shell_partition_reexport_block(generated_item_attr.clone()),
-                "\n\n".to_string(),
-            )
-        } else {
-            "".to_string()
-        };
-        let shared_types = emit_non_empty_wrappers();
-        let content = v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("// Generated by v1 compiler -- do not edit.\n\n".to_string(), root_allow_block.clone()), "#![deny(unreachable_patterns)]\n".to_string()), "#![recursion_limit = \"256\"]\n\n".to_string()), generated_item_attr.clone()), "use im::{OrdSet as BTreeSet, Vector as Vec};\n\n".to_string()), partition_reexports.clone()), mod_decls.clone().join(&"\n".to_string())), hand_maintained_mods.clone()), "\n\n".to_string()), shared_types.clone()), test_mod.clone());
-        Rc::new(crate::v1_std_core::TextFile {
-            path: v1_rt::concat(
-                v1_rt::concat(rust_source_root(), "lib".to_string()),
-                rust_source_ext(),
-            ),
-            content: v1_rt::concat(content.clone(), "\n".to_string()),
-        })
-    }
 }
 
 pub fn build_module_export_sets(
@@ -45749,19 +45723,22 @@ pub fn emit_rest_call(
             "compile_error!(\"rest transport declares both config-level auth and auth_basic - one auth authority per operation (gunbc.design_argument::single_authority)\");".to_string()
         } else {
             {
-                let client_init = emit_rest_client_init(transport.clone(), source_indices.clone());
+                let client_init =
+                    emit_rest_client_init(transport.clone(), source_indices.clone(), env.clone());
                 let url_line = emit_rest_url_line(
                     transport.clone(),
                     op_name,
                     emit_rest_url_base(endpoint_answer),
                     source_indices.clone(),
                 );
-                let http_method = emit_rest_http_method(transport.clone(), source_indices.clone());
+                let http_method =
+                    emit_rest_http_method(transport.clone(), source_indices.clone(), env.clone());
                 let auth_line = emit_rest_auth_line(
                     transport.clone(),
                     service_item.clone(),
                     http_method,
                     source_indices.clone(),
+                    env.clone(),
                 );
                 let basic_auth_line =
                     emit_rest_basic_auth_line(transport.clone(), source_indices.clone());
@@ -45848,30 +45825,179 @@ pub fn emit_rest_call(
     }
 }
 
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(tag = "_variant")]
+pub enum RestDeclaredArm {
+    RestArmOfDeclaration { arm: String },
+    RestArmRefused { reason: String },
+}
+
+pub fn rest_declared_arm(
+    value: Rc<Node>,
+    owner: Rc<DeclarationRef>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+    env: Rc<TypeEnv>,
+) -> Rc<RestDeclaredArm> {
+    {
+        let expected = v1_rt::concat(
+            "a variant of ".to_string(),
+            crate::std_decl_ref::declaration_ref_display_key(owner.clone()),
+        );
+        match value.inferred.clone().as_deref().cloned() {
+    Some(crate::v1_std_core::InferredNode::Resolved { node: owner_node, .. }) => match (*crate::v1_compiler_infer_env::declaration_reading_of_type_node(owner_node.clone(), source_indices.clone(), env.clone())).clone() {
+    crate::v1_compiler_infer_env::TypeNodeDeclarationReading::TypeNodeNamesDeclaration { declaration: resolved, .. } => if crate::std_decl_ref::declaration_ref_eq(resolved.clone(), owner.clone()) {
+            {
+                let arm = crate::v1_std_core::qualified_last_segment(crate::v1_std_core::authored_name_at(source_indices.clone(), value.clone()));
+match crate::v1_std_core::find_child_named(owner_node.clone(), arm.clone(), source_indices.clone()) {
+    Some(_) => Rc::new(RestDeclaredArm::RestArmOfDeclaration {
+    arm: arm.clone(),
+}),
+    std::option::Option::None => Rc::new(RestDeclaredArm::RestArmRefused {
+    reason: v1_rt::concat("expected ".to_string(), v1_rt::concat(expected.clone(), v1_rt::concat(", found '".to_string(), v1_rt::concat(arm.clone(), "', which it does not declare".to_string())))),
+}),
+}
+}
+        } else {
+            Rc::new(RestDeclaredArm::RestArmRefused {
+    reason: v1_rt::concat("expected ".to_string(), v1_rt::concat(expected.clone(), v1_rt::concat(", found a value of ".to_string(), crate::std_decl_ref::declaration_ref_display_key(resolved.clone())))),
+})
+        },
+    crate::v1_compiler_infer_env::TypeNodeDeclarationReading::TypeNodeUnidentified { cause: cause, .. } => if rest_value_is_unbound_bare_name(value.clone(), source_indices.clone()) {
+            rest_bare_arm_of_owner(value.clone(), owner.clone(), expected.clone(), source_indices.clone(), env.clone())
+        } else {
+            Rc::new(RestDeclaredArm::RestArmRefused {
+    reason: v1_rt::concat("expected ".to_string(), v1_rt::concat(expected.clone(), v1_rt::concat(", found a value whose type names no declaration: ".to_string(), rest_type_node_unidentified_text(cause.clone())))),
+})
+        },
+},
+    _ => if rest_value_is_unbound_bare_name(value.clone(), source_indices.clone()) {
+            rest_bare_arm_of_owner(value.clone(), owner.clone(), expected.clone(), source_indices.clone(), env.clone())
+        } else {
+            Rc::new(RestDeclaredArm::RestArmRefused {
+    reason: v1_rt::concat("expected ".to_string(), v1_rt::concat(expected.clone(), ", found a value whose type is not resolved".to_string())),
+})
+        },
+}
+    }
+}
+
+pub fn rest_value_is_unbound_bare_name(
+    value: Rc<Node>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> bool {
+    {
+        let unqualified = (crate::v1_compiler_infer_env::qualified_all_but_last(
+            crate::v1_std_core::authored_name_at(source_indices, value.clone()),
+        ) == "".to_string());
+        match (*value.expr_data.clone()).clone() {
+            crate::v1_std_core::ExprData::ExprVar {
+                binding_kind: std::option::Option::None,
+                ..
+            } => unqualified,
+            _ => false,
+        }
+    }
+}
+
+pub fn rest_bare_arm_of_owner(
+    value: Rc<Node>,
+    owner: Rc<DeclarationRef>,
+    expected: String,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+    env: Rc<TypeEnv>,
+) -> Rc<RestDeclaredArm> {
+    {
+        let arm = crate::v1_std_core::authored_name_at(source_indices, value);
+        match crate::v1_compiler_infer_env::declaration_node_of_ref(owner, env.clone()) {
+            Some(owner_decl) => match crate::v1_compiler_infer_env::variant_arm_type_projection(
+                env.clone(),
+                owner_decl.clone(),
+                arm.clone(),
+            ) {
+                Some(_) => Rc::new(RestDeclaredArm::RestArmOfDeclaration { arm: arm.clone() }),
+                std::option::Option::None => Rc::new(RestDeclaredArm::RestArmRefused {
+                    reason: v1_rt::concat(
+                        "expected ".to_string(),
+                        v1_rt::concat(
+                            expected.clone(),
+                            v1_rt::concat(
+                                ", found '".to_string(),
+                                v1_rt::concat(
+                                    arm.clone(),
+                                    "', which it does not declare as a unit arm".to_string(),
+                                ),
+                            ),
+                        ),
+                    ),
+                }),
+            },
+            std::option::Option::None => Rc::new(RestDeclaredArm::RestArmRefused {
+                reason: v1_rt::concat(
+                    "expected ".to_string(),
+                    v1_rt::concat(
+                        expected.clone(),
+                        ", which no module in this closure declares".to_string(),
+                    ),
+                ),
+            }),
+        }
+    }
+}
+
+pub fn rest_type_node_unidentified_text(cause: Rc<TypeNodeUnidentifiedCause>) -> String {
+    match (*cause.clone()).clone() {
+    crate::v1_compiler_infer_env::TypeNodeUnidentifiedCause::TypeNodeAuthoredNameEmpty => "its type node carries no name".to_string(),
+    crate::v1_compiler_infer_env::TypeNodeUnidentifiedCause::TypeNodeNameDeclaredNowhere { name: n, .. } => v1_rt::concat("no module declares ".to_string(), n.clone()),
+    crate::v1_compiler_infer_env::TypeNodeUnidentifiedCause::TypeNodeSpanDeclaresNothing { name: n, .. } => v1_rt::concat("the span of ".to_string(), v1_rt::concat(n.clone(), " declares nothing".to_string())),
+    crate::v1_compiler_infer_env::TypeNodeUnidentifiedCause::TypeNodeCarriesNoSpan { name: n, .. } => v1_rt::concat(n.clone(), " carries no span".to_string()),
+    crate::v1_compiler_infer_env::TypeNodeUnidentifiedCause::TypeNodeQualifierMatchesNoDeclarer { qualified: q, .. } => v1_rt::concat("no declarer matches the qualifier of ".to_string(), q.clone()),
+}
+}
+
+pub fn rest_arm_refused_compile_error(property: String, reason: String) -> String {
+    v1_rt::concat(
+        "compile_error!(\"rest transport ".to_string(),
+        v1_rt::concat(
+            property.clone(),
+            v1_rt::concat(
+                ": ".to_string(),
+                v1_rt::concat(
+                    crate::v1_compiler_emit_core_support::escape_string_literal_body(reason),
+                    "\");".to_string(),
+                ),
+            ),
+        ),
+    )
+}
+
 pub fn emit_rest_client_init(
     transport: Rc<Node>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+    env: Rc<TypeEnv>,
 ) -> String {
-    match crate::v1_std_core::transport_tls_posture(transport, source_indices) {
-        Some(p) => {
-            if (p.clone() == "InsecureAcceptAnyCert".to_string()) {
-                "let client = reqwest::Client::builder().user_agent(\"gunbc/1.0\").danger_accept_invalid_certs(true).build()?;".to_string()
-            } else {
-                if (p.clone() == "VerifyPeer".to_string()) {
+    match crate::v1_std_core::transport_tls(transport, source_indices.clone()) {
+        Some(tls) => match (*rest_declared_arm(
+            tls.clone(),
+            crate::v1_compiler_infer_service::rest_tls_posture_declaration(),
+            source_indices.clone(),
+            env,
+        ))
+        .clone()
+        {
+            crate::v1_compiler_emit_rust::RestDeclaredArm::RestArmOfDeclaration {
+                arm: p, ..
+            } => {
+                if (p.clone() == "InsecureAcceptAnyCert".to_string()) {
+                    "let client = reqwest::Client::builder().user_agent(\"gunbc/1.0\").danger_accept_invalid_certs(true).build()?;".to_string()
+                } else {
                     "let client = reqwest::Client::builder().user_agent(\"gunbc/1.0\").build()?;"
                         .to_string()
-                } else {
-                    v1_rt::concat(
-                        v1_rt::concat(
-                            "compile_error!(\"rest transport tls: unrecognized posture '"
-                                .to_string(),
-                            p.clone(),
-                        ),
-                        "'\");".to_string(),
-                    )
                 }
             }
-        }
+            crate::v1_compiler_emit_rust::RestDeclaredArm::RestArmRefused { reason: r, .. } => {
+                rest_arm_refused_compile_error("tls".to_string(), r.clone())
+            }
+        },
         std::option::Option::None => {
             "let client = reqwest::Client::builder().user_agent(\"gunbc/1.0\").build()?;"
                 .to_string()
@@ -45940,15 +46066,30 @@ pub fn emit_rest_basic_auth_line(
 pub fn emit_rest_http_method(
     transport: Rc<Node>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+    env: Rc<TypeEnv>,
 ) -> String {
     match crate::v1_std_core::transport_method(transport, source_indices.clone()) {
-        Some(m) => match m.inferred.clone().as_deref().cloned() {
-            Some(crate::v1_std_core::InferredNode::Resolved { node: _, .. }) => {
-                let method_name =
-                    crate::v1_std_core::expr_var_name_at(m.clone(), source_indices.clone());
-                crate::std_unicode_scalar::ascii_lowercase(method_name)
+        Some(m) => match (*rest_declared_arm(
+            m.clone(),
+            crate::v1_compiler_infer_service::rest_http_method_declaration(),
+            source_indices.clone(),
+            env,
+        ))
+        .clone()
+        {
+            crate::v1_compiler_emit_rust::RestDeclaredArm::RestArmOfDeclaration {
+                arm: method_name,
+                ..
+            } => crate::std_unicode_scalar::ascii_lowercase(method_name.clone()),
+            crate::v1_compiler_emit_rust::RestDeclaredArm::RestArmRefused { reason: r, .. } => {
+                v1_rt::concat(
+                    "compile_error!(\"rest transport method: ".to_string(),
+                    v1_rt::concat(
+                        crate::v1_compiler_emit_core_support::escape_string_literal_body(r.clone()),
+                        "\")".to_string(),
+                    ),
+                )
             }
-            _ => "compile_error!(\"transport method type not resolved\")".to_string(),
         },
         std::option::Option::None => {
             "compile_error!(\"transport method not specified\")".to_string()
@@ -46135,6 +46276,7 @@ pub fn emit_rest_auth_line(
     service_item: Rc<Node>,
     http_method: String,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+    env: Rc<TypeEnv>,
 ) -> String {
     {
         let auth_scheme =
@@ -46160,20 +46302,53 @@ pub fn emit_rest_auth_line(
     std::option::Option::None => "compile_error!(\"service config has auth but no auth_input or auth_source\")".to_string(),
 }
                 };
-                match (*auth.expr_data.clone()).clone() {
-    crate::v1_std_core::ExprData::ExprVar { binding_kind: _, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("let request = client.".to_string(), http_method.clone()), "(&url)\n    .header(\"Authorization\", format!(\"Bearer {}\", ".to_string()), token_param.clone()), "));".to_string()),
-    crate::v1_std_core::ExprData::ExprCall { .. } => {
-                let header_name = match auth.children.clone().first().cloned() {
-    Some(arg_node) => match (*crate::v1_std_core::arg_value(arg_node.clone()).expr_data.clone()).clone() {
+                match (*rest_declared_arm(
+                    auth.clone(),
+                    crate::v1_compiler_infer_service::rest_auth_scheme_declaration(),
+                    source_indices.clone(),
+                    env,
+                ))
+                .clone()
+                {
+                    crate::v1_compiler_emit_rust::RestDeclaredArm::RestArmOfDeclaration {
+                        arm: scheme,
+                        ..
+                    } => {
+                        if (scheme.clone() == "Bearer".to_string()) {
+                            v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("let request = client.".to_string(), http_method.clone()), "(&url)\n    .header(\"Authorization\", format!(\"Bearer {}\", ".to_string()), token_param.clone()), "));".to_string())
+                        } else {
+                            if (scheme.clone() == "Header".to_string()) {
+                                match auth.children.clone().first().cloned() {
+    Some(arg_node) => {
+                        let header_name = match (*crate::v1_std_core::arg_value(arg_node.clone()).expr_data.clone()).clone() {
     crate::v1_std_core::ExprData::ExprLiteral { value: ref __rc_value, .. } if matches!(__rc_value.as_ref(), crate::std_syntax::LiteralValue::LitStr { value: _, .. }) => { let crate::std_syntax::LiteralValue::LitStr { value: s, .. } = __rc_value.as_ref() else { unreachable!() }; s.clone() },
     _ => crate::v1_compiler_emit::emit_simple_expr(crate::v1_std_core::arg_value(arg_node.clone()), RenderTarget::Rust, source_indices.clone()),
-},
-    std::option::Option::None => "x-api-key".to_string(),
 };
 v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("let request = client.".to_string(), http_method.clone()), "(&url)\n    .header(\"".to_string()), header_name.clone()), "\", ".to_string()), token_param.clone()), ");".to_string())
 },
-    _ => v1_rt::concat(v1_rt::concat("compile_error!(\"unrecognized auth scheme expression shape\"); let request = client.".to_string(), http_method.clone()), "(&url);".to_string()),
+    std::option::Option::None => v1_rt::concat(v1_rt::concat("compile_error!(\"rest transport auth: scheme Header carries no header name\"); let request = client.".to_string(), http_method.clone()), "(&url);".to_string()),
 }
+                            } else {
+                                v1_rt::concat("compile_error!(\"rest transport auth: scheme ".to_string(), v1_rt::concat(scheme.clone(), v1_rt::concat(" is not realized by the rest transport\"); let request = client.".to_string(), v1_rt::concat(http_method.clone(), "(&url);".to_string()))))
+                            }
+                        }
+                    }
+                    crate::v1_compiler_emit_rust::RestDeclaredArm::RestArmRefused {
+                        reason: r,
+                        ..
+                    } => v1_rt::concat(
+                        "compile_error!(\"rest transport auth: ".to_string(),
+                        v1_rt::concat(
+                            crate::v1_compiler_emit_core_support::escape_string_literal_body(
+                                r.clone(),
+                            ),
+                            v1_rt::concat(
+                                "\"); let request = client.".to_string(),
+                                v1_rt::concat(http_method.clone(), "(&url);".to_string()),
+                            ),
+                        ),
+                    ),
+                }
             }
             std::option::Option::None => {
                 if crate::v1_std_core::transport_has_auth(transport.clone(), source_indices.clone())
@@ -46846,22 +47021,34 @@ pub fn emit_plain_response_body(
     op_node: Rc<Node>,
     transport: Rc<Node>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+    env: Rc<TypeEnv>,
 ) -> String {
     {
-        let is_text = match crate::v1_std_core::transport_response_format(
-            transport,
-            source_indices.clone(),
-        ) {
-            Some(fmt) => {
-                (crate::v1_std_core::authored_name_at(source_indices.clone(), fmt.clone())
-                    == "Text".to_string())
-            }
-            std::option::Option::None => false,
-        };
-        if is_text.clone() {
-            "Ok(__rest_text.clone())".to_string()
-        } else {
-            "let result = serde_json::from_str(&__rest_text)?;\nOk(result)".to_string()
+        let json_body = "let result = serde_json::from_str(&__rest_text)?;\nOk(result)".to_string();
+        match crate::v1_std_core::transport_response_format(transport, source_indices.clone()) {
+            Some(fmt) => match (*rest_declared_arm(
+                fmt.clone(),
+                crate::v1_compiler_infer_service::rest_wire_format_declaration(),
+                source_indices.clone(),
+                env,
+            ))
+            .clone()
+            {
+                crate::v1_compiler_emit_rust::RestDeclaredArm::RestArmOfDeclaration {
+                    arm: a,
+                    ..
+                } => {
+                    if (a.clone() == "Text".to_string()) {
+                        "Ok(__rest_text.clone())".to_string()
+                    } else {
+                        json_body
+                    }
+                }
+                crate::v1_compiler_emit_rust::RestDeclaredArm::RestArmRefused {
+                    reason: r, ..
+                } => rest_arm_refused_compile_error("response_format".to_string(), r.clone()),
+            },
+            std::option::Option::None => json_body,
         }
     }
 }
@@ -46994,9 +47181,19 @@ pub fn emit_rust_rest_result_lowering(
 ) -> String {
     {
         let decode = if has_from_key_fields(op_node.clone(), source_indices.clone()) {
-            emit_from_key_extraction(op_node.clone(), source_indices.clone(), shared_types, env)
+            emit_from_key_extraction(
+                op_node.clone(),
+                source_indices.clone(),
+                shared_types,
+                env.clone(),
+            )
         } else {
-            emit_plain_response_body(op_node.clone(), transport, source_indices.clone())
+            emit_plain_response_body(
+                op_node.clone(),
+                transport,
+                source_indices.clone(),
+                env.clone(),
+            )
         };
         v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("let response = match request.send().await {\n".to_string(), "    Ok(response) => response,\n".to_string()), "    Err(error) => return Ok(".to_string()), rust_rest_refused(Rc::new(RestRefusalArm::RestTransportRefusedArm))), "),\n".to_string()), "};\n".to_string()), "let status = response.status().as_u16();\n".to_string()), "let __rest_text = match response.text().await {\n".to_string()), "    Ok(text) => text,\n".to_string()), "    Err(_error) => return Ok(".to_string()), rust_rest_refused(Rc::new(RestRefusalArm::RestBodyReadRefusedArm))), "),\n".to_string()), "};\n".to_string()), "if !(200..300).contains(&status) {\n".to_string()), "    return Ok(".to_string()), rust_rest_refused(Rc::new(RestRefusalArm::RestStatusRefusedArm))), ");\n".to_string()), "}\n".to_string()), "let __rest_decoded = (|| -> std::result::Result<".to_string()), output_type.clone()), ", std::boxed::Box<dyn std::error::Error>> {\n".to_string()), decode.clone()), "\n".to_string()), "})();\n".to_string()), "match __rest_decoded {\n".to_string()), "    Ok(answer) => Ok(".to_string()), rust_rest_answered("answer".to_string())), "),\n".to_string()), "    Err(_error) => Ok(".to_string()), rust_rest_refused(Rc::new(RestRefusalArm::RestBodyDecodeUninhabitedArm {
     declared_output: output_type.clone(),
@@ -54283,6 +54480,139 @@ pub fn emit_dry_run_module() -> Rc<GeneratedFileFacts> {
             crate_targets: Rc::new(vec![]),
         })
     }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(tag = "_variant")]
+pub enum EmitLibRsAdmission {
+    EmitLibRsAdmissionAdmitted {
+        shell_names: Rc<Vec<String>>,
+    },
+    EmitLibRsAdmissionRefused {
+        module_basename: String,
+        packages: Rc<Vec<String>>,
+    },
+}
+
+pub fn admit_lib_rs_module_owners(
+    all_module_paths: Rc<Vec<String>>,
+    written_module_paths: Rc<Vec<String>>,
+    has_compiler_tests: bool,
+    standalone: bool,
+    partition_rows: Rc<Vec<Rc<GeneratedPartitionCrateRow>>>,
+) -> Rc<EmitLibRsAdmission> {
+    {
+        let file_derived_names = Rc::new(
+            all_module_paths
+                .iter()
+                .cloned()
+                .map(lib_rs_mod_name_from_path)
+                .collect::<Vec<_>>(),
+        );
+        let written_names = Rc::new(
+            written_module_paths
+                .iter()
+                .cloned()
+                .map(lib_rs_mod_name_from_path)
+                .collect::<Vec<_>>(),
+        );
+        let owner_inputs = crate::gunbc_stage0_stage0_emitted_edge_admission::stage0_generated_partition_rows_to_owner_inputs(partition_rows);
+        match (*crate::gunbc_stage0_stage0_emitted_edge_admission::stage0_lib_rs_declaration_owners(file_derived_names.clone(), written_names, has_compiler_tests.clone(), standalone, owner_inputs)).clone() {
+    crate::gunbc_stage0_stage0_emitted_edge_admission::Stage0LibRsDeclarationOwners::Stage0LibRsDeclarationOwnersRefused { module_basename, packages, .. } => Rc::new(EmitLibRsAdmission::EmitLibRsAdmissionRefused {
+    module_basename: module_basename.clone(),
+    packages: packages.clone(),
+}),
+    crate::gunbc_stage0_stage0_emitted_edge_admission::Stage0LibRsDeclarationOwners::Stage0LibRsDeclarationOwnersChecked { host_shell_modules: host_shell_modules, .. } => Rc::new(EmitLibRsAdmission::EmitLibRsAdmissionAdmitted {
+    shell_names: if has_compiler_tests.clone() {
+            host_shell_modules.clone()
+        } else {
+            file_derived_names.clone()
+        },
+}),
+}
+    }
+}
+
+pub fn render_lib_rs_from_paths(
+    shell_names: Rc<Vec<String>>,
+    has_compiler_tests: bool,
+) -> Rc<TextFile> {
+    {
+        let mod_names = if has_compiler_tests.clone() {
+            order_lib_rs_mod_names(shell_names.clone())
+        } else {
+            order_partial_lib_rs_mod_names(shell_names.clone())
+        };
+        let root_is_mixed_authorship = has_compiler_tests.clone();
+        let generated_item_attr = if root_is_mixed_authorship.clone() {
+            generated_rust_item_allow_attr()
+        } else {
+            "".to_string()
+        };
+        let root_allow_block = if root_is_mixed_authorship.clone() {
+            "".to_string()
+        } else {
+            v1_rt::concat(generated_rust_crate_allow_block(), "\n".to_string())
+        };
+        let mod_decls = Rc::new({
+            let mut __result = Vec::new();
+            for n in mod_names.iter().cloned() {
+                __result.push(v1_rt::concat(
+                    generated_item_attr.clone(),
+                    emit_lib_rs_mod_decl(n.clone()),
+                ));
+            }
+            __result
+        });
+        let hand_maintained_mods = if has_compiler_tests.clone() {
+            crate::gunbc_stage0_stage0_crate_layout_generated::generated_pub_mod_block()
+        } else {
+            "".to_string()
+        };
+        let test_mod = if has_compiler_tests.clone() {
+            v1_rt::concat(
+                v1_rt::concat(
+                    "\n\n#[cfg(test)]\n".to_string(),
+                    generated_item_attr.clone(),
+                ),
+                "mod compiler_tests;".to_string(),
+            )
+        } else {
+            "".to_string()
+        };
+        let partition_reexports = if has_compiler_tests.clone() {
+            v1_rt::concat(
+                stage0_host_shell_partition_reexport_block(generated_item_attr.clone()),
+                "\n\n".to_string(),
+            )
+        } else {
+            "".to_string()
+        };
+        let shared_types = emit_non_empty_wrappers();
+        let content = v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("// Generated by v1 compiler -- do not edit.\n\n".to_string(), root_allow_block.clone()), "#![deny(unreachable_patterns)]\n".to_string()), "#![recursion_limit = \"256\"]\n\n".to_string()), generated_item_attr.clone()), "use im::{OrdSet as BTreeSet, Vector as Vec};\n\n".to_string()), partition_reexports.clone()), mod_decls.clone().join(&"\n".to_string())), hand_maintained_mods.clone()), "\n\n".to_string()), shared_types.clone()), test_mod.clone());
+        Rc::new(crate::v1_std_core::TextFile {
+            path: v1_rt::concat(
+                v1_rt::concat(rust_source_root(), "lib".to_string()),
+                rust_source_ext(),
+            ),
+            content: v1_rt::concat(content.clone(), "\n".to_string()),
+        })
+    }
+}
+
+pub fn emit_standalone_rust_lane(
+    shell_names: Rc<Vec<String>>,
+    has_compiler_tests: bool,
+    main_file: Rc<TextFile>,
+) -> Rc<Vec<Rc<TextFile>>> {
+    {
+        let lib_file = render_lib_rs_from_paths(shell_names, has_compiler_tests);
+        Rc::new(vec![lib_file.clone(), main_file.clone()])
+    }
+}
+
+pub fn emit_workspace_final_lane(main_file: Rc<TextFile>) -> Rc<Vec<Rc<TextFile>>> {
+    Rc::new(vec![main_file.clone()])
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
