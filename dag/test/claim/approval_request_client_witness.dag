@@ -48,17 +48,17 @@ fn would_dial(st: gunbc.auth.approval_request_client.ApprovalOriginStanding) -> 
 
 test fn todays_broker_writer_on_the_srv1_holder_is_dialable_from_srv1() -> Bool {
   would_dial(st: gunbc.auth.approval_request_client.classify_approval_origin(origin: gunbc.auth.approval_request_client.approval_loopback_origin_for(writer: gunbc.auth.approval_writer_authority.BrokerProcess, realization: gunbc.live_deploy.desired.prod_role_actuated_realization()), executor: on_host(h: "srv1")))
-    == ["srv1", gunbc.auth.approval_broker_endpoint.approval_broker_loopback_base_url(port: gunbc.auth.approval_broker_endpoint.approval_broker_listen_port) as String]
+    == [gunbc.fleet.fleet_host_identity.operator_host_dc8318 as String, gunbc.auth.approval_broker_endpoint.approval_broker_loopback_base_url(port: gunbc.auth.approval_broker_endpoint.approval_broker_listen_port) as String]
 }
 
 test fn a_broker_writer_on_a_srv2_holder_is_dialable_from_srv2() -> Bool {
   would_dial(st: gunbc.auth.approval_request_client.classify_approval_origin(origin: gunbc.auth.approval_request_client.approval_loopback_origin_for(writer: gunbc.auth.approval_writer_authority.BrokerProcess, realization: srv2_holds()), executor: on_host(h: "srv2")))
-    == ["srv2", gunbc.auth.approval_broker_endpoint.approval_broker_loopback_base_url(port: gunbc.auth.approval_broker_endpoint.approval_broker_listen_port) as String]
+    == [gunbc.fleet.fleet_host_identity.operator_host_c7e1f9 as String, gunbc.auth.approval_broker_endpoint.approval_broker_loopback_base_url(port: gunbc.auth.approval_broker_endpoint.approval_broker_listen_port) as String]
 }
 
 test fn a_broker_writer_on_a_srv2_holder_refuses_a_srv1_executor_before_any_request() -> Bool {
   match gunbc.auth.approval_request_client.classify_approval_origin(origin: gunbc.auth.approval_request_client.approval_loopback_origin_for(writer: gunbc.auth.approval_writer_authority.BrokerProcess, realization: srv2_holds()), executor: on_host(h: "srv1")) {
-    gunbc.auth.approval_request_client.ApprovalExecutorNotTheOriginHost { origin_host, executor_host } => (origin_host as String) == "srv2" && executor_host == "srv1"
+    gunbc.auth.approval_request_client.ApprovalExecutorNotTheOriginHost { origin_host, executor_host } => (origin_host as String) == gunbc.fleet.fleet_host_identity.operator_host_c7e1f9 as String && executor_host == gunbc.fleet.fleet_host_identity.operator_host_dc8318 as String
     _ => false
   }
 }
@@ -66,9 +66,9 @@ test fn a_broker_writer_on_a_srv2_holder_refuses_a_srv1_executor_before_any_requ
 test fn the_roadmap_writer_changes_the_endpoint_and_keeps_the_holders_host() -> Bool {
   let r = srv2_holds()
   would_dial(st: gunbc.auth.approval_request_client.classify_approval_origin(origin: gunbc.auth.approval_request_client.approval_loopback_origin_for(writer: gunbc.auth.approval_writer_authority.BrokerProcess, realization: r), executor: on_host(h: "srv2")))
-    == ["srv2", gunbc.auth.approval_broker_endpoint.approval_broker_loopback_base_url(port: gunbc.auth.approval_broker_endpoint.approval_broker_listen_port) as String]
+    == [gunbc.fleet.fleet_host_identity.operator_host_c7e1f9 as String, gunbc.auth.approval_broker_endpoint.approval_broker_loopback_base_url(port: gunbc.auth.approval_broker_endpoint.approval_broker_listen_port) as String]
     && would_dial(st: gunbc.auth.approval_request_client.classify_approval_origin(origin: gunbc.auth.approval_request_client.approval_loopback_origin_for(writer: gunbc.auth.approval_writer_authority.RoadmapProcess, realization: r), executor: on_host(h: "srv2")))
-    == ["srv2", gunbc.auth.approval_request_client.approval_loopback_origin_of(instance: gunbc.roadmap.roadmap_dashboard_instance.srv2_deploy_dashboard_instance()) as String]
+    == [gunbc.fleet.fleet_host_identity.operator_host_c7e1f9 as String, gunbc.auth.approval_request_client.approval_loopback_origin_of(instance: gunbc.roadmap.roadmap_dashboard_instance.srv2_deploy_dashboard_instance()) as String]
 }
 
 fn unresolved_under_no_prod_role(w: gunbc.auth.approval_writer_authority.ApprovalServingProcess) -> Bool {
