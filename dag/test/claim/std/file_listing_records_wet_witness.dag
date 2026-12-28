@@ -42,11 +42,11 @@ fn null_count(s: String) -> Int {
 }
 
 test fn a_name_with_line_feed_and_tab_is_listed_unchanged() -> Bool {
-  match wet_folder(prefix: "list-weird") {
+  match test.claim.std.file_listing_records_wet_witness.wet_folder(prefix: "list-weird") {
     std.optional.Absent => false
     std.optional.Present { value: dir } => {
-      let listed = write_file(dir: dir, folder: "", name: "li\nne\t.txt", content: "hello")
-        && listed_paths(dir: dir) == ["li\nne\t.txt"]
+      let listed = test.claim.std.file_listing_records_wet_witness.write_file(dir: dir, folder: "", name: "li\nne\t.txt", content: "hello")
+        && test.claim.std.file_listing_records_wet_witness.listed_paths(dir: dir) == ["li\nne\t.txt"]
       let removed = extdeps.shell.shell.Remove.RecursiveForce(path: dir as std.types.FilePath).success
       listed && removed
     }
@@ -54,15 +54,15 @@ test fn a_name_with_line_feed_and_tab_is_listed_unchanged() -> Bool {
 }
 
 test fn the_listing_orders_names_with_space_dash_and_dot_after_the_shorter_name() -> Bool {
-  match wet_folder(prefix: "list-order") {
+  match test.claim.std.file_listing_records_wet_witness.wet_folder(prefix: "list-order") {
     std.optional.Absent => false
     std.optional.Present { value: dir } => {
-      let listed = write_file(dir: dir, folder: "", name: "a", content: "hello")
-        && write_file(dir: dir, folder: "", name: "a b", content: "hello")
-        && write_file(dir: dir, folder: "", name: "a-b", content: "hello")
-        && write_file(dir: dir, folder: "", name: "a.b", content: "hello")
-        && write_file(dir: dir, folder: "", name: "ab", content: "hello")
-        && listed_paths(dir: dir) == ["a", "a b", "a-b", "a.b", "ab"]
+      let listed = test.claim.std.file_listing_records_wet_witness.write_file(dir: dir, folder: "", name: "a", content: "hello")
+        && test.claim.std.file_listing_records_wet_witness.write_file(dir: dir, folder: "", name: "a b", content: "hello")
+        && test.claim.std.file_listing_records_wet_witness.write_file(dir: dir, folder: "", name: "a-b", content: "hello")
+        && test.claim.std.file_listing_records_wet_witness.write_file(dir: dir, folder: "", name: "a.b", content: "hello")
+        && test.claim.std.file_listing_records_wet_witness.write_file(dir: dir, folder: "", name: "ab", content: "hello")
+        && test.claim.std.file_listing_records_wet_witness.listed_paths(dir: dir) == ["a", "a b", "a-b", "a.b", "ab"]
       let removed = extdeps.shell.shell.Remove.RecursiveForce(path: dir as std.types.FilePath).success
       listed && removed
     }
@@ -70,12 +70,12 @@ test fn the_listing_orders_names_with_space_dash_and_dot_after_the_shorter_name(
 }
 
 test fn the_listing_returns_a_name_ending_in_a_tab_unchanged() -> Bool {
-  match wet_folder(prefix: "list-tabtail") {
+  match test.claim.std.file_listing_records_wet_witness.wet_folder(prefix: "list-tabtail") {
     std.optional.Absent => false
     std.optional.Present { value: dir } => {
-      let listed = write_file(dir: dir, folder: "", name: "a", content: "hello")
-        && write_file(dir: dir, folder: "", name: "a\t", content: "hello")
-        && listed_paths(dir: dir) == ["a\t", "a"]
+      let listed = test.claim.std.file_listing_records_wet_witness.write_file(dir: dir, folder: "", name: "a", content: "hello")
+        && test.claim.std.file_listing_records_wet_witness.write_file(dir: dir, folder: "", name: "a\t", content: "hello")
+        && test.claim.std.file_listing_records_wet_witness.listed_paths(dir: dir) == ["a\t", "a"]
       let removed = extdeps.shell.shell.Remove.RecursiveForce(path: dir as std.types.FilePath).success
       listed && removed
     }
@@ -83,13 +83,13 @@ test fn the_listing_returns_a_name_ending_in_a_tab_unchanged() -> Bool {
 }
 
 test fn the_listing_ends_each_record_of_its_own_folder_with_a_null_byte() -> Bool {
-  match wet_folder(prefix: "list-rawnul") {
+  match test.claim.std.file_listing_records_wet_witness.wet_folder(prefix: "list-rawnul") {
     std.optional.Absent => false
     std.optional.Present { value: dir } => {
-      let shaped = write_file(dir: dir, folder: "", name: "one.txt", content: "hello")
-        && write_file(dir: dir, folder: "", name: "two\nlines.txt", content: "hello")
-        && ends_with(s: listing_raw(dir: dir), suffix: "\0")
-        && null_count(s: listing_raw(dir: dir)) == 2
+      let shaped = test.claim.std.file_listing_records_wet_witness.write_file(dir: dir, folder: "", name: "one.txt", content: "hello")
+        && test.claim.std.file_listing_records_wet_witness.write_file(dir: dir, folder: "", name: "two\nlines.txt", content: "hello")
+        && ends_with(s: test.claim.std.file_listing_records_wet_witness.listing_raw(dir: dir), suffix: "\0")
+        && test.claim.std.file_listing_records_wet_witness.null_count(s: test.claim.std.file_listing_records_wet_witness.listing_raw(dir: dir)) == 2
       let removed = extdeps.shell.shell.Remove.RecursiveForce(path: dir as std.types.FilePath).success
       shaped && removed
     }
