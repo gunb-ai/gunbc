@@ -117,6 +117,35 @@ test fn w_the_part_as_read_stays_beside_the_catalogue_row_and_another_part_is_re
     && observes_sticks(o: gunbc.fleet.fleet_dimm_slots.dimm_observation(s: srv1), count: 8)
 }
 
+fn srv1_with_h1_read_as(part: String) -> gunbc.fleet.fleet_dimm_slots.HostDimmSlots {
+  let srv1 = gunbc.fleet.fleet_dimm_slots.srv1_dimm_slots
+  with_slots(s: srv1, slots: concat(slots_without(s: srv1, slot: "H1"), [gunbc.fleet.fleet_dimm_slots.stick(read_at: "DDR4_H1" as std.types.NonEmptyStr, part: part as std.types.NonEmptyStr, catalog: extdeps.memory.samsung.m393a8g40d40_crb0q_catalog, serial: "a designed serial" as std.types.NonEmptyStr)]))
+}
+
+fn h1_is_reported(part: String, saying: String) -> Bool {
+  let found = gunbc.fleet.fleet_dimm_slots.sticks_read_as_another_part(s: srv1_with_h1_read_as(part: part))
+  found.length() == 1 && found.all(f => (f as String) == saying)
+}
+
+test fn w_a_part_that_only_contains_another_an_empty_read_and_a_shortened_one_are_reported() -> Bool {
+  h1_is_reported(part: "M393A8G40D40-CRB0QX", saying: "DDR4_H1 read M393A8G40D40-CRB0QX and not M393A8G40D40-CRB0Q;")
+    && h1_is_reported(part: "M393A8G40D40", saying: "DDR4_H1 read M393A8G40D40 and not M393A8G40D40-CRB0Q;")
+    && h1_is_reported(part: "CRB0Q", saying: "DDR4_H1 read CRB0Q and not M393A8G40D40-CRB0Q;")
+    && h1_is_reported(part: "", saying: "DDR4_H1 read no part number;")
+    && gunbc.fleet.fleet_dimm_slots.sticks_read_as_another_part(s: srv1_with_h1_read_as(part: "M393A8G40D40-CRB0Q")).length() == 0
+    && gunbc.fleet.fleet_dimm_slots.sticks_read_as_another_part(s: srv1_with_h1_read_as(part: "M393A8G40D40-CRB")).length() == 0
+}
+
+test fn w_a_spelling_that_stands_for_two_catalogue_rows_is_reported_and_each_real_one_stands_for_one() -> Bool {
+  let real = gunbc.fleet.fleet_dimm_slots.firmware_part_spellings
+  let both = concat(real, [gunbc.fleet.fleet_dimm_slots.PartSpelling { read_as: "M393A8G40D40-CRB" as std.types.NonEmptyStr, catalog: extdeps.memory.samsung.m393a8k40b22_cwd_catalog, because: "a designed second meaning" as std.types.NonEmptyStr }])
+  let found = gunbc.fleet.fleet_dimm_slots.sticks_misread(s: srv1_with_h1_read_as(part: "M393A8G40D40-CRB"), spellings: both)
+  found.length() == 8
+    && found.any(f => (f as String) == "DDR4_H1 read M393A8G40D40-CRB, which stands for more than one catalogue row (M393A8G40D40-CRB0Q, M393A8K40B22-CWD);")
+    && std.list.duplicated_by_key(xs: map(real, p => p.read_as as String), key: k => k).length() == 0
+    && real.all(p => (p.read_as as String) != (p.catalog.part_number as String) && gunbc.fleet.fleet_dimm_slots.fleet_dimm_slots.any(s => read_parts(s: s).any(r => std.algebra.string_contains(s: r, pattern: join([" ", p.read_as as String], "")))))
+}
+
 test fn w_srv2s_odd_stick_refuses_and_the_expected_part_in_its_place_confirms() -> Bool {
   let srv2 = gunbc.fleet.fleet_dimm_slots.srv2_dimm_slots
   let mended = with_slots(s: srv2, slots: concat(slots_without(s: srv2, slot: "H1"), [gunbc.fleet.fleet_dimm_slots.stick(read_at: "DDR4_H1" as std.types.NonEmptyStr, part: "HMA82GR7AFR4N-VK" as std.types.NonEmptyStr, catalog: extdeps.memory.sk_hynix.hma82gr7afr4n_vk_catalog, serial: "a designed serial" as std.types.NonEmptyStr)]))
