@@ -442,42 +442,42 @@ test fn a_duplicate_acceptance_of_one_node_refuses_the_whole_load_located() -> B
   run.result && run.swept
 }
 
-fn duplicate_acceptance_witness(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> Bool {
+fn test.claim.roadmap.roadmap_operator_close_retire_witness.duplicate_acceptance_witness(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> Bool {
   let layout = gunbc.roadmap.roadmap_event_carrier.roadmap_event_carrier_layout_for_instance(instance: instance)
-  let identity = fixture_identity(node: "node-duplicate")
-  let receipt = sample_receipt("node-duplicate")
-  let facts = fact_set()
+  let identity = test.claim.roadmap.roadmap_operator_close_retire_witness.fixture_identity(node: "node-duplicate")
+  let receipt = test.claim.roadmap.roadmap_operator_close_retire_witness.sample_receipt("node-duplicate")
+  let facts = test.claim.roadmap.roadmap_operator_close_retire_witness.fact_set()
   match gunbc.roadmap.roadmap_issue_command.issue_command_apply(layout: layout,
     command: (gunbc.roadmap.roadmap_issue_command.AcceptNode {
-      subject: (gunbc.roadmap.roadmap_issue_command.IssueCommandSubject { identity: identity, author: opr_principal(),
+      subject: (gunbc.roadmap.roadmap_issue_command.IssueCommandSubject { identity: identity, author: test.claim.roadmap.roadmap_operator_close_retire_witness.opr_principal(),
         operation: "op-duplicate-one" as std.types.NonEmptyStr, expected: none }),
-      receipt: receipt, evidence: earned(facts) }),
+      receipt: receipt, evidence: test.claim.roadmap.roadmap_operator_close_retire_witness.earned(facts) }),
     recorded_at: "2026-11-04T08:00:00Z") {
     gunbc.roadmap.roadmap_event_carrier.CarrierClosed { result: gunbc.roadmap.roadmap_event_carrier.EventAppended { id: first_id, published_as: _ }, close: _ } =>
       match gunbc.roadmap.roadmap_issue_command.issue_command_apply(layout: layout,
         command: (gunbc.roadmap.roadmap_issue_command.AcceptNode {
-          subject: (gunbc.roadmap.roadmap_issue_command.IssueCommandSubject { identity: identity, author: opr_principal(),
+          subject: (gunbc.roadmap.roadmap_issue_command.IssueCommandSubject { identity: identity, author: test.claim.roadmap.roadmap_operator_close_retire_witness.opr_principal(),
             operation: "op-duplicate-two" as std.types.NonEmptyStr, expected: (std.optional.Present { value: first_id }) }),
-          receipt: receipt, evidence: earned(facts) }),
+          receipt: receipt, evidence: test.claim.roadmap.roadmap_operator_close_retire_witness.earned(facts) }),
         recorded_at: "2026-11-04T08:00:01Z") {
         gunbc.roadmap.roadmap_event_carrier.CarrierClosed { result: gunbc.roadmap.roadmap_event_carrier.EventAppended { id: _, published_as: _ }, close: _ } =>
           match gunbc.roadmap.roadmap_operator_acceptance.roadmap_operator_close_history(layout: layout) {
             gunbc.roadmap.roadmap_acceptance_history_carrier.RoadmapAcceptanceEventHistoryLoadRefused { detail: d } =>
-              claim("the replay law refuses the second acceptance, located on the node: " + d,
+              test.claim.roadmap.roadmap_operator_close_retire_witness.claim("the replay law refuses the second acceptance, located on the node: " + d,
                 std.algebra.string_contains(s: d, pattern: "already holds a live acceptance")
                   && std.algebra.string_contains(s: d, pattern: "node-duplicate"))
             gunbc.roadmap.roadmap_acceptance_history_carrier.RoadmapAcceptanceEventHistoryLoaded { replay: _ } =>
-              claim("two acceptances of one node loaded without refusal — the replay law must reject the whole load", false)
+              test.claim.roadmap.roadmap_operator_close_retire_witness.claim("two acceptances of one node loaded without refusal — the replay law must reject the whole load", false)
           }
         gunbc.roadmap.roadmap_event_carrier.CarrierClosed { result: gunbc.roadmap.roadmap_event_carrier.EventAppendRefused { id: _, step: step, reason: reason }, close: _ } =>
-          claim("the duplicate must reach the log so the LOAD is what refuses it; the writer refused it at " + step + ": " + reason, false)
+          test.claim.roadmap.roadmap_operator_close_retire_witness.claim("the duplicate must reach the log so the LOAD is what refuses it; the writer refused it at " + step + ": " + reason, false)
         gunbc.roadmap.roadmap_event_carrier.CarrierClosed { result: _, close: _ } =>
-          claim("the duplicate was neither appended nor a clean writer refusal", false)
+          test.claim.roadmap.roadmap_operator_close_retire_witness.claim("the duplicate was neither appended nor a clean writer refusal", false)
       }
     gunbc.roadmap.roadmap_event_carrier.CarrierClosed { result: gunbc.roadmap.roadmap_event_carrier.EventAppendRefused { id: _, step: step, reason: reason }, close: _ } =>
-      claim("the first acceptance must append so the second is a genuine replay; it was refused at " + step + ": " + reason, false)
+      test.claim.roadmap.roadmap_operator_close_retire_witness.claim("the first acceptance must append so the second is a genuine replay; it was refused at " + step + ": " + reason, false)
     gunbc.roadmap.roadmap_event_carrier.CarrierClosed { result: _, close: _ } =>
-      claim("the first acceptance was neither appended nor a clean writer refusal", false)
+      test.claim.roadmap.roadmap_operator_close_retire_witness.claim("the first acceptance was neither appended nor a clean writer refusal", false)
   }
   
 }
@@ -536,62 +536,62 @@ test fn a_retired_nodes_lineage_is_terminal_to_the_belt() -> Bool {
   run.result && run.swept
 }
 
-fn retired_belt_lineage_witness(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> Bool {
+fn test.claim.roadmap.roadmap_operator_close_retire_witness.retired_belt_lineage_witness(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> Bool {
   let layout = gunbc.roadmap.roadmap_event_carrier.roadmap_event_carrier_layout_for_instance(instance: instance)
   let belt_history = gunbc.roadmap.roadmap_operator_acceptance.roadmap_operator_close_history(layout: layout)
   match gunbc.roadmap.roadmap_issue_command.issue_command_apply(layout: layout,
     command: (gunbc.roadmap.roadmap_issue_command.RetireNode { subject: (gunbc.roadmap.roadmap_issue_command.IssueCommandSubject {
-      identity: fixture_identity(node: "node-retired-belt"),
-      author: opr_principal(),
+      identity: test.claim.roadmap.roadmap_operator_close_retire_witness.fixture_identity(node: "node-retired-belt"),
+      author: test.claim.roadmap.roadmap_operator_close_retire_witness.opr_principal(),
       operation: "op-retired-belt" as std.types.NonEmptyStr,
       expected: none }),
       reason: "ended by the operator" as std.types.NonEmptyStr }),
     recorded_at: "2026-11-04T08:00:00Z") {
     gunbc.roadmap.roadmap_event_carrier.CarrierClosed { result: gunbc.roadmap.roadmap_event_carrier.EventAppended { id: _, published_as: _ }, close: _ } => {
-      let retired = match gunbc.roadmap.roadmap_node_terminality.belt_node_lineage_terminal_read_of(instance: instance, identity: fixture_identity(node: "node-retired-belt"), history: belt_history) {
-        gunbc.roadmap.roadmap_node_terminality.LineageRetired { by: _, reason } => claim("the retired node reads LineageRetired and names the retirement", std.algebra.string_contains(s: reason, pattern: "ended"))
-        gunbc.roadmap.roadmap_node_terminality.LineageTerminal { why: _ } => claim("the retired node read closed-terminal LineageTerminal instead of the typed LineageRetired — wrong terminality kind", false)
-        gunbc.roadmap.roadmap_node_terminality.LineageOpen => claim("a retired node read open to the belt", false)
-        gunbc.roadmap.roadmap_node_terminality.LineageTerminalUnreadable { reason: r } => claim("the retired lane read unreadable: " + (r as String), false)
+      let retired = match gunbc.roadmap.roadmap_node_terminality.belt_node_lineage_terminal_read_of(instance: instance, identity: test.claim.roadmap.roadmap_operator_close_retire_witness.fixture_identity(node: "node-retired-belt"), history: belt_history) {
+        gunbc.roadmap.roadmap_node_terminality.LineageRetired { by: _, reason } => test.claim.roadmap.roadmap_operator_close_retire_witness.claim("the retired node reads LineageRetired and names the retirement", std.algebra.string_contains(s: reason, pattern: "ended"))
+        gunbc.roadmap.roadmap_node_terminality.LineageTerminal { why: _ } => test.claim.roadmap.roadmap_operator_close_retire_witness.claim("the retired node read closed-terminal LineageTerminal instead of the typed LineageRetired — wrong terminality kind", false)
+        gunbc.roadmap.roadmap_node_terminality.LineageOpen => test.claim.roadmap.roadmap_operator_close_retire_witness.claim("a retired node read open to the belt", false)
+        gunbc.roadmap.roadmap_node_terminality.LineageTerminalUnreadable { reason: r } => test.claim.roadmap.roadmap_operator_close_retire_witness.claim("the retired lane read unreadable: " + (r as String), false)
       }
-      let open_lineage = match gunbc.roadmap.roadmap_node_terminality.belt_node_lineage_terminal_read_of(instance: instance, identity: fixture_identity(node: "node-retired-belt-open"), history: belt_history) {
-        gunbc.roadmap.roadmap_node_terminality.LineageOpen => claim("the belt leaves an open, never-retired node open to the belt (a retirement rule, not a blanket terminal veto)", true)
-        gunbc.roadmap.roadmap_node_terminality.LineageRetired { by: _, reason: _ } => claim("an open, never-retired node read LineageRetired to the belt", false)
-        gunbc.roadmap.roadmap_node_terminality.LineageTerminal { why: _ } => claim("an open, never-retired node read closed-terminal to the belt", false)
-        gunbc.roadmap.roadmap_node_terminality.LineageTerminalUnreadable { reason: r } => claim("the open lane read unreadable: " + (r as String), false)
+      let open_lineage = match gunbc.roadmap.roadmap_node_terminality.belt_node_lineage_terminal_read_of(instance: instance, identity: test.claim.roadmap.roadmap_operator_close_retire_witness.fixture_identity(node: "node-retired-belt-open"), history: belt_history) {
+        gunbc.roadmap.roadmap_node_terminality.LineageOpen => test.claim.roadmap.roadmap_operator_close_retire_witness.claim("the belt leaves an open, never-retired node open to the belt (a retirement rule, not a blanket terminal veto)", true)
+        gunbc.roadmap.roadmap_node_terminality.LineageRetired { by: _, reason: _ } => test.claim.roadmap.roadmap_operator_close_retire_witness.claim("an open, never-retired node read LineageRetired to the belt", false)
+        gunbc.roadmap.roadmap_node_terminality.LineageTerminal { why: _ } => test.claim.roadmap.roadmap_operator_close_retire_witness.claim("an open, never-retired node read closed-terminal to the belt", false)
+        gunbc.roadmap.roadmap_node_terminality.LineageTerminalUnreadable { reason: r } => test.claim.roadmap.roadmap_operator_close_retire_witness.claim("the open lane read unreadable: " + (r as String), false)
       }
       retired && open_lineage
     }
-    _ => claim("the retire write law refused the seed event for the belt row", false)
+    _ => test.claim.roadmap.roadmap_operator_close_retire_witness.claim("the retire write law refused the seed event for the belt row", false)
   }
   
 }
 
-fn launch_gate_refusal_witness(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> Bool {
+fn test.claim.roadmap.roadmap_operator_close_retire_witness.launch_gate_refusal_witness(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> Bool {
   let layout = gunbc.roadmap.roadmap_event_carrier.roadmap_event_carrier_layout_for_instance(instance: instance)
   let gate_history = gunbc.roadmap.roadmap_operator_acceptance.roadmap_operator_close_history(layout: layout)
   match gunbc.roadmap.roadmap_issue_command.issue_command_apply(layout: layout,
     command: (gunbc.roadmap.roadmap_issue_command.RetireNode { subject: (gunbc.roadmap.roadmap_issue_command.IssueCommandSubject {
-      identity: plan_identity(node: operator_route_node),
-      author: opr_principal(),
+      identity: test.claim.roadmap.roadmap_operator_close_retire_witness.plan_identity(node: test.claim.roadmap.roadmap_operator_close_retire_witness.operator_route_node),
+      author: test.claim.roadmap.roadmap_operator_close_retire_witness.opr_principal(),
       operation: "op-launch-gate" as std.types.NonEmptyStr,
       expected: none }),
       reason: "ended at the launch gate" as std.types.NonEmptyStr }),
     recorded_at: "2026-11-04T08:00:00Z") {
     gunbc.roadmap.roadmap_event_carrier.CarrierClosed { result: gunbc.roadmap.roadmap_event_carrier.EventAppended { id: _, published_as: _ }, close: _ } => {
-      let refused = match gunbc.roadmap.roadmap_belt_actuate.belt_node_launch_refusal(instance: instance, node_id: operator_route_node, history: gate_history) {
+      let refused = match gunbc.roadmap.roadmap_belt_actuate.belt_node_launch_refusal(instance: instance, node_id: test.claim.roadmap.roadmap_operator_close_retire_witness.operator_route_node, history: gate_history) {
         std.optional.Present { value: gunbc.roadmap.roadmap_launch_admission.LaunchNodeRetired { by: _, reason } } =>
-          claim("a retired node's launch is refused with the typed LaunchNodeRetired naming the retirement", std.algebra.string_contains(s: reason, pattern: "ended at the launch gate"))
-        std.optional.Present { value: _ } => claim("a retired node was refused with a refusal other than the typed LaunchNodeRetired", false)
-        std.optional.Absent => claim("a retired node's launch was admitted instead of refused", false)
+          test.claim.roadmap.roadmap_operator_close_retire_witness.claim("a retired node's launch is refused with the typed LaunchNodeRetired naming the retirement", std.algebra.string_contains(s: reason, pattern: "ended at the launch gate"))
+        std.optional.Present { value: _ } => test.claim.roadmap.roadmap_operator_close_retire_witness.claim("a retired node was refused with a refusal other than the typed LaunchNodeRetired", false)
+        std.optional.Absent => test.claim.roadmap.roadmap_operator_close_retire_witness.claim("a retired node's launch was admitted instead of refused", false)
       }
-      let open_free = match gunbc.roadmap.roadmap_belt_actuate.belt_node_launch_refusal(instance: instance, node_id: operator_route_open_node, history: gate_history) {
-        std.optional.Absent => claim("the gate leaves an open, non-retired node's launch alone (a retirement rule, not a veto)", true)
-        std.optional.Present { value: _ } => claim("the gate refused an open, non-retired node's launch", false)
+      let open_free = match gunbc.roadmap.roadmap_belt_actuate.belt_node_launch_refusal(instance: instance, node_id: test.claim.roadmap.roadmap_operator_close_retire_witness.operator_route_open_node, history: gate_history) {
+        std.optional.Absent => test.claim.roadmap.roadmap_operator_close_retire_witness.claim("the gate leaves an open, non-retired node's launch alone (a retirement rule, not a veto)", true)
+        std.optional.Present { value: _ } => test.claim.roadmap.roadmap_operator_close_retire_witness.claim("the gate refused an open, non-retired node's launch", false)
       }
       refused && open_free
     }
-    _ => claim("the retire write law refused the seed event for the launch-gate row", false)
+    _ => test.claim.roadmap.roadmap_operator_close_retire_witness.claim("the retire write law refused the seed event for the launch-gate row", false)
   }
 }
 
