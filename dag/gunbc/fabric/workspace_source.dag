@@ -203,25 +203,6 @@ fn workspace_source_record(root: WorkspaceSourceRoot, exclusions: std.types.List
   }
 }
 
-fn workspace_member_link_targets(records: std.types.List<extdeps.shell.FileListingRecord>, lines: std.types.List<WorkspaceSourceLine>, targets: std.types.List<std.types.NonEmptyStr>) -> std.types.List<std.types.NonEmptyStr> {
-  match records {
-    std.algebra.Empty => targets
-    std.algebra.Cons { head: r, tail: rest } => match lines {
-      std.algebra.Empty => targets
-      std.algebra.Cons { head: l, tail: lrest } =>
-        if r.kind == "l" {
-          match l {
-            WorkspaceSourceMember { member: _, kind: _ } => gunbc.fabric.workspace_source.workspace_member_link_targets(records: rest, lines: lrest, targets: concat(targets, [r.link_target as std.types.NonEmptyStr]))
-            WorkspaceSourceExcluded { member: _, kind: _, by: _, bytes: _ } => gunbc.fabric.workspace_source.workspace_member_link_targets(records: rest, lines: lrest, targets: targets)
-            WorkspaceSourceBuildOutput { member: _ } => gunbc.fabric.workspace_source.workspace_member_link_targets(records: rest, lines: lrest, targets: targets)
-          }
-        } else {
-          gunbc.fabric.workspace_source.workspace_member_link_targets(records: rest, lines: lrest, targets: targets)
-        }
-    }
-  }
-}
-
 type WorkspaceSourceTally {
   members: std.types.List<std.types.NonEmptyStr>
   files: Int
@@ -306,7 +287,11 @@ fn workspace_source_tally_of_records(root: WorkspaceSourceRoot, exclusions: std.
     excluded_transcript_bytes: workspace_bytes_total(sizes: workspace_excluded_sizes(lines: lines, class: TranscriptExclusion)),
     transcript_placeholders: workspace_transcript_placeholders(lines: lines),
     build_output: length(filter(lines, l => match l { WorkspaceSourceBuildOutput { member: _ } => true  WorkspaceSourceMember { member: _, kind: _ } => false  WorkspaceSourceExcluded { member: _, kind: _, by: _, bytes: _ } => false})),
-    link_targets: gunbc.fabric.workspace_source.workspace_member_link_targets(records: records, lines: lines, targets: []),
+    link_targets: flat_map(filter(records, r => r.kind == "l"), r => match gunbc.fabric.workspace_source.workspace_source_record(root: root, exclusions: exclusions, record: r) {
+      gunbc.fabric.workspace_source.WorkspaceSourceMember { member: _, kind: _ } => [r.link_target as std.types.NonEmptyStr]
+      gunbc.fabric.workspace_source.WorkspaceSourceExcluded { member: _, kind: _, by: _, bytes: _ } => []
+      gunbc.fabric.workspace_source.WorkspaceSourceBuildOutput { member: _ } => []
+    }),
   }
 }
 
@@ -603,7 +588,7 @@ fn workspace_source_pre_pack_refusal(tallies: std.types.List<WorkspaceSourceTall
         std.optional.Absent =>
           match gunbc.fabric.workspace_source.first_line_feed_position(names: flat_map(tallies, t => t.link_targets)) {
             std.optional.Present { value: p } => std.optional.Present { value: gunbc.fabric.workspace_source.PackRefusedLinkTargetHoldsLineFeed { position: p } }
-            std.optional.Absent => none
+            std.optional.Absent => std.optional.Absent
           }
       }
   }
@@ -618,25 +603,26 @@ fn workspace_source_pack_readable(head: String, tallies: std.types.List<Workspac
     let placeholder_root = join([staging.path as String, "/placeholders"], "")
     let head2 = concat(head, workspace_placeholder_words(placeholders: placeholders))
     match gunbc.fabric.workspace_source.workspace_source_pre_pack_refusal(tallies: tallies, placeholders: placeholders) {
-      std.optional.Present { value: pre } => workspace_source_refuse_archive(head: head2, staging: staging.path as String, refusal: pre, why: gunbc.fabric.workspace_source.workspace_pack_refusal_words(refusal: pre))
-      std.optional.Absent => match workspace_stage_placeholders(root: placeholder_root, placeholders: placeholders, staged: []) {
-      WorkspacePlaceholdersRefused { why: why } => {
-        let removed = extdeps.shell.shell.Remove.RecursiveForce(path: staging.path)
-        workspace_source_finish(receipt: join([head2, "verdict=refused-placeholder-unstaged staging_removed=", if removed.success { "yes" } else { "no" }, "\n"], ""), outcome: std.process.exit_failure(reason: concat("workspace_source_pack: a transcript placeholder could not be staged: ", why)))
-      }
-      WorkspacePlaceholdersStaged { placeholders: staged } => {
-        let pack_start = workspace_source_instant(label: "workspace-source-pack-start")
-        let built = workspace_pack_archive(staging: staging.path as String, members: flat_map(tallies, t => t.members), placeholders: staged, placeholder_root: placeholder_root)
-        let pack_span = workspace_source_span_words(start: pack_start, end_label: "workspace-source-pack-end")
-        match built {
-          WorkspacePackRefused { refusal: v, why: why } => workspace_source_refuse_archive(head: head2, staging: staging.path as String, refusal: v, why: why)
-          WorkspacePackBuilt { archive: archive, readback: r } =>
-            match workspace_pack_readback_refusal(readback: r) {
-              std.optional.Present { value: refusal } => workspace_source_refuse_archive(head: head2, staging: staging.path as String, refusal: refusal.refusal, why: refusal.why)
-              std.optional.Absent => workspace_source_publish(head: concat(head2, join(["archive_members=", to_string(workspace_pack_clean_members(readback: r)), " placeholders_digest_checked=", to_string(length(staged)), " pack=", pack_span, "\n"], "")), archive: archive, staging: staging.path as String)
+      std.optional.Present { value: pre } => gunbc.fabric.workspace_source.workspace_source_refuse_archive(head: head2, staging: staging.path as String, refusal: pre, why: gunbc.fabric.workspace_source.workspace_pack_refusal_words(refusal: pre))
+      std.optional.Absent =>
+        match gunbc.fabric.workspace_source.workspace_stage_placeholders(root: placeholder_root, placeholders: placeholders, staged: []) {
+          WorkspacePlaceholdersRefused { why: why } => {
+            let removed = extdeps.shell.shell.Remove.RecursiveForce(path: staging.path)
+            workspace_source_finish(receipt: join([head2, "verdict=refused-placeholder-unstaged staging_removed=", if removed.success { "yes" } else { "no" }, "\n"], ""), outcome: std.process.exit_failure(reason: concat("workspace_source_pack: a transcript placeholder could not be staged: ", why)))
+          }
+          WorkspacePlaceholdersStaged { placeholders: staged } => {
+            let pack_start = workspace_source_instant(label: "workspace-source-pack-start")
+            let built = workspace_pack_archive(staging: staging.path as String, members: flat_map(tallies, t => t.members), placeholders: staged, placeholder_root: placeholder_root)
+            let pack_span = workspace_source_span_words(start: pack_start, end_label: "workspace-source-pack-end")
+            match built {
+              WorkspacePackRefused { refusal: v, why: why } => workspace_source_refuse_archive(head: head2, staging: staging.path as String, refusal: v, why: why)
+              WorkspacePackBuilt { archive: archive, readback: r } =>
+                match workspace_pack_readback_refusal(readback: r) {
+                  std.optional.Present { value: refusal } => workspace_source_refuse_archive(head: head2, staging: staging.path as String, refusal: refusal.refusal, why: refusal.why)
+                  std.optional.Absent => workspace_source_publish(head: concat(head2, join(["archive_members=", to_string(workspace_pack_clean_members(readback: r)), " placeholders_digest_checked=", to_string(length(staged)), " pack=", pack_span, "\n"], "")), archive: archive, staging: staging.path as String)
+                }
             }
         }
-      }
       }
     }
   }

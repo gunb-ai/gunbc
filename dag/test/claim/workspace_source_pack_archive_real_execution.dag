@@ -122,7 +122,6 @@ test fn pack_refuses_a_placeholder_name_holding_a_line_feed() -> Bool {
   })
 }
 
-
 fn receipt_words() -> String {
   match extdeps.filesystem.filesystem_io.Filesystem.Read(path: gunbc.fabric.workspace_source.workspace_source_receipt_path as String) {
     r => if r.success { r.content } else { "receipt-unreadable" }
@@ -149,12 +148,12 @@ fn tally_with(members: std.types.List<std.types.NonEmptyStr>, placeholders: std.
 test fn a_placeholder_with_a_tab_in_its_name_packs_and_reads_back() -> Bool {
   test.claim.workspace_source_pack_archive_real_execution.with_temp_dir(scenario: dir => {
     let real = join([dir, "/real"], "")
-    let made = extdeps.shell.shell.Mkdir.Parents(path: real as std.types.FilePath).success
+    let made = extdeps.shell.shell.Mkdir.Parents(path: join([real, "/.claude/projects/p"], "") as std.types.FilePath).success
     let readme = extdeps.filesystem.filesystem_io.Filesystem.WriteCreateNew(path: join([real, "/README.md"], ""), content: "readme\n").success
     if made == false || readme == false {
       false
     } else {
-      let plan = [gunbc.fabric.workspace_source.WorkspaceTranscriptPlaceholder { member: test.claim.workspace_source_pack_archive_real_execution.relative_to_root(path: join([real, "/tr\tanscript.jsonl"], "")) as std.types.NonEmptyStr, size: std.measure.byte_size(count: 64) }]
+      let plan = [gunbc.fabric.workspace_source.WorkspaceTranscriptPlaceholder { member: test.claim.workspace_source_pack_archive_real_execution.relative_to_root(path: join([real, "/.claude/projects/p/tr\tanscript.jsonl"], "")) as std.types.NonEmptyStr, size: std.measure.byte_size(count: 64) }]
       test.claim.workspace_source_pack_archive_real_execution.pack(dir: dir, plan: plan, swap_in_real_content: false) == "clean 2"
     }
   })
@@ -174,10 +173,10 @@ test fn a_name_with_a_line_feed_refuses_before_any_staging() -> Bool {
         placeholders: [gunbc.fabric.workspace_source.WorkspaceTranscriptPlaceholder { member: test.claim.workspace_source_pack_archive_real_execution.relative_to_root(path: join([real, "/tr\nanscript.jsonl"], "")) as std.types.NonEmptyStr, size: std.measure.byte_size(count: 64) }],
         link_targets: [] as std.types.List<std.types.NonEmptyStr>,
       )
-      let outcome = gunbc.fabric.workspace_source.workspace_source_pack_readable(head: "round3 name ", tallies: [tally])
+      let outcome = gunbc.fabric.workspace_source.workspace_source_pack_readable(head: "name ", tallies: [tally])
       let refused = match outcome {
         std.process.ExitSuccess => false
-        std.process.ExitFailure { code: _, reason: _ } => true
+        std.process.ExitFailure { code: _, reason: r } => r == "workspace_source_pack: refused-member-name-holds-line-feed list=placeholders position=1; nothing was uploaded"
       }
       let receipt = test.claim.workspace_source_pack_archive_real_execution.receipt_words()
       refused
@@ -202,10 +201,10 @@ test fn a_link_target_with_a_line_feed_refuses_before_any_staging() -> Bool {
         placeholders: [] as std.types.List<gunbc.fabric.workspace_source.WorkspaceTranscriptPlaceholder>,
         link_targets: ["x\ny" as std.types.NonEmptyStr],
       )
-      let outcome = gunbc.fabric.workspace_source.workspace_source_pack_readable(head: "round3 target ", tallies: [tally])
+      let outcome = gunbc.fabric.workspace_source.workspace_source_pack_readable(head: "target ", tallies: [tally])
       let refused = match outcome {
         std.process.ExitSuccess => false
-        std.process.ExitFailure { code: _, reason: _ } => true
+        std.process.ExitFailure { code: _, reason: r } => r == "workspace_source_pack: refused-link-target-holds-line-feed position=1; nothing was uploaded"
       }
       let receipt = test.claim.workspace_source_pack_archive_real_execution.receipt_words()
       refused
@@ -214,4 +213,21 @@ test fn a_link_target_with_a_line_feed_refuses_before_any_staging() -> Bool {
         && std.algebra.string_contains(s: receipt, pattern: "x\ny") == false
     }
   })
+}
+
+test fn a_tally_holds_the_targets_of_the_links_it_packs() -> Bool {
+  let root = gunbc.fabric.workspace_source.WorkspaceSourceRoot { label: "r", path: "/r", build_output: ["target/"] }
+  let link = (path, target) => extdeps.shell.FileListingRecord { kind: "l", mode: "777", path: path, size: std.measure.byte_size(count: 1), link_target: target }
+  let tally = gunbc.fabric.workspace_source.workspace_source_tally_of_records(
+    root: root,
+    exclusions: gunbc.fabric.workspace_source.workspace_exclusions(),
+    records: [
+      extdeps.shell.FileListingRecord { kind: "f", mode: "644", path: "a", size: std.measure.byte_size(count: 1), link_target: "" },
+      link("b", "x\ny"),
+      link(".netrc", "excluded"),
+      link("target/c", "built"),
+      link("d", "z"),
+    ],
+  )
+  tally.link_targets == ["x\ny", "z"]
 }
