@@ -291,25 +291,24 @@ fn roadmap_operator_close(
               gunbc.roadmap.roadmap_event_carrier.AllEventsRead { envelopes } =>
                 match roadmap_operator_acceptance_history_of(envelopes: envelopes) {
                   OperatorAcceptanceHistoryRefused { detail: d } => CloseRefused { reason: CloseInvalidHistory { detail: d } }
-                  OperatorAcceptanceHistoryLoaded { replay: replay, rows: rows } =>
+                  gunbc.roadmap.roadmap_operator_acceptance.OperatorAcceptanceHistoryLoaded { replay: _, rows: rows } =>
                     match roadmap_operator_close_existing(rows: rows, inputs: inputs, facts: facts) {
                       std.optional.Present { value: already } => already
-                      std.optional.Absent =>
-                        if roadmap_operator_node_has_live_receipt(replayed: replay.replayed, identity: inputs.identity) {
-                          CloseRefused { reason: CloseAlreadyClosed { node: inputs.node as std.types.NonEmptyStr } }
-                        } else {
-                          match gunbc.roadmap.roadmap_operator_acceptance.roadmap_operator_close_record(inputs: inputs, facts: facts) {
-                            std.optional.Present { value: refusal } => CloseRefused { reason: refusal }
-                            std.optional.Absent =>
-                              if !gunbc.roadmap.roadmap_operator_acceptance.roadmap_operator_close_keeps_history_replayable(replay: replay, inputs: inputs, facts: facts) {
-                                CloseRefused { reason: CloseInvalidHistory { detail: "the close would make the event log's history replay-invalid" as std.types.NonEmptyStr } }
-                              } else if roadmap_operator_close_over_budget(rows: rows) {
-                                CloseRefused { reason: CloseCapacityFull { budget: gunbc.fabric.fabric_event_log.event_log_read_budget() } }
-                              } else {
-                                roadmap_operator_close_append(instance: instance, inputs: inputs, facts: facts)
-                              }
-                          }
+                      std.optional.Absent => match gunbc.roadmap.roadmap_operator_acceptance.roadmap_operator_close_record(inputs: inputs, facts: facts) {
+                        std.optional.Present { value: refusal } => gunbc.roadmap.roadmap_operator_acceptance.CloseRefused { reason: refusal }
+                        std.optional.Absent => match gunbc.roadmap.roadmap_operator_acceptance.roadmap_operator_close_history_admission(envelopes: envelopes, inputs: inputs, facts: facts) {
+                          gunbc.roadmap.roadmap_event_log.AcceptanceHistoryUnreadable { detail: why } =>
+                            gunbc.roadmap.roadmap_operator_acceptance.CloseRefused { reason: gunbc.roadmap.roadmap_operator_acceptance.CloseInvalidHistory { detail: join(["nothing is admitted on a history that cannot be read: ", why], "") as std.types.NonEmptyStr } }
+                          gunbc.roadmap.roadmap_event_log.AcceptanceHistoryRefused =>
+                            gunbc.roadmap.roadmap_operator_acceptance.CloseRefused { reason: gunbc.roadmap.roadmap_operator_acceptance.CloseAlreadyClosed { node: inputs.node as std.types.NonEmptyStr } }
+                          gunbc.roadmap.roadmap_event_log.AcceptanceHistoryAdmitted =>
+                            if gunbc.roadmap.roadmap_operator_acceptance.roadmap_operator_close_over_budget(rows: rows) {
+                              gunbc.roadmap.roadmap_operator_acceptance.CloseRefused { reason: gunbc.roadmap.roadmap_operator_acceptance.CloseCapacityFull { budget: gunbc.fabric.fabric_event_log.event_log_read_budget() } }
+                            } else {
+                              gunbc.roadmap.roadmap_operator_acceptance.roadmap_operator_close_append(instance: instance, inputs: inputs, facts: facts)
+                            }
                         }
+                      }
                     }
                 }
             }
@@ -319,11 +318,10 @@ fn roadmap_operator_close(
   }
 }
 
-fn roadmap_operator_close_keeps_history_replayable(replay: gunbc.roadmap.roadmap_acceptance_history_carrier.RoadmapAcceptanceEventHistoryReplay, inputs: OperatorCloseInputs, facts: OperatorClosePrFacts) -> Bool {
-  match gunbc.roadmap.roadmap_model.replay_acceptance_history(events: concat(replay.events, [gunbc.roadmap.roadmap_model.roadmap_acceptance_line_of_receipt(receipt: gunbc.roadmap.roadmap_operator_acceptance.roadmap_operator_close_receipt(inputs: inputs, facts: facts))])) {
-    std.optional.Present { value: _ } => true
-    std.optional.Absent => false
-  }
+fn roadmap_operator_close_history_admission(envelopes: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>, inputs: OperatorCloseInputs, facts: OperatorClosePrFacts) -> gunbc.roadmap.roadmap_event_log.RoadmapAcceptanceHistoryAdmission {
+  gunbc.roadmap.roadmap_event_log.roadmap_acceptance_history_admission(
+    envs: filter(envelopes, e => e.event.identity == inputs.identity),
+    line: gunbc.roadmap.roadmap_model.roadmap_acceptance_line_of_receipt(receipt: gunbc.roadmap.roadmap_operator_acceptance.roadmap_operator_close_receipt(inputs: inputs, facts: facts)))
 }
 
 fn roadmap_operator_close_over_budget(rows: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapAcceptanceEventRow>) -> Bool {
