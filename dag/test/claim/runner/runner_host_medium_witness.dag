@@ -21,7 +21,7 @@ data mtcollins1_runner_host: gunbc.runner.runner_host_medium.RunnerHostMediumHos
 data supplied_digest: std.types.NonEmptyStr = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 
 fn runner_subject() -> gunbc.host.managed_host_boot.AdmittedBootSubject? {
-  subject_with(medium: gunbc.runner.runner_host_medium.runner_host_boot_medium(output_digest: supplied_digest))
+  subject_with(medium: gunbc.runner.runner_host_medium.runner_host_boot_medium(output_digest: supplied_digest, media: extdeps.provisioning.ubuntu_install_media.noble_numbat_2404_3_live_server_arm64))
 }
 
 fn subject_with(medium: gunbc.host.boot_medium.BootMedium) -> gunbc.host.managed_host_boot.AdmittedBootSubject? {
@@ -119,7 +119,7 @@ test fn the_runner_image_derives_with_the_slot_runner_and_a_program_that_never_h
 }
 
 test fn the_runner_medium_is_admitted_and_names_the_runner_host_up_terminal() -> Bool {
-  let medium = gunbc.runner.runner_host_medium.runner_host_boot_medium(output_digest: supplied_digest)
+  let medium = gunbc.runner.runner_host_medium.runner_host_boot_medium(output_digest: supplied_digest, media: extdeps.provisioning.ubuntu_install_media.noble_numbat_2404_3_live_server_arm64)
   (match medium.terminal {
     gunbc.host.boot_medium.BootMediumRunnerHostUp { label: l } => (l as String) == (gunbc.runner.runner_host_medium.runner_host_medium_volume_id as String)
     gunbc.host.boot_medium.BootMediumVolumeLabel { label: _ } => false
@@ -184,7 +184,7 @@ test fn the_boot_run_terminal_verdict_delegates_and_carries_the_whole_reading() 
 }
 
 test fn a_subject_admitted_with_another_label_is_refused_by_this_images_capture() -> Bool {
-  let base = gunbc.runner.runner_host_medium.runner_host_boot_medium(output_digest: supplied_digest)
+  let base = gunbc.runner.runner_host_medium.runner_host_boot_medium(output_digest: supplied_digest, media: extdeps.provisioning.ubuntu_install_media.noble_numbat_2404_3_live_server_arm64)
   let other = gunbc.host.boot_medium.BootMedium { image_name: base.image_name, digest: base.digest, export: base.export, terminal: gunbc.host.boot_medium.BootMediumRunnerHostUp { label: "OTHER" } }
   let capture = closed(install_exit: "0", machine: "aarch64")
   (match subject_with(medium: other) {
@@ -549,5 +549,57 @@ test fn a_closed_capture_with_a_successful_fleet_key_section_reads_the_runner_ho
   match readback(capture: closed_with(fleet_keys_block: fleet_keys_section(exit_code: "0"))) {
     std.optional.Present { value: gunbc.runner.runner_host_medium.RunnerHostUpObserved { up: _ } } => true
     _ => false
+  }
+}
+
+data runner_host_medium_x86_console_arg: extdeps.firmware.kernel_cmdline.KernelCmdlineArg = extdeps.firmware.kernel_cmdline.KernelKeyValue {
+  key: "console",
+  value: "ttyS0,115200n8",
+}
+
+data runner_host_medium_x86_fixture_host: gunbc.runner.runner_host_medium.RunnerHostMediumHost = gunbc.runner.runner_host_medium.RunnerHostMediumHost {
+  machine: "gunbc-x86-fixture",
+  architecture: extdeps.toolchain.types.X86_64,
+  console_device: "/dev/ttyS0",
+  console_kernel_arg: runner_host_medium_x86_console_arg,
+}
+
+fn runner_host_medium_x86_baked_release() -> gunbc.runner.runner_host_medium.RunnerHostBakedRelease {
+  gunbc.runner.runner_host_medium.RunnerHostBakedRelease {
+    revision: "1111111111111111111111111111111111111111",
+    digest: extdeps.crypto.hash.sha256_digest(hex: "2222222222222222222222222222222222222222222222222222222222222222" as std.types.NonEmptyStr),
+    staged_path: "/var/tmp/gunbc-image-staging/gunbc-release-1111111111111111111111111111111111111111.tar" as std.types.NonEmptyStr,
+  }
+}
+
+test fn the_x86_runner_host_derives_an_image_with_the_amd64_stem() -> Bool {
+  match gunbc.runner.runner_host_medium.runner_host_medium_image(host: runner_host_medium_x86_fixture_host, baked: runner_host_medium_x86_baked_release()) {
+    gunbc.runner.runner_host_medium.RunnerHostMediumImageDerived { input: input, runner: _ } =>
+      (input.image_stem as String) == "gunbc-runner-host-ubuntu-24.04.3-amd64"
+        && gunbc.host.host_image_manifest.host_image_arch_of_input(input: input) == extdeps.toolchain.types.X86_64
+        && any(input.seed_artifacts, a => (a.digest.hex as String) == (extdeps.github.actions_runner.actions_runner_release_2_337_0.digest_x86_64.hex as String))
+    gunbc.runner.runner_host_medium.RunnerHostMediumRunnerUnpublished { binary_release: _ } => false
+    gunbc.runner.runner_host_medium.RunnerHostMediumUserDataRefused { reason: _ } => false
+    gunbc.runner.runner_host_medium.RunnerHostMediumBaseMediaAbsent { architecture: _ } => false
+  }
+}
+
+test fn two_architectures_give_two_stems_and_the_stem_carries_the_architecture() -> Bool {
+  match gunbc.runner.runner_host_medium.runner_host_medium_image_stem(architecture: extdeps.toolchain.types.Aarch64) {
+    std.optional.Absent => false
+    std.optional.Present { value: arm } =>
+      (arm as String) == "gunbc-runner-host-ubuntu-24.04.3-arm64"
+        && match gunbc.runner.runner_host_medium.runner_host_medium_image_stem(architecture: extdeps.toolchain.types.X86_64) {
+          std.optional.Absent => false
+          std.optional.Present { value: x86 } => (x86 as String) == "gunbc-runner-host-ubuntu-24.04.3-amd64" && (arm as String) != (x86 as String)
+          }
+    }
+}
+
+test fn the_virtual_cd_medium_names_the_same_stem_as_the_derived_arm64_image() -> Bool {
+  let medium = gunbc.runner.runner_host_medium.runner_host_boot_medium(output_digest: supplied_digest, media: extdeps.provisioning.ubuntu_install_media.noble_numbat_2404_3_live_server_arm64)
+  match gunbc.runner.runner_host_medium.runner_host_medium_image_stem(architecture: extdeps.toolchain.types.Aarch64) {
+    std.optional.Absent => false
+    std.optional.Present { value: stem } => std.algebra.string_contains(s: medium.image_name as String, pattern: stem as String)
   }
 }

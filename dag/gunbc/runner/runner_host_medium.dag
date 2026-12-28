@@ -11,7 +11,22 @@ type RunnerHostMediumHost {
 data runner_host_medium_nocloud_dir: std.types.NonEmptyStr = "gunbc-runner"
 data runner_host_medium_program_file: std.types.NonEmptyStr = "runner-host-up.sh"
 data runner_host_medium_volume_id: std.types.NonEmptyStr = "GUNBC_RUNNER_HOST_2404_3"
-data runner_host_medium_image_stem: std.types.NonEmptyStr = "gunbc-runner-host-ubuntu-24.04.3-arm64"
+data runner_host_medium_image_role: std.types.NonEmptyStr = "gunbc-runner-host"
+
+fn runner_host_medium_image_stem_for_media(media: extdeps.provisioning.ubuntu_install_media.UbuntuInstallMediaArtifactRow) -> std.types.NonEmptyStr {
+  join([
+    runner_host_medium_image_role as String,
+    extdeps.provisioning.ubuntu_install_media.ubuntu_install_media_release_token(artifact: media) as String,
+    extdeps.provisioning.ubuntu_install_media.ubuntu_install_media_architecture_wire(arch: media.architecture) as String,
+  ], "-") as std.types.NonEmptyStr
+}
+
+fn runner_host_medium_image_stem(architecture: extdeps.toolchain.types.Architecture) -> std.types.NonEmptyStr? {
+  match gunbc.host.host_image_manifest.host_image_base_media_for_arch(architecture: architecture) {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: row } => std.optional.Present { value: runner_host_medium_image_stem_for_media(media: row.stock_media) }
+  }
+}
 
 data runner_host_medium_halt_command: std.types.NonEmptyStr = "true"
 
@@ -387,9 +402,11 @@ fn runner_host_medium_image(host: RunnerHostMediumHost, baked: RunnerHostBakedRe
         RunnerHostProgramEnvelopesRefused { path: p } =>
           RunnerHostMediumUserDataRefused { reason: concat("a boot stage refused: the redirect pathname '", p, "' is not an admissible redirect target, so the runner boot seed document will not render (fail_closed; runner_host_fleet_authorized_keys_stage_command, gunbc.runner.runner_host_disk_capture runner_host_disk_stages)") }
         RunnerHostProgramEnvelopesBuilt { envelopes: boot_envelopes } =>
-          match gunbc.host.host_image_manifest.host_image_build(manifest: gunbc.host.host_image_manifest.HostImageManifest {
+          match runner_host_medium_image_stem(architecture: host.architecture) {
+            std.optional.Absent => RunnerHostMediumBaseMediaAbsent { architecture: host.architecture }
+            std.optional.Present { value: stem } => match gunbc.host.host_image_manifest.host_image_build(manifest: gunbc.host.host_image_manifest.HostImageManifest {
             architecture: host.architecture,
-            image_stem: runner_host_medium_image_stem,
+            image_stem: stem,
             nocloud_dir_on_iso: runner_host_medium_nocloud_dir,
             live_commands: runner_host_medium_live_commands,
             console_kernel_arg: host.console_kernel_arg,
@@ -413,13 +430,14 @@ fn runner_host_medium_image(host: RunnerHostMediumHost, baked: RunnerHostBakedRe
             gunbc.host.host_image_manifest.HostImageBaseMediaAbsent { architecture: a } => RunnerHostMediumBaseMediaAbsent { architecture: a }
             gunbc.host.host_image_manifest.HostImageInstructionsRefused { reason: r } => RunnerHostMediumUserDataRefused { reason: r }
           }
+          }
       }
   }
 }
 
-fn runner_host_boot_medium(output_digest: std.types.NonEmptyStr) -> gunbc.host.boot_medium.BootMedium {
+fn runner_host_boot_medium(output_digest: std.types.NonEmptyStr, media: extdeps.provisioning.ubuntu_install_media.UbuntuInstallMediaArtifactRow) -> gunbc.host.boot_medium.BootMedium {
   gunbc.host.boot_medium.BootMedium {
-    image_name: extdeps.provisioning.ubuntu_seeded_install_media.ubuntu_seeded_install_media_image_name(image_stem: runner_host_medium_image_stem, output_digest: output_digest),
+    image_name: extdeps.provisioning.ubuntu_seeded_install_media.ubuntu_seeded_install_media_image_name(image_stem: runner_host_medium_image_stem_for_media(media: media), output_digest: output_digest),
     digest: output_digest,
     export: gunbc.host.boot_medium.bmc_boot_image_export,
     terminal: gunbc.host.boot_medium.BootMediumRunnerHostUp { label: runner_host_medium_volume_id },

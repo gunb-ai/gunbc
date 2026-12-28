@@ -85,3 +85,12 @@ test fn the_role_identity_build_keys_are_pinned_to_each_authority_and_differ() -
       }
   }
 }
+
+test fn the_x86_runner_role_yields_a_live_role_identity_on_its_own_stem() -> Bool {
+  match gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_live_role_identity(role: gunbc.fleet.site_pxe_edge_converge.LiveRoleRunner { host: test.claim.runner.runner_host_medium_witness.runner_host_medium_x86_fixture_host, baked: test.claim.runner.runner_host_medium_witness.runner_host_medium_x86_baked_release() }) {
+    gunbc.fleet.site_pxe_edge_converge.LiveRoleIdentity { build: b, commands: _ } =>
+      gunbc.host.host_image_manifest.host_image_arch_of_input(input: b) == extdeps.toolchain.types.X86_64
+        && (b.image_stem as String) == "gunbc-runner-host-ubuntu-24.04.3-amd64"
+    gunbc.fleet.site_pxe_edge_converge.LiveRoleIdentityRefused { reason: _ } => false
+  }
+}
