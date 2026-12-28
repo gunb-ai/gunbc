@@ -2905,7 +2905,7 @@ fn site_pxe_edge_ci_early_receipt(mode: SitePxeEdgeMode, host_word: String, reas
 fn site_pxe_edge_ci_refuse(mode: SitePxeEdgeMode, host_word: String, reason: String) -> std.process.ProcessExit {
   let written = extdeps.filesystem.filesystem_io.Filesystem.Write(
     path: site_pxe_edge_converge_receipt_path,
-    content: gunbc.host.network_install_ci.network_install_ci_written_body(body: site_pxe_edge_ci_early_receipt(mode: mode, host_word: host_word, reason: reason)),
+    content: gunbc.host.network_install_ci_receipt_text.network_install_ci_written_body(body: site_pxe_edge_ci_early_receipt(mode: mode, host_word: host_word, reason: reason)),
   )
   match extdeps.filesystem.filesystem_io.filesystem_write_outcome(
     path: site_pxe_edge_converge_receipt_path,
@@ -2936,14 +2936,6 @@ fn site_pxe_edge_ci_unregistered_refusal(mode: SitePxeEdgeMode, raw_host: String
   )
 }
 
-fn site_pxe_edge_ci_subject_refusal(mode: SitePxeEdgeMode, raw_host: String, cause: String) -> std.process.ProcessExit {
-  site_pxe_edge_ci_refuse(mode: mode, host_word: raw_host, reason: cause)
-}
-
-fn site_pxe_edge_ci_ssh_context_refusal(mode: SitePxeEdgeMode, raw_host: String, cause: String) -> std.process.ProcessExit {
-  site_pxe_edge_ci_refuse(mode: mode, host_word: raw_host, reason: cause)
-}
-
 fn site_pxe_edge_ci_clock_refusal(mode: SitePxeEdgeMode, raw_host: String, detail: String) -> std.process.ProcessExit {
   site_pxe_edge_ci_refuse(
     mode: mode,
@@ -2969,10 +2961,10 @@ fn site_pxe_edge_ci_wet(mode: SitePxeEdgeMode) -> std.process.ProcessExit
         Absent => site_pxe_edge_ci_unregistered_refusal(mode: mode, raw_host: raw_host)
         Present { value: host } =>
           match site_pxe_edge_subject(host: host) {
-            SitePxeEdgeSubjectRefused { cause: c } => site_pxe_edge_ci_subject_refusal(mode: mode, raw_host: raw_host, cause: c)
+            SitePxeEdgeSubjectRefused { cause: c } => site_pxe_edge_ci_refuse(mode: mode, host_word: raw_host, reason: c)
             SitePxeEdgeSubjectAdmitted { target: target } =>
               match gunbc.fleet.fleet_ssh_locus.prepare_fleet_ssh_agent_context(attempt_raw: site_pxe_edge_converge_attempt_raw) {
-                gunbc.fleet.fleet_ssh_locus.FleetSshContextRefused { cause: c } => site_pxe_edge_ci_ssh_context_refusal(mode: mode, raw_host: raw_host, cause: c)
+                gunbc.fleet.fleet_ssh_locus.FleetSshContextRefused { cause: c } => site_pxe_edge_ci_refuse(mode: mode, host_word: raw_host, reason: c)
                 gunbc.fleet.fleet_ssh_locus.FleetSshContextReady { context: context, receipt: context_receipt } => match gunbc.clock_read.observer_clock_read() {
                   gunbc.clock_read.ObserverClockUnreadable { detail: d } =>
                     site_pxe_edge_ci_clock_refusal(mode: mode, raw_host: raw_host, detail: d)

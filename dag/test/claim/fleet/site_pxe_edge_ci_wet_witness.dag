@@ -20,7 +20,7 @@ fn edge_receipt_of_record_is(mode_word: String, host_word: String, reason_patter
     && std.algebra.string_contains(s: read.content, pattern: concat("mode=", mode_word))
     && std.algebra.string_contains(s: read.content, pattern: concat("host=", host_word))
     && std.algebra.string_contains(s: read.content, pattern: reason_pattern)
-    && ends_with(s: read.content, suffix: gunbc.host.network_install_ci.network_install_ci_receipt_closing_line)
+    && ends_with(s: read.content, suffix: gunbc.host.network_install_ci_receipt_text.network_install_ci_receipt_closing_line)
 }
 
 test fn w_an_edge_host_row_refusal_writes_the_receipt_of_record() -> Bool {
@@ -51,10 +51,10 @@ test fn w_an_edge_unregistered_refusal_writes_the_receipt_of_record() -> Bool {
 }
 
 test fn w_an_edge_subject_refusal_writes_the_receipt_of_record() -> Bool {
-  let exit = gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_ci_subject_refusal(
+  let exit = gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_ci_refuse(
     mode: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeApply,
-    raw_host: edge_host_word,
-    cause: edge_subject_cause,
+    host_word: edge_host_word,
+    reason: edge_subject_cause,
   )
   edge_exit_is_failure(exit: exit)
     && edge_receipt_of_record_is(
@@ -65,10 +65,10 @@ test fn w_an_edge_subject_refusal_writes_the_receipt_of_record() -> Bool {
 }
 
 test fn w_an_edge_ssh_context_refusal_writes_the_receipt_of_record() -> Bool {
-  let exit = gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_ci_ssh_context_refusal(
+  let exit = gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_ci_refuse(
     mode: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeApply,
-    raw_host: edge_host_word,
-    cause: "site_pxe_edge_converge: the ssh context is unavailable",
+    host_word: edge_host_word,
+    reason: "site_pxe_edge_converge: the ssh context is unavailable",
   )
   edge_exit_is_failure(exit: exit)
     && edge_receipt_of_record_is(
@@ -93,11 +93,26 @@ test fn w_an_edge_clock_refusal_writes_the_receipt_of_record() -> Bool {
 }
 
 test fn w_the_edge_entry_refusal_reaches_the_receipt_of_record() -> Bool {
-  let exit = gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_ci_wet(mode: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeApply)
-  match exit {
-    std.process.ExitSuccess => false
-    std.process.ExitFailure { code: _, reason: _ } =>
-      extdeps.filesystem.filesystem_io.Filesystem.Read(path: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_converge_receipt_path).success
+  match gunbc.actions_run_binding.actions_variable_read(name: gunbc.actions_run_binding.fleet_converge_expected_host_env_name) {
+    gunbc.actions_run_binding.ActionsVariablePresent { value: _ } => false
+    gunbc.actions_run_binding.ActionsVariableAbsent { variable: v, detail: _ } => {
+      let marker = extdeps.filesystem.filesystem_io.Filesystem.Write(
+        path: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_converge_receipt_path,
+        content: "MARKER-EDGE-RECEIPT-OF-RECORD-MUST-BE-REPLACED\n",
+      )
+      marker.success
+        && match gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_ci_wet(mode: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeApply) {
+             std.process.ExitSuccess => false
+             std.process.ExitFailure { code: _, reason: _ } => {
+               let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_converge_receipt_path)
+               read.success
+                 && !std.algebra.string_contains(s: read.content, pattern: "MARKER-EDGE-RECEIPT-OF-RECORD-MUST-BE-REPLACED")
+                 && std.algebra.string_contains(s: read.content, pattern: "mode=apply")
+                 && std.algebra.string_contains(s: read.content, pattern: v)
+                 && ends_with(s: read.content, suffix: "end of receipt\n")
+             }
+           }
+    }
   }
 }
 
