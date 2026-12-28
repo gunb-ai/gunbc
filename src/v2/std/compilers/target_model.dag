@@ -10864,16 +10864,21 @@ fn target_declaration_reference_module_absent_diagnostic(node: v2.std.node.Node)
   }
 }
 
-fn target_construct_spelling_optional(
+type TargetConstructSpelling
+  = NothingToRelabel
+  | Spelling { text: String }
+  | UnspellablePath
+
+fn target_construct_spelling_answer(
   target: TargetModel,
   type_path: v2.std.qualified_name.QualifiedName,
   arm_name: std.optional.Optional<v2.std.node.Symbol>
-) -> std.optional.Optional<String> {
+) -> TargetConstructSpelling {
   match type_expression_projection_from_target(target: target) {
-    v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.optional_absent()
+    v2.std.diagnostic.Rejected { diagnostics: _ } => v2.std.compilers.target_model.NothingToRelabel
     v2.std.diagnostic.Accepted { value: projection, diagnostics: _ } =>
       match projection.declaration_reference_form {
-        NoDeclarationReferenceForm => std.optional.optional_absent()
+        NoDeclarationReferenceForm => v2.std.compilers.target_model.NothingToRelabel
         ModuleScopedPath { root_text: root, scope_separator_text: sep, module_segment_joiner: joiner } =>
           match declaration_reference_spelling(
             root_text: root,
@@ -10881,14 +10886,14 @@ fn target_construct_spelling_optional(
             module_segment_joiner: joiner,
             path: type_path
           ) {
-            std.optional.Absent => std.optional.optional_absent()
+            std.optional.Absent => v2.std.compilers.target_model.UnspellablePath
             std.optional.Present { value: base } =>
               match arm_name {
-                std.optional.Absent => std.optional.optional_present(value: base)
+                std.optional.Absent => v2.std.compilers.target_model.Spelling { text: base }
                 std.optional.Present { value: arm } =>
-                  std.optional.optional_present(
-                    value: concat(base, concat(sep, v2.std.node.symbol_lexeme(sym: arm)))
-                  )
+                  v2.std.compilers.target_model.Spelling {
+                    text: concat(base, concat(sep, v2.std.node.symbol_lexeme(sym: arm)))
+                  }
               }
           }
       }

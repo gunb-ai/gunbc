@@ -735,43 +735,45 @@ fn construct_spelling_under_declared_type(
             std.optional.Present { value: type_path } =>
               match v2.std.qualified_name.qualified_name_last_segment(qn: path) {
                 std.optional.Present { value: arm } =>
-                  match v2.std.compilers.target_model.target_construct_spelling_optional(
+                  match v2.std.compilers.target_model.target_construct_spelling_answer(
                     target: target,
                     type_path: type_path,
                     arm_name: std.optional.optional_present(value: arm)
                   ) {
-                    std.optional.Present { value: spelling } =>
+                    v2.std.compilers.target_model.NothingToRelabel => std.optional.optional_absent()
+                    v2.std.compilers.target_model.UnspellablePath => std.optional.optional_present(
+                      value: v2.std.diagnostic.outcome_rejected(
+                        d: emit_construct_spelling_unavailable_diagnostic(body: node)
+                      )
+                    )
+                    v2.std.compilers.target_model.Spelling { text: spelling } =>
                       std.optional.optional_present(
                         value: v2.std.diagnostic.outcome_accepted(
                           value: v2.std.node.symbol_intern_lexeme(lexeme: spelling)
                         )
                       )
-                    std.optional.Absent => std.optional.optional_present(
-                      value: v2.std.diagnostic.outcome_rejected(
-                        d: emit_construct_spelling_unavailable_diagnostic(body: node)
-                      )
-                    )
                   }
                 std.optional.Absent => std.optional.optional_absent()
               }
             std.optional.Absent =>
               if v2.compiler.infer.infer_record_type_declared(node: reference, index: index) {
-                match v2.std.compilers.target_model.target_construct_spelling_optional(
+                match v2.std.compilers.target_model.target_construct_spelling_answer(
                   target: target,
                   type_path: path,
                   arm_name: std.optional.optional_absent()
                 ) {
-                  std.optional.Present { value: spelling } =>
+                  v2.std.compilers.target_model.NothingToRelabel => std.optional.optional_absent()
+                  v2.std.compilers.target_model.UnspellablePath => std.optional.optional_present(
+                    value: v2.std.diagnostic.outcome_rejected(
+                      d: emit_construct_spelling_unavailable_diagnostic(body: node)
+                    )
+                  )
+                  v2.std.compilers.target_model.Spelling { text: spelling } =>
                     std.optional.optional_present(
                       value: v2.std.diagnostic.outcome_accepted(
                         value: v2.std.node.symbol_intern_lexeme(lexeme: spelling)
                       )
                     )
-                  std.optional.Absent => std.optional.optional_present(
-                    value: v2.std.diagnostic.outcome_rejected(
-                      d: emit_construct_spelling_unavailable_diagnostic(body: node)
-                    )
-                  )
                 }
               } else {
                 std.optional.optional_absent()
