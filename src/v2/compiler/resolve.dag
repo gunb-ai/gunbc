@@ -2027,17 +2027,7 @@ fn collection_roster_template_visible(ctx: ResolveContext, row: std.decl_ref.Dec
 }
 
 fn collection_roster_rung_row_is_seven(row: std.decl_ref.DeclarationRef) -> Bool {
-  if row.module_path != "std.algebra" {
-    false
-  } else {
-    row.decl_name == "collection_fold_shape"
-      || row.decl_name == "collection_map_shape"
-      || row.decl_name == "collection_all_shape"
-      || row.decl_name == "collection_filter_shape"
-      || row.decl_name == "collection_any_shape"
-      || row.decl_name == "collection_concat_shape"
-      || row.decl_name == "collection_count_shape"
-  }
+  v2.compiler.fold_lowering.collection_roster_row_is_admitted_bare(row: row)
 }
 
 fn resolve_atom_unscoped(ctx: ResolveContext, n: v2.std.node.Node, identity: v2.std.node.Symbol, pending: v2.std.diagnostic.Diagnostics) -> v2.std.diagnostic.Outcome<ResolvedAtom> {
@@ -4110,7 +4100,11 @@ fn resolve_kind_variant_paths_optional(ctx: ResolveContext, declaration: v2.std.
 fn resolve_loop_node(ctx: ResolveContext, n: v2.std.node.Node) -> ResolveNodeWalk {
   child_walk_node(n: n, w: fold(n.children, init: child_walk_init(), f: fn(acc, e) {
     match v2.std.node.loop_edge_role(e: e) {
-      v2.std.node.LoopRealizedDeclaration => child_walk_step(w: acc, e: e, r: resolve_walk_of_atom(o: resolve_realized_declaration(ctx: ctx, head: e.target)))
+      v2.std.node.LoopRealizedDeclaration =>
+        match e.target.kind {
+          v2.std.node.TypeNode { connective: v2.std.node.Conj } => child_walk_step(w: acc, e: e, r: resolve_child_edge(ctx: ctx, e: e))
+          _ => child_walk_step(w: acc, e: e, r: resolve_walk_of_atom(o: resolve_realized_declaration(ctx: ctx, head: e.target)))
+        }
       v2.std.node.LoopCarrierBinder => child_walk_step(w: acc, e: e, r: resolve_loop_carrier_binder(ctx: ctx, carrier: e.target))
       _ => child_walk_step(w: acc, e: e, r: resolve_child_edge(ctx: ctx, e: e))
     }
@@ -4191,10 +4185,10 @@ fn resolve_realized_declaration(ctx: ResolveContext, head: v2.std.node.Node) -> 
         v2.std.diagnostic.Accepted { value: found, diagnostics: pending } =>
           match v2.compiler.fold_lowering.fold_family_realization(head: identity) {
             std.optional.Absent => realized_declaration_refused(reason: ^resolve_reason_realized_declaration_mismatch, n: head, pending: pending)
-            std.optional.Present { value: v2.compiler.fold_lowering.FoldRealizesRosterOperation { template: t, row: row, slots: _ } } =>
+            std.optional.Present { value: v2.compiler.fold_lowering.FoldRealizesRosterOperation { template: _, row: row, slots: _ } } =>
               match found {
                 RealizedHeadUnbound =>
-                  if v2.std.node.symbol_lexeme(sym: identity) == t.name && collection_roster_rung_row_is_seven(row: row) {
+                  if collection_roster_rung_row_is_seven(row: row) {
                     resolve_atom_bound_as(
                       ctx: ctx,
                       n: head,
@@ -4205,7 +4199,20 @@ fn resolve_realized_declaration(ctx: ResolveContext, head: v2.std.node.Node) -> 
                   } else {
                     realized_declaration_refused(reason: ^resolve_reason_realized_declaration_mismatch, n: head, pending: pending)
                   }
-                RealizedHeadBound { path: _ } => realized_declaration_refused(reason: ^resolve_reason_realized_declaration_shadowed, n: head, pending: pending)
+                RealizedHeadBound { path: bound } =>
+                  if v2.std.qualified_name.qualified_name_to_dotted_string(qn: bound)
+                    == v2.std.qualified_name.qualified_name_to_dotted_string(qn: declaration_ref_path(r: row))
+                    && collection_roster_rung_row_is_seven(row: row) {
+                    resolve_atom_bound_as(
+                      ctx: ctx,
+                      n: head,
+                      path: declaration_ref_path(r: row),
+                      recorder: CollectionRosterRungBinding,
+                      pending: pending
+                    )
+                  } else {
+                    realized_declaration_refused(reason: ^resolve_reason_realized_declaration_shadowed, n: head, pending: pending)
+                  }
                 RealizedHeadBoundLocally => realized_declaration_refused(reason: ^resolve_reason_realized_declaration_shadowed, n: head, pending: pending)
                 RealizedHeadAmbiguous { class: _ } => realized_declaration_refused(reason: ^resolve_reason_realized_declaration_shadowed, n: head, pending: pending)
               }

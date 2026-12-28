@@ -9,7 +9,7 @@ data stu_literal_src: String = "module p\n\nfn f(x: String) -> String {\n  \"hel
 
 data stu_eval_src: String = "module p\n\ndata k: String = \"k\"\n\nfn f() -> String {\n  \"a\{k\}b\"\n}\n\nfn consume_f() -> String {\n  f()\n}\n"
 
-data stu_shadow_src: String = "module p\n\nfn concat(a: Int, b: Int) -> Int {\n  a\n}\n\nfn collection_concat_shape(a: Int, b: Int) -> Int {\n  a\n}\n\ndata k: String = \"k\"\n\nfn f() -> String {\n  \"a\{k\}b\"\n}\n\nfn g() -> Int {\n  collection_concat_shape(1, 2)\n}\n"
+data stu_shadow_src: String = "module p\n\nfn concat(a: Int, b: Int) -> Int {\n  a\n}\n\nfn concat_roster_signature(a: Int, b: Int) -> Int {\n  a\n}\n\ndata k: String = \"k\"\n\nfn f() -> String {\n  \"a\{k\}b\"\n}\n\nfn g() -> Int {\n  concat_roster_signature(1, 2)\n}\n"
 
 fn stu_path_is(n: v2.std.node.Node, dotted: String) -> Bool {
   match v2.std.qualified_name.declaration_reference_path_optional(node: n) {
@@ -27,7 +27,7 @@ fn stu_count_paths(root: v2.std.node.Node, dotted: String) -> Int {
 fn stu_binds_concat_row(root: v2.std.node.Node) -> Bool {
   fold(v2.std.node.node_subtree_nodes(root: root), init: false, f: fn(acc, n) {
     acc || (match v2.std.qualified_name.declaration_reference_path_optional(node: n) {
-      std.optional.Present { value: p } => v2.std.qualified_name.qualified_name_to_dotted_string(qn: p) == "std.algebra.collection_concat_shape"
+      std.optional.Present { value: p } => v2.std.qualified_name.qualified_name_to_dotted_string(qn: p) == "std.algebra.concat"
       std.optional.Absent => false
     })
   })
@@ -100,7 +100,7 @@ test fn a_template_binds_the_roster_row_beside_local_concat_spellings() -> Bool 
   match v2.test.claim.compiler.infer_fold_member_instance.fmi_assemble(src: stu_shadow_src) {
     v2.std.diagnostic.Rejected { diagnostics: _ } => false
     v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } =>
-      (stu_count_paths(root: tree.root, dotted: "std.algebra.collection_concat_shape") >= 1)
+      (stu_count_paths(root: tree.root, dotted: "std.algebra.concat") >= 1)
         && (v2.test.claim.compiler.infer_fold_member_instance.fmi_reason(o: v2.test.claim.compiler.infer_fold_member_instance.fmi_infer_tree(tree: tree)) == ^accepted)
   }
 }
@@ -109,7 +109,7 @@ test fn an_authored_collection_concat_shape_binds_the_local_not_the_roster() -> 
   match v2.test.claim.compiler.infer_fold_member_instance.fmi_assemble(src: stu_shadow_src) {
     v2.std.diagnostic.Rejected { diagnostics: _ } => false
     v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } =>
-      (stu_count_paths(root: tree.root, dotted: "p.collection_concat_shape") >= 1)
-        && (stu_count_paths(root: tree.root, dotted: "std.algebra.collection_concat_shape") >= 1)
+      (stu_count_paths(root: tree.root, dotted: "p.concat_roster_signature") >= 1)
+        && (stu_count_paths(root: tree.root, dotted: "std.algebra.concat") >= 1)
   }
 }

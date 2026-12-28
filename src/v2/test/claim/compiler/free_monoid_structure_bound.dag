@@ -3,12 +3,12 @@ module v2.test.claim.compiler.free_monoid_structure_bound
 
 data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-data fmb_kernel: String = "module p\n\nimport std.algebra { collection_concat_shape }\n\nfn f(a: String, b: String) -> String {\n  concat(a, b)\n}\n"
+data fmb_kernel: String = "module p\n\nimport std.algebra { concat_roster_signature }\n\nfn f(a: String, b: String) -> String {\n  concat(a, b)\n}\n"
 
 fn fmb_binds_row(tree: v2.compiler.resolve.ResolvedTree) -> Bool {
   fold(v2.std.node.node_subtree_nodes(root: tree.root), init: false, f: fn(acc, n) {
     acc || (match v2.std.qualified_name.declaration_reference_path_optional(node: n) {
-      std.optional.Present { value: p } => v2.std.qualified_name.qualified_name_to_dotted_string(qn: p) == "std.algebra.collection_concat_shape"
+      std.optional.Present { value: p } => v2.std.qualified_name.qualified_name_to_dotted_string(qn: p) == "std.algebra.concat"
       std.optional.Absent => false
     })
   })

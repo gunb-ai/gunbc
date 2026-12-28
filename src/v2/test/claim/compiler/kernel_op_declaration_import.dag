@@ -4,10 +4,10 @@ module v2.test.claim.compiler.kernel_op_declaration_import
 data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 test fn collection_shape_rows_carry_the_kernel_spellings() -> Bool {
-  std.algebra.collection_concat_shape().name == "concat"
-    && std.algebra.collection_count_shape().name == "count"
-    && std.algebra.collection_map_shape().name == "map"
-    && std.algebra.collection_filter_shape().name == "filter"
+  std.algebra.concat_roster_signature.name == "concat"
+    && std.algebra.count_roster_signature.name == "count"
+    && std.algebra.map_roster_signature.name == "map"
+    && std.algebra.filter_roster_signature.name == "filter"
     && std.algebra.collection_first_shape().name == "first"
     && std.algebra.collection_join_shape().name == "join"
 }
@@ -35,7 +35,7 @@ data kodi_no_algebra_peers_text: String = "module std.types\n\ntype List<T> = | 
 
 data kodi_concat_green: String = "module p\n\nfn f(a: std.types.List<Int>, b: std.types.List<Int>) -> std.types.List<Int> {\n  concat(a, b)\n}\n"
 
-data kodi_algebra_peer_text: String = "module std.algebra\n\nfn collection_concat_shape() -> Int {\n  0\n}\n"
+data kodi_algebra_peer_text: String = "module std.algebra\n\nfn concat() -> Int {\n  0\n}\n"
 
 test fn native_bare_concat_without_the_row_in_the_program_is_unbound() -> Bool {
   match v2.test.claim.body_let_annotation.bla_assemble_with_peers(
@@ -59,14 +59,38 @@ test fn native_concat_with_row_in_the_program_binds_the_template() -> Bool {
     v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } =>
       std.algebra.fold_list(xs: v2.std.node.node_subtree_nodes(root: tree.root), empty: false, cons: fn(acc, n) {
         acc || (match v2.std.qualified_name.declaration_reference_path_optional(node: n) {
-          std.optional.Present { value: p } => v2.std.qualified_name.qualified_name_to_dotted_string(qn: p) == "std.algebra.collection_concat_shape"
+          std.optional.Present { value: p } => v2.std.qualified_name.qualified_name_to_dotted_string(qn: p) == "std.algebra.concat"
           std.optional.Absent => false
         })
       })
   }
 }
 
-data kodi_own_concat: String = "module p\n\nimport std.algebra { collection_concat_shape }\n\nfn concat(a: Int, b: Int) -> Int {\n  a\n}\n\nfn f() -> Int {\n  concat(1, 2)\n}\n"
+data kodi_sig_import_concat_red: String = "module p\n\nimport std.algebra { concat_roster_signature }\n\nfn f(a: std.types.List<Int>, b: std.types.List<Int>) -> std.types.List<Int> {\n  concat(a, b)\n}\n"
+
+test fn native_bare_concat_with_only_the_signature_import_is_unbound() -> Bool {
+  match v2.test.claim.compiler.infer_fold_member_instance.fmi_assemble(src: kodi_sig_import_concat_red) {
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.diagnostics_fatal_reason(d: d) == ^resolve_reason_unbound_symbol
+  }
+}
+
+data kodi_fullpath_concat_green: String = "module p\n\nfn f(a: std.types.List<Int>, b: std.types.List<Int>) -> std.types.List<Int> {\n  std.algebra.concat(a, b)\n}\n"
+
+test fn native_concat_full_path_call_binds_the_declaration() -> Bool {
+  match v2.test.claim.compiler.infer_fold_member_instance.fmi_assemble(src: kodi_fullpath_concat_green) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } =>
+      std.algebra.fold_list(xs: v2.std.node.node_subtree_nodes(root: tree.root), empty: false, cons: fn(acc, n) {
+        acc || (match v2.std.qualified_name.declaration_reference_path_optional(node: n) {
+          std.optional.Present { value: p } => v2.std.qualified_name.qualified_name_to_dotted_string(qn: p) == "std.algebra.concat"
+          std.optional.Absent => false
+        })
+      })
+  }
+}
+
+data kodi_own_concat: String = "module p\n\nimport std.algebra { concat_roster_signature }\n\nfn concat(a: Int, b: Int) -> Int {\n  a\n}\n\nfn f() -> Int {\n  concat(1, 2)\n}\n"
 
 test fn own_fn_concat_binds_the_local_declaration() -> Bool {
   match v2.test.claim.compiler.infer_fold_member_instance.fmi_assemble(src: kodi_own_concat) {
@@ -89,9 +113,9 @@ fn kodi_seed_compiles(source: String) -> Bool {
   match gunbc.instruments.multi_module_compile_fixture.compile_fixture(fixture: (gunbc.instruments.multi_module_compile_fixture.MultiModuleCompileFixture { sources: [gunbc.instruments.multi_module_compile_fixture.fixture_source("std/algebra.dag", kodi_seed_algebra), gunbc.instruments.multi_module_compile_fixture.fixture_source("p.dag", source)], entry: "p.dag" })) {
     gunbc.instruments.multi_module_compile_fixture.FixtureInstrumentRefused { cause: _ } => false
     gunbc.instruments.multi_module_compile_fixture.FixtureCompileRefused { module_count: _, diagnostics: rows, source_digest: _, compiler_digest: _ } =>
-      count(gunbc.instruments.multi_module_compile_fixture.fixture_blocking_rows(rows: rows)) == 0
+      std.algebra.length(gunbc.instruments.multi_module_compile_fixture.fixture_blocking_rows(rows: rows)) == 0
     gunbc.instruments.multi_module_compile_fixture.FixtureCompileCompleted { module_count: _, emitted_files: _, resolved_rust_functions: _, diagnostics: rows, source_digest: _, compiler_digest: _ } =>
-      count(gunbc.instruments.multi_module_compile_fixture.fixture_blocking_rows(rows: rows)) == 0
+      std.algebra.length(gunbc.instruments.multi_module_compile_fixture.fixture_blocking_rows(rows: rows)) == 0
   }
 }
 

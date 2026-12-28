@@ -22,6 +22,58 @@ fn fold_call_head_symbol(fold_call: v2.std.node.Node) -> std.optional.Optional<v
     std.optional.Absent => std.optional.optional_absent()
   }
 }
+fn fold_call_head_declaration_path(fold_call: v2.std.node.Node) -> std.optional.Optional<String> {
+  match fold_call_head_node(fold_call: fold_call) {
+    std.optional.Absent => std.optional.optional_absent()
+    std.optional.Present { value: head } =>
+      match v2.std.qualified_name.declaration_reference_path_optional(node: head) {
+        std.optional.Present { value: path } => std.optional.optional_present(value: v2.std.qualified_name.qualified_name_to_dotted_string(qn: path))
+        std.optional.Absent =>
+          match v2.std.qualified_name.qualified_name_from_node(root: head) {
+            v2.std.diagnostic.Accepted { value: qn } =>
+              if std.algebra.count(qn) >= 2 {
+                std.optional.optional_present(value: v2.std.qualified_name.qualified_name_to_dotted_string(qn: qn))
+              } else {
+                std.optional.optional_absent()
+              }
+            v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.optional_absent()
+          }
+      }
+  }
+}
+
+fn fold_family_roster_realization_at_path(path: String) -> std.optional.Optional<FoldRealization> {
+  match collection_roster_row_at(path: path) {
+    std.optional.Absent => std.optional.optional_absent()
+    std.optional.Present { value: r } =>
+      match r.form {
+        RosterFreeMonoidPrimitiveCall => std.optional.optional_absent()
+        RosterAuthoredStep =>
+          std.optional.optional_present(value: FoldRealizesRosterOperation {
+            template: r.template,
+            row: r.row,
+            slots: collection_fold_slots(t: r.template, form: r.form)
+          })
+        RosterCallbackStep { realization: _ } =>
+          std.optional.optional_present(value: FoldRealizesRosterOperation {
+            template: r.template,
+            row: r.row,
+            slots: collection_fold_slots(t: r.template, form: r.form)
+          })
+      }
+  }
+}
+
+fn fold_call_realization_optional(fold_call: v2.std.node.Node) -> std.optional.Optional<FoldRealization> {
+  match fold_call_head_symbol(fold_call: fold_call) {
+    std.optional.Present { value: head } => fold_family_realization(head: head)
+    std.optional.Absent =>
+      match fold_call_head_declaration_path(fold_call: fold_call) {
+        std.optional.Present { value: path } => fold_family_roster_realization_at_path(path: path)
+        std.optional.Absent => std.optional.optional_absent()
+      }
+  }
+}
 
 type FoldSlot {
   name: std.optional.Optional<v2.std.node.Symbol>
@@ -132,19 +184,19 @@ fn collection_roster_row(t: std.algebra.AlgebraFieldTemplate, decl_name: String,
   }
 }
 
-data collection_concat_shape_roster_row: CollectionRosterRow = collection_roster_row(t: std.algebra.collection_concat_shape(), decl_name: "collection_concat_shape", form: RosterFreeMonoidPrimitiveCall)
+data collection_concat_roster_row: CollectionRosterRow = collection_roster_row(t: std.algebra.concat_roster_signature, decl_name: "concat", form: RosterFreeMonoidPrimitiveCall)
 
 data collection_roster_rows: std.types.List<CollectionRosterRow> = [
-  collection_roster_row(t: std.algebra.collection_fold_shape(), decl_name: "collection_fold_shape", form: RosterAuthoredStep),
-  collection_roster_row(t: std.algebra.collection_map_shape(), decl_name: "collection_map_shape", form: RosterCallbackStep { realization: CallbackMapsToCons }),
-  collection_roster_row(t: std.algebra.collection_all_shape(), decl_name: "collection_all_shape", form: RosterCallbackStep { realization: CallbackAllByAnd }),
-  collection_roster_row(t: std.algebra.collection_filter_shape(), decl_name: "collection_filter_shape", form: RosterCallbackStep { realization: CallbackFiltersByCondition }),
-  collection_roster_row(t: std.algebra.collection_any_shape(), decl_name: "collection_any_shape", form: RosterCallbackStep { realization: CallbackAnyByOr }),
-  collection_concat_shape_roster_row,
-  collection_roster_row(t: std.algebra.collection_count_shape(), decl_name: "collection_count_shape", form: RosterFreeMonoidPrimitiveCall)
+  collection_roster_row(t: std.algebra.fold_roster_signature, decl_name: "fold", form: RosterAuthoredStep),
+  collection_roster_row(t: std.algebra.map_roster_signature, decl_name: "map", form: RosterCallbackStep { realization: CallbackMapsToCons }),
+  collection_roster_row(t: std.algebra.all_roster_signature, decl_name: "all", form: RosterCallbackStep { realization: CallbackAllByAnd }),
+  collection_roster_row(t: std.algebra.filter_roster_signature, decl_name: "filter", form: RosterCallbackStep { realization: CallbackFiltersByCondition }),
+  collection_roster_row(t: std.algebra.any_roster_signature, decl_name: "any", form: RosterCallbackStep { realization: CallbackAnyByOr }),
+  collection_concat_roster_row,
+  collection_roster_row(t: std.algebra.count_roster_signature, decl_name: "count", form: RosterFreeMonoidPrimitiveCall)
 ]
 
-data collection_fold_head: v2.std.node.Symbol = v2.std.node.symbol_intern_lexeme(lexeme: std.algebra.collection_fold_shape().name)
+data collection_fold_head: v2.std.node.Symbol = v2.std.node.symbol_intern_lexeme(lexeme: std.algebra.fold_roster_signature.name)
 
 fn collection_roster_row_optional(head: v2.std.node.Symbol) -> std.optional.Optional<CollectionRosterRow> {
   std.algebra.fold_list(xs: collection_roster_rows, empty: std.optional.optional_absent(), cons: fn(acc, r) {
@@ -155,10 +207,10 @@ fn collection_roster_row_optional(head: v2.std.node.Symbol) -> std.optional.Opti
   })
 }
 
-fn collection_concat_shape_declaration_path() -> v2.std.qualified_name.QualifiedName {
+fn collection_concat_declaration_path() -> v2.std.qualified_name.QualifiedName {
   v2.std.qualified_name.qualified_name_snoc(
-    qn: v2.std.qualified_name.qualified_name_from_dotted_string(dotted: collection_concat_shape_roster_row.row.module_path),
-    segment: v2.std.node.symbol_intern_lexeme(lexeme: collection_concat_shape_roster_row.row.decl_name)
+    qn: v2.std.qualified_name.qualified_name_from_dotted_string(dotted: collection_concat_roster_row.row.module_path),
+    segment: v2.std.node.symbol_intern_lexeme(lexeme: collection_concat_roster_row.row.decl_name)
   )
 }
 
@@ -964,6 +1016,13 @@ fn collection_roster_row_at(path: String) -> std.optional.Optional<CollectionRos
       std.optional.Absent => if concat(r.row.module_path as String, ".", r.row.decl_name as String) == path { std.optional.optional_present(value: r) } else { acc }
     }
   })
+}
+
+fn collection_roster_row_is_admitted_bare(row: std.decl_ref.DeclarationRef) -> Bool {
+  match collection_roster_row_at(path: row.module_path + "." + row.decl_name) {
+    std.optional.Absent => false
+    std.optional.Present { value: _ } => true
+  }
 }
 
 fn fold_realized_path_iteration_direction(path: String) -> std.optional.Optional<FoldIterationDirection> {
