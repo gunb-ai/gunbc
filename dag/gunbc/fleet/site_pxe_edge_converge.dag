@@ -560,14 +560,27 @@ fn site_pxe_edge_ipxe_build_causes(build: SitePxeEdgeChainloaderBuildReceipt, me
   })
 }
 
+type SitePxeEdgeDigestVerdict
+  = DigestAgrees
+  | DigestUnobservable { reason: String }
+  | DigestMismatch { observed: std.content_hash.ContentHash, expected: std.content_hash.ContentHash }
+
+fn site_pxe_edge_digest_verdict(expected: std.content_hash.ContentHash, observation: SitePxeEdgeChainloaderObservation) -> SitePxeEdgeDigestVerdict {
+  match observation {
+    ChainloaderDigestUnobservable { reason: r } => DigestUnobservable { reason: r }
+    ChainloaderDigestObserved { digest: d } =>
+      if std.content_hash.content_hash_equal(left: d, right: expected) { DigestAgrees } else { DigestMismatch { observed: d, expected: expected } }
+  }
+}
+
 fn site_pxe_edge_digest_causes(member: SitePxeEdgePinnedMember, observations: std.types.List<SitePxeEdgeMemberObservation>) -> std.types.List<SitePxeEdgeChainCause> {
   match std.list.first_where(xs: observations, keep: o => (o.served_path as String) == (member.member.served_path as String)) {
     Absent => [MemberUnobservable { served_path: member.member.served_path, reason: "no digest was taken of this member" }]
     Present { value: o } =>
-      match o.digest {
-        ChainloaderDigestUnobservable { reason: r } => [MemberUnobservable { served_path: member.member.served_path, reason: r }]
-        ChainloaderDigestObserved { digest: d } =>
-          if std.content_hash.content_hash_equal(left: d, right: site_pxe_edge_member_digest(m: member)) { [] } else { [MemberDigestMismatch { served_path: member.member.served_path, observed: d, pinned: site_pxe_edge_member_digest(m: member) }] }
+      match site_pxe_edge_digest_verdict(expected: site_pxe_edge_member_digest(m: member), observation: o.digest) {
+        DigestAgrees => []
+        DigestUnobservable { reason: r } => [MemberUnobservable { served_path: member.member.served_path, reason: r }]
+        DigestMismatch { observed: d, expected: p } => [MemberDigestMismatch { served_path: member.member.served_path, observed: d, pinned: p }]
       }
   }
 }
@@ -981,10 +994,30 @@ type SitePxeEdgeImageStanding
   | InstallerImageDigestMismatch { observed: std.content_hash.ContentHash, pinned: std.content_hash.ContentHash }
 
 fn site_pxe_edge_image_standing(image: SitePxeEdgeInstallerImage, observation: SitePxeEdgeChainloaderObservation) -> SitePxeEdgeImageStanding {
-  match observation {
-    ChainloaderDigestUnobservable { reason: r } => InstallerImageUnplaced { reason: r }
-    ChainloaderDigestObserved { digest: d } =>
-      if std.content_hash.content_hash_equal(left: d, right: image.digest) { InstallerImageServable { image: image } } else { InstallerImageDigestMismatch { observed: d, pinned: image.digest } }
+  match site_pxe_edge_digest_verdict(expected: image.digest, observation: observation) {
+    DigestAgrees => InstallerImageServable { image: image }
+    DigestUnobservable { reason: r } => InstallerImageUnplaced { reason: r }
+    DigestMismatch { observed: d, expected: p } => InstallerImageDigestMismatch { observed: d, pinned: p }
+  }
+}
+
+type HostImageWithhold
+  = HostImageDigestUnobservable { reason: String }
+  | HostImageDigestDiffers { expected: std.content_hash.ContentHash, observed: std.content_hash.ContentHash }
+
+type SitePxeEdgeHostImageStanding
+  = HostImageServable { name: std.types.NonEmptyStr, digest: std.content_hash.ContentHash }
+  | HostImageWithheld { name: std.types.NonEmptyStr, withhold: HostImageWithhold }
+
+fn site_pxe_edge_host_image_standing(receipt: gunbc.host.host_image_manifest.HostImageBuildReceipt, name: std.types.NonEmptyStr, observation: SitePxeEdgeChainloaderObservation) -> SitePxeEdgeHostImageStanding {
+  match std.content_hash.sha256_hex_digest(hex: receipt.digest.hex as String) {
+    std.optional.Absent => std.error_primitives.absurd(std.error_primitives.pure_dag_seam_unreachable())
+    std.optional.Present { value: d } =>
+      match site_pxe_edge_digest_verdict(expected: std.content_hash.Sha256Hash(d), observation: observation) {
+        DigestAgrees => HostImageServable { name: name, digest: std.content_hash.Sha256Hash(d) }
+        DigestUnobservable { reason: r } => HostImageWithheld { name: name, withhold: HostImageDigestUnobservable { reason: r } }
+        DigestMismatch { observed: o, expected: e } => HostImageWithheld { name: name, withhold: HostImageDigestDiffers { expected: e, observed: o } }
+      }
   }
 }
 
@@ -2201,9 +2234,10 @@ fn site_pxe_edge_posix_digest(target: gunbc.fleet.fleet_known_hosts_anchor.SshTa
 }
 
 fn site_pxe_edge_digest_agrees(observation: SitePxeEdgeChainloaderObservation, pinned: std.content_hash.ContentHash) -> Bool {
-  match observation {
-    ChainloaderDigestObserved { digest: d } => std.content_hash.content_hash_equal(left: d, right: pinned)
-    ChainloaderDigestUnobservable { reason: _ } => false
+  match site_pxe_edge_digest_verdict(expected: pinned, observation: observation) {
+    DigestAgrees => true
+    DigestUnobservable { reason: _ } => false
+    DigestMismatch { observed: _, expected: _ } => false
   }
 }
 
