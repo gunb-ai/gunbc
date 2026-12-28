@@ -8,6 +8,14 @@ type Mode
 
 data mode: Mode = WorkspaceDecides
 
+data notes_admitted: Bool = false
+
+fn close_refusal(mode: Mode, notes: Bool, by_note: Bool) -> String? {
+  if by_note { if notes { none } else { Present { value: "accepting on a note is off until every reader of the shared log knows the form" } } }
+  else if owns_verdicts(mode: mode) { Present { value: "the acceptor owns verdicts" } }
+  else { none }
+}
+
 fn owns_verdicts(mode: Mode) -> Bool {
   match mode {
     WorkspaceDecides => false
