@@ -2239,7 +2239,7 @@ fn native_member_outcome(
 
 fn native_termination_from_word(word: &str) -> Result<InvocationTermination, String> {
     crate::gunbc_invocation_termination::invocation_termination_of_word(word.to_owned())
-        .ok_or_else(|| format!("the emitted binary reported an unknown termination word {word:?} to gunbc.invocation_termination"))
+        .ok_or_else(|| format!("the emitted binary reported an unknown termination word {word:?} outside the set produced by gunbc.invocation_termination.invocation_termination_word"))
 }
 
 fn claim_route_empty_selection_note(patterns: &[TargetPattern]) -> String {
