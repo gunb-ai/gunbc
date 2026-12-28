@@ -666,3 +666,8 @@ test data a_default_calling_a_function_that_uses_only_a_service_is_refused: gunb
 
 test data a_direct_call_to_a_function_that_uses_only_a_service_raises_no_admission_rows: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   no_admission_rows_single(service_direct_source)
+
+data service_shadow_source: String = "module probe.ra_svc_shadow\nservice BsdStore \{\n  operation Ping \{\n    input \{ arg: String \}\n    output \{ exit_code: Int from \"exit_code\" \}\n    readonly\n    transport shell \{ argv: [\"true\", arg] \}\n    exit \{ 0 => Unit  nonzero => Unit }\n    mock_response \{ 0 => \{ exit_code: 0 } \"hermetic\" \}\n  \}\n\}\n\nfn shadowed(BsdStore: List<String>) -> Int \{\n  let n = BsdStore.count()\n  let BsdStore = [\"b\"]\n  let m = BsdStore.count()\n  n + m\n\}\nfn use_as_value(f: fn(List<String>) -> Int, xs: List<String>) -> Int \{\n  f(xs)\n\}\nfn go(xs: List<String>) -> Int \{\n  use_as_value(f: shadowed, xs: xs)\n\}\n"
+
+test data a_method_call_on_a_binder_spelled_like_the_service_stays_admitted: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  no_admission_rows_single(service_shadow_source)
