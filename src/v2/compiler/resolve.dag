@@ -2893,9 +2893,10 @@ fn resolve_expected_rename_chain(ctx: ResolveContext, path: v2.std.qualified_nam
               v2.compiler.resolve.SpelledSeveral =>
                 match head.kind {
                   v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: hid } } =>
-                    match v2.compiler.resolve.resolve_kernel_root_head_path_optional(id: hid) {
-                      std.optional.Present { value: renamed } =>
+                    match v2.compiler.resolve.resolve_several_spelled_answer(id: hid, spelled: v2.compiler.resolve.resolve_spelled_head_node(index: ctx.namespace.symbol_index, position: path, head: head)) {
+                      std.optional.Present { value: v2.compiler.resolve.SpelledAt { path: renamed } } =>
                         v2.compiler.resolve.resolve_expected_rename_chain(ctx: ctx, path: renamed, visited: std.algebra.list_snoc_item(xs: visited, item: path))
+                      std.optional.Present { value: _ } => v2.compiler.resolve.ExpectedHeadNotFound
                       std.optional.Absent => v2.compiler.resolve.ExpectedHeadAbsent
                     }
                   _ => v2.compiler.resolve.ExpectedHeadAbsent
@@ -2904,16 +2905,11 @@ fn resolve_expected_rename_chain(ctx: ResolveContext, path: v2.std.qualified_nam
           std.optional.Absent => v2.compiler.resolve.ExpectedHeadAt { path: path }
         }
       std.optional.Present { value: head } =>
-        match v2.compiler.resolve.resolve_spelled_head(index: ctx.namespace.symbol_index, position: path, id: head) {
-          v2.compiler.resolve.SpelledAt { path: renamed } =>
+        match v2.compiler.resolve.resolve_several_spelled_answer(id: head, spelled: v2.compiler.resolve.resolve_spelled_head(index: ctx.namespace.symbol_index, position: path, id: head)) {
+          std.optional.Present { value: v2.compiler.resolve.SpelledAt { path: renamed } } =>
             v2.compiler.resolve.resolve_expected_rename_chain(ctx: ctx, path: renamed, visited: std.algebra.list_snoc_item(xs: visited, item: path))
-          v2.compiler.resolve.SpelledUnbound => v2.compiler.resolve.ExpectedHeadNotFound
-          v2.compiler.resolve.SpelledSeveral =>
-            match v2.compiler.resolve.resolve_kernel_root_head_path_optional(id: head) {
-              std.optional.Present { value: renamed } =>
-                v2.compiler.resolve.resolve_expected_rename_chain(ctx: ctx, path: renamed, visited: std.algebra.list_snoc_item(xs: visited, item: path))
-              std.optional.Absent => v2.compiler.resolve.ExpectedHeadAbsent
-            }
+          std.optional.Present { value: _ } => v2.compiler.resolve.ExpectedHeadNotFound
+          std.optional.Absent => v2.compiler.resolve.ExpectedHeadAbsent
         }
     }
   }
@@ -2931,23 +2927,36 @@ fn resolve_kernel_root_head_path_optional(id: v2.std.node.Symbol) -> std.optiona
   }
 }
 
-fn resolve_head_path_lexical_or_kernel_optional(
-  ctx: ResolveContext,
-  x: ResolveExpectation,
-  id: v2.std.node.Symbol
+fn resolve_several_spelled_answer(
+  id: v2.std.node.Symbol,
+  spelled: v2.compiler.resolve.SpelledHead
 ) -> std.optional.Optional<v2.compiler.resolve.SpelledHead> {
-  match v2.compiler.resolve.resolve_spelled_head(index: ctx.namespace.symbol_index, position: x.position, id: id) {
-    v2.compiler.resolve.SpelledAt { path: path } => std.optional.optional_present(value: v2.compiler.resolve.SpelledAt { path: path })
+  match spelled {
     v2.compiler.resolve.SpelledSeveral =>
       match v2.compiler.resolve.resolve_kernel_root_head_path_optional(id: id) {
         std.optional.Present { value: path } => std.optional.optional_present(value: v2.compiler.resolve.SpelledAt { path: path })
         std.optional.Absent => std.optional.optional_absent()
       }
-    v2.compiler.resolve.SpelledUnbound =>
+    _ => std.optional.optional_present(value: spelled)
+  }
+}
+
+fn resolve_head_path_lexical_or_kernel_optional(
+  ctx: ResolveContext,
+  x: ResolveExpectation,
+  id: v2.std.node.Symbol
+) -> std.optional.Optional<v2.compiler.resolve.SpelledHead> {
+  match v2.compiler.resolve.resolve_several_spelled_answer(
+    id: id,
+    spelled: v2.compiler.resolve.resolve_spelled_head(index: ctx.namespace.symbol_index, position: x.position, id: id)
+  ) {
+    std.optional.Absent => std.optional.optional_absent()
+    std.optional.Present { value: v2.compiler.resolve.SpelledUnbound } =>
       match v2.compiler.resolve.resolve_kernel_root_head_path_optional(id: id) {
         std.optional.Present { value: path } => std.optional.optional_present(value: v2.compiler.resolve.SpelledAt { path: path })
         std.optional.Absent => std.optional.optional_present(value: v2.compiler.resolve.SpelledUnbound)
       }
+    std.optional.Present { value: spelled } => std.optional.optional_present(value: spelled)
   }
 }
 
