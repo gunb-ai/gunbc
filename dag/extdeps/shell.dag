@@ -229,7 +229,7 @@ service shell.Find {
     transport shell {
       argv: [
         "bash", "-c",
-        "set -o pipefail; export LC_ALL=C; case \"$1\" in \"\") exit 64;; /*) r=\"$1\";; *) r=\"./$1\";; esac; find \"$r\" \\( -type f -o -type l \\) -printf '%y\\t%m\\t%P\\t//%s\\t%l\\0' | sort -z | { iconv -f UTF-8 -t UTF-16LE | iconv -f UTF-16LE -t UTF-8 || exit 65; }",
+        "set -o pipefail; export LC_ALL=C; case \"$1\" in \"\") exit 64;; /*) r=\"$1\";; *) r=\"./$1\";; esac; find \"$r\" \\( -type f -o -type l \\) -printf '%y\\t%m\\t%P\\t//%s\\t%l\\0' | sort -z | { iconv -f UTF-8 -t UTF-16LE | iconv -f UTF-16LE -t UTF-8; case $? in 0) ;; 1) exit 65 ;; *) exit 66 ;; esac; }",
         "bash", "{root}",
       ]
     }

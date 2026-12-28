@@ -594,17 +594,33 @@ fn workspace_source_pre_pack_refusal(tallies: std.types.List<WorkspaceSourceTall
   }
 }
 
+type WorkspacePackAdmission
+  = WorkspacePackAdmitted { head: String, placeholders: std.types.List<WorkspaceTranscriptPlaceholder> }
+  | WorkspacePackRefusedAtAdmission { receipt: String, why: String }
+
+fn workspace_source_pack_admission(head: String, tallies: std.types.List<WorkspaceSourceTally>) -> WorkspacePackAdmission {
+  let placeholders = flat_map(tallies, t => t.transcript_placeholders)
+  let head2 = concat(head, workspace_placeholder_words(placeholders: placeholders))
+  match gunbc.fabric.workspace_source.workspace_source_pre_pack_refusal(tallies: tallies, placeholders: placeholders) {
+    std.optional.Present { value: pre } =>
+      gunbc.fabric.workspace_source.WorkspacePackRefusedAtAdmission {
+        receipt: concat(head2, "verdict=", gunbc.fabric.workspace_source.workspace_pack_refusal_words(refusal: pre), "\n"),
+        why: gunbc.fabric.workspace_source.workspace_pack_refusal_words(refusal: pre),
+      }
+    std.optional.Absent => gunbc.fabric.workspace_source.WorkspacePackAdmitted { head: head2, placeholders: placeholders }
+  }
+}
+
 fn workspace_source_pack_readable(head: String, tallies: std.types.List<WorkspaceSourceTally>) -> std.process.ProcessExit {
-  let staging = extdeps.shell.shell.Mktemp.Dir()
-  if staging.success == false {
-    workspace_source_finish(receipt: concat(head, "verdict=refused-no-staging\n"), outcome: std.process.exit_failure(reason: "workspace_source_pack: no private staging directory could be minted"))
-  } else {
-    let placeholders = flat_map(tallies, t => t.transcript_placeholders)
-    let placeholder_root = join([staging.path as String, "/placeholders"], "")
-    let head2 = concat(head, workspace_placeholder_words(placeholders: placeholders))
-    match gunbc.fabric.workspace_source.workspace_source_pre_pack_refusal(tallies: tallies, placeholders: placeholders) {
-      std.optional.Present { value: pre } => gunbc.fabric.workspace_source.workspace_source_refuse_archive(head: head2, staging: staging.path as String, refusal: pre, why: gunbc.fabric.workspace_source.workspace_pack_refusal_words(refusal: pre))
-      std.optional.Absent =>
+  match gunbc.fabric.workspace_source.workspace_source_pack_admission(head: head, tallies: tallies) {
+    gunbc.fabric.workspace_source.WorkspacePackRefusedAtAdmission { receipt: receipt, why: why } =>
+      workspace_source_finish(receipt: receipt, outcome: std.process.exit_failure(reason: join(["workspace_source_pack: ", why, "; nothing was uploaded"], "")))
+    gunbc.fabric.workspace_source.WorkspacePackAdmitted { head: head2, placeholders: placeholders } => {
+      let staging = extdeps.shell.shell.Mktemp.Dir()
+      if staging.success == false {
+        workspace_source_finish(receipt: concat(head, "verdict=refused-no-staging\n"), outcome: std.process.exit_failure(reason: "workspace_source_pack: no private staging directory could be minted"))
+      } else {
+        let placeholder_root = join([staging.path as String, "/placeholders"], "")
         match gunbc.fabric.workspace_source.workspace_stage_placeholders(root: placeholder_root, placeholders: placeholders, staged: []) {
           WorkspacePlaceholdersRefused { why: why } => {
             let removed = extdeps.shell.shell.Remove.RecursiveForce(path: staging.path)
@@ -622,6 +638,7 @@ fn workspace_source_pack_readable(head: String, tallies: std.types.List<Workspac
                   std.optional.Absent => workspace_source_publish(head: concat(head2, join(["archive_members=", to_string(workspace_pack_clean_members(readback: r)), " placeholders_digest_checked=", to_string(length(staged)), " pack=", pack_span, "\n"], "")), archive: archive, staging: staging.path as String)
                 }
             }
+          }
         }
       }
     }
@@ -868,15 +885,26 @@ type WorkspaceArchiveListings {
 }
 
 fn workspace_archive_listings(archive: String) -> WorkspaceArchiveListings? {
-  match gunbc.command_runner.run_shell_command_observe_outcome(command: extdeps.tools.tar.tar_list_command(archive: archive), transport: extdeps.exec.command.LocalExec) {
+  match gunbc.command_runner.run_shell_command_observe_outcome(command: extdeps.tools.tar.tar_list_literal_command(archive: archive), transport: extdeps.exec.command.LocalExec) {
     extdeps.shell.exec.ProcessNotSpawned { program: _, cause: _ } => none
     extdeps.shell.exec.ProcessRan { observation: names } =>
       if names.exit_code != 0 {
         none
+      } else if !ends_with(s: names.stdout, suffix: "\n\0") {
+        none
       } else {
-        match gunbc.command_runner.run_shell_command_observe_outcome(command: extdeps.tools.tar.tar_list_sizes_command(archive: archive), transport: extdeps.exec.command.LocalExec) {
+        let names_text = substring(s: names.stdout, start: 0, end: string_length(s: names.stdout) - 2)
+        match gunbc.command_runner.run_shell_command_observe_outcome(command: extdeps.tools.tar.tar_list_literal_sizes_command(archive: archive), transport: extdeps.exec.command.LocalExec) {
           extdeps.shell.exec.ProcessNotSpawned { program: _, cause: _ } => none
-          extdeps.shell.exec.ProcessRan { observation: sizes } => if sizes.exit_code != 0 { none } else { std.optional.Present { value: WorkspaceArchiveListings { names: names.stdout, sizes: sizes.stdout } } }
+          extdeps.shell.exec.ProcessRan { observation: sizes } =>
+            if sizes.exit_code != 0 {
+              none
+            } else if !ends_with(s: sizes.stdout, suffix: "\n\0") {
+              none
+            } else {
+              let sizes_text = substring(s: sizes.stdout, start: 0, end: string_length(s: sizes.stdout) - 2)
+              std.optional.Present { value: WorkspaceArchiveListings { names: names_text, sizes: sizes_text } }
+            }
         }
       }
   }
