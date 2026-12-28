@@ -350,6 +350,22 @@ test fn left_associative_subtraction_emits_without_added_brackets() -> Bool {
   )
 }
 
+test fn right_nested_subtraction_keeps_brackets() -> Bool {
+  probe_emits(
+    body: probe_transform(
+      operation: v2.std.compilers.target_model.canonical_operation_op_sub(),
+      operands: [
+        probe_x(),
+        probe_transform(
+          operation: v2.std.compilers.target_model.canonical_operation_op_sub(),
+          operands: [probe_y(), probe_x()]
+        )
+      ]
+    ),
+    expected: "x - (y - x)"
+  )
+}
+
 test fn multiplication_operand_of_addition_emits_without_added_brackets() -> Bool {
   probe_emits(
     body: probe_transform(
