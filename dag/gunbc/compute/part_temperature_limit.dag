@@ -39,7 +39,10 @@ fn part_temperature_limit(part: HeatedPart, stated: extdeps.cited_field.RowField
     extdeps.cited_field.NeedsReading { read_obligation: o } => ConservativePartLimit { limit: conservative, read_obligation: o }
     extdeps.cited_field.FromCitedFigure { value: v, standing: s } => match s {
       extdeps.external_authority.CitedToAuthority { authority: _ } => StatedPartLimit { limit: v }
-      extdeps.external_authority.ObservedByReceipt { observed: _ } => StatedPartLimit { limit: v }
+      extdeps.external_authority.ObservedByReceipt { observed: _ } => ConservativePartLimit {
+        limit: cooler_of(a: conservative, b: v),
+        read_obligation: "cite the maker's document for the limit seen on the machine" as std.types.NonEmptyStr,
+      }
       extdeps.external_authority.TranscribedUncited { read_obligation: o } => ConservativePartLimit { limit: cooler_of(a: conservative, b: v), read_obligation: o }
     }
   }

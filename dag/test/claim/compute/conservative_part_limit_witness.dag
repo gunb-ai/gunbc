@@ -34,6 +34,13 @@ fn uncited(celsius: Int) -> extdeps.cited_field.RowField<std.measure.Celsius> {
   }
 }
 
+fn seen(celsius: Int) -> extdeps.cited_field.RowField<std.measure.Celsius> {
+  extdeps.cited_field.FromCitedFigure {
+    value: std.measure.celsius(count: celsius),
+    standing: gunbc.host.srv1_serving_startup_receipt.srv1_serving_startup_ground(),
+  }
+}
+
 fn default_of(part: gunbc.compute.part_temperature_limit.HeatedPart) -> Int {
   std.measure.celsius_count(c: gunbc.compute.part_temperature_limit.conservative_part_temperature(part: part))
 }
@@ -69,6 +76,12 @@ test fn an_uncited_figure_never_raises_the_default_but_lowers_it() -> Bool {
   all(every_part, p =>
     is_conservative(limit: gunbc.compute.part_temperature_limit.part_temperature_limit(part: p, stated: uncited(celsius: default_of(part: p) + 10)), celsius: default_of(part: p))
       && is_conservative(limit: gunbc.compute.part_temperature_limit.part_temperature_limit(part: p, stated: uncited(celsius: default_of(part: p) - 10)), celsius: default_of(part: p) - 10))
+}
+
+test fn a_limit_only_seen_on_a_machine_never_raises_the_default() -> Bool {
+  all(every_part, p =>
+    is_conservative(limit: gunbc.compute.part_temperature_limit.part_temperature_limit(part: p, stated: seen(celsius: default_of(part: p) + 10)), celsius: default_of(part: p))
+      && is_conservative(limit: gunbc.compute.part_temperature_limit.part_temperature_limit(part: p, stated: seen(celsius: default_of(part: p) - 10)), celsius: default_of(part: p) - 10))
 }
 
 test fn several_parts_of_one_kind_are_held_to_the_lowest_limit() -> Bool {

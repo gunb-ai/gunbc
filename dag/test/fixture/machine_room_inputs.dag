@@ -30,20 +30,46 @@ data new_host: gunbc.fleet.fleet_intent.ComputeHost = gunbc.fleet.fleet_intent.C
   network_interfaces: [],
 }
 
-fn heat(part: gunbc.compute.part_temperature_limit.HeatedPart, celsius: Int, read_at: std.types.EpochSecs) -> gunbc.compute.machine_room.HeatReading {
+data processor_sensor: std.types.NonEmptyStr = "TEMP_SOC"
+data memory_sensor: std.types.NonEmptyStr = "TEMP_DIMM_A1"
+data second_memory_sensor: std.types.NonEmptyStr = "TEMP_DIMM_B1"
+
+fn roster(sensors: std.types.List<std.types.NonEmptyStr>) -> gunbc.compute.machine_room.RoomSubject {
+  gunbc.compute.machine_room.WholeHost { expected: product.host_health.TemperatureRosterDeclared {
+    sensors: map(sensors, s => product.host_health.TemperatureExpectation { sensor: s, limit: extdeps.cited_field.NeedsReading { read_obligation: "fixture" } }),
+  } }
+}
+
+fn whole_host() -> gunbc.compute.machine_room.RoomSubject {
+  roster(sensors: [processor_sensor, memory_sensor])
+}
+
+fn reading(
+  host: product.host_identity.HostIdentity,
+  card: std.types.NonEmptyStr?,
+  part: gunbc.compute.part_temperature_limit.HeatedPart,
+  sensor: std.types.NonEmptyStr,
+  celsius: Int,
+  read_at: std.types.EpochSecs,
+) -> gunbc.compute.machine_room.HeatReading {
   gunbc.compute.machine_room.HeatReading {
+    read_on: gunbc.compute.machine_room.ReadOn { host: host, card: card },
     part: part,
-    sensor: "fixture sensor",
+    sensor: sensor,
     sample: product.host_health.TemperatureReadingPresent { celsius: std.measure.celsius(count: celsius) },
     read_at: read_at,
   }
 }
 
-fn cool_with_memory_at(celsius: Int, read_at: std.types.EpochSecs) -> std.types.List<gunbc.compute.machine_room.HeatReading> {
+fn board_at(host: product.host_identity.HostIdentity, celsius: Int, read_at: std.types.EpochSecs) -> std.types.List<gunbc.compute.machine_room.HeatReading> {
   [
-    heat(part: gunbc.compute.part_temperature_limit.HeatedProcessor, celsius: 40, read_at: now),
-    heat(part: gunbc.compute.part_temperature_limit.HeatedMemory, celsius: celsius, read_at: read_at),
+    reading(host: host, card: std.optional.Absent, part: gunbc.compute.part_temperature_limit.HeatedProcessor, sensor: processor_sensor, celsius: 40, read_at: now),
+    reading(host: host, card: std.optional.Absent, part: gunbc.compute.part_temperature_limit.HeatedMemory, sensor: memory_sensor, celsius: celsius, read_at: read_at),
   ]
+}
+
+fn cool_with_memory_at(celsius: Int, read_at: std.types.EpochSecs) -> std.types.List<gunbc.compute.machine_room.HeatReading> {
+  board_at(host: gunbc.fleet.fleet_intent.srv4_host.identity, celsius: celsius, read_at: read_at)
 }
 
 fn memory_limit() -> Int {
@@ -55,8 +81,16 @@ fn draw(watts: std.nat.Nat) -> std.types.List<gunbc.compute.machine_room.Circuit
   [gunbc.compute.machine_room.CircuitLoad { circuit: std.optional.Present { value: circuit.identity }, draw: gunbc.compute.machine_room.DrawAtMost { watts: std.measure.watt(count: watts) } }]
 }
 
+fn resting() -> gunbc.compute.machine_room.RoomBefore {
+  gunbc.compute.machine_room.WasResting { since: now - 100 }
+}
+
+fn passed_at(host: product.host_identity.HostIdentity, read_at: std.types.EpochSecs) -> gunbc.compute.machine_room.RestingHealth {
+  gunbc.compute.machine_room.HealthCheckPassed { read_on: gunbc.compute.machine_room.ReadOn { host: host, card: std.optional.Absent }, read_at: read_at }
+}
+
 fn passed() -> gunbc.compute.machine_room.RestingHealth {
-  gunbc.compute.machine_room.HealthCheckPassed { read_at: now }
+  passed_at(host: gunbc.fleet.fleet_intent.srv4_host.identity, read_at: now)
 }
 
 fn room(
@@ -66,7 +100,7 @@ fn room(
   health: gunbc.compute.machine_room.RestingHealth,
 ) -> gunbc.compute.machine_room.MachineRoom {
   gunbc.compute.machine_room.machine_room_on(
-    host: gunbc.fleet.fleet_intent.srv4_host, subject: gunbc.compute.machine_room.WholeHost, circuits: [circuit],
+    host: gunbc.fleet.fleet_intent.srv4_host, subject: whole_host(), circuits: [circuit],
     heat: heat, loads: loads, before: before, health: health, now: now,
   )
 }
