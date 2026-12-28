@@ -216,16 +216,38 @@ fn network_install_edge_file_standing(
   })
 }
 
-fn network_install_edge_install_standing(
+type NetworkInstallEdgeInstallOutcome
+  = EdgeInstallAdmitted
+  | EdgeInstallWithheld { reason: std.types.NonEmptyStr }
+  | EdgeInstallNoStandingForClient
+
+fn network_install_edge_install_outcome(
   installs: std.types.List<gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeInstallStanding>,
   mac: extdeps.network.mac.Eui48Address,
-) -> std.optional.Optional<gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeInstallStanding> {
-  std.list.first_where(installs, standing => match standing {
-    gunbc.fleet.site_pxe_edge_converge.InstallAdmitted { mac: found } =>
-      (extdeps.network.mac.render_mac_address(addr: found) as String) == (extdeps.network.mac.render_mac_address(addr: mac) as String)
-    gunbc.fleet.site_pxe_edge_converge.InstallWithheld { mac: found, refusals: _ } =>
-      (extdeps.network.mac.render_mac_address(addr: found) as String) == (extdeps.network.mac.render_mac_address(addr: mac) as String)
-  })
+) -> NetworkInstallEdgeInstallOutcome {
+  if network_install_edge_install_admitted(installs: installs, mac: mac) {
+    EdgeInstallAdmitted
+  } else {
+    let reasons = fold(
+      installs,
+      init: [] as std.types.List<std.types.NonEmptyStr>,
+      f: (acc, standing) => match standing {
+        gunbc.fleet.site_pxe_edge_converge.InstallAdmitted { mac: _ } => acc
+        gunbc.fleet.site_pxe_edge_converge.InstallWithheld { mac: found, refusals: refusals } =>
+          if (extdeps.network.mac.render_mac_address(addr: found) as String)
+            == (extdeps.network.mac.render_mac_address(addr: mac) as String) {
+            acc + [ gunbc.host.network_install.network_install_edge_install_withheld_reason(refusals: refusals) ]
+          } else {
+            acc
+          }
+      },
+    )
+    if std.algebra.length(xs: reasons) == 0 {
+      EdgeInstallNoStandingForClient
+    } else {
+      EdgeInstallWithheld { reason: join(reasons, "; ") as std.types.NonEmptyStr }
+    }
+  }
 }
 
 fn network_install_edge_install_admitted(
@@ -258,23 +280,20 @@ fn network_install_store_binding_stage(
       reason: "the request carried a MAC the edge could not parse",
     }
     extdeps.network.mac.MacParsed { address: mac } =>
-      match network_install_edge_install_standing(installs: run.installs, mac: mac) {
-        std.optional.Absent => gunbc.host.network_install.BindingAbsent { client: client }
-        std.optional.Present { value: standing } => match standing {
-          gunbc.fleet.site_pxe_edge_converge.InstallWithheld { mac: _, refusals: refusals } => gunbc.host.network_install.BindingWithheld {
+      match network_install_edge_install_outcome(installs: run.installs, mac: mac) {
+        EdgeInstallWithheld { reason: reason } => gunbc.host.network_install.BindingWithheld {
+          client: client,
+          reason: reason,
+        }
+        EdgeInstallNoStandingForClient => gunbc.host.network_install.BindingAbsent { client: client }
+        EdgeInstallAdmitted => match network_install_edge_file_standing(files: run.files, subject: network_install_edge_user_data_subject(mac: mac)) {
+          EdgeFileSettled { path: path } => gunbc.host.network_install.BindingStagedAndReadBack { client: client, path: path }
+          EdgeFileNotAmongTheRun { subject: subject } => gunbc.host.network_install.BindingAbsent { client: client }
+          EdgeFileUnsettled { path: path, reason: reason } => gunbc.host.network_install.BindingReadBackMismatch {
             client: client,
-            reason: gunbc.host.network_install.network_install_edge_install_withheld_reason(refusals: refusals),
+            path: path,
+            reason: reason,
           }
-          gunbc.fleet.site_pxe_edge_converge.InstallAdmitted { mac: _ } =>
-            match network_install_edge_file_standing(files: run.files, subject: network_install_edge_user_data_subject(mac: mac)) {
-              EdgeFileSettled { path: path } => gunbc.host.network_install.BindingStagedAndReadBack { client: client, path: path }
-              EdgeFileNotAmongTheRun { subject: subject } => gunbc.host.network_install.BindingAbsent { client: client }
-              EdgeFileUnsettled { path: path, reason: reason } => gunbc.host.network_install.BindingReadBackMismatch {
-                client: client,
-                path: path,
-                reason: reason,
-              }
-            }
         }
       }
   }

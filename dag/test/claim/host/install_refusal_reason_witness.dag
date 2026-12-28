@@ -936,3 +936,75 @@ test fn a_completed_install_with_a_released_lock_is_told_it_completed() -> Bool 
       pattern: " completed; the receipt names the verdict"
     )
 }
+
+fn withheld_for(refusal: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeInstallRefusal) -> gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeInstallStanding {
+  withheld_for_mac(mac: client, refusal: refusal)
+}
+
+fn withheld_for_mac(mac: extdeps.network.mac.Eui48Address, refusal: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeInstallRefusal) -> gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeInstallStanding {
+  gunbc.fleet.site_pxe_edge_converge.InstallWithheld {
+    mac: mac,
+    refusals: std.algebra.FreeSemigroup { head: refusal, tail: [] },
+  }
+}
+
+test fn two_live_refusals_with_different_reasons_give_two_different_receipt_lines() -> Bool {
+  let seed_line = withheld_reason_of(
+    refusal: gunbc.fleet.site_pxe_edge_converge.InstallLiveRequestUnadmitted {
+      admission: gunbc.fleet.site_pxe_edge_converge.LiveSeedRefused {
+        mac: client,
+        reason: "the live seed carried a password field",
+      }
+    }
+  )
+  let build_line = withheld_reason_of(
+    refusal: gunbc.fleet.site_pxe_edge_converge.InstallLiveRequestUnadmitted {
+      admission: gunbc.fleet.site_pxe_edge_converge.LiveBuildRefused {
+        mac: client,
+        reason: "the initrd is not from the pinned build",
+      }
+    }
+  )
+  std.algebra.string_contains(s: seed_line as String, pattern: "the live seed carried a password field")
+    && std.algebra.string_contains(s: build_line as String, pattern: "the initrd is not from the pinned build")
+    && refusal_text_of(reason: seed_line) != refusal_text_of(reason: build_line)
+    && std.algebra.string_contains(s: refusal_text_of(reason: seed_line), pattern: seed_line as String)
+    && std.algebra.string_contains(s: refusal_text_of(reason: build_line), pattern: build_line as String)
+}
+
+test fn a_withheld_live_standing_before_an_admitted_install_still_stages() -> Bool {
+  match gunbc.host.network_install_store.network_install_edge_install_outcome(
+    installs: [
+      withheld_for(refusal: gunbc.fleet.site_pxe_edge_converge.InstallChainNotServable),
+      gunbc.fleet.site_pxe_edge_converge.InstallAdmitted { mac: client },
+    ],
+    mac: client
+  ) {
+    gunbc.host.network_install_store.EdgeInstallAdmitted => true
+    gunbc.host.network_install_store.EdgeInstallWithheld { reason: _ } => false
+    gunbc.host.network_install_store.EdgeInstallNoStandingForClient => false
+  }
+}
+
+test fn two_withheld_standings_of_one_client_give_both_reasons_in_one_line() -> Bool {
+  match gunbc.host.network_install_store.network_install_edge_install_outcome(
+    installs: [
+      withheld_for(refusal: gunbc.fleet.site_pxe_edge_converge.InstallChainNotServable),
+      withheld_for(refusal: gunbc.fleet.site_pxe_edge_converge.SeedOriginNameRowUnallocated { host: witness_host }),
+      withheld_for(refusal: gunbc.fleet.site_pxe_edge_converge.InstallChainNotServable),
+      withheld_for_mac(
+        mac: other_client,
+        refusal: gunbc.fleet.site_pxe_edge_converge.InstallMacBoundMoreThanOnce { mac: other_client }
+      ),
+    ],
+    mac: client
+  ) {
+    gunbc.host.network_install_store.EdgeInstallAdmitted => false
+    gunbc.host.network_install_store.EdgeInstallNoStandingForClient => false
+    gunbc.host.network_install_store.EdgeInstallWithheld { reason: reason } =>
+      std.algebra.string_contains(s: reason as String, pattern: "install-chain-not-servable")
+        && std.algebra.string_contains(s: reason as String, pattern: "seed-origin-name-row-unallocated")
+        && std.algebra.string_contains(s: reason as String, pattern: "; ")
+        && !std.algebra.string_contains(s: reason as String, pattern: "install-mac-bound-more-than-once")
+  }
+}

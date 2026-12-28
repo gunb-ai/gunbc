@@ -1644,13 +1644,32 @@ fn network_install_edge_install_refusal_text(refusal: gunbc.fleet.site_pxe_edge_
     gunbc.fleet.site_pxe_edge_converge.InstallImageNotServable { standing: standing } => match standing {
       gunbc.fleet.site_pxe_edge_converge.InstallerImageUnplaced { reason: reason } =>
         join(["install-image-not-servable: the served chainloader is not placed: ", reason], "")
-      gunbc.fleet.site_pxe_edge_converge.InstallerImageDigestMismatch { observed: _, pinned: _ } =>
-        "install-image-not-servable: the served chainloader digest is not the pinned one"
+      gunbc.fleet.site_pxe_edge_converge.InstallerImageDigestMismatch { observed: observed, pinned: pinned } => join(
+        [
+          "install-image-not-servable: the served chainloader digest ",
+          std.content_hash.serialize_content_hash(hash: observed) as String,
+          " is not the pinned ",
+          std.content_hash.serialize_content_hash(hash: pinned) as String,
+        ],
+        ""
+      )
       gunbc.fleet.site_pxe_edge_converge.InstallerImageServable { image: _ } =>
         "install-image-not-servable: the image standing reports the image servable"
     }
-    gunbc.fleet.site_pxe_edge_converge.SeedOriginNameUnresolved { name: name, probe: _ } =>
-      join(["seed-origin-name-unresolved: ", name as String, " did not resolve on the boot network"], "")
+    gunbc.fleet.site_pxe_edge_converge.SeedOriginNameUnresolved { name: name, probe: probe } => match probe {
+      gunbc.site_pxe_edge.BootNetworkProbeSucceeded { observation: _, observed_at: observed_at } => join(
+        ["seed-origin-name-unresolved: the boot network answered at ", observed_at as String, ", but not with ", name as String],
+        ""
+      )
+      gunbc.site_pxe_edge.BootNetworkProbeFailed { observation: _, observed_at: observed_at } => join(
+        ["seed-origin-name-unresolved: the boot-network probe failed at ", observed_at as String, " and ", name as String, " stands unproven"],
+        ""
+      )
+      gunbc.site_pxe_edge.BootNetworkProbeUnobserved => join(
+        ["seed-origin-name-unresolved: no boot-network probe was made for ", name as String],
+        ""
+      )
+    }
     gunbc.fleet.site_pxe_edge_converge.SeedOriginNameRowUnallocated { host: host } =>
       join(["seed-origin-name-row-unallocated: no seed origin name row is allocated for ", host as String], "")
     gunbc.fleet.site_pxe_edge_converge.InstallChainNotServable => "install-chain-not-servable: no served chain admits this client"
@@ -1672,8 +1691,20 @@ fn network_install_edge_install_refusal_text(refusal: gunbc.fleet.site_pxe_edge_
       ],
       ""
     )
-    gunbc.fleet.site_pxe_edge_converge.InstallLiveRequestUnadmitted { admission: _ } =>
-      "install-live-request-unadmitted: the live boot request was not admitted"
+    gunbc.fleet.site_pxe_edge_converge.InstallLiveRequestUnadmitted { admission: admission } => match admission {
+      gunbc.fleet.site_pxe_edge_converge.LiveBound { binding: _, evidence: _ } =>
+        "install-live-request-unadmitted: the live request reports a binding while this client's install standing is withheld"
+      gunbc.fleet.site_pxe_edge_converge.LiveClientUnparseable { error: _ } =>
+        "install-live-request-unadmitted: the live request carries a client MAC the edge could not parse"
+      gunbc.fleet.site_pxe_edge_converge.LiveSeedRefused { mac: _, reason: reason } =>
+        join(["install-live-request-unadmitted: the live seed was refused: ", reason], "")
+      gunbc.fleet.site_pxe_edge_converge.LiveBuildRefused { mac: _, reason: reason } =>
+        join(["install-live-request-unadmitted: the live boot build was refused: ", reason], "")
+      gunbc.fleet.site_pxe_edge_converge.LiveArchitectureRefused { mac: _, reason: reason } =>
+        join(["install-live-request-unadmitted: the live request's architecture was refused: ", reason], "")
+      gunbc.fleet.site_pxe_edge_converge.LiveExtractionRefused { mac: _, reason: reason } =>
+        join(["install-live-request-unadmitted: the live boot media extraction was refused: ", reason], "")
+    }
     gunbc.fleet.site_pxe_edge_converge.InstallDiskIdentityWithheld { host: _, cause: cause } =>
       join(["install-disk-identity-withheld: ", network_install_disk_cause_text(cause: cause)], "")
   }
