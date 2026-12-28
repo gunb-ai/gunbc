@@ -903,7 +903,8 @@ test fn w_a_fallback_moved_past_the_upload_is_refused_by_the_same_rule() -> Bool
 }
 
 test fn w_a_fallback_without_always_is_refused_by_the_same_rule() -> Bool {
-  match managed_host_install_fallback_step() {
+  let steps = fleet_converge_job_steps()
+  match managed_host_install_step_with_id(steps: steps, id: gunbc.fleet.fleet_converge_workflow.fleet_converge_managed_host_network_install_fallback_step_id) {
     std.optional.Absent => false
     std.optional.Present { value: fallback } =>
       managed_host_install_fallback_in_order(steps: steps)
@@ -1023,9 +1024,8 @@ fn managed_host_install_entry_outcome(step: String, outcome: String) -> gunbc.ho
 }
 
 test fn w_the_generated_block_reports_the_install_entry_itself() -> Bool {
-  let steps = fleet_converge_job_steps()
   let entry = gunbc.fleet.fleet_converge_workflow.fleet_converge_managed_host_network_install_entry_step_id
-  match managed_host_install_step_with_id(steps: steps, id: gunbc.fleet.fleet_converge_workflow.fleet_converge_managed_host_network_install_fallback_step_id) {
+  match managed_host_install_fallback_step() {
     std.optional.Absent => false
     std.optional.Present { value: fallback } =>
       any(managed_host_install_step_env(st: fallback), k => k == gunbc.actions_run_binding.fleet_converge_expected_host_env_name as String)
