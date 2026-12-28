@@ -13,6 +13,9 @@ use self::ResolvePartitionOutcome::*;
 use self::ResolvePartitionRefusalCause::*;
 use self::Stage0PartitionCrateKind::*;
 pub use crate::gunbc_rust_emitted_edge::EmittedEdge;
+pub use crate::gunbc_stage0_stage0_emitted_edge_admission::Stage0PartitionOwnerRow;
+pub use crate::gunbc_stage0_stage0_partition_package_graph::Stage0PartitionKind;
+use crate::gunbc_stage0_stage0_partition_package_graph::Stage0PartitionKind::*;
 use crate::std_decl_ref::DeclField::*;
 pub use crate::std_decl_ref::{DeclField, DeclarationRef};
 pub use crate::std_graph::{CallGraph, CallGraphAdjacencyViews};
@@ -211,6 +214,28 @@ pub struct Stage0PartitionCrateRow {
     pub modules: Rc<Vec<String>>,
     pub reexport_packages: Rc<Vec<String>>,
     pub carries_non_empty_wrappers: bool,
+}
+
+pub fn stage0_partition_crate_row_to_owner_input(
+    row: Rc<Stage0PartitionCrateRow>,
+) -> Rc<Stage0PartitionOwnerRow> {
+    Rc::new(
+        crate::gunbc_stage0_stage0_emitted_edge_admission::Stage0PartitionOwnerRow {
+            package_name: row.package_name.clone(),
+            kind: match row.kind.clone() {
+                crate::gunbc_crate_partition::Stage0PartitionCrateKind::Stage0FoundationCrate => {
+                    Stage0PartitionKind::PartitionModuleBearingFoundation
+                }
+                crate::gunbc_crate_partition::Stage0PartitionCrateKind::Stage0LayeredCoreCrate => {
+                    Stage0PartitionKind::PartitionModuleBearingLayeredCore
+                }
+                crate::gunbc_crate_partition::Stage0PartitionCrateKind::Stage0EmitCoreCrate => {
+                    Stage0PartitionKind::PartitionEmitCore
+                }
+            },
+            modules: row.modules.clone(),
+        },
+    )
 }
 
 pub fn stage0_module_id(basename: String) -> NonEmptyStr {
