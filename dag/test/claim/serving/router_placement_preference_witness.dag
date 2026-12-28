@@ -67,3 +67,20 @@ test fn a_reading_taken_over_two_cards_is_shared_between_them() -> Bool {
     }
   }
 }
+
+fn tier_of_weights(weights: gunbc.serving.served_layers.ServedWeights) -> std.nat.Nat {
+  gunbc.serving.router_placement_preference.placement_tier_number(tier: gunbc.serving.router_placement_preference.placement_tier(variant: std.optional.Present { value: gunbc.serving.served_layers.ServedVariant { family: gunbc.serving.served_layers.FlashNextFamily, weights: weights, kv_cache: std.optional.Absent } }))
+}
+
+test fn srv1_weights_are_the_fastest_tier_and_undeclared_weights_are_not() -> Bool {
+  tier_of_weights(weights: gunbc.serving.served_layers.WeightsNvfp4) == 0
+    && tier_of_weights(weights: gunbc.serving.served_layers.WeightsIq3S) == 1
+    && tier_of_weights(weights: gunbc.serving.served_layers.WeightsQ4Lite) == 1
+    && gunbc.serving.router_placement_preference.placement_tier_number(tier: gunbc.serving.router_placement_preference.placement_tier(variant: std.optional.Absent)) == 1
+}
+
+test fn a_charge_is_the_rounded_score_loss_and_never_negative() -> Bool {
+  gunbc.serving.router_card_turns.loss_percent(score_centi: 5920, reference_centi: 6795) == 13
+    && gunbc.serving.router_card_turns.loss_percent(score_centi: 6795, reference_centi: 5920) == 0
+    && gunbc.serving.router_card_turns.loss_percent(score_centi: 6795, reference_centi: 0) == 0
+}
