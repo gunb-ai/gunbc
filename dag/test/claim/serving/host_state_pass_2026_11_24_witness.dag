@@ -2,8 +2,8 @@ module test.claim.serving.host_state_pass_2026_11_24_witness
 
 
 
-test fn the_router_nginx_divergence_is_declared_and_actually_a_divergence() -> Bool {
-  gunbc.serving.router_dev_policy.router_nginx_divergence_is_declared_and_real()
+test fn the_live_router_config_compares_as_recorded() -> Bool {
+  gunbc.serving.router_dev_policy.router_nginx_comparison_holds()
 }
 
 test fn the_upstream_rows_have_a_render_to_diverge_from_and_it_is_not_the_live_file() -> Bool {
@@ -12,15 +12,15 @@ test fn the_upstream_rows_have_a_render_to_diverge_from_and_it_is_not_the_live_f
     && (rendered_rows != gunbc.serving.router_dev_policy.srv1_router_upstreams_json_observation.sha256_computed_on_host as String)
 }
 
-test fn every_live_row_is_rendered_and_differs_only_in_host() -> Bool {
-  gunbc.serving.router_dev_policy.live_rows_differ_from_the_render_only_in_host(live: gunbc.serving.router_dev_policy.srv1_router_live_rows_2026_12_28)
+test fn every_live_row_is_the_rendered_row() -> Bool {
+  gunbc.serving.router_dev_policy.live_rows_are_the_rendered_rows(live: gunbc.serving.router_dev_policy.srv1_router_live_rows_2026_12_28)
 }
 
 test fn a_live_row_the_render_lacks_or_changes_is_not_accepted() -> Bool {
   let live = gunbc.serving.router_dev_policy.srv1_router_live_rows_2026_12_28
   let changed = map(live, r => gunbc.serving.router_dev_policy.RouterLiveRow { name: r.name, host: r.host, port: r.port, cap: r.cap + 1, retain: r.retain, in_service: r.in_service, retiring: r.retiring })
-  !gunbc.serving.router_dev_policy.live_rows_differ_from_the_render_only_in_host(live: changed)
-    && !gunbc.serving.router_dev_policy.live_rows_differ_from_the_render_only_in_host(live: std.algebra.skip(live, 1))
+  !gunbc.serving.router_dev_policy.live_rows_are_the_rendered_rows(live: changed)
+    && !gunbc.serving.router_dev_policy.live_rows_are_the_rendered_rows(live: std.algebra.skip(live, 1))
 }
 
 test fn the_row_removed_at_the_2026_11_24_pass_is_not_live() -> Bool {

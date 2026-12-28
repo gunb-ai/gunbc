@@ -1185,7 +1185,7 @@ fn dan_card(card: std.nat.Nat, port: std.nat.Nat, retiring: std.types.List<Strin
 
 fn lionel_card(card: std.nat.Nat, port: std.nat.Nat, in_service: Bool, retiring: std.types.List<String>) -> RouterDevDeclaredCard {
   RouterDevDeclaredCard {
-    hostname: "lionel" as extdeps.dns.domain_name.DnsLabel,
+    hostname: gunbc.hostname_allocation.allocated_canonical_hostname(allocation: gunbc.hostname_allocation.fleet_machine_lionel),
     card: card, port: port, weights: gunbc.serving.served_layers.WeightsQ4Lite, turns: 1, conversations: 1, in_service: in_service, retiring: retiring,
     rests_on: [
       "Tesla T10, 100 W cap, three cards at once, 5,938-token prompts from a cool card: 36-46 tok/s decode, 392-469 tok/s prompt (2026-12-26T22:51-22:53Z, one 150 s run)" as std.types.NonEmptyStr,
@@ -1438,24 +1438,24 @@ type RouterInstalledFileObservation {
 
 data srv1_router_nginx_conf_observation: RouterInstalledFileObservation = RouterInstalledFileObservation {
   host_path: "/home/briansrls/router/nginx.conf" as std.types.NonEmptyStr,
-  read_on_utc: "2026-12-28T01:28Z" as std.types.NonEmptyStr,
-  read_context: "Read before the live rules were moved into this module" as std.types.NonEmptyStr,
+  read_on_utc: "2026-12-28T02:47Z" as std.types.NonEmptyStr,
+  read_context: "Read after the generated file went live at 02:34Z" as std.types.NonEmptyStr,
   instrument: "sha256sum on srv1; the Lua was read as text" as std.types.NonEmptyStr,
-  sha256_computed_on_host: "f676ee0d6e125b882ca6d78c79a986827e992cd9d267fe5b0fe90628b7869ba0" as std.types.NonEmptyStr,
+  sha256_computed_on_host: "a3f79c0918208f61bf206f227a3611524046f334fc459f9229b8176cf9f87cb8" as std.types.NonEmptyStr,
   rendered_by: RenderedBy {
     declaration: std.decl_ref.decl_ref(module_path: "gunbc.serving.router_dev_policy", decl_name: "router_dev_config"),
     how_bytes_reach_the_host: "router_dev_config at the router_dev_srv1_site; staged by router_dev_srv1_write_candidate and written in place by router_dev_srv1_write_config." as std.types.NonEmptyStr,
   },
-  comparison: DeclaredDivergenceFromRender,
-  why_it_differs: "The render carries the live rules through router_turn_rules; the differences left are listed in gunbc.integration_concern.srv1_router_files_are_hand_edited_ahead_of_what_the_router_module_renders.",
+  comparison: ByteIdenticalToRender,
+  why_it_differs: "It does not differ.",
 }
 
 data srv1_router_upstreams_json_observation: RouterInstalledFileObservation = RouterInstalledFileObservation {
   host_path: "/home/briansrls/router/upstreams.json" as std.types.NonEmptyStr,
-  read_on_utc: "2026-12-28T01:58Z" as std.types.NonEmptyStr,
-  read_context: "Read after the two srv3 rows were given that machine's new LAN address" as std.types.NonEmptyStr,
+  read_on_utc: "2026-12-28T02:47Z" as std.types.NonEmptyStr,
+  read_context: "Read after the last four rows moved to tailnet names at 02:46Z" as std.types.NonEmptyStr,
   instrument: "sha256sum on srv1; the row fields were read with the keys masked" as std.types.NonEmptyStr,
-  sha256_computed_on_host: "80a518e4193880c3b3cd6aeb8b7947b3f8ea5602249656e575687f647ca4ec02" as std.types.NonEmptyStr,
+  sha256_computed_on_host: "070d38069800836c1ddd113997e0c24a1d29c4942fc48a2a20f1f83d8f7020b1" as std.types.NonEmptyStr,
   rendered_by: RenderedBy {
     declaration: std.decl_ref.decl_ref(module_path: "gunbc.serving.router_dev_policy", decl_name: "router_dev_first_party"),
     how_bytes_reach_the_host: "router_dev_first_party through router_dev_first_party_for_roster; its keyless bytes are written by router_dev_srv1_write_first_party_upstreams for the deploy to join keys into." as std.types.NonEmptyStr,
@@ -1463,7 +1463,7 @@ data srv1_router_upstreams_json_observation: RouterInstalledFileObservation = Ro
   comparison: DigestIdentifiesTheFileOnly {
     why: "The live file carries the per-upstream keys the deploy joins in by name, which are secrets and are in no row; so this digest identifies the live row set and cannot be compared with router_dev_first_party_json. What IS comparable -- the per-row fields the render does produce -- is accounted for row by row in srv1_router_live_rows_2026_12_28." as std.types.NonEmptyStr,
   },
-  why_it_differs: "Every live row has a rendered row that differs from it only in host: the render names each machine by its tailnet name. The render also carries tokens_per_kilojoule, the basis of each turn figure and in_service on every row.",
+  why_it_differs: "It adds each row's key and is otherwise the rendered rows.",
 }
 
 data srv1_router_boot_unit_observation: RouterInstalledFileObservation = RouterInstalledFileObservation {
@@ -1486,15 +1486,17 @@ fn router_first_party_rows_render_sha256() -> String {
   }
 }
 
-fn router_nginx_divergence_is_declared_and_real() -> Bool {
+fn router_nginx_comparison_holds() -> Bool {
   match router_dev_config(site: router_dev_srv1_site()) {
     RouterDevConfigRefused { token: _ } => false
-    RouterDevConfigRendered { text: t } =>
-      (std.content_hash.sha256_hex_of_text(text: t) != srv1_router_nginx_conf_observation.sha256_computed_on_host as String)
-        && match srv1_router_nginx_conf_observation.comparison {
-          DeclaredDivergenceFromRender => true
-          _ => false
-        }
+    RouterDevConfigRendered { text: t } => {
+      let same = std.content_hash.sha256_hex_of_text(text: t) == srv1_router_nginx_conf_observation.sha256_computed_on_host as String
+      match srv1_router_nginx_conf_observation.comparison {
+        ByteIdenticalToRender => same
+        DeclaredDivergenceFromRender => !same
+        DigestIdentifiesTheFileOnly { why: _ } => false
+      }
+    }
   }
 }
 
@@ -1509,19 +1511,19 @@ type RouterLiveRow {
 }
 
 data srv1_router_live_rows_2026_12_28: std.types.List<RouterLiveRow> = [
-  RouterLiveRow { name: "srv1-0", host: "127.0.0.1", port: 18000, cap: 4, retain: 28, in_service: true, retiring: ["srv1-vllm"] },
-  RouterLiveRow { name: "srv1-1", host: "127.0.0.1", port: 18001, cap: 4, retain: 28, in_service: true, retiring: ["srv1-vllm-1"] },
-  RouterLiveRow { name: "dan-1", host: "100.109.228.127", port: 18081, cap: 1, retain: 4, in_service: true, retiring: ["dan-strata-1", "h11-03"] },
-  RouterLiveRow { name: "dan-0", host: "100.109.228.127", port: 18082, cap: 1, retain: 4, in_service: true, retiring: ["dan-strata-0", "h11-83"] },
-  RouterLiveRow { name: "ken-0", host: "100.96.80.109", port: 18081, cap: 2, retain: 6, in_service: true, retiring: ["ken"] },
-  RouterLiveRow { name: "john-0", host: "100.96.197.1", port: 18081, cap: 2, retain: 6, in_service: true, retiring: ["john"] },
-  RouterLiveRow { name: "srv3-0", host: "192.168.0.83", port: 18080, cap: 1, retain: 1, in_service: true, retiring: ["srv3-strata-0", "srv3-strata", "h11-c1"] },
-  RouterLiveRow { name: "srv3-1", host: "192.168.0.83", port: 18081, cap: 1, retain: 1, in_service: true, retiring: ["srv3-strata-1"] },
-  RouterLiveRow { name: "srv4-0", host: "192.168.0.59", port: 18080, cap: 1, retain: 1, in_service: true, retiring: ["srv4-strata-0", "srv4-strata"] },
-  RouterLiveRow { name: "srv4-1", host: "192.168.0.59", port: 18081, cap: 1, retain: 1, in_service: true, retiring: ["srv4-strata-1"] },
-  RouterLiveRow { name: "lionel-0", host: "100.72.204.110", port: 18083, cap: 1, retain: 1, in_service: true, retiring: ["lionel-t10-0"] },
-  RouterLiveRow { name: "lionel-1", host: "100.72.204.110", port: 18081, cap: 1, retain: 1, in_service: true, retiring: ["lionel-t10-1"] },
-  RouterLiveRow { name: "lionel-2", host: "100.72.204.110", port: 18082, cap: 1, retain: 1, in_service: false, retiring: ["lionel-t10-2"] },
+  RouterLiveRow { name: "srv1-0", host: "srv1.tailecbe08.ts.net", port: 18000, cap: 4, retain: 28, in_service: true, retiring: ["srv1-vllm"] },
+  RouterLiveRow { name: "srv1-1", host: "srv1.tailecbe08.ts.net", port: 18001, cap: 4, retain: 28, in_service: true, retiring: ["srv1-vllm-1"] },
+  RouterLiveRow { name: "dan-1", host: "dan.tailecbe08.ts.net", port: 18081, cap: 1, retain: 4, in_service: true, retiring: ["dan-strata-1", "h11-03"] },
+  RouterLiveRow { name: "dan-0", host: "dan.tailecbe08.ts.net", port: 18082, cap: 1, retain: 4, in_service: true, retiring: ["dan-strata-0", "h11-83"] },
+  RouterLiveRow { name: "ken-0", host: "ken.tailecbe08.ts.net", port: 18081, cap: 2, retain: 6, in_service: true, retiring: ["ken"] },
+  RouterLiveRow { name: "john-0", host: "john.tailecbe08.ts.net", port: 18081, cap: 2, retain: 6, in_service: true, retiring: ["john"] },
+  RouterLiveRow { name: "srv3-0", host: "srv3.tailecbe08.ts.net", port: 18080, cap: 1, retain: 1, in_service: true, retiring: ["srv3-strata-0", "srv3-strata", "h11-c1"] },
+  RouterLiveRow { name: "srv3-1", host: "srv3.tailecbe08.ts.net", port: 18081, cap: 1, retain: 1, in_service: true, retiring: ["srv3-strata-1"] },
+  RouterLiveRow { name: "srv4-0", host: "srv4.tailecbe08.ts.net", port: 18080, cap: 1, retain: 1, in_service: true, retiring: ["srv4-strata-0", "srv4-strata"] },
+  RouterLiveRow { name: "srv4-1", host: "srv4.tailecbe08.ts.net", port: 18081, cap: 1, retain: 1, in_service: true, retiring: ["srv4-strata-1"] },
+  RouterLiveRow { name: "lionel-0", host: "lionel.tailecbe08.ts.net", port: 18083, cap: 1, retain: 1, in_service: true, retiring: ["lionel-t10-0"] },
+  RouterLiveRow { name: "lionel-1", host: "lionel.tailecbe08.ts.net", port: 18081, cap: 1, retain: 1, in_service: true, retiring: ["lionel-t10-1"] },
+  RouterLiveRow { name: "lionel-2", host: "lionel.tailecbe08.ts.net", port: 18082, cap: 1, retain: 1, in_service: false, retiring: ["lionel-t10-2"] },
 ]
 
 fn live_row_differences(live: RouterLiveRow, rendered: RouterDevUpstream) -> std.types.List<String> {
@@ -1535,12 +1537,12 @@ fn live_row_differences(live: RouterLiveRow, rendered: RouterDevUpstream) -> std
   ], fields => fields)
 }
 
-fn live_rows_differ_from_the_render_only_in_host(live: std.types.List<RouterLiveRow>) -> Bool {
+fn live_rows_are_the_rendered_rows(live: std.types.List<RouterLiveRow>) -> Bool {
   match router_dev_first_party() {
     RouterDevFirstPartyRefused { reason: _ } => false
     RouterDevFirstPartyRows { rows: rs } => count(rs) == count(live) && all(live, l => {
       let named = filter(rs, u => u.name == l.name)
-      count(named) == 1 && all(named, u => live_row_differences(live: l, rendered: u) == ["host"])
+      count(named) == 1 && all(named, u => count(live_row_differences(live: l, rendered: u)) == 0)
     })
   }
 }
