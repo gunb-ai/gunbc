@@ -558,7 +558,7 @@ fn mtcollins1_boot_medium_refusal(medium: gunbc.host.boot_medium.BootMedium) -> 
     gunbc.host.boot_medium.BootMediumNoTerminal { reason: r } =>
       std.optional.Present { value: concat("mtcollins1 boot: the boot medium ", medium.image_name as String, " prints no terminal (", r as String, "), so no terminal can be observed; select a boot medium that prints one (the runner medium's runner_host_up_readback, or the census image's console label) -- controller untouched") }
     gunbc.host.boot_medium.BootMediumVolumeLabel { label: _ } => none
-    gunbc.host.boot_medium.BootMediumRunnerHostUp { label: _ } => none
+    gunbc.host.boot_medium.BootMediumRunnerHostUp { label: _, architecture: _ } => none
   }
 }
 
@@ -928,7 +928,7 @@ fn mtcollins1_boot_terminal_verdict(capture: String, subject: gunbc.host.managed
             gunbc.machine_intake.host_capture_envelope.HostCaptureBound { envelope: envelope } => terminal_over_closed(envelope: envelope, topology: topology, label: label)
           }
       }
-    gunbc.host.boot_medium.BootMediumRunnerHostUp { label: _ } => match gunbc.runner.runner_host_medium.runner_host_up_readback(capture: capture, subject: subject) {
+    gunbc.host.boot_medium.BootMediumRunnerHostUp { label: _, architecture: _ } => match gunbc.runner.runner_host_medium.runner_host_up_readback(capture: capture, subject: subject) {
       gunbc.runner.runner_host_medium.RunnerHostUpPending { reason: r } => TerminalPending { reason: r }
       gunbc.runner.runner_host_medium.RunnerHostUpRefused { refusals: rs } => TerminalRefused { causes: [TerminalRunnerHostNotUp { refusals: rs }] }
       gunbc.runner.runner_host_medium.RunnerHostUpObserved { up: up } => TerminalRunnerHostAccepted { up: up }

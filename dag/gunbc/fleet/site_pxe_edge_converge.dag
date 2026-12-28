@@ -1159,6 +1159,7 @@ fn site_pxe_edge_live_role_identity(role: SitePxeEdgeLiveRole) -> SitePxeEdgeLiv
         gunbc.runner.runner_host_medium.RunnerHostMediumRunnerUnpublished { binary_release: _ } => LiveRoleIdentityRefused { reason: concat("the runner host image has no published runner tarball for the release on ", extdeps.toolchain.types.architecture_diagnostic_name(arch: h.architecture) as String, " (runner_host_medium_image)") }
         gunbc.runner.runner_host_medium.RunnerHostMediumUserDataRefused { reason: r } => LiveRoleIdentityRefused { reason: r }
         gunbc.runner.runner_host_medium.RunnerHostMediumBaseMediaAbsent { architecture: _ } => LiveRoleIdentityRefused { reason: "the runner host image has no base media row for its architecture (runner_host_medium_image)" }
+        gunbc.runner.runner_host_medium.RunnerHostMediumBakedReleaseArchitectureDiffers { host: h, baked: b } => LiveRoleIdentityRefused { reason: concat("the runner host row architecture ", concat(extdeps.toolchain.types.architecture_diagnostic_name(arch: h) as String, concat(" does not match the baked gunbc release architecture ", extdeps.toolchain.types.architecture_diagnostic_name(arch: b) as String))) }
         gunbc.runner.runner_host_medium.RunnerHostMediumImageDerived { input: i, runner: _ } => LiveRoleIdentity { build: i, commands: gunbc.host.host_image_manifest.host_image_augmented_live_commands(nocloud_dir: gunbc.runner.runner_host_medium.runner_host_medium_nocloud_dir, live_commands: gunbc.runner.runner_host_medium.runner_host_medium_live_commands) }
       }
   }
