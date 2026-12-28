@@ -7,6 +7,7 @@ data every_part: std.types.List<gunbc.compute.part_temperature_limit.HeatedPart>
   gunbc.compute.part_temperature_limit.HeatedRegulator,
   gunbc.compute.part_temperature_limit.HeatedAccelerator,
   gunbc.compute.part_temperature_limit.HeatedStorage,
+  gunbc.compute.part_temperature_limit.HeatedNetworkController,
 ]
 
 data unread: std.types.NonEmptyStr = "witness: unread"
@@ -82,6 +83,17 @@ test fn a_limit_only_seen_on_a_machine_never_raises_the_default() -> Bool {
   all(every_part, p =>
     is_conservative(limit: gunbc.compute.part_temperature_limit.part_temperature_limit(part: p, stated: seen(celsius: default_of(part: p) + 10)), celsius: default_of(part: p))
       && is_conservative(limit: gunbc.compute.part_temperature_limit.part_temperature_limit(part: p, stated: seen(celsius: default_of(part: p) - 10)), celsius: default_of(part: p) - 10))
+}
+
+test fn a_sensors_own_limit_applies_by_the_same_rule() -> Bool {
+  let default = gunbc.compute.part_temperature_limit.ConservativePartLimit { limit: std.measure.celsius(count: 80), read_obligation: unread }
+  let known = gunbc.compute.part_temperature_limit.StatedPartLimit { limit: std.measure.celsius(count: 90) }
+  is_stated(limit: gunbc.compute.part_temperature_limit.sensor_temperature_limit(part_limit: default, stated: cited(celsius: 70)), celsius: 70)
+    && is_stated(limit: gunbc.compute.part_temperature_limit.sensor_temperature_limit(part_limit: default, stated: cited(celsius: 85)), celsius: 85)
+    && is_stated(limit: gunbc.compute.part_temperature_limit.sensor_temperature_limit(part_limit: known, stated: cited(celsius: 95)), celsius: 90)
+    && is_conservative(limit: gunbc.compute.part_temperature_limit.sensor_temperature_limit(part_limit: known, stated: uncited(celsius: 75)), celsius: 75)
+    && is_stated(limit: gunbc.compute.part_temperature_limit.sensor_temperature_limit(part_limit: known, stated: seen(celsius: 95)), celsius: 90)
+    && is_conservative(limit: gunbc.compute.part_temperature_limit.sensor_temperature_limit(part_limit: default, stated: extdeps.cited_field.NeedsReading { read_obligation: unread }), celsius: 80)
 }
 
 test fn several_parts_of_one_kind_are_held_to_the_lowest_limit() -> Bool {

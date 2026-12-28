@@ -161,12 +161,59 @@ test fn the_recorded_srv1_memory_at_99_degrees_refuses_though_its_controller_sai
 }
 
 test fn a_memory_regulator_is_not_read_as_memory() -> Bool {
-  gunbc.compute.machine_room.board_sensor_part(sensor: "TEMP_DIMM_VRD") == std.optional.Present { value: gunbc.compute.part_temperature_limit.HeatedRegulator }
-    && gunbc.compute.machine_room.board_sensor_part(sensor: "TEMP_DIMM_A1") == std.optional.Present { value: gunbc.compute.part_temperature_limit.HeatedMemory }
-    && gunbc.compute.machine_room.board_sensor_part(sensor: "CPU0_SOC_Temp") == std.optional.Present { value: gunbc.compute.part_temperature_limit.HeatedProcessor }
+  gunbc.compute.machine_room.board_sensor_use(sensor: "TEMP_DIMM_VRD") == gunbc.compute.machine_room.JudgedAs { part: gunbc.compute.part_temperature_limit.HeatedRegulator }
+    && gunbc.compute.machine_room.board_sensor_use(sensor: "TEMP_DIMM_A1") == gunbc.compute.machine_room.JudgedAs { part: gunbc.compute.part_temperature_limit.HeatedMemory }
+    && gunbc.compute.machine_room.board_sensor_use(sensor: "CPU0_SOC_Temp") == gunbc.compute.machine_room.JudgedAs { part: gunbc.compute.part_temperature_limit.HeatedProcessor }
 }
 
 test fn the_refusal_text_names_the_reading_and_what_would_raise_the_limit() -> Bool {
   let text = gunbc.compute.machine_room.machine_room_text(room: taking(heat: memory_below_limit(by: 1), watts: 100))
   contains(text, "TEMP_DIMM_A1 is at 79 C") && contains(text, "conservative limit 80 C, to raise it: ")
+}
+
+fn room_with_sensors(expected: product.host_health.HostTemperatureExpectation, heat: std.types.List<gunbc.compute.machine_room.HeatReading>) -> gunbc.compute.machine_room.MachineRoom {
+  gunbc.compute.machine_room.machine_room_on(
+    host: gunbc.fleet.fleet_intent.srv4_host, subject: gunbc.compute.machine_room.WholeHost { expected: expected }, circuits: [test.fixture.machine_room_inputs.circuit],
+    heat: heat, loads: test.fixture.machine_room_inputs.draw(watts: 100),
+    before: gunbc.compute.machine_room.TookNewWork, health: gunbc.compute.machine_room.HealthCheckMissing, now: test.fixture.machine_room_inputs.now,
+  )
+}
+
+test fn an_empty_sensor_list_refuses_like_a_missing_one() -> Bool {
+  test.fixture.machine_room_inputs.refuses_only(
+    room: room_with_sensors(expected: product.host_health.TemperatureRosterDeclared { sensors: [] }, heat: memory_below_limit(by: 40)), is_cause: is_no_roster)
+}
+
+test fn a_sensor_with_a_lower_cited_limit_is_held_to_it() -> Bool {
+  let limit = extdeps.cited_field.FromCitedFigure {
+    value: std.measure.celsius(count: 70),
+    standing: extdeps.external_authority.CitedToAuthority { authority: extdeps.cpu.ampere.ampere_altra_max_m12830_thermal_limits.authority },
+  }
+  let expected = product.host_health.TemperatureRosterDeclared { sensors: [product.host_health.TemperatureExpectation { sensor: test.fixture.machine_room_inputs.memory_sensor, limit: limit }] }
+  let at = fn(c) { room_with_sensors(expected: expected, heat: test.fixture.machine_room_inputs.cool_with_memory_at(celsius: c, read_at: test.fixture.machine_room_inputs.now)) }
+  test.fixture.machine_room_inputs.takes(room: at(65)) && test.fixture.machine_room_inputs.refuses_only(room: at(72), is_cause: is_hot)
+}
+
+fn srv4_windows(skipping: String) -> std.types.List<product.host_health.TemperatureWindow> {
+  map(filter(gunbc.fleet.fleet_health.altrad8ud_temperature_sensors, s => (s as String) != skipping), s => product.host_health.TemperatureWindow {
+    host: gunbc.fleet.fleet_intent.srv4_host.identity,
+    sensor: s,
+    samples: [product.host_health.TemperatureReadingPresent { celsius: std.measure.celsius(count: 40) }],
+    worst_bmc_standing: product.host_health.BmcThresholdClear,
+  })
+}
+
+fn srv4_fleet_room(skipping: String) -> std.types.List<gunbc.compute.machine_room.RoomRefusal> {
+  match gunbc.fleet.fleet_health.host_goal(host: gunbc.fleet.fleet_intent.srv4_host) {
+    std.goal_assessment.ObservationRefused { cause: _ } => [gunbc.compute.machine_room.NoSensorRoster]
+    std.goal_assessment.ObservationEstablished { observed: goal } => test.fixture.machine_room_inputs.refusals(room: room_with_sensors(
+      expected: goal.temperatures, heat: gunbc.compute.machine_room.board_heat_readings(windows: srv4_windows(skipping: skipping), read_at: test.fixture.machine_room_inputs.now)))
+  }
+}
+
+test fn the_fleets_own_sensor_list_passes_whole_and_refuses_when_a_part_is_missing() -> Bool {
+  let missing = srv4_fleet_room(skipping: "TEMP_X550")
+  count(srv4_fleet_room(skipping: "")) == 0
+    && count(srv4_fleet_room(skipping: "TEMP_MB")) == 0
+    && count(missing) == 1 && all(missing, r => is_unread_sensor(r: r, sensor: "TEMP_X550"))
 }

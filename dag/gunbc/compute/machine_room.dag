@@ -100,10 +100,10 @@ fn roster_refusals(subject: RoomSubject, own: std.types.List<HeatReading>) -> st
     OneAccelerator { card: _ } => []
     WholeHost { expected: e } => match e {
       product.host_health.TemperatureRosterUnestablished => [NoSensorRoster]
-      product.host_health.TemperatureRosterDeclared { sensors: xs } => map(
-        filter(xs, x => !any(own, r => (r.sensor as String) == (x.sensor as String) && reading_is_present(reading: r))),
+      product.host_health.TemperatureRosterDeclared { sensors: xs } => if !std.algebra.non_empty(xs: xs) { [NoSensorRoster] } else { map(
+        filter(xs, x => board_sensor_is_judged(sensor: x.sensor) && !any(own, r => (r.sensor as String) == (x.sensor as String) && reading_is_present(reading: r))),
         x => ExpectedSensorNotRead { sensor: x.sensor },
-      )
+      ) }
     }
   }
 }
@@ -116,8 +116,24 @@ fn reading_is_present(reading: HeatReading) -> Bool {
   }
 }
 
+fn reading_limit(host: gunbc.fleet.fleet_intent.ComputeHost, subject: RoomSubject, reading: HeatReading) -> gunbc.compute.part_temperature_limit.PartTemperatureLimit {
+  let part_limit = gunbc.compute.part_temperature_limit.host_part_temperature_limit(host: host, part: reading.part)
+  match subject {
+    OneAccelerator { card: _ } => part_limit
+    WholeHost { expected: e } => match e {
+      product.host_health.TemperatureRosterUnestablished => part_limit
+      product.host_health.TemperatureRosterDeclared { sensors: xs } => fold(
+        filter(xs, x => (x.sensor as String) == (reading.sensor as String)),
+        init: part_limit,
+        f: (limit, x) => gunbc.compute.part_temperature_limit.sensor_temperature_limit(part_limit: limit, stated: x.limit),
+      )
+    }
+  }
+}
+
 fn heat_refusals(
   host: gunbc.fleet.fleet_intent.ComputeHost,
+  subject: RoomSubject,
   reading: HeatReading,
   before: RoomBefore,
   now: std.types.EpochSecs,
@@ -129,7 +145,7 @@ fn heat_refusals(
       if !is_current(read_at: reading.read_at, now: now) {
         [HeatReadingOld { sensor: reading.sensor }]
       } else {
-        let limit = gunbc.compute.part_temperature_limit.host_part_temperature_limit(host: host, part: reading.part)
+        let limit = reading_limit(host: host, subject: subject, reading: reading)
         let needed = degrees_needed(before: before)
         let below = std.measure.celsius_count(c: gunbc.compute.part_temperature_limit.part_temperature_limit_celsius(limit: limit)) - std.measure.celsius_count(c: read)
         if below >= std.measure.celsius_delta_count(delta: needed) { [] } else { [TooHot { sensor: reading.sensor, read: read, limit: limit, needed: needed }] }
@@ -242,7 +258,7 @@ fn machine_room_on(
     foreign,
     unread,
     roster_refusals(subject: subject, own: own),
-    flat_map(own, r => heat_refusals(host: host, reading: r, before: before, now: now)),
+    flat_map(own, r => heat_refusals(host: host, subject: subject, reading: r, before: before, now: now)),
     flat_map(circuits_to_judge(circuits: circuits), c => circuit_refusals(circuit: c, loads: loads, before: before, now: now)),
     health_refusals(host: host, subject: subject, before: before, health: health, now: now),
   ], group => group)
@@ -281,6 +297,7 @@ fn heated_part_text(part: gunbc.compute.part_temperature_limit.HeatedPart) -> St
     gunbc.compute.part_temperature_limit.HeatedRegulator => "regulator"
     gunbc.compute.part_temperature_limit.HeatedAccelerator => "accelerator"
     gunbc.compute.part_temperature_limit.HeatedStorage => "storage"
+    gunbc.compute.part_temperature_limit.HeatedNetworkController => "network controller"
   }
 }
 
@@ -317,35 +334,53 @@ fn machine_room_text(room: MachineRoom) -> String {
   }
 }
 
-fn openbmc_sensor_part(sensor: String) -> gunbc.compute.part_temperature_limit.HeatedPart? {
+type BoardSensorUse
+  = JudgedAs { part: gunbc.compute.part_temperature_limit.HeatedPart }
+  | MeasuresAirOnly
+  | SensorNotUnderstood
+
+fn openbmc_sensor_use(sensor: String) -> BoardSensorUse {
   if sensor == "TEMP_SOC" {
-    std.optional.Present { value: gunbc.compute.part_temperature_limit.HeatedProcessor }
+    JudgedAs { part: gunbc.compute.part_temperature_limit.HeatedProcessor }
   } else if any(["TEMP_Core_VRD", "TEMP_SOC_VRD", "TEMP_DIMM_VRD", "TEMP_RCA_VR", "TEMP_VR"], n => n == sensor) {
-    std.optional.Present { value: gunbc.compute.part_temperature_limit.HeatedRegulator }
+    JudgedAs { part: gunbc.compute.part_temperature_limit.HeatedRegulator }
   } else if starts_with(s: sensor, prefix: "TEMP_DIMM_") {
-    std.optional.Present { value: gunbc.compute.part_temperature_limit.HeatedMemory }
+    JudgedAs { part: gunbc.compute.part_temperature_limit.HeatedMemory }
   } else if starts_with(s: sensor, prefix: "TEMP_M2_") {
-    std.optional.Present { value: gunbc.compute.part_temperature_limit.HeatedStorage }
+    JudgedAs { part: gunbc.compute.part_temperature_limit.HeatedStorage }
+  } else if sensor == "TEMP_X550" {
+    JudgedAs { part: gunbc.compute.part_temperature_limit.HeatedNetworkController }
+  } else if any(["TEMP_CARD_SIDE", "TEMP_MB", "TEMP_TR1"], n => n == sensor) {
+    MeasuresAirOnly
   } else {
-    std.optional.Absent
+    SensorNotUnderstood
   }
 }
 
-fn board_sensor_part(sensor: std.types.NonEmptyStr) -> gunbc.compute.part_temperature_limit.HeatedPart? {
+fn board_sensor_use(sensor: std.types.NonEmptyStr) -> BoardSensorUse {
   match gunbc.machine_intake.megarac_fan_thermal_guard.megarac_guard_sensor_class(sensor: sensor) {
-    std.optional.Absent => openbmc_sensor_part(sensor: sensor as String)
+    std.optional.Absent => openbmc_sensor_use(sensor: sensor as String)
     std.optional.Present { value: role } => match role {
-      product.fleet_fan_policy.SocJunction => std.optional.Present { value: gunbc.compute.part_temperature_limit.HeatedProcessor }
-      product.fleet_fan_policy.DimmChannel => std.optional.Present { value: gunbc.compute.part_temperature_limit.HeatedMemory }
-      product.fleet_fan_policy.VoltageRegulator => std.optional.Present { value: gunbc.compute.part_temperature_limit.HeatedRegulator }
-      product.fleet_fan_policy.ChassisOutlet => std.optional.Absent
+      product.fleet_fan_policy.SocJunction => JudgedAs { part: gunbc.compute.part_temperature_limit.HeatedProcessor }
+      product.fleet_fan_policy.DimmChannel => JudgedAs { part: gunbc.compute.part_temperature_limit.HeatedMemory }
+      product.fleet_fan_policy.VoltageRegulator => JudgedAs { part: gunbc.compute.part_temperature_limit.HeatedRegulator }
+      product.fleet_fan_policy.ChassisOutlet => MeasuresAirOnly
     }
   }
 }
 
+fn board_sensor_is_judged(sensor: std.types.NonEmptyStr) -> Bool {
+  match board_sensor_use(sensor: sensor) {
+    JudgedAs { part: _ } => true
+    MeasuresAirOnly => false
+    SensorNotUnderstood => true
+  }
+}
+
 fn board_heat_readings(windows: std.types.List<product.host_health.TemperatureWindow>, read_at: std.types.EpochSecs) -> std.types.List<HeatReading> {
-  flat_map(windows, w => match board_sensor_part(sensor: w.sensor) {
-    std.optional.Absent => []
-    std.optional.Present { value: p } => map(w.samples, s => HeatReading { read_on: ReadOn { host: w.host, card: std.optional.Absent }, part: p, sensor: w.sensor, sample: s, read_at: read_at })
+  flat_map(windows, w => match board_sensor_use(sensor: w.sensor) {
+    MeasuresAirOnly => []
+    SensorNotUnderstood => []
+    JudgedAs { part: p } => map(w.samples, s => HeatReading { read_on: ReadOn { host: w.host, card: std.optional.Absent }, part: p, sensor: w.sensor, sample: s, read_at: read_at })
   })
 }
