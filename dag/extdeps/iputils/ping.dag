@@ -28,19 +28,15 @@ fn ping_once_argv(address: String, device: String) -> std.types.List<String> {
 
 type PingOnceResult = PingReplied | PingSilent | PingUnanswerable
 
-fn ping_once_received(stdout: String) -> String? {
-  match first(filter(map(split(s: stdout, delimiter: "\n"), l => split(s: l, delimiter: " ")), ws => starts_with(s: join(ws, " "), prefix: "1 packets transmitted, "))) {
-    Absent => none
-    Present { value: words } => words |> get(3)
-  }
+data ping_once_answered_summary: String = "1 packets transmitted, 1 received, 0% packet loss,"
+data ping_once_silent_summary: String = "1 packets transmitted, 0 received, 100% packet loss,"
+
+fn ping_once_summary_is(stdout: String, summary: String) -> Bool {
+  any(split(s: stdout, delimiter: "\n"), l => starts_with(s: l, prefix: summary))
 }
 
-fn ping_once_result(exit_code: Int, stdout: String) -> PingOnceResult {
-  match ping_once_received(stdout: stdout) {
-    Absent => PingUnanswerable
-    Present { value: n } =>
-      if exit_code == 0 && n == "1" { PingReplied }
-      else if exit_code == 1 && n == "0" { PingSilent }
-      else { PingUnanswerable }
-  }
+fn ping_once_result(exit_code: Int, stdout: String, stderr: String) -> PingOnceResult {
+  if exit_code == 0 && ping_once_summary_is(stdout: stdout, summary: ping_once_answered_summary) { PingReplied }
+  else if exit_code == 1 && std.algebra.trim(s: stderr) == "" && ping_once_summary_is(stdout: stdout, summary: ping_once_silent_summary) { PingSilent }
+  else { PingUnanswerable }
 }

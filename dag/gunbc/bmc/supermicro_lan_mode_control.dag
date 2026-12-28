@@ -34,7 +34,7 @@ type LanModeReading
   | LanModeUnread { cause: std.types.NonEmptyStr }
 
 type LegReply
-  = LegExited { code: Int, stdout: String }
+  = LegExited { code: Int, stdout: String, stderr: String }
   | LegUnanswered { cause: std.types.NonEmptyStr }
 
 type ControllerReach
@@ -94,7 +94,7 @@ fn controller_has_no_address(address: extdeps.network.ipv4.Ipv4Address) -> Bool 
 
 fn leg_succeeded(leg: LegReply) -> Bool {
   match leg {
-    LegExited { code: c, stdout: _ } => c == 0
+    LegExited { code: c, stdout: _, stderr: _ } => c == 0
     LegUnanswered { cause: _ } => false
   }
 }
@@ -102,7 +102,7 @@ fn leg_succeeded(leg: LegReply) -> Bool {
 fn leg_records(leg: LegReply) -> std.types.List<std.types.List<String>> {
   match leg {
     LegUnanswered { cause: _ } => []
-    LegExited { code: c, stdout: out } => if c == 0 { extdeps.iproute2.ip_show.ip_oneline_records(stdout: out) } else { [] }
+    LegExited { code: c, stdout: out, stderr: _ } => if c == 0 { extdeps.iproute2.ip_show.ip_oneline_records(stdout: out) } else { [] }
   }
 }
 
@@ -141,7 +141,7 @@ fn observer_path(address: extdeps.network.ipv4.Ipv4Address, observe: fn(std.type
 fn ping_reading(leg: LegReply) -> extdeps.iputils.ping.PingOnceResult {
   match leg {
     LegUnanswered { cause: _ } => extdeps.iputils.ping.PingUnanswerable
-    LegExited { code: c, stdout: out } => extdeps.iputils.ping.ping_once_result(exit_code: c, stdout: out)
+    LegExited { code: c, stdout: out, stderr: err } => extdeps.iputils.ping.ping_once_result(exit_code: c, stdout: out, stderr: err)
   }
 }
 
@@ -195,7 +195,7 @@ fn controller_is_reached(reach: ControllerReach) -> Bool {
 fn restore_standing(units: LegReply) -> RestoreStanding {
   match units {
     LegUnanswered { cause: c } => RestoreUnread { cause: c }
-    LegExited { code: code, stdout: out } => {
+    LegExited { code: code, stdout: out, stderr: _ } => {
       let key = concat(extdeps.systemd.systemd_unit_property_wire(property: extdeps.systemd.ActiveState) as String, "=")
       let states = flat_map(filter(split(s: out, delimiter: "\n"), l => starts_with(s: l, prefix: key)), l => match extdeps.systemd.parse_systemd_unit_active_state(raw: replace(s: l, from: key, to: "")) {
         std.optional.Absent => []

@@ -29,7 +29,7 @@ fn refused(d: std.upsert_decision.UpsertDecision<gunbc.bmc.supermicro_lan_mode_c
 }
 
 fn exited(code: Int, stdout: String) -> gunbc.bmc.supermicro_lan_mode_control.LegReply {
-  gunbc.bmc.supermicro_lan_mode_control.LegExited { code: code, stdout: stdout }
+  gunbc.bmc.supermicro_lan_mode_control.LegExited { code: code, stdout: stdout, stderr: "" }
 }
 
 type Observed {
@@ -44,11 +44,15 @@ data on_segment: String = "192.168.0.71 dev lan0 src 192.168.0.76 uid 0 \\    ca
 data routed: String = "192.168.0.71 via 192.168.0.1 dev lan0 src 10.0.0.5 uid 0 \\    cache \n"
 data one_reply: String = "PING 192.168.0.71 (192.168.0.71) 56(84) bytes of data.\n\n--- 192.168.0.71 ping statistics ---\n1 packets transmitted, 1 received, 0% packet loss, time 0ms\n"
 data no_reply: String = "PING 192.168.0.71 (192.168.0.71) 56(84) bytes of data.\n\n--- 192.168.0.71 ping statistics ---\n1 packets transmitted, 0 received, 100% packet loss, time 0ms\n"
+data no_reply_with_an_error: String = "PING 192.168.0.71 (192.168.0.71) 9000(9028) bytes of data.\n\n--- 192.168.0.71 ping statistics ---\n1 packets transmitted, 0 received, +1 errors, 100% packet loss, time 0ms\n"
 data unresolved_neighbour: String = "192.168.0.71 INCOMPLETE \n"
 
-data answered: gunbc.bmc.supermicro_lan_mode_control.LegReply = gunbc.bmc.supermicro_lan_mode_control.LegExited { code: 0, stdout: one_reply }
-data silent: gunbc.bmc.supermicro_lan_mode_control.LegReply = gunbc.bmc.supermicro_lan_mode_control.LegExited { code: 1, stdout: no_reply }
-data sudo_failed: gunbc.bmc.supermicro_lan_mode_control.LegReply = gunbc.bmc.supermicro_lan_mode_control.LegExited { code: 1, stdout: "" }
+data answered: gunbc.bmc.supermicro_lan_mode_control.LegReply = gunbc.bmc.supermicro_lan_mode_control.LegExited { code: 0, stdout: one_reply, stderr: "" }
+data silent: gunbc.bmc.supermicro_lan_mode_control.LegReply = gunbc.bmc.supermicro_lan_mode_control.LegExited { code: 1, stdout: no_reply, stderr: "" }
+data sudo_failed: gunbc.bmc.supermicro_lan_mode_control.LegReply = gunbc.bmc.supermicro_lan_mode_control.LegExited { code: 1, stdout: "", stderr: "sudo: a password is required" }
+
+data send_refused: gunbc.bmc.supermicro_lan_mode_control.LegReply = gunbc.bmc.supermicro_lan_mode_control.LegExited { code: 1, stdout: no_reply, stderr: "ping: sendmsg: Operation not permitted" }
+data send_errored: gunbc.bmc.supermicro_lan_mode_control.LegReply = gunbc.bmc.supermicro_lan_mode_control.LegExited { code: 1, stdout: no_reply_with_an_error, stderr: "" }
 
 fn seen(defaults: String, route: String, gateway: gunbc.bmc.supermicro_lan_mode_control.LegReply, cleared: Int, echo: gunbc.bmc.supermicro_lan_mode_control.LegReply, neighbours: gunbc.bmc.supermicro_lan_mode_control.LegReply) -> std.types.List<Observed> {
   [
@@ -172,6 +176,15 @@ test fn a_silent_controller_is_told_apart_from_an_observer_that_cannot_look() ->
     && unobservable(r: reach_of(observed: seen(defaults: one_interface, route: on_segment, gateway: silent, cleared: 0, echo: silent, neighbours: unresolved)))
     && unobservable(r: reach_of(observed: seen(defaults: one_interface, route: on_segment, gateway: answered, cleared: 1, echo: silent, neighbours: unresolved)))
     && unobservable(r: reach_of(observed: seen(defaults: one_interface, route: routed, gateway: answered, cleared: 0, echo: silent, neighbours: unresolved)))
+}
+
+test fn a_ping_the_observer_could_not_send_is_not_silence_and_admits_no_recovery() -> Bool {
+  let empty = exited(code: 0, stdout: "")
+  !refused(d: recovery(reach: reach_of(observed: echo_seen(echo: silent, neighbours: empty))))
+    && unobservable(r: reach_of(observed: echo_seen(echo: send_refused, neighbours: empty)))
+    && refused(d: recovery(reach: reach_of(observed: echo_seen(echo: send_refused, neighbours: empty))))
+    && unobservable(r: reach_of(observed: echo_seen(echo: send_errored, neighbours: empty)))
+    && refused(d: recovery(reach: reach_of(observed: echo_seen(echo: send_errored, neighbours: empty))))
 }
 
 test fn silence_that_the_neighbour_table_contradicts_or_cannot_confirm_is_not_a_reading() -> Bool {

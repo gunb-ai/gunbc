@@ -22,7 +22,7 @@ fn host_leg(on: gunbc.runner.runner_host_file_converge.FleetHostFileSubject, con
   match gunbc.runner.runner_host_file_converge.run_fleet_host_leg(subject: on, context: context, leg: (gunbc.runner.runner_host_file_converge.LegElevated { command: command })) {
     gunbc.typed_argv_exec.TypedArgvExecOverran { deadline: _ } => gunbc.bmc.supermicro_lan_mode_control.LegUnanswered { cause: "the machine did not answer in time" }
     gunbc.typed_argv_exec.TypedArgvExecRefused { reason: r } => gunbc.bmc.supermicro_lan_mode_control.LegUnanswered { cause: r as std.types.NonEmptyStr }
-    gunbc.typed_argv_exec.TypedArgvExecConverged { result: r } => gunbc.bmc.supermicro_lan_mode_control.LegExited { code: r.exit_code, stdout: r.stdout }
+    gunbc.typed_argv_exec.TypedArgvExecConverged { result: r } => gunbc.bmc.supermicro_lan_mode_control.LegExited { code: r.exit_code, stdout: r.stdout, stderr: r.stderr }
   }
 }
 
@@ -35,7 +35,7 @@ fn host_leg_stdout(on: gunbc.runner.runner_host_file_converge.FleetHostFileSubje
 {
   match host_leg(on: on, context: context, command: command) {
     gunbc.bmc.supermicro_lan_mode_control.LegUnanswered { cause: _ } => none
-    gunbc.bmc.supermicro_lan_mode_control.LegExited { code: c, stdout: out } => if c == 0 { Present { value: out } } else { none }
+    gunbc.bmc.supermicro_lan_mode_control.LegExited { code: c, stdout: out, stderr: _ } => if c == 0 { Present { value: out } } else { none }
   }
 }
 
