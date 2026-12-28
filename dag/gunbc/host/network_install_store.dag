@@ -232,13 +232,10 @@ fn network_install_edge_install_admitted(
   installs: std.types.List<gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeInstallStanding>,
   mac: extdeps.network.mac.Eui48Address,
 ) -> Bool {
-  match network_install_edge_install_standing(installs: installs, mac: mac) {
-    std.optional.Absent => false
-    std.optional.Present { value: standing } => match standing {
-      gunbc.fleet.site_pxe_edge_converge.InstallAdmitted { mac: _ } => true
-      gunbc.fleet.site_pxe_edge_converge.InstallWithheld { mac: _, refusals: _ } => false
-    }
-  }
+  fold(installs, init: false, f: (acc, s) => match s {
+    gunbc.fleet.site_pxe_edge_converge.InstallAdmitted { mac: found } => acc || ((extdeps.network.mac.render_mac_address(addr: found) as String) == (extdeps.network.mac.render_mac_address(addr: mac) as String))
+    gunbc.fleet.site_pxe_edge_converge.InstallWithheld { mac: _, refusals: _ } => acc
+  })
 }
 
 fn network_install_store_binding_stage(
