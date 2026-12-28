@@ -59,3 +59,11 @@ fn finish_delivery<V>(engine: v2.std.demand_engine.DemandEngine<V>, id: std.judg
       } else { engine }
   }
 }
+
+fn admitted_delivery<V>(engine: v2.std.demand_engine.DemandEngine<V>, bindings: std.types.List<DeliveryBinding>, seats: Int) -> DeliveryBinding? {
+  match v2.std.demand_engine.demand_engine_next(e: engine, offer: v2.std.demand_engine.DemandLeaseOffer { seats: seats }) {
+    v2.std.demand_engine.DemandNotAdmitted { cause: _ } => none
+    v2.std.demand_engine.DemandAdmitted { identity } =>
+      bindings |> filter(b => v2.std.demand_engine.demand_identity_eq(a: b.delivery, b: identity)) |> first
+  }
+}

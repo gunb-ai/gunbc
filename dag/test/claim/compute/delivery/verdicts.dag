@@ -20,3 +20,32 @@ test fn independent_deliveries_preserve_labelled_answers_and_exit_policy() -> Bo
     && mixed.modules == together.modules
     && gunbc.compute.remote_build_client.remote_test_exit_status(run: mixed) == gunbc.compute.remote_build_client.remote_test_exit_status(run: together)
 }
+
+test fn equal_counts_cannot_hide_a_missing_label() -> Bool {
+  let modules = gunbc.compute.remote_build_client.remote_test_claim_modules(selections: test.claim.compute.remote_test_client_witness.w_two_modules())
+  let f = "//test/claim/a_witness:f"
+  let g = "//test/claim/a_witness:g"
+  match modules |> first {
+    std.optional.Absent => false
+    std.optional.Present { value: m } =>
+      gunbc.compute.remote_build_client.remote_test_labels_match(asked: m, answered: [g, f])
+        && !gunbc.compute.remote_build_client.remote_test_labels_match(asked: m, answered: [g, g])
+        && !gunbc.compute.remote_build_client.remote_test_labels_match(asked: m, answered: [f, "//test/claim/b_witness:h"])
+  }
+}
+
+test fn selection_distinguishes_a_decline_from_a_missing_observation() -> Bool {
+  let selected = concat(test.claim.compute.remote_test_client_witness.w_two_modules(), [
+    gunbc.compute.test_selection.ClaimModuleMatch {
+      path: "dag/test/claim/c_witness.dag", module_path: "test.claim.c_witness", planned: [],
+      declined: [gunbc.compute.test_selection.WitnessDeclined { function: "slow", policy: gunbc.compute.test_selection.DeclinedCostDebt }],
+    },
+  ])
+  let run = test.claim.compute.remote_test_client_witness.w_rounds(selections: selected, kill: std.optional.Present { value: "dag/test/claim/b_witness.dag" }, failed: [], unobserved: [])
+  let receipt = extdeps.languages.json.emit.serialize_json(v: gunbc.compute.remote_build_client.remote_test_selection_json(run: run, selection: selected))
+  gunbc.compute.remote_build_client.remote_test_exit_status(run: run) == 2
+    && std.algebra.string_contains(s: receipt, pattern: "\"admitted\": 3")
+    && std.algebra.string_contains(s: receipt, pattern: "//test/claim/c_witness:slow")
+    && std.algebra.string_contains(s: receipt, pattern: gunbc.compute.test_selection.home_policy_decline_text(d: gunbc.compute.test_selection.DeclinedCostDebt))
+    && std.algebra.string_contains(s: receipt, pattern: "\"without_reading\": [\"//test/claim/b_witness:h\"]")
+}
