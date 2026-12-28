@@ -211,8 +211,26 @@ test fn a_placeholder_ending_in_a_tab_packs_last_and_reads_back_clean() -> Bool 
     if made == false || readme == false {
       false
     } else {
-      let plan = [gunbc.fabric.workspace_source.WorkspaceTranscriptPlaceholder { member: test.claim.workspace_source_pack_archive_real_execution.relative_to_root(path: join([real, "/.claude/projects/p/t.jsonl\t"], "")) as std.types.NonEmptyStr, size: std.measure.byte_size(count: 64) }]
-      test.claim.workspace_source_pack_archive_real_execution.pack(dir: dir, plan: plan, swap_in_real_content: false) == "clean 2"
+      let member = test.claim.workspace_source_pack_archive_real_execution.relative_to_root(path: join([real, "/.claude/projects/p/t.jsonl\t"], ""))
+      let plan = [gunbc.fabric.workspace_source.WorkspaceTranscriptPlaceholder { member: member as std.types.NonEmptyStr, size: std.measure.byte_size(count: 64) }]
+      let staging = join([dir, "/staging"], "")
+      let root = join([staging, "/placeholders"], "")
+      match gunbc.fabric.workspace_source.workspace_stage_placeholders(root: root, placeholders: plan, staged: []) {
+        gunbc.fabric.workspace_source.WorkspacePlaceholdersRefused { why: _ } => false
+        gunbc.fabric.workspace_source.WorkspacePlaceholdersStaged { placeholders: staged } =>
+          match gunbc.fabric.workspace_source.workspace_pack_archive(staging: staging, members: [test.claim.workspace_source_pack_archive_real_execution.relative_to_root(path: join([real, "/README.md"], "")) as std.types.NonEmptyStr], placeholders: staged, placeholder_root: root) {
+            gunbc.fabric.workspace_source.WorkspacePackBuilt { archive: a, readback: gunbc.fabric.workspace_source.WorkspacePackClean { members: 2 } } =>
+              match gunbc.command_runner.run_shell_command_observe_outcome(command: extdeps.tools.tar.tar_list_literal_command(archive: a), transport: extdeps.exec.command.LocalExec) {
+                extdeps.shell.exec.ProcessNotSpawned { program: _, cause: _ } => false
+                extdeps.shell.exec.ProcessRan { observation: o } =>
+                  o.exit_code == 0 && match gunbc.fabric.workspace_source.workspace_archive_listing_records(output: o.stdout) {
+                    std.optional.Present { value: t } => fold(split(t, separator: "\n"), init: "", f: (acc, r) => r) == member
+                    std.optional.Absent => false
+                  }
+              }
+            _ => false
+          }
+      }
     }
   })
 }
@@ -285,4 +303,52 @@ test fn the_two_entry_files_pack_to_a_listing_of_exactly_them() -> Bool {
       }
     }
   })
+}
+
+test fn the_closing_null_byte_ends_a_literal_listing_and_an_empty_archive_lists_nothing() -> Bool {
+  match gunbc.fabric.workspace_source.workspace_archive_listing_records(output: "\0") {
+    std.optional.Present { value: r } => r == ""
+    std.optional.Absent => false
+  }
+    && match gunbc.fabric.workspace_source.workspace_archive_listing_records(output: "a\n\0") {
+      std.optional.Present { value: r } => r == "a"
+      std.optional.Absent => false
+    }
+    && match gunbc.fabric.workspace_source.workspace_archive_listing_records(output: "a\0") {
+      std.optional.Present { value: _ } => false
+      std.optional.Absent => true
+    }
+    && match gunbc.fabric.workspace_source.workspace_archive_listing_records(output: "") {
+      std.optional.Present { value: _ } => false
+      std.optional.Absent => true
+    }
+}
+
+test fn an_empty_folder_packs_to_an_empty_archive_and_reads_back_clean() -> Bool {
+  test.claim.workspace_source_pack_archive_real_execution.with_temp_dir(scenario: dir => {
+    let staging = join([dir, "/staging"], "")
+    let root = join([staging, "/placeholders"], "")
+    match gunbc.fabric.workspace_source.workspace_stage_placeholders(root: root, placeholders: [], staged: []) {
+      gunbc.fabric.workspace_source.WorkspacePlaceholdersRefused { why: _ } => false
+      gunbc.fabric.workspace_source.WorkspacePlaceholdersStaged { placeholders: staged } =>
+        match gunbc.fabric.workspace_source.workspace_pack_archive(staging: staging, members: [], placeholders: staged, placeholder_root: root) {
+          gunbc.fabric.workspace_source.WorkspacePackBuilt { archive: _, readback: gunbc.fabric.workspace_source.WorkspacePackClean { members: 0 } } => true
+          _ => false
+        }
+    }
+  })
+}
+
+test fn an_overlong_hex_field_in_a_digest_line_is_not_a_digest() -> Bool {
+  match gunbc.fabric.workspace_source.workspace_file_digest_of(line: "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855f  a") {
+    std.optional.Present { value: _ } => false
+    std.optional.Absent => true
+  }
+}
+
+test fn a_plain_digest_line_gives_the_file_digest() -> Bool {
+  match gunbc.fabric.workspace_source.workspace_file_digest_of(line: "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  a") {
+    std.optional.Present { value: d } => d.hex == "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    std.optional.Absent => false
+  }
 }

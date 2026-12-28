@@ -681,9 +681,16 @@ fn workspace_stage_placeholders(root: String, placeholders: std.types.List<Works
   }
 }
 
+fn workspace_file_digest_of(line: String) -> std.content_hash.Sha256Digest? {
+  match extdeps.crypto.hash.sha256sum_line_digest(line: line) {
+    std.optional.Present { value: d } => std.content_hash.sha256_hex_digest(hex: d.hex as String)
+    std.optional.Absent => none
+  }
+}
+
 fn workspace_file_digest(path: String) -> std.content_hash.Sha256Digest? {
   let d = extdeps.tools.sha256sum.sha256sum.Sha256.DigestFile(path: path as std.types.NonEmptyStr)
-  if d.success == false { none } else { std.content_hash.sha256_hex_digest(hex: substring(s: d.line, start: 0, end: 64)) }
+  if d.success == false { none } else { workspace_file_digest_of(line: d.line) }
 }
 
 fn workspace_all_but_last(xs: std.types.List<String>) -> std.types.List<String> {
@@ -884,26 +891,37 @@ type WorkspaceArchiveListings {
   sizes: String
 }
 
+fn workspace_archive_listing_records(output: String) -> String? {
+  if output == "\0" {
+    std.optional.Present { value: "" }
+  } else if ends_with(s: output, suffix: "\n\0") {
+    std.optional.Present { value: substring(s: output, start: 0, end: string_length(s: output) - 2) }
+  } else {
+    none
+  }
+}
+
 fn workspace_archive_listings(archive: String) -> WorkspaceArchiveListings? {
   match gunbc.command_runner.run_shell_command_observe_outcome(command: extdeps.tools.tar.tar_list_literal_command(archive: archive), transport: extdeps.exec.command.LocalExec) {
     extdeps.shell.exec.ProcessNotSpawned { program: _, cause: _ } => none
     extdeps.shell.exec.ProcessRan { observation: names } =>
       if names.exit_code != 0 {
         none
-      } else if !ends_with(s: names.stdout, suffix: "\n\0") {
-        none
       } else {
-        let names_text = substring(s: names.stdout, start: 0, end: string_length(s: names.stdout) - 2)
-        match gunbc.command_runner.run_shell_command_observe_outcome(command: extdeps.tools.tar.tar_list_literal_sizes_command(archive: archive), transport: extdeps.exec.command.LocalExec) {
-          extdeps.shell.exec.ProcessNotSpawned { program: _, cause: _ } => none
-          extdeps.shell.exec.ProcessRan { observation: sizes } =>
-            if sizes.exit_code != 0 {
-              none
-            } else if !ends_with(s: sizes.stdout, suffix: "\n\0") {
-              none
-            } else {
-              let sizes_text = substring(s: sizes.stdout, start: 0, end: string_length(s: sizes.stdout) - 2)
-              std.optional.Present { value: WorkspaceArchiveListings { names: names_text, sizes: sizes_text } }
+        match workspace_archive_listing_records(output: names.stdout) {
+          std.optional.Absent => none
+          std.optional.Present { value: names_text } =>
+            match gunbc.command_runner.run_shell_command_observe_outcome(command: extdeps.tools.tar.tar_list_literal_sizes_command(archive: archive), transport: extdeps.exec.command.LocalExec) {
+              extdeps.shell.exec.ProcessNotSpawned { program: _, cause: _ } => none
+              extdeps.shell.exec.ProcessRan { observation: sizes } =>
+                if sizes.exit_code != 0 {
+                  none
+                } else {
+                  match workspace_archive_listing_records(output: sizes.stdout) {
+                    std.optional.Absent => none
+                    std.optional.Present { value: sizes_text } => std.optional.Present { value: WorkspaceArchiveListings { names: names_text, sizes: sizes_text } }
+                  }
+                }
             }
         }
       }
