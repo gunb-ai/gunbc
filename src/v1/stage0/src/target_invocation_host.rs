@@ -1743,68 +1743,15 @@ impl Drop for InterpretedServeStage {
     }
 }
 
-/// Keep draining the child's pipes while it serves. The guard reaps the
-/// process even if an exchange fails before we collect its receipt.
 struct InterpretedServeDoor {
-    child: Option<std::process::Child>,
-    /// THE TWO PIPE DRAINERS, while the door is alive. They end when the pipes close, which is after the
-    /// child is gone; `finish` takes them to join once it has reaped the child.
-    out_reader: Option<std::thread::JoinHandle<()>>,
-    err_reader: Option<std::thread::JoinHandle<()>>,
-    err: std::sync::Arc<std::sync::Mutex<String>>,
+    service: super::native_lane_runner::ServiceChild,
     port: u16,
-    announce_prefix: String,
-    announce_suffix: String,
+    announcement: String,
+    receipt: String,
 }
 
-impl Drop for InterpretedServeDoor {
-    fn drop(&mut self) {
-        self.reap();
-    }
-}
-
-impl InterpretedServeDoor {
-    /// KILL AND REAP THE CHILD THIS DOOR OWNS, and give the ownership up so nothing reaches it twice. Every
-    /// way out of a started door comes through here: `finish` asks for it, and a run that returns without
-    /// asking gets it from `Drop`.
-    fn reap(&mut self) {
-        if let Some(mut child) = self.child.take() {
-            let _ = child.kill();
-            let _ = child.wait();
-        }
-    }
-
-    /// CLOSE THE DOOR AND TAKE ITS RECEIPT. The whole stderr is the receipt the reader judges: the
-    /// announcement, the `[resolved-program]` lines the run verb wrote for THIS boot, and the `[pre-entry]`
-    /// phase rows that say what the boot spent before it answered.
-    fn finish(mut self, answers: Vec<(i64, String)>) -> InterpretedServeBoot {
-        self.reap();
-        if let Some(reader) = self.out_reader.take() {
-            let _ = reader.join();
-        }
-        if let Some(reader) = self.err_reader.take() {
-            let _ = reader.join();
-        }
-        let stderr = self.err.lock().unwrap_or_else(|p| p.into_inner()).clone();
-        let announcement = stderr
-            .lines()
-            .find(|line| {
-                line.starts_with(self.announce_prefix.as_str())
-                    && line.ends_with(self.announce_suffix.as_str())
-            })
-            .unwrap_or("")
-            .to_string();
-        InterpretedServeBoot {
-            announcement,
-            answers,
-            receipt: stderr,
-        }
-    }
-}
-
-/// SPAWN THE STAGED DOOR AND WAIT FOR IT TO ANNOUNCE THE LISTENER THIS RUN ARMED IT WITH. The announcement is
-/// matched on both ends -- the prefix the door's ingress writes and the suffix carrying the handler, the
-/// revision and the budgets -- because a listener that answers while armed differently is not this run's door.
+/// The interpreted service writes the resolve receipt before its address.
+/// Keep those lines for the reader and wait for one complete matching line.
 fn interpreted_serve_door_start(
     binary: &std::path::Path,
     argv: &[String],
@@ -1812,128 +1759,61 @@ fn interpreted_serve_door_start(
     announce_prefix: &str,
     announce_suffix: &str,
 ) -> Result<InterpretedServeDoor, InvocationOutcome> {
-    use std::io::Read;
-    let refuse = |termination: InvocationTermination, cause: String| {
-        Err(InvocationOutcome {
-            termination,
-            message: format!("interpreted-serve-parity: {cause}"),
-        })
-    };
-    let mut command = std::process::Command::new(binary);
-    command
-        .args(argv)
-        .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::piped());
-    let mut child = match command.spawn() {
-        Ok(child) => child,
-        Err(cause) => {
-            return refuse(
-                InvocationTermination::InvocationSubjectUnreached,
-                format!("could not start the staged door: {cause}"),
-            )
-        }
-    };
-    let stdout_pipe = child.stdout.take();
-    let stderr_pipe = child.stderr.take();
-    let out = std::sync::Arc::new(std::sync::Mutex::new(String::new()));
-    let err = std::sync::Arc::new(std::sync::Mutex::new(String::new()));
-    let drain = |pipe: Option<Box<dyn std::io::Read + Send>>,
-                 buf: std::sync::Arc<std::sync::Mutex<String>>| {
-        std::thread::spawn(move || {
-            if let Some(mut pipe) = pipe {
-                let mut chunk = [0u8; 8192];
-                loop {
-                    match pipe.read(&mut chunk) {
-                        Ok(0) => break,
-                        Ok(read) => {
-                            let text = String::from_utf8_lossy(&chunk[..read]).to_string();
-                            let mut sink = buf.lock().unwrap_or_else(|p| p.into_inner());
-                            sink.push_str(&text);
-                        }
-                        Err(_) => break,
-                    }
-                }
-            }
-        })
-    };
-    let out_reader = drain(
-        stdout_pipe.map(|pipe| Box::new(pipe) as Box<dyn std::io::Read + Send>),
-        std::sync::Arc::clone(&out),
-    );
-    let err_reader = drain(
-        stderr_pipe.map(|pipe| Box::new(pipe) as Box<dyn std::io::Read + Send>),
-        std::sync::Arc::clone(&err),
-    );
-    let snapshot = |buf: &std::sync::Arc<std::sync::Mutex<String>>| {
-        buf.lock().unwrap_or_else(|p| p.into_inner()).clone()
-    };
+    let failed = |cause: String| subject_unreached(format!("interpreted-serve-parity: {cause}"));
+    let mut service =
+        super::native_lane_runner::ServiceChild::spawn(binary, argv).map_err(failed)?;
     let deadline = std::time::Instant::now() + std::time::Duration::from_millis(admit_deadline_ms);
-    let port = loop {
-        match child.try_wait() {
-            Ok(Some(status)) => {
-                return refuse(
-                    InvocationTermination::InvocationSubjectUnreached,
-                    format!(
-                        "the door exited ({status}) before announcing: {}",
-                        snapshot(&err).trim_end()
-                    ),
-                )
-            }
-            Ok(None) => {}
-            Err(cause) => {
-                let _ = child.kill();
-                let _ = child.wait();
-                return refuse(
-                    InvocationTermination::InvocationSubjectUnreached,
-                    format!("could not observe the door before it announced: {cause}"),
-                );
-            }
+    let mut receipt = String::new();
+    loop {
+        let remaining = deadline.saturating_duration_since(std::time::Instant::now());
+        if remaining.is_zero() {
+            return Err(failed(format!(
+                "the door did not announce within {admit_deadline_ms} ms: {}",
+                receipt.trim_end()
+            )));
         }
-        let stderr = snapshot(&err);
-        if let Some(line) = stderr
-            .lines()
-            .find(|line| line.starts_with(announce_prefix) && line.ends_with(announce_suffix))
+        let Some(line) = service.next_line(remaining).map_err(|cause| {
+            failed(format!(
+                "{cause} before announcement (budget {admit_deadline_ms} ms): {}",
+                receipt.trim_end()
+            ))
+        })?
+        else {
+            return Err(failed(format!(
+                "the door closed stderr before announcing: {}",
+                receipt.trim_end()
+            )));
+        };
+        receipt.push_str(&line);
+        let line = line.trim_end_matches(['\r', '\n']);
+        let Some(digits) = line
+            .strip_prefix(announce_prefix)
+            .and_then(|rest| rest.strip_suffix(announce_suffix))
+        else {
+            continue;
+        };
+        let port = digits.parse::<u16>().ok().filter(|port| *port != 0)
+            .ok_or_else(|| InvocationOutcome {
+                termination: InvocationTermination::InvocationRefused,
+                message: format!("interpreted-serve-parity: the door announced a port this run cannot read: {line}"),
+            })?;
+        if let Some(status) = service
+            .child
+            .try_wait()
+            .map_err(|cause| failed(cause.to_string()))?
         {
-            let tail = &line[announce_prefix.len()..];
-            match tail
-                .split_whitespace()
-                .next()
-                .and_then(|p| p.parse::<u16>().ok())
-            {
-                Some(port) => break port,
-                None => {
-                    let _ = child.kill();
-                    let _ = child.wait();
-                    return refuse(
-                        InvocationTermination::InvocationRefused,
-                        format!("the door announced a port this run cannot read: {line}"),
-                    );
-                }
-            }
+            return Err(failed(format!(
+                "the door exited ({status}) before serving: {}",
+                receipt.trim_end()
+            )));
         }
-        if std::time::Instant::now() >= deadline {
-            let _ = child.kill();
-            let _ = child.wait();
-            return refuse(
-                InvocationTermination::InvocationSubjectUnreached,
-                format!(
-                    "the door did not announce within {admit_deadline_ms} ms: {}",
-                    snapshot(&err).trim_end()
-                ),
-            );
-        }
-        std::thread::sleep(std::time::Duration::from_millis(100));
-    };
-    let _ = out;
-    Ok(InterpretedServeDoor {
-        child: Some(child),
-        out_reader: Some(out_reader),
-        err_reader: Some(err_reader),
-        err,
-        port,
-        announce_prefix: announce_prefix.to_string(),
-        announce_suffix: announce_suffix.to_string(),
-    })
+        return Ok(InterpretedServeDoor {
+            service,
+            port,
+            announcement: line.to_owned(),
+            receipt,
+        });
+    }
 }
 
 fn interpreted_serve_boot(
@@ -1944,7 +1824,7 @@ fn interpreted_serve_boot(
     announce_suffix: &str,
     requests: &[String],
 ) -> Result<InterpretedServeBoot, InvocationOutcome> {
-    let door = interpreted_serve_door_start(
+    let mut door = interpreted_serve_door_start(
         binary,
         argv,
         admit_deadline_ms,
@@ -1961,7 +1841,17 @@ fn interpreted_serve_boot(
             })
         })
         .collect::<Result<_, _>>()?;
-    Ok(door.finish(answers))
+    let tail = door.service.stop().map_err(|cause| {
+        subject_unreached(format!(
+            "interpreted-serve-parity: incomplete receipt: {cause}"
+        ))
+    })?;
+    door.receipt.push_str(&tail);
+    Ok(InterpretedServeBoot {
+        announcement: door.announcement,
+        answers,
+        receipt: door.receipt,
+    })
 }
 
 /// THE NATIVE SERVE PROGRAM PRODUCER: emit, build and start a `NativeIngressDriver` entry, exchange
@@ -7487,6 +7377,45 @@ mod interpreted_serve_lifecycle_tests {
         );
     }
 
+    #[test]
+    fn the_receipt_keeps_both_sides_of_the_announcement() {
+        let script = "printf 'before\\nlistening:1234 handler=test\\nafter\\n' >&2; exec sleep 30";
+        let boot = interpreted_serve_boot(
+            std::path::Path::new("/bin/sh"),
+            &["-c".into(), script.into()],
+            10_000,
+            "listening:",
+            " handler=test",
+            &[],
+        )
+        .unwrap_or_else(|failure| panic!("{}", failure.message));
+        assert_eq!(boot.announcement, "listening:1234 handler=test");
+        assert_eq!(boot.receipt, "before\nlistening:1234 handler=test\nafter\n");
+    }
+
+    #[test]
+    fn only_the_port_may_vary_inside_an_announcement() {
+        let script = "printf 'listening:1234 other handler=test\\n' >&2; exec sleep 30";
+        let Err(outcome) = interpreted_serve_door_start(
+            std::path::Path::new("/bin/sh"),
+            &["-c".into(), script.into()],
+            10_000,
+            "listening:",
+            " handler=test",
+        ) else {
+            panic!("accepted an announcement for a different contract")
+        };
+        assert_eq!(
+            outcome.termination,
+            InvocationTermination::InvocationRefused
+        );
+        assert!(
+            outcome.message.contains("1234 other"),
+            "{}",
+            outcome.message
+        );
+    }
+
     /// A STARTED DOOR THAT WAS NEVER FINISHED STILL HAS TO BE CLOSED. The instrument's refusals between the
     /// first boot and the second used to return with the child handle dropped and the door still listening:
     /// the refusal was paid for by an orphan this run started. So the control starts a door, lets go of it
@@ -7501,9 +7430,7 @@ mod interpreted_serve_lifecycle_tests {
     fn a_door_dropped_before_it_is_finished_is_killed_and_reaped() {
         let prefix = "[gunbc] interpreted-serve-parity: the door bound on ";
         let suffix = " under the armed contract";
-        let script = format!(
-            "printf '{prefix}8099 handler=dispatch rev=control budgets=none{suffix}\\n' >&2; sleep 30"
-        );
+        let script = format!("printf '{prefix}8099{suffix}\\n' >&2; exec sleep 30");
         let door = match interpreted_serve_door_start(
             std::path::Path::new("/bin/sh"),
             &["-c".to_string(), script],
@@ -7514,11 +7441,7 @@ mod interpreted_serve_lifecycle_tests {
             Ok(door) => door,
             Err(cause) => panic!("the control's door did not start: {}", cause.message),
         };
-        let pid = door
-            .child
-            .as_ref()
-            .expect("a started door owns its child")
-            .id();
+        let pid = door.service.child.id();
         let proc = format!("/proc/{pid}");
         assert!(
             std::path::Path::new(&proc).exists(),
