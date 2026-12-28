@@ -137,14 +137,14 @@ fn factory_merge_path_or_previous_in_rulings(file: gunbc.roadmap.roadmap_factory
     }
 }
 
-fn gunbc.roadmap.roadmap_factory_merge.factory_merge_path_admitted(path: String) -> Bool {
+fn factory_merge_path_admitted(path: String) -> Bool {
   match std.checked_paths.admit_checked_relative_path(text: path) {
     std.checked_paths.CheckedPathAdmitted { path: _ } => true
     std.checked_paths.CheckedPathRefused { text: _, cause: _ } => false
   }
 }
 
-fn gunbc.roadmap.roadmap_factory_merge.factory_merge_path_or_previous_unadmitted(file: gunbc.roadmap.roadmap_factory_merge.MergeChangedFile) -> Bool {
+fn factory_merge_path_or_previous_unadmitted(file: gunbc.roadmap.roadmap_factory_merge.MergeChangedFile) -> Bool {
   !gunbc.roadmap.roadmap_factory_merge.factory_merge_path_admitted(path: file.path) ||
     match file.previous {
       std.optional.Present { value: previous_path } => !gunbc.roadmap.roadmap_factory_merge.factory_merge_path_admitted(path: previous_path)
@@ -152,10 +152,21 @@ fn gunbc.roadmap.roadmap_factory_merge.factory_merge_path_or_previous_unadmitted
     }
 }
 
-fn gunbc.roadmap.roadmap_factory_merge.factory_merge_distinct_new_names(files: std.types.List<gunbc.roadmap.roadmap_factory_merge.MergeChangedFile>) -> std.types.List<String> {
-  fold(files, init: [], f: fn(acc, file) {
-    if !std.algebra.contains(xs: acc, item: file.path, eq: v2.std.text.string_eq) { concat(acc, [file.path]) } else { acc }
-  })
+type FactoryMergeNameSightings {
+  seen: std.types.Map<String, Int>,
+  repeated: Bool
+}
+
+fn factory_merge_name_sightings_step(state: gunbc.roadmap.roadmap_factory_merge.FactoryMergeNameSightings, file: gunbc.roadmap.roadmap_factory_merge.MergeChangedFile) -> gunbc.roadmap.roadmap_factory_merge.FactoryMergeNameSightings {
+  if state.repeated { state }
+  else if std.algebra.map_contains_key(m: state.seen, key: file.path) { gunbc.roadmap.roadmap_factory_merge.FactoryMergeNameSightings { seen: state.seen, repeated: true } }
+  else { gunbc.roadmap.roadmap_factory_merge.FactoryMergeNameSightings { seen: std.algebra.map_insert(m: state.seen, key: file.path, value: 0), repeated: false } }
+}
+
+fn factory_merge_file_name_stands_twice(files: std.types.List<gunbc.roadmap.roadmap_factory_merge.MergeChangedFile>) -> Bool {
+  let empty: std.types.Map<String, Int> = std.algebra.empty_map()
+  let end = fold(files, init: gunbc.roadmap.roadmap_factory_merge.FactoryMergeNameSightings { seen: empty, repeated: false }, f: (acc, file) => gunbc.roadmap.roadmap_factory_merge.factory_merge_name_sightings_step(state: acc, file: file))
+  end.repeated
 }
 
 fn factory_merge_changed_answer(changed: gunbc.roadmap.roadmap_factory_merge.MergeChangedPathsReading, head_sha: std.types.CommitSha) -> gunbc.roadmap.roadmap_factory_merge.FactoryMergeStepAnswer {
@@ -163,8 +174,10 @@ fn factory_merge_changed_answer(changed: gunbc.roadmap.roadmap_factory_merge.Mer
     gunbc.roadmap.roadmap_factory_merge.MergeChangedPathsUnreadable => gunbc.roadmap.roadmap_factory_merge.StepRefuses { rule: "changed paths unreadable" }
     gunbc.roadmap.roadmap_factory_merge.MergeChangedPathsAt { head_sha: read_head_sha, files: changed_files, named_count: named_count } =>
       if read_head_sha != head_sha { gunbc.roadmap.roadmap_factory_merge.StepRefuses { rule: "changed paths head mismatch" } }
+      else if count(changed_files) == 0 { gunbc.roadmap.roadmap_factory_merge.StepRefuses { rule: "no changed files" } }
       else if any(changed_files, file => gunbc.roadmap.roadmap_factory_merge.factory_merge_path_or_previous_unadmitted(file: file)) { gunbc.roadmap.roadmap_factory_merge.StepRefuses { rule: "changed path unreadable" } }
-      else if named_count != count(gunbc.roadmap.roadmap_factory_merge.factory_merge_distinct_new_names(files: changed_files)) { gunbc.roadmap.roadmap_factory_merge.StepRefuses { rule: "changed file count mismatch" } }
+      else if gunbc.roadmap.roadmap_factory_merge.factory_merge_file_name_stands_twice(files: changed_files) { gunbc.roadmap.roadmap_factory_merge.StepRefuses { rule: "changed file named twice" } }
+      else if named_count != count(changed_files) { gunbc.roadmap.roadmap_factory_merge.StepRefuses { rule: "changed file count mismatch" } }
       else if any(changed_files, file => gunbc.roadmap.roadmap_factory_merge.factory_merge_path_or_previous_in_src_v1(file: file)) { gunbc.roadmap.roadmap_factory_merge.StepRefuses { rule: "src/v1 excluded" } }
       else if any(changed_files, file => gunbc.roadmap.roadmap_factory_merge.factory_merge_path_or_previous_in_rulings(file: file)) { gunbc.roadmap.roadmap_factory_merge.StepRefuses { rule: "plan rulings excluded" } }
       else { gunbc.roadmap.roadmap_factory_merge.StepPassed }
