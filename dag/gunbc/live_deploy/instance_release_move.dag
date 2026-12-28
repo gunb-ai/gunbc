@@ -954,7 +954,7 @@ fn instance_move_prepare(move: InstanceMove, candidate: String) -> std.process.P
     std.optional.Absent => instance_move_prepare_over(
       placed: fn() { instance_move_ready(target: target) },
       place: fn() { instance_move_place_release(row: move.row, selection: target, from: candidate, member: instance_move_candidate_binary(candidate: candidate)) },
-      fetched: fn() { instance_move_run_ok(command: extdeps.git.git_rev_parse_tree_command(repository_dir: move.row.instance.repo_root as String, revision: concat(target.head as String, "^{commit}"))) },
+      fetched: fn() { instance_move_run_ok(command: extdeps.git.git_rev_parse_tree_command(repository_dir: move.row.instance.repo_root as String, revision: concat(target.head as String, "^\{commit}"))) },
       fetch: fn() {
         if instance_move_run_ok(command: extdeps.git.git_fetch_revision_command(repository_dir: move.row.instance.repo_root as String, remote: candidate, revision: target.head as String)) { std.optional.Absent }
         else { std.optional.Present { value: "the instance checkout could not fetch the candidate revision" } }
