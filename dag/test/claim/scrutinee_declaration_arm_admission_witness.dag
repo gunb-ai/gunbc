@@ -20,6 +20,8 @@ data sdaw_owner_b: String = "module p.b\n\ntype B = Up { b: Int } | Down\n"
 
 data sdaw_entry_fg_gwrong: String = "module p.q\n\nfn f(x: p.a.A) -> Int {\n  match x {\n    p.a.A.Up { a } => a\n    p.a.A.Down => 0\n  }\n}\n\nfn g(x: p.b.B) -> Int {\n  match x {\n    p.b.B.Up { a } => a\n    p.b.B.Down => 0\n  }\n}\n"
 
+data sdaw_entry_fg_gright: String = "module p.q\n\nfn f(x: p.a.A) -> Int {\n  match x {\n    p.a.A.Up { a } => a\n    p.a.A.Down => 0\n  }\n}\n\nfn g(x: p.b.B) -> Int {\n  match x {\n    p.b.B.Up { b } => b\n    p.b.B.Down => 0\n  }\n}\n"
+
 data sdaw_entry_refine_violated_qual: String = "module sdaw_entry\n\nfn sdaw_p(n: Int) -> Bool { false }\n\ntype Ni = Int where sdaw_p\n\nfn sdaw_take(v: Ni) -> Int { 1 }\n\ntype Direction = Up { code: Int } | Down { code: Int }\n\nfn refine_and_classify(d: Direction) -> Int {\n  match d {\n    sdaw_entry.Direction.Up => sdaw_take(1)\n    sdaw_entry.Direction.Down { code } => code\n  }\n}\n"
 
 data sdaw_owner_gen: String = "module sdaw_owner\n\nfn sdaw_id2<T>(a: T, b: T) -> Int { 0 }\n\ntype Direction = Up { code: Int } | Down { code: Int }\n"
@@ -256,7 +258,7 @@ fn sdaw_refused_with(a: SdawEmit, stage: String, needle: String) -> std.process.
   if a.stage == "ok" {
     std.process.exit_failure(reason: "accepted where refusal expected")
   } else {
-    if a.stage == stage && std.list.list_member(xs: a.reasons, x: needle, eq: fn(l, r) { std.host_text.starts_with(text: l, prefix: r) }) {
+    if a.stage == stage && std.list.list_member(xs: a.reasons, x: needle, eq: fn(l, r) { std.host_text.starts_with(text: l, prefix: r + "@") }) {
       std.process.ExitSuccess
     } else {
       std.process.exit_failure(reason: a.stage + ": " + sdaw_reason_text(reasons: a.reasons))
@@ -339,6 +341,10 @@ test fn sdaw_cross_type_pair_g_body_wrong_refuses_in_g() -> std.process.ProcessE
   )
 }
 
+test fn sdaw_cross_type_pair_g_body_right_admits_program() -> std.process.ProcessExit {
+  sdaw_infer_ok(a: sdaw_infer3(own_a: sdaw_owner_a, own_b: sdaw_owner_b, entry: sdaw_entry_fg_gright, subject: [^p, ^q]))
+}
+
 test fn sdaw_refinement_violated_qualified_arm_refuses_infer() -> std.process.ProcessExit {
   sdaw_refused_with(
     a: sdaw_infer2(owner: sdaw_owner_source, entry: sdaw_entry_refine_violated_qual),
@@ -399,7 +405,7 @@ test fn sdaw_control_local_type_bare_arms_admit_program() -> std.process.Process
 
 data sdaw_entry_alias_up_qual: String = "module p.ae\n\nfn f<V>(x: p.ab.Pick<V>) -> Int {\n  match x {\n    p.au.U.Up { n } => n\n    p.au.U.Down => 0\n  }\n}\n\n"
 
-data sdaw_entry_alias_wrong_up_qual: String = "module p.ae\n\nfn f<V>(x: p.ab.Pick<V>) -> Int {\n  match x {\n    p.au.V.Up { n } => n\n    p.au.U.Down => 0\n  }\n}\n\n"
+data sdaw_entry_alias_wrong_up_qual: String = "module p.ae\n\nfn f<V>(x: p.ab.Pick<V>) -> Int {\n  match x {\n    p.au.V.Up { n } => n\n    _ => 0\n  }\n}\n\n"
 
 test fn sdaw_alias_forwarded_param_qualified_arms_infer() -> std.process.ProcessExit {
   sdaw_infer_ok(
