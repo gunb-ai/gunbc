@@ -599,13 +599,13 @@ pub(crate) fn settle_single_source_fixture_over(
     };
     let si = Rc::new(im::hashmap! {lines.file.clone() => lines.clone()});
     let module = extract_module_path(content).unwrap_or_default();
-    let mut roots: im::Vector<String> = tree
+    let mut roots: im::Vector<Rc<crate::std_decl_ref::DeclarationRef>> = tree
         .children
         .iter()
         .map(|item| {
-            format!(
-                "{module}.{}",
-                v1_compiler_resolve::get_item_name(item.clone(), si.clone())
+            crate::std_decl_ref::decl_ref(
+                module.clone(),
+                v1_compiler_resolve::get_item_name(item.clone(), si.clone()),
             )
         })
         .collect();
@@ -617,7 +617,7 @@ pub(crate) fn settle_single_source_fixture_over(
             .flat_map(|import| {
                 crate::v1_std_core::import_specific_names_at((*import).clone(), si.clone())
                     .iter()
-                    .map(|name| format!("{}.{name}", import.name))
+                    .map(|name| crate::std_decl_ref::decl_ref(import.name.clone(), name.clone()))
                     .collect::<im::Vector<_>>()
             })
             .collect();
@@ -1220,6 +1220,43 @@ mod fixture_closure_union_tests {
             "the list literal's std.types.List was not extended into the selection under the \
              armed measure: blocking={blocking:?}"
         );
+    }
+
+    // test.claim.emitted_symbol_collision_witness live_shape_source: a fixture declaring the
+    // dotted service `git.Worktree` in module `esc.probe`. Its settle root is
+    // (esc.probe, git.Worktree); a root spelled as one path and split at its last dot asked for a
+    // module `esc.probe.git` and refused the fixture as ClosureUnresolvable.
+    #[test]
+    fn a_fixture_declaring_a_dotted_service_settles_and_emits() {
+        let _serial = INDEX_TEST_LOCK.lock().unwrap_or_else(|p| p.into_inner());
+        let source = "module esc.probe\n\ntype GitWorktree {\n  n: Int\n}\n\nservice git.Worktree {\n  operation Add {\n    input { n: Int }\n    output { success: Bool from \"exit_success\" }\n    transport shell { argv: [\"true\"] }\n  }\n}\n";
+        let readout = super::compile_fixture_check_readout(
+            source,
+            super::FIXTURE_SOURCE_PATH,
+            Some("src/esc_probe.rs"),
+        )
+        .unwrap_or_else(|refusal| panic!("the dotted fixture refused its closure: {refusal}"));
+        match readout {
+            super::FixtureCheckReadout::Compiled { files } => {
+                let emitted = files
+                    .iter()
+                    .find(|(path, _)| path == "src/esc_probe.rs")
+                    .map(|(_, text)| text.as_str())
+                    .unwrap_or_else(|| panic!("src/esc_probe.rs was not emitted"));
+                assert!(
+                    emitted.contains("pub struct GitWorktree ")
+                        && emitted.contains("pub struct Git__Worktree "),
+                    "the dotted service did not emit beside its neighbour"
+                );
+            }
+            super::FixtureCheckReadout::Refused { rows } => {
+                let rows: Vec<_> = rows
+                    .iter()
+                    .map(|r| (r.diagnostic_class.clone(), r.subject_name.clone()))
+                    .collect();
+                panic!("the dotted fixture refused: {rows:?}")
+            }
+        }
     }
 
     #[test]

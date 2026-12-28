@@ -1791,25 +1791,58 @@ impl DemandAcquisition {
         source: &Rc<SourceFile>,
         functions: &[impl AsRef<str>],
     ) -> Result<ResolvedEntry, EntryResolveRefusal> {
-        let roots: Vec<_> = functions
+        let roots = functions
             .iter()
-            .map(|f| {
-                let name = f.as_ref();
-                if name.contains('.') {
-                    name.to_owned()
-                } else {
-                    format!("{module}.{name}")
-                }
-            })
-            .collect();
+            .map(|f| self.requested_declaration(module, f.as_ref()))
+            .collect::<Result<Vec<_>, _>>()?;
         self.resolve_roots(module, source, &roots)
+    }
+
+    // A requested name is a bare declaration of the entry or a qualified path.
+    // A path is not split at its last dot: a declaration name may itself be
+    // dotted (a service `git.Worktree`). The owner is the longest prefix that
+    // names a module the layout holds, the entry included, and the rest is the
+    // declaration.
+    fn requested_declaration(
+        &self,
+        module: &str,
+        name: &str,
+    ) -> Result<Rc<crate::std_decl_ref::DeclarationRef>, EntryResolveRefusal> {
+        if !name.contains('.') {
+            return Ok(crate::std_decl_ref::decl_ref(
+                module.to_owned(),
+                name.to_owned(),
+            ));
+        }
+        for (at, _) in name.rmatch_indices('.') {
+            let (owner, member) = (&name[..at], &name[at + 1..]);
+            if owner.is_empty() || member.is_empty() {
+                continue;
+            }
+            let held = owner == module
+                || self
+                    .read(owner)
+                    .map_err(|message| EntryResolveRefusal::ResolveInfrastructure { message })?
+                    .is_some();
+            if held {
+                return Ok(crate::std_decl_ref::decl_ref(
+                    owner.to_owned(),
+                    member.to_owned(),
+                ));
+            }
+        }
+        Err(EntryResolveRefusal::ClosureDiagnostics {
+            message: format!(
+                "requested declaration '{name}' names no module the source roots hold"
+            ),
+        })
     }
 
     fn resolve_roots(
         &self,
         module: &str,
         source: &Rc<SourceFile>,
-        roots: &[String],
+        roots: &[Rc<crate::std_decl_ref::DeclarationRef>],
     ) -> Result<ResolvedEntry, EntryResolveRefusal> {
         let scope = if roots.is_empty() {
             v1_compiler_infer::DeclarationScope::EveryDeclaration
@@ -1822,8 +1855,8 @@ impl DemandAcquisition {
         match &scope {
             v1_compiler_infer::DeclarationScope::EveryDeclaration => observe_load("all", module),
             v1_compiler_infer::DeclarationScope::ReachableFrom { requested } => {
-                for name in requested.iter() {
-                    observe_load("root", name);
+                for root in requested.iter() {
+                    observe_load("root", &format!("{}.{}", root.module_path, root.decl_name));
                 }
             }
         }
@@ -3477,6 +3510,35 @@ mod tests {
         let expected = main_value(&full, full_lines);
         assert_eq!(expected, "Bool(true)");
         assert_eq!(main_value(&selected, selected_lines), expected);
+    }
+
+    // A requested declaration whose own name is dotted (a service `git.Worktree`) is a root of
+    // the entry module, not of a module `qp.dotted.git`. Splitting the requested path at its last
+    // dot named that nonexistent module and refused the run.
+    #[test]
+    fn a_dotted_declaration_is_requested_from_its_own_module() {
+        let (dir, root, entry) = qualified_fixture(
+            "dotted",
+            "service git.Worktree {\n  operation Add {\n    input { n: Int }\n    output { success: Bool from \"exit_success\" }\n    transport shell { argv: [\"true\"] }\n  }\n}\n\nfn main() -> Bool { true }\n",
+        );
+        let roots = [root];
+        let selected = super::resolve_entry_graph_demand_acquired_scoped(
+            &roots,
+            &entry,
+            &["qp.dotted.git.Worktree".into(), "main".into()],
+        );
+        fs::remove_dir_all(dir).unwrap();
+        let (graph, _) = selected.unwrap_or_else(|e| panic!("the dotted root refused: {e}"));
+        let entry_items: Vec<_> = graph
+            .modules
+            .iter()
+            .find(|m| m.type_env.module_path == "qp.dotted")
+            .map(|m| m.items.iter().map(|item| item.name.clone()).collect())
+            .unwrap_or_default();
+        assert!(
+            entry_items.iter().any(|name| name == "main"),
+            "the entry was not realized: {entry_items:?}"
+        );
     }
 
     #[test]
