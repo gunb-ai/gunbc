@@ -1,0 +1,91 @@
+module v2.test.claim.emit.arm_with_fields_path_rustc_wet
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
+
+fn awfr_observation_label(observation: v2.workflow.dag_acceptance.TargetCompileObservation) -> Symbol {
+  match observation {
+    v2.workflow.dag_acceptance.TargetCompileDecided { verdict: verdict } =>
+      match verdict {
+        v2.std.leaf_model_verification.TargetCompileAccepted => ^awfr_observed_accepted
+        v2.std.leaf_model_verification.TargetCompileRejected { diagnostic_code: _ } => ^awfr_observed_diagnosed
+      }
+    v2.workflow.dag_acceptance.TargetCompileFailedUnparsed { exit_code: _, stderr_length: _ } => ^awfr_observed_failed_unparsed
+    v2.workflow.dag_acceptance.TargetCompilerUnavailable { cause: _ } => ^awfr_observed_unavailable
+  }
+}
+
+fn awfr_pubify(text: String) -> String {
+  let normalized = string_replace(
+    s: string_replace(s: string_replace(s: string_replace(s: text, from: "pub enum ", to: "enum "), from: "enum ", to: "pub enum "), from: "pub struct ", to: "struct "),
+    from: "struct ",
+    to: "pub struct "
+  )
+  string_replace(s: string_replace(s: normalized, from: "pub fn ", to: "fn "), from: "fn ", to: "pub fn ")
+}
+
+fn awfr_frame(module_name: String, text: String) -> String {
+  string_concat(s: string_concat(s: string_concat(s: "pub mod ", s: module_name), s: " { "), s: awfr_pubify(text: text))
+    + " }"
+}
+
+fn awfr_emit_k_text() -> std.optional.Optional<String> {
+  v2.test.claim.emit.arm_with_fields_path_witness.awf_emit_text(
+    sources: [
+      v2.test.claim.emit.arm_with_fields_path_witness.awf_witness(
+        source: v2.test.claim.emit.arm_with_fields_path_witness.awf_k_source,
+        unit: ^awfr_k_unit,
+        file_path: "src/v2/test/fixture/arm_with_fields_path/k.dag"
+      ),
+      v2.test.claim.emit.arm_with_fields_path_witness.awf_witness(
+        source: v2.test.claim.emit.arm_with_fields_path_witness.awf_zarm1_source,
+        unit: ^awfr_zarm1_unit,
+        file_path: "src/v2/test/fixture/arm_with_fields_path/z.dag"
+      )
+    ],
+    entry: "test.claim.k"
+  )
+}
+
+fn awfr_emit_z_text() -> std.optional.Optional<String> {
+  v2.test.claim.emit.arm_with_fields_path_witness.awf_emit_text(
+    sources: [
+      v2.test.claim.emit.arm_with_fields_path_witness.awf_witness(
+        source: v2.test.claim.emit.arm_with_fields_path_witness.awf_k_source,
+        unit: ^awfr_k_unit,
+        file_path: "src/v2/test/fixture/arm_with_fields_path/k.dag"
+      ),
+      v2.test.claim.emit.arm_with_fields_path_witness.awf_witness(
+        source: v2.test.claim.emit.arm_with_fields_path_witness.awf_zarm1_source,
+        unit: ^awfr_zarm1_unit,
+        file_path: "src/v2/test/fixture/arm_with_fields_path/z.dag"
+      )
+    ],
+    entry: "test.claim.z_arm1"
+  )
+}
+
+data awfr_leaf_take_source: String = "pub mod test_claim_k { pub enum E { P, Q { k: i32 } } } pub mod test_claim_z_bad { pub fn a() -> crate::test_claim_k::E { Q { k: 3 } } }\n"
+
+test fn rustc_accepts_the_emitted_two_module_program_under_a_pub_frame() -> Bool {
+  match awfr_emit_k_text() {
+    std.optional.Absent => false
+    std.optional.Present { value: k_text } =>
+      match awfr_emit_z_text() {
+        std.optional.Absent => false
+        std.optional.Present { value: z_text } => awfr_build_and_compile(k_text: k_text, z_text: z_text)
+      }
+  }
+}
+
+fn awfr_build_and_compile(k_text: String, z_text: String) -> Bool {
+  let unit_source = string_concat(s: awfr_frame(module_name: "test_claim_k", text: k_text), s: awfr_frame(module_name: "test_claim_z_arm1", text: z_text))
+  if string_contains(s: unit_source, pattern: "crate::test_claim_k::E::Q { k: 3 }") {
+    awfr_observation_label(observation: v2.workflow.dag_acceptance_rustc.rustc_target_compile_observation(source: unit_source)) == ^awfr_observed_accepted
+  } else {
+    false
+  }
+}
+
+test fn rustc_diagnoses_the_arm_written_without_its_type() -> Bool {
+  awfr_observation_label(observation: v2.workflow.dag_acceptance_rustc.rustc_target_compile_observation(source: awfr_leaf_take_source)) == ^awfr_observed_diagnosed
+}
