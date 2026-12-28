@@ -8,9 +8,15 @@ fn witness_family_realize_width(
   independence_override: Int
 ) -> std.realize_pack.RealizeVerdict {
   let independence = if independence_override > 0 {
-    independence_override
+    match std.checked_arithmetic.checked_int_to_nat(n: independence_override) {
+      std.optional.Present { value: n } => n
+      std.optional.Absent => 0
+    }
   } else {
-    v2.std.spine.spine_receipt(root: witness_root).independence_width
+    match std.checked_arithmetic.checked_int_to_nat(n: v2.std.spine.spine_receipt(root: witness_root).independence_width) {
+      std.optional.Present { value: n } => n
+      std.optional.Absent => 0
+    }
   }
   std.realize_pack.realize_pack_width(
     bound: std.realize_pack.BoundDerived { bytes: bound_bytes },
