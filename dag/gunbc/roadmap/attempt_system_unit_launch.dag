@@ -235,12 +235,8 @@ fn attempt_system_unit_systemd_run_command(
 data attempt_system_unit_launch_manager_route: gunbc.roadmap.roadmap_attempt_occurrence.UnitLaunchManagerRoute = gunbc.roadmap.roadmap_attempt_occurrence.UnitRunOnSystemManager
 
 fn attempt_worker_identity_file_value(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, unit: std.types.NonEmptyStr) -> std.types.NonEmptyStr? {
-  let wanted = gunbc.harness.harness_operator_credential.operator_remote_build_credential_file.identifier
-  match filter(gunbc.roadmap.dispatch_worker_unit_confinement.dispatch_worker_credentials(instance: instance), c => (c.identifier as String) == (wanted as String)).first() {
-    std.optional.Absent => none
-    std.optional.Present { value: handed } =>
-      std.optional.Present { value: join([extdeps.systemd.unit_file.systemd_credentials_directory_root as String, "/", unit as String, "/", handed.identifier as String], "") as std.types.NonEmptyStr }
-  }
+  let handed = gunbc.harness.harness_operator_credential.operator_remote_build_credential_file
+  std.optional.Present { value: join([extdeps.systemd.unit_file.systemd_credentials_directory_root as String, "/", unit as String, "/", handed.identifier as String], "") as std.types.NonEmptyStr }
 }
 
 fn attempt_worker_identity_file_binding(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, plan: gunbc.roadmap.dispatch_worker_unit_confinement.DispatchWorkerUnitPlan) -> std.types.List<extdeps.systemd.systemd_run.SystemdSetenvBinding> {
