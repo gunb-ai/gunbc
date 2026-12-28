@@ -67,16 +67,64 @@ test fn letting_go_or_claiming_again_never_requeues_a_judged_merge() -> Bool {
   again(events: released) == [0, 80] && again(events: failed) == [0, 80] && gunbc.roadmap.piece_history.history(events: reclaimed).after_merge == 70
 }
 
-test fn finishing_unclaimed_work_fixes_its_requirements_first() -> Bool {
-  let item = gunbc.roadmap.piece_snapshot.item_for(p: piece, events: [])
-  let merged = [pull(merged: 70, line: "Finishes: ")]
-  let ctx = gunbc.roadmap.piece_recorder.Context {
+fn context(item: gunbc.roadmap.piece_snapshot.Item, merged: std.types.List<gunbc.roadmap.piece_snapshot.Pull>) -> gunbc.roadmap.piece_recorder.Context {
+  gunbc.roadmap.piece_recorder.Context {
     layout: gunbc.roadmap.roadmap_event_carrier.roadmap_event_carrier_layout_for_instance(instance: test.claim.fabric.fabric_storage_fixture.fabric_fixture_instance(root: "/nonexistent")),
     snapshot: gunbc.roadmap.piece_snapshot.Snapshot { main: test.claim.roadmap.piece_latest_delivery_witness.sha_new(), head: test.claim.roadmap.piece_latest_delivery_witness.sha_old(), items: [item], pulls: merged },
     request: extdeps.languages.json.emit.JsonNull, principal: "acceptor", now: 0, at: "2026-12-11T09:02:00Z", day: "2026-12-11" as std.types.NonEmptyStr, probe_store: "" }
-  let h = gunbc.roadmap.piece_history.history(events: gunbc.roadmap.piece_recorder.finished_events(ctx: ctx, item: item, order: 70, merged: merged, index: 0))
-  h.state == "finished" && gunbc.roadmap.piece_history.needs_the_operator(p: piece, saved: h.saved) && gunbc.roadmap.piece_history.text(doc: h.saved, key: "requirements_digest") == gunbc.roadmap.piece_history.criteria(p: piece)
-    && gunbc.roadmap.piece_history.yes(doc: h.saved, key: "backlog") && gunbc.roadmap.piece_history.strings(doc: h.finish, key: "merges") == [test.claim.roadmap.piece_latest_delivery_witness.sha_old()]
+}
+
+fn finished_from(events: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>) -> gunbc.roadmap.piece_history.History {
+  let item = gunbc.roadmap.piece_snapshot.item_for(p: piece, events: events)
+  let merged = [pull(merged: 80, line: "Finishes: ")]
+  let written = gunbc.roadmap.piece_recorder.finished_events(ctx: context(item: item, merged: merged), item: item, order: 80, merged: merged, index: 0)
+  gunbc.roadmap.piece_history.history(events: concat(written, events))
+}
+
+fn started_with(p: gunbc.planning.piece.Piece) -> std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope> {
+  moved(events: claimed(), action: "piece_started", body: gunbc.roadmap.piece_history.freeze(p: p, main: test.claim.roadmap.piece_latest_delivery_witness.sha_new(), backlog: false))
+}
+
+fn other_requirements() -> gunbc.planning.piece.Piece {
+  gunbc.planning.piece.Piece { id: piece.id, identity: piece.identity, owner: piece.owner, name: "An earlier goal", produces: piece.produces, delivers: [], needs: [], checks: piece.checks }
+}
+
+fn asks_the_operator(h: gunbc.roadmap.piece_history.History) -> Bool {
+  h.state == "finished" && gunbc.roadmap.piece_history.needs_the_operator(p: piece, saved: h.saved)
+}
+
+test fn finishing_unclaimed_work_fixes_its_requirements_first() -> Bool {
+  let h = finished_from(events: [])
+  asks_the_operator(h: h) && gunbc.roadmap.piece_history.text(doc: h.saved, key: "requirements_digest") == gunbc.roadmap.piece_history.criteria(p: piece)
+    && gunbc.roadmap.piece_history.yes(doc: h.saved, key: "fixed_at_finish") && !gunbc.roadmap.piece_history.yes(doc: h.saved, key: "backlog")
+    && gunbc.roadmap.piece_history.strings(doc: h.finish, key: "merges") == [test.claim.roadmap.piece_latest_delivery_witness.sha_old()]
+}
+
+test fn letting_go_of_a_start_never_swaps_in_new_requirements_unseen() -> Bool {
+  let changed = followed(events: started_with(p: other_requirements()), kind: gunbc.roadmap.roadmap_event_log.Released)
+  let same = followed(events: started_with(p: piece), kind: gunbc.roadmap.roadmap_event_log.Released)
+  let rejected = judged(start: [], action: "piece_rejected")
+  asks_the_operator(h: finished_from(events: changed)) && asks_the_operator(h: finished_from(events: same)) && asks_the_operator(h: finished_from(events: rejected))
+}
+
+test fn a_recorded_start_keeps_its_requirements_and_needs_nobody() -> Bool {
+  let h = finished_from(events: started_with(p: piece))
+  h.state == "finished" && !gunbc.roadmap.piece_history.needs_the_operator(p: piece, saved: h.saved)
+}
+
+test fn a_start_whose_requirements_changed_does_not_finish() -> Bool {
+  let item = gunbc.roadmap.piece_snapshot.item_for(p: piece, events: started_with(p: other_requirements()))
+  match gunbc.roadmap.piece_recorder.finish(ctx: context(item: item, merged: [pull(merged: 80, line: "Finishes: ")]), item: item, index: 0) {
+    gunbc.roadmap.piece_recorder.Refuse { reason: _ } => true
+    gunbc.roadmap.piece_recorder.Append { events: _, token: _ } => false
+  }
+}
+
+test fn a_new_start_after_a_release_still_waits_for_a_new_merge() -> Bool {
+  let released = followed(events: judged(start: claimed(), action: "piece_rejected"), kind: gunbc.roadmap.roadmap_event_log.Released)
+  let head = match released.first() { Present { value: e } => Present { value: e.id } Absent => none }
+  let reclaimed = concat([test.claim.roadmap.roadmap_claim_balance_witness.cb_claim(identity: piece.identity, parent: head, at: "2026-12-11T09:05:00Z")], released)
+  again(events: moved(events: reclaimed, action: "piece_started", body: gunbc.roadmap.piece_history.freeze(p: piece, main: test.claim.roadmap.piece_latest_delivery_witness.sha_new(), backlog: false))) == [0, 80]
 }
 
 test fn a_piece_with_no_checks_is_not_finished() -> Bool {
@@ -87,5 +135,5 @@ test fn a_piece_with_no_checks_is_not_finished() -> Bool {
 test fn only_work_with_no_recorded_start_or_an_approval_needs_the_operator() -> Bool {
   let started = gunbc.roadmap.piece_history.freeze(p: piece, main: test.claim.roadmap.piece_latest_delivery_witness.sha_new(), backlog: false)
   !gunbc.roadmap.piece_history.needs_the_operator(p: piece, saved: started)
-    && gunbc.roadmap.piece_history.needs_the_operator(p: piece, saved: gunbc.roadmap.piece_history.freeze_unclaimed(p: piece, main: test.claim.roadmap.piece_latest_delivery_witness.sha_new()))
+    && gunbc.roadmap.piece_history.needs_the_operator(p: piece, saved: gunbc.roadmap.piece_history.freeze_at_finish(p: piece, main: test.claim.roadmap.piece_latest_delivery_witness.sha_new()))
 }

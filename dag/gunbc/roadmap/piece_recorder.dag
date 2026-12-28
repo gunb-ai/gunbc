@@ -78,7 +78,7 @@ fn finished_events(ctx: Context, item: gunbc.roadmap.piece_snapshot.Item, order:
     if seq > acc { seq } else { acc }
   })
   let frozen: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope> = if item.history.state != "open" { [] }
-    else { [mark(ctx: ctx, item: item, action: "piece_backlog", body: gunbc.roadmap.piece_history.freeze_unclaimed(p: item.piece, main: ctx.snapshot.main), parent: prior(item: item))] }
+    else { [mark(ctx: ctx, item: item, action: "piece_backlog", body: gunbc.roadmap.piece_history.freeze_at_finish(p: item.piece, main: ctx.snapshot.main), parent: prior(item: item))] }
   let records = fold(gunbc.roadmap.piece_recorder.deliveries_without_event(prs: merged, events: item.events), init: frozen, f: (acc, pr) => {
     let parent = match acc.first() { Present { value: e } => Present { value: e.id } Absent => prior(item: item) }
     let evidence = gunbc.roadmap.roadmap_event_log.PullRequestMergeEvidence { pr_url: pr.url as std.types.NonEmptyStr, head_sha: pr.head as std.types.NonEmptyStr, merged_at: pr.at as std.types.NonEmptyStr, merge_sha: pr.commit as std.types.NonEmptyStr }
