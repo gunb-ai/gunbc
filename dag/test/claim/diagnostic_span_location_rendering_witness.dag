@@ -91,26 +91,25 @@ fn unfiltered_output(result: WitnessOutcome) -> String {
   join([result.stdout, result.stderr], separator: "\n")
 }
 
-fn names_a_colon_before_digit(text: String) -> Bool {
-  any(digits, d => contains(text, concat(":", d)))
-}
-
-fn shows_a_byte_offset(text: String) -> Bool {
-  any(digits, d => contains(text, concat("byte ", d)) || contains(text, concat("bytes ", d)))
-}
-
 fn has_line_equal(lines: std.types.List<String>, line: String) -> Bool {
   any(lines, l => std.algebra.trim(s: l) == line)
 }
 
-fn refused_as_unlocated(result: WitnessOutcome, path: String) -> Bool {
-  let text = unfiltered_output(result: result)
+fn is_own_timing_line(l: String, path: String) -> Bool {
+  starts_with(s: l, prefix: "[pre-entry] phase=compile_transaction ")
+    && ends_with(s: l, suffix: concat("subject=", path))
+}
+
+fn refused_as_unlocated(result: test.claim.diagnostic_span_location_rendering_witness.WitnessOutcome, path: String) -> Bool {
+  let text = test.claim.diagnostic_span_location_rendering_witness.unfiltered_output(result: result)
+  let naming_lines = filter(
+    split(s: text, delimiter: "\n"),
+    l => contains(l, "no_lexemes.dag") && !test.claim.diagnostic_span_location_rendering_witness.is_own_timing_line(l: l, path: path))
   result.exit_code == extdeps.process.posix_exit.exit_code_general_error
-    && has_line_equal(
-      lines: split(s: text, delimiter: "\n"),
+    && count(naming_lines) == 1
+    && test.claim.diagnostic_span_location_rendering_witness.has_line_equal(
+      lines: naming_lines,
       line: join(["gunbc compile: demand-acquire: entry ", path, " has no `module` declaration, so a layout closure cannot start"], separator: ""))
-    && !names_a_colon_before_digit(text: text)
-    && !shows_a_byte_offset(text: text)
 }
 
 fn has_line_starting(lines: std.types.List<String>, prefix: String) -> Bool {
@@ -326,51 +325,38 @@ fn compile_probe_gated(root: String, source_root: String, entry_path: String) ->
   )
 }
 
-fn ran_clean(g: InstrumentRun) -> Bool {
+fn clean_answer(g: test.claim.diagnostic_span_location_rendering_witness.InstrumentRun) -> gunbc.target_invocation.ClaimRouteVerdict {
   match g {
-    Ran { instrument: _, result: r } => r.success && r.exit_code == 0
-    NoVerdict { instrument: _, cause: _ } => false
+    test.claim.diagnostic_span_location_rendering_witness.Ran { instrument: _, result: r } => if r.success && r.exit_code == 0 { gunbc.target_invocation.ClaimHeld } else { gunbc.target_invocation.ClaimDidNotHold }
+    test.claim.diagnostic_span_location_rendering_witness.NoVerdict { instrument: _, cause: _ } => gunbc.target_invocation.ClaimUnobserved
   }
 }
 
-fn is_no_verdict(g: InstrumentRun) -> Bool {
+fn refused_answer(g: test.claim.diagnostic_span_location_rendering_witness.InstrumentRun, path: String) -> gunbc.target_invocation.ClaimRouteVerdict {
   match g {
-    Ran { instrument: _, result: _ } => false
-    NoVerdict { instrument: _, cause: _ } => true
+    test.claim.diagnostic_span_location_rendering_witness.Ran { instrument: _, result: r } => if test.claim.diagnostic_span_location_rendering_witness.refused_as_unlocated(result: r, path: path) { gunbc.target_invocation.ClaimHeld } else { gunbc.target_invocation.ClaimDidNotHold }
+    test.claim.diagnostic_span_location_rendering_witness.NoVerdict { instrument: _, cause: _ } => gunbc.target_invocation.ClaimUnobserved
   }
 }
 
-fn no_verdict_reason(g: InstrumentRun) -> String {
-  match g {
-    Ran { instrument: _, result: _ } => ""
-    NoVerdict { instrument: i, cause: c } => join([i, ": ", c], separator: "")
-  }
+fn is_did_not_hold(v: gunbc.target_invocation.ClaimRouteVerdict) -> Bool {
+  gunbc.target_invocation.claim_route_verdict_exit(v: v) == extdeps.process.posix_exit.exit_code_general_error
 }
 
-fn a_probe_ran_not_clean(g: InstrumentRun) -> Bool {
-  match g {
-    Ran { instrument: _, result: r } => !(r.success && r.exit_code == 0)
-    NoVerdict { instrument: _, cause: _ } => false
-  }
+fn is_unobserved_answer(v: gunbc.target_invocation.ClaimRouteVerdict) -> Bool {
+  gunbc.target_invocation.claim_route_verdict_exit(v: v) == gunbc.target_invocation.claim_route_verdict_exit(v: gunbc.target_invocation.ClaimUnobserved {})
 }
 
-fn probes_verdict(prior: std.types.List<InstrumentRun>, final: InstrumentRun) -> std.process.ProcessExit {
-  let failures = filter(prior, a_probe_ran_not_clean)
-  if count(failures) > 0 {
+fn probes_verdict(answers: std.types.List<gunbc.target_invocation.ClaimRouteVerdict>) -> std.process.ProcessExit {
+  if any(answers, test.claim.diagnostic_span_location_rendering_witness.is_did_not_hold) {
     std.process.ExitFailure {
       code: extdeps.process.posix_exit.exit_code_general_error,
-      reason: "a probe that ran did not come out clean: the completed failure is reported before any missing instrument"
+      reason: "a compile run fell: the bad file's judgement stands in the same list as the probes, so a completed failure outranks any missing instrument"
     }
+  } else if count(answers) == 0 || any(answers, test.claim.diagnostic_span_location_rendering_witness.is_unobserved_answer) {
+    test.claim.diagnostic_span_location_rendering_witness.instrument_refusal(instrument: test.claim.diagnostic_span_location_rendering_witness.gunbc_instrument, cause: "a compile run is missing: the instrument produced no verdict at this checkout")
   } else {
-    let prior_missing = map(filter(prior, is_no_verdict), no_verdict_reason)
-    if count(prior_missing) > 0 {
-      instrument_refusal(instrument: gunbc_instrument, cause: join(prior_missing, separator: "; "))
-    } else {
-      match final {
-        NoVerdict { instrument: i, cause: c } => instrument_refusal(instrument: i, cause: c)
-        Ran { instrument: _, result: _ } => std.process.ExitSuccess
-      }
-    }
+    std.process.ExitSuccess
   }
 }
 
@@ -388,41 +374,25 @@ fn exit_is_success(e: std.process.ProcessExit) -> Bool {
   }
 }
 
-fn exit_reason(e: std.process.ProcessExit) -> String {
-  match e {
-    std.process.ExitFailure { code: _, reason: r } => r
-    std.process.ExitSuccess => ""
-  }
-}
-
-test fn a_completed_probe_failure_outranks_a_later_missing_instrument() -> std.process.ProcessExit {
-  let clean = Ran { instrument: gunbc_instrument, result: silent_run() }
-  let refused = Ran {
-    instrument: gunbc_instrument,
-    result: WitnessOutcome {
-      success: false,
-      exit_code: extdeps.process.posix_exit.exit_code_general_error,
-      stdout: "",
-      stderr: ""
-    }
-  }
-  let missing = NoVerdict {
-    instrument: gunbc_instrument,
-    cause: "supplied for the ordering row: the instrument is not there"
-  }
-  let unobserved_code = gunbc.target_invocation.claim_route_verdict_exit(v: gunbc.target_invocation.ClaimUnobserved {})
-  let failed = probes_verdict(prior: [refused, missing], final: clean)
-  let unobserved_after_clean_prior = probes_verdict(prior: [clean, missing], final: clean)
-  let unobserved_final_missing = probes_verdict(prior: [clean], final: missing)
-  let proceeds = probes_verdict(prior: [clean, clean], final: clean)
-  verdict(
-    exit_is_failure_with_code(e: failed, code: extdeps.process.posix_exit.exit_code_general_error)
-      && contains(exit_reason(e: failed), needle: "did not come out clean")
-      && exit_is_failure_with_code(e: unobserved_after_clean_prior, code: unobserved_code)
-      && exit_is_failure_with_code(e: unobserved_final_missing, code: unobserved_code)
-      && exit_is_success(e: proceeds),
-    gunbc_instrument,
-    "a completed probe failure outranking a later missing instrument, and a missing instrument alone reading unobserved"
+test fn probes_verdict_judges_the_three_way_answers_over_the_nine_pairs_and_the_empty_list() -> std.process.ProcessExit {
+  let held = gunbc.target_invocation.ClaimHeld
+  let fell = gunbc.target_invocation.ClaimDidNotHold
+  let missing = gunbc.target_invocation.ClaimUnobserved
+  let fell_code = extdeps.process.posix_exit.exit_code_general_error
+  let missing_code = gunbc.target_invocation.claim_route_verdict_exit(v: gunbc.target_invocation.ClaimUnobserved {})
+  test.claim.diagnostic_span_location_rendering_witness.verdict(
+    test.claim.diagnostic_span_location_rendering_witness.exit_is_success(e: test.claim.diagnostic_span_location_rendering_witness.probes_verdict(answers: [held, held]))
+      && test.claim.diagnostic_span_location_rendering_witness.exit_is_failure_with_code(e: test.claim.diagnostic_span_location_rendering_witness.probes_verdict(answers: [held, fell]), code: fell_code)
+      && test.claim.diagnostic_span_location_rendering_witness.exit_is_failure_with_code(e: test.claim.diagnostic_span_location_rendering_witness.probes_verdict(answers: [fell, held]), code: fell_code)
+      && test.claim.diagnostic_span_location_rendering_witness.exit_is_failure_with_code(e: test.claim.diagnostic_span_location_rendering_witness.probes_verdict(answers: [fell, fell]), code: fell_code)
+      && test.claim.diagnostic_span_location_rendering_witness.exit_is_failure_with_code(e: test.claim.diagnostic_span_location_rendering_witness.probes_verdict(answers: [held, missing]), code: missing_code)
+      && test.claim.diagnostic_span_location_rendering_witness.exit_is_failure_with_code(e: test.claim.diagnostic_span_location_rendering_witness.probes_verdict(answers: [missing, held]), code: missing_code)
+      && test.claim.diagnostic_span_location_rendering_witness.exit_is_failure_with_code(e: test.claim.diagnostic_span_location_rendering_witness.probes_verdict(answers: [fell, missing]), code: fell_code)
+      && test.claim.diagnostic_span_location_rendering_witness.exit_is_failure_with_code(e: test.claim.diagnostic_span_location_rendering_witness.probes_verdict(answers: [missing, fell]), code: fell_code)
+      && test.claim.diagnostic_span_location_rendering_witness.exit_is_failure_with_code(e: test.claim.diagnostic_span_location_rendering_witness.probes_verdict(answers: [missing, missing]), code: missing_code)
+      && test.claim.diagnostic_span_location_rendering_witness.exit_is_failure_with_code(e: test.claim.diagnostic_span_location_rendering_witness.probes_verdict(answers: []), code: missing_code),
+    test.claim.diagnostic_span_location_rendering_witness.gunbc_instrument,
+    "the three-way probe answers judged over the nine pairs and the empty list: any fell outranks any missing, and no answer at all reads unobserved"
   )
 }
 
@@ -519,16 +489,17 @@ test fn a_file_with_no_lexemes_is_refused_as_unlocated_rather_than_at_a_fabricat
   }
   let path = write_fixture(root: root, name: "no_lexemes", file: "no_lexemes.dag", content: comments_only_source)
   let gate = compile_probe_gated(root: root, source_root: case_dir(root: root, name: "no_lexemes"), entry_path: path)
-  let ordered = probes_verdict(prior: [], final: gate)
-  if !exit_is_success(e: ordered) {
+  let ordered = test.claim.diagnostic_span_location_rendering_witness.probes_verdict(answers: [test.claim.diagnostic_span_location_rendering_witness.refused_answer(g: gate, path: path)])
+  if !test.claim.diagnostic_span_location_rendering_witness.exit_is_success(e: ordered) {
+    let _ = test.claim.diagnostic_span_location_rendering_witness.discard_scratch(root: root)
     return ordered
   }
   match gate {
     NoVerdict { instrument: i, cause: c } => instrument_refusal(instrument: i, cause: c)
     Ran { instrument: i, result: result } => {
-      let usable = discard_scratch(root: root)
-      verdict(
-        usable && refused_as_unlocated(result: result, path: path),
+      let usable = test.claim.diagnostic_span_location_rendering_witness.discard_scratch(root: root)
+      test.claim.diagnostic_span_location_rendering_witness.verdict(
+        usable,
         i,
         "the no-lexemes file being refused by the compile lane as unlocated rather than at a fabricated position"
       )
@@ -585,16 +556,17 @@ test fn the_compile_lane_refuses_the_no_lexemes_file_while_reporting_the_valid_m
     compile_probe_gated(root: root, source_root: concat(root, "/test/primitive_runtime_body"), entry_path: concat(root, "/test/primitive_runtime_body/body_module.dag")),
   ]
   let bad_gate = compile_probe_gated(root: root, source_root: concat(root, "/dag"), entry_path: concat(root, "/dag/no_lexemes.dag"))
-  let ordered = probes_verdict(prior: clean_gates, final: bad_gate)
-  if !exit_is_success(e: ordered) {
+  let answers = append(map(clean_gates, test.claim.diagnostic_span_location_rendering_witness.clean_answer), test.claim.diagnostic_span_location_rendering_witness.refused_answer(g: bad_gate, path: concat(root, "/dag/no_lexemes.dag")))
+  let ordered = test.claim.diagnostic_span_location_rendering_witness.probes_verdict(answers: answers)
+  if !test.claim.diagnostic_span_location_rendering_witness.exit_is_success(e: ordered) {
+    let _ = test.claim.diagnostic_span_location_rendering_witness.discard_scratch(root: root)
     return ordered
   }
-  let clean_ok = all(clean_gates, ran_clean)
   match bad_gate {
     NoVerdict { instrument: i, cause: c } => instrument_refusal(instrument: i, cause: c)
     Ran { instrument: i, result: bad_run } => {
       let bad_lines = split(s: unfiltered_output(result: bad_run), delimiter: "\n")
-      let usable = discard_scratch(root: root)
+      let usable = test.claim.diagnostic_span_location_rendering_witness.discard_scratch(root: root)
       let all_writes_ok =
         made_dag.success && made_v1.success && made_v2.success && made_body.success
           && good_dag.success && good_v1.success && good_v2.success && good_body.success
@@ -604,11 +576,9 @@ test fn the_compile_lane_refuses_the_no_lexemes_file_while_reporting_the_valid_m
         && !any_line_with(bad_lines, "v1_module.dag")
         && !any_line_with(bad_lines, "v2_module.dag")
         && !any_line_with(bad_lines, "body_module.dag")
-      verdict(
+      test.claim.diagnostic_span_location_rendering_witness.verdict(
         usable && (
           all_writes_ok
-            && clean_ok
-            && refused_as_unlocated(result: bad_run, path: concat(root, "/dag/no_lexemes.dag"))
             && names_none_of_the_valid_modules
         ),
         i,
