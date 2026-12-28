@@ -165,7 +165,7 @@ fn fan_observe_with(host: FanObserveHost, password_file: std.types.NonEmptyStr, 
         run_verbose: run_verbose,
       }
     },
-    finish: fn(taken, release) { fan_write_held_observation(host: host, policy: policy, taken: taken, release: release) },
+    finish: fn(taken, released) { fan_write_held_observation(host: host, policy: policy, taken: taken, released: released) },
     refused: fn(cause) { std.process.exit_failure(reason: concat("fan observation: unit hold: ", cause as String)) },
   )
 }
@@ -205,7 +205,7 @@ fn fan_observe_boot_phase_with(host: FanObserveHost, password_file: std.types.No
   fan_observe_under_unit_hold(
     host: host.host,
     observe: fn() { fan_policy_series(host: host, password_file: password_file, policy: policy) },
-    finish: fn(series, release) { fan_write_boot_phase_held_observation(host: host, policy: policy, series: series, release: release) },
+    finish: fn(series, released) { fan_write_boot_phase_held_observation(host: host, policy: policy, series: series, released: released) },
     refused: fn(cause) { fan_write_boot_phase_hold_refusal(policy: policy, cause: cause) },
   )
 }
@@ -309,8 +309,8 @@ fn fan_observation_receipt_body(host: FanObserveHost, policy: FanObservePolicy, 
   }
 }
 
-fn fan_write_held_observation(host: FanObserveHost, policy: FanObservePolicy, taken: FanHeldObservation, release: std.process.ProcessExit) -> std.process.ProcessExit {
-  match release {
+fn fan_write_held_observation(host: FanObserveHost, policy: FanObservePolicy, taken: FanHeldObservation, released: std.process.ProcessExit) -> std.process.ProcessExit {
+  match released {
     std.process.ExitSuccess => fan_write_observation(host: host, policy: policy, series: taken.series, run_verbose: taken.run_verbose)
     std.process.ExitFailure { code: _, reason: reason } =>
       match extdeps.filesystem.filesystem_io.Filesystem.Write(
@@ -350,8 +350,8 @@ fn fan_boot_phase_body(host: FanObserveHost, policy: FanObservePolicy, series: g
   }
 }
 
-fn fan_write_boot_phase_held_observation(host: FanObserveHost, policy: FanObservePolicy, series: gunbc.machine_intake.bmc_fan_observation.FanObservationSeries, release: std.process.ProcessExit) -> std.process.ProcessExit {
-  match release {
+fn fan_write_boot_phase_held_observation(host: FanObserveHost, policy: FanObservePolicy, series: gunbc.machine_intake.bmc_fan_observation.FanObservationSeries, released: std.process.ProcessExit) -> std.process.ProcessExit {
+  match released {
     std.process.ExitSuccess => fan_write_boot_phase_observation(host: host, policy: policy, series: series)
     std.process.ExitFailure { code: _, reason: reason } =>
       fan_write_boot_phase_receipt(
