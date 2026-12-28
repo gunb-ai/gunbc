@@ -5,21 +5,58 @@ type ClaimSourceFixture {
   source_text: String
   file_path: String
   compilation_unit: v2.std.node.Symbol
-  subject_name: v2.std.node.Symbol
 }
 
 fn claim_source_fixture(
   source_text: String,
   file_path: String,
-  compilation_unit: v2.std.node.Symbol,
-  subject_name: v2.std.node.Symbol
+  compilation_unit: v2.std.node.Symbol
 ) -> v2.test.lens_common.checked_program_fixture.ClaimSourceFixture {
   v2.test.lens_common.checked_program_fixture.ClaimSourceFixture {
     source_text: source_text,
     file_path: file_path,
-    compilation_unit: compilation_unit,
-    subject_name: subject_name
+    compilation_unit: compilation_unit
   }
+}
+
+data claim_module_header_prefix_length: Int = 7
+
+data claim_module_line_feed: std.types.Char = 10
+
+data claim_module_space: std.types.Char = 32
+
+data claim_module_carriage_return: std.types.Char = 13
+
+fn claim_module_name(source_text: String) -> v2.std.node.Symbol {
+  let first_line = match v2.std.text.string_split(
+    source: source_text,
+    delimiter: std.algebra.FreeSemigroup { head: v2.test.lens_common.checked_program_fixture.claim_module_line_feed, tail: std.algebra.Empty }
+  ) {
+    std.algebra.Cons { head: line, tail: _ } => line
+    std.algebra.Empty => std.algebra.Empty
+  }
+  let header_body = v2.std.text.string_substring(
+    source: first_line,
+    from_index: v2.test.lens_common.checked_program_fixture.claim_module_header_prefix_length,
+    to_index: std.algebra.fold_list(xs: first_line, empty: 0, cons: fn(count, _) { count + 1 })
+  )
+  v2.std.node.symbol_intern_lexeme(
+    lexeme: std.algebra.reverse_list(
+      xs: std.algebra.fold_list(
+        xs: header_body,
+        empty: std.algebra.Empty,
+        cons: fn(acc, c) {
+          match std.types.char_eq(a: c, b: v2.test.lens_common.checked_program_fixture.claim_module_space) {
+            true => acc
+            false => match std.types.char_eq(a: c, b: v2.test.lens_common.checked_program_fixture.claim_module_carriage_return) {
+              true => acc
+              false => std.algebra.Cons { head: c, tail: acc }
+            }
+          }
+        }
+      )
+    )
+  )
 }
 
 fn claim_source_read(fixture: v2.test.lens_common.checked_program_fixture.ClaimSourceFixture) -> v2.compiler.source_authority.DagSourceReadWitness {
@@ -42,7 +79,7 @@ fn claim_ingest(fixture: v2.test.lens_common.checked_program_fixture.ClaimSource
 fn claim_admission(fixture: v2.test.lens_common.checked_program_fixture.ClaimSourceFixture) -> v2.compiler.name_resolve.Admission {
   v2.compiler.name_resolve.Admission {
     subject: v2.compiler.name_resolve.ResolutionSubject {
-      name: std.algebra.Cons { head: fixture.subject_name, tail: std.algebra.Empty }
+      name: std.algebra.Cons { head: v2.test.lens_common.checked_program_fixture.claim_module_name(source_text: fixture.source_text), tail: std.algebra.Empty }
     },
     imports: std.algebra.Empty
   }
