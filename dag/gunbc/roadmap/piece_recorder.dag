@@ -94,12 +94,16 @@ fn finish(ctx: Context, item: gunbc.roadmap.piece_snapshot.Item, index: Int) -> 
   }
 }
 
+fn ahead(other: gunbc.roadmap.piece_snapshot.Item, item: gunbc.roadmap.piece_snapshot.Item) -> Bool {
+  if (other.history.state == "judging") != (item.history.state == "judging") { other.history.state == "judging" }
+  else { gunbc.roadmap.piece_history.number(doc: other.history.finish, key: "sequence") <= gunbc.roadmap.piece_history.number(doc: item.history.finish, key: "sequence") }
+}
+
 fn queue_head(ctx: Context, item: gunbc.roadmap.piece_snapshot.Item) -> Bool {
-  let position = gunbc.roadmap.piece_history.number(doc: item.history.finish, key: "sequence")
-  position >= 0 && count(gunbc.roadmap.piece_snapshot.paused_by(items: ctx.snapshot.items, item: item)) == 0
-    && !any(ctx.snapshot.items, other => other.piece.id != item.piece.id && gunbc.roadmap.piece_snapshot.queued(item: other)
-      && gunbc.roadmap.piece_history.number(doc: other.history.finish, key: "sequence") <= position
-      && count(gunbc.roadmap.piece_snapshot.paused_by(items: ctx.snapshot.items, item: other)) == 0)
+  let s = ctx.snapshot
+  gunbc.roadmap.piece_history.number(doc: item.history.finish, key: "sequence") >= 0 && gunbc.roadmap.piece_snapshot.judgeable(items: s.items, pulls: s.pulls, item: item)
+    && !any(s.items, other => other.piece.id != item.piece.id && gunbc.roadmap.piece_snapshot.queued(item: other) && ahead(other: other, item: item)
+      && gunbc.roadmap.piece_snapshot.judgeable(items: s.items, pulls: s.pulls, item: other))
 }
 
 fn lease(ctx: Context, item: gunbc.roadmap.piece_snapshot.Item) -> Decision {
