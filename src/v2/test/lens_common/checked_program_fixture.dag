@@ -19,43 +19,12 @@ fn claim_source_fixture(
   }
 }
 
-data claim_module_header_prefix_length: Int = 7
-
-data claim_module_line_feed: std.types.Char = 10
-
-data claim_module_space: std.types.Char = 32
-
-data claim_module_carriage_return: std.types.Char = 13
-
 fn claim_module_name(source_text: String) -> v2.std.qualified_name.QualifiedName {
-  let first_line = match v2.std.text.string_split(
-    source: source_text,
-    delimiter: std.algebra.FreeSemigroup { head: v2.test.lens_common.checked_program_fixture.claim_module_line_feed, tail: std.algebra.Empty }
-  ) {
-    std.algebra.Cons { head: line, tail: _ } => line
-    std.algebra.Empty => std.algebra.Empty
-  }
-  let header_body = v2.std.text.string_substring(
-    source: first_line,
-    from_index: v2.test.lens_common.checked_program_fixture.claim_module_header_prefix_length,
-    to_index: std.algebra.fold_list(xs: first_line, empty: 0, cons: fn(count, _) { count + 1 })
-  )
   v2.std.qualified_name.qualified_name_from_dotted_string(
-    dotted: std.coercion.unicode_scalar_fold(std.algebra.list_reverse(
-      xs: std.algebra.fold_list(
-        xs: header_body,
-        empty: std.algebra.Empty,
-        cons: fn(acc, c) {
-          match std.types.char_eq(a: c, b: v2.test.lens_common.checked_program_fixture.claim_module_space) {
-            true => acc
-            false => match std.types.char_eq(a: c, b: v2.test.lens_common.checked_program_fixture.claim_module_carriage_return) {
-              true => acc
-              false => std.algebra.Cons { head: c, tail: acc }
-            }
-          }
-        }
-      ))
-    )
+    dotted: match std.host_text.string_split_on(s: source_text, delimiter: "\n") {
+      std.algebra.Cons { head: line, tail: _ } => std.host_text.trim(s: std.host_text.replace(s: line, from: "module ", to: ""))
+      std.algebra.Empty => ""
+    }
   )
 }
 
