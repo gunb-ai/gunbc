@@ -155,7 +155,7 @@ fn cpa_accepted<T>(o: v2.std.diagnostic.Outcome<T>) -> Bool {
 }
 
 fn cpa_program_source() -> String {
-  "module cpa_program\n\nfn probe(x: Int, y: Int) -> Int { x - y }\n"
+  "module cpa_program\n\nfn probe(x: Int, y: Int) -> Int { x + y }\n"
 }
 
 fn cpa_fixture() -> v2.test.lens_common.checked_program_fixture.ClaimSourceFixture {
@@ -163,7 +163,6 @@ fn cpa_fixture() -> v2.test.lens_common.checked_program_fixture.ClaimSourceFixtu
     source_text: v2.test.claim.checked_program_admission.cpa_program_source(),
     file_path: "src/v2/test/claim/checked_program_admission.dag",
     compilation_unit: ^cpa_program_cu,
-    subject_name: ^probe
   )
 }
 
@@ -306,7 +305,6 @@ fn cpa_refined_fixture(predicate_body: String) -> v2.test.lens_common.checked_pr
     source_text: v2.test.claim.checked_program_admission.cpa_refined_predicate_source(predicate_body: predicate_body),
     file_path: "src/v2/test/claim/checked_program_admission.dag",
     compilation_unit: ^cpa_refined_cu,
-    subject_name: ^probe_arg
   )
 }
 
@@ -497,17 +495,16 @@ fn cpa_planted_facts_former_gap(n: v2.std.node.Node) -> std.optional.Optional<v2
   }
 }
 
-fn cpa_source_of(source: String, unit: v2.std.node.Symbol, subject: v2.std.node.Symbol) -> v2.test.lens_common.checked_program_fixture.ClaimSourceFixture {
+fn cpa_source_of(source: String, unit: v2.std.node.Symbol) -> v2.test.lens_common.checked_program_fixture.ClaimSourceFixture {
   v2.test.lens_common.checked_program_fixture.claim_source_fixture(
     source_text: source,
     file_path: "src/v2/test/claim/checked_program_admission.dag",
     compilation_unit: unit,
-    subject_name: subject
   )
 }
 
 fn cpa_door_probe_source() -> String {
-  "module gunbc.native_cli_door_probe\n\ndata native_cli_door_probe_value: Int = 606060\n"
+  "module cpa_door_probe\n\ndata native_cli_door_probe_value: Int = 606060\n"
 }
 
 fn cpa_generic_binder_alias_source() -> String {
@@ -533,7 +530,6 @@ test fn grounded_mint_admits_the_door_probe_program() -> Bool {
       fixture: v2.test.claim.checked_program_admission.cpa_source_of(
         source: v2.test.claim.checked_program_admission.cpa_door_probe_source(),
         unit: ^cpa_door_probe_cu,
-        subject: ^native_cli_door_probe_value
       )
     )
   )
@@ -545,7 +541,6 @@ test fn grounded_mint_admits_a_generic_alias_over_its_own_binder() -> Bool {
       fixture: v2.test.claim.checked_program_admission.cpa_source_of(
         source: v2.test.claim.checked_program_admission.cpa_generic_binder_alias_source(),
         unit: ^cpa_generic_binder_alias_cu,
-        subject: ^Same
       )
     )
   )
@@ -559,7 +554,6 @@ fn cpa_binder_alias_match_fixture() -> v2.test.lens_common.checked_program_fixtu
   v2.test.claim.checked_program_admission.cpa_source_of(
     source: v2.test.claim.checked_program_admission.cpa_binder_alias_match_source(),
     unit: ^cpa_match_over_binder_alias_scrutinee_cu,
-    subject: ^pick
   )
 }
 
@@ -584,7 +578,6 @@ test fn grounded_mint_admits_an_authored_empty_record() -> Bool {
       fixture: v2.test.claim.checked_program_admission.cpa_source_of(
         source: v2.test.claim.checked_program_admission.cpa_empty_record_source(),
         unit: ^cpa_empty_record_cu,
-        subject: ^Empty
       )
     )
   )
@@ -785,7 +778,6 @@ test fn admit_grounded_program_admits_a_bind_key_child_holding_no_entry() -> Boo
     fixture: v2.test.claim.checked_program_admission.cpa_source_of(
       source: v2.test.claim.checked_program_admission.cpa_bind_key_probe_source(),
       unit: ^cpa_bind_key_probe_cu,
-      subject: ^cpa_bind_key_probe
     )
   ) {
     v2.std.diagnostic.Accepted { value: program, diagnostics: _ } =>
@@ -802,7 +794,6 @@ test fn admit_grounded_program_admits_a_declaration_binder_child_holding_no_entr
     fixture: v2.test.claim.checked_program_admission.cpa_source_of(
       source: v2.test.claim.checked_program_admission.cpa_generic_binder_alias_source(),
       unit: ^cpa_generic_binder_alias_cu,
-      subject: ^Same
     )
   ) {
     v2.std.diagnostic.Accepted { value: program, diagnostics: _ } =>
@@ -819,7 +810,6 @@ test fn admit_grounded_program_refuses_a_masked_entry_under_an_owed_edge() -> Bo
     fixture: v2.test.claim.checked_program_admission.cpa_source_of(
       source: v2.test.claim.checked_program_admission.cpa_door_probe_source(),
       unit: ^native_cli_door_cu,
-      subject: ^native_cli_door_probe_value
     )
   ) {
     v2.std.diagnostic.Accepted { value: program, diagnostics: _ } =>
