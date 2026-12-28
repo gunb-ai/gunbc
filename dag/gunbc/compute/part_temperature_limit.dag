@@ -8,6 +8,7 @@ type HeatedPart
   | HeatedAccelerator
   | HeatedStorage
   | HeatedNetworkController
+  | HeatedBoard
 
 type PartTemperatureLimit
   = StatedPartLimit { limit: std.measure.Celsius }
@@ -21,6 +22,7 @@ fn conservative_part_temperature(part: HeatedPart) -> std.measure.Celsius {
     HeatedAccelerator => std.measure.celsius(count: 80)
     HeatedStorage => std.measure.celsius(count: 65)
     HeatedNetworkController => std.measure.celsius(count: 85)
+    HeatedBoard => std.measure.celsius(count: 80)
   }
 }
 
@@ -121,5 +123,6 @@ fn host_part_temperature_limit(host: gunbc.fleet.fleet_intent.ComputeHost, part:
     HeatedAccelerator => lowest_part_temperature_limit(part: part, stated: [], unlisted: "read the accelerator's maximum operating temperature from its maker's document" as std.types.NonEmptyStr)
     HeatedStorage => lowest_part_temperature_limit(part: part, stated: [], unlisted: "read the drive's maximum operating temperature from its datasheet" as std.types.NonEmptyStr)
     HeatedNetworkController => lowest_part_temperature_limit(part: part, stated: [], unlisted: "read the network controller's maximum operating temperature from its datasheet" as std.types.NonEmptyStr)
+    HeatedBoard => lowest_part_temperature_limit(part: part, stated: [], unlisted: "read the board's maximum operating temperature from its maker's document" as std.types.NonEmptyStr)
   }
 }

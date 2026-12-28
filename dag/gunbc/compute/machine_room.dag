@@ -37,6 +37,8 @@ type RoomSubject
 type RoomRefusal
   = NoHeatReading { part: gunbc.compute.part_temperature_limit.HeatedPart }
   | NoSensorRoster
+  | SensorListedTwice { sensor: std.types.NonEmptyStr }
+  | SensorNotKnown { sensor: std.types.NonEmptyStr }
   | ExpectedSensorNotRead { sensor: std.types.NonEmptyStr }
   | HeatReadingOfAnother { sensor: std.types.NonEmptyStr, host: product.host_identity.HostIdentity }
   | HeatReadingUnavailable { sensor: std.types.NonEmptyStr }
@@ -100,10 +102,16 @@ fn roster_refusals(subject: RoomSubject, own: std.types.List<HeatReading>) -> st
     OneAccelerator { card: _ } => []
     WholeHost { expected: e } => match e {
       product.host_health.TemperatureRosterUnestablished => [NoSensorRoster]
-      product.host_health.TemperatureRosterDeclared { sensors: xs } => if !std.algebra.non_empty(xs: xs) { [NoSensorRoster] } else { map(
-        filter(xs, x => board_sensor_is_judged(sensor: x.sensor) && !any(own, r => (r.sensor as String) == (x.sensor as String) && reading_is_present(reading: r))),
-        x => ExpectedSensorNotRead { sensor: x.sensor },
-      ) }
+      product.host_health.TemperatureRosterDeclared { sensors: xs } => if !std.algebra.non_empty(xs: xs) { [NoSensorRoster] } else {
+        match product.host_health.first_duplicate_name(names: map(xs, x => x.sensor)) {
+          std.optional.Present { value: twice } => [SensorListedTwice { sensor: twice }]
+          std.optional.Absent => flat_map(xs, x => match board_sensor_use(sensor: x.sensor) {
+            SensorNotUnderstood => [SensorNotKnown { sensor: x.sensor }]
+            MeasuresAirOnly => []
+            JudgedAs { part: p } => if any(own, r => r.part == p && (r.sensor as String) == (x.sensor as String) && reading_is_present(reading: r)) { [] } else { [ExpectedSensorNotRead { sensor: x.sensor }] }
+          })
+        }
+      }
     }
   }
 }
@@ -298,6 +306,7 @@ fn heated_part_text(part: gunbc.compute.part_temperature_limit.HeatedPart) -> St
     gunbc.compute.part_temperature_limit.HeatedAccelerator => "accelerator"
     gunbc.compute.part_temperature_limit.HeatedStorage => "storage"
     gunbc.compute.part_temperature_limit.HeatedNetworkController => "network controller"
+    gunbc.compute.part_temperature_limit.HeatedBoard => "board"
   }
 }
 
@@ -313,6 +322,8 @@ fn room_refusal_text(refusal: RoomRefusal) -> String {
   match refusal {
     NoHeatReading { part: p } => join(["no ", heated_part_text(part: p), " temperature was read"], "")
     NoSensorRoster => "it is not recorded which temperature sensors this machine has"
+    SensorListedTwice { sensor: s } => concat("the list of its temperature sensors has this one twice: ", s as String)
+    SensorNotKnown { sensor: s } => concat("it is not known what this temperature sensor measures: ", s as String)
     ExpectedSensorNotRead { sensor: s } => join([s as String, " was not read"], "")
     HeatReadingOfAnother { sensor: s, host: h } => join([s as String, " was read on something else, on machine ", h as String], "")
     HeatReadingUnavailable { sensor: s } => join([s as String, " gave no temperature"], "")
@@ -351,7 +362,7 @@ fn openbmc_sensor_use(sensor: String) -> BoardSensorUse {
   } else if sensor == "TEMP_X550" {
     JudgedAs { part: gunbc.compute.part_temperature_limit.HeatedNetworkController }
   } else if any(["TEMP_CARD_SIDE", "TEMP_MB", "TEMP_TR1"], n => n == sensor) {
-    MeasuresAirOnly
+    JudgedAs { part: gunbc.compute.part_temperature_limit.HeatedBoard }
   } else {
     SensorNotUnderstood
   }
@@ -366,14 +377,6 @@ fn board_sensor_use(sensor: std.types.NonEmptyStr) -> BoardSensorUse {
       product.fleet_fan_policy.VoltageRegulator => JudgedAs { part: gunbc.compute.part_temperature_limit.HeatedRegulator }
       product.fleet_fan_policy.ChassisOutlet => MeasuresAirOnly
     }
-  }
-}
-
-fn board_sensor_is_judged(sensor: std.types.NonEmptyStr) -> Bool {
-  match board_sensor_use(sensor: sensor) {
-    JudgedAs { part: _ } => true
-    MeasuresAirOnly => false
-    SensorNotUnderstood => true
   }
 }
 
