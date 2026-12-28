@@ -1,0 +1,598 @@
+module gunbc.repository_source_cutover_run
+
+type CutoverSide
+  = Switched
+  | Comparison
+
+type CutoverWorkKind
+  = FileRoute
+  | TextRoute
+  | Cli
+  | Evaluator
+  | BuildClient
+  | RemoteCompile
+  | Claims
+
+data cutover_work_kinds: std.types.List<gunbc.repository_source_cutover_run.CutoverWorkKind> = [gunbc.repository_source_cutover_run.FileRoute, gunbc.repository_source_cutover_run.TextRoute, gunbc.repository_source_cutover_run.Cli, gunbc.repository_source_cutover_run.Evaluator, gunbc.repository_source_cutover_run.BuildClient, gunbc.repository_source_cutover_run.RemoteCompile, gunbc.repository_source_cutover_run.Claims]
+
+fn cutover_work_kind_answer_meaning(kind: gunbc.repository_source_cutover_run.CutoverWorkKind) -> std.types.NonEmptyStr {
+  match kind {
+    gunbc.repository_source_cutover_run.FileRoute => "the content hash of the file the route wrote, without its path" as std.types.NonEmptyStr
+    gunbc.repository_source_cutover_run.TextRoute => "the content hash of the rendered text" as std.types.NonEmptyStr
+    gunbc.repository_source_cutover_run.Cli => "the command's exit and its diagnostics with times and process numbers removed, hashed" as std.types.NonEmptyStr
+    gunbc.repository_source_cutover_run.Evaluator => "the canonical printing of the value the evaluator returned" as std.types.NonEmptyStr
+    gunbc.repository_source_cutover_run.BuildClient => "the reply's verdict line: label, verdict and standing" as std.types.NonEmptyStr
+    gunbc.repository_source_cutover_run.RemoteCompile => "the content hash of the artifact and the compile's exit" as std.types.NonEmptyStr
+    gunbc.repository_source_cutover_run.Claims => "per label: verdict, budget standing and the command's own exit" as std.types.NonEmptyStr
+  }
+}
+
+type WorkAnswer {
+  input: std.types.NonEmptyStr
+  answer: std.types.NonEmptyStr
+  exit: Int
+  answered_by: gunbc.roadmap.native_route_reading.SeedBuildSliceIdentity
+}
+
+type ClaimAnswer {
+  label: std.types.NonEmptyStr
+  verdict: gunbc.target_invocation.ClaimRouteVerdict
+  standing: gunbc.target_invocation.ClaimRouteEvalStepStanding
+}
+
+type ClaimRequest {
+  asked: std.types.NonEmptyStr
+  answers: std.types.List<gunbc.repository_source_cutover_run.ClaimAnswer>
+  exit: Int
+}
+
+type CutoverWork {
+  file_route: std.optional.Optional<gunbc.repository_source_cutover_run.WorkAnswer>
+  text_route: std.optional.Optional<gunbc.repository_source_cutover_run.WorkAnswer>
+  cli: std.optional.Optional<gunbc.repository_source_cutover_run.WorkAnswer>
+  evaluator: std.optional.Optional<gunbc.repository_source_cutover_run.WorkAnswer>
+  build_client: std.optional.Optional<gunbc.repository_source_cutover_run.WorkAnswer>
+  remote_compile: std.optional.Optional<gunbc.repository_source_cutover_run.WorkAnswer>
+  claims: std.optional.Optional<std.types.List<gunbc.repository_source_cutover_run.ClaimRequest>>
+  carried: std.types.List<gunbc.repository_source_cutover_run.ClaimAnswer>
+}
+
+type CutoverSwitched {
+  snapshot_commit: std.types.NonEmptyStr
+  snapshot_tree: std.types.NonEmptyStr
+  checkout_slice: gunbc.roadmap.native_route_reading.SeedBuildSliceIdentity
+  binary_slice: gunbc.roadmap.native_route_reading.SeedBuildSliceIdentity
+  heal: gunbc.heal_check.HealCheckOutcome
+  work: gunbc.repository_source_cutover_run.CutoverWork
+}
+
+type CutoverComparison {
+  snapshot_commit: std.types.NonEmptyStr
+  snapshot_tree: std.types.NonEmptyStr
+  work: gunbc.repository_source_cutover_run.CutoverWork
+}
+
+type CutoverRun {
+  switched: gunbc.repository_source_cutover_run.CutoverSwitched
+  comparison: gunbc.repository_source_cutover_run.CutoverComparison
+}
+
+type CutoverDeclaredPair {
+  switched_revision: std.types.NonEmptyStr
+  switched_tree: std.types.NonEmptyStr
+  comparison_revision: std.types.NonEmptyStr
+  comparison_tree: std.types.NonEmptyStr
+}
+
+type CutoverRefusal
+  = SnapshotTreeDiffers { side: gunbc.repository_source_cutover_run.CutoverSide, snapshot: std.types.NonEmptyStr, snapshot_tree: std.types.NonEmptyStr, declared: std.types.NonEmptyStr, declared_tree: std.types.NonEmptyStr }
+  | DeclaredTreesEqual { switched: std.types.NonEmptyStr, comparison: std.types.NonEmptyStr, tree: std.types.NonEmptyStr }
+  | SliceDiffers { checkout: std.types.NonEmptyStr, binary: std.types.NonEmptyStr }
+  | HealNotEmittable { cause: std.types.NonEmptyStr }
+  | HealFindings { findings: std.types.List<gunbc.heal_check.HealFinding> }
+  | WorkKindMissing { side: gunbc.repository_source_cutover_run.CutoverSide, kind: gunbc.repository_source_cutover_run.CutoverWorkKind }
+  | AnsweredByOtherBinary { side: gunbc.repository_source_cutover_run.CutoverSide, kind: gunbc.repository_source_cutover_run.CutoverWorkKind, answered_by: std.types.NonEmptyStr, expected: std.types.NonEmptyStr }
+  | WorkInputDiffers { kind: gunbc.repository_source_cutover_run.CutoverWorkKind, switched: std.types.NonEmptyStr, comparison: std.types.NonEmptyStr }
+  | WorkExitNonZero { side: gunbc.repository_source_cutover_run.CutoverSide, kind: gunbc.repository_source_cutover_run.CutoverWorkKind, exit: Int }
+  | WorkAnswerDiffers { kind: gunbc.repository_source_cutover_run.CutoverWorkKind, switched: std.types.NonEmptyStr, comparison: std.types.NonEmptyStr }
+  | LabelAskedOnOneSideOnly { side: gunbc.repository_source_cutover_run.CutoverSide, label: std.types.NonEmptyStr }
+  | LabelNotAnswered { side: gunbc.repository_source_cutover_run.CutoverSide, label: std.types.NonEmptyStr }
+  | LabelNotAskedFor { side: gunbc.repository_source_cutover_run.CutoverSide, answer_carried: std.types.NonEmptyStr }
+  | LabelAnsweredTwice { side: gunbc.repository_source_cutover_run.CutoverSide, label: std.types.NonEmptyStr, count: Int }
+  | LabelNotHeld { side: gunbc.repository_source_cutover_run.CutoverSide, label: std.types.NonEmptyStr, verdict: gunbc.target_invocation.ClaimRouteVerdict }
+  | VerdictDiffers { label: std.types.NonEmptyStr, switched: gunbc.target_invocation.ClaimRouteVerdict, comparison: gunbc.target_invocation.ClaimRouteVerdict }
+  | OverEvalStepBudget { side: gunbc.repository_source_cutover_run.CutoverSide, label: std.types.NonEmptyStr, eval_steps: Int, budget_steps: Int }
+  | BudgetUnjudged { side: gunbc.repository_source_cutover_run.CutoverSide, label: std.types.NonEmptyStr }
+  | HeldWithNonZeroExit { side: gunbc.repository_source_cutover_run.CutoverSide, label: std.types.NonEmptyStr, exit: Int }
+
+type CutoverVerdict
+  = CutoverAccepted
+  | Refused { cause: gunbc.repository_source_cutover_run.CutoverRefusal }
+
+fn cutover_refusal_arm(cause: gunbc.repository_source_cutover_run.CutoverRefusal) -> String {
+  match cause {
+    gunbc.repository_source_cutover_run.SnapshotTreeDiffers { side: _, snapshot: _, snapshot_tree: _, declared: _, declared_tree: _ } => "snapshot-tree-differs"
+    gunbc.repository_source_cutover_run.DeclaredTreesEqual { switched: _, comparison: _, tree: _ } => "declared-trees-equal"
+    gunbc.repository_source_cutover_run.SliceDiffers { checkout: _, binary: _ } => "slice-differs"
+    gunbc.repository_source_cutover_run.HealNotEmittable { cause: _ } => "heal-not-emittable"
+    gunbc.repository_source_cutover_run.HealFindings { findings: _ } => "heal-findings"
+    gunbc.repository_source_cutover_run.WorkKindMissing { side: _, kind: _ } => "work-kind-missing"
+    gunbc.repository_source_cutover_run.AnsweredByOtherBinary { side: _, kind: _, answered_by: _, expected: _ } => "answered-by-other-binary"
+    gunbc.repository_source_cutover_run.WorkInputDiffers { kind: _, switched: _, comparison: _ } => "work-input-differs"
+    gunbc.repository_source_cutover_run.WorkExitNonZero { side: _, kind: _, exit: _ } => "work-exit-non-zero"
+    gunbc.repository_source_cutover_run.WorkAnswerDiffers { kind: _, switched: _, comparison: _ } => "work-answer-differs"
+    gunbc.repository_source_cutover_run.LabelAskedOnOneSideOnly { side: _, label: _ } => "label-asked-on-one-side-only"
+    gunbc.repository_source_cutover_run.LabelNotAnswered { side: _, label: _ } => "label-not-answered"
+    gunbc.repository_source_cutover_run.LabelNotAskedFor { side: _, answer_carried: _ } => "label-not-asked-for"
+    gunbc.repository_source_cutover_run.LabelAnsweredTwice { side: _, label: _, count: _ } => "label-answered-twice"
+    gunbc.repository_source_cutover_run.LabelNotHeld { side: _, label: _, verdict: _ } => "label-not-held"
+    gunbc.repository_source_cutover_run.VerdictDiffers { label: _, switched: _, comparison: _ } => "verdict-differs"
+    gunbc.repository_source_cutover_run.OverEvalStepBudget { side: _, label: _, eval_steps: _, budget_steps: _ } => "over-eval-step-budget"
+    gunbc.repository_source_cutover_run.BudgetUnjudged { side: _, label: _ } => "budget-unjudged"
+    gunbc.repository_source_cutover_run.HeldWithNonZeroExit { side: _, label: _, exit: _ } => "held-with-non-zero-exit"
+  }
+}
+
+fn cutover_work_with(work: gunbc.repository_source_cutover_run.CutoverWork, kind: gunbc.repository_source_cutover_run.CutoverWorkKind, answer: std.optional.Optional<gunbc.repository_source_cutover_run.WorkAnswer>) -> gunbc.repository_source_cutover_run.CutoverWork {
+  match kind {
+    gunbc.repository_source_cutover_run.FileRoute => gunbc.repository_source_cutover_run.CutoverWork { file_route: answer, text_route: work.text_route, cli: work.cli, evaluator: work.evaluator, build_client: work.build_client, remote_compile: work.remote_compile, claims: work.claims, carried: work.carried }
+    gunbc.repository_source_cutover_run.TextRoute => gunbc.repository_source_cutover_run.CutoverWork { file_route: work.file_route, text_route: answer, cli: work.cli, evaluator: work.evaluator, build_client: work.build_client, remote_compile: work.remote_compile, claims: work.claims, carried: work.carried }
+    gunbc.repository_source_cutover_run.Cli => gunbc.repository_source_cutover_run.CutoverWork { file_route: work.file_route, text_route: work.text_route, cli: answer, evaluator: work.evaluator, build_client: work.build_client, remote_compile: work.remote_compile, claims: work.claims, carried: work.carried }
+    gunbc.repository_source_cutover_run.Evaluator => gunbc.repository_source_cutover_run.CutoverWork { file_route: work.file_route, text_route: work.text_route, cli: work.cli, evaluator: answer, build_client: work.build_client, remote_compile: work.remote_compile, claims: work.claims, carried: work.carried }
+    gunbc.repository_source_cutover_run.BuildClient => gunbc.repository_source_cutover_run.CutoverWork { file_route: work.file_route, text_route: work.text_route, cli: work.cli, evaluator: work.evaluator, build_client: answer, remote_compile: work.remote_compile, claims: work.claims, carried: work.carried }
+    gunbc.repository_source_cutover_run.RemoteCompile => gunbc.repository_source_cutover_run.CutoverWork { file_route: work.file_route, text_route: work.text_route, cli: work.cli, evaluator: work.evaluator, build_client: work.build_client, remote_compile: answer, claims: work.claims, carried: work.carried }
+    gunbc.repository_source_cutover_run.Claims => gunbc.repository_source_cutover_run.CutoverWork { file_route: work.file_route, text_route: work.text_route, cli: work.cli, evaluator: work.evaluator, build_client: work.build_client, remote_compile: work.remote_compile, claims: work.claims, carried: work.carried }
+  }
+}
+
+fn cutover_work_with_claims(work: gunbc.repository_source_cutover_run.CutoverWork, requests: std.optional.Optional<std.types.List<gunbc.repository_source_cutover_run.ClaimRequest>>, carried: std.types.List<gunbc.repository_source_cutover_run.ClaimAnswer>) -> gunbc.repository_source_cutover_run.CutoverWork {
+  gunbc.repository_source_cutover_run.CutoverWork { file_route: work.file_route, text_route: work.text_route, cli: work.cli, evaluator: work.evaluator, build_client: work.build_client, remote_compile: work.remote_compile, claims: requests, carried: carried }
+}
+
+fn cutover_answers_carried(work: gunbc.repository_source_cutover_run.CutoverWork) -> std.types.List<gunbc.repository_source_cutover_run.ClaimAnswer> {
+  work.carried
+}
+
+fn cutover_side_name(side: gunbc.repository_source_cutover_run.CutoverSide) -> String {
+  match side {
+    gunbc.repository_source_cutover_run.Switched => "switched"
+    gunbc.repository_source_cutover_run.Comparison => "comparison"
+  }
+}
+
+fn cutover_work_kind_name(kind: gunbc.repository_source_cutover_run.CutoverWorkKind) -> String {
+  match kind {
+    gunbc.repository_source_cutover_run.FileRoute => "file route" as std.types.NonEmptyStr
+    gunbc.repository_source_cutover_run.TextRoute => "text route" as std.types.NonEmptyStr
+    gunbc.repository_source_cutover_run.Cli => "cli" as std.types.NonEmptyStr
+    gunbc.repository_source_cutover_run.Evaluator => "evaluator" as std.types.NonEmptyStr
+    gunbc.repository_source_cutover_run.BuildClient => "build client" as std.types.NonEmptyStr
+    gunbc.repository_source_cutover_run.RemoteCompile => "remote compile" as std.types.NonEmptyStr
+    gunbc.repository_source_cutover_run.Claims => "claims" as std.types.NonEmptyStr
+  }
+}
+
+fn cutover_work_kind_of_operand(name: String) -> std.optional.Optional<gunbc.repository_source_cutover_run.CutoverWorkKind> {
+  if name == "file-route" {
+    std.optional.Present { value: gunbc.repository_source_cutover_run.FileRoute }
+  } else if name == "text-route" {
+    std.optional.Present { value: gunbc.repository_source_cutover_run.TextRoute }
+  } else if name == "cli" {
+    std.optional.Present { value: gunbc.repository_source_cutover_run.Cli }
+  } else if name == "evaluator" {
+    std.optional.Present { value: gunbc.repository_source_cutover_run.Evaluator }
+  } else if name == "build-client" {
+    std.optional.Present { value: gunbc.repository_source_cutover_run.BuildClient }
+  } else if name == "remote-compile" {
+    std.optional.Present { value: gunbc.repository_source_cutover_run.RemoteCompile }
+  } else if name == "claims" {
+    std.optional.Present { value: gunbc.repository_source_cutover_run.Claims }
+  } else {
+    std.optional.Absent
+  }
+}
+
+fn cutover_side_of_operand(name: String) -> std.optional.Optional<gunbc.repository_source_cutover_run.CutoverSide> {
+  if name == "switched" {
+    std.optional.Present { value: gunbc.repository_source_cutover_run.Switched }
+  } else if name == "comparison" {
+    std.optional.Present { value: gunbc.repository_source_cutover_run.Comparison }
+  } else {
+    std.optional.Absent
+  }
+}
+
+fn cutover_heal_finding_word(finding: gunbc.heal_check.HealFinding) -> String {
+  match finding {
+    gunbc.heal_check.MirrorDrifted { basename } => join(["a drifted mirror of ", basename], "")
+    gunbc.heal_check.MirrorAdmitted { basename, module } => join(["an admitted mirror of ", basename, " in ", module], "")
+    gunbc.heal_check.ArtifactDrifted { path } => join(["a drifted artifact at ", path], "")
+    gunbc.heal_check.EmittedNotCommitted { basename, why } => join(["an emitted file that is not committed: ", basename, " (", why, ")"], "")
+    gunbc.heal_check.CommittedNotEmitted { basename } => join(["a committed file the emitter does not produce: ", basename], "")
+    gunbc.heal_check.EmittedShadowsHandMaintained { basename, home } => join(["an emitted file that shadows a hand-maintained one: ", basename, " (", home, ")"], "")
+    gunbc.heal_check.HandMaintainedUndeclaredDivergence { basename } => join(["a hand-maintained file that diverges without a declaration: ", basename], "")
+    gunbc.heal_check.DivergenceDeclarationDissolved { basename } => join(["a divergence declaration that has dissolved: ", basename], "")
+    gunbc.heal_check.DivergenceDeclarationUnproduced { basename } => join(["a divergence declaration the emitter does not produce: ", basename], "")
+    gunbc.heal_check.HandMaintainedUnverifiable { basename, cause } => join(["a hand-maintained file that cannot be checked: ", basename, " (", cause, ")"], "")
+    gunbc.heal_check.ArtifactRefused { path, cause } => join(["an artifact the emitter refused: ", path, " (", cause, ")"], "")
+    gunbc.heal_check.PartitionCrateDrifted { path } => join(["a partition crate that drifted: ", path], "")
+    gunbc.heal_check.PartitionBoundaryUnverifiable { cause } => join(["a partition boundary that cannot be checked: ", cause], "")
+  }
+}
+
+fn cutover_heal_findings_report(findings: std.types.List<gunbc.heal_check.HealFinding>) -> String {
+  match std.algebra.list_head(xs: findings) {
+    std.optional.Absent => join(["heal reported ", to_string(count(findings)), " finding(s)"], "")
+    std.optional.Present { value: finding } => join(["heal reported ", to_string(count(findings)), " finding(s), the first is ", gunbc.repository_source_cutover_run.cutover_heal_finding_word(finding: finding)], "")
+  }
+}
+
+fn cutover_refusal_report(cause: gunbc.repository_source_cutover_run.CutoverRefusal) -> String {
+  match cause {
+    gunbc.repository_source_cutover_run.SnapshotTreeDiffers { side, snapshot, snapshot_tree, declared, declared_tree } => join(["the ", gunbc.repository_source_cutover_run.cutover_side_name(side), " receipt was emitted from ", snapshot, ", whose tree ", snapshot_tree, " is not the tree of the declared revision ", declared, " (", declared_tree, ")"], "")
+    gunbc.repository_source_cutover_run.DeclaredTreesEqual { switched, comparison, tree } => join(["the run declares one tree on both sides: ", switched, " and ", comparison, " both have tree ", tree], "")
+    gunbc.repository_source_cutover_run.SliceDiffers { checkout, binary } => join(["the checkout carries ", binary, " and its build slice is ", checkout], "")
+    gunbc.repository_source_cutover_run.HealNotEmittable { cause: c } => join(["heal refused to emit: ", c], "")
+    gunbc.repository_source_cutover_run.HealFindings { findings } => gunbc.repository_source_cutover_run.cutover_heal_findings_report(findings: findings)
+    gunbc.repository_source_cutover_run.WorkKindMissing { side, kind } => join([gunbc.repository_source_cutover_run.cutover_side_name(side), " did not run the ", gunbc.repository_source_cutover_run.cutover_work_kind_name(kind), ". Its answer is: ", gunbc.repository_source_cutover_run.cutover_work_kind_answer_meaning(kind)], "")
+    gunbc.repository_source_cutover_run.AnsweredByOtherBinary { side, kind, answered_by, expected } => join(["the ", gunbc.repository_source_cutover_run.cutover_side_name(side), " ", gunbc.repository_source_cutover_run.cutover_work_kind_name(kind), " was answered by ", answered_by, ", not by the emitting binary ", expected], "")
+    gunbc.repository_source_cutover_run.WorkInputDiffers { kind, switched, comparison } => join(["the ", gunbc.repository_source_cutover_run.cutover_work_kind_name(kind), " was given ", comparison, " before the switch and ", switched, " after"], "")
+    gunbc.repository_source_cutover_run.WorkExitNonZero { side, kind, exit } => join(["the ", gunbc.repository_source_cutover_run.cutover_side_name(side), " ", gunbc.repository_source_cutover_run.cutover_work_kind_name(kind), " exited ", to_string(exit)], "")
+    gunbc.repository_source_cutover_run.WorkAnswerDiffers { kind, switched, comparison } => join(["the ", gunbc.repository_source_cutover_run.cutover_work_kind_name(kind), " answered ", comparison, " before the switch and ", switched, " after"], "")
+    gunbc.repository_source_cutover_run.LabelAskedOnOneSideOnly { side, label } => join(["only the ", gunbc.repository_source_cutover_run.cutover_side_name(side), " side asked for ", label], "")
+    gunbc.repository_source_cutover_run.LabelNotAnswered { side, label } => join([gunbc.repository_source_cutover_run.cutover_side_name(side), " was asked for ", label, " and answered nothing"], "")
+    gunbc.repository_source_cutover_run.LabelNotAskedFor { side, answer_carried } => join(["the ", gunbc.repository_source_cutover_run.cutover_side_name(side), " side carried an answer for ", answer_carried, ", which its requests did not ask for"], "")
+    gunbc.repository_source_cutover_run.LabelAnsweredTwice { side, label, count: n } => join(["the ", gunbc.repository_source_cutover_run.cutover_side_name(side), " side answered ", label, " ", to_string(n), " times"], "")
+    gunbc.repository_source_cutover_run.LabelNotHeld { side, label, verdict: v } => join(["the ", gunbc.repository_source_cutover_run.cutover_side_name(side), " side did not hold ", label, " (", gunbc.repository_source_cutover_run.cutover_verdict_word(v), ")"], "")
+    gunbc.repository_source_cutover_run.VerdictDiffers { label, switched, comparison } => join([label, " read ", gunbc.repository_source_cutover_run.cutover_verdict_word(comparison), " before the switch and ", gunbc.repository_source_cutover_run.cutover_verdict_word(switched), " after"], "")
+    gunbc.repository_source_cutover_run.OverEvalStepBudget { side, label, eval_steps, budget_steps } => join(["the ", gunbc.repository_source_cutover_run.cutover_side_name(side), " side put ", label, " over the budget: ", to_string(eval_steps), " > ", to_string(budget_steps)], "")
+    gunbc.repository_source_cutover_run.BudgetUnjudged { side, label } => join(["the ", gunbc.repository_source_cutover_run.cutover_side_name(side), " side left ", label, " unjudged against the budget"], "")
+    gunbc.repository_source_cutover_run.HeldWithNonZeroExit { side, label, exit } => join(["the ", gunbc.repository_source_cutover_run.cutover_side_name(side), " side held ", label, " and exited ", to_string(exit)], "")
+  }
+}
+
+fn cutover_verdict_word(verdict: gunbc.target_invocation.ClaimRouteVerdict) -> String {
+  match verdict {
+    gunbc.target_invocation.ClaimHeld => "held"
+    gunbc.target_invocation.ClaimDidNotHold => "did-not-hold"
+    gunbc.target_invocation.ClaimUnobserved => "unobserved"
+  }
+}
+
+fn cutover_work_of(work: gunbc.repository_source_cutover_run.CutoverWork, kind: gunbc.repository_source_cutover_run.CutoverWorkKind) -> std.optional.Optional<gunbc.repository_source_cutover_run.WorkAnswer> {
+  match kind {
+    gunbc.repository_source_cutover_run.FileRoute => work.file_route
+    gunbc.repository_source_cutover_run.TextRoute => work.text_route
+    gunbc.repository_source_cutover_run.Cli => work.cli
+    gunbc.repository_source_cutover_run.Evaluator => work.evaluator
+    gunbc.repository_source_cutover_run.BuildClient => work.build_client
+    gunbc.repository_source_cutover_run.RemoteCompile => work.remote_compile
+    gunbc.repository_source_cutover_run.Claims => std.optional.Absent
+  }
+}
+
+fn cutover_side_has_kind(work: gunbc.repository_source_cutover_run.CutoverWork, kind: gunbc.repository_source_cutover_run.CutoverWorkKind) -> Bool {
+  match kind {
+    gunbc.repository_source_cutover_run.Claims => count(gunbc.repository_source_cutover_run.cutover_requests_of(work: work)) > 0
+    _ => !std.optional.optional_is_absent(opt: gunbc.repository_source_cutover_run.cutover_work_of(work: work, kind: kind))
+  }
+}
+
+fn cutover_requests_of(work: gunbc.repository_source_cutover_run.CutoverWork) -> std.types.List<gunbc.repository_source_cutover_run.ClaimRequest> {
+  match work.claims {
+    std.optional.Present { value } => value
+    std.optional.Absent => []
+  }
+}
+
+fn cutover_asked_labels(work: gunbc.repository_source_cutover_run.CutoverWork) -> std.types.List<std.types.NonEmptyStr> {
+  map(gunbc.repository_source_cutover_run.cutover_requests_of(work: work), r => r.asked)
+}
+
+fn cutover_label_in(labels: std.types.List<std.types.NonEmptyStr>, label: std.types.NonEmptyStr) -> Bool {
+  any(labels, l => l == label)
+}
+
+fn cutover_answers_for(work: gunbc.repository_source_cutover_run.CutoverWork, label: std.types.NonEmptyStr) -> std.types.List<gunbc.repository_source_cutover_run.ClaimAnswer> {
+  fold(filter(gunbc.repository_source_cutover_run.cutover_requests_of(work: work), r => r.asked == label), init: [], f: (acc, r) => concat(acc, filter(r.answers, a => a.label == label)))
+}
+
+fn cutover_answer_of(work: gunbc.repository_source_cutover_run.CutoverWork, label: std.types.NonEmptyStr) -> std.optional.Optional<gunbc.repository_source_cutover_run.ClaimAnswer> {
+  std.algebra.list_head(xs: gunbc.repository_source_cutover_run.cutover_answers_for(work: work, label: label))
+}
+
+fn cutover_first_refusal(checks: std.types.List<std.optional.Optional<gunbc.repository_source_cutover_run.CutoverRefusal>>) -> std.optional.Optional<gunbc.repository_source_cutover_run.CutoverRefusal> {
+  let answered = filter(checks, c => !std.optional.optional_is_absent(opt: c))
+  match std.algebra.list_head(xs: answered) {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: found } => match found {
+      std.optional.Absent => std.optional.Absent
+      std.optional.Present { value: refusal } => std.optional.Present { value: refusal }
+    }
+  }
+}
+
+fn cutover_missing_kind(side: gunbc.repository_source_cutover_run.CutoverSide, missing: std.types.List<gunbc.repository_source_cutover_run.CutoverWorkKind>) -> std.optional.Optional<gunbc.repository_source_cutover_run.CutoverRefusal> {
+  match std.algebra.list_head(xs: missing) {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: kind } => std.optional.Present { value: gunbc.repository_source_cutover_run.WorkKindMissing { side: side, kind: kind } }
+  }
+}
+
+fn cutover_off_binary_work(switched: gunbc.repository_source_cutover_run.CutoverSwitched) -> std.optional.Optional<gunbc.repository_source_cutover_run.CutoverRefusal> {
+  let kinds = filter(gunbc.repository_source_cutover_run.cutover_work_kinds, k => k != gunbc.repository_source_cutover_run.Claims)
+  let hits = filter(kinds, k => {
+    let answer = gunbc.repository_source_cutover_run.cutover_work_of(work: switched.work, kind: k)
+    match answer {
+      std.optional.Absent => false
+      std.optional.Present { value: found } => found.answered_by != switched.binary_slice
+    }
+  })
+  match std.algebra.list_head(xs: hits) {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: kind } => match gunbc.repository_source_cutover_run.cutover_work_of(work: switched.work, kind: kind) {
+      std.optional.Absent => std.optional.Absent
+      std.optional.Present { value: answer } => std.optional.Present { value: gunbc.repository_source_cutover_run.AnsweredByOtherBinary { side: gunbc.repository_source_cutover_run.Switched, kind: kind, answered_by: answer.answered_by as std.types.NonEmptyStr, expected: switched.binary_slice as std.types.NonEmptyStr } }
+    }
+  }
+}
+
+fn cutover_work_input_refusal(work: gunbc.repository_source_cutover_run.CutoverWork, other: gunbc.repository_source_cutover_run.CutoverWork, kind: gunbc.repository_source_cutover_run.CutoverWorkKind) -> std.optional.Optional<gunbc.repository_source_cutover_run.CutoverRefusal> {
+  match gunbc.repository_source_cutover_run.cutover_work_of(work: work, kind: kind) {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: after } => match gunbc.repository_source_cutover_run.cutover_work_of(work: other, kind: kind) {
+      std.optional.Absent => std.optional.Absent
+      std.optional.Present { value: before } =>
+        if after.input != before.input {
+          std.optional.Present { value: gunbc.repository_source_cutover_run.WorkInputDiffers { kind: kind, switched: after.input, comparison: before.input } }
+        } else {
+          std.optional.Absent
+        }
+    }
+  }
+}
+
+fn cutover_work_exit_refusal(work: gunbc.repository_source_cutover_run.CutoverWork, other: gunbc.repository_source_cutover_run.CutoverWork, kind: gunbc.repository_source_cutover_run.CutoverWorkKind) -> std.optional.Optional<gunbc.repository_source_cutover_run.CutoverRefusal> {
+  match gunbc.repository_source_cutover_run.cutover_work_of(work: work, kind: kind) {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: after } =>
+      if after.exit != 0 {
+        std.optional.Present { value: gunbc.repository_source_cutover_run.WorkExitNonZero { side: gunbc.repository_source_cutover_run.Switched, kind: kind, exit: after.exit } }
+      } else {
+        match gunbc.repository_source_cutover_run.cutover_work_of(work: other, kind: kind) {
+          std.optional.Absent => std.optional.Absent
+          std.optional.Present { value: before } =>
+            if before.exit != 0 {
+              std.optional.Present { value: gunbc.repository_source_cutover_run.WorkExitNonZero { side: gunbc.repository_source_cutover_run.Comparison, kind: kind, exit: before.exit } }
+            } else {
+              std.optional.Absent
+            }
+        }
+      }
+  }
+}
+
+fn cutover_work_answer_refusal(work: gunbc.repository_source_cutover_run.CutoverWork, other: gunbc.repository_source_cutover_run.CutoverWork, kind: gunbc.repository_source_cutover_run.CutoverWorkKind) -> std.optional.Optional<gunbc.repository_source_cutover_run.CutoverRefusal> {
+  match gunbc.repository_source_cutover_run.cutover_work_of(work: work, kind: kind) {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: after } => match gunbc.repository_source_cutover_run.cutover_work_of(work: other, kind: kind) {
+      std.optional.Absent => std.optional.Absent
+      std.optional.Present { value: before } =>
+        if after.answer != before.answer {
+          std.optional.Present { value: gunbc.repository_source_cutover_run.WorkAnswerDiffers { kind: kind, switched: after.answer, comparison: before.answer } }
+        } else {
+          std.optional.Absent
+        }
+    }
+  }
+}
+
+fn cutover_declared_pair_refusal(declared: gunbc.repository_source_cutover_run.CutoverDeclaredPair) -> std.optional.Optional<gunbc.repository_source_cutover_run.CutoverRefusal> {
+  if declared.switched_tree == declared.comparison_tree {
+    std.optional.Present { value: gunbc.repository_source_cutover_run.DeclaredTreesEqual { switched: declared.switched_revision, comparison: declared.comparison_revision, tree: declared.switched_tree } }
+  } else {
+    std.optional.Absent
+  }
+}
+
+fn cutover_snapshot_tree_refusal(run: gunbc.repository_source_cutover_run.CutoverRun, declared: gunbc.repository_source_cutover_run.CutoverDeclaredPair) -> std.optional.Optional<gunbc.repository_source_cutover_run.CutoverRefusal> {
+  if run.switched.snapshot_tree != declared.switched_tree {
+    std.optional.Present { value: gunbc.repository_source_cutover_run.SnapshotTreeDiffers { side: gunbc.repository_source_cutover_run.Switched, snapshot: run.switched.snapshot_commit, snapshot_tree: run.switched.snapshot_tree, declared: declared.switched_revision, declared_tree: declared.switched_tree } }
+  } else if run.comparison.snapshot_tree != declared.comparison_tree {
+    std.optional.Present { value: gunbc.repository_source_cutover_run.SnapshotTreeDiffers { side: gunbc.repository_source_cutover_run.Comparison, snapshot: run.comparison.snapshot_commit, snapshot_tree: run.comparison.snapshot_tree, declared: declared.comparison_revision, declared_tree: declared.comparison_tree } }
+  } else {
+    std.optional.Absent
+  }
+}
+
+fn cutover_switched_identity_refusal(switched: gunbc.repository_source_cutover_run.CutoverSwitched) -> std.optional.Optional<gunbc.repository_source_cutover_run.CutoverRefusal> {
+  if switched.checkout_slice != switched.binary_slice {
+    std.optional.Present { value: gunbc.repository_source_cutover_run.SliceDiffers { checkout: switched.checkout_slice as std.types.NonEmptyStr, binary: switched.binary_slice as std.types.NonEmptyStr } }
+  } else {
+    match switched.heal {
+      gunbc.heal_check.HealNotEmittable { cause } => std.optional.Present { value: gunbc.repository_source_cutover_run.HealNotEmittable { cause } }
+      gunbc.heal_check.HealChecked { work: _, mirrors: _, artifacts: _, findings } =>
+        if count(findings) > 0 { std.optional.Present { value: gunbc.repository_source_cutover_run.HealFindings { findings: findings } } } else { std.optional.Absent }
+    }
+  }
+}
+
+fn cutover_work_kind_refusal(switched: gunbc.repository_source_cutover_run.CutoverSwitched, comparison: gunbc.repository_source_cutover_run.CutoverComparison) -> std.optional.Optional<gunbc.repository_source_cutover_run.CutoverRefusal> {
+  let missing = filter(gunbc.repository_source_cutover_run.cutover_work_kinds, k => !gunbc.repository_source_cutover_run.cutover_side_has_kind(work: switched.work, kind: k))
+  let missing_before = filter(gunbc.repository_source_cutover_run.cutover_work_kinds, k => !gunbc.repository_source_cutover_run.cutover_side_has_kind(work: comparison.work, kind: k))
+  let kinds = filter(gunbc.repository_source_cutover_run.cutover_work_kinds, k => k != gunbc.repository_source_cutover_run.Claims)
+  gunbc.repository_source_cutover_run.cutover_first_refusal(checks: concat(
+    [gunbc.repository_source_cutover_run.cutover_missing_kind(side: gunbc.repository_source_cutover_run.Switched, missing: missing), gunbc.repository_source_cutover_run.cutover_missing_kind(side: gunbc.repository_source_cutover_run.Comparison, missing: missing_before), gunbc.repository_source_cutover_run.cutover_off_binary_work(switched: switched)],
+    map(kinds, k => gunbc.repository_source_cutover_run.cutover_first_refusal(checks: [gunbc.repository_source_cutover_run.cutover_work_input_refusal(work: switched.work, other: comparison.work, kind: k), gunbc.repository_source_cutover_run.cutover_work_exit_refusal(work: switched.work, other: comparison.work, kind: k), gunbc.repository_source_cutover_run.cutover_work_answer_refusal(work: switched.work, other: comparison.work, kind: k)]))
+  ))
+}
+
+fn cutover_stray_answer(side: gunbc.repository_source_cutover_run.CutoverSide, work: gunbc.repository_source_cutover_run.CutoverWork, asked: std.types.List<std.types.NonEmptyStr>) -> std.optional.Optional<gunbc.repository_source_cutover_run.CutoverRefusal> {
+  let hits = filter(gunbc.repository_source_cutover_run.cutover_answers_carried(work: work), a => !gunbc.repository_source_cutover_run.cutover_label_in(labels: asked, label: a.label))
+  match std.algebra.list_head(xs: hits) {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: answer } => std.optional.Present { value: gunbc.repository_source_cutover_run.LabelNotAskedFor { side: side, answer_carried: answer.label } }
+  }
+}
+
+fn cutover_unanswered_label(side: gunbc.repository_source_cutover_run.CutoverSide, work: gunbc.repository_source_cutover_run.CutoverWork, labels: std.types.List<std.types.NonEmptyStr>) -> std.optional.Optional<gunbc.repository_source_cutover_run.CutoverRefusal> {
+  let hits = filter(labels, l => count(gunbc.repository_source_cutover_run.cutover_answers_for(work: work, label: l)) == 0)
+  match std.algebra.list_head(xs: hits) {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: label } => std.optional.Present { value: gunbc.repository_source_cutover_run.LabelNotAnswered { side: side, label: label } }
+  }
+}
+
+fn cutover_answered_twice(side: gunbc.repository_source_cutover_run.CutoverSide, work: gunbc.repository_source_cutover_run.CutoverWork, labels: std.types.List<std.types.NonEmptyStr>) -> std.optional.Optional<gunbc.repository_source_cutover_run.CutoverRefusal> {
+  let hits = filter(labels, l => count(gunbc.repository_source_cutover_run.cutover_answers_for(work: work, label: l)) > 1)
+  match std.algebra.list_head(xs: hits) {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: label } => std.optional.Present { value: gunbc.repository_source_cutover_run.LabelAnsweredTwice { side: side, label: label, count: count(gunbc.repository_source_cutover_run.cutover_answers_for(work: work, label: label)) } }
+  }
+}
+
+fn cutover_verdict_differs(side: gunbc.repository_source_cutover_run.CutoverSide, label: std.types.NonEmptyStr, after: gunbc.target_invocation.ClaimRouteVerdict, before: gunbc.target_invocation.ClaimRouteVerdict) -> gunbc.repository_source_cutover_run.CutoverRefusal {
+  if side == gunbc.repository_source_cutover_run.Switched {
+    gunbc.repository_source_cutover_run.VerdictDiffers { label: label, switched: after, comparison: before }
+  } else {
+    gunbc.repository_source_cutover_run.VerdictDiffers { label: label, switched: before, comparison: after }
+  }
+}
+
+fn cutover_fell_refusal(side: gunbc.repository_source_cutover_run.CutoverSide, work: gunbc.repository_source_cutover_run.CutoverWork, other: gunbc.repository_source_cutover_run.CutoverWork, labels: std.types.List<std.types.NonEmptyStr>) -> std.optional.Optional<gunbc.repository_source_cutover_run.CutoverRefusal> {
+  let hits = filter(labels, l => {
+    let answer = gunbc.repository_source_cutover_run.cutover_answer_of(work: work, label: l)
+    match answer {
+      std.optional.Absent => false
+      std.optional.Present { value: found } => found.verdict != gunbc.target_invocation.ClaimHeld
+    }
+  })
+  match std.algebra.list_head(xs: hits) {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: label } => match gunbc.repository_source_cutover_run.cutover_answer_of(work: work, label: label) {
+      std.optional.Absent => std.optional.Absent
+      std.optional.Present { value: answer } =>
+        match gunbc.repository_source_cutover_run.cutover_answer_of(work: other, label: label) {
+          std.optional.Absent => std.optional.Present { value: gunbc.repository_source_cutover_run.LabelNotHeld { side: side, label: label, verdict: answer.verdict } }
+          std.optional.Present { value: carried } =>
+            if answer.verdict != carried.verdict {
+              std.optional.Present { value: gunbc.repository_source_cutover_run.cutover_verdict_differs(side: side, label: label, after: answer.verdict, before: carried.verdict) }
+            } else {
+              std.optional.Present { value: gunbc.repository_source_cutover_run.LabelNotHeld { side: side, label: label, verdict: answer.verdict } }
+            }
+        }
+    }
+  }
+}
+
+fn cutover_standing_is_blocked(answer: gunbc.repository_source_cutover_run.ClaimAnswer) -> Bool {
+  match answer.standing {
+    gunbc.target_invocation.ClaimEvalStepsBlocked { eval_steps: _, budget_steps: _ } => true
+    _ => false
+  }
+}
+
+fn cutover_standing_is_unjudged(answer: gunbc.repository_source_cutover_run.ClaimAnswer) -> Bool {
+  match answer.standing {
+    gunbc.target_invocation.ClaimEvalStepsUnjudged => true
+    _ => false
+  }
+}
+
+fn cutover_budget_refusal(side: gunbc.repository_source_cutover_run.CutoverSide, work: gunbc.repository_source_cutover_run.CutoverWork, labels: std.types.List<std.types.NonEmptyStr>) -> std.optional.Optional<gunbc.repository_source_cutover_run.CutoverRefusal> {
+  let blocked = filter(labels, l => {
+    let answer = gunbc.repository_source_cutover_run.cutover_answer_of(work: work, label: l)
+    match answer {
+      std.optional.Absent => false
+      std.optional.Present { value: found } => gunbc.repository_source_cutover_run.cutover_standing_is_blocked(answer: found)
+    }
+  })
+  match std.algebra.list_head(xs: blocked) {
+    std.optional.Present { value: label } => match gunbc.repository_source_cutover_run.cutover_answer_of(work: work, label: label) {
+      std.optional.Absent => std.optional.Absent
+      std.optional.Present { value: answer } => match answer.standing {
+        gunbc.target_invocation.ClaimEvalStepsBlocked { eval_steps, budget_steps } => std.optional.Present { value: gunbc.repository_source_cutover_run.OverEvalStepBudget { side: side, label: label, eval_steps: eval_steps, budget_steps: budget_steps } }
+        _ => std.optional.Absent
+      }
+    }
+    std.optional.Absent => {
+      let unjudged = filter(labels, l => {
+        let answer = gunbc.repository_source_cutover_run.cutover_answer_of(work: work, label: l)
+        match answer {
+          std.optional.Absent => false
+          std.optional.Present { value: found } => gunbc.repository_source_cutover_run.cutover_standing_is_unjudged(answer: found)
+        }
+      })
+      match std.algebra.list_head(xs: unjudged) {
+        std.optional.Absent => std.optional.Absent
+        std.optional.Present { value: label } => std.optional.Present { value: gunbc.repository_source_cutover_run.BudgetUnjudged { side: side, label: label } }
+      }
+    }
+  }
+}
+
+fn cutover_request_for(work: gunbc.repository_source_cutover_run.CutoverWork, label: std.types.NonEmptyStr) -> std.optional.Optional<gunbc.repository_source_cutover_run.ClaimRequest> {
+  std.algebra.list_head(xs: filter(gunbc.repository_source_cutover_run.cutover_requests_of(work: work), r => r.asked == label))
+}
+
+fn cutover_held_exit_refusal(side: gunbc.repository_source_cutover_run.CutoverSide, work: gunbc.repository_source_cutover_run.CutoverWork, labels: std.types.List<std.types.NonEmptyStr>) -> std.optional.Optional<gunbc.repository_source_cutover_run.CutoverRefusal> {
+  let hits = filter(labels, l => {
+    let answer = gunbc.repository_source_cutover_run.cutover_answer_of(work: work, label: l)
+    match answer {
+      std.optional.Absent => false
+      std.optional.Present { value: found } =>
+        found.verdict == gunbc.target_invocation.ClaimHeld && match gunbc.repository_source_cutover_run.cutover_request_for(work: work, label: l) {
+          std.optional.Absent => false
+          std.optional.Present { value: request } => request.exit != 0
+        }
+    }
+  })
+  match std.algebra.list_head(xs: hits) {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: label } => match gunbc.repository_source_cutover_run.cutover_request_for(work: work, label: label) {
+      std.optional.Absent => std.optional.Absent
+      std.optional.Present { value: request } => std.optional.Present { value: gunbc.repository_source_cutover_run.HeldWithNonZeroExit { side: side, label: label, exit: request.exit } }
+    }
+  }
+}
+
+fn cutover_claim_refusal(switched: gunbc.repository_source_cutover_run.CutoverSwitched, comparison: gunbc.repository_source_cutover_run.CutoverComparison) -> std.optional.Optional<gunbc.repository_source_cutover_run.CutoverRefusal> {
+  let after = gunbc.repository_source_cutover_run.cutover_asked_labels(work: switched.work)
+  let before = gunbc.repository_source_cutover_run.cutover_asked_labels(work: comparison.work)
+  gunbc.repository_source_cutover_run.cutover_first_refusal(checks: [
+    gunbc.repository_source_cutover_run.cutover_one_side_label(side: gunbc.repository_source_cutover_run.Switched, labels: filter(after, l => !gunbc.repository_source_cutover_run.cutover_label_in(labels: before, label: l))),
+    gunbc.repository_source_cutover_run.cutover_one_side_label(side: gunbc.repository_source_cutover_run.Comparison, labels: filter(before, l => !gunbc.repository_source_cutover_run.cutover_label_in(labels: after, label: l))),
+    gunbc.repository_source_cutover_run.cutover_stray_answer(side: gunbc.repository_source_cutover_run.Switched, work: switched.work, asked: concat(after, before)),
+    gunbc.repository_source_cutover_run.cutover_stray_answer(side: gunbc.repository_source_cutover_run.Comparison, work: comparison.work, asked: concat(after, before)),
+    gunbc.repository_source_cutover_run.cutover_unanswered_label(side: gunbc.repository_source_cutover_run.Switched, work: switched.work, labels: after),
+    gunbc.repository_source_cutover_run.cutover_unanswered_label(side: gunbc.repository_source_cutover_run.Comparison, work: comparison.work, labels: before),
+    gunbc.repository_source_cutover_run.cutover_answered_twice(side: gunbc.repository_source_cutover_run.Switched, work: switched.work, labels: after),
+    gunbc.repository_source_cutover_run.cutover_answered_twice(side: gunbc.repository_source_cutover_run.Comparison, work: comparison.work, labels: before),
+    gunbc.repository_source_cutover_run.cutover_fell_refusal(side: gunbc.repository_source_cutover_run.Switched, work: switched.work, other: comparison.work, labels: after),
+    gunbc.repository_source_cutover_run.cutover_fell_refusal(side: gunbc.repository_source_cutover_run.Comparison, work: comparison.work, other: switched.work, labels: before),
+    gunbc.repository_source_cutover_run.cutover_budget_refusal(side: gunbc.repository_source_cutover_run.Switched, work: switched.work, labels: after),
+    gunbc.repository_source_cutover_run.cutover_budget_refusal(side: gunbc.repository_source_cutover_run.Comparison, work: comparison.work, labels: before),
+    gunbc.repository_source_cutover_run.cutover_held_exit_refusal(side: gunbc.repository_source_cutover_run.Switched, work: switched.work, labels: after),
+    gunbc.repository_source_cutover_run.cutover_held_exit_refusal(side: gunbc.repository_source_cutover_run.Comparison, work: comparison.work, labels: before),
+  ])
+}
+
+fn cutover_one_side_label(side: gunbc.repository_source_cutover_run.CutoverSide, labels: std.types.List<std.types.NonEmptyStr>) -> std.optional.Optional<gunbc.repository_source_cutover_run.CutoverRefusal> {
+  match std.algebra.list_head(xs: labels) {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: label } => std.optional.Present { value: gunbc.repository_source_cutover_run.LabelAskedOnOneSideOnly { side: side, label: label } }
+  }
+}
+
+fn cutover_run_verdict(run: gunbc.repository_source_cutover_run.CutoverRun, declared: gunbc.repository_source_cutover_run.CutoverDeclaredPair) -> gunbc.repository_source_cutover_run.CutoverVerdict {
+  match gunbc.repository_source_cutover_run.cutover_first_refusal(checks: [
+    gunbc.repository_source_cutover_run.cutover_declared_pair_refusal(declared: declared),
+    gunbc.repository_source_cutover_run.cutover_snapshot_tree_refusal(run: run, declared: declared),
+    gunbc.repository_source_cutover_run.cutover_switched_identity_refusal(switched: run.switched),
+    gunbc.repository_source_cutover_run.cutover_work_kind_refusal(switched: run.switched, comparison: run.comparison),
+    gunbc.repository_source_cutover_run.cutover_claim_refusal(switched: run.switched, comparison: run.comparison),
+  ]) {
+    std.optional.Absent => gunbc.repository_source_cutover_run.CutoverAccepted
+    std.optional.Present { value } => gunbc.repository_source_cutover_run.Refused { cause: value }
+  }
+}

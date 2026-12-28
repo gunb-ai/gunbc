@@ -93,13 +93,8 @@ type CliBootstrapReceiptChannel {
   path: String
 }
 
-type CliBootstrapSourceOrigin
-  = CallerWorktreeSources {}
-  | RunningBinarySources {}
-
 type CliBootstrapDagOperationBinding {
   operation: AdmittedBootstrapOperationIdentity
-  source_origin: CliBootstrapSourceOrigin
   source_roots: std.types.List<String>
   public_operands: std.types.List<CliBootstrapOperandBinding>
   public_options: std.types.List<CliBootstrapOptionBinding>
@@ -205,7 +200,6 @@ fn gunbc_fleet_converge_operation_ref() -> std.decl_ref.DeclarationRef {
 fn gunbc_fleet_converge_operation_binding() -> CliBootstrapDagOperationBinding {
   CliBootstrapDagOperationBinding {
     operation: GunbcFleetConvergeOperation {},
-    source_origin: CallerWorktreeSources {},
     source_roots: ["dag", "src/v2"],
     public_operands: [],
     public_options: [
@@ -253,7 +247,6 @@ fn cli_remote_build_host_option() -> CliOptionRow {
 fn gunbc_build_operation_binding() -> CliBootstrapDagOperationBinding {
   CliBootstrapDagOperationBinding {
     operation: GunbcProductBuildBootstrapOperation {},
-    source_origin: CallerWorktreeSources {},
     source_roots: ["dag", "src/v2"],
     public_operands: [
       CliBootstrapOperandBinding { parameter: "program", operand_field: "program" },
@@ -299,6 +292,81 @@ fn cli_claim_label_forms_doc() -> std.types.List<String> {
       "storage path: `//dag/test/claim:<file>` is refused.",
     ],
   )
+}
+
+type CliRunRoute
+  = CliRunNative
+  | CliRunFunctions { names: std.types.List<String> }
+  | CliRunRefused { reason: String }
+
+fn cli_run_route(native: Bool, dry_run: Bool, functions: std.types.List<String>) -> CliRunRoute {
+  if native {
+    if dry_run || count(functions) > 0 {
+      CliRunRefused { reason: "--native cannot be combined with --dry-run or --function" }
+    } else {
+      CliRunNative
+    }
+  } else {
+    CliRunFunctions { names: if count(functions) == 0 { ["main"] } else { functions } }
+  }
+}
+
+type CliTestPlacement
+  = CliTestHere
+  | CliTestRemote
+  | CliTestRefused { reason: String }
+
+fn cli_test_here(host: String?) -> CliTestPlacement {
+  match host {
+    std.optional.Present { value: pin } => CliTestRefused { reason: concat("--host ", pin, " pins a remote-build host, and this request runs here (--local, --wet, --record, --fixture-store, a non-claim target, CI, a served unit or GUNBC_TEST_ROUTE=local); drop --host, or drop what routes it here") }
+    std.optional.Absent => CliTestHere
+  }
+}
+
+fn cli_test_served_operand(operand: String, declared_operations: std.types.List<String>) -> Bool {
+  operand == "//test/claim"
+    || starts_with(operand, prefix: "//test/claim/")
+    || starts_with(operand, prefix: "//test/claim:")
+    || (declared_operations |> any(label => label == operand))
+}
+
+fn cli_test_placement(
+  operands: std.types.List<String>,
+  declared_operations: std.types.List<String>,
+  local: Bool,
+  wet: Bool,
+  record: Bool,
+  dry_run: Bool,
+  fixture_store: String?,
+  source_roots: std.types.List<String>,
+  governed_roots: std.types.List<String>,
+  host: String?,
+  test_route: String,
+  workspace_root: String,
+  github_actions: String
+) -> CliTestPlacement {
+  match fixture_store {
+    std.optional.Present { value: store } =>
+      if std.algebra.trim(s: store) == "" {
+        CliTestRefused { reason: "--fixture-store names no directory: a blank store is refused rather than read as \"run here\"" }
+      } else { cli_test_here(host: host) }
+    std.optional.Absent =>
+      if local || wet || record || std.algebra.trim(s: test_route) == "local" || gunbc.host_placement.cli_runs_here_by_environment(workspace_root: workspace_root, github_actions: github_actions) {
+        cli_test_here(host: host)
+      } else {
+        let unserved_roots = gunbc.host_placement.unserved_route_roots(source_roots: source_roots, governed_roots: governed_roots)
+        let others = operands |> filter(operand => !cli_test_served_operand(operand: operand, declared_operations: declared_operations))
+        if count(others) == count(operands) {
+          cli_test_here(host: host)
+        } else if count(others) > 0 {
+          CliTestRefused { reason: concat("this request mixes targets that run remotely (//test/claim, declared-operation labels) with ", join(others, ", "), " (which run here); run them as two commands, or pass --local to run all of them here") }
+        } else if count(unserved_roots) > 0 {
+          CliTestRefused { reason: concat("a remote-build serving host reads claims from --source-root dag --source-root src/v2 only, and this request names ", join(unserved_roots, ", "), "; drop it (the default pair is what remote reads), or pass --local and say why the claim needs it") }
+        } else if dry_run {
+          CliTestRefused { reason: "--dry-run mocks all service calls, and dispatching a //test/claim batch to a remote-build serving host is itself one (ssh, bundle, host walk): a mocked dispatch observes nothing and would report the mock as a verdict. Pass --local to run this hermetic batch here, or drop --dry-run to dispatch it" }
+        } else { CliTestRemote }
+      }
+  }
 }
 
 fn gunbc_cli_subcommands() -> std.types.List<CliSubcommandRow> {
@@ -405,7 +473,7 @@ fn gunbc_cli_subcommands() -> std.types.List<CliSubcommandRow> {
     CliSubcommandRow {
       verb: "run",
       variant: "Run",
-      doc: ["Execute a .dag program directly (interpreter)"],
+      doc: ["Run a .dag function or the entry's native CLI program"],
       operands: [],
       options: [
         CliOptionRow {
@@ -414,6 +482,19 @@ fn gunbc_cli_subcommands() -> std.types.List<CliSubcommandRow> {
           value: CliTextValue { text_default: none },
           arity: CliRepeated,
           doc: ["Source root directories (searched recursively for .dag files)"],
+          emission: CarriedByGeneratedDispatch
+        },
+        CliOptionRow {
+          field: "native",
+          long: "native",
+          value: CliToggleValue {},
+          arity: CliRequired {},
+          doc: [
+            "Build and execute the entry's declared NativeCliDriver. Each --arg supplies one",
+            "literal argv word in order. Use --arg=--flag for a word starting with a dash.",
+            "Incompatible with --function and --dry-run.",
+            "A failed preparation stops the run before execution."
+          ],
           emission: CarriedByGeneratedDispatch
         },
         CliOptionRow {
@@ -445,7 +526,7 @@ fn gunbc_cli_subcommands() -> std.types.List<CliSubcommandRow> {
           value: CliTextValue { text_default: none },
           arity: CliRepeated,
           doc: [
-            "Named argument for the entry function, repeatable: `--arg name=value`.",
+            "With --native, one argv word. Otherwise a named argument, repeatable: `--arg name=value`.",
             "Bound against the parameter's resolved type identity: kernel String, Int, and Bool, and std.types NonEmptyStr (String where string_non_empty). Other types refuse."
           ],
           emission: CarriedByGeneratedDispatch

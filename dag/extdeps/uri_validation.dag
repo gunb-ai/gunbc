@@ -45,29 +45,32 @@ type RejectedUrl {
   reason: RejectedUrlScheme
 }
 
+fn first_rejected_attribute(attributes: std.types.List<std.markup.Attribute>) -> RejectedUrl? {
+  fold(attributes,
+    init: std.optional.Absent,
+    f: (acc, a) => match acc {
+      std.optional.Present { value: r } => std.optional.Present { value: r }
+      std.optional.Absent =>
+        if std.markup.attr_is_url_attr(name: a.name) {
+          match validate_href(url: a.value) {
+            SafeHref { url: _ } => std.optional.Absent
+            RejectedHref { reason: rs } =>
+              std.optional.Present { value: RejectedUrl { url: a.value, reason: rs } }
+          }
+        } else {
+          std.optional.Absent
+        }
+    }
+  )
+}
+
 fn find_first_rejected_url(node: std.markup.Fragment) -> RejectedUrl? {
   match node {
     std.markup.FragmentText { content: _ } => std.optional.Absent
     std.markup.RawNode { content: _ } => std.optional.Absent
     MarkupComment { body: _ } => std.optional.Absent
     std.markup.Element { tag: _, attributes, children } => {
-      let from_attr = fold(attributes,
-        init: std.optional.Absent,
-        f: (acc, a) => match acc {
-          std.optional.Present { value: r } => std.optional.Present { value: r }
-          std.optional.Absent =>
-            if std.markup.attr_is_url_attr(name: a.name) {
-              match validate_href(url: a.value) {
-                SafeHref { url: _ } => std.optional.Absent
-                RejectedHref { reason: rs } =>
-                  std.optional.Present { value: RejectedUrl { url: a.value, reason: rs } }
-              }
-            } else {
-              std.optional.Absent
-            }
-        }
-      )
-      match from_attr {
+      match first_rejected_attribute(attributes: attributes) {
         std.optional.Present { value: r } => std.optional.Present { value: r }
         std.optional.Absent =>
           fold(children,
