@@ -388,7 +388,7 @@ fn roadmap_event_append_after_no_operation_receipt(
   match roadmap_events_read_synced(layout: layout, identity: event.identity) {
     EventsReadRefused { identity: _, step, reason } => EventAppendRefused { id: env.id, step: step, reason: reason }
     EventsRead { identity: _, envelopes } => if any(envelopes, existing => existing.id == env.id) { EventAlreadyPresent { id: env.id } }
-      else { match gunbc.roadmap.operator_attestation.decision(mode: gunbc.roadmap.piece_switch.mode, events: envelopes, event: event) {
+      else { match gunbc.roadmap.operator_attestation.decision(mode: gunbc.roadmap.piece_switch.mode, notes: gunbc.roadmap.piece_switch.notes_admitted, events: envelopes, event: event) {
       gunbc.roadmap.operator_attestation.OperatorRefused { reason: why } => EventAppendRefused { id: env.id, step: "attestation", reason: why }
       gunbc.roadmap.operator_attestation.OperatorAdmitted => roadmap_event_publish_if_parent_admitted(
         layout: layout, event: event, env: env, operation: operation, receipt_path: receipt_path,

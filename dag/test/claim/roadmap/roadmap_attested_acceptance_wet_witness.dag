@@ -31,7 +31,7 @@ fn over_a_scratch_log(judge: fn(gunbc.roadmap.roadmap_dashboard_instance.HostDas
   }
 }
 
-test fn the_close_writes_the_operators_note_and_refuses_anyone_elses() -> Bool {
+test fn a_note_reaches_the_log_only_from_the_operator_and_only_while_notes_are_on() -> Bool {
   over_a_scratch_log(judge: fn(instance) {
     let other = match close_with_a_note(instance: instance, node: "node-noted", by: test.claim.roadmap.roadmap_attested_acceptance_witness.someone_else()) {
       gunbc.roadmap.roadmap_operator_acceptance.CloseRefused { reason: gunbc.roadmap.roadmap_operator_acceptance.CloseAttestationRefused { reason: _ } } => true
@@ -41,7 +41,8 @@ test fn the_close_writes_the_operators_note_and_refuses_anyone_elses() -> Bool {
       gunbc.roadmap.roadmap_operator_acceptance.CloseWritten { event_id: _ } => true
       _ => false
     }
-    other && operator && test.claim.roadmap.roadmap_operator_close_retire_witness.close_row_count(instance) == 1
+    let on = gunbc.roadmap.piece_switch.notes_admitted
+    other && operator == on && test.claim.roadmap.roadmap_operator_close_retire_witness.close_row_count(instance) == (if on { 1 } else { 0 })
   })
 }
 
