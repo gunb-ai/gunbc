@@ -121,7 +121,7 @@ data submission_entry_submission_unreadable: String = "submission unreadable"
 data submission_entry_key_unavailable: String = "the submission key is unavailable on this host"
 data submission_entry_not_enrolled: String = "requester not enrolled"
 data submission_entry_authority_not_permitted: String = "authority not permitted"
-data submission_entry_capability_key_unavailable: String = "filed without the capability key; resubmit the same bytes"
+data submission_entry_capability_key_unavailable: String = "filed without the capability key; resubmit the same bytes once the key is available"
 
 data submission_refusal_entries: std.types.List<String> = [
   gunbc.auth.approval_request_submission.submission_entry_store_refused,
@@ -181,7 +181,7 @@ fn submission_outcome_reason(o: SubmissionOutcome) -> String {
       SubmissionNotEnrolled { detail: d } => join([entry, ": ", d], "")
       SubmissionAuthorityRefused { requester: r, authority: a } => join([entry, ": ", a as String, " for ", r as String], "")
     }
-    SubmissionFiledCapabilityKeyUnavailable { escalation_id: e, cause: _ } => join([entry, ": ", e as String, "; the phone can read the request but cannot decide it until the key is available"], "")
+    SubmissionFiledCapabilityKeyUnavailable { escalation_id: e, cause: _ } => join([entry, ": ", e as String, "; the phone can read the request but cannot decide it yet"], "")
   }
 }
 

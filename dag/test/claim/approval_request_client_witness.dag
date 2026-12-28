@@ -500,9 +500,9 @@ test fn a_2xx_refusal_naming_the_already_filed_entry_is_not_recognised() -> Bool
 }
 
 test fn a_2xx_body_without_the_capability_key_prints_our_capability_entry_without_the_answer_tail() -> Bool {
-  match gunbc.auth.approval_gate.approval_filing_from_post(success: true, body: gunbc.auth.approval_status_wire.submission_filed_text(filed: false, reason: "approval submission: filed without the capability key; resubmit the same bytes: esc-8, phone napping MARKER-CAP")) {
+  match gunbc.auth.approval_gate.approval_filing_from_post(success: true, body: gunbc.auth.approval_status_wire.submission_filed_text(filed: false, reason: "approval submission: filed without the capability key; resubmit the same bytes once the key is available: esc-8, phone napping MARKER-CAP")) {
     gunbc.auth.approval_gate.ApprovalFilingRefused { reason } =>
-      reason == "POST /approvals refused: filed without the capability key; resubmit the same bytes"
+      reason == "POST /approvals refused: filed without the capability key; resubmit the same bytes once the key is available"
     gunbc.auth.approval_gate.ApprovalFiled => false
   }
 }
@@ -539,7 +539,7 @@ test fn each_filed_outcome_prints_its_own_entry() -> Bool {
   gunbc.auth.approval_request_submission.submission_outcome_entry(o: gunbc.auth.approval_request_submission.SubmissionFiledAndNotified { escalation_id: "esc-1" as std.types.NonEmptyStr, devices: gunbc.auth.approval_apns_publish.DeviceNotificationNoRecipient { unregistered: [], unreadable: [] } }) == "filed and notified"
     && gunbc.auth.approval_request_submission.submission_outcome_entry(o: gunbc.auth.approval_request_submission.SubmissionFiledNotNotified { escalation_id: "esc-2" as std.types.NonEmptyStr, devices: gunbc.auth.approval_apns_publish.DeviceNotificationNoRecipient { unregistered: [], unreadable: [] } }) == "filed without device notification"
     && gunbc.auth.approval_request_submission.submission_outcome_entry(o: gunbc.auth.approval_request_submission.SubmissionAlreadyFiled { escalation_id: "esc-3" as std.types.NonEmptyStr }) == "escalation already filed"
-    && gunbc.auth.approval_request_submission.submission_outcome_entry(o: gunbc.auth.approval_request_submission.SubmissionFiledCapabilityKeyUnavailable { escalation_id: "esc-4" as std.types.NonEmptyStr, cause: gunbc.auth.mac_keyring.ApprovalKeyMalformed { path: "k" as std.types.NonEmptyStr, length: 7 } }) == "filed without the capability key; resubmit the same bytes"
+    && gunbc.auth.approval_request_submission.submission_outcome_entry(o: gunbc.auth.approval_request_submission.SubmissionFiledCapabilityKeyUnavailable { escalation_id: "esc-4" as std.types.NonEmptyStr, cause: gunbc.auth.mac_keyring.ApprovalKeyMalformed { path: "k" as std.types.NonEmptyStr, length: 7 } }) == "filed without the capability key; resubmit the same bytes once the key is available"
 }
 
 test fn the_outcome_reasons_keep_our_detail_behind_the_colon() -> Bool {
@@ -548,5 +548,5 @@ test fn the_outcome_reasons_keep_our_detail_behind_the_colon() -> Bool {
     && gunbc.auth.approval_request_submission.submission_outcome_reason(o: gunbc.auth.approval_request_submission.SubmissionRefused { refusal: gunbc.auth.approval_request_submission.SubmissionKeyUnavailable { cause: gunbc.auth.mac_keyring.ApprovalKeyFileAbsent { path: "k" as std.types.NonEmptyStr } } }) == "the submission key is unavailable on this host"
     && gunbc.auth.approval_request_submission.submission_outcome_reason(o: gunbc.auth.approval_request_submission.SubmissionRefused { refusal: gunbc.auth.approval_request_submission.SubmissionNotEnrolled { detail: "tag mismatch" } }) == "requester not enrolled: tag mismatch"
     && gunbc.auth.approval_request_submission.submission_outcome_reason(o: gunbc.auth.approval_request_submission.SubmissionRefused { refusal: gunbc.auth.approval_request_submission.SubmissionAuthorityRefused { requester: "req-9" as std.types.NonEmptyStr, authority: "pub-token" as std.types.NonEmptyStr } }) == "authority not permitted: pub-token for req-9"
-    && gunbc.auth.approval_request_submission.submission_outcome_reason(o: gunbc.auth.approval_request_submission.SubmissionFiledCapabilityKeyUnavailable { escalation_id: "esc-9" as std.types.NonEmptyStr, cause: gunbc.auth.mac_keyring.ApprovalKeyMalformed { path: "k" as std.types.NonEmptyStr, length: 7 } }) == "filed without the capability key; resubmit the same bytes: esc-9; the phone can read the request but cannot decide it until the key is available"
+    && gunbc.auth.approval_request_submission.submission_outcome_reason(o: gunbc.auth.approval_request_submission.SubmissionFiledCapabilityKeyUnavailable { escalation_id: "esc-9" as std.types.NonEmptyStr, cause: gunbc.auth.mac_keyring.ApprovalKeyMalformed { path: "k" as std.types.NonEmptyStr, length: 7 } }) == "filed without the capability key; resubmit the same bytes once the key is available: esc-9; the phone can read the request but cannot decide it yet"
 }
