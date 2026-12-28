@@ -222,10 +222,33 @@ pub(crate) fn guard_lossless_key(path: &Path) {
 /// a native probe, a binary-slice lookup, a roster enumeration) stay cold as on main: the
 /// recorder's mark above is what stops such a read set publishing, on every route.
 pub(crate) fn refuse_unholdable_name(where_: &str, path: &Path) -> Result<(), String> {
-    match lossy_key_reason(path) {
+    // ONE PLACE THE NARROWING: an absolute path is asked about the part BELOW the workspace
+    // root, which is what the key holds; a place outside the workspace keeps its whole path.
+    // The resolved form of the workspace root is compared too, so a place reached through a
+    // link strips the same way. A relative path is asked as given.
+    let ws = super::process_workspace_root();
+    let asked = name_under_root(path, &ws);
+    match lossy_key_reason(&asked) {
         Some(reason) => Err(format!("{where_} refuses {}: {reason}", path.display())),
         None => Ok(()),
     }
+}
+
+/// The name the key holds for an ABSOLUTE path: the part below the workspace root (or below
+/// its resolved form, for a place already resolved), or the whole path if it lies outside.
+pub(crate) fn name_under_root<'a>(path: &'a Path, ws: &Path) -> std::borrow::Cow<'a, Path> {
+    if !path.is_absolute() {
+        return std::borrow::Cow::Borrowed(path);
+    }
+    if let Ok(rel) = path.strip_prefix(ws) {
+        return std::borrow::Cow::Borrowed(rel);
+    }
+    if let Ok(canon_ws) = std::fs::canonicalize(ws) {
+        if let Ok(rel) = path.strip_prefix(&canon_ws) {
+            return std::borrow::Cow::Borrowed(rel);
+        }
+    }
+    std::borrow::Cow::Borrowed(path)
 }
 
 /// A LINK NAMED CLEANLY LEADS NOWHERE THE KEY CANNOT FOLLOW: its target, the place the target
@@ -1556,9 +1579,9 @@ fn custom_root_census_walk(
         for acquired in files {
             let path = acquired.path();
             // REFUSED WHERE IT ENTERS: this walk hands the file to the census, the recorder and
-            // the key alike; none of them may see a folded spelling of it. The rule is asked
-            // about the name the key holds, not the folder the checkout happens to stand in.
-            refuse_unholdable_name("the custom-root census", &name_the_key_holds(path))?;
+            // the key alike; none of them may see a folded spelling of it. The narrowing lives
+            // in refuse_unholdable_name, so the census passes the path as is.
+            refuse_unholdable_name("the custom-root census", path)?;
             let rel = super::module_index_path_key(path);
             if !recorded_candidate_under_walked_root(&walked_identity, path) {
                 continue;
@@ -1855,15 +1878,6 @@ pub(crate) fn located_directory_identity(located: &Path) -> std::path::PathBuf {
     }
 }
 
-/// THE NAME THE KEY ACTUALLY HOLDS for a walked file: the part below the workspace root, which
-/// is what a key stores; a file outside the workspace is keyed by its whole path. The walk asks
-/// the rule about THIS, so a checkout standing in a folder whose own name the key cannot hold
-/// is served as on main -- the folder names nothing the key carries.
-pub(crate) fn name_the_key_holds(path: &Path) -> std::borrow::Cow<'_, Path> {
-    let ws = super::process_workspace_root();
-    path.strip_prefix(&ws).unwrap_or(path).into()
-}
-
 fn module_graph_facts_from_acquired(
     source_files: &ModuleSourceIndex,
     imports: Vec<(String, String)>,
@@ -1942,6 +1956,22 @@ mod tests {
         assert_eq!(
             text,
             "file dag/a.dag\nprobe dag/b.dag\ndir dag/gunbc/rung_drop\n"
+        );
+        // THE NARROWING ON A GIVEN ROOT: the part above the workspace root does not matter,
+        // and a backslash BELOW the workspace root is still refused (no odd folder to make
+        // in-process, so the narrowing function itself is asked with a given root).
+        assert_eq!(
+            super::name_under_root(Path::new("/dag/a.dag"), Path::new("/dag")),
+            Path::new("a.dag"),
+            "the narrowing must keep only the part below the workspace root"
+        );
+        assert!(
+            super::lossy_key_reason(&super::name_under_root(
+                Path::new("/dag/a\\b.dag"),
+                Path::new("/dag"),
+            ))
+            .is_some(),
+            "a backslash below the workspace root is still refused"
         );
         let _ = std::fs::remove_dir_all(&dir);
     }
