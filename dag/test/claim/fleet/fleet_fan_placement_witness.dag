@@ -24,9 +24,10 @@ test fn w_every_wired_header_has_a_fan_entry_and_a_dropped_one_is_named() -> Boo
 }
 
 test fn w_no_header_is_entered_twice_and_a_repeated_one_is_named() -> Bool {
-  let ken = gunbc.fleet.fleet_fan_placement.fan_headers_on(host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7)
+  let ken = gunbc.fleet.fleet_host_identity.operator_host_e2d4b7
+  let twice = gunbc.fleet.fleet_fan_placement.headers_entered_twice(entries: concat(gunbc.fleet.fleet_fan_placement.fan_headers_on(host: ken), entries_named(host: ken, header: "FAN1")))
   gunbc.fleet.fleet_fan_placement.fleet_fan_headers.all(r => gunbc.fleet.fleet_fan_placement.headers_entered_twice(entries: r.headers).length() == 0)
-    && gunbc.fleet.fleet_fan_placement.headers_entered_twice(entries: concat(ken, ken.skip(n: 2))).length() == 1
+    && map(twice, e => gunbc.fleet.fleet_fan_placement.header_name(e: e) as String) == ["FAN1"]
 }
 
 fn fan_rows(host: product.host_identity.HostIdentity, entries: std.types.List<gunbc.fleet.fleet_fan_placement.FanHeaderEntry>) -> std.types.List<gunbc.fleet.fleet_fan_placement.HostFanHeaders> {
