@@ -25,12 +25,11 @@ data lrj_plain_source: String = "module v2.test.lrj_plain\n\nfn lrj_take(v: Stri
 
 data lrj_string_holds_field_source: String = "module v2.test.lrj_string_holds_field\n\nfn lrj_p(s: String) -> Bool { true }\n\ntype LrjNe = String where lrj_p\n\ntype LrjBox { r: LrjNe }\n\ndata lrj_field: LrjBox = LrjBox { r: \"x\" }\n"
 
-fn lrj_fixture(source: String, unit: v2.std.node.Symbol, subject: v2.std.node.Symbol) -> v2.test.lens_common.checked_program_fixture.ClaimSourceFixture {
+fn lrj_fixture(source: String, unit: v2.std.node.Symbol) -> v2.test.lens_common.checked_program_fixture.ClaimSourceFixture {
   v2.test.lens_common.checked_program_fixture.claim_source_fixture(
     source_text: source,
     file_path: "src/v2/test/claim/compiler/literal_refinement_judgment_witness.dag",
     compilation_unit: unit,
-    subject_name: subject
   )
 }
 
@@ -72,14 +71,12 @@ fn lrj_int_holds_carriers() -> std.types.List<v2.std.diagnostic.Outcome<v2.compi
       fixture: v2.test.claim.compiler.literal_refinement_judgment_witness.lrj_fixture(
         source: v2.test.claim.compiler.literal_refinement_judgment_witness.lrj_int_holds_source,
         unit: ^lrj_int_holds_arg_cu,
-        subject: ^lrj_arg
       )
     ),
     v2.test.lens_common.checked_program_fixture.claim_checked_program(
       fixture: v2.test.claim.compiler.literal_refinement_judgment_witness.lrj_fixture(
         source: v2.test.claim.compiler.literal_refinement_judgment_witness.lrj_int_holds_source,
         unit: ^lrj_int_holds_field_cu,
-        subject: ^lrj_field
       )
     )
   ]
@@ -109,7 +106,6 @@ test fn lrj_violated_predicate_refuses_at_call_argument_holds() -> Bool {
       fixture: v2.test.claim.compiler.literal_refinement_judgment_witness.lrj_fixture(
         source: v2.test.claim.compiler.literal_refinement_judgment_witness.lrj_int_violated_source,
         unit: ^lrj_int_violated_cu,
-        subject: ^lrj_arg
       )
     )
   ) == ^refinement_predicate_violated
@@ -121,14 +117,13 @@ test fn lrj_violated_predicate_refuses_at_record_field_holds() -> Bool {
       fixture: v2.test.claim.compiler.literal_refinement_judgment_witness.lrj_fixture(
         source: v2.test.claim.compiler.literal_refinement_judgment_witness.lrj_int_violated_field_source,
         unit: ^lrj_int_violated_field_cu,
-        subject: ^lrj_field
       )
     )
   ) == ^refinement_predicate_violated
 }
 
-fn lrj_dropping_the_obligations_admits(source: String, unit: v2.std.node.Symbol, subject: v2.std.node.Symbol) -> Bool {
-  match v2.test.lens_common.checked_program_fixture.claim_resolved(fixture: v2.test.claim.compiler.literal_refinement_judgment_witness.lrj_fixture(source: source, unit: unit, subject: subject)) {
+fn lrj_dropping_the_obligations_admits(source: String, unit: v2.std.node.Symbol) -> Bool {
+  match v2.test.lens_common.checked_program_fixture.claim_resolved(fixture: v2.test.claim.compiler.literal_refinement_judgment_witness.lrj_fixture(source: source, unit: unit)) {
     v2.std.diagnostic.Accepted { value: resolved, diagnostics: _ } =>
       match v2.compiler.infer.infer(tree: resolved) {
         v2.std.diagnostic.Accepted { value: obligated, diagnostics: _ } =>
@@ -157,7 +152,6 @@ test fn lrj_dropping_the_obligations_flips_the_violation_to_admitted_holds() -> 
   v2.test.claim.compiler.literal_refinement_judgment_witness.lrj_dropping_the_obligations_admits(
     source: v2.test.claim.compiler.literal_refinement_judgment_witness.lrj_violated_source,
     unit: ^lrj_violated_cu,
-    subject: ^lrj_arg
   )
 }
 
@@ -166,7 +160,6 @@ test fn lrj_non_literal_into_refinement_still_refuses_holds() -> Bool {
     fixture: v2.test.claim.compiler.literal_refinement_judgment_witness.lrj_fixture(
       source: v2.test.claim.compiler.literal_refinement_judgment_witness.lrj_nonliteral_source,
       unit: ^lrj_nonliteral_cu,
-      subject: ^lrj_pass
     )
   ) {
     v2.std.diagnostic.Rejected { diagnostics: _ } => true
@@ -179,7 +172,6 @@ test fn lrj_literal_of_another_type_still_refuses_holds() -> Bool {
     fixture: v2.test.claim.compiler.literal_refinement_judgment_witness.lrj_fixture(
       source: v2.test.claim.compiler.literal_refinement_judgment_witness.lrj_wrong_type_source,
       unit: ^lrj_wrong_type_cu,
-      subject: ^lrj_arg
     )
   ) {
     v2.std.diagnostic.Rejected { diagnostics: _ } => true
@@ -189,7 +181,7 @@ test fn lrj_literal_of_another_type_still_refuses_holds() -> Bool {
 
 test fn lrj_literal_at_an_unrefined_carrier_records_no_obligation_holds() -> Bool {
   match v2.test.lens_common.checked_program_fixture.claim_checked_program(
-    fixture: v2.test.claim.compiler.literal_refinement_judgment_witness.lrj_fixture(source: v2.test.claim.compiler.literal_refinement_judgment_witness.lrj_plain_source, unit: ^lrj_plain_cu, subject: ^lrj_arg)
+    fixture: v2.test.claim.compiler.literal_refinement_judgment_witness.lrj_fixture(source: v2.test.claim.compiler.literal_refinement_judgment_witness.lrj_plain_source, unit: ^lrj_plain_cu)
   ) {
     v2.std.diagnostic.Accepted { value: program, diagnostics: _ } =>
       std.algebra.is_empty(xs: v2.compiler.checked_program.discharge_complete_obligations(complete: v2.compiler.checked_program.checked_program_discharge(program: program)))
@@ -200,14 +192,14 @@ test fn lrj_literal_at_an_unrefined_carrier_records_no_obligation_holds() -> Boo
 test fn lrj_probe_simplest_refined_argument_records_one_obligation_holds() -> Bool {
   v2.test.claim.compiler.literal_refinement_judgment_witness.lrj_obligation_count(
     o: v2.test.lens_common.checked_program_fixture.claim_checked_program(
-      fixture: v2.test.claim.compiler.literal_refinement_judgment_witness.lrj_fixture(source: v2.test.claim.compiler.literal_refinement_judgment_witness.lrj_one_arg_source, unit: ^lrj_one_arg_cu, subject: ^lrj_arg)
+      fixture: v2.test.claim.compiler.literal_refinement_judgment_witness.lrj_fixture(source: v2.test.claim.compiler.literal_refinement_judgment_witness.lrj_one_arg_source, unit: ^lrj_one_arg_cu)
     )
   ) == 1
 }
 
 test fn lrj_string_holding_predicate_is_refused_undischargeable_never_admitted_holds() -> Bool {
   match v2.test.lens_common.checked_program_fixture.claim_checked_program(
-    fixture: v2.test.claim.compiler.literal_refinement_judgment_witness.lrj_fixture(source: v2.test.claim.compiler.literal_refinement_judgment_witness.lrj_holds_source, unit: ^lrj_holds_cu, subject: ^lrj_arg)
+    fixture: v2.test.claim.compiler.literal_refinement_judgment_witness.lrj_fixture(source: v2.test.claim.compiler.literal_refinement_judgment_witness.lrj_holds_source, unit: ^lrj_holds_cu)
   ) {
     v2.std.diagnostic.Rejected { diagnostics: d } => d.head.reason == ^refinement_obligation_undischargeable
     v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
@@ -216,7 +208,7 @@ test fn lrj_string_holding_predicate_is_refused_undischargeable_never_admitted_h
 
 test fn lrj_string_violated_predicate_is_refused_undischargeable_never_admitted_holds() -> Bool {
   match v2.test.lens_common.checked_program_fixture.claim_checked_program(
-    fixture: v2.test.claim.compiler.literal_refinement_judgment_witness.lrj_fixture(source: v2.test.claim.compiler.literal_refinement_judgment_witness.lrj_violated_source, unit: ^lrj_violated_cu, subject: ^lrj_arg)
+    fixture: v2.test.claim.compiler.literal_refinement_judgment_witness.lrj_fixture(source: v2.test.claim.compiler.literal_refinement_judgment_witness.lrj_violated_source, unit: ^lrj_violated_cu)
   ) {
     v2.std.diagnostic.Rejected { diagnostics: d } => d.head.reason == ^refinement_obligation_undischargeable
     v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
@@ -228,7 +220,6 @@ test fn lrj_string_violated_predicate_is_refused_at_record_field_holds() -> Bool
     fixture: v2.test.claim.compiler.literal_refinement_judgment_witness.lrj_fixture(
       source: v2.test.claim.compiler.literal_refinement_judgment_witness.lrj_violated_field_source,
       unit: ^lrj_violated_field_cu,
-      subject: ^lrj_field
     )
   ) {
     v2.std.diagnostic.Rejected { diagnostics: d } => d.head.reason == ^refinement_obligation_undischargeable
@@ -242,7 +233,6 @@ test fn lrj_string_holding_predicate_admits_literal_at_record_field_holds() -> B
       fixture: v2.test.claim.compiler.literal_refinement_judgment_witness.lrj_fixture(
         source: v2.test.claim.compiler.literal_refinement_judgment_witness.lrj_string_holds_field_source,
         unit: ^lrj_string_holds_field_cu,
-        subject: ^lrj_field
       )
     )
   )
@@ -254,7 +244,6 @@ test fn lrj_probe_int_violated_code_is_4_holds() -> Bool {
       fixture: v2.test.claim.compiler.literal_refinement_judgment_witness.lrj_fixture(
         source: v2.test.claim.compiler.literal_refinement_judgment_witness.lrj_int_violated_source,
         unit: ^lrj_int_violated_probe_cu,
-        subject: ^lrj_arg
       )
     )
   ) == 4
@@ -266,7 +255,6 @@ test fn lrj_probe_int_violated_field_code_is_4_holds() -> Bool {
       fixture: v2.test.claim.compiler.literal_refinement_judgment_witness.lrj_fixture(
         source: v2.test.claim.compiler.literal_refinement_judgment_witness.lrj_int_violated_field_source,
         unit: ^lrj_int_violated_field_probe_cu,
-        subject: ^lrj_field
       )
     )
   ) == 4
