@@ -13442,7 +13442,7 @@ fn belt_line_integrated_sources(commits: std.types.List<gunbc.scm.repository_env
   match gunbc.scm.ancestry.ancestry_walk(start: head, history: gunbc.scm.repository_envelope.repository_history(commits: commits)) {
     gunbc.scm.ancestry.AncestryBrokenAt { commit: _, missing_parent: _ } => LineSourcesUnreadable { detail: "the head's ancestry is broken, so the integrations on its line cannot be enumerated" }
     gunbc.scm.ancestry.AncestryStartNotInHistory { start: _ } => LineSourcesUnreadable { detail: "the head is not a commit of its own envelope" }
-    gunbc.scm.ancestry.AncestryRevisitsgunbc.roadmap.roadmap_belt_actuate.ommit { detected_from: _ } => LineSourcesUnreadable { detail: "the head's ancestry revisits a commit, which is envelope damage" }
+    gunbc.scm.ancestry.AncestryRevisitsACommit { detected_from: _ } => LineSourcesUnreadable { detail: "the head's ancestry revisits a commit, which is envelope damage" }
     gunbc.scm.ancestry.AncestryTraced { chain } =>
       fold(chain, init: LineSourcesRead { sources: [] }, f: (acc, at) =>
         match acc {
@@ -13539,7 +13539,7 @@ type BeltLegacyCaptureBase {
 
 fn belt_legacy_capture_base(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, source: gunbc.scm.repository_envelope.RepositoryCommit) -> BeltBaseSha {
   match gunbc.roadmap.roadmap_belt_commit.belt_candidate_commit_subject(message: source.message) {
-    gunbc.roadmap.roadmap_belt_commit.Notgunbc.roadmap.roadmap_belt_actuate.andidateCommit => BaseShaUnobserved { reason: join(["commit ", to_string(std.minted_identity.minted_id_ordinal(id: source.reference.identity)), "'s message '", source.message, "' names no capturing attempt"], "") }
+    gunbc.roadmap.roadmap_belt_commit.NotACandidateCommit => BaseShaUnobserved { reason: join(["commit ", to_string(std.minted_identity.minted_id_ordinal(id: source.reference.identity)), "'s message '", source.message, "' names no capturing attempt"], "") }
     gunbc.roadmap.roadmap_belt_commit.CandidateCommitSubjectRefused { detail } => BaseShaUnobserved { reason: join(["commit ", to_string(std.minted_identity.minted_id_ordinal(id: source.reference.identity)), "'s capturing attempt is refused: ", detail], "") }
     gunbc.roadmap.roadmap_belt_commit.CandidateCommitSubjectHeld { subject } =>
       belt_scm_base_sha_observe(
@@ -13588,7 +13588,7 @@ fn belt_legacy_intake_plan(commits: std.types.List<gunbc.scm.repository_envelope
                         gunbc.scm.ancestry.RootCommit => BeltLegacyPlanAcc { records: concat([gunbc.scm.repository_envelope.LegacyIntakeRecord { commit: c.reference, intake: gunbc.scm.intake.IntakeBase { revision: base_revision }, work: gunbc.scm.intake.NoWork }], acc.records), refused: none }
                         gunbc.scm.ancestry.DescendsFrom { parent: _ } =>
                           match gunbc.roadmap.roadmap_belt_commit.belt_candidate_commit_subject(message: c.message) {
-                            gunbc.roadmap.roadmap_belt_commit.Notgunbc.roadmap.roadmap_belt_actuate.andidateCommit => BeltLegacyPlanAcc { records: concat([gunbc.scm.repository_envelope.LegacyIntakeRecord { commit: c.reference, intake: gunbc.scm.intake.IntakeNone, work: gunbc.scm.intake.NoWork }], acc.records), refused: none }
+                            gunbc.roadmap.roadmap_belt_commit.NotACandidateCommit => BeltLegacyPlanAcc { records: concat([gunbc.scm.repository_envelope.LegacyIntakeRecord { commit: c.reference, intake: gunbc.scm.intake.IntakeNone, work: gunbc.scm.intake.NoWork }], acc.records), refused: none }
                             gunbc.roadmap.roadmap_belt_commit.CandidateCommitSubjectRefused { detail } => BeltLegacyPlanAcc { records: acc.records, refused: Present { value: join(["candidate ", to_string(std.minted_identity.minted_id_ordinal(id: c.reference.identity)), "'s capturing attempt is refused: ", detail], "") } }
                             gunbc.roadmap.roadmap_belt_commit.CandidateCommitSubjectHeld { subject } =>
                               match (observed |> filter(o => o.commit == std.minted_identity.minted_id_ordinal(id: c.reference.identity))).first() {
@@ -13640,7 +13640,7 @@ fn belt_scm_intake_convert(instance: gunbc.roadmap.roadmap_dashboard_instance.Ho
     gunbc.scm.repository_load.RepositoryLoaded { path: _, envelope, generation } => {
       let observed = envelope.commits
         |> filter(c => match c.intake {
-          gunbc.scm.intake.IntakeUnrecordedByFormat => match gunbc.roadmap.roadmap_belt_commit.belt_candidate_commit_subject(message: c.message) { gunbc.roadmap.roadmap_belt_commit.CandidateCommitSubjectHeld { subject: _ } => true gunbc.roadmap.roadmap_belt_commit.CandidateCommitSubjectRefused { detail: _ } => false gunbc.roadmap.roadmap_belt_commit.Notgunbc.roadmap.roadmap_belt_actuate.andidateCommit => false }
+          gunbc.scm.intake.IntakeUnrecordedByFormat => match gunbc.roadmap.roadmap_belt_commit.belt_candidate_commit_subject(message: c.message) { gunbc.roadmap.roadmap_belt_commit.CandidateCommitSubjectHeld { subject: _ } => true gunbc.roadmap.roadmap_belt_commit.CandidateCommitSubjectRefused { detail: _ } => false gunbc.roadmap.roadmap_belt_commit.NotACandidateCommit => false }
           gunbc.scm.intake.IntakeNone => false
           gunbc.scm.intake.IntakeBase { revision: _ } => false
           gunbc.scm.intake.IntakeAdvance { from: _, to: _ } => false
@@ -13773,7 +13773,7 @@ fn belt_supersession_refusal_detail(cause: gunbc.scm.repository_envelope.Superse
     gunbc.scm.repository_envelope.SupersessionNotStale { named } => join(["commit ", to_string(std.minted_identity.minted_id_ordinal(id: named.identity)), " integrated a capture that is not stale"], "")
     gunbc.scm.repository_envelope.SupersessionAlreadySuperseded { named, by } => join(["commit ", to_string(std.minted_identity.minted_id_ordinal(id: named.identity)), " is already superseded by commit ", to_string(std.minted_identity.minted_id_ordinal(id: by.identity))], "")
     gunbc.scm.repository_envelope.SupersessionSourceNotFresh { source } => join(["source ", to_string(std.minted_identity.minted_id_ordinal(id: source.identity)), " is not a fresh capture against its own intake"], "")
-    gunbc.scm.repository_envelope.SupersessionSourceNotgunbc.roadmap.roadmap_belt_actuate.apture { source } => join(["commit ", to_string(std.minted_identity.minted_id_ordinal(id: source.identity)), " is not a capture, so it cannot be a recapture of anything"], "")
+    gunbc.scm.repository_envelope.SupersessionSourceNotACapture { source } => join(["commit ", to_string(std.minted_identity.minted_id_ordinal(id: source.identity)), " is not a capture, so it cannot be a recapture of anything"], "")
     gunbc.scm.repository_envelope.SupersessionWorkMismatch { stale, source } => join(["source ", to_string(std.minted_identity.minted_id_ordinal(id: source.identity)), " does not capture the work stale capture ", to_string(std.minted_identity.minted_id_ordinal(id: stale.identity)), " captured, so it is not its recapture"], "")
     gunbc.scm.repository_envelope.SupersessionMergeBaseRefused { refusal: _ } => "the recapture and the line before the stale integration share no derivable merge base"
   }

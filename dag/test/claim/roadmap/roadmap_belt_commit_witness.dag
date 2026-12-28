@@ -14,7 +14,8 @@ test fn a_terminal_worktree_without_a_submission_is_a_checkpoint_not_a_candidate
     entries_nul: " M a.dag\0",
     submission: gunbc.roadmap.roadmap_submission.SubmissionAbsent,
     captures: [],
-  , counts: gunbc.roadmap.roadmap_provider_events.ProviderRunBoundaryCounts { boundaries_written: 1, resume_slots_may_have_started: 1 }) {
+    counts: gunbc.roadmap.roadmap_provider_events.ProviderRunBoundaryCounts { boundaries_written: 1, resume_slots_may_have_started: 1 },
+  ) {
     gunbc.roadmap.roadmap_belt_commit.CheckpointCommitNeeded { message, note: _ } => message == "dispatch checkpoint: rn_n1 aabc"
     gunbc.roadmap.roadmap_belt_commit.CandidateCommitNeeded { message: _, submission: _, digest: _ } => false
     gunbc.roadmap.roadmap_belt_commit.CommitNotNeeded { reason: _ } => false
@@ -30,7 +31,8 @@ test fn a_budget_spent_worktree_without_a_submission_is_preserved_as_a_checkpoin
     entries_nul: " M a.dag\0",
     submission: gunbc.roadmap.roadmap_submission.SubmissionAbsent,
     captures: [],
-  , counts: gunbc.roadmap.roadmap_provider_events.ProviderRunBoundaryCounts { boundaries_written: 1, resume_slots_may_have_started: 1 }) {
+    counts: gunbc.roadmap.roadmap_provider_events.ProviderRunBoundaryCounts { boundaries_written: 1, resume_slots_may_have_started: 1 },
+  ) {
     gunbc.roadmap.roadmap_belt_commit.CheckpointCommitNeeded { message: _, note } =>
       match note {
         _ => note != ""
@@ -49,7 +51,8 @@ test fn a_fresh_ready_submission_makes_the_commit_a_candidate() -> Bool {
     entries_nul: " M a.dag\0",
     submission: (gunbc.roadmap.roadmap_submission.SubmissionDeclared { submission: ready_submission(), digest: gunbc.roadmap.roadmap_submission.submission_digest(submission: ready_submission()) }),
     captures: [],
-  , counts: gunbc.roadmap.roadmap_provider_events.ProviderRunBoundaryCounts { boundaries_written: 1, resume_slots_may_have_started: 1 }) {
+    counts: gunbc.roadmap.roadmap_provider_events.ProviderRunBoundaryCounts { boundaries_written: 1, resume_slots_may_have_started: 1 },
+  ) {
     gunbc.roadmap.roadmap_belt_commit.CandidateCommitNeeded { message, submission: _, digest: _ } => message == "dispatch candidate: rn_n1 aabc"
     gunbc.roadmap.roadmap_belt_commit.CheckpointCommitNeeded { message: _, note: _ } => false
     gunbc.roadmap.roadmap_belt_commit.CommitNotNeeded { reason: _ } => false
@@ -65,7 +68,8 @@ test fn an_undecodable_submission_is_not_a_declaration() -> Bool {
     entries_nul: " M a.dag\0",
     submission: (gunbc.roadmap.roadmap_submission.SubmissionUndecodable { reason: "not json" }),
     captures: [],
-  , counts: gunbc.roadmap.roadmap_provider_events.ProviderRunBoundaryCounts { boundaries_written: 1, resume_slots_may_have_started: 1 }) {
+    counts: gunbc.roadmap.roadmap_provider_events.ProviderRunBoundaryCounts { boundaries_written: 1, resume_slots_may_have_started: 1 },
+  ) {
     gunbc.roadmap.roadmap_belt_commit.CheckpointCommitNeeded { message: _, note } => note != ""
     gunbc.roadmap.roadmap_belt_commit.CandidateCommitNeeded { message: _, submission: _, digest: _ } => false
     gunbc.roadmap.roadmap_belt_commit.CommitNotNeeded { reason: _ } => false
@@ -81,7 +85,8 @@ test fn commit_is_not_needed_for_a_completed_clean_worktree() -> Bool {
     entries_nul: "",
     submission: gunbc.roadmap.roadmap_submission.SubmissionAbsent,
     captures: [],
-  , counts: gunbc.roadmap.roadmap_provider_events.ProviderRunBoundaryCounts { boundaries_written: 1, resume_slots_may_have_started: 1 }) {
+    counts: gunbc.roadmap.roadmap_provider_events.ProviderRunBoundaryCounts { boundaries_written: 1, resume_slots_may_have_started: 1 },
+  ) {
     gunbc.roadmap.roadmap_belt_commit.CommitNotNeeded { reason: _ } => true
     gunbc.roadmap.roadmap_belt_commit.CheckpointCommitNeeded { message: _, note: _ } => false
     gunbc.roadmap.roadmap_belt_commit.CandidateCommitNeeded { message: _, submission: _, digest: _ } => false
@@ -97,7 +102,8 @@ test fn commit_is_not_needed_while_the_provider_runs() -> Bool {
     entries_nul: " M a.dag\0",
     submission: (gunbc.roadmap.roadmap_submission.SubmissionDeclared { submission: ready_submission(), digest: gunbc.roadmap.roadmap_submission.submission_digest(submission: ready_submission()) }),
     captures: [],
-  , counts: gunbc.roadmap.roadmap_provider_events.ProviderRunBoundaryCounts { boundaries_written: 1, resume_slots_may_have_started: 1 }) {
+    counts: gunbc.roadmap.roadmap_provider_events.ProviderRunBoundaryCounts { boundaries_written: 1, resume_slots_may_have_started: 1 },
+  ) {
     gunbc.roadmap.roadmap_belt_commit.CommitNotNeeded { reason: _ } => true
     gunbc.roadmap.roadmap_belt_commit.CheckpointCommitNeeded { message: _, note: _ } => false
     gunbc.roadmap.roadmap_belt_commit.CandidateCommitNeeded { message: _, submission: _, digest: _ } => false
