@@ -49,7 +49,7 @@ data entry_line_claims_cause: String = "the claims answers come from the receipt
 
 data entry_round_without_run_cause: String = "a round of the receipt carries no run object"
 
-data entry_snapshot_missing_cause: String = "the rounds of the receipt carry no run snapshot commit: "
+data entry_snapshot_missing_cause: String = "a round of the receipt carries no run snapshot commit"
 
 data entry_repository_dir: String = "."
 
@@ -254,29 +254,31 @@ fn entry_requests_asked(requests: std.types.List<extdeps.languages.json.emit.Jso
   )
 }
 
-fn entry_round_asked(round: extdeps.languages.json.emit.JsonValue) -> std.optional.Optional<std.types.List<std.types.NonEmptyStr>> {
+fn entry_round_asked(round: extdeps.languages.json.emit.JsonValue) -> EntryReadout<std.types.List<std.types.NonEmptyStr>> {
   match entry_round_run(round: round) {
-    std.optional.Absent => std.optional.Absent
-    std.optional.Present { value: run } =>
-      match entry_array(v: run, key: "requests") {
-        std.optional.Absent => std.optional.Present { value: [] }
-        std.optional.Present { value: requests } => entry_requests_asked(requests: requests)
-      }
+    std.optional.Absent => EntryReadoutBad { cause: entry_round_without_run_cause }
+    std.optional.Present { value: run } => match entry_run_asked(run: run) {
+      std.optional.Absent => EntryReadoutBad { cause: entry_round_without_requests_cause }
+      std.optional.Present { value: labels } => EntryReadoutOk { value: labels }
+    }
   }
 }
 
-fn entry_round_snapshot(round: extdeps.languages.json.emit.JsonValue) -> std.optional.Optional<std.types.NonEmptyStr> {
-  match entry_round_run(round: round) {
+fn entry_run_asked(run: extdeps.languages.json.emit.JsonValue) -> std.optional.Optional<std.types.List<std.types.NonEmptyStr>> {
+  match entry_array(v: run, key: "requests") {
     std.optional.Absent => std.optional.Absent
-    std.optional.Present { value: run } =>
-      match entry_optional_string(v: run, key: "snapshot_commit") {
-        std.optional.Absent => std.optional.Absent
-        std.optional.Present { value: commit } =>
-          if std.types.string_non_empty(value: commit) {
-            std.optional.Present { value: commit as std.types.NonEmptyStr }
-          } else {
-            std.optional.Absent
-          }
+    std.optional.Present { value: requests } => entry_requests_asked(requests: requests)
+  }
+}
+
+fn entry_run_snapshot(run: extdeps.languages.json.emit.JsonValue) -> std.optional.Optional<std.types.NonEmptyStr> {
+  match entry_optional_string(v: run, key: "snapshot_commit") {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: commit } =>
+      if std.types.string_non_empty(value: commit) {
+        std.optional.Present { value: commit as std.types.NonEmptyStr }
+      } else {
+        std.optional.Absent
       }
   }
 }
@@ -288,9 +290,12 @@ fn entry_receipt_snapshot(doc: extdeps.languages.json.emit.JsonValue) -> EntryRe
       match std.algebra.list_head(xs: rounds) {
         std.optional.Absent => EntryReadoutBad { cause: entry_missing_rounds_cause }
         std.optional.Present { value: round } =>
-          match entry_round_snapshot(round: round) {
+          match entry_round_run(round: round) {
             std.optional.Absent => EntryReadoutBad { cause: entry_round_without_run_cause }
-            std.optional.Present { value: commit } => EntryReadoutOk { value: commit }
+            std.optional.Present { value: run } => match entry_run_snapshot(run: run) {
+              std.optional.Absent => EntryReadoutBad { cause: entry_snapshot_missing_cause }
+              std.optional.Present { value: commit } => EntryReadoutOk { value: commit }
+            }
           }
       }
   }
@@ -305,8 +310,8 @@ fn entry_asked_labels(doc: extdeps.languages.json.emit.JsonValue) -> EntryReadou
           EntryReadoutBad { cause } => EntryReadoutBad { cause: cause }
           EntryReadoutOk { value: kept } =>
             match entry_round_asked(round: r) {
-              std.optional.Absent => EntryReadoutBad { cause: entry_round_without_run_cause }
-              std.optional.Present { value: labels } => EntryReadoutOk { value: concat(kept, labels) }
+              EntryReadoutBad { cause } => EntryReadoutBad { cause: cause }
+              EntryReadoutOk { value: labels } => EntryReadoutOk { value: concat(kept, labels) }
             }
         }
       )

@@ -235,13 +235,6 @@ fn cutover_verdict_word(verdict: gunbc.target_invocation.ClaimRouteVerdict) -> S
   }
 }
 
-fn cutover_heal_findings(outcome: gunbc.heal_check.HealCheckOutcome) -> std.types.List<gunbc.heal_check.HealFinding> {
-  match outcome {
-    gunbc.heal_check.HealChecked { work: _, mirrors: _, artifacts: _, findings } => findings
-    gunbc.heal_check.HealNotEmittable { cause: _ } => []
-  }
-}
-
 fn cutover_work_of(work: CutoverWork, kind: CutoverWorkKind) -> std.optional.Optional<WorkAnswer> {
   match kind {
     FileRoute => work.file_route
@@ -278,13 +271,6 @@ fn cutover_label_in(labels: std.types.List<std.types.NonEmptyStr>, label: std.ty
 
 fn cutover_answers_for(work: CutoverWork, label: std.types.NonEmptyStr) -> std.types.List<ClaimAnswer> {
   fold(filter(cutover_requests_of(work: work), r => r.asked == label), init: [], f: (acc, r) => concat(acc, filter(r.answers, a => a.label == label)))
-}
-
-fn cutover_request_exit(work: CutoverWork, label: std.types.NonEmptyStr) -> Int {
-  match std.algebra.list_head(xs: filter(cutover_requests_of(work: work), r => r.asked == label)) {
-    std.optional.Present { value } => value.exit
-    std.optional.Absent => 0
-  }
 }
 
 fn cutover_answer_of(work: CutoverWork, label: std.types.NonEmptyStr) -> std.optional.Optional<ClaimAnswer> {
