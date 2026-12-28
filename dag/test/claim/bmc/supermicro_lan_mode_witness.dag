@@ -6,8 +6,8 @@ fn mc_info(firmware: String, manufacturer: String, product: String) -> String {
 }
 
 data lionel_lan_print: String = "IP Address Source       : DHCP Address\nIP Address              : 192.168.0.71\nMAC Address             : 0c:c4:7a:45:1a:0e\n"
-data lionel_neighbour: String = "192.168.0.71 dev enP3p3s0f0 lladdr 0c:c4:7a:45:1a:0e REACHABLE \n"
-data bridged_neighbour: String = "192.168.0.71 dev enP3p6s0 lladdr 66:d8:12:66:9f:67 REACHABLE \n"
+data lionel_neighbour: String = "192.168.0.71 lladdr 0c:c4:7a:45:1a:0e REACHABLE \n"
+data bridged_neighbour: String = "192.168.0.71 lladdr 66:d8:12:66:9f:67 REACHABLE \n"
 
 fn lionel(reply: String) -> gunbc.bmc.supermicro_lan_mode_control.LanModeReading {
   gunbc.bmc.supermicro_lan_mode_control.lan_mode_reading(mc_info: mc_info(firmware: "3.16", manufacturer: "47488", product: "48145 (0xbc11)"), mode_reply: reply, lan_print: lionel_lan_print)
@@ -28,35 +28,96 @@ fn refused(d: std.upsert_decision.UpsertDecision<gunbc.bmc.supermicro_lan_mode_c
   match d { std.upsert_decision.Refuse { reason: _ } => true  _ => false }
 }
 
-fn reached_with(neighbours: String) -> Bool {
-  gunbc.bmc.supermicro_lan_mode_control.controller_is_reached(reading: lionel(reply: " 01\n"), sighting: gunbc.bmc.supermicro_lan_mode_control.controller_sighting(neighbours: neighbours))
+fn exited(code: Int, stdout: String) -> gunbc.bmc.supermicro_lan_mode_control.LegReply {
+  gunbc.bmc.supermicro_lan_mode_control.LegExited { code: code, stdout: stdout }
 }
 
-fn run(arms: Bool, held: std.types.List<extdeps.bmc.supermicro_lan_mode.SupermicroLanMode>, disarms: Bool) -> gunbc.bmc.supermicro_lan_mode_control.LanModeOutcome {
+data on_segment: String = "192.168.0.71 dev enP3p3s0f0 src 192.168.0.76 uid 0 \\    cache \n"
+data routed: String = "192.168.0.71 via 192.168.0.1 dev enP3p3s0f0 src 10.0.0.5 uid 0 \\    cache \n"
+
+fn probe(route: String, gateway: Int, cleared: Int, echo: Int, neighbours: String) -> gunbc.bmc.supermicro_lan_mode_control.ControllerProbe {
+  gunbc.bmc.supermicro_lan_mode_control.ControllerProbe {
+    route: exited(code: 0, stdout: route),
+    gateway: exited(code: gateway, stdout: ""),
+    cleared: exited(code: cleared, stdout: ""),
+    echo: exited(code: echo, stdout: ""),
+    neighbours: exited(code: 0, stdout: neighbours),
+  }
+}
+
+fn reach_of(p: gunbc.bmc.supermicro_lan_mode_control.ControllerProbe) -> gunbc.bmc.supermicro_lan_mode_control.ControllerReach {
+  gunbc.bmc.supermicro_lan_mode_control.controller_reach(reading: lionel(reply: " 00\n"), probe: p)
+}
+
+fn unobservable(r: gunbc.bmc.supermicro_lan_mode_control.ControllerReach) -> Bool {
+  match r { gunbc.bmc.supermicro_lan_mode_control.ReachUnobservable { cause: _ } => true  _ => false }
+}
+
+fn unreached(r: gunbc.bmc.supermicro_lan_mode_control.ControllerReach) -> Bool {
+  match r { gunbc.bmc.supermicro_lan_mode_control.ControllerUnreached { cause: _ } => true  _ => false }
+}
+
+fn recovery(reach: gunbc.bmc.supermicro_lan_mode_control.ControllerReach) -> std.upsert_decision.UpsertDecision<gunbc.bmc.supermicro_lan_mode_control.LanModeSwitch> {
+  gunbc.bmc.supermicro_lan_mode_control.lan_mode_decision(desired: extdeps.bmc.supermicro_lan_mode.LanOnboard, reading: lionel(reply: " 00\n"), reach: reach, restore: gunbc.bmc.supermicro_lan_mode_control.NoRestorePending, policy: gunbc.bmc.supermicro_lan_mode_control.RecoverUnreached)
+}
+
+type Settled {
+  stage: gunbc.bmc.supermicro_lan_mode_control.LanSettleStage
+  mode: extdeps.bmc.supermicro_lan_mode.SupermicroLanMode
+}
+
+data every_settle: std.types.List<Settled> = [
+  Settled { stage: gunbc.bmc.supermicro_lan_mode_control.HeldFromTheStart, mode: extdeps.bmc.supermicro_lan_mode.LanDedicated },
+  Settled { stage: gunbc.bmc.supermicro_lan_mode_control.BeforeRestoreCancelled, mode: extdeps.bmc.supermicro_lan_mode.LanDedicated },
+  Settled { stage: gunbc.bmc.supermicro_lan_mode_control.AfterRestoreCancelled, mode: extdeps.bmc.supermicro_lan_mode.LanDedicated },
+  Settled { stage: gunbc.bmc.supermicro_lan_mode_control.AfterRestoreWritten, mode: extdeps.bmc.supermicro_lan_mode.LanOnboard },
+]
+
+fn every_settle_but(stages: std.types.List<gunbc.bmc.supermicro_lan_mode_control.LanSettleStage>) -> std.types.List<Settled> {
+  filter(every_settle, e => !any(stages, x => x == e.stage))
+}
+
+fn run_from(reply: String, first: gunbc.bmc.supermicro_lan_mode_control.RestoreStanding, last: gunbc.bmc.supermicro_lan_mode_control.RestoreStanding, arms: Bool, held: std.types.List<Settled>, cancels: Bool) -> gunbc.bmc.supermicro_lan_mode_control.LanModeOutcome {
   gunbc.bmc.supermicro_lan_mode_control.switch_lan_mode_over(
     desired: extdeps.bmc.supermicro_lan_mode.LanDedicated,
-    decision: gunbc.bmc.supermicro_lan_mode_control.lan_mode_decision(desired: extdeps.bmc.supermicro_lan_mode.LanDedicated, reading: lionel(reply: " 01\n"), reached: true, policy: gunbc.bmc.supermicro_lan_mode_control.SwitchWhileReached),
-    ports: gunbc.bmc.supermicro_lan_mode_control.LanModePorts { arm: fn(_r) { arms }, write: fn(_a) { true }, settles: fn(m) { any(held, h => h == m) }, disarm: fn() { disarms } },
+    decision: gunbc.bmc.supermicro_lan_mode_control.lan_mode_decision(desired: extdeps.bmc.supermicro_lan_mode.LanDedicated, reading: lionel(reply: reply), reach: gunbc.bmc.supermicro_lan_mode_control.ControllerReached, restore: first, policy: gunbc.bmc.supermicro_lan_mode_control.SwitchWhileReached),
+    ports: gunbc.bmc.supermicro_lan_mode_control.LanModePorts { arm: fn(_r) { arms }, write: fn(_a) { true }, settles: fn(stage, m) { any(held, h => h.stage == stage && h.mode == m) }, cancel: fn() { cancels }, restore: fn() { last } },
   )
+}
+
+fn run(arms: Bool, held: std.types.List<Settled>, cancels: Bool) -> gunbc.bmc.supermicro_lan_mode_control.LanModeOutcome {
+  run_from(reply: " 01\n", first: gunbc.bmc.supermicro_lan_mode_control.NoRestorePending, last: gunbc.bmc.supermicro_lan_mode_control.NoRestorePending, arms: arms, held: held, cancels: cancels)
+}
+
+fn retry(first: gunbc.bmc.supermicro_lan_mode_control.RestoreStanding, last: gunbc.bmc.supermicro_lan_mode_control.RestoreStanding, held: std.types.List<Settled>) -> gunbc.bmc.supermicro_lan_mode_control.LanModeOutcome {
+  run_from(reply: " 00\n", first: first, last: last, arms: true, held: held, cancels: true)
+}
+
+fn standing_of(code: Int, stdout: String) -> gunbc.bmc.supermicro_lan_mode_control.RestoreStanding {
+  gunbc.bmc.supermicro_lan_mode_control.restore_standing(units: exited(code: code, stdout: stdout))
+}
+
+fn was_refused(o: gunbc.bmc.supermicro_lan_mode_control.LanModeOutcome) -> Bool {
+  match o { gunbc.bmc.supermicro_lan_mode_control.LanModeRefused { reason: _ } => true  _ => false }
 }
 
 test fn each_documented_mode_byte_is_read_and_no_other() -> Bool {
   reads_as(r: lionel(reply: " 00\n"), mode: extdeps.bmc.supermicro_lan_mode.LanDedicated)
     && reads_as(r: lionel(reply: " 01\n"), mode: extdeps.bmc.supermicro_lan_mode.LanOnboard)
     && reads_as(r: lionel(reply: " 02\n"), mode: extdeps.bmc.supermicro_lan_mode.LanFailover)
-    && refused(d: gunbc.bmc.supermicro_lan_mode_control.lan_mode_decision(desired: extdeps.bmc.supermicro_lan_mode.LanOnboard, reading: lionel(reply: " 03\n"), reached: true, policy: gunbc.bmc.supermicro_lan_mode_control.SwitchWhileReached))
-    && refused(d: gunbc.bmc.supermicro_lan_mode_control.lan_mode_decision(desired: extdeps.bmc.supermicro_lan_mode.LanOnboard, reading: lionel(reply: " 01 00\n"), reached: true, policy: gunbc.bmc.supermicro_lan_mode_control.SwitchWhileReached))
+    && refused(d: gunbc.bmc.supermicro_lan_mode_control.lan_mode_decision(desired: extdeps.bmc.supermicro_lan_mode.LanOnboard, reading: lionel(reply: " 03\n"), reach: gunbc.bmc.supermicro_lan_mode_control.ControllerReached, restore: gunbc.bmc.supermicro_lan_mode_control.NoRestorePending, policy: gunbc.bmc.supermicro_lan_mode_control.SwitchWhileReached))
+    && refused(d: gunbc.bmc.supermicro_lan_mode_control.lan_mode_decision(desired: extdeps.bmc.supermicro_lan_mode.LanOnboard, reading: lionel(reply: " 01 00\n"), reach: gunbc.bmc.supermicro_lan_mode_control.ControllerReached, restore: gunbc.bmc.supermicro_lan_mode_control.NoRestorePending, policy: gunbc.bmc.supermicro_lan_mode_control.SwitchWhileReached))
 }
 
 test fn a_read_on_one_firmware_admits_no_write_and_another_firmware_admits_nothing() -> Bool {
   reads_as(r: h11(firmware: "1.52"), mode: extdeps.bmc.supermicro_lan_mode.LanFailover)
-    && refused(d: gunbc.bmc.supermicro_lan_mode_control.lan_mode_decision(desired: extdeps.bmc.supermicro_lan_mode.LanOnboard, reading: h11(firmware: "1.52"), reached: true, policy: gunbc.bmc.supermicro_lan_mode_control.SwitchWhileReached))
+    && refused(d: gunbc.bmc.supermicro_lan_mode_control.lan_mode_decision(desired: extdeps.bmc.supermicro_lan_mode.LanOnboard, reading: h11(firmware: "1.52"), reach: gunbc.bmc.supermicro_lan_mode_control.ControllerReached, restore: gunbc.bmc.supermicro_lan_mode_control.NoRestorePending, policy: gunbc.bmc.supermicro_lan_mode_control.SwitchWhileReached))
     && !reads_as(r: h11(firmware: "1.71"), mode: extdeps.bmc.supermicro_lan_mode.LanFailover)
     && extdeps.bmc.supermicro_lan_mode.supermicro_lan_mode_set_argv(form: extdeps.bmc.supermicro_lan_mode.AmiLanCommand, mode: extdeps.bmc.supermicro_lan_mode.LanOnboard) == none
 }
 
 test fn a_switch_carries_its_own_way_back() -> Bool {
-  match gunbc.bmc.supermicro_lan_mode_control.lan_mode_decision(desired: extdeps.bmc.supermicro_lan_mode.LanFailover, reading: lionel(reply: " 01\n"), reached: true, policy: gunbc.bmc.supermicro_lan_mode_control.SwitchWhileReached) {
+  match gunbc.bmc.supermicro_lan_mode_control.lan_mode_decision(desired: extdeps.bmc.supermicro_lan_mode.LanFailover, reading: lionel(reply: " 01\n"), reach: gunbc.bmc.supermicro_lan_mode_control.ControllerReached, restore: gunbc.bmc.supermicro_lan_mode_control.NoRestorePending, policy: gunbc.bmc.supermicro_lan_mode_control.SwitchWhileReached) {
     std.upsert_decision.Apply { plan: p } =>
       p.apply == ["ipmitool", "raw", "0x30", "0x70", "0x0c", "0x01", "0x02"]
         && p.restore == ["ipmitool", "raw", "0x30", "0x70", "0x0c", "0x01", "0x01"]
@@ -65,38 +126,82 @@ test fn a_switch_carries_its_own_way_back() -> Bool {
 }
 
 test fn only_the_controller_s_own_mac_counts_as_reached() -> Bool {
-  reached_with(neighbours: lionel_neighbour)
-    && !reached_with(neighbours: bridged_neighbour)
-    && !reached_with(neighbours: "192.168.0.71 dev enP3p3s0f0 FAILED \n")
+  gunbc.bmc.supermicro_lan_mode_control.controller_is_reached(reach: reach_of(p: probe(route: on_segment, gateway: 0, cleared: 0, echo: 0, neighbours: lionel_neighbour)))
+    && unobservable(r: reach_of(p: probe(route: on_segment, gateway: 0, cleared: 0, echo: 0, neighbours: bridged_neighbour)))
+    && unobservable(r: reach_of(p: probe(route: on_segment, gateway: 0, cleared: 0, echo: 0, neighbours: "192.168.0.71 FAILED \n")))
+}
+
+test fn a_silent_controller_is_told_apart_from_an_observer_that_cannot_look() -> Bool {
+  unreached(r: reach_of(p: probe(route: on_segment, gateway: 0, cleared: 0, echo: 1, neighbours: "")))
+    && unobservable(r: reach_of(p: probe(route: on_segment, gateway: 1, cleared: 0, echo: 1, neighbours: "")))
+    && unobservable(r: reach_of(p: probe(route: on_segment, gateway: 0, cleared: 255, echo: 1, neighbours: "")))
+    && unobservable(r: reach_of(p: probe(route: on_segment, gateway: 0, cleared: 0, echo: 255, neighbours: "")))
+    && unobservable(r: reach_of(p: probe(route: routed, gateway: 0, cleared: 0, echo: 1, neighbours: "")))
+}
+
+test fn a_controller_without_an_address_is_unreached_even_though_its_address_answers() -> Bool {
+  let reading = gunbc.bmc.supermicro_lan_mode_control.lan_mode_reading(mc_info: mc_info(firmware: "3.16", manufacturer: "47488", product: "48145 (0xbc11)"), mode_reply: " 00\n", lan_print: "IP Address              : 0.0.0.0\nMAC Address             : 0c:c4:7a:45:1a:0e\n")
+  unreached(r: gunbc.bmc.supermicro_lan_mode_control.controller_reach(reading: reading, probe: probe(route: on_segment, gateway: 0, cleared: 0, echo: 0, neighbours: "")))
+}
+
+test fn recovery_writes_only_when_the_observer_saw_the_controller_silent() -> Bool {
+  !refused(d: recovery(reach: reach_of(p: probe(route: on_segment, gateway: 0, cleared: 0, echo: 1, neighbours: ""))))
+    && refused(d: recovery(reach: reach_of(p: probe(route: on_segment, gateway: 255, cleared: 255, echo: 255, neighbours: ""))))
+    && refused(d: recovery(reach: reach_of(p: probe(route: on_segment, gateway: 0, cleared: 0, echo: 0, neighbours: bridged_neighbour))))
 }
 
 test fn an_unreached_controller_is_never_a_success_and_is_switched_only_to_recover() -> Bool {
-  refused(d: gunbc.bmc.supermicro_lan_mode_control.lan_mode_decision(desired: extdeps.bmc.supermicro_lan_mode.LanOnboard, reading: lionel(reply: " 01\n"), reached: false, policy: gunbc.bmc.supermicro_lan_mode_control.SwitchWhileReached))
-    && refused(d: gunbc.bmc.supermicro_lan_mode_control.lan_mode_decision(desired: extdeps.bmc.supermicro_lan_mode.LanOnboard, reading: lionel(reply: " 00\n"), reached: false, policy: gunbc.bmc.supermicro_lan_mode_control.SwitchWhileReached))
-    && !refused(d: gunbc.bmc.supermicro_lan_mode_control.lan_mode_decision(desired: extdeps.bmc.supermicro_lan_mode.LanOnboard, reading: lionel(reply: " 00\n"), reached: false, policy: gunbc.bmc.supermicro_lan_mode_control.RecoverUnreached))
-    && match gunbc.bmc.supermicro_lan_mode_control.lan_mode_decision(desired: extdeps.bmc.supermicro_lan_mode.LanOnboard, reading: lionel(reply: " 01\n"), reached: true, policy: gunbc.bmc.supermicro_lan_mode_control.SwitchWhileReached) { std.upsert_decision.Noop => true  _ => false }
+  refused(d: gunbc.bmc.supermicro_lan_mode_control.lan_mode_decision(desired: extdeps.bmc.supermicro_lan_mode.LanOnboard, reading: lionel(reply: " 01\n"), reach: gunbc.bmc.supermicro_lan_mode_control.ControllerUnreached { cause: "no reply" }, restore: gunbc.bmc.supermicro_lan_mode_control.NoRestorePending, policy: gunbc.bmc.supermicro_lan_mode_control.SwitchWhileReached))
+    && refused(d: gunbc.bmc.supermicro_lan_mode_control.lan_mode_decision(desired: extdeps.bmc.supermicro_lan_mode.LanOnboard, reading: lionel(reply: " 00\n"), reach: gunbc.bmc.supermicro_lan_mode_control.ControllerUnreached { cause: "no reply" }, restore: gunbc.bmc.supermicro_lan_mode_control.NoRestorePending, policy: gunbc.bmc.supermicro_lan_mode_control.SwitchWhileReached))
+    && !refused(d: gunbc.bmc.supermicro_lan_mode_control.lan_mode_decision(desired: extdeps.bmc.supermicro_lan_mode.LanOnboard, reading: lionel(reply: " 00\n"), reach: gunbc.bmc.supermicro_lan_mode_control.ControllerUnreached { cause: "no reply" }, restore: gunbc.bmc.supermicro_lan_mode_control.NoRestorePending, policy: gunbc.bmc.supermicro_lan_mode_control.RecoverUnreached))
+    && match gunbc.bmc.supermicro_lan_mode_control.lan_mode_decision(desired: extdeps.bmc.supermicro_lan_mode.LanOnboard, reading: lionel(reply: " 01\n"), reach: gunbc.bmc.supermicro_lan_mode_control.ControllerReached, restore: gunbc.bmc.supermicro_lan_mode_control.NoRestorePending, policy: gunbc.bmc.supermicro_lan_mode_control.SwitchWhileReached) { std.upsert_decision.Noop => true  _ => false }
 }
 
 test fn nothing_is_switched_until_the_timed_restore_is_armed() -> Bool {
-  match run(arms: false, held: [extdeps.bmc.supermicro_lan_mode.LanDedicated, extdeps.bmc.supermicro_lan_mode.LanOnboard], disarms: true) {
-    gunbc.bmc.supermicro_lan_mode_control.LanModeRefused { reason: _ } => true
-    _ => false
-  }
+  was_refused(o: run(arms: false, held: every_settle, cancels: true))
 }
 
 test fn a_switch_that_does_not_hold_is_restored_and_is_not_a_success() -> Bool {
-  let restored = run(arms: true, held: [extdeps.bmc.supermicro_lan_mode.LanOnboard], disarms: true)
-  let lost = run(arms: true, held: [], disarms: true)
+  let restored = run(arms: true, held: every_settle_but(stages: [gunbc.bmc.supermicro_lan_mode_control.BeforeRestoreCancelled]), cancels: true)
+  let lost = run(arms: true, held: [], cancels: true)
   (match restored { gunbc.bmc.supermicro_lan_mode_control.LanModeRestored { to: t } => t == extdeps.bmc.supermicro_lan_mode.LanOnboard  _ => false })
     && (match lost { gunbc.bmc.supermicro_lan_mode_control.LanModeRestoreUnconfirmed { to: _ } => true  _ => false })
     && !gunbc.bmc.supermicro_lan_mode_control.lan_mode_outcome_settled(o: restored)
     && !gunbc.bmc.supermicro_lan_mode_control.lan_mode_outcome_settled(o: lost)
 }
 
+test fn a_switch_lost_after_its_restore_was_cancelled_is_put_back() -> Bool {
+  match run(arms: true, held: every_settle_but(stages: [gunbc.bmc.supermicro_lan_mode_control.AfterRestoreCancelled]), cancels: true) {
+    gunbc.bmc.supermicro_lan_mode_control.LanModeRestored { to: t } => t == extdeps.bmc.supermicro_lan_mode.LanOnboard
+    _ => false
+  }
+}
+
 test fn a_switch_whose_restore_cannot_be_cancelled_is_not_a_success() -> Bool {
-  let held = [extdeps.bmc.supermicro_lan_mode.LanDedicated, extdeps.bmc.supermicro_lan_mode.LanOnboard]
-  gunbc.bmc.supermicro_lan_mode_control.lan_mode_outcome_settled(o: run(arms: true, held: held, disarms: true))
-    && !gunbc.bmc.supermicro_lan_mode_control.lan_mode_outcome_settled(o: run(arms: true, held: held, disarms: false))
+  gunbc.bmc.supermicro_lan_mode_control.lan_mode_outcome_settled(o: run(arms: true, held: every_settle, cancels: true))
+    && !gunbc.bmc.supermicro_lan_mode_control.lan_mode_outcome_settled(o: run(arms: true, held: every_settle, cancels: false))
+}
+
+test fn a_retry_after_an_interrupted_switch_is_not_a_success_while_its_restore_can_still_run() -> Bool {
+  gunbc.bmc.supermicro_lan_mode_control.lan_mode_outcome_settled(o: retry(first: gunbc.bmc.supermicro_lan_mode_control.NoRestorePending, last: gunbc.bmc.supermicro_lan_mode_control.NoRestorePending, held: every_settle))
+    && was_refused(o: retry(first: gunbc.bmc.supermicro_lan_mode_control.RestorePending, last: gunbc.bmc.supermicro_lan_mode_control.NoRestorePending, held: every_settle))
+    && was_refused(o: retry(first: gunbc.bmc.supermicro_lan_mode_control.NoRestorePending, last: gunbc.bmc.supermicro_lan_mode_control.RestorePending, held: every_settle))
+    && was_refused(o: retry(first: gunbc.bmc.supermicro_lan_mode_control.RestoreUnread { cause: "no answer" }, last: gunbc.bmc.supermicro_lan_mode_control.NoRestorePending, held: every_settle))
+    && was_refused(o: retry(first: gunbc.bmc.supermicro_lan_mode_control.NoRestorePending, last: gunbc.bmc.supermicro_lan_mode_control.NoRestorePending, held: []))
+}
+
+test fn a_restore_is_absent_only_when_its_timer_and_service_both_report_idle() -> Bool {
+  standing_of(code: 0, stdout: "ActiveState=inactive\n\nActiveState=inactive\n") == gunbc.bmc.supermicro_lan_mode_control.NoRestorePending
+    && standing_of(code: 0, stdout: "ActiveState=active\n\nActiveState=inactive\n") == gunbc.bmc.supermicro_lan_mode_control.RestorePending
+    && standing_of(code: 0, stdout: "ActiveState=inactive\n\nActiveState=active\n") == gunbc.bmc.supermicro_lan_mode_control.RestorePending
+    && gunbc.bmc.supermicro_lan_mode_control.restore_refusal(standing: standing_of(code: 0, stdout: "ActiveState=inactive\n")) != none
+    && gunbc.bmc.supermicro_lan_mode_control.restore_refusal(standing: standing_of(code: 255, stdout: "")) != none
+}
+
+test fn a_controller_that_admits_no_write_can_still_be_read() -> Bool {
+  gunbc.bmc.supermicro_lan_mode_control.lan_mode_was_read(reading: h11(firmware: "1.52"))
+    && gunbc.bmc.supermicro_lan_mode_control.lan_mode_reading_text(reading: h11(firmware: "1.52"), restore: gunbc.bmc.supermicro_lan_mode_control.NoRestorePending) == "mode failover, address 192.168.0.71, MAC 0c:c4:7a:45:1a:0e"
+    && !gunbc.bmc.supermicro_lan_mode_control.lan_mode_was_read(reading: h11(firmware: "1.71"))
 }
 
 test fn the_restore_is_a_timer_on_the_host() -> Bool {

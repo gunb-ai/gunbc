@@ -1,0 +1,29 @@
+module extdeps.iputils.ping
+
+
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
+    locator: "man7.org/linux/man-pages/man8/ping.8.html"
+  }
+}
+
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
+      module_path: "extdeps.iputils.ping",
+      decl_name: "ping_binary_name",
+      field: std.decl_ref.WholeDeclaration
+    }
+  },
+  first_citation: extdeps_external_authority_anchor,
+  further_citations: []
+}
+
+data ping_binary_name: std.types.NonEmptyStr = "ping"
+
+data ping_no_reply_exit: Int = 1
+
+fn ping_once_argv(address: String) -> std.types.List<String> {
+  [ping_binary_name as String, "-c", "1", "-W", "1", address]
+}
