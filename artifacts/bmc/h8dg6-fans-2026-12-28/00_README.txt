@@ -14,5 +14,6 @@ LIMITS
 - The duty is from the unit's log, which prints a new duty only after the chip read it back. Nobody read the output registers.
 - That the alarm limits were 784, 576 and 400 RPM before, and that ipmitool sets them as the square root of the RPM, is from the
   session's notes. The limits as they are now are in readings-after.txt.
-- Later readings without a capture here: until 06:39 the fans rose twelve times for about half a minute, seven times to 28 % and
-  five times to 36 %; from then to 08:07 they stayed at 20 %. The last of these rises fell together with Ubuntu's daily update jobs.
+- From the unit's own log, read at 08:06 and not here: between 05:25 and 06:39 the fans rose briefly to 28 % (7 times) and 36 %
+  (5 times). The later ones fall together with Ubuntu's daily update jobs; the cause of the earlier ones is not known. From 06:39
+  to 08:06 the fans stayed at 20 %.
