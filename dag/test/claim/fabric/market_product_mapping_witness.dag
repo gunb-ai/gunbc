@@ -148,6 +148,7 @@ fn refusal_label(reason: product.fabric.market.MarketRefusal) -> std.types.NonEm
     product.fabric.market.MissingTimeInForce => "missing-time-in-force"
     product.fabric.market.MissingGoodTillDate => "missing-good-till-date"
     product.fabric.market.CancelRejectWithoutPendingCancel => "cancel-reject-without-pending-cancel"
+    product.fabric.market.CancelAlreadyPending => "cancel-already-pending"
   }
 }
 
@@ -430,10 +431,11 @@ fn reject_answer_holds(standing: product.fabric.market.OrderStanding<std.types.N
 }
 
 fn reject_fields_hold(standing: product.fabric.market.OrderStanding<std.types.NonEmptyStr>) -> Bool {
-  let reject = product.fabric.market.cancel_reject(standing: standing, response_to: extdeps.fix.fix_messages.OrderCancelRequest)
-  reject.cl_ord_id == "cl-market-1"
+  let reject = product.fabric.market.cancel_reject(standing: standing, response_to: extdeps.fix.fix_messages.OrderCancelRequest, request_cl_ord_id: "cl-reject-1")
+  reject.cl_ord_id == "cl-reject-1"
+    && reject.orig_cl_ord_id == "cl-market-1"
     && reject.order_id == "order-market-1"
-    && test.claim.fabric.market_product_mapping_witness.status_label(status: reject.ord_status) == "pending-cancel"
+    && test.claim.fabric.market_product_mapping_witness.status_label(status: reject.ord_status) == "new"
 }
 
 test fn a_cancel_reject_is_answered_by_its_own_message_not_by_an_execution_report() -> Bool {
@@ -616,5 +618,74 @@ test fn a_refused_event_gives_no_report() -> Bool {
         }
       }
     }
+  }
+}
+
+test fn a_fill_larger_than_the_rest_but_not_than_the_order_refuses() -> Bool {
+  match test.claim.fabric.market_product_mapping_witness.play(events: [test.claim.fabric.market_product_mapping_witness.fill_event(quantity: 4, key: "grant-part-4")]) {
+    std.optional.Absent => false
+    std.optional.Present { value: partial } => test.claim.fabric.market_product_mapping_witness.advance_label(advance: product.fabric.market.order_advance(standing: partial, event: test.claim.fabric.market_product_mapping_witness.fill_event(quantity: 8, key: "grant-over-8"))) == "fill-beyond-unmatched"
+  }
+}
+
+test fn a_refused_replace_leaves_the_whole_standing() -> Bool {
+  match test.claim.fabric.market_product_mapping_witness.play(events: [test.claim.fabric.market_product_mapping_witness.fill_event(quantity: 6, key: "grant-repl-6")]) {
+    std.optional.Absent => false
+    std.optional.Present { value: standing } => match product.fabric.market.order_advance(standing: standing, event: product.fabric.market.Replace { quantity_ordered: 5 }) {
+      product.fabric.market.Refused { reason: reason } => test.claim.fabric.market_product_mapping_witness.refusal_label(reason: reason) == "replace-below-filled"
+        && test.claim.fabric.market_product_mapping_witness.status_label(status: product.fabric.market.order_status(standing: standing)) == "partially-filled"
+        && test.claim.fabric.market_product_mapping_witness.nat_equals(a: product.fabric.market.quantity_unmatched(standing: standing), b: 4)
+        && test.claim.fabric.market_product_mapping_witness.nat_equals(a: product.fabric.market.filled_total(standing: standing), b: 6)
+      product.fabric.market.Next { standing: _ } => false
+    }
+  }
+}
+
+test fn a_fill_or_kill_filled_whole_states_filled_with_the_fill() -> Bool {
+  match product.fabric.market.open_order(
+    message: test.claim.fabric.market_product_mapping_witness.order_message(side: extdeps.fix.fix_messages.Buy, quantity: 10, time_in_force: std.optional.Present { value: extdeps.fix.fix_messages.FillOrKill }, expire_time: std.optional.Absent),
+    side: test.claim.fabric.market_product_mapping_witness.buy_side(),
+    order_id: "order-market-1",
+  ) {
+    product.fabric.market.Refused { reason: _ } => false
+    product.fabric.market.Next { standing: start } => match product.fabric.market.order_advance(standing: start, event: test.claim.fabric.market_product_mapping_witness.fill_event(quantity: 10, key: "grant-fok-whole")) {
+      product.fabric.market.Refused { reason: _ } => false
+      product.fabric.market.Next { standing: whole } =>
+        test.claim.fabric.market_product_mapping_witness.status_label(status: product.fabric.market.order_status(standing: whole)) == "filled"
+          && test.claim.fabric.market_product_mapping_witness.nat_equals(a: product.fabric.market.filled_total(standing: whole), b: 10)
+          && test.claim.fabric.market_product_mapping_witness.nat_equals(a: product.fabric.market.quantity_unmatched(standing: whole), b: 0)
+    }
+  }
+}
+
+test fn a_reject_after_a_full_fill_says_filled_with_both_ids() -> Bool {
+  match test.claim.fabric.market_product_mapping_witness.play(events: [product.fabric.market.CancelRequested, test.claim.fabric.market_product_mapping_witness.fill_event(quantity: 10, key: "grant-reject-full")]) {
+    std.optional.Absent => false
+    std.optional.Present { value: pending } =>
+      let reject = product.fabric.market.cancel_reject(standing: pending, response_to: extdeps.fix.fix_messages.OrderCancelRequest, request_cl_ord_id: "cl-reject-2")
+      reject.cl_ord_id == "cl-reject-2"
+        && reject.orig_cl_ord_id == "cl-market-1"
+        && reject.order_id == "order-market-1"
+        && test.claim.fabric.market_product_mapping_witness.status_label(status: reject.ord_status) == "filled"
+  }
+}
+
+test fn a_reject_of_a_request_turned_down_at_once_carries_the_order_status() -> Bool {
+  match test.claim.fabric.market_product_mapping_witness.open_ioc(quantity: 10) {
+    product.fabric.market.Refused { reason: _ } => false
+    product.fabric.market.Next { standing: resting } =>
+      let refusal_answer = test.claim.fabric.market_product_mapping_witness.advance_label(advance: product.fabric.market.order_advance(standing: resting, event: product.fabric.market.CancelReject { response_to: extdeps.fix.fix_messages.OrderCancelRequest })) == "cancel-reject-without-pending-cancel"
+      let reject = product.fabric.market.cancel_reject(standing: resting, response_to: extdeps.fix.fix_messages.OrderCancelRequest, request_cl_ord_id: "cl-reject-3")
+      refusal_answer
+        && reject.cl_ord_id == "cl-reject-3"
+        && reject.orig_cl_ord_id == "cl-market-1"
+        && test.claim.fabric.market_product_mapping_witness.status_label(status: reject.ord_status) == "new"
+  }
+}
+
+test fn a_second_cancel_request_while_one_is_pending_refuses() -> Bool {
+  match test.claim.fabric.market_product_mapping_witness.play(events: [product.fabric.market.CancelRequested]) {
+    std.optional.Absent => false
+    std.optional.Present { value: pending } => test.claim.fabric.market_product_mapping_witness.advance_label(advance: product.fabric.market.order_advance(standing: pending, event: product.fabric.market.CancelRequested)) == "cancel-already-pending"
   }
 }

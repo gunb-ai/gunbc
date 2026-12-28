@@ -64,6 +64,7 @@ type MarketRefusal
   | MissingTimeInForce
   | MissingGoodTillDate
   | CancelRejectWithoutPendingCancel
+  | CancelAlreadyPending
 
 type MarketAdvance<P>
   = Next { standing: product.fabric.market.OrderStanding<P> }
@@ -144,10 +145,12 @@ fn same_change<P>(standing: product.fabric.market.OrderStanding<P>) -> product.f
 fn standing_change<P>(standing: product.fabric.market.OrderStanding<P>, event: product.fabric.market.OrderEvent<P>) -> product.fabric.market.ChangeAnswer<P> {
   match event {
     product.fabric.market.StatusAsked => product.fabric.market.same_change(standing: standing)
-    product.fabric.market.CancelRequested => if product.fabric.market.is_open(standing: standing) {
-      product.fabric.market.Changed { change: product.fabric.market.OrderChange { quantity_ordered: standing.quantity_ordered, fills: standing.fills, cancel_pending: true, stage: product.fabric.market.Resting } }
-    } else {
+    product.fabric.market.CancelRequested => if !product.fabric.market.is_open(standing: standing) {
       product.fabric.market.ChangeRefused { reason: product.fabric.market.OrderSettled }
+    } else if standing.cancel_pending {
+      product.fabric.market.ChangeRefused { reason: product.fabric.market.CancelAlreadyPending }
+    } else {
+      product.fabric.market.Changed { change: product.fabric.market.OrderChange { quantity_ordered: standing.quantity_ordered, fills: standing.fills, cancel_pending: true, stage: product.fabric.market.Resting } }
     }
     product.fabric.market.CancelConfirmed => if product.fabric.market.is_open(standing: standing) {
       product.fabric.market.Changed { change: product.fabric.market.OrderChange { quantity_ordered: standing.quantity_ordered, fills: standing.fills, cancel_pending: false, stage: product.fabric.market.Cancelled } }
@@ -321,14 +324,27 @@ fn execution_report<P>(
   }
 }
 
+fn reject_answer_standing<P>(
+  standing: product.fabric.market.OrderStanding<P>,
+  response_to: extdeps.fix.fix_messages.CxlRejResponseTo,
+) -> product.fabric.market.OrderStanding<P> {
+  match product.fabric.market.order_advance(standing: standing, event: product.fabric.market.CancelReject { response_to: response_to }) {
+    product.fabric.market.Next { standing: after } => after
+    product.fabric.market.Refused { reason: _ } => standing
+  }
+}
+
 fn cancel_reject<P>(
   standing: product.fabric.market.OrderStanding<P>,
   response_to: extdeps.fix.fix_messages.CxlRejResponseTo,
+  request_cl_ord_id: std.types.NonEmptyStr,
 ) -> extdeps.fix.fix_messages.OrderCancelReject {
+  let answered = product.fabric.market.reject_answer_standing(standing: standing, response_to: response_to)
   extdeps.fix.fix_messages.OrderCancelReject {
-    order_id: standing.order_id,
-    cl_ord_id: standing.cl_ord_id,
-    ord_status: product.fabric.market.order_status(standing: standing),
+    order_id: answered.order_id,
+    cl_ord_id: request_cl_ord_id,
+    orig_cl_ord_id: standing.cl_ord_id,
+    ord_status: product.fabric.market.order_status(standing: answered),
     cxl_rej_response_to: response_to,
   }
 }
