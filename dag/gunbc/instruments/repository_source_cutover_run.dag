@@ -87,7 +87,7 @@ type EntryWorkLine {
 }
 
 type EntryWorkLines
-  = EntryWorkLinesOk { rows: std.types.List<EntryWorkLine> }
+  = EntryWorkLinesOk { rows: std.types.List<gunbc.instruments.repository_source_cutover_run.EntryWorkLine> }
   | EntryWorkLinesBad { cause: String }
 
 type EntryTree
@@ -114,21 +114,21 @@ type CutoverEntryOutcome
   = CutoverEntryFilesUnreadable { path: String, cause: String }
   | CutoverEntryJudged { verdict: gunbc.repository_source_cutover_run.CutoverVerdict }
 
-fn entry_file_read(path: String) -> EntryRead {
+fn entry_file_read(path: String) -> gunbc.instruments.repository_source_cutover_run.EntryRead {
   let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: path)
   match extdeps.filesystem.filesystem_io.filesystem_read_outcome(content: read.content, success: read.success, error: read.error) {
-    extdeps.filesystem.filesystem_io.FilesystemReadSucceeded { content } => EntryReadOk { content: content }
-    extdeps.filesystem.filesystem_io.FilesystemReadRefused { error } => EntryReadBad { cause: error }
+    extdeps.filesystem.filesystem_io.FilesystemReadSucceeded { content } => gunbc.instruments.repository_source_cutover_run.EntryReadOk { content: content }
+    extdeps.filesystem.filesystem_io.FilesystemReadRefused { error } => gunbc.instruments.repository_source_cutover_run.EntryReadBad { cause: error }
   }
 }
 
-fn entry_document(path: String) -> EntryDocument {
-  match entry_file_read(path: path) {
-    EntryReadBad { cause } => EntryDocumentBad { cause: cause }
-    EntryReadOk { content } =>
+fn entry_document(path: String) -> gunbc.instruments.repository_source_cutover_run.EntryDocument {
+  match gunbc.instruments.repository_source_cutover_run.entry_file_read(path: path) {
+    gunbc.instruments.repository_source_cutover_run.EntryReadBad { cause } => gunbc.instruments.repository_source_cutover_run.EntryDocumentBad { cause: cause }
+    gunbc.instruments.repository_source_cutover_run.EntryReadOk { content } =>
       match extdeps.languages.json.parse.parse_json_document(s: content) {
-        extdeps.languages.json.parse.JsonDocumentUnreadable { gap } => EntryDocumentBad { cause: join(["not JSON: ", extdeps.languages.json.parse.json_document_gap_text(gap: gap)], "") }
-        extdeps.languages.json.parse.JsonDocumentParsed { value: doc } => EntryDocumentOk { doc: doc }
+        extdeps.languages.json.parse.JsonDocumentUnreadable { gap } => gunbc.instruments.repository_source_cutover_run.EntryDocumentBad { cause: join(["not JSON: ", extdeps.languages.json.parse.json_document_gap_text(gap: gap)], "") }
+        extdeps.languages.json.parse.JsonDocumentParsed { value: doc } => gunbc.instruments.repository_source_cutover_run.EntryDocumentOk { doc: doc }
       }
   }
 }
@@ -168,20 +168,20 @@ fn entry_int(v: extdeps.languages.json.emit.JsonValue, key: String) -> std.optio
 }
 
 fn entry_entry_name(whole: String) -> String {
-  let without_root = if starts_with(s: whole, prefix: entry_receipt_root) {
-    substring(s: whole, start: string_length(s: entry_receipt_root), end: string_length(s: whole))
+  let without_root = if starts_with(s: whole, prefix: gunbc.instruments.repository_source_cutover_run.entry_receipt_root) {
+    substring(s: whole, start: string_length(s: gunbc.instruments.repository_source_cutover_run.entry_receipt_root), end: string_length(s: whole))
   } else {
     whole
   }
-  if ends_with(s: without_root, suffix: entry_receipt_suffix) {
-    substring(s: without_root, start: 0, end: string_length(s: without_root) - string_length(s: entry_receipt_suffix))
+  if ends_with(s: without_root, suffix: gunbc.instruments.repository_source_cutover_run.entry_receipt_suffix) {
+    substring(s: without_root, start: 0, end: string_length(s: without_root) - string_length(s: gunbc.instruments.repository_source_cutover_run.entry_receipt_suffix))
   } else {
     without_root
   }
 }
 
 fn entry_label_of(entry: String, function: String) -> std.types.NonEmptyStr {
-  join([entry_label_prefix, entry_entry_name(whole: entry), ":", function], "") as std.types.NonEmptyStr
+  join([gunbc.instruments.repository_source_cutover_run.entry_label_prefix, gunbc.instruments.repository_source_cutover_run.entry_entry_name(whole: entry), ":", function], "") as std.types.NonEmptyStr
 }
 
 fn entry_claims_asked(claims: std.types.List<extdeps.languages.json.emit.JsonValue>) -> std.optional.Optional<std.types.List<std.types.NonEmptyStr>> {
@@ -189,12 +189,12 @@ fn entry_claims_asked(claims: std.types.List<extdeps.languages.json.emit.JsonVal
     match acc {
       std.optional.Absent => std.optional.Absent
       std.optional.Present { value: kept } =>
-        match entry_optional_string(v: c, key: "entry") {
+        match gunbc.instruments.repository_source_cutover_run.entry_optional_string(v: c, key: "entry") {
           std.optional.Absent => std.optional.Absent
           std.optional.Present { value: entry } =>
-            match entry_string_list(v: c, key: "functions") {
+            match gunbc.instruments.repository_source_cutover_run.entry_string_list(v: c, key: "functions") {
               std.optional.Absent => std.optional.Absent
-              std.optional.Present { value: functions } => std.optional.Present { value: concat(kept, map(functions, fn_name => entry_label_of(entry: entry, function: fn_name))) }
+              std.optional.Present { value: functions } => std.optional.Present { value: concat(kept, map(functions, fn_name => gunbc.instruments.repository_source_cutover_run.entry_label_of(entry: entry, function: fn_name))) }
             }
         }
     }
@@ -218,11 +218,11 @@ fn entry_object(v: extdeps.languages.json.emit.JsonValue, key: String) -> std.op
 }
 
 fn entry_rounds(doc: extdeps.languages.json.emit.JsonValue) -> std.optional.Optional<std.types.List<extdeps.languages.json.emit.JsonValue>> {
-  entry_array(v: doc, key: "rounds")
+  gunbc.instruments.repository_source_cutover_run.entry_array(v: doc, key: "rounds")
 }
 
 fn entry_round_run(round: extdeps.languages.json.emit.JsonValue) -> std.optional.Optional<extdeps.languages.json.emit.JsonValue> {
-  entry_object(v: round, key: "run")
+  gunbc.instruments.repository_source_cutover_run.entry_object(v: round, key: "run")
 }
 
 fn entry_request_asked(request: extdeps.languages.json.emit.JsonValue) -> std.optional.Optional<std.types.List<std.types.NonEmptyStr>> {
@@ -230,9 +230,9 @@ fn entry_request_asked(request: extdeps.languages.json.emit.JsonValue) -> std.op
     extdeps.languages.json.emit.JsonObject { members: _ } =>
       match extdeps.languages.json.parse.json_field(obj: request, key: "operation") {
         extdeps.languages.json.parse.FieldRead { value: operation } =>
-          match entry_array(v: operation, key: "claims") {
+          match gunbc.instruments.repository_source_cutover_run.entry_array(v: operation, key: "claims") {
             std.optional.Absent => std.optional.Absent
-            std.optional.Present { value: claims } => entry_claims_asked(claims: claims)
+            std.optional.Present { value: claims } => gunbc.instruments.repository_source_cutover_run.entry_claims_asked(claims: claims)
           }
         extdeps.languages.json.parse.FieldAbsent => std.optional.Absent
         extdeps.languages.json.parse.FieldMalformed { cause: _ } => std.optional.Absent
@@ -250,7 +250,7 @@ fn entry_requests_asked(requests: std.types.List<extdeps.languages.json.emit.Jso
     match acc {
       std.optional.Absent => std.optional.Absent
       std.optional.Present { value: kept } =>
-        match entry_request_asked(request: r) {
+        match gunbc.instruments.repository_source_cutover_run.entry_request_asked(request: r) {
           std.optional.Absent => std.optional.Absent
           std.optional.Present { value: labels } => std.optional.Present { value: concat(kept, labels) }
         }
@@ -258,25 +258,25 @@ fn entry_requests_asked(requests: std.types.List<extdeps.languages.json.emit.Jso
   )
 }
 
-fn entry_round_asked(round: extdeps.languages.json.emit.JsonValue) -> EntryReadout<std.types.List<std.types.NonEmptyStr>> {
-  match entry_round_run(round: round) {
-    std.optional.Absent => EntryReadoutBad { cause: entry_round_without_run_cause }
-    std.optional.Present { value: run } => match entry_run_asked(run: run) {
-      std.optional.Absent => EntryReadoutBad { cause: entry_round_without_requests_cause }
-      std.optional.Present { value: labels } => EntryReadoutOk { value: labels }
+fn entry_round_asked(round: extdeps.languages.json.emit.JsonValue) -> gunbc.instruments.repository_source_cutover_run.EntryReadout<std.types.List<std.types.NonEmptyStr>> {
+  match gunbc.instruments.repository_source_cutover_run.entry_round_run(round: round) {
+    std.optional.Absent => gunbc.instruments.repository_source_cutover_run.EntryReadoutBad { cause: gunbc.instruments.repository_source_cutover_run.entry_round_without_run_cause }
+    std.optional.Present { value: run } => match gunbc.instruments.repository_source_cutover_run.entry_run_asked(run: run) {
+      std.optional.Absent => gunbc.instruments.repository_source_cutover_run.EntryReadoutBad { cause: gunbc.instruments.repository_source_cutover_run.entry_round_without_requests_cause }
+      std.optional.Present { value: labels } => gunbc.instruments.repository_source_cutover_run.EntryReadoutOk { value: labels }
     }
   }
 }
 
 fn entry_run_asked(run: extdeps.languages.json.emit.JsonValue) -> std.optional.Optional<std.types.List<std.types.NonEmptyStr>> {
-  match entry_array(v: run, key: "requests") {
+  match gunbc.instruments.repository_source_cutover_run.entry_array(v: run, key: "requests") {
     std.optional.Absent => std.optional.Absent
-    std.optional.Present { value: requests } => entry_requests_asked(requests: requests)
+    std.optional.Present { value: requests } => gunbc.instruments.repository_source_cutover_run.entry_requests_asked(requests: requests)
   }
 }
 
 fn entry_run_snapshot(run: extdeps.languages.json.emit.JsonValue) -> std.optional.Optional<std.types.NonEmptyStr> {
-  match entry_optional_string(v: run, key: "snapshot_commit") {
+  match gunbc.instruments.repository_source_cutover_run.entry_optional_string(v: run, key: "snapshot_commit") {
     std.optional.Absent => std.optional.Absent
     std.optional.Present { value: commit } =>
       if std.types.string_non_empty(value: commit) {
@@ -288,20 +288,20 @@ fn entry_run_snapshot(run: extdeps.languages.json.emit.JsonValue) -> std.optiona
 }
 
 fn entry_round_snapshot(round: extdeps.languages.json.emit.JsonValue) -> std.optional.Optional<std.types.NonEmptyStr> {
-  match entry_round_run(round: round) {
+  match gunbc.instruments.repository_source_cutover_run.entry_round_run(round: round) {
     std.optional.Absent => std.optional.Absent
-    std.optional.Present { value: run } => entry_run_snapshot(run: run)
+    std.optional.Present { value: run } => gunbc.instruments.repository_source_cutover_run.entry_run_snapshot(run: run)
   }
 }
 
-fn entry_round_snapshots(rounds: std.types.List<extdeps.languages.json.emit.JsonValue>) -> EntryReadout<std.types.List<std.types.NonEmptyStr>> {
-  fold(rounds, init: EntryReadoutOk { value: [] }, f: (acc, round) =>
+fn entry_round_snapshots(rounds: std.types.List<extdeps.languages.json.emit.JsonValue>) -> gunbc.instruments.repository_source_cutover_run.EntryReadout<std.types.List<std.types.NonEmptyStr>> {
+  fold(rounds, init: gunbc.instruments.repository_source_cutover_run.EntryReadoutOk { value: [] }, f: (acc, round) =>
     match acc {
-      EntryReadoutBad { cause } => EntryReadoutBad { cause: cause }
-      EntryReadoutOk { value: kept } =>
-        match entry_round_snapshot(round: round) {
-          std.optional.Absent => EntryReadoutBad { cause: entry_snapshot_missing_cause }
-          std.optional.Present { value: commit } => EntryReadoutOk { value: concat(kept, [commit]) }
+      gunbc.instruments.repository_source_cutover_run.EntryReadoutBad { cause } => gunbc.instruments.repository_source_cutover_run.EntryReadoutBad { cause: cause }
+      gunbc.instruments.repository_source_cutover_run.EntryReadoutOk { value: kept } =>
+        match gunbc.instruments.repository_source_cutover_run.entry_round_snapshot(round: round) {
+          std.optional.Absent => gunbc.instruments.repository_source_cutover_run.EntryReadoutBad { cause: gunbc.instruments.repository_source_cutover_run.entry_snapshot_missing_cause }
+          std.optional.Present { value: commit } => gunbc.instruments.repository_source_cutover_run.EntryReadoutOk { value: concat(kept, [commit]) }
         }
     })
 }
@@ -310,37 +310,37 @@ fn entry_snapshots_agree(snaps: std.types.List<std.types.NonEmptyStr>, first: st
   fold(snaps, init: true, f: (acc, snap) => acc && snap == first)
 }
 
-fn entry_receipt_snapshot(doc: extdeps.languages.json.emit.JsonValue) -> EntryReadout<std.types.NonEmptyStr> {
-  match entry_rounds(doc: doc) {
-    std.optional.Absent => EntryReadoutBad { cause: entry_missing_rounds_cause }
+fn entry_receipt_snapshot(doc: extdeps.languages.json.emit.JsonValue) -> gunbc.instruments.repository_source_cutover_run.EntryReadout<std.types.NonEmptyStr> {
+  match gunbc.instruments.repository_source_cutover_run.entry_rounds(doc: doc) {
+    std.optional.Absent => gunbc.instruments.repository_source_cutover_run.EntryReadoutBad { cause: gunbc.instruments.repository_source_cutover_run.entry_missing_rounds_cause }
     std.optional.Present { value: rounds } =>
-      match entry_round_snapshots(rounds: rounds) {
-        EntryReadoutBad { cause } => EntryReadoutBad { cause: cause }
-        EntryReadoutOk { value: snaps } =>
+      match gunbc.instruments.repository_source_cutover_run.entry_round_snapshots(rounds: rounds) {
+        gunbc.instruments.repository_source_cutover_run.EntryReadoutBad { cause } => gunbc.instruments.repository_source_cutover_run.EntryReadoutBad { cause: cause }
+        gunbc.instruments.repository_source_cutover_run.EntryReadoutOk { value: snaps } =>
           match std.algebra.list_head(xs: snaps) {
-            std.optional.Absent => EntryReadoutBad { cause: entry_missing_rounds_cause }
+            std.optional.Absent => gunbc.instruments.repository_source_cutover_run.EntryReadoutBad { cause: gunbc.instruments.repository_source_cutover_run.entry_missing_rounds_cause }
             std.optional.Present { value: first } =>
-              if entry_snapshots_agree(snaps: snaps, first: first) {
-                EntryReadoutOk { value: first }
+              if gunbc.instruments.repository_source_cutover_run.entry_snapshots_agree(snaps: snaps, first: first) {
+                gunbc.instruments.repository_source_cutover_run.EntryReadoutOk { value: first }
               } else {
-                EntryReadoutBad { cause: entry_snapshots_differ_cause }
+                gunbc.instruments.repository_source_cutover_run.EntryReadoutBad { cause: gunbc.instruments.repository_source_cutover_run.entry_snapshots_differ_cause }
               }
           }
       }
   }
 }
 
-fn entry_asked_labels(doc: extdeps.languages.json.emit.JsonValue) -> EntryReadout<std.types.List<std.types.NonEmptyStr>> {
-  match entry_rounds(doc: doc) {
-    std.optional.Absent => EntryReadoutBad { cause: entry_missing_rounds_cause }
+fn entry_asked_labels(doc: extdeps.languages.json.emit.JsonValue) -> gunbc.instruments.repository_source_cutover_run.EntryReadout<std.types.List<std.types.NonEmptyStr>> {
+  match gunbc.instruments.repository_source_cutover_run.entry_rounds(doc: doc) {
+    std.optional.Absent => gunbc.instruments.repository_source_cutover_run.EntryReadoutBad { cause: gunbc.instruments.repository_source_cutover_run.entry_missing_rounds_cause }
     std.optional.Present { value: rounds } =>
-      fold(rounds, init: EntryReadoutOk { value: [] }, f: (acc, r) =>
+      fold(rounds, init: gunbc.instruments.repository_source_cutover_run.EntryReadoutOk { value: [] }, f: (acc, r) =>
         match acc {
-          EntryReadoutBad { cause } => EntryReadoutBad { cause: cause }
-          EntryReadoutOk { value: kept } =>
-            match entry_round_asked(round: r) {
-              EntryReadoutBad { cause } => EntryReadoutBad { cause: cause }
-              EntryReadoutOk { value: labels } => EntryReadoutOk { value: concat(kept, labels) }
+          gunbc.instruments.repository_source_cutover_run.EntryReadoutBad { cause } => gunbc.instruments.repository_source_cutover_run.EntryReadoutBad { cause: cause }
+          gunbc.instruments.repository_source_cutover_run.EntryReadoutOk { value: kept } =>
+            match gunbc.instruments.repository_source_cutover_run.entry_round_asked(round: r) {
+              gunbc.instruments.repository_source_cutover_run.EntryReadoutBad { cause } => gunbc.instruments.repository_source_cutover_run.EntryReadoutBad { cause: cause }
+              gunbc.instruments.repository_source_cutover_run.EntryReadoutOk { value: labels } => gunbc.instruments.repository_source_cutover_run.EntryReadoutOk { value: concat(kept, labels) }
             }
         }
       )
@@ -348,11 +348,11 @@ fn entry_asked_labels(doc: extdeps.languages.json.emit.JsonValue) -> EntryReadou
 }
 
 fn entry_verdict_of(text: String) -> std.optional.Optional<gunbc.target_invocation.ClaimRouteVerdict> {
-  if text == entry_verdict_held {
+  if text == gunbc.instruments.repository_source_cutover_run.entry_verdict_held {
     std.optional.Present { value: gunbc.target_invocation.ClaimHeld }
-  } else if text == entry_verdict_did_not_hold {
+  } else if text == gunbc.instruments.repository_source_cutover_run.entry_verdict_did_not_hold {
     std.optional.Present { value: gunbc.target_invocation.ClaimDidNotHold }
-  } else if text == entry_verdict_unobserved {
+  } else if text == gunbc.instruments.repository_source_cutover_run.entry_verdict_unobserved {
     std.optional.Present { value: gunbc.target_invocation.ClaimUnobserved }
   } else {
     std.optional.Absent
@@ -360,9 +360,9 @@ fn entry_verdict_of(text: String) -> std.optional.Optional<gunbc.target_invocati
 }
 
 fn entry_standing_of(row: extdeps.languages.json.emit.JsonValue) -> std.optional.Optional<gunbc.target_invocation.ClaimRouteEvalStepStanding> {
-  let word = entry_optional_string(v: row, key: "eval_step_standing")
-  let steps = entry_int(v: row, key: "eval_steps")
-  let budget = entry_int(v: row, key: "eval_step_budget")
+  let word = gunbc.instruments.repository_source_cutover_run.entry_optional_string(v: row, key: "eval_step_standing")
+  let steps = gunbc.instruments.repository_source_cutover_run.entry_int(v: row, key: "eval_steps")
+  let budget = gunbc.instruments.repository_source_cutover_run.entry_int(v: row, key: "eval_step_budget")
   match word {
     std.optional.Absent =>
       match steps {
@@ -374,7 +374,7 @@ fn entry_standing_of(row: extdeps.languages.json.emit.JsonValue) -> std.optional
         std.optional.Present { value: _ } => std.optional.Absent
       }
     std.optional.Present { value: w } =>
-      if w == entry_standing_unjudged {
+      if w == gunbc.instruments.repository_source_cutover_run.entry_standing_unjudged {
         match steps {
           std.optional.Absent =>
             match budget {
@@ -383,12 +383,12 @@ fn entry_standing_of(row: extdeps.languages.json.emit.JsonValue) -> std.optional
             }
           std.optional.Present { value: _ } => std.optional.Absent
         }
-      } else if w == entry_standing_admits || w == entry_standing_blocks {
+      } else if w == gunbc.instruments.repository_source_cutover_run.entry_standing_admits || w == gunbc.instruments.repository_source_cutover_run.entry_standing_blocks {
         match steps {
           std.optional.Present { value: steps_value } =>
             match budget {
               std.optional.Present { value: budget_value } =>
-                if w == entry_standing_admits {
+                if w == gunbc.instruments.repository_source_cutover_run.entry_standing_admits {
                   std.optional.Present { value: gunbc.target_invocation.ClaimEvalStepsAdmitted { eval_steps: steps_value, budget_steps: budget_value } }
                 } else {
                   std.optional.Present { value: gunbc.target_invocation.ClaimEvalStepsBlocked { eval_steps: steps_value, budget_steps: budget_value } }
@@ -404,16 +404,16 @@ fn entry_standing_of(row: extdeps.languages.json.emit.JsonValue) -> std.optional
 }
 
 fn entry_row_answer(row: extdeps.languages.json.emit.JsonValue) -> std.optional.Optional<gunbc.repository_source_cutover_run.ClaimAnswer> {
-  match entry_optional_string(v: row, key: "label") {
+  match gunbc.instruments.repository_source_cutover_run.entry_optional_string(v: row, key: "label") {
     std.optional.Absent => std.optional.Absent
     std.optional.Present { value: label } =>
-      match entry_optional_string(v: row, key: "verdict") {
+      match gunbc.instruments.repository_source_cutover_run.entry_optional_string(v: row, key: "verdict") {
         std.optional.Absent => std.optional.Absent
         std.optional.Present { value: verdict_text } =>
-          match entry_verdict_of(text: verdict_text) {
+          match gunbc.instruments.repository_source_cutover_run.entry_verdict_of(text: verdict_text) {
             std.optional.Absent => std.optional.Absent
             std.optional.Present { value: verdict } =>
-              match entry_standing_of(row: row) {
+              match gunbc.instruments.repository_source_cutover_run.entry_standing_of(row: row) {
                 std.optional.Absent => std.optional.Absent
                 std.optional.Present { value: standing } => std.optional.Present { value: gunbc.repository_source_cutover_run.ClaimAnswer { label: label as std.types.NonEmptyStr, verdict: verdict, standing: standing } }
               }
@@ -422,24 +422,24 @@ fn entry_row_answer(row: extdeps.languages.json.emit.JsonValue) -> std.optional.
   }
 }
 
-fn entry_claim_answers(doc: extdeps.languages.json.emit.JsonValue) -> EntryReadout<std.types.List<gunbc.repository_source_cutover_run.ClaimAnswer>> {
-  match entry_array(v: doc, key: "modules") {
-    std.optional.Absent => EntryReadoutBad { cause: entry_missing_modules_cause }
+fn entry_claim_answers(doc: extdeps.languages.json.emit.JsonValue) -> gunbc.instruments.repository_source_cutover_run.EntryReadout<std.types.List<gunbc.repository_source_cutover_run.ClaimAnswer>> {
+  match gunbc.instruments.repository_source_cutover_run.entry_array(v: doc, key: "modules") {
+    std.optional.Absent => gunbc.instruments.repository_source_cutover_run.EntryReadoutBad { cause: gunbc.instruments.repository_source_cutover_run.entry_missing_modules_cause }
     std.optional.Present { value: modules } =>
-      fold(modules, init: EntryReadoutOk { value: [] }, f: (acc, m) =>
+      fold(modules, init: gunbc.instruments.repository_source_cutover_run.EntryReadoutOk { value: [] }, f: (acc, m) =>
         match acc {
-          EntryReadoutBad { cause } => EntryReadoutBad { cause: cause }
-          EntryReadoutOk { value: kept } =>
-            match entry_array(v: m, key: "claims") {
-              std.optional.Absent => EntryReadoutBad { cause: entry_missing_modules_cause }
+          gunbc.instruments.repository_source_cutover_run.EntryReadoutBad { cause } => gunbc.instruments.repository_source_cutover_run.EntryReadoutBad { cause: cause }
+          gunbc.instruments.repository_source_cutover_run.EntryReadoutOk { value: kept } =>
+            match gunbc.instruments.repository_source_cutover_run.entry_array(v: m, key: "claims") {
+              std.optional.Absent => gunbc.instruments.repository_source_cutover_run.EntryReadoutBad { cause: gunbc.instruments.repository_source_cutover_run.entry_missing_modules_cause }
               std.optional.Present { value: rows } =>
-                fold(rows, init: EntryReadoutOk { value: kept }, f: (inner, row) =>
+                fold(rows, init: gunbc.instruments.repository_source_cutover_run.EntryReadoutOk { value: kept }, f: (inner, row) =>
                   match inner {
-                    EntryReadoutBad { cause } => EntryReadoutBad { cause: cause }
-                    EntryReadoutOk { value: answers } =>
-                      match entry_row_answer(row: row) {
-                        std.optional.Absent => EntryReadoutBad { cause: entry_missing_row_cause }
-                        std.optional.Present { value: answer } => EntryReadoutOk { value: concat(answers, [answer]) }
+                    gunbc.instruments.repository_source_cutover_run.EntryReadoutBad { cause } => gunbc.instruments.repository_source_cutover_run.EntryReadoutBad { cause: cause }
+                    gunbc.instruments.repository_source_cutover_run.EntryReadoutOk { value: answers } =>
+                      match gunbc.instruments.repository_source_cutover_run.entry_row_answer(row: row) {
+                        std.optional.Absent => gunbc.instruments.repository_source_cutover_run.EntryReadoutBad { cause: gunbc.instruments.repository_source_cutover_run.entry_missing_row_cause }
+                        std.optional.Present { value: answer } => gunbc.instruments.repository_source_cutover_run.EntryReadoutOk { value: concat(answers, [answer]) }
                       }
                   }
                 )
@@ -449,19 +449,19 @@ fn entry_claim_answers(doc: extdeps.languages.json.emit.JsonValue) -> EntryReado
   }
 }
 
-fn entry_command_exit(doc: extdeps.languages.json.emit.JsonValue) -> EntryReadout<Int> {
-  match entry_optional_string(v: doc, key: "exit") {
-    std.optional.Absent => EntryReadoutBad { cause: entry_missing_exit_cause }
+fn entry_command_exit(doc: extdeps.languages.json.emit.JsonValue) -> gunbc.instruments.repository_source_cutover_run.EntryReadout<Int> {
+  match gunbc.instruments.repository_source_cutover_run.entry_optional_string(v: doc, key: "exit") {
+    std.optional.Absent => gunbc.instruments.repository_source_cutover_run.EntryReadoutBad { cause: gunbc.instruments.repository_source_cutover_run.entry_missing_exit_cause }
     std.optional.Present { value: text } =>
       match parse_int(s: text) {
-        std.optional.Absent => EntryReadoutBad { cause: concat(entry_exit_not_a_number_cause, text) }
-        std.optional.Present { value: n } => EntryReadoutOk { value: n }
+        std.optional.Absent => gunbc.instruments.repository_source_cutover_run.EntryReadoutBad { cause: concat(gunbc.instruments.repository_source_cutover_run.entry_exit_not_a_number_cause, text) }
+        std.optional.Present { value: n } => gunbc.instruments.repository_source_cutover_run.EntryReadoutOk { value: n }
       }
   }
 }
 
 fn entry_claim_requests(asked: std.types.List<std.types.NonEmptyStr>, answers: std.types.List<gunbc.repository_source_cutover_run.ClaimAnswer>, exit: Int) -> std.types.List<gunbc.repository_source_cutover_run.ClaimRequest> {
-  map(asked, label => gunbc.repository_source_cutover_run.ClaimRequest { asked: label, answers: entry_answers_for(answers: answers, label: label), exit: exit })
+  map(asked, label => gunbc.repository_source_cutover_run.ClaimRequest { asked: label, answers: gunbc.instruments.repository_source_cutover_run.entry_answers_for(answers: answers, label: label), exit: exit })
 }
 
 fn entry_answers_for(answers: std.types.List<gunbc.repository_source_cutover_run.ClaimAnswer>, label: std.types.NonEmptyStr) -> std.types.List<gunbc.repository_source_cutover_run.ClaimAnswer> {
@@ -473,8 +473,8 @@ fn entry_empty_work() -> gunbc.repository_source_cutover_run.CutoverWork {
 }
 
 fn entry_line_fields(line: String) -> std.optional.Optional<std.types.List<String>> {
-  let fields = map(split(s: line, delimiter: entry_field_separator), f => std.algebra.trim(s: f))
-  if std.algebra.length(xs: fields) != entry_work_fields {
+  let fields = map(split(s: line, delimiter: gunbc.instruments.repository_source_cutover_run.entry_field_separator), f => std.algebra.trim(s: f))
+  if std.algebra.length(xs: fields) != gunbc.instruments.repository_source_cutover_run.entry_work_fields {
     std.optional.Absent
   } else {
     std.optional.Present { value: fields }
@@ -488,37 +488,37 @@ fn entry_field(fields: std.types.List<String>, index: Int) -> std.optional.Optio
   }
 }
 
-fn entry_work_line(line: String) -> std.optional.Optional<EntryWorkLine> {
-  match entry_line_fields(line: line) {
+fn entry_work_line(line: String) -> std.optional.Optional<gunbc.instruments.repository_source_cutover_run.EntryWorkLine> {
+  match gunbc.instruments.repository_source_cutover_run.entry_line_fields(line: line) {
     std.optional.Absent => std.optional.Absent
     std.optional.Present { value: fields } =>
-      match entry_field(fields: fields, index: 0) {
+      match gunbc.instruments.repository_source_cutover_run.entry_field(fields: fields, index: 0) {
         std.optional.Absent => std.optional.Absent
         std.optional.Present { value: kind_text } =>
           match gunbc.repository_source_cutover_run.cutover_work_kind_of_operand(name: kind_text as String) {
             std.optional.Absent => std.optional.Absent
             std.optional.Present { value: kind } =>
-              match entry_field(fields: fields, index: 1) {
+              match gunbc.instruments.repository_source_cutover_run.entry_field(fields: fields, index: 1) {
                 std.optional.Absent => std.optional.Absent
                 std.optional.Present { value: side_text } =>
                   match gunbc.repository_source_cutover_run.cutover_side_of_operand(name: side_text as String) {
                     std.optional.Absent => std.optional.Absent
                     std.optional.Present { value: side } =>
-                      match entry_field(fields: fields, index: 2) {
+                      match gunbc.instruments.repository_source_cutover_run.entry_field(fields: fields, index: 2) {
                         std.optional.Absent => std.optional.Absent
                         std.optional.Present { value: input } =>
-                          match entry_field(fields: fields, index: 3) {
+                          match gunbc.instruments.repository_source_cutover_run.entry_field(fields: fields, index: 3) {
                             std.optional.Absent => std.optional.Absent
                             std.optional.Present { value: answer } =>
-                              match entry_field(fields: fields, index: 4) {
+                              match gunbc.instruments.repository_source_cutover_run.entry_field(fields: fields, index: 4) {
                                 std.optional.Absent => std.optional.Absent
                                 std.optional.Present { value: exit_text } =>
                                   match parse_int(s: exit_text as String) {
                                     std.optional.Absent => std.optional.Absent
                                     std.optional.Present { value: exit } =>
-                                      match entry_field(fields: fields, index: 5) {
+                                      match gunbc.instruments.repository_source_cutover_run.entry_field(fields: fields, index: 5) {
                                         std.optional.Absent => std.optional.Absent
-                                        std.optional.Present { value: by } => std.optional.Present { value: EntryWorkLine { kind: kind, side: side, answer: gunbc.repository_source_cutover_run.WorkAnswer { input: input, answer: answer, exit: exit, answered_by: by as gunbc.roadmap.native_route_reading.SeedBuildSliceIdentity } } }
+                                        std.optional.Present { value: by } => std.optional.Present { value: gunbc.instruments.repository_source_cutover_run.EntryWorkLine { kind: kind, side: side, answer: gunbc.repository_source_cutover_run.WorkAnswer { input: input, answer: answer, exit: exit, answered_by: by as gunbc.roadmap.native_route_reading.SeedBuildSliceIdentity } } }
                                       }
                                   }
                               }
@@ -535,21 +535,21 @@ fn entry_line_is_blank(line: String) -> Bool {
   std.algebra.trim(s: line) == ""
 }
 
-fn entry_work_lines(lines: std.types.List<String>) -> EntryWorkLines {
-  fold(lines, init: EntryWorkLinesOk { rows: [] }, f: (acc, line) =>
+fn entry_work_lines(lines: std.types.List<String>) -> gunbc.instruments.repository_source_cutover_run.EntryWorkLines {
+  fold(lines, init: gunbc.instruments.repository_source_cutover_run.EntryWorkLinesOk { rows: [] }, f: (acc, line) =>
     match acc {
-      EntryWorkLinesBad { cause } => EntryWorkLinesBad { cause: cause }
-      EntryWorkLinesOk { rows } =>
-        if entry_line_is_blank(line: line) {
-          EntryWorkLinesOk { rows: rows }
+      gunbc.instruments.repository_source_cutover_run.EntryWorkLinesBad { cause } => gunbc.instruments.repository_source_cutover_run.EntryWorkLinesBad { cause: cause }
+      gunbc.instruments.repository_source_cutover_run.EntryWorkLinesOk { rows } =>
+        if gunbc.instruments.repository_source_cutover_run.entry_line_is_blank(line: line) {
+          gunbc.instruments.repository_source_cutover_run.EntryWorkLinesOk { rows: rows }
         } else {
-          match entry_work_line(line: line) {
-            std.optional.Absent => EntryWorkLinesBad { cause: concat(entry_line_shape_cause, line) }
+          match gunbc.instruments.repository_source_cutover_run.entry_work_line(line: line) {
+            std.optional.Absent => gunbc.instruments.repository_source_cutover_run.EntryWorkLinesBad { cause: concat(gunbc.instruments.repository_source_cutover_run.entry_line_shape_cause, line) }
             std.optional.Present { value: row } =>
               if row.kind == gunbc.repository_source_cutover_run.Claims {
-                EntryWorkLinesBad { cause: concat(entry_line_claims_cause, line) }
+                gunbc.instruments.repository_source_cutover_run.EntryWorkLinesBad { cause: concat(gunbc.instruments.repository_source_cutover_run.entry_line_claims_cause, line) }
               } else {
-                EntryWorkLinesOk { rows: append(rows, row) }
+                gunbc.instruments.repository_source_cutover_run.EntryWorkLinesOk { rows: append(rows, row) }
               }
           }
         }
@@ -557,16 +557,16 @@ fn entry_work_lines(lines: std.types.List<String>) -> EntryWorkLines {
   )
 }
 
-fn entry_work_side(rows: std.types.List<EntryWorkLine>, side: gunbc.repository_source_cutover_run.CutoverSide, path: String) -> EntryWork {
+fn entry_work_side(rows: std.types.List<gunbc.instruments.repository_source_cutover_run.EntryWorkLine>, side: gunbc.repository_source_cutover_run.CutoverSide, path: String) -> gunbc.instruments.repository_source_cutover_run.EntryWork {
   let mine = filter(rows, r => r.side == side)
-  fold(mine, init: EntryWorkOk { work: entry_empty_work() }, f: (acc, row) =>
+  fold(mine, init: gunbc.instruments.repository_source_cutover_run.EntryWorkOk { work: gunbc.instruments.repository_source_cutover_run.entry_empty_work() }, f: (acc, row) =>
     match acc {
-      EntryWorkBad { cause } => EntryWorkBad { cause: cause }
-      EntryWorkOk { work } =>
+      gunbc.instruments.repository_source_cutover_run.EntryWorkBad { cause } => gunbc.instruments.repository_source_cutover_run.EntryWorkBad { cause: cause }
+      gunbc.instruments.repository_source_cutover_run.EntryWorkOk { work } =>
         if !std.optional.optional_is_absent(opt: gunbc.repository_source_cutover_run.cutover_work_of(work: work, kind: row.kind)) {
-          EntryWorkBad { cause: join([path, entry_line_twice_cause, gunbc.repository_source_cutover_run.cutover_work_kind_name(row.kind)], "") }
+          gunbc.instruments.repository_source_cutover_run.EntryWorkBad { cause: join([path, gunbc.instruments.repository_source_cutover_run.entry_line_twice_cause, gunbc.repository_source_cutover_run.cutover_work_kind_name(row.kind)], "") }
         } else {
-          EntryWorkOk { work: gunbc.repository_source_cutover_run.cutover_work_with(work: work, kind: row.kind, answer: std.optional.Present { value: row.answer }) }
+          gunbc.instruments.repository_source_cutover_run.EntryWorkOk { work: gunbc.repository_source_cutover_run.cutover_work_with(work: work, kind: row.kind, answer: std.optional.Present { value: row.answer }) }
         }
     }
   )
@@ -577,7 +577,7 @@ type EntrySliceLine {
   identity: std.types.NonEmptyStr
 }
 
-fn entry_slice_line(line: String) -> std.optional.Optional<EntrySliceLine> {
+fn entry_slice_line(line: String) -> std.optional.Optional<gunbc.instruments.repository_source_cutover_run.EntrySliceLine> {
   let fields = map(split(s: line, delimiter: " "), f => std.algebra.trim(s: f))
   match std.algebra.list_at_optional(xs: fields, index: 0) {
     std.optional.Absent => std.optional.Absent
@@ -586,7 +586,7 @@ fn entry_slice_line(line: String) -> std.optional.Optional<EntrySliceLine> {
         std.optional.Absent => std.optional.Absent
         std.optional.Present { value: identity } =>
           if std.types.string_non_empty(value: identity) && std.types.string_non_empty(value: label) && std.algebra.length(xs: fields) == 2 {
-            std.optional.Present { value: EntrySliceLine { label: label as std.types.NonEmptyStr, identity: identity as std.types.NonEmptyStr } }
+            std.optional.Present { value: gunbc.instruments.repository_source_cutover_run.EntrySliceLine { label: label as std.types.NonEmptyStr, identity: identity as std.types.NonEmptyStr } }
           } else {
             std.optional.Absent
           }
@@ -594,25 +594,25 @@ fn entry_slice_line(line: String) -> std.optional.Optional<EntrySliceLine> {
   }
 }
 
-fn entry_slice_step(acc: std.optional.Optional<EntrySliceAcc>, line: String) -> std.optional.Optional<EntrySliceAcc> {
-  if entry_line_is_blank(line: line) {
+fn entry_slice_step(acc: std.optional.Optional<gunbc.instruments.repository_source_cutover_run.EntrySliceAcc>, line: String) -> std.optional.Optional<gunbc.instruments.repository_source_cutover_run.EntrySliceAcc> {
+  if gunbc.instruments.repository_source_cutover_run.entry_line_is_blank(line: line) {
     acc
   } else {
     match acc {
       std.optional.Absent => std.optional.Absent
       std.optional.Present { value: got } =>
-        match entry_slice_line(line: line) {
+        match gunbc.instruments.repository_source_cutover_run.entry_slice_line(line: line) {
           std.optional.Absent => std.optional.Absent
           std.optional.Present { value: row } =>
-            if row.label == entry_slice_checkout_label {
+            if row.label == gunbc.instruments.repository_source_cutover_run.entry_slice_checkout_label {
               match got.checkout {
-                std.optional.Absent => std.optional.Present { value: EntrySliceAcc { checkout: std.optional.Present { value: row.identity }, carried: got.carried, twice: got.twice } }
-                std.optional.Present { value: _ } => std.optional.Present { value: EntrySliceAcc { checkout: got.checkout, carried: got.carried, twice: std.optional.Present { value: row.label } } }
+                std.optional.Absent => std.optional.Present { value: gunbc.instruments.repository_source_cutover_run.EntrySliceAcc { checkout: std.optional.Present { value: row.identity }, carried: got.carried, twice: got.twice } }
+                std.optional.Present { value: _ } => std.optional.Present { value: gunbc.instruments.repository_source_cutover_run.EntrySliceAcc { checkout: got.checkout, carried: got.carried, twice: std.optional.Present { value: row.label } } }
               }
-            } else if row.label == entry_slice_carried_label {
+            } else if row.label == gunbc.instruments.repository_source_cutover_run.entry_slice_carried_label {
               match got.carried {
-                std.optional.Absent => std.optional.Present { value: EntrySliceAcc { checkout: got.checkout, carried: std.optional.Present { value: row.identity }, twice: got.twice } }
-                std.optional.Present { value: _ } => std.optional.Present { value: EntrySliceAcc { checkout: got.checkout, carried: got.carried, twice: std.optional.Present { value: row.label } } }
+                std.optional.Absent => std.optional.Present { value: gunbc.instruments.repository_source_cutover_run.EntrySliceAcc { checkout: got.checkout, carried: std.optional.Present { value: row.identity }, twice: got.twice } }
+                std.optional.Present { value: _ } => std.optional.Present { value: gunbc.instruments.repository_source_cutover_run.EntrySliceAcc { checkout: got.checkout, carried: got.carried, twice: std.optional.Present { value: row.label } } }
               }
             } else {
               std.optional.Absent
@@ -622,119 +622,119 @@ fn entry_slice_step(acc: std.optional.Optional<EntrySliceAcc>, line: String) -> 
   }
 }
 
-fn entry_slices(text: String) -> EntryReadout<EntrySlices> {
-  match fold(gunbc.heal_check.heal_lines(text: text), init: std.optional.Present { value: EntrySliceAcc { checkout: std.optional.Absent, carried: std.optional.Absent, twice: std.optional.Absent } }, f: (acc, line) => entry_slice_step(acc: acc, line: line)) {
-    std.optional.Absent => EntryReadoutBad { cause: entry_slices_shape_cause }
+fn entry_slices(text: String) -> gunbc.instruments.repository_source_cutover_run.EntryReadout<gunbc.instruments.repository_source_cutover_run.EntrySlices> {
+  match fold(gunbc.heal_check.heal_lines(text: text), init: std.optional.Present { value: gunbc.instruments.repository_source_cutover_run.EntrySliceAcc { checkout: std.optional.Absent, carried: std.optional.Absent, twice: std.optional.Absent } }, f: (acc, line) => gunbc.instruments.repository_source_cutover_run.entry_slice_step(acc: acc, line: line)) {
+    std.optional.Absent => gunbc.instruments.repository_source_cutover_run.EntryReadoutBad { cause: gunbc.instruments.repository_source_cutover_run.entry_slices_shape_cause }
     std.optional.Present { value: got } =>
       match got.twice {
-        std.optional.Present { value: label } => EntryReadoutBad { cause: join([entry_slice_twice_cause, label as String], "") }
+        std.optional.Present { value: label } => gunbc.instruments.repository_source_cutover_run.EntryReadoutBad { cause: join([gunbc.instruments.repository_source_cutover_run.entry_slice_twice_cause, label as String], "") }
         std.optional.Absent =>
           match got.checkout {
-            std.optional.Absent => EntryReadoutBad { cause: entry_slices_shape_cause }
+            std.optional.Absent => gunbc.instruments.repository_source_cutover_run.EntryReadoutBad { cause: gunbc.instruments.repository_source_cutover_run.entry_slices_shape_cause }
             std.optional.Present { value: checkout } =>
               match got.carried {
-                std.optional.Absent => EntryReadoutBad { cause: entry_slices_shape_cause }
-                std.optional.Present { value: carried } => EntryReadoutOk { value: EntrySlices { checkout: checkout, carried: carried } }
+                std.optional.Absent => gunbc.instruments.repository_source_cutover_run.EntryReadoutBad { cause: gunbc.instruments.repository_source_cutover_run.entry_slices_shape_cause }
+                std.optional.Present { value: carried } => gunbc.instruments.repository_source_cutover_run.EntryReadoutOk { value: gunbc.instruments.repository_source_cutover_run.EntrySlices { checkout: checkout, carried: carried } }
               }
           }
       }
   }
 }
 
-fn entry_tree_of(object: std.types.NonEmptyStr) -> EntryTree {
-  let command = extdeps.git.git_rev_parse_tree_command(repository_dir: entry_repository_dir, revision: object as String)
+fn entry_tree_of(object: std.types.NonEmptyStr) -> gunbc.instruments.repository_source_cutover_run.EntryTree {
+  let command = extdeps.git.git_rev_parse_tree_command(repository_dir: gunbc.instruments.repository_source_cutover_run.entry_repository_dir, revision: object as String)
   match gunbc.command_runner.run_shell_command_observe_outcome(command: command, transport: extdeps.exec.command.LocalExec) {
-    extdeps.shell.exec.ProcessNotSpawned { program: _, cause: why } => EntryTreeBad { cause: join([object as String, " git was not spawned: ", why], "") }
+    extdeps.shell.exec.ProcessNotSpawned { program: _, cause: why } => gunbc.instruments.repository_source_cutover_run.EntryTreeBad { cause: join([object as String, " git was not spawned: ", why], "") }
     extdeps.shell.exec.ProcessRan { observation: o } =>
       if o.exit_code != 0 {
-        EntryTreeBad { cause: join([object as String, entry_tree_cause, o.stderr], "") }
+        gunbc.instruments.repository_source_cutover_run.EntryTreeBad { cause: join([object as String, gunbc.instruments.repository_source_cutover_run.entry_tree_cause, o.stderr], "") }
       } else {
         let tree = std.algebra.trim(s: o.stdout)
         if std.types.string_non_empty(value: tree) {
-          EntryTreeOk { tree: tree as std.types.NonEmptyStr }
+          gunbc.instruments.repository_source_cutover_run.EntryTreeOk { tree: tree as std.types.NonEmptyStr }
         } else {
-          EntryTreeBad { cause: join([object as String, entry_tree_cause, " git printed no tree"], "") }
+          gunbc.instruments.repository_source_cutover_run.EntryTreeBad { cause: join([object as String, gunbc.instruments.repository_source_cutover_run.entry_tree_cause, " git printed no tree"], "") }
         }
       }
   }
 }
 
 fn entry_heal_roster_path(work: String) -> String {
-  gunbc.heal_check.heal_join_path(dir: gunbc.heal_check.heal_emitted_dir(work: work), name: entry_heal_roster_name)
+  gunbc.heal_check.heal_join_path(dir: gunbc.heal_check.heal_emitted_dir(work: work), name: gunbc.instruments.repository_source_cutover_run.entry_heal_roster_name)
 }
 
-fn cutover_run_read(input: CutoverEntryInput) -> CutoverEntryOutcome {
-  match entry_file_read(path: entry_heal_roster_path(work: input.heal_work)) {
-    EntryReadBad { cause } => CutoverEntryFilesUnreadable {
-      path: entry_heal_roster_path(work: input.heal_work),
-      cause: concat(entry_heal_roster_missing_cause, cause),
+fn cutover_run_read(input: gunbc.instruments.repository_source_cutover_run.CutoverEntryInput) -> gunbc.instruments.repository_source_cutover_run.CutoverEntryOutcome {
+  match gunbc.instruments.repository_source_cutover_run.entry_file_read(path: gunbc.instruments.repository_source_cutover_run.entry_heal_roster_path(work: input.heal_work)) {
+    gunbc.instruments.repository_source_cutover_run.EntryReadBad { cause } => gunbc.instruments.repository_source_cutover_run.CutoverEntryFilesUnreadable {
+      path: gunbc.instruments.repository_source_cutover_run.entry_heal_roster_path(work: input.heal_work),
+      cause: concat(gunbc.instruments.repository_source_cutover_run.entry_heal_roster_missing_cause, cause),
     }
-    EntryReadOk { content: _ } => cutover_run_read_after_heal(input: input)
+    gunbc.instruments.repository_source_cutover_run.EntryReadOk { content: _ } => gunbc.instruments.repository_source_cutover_run.cutover_run_read_after_heal(input: input)
   }
 }
 
-fn cutover_run_read_after_heal(input: CutoverEntryInput) -> CutoverEntryOutcome {
-  match entry_document(path: input.switched_receipt) {
-    EntryDocumentBad { cause } => CutoverEntryFilesUnreadable { path: input.switched_receipt, cause: cause }
-    EntryDocumentOk { doc: switched_doc } =>
-      match entry_document(path: input.comparison_receipt) {
-        EntryDocumentBad { cause } => CutoverEntryFilesUnreadable { path: input.comparison_receipt, cause: cause }
-        EntryDocumentOk { doc: comparison_doc } =>
-          match entry_file_read(path: input.slices_file) {
-            EntryReadBad { cause } => CutoverEntryFilesUnreadable { path: input.slices_file, cause: cause }
-            EntryReadOk { content: slice_text } =>
-              match entry_file_read(path: input.work_answers_file) {
-                EntryReadBad { cause } => CutoverEntryFilesUnreadable { path: input.work_answers_file, cause: cause }
-                EntryReadOk { content: work_text } =>
-                  match entry_slices(text: slice_text) {
-                    EntryReadoutBad { cause } => CutoverEntryFilesUnreadable { path: input.slices_file, cause: cause }
-                    EntryReadoutOk { value: slices } =>
-                      match entry_asked_labels(doc: switched_doc) {
-                        EntryReadoutBad { cause } => CutoverEntryFilesUnreadable { path: input.switched_receipt, cause: cause }
-                        EntryReadoutOk { value: switched_asked } =>
-                          match entry_asked_labels(doc: comparison_doc) {
-                            EntryReadoutBad { cause } => CutoverEntryFilesUnreadable { path: input.comparison_receipt, cause: cause }
-                            EntryReadoutOk { value: comparison_asked } =>
-                              match entry_claim_answers(doc: switched_doc) {
-                                EntryReadoutBad { cause } => CutoverEntryFilesUnreadable { path: input.switched_receipt, cause: cause }
-                                EntryReadoutOk { value: switched_answers } =>
-                                  match entry_claim_answers(doc: comparison_doc) {
-                                    EntryReadoutBad { cause } => CutoverEntryFilesUnreadable { path: input.comparison_receipt, cause: cause }
-                                    EntryReadoutOk { value: comparison_answers } =>
-                                      match entry_command_exit(doc: switched_doc) {
-                                        EntryReadoutBad { cause } => CutoverEntryFilesUnreadable { path: input.switched_receipt, cause: cause }
-                                        EntryReadoutOk { value: switched_exit } =>
-                                          match entry_command_exit(doc: comparison_doc) {
-                                            EntryReadoutBad { cause } => CutoverEntryFilesUnreadable { path: input.comparison_receipt, cause: cause }
-                                            EntryReadoutOk { value: comparison_exit } =>
-                                              match entry_work_lines(lines: gunbc.heal_check.heal_lines(text: work_text)) {
-                                                EntryWorkLinesBad { cause } => CutoverEntryFilesUnreadable { path: input.work_answers_file, cause: cause }
-                                                EntryWorkLinesOk { rows } =>
-                                                  match entry_work_side(rows: rows, side: gunbc.repository_source_cutover_run.Switched, path: input.work_answers_file) {
-                                                    EntryWorkBad { cause } => CutoverEntryFilesUnreadable { path: input.work_answers_file, cause: cause }
-                                                    EntryWorkOk { work: switched_work } =>
-                                                      match entry_work_side(rows: rows, side: gunbc.repository_source_cutover_run.Comparison, path: input.work_answers_file) {
-                                                        EntryWorkBad { cause } => CutoverEntryFilesUnreadable { path: input.work_answers_file, cause: cause }
-                                                        EntryWorkOk { work: comparison_work } =>
-                                                      match entry_receipt_snapshot(doc: switched_doc) {
-                                                        EntryReadoutBad { cause } => CutoverEntryFilesUnreadable { path: input.switched_receipt, cause: cause }
-                                                        EntryReadoutOk { value: switched_snapshot } =>
-                                                          match entry_receipt_snapshot(doc: comparison_doc) {
-                                                            EntryReadoutBad { cause } => CutoverEntryFilesUnreadable { path: input.comparison_receipt, cause: cause }
-                                                            EntryReadoutOk { value: comparison_snapshot } =>
-                                                              match entry_tree_of(object: switched_snapshot) {
-                                                                EntryTreeBad { cause } => CutoverEntryFilesUnreadable { path: input.switched_receipt, cause: cause }
-                                                                EntryTreeOk { tree: switched_tree } =>
-                                                                  match entry_tree_of(object: comparison_snapshot) {
-                                                                    EntryTreeBad { cause } => CutoverEntryFilesUnreadable { path: input.comparison_receipt, cause: cause }
-                                                                    EntryTreeOk { tree: comparison_tree } =>
-                                                                      match entry_tree_of(object: input.switched_revision as std.types.NonEmptyStr) {
-                                                                        EntryTreeBad { cause } => CutoverEntryFilesUnreadable { path: input.switched_receipt, cause: cause }
-                                                                        EntryTreeOk { tree: declared_switched_tree } =>
-                                                                          match entry_tree_of(object: input.comparison_revision as std.types.NonEmptyStr) {
-                                                                            EntryTreeBad { cause } => CutoverEntryFilesUnreadable { path: input.comparison_receipt, cause: cause }
-                                                                            EntryTreeOk { tree: declared_comparison_tree } =>
-                                                                              CutoverEntryJudged { verdict: gunbc.repository_source_cutover_run.cutover_run_verdict(run: gunbc.repository_source_cutover_run.CutoverRun { switched: gunbc.repository_source_cutover_run.CutoverSwitched { snapshot_commit: switched_snapshot, snapshot_tree: switched_tree, checkout_slice: slices.checkout as gunbc.roadmap.native_route_reading.SeedBuildSliceIdentity, binary_slice: slices.carried as gunbc.roadmap.native_route_reading.SeedBuildSliceIdentity, heal: gunbc.heal_compare.heal_check_outcome_in(work: input.heal_work), work: gunbc.repository_source_cutover_run.cutover_work_with_claims(work: switched_work, requests: std.optional.Present { value: entry_claim_requests(asked: switched_asked, answers: switched_answers, exit: switched_exit) }, carried: switched_answers) }, comparison: gunbc.repository_source_cutover_run.CutoverComparison { snapshot_commit: comparison_snapshot, snapshot_tree: comparison_tree, work: gunbc.repository_source_cutover_run.cutover_work_with_claims(work: comparison_work, requests: std.optional.Present { value: entry_claim_requests(asked: comparison_asked, answers: comparison_answers, exit: comparison_exit) }, carried: comparison_answers) } }, declared: gunbc.repository_source_cutover_run.CutoverDeclaredPair { switched_revision: input.switched_revision as std.types.NonEmptyStr, switched_tree: declared_switched_tree, comparison_revision: input.comparison_revision as std.types.NonEmptyStr, comparison_tree: declared_comparison_tree }) }
+fn cutover_run_read_after_heal(input: gunbc.instruments.repository_source_cutover_run.CutoverEntryInput) -> gunbc.instruments.repository_source_cutover_run.CutoverEntryOutcome {
+  match gunbc.instruments.repository_source_cutover_run.entry_document(path: input.switched_receipt) {
+    gunbc.instruments.repository_source_cutover_run.EntryDocumentBad { cause } => gunbc.instruments.repository_source_cutover_run.CutoverEntryFilesUnreadable { path: input.switched_receipt, cause: cause }
+    gunbc.instruments.repository_source_cutover_run.EntryDocumentOk { doc: switched_doc } =>
+      match gunbc.instruments.repository_source_cutover_run.entry_document(path: input.comparison_receipt) {
+        gunbc.instruments.repository_source_cutover_run.EntryDocumentBad { cause } => gunbc.instruments.repository_source_cutover_run.CutoverEntryFilesUnreadable { path: input.comparison_receipt, cause: cause }
+        gunbc.instruments.repository_source_cutover_run.EntryDocumentOk { doc: comparison_doc } =>
+          match gunbc.instruments.repository_source_cutover_run.entry_file_read(path: input.slices_file) {
+            gunbc.instruments.repository_source_cutover_run.EntryReadBad { cause } => gunbc.instruments.repository_source_cutover_run.CutoverEntryFilesUnreadable { path: input.slices_file, cause: cause }
+            gunbc.instruments.repository_source_cutover_run.EntryReadOk { content: slice_text } =>
+              match gunbc.instruments.repository_source_cutover_run.entry_file_read(path: input.work_answers_file) {
+                gunbc.instruments.repository_source_cutover_run.EntryReadBad { cause } => gunbc.instruments.repository_source_cutover_run.CutoverEntryFilesUnreadable { path: input.work_answers_file, cause: cause }
+                gunbc.instruments.repository_source_cutover_run.EntryReadOk { content: work_text } =>
+                  match gunbc.instruments.repository_source_cutover_run.entry_slices(text: slice_text) {
+                    gunbc.instruments.repository_source_cutover_run.EntryReadoutBad { cause } => gunbc.instruments.repository_source_cutover_run.CutoverEntryFilesUnreadable { path: input.slices_file, cause: cause }
+                    gunbc.instruments.repository_source_cutover_run.EntryReadoutOk { value: slices } =>
+                      match gunbc.instruments.repository_source_cutover_run.entry_asked_labels(doc: switched_doc) {
+                        gunbc.instruments.repository_source_cutover_run.EntryReadoutBad { cause } => gunbc.instruments.repository_source_cutover_run.CutoverEntryFilesUnreadable { path: input.switched_receipt, cause: cause }
+                        gunbc.instruments.repository_source_cutover_run.EntryReadoutOk { value: switched_asked } =>
+                          match gunbc.instruments.repository_source_cutover_run.entry_asked_labels(doc: comparison_doc) {
+                            gunbc.instruments.repository_source_cutover_run.EntryReadoutBad { cause } => gunbc.instruments.repository_source_cutover_run.CutoverEntryFilesUnreadable { path: input.comparison_receipt, cause: cause }
+                            gunbc.instruments.repository_source_cutover_run.EntryReadoutOk { value: comparison_asked } =>
+                              match gunbc.instruments.repository_source_cutover_run.entry_claim_answers(doc: switched_doc) {
+                                gunbc.instruments.repository_source_cutover_run.EntryReadoutBad { cause } => gunbc.instruments.repository_source_cutover_run.CutoverEntryFilesUnreadable { path: input.switched_receipt, cause: cause }
+                                gunbc.instruments.repository_source_cutover_run.EntryReadoutOk { value: switched_answers } =>
+                                  match gunbc.instruments.repository_source_cutover_run.entry_claim_answers(doc: comparison_doc) {
+                                    gunbc.instruments.repository_source_cutover_run.EntryReadoutBad { cause } => gunbc.instruments.repository_source_cutover_run.CutoverEntryFilesUnreadable { path: input.comparison_receipt, cause: cause }
+                                    gunbc.instruments.repository_source_cutover_run.EntryReadoutOk { value: comparison_answers } =>
+                                      match gunbc.instruments.repository_source_cutover_run.entry_command_exit(doc: switched_doc) {
+                                        gunbc.instruments.repository_source_cutover_run.EntryReadoutBad { cause } => gunbc.instruments.repository_source_cutover_run.CutoverEntryFilesUnreadable { path: input.switched_receipt, cause: cause }
+                                        gunbc.instruments.repository_source_cutover_run.EntryReadoutOk { value: switched_exit } =>
+                                          match gunbc.instruments.repository_source_cutover_run.entry_command_exit(doc: comparison_doc) {
+                                            gunbc.instruments.repository_source_cutover_run.EntryReadoutBad { cause } => gunbc.instruments.repository_source_cutover_run.CutoverEntryFilesUnreadable { path: input.comparison_receipt, cause: cause }
+                                            gunbc.instruments.repository_source_cutover_run.EntryReadoutOk { value: comparison_exit } =>
+                                              match gunbc.instruments.repository_source_cutover_run.entry_work_lines(lines: gunbc.heal_check.heal_lines(text: work_text)) {
+                                                gunbc.instruments.repository_source_cutover_run.EntryWorkLinesBad { cause } => gunbc.instruments.repository_source_cutover_run.CutoverEntryFilesUnreadable { path: input.work_answers_file, cause: cause }
+                                                gunbc.instruments.repository_source_cutover_run.EntryWorkLinesOk { rows } =>
+                                                  match gunbc.instruments.repository_source_cutover_run.entry_work_side(rows: rows, side: gunbc.repository_source_cutover_run.Switched, path: input.work_answers_file) {
+                                                    gunbc.instruments.repository_source_cutover_run.EntryWorkBad { cause } => gunbc.instruments.repository_source_cutover_run.CutoverEntryFilesUnreadable { path: input.work_answers_file, cause: cause }
+                                                    gunbc.instruments.repository_source_cutover_run.EntryWorkOk { work: switched_work } =>
+                                                      match gunbc.instruments.repository_source_cutover_run.entry_work_side(rows: rows, side: gunbc.repository_source_cutover_run.Comparison, path: input.work_answers_file) {
+                                                        gunbc.instruments.repository_source_cutover_run.EntryWorkBad { cause } => gunbc.instruments.repository_source_cutover_run.CutoverEntryFilesUnreadable { path: input.work_answers_file, cause: cause }
+                                                        gunbc.instruments.repository_source_cutover_run.EntryWorkOk { work: comparison_work } =>
+                                                      match gunbc.instruments.repository_source_cutover_run.entry_receipt_snapshot(doc: switched_doc) {
+                                                        gunbc.instruments.repository_source_cutover_run.EntryReadoutBad { cause } => gunbc.instruments.repository_source_cutover_run.CutoverEntryFilesUnreadable { path: input.switched_receipt, cause: cause }
+                                                        gunbc.instruments.repository_source_cutover_run.EntryReadoutOk { value: switched_snapshot } =>
+                                                          match gunbc.instruments.repository_source_cutover_run.entry_receipt_snapshot(doc: comparison_doc) {
+                                                            gunbc.instruments.repository_source_cutover_run.EntryReadoutBad { cause } => gunbc.instruments.repository_source_cutover_run.CutoverEntryFilesUnreadable { path: input.comparison_receipt, cause: cause }
+                                                            gunbc.instruments.repository_source_cutover_run.EntryReadoutOk { value: comparison_snapshot } =>
+                                                              match gunbc.instruments.repository_source_cutover_run.entry_tree_of(object: switched_snapshot) {
+                                                                gunbc.instruments.repository_source_cutover_run.EntryTreeBad { cause } => gunbc.instruments.repository_source_cutover_run.CutoverEntryFilesUnreadable { path: input.switched_receipt, cause: cause }
+                                                                gunbc.instruments.repository_source_cutover_run.EntryTreeOk { tree: switched_tree } =>
+                                                                  match gunbc.instruments.repository_source_cutover_run.entry_tree_of(object: comparison_snapshot) {
+                                                                    gunbc.instruments.repository_source_cutover_run.EntryTreeBad { cause } => gunbc.instruments.repository_source_cutover_run.CutoverEntryFilesUnreadable { path: input.comparison_receipt, cause: cause }
+                                                                    gunbc.instruments.repository_source_cutover_run.EntryTreeOk { tree: comparison_tree } =>
+                                                                      match gunbc.instruments.repository_source_cutover_run.entry_tree_of(object: input.switched_revision as std.types.NonEmptyStr) {
+                                                                        gunbc.instruments.repository_source_cutover_run.EntryTreeBad { cause } => gunbc.instruments.repository_source_cutover_run.CutoverEntryFilesUnreadable { path: input.switched_receipt, cause: cause }
+                                                                        gunbc.instruments.repository_source_cutover_run.EntryTreeOk { tree: declared_switched_tree } =>
+                                                                          match gunbc.instruments.repository_source_cutover_run.entry_tree_of(object: input.comparison_revision as std.types.NonEmptyStr) {
+                                                                            gunbc.instruments.repository_source_cutover_run.EntryTreeBad { cause } => gunbc.instruments.repository_source_cutover_run.CutoverEntryFilesUnreadable { path: input.comparison_receipt, cause: cause }
+                                                                            gunbc.instruments.repository_source_cutover_run.EntryTreeOk { tree: declared_comparison_tree } =>
+                                                                              gunbc.instruments.repository_source_cutover_run.CutoverEntryJudged { verdict: gunbc.repository_source_cutover_run.cutover_run_verdict(run: gunbc.repository_source_cutover_run.CutoverRun { switched: gunbc.repository_source_cutover_run.CutoverSwitched { snapshot_commit: switched_snapshot, snapshot_tree: switched_tree, checkout_slice: slices.checkout as gunbc.roadmap.native_route_reading.SeedBuildSliceIdentity, binary_slice: slices.carried as gunbc.roadmap.native_route_reading.SeedBuildSliceIdentity, heal: gunbc.heal_compare.heal_check_outcome_in(work: input.heal_work), work: gunbc.repository_source_cutover_run.cutover_work_with_claims(work: switched_work, requests: std.optional.Present { value: gunbc.instruments.repository_source_cutover_run.entry_claim_requests(asked: switched_asked, answers: switched_answers, exit: switched_exit) }, carried: switched_answers) }, comparison: gunbc.repository_source_cutover_run.CutoverComparison { snapshot_commit: comparison_snapshot, snapshot_tree: comparison_tree, work: gunbc.repository_source_cutover_run.cutover_work_with_claims(work: comparison_work, requests: std.optional.Present { value: gunbc.instruments.repository_source_cutover_run.entry_claim_requests(asked: comparison_asked, answers: comparison_answers, exit: comparison_exit) }, carried: comparison_answers) } }, declared: gunbc.repository_source_cutover_run.CutoverDeclaredPair { switched_revision: input.switched_revision as std.types.NonEmptyStr, switched_tree: declared_switched_tree, comparison_revision: input.comparison_revision as std.types.NonEmptyStr, comparison_tree: declared_comparison_tree }) }
                                                                           }
                                                                       }
                                                                   }
@@ -757,10 +757,10 @@ fn cutover_run_read_after_heal(input: CutoverEntryInput) -> CutoverEntryOutcome 
   }
 }
 
-fn cutover_entry_exit(outcome: CutoverEntryOutcome) -> std.process.ProcessExit {
+fn cutover_entry_exit(outcome: gunbc.instruments.repository_source_cutover_run.CutoverEntryOutcome) -> std.process.ProcessExit {
   match outcome {
-    CutoverEntryFilesUnreadable { path, cause } => std.process.ExitFailure { code: 2, reason: join(["cannot read ", path, ": ", cause], "") }
-    CutoverEntryJudged { verdict } =>
+    gunbc.instruments.repository_source_cutover_run.CutoverEntryFilesUnreadable { path, cause } => std.process.ExitFailure { code: 2, reason: join(["cannot read ", path, ": ", cause], "") }
+    gunbc.instruments.repository_source_cutover_run.CutoverEntryJudged { verdict } =>
       match verdict {
         gunbc.repository_source_cutover_run.CutoverAccepted => std.process.ExitSuccess
         gunbc.repository_source_cutover_run.Refused { cause } => std.process.ExitFailure { code: 1, reason: gunbc.repository_source_cutover_run.cutover_refusal_report(cause: cause) }
@@ -777,5 +777,5 @@ fn main(
   switched_revision: String,
   comparison_revision: String,
 ) -> std.process.ProcessExit {
-  cutover_entry_exit(outcome: cutover_run_read(input: CutoverEntryInput { switched_receipt: switched_receipt, comparison_receipt: comparison_receipt, heal_work: heal_work, slices_file: slices_file, work_answers_file: work_answers_file, switched_revision: switched_revision, comparison_revision: comparison_revision }))
+  gunbc.instruments.repository_source_cutover_run.cutover_entry_exit(outcome: gunbc.instruments.repository_source_cutover_run.cutover_run_read(input: gunbc.instruments.repository_source_cutover_run.CutoverEntryInput { switched_receipt: switched_receipt, comparison_receipt: comparison_receipt, heal_work: heal_work, slices_file: slices_file, work_answers_file: work_answers_file, switched_revision: switched_revision, comparison_revision: comparison_revision }))
 }
