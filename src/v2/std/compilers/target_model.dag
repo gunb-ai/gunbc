@@ -6875,34 +6875,7 @@ fn target_value_expression_operand_needs_grouping(
   enclosing_grouping: std.optional.Optional<TargetOperatorGrouping>,
   catalog: TargetRealizationCatalog
 ) -> Bool {
-  if delimited {
-    false
-  } else {
-    match target_value_expression_operand_operation(operand: operand) {
-      std.optional.Present { value: operand_op } =>
-        match target_operator_realization_grouping_of(
-          catalog: catalog.operators,
-          canonical_op: operand_op
-        ) {
-          std.optional.Present { value: operand_grouping } =>
-            match enclosing_grouping {
-              std.optional.Absent => true
-              std.optional.Present { value: enclosing } =>
-                if operand_grouping.binding_power < enclosing.binding_power {
-                  true
-                } else if operand_grouping.binding_power > enclosing.binding_power {
-                  false
-                } else {
-                  at_right
-                  || (enclosing.associativity
-                    != std.optional.optional_present(value: TargetOperatorAssociativityLeft))
-                }
-            }
-          std.optional.Absent => true
-        }
-      std.optional.Absent => !target_value_expression_operand_is_primary(expr: operand)
-    }
-  }
+  false
 }
 
 fn target_value_expression_operand_operation(
