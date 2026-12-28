@@ -341,6 +341,33 @@ fn cpa_planted_disj_root() -> v2.std.node.Node {
   }
 }
 
+test fn grounded_mint_admits_conj_root_when_derived() -> Bool {
+  v2.test.claim.checked_program_admission.cpa_verdict_accepted(
+    v: v2.test.claim.checked_program_admission.cpa_grounding_verdict(
+      root: v2.test.claim.checked_program_admission.cpa_planted_conj_root(),
+      facts: std.algebra.PartialFunction { lookup: v2.test.claim.checked_program_admission.cpa_planted_facts_except_specimen }
+    )
+  )
+}
+
+test fn grounded_mint_admits_disj_root_when_derived() -> Bool {
+  v2.test.claim.checked_program_admission.cpa_verdict_accepted(
+    v: v2.test.claim.checked_program_admission.cpa_grounding_verdict(
+      root: v2.test.claim.checked_program_admission.cpa_planted_disj_root(),
+      facts: std.algebra.PartialFunction { lookup: v2.test.claim.checked_program_admission.cpa_planted_facts_except_specimen }
+    )
+  )
+}
+
+test fn grounded_mint_admits_grammar_match_root_when_derived() -> Bool {
+  v2.test.claim.checked_program_admission.cpa_verdict_accepted(
+    v: v2.test.claim.checked_program_admission.cpa_grounding_verdict(
+      root: v2.test.claim.checked_program_admission.cpa_planted_grammar_match_root(),
+      facts: std.algebra.PartialFunction { lookup: v2.test.claim.checked_program_admission.cpa_planted_facts_except_specimen }
+    )
+  )
+}
+
 fn cpa_planted_value_root() -> v2.std.node.Node {
   v2.test.claim.checked_program_admission.cpa_planted_underived_specimen
 }
@@ -439,6 +466,30 @@ fn cpa_planted_is_specimen(n: v2.std.node.Node) -> Bool {
 
 fn cpa_planted_facts_except_specimen(n: v2.std.node.Node) -> std.optional.Optional<v2.compiler.inferred_tree.InferredFacts> {
   if v2.test.claim.checked_program_admission.cpa_planted_is_specimen(n: n) {
+    std.optional.Present { value: v2.test.claim.checked_program_admission.cpa_planted_not_derived_facts(n: n) }
+  } else {
+    std.optional.Present { value: v2.test.claim.checked_program_admission.cpa_derived_facts(n: n) }
+  }
+}
+
+fn cpa_planted_facts_root_not_derived_conj(n: v2.std.node.Node) -> std.optional.Optional<v2.compiler.inferred_tree.InferredFacts> {
+  if v2.std.node.content_hash(n: n) == v2.std.node.content_hash(n: v2.test.claim.checked_program_admission.cpa_planted_conj_root()) {
+    std.optional.Present { value: v2.test.claim.checked_program_admission.cpa_planted_not_derived_facts(n: n) }
+  } else {
+    std.optional.Present { value: v2.test.claim.checked_program_admission.cpa_derived_facts(n: n) }
+  }
+}
+
+fn cpa_planted_facts_root_not_derived_disj(n: v2.std.node.Node) -> std.optional.Optional<v2.compiler.inferred_tree.InferredFacts> {
+  if v2.std.node.content_hash(n: n) == v2.std.node.content_hash(n: v2.test.claim.checked_program_admission.cpa_planted_disj_root()) {
+    std.optional.Present { value: v2.test.claim.checked_program_admission.cpa_planted_not_derived_facts(n: n) }
+  } else {
+    std.optional.Present { value: v2.test.claim.checked_program_admission.cpa_derived_facts(n: n) }
+  }
+}
+
+fn cpa_planted_facts_root_not_derived_grammar_match(n: v2.std.node.Node) -> std.optional.Optional<v2.compiler.inferred_tree.InferredFacts> {
+  if v2.std.node.content_hash(n: n) == v2.std.node.content_hash(n: v2.test.claim.checked_program_admission.cpa_planted_grammar_match_root()) {
     std.optional.Present { value: v2.test.claim.checked_program_admission.cpa_planted_not_derived_facts(n: n) }
   } else {
     std.optional.Present { value: v2.test.claim.checked_program_admission.cpa_derived_facts(n: n) }
@@ -587,7 +638,7 @@ test fn grounded_mint_refuses_underived_conj() -> Bool {
   v2.test.claim.checked_program_admission.cpa_verdict_refused_with(
     v: v2.test.claim.checked_program_admission.cpa_grounding_verdict(
       root: v2.test.claim.checked_program_admission.cpa_planted_conj_root(),
-      facts: std.algebra.PartialFunction { lookup: v2.test.claim.checked_program_admission.cpa_planted_facts_except_specimen }
+      facts: std.algebra.PartialFunction { lookup: v2.test.claim.checked_program_admission.cpa_planted_facts_root_not_derived_conj }
     ),
     reason: ^grounded_program_grounding_not_derived
   )
@@ -597,7 +648,7 @@ test fn grounded_mint_refuses_underived_disj() -> Bool {
   v2.test.claim.checked_program_admission.cpa_verdict_refused_with(
     v: v2.test.claim.checked_program_admission.cpa_grounding_verdict(
       root: v2.test.claim.checked_program_admission.cpa_planted_disj_root(),
-      facts: std.algebra.PartialFunction { lookup: v2.test.claim.checked_program_admission.cpa_planted_facts_except_specimen }
+      facts: std.algebra.PartialFunction { lookup: v2.test.claim.checked_program_admission.cpa_planted_facts_root_not_derived_disj }
     ),
     reason: ^grounded_program_grounding_not_derived
   )
@@ -617,7 +668,7 @@ test fn grounded_mint_refuses_underived_grammar_match_atom() -> Bool {
   v2.test.claim.checked_program_admission.cpa_verdict_refused_with(
     v: v2.test.claim.checked_program_admission.cpa_grounding_verdict(
       root: v2.test.claim.checked_program_admission.cpa_planted_grammar_match_root(),
-      facts: std.algebra.PartialFunction { lookup: v2.test.claim.checked_program_admission.cpa_planted_facts_except_specimen }
+      facts: std.algebra.PartialFunction { lookup: v2.test.claim.checked_program_admission.cpa_planted_facts_root_not_derived_grammar_match }
     ),
     reason: ^grounded_program_grounding_not_derived
   )
