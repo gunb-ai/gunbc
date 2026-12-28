@@ -511,7 +511,7 @@ test fn witness_a_lease_in_the_old_range_alone_is_awaited_not_refused_by_a_chang
     leases: [lease(address: "192.168.88.253")],
   }
   match gunbc.fleet.site_router.decide_site_router(i: gunbc.fleet.site_router.inspect_site_router(site: gunbc.fleet.site_router_site.site_router_01, read: read_lan(addresses: ["192.168.88.1/24", "10.57.165.1/24"], lan: lan))) {
-    std.upsert_decision.Refuse { reason: x } => contains(x as String, "the LAN: a retired lease is still held")
+    std.upsert_decision.Refuse { reason: x } => contains(x as String, "the LAN: a lease entry remains in a retired range")
     _ => false
   }
 }
@@ -648,7 +648,7 @@ test fn witness_deviation_names_answer_every_lan_arm() -> Bool {
     gunbc.fleet.site_router.site_router_lan_deviation_name(d: gunbc.fleet.site_router_lan.RetiredDhcpNetwork { id: "ZQXV18", network: "ZQXV19" }) as String,
     gunbc.fleet.site_router.site_router_lan_deviation_name(d: gunbc.fleet.site_router_lan.RetiredPool { id: "ZQXV20", name: "ZQXV21" }) as String,
   ]
-  let wanted = "the LAN: an address is missing, wanted 10.77.1.1 on bridge-lan; the LAN: a pool is missing, wanted lan 10.77.1.10-10.77.1.254; the LAN: the pool differs, wanted lan; the LAN: the pool for an address cannot be derived, wanted 10.77.1.10; the LAN: a dhcp network is missing, wanted 10.77.1.0/24; the LAN: a dhcp server is missing, wanted on bridge-lan; the LAN: the dhcp server pool differs; the LAN: a retired lease is still held; the LAN: a retired address is still held; the LAN: a retired dhcp network is still held; the LAN: a retired pool is still held"
+  let wanted = "the LAN: an address is missing, wanted 10.77.1.1 on bridge-lan; the LAN: a pool is missing, wanted lan 10.77.1.10-10.77.1.254; the LAN: the pool differs, wanted lan; the LAN: the pool for an address cannot be derived, wanted 10.77.1.10; the LAN: a dhcp network is missing, wanted 10.77.1.0/24; the LAN: a dhcp server is missing, wanted on bridge-lan; the LAN: the dhcp server pool differs; the LAN: a lease entry remains in a retired range; the LAN: a retired address is still held; the LAN: a retired dhcp network is still held; the LAN: a retired pool is still held"
   let whole = join(names, "; ")
   whole == wanted && !contains(whole, "ZQXV")
 }
@@ -764,7 +764,7 @@ test fn witness_plan_reason_text_carries_our_names() -> Bool {
     leases: [lease(address: "192.168.88.253")],
   }
   let awaiting = match gunbc.fleet.site_router.decide_site_router(i: gunbc.fleet.site_router.inspect_site_router(site: gunbc.fleet.site_router_site.site_router_01, read: read_lan(addresses: ["192.168.88.1/24", "10.57.165.1/24"], lan: lan))) {
-    std.upsert_decision.Refuse { reason: x } => x as String == "awaiting: the LAN: a retired lease is still held"
+    std.upsert_decision.Refuse { reason: x } => x as String == "awaiting: the LAN: a lease entry remains in a retired range"
     _ => false
   }
   blocked && awaiting
@@ -815,9 +815,9 @@ test fn witness_inspection_lines_end_to_end() -> Bool {
 test fn witness_apply_refused_line_holds_no_answer_body() -> Bool {
   let first = gunbc.fleet.site_router.ConvergeLanPart { change: gunbc.fleet.site_router_lan.AddLanAddress { address: "10.77.1.1", interface: "bridge-lan" } }
   let second = gunbc.fleet.site_router.ConvergeLanPart { change: gunbc.fleet.site_router_lan.AddLanPool { name: "lan", ranges: "10.77.1.10-10.77.1.254" } }
-  let head = gunbc.fleet.site_router.site_router_round_line_head(applied: [gunbc.fleet.site_router.SetRouterIdentity { name: "router-01" }], changes: [first, second], outcome: gunbc.fleet.site_router.SiteRouterApplyRefused { change: first, refusal: extdeps.transports.rest.RestStatusRefused { status: 400, body: "ZQXV71 leaked body" } })
-  let line = gunbc.fleet.site_router_text.site_router_apply_refused_line(head: head, change: "ConvergeLanPart(AddLanAddress 10.77.1.1 on bridge-lan)", refusal: extdeps.transports.rest.RestStatusRefused { status: 400, body: "ZQXV71 leaked body" }, base: "https://10.57.165.1", inspection: "router router-01 CONVERGED")
-  line == "applied in earlier rounds SetRouterIdentity(router-01); this round's plan ConvergeLanPart(AddLanAddress 10.77.1.1 on bridge-lan), ConvergeLanPart(AddLanPool lan 10.77.1.10-10.77.1.254) stopped at ConvergeLanPart(AddLanAddress 10.77.1.1 on bridge-lan); ConvergeLanPart(AddLanAddress 10.77.1.1 on bridge-lan) was not confirmed; status 400; readback at https://10.57.165.1: router router-01 CONVERGED"
+  let head = gunbc.fleet.site_router.site_router_round_line_head(applied: [gunbc.fleet.site_router.SetRouterIdentity { name: "router-01" }], changes: [first, second], outcome: gunbc.fleet.site_router.SiteRouterApplyRefused { change: second, refusal: extdeps.transports.rest.RestStatusRefused { status: 400, body: "ZQXV71 leaked body" } })
+  let line = gunbc.fleet.site_router_text.site_router_apply_refused_line(head: head, change: "ConvergeLanPart(AddLanPool lan 10.77.1.10-10.77.1.254)", refusal: extdeps.transports.rest.RestStatusRefused { status: 400, body: "ZQXV71 leaked body" }, base: "https://10.57.165.1", inspection: "router router-01 CONVERGED")
+  line == "applied in earlier rounds SetRouterIdentity(router-01); this round's plan ConvergeLanPart(AddLanAddress 10.77.1.1 on bridge-lan), ConvergeLanPart(AddLanPool lan 10.77.1.10-10.77.1.254) stopped at ConvergeLanPart(AddLanPool lan 10.77.1.10-10.77.1.254); ConvergeLanPart(AddLanPool lan 10.77.1.10-10.77.1.254) was not confirmed; status 400; readback at https://10.57.165.1: router router-01 CONVERGED"
     && !contains(line, "ZQXV71")
     && !contains(line, "applied ConvergeLanPart")
 }
@@ -826,7 +826,7 @@ test fn witness_upgrade_not_offered_line_names_the_change_and_the_readback() -> 
   let upg = gunbc.fleet.site_router.UpgradeRouterOs { channel: "long-term" as std.types.NonEmptyStr, target_release: "7.24.8" as std.types.NonEmptyStr }
   let head = gunbc.fleet.site_router.site_router_round_line_head(applied: [gunbc.fleet.site_router.SetRouterIdentity { name: "router-01" }], changes: [upg, gunbc.fleet.site_router.UpgradeRouterBootFirmware], outcome: gunbc.fleet.site_router.SiteRouterUpgradeNotOffered { change: upg, offered: "ZQXV64" })
   let line = gunbc.fleet.site_router_text.site_router_upgrade_not_offered_line(head: head, base: "https://10.57.165.1", inspection: "router router-01 DIVERGED (RouterOS release differs, wanted 7.24.8)")
-  line == "applied in earlier rounds SetRouterIdentity(router-01); this round's plan UpgradeRouterOS(long-term, 7.24.8), UpgradeRouterBootFirmware stopped at UpgradeRouterOS(long-term, 7.24.8); the router does not offer the wanted version; readback at https://10.57.165.1: router router-01 DIVERGED (RouterOS release differs, wanted 7.24.8)"
+  line == "applied in earlier rounds SetRouterIdentity(router-01); this round's plan UpgradeRouterOS(long-term, 7.24.8), UpgradeRouterBootFirmware stopped at UpgradeRouterOS(long-term, 7.24.8); the router did not name the wanted version as available; readback at https://10.57.165.1: router router-01 DIVERGED (RouterOS release differs, wanted 7.24.8)"
     && !contains(line, "ZQXV64")
     && !contains(line, "applied UpgradeRouterOS")
 }
