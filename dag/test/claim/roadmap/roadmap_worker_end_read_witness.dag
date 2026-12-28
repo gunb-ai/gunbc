@@ -344,18 +344,21 @@ fn worker_end_row_body_15() -> Bool {
 }
 
 fn worker_end_row_body_16() -> Bool {
-  let instance = gunbc.roadmap.roadmap_dashboard_instance.srv1_lab_dashboard_instance()
+  let observation = gunbc.roadmap.roadmap_belt_actuate.ObserveServedWorkflow {
+    plan: gunbc.roadmap.roadmap_belt_actuate.WorkflowPlanObserved { nodes: empty_map() },
+    slots: gunbc.roadmap.roadmap_session_placement.SessionSlotsAbsent,
+  }
   let working = gunbc.roadmap.roadmap_belt_actuate.belt_workflow_newest_started_worker_slot(
     parsed_log: gunbc.roadmap.roadmap_provider_events.parse_codex_jsonl(text: test.claim.roadmap.roadmap_worker_end_read_witness.stream_of(lines: [started_line()])),
-    workflow_observation: gunbc.roadmap.roadmap_belt_actuate.ObserveCurrentWorkflow,
-    instance: instance,
+    workflow_observation: observation,
+    instance: gunbc.roadmap.roadmap_dashboard_instance.srv1_lab_dashboard_instance(),
     node_id: "rn_node-1" as std.types.NonEmptyStr as gunbc.planning.piece.MintedIdentity,
     attempt_key: "feedfacefeedface",
   )
   let concluded = gunbc.roadmap.roadmap_belt_actuate.belt_workflow_newest_started_worker_slot(
     parsed_log: gunbc.roadmap.roadmap_provider_events.parse_codex_jsonl(text: test.claim.roadmap.roadmap_worker_end_read_witness.stream_of(lines: [started_line(), failed_line()])),
-    workflow_observation: gunbc.roadmap.roadmap_belt_actuate.ObserveCurrentWorkflow,
-    instance: instance,
+    workflow_observation: observation,
+    instance: gunbc.roadmap.roadmap_dashboard_instance.srv1_lab_dashboard_instance(),
     node_id: "rn_node-1" as std.types.NonEmptyStr as gunbc.planning.piece.MintedIdentity,
     attempt_key: "feedfacefeedface",
   )
@@ -364,8 +367,8 @@ fn worker_end_row_body_16() -> Bool {
     _ => false
   }
     && match concluded {
-      gunbc.roadmap.roadmap_session_placement.SlotCensusLogWorking => false
-      _ => true
+      gunbc.roadmap.roadmap_session_placement.SlotsCounted { ordinal: n } => n == 0
+      _ => false
     }
 }
 
