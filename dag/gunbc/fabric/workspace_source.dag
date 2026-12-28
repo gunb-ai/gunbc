@@ -182,7 +182,6 @@ type WorkspaceSourceLine
   = WorkspaceSourceMember { member: std.types.NonEmptyStr, kind: WorkspaceSourceMemberKind }
   | WorkspaceSourceExcluded { member: std.types.NonEmptyStr, kind: WorkspaceSourceMemberKind, by: WorkspaceExclusion, bytes: std.measure.ByteSize }
   | WorkspaceSourceBuildOutput { member: std.types.NonEmptyStr }
-  | WorkspaceSourceUnparsed { line: String }
 
 fn workspace_root_member(root: WorkspaceSourceRoot, relative: String) -> String {
   let base = root.path as String
@@ -190,40 +189,16 @@ fn workspace_root_member(root: WorkspaceSourceRoot, relative: String) -> String 
   join([trimmed, "/", relative], "")
 }
 
-fn workspace_source_line(root: WorkspaceSourceRoot, exclusions: std.types.List<WorkspaceExclusion>, line: String) -> WorkspaceSourceLine {
-  match split(line, separator: "\t") {
-    std.algebra.Cons { head: kind, tail: std.algebra.Cons { head: _, tail: std.algebra.Cons { head: relative, tail: std.algebra.Cons { head: _, tail: std.algebra.Cons { head: size_text, tail: std.algebra.Empty } } } } } =>
-      match parse_int(s: size_text) {
-        std.optional.Absent => WorkspaceSourceUnparsed { line: line }
-        std.optional.Present { value: n } =>
-          if relative == "" || n < 0 {
-            WorkspaceSourceUnparsed { line: line }
-          } else {
-            workspace_source_line_sized(root: root, exclusions: exclusions, kind: kind, relative: relative, size: std.measure.byte_size(count: n), line: line)
-          }
-      }
-    std.algebra.Empty => WorkspaceSourceUnparsed { line: line }
-    std.algebra.Cons { head: _, tail: _ } => WorkspaceSourceUnparsed { line: line }
-  }
-}
-
-fn workspace_source_member_kind(kind: String) -> WorkspaceSourceMemberKind? {
-  if kind == "f" { std.optional.Present { value: SourceFile } } else if kind == "l" { std.optional.Present { value: SourceSymlink } } else { none }
-}
-
-fn workspace_source_line_sized(root: WorkspaceSourceRoot, exclusions: std.types.List<WorkspaceExclusion>, kind: String, relative: String, size: std.measure.ByteSize, line: String) -> WorkspaceSourceLine {
-  let member = workspace_root_member(root: root, relative: relative) as std.types.NonEmptyStr
-  match workspace_source_member_kind(kind: kind) {
-    std.optional.Absent => WorkspaceSourceUnparsed { line: line }
-    std.optional.Present { value: k } =>
-      match workspace_path_exclusion(exclusions: exclusions, path: member as String) {
-        std.optional.Present { value: x } => WorkspaceSourceExcluded { member: member, kind: k, by: x, bytes: size }
-        std.optional.Absent =>
-          if workspace_path_is_build_output(root: root, relative: relative) {
-            WorkspaceSourceBuildOutput { member: member }
-          } else {
-            WorkspaceSourceMember { member: member, kind: k }
-          }
+fn workspace_source_record(root: WorkspaceSourceRoot, exclusions: std.types.List<WorkspaceExclusion>, record: extdeps.shell.FileListingRecord) -> WorkspaceSourceLine {
+  let member = workspace_root_member(root: root, relative: record.path) as std.types.NonEmptyStr
+  let kind = if record.kind == "f" { SourceFile } else { SourceSymlink }
+  match workspace_path_exclusion(exclusions: exclusions, path: member as String) {
+    std.optional.Present { value: x } => WorkspaceSourceExcluded { member: member, kind: kind, by: x, bytes: record.size }
+    std.optional.Absent =>
+      if workspace_path_is_build_output(root: root, relative: record.path) {
+        WorkspaceSourceBuildOutput { member: member }
+      } else {
+        WorkspaceSourceMember { member: member, kind: kind }
       }
   }
 }
@@ -240,7 +215,6 @@ type WorkspaceSourceTally {
   excluded_transcript_bytes: std.measure.ByteSize
   transcript_placeholders: std.types.List<WorkspaceTranscriptPlaceholder>
   build_output: Int
-  unparsed: std.types.List<String>
 }
 
 fn workspace_excluded_sizes(lines: std.types.List<WorkspaceSourceLine>, class: WorkspaceExclusionClass) -> std.types.List<std.measure.ByteSize> {
@@ -252,7 +226,6 @@ fn workspace_excluded_sizes(lines: std.types.List<WorkspaceSourceLine>, class: W
       }
     WorkspaceSourceMember { member: _, kind: _ } => []
     WorkspaceSourceBuildOutput { member: _ } => []
-    WorkspaceSourceUnparsed { line: _ } => []
   })
 }
 
@@ -270,7 +243,6 @@ fn workspace_transcript_placeholders(lines: std.types.List<WorkspaceSourceLine>)
       }
     WorkspaceSourceMember { member: _, kind: _ } => []
     WorkspaceSourceBuildOutput { member: _ } => []
-    WorkspaceSourceUnparsed { line: _ } => []
   })
 }
 
@@ -280,36 +252,40 @@ fn workspace_bytes_total(sizes: std.types.List<std.measure.ByteSize>) -> std.mea
   std.measure.byte_size(count: fold(sizes, init: 0, f: (acc, b) => acc + std.measure.measure_count(m: b)))
 }
 
-fn workspace_source_tally(root: WorkspaceSourceRoot, exclusions: std.types.List<WorkspaceExclusion>, listing: String) -> WorkspaceSourceTally {
-  let lines = map(filter(split(listing, separator: "\n"), l => l != ""), l => workspace_source_line(root: root, exclusions: exclusions, line: l))
+type WorkspaceSourceTallyResult
+  = WorkspaceSourceTallyOk { tally: WorkspaceSourceTally }
+  | WorkspaceSourceTallyMalformed { record_number: Int, fault: extdeps.shell.FileListingFault }
+
+fn workspace_source_tally(root: WorkspaceSourceRoot, exclusions: std.types.List<WorkspaceExclusion>, listing: String) -> WorkspaceSourceTallyResult {
+  match extdeps.shell.file_listing_records(output: listing) {
+    extdeps.shell.FileListingMalformed { record_number: n, fault: f } => WorkspaceSourceTallyMalformed { record_number: n, fault: f }
+    extdeps.shell.FileListingRecords { records: records } =>
+      WorkspaceSourceTallyOk { tally: workspace_source_tally_of_records(root: root, exclusions: exclusions, records: records) }
+  }
+}
+
+fn workspace_source_tally_of_records(root: WorkspaceSourceRoot, exclusions: std.types.List<WorkspaceExclusion>, records: std.types.List<extdeps.shell.FileListingRecord>) -> WorkspaceSourceTally {
+  let lines = map(records, r => workspace_source_record(root: root, exclusions: exclusions, record: r))
   WorkspaceSourceTally {
     members: flat_map(lines, l => match l {
       WorkspaceSourceMember { member: m, kind: _ } => [m]
       WorkspaceSourceExcluded { member: _, kind: _, by: _, bytes: _ } => []
       WorkspaceSourceBuildOutput { member: _ } => []
-      WorkspaceSourceUnparsed { line: _ } => []
     }),
-    files: length(filter(lines, l => match l { WorkspaceSourceMember { member: _, kind: SourceFile } => true  WorkspaceSourceMember { member: _, kind: SourceSymlink } => false  WorkspaceSourceExcluded { member: _, kind: _, by: _, bytes: _ } => false  WorkspaceSourceBuildOutput { member: _ } => false  WorkspaceSourceUnparsed { line: _ } => false })),
-    symlinks: length(filter(lines, l => match l { WorkspaceSourceMember { member: _, kind: SourceSymlink } => true  WorkspaceSourceMember { member: _, kind: SourceFile } => false  WorkspaceSourceExcluded { member: _, kind: _, by: _, bytes: _ } => false  WorkspaceSourceBuildOutput { member: _ } => false  WorkspaceSourceUnparsed { line: _ } => false })),
-    excluded: length(filter(lines, l => match l { WorkspaceSourceExcluded { member: _, kind: _, by: _, bytes: _ } => true  WorkspaceSourceMember { member: _, kind: _ } => false  WorkspaceSourceBuildOutput { member: _ } => false  WorkspaceSourceUnparsed { line: _ } => false })),
+    files: length(filter(lines, l => match l { WorkspaceSourceMember { member: _, kind: SourceFile } => true  WorkspaceSourceMember { member: _, kind: SourceSymlink } => false  WorkspaceSourceExcluded { member: _, kind: _, by: _, bytes: _ } => false  WorkspaceSourceBuildOutput { member: _ } => false})),
+    symlinks: length(filter(lines, l => match l { WorkspaceSourceMember { member: _, kind: SourceSymlink } => true  WorkspaceSourceMember { member: _, kind: SourceFile } => false  WorkspaceSourceExcluded { member: _, kind: _, by: _, bytes: _ } => false  WorkspaceSourceBuildOutput { member: _ } => false})),
+    excluded: length(filter(lines, l => match l { WorkspaceSourceExcluded { member: _, kind: _, by: _, bytes: _ } => true  WorkspaceSourceMember { member: _, kind: _ } => false  WorkspaceSourceBuildOutput { member: _ } => false})),
     excluded_credentials: length(workspace_excluded_sizes(lines: lines, class: CredentialExclusion)),
     excluded_credential_members: flat_map(lines, l => match l {
       WorkspaceSourceExcluded { member: m, kind: _, by: x, bytes: _ } => match x.class { CredentialExclusion => [m]  TranscriptExclusion => [] }
       WorkspaceSourceMember { member: _, kind: _ } => []
       WorkspaceSourceBuildOutput { member: _ } => []
-      WorkspaceSourceUnparsed { line: _ } => []
     }),
     excluded_credential_bytes: workspace_bytes_total(sizes: workspace_excluded_sizes(lines: lines, class: CredentialExclusion)),
     excluded_transcripts: length(workspace_excluded_sizes(lines: lines, class: TranscriptExclusion)),
     excluded_transcript_bytes: workspace_bytes_total(sizes: workspace_excluded_sizes(lines: lines, class: TranscriptExclusion)),
     transcript_placeholders: workspace_transcript_placeholders(lines: lines),
-    build_output: length(filter(lines, l => match l { WorkspaceSourceBuildOutput { member: _ } => true  WorkspaceSourceMember { member: _, kind: _ } => false  WorkspaceSourceExcluded { member: _, kind: _, by: _, bytes: _ } => false  WorkspaceSourceUnparsed { line: _ } => false })),
-    unparsed: flat_map(lines, l => match l {
-      WorkspaceSourceUnparsed { line: t } => [t]
-      WorkspaceSourceMember { member: _, kind: _ } => []
-      WorkspaceSourceExcluded { member: _, kind: _, by: _, bytes: _ } => []
-      WorkspaceSourceBuildOutput { member: _ } => []
-    }),
+    build_output: length(filter(lines, l => match l { WorkspaceSourceBuildOutput { member: _ } => true  WorkspaceSourceMember { member: _, kind: _ } => false  WorkspaceSourceExcluded { member: _, kind: _, by: _, bytes: _ } => false})),
   }
 }
 
@@ -466,6 +442,13 @@ fn trim_newline(s: String) -> String {
   replace(s, "\n", "")
 }
 
+fn workspace_source_enumeration_refused_detail(root_path: String, principal: String, owner: String, mode: String, exit_code: Int) -> String {
+  join([
+    "the runner principal ", principal, " could not enumerate ", root_path,
+    " (owner ", owner, ", mode ", mode, ") (exit ", to_string(exit_code), ")",
+  ], "")
+}
+
 fn workspace_source_enumerate(root: WorkspaceSourceRoot) -> WorkspaceSourceEnumeration {
   let listing = extdeps.shell.shell.Find.FilesAndSymlinksWithMode(root: root.path as std.types.FilePath)
   if listing.success == false {
@@ -473,16 +456,20 @@ fn workspace_source_enumerate(root: WorkspaceSourceRoot) -> WorkspaceSourceEnume
     let mode = extdeps.shell.shell.Stat.ModeOf(path: root.path as std.types.FilePath)
     WorkspaceSourceUnreadable {
       root: root,
-      detail: join([
-        "the runner principal ", workspace_runner_principal(), " could not enumerate ", root.path as String,
-        " (owner ", trim_newline(s: owner.stdout), ", mode ", trim_newline(s: mode.stdout), "); find reported: ", listing.stderr,
-      ], ""),
+      detail: workspace_source_enumeration_refused_detail(
+        root_path: root.path as String,
+        principal: workspace_runner_principal(),
+        owner: trim_newline(s: owner.stdout),
+        mode: trim_newline(s: mode.stdout),
+        exit_code: listing.exit_code,
+      ),
     }
   } else {
     let tally = workspace_source_tally(root: root, exclusions: workspace_exclusions(), listing: listing.stdout)
-    match tally.unparsed {
-      std.algebra.Empty => WorkspaceSourceEnumerated { root: root, tally: tally }
-      std.algebra.Cons { head: first_line, tail: _ } => WorkspaceSourceUnreadable { root: root, detail: join(["the enumeration printed a line that is not a file or symlink record: ", first_line], "") }
+    match tally {
+      WorkspaceSourceTallyOk { tally: t } => WorkspaceSourceEnumerated { root: root, tally: t }
+      WorkspaceSourceTallyMalformed { record_number: n, fault: f } =>
+        WorkspaceSourceUnreadable { root: root, detail: extdeps.shell.file_listing_malformed_text(record_number: n, fault: f) }
     }
   }
 }

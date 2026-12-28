@@ -108,8 +108,11 @@ test fn ordinary_workspace_paths_are_not_excluded() -> Bool {
 }
 
 test fn an_unreadable_size_refuses_the_line_rather_than_counting_zero() -> Bool {
-  let t = gunbc.fabric.workspace_source.workspace_source_tally(root: tally_root, exclusions: gunbc.fabric.workspace_source.workspace_exclusions(), listing: "f\t600\t.env\t\tlots\nf\t600\tkeys/id_rsa\t\t-4")
-  t.excluded == 0 && t.excluded_credentials == 0 && length(t.unparsed) == 2
+  match gunbc.fabric.workspace_source.workspace_source_tally(root: tally_root, exclusions: gunbc.fabric.workspace_source.workspace_exclusions(), listing: "f\t600\t.env\t//lots\t\0f\t600\tkeys/id_rsa//-4\t\0") {
+    gunbc.fabric.workspace_source.WorkspaceSourceTallyOk { tally: _ } => false
+    gunbc.fabric.workspace_source.WorkspaceSourceTallyMalformed { record_number: n, fault: f } =>
+      n == 1 && f == extdeps.shell.FaultUnreadableSize
+  }
 }
 
 test fn transcript_content_is_excluded_and_agent_state_is_carried() -> Bool {
@@ -137,38 +140,48 @@ data tally_root: gunbc.fabric.workspace_source.WorkspaceSourceRoot = gunbc.fabri
 
 test fn the_tally_admits_only_unexcluded_non_build_files() -> Bool {
   let listing = join([
-    "f\t644\tREADME.md\t\t120",
-    "l\t777\tlatest\tREADME.md\t9",
-    "f\t600\t.env\t\t40",
-    "f\t644\ttarget/release/gunbc\t\t9000",
-    "f\t600\tkeys/id_rsa\t\t400",
-    "f\t644\tprojects/p/0d3a.jsonl\t\t5000",
-    "f\t644\tprojects/p/memory/note.md\t\t300",
-    "f\t644\thistory.jsonl\t\t700",
-  ], "\n")
-  let t = gunbc.fabric.workspace_source.workspace_source_tally(root: tally_root, exclusions: gunbc.fabric.workspace_source.workspace_exclusions(), listing: listing)
-  let members = map(t.members, m => m as String)
-  members == ["home/u/gunbc/README.md", "home/u/gunbc/latest", "home/u/gunbc/projects/p/memory/note.md"] && t.files == 2 && t.symlinks == 1 && t.excluded == 4
-    && t.excluded_credentials == 2 && std.measure.measure_count(m: t.excluded_credential_bytes) == 440
-    && map(t.excluded_credential_members, m => m as String) == ["home/u/gunbc/.env", "home/u/gunbc/keys/id_rsa"]
-    && t.excluded_transcripts == 2 && std.measure.measure_count(m: t.excluded_transcript_bytes) == 5700
-    && t.build_output == 1 && t.unparsed == []
-    && map(t.transcript_placeholders, p => join([p.member as String, "=", to_string(std.measure.measure_count(m: p.size))], "")) == ["home/u/gunbc/projects/p/0d3a.jsonl=5000", "home/u/gunbc/history.jsonl=700"]
+    "f\t644\tREADME.md\t//120\t",
+    "l\t777\tlatest\t//9\tREADME.md",
+    "f\t600\t.env\t//40\t",
+    "f\t644\ttarget/release/gunbc\t//9000\t",
+    "f\t600\tkeys/id_rsa\t//400\t",
+    "f\t644\tprojects/p/0d3a.jsonl\t//5000\t",
+    "f\t644\tprojects/p/memory/note.md\t//300\t",
+    "f\t644\thistory.jsonl\t//700\t",
+    "",
+  ], "\0")
+  match gunbc.fabric.workspace_source.workspace_source_tally(root: tally_root, exclusions: gunbc.fabric.workspace_source.workspace_exclusions(), listing: listing) {
+    gunbc.fabric.workspace_source.WorkspaceSourceTallyMalformed { record_number: _, fault: _ } => false
+    gunbc.fabric.workspace_source.WorkspaceSourceTallyOk { tally: t } =>
+      {
+        let members = map(t.members, m => m as String)
+        members == ["home/u/gunbc/README.md", "home/u/gunbc/latest", "home/u/gunbc/projects/p/memory/note.md"] && t.files == 2 && t.symlinks == 1 && t.excluded == 4
+          && t.excluded_credentials == 2 && std.measure.measure_count(m: t.excluded_credential_bytes) == 440
+          && map(t.excluded_credential_members, m => m as String) == ["home/u/gunbc/.env", "home/u/gunbc/keys/id_rsa"]
+          && t.excluded_transcripts == 2 && std.measure.measure_count(m: t.excluded_transcript_bytes) == 5700
+          && t.build_output == 1
+          && map(t.transcript_placeholders, p => join([p.member as String, "=", to_string(std.measure.measure_count(m: p.size))], "")) == ["home/u/gunbc/projects/p/0d3a.jsonl=5000", "home/u/gunbc/history.jsonl=700"]
+      }
+  }
 }
 
 test fn a_credential_class_member_never_gets_a_placeholder() -> Bool {
   let listing = join([
-    "f\t600\t.credentials.json\t\t450",
-    "f\t600\tprojects/p/.env\t\t30",
-    "f\t600\tprojects/p/id_rsa.jsonl\t\t0",
-    "f\t600\tprojects/.ssh/k.jsonl\t\t80",
-    "l\t777\tprojects/p/link.jsonl\tother.jsonl\t11",
-    "f\t644\tprojects/p/s.jsonl\t\t9",
-  ], "\n")
-  let t = gunbc.fabric.workspace_source.workspace_source_tally(root: tally_root, exclusions: gunbc.fabric.workspace_source.workspace_exclusions(), listing: listing)
-  t.excluded_credentials == 3
-    && map(t.transcript_placeholders, p => p.member as String) == ["home/u/gunbc/projects/p/id_rsa.jsonl", "home/u/gunbc/projects/p/s.jsonl"]
-    && t.excluded_transcripts == 3
+    "f\t600\t.credentials.json\t//450\t",
+    "f\t600\tprojects/p/.env\t//30\t",
+    "f\t600\tprojects/p/id_rsa.jsonl\t//0\t",
+    "f\t600\tprojects/.ssh/k.jsonl\t//80\t",
+    "l\t777\tprojects/p/link.jsonl\t//11\tother.jsonl",
+    "f\t644\tprojects/p/s.jsonl\t//9\t",
+    "",
+  ], "\0")
+  match gunbc.fabric.workspace_source.workspace_source_tally(root: tally_root, exclusions: gunbc.fabric.workspace_source.workspace_exclusions(), listing: listing) {
+    gunbc.fabric.workspace_source.WorkspaceSourceTallyMalformed { record_number: _, fault: _ } => false
+    gunbc.fabric.workspace_source.WorkspaceSourceTallyOk { tally: t } =>
+      t.excluded_credentials == 3
+        && map(t.transcript_placeholders, p => p.member as String) == ["home/u/gunbc/projects/p/id_rsa.jsonl", "home/u/gunbc/projects/p/s.jsonl"]
+        && t.excluded_transcripts == 3
+  }
 }
 
 data readback_member: String = "home/u/.claude/projects/p/s 1.jsonl"
@@ -703,4 +716,87 @@ test fn the_decode_scaling_verdict_refuses_a_quadratic_step() -> Bool {
     other => false
   }
   linear && quadratic
+}
+
+fn record_text_of(listing: String) -> String {
+  match extdeps.shell.file_listing_records(output: listing) {
+    extdeps.shell.FileListingRecords { records: _ } => "parsed"
+    extdeps.shell.FileListingMalformed { record_number: n, fault: f } =>
+      extdeps.shell.file_listing_malformed_text(record_number: n, fault: f)
+  }
+}
+
+test fn one_malformed_record_refuses_the_whole_listing() -> Bool {
+  record_text_of("f\t644\tfile\0f\t644\tok.md\t//2\t\0")
+    == "record 1 of the enumeration is not a file or symlink record: it holds fewer fields than a record carries"
+}
+
+test fn an_unknown_kind_refuses_the_whole_listing() -> Bool {
+  record_text_of("x\t644\tjunk//2\t\0")
+    == "record 1 of the enumeration is not a file or symlink record: its kind is neither a file nor a symlink"
+}
+
+test fn an_unreadable_mode_refuses_the_whole_listing() -> Bool {
+  record_text_of("f\tzzz\tok\t//2\t\0")
+    == "record 1 of the enumeration is not a file or symlink record: its mode is not a non-negative number"
+}
+
+test fn an_empty_path_refuses_the_whole_listing() -> Bool {
+  record_text_of("f\t644\t//2\t\0")
+    == "record 1 of the enumeration is not a file or symlink record: it carries no path"
+}
+
+test fn an_unreadable_size_refuses_the_whole_listing() -> Bool {
+  record_text_of("f\t644\tok.md\t//lots\t\0")
+    == "record 1 of the enumeration is not a file or symlink record: its size is not a non-negative number"
+}
+
+test fn a_record_cut_short_refuses_the_whole_listing() -> Bool {
+  record_text_of("f\t644\tok.md\t//2\t")
+    == "record 1 of the enumeration is not a file or symlink record: it is cut short before its end"
+}
+
+test fn a_record_without_its_target_field_refuses_the_whole_listing() -> Bool {
+  record_text_of("f\t644\tok.md\t//2\0")
+    == "record 1 of the enumeration is not a file or symlink record: it holds fewer fields than a record carries"
+}
+
+test fn two_malformed_records_under_two_names_carry_the_same_text() -> Bool {
+  let first = record_text_of("x\t644\tsrc/a.txt//2\t\0")
+  let second = record_text_of("x\t644\tdocs/b.md//2\t\0")
+  first == "record 1 of the enumeration is not a file or symlink record: its kind is neither a file nor a symlink"
+    && first == second
+}
+
+test fn a_name_with_line_feed_and_tab_rounds_through_the_records() -> Bool {
+  match extdeps.shell.file_listing_records(output: "f\t644\tli\nne\t.txt\t//6\t\0") {
+    extdeps.shell.FileListingMalformed { record_number: _, fault: _ } => false
+    extdeps.shell.FileListingRecords { records: records } =>
+      match records {
+        std.algebra.Cons { head: r, tail: std.algebra.Empty } =>
+          r.kind == "f" && r.mode == "644" && (r.path as String) == "li\nne\t.txt"
+            && std.measure.measure_count(m: r.size) == 6 && r.link_target == ""
+        _ => false
+      }
+  }
+}
+
+test fn an_empty_listing_reads_as_no_records() -> Bool {
+  match extdeps.shell.file_listing_records(output: "") {
+    extdeps.shell.FileListingMalformed { record_number: _, fault: _ } => false
+    extdeps.shell.FileListingRecords { records: records } => records == []
+  }
+}
+
+test fn a_target_with_line_feed_tab_and_double_slash_rounds_through() -> Bool {
+  match extdeps.shell.file_listing_records(output: "l\t777\tlink\t//6\tta\nrge//t\0") {
+    extdeps.shell.FileListingMalformed { record_number: _, fault: _ } => false
+    extdeps.shell.FileListingRecords { records: records } =>
+      match records {
+        std.algebra.Cons { head: r, tail: std.algebra.Empty } =>
+          r.kind == "l" && (r.path as String) == "link"
+            && std.measure.measure_count(m: r.size) == 6 && r.link_target == "ta\nrge//t"
+        _ => false
+      }
+  }
 }

@@ -1007,79 +1007,50 @@ fn observe_package_materialized_tree(
       cause: "installed-tree enumeration command failed" as std.types.NonEmptyStr,
     }
   } else {
-    let rows = fold(
-      split(s: listed.stdout, delimiter: "\n"),
-      init: [] as std.types.List<String>,
-      f: (acc, line) =>
-        if line == "" {
-          acc
-        } else {
-          acc |> list_push(line)
-        },
-    )
     let entries_start: std.types.List<gunbc.package_delivery.PackageTreeEntryReceipt>? = std.optional.Present { value: [] }
-    let entries_acc = fold(
-      rows,
-      init: entries_start,
-      f: (acc, row) => match acc {
-        Absent => none
-        Present { value: so_far } => {
-          let cols = split(s: row, delimiter: "\t")
-          match cols.skip(n: 0).first() {
-            Absent => none
-            Present { value: kind_ch } =>
-              match cols.skip(n: 1).first() {
+    let entries_acc = match extdeps.shell.file_listing_records(output: listed.stdout) {
+      extdeps.shell.FileListingMalformed { record_number: _, fault: _ } => none
+      extdeps.shell.FileListingRecords { records: records } => fold(
+        records,
+        init: entries_start,
+        f: (acc, record) => match acc {
+          Absent => none
+          Present { value: so_far } =>
+            if (record.path as String) == (codex_runtime_receipt_sidecar_name as String) {
+              Present { value: so_far }
+            } else if record.kind == "f" {
+              let abs = concat(root as String, concat("/", record.path as String))
+              match observe_file_sha512(path: abs as std.types.FilePath) {
                 Absent => none
-                Present { value: mode } =>
-                  match cols.skip(n: 2).first() {
-                    Absent => none
-                    Present { value: rel } =>
-                      if rel == "" || (rel as String) == (codex_runtime_receipt_sidecar_name as String) {
-                        Present { value: so_far }
-                      } else if kind_ch == "f" {
-                        let abs = concat(root as String, concat("/", rel))
-                        match observe_file_sha512(path: abs as std.types.FilePath) {
-                          Absent => none
-                          Present { value: digest } =>
-                            Present {
-                              value: so_far |> list_push(
-                                PackageTreeEntryReceipt {
-                                  rel_path: rel as std.types.NonEmptyStr,
-                                  mode_octal: mode as std.types.NonEmptyStr,
-                                  kind: PackageTreeRegularFile { content_digest: digest },
-                                },
-                              ),
-                            }
-                        }
-                      } else if kind_ch == "l" {
-                        match cols.skip(n: 3).first() {
-                          Absent => none
-                          Present { value: target } =>
-                            if target == "" {
-                              none
-                            } else {
-                              Present {
-                                value: so_far |> list_push(
-                                  PackageTreeEntryReceipt {
-                                    rel_path: rel as std.types.NonEmptyStr,
-                                    mode_octal: mode as std.types.NonEmptyStr,
-                                    kind: PackageTreeSymlink {
-                                      target: target as std.types.NonEmptyStr,
-                                    },
-                                  },
-                                ),
-                              }
-                            }
-                        }
-                      } else {
-                        none
-                      }
+                Present { value: digest } =>
+                  Present {
+                    value: so_far |> list_push(
+                      PackageTreeEntryReceipt {
+                        rel_path: record.path as std.types.NonEmptyStr,
+                        mode_octal: record.mode as std.types.NonEmptyStr,
+                        kind: PackageTreeRegularFile { content_digest: digest },
+                      },
+                    ),
                   }
               }
-          }
-        }
-      },
-    )
+            } else if record.link_target == "" {
+              none
+            } else {
+              Present {
+                value: so_far |> list_push(
+                  PackageTreeEntryReceipt {
+                    rel_path: record.path as std.types.NonEmptyStr,
+                    mode_octal: record.mode as std.types.NonEmptyStr,
+                    kind: PackageTreeSymlink {
+                      target: record.link_target as std.types.NonEmptyStr,
+                    },
+                  },
+                ),
+              }
+            }
+        },
+      )
+    }
     match entries_acc {
       Absent =>
         PackageMaterializedTreeObservationRefused {
