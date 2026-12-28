@@ -1,0 +1,211 @@
+module test.claim.roadmap.belt_refuses_unknown_outcome_word_witness
+
+fn word_claim_a() -> gunbc.roadmap.roadmap_execution_contract.ValidationOperation {
+  gunbc.roadmap.roadmap_execution_contract.GunbcClaimValidation {
+    entry: "dag/test/claim/e.dag" as std.types.FilePath,
+    function: "a" as std.types.NonEmptyStr,
+  }
+}
+
+fn word_claim_b() -> gunbc.roadmap.roadmap_execution_contract.ValidationOperation {
+  gunbc.roadmap.roadmap_execution_contract.GunbcClaimValidation {
+    entry: "dag/test/claim/e.dag" as std.types.FilePath,
+    function: "b" as std.types.NonEmptyStr,
+  }
+}
+
+fn word_log_path() -> String {
+  "/tmp/gunbc-word-claim-output.log"
+}
+
+fn word_run_output(text: String) -> gunbc.roadmap.roadmap_belt_actuate.BeltClaimRunOutput {
+  gunbc.roadmap.roadmap_belt_actuate.RunOutputPresent { path: test.claim.roadmap.belt_refuses_unknown_outcome_word_witness.word_log_path(), text: text }
+}
+
+fn word_document(log_path: String) -> String {
+  let q = "\""
+  join(["{", q, "log_path", q, ": ", q, log_path, q, ", ", q, "ending", q, ": ", q, "failed", q, "}"], "")
+}
+
+fn word_pass_line(label: String) -> String {
+  join([label, "HELD outcome=Pass eval_steps=8 cpu_ms=0"], " ")
+}
+
+fn word_fail_line(label: String) -> String {
+  join([label, "DID-NOT-HOLD outcome=Fail eval_steps=9 cpu_ms=0"], " ")
+}
+
+fn word_unknown_line(label: String, word: String) -> String {
+  join([label, "HELD", join(["outcome=", word], ""), "eval_steps=8", "cpu_ms=0"], " ")
+}
+
+fn word_starts_with(s: String, prefix: String) -> Bool {
+  match (split(s: s, delimiter: prefix)).first() {
+    Present { value: head } => head == ""
+    Absent => false
+  }
+}
+
+fn word_row_body_1() -> Bool {
+  gunbc.roadmap.roadmap_belt_actuate.belt_covered_claims_all_passed(
+    covered: [test.claim.roadmap.belt_refuses_unknown_outcome_word_witness.word_claim_a()],
+    document: test.claim.roadmap.belt_refuses_unknown_outcome_word_witness.word_pass_line("//test/claim/e:a"),
+  )
+}
+
+test fn a_located_held_pass_line_still_passes() -> Bool {
+  test.claim.roadmap.belt_refuses_unknown_outcome_word_witness.word_row_body_1()
+}
+
+fn word_row_body_2() -> Bool {
+  let text = test.claim.roadmap.belt_refuses_unknown_outcome_word_witness.word_unknown_line("//test/claim/e:a", "Banana")
+  let doc = test.claim.roadmap.belt_refuses_unknown_outcome_word_witness.word_document(test.claim.roadmap.belt_refuses_unknown_outcome_word_witness.word_log_path())
+  let detail = gunbc.roadmap.roadmap_belt_actuate.belt_claim_run_failure_detail(
+    covered: [test.claim.roadmap.belt_refuses_unknown_outcome_word_witness.word_claim_a()],
+    output: test.claim.roadmap.belt_refuses_unknown_outcome_word_witness.word_run_output(text),
+    document: doc,
+  )
+  !gunbc.roadmap.roadmap_belt_actuate.belt_covered_claims_all_passed(
+    covered: [test.claim.roadmap.belt_refuses_unknown_outcome_word_witness.word_claim_a()],
+    document: text,
+  )
+    && test.claim.roadmap.belt_refuses_unknown_outcome_word_witness.word_starts_with(s: detail, prefix: "label //test/claim/e:a answered with unknown outcome word: Banana")
+    && string_contains(s: detail, pattern: doc)
+    && !string_contains(s: detail, pattern: "eval_steps")
+    && !string_contains(s: detail, pattern: "HELD")
+    && string_contains(
+      s: gunbc.roadmap.roadmap_belt_actuate.belt_claim_stdout(
+        document: text,
+        entry: "dag/test/claim/e.dag",
+        function: "a" as std.types.NonEmptyStr,
+      ),
+      pattern: "eval_steps",
+    )
+}
+
+test fn an_unknown_outcome_word_is_refused_naming_label_and_word() -> Bool {
+  test.claim.roadmap.belt_refuses_unknown_outcome_word_witness.word_row_body_2()
+}
+
+fn word_row_body_3() -> Bool {
+  let text = join([
+    test.claim.roadmap.belt_refuses_unknown_outcome_word_witness.word_pass_line("//test/claim/e:a"),
+    test.claim.roadmap.belt_refuses_unknown_outcome_word_witness.word_unknown_line("//test/claim/e:a", "Banana"),
+  ], "\n")
+  let doc = test.claim.roadmap.belt_refuses_unknown_outcome_word_witness.word_document(test.claim.roadmap.belt_refuses_unknown_outcome_word_witness.word_log_path())
+  let detail = gunbc.roadmap.roadmap_belt_actuate.belt_claim_run_failure_detail(
+    covered: [test.claim.roadmap.belt_refuses_unknown_outcome_word_witness.word_claim_a()],
+    output: test.claim.roadmap.belt_refuses_unknown_outcome_word_witness.word_run_output(text),
+    document: doc,
+  )
+  !gunbc.roadmap.roadmap_belt_actuate.belt_covered_claims_all_passed(
+    covered: [test.claim.roadmap.belt_refuses_unknown_outcome_word_witness.word_claim_a()],
+    document: text,
+  )
+    && string_contains(s: detail, pattern: "label //test/claim/e:a answered with unknown outcome word: Banana")
+    && string_contains(s: detail, pattern: doc)
+    && string_contains(
+      s: gunbc.roadmap.roadmap_belt_actuate.belt_claim_stdout(
+        document: text,
+        entry: "dag/test/claim/e.dag",
+        function: "a" as std.types.NonEmptyStr,
+      ),
+      pattern: "outcome=Banana",
+    )
+}
+
+test fn an_unknown_word_beside_a_located_line_of_the_same_label_is_refused() -> Bool {
+  test.claim.roadmap.belt_refuses_unknown_outcome_word_witness.word_row_body_3()
+}
+
+fn word_row_body_4() -> Bool {
+  let text = "Compiling //test/claim/e:a\nrunner: done"
+  let doc = test.claim.roadmap.belt_refuses_unknown_outcome_word_witness.word_document(test.claim.roadmap.belt_refuses_unknown_outcome_word_witness.word_log_path())
+  let detail = gunbc.roadmap.roadmap_belt_actuate.belt_claim_run_failure_detail(
+    covered: [test.claim.roadmap.belt_refuses_unknown_outcome_word_witness.word_claim_a()],
+    output: test.claim.roadmap.belt_refuses_unknown_outcome_word_witness.word_run_output(text),
+    document: doc,
+  )
+  !gunbc.roadmap.roadmap_belt_actuate.belt_covered_claims_all_passed(
+    covered: [test.claim.roadmap.belt_refuses_unknown_outcome_word_witness.word_claim_a()],
+    document: text,
+  )
+    && detail == doc
+}
+
+test fn an_ordinary_line_never_refuses_by_word() -> Bool {
+  test.claim.roadmap.belt_refuses_unknown_outcome_word_witness.word_row_body_4()
+}
+
+fn word_row_body_5() -> Bool {
+  let text = join([
+    test.claim.roadmap.belt_refuses_unknown_outcome_word_witness.word_pass_line("//test/claim/e:b"),
+    test.claim.roadmap.belt_refuses_unknown_outcome_word_witness.word_unknown_line("//test/claim/e:a", "Banana"),
+  ], "\n")
+  let doc = test.claim.roadmap.belt_refuses_unknown_outcome_word_witness.word_document(test.claim.roadmap.belt_refuses_unknown_outcome_word_witness.word_log_path())
+  let detail = gunbc.roadmap.roadmap_belt_actuate.belt_claim_run_failure_detail(
+    covered: [
+      test.claim.roadmap.belt_refuses_unknown_outcome_word_witness.word_claim_a(),
+      test.claim.roadmap.belt_refuses_unknown_outcome_word_witness.word_claim_b(),
+    ],
+    output: test.claim.roadmap.belt_refuses_unknown_outcome_word_witness.word_run_output(text),
+    document: doc,
+  )
+  !gunbc.roadmap.roadmap_belt_actuate.belt_covered_claims_all_passed(
+    covered: [
+      test.claim.roadmap.belt_refuses_unknown_outcome_word_witness.word_claim_a(),
+      test.claim.roadmap.belt_refuses_unknown_outcome_word_witness.word_claim_b(),
+    ],
+    document: text,
+  )
+    && string_contains(s: detail, pattern: "label //test/claim/e:a answered with unknown outcome word: Banana")
+    && !string_contains(s: detail, pattern: "//test/claim/e:b")
+    && string_contains(s: detail, pattern: doc)
+    && gunbc.roadmap.roadmap_belt_actuate.belt_claim_passed(
+      document: text,
+      entry: "dag/test/claim/e.dag",
+      function: "b" as std.types.NonEmptyStr,
+    )
+}
+
+test fn one_unknown_word_of_two_labels_refuses_even_though_the_other_passes() -> Bool {
+  test.claim.roadmap.belt_refuses_unknown_outcome_word_witness.word_row_body_5()
+}
+
+fn word_row_body_6() -> Bool {
+  let text = join([
+    test.claim.roadmap.belt_refuses_unknown_outcome_word_witness.word_fail_line("//test/claim/e:a"),
+    test.claim.roadmap.belt_refuses_unknown_outcome_word_witness.word_unknown_line("//test/claim/e:b", "Banana"),
+  ], "\n")
+  let doc = test.claim.roadmap.belt_refuses_unknown_outcome_word_witness.word_document(test.claim.roadmap.belt_refuses_unknown_outcome_word_witness.word_log_path())
+  let detail = gunbc.roadmap.roadmap_belt_actuate.belt_claim_run_failure_detail(
+    covered: [
+      test.claim.roadmap.belt_refuses_unknown_outcome_word_witness.word_claim_a(),
+      test.claim.roadmap.belt_refuses_unknown_outcome_word_witness.word_claim_b(),
+    ],
+    output: test.claim.roadmap.belt_refuses_unknown_outcome_word_witness.word_run_output(text),
+    document: doc,
+  )
+  !gunbc.roadmap.roadmap_belt_actuate.belt_covered_claims_all_passed(
+    covered: [
+      test.claim.roadmap.belt_refuses_unknown_outcome_word_witness.word_claim_a(),
+      test.claim.roadmap.belt_refuses_unknown_outcome_word_witness.word_claim_b(),
+    ],
+    document: text,
+  )
+    && string_contains(s: detail, pattern: "label //test/claim/e:b answered with unknown outcome word: Banana")
+    && !string_contains(s: detail, pattern: "DID-NOT-HOLD")
+    && string_contains(s: detail, pattern: doc)
+    && string_contains(
+      s: gunbc.roadmap.roadmap_belt_actuate.belt_claim_stdout(
+        document: text,
+        entry: "dag/test/claim/e.dag",
+        function: "a" as std.types.NonEmptyStr,
+      ),
+      pattern: "DID-NOT-HOLD outcome=Fail",
+    )
+}
+
+test fn a_real_failure_beside_an_unknown_word_keeps_the_document_behind_the_reason() -> Bool {
+  test.claim.roadmap.belt_refuses_unknown_outcome_word_witness.word_row_body_6()
+}

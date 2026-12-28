@@ -16,6 +16,7 @@ type DecodeScalingVerdict
   = DecodeScalingLinear { steps: std.types.List<DecodeScalingStep> }
   | DecodeScalingSuperlinear { from: DecodeScalingStep, to: DecodeScalingStep }
   | DecodeScalingIncorrect { entries: Int }
+  | DecodeScalingFixtureUnusable { detail: String }
 
 fn decode_scaling_first_breach(steps: std.types.List<DecodeScalingStep>) -> DecodeScalingVerdict? {
   match steps {
@@ -48,14 +49,27 @@ fn decode_scaling_address() -> std.fabric_blob.FabricBlobAddress? {
   }
 }
 
-fn decode_scaling_entries(n: Int, chunk: std.fabric_blob.FabricBlobAddress, acc: std.types.List<std.checkpointed_workspace.WorkspaceEntry>) -> std.types.List<std.checkpointed_workspace.WorkspaceEntry> {
-  if n <= 0 { acc } else { decode_scaling_entries(n: n - 1, chunk: chunk, acc: std.algebra.Cons { head: std.checkpointed_workspace.WorkspaceEntry { path: join(["caf\u{e9}/\u{4e2d}\u{6587} ", to_string(n), ";\u{1f600}:x.txt"], "") as std.types.NonEmptyStr, chunk: chunk, size: std.measure.byte_size(count: 3) }, tail: acc }) }
+type DecodeScalingEntries
+  = DecodeScalingEntriesBuilt { entries: std.types.List<std.checkpointed_workspace.WorkspaceEntry> }
+  | DecodeScalingEntriesRefused { text: String, cause: String }
+
+fn decode_scaling_entries(n: Int, chunk: std.fabric_blob.FabricBlobAddress, acc: std.types.List<std.checkpointed_workspace.WorkspaceEntry>) -> DecodeScalingEntries {
+  if n <= 0 {
+    DecodeScalingEntriesBuilt { entries: acc }
+  } else {
+    match std.checked_paths.admit_checked_relative_path(text: join(["caf\u{e9}/\u{4e2d}\u{6587} ", to_string(n), ";\u{1f600}:x.txt"], "")) {
+      std.checked_paths.CheckedPathRefused { text: t, cause: c } => DecodeScalingEntriesRefused { text: t, cause: c }
+      std.checked_paths.CheckedPathAdmitted { path: checked } =>
+        decode_scaling_entries(n: n - 1, chunk: chunk, acc: std.algebra.Cons { head: std.checkpointed_workspace.WorkspaceEntry { path: checked, chunk: chunk, size: std.measure.byte_size(count: 3) }, tail: acc })
+    }
+  }
 }
 
 type DecodeScalingRun
   = DecodeScalingTimed { step: DecodeScalingStep }
   | DecodeScalingWrong { entries: Int }
   | DecodeScalingUntimed { entries: Int }
+  | DecodeScalingFixtureRefused { text: String, cause: String }
 
 fn decode_scaling_writer() -> std.attempt_workspace_identity.WorkspaceWriter? {
   match std.attempt_workspace_identity.workspace_writer_of_spelling(subject: "\u{e9}quipe", slot: "decode-scaling", generation: 1) {
@@ -68,22 +82,27 @@ fn decode_scaling_run(n: Int, chunk: std.fabric_blob.FabricBlobAddress) -> Decod
   match decode_scaling_writer() {
     std.optional.Absent => DecodeScalingWrong { entries: n }
     std.optional.Present { value: w } => {
-      let object = std.checkpointed_workspace.workspace_head_entry_object(entry: std.checkpointed_workspace.WorkspaceRevision { writer: w, parent: none, entries: decode_scaling_entries(n: n, chunk: chunk, acc: []) })
-      let start = decode_scaling_instant(label: join(["decode-scaling-start-", to_string(n)], ""))
-      let decoded = std.checkpointed_workspace.workspace_head_entry_decode(object: object)
-      let age = std.checkpointed_workspace.workspace_age_between(from: start, to: decode_scaling_instant(label: join(["decode-scaling-end-", to_string(n)], "")))
-      match decoded {
-        std.optional.Present { value: std.checkpointed_workspace.WorkspaceRevision { writer: _, parent: _, entries: es } } =>
-          if length(es) != n {
-            DecodeScalingWrong { entries: n }
-          } else {
-            match age {
-              std.checkpointed_workspace.WorkspaceAgeOf { age: a } => DecodeScalingTimed { step: DecodeScalingStep { entries: n, elapsed: a } }
-              std.checkpointed_workspace.WorkspaceAgeUndefined { order: _ } => DecodeScalingUntimed { entries: n }
-            }
+      match decode_scaling_entries(n: n, chunk: chunk, acc: []) {
+        DecodeScalingEntriesRefused { text: t, cause: c } => DecodeScalingFixtureRefused { text: t, cause: c }
+        DecodeScalingEntriesBuilt { entries: fixture_entries } => {
+          let object = std.checkpointed_workspace.workspace_head_entry_object(entry: std.checkpointed_workspace.WorkspaceRevision { writer: w, parent: none, entries: fixture_entries })
+          let start = decode_scaling_instant(label: join(["decode-scaling-start-", to_string(n)], ""))
+          let decoded = std.checkpointed_workspace.workspace_head_entry_decode(object: object)
+          let age = std.checkpointed_workspace.workspace_age_between(from: start, to: decode_scaling_instant(label: join(["decode-scaling-end-", to_string(n)], "")))
+          match decoded {
+            std.optional.Present { value: std.checkpointed_workspace.WorkspaceRevision { writer: _, parent: _, entries: es } } =>
+              if length(es) != n {
+                DecodeScalingWrong { entries: n }
+              } else {
+                match age {
+                  std.checkpointed_workspace.WorkspaceAgeOf { age: a } => DecodeScalingTimed { step: DecodeScalingStep { entries: n, elapsed: a } }
+                  std.checkpointed_workspace.WorkspaceAgeUndefined { order: _ } => DecodeScalingUntimed { entries: n }
+                }
+              }
+            std.optional.Present { value: _ } => DecodeScalingWrong { entries: n }
+            std.optional.Absent => DecodeScalingWrong { entries: n }
           }
-        std.optional.Present { value: _ } => DecodeScalingWrong { entries: n }
-        std.optional.Absent => DecodeScalingWrong { entries: n }
+        }
       }
     }
   }
@@ -98,6 +117,7 @@ fn decode_scaling_verdict_words(v: DecodeScalingVerdict) -> String {
     DecodeScalingLinear { steps: _ } => join(["verdict=linear bound_ratio=", to_string(decode_scaling_step_bound_ratio)], "")
     DecodeScalingSuperlinear { from: a, to: b } => join(["verdict=SUPERLINEAR from ", decode_scaling_step_words(s: a), " to ", decode_scaling_step_words(s: b), " bound_ratio=", to_string(decode_scaling_step_bound_ratio)], "")
     DecodeScalingIncorrect { entries: n } => join(["verdict=INCORRECT the decode of ", to_string(n), " entries did not return them all, or its span did not order in one clock domain"], "")
+    DecodeScalingFixtureUnusable { detail: d } => join(["verdict=FIXTURE REFUSED ", d], "")
   }
 }
 
@@ -106,9 +126,16 @@ fn decode_scaling() -> std.process.ProcessExit {
     std.optional.Absent => std.process.exit_failure(reason: "decode_scaling: the fixture chunk address did not parse")
     std.optional.Present { value: chunk } => {
       let runs = map(decode_scaling_sizes, n => decode_scaling_run(n: n, chunk: chunk))
-      let wrong = flat_map(runs, r => match r { DecodeScalingWrong { entries: n } => [n]  DecodeScalingUntimed { entries: n } => [n]  DecodeScalingTimed { step: _ } => [] })
-      let steps = flat_map(runs, r => match r { DecodeScalingTimed { step: s } => [s]  DecodeScalingWrong { entries: _ } => []  DecodeScalingUntimed { entries: _ } => [] })
-      let verdict = match wrong { std.algebra.Cons { head: n, tail: _ } => DecodeScalingIncorrect { entries: n }  std.algebra.Empty => decode_scaling_verdict(steps: steps) }
+      let wrong = flat_map(runs, r => match r { DecodeScalingWrong { entries: n } => [n]  DecodeScalingUntimed { entries: n } => [n]  DecodeScalingTimed { step: _ } => []  DecodeScalingFixtureRefused { text: _, cause: _ } => [] })
+      let steps = flat_map(runs, r => match r { DecodeScalingTimed { step: s } => [s]  DecodeScalingWrong { entries: _ } => []  DecodeScalingUntimed { entries: _ } => []  DecodeScalingFixtureRefused { text: _, cause: _ } => [] })
+      let refused_words = flat_map(runs, r => match r { DecodeScalingFixtureRefused { text: t, cause: c } => [join(["the fixture name ", t, " was refused: ", c], "")]  DecodeScalingWrong { entries: _ } => []  DecodeScalingUntimed { entries: _ } => []  DecodeScalingTimed { step: _ } => [] })
+      let verdict = match wrong {
+        std.algebra.Cons { head: n, tail: _ } => DecodeScalingIncorrect { entries: n }
+        std.algebra.Empty => match refused_words {
+          std.algebra.Cons { head: w, tail: _ } => DecodeScalingFixtureUnusable { detail: w }
+          std.algebra.Empty => decode_scaling_verdict(steps: steps)
+        }
+      }
       let receipt = join([
         "workspace_entry_decode_scaling paths=non-ascii\n",
         join(map(steps, s => decode_scaling_step_words(s: s)), "\n"), "\n",
@@ -119,6 +146,7 @@ fn decode_scaling() -> std.process.ProcessExit {
         DecodeScalingLinear { steps: _ } => if w.success { std.process.ExitSuccess } else { std.process.exit_failure(reason: concat("decode_scaling: receipt write failed\n", receipt)) }
         DecodeScalingSuperlinear { from: _, to: _ } => std.process.exit_failure(reason: concat("decode_scaling: the decode is not linear\n", receipt))
         DecodeScalingIncorrect { entries: _ } => std.process.exit_failure(reason: concat("decode_scaling: the decode is wrong\n", receipt))
+        DecodeScalingFixtureUnusable { detail: _ } => std.process.exit_failure(reason: concat("decode_scaling: the fixture name was refused\n", receipt))
       }
     }
   }

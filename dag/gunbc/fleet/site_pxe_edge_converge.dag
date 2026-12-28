@@ -9,20 +9,13 @@ type SitePxeEdgeLanBinding
   | LanBindingRouteUninterpretable { record: String }
   | LanBindingUnobservable { reason: String }
 
-fn site_pxe_edge_default_route_interpretable(words: std.types.List<String>) -> Bool {
-  (match extdeps.iproute2.ip_show.ip_default_route4_record(words: words) { Present { value: _ } => true  Absent => false })
-    && length(filter(words, w => w == "via")) == 1
-    && length(filter(words, w => w == "dev")) == 1
-    && !any(words, w => std.algebra.string_contains(s: w, pattern: "nexthop"))
-}
-
 fn site_pxe_edge_route_metric(r: extdeps.iproute2.ip_show.IpDefaultRoute4Record) -> Int {
   match r.metric { Absent => 0  Present { value: m } => m }
 }
 
 fn site_pxe_edge_lan_binding_of(route_stdout: String, addr_stdout: String) -> SitePxeEdgeLanBinding {
   let records = extdeps.iproute2.ip_show.ip_oneline_records(stdout: route_stdout)
-  match first(filter(records, ws => !site_pxe_edge_default_route_interpretable(words: ws))) {
+  match first(filter(records, ws => !extdeps.iproute2.ip_show.ip_default_route4_interpretable(words: ws))) {
     Present { value: unread } => LanBindingRouteUninterpretable { record: join(unread, " ") }
     Absent => site_pxe_edge_lan_binding_of_interpretable(records: records, addr_stdout: addr_stdout)
   }
@@ -341,9 +334,9 @@ fn site_pxe_edge_pinned_chains(pins: std.types.List<SitePxeEdgeChainPin>) -> std
   })
 }
 
-data srv14_install_client: extdeps.network.mac.MacParseResult = extdeps.network.mac.parse_mac_address(text: gunbc.machine_intake.srv14_host_nic_observation.srv14_host_nic_mac as String)
+data srv14_install_client: extdeps.network.mac.MacParseResult = extdeps.network.mac.MacParsed { address: gunbc.host.host_primary_network_observed.butch_x550_port0_mac }
 
-data host_021171_install_client: extdeps.network.mac.MacParseResult = extdeps.network.mac.parse_mac_address(text: gunbc.machine_intake.srv15_host_nic_observation.srv15_host_nic_mac as String)
+data host_021171_install_client: extdeps.network.mac.MacParseResult = extdeps.network.mac.parse_mac_address(text: gunbc.machine_intake.srv15_host_nic_observation.srv15_lan1_nic_mac as String)
 
 fn site_pxe_edge_key_only_autoinstall(disk: gunbc.provisioning.install_target_disk.InstallTargetDisk, name: extdeps.dns.domain_name.DnsLabel) -> extdeps.os.ubuntu_autoinstall.UbuntuAutoinstallPayload {
   extdeps.os.ubuntu_autoinstall.UbuntuAutoinstallPayload {
@@ -1132,6 +1125,7 @@ fn site_pxe_edge_live_role_identity(role: SitePxeEdgeLiveRole) -> SitePxeEdgeLiv
       match gunbc.runner.runner_host_medium.runner_host_medium_image(host: h, baked: b) {
         gunbc.runner.runner_host_medium.RunnerHostMediumRunnerUnpublished { binary_release: _ } => LiveRoleIdentityRefused { reason: "the runner host image has no published arm64 runner tarball for the release (runner_host_medium_image)" }
         gunbc.runner.runner_host_medium.RunnerHostMediumUserDataRefused { reason: r } => LiveRoleIdentityRefused { reason: r }
+        gunbc.runner.runner_host_medium.RunnerHostMediumBaseMediaAbsent { architecture: _ } => LiveRoleIdentityRefused { reason: "the runner host image has no base media row for its architecture (runner_host_medium_image)" }
         gunbc.runner.runner_host_medium.RunnerHostMediumImageDerived { input: i, runner: _ } => LiveRoleIdentity { build: i, commands: gunbc.runner.runner_host_medium.runner_host_medium_live_commands }
       }
   }
@@ -1202,7 +1196,7 @@ fn site_pxe_edge_live_build_standing_at(role: SitePxeEdgeLiveRole, build: extdep
             LiveBuildNotTheImages { reason: "the derivation record names another build key than this build input's" }
           } else if (rel.path as String) != (served_path as String) {
             LiveBuildNotTheImages { reason: "the build relation was read for another served path than the image being admitted's" }
-          } else if std.content_hash.content_hash_equal(left: std.content_hash.Sha256Hash((std.content_hash.Sha256Digest { hex: rel.built.output_digest as String })), right: image.digest) == false {
+          } else if std.content_hash.content_hash_equal(left: std.content_hash.Sha256Hash((std.content_hash.Sha256Digest { hex: rel.built.output_digest.hex as String })), right: image.digest) == false {
             LiveBuildNotTheImages { reason: "the derivation record's measured output digest is not the pinned image's digest" }
           } else {
             LiveBuildEstablished

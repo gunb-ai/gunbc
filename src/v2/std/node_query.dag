@@ -666,11 +666,7 @@ fn node_envelope_without_named_coordinate_go(
       match h.label {
         v2.std.node.Authored { name: n } =>
           if (n == coordinate) && saw_coordinate {
-            v2.std.diagnostic.outcome_rejected(d: v2.std.diagnostic.Diagnostic {
-              reason: ^named_child_ambiguous,
-              at: v2.std.diagnostic.node_locus(node: root),
-              correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
-            })
+            v2.std.diagnostic.outcome_rejected(d: v2.std.node_query.ambiguous_child_diagnostic(root: root))
           } else {
             node_envelope_without_named_coordinate_go(
               root: root,
@@ -751,6 +747,14 @@ fn find_named_child(root: v2.std.node.Node, name: v2.std.node.Symbol) -> v2.std.
   child_lookup_outcome(root: root, lookup: named_child_lookup(root: root, name: name))
 }
 
+fn ambiguous_child_diagnostic(root: v2.std.node.Node) -> v2.std.diagnostic.Diagnostic {
+  v2.std.diagnostic.Diagnostic {
+    reason: ^named_child_ambiguous,
+    at: v2.std.diagnostic.node_locus(node: root),
+    correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
+  }
+}
+
 fn child_lookup_outcome(root: v2.std.node.Node, lookup: NamedChildLookup) -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
   match lookup {
     NamedChildFound { target: target } => v2.std.diagnostic.outcome_accepted(value: target)
@@ -761,11 +765,7 @@ fn child_lookup_outcome(root: v2.std.node.Node, lookup: NamedChildLookup) -> v2.
         correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
       })
     NamedChildAmbiguous =>
-      v2.std.diagnostic.outcome_rejected(d: v2.std.diagnostic.Diagnostic {
-        reason: ^named_child_ambiguous,
-        at: v2.std.diagnostic.node_locus(node: root),
-        correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
-      })
+      v2.std.diagnostic.outcome_rejected(d: v2.std.node_query.ambiguous_child_diagnostic(root: root))
   }
 }
 
