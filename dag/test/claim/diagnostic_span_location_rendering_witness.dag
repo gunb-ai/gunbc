@@ -143,6 +143,8 @@ data gunbc_instrument_entry: String = "gunbc"
 data absent_instrument: String = "target/release/gunbc-no-such-instrument"
 data absent_instrument_entry: String = "gunbc-no-such-instrument"
 
+data exit_code_run_ended_by_signal: Int = -1
+
 fn instrument_directory() -> String {
   concat(extdeps.git.inspect.git.Inspect.Toplevel().path as String, "/target/release")
 }
@@ -237,6 +239,15 @@ fn instrument_refusal(instrument: String, cause: String) -> std.process.ProcessE
 
 fn silent_run() -> WitnessOutcome {
   WitnessOutcome { success: true, exit_code: 0, stdout: "", stderr: "" }
+}
+
+fn marker_probe(root: String) -> test.claim.diagnostic_span_location_rendering_witness.WitnessOutcome {
+  test.claim.diagnostic_span_location_rendering_witness.WitnessOutcome {
+    success: extdeps.filesystem.filesystem_io.Filesystem.Write(path: concat(root, "/marker.txt"), content: "the absent instrument was run").success,
+    exit_code: 0,
+    stdout: "",
+    stderr: ""
+  }
 }
 
 fn gate_refused_as_no_verdict(gate: InstrumentRun, instrument: String) -> Bool {
@@ -597,4 +608,72 @@ test fn a_missing_instrument_makes_the_row_refuse_rather_than_judge_nothing() ->
   let refused = gate_refused_as_no_verdict(gate: gate, instrument: absent_instrument)
   let names_the_instrument = refusal_carries_cause(exit: instrument_no_verdict_refusal(gate: gate), needle: absent_instrument)
   refused && names_the_instrument
+}
+
+test fn a_run_ended_by_a_signal_reads_unobserved() -> Bool {
+  match test.claim.diagnostic_span_location_rendering_witness.instrument_exit_verdict(
+    instrument: test.claim.diagnostic_span_location_rendering_witness.gunbc_instrument,
+    result: test.claim.diagnostic_span_location_rendering_witness.WitnessOutcome {
+      success: false,
+      exit_code: test.claim.diagnostic_span_location_rendering_witness.exit_code_run_ended_by_signal,
+      stdout: "",
+      stderr: ""
+    }
+  ) {
+    test.claim.diagnostic_span_location_rendering_witness.NoVerdict { instrument: i, cause: c } =>
+      i == test.claim.diagnostic_span_location_rendering_witness.gunbc_instrument
+        && contains(c, test.claim.diagnostic_span_location_rendering_witness.gunbc_instrument)
+    test.claim.diagnostic_span_location_rendering_witness.Ran { instrument: _, result: _ } => false
+  }
+}
+
+test fn an_absent_instrument_is_never_run() -> std.process.ProcessExit {
+  let root = test.claim.diagnostic_span_location_rendering_witness.scratch_root()
+  if !test.claim.diagnostic_span_location_rendering_witness.scratch_is_usable(root: root) {
+    return test.claim.diagnostic_span_location_rendering_witness.instrument_refusal(
+      instrument: test.claim.diagnostic_span_location_rendering_witness.absent_instrument,
+      cause: "no scratch root could be created, so no marker can be placed"
+    )
+  }
+  let gate = test.claim.diagnostic_span_location_rendering_witness.instrument_gate(
+    instrument: test.claim.diagnostic_span_location_rendering_witness.absent_instrument,
+    entry: test.claim.diagnostic_span_location_rendering_witness.absent_instrument_entry,
+    result: test.claim.diagnostic_span_location_rendering_witness.marker_probe(root: root)
+  )
+  match extdeps.filesystem.filesystem_io.listed_entry_presence(directory: root, name: "marker.txt") {
+    extdeps.filesystem.filesystem_io.FilesystemEntryListed { directory: _, name: _ } => {
+      let _ = test.claim.diagnostic_span_location_rendering_witness.discard_scratch(root: root)
+      test.claim.diagnostic_span_location_rendering_witness.verdict(
+        false,
+        test.claim.diagnostic_span_location_rendering_witness.absent_instrument,
+        "the gate ran an absent instrument: its probe wrote a marker into the scratch root"
+      )
+    }
+    extdeps.filesystem.filesystem_io.FilesystemEntryAbsent(a) => {
+      let usable = test.claim.diagnostic_span_location_rendering_witness.discard_scratch(root: root)
+      test.claim.diagnostic_span_location_rendering_witness.verdict(
+        usable
+          && test.claim.diagnostic_span_location_rendering_witness.gate_refused_as_no_verdict(
+            gate: gate,
+            instrument: test.claim.diagnostic_span_location_rendering_witness.absent_instrument
+          ),
+        test.claim.diagnostic_span_location_rendering_witness.absent_instrument,
+        "the gate refusing an absent instrument without running it"
+      )
+    }
+    extdeps.filesystem.filesystem_io.FilesystemEntryPresenceIndeterminate { cause: c } => {
+      let _ = test.claim.diagnostic_span_location_rendering_witness.discard_scratch(root: root)
+      test.claim.diagnostic_span_location_rendering_witness.instrument_refusal(
+        instrument: test.claim.diagnostic_span_location_rendering_witness.absent_instrument,
+        cause: concat("the marker's presence could not be observed: ", c)
+      )
+    }
+    extdeps.filesystem.filesystem_io.FilesystemEntrySubjectRefused { directory: d, name: n, cause: c } => {
+      let _ = test.claim.diagnostic_span_location_rendering_witness.discard_scratch(root: root)
+      test.claim.diagnostic_span_location_rendering_witness.instrument_refusal(
+        instrument: test.claim.diagnostic_span_location_rendering_witness.absent_instrument,
+        cause: join(["the marker's presence could not be observed in ", d, " for ", n, ": ", c], separator: "")
+      )
+    }
+  }
 }
