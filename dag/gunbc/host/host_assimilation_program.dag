@@ -77,6 +77,19 @@ type HostAssimilationProgram {
   identity: std.types.NonEmptyStr
   steps: std.types.List<gunbc.host.host_standup.HostStandupStep>
   links: std.types.List<gunbc.host.bringup_dependency.BringupLink>
+  unmet: std.types.List<gunbc.host.bringup_dependency.UnmetBringupNeed>
+}
+
+fn backing_resources(backing: gunbc.fleet.fleet_host_backing.HostBacking) -> std.types.List<gunbc.host.bringup_dependency.BringupResource> {
+  match backing {
+    gunbc.fleet.fleet_host_backing.ProviderGuest { route: _, entitlement: _, resource: _ } => []
+    gunbc.fleet.fleet_host_backing.OwnedMachine { provisioning: p } =>
+      if delivery_owes_install(d: gunbc.fleet.fleet_host_backing.owned_provisioning_delivery(provisioning: p)) {
+        []
+      } else {
+        [gunbc.host.bringup_dependency.RunningOperatingSystem]
+      }
+  }
 }
 
 fn install_delivery_needs(delivery: gunbc.fleet.fleet_host_backing.OwnedOsDelivery) -> std.types.List<gunbc.host.bringup_dependency.BringupNeed> {
@@ -111,11 +124,20 @@ fn step_link(step: gunbc.host.host_standup.HostStandupStep, intent: gunbc.fleet.
 }
 
 fn assimilation_program_for(intent: gunbc.fleet.fleet_enrollment.HostEnrollmentIntent) -> HostAssimilationProgram {
+  assimilation_program_with(intent: intent, available: gunbc.host.bringup_dependency.established_fleet_resources)
+}
+
+fn assimilation_program_with(
+  intent: gunbc.fleet.fleet_enrollment.HostEnrollmentIntent,
+  available: std.types.List<gunbc.host.bringup_dependency.BringupResource>,
+) -> HostAssimilationProgram {
   let steps = filter(gunbc.host.host_standup.host_standup_spine, s => step_in_program(step: s, intent: intent))
+  let links = map(steps, s => step_link(step: s, intent: intent))
   HostAssimilationProgram {
     identity: host_enrollment_program_identity(intent: intent),
     steps: steps,
-    links: map(steps, s => step_link(step: s, intent: intent)),
+    links: links,
+    unmet: gunbc.host.bringup_dependency.unmet_bringup_needs(links: links, available: concat(available, backing_resources(backing: intent.backing))),
   }
 }
 

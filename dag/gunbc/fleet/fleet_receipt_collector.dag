@@ -176,8 +176,12 @@ fn fleet_verdict_line(verdict: gunbc.fleet.fleet_convergence_verdict.FleetConver
 }
 
 fn bringup_reach_lines(intent: gunbc.fleet.fleet_enrollment.HostEnrollmentIntent) -> std.types.List<String> {
-  map(gunbc.host.host_assimilation_program.assimilation_program_for(intent: intent).links, l =>
-    join(["bringup host=", intent.host as String, " ", gunbc.host.bringup_dependency.bringup_link_line(link: l)], ""))
+  let program = gunbc.host.host_assimilation_program.assimilation_program_for(intent: intent)
+  let host = join(["bringup host=", intent.host as String, " "], "")
+  concat(
+    map(program.links, l => concat(host, gunbc.host.bringup_dependency.bringup_link_line(link: l))),
+    map(program.unmet, u => concat(host, gunbc.host.bringup_dependency.unmet_bringup_need_line(unmet: u))),
+  )
 }
 
 data fleet_collect_receipt_path: String = "target/fleet-converge-collect-receipt.txt"

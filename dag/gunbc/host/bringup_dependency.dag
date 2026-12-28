@@ -125,3 +125,65 @@ fn bringup_link_line(link: BringupLink) -> String {
     " standing=", bringup_standing_line(standing: link.reach.standing),
   ], "")
 }
+
+data established_fleet_resources: std.types.List<BringupResource> = [
+  InternetRoute,
+  PublicNameResolution,
+  FleetSecretStore,
+  TailscaleService,
+  TailscalePackageRepository,
+  GithubReleaseDownloads,
+  NpmRegistry,
+  ConvergeExecutor,
+  SiteBootEdge,
+]
+
+type BringupProvision
+  = ProvidedOnlyLater { by: std.types.NonEmptyStr }
+  | ProvidedByNothing
+
+type UnmetBringupNeed {
+  phase: std.types.NonEmptyStr
+  need: BringupNeed
+  provision: BringupProvision
+}
+
+fn bringup_provision_of(links: std.types.List<BringupLink>, resource: BringupResource) -> BringupProvision {
+  match filter(links, l => any(l.reach.provides, p => p == resource)).first() {
+    Present { value: l } => ProvidedOnlyLater { by: l.label }
+    Absent => ProvidedByNothing
+  }
+}
+
+type BringupWalk {
+  held: std.types.List<BringupResource>
+  unmet: std.types.List<UnmetBringupNeed>
+}
+
+fn unmet_bringup_needs(links: std.types.List<BringupLink>, available: std.types.List<BringupResource>) -> std.types.List<UnmetBringupNeed> {
+  fold(
+    links,
+    init: BringupWalk { held: available, unmet: [] },
+    f: (walk, link) => BringupWalk {
+      held: concat(walk.held, link.reach.provides),
+      unmet: concat(
+        walk.unmet,
+        map(
+          filter(bringup_link_needs(link: link), n => !any(walk.held, r => r == n.resource)),
+          n => UnmetBringupNeed { phase: link.label, need: n, provision: bringup_provision_of(links: links, resource: n.resource) },
+        ),
+      ),
+    },
+  ).unmet
+}
+
+fn unmet_bringup_need_line(unmet: UnmetBringupNeed) -> String {
+  join([
+    "phase=", unmet.phase as String,
+    " unmet=", bringup_need_line(need: unmet.need),
+    match unmet.provision {
+      ProvidedOnlyLater { by: l } => concat(" provided-only-by=", l as String)
+      ProvidedByNothing => " provided-by-nothing"
+    },
+  ], "")
+}
