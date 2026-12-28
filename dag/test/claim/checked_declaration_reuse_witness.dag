@@ -131,3 +131,45 @@ test fn two_roots_recheck_only_the_changed_function_and_its_readers() -> std.pro
 test fn run_and_test_share_checks_and_judge_both_claims_again_after_edits() -> std.process.ProcessExit {
   test.claim.checked_declaration_reuse_witness.check_series(claims: true)
 }
+
+fn service_edit_answer(dir: String, bin: String, second: String, warm: Bool, duplicate: Bool) -> Bool {
+  let folder = concat(dir, "/test/claim/service_names/")
+  if !warm && !extdeps.filesystem.filesystem_io.Filesystem.Write(path: concat(folder, "second.dag"), content: second).success {
+    return false
+  }
+  let out = extdeps.gunbc.gunbc.WitnessBin.Run(
+    workdir: extdeps.git.inspect.git.Inspect.Toplevel().path,
+    bin_path: bin as std.types.FilePath,
+    args: ["run", "--entry", concat(folder, "entry.dag"), "--function", "test.claim.service_names.entry.go",
+      "--source-root", dir, "--source-root", "dag", "--source-root", "src/v2"],
+    stderr_capture: std.shell_stream_capture.Complete
+  )
+  let log = concat(out.stdout, out.stderr)
+  !out.stderr_truncated && std.algebra.string_contains(s: log, pattern: "[resolved-program] reuse key=") == warm && if duplicate {
+    test.claim.one_service_name_wet_witness.refuses_two_owners(code: out.exit_code, log: log)
+  } else {
+    test.claim.one_service_name_wet_witness.answers_normally(code: out.exit_code, log: log)
+  }
+}
+
+test fn a_second_service_rechecks_the_whole_program_for_duplicate_names() -> std.process.ProcessExit {
+  let dir = test.claim.serving.demand_serve_program_image_wet_witness.w_stage(label: "services")
+  let store = test.claim.serving.demand_serve_program_image_wet_witness.w_bin_dir(label: "services")
+  let bin = test.claim.serving.demand_serve_program_image_wet_witness.w_bin(dir: store, store: true)
+  let folder = concat(dir, "/test/claim/service_names/")
+  let first = test.claim.one_service_name_wet_witness.service_module(name: "first", services: ["Probe"], called: "Probe")
+  let entry = test.claim.one_service_name_wet_witness.entry_module(left: "first", right: "second")
+  let plain = "module test.claim.service_names.second\nfn ask() -> Int { 1 }\n"
+  let duplicate = test.claim.one_service_name_wet_witness.service_module(name: "second", services: ["Probe"], called: "Probe")
+  let distinct = test.claim.one_service_name_wet_witness.service_module(name: "second", services: ["Other"], called: "Other")
+  let held = bin != "" && dir != "" &&
+    extdeps.shell.shell.Mkdir.Parents(path: folder as std.types.FilePath).success &&
+    extdeps.filesystem.filesystem_io.Filesystem.Write(path: concat(folder, "first.dag"), content: first.text).success &&
+    extdeps.filesystem.filesystem_io.Filesystem.Write(path: concat(folder, "entry.dag"), content: entry.text).success &&
+    test.claim.checked_declaration_reuse_witness.service_edit_answer(dir: dir, bin: bin, second: plain, warm: false, duplicate: false) &&
+    test.claim.checked_declaration_reuse_witness.service_edit_answer(dir: dir, bin: bin, second: plain, warm: true, duplicate: false) &&
+    test.claim.checked_declaration_reuse_witness.service_edit_answer(dir: dir, bin: bin, second: duplicate.text, warm: false, duplicate: true) &&
+    test.claim.checked_declaration_reuse_witness.service_edit_answer(dir: dir, bin: bin, second: distinct.text, warm: false, duplicate: false)
+  let cleaned = test.claim.serving.demand_serve_program_image_wet_witness.w_cleanup(dirs: [dir, store])
+  if held && cleaned { std.process.ExitSuccess } else { std.process.exit_failure(reason: "Service ownership after the edit disagreed with the expected answer") }
+}
