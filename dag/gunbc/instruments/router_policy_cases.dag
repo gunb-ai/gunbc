@@ -33,7 +33,7 @@ fn retain_member(n: Int) -> String { ",\"retain\":" + to_string(n) }
 fn dead_port_member() -> String { ",\"port\":19199" }
 
 fn policy_scenarios() -> std.types.List<PolicyScenario> {
-  [
+  concat(more_policy_scenarios(), [
     PolicyScenario {
       name: "freeslots", cards: [card_with(name: "ea", tier: 1, extra: ",\"tokens_per_kilojoule\":900"), PolicyCard { name: "eb", tier: 1, cap: 2, extra: ",\"tokens_per_kilojoule\":10" }],
       steps: ["ask new n ''"],
@@ -118,6 +118,35 @@ fn policy_scenarios() -> std.types.List<PolicyScenario> {
       answers: ["dead 502 -", "next 502 -"],
       removed: GuardOfTheFullRouter,
     },
+  ])
+}
+
+fn more_policy_scenarios() -> std.types.List<PolicyScenario> {
+  [
+    PolicyScenario {
+      name: "reserved", cards: [card(name: "ka", tier: 1), card(name: "kb", tier: 0), card(name: "kc", tier: 1)],
+      steps: ["ask bind c /ka", "ask bound w /kc", "hold 6 x /kc", "hold 2 y /kb", "ask first w ''", "sleep 1", "ask again w ''", "sleep 0.9", "ask stay c ''", "ask turn w ''", "wait"],
+      answers: ["bind 200 ka", "bound 200 kc", "first 429 -", "again 429 -", "stay 200 ka", "turn 200 kb"],
+      removed: RemovingChangesTheAnswer { rule: gunbc.serving.router_turn_rules.OldestWaiterFirst, answers: ["bind 200 ka", "bound 200 kc", "first 429 -", "again 429 -", "stay 200 kb", "turn 200 kb"] },
+    },
+    PolicyScenario {
+      name: "failedback", cards: [card(name: "ja", tier: 0), card_with(name: "jb", tier: 1, extra: retain_member(n: 1))],
+      steps: ["ask keep e /jb", "ask bad c /ja '?fail=1'", "sleep 1.3", "ask back c ''"],
+      answers: ["keep 200 jb", "bad 500 -", "back 200 ja"],
+      removed: GuardOfTheFullRouter,
+    },
+    PolicyScenario {
+      name: "longturn", cards: [card_with(name: "za", tier: 1, extra: retain_member(n: 1))],
+      steps: ["hold 7 c /za", "wait", "ask new n /za"],
+      answers: ["new 429 -"],
+      removed: GuardOfTheFullRouter,
+    },
+    PolicyScenario {
+      name: "longline", cards: [card_with(name: "ya", tier: 1, extra: retain_member(n: 2))],
+      steps: ["ask bind c /ya", "hold 7 x /ya", "sleep 4", "ask wait c /ya", "wait", "ask new n /ya"],
+      answers: ["bind 200 ya", "wait 429 -", "new 429 -"],
+      removed: GuardOfTheFullRouter,
+    },
   ]
 }
 
@@ -143,7 +172,7 @@ fn quick_policy() -> gunbc.serving.router_turn_policy.RouterTurnPolicy {
     retry_after: live.retry_after,
     waiter_live: live.waiter_live,
     last_refusal_memory: live.last_refusal_memory,
-    recent_use: live.recent_use,
+    recent_use: quick(value: 6, like: live.recent_use),
     sideways_tier: live.sideways_tier,
     sideways_after: quick(value: 1, like: live.sideways_after),
     long_wait: quick(value: 3, like: live.long_wait),
@@ -226,7 +255,7 @@ fn policy_run_text(r: PolicyRun) -> String {
 fn policy_script() -> String {
   join(concat([
     "send() \{ curl -k -sS --max-time 25 -H 'Authorization: Bearer ck-falsifier' -H \"x-session-id: $t-$1\" -d \"\{\\\"model\\\":\\\"$m$2\\\"}\" -w ' code=%\{http_code}' \"https://127.0.0.1:$p/v1/chat/completions$3\" 2>/dev/null | tr '\\n' ' '; }",
-    "ask() \{ o=$(send \"$2\" \"$3\" ''); k=$(echo \"$o\" | sed -n 's/.*served_by=\\([a-z]*\\).*/\\1/p'); echo \"$t $1 $\{o##*code=} $\{k:--}\"; }",
+    "ask() \{ o=$(send \"$2\" \"$3\" \"$4\"); k=$(echo \"$o\" | sed -n 's/.*served_by=\\([a-z]*\\).*/\\1/p'); echo \"$t $1 $\{o##*code=} $\{k:--}\"; }",
     "hold() \{ send \"$2\" \"$3\" \"?hold=$1\" >/dev/null & sleep 0.4; }",
   ], concat(map(policy_runs(), r => policy_run_text(r: r)), ["wait", "echo end"])), "\n")
 }
@@ -234,6 +263,7 @@ fn policy_script() -> String {
 fn policy_upstream_lines() -> std.types.List<String> {
   [
     "ngx.req.read_body()",
+    "if ngx.var.arg_fail then return ngx.exit(500) end",
     "if ngx.var.arg_hold then ngx.sleep(tonumber(ngx.var.arg_hold)) end",
     "ngx.say('\{\"note\":\"served_by=', (ngx.var.http_authorization or ''):gsub('^Bearer ', ''), '\",\"usage\":\{\"prompt_tokens\":7000,\"completion_tokens\":3000,\"prompt_tokens_details\":\{\"cached_tokens\":7000}}}')",
   ]

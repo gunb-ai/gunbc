@@ -51,7 +51,8 @@ fn waiting_lines() -> std.types.List<String> {
     "local function healthy(u) return u.in_service ~= false and not state:get('unavailable:' .. u.name) end",
     "local function full(u) return free_slots(u) <= 0 end",
     "local function retains(u) return u.retain == nil or bound_count(u.name) < u.retain end",
-    "local failed_on = nil",
+    "local failed_on, held_back = nil, false",
+    "local function older_first(c) return false end",
   ]
 }
 
@@ -59,11 +60,6 @@ fn failed_card_read_lines() -> std.types.List<String> {
   [
     "failed_on = state:get('failed_on:' .. session)",
     "failed_on = failed_on and (owner_of[failed_on] or failed_on)",
-    "if failed_on then",
-    "  local others = 0",
-    "  for name in pairs(candidates) do if name ~= failed_on then others = others + 1 end end",
-    "  if others == 0 then failed_on = nil end",
-    "end",
   ]
 }
 
@@ -101,7 +97,7 @@ fn move_head_lines() -> std.types.List<String> {
   [
     "local move, why = nil, nil",
     "local stays = bound ~= nil and healthy(bound) and bound.name ~= failed_on",
-    "local function open_to_move(c) return c ~= nil and c.name ~= bound.name and c.name ~= failed_on and healthy(c) and not full(c) end",
+    "local function open_to_move(c) return c ~= nil and c.name ~= bound.name and c.name ~= failed_on and healthy(c) and not full(c) and not older_first(c) end",
   ]
 }
 
@@ -167,34 +163,46 @@ fn move_arbitrage_lines() -> std.types.List<String> {
 
 fn pick_lines() -> std.types.List<String> {
   [
-    "if stays and not move and full(bound) then",
+    "local function wait_for(message)",
+    "  if held_back then state:incr('fairq_deferred', 1, 0) end",
     "  strand()",
     "  ngx.header['Retry-After'] = tostring(ROUTER_POLICY.retry_after)",
-    "  return refuse(429, 'rate_limit_error', 'session upstream at its active-turn cap')",
+    "  return refuse(429, 'rate_limit_error', message)",
     "end",
+    "if stays and not move and (full(bound) or older_first(bound)) then return wait_for('session upstream at its active-turn cap') end",
     "local pick = move or (stays and bound) or nil",
+    "local function takes(c) return c ~= nil and healthy(c) and not full(c) and retains(c) and not older_first(c) end",
     "if not pick then",
     "  for _, u in ipairs(ROUTER_UPSTREAMS) do",
     "    local c = candidates[u.name]",
-    "    if c and c.name ~= failed_on and healthy(c) and not full(c) and retains(c) and placed_before(c, pick) then pick = c end",
+    "    if takes(c) and c.name ~= failed_on and placed_before(c, pick) then pick = c end",
     "  end",
     "end",
-    "if not pick then strand() ngx.header['Retry-After'] = tostring(ROUTER_POLICY.retry_after) return refuse(429, 'rate_limit_error', 'every compatible upstream is busy or unavailable') end",
+    "if not pick and failed_on and takes(candidates[failed_on]) then pick = candidates[failed_on] end",
+    "if not pick then return wait_for('every compatible upstream is busy or unavailable') end",
   ]
 }
 
 fn oldest_waiter_lines() -> std.types.List<String> {
   [
-    "if not uncapped(pick) then",
+    "local waiting_pairs = nil",
+    "function older_first(pick)",
+    "  if uncapped(pick) then return false end",
     "  local now, by_name = ngx.now(), \{}",
     "  for _, u in ipairs(ROUTER_UPSTREAMS) do by_name[u.name] = u end",
+    "  if not waiting_pairs then",
+    "    waiting_pairs = \{}",
+    "    for _, k in ipairs(state:get_keys(0)) do",
+    "      local wm, ws = k:match('^pending:(.-)|(.+)$')",
+    "      if ws and ws ~= session then waiting_pairs[#waiting_pairs + 1] = \{key = k, model = wm, session = ws} end",
+    "    end",
+    "  end",
     "  local since, line_on_pick, older = first_refused or now, own_waiters(pick.name), 0",
     "  local room = retains(pick)",
-    "  for _, k in ipairs(state:get_keys(0)) do",
-    "    local wm, ws = k:match('^pending:(.-)|(.+)$')",
-    "    local since_w = ws and ws ~= session and state:get(k)",
-    "    if since_w and since_w < since and router_answers(wm, pick) and (state:get('pendfast:' .. ws) or 0) > now - ROUTER_POLICY.waiter_live and state:get('failed_on:' .. ws) ~= pick.name then",
-    "      local on = state:get('session:' .. ws)",
+    "  for _, w in ipairs(waiting_pairs) do",
+    "    local since_w = state:get(w.key)",
+    "    if since_w and since_w < since and router_answers(w.model, pick) and (state:get('pendfast:' .. w.session) or 0) > now - ROUTER_POLICY.waiter_live and state:get('failed_on:' .. w.session) ~= pick.name then",
+    "      local on = state:get('session:' .. w.session)",
     "      on = on and by_name[owner_of[on] or on]",
     "      local waited_w = now - since_w",
     "      local could_take",
@@ -206,12 +214,9 @@ fn oldest_waiter_lines() -> std.types.List<String> {
     "      if could_take then older = older + 1 end",
     "    end",
     "  end",
-    "  if older >= free_slots(pick) then",
-    "    state:incr('fairq_deferred', 1, 0)",
-    "    strand()",
-    "    ngx.header['Retry-After'] = tostring(ROUTER_POLICY.retry_after)",
-    "    return refuse(429, 'rate_limit_error', 'older waiters are ahead for this upstream')",
-    "  end",
+    "  if older < free_slots(pick) then return false end",
+    "  held_back = true",
+    "  return true",
     "end",
   ]
 }
@@ -241,13 +246,13 @@ fn placement_lines(rules: std.types.List<RouterRule>) -> std.types.List<String> 
     order_head_lines(),
     rule_lines(rules: rules, rule: LinedCardRanksLast, lines: order_line_lines()),
     order_tail_lines(),
+    rule_lines(rules: rules, rule: OldestWaiterFirst, lines: oldest_waiter_lines()),
     move_head_lines(),
     rule_lines(rules: rules, rule: MoveUpward, lines: move_upward_lines()),
     rule_lines(rules: rules, rule: MoveSideways, lines: move_sideways_lines()),
     rule_lines(rules: rules, rule: MoveAfterLongWait, lines: move_long_wait_lines()),
     rule_lines(rules: rules, rule: MoveByArbitrage, lines: move_arbitrage_lines()),
     pick_lines(),
-    rule_lines(rules: rules, rule: OldestWaiterFirst, lines: oldest_waiter_lines()),
     serve_pick_lines(),
   ], part => part)
 }
