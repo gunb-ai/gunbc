@@ -1042,7 +1042,7 @@ test fn observe_refused_spawn_does_not_zero_the_discovery_pass() -> Bool {
   let receipt = gunbc.roadmap.roadmap_belt_actuate.belt_tick_receipt_from_result(
     result: result,
     observed_at: "2026-08-02T02:00:00Z",
-    execution: TickExecuted { instance_id: "srv1-live", deployed_revision: "0123456789abcdef0123456789abcdef01234567", spawn_mode: gunbc.roadmap.roadmap_spawn_mode.ManualReady },
+    execution: gunbc.roadmap.roadmap_belt_actuate.TickExecuted { instance_id: "srv1-live", deployed_revision: "0123456789abcdef0123456789abcdef01234567", spawn_mode: gunbc.roadmap.roadmap_spawn_mode.ManualReady },
   )
   (match receipt.spawn_pass { gunbc.roadmap.roadmap_belt_actuate.BeltPassRefused { reason: _ } => true _ => false })
     && (match receipt.discovery_pass { gunbc.roadmap.roadmap_belt_actuate.BeltPassRecorded => true _ => false })
@@ -1060,7 +1060,7 @@ test fn an_unreadable_ledger_refuses_discovery_and_a_refused_handoff_fails_it() 
       slots_cutover: gunbc.roadmap.roadmap_session_attempt_slots_cutover.AttemptSlotsCutoverNotRun { reason: "witness tick: the cutover pass is not what this row is about" },
     },
     observed_at: "2026-08-02T02:00:00Z",
-    execution: TickExecuted { instance_id: "srv1-live", deployed_revision: "0123456789abcdef0123456789abcdef01234567", spawn_mode: gunbc.roadmap.roadmap_spawn_mode.ManualReady },
+    execution: gunbc.roadmap.roadmap_belt_actuate.TickExecuted { instance_id: "srv1-live", deployed_revision: "0123456789abcdef0123456789abcdef01234567", spawn_mode: gunbc.roadmap.roadmap_spawn_mode.ManualReady },
   )
   let failed = gunbc.roadmap.roadmap_belt_actuate.belt_tick_receipt_from_result(
     result: gunbc.roadmap.roadmap_belt_actuate.BeltTickResult {
@@ -1076,7 +1076,7 @@ test fn an_unreadable_ledger_refuses_discovery_and_a_refused_handoff_fails_it() 
       slots_cutover: gunbc.roadmap.roadmap_session_attempt_slots_cutover.AttemptSlotsCutoverNotRun { reason: "witness tick: the cutover pass is not what this row is about" },
     },
     observed_at: "2026-08-02T02:00:00Z",
-    execution: TickExecuted { instance_id: "srv1-live", deployed_revision: "0123456789abcdef0123456789abcdef01234567", spawn_mode: gunbc.roadmap.roadmap_spawn_mode.ManualReady },
+    execution: gunbc.roadmap.roadmap_belt_actuate.TickExecuted { instance_id: "srv1-live", deployed_revision: "0123456789abcdef0123456789abcdef01234567", spawn_mode: gunbc.roadmap.roadmap_spawn_mode.ManualReady },
   )
   (match refused.discovery_pass { gunbc.roadmap.roadmap_belt_actuate.BeltPassRefused { reason } => string_contains(s: reason, pattern: "unobservable") _ => false })
     && (match failed.discovery_pass { gunbc.roadmap.roadmap_belt_actuate.BeltPassFailed { reason } => string_contains(s: reason, pattern: "attempt-b-2") && !string_contains(s: reason, pattern: "attempt-a-1") _ => false })
@@ -1108,7 +1108,7 @@ test fn verification_presentation_unreadable_receipts_are_blocked() -> Bool {
 test fn verification_presentation_reads_the_attempts_own_verify_step() -> Bool {
   let refused_tick = gunbc.roadmap.roadmap_belt_actuate.BeltTickReceipt {
     observed_at: "2026-08-02T02:00:00Z",
-    execution: TickExecuted { instance_id: "srv1-live", deployed_revision: "0123456789abcdef0123456789abcdef01234567", spawn_mode: gunbc.roadmap.roadmap_spawn_mode.ManualReady },
+    execution: gunbc.roadmap.roadmap_belt_actuate.TickExecuted { instance_id: "srv1-live", deployed_revision: "0123456789abcdef0123456789abcdef01234567", spawn_mode: gunbc.roadmap.roadmap_spawn_mode.ManualReady },
     launches: [],
     spawn_pass: gunbc.roadmap.roadmap_belt_actuate.BeltPassRecorded,
     teardown_pass: gunbc.roadmap.roadmap_belt_actuate.BeltPassRecorded,
@@ -1903,7 +1903,7 @@ test fn transition_halted_tick_refuses_every_pass() -> Bool {
       slots_cutover: gunbc.roadmap.roadmap_session_attempt_slots_cutover.AttemptSlotsCutoverNotRun { reason: "the tick's passes are withheld: deployment transition in force on this host" },
     },
     observed_at: "2026-08-30T02:00:00Z",
-    execution: TickExecuted { instance_id: "srv1-live", deployed_revision: "0123456789abcdef0123456789abcdef01234567", spawn_mode: gunbc.roadmap.roadmap_spawn_mode.ManualReady },
+    execution: gunbc.roadmap.roadmap_belt_actuate.TickExecuted { instance_id: "srv1-live", deployed_revision: "0123456789abcdef0123456789abcdef01234567", spawn_mode: gunbc.roadmap.roadmap_spawn_mode.ManualReady },
   )
   all_passes_refused_with(receipt: receipt, pattern: "deployment transition in force")
 }
@@ -1920,7 +1920,7 @@ test fn revision_refusal_keeps_discovery_independently_recorded() -> Bool {
       slots_cutover: gunbc.roadmap.roadmap_session_attempt_slots_cutover.AttemptSlotsCutoverNotRun { reason: "witness tick: the cutover pass is not what this row is about" },
     },
     observed_at: "2026-08-30T02:00:00Z",
-    execution: TickExecuted { instance_id: "srv1-live", deployed_revision: "0123456789abcdef0123456789abcdef01234567", spawn_mode: gunbc.roadmap.roadmap_spawn_mode.ManualReady },
+    execution: gunbc.roadmap.roadmap_belt_actuate.TickExecuted { instance_id: "srv1-live", deployed_revision: "0123456789abcdef0123456789abcdef01234567", spawn_mode: gunbc.roadmap.roadmap_spawn_mode.ManualReady },
   )
   (match receipt.spawn_pass { gunbc.roadmap.roadmap_belt_actuate.BeltPassRefused { reason } => string_contains(s: reason, pattern: "deployed revision could not be observed") _ => false })
     && (match receipt.teardown_pass { gunbc.roadmap.roadmap_belt_actuate.BeltPassRefused { reason: _ } => true _ => false })
@@ -2770,7 +2770,7 @@ test fn the_cutover_pass_member_distinguishes_recorded_from_stores_unresolved() 
       },
     },
     observed_at: "2026-08-30T02:00:00Z",
-    execution: TickExecuted { instance_id: "srv1-live", deployed_revision: "0123456789abcdef0123456789abcdef01234567", spawn_mode: gunbc.roadmap.roadmap_spawn_mode.ManualReady },
+    execution: gunbc.roadmap.roadmap_belt_actuate.TickExecuted { instance_id: "srv1-live", deployed_revision: "0123456789abcdef0123456789abcdef01234567", spawn_mode: gunbc.roadmap.roadmap_spawn_mode.ManualReady },
   )
   let unresolved = gunbc.roadmap.roadmap_belt_actuate.belt_tick_receipt_from_result(
     result: gunbc.roadmap.roadmap_belt_actuate.BeltTickResult {
@@ -2783,7 +2783,7 @@ test fn the_cutover_pass_member_distinguishes_recorded_from_stores_unresolved() 
       slots_cutover: gunbc.roadmap.roadmap_session_attempt_slots_cutover.AttemptSlotsCutoverStoresUnresolved { detail: "the instance has no declared capacity binding" },
     },
     observed_at: "2026-08-30T02:00:00Z",
-    execution: TickExecuted { instance_id: "srv1-live", deployed_revision: "0123456789abcdef0123456789abcdef01234567", spawn_mode: gunbc.roadmap.roadmap_spawn_mode.ManualReady },
+    execution: gunbc.roadmap.roadmap_belt_actuate.TickExecuted { instance_id: "srv1-live", deployed_revision: "0123456789abcdef0123456789abcdef01234567", spawn_mode: gunbc.roadmap.roadmap_spawn_mode.ManualReady },
   )
   (match ran.slots_cutover_pass { gunbc.roadmap.roadmap_belt_actuate.BeltPassRecorded => true  _ => false })
     && (match unresolved.slots_cutover_pass {
