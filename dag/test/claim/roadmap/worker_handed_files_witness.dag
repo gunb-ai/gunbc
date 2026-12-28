@@ -321,9 +321,23 @@ fn dedicated_start_exit(files: std.types.List<String>, denied_listing: String) -
   )
 }
 
+data listed_store_directory: String = "/etc/credstore"
+
+data filesystem_io_operations_path: String = "dag/extdeps/filesystem/filesystem_io.dag"
+
 fn start_ran_no_unit(route: std.types.List<v2.std.operation_realization.DispatchRecord>) -> Bool {
-  count(filter(route, r => r.invocation.at.service == handed_files_modeled_service)) == count(route)
-    && count(filter(route, r => r.invocation.at.operation == "List")) == 1
+  count(route) == 1
+    && match route.first() {
+      std.optional.Absent => false
+      std.optional.Present { value: record } =>
+        (record.invocation.at.path == filesystem_io_operations_path)
+          && (record.invocation.at.service == handed_files_modeled_service)
+          && (record.invocation.at.operation == "List")
+          && match v2.std.operation_realization.operation_input_text(invocation: record.invocation, name: "path") {
+            std.optional.Present { value: dispatched } => dispatched == listed_store_directory
+            std.optional.Absent => false
+          }
+    }
 }
 
 test fn the_start_refuses_the_dedicated_worker_whose_handed_key_is_absent() -> Bool {
@@ -339,6 +353,8 @@ test fn the_start_refuses_the_dedicated_worker_whose_handed_key_is_absent() -> B
           std.process.ExitFailure { code: _, reason: r } =>
             std.algebra.string_contains(s: r, pattern: store_directory())
               && std.algebra.string_contains(s: r, pattern: missing)
+              && all(stored_except_remote_build(instance: dedicated), n =>
+                !std.algebra.string_contains(s: r, pattern: join([store_directory(), "/", n], "")))
           std.process.ExitSuccess => false
         }
     _ => false
@@ -356,6 +372,29 @@ test fn the_start_refuses_when_the_credential_store_cannot_be_listed() -> Bool {
               && std.algebra.string_contains(s: r, pattern: store_directory())
               && !std.algebra.string_contains(s: r, pattern: remote_build_credstore_name(instance: dedicated))
           std.process.ExitSuccess => false
+        }
+    _ => false
+  }
+}
+
+fn dedicated_handed_check_exit(files: std.types.List<String>, denied_listing: String) -> v2.std.witness_evaluation.WitnessEvaluation<std.optional.Optional<String>, gunbc.filesystem_model.ModeledFilesystem> {
+  let dedicated = test.claim.roadmap.dedicated_worker_probe.dedicated_worker_probe_instance()
+  v2.std.witness_evaluation.evaluate_in_witness_frame(
+    frame: handed_files_frame(files: files, denied_listing: denied_listing),
+    subject: fn(_scope) {
+      gunbc.roadmap.attempt_system_unit_launch.attempt_worker_handed_files_refusal(instance: dedicated)
+    },
+  )
+}
+
+test fn the_handed_check_lists_the_store_once_and_refuses_nothing() -> Bool {
+  let dedicated = test.claim.roadmap.dedicated_worker_probe.dedicated_worker_probe_instance()
+  match dedicated_handed_check_exit(files: credential_names(instance: dedicated), denied_listing: "-") {
+    v2.std.witness_evaluation.WitnessReturned { value: refusal, route: route } =>
+      start_ran_no_unit(route: route)
+        && match refusal {
+          std.optional.Absent => true
+          std.optional.Present { value: _ } => false
         }
     _ => false
   }
