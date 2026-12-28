@@ -84,13 +84,15 @@ test fn an_unlocated_custody_answers_no_file() -> Bool {
   )) == ""
 }
 
-test fn the_dedicated_worker_is_handed_three_files_and_the_service_user_none() -> Bool {
+test fn the_dedicated_worker_is_handed_the_three_operator_files_and_the_service_user_none() -> Bool {
   let dedicated = test.claim.roadmap.dedicated_worker_probe.dedicated_worker_probe_instance()
   let service_user = gunbc.roadmap.roadmap_dashboard_instance.srv1_lab_dashboard_instance()
   let credentials = gunbc.roadmap.dispatch_worker_unit_confinement.dispatch_worker_credentials(instance: dedicated)
-  count(credentials) == 3
-    && any(credentials, c => (c.identifier as String) == "gunbc-remote-build")
-    && any(credentials, c => (c.identifier as String) == "gunbc-remote-build"
+  let handed = [gunbc.harness.harness_operator_credential.operator_route_credential_file, gunbc.harness.harness_operator_credential.operator_route_certificate_file, gunbc.harness.harness_operator_credential.operator_remote_build_credential_file]
+  let identifiers = map(credentials, c => c.identifier as String)
+  all(handed, f => any(identifiers, i => i == f.identifier as String))
+    && all(identifiers, i => any(handed, f => i == f.identifier as String))
+    && any(credentials, c => (c.identifier as String) == gunbc.harness.harness_operator_credential.operator_remote_build_credential_file.identifier as String
       && std.algebra.string_contains(s: c.custody_source as String, pattern: join(["/", gunbc.compute.remote_build_client.remote_build_client_identity_file_child], "")))
     && all(credentials, c => starts_with(s: c.credstore_path as String, prefix: join([extdeps.systemd.unit_file.systemd_system_credstore_directory as String, "/"], "")))
     && count(gunbc.roadmap.dispatch_worker_unit_confinement.dispatch_worker_credentials(instance: service_user)) == 0
