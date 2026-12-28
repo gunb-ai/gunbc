@@ -89,6 +89,7 @@ test fn the_recorded_srv1_memory_at_99_degrees_refuses_though_its_controller_sai
     std.goal_assessment.ObservationEstablished { observed: point } =>
       match gunbc.fleet.fleet_health_observe.temperature_windows(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, samples: [[point]]) {
         product.host_health.SignalUnreadable { cause: _ } => false
+        product.host_health.SignalNotExposedOutOfBand { observed_surface: _ } => false
         product.host_health.SignalObserved { observed: windows } =>
           let read = gunbc.compute.machine_room.board_heat_readings(windows: windows, read_at: test.fixture.machine_room_inputs.now)
           count(read) == 1
