@@ -1,0 +1,82 @@
+module gunbc.bmc.supermicro_lan_mode_control
+
+
+type LanCommandFormObservation {
+  manufacturer_id: Int
+  product_id: Int
+  form: extdeps.bmc.supermicro_lan_mode.SupermicroLanCommandForm
+  grounds: std.types.NonEmptyStr
+}
+
+data lan_command_form_observations: std.types.List<LanCommandFormObservation> = [
+  LanCommandFormObservation {
+    manufacturer_id: 10876,
+    product_id: 6659,
+    form: extdeps.bmc.supermicro_lan_mode.AtenLanCommand,
+    grounds: "john, ken and dan (H11SSL, BMC 1.52) each answered the one-byte read with 02 on 2026-12-28, and john accepted the one-byte write",
+  },
+  LanCommandFormObservation {
+    manufacturer_id: 47488,
+    product_id: 48145,
+    form: extdeps.bmc.supermicro_lan_mode.AtenLanCommand,
+    grounds: "lionel (H8DG6-F, BMC 3.16) answered the one-byte read with 02 and later, once another session had set it to LAN1, with 01 on 2026-12-28",
+  },
+]
+
+type LanModeReading
+  = LanModeRead { form: extdeps.bmc.supermicro_lan_mode.SupermicroLanCommandForm, mode: extdeps.bmc.supermicro_lan_mode.SupermicroLanMode, bmc_address: std.types.NonEmptyStr }
+  | LanModeUnread { cause: std.types.NonEmptyStr }
+
+fn lan_command_form_of(mc_info: String) -> extdeps.bmc.supermicro_lan_mode.SupermicroLanCommandForm? {
+  let f = extdeps.bmc.ipmitool_mc_info.ipmitool_mc_info_fields_of(stdout: mc_info)
+  match first(filter(lan_command_form_observations, o => f.manufacturer_id == std.optional.Present { value: o.manufacturer_id } && f.product_id == std.optional.Present { value: o.product_id })) {
+    std.optional.Absent => none
+    std.optional.Present { value: o } => std.optional.Present { value: o.form }
+  }
+}
+
+fn lan_mode_reading(mc_info: String, mode_reply: String, lan_print: String) -> LanModeReading {
+  match lan_command_form_of(mc_info: mc_info) {
+    std.optional.Absent => LanModeUnread { cause: "this controller's manufacturer and product have no observed LAN command form" }
+    std.optional.Present { value: form } => match extdeps.bmc.supermicro_lan_mode.supermicro_lan_mode_answer(stdout: mode_reply) {
+      std.optional.Absent => LanModeUnread { cause: concat("the LAN mode reply is not one known mode byte: ", std.algebra.trim(s: mode_reply)) as std.types.NonEmptyStr }
+      std.optional.Present { value: mode } => match extdeps.bmc.ipmitool_print_read.ipmitool_labelled_value(stdout: lan_print, label: "IP Address") {
+        std.optional.Absent => LanModeUnread { cause: "lan print names no controller address" }
+        std.optional.Present { value: a } =>
+          if a == "" || a == "0.0.0.0" { LanModeUnread { cause: "the controller holds no address" } }
+          else { LanModeRead { form: form, mode: mode, bmc_address: a as std.types.NonEmptyStr } }
+      }
+    }
+  }
+}
+
+type LanModeSwitch {
+  from: extdeps.bmc.supermicro_lan_mode.SupermicroLanMode
+  apply: std.types.List<String>
+  restore: std.types.List<String>
+}
+
+fn lan_mode_decision(desired: extdeps.bmc.supermicro_lan_mode.SupermicroLanMode, reading: LanModeReading, reachable_before: Bool) -> std.upsert_decision.UpsertDecision<LanModeSwitch> {
+  match reading {
+    LanModeUnread { cause: c } => std.upsert_decision.Refuse { reason: c }
+    LanModeRead { form: form, mode: mode, bmc_address: _ } =>
+      if mode == desired { std.upsert_decision.Noop }
+      else if !reachable_before { std.upsert_decision.Refuse { reason: "the controller does not answer from this machine before the switch, so its answer afterwards could not be judged" } }
+      else {
+        match extdeps.bmc.supermicro_lan_mode.supermicro_lan_mode_set_argv(form: form, mode: desired) {
+          std.optional.Absent => std.upsert_decision.Refuse { reason: "this command form has no modeled write" }
+          std.optional.Present { value: apply } => match extdeps.bmc.supermicro_lan_mode.supermicro_lan_mode_set_argv(form: form, mode: mode) {
+            std.optional.Absent => std.upsert_decision.Refuse { reason: "the current mode has no modeled write, so it could not be restored" }
+            std.optional.Present { value: restore } => std.upsert_decision.Apply { plan: LanModeSwitch { from: mode, apply: apply, restore: restore } }
+          }
+        }
+      }
+  }
+}
+
+fn lan_mode_switch_holds(desired: extdeps.bmc.supermicro_lan_mode.SupermicroLanMode, after: LanModeReading, reachable_after: Bool) -> Bool {
+  match after {
+    LanModeUnread { cause: _ } => false
+    LanModeRead { form: _, mode: m, bmc_address: _ } => m == desired && reachable_after
+  }
+}
