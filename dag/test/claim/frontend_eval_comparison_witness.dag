@@ -75,16 +75,40 @@ test fn a_cut_off_reply_keeps_what_it_spent() -> Bool {
     && all(fixture_row(finish: "length"), r => r.answered_by == "server-1")
 }
 
-test fn waiting_for_a_busy_router_is_kept_apart_from_answering() -> Bool {
-  let rows = flat_map(take(gunbc.frontend_eval.principle_task.principle_tasks, n: 1), t => {
-    let task = gunbc.frontend_eval.comparison.PrincipleTaskBare { task: t }
-    let waited = std.observation.MeasuredValue { value: std.measure.nanosecond(count: 9000000) }
-    concat(
-      map(fixture_row(finish: "stop"), r => gunbc.frontend_eval.comparison_run.settled_row(task: task, outcome: gunbc.frontend_eval.comparison_run.Settled { row: r }, elapsed: waited)),
-      [gunbc.frontend_eval.comparison_run.settled_row(task: task, outcome: gunbc.frontend_eval.comparison_run.RouterBusy { detail: "HTTP 429" }, elapsed: waited)],
-    )
-  })
-  gunbc.frontend_eval.comparison.family_line(rows: rows, family: gunbc.frontend_eval.comparison.PrincipleBareFamily).ends_with(" | 11 (1 unread) | 7 (1 unread) | 5 (1 unread) | 18 |")
+fn milliseconds(count: std.nat.Nat) -> std.observation.Measured<std.measure.Nanosecond> {
+  std.observation.MeasuredValue { value: std.measure.nanosecond(count: count * 1000000) }
+}
+
+fn walked_spend(outcomes: std.types.List<gunbc.frontend_eval.comparison_run.AskOutcome>) -> std.types.List<String> {
+  let walk = fold(outcomes, init: gunbc.frontend_eval.comparison_run.nothing_asked, f: (acc, o) => gunbc.frontend_eval.comparison_run.walk_after(walk: acc, outcome: o))
+  map(take(gunbc.frontend_eval.principle_task.principle_tasks, n: 1), t =>
+    gunbc.frontend_eval.comparison.spend_text(row: gunbc.frontend_eval.comparison_run.settled_row(task: gunbc.frontend_eval.comparison.PrincipleTaskBare { task: t }, walk: walk, elapsed: milliseconds(count: 9000))))
+}
+
+fn refused_after(count: std.nat.Nat) -> gunbc.frontend_eval.comparison_run.AskOutcome {
+  gunbc.frontend_eval.comparison_run.RouterBusy { detail: "HTTP 429", elapsed: milliseconds(count: count) }
+}
+
+test fn a_refused_attempt_keeps_its_own_time_beside_the_answer() -> Bool {
+  walked_spend(outcomes: concat([refused_after(count: 3)], map(fixture_row(finish: "stop"), r => gunbc.frontend_eval.comparison_run.Settled { row: r })))
+    == ["input_tokens=11 output_tokens=7 elapsed_ms=5 elapsed_with_waits_ms=9000 refused_attempts_ms=[3]"]
+}
+
+test fn a_router_that_stays_busy_keeps_every_refused_attempt() -> Bool {
+  walked_spend(outcomes: [refused_after(count: 3), refused_after(count: 4)])
+    == ["input_tokens=unread output_tokens=unread elapsed_ms=unread elapsed_with_waits_ms=9000 refused_attempts_ms=[3,4]"]
+}
+
+fn timed_report(first: std.nat.Nat, second: std.nat.Nat) -> String {
+  let tasks = take(gunbc.frontend_eval.principle_task.principle_tasks, n: 2)
+  let times = [first, second]
+  gunbc.frontend_eval.comparison.comparison_report(model: gunbc.frontend_eval.comparison.FlashNext, rows: std.algebra.zip_map(a: tasks, b: times, f: fn(t, n) {
+    gunbc.frontend_eval.comparison_run.row_from_body(task: gunbc.frontend_eval.comparison.PrincipleTaskBare { task: t }, original: "", body: chat_body(finish: "stop", content: "ANSWER: A"), answered_by: "", elapsed: milliseconds(count: n))
+  }))
+}
+
+test fn two_tasks_that_trade_times_change_the_report() -> Bool {
+  timed_report(first: 4000, second: 12000) != timed_report(first: 12000, second: 4000)
 }
 
 test fn an_unread_amount_is_counted_as_unread_and_not_as_zero() -> Bool {

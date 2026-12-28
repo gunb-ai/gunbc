@@ -232,6 +232,7 @@ type AnswerSpend {
   usage: gunbc.harness.harness_wire.HarnessUsageRead
   elapsed: std.observation.Measured<std.measure.Nanosecond>
   elapsed_with_waits: std.observation.Measured<std.measure.Nanosecond>
+  refused_attempts: std.types.List<std.observation.Measured<std.measure.Nanosecond>>
 }
 
 fn nothing_spent(cause: std.types.NonEmptyStr) -> AnswerSpend {
@@ -239,18 +240,19 @@ fn nothing_spent(cause: std.types.NonEmptyStr) -> AnswerSpend {
     usage: gunbc.harness.harness_wire.UsageUnreadable { cause: cause as String },
     elapsed: std.observation.MeasuredUnavailable { cause: cause },
     elapsed_with_waits: std.observation.MeasuredUnavailable { cause: cause },
+    refused_attempts: [],
   }
 }
 
 fn attempt_spend(usage: gunbc.harness.harness_wire.HarnessUsageRead, elapsed: std.observation.Measured<std.measure.Nanosecond>) -> AnswerSpend {
-  AnswerSpend { usage: usage, elapsed: elapsed, elapsed_with_waits: elapsed }
+  AnswerSpend { usage: usage, elapsed: elapsed, elapsed_with_waits: elapsed, refused_attempts: [] }
 }
 
-fn row_with_waits(row: ComparisonRow, elapsed: std.observation.Measured<std.measure.Nanosecond>) -> ComparisonRow {
+fn row_with_waits(row: ComparisonRow, refused: std.types.List<std.observation.Measured<std.measure.Nanosecond>>, elapsed: std.observation.Measured<std.measure.Nanosecond>) -> ComparisonRow {
   ComparisonRow {
     task: row.task,
     grade: row.grade,
-    spend: AnswerSpend { usage: row.spend.usage, elapsed: row.spend.elapsed, elapsed_with_waits: elapsed },
+    spend: AnswerSpend { usage: row.spend.usage, elapsed: row.spend.elapsed, elapsed_with_waits: elapsed, refused_attempts: refused },
     answer: row.answer,
     answered_by: row.answered_by,
   }
@@ -340,11 +342,26 @@ fn family_line(rows: std.types.List<ComparisonRow>, family: ComparisonFamily) ->
   ], "")
 }
 
+fn amount_text(amount: Int?) -> String {
+  match amount { std.optional.Absent => "unread" std.optional.Present { value: n } => to_string(n) }
+}
+
+fn spend_text(row: ComparisonRow) -> String {
+  join([
+    "input_tokens=", amount_text(amount: input_tokens(row: row)),
+    " output_tokens=", amount_text(amount: output_tokens(row: row)),
+    " elapsed_ms=", amount_text(amount: measured_milliseconds(elapsed: row.spend.elapsed)),
+    " elapsed_with_waits_ms=", amount_text(amount: measured_milliseconds(elapsed: row.spend.elapsed_with_waits)),
+    " refused_attempts_ms=[", join(map(row.spend.refused_attempts, e => amount_text(amount: measured_milliseconds(elapsed: e))), ","), "]",
+  ], "")
+}
+
 fn row_line(row: ComparisonRow) -> String {
   join([
     "- ", family_key(family: task_family(task: row.task)), " ", task_id(task: row.task), ": ", grade_key(grade: row.grade),
     if grade_detail(grade: row.grade) == "" { "" } else { concat(" -- ", grade_detail(grade: row.grade)) },
     if row.answered_by == "" { "" } else { join([" [", row.answered_by, "]"], "") },
+    " ", spend_text(row: row),
   ], "")
 }
 
