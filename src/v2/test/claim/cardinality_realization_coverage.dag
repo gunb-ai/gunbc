@@ -288,10 +288,9 @@ type RowJudgment
   | RowUnobserved { why: String }
 
 fn judge_printed_tag(printed: String, expected: String) -> RowJudgment {
-  if v2.std.text.string_eq(a: printed, b: expected) {
-    RowHeld
-  } else {
-    RowDisagrees { why: concat("printed tag ", concat(printed, concat(" where ", concat(expected, " is the specimen's answer")))) }
+  match std.algebra.string_compare_canonical(a: printed, b: expected) {
+    std.algebra.Equal => RowHeld
+    _ => RowDisagrees { why: concat("printed tag ", concat(printed, concat(" where ", concat(expected, " is the specimen's answer")))) }
   }
 }
 
