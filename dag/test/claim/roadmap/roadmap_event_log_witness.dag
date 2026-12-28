@@ -590,6 +590,23 @@ fn revocation_kind(receipt: gunbc.roadmap.roadmap_model.RoadmapAcceptanceReceipt
   }
 }
 
+fn revocation_line(receipt: gunbc.roadmap.roadmap_model.RoadmapAcceptanceReceipt, disposition: gunbc.roadmap.roadmap_model.AcceptanceRevocationDisposition) -> gunbc.roadmap.roadmap_model.RoadmapAcceptanceEvent {
+  gunbc.roadmap.roadmap_model.roadmap_acceptance_line_of_revocation(facts: gunbc.roadmap.roadmap_model.RoadmapAcceptanceRevocationFacts {
+    receipt: receipt,
+    disposition: disposition,
+    revoked_by: "briansrls" as std.types.NonEmptyStr,
+    revoked_on: "2026-11-10" as std.types.NonEmptyStr,
+    reason: "the criteria the receipt names were not met" as std.types.NonEmptyStr,
+  })
+}
+
+fn history_admits(envs: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>, line: gunbc.roadmap.roadmap_model.RoadmapAcceptanceEvent) -> Bool {
+  match gunbc.roadmap.roadmap_event_log.roadmap_acceptance_history_admission(envs: envs, line: line) {
+    gunbc.roadmap.roadmap_event_log.AcceptanceHistoryAdmitted => true
+    _ => false
+  }
+}
+
 fn revocation_record(receipt: gunbc.roadmap.roadmap_model.RoadmapAcceptanceReceipt, disposition: gunbc.roadmap.roadmap_model.AcceptanceRevocationDisposition) -> gunbc.roadmap.roadmap_event_log.RoadmapEvent {
   gunbc.roadmap.roadmap_event_log.RoadmapEvent {
     identity: demo_identity(),
@@ -610,8 +627,8 @@ test fn an_acceptance_event_folds_the_node_to_accepted_and_terminal() -> Bool {
   match gunbc.roadmap.roadmap_event_log.roadmap_node_standing(envs: envs) {
     gunbc.roadmap.roadmap_event_log.NodeAccepted { by: _, receipt } =>
       receipt.identity == demo_identity()
-        && !gunbc.roadmap.roadmap_event_log.roadmap_revocation_names_live_acceptance(envs: envs, receipt: receipt_for(other: "rn_FIXTURE_ANOTHER_NODE" as gunbc.planning.piece.MintedIdentity))
-        && gunbc.roadmap.roadmap_event_log.roadmap_revocation_names_live_acceptance(envs: envs, receipt: receipt_fixture())
+        && !test.claim.roadmap.roadmap_event_log_witness.history_admits(envs: envs, line: test.claim.roadmap.roadmap_event_log_witness.revocation_line(receipt: receipt_for(other: "rn_FIXTURE_ANOTHER_NODE" as gunbc.planning.piece.MintedIdentity), disposition: gunbc.roadmap.roadmap_model.AcceptanceNodeRemainsSuperseded))
+        && test.claim.roadmap.roadmap_event_log_witness.history_admits(envs: envs, line: test.claim.roadmap.roadmap_event_log_witness.revocation_line(receipt: receipt_fixture(), disposition: gunbc.roadmap.roadmap_model.AcceptanceNodeRemainsSuperseded))
     _ => false
   }
 }

@@ -323,6 +323,14 @@ fn native_serve_probe_for_entry(entry: String) -> gunbc.native_serve_probe_plan.
   )
 }
 
+fn native_serve_binding_for_entry(entry: String) -> gunbc.native_serve_probe_plan.NativeServeProbeReading? {
+  match native_serve_probe_for_entry(entry: entry) {
+    std.optional.Absent => std.optional.optional_absent()
+    std.optional.Present { value: p } =>
+      std.optional.optional_present(value: gunbc.native_serve_probe_plan.native_serve_probe_reading(probe: p))
+  }
+}
+
 fn interpreted_serve_probe_for_entry(entry: String) -> gunbc.interpreted_serve_parity_probe_plan.InterpretedServeProbe? {
   fold(instrument_bindings(), init: std.optional.optional_absent(), f: (acc, b) =>
     match acc {
@@ -332,17 +340,19 @@ fn interpreted_serve_probe_for_entry(entry: String) -> gunbc.interpreted_serve_p
   )
 }
 
-fn interpreted_serve_probe_reader_for_entry(entry: String) -> String? {
-  match interpreted_serve_probe_for_entry(entry: entry) {
-    std.optional.Absent => std.optional.optional_absent()
-    std.optional.Present { value: p } => std.optional.optional_present(value: p.reader)
-  }
+type InterpretedServeBindingReading {
+  reader: String
+  admit_deadline_ms: Int
 }
 
-fn interpreted_serve_probe_admit_deadline_ms_for_entry(entry: String) -> Int? {
+fn interpreted_serve_binding_for_entry(entry: String) -> InterpretedServeBindingReading? {
   match interpreted_serve_probe_for_entry(entry: entry) {
     std.optional.Absent => std.optional.optional_absent()
-    std.optional.Present { value: p } => std.optional.optional_present(value: std.integer.nat_to_int(n: std.measure.millisecond_count(m: p.admit_deadline)))
+    std.optional.Present { value: p } =>
+      std.optional.optional_present(value: InterpretedServeBindingReading {
+        reader: p.reader,
+        admit_deadline_ms: std.integer.nat_to_int(n: std.measure.millisecond_count(m: p.admit_deadline))
+      })
   }
 }
 
@@ -934,48 +944,5 @@ fn heads_reading_differential_standing_rendered(
         "heads-reading-differential: refused: ",
         differential_refusal_cause_rendered(c: c)
       )
-  }
-}
-
-
-fn native_serve_probe_reader_for_entry(entry: String) -> String? {
-  match native_serve_probe_for_entry(entry: entry) {
-    std.optional.Absent => std.optional.optional_absent()
-    std.optional.Present { value: p } => std.optional.optional_present(value: p.reader)
-  }
-}
-
-fn native_serve_probe_declared_names_for_entry(entry: String) -> List<String> {
-  match native_serve_probe_for_entry(entry: entry) {
-    std.optional.Absent => []
-    std.optional.Present { value: p } => gunbc.native_serve_probe_plan.native_serve_phase_names(phases: p.phases)
-  }
-}
-
-fn native_serve_probe_runs_peer(entry: String) -> Bool {
-  match native_serve_probe_for_entry(entry: entry) {
-    std.optional.Absent => false
-    std.optional.Present { value: p } => gunbc.native_serve_probe_plan.native_serve_declares_peer(probe: p)
-  }
-}
-
-fn native_serve_probe_runs_refused_launch(entry: String) -> Bool {
-  match native_serve_probe_for_entry(entry: entry) {
-    std.optional.Absent => false
-    std.optional.Present { value: p } => gunbc.native_serve_probe_plan.native_serve_declares_refused_launch(probe: p)
-  }
-}
-
-fn native_serve_probe_runs_deadline_exit(entry: String) -> Bool {
-  match native_serve_probe_for_entry(entry: entry) {
-    std.optional.Absent => false
-    std.optional.Present { value: p } => gunbc.native_serve_probe_plan.native_serve_declares_deadline_exit(probe: p)
-  }
-}
-
-fn native_serve_probe_runs_unix_socket(entry: String) -> Bool {
-  match native_serve_probe_for_entry(entry: entry) {
-    std.optional.Absent => false
-    std.optional.Present { value: p } => gunbc.native_serve_probe_plan.native_serve_declares_unix_socket(probe: p)
   }
 }
