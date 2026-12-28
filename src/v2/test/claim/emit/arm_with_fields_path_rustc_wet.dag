@@ -60,12 +60,29 @@ fn awfr_nd_fn() -> std.algebra.FreeSemigroup<std.types.Char> {
 }
 
 fn awfr_pubify(text: String) -> String {
-  let strip_enum = v2.std.text.string_replace(source: text, needle: awfr_nd_pub_enum(), replacement: "enum ")
-  let pub_enum = v2.std.text.string_replace(source: strip_enum, needle: awfr_nd_enum(), replacement: "pub enum ")
-  let strip_struct = v2.std.text.string_replace(source: pub_enum, needle: awfr_nd_pub_struct(), replacement: "struct ")
-  let pub_struct = v2.std.text.string_replace(source: strip_struct, needle: awfr_nd_struct(), replacement: "pub struct ")
-  let strip_fn = v2.std.text.string_replace(source: pub_struct, needle: awfr_nd_pub_fn(), replacement: "fn ")
-  v2.std.text.string_replace(source: strip_fn, needle: awfr_nd_fn(), replacement: "pub fn ")
+  std.coercion.unicode_scalar_fold(
+    xs: v2.std.text.string_replace(
+      source: v2.std.text.string_replace(
+        source: v2.std.text.string_replace(
+          source: v2.std.text.string_replace(
+            source: v2.std.text.string_replace(
+              source: v2.std.text.string_replace(source: text, needle: awfr_nd_pub_enum(), replacement: std.algebra.Empty),
+              needle: awfr_nd_enum(),
+              replacement: awfr_cns(awfr_c_e, awfr_cns(awfr_c_n, awfr_cns(awfr_c_u, awfr_cns(awfr_c_m, awfr_cns(awfr_c_sp, std.algebra.Empty)))))
+            ),
+            needle: awfr_nd_pub_struct(),
+            replacement: std.algebra.Empty
+          ),
+          needle: awfr_nd_struct(),
+          replacement: awfr_cns(awfr_c_s, awfr_cns(awfr_c_t, awfr_cns(awfr_c_r, awfr_cns(awfr_c_u, awfr_cns(awfr_c_c, awfr_cns(awfr_c_t, awfr_cns(awfr_c_sp, std.algebra.Empty)))))))
+        ),
+        needle: awfr_nd_pub_fn(),
+        replacement: std.algebra.Empty
+      ),
+      needle: awfr_nd_fn(),
+      replacement: awfr_cns(awfr_c_f, awfr_cns(awfr_c_n, awfr_cns(awfr_c_sp, std.algebra.Empty)))
+    )
+  )
 }
 
 fn awfr_frame(module_name: String, text: String) -> String {
