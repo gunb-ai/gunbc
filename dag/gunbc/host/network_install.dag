@@ -213,6 +213,7 @@ type NetworkInstallDispatchRefusalCause
   | BootCredentialMissing { host: product.host_identity.HostIdentity }
   | InstalledOsAlreadyObserved { host: product.host_identity.HostIdentity, evidence: std.types.NonEmptyStr }
   | EvidenceHostIsNotTheDispatchedHost { host: product.host_identity.HostIdentity, evidence_host: product.host_identity.HostIdentity }
+  | AttemptUnitIsNotTheEvidenceUnit { host: product.host_identity.HostIdentity, attempt_unit: gunbc.machine_intake.subject.UnitKey, evidence_unit: gunbc.machine_intake.subject.UnitKey }
 
 type NetworkInstallDispatch
   = NetworkInstallDispatchAdmitted {
@@ -678,6 +679,16 @@ fn network_install_run(
         },
         acquired_fence: none,
       }
+    } else if !gunbc.machine_intake.subject.unit_key_equal(a: install_subject.attempt.unit, b: evidence.unit) {
+      NetworkInstallRunCarried {
+        outcome: NetworkInstallRunRefused {
+          receipt: network_install_cause_refused_receipt(
+            host: host, serial: expected_serial, decided_at: decided_at,
+            cause: AttemptUnitIsNotTheEvidenceUnit { host: host, attempt_unit: install_subject.attempt.unit, evidence_unit: evidence.unit }
+          ),
+        },
+        acquired_fence: none,
+      }
     } else {
       match ports.acquire_hold(request: NetworkInstallHoldRequest { host: host, owner: dispatch_owner }) {
       HoldAcquired { fence: fence } => NetworkInstallRunCarried {
@@ -1028,6 +1039,8 @@ fn network_install_refusal_text(cause: NetworkInstallDispatchRefusalCause) -> St
       concat("an installed OS was observed on ", host as String, " (", evidence, ")")
     EvidenceHostIsNotTheDispatchedHost { host: host, evidence_host: evidence_host } =>
       concat("the secured-controller evidence is bound to host ", evidence_host as String, ", not the dispatched host ", host as String)
+    AttemptUnitIsNotTheEvidenceUnit { host: host, attempt_unit: attempt_unit, evidence_unit: evidence_unit } =>
+      concat("the install attempt names unit ", attempt_unit.value as String, " but the secured-controller evidence is bound to unit ", evidence_unit.value as String, " for ", host as String)
   }
 }
 

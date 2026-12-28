@@ -777,6 +777,22 @@ fn network_install_ci_evidence_missing_in(rows: std.types.List<gunbc.machine_int
             concat(host as String, concat(" is stale against the currently observed intake subject on the ", concat(network_install_ci_stale_axes_text(axes: axes), " axis; bringup-records-a-new-units-readings-itself re-derives it after each firmware or assembly change")))
           ) as std.types.NonEmptyStr,
         } ]
+    gunbc.machine_intake.arrival_subject.ArrivalSecuredControllerEvidenceUnitNotBoard { host: host, unit: unit } =>
+      [ NetworkInstallCiMissing {
+          input: "the arrival's board unit key",
+          cause: concat(
+            "the unit key on the secured-controller evidence for ",
+            concat(host as String, " is a provider unit key, not a board serial; this install route admits only a board serial")
+          ) as std.types.NonEmptyStr,
+        } ]
+    gunbc.machine_intake.arrival_subject.ArrivalSecuredControllerEvidenceControllerNotBound { host: host, standing: standing } =>
+      [ NetworkInstallCiMissing {
+          input: "the arrival's bound secured control route",
+          cause: concat(
+            "the access observation and BmcSecureStanding on the secured-controller evidence for ",
+            concat(host as String, concat(" do not form a bound secured control route (", concat(gunbc.host.bmc_control_binding.bmc_control_standing_text(standing: standing), "); bringup-records-a-new-units-readings-itself commits a secured standing whose endpoint matches the observed access")))
+          ) as std.types.NonEmptyStr,
+        } ]
   }
 }
 
@@ -944,6 +960,8 @@ fn network_install_ci_build(
     gunbc.machine_intake.arrival_subject.ArrivalSecuredControllerEvidenceSerialDiffers { host: _, standing: _, bound: _ } => network_install_ci_vanished(input: "the arrival's secured standing bound to its own unit")
     gunbc.machine_intake.arrival_subject.ArrivalSecuredControllerEvidenceSerialHeldByAnother { host: _, holder: _, unit: _ } => network_install_ci_vanished(input: "the arrival's unit serial held by another machine")
     gunbc.machine_intake.arrival_subject.ArrivalSecuredControllerEvidenceStaleStanding { host: _, axes: _ } => network_install_ci_vanished(input: "the arrival's secured standing current against its observed intake subject")
+    gunbc.machine_intake.arrival_subject.ArrivalSecuredControllerEvidenceUnitNotBoard { host: _, unit: _ } => network_install_ci_vanished(input: "the arrival's board unit key")
+    gunbc.machine_intake.arrival_subject.ArrivalSecuredControllerEvidenceControllerNotBound { host: _, standing: _ } => network_install_ci_vanished(input: "the arrival's bound secured control route")
     gunbc.machine_intake.arrival_subject.ArrivalSecuredControllerEvidenceFound { admitted: admitted } =>
       match gunbc.machine_intake.bmc_write_controller.bmc_write_controller_row(host: host) {
         std.optional.Absent => network_install_ci_vanished(input: "write-controller row")

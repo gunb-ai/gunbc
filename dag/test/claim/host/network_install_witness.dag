@@ -693,6 +693,22 @@ test fn w_the_evidence_host_mismatch_names_both_hosts() -> Bool {
     )
 }
 
+test fn w_the_attempt_unit_mismatch_names_both_units() -> Bool {
+  gunbc.host.network_install.network_install_refusal_text(cause: gunbc.host.network_install.AttemptUnitIsNotTheEvidenceUnit {
+    host: install_unit,
+    attempt_unit: gunbc.machine_intake.subject.UnitKey { kind: gunbc.machine_intake.subject.BoardUnitKey, value: "attempt-unit-serial" as std.types.NonEmptyStr },
+    evidence_unit: gunbc.machine_intake.subject.UnitKey { kind: gunbc.machine_intake.subject.BoardUnitKey, value: "evidence-unit-serial" as std.types.NonEmptyStr },
+  })
+    == concat(
+      "the install attempt names unit ",
+      "attempt-unit-serial",
+      " but the secured-controller evidence is bound to unit ",
+      "evidence-unit-serial",
+      " for ",
+      install_unit as String,
+    )
+}
+
 test fn w_the_capture_that_reported_nothing_admits_the_erase() -> Bool {
   match gunbc.host.network_install.admit_target_disk_contents(
     report: contents_report(partition_table: false, filesystems: [], readers: both_readers()),
