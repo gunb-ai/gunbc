@@ -371,13 +371,17 @@ fn judgment_lines(rows: std.types.List<RealizationSupportRow>, observations: std
   })
 }
 
+fn joined_lines(lines: std.types.List<String>) -> String {
+  std.algebra.concat_separated(fields: lines, separator: "; ", combine: fn(a, b) { concat(a, b) }, empty: "")
+}
+
 fn cardinality_realization_standing_over(rows: std.types.List<RealizationSupportRow>, observations: std.types.List<ObservationRecord>) -> std.process.ProcessExit {
   let disagreements = judgment_lines(rows: rows, observations: observations, want_disagreement: true)
   let unobserved = judgment_lines(rows: rows, observations: observations, want_disagreement: false)
   if std.algebra.non_empty(xs: disagreements) {
-    std.process.ExitFailure { code: 1, reason: concat("not held: ", join(disagreements, "; ")) }
+    std.process.ExitFailure { code: 1, reason: concat("not held: ", joined_lines(lines: disagreements)) }
   } else if std.algebra.non_empty(xs: unobserved) {
-    std.process.ExitFailure { code: 2, reason: concat("no observation: ", join(unobserved, "; ")) }
+    std.process.ExitFailure { code: 2, reason: concat("no observation: ", joined_lines(lines: unobserved)) }
   } else {
     std.process.ExitSuccess
   }
