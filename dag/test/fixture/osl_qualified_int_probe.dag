@@ -1,0 +1,40 @@
+module test.fixture.osl_qualified_int_probe
+
+
+type OslPair {
+  left: std.integer.Int,
+  right: std.integer.Int
+}
+
+fn osl_pair_total(pair: OslPair) -> std.integer.Int {
+  std.integer.int_add(a: pair.left, b: pair.right)
+}
+
+fn osl_sum_members(values: std.types.List<std.integer.Int>) -> std.integer.Int {
+  std.algebra.fold_list(xs: values, empty: 0, cons: fn(acc, v) { std.integer.int_add(a: acc, b: v) })
+}
+
+fn osl_is_zero(value: std.integer.Int) -> Bool {
+  std.integer.int_eq(a: value, b: 0)
+}
+
+fn osl_bare_int_identity(value: Int) -> std.integer.Int {
+  value
+}
+
+fn osl_uint_width_as_int(value: std.integer.UInt) -> std.integer.Int {
+  std.integer.nat_to_int(n: value)
+}
+
+fn osl_int_group() -> std.algebra.AbelianGroup<std.integer.Int> {
+  std.algebra.AbelianGroup {
+    op: std.integer.int_add,
+    identity: 0,
+    inverse: std.integer.int_negate
+  }
+}
+
+fn osl_group_combine(left: std.integer.Int, right: std.integer.Int) -> std.integer.Int {
+  let group = osl_int_group()
+  group.op(left, right)
+}
