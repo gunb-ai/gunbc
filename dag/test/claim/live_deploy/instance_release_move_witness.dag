@@ -322,7 +322,7 @@ fn same_set(a: std.types.List<String>, b: std.types.List<String>) -> Bool {
 test fn the_trigger_set_derives_while_the_oidc_readback_is_expired() -> Bool {
   let row = lab()
   let excluded = gunbc.live_deploy.instance_release_move.instance_move_excluded_units(row: row)
-  let oidc = gunbc.live_deploy.apply_legs.deploy_apply_oidc_plan(spec: lab_spec(), plan: gunbc.live_deploy.instance_release_move.instance_move_install_plan(spec: lab_spec(), target: lab_target()), oidc_now: lab_readback_expired())
+  let oidc = gunbc.live_deploy.apply_legs.deploy_apply_oidc_plan(spec: lab_spec(), plan: gunbc.live_deploy.instance_release_move.instance_move_release_target_plan(spec: lab_spec(), target: lab_target()), oidc_now: lab_readback_expired())
   lab_readback_expired() != std.optional.Absent
     && match oidc {
       gunbc.live_deploy.apply_legs.ApplyPlanRefused { step, reason: _ } => step == "oidc-config"
@@ -346,7 +346,7 @@ test fn the_steps_classified_as_emitting_no_trigger_emit_no_path_or_timer_unit()
     gunbc.membership_reconcile.EffectsReady { effects } =>
       match gunbc.live_deploy.apply_legs.deploy_apply_steps_plan(
         steps: filter(spec.steps, s => !gunbc.live_deploy.apply_legs.deploy_step_emits_trigger_units(step: s)),
-        effects: effects, spec: spec, plan: gunbc.live_deploy.instance_release_move.instance_move_install_plan(spec: spec, target: target),
+        effects: effects, spec: spec, plan: gunbc.live_deploy.instance_release_move.instance_move_release_target_plan(spec: spec, target: target),
         source_root: target.source_root, oidc_now: lab_now(),
       ) {
         gunbc.live_deploy.apply_legs.ApplyPlanRefused { step: _, reason: _ } => false
@@ -572,3 +572,92 @@ test fn confirm_refreshes_the_standings_once_only_when_their_timer_was_paused() 
     && count(gunbc.live_deploy.instance_release_move.instance_move_refresh_legs(row: row, paused: [])) == 0
     && count(gunbc.live_deploy.instance_release_move.instance_move_refresh_legs(row: row, paused: [gunbc.live_deploy.spec.deployment_pair_delivery_timer_unit_name(names: row.names) as String])) == 0
 }
+
+fn lab_unit(port: Bool) -> gunbc.live_deploy.served_ingress.ServedIngress? {
+  first(filter(gunbc.live_deploy.instance_release_move.instance_move_release_units(row: lab()), u => (gunbc.live_deploy.instance_release_move.instance_move_unit_port(unit: u) != std.optional.Absent) == port))
+}
+
+fn answer_kind(unit: gunbc.live_deploy.served_ingress.ServedIngress?, run: gunbc.live_deploy.release_pair_activation_exec.PairActivationRun) -> String {
+  match unit {
+    std.optional.Absent => "no-unit"
+    std.optional.Present { value: u } => match gunbc.live_deploy.instance_release_move.instance_move_unit_answer_of(unit: u, run: run) {
+      gunbc.live_deploy.instance_release_move.UnitAnswers => "answers"
+      gunbc.live_deploy.instance_release_move.UnitPending { text: _ } => "pending"
+      gunbc.live_deploy.instance_release_move.UnitRefused { text: _ } => "refused"
+    }
+  }
+}
+
+fn verdict_run(v: gunbc.live_deploy.release_pair_activation.PairActivationVerdict) -> gunbc.live_deploy.release_pair_activation_exec.PairActivationRun {
+  gunbc.live_deploy.release_pair_activation_exec.ActivationVerdictRun { verdict: v }
+}
+
+test fn a_launching_or_cold_starting_unit_is_pending_and_a_moved_or_foreign_invocation_refuses() -> Bool {
+  let launching = verdict_run(v: gunbc.live_deploy.release_pair_activation.ActivationLaunching { reason: "launcher" })
+  let cold = verdict_run(v: gunbc.live_deploy.release_pair_activation.ActivationPendingReadiness { reason: "cold start" })
+  let digest = verdict_run(v: gunbc.live_deploy.release_pair_activation.Refused { cause: "executes digest x instead of the admitted digest y" })
+  let moved = gunbc.live_deploy.release_pair_activation_exec.ActivationCrossInvocation { cause: "moved" }
+  answer_kind(unit: lab_unit(port: true), run: launching) == "pending"
+    && answer_kind(unit: lab_unit(port: false), run: launching) == "pending"
+    && answer_kind(unit: lab_unit(port: true), run: cold) == "pending"
+    && answer_kind(unit: lab_unit(port: false), run: cold) == "answers"
+    && answer_kind(unit: lab_unit(port: true), run: digest) == "refused"
+    && answer_kind(unit: lab_unit(port: false), run: moved) == "refused"
+    && gunbc.live_deploy.instance_release_move.instance_move_verification_of(answers: [gunbc.live_deploy.instance_release_move.UnitPending { text: "a" }, gunbc.live_deploy.instance_release_move.UnitRefused { text: "b" }]) == (gunbc.live_deploy.instance_release_move.MoveVerifyRefused { text: "b; a" })
+}
+
+fn pending_until(ready_at: Int, attempt: Int) -> gunbc.live_deploy.instance_release_move.MoveVerification {
+  if attempt >= ready_at { gunbc.live_deploy.instance_release_move.MoveVerified } else { gunbc.live_deploy.instance_release_move.MoveVerifyPending { text: "launching" } }
+}
+
+fn refused_at(at: Int, attempt: Int) -> gunbc.live_deploy.instance_release_move.MoveVerification {
+  if attempt >= at { gunbc.live_deploy.instance_release_move.MoveVerifyRefused { text: "digest" } } else { gunbc.live_deploy.instance_release_move.MoveVerifyPending { text: "launching" } }
+}
+
+fn await_kind(v: gunbc.live_deploy.instance_release_move.MoveVerification) -> String {
+  match v {
+    gunbc.live_deploy.instance_release_move.MoveVerified => "verified"
+    gunbc.live_deploy.instance_release_move.MoveVerifyPending { text: _ } => "pending"
+    gunbc.live_deploy.instance_release_move.MoveVerifyRefused { text: _ } => "refused"
+  }
+}
+
+fn wait(observe: fn(Int) -> gunbc.live_deploy.instance_release_move.MoveVerification, delay: Bool, attempts: Int) -> String {
+  await_kind(v: gunbc.live_deploy.instance_release_move.instance_move_await_over(observe: observe, delay: fn() { delay }, attempt: 0, attempts: attempts))
+}
+
+test fn confirm_waits_a_bounded_time_for_readiness_and_never_waits_out_a_refusal() -> Bool {
+  wait(observe: fn(i) { pending_until(ready_at: 3, attempt: i) }, delay: true, attempts: 5) == "verified"
+    && wait(observe: fn(i) { pending_until(ready_at: 9, attempt: i) }, delay: true, attempts: 5) == "pending"
+    && wait(observe: fn(i) { refused_at(at: 1, attempt: i) }, delay: true, attempts: 5) == "refused"
+    && wait(observe: fn(i) { pending_until(ready_at: 3, attempt: i) }, delay: false, attempts: 5) == "refused"
+    && gunbc.live_deploy.service_ready.live_deploy_service_ready_poll_max_attempts() > 1
+}
+
+test fn readiness_pending_at_the_bound_has_its_own_exit_and_moves_forward() -> Bool {
+  let pending = gunbc.live_deploy.instance_release_move.instance_move_verification_exit(verification: gunbc.live_deploy.instance_release_move.MoveVerifyPending { text: "launching" })
+  let refused = gunbc.live_deploy.instance_release_move.instance_move_verification_exit(verification: gunbc.live_deploy.instance_release_move.MoveVerifyRefused { text: "digest" })
+  exit_code(e: pending) == gunbc.live_deploy.instance_release_move.instance_move_readiness_pending_exit
+    && exit_code(e: refused) == 1
+    && gunbc.live_deploy.instance_release_move.instance_move_readiness_pending_exit != gunbc.live_deploy.instance_release_move.instance_move_publication_pending_exit
+    && gunbc.live_deploy.instance_release_move.instance_move_route_of(verification: gunbc.live_deploy.instance_release_move.MoveVerifyPending { text: "launching" }, confirmed: true, paused: []) == (gunbc.live_deploy.instance_release_move.MoveConvergeForward { paused: [] })
+    && gunbc.live_deploy.instance_release_move.instance_move_route_of(verification: gunbc.live_deploy.instance_release_move.MoveVerifyRefused { text: "digest" }, confirmed: true, paused: ["t.timer"]) == gunbc.live_deploy.instance_release_move.MoveFull
+}
+
+test fn the_lab_launchers_retire_the_hand_era_drop_in_beside_the_move_drop_in() -> Bool {
+  match gunbc.live_deploy.instance_release_move.instance_move_launcher_legs(row: lab(), revision: next as std.types.CommitSha) {
+    std.optional.Absent => false
+    std.optional.Present { value: legs } => {
+      let units = gunbc.live_deploy.instance_release_move.instance_move_release_units(row: lab())
+      let retired = flat_map(legs, l => match l {
+        gunbc.live_deploy.apply_legs.ApplyLegRetract { step: _, leg: gunbc.live_deploy.retract_legs.RetractRemoveForce { paths } } => concat([paths.head as String], map(paths.tail, p => p as String))
+        _ => []
+      })
+      count(units) >= 2
+        && all(units, u => any(retired, p => p == join(["/etc/systemd/system/", u.unit as String, ".d/60-lab-pair.conf"], "")))
+        && !any(retired, p => std.algebra.string_contains(s: p, pattern: "gunbc-release-pair.conf"))
+        && count(gunbc.live_deploy.instance_release_move.instance_move_retired_drop_in_paths(row: prod(), unit: "gunbc-roadmap.service")) == 0
+    }
+  }
+}
+

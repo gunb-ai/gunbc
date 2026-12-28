@@ -17,11 +17,15 @@ fn lab_spec() -> gunbc.live_deploy.spec.DeploymentSpec {
 }
 
 fn lab_plan_legs(full: Bool) -> gunbc.live_deploy.apply_legs.DeployApplyPlan {
+  lab_plan_legs_at(full: full, oidc_now: test.claim.live_deploy.apply_emission_projection.claim_oidc_now_for(spec: lab_spec()))
+}
+
+fn lab_plan_legs_at(full: Bool, oidc_now: std.measure.Second?) -> gunbc.live_deploy.apply_legs.DeployApplyPlan {
   let spec = lab_spec()
   let target = test.claim.live_deploy.deploy_release_fixture.deploy_witness_release_target(spec: spec)
   let plan = if full { test.claim.live_deploy.deploy_release_fixture.deploy_witness_full_install_plan(spec: spec) }
     else { gunbc.live_deploy.member_identity.uniform_release_plan(roster: gunbc.live_deploy.member_observe.deployment_member_roster(spec: spec), target: target, mutation_for: m => gunbc.live_deploy.member_identity.KeepMember) }
-  gunbc.live_deploy.apply_legs.deploy_apply_plan_legs(spec: spec, plan: gunbc.live_deploy.instance_release_move.instance_move_install_member_plan(plan: plan), source_root: "/src", oidc_now: test.claim.live_deploy.apply_emission_projection.claim_oidc_now_for(spec: spec))
+  gunbc.live_deploy.apply_legs.deploy_apply_plan_legs(spec: spec, plan: gunbc.live_deploy.instance_release_move.instance_move_install_member_plan(plan: plan), source_root: "/src", oidc_now: oidc_now)
 }
 
 fn ready_legs(plan: gunbc.live_deploy.apply_legs.DeployApplyPlan) -> std.types.List<gunbc.live_deploy.apply_legs.DeployApplyLeg> {
@@ -46,7 +50,11 @@ fn installed_content(legs: std.types.List<gunbc.live_deploy.apply_legs.DeployApp
 }
 
 fn install_of(plan: gunbc.live_deploy.apply_legs.DeployApplyPlan, observe: fn(String) -> extdeps.filesystem.filesystem_io.FilesystemFileObservation, changed_before: Bool) -> gunbc.live_deploy.instance_release_move.InstanceMoveInstall {
-  gunbc.live_deploy.instance_release_move.instance_move_install_of_legs(row: lab(), plan: plan, observe: observe, changed_before: changed_before)
+  install_enabled(plan: plan, observe: observe, changed_before: changed_before, enabled: true)
+}
+
+fn install_enabled(plan: gunbc.live_deploy.apply_legs.DeployApplyPlan, observe: fn(String) -> extdeps.filesystem.filesystem_io.FilesystemFileObservation, changed_before: Bool, enabled: Bool) -> gunbc.live_deploy.instance_release_move.InstanceMoveInstall {
+  gunbc.live_deploy.instance_release_move.instance_move_install_of_legs(row: lab(), plan: plan, observe: observe, changed_before: changed_before, enabled: fn(unit) { enabled })
 }
 
 fn mutating(leg: gunbc.live_deploy.apply_legs.DeployApplyLeg) -> Bool {
@@ -175,3 +183,31 @@ test fn a_deployment_holding_the_role_singletons_refuses_the_install_and_names_t
       _ => false
     }
 }
+
+test fn the_install_enables_every_release_unit_that_is_not_enabled_and_only_those() -> Bool {
+  let units = map(gunbc.live_deploy.instance_release_move.instance_move_release_units(row: lab()), u => u.unit as String)
+  let disabled = install_enabled(plan: gunbc.live_deploy.apply_legs.ApplyPlanReady { legs: designed_legs() }, observe: fn(path) { host_holding(content: unit_bytes, path: path) }, changed_before: false, enabled: false)
+  let enabled = designed_install(observe: fn(path) { host_holding(content: unit_bytes, path: path) }, changed_before: false)
+  let enables = flat_map(switch_legs(install: disabled), l => match l {
+    gunbc.live_deploy.apply_legs.ApplyLegSystemctl { step: _, action, unit } => if action == gunbc.live_deploy.apply_legs.Enable && any(units, u => u == (unit as String)) { [unit as String] } else { [] }
+    _ => []
+  })
+  count(units) > 0
+    && count(enables) == count(units) && all(units, u => any(enables, e => e == u))
+    && switch_steps(install: enabled) == ["tree-remote-enable"]
+}
+
+test fn the_lab_install_refuses_at_oidc_config_past_its_readback_and_plans_within_it() -> Bool {
+  let current = lab_plan_legs_at(full: true, oidc_now: test.claim.live_deploy.apply_emission_projection.claim_oidc_now_for(spec: lab_spec()))
+  let expired = lab_plan_legs_at(full: true, oidc_now: test.claim.live_deploy.instance_release_move_witness.lab_readback_expired())
+  test.claim.live_deploy.instance_release_move_witness.lab_readback_expired() != std.optional.Absent
+    && match expired {
+      gunbc.live_deploy.apply_legs.ApplyPlanRefused { step, reason: _ } => step == "oidc-config"
+      gunbc.live_deploy.apply_legs.ApplyPlanReady { legs: _ } => false
+    }
+    && match current {
+      gunbc.live_deploy.apply_legs.ApplyPlanReady { legs } => any(legs, l => gunbc.live_deploy.apply_legs.deploy_apply_leg_step(leg: l) == "oidc-config")
+      gunbc.live_deploy.apply_legs.ApplyPlanRefused { step: _, reason: _ } => false
+    }
+}
+

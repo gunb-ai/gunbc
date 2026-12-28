@@ -66,24 +66,30 @@ Every mutating action runs under the deployment-execution lease (`gunbc.live_dep
    - an unobservable manager.
 
    On a deferral the triggers this attempt paused are started again and the record goes back to what it was, then the move exits 75. There is no per-move exemption.
-3. **Install, switch half.** The remaining owed install legs run: unit and path-unit files, the tree-remote unit, their reloads and restarts. When no file differs, no reload or restart runs. A restart of a release-bound unit is never run here, because the continuation restarts them. A restart of a `.path` or `.timer` unit is not run either: it is added to the paused-trigger record, so `confirm` starts it with the others. While the legs run, `.gunbc-move-install-owed` beside the release keeps the restarts owed, so an interrupted run restarts them again.
+3. **Install, switch half.** The step first refuses unless it runs from the candidate checkout, at the target revision and clean (`instance_move_candidate_refusal`, the same check `prepare` makes). The remaining owed install legs run: unit and path-unit files, the tree-remote unit, their reloads and restarts. When no file differs, no reload or restart runs. A restart of a release-bound unit is never run here, because the continuation restarts them. A restart of a `.path` or `.timer` unit is not run either: it is added to the paused-trigger record, so `confirm` starts it with the others. While the legs run, `.gunbc-move-install-owed` beside the release keeps the restarts owed, so an interrupted run restarts them again. Every release-bound unit whose `systemctl is-enabled` does not read `enabled` is enabled here (`instance_move_enable_legs`), so the units come back after a reboot. The units carry `[Install] WantedBy=multi-user.target`.
 4. **Record the predecessor.** The predecessor is recorded in the incoming release's `.gunbc-rollback`, unless the selector already names the target. The worker classification is written beside it in `.gunbc-move-workers`. When a pinned worker continued across the restart, check that its capture completed: that is the acceptance receipt until a harness can witness it (the frontier `instance_move_mid_work_restart_frontier`).
 5. **Move the fixed release.** The instance checkout, admitted ref (compare-and-swap from the predecessor) and fixed executable move to the release, and the fixed programs are prepared.
-6. **Install units.** The launcher drop-ins and the attempt-drain unit for the revision are installed, then systemd reloads.
+6. **Install units.** The launcher drop-ins and the attempt-drain unit for the revision are installed. A hand-era drop-in declared in `instance_move_retired_hand_drop_ins` (for the lab row, `60-lab-pair.conf`) is removed from each release-bound unit, so only `gunbc-release-pair.conf` sets `ExecStart`. Then systemd reloads.
 7. **Publish and restart.** The shared continuation (`gunbc.live_deploy.release_pair_activation_exec` `exec_run_activation_continuation`) publishes the selector and restarts every release-bound unit.
 
-`confirm` verifies the move, restarts the recorded triggers and retires helper snapshots that no unit references. If the standings refresh timer was paused, it runs the refresh service once and waits for it to finish. It then reads readiness once through `gunbc.live_deploy.readiness` `service_readiness_with_served_roadmap_readiness`, against the candidate release observed from the checkout `confirm` runs in, and reports two verdicts in `.gunbc-move-confirmation` beside the release:
+`confirm` first waits for the units to answer. Each read is classified per unit (`instance_move_unit_answer_of`). A unit whose main process is still the launcher shell (`ActivationLaunching`: the executable is the resolved `release_pair_launcher_interpreter_path`) is pending. So is a unit with a port that has not yet reported a revision. A different executable, a digest mismatch or a moved invocation refuses at once and is never waited out. Pending reads repeat every `live_deploy_service_ready_poll_cadence` up to `live_deploy_service_ready_poll_bound` (`instance_move_await_verified`). Readiness still pending at the bound exits 80 (`instance_move_readiness_pending_exit`), not 1, and the triggers stay recorded; run `confirm` again. After the units answer, `confirm` restarts the recorded triggers and retires helper snapshots that no unit references. If the standings refresh timer was paused, it runs the refresh service once and waits for it to finish. It then reads readiness once through `gunbc.live_deploy.readiness` `service_readiness_with_served_roadmap_readiness`, against the candidate release observed from the checkout `confirm` runs in, and reports two verdicts in `.gunbc-move-confirmation` beside the release:
 
 - `service accepted; publication current` exits 0.
 - `service accepted; publication pending` exits 79 (`instance_move_publication_pending_exit`). The service is not failed and nothing loops; run `confirm` again after the next standings refresh.
+- Readiness still pending at the bound exits 80 (`instance_move_readiness_pending_exit`).
 - A refused readiness, or a service that stopped answering as the selected release, fails `confirm`.
 
 Run `prepare`, `switch` and `confirm` from a clean checkout of the target revision: the install phase and the publication check both read the candidate release from the checkout they run in. From any other checkout they are refused before anything changes.
 
 `move` first reads the instance the way `verify` does (`instance_move_route`):
 
+<<<<<<< HEAD
 - The target is already selected and verifies, its confirmation report accepts, and no trigger is recorded as paused: `move` reports `already current` and exits 0. Nothing is paused, installed, restarted or rehearsed.
 - The target verifies, but triggers are still recorded as paused or its confirmation never finished: `move` runs `confirm`. That resumes the triggers, and installs, restarts or removes the piece acceptor's timer. It restarts no release-bound unit.
+=======
+- The target is already selected and verifies, and no trigger is recorded as paused: `move` reports `already current` and exits 0. Nothing is paused, installed, restarted or rehearsed.
+- The target verifies but triggers are still recorded as paused (an earlier attempt failed after its restart), or the selected units are only pending readiness: `move` runs `confirm`, which waits for them and resumes the triggers.
+>>>>>>> edae5c50b9a (Move: bounded confirm readiness wait, launcher-phase verdict, install-owned enablement, retired hand drop-in)
 - Otherwise `move` runs `prepare`, `switch` and `confirm` in order.
 
 ## Failure
