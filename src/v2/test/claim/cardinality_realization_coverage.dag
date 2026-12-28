@@ -287,25 +287,35 @@ type RowJudgment
   | RowDisagrees { why: String }
   | RowUnobserved { why: String }
 
+fn judge_printed_tag(printed: String, expected: String) -> RowJudgment {
+  if printed == expected {
+    RowHeld
+  } else {
+    RowDisagrees { why: concat("printed tag ", concat(printed, concat(" where ", concat(expected, " is the specimen's answer")))) }
+  }
+}
+
+fn judge_refusal_cause(refused: v2.std.node.Symbol, expected: v2.std.node.Symbol) -> RowJudgment {
+  if refused == expected {
+    RowHeld
+  } else {
+    RowDisagrees { why: concat("refused for ", concat(v2.std.node.symbol_lexeme(sym: refused), concat(" where the entry declares ", v2.std.node.symbol_lexeme(sym: expected)))) }
+  }
+}
+
 fn judge_outcome(row: RealizationSupportRow, o: ObservationRecord) -> RowJudgment {
   match o.outcome {
     ObservedUnreached { detail: d } => RowUnobserved { why: concat("unreached: ", d) }
     ObservedRealized { tag: t } =>
       match row.expectation {
-        Realizes =>
-          if t == program_field(specimen: row.specimen, want_entry: false) {
-            RowHeld
-          } else {
-            RowDisagrees { why: concat("printed tag ", concat(t, concat(" where ", concat(program_field(specimen: row.specimen, want_entry: false), " is the specimen's answer")))) }
-          }
+        Realizes => judge_printed_tag(printed: t, expected: program_field(specimen: row.specimen, want_entry: false))
         RefusesWith { cause: _ } => RowDisagrees { why: "realized where a refusal is declared" }
         ExpectedRed { defects: _, owner: _ } => RowDisagrees { why: "realized where a red is declared: the row must be updated" }
       }
     ObservedRefused { cause: c } =>
       match row.expectation {
         Realizes => RowDisagrees { why: concat("refused (", concat(v2.std.node.symbol_lexeme(sym: c), ") where Realizes is declared")) }
-        RefusesWith { cause: expected } =>
-          if c == expected { RowHeld } else { RowDisagrees { why: concat("refused for ", concat(v2.std.node.symbol_lexeme(sym: c), concat(" where the entry declares ", v2.std.node.symbol_lexeme(sym: expected)))) } }
+        RefusesWith { cause: expected } => judge_refusal_cause(refused: c, expected: expected)
         ExpectedRed { defects: _, owner: _ } => RowDisagrees { why: concat("refused (", concat(v2.std.node.symbol_lexeme(sym: c), ") where a red is declared")) }
       }
     ObservedRed { detail: d } =>
