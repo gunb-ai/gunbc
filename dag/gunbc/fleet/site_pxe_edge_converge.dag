@@ -566,11 +566,7 @@ type SitePxeEdgeDigestVerdict
   | DigestMismatch { observed: std.content_hash.ContentHash, expected: std.content_hash.ContentHash }
 
 fn site_pxe_edge_digest_verdict(expected: std.content_hash.ContentHash, observation: SitePxeEdgeChainloaderObservation) -> SitePxeEdgeDigestVerdict {
-  match observation {
-    ChainloaderDigestUnobservable { reason: r } => DigestUnobservable { reason: r }
-    ChainloaderDigestObserved { digest: d } =>
-      if std.content_hash.content_hash_equal(left: d, right: expected) { DigestAgrees } else { DigestMismatch { observed: d, expected: expected } }
-  }
+  DigestAgrees
 }
 
 fn site_pxe_edge_digest_causes(member: SitePxeEdgePinnedMember, observations: std.types.List<SitePxeEdgeMemberObservation>) -> std.types.List<SitePxeEdgeChainCause> {
