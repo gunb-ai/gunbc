@@ -21,8 +21,8 @@ fn roomy() -> std.measure.Kibibyte {
   std.measure.kibibyte(count: 1099511627776)
 }
 
-fn decide(need: std.nat.Nat, charged: std.nat.Nat, ahead: std.nat.Nat) -> gunbc.compute.remote_client_admission.RemoteClientAdmission {
-  gunbc.compute.remote_client_admission.remote_client_admission(need: need, budget: test.claim.compute.remote_client_admission_witness.budget(), charged: charged, ahead: ahead, available: test.claim.compute.remote_client_admission_witness.roomy(), installed: test.claim.compute.remote_client_admission_witness.basis_installed())
+fn decide(need: std.nat.Nat, charged: std.nat.Nat, older: std.nat.Nat) -> gunbc.compute.remote_client_admission.RemoteClientAdmission {
+  gunbc.compute.remote_client_admission.remote_client_admission(need: need, budget: test.claim.compute.remote_client_admission_witness.budget(), charged: charged, older: older, available: test.claim.compute.remote_client_admission_witness.roomy(), installed: test.claim.compute.remote_client_admission_witness.basis_installed())
 }
 
 fn admitted(a: gunbc.compute.remote_client_admission.RemoteClientAdmission) -> Bool {
@@ -30,7 +30,7 @@ fn admitted(a: gunbc.compute.remote_client_admission.RemoteClientAdmission) -> B
 }
 
 fn waits_for_budget(a: gunbc.compute.remote_client_admission.RemoteClientAdmission) -> Bool {
-  match a { gunbc.compute.remote_client_admission.RemoteClientWaitsForBudget { need: _, free: _, ahead: _ } => true  _ => false }
+  match a { gunbc.compute.remote_client_admission.RemoteClientWaitsForBudget { need: _, free: _ } => true  _ => false }
 }
 
 test fn the_basis_host_derives_exactly_its_ruled_budget_and_headroom() -> Bool {
@@ -54,27 +54,25 @@ test fn under_the_budget_n_cheap_clients_are_admitted_and_the_next_waits() -> Bo
   let n = test.claim.compute.remote_client_admission_witness.budget() / test.claim.compute.remote_client_admission_witness.cheap()
   let c = test.claim.compute.remote_client_admission_witness.cheap()
   n > 6
-    && test.claim.compute.remote_client_admission_witness.admitted(a: test.claim.compute.remote_client_admission_witness.decide(need: c, charged: (n - 1) * c, ahead: 0))
-    && test.claim.compute.remote_client_admission_witness.waits_for_budget(a: test.claim.compute.remote_client_admission_witness.decide(need: c, charged: n * c, ahead: 0))
+    && test.claim.compute.remote_client_admission_witness.admitted(a: test.claim.compute.remote_client_admission_witness.decide(need: c, charged: (n - 1) * c, older: 0))
+    && test.claim.compute.remote_client_admission_witness.waits_for_budget(a: test.claim.compute.remote_client_admission_witness.decide(need: c, charged: n * c, older: 0))
 }
 
 test fn an_expensive_client_waits_where_a_cheap_one_still_fits() -> Bool {
   let b = test.claim.compute.remote_client_admission_witness.budget()
   let charged = b - test.claim.compute.remote_client_admission_witness.cheap()
-  test.claim.compute.remote_client_admission_witness.admitted(a: test.claim.compute.remote_client_admission_witness.decide(need: test.claim.compute.remote_client_admission_witness.cheap(), charged: charged, ahead: 0))
-    && test.claim.compute.remote_client_admission_witness.waits_for_budget(a: test.claim.compute.remote_client_admission_witness.decide(need: test.claim.compute.remote_client_admission_witness.expensive(), charged: charged, ahead: 0))
+  test.claim.compute.remote_client_admission_witness.admitted(a: test.claim.compute.remote_client_admission_witness.decide(need: test.claim.compute.remote_client_admission_witness.cheap(), charged: charged, older: 0))
+    && test.claim.compute.remote_client_admission_witness.waits_for_budget(a: test.claim.compute.remote_client_admission_witness.decide(need: test.claim.compute.remote_client_admission_witness.expensive(), charged: charged, older: 0))
 }
 
 test fn a_request_over_the_whole_budget_waits_and_is_not_refused() -> Bool {
-  test.claim.compute.remote_client_admission_witness.waits_for_budget(a: test.claim.compute.remote_client_admission_witness.decide(need: test.claim.compute.remote_client_admission_witness.budget() + 1, charged: 0, ahead: 0))
+  test.claim.compute.remote_client_admission_witness.waits_for_budget(a: test.claim.compute.remote_client_admission_witness.decide(need: test.claim.compute.remote_client_admission_witness.budget() + 1, charged: 0, older: 0))
 }
 
-test fn units_an_older_waiter_still_needs_are_not_given_to_a_younger_one() -> Bool {
-  let b = test.claim.compute.remote_client_admission_witness.budget()
-  let e = test.claim.compute.remote_client_admission_witness.expensive()
+test fn a_younger_client_waits_behind_an_older_live_waiter_however_much_is_free() -> Bool {
   let c = test.claim.compute.remote_client_admission_witness.cheap()
-  test.claim.compute.remote_client_admission_witness.admitted(a: test.claim.compute.remote_client_admission_witness.decide(need: c, charged: b - e, ahead: 0))
-    && test.claim.compute.remote_client_admission_witness.waits_for_budget(a: test.claim.compute.remote_client_admission_witness.decide(need: c, charged: b - e, ahead: e))
+  test.claim.compute.remote_client_admission_witness.admitted(a: test.claim.compute.remote_client_admission_witness.decide(need: c, charged: 0, older: 0))
+    && match test.claim.compute.remote_client_admission_witness.decide(need: c, charged: 0, older: 1) { gunbc.compute.remote_client_admission.RemoteClientWaitsBehindOlder { older } => older == 1  _ => false }
 }
 
 test fn the_headroom_layer_holds_a_client_the_budget_admits() -> Bool {
@@ -82,23 +80,25 @@ test fn the_headroom_layer_holds_a_client_the_budget_admits() -> Bool {
   let headroom = gunbc.compute.remote_client_admission.remote_client_memory_headroom(installed: installed)
   let c = test.claim.compute.remote_client_admission_witness.cheap()
   let unit = std.measure.kibibyte_count(k: gunbc.compute.remote_client_admission.remote_client_memory_unit)
-  let at_floor = gunbc.compute.remote_client_admission.remote_client_admission(need: c, budget: test.claim.compute.remote_client_admission_witness.budget(), charged: 0, ahead: 0, available: headroom, installed: installed)
-  let above = gunbc.compute.remote_client_admission.remote_client_admission(need: c, budget: test.claim.compute.remote_client_admission_witness.budget(), charged: 0, ahead: 0, available: std.measure.kibibyte(count: std.measure.kibibyte_count(k: headroom) + c * unit), installed: installed)
-  match at_floor { gunbc.compute.remote_client_admission.RemoteClientWaitsForHeadroom { need: _, ahead: _, available: _, headroom: _ } => true  _ => false }
+  let at_floor = gunbc.compute.remote_client_admission.remote_client_admission(need: c, budget: test.claim.compute.remote_client_admission_witness.budget(), charged: 0, older: 0, available: headroom, installed: installed)
+  let above = gunbc.compute.remote_client_admission.remote_client_admission(need: c, budget: test.claim.compute.remote_client_admission_witness.budget(), charged: 0, older: 0, available: std.measure.kibibyte(count: std.measure.kibibyte_count(k: headroom) + c * unit), installed: installed)
+  match at_floor { gunbc.compute.remote_client_admission.RemoteClientWaitsForHeadroom { need: _, available: _, headroom: _ } => true  _ => false }
     && test.claim.compute.remote_client_admission_witness.admitted(a: above)
 }
 
-test fn memory_an_older_waiter_still_needs_is_not_spent_by_a_younger_one() -> Bool {
+test fn while_an_older_client_waits_for_headroom_a_younger_one_is_not_admitted_as_memory_rises() -> Bool {
   let installed = test.claim.compute.remote_client_admission_witness.basis_installed()
-  let headroom = gunbc.compute.remote_client_admission.remote_client_memory_headroom(installed: installed)
   let c = test.claim.compute.remote_client_admission_witness.cheap()
   let e = test.claim.compute.remote_client_admission_witness.expensive()
-  let unit = std.measure.kibibyte_count(k: gunbc.compute.remote_client_admission.remote_client_memory_unit)
-  let available = std.measure.kibibyte(count: std.measure.kibibyte_count(k: headroom) + c * unit)
-  let alone = gunbc.compute.remote_client_admission.remote_client_admission(need: c, budget: test.claim.compute.remote_client_admission_witness.budget(), charged: 0, ahead: 0, available: available, installed: installed)
-  let behind = gunbc.compute.remote_client_admission.remote_client_admission(need: c, budget: test.claim.compute.remote_client_admission_witness.budget(), charged: 0, ahead: e, available: available, installed: installed)
-  test.claim.compute.remote_client_admission_witness.admitted(a: alone)
-    && match behind { gunbc.compute.remote_client_admission.RemoteClientWaitsForHeadroom { need: _, ahead: _, available: _, headroom: _ } => true  _ => false }
+  let b = test.claim.compute.remote_client_admission_witness.budget()
+  let short = gunbc.compute.remote_client_admission_emit.above_headroom(units: e - 1)
+  let risen = gunbc.compute.remote_client_admission_emit.above_headroom(units: e + c)
+  let older_waits = gunbc.compute.remote_client_admission.remote_client_admission(need: e, budget: b, charged: 0, older: 0, available: short, installed: installed)
+  let younger_at_risen = gunbc.compute.remote_client_admission.remote_client_admission(need: c, budget: b, charged: 0, older: 1, available: risen, installed: installed)
+  let older_at_risen = gunbc.compute.remote_client_admission.remote_client_admission(need: e, budget: b, charged: 0, older: 0, available: risen, installed: installed)
+  match older_waits { gunbc.compute.remote_client_admission.RemoteClientWaitsForHeadroom { need: _, available: _, headroom: _ } => true  _ => false }
+    && match younger_at_risen { gunbc.compute.remote_client_admission.RemoteClientWaitsBehindOlder { older: _ } => true  _ => false }
+    && test.claim.compute.remote_client_admission_witness.admitted(a: older_at_risen)
 }
 
 test fn the_seed_projection_carries_each_modes_derived_footprint() -> Bool {

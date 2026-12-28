@@ -18,12 +18,13 @@
 //! `gunbc.compute.remote_client_admission`, and the decision too. A client that does not fit
 //! waits here -- a few MB, polling -- and says so on one line. Waiters are served in arrival
 //! order: on arrival each draws a ticket from a monotonic sequence kept in the unit directory,
-//! under the admission lock, and a waiter fits only into what is left after every older live
-//! waiter's need -- in the budget and against the headroom alike -- so the head of the queue is
-//! held back by nothing but its own footprint, and an expensive client is never starved by cheap
-//! ones. The charge is held by the process until it exits, so a client that
-//! runs several labels keeps the memory it retains between them charged; a later label that needs
-//! more extends the charge, ahead of every newer waiter. The locks live on open file descriptors
+//! under the admission lock, and only the oldest live waiter is ever decided -- a younger one waits
+//! while any older one does, however much is free -- so the head of the queue is held back by
+//! nothing but its own footprint, and an expensive client is never starved by cheap ones. The
+//! charge is held by the process until it exits, so a client that runs several labels keeps the
+//! memory it retains between them charged; a charge that must grow releases its units and
+//! re-registers at its own ticket in one step under the admission lock. A directory or a file the
+//! accounting cannot read refuses rather than counting as empty. The locks live on open file descriptors
 //! (close-on-exec), so the kernel releases them when the process ends, however it ends; there are
 //! no pid files to go stale.
 //!
@@ -133,38 +134,54 @@ fn unit_path(dir: &Path, i: u64) -> PathBuf {
 }
 
 /// Whether the lock file at `path` is held right now by any open file description, this process's
-/// own included (probe: lock then release).
-fn is_held(path: &Path) -> bool {
-    let Ok(f) = open_lock(path) else {
-        return false;
-    };
+/// own included (probe: lock then release). A file that cannot be opened or probed REFUSES: an
+/// unknown unit is not a free one.
+fn is_held(path: &Path) -> Result<bool, String> {
+    let f = open_lock(path)
+        .map_err(|e| format!("the unit {} cannot be opened: {e}", path.display()))?;
     match f.try_lock() {
         Ok(()) => {
             let _ = f.unlock();
-            false
+            Ok(false)
         }
-        Err(_) => true,
+        Err(std::fs::TryLockError::WouldBlock) => Ok(true),
+        Err(std::fs::TryLockError::Error(e)) => {
+            Err(format!("the unit {} cannot be probed: {e}", path.display()))
+        }
     }
+}
+
+/// The entries of the admission directory. A directory, or an entry, that cannot be read REFUSES:
+/// accounting read from part of the directory would be a guess.
+fn admission_entries(dir: &Path) -> Result<Vec<PathBuf>, String> {
+    let unread = |e: std::io::Error| {
+        format!(
+            "the admission directory {} cannot be read: {e}; the memory charged on this host is unknown, so nothing is admitted",
+            dir.display()
+        )
+    };
+    std::fs::read_dir(dir)
+        .map_err(unread)?
+        .map(|entry| entry.map(|e| e.path()).map_err(unread))
+        .collect()
 }
 
 /// Every unit charged on this host right now, this process's own included. Units are counted by the
 /// directory listing rather than below this budget, so a client built from other rows is still seen.
-fn charged_units(dir: &Path) -> u64 {
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        return 0;
-    };
-    entries
-        .flatten()
-        .map(|e| e.path())
-        .filter(|p| {
-            p.file_name()
-                .and_then(|s| s.to_str())
-                .and_then(|s| s.strip_prefix(UNIT_PREFIX)?.strip_prefix('-'))
-                .and_then(|s| s.strip_suffix(".lock"))
-                .is_some_and(|n| n.parse::<u64>().is_ok())
-        })
-        .filter(|p| is_held(p))
-        .count() as u64
+fn charged_units(dir: &Path) -> Result<u64, String> {
+    let mut held = 0;
+    for p in admission_entries(dir)? {
+        let is_unit = p
+            .file_name()
+            .and_then(|s| s.to_str())
+            .and_then(|s| s.strip_prefix(UNIT_PREFIX)?.strip_prefix('-'))
+            .and_then(|s| s.strip_suffix(".lock"))
+            .is_some_and(|n| n.parse::<u64>().is_ok());
+        if is_unit && is_held(&p)? {
+            held += 1;
+        }
+    }
+    Ok(held)
 }
 
 /// The prefix of a waiter's ticket file, `ticket-<20-digit ticket>-<units needed>.lock`. It is not
@@ -247,16 +264,12 @@ fn parse_wait_name(name: &str) -> Option<Result<(WaitPlace, u64), String>> {
     }))
 }
 
-/// The units still needed by live waiters older than `mine`, and how many they are. A ticket file
-/// whose holder is gone is unlocked, and is removed here. A malformed ticket file, or a sum that
-/// does not fit, refuses: the queue ahead would otherwise be a guess.
-fn reserved_ahead(dir: &Path, mine: WaitPlace) -> Result<(u64, usize), String> {
-    let entries = std::fs::read_dir(dir)
-        .map_err(|e| format!("the ticket directory {} failed: {e}", dir.display()))?;
-    let mut units: u64 = 0;
-    let mut waiters = 0;
-    for e in entries.flatten() {
-        let p = e.path();
+/// How many live waiters are older than `mine`. A ticket file whose holder is gone is unlocked, and
+/// is removed here; one removed between the listing and the probe has ended too. A malformed ticket
+/// file, or one that cannot be opened or probed, REFUSES: the queue ahead would otherwise be a guess.
+fn older_live_waiters(dir: &Path, mine: WaitPlace) -> Result<u64, String> {
+    let mut older = 0;
+    for p in admission_entries(dir)? {
         let Some(read) = p
             .file_name()
             .and_then(|s| s.to_str())
@@ -264,30 +277,34 @@ fn reserved_ahead(dir: &Path, mine: WaitPlace) -> Result<(u64, usize), String> {
         else {
             continue;
         };
-        let (place, need) = read.map_err(|why| format!("in {}: {why}", dir.display()))?;
-        if place == mine {
+        let (place, _need) = read.map_err(|why| format!("in {}: {why}", dir.display()))?;
+        if place >= mine {
             continue;
         }
-        let Ok(f) = OpenOptions::new().write(true).open(&p) else {
-            continue;
+        let f = match OpenOptions::new().write(true).open(&p) {
+            Ok(f) => f,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(e) => {
+                return Err(format!(
+                    "the ticket {} cannot be opened: {e}; the queue ahead is unknown, so nothing is admitted",
+                    p.display()
+                ))
+            }
         };
         match f.try_lock() {
             Ok(()) => {
                 let _ = std::fs::remove_file(&p);
             }
-            Err(_) if place < mine => {
-                units = units.checked_add(need).ok_or_else(|| {
-                    format!(
-                        "the needs of the waiters ahead in {} do not fit a count; nothing is admitted",
-                        dir.display()
-                    )
-                })?;
-                waiters += 1;
+            Err(std::fs::TryLockError::WouldBlock) => older += 1,
+            Err(std::fs::TryLockError::Error(e)) => {
+                return Err(format!(
+                    "the ticket {} cannot be probed: {e}; the queue ahead is unknown, so nothing is admitted",
+                    p.display()
+                ))
             }
-            Err(_) => {}
         }
     }
-    Ok((units, waiters))
+    Ok(older)
 }
 
 /// Take `n` units this process does not hold, among `mem-0..budget`. Called under the admission
@@ -344,20 +361,23 @@ pub(crate) fn charge(
     if charge.units() >= need {
         return Ok(charge);
     }
-    charge.units.clear();
     let io = |e: std::io::Error| format!("the memory units in {} failed: {e}", dir.display());
     std::fs::create_dir_all(dir).map_err(io)?;
     let admit_path = dir.join(ADMIT_LOCK);
     let (place, wait_path, wait_file) = {
         let admit = open_lock(&admit_path).map_err(io)?;
         admit.lock().map_err(io)?;
+        // Release and register are one step under the admission lock: no other client can be
+        // decided between this charge's units going free and its place being on file, so a younger
+        // client never takes what a growing one let go of.
+        charge.units.clear();
         let ticket = match charge.ticket {
             Some(t) => t,
             None => draw_ticket(dir)?,
         };
         charge.ticket = Some(ticket);
         let place = WaitPlace { ticket };
-        let wait_path = dir.join(wait_name(place, need - charge.units()));
+        let wait_path = dir.join(wait_name(place, need));
         let wait_file = open_lock(&wait_path).map_err(io)?;
         wait_file.try_lock().map_err(|e| {
             format!(
@@ -372,31 +392,29 @@ pub(crate) fn charge(
     loop {
         let admit = open_lock(&admit_path).map_err(io)?;
         admit.lock().map_err(io)?;
-        let more = need - charge.units();
-        let (ahead, ahead_waiters) = reserved_ahead(dir, place)?;
-        let charged = charged_units(dir);
+        let older = older_live_waiters(dir, place)?;
+        let charged = charged_units(dir)?;
         let host = memory()?;
         let decision = remote_client_admission(
-            more,
+            need,
             budget,
             charged,
-            ahead,
+            older,
             host.available_kib,
             host.installed_kib,
         )
         .map_err(|o| {
             format!(
-                "the admission's accounting in {} does not fit a count (need {} units, {} charged, {} ahead); nothing is admitted",
+                "the admission's accounting in {} does not fit a count (need {} units, {} charged); nothing is admitted",
                 dir.display(),
                 o.need,
-                o.charged,
-                o.ahead
+                o.charged
             )
         })?;
         if let RemoteClientAdmission::Admitted { .. } = decision {
             charge
                 .units
-                .extend(take_units(dir, budget, more).map_err(io)?);
+                .extend(take_units(dir, budget, need).map_err(io)?);
             drop(admit);
             let _ = std::fs::remove_file(&wait_path);
             drop(wait_file);
@@ -413,21 +431,23 @@ pub(crate) fn charge(
         drop(admit);
         let line = match decision {
             RemoteClientAdmission::Admitted { .. } => continue,
-            RemoteClientAdmission::WaitsForBudget { need, free, ahead } => format!(
-                "{verb}: waiting for local client memory: this {} client needs {} MiB{}; {} of the host's {} MiB remote-client budget is charged, and {} MiB is held for {ahead_waiters} older waiters (gunbc.compute.remote_client_admission); nothing is compiled or sent until it fits",
+            RemoteClientAdmission::WaitsBehindOlder { older } => format!(
+                "{verb}: waiting for local client memory: this {} client is behind {older} older waiters, admitted in the order they arrived (gunbc.compute.remote_client_admission); nothing is compiled or sent until it is first and fits",
+                mode.word(),
+            ),
+            RemoteClientAdmission::WaitsForBudget { need, free } => format!(
+                "{verb}: waiting for local client memory: this {} client needs {} MiB{}; {} of the host's {} MiB remote-client budget is charged (gunbc.compute.remote_client_admission); nothing is compiled or sent until it fits",
                 mode.word(),
                 mib(need),
                 if need > budget { ", more than the whole budget, so it waits until the budget grows" } else { "" },
                 mib(budget.saturating_sub(free)),
                 mib(budget),
-                mib(ahead),
             ),
-            RemoteClientAdmission::WaitsForHeadroom { need_kib, ahead_kib, available_kib, headroom_kib } => format!(
-                "{verb}: waiting for local client memory: this {} client needs {} MiB, and with {} MiB already charged and {} MiB held for {ahead_waiters} older waiters the host's {} MiB available would fall below its {} MiB headroom (gunbc.compute.remote_client_admission); nothing is compiled or sent until it fits",
+            RemoteClientAdmission::WaitsForHeadroom { need_kib, available_kib, headroom_kib } => format!(
+                "{verb}: waiting for local client memory: this {} client needs {} MiB, and with {} MiB already charged the host's {} MiB available would fall below its {} MiB headroom (gunbc.compute.remote_client_admission); nothing is compiled or sent until it fits",
                 mode.word(),
                 need_kib / 1024,
                 mib(charged),
-                ahead_kib / 1024,
                 available_kib / 1024,
                 headroom_kib / 1024,
             ),
@@ -1449,7 +1469,7 @@ mod tests {
                     .expect("every cheap client fits")
             })
             .collect();
-        assert_eq!(charged_units(&d), budget);
+        assert_eq!(charged_units(&d).unwrap(), budget);
         let late = ask(&d, CHEAP, budget, Arc::new(roomy));
         assert!(
             late.within(Duration::from_millis(500)).is_none(),
@@ -1495,7 +1515,11 @@ mod tests {
                 .any(|l| l.contains("more than the whole budget")),
             "{lines:?}"
         );
-        assert_eq!(charged_units(&d), 0, "nothing was charged, and nothing ran");
+        assert_eq!(
+            charged_units(&d).unwrap(),
+            0,
+            "nothing was charged, and nothing ran"
+        );
     }
 
     #[test]
@@ -1643,11 +1667,11 @@ mod tests {
             CHEAP.footprint_units(),
             "the held charge is reused"
         );
-        assert_eq!(charged_units(&d), CHEAP.footprint_units());
+        assert_eq!(charged_units(&d).unwrap(), CHEAP.footprint_units());
         let grown = charge(&d, again, EXPENSIVE, budget, &roomy, "t", |_| {}).unwrap();
         assert_eq!(grown.units(), EXPENSIVE.footprint_units());
         assert_eq!(
-            charged_units(&d),
+            charged_units(&d).unwrap(),
             EXPENSIVE.footprint_units(),
             "the grown charge holds its whole footprint and nothing beside it"
         );
@@ -1872,12 +1896,12 @@ mod tests {
         let gone = WaitPlace { ticket: 1 };
         std::fs::write(d.join(wait_name(gone, 6)), b"").unwrap();
         let mine = WaitPlace { ticket: 9 };
-        assert_eq!(reserved_ahead(&d, mine), Ok((0, 0)));
+        assert_eq!(older_live_waiters(&d, mine), Ok(0));
         assert!(!d.join(wait_name(gone, 6)).exists());
         let live = open_lock(&d.join(wait_name(WaitPlace { ticket: 2 }, 6))).unwrap();
         live.try_lock().unwrap();
-        assert_eq!(reserved_ahead(&d, mine), Ok((6, 1)));
-        assert_eq!(reserved_ahead(&d, WaitPlace { ticket: 1 }), Ok((0, 0)));
+        assert_eq!(older_live_waiters(&d, mine), Ok(1));
+        assert_eq!(older_live_waiters(&d, WaitPlace { ticket: 1 }), Ok(0));
     }
 
     #[test]
@@ -1886,8 +1910,8 @@ mod tests {
         let old = open_lock(&d.join("wait-120-1798411698747165750.lock")).unwrap();
         old.try_lock().unwrap();
         assert_eq!(
-            reserved_ahead(&d, WaitPlace { ticket: 121 }),
-            Ok((0, 0)),
+            older_live_waiters(&d, WaitPlace { ticket: 121 }),
+            Ok(0),
             "an old client's wait-<pid>-<nanos> file is not a ticket, so it holds nothing ahead"
         );
         let admitted = now_charge(&d, CHEAP, 4 * EXPENSIVE.footprint_units());
@@ -1909,7 +1933,7 @@ mod tests {
         ] {
             let d = scratch("bad-ticket");
             std::fs::write(d.join(bad), b"").unwrap();
-            let refused = reserved_ahead(&d, WaitPlace { ticket: 121 })
+            let refused = older_live_waiters(&d, WaitPlace { ticket: 121 })
                 .expect_err(&format!("{bad} must refuse, not be guessed"));
             assert!(
                 refused.contains(bad) && refused.contains("nothing is admitted"),
@@ -1927,16 +1951,15 @@ mod tests {
         let installed = crate::remote_client_admission_generated::REMOTE_CLIENT_BASIS_INSTALLED_KIB;
         let phantom = 1_798_411_698_747_165_750;
         assert_eq!(
-            remote_client_admission(6, 160, 0, phantom, u64::MAX, installed),
+            remote_client_admission(6, 160, phantom, 0, u64::MAX, installed),
             Err(crate::remote_client_admission_generated::RemoteClientAccountingOverflow {
                 need: 6,
-                charged: 0,
-                ahead: phantom
+                charged: phantom,
             }),
-            "(0 + ahead + 6) units of 128 MiB is past u64 KiB: refused, where saturating waited on a wrong figure"
+            "(charged + 6) units of 128 MiB is past u64 KiB: refused, where saturating waited on a wrong figure"
         );
         assert!(
-            remote_client_admission(6, 160, 0, u64::MAX, u64::MAX, installed).is_err(),
+            remote_client_admission(6, 160, u64::MAX, 0, u64::MAX, installed).is_err(),
             "a sum of counts past u64 refuses"
         );
         assert_eq!(
@@ -1947,6 +1970,132 @@ mod tests {
             mib(phantom),
             u128::from(phantom) * 128,
             "the report's MiB is exact, never a trap"
+        );
+    }
+
+    #[test]
+    fn the_decision_answers_every_shared_case_as_the_dag_rule_does() {
+        let cases = crate::remote_client_admission_generated::REMOTE_CLIENT_ADMISSION_PARITY;
+        assert!(cases.len() >= 10, "the shared table is not empty");
+        for c in cases {
+            assert_eq!(
+                remote_client_admission(
+                    c.need,
+                    c.budget,
+                    c.charged,
+                    c.older,
+                    c.available_kib,
+                    c.installed_kib
+                ),
+                Ok(c.expected),
+                "{}: the seed's decision differs from gunbc.compute.remote_client_admission",
+                c.name
+            );
+        }
+    }
+
+    #[test]
+    fn a_younger_client_is_not_admitted_into_memory_an_older_waiter_is_waiting_for() {
+        let d = scratch("headroom-interleave");
+        let installed = crate::remote_client_admission_generated::REMOTE_CLIENT_BASIS_INSTALLED_KIB;
+        let headroom =
+            crate::remote_client_admission_generated::remote_client_headroom_kib(installed);
+        let units = |n: u64| n * REMOTE_CLIENT_MEMORY_UNIT_KIB;
+        let e = EXPENSIVE.footprint_units();
+        let c = CHEAP.footprint_units();
+        // The host's available memory falls as admitted clients take their footprint.
+        let free = Arc::new(AtomicU64::new(headroom + units(e - 1)));
+        let (reading, dir) = (Arc::clone(&free), d.clone());
+        let memory: Arc<dyn Fn() -> Result<HostMemory, String> + Send + Sync> =
+            Arc::new(move || {
+                Ok(HostMemory {
+                    installed_kib: installed,
+                    available_kib: reading.load(Ordering::SeqCst) - units(charged_units(&dir)?),
+                })
+            });
+        let budget = remote_client_budget_units(installed);
+        let older = ask(&d, EXPENSIVE, budget, Arc::clone(&memory));
+        assert!(
+            older.within(Duration::from_millis(300)).is_none(),
+            "one unit short of the older client's footprint: it waits"
+        );
+        free.store(headroom + units(e + c), Ordering::SeqCst);
+        let younger = ask(&d, CHEAP, budget, memory);
+        assert!(
+            younger.within(Duration::from_millis(300)).is_none(),
+            "the memory has risen while the older client sleeps between polls; the younger one is not admitted into it"
+        );
+        let held = older
+            .within(Duration::from_secs(6))
+            .expect("the older client is admitted at its next poll");
+        drop(held);
+        assert!(younger.within(Duration::from_secs(6)).is_some());
+    }
+
+    #[test]
+    fn a_growing_charge_keeps_its_units_until_it_holds_the_admission_lock() {
+        let d = scratch("grow-race");
+        let budget = EXPENSIVE.footprint_units();
+        let held = now_charge(&d, CHEAP, budget);
+        let admit = open_lock(&d.join(ADMIT_LOCK)).unwrap();
+        admit.lock().unwrap();
+        let (tx, rx) = mpsc::channel();
+        let dir = d.clone();
+        std::thread::spawn(move || {
+            let grown = charge(&dir, held, EXPENSIVE, budget, &roomy, "t", |_| {}).unwrap();
+            let _ = tx.send(grown);
+        });
+        std::thread::sleep(Duration::from_millis(300));
+        assert_eq!(
+            charged_units(&d).unwrap(),
+            CHEAP.footprint_units(),
+            "a client that cannot yet register its place has released nothing a younger one could take"
+        );
+        admit.unlock().unwrap();
+        drop(admit);
+        let grown = rx
+            .recv_timeout(Duration::from_secs(6))
+            .expect("the growing client is admitted to its whole footprint");
+        assert_eq!(grown.units(), EXPENSIVE.footprint_units());
+        let younger = ask(&d, CHEAP, budget, Arc::new(roomy));
+        assert!(younger.within(Duration::from_millis(500)).is_none());
+        drop(grown);
+        assert!(younger.within(Duration::from_secs(6)).is_some());
+    }
+
+    #[test]
+    fn an_unreadable_admission_directory_refuses_rather_than_counting_as_empty() {
+        let d = scratch("unreadable");
+        let not_a_dir = d.join("units");
+        std::fs::write(&not_a_dir, b"").unwrap();
+        for refused in [
+            charged_units(&not_a_dir).expect_err("charged"),
+            older_live_waiters(&not_a_dir, WaitPlace { ticket: 9 }).expect_err("older"),
+        ] {
+            assert!(
+                refused.contains(&not_a_dir.display().to_string())
+                    && refused.contains("nothing is admitted"),
+                "{refused}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_unit_or_ticket_that_cannot_be_opened_refuses_rather_than_being_skipped() {
+        let d = scratch("unopenable-unit");
+        let unit = unit_path(&d, 3);
+        std::fs::create_dir(&unit).unwrap();
+        let refused = charged_units(&d).expect_err("a unit that cannot be opened is not free");
+        assert!(refused.contains(&unit.display().to_string()), "{refused}");
+        let d = scratch("unopenable-ticket");
+        let ticket = d.join(wait_name(WaitPlace { ticket: 2 }, 6));
+        std::fs::create_dir(&ticket).unwrap();
+        let refused = older_live_waiters(&d, WaitPlace { ticket: 9 })
+            .expect_err("a ticket that cannot be opened is not absent");
+        assert!(
+            refused.contains(&ticket.display().to_string())
+                && refused.contains("nothing is admitted"),
+            "{refused}"
         );
     }
 

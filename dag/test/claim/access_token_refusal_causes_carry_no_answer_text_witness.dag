@@ -1,0 +1,18 @@
+module test.claim.access_token_refusal_causes_carry_no_answer_text_witness
+
+
+test fn the_refusal_of_a_gcloud_token_run_that_printed_a_message_does_not_show_it() -> Bool {
+  gunbc.auth.access_token_source.gcloud_access_ensure_refusal_reason(stderr: "GCLOUD-STDERR-MARKER-2b7e") == "gcloud printed no access token; its message is not shown"
+}
+
+test fn the_refusal_of_a_gcloud_token_run_that_printed_nothing_keeps_its_own_sentence() -> Bool {
+  gunbc.auth.access_token_source.gcloud_access_ensure_refusal_reason(stderr: "") == "gcloud auth print-access-token failed without observable authentication deficit"
+}
+
+test fn the_refusal_of_an_unreadable_token_file_names_no_filesystem_error() -> Bool {
+  match gunbc.auth.access_token_source.classify_supplied_token(read: extdeps.filesystem.filesystem_io.FilesystemReadRefused { error: "TOKEN-FILE-ERROR-MARKER-6d93: permission denied" }) {
+    gunbc.auth.access_token_source.SuppliedTokenUnavailable { cause: c } =>
+      c as String == "the access token file could not be read"
+    gunbc.auth.access_token_source.SuppliedTokenReady { token: _ } => false
+  }
+}

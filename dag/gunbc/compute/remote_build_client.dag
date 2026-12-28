@@ -111,12 +111,12 @@ fn remote_build_client_context(attempt_raw: String, identity_file_override: Stri
 
 fn verify_and_prepare_context(attempt: gunbc.fleet.fleet_known_hosts_anchor.FleetSshAttemptIdentity, identity_path: String, job_root: String) -> gunbc.fleet.fleet_ssh_locus.FleetSshContextPreparation {
   match gunbc.fleet.fleet_ssh_credential_verify.verify_fleet_ssh_credential_admitted_any(identity_file: identity_path as std.types.NonEmptyStr, admitted_keys: gunbc.compute.remote_build.remote_build_admitted_public_keys) {
-    gunbc.fleet.fleet_ssh_credential_verify.FleetSshCredentialIdentityMismatch { expected_line: e, observed_line: o } =>
-      gunbc.fleet.fleet_ssh_locus.FleetSshContextRefused { cause: gunbc.fleet.fleet_ssh_credential_verify.fleet_ssh_credential_verification_refusal_reason(verification: gunbc.fleet.fleet_ssh_credential_verify.FleetSshCredentialIdentityMismatch { expected_line: e, observed_line: o }) }
+    gunbc.fleet.fleet_ssh_credential_verify.FleetSshCredentialIdentityMismatch { expected_line: e } =>
+      gunbc.fleet.fleet_ssh_locus.FleetSshContextRefused { cause: gunbc.fleet.fleet_ssh_credential_verify.fleet_ssh_credential_verification_refusal_reason(verification: gunbc.fleet.fleet_ssh_credential_verify.FleetSshCredentialIdentityMismatch { expected_line: e }) }
     gunbc.fleet.fleet_ssh_credential_verify.FleetSshCredentialDerivationRefused { cause } =>
       gunbc.fleet.fleet_ssh_locus.FleetSshContextRefused { cause: gunbc.fleet.fleet_ssh_credential_verify.fleet_ssh_credential_verification_refusal_reason(verification: gunbc.fleet.fleet_ssh_credential_verify.FleetSshCredentialDerivationRefused { cause: cause }) }
-    gunbc.fleet.fleet_ssh_credential_verify.FleetSshCredentialAdmissionEmpty { observed_line: o } =>
-      gunbc.fleet.fleet_ssh_locus.FleetSshContextRefused { cause: gunbc.fleet.fleet_ssh_credential_verify.fleet_ssh_credential_verification_refusal_reason(verification: gunbc.fleet.fleet_ssh_credential_verify.FleetSshCredentialAdmissionEmpty { observed_line: o }) }
+    gunbc.fleet.fleet_ssh_credential_verify.FleetSshCredentialAdmissionEmpty =>
+      gunbc.fleet.fleet_ssh_locus.FleetSshContextRefused { cause: gunbc.fleet.fleet_ssh_credential_verify.fleet_ssh_credential_verification_refusal_reason(verification: gunbc.fleet.fleet_ssh_credential_verify.FleetSshCredentialAdmissionEmpty) }
     gunbc.fleet.fleet_ssh_credential_verify.FleetSshCredentialVerified { binding } =>
       gunbc.fleet.fleet_ssh_locus.ssh_context_from_verified_binding_under(
         attempt: attempt,

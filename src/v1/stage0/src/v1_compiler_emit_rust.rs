@@ -45853,42 +45853,6 @@ pub fn emit_rest_call(
     }
 }
 
-pub fn rest_http_method_declaration() -> Rc<DeclarationRef> {
-    thread_local! {
-        static CACHED: Rc<DeclarationRef> = {
-            crate::std_decl_ref::decl_ref("extdeps.ietf.http_semantics".to_string(), "HttpMethod".to_string())
-        };
-    }
-    CACHED.with(|c: &Rc<DeclarationRef>| c.clone())
-}
-
-pub fn rest_tls_posture_declaration() -> Rc<DeclarationRef> {
-    thread_local! {
-        static CACHED: Rc<DeclarationRef> = {
-            crate::std_decl_ref::decl_ref("extdeps.transports.rest".to_string(), "TlsPosture".to_string())
-        };
-    }
-    CACHED.with(|c: &Rc<DeclarationRef>| c.clone())
-}
-
-pub fn rest_wire_format_declaration() -> Rc<DeclarationRef> {
-    thread_local! {
-        static CACHED: Rc<DeclarationRef> = {
-            crate::std_decl_ref::decl_ref("std.serialization".to_string(), "WireFormat".to_string())
-        };
-    }
-    CACHED.with(|c: &Rc<DeclarationRef>| c.clone())
-}
-
-pub fn rest_auth_scheme_declaration() -> Rc<DeclarationRef> {
-    thread_local! {
-        static CACHED: Rc<DeclarationRef> = {
-            crate::std_decl_ref::decl_ref("std.types".to_string(), "AuthScheme".to_string())
-        };
-    }
-    CACHED.with(|c: &Rc<DeclarationRef>| c.clone())
-}
-
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "_variant")]
 pub enum RestDeclaredArm {
@@ -46042,7 +46006,7 @@ pub fn emit_rest_client_init(
     match crate::v1_std_core::transport_tls(transport, source_indices.clone()) {
         Some(tls) => match (*rest_declared_arm(
             tls.clone(),
-            rest_tls_posture_declaration(),
+            crate::v1_compiler_infer_service::rest_tls_posture_declaration(),
             source_indices.clone(),
             env,
         ))
@@ -46135,7 +46099,7 @@ pub fn emit_rest_http_method(
     match crate::v1_std_core::transport_method(transport, source_indices.clone()) {
         Some(m) => match (*rest_declared_arm(
             m.clone(),
-            rest_http_method_declaration(),
+            crate::v1_compiler_infer_service::rest_http_method_declaration(),
             source_indices.clone(),
             env,
         ))
@@ -46368,7 +46332,7 @@ pub fn emit_rest_auth_line(
                 };
                 match (*rest_declared_arm(
                     auth.clone(),
-                    rest_auth_scheme_declaration(),
+                    crate::v1_compiler_infer_service::rest_auth_scheme_declaration(),
                     source_indices.clone(),
                     env,
                 ))
@@ -47092,7 +47056,7 @@ pub fn emit_plain_response_body(
         match crate::v1_std_core::transport_response_format(transport, source_indices.clone()) {
             Some(fmt) => match (*rest_declared_arm(
                 fmt.clone(),
-                rest_wire_format_declaration(),
+                crate::v1_compiler_infer_service::rest_wire_format_declaration(),
                 source_indices.clone(),
                 env,
             ))

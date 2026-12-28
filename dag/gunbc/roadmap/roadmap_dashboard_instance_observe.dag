@@ -62,7 +62,7 @@ fn dashboard_target_run(
     gunbc.roadmap.roadmap_dashboard_instance.DashboardLocalProvision =>
       match mode {
         TargetExecWithStdin { payload } => {
-          let ran = shell.Exec.RunArgvStdin(
+          let ran = extdeps.shell.exec.shell.Exec.RunArgvStdin(
             program: program as std.types.NonEmptyStr,
             arguments: args,
             stdin_payload: payload,
@@ -138,24 +138,42 @@ fn dashboard_target_path_observe(
   flag: String,
   path: std.types.FilePath,
 ) -> DashboardPathObservation {
-  let r = dashboard_target_probe(
+  match gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_target_run(
     instance: instance,
     program: instance.toolchain.path_test,
     args: [flag, path as String],
-  )
-  if r.success {
-    PathObservedPresent
-  } else if std.algebra.trim(r.stdout) == "" && !(std.algebra.trim(r.stderr) == "") {
-    PathObservationRefused {
-      reason: join([
-        "path observation could not run for ",
-        path as String,
-        ": ",
-        std.algebra.trim(r.stderr),
-      ], ""),
-    }
-  } else {
-    PathObservedAbsent
+    mode: gunbc.roadmap.roadmap_dashboard_instance_observe.TargetProbe,
+  ) {
+    gunbc.roadmap.roadmap_dashboard_instance_observe.TargetNotRun { reason } =>
+      gunbc.roadmap.roadmap_dashboard_instance_observe.PathObservationRefused {
+        reason: join(["path observation could not run for ", path as String, ": ", reason], ""),
+      }
+    gunbc.roadmap.roadmap_dashboard_instance_observe.TargetRan { exit_code: exit_code, success: success, stdout: _, stderr: stderr } =>
+      if success {
+        gunbc.roadmap.roadmap_dashboard_instance_observe.PathObservedPresent
+      } else if exit_code == 1 && std.algebra.trim(stderr) == "" {
+        gunbc.roadmap.roadmap_dashboard_instance_observe.PathObservedAbsent
+      } else if std.algebra.trim(stderr) == "" {
+        gunbc.roadmap.roadmap_dashboard_instance_observe.PathObservationRefused {
+          reason: join([
+            "path observation could not run for ",
+            path as String,
+            ": exit ",
+            to_string(exit_code),
+          ], ""),
+        }
+      } else {
+        gunbc.roadmap.roadmap_dashboard_instance_observe.PathObservationRefused {
+          reason: join([
+            "path observation could not run for ",
+            path as String,
+            ": exit ",
+            to_string(exit_code),
+            ": ",
+            std.algebra.trim(stderr),
+          ], ""),
+        }
+      }
   }
 }
 
