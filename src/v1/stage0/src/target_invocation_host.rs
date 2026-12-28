@@ -718,23 +718,35 @@ mod instrument_reader_tests {
     #[test]
     fn only_requested_projections_owned_by_the_entry_can_run() {
         let root = create_private_probe_root(&cli_run::workspace_root().join("target")).unwrap();
-        let entry = root.join("reader.dag");
+        let probes = root.join("probes");
+        std::fs::create_dir(&probes).unwrap();
+        let entry = probes.join("reader.dag");
         std::fs::write(
             &entry,
-            "module reader\nfn score() -> Int { peer.score() + 1 }\nfn load_peer() -> Int { peer.foreign() }\n",
+            "module probes.reader\nfn score() -> Int { probes.peer.score() + 1 }\nfn load_peer() -> Int { probes.peer.foreign() }\n",
         )
         .unwrap();
         std::fs::write(
-            root.join("peer.dag"),
-            "module peer\nfn score() -> Int { 40 }\nfn foreign() -> Int { 99 }\n",
+            probes.join("peer.dag"),
+            "module probes.peer\nfn score() -> Int { 40 }\nfn foreign() -> Int { 99 }\n",
         )
         .unwrap();
         let path = entry.to_str().unwrap();
         let roots = [root.display().to_string()];
         let reader = InstrumentReader::load(path, &roots, &["score", "load_peer"]).unwrap();
         assert!(matches!(reader.call("score", vec![]), Ok(Value::Int(41))));
-        assert!(reader.call("peer.foreign", vec![]).is_err());
-        assert!(InstrumentReader::load(path, &roots, &["load_peer", "foreign"]).is_err());
+        assert!(matches!(
+            reader.call("load_peer", vec![]),
+            Ok(Value::Int(99))
+        ));
+        assert!(reader.call("probes.peer.foreign", vec![]).is_err());
+        let Err(refusal) = InstrumentReader::load(path, &roots, &["load_peer", "foreign"]) else {
+            panic!("a peer's projection was admitted as the entry's own")
+        };
+        assert!(
+            refusal.contains("foreign") && refusal.contains("probes.reader"),
+            "{refusal}"
+        );
     }
 
     #[test]
