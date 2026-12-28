@@ -50,6 +50,7 @@ type BmcWriteControllerRefusal
   = NoControllerRowForHost { host: product.host_identity.HostIdentity }
   | ControllerRowIsAnotherEndpoint { host: product.host_identity.HostIdentity, row_endpoint: extdeps.bmc.endpoint.BmcControllerEndpoint, target: extdeps.bmc.endpoint.BmcControllerEndpoint }
   | ControllerRowIsAnotherBoard { host: product.host_identity.HostIdentity, row_board: extdeps.board_authority.BoardAuthorityRef?, read_board: extdeps.board_authority.BoardAuthorityRef? }
+  | ControllerRowIsAnotherHost { host: product.host_identity.HostIdentity, row_host: product.host_identity.HostIdentity }
   | ControllerWritesHeld { host: product.host_identity.HostIdentity, reason: std.types.NonEmptyStr, until: BmcWriteHoldRelease }
   | StandingGrantNotAdmittedForController { host: product.host_identity.HostIdentity }
 
@@ -126,7 +127,9 @@ fn select_bmc_write_controller_row(
   match row {
     std.optional.Absent => BmcWriteControllerRefused { cause: NoControllerRowForHost { host: host } }
     std.optional.Present { value: row } =>
-      if (row.endpoint.host as String) != (target.host as String) {
+      if (row.host as String) != (host as String) {
+        BmcWriteControllerRefused { cause: ControllerRowIsAnotherHost { host: host, row_host: row.host } }
+      } else if (row.endpoint.host as String) != (target.host as String) {
         BmcWriteControllerRefused { cause: ControllerRowIsAnotherEndpoint { host: host, row_endpoint: row.endpoint, target: target } }
       } else if !same_declared_board(a: row.board, b: board) {
         BmcWriteControllerRefused { cause: ControllerRowIsAnotherBoard { host: host, row_board: row.board, read_board: board } }

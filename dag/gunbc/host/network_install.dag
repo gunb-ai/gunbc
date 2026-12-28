@@ -1092,7 +1092,17 @@ fn network_install_boot_subject_cause_text(cause: gunbc.host.install_boot_subjec
       concat("the run named controller ", wanted.host as String, " but the unit is bound to ", bound.host as String)
     WriteControllerRefused { subject: subject, cause: _ } =>
       concat("the unit's committed write controller refuses a boot-device write (", subject as String, ")")
+    FirmwareReleaseIsNotTheObservedOne { subject: subject, capability_release: capability_release, observed_release: observed_release } =>
+      concat("the boot capability row is for ", network_install_firmware_release_text(release: capability_release), " but the bound route observed ", network_install_firmware_release_text(release: observed_release), " for ", subject as String)
   }
+}
+
+fn network_install_firmware_release_text(release: extdeps.bmc.capability.BmcFirmwareReleaseIdentity) -> String {
+  concat(match release.family {
+    extdeps.bmc.endpoint.OpenBmc => "OpenBMC",
+    extdeps.bmc.endpoint.AmiMegaRac => "Ami MegaRAC",
+    extdeps.bmc.endpoint.SupermicroAten => "Supermicro ATEN",
+  }, " ", release.raw_version as String)
 }
 
 fn network_install_disk_cause_text(cause: gunbc.provisioning.install_target_disk.InstallTargetDiskWithheldCause) -> String {

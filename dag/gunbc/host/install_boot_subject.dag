@@ -19,6 +19,11 @@ type InstallBootSubjectRefusalCause
       bound: extdeps.bmc.endpoint.BmcControllerEndpoint
     }
   | WriteControllerRefused { subject: product.host_identity.HostIdentity, cause: gunbc.machine_intake.bmc_write_controller.BmcWriteControllerRefusal }
+  | FirmwareReleaseIsNotTheObservedOne {
+      subject: product.host_identity.HostIdentity
+      capability_release: extdeps.bmc.capability.BmcFirmwareReleaseIdentity
+      observed_release: extdeps.bmc.capability.BmcFirmwareReleaseIdentity
+    }
 
 type InstallBootSubjectAdmission
   = InstallBootSubjectAdmitted { subject: InstallBootSubject }
@@ -88,12 +93,25 @@ fn admit_install_boot_subject_with_controller_row(
               qualification: qualification
             ) {
               gunbc.machine_intake.bmc_write_controller.BmcWriteControllerSelected =>
-                InstallBootSubjectAdmitted {
-                  subject: InstallBootSubject {
-                    host: host,
-                    route: bound_route,
-                    account: account,
-                    capability_row: capability_row,
+                if extdeps.bmc.capability.bmc_firmware_release_identity_eq(
+                  a: capability_row.firmware,
+                  b: gunbc.host.bmc_control_binding.bmc_control_route_observation(route: bound_route).identity.firmware
+                ) {
+                  InstallBootSubjectAdmitted {
+                    subject: InstallBootSubject {
+                      host: host,
+                      route: bound_route,
+                      account: account,
+                      capability_row: capability_row,
+                    }
+                  }
+                } else {
+                  InstallBootSubjectRefused {
+                    cause: FirmwareReleaseIsNotTheObservedOne {
+                      subject: host,
+                      capability_release: capability_row.firmware,
+                      observed_release: gunbc.host.bmc_control_binding.bmc_control_route_observation(route: bound_route).identity.firmware,
+                    }
                   }
                 }
               gunbc.machine_intake.bmc_write_controller.BmcWriteControllerRefused { cause: write_cause } => InstallBootSubjectRefused {

@@ -976,9 +976,27 @@ fn install_release_identity() -> extdeps.bmc.capability.BmcFirmwareReleaseIdenti
 
 fn install_capability_row() -> extdeps.bmc.capability.BmcFirmwareReleaseCapabilityRow {
   extdeps.bmc.capability.BmcFirmwareReleaseCapabilityRow {
-    firmware: install_release_identity(),
+    firmware: host_021171_observed_firmware,
     capabilities: [extdeps.bmc.capability.CapabilityPowerControl, extdeps.bmc.capability.CapabilityBootSourceOverride],
   }
+}
+
+data wrong_family_capability_row: extdeps.bmc.capability.BmcFirmwareReleaseCapabilityRow = extdeps.bmc.capability.BmcFirmwareReleaseCapabilityRow {
+  firmware: extdeps.bmc.capability.BmcFirmwareReleaseIdentity {
+    family: extdeps.bmc.endpoint.AmiMegaRac,
+    raw_version: "6.37" as std.types.NonEmptyStr,
+    semantic_version: std.optional.Absent,
+  },
+  capabilities: [extdeps.bmc.capability.CapabilityPowerControl, extdeps.bmc.capability.CapabilityBootSourceOverride],
+}
+
+data wrong_version_capability_row: extdeps.bmc.capability.BmcFirmwareReleaseCapabilityRow = extdeps.bmc.capability.BmcFirmwareReleaseCapabilityRow {
+  firmware: extdeps.bmc.capability.BmcFirmwareReleaseIdentity {
+    family: extdeps.bmc.endpoint.OpenBmc,
+    raw_version: "9.99.99" as std.types.NonEmptyStr,
+    semantic_version: std.optional.Absent,
+  },
+  capabilities: [extdeps.bmc.capability.CapabilityPowerControl, extdeps.bmc.capability.CapabilityBootSourceOverride],
 }
 
 fn install_selected_text() -> std.types.NonEmptyStr {
@@ -1215,6 +1233,7 @@ fn run_gate(
   intended_override: std.optional.Optional<extdeps.bmc.endpoint.BmcControllerEndpoint>,
   run_host: product.host_identity.HostIdentity,
   attempt_override: std.optional.Optional<gunbc.machine_intake.subject.UnitKey>,
+  capability_row_override: std.optional.Optional<extdeps.bmc.capability.BmcFirmwareReleaseCapabilityRow>,
 ) -> std.optional.Optional<gunbc.host.network_install.NetworkInstallRunCarried> {
   match host_021171_install_controller() {
     std.optional.Absent => std.optional.Absent
@@ -1244,7 +1263,10 @@ fn run_gate(
             evidence: token,
             board: run_host_board(),
             route: gunbc.machine_intake.bmc_write_controller.ByPerWriteApproval,
-            capability_row: install_capability_row(),
+            capability_row: match capability_row_override {
+              std.optional.Present { value: c } => c
+              std.optional.Absent => install_capability_row()
+            },
             qualification: std.optional.Absent,
             reading: reported_disk(host: install_unit, read_at: reading_instant),
             decided_at: reading_instant + 1,
@@ -1280,43 +1302,67 @@ fn run_fence_absent(carried: std.optional.Optional<gunbc.host.network_install.Ne
 }
 
 test fn w_the_run_refuses_a_wrong_endpoint_before_any_hold_or_stage() -> Bool {
-  match run_refusal_of(carried: run_gate(intended_override: std.optional.Present { value: foreign_controller }, run_host: install_unit, attempt_override: std.optional.Absent)) {
+  match run_refusal_of(carried: run_gate(intended_override: std.optional.Present { value: foreign_controller }, run_host: install_unit, attempt_override: std.optional.Absent, capability_row_override: std.optional.Absent)) {
     std.optional.Absent => false
     std.optional.Present { value: text } =>
       std.algebra.string_contains(s: text, pattern: "but the unit is bound to")
         && ! std.algebra.string_contains(s: text, pattern: "UNEXPECTED-HOLD")
         && ! std.algebra.string_contains(s: text, pattern: "UNEXPECTED-STAGE")
-        && run_fence_absent(carried: run_gate(intended_override: std.optional.Present { value: foreign_controller }, run_host: install_unit, attempt_override: std.optional.Absent))
+        && run_fence_absent(carried: run_gate(intended_override: std.optional.Present { value: foreign_controller }, run_host: install_unit, attempt_override: std.optional.Absent, capability_row_override: std.optional.Absent))
   }
 }
 
 test fn w_the_run_refuses_evidence_bound_to_another_host_before_any_hold_or_stage() -> Bool {
-  match run_refusal_of(carried: run_gate(intended_override: std.optional.Absent, run_host: foreign_run_host, attempt_override: std.optional.Absent)) {
+  match run_refusal_of(carried: run_gate(intended_override: std.optional.Absent, run_host: foreign_run_host, attempt_override: std.optional.Absent, capability_row_override: std.optional.Absent)) {
     std.optional.Absent => false
     std.optional.Present { value: text } =>
       std.algebra.string_contains(s: text, pattern: "the secured-controller evidence is bound to host")
         && ! std.algebra.string_contains(s: text, pattern: "UNEXPECTED-HOLD")
         && ! std.algebra.string_contains(s: text, pattern: "UNEXPECTED-STAGE")
-        && run_fence_absent(carried: run_gate(intended_override: std.optional.Absent, run_host: foreign_run_host, attempt_override: std.optional.Absent))
+        && run_fence_absent(carried: run_gate(intended_override: std.optional.Absent, run_host: foreign_run_host, attempt_override: std.optional.Absent, capability_row_override: std.optional.Absent))
   }
 }
 
 test fn w_the_run_refuses_an_attempt_unit_other_than_the_evidence_unit_before_any_hold_or_stage() -> Bool {
-  match run_refusal_of(carried: run_gate(intended_override: std.optional.Absent, run_host: install_unit, attempt_override: std.optional.Present { value: mismatched_run_unit })) {
+  match run_refusal_of(carried: run_gate(intended_override: std.optional.Absent, run_host: install_unit, attempt_override: std.optional.Present { value: mismatched_run_unit }, capability_row_override: std.optional.Absent)) {
     std.optional.Absent => false
     std.optional.Present { value: text } =>
       std.algebra.string_contains(s: text, pattern: "the install attempt names unit")
         && ! std.algebra.string_contains(s: text, pattern: "UNEXPECTED-HOLD")
         && ! std.algebra.string_contains(s: text, pattern: "UNEXPECTED-STAGE")
-        && run_fence_absent(carried: run_gate(intended_override: std.optional.Absent, run_host: install_unit, attempt_override: std.optional.Present { value: mismatched_run_unit }))
+        && run_fence_absent(carried: run_gate(intended_override: std.optional.Absent, run_host: install_unit, attempt_override: std.optional.Present { value: mismatched_run_unit }, capability_row_override: std.optional.Absent))
   }
 }
 
 test fn w_the_run_reaches_the_hold_when_everything_before_it_is_right() -> Bool {
-  match run_refusal_of(carried: run_gate(intended_override: std.optional.Absent, run_host: install_unit, attempt_override: std.optional.Absent)) {
+  match run_refusal_of(carried: run_gate(intended_override: std.optional.Absent, run_host: install_unit, attempt_override: std.optional.Absent, capability_row_override: std.optional.Absent)) {
     std.optional.Absent => false
     std.optional.Present { value: text } =>
       std.algebra.string_contains(s: text, pattern: "UNEXPECTED-HOLD")
-        && run_fence_absent(carried: run_gate(intended_override: std.optional.Absent, run_host: install_unit, attempt_override: std.optional.Absent))
+        && run_fence_absent(carried: run_gate(intended_override: std.optional.Absent, run_host: install_unit, attempt_override: std.optional.Absent, capability_row_override: std.optional.Absent))
+  }
+}
+
+test fn w_the_run_refuses_a_capability_row_of_the_wrong_firmware_family() -> Bool {
+  match run_refusal_of(carried: run_gate(intended_override: std.optional.Absent, run_host: install_unit, attempt_override: std.optional.Absent, capability_row_override: std.optional.Present { value: wrong_family_capability_row })) {
+    std.optional.Absent => false
+    std.optional.Present { value: text } =>
+      std.algebra.string_contains(s: text, pattern: "but the bound route observed")
+        && std.algebra.string_contains(s: text, pattern: "6.37")
+        && std.algebra.string_contains(s: text, pattern: "3.22.00")
+        && ! std.algebra.string_contains(s: text, pattern: "UNEXPECTED-HOLD")
+        && run_fence_absent(carried: run_gate(intended_override: std.optional.Absent, run_host: install_unit, attempt_override: std.optional.Absent, capability_row_override: std.optional.Present { value: wrong_family_capability_row }))
+  }
+}
+
+test fn w_the_run_refuses_a_capability_row_of_the_wrong_firmware_version() -> Bool {
+  match run_refusal_of(carried: run_gate(intended_override: std.optional.Absent, run_host: install_unit, attempt_override: std.optional.Absent, capability_row_override: std.optional.Present { value: wrong_version_capability_row })) {
+    std.optional.Absent => false
+    std.optional.Present { value: text } =>
+      std.algebra.string_contains(s: text, pattern: "but the bound route observed")
+        && std.algebra.string_contains(s: text, pattern: "9.99.99")
+        && std.algebra.string_contains(s: text, pattern: "3.22.00")
+        && ! std.algebra.string_contains(s: text, pattern: "UNEXPECTED-HOLD")
+        && run_fence_absent(carried: run_gate(intended_override: std.optional.Absent, run_host: install_unit, attempt_override: std.optional.Absent, capability_row_override: std.optional.Present { value: wrong_version_capability_row }))
   }
 }
