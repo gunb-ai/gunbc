@@ -1,0 +1,120 @@
+module test.claim.roadmap.worker_handed_files_witness
+
+
+fn answered_text(answer: String?) -> String {
+  match answer {
+    std.optional.Absent => ""
+    std.optional.Present { value: v } => v
+  }
+}
+
+fn path_text(path: std.types.NonEmptyStr?) -> String {
+  match path {
+    std.optional.Absent => ""
+    std.optional.Present { value: p } => p as String
+  }
+}
+
+fn handed_directory() -> std.types.NonEmptyStr {
+  "/run/credentials/gunbc-worker@srv1-lab.service" as std.types.NonEmptyStr
+}
+
+fn handed_path() -> String {
+  join([handed_directory() as String, "/", gunbc.harness.harness_operator_credential.operator_remote_build_credential_file.identifier as String], "")
+}
+
+fn home() -> std.types.NonEmptyStr {
+  "/home/gunbc-lab" as std.types.NonEmptyStr
+}
+
+fn handed_custody() -> gunbc.harness.harness_operator_route.OperatorCredentialCustody {
+  gunbc.harness.harness_operator_route.OperatorCredentialHandedByManager { directory: handed_directory() }
+}
+
+fn home_custody() -> gunbc.harness.harness_operator_route.OperatorCredentialCustody {
+  gunbc.harness.harness_operator_route.OperatorCredentialInHome { home: home() }
+}
+
+fn credential_names(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> std.types.List<String> {
+  map(gunbc.roadmap.dispatch_worker_unit_confinement.dispatch_worker_credentials(instance: instance), c =>
+    gunbc.roadmap.dispatch_worker_unit_confinement.dispatch_worker_credstore_name_of(identifier: c.identifier, instance_id: instance.instance_id) as String
+  )
+}
+
+fn credential_listing(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> String {
+  join(credential_names(instance: instance), "\n")
+}
+
+fn listed_except_remote_build(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> String {
+  join(filter(credential_names(instance: instance), n => n != join(["gunbc-remote-build", "-", instance.instance_id as String], "")), "\n")
+}
+
+test fn the_handed_file_is_the_copy_the_manager_hands() -> Bool {
+  answered_text(answer: gunbc.harness.harness_operator_route.harness_validation_identity_file(
+    named: std.optional.Absent,
+    custody: handed_custody(),
+  )) == handed_path()
+}
+
+test fn the_handed_file_is_the_home_copy_when_nothing_was_handed() -> Bool {
+  let answered = answered_text(answer: gunbc.harness.harness_operator_route.harness_validation_identity_file(
+    named: std.optional.Absent,
+    custody: home_custody(),
+  ))
+  let client_own = path_text(path: gunbc.compute.remote_build_client.remote_build_client_home_identity_file_of(home: std.optional.Present { value: home() as String }))
+  answered == client_own
+    && answered == join([home() as String, "/", gunbc.compute.remote_build_client.remote_build_client_identity_file_child], "")
+}
+
+test fn a_named_file_outranks_the_handed_copy() -> Bool {
+  answered_text(answer: gunbc.harness.harness_operator_route.harness_validation_identity_file(
+    named: std.optional.Present { value: "/keys/the_worker_names_one.key" },
+    custody: handed_custody(),
+  )) == ""
+    && answered_text(answer: gunbc.harness.harness_operator_route.harness_validation_identity_file(
+      named: std.optional.Present { value: "   " },
+      custody: handed_custody(),
+    )) == handed_path()
+}
+
+test fn an_unlocated_custody_answers_no_file() -> Bool {
+  answered_text(answer: gunbc.harness.harness_operator_route.harness_validation_identity_file(
+    named: std.optional.Absent,
+    custody: gunbc.harness.harness_operator_route.OperatorCredentialUnlocated,
+  )) == ""
+}
+
+test fn the_dedicated_worker_is_handed_three_files_and_the_service_user_none() -> Bool {
+  let dedicated = test.claim.roadmap.dedicated_worker_probe.dedicated_worker_probe_instance()
+  let service_user = gunbc.roadmap.roadmap_dashboard_instance.srv1_lab_dashboard_instance()
+  let credentials = gunbc.roadmap.dispatch_worker_unit_confinement.dispatch_worker_credentials(instance: dedicated)
+  count(credentials) == 3
+    && any(credentials, c => (c.identifier as String) == "gunbc-remote-build")
+    && any(credentials, c => (c.identifier as String) == "gunbc-remote-build"
+      && std.algebra.string_contains(s: c.custody_source as String, pattern: join(["/", gunbc.compute.remote_build_client.remote_build_client_identity_file_child], "")))
+    && all(credentials, c => starts_with(s: c.credstore_path as String, prefix: join([extdeps.systemd.unit_file.systemd_system_credstore_directory as String, "/"], "")))
+    && count(gunbc.roadmap.dispatch_worker_unit_confinement.dispatch_worker_credentials(instance: service_user)) == 0
+}
+
+test fn an_absent_handed_file_is_refused_by_name() -> Bool {
+  let dedicated = test.claim.roadmap.dedicated_worker_probe.dedicated_worker_probe_instance()
+  let credentials = gunbc.roadmap.dispatch_worker_unit_confinement.dispatch_worker_credentials(instance: dedicated)
+  let complete = gunbc.roadmap.dispatch_worker_unit_confinement.dispatch_worker_handed_files_refusal(
+    instance: dedicated,
+    credentials: credentials,
+    listing: credential_listing(instance: dedicated),
+  )
+  let gap = gunbc.roadmap.dispatch_worker_unit_confinement.dispatch_worker_handed_files_refusal(
+    instance: dedicated,
+    credentials: credentials,
+    listing: listed_except_remote_build(instance: dedicated),
+  )
+  answered_text(answer: complete) == ""
+    && match gap {
+      std.optional.Absent => false
+      std.optional.Present { value: why } => std.algebra.string_contains(
+        s: why,
+        pattern: join([extdeps.systemd.unit_file.systemd_system_credstore_directory as String, "/gunbc-remote-build-", dedicated.instance_id as String], ""),
+      )
+    }
+}

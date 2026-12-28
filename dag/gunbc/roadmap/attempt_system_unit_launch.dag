@@ -978,31 +978,50 @@ fn attempt_worker_pin_program(
   }
 }
 
-fn attempt_worker_program(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, plan: gunbc.roadmap.dispatch_worker_unit_confinement.DispatchWorkerUnitPlan) -> AttemptWorkerProgram {
-  if !attempt_worker_uses_lab_snapshot(instance: instance, plan: plan) {
-    AttemptWorkerProgramReady { plan: plan }
+fn attempt_worker_handed_files_refusal(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> String? {
+  let store = extdeps.systemd.unit_file.systemd_system_credstore_directory
+  let listing = extdeps.filesystem.filesystem_io.Filesystem.List(path: store)
+  if !listing.success {
+    std.optional.Present { value: join(["the dispatched worker's credential store directory is unreadable: ", store as String], "") }
   } else {
-    match gunbc.environment_value.environment_value_trimmed(name: gunbc.cli_run_workspace_root_scaffold.gunbc_workspace_root_env_name as std.types.NonEmptyStr) {
-      std.optional.Absent => AttemptWorkerProgramRefused { reason: "the lab drain has no helper workspace" }
-      std.optional.Present { value: directory } =>
-        if !gunbc.roadmap.dispatch_worker_unit_confinement.attempt_worker_helper_path(instance: instance, directory: directory) {
-          AttemptWorkerProgramRefused { reason: "the lab drain's workspace is outside its versioned helper directory" }
-        } else {
-          let receipt = extdeps.filesystem.filesystem_io.Filesystem.Read(path: join([directory, "/", gunbc.cli_run_workspace_root_scaffold.release_locus_tree_receipt_name], ""))
-          if !receipt.success {
-            AttemptWorkerProgramRefused { reason: "the lab drain's tree receipt is unreadable" }
-          } else {
-            match attempt_worker_pin_program(instance: instance, plan: plan, directory: directory, receipt: receipt.content) {
-              AttemptWorkerProgramRefused { reason } => AttemptWorkerProgramRefused { reason: reason }
-              AttemptWorkerProgramReady { plan: pinned } =>
-                match gunbc.roadmap.dispatch_worker_traversal.dispatch_worker_traversal_for_plan(instance: instance, plan: pinned) {
-                  gunbc.roadmap.dispatch_worker_traversal.DispatchWorkerTraversalAdmitted => AttemptWorkerProgramReady { plan: pinned }
-                  blocked => AttemptWorkerProgramRefused { reason: gunbc.roadmap.dispatch_worker_traversal.dispatch_worker_traversal_wire(reach: blocked) }
+    gunbc.roadmap.dispatch_worker_unit_confinement.dispatch_worker_handed_files_refusal(
+      instance: instance,
+      credentials: gunbc.roadmap.dispatch_worker_unit_confinement.dispatch_worker_credentials(instance: instance),
+      listing: listing.entries,
+    )
+  }
+}
+
+fn attempt_worker_program(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, plan: gunbc.roadmap.dispatch_worker_unit_confinement.DispatchWorkerUnitPlan) -> AttemptWorkerProgram {
+  let handed = attempt_worker_handed_files_refusal(instance: instance)
+  match handed {
+    std.optional.Present { value: why } => AttemptWorkerProgramRefused { reason: why }
+    std.optional.Absent =>
+      if !attempt_worker_uses_lab_snapshot(instance: instance, plan: plan) {
+        AttemptWorkerProgramReady { plan: plan }
+      } else {
+        match gunbc.environment_value.environment_value_trimmed(name: gunbc.cli_run_workspace_root_scaffold.gunbc_workspace_root_env_name as std.types.NonEmptyStr) {
+          std.optional.Absent => AttemptWorkerProgramRefused { reason: "the lab drain has no helper workspace" }
+          std.optional.Present { value: directory } =>
+            if !gunbc.roadmap.dispatch_worker_unit_confinement.attempt_worker_helper_path(instance: instance, directory: directory) {
+              AttemptWorkerProgramRefused { reason: "the lab drain's workspace is outside its versioned helper directory" }
+            } else {
+              let receipt = extdeps.filesystem.filesystem_io.Filesystem.Read(path: join([directory, "/", gunbc.cli_run_workspace_root_scaffold.release_locus_tree_receipt_name], ""))
+              if !receipt.success {
+                AttemptWorkerProgramRefused { reason: "the lab drain's tree receipt is unreadable" }
+              } else {
+                match attempt_worker_pin_program(instance: instance, plan: plan, directory: directory, receipt: receipt.content) {
+                  AttemptWorkerProgramRefused { reason } => AttemptWorkerProgramRefused { reason: reason }
+                  AttemptWorkerProgramReady { plan: pinned } =>
+                    match gunbc.roadmap.dispatch_worker_traversal.dispatch_worker_traversal_for_plan(instance: instance, plan: pinned) {
+                      gunbc.roadmap.dispatch_worker_traversal.DispatchWorkerTraversalAdmitted => AttemptWorkerProgramReady { plan: pinned }
+                      blocked => AttemptWorkerProgramRefused { reason: gunbc.roadmap.dispatch_worker_traversal.dispatch_worker_traversal_wire(reach: blocked) }
+                    }
                 }
+              }
             }
-          }
         }
-    }
+      }
   }
 }
 
