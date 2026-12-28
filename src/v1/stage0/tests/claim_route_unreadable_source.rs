@@ -64,7 +64,7 @@ fn route_selecting(
         &[scope],
         module_selected,
         &|_, _| true,
-        // What an unspelled `gunbc test` asks for: `execution_mode_for`'s Hermetic claim default, and no
+        // What an unspelled `gunbc test` asks for: `gunbc.test_admission` `test_execution_mode_default`'s Hermetic claim default, and no
         // fixture store. This control is about an unreadable source, not about a mode.
         v1_compiler::v1_interpreter::ExecutionMode::Hermetic,
         None,

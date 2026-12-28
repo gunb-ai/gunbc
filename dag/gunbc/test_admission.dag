@@ -189,3 +189,24 @@ fn binary_freshness_rendered(f: BinaryFreshness) -> String {
       concat(concat(concat("gunbc test: REFUSED cause=BinaryFreshnessUndecided — ", b), ": "), r)
   }
 }
+
+fn test_execution_mode_default(
+  is_claim: Bool,
+  dry_run: Bool
+) -> ExecutionMode {
+  if is_claim {
+    Hermetic
+  } else if dry_run {
+    Hermetic
+  } else {
+    Wet
+  }
+}
+
+fn binary_freshness_refused(f: BinaryFreshness) -> Bool {
+  match f {
+    BinaryFresh { binary: _, identity: _ } => false
+    BinaryStale { binary: _, carried: _, checkout: _ } => true
+    BinaryFreshnessUndecided { binary: _, reason: _ } => true
+  }
+}

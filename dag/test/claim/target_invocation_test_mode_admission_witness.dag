@@ -356,3 +356,53 @@ test fn a_selection_that_named_nothing_is_no_operands_selected() -> Bool {
     _ => false
   }
 }
+
+test fn an_unspelled_claim_batch_asks_the_model_and_it_answers_hermetic() -> Bool {
+  granted_mode(admission: gunbc.test_admission.TestExecutionModeGranted {
+    mode: gunbc.test_admission.test_execution_mode_default(is_claim: true, dry_run: false)
+  }) == "hermetic"
+}
+
+test fn an_unspelled_claim_batch_under_dry_run_answers_hermetic() -> Bool {
+  granted_mode(admission: gunbc.test_admission.TestExecutionModeGranted {
+    mode: gunbc.test_admission.test_execution_mode_default(is_claim: true, dry_run: true)
+  }) == "hermetic"
+}
+
+test fn an_unspelled_ordinary_run_asks_the_model_and_it_answers_wet() -> Bool {
+  granted_mode(admission: gunbc.test_admission.TestExecutionModeGranted {
+    mode: gunbc.test_admission.test_execution_mode_default(is_claim: false, dry_run: false)
+  }) == "wet"
+}
+
+test fn an_unspelled_dry_run_answers_hermetic() -> Bool {
+  granted_mode(admission: gunbc.test_admission.TestExecutionModeGranted {
+    mode: gunbc.test_admission.test_execution_mode_default(is_claim: false, dry_run: true)
+  }) == "hermetic"
+}
+
+test fn a_claim_route_unspelled_admission_and_the_default_agree_on_hermetic() -> Bool {
+  let unspelled = admission_word(admission: gunbc.test_admission.admit_test_execution_mode(batch: gunbc.test_admission.ClaimBatch, flags: no_flags())) == "granted_unspelled"
+  let decided = granted_mode(admission: gunbc.test_admission.TestExecutionModeGranted {
+    mode: gunbc.test_admission.test_execution_mode_default(is_claim: true, dry_run: false)
+  }) == "hermetic"
+  unspelled && decided
+}
+
+test fn a_stale_binary_is_refused_before_any_producer_and_says_which_slice() -> Bool {
+  let stale: gunbc.test_admission.BinaryFreshness = gunbc.test_admission.BinaryStale { binary: "gunbc", carried: "carried-slice", checkout: "checkout-slice" }
+  gunbc.test_admission.binary_freshness_refused(f: stale)
+    && starts_with(s: gunbc.test_admission.binary_freshness_rendered(f: stale), prefix: "gunbc test: REFUSED cause=StaleBinary")
+}
+
+test fn an_underivable_build_slice_is_refused_and_not_granted() -> Bool {
+  let undecided: gunbc.test_admission.BinaryFreshness = gunbc.test_admission.BinaryFreshnessUndecided { binary: "gunbc", reason: "no build slice to compare" }
+  gunbc.test_admission.binary_freshness_refused(f: undecided)
+    && starts_with(s: gunbc.test_admission.binary_freshness_rendered(f: undecided), prefix: "gunbc test: REFUSED cause=gunbc.test_admission.BinaryFreshnessUndecided")
+}
+
+test fn a_binary_matching_this_checkouts_build_slice_is_granted_the_run() -> Bool {
+  let fresh: gunbc.test_admission.BinaryFreshness = gunbc.test_admission.BinaryFresh { binary: "gunbc", identity: "checkout-slice" }
+  !gunbc.test_admission.binary_freshness_refused(f: fresh)
+    && starts_with(s: gunbc.test_admission.binary_freshness_rendered(f: fresh), prefix: "gunbc test: binary fresh")
+}
