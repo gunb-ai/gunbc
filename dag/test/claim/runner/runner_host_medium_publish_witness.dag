@@ -166,3 +166,72 @@ test fn a_lost_final_cleanup_reply_keeps_the_publication_and_still_fails() -> Bo
 }
 
 
+
+fn with_image_stem(input: extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuildInput, stem: std.types.NonEmptyStr) -> extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuildInput {
+  extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuildInput {
+    stock_artifact: input.stock_artifact,
+    nocloud_dir_on_iso: input.nocloud_dir_on_iso,
+    user_data_body: input.user_data_body,
+    seed_files: input.seed_files,
+    seed_artifacts: input.seed_artifacts,
+    grub_kernel_cmdline: input.grub_kernel_cmdline,
+    volume_id: input.volume_id,
+    pinned_dates: input.pinned_dates,
+    image_stem: stem,
+    builder_revision: input.builder_revision,
+  }
+}
+
+fn p2_publish_input(seed_files: std.types.List<extdeps.provisioning.ubuntu_seeded_install_media.NoCloudSeedFile>) -> extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuildInput {
+  extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuildInput {
+    stock_artifact: extdeps.provisioning.ubuntu_install_media.noble_numbat_2404_3_live_server_amd64,
+    nocloud_dir_on_iso: "gunbc-host",
+    user_data_body: "#cloud-config\n",
+    seed_files: seed_files,
+    seed_artifacts: [],
+    grub_kernel_cmdline: [],
+    volume_id: "GUNBC_P2",
+    pinned_dates: gunbc.provisioning.seeded_install_media_policy.seeded_install_media_pinned_dates,
+    image_stem: "gunbc-p2",
+    builder_revision: gunbc.provisioning.seeded_install_media_policy.seeded_install_media_builder_revision,
+  }
+}
+
+fn p2_boundary() -> gunbc.provisioning.seeded_install_media_publish.SeededImageWriteBoundary {
+  gunbc.provisioning.seeded_install_media_publish.BmcExportBoundary { export_dir: "/srv/bmc" }
+}
+
+test fn publish_refuses_a_reserved_seed_name_before_reusing_an_existing_publication() -> Bool {
+  let input = p2_publish_input(seed_files: [extdeps.provisioning.ubuntu_seeded_install_media.NoCloudSeedFile { name: "user-data", content: "x" }])
+  match gunbc.provisioning.seeded_install_media_publish.publish_seeded_image_resolving(host: gunbc.host_command_binding.LocalCommandHost, input: input, stock_path: "/srv/stock.iso", boundary: p2_boundary(), resolve: (h, i, d) => gunbc.provisioning.seeded_install_media_publish.SeededImageResolved { built: built_of(i), path: "/srv/bmc/gunbc-p2.iso" }) {
+    gunbc.provisioning.seeded_install_media_publish.SeededImagePublicationRefused { reason: r, work: _ } =>
+      contains(s: r, pattern: "user-data") && contains(s: r, pattern: "NoCloud datasource file")
+    _ => false
+  }
+}
+
+test fn publish_reuses_an_existing_matching_publication_when_admitted() -> Bool {
+  let input = p2_publish_input(seed_files: [extdeps.provisioning.ubuntu_seeded_install_media.NoCloudSeedFile { name: "run.sh", content: "echo hi" }])
+  match gunbc.provisioning.seeded_install_media_publish.publish_seeded_image_resolving(host: gunbc.host_command_binding.LocalCommandHost, input: input, stock_path: "/srv/stock.iso", boundary: p2_boundary(), resolve: (h, i, d) => gunbc.provisioning.seeded_install_media_publish.SeededImageResolved { built: built_of(i), path: "/srv/bmc/gunbc-p2.iso" }) {
+    gunbc.provisioning.seeded_install_media_publish.SeededImageAlreadyPublished { built: _, path: _ } => true
+    _ => false
+  }
+}
+
+test fn publish_refuses_a_reserved_seed_name_through_the_entry() -> Bool {
+  let input = p2_publish_input(seed_files: [extdeps.provisioning.ubuntu_seeded_install_media.NoCloudSeedFile { name: "vendor-data", content: "x" }])
+  match gunbc.provisioning.seeded_install_media_publish.publish_seeded_image(host: gunbc.host_command_binding.LocalCommandHost, input: input, stock_path: "/srv/stock.iso", boundary: p2_boundary()) {
+    gunbc.provisioning.seeded_install_media_publish.SeededImagePublicationRefused { reason: r, work: _ } =>
+      contains(s: r, pattern: "vendor-data") && contains(s: r, pattern: "NoCloud datasource file")
+    _ => false
+  }
+}
+
+test fn publish_refuses_an_image_stem_that_is_not_a_single_path_component() -> Bool {
+  let input = with_image_stem(input: p2_publish_input(seed_files: [extdeps.provisioning.ubuntu_seeded_install_media.NoCloudSeedFile { name: "run.sh", content: "echo hi" }]), stem: "./runner" as std.types.NonEmptyStr)
+  match gunbc.provisioning.seeded_install_media_publish.publish_seeded_image_resolving(host: gunbc.host_command_binding.LocalCommandHost, input: input, stock_path: "/srv/stock.iso", boundary: p2_boundary(), resolve: (h, i, d) => gunbc.provisioning.seeded_install_media_publish.SeededImageResolved { built: built_of(i), path: "/srv/bmc/gunbc-p2.iso" }) {
+    gunbc.provisioning.seeded_install_media_publish.SeededImagePublicationRefused { reason: r, work: _ } =>
+      contains(s: r, pattern: "image stem") && contains(s: r, pattern: "is not a single path component")
+    _ => false
+  }
+}

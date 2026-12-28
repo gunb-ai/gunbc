@@ -369,12 +369,11 @@ test fn each_distinct_route_is_run_once_and_reported_on_every_plan() -> Bool {
 
 test fn the_real_host_board_function_producer_inhabits_the_supplied_converge_fixture() -> Bool {
   let plans = gunbc.fleet.board_function_converge.host_board_function_plans(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318)
-  gunbc.fleet.board_function_converge.distinct_plan_routes(plans: plans) == [route(), x550()]
+  gunbc.fleet.board_function_converge.distinct_plan_routes(plans: plans) == [route()]
     && !any(plans, p => p.subject == gunbc.fleet.board_function_admission.PlannedUnreadPorts)
     && any(plans, p => subject_bmc_graphics(p: p) && removed_by_route_to(r: p.removal, want: route()))
-    && any(plans, p => subject_lan(p: p, designator: "LAN1") && removed_by_route_to(r: p.removal, want: x550()))
-    && any(plans, p => subject_lan(p: p, designator: "LAN2") && removed_by_route_to(r: p.removal, want: x550()))
-    && any(plans, p => subject_lan(p: p, designator: "LAN3") && kept_no_consumer(r: p.removal))
+    && any(plans, p => subject_lan(p: p, designator: "LAN1") && kept_for_a_consumer(r: p.removal))
+    && !any(plans, p => removed_by_route_to(r: p.removal, want: x550()))
 }
 
 fn is_bmc_graphics(f: extdeps.boards.types.BoardFunction) -> Bool {
@@ -412,7 +411,7 @@ fn removed_by_route_to(r: gunbc.fleet.board_function_admission.BoardFunctionRemo
   }
 }
 
-fn kept_no_consumer(r: gunbc.fleet.board_function_admission.BoardFunctionRemoval) -> Bool {
+fn kept_for_a_consumer(r: gunbc.fleet.board_function_admission.BoardFunctionRemoval) -> Bool {
   match r {
     gunbc.fleet.board_function_admission.NothingToRemove { consumer: _ } => true
     _ => false
