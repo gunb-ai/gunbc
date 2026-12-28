@@ -84,7 +84,7 @@ fn srv3_nbd_boot_while_claimed(stage: Srv3NbdOverrideStage, escalation_id: std.t
   match gunbc.host.network_install_store.network_install_store_hold_release(store: store, slot: slot, owner: owner, authority: (gunbc.host.network_install.ReleaseAgainstAcquisition { fence: acquired_fence })) {
     gunbc.host.network_install.HoldReleased => result
     gunbc.host.network_install.HoldReleaseRefused { reason: reason } => std.process.exit_failure(
-      reason: concat(["cannot release the NBD boot override install hold: ", reason as String], "")
+      reason: join(["cannot release the NBD boot override install hold: ", reason as String], "") as std.types.NonEmptyStr
     )
   }
 }

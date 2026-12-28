@@ -185,6 +185,7 @@ type NetworkInstallBindingEvidence
   | BindingAbsent { client: std.types.NonEmptyStr }
   | BindingWriteFailed { client: std.types.NonEmptyStr, reason: std.types.NonEmptyStr }
   | BindingReadBackMismatch { client: std.types.NonEmptyStr, path: std.types.NonEmptyStr, reason: std.types.NonEmptyStr }
+  | BindingWithheld { client: std.types.NonEmptyStr, reason: std.types.NonEmptyStr }
 
 fn network_install_binding_path(binding: NetworkInstallBindingEvidence) -> std.types.NonEmptyStr {
   match binding {
@@ -192,6 +193,7 @@ fn network_install_binding_path(binding: NetworkInstallBindingEvidence) -> std.t
     BindingReadBackMismatch { client: _, path: path, reason: _ } => path
     BindingAbsent { client: _ } => "none"
     BindingWriteFailed { client: _, reason: _ } => "none"
+    BindingWithheld { client: _, reason: _ } => "none"
   }
 }
 
@@ -326,6 +328,8 @@ fn network_install_admit_subject(
       }
     }
     BindingWriteFailed { client: client, reason: reason } =>
+      NetworkInstallDispatchRefused { cause: EdgeBindingNotStaged { host: host, client: client, reason: reason } }
+    BindingWithheld { client: client, reason: reason } =>
       NetworkInstallDispatchRefused { cause: EdgeBindingNotStaged { host: host, client: client, reason: reason } }
     BindingReadBackMismatch { client: client, path: _, reason: reason } => NetworkInstallDispatchRefused {
       cause: EdgeBindingNotStaged {
@@ -1056,19 +1060,31 @@ fn network_install_run_release_verdict(
       answer: hold_release(ReleaseReattachToObservedHold),
       outcome: outcome
     )
-    RunHoldNeverHeld => RunHoldNotHeld { outcome: outcome }
+    RunHoldNeverHeld => RunHoldNotHeld { outcome: outcome, why: "the run never held the unit" as std.types.NonEmptyStr }
     RunHoldUnknown { detail: detail } => match read_hold(host) {
       HoldHeldBy { owner: owner } =>
         if (owner as String) == (dispatch_owner as String) {
           network_install_run_release_after_answer(answer: hold_release(ReleaseReattachToObservedHold), outcome: outcome)
         } else {
-          RunHoldNotHeld { outcome: outcome }
+          RunHoldNotHeld {
+            outcome: outcome,
+            why: join(
+              [
+                "another owner holds the unit: ",
+                owner as String,
+                " (the first answer was: ",
+                detail,
+                ")",
+              ],
+              ""
+            ) as std.types.NonEmptyStr,
+          }
         }
       HoldAcquired { fence: _ } => network_install_run_release_after_answer(
         answer: hold_release(ReleaseReattachToObservedHold),
         outcome: outcome
       )
-      HoldFree => RunHoldNotHeld { outcome: outcome }
+      HoldFree => RunHoldNotHeld { outcome: outcome, why: "the lock read free at release, after an unreadable first answer" as std.types.NonEmptyStr }
       HoldUnreadable { detail: later } => RunHoldReleaseRefused {
         outcome: outcome,
         refusal: join(
@@ -1088,7 +1104,7 @@ fn network_install_run_release_verdict(
 
 fn network_install_run_release_outcome(run_release: NetworkInstallRunRelease) -> NetworkInstallRunOutcome {
   match run_release {
-    RunHoldNotHeld { outcome: outcome } => outcome
+    RunHoldNotHeld { outcome: outcome, why: _ } => outcome
     RunHoldReleased { outcome: outcome } => outcome
     RunHoldReleaseRefused { outcome: outcome, refusal: _ } => outcome
   }
@@ -1621,6 +1637,52 @@ fn network_install_firmware_release_text(identity: extdeps.bmc.capability.BmcFir
   }, " ", identity.raw_version as String)
 }
 
+fn network_install_edge_install_refusal_text(refusal: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeInstallRefusal) -> String {
+  match refusal {
+    gunbc.fleet.site_pxe_edge_converge.InstallClientNotOnRoster { mac: mac } =>
+      join(["install-client-not-on-roster: ", extdeps.network.mac.render_mac_address(addr: mac) as String], "")
+    gunbc.fleet.site_pxe_edge_converge.InstallImageNotServable { standing: standing } => match standing {
+      gunbc.fleet.site_pxe_edge_converge.InstallerImageUnplaced { reason: reason } =>
+        join(["install-image-not-servable: the served chainloader is not placed: ", reason], "")
+      gunbc.fleet.site_pxe_edge_converge.InstallerImageDigestMismatch { observed: _, pinned: _ } =>
+        "install-image-not-servable: the served chainloader digest is not the pinned one"
+      gunbc.fleet.site_pxe_edge_converge.InstallerImageServable { image: _ } =>
+        "install-image-not-servable: the image standing reports the image servable"
+    }
+    gunbc.fleet.site_pxe_edge_converge.SeedOriginNameUnresolved { name: name, probe: _ } =>
+      join(["seed-origin-name-unresolved: ", name as String, " did not resolve on the boot network"], "")
+    gunbc.fleet.site_pxe_edge_converge.SeedOriginNameRowUnallocated { host: host } =>
+      join(["seed-origin-name-row-unallocated: no seed origin name row is allocated for ", host as String], "")
+    gunbc.fleet.site_pxe_edge_converge.InstallChainNotServable => "install-chain-not-servable: no served chain admits this client"
+    gunbc.fleet.site_pxe_edge_converge.InstallMacHasBothKinds { mac: mac } =>
+      join(
+        [
+          "install-mac-has-both-kinds: ",
+          extdeps.network.mac.render_mac_address(addr: mac) as String,
+          " is bound as both a RAM image client and an install client",
+        ],
+        ""
+      )
+    gunbc.fleet.site_pxe_edge_converge.InstallMacBoundMoreThanOnce { mac: mac } =>
+      join(["install-mac-bound-more-than-once: ", extdeps.network.mac.render_mac_address(addr: mac) as String], "")
+    gunbc.fleet.site_pxe_edge_converge.InstallSeedRefused { findings: findings } => join(
+      [
+        "install-seed-refused: ",
+        gunbc.bmc.bmc_netboot_serve.seed_findings_text(findings: findings),
+      ],
+      ""
+    )
+    gunbc.fleet.site_pxe_edge_converge.InstallLiveRequestUnadmitted { admission: _ } =>
+      "install-live-request-unadmitted: the live boot request was not admitted"
+    gunbc.fleet.site_pxe_edge_converge.InstallDiskIdentityWithheld { host: _, cause: cause } =>
+      join(["install-disk-identity-withheld: ", network_install_disk_cause_text(cause: cause)], "")
+  }
+}
+
+fn network_install_edge_install_withheld_reason(refusals: std.algebra.FreeSemigroup<gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeInstallRefusal>) -> std.types.NonEmptyStr {
+  join(map(std.algebra.non_empty_to_list(xs: refusals), refusal => network_install_edge_install_refusal_text(refusal: refusal)), "; ") as std.types.NonEmptyStr
+}
+
 fn network_install_disk_cause_text(cause: gunbc.provisioning.install_target_disk.InstallTargetDiskWithheldCause) -> String {
   match cause {
     TargetDiskNeverRead { host: host, why: why } =>
@@ -1706,7 +1768,7 @@ fn network_install_fold_evidence(fold: gunbc.provisioning.network_install_receip
 }
 
 type NetworkInstallRunRelease
-  = RunHoldNotHeld { outcome: NetworkInstallRunOutcome }
+  = RunHoldNotHeld { outcome: NetworkInstallRunOutcome, why: std.types.NonEmptyStr }
   | RunHoldReleased { outcome: NetworkInstallRunOutcome }
   | RunHoldReleaseRefused { outcome: NetworkInstallRunOutcome, refusal: std.types.NonEmptyStr }
 

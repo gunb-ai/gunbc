@@ -623,17 +623,15 @@ fn network_install_ci_execute(plan: NetworkInstallCiPlan) -> NetworkInstallCiVer
 
 fn network_install_ci_release_verdict_label(run_release: gunbc.host.network_install.NetworkInstallRunRelease) -> String {
   match run_release {
-    gunbc.host.network_install.RunHoldNotHeld { outcome: _ } =>
-      "hold-not-held (the run never held the unit; nothing was released)"
+    gunbc.host.network_install.RunHoldNotHeld { outcome: _, why: why } => join(["hold-not-held: ", why as String], "")
     gunbc.host.network_install.RunHoldReleased { outcome: _ } => "hold-released"
-    gunbc.host.network_install.RunHoldReleaseRefused { outcome: _, refusal: _ } =>
-      "hold-release-refused (the next dispatch will refuse on this hold)"
+    gunbc.host.network_install.RunHoldReleaseRefused { outcome: _, refusal: _ } => "hold-release-refused"
   }
 }
 
 fn network_install_ci_release_decision(run_release: gunbc.host.network_install.NetworkInstallRunRelease) -> Bool {
   match run_release {
-    gunbc.host.network_install.RunHoldNotHeld { outcome: _ } => false
+    gunbc.host.network_install.RunHoldNotHeld { outcome: _, why: _ } => false
     gunbc.host.network_install.RunHoldReleased { outcome: outcome } =>
       gunbc.host.network_install.network_install_run_completed(outcome: outcome)
     gunbc.host.network_install.RunHoldReleaseRefused { outcome: _, refusal: _ } => false
@@ -642,14 +640,15 @@ fn network_install_ci_release_decision(run_release: gunbc.host.network_install.N
 
 fn network_install_ci_release_refusal(run_release: gunbc.host.network_install.NetworkInstallRunRelease) -> String {
   match run_release {
-    gunbc.host.network_install.RunHoldNotHeld { outcome: _ } => ""
+    gunbc.host.network_install.RunHoldNotHeld { outcome: _, why: _ } => ""
     gunbc.host.network_install.RunHoldReleased { outcome: _ } => ""
     gunbc.host.network_install.RunHoldReleaseRefused { outcome: outcome, refusal: refusal } => join(
       [
         "\nhold release refused: ",
         refusal as String,
         "\nthe install's own answer: ",
-        gunbc.host.network_install.network_install_run_answer_name(outcome: outcome) as String
+        gunbc.host.network_install.network_install_run_answer_name(outcome: outcome) as String,
+        "\n",
       ],
       ""
     )
@@ -668,7 +667,41 @@ fn network_install_ci_release_verdict(plan: NetworkInstallCiPlan, run_release: g
       network_install_ci_release_refusal(run_release: run_release)
     ),
     succeeded: completed,
-    reason: network_install_ci_verdict_reason(host: plan.host, completed: completed)
+    reason: network_install_ci_release_reason(host: plan.host, run_release: run_release)
+  }
+}
+
+fn network_install_ci_release_reason(host: product.host_identity.HostIdentity, run_release: gunbc.host.network_install.NetworkInstallRunRelease) -> String {
+  let completed = gunbc.host.network_install.network_install_run_completed(
+    outcome: gunbc.host.network_install.network_install_run_release_outcome(run_release: run_release)
+  )
+  match run_release {
+    gunbc.host.network_install.RunHoldReleased { outcome: _ } =>
+      network_install_ci_verdict_reason(host: host, completed: completed)
+    gunbc.host.network_install.RunHoldReleaseRefused { outcome: _, refusal: _ } => join(
+      [
+        "network-install: ",
+        host as String,
+        if completed {
+          " completed the install; the lock release was refused and the receipt names the store's reason"
+        } else {
+          " did not complete, and the lock release was refused; the receipt names both"
+        },
+      ],
+      ""
+    )
+    gunbc.host.network_install.RunHoldNotHeld { outcome: _, why: _ } => join(
+      [
+        "network-install: ",
+        host as String,
+        if completed {
+          " completed the install; the lock was not held at release"
+        } else {
+          " did not complete; the receipt names the verdict"
+        },
+      ],
+      ""
+    )
   }
 }
 
@@ -1167,8 +1200,7 @@ fn network_install_ci_build(
                                                         std.optional.Absent => network_install_ci_vanished(input: "pinned boot chain for the client architecture")
                                                         std.optional.Present { value: chain } =>
                                                           match network_install_ci_binding(request: request, decided_at: decided_at) {
-                                                            std.optional.Absent => network_install_ci_vanished(input: "admitted install binding")
-                                                            std.optional.Present { value: binding } =>
+                                                            gunbc.fleet.site_pxe_edge_converge.RequestBound { binding: binding } =>
                                                                   NetworkInstallCiReady {
                                                                     plan: NetworkInstallCiPlan {
                                                                       host: host,
@@ -1239,12 +1271,7 @@ fn network_install_ci_binding_missing(host: product.host_identity.HostIdentity, 
   match gunbc.host.network_install.network_install_request_for(host: host) {
     std.optional.Absent => []
     std.optional.Present { value: request } =>
-      network_install_ci_dropped(
-        input: "admitted install binding (the seed rendered from this host's dated disk reading)",
-        source: "gunbc.fleet.site_pxe_edge_converge site_pxe_edge_request_admission",
-        remedy: "the seed must render and admit against the dated target-disk row; a withheld standing or an unparseable client MAC refuses it, and the entry does not render a seed of its own",
-        standing: network_install_ci_binding(request: request, decided_at: decided_at)
-      )
+      network_install_ci_binding_missing_in(request: request, decided_at: decided_at)
   }
 }
 
@@ -1579,11 +1606,57 @@ fn network_install_ci_chain(architecture: extdeps.toolchain.types.Architecture) 
 
 fn network_install_ci_binding(
   request: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeInstallRequest, decided_at: std.types.EpochMs
-) -> std.optional.Optional<gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeInstallBinding> {
-  match gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_request_admission(request: request, decided_at: decided_at) {
-    gunbc.fleet.site_pxe_edge_converge.RequestBound { binding: binding } => std.optional.Present { value: binding }
-    gunbc.fleet.site_pxe_edge_converge.RequestClientUnparseable { error: _ } => std.optional.Absent
-    gunbc.fleet.site_pxe_edge_converge.RequestWithheld { standing: _ } => std.optional.Absent
+) -> gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeRequestAdmission {
+  gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_request_admission(request: request, decided_at: decided_at)
+}
+
+fn network_install_ci_binding_input() -> std.types.NonEmptyStr {
+  "admitted install binding (the seed rendered from this host's dated disk reading)" as std.types.NonEmptyStr
+}
+
+fn network_install_ci_binding_withheld_cause(refusal: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeInstallRefusal) -> std.types.NonEmptyStr {
+  join(
+    [
+      "gunbc.fleet.site_pxe_edge_converge site_pxe_edge_request_admission withheld it: ",
+      gunbc.host.network_install.network_install_edge_install_refusal_text(refusal: refusal),
+    ],
+    ""
+  ) as std.types.NonEmptyStr
+}
+
+fn network_install_ci_binding_missing_in(
+  request: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeInstallRequest, decided_at: std.types.EpochMs
+) -> std.types.List<NetworkInstallCiMissing> {
+  match network_install_ci_binding(request: request, decided_at: decided_at) {
+    gunbc.fleet.site_pxe_edge_converge.RequestBound { binding: _ } => []
+    gunbc.fleet.site_pxe_edge_converge.RequestClientUnparseable { error: error } => [
+      NetworkInstallCiMissing {
+        input: network_install_ci_binding_input(),
+        cause: join(
+          [
+            "gunbc.fleet.site_pxe_edge_converge site_pxe_edge_request_admission withheld it: ",
+            gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_gate_cause_text(
+              cause: gunbc.fleet.site_pxe_edge_converge.InstallRequestClientUnparseable { error: error }
+            ),
+          ],
+          ""
+        ) as std.types.NonEmptyStr,
+      }
+    ]
+    gunbc.fleet.site_pxe_edge_converge.RequestWithheld { standing: standing } => match standing {
+      gunbc.fleet.site_pxe_edge_converge.InstallAdmitted { mac: _ } => [
+        NetworkInstallCiMissing {
+          input: network_install_ci_binding_input(),
+          cause: "the edge reports the client admitted while its answer carries no binding" as std.types.NonEmptyStr,
+        }
+      ]
+      gunbc.fleet.site_pxe_edge_converge.InstallWithheld { mac: _, refusals: refusals } =>
+        map(std.algebra.non_empty_to_list(xs: refusals), refusal =>
+          NetworkInstallCiMissing {
+            input: network_install_ci_binding_input(),
+            cause: network_install_ci_binding_withheld_cause(refusal: refusal),
+          })
+    }
   }
 }
 

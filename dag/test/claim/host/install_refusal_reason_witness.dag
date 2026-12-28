@@ -460,7 +460,7 @@ test fn a_run_that_never_held_the_unit_is_not_released() -> Bool {
     ports: release_refusing_ports(reason: store_refusal_reason),
     carrying: gunbc.host.network_install.RunHoldNeverHeld
   ) {
-    gunbc.host.network_install.RunHoldNotHeld { outcome: outcome } => match outcome {
+    gunbc.host.network_install.RunHoldNotHeld { outcome: outcome, why: _ } => match outcome {
       gunbc.host.network_install.NetworkInstallRunCompleted { receipt: receipt } =>
         (receipt.install_evidence as String) == (completed_evidence as String)
       _ => false
@@ -539,7 +539,7 @@ test fn a_run_that_finds_the_unit_free_after_an_unknown_lock_answer_has_nothing_
     ports: hold_answering_ports(hold: gunbc.host.network_install.HoldFree),
     carrying: gunbc.host.network_install.RunHoldUnknown { detail: unreadable_lock_detail }
   ) {
-    gunbc.host.network_install.RunHoldNotHeld { outcome: outcome } => completed_outcome_matches(outcome: outcome)
+    gunbc.host.network_install.RunHoldNotHeld { outcome: outcome, why: _ } => completed_outcome_matches(outcome: outcome)
     _ => false
   }
 }
@@ -549,7 +549,7 @@ test fn a_run_that_finds_another_dispatch_holding_the_unit_has_nothing_to_releas
     ports: hold_answering_ports(hold: gunbc.host.network_install.HoldHeldBy { owner: "arrival/other-run" }),
     carrying: gunbc.host.network_install.RunHoldUnknown { detail: unreadable_lock_detail }
   ) {
-    gunbc.host.network_install.RunHoldNotHeld { outcome: outcome } => completed_outcome_matches(outcome: outcome)
+    gunbc.host.network_install.RunHoldNotHeld { outcome: outcome, why: _ } => completed_outcome_matches(outcome: outcome)
     _ => false
   }
 }
@@ -753,7 +753,7 @@ test fn a_run_refused_after_it_took_the_unit_releases_it_with_the_stores_refusal
           && std.algebra.string_contains(s: refusal as String, pattern: "presented unit unit/ALTRAD8UD1L2T-000451 at generation 7")
           && carried_the_runs_own_refusal(outcome: outcome)
       gunbc.host.network_install.RunHoldReleased { outcome: _ } => false
-      gunbc.host.network_install.RunHoldNotHeld { outcome: _ } => false
+      gunbc.host.network_install.RunHoldNotHeld { outcome: _, why: _ } => false
     }
   }
 }
@@ -770,7 +770,169 @@ test fn a_run_refused_after_it_took_the_unit_is_told_the_lock_was_released() -> 
     std.optional.Present { value: released } => match released {
       gunbc.host.network_install.RunHoldReleased { outcome: outcome } => carried_the_runs_own_refusal(outcome: outcome)
       gunbc.host.network_install.RunHoldReleaseRefused { outcome: _, refusal: _ } => false
-      gunbc.host.network_install.RunHoldNotHeld { outcome: _ } => false
+      gunbc.host.network_install.RunHoldNotHeld { outcome: _, why: _ } => false
     }
   }
+}
+
+fn binding_missing_past_the_disk_window() -> std.types.List<gunbc.host.network_install_ci.NetworkInstallCiMissing> {
+  gunbc.host.network_install_ci.network_install_ci_binding_missing(
+    host: test.claim.host.network_install_ci_witness.ci_host,
+    decided_at: test.claim.host.network_install_ci_witness.ci_decided_at + 3153600000000
+  )
+}
+
+fn stale_disk_request() -> gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeInstallRequest {
+  test.claim.fleet.site_pxe_edge_converge_witness.request_with_disk(
+    client: gunbc.fleet.site_pxe_edge_converge.host_021171_install_client,
+    disk: test.claim.fleet.site_pxe_edge_converge_witness.disk_report(
+      host: gunbc.fleet.fleet_host_identity.operator_host_021171,
+      serial: test.claim.fleet.site_pxe_edge_converge_witness.witness_host_021171_disk_serial,
+      model: test.claim.fleet.site_pxe_edge_converge_witness.witness_host_021171_disk_model,
+      read_at: test.claim.fleet.site_pxe_edge_converge_witness.witness_stale_read_at
+    ),
+    admission_window: gunbc.fleet.machine_target_disk_observations.site_pxe_edge_disk_identity_admission_window
+  )
+}
+
+fn unparseable_client_request() -> gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeInstallRequest {
+  test.claim.fleet.site_pxe_edge_converge_witness.request_with_disk(
+    client: extdeps.network.mac.MacParseFailed { error: extdeps.network.mac.MacWrongOctetCount { observed_count: 3 } },
+    disk: test.claim.fleet.site_pxe_edge_converge_witness.disk_report(
+      host: gunbc.fleet.fleet_host_identity.operator_host_021171,
+      serial: test.claim.fleet.site_pxe_edge_converge_witness.witness_host_021171_disk_serial,
+      model: test.claim.fleet.site_pxe_edge_converge_witness.witness_host_021171_disk_model,
+      read_at: test.claim.fleet.site_pxe_edge_converge_witness.witness_host_021171_disk_read_at
+    ),
+    admission_window: gunbc.fleet.machine_target_disk_observations.site_pxe_edge_disk_identity_admission_window
+  )
+}
+
+fn binding_missing_causes(request: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeInstallRequest) -> std.types.List<std.types.NonEmptyStr> {
+  map(
+    gunbc.host.network_install_ci.network_install_ci_binding_missing_in(
+      request: request,
+      decided_at: test.claim.fleet.site_pxe_edge_converge_witness.witness_decision_at
+    ),
+    row => row.cause
+  )
+}
+
+test fn a_binding_withheld_past_the_disk_window_names_the_disks_own_cause() -> Bool {
+  let missing = binding_missing_past_the_disk_window()
+  match std.list.first_where(missing, row => true) {
+    std.optional.Absent => false
+    std.optional.Present { value: row } =>
+      std.algebra.length(xs: missing) == 1
+        && (row.input as String) == "admitted install binding (the seed rendered from this host's dated disk reading)"
+        && std.algebra.string_contains(s: row.cause as String, pattern: "install-disk-identity-withheld")
+        && std.algebra.string_contains(s: row.cause as String, pattern: "went stale")
+        && !std.algebra.string_contains(s: row.cause as String, pattern: "committed row absent in")
+  }
+}
+
+test fn two_binding_withholdings_name_two_different_causes() -> Bool {
+  let stale = binding_missing_causes(request: stale_disk_request())
+  let unparseable = binding_missing_causes(request: unparseable_client_request())
+  match std.list.first_where(stale, cause => true) {
+    std.optional.Absent => false
+    std.optional.Present { value: stale_cause } =>
+      std.algebra.length(xs: stale) == 1
+        && std.algebra.length(xs: unparseable) == 1
+        && std.algebra.string_contains(s: stale_cause as String, pattern: "install-disk-identity-withheld")
+        && match std.list.first_where(unparseable, cause => true) {
+          std.optional.Absent => false
+          std.optional.Present { value: other_cause } =>
+            std.algebra.string_contains(s: other_cause as String, pattern: "install-request-client-unparseable")
+              && (stale_cause as String) != (other_cause as String)
+              && !std.algebra.string_contains(s: stale_cause as String, pattern: "committed row absent in")
+              && !std.algebra.string_contains(s: other_cause as String, pattern: "committed row absent in")
+        }
+  }
+}
+
+fn withheld_reason_of(refusal: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeInstallRefusal) -> std.types.NonEmptyStr {
+  gunbc.host.network_install.network_install_edge_install_withheld_reason(
+    refusals: std.algebra.FreeSemigroup { head: refusal, tail: [] }
+  )
+}
+
+fn refusal_text_of(reason: std.types.NonEmptyStr) -> String {
+  gunbc.host.network_install.network_install_refusal_text(
+    cause: gunbc.host.network_install.EdgeBindingNotStaged {
+      host: witness_host,
+      client: "00:25:90:00:00:01" as std.types.NonEmptyStr,
+      reason: reason,
+    }
+  )
+}
+
+test fn two_withheld_edge_install_standings_give_two_different_receipt_lines() -> Bool {
+  let seed_line = withheld_reason_of(
+    refusal: gunbc.fleet.site_pxe_edge_converge.SeedOriginNameRowUnallocated { host: witness_host }
+  )
+  let chain_line = withheld_reason_of(refusal: gunbc.fleet.site_pxe_edge_converge.InstallChainNotServable)
+  (seed_line as String) != (chain_line as String)
+    && std.algebra.string_contains(s: seed_line as String, pattern: "seed-origin-name-row-unallocated")
+    && std.algebra.string_contains(s: chain_line as String, pattern: "install-chain-not-servable")
+    && std.algebra.string_contains(s: refusal_text_of(reason: seed_line), pattern: seed_line as String)
+    && std.algebra.string_contains(s: refusal_text_of(reason: chain_line), pattern: chain_line as String)
+    && refusal_text_of(reason: seed_line) != refusal_text_of(reason: chain_line)
+}
+
+test fn a_second_hold_answer_naming_another_owner_names_that_owner_and_the_first_answer() -> Bool {
+  match gunbc.host.network_install.network_install_run_release_verdict(
+    hold_release: _ => gunbc.host.network_install.HoldReleaseRefused {
+      reason: "the release was called where it must not be" as std.types.NonEmptyStr
+    },
+    read_hold: _ => gunbc.host.network_install.HoldHeldBy { owner: "arrival/other-holder" as std.types.NonEmptyStr },
+    host: witness_host,
+    dispatch_owner: slot_owner,
+    carrying: gunbc.host.network_install.RunHoldUnknown { detail: unreadable_lock_detail },
+    outcome: completed_outcome(evidence: completed_evidence as String)
+  ) {
+    gunbc.host.network_install.RunHoldNotHeld { outcome: outcome, why: why } =>
+      completed_outcome_matches(outcome: outcome)
+        && std.algebra.string_contains(s: why as String, pattern: "arrival/other-holder")
+        && std.algebra.string_contains(s: why as String, pattern: unreadable_lock_detail)
+        && !std.algebra.string_contains(s: why as String, pattern: "the release was called where it must not be")
+    gunbc.host.network_install.RunHoldReleased { outcome: _ } => false
+    gunbc.host.network_install.RunHoldReleaseRefused { outcome: _, refusal: _ } => false
+  }
+}
+
+fn release_refused_over_a_completed_install() -> gunbc.host.network_install.NetworkInstallRunRelease {
+  gunbc.host.network_install.RunHoldReleaseRefused {
+    outcome: completed_outcome(evidence: completed_evidence as String),
+    refusal: store_refusal_reason,
+  }
+}
+
+test fn a_completed_install_with_a_refused_release_says_both_and_closes_its_receipt() -> Bool {
+  let run_release = release_refused_over_a_completed_install()
+  let label = gunbc.host.network_install_ci.network_install_ci_release_verdict_label(run_release: run_release)
+  let reason = gunbc.host.network_install_ci.network_install_ci_release_reason(
+    host: witness_host,
+    run_release: run_release
+  )
+  let written = gunbc.host.network_install_ci_receipt_text.network_install_ci_written_body(
+    body: gunbc.host.network_install_ci.network_install_ci_release_refusal(run_release: run_release)
+  )
+  label == "hold-release-refused"
+    && !std.algebra.string_contains(s: label, pattern: "the next dispatch will refuse")
+    && std.algebra.string_contains(s: reason, pattern: "completed the install")
+    && std.algebra.string_contains(s: reason, pattern: "lock release was refused")
+    && !std.algebra.string_contains(s: reason, pattern: "did not complete")
+    && std.algebra.string_contains(s: written, pattern: "\nend of receipt")
+}
+
+test fn a_completed_install_with_a_released_lock_is_told_it_completed() -> Bool {
+  let run_release = gunbc.host.network_install.RunHoldReleased {
+    outcome: completed_outcome(evidence: completed_evidence as String)
+  }
+  (gunbc.host.network_install_ci.network_install_ci_release_verdict_label(run_release: run_release) as String) == "hold-released"
+    && std.algebra.string_contains(
+      s: gunbc.host.network_install_ci.network_install_ci_release_reason(host: witness_host, run_release: run_release),
+      pattern: " completed; the receipt names the verdict"
+    )
 }
