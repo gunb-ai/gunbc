@@ -184,13 +184,18 @@ fn latest_merged_pull(prs: std.types.List<gunbc.roadmap.piece_snapshot.Pull>) ->
   }
 }
 
+fn delivery_event_stands_for(pr: gunbc.roadmap.piece_snapshot.Pull, env: gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope) -> Bool {
+  match gunbc.roadmap.piece_recorder.merge_of(env: env) {
+    std.optional.Absent => false
+    std.optional.Present { value: merge } => (merge.pr_url as String) == pr.url && (merge.head_sha as String) == pr.head
+      && (merge.merged_at as String) == pr.at && (merge.merge_sha as String) == pr.commit
+  }
+}
+
 fn latest_delivery(prs: std.types.List<gunbc.roadmap.piece_snapshot.Pull>, events: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>) -> gunbc.roadmap.roadmap_event_log.PullRequestMergeEvidence? {
   match gunbc.roadmap.piece_recorder.latest_merged_pull(prs: prs) {
     std.optional.Absent => std.optional.Absent
-    std.optional.Present { value: pr } => match filter(events, e => match gunbc.roadmap.piece_recorder.merge_of(env: e) {
-      std.optional.Absent => false
-      std.optional.Present { value: merge } => (merge.merge_sha as String) == pr.commit
-    }).first() {
+    std.optional.Present { value: pr } => match filter(events, e => gunbc.roadmap.piece_recorder.delivery_event_stands_for(pr: pr, env: e)).first() {
       std.optional.Absent => std.optional.Absent
       std.optional.Present { value: env } => gunbc.roadmap.piece_recorder.merge_of(env: env)
     }
