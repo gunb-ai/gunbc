@@ -262,11 +262,10 @@ struct EmittedPreparation {
     /// run can create it, so no peer can overwrite the crate, or the executable built into its target dir, between
     /// emission and every spawn.
     _probe_root: super::emitted_closure_compile_host::PrivateProbeRoot,
-    /// The workspace the preparation's consumers judge: the one this run built (fresh), or the
-    /// producer's workspace this run wrote under the recorded closure identity (served restore);
-    /// Calibration requires this workspace. The CLI checks its derived parse identity.
-    emitted_crate_dir: Option<PathBuf>,
-    /// THE FRESH/RESTORED DISTINCTION, made explicit (not inferred from `emitted_crate_dir`). A fresh
+    /// Root and linked module basenames from the workspace we built or verified
+    /// against the producer's closure identity. Drop the file and member lists.
+    emitted_workspace: Option<(PathBuf, Vec<String>)>,
+    /// THE FRESH/RESTORED DISTINCTION, made explicit (not inferred from `emitted_workspace`). A fresh
     /// preparation is a product THIS run emitted and built; it owes no hit-evidence verification and the
     /// usable-hit guard is never run on it. A restored preparation came from the native product cache; the
     /// guard runs on it and nothing else. The required `fresh` route never restores, so it never runs it.
@@ -287,7 +286,7 @@ fn native_hit_consumer_refusal(
         consumer,
         prepared.binary_path.is_file(),
         !prepared.parse_compiler_identity.is_empty(),
-        prepared.emitted_crate_dir.is_some(),
+        prepared.emitted_workspace.is_some(),
     )
 }
 
@@ -953,7 +952,7 @@ fn prepare_native_program(
                             warning_headers: manifest.warning_headers,
                         },
                         _probe_root: probe_root,
-                        emitted_crate_dir: Some(emitted.root),
+                        emitted_workspace: Some((emitted.root, emitted.modules)),
                         restored: true,
                     };
                     eprintln!(
@@ -984,7 +983,7 @@ fn prepare_native_program(
     };
     let emitted = super::emitted_closure_compile_host::write_probe_crate(&run, &probe_root, entry)
         .map_err(|cause| format!("V2-NATIVE REFUSAL cause=EmittedCrateNotWritten — {cause}"))?;
-    let crate_dir = emitted.root.clone();
+    let crate_dir = &emitted.root;
     let written = emitted.files.len();
     let closure_identity = emitted_closure_identity(&emitted)?;
     // THE BUILD'S PEAK MUST NOT STACK ON THE EMISSION'S RETAINED ARENA. The emission's resolved
@@ -1008,7 +1007,7 @@ fn prepare_native_program(
     // identity from the crate's own directory; a compiler that cannot be resolved or named is
     // a refusal before the build is paid for.
     let invocation = super::emitted_closure_compile_host::probe_cargo_invocation(
-        &crate_dir,
+        crate_dir,
         &probe_root.target_dir(),
     )
     .map_err(|cause| format!("V2-NATIVE REFUSAL cause={cause}"))?;
@@ -1093,7 +1092,7 @@ fn prepare_native_program(
             cause: PreparationCause::EmittedCompilerBuildFailed,
             message: emitted_build_failed_refusal(
                 probe_root,
-                &crate_dir,
+                crate_dir,
                 &verdict,
                 &format!(
                     "argv={:?} RUSTFLAGS={:?} rustc={rustc}",
@@ -1270,7 +1269,7 @@ fn prepare_native_program(
         seed_identity,
         build,
         _probe_root: probe_root,
-        emitted_crate_dir: Some(crate_dir),
+        emitted_workspace: Some((emitted.root, emitted.modules)),
         restored: false,
     })
 }
@@ -2330,7 +2329,7 @@ fn run_runtime_calibration(prepared: &EmittedPreparation) -> Result<(), String> 
     {
         return Err(refusal);
     }
-    let Some(crate_dir) = &prepared.emitted_crate_dir else {
+    let Some((crate_dir, _)) = &prepared.emitted_workspace else {
         return Err(
             "V2-NATIVE REFUSAL cause=RuntimeCalibrationSuiteNotRun — no emitted workspace to \
                     run counting_allocator_tests against; require a fresh product"
@@ -6818,6 +6817,31 @@ mod emitted_build_not_clean_cause_tests {
     }
 }
 
+/// The workspace writer derives the top package's modules from every partition.
+/// The package's own src/ holds its facade and entry, so listing it would miss
+/// the linked modules. Keep the verdict order stable across partition layouts.
+fn self_host_frontier_verdict(
+    prepared: &EmittedPreparation,
+    controls_passed: bool,
+) -> Result<(&Path, String), String> {
+    let (root, modules) = prepared.emitted_workspace.as_ref().ok_or_else(|| {
+        "V2-NATIVE REFUSAL cause=SelfHostFrontierNoWorkspace — a restored product has no emitted workspace to read the executed closure from"
+            .to_string()
+    })?;
+    let mut closure: Vec<_> = modules.iter().map(String::as_str).collect();
+    closure.sort_unstable();
+    let verdict = format!(
+        "{}\n{}\n",
+        if controls_passed {
+            crate::gunbc_stage0_stage0_emitted_population_manifest::self_host_frontier_verdict_passed_word()
+        } else {
+            crate::gunbc_stage0_stage0_emitted_population_manifest::self_host_frontier_verdict_not_passed_word()
+        },
+        closure.join("\n")
+    );
+    Ok((root.as_path(), verdict))
+}
+
 /// THE SELF-HOST FRONTIER MODE OF THE EXISTING SELF-HOST STEP. The seed builds the emitted driver and
 /// runs the step's controls exactly as `run_self_host` does, then writes the three facts the driver's
 /// `self-host-frontier` mode folds: the controls verdict plus the executed closure (the emit basenames
@@ -6837,39 +6861,8 @@ pub fn run_self_host_frontier(
     {
         eprintln!("[self-host-frontier] control refused: {refusal}");
     }
-    let controls_passed = calibration.is_ok() && door.is_ok();
-    let emitted_dir = prepared.emitted_crate_dir.clone().ok_or_else(|| {
-        "V2-NATIVE REFUSAL cause=SelfHostFrontierNoWorkspace — a restored product has no emitted workspace to read the executed closure from"
-            .to_string()
-    })?;
-    let mut closure = Vec::new();
-    for entry in std::fs::read_dir(emitted_dir.join("src")).map_err(|e| {
-        format!(
-            "V2-NATIVE REFUSAL cause=SelfHostFrontierClosureUnreadable — {}: {e}",
-            emitted_dir.display()
-        )
-    })? {
-        let path = entry
-            .map_err(|e| {
-                format!("V2-NATIVE REFUSAL cause=SelfHostFrontierClosureUnreadable — {e}")
-            })?
-            .path();
-        if path.extension().and_then(|x| x.to_str()) == Some("rs") {
-            if let Some(stem) = path.file_stem().and_then(|x| x.to_str()) {
-                closure.push(stem.to_string());
-            }
-        }
-    }
-    closure.sort();
-    let verdict = format!(
-        "{}\n{}\n",
-        if controls_passed {
-            crate::gunbc_stage0_stage0_emitted_population_manifest::self_host_frontier_verdict_passed_word()
-        } else {
-            crate::gunbc_stage0_stage0_emitted_population_manifest::self_host_frontier_verdict_not_passed_word()
-        },
-        closure.join("\n")
-    );
+    let (emitted_dir, verdict) =
+        self_host_frontier_verdict(&prepared, calibration.is_ok() && door.is_ok())?;
     let crate_dir = super::process_workspace_root().join(stage0_crate_dir);
     let mut observed = Vec::new();
     fn walk(dir: &Path, root: &Path, out: &mut Vec<String>) -> Result<(), String> {
@@ -7027,14 +7020,14 @@ mod native_hit_evidence_tests {
             seed_identity: "seed".to_string(),
             build: observed_build(),
             _probe_root: lane_emit_compile_probe_root().expect("private probe root"),
-            emitted_crate_dir: None,
+            emitted_workspace: None,
             restored: true,
         };
         (bin, prep)
     }
 
     /// A fresh preparation as this run builds it: a real executable, a NON-EMPTY parse identity derived this
-    /// run, and the emitted workspace it built (`emitted_crate_dir: Some`).
+    /// run, and the emitted workspace it built (`emitted_workspace: Some`).
     fn fresh_preparation(dir: &Path, name: &str, bytes: &[u8]) -> (PathBuf, EmittedPreparation) {
         let bin = dir.join(name);
         write_file(&bin, bytes);
@@ -7048,10 +7041,35 @@ mod native_hit_evidence_tests {
             seed_identity: "seed".to_string(),
             build: observed_build(),
             _probe_root: lane_emit_compile_probe_root().expect("private probe root"),
-            emitted_crate_dir: Some(crate_dir),
+            emitted_workspace: Some((crate_dir, vec!["fx_z".into(), "fx_a".into()])),
             restored: false,
         };
         (bin, prep)
+    }
+
+    #[test]
+    fn the_frontier_reports_linked_modules_across_partitions() {
+        let dir = temp_fixture("frontier");
+        let (_, prepared) = fresh_preparation(&dir, "driver", b"binary");
+        let root = dir.join("emitted_crate");
+        for name in ["lib", "main", "emitted_population", "unlinked"] {
+            write_file(&root.join(format!("src/{name}.rs")), b"");
+        }
+        for name in ["fx_a", "fx_z", "stray"] {
+            write_file(&root.join(format!("src/v1/stage0/src/{name}.rs")), b"");
+        }
+        let (path, verdict) = self_host_frontier_verdict(&prepared, true).unwrap();
+        assert_eq!(path, root.as_path());
+        assert_eq!(verdict, "controls-passed\nfx_a\nfx_z\n");
+        assert_eq!(
+            self_host_frontier_verdict(&prepared, false).unwrap().1,
+            "controls-not-passed\nfx_a\nfx_z\n"
+        );
+        let (_, bare) = restored_preparation(&dir, "bare", b"binary");
+        assert!(self_host_frontier_verdict(&bare, true)
+            .unwrap_err()
+            .contains("cause=SelfHostFrontierNoWorkspace"));
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
@@ -7213,11 +7231,11 @@ mod native_hit_evidence_tests {
             None
         );
 
-        let workspace = prep.emitted_crate_dir.take();
+        let workspace = prep.emitted_workspace.take();
         assert_eq!(native_hit_consumer_refusal(CliProduct, &prep), None);
         assert!(native_hit_consumer_refusal(SelfHostCalibration, &prep).is_some());
 
-        prep.emitted_crate_dir = workspace;
+        prep.emitted_workspace = workspace;
         prep.parse_compiler_identity.clear();
         assert_eq!(
             native_hit_consumer_refusal(SelfHostCalibration, &prep),
@@ -7676,8 +7694,8 @@ mod native_served_workspace_tests {
             prepared.restored,
             "the preparation came from the store, not a fresh build"
         );
-        let served = prepared
-            .emitted_crate_dir
+        let (served, _) = prepared
+            .emitted_workspace
             .as_ref()
             .expect("the served restore writes the producer's workspace");
         assert!(
@@ -7711,8 +7729,8 @@ mod native_served_workspace_tests {
             prepared.restored,
             "the preparation came from the store, not a fresh build"
         );
-        let served = prepared
-            .emitted_crate_dir
+        let (served, _) = prepared
+            .emitted_workspace
             .as_ref()
             .expect("the served restore writes the producer's workspace");
         assert!(
@@ -7724,6 +7742,11 @@ mod native_served_workspace_tests {
             None,
             "the calibration operation admits the served product and runs its suite live"
         );
+        let (_, verdict) = self_host_frontier_verdict(&prepared, true).unwrap();
+        let entry = crate::gunbc_rust_emitted_edge::rust_module_emit_filename(
+            "v2.compiler.source_root_eval".to_string(),
+        );
+        assert!(verdict.lines().skip(1).any(|name| name == entry));
     }
 
     #[test]
