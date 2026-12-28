@@ -1,0 +1,71 @@
+module gunbc.tailscale_oauth_client
+
+
+type TailscaleOAuthClient {
+  purpose: std.types.NonEmptyStr
+  recorded_as: std.decl_ref.DeclarationRef
+  client_id: std.types.NonEmptyStr?
+  secret: extdeps.cloud.gcp.secret_ref.SecretRef
+  scopes: std.types.List<extdeps.tailscale.oauth.TailscaleOAuthScope>
+  tags: std.types.List<std.types.NonEmptyStr>
+}
+
+fn tailscale_oauth_client_scope_wires(client: TailscaleOAuthClient) -> std.types.List<String> {
+  map(
+    extdeps.tailscale.oauth.tailscale_oauth_scopes_to_create(wanted: client.scopes),
+    s => extdeps.tailscale.oauth.tailscale_oauth_scope_wire(scope: s) as String,
+  )
+}
+
+fn tailscale_oauth_client_tag_wires(client: TailscaleOAuthClient) -> std.types.List<String> {
+  map(client.tags, t => t as String)
+}
+
+type TailscaleOAuthClientStanding
+  = OAuthClientRecorded { client_id: std.types.NonEmptyStr }
+  | OAuthClientOwed { obligation: std.types.NonEmptyStr }
+
+fn tailscale_oauth_client_standing(client: TailscaleOAuthClient) -> TailscaleOAuthClientStanding {
+  match client.client_id {
+    std.optional.Present { value: id } => OAuthClientRecorded { client_id: id }
+    std.optional.Absent => OAuthClientOwed {
+      obligation: join([
+        "no Tailscale OAuth client id is recorded (", std.decl_ref.declaration_ref_display_key(ref: client.recorded_as),
+        "): create the OAuth client with scopes [", join(tailscale_oauth_client_scope_wires(client: client), ", "),
+        "] and tags [", join(tailscale_oauth_client_tag_wires(client: client), ", "),
+        "], store its secret as version ", client.secret.version as String, " of ", client.secret.secret as String,
+        ", and record its id in that row",
+      ], "") as std.types.NonEmptyStr,
+    }
+  }
+}
+
+fn tailscale_same_members(a: std.types.List<String>, b: std.types.List<String>) -> Bool {
+  all(a, x => any(b, y => y == x)) && all(b, x => any(a, y => y == x))
+}
+
+type TailscaleOAuthClientVerdict
+  = OAuthClientAsDeclared
+  | OAuthClientDiffers { cause: String }
+
+fn tailscale_oauth_client_verdict(
+  client: TailscaleOAuthClient,
+  client_id: std.types.NonEmptyStr,
+  seen: extdeps.tailscale.key_api.TailscaleKey,
+) -> TailscaleOAuthClientVerdict {
+  let scopes = match seen.scopes { std.optional.Present { value: s } => s std.optional.Absent => [] }
+  let tags = match seen.tags { std.optional.Present { value: t } => t std.optional.Absent => [] }
+  if seen.id != (client_id as String) {
+    OAuthClientDiffers { cause: "Tailscale answered about another credential than the one asked for" }
+  } else if seen.key_type != Present { value: extdeps.tailscale.key_api.tailscale_key_type_client as String } {
+    OAuthClientDiffers { cause: "the recorded id does not belong to an OAuth client" }
+  } else if seen.invalid == Present { value: true } {
+    OAuthClientDiffers { cause: "the credential has been revoked" }
+  } else if !tailscale_same_members(a: scopes, b: tailscale_oauth_client_scope_wires(client: client)) {
+    OAuthClientDiffers { cause: concat("the credential's scope is not exactly ", join(tailscale_oauth_client_scope_wires(client: client), ", ")) }
+  } else if !tailscale_same_members(a: tags, b: tailscale_oauth_client_tag_wires(client: client)) {
+    OAuthClientDiffers { cause: concat("the credential's tags are not exactly ", join(tailscale_oauth_client_tag_wires(client: client), ", ")) }
+  } else {
+    OAuthClientAsDeclared
+  }
+}

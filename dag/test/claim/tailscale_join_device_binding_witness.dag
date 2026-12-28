@@ -338,20 +338,22 @@ test fn a_serving_host_must_carry_the_serving_tag() -> Bool {
 fn plan_in(
   boot_read: std.optional.Optional<gunbc.host.host_boot_id.HostBootId>,
   state: extdeps.tailscale.join.TailscaleJoinState,
-  key_refusal: std.optional.Optional<String>,
+  key_access: gunbc.tailscale_join_converge.TailscaleJoinKeyAccess,
 ) -> gunbc.tailscale_join_converge.TailscaleJoinPlan {
   gunbc.tailscale_join_converge.tailscale_join_plan(
     host: gunbc.fleet.fleet_host_identity.operator_host_6ce85c,
     boot: boot_read,
     observation: gunbc.tailscale_join_converge.JoinObsInstalled { join_state: state },
-    key_refusal: key_refusal,
+    key_access: key_access,
   )
 }
 
-fn key_refusal_after_it_lapsed() -> std.optional.Optional<String> {
-  gunbc.tailscale_join_converge.tailscale_join_key_refusal(
-    today: extdeps.units.iso8601_calendar.iso8601_civil_date(year: 2026, month: 12, day: 27),
-  )
+fn credential_open() -> gunbc.tailscale_join_converge.TailscaleJoinKeyAccess {
+  gunbc.tailscale_join_converge.KeyAccessOpen { token: "fixture" as Secret, earlier_keys: gunbc.tailscale_join_key.UnusedJoinKeysGone { removed: 0 } }
+}
+
+fn credential_refused() -> gunbc.tailscale_join_converge.TailscaleJoinKeyAccess {
+  gunbc.tailscale_join_converge.KeyAccessRefused { cause: "the credential has been revoked" }
 }
 
 fn plan_refused_for(plan: gunbc.tailscale_join_converge.TailscaleJoinPlan, why: String) -> Bool {
@@ -363,32 +365,35 @@ fn plan_refused_for(plan: gunbc.tailscale_join_converge.TailscaleJoinPlan, why: 
 
 fn plan_joins(plan: gunbc.tailscale_join_converge.TailscaleJoinPlan) -> Bool {
   match plan {
-    gunbc.tailscale_join_converge.JoinPlanPlaceAndJoin { host: _, tailnet_name: _, hostname: _, boot: _, package_action: _ } => true
+    gunbc.tailscale_join_converge.JoinPlanPlaceAndJoin { host: _, tailnet_name: _, hostname: _, boot: _, package_action: _, token: _ } => true
     _ => false
   }
 }
 
-test fn a_joined_machine_is_read_back_after_the_key_lapsed() -> Bool {
+test fn a_joined_machine_is_read_back_without_the_credential() -> Bool {
   match plan_in(
     boot_read: boot(run: this_boot),
     state: extdeps.tailscale.join.JoinStateJoinedWithRequiredTag { self_tags: ["tag:ci", "tag:serving"] },
-    key_refusal: key_refusal_after_it_lapsed(),
+    key_access: gunbc.tailscale_join_converge.KeyAccessNotAsked,
   ) {
     gunbc.tailscale_join_converge.JoinPlanNoop { host: _, tailnet_name: _, boot: _, reason: _ } => true
     _ => false
   }
 }
 
-test fn a_machine_that_must_join_is_refused_after_the_key_lapsed() -> Bool {
+test fn a_machine_that_must_join_is_refused_with_the_credential() -> Bool {
   plan_refused_for(
-    plan: plan_in(boot_read: boot(run: this_boot), state: extdeps.tailscale.join.JoinStateNeedsLogin, key_refusal: key_refusal_after_it_lapsed()),
-    why: "expired on 2026-12-19",
+    plan: plan_in(boot_read: boot(run: this_boot), state: extdeps.tailscale.join.JoinStateNeedsLogin, key_access: credential_refused()),
+    why: "the credential has been revoked",
+  ) && plan_refused_for(
+    plan: plan_in(boot_read: boot(run: this_boot), state: extdeps.tailscale.join.JoinStateNeedsLogin, key_access: gunbc.tailscale_join_converge.KeyAccessNotAsked),
+    why: "was not opened for this machine",
   )
 }
 
 test fn a_machine_whose_boot_id_is_unread_is_refused_before_the_key() -> Bool {
   plan_refused_for(
-    plan: plan_in(boot_read: Absent, state: extdeps.tailscale.join.JoinStateNeedsLogin, key_refusal: Absent),
+    plan: plan_in(boot_read: Absent, state: extdeps.tailscale.join.JoinStateNeedsLogin, key_access: credential_open()),
     why: "boot id could not be read",
   )
 }
@@ -402,7 +407,7 @@ fn state_named(name: String) -> extdeps.tailscale.join.TailscaleJoinState {
 
 fn refused_under_its_own_name(name: String) -> Bool {
   plan_refused_for(
-    plan: plan_in(boot_read: boot(run: this_boot), state: state_named(name: name), key_refusal: Absent),
+    plan: plan_in(boot_read: boot(run: this_boot), state: state_named(name: name), key_access: credential_open()),
     why: concat("the node reports ", name),
   )
 }
@@ -419,13 +424,13 @@ test fn a_state_that_asks_for_no_login_is_not_joined() -> Bool {
 
 test fn a_state_name_that_tailscale_does_not_have_is_not_joined() -> Bool {
   plan_refused_for(
-    plan: plan_in(boot_read: boot(run: this_boot), state: state_named(name: "Paused"), key_refusal: Absent),
+    plan: plan_in(boot_read: boot(run: this_boot), state: state_named(name: "Paused"), key_access: credential_open()),
     why: "none of the state names",
   )
 }
 
 test fn only_a_machine_that_asks_for_a_login_is_joined() -> Bool {
-  plan_joins(plan: plan_in(boot_read: boot(run: this_boot), state: state_named(name: "NeedsLogin"), key_refusal: Absent))
+  plan_joins(plan: plan_in(boot_read: boot(run: this_boot), state: state_named(name: "NeedsLogin"), key_access: credential_open()))
 }
 
 data placed_path: String = "/etc/gunbc-tailscale/fleet-auth.key"
@@ -471,16 +476,18 @@ test fn a_key_is_gone_when_both_paths_read_absent() -> Bool {
     == "tailscale_join key_copy=gone read_absent=/etc/gunbc-tailscale/fleet-auth.key,/etc/gunbc-tailscale/fleet-auth.key.gunbc-staging\n"
 }
 
-fn run_over(key_copy: gunbc.tailscale_join_converge.TailscaleJoinKeyCopy) -> std.types.List<gunbc.tailscale_join_converge.TailscaleJoinRun> {
+fn run_over(key_copy: gunbc.tailscale_join_converge.TailscaleJoinKeyCopy, key_access: gunbc.tailscale_join_converge.TailscaleJoinKeyAccess) -> std.types.List<gunbc.tailscale_join_converge.TailscaleJoinRun> {
   match bound(r: the_right_device()) {
     gunbc.tailscale_join_converge.JoinReadbackOk { device: d } => [
       gunbc.tailscale_join_converge.TailscaleJoinRun {
         outcome: gunbc.tailscale_join_converge.JoinConvergedNoop { tailnet_name: named, device: d },
         key_copy: key_copy,
+        key_access: key_access,
       },
       gunbc.tailscale_join_converge.TailscaleJoinRun {
         outcome: gunbc.tailscale_join_converge.JoinConverged { tailnet_name: named, installed: true, placement_action: "placed", device: d },
         key_copy: key_copy,
+        key_access: key_access,
       },
     ]
     gunbc.tailscale_join_converge.JoinReadbackFailed { cause: _, device: _ } => []
@@ -488,18 +495,34 @@ fn run_over(key_copy: gunbc.tailscale_join_converge.TailscaleJoinKeyCopy) -> std
 }
 
 test fn a_run_settles_only_when_the_key_copy_is_gone() -> Bool {
-  let gone = run_over(key_copy: key_copy_after(readings: both_paths_read_absent()))
-  let left = run_over(key_copy: key_copy_after(readings: [removed(path: placed_path, rm_exit: 0, left: gunbc.fleet.host_credential_custody_converge.CustodyPathNotThere)]))
+  let gone = run_over(key_copy: key_copy_after(readings: both_paths_read_absent()), key_access: credential_open())
+  let left = run_over(
+    key_copy: key_copy_after(readings: [removed(path: placed_path, rm_exit: 0, left: gunbc.fleet.host_credential_custody_converge.CustodyPathNotThere)]),
+    key_access: credential_open(),
+  )
   gone.count() == 2
     && left.count() == 2
     && all(gone, r => gunbc.tailscale_join_converge.tailscale_join_run_settled(run: r))
     && all(left, r => !gunbc.tailscale_join_converge.tailscale_join_run_settled(run: r))
 }
 
+test fn a_run_settles_only_when_no_key_of_the_tailnet_stays_usable() -> Bool {
+  let usable = gunbc.tailscale_join_converge.KeyAccessOpen {
+    token: "fixture" as Secret,
+    earlier_keys: gunbc.tailscale_join_key.UnusedJoinKeysOpen { cause: "keys made for this machine that can still be used: 1" },
+  }
+  let runs = run_over(key_copy: key_copy_after(readings: both_paths_read_absent()), key_access: usable)
+  runs.count() == 2
+    && all(runs, r => !gunbc.tailscale_join_converge.tailscale_join_run_settled(run: r))
+    && gunbc.tailscale_join_converge.tailscale_join_unused_keys_line(key_access: usable)
+      == "tailscale_join unused_keys=open cause=a join key made for this machine may still be usable: keys made for this machine that can still be used: 1\n"
+}
+
 test fn a_refused_join_names_a_key_copy_that_stayed() -> Bool {
   let run = gunbc.tailscale_join_converge.TailscaleJoinRun {
     outcome: gunbc.tailscale_join_converge.JoinRefused { host: gunbc.fleet.fleet_host_identity.operator_host_6ce85c, cause: "tailscale up exit=1", device: gunbc.tailscale_join_converge.DeviceWasNotRead },
     key_copy: key_copy_after(readings: [removed(path: placed_path, rm_exit: 1, left: gunbc.fleet.host_credential_custody_converge.CustodyPathNotThere), removed(path: staged_path, rm_exit: 0, left: gunbc.fleet.host_credential_custody_converge.CustodyPathNotThere)]),
+    key_access: credential_open(),
   }
   let receipt = gunbc.tailscale_join_converge.tailscale_join_run_receipt(run: run)
   std.algebra.string_contains(s: receipt, pattern: "outcome=refused device=not_read cause=tailscale up exit=1")

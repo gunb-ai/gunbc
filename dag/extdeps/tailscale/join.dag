@@ -99,60 +99,6 @@ fn tailscale_auth_key_policy_admit(policy: TailscaleAuthKeyPolicy) -> TailscaleA
   }
 }
 
-type TailscaleAuthKeyExpiryVerdict =
-    AuthKeyExpiredOn { on: extdeps.units.iso8601_calendar.Iso8601CivilDate }
-  | AuthKeyStillValid
-  | AuthKeyExpiryUnverifiable { detail: String }
-
-fn tailscale_auth_key_expiry_verdict(
-  expires_on: extdeps.units.iso8601_calendar.Iso8601CivilDate,
-  today: extdeps.units.iso8601_calendar.Iso8601CivilDate,
-) -> TailscaleAuthKeyExpiryVerdict {
-  let parts_ok = extdeps.units.iso8601_calendar.iso8601_utc_instant_parts_are_valid(
-    year: expires_on.year,
-    month: expires_on.month,
-    day: expires_on.day,
-    hour: 0,
-    minute: 0,
-    second: 0,
-  ) && extdeps.units.iso8601_calendar.iso8601_utc_instant_parts_are_valid(
-    year: today.year,
-    month: today.month,
-    day: today.day,
-    hour: 0,
-    minute: 0,
-    second: 0,
-  )
-  let expires_days = extdeps.units.iso8601_calendar.iso8601_days_from_civil(y: expires_on.year, m: expires_on.month, d: expires_on.day)
-  let today_days = extdeps.units.iso8601_calendar.iso8601_days_from_civil(y: today.year, m: today.month, d: today.day)
-  if parts_ok == false {
-    AuthKeyExpiryUnverifiable {
-      detail: join(
-        [
-          "expires_on=",
-          to_string(expires_on.year),
-          "/",
-          to_string(expires_on.month),
-          "/",
-          to_string(expires_on.day),
-          " today=",
-          to_string(today.year),
-          "/",
-          to_string(today.month),
-          "/",
-          to_string(today.day),
-          " is outside the calendar; no checked constructor would have produced it",
-        ],
-        "",
-      )
-    }
-  } else if today_days > expires_days {
-    AuthKeyExpiredOn { on: expires_on }
-  } else {
-    AuthKeyStillValid
-  }
-}
-
 type TailscaleAuthKeyFile sole_constructor {
   path: std.types.NonEmptyStr,
 }
