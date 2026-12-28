@@ -108,16 +108,23 @@ fn two_module_room(heat: std.types.List<gunbc.compute.machine_room.HeatReading>)
   )
 }
 
+fn is_second_module_unread(r: gunbc.compute.machine_room.RoomRefusal) -> Bool {
+  is_unread_sensor(r: r, sensor: test.fixture.machine_room_inputs.second_memory_sensor)
+}
+
+fn is_no_roster(r: gunbc.compute.machine_room.RoomRefusal) -> Bool {
+  match r { gunbc.compute.machine_room.NoSensorRoster => true _ => false }
+}
+
 test fn one_cool_module_does_not_stand_in_for_another_that_was_not_read() -> Bool {
   let one = memory_below_limit(by: 40)
   let second = test.fixture.machine_room_inputs.reading(
     host: gunbc.fleet.fleet_intent.srv4_host.identity, card: std.optional.Absent, part: gunbc.compute.part_temperature_limit.HeatedMemory,
     sensor: test.fixture.machine_room_inputs.second_memory_sensor, celsius: 40, read_at: test.fixture.machine_room_inputs.now)
   let disabled = gunbc.compute.machine_room.HeatReading { read_on: second.read_on, part: second.part, sensor: second.sensor, sample: product.host_health.TemperatureSensorDisabled, read_at: second.read_at }
-  let missed = fn(r: gunbc.compute.machine_room.RoomRefusal) { is_unread_sensor(r: r, sensor: test.fixture.machine_room_inputs.second_memory_sensor) }
   test.fixture.machine_room_inputs.takes(room: two_module_room(heat: concat(one, [second])))
-    && test.fixture.machine_room_inputs.refuses_only(room: two_module_room(heat: one), is_cause: missed)
-    && test.fixture.machine_room_inputs.refuses_only(room: two_module_room(heat: concat(one, [disabled])), is_cause: missed)
+    && test.fixture.machine_room_inputs.refuses_only(room: two_module_room(heat: one), is_cause: is_second_module_unread)
+    && test.fixture.machine_room_inputs.refuses_only(room: two_module_room(heat: concat(one, [disabled])), is_cause: is_second_module_unread)
 }
 
 test fn a_machine_whose_sensors_are_not_recorded_refuses() -> Bool {
@@ -126,7 +133,7 @@ test fn a_machine_whose_sensors_are_not_recorded_refuses() -> Bool {
     circuits: [test.fixture.machine_room_inputs.circuit], heat: memory_below_limit(by: 40), loads: test.fixture.machine_room_inputs.draw(watts: 100),
     before: gunbc.compute.machine_room.TookNewWork, health: gunbc.compute.machine_room.HealthCheckMissing, now: test.fixture.machine_room_inputs.now,
   )
-  test.fixture.machine_room_inputs.refuses_only(room: room, is_cause: fn(r) { match r { gunbc.compute.machine_room.NoSensorRoster => true _ => false } })
+  test.fixture.machine_room_inputs.refuses_only(room: room, is_cause: is_no_roster)
 }
 
 fn srv1_room(heat: std.types.List<gunbc.compute.machine_room.HeatReading>) -> gunbc.compute.machine_room.MachineRoom {
