@@ -129,9 +129,14 @@ fn path_of_call(r: v2.std.operation_realization.DispatchRecord) -> String? {
   v2.std.operation_realization.operation_input_text(invocation: r.invocation, name: "path")
 }
 
+fn path_has_no_escaping_segment(p: String) -> Bool {
+  all(std.host_text.string_split_on(s: p, delimiter: "/"), seg => seg != "..")
+}
+
 fn path_lies_in_the_store(p: String) -> Bool {
   let root = test.claim.host.managed_host_unit_hold_store_host_witness.unit_hold_store_prefix()
-  p == root || starts_with(s: p, prefix: join([root, "/"], ""))
+  let inside = p == root || starts_with(s: p, prefix: join([root, "/"], ""))
+  inside && test.claim.host.managed_host_unit_hold_store_host_witness.path_has_no_escaping_segment(p: p)
 }
 
 fn call_is_a_read_of_the_srv2_capture(r: v2.std.operation_realization.DispatchRecord) -> Bool {
@@ -175,6 +180,14 @@ fn hostname_once_then_a_write_in_the_store(route: std.types.List<v2.std.operatio
     && count(filter(route, r => r.invocation.at.service == "Filesystem" && starts_with(s: r.invocation.at.operation, prefix: "Write") && match test.claim.host.managed_host_unit_hold_store_host_witness.path_of_call(r: r) {
       std.optional.Present { value: p } => test.claim.host.managed_host_unit_hold_store_host_witness.path_lies_in_the_store(p: p)
       std.optional.Absent => false
+    } && match r.outcome {
+      v2.std.operation_realization.DispatchObserved { observation: v2.std.operation_realization.FileObserved { observation: extdeps.transports.file.FileOperationSucceeded { byte_count: _, content: _ } } } => true
+      v2.std.operation_realization.DispatchObserved { observation: v2.std.operation_realization.FileObserved { observation: extdeps.transports.file.FileOperationFailed { kind: _, error: _ } } } => false
+      v2.std.operation_realization.DispatchObserved { observation: v2.std.operation_realization.ShellObserved } => false
+      v2.std.operation_realization.DispatchWorkerKilled { committed: _ } => false
+      v2.std.operation_realization.DispatchHarnessFault { reason: _ } => false
+      v2.std.operation_realization.DispatchUnbound { cause: _ } => false
+      v2.std.operation_realization.DispatchCallbackFailed { stage: _, cause: _ } => false
     })) >= 1
 }
 
@@ -264,7 +277,7 @@ test fn w_a_second_take_on_the_store_host_is_refused_as_already_held() -> Bool {
   }
 }
 
-fn hand_call(service: String, operation: String, path: String?) -> v2.std.operation_realization.DispatchRecord {
+fn hand_call(service: String, operation: String, path: String?, outcome: v2.std.operation_realization.DispatchOutcome) -> v2.std.operation_realization.DispatchRecord {
   v2.std.operation_realization.DispatchRecord {
     ordinal: 0,
     invocation: std.operation_argv.BoundOperationInvocation {
@@ -277,7 +290,7 @@ fn hand_call(service: String, operation: String, path: String?) -> v2.std.operat
     realization: "hand-made census record" as std.types.NonEmptyStr,
     dispatched_at: std.measure.second(count: 0),
     completed_at: std.measure.second(count: 0),
-    outcome: v2.std.operation_realization.DispatchHarnessFault { reason: "hand-made census record" as std.types.NonEmptyStr },
+    outcome: outcome,
   }
 }
 
@@ -296,25 +309,39 @@ fn store_prefix_without_a_leading_slash() -> String {
   join(filter(std.host_text.string_split_on(s: test.claim.host.managed_host_unit_hold_store_host_witness.unit_hold_store_prefix(), delimiter: "/"), p => p != ""), "/")
 }
 
+fn succeeded_file_outcome() -> v2.std.operation_realization.DispatchOutcome {
+  v2.std.operation_realization.DispatchObserved { observation: v2.std.operation_realization.FileObserved { observation: extdeps.transports.file.FileOperationSucceeded { byte_count: std.measure.byte_size(count: std.nat.Nat.Zero), content: "" } } }
+}
+
+fn failed_file_outcome() -> v2.std.operation_realization.DispatchOutcome {
+  v2.std.operation_realization.DispatchObserved { observation: v2.std.operation_realization.FileObserved { observation: extdeps.transports.file.FileOperationFailed { kind: extdeps.filesystem.filesystem_io.FilesystemNotFound, error: "" } } }
+}
+
+fn succeeded_shell_outcome() -> v2.std.operation_realization.DispatchOutcome {
+  v2.std.operation_realization.DispatchObserved { observation: v2.std.operation_realization.ShellObserved { observation: extdeps.transports.shell.ShellProcessExited { exit_code: 0, stdout: "", stderr: "" } } }
+}
+
 fn capture_read_if_the_capture_is_discharged() -> v2.std.operation_realization.DispatchRecord? {
   match test.claim.host.managed_host_unit_hold_store_host_witness.srv2_fru_capture_path() {
-    std.optional.Present { value: cp } => std.optional.Present { value: test.claim.host.managed_host_unit_hold_store_host_witness.hand_call(service: "Filesystem", operation: "Read", path: std.optional.Present { value: cp }) }
+    std.optional.Present { value: cp } => std.optional.Present { value: test.claim.host.managed_host_unit_hold_store_host_witness.hand_call(service: "Filesystem", operation: "Read", path: std.optional.Present { value: cp }, outcome: test.claim.host.managed_host_unit_hold_store_host_witness.succeeded_file_outcome()) }
     std.optional.Absent => std.optional.Absent
   }
 }
 
 test fn w_the_census_predicates_answer_for_hand_made_routes() -> Bool {
-  let hostname = test.claim.host.managed_host_unit_hold_store_host_witness.hand_call(service: "os.Hostname", operation: "ReadShort", path: std.optional.Absent)
+  let hostname = test.claim.host.managed_host_unit_hold_store_host_witness.hand_call(service: "os.Hostname", operation: "ReadShort", path: std.optional.Absent, outcome: test.claim.host.managed_host_unit_hold_store_host_witness.succeeded_shell_outcome())
   let capture_read = test.claim.host.managed_host_unit_hold_store_host_witness.capture_read_if_the_capture_is_discharged()
-  let store_write = test.claim.host.managed_host_unit_hold_store_host_witness.hand_call(service: "Filesystem", operation: "WriteCreateNew", path: std.optional.Present { value: test.claim.host.managed_host_unit_hold_store_host_witness.store_slot_path() })
-  let under_store_read = test.claim.host.managed_host_unit_hold_store_host_witness.hand_call(service: "Filesystem", operation: "Read", path: std.optional.Present { value: test.claim.host.managed_host_unit_hold_store_host_witness.store_slot_path() })
-  let relative_store_list = test.claim.host.managed_host_unit_hold_store_host_witness.hand_call(service: "Filesystem", operation: "List", path: std.optional.Present { value: test.claim.host.managed_host_unit_hold_store_host_witness.store_prefix_without_a_leading_slash() })
-  let other_read = test.claim.host.managed_host_unit_hold_store_host_witness.hand_call(service: "Filesystem", operation: "Read", path: std.optional.Present { value: "/etc/hostname" })
-  let capture_write = test.claim.host.managed_host_unit_hold_store_host_witness.hand_call(service: "Filesystem", operation: "WriteCreateNew", path: std.optional.Present { value: test.claim.host.managed_host_unit_hold_store_host_witness.capture_path_for_the_hand_made_records() })
-  let env_call = test.claim.host.managed_host_unit_hold_store_host_witness.hand_call(service: "shell.Env", operation: "Read", path: std.optional.Absent)
-  let filesystem_without_path = test.claim.host.managed_host_unit_hold_store_host_witness.hand_call(service: "Filesystem", operation: "List", path: std.optional.Absent)
-  let write_outside = test.claim.host.managed_host_unit_hold_store_host_witness.hand_call(service: "Filesystem", operation: "WriteCreateNew", path: std.optional.Present { value: "/etc/x" })
-  let write_beside_the_store = test.claim.host.managed_host_unit_hold_store_host_witness.hand_call(service: "Filesystem", operation: "WriteCreateNew", path: std.optional.Present { value: join([test.claim.host.managed_host_unit_hold_store_host_witness.unit_hold_store_prefix(), "-old/x"], "") })
+  let store_write = test.claim.host.managed_host_unit_hold_store_host_witness.hand_call(service: "Filesystem", operation: "WriteCreateNew", path: std.optional.Present { value: test.claim.host.managed_host_unit_hold_store_host_witness.store_slot_path() }, outcome: test.claim.host.managed_host_unit_hold_store_host_witness.succeeded_file_outcome())
+  let under_store_read = test.claim.host.managed_host_unit_hold_store_host_witness.hand_call(service: "Filesystem", operation: "Read", path: std.optional.Present { value: test.claim.host.managed_host_unit_hold_store_host_witness.store_slot_path() }, outcome: test.claim.host.managed_host_unit_hold_store_host_witness.succeeded_file_outcome())
+  let relative_store_list = test.claim.host.managed_host_unit_hold_store_host_witness.hand_call(service: "Filesystem", operation: "List", path: std.optional.Present { value: test.claim.host.managed_host_unit_hold_store_host_witness.store_prefix_without_a_leading_slash() }, outcome: test.claim.host.managed_host_unit_hold_store_host_witness.succeeded_file_outcome())
+  let other_read = test.claim.host.managed_host_unit_hold_store_host_witness.hand_call(service: "Filesystem", operation: "Read", path: std.optional.Present { value: "/etc/hostname" }, outcome: test.claim.host.managed_host_unit_hold_store_host_witness.succeeded_file_outcome())
+  let capture_write = test.claim.host.managed_host_unit_hold_store_host_witness.hand_call(service: "Filesystem", operation: "WriteCreateNew", path: std.optional.Present { value: test.claim.host.managed_host_unit_hold_store_host_witness.capture_path_for_the_hand_made_records() }, outcome: test.claim.host.managed_host_unit_hold_store_host_witness.succeeded_file_outcome())
+  let env_call = test.claim.host.managed_host_unit_hold_store_host_witness.hand_call(service: "shell.Env", operation: "Get", path: std.optional.Absent, outcome: test.claim.host.managed_host_unit_hold_store_host_witness.succeeded_shell_outcome())
+  let filesystem_without_path = test.claim.host.managed_host_unit_hold_store_host_witness.hand_call(service: "Filesystem", operation: "List", path: std.optional.Absent, outcome: test.claim.host.managed_host_unit_hold_store_host_witness.succeeded_file_outcome())
+  let write_outside = test.claim.host.managed_host_unit_hold_store_host_witness.hand_call(service: "Filesystem", operation: "WriteCreateNew", path: std.optional.Present { value: "/etc/x" }, outcome: test.claim.host.managed_host_unit_hold_store_host_witness.failed_file_outcome())
+  let write_beside_the_store = test.claim.host.managed_host_unit_hold_store_host_witness.hand_call(service: "Filesystem", operation: "WriteCreateNew", path: std.optional.Present { value: join([test.claim.host.managed_host_unit_hold_store_host_witness.unit_hold_store_prefix(), "-old/x"], "") }, outcome: test.claim.host.managed_host_unit_hold_store_host_witness.failed_file_outcome())
+  let write_escaping = test.claim.host.managed_host_unit_hold_store_host_witness.hand_call(service: "Filesystem", operation: "WriteCreateNew", path: std.optional.Present { value: join([test.claim.host.managed_host_unit_hold_store_host_witness.unit_hold_store_prefix(), "/../outside"], "") }, outcome: test.claim.host.managed_host_unit_hold_store_host_witness.succeeded_file_outcome())
+  let failed_write = test.claim.host.managed_host_unit_hold_store_host_witness.hand_call(service: "Filesystem", operation: "WriteCreateNew", path: std.optional.Present { value: test.claim.host.managed_host_unit_hold_store_host_witness.store_slot_path() }, outcome: test.claim.host.managed_host_unit_hold_store_host_witness.failed_file_outcome())
   (match capture_read {
     std.optional.Present { value: cr } => test.claim.host.managed_host_unit_hold_store_host_witness.hostname_once_and_everything_else_is_a_capture_read(route: [hostname, cr])
     std.optional.Absent => test.claim.host.managed_host_unit_hold_store_host_witness.hostname_once_and_everything_else_is_a_capture_read(route: [hostname])
@@ -333,4 +360,6 @@ test fn w_the_census_predicates_answer_for_hand_made_routes() -> Bool {
     && !test.claim.host.managed_host_unit_hold_store_host_witness.hostname_once_then_a_write_in_the_store(route: [hostname, write_outside])
     && !test.claim.host.managed_host_unit_hold_store_host_witness.hostname_once_then_a_write_in_the_store(route: [hostname, write_beside_the_store])
     && !test.claim.host.managed_host_unit_hold_store_host_witness.hostname_once_then_a_write_in_the_store(route: [hostname])
+    && !test.claim.host.managed_host_unit_hold_store_host_witness.hostname_once_then_a_write_in_the_store(route: [hostname, write_escaping])
+    && !test.claim.host.managed_host_unit_hold_store_host_witness.hostname_once_then_a_write_in_the_store(route: [hostname, failed_write])
 }
