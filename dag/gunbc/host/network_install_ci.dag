@@ -209,15 +209,9 @@ fn network_install_ci_dispatch_line(dispatch_id: std.types.NonEmptyStr) -> Strin
   concat(network_install_ci_dispatch_label, concat(dispatch_id as String, "\n"))
 }
 
-data network_install_ci_receipt_closing_line: String = "end of receipt\n"
-
-fn network_install_ci_written_body(body: String) -> String {
-  concat(body, network_install_ci_receipt_closing_line)
-}
-
 fn network_install_ci_receipt_names_dispatch(content: String, dispatch_id: std.types.NonEmptyStr) -> Bool {
   std.algebra.string_contains(s: content, pattern: concat("\n", network_install_ci_dispatch_line(dispatch_id: dispatch_id)))
-    && ends_with(s: content, suffix: network_install_ci_receipt_closing_line)
+    && ends_with(s: content, suffix: gunbc.host.network_install_ci_receipt_text.network_install_ci_receipt_closing_line)
 }
 
 fn network_install_ci_env_text(name: String) -> String {
@@ -707,6 +701,7 @@ fn network_install_ci_committed_missing(host: product.host_identity.HostIdentity
     + network_install_ci_disk_missing(host: host)
     + network_install_ci_contents_missing(host: host)
     + network_install_ci_client_missing(host: host)
+    + network_install_ci_boot_nic_missing(host: host)
     + network_install_ci_chain_missing(host: host)
     + network_install_ci_binding_missing(host: host, decided_at: decided_at)
     + network_install_ci_trust_missing()
@@ -727,8 +722,8 @@ fn network_install_ci_boot_subject_missing_in(rows: std.types.List<gunbc.machine
       std.optional.Absent => []
       std.optional.Present { value: controller_row } => match network_install_ci_route(row: controller_row) {
         std.optional.Absent => []
-        std.optional.Present { value: route } => match gunbc.host.host_capability_row.host_capability_row(evidence: gunbc.host.megarac_managed_host.megarac_operation_evidence(), access: evidence.access) {
-          gunbc.host.host_capability_row.HostCapabilityRowResolved { lookup: gunbc.host.bmc_release_capability_catalog.MegaRacReleaseCapabilityKnown { row: capability_row } } =>
+        std.optional.Present { value: route } => match network_install_ci_capability_row_for(evidence: evidence) {
+          std.optional.Present { value: capability_row } =>
             match gunbc.host.install_boot_subject.admit_install_boot_subject_with_controller_row(
               population: gunbc.machine_intake.arrival_subject.arrival_converge_population,
               managed: network_install_ci_managed_list(),
@@ -747,10 +742,7 @@ fn network_install_ci_boot_subject_missing_in(rows: std.types.List<gunbc.machine
                     cause: gunbc.host.network_install.network_install_boot_subject_cause_text(cause: cause) as std.types.NonEmptyStr,
                   } ]
             }
-          gunbc.host.host_capability_row.HostCapabilityRowResolved { lookup: gunbc.host.bmc_release_capability_catalog.MegaRacReleaseCapabilityUncatalogued { firmware: _ } } => []
-          gunbc.host.host_capability_row.HostCapabilityRowResolved { lookup: gunbc.host.bmc_release_capability_catalog.MegaRacReleaseCapabilityAmbiguous { firmware: _, count: _ } } => []
-          gunbc.host.host_capability_row.HostCapabilityRowUnobserved { endpoint: _ } => []
-          gunbc.host.host_capability_row.HostCapabilityRowNoCurrentRelease { endpoint: _ } => []
+          std.optional.Absent => []
         }
       }
     }
@@ -918,9 +910,66 @@ fn network_install_ci_client_missing(host: product.host_identity.HostIdentity) -
   network_install_ci_dropped(
     input: "install-client NIC row",
     source: "gunbc.host.network_install network_install_client_for",
-    remedy: "the bound client MAC and boot architecture must be committed exactly once for the host",
+    remedy: "the boot architecture must be committed exactly once for the host; the boot NIC comes from a dated boot-NIC reading, not from this row",
     standing: gunbc.host.network_install.network_install_client_for(host: host)
   )
+}
+
+fn network_install_ci_boot_nic_missing(host: product.host_identity.HostIdentity) -> std.types.List<NetworkInstallCiMissing> {
+  let verdict = gunbc.host.network_install.observe_boot_nic(host: host)
+  match verdict {
+    gunbc.host.network_install.BootNicObserved { host: _, mac: _ } => []
+    gunbc.host.network_install.BootNicUnread { host: named } =>
+      [ NetworkInstallCiMissing {
+          input: "observed boot NIC for the install client" as std.types.NonEmptyStr,
+          cause: concat("machine ", concat(named as String, concat(": ", concat(gunbc.host.network_install.boot_nic_verdict_request_reason(verdict: verdict), "; the controller lists candidate ports and srv4's network-boot edge names which port booted: let the machine network-boot once and record what the edge saw.")))),
+        } ]
+    gunbc.host.network_install.BootNicCandidatePortsUnconfirmed { host: named, candidate_ports: _ } =>
+      [ NetworkInstallCiMissing {
+          input: "observed boot NIC for the install client" as std.types.NonEmptyStr,
+          cause: concat("machine ", concat(named as String, concat(": ", concat(gunbc.host.network_install.boot_nic_verdict_request_reason(verdict: verdict), "; let the machine network-boot once and record what the edge saw.")))),
+        } ]
+    gunbc.host.network_install.BootNicReadingsDisagree { host: named, readings: _, cabled: _ } =>
+      [ NetworkInstallCiMissing {
+          input: "observed boot NIC for the install client" as std.types.NonEmptyStr,
+          cause: concat("machine ", concat(named as String, concat(": ", concat(gunbc.host.network_install.boot_nic_verdict_request_reason(verdict: verdict), "; record a new observation from the edge for the port that booted, and correct or remove the reading that is wrong.")))),
+        } ]
+    gunbc.host.network_install.BootNicReadingUnparseable { host: named, raw: _ } =>
+      [ NetworkInstallCiMissing {
+          input: "observed boot NIC for the install client" as std.types.NonEmptyStr,
+          cause: concat("machine ", concat(named as String, concat(": ", concat(gunbc.host.network_install.boot_nic_verdict_request_reason(verdict: verdict), "; record a well-formed MAC for the machine.")))),
+        } ]
+    gunbc.host.network_install.BootNicControllerReadingsDiffer { host: named, readings: _ } =>
+      [ NetworkInstallCiMissing {
+          input: "observed boot NIC for the install client" as std.types.NonEmptyStr,
+          cause: concat("machine ", concat(named as String, concat(": ", concat(gunbc.host.network_install.boot_nic_verdict_request_reason(verdict: verdict), "; delete the superseded controller rows so one controller reading of one time remains.")))),
+        } ]
+    gunbc.host.network_install.BootNicCarrierPortsUnread { host: named, unread: _ } =>
+      [ NetworkInstallCiMissing {
+          input: "observed boot NIC for the install client" as std.types.NonEmptyStr,
+          cause: concat("machine ", concat(named as String, concat(": ", concat(gunbc.host.network_install.boot_nic_verdict_request_reason(verdict: verdict), "; read the link of each unread board port so exactly one carrying port and no unread port remain.")))),
+        } ]
+    gunbc.host.network_install.BootNicCarrierManyPorts { host: named, macs: _ } =>
+      [ NetworkInstallCiMissing {
+          input: "observed boot NIC for the install client" as std.types.NonEmptyStr,
+          cause: concat("machine ", concat(named as String, concat(": ", concat(gunbc.host.network_install.boot_nic_verdict_request_reason(verdict: verdict), "; cable exactly one board port to the boot network.")))),
+        } ]
+    gunbc.host.network_install.BootNicNoCarryingPort { host: named } =>
+      [ NetworkInstallCiMissing {
+          input: "observed boot NIC for the install client" as std.types.NonEmptyStr,
+          cause: concat("machine ", concat(named as String, concat(": ", concat(gunbc.host.network_install.boot_nic_verdict_request_reason(verdict: verdict), "; cable a board port to the boot network and record a board carrier reading with that port carrying.")))),
+        } ]
+    gunbc.host.network_install.BootNicCarrierTimeMalformed { host: named, raw: _ } =>
+      [ NetworkInstallCiMissing {
+          input: "observed boot NIC for the install client" as std.types.NonEmptyStr,
+          cause: concat("machine ", concat(named as String, concat(": ", concat(gunbc.host.network_install.boot_nic_verdict_request_reason(verdict: verdict), "; record the board carrier reading time in canonical UTC form.")))),
+        } ]
+    gunbc.host.network_install.BootNicCarrierRowsDisagree { host: named } =>
+      [ NetworkInstallCiMissing {
+          input: "observed boot NIC for the install client" as std.types.NonEmptyStr,
+          cause: concat("machine ", concat(named as String, concat(": ", concat(gunbc.host.network_install.boot_nic_verdict_request_reason(verdict: verdict), "; delete the superseded board carrier rows so the newest instant is a single reading.")))),
+        } ]
+  }
 }
 
 fn network_install_ci_trust_missing() -> std.types.List<NetworkInstallCiMissing> {
@@ -1251,7 +1300,7 @@ fn network_install_ci_mac_text(mac: extdeps.network.mac.Eui48Address) -> std.typ
 fn network_install_ci_write(body: String, succeeded: Bool, reason: String) -> std.process.ProcessExit {
   let written = extdeps.filesystem.filesystem_io.Filesystem.Write(
     path: network_install_ci_receipt_path,
-    content: network_install_ci_written_body(body: body),
+    content: gunbc.host.network_install_ci_receipt_text.network_install_ci_written_body(body: body),
   )
   match extdeps.filesystem.filesystem_io.filesystem_write_outcome(
     path: network_install_ci_receipt_path,
@@ -1428,14 +1477,18 @@ fn network_install_ci_route(row: gunbc.machine_intake.bmc_write_controller.BmcWr
 fn network_install_ci_capability_row(host: product.host_identity.HostIdentity, admission: gunbc.fleet.fleet_machine_unit_binding.MachineUnitAdmission) -> std.optional.Optional<extdeps.bmc.capability.BmcFirmwareReleaseCapabilityRow> {
   match gunbc.machine_intake.arrival_subject.arrival_secured_controller_evidence_for(host: host, admission: admission) {
     std.optional.Absent => std.optional.Absent
-    std.optional.Present { value: evidence } => match gunbc.host.host_capability_row.host_capability_row(evidence: gunbc.host.megarac_managed_host.megarac_operation_evidence(), access: evidence.access) {
-      gunbc.host.host_capability_row.HostCapabilityRowUnobserved { endpoint: _ } => std.optional.Absent
-      gunbc.host.host_capability_row.HostCapabilityRowNoCurrentRelease { endpoint: _ } => std.optional.Absent
-      gunbc.host.host_capability_row.HostCapabilityRowResolved { lookup: lookup } => match lookup {
-        gunbc.host.bmc_release_capability_catalog.MegaRacReleaseCapabilityKnown { row: capability } => std.optional.Present { value: capability }
-        gunbc.host.bmc_release_capability_catalog.MegaRacReleaseCapabilityUncatalogued { firmware: _ } => std.optional.Absent
-        gunbc.host.bmc_release_capability_catalog.MegaRacReleaseCapabilityAmbiguous { firmware: _, count: _ } => std.optional.Absent
-      }
+    std.optional.Present { value: evidence } => network_install_ci_capability_row_for(evidence: evidence)
+  }
+}
+
+fn network_install_ci_capability_row_for(evidence: gunbc.machine_intake.arrival_subject.ArrivalSecuredControllerEvidenceAdmitted) -> std.optional.Optional<extdeps.bmc.capability.BmcFirmwareReleaseCapabilityRow> {
+  match gunbc.host.host_capability_row.host_capability_row(evidence: gunbc.host.megarac_managed_host.megarac_operation_evidence(), access: evidence.access) {
+    gunbc.host.host_capability_row.HostCapabilityRowUnobserved { endpoint: _ } => std.optional.Absent
+    gunbc.host.host_capability_row.HostCapabilityRowNoCurrentRelease { endpoint: _ } => std.optional.Absent
+    gunbc.host.host_capability_row.HostCapabilityRowResolved { lookup: lookup } => match lookup {
+      gunbc.host.bmc_release_capability_catalog.MegaRacReleaseCapabilityKnown { row: capability } => std.optional.Present { value: capability }
+      gunbc.host.bmc_release_capability_catalog.MegaRacReleaseCapabilityUncatalogued { firmware: _ } => std.optional.Absent
+      gunbc.host.bmc_release_capability_catalog.MegaRacReleaseCapabilityAmbiguous { firmware: _, count: _ } => std.optional.Absent
     }
   }
 }
