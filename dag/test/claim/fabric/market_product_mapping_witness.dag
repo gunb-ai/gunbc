@@ -127,6 +127,26 @@ fn fill_event(quantity: std.nat.Nat, key: std.types.NonEmptyStr) -> product.fabr
   product.fabric.market.FillCommitted { quantity: quantity, grant: test.claim.fabric.market_product_mapping_witness.grant(key: key) }
 }
 
+fn same_standing(a: product.fabric.market.OrderStanding<std.types.NonEmptyStr>, b: product.fabric.market.OrderStanding<std.types.NonEmptyStr>) -> Bool {
+  a.cl_ord_id == b.cl_ord_id
+    && a.order_id == b.order_id
+    && test.claim.fabric.market_product_mapping_witness.nat_equals(a: a.quantity_ordered, b: b.quantity_ordered)
+    && test.claim.fabric.market_product_mapping_witness.nat_equals(a: product.fabric.market.filled_total(standing: a), b: product.fabric.market.filled_total(standing: b))
+    && test.claim.fabric.market_product_mapping_witness.nat_equals(a: product.fabric.market.quantity_unmatched(standing: a), b: product.fabric.market.quantity_unmatched(standing: b))
+    && count(a.fills) == count(b.fills)
+    && fold(a.fills, init: true, f: fn(acc, one) {
+      acc && match std.algebra.list_find_first(xs: b.fills, predicate: fn(other) {
+        product.fabric.identity.fabric_identity_key(id: other.grant) == product.fabric.identity.fabric_identity_key(id: one.grant)
+          && test.claim.fabric.market_product_mapping_witness.nat_equals(a: other.quantity, b: one.quantity)
+      }) {
+        std.optional.Present { value: _ } => true
+        std.optional.Absent => false
+      }
+    })
+    && test.claim.fabric.market_product_mapping_witness.status_label(status: product.fabric.market.order_status(standing: a)) == test.claim.fabric.market_product_mapping_witness.status_label(status: product.fabric.market.order_status(standing: b))
+    && a.cancel_pending == b.cancel_pending
+}
+
 fn nat_equals(a: std.nat.Nat, b: std.nat.Nat) -> Bool {
   match std.nat.nat_compare(a: a, b: b) {
     std.algebra.Equal => true
@@ -348,9 +368,14 @@ test fn a_cancel_reject_without_a_pending_cancel_refuses() -> Bool {
 }
 
 test fn a_cancel_reject_of_a_replace_request_leaves_the_standing_unchanged() -> Bool {
-  match test.claim.fabric.market_product_mapping_witness.play(events: [product.fabric.market.CancelRequested, product.fabric.market.CancelReject { response_to: extdeps.fix.fix_messages.OrderCancelReplaceRequest }]) {
+  match test.claim.fabric.market_product_mapping_witness.play(events: [test.claim.fabric.market_product_mapping_witness.fill_event(quantity: 4, key: "grant-replace-keep"), product.fabric.market.CancelRequested]) {
     std.optional.Absent => false
-    std.optional.Present { value: after } => after.cancel_pending
+    std.optional.Present { value: before } =>
+      match product.fabric.market.order_advance(standing: before, event: product.fabric.market.CancelReject { response_to: extdeps.fix.fix_messages.OrderCancelReplaceRequest }) {
+        product.fabric.market.Next { standing: after } =>
+          test.claim.fabric.market_product_mapping_witness.same_standing(a: before, b: after) && after.cancel_pending
+        product.fabric.market.Refused { reason: _ } => false
+      }
   }
 }
 
@@ -380,13 +405,18 @@ test fn status_asking_changes_nothing_on_a_resting_or_a_finished_order() -> Bool
     std.optional.Present { value: cancelled } =>
       match product.fabric.market.order_advance(standing: cancelled, event: product.fabric.market.StatusAsked) {
         product.fabric.market.Next { standing: same } =>
-          test.claim.fabric.market_product_mapping_witness.status_label(status: product.fabric.market.order_status(standing: same)) == "canceled"
-            && match test.claim.fabric.market_product_mapping_witness.play(events: [product.fabric.market.StatusAsked]) {
-              std.optional.Absent => false
-              std.optional.Present { value: resting } => test.claim.fabric.market_product_mapping_witness.nat_equals(a: product.fabric.market.quantity_unmatched(standing: resting), b: 10)
-            }
+          test.claim.fabric.market_product_mapping_witness.same_standing(a: cancelled, b: same)
         product.fabric.market.Refused { reason: _ } => false
       }
+        && match test.claim.fabric.market_product_mapping_witness.play(events: []) {
+          std.optional.Absent => false
+          std.optional.Present { value: resting } =>
+            match product.fabric.market.order_advance(standing: resting, event: product.fabric.market.StatusAsked) {
+              product.fabric.market.Next { standing: resting_same } =>
+                test.claim.fabric.market_product_mapping_witness.same_standing(a: resting, b: resting_same)
+              product.fabric.market.Refused { reason: _ } => false
+            }
+        }
   }
 }
 
@@ -435,6 +465,7 @@ fn reject_fields_hold(standing: product.fabric.market.OrderStanding<std.types.No
   reject.cl_ord_id == "cl-reject-1"
     && reject.orig_cl_ord_id == "cl-market-1"
     && reject.order_id == "order-market-1"
+    && reject.cxl_rej_response_to == extdeps.fix.fix_messages.OrderCancelRequest
     && test.claim.fabric.market_product_mapping_witness.status_label(status: reject.ord_status) == "new"
 }
 
