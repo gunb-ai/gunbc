@@ -228,8 +228,8 @@ fn approval_keyring_converge_on_host(host: String) -> std.process.ProcessExit
                         match approval_keyring_staged_digest_ok(path: rcpt_path as std.types.NonEmptyStr, expected_prefix: gunbc.auth.approval_keyring_pins.approval_store_receipt_mac_key_payload_sha256_prefix, role: "store-receipt") {
                           std.process.ExitSuccess =>
                             match gunbc.fleet.fleet_ssh_locus.prepare_fleet_ssh_agent_context(attempt_raw: approval_keyring_converge_attempt_raw) {
-                              gunbc.fleet.fleet_ssh_locus.FleetSshContextRefused { cause: c } =>
-                                std.process.exit_failure(reason: concat("approval keyring: ", c))
+                              gunbc.fleet.fleet_ssh_locus.FleetSshContextRefused { cause: _ } =>
+                                std.process.exit_failure(reason: "approval keyring: the ssh context could not be prepared")
                               gunbc.fleet.fleet_ssh_locus.FleetSshContextReady { context: context, receipt: _ } => {
                                 match keyring_ssh_target(host: host) {
                                 gunbc.fleet.fleet_known_hosts_anchor.SshTargetRefused { endpoint: e, refusal: why } =>
