@@ -16886,13 +16886,16 @@ fn target_value_expression_connective_left_nest(
   match remaining {
     std.algebra.Empty => accumulated
     std.algebra.Cons { head: next, tail: rest } =>
-      target_value_expression_connective_left_nest(
-        accumulated: target_value_expression_primitive_apply(
-          operation: canonical_op,
-          operands: [accumulated, next]
-        ),
-        remaining: rest,
-        canonical_op: canonical_op
+      target_value_expression_primitive_apply(
+        operation: canonical_op,
+        operands: [
+          accumulated,
+          target_value_expression_connective_left_nest(
+            accumulated: next,
+            remaining: rest,
+            canonical_op: canonical_op
+          )
+        ]
       )
   }
 }
