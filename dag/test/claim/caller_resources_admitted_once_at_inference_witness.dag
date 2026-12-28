@@ -697,3 +697,8 @@ data body_shadow_default_source: String = "module probe.ra_body_shadow_default\n
 
 test data a_body_binder_does_not_hide_an_effectful_default: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   one_refusal_located(body_shadow_default_source, caller_resource_admission_refused_class, "probe.ra_body_shadow_default.with_default -> probe.ra_body_shadow_default.needs_fs", 1)
+
+data body_shadow_value_default_source: String = "module probe.ra_body_shadow_value\nimport std.resources \{ Filesystem \}\nfn needs_fs() -> Int uses fs: Filesystem \{\n  0\n\}\nfn other() -> Int \{\n  0\n\}\nfn with_default(v: fn() -> Int = needs_fs) -> Int \{\n  let needs_fs = other\n  needs_fs()\n\}\nfn outer() -> Int \{\n  with_default()\n\}\n"
+
+test data a_body_shadowing_binder_in_the_body_does_not_hide_an_effectful_default: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  one_refusal_located(body_shadow_value_default_source, caller_resource_admission_refused_class, "probe.ra_body_shadow_value.with_default -> probe.ra_body_shadow_value.needs_fs", 1)
