@@ -104,12 +104,13 @@ pub use remote_client_slots::{
 pub mod required_ci_measurement;
 pub mod stage0_command;
 pub use claim_execution::*;
+mod claim_inputs;
 pub mod fixture_row_route;
 pub mod http_ingress_host;
 mod native_cache_namespace;
-mod required_floor_runner;
 pub(super) mod resolved_program_store;
 mod serve_budget_refusal;
+pub(crate) use claim_inputs::*;
 pub use emitted_crate_workspace_host::{run_emitted_crate_workspace, EmittedCrateWorkspaceHeld};
 pub use emitted_crate_workspace_host::{write_emitted_workspace, EmittedWorkspace};
 pub use native_lane_runner::{
@@ -120,7 +121,6 @@ pub use native_lane_runner::{
     NativeServeLaunches, NativeServePhases, NativeServeProgramRun, PreparationCause,
     PreparationRefusal, SelfHostHeld, V2NativeCliHeld,
 };
-pub(crate) use required_floor_runner::*;
 mod entry_resolve;
 pub mod pre_entry_phase;
 pub use entry_resolve::resolve_virtual_entry_compile_closure;
