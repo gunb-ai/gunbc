@@ -10,6 +10,199 @@ data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAutho
 
 data find_pipe_shell_emit_dissolution_trigger: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(description: "dissolve-on: shell.Find.FilesAndSymlinksWithMode / shell.Find.FilesByNameSorted transport argv -- hand-authored shell program expanded as a string literal to capture the producing stage's exit status; this edits the failure arm of an EXISTING transport and adds no new emission site, per the gunbc.githooks.githooks_pre_push_emit precedent. DISSOLVES WHEN [C7 producer-status-pipeline] (an extdeps shell transport cannot declare a producer-then-consumer argv pair whose realization reports the PRODUCING stage's exit status; dash has no pipefail) lands and these operations declare that argv pair in place of an sh -c program.")
 
+type FileListingRecord {
+  kind: String
+  mode: String
+  path: String
+  size: std.measure.ByteSize
+  link_target: String
+}
+
+type FileListingFault
+  = FaultMissingFields
+  | FaultUnknownKind
+  | FaultUnreadableMode
+  | FaultEmptyPath
+  | FaultUnreadableSize
+  | FaultCutShort
+  | FaultFileCarriesTarget
+  | FaultLinkWithoutTarget
+
+type FileListing
+  = FileListingRecords { records: std.types.List<FileListingRecord> }
+  | FileListingMalformed { record_number: Int, fault: FileListingFault }
+
+type FileListingRecordOutcome
+  = RecordOk { record: FileListingRecord }
+  | RecordFault { fault: FileListingFault }
+
+type ListingPartsAcc {
+  index: Int
+  kept: std.types.List<String>
+}
+
+type ListingFaultSpot {
+  record_number: Int
+  fault: FileListingFault
+}
+
+type ListingScanAcc {
+  index: Int
+  records: std.types.List<FileListingRecord>
+  fault: std.optional.Optional<ListingFaultSpot>
+}
+
+fn file_listing_fault_words(fault: FileListingFault) -> String {
+  match fault {
+    FaultMissingFields => "it holds fewer fields than a record carries"
+    FaultUnknownKind => "its kind is neither a file nor a symlink"
+    FaultUnreadableMode => "its mode is not a non-negative number"
+    FaultEmptyPath => "it carries no path"
+    FaultUnreadableSize => "its size is not a non-negative number"
+    FaultCutShort => "it is cut short before its end"
+    FaultFileCarriesTarget => "a regular file record carries a link target"
+    FaultLinkWithoutTarget => "a symlink record carries no link target"
+  }
+}
+
+fn file_listing_malformed_text(record_number: Int, fault: FileListingFault) -> String {
+  join(["record ", to_string(record_number), " of the enumeration is not a file or symlink record: ", file_listing_fault_words(fault: fault)], "")
+}
+
+fn listing_kept_parts(parts: std.types.List<String>) -> std.types.List<String> {
+  let total = length(parts)
+  fold(
+    parts,
+    init: ListingPartsAcc { index: 1, kept: std.algebra.Empty },
+    f: (acc, part) =>
+      if acc.index >= total {
+        ListingPartsAcc { index: acc.index + 1, kept: acc.kept }
+      } else {
+        ListingPartsAcc { index: acc.index + 1, kept: acc.kept |> list_push(part) }
+      },
+  ).kept
+}
+
+fn listing_path_after_two_fields(head_region: String) -> String {
+  join(
+    fold(
+      split(s: head_region, delimiter: "\t"),
+      init: ListingPartsAcc { index: 1, kept: std.algebra.Empty },
+      f: (acc, part) =>
+        if acc.index <= 2 {
+          ListingPartsAcc { index: acc.index + 1, kept: acc.kept }
+        } else {
+          ListingPartsAcc { index: acc.index + 1, kept: acc.kept |> list_push(part) }
+        },
+    ).kept,
+    "\t",
+  )
+}
+
+fn listing_record_of(record: String) -> FileListingRecordOutcome {
+  match split(s: record, delimiter: "\t") {
+    std.algebra.Cons { head: _, tail: std.algebra.Empty } => RecordFault { fault: FaultMissingFields }
+    std.algebra.Cons { head: kind, tail: after_kind } =>
+      match after_kind {
+        std.algebra.Cons { head: _, tail: std.algebra.Empty } => RecordFault { fault: FaultMissingFields }
+        std.algebra.Empty => RecordFault { fault: FaultMissingFields }
+        std.algebra.Cons { head: mode, tail: _ } =>
+          if kind != "f" && kind != "l" {
+            RecordFault { fault: FaultUnknownKind }
+          } else {
+            match parse_int(s: mode) {
+              std.optional.Absent => RecordFault { fault: FaultUnreadableMode }
+              std.optional.Present { value: m } =>
+                if m < 0 {
+                  RecordFault { fault: FaultUnreadableMode }
+                } else if !string_contains(s: record, pattern: "\t//") {
+                  RecordFault { fault: FaultMissingFields }
+                } else {
+                  match split(s: record, delimiter: "\t//") {
+                    std.algebra.Cons { head: head_region, tail: after_head } =>
+                      match after_head {
+                        std.algebra.Cons { head: _, tail: _ } => {
+                          let target_region = join(after_head, "\t//")
+                          match split(s: target_region, delimiter: "\t") {
+                            std.algebra.Cons { head: size_text, tail: target_fields } =>
+                              match target_fields {
+                                std.algebra.Empty => RecordFault { fault: FaultMissingFields }
+                                std.algebra.Cons { head: _, tail: _ } =>
+                                  match parse_int(s: size_text) {
+                                    std.optional.Absent => RecordFault { fault: FaultUnreadableSize }
+                                    std.optional.Present { value: n } =>
+                                      if n < 0 {
+                                        RecordFault { fault: FaultUnreadableSize }
+                                      } else {
+                                        let path = listing_path_after_two_fields(head_region: head_region)
+                                        let target = join(target_fields, "\t")
+                                        if path == "" {
+                                          RecordFault { fault: FaultEmptyPath }
+                                        } else if kind == "f" && target != "" {
+                                          RecordFault { fault: FaultFileCarriesTarget }
+                                        } else if kind == "l" && target == "" {
+                                          RecordFault { fault: FaultLinkWithoutTarget }
+                                        } else {
+                                          RecordOk {
+                                            record: FileListingRecord {
+                                              kind: kind
+                                              mode: mode
+                                              path: path
+                                              size: std.measure.byte_size(count: n)
+                                              link_target: target
+                                            },
+                                          }
+                                        }
+                                      }
+                                  }
+                              }
+                            std.algebra.Empty => RecordFault { fault: FaultMissingFields }
+                          }
+                        }
+                        std.algebra.Empty => RecordFault { fault: FaultMissingFields }
+                      }
+                    std.algebra.Empty => RecordFault { fault: FaultMissingFields }
+                  }
+                }
+            }
+          }
+      }
+    std.algebra.Empty => RecordFault { fault: FaultMissingFields }
+  }
+}
+
+fn file_listing_records(output: String) -> FileListing {
+  if output == "" {
+    FileListingRecords { records: std.algebra.Empty }
+  } else if ends_with(s: output, suffix: "\0") {
+    let scan = fold(
+      listing_kept_parts(parts: split(s: output, delimiter: "\0")),
+      init: ListingScanAcc { index: 1, records: std.algebra.Empty, fault: std.optional.Absent },
+      f: (acc, record) =>
+        match acc.fault {
+          std.optional.Present { value: _ } => acc
+          std.optional.Absent =>
+            match listing_record_of(record: record) {
+              RecordOk { record: rec } =>
+                ListingScanAcc { index: acc.index + 1, records: acc.records |> list_push(rec), fault: std.optional.Absent }
+              RecordFault { fault: f } =>
+                ListingScanAcc {
+                  index: acc.index + 1
+                  records: acc.records
+                  fault: std.optional.Present { value: ListingFaultSpot { record_number: acc.index, fault: f } },
+                }
+            }
+        },
+    )
+    match scan.fault {
+      std.optional.Present { value: spot } => FileListingMalformed { record_number: spot.record_number, fault: spot.fault }
+      std.optional.Absent => FileListingRecords { records: scan.records }
+    }
+  } else {
+    FileListingMalformed { record_number: length(split(s: output, delimiter: "\0")), fault: FaultCutShort }
+  }
+}
+
 service shell.Find {
   operation ListDirs {
     requires none
@@ -28,15 +221,16 @@ service shell.Find {
     input { root: std.types.FilePath }
     output {
       success: Bool from "exit_success"
+      exit_code: Int from "exit_code"
       stdout: String from "stdout"
       stderr: String from "stderr"
     }
     readonly
     transport shell {
       argv: [
-        "sh", "-c",
-        "d=$(mktemp -d) || exit 1; find \"$1\" \\( -type f -o -type l \\) -printf '%y\\t%m\\t%P\\t%l\\t%s\\n' > \"$d/f\"; rc=$?; if [ $rc -eq 0 ]; then sort < \"$d/f\"; rc=$?; fi; rm -rf \"$d\"; exit $rc",
-        "sh", "{root}",
+        "bash", "-c",
+        "set -o pipefail; export LC_ALL=C; case \"$1\" in \"\") exit 64;; /*) r=\"$1\";; *) r=\"./$1\";; esac; find \"$r\" \\( -type f -o -type l \\) -printf '%y\\t%m\\t%P\\t//%s\\t%l\\0' | sort -z | { iconv -f UTF-8 -t UTF-16LE | iconv -f UTF-16LE -t UTF-8; case $? in 0) ;; 1) exit 65 ;; *) exit 66 ;; esac; }",
+        "bash", "{root}",
       ]
     }
     exit {

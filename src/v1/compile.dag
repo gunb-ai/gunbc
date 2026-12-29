@@ -1175,12 +1175,61 @@ fn module_inputs_transport(inputs: List<v1.compiler.resolve.ModuleOccurrenceInpu
   )
 }
 
+fn source_indices_by_file(indices: List<v1.std.core.NewlineIndex>) -> Map<String, v1.std.core.NewlineIndex> {
+  indices |> fold(init: empty_map(), f: (acc, idx) => map_insert(acc, idx.file, idx))
+}
+
+fn cli_diagnostic_text(
+  node: v1.std.core.ErrorNode,
+  hard: Bool,
+  source_indices: Map<String, v1.std.core.NewlineIndex>
+) -> String {
+  let span = v1.std.core.diagnostic_to_span(d: node.diagnostic)
+  let location = v1.std.core.locate_span(span: span, source_indices: source_indices)
+  let label = if span.file == "" { node.module_name } else { v1.std.core.render_span_location_of(location: location) }
+  let excerpt = if span.file == "" { "" } else {
+    match location {
+      v1.std.core.Unlocated { cause: _ } => ""
+      v1.std.core.Located { at } => match map_get(source_indices, at.file) {
+        Present { value: idx } => gunbc.cli_diagnostic.diagnostic_excerpt(
+          text: v1.std.core.source_line_at(index: idx, line: at.start_line),
+          line: at.start_line, column: at.start_col, end_line: at.end_line, end_column: at.end_col
+        )
+        Absent => ""
+      }
+    }
+  }
+  gunbc.cli_diagnostic.diagnostic_text(
+    hard: hard, location: label, message: v1.std.core.diagnostic_to_message(d: node.diagnostic), excerpt: excerpt
+  )
+}
+
+type CliDiagnostic {
+  blocking: Int
+  text: String
+}
+
+fn cli_diagnostic(
+  node: v1.std.core.ErrorNode,
+  source_indices: Map<String, v1.std.core.NewlineIndex>,
+  blocking: Int,
+  write_advisories: Bool
+) -> CliDiagnostic {
+  let hard = v1.std.core.is_interpreter_blocking_diagnostic(d: node.diagnostic)
+  CliDiagnostic {
+    blocking: if hard { blocking + 1 } else { blocking },
+    text: if hard || write_advisories {
+      cli_diagnostic_text(node: node, hard: hard, source_indices: source_indices)
+    } else { "" }
+  }
+}
+
 fn front_end_from_parsed(parsed: FrontendAccum) -> FrontendResult {
   let parse_results = parsed.parse_results
   let newline_indices = parsed.newline_indices
   let parse_diagnostics = collect_diagnostics(parse_results: parse_results)
   let module_inputs = parsed.module_inputs
-  let source_indices = fold(newline_indices, init: empty_map(), f: (acc, si) => map_insert(acc, si.file, si))
+  let source_indices = source_indices_by_file(indices: newline_indices)
   let occurrence_transport = module_inputs_transport(inputs: module_inputs)
   let resolution = resolve_frontend_occurrence_transport(
     module_inputs: module_inputs,
@@ -1363,6 +1412,10 @@ fn compile_to_resolved_with_options(sources: List<SourceFile>, options: CompileP
 }
 
 fn compile_frontend_with_options(frontend: FrontendResult, options: CompilePipelineOptions) -> ResolvedPipelineResult {
+  compile_frontend_reusing(frontend: frontend, options: options, retained: empty_map())
+}
+
+fn compile_frontend_reusing(frontend: FrontendResult, options: CompilePipelineOptions, retained: Map<String, Map<String, v1.std.core.Node>>) -> ResolvedPipelineResult {
   let _ = trace_mark("compile.frontend.done")
   let newline_indices = frontend.newline_indices
   match frontend.graph {
@@ -1382,7 +1435,7 @@ fn compile_frontend_with_options(frontend: FrontendResult, options: CompilePipel
       let norm = v1.compiler.normalize.normalize_graph(graph: graph, source_indices: source_indices)
       let _ = trace_mark("compile.normalize.done")
       let norm_diags = norm.diagnostics
-      let pass = v1.compiler.infer.reconcile_scoped(graph: norm.graph, source_indices: source_indices, intern_table: frontend.intern_table, scope: options.declaration_scope, equality_key_census: options.analyze_equality_key_census, program_source_closure: options.program_source_closure)
+      let pass = v1.compiler.infer.reconcile_reusing(retained: retained, graph: norm.graph, source_indices: source_indices, intern_table: frontend.intern_table, scope: options.declaration_scope, equality_key_census: options.analyze_equality_key_census, program_source_closure: options.program_source_closure)
       let typed = pass.graph
       let _ = trace_mark("compile.reconcile.done")
       let typed_diags = typed.diagnostics

@@ -234,6 +234,23 @@ fn attempt_system_unit_systemd_run_command(
 
 data attempt_system_unit_launch_manager_route: gunbc.roadmap.roadmap_attempt_occurrence.UnitLaunchManagerRoute = gunbc.roadmap.roadmap_attempt_occurrence.UnitRunOnSystemManager
 
+fn attempt_worker_identity_file_value(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, unit: std.types.NonEmptyStr) -> std.types.NonEmptyStr? {
+  let wanted = gunbc.harness.harness_operator_credential.operator_remote_build_credential_file.identifier
+  match filter(gunbc.roadmap.dispatch_worker_unit_confinement.dispatch_worker_credentials(instance: instance), c => (c.identifier as String) == (wanted as String)).first() {
+    std.optional.Absent => none
+    std.optional.Present { value: handed } =>
+      std.optional.Present { value: join([extdeps.systemd.unit_file.systemd_credentials_directory_root as String, "/", unit as String, "/", handed.identifier as String], "") as std.types.NonEmptyStr }
+  }
+}
+
+fn attempt_worker_identity_file_binding(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, plan: gunbc.roadmap.dispatch_worker_unit_confinement.DispatchWorkerUnitPlan) -> std.types.List<extdeps.systemd.systemd_run.SystemdSetenvBinding> {
+  match attempt_worker_identity_file_value(instance: instance, unit: plan.unit) {
+    std.optional.Absent => []
+    std.optional.Present { value: path } =>
+      [extdeps.systemd.systemd_run.SystemdSetenvBinding { name: gunbc.compute.remote_build_client_identity.remote_build_client_identity_file_variable as std.types.NonEmptyStr, value: path }]
+  }
+}
+
 fn attempt_system_unit_worker_environment(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, plan: gunbc.roadmap.dispatch_worker_unit_confinement.DispatchWorkerUnitPlan) -> std.types.List<extdeps.systemd.systemd_run.SystemdSetenvBinding> {
   let session = attempt_system_unit_lab_worker_session_environment(instance: instance)
   let bindings = if gunbc.roadmap.dispatch_worker_unit_confinement.attempt_worker_helper_path(instance: instance, directory: plan.working_directory) {
@@ -243,7 +260,7 @@ fn attempt_system_unit_worker_environment(instance: gunbc.roadmap.roadmap_dashbo
   }
   concat(
     map(gunbc.roadmap.dispatch_worker_unit_confinement.dispatch_worker_git_trust_environment(instance: instance, attempt_worktree: plan.attempt_worktree), g => extdeps.systemd.systemd_run.SystemdSetenvBinding { name: g.name, value: g.value }),
-    bindings,
+    concat(bindings, attempt_worker_identity_file_binding(instance: instance, plan: plan)),
   )
 }
 
@@ -978,6 +995,35 @@ fn attempt_worker_pin_program(
   }
 }
 
+fn attempt_worker_handed_files_refusal(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> String? {
+  let credentials = gunbc.roadmap.dispatch_worker_unit_confinement.dispatch_worker_credentials(instance: instance)
+  match credentials.first() {
+    std.optional.Absent => none
+    std.optional.Present { value: _ } => attempt_worker_handed_files_refusal_of(instance: instance, credentials: credentials)
+  }
+}
+
+fn attempt_worker_handed_files_refusal_of(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, credentials: std.types.List<gunbc.roadmap.dispatch_worker_unit_confinement.DispatchWorkerCredential>) -> String? {
+  let store = extdeps.systemd.unit_file.systemd_system_credstore_directory
+  let listing = extdeps.filesystem.filesystem_io.Filesystem.List(path: store)
+  if !listing.success {
+    std.optional.Present { value: join(["the dispatched worker's credential store directory is unreadable: ", store as String], "") }
+  } else {
+    gunbc.roadmap.dispatch_worker_unit_confinement.dispatch_worker_handed_files_refusal(
+      instance: instance,
+      credentials: credentials,
+      listing: listing.entries,
+    )
+  }
+}
+
+fn attempt_worker_program_handed_first(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, plan: gunbc.roadmap.dispatch_worker_unit_confinement.DispatchWorkerUnitPlan) -> AttemptWorkerProgram {
+  match attempt_worker_handed_files_refusal(instance: instance) {
+    std.optional.Present { value: why } => AttemptWorkerProgramRefused { reason: why }
+    std.optional.Absent => attempt_worker_program(instance: instance, plan: plan)
+  }
+}
+
 fn attempt_worker_program(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, plan: gunbc.roadmap.dispatch_worker_unit_confinement.DispatchWorkerUnitPlan) -> AttemptWorkerProgram {
   if !attempt_worker_uses_lab_snapshot(instance: instance, plan: plan) {
     AttemptWorkerProgramReady { plan: plan }
@@ -1016,7 +1062,7 @@ fn attempt_system_unit_run_admitted_start(
     StartDetached => false
     StartAndWait => true
   }
-  match attempt_worker_program(instance: instance, plan: attempt_system_unit_plan_from_facts(facts: facts, unit: unit)) {
+  match attempt_worker_program_handed_first(instance: instance, plan: attempt_system_unit_plan_from_facts(facts: facts, unit: unit)) {
     AttemptWorkerProgramRefused { reason } => std.process.exit_failure(reason: reason)
     AttemptWorkerProgramReady { plan } =>
       match attempt_system_unit_systemd_run_command(
