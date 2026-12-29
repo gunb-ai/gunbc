@@ -1406,6 +1406,25 @@ test fn a_capacity_fallback_keeps_the_direct_leg_without_an_invented_interval() 
     && direct.answer_by == std.optional.Present { value: 4000 }
 }
 
+test fn a_parallel_delivery_receipt_carries_its_interval_beside_its_setup_standing() -> Bool {
+  let parallel = gunbc.compute.remote_build_client.RemoteBuildDeliveryRecord {
+    host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, commit: w_commit(),
+    payload_bytes: 12, staging_cleanup: none, answer_by: none, setup: gunbc.compute.remote_build_wire.SetupStandingUnreported,
+    interval: std.optional.Present { value: gunbc.compute.remote_build_client.DeliveryInterval {
+      sent: 1000, observed: std.optional.Present { value: 1001 }, producer: "source", overlap: [],
+    } },
+  }
+  let result = gunbc.compute.remote_build_client.remote_build_request_result_of_driven(
+    operation: gunbc.compute.remote_build.RemoteCompileEntry { entry: "dag/x.dag" as std.types.FilePath },
+    driven: gunbc.compute.remote_build_client.RemoteBuildDriven { step: gunbc.compute.remote_build.RemoteBuildAnswered { host: parallel.host, answer: gunbc.compute.remote_build.HostServed { receipt: "{}" } }, passed: [], deliveries: [parallel], reattach: gunbc.compute.remote_build_client.ReattachNotOpened, standing: none, capacity: gunbc.compute.remote_build_client.remote_build_no_capacity_wait() },
+  )
+  let cleaned = gunbc.compute.remote_build_client.delivery_cleanup_failure(result: result, error: "rm: cannot remove the staging")
+  let receipt = extdeps.languages.json.emit.serialize_json(v: gunbc.compute.remote_build_client.remote_build_request_result_json(x: cleaned))
+  receipt.contains("\"sent_epoch\": \"1000\"") && receipt.contains("\"bundle_producer\": \"source\"")
+    && receipt.contains("\"setup_standing\": \"unreported\"")
+    && receipt.contains("cannot remove the staging")
+}
+
 test fn a_reattach_after_an_accepted_leg_ends_at_that_legs_deadline_with_a_typed_bound() -> Bool {
   let own = gunbc.compute.remote_build_client.RemoteBuildWaitDeadline { at: 99000, bound_by: gunbc.compute.remote_build_client.WaitBoundBySeatTerm }
   let deliveries = [w_delivered(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, answer_by: std.optional.Present { value: 4000 }), w_delivered(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, answer_by: std.optional.Present { value: 7000 }), w_delivered(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, answer_by: std.optional.Present { value: 5000 })]

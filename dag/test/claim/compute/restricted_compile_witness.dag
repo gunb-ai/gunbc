@@ -1484,6 +1484,24 @@ test fn the_net_dev_finding_holds_only_when_cmp_finds_the_reading_identical() ->
     && !contradicted.holds
 }
 
+test fn the_setup_text_names_the_unit_setup_starts_and_says_none_only_when_it_starts_none() -> Bool {
+  let reading = gunbc.compute.restricted_compile_units.restricted_compile_net_dev_reading_unit_name as String
+  let starts = gunbc.compute.restricted_compile_setup.restricted_compile_setup_units_heading(plan: gunbc.compute.restricted_compile_setup.RestrictedCompileSetupPlanned { steps: [
+    gunbc.compute.restricted_compile_setup.SetupSystemReload,
+    gunbc.compute.restricted_compile_setup.SetupUnitEnabled { boot: gunbc.compute.restricted_compile_setup.restricted_compile_socket_boot_unit },
+    gunbc.compute.restricted_compile_setup.SetupBootReading { boot: gunbc.compute.restricted_compile_setup.restricted_compile_net_dev_reading_boot_unit },
+  ] })
+  let starts_none = gunbc.compute.restricted_compile_setup.restricted_compile_setup_units_heading(plan: gunbc.compute.restricted_compile_setup.RestrictedCompileSetupPlanned { steps: [
+    gunbc.compute.restricted_compile_setup.SetupSystemReload,
+    gunbc.compute.restricted_compile_setup.SetupUnitEnabled { boot: gunbc.compute.restricted_compile_setup.restricted_compile_socket_boot_unit },
+  ] })
+  std.algebra.string_contains(s: starts, pattern: concat("of these units setup starts only ", reading))
+    && !std.algebra.string_contains(s: starts, pattern: "starts nothing")
+    && !std.algebra.string_contains(s: starts, pattern: "starts none")
+    && std.algebra.string_contains(s: starts_none, pattern: "setup starts none of these units")
+    && !std.algebra.string_contains(s: starts_none, pattern: reading)
+}
+
 test fn the_net_dev_reading_unit_boots_enabled_and_setup_starts_it_after_reload() -> Bool {
   let lines = w_setup_plan(shell_declared: true, keys: std.optional.Present { value: "restrict,command=\"x\" ssh-ed25519 AAAA fixture" })
   let reload = w_position(lines: lines, prefix: "systemctl daemon-reload")

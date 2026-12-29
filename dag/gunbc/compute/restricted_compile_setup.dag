@@ -411,9 +411,26 @@ fn restricted_compile_setup_text(host: product.host_identity.HostIdentity, bundl
     ],
     steps,
   ), concat(
-    [join(["units (install under /etc/systemd/system, owner root, mode 0644; setup enables the socket for boot and starts nothing; while ", gunbc.compute.restricted_compile_units.restricted_compile_closed_gate_marker as String, " exists the socket does not start):"], "")],
+    [restricted_compile_setup_units_heading(plan: plan)],
     map(units, u => join(["--- ", restricted_compile_unit_install_directory, "/", u.name as String, "\n", u.text], "")),
   )), "\n")
+}
+
+fn restricted_compile_setup_started_units(plan: RestrictedCompileSetupPlan) -> std.types.List<String> {
+  match plan {
+    RestrictedCompileSetupPlanned { steps } => steps |> flat_map(st => match st { SetupBootReading { boot } => [boot.unit as String]  _ => [] })
+    RestrictedCompileSetupUnplannable { reason: _ } => []
+  }
+}
+
+fn restricted_compile_setup_units_heading(plan: RestrictedCompileSetupPlan) -> String {
+  let started = restricted_compile_setup_started_units(plan: plan)
+  let starts = if count(started) == 0 { "setup starts none of these units" } else { join(["of these units setup starts only ", join(started, ", "), ", once, so this boot's reading exists"], "") }
+  join([
+    "units (install under /etc/systemd/system, owner root, mode 0644; setup enables the socket for boot and does not start it; ",
+    starts,
+    "; while ", gunbc.compute.restricted_compile_units.restricted_compile_closed_gate_marker as String, " exists the socket does not start):",
+  ], "")
 }
 
 type RestrictedCompileStepOutcome
