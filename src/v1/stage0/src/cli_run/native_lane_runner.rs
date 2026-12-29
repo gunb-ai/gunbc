@@ -4506,33 +4506,9 @@ fn native_serve_refused_launch(
     binary: &Path,
     argv: &[String],
 ) -> Result<(Option<i32>, String), String> {
-    use std::io::Read;
-    let mut child = Command::new(binary)
-        .args(argv)
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::piped())
-        .spawn()
-        .map_err(|cause| format!("NATIVE-SERVE REFUSAL cause=SpawnFailed — {cause}"))?;
-    let started = std::time::Instant::now();
-    let status = loop {
-        match child.try_wait() {
-            Ok(Some(status)) => break status.code(),
-            Ok(None) if started.elapsed() < NATIVE_SERVE_DEADLINE => {
-                std::thread::sleep(std::time::Duration::from_millis(20))
-            }
-            Ok(None) => {
-                let _ = child.kill();
-                let _ = child.wait();
-                break None;
-            }
-            Err(cause) => return Err(format!("NATIVE-SERVE REFUSAL cause=WaitFailed — {cause}")),
-        }
-    };
-    let mut stderr = String::new();
-    if let Some(mut pipe) = child.stderr.take() {
-        let _ = pipe.read_to_string(&mut stderr);
-    }
-    Ok((status, stderr))
+    ServiceChild::spawn(binary, argv)
+        .map_err(|cause| format!("NATIVE-SERVE REFUSAL cause=SpawnFailed — {cause}"))?
+        .await_exit()
 }
 
 /// One request written to a fresh connection, and every byte the service sent before closing it.
@@ -4715,7 +4691,7 @@ pub fn run_native_serve_program(
         {
             Some(port) => port,
             None => {
-                let peer_stderr = instance.stop();
+                let peer_stderr = instance.service.stop()?;
                 return Err(format!(
                     "NATIVE-SERVE REFUSAL cause=PeerUnannounced entry={entry} announcement={:?} — the peer instance printed no bound address, so no request can name its port{}",
                     instance.announcement,
@@ -4724,26 +4700,8 @@ pub fn run_native_serve_program(
             }
         },
     };
-    let requests = match requests_for_peer_port(peer_port) {
-        Ok(requests) => requests,
-        Err(cause) => {
-            if let Some(instance) = &mut peer {
-                instance.stop();
-            }
-            return Err(cause);
-        }
-    };
-    let mut subject = match native_serve_start(&prepared.binary_path, entry, &launches.subject) {
-        Ok(subject) => subject,
-        Err(cause) => {
-            if let Some(instance) = &mut peer {
-                instance.stop();
-            }
-            return Err(cause);
-        }
-    };
-    // UNDER THE UNIX-SOCKET PHASE every request goes over the socket the reader's argv named; the
-    // announcement still says whether the service bound, and the reader judges it.
+    let requests = requests_for_peer_port(peer_port)?;
+    let mut subject = native_serve_start(&prepared.binary_path, entry, &launches.subject)?;
     let responses = match (&launches.unix_socket_path, &subject.address) {
         (Some(path), Some(_)) => requests
             .iter()
@@ -4756,22 +4714,13 @@ pub fn run_native_serve_program(
         (_, None) => Vec::new(),
     };
     let unix_peer_account = if phases.unix_socket {
-        match native_serve_host_account() {
-            Ok(account) => account,
-            Err(cause) => {
-                subject.stop();
-                if let Some(instance) = &mut peer {
-                    instance.stop();
-                }
-                return Err(cause);
-            }
-        }
+        native_serve_host_account()?
     } else {
         String::new()
     };
-    let stderr = subject.stop();
-    let (peer_announcement, peer_stderr) = match &mut peer {
-        Some(instance) => (instance.announcement.clone(), instance.stop()),
+    let stderr = subject.service.stop()?;
+    let (peer_announcement, peer_stderr) = match peer {
+        Some(mut instance) => (instance.announcement, instance.service.stop()?),
         None => (String::new(), String::new()),
     };
     let mut deadline_announcements = Vec::new();
@@ -4802,8 +4751,8 @@ pub fn run_native_serve_program(
                 Some(address) => native_serve_exchange(address, request),
                 None => String::new(),
             };
-            let (status, instance_stderr) = instance.await_exit();
-            deadline_announcements.push(instance.announcement.clone());
+            let (status, instance_stderr) = instance.service.await_exit()?;
+            deadline_announcements.push(instance.announcement);
             deadline_responses.push(response);
             deadline_exit_statuses.push(status);
             deadline_stderr.push_str(&instance_stderr);
@@ -4832,49 +4781,113 @@ pub fn run_native_serve_program(
     })
 }
 
-/// One started instance of a served entry: its announcement, the address read off it, and the
-/// process to stop. The host reads the address because the service binds port 0.
-struct NativeServeInstance {
-    child: std::process::Child,
-    reader: Option<std::thread::JoinHandle<String>>,
-    announcement: String,
-    address: Option<String>,
+/// An instrument owns its service from spawn through every early return.
+/// Drain stderr immediately: a refusing launch can fill the pipe before it
+/// exits, and a serving launch must publish its address before it exits.
+/// The protocol decides which lines belong to the receipt.
+pub(super) struct ServiceChild {
+    pub(super) child: std::process::Child,
+    lines: std::sync::mpsc::Receiver<String>,
+    reader: Option<std::thread::JoinHandle<std::io::Result<()>>>,
 }
 
-impl NativeServeInstance {
-    /// Wait up to the run deadline for the instance to exit by itself, killing it only past that;
-    /// the status is None when it had to be killed.
-    fn await_exit(&mut self) -> (Option<i32>, String) {
-        let started = std::time::Instant::now();
-        let status = loop {
-            match self.child.try_wait() {
-                Ok(Some(status)) => break status.code(),
-                Ok(None) if started.elapsed() < NATIVE_SERVE_DEADLINE => {
-                    std::thread::sleep(std::time::Duration::from_millis(20))
-                }
-                _ => {
-                    let _ = self.child.kill();
-                    let _ = self.child.wait();
-                    break None;
-                }
-            }
+impl Drop for ServiceChild {
+    fn drop(&mut self) {
+        if !matches!(self.child.try_wait(), Ok(Some(_))) {
+            let _ = self.child.kill();
+            let _ = self.child.wait();
+        }
+    }
+}
+
+impl ServiceChild {
+    pub(super) fn spawn(binary: &Path, argv: &[String]) -> Result<Self, String> {
+        use std::io::BufRead;
+        let child = Command::new(binary)
+            .args(argv)
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::piped())
+            .spawn()
+            .map_err(|cause| format!("could not start {}: {cause}", binary.display()))?;
+        let (send, lines) = std::sync::mpsc::channel();
+        let mut instance = Self {
+            child,
+            lines,
+            reader: None,
         };
-        let stderr = self
-            .reader
-            .take()
-            .and_then(|reader| reader.join().ok())
-            .unwrap_or_default();
-        (status, stderr)
+        let pipe = instance.child.stderr.take().ok_or("no stderr pipe")?;
+        instance.reader = Some(
+            std::thread::Builder::new()
+                .spawn(move || {
+                    let mut reader = std::io::BufReader::new(pipe);
+                    loop {
+                        let mut line = String::new();
+                        if reader.read_line(&mut line)? == 0 || send.send(line).is_err() {
+                            return Ok(());
+                        }
+                    }
+                })
+                .map_err(|cause| format!("could not drain service stderr: {cause}"))?,
+        );
+        Ok(instance)
     }
 
-    fn stop(&mut self) -> String {
-        let _ = self.child.kill();
-        let _ = self.child.wait();
-        self.reader
-            .take()
-            .and_then(|reader| reader.join().ok())
-            .unwrap_or_default()
+    pub(super) fn next_line(
+        &mut self,
+        wait: std::time::Duration,
+    ) -> Result<Option<String>, String> {
+        use std::sync::mpsc::RecvTimeoutError;
+        match self.lines.recv_timeout(wait) {
+            Ok(line) => Ok(Some(line)),
+            Err(RecvTimeoutError::Timeout) => Err("deadline waiting for service stderr".into()),
+            Err(RecvTimeoutError::Disconnected) => {
+                if let Some(reader) = self.reader.take() {
+                    reader
+                        .join()
+                        .map_err(|_| "service stderr reader panicked")?
+                        .map_err(|error| format!("reading service stderr: {error}"))?;
+                }
+                Ok(None)
+            }
+        }
     }
+
+    /// Stop first so the reader can reach EOF. An incomplete stream is
+    /// never passed to a probe as a complete receipt.
+    pub(super) fn stop(&mut self) -> Result<String, String> {
+        let _ = self.child.kill();
+        self.child
+            .wait()
+            .map_err(|e| format!("waiting for service: {e}"))?;
+        let mut stderr = String::new();
+        let deadline = std::time::Instant::now() + NATIVE_SERVE_DEADLINE;
+        while let Some(line) =
+            self.next_line(deadline.saturating_duration_since(std::time::Instant::now()))?
+        {
+            stderr.push_str(&line);
+        }
+        Ok(stderr)
+    }
+
+    fn await_exit(&mut self) -> Result<(Option<i32>, String), String> {
+        use crate::process_group::{wait_for_exit, ProcessGroupWait};
+        let status = match wait_for_exit(&mut self.child, NATIVE_SERVE_DEADLINE) {
+            ProcessGroupWait::Exited { code } => Some(code),
+            ProcessGroupWait::TimedOut | ProcessGroupWait::Signaled { .. } => None,
+            ProcessGroupWait::WaitFailed { detail } => {
+                return Err(format!("NATIVE-SERVE REFUSAL cause=WaitFailed — {detail}"))
+            }
+        };
+        Ok((status, self.stop()?))
+    }
+}
+
+/// A native service reports its address on the first line. The remaining
+/// stderr is the probe's diagnostic, separate from the announcement.
+struct NativeServeInstance {
+    service: ServiceChild,
+    announcement: String,
+    address: Option<String>,
 }
 
 fn native_serve_start(
@@ -4882,46 +4895,67 @@ fn native_serve_start(
     entry: &str,
     argv: &[String],
 ) -> Result<NativeServeInstance, String> {
-    use std::io::{BufRead, Read};
-    let mut child = Command::new(binary)
-        .args(argv)
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::piped())
-        .spawn()
-        .map_err(|cause| {
-            format!("NATIVE-SERVE REFUSAL cause=SpawnFailed entry={entry} — {cause}")
-        })?;
-    let pipe = match child.stderr.take() {
-        Some(pipe) => pipe,
-        None => {
-            let _ = child.kill();
-            let _ = child.wait();
-            return Err("NATIVE-SERVE REFUSAL cause=NoStderrPipe".to_string());
-        }
-    };
-    let (lines, announced) = std::sync::mpsc::channel::<String>();
-    let reader = std::thread::spawn(move || {
-        let mut pipe = std::io::BufReader::new(pipe);
-        let mut first = String::new();
-        let _ = pipe.read_line(&mut first);
-        let _ = lines.send(first.trim_end().to_string());
-        let mut rest = String::new();
-        let _ = pipe.read_to_string(&mut rest);
-        rest
-    });
-    let announcement = announced
-        .recv_timeout(NATIVE_SERVE_DEADLINE)
-        .unwrap_or_default();
+    let mut service = ServiceChild::spawn(binary, argv).map_err(|cause| {
+        format!("NATIVE-SERVE REFUSAL cause=SpawnFailed entry={entry} — {cause}")
+    })?;
+    let announcement = service
+        .next_line(NATIVE_SERVE_DEADLINE)?
+        .unwrap_or_default()
+        .trim_end()
+        .to_owned();
     let address = announcement
         .strip_prefix("native-serve listening on ")
         .and_then(|rest| rest.split(' ').next())
         .map(str::to_string);
     Ok(NativeServeInstance {
-        child,
-        reader: Some(reader),
+        service,
         announcement,
         address,
     })
+}
+
+#[cfg(all(test, unix))]
+mod service_child_tests {
+    use super::*;
+
+    #[test]
+    fn a_refused_launch_can_write_more_than_a_pipe_before_exiting() {
+        let script = "i=0; while [ $i -lt 4096 ]; do printf '%0256d\\n' 0 >&2; i=$((i+1)); done; printf 'end' >&2; exit 37";
+        let (status, stderr) =
+            native_serve_refused_launch(Path::new("/bin/sh"), &["-c".into(), script.into()])
+                .unwrap();
+        assert_eq!(status, Some(37));
+        assert_eq!(
+            stderr,
+            format!("{}end", format!("{}\n", "0".repeat(256)).repeat(4096))
+        );
+    }
+
+    #[test]
+    fn native_start_takes_just_the_announcement_from_stderr() {
+        let script = "printf 'native-serve listening on 127.0.0.1:8099 handler=test\\nsecond line\\nlast' >&2; exit 21";
+        let mut instance = native_serve_start(
+            Path::new("/bin/sh"),
+            "fixture",
+            &["-c".into(), script.into()],
+        )
+        .unwrap();
+        assert_eq!(instance.address.as_deref(), Some("127.0.0.1:8099"));
+        assert_eq!(
+            instance.service.await_exit().unwrap(),
+            (Some(21), "second line\nlast".to_string())
+        );
+    }
+
+    #[test]
+    fn broken_stderr_is_not_a_complete_receipt() {
+        let cause = native_serve_refused_launch(
+            Path::new("/bin/sh"),
+            &["-c".into(), "printf 'message\\n\\377' >&2".into()],
+        )
+        .unwrap_err();
+        assert!(cause.contains("reading service stderr"), "{cause}");
+    }
 }
 
 /// HOW A NATIVE ROUTE RUN ENDED, AS A TYPED VALUE RATHER THAN A SENTENCE A CALLER RE-READS.

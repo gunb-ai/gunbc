@@ -9076,6 +9076,13 @@ impl InterpContext {
         })
     }
 
+    /// How many `data` rows this evaluation has cached: a reading of its mutable state, for a test
+    /// that one entry's evaluation does not reach the next.
+    #[cfg(test)]
+    pub(crate) fn cached_data_rows(&self) -> usize {
+        self.data_cache.borrow().len()
+    }
+
     /// Reuse the resolved declarations for the next entry, discarding all
     /// evaluation state, including cached effects, counters and deadlines.
     pub(crate) fn fresh_evaluation(self) -> Self {
@@ -11898,7 +11905,7 @@ fn coalesce_present(left: &Value, ctx: &InterpContext) -> InterpResult<Option<Va
 }
 
 /// Whether a value is a std `Optional`, by the question a body asks: another type may have that name.
-fn value_is_std_optional(value: &Value, ctx: &InterpContext) -> InterpResult<bool> {
+pub(crate) fn value_is_std_optional(value: &Value, ctx: &InterpContext) -> InterpResult<bool> {
     let Value::Variant {
         type_name,
         variant_name,
@@ -11919,7 +11926,10 @@ fn is_optional_variant(value: &Value, ctx: &InterpContext) -> bool {
 /// not an `Optional` variant (host null or a bare element) refuses: there is one representation.
 /// An `Optional.Present` without its `value` field is malformed and refuses rather than reading
 /// as absent.
-fn optional_present_payload(value: &Value, ctx: &InterpContext) -> InterpResult<Option<Value>> {
+pub(crate) fn optional_present_payload(
+    value: &Value,
+    ctx: &InterpContext,
+) -> InterpResult<Option<Value>> {
     match value {
         Value::Variant {
             variant_name,
@@ -12212,7 +12222,11 @@ fn variant_parts(ctx: &InterpContext, value: &Value) -> Option<(String, Rc<Vec<(
     }
 }
 
-fn record_value(ctx: &InterpContext, type_name: &str, fields: Vec<(&str, Value)>) -> Value {
+pub(crate) fn record_value(
+    ctx: &InterpContext,
+    type_name: &str,
+    fields: Vec<(&str, Value)>,
+) -> Value {
     Value::Record {
         type_name: ctx.sym(type_name),
         fields: Rc::new(sorted_fields(
@@ -12221,7 +12235,7 @@ fn record_value(ctx: &InterpContext, type_name: &str, fields: Vec<(&str, Value)>
     }
 }
 
-fn variant_value(
+pub(crate) fn variant_value(
     ctx: &InterpContext,
     type_name: &str,
     variant: &str,
