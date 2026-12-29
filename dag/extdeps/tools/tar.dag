@@ -73,6 +73,20 @@ fn tar_list_command(archive: String) -> extdeps.exec.command.ArgvCommand {
   extdeps.exec.command.argv_command(program: tar_program(), arguments: ["-tf", archive])
 }
 
+fn tar_list_literal_command(archive: String) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(
+    program: extdeps.languages.bash.invocation.bash_program(),
+    arguments: ["-c", "set -o pipefail && tar --list --quoting-style=literal -f \"$1\" && printf '\\0'", "bash", archive],
+  )
+}
+
+fn tar_list_literal_sizes_command(archive: String) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(
+    program: extdeps.languages.bash.invocation.bash_program(),
+    arguments: ["-c", "set -o pipefail && tar --list --verbose --numeric-owner --full-time --quoting-style=literal -f \"$1\" && printf '\\0'", "bash", archive],
+  )
+}
+
 fn tar_create_from_two_lists_command(archive: String, first_directory: String, first_list: String, second_directory: String, second_list: String) -> extdeps.exec.command.ArgvCommand {
   extdeps.exec.command.argv_command(
     program: tar_program(),

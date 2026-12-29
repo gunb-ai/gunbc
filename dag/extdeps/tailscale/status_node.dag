@@ -1,0 +1,180 @@
+module extdeps.tailscale.status_node
+
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri { scheme: extdeps.uri.Https, locator: "github.com/tailscale/tailscale/blob/main/ipn/ipnstate/ipnstate.go" }
+}
+
+data extdeps_backend_state_citation: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri { scheme: extdeps.uri.Https, locator: "github.com/tailscale/tailscale/blob/v1.106.7/ipn/backend.go" }
+}
+
+data extdeps_machine_names_citation: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri { scheme: extdeps.uri.Https, locator: "tailscale.com/docs/concepts/machine-names" }
+}
+
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
+      module_path: "extdeps.tailscale.status_node",
+      decl_name: "TailscaleStatusNode",
+      field: std.decl_ref.WholeDeclaration,
+    }
+  }
+  first_citation: extdeps_external_authority_anchor
+  further_citations: [extdeps_backend_state_citation, extdeps_machine_names_citation]
+}
+
+type TailscaleBackendState
+  = BackendNoState
+  | BackendInUseOtherUser
+  | BackendNeedsLogin
+  | BackendNeedsMachineAuth
+  | BackendStopped
+  | BackendStarting
+  | BackendRunning
+
+data tailscale_backend_states: std.types.List<TailscaleBackendState> = [
+  BackendNoState,
+  BackendInUseOtherUser,
+  BackendNeedsLogin,
+  BackendNeedsMachineAuth,
+  BackendStopped,
+  BackendStarting,
+  BackendRunning,
+]
+
+fn tailscale_backend_state_name(state: TailscaleBackendState) -> String {
+  match state {
+    BackendNoState => "NoState"
+    BackendInUseOtherUser => "InUseOtherUser"
+    BackendNeedsLogin => "NeedsLogin"
+    BackendNeedsMachineAuth => "NeedsMachineAuth"
+    BackendStopped => "Stopped"
+    BackendStarting => "Starting"
+    BackendRunning => "Running"
+  }
+}
+
+type TailscaleBackendStateReading
+  = BackendStateRead { state: TailscaleBackendState }
+  | BackendStateUnreadable { cause: String }
+
+fn tailscale_backend_state_of(document: extdeps.languages.json.emit.JsonValue) -> TailscaleBackendStateReading {
+  match extdeps.languages.json.parse.json_field_string(obj: document, key: "BackendState") {
+    extdeps.languages.json.parse.FieldRead { value: name } =>
+      match filter(tailscale_backend_states, s => tailscale_backend_state_name(state: s) == name).first() {
+        std.optional.Present { value: state } => BackendStateRead { state: state }
+        std.optional.Absent => BackendStateUnreadable { cause: "BackendState is none of the state names in Tailscale's ipn/backend.go" }
+      }
+    extdeps.languages.json.parse.FieldAbsent => BackendStateUnreadable { cause: "status JSON carries no BackendState member" }
+    extdeps.languages.json.parse.FieldMalformed { cause: cause } => BackendStateUnreadable { cause: cause }
+  }
+}
+
+type TailscaleStatusNode {
+  id: std.types.NonEmptyStr
+  dns_name: std.types.NonEmptyStr
+  addresses: std.types.List<String>
+  tags: std.types.List<String>
+  key_expiry: std.optional.Optional<String>
+}
+
+type TailscaleStatusNodes
+  = StatusNodesRead { own: TailscaleStatusNode, peers: std.types.List<TailscaleStatusNode>, unread_peers: std.nat.Nat }
+  | StatusBackendNotRunning { state: TailscaleBackendState }
+  | StatusNodesUnreadable { cause: String }
+
+fn tailscale_status_nodes(status_json: String) -> TailscaleStatusNodes {
+  match extdeps.languages.json.parse.parse_json_document(s: status_json) {
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap: gap } =>
+      StatusNodesUnreadable { cause: extdeps.languages.json.parse.json_document_gap_text(gap: gap) }
+    extdeps.languages.json.parse.JsonDocumentParsed { value: document } =>
+      match tailscale_backend_state_of(document: document) {
+        BackendStateUnreadable { cause: cause } => StatusNodesUnreadable { cause: cause }
+        BackendStateRead { state: BackendRunning } => tailscale_status_nodes_while_running(document: document)
+        BackendStateRead { state: other } => StatusBackendNotRunning { state: other }
+      }
+  }
+}
+
+fn tailscale_status_nodes_while_running(document: extdeps.languages.json.emit.JsonValue) -> TailscaleStatusNodes {
+  match extdeps.languages.json.parse.json_field(obj: document, key: "Self") {
+    extdeps.languages.json.parse.FieldRead { value: subject } =>
+      match tailscale_status_node_of(subject: subject) {
+        std.optional.Present { value: own } =>
+          tailscale_status_nodes_with_peers(own: own, document: document)
+        std.optional.Absent =>
+          StatusNodesUnreadable { cause: "the status document's Self carries no usable ID, DNSName, TailscaleIPs, Tags or KeyExpiry" }
+      }
+    extdeps.languages.json.parse.FieldAbsent => StatusNodesUnreadable { cause: "the status document has no Self member" }
+    extdeps.languages.json.parse.FieldMalformed { cause: _ } =>
+      StatusNodesUnreadable { cause: "the status document's Self member is unusable" }
+  }
+}
+
+fn tailscale_status_nodes_with_peers(own: TailscaleStatusNode, document: extdeps.languages.json.emit.JsonValue) -> TailscaleStatusNodes {
+  match extdeps.languages.json.parse.json_field(obj: document, key: "Peer") {
+    extdeps.languages.json.parse.FieldAbsent => StatusNodesRead { own: own, peers: [], unread_peers: 0 }
+    extdeps.languages.json.parse.FieldRead { value: extdeps.languages.json.emit.JsonObject { members: members } } => {
+      let entries = map(members, m => tailscale_status_node_of(subject: m.value))
+      StatusNodesRead {
+        own: own,
+        peers: flat_map(entries, e => match e {
+          std.optional.Present { value: node } => [node]
+          std.optional.Absent => []
+        }),
+        unread_peers: count(filter(entries, e => match e {
+          std.optional.Present { value: _ } => false
+          std.optional.Absent => true
+        })),
+      }
+    }
+    _ => StatusNodesUnreadable { cause: "the status document's Peer member is unusable" }
+  }
+}
+
+fn tailscale_status_node_of(subject: extdeps.languages.json.emit.JsonValue) -> std.optional.Optional<TailscaleStatusNode> {
+  match extdeps.languages.json.parse.json_field_string(obj: subject, key: "ID") {
+    extdeps.languages.json.parse.FieldRead { value: id } =>
+      match extdeps.languages.json.parse.json_field_string(obj: subject, key: "DNSName") {
+        extdeps.languages.json.parse.FieldRead { value: dns_name } =>
+          if std.types.string_non_empty(value: id) && std.types.string_non_empty(value: dns_name) {
+            tailscale_status_node_from(subject: subject, id: id as std.types.NonEmptyStr, dns_name: dns_name as std.types.NonEmptyStr)
+          } else {
+            std.optional.Absent
+          }
+        _ => std.optional.Absent
+      }
+    _ => std.optional.Absent
+  }
+}
+
+fn tailscale_status_member_strings(subject: extdeps.languages.json.emit.JsonValue, key: String) -> std.optional.Optional<std.types.List<String>> {
+  match extdeps.languages.json.parse.json_field_string_list(obj: subject, key: key) {
+    extdeps.languages.json.parse.FieldMalformed { cause: _ } => std.optional.Absent
+    extdeps.languages.json.parse.FieldAbsent => std.optional.Present { value: [] }
+    extdeps.languages.json.parse.FieldRead { value: values } => std.optional.Present { value: values }
+  }
+}
+
+fn tailscale_status_node_from(
+  subject: extdeps.languages.json.emit.JsonValue,
+  id: std.types.NonEmptyStr,
+  dns_name: std.types.NonEmptyStr,
+) -> std.optional.Optional<TailscaleStatusNode> {
+  match tailscale_status_member_strings(subject: subject, key: "TailscaleIPs") {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: addresses } =>
+      match tailscale_status_member_strings(subject: subject, key: "Tags") {
+        std.optional.Absent => std.optional.Absent
+        std.optional.Present { value: tags } =>
+          match extdeps.languages.json.parse.json_field_string(obj: subject, key: "KeyExpiry") {
+            extdeps.languages.json.parse.FieldMalformed { cause: _ } => std.optional.Absent
+            extdeps.languages.json.parse.FieldAbsent =>
+              std.optional.Present { value: TailscaleStatusNode { id: id, dns_name: dns_name, addresses: addresses, tags: tags, key_expiry: std.optional.Absent } }
+            extdeps.languages.json.parse.FieldRead { value: at } =>
+              std.optional.Present { value: TailscaleStatusNode { id: id, dns_name: dns_name, addresses: addresses, tags: tags, key_expiry: std.optional.Present { value: at } } }
+          }
+      }
+  }
+}

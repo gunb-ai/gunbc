@@ -1,0 +1,350 @@
+module product.fabric.market
+
+
+
+type OrderSide<P>
+  = Buy { demand: product.fabric.demand.Demand<P> }
+  | Sell { offer: product.fabric.supply.SupplierOffer<P> }
+
+type MarketTimeInForce
+  = ImmediateOrCancel
+  | FillOrKill
+  | GoodTillDate { until: std.types.Timestamp }
+
+type CommittedFill<P> {
+  quantity: std.nat.Nat
+  grant: product.fabric.identity.FabricIdentity<P, product.fabric.identity.GrantKey>
+}
+
+type OrderStage
+  = Resting
+  | Cancelled
+  | Expired
+
+type OrderStanding<P> sole_constructor {
+  side: product.fabric.market.OrderSide<P>
+  cl_ord_id: std.types.NonEmptyStr
+  order_id: std.types.NonEmptyStr
+  quantity_ordered: std.nat.Nat
+  fills: std.types.List<product.fabric.market.CommittedFill<P>>
+  cancel_pending: Bool
+  stage: product.fabric.market.OrderStage
+  time_in_force: product.fabric.market.MarketTimeInForce
+}
+
+type OrderChange<P> {
+  quantity_ordered: std.nat.Nat
+  fills: std.types.List<product.fabric.market.CommittedFill<P>>
+  cancel_pending: Bool
+  stage: product.fabric.market.OrderStage
+}
+
+type ChangeAnswer<P>
+  = Changed { change: product.fabric.market.OrderChange<P> }
+  | ChangeRefused { reason: product.fabric.market.MarketRefusal }
+
+type OrderEvent<P>
+  = CancelRequested
+  | CancelConfirmed
+  | FillCommitted { quantity: std.nat.Nat, grant: product.fabric.identity.FabricIdentity<P, product.fabric.identity.GrantKey> }
+  | Replace { quantity_ordered: std.nat.Nat }
+  | CancelReject { response_to: extdeps.fix.fix_messages.CxlRejResponseTo }
+  | Expire
+  | StatusAsked
+
+type MarketRefusal
+  = FillBeyondUnmatched
+  | DuplicateGrant
+  | OrderSettled
+  | ZeroFill
+  | ZeroQuantity
+  | PartialUnderFillOrKill
+  | ReplaceBelowFilled
+  | SideMismatch
+  | MissingTimeInForce
+  | MissingGoodTillDate
+  | CancelRejectWithoutPendingCancel
+  | CancelAlreadyPending
+
+type MarketAdvance<P>
+  = Next { standing: product.fabric.market.OrderStanding<P> }
+  | Refused { reason: product.fabric.market.MarketRefusal }
+
+type ExecutionReading
+  = Report { exec_type: extdeps.fix.exec_type.ExecType }
+  | Reject { response_to: extdeps.fix.fix_messages.CxlRejResponseTo }
+
+type TimeInForceAnswer
+  = Chosen { time_in_force: product.fabric.market.MarketTimeInForce }
+  | TimeInForceRefused { reason: product.fabric.market.MarketRefusal }
+
+fn side_code<P>(side: product.fabric.market.OrderSide<P>) -> extdeps.fix.fix_messages.Side {
+  match side {
+    product.fabric.market.Buy { demand: _ } => extdeps.fix.fix_messages.Buy
+    product.fabric.market.Sell { offer: _ } => extdeps.fix.fix_messages.Sell
+  }
+}
+
+fn is_zero(quantity: std.nat.Nat) -> Bool {
+  match quantity {
+    std.nat.Zero => true
+    std.nat.Succ { prev: _ } => false
+  }
+}
+
+fn filled_total<P>(standing: product.fabric.market.OrderStanding<P>) -> std.nat.Nat {
+  fold(standing.fills, init: std.nat.Zero, f: fn(acc, fill) { std.nat.nat_add(a: acc, b: fill.quantity) })
+}
+
+fn quantity_unmatched<P>(standing: product.fabric.market.OrderStanding<P>) -> std.nat.Nat {
+  match standing.stage {
+    product.fabric.market.Cancelled => std.nat.Zero
+    product.fabric.market.Expired => std.nat.Zero
+    product.fabric.market.Resting => match std.nat.nat_sub(a: standing.quantity_ordered, b: product.fabric.market.filled_total(standing: standing)) {
+      std.nat.NatDifference { value: v } => v
+      std.nat.NatSubtrahendExceedsMinuend => std.nat.Zero
+    }
+  }
+}
+
+fn is_resting<P>(standing: product.fabric.market.OrderStanding<P>) -> Bool {
+  match standing.stage {
+    product.fabric.market.Resting => true
+    product.fabric.market.Cancelled => false
+    product.fabric.market.Expired => false
+  }
+}
+
+fn is_open<P>(standing: product.fabric.market.OrderStanding<P>) -> Bool {
+  product.fabric.market.is_resting(standing: standing) && !product.fabric.market.is_zero(quantity: product.fabric.market.quantity_unmatched(standing: standing))
+}
+
+fn is_fill_or_kill<P>(standing: product.fabric.market.OrderStanding<P>) -> Bool {
+  match standing.time_in_force {
+    product.fabric.market.ImmediateOrCancel => false
+    product.fabric.market.FillOrKill => true
+    product.fabric.market.GoodTillDate { until: _ } => false
+  }
+}
+
+fn grant_already_committed<P>(standing: product.fabric.market.OrderStanding<P>, grant: product.fabric.identity.FabricIdentity<P, product.fabric.identity.GrantKey>) -> Bool {
+  fold(standing.fills, init: false, f: fn(acc, fill) { if acc { true } else { product.fabric.identity.fabric_identity_eq(left: fill.grant, right: grant) } })
+}
+
+fn replace_below_filled<P>(standing: product.fabric.market.OrderStanding<P>, quantity_ordered: std.nat.Nat) -> Bool {
+  match std.nat.nat_sub(a: quantity_ordered, b: product.fabric.market.filled_total(standing: standing)) {
+    std.nat.NatDifference { value: _ } => false
+    std.nat.NatSubtrahendExceedsMinuend => true
+  }
+}
+
+fn same_change<P>(standing: product.fabric.market.OrderStanding<P>) -> product.fabric.market.ChangeAnswer<P> {
+  product.fabric.market.Changed { change: product.fabric.market.OrderChange { quantity_ordered: standing.quantity_ordered, fills: standing.fills, cancel_pending: standing.cancel_pending, stage: standing.stage } }
+}
+
+fn standing_change<P>(standing: product.fabric.market.OrderStanding<P>, event: product.fabric.market.OrderEvent<P>) -> product.fabric.market.ChangeAnswer<P> {
+  match event {
+    product.fabric.market.StatusAsked => product.fabric.market.same_change(standing: standing)
+    product.fabric.market.CancelRequested => if !product.fabric.market.is_open(standing: standing) {
+      product.fabric.market.ChangeRefused { reason: product.fabric.market.OrderSettled }
+    } else if standing.cancel_pending {
+      product.fabric.market.ChangeRefused { reason: product.fabric.market.CancelAlreadyPending }
+    } else {
+      product.fabric.market.Changed { change: product.fabric.market.OrderChange { quantity_ordered: standing.quantity_ordered, fills: standing.fills, cancel_pending: true, stage: product.fabric.market.Resting } }
+    }
+    product.fabric.market.CancelConfirmed => if product.fabric.market.is_open(standing: standing) {
+      product.fabric.market.Changed { change: product.fabric.market.OrderChange { quantity_ordered: standing.quantity_ordered, fills: standing.fills, cancel_pending: false, stage: product.fabric.market.Cancelled } }
+    } else {
+      product.fabric.market.ChangeRefused { reason: product.fabric.market.OrderSettled }
+    }
+    product.fabric.market.Expire => if product.fabric.market.is_open(standing: standing) {
+      product.fabric.market.Changed { change: product.fabric.market.OrderChange { quantity_ordered: standing.quantity_ordered, fills: standing.fills, cancel_pending: false, stage: product.fabric.market.Expired } }
+    } else {
+      product.fabric.market.ChangeRefused { reason: product.fabric.market.OrderSettled }
+    }
+    product.fabric.market.Replace { quantity_ordered: quantity_ordered } => if !product.fabric.market.is_open(standing: standing) {
+      product.fabric.market.ChangeRefused { reason: product.fabric.market.OrderSettled }
+    } else if product.fabric.market.is_zero(quantity: quantity_ordered) {
+      product.fabric.market.ChangeRefused { reason: product.fabric.market.ZeroQuantity }
+    } else if product.fabric.market.replace_below_filled(standing: standing, quantity_ordered: quantity_ordered) {
+      product.fabric.market.ChangeRefused { reason: product.fabric.market.ReplaceBelowFilled }
+    } else {
+      product.fabric.market.Changed { change: product.fabric.market.OrderChange { quantity_ordered: quantity_ordered, fills: standing.fills, cancel_pending: standing.cancel_pending, stage: product.fabric.market.Resting } }
+    }
+    product.fabric.market.FillCommitted { quantity: quantity, grant: grant } => if !product.fabric.market.is_resting(standing: standing) {
+      product.fabric.market.ChangeRefused { reason: product.fabric.market.OrderSettled }
+    } else if product.fabric.market.is_zero(quantity: quantity) {
+      product.fabric.market.ChangeRefused { reason: product.fabric.market.ZeroFill }
+    } else if product.fabric.market.grant_already_committed(standing: standing, grant: grant) {
+      product.fabric.market.ChangeRefused { reason: product.fabric.market.DuplicateGrant }
+    } else if quantity > product.fabric.market.quantity_unmatched(standing: standing) {
+      product.fabric.market.ChangeRefused { reason: product.fabric.market.FillBeyondUnmatched }
+    } else if product.fabric.market.is_fill_or_kill(standing: standing) && quantity < product.fabric.market.quantity_unmatched(standing: standing) {
+      product.fabric.market.ChangeRefused { reason: product.fabric.market.PartialUnderFillOrKill }
+    } else {
+      product.fabric.market.Changed { change: product.fabric.market.OrderChange { quantity_ordered: standing.quantity_ordered, fills: concat(standing.fills, [product.fabric.market.CommittedFill { quantity: quantity, grant: grant }]), cancel_pending: standing.cancel_pending, stage: product.fabric.market.Resting } }
+    }
+    product.fabric.market.CancelReject { response_to: response_to } => if !product.fabric.market.is_resting(standing: standing) {
+      product.fabric.market.ChangeRefused { reason: product.fabric.market.OrderSettled }
+    } else {
+      match response_to {
+        extdeps.fix.fix_messages.OrderCancelRequest => if standing.cancel_pending {
+          product.fabric.market.Changed { change: product.fabric.market.OrderChange { quantity_ordered: standing.quantity_ordered, fills: standing.fills, cancel_pending: false, stage: product.fabric.market.Resting } }
+        } else {
+          product.fabric.market.ChangeRefused { reason: product.fabric.market.CancelRejectWithoutPendingCancel }
+        }
+        extdeps.fix.fix_messages.OrderCancelReplaceRequest => product.fabric.market.same_change(standing: standing)
+      }
+    }
+  }
+}
+
+fn message_time_in_force(message: extdeps.fix.fix_messages.NewOrderSingle) -> product.fabric.market.TimeInForceAnswer {
+  match message.time_in_force {
+    std.optional.Absent => product.fabric.market.TimeInForceRefused { reason: product.fabric.market.MissingTimeInForce }
+    std.optional.Present { value: tif } => match tif {
+      extdeps.fix.fix_messages.ImmediateOrCancel => product.fabric.market.Chosen { time_in_force: product.fabric.market.ImmediateOrCancel }
+      extdeps.fix.fix_messages.FillOrKill => product.fabric.market.Chosen { time_in_force: product.fabric.market.FillOrKill }
+      extdeps.fix.fix_messages.GoodTillDate => match message.expire_time {
+        std.optional.Absent => product.fabric.market.TimeInForceRefused { reason: product.fabric.market.MissingGoodTillDate }
+        std.optional.Present { value: when } => product.fabric.market.Chosen { time_in_force: product.fabric.market.GoodTillDate { until: when } }
+      }
+    }
+  }
+}
+
+fn open_order<P>(
+  message: extdeps.fix.fix_messages.NewOrderSingle,
+  side: product.fabric.market.OrderSide<P>,
+  order_id: std.types.NonEmptyStr,
+) -> product.fabric.market.MarketAdvance<P> {
+  if product.fabric.market.side_contradicts_message(message: message, side: side) {
+    product.fabric.market.Refused { reason: product.fabric.market.SideMismatch }
+  } else if product.fabric.market.is_zero(quantity: message.order_qty) {
+    product.fabric.market.Refused { reason: product.fabric.market.ZeroQuantity }
+  } else {
+    match product.fabric.market.message_time_in_force(message: message) {
+      product.fabric.market.TimeInForceRefused { reason: reason } => product.fabric.market.Refused { reason: reason }
+      product.fabric.market.Chosen { time_in_force: time_in_force } => product.fabric.market.Next {
+        standing: product.fabric.market.OrderStanding {
+          side: side,
+          cl_ord_id: message.cl_ord_id,
+          order_id: order_id,
+          quantity_ordered: message.order_qty,
+          fills: [],
+          cancel_pending: false,
+          stage: product.fabric.market.Resting,
+          time_in_force: time_in_force,
+        }
+      }
+    }
+  }
+}
+
+fn side_contradicts_message<P>(message: extdeps.fix.fix_messages.NewOrderSingle, side: product.fabric.market.OrderSide<P>) -> Bool {
+  match message.side {
+    extdeps.fix.fix_messages.Buy => match side {
+      product.fabric.market.Buy { demand: _ } => false
+      product.fabric.market.Sell { offer: _ } => true
+    }
+    extdeps.fix.fix_messages.Sell => match side {
+      product.fabric.market.Buy { demand: _ } => true
+      product.fabric.market.Sell { offer: _ } => false
+    }
+  }
+}
+
+fn order_advance<P>(standing: product.fabric.market.OrderStanding<P>, event: product.fabric.market.OrderEvent<P>) -> product.fabric.market.MarketAdvance<P> {
+  match product.fabric.market.standing_change(standing: standing, event: event) {
+    product.fabric.market.ChangeRefused { reason: reason } => product.fabric.market.Refused { reason: reason }
+    product.fabric.market.Changed { change: change } => product.fabric.market.Next {
+      standing: product.fabric.market.OrderStanding {
+        side: standing.side,
+        cl_ord_id: standing.cl_ord_id,
+        order_id: standing.order_id,
+        quantity_ordered: change.quantity_ordered,
+        fills: change.fills,
+        cancel_pending: change.cancel_pending,
+        stage: change.stage,
+        time_in_force: standing.time_in_force,
+      }
+    }
+  }
+}
+
+fn order_status<P>(standing: product.fabric.market.OrderStanding<P>) -> extdeps.fix.ord_status.OrdStatus {
+  match standing.stage {
+    product.fabric.market.Cancelled => extdeps.fix.ord_status.Canceled
+    product.fabric.market.Expired => extdeps.fix.ord_status.Expired
+    product.fabric.market.Resting => if standing.cancel_pending {
+      extdeps.fix.ord_status.PendingCancel
+    } else if product.fabric.market.is_zero(quantity: product.fabric.market.quantity_unmatched(standing: standing)) {
+      extdeps.fix.ord_status.Filled
+    } else if product.fabric.market.filled_total(standing: standing) > std.nat.Zero {
+      extdeps.fix.ord_status.PartiallyFilled
+    } else {
+      extdeps.fix.ord_status.New
+    }
+  }
+}
+
+fn execution_reading<P>(event: product.fabric.market.OrderEvent<P>) -> product.fabric.market.ExecutionReading {
+  match event {
+    product.fabric.market.CancelRequested => product.fabric.market.Report { exec_type: extdeps.fix.exec_type.PendingCancel }
+    product.fabric.market.CancelConfirmed => product.fabric.market.Report { exec_type: extdeps.fix.exec_type.Canceled }
+    product.fabric.market.FillCommitted { quantity: _, grant: _ } => product.fabric.market.Report { exec_type: extdeps.fix.exec_type.Trade }
+    product.fabric.market.Replace { quantity_ordered: _ } => product.fabric.market.Report { exec_type: extdeps.fix.exec_type.Replaced }
+    product.fabric.market.CancelReject { response_to: response_to } => product.fabric.market.Reject { response_to: response_to }
+    product.fabric.market.Expire => product.fabric.market.Report { exec_type: extdeps.fix.exec_type.Expired }
+    product.fabric.market.StatusAsked => product.fabric.market.Report { exec_type: extdeps.fix.exec_type.OrderStatus }
+  }
+}
+
+fn execution_report<P>(
+  standing: product.fabric.market.OrderStanding<P>,
+  event: product.fabric.market.OrderEvent<P>,
+  exec_id: std.types.NonEmptyStr,
+) -> extdeps.fix.fix_messages.ExecutionReport? {
+  match product.fabric.market.execution_reading(event: event) {
+    product.fabric.market.Reject { response_to: _ } => std.optional.Absent
+    product.fabric.market.Report { exec_type: exec_type } => match product.fabric.market.order_advance(standing: standing, event: event) {
+      product.fabric.market.Refused { reason: _ } => std.optional.Absent
+      product.fabric.market.Next { standing: after } => std.optional.Present {
+        value: extdeps.fix.fix_messages.ExecutionReport {
+          order_id: standing.order_id,
+          exec_id: exec_id,
+          exec_type: exec_type,
+          ord_status: product.fabric.market.order_status(standing: after),
+          side: product.fabric.market.side_code(side: standing.side),
+          leaves_qty: product.fabric.market.quantity_unmatched(standing: after),
+          cum_qty: product.fabric.market.filled_total(standing: after),
+        },
+      }
+    }
+  }
+}
+
+fn reject_answer_standing<P>(
+  standing: product.fabric.market.OrderStanding<P>,
+  response_to: extdeps.fix.fix_messages.CxlRejResponseTo,
+) -> product.fabric.market.OrderStanding<P> {
+  match product.fabric.market.order_advance(standing: standing, event: product.fabric.market.CancelReject { response_to: response_to }) {
+    product.fabric.market.Next { standing: after } => after
+    product.fabric.market.Refused { reason: _ } => standing
+  }
+}
+
+fn cancel_reject<P>(
+  standing: product.fabric.market.OrderStanding<P>,
+  response_to: extdeps.fix.fix_messages.CxlRejResponseTo,
+  request_cl_ord_id: std.types.NonEmptyStr,
+) -> extdeps.fix.fix_messages.OrderCancelReject {
+  let answered = product.fabric.market.reject_answer_standing(standing: standing, response_to: response_to)
+  extdeps.fix.fix_messages.OrderCancelReject {
+    order_id: answered.order_id,
+    cl_ord_id: request_cl_ord_id,
+    orig_cl_ord_id: standing.cl_ord_id,
+    ord_status: product.fabric.market.order_status(standing: answered),
+    cxl_rej_response_to: response_to,
+  }
+}

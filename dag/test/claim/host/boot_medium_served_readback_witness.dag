@@ -8,7 +8,7 @@ data other: String = "2ee2163c9b901ff5926400e80759088ff3b879982a3956c02100495b48
 data srv2: std.types.NonEmptyStr = "srv2"
 data subject: std.types.NonEmptyStr = "mtcollins1"
 
-fn medium() -> gunbc.host.boot_medium.BootMedium { gunbc.runner.runner_host_medium.runner_host_boot_medium(output_digest: published) }
+fn medium() -> gunbc.host.boot_medium.BootMedium { gunbc.runner.runner_host_medium.runner_host_boot_medium(output_digest: published, media: extdeps.provisioning.ubuntu_install_media.noble_numbat_2404_3_live_server_arm64) }
 fn ok(stdout: String) -> gunbc.host_command_binding.HostLeg { gunbc.host_command_binding.LegAnswered { exit_code: 0, stdout: stdout, stderr: "" } }
 fn line(digest: String) -> gunbc.host_command_binding.HostLeg { ok(stdout: concat(digest, "  /srv/bmc/x.iso\n")) }
 fn join(measure: gunbc.host_command_binding.HostLeg) -> gunbc.host.boot_medium_served_readback.BootMediumServedReadback { gunbc.host.boot_medium_served_readback.boot_medium_served_join(medium: medium(), host: srv2, measure: measure) }
@@ -16,7 +16,7 @@ fn join(measure: gunbc.host_command_binding.HostLeg) -> gunbc.host.boot_medium_s
 test fn the_boot_run_selects_the_runner_medium_over_the_published_digest() -> Bool {
   (gunbc.machine_intake.mtcollins1_boot_run.mtcollins1_boot_medium.digest as String) == (published as String)
     && gunbc.machine_intake.mtcollins1_boot_run.mtcollins1_boot_medium.image_name == medium().image_name
-    && (match gunbc.machine_intake.mtcollins1_boot_run.mtcollins1_boot_medium.terminal { gunbc.host.boot_medium.BootMediumRunnerHostUp { label: _ } => true _ => false })
+    && (match gunbc.machine_intake.mtcollins1_boot_run.mtcollins1_boot_medium.terminal { gunbc.host.boot_medium.BootMediumRunnerHostUp { label: _, architecture: _ } => true _ => false })
     && string_contains(s: gunbc.machine_intake.mtcollins1_boot_run.mtcollins1_boot_medium.image_name as String, pattern: "gunbc-runner-host-")
 }
 
@@ -90,7 +90,7 @@ test fn a_medium_yields_its_own_image_stem_and_a_name_for_another_digest_yields_
   let runner = gunbc.machine_intake.mtcollins1_boot_run.mtcollins1_boot_medium
   let census = gunbc.machine_intake.mtcollins1_census_image.mtcollins1_census_boot_medium
   let runner_stem = match extdeps.provisioning.ubuntu_seeded_install_media.ubuntu_seeded_install_media_image_stem(image_name: runner.image_name, output_digest: runner.digest) {
-    std.optional.Present { value: st } => (st as String) == (gunbc.runner.runner_host_medium.runner_host_medium_image_stem as String)
+    std.optional.Present { value: st } => (st as String) == (gunbc.runner.runner_host_medium.runner_host_medium_image_stem_for_media(media: extdeps.provisioning.ubuntu_install_media.noble_numbat_2404_3_live_server_arm64) as String)
     std.optional.Absent => false
   }
   let census_stem = match extdeps.provisioning.ubuntu_seeded_install_media.ubuntu_seeded_install_media_image_stem(image_name: census.image_name, output_digest: census.digest) {
