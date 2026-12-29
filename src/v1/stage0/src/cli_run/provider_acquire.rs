@@ -309,7 +309,12 @@ impl CheckReuse {
                 _ => return None,
             }
         }
-        if prior.len() != current.len() {
+        if prior.len() != current.len()
+            || current.contains_key(&(
+                crate::v1_compiler_infer::nullary_callee_module(),
+                crate::v1_compiler_infer::nullary_callee_name(),
+            ))
+        {
             return None;
         }
         let mut invalid = std::collections::HashSet::new();
@@ -331,7 +336,6 @@ impl CheckReuse {
             for item in module.items.iter() {
                 let key = (owner.clone(), item.name.clone());
                 if !prior.contains_key(&key)
-                    || crate::v1_compiler_infer::nullary_is_synthesized_fn_name(item.name.clone())
                     || item.is_self_recursive
                     || items.insert(item.name.clone(), item.clone()).is_some()
                 {

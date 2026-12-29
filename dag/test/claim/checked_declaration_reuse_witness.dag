@@ -265,13 +265,17 @@ test fn a_renamed_function_rechecks_the_functions_whose_text_did_not_change() ->
   if held && cleaned { std.process.ExitSuccess } else { std.process.exit_failure(reason: "A caller kept the answer of a name that now means something else") }
 }
 
-fn generated_name_answer(dir: String, bin: String, callee: String, refuses: Bool) -> Bool {
+type WrittenName {
+  text: String
+  missing: String
+}
+
+fn generated_name_answer(dir: String, bin: String, written: test.claim.checked_declaration_reuse_witness.WrittenName, callee: String, refuses: Bool) -> Bool {
   let entry = concat(dir, "/v2/std/node_reflection/p.dag")
   let client = concat(
     "module v2.std.node_reflection.p\n",
-    "fn coproduct_nullary_inhabitants_v2_std_node_reflection__Tag() -> Int { 7 }\n",
+    written.text,
     "fn names(coproduct_nullary_inhabitants: Int, type_name: Int, discriminant_of: Int, disc: Int) -> Int { type_name }\n",
-    "fn read() -> Int { coproduct_nullary_inhabitants_v2_std_node_reflection__Tag() }\n",
     "fn go() -> std.process.ProcessExit {\n",
     "  if names(coproduct_nullary_inhabitants: 0, type_name: 0, discriminant_of: 0, disc: 0) + read() + anchor() + edit() == 7 { std.process.ExitSuccess }\n",
     "  else { std.process.ExitFailure { code: 3, reason: \"wrong sum\" } }\n}\n",
@@ -286,7 +290,7 @@ fn generated_name_answer(dir: String, bin: String, callee: String, refuses: Bool
       stderr_capture: std.shell_stream_capture.Complete
     )
     !out.stderr_truncated &&
-      (if refuses { out.exit_code != 0 && std.algebra.string_contains(s: out.stderr, pattern: "call shape mismatch calling 'coproduct_nullary_inhabitants_v2_std_node_reflection__Tag'") }
+      (if refuses { out.exit_code != 0 && std.algebra.string_contains(s: out.stderr, pattern: concat("call shape mismatch calling 'coproduct_nullary_inhabitants_v2_std_node_reflection__Tag': missing required argument '", written.missing, "'")) }
       else { out.exit_code == 0 && std.algebra.string_contains(s: out.stderr, pattern: "[resolved-program] committed") })
   }
 }
@@ -307,8 +311,20 @@ test fn a_generated_function_never_answers_with_the_check_of_a_written_one() -> 
   let held = bin != "" && dir != "" &&
     extdeps.shell.shell.Mkdir.Parents(path: concat(dir, "/v2/std/node_reflection") as std.types.FilePath).success &&
     extdeps.filesystem.filesystem_io.Filesystem.Write(path: concat(dir, "/v2/std/node_reflection.dag"), content: reflection).success &&
-    test.claim.checked_declaration_reuse_witness.generated_name_answer(dir: dir, bin: bin, callee: "coproduct_nullary_inhabitant2", refuses: false) &&
-    test.claim.checked_declaration_reuse_witness.generated_name_answer(dir: dir, bin: bin, callee: "coproduct_nullary_inhabitants", refuses: true)
+    all([
+      test.claim.checked_declaration_reuse_witness.WrittenName {
+        text: concat("fn coproduct_nullary_inhabitants_v2_std_node_reflection__Tag() -> Int { 7 }\n",
+          "fn read() -> Int { coproduct_nullary_inhabitants_v2_std_node_reflection__Tag() }\n"),
+        missing: "type_name"
+      },
+      test.claim.checked_declaration_reuse_witness.WrittenName {
+        text: concat("type Choice = Other | coproduct_nullary_inhabitants_v2_std_node_reflection__Tag(Int)\nfn seven(x: Choice) -> Int { 7 }\n",
+          "fn read() -> Int { seven(x: coproduct_nullary_inhabitants_v2_std_node_reflection__Tag(7)) }\n"),
+        missing: "discriminant_of"
+      }
+    ], written =>
+      test.claim.checked_declaration_reuse_witness.generated_name_answer(dir: dir, bin: bin, written: written, callee: "coproduct_nullary_inhabitant2", refuses: false) &&
+      test.claim.checked_declaration_reuse_witness.generated_name_answer(dir: dir, bin: bin, written: written, callee: "coproduct_nullary_inhabitants", refuses: true))
   let cleaned = test.claim.serving.demand_serve_program_image_wet_witness.w_cleanup(dirs: [dir, store])
   if held && cleaned { std.process.ExitSuccess } else { std.process.exit_failure(reason: "A caller kept the answer of a function the compiler has replaced") }
 }
