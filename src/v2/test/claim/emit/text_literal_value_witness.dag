@@ -442,3 +442,22 @@ test fn a_text_literal_in_a_declaration_or_type_model_is_refused_by_name() -> Bo
     std.optional.Present { value: _ } => false
   }
 }
+
+test fn a_text_literal_form_that_is_neither_unwired_nor_a_text_is_refused_by_name() -> Bool {
+  match v2.std.compilers.target_model.decode_vep_parent_string_literal(
+    bundle: v2.std.compilers.target_model.target_model_type_conj_node(
+      children: [
+        v2.std.compilers.target_model.target_model_named_edge(
+          name: ^target_value_expr_field_string_literal,
+          target: v2.std.compilers.target_model.target_model_type_atom_node(
+            identity: ^text_literal_malformed_probe_atom
+          )
+        )
+      ]
+    )
+  ) {
+    v2.std.diagnostic.Rejected { diagnostics: d } =>
+      v2.std.diagnostic.diagnostics_fatal_reason(d: d) == ^target_value_expr_string_literal_form_malformed
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+  }
+}
