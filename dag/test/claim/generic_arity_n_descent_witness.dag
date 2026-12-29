@@ -90,3 +90,178 @@ test data arity_n_ctl_box_second: gunbc.instruments.multi_module_compile_fixture
 
 test data arity_n_ctl_declaration_actual_binds_no_variant: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   total_row(source: gan_ctl_declaration_actual_source, cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0)
+
+data gan_fx_cas_base: String = "module arity_probe_mod\n\nimport std.content_hash \{ ContentHash \}\nimport std.durable_compare_and_set \{ CasSlotVersion, CasGeneration \}\nimport std.types \{ NonEmptyStr \}\n\ntype ApBrand = NonEmptyStr where brand(\"ApBrand\")\n\nfn ap_k(x: Int) -> Int \{ x \}\n"
+data gan_fx_cas_added_diag: String = "module arity_probe_mod\n\nimport std.content_hash \{ ContentHash \}\nimport std.durable_compare_and_set \{ CasSlotVersion, CasGeneration \}\nimport std.types \{ NonEmptyStr \}\n\ntype ApBrand = NonEmptyStr where brand(\"ApBrand\")\n\nfn ap_k(x: Int) -> Int \{ x \}\n\nfn ap_bad() -> Int \{ \"s\" \}\n"
+data gan_ctl_cas_slot_source: String = "module arity_probe_mod\n\nimport std.content_hash \{ ContentHash \}\nimport std.durable_compare_and_set \{ CasSlotVersion, CasGeneration \}\nimport std.types \{ NonEmptyStr \}\n\ntype ApBrand = NonEmptyStr where brand(\"ApBrand\")\n\nfn ap_f(g: CasGeneration, c: ContentHash, id: ApBrand) -> CasSlotVersion<ApBrand> \{\n  CasSlotVersion \{ generation: g, content: c, value: id \}\n\}\n\nfn ap_h(g: CasGeneration, c: ContentHash, id: ApBrand) -> ApBrand \{\n  CasSlotVersion \{ generation: g, content: c, value: id \}.value\n\}\n"
+data gan_fx_pos_base: String = "module arity_probe_mod\n\nimport std.algebra \{ FreeMonoid, list_head, FinitelySupportedFunction, map_lookup, map_insert \}\nimport std.optional \{ Optional \}\n\ntype ApPair<A, B> \{ first: A second: B \}\ntype ApMapBox<K, V> \{ m: Map<K, V> \}\n\nfn ap_int(x: Int) -> Int \{ x \}\nfn ap_str(x: String) -> String \{ x \}\nfn ap_second_of<A, B>(p: ApPair<A, B>) -> B \{ p.second \}\nfn ap_first_of<A, B>(p: ApPair<A, B>) -> A \{ p.first \}\n\nfn ap_f(pr: ApPair<Int, String>) -> Int \{\n  0\n}\n"
+data gan_fx_pos_string_consumer: String = "module arity_probe_mod\n\nimport std.algebra \{ FreeMonoid, list_head, FinitelySupportedFunction, map_lookup, map_insert \}\nimport std.optional \{ Optional \}\n\ntype ApPair<A, B> \{ first: A second: B \}\ntype ApMapBox<K, V> \{ m: Map<K, V> \}\n\nfn ap_int(x: Int) -> Int \{ x \}\nfn ap_str(x: String) -> String \{ x \}\nfn ap_second_of<A, B>(p: ApPair<A, B>) -> B \{ p.second \}\nfn ap_first_of<A, B>(p: ApPair<A, B>) -> A \{ p.first \}\n\nfn ap_f(pr: ApPair<Int, String>) -> String \{\n  ap_str(x: ap_second_of(p: pr))\n}\n"
+data gan_fx_pos_int_consumer_refused: String = "module arity_probe_mod\n\nimport std.algebra \{ FreeMonoid, list_head, FinitelySupportedFunction, map_lookup, map_insert \}\nimport std.optional \{ Optional \}\n\ntype ApPair<A, B> \{ first: A second: B \}\ntype ApMapBox<K, V> \{ m: Map<K, V> \}\n\nfn ap_int(x: Int) -> Int \{ x \}\nfn ap_str(x: String) -> String \{ x \}\nfn ap_second_of<A, B>(p: ApPair<A, B>) -> B \{ p.second \}\nfn ap_first_of<A, B>(p: ApPair<A, B>) -> A \{ p.first \}\n\nfn ap_f(pr: ApPair<Int, String>) -> Int \{\n  ap_int(x: ap_second_of(p: pr))\n}\n"
+data gan_fx_pos_first_int_consumer: String = "module arity_probe_mod\n\nimport std.algebra \{ FreeMonoid, list_head, FinitelySupportedFunction, map_lookup, map_insert \}\nimport std.optional \{ Optional \}\n\ntype ApPair<A, B> \{ first: A second: B \}\ntype ApMapBox<K, V> \{ m: Map<K, V> \}\n\nfn ap_int(x: Int) -> Int \{ x \}\nfn ap_str(x: String) -> String \{ x \}\nfn ap_second_of<A, B>(p: ApPair<A, B>) -> B \{ p.second \}\nfn ap_first_of<A, B>(p: ApPair<A, B>) -> A \{ p.first \}\n\nfn ap_f(pr: ApPair<Int, String>) -> Int \{\n  ap_int(x: ap_first_of(p: pr))\n}\n"
+data gan_fx_pos_first_string_consumer_refused: String = "module arity_probe_mod\n\nimport std.algebra \{ FreeMonoid, list_head, FinitelySupportedFunction, map_lookup, map_insert \}\nimport std.optional \{ Optional \}\n\ntype ApPair<A, B> \{ first: A second: B \}\ntype ApMapBox<K, V> \{ m: Map<K, V> \}\n\nfn ap_int(x: Int) -> Int \{ x \}\nfn ap_str(x: String) -> String \{ x \}\nfn ap_second_of<A, B>(p: ApPair<A, B>) -> B \{ p.second \}\nfn ap_first_of<A, B>(p: ApPair<A, B>) -> A \{ p.first \}\n\nfn ap_f(pr: ApPair<Int, String>) -> String \{\n  ap_str(x: ap_first_of(p: pr))\n}\n"
+data gan_fx_else_pair_base: String = "module arity_probe_mod\n\nimport std.algebra \{ FreeMonoid, list_head, FinitelySupportedFunction, map_lookup, map_insert \}\nimport std.optional \{ Optional \}\n\ntype ApPair<A, B> \{ first: A second: B \}\ntype ApMapBox<K, V> \{ m: Map<K, V> \}\n\nfn ap_int(x: Int) -> Int \{ x \}\nfn ap_str(x: String) -> String \{ x \}\nfn ap_second_of<A, B>(p: ApPair<A, B>) -> B \{ p.second \}\nfn ap_first_of<A, B>(p: ApPair<A, B>) -> A \{ p.first \}\n\nfn ap_g<A, B>(p: ApPair<A, B>) -> Int \{ 0 \}\n\nfn ap_f(b: ApPair<String, String>) -> Int \{\n  0\n}\n"
+data gan_fx_else_pair_mapbox_green: String = "module arity_probe_mod\n\nimport std.algebra \{ FreeMonoid, list_head, FinitelySupportedFunction, map_lookup, map_insert \}\nimport std.optional \{ Optional \}\n\ntype ApPair<A, B> \{ first: A second: B \}\ntype ApMapBox<K, V> \{ m: Map<K, V> \}\n\nfn ap_int(x: Int) -> Int \{ x \}\nfn ap_str(x: String) -> String \{ x \}\nfn ap_second_of<A, B>(p: ApPair<A, B>) -> B \{ p.second \}\nfn ap_first_of<A, B>(p: ApPair<A, B>) -> A \{ p.first \}\n\nfn ap_g<A, B>(p: ApPair<A, B>) -> Int \{ 0 \}\n\nfn ap_f(b: ApPair<String, String>) -> Int \{\n  ap_g(p: b)\n}\n"
+data gan_fx_else_map_opt_green: String = "module arity_probe_mod\n\nimport std.algebra \{ FreeMonoid, list_head, FinitelySupportedFunction, map_lookup, map_insert \}\nimport std.optional \{ Optional \}\n\ntype ApPair<A, B> \{ first: A second: B \}\ntype ApMapBox<K, V> \{ m: Map<K, V> \}\n\nfn ap_int(x: Int) -> Int \{ x \}\nfn ap_str(x: String) -> String \{ x \}\nfn ap_second_of<A, B>(p: ApPair<A, B>) -> B \{ p.second \}\nfn ap_first_of<A, B>(p: ApPair<A, B>) -> A \{ p.first \}\n\nfn ap_g<K, V>(m: Map<K, V>) -> Int \{ 0 \}\n\nfn ap_f(o: Map<Int, Int>) -> Int \{\n  ap_g(m: o)\n}\n"
+data gan_fx_else_list_map_red: String = "module arity_probe_mod\n\nimport std.algebra \{ FreeMonoid, list_head, FinitelySupportedFunction, map_lookup, map_insert \}\nimport std.optional \{ Optional \}\n\ntype ApPair<A, B> \{ first: A second: B \}\ntype ApMapBox<K, V> \{ m: Map<K, V> \}\n\nfn ap_int(x: Int) -> Int \{ x \}\nfn ap_str(x: String) -> String \{ x \}\nfn ap_second_of<A, B>(p: ApPair<A, B>) -> B \{ p.second \}\nfn ap_first_of<A, B>(p: ApPair<A, B>) -> A \{ p.first \}\n\nfn ap_g<T>(xs: List<T>) -> Int \{ 0 \}\n\nfn ap_f(m: Map<String, String>) -> Int \{\n  ap_g(xs: m)\n}\n"
+data gan_fx_else_list_map_green: String = "module arity_probe_mod\n\nimport std.algebra \{ FreeMonoid, list_head, FinitelySupportedFunction, map_lookup, map_insert \}\nimport std.optional \{ Optional \}\n\ntype ApPair<A, B> \{ first: A second: B \}\ntype ApMapBox<K, V> \{ m: Map<K, V> \}\n\nfn ap_int(x: Int) -> Int \{ x \}\nfn ap_str(x: String) -> String \{ x \}\nfn ap_second_of<A, B>(p: ApPair<A, B>) -> B \{ p.second \}\nfn ap_first_of<A, B>(p: ApPair<A, B>) -> A \{ p.first \}\n\nfn ap_g<T>(xs: List<T>) -> Int \{ 0 \}\n\nfn ap_f(m: List<String>) -> Int \{\n  ap_g(xs: m)\n}\n"
+data gan_fx_else_map_bare_red: String = "module arity_probe_mod\n\nimport std.algebra \{ FreeMonoid, list_head, FinitelySupportedFunction, map_lookup, map_insert \}\nimport std.optional \{ Optional \}\n\ntype ApPair<A, B> \{ first: A second: B \}\ntype ApMapBox<K, V> \{ m: Map<K, V> \}\n\nfn ap_int(x: Int) -> Int \{ x \}\nfn ap_str(x: String) -> String \{ x \}\nfn ap_second_of<A, B>(p: ApPair<A, B>) -> B \{ p.second \}\nfn ap_first_of<A, B>(p: ApPair<A, B>) -> A \{ p.first \}\n\nfn ap_g<K, V>(m: Map<K, V>) -> Int \{ 0 \}\n\nfn ap_f(n: Int) -> Int \{\n  ap_g(m: n)\n}\n"
+data gan_fx_else_map_bare_green: String = "module arity_probe_mod\n\nimport std.algebra \{ FreeMonoid, list_head, FinitelySupportedFunction, map_lookup, map_insert \}\nimport std.optional \{ Optional \}\n\ntype ApPair<A, B> \{ first: A second: B \}\ntype ApMapBox<K, V> \{ m: Map<K, V> \}\n\nfn ap_int(x: Int) -> Int \{ x \}\nfn ap_str(x: String) -> String \{ x \}\nfn ap_second_of<A, B>(p: ApPair<A, B>) -> B \{ p.second \}\nfn ap_first_of<A, B>(p: ApPair<A, B>) -> A \{ p.first \}\n\nfn ap_g<K, V>(m: Map<K, V>) -> Int \{ 0 \}\n\nfn ap_f(n: Map<String, String>) -> Int \{\n  ap_g(m: n)\n}\n"
+data gan_fx_else_pair_mapbox_red: String = "module arity_probe_mod\n\nimport std.algebra \{ FreeMonoid, list_head, FinitelySupportedFunction, map_lookup, map_insert \}\nimport std.optional \{ Optional \}\n\ntype ApPair<A, B> \{ first: A second: B \}\ntype ApMapBox<K, V> \{ m: Map<K, V> \}\n\nfn ap_int(x: Int) -> Int \{ x \}\nfn ap_str(x: String) -> String \{ x \}\nfn ap_second_of<A, B>(p: ApPair<A, B>) -> B \{ p.second \}\nfn ap_first_of<A, B>(p: ApPair<A, B>) -> A \{ p.first \}\n\nfn ap_g<A, B>(p: ApPair<A, B>) -> Int \{ 0 \}\n\nfn ap_f(b: ApMapBox<String, String>) -> Int \{\n  ap_g(p: b)\n}\n"
+data gan_fx_else_map_opt_red: String = "module arity_probe_mod\n\nimport std.algebra \{ FreeMonoid, list_head, FinitelySupportedFunction, map_lookup, map_insert \}\nimport std.optional \{ Optional \}\n\ntype ApPair<A, B> \{ first: A second: B \}\ntype ApMapBox<K, V> \{ m: Map<K, V> \}\n\nfn ap_int(x: Int) -> Int \{ x \}\nfn ap_str(x: String) -> String \{ x \}\nfn ap_second_of<A, B>(p: ApPair<A, B>) -> B \{ p.second \}\nfn ap_first_of<A, B>(p: ApPair<A, B>) -> A \{ p.first \}\n\nfn ap_g<K, V>(m: Map<K, V>) -> Int \{ 0 \}\n\nfn ap_f(o: Optional<Int>) -> Int \{\n  ap_g(m: o)\n}\n"
+
+test fn arity_n_ctl_cas_slot_version_brand() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_census_pair(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: gan_ctl_cas_slot_source)),
+    source_b: gan_fx_cas_base,
+    relation: gunbc.instruments.multi_module_compile_fixture.census_relation_blocking_histograms_equal()
+  )
+}
+
+
+test fn arity_n_pos_second_reaches_string_consumer() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_census_pair(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: gan_fx_pos_string_consumer)),
+    source_b: gan_fx_pos_base,
+    relation: gunbc.instruments.multi_module_compile_fixture.census_relation_blocking_histograms_equal()
+  )
+}
+
+test fn arity_n_pos_second_refused_by_int_consumer() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+  gunbc.instruments.multi_module_compile_fixture.row_census_pair(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: gan_fx_pos_int_consumer_refused)),
+    source_b: gan_fx_pos_base,
+    relation: gunbc.instruments.multi_module_compile_fixture.census_relation_count_delta(selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(), cmp: gunbc.instruments.multi_module_compile_fixture.delta_cmp_eq(), k: 2, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+  ),
+  gunbc.instruments.multi_module_compile_fixture.row_census_pair(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: gan_fx_pos_int_consumer_refused)),
+    source_b: gan_fx_pos_base,
+    relation: gunbc.instruments.multi_module_compile_fixture.census_relation_count_delta(selector: gunbc.instruments.multi_module_compile_fixture.selector_located(diagnostic_class: "TypeMismatch", subject_name: "Primitive(String)", severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()), cmp: gunbc.instruments.multi_module_compile_fixture.delta_cmp_eq(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+  ),
+  gunbc.instruments.multi_module_compile_fixture.row_census_pair(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: gan_fx_pos_int_consumer_refused)),
+    source_b: gan_fx_pos_base,
+    relation: gunbc.instruments.multi_module_compile_fixture.census_relation_count_delta(selector: gunbc.instruments.multi_module_compile_fixture.selector_located(diagnostic_class: "DeclaredTypeNotInhabited", subject_name: "direct call argument for parameter 'x'", severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()), cmp: gunbc.instruments.multi_module_compile_fixture.delta_cmp_eq(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+  )
+  ])
+}
+
+test fn arity_n_pos_first_reaches_int_consumer() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_census_pair(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: gan_fx_pos_first_int_consumer)),
+    source_b: gan_fx_pos_base,
+    relation: gunbc.instruments.multi_module_compile_fixture.census_relation_blocking_histograms_equal()
+  )
+}
+
+test fn arity_n_pos_first_refused_by_string_consumer() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+  gunbc.instruments.multi_module_compile_fixture.row_census_pair(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: gan_fx_pos_first_string_consumer_refused)),
+    source_b: gan_fx_pos_base,
+    relation: gunbc.instruments.multi_module_compile_fixture.census_relation_count_delta(selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(), cmp: gunbc.instruments.multi_module_compile_fixture.delta_cmp_eq(), k: 2, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+  ),
+  gunbc.instruments.multi_module_compile_fixture.row_census_pair(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: gan_fx_pos_first_string_consumer_refused)),
+    source_b: gan_fx_pos_base,
+    relation: gunbc.instruments.multi_module_compile_fixture.census_relation_count_delta(selector: gunbc.instruments.multi_module_compile_fixture.selector_located(diagnostic_class: "TypeMismatch", subject_name: "Primitive(Int)", severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()), cmp: gunbc.instruments.multi_module_compile_fixture.delta_cmp_eq(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+  ),
+  gunbc.instruments.multi_module_compile_fixture.row_census_pair(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: gan_fx_pos_first_string_consumer_refused)),
+    source_b: gan_fx_pos_base,
+    relation: gunbc.instruments.multi_module_compile_fixture.census_relation_count_delta(selector: gunbc.instruments.multi_module_compile_fixture.selector_located(diagnostic_class: "DeclaredTypeNotInhabited", subject_name: "direct call argument for parameter 'x'", severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()), cmp: gunbc.instruments.multi_module_compile_fixture.delta_cmp_eq(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+  )
+  ])
+}
+
+test fn arity_n_else_pair_matched_head_accepted() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_census_pair(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: gan_fx_else_pair_mapbox_green)),
+    source_b: gan_fx_else_pair_base,
+    relation: gunbc.instruments.multi_module_compile_fixture.census_relation_blocking_histograms_equal()
+  )
+}
+
+test fn arity_n_else_pair_base_is_accepted() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  test.claim.generic_arity_n_descent_witness.total_row(
+    source: test.claim.generic_arity_n_descent_witness.gan_fx_else_pair_base,
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
+    k: 0,
+  )
+}
+
+test fn arity_n_pos_base_is_accepted() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  test.claim.generic_arity_n_descent_witness.total_row(
+    source: test.claim.generic_arity_n_descent_witness.gan_fx_pos_base,
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
+    k: 0,
+  )
+}
+
+test fn arity_n_cas_base_is_accepted() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  test.claim.generic_arity_n_descent_witness.total_row(
+    source: test.claim.generic_arity_n_descent_witness.gan_fx_cas_base,
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
+    k: 0,
+  )
+}
+
+test fn arity_n_else_map_formal_optional_actual_open_accepted() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+  gunbc.instruments.multi_module_compile_fixture.row_census_pair(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: gan_fx_else_map_opt_red)),
+    source_b: gan_fx_else_map_opt_green,
+    relation: gunbc.instruments.multi_module_compile_fixture.census_relation_blocking_histograms_equal()
+  ),
+  gunbc.instruments.multi_module_compile_fixture.row_census_pair(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: gan_fx_else_map_opt_green)),
+    source_b: gan_fx_else_pair_base,
+    relation: gunbc.instruments.multi_module_compile_fixture.census_relation_blocking_histograms_equal()
+  )
+  ])
+}
+
+test fn arity_n_else_list_formal_map_actual_open_accepted() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+  gunbc.instruments.multi_module_compile_fixture.row_census_pair(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: gan_fx_else_list_map_red)),
+    source_b: gan_fx_else_list_map_green,
+    relation: gunbc.instruments.multi_module_compile_fixture.census_relation_blocking_histograms_equal()
+  ),
+  gunbc.instruments.multi_module_compile_fixture.row_census_pair(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: gan_fx_else_list_map_green)),
+    source_b: gan_fx_else_pair_base,
+    relation: gunbc.instruments.multi_module_compile_fixture.census_relation_blocking_histograms_equal()
+  )
+  ])
+}
+
+test fn arity_n_else_map_formal_bare_actual() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+  gunbc.instruments.multi_module_compile_fixture.row_census_pair(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: gan_fx_else_map_bare_red)),
+    source_b: gan_fx_else_map_bare_green,
+    relation: gunbc.instruments.multi_module_compile_fixture.census_relation_count_delta(selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(), cmp: gunbc.instruments.multi_module_compile_fixture.delta_cmp_eq(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+  ),
+  gunbc.instruments.multi_module_compile_fixture.row_census_pair(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: gan_fx_else_map_bare_red)),
+    source_b: gan_fx_else_map_bare_green,
+    relation: gunbc.instruments.multi_module_compile_fixture.census_relation_count_delta(selector: gunbc.instruments.multi_module_compile_fixture.selector_located(diagnostic_class: "DeclaredTypeNotInhabited", subject_name: "direct call argument for parameter 'm'", severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()), cmp: gunbc.instruments.multi_module_compile_fixture.delta_cmp_eq(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+  )
+  ])
+}
+
+test fn arity_n_else_pair_formal_mapbox_actual() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+  gunbc.instruments.multi_module_compile_fixture.row_census_pair(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: gan_fx_else_pair_mapbox_red)),
+    source_b: gan_fx_else_pair_mapbox_green,
+    relation: gunbc.instruments.multi_module_compile_fixture.census_relation_count_delta(selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(), cmp: gunbc.instruments.multi_module_compile_fixture.delta_cmp_eq(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+  ),
+  gunbc.instruments.multi_module_compile_fixture.row_census_pair(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: gan_fx_else_pair_mapbox_red)),
+    source_b: gan_fx_else_pair_mapbox_green,
+    relation: gunbc.instruments.multi_module_compile_fixture.census_relation_count_delta(selector: gunbc.instruments.multi_module_compile_fixture.selector_located(diagnostic_class: "DeclaredTypeNotInhabited", subject_name: "direct call argument for parameter 'p'", severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()), cmp: gunbc.instruments.multi_module_compile_fixture.delta_cmp_eq(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+  )
+  ])
+}
