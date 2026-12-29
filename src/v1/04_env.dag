@@ -330,11 +330,11 @@ fn symbol_index_track_global_bare(
 
 fn projections_after_insert(state: QualifiedProjections, entry_key: String, bare_name: String, resolved: v1.std.core.Node) -> QualifiedProjections {
   match state {
-    QualifiedProjectionsCarried { by_name: carried, reads: read } =>
+    QualifiedProjectionsCarried { by_name: _, reads: read } =>
       if entry_has_qualified_projection(n: resolved) || map_has(read.entry_keys, entry_key) || (bare_name != "" && map_has(read.bare_names, bare_name)) {
         QualifiedProjectionsUnderived
       } else {
-        QualifiedProjectionsCarried { by_name: map_insert(carried, entry_key, resolved), reads: read }
+        state
       }
     QualifiedProjectionsUnderived => QualifiedProjectionsUnderived
   }
