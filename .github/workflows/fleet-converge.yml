@@ -14,7 +14,7 @@ on:
         required: false
         type: string
       host:
-        description: "Executor fleet host (runner pinned here; plan mode observes this host). hostname_converge only: the EXECUTING PEER -- this is the one mode whose runner is not the machine it renames, because the target's own runner label is the label the rename window retires; it must not name the same host as subject_host, which the pair law in gunbc.host.host_hostname_converge hostname_converge_select refuses in the build job"
+        description: "Executor fleet host (runner pinned here; plan mode observes this host). Only modes whose declared needs leave the machine to the dispatch read it; for every other mode the machine is derived from its needs. hostname_converge only: the EXECUTING PEER -- this is the one mode whose runner is not the machine it renames, because the target's own runner label is the label the rename window retires; it must not name the same host as subject_host, which the pair law in gunbc.host.host_hostname_converge hostname_converge_select refuses in the build job"
         required: true
         options: [host-dc8318, host-c7e1f9, host-74c35a, host-ab7230, host-3598aa, host-4a10df]
         type: choice
@@ -940,7 +940,7 @@ jobs:
           name: fleet-keypair-mint-receipt-boot_medium_reader_ssh_key
           path: target/boot-medium-reader-key-mint.txt
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 7
         if: always() && github.event.inputs.mode == 'fleet_keypair_mint'
         timeout-minutes: 10
       - name: "Mint fleet keypair: mtcollins1 ssh host key (ed25519 in-run, in the runner's tmpfs; private half to Secret Manager only)"
@@ -959,11 +959,11 @@ jobs:
           name: fleet-keypair-mint-receipt-mtcollins1_ssh_host_key
           path: target/mtcollins1-ssh-host-key-mint.txt
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 7
         if: always() && github.event.inputs.mode == 'fleet_keypair_mint'
         timeout-minutes: 10
   fleet-converge:
-    runs-on: ${{ fromJSON(format('["self-hosted","linux","arm64","{0}"]', github.event.inputs.host == 'host-4a10df' && 'mtcollins1' || github.event.inputs.host == 'host-3598aa' && 'srv14' || github.event.inputs.host == 'host-ab7230' && 'srv4' || github.event.inputs.host == 'host-74c35a' && 'srv3' || github.event.inputs.host == 'host-c7e1f9' && 'srv2' || github.event.inputs.host == 'host-dc8318' && 'srv1' || github.event.inputs.host)) }}
+    runs-on: ${{ (github.event.inputs.mode == 'org_actions_observe' || github.event.inputs.mode == 'app_control_plane_observe' || github.event.inputs.mode == 'r2_mint_preflight' || github.event.inputs.mode == 'r2_object_write_mint' || github.event.inputs.mode == 'org_runner_roster_observe' || github.event.inputs.mode == 'app_key_version_verify' || github.event.inputs.mode == 'r2_bucket_ensure' || github.event.inputs.mode == 'r2_bucket_admin_mint' || github.event.inputs.mode == 'r2_workspace_object_read_mint' || github.event.inputs.mode == 'r2_workspace_object_write_mint' || github.event.inputs.mode == 'r2_cache_object_read_mint' || github.event.inputs.mode == 'r2_cache_object_write_mint' || github.event.inputs.mode == 'r2_conditional_put_race_probe' || github.event.inputs.mode == 'gunbc_client_publish' || github.event.inputs.mode == 'tailnet_policy_plan' || github.event.inputs.mode == 'tailnet_device_tags_plan' || github.event.inputs.mode == 'jit_dead_registration_sweep' || github.event.inputs.mode == 'jit_dead_registration_sweep_dry_run' || github.event.inputs.mode == 'hetzner_cloud_server_read' || github.event.inputs.mode == 'flex_pass' || github.event.inputs.mode == 'flex_template_ensure') && fromJSON('["self-hosted","linux","arm64"]') || (github.event.inputs.mode == 'microvm_runner_group_ensure' || github.event.inputs.mode == 'tailnet_policy_apply' || github.event.inputs.mode == 'tailnet_device_tags_apply') && fromJSON('["self-hosted","linux","arm64","srv1"]') || fromJSON(format('["self-hosted","linux","arm64","{0}"]', github.event.inputs.host == 'host-4a10df' && 'mtcollins1' || github.event.inputs.host == 'host-3598aa' && 'srv14' || github.event.inputs.host == 'host-ab7230' && 'srv4' || github.event.inputs.host == 'host-74c35a' && 'srv3' || github.event.inputs.host == 'host-c7e1f9' && 'srv2' || github.event.inputs.host == 'host-dc8318' && 'srv1' || github.event.inputs.host)) }}
     needs: [build, branch-run-grant-await]
     timeout-minutes: 334
     if: "!cancelled() && needs.build.result == 'success' && (needs['branch-run-grant-await'].result == 'success' || needs['branch-run-grant-await'].result == 'skipped' && !(github.event.inputs.mode == 'plan' && github.ref != 'refs/heads/main' || github.event.inputs.mode == 'apply' && github.ref != 'refs/heads/main' || github.event.inputs.mode == 'runner_host_file_observe' && github.ref != 'refs/heads/main' || github.event.inputs.mode == 'runner_host_file_converge' && github.ref != 'refs/heads/main' || github.event.inputs.mode == 'mtcollins1_boot' && github.ref != 'refs/heads/main' || github.event.inputs.mode == 'hetzner_cloud_server_read')) && (github.event.inputs.mode == 'plan' || github.event.inputs.mode == 'launch_environment_plan' || github.event.inputs.mode == 'allocation_store_plan' || github.event.inputs.mode == 'workspace_commissioning_plan' || github.event.inputs.mode == 'workspace_allocation_plan' || github.event.inputs.mode == 'workspace_image_build' || github.event.inputs.mode == 'revision_job_image_build' || github.event.inputs.mode == 'apply' || github.event.inputs.mode == 'org_actions_observe' || github.event.inputs.mode == 'app_control_plane_observe' || github.event.inputs.mode == 'microvm_host_converge' || github.event.inputs.mode == 'microvm_network_observe' || github.event.inputs.mode == 'microvm_network_apply' || github.event.inputs.mode == 'guest_image_observe' || github.event.inputs.mode == 'guest_image_converge' || github.event.inputs.mode == 'microvm_boot_probe' || github.event.inputs.mode == 'spark_grants' || github.event.inputs.mode == 'spark_bootstrap' || github.event.inputs.mode == 'spark_serving_apply' || github.event.inputs.mode == 'spark_native_serving_apply' || github.event.inputs.mode == 'spark_runtime_image_probe' || github.event.inputs.mode == 'spark_wireless_link_converge' || github.event.inputs.mode == 'spark_grants_observe' || github.event.inputs.mode == 'microvm_slot_reserve' || github.event.inputs.mode == 'microvm_slot_start' || github.event.inputs.mode == 'runner_host_file_observe' || github.event.inputs.mode == 'host_memory_observe' || github.event.inputs.mode == 'administrator_access_observe' || github.event.inputs.mode == 'host_truth_read_observe' || github.event.inputs.mode == 'runner_host_file_converge' || github.event.inputs.mode == 'host_primary_network_observe' || github.event.inputs.mode == 'host_primary_network_converge' || github.event.inputs.mode == 'board_function_converge' || github.event.inputs.mode == 'runner_host_withdraw' || github.event.inputs.mode == 'runner_host_restore' || github.event.inputs.mode == 'site_pxe_edge_observe' || github.event.inputs.mode == 'site_pxe_edge_converge' || github.event.inputs.mode == 'runner_password_session_tool_converge' || github.event.inputs.mode == 'runner_browser_toolchain_converge' || github.event.inputs.mode == 'runner_user_session_converge' || github.event.inputs.mode == 'runner_gpu_container_toolchain_converge' || github.event.inputs.mode == 'managed_host_network_install' || github.event.inputs.mode == 'r2_mint_preflight' || github.event.inputs.mode == 'r2_object_write_mint' || github.event.inputs.mode == 'org_runner_roster_observe' || github.event.inputs.mode == 'approval_keyring_converge' || github.event.inputs.mode == 'mtcollins1_fan_observe' || github.event.inputs.mode == 'mtcollins1_kvm_observer_observe' || github.event.inputs.mode == 'mtcollins1_census_image_publish' || github.event.inputs.mode == 'mtcollins1_runner_image_publish' || github.event.inputs.mode == 'mtcollins1_census_member_readback' || github.event.inputs.mode == 'mtcollins1_census_qemu_host_observe' || github.event.inputs.mode == 'mtcollins1_census_qemu_toolchain_converge' || github.event.inputs.mode == 'host_credential_custody_converge' || github.event.inputs.mode == 'tailscale_join_converge' || github.event.inputs.mode == 'app_key_version_verify' || github.event.inputs.mode == 'r2_bucket_ensure' || github.event.inputs.mode == 'r2_bucket_admin_mint' || github.event.inputs.mode == 'r2_workspace_object_read_mint' || github.event.inputs.mode == 'r2_workspace_object_write_mint' || github.event.inputs.mode == 'r2_cache_object_read_mint' || github.event.inputs.mode == 'r2_cache_object_write_mint' || github.event.inputs.mode == 'r2_conditional_put_race_probe' || github.event.inputs.mode == 'workspace_source_pack' || github.event.inputs.mode == 'gunbc_client_publish' || github.event.inputs.mode == 'gunbc_client_install' || github.event.inputs.mode == 'workspace_checkpoint_measure' || github.event.inputs.mode == 'workspace_checkpoint_restore' || github.event.inputs.mode == 'workspace_transcript_rate_observe' || github.event.inputs.mode == 'fabric_writer_identity_observe' || github.event.inputs.mode == 'microvm_runner_group_ensure' || github.event.inputs.mode == 'tailnet_policy_plan' || github.event.inputs.mode == 'tailnet_policy_apply' || github.event.inputs.mode == 'tailnet_device_tags_plan' || github.event.inputs.mode == 'tailnet_device_tags_apply' || github.event.inputs.mode == 'service_runner_lost_boot_sweep' || github.event.inputs.mode == 'service_runner_lost_boot_sweep_dry_run' || github.event.inputs.mode == 'jit_dead_registration_sweep' || github.event.inputs.mode == 'jit_dead_registration_sweep_dry_run' || github.event.inputs.mode == 'service_slot_start' || github.event.inputs.mode == 'hetzner_cloud_server_read' || github.event.inputs.mode == 'export_host_reader_converge' || github.event.inputs.mode == 'boot_medium_reader_probe' || github.event.inputs.mode == 'fleet_host_key_scan' || github.event.inputs.mode == 'flex_pass' || github.event.inputs.mode == 'flex_template_ensure' || github.event.inputs.mode == 'qualification_attempt')"
@@ -972,7 +972,7 @@ jobs:
       actions: read
       id-token: write
     concurrency:
-      group: ${{ github.event.inputs.mode == 'workspace_image_build' && format('gunbc-own-run-{0}', github.run_id) || github.event.inputs.mode == 'revision_job_image_build' && format('gunbc-own-run-{0}', github.run_id) || github.event.inputs.mode == 'spark_serving_apply' && 'gunbc-host-mutation-host-dc8318' || github.event.inputs.mode == 'spark_native_serving_apply' && 'gunbc-arm-mutation-glm-group-b-native' || github.event.inputs.mode == 'hostname_converge' && format('gunbc-host-mutation-{0}', github.event.inputs.subject_host) || github.event.inputs.mode == 'host_memory_observe' && format('gunbc-host-mutation-{0}', github.event.inputs.subject_host) || github.event.inputs.mode == 'administrator_access_observe' && format('gunbc-host-mutation-{0}', github.event.inputs.subject_host) || github.event.inputs.mode == 'host_truth_read_observe' && format('gunbc-own-run-{0}', github.run_id) || github.event.inputs.mode == 'runner_host_file_converge' && format('gunbc-host-mutation-{0}', github.event.inputs.subject_host) || github.event.inputs.mode == 'runner_host_withdraw' && format('gunbc-host-mutation-{0}', github.event.inputs.subject_host) || github.event.inputs.mode == 'runner_host_restore' && format('gunbc-host-mutation-{0}', github.event.inputs.subject_host) || github.event.inputs.mode == 'tailscale_join_converge' && format('gunbc-host-mutation-{0}', github.event.inputs.subject_host) || github.event.inputs.mode == 'r2_conditional_put_race_probe' && 'r2-conditional-put-race-probe' || github.event.inputs.mode == 'gunbc_client_install' && format('gunbc-host-mutation-{0}', github.event.inputs.subject_host) || github.event.inputs.mode == 'service_runner_lost_boot_sweep_dry_run' && format('gunbc-own-run-{0}', github.run_id) || github.event.inputs.mode == 'jit_dead_registration_sweep_dry_run' && format('gunbc-own-run-{0}', github.run_id) || github.event.inputs.mode == 'review_sheet_converge' && 'review-sheet-converge' || github.event.inputs.mode == 'export_host_reader_converge' && 'gunbc-host-mutation-host-c7e1f9' || github.event.inputs.mode == 'boot_medium_reader_probe' && 'gunbc-host-mutation-host-c7e1f9' || github.event.inputs.mode == 'flex_pass' && 'gunbc-flex-vast-account' || github.event.inputs.mode == 'flex_template_ensure' && 'gunbc-flex-vast-account' || github.event.inputs.mode == 'qualification_floor' && format('gunbc-own-run-{0}', github.run_id) || format('gunbc-host-mutation-{0}', github.event.inputs.host) }}
+      group: ${{ github.event.inputs.mode == 'workspace_image_build' && format('gunbc-own-run-{0}', github.run_id) || github.event.inputs.mode == 'revision_job_image_build' && format('gunbc-own-run-{0}', github.run_id) || github.event.inputs.mode == 'org_actions_observe' && format('gunbc-own-run-{0}', github.run_id) || github.event.inputs.mode == 'app_control_plane_observe' && format('gunbc-own-run-{0}', github.run_id) || github.event.inputs.mode == 'spark_serving_apply' && 'gunbc-host-mutation-host-dc8318' || github.event.inputs.mode == 'spark_native_serving_apply' && 'gunbc-arm-mutation-glm-group-b-native' || github.event.inputs.mode == 'hostname_converge' && format('gunbc-host-mutation-{0}', github.event.inputs.subject_host) || github.event.inputs.mode == 'host_memory_observe' && format('gunbc-host-mutation-{0}', github.event.inputs.subject_host) || github.event.inputs.mode == 'administrator_access_observe' && format('gunbc-host-mutation-{0}', github.event.inputs.subject_host) || github.event.inputs.mode == 'host_truth_read_observe' && format('gunbc-own-run-{0}', github.run_id) || github.event.inputs.mode == 'runner_host_file_converge' && format('gunbc-host-mutation-{0}', github.event.inputs.subject_host) || github.event.inputs.mode == 'runner_host_withdraw' && format('gunbc-host-mutation-{0}', github.event.inputs.subject_host) || github.event.inputs.mode == 'runner_host_restore' && format('gunbc-host-mutation-{0}', github.event.inputs.subject_host) || github.event.inputs.mode == 'r2_mint_preflight' && format('gunbc-own-run-{0}', github.run_id) || github.event.inputs.mode == 'r2_object_write_mint' && 'gunbc-cloudflare-r2-object-write-token' || github.event.inputs.mode == 'org_runner_roster_observe' && format('gunbc-own-run-{0}', github.run_id) || github.event.inputs.mode == 'tailscale_join_converge' && format('gunbc-host-mutation-{0}', github.event.inputs.subject_host) || github.event.inputs.mode == 'app_key_version_verify' && format('gunbc-own-run-{0}', github.run_id) || github.event.inputs.mode == 'r2_bucket_ensure' && 'gunbc-cloudflare-r2-buckets' || github.event.inputs.mode == 'r2_bucket_admin_mint' && 'gunbc-cloudflare-r2-buckets' || github.event.inputs.mode == 'r2_workspace_object_read_mint' && 'gunbc-cloudflare-r2-workspace-object-read-token' || github.event.inputs.mode == 'r2_workspace_object_write_mint' && 'gunbc-cloudflare-r2-workspace-object-write-token' || github.event.inputs.mode == 'r2_cache_object_read_mint' && 'gunbc-cloudflare-r2-cache-object-read-token' || github.event.inputs.mode == 'r2_cache_object_write_mint' && 'gunbc-cloudflare-r2-cache-object-write-token' || github.event.inputs.mode == 'r2_conditional_put_race_probe' && 'r2-conditional-put-race-probe' || github.event.inputs.mode == 'gunbc_client_publish' && 'gunbc-client-publish' || github.event.inputs.mode == 'gunbc_client_install' && format('gunbc-host-mutation-{0}', github.event.inputs.subject_host) || github.event.inputs.mode == 'microvm_runner_group_ensure' && 'gunbc-github-runner-groups' || github.event.inputs.mode == 'tailnet_policy_plan' && format('gunbc-own-run-{0}', github.run_id) || github.event.inputs.mode == 'tailnet_policy_apply' && 'gunbc-tailnet-policy' || github.event.inputs.mode == 'tailnet_device_tags_plan' && format('gunbc-own-run-{0}', github.run_id) || github.event.inputs.mode == 'tailnet_device_tags_apply' && 'gunbc-tailnet-device-tags' || github.event.inputs.mode == 'service_runner_lost_boot_sweep_dry_run' && format('gunbc-own-run-{0}', github.run_id) || github.event.inputs.mode == 'jit_dead_registration_sweep' && 'gunbc-github-runner-registrations' || github.event.inputs.mode == 'jit_dead_registration_sweep_dry_run' && format('gunbc-own-run-{0}', github.run_id) || github.event.inputs.mode == 'namecheap_observe' && format('gunbc-own-run-{0}', github.run_id) || github.event.inputs.mode == 'review_sheet_converge' && 'review-sheet-converge' || github.event.inputs.mode == 'hetzner_cloud_server_read' && format('gunbc-own-run-{0}', github.run_id) || github.event.inputs.mode == 'export_host_reader_converge' && 'gunbc-host-mutation-host-c7e1f9' || github.event.inputs.mode == 'boot_medium_reader_probe' && 'gunbc-host-mutation-host-c7e1f9' || github.event.inputs.mode == 'fleet_host_key_scan' && format('gunbc-own-run-{0}', github.run_id) || github.event.inputs.mode == 'flex_pass' && 'gunbc-flex-vast-account' || github.event.inputs.mode == 'flex_template_ensure' && 'gunbc-flex-vast-account' || github.event.inputs.mode == 'qualification_floor' && format('gunbc-own-run-{0}', github.run_id) || format('gunbc-host-mutation-{0}', github.event.inputs.host) }}
       cancel-in-progress: false
     steps:
       - name: Checkout
@@ -1230,7 +1230,7 @@ jobs:
             target/workspace-image-artifact/base/vmlinux-6.1.128
             target/workspace-image-artifact/build-receipt.txt
           if-no-files-found: error
-          retention-days: 90
+          retention-days: 30
           compression-level: 6
         if: github.event.inputs.mode == 'workspace_image_build'
         timeout-minutes: 10
@@ -1255,7 +1255,7 @@ jobs:
             target/revision-job-image-artifact/toolchain
             target/revision-job-image-artifact/build-receipt.txt
           if-no-files-found: error
-          retention-days: 90
+          retention-days: 30
           compression-level: 6
         if: github.event.inputs.mode == 'revision_job_image_build'
         timeout-minutes: 10
@@ -1315,7 +1315,7 @@ jobs:
           name: fleet-converge-apply-receipt
           path: /tmp/fleet-converge-apply
           if-no-files-found: error
-          retention-days: 90
+          retention-days: 30
           compression-level: 0
         if: github.event.inputs.mode == 'apply'
         timeout-minutes: 10
@@ -1367,7 +1367,7 @@ jobs:
           name: org-actions-credential-validation
           path: target/org-actions-credential-validation-receipt.txt
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 7
         if: github.event.inputs.mode == 'org_actions_observe'
         timeout-minutes: 10
       - name: "Org runner roster: paginated read of GitHub self-hosted runner registrations"
@@ -1420,7 +1420,7 @@ jobs:
           name: org-runner-roster
           path: target/org-runner-roster-receipt.txt
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 7
         if: always() && github.event.inputs.mode == 'org_runner_roster_observe'
         timeout-minutes: 10
       - name: "GitHub App control plane: registration + webhook config observation"
@@ -1470,7 +1470,7 @@ jobs:
           name: app-control-plane-observation
           path: target/app-control-plane-observation-receipt.txt
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 7
         if: always() && github.event.inputs.mode == 'app_control_plane_observe'
         timeout-minutes: 10
       - name: "App key version verify: mint an installation token with the exact version"
@@ -1537,7 +1537,7 @@ jobs:
           name: app-key-version-verify
           path: target/app-key-version-verify-receipt.txt
           if-no-files-found: error
-          retention-days: 90
+          retention-days: 30
           compression-level: 0
         if: always() && github.event.inputs.mode == 'app_key_version_verify'
         timeout-minutes: 10
@@ -1569,7 +1569,7 @@ jobs:
           name: mtcollins1-fan-observation
           path: target/mtcollins1-fan-observation.txt
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 7
         if: github.event.inputs.mode == 'mtcollins1_fan_observe'
         timeout-minutes: 10
       - name: "Mt. Collins vendor UI status mapping: fetch the virtual-media page and the scripts it names, commit the status-0 branch with its offsets (reads only)"
@@ -1641,7 +1641,7 @@ jobs:
           name: mtcollins1-kvm-observer
           path: artifacts/mtcollins1-boot-kvm-probe-*
           if-no-files-found: error
-          retention-days: 90
+          retention-days: 30
           compression-level: 0
         if: always() && github.event.inputs.mode == 'mtcollins1_kvm_observer_observe'
         timeout-minutes: 10
@@ -1662,7 +1662,7 @@ jobs:
           name: fabric-writer-identity
           path: target/fabric-writer-identity-receipt.txt
           if-no-files-found: error
-          retention-days: 90
+          retention-days: 30
           compression-level: 0
         if: always() && github.event.inputs.mode == 'fabric_writer_identity_observe'
         timeout-minutes: 10
@@ -1681,7 +1681,7 @@ jobs:
           name: mtcollins1-census-image
           path: target/mtcollins1-census-image.txt
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 7
         if: always() && github.event.inputs.mode == 'mtcollins1_census_image_publish'
         timeout-minutes: 10
       - name: "Mt. Collins runner image: over fleet SSH to srv2, build the derived runner image and publish it create-only in /srv/bmc"
@@ -1699,7 +1699,7 @@ jobs:
           name: mtcollins1-runner-image
           path: target/mtcollins1-runner-image.txt
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 7
         if: always() && github.event.inputs.mode == 'mtcollins1_runner_image_publish'
         timeout-minutes: 10
       - name: "Mt. Collins census image: read the published kernel and initrd back against the stock medium"
@@ -1717,7 +1717,7 @@ jobs:
           name: mtcollins1-census-member-readback
           path: target/mtcollins1-census-member-readback.txt
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 7
         if: always() && github.event.inputs.mode == 'mtcollins1_census_member_readback'
         timeout-minutes: 10
       - name: "Mt. Collins census: read the QEMU, AAVMF and KVM standing of the selected host"
@@ -1735,7 +1735,7 @@ jobs:
           name: mtcollins1-census-qemu-host
           path: target/mtcollins1-census-qemu-host.txt
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 7
         if: always() && github.event.inputs.mode == 'mtcollins1_census_qemu_host_observe'
         timeout-minutes: 10
       - name: "Mt. Collins census: place the pinned QEMU toolchain under the job user's root and read it back"
@@ -1755,7 +1755,7 @@ jobs:
           name: mtcollins1-census-qemu-toolchain
           path: target/mtcollins1-census-qemu-host.txt
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 7
         if: always() && github.event.inputs.mode == 'mtcollins1_census_qemu_toolchain_converge'
         timeout-minutes: 10
       - name: "R2 mint preflight: bootstrap read + account permission-group listing (reachability, no mutation)"
@@ -1775,7 +1775,7 @@ jobs:
           name: r2-mint-preflight
           path: target/r2-mint-preflight-permission-groups.txt
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 7
         if: github.event.inputs.mode == 'r2_mint_preflight'
         timeout-minutes: 10
       - name: R2 bucket-admin token mint (AccountTokens.Create + Secret Manager custody)
@@ -1794,7 +1794,7 @@ jobs:
           name: r2-bucket-admin-mint-receipt
           path: /tmp/r2-mint-receipts/${{ github.run_id }}-${{ github.run_attempt }}/r2-*-bucket-admin-mint-receipt.txt
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 7
         if: always() && github.event.inputs.mode == 'r2_bucket_admin_mint'
         timeout-minutes: 10
       - name: "R2 bucket ensure: entitlement + bucket existence per allocated purpose (create on absence, readback)"
@@ -1814,7 +1814,7 @@ jobs:
           name: r2-bucket-ensure
           path: target/r2-bucket-ensure-receipt.txt
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 7
         if: always() && github.event.inputs.mode == 'r2_bucket_ensure'
         timeout-minutes: 10
       - name: R2 object-write token mint (AccountTokens.Create + Secret Manager custody)
@@ -1833,7 +1833,7 @@ jobs:
           name: r2-object-write-mint-receipt
           path: /tmp/r2-mint-receipts/${{ github.run_id }}-${{ github.run_attempt }}/r2-*-object-write-mint-receipt.txt
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 7
         if: always() && github.event.inputs.mode == 'r2_object_write_mint'
         timeout-minutes: 10
       - name: R2 workspace object-read token mint (AccountTokens.Create + Secret Manager custody)
@@ -1852,7 +1852,7 @@ jobs:
           name: r2-workspace-object-read-mint-receipt
           path: /tmp/r2-mint-receipts/${{ github.run_id }}-${{ github.run_attempt }}/r2-*-object-read-mint-receipt.txt
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 7
         if: always() && github.event.inputs.mode == 'r2_workspace_object_read_mint'
         timeout-minutes: 10
       - name: R2 workspace object-write token mint (AccountTokens.Create + Secret Manager custody)
@@ -1871,7 +1871,7 @@ jobs:
           name: r2-workspace-object-write-mint-receipt
           path: /tmp/r2-mint-receipts/${{ github.run_id }}-${{ github.run_attempt }}/r2-*-object-write-mint-receipt.txt
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 7
         if: always() && github.event.inputs.mode == 'r2_workspace_object_write_mint'
         timeout-minutes: 10
       - name: Hetzner Cloud acquired-server read (GET /v1/servers/{id}; changes nothing)
@@ -1890,7 +1890,7 @@ jobs:
           name: hetzner-cloud-server-read-receipt
           path: target/hetzner-cloud-server-read-receipt.txt
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 7
         if: always() && github.event.inputs.mode == 'hetzner_cloud_server_read'
         timeout-minutes: 10
       - name: "Export host reader rows (srv2): account, key file, sshd drop-in; sshd -t, reload, fresh-login readback, rollback"
@@ -1907,7 +1907,7 @@ jobs:
           name: export-host-reader-converge-receipt
           path: target/export-host-reader-converge.txt
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 7
         if: always() && github.event.inputs.mode == 'export_host_reader_converge'
         timeout-minutes: 10
       - name: "Boot medium reader probe (srv2): reader login, forced-command RED, /srv/bmc read, locked-account and UsePAM facts"
@@ -1924,7 +1924,7 @@ jobs:
           name: boot-medium-reader-probe-receipt
           path: target/boot-medium-reader-probe.txt
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 7
         if: always() && github.event.inputs.mode == 'boot_medium_reader_probe'
         timeout-minutes: 10
       - name: "Flex pass: Vast instances, charges and offers read; one planned write under the policy's actuation"
@@ -1943,7 +1943,7 @@ jobs:
           name: flex-pass-receipt
           path: target/flex-pass-receipt.txt
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 7
         if: always() && github.event.inputs.mode == 'flex_pass'
         timeout-minutes: 10
       - name: "Flex template ensure: secret-free Vast template by name, created if absent, read back"
@@ -1962,7 +1962,7 @@ jobs:
           name: flex-template-ensure-receipt
           path: target/flex-vast-template-receipt.txt
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 7
         if: always() && github.event.inputs.mode == 'flex_template_ensure'
         timeout-minutes: 10
       - name: R2 cache-blobs object-read token mint (AccountTokens.Create + Secret Manager custody)
@@ -1981,7 +1981,7 @@ jobs:
           name: r2-cache-object-read-mint-receipt
           path: /tmp/r2-mint-receipts/${{ github.run_id }}-${{ github.run_attempt }}/r2-*-object-read-mint-receipt.txt
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 7
         if: always() && github.event.inputs.mode == 'r2_cache_object_read_mint'
         timeout-minutes: 10
       - name: R2 cache-blobs object-write token mint (AccountTokens.Create + Secret Manager custody)
@@ -2000,7 +2000,7 @@ jobs:
           name: r2-cache-object-write-mint-receipt
           path: /tmp/r2-mint-receipts/${{ github.run_id }}-${{ github.run_attempt }}/r2-*-object-write-mint-receipt.txt
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 7
         if: always() && github.event.inputs.mode == 'r2_cache_object_write_mint'
         timeout-minutes: 10
       - name: R2 If-Match race probe (two concurrent conditional PUTs per round on one entity tag)
@@ -2020,7 +2020,7 @@ jobs:
           name: r2-conditional-put-race-probe-receipt
           path: target/r2-conditional-put-race-probe-receipt.txt
           if-no-files-found: error
-          retention-days: 90
+          retention-days: 30
         if: always() && github.event.inputs.mode == 'r2_conditional_put_race_probe'
         timeout-minutes: 10
       - name: "Workspace source pack: the operator workspace minus credentials and build output, into the workspace bucket by its SHA-256"
@@ -2041,7 +2041,7 @@ jobs:
           name: workspace-source-pack
           path: target/workspace-source-pack-receipt.txt
           if-no-files-found: error
-          retention-days: 90
+          retention-days: 30
           compression-level: 0
         if: always() && github.event.inputs.mode == 'workspace_source_pack'
         timeout-minutes: 10
@@ -2062,7 +2062,7 @@ jobs:
           name: gunbc-client-publish
           path: target/gunbc-client-publish-receipt.txt
           if-no-files-found: error
-          retention-days: 90
+          retention-days: 30
           compression-level: 0
         if: always() && github.event.inputs.mode == 'gunbc_client_publish'
         timeout-minutes: 10
@@ -2085,7 +2085,7 @@ jobs:
           name: gunbc-client-install
           path: target/gunbc-client-install-receipt.txt
           if-no-files-found: error
-          retention-days: 90
+          retention-days: 30
           compression-level: 0
         if: always() && github.event.inputs.mode == 'gunbc_client_install'
         timeout-minutes: 10
@@ -2107,7 +2107,7 @@ jobs:
           name: workspace-checkpoint-measure
           path: target/workspace-checkpoint-measure-receipt.txt
           if-no-files-found: error
-          retention-days: 90
+          retention-days: 30
           compression-level: 0
         if: always() && github.event.inputs.mode == 'workspace_checkpoint_measure'
         timeout-minutes: 10
@@ -2128,7 +2128,7 @@ jobs:
           name: workspace-checkpoint-restore
           path: target/workspace-checkpoint-restore-receipt.txt
           if-no-files-found: error
-          retention-days: 90
+          retention-days: 30
           compression-level: 0
         if: always() && github.event.inputs.mode == 'workspace_checkpoint_restore'
         timeout-minutes: 10
@@ -2149,7 +2149,7 @@ jobs:
           name: workspace-transcript-rate-observe
           path: target/workspace-transcript-rate-receipt.txt
           if-no-files-found: error
-          retention-days: 90
+          retention-days: 30
           compression-level: 0
         if: always() && github.event.inputs.mode == 'workspace_transcript_rate_observe'
         timeout-minutes: 10
@@ -2232,7 +2232,7 @@ jobs:
           "$ROOT/target/release/gunbc" run --source-root "$ROOT/dag" --source-root "$ROOT/src/v2" --entry dag/gunbc/runner/runner_group_restriction_ensure_run.dag --function microvm_runner_group_ensure_wet
         env:
           WIF_ACCESS_TOKEN: ${{ steps.wif_auth.outputs.access_token }}
-          FLEET_CONVERGE_EXPECTED_HOST: ${{ github.event.inputs.host }}
+          FLEET_CONVERGE_EXPECTED_HOST: host-dc8318
         if: github.event.inputs.mode == 'microvm_runner_group_ensure'
         timeout-minutes: 53
       - name: Upload the microVM runner group ensure receipt
@@ -2242,7 +2242,7 @@ jobs:
           name: microvm-runner-group-ensure-receipts
           path: artifacts/microvm-runner-group-ensure-*
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 7
         if: always() && github.event.inputs.mode == 'microvm_runner_group_ensure'
         timeout-minutes: 10
       - name: "Tailnet policy plan: read the live policy, print its difference from the emitted policy (changes nothing)"
@@ -2282,7 +2282,7 @@ jobs:
           "$ROOT/target/release/gunbc" run --source-root "$ROOT/dag" --source-root "$ROOT/src/v2" --entry dag/gunbc/tailscale_tailnet_converge_run.dag --function tailnet_policy_apply_wet
         env:
           WIF_ACCESS_TOKEN: ${{ steps.wif_auth.outputs.access_token }}
-          FLEET_CONVERGE_EXPECTED_HOST: ${{ github.event.inputs.host }}
+          FLEET_CONVERGE_EXPECTED_HOST: host-dc8318
         if: github.event.inputs.mode == 'tailnet_policy_apply'
         timeout-minutes: 22
       - name: Upload the tailnet policy apply receipt
@@ -2332,7 +2332,7 @@ jobs:
           "$ROOT/target/release/gunbc" run --source-root "$ROOT/dag" --source-root "$ROOT/src/v2" --entry dag/gunbc/tailscale_tailnet_converge_run.dag --function tailnet_device_tags_apply_wet
         env:
           WIF_ACCESS_TOKEN: ${{ steps.wif_auth.outputs.access_token }}
-          FLEET_CONVERGE_EXPECTED_HOST: ${{ github.event.inputs.host }}
+          FLEET_CONVERGE_EXPECTED_HOST: host-dc8318
         if: github.event.inputs.mode == 'tailnet_device_tags_apply'
         timeout-minutes: 22
       - name: Upload the tailnet device tags apply receipt
@@ -2375,7 +2375,7 @@ jobs:
           name: qualification-attempt-receipts
           path: artifacts/qualification-attempt-*
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 7
         if: always() && github.event.inputs.mode == 'qualification_attempt'
       - name: Upload the service runner lost-boot sweep receipt
         id: service_runner_lost_boot_sweep_receipt_upload
@@ -2384,7 +2384,7 @@ jobs:
           name: service-runner-lost-boot-sweep-receipts
           path: artifacts/service-runner-lost-boot-sweep-*
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 7
         if: always() && github.event.inputs.mode == 'service_runner_lost_boot_sweep'
         timeout-minutes: 10
       - name: "service runner lost-boot sweep, dry run: admit the current boot over the anchored transport, plan against the organization runner listing, record, delete nothing"
@@ -2406,7 +2406,7 @@ jobs:
           name: service-runner-lost-boot-sweep-dry-run-receipts
           path: artifacts/service-runner-lost-boot-sweep-*
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 7
         if: always() && github.event.inputs.mode == 'service_runner_lost_boot_sweep_dry_run'
         timeout-minutes: 10
       - name: "JIT dead-registration sweep (GATED until the operator's go): retire a host's dead JIT registrations and its retired-name-prefix rows, reading each back absent"
@@ -2426,7 +2426,7 @@ jobs:
           name: jit-dead-registration-sweep-receipts
           path: artifacts/jit-dead-registration-sweep-*
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 7
         if: always() && github.event.inputs.mode == 'jit_dead_registration_sweep'
         timeout-minutes: 10
       - name: "JIT dead-registration dry run: list exactly what would be deleted, with counts by host; delete nothing"
@@ -2446,7 +2446,7 @@ jobs:
           name: jit-dead-registration-sweep-dry-run-receipts
           path: artifacts/jit-dead-registration-sweep-*
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 7
         if: always() && github.event.inputs.mode == 'jit_dead_registration_sweep_dry_run'
         timeout-minutes: 10
       - name: "service-slot start: start one controller unit per member of the subject host's current service population, read each back active"
@@ -2493,7 +2493,7 @@ jobs:
           name: runner-guest-image-standing
           path: target/runner-guest-image-standing.txt
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 7
         if: always() && (github.event.inputs.mode == 'guest_image_observe' || github.event.inputs.mode == 'guest_image_converge')
         timeout-minutes: 10
       - name: "Runner micro-VM host: install the cited Firecracker release and re-observe"
@@ -2513,7 +2513,7 @@ jobs:
           name: runner-microvm-host-standing
           path: target/runner-microvm-host-standing.txt
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 7
         if: always() && (github.event.inputs.mode == 'microvm_host_converge')
         timeout-minutes: 10
       - name: "Runner micro-VM network: read the slot taps, ruleset and forwarding back into a receipt (installs nothing)"
@@ -2533,7 +2533,7 @@ jobs:
           name: runner-microvm-network-observe-receipt
           path: target/microvm-network-observe.txt
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 7
         if: always() && (github.event.inputs.mode == 'microvm_network_observe')
         timeout-minutes: 10
       - name: "Runner micro-VM network: stage and install the slot and host network files as the host administrator, then read the ruleset back"
@@ -2554,7 +2554,7 @@ jobs:
           name: runner-microvm-network-apply-receipt
           path: target/microvm-network-apply-receipt.txt
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 7
         if: always() && (github.event.inputs.mode == 'microvm_network_apply')
         timeout-minutes: 10
       - name: "Runner micro-VM: boot the guest image and read the serial console"
@@ -2574,7 +2574,7 @@ jobs:
           name: runner-microvm-boot-probe
           path: target/runner-microvm-boot-probe.txt
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 7
         if: always() && (github.event.inputs.mode == 'microvm_boot_probe')
         timeout-minutes: 10
       - name: "Runner micro-VM: reserve the shakedown cell through its broker unit and read the reservation"
@@ -2594,7 +2594,7 @@ jobs:
           name: microvm-slot-reserve
           path: target/microvm-slot-reserve-receipt.txt
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 7
         if: always() && (github.event.inputs.mode == 'microvm_slot_reserve')
         timeout-minutes: 10
       - name: "Runner micro-VM: start the shakedown slot's controller unit once and read its receipt"
@@ -2614,7 +2614,7 @@ jobs:
           name: microvm-slot-start
           path: target/microvm-slot-start-receipt.txt
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 7
         if: always() && (github.event.inputs.mode == 'microvm_slot_start')
         timeout-minutes: 10
       - name: Spark managed grant reconcile (materializes its own administrator credential in-run, installs only the grants measured missing at the named target, removes the credential within this same step)
@@ -2785,7 +2785,7 @@ jobs:
           name: host-memory-quiescent-observe-receipt
           path: target/host-memory-quiescent-observe.txt
           if-no-files-found: warn
-          retention-days: 30
+          retention-days: 7
         if: always() && (github.event.inputs.mode == 'host_memory_observe')
         timeout-minutes: 10
       - name: "Administrator access: read the subject's administrator account, authorized key population, sshd login posture and privileged probe (no writes)"
@@ -2807,7 +2807,7 @@ jobs:
           name: administrator-access-read-receipt
           path: target/administrator-access-read-receipt.txt
           if-no-files-found: warn
-          retention-days: 30
+          retention-days: 7
         if: always() && (github.event.inputs.mode == 'administrator_access_observe')
         timeout-minutes: 10
       - name: "Host truth read: observe-only cgroup cap and leaf swap ceiling per host (no writes; identity, PCI count and enabled-unit read as typed refusals)"
@@ -2837,7 +2837,7 @@ jobs:
           name: fleet-host-key-scan-receipt
           path: target/fleet-host-key-scan-receipt.txt
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 7
         if: always() && (github.event.inputs.mode == 'fleet_host_key_scan')
         timeout-minutes: 10
       - name: "Runner host files: write what differs as the administrator, reload if the drop-in changed, read the loaded teardown back"
@@ -2903,7 +2903,7 @@ jobs:
           name: runner-host-cap-release-receipt
           path: target/runner-host-cap-release-receipt.txt
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 7
         if: always() && (github.event.inputs.mode == 'runner_host_file_converge')
         timeout-minutes: 10
       - name: "Primary network: read the target's links, lease, default route and /etc/netplan from the observer and plan (no writes)"
@@ -2935,7 +2935,7 @@ jobs:
           name: host-primary-network-receipt
           path: target/host-primary-network-receipt.txt
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 7
         if: always() && (github.event.inputs.mode == 'host_primary_network_observe' || github.event.inputs.mode == 'host_primary_network_converge')
         timeout-minutes: 10
       - name: "Board-function converge: install the snapshot and unit on the subject ungated, gate the workloads only after the converge reads back"
@@ -2956,7 +2956,7 @@ jobs:
           name: board-function-converge-delivery-receipt
           path: target/board-function-converge-delivery-receipt.txt
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 7
         if: always() && (github.event.inputs.mode == 'board_function_converge')
         timeout-minutes: 10
       - name: "Runner host withdraw: drain through the cap bracket's own legs, mask every slot, and LEAVE THE HOST OUT of admission, with the mask read back"
@@ -2978,7 +2978,7 @@ jobs:
           name: runner-host-withdraw-receipt
           path: target/runner-host-withdraw-receipt.txt
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 7
         if: always() && (github.event.inputs.mode == 'runner_host_withdraw')
         timeout-minutes: 10
       - name: "Runner host restore: lift the withdrawal's mask on the recorded units, activate them, and read every slot back ADMITTING"
@@ -2999,7 +2999,7 @@ jobs:
           name: runner-host-restore-receipt
           path: target/runner-host-restore-receipt.txt
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 7
         if: always() && (github.event.inputs.mode == 'runner_host_restore')
         timeout-minutes: 10
       - name: "Password-session tools: ensure every tool password_session_host_cli_requirements enrolls is present on this runner, installing only what is measured absent"
@@ -3019,7 +3019,7 @@ jobs:
           name: runner-password-session-tool-converge-receipt
           path: target/runner-password-session-tool-converge-receipt.txt
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 7
         if: always() && (github.event.inputs.mode == 'runner_password_session_tool_converge')
         timeout-minutes: 10
       - name: "Browser toolchain: apt host libraries as the administrator, digest-pinned node/Playwright/Chromium archives into the job user's root, then read back digests, versions, libraries and a headless render"
@@ -3039,7 +3039,7 @@ jobs:
           name: runner-browser-toolchain-converge-receipt
           path: target/runner-browser-toolchain-converge-receipt.txt
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 7
         if: always() && (github.event.inputs.mode == 'runner_browser_toolchain_converge')
         timeout-minutes: 10
       - name: "User session: loginctl enable-linger for the host's job account as the administrator, then read back that its user manager answers over /run/user/<uid>/bus"
@@ -3079,7 +3079,7 @@ jobs:
           name: runner-gpu-container-toolchain-converge-receipt
           path: target/runner-gpu-container-toolchain-converge-receipt.txt
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 7
         if: always() && (github.event.inputs.mode == 'runner_gpu_container_toolchain_converge')
         timeout-minutes: 10
       - name: "Host credential custody: deliver the chosen rostered credential from Secret Manager at its row's owner, group and mode, read owner, mode, directory, bytes and staging back"
@@ -3101,7 +3101,7 @@ jobs:
           name: host-credential-custody-converge-receipt
           path: target/host-credential-custody-converge-receipt.txt
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 7
         if: always() && (github.event.inputs.mode == 'host_credential_custody_converge')
         timeout-minutes: 10
       - name: "Tailscale fleet join of the machine that subject_host names: clear what an earlier run left, install if absent, tailscale up with the auth key from the root-only file (never argv), then read the device back on the machine and from another enrolled machine"
@@ -3124,7 +3124,7 @@ jobs:
           name: tailscale-join-converge-receipt
           path: target/tailscale-join-converge-receipt.txt
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 7
         if: always() && (github.event.inputs.mode == 'tailscale_join_converge')
         timeout-minutes: 10
       - name: Upload runner host file converge receipt
@@ -3134,7 +3134,7 @@ jobs:
           name: runner-host-file-converge-receipt
           path: target/runner-host-file-converge-receipt.txt
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 7
         if: always() && (github.event.inputs.mode == 'runner_host_file_observe' || github.event.inputs.mode == 'runner_host_file_converge')
         timeout-minutes: 10
       - name: "Site PXE edge: observe the chainloader digest, dnsmasq, the edge config and unit (no writes)"
@@ -3164,7 +3164,7 @@ jobs:
           name: site-pxe-edge-converge-receipt
           path: target/site-pxe-edge-converge-receipt.txt
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 7
         if: always() && (github.event.inputs.mode == 'site_pxe_edge_observe' || github.event.inputs.mode == 'site_pxe_edge_converge')
         timeout-minutes: 10
       - name: Upload site PXE edge live-evidence record
@@ -3215,7 +3215,7 @@ jobs:
           name: managed-host-network-install-receipt
           path: target/managed-host-network-install-receipt.txt
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 7
         if: always() && (github.event.inputs.mode == 'managed_host_network_install')
         timeout-minutes: 10
       - name: End the fleet ssh masters, then kill the in-run ssh-agent (key never outlives the job)
@@ -3575,7 +3575,7 @@ jobs:
           name: fan-policy-phase-observation
           path: target/mtcollins1-fan-observation.txt
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 7
         if: always() && !(github.event.inputs.mode == 'mtcollins1_bmc_cold_reset')
         timeout-minutes: 10
       - name: Upload Mt. Collins unit 1 boot SOL capture and receipts
@@ -3640,7 +3640,7 @@ jobs:
           name: host-reset-return
           path: target/host-reset-return.txt
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 7
         if: always() && (github.event.inputs.mode == 'host_reset_return')
         timeout-minutes: 10
   hostname-converge:
@@ -3730,7 +3730,7 @@ jobs:
           name: hostname-converge
           path: target/host-hostname-converge.txt
           if-no-files-found: error
-          retention-days: 90
+          retention-days: 30
           compression-level: 0
         if: success()
         timeout-minutes: 10
@@ -3908,7 +3908,7 @@ jobs:
           name: live-deploy-srv1-live-receipt
           path: target/live-deploy-srv1-live-receipt
           if-no-files-found: error
-          retention-days: 90
+          retention-days: 30
           compression-level: 0
         if: always()
         timeout-minutes: 10
@@ -4415,7 +4415,7 @@ jobs:
           name: rlm-launch-deployment-receipt
           path: target/rlm-launch-deployment-receipt
           if-no-files-found: error
-          retention-days: 90
+          retention-days: 30
           compression-level: 0
         if: always()
         timeout-minutes: 10
@@ -4497,7 +4497,7 @@ jobs:
           name: host-021171-bmc-secret-versions-receipt
           path: ${{ runner.temp }}/host-021171-bmc-secret-versions-receipt.json
           if-no-files-found: error
-          retention-days: 90
+          retention-days: 30
           compression-level: 0
         if: github.event.inputs.mode == 'gcp_iam_converge' && steps.bmc_secret_versions_read.outputs.receipt == 'present'
         timeout-minutes: 5
@@ -4682,7 +4682,7 @@ jobs:
         if: github.event.inputs.mode == 'branch_run_grant' && steps.branch_run_grant_request.outputs.approved == 'true'
         timeout-minutes: 15
   namecheap-observe:
-    runs-on: ${{ fromJSON(format('["self-hosted","linux","arm64","{0}"]', github.event.inputs.host == 'host-4a10df' && 'mtcollins1' || github.event.inputs.host == 'host-3598aa' && 'srv14' || github.event.inputs.host == 'host-ab7230' && 'srv4' || github.event.inputs.host == 'host-74c35a' && 'srv3' || github.event.inputs.host == 'host-c7e1f9' && 'srv2' || github.event.inputs.host == 'host-dc8318' && 'srv1' || github.event.inputs.host)) }}
+    runs-on: [self-hosted, linux, arm64]
     needs: [build]
     environment: namecheap-dns
     timeout-minutes: 25
@@ -4735,7 +4735,7 @@ jobs:
           name: namecheap-observation
           path: target/namecheap-observation.json
           if-no-files-found: error
-          retention-days: 90
+          retention-days: 30
           compression-level: 0
         if: success()
         timeout-minutes: 10
@@ -4951,7 +4951,7 @@ jobs:
           name: printer-operation
           path: printer-workflow-receipt.json
           if-no-files-found: error
-          retention-days: 90
+          retention-days: 30
           compression-level: 0
         if: success()
         timeout-minutes: 10

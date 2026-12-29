@@ -1993,19 +1993,23 @@ fn roadmap_history_unordered_reason(envs: std.types.List<RoadmapEventEnvelope>) 
 }
 
 fn roadmap_event_causal_chain(envs: std.types.List<RoadmapEventEnvelope>) -> std.types.List<RoadmapEventEnvelope>? {
-  let tips = roadmap_event_tips(envs: envs)
-  if count(tips) == 0 {
-    if count(envs) == 0 { Present { value: [] } } else { none }
+  if count(gunbc.roadmap.roadmap_event_log.roadmap_event_missing_parents(envs: envs)) != 0 {
+    none
   } else {
-    match tips.first() {
-      Absent => none
-      Present { value: only } =>
-        if count(tips) != 1 {
-          none
-        } else {
-          let walked = roadmap_event_chain(envs: envs, head: only, budget: count(envs))
-          if count(walked) == count(envs) { Present { value: walked } } else { none }
-        }
+    let tips = gunbc.roadmap.roadmap_event_log.roadmap_event_tips(envs: envs)
+    if count(tips) == 0 {
+      if count(envs) == 0 { std.optional.Present { value: [] } } else { none }
+    } else {
+      match tips.first() {
+        std.optional.Absent => none
+        std.optional.Present { value: only } =>
+          if count(tips) != 1 {
+            none
+          } else {
+            let walked = gunbc.roadmap.roadmap_event_log.roadmap_event_chain(envs: envs, head: only, budget: count(envs))
+            if count(walked) == count(envs) { std.optional.Present { value: walked } } else { none }
+          }
+      }
     }
   }
 }

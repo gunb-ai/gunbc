@@ -1,0 +1,19 @@
+module gunbc.planning.piece.a_name_in_our_zone_gets_its_own_certificate
+
+
+data a_name_in_our_zone_gets_its_own_certificate_owned_name_certificate_module: gunbc.planning.piece.NewModule = gunbc.planning.piece.new_module(path: "gunbc.fleet.owned_name_certificate")
+data a_name_in_our_zone_gets_its_own_certificate_witness_module: gunbc.planning.piece.NewModule = gunbc.planning.piece.new_module(path: "test.claim.fleet.owned_name_certificate_witness")
+
+data a_name_in_our_zone_gets_its_own_certificate: gunbc.planning.piece.Piece = gunbc.planning.piece.Piece {
+  id: gunbc.planning.piece.pid(s: "a-name-in-our-zone-gets-its-own-certificate"),
+  identity: gunbc.planning.piece.minted(s: "rn_6ZYC39G5G187CW8CSY01HA72T4"),
+  owner: gunbc.planning.piece.FleetOwner,
+  name: "A name in our zone gets its certificate by a DNS challenge, not from Tailscale",
+  produces: [
+    gunbc.planning.piece.creates(module_path: a_name_in_our_zone_gets_its_own_certificate_owned_name_certificate_module),
+    gunbc.planning.piece.creates(module_path: a_name_in_our_zone_gets_its_own_certificate_witness_module),
+  ],
+  delivers: [],
+  needs: [gunbc.planning.piece.the_fleet_reads_its_own_dns_zone.the_fleet_reads_its_own_dns_zone.id],
+  checks: [gunbc.planning.piece.owed_tests(module_path: a_name_in_our_zone_gets_its_own_certificate_witness_module)],
+}
