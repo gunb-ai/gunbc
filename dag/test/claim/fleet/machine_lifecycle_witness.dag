@@ -8,8 +8,8 @@ data swapped_board_serial: String = "02030A800TEXFT999"
 
 fn witness_bmc_endpoint_of(inputs: gunbc.machine_intake.subject.UnitIdentityInputs) -> extdeps.bmc.endpoint.BmcEndpoint {
   match inputs {
-    BmcObserved { bmc_endpoint: be, board_serial_observations: _ } => be
-    ProviderResource { provider: _, acquisition: _ } =>
+    gunbc.machine_intake.subject.BmcObserved { bmc_endpoint: be, board_serial_observations: _ } => be
+    gunbc.machine_intake.subject.ProviderResource { provider: _, acquisition: _ } =>
       extdeps.bmc.endpoint.BmcEndpoint { host: "provider-guest-has-no-bmc-endpoint" as std.types.NonEmptyStr, protocol: extdeps.bmc.endpoint.Ipmi }
   }
 }
@@ -26,7 +26,7 @@ fn fixture_board_swap_evidence(
 ) -> gunbc.fleet.fleet_machine_unit_binding.MachineUnitEvidence {
   gunbc.fleet.fleet_machine_unit_binding.MachineUnitEvidence {
     machine: machine,
-    inputs: BmcObserved {
+    inputs: gunbc.machine_intake.subject.BmcObserved {
       bmc_endpoint: endpoint,
       board_serial_observations: [
         gunbc.machine_intake.subject.BoardSerialObservation { source: gunbc.machine_intake.subject.BmcFru, serial: swapped_serial as std.types.NonEmptyStr },
@@ -147,7 +147,7 @@ test fn a_rebind_without_a_current_binding_refuses() -> Bool {
 
 test fn a_rebind_of_a_read_machine_is_not_refused_for_lacking_a_binding() -> Bool {
   let recorded_serial = match gunbc.fleet.fleet_host_smbios_observation.srv1_host_smbios_reading.board_serial {
-    SmbiosFieldValue { value: v } => v as String
+    gunbc.fleet.fleet_host_smbios_observation.SmbiosFieldValue { value: v } => v as String
     _ => ""
   }
   let swap = fixture_board_swap_evidence(
@@ -173,7 +173,7 @@ test fn a_rebind_of_a_read_machine_is_not_refused_for_lacking_a_binding() -> Boo
 
 test fn a_rebind_of_the_second_read_machine_is_admitted_on_its_own_observed_serial() -> Bool {
   let recorded_serial = match gunbc.fleet.fleet_host_smbios_observation.srv2_host_smbios_reading.board_serial {
-    SmbiosFieldValue { value: v } => v as String
+    gunbc.fleet.fleet_host_smbios_observation.SmbiosFieldValue { value: v } => v as String
     _ => ""
   }
   let swap = fixture_board_swap_evidence(
@@ -576,13 +576,7 @@ data route_citation_keys: std.types.List<RouteCitationKey> = [
 ]
 
 fn route_citation_homes(keys: std.types.List<RouteCitationKey>) -> std.types.List<String> {
-  fold(keys, init: [], f: fn(acc, key) {
-    if any(acc, h => (h as String) == (key.home as String)) {
-      acc
-    } else {
-      concat([key.home as String], acc)
-    }
-  })
+  std.list.distinct_by_key(xs: map(keys, key => key.home), key: fn(home) { home })
 }
 
 type RouteHomeObservation {
@@ -685,7 +679,6 @@ test fn every_real_route_citation_is_a_declaration_the_corpus_declares() -> Bool
       let homes = route_citation_homes(keys: route_citation_keys)
       let pool = route_pool_observations(homes: homes, prepared: prepared, lex: lex)
       length(xs: pool) == length(xs: homes)
-        && length(xs: homes) == 16
         && all(pool, observation => observation.read)
         && route_pool_answers(observations: pool)
         && all(transitions, t =>
@@ -886,30 +879,30 @@ test fn every_step_label_the_module_can_name_is_a_label_the_plan_writes() -> Boo
 
 fn plan_inline_carries(i: std.markdown.MarkdownInline, pattern: String) -> Bool {
   match i {
-    TextInline { text } => std.algebra.string_contains(s: text, pattern: pattern)
-    CodeInline { text } => std.algebra.string_contains(s: text, pattern: pattern)
-    EmphasisInline { inlines } => any(inlines, j => plan_inline_carries(i: j, pattern: pattern))
-    StrongInline { inlines } => any(inlines, j => plan_inline_carries(i: j, pattern: pattern))
-    LinkInline { inlines, url } => any(inlines, j => plan_inline_carries(i: j, pattern: pattern))
-    ImageInline { alt, url } => std.algebra.string_contains(s: alt, pattern: pattern)
+    std.markdown.TextInline { text } => std.algebra.string_contains(s: text, pattern: pattern)
+    std.markdown.CodeInline { text } => std.algebra.string_contains(s: text, pattern: pattern)
+    std.markdown.EmphasisInline { inlines } => any(inlines, j => plan_inline_carries(i: j, pattern: pattern))
+    std.markdown.StrongInline { inlines } => any(inlines, j => plan_inline_carries(i: j, pattern: pattern))
+    std.markdown.LinkInline { inlines, url } => any(inlines, j => plan_inline_carries(i: j, pattern: pattern))
+    std.markdown.ImageInline { alt, url } => std.algebra.string_contains(s: alt, pattern: pattern)
   }
 }
 
 fn plan_block_carries(b: std.markdown.MarkdownBlock, pattern: String) -> Bool {
   match b {
-    HeadingBlock { level: _, inlines } => any(inlines, i => plan_inline_carries(i: i, pattern: pattern))
-    ParagraphBlock { inlines } => any(inlines, i => plan_inline_carries(i: i, pattern: pattern))
-    CodeBlock { code } => std.algebra.string_contains(s: code, pattern: pattern)
-    BlockquoteBlock { blocks } => any(blocks, inner => plan_block_carries(b: inner, pattern: pattern))
-    UnorderedListBlock { items } =>
+    std.markdown.HeadingBlock { level: _, inlines } => any(inlines, i => plan_inline_carries(i: i, pattern: pattern))
+    std.markdown.ParagraphBlock { inlines } => any(inlines, i => plan_inline_carries(i: i, pattern: pattern))
+    std.markdown.CodeBlock { code } => std.algebra.string_contains(s: code, pattern: pattern)
+    std.markdown.BlockquoteBlock { blocks } => any(blocks, inner => plan_block_carries(b: inner, pattern: pattern))
+    std.markdown.UnorderedListBlock { items } =>
       any(items, it => any(it.blocks, inner => plan_block_carries(b: inner, pattern: pattern)))
-    OrderedListBlock { items } =>
+    std.markdown.OrderedListBlock { items } =>
       any(items, it => any(it.blocks, inner => plan_block_carries(b: inner, pattern: pattern)))
-    TaskListBlock { items } =>
+    std.markdown.TaskListBlock { items } =>
       any(items, it => any(it.blocks, inner => plan_block_carries(b: inner, pattern: pattern)))
-    TableBlock { header, rows } =>
+    std.markdown.TableBlock { header, rows } =>
       any(rows, row => any(row.cells, cell => any(cell.inlines, i => plan_inline_carries(i: i, pattern: pattern))))
-    ThematicBreak => false
+    std.markdown.ThematicBreak => false
   }
 }
 

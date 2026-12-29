@@ -48,17 +48,17 @@ fn would_dial(st: gunbc.auth.approval_request_client.ApprovalOriginStanding) -> 
 
 test fn todays_broker_writer_on_the_srv1_holder_is_dialable_from_srv1() -> Bool {
   would_dial(st: gunbc.auth.approval_request_client.classify_approval_origin(origin: gunbc.auth.approval_request_client.approval_loopback_origin_for(writer: gunbc.auth.approval_writer_authority.BrokerProcess, realization: gunbc.live_deploy.desired.prod_role_actuated_realization()), executor: on_host(h: "srv1")))
-    == ["srv1", gunbc.auth.approval_broker_endpoint.approval_broker_loopback_base_url(port: gunbc.auth.approval_broker_endpoint.approval_broker_listen_port) as String]
+    == [gunbc.fleet.fleet_host_identity.operator_host_dc8318 as String, gunbc.auth.approval_broker_endpoint.approval_broker_loopback_base_url(port: gunbc.auth.approval_broker_endpoint.approval_broker_listen_port) as String]
 }
 
 test fn a_broker_writer_on_a_srv2_holder_is_dialable_from_srv2() -> Bool {
   would_dial(st: gunbc.auth.approval_request_client.classify_approval_origin(origin: gunbc.auth.approval_request_client.approval_loopback_origin_for(writer: gunbc.auth.approval_writer_authority.BrokerProcess, realization: srv2_holds()), executor: on_host(h: "srv2")))
-    == ["srv2", gunbc.auth.approval_broker_endpoint.approval_broker_loopback_base_url(port: gunbc.auth.approval_broker_endpoint.approval_broker_listen_port) as String]
+    == [gunbc.fleet.fleet_host_identity.operator_host_c7e1f9 as String, gunbc.auth.approval_broker_endpoint.approval_broker_loopback_base_url(port: gunbc.auth.approval_broker_endpoint.approval_broker_listen_port) as String]
 }
 
 test fn a_broker_writer_on_a_srv2_holder_refuses_a_srv1_executor_before_any_request() -> Bool {
   match gunbc.auth.approval_request_client.classify_approval_origin(origin: gunbc.auth.approval_request_client.approval_loopback_origin_for(writer: gunbc.auth.approval_writer_authority.BrokerProcess, realization: srv2_holds()), executor: on_host(h: "srv1")) {
-    gunbc.auth.approval_request_client.ApprovalExecutorNotTheOriginHost { origin_host, executor_host } => (origin_host as String) == "srv2" && executor_host == "srv1"
+    gunbc.auth.approval_request_client.ApprovalExecutorNotTheOriginHost { origin_host, executor_host } => (origin_host as String) == gunbc.fleet.fleet_host_identity.operator_host_c7e1f9 as String && executor_host == gunbc.fleet.fleet_host_identity.operator_host_dc8318 as String
     _ => false
   }
 }
@@ -66,9 +66,9 @@ test fn a_broker_writer_on_a_srv2_holder_refuses_a_srv1_executor_before_any_requ
 test fn the_roadmap_writer_changes_the_endpoint_and_keeps_the_holders_host() -> Bool {
   let r = srv2_holds()
   would_dial(st: gunbc.auth.approval_request_client.classify_approval_origin(origin: gunbc.auth.approval_request_client.approval_loopback_origin_for(writer: gunbc.auth.approval_writer_authority.BrokerProcess, realization: r), executor: on_host(h: "srv2")))
-    == ["srv2", gunbc.auth.approval_broker_endpoint.approval_broker_loopback_base_url(port: gunbc.auth.approval_broker_endpoint.approval_broker_listen_port) as String]
+    == [gunbc.fleet.fleet_host_identity.operator_host_c7e1f9 as String, gunbc.auth.approval_broker_endpoint.approval_broker_loopback_base_url(port: gunbc.auth.approval_broker_endpoint.approval_broker_listen_port) as String]
     && would_dial(st: gunbc.auth.approval_request_client.classify_approval_origin(origin: gunbc.auth.approval_request_client.approval_loopback_origin_for(writer: gunbc.auth.approval_writer_authority.RoadmapProcess, realization: r), executor: on_host(h: "srv2")))
-    == ["srv2", gunbc.auth.approval_request_client.approval_loopback_origin_of(instance: gunbc.roadmap.roadmap_dashboard_instance.srv2_deploy_dashboard_instance()) as String]
+    == [gunbc.fleet.fleet_host_identity.operator_host_c7e1f9 as String, gunbc.auth.approval_request_client.approval_loopback_origin_of(instance: gunbc.roadmap.roadmap_dashboard_instance.srv2_deploy_dashboard_instance()) as String]
 }
 
 fn unresolved_under_no_prod_role(w: gunbc.auth.approval_writer_authority.ApprovalServingProcess) -> Bool {
@@ -156,7 +156,7 @@ test fn status_words_are_closed() -> Bool {
       _ => false
     }
     && match gunbc.auth.approval_status_wire.parse_filed_approval_status(body: "standing=unreadable\ndetail=corrupt\n") {
-      gunbc.auth.approval_status_wire.StatusUnreadable { detail: d } => d as String == "corrupt"
+      gunbc.auth.approval_status_wire.StatusUnreadable { detail: d } => d as String == "the standing is unreadable; the detail it answered with is not shown"
       _ => false
     }
     && match gunbc.auth.approval_status_wire.parse_filed_approval_status(body: "standing=maybe\n") { gunbc.auth.approval_status_wire.StatusUnreadable { detail: _ } => true  _ => false }
@@ -261,11 +261,10 @@ test fn status_text_round_trips_through_the_same_grammar() -> Bool {
     }
 }
 
-test fn filing_decision_refuses_a_503_whose_body_says_filed() -> Bool {
+test fn filing_decision_refuses_a_failed_post_whose_body_says_filed() -> Bool {
   match gunbc.auth.approval_gate.approval_filing_from_post(success: false, body: gunbc.auth.approval_status_wire.submission_filed_text(filed: true, reason: "approval submission: filed esc-1 but the publisher token is unavailable: absent")) {
     gunbc.auth.approval_gate.ApprovalFilingRefused { reason } =>
-      std.algebra.string_contains(s: reason, pattern: "did not answer 2xx")
-        && std.algebra.string_contains(s: reason, pattern: "publisher token is unavailable")
+      reason == "POST /approvals did not answer 2xx, so nothing is polled; its answer is not shown"
     gunbc.auth.approval_gate.ApprovalFiled => false
   }
 }
@@ -279,7 +278,7 @@ test fn filing_decision_admits_the_poll_over_a_2xx_that_says_filed() -> Bool {
 
 test fn filing_decision_refuses_a_2xx_whose_body_does_not_say_filed() -> Bool {
   match gunbc.auth.approval_gate.approval_filing_from_post(success: true, body: gunbc.auth.approval_status_wire.submission_filed_text(filed: false, reason: "approval submission: requester not enrolled: bad tag")) {
-    gunbc.auth.approval_gate.ApprovalFilingRefused { reason } => std.algebra.string_contains(s: reason, pattern: "requester not enrolled")
+    gunbc.auth.approval_gate.ApprovalFilingRefused { reason } => reason == "POST /approvals refused: requester not enrolled"
     gunbc.auth.approval_gate.ApprovalFiled => false
   }
 }
@@ -287,7 +286,291 @@ test fn filing_decision_refuses_a_2xx_whose_body_does_not_say_filed() -> Bool {
 test fn filing_decision_refuses_a_transport_failure_with_no_body() -> Bool {
   match gunbc.auth.approval_gate.approval_filing_from_post(success: false, body: "") {
     gunbc.auth.approval_gate.ApprovalFilingRefused { reason } =>
-      std.algebra.string_contains(s: reason, pattern: "no answer at all") && !std.algebra.string_contains(s: reason, pattern: "2xx")
+      reason == "POST /approvals returned no answer at all, so nothing is polled"
     gunbc.auth.approval_gate.ApprovalFiled => false
   }
+}
+
+test fn a_failed_post_carrying_a_known_refusal_prints_our_entry_without_the_answer_tail() -> Bool {
+  match gunbc.auth.approval_gate.approval_filing_from_post(success: false, body: gunbc.auth.approval_status_wire.submission_filed_text(filed: false, reason: "approval submission: requester not enrolled: tag-zx9, submission unreadable MARKER-503")) {
+    gunbc.auth.approval_gate.ApprovalFilingRefused { reason } =>
+      reason == "POST /approvals did not answer 2xx, so nothing is polled: requester not enrolled"
+    gunbc.auth.approval_gate.ApprovalFiled => false
+  }
+}
+
+test fn a_failed_post_carrying_the_store_refusal_prints_our_entry_without_the_answer_tail() -> Bool {
+  match gunbc.auth.approval_gate.approval_filing_from_post(success: false, body: gunbc.auth.approval_status_wire.submission_filed_text(filed: false, reason: "approval submission: approval store refused the filing: io-77 MARKER-IO")) {
+    gunbc.auth.approval_gate.ApprovalFilingRefused { reason } =>
+      reason == "POST /approvals did not answer 2xx, so nothing is polled: approval store refused the filing"
+    gunbc.auth.approval_gate.ApprovalFiled => false
+  }
+}
+
+test fn a_failed_post_without_a_carried_reason_prints_the_fixed_sentence() -> Bool {
+  match gunbc.auth.approval_gate.approval_filing_from_post(success: false, body: "gateway blew up MARKER-GW") {
+    gunbc.auth.approval_gate.ApprovalFilingRefused { reason } =>
+      reason == "POST /approvals did not answer 2xx, so nothing is polled; its answer is not shown"
+    gunbc.auth.approval_gate.ApprovalFiled => false
+  }
+}
+
+test fn a_2xx_refusal_without_a_carried_reason_prints_the_fixed_sentence() -> Bool {
+  match gunbc.auth.approval_gate.approval_filing_from_post(success: true, body: "approval submission: the operator is napping MARKER-ZZ") {
+    gunbc.auth.approval_gate.ApprovalFilingRefused { reason } =>
+      reason == "POST /approvals refused; its answer is not shown"
+    gunbc.auth.approval_gate.ApprovalFiled => false
+  }
+}
+
+test fn an_unreadable_standing_carries_only_our_own_detail_sentence() -> Bool {
+  match gunbc.auth.approval_status_wire.parse_filed_approval_status(body: concat("standing=unreadable\n", gunbc.auth.approval_status_wire.kv_line(key: "detail", value: gunbc.auth.approval_status_wire.detail_pending_missing_canonical_expires_at))) {
+    gunbc.auth.approval_status_wire.StatusUnreadable { detail: d } => d as String == "pending standing is missing a canonical expires_at"
+    _ => false
+  }
+}
+
+test fn an_unreadable_standing_drops_a_foreign_detail() -> Bool {
+  match gunbc.auth.approval_status_wire.parse_filed_approval_status(body: concat("standing=unreadable\n", gunbc.auth.approval_status_wire.kv_line(key: "detail", value: "permission denied by fs MARKER-FS"))) {
+    gunbc.auth.approval_status_wire.StatusUnreadable { detail: d } =>
+      d as String == "the standing is unreadable; the detail it answered with is not shown"
+    _ => false
+  }
+}
+
+test fn an_unknown_standing_is_refused_without_the_answer_word() -> Bool {
+  match gunbc.auth.approval_status_wire.parse_filed_approval_status(body: "standing=happy MARKER-ST\n") {
+    gunbc.auth.approval_status_wire.StatusUnreadable { detail: d } =>
+      d as String == "the standing it answered with is not a known one and is not shown"
+    _ => false
+  }
+}
+
+fn gate_scope() -> std.scoped_authorization.AuthorizationScope {
+  std.scoped_authorization.AuthorizationScope {
+    verb: std.effect_grant.Write,
+    resource: std.effect_grant.NamespacePosition { tree: std.effect_grant.FilesystemPathTree, path: ["gate", "cell"] },
+    action: "gate.witness" as std.scoped_authorization.AuthorizedAction,
+  }
+}
+
+fn gate_request() -> std.scoped_authorization.AuthorizationRequest<String> {
+  std.scoped_authorization.AuthorizationRequest {
+    escalation_id: "esc-gate-1" as std.types.NonEmptyStr,
+    scopes: [gate_scope()],
+    subject: "gate-subject",
+    purpose: "witness: the gate reads the poll through the real functions" as std.types.NonEmptyStr,
+    attempt: ("attempt-gate-1" as std.types.NonEmptyStr) as std.scoped_authorization.AttemptIdentity,
+    intent_hash: std.content_hash.content_hash_of_value(value: "gate-intent-v1" as std.types.NonEmptyStr),
+    destructive: false,
+  }
+}
+
+fn gate_refusal_text(poll: gunbc.auth.approval_request_client.ApprovalPollStanding, observed_at: std.types.Timestamp) -> std.optional.Optional<String> {
+  match gunbc.auth.approval_gate.approval_gate_from_poll(poll: poll, request: gate_request(), observed_at: observed_at) {
+    gunbc.auth.approval_gate.GateRefused { cause } => std.optional.Present { value: gunbc.auth.approval_gate.approval_refusal_text(cause: cause) }
+    gunbc.auth.approval_gate.GateAdmitted { authorization: _ } => std.optional.Absent {}
+  }
+}
+
+test fn the_poll_of_an_unreadable_standing_prints_only_our_sentence_end_to_end() -> Bool {
+  let standing = gunbc.auth.approval_request_client.approval_poll_standing(
+    status: gunbc.auth.approval_status_wire.parse_filed_approval_status(body: "standing=happy MARKER-P\n"),
+    observed_at: "2026-09-16T20:30:00Z",
+    expires_at: "2026-09-16T21:00:00Z"
+  )
+  gate_refusal_text(poll: standing, observed_at: "2026-09-16T20:30:00Z")
+    == std.optional.Present { value: "the approval store could not be read: the standing it answered with is not a known one and is not shown" }
+}
+
+test fn an_expired_poll_refuses_with_the_window_sentence_end_to_end() -> Bool {
+  gate_refusal_text(poll: gunbc.auth.approval_request_client.PollExpired, observed_at: "2026-09-16T20:30:00Z")
+    == std.optional.Present { value: "the approval window expired before a decision" }
+}
+
+test fn a_denial_over_another_revision_refuses_without_the_revisions_end_to_end() -> Bool {
+  gate_refusal_text(
+    poll: gunbc.auth.approval_request_client.PollDenied {
+      revision: "rev-other-MARKER" as std.types.NonEmptyStr,
+      decided_by: "operator" as std.types.NonEmptyStr,
+      decided_at: "2026-09-16T20:00:00Z",
+      reason: "denied for another intent MARKER-DENY" as std.types.NonEmptyStr,
+    },
+    observed_at: "2026-09-16T20:30:00Z",
+  ) == std.optional.Present { value: "the decision is over another intent" }
+}
+
+test fn a_denial_over_the_right_revision_keeps_the_operators_reason_end_to_end() -> Bool {
+  gate_refusal_text(
+    poll: gunbc.auth.approval_request_client.PollDenied {
+      revision: gunbc.auth.approval_decision_store.request_revision_of(request: gate_request()),
+      decided_by: "operator" as std.types.NonEmptyStr,
+      decided_at: "2026-09-16T20:00:00Z",
+      reason: "the machine is out of service" as std.types.NonEmptyStr,
+    },
+    observed_at: "2026-09-16T20:30:00Z",
+  ) == std.optional.Present { value: "the operator denied the request: the machine is out of service" }
+}
+
+test fn an_approved_grant_observed_after_execute_by_refuses_without_the_instants_end_to_end() -> Bool {
+  gate_refusal_text(
+    poll: gunbc.auth.approval_request_client.PollApproved {
+      revision: gunbc.auth.approval_decision_store.request_revision_of(request: gate_request()),
+      decided_by: "operator" as std.types.NonEmptyStr,
+      decided_at: "2026-09-16T20:00:00Z",
+      execute_by: "2026-09-16T21:00:00Z",
+    },
+    observed_at: "2026-09-16T22:00:00Z",
+  ) == std.optional.Present { value: "the approved grant does not cover this request: it has expired" }
+}
+
+test fn a_submission_entry_prefix_that_is_not_a_whole_entry_is_not_recognised() -> Bool {
+  match gunbc.auth.approval_gate.approval_filing_from_post(success: false, body: gunbc.auth.approval_status_wire.submission_filed_text(filed: false, reason: "approval submission: submission unreadableXYZ MARKER-PFX")) {
+    gunbc.auth.approval_gate.ApprovalFilingRefused { reason } =>
+      reason == "POST /approvals did not answer 2xx, so nothing is polled; its answer is not shown"
+    gunbc.auth.approval_gate.ApprovalFiled => false
+  }
+}
+
+test fn every_authorize_refusal_cause_prints_its_own_sentence() -> Bool {
+  gunbc.auth.approval_gate.approval_authorize_refused_text(cause: std.scoped_authorization.AuthorizationNotGranted { escalation_id: "esc-x" as std.types.NonEmptyStr }) == "the approved grant does not cover this request: it is not granted"
+    && gunbc.auth.approval_gate.approval_authorize_refused_text(cause: std.scoped_authorization.AuthorizationExpired { expires_at: "2026-09-16T21:00:00Z", observed_at: "2026-09-16T22:00:00Z" }) == "the approved grant does not cover this request: it has expired"
+    && gunbc.auth.approval_gate.approval_authorize_refused_text(cause: std.scoped_authorization.AuthorizationObservedBeforeGrant { granted_at: "2026-09-16T21:00:00Z", observed_at: "2026-09-16T20:00:00Z" }) == "the approved grant does not cover this request: it was observed before it was granted"
+    && gunbc.auth.approval_gate.approval_authorize_refused_text(cause: std.scoped_authorization.AuthorizationAlreadyCompleted { completed_by: ("attempt-a" as std.types.NonEmptyStr) as std.scoped_authorization.AttemptIdentity, completed_at: "2026-09-16T21:00:00Z" }) == "the approved grant does not cover this request: it is already completed"
+    && gunbc.auth.approval_gate.approval_authorize_refused_text(cause: std.scoped_authorization.AuthorizationClaimedByOtherAttempt { requested: ("attempt-a" as std.types.NonEmptyStr) as std.scoped_authorization.AttemptIdentity, holder: ("attempt-b" as std.types.NonEmptyStr) as std.scoped_authorization.AttemptIdentity }) == "the approved grant does not cover this request: it is claimed by another attempt"
+    && gunbc.auth.approval_gate.approval_authorize_refused_text(cause: std.scoped_authorization.AuthorizationAborted { aborted_by: ("attempt-a" as std.types.NonEmptyStr) as std.scoped_authorization.AttemptIdentity, cause: "the operator stopped it" as std.types.NonEmptyStr }) == "the approved grant does not cover this request: it was aborted"
+    && gunbc.auth.approval_gate.approval_authorize_refused_text(cause: std.scoped_authorization.AuthorizationEscalationMismatch { requested: "esc-a" as std.types.NonEmptyStr, granted: "esc-b" as std.types.NonEmptyStr }) == "the approved grant does not cover this request: it belongs to another escalation"
+    && gunbc.auth.approval_gate.approval_authorize_refused_text(cause: std.scoped_authorization.AuthorizationScopeNotGranted { required: gate_scope(), granted: [] }) == "the approved grant does not cover this request: it does not carry the scope the request needs"
+    && gunbc.auth.approval_gate.approval_authorize_refused_text(cause: std.scoped_authorization.AuthorizationScopesUnstated { escalation_id: "esc-x" as std.types.NonEmptyStr }) == "the approved grant does not cover this request: the request states no scopes"
+    && gunbc.auth.approval_gate.approval_authorize_refused_text(cause: std.scoped_authorization.AuthorizationAttemptMismatch { requested: ("attempt-a" as std.types.NonEmptyStr) as std.scoped_authorization.AttemptIdentity, granted: ("attempt-b" as std.types.NonEmptyStr) as std.scoped_authorization.AttemptIdentity }) == "the approved grant does not cover this request: it was granted to another attempt"
+    && gunbc.auth.approval_gate.approval_authorize_refused_text(cause: std.scoped_authorization.AuthorizationIntentMismatch { requested: std.content_hash.content_hash_of_value(value: "gate-intent-v1" as std.types.NonEmptyStr), granted: std.content_hash.content_hash_of_value(value: "gate-intent-v2" as std.types.NonEmptyStr) }) == "the approved grant does not cover this request: it was granted for another intent"
+    && gunbc.auth.approval_gate.approval_authorize_refused_text(cause: std.scoped_authorization.AuthorizationIntentIncomparable { requested: std.content_hash.content_hash_of_value(value: "gate-intent-v1" as std.types.NonEmptyStr), granted: std.content_hash.content_hash_of_value(value: "gate-intent-v2" as std.types.NonEmptyStr) }) == "the approved grant does not cover this request: its intent cannot be compared with the request's"
+    && gunbc.auth.approval_gate.approval_authorize_refused_text(cause: std.scoped_authorization.AuthorizationDeniedByOperator { escalation_id: "esc-x" as std.types.NonEmptyStr, denied_by: "operator" as std.types.NonEmptyStr, denied_at: "2026-09-16T20:00:00Z", reason: "out of service" as std.types.NonEmptyStr }) == "the approved grant does not cover this request: the operator denied it"
+}
+
+test fn each_repeated_field_of_an_approved_or_denied_standing_prints_its_own_sentence() -> Bool {
+  match gunbc.auth.approval_status_wire.parse_filed_approval_status(body: "standing=approved\nrevision=r-1\nrevision=r-2\ndecided_by=operator\ndecided_at=2026-09-16T20:00:00Z\nexecute_by=2026-09-16T21:00:00Z\n") {
+    gunbc.auth.approval_status_wire.StatusUnreadable { detail } => detail == "approved standing repeats revision"
+    _ => false
+  }
+    && match gunbc.auth.approval_status_wire.parse_filed_approval_status(body: "standing=approved\nrevision=r-1\ndecided_by=one\ndecided_by=two\ndecided_at=2026-09-16T20:00:00Z\nexecute_by=2026-09-16T21:00:00Z\n") {
+      gunbc.auth.approval_status_wire.StatusUnreadable { detail } => detail == "approved standing repeats decided_by"
+      _ => false
+    }
+    && match gunbc.auth.approval_status_wire.parse_filed_approval_status(body: "standing=approved\nrevision=r-1\ndecided_by=operator\ndecided_at=2026-09-16T20:00:00Z\ndecided_at=2026-09-16T20:01:00Z\nexecute_by=2026-09-16T21:00:00Z\n") {
+      gunbc.auth.approval_status_wire.StatusUnreadable { detail } => detail == "approved standing repeats decided_at"
+      _ => false
+    }
+    && match gunbc.auth.approval_status_wire.parse_filed_approval_status(body: "standing=denied\nrevision=r-1\nrevision=r-2\ndecided_by=operator\ndecided_at=2026-09-16T20:00:00Z\nreason=out of service\n") {
+      gunbc.auth.approval_status_wire.StatusUnreadable { detail } => detail == "denied standing repeats revision"
+      _ => false
+    }
+    && match gunbc.auth.approval_status_wire.parse_filed_approval_status(body: "standing=denied\nrevision=r-1\ndecided_by=one\ndecided_by=two\ndecided_at=2026-09-16T20:00:00Z\nreason=out of service\n") {
+      gunbc.auth.approval_status_wire.StatusUnreadable { detail } => detail == "denied standing repeats decided_by"
+      _ => false
+    }
+    && match gunbc.auth.approval_status_wire.parse_filed_approval_status(body: "standing=denied\nrevision=r-1\ndecided_by=operator\ndecided_at=2026-09-16T20:00:00Z\ndecided_at=2026-09-16T20:01:00Z\nreason=out of service\n") {
+      gunbc.auth.approval_status_wire.StatusUnreadable { detail } => detail == "denied standing repeats decided_at"
+      _ => false
+    }
+    && match gunbc.auth.approval_status_wire.parse_filed_approval_status(body: "standing=approved\nrevision=r-1\ndecided_by=operator\ndecided_at=2026-09-16T20:00:00Z\nexecute_by=2026-09-16T21:00:00Z\nexecute_by=2026-09-16T22:00:00Z\n") {
+      gunbc.auth.approval_status_wire.StatusUnreadable { detail } => detail == "approved standing repeats execute_by"
+      _ => false
+    }
+    && match gunbc.auth.approval_status_wire.parse_filed_approval_status(body: "standing=denied\nrevision=r-1\ndecided_by=operator\ndecided_at=2026-09-16T20:00:00Z\nreason=out of service\nreason=hold on\n") {
+      gunbc.auth.approval_status_wire.StatusUnreadable { detail } => detail == "denied standing repeats reason"
+      _ => false
+    }
+}
+
+test fn a_failed_post_naming_the_filed_not_notified_entry_prints_our_entry() -> Bool {
+  match gunbc.auth.approval_gate.approval_filing_from_post(success: false, body: gunbc.auth.approval_request_submission.submission_outcome_http_body(o: gunbc.auth.approval_request_submission.SubmissionFiledNotNotified { escalation_id: "esc-8" as std.types.NonEmptyStr, devices: gunbc.auth.approval_apns_publish.DeviceNotificationNoRecipient { unregistered: [], unreadable: [] } })) {
+    gunbc.auth.approval_gate.ApprovalFilingRefused { reason } =>
+      reason == "POST /approvals did not answer 2xx, so nothing is polled: filed without device notification"
+    gunbc.auth.approval_gate.ApprovalFiled => false
+  }
+}
+
+test fn a_failed_post_naming_the_already_filed_entry_prints_our_entry() -> Bool {
+  match gunbc.auth.approval_gate.approval_filing_from_post(success: false, body: gunbc.auth.approval_request_submission.submission_outcome_http_body(o: gunbc.auth.approval_request_submission.SubmissionAlreadyFiled { escalation_id: "esc-9" as std.types.NonEmptyStr })) {
+    gunbc.auth.approval_gate.ApprovalFilingRefused { reason } =>
+      reason == "POST /approvals did not answer 2xx, so nothing is polled: escalation already filed"
+    gunbc.auth.approval_gate.ApprovalFiled => false
+  }
+}
+
+test fn a_failed_post_carrying_the_key_unavailable_entry_prints_our_entry_without_the_answer_tail() -> Bool {
+  match gunbc.auth.approval_gate.approval_filing_from_post(success: false, body: gunbc.auth.approval_status_wire.submission_filed_text(filed: false, reason: "approval submission: the submission key is unavailable on this host: keyring-7 MARKER-KEY")) {
+    gunbc.auth.approval_gate.ApprovalFilingRefused { reason } =>
+      reason == "POST /approvals did not answer 2xx, so nothing is polled: the submission key is unavailable on this host"
+    gunbc.auth.approval_gate.ApprovalFiled => false
+  }
+}
+
+test fn a_failed_post_carrying_the_authority_entry_prints_our_entry_without_the_answer_tail() -> Bool {
+  match gunbc.auth.approval_gate.approval_filing_from_post(success: false, body: gunbc.auth.approval_status_wire.submission_filed_text(filed: false, reason: "approval submission: authority not permitted: pub-token for req-9 MARKER-AUTH")) {
+    gunbc.auth.approval_gate.ApprovalFilingRefused { reason } =>
+      reason == "POST /approvals did not answer 2xx, so nothing is polled: authority not permitted"
+    gunbc.auth.approval_gate.ApprovalFiled => false
+  }
+}
+
+test fn a_2xx_refusal_naming_the_notified_entry_is_not_recognised() -> Bool {
+  match gunbc.auth.approval_gate.approval_filing_from_post(success: true, body: gunbc.auth.approval_status_wire.submission_filed_text(filed: false, reason: "approval submission: filed and notified: esc-7 MARKER-AF")) {
+    gunbc.auth.approval_gate.ApprovalFilingRefused { reason } =>
+      reason == "POST /approvals refused; its answer is not shown"
+    gunbc.auth.approval_gate.ApprovalFiled => false
+  }
+}
+
+test fn a_2xx_body_without_the_capability_key_prints_our_capability_entry_without_the_answer_tail() -> Bool {
+  match gunbc.auth.approval_gate.approval_filing_from_post(success: true, body: gunbc.auth.approval_status_wire.submission_filed_text(filed: false, reason: "approval submission: filed without the capability key; resubmit the same bytes once the key is available: esc-8, phone napping MARKER-CAP")) {
+    gunbc.auth.approval_gate.ApprovalFilingRefused { reason } =>
+      reason == "POST /approvals refused: filed without the capability key; resubmit the same bytes once the key is available"
+    gunbc.auth.approval_gate.ApprovalFiled => false
+  }
+}
+
+test fn an_answer_with_two_reason_lines_is_not_recognised() -> Bool {
+  let body = concat(
+    gunbc.auth.approval_status_wire.kv_line(key: "reason", value: "approval submission: requester not enrolled: tag-a MARKER-TWO-A"),
+    gunbc.auth.approval_status_wire.kv_line(key: "reason", value: "approval submission: submission unreadable: disk MARKER-TWO-B"),
+  )
+  match gunbc.auth.approval_gate.approval_filing_from_post(success: false, body: body) {
+    gunbc.auth.approval_gate.ApprovalFilingRefused { reason } =>
+      reason == "POST /approvals did not answer 2xx, so nothing is polled; its answer is not shown"
+    gunbc.auth.approval_gate.ApprovalFiled => false
+  }
+}
+
+test fn an_answer_reason_without_the_submission_prefix_is_not_recognised() -> Bool {
+  match gunbc.auth.approval_gate.approval_filing_from_post(success: false, body: gunbc.auth.approval_status_wire.submission_filed_text(filed: false, reason: "submission unreadable: disk on fire MARKER-NP")) {
+    gunbc.auth.approval_gate.ApprovalFilingRefused { reason } =>
+      reason == "POST /approvals did not answer 2xx, so nothing is polled; its answer is not shown"
+    gunbc.auth.approval_gate.ApprovalFiled => false
+  }
+}
+
+test fn each_refusal_outcome_prints_its_own_entry() -> Bool {
+  gunbc.auth.approval_request_submission.submission_outcome_entry(o: gunbc.auth.approval_request_submission.SubmissionStoreRefused { detail: "io-7" as std.types.NonEmptyStr }) == "approval store refused the filing"
+    && gunbc.auth.approval_request_submission.submission_outcome_entry(o: gunbc.auth.approval_request_submission.SubmissionRefused { refusal: gunbc.auth.approval_request_submission.SubmissionUnreadable { detail: "disk on fire" as std.types.NonEmptyStr } }) == "submission unreadable"
+    && gunbc.auth.approval_request_submission.submission_outcome_entry(o: gunbc.auth.approval_request_submission.SubmissionRefused { refusal: gunbc.auth.approval_request_submission.SubmissionKeyUnavailable { cause: gunbc.auth.mac_keyring.ApprovalKeyFileAbsent { path: "k" as std.types.NonEmptyStr } } }) == "the submission key is unavailable on this host"
+    && gunbc.auth.approval_request_submission.submission_outcome_entry(o: gunbc.auth.approval_request_submission.SubmissionRefused { refusal: gunbc.auth.approval_request_submission.SubmissionNotEnrolled { detail: "bad tag" } }) == "requester not enrolled"
+    && gunbc.auth.approval_request_submission.submission_outcome_entry(o: gunbc.auth.approval_request_submission.SubmissionRefused { refusal: gunbc.auth.approval_request_submission.SubmissionAuthorityRefused { requester: "req-9" as std.types.NonEmptyStr, authority: "pub-token" as std.types.NonEmptyStr } }) == "authority not permitted"
+}
+
+test fn each_filed_outcome_prints_its_own_entry() -> Bool {
+  gunbc.auth.approval_request_submission.submission_outcome_entry(o: gunbc.auth.approval_request_submission.SubmissionFiledAndNotified { escalation_id: "esc-1" as std.types.NonEmptyStr, devices: gunbc.auth.approval_apns_publish.DeviceNotificationNoRecipient { unregistered: [], unreadable: [] } }) == "filed and notified"
+    && gunbc.auth.approval_request_submission.submission_outcome_entry(o: gunbc.auth.approval_request_submission.SubmissionFiledNotNotified { escalation_id: "esc-2" as std.types.NonEmptyStr, devices: gunbc.auth.approval_apns_publish.DeviceNotificationNoRecipient { unregistered: [], unreadable: [] } }) == "filed without device notification"
+    && gunbc.auth.approval_request_submission.submission_outcome_entry(o: gunbc.auth.approval_request_submission.SubmissionAlreadyFiled { escalation_id: "esc-3" as std.types.NonEmptyStr }) == "escalation already filed"
+    && gunbc.auth.approval_request_submission.submission_outcome_entry(o: gunbc.auth.approval_request_submission.SubmissionFiledCapabilityKeyUnavailable { escalation_id: "esc-4" as std.types.NonEmptyStr, cause: gunbc.auth.mac_keyring.ApprovalKeyMalformed { path: "k" as std.types.NonEmptyStr, length: 7 } }) == "filed without the capability key; resubmit the same bytes once the key is available"
+}
+
+test fn the_outcome_reasons_keep_our_detail_behind_the_colon() -> Bool {
+  gunbc.auth.approval_request_submission.submission_outcome_reason(o: gunbc.auth.approval_request_submission.SubmissionStoreRefused { detail: "io-7" as std.types.NonEmptyStr }) == "approval store refused the filing: io-7"
+    && gunbc.auth.approval_request_submission.submission_outcome_reason(o: gunbc.auth.approval_request_submission.SubmissionRefused { refusal: gunbc.auth.approval_request_submission.SubmissionUnreadable { detail: "disk on fire" as std.types.NonEmptyStr } }) == "submission unreadable: disk on fire"
+    && gunbc.auth.approval_request_submission.submission_outcome_reason(o: gunbc.auth.approval_request_submission.SubmissionRefused { refusal: gunbc.auth.approval_request_submission.SubmissionKeyUnavailable { cause: gunbc.auth.mac_keyring.ApprovalKeyFileAbsent { path: "k" as std.types.NonEmptyStr } } }) == "the submission key is unavailable on this host"
+    && gunbc.auth.approval_request_submission.submission_outcome_reason(o: gunbc.auth.approval_request_submission.SubmissionRefused { refusal: gunbc.auth.approval_request_submission.SubmissionNotEnrolled { detail: "tag mismatch" } }) == "requester not enrolled: tag mismatch"
+    && gunbc.auth.approval_request_submission.submission_outcome_reason(o: gunbc.auth.approval_request_submission.SubmissionRefused { refusal: gunbc.auth.approval_request_submission.SubmissionAuthorityRefused { requester: "req-9" as std.types.NonEmptyStr, authority: "pub-token" as std.types.NonEmptyStr } }) == "authority not permitted: pub-token for req-9"
+    && gunbc.auth.approval_request_submission.submission_outcome_reason(o: gunbc.auth.approval_request_submission.SubmissionFiledCapabilityKeyUnavailable { escalation_id: "esc-9" as std.types.NonEmptyStr, cause: gunbc.auth.mac_keyring.ApprovalKeyMalformed { path: "k" as std.types.NonEmptyStr, length: 7 } }) == "filed without the capability key; resubmit the same bytes once the key is available: esc-9; the phone can read the request but cannot decide it yet"
 }

@@ -168,6 +168,7 @@ type HostFacts {
   psu_rated: std.measure.Watt
   efficiency_floor: std.measure.Percent
   non_gpu: std.measure.Watt
+  supply_assumptions: std.types.List<gunbc.fleet.fleet_power_circuit.CircuitAssumption>
 }
 
 type HostFactResolution
@@ -200,6 +201,21 @@ fn psu_needs(host: product.host_identity.HostIdentity, psu: gunbc.fleet.host_pow
       } else {
         concat([PsuUnreadNeed { host: host, read_obligation: unrostered_statement_obligation(what: "the supply's stated rated output", r: r) }], efficiency_floor_needs(host: host, f: f))
       }
+  }
+}
+
+fn hedged_supply(host: product.host_identity.HostIdentity, psu: gunbc.fleet.host_power_constraints.HostPsuConstraint) -> std.types.List<gunbc.fleet.fleet_power_circuit.CircuitAssumption> {
+  match psu {
+    gunbc.fleet.host_power_constraints.PsuRatedOutputOperatorStated { component: _, rated_output: w, rating_basis: b, stated_by: _, efficiency_floor: _, model_read_obligation: o } => match b {
+      gunbc.fleet.host_power_constraints.RatingHedgedByTheOperator { words: said } => [gunbc.fleet.fleet_power_circuit.CircuitAssumption {
+        assumed: join(["the supply of ", host as String, " is rated ", watts_text(w: w), ", which the operator said with a hedge (\"", said as String, "\")"], "") as std.types.NonEmptyStr,
+        read_obligation: o,
+      }]
+      gunbc.fleet.host_power_constraints.RatingInferred { from: _ } => [] as std.types.List<gunbc.fleet.fleet_power_circuit.CircuitAssumption>
+      gunbc.fleet.host_power_constraints.RatingInTheOperatorsWords => [] as std.types.List<gunbc.fleet.fleet_power_circuit.CircuitAssumption>
+    }
+    gunbc.fleet.host_power_constraints.PsuUnread { component: _, read_obligation: _ } => [] as std.types.List<gunbc.fleet.fleet_power_circuit.CircuitAssumption>
+    gunbc.fleet.host_power_constraints.PsuCatalogued { component: _, catalog: _, catalog_source: _, efficiency_floor: _ } => [] as std.types.List<gunbc.fleet.fleet_power_circuit.CircuitAssumption>
   }
 }
 
@@ -265,7 +281,7 @@ fn resolve_host_facts(inputs: CapDerivationInputs, host: product.host_identity.H
             std.optional.Present { value: fl } => match non_gpu_watts(n: row.non_gpu_draw) {
               std.optional.Absent => HostFactsUnresolved { targets: targets, needs: non_gpu_needs(row: row) }
               std.optional.Present { value: n } => HostFactsResolved {
-                facts: HostFacts { host: host, targets: targets, psu_component: p.component, psu_rated: p.rated, efficiency_floor: fl, non_gpu: n },
+                facts: HostFacts { host: host, targets: targets, psu_component: p.component, psu_rated: p.rated, efficiency_floor: fl, non_gpu: n, supply_assumptions: hedged_supply(host: host, psu: row.psu) },
               }
             }
           }
@@ -283,7 +299,7 @@ fn host_needs_of(r: HostFactResolution) -> std.types.List<HeadroomNeed> {
 }
 
 type BindingConstraint
-  = PsuSustainedOutput { psu: product.placement_supply.PhysicalAssetIdentity?, rated_output: std.measure.Watt, non_gpu: std.measure.Watt }
+  = PsuSustainedOutput { psu: product.placement_supply.PhysicalAssetIdentity?, rated_output: std.measure.Watt, non_gpu: std.measure.Watt, assumptions: std.types.List<gunbc.fleet.fleet_power_circuit.CircuitAssumption> }
   | CircuitMemberDrawBound { circuit: std.decl_ref.DeclarationRef, draw_limit: std.measure.Watt, efficiency_floor: std.measure.Percent, non_gpu: std.measure.Watt }
   | CircuitContinuousAllowance { circuit: std.decl_ref.DeclarationRef, carry_limit: std.measure.Watt, continuous_fraction: std.measure.Percent, lowest_efficiency_floor: std.measure.Percent, members_non_gpu: std.measure.Watt, assumptions: std.types.List<gunbc.fleet.fleet_power_circuit.CircuitAssumption> }
 
@@ -304,27 +320,57 @@ fn psu_subject(c: product.placement_supply.PhysicalAssetIdentity?) -> String {
   }
 }
 
-fn psu_bound(f: HostFacts) -> HostBound {
-  HostBound {
-    identity: bound_identity(kind: "psu-sustained-output", host: f.host, subject: psu_subject(c: f.psu_component)),
-    binding: PsuSustainedOutput { psu: f.psu_component, rated_output: f.psu_rated, non_gpu: f.non_gpu },
-    budget: std.nat.nat_saturating_sub(a: std.measure.watt_count(w: f.psu_rated), b: std.measure.watt_count(w: f.non_gpu)),
+type ExceededWithoutCards { binding: BindingConstraint, supply: std.nat.Nat, without_cards: std.nat.Nat }
+
+type BoundOutcome
+  = BoundLeavesRoom { bound: HostBound }
+  | BoundExceededWithoutCards { by: ExceededWithoutCards }
+
+fn bound_of(identity: std.decl_ref.DeclarationRef, binding: BindingConstraint, supply: std.nat.Nat, without_cards: std.nat.Nat) -> BoundOutcome {
+  match std.nat.nat_sub(a: supply, b: without_cards) {
+    std.nat.NatDifference { value: room } => BoundLeavesRoom { bound: HostBound { identity: identity, binding: binding, budget: room } }
+    std.nat.NatSubtrahendExceedsMinuend => BoundExceededWithoutCards { by: ExceededWithoutCards { binding: binding, supply: supply, without_cards: without_cards } }
   }
 }
 
-fn member_bounds(c: gunbc.fleet.fleet_power_circuit.SharedPowerCircuit, f: HostFacts) -> std.types.List<HostBound> {
+fn bounds_with_room(os: std.types.List<BoundOutcome>) -> std.types.List<HostBound> {
+  flat_map(os, o => match o {
+    BoundLeavesRoom { bound: b } => [b]
+    BoundExceededWithoutCards { by: _ } => [] as std.types.List<HostBound>
+  })
+}
+
+fn bounds_exceeded(os: std.types.List<BoundOutcome>) -> std.types.List<ExceededWithoutCards> {
+  flat_map(os, o => match o {
+    BoundLeavesRoom { bound: _ } => [] as std.types.List<ExceededWithoutCards>
+    BoundExceededWithoutCards { by: e } => [e]
+  })
+}
+
+fn psu_bound(f: HostFacts) -> BoundOutcome {
+  bound_of(
+    identity: bound_identity(kind: "psu-sustained-output", host: f.host, subject: psu_subject(c: f.psu_component)),
+    binding: PsuSustainedOutput { psu: f.psu_component, rated_output: f.psu_rated, non_gpu: f.non_gpu, assumptions: f.supply_assumptions },
+    supply: std.measure.watt_count(w: f.psu_rated),
+    without_cards: std.measure.watt_count(w: f.non_gpu),
+  )
+}
+
+fn member_bounds(c: gunbc.fleet.fleet_power_circuit.SharedPowerCircuit, f: HostFacts) -> std.types.List<BoundOutcome> {
   match c.member_draw_bound {
-    gunbc.fleet.fleet_power_circuit.BoundUnstated { read_obligation: _ } => [] as std.types.List<HostBound>
-    gunbc.fleet.fleet_power_circuit.BoundStated { draw_limit: l, standing: _ } => [HostBound {
+    gunbc.fleet.fleet_power_circuit.BoundUnstated { read_obligation: _ } => [] as std.types.List<BoundOutcome>
+    gunbc.fleet.fleet_power_circuit.BoundStated { draw_limit: l, standing: _ } => [bound_of(
       identity: bound_identity(kind: "circuit-member-bound", host: f.host, subject: c.identity.decl_name as String),
       binding: CircuitMemberDrawBound { circuit: c.identity, draw_limit: l, efficiency_floor: f.efficiency_floor, non_gpu: f.non_gpu },
-      budget: std.nat.nat_saturating_sub(a: std.measure.watt_count(w: l) * std.measure.percent_count(p: f.efficiency_floor) / 100, b: std.measure.watt_count(w: f.non_gpu)),
-    }]
+      supply: std.measure.watt_count(w: l) * std.measure.percent_count(p: f.efficiency_floor) / 100,
+      without_cards: std.measure.watt_count(w: f.non_gpu),
+    )]
   }
 }
 
 type CircuitResolution
   = CircuitResolved { circuit: gunbc.fleet.fleet_power_circuit.SharedPowerCircuit, members: std.types.List<HostFacts>, binding: BindingConstraint, budget: std.nat.Nat, minima: std.nat.Nat, targets: std.nat.Nat }
+  | CircuitExceededWithoutCards { circuit: gunbc.fleet.fleet_power_circuit.SharedPowerCircuit, members: std.types.List<HostFacts>, by: ExceededWithoutCards }
   | CircuitUnresolved { needs: std.types.List<HeadroomNeed> }
 
 fn min_percent(fs: std.types.List<HostFacts>) -> std.nat.Nat {
@@ -361,20 +407,28 @@ fn resolve_circuit(inputs: CapDerivationInputs, c: gunbc.fleet.fleet_power_circu
         let lowest_floor = min_percent(fs: facts)
         let non_gpu = fold(facts, init: no_watts(), f: (acc, x) => acc + std.measure.watt_count(w: x.non_gpu))
         let continuous_ac = std.measure.watt_count(w: limit) * std.measure.percent_count(p: inputs.continuous_fraction.fraction) / 100
-        let budget = std.nat.nat_saturating_sub(a: continuous_ac * lowest_floor / 100, b: non_gpu)
+        let supply = continuous_ac * lowest_floor / 100
         let every_target = flat_map(facts, x => derived_targets(ts: x.targets))
-        CircuitResolved {
-          circuit: c, members: facts,
-          binding: CircuitContinuousAllowance {
-            circuit: c.identity, carry_limit: limit, continuous_fraction: inputs.continuous_fraction.fraction,
-            lowest_efficiency_floor: std.measure.percent(count: lowest_floor),
-            members_non_gpu: std.measure.watt(count: non_gpu),
-            assumptions: gunbc.fleet.fleet_power_circuit.circuit_assumptions(c: c),
-          },
-          budget: budget, minima: sum_minima(ts: every_target), targets: sum_targets(ts: every_target),
+        let binding = CircuitContinuousAllowance {
+          circuit: c.identity, carry_limit: limit, continuous_fraction: inputs.continuous_fraction.fraction,
+          lowest_efficiency_floor: std.measure.percent(count: lowest_floor),
+          members_non_gpu: std.measure.watt(count: non_gpu),
+          assumptions: concat(gunbc.fleet.fleet_power_circuit.circuit_assumptions(c: c), flat_map(facts, x => x.supply_assumptions)),
+        }
+        match std.nat.nat_sub(a: supply, b: non_gpu) {
+          std.nat.NatDifference { value: budget } => CircuitResolved { circuit: c, members: facts, binding: binding, budget: budget, minima: sum_minima(ts: every_target), targets: sum_targets(ts: every_target) }
+          std.nat.NatSubtrahendExceedsMinuend => CircuitExceededWithoutCards { circuit: c, members: facts, by: ExceededWithoutCards { binding: binding, supply: supply, without_cards: non_gpu } }
         }
       }
     }
+  }
+}
+
+fn circuit_exceeded(cr: CircuitResolution) -> std.types.List<ExceededWithoutCards> {
+  match cr {
+    CircuitExceededWithoutCards { circuit: _, members: _, by: e } => [e]
+    CircuitResolved { circuit: _, members: _, binding: _, budget: _, minima: _, targets: _ } => [] as std.types.List<ExceededWithoutCards>
+    CircuitUnresolved { needs: _ } => [] as std.types.List<ExceededWithoutCards>
   }
 }
 
@@ -391,7 +445,7 @@ fn reduction_for(budget: std.nat.Nat, targets: std.nat.Nat, minima: std.nat.Nat)
 
 fn binding_assumptions(b: BindingConstraint) -> std.types.List<gunbc.fleet.fleet_power_circuit.CircuitAssumption> {
   match b {
-    PsuSustainedOutput { psu: _, rated_output: _, non_gpu: _ } => [] as std.types.List<gunbc.fleet.fleet_power_circuit.CircuitAssumption>
+    PsuSustainedOutput { psu: _, rated_output: _, non_gpu: _, assumptions: a } => a
     CircuitMemberDrawBound { circuit: _, draw_limit: _, efficiency_floor: _, non_gpu: _ } => [] as std.types.List<gunbc.fleet.fleet_power_circuit.CircuitAssumption>
     CircuitContinuousAllowance { circuit: _, carry_limit: _, continuous_fraction: _, lowest_efficiency_floor: _, members_non_gpu: _, assumptions: a } => a
   }
@@ -406,6 +460,7 @@ type OverBudget { binding: BindingConstraint, budget: std.nat.Nat, targets: std.
 fn circuit_share_bound(cr: CircuitResolution, host: product.host_identity.HostIdentity, own: std.types.List<DeviceRuleTarget>) -> std.types.List<HostBound> {
   match cr {
     CircuitUnresolved { needs: _ } => [] as std.types.List<HostBound>
+    CircuitExceededWithoutCards { circuit: _, members: _, by: _ } => [] as std.types.List<HostBound>
     CircuitResolved { circuit: c, members: _, binding: b, budget: budget, minima: m, targets: t } => {
       let share = match reduction_for(budget: budget, targets: t, minima: m) {
         FitsWhole => sum_targets(ts: own)
@@ -424,11 +479,9 @@ fn circuit_share_bound(cr: CircuitResolution, host: product.host_identity.HostId
 fn circuit_over_budget(cr: CircuitResolution) -> std.types.List<OverBudget> {
   match cr {
     CircuitUnresolved { needs: _ } => [] as std.types.List<OverBudget>
+    CircuitExceededWithoutCards { circuit: _, members: _, by: _ } => [] as std.types.List<OverBudget>
     CircuitResolved { circuit: _, members: _, binding: b, budget: budget, minima: m, targets: t } =>
-      match reduction_for(budget: budget, targets: t, minima: m) {
-        ReducedBy { numerator: _, denominator: _ } => [OverBudget { binding: b, budget: budget, targets: t, minima: m }]
-        _ => [] as std.types.List<OverBudget>
-      }
+      if t > budget { [OverBudget { binding: b, budget: budget, targets: t, minima: m }] } else { [] as std.types.List<OverBudget> }
   }
 }
 
@@ -574,18 +627,16 @@ fn strips_of(inputs: CapDerivationInputs, host: product.host_identity.HostIdenti
   filter(inputs.strips, s => gunbc.fleet.fleet_power_circuit.circuit_carries(c: s.strip, host: host))
 }
 
-fn bounding_strips_of(inputs: CapDerivationInputs, host: product.host_identity.HostIdentity) -> std.types.List<gunbc.fleet.fleet_power_circuit.SharedPowerCircuit> {
-  map(filter(strips_of(inputs: inputs, host: host), s => gunbc.fleet.fleet_power_circuit.strip_bounds_caps(s: s)), s => s.strip)
-}
-
 type StripFeasibility
   = StripHoldsEveryTarget { strip: std.decl_ref.DeclarationRef, binding: BindingConstraint, budget: std.nat.Nat, targets: std.nat.Nat }
   | StripOverloaded { strip: std.decl_ref.DeclarationRef, over: OverBudget }
+  | StripExceededWithoutCards { strip: std.decl_ref.DeclarationRef, by: ExceededWithoutCards }
   | StripFeasibilityUnestablished { strip: std.decl_ref.DeclarationRef, needs: std.types.List<HeadroomNeed> }
 
 fn strip_feasibility(inputs: CapDerivationInputs, s: gunbc.fleet.fleet_power_circuit.StripBeneathBreaker) -> StripFeasibility {
   match resolve_circuit(inputs: inputs, c: s.strip) {
     CircuitUnresolved { needs: n } => StripFeasibilityUnestablished { strip: s.strip.identity, needs: n }
+    CircuitExceededWithoutCards { circuit: _, members: _, by: e } => StripExceededWithoutCards { strip: s.strip.identity, by: e }
     CircuitResolved { circuit: _, members: _, binding: b, budget: budget, minima: m, targets: t } =>
       if t <= budget {
         StripHoldsEveryTarget { strip: s.strip.identity, binding: b, budget: budget, targets: t }
@@ -597,22 +648,24 @@ fn strip_feasibility(inputs: CapDerivationInputs, s: gunbc.fleet.fleet_power_cir
 
 type CapCondition
   = RestsOnAssumption { circuit: std.decl_ref.DeclarationRef, assumption: gunbc.fleet.fleet_power_circuit.CircuitAssumption }
-  | SparedStripOverloaded { strip: std.decl_ref.DeclarationRef, over: OverBudget }
-  | SparedStripUnestablished { strip: std.decl_ref.DeclarationRef, needs: std.types.List<HeadroomNeed> }
+  | RestsOnHedgedSupply { host: product.host_identity.HostIdentity, assumption: gunbc.fleet.fleet_power_circuit.CircuitAssumption }
 
 fn assumption_conditions(cr: CircuitResolution) -> std.types.List<CapCondition> {
   match cr {
     CircuitUnresolved { needs: _ } => [] as std.types.List<CapCondition>
-    CircuitResolved { circuit: c, members: _, binding: b, budget: _, minima: _, targets: _ } => map(binding_assumptions(b: b), a => RestsOnAssumption { circuit: c.identity, assumption: a })
+    CircuitExceededWithoutCards { circuit: _, members: _, by: _ } => [] as std.types.List<CapCondition>
+    CircuitResolved { circuit: c, members: _, binding: _, budget: _, minima: _, targets: _ } => map(gunbc.fleet.fleet_power_circuit.circuit_assumptions(c: c), a => RestsOnAssumption { circuit: c.identity, assumption: a })
   }
 }
 
-fn spared_strip_conditions(inputs: CapDerivationInputs, host: product.host_identity.HostIdentity) -> std.types.List<CapCondition> {
-  flat_map(filter(strips_of(inputs: inputs, host: host), s => !gunbc.fleet.fleet_power_circuit.strip_bounds_caps(s: s)), s => match strip_feasibility(inputs: inputs, s: s) {
-    StripHoldsEveryTarget { strip: id, binding: b, budget: _, targets: _ } => map(binding_assumptions(b: b), a => RestsOnAssumption { circuit: id, assumption: a })
-    StripOverloaded { strip: id, over: o } => [SparedStripOverloaded { strip: id, over: o }]
-    StripFeasibilityUnestablished { strip: id, needs: n } => [SparedStripUnestablished { strip: id, needs: n }]
+fn hedged_supply_conditions(own: HostFacts, crs: std.types.List<CircuitResolution>) -> std.types.List<CapCondition> {
+  let others = flat_map(crs, r => match r {
+    CircuitResolved { circuit: _, members: ms, binding: _, budget: _, minima: _, targets: _ } => ms
+    CircuitExceededWithoutCards { circuit: _, members: _, by: _ } => [] as std.types.List<HostFacts>
+    CircuitUnresolved { needs: _ } => [] as std.types.List<HostFacts>
   })
+  fold(flat_map(concat([own], others), f => map(f.supply_assumptions, a => RestsOnHedgedSupply { host: f.host, assumption: a })), init: [] as std.types.List<CapCondition>, f: (acc, c) =>
+    if any(acc, x => x == c) { acc } else { concat(acc, [c]) })
 }
 
 type HostCapDerivation
@@ -622,6 +675,7 @@ type HostCapDerivation
   | HostSelectionNeedsEvidence { host: product.host_identity.HostIdentity, targets: std.types.List<DeviceRuleTarget>, needs: std.types.List<std.decision.SelectionEvidenceNeed> }
   | HostSelectionRefused { host: product.host_identity.HostIdentity, targets: std.types.List<DeviceRuleTarget>, defects: std.types.List<std.types.NonEmptyStr> }
   | HostSelectionNeedsPolicy { host: product.host_identity.HostIdentity, targets: std.types.List<DeviceRuleTarget>, over: OverBudget }
+  | HostExceededWithoutCards { host: product.host_identity.HostIdentity, targets: std.types.List<DeviceRuleTarget>, exceeded: std.types.List<ExceededWithoutCards> }
 
 fn caps_at(ts: std.types.List<DeviceRuleTarget>) -> std.types.List<DerivedDeviceCap> {
   flat_map(ts, t => match t {
@@ -635,10 +689,11 @@ fn derive_host_caps_with(inputs: CapDerivationInputs, host: product.host_identit
   let own = resolve_host_facts(inputs: inputs, host: host)
   let cs = circuits_of(inputs: inputs, host: host)
   let circuit_placement_needs = if cs.length() == 0 { [HostOnNoCircuit { host: host }] } else if cs.length() > 1 { [HostOnSeveralCircuits { host: host, circuits: map(cs, c => c.identity) }] } else { [] as std.types.List<HeadroomNeed> }
-  let limits = concat(cs, bounding_strips_of(inputs: inputs, host: host))
+  let limits = concat(cs, map(strips_of(inputs: inputs, host: host), s => s.strip))
   let resolved_circuits = map(limits, c => resolve_circuit(inputs: inputs, c: c))
   let circuit_needs = flat_map(resolved_circuits, r => match r {
     CircuitResolved { circuit: _, members: _, binding: _, budget: _, minima: _, targets: _ } => [] as std.types.List<HeadroomNeed>
+    CircuitExceededWithoutCards { circuit: _, members: _, by: _ } => [] as std.types.List<HeadroomNeed>
     CircuitUnresolved { needs: n } => filter(n, x => match x {
       CircuitMemberUnestablished { circuit: _, member: m } => !product.host_identity.host_identity_eq(a: m, b: host)
       _ => true
@@ -647,19 +702,23 @@ fn derive_host_caps_with(inputs: CapDerivationInputs, host: product.host_identit
   let needs = concat(host_needs_of(r: own), concat(circuit_placement_needs, circuit_needs))
   match own {
     HostFactsUnresolved { targets: ts, needs: _ } => HostHeadroomUnestablished { host: host, targets: ts, needs: needs }
-    HostFactsResolved { facts: f } =>
-      if needs.length() > 0 {
+    HostFactsResolved { facts: f } => {
+      let own_bounds = concat([psu_bound(f: f)], flat_map(limits, c => member_bounds(c: c, f: f)))
+      let exceeded = concat(bounds_exceeded(os: own_bounds), flat_map(resolved_circuits, r => circuit_exceeded(cr: r)))
+      if exceeded.length() > 0 {
+        HostExceededWithoutCards { host: host, targets: f.targets, exceeded: exceeded }
+      } else if needs.length() > 0 {
         HostHeadroomUnestablished { host: host, targets: f.targets, needs: needs }
       } else {
         let ts = derived_targets(ts: f.targets)
-        let bounds = concat(concat([psu_bound(f: f)], flat_map(limits, c => member_bounds(c: c, f: f))),
-          flat_map(resolved_circuits, r => circuit_share_bound(cr: r, host: host, own: ts)))
         select_host_caps(
-          inputs: inputs, host: host, ts: ts, bounds: bounds,
-          conditions: concat(flat_map(resolved_circuits, r => assumption_conditions(cr: r)), spared_strip_conditions(inputs: inputs, host: host)),
+          inputs: inputs, host: host, ts: ts,
+          bounds: concat(bounds_with_room(os: own_bounds), flat_map(resolved_circuits, r => circuit_share_bound(cr: r, host: host, own: ts))),
+          conditions: concat(flat_map(resolved_circuits, r => assumption_conditions(cr: r)), hedged_supply_conditions(own: f, crs: resolved_circuits)),
           circuit_over: flat_map(resolved_circuits, r => circuit_over_budget(cr: r)),
         )
       }
+    }
   }
 }
 
@@ -776,6 +835,7 @@ type DerivedCapOutcome
   | CapRefused { violated: std.types.List<BindingConstraint>, causes: std.types.List<std.types.NonEmptyStr> }
   | CapWithheld { causes: std.types.List<std.types.NonEmptyStr> }
   | CapOverBudgetUnruled { over: OverBudget }
+  | CapExceededWithoutCards { exceeded: std.types.List<ExceededWithoutCards> }
 
 type CappedSubject
   = IdentifiedDevice { board: product.placement_supply.PhysicalAssetIdentity, gpu_uuid: std.types.NonEmptyStr?, control: gunbc.fleet.gpu_device_observation.GpuPowerLimitControl? }
@@ -793,8 +853,8 @@ fn watts_text(w: std.measure.Watt) -> String { join([std.nat.nat_to_decimal_stri
 
 fn binding_text(b: BindingConstraint) -> String {
   match b {
-    PsuSustainedOutput { psu: p, rated_output: r, non_gpu: n } =>
-      join(["supply ", psu_subject(c: p), ": ", watts_text(w: r), " DC less ", watts_text(w: n), " non-GPU"], "")
+    PsuSustainedOutput { psu: p, rated_output: r, non_gpu: n, assumptions: a } =>
+      join(["supply ", psu_subject(c: p), ": ", watts_text(w: r), " DC less ", watts_text(w: n), " non-GPU", assumed_text(a: a)], "")
     CircuitMemberDrawBound { circuit: c, draw_limit: l, efficiency_floor: e, non_gpu: n } =>
       join(["member bound on ", c.decl_name as String, ": ", watts_text(w: l), " AC x ", std.nat.nat_to_decimal_string(value: std.measure.percent_count(p: e)), "% floor less ", watts_text(w: n), " non-GPU"], "")
     CircuitContinuousAllowance { circuit: c, carry_limit: l, continuous_fraction: fr, lowest_efficiency_floor: e, members_non_gpu: n, assumptions: a } =>
@@ -805,14 +865,21 @@ fn binding_text(b: BindingConstraint) -> String {
 fn condition_text(c: CapCondition) -> String {
   match c {
     RestsOnAssumption { circuit: i, assumption: a } => join([i.decl_name as String, " assumes: ", a.assumed as String, " (", a.read_obligation as String, ")"], "")
-    SparedStripOverloaded { strip: i, over: o } => join([i.decl_name as String, ", which a ruling spares from lowering caps, does not hold them: ", load_text(o: o)], "")
-    SparedStripUnestablished { strip: i, needs: ns } => join(["whether ", i.decl_name as String, ", which a ruling spares from lowering caps, holds them is not established: ", join(map(ns, n => short_need_text(n: n)), ", ")], "")
+    RestsOnHedgedSupply { host: _, assumption: a } => join(["assumes: ", a.assumed as String, " (", a.read_obligation as String, ")"], "")
   }
+}
+
+fn exceeded_text(e: ExceededWithoutCards) -> String {
+  join([
+    "without any card the machines already draw ", std.nat.nat_to_decimal_string(value: e.without_cards), " W DC of the ",
+    std.nat.nat_to_decimal_string(value: e.supply), " W DC there are, and no GPU limit can cure that: ", binding_text(b: e.binding),
+  ], "")
 }
 
 fn feasibility_text(f: StripFeasibility) -> String {
   match f {
     StripHoldsEveryTarget { strip: _, binding: b, budget: budget, targets: t } => join(["it holds every rule target of its hosts: ", std.nat.nat_to_decimal_string(value: t), " W within ", std.nat.nat_to_decimal_string(value: budget), " W DC, ", binding_text(b: b)], "")
+    StripExceededWithoutCards { strip: _, by: e } => join(["it does not hold its hosts: ", exceeded_text(e: e)], "")
     StripOverloaded { strip: _, over: o } => join(["it does not hold the rule targets of its hosts: ", load_text(o: o)], "")
     StripFeasibilityUnestablished { strip: _, needs: ns } => join(["not established whether it holds the rule targets of its hosts: ", join(map(ns, n => short_need_text(n: n)), ", ")], "")
   }
@@ -866,6 +933,7 @@ fn host_outcome_for(d: HostCapDerivation, t: DeviceRuleTarget) -> DerivedCapOutc
     HostSelectionNeedsEvidence { host: _, targets: _, needs: ns } => CapWithheld { causes: map(ns, n => std.decision.selection_evidence_need_cause(n: n)) }
     HostSelectionRefused { host: _, targets: _, defects: ds } => CapRefused { violated: [], causes: ds }
     HostSelectionNeedsPolicy { host: _, targets: _, over: o } => CapOverBudgetUnruled { over: o }
+    HostExceededWithoutCards { host: _, targets: _, exceeded: es } => CapExceededWithoutCards { exceeded: es }
   }
 }
 
@@ -877,6 +945,7 @@ fn host_of(d: HostCapDerivation) -> product.host_identity.HostIdentity {
     HostSelectionNeedsEvidence { host: h, targets: _, needs: _ } => h
     HostSelectionRefused { host: h, targets: _, defects: _ } => h
     HostSelectionNeedsPolicy { host: h, targets: _, over: _ } => h
+    HostExceededWithoutCards { host: h, targets: _, exceeded: _ } => h
   }
 }
 
@@ -888,6 +957,7 @@ fn targets_of(d: HostCapDerivation) -> std.types.List<DeviceRuleTarget> {
     HostSelectionNeedsEvidence { host: _, targets: t, needs: _ } => t
     HostSelectionRefused { host: _, targets: t, defects: _ } => t
     HostSelectionNeedsPolicy { host: _, targets: t, over: _ } => t
+    HostExceededWithoutCards { host: _, targets: t, exceeded: _ } => t
   }
 }
 
@@ -989,6 +1059,7 @@ fn outcome_cap_cell(o: DerivedCapOutcome) -> String {
     CapRefused { violated: _, causes: _ } => "REFUSED"
     CapWithheld { causes: _ } => "withheld"
     CapOverBudgetUnruled { over: _ } => "OVER BUDGET (none chosen)"
+    CapExceededWithoutCards { exceeded: _ } => "REFUSED (exceeded without cards)"
   }
 }
 
@@ -1020,6 +1091,7 @@ fn outcome_reason_cell(o: DerivedCapOutcome) -> String {
     CapRefused { violated: v, causes: cz } => join(concat(map(v, b => join(["violates ", binding_text(b: b)], "")), map(cz, c => c as String)), "; ")
     CapWithheld { causes: cz } => join(map(cz, c => c as String), "; ")
     CapOverBudgetUnruled { over: ov } => over_budget_text(o: ov)
+    CapExceededWithoutCards { exceeded: es } => join(map(es, e => exceeded_text(e: e)), "; ")
   }
 }
 
@@ -1045,7 +1117,7 @@ fn row_line(r: DerivedCapRow) -> String {
 fn board_text(b: gunbc.fleet.machine_board.MachineBoardStanding) -> String {
   match b {
     gunbc.fleet.machine_board.MachineBoardCatalogued { catalog: c, source: _ } => c.model_label as String
-    gunbc.fleet.machine_board.MachineBoardUncatalogued { board: n, rear_panel: _, obligation: _ } => join([n as String, " (uncatalogued)"], "")
+    gunbc.fleet.machine_board.MachineBoardUncatalogued { physical: _, board: n, rear_panel: _, obligation: _ } => join([n as String, " (uncatalogued)"], "")
     gunbc.fleet.machine_board.MachineBoardProviderOwned { provider: _ } => "provider-owned"
   }
 }
@@ -1080,7 +1152,7 @@ fn host_relation_line(inputs: CapDerivationInputs, h: product.host_identity.Host
   let rows = filter(inputs.constraint_rows, r => product.host_identity.host_identity_eq(a: r.host, b: h))
   join([
     "| ", h as String,
-    " | ", match rows.first() { std.optional.Present { value: r } => psu_text(p: r.psu)  std.optional.Absent => "NO ROW" },
+    " | ", match rows.first() { std.optional.Present { value: r } => psu_text(p: r.psu)  std.optional.Absent => "NO ROW" }, gunbc.fleet.host_power_operating_facts.provisional_supply_text(host: h),
     " | ", join(map(gunbc.fleet.host_power_constraints.host_board_of(host: h), b => board_text(b: b)), ", "),
     " | ", join(map(limits, c => c.identity.decl_name as String), ", "),
     " | ", match rows.first() {
@@ -1119,6 +1191,7 @@ fn fact_checklist_with(inputs: CapDerivationInputs) -> std.types.List<String> {
     HostHeadroomUnestablished { host: _, targets: _, needs: ns } => map(ns, n => need_text(n: n))
     HostSelectionNeedsEvidence { host: h, targets: _, needs: ns } => map(ns, n => join([h as String, ": ", std.decision.selection_evidence_need_cause(n: n) as String], ""))
     HostSelectionNeedsPolicy { host: h, targets: _, over: o } => [join([h as String, ": ", over_budget_text(o: o)], "")]
+    HostExceededWithoutCards { host: h, targets: _, exceeded: es } => map(es, e => join([h as String, ": ", exceeded_text(e: e)], ""))
     _ => [] as std.types.List<String>
   })
   let partner_lines = flat_map(filter(related_hosts_of(inputs: inputs), h => !any(gpu_hosts_of(inputs: inputs), g => product.host_identity.host_identity_eq(a: g, b: h))), h =>

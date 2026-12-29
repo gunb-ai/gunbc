@@ -16,9 +16,6 @@
 //! answers only how big a number is.
 //!
 //! Host transport, like the `[gantt]` census lines.
-//!
-//! Thread-local, like `ResolveStageNanos`: a `gunbc run` resolves on its main thread, and a
-//! floor worker that reaches these timers keeps its own accumulator rather than sharing one.
 
 use std::cell::RefCell;
 use std::time::Duration;

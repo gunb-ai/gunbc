@@ -52,16 +52,19 @@ type RedControlEvidence
   = RedControlNotRun
   | RedControlExecuted { witness_module: std.types.NonEmptyStr, witness_fn: std.types.NonEmptyStr, executed_on: std.types.NonEmptyStr, observation: RedObservation }
   | RedControlTreeUnrecorded { witness_module: std.types.NonEmptyStr, witness_fn: std.types.NonEmptyStr, executed_on: std.types.NonEmptyStr }
+  | OperatorAttested { note: std.types.NonEmptyStr }
 
 type HandbackEvidence
   = HandbackNotDelivered
   | HandbackDelivered { first_artifact: std.types.NonEmptyStr, further_artifacts: List<std.types.NonEmptyStr> }
+  | HandbackOnPullRequest { pr_url: std.types.NonEmptyStr, head_sha: std.types.NonEmptyStr }
 
 fn red_control_evidence_satisfied(e: RedControlEvidence) -> Bool {
   match e {
     RedControlNotRun => false
     RedControlExecuted { witness_module: _, witness_fn: _, executed_on: _, observation: o } => red_observation_holds(o: o)
     RedControlTreeUnrecorded { witness_module: _, witness_fn: _, executed_on: _ } => true
+    OperatorAttested { note } => std.algebra.trim(s: note as String) != ""
   }
 }
 
@@ -69,6 +72,16 @@ fn red_control_evidence_is_valid_red(e: RedControlEvidence) -> Bool {
   match e {
     RedControlNotRun => false
     RedControlExecuted { witness_module: _, witness_fn: _, executed_on: _, observation: o } => red_observation_holds(o: o)
+    RedControlTreeUnrecorded { witness_module: _, witness_fn: _, executed_on: _ } => false
+    OperatorAttested { note: _ } => false
+  }
+}
+
+fn acceptance_is_attested(e: RedControlEvidence) -> Bool {
+  match e {
+    OperatorAttested { note: _ } => true
+    RedControlNotRun => false
+    RedControlExecuted { witness_module: _, witness_fn: _, executed_on: _, observation: _ } => false
     RedControlTreeUnrecorded { witness_module: _, witness_fn: _, executed_on: _ } => false
   }
 }
@@ -151,6 +164,7 @@ fn handback_evidence_satisfied(e: HandbackEvidence) -> Bool {
   match e {
     HandbackNotDelivered => false
     HandbackDelivered { first_artifact: _, further_artifacts: _ } => true
+    gunbc.roadmap.roadmap_status.HandbackOnPullRequest { pr_url: _, head_sha: _ } => true
   }
 }
 

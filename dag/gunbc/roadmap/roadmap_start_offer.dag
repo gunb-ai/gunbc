@@ -1,0 +1,151 @@
+module gunbc.roadmap.roadmap_start_offer
+
+
+type StartOfferCandidate {
+  piece: String,
+  result: String,
+  length: Int,
+}
+
+type StartOfferDecision
+  = Offered { piece: String, result: String, length: Int }
+  | NothingStartable { blockers_asked: Int }
+  | ResultWithoutRoot { result: String }
+  | RelaxationUnsettled { result: String }
+
+fn start_offer_node_id(s: String) -> gunbc.roadmap.roadmap_model.RoadmapNodeId { s }
+
+fn start_offer_edges(rows: std.types.List<gunbc.roadmap.piece_rules.Row>) -> std.types.List<gunbc.roadmap.roadmap_model.RoadmapEdge> {
+  flat_map(rows, r => map(r.needs, needed => gunbc.roadmap.roadmap_model.RoadmapEdge {
+    child: gunbc.roadmap.roadmap_start_offer.start_offer_node_id(s: r.id),
+    parent: gunbc.roadmap.roadmap_start_offer.start_offer_node_id(s: needed),
+  }))
+}
+
+fn start_offer_accepted_map(rows: std.types.List<gunbc.roadmap.piece_rules.Row>) -> std.types.Map<String, Bool> {
+  gunbc.roadmap.roadmap_program_view.program_member_map(
+    ids: map(filter(rows, r => r.state == "accepted"), r => r.id),
+  )
+}
+
+fn start_offer_roots(paths: std.types.List<gunbc.planning.active_paths.ActivePath>) -> std.types.List<String> {
+  gunbc.planning.active_paths.active_root_order(paths: paths)
+}
+
+fn start_offer_candidates(
+  rows: std.types.List<gunbc.roadmap.piece_rules.Row>,
+  reached_map: std.types.Map<String, Bool>,
+  lengths: std.types.Map<String, Int>,
+  result: String,
+) -> std.types.List<gunbc.roadmap.roadmap_start_offer.StartOfferCandidate> {
+  filter(rows, r => r.state == "open" && gunbc.roadmap.roadmap_program_view.program_map_member(map: reached_map, id: r.id))
+    |> map(r => gunbc.roadmap.roadmap_start_offer.StartOfferCandidate {
+      piece: r.id,
+      result: result,
+      length: gunbc.roadmap.roadmap_program_view.program_depth_lookup_map(depths: lengths, id: r.id),
+    })
+}
+
+fn start_offer_first_startable(
+  rows: std.types.List<gunbc.roadmap.piece_rules.Row>,
+  roots: std.types.List<String>,
+  depth_limit: Int,
+  ordered: std.types.List<gunbc.roadmap.roadmap_start_offer.StartOfferCandidate>,
+  asked: Int,
+) -> gunbc.roadmap.roadmap_start_offer.StartOfferDecision {
+  match ordered.first() {
+    std.optional.Absent => gunbc.roadmap.roadmap_start_offer.NothingStartable { blockers_asked: asked }
+    std.optional.Present { value: head } => if count(gunbc.roadmap.piece_rules.blockers(
+      rows: rows,
+      roots: roots,
+      id: head.piece,
+      limit: depth_limit,
+    )) == 0 {
+      gunbc.roadmap.roadmap_start_offer.Offered { piece: head.piece, result: head.result, length: head.length }
+    } else {
+      gunbc.roadmap.roadmap_start_offer.start_offer_first_startable(
+        rows: rows,
+        roots: roots,
+        depth_limit: depth_limit,
+        ordered: ordered.skip(n: 1),
+        asked: asked + 1,
+      )
+    }
+  }
+}
+
+fn start_offer_walk_result(
+  rows: std.types.List<gunbc.roadmap.piece_rules.Row>,
+  roots: std.types.List<String>,
+  depth_limit: Int,
+  prerequisites: std.types.Map<String, std.types.List<String>>,
+  consumers: std.types.Map<String, std.types.List<String>>,
+  accepted_map: std.types.Map<String, Bool>,
+  path: gunbc.planning.active_paths.ActivePath,
+  asked: Int,
+) -> gunbc.roadmap.roadmap_start_offer.StartOfferDecision {
+  if count(path.roots) == 0 {
+    gunbc.roadmap.roadmap_start_offer.ResultWithoutRoot { result: path.result }
+  } else {
+    let reached = gunbc.roadmap.roadmap_program_view.program_reachable_from_roots(
+      parent_index: prerequisites,
+      roots: path.roots,
+    )
+    let walk = gunbc.roadmap.roadmap_program_view.program_sequential_depth_relaxation(
+      ids: reached,
+      parent_index: consumers,
+      accepted_map: accepted_map,
+    )
+    if !walk.settled {
+      gunbc.roadmap.roadmap_start_offer.RelaxationUnsettled { result: path.result }
+    } else {
+      gunbc.roadmap.roadmap_start_offer.start_offer_first_startable(
+        rows: rows,
+        roots: roots,
+        depth_limit: depth_limit,
+        ordered: std.algebra.list_sort_by_key(
+          xs: std.algebra.list_sort_by_key(
+            xs: gunbc.roadmap.roadmap_start_offer.start_offer_candidates(
+              rows: rows,
+              reached_map: gunbc.roadmap.roadmap_program_view.program_member_map(ids: reached),
+              lengths: walk.lengths,
+              result: path.result,
+            ),
+            key: fn(candidate) { candidate.piece },
+            order: std.algebra.string_total_order(),
+          ),
+          key: fn(candidate) { 0 - candidate.length },
+          order: std.algebra.int_total_order(),
+        ),
+        asked: asked,
+      )
+    }
+  }
+}
+
+fn start_offered(
+  rows: std.types.List<gunbc.roadmap.piece_rules.Row>,
+  paths: std.types.List<gunbc.planning.active_paths.ActivePath>,
+  depth_limit: Int,
+) -> gunbc.roadmap.roadmap_start_offer.StartOfferDecision {
+  let edges = gunbc.roadmap.roadmap_start_offer.start_offer_edges(rows: rows)
+  let prerequisites = gunbc.roadmap.roadmap_program_view.program_parent_index(edges: edges)
+  let consumers = gunbc.roadmap.roadmap_program_view.program_consumer_index(edges: edges)
+  let accepted_map = gunbc.roadmap.roadmap_start_offer.start_offer_accepted_map(rows: rows)
+  let roots = gunbc.roadmap.roadmap_start_offer.start_offer_roots(paths: paths)
+  fold(paths, init: gunbc.roadmap.roadmap_start_offer.NothingStartable { blockers_asked: 0 }, f: (seen, path) => match seen {
+    gunbc.roadmap.roadmap_start_offer.Offered { piece: _, result: _, length: _ } => seen
+    gunbc.roadmap.roadmap_start_offer.ResultWithoutRoot { result: _ } => seen
+    gunbc.roadmap.roadmap_start_offer.RelaxationUnsettled { result: _ } => seen
+    gunbc.roadmap.roadmap_start_offer.NothingStartable { blockers_asked: asked } => gunbc.roadmap.roadmap_start_offer.start_offer_walk_result(
+      rows: rows,
+      roots: roots,
+      depth_limit: depth_limit,
+      prerequisites: prerequisites,
+      consumers: consumers,
+      accepted_map: accepted_map,
+      path: path,
+      asked: asked,
+    )
+  })
+}

@@ -565,6 +565,7 @@ fn mtcollins1_boot_medium_refusal(medium: gunbc.host.boot_medium.BootMedium) -> 
 type MtCollins1BootTerminalCause
   = TerminalMediumPrintsNoTerminal { image: std.types.NonEmptyStr, reason: std.types.NonEmptyStr }
   | TerminalCaptureUnbound { reason: String }
+  | TerminalConsoleNameUnallocated { host: product.host_identity.HostIdentity }
   | TerminalRunnerHostNotUp { refusals: List<gunbc.runner.runner_host_medium.RunnerHostUpRefusal> }
   | TerminalSectionAbsent { name: String }
   | TerminalSectionUnterminated { name: String }
@@ -917,11 +918,15 @@ fn mtcollins1_boot_terminal_verdict(capture: String, subject: gunbc.host.managed
   match subject.medium.terminal {
     gunbc.host.boot_medium.BootMediumNoTerminal { reason: r } => TerminalRefused { causes: [TerminalMediumPrintsNoTerminal { image: subject.medium.image_name, reason: r }] }
     gunbc.host.boot_medium.BootMediumVolumeLabel { label: label } =>
-      match gunbc.machine_intake.host_capture_envelope.host_capture_bind(capture: capture, machine: gunbc.host.managed_host_boot.boot_subject_machine(subject: subject)) {
-        gunbc.machine_intake.host_capture_envelope.HostCaptureNotBegun => mtcollins1_boot_pre_os_verdict(capture: capture)
-        gunbc.machine_intake.host_capture_envelope.HostCaptureUnbound { reason: r } => TerminalRefused { causes: [TerminalCaptureUnbound { reason: r }] }
-        gunbc.machine_intake.host_capture_envelope.HostCaptureOpen { envelope: envelope } => terminal_over_open(envelope: envelope, topology: topology, label: label)
-        gunbc.machine_intake.host_capture_envelope.HostCaptureBound { envelope: envelope } => terminal_over_closed(envelope: envelope, topology: topology, label: label)
+      match gunbc.host.managed_host_boot.boot_subject_machine(subject: subject) {
+        gunbc.host.managed_host_boot.ConsoleNameUnallocated { host: h } => TerminalRefused { causes: [TerminalConsoleNameUnallocated { host: h }] }
+        gunbc.host.managed_host_boot.ConsoleNameResolved { machine: machine } =>
+          match gunbc.machine_intake.host_capture_envelope.host_capture_bind(capture: capture, machine: machine) {
+            gunbc.machine_intake.host_capture_envelope.HostCaptureNotBegun => mtcollins1_boot_pre_os_verdict(capture: capture)
+            gunbc.machine_intake.host_capture_envelope.HostCaptureUnbound { reason: r } => TerminalRefused { causes: [TerminalCaptureUnbound { reason: r }] }
+            gunbc.machine_intake.host_capture_envelope.HostCaptureOpen { envelope: envelope } => terminal_over_open(envelope: envelope, topology: topology, label: label)
+            gunbc.machine_intake.host_capture_envelope.HostCaptureBound { envelope: envelope } => terminal_over_closed(envelope: envelope, topology: topology, label: label)
+          }
       }
     gunbc.host.boot_medium.BootMediumRunnerHostUp { label: _ } => match gunbc.runner.runner_host_medium.runner_host_up_readback(capture: capture, subject: subject) {
       gunbc.runner.runner_host_medium.RunnerHostUpPending { reason: r } => TerminalPending { reason: r }
@@ -936,6 +941,7 @@ fn mtcollins1_boot_terminal_cause_text(cause: MtCollins1BootTerminalCause) -> St
     TerminalMediumPrintsNoTerminal { image: i, reason: r } =>
       concat("the admitted medium ", i as String, " prints no terminal: ", r as String)
     TerminalCaptureUnbound { reason: r } => concat("capture does not bind: ", r)
+    TerminalConsoleNameUnallocated { host: h } => concat("the boot subject's host ", concat(h as String, " has no allocated hostname, so its console report cannot be bound"))
     TerminalRunnerHostNotUp { refusals: rs } => concat("runner host not up: ", join(map(rs, x => gunbc.runner.runner_host_medium.runner_host_up_refusal_text(refusal: x)), "; "))
     TerminalSectionAbsent { name: n } => concat("closed envelope carries no ", n, " section")
     TerminalSectionUnterminated { name: n } => concat("closed envelope's ", n, " section never printed its EXIT line")
@@ -1444,7 +1450,7 @@ fn mtcollins1_boot_watched_fan_settle(
 ) -> FanSettleWatch {
   let seen = mtcollins1_sol_watch_observe(pid_path: pid_path, capture_path: capture_path, subject: subject)
   let reported = mtcollins1_boot_screen_boundary_report(screen: screen, already: screen_reported)
-  let ended = match seen.phase { CensusEnded => true CensusNotBegun => false CensusRunning => false CensusUnbound => false CensusPhaseUnread => false }
+  let ended = match seen.phase { CensusEnded => true CensusNotBegun => false CensusRunning => false CensusUnbound => false CensusConsoleNameUnallocated { host: _ } => false CensusPhaseUnread => false }
   let live_at = match seen.channel { SolChannelLive => seen.at as String SolChannelNotLive { collector: _, client: _ } => last_live_at }
   let lost = match watch_tick(verdict: seen.verdict, channel: seen.channel) {
     WatchChannelLost { collector: l, client: c, last: why } => std.optional.Present { value: mtcollins1_boot_watch_channel_lost(seen: seen, collector: l, client: c, last: why, last_live_at: last_live_at, capture_path: capture_path, password_file: password_file, screen: screen) }
@@ -1477,14 +1483,19 @@ type CensusPhase
   | CensusRunning
   | CensusEnded
   | CensusUnbound
+  | CensusConsoleNameUnallocated { host: product.host_identity.HostIdentity }
   | CensusPhaseUnread
 
 fn mtcollins1_census_phase(capture: String, subject: gunbc.host.managed_host_boot.AdmittedBootSubject) -> CensusPhase {
-  match gunbc.machine_intake.host_capture_envelope.host_capture_bind(capture: capture, machine: gunbc.host.managed_host_boot.boot_subject_machine(subject: subject)) {
-    gunbc.machine_intake.host_capture_envelope.HostCaptureNotBegun => CensusNotBegun
-    gunbc.machine_intake.host_capture_envelope.HostCaptureOpen { envelope: _ } => CensusRunning
-    gunbc.machine_intake.host_capture_envelope.HostCaptureBound { envelope: _ } => CensusEnded
-    gunbc.machine_intake.host_capture_envelope.HostCaptureUnbound { reason: _ } => CensusUnbound
+  match gunbc.host.managed_host_boot.boot_subject_machine(subject: subject) {
+    gunbc.host.managed_host_boot.ConsoleNameUnallocated { host: h } => CensusConsoleNameUnallocated { host: h }
+    gunbc.host.managed_host_boot.ConsoleNameResolved { machine: machine } =>
+      match gunbc.machine_intake.host_capture_envelope.host_capture_bind(capture: capture, machine: machine) {
+        gunbc.machine_intake.host_capture_envelope.HostCaptureNotBegun => CensusNotBegun
+        gunbc.machine_intake.host_capture_envelope.HostCaptureOpen { envelope: _ } => CensusRunning
+        gunbc.machine_intake.host_capture_envelope.HostCaptureBound { envelope: _ } => CensusEnded
+        gunbc.machine_intake.host_capture_envelope.HostCaptureUnbound { reason: _ } => CensusUnbound
+      }
   }
 }
 
@@ -2316,8 +2327,14 @@ type MtCollins1HeldBoot {
   actuation: MtCollins1BootActuation
   configuration: gunbc.machine_intake.mtcollins1_power_on_account.AttemptConfigurationReceipt
   baseline: MtCollins1BootBaseline
+  closing: MtCollins1BootBmcAccess
   mc_info: gunbc.machine_intake.megarac_boot_diagnostic_bundle.MtCollins1PrePowerRetention?
   fru: gunbc.machine_intake.megarac_boot_diagnostic_bundle.MtCollins1PrePowerRetention?
+}
+
+type MtCollins1HeldActuation {
+  actuation: MtCollins1BootActuation
+  closing: MtCollins1BootBmcAccess
 }
 
 type MtCollins1BootBaseline {
@@ -2327,6 +2344,20 @@ type MtCollins1BootBaseline {
 
 fn baseline_not_taken(reason: std.types.NonEmptyStr) -> MtCollins1BootBaseline {
   MtCollins1BootBaseline { sdr: gunbc.machine_intake.megarac_boot_diagnostic_bundle.SdrCacheNotTaken { reason: reason }, sel_before: gunbc.machine_intake.megarac_boot_diagnostic_bundle.SelSnapshotNotTaken { reason: reason } }
+}
+
+fn mtcollins1_boot_closing_readings(username: std.types.NonEmptyStr, password_file: std.types.NonEmptyStr, password: String, baseline: MtCollins1BootBaseline, act: MtCollins1BootActuation) -> MtCollins1BootBmcAccess {
+  BmcAccessHeld {
+    sdr_cache: baseline.sdr,
+    sel_before: baseline.sel_before,
+    sel_after: gunbc.machine_intake.megarac_boot_diagnostic_bundle.megarac_boot_sel_snapshot(row: gunbc.machine_intake.mtcollins1_boot_row.mtcollins1_boot_row_value, username: username, password_file: password_file, sdr: baseline.sdr),
+    sensors: gunbc.machine_intake.megarac_boot_diagnostic_bundle.megarac_boot_sensors(row: gunbc.machine_intake.mtcollins1_boot_row.mtcollins1_boot_row_value, password_file: password_file, sdr: baseline.sdr),
+    smpro: match gunbc.host.boot_attempt.power_after_attempt(power: act.power_after, terminal: mtcollins1_boot_terminal_of_stage(stage: act.stage)) {
+      gunbc.host.boot_attempt.PoweredOffAfterTerminal => gunbc.host.smpro_platform_capability.SmproNotTaken { reason: "the host powered off after the census END marker, as the census image intends; the in-run passes are this attempt's socket-local record" }
+      _ => mtcollins1_boot_smpro_read(username: username, password_file: password_file)
+    },
+    inventory: gunbc.machine_intake.megarac_boot_diagnostic_bundle.megarac_boot_inventory(row: gunbc.machine_intake.mtcollins1_boot_row.mtcollins1_boot_row_value, username: username, password: password),
+  }
 }
 
 fn mtcollins1_boot_under_live_unit_hold(
@@ -2339,6 +2370,7 @@ fn mtcollins1_boot_under_live_unit_hold(
   sol_capture_path: String,
   resolve_toolchain: fn() -> gunbc.runner.runner_browser_toolchain.RunnerBrowserToolchainResolution,
   baseline: fn() -> MtCollins1BootBaseline,
+  closing_readings: fn(MtCollins1BootActuation, MtCollins1BootBaseline) -> MtCollins1BootBmcAccess,
 ) -> MtCollins1HeldBoot
   admit_callers: [
     std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.mtcollins1_boot_run", decl_name: "mtcollins1_boot_on_srv1_resolving_toolchain"),
@@ -2350,6 +2382,7 @@ fn mtcollins1_boot_under_live_unit_hold(
         actuation: actuation_not_powered_on(outcome: std.process.exit_failure(reason: concat("mtcollins1 boot: ", r as String)), reason: "the unit hold was refused, so nothing was written"),
         configuration: gunbc.host.host_boot_attempt_admission.attempt_configuration_not_recorded(host: gunbc.fleet.fleet_host_identity.operator_host_4a10df as std.types.NonEmptyStr, attempt: run_id, reason: "the unit hold was refused, so the attempt receipt was not admitted"),
         baseline: baseline_not_taken(reason: "the unit hold was refused, so the controller was not read"),
+        closing: BmcAccessNotReached { reason: concat("the unit hold was refused, so the controller was not read: ", r as String) },
         mc_info: std.optional.Absent,
         fru: std.optional.Absent,
       }
@@ -2361,6 +2394,7 @@ fn mtcollins1_boot_under_live_unit_hold(
             actuation: actuation_not_powered_on(outcome: gunbc.host.managed_host_unit_hold.unit_hold_release(proof: p, outcome: std.process.exit_failure(reason: why)), reason: "the named attempt receipt was refused, so nothing was written"),
             configuration: gunbc.host.host_boot_attempt_admission.attempt_configuration_refused(host: gunbc.fleet.fleet_host_identity.operator_host_4a10df as std.types.NonEmptyStr, attempt: run_id, cause: c),
             baseline: baseline_not_taken(reason: "the named attempt receipt was refused, so the controller was not read"),
+            closing: BmcAccessNotReached { reason: concat("the named attempt receipt was refused, so the controller was not read: ", gunbc.host.host_boot_attempt_admission.attempt_receipt_refusal_text(cause: c)) },
             mc_info: std.optional.Absent,
             fru: std.optional.Absent,
           }
@@ -2368,8 +2402,8 @@ fn mtcollins1_boot_under_live_unit_hold(
         gunbc.host.host_boot_attempt_admission.BootAttemptCleared { clearance: clearance } => {
           let phase = mtcollins1_boot_pre_power(configuration: gunbc.host.host_boot_attempt_admission.attempt_configuration_receipt(clearance: clearance, attempt: run_id), clearance: clearance, run_attempt: run_id, password_file: password_file)
           let taken = baseline()
-          let actuation = mtcollins1_boot_actuate_held(medium: medium, image_stem: image_stem, proof: p, subject: subject, password_file: password_file, run_id: run_id, sol_pid_path: sol_pid_path, sol_capture_path: sol_capture_path, resolve_toolchain: resolve_toolchain)
-          MtCollins1HeldBoot { actuation: actuation, configuration: phase.configuration, baseline: taken, mc_info: std.optional.Present { value: phase.mc_info }, fru: std.optional.Present { value: phase.fru } }
+          let held_act = mtcollins1_boot_actuate_held(medium: medium, image_stem: image_stem, proof: p, subject: subject, password_file: password_file, run_id: run_id, sol_pid_path: sol_pid_path, sol_capture_path: sol_capture_path, resolve_toolchain: resolve_toolchain, closing: fn(act) { closing_readings(act, taken) })
+          MtCollins1HeldBoot { actuation: held_act.actuation, configuration: phase.configuration, baseline: taken, closing: held_act.closing, mc_info: std.optional.Present { value: phase.mc_info }, fru: std.optional.Present { value: phase.fru } }
         }
       }
   }
@@ -2427,7 +2461,8 @@ fn mtcollins1_boot_actuate_held(
   sol_pid_path: String,
   sol_capture_path: String,
   resolve_toolchain: fn() -> gunbc.runner.runner_browser_toolchain.RunnerBrowserToolchainResolution,
-) -> MtCollins1BootActuation
+  closing: fn(MtCollins1BootActuation) -> MtCollins1BootBmcAccess,
+) -> MtCollins1HeldActuation
   admit_callers: [
     std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.mtcollins1_boot_run", decl_name: "mtcollins1_boot_under_live_unit_hold"),
   ]
@@ -2443,14 +2478,15 @@ fn mtcollins1_boot_actuate_held(
     resolve_toolchain: resolve_toolchain,
     fx: mtcollins1_boot_effects_real(proof: proof),
   )
-  actuation_with_outcome(act: act, outcome: gunbc.host.managed_host_unit_hold.unit_hold_release(proof: proof, outcome: act.outcome))
+  let closing_taken = closing(act)
+  MtCollins1HeldActuation { actuation: actuation_with_outcome(act: act, outcome: gunbc.host.managed_host_unit_hold.unit_hold_release(proof: proof, outcome: act.outcome)), closing: closing_taken }
 }
 
 data mtcollins1_boot_sdr_cache_suffix: String = ".sdr-cache"
 
 type MtCollins1BootBmcAccess
   = BmcAccessNotReached { reason: std.types.NonEmptyStr }
-  | BmcAccessHeld { username: std.types.NonEmptyStr, password_file: std.types.NonEmptyStr, password: String, sdr_cache: gunbc.machine_intake.megarac_boot_diagnostic_bundle.SdrCacheReading, sel_before: gunbc.machine_intake.megarac_boot_diagnostic_bundle.SelSnapshotReading }
+  | BmcAccessHeld { sdr_cache: gunbc.machine_intake.megarac_boot_diagnostic_bundle.SdrCacheReading, sel_before: gunbc.machine_intake.megarac_boot_diagnostic_bundle.SelSnapshotReading, sel_after: gunbc.machine_intake.megarac_boot_diagnostic_bundle.SelSnapshotReading, sensors: gunbc.machine_intake.megarac_boot_diagnostic_bundle.SensorReading, smpro: gunbc.host.smpro_platform_capability.SmproReading, inventory: gunbc.machine_intake.megarac_boot_diagnostic_bundle.InventoryReading }
 
 type MtCollins1BootAttempt {
   outcome: std.process.ProcessExit
@@ -2547,27 +2583,21 @@ fn mtcollins1_boot_bundle_of_attempt(attempt: MtCollins1BootAttempt, run: gunbc.
         screen: attempt.screen,
         configuration: attempt.configuration,
       }
-    BmcAccessHeld { username: user, password_file: pf, password: pw, sdr_cache: sdr, sel_before: before } => {
-      let sel_after = gunbc.machine_intake.megarac_boot_diagnostic_bundle.megarac_boot_sel_snapshot(row: gunbc.machine_intake.mtcollins1_boot_row.mtcollins1_boot_row_value, username: user, password_file: pf, sdr: sdr)
-      let power_after = attempt.power_after
+    BmcAccessHeld { sdr_cache: sdr, sel_before: before, sel_after: after, sensors: sensors, smpro: smpro, inventory: inventory } =>
       gunbc.machine_intake.megarac_boot_diagnostic_bundle.BootDiagnosticBundle {
         attempt: run,
         outcome: mtcollins1_boot_exit_reason(outcome: attempt.outcome),
         sel_before: before,
-        sel_after: sel_after,
+        sel_after: after,
         sdr_cache: sdr,
-        sensors: gunbc.machine_intake.megarac_boot_diagnostic_bundle.megarac_boot_sensors(row: gunbc.machine_intake.mtcollins1_boot_row.mtcollins1_boot_row_value, password_file: pf, sdr: sdr),
-        smpro: match gunbc.host.boot_attempt.power_after_attempt(power: power_after, terminal: mtcollins1_boot_terminal_of_stage(stage: attempt.stage)) {
-          gunbc.host.boot_attempt.PoweredOffAfterTerminal => gunbc.host.smpro_platform_capability.SmproNotTaken { reason: "the host powered off after the census END marker, as the census image intends; the in-run passes are this attempt's socket-local record" }
-          _ => mtcollins1_boot_smpro_read(username: user, password_file: pf)
-        },
-        inventory: gunbc.machine_intake.megarac_boot_diagnostic_bundle.megarac_boot_inventory(row: gunbc.machine_intake.mtcollins1_boot_row.mtcollins1_boot_row_value, username: user, password: pw),
+        sensors: sensors,
+        smpro: smpro,
+        inventory: inventory,
         console: gunbc.machine_intake.mtcollins1_boot_row.mtcollins1_boot_console(path: capture_path),
-        run: mtcollins1_boot_run_record(pxe: attempt.pxe, media: attempt.media, handoff_media: attempt.handoff_media, end_media: attempt.end_media, stage: attempt.stage, before: attempt.override_before, after: attempt.override_after, clears: attempt.override_clears, power_after: power_after, timing: attempt.timing, fan_gate: attempt.fan_gate),
+        run: mtcollins1_boot_run_record(pxe: attempt.pxe, media: attempt.media, handoff_media: attempt.handoff_media, end_media: attempt.end_media, stage: attempt.stage, before: attempt.override_before, after: attempt.override_after, clears: attempt.override_clears, power_after: attempt.power_after, timing: attempt.timing, fan_gate: attempt.fan_gate),
         screen: attempt.screen,
         configuration: attempt.configuration,
       }
-    }
   }
 }
 
@@ -2821,14 +2851,14 @@ fn mtcollins1_boot_on_srv1_resolving_toolchain(medium: gunbc.host.boot_medium.Bo
   }
   match mtcollins1_bmc_username {
     std.optional.Absent => {
-      let held = mtcollins1_boot_under_live_unit_hold(medium: medium, image_stem: image_stem, run_id: run_id as std.types.NonEmptyStr, subject: subject, password_file: cred, sol_pid_path: sol_pid_path, sol_capture_path: sol_capture_path, resolve_toolchain: resolve_toolchain, baseline: fn() { baseline_not_taken(reason: "mtcollins1's BMC is not BmcSecured, so no account is modeled to read it with") })
+      let held = mtcollins1_boot_under_live_unit_hold(medium: medium, image_stem: image_stem, run_id: run_id as std.types.NonEmptyStr, subject: subject, password_file: cred, sol_pid_path: sol_pid_path, sol_capture_path: sol_capture_path, resolve_toolchain: resolve_toolchain, baseline: fn() { baseline_not_taken(reason: "mtcollins1's BMC is not BmcSecured, so no account is modeled to read it with") }, closing_readings: fn(_act, _baseline) { BmcAccessNotReached { reason: "mtcollins1's BMC is not BmcSecured, so no account is modeled to read it with" } })
       let act = held.actuation
-      mtcollins1_boot_attempt_of(act: act, bmc: BmcAccessNotReached { reason: "mtcollins1's BMC is not BmcSecured, so no account is modeled to read it with" }, configuration: held.configuration, mc_info: held.mc_info, fru: held.fru, pxe: pxe_inputs)
+      mtcollins1_boot_attempt_of(act: act, bmc: held.closing, configuration: held.configuration, mc_info: held.mc_info, fru: held.fru, pxe: pxe_inputs)
     }
     std.optional.Present { value: user } => {
-      let held = mtcollins1_boot_under_live_unit_hold(medium: medium, image_stem: image_stem, run_id: run_id as std.types.NonEmptyStr, subject: subject, password_file: cred, sol_pid_path: sol_pid_path, sol_capture_path: sol_capture_path, resolve_toolchain: resolve_toolchain, baseline: fn() { mtcollins1_boot_baseline(username: user, password_file: cred as std.types.NonEmptyStr) })
+      let held = mtcollins1_boot_under_live_unit_hold(medium: medium, image_stem: image_stem, run_id: run_id as std.types.NonEmptyStr, subject: subject, password_file: cred, sol_pid_path: sol_pid_path, sol_capture_path: sol_capture_path, resolve_toolchain: resolve_toolchain, baseline: fn() { mtcollins1_boot_baseline(username: user, password_file: cred as std.types.NonEmptyStr) }, closing_readings: fn(act, baseline) { mtcollins1_boot_closing_readings(username: user, password_file: cred as std.types.NonEmptyStr, password: pw_read.content, baseline: baseline, act: act) })
       let act = held.actuation
-      mtcollins1_boot_attempt_of(act: act, bmc: BmcAccessHeld { username: user, password_file: cred as std.types.NonEmptyStr, password: pw_read.content, sdr_cache: held.baseline.sdr, sel_before: held.baseline.sel_before }, configuration: held.configuration, mc_info: held.mc_info, fru: held.fru, pxe: pxe_inputs)
+      mtcollins1_boot_attempt_of(act: act, bmc: held.closing, configuration: held.configuration, mc_info: held.mc_info, fru: held.fru, pxe: pxe_inputs)
     }
   }
 }

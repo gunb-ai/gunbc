@@ -298,17 +298,60 @@ fn sticks_read(s: HostDimmSlots) -> std.types.List<product.installed_bom_reconci
   })
 }
 
-fn sticks_read_as_another_part(s: HostDimmSlots) -> std.types.List<std.types.NonEmptyStr> {
-  flat_map(s.slots, c => match c {
-    StickRead { stick: k, as_read: r } => match k.identity {
-      product.installed_bom_reconcile.ObservedDimmCataloged { catalog: row } =>
-        if std.algebra.string_contains(s: row.part_number as String, pattern: r.part as String) { [] as std.types.List<std.types.NonEmptyStr> } else { [join([r.slot as String, " read ", r.part as String, " and not ", row.part_number as String, ";"], "") as std.types.NonEmptyStr] }
+type PartSpelling {
+  read_as: std.types.NonEmptyStr
+  catalog: extdeps.memory.types.DramModuleCatalogRow
+  because: std.types.NonEmptyStr
+}
+
+data firmware_part_spellings: std.types.List<PartSpelling> = [
+  PartSpelling {
+    read_as: "M393A8G40D40-CRB" as std.types.NonEmptyStr,
+    catalog: extdeps.memory.samsung.m393a8g40d40_crb0q_catalog,
+    because: "Samsung's number has two more characters at its end, 0Q, which this firmware does not print. Inferred: the label on a stick settles it" as std.types.NonEmptyStr,
+  },
+  PartSpelling {
+    read_as: "36ASF2G72PZ-2G1A2" as std.types.NonEmptyStr,
+    catalog: extdeps.memory.micron.mta36asf2g72pz_2g1a2_catalog,
+    because: "Micron's number has the prefix MTA, which this firmware does not print. Inferred: the label on a stick settles it" as std.types.NonEmptyStr,
+  },
+]
+
+fn modules_named_by(read: String, row: extdeps.memory.types.DramModuleCatalogRow, spellings: std.types.List<PartSpelling>) -> std.types.List<extdeps.memory.types.DramModuleCatalogRow> {
+  concat(
+    if read == (row.part_number as String) { [row] } else { [] as std.types.List<extdeps.memory.types.DramModuleCatalogRow> },
+    map(spellings.filter(p => (p.read_as as String) == read), p => p.catalog),
+  )
+}
+
+fn misread_part(r: StickAsRead, identity: product.installed_bom_reconcile.ObservedDimmIdentity, spellings: std.types.List<PartSpelling>) -> std.types.List<std.types.NonEmptyStr> {
+  let read = r.part as String
+  if read == "" { [join([r.slot as String, " read no part number;"], "") as std.types.NonEmptyStr] } else {
+    match identity {
       product.installed_bom_reconcile.ObservedDimmUncataloged { part_number: _ } => [] as std.types.List<std.types.NonEmptyStr>
+      product.installed_bom_reconcile.ObservedDimmCataloged { catalog: row } => {
+        let named = modules_named_by(read: read, row: row, spellings: spellings)
+        if named.length() > 1 {
+          [join([r.slot as String, " read ", read, ", which stands for more than one catalogue row (", join(map(named, m => m.part_number as String), ", "), ");"], "") as std.types.NonEmptyStr]
+        } else if any(named, m => m == row) {
+          [] as std.types.List<std.types.NonEmptyStr>
+        } else {
+          [join([r.slot as String, " read ", read, " and not ", row.part_number as String, ";"], "") as std.types.NonEmptyStr]
+        }
+      }
     }
+  }
+}
+
+fn sticks_misread(s: HostDimmSlots, spellings: std.types.List<PartSpelling>) -> std.types.List<std.types.NonEmptyStr> {
+  flat_map(s.slots, c => match c {
+    StickRead { stick: k, as_read: r } => misread_part(r: r, identity: k.identity, spellings: spellings)
     SlotSeenEmpty { slot: _, seen: _ } => [] as std.types.List<std.types.NonEmptyStr>
     SlotContentsUnread { slot: _, because: _, ask: _ } => [] as std.types.List<std.types.NonEmptyStr>
   })
 }
+
+fn sticks_read_as_another_part(s: HostDimmSlots) -> std.types.List<std.types.NonEmptyStr> { sticks_misread(s: s, spellings: firmware_part_spellings) }
 
 fn unread_slot_asks(s: HostDimmSlots) -> std.types.List<std.types.NonEmptyStr> {
   std.list.distinct_by_key(
@@ -346,5 +389,5 @@ fn dimm_observation(s: HostDimmSlots) -> product.installed_bom_reconcile.HostDim
 }
 
 data fleet_dimm_slots_consumer_frontier: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(
-  description: "gunbc.design_argument::consumption: the rows of srv1, srv2, srv3 and srv4 are read today through dimm_observation by gunbc.fleet.fleet_physical_inventory, whose observations gunbc.fleet.fleet_hardware_standing_panel shows on gunbc.roadmap.roadmap_page. The rows of the other eight machines have no production reader yet. TRIGGER: gunbc.planning.piece.host_cooling_inventory_at_onboarding lands, whose onboarding run records the module in each slot on extdeps.memory.types HostMemoryPopulation and starts from fleet_dimm_slots for the machines already read. as_read keeps the slot and the part number as the firmware printed them: the catalogue row beside it is an inference wherever its number is longer than the one read (M393A8G40D40-CRB, 36ASF2G72PZ-2G1A2), and dimm_observation refuses a row whose number does not contain it. SUFFICIENT FOR: every row of fleet_dimm_slots has a production reader. THEN gunbc.planning.piece.dimm_density_informs_the_envelope_selection, which needs that piece, judges adjacent dense modules from the slots." as std.types.NonEmptyStr
+  description: "gunbc.design_argument::consumption: the rows of srv1, srv2, srv3 and srv4 are read today through dimm_observation by gunbc.fleet.fleet_physical_inventory, whose observations gunbc.fleet.fleet_hardware_standing_panel shows on gunbc.roadmap.roadmap_page. The rows of the other eight machines have no production reader yet. TRIGGER: gunbc.planning.piece.host_cooling_inventory_at_onboarding lands, whose onboarding run records the module in each slot on extdeps.memory.types HostMemoryPopulation and starts from fleet_dimm_slots for the machines already read. as_read keeps the slot and the part number as the firmware printed them: the catalogue row beside it has exactly that number, or firmware_part_spellings names it for that spelling and says why, and dimm_observation refuses every other reading, an empty or shortened one included. SUFFICIENT FOR: every row of fleet_dimm_slots has a production reader. THEN gunbc.planning.piece.dimm_density_informs_the_envelope_selection, which needs that piece, judges adjacent dense modules from the slots." as std.types.NonEmptyStr
 )

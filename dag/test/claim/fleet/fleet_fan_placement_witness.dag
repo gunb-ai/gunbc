@@ -78,6 +78,62 @@ test fn w_the_fan_rule_and_the_headers_name_the_same_hosts_without_case_fans_and
     && !no_case_fan_is_fitted(entries: concat(gunbc.fleet.fleet_fan_placement.fan_headers_on(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9), entries_named(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, header: "FAN2")))
 }
 
+type AssumedFans { fans: Int, full_speed: std.nat.Nat }
+
+fn standing_still() -> std.nat.Nat { 0 }
+
+fn assumed_fans(ms: std.types.List<gunbc.fleet.fleet_fan_tier_policy.FanGroupMember>) -> std.types.List<AssumedFans> {
+  map(ms, m => AssumedFans {
+    fans: m.fan_count,
+    full_speed: fold(gunbc.fleet.fleet_fan_tier_policy.curve_points(curve: m.curve), init: standing_still(), f: (acc, x) => if std.measure.rpm_count(x.speed) > acc { std.measure.rpm_count(x.speed) } else { acc }),
+  })
+}
+
+fn speed_is_assumed(m: gunbc.fleet.fleet_fan_tier_policy.FanGroupMember) -> Bool {
+  match m.curve {
+    gunbc.fleet.fleet_fan_tier_policy.DutySpeedAssumed { points: _, read_obligation: _ } => true
+    gunbc.fleet.fleet_fan_tier_policy.DutySpeedFromCatalog { row: _ } => false
+  }
+}
+
+type AssumedGroup { assumed: std.types.List<AssumedFans>, any_speed: Int }
+
+fn assumed_group(chassis: gunbc.fleet.fleet_fan_tier_policy.FanGroupMembers) -> AssumedGroup {
+  match chassis {
+    gunbc.fleet.fleet_fan_tier_policy.FanGroupMembersDeclared { members: ms } => AssumedGroup { assumed: assumed_fans(ms: ms.filter(m => speed_is_assumed(m: m))), any_speed: fold(ms.filter(m => !speed_is_assumed(m: m)), init: 0, f: (acc, m) => acc + m.fan_count) }
+    gunbc.fleet.fleet_fan_tier_policy.FanGroupMembersAssumed { members: ms, read_obligation: _ } => AssumedGroup { assumed: assumed_fans(ms: ms), any_speed: 0 }
+    gunbc.fleet.fleet_fan_tier_policy.FanGroupModelUnknown { fan_count: n, still_assumed: ms, seen_at: _, interim: _, read_obligation: _ } => AssumedGroup { assumed: assumed_fans(ms: ms), any_speed: n }
+    gunbc.fleet.fleet_fan_tier_policy.FanGroupWithoutFans { evidence: _ } => AssumedGroup { assumed: [] as std.types.List<AssumedFans>, any_speed: 0 }
+  }
+}
+
+fn readings_disprove(g: AssumedGroup, read: std.types.List<std.nat.Nat>) -> Bool {
+  g.assumed.any(a => read.filter(r => r > a.full_speed).length() > g.any_speed + fold(g.assumed.filter(o => o.full_speed > a.full_speed), init: 0, f: (acc, o) => acc + o.fans))
+}
+
+fn case_fan_speeds(host: product.host_identity.HostIdentity) -> std.types.List<std.nat.Nat> {
+  flat_map(gunbc.fleet.fleet_fan_placement.fan_headers_on(host: host), e => match e {
+    gunbc.fleet.fleet_fan_placement.HeaderWithFan { header: _, group: gunbc.fleet.fleet_fan_tier_policy.ChassisFans, tach: gunbc.fleet.fleet_fan_placement.TachReads { speed: s, duty: _, read_on: _ }, place: _, air: _ } => [std.measure.rpm_count(s)]
+    _ => [] as std.types.List<std.nat.Nat>
+  })
+}
+
+test fn w_no_machines_shape_assumes_a_case_fan_that_its_recorded_speeds_disprove() -> Bool {
+  let shapes = gunbc.fleet.fleet_fan_tier_policy.fleet_fan_shapes
+  let srv1 = case_fan_speeds(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318)
+  let butch = case_fan_speeds(host: gunbc.fleet.fleet_host_identity.operator_host_3598aa)
+  let bobo = case_fan_speeds(host: gunbc.fleet.fleet_host_identity.operator_host_021171)
+  let three_slow = AssumedGroup { assumed: [AssumedFans { fans: 3, full_speed: 1200 }], any_speed: 0 }
+  let two_and_two = AssumedGroup { assumed: [AssumedFans { fans: 2, full_speed: 1200 }, AssumedFans { fans: 2, full_speed: 2000 }], any_speed: 0 }
+  let two_and_unknown = AssumedGroup { assumed: [AssumedFans { fans: 2, full_speed: 1200 }], any_speed: 2 }
+  shapes.filter(s => readings_disprove(g: assumed_group(chassis: s.chassis), read: case_fan_speeds(host: s.host))).length() == 0
+    && shapes.filter(s => assumed_group(chassis: s.chassis).assumed.length() > 0 && case_fan_speeds(host: s.host).length() > 0).length() == 3
+    && srv1.length() == 4 && butch.length() == 3 && bobo.length() == 3
+    && readings_disprove(g: three_slow, read: butch) && readings_disprove(g: three_slow, read: bobo) && readings_disprove(g: two_and_two, read: srv1)
+    && !readings_disprove(g: two_and_unknown, read: srv1) && readings_disprove(g: two_and_unknown, read: concat(srv1, [1201]))
+    && !readings_disprove(g: two_and_two, read: [2000, 2000, 1200, 1200]) && readings_disprove(g: two_and_two, read: [2001, 2000, 1200, 1200])
+}
+
 fn entries_named(host: product.host_identity.HostIdentity, header: String) -> std.types.List<gunbc.fleet.fleet_fan_placement.FanHeaderEntry> {
   gunbc.fleet.fleet_fan_placement.fan_headers_on(host: host).filter(e => (gunbc.fleet.fleet_fan_placement.header_name(e: e) as String) == header)
 }
