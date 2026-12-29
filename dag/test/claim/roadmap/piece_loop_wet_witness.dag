@@ -34,6 +34,18 @@ fn replaces_whole(root: String) -> Bool {
   cut && before == 0 - 1 && first && one == 1 && second && refusals_at(path: path) == 2 && !extdeps.filesystem.filesystem_io.Filesystem.Read(path: concat(path, ".next")).success
 }
 
+fn evidence_at(root: String, store: String) -> Bool {
+  let c = test.claim.roadmap.piece_acceptor_witness.put_back_context(token: "t1", now: 0)
+  gunbc.roadmap.piece_recorder.evidence_readable(ctx: gunbc.roadmap.piece_recorder.Context { snapshot: c.snapshot, principal: c.principal, now: c.now, at: c.at, day: c.day, request: c.request, probe_store: concat(root, store),
+    layout: gunbc.roadmap.roadmap_event_carrier.RoadmapEventCarrierLayout { repo_root: root as std.types.FilePath, worktree: root as std.types.FilePath, git_program: "/usr/bin/git", directory_program: "/usr/bin/install", remote: "origin" } })
+}
+
+fn removes_or_says_so(root: String) -> Bool {
+  let wrote = extdeps.filesystem.filesystem_io.Filesystem.Write(path: concat(root, "/report"), content: "x").success
+  let at = name => gunbc.live_deploy.instance_release_move.instance_move_gone(path: concat(root, name))
+  wrote && at("/report") && at("/report") && test.claim.roadmap.piece_control_wet_witness.folders(paths: [concat(root, "/folder/inside")]) && !at("/folder")
+}
+
 fn publishable(kind: String) -> Bool {
   let c = test.claim.roadmap.piece_acceptor_witness.put_back_context(token: "t1", now: 0)
   gunbc.roadmap.piece_transaction.lease_current(ctx: gunbc.roadmap.piece_recorder.Context { layout: c.layout, snapshot: c.snapshot, principal: c.principal, now: c.now, at: c.at, day: c.day, probe_store: c.probe_store,
@@ -48,6 +60,12 @@ fn scoped(body: fn(String) -> Bool) -> Bool {
 }
 
 test fn the_main_to_be_judged_is_fetched_into_the_source() -> Bool { scoped(body: fn(root) { finds_new_main(root: root) }) }
+
+test fn an_unreachable_evidence_store_is_told_apart_from_a_refusal() -> Bool {
+  scoped(body: fn(root) { git(dir: root, args: ["init", "-q", "--bare", concat(root, "/probes.git")]) == "" && evidence_at(root: root, store: "/probes.git") && !evidence_at(root: root, store: "/missing.git") })
+}
+
+test fn an_old_confirmation_is_gone_only_when_it_was_removed_or_absent() -> Bool { scoped(body: fn(root) { removes_or_says_so(root: root) }) }
 
 test fn a_held_verdict_is_replaced_whole() -> Bool { scoped(body: fn(root) { replaces_whole(root: root) }) }
 

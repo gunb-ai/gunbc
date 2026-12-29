@@ -1477,9 +1477,16 @@ fn instance_move_was_confirmed(move: InstanceMove) -> Bool {
   report.success && instance_move_report_accepts(text: report.content)
 }
 
-fn instance_move_unconfirm(move: InstanceMove) -> Bool {
-  extdeps.filesystem.filesystem_io.Filesystem.Delete(path: instance_move_confirmation_path(move: move)).success || !instance_move_was_confirmed(move: move)
+fn instance_move_gone(path: String) -> Bool {
+  let d = extdeps.filesystem.filesystem_io.Filesystem.Delete(path: path)
+  match extdeps.filesystem.filesystem_io.filesystem_delete(path: path, success: d.success, error: d.error, error_kind: d.error_kind) {
+    extdeps.filesystem.filesystem_io.FilesystemDeleted { path: _ } => true
+    extdeps.filesystem.filesystem_io.FilesystemDeleteTargetAbsent { path: _ } => true
+    _ => false
+  }
 }
+
+fn instance_move_unconfirm(move: InstanceMove) -> Bool { instance_move_gone(path: instance_move_confirmation_path(move: move)) }
 
 fn instance_move_wrong_checkout(target: String, reading: gunbc.live_deploy.candidate.CandidateObservation) -> std.optional.Optional<String> {
   match reading {
