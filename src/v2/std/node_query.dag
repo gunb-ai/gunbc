@@ -189,8 +189,16 @@ fn binder_node_children(type_node: v2.std.node.Node, default: std.optional.Optio
   }
 }
 
+fn arrow_declared_type_position(arrow: v2.std.node.Node) -> std.optional.Optional<Int> {
+  std.optional.optional_present(value: 1)
+}
+
 fn node_arrow_declared_type_node_optional(arrow: v2.std.node.Node) -> std.optional.Optional<v2.std.node.Node> {
-  std.algebra.list_at_optional(xs: v2.std.node.positional_child_target_nodes(node: arrow), index: 1)
+  match arrow_declared_type_position(arrow: arrow) {
+    std.optional.Present { value: position } =>
+      std.algebra.list_at_optional(xs: v2.std.node.positional_child_target_nodes(node: arrow), index: position)
+    std.optional.Absent => std.optional.optional_absent()
+  }
 }
 
 fn binder_node_parts(n: v2.std.node.Node) -> std.optional.Optional<BinderParts> {

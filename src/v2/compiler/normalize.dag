@@ -372,7 +372,7 @@ fn member_declaration_capture(tree: v2.std.grammar.ParseTree) -> std.algebra.Fre
       match v2.std.grammar.parse_production_emitted_identity_optional(node: unit) {
         std.optional.Absent => acc
         std.optional.Present { value: id } =>
-          if (id == ^dag_surface_data_decl) || (id == ^dag_surface_fn_decl) {
+          if (id == ^dag_surface_data_decl) || (id == ^dag_surface_fn_decl) || (id == ^dag_surface_type_decl) || (id == ^dag_surface_alias_decl) {
             match v2.extdeps.languages.dag.parse_production_captured_child_optional(node: unit) {
               std.optional.Absent => acc
               std.optional.Present { value: captured } =>
@@ -383,7 +383,13 @@ fn member_declaration_capture(tree: v2.std.grammar.ParseTree) -> std.algebra.Fre
                       xs: acc,
                       item: v2.std.member_declaration_kind.DeclaredMember {
                         name: name,
-                        kind: if id == ^dag_surface_data_decl { v2.std.member_declaration_kind.DeclaredDataMember } else { v2.std.member_declaration_kind.DeclaredFnMember }
+                        kind: if id == ^dag_surface_data_decl {
+                          v2.std.member_declaration_kind.DeclaredDataMember
+                        } else if id == ^dag_surface_fn_decl {
+                          v2.std.member_declaration_kind.DeclaredFnMember
+                        } else {
+                          v2.std.member_declaration_kind.DeclaredTypeMember
+                        }
                       }
                     )
                 }

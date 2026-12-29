@@ -4,6 +4,7 @@ module v2.compiler.checked_program
 type GroundedProgram sole_constructor {
   root: v2.std.node.Node,
   facts: std.algebra.PartialFunction<v2.std.node.Node, v2.compiler.inferred_tree.InferredFacts>,
+  channel: v2.std.member_declaration_kind.MemberKindChannel,
 }
 
 type DischargeComplete sole_constructor {
@@ -20,7 +21,106 @@ type GroundingGapState {
   gap: std.optional.Optional<v2.std.diagnostic.Diagnostic>
 }
 
-fn admit_grounded_program(root: v2.std.node.Node, facts: std.algebra.PartialFunction<v2.std.node.Node, v2.compiler.inferred_tree.InferredFacts>) -> v2.std.diagnostic.Outcome<v2.compiler.checked_program.GroundedProgram>
+type GateFoldAcc {
+  state: v2.compiler.checked_program.GroundingGapState
+  position: Int
+}
+
+type GateWalkCtx
+  = GatePath { path: std.types.List<String> }
+  | GateMember
+
+type GateStep
+  = GateDescend { ctx: v2.compiler.checked_program.GateWalkCtx }
+  | GateSkipMemberBody
+
+fn gate_path_is_empty(path: std.types.List<String>) -> Bool {
+  match path {
+    std.algebra.Empty => true
+    std.algebra.Cons { head: _, tail: _ } => false
+  }
+}
+
+fn gate_path_join(path: std.types.List<String>) -> String {
+  v2.std.text.string_join(
+    fields: std.algebra.fold_list(
+      xs: path,
+      empty: [],
+      cons: fn(acc, seg) { std.algebra.list_snoc_item(xs: acc, item: seg) }
+    ),
+    separator: "."
+  )
+}
+
+fn gate_ask_member(path: std.types.List<String>, name: v2.std.node.Symbol, channel: v2.std.member_declaration_kind.MemberKindChannel) -> v2.std.member_declaration_kind.MemberKindLookup {
+  v2.std.member_declaration_kind.member_kind_lookup(channel: channel, module: gate_path_join(path: path), name: name)
+}
+
+fn gate_step(ctx: v2.compiler.checked_program.GateWalkCtx, edge: v2.std.node.Edge, channel: v2.std.member_declaration_kind.MemberKindChannel) -> v2.compiler.checked_program.GateStep {
+  match ctx {
+    v2.compiler.checked_program.GateMember =>
+      v2.compiler.checked_program.GateDescend { ctx: v2.compiler.checked_program.GateMember }
+    v2.compiler.checked_program.GatePath { path: path } =>
+      match edge.label {
+        v2.std.node.Authored { name: n } =>
+          if gate_path_is_empty(path: path) {
+            if (n == ^grammar_production_captured_node_projection) {
+              v2.compiler.checked_program.GateDescend { ctx: v2.compiler.checked_program.GatePath { path: path } }
+            } else {
+              v2.compiler.checked_program.GateDescend { ctx: v2.compiler.checked_program.GatePath { path: std.algebra.list_snoc_item(xs: path, item: v2.std.node.symbol_lexeme(sym: n)) } }
+            }
+          } else {
+            match gate_ask_member(path: path, name: n, channel: channel) {
+              v2.std.member_declaration_kind.MemberKindDeclared { kind: kind } =>
+                match kind {
+                  v2.std.member_declaration_kind.DeclaredTypeMember => v2.compiler.checked_program.GateSkipMemberBody
+                  v2.std.member_declaration_kind.DeclaredDataMember => v2.compiler.checked_program.GateDescend { ctx: v2.compiler.checked_program.GateMember }
+                  v2.std.member_declaration_kind.DeclaredFnMember => v2.compiler.checked_program.GateDescend { ctx: v2.compiler.checked_program.GateMember }
+                }
+              v2.std.member_declaration_kind.MemberKindNotDeclared =>
+                v2.compiler.checked_program.GateDescend { ctx: v2.compiler.checked_program.GatePath { path: std.algebra.list_snoc_item(xs: path, item: v2.std.node.symbol_lexeme(sym: n)) } }
+              v2.std.member_declaration_kind.MemberKindProvenanceUnavailable =>
+                v2.compiler.checked_program.GateDescend { ctx: v2.compiler.checked_program.GatePath { path: std.algebra.list_snoc_item(xs: path, item: v2.std.node.symbol_lexeme(sym: n)) } }
+            }
+          }
+        v2.std.node.StructuralLabel { label: _ } =>
+          v2.compiler.checked_program.GateDescend { ctx: v2.compiler.checked_program.GatePath { path: path } }
+        v2.std.node.Positional =>
+          v2.compiler.checked_program.GateDescend { ctx: v2.compiler.checked_program.GatePath { path: path } }
+      }
+  }
+}
+
+fn gate_arrow_type_edge(parent: v2.std.node.Node, edge: v2.std.node.Edge, positional_index: Int) -> Bool {
+  let is_arrow = match parent.kind {
+    v2.std.node.TypeNode { connective: v2.std.node.Arrow } => true
+    v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: _ } } => false
+    v2.std.node.TypeNode { connective: v2.std.node.Conj } => false
+    v2.std.node.TypeNode { connective: v2.std.node.Disj } => false
+    v2.std.node.TypeNode { connective: v2.std.node.Instantiation } => false
+    v2.std.node.ComputationNode { behavior: v2.std.node.Value } => false
+    v2.std.node.ComputationNode { behavior: v2.std.node.Transform } => false
+    v2.std.node.ComputationNode { behavior: v2.std.node.Branch } => false
+    v2.std.node.ComputationNode { behavior: v2.std.node.Loop } => false
+    v2.std.node.ComputationNode { behavior: v2.std.node.Bind } => false
+    v2.std.node.ComputationNode { behavior: v2.std.node.Match } => false
+  }
+  if !is_arrow {
+    false
+  } else {
+    match v2.std.node_query.arrow_declared_type_position(arrow: parent) {
+      std.optional.Present { value: position } =>
+        match edge.label {
+          v2.std.node.Positional => positional_index == position
+          v2.std.node.Authored { name: _ } => false
+          v2.std.node.StructuralLabel { label: _ } => false
+        }
+      std.optional.Absent => false
+    }
+  }
+}
+
+fn admit_grounded_program(root: v2.std.node.Node, facts: std.algebra.PartialFunction<v2.std.node.Node, v2.compiler.inferred_tree.InferredFacts>, channel: v2.std.member_declaration_kind.MemberKindChannel) -> v2.std.diagnostic.Outcome<v2.compiler.checked_program.GroundedProgram>
   admit_callers: [
     decl_ref(module_path: "v2.compiler.refinement_discharge", decl_name: "infer_and_discharge"),
     decl_ref(module_path: "v2.compiler.checked_program", decl_name: "checked_program_enriched"),
@@ -29,9 +129,9 @@ fn admit_grounded_program(root: v2.std.node.Node, facts: std.algebra.PartialFunc
     decl_ref(module_path: "v2.test.claim.checked_program_admission", decl_name: "cpa_grounded_from")
   ]
 {
-  match v2.compiler.checked_program.grounded_program_gap(root: root, facts: facts) {
+  match v2.compiler.checked_program.grounded_program_gap(root: root, facts: facts, channel: channel) {
     std.optional.Present { value: d } => v2.std.diagnostic.outcome_rejected(d: d)
-    std.optional.Absent => v2.std.diagnostic.outcome_accepted(value: v2.compiler.checked_program.GroundedProgram { root: root, facts: facts })
+    std.optional.Absent => v2.std.diagnostic.outcome_accepted(value: v2.compiler.checked_program.GroundedProgram { root: root, facts: facts, channel: channel })
   }
 }
 
@@ -62,7 +162,8 @@ fn checked_program_enriched(
   v2.compiler.checked_program.mint_checked_over_grounded(
     root: program.grounded.root,
     facts: facts,
-    discharged: program.discharged
+    discharged: program.discharged,
+    channel: program.grounded.channel
   )
 }
 
@@ -75,7 +176,7 @@ fn checked_program_rescoped_to_partition(
     decl_ref(module_path: "v2.compiler.program_partition", decl_name: "partition_checked_program")
   ]
 {
-  v2.compiler.checked_program.mint_checked_over_grounded(root: root, facts: facts, discharged: program.discharged)
+  v2.compiler.checked_program.mint_checked_over_grounded(root: root, facts: facts, discharged: program.discharged, channel: program.grounded.channel)
 }
 
 fn checked_program_subtree_of_admitted(program: v2.compiler.checked_program.CheckedProgram, root: v2.std.node.Node) -> v2.compiler.checked_program.CheckedProgram
@@ -84,7 +185,7 @@ fn checked_program_subtree_of_admitted(program: v2.compiler.checked_program.Chec
   ]
 {
   v2.compiler.checked_program.CheckedProgram {
-    grounded: v2.compiler.checked_program.GroundedProgram { root: root, facts: program.grounded.facts },
+    grounded: v2.compiler.checked_program.GroundedProgram { root: root, facts: program.grounded.facts, channel: program.grounded.channel },
     discharged: program.discharged
   }
 }
@@ -120,46 +221,85 @@ fn grounded_program_carrier(program: v2.compiler.checked_program.GroundedProgram
 fn mint_checked_over_grounded(
   root: v2.std.node.Node,
   facts: std.algebra.PartialFunction<v2.std.node.Node, v2.compiler.inferred_tree.InferredFacts>,
-  discharged: v2.compiler.checked_program.DischargeComplete
+  discharged: v2.compiler.checked_program.DischargeComplete,
+  channel: v2.std.member_declaration_kind.MemberKindChannel
 ) -> v2.std.diagnostic.Outcome<v2.compiler.checked_program.CheckedProgram>
   admit_callers: [
     decl_ref(module_path: "v2.compiler.checked_program", decl_name: "checked_program_enriched"),
     decl_ref(module_path: "v2.compiler.checked_program", decl_name: "checked_program_rescoped_to_partition"),
   ]
 {
-  match v2.compiler.checked_program.admit_grounded_program(root: root, facts: facts) {
+  match v2.compiler.checked_program.admit_grounded_program(root: root, facts: facts, channel: channel) {
     v2.std.diagnostic.Accepted { value: grounded, diagnostics: _ } =>
       v2.compiler.checked_program.admit_checked_program(grounded: grounded, discharged: discharged)
     v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.Rejected { diagnostics: d }
   }
 }
 
-fn grounded_program_gap(root: v2.std.node.Node, facts: std.algebra.PartialFunction<v2.std.node.Node, v2.compiler.inferred_tree.InferredFacts>) -> std.optional.Optional<v2.std.diagnostic.Diagnostic> {
+fn grounded_program_gap(root: v2.std.node.Node, facts: std.algebra.PartialFunction<v2.std.node.Node, v2.compiler.inferred_tree.InferredFacts>, channel: v2.std.member_declaration_kind.MemberKindChannel) -> std.optional.Optional<v2.std.diagnostic.Diagnostic> {
   v2.compiler.checked_program.grounded_program_gap_walk(
     node: root,
+    ctx: v2.compiler.checked_program.GatePath { path: std.algebra.Empty },
     state: v2.compiler.checked_program.GroundingGapState { seen: std.algebra.empty_map(), gap: std.optional.Absent },
-    facts: facts
+    facts: facts,
+    channel: channel,
+    excuse: false
   ).gap
 }
 
-fn grounded_program_gap_walk(node: v2.std.node.Node, state: v2.compiler.checked_program.GroundingGapState, facts: std.algebra.PartialFunction<v2.std.node.Node, v2.compiler.inferred_tree.InferredFacts>) -> v2.compiler.checked_program.GroundingGapState {
+fn grounded_program_gap_walk(node: v2.std.node.Node, ctx: v2.compiler.checked_program.GateWalkCtx, state: v2.compiler.checked_program.GroundingGapState, facts: std.algebra.PartialFunction<v2.std.node.Node, v2.compiler.inferred_tree.InferredFacts>, channel: v2.std.member_declaration_kind.MemberKindChannel, excuse: Bool) -> v2.compiler.checked_program.GroundingGapState {
   match state.gap {
     std.optional.Present { value: _ } => state
     std.optional.Absent => std.algebra.fold_list(
       xs: node.children,
-      empty: v2.compiler.checked_program.grounded_program_gap_check(node: node, state: state, facts: facts),
+      empty: v2.compiler.checked_program.GateFoldAcc {
+        state: v2.compiler.checked_program.grounded_program_gap_check(node: node, state: state, facts: facts, excuse: excuse),
+        position: 0
+      },
       cons: fn(acc, edge) {
-        if v2.compiler.infer.infer_subtree_owes_facts_entries(parent: node, edge: edge) {
-          v2.compiler.checked_program.grounded_program_gap_walk(node: edge.target, state: acc, facts: facts)
+        let is_positional = match edge.label {
+          v2.std.node.Positional => true
+          v2.std.node.Authored { name: _ } => false
+          v2.std.node.StructuralLabel { label: _ } => false
+        }
+        let positional_index = if is_positional { acc.position } else { -1 }
+        let next_acc = v2.compiler.checked_program.GateFoldAcc {
+          state: acc.state,
+          position: if is_positional { acc.position + 1 } else { acc.position }
+        }
+        if !v2.compiler.infer.infer_subtree_owes_facts_entries(parent: node, edge: edge) {
+          next_acc
+        } else if v2.std.node.edge_is_core(e: edge, marker: v2.std.node.BinderTypeEdge) {
+          next_acc
+        } else if v2.compiler.checked_program.gate_arrow_type_edge(parent: node, edge: edge, positional_index: positional_index) {
+          next_acc
         } else {
-          acc
+          match v2.compiler.checked_program.gate_step(ctx: ctx, edge: edge, channel: channel) {
+            v2.compiler.checked_program.GateSkipMemberBody => next_acc
+            v2.compiler.checked_program.GateDescend { ctx: child_ctx } =>
+              v2.compiler.checked_program.GateFoldAcc {
+                state: v2.compiler.checked_program.grounded_program_gap_walk(
+                  node: edge.target,
+                  ctx: child_ctx,
+                  state: next_acc.state,
+                  facts: facts,
+                  channel: channel,
+                  excuse: if positional_index == 0 {
+                    v2.compiler.infer.infer_bind_statement_without_binder(bind: node)
+                  } else {
+                    false
+                  }
+                ),
+                position: next_acc.position
+              }
+          }
         }
       }
-    )
+    ).state
   }
 }
 
-fn grounded_program_gap_check(node: v2.std.node.Node, state: v2.compiler.checked_program.GroundingGapState, facts: std.algebra.PartialFunction<v2.std.node.Node, v2.compiler.inferred_tree.InferredFacts>) -> v2.compiler.checked_program.GroundingGapState {
+fn grounded_program_gap_check(node: v2.std.node.Node, state: v2.compiler.checked_program.GroundingGapState, facts: std.algebra.PartialFunction<v2.std.node.Node, v2.compiler.inferred_tree.InferredFacts>, excuse: Bool) -> v2.compiler.checked_program.GroundingGapState {
   let digest = v2.std.node.content_hash(n: node)
   match std.algebra.map_lookup(m: state.seen, key: digest) {
     std.optional.Present { value: _ } => state
@@ -177,7 +317,11 @@ fn grounded_program_gap_check(node: v2.std.node.Node, state: v2.compiler.checked
                 v2.compiler.checked_program.GroundingGapState { seen: seen_now, gap: state.gap }
               }
             v2.compiler.inferred_tree.GroundingNoValue { node: g } =>
-              v2.compiler.checked_program.grounded_program_gap_state(seen: seen_now, reason: ^grounded_program_grounding_no_value, n: g)
+              if excuse {
+                state
+              } else {
+                v2.compiler.checked_program.grounded_program_gap_state(seen: seen_now, reason: ^grounded_program_grounding_no_value, n: g)
+              }
           }
       }
   }
