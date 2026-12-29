@@ -143,20 +143,30 @@ fn start_principals_are_authenticated(events: std.types.List<gunbc.roadmap.roadm
   }
 }
 
+fn acceptor_principal() -> gunbc.roadmap.roadmap_event_log.EventPrincipal {
+  gunbc.roadmap.roadmap_event_log.EventPrincipalAuthenticated { ref: gunbc.principal_projection.PrincipalRef {
+    authority: "gunbc" as std.types.NonEmptyStr, namespace: "workflows" as std.types.NonEmptyStr, subject: "acceptor" as std.types.NonEmptyStr } }
+}
+
+fn worker_principal() -> gunbc.roadmap.roadmap_event_log.EventPrincipal {
+  gunbc.roadmap.roadmap_event_log.EventPrincipalAuthenticated { ref: gunbc.principal_projection.PrincipalRef {
+    authority: "gunbc" as std.types.NonEmptyStr, namespace: "workflows" as std.types.NonEmptyStr, subject: "factorysession" as std.types.NonEmptyStr } }
+}
+
 fn expected_start_events() -> std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope> {
   let claim = gunbc.roadmap.roadmap_event_log.roadmap_event_envelope(e: gunbc.roadmap.roadmap_event_log.RoadmapEvent {
     identity: test.claim.roadmap.roadmap_merged_unaccepted_bound_witness.made_up_start.identity,
     parent: none,
-    author: gunbc.roadmap.piece_recorder.author(subject: "acceptor"),
+    author: test.claim.roadmap.roadmap_merged_unaccepted_bound_witness.acceptor_principal(),
     recorded_at: "2026-12-11T09:03:00Z",
     kind: gunbc.roadmap.roadmap_event_log.Claimed {
-      assignee: gunbc.roadmap.piece_recorder.author(subject: "factorysession"),
-      return_to: gunbc.roadmap.piece_recorder.author(subject: "acceptor"),
+      assignee: test.claim.roadmap.roadmap_merged_unaccepted_bound_witness.worker_principal(),
+      return_to: test.claim.roadmap.roadmap_merged_unaccepted_bound_witness.acceptor_principal(),
       grain: gunbc.roadmap.roadmap_model.Pathless } })
   [claim, gunbc.roadmap.roadmap_event_log.roadmap_event_envelope(e: gunbc.roadmap.roadmap_event_log.RoadmapEvent {
     identity: test.claim.roadmap.roadmap_merged_unaccepted_bound_witness.made_up_start.identity,
     parent: std.optional.Present { value: claim.id },
-    author: gunbc.roadmap.piece_recorder.author(subject: "acceptor"),
+    author: test.claim.roadmap.roadmap_merged_unaccepted_bound_witness.acceptor_principal(),
     recorded_at: "2026-12-11T09:03:00Z",
     kind: gunbc.roadmap.roadmap_event_log.PieceTransition {
       action: "piece_started" as std.types.NonEmptyStr,
