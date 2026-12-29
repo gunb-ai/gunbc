@@ -80,7 +80,8 @@ fn recorded(layout: gunbc.roadmap.roadmap_event_carrier.RoadmapEventCarrierLayou
   let seconds = extdeps.clock.epoch_secs_of_millis(millis: now)
   let ctx = gunbc.roadmap.piece_recorder.Context { layout: layout, snapshot: snapshot, request: event, principal: principal, now: now as Int, at: extdeps.units.iso8601_calendar.iso8601_utc_text(unix: seconds), day: gunbc.roadmap.roadmap_operator_acceptance.roadmap_operator_render_civil_date(date: gunbc.roadmap.roadmap_operator_acceptance.roadmap_operator_date_from_epoch_secs(secs: seconds)), probe_store: probe_store }
   match gunbc.roadmap.piece_recorder.record(ctx: ctx) {
-    gunbc.roadmap.piece_recorder.Refuse { reason } => gunbc.roadmap.piece_transaction.answer(response: gunbc.roadmap.piece_transaction.error(status: 409, reason: reason), snapshot: snapshot, by_recorder: gunbc.roadmap.piece_recorder.evidence_readable(ctx: ctx))
+    gunbc.roadmap.piece_recorder.Refuse { reason } => gunbc.roadmap.piece_transaction.answer(response: gunbc.roadmap.piece_transaction.error(status: 409, reason: reason), snapshot: snapshot, by_recorder: true)
+    gunbc.roadmap.piece_recorder.Later { reason } => gunbc.roadmap.piece_transaction.answer(response: gunbc.roadmap.piece_transaction.error(status: 503, reason: reason), snapshot: snapshot)
     gunbc.roadmap.piece_recorder.Append { events, token } => gunbc.roadmap.piece_transaction.answer(response: gunbc.roadmap.piece_transaction.publish(ctx: ctx, events: events, token: token, baseline: baseline, today: today), snapshot: snapshot)
   }
 }

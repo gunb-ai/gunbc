@@ -14,6 +14,7 @@ type Context {
 
 type Decision
   = Refuse { reason: String }
+  | Later { reason: String }
   | Append { events: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>, token: String }
 
 fn author(subject: String) -> gunbc.roadmap.roadmap_event_log.EventPrincipal {
@@ -156,20 +157,27 @@ fn control_base(base: String, commit: String, merges: std.types.List<String>, be
   commit != "" && (base == commit || (any(merges, sha => sha == base) && all(merges, sha => before(sha))))
 }
 
-fn evidence_readable(ctx: Context) -> Bool {
-  gunbc.roadmap.roadmap_event_carrier.carrier_exec_succeeded(e: gunbc.roadmap.roadmap_event_carrier.carrier_exec(layout: ctx.layout, workdir: ctx.layout.worktree as String, args: ["ls-remote", "-q", ctx.probe_store]))
+type ControlReading = ControlFound | ControlInvalid | ControlUnavailable { reason: String }
+
+fn unfetched(ctx: Context, probe: String, reason: String) -> ControlReading {
+  match gunbc.roadmap.roadmap_event_carrier.carrier_exec(layout: ctx.layout, workdir: ctx.layout.worktree as String, args: ["ls-remote", ctx.probe_store, concat("refs/heads/", probe)]) {
+    gunbc.roadmap.roadmap_event_carrier.CarrierExecOk { stdout } => if std.algebra.trim(s: stdout) == "" { gunbc.roadmap.piece_recorder.ControlInvalid } else { gunbc.roadmap.piece_recorder.ControlUnavailable { reason: reason } }
+    gunbc.roadmap.roadmap_event_carrier.CarrierExecFailed { exit_code: _, stderr: _ } => gunbc.roadmap.piece_recorder.ControlUnavailable { reason: reason }
+  }
 }
 
-fn control_exists(ctx: Context, verdict: extdeps.languages.json.emit.JsonValue, merges: std.types.List<String>) -> Bool {
+fn control_reading(ctx: Context, verdict: extdeps.languages.json.emit.JsonValue, merges: std.types.List<String>) -> ControlReading {
   let red = gunbc.roadmap.piece_history.text(doc: verdict, key: "red_at")
   let base = gunbc.roadmap.piece_history.text(doc: verdict, key: "red_base")
   let probe = gunbc.roadmap.piece_history.text(doc: verdict, key: "probe_ref")
-  if !std.types.commit_sha_text_holds(head: red) || probe != concat("red-control/", red) || !gunbc.roadmap.piece_recorder.control_base(base: base, commit: gunbc.roadmap.piece_history.text(doc: verdict, key: "commit"), merges: merges, before: sha => gunbc.roadmap.piece_store.ancestor(layout: ctx.layout, before: sha, after: base)) || !starts_with(s: ctx.probe_store, prefix: "/") { false }
+  if !std.types.commit_sha_text_holds(head: red) || probe != concat("red-control/", red) || !gunbc.roadmap.piece_recorder.control_base(base: base, commit: gunbc.roadmap.piece_history.text(doc: verdict, key: "commit"), merges: merges, before: sha => gunbc.roadmap.piece_store.ancestor(layout: ctx.layout, before: sha, after: base)) || !starts_with(s: ctx.probe_store, prefix: "/") { gunbc.roadmap.piece_recorder.ControlInvalid }
   else {
-    gunbc.roadmap.roadmap_event_carrier.carrier_exec_succeeded(e: gunbc.roadmap.roadmap_event_carrier.carrier_exec(layout: ctx.layout, workdir: ctx.layout.worktree as String, args: ["fetch", "-q", ctx.probe_store, concat("refs/heads/", probe)]))
-      && gunbc.roadmap.piece_store.git(layout: ctx.layout, args: ["rev-parse", "FETCH_HEAD"]) == red
+    match gunbc.roadmap.roadmap_event_carrier.carrier_exec(layout: ctx.layout, workdir: ctx.layout.worktree as String, args: ["fetch", "-q", ctx.probe_store, concat("refs/heads/", probe)]) {
+      gunbc.roadmap.roadmap_event_carrier.CarrierExecFailed { exit_code: _, stderr } => gunbc.roadmap.piece_recorder.unfetched(ctx: ctx, probe: probe, reason: concat("the control evidence cannot be read: ", stderr))
+      gunbc.roadmap.roadmap_event_carrier.CarrierExecOk { stdout: _ } => if gunbc.roadmap.piece_store.git(layout: ctx.layout, args: ["rev-parse", "FETCH_HEAD"]) == red
       && gunbc.roadmap.piece_store.git(layout: ctx.layout, args: ["show", "-s", "--format=%P", red]) == base
-      && gunbc.roadmap.piece_store.git(layout: ctx.layout, args: ["show", "-s", "--format=%T", red]) != gunbc.roadmap.piece_store.git(layout: ctx.layout, args: ["show", "-s", "--format=%T", base])
+      && gunbc.roadmap.piece_store.git(layout: ctx.layout, args: ["show", "-s", "--format=%T", red]) != gunbc.roadmap.piece_store.git(layout: ctx.layout, args: ["show", "-s", "--format=%T", base]) { gunbc.roadmap.piece_recorder.ControlFound } else { gunbc.roadmap.piece_recorder.ControlInvalid }
+    }
   }
 }
 
@@ -186,6 +194,14 @@ fn accepted_on_thread(delivery: gunbc.roadmap.roadmap_event_log.PullRequestMerge
 }
 
 fn accept(ctx: Context, item: gunbc.roadmap.piece_snapshot.Item, verdict: extdeps.languages.json.emit.JsonValue, delivery: gunbc.roadmap.roadmap_event_log.PullRequestMergeEvidence) -> Decision {
+  match gunbc.roadmap.piece_recorder.control_reading(ctx: ctx, verdict: verdict, merges: gunbc.roadmap.piece_history.strings(doc: item.history.finish, key: "merges")) {
+    gunbc.roadmap.piece_recorder.ControlUnavailable { reason } => Later { reason: reason }
+    gunbc.roadmap.piece_recorder.ControlInvalid => accept_over(ctx: ctx, item: item, verdict: verdict, delivery: delivery, red_exists: false)
+    gunbc.roadmap.piece_recorder.ControlFound => accept_over(ctx: ctx, item: item, verdict: verdict, delivery: delivery, red_exists: true)
+  }
+}
+
+fn accept_over(ctx: Context, item: gunbc.roadmap.piece_snapshot.Item, verdict: extdeps.languages.json.emit.JsonValue, delivery: gunbc.roadmap.roadmap_event_log.PullRequestMergeEvidence, red_exists: Bool) -> Decision {
   let green = gunbc.roadmap.piece_history.text(doc: verdict, key: "commit")
   let red = gunbc.roadmap.piece_history.text(doc: verdict, key: "red_at")
   let holder = item.history
@@ -195,7 +211,7 @@ fn accept(ctx: Context, item: gunbc.roadmap.piece_snapshot.Item, verdict: extdep
   let admitted = gunbc.roadmap.piece_rules.acceptable(principal: ctx.principal, expected_token: gunbc.roadmap.piece_history.text(doc: holder.lease, key: "token"), token: gunbc.roadmap.piece_history.text(doc: ctx.request, key: "token"), now: ctx.now,
     expires: gunbc.roadmap.piece_history.number(doc: holder.lease, key: "expires"), saved_name: gunbc.roadmap.piece_history.text(doc: holder.saved, key: "name"), name: item.piece.name,
     saved_digest: gunbc.roadmap.piece_history.text(doc: holder.saved, key: "requirements_digest"), digest: gunbc.roadmap.piece_history.criteria(p: item.piece), supplied_digest: gunbc.roadmap.piece_history.text(doc: verdict, key: "requirements_digest"),
-    tests: required, results: gunbc.roadmap.piece_history.items(doc: verdict, key: "tests"), on_main: gunbc.roadmap.piece_store.ancestor(layout: ctx.layout, before: green, after: ctx.snapshot.main), complete: complete, red_exists: control_exists(ctx: ctx, verdict: verdict, merges: merges))
+    tests: required, results: gunbc.roadmap.piece_history.items(doc: verdict, key: "tests"), on_main: gunbc.roadmap.piece_store.ancestor(layout: ctx.layout, before: green, after: ctx.snapshot.main), complete: complete, red_exists: red_exists)
   if !admitted || gunbc.roadmap.piece_history.needs_the_operator(p: item.piece, saved: holder.saved) { Refuse { reason: "incomplete evidence, stale lease or operator approval required" } }
   else { match gunbc.roadmap.roadmap_status.red_observation_validate(kind: gunbc.roadmap.roadmap_status.Probe, red_at: red, green_at: green, red_base: gunbc.roadmap.piece_history.text(doc: verdict, key: "red_base"), probe_ref: gunbc.roadmap.piece_history.text(doc: verdict, key: "probe_ref")) {
     gunbc.roadmap.roadmap_status.RedObsRefused { cause: _ } => Refuse { reason: "invalid control observation" }
@@ -315,6 +331,7 @@ fn batch(ctx: Context, ids: std.types.List<String>, kind: String, index: Int, pr
         if position < previous || any(ids.skip(n: 1), other => other == id) { Refuse { reason: "duplicate or reordered batch" } }
         else { match one(ctx: ctx, item: item, kind: kind, index: index) {
           Refuse { reason } => Refuse { reason: reason }
+          Later { reason } => Later { reason: reason }
           Append { events: more, token } => if count(ids) == 1 { Append { events: concat(events, more), token: token } }
             else { batch(ctx: ctx, ids: ids.skip(n: 1), kind: kind, index: index + 1, previous: position, events: concat(events, more)) }
         } }

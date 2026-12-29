@@ -34,10 +34,36 @@ fn replaces_whole(root: String) -> Bool {
   cut && before == 0 - 1 && first && one == 1 && second && refusals_at(path: path) == 2 && !extdeps.filesystem.filesystem_io.Filesystem.Read(path: concat(path, ".next")).success
 }
 
-fn evidence_at(root: String, store: String) -> Bool {
+fn control_at(worktree: String, store: String, red: String, base: String) -> String {
   let c = test.claim.roadmap.piece_acceptor_witness.put_back_context(token: "t1", now: 0)
-  gunbc.roadmap.piece_recorder.evidence_readable(ctx: gunbc.roadmap.piece_recorder.Context { snapshot: c.snapshot, principal: c.principal, now: c.now, at: c.at, day: c.day, request: c.request, probe_store: concat(root, store),
-    layout: gunbc.roadmap.roadmap_event_carrier.RoadmapEventCarrierLayout { repo_root: root as std.types.FilePath, worktree: root as std.types.FilePath, git_program: "/usr/bin/git", directory_program: "/usr/bin/install", remote: "origin" } })
+  let at = gunbc.roadmap.piece_recorder.Context { snapshot: c.snapshot, principal: c.principal, now: c.now, at: c.at, day: c.day, request: c.request, probe_store: store,
+    layout: gunbc.roadmap.roadmap_event_carrier.RoadmapEventCarrierLayout { repo_root: worktree as std.types.FilePath, worktree: worktree as std.types.FilePath, git_program: "/usr/bin/git", directory_program: "/usr/bin/install", remote: "origin" } }
+  let verdict = extdeps.languages.json.emit.json_object(members: [gunbc.roadmap.piece_history.string_member(key: "red_at", value: red), gunbc.roadmap.piece_history.string_member(key: "red_base", value: base),
+    gunbc.roadmap.piece_history.string_member(key: "commit", value: base), gunbc.roadmap.piece_history.string_member(key: "probe_ref", value: concat("red-control/", red))])
+  match gunbc.roadmap.piece_recorder.control_reading(ctx: at, verdict: verdict, merges: []) {
+    gunbc.roadmap.piece_recorder.ControlFound => "found"
+    gunbc.roadmap.piece_recorder.ControlInvalid => "invalid"
+    gunbc.roadmap.piece_recorder.ControlUnavailable { reason: _ } => "unavailable"
+  }
+}
+
+fn tells_evidence_apart(root: String) -> Bool {
+  let repo = concat(root, "/repo")
+  let store = concat(root, "/probes.git")
+  let begun = map([["init", "-q", "-b", "main", repo], ["init", "-q", "--bare", store]], a => git(dir: root, args: a))
+  let made = test.claim.roadmap.piece_control_wet_witness.folders(paths: [concat(repo, "/src")])
+  let base = test.claim.roadmap.piece_control_wet_witness.put(repo: repo, files: ["src/a"], text: "new")
+  let cloned = map(["/one", "/two"], d => git(dir: root, args: ["clone", "-q", repo, concat(root, d)]))
+  let red = test.claim.roadmap.piece_control_wet_witness.put(repo: repo, files: ["src/a"], text: "old")
+  let pushed = git(dir: repo, args: ["push", "-q", store, concat("HEAD:refs/heads/red-control/", red)])
+  let blob = git(dir: repo, args: ["rev-parse", "HEAD:src/a"])
+  let found = control_at(worktree: concat(root, "/one"), store: store, red: red, base: base)
+  let missing_ref = control_at(worktree: concat(root, "/two"), store: store, red: base, base: red)
+  let missing_store = control_at(worktree: concat(root, "/two"), store: concat(root, "/none.git"), red: red, base: base)
+  let object = join([store, "/objects/", substring(s: blob, start: 0, end: 2), "/", substring(s: blob, start: 2, end: string_length(s: blob))], "")
+  let damaged = extdeps.filesystem.filesystem_io.Filesystem.Delete(path: object).success
+  begun == ["", ""] && made && cloned == ["", ""] && pushed == "" && damaged
+    && [found, missing_ref, missing_store, control_at(worktree: concat(root, "/two"), store: store, red: red, base: base)] == ["found", "invalid", "unavailable", "unavailable"]
 }
 
 fn removes_or_says_so(root: String) -> Bool {
@@ -61,9 +87,7 @@ fn scoped(body: fn(String) -> Bool) -> Bool {
 
 test fn the_main_to_be_judged_is_fetched_into_the_source() -> Bool { scoped(body: fn(root) { finds_new_main(root: root) }) }
 
-test fn an_unreachable_evidence_store_is_told_apart_from_a_refusal() -> Bool {
-  scoped(body: fn(root) { git(dir: root, args: ["init", "-q", "--bare", concat(root, "/probes.git")]) == "" && evidence_at(root: root, store: "/probes.git") && !evidence_at(root: root, store: "/missing.git") })
-}
+test fn evidence_that_cannot_be_read_is_told_apart_from_evidence_that_is_wrong() -> Bool { scoped(body: fn(root) { tells_evidence_apart(root: root) }) }
 
 test fn an_old_confirmation_is_gone_only_when_it_was_removed_or_absent() -> Bool { scoped(body: fn(root) { removes_or_says_so(root: root) }) }
 
