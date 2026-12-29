@@ -360,10 +360,14 @@ fn anchored_host_key_scan_argv_text(row: gunbc.host.per_boot_console_pin.Anchore
   join(concat([cmd.program.invocation as String], cmd.arguments), " ")
 }
 
+data anchored_host_key_scan_registered_host: product.host_identity.HostIdentity = gunbc.fleet.fleet_host_identity.operator_host_4a10df
+
 fn anchored_host_key_scan_wet(host: product.host_identity.HostIdentity) -> String {
-  match anchored_host_row_for(host: host) {
-    std.optional.Absent => join(["scan refused: ", anchored_host_binding_refusal_reason(b: AnchoredBindingAnchorAbsent { cause: join(["no anchored row exists for ", host as String], "") }), "\n"], "")
-    std.optional.Present { value: row } => match gunbc.actions_run_binding.actions_variable_read(name: "GUNBC_HOST_KEY_READBACK_GO") {
+  match product.host_identity.host_identity_eq(a: host, b: anchored_host_key_scan_registered_host) {
+    false => join(["scan refused: the privileged_effect_registry entry for anchored_host_key_scan_wet names ", anchored_host_key_scan_registered_host as String, ", not ", host as String, "; nothing contacted, nothing minted.\n"], "")
+    true => match anchored_host_row_for(host: host) {
+      std.optional.Absent => join(["scan refused: ", anchored_host_binding_refusal_reason(b: AnchoredBindingAnchorAbsent { cause: join(["no anchored row exists for ", host as String], "") }), "\n"], "")
+      std.optional.Present { value: row } => match gunbc.actions_run_binding.actions_variable_read(name: "GUNBC_HOST_KEY_READBACK_GO") {
       gunbc.actions_run_binding.ActionsVariableAbsent { variable: v, detail: d } => join([
         "GATED: the ", row.host as String, " host-key readback does not run without a value in ", v, " (", d, ") ",
         "(it needs the operator's go for the live boot and scan); nothing contacted, nothing minted.\n",
@@ -381,6 +385,7 @@ fn anchored_host_key_scan_wet(host: product.host_identity.HostIdentity) -> Strin
           extdeps.shell.exec.ProcessOutputAbsent => join(["scan host=", row.host as String, " outcome=no-key-offered; nothing to anchor-match\n"], "")
           extdeps.shell.exec.ProcessRefused { exit_code: _, stderr: e } => join(["scan host=", row.host as String, " outcome=refused cause=", std.algebra.trim(s: e), "\n"], "")
         }
+      }
     }
   }
 }
