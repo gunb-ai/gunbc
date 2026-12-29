@@ -243,9 +243,12 @@ fn probe_refuses_with(body: v2.std.node.Node, reason: v2.std.node.Symbol) -> Boo
   }
 }
 
-fn probe_projects(body: v2.std.node.Node) -> Bool {
+fn probe_projects_as(
+  body: v2.std.node.Node,
+  expected: v2.std.compilers.target_model.TargetValueExpressionKind
+) -> Bool {
   match probe_value_expression(body: body) {
-    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => true
+    v2.std.diagnostic.Accepted { value: expr, diagnostics: _ } => expr.kind == expected
     v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
@@ -280,12 +283,6 @@ test fn value_position_conjunction_emits_the_target_conjunction() -> Bool {
 
 test fn value_position_disjunction_emits_the_target_disjunction() -> Bool {
   probe_emits(body: probe_disj(children: [probe_x(), probe_y()]), expected: "x || y")
-}
-
-test fn value_position_conjunction_and_disjunction_are_distinguished() -> Bool {
-  probe_emits(body: probe_conj(children: [probe_x(), probe_y()]), expected: "x && y")
-    && probe_emits(body: probe_disj(children: [probe_x(), probe_y()]), expected: "x || y")
-    && ("x && y" != "x || y")
 }
 
 test fn value_position_three_way_conjunction_emits_without_added_brackets() -> Bool {
@@ -473,7 +470,10 @@ test fn value_position_value_computation_refuses_under_its_own_name() -> Bool {
 }
 
 test fn value_position_arrow_projects_as_a_closure() -> Bool {
-  probe_projects(body: probe_closure_node())
+  probe_projects_as(
+    body: probe_closure_node(),
+    expected: v2.std.compilers.target_model.TargetValueExpressionKind.TargetValueExprClosure
+  )
 }
 
 test fn nested_conjunction_operand_of_conjunction_emits_flat() -> Bool {
@@ -523,4 +523,288 @@ test fn closure_as_operator_child_refuses_under_its_own_name() -> Bool {
     body: probe_apply(operator_child: probe_closure_node(), operands: [probe_x()]),
     reason: ^target_value_expr_reason_arrow_callee_not_a_callable
   )
+}
+
+fn probe_binding_ref_expr_wire(binding: v2.std.node.Symbol) -> v2.std.node.Node {
+  v2.std.node.node_synthetic(
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^target_value_expression_binding_ref_atom } },
+    children: [probe_named_edge(name: ^target_value_expr_field_binding, target: probe_atom(id: binding))]
+  )
+}
+
+fn probe_primitive_apply_wire(
+  operation: v2.std.compilers.target_model.CanonicalOperation,
+  operand_wires: std.types.List<v2.std.node.Node>
+) -> v2.std.node.Node {
+  v2.std.node.node_synthetic(
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^target_value_expression_primitive_apply_atom } },
+    children: std.algebra.list_append(
+      left: [
+        probe_named_edge(
+          name: ^target_value_expr_field_operation,
+          target: probe_operator_node(operation: operation)
+        )
+      ],
+      right: std.algebra.list_map(
+        xs: operand_wires,
+        f: fn(w) { probe_named_edge(name: ^target_value_expr_field_operand, target: w) }
+      )
+    )
+  )
+}
+
+fn probe_primitive_apply_expr(
+  operation: v2.std.compilers.target_model.CanonicalOperation,
+  operand_wires: std.types.List<v2.std.node.Node>
+) -> v2.std.compilers.target_model.TargetValueExpression {
+  v2.std.compilers.target_model.TargetValueExpression {
+    kind: v2.std.compilers.target_model.TargetValueExpressionKind.TargetValueExprPrimitiveApply,
+    node: probe_primitive_apply_wire(operation: operation, operand_wires: operand_wires)
+  }
+}
+
+fn probe_expr_refuses_with_catalog_reason(
+  expr: v2.std.compilers.target_model.TargetValueExpression,
+  operator_catalog: v2.std.node.Node,
+  reason: v2.std.node.Symbol
+) -> Bool {
+  match probe_rust_text_with_catalog(expr: expr, operator_catalog: operator_catalog) {
+    v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.diagnostics_fatal(d: d).reason == reason
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+  }
+}
+
+fn probe_operator_row_wire(grouping_wires: std.types.List<v2.std.node.Node>) -> v2.std.node.Node {
+  v2.std.compilers.target_model.target_model_type_conj_node(
+    children: std.algebra.list_append(
+      left: [
+        probe_named_edge(
+          name: ^target_operator_realization_field_operation,
+          target: probe_operator_node(operation: v2.std.compilers.target_model.canonical_operation_op_add())
+        ),
+        probe_named_edge(
+          name: ^target_operator_realization_field_shape,
+          target: v2.std.compilers.target_model.target_model_operator_shape_wire_node(
+            shape: v2.std.compilers.target_model.TargetOperatorShape.InfixToken {
+              token: ^rust_token_plus
+            }
+          )
+        )
+      ],
+      right: std.algebra.list_map(
+        xs: grouping_wires,
+        f: fn(w) { probe_named_edge(name: ^target_operator_realization_field_grouping, target: w) }
+      )
+    )
+  )
+}
+
+fn probe_grouping_wire(
+  power: v2.std.node.Node,
+  associativity: std.optional.Optional<v2.std.node.Node>
+) -> v2.std.node.Node {
+  match associativity {
+    std.optional.Absent =>
+      v2.std.compilers.target_model.target_model_type_conj_node(
+        children: [
+          probe_named_edge(name: ^target_operator_grouping_field_binding_power, target: power)
+        ]
+      )
+    std.optional.Present { value: associativity_wire } =>
+      v2.std.compilers.target_model.target_model_type_conj_node(
+        children: [
+          probe_named_edge(name: ^target_operator_grouping_field_binding_power, target: power),
+          probe_named_edge(name: ^target_operator_grouping_field_associativity, target: associativity_wire)
+        ]
+      )
+  }
+}
+
+fn probe_leaf_atom_with_children(sym: v2.std.node.Symbol) -> v2.std.node.Node {
+  v2.std.node.node_synthetic(
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: sym } },
+    children: [probe_positional(target: probe_atom(id: ^dag_binding_param_x))]
+  )
+}
+
+test fn binding_ref_operand_with_two_binding_fields_refuses() -> Bool {
+  probe_expr_refuses_with_catalog_reason(
+    expr: probe_primitive_apply_expr(
+      operation: v2.std.compilers.target_model.canonical_operation_op_add(),
+      operand_wires: [
+        v2.std.node.node_synthetic(
+          kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^target_value_expression_binding_ref_atom } },
+          children: [
+            probe_named_edge(name: ^target_value_expr_field_binding, target: probe_atom(id: ^dag_binding_param_x)),
+            probe_named_edge(name: ^target_value_expr_field_binding, target: probe_atom(id: ^dag_binding_param_y))
+          ]
+        ),
+        probe_binding_ref_expr_wire(binding: ^dag_binding_param_y)
+      ]
+    ),
+    operator_catalog: v2.extdeps.languages.rust.rust_operator_realizations_catalog_node(),
+    reason: ^target_value_expr_operand_wire_malformed
+  )
+}
+
+test fn operand_unchanged_row_with_grouping_refuses() -> Bool {
+  probe_refuses_with_catalog_reason(
+    body: probe_transform(
+      operation: v2.std.compilers.target_model.canonical_operation_op_add(),
+      operands: [probe_x(), probe_y()]
+    ),
+    operator_catalog: v2.std.compilers.target_model.target_operator_realizations_catalog_node(
+      rows: [
+        v2.std.compilers.target_model.target_operator_realization_node_with_grouping(
+          operation: v2.std.compilers.target_model.canonical_operation_op_add(),
+          shape: v2.std.compilers.target_model.TargetOperatorShape.OperandUnchanged,
+          grouping: v2.std.compilers.target_model.TargetOperatorGrouping {
+            binding_power: 12,
+            associativity: std.optional.optional_present(v2.std.compilers.target_model.TargetOperatorAssociativityLeft)
+          }
+        )
+      ]
+    ),
+    reason: ^target_operator_realization_wire_malformed
+  )
+}
+
+test fn grouping_row_with_empty_power_text_refuses() -> Bool {
+  probe_refuses_with_catalog_reason(
+    body: probe_transform(
+      operation: v2.std.compilers.target_model.canonical_operation_op_add(),
+      operands: [probe_x(), probe_y()]
+    ),
+    operator_catalog: v2.std.compilers.target_model.target_operator_realizations_catalog_node(
+      rows: [
+        probe_operator_row_wire(
+          grouping_wires: [
+            probe_grouping_wire(
+              power: probe_atom(id: v2.std.node.symbol_intern_lexeme(lexeme: "")),
+              associativity: std.optional.optional_present(
+                value: probe_atom(id: ^target_operator_associativity_left)
+              )
+            )
+          ]
+        )
+      ]
+    ),
+    reason: ^target_operator_realization_wire_malformed
+  )
+}
+
+test fn grouping_row_with_children_on_power_atom_refuses() -> Bool {
+  probe_refuses_with_catalog_reason(
+    body: probe_transform(
+      operation: v2.std.compilers.target_model.canonical_operation_op_add(),
+      operands: [probe_x(), probe_y()]
+    ),
+    operator_catalog: v2.std.compilers.target_model.target_operator_realizations_catalog_node(
+      rows: [
+        probe_operator_row_wire(
+          grouping_wires: [
+            probe_grouping_wire(
+              power: probe_leaf_atom_with_children(sym: v2.std.node.symbol_intern_lexeme(lexeme: "12")),
+              associativity: std.optional.optional_present(
+                value: probe_atom(id: ^target_operator_associativity_left)
+              )
+            )
+          ]
+        )
+      ]
+    ),
+    reason: ^target_operator_realization_wire_malformed
+  )
+}
+
+test fn grouping_row_with_children_on_associativity_atom_refuses() -> Bool {
+  probe_refuses_with_catalog_reason(
+    body: probe_transform(
+      operation: v2.std.compilers.target_model.canonical_operation_op_add(),
+      operands: [probe_x(), probe_y()]
+    ),
+    operator_catalog: v2.std.compilers.target_model.target_operator_realizations_catalog_node(
+      rows: [
+        probe_operator_row_wire(
+          grouping_wires: [
+            probe_grouping_wire(
+              power: probe_atom(id: v2.std.node.symbol_intern_lexeme(lexeme: "12")),
+              associativity: std.optional.optional_present(
+                probe_leaf_atom_with_children(sym: ^target_operator_associativity_left)
+              )
+            )
+          ]
+        )
+      ]
+    ),
+    reason: ^target_operator_realization_wire_malformed
+  )
+}
+
+test fn malformed_catalog_row_naming_operation_refuses() -> Bool {
+  probe_refuses_with_catalog_reason(
+    body: probe_transform(
+      operation: v2.std.compilers.target_model.canonical_operation_op_add(),
+      operands: [probe_x(), probe_y()]
+    ),
+    operator_catalog: v2.std.compilers.target_model.target_operator_realizations_catalog_node(
+      rows: [
+        v2.std.compilers.target_model.target_operator_realization_node_with_grouping(
+          operation: v2.std.compilers.target_model.canonical_operation_op_add(),
+          shape: v2.std.compilers.target_model.TargetOperatorShape.InfixToken {
+            token: ^rust_token_plus
+          },
+          grouping: v2.std.compilers.target_model.TargetOperatorGrouping {
+            binding_power: 4,
+            associativity: std.optional.optional_present(v2.std.compilers.target_model.TargetOperatorAssociativityLeft)
+          }
+        ),
+        probe_operator_row_wire(
+          grouping_wires: [
+            probe_grouping_wire(
+              power: probe_atom(id: v2.std.node.symbol_intern_lexeme(lexeme: "12")),
+              associativity: std.optional.optional_absent()
+            ),
+            probe_grouping_wire(
+              power: probe_atom(id: v2.std.node.symbol_intern_lexeme(lexeme: "13")),
+              associativity: std.optional.optional_absent()
+            )
+          ]
+        )
+      ]
+    ),
+    reason: ^target_operator_realization_row_malformed
+  )
+}
+
+test fn conditional_left_operand_of_conjunction_emits_bracketed() -> Bool {
+  match probe_rust_text_with_catalog(
+    expr: probe_primitive_apply_expr(
+      operation: v2.std.compilers.target_model.canonical_operation_op_and(),
+      operand_wires: [
+        v2.std.node.node_synthetic(
+          kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^target_value_expression_conditional_atom } },
+          children: [
+            probe_named_edge(
+              name: ^target_value_expr_field_branch_condition,
+              target: probe_binding_ref_expr_wire(binding: ^dag_binding_param_x)
+            ),
+            probe_named_edge(
+              name: ^target_value_expr_field_branch_then_arm,
+              target: probe_binding_ref_expr_wire(binding: ^dag_binding_param_y)
+            ),
+            probe_named_edge(
+              name: ^target_value_expr_field_branch_else_arm,
+              target: probe_binding_ref_expr_wire(binding: ^dag_binding_param_x)
+            )
+          ]
+        ),
+        probe_binding_ref_expr_wire(binding: ^dag_binding_param_y)
+      ]
+    ),
+    operator_catalog: v2.extdeps.languages.rust.rust_operator_realizations_catalog_node()
+  ) {
+    v2.std.diagnostic.Accepted { value: text, diagnostics: _ } => text == "(if x { y } else  { x }) && y"
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+  }
 }
