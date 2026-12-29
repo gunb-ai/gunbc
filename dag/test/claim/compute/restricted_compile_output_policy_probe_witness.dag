@@ -53,9 +53,11 @@ test fn the_probe_runs_right_after_the_build_and_before_the_compile_or_claims_an
   let label = w_index_of(lines: starts, matches: l => l == "ExecStart=/usr/bin/echo start-step output-policy")
   let probe = w_index_of(lines: starts, matches: l => l == w_probe_line)
   let run = w_index_of(lines: starts, matches: l => l == "ExecStart=/usr/bin/echo start-step run")
+  let store = w_index_of(lines: starts, matches: l => l == "ExecStart=/usr/bin/mkdir -m 0700 -- /tmp/.remote-compile/resolved-programs")
   let compile = w_index_of(lines: starts, matches: l => std.algebra.string_contains(s: l, pattern: " compile --source-root dag "))
   build >= 0
     && label == build + 1 && probe == build + 2 && run == build + 3
+    && store == compile - 1 && store > run
     && compile == run + 1 + count(gunbc.compute.restricted_compile_units.restricted_compile_built_binary_commands()) + count(gunbc.compute.restricted_compile_units.restricted_compile_supplied_commands())
     && !w_any_between(lines: starts, after: run, before: compile, matches: l => std.algebra.string_contains(s: l, pattern: "/gunbc --") || std.algebra.string_contains(s: l, pattern: "/gunbc compile") || std.algebra.string_contains(s: l, pattern: "/gunbc test"))
     && count(starts |> filter(l => std.algebra.string_contains(s: l, pattern: gunbc.output_policy.require_output_policy_flag as String))) == 1

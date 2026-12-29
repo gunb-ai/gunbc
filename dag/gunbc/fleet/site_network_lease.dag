@@ -131,20 +131,12 @@ fn bmc_address_from_site_lease(capture: SiteNetworkLeaseCapture, mac: extdeps.ne
   if extdeps.network.mac.mac_address_is_null(addr: mac) {
     NullMacQuery { mac: mac, captured_at: capture.captured_at, now: now }
   } else {
-    match extdeps.clock.captured_instant_band(instant: capture.captured_at) {
-      std.optional.Absent => CaptureOrderingIndeterminate { captured_at: capture.captured_at, now: now }
-      std.optional.Present { value: cband } =>
-        match extdeps.clock.captured_instant_band(instant: now) {
-          std.optional.Absent => CaptureOrderingIndeterminate { captured_at: capture.captured_at, now: now }
-          std.optional.Present { value: nband } =>
-            if nband.high < cband.low {
-              CaptureAfterNow { captured_at: capture.captured_at, now: now }
-            } else if cband.high > nband.low {
-              CaptureOrderingIndeterminate { captured_at: capture.captured_at, now: now }
-            } else {
-              resolve_mac_rows(capture: capture, mac: mac, captured_low: cband.low, captured_high: cband.high, now_low: nband.low, now_high: nband.high, now: now)
-            }
-        }
+    match extdeps.clock.capture_versus_now(captured_at: capture.captured_at, now: now) {
+      extdeps.clock.CaptureAfterNow { captured_low: _, captured_high: _, now_low: _, now_high: _ } =>
+        CaptureAfterNow { captured_at: capture.captured_at, now: now }
+      extdeps.clock.CaptureCannotBeOrdered => CaptureOrderingIndeterminate { captured_at: capture.captured_at, now: now }
+      extdeps.clock.CaptureBeforeNow { captured_low: captured_low, captured_high: captured_high, now_low: now_low, now_high: now_high } =>
+        resolve_mac_rows(capture: capture, mac: mac, captured_low: captured_low, captured_high: captured_high, now_low: now_low, now_high: now_high, now: now)
     }
   }
 }
