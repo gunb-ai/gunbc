@@ -75,10 +75,8 @@ type SiteRouterLanDeviation
   | LanDhcpNetworkMissing { network: std.types.NonEmptyStr }
   | LanDhcpServerMissing { interface: std.types.NonEmptyStr }
   | LanDhcpServerPoolDiffers { id: String, server: String, reported: String }
-  | RetiredLanAddress { id: String, address: String }
-  | RetiredDhcpNetwork { id: String, network: String }
-  | RetirementBlocked { item: String, range: String, lease_unread: Bool }
-  | RetirementAwaiting { item: String, range: String, inside_address: String }
+  | LanRangeUnread { kind: std.types.NonEmptyStr, range: String }
+  | LanCollision { declared_kind: std.types.NonEmptyStr, declared: String, existing_kind: std.types.NonEmptyStr, existing: String }
 
 type LeaseField = FieldNotNamed | FieldUnread | FieldHost { address: extdeps.network.ipv4.Ipv4Address, text: String }
 
@@ -136,60 +134,81 @@ fn parse_range(text: String) -> std.optional.Optional<extdeps.network.ipv4.Ipv4I
   }
 }
 
-type RetiredItem sole_constructor { item: String, id: String, range: String, removable: SiteRouterLanDeviation }
+type LeftoverKind = KindAddress | KindDhcpNetwork | KindPool
 
-type ItemOutcome sole_constructor {
-  item: String
-  range: String
-  removable: SiteRouterLanDeviation
-  free: Bool
-  unread: Bool
-  lease_unread: Bool
-  unread_range: String
-  occupied: Bool
-  inside: String
-}
-
-fn item_outcome(it: RetiredItem, leases: std.types.List<extdeps.mikrotik.routeros.RouterOsDhcpLeaseWire>) -> ItemOutcome {
-  match parse_range(text: it.range) {
-    std.optional.Absent => ItemOutcome { item: it.item, range: it.range, removable: it.removable, free: false, unread: true, lease_unread: false, unread_range: "", occupied: false, inside: "" }
-    std.optional.Present { value: netv } =>
-      let shown = extdeps.network.ipv4.render_ipv4_cidr(addr: netv.address, prefix: netv.prefix) as String
-      let vs = map(leases, l => lease_verdict(net: netv, l: l))
-      match first(filter(vs, v => match v { VerdictUnread => true  _ => false })) {
-        std.optional.Present { value: _ } => ItemOutcome { item: it.item, range: it.range, removable: it.removable, free: false, unread: true, lease_unread: true, unread_range: shown, occupied: false, inside: "" }
-        std.optional.Absent => match first(filter(vs, v => match v { VerdictInside { host: _ } => true  _ => false })) {
-          std.optional.Present { value: VerdictInside { host: t } } => ItemOutcome { item: it.item, range: it.range, removable: it.removable, free: false, unread: false, lease_unread: false, unread_range: "", occupied: true, inside: t }
-          std.optional.Present { value: _ } => ItemOutcome { item: it.item, range: it.range, removable: it.removable, free: false, unread: true, lease_unread: true, unread_range: shown, occupied: false, inside: "" }
-          std.optional.Absent => ItemOutcome { item: it.item, range: it.range, removable: it.removable, free: true, unread: false, lease_unread: false, unread_range: "", occupied: false, inside: "" }
-        }
-      }
+fn leftover_kind_name(k: LeftoverKind) -> std.types.NonEmptyStr {
+  match k {
+    KindAddress => "address" as std.types.NonEmptyStr
+    KindDhcpNetwork => "dhcp-network" as std.types.NonEmptyStr
+    KindPool => "pool" as std.types.NonEmptyStr
   }
 }
 
-type RetirementDecision
-  = RetirementAllFree
-  | RetirementSomeBlocked { item: String, range: String, lease_unread: Bool }
-  | RetirementSomeAwaiting { item: String, range: String, inside_address: String }
+type InUse = UseFree | UseInUse { host: String } | UseUnread
 
-fn retirement_decision(items: std.types.List<RetiredItem>, leases: std.types.List<extdeps.mikrotik.routeros.RouterOsDhcpLeaseWire>) -> RetirementDecision {
-  let outs = map(items, it => item_outcome(it: it, leases: leases))
-  match first(filter(outs, o => o.unread)) {
-    std.optional.Present { value: o } => RetirementSomeBlocked { item: o.item, range: o.unread_range, lease_unread: o.lease_unread }
-    std.optional.Absent =>
-      match first(filter(outs, o => o.occupied)) {
-        std.optional.Present { value: o } => RetirementSomeAwaiting { item: o.item, range: o.range, inside_address: o.inside }
-        std.optional.Absent => RetirementAllFree
-      }
+fn in_use_text(u: InUse) -> std.types.NonEmptyStr {
+  match u {
+    UseFree => "no lease and no active address was read; check it yourself" as std.types.NonEmptyStr
+    UseInUse { host: h } => join(["in use by ", h], "") as std.types.NonEmptyStr
+    UseUnread => "usage unread" as std.types.NonEmptyStr
   }
 }
 
-fn retirement_deviations(items: std.types.List<RetiredItem>, leases: std.types.List<extdeps.mikrotik.routeros.RouterOsDhcpLeaseWire>) -> std.types.List<SiteRouterLanDeviation> {
-  match retirement_decision(items: items, leases: leases) {
-    RetirementAllFree => map(items, it => it.removable)
-    RetirementSomeBlocked { item: i, range: r, lease_unread: u } => [ RetirementBlocked { item: i, range: r, lease_unread: u } ]
-    RetirementSomeAwaiting { item: i, range: r, inside_address: t } => [ RetirementAwaiting { item: i, range: r, inside_address: t } ]
+type LanLeftover sole_constructor { kind: LeftoverKind, name: String, range: String, in_use: InUse }
+
+fn leftover_text(l: LanLeftover) -> std.types.NonEmptyStr {
+  join([leftover_kind_name(k: l.kind) as String, " ", l.name, " ", l.range, " (", in_use_text(u: l.in_use) as String, ")"], "") as std.types.NonEmptyStr
+}
+
+type LanUnattributed sole_constructor { networks: Int, pools: Int }
+
+fn in_use(net: extdeps.network.ipv4.Ipv4InterfaceAddress, leases: std.types.List<extdeps.mikrotik.routeros.RouterOsDhcpLeaseWire>) -> InUse {
+  let vs = map(leases, l => lease_verdict(net: net, l: l))
+  match first(filter(vs, v => match v { VerdictUnread => true  _ => false })) {
+    std.optional.Present { value: _ } => UseUnread
+    std.optional.Absent => match first(filter(vs, v => match v { VerdictInside { host: _ } => true  _ => false })) {
+      std.optional.Present { value: VerdictInside { host: t } } => UseInUse { host: t }
+      std.optional.Present { value: _ } => UseUnread
+      std.optional.Absent => UseFree
+    }
   }
+}
+
+fn host_range(text: String) -> std.optional.Optional<extdeps.network.ipv4.Ipv4InterfaceAddress> {
+  match extdeps.network.ipv4.parse_ipv4_address(text: text) {
+    extdeps.network.ipv4.Ipv4Parsed { address: addr } => std.optional.Present { value: extdeps.network.ipv4.Ipv4InterfaceAddress { address: addr, prefix: 32 } }
+    extdeps.network.ipv4.Ipv4ParseFailed { error: _ } => std.optional.Absent
+  }
+}
+
+fn range_within(r: extdeps.network.ipv4.Ipv4InterfaceAddress, subnets: std.types.List<extdeps.network.ipv4.Ipv4InterfaceAddress>) -> Bool {
+  any(subnets, s => extdeps.network.ipv4.ipv4_interface_addresses_overlap(a: r, b: s))
+}
+
+fn pool_endpoints_within(ranges: String, s: extdeps.network.ipv4.Ipv4InterfaceAddress) -> Bool {
+  let segments = filter(split(s: ranges, delimiter: ","), x => x != "")
+  let ends = flat_map(segments, seg => filter(split(s: seg, delimiter: "-"), e => e != ""))
+  all(ends, e => match host_range(text: e) {
+    std.optional.Present { value: ep } => extdeps.network.ipv4.ipv4_interface_addresses_overlap(a: ep, b: s)
+    std.optional.Absent => false
+  })
+}
+
+fn pool_within_one(ranges: String, subnets: std.types.List<extdeps.network.ipv4.Ipv4InterfaceAddress>) -> Bool {
+  any(subnets, s => pool_endpoints_within(ranges: ranges, s: s))
+}
+
+fn pool_ranges_read(ranges: String) -> Bool {
+  let segments = filter(split(s: ranges, delimiter: ","), x => x != "")
+  let ends = flat_map(segments, seg => filter(split(s: seg, delimiter: "-"), e => e != ""))
+  all(ends, e => match host_range(text: e) { std.optional.Present { value: _ } => true  std.optional.Absent => false })
+}
+
+fn bridge_subnet_list(addresses: std.types.List<extdeps.mikrotik.routeros.RouterOsAddressWire>, bridge: String) -> std.optional.Optional<std.types.List<extdeps.network.ipv4.Ipv4InterfaceAddress>> {
+  let on_bridge = filter(addresses, a => a.interface == bridge)
+  let parsed = map(on_bridge, a => parse_range(text: a.address))
+  if any(parsed, o => match o { std.optional.Absent => true  std.optional.Present { value: _ } => false }) { std.optional.Absent }
+  else { std.optional.Present { value: map(parsed, o => match o { std.optional.Present { value: v } => v  std.optional.Absent => extdeps.network.ipv4.Ipv4InterfaceAddress { address: extdeps.network.ipv4.ipv4_address(octet1: 0, octet2: 0, octet3: 0, octet4: 0), prefix: 0 } }) } }
 }
 fn server_pool(v: extdeps.mikrotik.routeros.RouterOsDhcpServerWire) -> String {
   match v.address_pool {
@@ -219,15 +238,85 @@ fn site_router_lan_deviations(goal: SiteRouterLanIntent, addresses: std.types.Li
       if server_pool(v: v) == (goal.pool_name as String) { [] }
       else { [LanDhcpServerPoolDiffers { id: v.id, server: v.name, reported: server_pool(v: v) }] }
   }
-  let retired_addresses = filter(on_bridge, a => a.address != (goal.address as String))
   let pending = address + pool + network + server
-  let retirement = if std.algebra.length(xs: pending) != 0 { [] }
-    else {
-      let items = map(retired_addresses, a => RetiredItem { item: "address", id: a.id, range: a.address, removable: RetiredLanAddress { id: a.id, address: a.address } })
-        + map(filter(observed.networks, n => n.address != (goal.network as String)), n => RetiredItem { item: "network", id: n.id, range: n.address, removable: RetiredDhcpNetwork { id: n.id, network: n.address } })
-      retirement_deviations(items: items, leases: observed.leases)
-    }
-  pending + retirement
+  let unread =
+    (filter(on_bridge, a => match parse_range(text: a.address) { std.optional.Absent => true  std.optional.Present { value: _ } => false })
+      |> map(a => LanRangeUnread { kind: "address" as std.types.NonEmptyStr, range: a.address }))
+    + (filter(observed.networks, n => match parse_range(text: n.address) { std.optional.Absent => true  std.optional.Present { value: _ } => false })
+      |> map(n => LanRangeUnread { kind: "dhcp-network" as std.types.NonEmptyStr, range: n.address }))
+    + (filter(observed.pools, p => !pool_ranges_read(ranges: p.ranges))
+      |> map(p => LanRangeUnread { kind: "pool" as std.types.NonEmptyStr, range: p.ranges }))
+  let collisions = site_router_lan_collisions(goal: goal, declared: pending, addresses: addresses, observed: observed)
+  pending + unread + collisions
+}
+
+fn collision_of(declared_kind: std.types.NonEmptyStr, declared: String, existing_kind: std.types.NonEmptyStr, existing: String) -> SiteRouterLanDeviation {
+  LanCollision { declared_kind: declared_kind, declared: declared, existing_kind: existing_kind, existing: existing }
+}
+
+fn site_router_lan_collisions(goal: SiteRouterLanIntent, declared: std.types.List<SiteRouterLanDeviation>, addresses: std.types.List<extdeps.mikrotik.routeros.RouterOsAddressWire>, observed: SiteRouterLanWire) -> std.types.List<SiteRouterLanDeviation> {
+  let want_networks = flat_map(declared, d => match d { LanDhcpNetworkMissing { network: n } => [n as String]  _ => [] })
+  let want_pools = flat_map(declared, d => match d { LanPoolMissing { name: _, ranges: r } => [r as String]  _ => [] })
+  let want_addrs = flat_map(declared, d => match d { LanAddressMissing { address: a, interface: _ } => [a as String]  _ => [] })
+  let foreign_addrs = filter(addresses, a => a.address != (goal.address as String))
+  let foreign_nets = filter(observed.networks, n => n.address != (goal.network as String))
+  let foreign_pools = filter(observed.pools, p => p.name != (goal.pool_name as String))
+  let net_clashes = flat_map(want_networks, w => match parse_range(text: w) {
+    std.optional.Absent => []
+    std.optional.Present { value: v } =>
+      (filter(foreign_nets, o => match parse_range(text: o.address) { std.optional.Present { value: ov } => extdeps.network.ipv4.ipv4_interface_addresses_overlap(a: v, b: ov)  std.optional.Absent => false })
+        |> map(o => collision_of(declared_kind: "dhcp-network" as std.types.NonEmptyStr, declared: w, existing_kind: "dhcp-network" as std.types.NonEmptyStr, existing: o.address)))
+      + (filter(foreign_pools, o => any(flat_map(filter(split(s: o.ranges, delimiter: ","), x => x != ""), seg => filter(split(s: seg, delimiter: "-"), e => e != "")), e => match host_range(text: e) { std.optional.Present { value: ep } => extdeps.network.ipv4.ipv4_interface_addresses_overlap(a: v, b: ep)  std.optional.Absent => false }))
+        |> map(o => collision_of(declared_kind: "dhcp-network" as std.types.NonEmptyStr, declared: w, existing_kind: "pool" as std.types.NonEmptyStr, existing: o.ranges)))
+      + (filter(foreign_addrs, o => match parse_range(text: o.address) { std.optional.Present { value: ov } => extdeps.network.ipv4.ipv4_interface_addresses_overlap(a: v, b: ov)  std.optional.Absent => false })
+        |> map(o => collision_of(declared_kind: "dhcp-network" as std.types.NonEmptyStr, declared: w, existing_kind: "address" as std.types.NonEmptyStr, existing: o.address)))
+  })
+  let pool_clashes = flat_map(want_pools, pranges => {
+      let eps = flat_map(filter(split(s: pranges, delimiter: ","), x => x != ""), seg => filter(split(s: seg, delimiter: "-"), e => e != ""))
+        |> flat_map(e => match host_range(text: e) { std.optional.Present { value: v } => [v]  std.optional.Absent => [] })
+      (filter(foreign_pools, o => any(eps, ep => any(flat_map(filter(split(s: o.ranges, delimiter: ","), x => x != ""), seg => filter(split(s: seg, delimiter: "-"), x => x != "")), x => match host_range(text: x) { std.optional.Present { value: xo } => extdeps.network.ipv4.ipv4_interface_addresses_overlap(a: ep, b: xo)  std.optional.Absent => false })))
+        |> map(o => collision_of(declared_kind: "pool" as std.types.NonEmptyStr, declared: pranges, existing_kind: "pool" as std.types.NonEmptyStr, existing: o.ranges)))
+      + (filter(foreign_nets, o => match parse_range(text: o.address) { std.optional.Present { value: ov } => any(eps, ep => extdeps.network.ipv4.ipv4_interface_addresses_overlap(a: ep, b: ov))  std.optional.Absent => false })
+        |> map(o => collision_of(declared_kind: "pool" as std.types.NonEmptyStr, declared: pranges, existing_kind: "dhcp-network" as std.types.NonEmptyStr, existing: o.address)))
+      + (filter(foreign_addrs, o => match parse_range(text: o.address) { std.optional.Present { value: ov } => any(eps, ep => extdeps.network.ipv4.ipv4_interface_addresses_overlap(a: ep, b: ov))  std.optional.Absent => false })
+        |> map(o => collision_of(declared_kind: "pool" as std.types.NonEmptyStr, declared: pranges, existing_kind: "address" as std.types.NonEmptyStr, existing: o.address)))
+    })
+  let addr_clashes = flat_map(want_addrs, w => match parse_range(text: concat(w, "/32")) {
+    std.optional.Absent => []
+    std.optional.Present { value: v } =>
+      filter(foreign_addrs, o => match parse_range(text: o.address) { std.optional.Present { value: ov } => extdeps.network.ipv4.ipv4_interface_addresses_overlap(a: v, b: ov)  std.optional.Absent => false })
+        |> map(o => collision_of(declared_kind: "address" as std.types.NonEmptyStr, declared: w, existing_kind: "address" as std.types.NonEmptyStr, existing: o.address))
+  })
+  net_clashes + pool_clashes + addr_clashes
+}
+
+fn site_router_lan_leftovers(goal: SiteRouterLanIntent, addresses: std.types.List<extdeps.mikrotik.routeros.RouterOsAddressWire>, observed: SiteRouterLanWire) -> std.types.List<LanLeftover> {
+  match bridge_subnet_list(addresses: addresses, bridge: goal.bridge as String) {
+    std.optional.Absent => []
+    std.optional.Present { value: subnets } =>
+      let addr_leftovers = flat_map(filter(addresses, a => a.interface == (goal.bridge as String) && a.address != (goal.address as String)), a => match parse_range(text: a.address) {
+        std.optional.Absent => []
+        std.optional.Present { value: v } => [LanLeftover { kind: KindAddress, name: a.interface, range: a.address, in_use: in_use(net: v, leases: observed.leases) }]
+      })
+      let net_leftovers = flat_map(filter(observed.networks, n => n.address != (goal.network as String)), n => match parse_range(text: n.address) {
+        std.optional.Absent => []
+        std.optional.Present { value: v } => if range_within(r: v, subnets: subnets) { [LanLeftover { kind: KindDhcpNetwork, name: n.id, range: n.address, in_use: in_use(net: v, leases: observed.leases) }] } else { [] }
+      })
+      let pool_leftovers = flat_map(filter(observed.pools, p => p.name != (goal.pool_name as String)), p => if pool_within_one(ranges: p.ranges, subnets: subnets) { [LanLeftover { kind: KindPool, name: p.name, range: p.ranges, in_use: in_use(net: extdeps.network.ipv4.Ipv4InterfaceAddress { address: extdeps.network.ipv4.ipv4_address(octet1: 0, octet2: 0, octet3: 0, octet4: 0), prefix: 0 }, leases: []) }] } else { [] })
+      addr_leftovers + net_leftovers + pool_leftovers
+  }
+}
+
+fn site_router_lan_unattributed(goal: SiteRouterLanIntent, addresses: std.types.List<extdeps.mikrotik.routeros.RouterOsAddressWire>, observed: SiteRouterLanWire) -> LanUnattributed {
+  match bridge_subnet_list(addresses: addresses, bridge: goal.bridge as String) {
+    std.optional.Absent => LanUnattributed { networks: std.algebra.length(xs: observed.networks), pools: std.algebra.length(xs: observed.pools) }
+    std.optional.Present { value: subnets } =>
+      let networks = filter(observed.networks, n => n.address != (goal.network as String))
+        |> filter(n => match parse_range(text: n.address) { std.optional.Absent => false  std.optional.Present { value: v } => !range_within(r: v, subnets: subnets) })
+      let pools = filter(observed.pools, p => p.name != (goal.pool_name as String))
+        |> filter(p => !pool_within_one(ranges: p.ranges, subnets: subnets))
+      LanUnattributed { networks: std.algebra.length(xs: networks), pools: std.algebra.length(xs: pools) }
+  }
 }
 
 type SiteRouterLanRemedy
@@ -240,8 +329,6 @@ type SiteRouterLanChange
   | AddLanPool { name: std.types.NonEmptyStr, ranges: std.types.NonEmptyStr }
   | AddLanDhcpNetwork { network: std.types.NonEmptyStr, gateway: std.types.NonEmptyStr }
   | SetLanDhcpServerPool { id: String, pool: std.types.NonEmptyStr }
-  | RemoveRetiredAddress { id: String }
-  | RemoveRetiredDhcpNetwork { id: String }
 
 fn site_router_lan_remedy(goal: SiteRouterLanIntent, d: SiteRouterLanDeviation) -> SiteRouterLanRemedy {
   match d {
@@ -252,10 +339,8 @@ fn site_router_lan_remedy(goal: SiteRouterLanIntent, d: SiteRouterLanDeviation) 
     LanDhcpNetworkMissing { network: n } => SiteRouterLanRemedied { change: AddLanDhcpNetwork { network: n, gateway: goal.gateway } }
     LanDhcpServerMissing { interface: _ } => SiteRouterLanUnremedied
     LanDhcpServerPoolDiffers { id: i, server: _, reported: _ } => SiteRouterLanRemedied { change: SetLanDhcpServerPool { id: i, pool: goal.pool_name } }
-    RetirementBlocked { item: _, range: _, lease_unread: _ } => SiteRouterLanUnremedied
-    RetirementAwaiting { item: _, range: _, inside_address: _ } => SiteRouterLanAwaiting
-    RetiredLanAddress { id: i, address: _ } => SiteRouterLanRemedied { change: RemoveRetiredAddress { id: i } }
-    RetiredDhcpNetwork { id: i, network: _ } => SiteRouterLanRemedied { change: RemoveRetiredDhcpNetwork { id: i } }
+    LanRangeUnread { kind: _, range: _ } => SiteRouterLanUnremedied
+    LanCollision { declared_kind: _, declared: _, existing_kind: _, existing: _ } => SiteRouterLanUnremedied
   }
 }
 
@@ -286,16 +371,6 @@ fn apply_site_router_lan_change(base: String, username: String, password: Secret
       }
     SetLanDhcpServerPool { id: i, pool: p } =>
       match extdeps.mikrotik.routeros.routeros.Rest.SetDhcpServerPool(base: base, username: username, password: password, id: i, address_pool: p as String) {
-        extdeps.transports.rest.RestAnswered { answer: _ } => SiteRouterLanChangeApplied
-        extdeps.transports.rest.RestRefused { refusal: r } => lan_applied(r: r)
-      }
-    RemoveRetiredAddress { id: i } =>
-      match extdeps.mikrotik.routeros.routeros.Rest.RemoveAddress(base: base, username: username, password: password, id: i) {
-        extdeps.transports.rest.RestAnswered { answer: _ } => SiteRouterLanChangeApplied
-        extdeps.transports.rest.RestRefused { refusal: r } => lan_applied(r: r)
-      }
-    RemoveRetiredDhcpNetwork { id: i } =>
-      match extdeps.mikrotik.routeros.routeros.Rest.RemoveDhcpNetwork(base: base, username: username, password: password, id: i) {
         extdeps.transports.rest.RestAnswered { answer: _ } => SiteRouterLanChangeApplied
         extdeps.transports.rest.RestRefused { refusal: r } => lan_applied(r: r)
       }

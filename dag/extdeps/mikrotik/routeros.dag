@@ -1136,26 +1136,6 @@ service routeros.Rest {
     }
   }
 
-  operation RemoveDhcpNetwork {
-    requires std.resources.Network
-    input { base: String, username: String, password: Secret, id: String }
-    output { echoed: std.types.List<String> }
-    transport rest {
-      method: POST,
-      path: "/rest/ip/dhcp-server/network/remove",
-      body: { numbers: id },
-      auth_basic: { username: username, password: password }
-    }
-    response {
-      200 => std.types.List<String>
-      400 => String
-      401 => String
-      403 => String
-      404 => String
-      5xx => String
-    }
-  }
-
   operation ListDhcpServers {
     requires std.resources.Network
     input { base: String, username: String, password: Secret }
@@ -1208,26 +1188,6 @@ service routeros.Rest {
     }
     response {
       200 => std.types.List<RouterOsDhcpLeaseWire>
-      401 => String
-      403 => String
-      404 => String
-      5xx => String
-    }
-  }
-
-  operation RemoveAddress {
-    requires std.resources.Network
-    input { base: String, username: String, password: Secret, id: String }
-    output { echoed: std.types.List<String> }
-    transport rest {
-      method: POST,
-      path: "/rest/ip/address/remove",
-      body: { numbers: id },
-      auth_basic: { username: username, password: password }
-    }
-    response {
-      200 => std.types.List<String>
-      400 => String
       401 => String
       403 => String
       404 => String
