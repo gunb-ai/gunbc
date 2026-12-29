@@ -143,20 +143,22 @@ fn w_job_root_outside_the_cargo_target(job_root: String, facts: WCargoTargetFact
 }
 
 test fn the_job_root_is_the_owner_only_child_of_the_remote_receipt_channel() -> Bool {
-  gunbc.compute.remote_build_client.remote_build_client_job_root() == join([gunbc.compute.remote_build_client.remote_build_client_receipt_root, "/", gunbc.compute.remote_build_client_identity.remote_build_client_job_root_child], "")
+  let r = gunbc.compute.remote_build_client.remote_build_client_job_root_handed(handed: std.optional.Absent, receipt_root: gunbc.compute.remote_build_client.remote_build_client_receipt_root)
+  w_job_root_ready(r: r)
+    && w_job_root_path(r: r) == ".gunbc-remote-receipts/ssh-job"
     && gunbc.compute.remote_build_client.remote_build_client_receipt_root == ".gunbc-remote-receipts"
 }
 
 test fn the_job_root_is_outside_the_cargo_target_when_cargo_target_dir_is_set() -> Bool {
   w_job_root_outside_the_cargo_target(
-    job_root: gunbc.compute.remote_build_client.remote_build_client_job_root(),
+    job_root: w_any_job_root_path,
     facts: WCargoTargetFacts { worktree_root: w_worktree_root, cargo_target_dir: std.optional.Present { value: w_session_cargo_target_dir }, worktree_target_link: std.optional.Absent },
   )
 }
 
 test fn the_job_root_is_outside_the_cargo_target_when_target_links_to_a_root_owned_directory() -> Bool {
   w_job_root_outside_the_cargo_target(
-    job_root: gunbc.compute.remote_build_client.remote_build_client_job_root(),
+    job_root: w_any_job_root_path,
     facts: WCargoTargetFacts { worktree_root: w_worktree_root, cargo_target_dir: std.optional.Present { value: w_session_cargo_target_dir }, worktree_target_link: std.optional.Present { value: w_session_cargo_target_dir } },
   )
 }
@@ -168,27 +170,27 @@ test fn red_a_job_root_inside_the_cargo_target_is_caught_by_the_placement_readin
 }
 
 test fn an_owner_only_job_root_the_principal_owns_is_adopted() -> Bool {
-  w_job_root_ready(r: gunbc.compute.remote_build_client.remote_build_client_job_root_decision(path: gunbc.compute.remote_build_client.remote_build_client_job_root(), entry: extdeps.tools.coreutils_stat.PathIsDirectory { path: gunbc.compute.remote_build_client.remote_build_client_job_root() as std.types.NonEmptyStr }, mode_text: "700", owner: w_session_principal, principal: std.optional.Present { value: w_session_principal }))
+  w_job_root_ready(r: gunbc.compute.remote_build_client.remote_build_client_job_root_decision(path: w_any_job_root_path, entry: extdeps.tools.coreutils_stat.PathIsDirectory { path: w_any_job_root_path as std.types.NonEmptyStr }, mode_text: "700", owner: w_session_principal, principal: std.optional.Present { value: w_session_principal }))
 }
 
 test fn red_a_regular_file_at_the_job_root_refuses() -> Bool {
-  !w_job_root_ready(r: gunbc.compute.remote_build_client.remote_build_client_job_root_decision(path: gunbc.compute.remote_build_client.remote_build_client_job_root(), entry: extdeps.tools.coreutils_stat.PathIsOtherFileType { path: gunbc.compute.remote_build_client.remote_build_client_job_root() as std.types.NonEmptyStr, type_text: "regular file" }, mode_text: "700", owner: w_session_principal, principal: std.optional.Present { value: w_session_principal }))
+  !w_job_root_ready(r: gunbc.compute.remote_build_client.remote_build_client_job_root_decision(path: w_any_job_root_path, entry: extdeps.tools.coreutils_stat.PathIsOtherFileType { path: w_any_job_root_path as std.types.NonEmptyStr, type_text: "regular file" }, mode_text: "700", owner: w_session_principal, principal: std.optional.Present { value: w_session_principal }))
 }
 
 test fn red_a_foreign_job_root_owner_refuses() -> Bool {
-  !w_job_root_ready(r: gunbc.compute.remote_build_client.remote_build_client_job_root_decision(path: gunbc.compute.remote_build_client.remote_build_client_job_root(), entry: extdeps.tools.coreutils_stat.PathIsDirectory { path: gunbc.compute.remote_build_client.remote_build_client_job_root() as std.types.NonEmptyStr }, mode_text: "700", owner: "root", principal: std.optional.Present { value: w_session_principal }))
+  !w_job_root_ready(r: gunbc.compute.remote_build_client.remote_build_client_job_root_decision(path: w_any_job_root_path, entry: extdeps.tools.coreutils_stat.PathIsDirectory { path: w_any_job_root_path as std.types.NonEmptyStr }, mode_text: "700", owner: "root", principal: std.optional.Present { value: w_session_principal }))
 }
 
 test fn red_a_job_root_of_unreadable_principal_refuses() -> Bool {
-  !w_job_root_ready(r: gunbc.compute.remote_build_client.remote_build_client_job_root_decision(path: gunbc.compute.remote_build_client.remote_build_client_job_root(), entry: extdeps.tools.coreutils_stat.PathIsDirectory { path: gunbc.compute.remote_build_client.remote_build_client_job_root() as std.types.NonEmptyStr }, mode_text: "700", owner: w_session_principal, principal: std.optional.Absent))
+  !w_job_root_ready(r: gunbc.compute.remote_build_client.remote_build_client_job_root_decision(path: w_any_job_root_path, entry: extdeps.tools.coreutils_stat.PathIsDirectory { path: w_any_job_root_path as std.types.NonEmptyStr }, mode_text: "700", owner: w_session_principal, principal: std.optional.Absent))
 }
 
 test fn red_an_unreadable_job_root_refuses() -> Bool {
-  !w_job_root_ready(r: gunbc.compute.remote_build_client.remote_build_client_job_root_decision(path: gunbc.compute.remote_build_client.remote_build_client_job_root(), entry: extdeps.tools.coreutils_stat.PathFileTypeUnobservable { path: gunbc.compute.remote_build_client.remote_build_client_job_root() as std.types.NonEmptyStr, reason: "stat could not read the path" }, mode_text: "700", owner: w_session_principal, principal: std.optional.Present { value: w_session_principal }))
+  !w_job_root_ready(r: gunbc.compute.remote_build_client.remote_build_client_job_root_decision(path: w_any_job_root_path, entry: extdeps.tools.coreutils_stat.PathFileTypeUnobservable { path: w_any_job_root_path as std.types.NonEmptyStr, reason: "stat could not read the path" }, mode_text: "700", owner: w_session_principal, principal: std.optional.Present { value: w_session_principal }))
 }
 
 test fn red_a_job_root_that_is_not_owner_only_refuses() -> Bool {
-  let r = gunbc.compute.remote_build_client.remote_build_client_job_root_decision(path: gunbc.compute.remote_build_client.remote_build_client_job_root(), entry: extdeps.tools.coreutils_stat.PathIsDirectory { path: gunbc.compute.remote_build_client.remote_build_client_job_root() as std.types.NonEmptyStr }, mode_text: "755", owner: w_session_principal, principal: std.optional.Present { value: w_session_principal })
+  let r = gunbc.compute.remote_build_client.remote_build_client_job_root_decision(path: w_any_job_root_path, entry: extdeps.tools.coreutils_stat.PathIsDirectory { path: w_any_job_root_path as std.types.NonEmptyStr }, mode_text: "755", owner: w_session_principal, principal: std.optional.Present { value: w_session_principal })
   !w_job_root_ready(r: r) && std.algebra.string_contains(s: w_job_root_cause(r: r), pattern: "mode 755")
 }
 
@@ -1465,6 +1467,8 @@ data w_handed_job_root_child: String = "ssh-job"
 
 data w_receipts_elsewhere: String = "receipts-elsewhere"
 
+data w_any_job_root_path: String = ".gunbc-remote-receipts/ssh-job"
+
 test fn the_handed_folder_places_the_job_root_beneath_it() -> Bool {
   let r = gunbc.compute.remote_build_client.remote_build_client_job_root_handed(handed: std.optional.Present { value: w_handed_job_root }, receipt_root: w_receipts_elsewhere)
   w_job_root_ready(r: r) && w_job_root_path(r: r) == join([w_handed_job_root, "/", w_handed_job_root_child], "")
@@ -1485,4 +1489,87 @@ test fn a_relative_handed_value_is_refused_and_never_joined() -> Bool {
   !w_job_root_ready(r: r)
     && std.algebra.string_contains(s: w_job_root_cause(r: r), pattern: "run/gunbc-job-relative")
     && !std.algebra.string_contains(s: w_job_root_cause(r: r), pattern: w_receipts_elsewhere)
+}
+
+data w_job_root_wiring_realization: std.types.NonEmptyStr = "worker-job-root-wiring-witness" as std.types.NonEmptyStr
+
+data w_env_service: String = "shell.Env"
+
+data w_env_operations_path: String = "dag/extdeps/shell.dag"
+
+data w_handed_folder_variable_name: std.types.NonEmptyStr = "GUNBC_REMOTE_BUILD_JOB_ROOT"
+
+data w_relative_handed_folder_value: String = "run/gunbc-job-relative"
+
+fn w_handed_folder_variables() -> std.types.List<gunbc.process_environment_model.ModeledVariable> {
+  [gunbc.process_environment_model.ModeledVariable { name: w_handed_folder_variable_name as String, value: w_relative_handed_folder_value }]
+}
+
+fn w_job_root_wiring_grant(service: String, verb: std.effect_grant.Verb) -> std.effect_grant.Grant {
+  std.effect_grant.Grant {
+    verb: verb
+    root: std.effect_grant.NamespacePosition { tree: std.effect_grant.ServiceOpTree { service: service as std.types.NonEmptyStr }, path: [] }
+    binding: std.effect_grant.ModeledRealization { realization: w_job_root_wiring_realization as String }
+    lifecycle: std.effect_grant.LifecycleByConstruction
+  }
+}
+
+fn w_job_root_wiring_frame() -> v2.std.witness_evaluation.WitnessEvaluationFrame<std.types.List<gunbc.process_environment_model.ModeledVariable>> {
+  v2.std.witness_evaluation.WitnessEvaluationFrame {
+    envelope: std.effect_grant.Envelope {
+      frame: std.materialization_ladder.Frame { name: w_job_root_wiring_realization, kind: std.materialization_ladder.SharedStateFrame }
+      grants: concat(
+        map([w_env_service], s => w_job_root_wiring_grant(service: s, verb: std.effect_grant.Read)),
+        map([w_env_service], s => w_job_root_wiring_grant(service: s, verb: std.effect_grant.Write)),
+      )
+    }
+    rest_fixtures: []
+    realization: std.optional.Present { value: v2.std.operation_realization.OperationRealization {
+      identity: w_job_root_wiring_realization,
+      initial: w_handed_folder_variables(),
+      epoch: v2.std.operation_realization.virtual_clock_origin(),
+      bindings: [gunbc.process_environment_model.environment_binding(get: fn(state) { state })],
+      advance: fn(state, _now) { state },
+    } }
+  }
+}
+
+fn w_context_route_with_a_handed_folder() -> v2.std.witness_evaluation.WitnessEvaluation<gunbc.fleet.fleet_ssh_locus.FleetSshContextPreparation, std.types.List<gunbc.process_environment_model.ModeledVariable>> {
+  v2.std.witness_evaluation.evaluate_in_witness_frame(
+    frame: w_job_root_wiring_frame(),
+    subject: fn(_scope) {
+      gunbc.compute.remote_build_client.remote_build_client_context(
+        attempt_raw: "remote-build-wiring",
+        identity_file_override: std.optional.Present { value: "/keys/worker_identity" },
+      )
+    },
+  )
+}
+
+fn w_route_is_the_environment_read_alone(route: std.types.List<v2.std.operation_realization.DispatchRecord>) -> Bool {
+  count(route) == 1
+    && match route.first() {
+      std.optional.Absent => false
+      std.optional.Present { value: record } =>
+        (record.invocation.at.path == w_env_operations_path)
+          && (record.invocation.at.service == w_env_service)
+          && (record.invocation.at.operation == "Get")
+          && match v2.std.operation_realization.operation_input_text(invocation: record.invocation, name: "name") {
+            std.optional.Present { value: dispatched } => dispatched == w_handed_folder_variable_name as String
+            std.optional.Absent => false
+          }
+    }
+}
+
+test fn the_context_asks_the_handed_folder_before_it_touches_the_filesystem() -> Bool {
+  match w_context_route_with_a_handed_folder() {
+    v2.std.witness_evaluation.WitnessReturned { value: preparation, route: route, state: _ } =>
+      match preparation {
+        gunbc.fleet.fleet_ssh_locus.FleetSshContextRefused { cause: cause } =>
+          std.algebra.string_contains(s: cause, pattern: w_relative_handed_folder_value) && w_route_is_the_environment_read_alone(route: route)
+        gunbc.fleet.fleet_ssh_locus.FleetSshContextReady { context: _, receipt: _ } => false
+      }
+    v2.std.witness_evaluation.WitnessRefused { diagnostic: _, route: _, state: _ } => false
+    v2.std.witness_evaluation.WitnessInterrupted { at: _, route: _, state: _, now: _ } => false
+  }
 }
