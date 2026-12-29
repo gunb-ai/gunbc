@@ -646,3 +646,62 @@ test fn the_receipt_is_refused_for_a_wrong_marker() -> Bool {
     gunbc.host.host_image_manifest.HostImageInstructionsRefused { reason: _ } => false
   }
 }
+
+fn rendered_copy_stands_before(body: std.types.NonEmptyStr, copy: std.types.NonEmptyStr, later: std.types.NonEmptyStr) -> Bool {
+  std.algebra.string_contains(s: body as String, pattern: later as String)
+    && match std.host_text.string_split_on(s: body as String, delimiter: later as String) {
+      std.algebra.Cons { head: before, tail: _ } => std.algebra.string_contains(s: before, pattern: copy as String)
+      std.algebra.Empty => false
+    }
+}
+
+test fn the_copy_command_stands_first_in_the_rendered_document() -> Bool {
+  let manifest = manifest_with_early_commands(commands: ["sh /cdrom/gunbc-host/block" as std.types.NonEmptyStr])
+  match gunbc.host.host_image_manifest.host_image_build(manifest: manifest) {
+    gunbc.host.host_image_manifest.HostImageBuildDerived { input: input } => {
+      let copy = gunbc.host.host_image_manifest.host_image_marker_copy_command(nocloud_dir: manifest.nocloud_dir_on_iso)
+      rendered_copy_stands_before(body: input.user_data_body, copy: copy, later: "sh /cdrom/gunbc-host/block" as std.types.NonEmptyStr)
+        && std.algebra.string_contains(s: input.user_data_body as String, pattern: " || true")
+    }
+    gunbc.host.host_image_manifest.HostImageBaseMediaAbsent { architecture: _ } => false
+    gunbc.host.host_image_manifest.HostImageInstructionsRefused { reason: _ } => false
+  }
+}
+
+test fn the_receipt_is_refused_for_two_marker_files() -> Bool {
+  match gunbc.host.host_image_manifest.host_image_build(manifest: john_manifest()) {
+    gunbc.host.host_image_manifest.HostImageBuildDerived { input: input } => {
+      let marker = gunbc.host.host_image_manifest.host_image_marker_line(marker: gunbc.host.host_image_manifest.host_image_identity_of_input(input: input))
+      let doubled = extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuildInput {
+        stock_artifact: input.stock_artifact,
+        nocloud_dir_on_iso: input.nocloud_dir_on_iso,
+        user_data_body: input.user_data_body,
+        seed_files: append(items: input.seed_files, items: [extdeps.provisioning.ubuntu_seeded_install_media.NoCloudSeedFile { name: gunbc.host.host_image_manifest.host_image_marker_seed_file_name, content: marker }]),
+        seed_artifacts: input.seed_artifacts,
+        grub_kernel_cmdline: input.grub_kernel_cmdline,
+        volume_id: input.volume_id,
+        pinned_dates: input.pinned_dates,
+        image_stem: input.image_stem,
+        builder_revision: input.builder_revision,
+      }
+      match gunbc.host.host_image_manifest.host_image_build_receipt(build: gunbc.host.host_image_manifest.HostImageBuildDerived { input: doubled }, publication: holding_publication(input: doubled)) {
+        std.optional.Absent => true
+        std.optional.Present { value: _ } => false
+      }
+    }
+    gunbc.host.host_image_manifest.HostImageBaseMediaAbsent { architecture: _ } => false
+    gunbc.host.host_image_manifest.HostImageInstructionsRefused { reason: _ } => false
+  }
+}
+
+test fn the_marker_digest_is_sixteen_lowercase_hex() -> Bool {
+  match gunbc.host.host_image_manifest.host_image_build(manifest: john_manifest()) {
+    gunbc.host.host_image_manifest.HostImageBuildDerived { input: input } => {
+      let id = gunbc.host.host_image_manifest.host_image_identity_of_input(input: input)
+      std.content_hash.content_hash_validate_lower_hex_length(text: id as String, expected_hex_digits: 16)
+        && std.content_hash.content_hash_validate_lower_hex_syntax(text: id as String)
+    }
+    gunbc.host.host_image_manifest.HostImageBaseMediaAbsent { architecture: _ } => false
+    gunbc.host.host_image_manifest.HostImageInstructionsRefused { reason: _ } => false
+  }
+}
