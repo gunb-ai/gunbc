@@ -1019,7 +1019,7 @@ test fn a_differing_placeholder_digest_refuses_without_member_and_digests() -> B
     && (! std.algebra.string_contains(s: readback_why(readback: r), pattern: "aaaaaaaa"))
 }
 
-data read_credential_residue_sentence: String = "the read credential's private directory could not be removed after the GET; credential material may remain and requires cleanup"
+data read_credential_residue_sentence: String = "the read credential's private directory could not be removed; credential material may remain and requires cleanup"
 
 fn read_left_custody(released: gunbc.cloudflare.r2_staged_transfer.R2StagingCustody) -> gunbc.fabric.fabric_storage_r2_head.R2HeadStagingCustody {
   match gunbc.cloudflare.r2_staged_transfer.r2_read_credential_left_failure(cause: "the read credential's private directory could not be removed after the GET; credential material may remain and requires cleanup, and the fetch is not reported as staged" as std.types.NonEmptyStr, released: released) {
@@ -1053,7 +1053,7 @@ test fn a_publish_reason_says_not_known_both_when_refused_and_when_unknown() -> 
     && gunbc.fabric.workspace_source.workspace_publish_reason(put: std.fabric_blob.FabricBlobPutStep { delivery: std.delivery.Answered { answer: std.fabric_blob.FabricBlobRejected { address: address(c: "r"), fault: std.fabric_blob.FabricBlobStoreRefused { cause: put_marker_cause } }, running: std.delivery.Finished } }) == "workspace_source_pack: the archive is not known to be published: refused: store-refused"
 }
 
-test fn a_barrier_commit_that_never_landed_says_not_known_to_be_committed() -> Bool {
+test fn a_barrier_commit_without_a_confirmed_result_is_not_known_to_be_committed() -> Bool {
   let unanswered = gunbc.fabric.fabric_storage_r2_head.R2HeadUnanswered { cause: put_marker_cause, expected: std.fabric_storage.ExpectHeadAbsent, attempted_successor: std.fabric_storage.FabricHeadAbsent }
   let advance = v => gunbc.fabric.workspace_checkpoint_instrument.InstrumentCommitHeadAdvance { advance: gunbc.fabric.fabric_storage_r2_head.R2HeadAdvance { verdict: v, credential: gunbc.cloudflare.r2_staged_transfer.WriteCredentialShredded, staging: gunbc.fabric.fabric_storage_r2_head.R2HeadStagingCustody { credential_residue: [], residue_paths: [] } } }
   let outcome = gunbc.fabric.workspace_checkpoint_instrument.workspace_barrier_uncommitted_reason(c: advance(gunbc.fabric.fabric_storage_r2_head.R2HeadAdvanceStep { delivery: std.delivery.Uncertain { cause: unanswered } }))
@@ -1063,7 +1063,7 @@ test fn a_barrier_commit_that_never_landed_says_not_known_to_be_committed() -> B
 }
 
 test fn a_measure_exit_says_not_known_to_be_committed() -> Bool {
-  gunbc.fabric.workspace_checkpoint_instrument.workspace_measure_uncommitted_exit(receipt: "verdict=measured\n") == "workspace_checkpoint_measure: the checkpoint is not known to be committed; the receipt carries every measured part\nverdict=measured\n"
+  gunbc.fabric.workspace_checkpoint_instrument.workspace_measure_uncommitted_exit(receipt: "custody=clean\n") == "workspace_checkpoint_measure: the checkpoint is not known to be committed; the receipt carries every measured part\ncustody=clean\n"
 }
 
 test fn an_unput_reason_says_not_known_to_be_put() -> Bool {
