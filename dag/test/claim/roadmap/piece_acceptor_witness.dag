@@ -41,11 +41,11 @@ fn ran(items: std.types.List<gunbc.roadmap.piece_snapshot.Item>, holding: gunbc.
   let s = snapshot(items: items)
   match gunbc.roadmap.piece_acceptor.pass(
     held: holding,
-    transact: fn(ask) { gunbc.roadmap.piece_transaction.Decided { read: gunbc.roadmap.piece_snapshot.Loaded { snapshot: s }, response: match ask(s, now) {
+    transact: fn(ask) { gunbc.roadmap.piece_transaction.answer(snapshot: s, by_recorder: takes != "stale" && takes != "unpushed", response: match ask(s, now) {
       gunbc.roadmap.piece_transaction.Show => answered(status: 500, body: "show")
       gunbc.roadmap.piece_transaction.Leave => answered(status: 204, body: "")
       gunbc.roadmap.piece_transaction.Record { event } => log_reply(event: event, takes: takes)
-    } } },
+    }) },
     judge: fn(request) { gunbc.roadmap.piece_judgement.verdict(request: request, word: word, tests: [], missing: ["m"], red_at: "") },
   ) {
     gunbc.roadmap.piece_acceptor.Rested => "rested"
@@ -100,6 +100,7 @@ test fn a_judged_piece_is_held_with_its_lease_until_it_is_recorded() -> Bool {
     && ran(items: [waiting(token: "t1")], holding: held_as(word: "reject", refusals: 0), now: 0, word: "", takes: "verdict") == "moved early reject m"
     && ran(items: [waiting(token: "t1")], holding: held_as(word: "reject", refusals: 0), now: 0, word: "", takes: "") == "kept 1 refused verdict"
     && ran(items: [waiting(token: "t1")], holding: held_as(word: "reject", refusals: 4), now: 0, word: "", takes: "stale") == "kept 4 stale plan"
+    && ran(items: [waiting(token: "t1")], holding: held_as(word: "reject", refusals: 4), now: 0, word: "", takes: "unpushed") == "kept 4 refused verdict"
 }
 
 test fn a_verdict_whose_lease_ended_or_moved_is_dropped() -> Bool {

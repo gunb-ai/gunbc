@@ -1391,12 +1391,12 @@ fn instance_move_switch(move: InstanceMove, candidate: String) -> std.process.Pr
           std.optional.Absent => std.process.exit_failure(reason: "the attempt drain refused its launch argument; refusing before any effect")
           std.optional.Present { value: drain_legs } => {
             let before = gunbc.live_deploy.release_pair_activation_exec.exec_resolve_selector(base_root: row.instance.instance_root as String)
-            instance_move_switch_exit(move: move, run: instance_move_run_switch(
+            if !instance_move_unconfirm(move: move) { std.process.exit_failure(reason: "the earlier confirmation report could not be removed; refusing before any effect") } else { instance_move_switch_exit(move: move, run: instance_move_run_switch(
               steps: instance_move_switch_steps(),
               run: fn(step, state) { instance_move_switch_step_on_host(move: move, candidate: candidate, triggers: triggers, launcher_legs: launcher_legs, drain_legs: drain_legs, step: step, state: state) },
               restore: fn(state) { instance_move_restore_triggers(move: move, state: state, source_root: candidate) },
               as_found: fn() { instance_move_as_found(move: move, before: before) },
-            ))
+            )) }
           }
         }
       }
@@ -1468,9 +1468,31 @@ fn instance_move_observe_confirmation(move: InstanceMove) -> InstanceMoveConfirm
   }
 }
 
+fn instance_move_confirmation_path(move: InstanceMove) -> String { join([move.target.locus, "/", instance_move_confirmation_report_name], "") }
+
+fn instance_move_report_accepts(text: String) -> Bool { starts_with(s: text, prefix: "service accepted") }
+
+fn instance_move_was_confirmed(move: InstanceMove) -> Bool {
+  let report = extdeps.filesystem.filesystem_io.Filesystem.Read(path: instance_move_confirmation_path(move: move))
+  report.success && instance_move_report_accepts(text: report.content)
+}
+
+fn instance_move_unconfirm(move: InstanceMove) -> Bool {
+  extdeps.filesystem.filesystem_io.Filesystem.Delete(path: instance_move_confirmation_path(move: move)).success || !instance_move_was_confirmed(move: move)
+}
+
+fn instance_move_wrong_checkout(target: String, reading: gunbc.live_deploy.candidate.CandidateObservation) -> std.optional.Optional<String> {
+  match reading {
+    gunbc.live_deploy.candidate.CandidateUnobservable { cause } => std.optional.Present { value: concat("confirm cannot read the checkout it runs from: ", gunbc.live_deploy.candidate.candidate_unobservable_detail(cause: cause)) }
+    gunbc.live_deploy.candidate.CandidateObserved { candidate } =>
+      if (candidate.revision as String) == target { std.optional.Absent }
+      else { std.optional.Present { value: join(["confirm runs from a checkout at ", candidate.revision as String, ", not the selected release ", target], "") } }
+  }
+}
+
 fn instance_move_confirmed(move: InstanceMove, confirmation: InstanceMoveConfirmation) -> std.process.ProcessExit {
   let text = instance_move_confirmation_text(confirmation: confirmation)
-  if extdeps.filesystem.filesystem_io.Filesystem.Write(path: join([move.target.locus, "/", instance_move_confirmation_report_name], ""), content: concat(text, "\n")).success {
+  if extdeps.filesystem.filesystem_io.Filesystem.Write(path: instance_move_confirmation_path(move: move), content: concat(text, "\n")).success {
     instance_move_confirmation_exit(confirmation: confirmation)
   } else {
     std.process.exit_failure(reason: concat("the confirmation report could not be written beside the release: ", text))
@@ -1483,7 +1505,9 @@ fn instance_move_confirm(move: InstanceMove, candidate: String) -> std.process.P
       "confirm refused: ", reason, ". Disposition ", gunbc.convergence_failure_disposition.convergence_failure_disposition_text(disposition: move.disposition),
       ": left refused for this disposition; ", instance_move_paused_text(row: move.row, units: instance_move_paused_units(row: move.row)),
     ], "") }
-    std.process.ExitSuccess => {
+    std.process.ExitSuccess => match instance_move_wrong_checkout(target: move.target.head as String, reading: gunbc.live_deploy.candidate.observe_candidate_release()) {
+      std.optional.Present { value: why } => std.process.exit_failure(reason: join([why, "; nothing was changed; ", instance_move_paused_text(row: move.row, units: instance_move_paused_units(row: move.row))], ""))
+      std.optional.Absent => if !instance_move_unconfirm(move: move) { std.process.exit_failure(reason: "the earlier confirmation report could not be removed; nothing was changed") } else {
       let paused = instance_move_paused_units(row: move.row)
       let accepting = instance_move_run_legs(legs: instance_move_acceptor_legs(row: move.row, mode: gunbc.roadmap.piece_switch.mode), source_root: candidate)
       let resumed = instance_move_then(prior: accepting, next: fn() { instance_move_resume_triggers(move: move, source_root: candidate) })
@@ -1492,6 +1516,7 @@ fn instance_move_confirm(move: InstanceMove, candidate: String) -> std.process.P
       match refreshed {
         std.optional.Present { value: why } => std.process.exit_failure(reason: why)
         std.optional.Absent => instance_move_confirmed(move: move, confirmation: instance_move_observe_confirmation(move: move))
+      }
       }
     }
   }
@@ -1502,9 +1527,9 @@ type MoveRoute
   | MoveConvergeForward { paused: std.types.List<String> }
   | MoveFull
 
-fn instance_move_route(verified: Bool, paused: std.types.List<String>) -> MoveRoute {
+fn instance_move_route(verified: Bool, confirmed: Bool, paused: std.types.List<String>) -> MoveRoute {
   if !verified { MoveFull }
-  else if count(paused) == 0 { MoveAlreadyCurrent }
+  else if confirmed && count(paused) == 0 { MoveAlreadyCurrent }
   else { MoveConvergeForward { paused: paused } }
 }
 
@@ -1581,7 +1606,7 @@ fn instance_move_fenced(move: InstanceMove, action: String, candidate: String) -
     "confirm" => instance_move_confirm(move: move, candidate: candidate)
     "rollback" => instance_move_rollback(move: move)
     "move" => instance_move_routed(
-      route: instance_move_route(verified: std.process.exit_ok(e: instance_move_verify(move: move)), paused: instance_move_paused_units(row: move.row)),
+      route: instance_move_route(verified: std.process.exit_ok(e: instance_move_verify(move: move)), confirmed: instance_move_was_confirmed(move: move), paused: instance_move_paused_units(row: move.row)),
       converge_step: fn() { instance_move_confirm(move: move, candidate: candidate) },
       full_step: fn() { instance_move_sequence(
         prepare_step: fn() { instance_move_prepare(move: move, candidate: candidate) },

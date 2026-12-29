@@ -31,7 +31,16 @@ The lab judges finished pieces itself. A timer runs one pass at a time from curr
 
 ## Recording trial
 
-The operator approves this trial first. Use a separate GitHub repository with its own main, pull requests and `roadmap-events` branch. In its main only, set `gunbc_repository_slug` in `gunbc.ci.repository_ci_profile` to that repository and the mode to `AcceptorDecidesVerdicts`. The slug decides which pull requests are listed; the checkout's `origin` decides which event log is written. Check both before the first pass. Run `once` by hand from a checkout of that repository, with its own `state` folder. Do not use the lab or its timer.
+The operator approves this trial first. Use a separate GitHub repository with its own main, pull requests and `roadmap-events` branch. In its main only, set `gunbc_repository_slug` in `gunbc.ci.repository_ci_profile` to that repository and the mode to `AcceptorDecidesVerdicts`. The slug decides which pull requests are listed; the checkout's `origin` decides which event log is written. Check both before the first pass. Do not use the lab or its timer.
+
+Run `once` by hand with absolute paths. Prepare the folders first:
+
+```sh
+git clone https://github.com/OWNER/REPLICA /ABSOLUTE/source
+git init --bare /ABSOLUTE/state/probes.git
+```
+
+Before every pass, update `source` to that repository's main. Claim each trial piece before its finishing pull request merges; otherwise its requirements were not fixed in time and it goes to the operator.
 
 1. Run a pass with an empty queue. Nothing may change.
 2. Let it judge one good piece. The pass keeps the verdict in `held.json`, and the next pass records it.

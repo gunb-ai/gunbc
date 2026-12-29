@@ -134,7 +134,7 @@ fn deliver(transact: fn(fn(gunbc.roadmap.piece_snapshot.Snapshot, Int) -> gunbc.
   if gunbc.roadmap.piece_acceptor.must_fix_first(read: step.read) { gunbc.roadmap.piece_acceptor.Kept { reason: "claimed work had to be fixed first", held: h } }
   else if sent.status == 200 { gunbc.roadmap.piece_acceptor.Moved { what: gunbc.roadmap.piece_acceptor.summary(h: h) } }
   else if sent.status == 204 { gunbc.roadmap.piece_acceptor.Dropped { what: gunbc.roadmap.piece_acceptor.summary(h: h) } }
-  else { gunbc.roadmap.piece_acceptor.Kept { reason: sent.body, held: gunbc.roadmap.piece_acceptor.Held { id: h.id, token: h.token, verdict: h.verdict, refusals: if sent.status == 409 { h.refusals + 1 } else { h.refusals } } } }
+  else { gunbc.roadmap.piece_acceptor.Kept { reason: sent.body, held: gunbc.roadmap.piece_acceptor.Held { id: h.id, token: h.token, verdict: h.verdict, refusals: if step.by_recorder { h.refusals + 1 } else { h.refusals } } } }
 }
 
 fn advance(
