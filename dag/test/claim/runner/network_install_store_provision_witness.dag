@@ -1,0 +1,89 @@
+module test.claim.runner.network_install_store_provision_witness
+
+
+fn job_runner_hosts() -> std.types.List<std.types.NonEmptyStr> {
+  fold(gunbc.fleet.fleet_runner_connectivity.fleet_hosts(), init: [], f: (acc, host) =>
+    match gunbc.runner.runner_host_deploy.runner_host_spec_for(host: host) {
+      gunbc.runner.runner_host_deploy.RunnerHostSpecAbsent { host: _ } => acc
+      gunbc.runner.runner_host_deploy.RunnerHostSpecFound { spec: _ } => concat(acc, [host as std.types.NonEmptyStr])
+    })
+}
+
+fn converge_line_for(host: std.types.NonEmptyStr) -> String {
+  match gunbc.runner.runner_host_deploy.runner_host_spec_for(host: host as product.host_identity.HostIdentity) {
+    gunbc.runner.runner_host_deploy.RunnerHostSpecAbsent { host: _ } => ""
+    gunbc.runner.runner_host_deploy.RunnerHostSpecFound { spec: spec } =>
+      gunbc.executor_privileged_operation.executor_privileged_operation_converge_command(op: gunbc.executor_privileged_operation.EnsureOwnedDirectory {
+        path: gunbc.host.network_install_store.network_install_store().root,
+        owner: spec.job_user,
+        group: spec.job_user,
+        mode: gunbc.executor_privileged_operation.executor_managed_directory_mode,
+      })
+  }
+}
+
+fn line_is_converged_on(host: std.types.NonEmptyStr) -> Bool {
+  let expected = converge_line_for(host: host)
+  expected != ""
+    && fold(gunbc.fleet.fleet_converge_plan.host_wide_grant_apply_lines(host: host), init: false, f: (acc, l) => acc || l == expected)
+}
+
+fn store_root_is_mentioned_on(host: std.types.NonEmptyStr) -> Bool {
+  let root = gunbc.host.network_install_store.network_install_store().root as String
+  fold(gunbc.fleet.fleet_converge_plan.host_wide_grant_apply_lines(host: host), init: false, f: (acc, l) => acc || string_contains(s: l, pattern: root))
+}
+
+test fn every_host_the_network_install_job_can_run_on_provisions_the_store_root() -> Bool {
+  let hosts = job_runner_hosts()
+  count(hosts) >= 1 && all(hosts, h => line_is_converged_on(host: h))
+}
+
+test fn a_host_that_cannot_run_the_network_install_job_provisions_no_store_root() -> Bool {
+  let install_unit = gunbc.fleet.fleet_host_identity.operator_host_ba61f9
+  !gunbc.runner.runner_host_grants.network_install_store_gate_admits(host: install_unit)
+    && !store_root_is_mentioned_on(host: install_unit as std.types.NonEmptyStr)
+    && all(gunbc.runner.runner_host_deploy.runner_host_spec_rows(), spec =>
+      gunbc.runner.runner_host_grants.network_install_store_gate_admits(host: spec.host)
+        || count(gunbc.runner.runner_host_grants.network_install_store_targets(spec: spec)) == 0)
+}
+
+test fn the_provisioned_directory_is_the_directory_the_store_reads() -> Bool {
+  let owner = extdeps.posix.identity.PosixOwnerNames { user: "gunbc-job" as std.types.NonEmptyStr, group: "gunbc-job" as std.types.NonEmptyStr }
+  match gunbc.host.network_install_store.network_install_store_directory(tree: gunbc.host_state_root.host_state_tree(), owner: owner) {
+    gunbc.owned_directory.OwnedDirectoryDeclared { member, path, owner: o, mode, group_adoption } =>
+      (member as String) == (gunbc.host.network_install_store.network_install_store_subdirectory as String)
+        && (path as String) == (gunbc.host.network_install_store.network_install_store().root as String)
+        && (o.user as String) == "gunbc-job"
+        && (o.group as String) == "gunbc-job"
+        && match mode { gunbc.managed_directory.DirectoryOwnerAllEveryoneTraverse => true  _ => false }
+        && match group_adoption { gunbc.owned_directory.ForeignOwnershipRefuses => true  _ => false }
+    gunbc.owned_directory.OwnedDirectoryManaged { directory: _ } => false
+  }
+}
+
+test fn the_store_root_row_survives_the_wide_plan_merge() -> Bool {
+  let hosts = job_runner_hosts()
+  let root = gunbc.host.network_install_store.network_install_store().root as String
+  count(hosts) >= 1
+    && all(hosts, h => match gunbc.runner.runner_host_deploy.runner_host_spec_for(host: h as product.host_identity.HostIdentity) {
+      gunbc.runner.runner_host_deploy.RunnerHostSpecAbsent { host: _ } => false
+      gunbc.runner.runner_host_deploy.RunnerHostSpecFound { spec: spec } =>
+        any(gunbc.executor_privileged_operation.executor_privileged_plan_rows(plan: gunbc.runner.runner_host_grants.runner_host_wide_plan(spec: spec)), row =>
+          match row {
+            gunbc.executor_privileged_operation.EnsureOwnedDirectory { path: p, owner: _, group: _, mode: _ } => (p as String) == root
+            _ => false
+          })
+    })
+}
+
+test fn the_gate_is_the_runner_executor_roster_and_no_host_outside_it() -> Bool {
+  let roster = gunbc.fleet.fleet_runner_connectivity.fleet_hosts()
+  let specs = gunbc.runner.runner_host_deploy.runner_host_spec_rows()
+  let gated = fold(specs, init: [], f: (acc, spec) =>
+    if count(gunbc.runner.runner_host_grants.network_install_store_targets(spec: spec)) == 0 { acc } else { concat(acc, [spec.host as std.types.NonEmptyStr]) })
+  count(gated) >= 1
+    && all(gated, h => any(roster, r => (r as String) == (h as String)))
+    && all(specs, spec =>
+      !any(roster, r => (r as String) == (spec.host as String))
+        || count(gunbc.runner.runner_host_grants.network_install_store_targets(spec: spec)) > 0)
+}
