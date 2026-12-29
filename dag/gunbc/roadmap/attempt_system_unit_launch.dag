@@ -226,13 +226,17 @@ fn attempt_system_unit_systemd_run_command(
   instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, plan: gunbc.roadmap.dispatch_worker_unit_confinement.DispatchWorkerUnitPlan, granted: std.measure.Kibibyte, user: std.types.NonEmptyStr,
   wait: Bool = false,
 ) -> extdeps.systemd.systemd_run.SystemdRunCommandReading {
-  attempt_system_unit_systemd_run_command_of(
-    unit: plan.unit,
-    properties: attempt_system_unit_properties(instance: instance, plan: plan, granted: granted, user: user),
-    environment: attempt_system_unit_worker_environment(instance: instance, plan: plan),
-    command_argv: plan.inner_argv,
-    wait: wait,
-  )
+  if gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_worker_identity(instance: instance) == gunbc.roadmap.roadmap_deployment_stage.WorkerIsServiceUser {
+    extdeps.systemd.systemd_run.SystemdRunCommandRefused { cause: extdeps.systemd.systemd_run.CredentialIdentifierInvalid }
+  } else {
+    attempt_system_unit_systemd_run_command_of(
+      unit: plan.unit,
+      properties: attempt_system_unit_properties(instance: instance, plan: plan, granted: granted, user: user),
+      environment: attempt_system_unit_worker_environment(instance: instance, plan: plan),
+      command_argv: plan.inner_argv,
+      wait: wait,
+    )
+  }
 }
 
 data attempt_system_unit_launch_manager_route: gunbc.roadmap.roadmap_attempt_occurrence.UnitLaunchManagerRoute = gunbc.roadmap.roadmap_attempt_occurrence.UnitRunOnSystemManager
