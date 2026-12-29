@@ -549,10 +549,12 @@ pub(super) trait FixtureSources {
 }
 
 fn fixture_acquisition() -> Result<DemandAcquisition, String> {
-    DemandAcquisition::for_entry(
+    let pool = DemandAcquisition::for_entry(
         &default_source_roots(),
         demand_acquire::CustomRootDuplicate::FirstRootWins,
-    )
+    )?;
+    super::pre_entry_phase::mark_demand_acquired_path();
+    Ok(pool)
 }
 
 impl FixtureSources for DemandAcquisition {

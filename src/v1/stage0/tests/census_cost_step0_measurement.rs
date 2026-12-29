@@ -9,7 +9,7 @@
 use std::time::Instant;
 use v1_compiler::cli_run::{
     compile_dag_diagnostic_census, compile_dag_diagnostic_census_cost_counts, pre_entry_phase,
-    reset_compile_dag_diagnostic_census_cost_counts,
+    reset_compile_dag_diagnostic_census_cost_counts, witness_layer_roots,
 };
 
 /// module header / blank / one corpus import / one data. 4 lines, per the brief.
@@ -83,6 +83,11 @@ fn sample(calls: usize, fixture: &'static str, tag: &str) -> Vec<String> {
         );
         let (r, b) = (reads - prev.0, bytes - prev.1);
         prev = (reads, bytes);
+        assert_eq!(
+            pre_entry_phase::pool_module_count(&witness_layer_roots()),
+            None,
+            "{tag} call {i} populated the shared corpus index"
+        );
         assert!(
             phase_rows.iter().all(|row| !row.contains("scale=tree")),
             "{tag} call {i} did whole-tree work: {phase_rows:?}"
