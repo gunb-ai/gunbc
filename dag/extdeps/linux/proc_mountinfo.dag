@@ -135,7 +135,12 @@ fn mountinfo_entries(content: String) -> MountinfoEntries {
       std.optional.Absent =>
         match mountinfo_entry_of_line(line: line) {
           MountinfoEntryRefused { cause: c } => MountinfoEntriesFold { entries: acc.entries, refusal: std.optional.Present { value: MountEntriesUndecodable { line: line, cause: c } } }
-          MountinfoEntryParsed { entry: e } => MountinfoEntriesFold { entries: list_push(acc.entries, e), refusal: none }
+          MountinfoEntryParsed { entry: e } =>
+            if any(acc.entries, x => x.mount_id == e.mount_id) {
+              MountinfoEntriesFold { entries: acc.entries, refusal: std.optional.Present { value: MountEntriesUndecodable { line: line, cause: "a mount id is repeated in the table" as std.types.NonEmptyStr } } }
+            } else {
+              MountinfoEntriesFold { entries: list_push(acc.entries, e), refusal: none }
+            }
         }
     },
   )
@@ -211,7 +216,27 @@ fn mountinfo_is_root(e: MountinfoEntry, entries: std.types.List<MountinfoEntry>)
   !any(entries, o => o.mount_id == e.parent_id)
 }
 
+data mountinfo_dot_component: String = "."
+
+data mountinfo_dot_dot_component: String = ".."
+
+fn mountinfo_after_root_prefix(path: String) -> String {
+  substring(s: path, start: 1, end: string_length(s: path))
+}
+
+fn mountinfo_path_is_not_lookupable(path: String) -> Bool {
+  if path == "/" {
+    false
+  } else {
+    !starts_with(s: path, prefix: "/")
+      || any(split(s: mountinfo_after_root_prefix(path: path), delimiter: "/"), c => c == "" || c == mountinfo_dot_component || c == mountinfo_dot_dot_component)
+  }
+}
+
 fn mountinfo_mount_holding(entries: std.types.List<MountinfoEntry>, path: String) -> MountinfoHolding {
+  if mountinfo_path_is_not_lookupable(path: path) {
+    MountVisibilityUnresolved { cause: "the path is absolute and free of dot, dot-dot or empty components is not established, so the mount tree is not looked up for it" as std.types.NonEmptyStr }
+  } else {
   let roots = filter(entries, e => mountinfo_is_root(e: e, entries: entries))
   match roots[0] {
     std.optional.Absent => MountVisibilityUnresolved { cause: "no mount in the table is a root, so the mount tree is not decided" as std.types.NonEmptyStr }
@@ -227,5 +252,6 @@ fn mountinfo_mount_holding(entries: std.types.List<MountinfoEntry>, path: String
           DescentOn { entry: _ } => MountVisibilityUnresolved { cause: "the descent through the mount tree did not settle within one step per mount" as std.types.NonEmptyStr }
         }
       }
+  }
   }
 }

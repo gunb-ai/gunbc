@@ -27,16 +27,10 @@ type MountCategory
   | CategoryKernelInterfaceFilesystem
 
 type BootRootStanding
-  = RamRootNothingOutsideRamMounted { source: std.types.NonEmptyStr, layers: std.types.List<std.types.NonEmptyStr> }
-  | RootOnRamAndReadOnlyMedium { source: std.types.NonEmptyStr, layers: std.types.List<std.types.NonEmptyStr>, medium: std.types.NonEmptyStr }
-  | BootedFromDiskNotImage { source: std.types.NonEmptyStr, disk: std.types.NonEmptyStr, layer: std.types.NonEmptyStr? }
+  = NothingOutsideRamMounted
+  | OnlyRamAndOpticalMediumMounted { devices: std.types.List<std.types.NonEmptyStr> }
+  | RootOnDisk { source: std.types.NonEmptyStr }
   | BootRootUndetermined { why: std.types.NonEmptyStr }
-
-type DependencyDisk { origin: std.types.NonEmptyStr, source: std.types.NonEmptyStr }
-
-type DependencyPending { origin: std.types.NonEmptyStr, path: std.types.NonEmptyStr, backing_of: std.types.NonEmptyStr? }
-
-type DependencyWalkState { pending: std.types.List<DependencyPending>, disk: DependencyDisk?, medium: std.types.NonEmptyStr?, open: std.types.List<std.types.NonEmptyStr>, resolved: Int }
 
 type ImageStartInterval
   = StartIntervalBounded { earliest: std.measure.Millisecond, latest: std.measure.Millisecond }
@@ -50,15 +44,9 @@ type ImageStartVerdict
   | StartReadingUnread { why: std.types.NonEmptyStr }
 
 data running_system_device_prefix: String = "/dev/"
-data running_system_loop_name_prefix: String = "loop"
 data running_system_zram_device_prefix: String = "/dev/zram"
-data running_system_zram_name_prefix: String = "zram"
-data running_system_optical_name_prefix: String = "sr"
 data running_system_nbd_device_prefix: String = "/dev/nbd"
-data running_system_loop_item_prefix: String = "loop:"
 data running_system_uptime_quantization_millis: Int = 10
-data running_system_dependency_walk_rounds: std.types.List<Int> = [0,1,2,3,4,5,6,7,8,9,10,11]
-
 data running_system_loop_device_prefix: String = "/dev/loop"
 
 data running_system_optical_device_prefix: String = "/dev/sr"
@@ -72,8 +60,6 @@ data running_system_overlay_option_upperdir_prefix: String = "upperdir="
 data running_system_overlay_option_lowerdir_append_prefix: String = "lowerdir+="
 
 data running_system_overlay_option_datadir_append_prefix: String = "datadir+="
-
-data running_system_overlay_gap_no_lower_layer: String = "no-lower-layer-read-from-overlay-root"
 
 data running_system_overlay_layer_separator: String = ":"
 
@@ -92,16 +78,17 @@ fn running_system_loop_backing_command(device: std.types.NonEmptyStr) -> extdeps
 }
 
 fn mount_category(entry: extdeps.linux.proc_mountinfo.MountinfoEntry) -> MountCategory {
-  if starts_with(s: entry.mount_source, prefix: running_system_loop_device_prefix) {
+  let source = entry.mount_source as std.types.NonEmptyStr
+  if starts_with(s: entry.mount_source, prefix: running_system_loop_device_prefix) && running_system_is_digit_device_name(name: running_system_after_prefix(text: source, prefix: running_system_loop_device_prefix)) {
     CategoryLoop { device: loop_device_name(entry.mount_source) }
-  } else if entry.fs_type == running_system_iso9660_fs_type && starts_with(s: entry.mount_source, prefix: running_system_optical_device_prefix) {
-    CategoryReadOnlyImageMedium { device: entry.mount_source as std.types.NonEmptyStr }
-  } else if starts_with(s: entry.mount_source, prefix: running_system_zram_device_prefix) {
+  } else if entry.fs_type == running_system_iso9660_fs_type && starts_with(s: entry.mount_source, prefix: running_system_optical_device_prefix) && running_system_is_digit_device_name(name: running_system_after_prefix(text: source, prefix: running_system_optical_device_prefix)) {
+    CategoryReadOnlyImageMedium { device: source }
+  } else if starts_with(s: entry.mount_source, prefix: running_system_zram_device_prefix) && running_system_is_digit_device_name(name: running_system_after_prefix(text: source, prefix: running_system_zram_device_prefix)) {
     CategoryRamDevice { device: text_after_prefix(text: entry.mount_source, prefix: running_system_device_prefix) as std.types.NonEmptyStr }
   } else if starts_with(s: entry.mount_source, prefix: running_system_nbd_device_prefix) {
     CategoryOther
   } else if starts_with(s: entry.mount_source, prefix: running_system_device_prefix) {
-    CategoryBlockDevice { source: entry.mount_source as std.types.NonEmptyStr }
+    CategoryBlockDevice { source: source }
   } else {
     match extdeps.filesystem.linux.linux_filesystem_kind_from_mount_type(mount_type: entry.fs_type as std.types.NonEmptyStr) {
       extdeps.filesystem.linux.LinuxMemoryOnlyFs { filesystem: _ } => CategoryRamOrPseudo
@@ -114,6 +101,10 @@ fn mount_category(entry: extdeps.linux.proc_mountinfo.MountinfoEntry) -> MountCa
 
 fn loop_device_name(mount_source: String) -> std.types.NonEmptyStr {
   substring(s: mount_source, start: string_length(s: running_system_device_prefix), end: string_length(s: mount_source)) as std.types.NonEmptyStr
+}
+
+fn text_after_prefix(text: String, prefix: String) -> String {
+  substring(s: text, start: string_length(s: prefix), end: string_length(s: text))
 }
 
 fn mount_table_reading(leg: gunbc.host_command_binding.HostLeg) -> MountTableReading {
@@ -191,328 +182,207 @@ fn reader_clock_point(uptime_leg: gunbc.host_command_binding.HostLeg, boot_id_le
   }
 }
 
-type OverlayComposition { layers: std.types.List<std.types.NonEmptyStr>, gaps: std.types.List<std.types.NonEmptyStr> }
+type OverlayComposition { lowers: std.types.List<std.types.NonEmptyStr>, others: std.types.List<std.types.NonEmptyStr>, gaps: std.types.List<std.types.NonEmptyStr> }
+
+type MountExplain
+  = ExplainedRam
+  | ExplainedOpticalMedium { device: std.types.NonEmptyStr }
+  | NotExplained { reason: std.types.NonEmptyStr }
+
+data running_system_overlay_option_datadir_prefix: String = "datadir="
+
+data running_system_overlay_gap_no_lower_layer: String = "no-ordinary-lower-layer-read-from-overlay"
+
+data running_system_table_explain_rounds: std.types.List<Int> = [0,1,2,3,4,5,6,7,8,9,10,11]
+
+fn text_is_empty_text(text: std.types.NonEmptyStr) -> Bool {
+  (text as String) == ""
+}
+
+fn running_system_is_digit_device_name(name: std.types.NonEmptyStr) -> Bool {
+  !text_is_empty_text(text: name) && all(std.host_text.chars(text: name as String), c => std.annotation_reference.code_point_is_ascii_digit(cp: std.unicode.char_class.unicode_char_code_point(c: c)))
+}
+
+fn running_system_after_prefix(text: std.types.NonEmptyStr, prefix: std.types.NonEmptyStr) -> std.types.NonEmptyStr {
+  substring(s: text as String, start: string_length(s: prefix as String), end: string_length(s: text as String)) as std.types.NonEmptyStr
+}
 
 fn overlay_composition(options: std.types.List<String>) -> OverlayComposition {
-  let parts = fold(
+  fold(
     options,
-    init: OverlayComposition { layers: [], gaps: [] },
+    init: OverlayComposition { lowers: [], others: [], gaps: [] },
     f: (acc, option) =>
-      if starts_with(s: option, prefix: running_system_overlay_option_lowerdir_prefix) || starts_with(s: option, prefix: running_system_overlay_option_lowerdir_append_prefix) || starts_with(s: option, prefix: running_system_overlay_option_datadir_append_prefix) || starts_with(s: option, prefix: running_system_overlay_option_upperdir_prefix) {
-        let lower_family = starts_with(s: option, prefix: running_system_overlay_option_lowerdir_prefix) || starts_with(s: option, prefix: running_system_overlay_option_lowerdir_append_prefix)
-        let prefix = if starts_with(s: option, prefix: running_system_overlay_option_lowerdir_append_prefix) {
-          running_system_overlay_option_lowerdir_append_prefix
-        } else if starts_with(s: option, prefix: running_system_overlay_option_lowerdir_prefix) {
-          running_system_overlay_option_lowerdir_prefix
-        } else if starts_with(s: option, prefix: running_system_overlay_option_datadir_append_prefix) {
-          running_system_overlay_option_datadir_append_prefix
-        } else {
-          running_system_overlay_option_upperdir_prefix
-        }
-        let value = text_after_prefix(text: option, prefix: prefix)
-        if string_contains(s: value, pattern: "\\") {
-          OverlayComposition { layers: acc.layers, gaps: list_push(acc.gaps, option as std.types.NonEmptyStr) }
-        } else if value == "" {
-          if lower_family {
-            OverlayComposition { layers: acc.layers, gaps: list_push(acc.gaps, running_system_overlay_gap_no_lower_layer as std.types.NonEmptyStr) }
-          } else {
-            OverlayComposition { layers: acc.layers, gaps: list_push(acc.gaps, concat("an-overlay-option-names-no-layer:", option) as std.types.NonEmptyStr) }
-          }
-        } else if lower_family && prefix == running_system_overlay_option_lowerdir_prefix {
-          OverlayComposition {
-            layers: fold(split(s: value, delimiter: running_system_overlay_layer_separator), init: acc.layers, f: (inner, layer) => if layer == "" { inner } else { list_push(inner, layer as std.types.NonEmptyStr) }),
-            gaps: acc.gaps,
-          }
-        } else {
-          OverlayComposition { layers: list_push(acc.layers, value as std.types.NonEmptyStr), gaps: acc.gaps }
-        }
-      } else {
-        acc
-      },
-  )
-  if any(options, option =>
-    (starts_with(s: option, prefix: running_system_overlay_option_lowerdir_append_prefix) && text_after_prefix(text: option, prefix: running_system_overlay_option_lowerdir_append_prefix) != "")
-      || (starts_with(s: option, prefix: running_system_overlay_option_lowerdir_prefix) && text_after_prefix(text: option, prefix: running_system_overlay_option_lowerdir_prefix) != "")) {
-    parts
-  } else {
-    OverlayComposition { layers: parts.layers, gaps: list_push(parts.gaps, running_system_overlay_gap_no_lower_layer as std.types.NonEmptyStr) }
-  }
-}
-
-fn text_after_prefix(text: String, prefix: String) -> String {
-  substring(s: text, start: string_length(s: prefix), end: string_length(s: text))
-}
-
-fn first_blocking_mount(entries: std.types.List<extdeps.linux.proc_mountinfo.MountinfoEntry>, root_id: Int) -> extdeps.linux.proc_mountinfo.MountinfoEntry? {
-  let blockers = filter(entries, e => e.mount_id != root_id && match mount_category(entry: e) { CategoryBlockDevice { source: _ } => true CategoryOther => true _ => false })
-  blockers[0]
-}
-
-fn blocking_mount_reason(entry: extdeps.linux.proc_mountinfo.MountinfoEntry) -> std.types.NonEmptyStr {
-  concat("a-mount-prevents-a-root-in-ram:", entry.fs_type, ":", entry.mount_source) as std.types.NonEmptyStr
-}
-
-fn loop_devices(entries: std.types.List<extdeps.linux.proc_mountinfo.MountinfoEntry>) -> std.types.List<std.types.NonEmptyStr> {
-  fold(
-    entries,
-    init: [],
-    f: (acc, e) =>
-      match mount_category(entry: e) {
-        CategoryLoop { device: device } => if any(acc, d => (d as String) == (device as String)) { acc } else { list_push(acc, device) }
-        _ => acc
-      },
+      if starts_with(s: option, prefix: running_system_overlay_option_lowerdir_append_prefix) {
+        let value = text_after_prefix(text: option, prefix: running_system_overlay_option_lowerdir_append_prefix)
+        if string_contains(s: value, pattern: "\\") { OverlayComposition { lowers: acc.lowers, others: acc.others, gaps: list_push(acc.gaps, option as std.types.NonEmptyStr) } }
+        else if value == "" { OverlayComposition { lowers: acc.lowers, others: acc.others, gaps: list_push(acc.gaps, running_system_overlay_gap_no_lower_layer as std.types.NonEmptyStr) } }
+        else { OverlayComposition { lowers: list_push(acc.lowers, value as std.types.NonEmptyStr), others: acc.others, gaps: acc.gaps } }
+      } else if starts_with(s: option, prefix: running_system_overlay_option_lowerdir_prefix) {
+        let value = text_after_prefix(text: option, prefix: running_system_overlay_option_lowerdir_prefix)
+        if string_contains(s: value, pattern: "\\") { OverlayComposition { lowers: acc.lowers, others: acc.others, gaps: list_push(acc.gaps, option as std.types.NonEmptyStr) } }
+        else if value == "" { OverlayComposition { lowers: acc.lowers, others: acc.others, gaps: list_push(acc.gaps, running_system_overlay_gap_no_lower_layer as std.types.NonEmptyStr) } }
+        else { OverlayComposition { lowers: fold(split(s: value, separator: running_system_overlay_layer_separator), init: acc.lowers, f: (inner, layer) => if layer == "" { inner } else { list_push(inner, layer as std.types.NonEmptyStr) }), others: acc.others, gaps: acc.gaps } }
+      } else if starts_with(s: option, prefix: running_system_overlay_option_upperdir_prefix) {
+        let value = text_after_prefix(text: option, prefix: running_system_overlay_option_upperdir_prefix)
+        if string_contains(s: value, pattern: "\\") { OverlayComposition { lowers: acc.lowers, others: acc.others, gaps: list_push(acc.gaps, option as std.types.NonEmptyStr) } }
+        else if value == "" { OverlayComposition { lowers: acc.lowers, others: acc.others, gaps: list_push(acc.gaps, concat("an-overlay-option-names-no-layer:", option) as std.types.NonEmptyStr) } }
+        else { OverlayComposition { lowers: acc.lowers, others: list_push(acc.others, value as std.types.NonEmptyStr), gaps: acc.gaps } }
+      } else if starts_with(s: option, prefix: running_system_overlay_option_datadir_append_prefix) {
+        let value = text_after_prefix(text: option, prefix: running_system_overlay_option_datadir_append_prefix)
+        if string_contains(s: value, pattern: "\\") { OverlayComposition { lowers: acc.lowers, others: acc.others, gaps: list_push(acc.gaps, option as std.types.NonEmptyStr) } }
+        else if value == "" { OverlayComposition { lowers: acc.lowers, others: acc.others, gaps: list_push(acc.gaps, concat("an-overlay-option-names-no-layer:", option) as std.types.NonEmptyStr) } }
+        else { OverlayComposition { lowers: acc.lowers, others: list_push(acc.others, value as std.types.NonEmptyStr), gaps: acc.gaps } }
+      } else if starts_with(s: option, prefix: running_system_overlay_option_datadir_prefix) {
+        let value = text_after_prefix(text: option, prefix: running_system_overlay_option_datadir_prefix)
+        if string_contains(s: value, pattern: "\\") { OverlayComposition { lowers: acc.lowers, others: acc.others, gaps: list_push(acc.gaps, option as std.types.NonEmptyStr) } }
+        else if value == "" { OverlayComposition { lowers: acc.lowers, others: acc.others, gaps: list_push(acc.gaps, concat("an-overlay-option-names-no-layer:", option) as std.types.NonEmptyStr) } }
+        else { OverlayComposition { lowers: acc.lowers, others: list_push(acc.others, value as std.types.NonEmptyStr), gaps: acc.gaps } }
+      } else { acc },
   )
 }
 
-fn backing_entries_for_device(backings: std.types.List<LoopBacking>, device: std.types.NonEmptyStr) -> std.types.List<LoopBacking> {
-  filter(backings, b => match b { LoopBackingRead { device: d, backing_file: _ } => (d as String) == (device as String) LoopBackingUnread { device: d, why: _ } => (d as String) == (device as String) })
+fn loop_backing_rows(backings: std.types.List<LoopBacking>, device: std.types.NonEmptyStr) -> std.types.List<LoopBacking> {
+  fold(backings, init: [] as std.types.List<LoopBacking>, f: (acc, b) =>
+    match b { LoopBackingRead { device: d, backing_file: _ } => if d == device { list_push(acc, b) } else { acc } LoopBackingUnread { device: d, why: _ } => if d == device { list_push(acc, b) } else { acc } })
 }
 
-fn backing_is_conflicted(rows: std.types.List<LoopBacking>) -> Bool {
-  let reads = filter(rows, r => match r { LoopBackingRead { device: _, backing_file: _ } => true LoopBackingUnread { device: _, why: _ } => false })
-  match reads[0] {
-    std.optional.Present { value: first } =>
-      match first {
-        LoopBackingRead { device: _, backing_file: base } => any(reads, r => match r { LoopBackingRead { device: _, backing_file: file } => (file as String) != (base as String) LoopBackingUnread { device: _, why: _ } => false })
-        LoopBackingUnread { device: _, why: _ } => false
-      }
-    std.optional.Absent => false
-  }
-}
-
-fn backing_read_file(rows: std.types.List<LoopBacking>) -> std.types.NonEmptyStr? {
-  match rows[0] {
-    std.optional.Present { value: first } =>
-      match first {
-        LoopBackingRead { device: _, backing_file: file } => std.optional.Present { value: file }
-        LoopBackingUnread { device: _, why: _ } => std.optional.Absent
-      }
-    std.optional.Absent => std.optional.Absent
-  }
-}
-
-fn loop_backing_entry(backings: std.types.List<LoopBacking>, device: std.types.NonEmptyStr) -> std.types.NonEmptyStr? {
-  let rows = backing_entries_for_device(backings: backings, device: device)
+fn loop_backing_explain(backings: std.types.List<LoopBacking>, device: std.types.NonEmptyStr, held_by_explained: fn(std.types.NonEmptyStr) -> std.types.NonEmptyStr?) -> MountExplain {
+  let rows = loop_backing_rows(backings: backings, device: device)
+  let unread_reading = fold(rows, init: std.optional.Absent, f: (acc, row) => match acc { std.optional.Present { value: w } => std.optional.Present { value: w } std.optional.Absent => match row { LoopBackingUnread { device: _, why: w } => std.optional.Present { value: w } LoopBackingRead { device: _, backing_file: _ } => std.optional.Absent } })
+  let read_count = fold(rows, init: 0, f: (acc, row) => match row { LoopBackingRead { device: _, backing_file: _ } => acc + 1 LoopBackingUnread { device: _, why: _ } => acc })
+  let read_file = fold(rows, init: std.optional.Absent, f: (acc, row) => match acc { std.optional.Present { value: r } => std.optional.Present { value: r } std.optional.Absent => match row { LoopBackingRead { device: _, backing_file: f } => std.optional.Present { value: f } LoopBackingUnread { device: _, why: _ } => std.optional.Absent } })
   if count(rows) == 0 {
-    std.optional.Present { value: concat("a-loop-device-in-the-table-has-no-backing-file-read:", device as String) as std.types.NonEmptyStr }
-  } else if backing_is_conflicted(rows: rows) {
-    std.optional.Present { value: concat("conflicting-backing-readings-for-a-loop-device:", device as String) as std.types.NonEmptyStr }
+    NotExplained { reason: concat("a-loop-device-in-the-table-has-no-backing-file-read:", device) as std.types.NonEmptyStr }
   } else {
-    match std.list.first_where(rows, r => match r { LoopBackingUnread { device: _, why: _ } => true LoopBackingRead { device: _, backing_file: _ } => false }) {
-      std.optional.Present { value: unread } =>
-        match unread {
-          LoopBackingUnread { device: _, why: why } => std.optional.Present { value: concat("a-loop-backing-file-reading-did-not-answer:", device as String, ":", why as String) as std.types.NonEmptyStr }
-          LoopBackingRead { device: _, backing_file: _ } => std.optional.Absent
+    match unread_reading {
+      std.optional.Present { value: w } => NotExplained { reason: concat("a-loop-backing-file-reading-did-not-answer:", device, ":", w) as std.types.NonEmptyStr }
+      std.optional.Absent =>
+        if read_count != 1 {
+          NotExplained { reason: concat("conflicting-backing-readings-for-a-loop-device:", device) as std.types.NonEmptyStr }
+        } else {
+          match read_file {
+            std.optional.Absent => NotExplained { reason: concat("conflicting-backing-readings-for-a-loop-device:", device) as std.types.NonEmptyStr }
+            std.optional.Present { value: backing_file } =>
+              if starts_with(s: backing_file, prefix: running_system_device_prefix as std.types.NonEmptyStr) {
+                NotExplained { reason: concat("a-loop-backing-file-is-under-the-device-directory:", device, ":", backing_file) as std.types.NonEmptyStr }
+              } else if !starts_with(s: backing_file as String, prefix: "/") {
+                NotExplained { reason: concat("a-loop-backing-file-is-not-an-absolute-path:", device, ":", backing_file) as std.types.NonEmptyStr }
+              } else {
+                match held_by_explained(backing_file) {
+                  std.optional.Present { value: holder_reason } => NotExplained { reason: concat("a-loop-backing-file-is-held-by-a-mount-that-is-not-explained:", device, ":", backing_file, ":", holder_reason) as std.types.NonEmptyStr }
+                  std.optional.Absent => ExplainedRam
+                }
+              }
+          }
         }
-      std.optional.Absent => std.optional.Absent
     }
   }
 }
 
-fn dedupe_open_reasons(reasons: std.types.List<std.types.NonEmptyStr>) -> std.types.List<std.types.NonEmptyStr> {
-  fold(
-    reasons,
-    init: [],
-    f: (acc, reason) => if any(acc, r => (r as String) == (reason as String)) { acc } else { list_push(acc, reason) },
-  )
+fn unexplained_mount_reason(entry: extdeps.linux.proc_mountinfo.MountinfoEntry) -> std.types.NonEmptyStr {
+  concat("a-mount-is-not-explained:", entry.mount_point, ":", entry.fs_type, ":", entry.mount_source) as std.types.NonEmptyStr
 }
 
-fn walk_open(state: DependencyWalkState, reason: std.types.NonEmptyStr) -> DependencyWalkState {
-  DependencyWalkState { pending: state.pending, disk: state.disk, medium: state.medium, open: list_push(state.open, reason), resolved: state.resolved }
-}
-
-fn walk_ram(state: DependencyWalkState) -> DependencyWalkState {
-  DependencyWalkState { pending: state.pending, disk: state.disk, medium: state.medium, open: state.open, resolved: state.resolved + 1 }
-}
-
-fn walk_medium(state: DependencyWalkState, device: std.types.NonEmptyStr) -> DependencyWalkState {
-  match state.medium {
-    std.optional.Present { value: _ } => DependencyWalkState { pending: state.pending, disk: state.disk, medium: state.medium, open: state.open, resolved: state.resolved + 1 }
-    std.optional.Absent => DependencyWalkState { pending: state.pending, disk: state.disk, medium: std.optional.Present { value: device }, open: state.open, resolved: state.resolved + 1 }
-  }
-}
-
-fn walk_disk(state: DependencyWalkState, disk: DependencyDisk) -> DependencyWalkState {
-  match state.disk {
-    std.optional.Present { value: _ } => DependencyWalkState { pending: state.pending, disk: state.disk, medium: state.medium, open: state.open, resolved: state.resolved + 1 }
-    std.optional.Absent => DependencyWalkState { pending: state.pending, disk: std.optional.Present { value: disk }, medium: state.medium, open: state.open, resolved: state.resolved + 1 }
-  }
-}
-
-fn pending_push(state: DependencyWalkState, item: DependencyPending) -> DependencyWalkState {
-  if any(state.pending, p => (p.origin as String) == (item.origin as String) && (p.path as String) == (item.path as String)) {
-    state
-  } else {
-    DependencyWalkState { pending: list_push(state.pending, item), disk: state.disk, medium: state.medium, open: state.open, resolved: state.resolved }
-  }
-}
-
-fn follow_backing_file(state: DependencyWalkState, origin: std.types.NonEmptyStr, backing_of: std.types.NonEmptyStr, backing_file: std.types.NonEmptyStr) -> DependencyWalkState {
-  if starts_with(s: backing_file, prefix: running_system_device_prefix) {
-    let name = text_after_prefix(text: backing_file as String, prefix: running_system_device_prefix)
-    if starts_with(s: name, prefix: running_system_loop_name_prefix) {
-      pending_push(state, DependencyPending { origin: origin, path: concat(running_system_loop_item_prefix, name) as std.types.NonEmptyStr, backing_of: std.optional.Absent })
-    } else if starts_with(s: name, prefix: running_system_optical_name_prefix) {
-      walk_medium(state, device: concat(running_system_device_prefix, name) as std.types.NonEmptyStr)
-    } else if starts_with(s: name, prefix: running_system_zram_name_prefix) {
-      walk_ram(state)
-    } else {
-      walk_disk(state, disk: DependencyDisk { origin: origin, source: backing_file })
+fn mount_explain_once(entries: std.types.List<extdeps.linux.proc_mountinfo.MountinfoEntry>, backings: std.types.List<LoopBacking>, explained: std.types.List<Int>, entry: extdeps.linux.proc_mountinfo.MountinfoEntry) -> MountExplain {
+  let holder_now = path =>
+    match extdeps.linux.proc_mountinfo.mountinfo_mount_holding(entries: entries, path: path) {
+      extdeps.linux.proc_mountinfo.MountHolds { entry: h } => if any(explained, id => h.mount_id == id) { std.optional.Absent } else { std.optional.Present { value: "the holding mount is not explained" as std.types.NonEmptyStr } }
+      extdeps.linux.proc_mountinfo.MountHoldsNone => std.optional.Present { value: "the path is held by no mount" as std.types.NonEmptyStr }
+      extdeps.linux.proc_mountinfo.MountVisibilityUnresolved { cause: c } => std.optional.Present { value: c }
     }
-  } else {
-    pending_push(state, DependencyPending { origin: origin, path: backing_file, backing_of: std.optional.Present { value: backing_of } })
-  }
-}
-
-fn resolve_loop_device(state: DependencyWalkState, origin: std.types.NonEmptyStr, backings: std.types.List<LoopBacking>, device: std.types.NonEmptyStr) -> DependencyWalkState {
-  let rows = backing_entries_for_device(backings: backings, device: device)
-  match loop_backing_entry(backings: backings, device: device) {
-    std.optional.Present { value: entry } => walk_open(state, reason: entry)
-    std.optional.Absent =>
-      match backing_read_file(rows: rows) {
-        std.optional.Present { value: file } => follow_backing_file(state, origin: origin, backing_of: device, backing_file: file)
-        std.optional.Absent => walk_open(state, reason: concat("a-loop-backing-file-reading-left-no-result:", device as String) as std.types.NonEmptyStr)
+  match mount_category(entry: entry) {
+    CategoryRamOrPseudo => ExplainedRam
+    CategoryKernelInterfaceFilesystem => ExplainedRam
+    CategoryReadOnlyImageMedium { device } => ExplainedOpticalMedium { device }
+    CategoryLoop { device } => loop_backing_explain(backings: backings, device: device, held_by_explained: holder_now)
+    CategoryOverlay =>
+      let composition = overlay_composition(options: entry.super_options)
+      if count(composition.gaps) > 0 { NotExplained { reason: concat("an-overlay-mount-in-the-table-leaves-a-gap:", entry.mount_point, ":", join_open_reasons(composition.gaps)) as std.types.NonEmptyStr } }
+      else if count(composition.lowers) == 0 { NotExplained { reason: concat("no-ordinary-lower-layer-read-from-overlay:", entry.mount_point) as std.types.NonEmptyStr } }
+      else {
+        let bad_layer = fold(concat_layers(left: composition.lowers, right: composition.others), init: std.optional.Absent, f: (acc, layer) =>
+          match acc {
+            std.optional.Present { value: r } => std.optional.Present { value: r }
+            std.optional.Absent =>
+              if !starts_with(s: layer as String, prefix: "/") { std.optional.Present { value: concat("an-overlay-layer-is-not-an-absolute-path:", entry.mount_point, ":", layer) as std.types.NonEmptyStr } }
+              else { match holder_now(layer) { std.optional.Present { value: why } => std.optional.Present { value: concat("an-overlay-layer-is-not-held-by-an-explained-mount:", entry.mount_point, ":", layer, ":", why) as std.types.NonEmptyStr } std.optional.Absent => std.optional.Absent } }
+          })
+        match bad_layer { std.optional.Present { value: r } => NotExplained { reason: r } std.optional.Absent => ExplainedRam }
       }
+    CategoryRamDevice { device } => NotExplained { reason: unexplained_mount_reason(entry: entry) }
+    CategoryBlockDevice { source } => NotExplained { reason: unexplained_mount_reason(entry: entry) }
+    CategoryOther => NotExplained { reason: unexplained_mount_reason(entry: entry) }
   }
 }
 
-fn overlay_composition_into_walk(state: DependencyWalkState, entries: std.types.List<extdeps.linux.proc_mountinfo.MountinfoEntry>, root_id: Int, backings: std.types.List<LoopBacking>, item: DependencyPending, options: std.types.List<String>) -> DependencyWalkState {
-  let composition = overlay_composition(options: options)
-  fold(
-    composition.layers,
-    init: fold(
-      composition.gaps,
-      init: state,
-      f: (acc, open_reason) => walk_open(acc, reason: concat("an-overlay-mount-at-", item.path as String, ":", open_reason as String) as std.types.NonEmptyStr),
-    ),
-    f: (acc, layer) => pending_push(acc, DependencyPending { origin: item.origin, path: layer, backing_of: std.optional.Absent }),
-  )
+fn concat_layers(left: std.types.List<std.types.NonEmptyStr>, right: std.types.List<std.types.NonEmptyStr>) -> std.types.List<std.types.NonEmptyStr> {
+  fold(right, init: left, f: (acc, x) => list_push(acc, x))
 }
 
-fn classify_holder(state: DependencyWalkState, entries: std.types.List<extdeps.linux.proc_mountinfo.MountinfoEntry>, root_id: Int, backings: std.types.List<LoopBacking>, item: DependencyPending, holder: extdeps.linux.proc_mountinfo.MountinfoEntry) -> DependencyWalkState {
-  if holder.mount_id == root_id {
-    match item.backing_of {
-      std.optional.Present { value: device } => walk_open(state, reason: device)
-      std.optional.Absent => walk_open(state, reason: item.path)
-    }
-  } else {
-    match mount_category(entry: holder) {
-      CategoryRamOrPseudo => walk_ram(state)
-      CategoryRamDevice { device: _ } => walk_ram(state)
-      CategoryReadOnlyImageMedium { device: device } => walk_medium(state, device: device)
-      CategoryBlockDevice { source: source } => walk_disk(state, disk: DependencyDisk { origin: item.origin, source: source })
-      CategoryLoop { device: device } => resolve_loop_device(state, origin: item.origin, backings: backings, device: device)
-      CategoryOverlay => overlay_composition_into_walk(state: state, entries: entries, root_id: root_id, backings: backings, item: item, options: holder.super_options)
-      CategoryKernelInterfaceFilesystem => walk_open(state, reason: concat("a-kernel-interface-mount-cannot-hold-a-path:", item.path as String, ":", holder.fs_type) as std.types.NonEmptyStr)
-      CategoryOther => walk_open(state, reason: concat("a-mount-holds-a-path-as-neither-ram-nor-disk:", item.path as String, ":", holder.fs_type, ":", holder.mount_source) as std.types.NonEmptyStr)
-    }
-  }
+fn join_open_reasons(reasons: std.types.List<std.types.NonEmptyStr>) -> std.types.NonEmptyStr {
+  let joined = fold(reasons, init: std.optional.Absent, f: (acc, reason) => match acc { std.optional.Absent => std.optional.Present { value: reason } std.optional.Present { value: v } => std.optional.Present { value: concat(v, ",", reason) as std.types.NonEmptyStr } })
+  match joined { std.optional.Present { value: v } => v std.optional.Absent => "no-reasons-collected" as std.types.NonEmptyStr }
 }
 
-fn resolve_pending(state: DependencyWalkState, entries: std.types.List<extdeps.linux.proc_mountinfo.MountinfoEntry>, root_id: Int, backings: std.types.List<LoopBacking>, item: DependencyPending) -> DependencyWalkState {
-  if starts_with(s: item.path as String, prefix: running_system_loop_item_prefix) {
-    resolve_loop_device(state, origin: item.origin, backings: backings, device: text_after_prefix(text: item.path as String, prefix: running_system_loop_item_prefix) as std.types.NonEmptyStr)
-  } else {
-    match extdeps.linux.proc_mountinfo.mountinfo_mount_holding(entries: entries, path: item.path as String) {
-      extdeps.linux.proc_mountinfo.MountHolds { entry: holder } => classify_holder(state, entries: entries, root_id: root_id, backings: backings, item: item, holder: holder)
-      extdeps.linux.proc_mountinfo.MountHoldsNone =>
-        match item.backing_of {
-          std.optional.Present { value: device } => walk_open(state, reason: device)
-          std.optional.Absent => walk_open(state, reason: item.path)
-        }
-      extdeps.linux.proc_mountinfo.MountVisibilityUnresolved { cause: c } => walk_open(state, reason: concat("the-mount-tree-does-not-decide-the-holder-of-a-path:", item.path as String, ":", c as String) as std.types.NonEmptyStr)
-    }
-  }
+type ExplainProgress { explained: std.types.List<Int>, done: Bool }
+
+fn explain_rounds(rounds: std.types.List<Int>, entries: std.types.List<extdeps.linux.proc_mountinfo.MountinfoEntry>, backings: std.types.List<LoopBacking>) -> std.types.List<Int> {
+  let progress = fold(rounds, init: ExplainProgress { explained: [], done: false }, f: (acc, _) =>
+    if acc.done { acc }
+    else {
+      let grown = fold(entries, init: acc.explained, f: (inner, entry) =>
+        if any(inner, id => entry.mount_id == id) { inner }
+        else { match mount_explain_once(entries: entries, backings: backings, explained: inner, entry: entry) { ExplainedRam => list_push(inner, entry.mount_id) ExplainedOpticalMedium { device: _ } => list_push(inner, entry.mount_id) NotExplained { reason: _ } => inner } })
+      if count(grown) == count(acc.explained) { ExplainProgress { explained: grown, done: true } } else { ExplainProgress { explained: grown, done: false } }
+    })
+  progress.explained
 }
 
-fn resolve_item_guarded(state: DependencyWalkState, entries: std.types.List<extdeps.linux.proc_mountinfo.MountinfoEntry>, root_id: Int, backings: std.types.List<LoopBacking>, item: DependencyPending) -> DependencyWalkState {
-  let before = DependencyWalkState { pending: state.pending, disk: state.disk, medium: state.medium, open: state.open, resolved: state.resolved }
-  let after = resolve_pending(state, entries: entries, root_id: root_id, backings: backings, item: item)
-  if after.resolved == before.resolved && count(after.pending) == count(before.pending) && count(after.open) == count(before.open) {
-    walk_open(after, reason: concat("a-dependency-resolution-left-no-result:", item.path as String) as std.types.NonEmptyStr)
-  } else {
-    after
-  }
+fn unexplained_mount_reasons(entries: std.types.List<extdeps.linux.proc_mountinfo.MountinfoEntry>, backings: std.types.List<LoopBacking>, explained: std.types.List<Int>) -> std.types.List<std.types.NonEmptyStr> {
+  fold(entries, init: [] as std.types.List<std.types.NonEmptyStr>, f: (acc, entry) =>
+    if any(explained, id => entry.mount_id == id) { acc }
+    else { match mount_explain_once(entries: entries, backings: backings, explained: explained, entry: entry) { NotExplained { reason: reason } => list_push(acc, reason) _ => acc } })
 }
 
-fn dependency_walk_round(state: DependencyWalkState, entries: std.types.List<extdeps.linux.proc_mountinfo.MountinfoEntry>, root_id: Int, backings: std.types.List<LoopBacking>) -> DependencyWalkState {
-  fold(
-    state.pending,
-    init: DependencyWalkState { pending: [], disk: state.disk, medium: state.medium, open: state.open, resolved: state.resolved },
-    f: (acc, item) => resolve_item_guarded(acc, entries: entries, root_id: root_id, backings: backings, item: item),
-  )
+fn optical_medium_devices(entries: std.types.List<extdeps.linux.proc_mountinfo.MountinfoEntry>, explained: std.types.List<Int>) -> std.types.List<std.types.NonEmptyStr> {
+  dedupe_open_reasons(fold(entries, init: [] as std.types.List<std.types.NonEmptyStr>, f: (acc, entry) =>
+    if !any(explained, id => entry.mount_id == id) { acc }
+    else { match mount_category(entry: entry) { CategoryReadOnlyImageMedium { device } => list_push(acc, device) _ => acc } }))
 }
 
-fn dependency_walk(entries: std.types.List<extdeps.linux.proc_mountinfo.MountinfoEntry>, root_id: Int, layers: std.types.List<std.types.NonEmptyStr>, initial_open: std.types.List<std.types.NonEmptyStr>, backings: std.types.List<LoopBacking>) -> DependencyWalkState {
-  let seeded = fold(
-    loop_devices(entries: entries),
-    init: fold(
-      layers,
-      init: DependencyWalkState { pending: [], disk: std.optional.Absent, medium: std.optional.Absent, open: initial_open, resolved: 0 },
-      f: (acc, layer) => pending_push(acc, DependencyPending { origin: layer, path: layer, backing_of: std.optional.Absent }),
-    ),
-    f: (acc, device) => pending_push(acc, DependencyPending { origin: device, path: concat(running_system_loop_item_prefix, device as String) as std.types.NonEmptyStr, backing_of: std.optional.Absent }),
-  )
-  let settled = fold(
-    running_system_dependency_walk_rounds,
-    init: seeded,
-    f: (acc, round) => if count(acc.pending) == 0 { acc } else { dependency_walk_round(acc, entries: entries, root_id: root_id, backings: backings) },
-  )
-  if count(settled.pending) == 0 {
-    settled
-  } else {
-    match settled.pending[0] {
-      std.optional.Present { value: first } => walk_open(settled, reason: concat("the-layer-dependency-chain-did-not-settle-within-its-bound:", first.path as String) as std.types.NonEmptyStr)
-      std.optional.Absent => settled
-    }
-  }
+fn root_source_is_disk_block(source: std.types.NonEmptyStr) -> Bool {
+  starts_with(s: source, prefix: running_system_device_prefix) &&
+  !(starts_with(s: source, prefix: running_system_loop_device_prefix) && running_system_is_digit_device_name(name: running_system_after_prefix(text: source, prefix: running_system_loop_device_prefix))) &&
+  !(starts_with(s: source, prefix: running_system_optical_device_prefix) && running_system_is_digit_device_name(name: running_system_after_prefix(text: source, prefix: running_system_optical_device_prefix))) &&
+  !(starts_with(s: source, prefix: running_system_zram_device_prefix) && running_system_is_digit_device_name(name: running_system_after_prefix(text: source, prefix: running_system_zram_device_prefix)))
 }
 
-fn aggregate_root_standing(entries: std.types.List<extdeps.linux.proc_mountinfo.MountinfoEntry>, root: extdeps.linux.proc_mountinfo.MountinfoEntry, layers: std.types.List<std.types.NonEmptyStr>, walk: DependencyWalkState, option_open: std.types.List<std.types.NonEmptyStr>) -> BootRootStanding {
-  match walk.disk {
-    std.optional.Present { value: disk } => BootedFromDiskNotImage { source: root.mount_source as std.types.NonEmptyStr, disk: disk.source, layer: std.optional.Present { value: disk.origin } }
-    std.optional.Absent =>
-      match first_blocking_mount(entries: entries, root_id: root.mount_id) {
-        std.optional.Present { value: blocker } => BootRootUndetermined { why: blocking_mount_reason(entry: blocker) }
-        std.optional.Absent =>
-          if count(dedupe_open_reasons(reasons: concat(walk.open, option_open))) > 0 {
-            BootRootUndetermined { why: join(dedupe_open_reasons(reasons: concat(walk.open, option_open)), ", ") }
+fn boot_root_standing(backings: std.types.List<LoopBacking>, mounts: MountTableReading) -> BootRootStanding {
+  match mounts {
+    MountTableUnread { why: w } => BootRootUndetermined { why: w }
+    MountTableEntries { entries: es } =>
+      match extdeps.linux.proc_mountinfo.mountinfo_mount_holding(entries: es, path: "/" as std.types.NonEmptyStr) {
+        extdeps.linux.proc_mountinfo.MountHoldsNone => BootRootUndetermined { why: "no mount in the table holds the root path" as std.types.NonEmptyStr }
+        extdeps.linux.proc_mountinfo.MountVisibilityUnresolved { cause: c } => BootRootUndetermined { why: c }
+        extdeps.linux.proc_mountinfo.MountHolds { entry: root } =>
+          if root_source_is_disk_block(source: root.mount_source as std.types.NonEmptyStr) {
+            RootOnDisk { source: root.mount_source as std.types.NonEmptyStr }
           } else {
-            match walk.medium {
-              std.optional.Present { value: device } => RootOnRamAndReadOnlyMedium { source: root.mount_source as std.types.NonEmptyStr, layers: layers, medium: device }
-              std.optional.Absent => RamRootNothingOutsideRamMounted { source: root.mount_source as std.types.NonEmptyStr, layers: layers }
+            let explained = explain_rounds(rounds: running_system_table_explain_rounds, entries: es, backings: backings)
+            let unexplained = unexplained_mount_reasons(entries: es, backings: backings, explained: explained)
+            if count(unexplained) > 0 { BootRootUndetermined { why: join_open_reasons(reasons: dedupe_open_reasons(reasons: unexplained)) } }
+            else {
+              let mediums = optical_medium_devices(entries: es, explained: explained)
+              if count(mediums) > 0 { OnlyRamAndOpticalMediumMounted { devices: mediums } }
+              else { NothingOutsideRamMounted }
             }
           }
       }
   }
 }
 
-fn standing_of_ram_root(entries: std.types.List<extdeps.linux.proc_mountinfo.MountinfoEntry>, root: extdeps.linux.proc_mountinfo.MountinfoEntry, backings: std.types.List<LoopBacking>) -> BootRootStanding {
-  aggregate_root_standing(entries: entries, root: root, layers: [], walk: dependency_walk(entries: entries, root_id: root.mount_id, layers: [], initial_open: [], backings: backings), option_open: [])
-}
-
-fn standing_of_overlay_root(entries: std.types.List<extdeps.linux.proc_mountinfo.MountinfoEntry>, root: extdeps.linux.proc_mountinfo.MountinfoEntry, backings: std.types.List<LoopBacking>) -> BootRootStanding {
-  let composition = overlay_composition(options: root.super_options)
-  aggregate_root_standing(entries: entries, root: root, layers: composition.layers, walk: dependency_walk(entries: entries, root_id: root.mount_id, layers: composition.layers, initial_open: composition.gaps, backings: backings), option_open: [])
-}
-
-fn boot_root_standing(mounts: MountTableReading, backings: std.types.List<LoopBacking>) -> BootRootStanding {
-  match mounts {
-    MountTableUnread { why: why } => BootRootUndetermined { why: why }
-    MountTableEntries { entries: entries } =>
-      match extdeps.linux.proc_mountinfo.mountinfo_mount_holding(entries: entries, path: "/") {
-        extdeps.linux.proc_mountinfo.MountHoldsNone => BootRootUndetermined { why: "no mount in the table holds the root path" as std.types.NonEmptyStr }
-        extdeps.linux.proc_mountinfo.MountVisibilityUnresolved { cause: c } => BootRootUndetermined { why: c }
-        extdeps.linux.proc_mountinfo.MountHolds { entry: root } =>
-          match mount_category(entry: root) {
-            CategoryBlockDevice { source: source } => BootedFromDiskNotImage { source: root.mount_source as std.types.NonEmptyStr, disk: source, layer: std.optional.Absent }
-            CategoryOverlay => standing_of_overlay_root(entries: entries, root: root, backings: backings)
-            CategoryRamOrPseudo => standing_of_ram_root(entries: entries, root: root, backings: backings)
-            CategoryRamDevice { device: _ } => standing_of_ram_root(entries: entries, root: root, backings: backings)
-            _ => BootRootUndetermined { why: blocking_mount_reason(entry: root) }
-          }
-      }
-  }
+fn dedupe_open_reasons(reasons: std.types.List<std.types.NonEmptyStr>) -> std.types.List<std.types.NonEmptyStr> {
+  fold(reasons, init: [] as std.types.List<std.types.NonEmptyStr>, f: (acc, reason) => if any(acc, kept => kept == reason) { acc } else { list_push(acc, reason) })
 }
 
 fn reader_start_interval(reader_uptime_at_host_read_issue: std.measure.Millisecond, reader_uptime_at_host_read_answer: std.measure.Millisecond, host_uptime: std.measure.Millisecond) -> ImageStartInterval {
