@@ -66,18 +66,15 @@ fn restore_unseen(control: String, main: String, paths: Paths, list: String) -> 
 }
 
 fn on_main(checkout: String, main: String, merges: std.types.List<String>) -> std.types.List<String> {
-  match gunbc.roadmap.piece_control.git(dir: checkout, args: ["merge-base", "--is-ancestor", main, "origin/main"]) {
+  match gunbc.roadmap.piece_control.git(dir: checkout, args: ["rev-list", "--first-parent", main]) {
     gunbc.roadmap.piece_control.Stopped { step: _, reason: _ } => []
-    gunbc.roadmap.piece_control.Done { text: _ } => match gunbc.roadmap.piece_control.git(dir: checkout, args: ["rev-list", "--first-parent", main]) {
-      gunbc.roadmap.piece_control.Stopped { step: _, reason: _ } => []
-      gunbc.roadmap.piece_control.Done { text } => filter(gunbc.roadmap.piece_control.lines(text: text), id => any(merges, m => m == id))
-    }
+    gunbc.roadmap.piece_control.Done { text } => filter(gunbc.roadmap.piece_control.lines(text: text), id => any(merges, m => m == id))
   }
 }
 
 fn checkouts(source: String, dir: String, main: String) -> Ran {
   let current = concat(dir, "/main")
-  gunbc.roadmap.piece_control.chain(before: gunbc.roadmap.piece_control.git(dir: dir, args: ["clone", "--quiet", "--no-checkout", "--shared", "--branch", "main", "--", source, current]), next: _ =>
+  gunbc.roadmap.piece_control.chain(before: gunbc.roadmap.piece_control.git(dir: dir, args: ["clone", "--quiet", "--no-checkout", "--shared", "--", source, current]), next: _ =>
     gunbc.roadmap.piece_control.chain(before: gunbc.roadmap.piece_control.git(dir: current, args: ["checkout", "--quiet", "--detach", main]), next: _ =>
       gunbc.roadmap.piece_control.git(dir: current, args: ["worktree", "add", "--quiet", "--detach", concat(dir, "/control"), main])))
 }

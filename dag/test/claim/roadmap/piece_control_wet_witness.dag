@@ -60,7 +60,9 @@ fn judged(root: String) -> Bool {
   let later = put(repo: repo, files: ["src/a"], text: "later")
   let stuck = built(root: root, name: "four", main: later, merges: [work])
   let none_named = built(root: root, name: "five", main: later, merges: [])
-  setup == ["", ""] && ready_folders && ready_holds(root: root, c: ready, main: main)
+  let moved_back = git(dir: repo, args: ["update-ref", "refs/heads/main", base])
+  let behind = built(root: root, name: "six", main: main, merges: [work])
+  setup == ["", ""] && moved_back == "" && ready_holds(root: root, c: behind, main: main) && ready_folders && ready_holds(root: root, c: ready, main: main)
     && said(c: unusable) == "The work changed only tests or files the reading model is not shown"
     && said(c: absent) == "selection: the change is not on main"
     && said(c: stuck) == "The work could not be undone on top of main"
