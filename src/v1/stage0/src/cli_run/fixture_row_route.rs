@@ -1,7 +1,3 @@
-//! Run the checks declared by a `CompileFixtureRow`. A fixture that the compiler
-//! rejected can satisfy a refusal expectation. A runner that cannot make the
-//! requested observation must report it as unobserved.
-
 use super::*;
 use crate::gunbc_instruments_multi_module_compile_fixture::{
     self as fixture, CensusCmp, CompileExpectation, CompileFixtureCheck, CompileFixtureRow,
@@ -9,8 +5,6 @@ use crate::gunbc_instruments_multi_module_compile_fixture::{
 };
 use crate::v1_interpreter::{InterpContext, Value};
 
-/// Decode through the emitted record. A field lost on the way to wire JSON
-/// must not let the runner check a different fixture.
 fn decode_fixture_row(ctx: &InterpContext, value: &Value) -> Result<CompileFixtureRow, String> {
     let wire = super::value_to_wire_json(value, ctx)
         .map_err(|cause| format!("the row could not be encoded to wire JSON: {}", cause))?;
@@ -110,28 +104,6 @@ pub(crate) fn run_fixture_row_claim(
     function: &str,
     value: &Value,
 ) -> ClaimOutcome {
-    // THE UNWIND BOUNDARY COVERS THE FIXTURE COMPILE (mgr/operator review of #17579, defect 3).
-    //
-    // Before this route existed the whole compile sat inside the deleted builtin, which the
-    // EVALUATOR called -- so it ran inside `cli_run/claim_execution.rs::run_claim_evaluation`, the
-    // seam that turns a host unwind into `ClaimOutcome::Panicked`. Moving the compile out of the
-    // program and into the runner moved it out of that catch as well: the row arm of `run_claim`
-    // runs AFTER that catch has returned, and there is no catch above `run_claims`, so a panic in
-    // the compiler under test unwound out of the whole run -- exit 101, no verdict line for the
-    // identity, and nothing downstream of it (terminal ledger, expected-red roster join,
-    // disposition TSV) written at all. A row route that reports what the compiler decided must not
-    // be able to lose the compiler's own failure, or the run's own record of it.
-    //
-    // WHAT THIS BOUNDARY SECURES, exactly. (a) CLASSIFICATION: the payload goes to
-    // [`super::classify_claim_panic`], the runner's own classifier, so `Panicked` keeps ONE producer
-    // -- what the boundary note in `claim_execution.rs` forbids is a site inventing its own
-    // could-not-run verdict, and extending the existing classification over work the runner took on
-    // is the other side of that rule. (b) A RECEIPT: the identity gets the runner's own
-    // `ClaimOutcome::Panicked` and its measured verdict line, instead of the run ending without one.
-    // (c) THE PANICKING ROW STOPS: the catch wraps the whole of `run_row_checks`, so no later check
-    // of that row is reported as if its compile had happened. It does NOT stop the outer fold --
-    // `run_claims` takes the verdict for this identity and continues with the remaining claims, the
-    // same as for any other non-verdict outcome.
     match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         run_row_checks(ctx, function, value)
     })) {
@@ -176,8 +148,6 @@ fn evaluate_row(function: &str, row: &CompileFixtureRow) -> ClaimOutcome {
         return malformed_row(function, "`EmittedPathsPresentExpected.paths` is empty: a presence obligation that names no path holds on any clean compile and observes nothing; name at least one emitted path".to_owned());
     }
     let mut compiled = ManifestCompiles::new();
-    // A disagreement decides the conjunction. Keep looking after a refusal
-    // so that an unavailable check cannot hide a disagreement.
     let mut first_refusal = None;
     for (index, check) in row.checks.iter().enumerate() {
         match run_check(check, &mut compiled) {
@@ -208,8 +178,6 @@ fn evaluate_row(function: &str, row: &CompileFixtureRow) -> ClaimOutcome {
     }
 }
 
-/// A disagreement is evidence about the fixture. A refusal means the
-/// runner could not obtain the requested observation.
 #[derive(Debug)]
 enum CheckVerdict {
     Held { detail: String },
@@ -217,16 +185,12 @@ enum CheckVerdict {
     Refused(FixtureCheckRefusal),
 }
 
-/// The cache belongs to one row. Manifest equality includes the entry and the
-/// ordered module paths and bodies, including the bytes of malformed programs.
 type ManifestCompiles = Vec<(Rc<RunnerFixtureManifest>, MultiModuleCompileFixtureOutcome)>;
 
 fn run_check(check: &CompileFixtureCheck, compiled: &mut ManifestCompiles) -> CheckVerdict {
     use CompileExpectation::*;
     let manifest = &check.fixture;
     let expectation = check.expectation.as_ref();
-    // Historical declarations can still be decoded. Never read their sources
-    // or count an unsupported check as a successful comparison.
     if matches!(
         expectation,
         CensusExpected { .. } | CensusPairExpected { .. }
@@ -567,7 +531,6 @@ fn check_emitted_text(
     }
 }
 
-/// A missing declaration means that there is no signature to compare.
 fn run_projection_check(
     expectation: &CompileExpectation,
     signatures: &ResolvedRustFunctions,

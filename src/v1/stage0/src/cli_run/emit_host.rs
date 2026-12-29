@@ -45,8 +45,6 @@
 
 use super::*;
 
-/// Compile exactly the supplied modules. The provider pool is empty even if
-/// a fixture reuses the name of a module in the checkout.
 pub fn compile_dag_multi_module_fixture(
     paths: &[String],
     contents: &[String],
@@ -264,7 +262,6 @@ fn project_resolved_rust_fn_signatures(
     Rc::new(rows.into_iter().collect())
 }
 
-/// One blocking diagnostic, with its comparison key and the compiler's report.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FixtureBlockingRow {
     pub diagnostic_class: String,
@@ -519,16 +516,12 @@ pub(super) fn fixture_pool_closure_of(
     .map_err(ClosureOfError::Closure)
 }
 
-/// Select fixture-owned modules and the module that emits the requested path. The
-/// judgement still sees the full closure. Only the requested files need rendering.
 fn compile_fixture_rendering_only_what_is_read(
     sources: Vec<Rc<v1_compiler_compile::SourceFile>>,
     read_path: Option<&str>,
     pool: &impl FixtureSources,
 ) -> Result<Rc<v1_compiler_compile::PipelineResult>, FixtureRenderRefusal> {
     let resolved = fixture_fixed_point(sources, pool)?;
-    // A parse error can leave no module to render. Keep its diagnostic and
-    // run the crate-level checks without selecting a missing render target.
     let selection = if resolved
         .diagnostics
         .iter()

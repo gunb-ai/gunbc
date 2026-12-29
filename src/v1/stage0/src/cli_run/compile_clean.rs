@@ -123,7 +123,6 @@ pub fn compile_clean_diagnostic_is_hard(d: &Rc<ErrorNode>) -> bool {
     }
 }
 
-/// The variant and subject a located refusal expectation can name.
 pub(crate) fn fixture_diagnostic_key(d: &ErrorNode) -> (String, String) {
     use crate::v1_std_core::CompilerDiagnostic;
 

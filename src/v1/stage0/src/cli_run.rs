@@ -3513,11 +3513,8 @@ mod fixture_demand_closure_tests {
 
 pub use crate::gunbc_instruments_multi_module_compile_fixture::ResolvedRustFnSignature;
 
-// Use the generated signature directly so every check can share the same registry.
 type ResolvedRustFunctions = Rc<im::Vector<Rc<ResolvedRustFnSignature>>>;
 
-/// A malformed manifest or panic is a harness refusal. Compiler refusals carry
-/// the blocking diagnostics. Only successful compiles have emission facts.
 #[derive(Debug, Clone, PartialEq)]
 pub enum MultiModuleCompileFixtureOutcome {
     InstrumentRefused {
@@ -7315,7 +7312,6 @@ pub enum FixtureCheckRefusal {
         decl: String,
         detail: String,
     },
-    /// A manifest must contain a source. Single-source checks require exactly one.
     ManifestNotSingleModule {
         module_count: usize,
     },
@@ -7349,9 +7345,7 @@ pub enum FixtureCheckRefusal {
     CompileRefused {
         cause: String,
     },
-    /// The authoring model still describes these checks, but the runner cannot observe them.
     RetiredDiagnosticCensus,
-    /// Hermetic manifests must supply all their module bodies inline.
     MultiModuleTreeFileUnsupported {
         read_from: String,
     },

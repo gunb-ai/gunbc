@@ -517,26 +517,6 @@ fn a_read_outside_the_realized_set_refuses_typed() {
     );
 }
 
-/// THE PRODUCER CONTROL. The hand-built-edge witnesses above only prove the AUDIT discriminates on
-/// realization: they hand `realization_audit` an `edges` vector they typed by hand, so they would still
-/// pass if `realization_edges` returned `[]` -- they never touch the code the read-inventory hoist
-/// touched. This test closes that gap. It drives `v1.compiler.infer.realization_edges` (the real
-/// PRODUCER) on a controlled declaration and feeds ITS output to an ACTIVE `realization_audit`
-/// (`inactive_realization` would make the audit read nothing).
-///
-/// The declaration's field extent reaches a name only by the deep walk (`GhostDeepName`, no alias row,
-/// so the seven-family block is the sole producer of its edges) and a row that is realized by another
-/// path (`RealizedRow`, realized through `producer_entry`). The audit, active, must keep the realized
-/// read silent and refuse the declared-but-unrealized one -- same seven-family reads, opposite verdicts.
-///
-/// The last two blocks are the load-bearing proof. Drop the produced edges and the refusal vanishes
-/// (so the refusal is genuinely the producer's work, not a fixture artifact); drop one reader family
-/// and the seven-family coverage collapses (so a producer that lost a family trips the coverage
-/// assert above). Concretely, the asserts go RED on: a reader family omitted from the producer, an
-/// emitted family list that is empty, a produced edge missing the deep-only read, or an extra row-edge
-/// reader appearing on the deep-only name. (The producer-level "drop all edges" mutant is NOT a red --
-/// a bare early `return` before the fold is rejected by the crate's `deny(warnings)` as an unreachable
-/// statement, so it does not compile; the executed reds are the family-drop and the in-test drops.)
 #[test]
 fn realization_edges_producer_drives_active_audit_for_a_deep_only_read() {
     // Same 256 MB stack the sibling tests run on: the resolver and the deep extent walk recurse deeply,
