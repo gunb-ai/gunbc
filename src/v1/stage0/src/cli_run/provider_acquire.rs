@@ -238,6 +238,78 @@ impl DeclarationProduct {
 
 pub(super) type ParsedSources = std::collections::HashMap<String, Rc<ParsedSource>>;
 
+/// The source and compiler are already in the key. Retain token positions
+/// and lexemes, and rebuild the line index from those same source bytes.
+/// A few paths and spellings repeat tens of thousands of times in a module.
+#[derive(serde::Serialize, serde::Deserialize)]
+struct TokenProduct {
+    spellings: Vec<(String, crate::v1_std_core::TokenShape)>,
+    files: Vec<String>,
+    tokens: Vec<(usize, usize, i64, i64)>,
+    first_comment_at: Option<Rc<crate::std_types::SourceSpan>>,
+}
+
+impl TokenProduct {
+    fn from_tokens(input: &crate::v1_std_core::ModuleTokens) -> Self {
+        let mut spellings = Vec::new();
+        let mut files = Vec::new();
+        let mut names = std::collections::BTreeMap::new();
+        let mut paths = std::collections::HashMap::new();
+        let tokens = input
+            .tokens
+            .iter()
+            .map(|t| {
+                let spelling = *names.entry((t.text.as_str(), t.shape)).or_insert_with(|| {
+                    spellings.push((t.text.clone(), t.shape));
+                    spellings.len() - 1
+                });
+                let file = *paths.entry(t.span.file.as_str()).or_insert_with(|| {
+                    files.push(t.span.file.clone());
+                    files.len() - 1
+                });
+                (spelling, file, t.span.start, t.span.end)
+            })
+            .collect();
+        Self {
+            spellings,
+            files,
+            tokens,
+            first_comment_at: input.first_comment_at.clone(),
+        }
+    }
+
+    fn restore(self, source: &SourceFile) -> Result<Rc<compile::FrontendPrepared>, String> {
+        let mut tokens = im::Vector::new();
+        for (spelling, file, start, end) in self.tokens {
+            let (text, shape) = self
+                .spellings
+                .get(spelling)
+                .ok_or("invalid token spelling index")?;
+            let file = self.files.get(file).ok_or("invalid token file index")?;
+            let span = Rc::new(crate::std_types::SourceSpan {
+                file: file.clone(),
+                start,
+                end,
+            });
+            tokens.push_back(crate::v1_compiler_tokenize::make_token(
+                text.clone(),
+                span,
+                *shape,
+            ));
+        }
+        Ok(Rc::new(compile::FrontendPrepared {
+            input: Rc::new(crate::v1_std_core::ModuleTokens {
+                tokens: Rc::new(tokens),
+                first_comment_at: self.first_comment_at,
+            }),
+            newline_index: crate::v1_std_core::build_newline_index(
+                source.path.clone(),
+                source.content.clone(),
+            ),
+        }))
+    }
+}
+
 pub(super) struct BatchFrontend {
     files: ParsedSources,
     symbols: Rc<crate::v1_std_core::InternTable>,
@@ -351,13 +423,23 @@ impl BatchFrontend {
             return Ok(row);
         }
         let env = crate::extdeps_languages_dag_syntax::dag_parse_environment();
-        let prepared = store.serve(
+        let mut fresh = None;
+        let stored = store.serve(
             key,
             "tokenize",
             &im::Vector::new(),
-            |_: &Rc<compile::FrontendPrepared>| true,
-            || Ok::<_, String>(compile::prepare_frontend_file(source.clone(), env.clone())),
+            |_: &TokenProduct| true,
+            || {
+                let prepared = compile::prepare_frontend_file(source.clone(), env.clone());
+                let product = TokenProduct::from_tokens(&prepared.input);
+                fresh = Some(prepared);
+                Ok::<_, String>(product)
+            },
         )?;
+        let prepared = match fresh {
+            Some(prepared) => prepared,
+            None => stored.restore(source)?,
+        };
         let symbols = crate::v1_std_core::pre_intern_tokens(
             prepared.input.tokens.clone(),
             self.symbols.clone(),

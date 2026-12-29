@@ -10445,14 +10445,27 @@ fn enter_loaded_program(
 /// The demand-acquisition session a load resolves through: one a caller holds across several
 /// entries, or one built for a single entry when its program is not found in the store.
 pub struct EntrySession<'a> {
+    #[cfg(feature = "interp_test_witness")]
+    whole_entries_only: bool,
     source_roots: &'a [String],
     held: Option<&'a DemandAcquisition>,
     built: std::cell::OnceCell<DemandAcquisition>,
 }
 
 impl<'a> EntrySession<'a> {
+    /// Benchmark control with the ordinary whole-entry store still active.
+    #[cfg(feature = "interp_test_witness")]
+    pub fn whole_entries_only(source_roots: &'a [String]) -> Self {
+        Self {
+            whole_entries_only: true,
+            ..Self::per_entry(source_roots)
+        }
+    }
+
     pub fn per_entry(source_roots: &'a [String]) -> Self {
         EntrySession {
+            #[cfg(feature = "interp_test_witness")]
+            whole_entries_only: false,
             source_roots,
             held: None,
             built: std::cell::OnceCell::new(),
@@ -10461,6 +10474,8 @@ impl<'a> EntrySession<'a> {
 
     pub(crate) fn shared(acquisition: &'a DemandAcquisition) -> Self {
         EntrySession {
+            #[cfg(feature = "interp_test_witness")]
+            whole_entries_only: false,
             source_roots: acquisition.source_roots(),
             held: Some(acquisition),
             built: std::cell::OnceCell::new(),
@@ -10651,7 +10666,10 @@ pub(crate) fn load_program(
     }
     let resolved = session.acquisition().and_then(|acquisition| {
         acquisition.replay_admission_facts();
-        let mut preparations = store_slot.as_ref().map(|(root, scope)| {
+        let provisioned = store_slot.as_ref();
+        #[cfg(feature = "interp_test_witness")]
+        let provisioned = provisioned.filter(|_| !session.whole_entries_only);
+        let mut preparations = provisioned.map(|(root, scope)| {
             resolved_program_store::PreparationStore::new(
                 root,
                 &workspace_root,
