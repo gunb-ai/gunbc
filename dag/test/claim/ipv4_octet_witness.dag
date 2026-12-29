@@ -40,3 +40,54 @@ test fn single_zero_octet_is_accepted() -> Bool {
 test fn unprefixed_multi_digit_octets_are_accepted() -> Bool {
   parses_to(text: "10.168.1.255", o1: 10, o2: 168, o3: 1, o4: 255)
 }
+
+test fn over_long_octet_refuses_as_not_numeric() -> Bool {
+  refuses_not_numeric(text: "192.168.1.1234", position: 3, raw: "1234")
+}
+
+fn prefix_refused(text: String, raw: String) -> Bool {
+  match extdeps.network.ipv4.parse_ipv4_interface_address(text: text) {
+    extdeps.network.ipv4.Ipv4CidrParsed { value: _ } => false
+    extdeps.network.ipv4.Ipv4CidrParseFailed { error: extdeps.network.ipv4.Ipv4CidrPrefixRefused { raw: r } } => r == raw
+    extdeps.network.ipv4.Ipv4CidrParseFailed { error: _ } => false
+  }
+}
+
+fn prefix_parses(text: String, prefix: Int) -> Bool {
+  match extdeps.network.ipv4.parse_ipv4_interface_address(text: text) {
+    extdeps.network.ipv4.Ipv4CidrParsed { value: v } => v.prefix == prefix
+    extdeps.network.ipv4.Ipv4CidrParseFailed { error: _ } => false
+  }
+}
+
+test fn plus_signed_prefix_refuses() -> Bool {
+  prefix_refused(text: "192.168.1.0/+24", raw: "+24")
+}
+
+test fn minus_signed_prefix_refuses() -> Bool {
+  prefix_refused(text: "192.168.1.0/-24", raw: "-24")
+}
+
+test fn leading_zero_prefix_refuses() -> Bool {
+  prefix_refused(text: "192.168.1.0/08", raw: "08")
+}
+
+test fn over_long_prefix_refuses() -> Bool {
+  prefix_refused(text: "192.168.1.0/240", raw: "240")
+}
+
+test fn out_of_range_prefix_refuses() -> Bool {
+  prefix_refused(text: "192.168.1.0/33", raw: "33")
+}
+
+test fn ordinary_prefix_is_accepted() -> Bool {
+  prefix_parses(text: "192.168.1.0/24", prefix: 24)
+}
+
+test fn zero_prefix_is_accepted() -> Bool {
+  prefix_parses(text: "0.0.0.0/0", prefix: 0)
+}
+
+test fn widest_prefix_is_accepted() -> Bool {
+  prefix_parses(text: "192.168.1.0/32", prefix: 32)
+}
