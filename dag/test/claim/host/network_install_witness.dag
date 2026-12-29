@@ -508,17 +508,51 @@ test fn w_the_journal_decoder_reads_only_what_we_write() -> Bool {
   }
 }
 
-test fn w_the_slot_key_carries_the_unit_and_the_disk() -> Bool {
+test fn w_the_slot_key_separates_the_unit_and_the_disk() -> Bool {
   let a = gunbc.host.network_install.network_install_journal_slot_key(host: install_unit, serial: "25466Q801557" as std.types.NonEmptyStr)
   let b = gunbc.host.network_install.network_install_journal_slot_key(host: install_unit, serial: "ANOTHER-SERIAL" as std.types.NonEmptyStr)
   (a as String) != (b as String) &&
-    (a as String) == join(["network-install-completion/", gunbc.fleet.fleet_host_identity.operator_host_021171 as String, "/25466Q801557"], "") &&
     match gunbc.host.network_install.network_install_journal_reading(payload: (std.optional.Present { value: "0" })) {
       gunbc.host.network_install.JournalSlotMalformed { payload: _ } => true
       gunbc.host.network_install.JournalSlotAbsent => false
       gunbc.host.network_install.JournalSlotCompleted { completed_at: _ } => false
       gunbc.host.network_install.JournalSlotUnreadable { detail: _ } => false
     }
+}
+
+test fn w_the_production_journal_key_is_admitted_by_the_store() -> Bool {
+  let key = gunbc.host.network_install.network_install_journal_slot_key(host: install_unit, serial: "25466Q801557" as std.types.NonEmptyStr)
+  gunbc.durable_cas_file_store.cas_key_is_slot_addressable(key: key)
+    && (key as String) == "network-install-completion-1bae2b4ff3979b89f2fef12fd13e1a60c403522f1cb6a2bde08c36f68b88f87d"
+    && (match gunbc.durable_cas_file_store.admit_cas_attempt_for_derived_payload(key: key, expected: std.durable_compare_and_set.ExpectSlotAbsent, proposed: "1793300000000" as std.types.NonEmptyStr) {
+      gunbc.durable_cas_file_store.DerivedPayloadAdmitted { verified: _ } => true
+      gunbc.durable_cas_file_store.DerivedPayloadKeyNotSlotAddressable { key: _ } => false
+    })
+}
+
+data journal_key_odd_serials: std.types.List<std.types.NonEmptyStr> = [
+  "/" as std.types.NonEmptyStr,
+  "//" as std.types.NonEmptyStr,
+  "." as std.types.NonEmptyStr,
+  ".." as std.types.NonEmptyStr,
+  " " as std.types.NonEmptyStr,
+  "SN 12/34 " as std.types.NonEmptyStr,
+  "%2F..%2F" as std.types.NonEmptyStr,
+]
+
+test fn w_journal_keys_of_odd_serials_are_admitted_by_the_store() -> Bool {
+  all(journal_key_odd_serials, serial => match gunbc.durable_cas_file_store.admit_cas_attempt_for_derived_payload(key: gunbc.host.network_install.network_install_journal_slot_key(host: install_unit, serial: serial), expected: std.durable_compare_and_set.ExpectSlotAbsent, proposed: "1793300000000" as std.types.NonEmptyStr) {
+    gunbc.durable_cas_file_store.DerivedPayloadAdmitted { verified: _ } => true
+    gunbc.durable_cas_file_store.DerivedPayloadKeyNotSlotAddressable { key: _ } => false
+  })
+}
+
+test fn w_journal_keys_separate_the_pair_a_path_join_would_merge() -> Bool {
+  let merged_host = ("host-021171/b" as std.types.NonEmptyStr) as product.host_identity.HostIdentity
+  let first = gunbc.host.network_install.network_install_journal_slot_key(host: install_unit, serial: "b/c" as std.types.NonEmptyStr)
+  let second = gunbc.host.network_install.network_install_journal_slot_key(host: merged_host, serial: "c" as std.types.NonEmptyStr)
+  (first as String) != (second as String)
+    && gunbc.host.network_install.network_install_journal_key_preimage(host: install_unit, serial: "b/c" as std.types.NonEmptyStr) != gunbc.host.network_install.network_install_journal_key_preimage(host: merged_host, serial: "c" as std.types.NonEmptyStr)
 }
 
 test fn w_no_edge_binding_plans_no_boot_step() -> Bool {

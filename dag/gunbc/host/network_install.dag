@@ -89,10 +89,14 @@ fn admit_target_disk_contents(
   }
 }
 
-data network_install_journal_slot_prefix: std.types.NonEmptyStr = "network-install-completion/"
+data network_install_journal_slot_prefix: std.types.NonEmptyStr = "network-install-completion-"
+
+fn network_install_journal_key_preimage(host: product.host_identity.HostIdentity, serial: std.types.NonEmptyStr) -> String {
+  join([std.judgment_contract.length_prefixed_encode(s: host as String), std.judgment_contract.length_prefixed_encode(s: serial)], "")
+}
 
 fn network_install_journal_slot_key(host: product.host_identity.HostIdentity, serial: std.types.NonEmptyStr) -> std.types.NonEmptyStr {
-  concat(network_install_journal_slot_prefix, host as String, "/", serial)
+  join([network_install_journal_slot_prefix, std.content_hash.sha256_hex_of_text(text: network_install_journal_key_preimage(host: host, serial: serial))], "") as std.types.NonEmptyStr
 }
 
 type NetworkInstallJournalReading
