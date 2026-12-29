@@ -35,7 +35,7 @@ test fn witness_converge_cli_converged_standing_offers_no_remedy() -> Bool {
 }
 
 test fn witness_converge_cli_srv1_routes_to_slice1_not_realize_frontier() -> Bool {
-  gunbc.fleet.fleet_converge_cli.converge_cli_routes_to_slice1(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318 as String)
+  gunbc.fleet.fleet_converge_cli.converge_cli_routes_to_slice1(host: "srv1")
     && match gunbc.host.host_converge_slice1.host_converge_slice1_fixture_receipt() {
       std.optional.Present { value: receipt } => receipt.host == gunbc.fleet.fleet_host_identity.operator_host_dc8318
       std.optional.Absent => false
@@ -43,14 +43,14 @@ test fn witness_converge_cli_srv1_routes_to_slice1_not_realize_frontier() -> Boo
 }
 
 test fn witness_converge_cli_srv3_routes_to_slice1_not_realize_frontier() -> Bool {
-  gunbc.fleet.fleet_converge_cli.converge_cli_routes_to_slice1(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a as String)
-    && !gunbc.fleet.fleet_converge_cli.converge_cli_routes_to_slice1(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9 as String)
+  gunbc.fleet.fleet_converge_cli.converge_cli_routes_to_slice1(host: "srv3")
+    && !gunbc.fleet.fleet_converge_cli.converge_cli_routes_to_slice1(host: "srv2")
 }
 
 test fn witness_converge_cli_run_srv2_is_enrolled_but_deployment_refused() -> Bool {
-  let host_knobs = gunbc.fleet.fleet_converge_cli.converge_cli_run_host_knobs(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9 as String)
-  let r = gunbc.fleet.fleet_converge_cli.converge_cli_run(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9 as String)
-  host_knobs.host == (gunbc.fleet.fleet_host_identity.operator_host_c7e1f9 as String)
+  let host_knobs = gunbc.fleet.fleet_converge_cli.converge_cli_run_host_knobs(host: "srv2")
+  let r = gunbc.fleet.fleet_converge_cli.converge_cli_run(host: "srv2")
+  host_knobs.host == "srv2"
     && host_knobs.applied == 0
     && host_knobs.drifted == 0
     && gunbc.host.host_converge.converge_verdict_label(v: host_knobs.verdict) == "absent"
@@ -60,7 +60,7 @@ test fn witness_converge_cli_run_srv2_is_enrolled_but_deployment_refused() -> Bo
         match cause {
           gunbc.fleet.fleet_converge_cli.ConvergeTargetMissingForDerivedHost { host: _ } => false
           gunbc.fleet.fleet_converge_cli.HostDeploymentRefused { host: h, cause: why } =>
-            h == (gunbc.fleet.fleet_host_identity.operator_host_c7e1f9 as String)
+            h == "srv2"
               && std.algebra.string_contains(s: gunbc.ci.ci_runner_placement.host_deployment_refusal_text(c: why), pattern: "host_cpu_allocation_unchargeable")
               && std.algebra.string_contains(s: gunbc.ci.ci_runner_placement.host_deployment_refusal_text(c: why), pattern: "the committed width is zero")
           gunbc.fleet.fleet_converge_cli.KnobFrontier { reason: _ } => false
@@ -81,7 +81,7 @@ test fn witness_converge_cli_run_srv2_is_enrolled_but_deployment_refused() -> Bo
         match cause {
           gunbc.fleet.fleet_converge_cli.ConvergeTargetMissingForDerivedHost { host: _ } => false
           gunbc.fleet.fleet_converge_cli.HostDeploymentRefused { host: h, cause: why } =>
-            h == (gunbc.fleet.fleet_host_identity.operator_host_c7e1f9 as String)
+            h == "srv2"
               && std.algebra.string_contains(s: gunbc.ci.ci_runner_placement.host_deployment_refusal_text(c: why), pattern: "host_cpu_allocation_unchargeable")
               && std.algebra.string_contains(s: gunbc.ci.ci_runner_placement.host_deployment_refusal_text(c: why), pattern: "the committed width is zero")
           gunbc.fleet.fleet_converge_cli.KnobFrontier { reason: _ } => false
@@ -160,7 +160,7 @@ test fn witness_converge_cli_unknown_host_and_compute_inventory_absent_are_disti
 }
 
 test fn witness_converge_cli_refusal_causes_discriminate() -> Bool {
-  let srv2 = gunbc.fleet.fleet_converge_cli.converge_cli_run(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9 as String)
+  let srv2 = gunbc.fleet.fleet_converge_cli.converge_cli_run(host: "srv2")
   let unknown = gunbc.fleet.fleet_converge_cli.converge_cli_run(host: "no-such-fleet-host")
   match srv2.reason {
     std.optional.Present { value: srv2_cause } =>
@@ -209,14 +209,13 @@ test fn witness_converge_cli_receipt_line_matches_byte_locked_grammar() -> Bool 
     && gunbc.fleet.fleet_converge_cli.converge_cli_receipt_line(r: refused) == "converge-receipt host=srv1 applied=0 drifted=0 verdict=absent"
 }
 
-test fn witness_converge_cli_output_projects_the_refusal_of_a_machine_that_is_not_named() -> Bool {
+test fn witness_converge_cli_output_projects_receipt_and_exit_signal() -> Bool {
   let out = gunbc.fleet.fleet_converge_cli.converge_cli_output(host: "no-such-fleet-host")
-  !out.converged
-    && std.algebra.string_contains(s: out.line, pattern: "no machine is named no-such-fleet-host")
+  out.line == "converge-receipt host=no-such-fleet-host applied=0 drifted=0 verdict=absent"
+    && !out.converged
     && match out.reason {
-      std.optional.Present { value: why } =>
-        std.algebra.string_contains(s: why, pattern: "no machine is named no-such-fleet-host")
-      std.optional.Absent => false
+      std.optional.Present { value: why } => std.algebra.string_contains(s: why, pattern: "unknown fleet host identity")
+      _ => false
     }
 }
 
@@ -313,27 +312,16 @@ test fn witness_codex_runtime_bundle_knob_registered_in_fleet_converge_policy() 
 }
 
 test fn witness_converge_cli_fleet_compute_hosts_include_srv1_through_srv4() -> Bool {
-  gunbc.fleet.fleet_converge_cli.converge_cli_is_fleet_compute_host(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318 as String)
-    && gunbc.fleet.fleet_converge_cli.converge_cli_is_fleet_compute_host(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230 as String)
+  gunbc.fleet.fleet_converge_cli.converge_cli_is_fleet_compute_host(host: "srv1")
+    && gunbc.fleet.fleet_converge_cli.converge_cli_is_fleet_compute_host(host: "srv4")
     && !gunbc.fleet.fleet_converge_cli.converge_cli_is_fleet_compute_host(host: "srv5")
 }
 
-fn converge_cli_answer_is(host: String, identity: product.host_identity.HostIdentity) -> Bool {
-  match gunbc.fleet.fleet_converge_cli.converge_cli_resolve_self(host: host) {
-    gunbc.fleet.fleet_converge_cli.ConvergeCliHostNamed { identity: i } => (i as String) == (identity as String)
-    gunbc.fleet.fleet_converge_cli.ConvergeCliHostRefused { refusal: _ } => false
-  }
-}
-
 test fn converge_cli_selector_resolves_through_the_naming_authority() -> Bool {
-  test.claim.fleet.fleet_converge_cli_witness.converge_cli_answer_is(host: "damien", identity: gunbc.fleet.fleet_host_identity.operator_host_183527)
-    && test.claim.fleet.fleet_converge_cli_witness.converge_cli_answer_is(host: "host-183527", identity: gunbc.fleet.fleet_host_identity.operator_host_183527)
-    && test.claim.fleet.fleet_converge_cli_witness.converge_cli_answer_is(host: "srv1", identity: gunbc.fleet.fleet_host_identity.operator_host_dc8318)
-    && match gunbc.fleet.fleet_converge_cli.converge_cli_resolve_self(host: "nobody-here") {
-      gunbc.fleet.fleet_converge_cli.ConvergeCliHostNamed { identity: _ } => false
-      gunbc.fleet.fleet_converge_cli.ConvergeCliHostRefused { refusal: why } =>
-        std.algebra.string_contains(s: why, pattern: "no machine is named nobody-here")
-    }
+  gunbc.fleet.fleet_converge_cli.converge_cli_resolve_self(host: "damien") == "host-183527"
+    && gunbc.fleet.fleet_converge_cli.converge_cli_resolve_self(host: "host-183527") == "host-183527"
+    && gunbc.fleet.fleet_converge_cli.converge_cli_resolve_self(host: "srv1") == "srv1"
+    && gunbc.fleet.fleet_converge_cli.converge_cli_resolve_self(host: "nobody-here") == "nobody-here"
 }
 
 test fn converge_cli_routes_a_provider_guest_to_adoption() -> Bool {
@@ -344,7 +332,7 @@ test fn converge_cli_routes_a_provider_guest_to_adoption() -> Bool {
     gunbc.fleet.fleet_converge_cli.ConvergeSparkRoute { access: _ } => false
     gunbc.fleet.fleet_converge_cli.ConvergeOutsideFleet => false
   }
-  let owned = match gunbc.fleet.fleet_converge_cli.fleet_converge_applicability(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318 as String) {
+  let owned = match gunbc.fleet.fleet_converge_cli.fleet_converge_applicability(host: "srv1") {
     gunbc.fleet.fleet_converge_cli.ConvergeSlice1Route => true
     gunbc.fleet.fleet_converge_cli.ConvergeProviderGuestRoute { intent: _ } => false
     gunbc.fleet.fleet_converge_cli.ConvergeKnobFrontier => false
