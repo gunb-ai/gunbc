@@ -257,12 +257,25 @@ type DeliveryInterval {
 }
 
 type RemoteBuildDeliveryRecord {
-  interval: DeliveryInterval? = none
+  interval: DeliveryInterval?
   host: product.host_identity.HostIdentity
   commit: extdeps.git.object_store.GitObjectId
   payload_bytes: Int
   staging_cleanup: String?
   answer_by: std.types.EpochSecs?
+}
+
+fn remote_build_direct_delivery(
+  host: product.host_identity.HostIdentity,
+  commit: extdeps.git.object_store.GitObjectId,
+  payload_bytes: Int,
+  staging_cleanup: String?,
+  answer_by: std.types.EpochSecs?,
+) -> RemoteBuildDeliveryRecord {
+  RemoteBuildDeliveryRecord {
+    interval: none, host: host, commit: commit, payload_bytes: payload_bytes,
+    staging_cleanup: staging_cleanup, answer_by: answer_by,
+  }
 }
 
 fn remote_build_probe_host(context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext, candidate: gunbc.compute.remote_build.RemoteBuildCandidate) -> gunbc.compute.remote_build_placement.RemoteBuildSurveyed {
@@ -353,12 +366,12 @@ fn remote_build_send_to_host(context: gunbc.fleet.fleet_known_hosts_anchor.Fleet
           let cleanup = remote_build_release_payload(dir: payload.dir)
           RemoteBuildHostTry {
             answer: answer,
-            delivery: std.optional.Present { value: RemoteBuildDeliveryRecord {
+            delivery: std.optional.Present { value: remote_build_direct_delivery(
               host: candidate.host, commit: commit,
               payload_bytes: payload.size,
               staging_cleanup: cleanup,
               answer_by: answer_by,
-            } },
+            ) },
           }
         }
       }
