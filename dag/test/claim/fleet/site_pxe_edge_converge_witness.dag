@@ -1655,9 +1655,9 @@ test fn a_withheld_conflict_keeps_its_prior_refusal_beside_the_conflict() -> Boo
   refusals_of(st: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_mac_conflict_standing(standing: gunbc.fleet.site_pxe_edge_converge.InstallWithheld { mac: x86_mac, refusals: std.algebra.FreeSemigroup { head: prior, tail: [] } }, mac: x86_mac, same_kind: [x86_mac], other_kind: [x86_mac])) == [gunbc.fleet.site_pxe_edge_converge.InstallMacHasBothKinds { mac: x86_mac }, prior]
 }
 
-test fn a_live_bound_mac_conflict_keeps_the_unresolved_seed_origin_refusal() -> Bool {
-  refusals_of(st: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_live_bound_standing(mac: x86_mac, live_macs: [x86_mac, x86_mac], request_macs: [], seed_origin_name: std.optional.Absent, name_resolution: resolved))
-    == [gunbc.fleet.site_pxe_edge_converge.InstallMacBoundMoreThanOnce { mac: x86_mac }, gunbc.fleet.site_pxe_edge_converge.SeedOriginNameRowUnallocated { host: gunbc.fleet.fleet_host_identity.operator_host_ab7230 }]
+test fn a_live_bound_mac_conflict_keeps_the_unobserved_edge_address_refusal() -> Bool {
+  refusals_of(st: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_live_bound_standing(mac: x86_mac, live_macs: [x86_mac, x86_mac], request_macs: [], edge: std.optional.Absent))
+    == [gunbc.fleet.site_pxe_edge_converge.InstallMacBoundMoreThanOnce { mac: x86_mac }, gunbc.fleet.site_pxe_edge_converge.EdgeAddressUnobserved]
 }
 
 test fn a_disk_writing_early_command_with_a_matching_build_document_is_refused() -> Bool {
@@ -1851,45 +1851,136 @@ test fn a_live_source_served_dir_outside_its_root_is_refused_before_extraction_d
   }
 }
 
-test fn the_admission_consults_the_readings_only_when_the_canonical_path_is_established() -> Bool {
-  match census_build() {
-    Absent => false
-    Present { value: i } => {
-      let base = live_request_over(client: extdeps.network.mac.MacParsed { address: x86_mac }, build: i, seed: gunbc.machine_intake.mtcollins1_census_image.mtcollins1_census_live_commands)
-      match gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_live_admission_of(mac: x86_mac, base: base, canonical: gunbc.fleet.site_pxe_edge_live_evidence.CanonicalEstablished, evidence: b => gunbc.fleet.site_pxe_edge_live_evidence.LiveEvidenceUnread { reason: "EVIDENCE_THUNK_RAN" }, build: b => gunbc.fleet.site_pxe_edge_live_build_relation.BuildRelationUnread { reason: "BUILD_THUNK_RAN" }) {
-        gunbc.fleet.site_pxe_edge_converge.LiveBuildRefused { mac: _, reason: r } => string_contains(s: r, pattern: "BUILD_THUNK_RAN")
-        _ => false
+data live_read_realization_identity: std.types.NonEmptyStr = "live-admission-reads" as std.types.NonEmptyStr
+
+fn live_read_grant(service: String, verb: std.effect_grant.Verb, binding: std.effect_grant.HandlerBinding) -> std.effect_grant.Grant {
+  std.effect_grant.Grant {
+    verb: verb
+    root: std.effect_grant.NamespacePosition { tree: std.effect_grant.ServiceOpTree { service: service }, path: [] }
+    binding: binding
+    lifecycle: std.effect_grant.LifecycleByConstruction
+  }
+}
+
+fn live_read_write_binding(at: std.operation_argv.OperationRef) -> v2.std.operation_realization.OperationBinding<String> {
+  v2.std.operation_realization.OperationBinding {
+    at: at,
+    handler: fn(state, _call) {
+      v2.std.operation_realization.OperationObserved {
+        observation: v2.std.operation_realization.FileObserved {
+          observation: extdeps.transports.file.FileOperationSucceeded { byte_count: std.measure.byte_size(count: std.nat.Zero), content: "" }
+        },
+        state: state,
+        elapsed: std.measure.second(count: 0),
       }
+    },
+  }
+}
+
+fn live_reads_frame() -> v2.std.witness_evaluation.WitnessEvaluationFrame<String> {
+  let modeled = std.effect_grant.ModeledRealization { realization: live_read_realization_identity as String }
+  v2.std.witness_evaluation.WitnessEvaluationFrame {
+    envelope: std.effect_grant.Envelope {
+      frame: std.materialization_ladder.Frame { name: "live-admission-reads", kind: std.materialization_ladder.SharedStateFrame }
+      grants: [live_read_grant(service: "Filesystem", verb: std.effect_grant.Read, binding: modeled), live_read_grant(service: "Filesystem", verb: std.effect_grant.Write, binding: modeled)]
     }
+    rest_fixtures: []
+    realization: std.optional.Present { value: v2.std.operation_realization.OperationRealization {
+      identity: live_read_realization_identity,
+      initial: "",
+      epoch: v2.std.operation_realization.virtual_clock_origin(),
+      bindings: [live_read_write_binding(at: gunbc.filesystem_model.filesystem_operation(operation: "Write")), live_read_write_binding(at: gunbc.filesystem_model.filesystem_operation(operation: "WriteCreateNew"))],
+      advance: fn(state, _now) { state },
+    } }
+  }
+}
+
+fn live_read_route(route: std.types.List<v2.std.operation_realization.DispatchRecord>) -> std.types.List<String> {
+  map(route, r => r.invocation.at.operation)
+}
+
+fn live_evidence_reading(_b: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeLiveRequest) -> gunbc.fleet.site_pxe_edge_live_evidence.SitePxeEdgeLiveEvidenceReading {
+  let _w = extdeps.filesystem.filesystem_io.Filesystem.Write(path: "/live-admission/evidence" as std.types.NonEmptyStr, content: "read" as std.types.NonEmptyStr)
+  gunbc.fleet.site_pxe_edge_live_evidence.LiveEvidenceUnread { reason: "the evidence reading was consulted" }
+}
+
+fn live_build_reading(_b: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeLiveRequest) -> gunbc.fleet.site_pxe_edge_live_build_relation.SitePxeEdgeLiveBuildReading {
+  let _w = extdeps.filesystem.filesystem_io.Filesystem.WriteCreateNew(path: "/live-admission/build" as std.types.NonEmptyStr, content: "read" as std.types.NonEmptyStr)
+  gunbc.fleet.site_pxe_edge_live_build_relation.BuildRelationUnread { reason: "the build reading was consulted" }
+}
+
+fn live_base() -> gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeLiveRequest? {
+  match census_build() {
+    Absent => Absent
+    Present { value: i } => Present { value: live_request_over(client: extdeps.network.mac.MacParsed { address: x86_mac }, build: i, seed: gunbc.machine_intake.mtcollins1_census_image.mtcollins1_census_live_commands) }
+  }
+}
+
+fn live_admission_route(canonical: gunbc.fleet.site_pxe_edge_live_evidence.SitePxeEdgeLiveServedCanonical) -> std.types.List<String>? {
+  match live_base() {
+    Absent => Absent
+    Present { value: base } => match v2.std.witness_evaluation.evaluate_in_witness_frame(
+      frame: live_reads_frame(),
+      subject: fn(_scope) { gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_live_admission_of(mac: x86_mac, base: base, canonical: canonical, evidence: live_evidence_reading, build: live_build_reading) },
+    ) {
+      v2.std.witness_evaluation.WitnessReturned { value: _, route } => Present { value: live_read_route(route: route) }
+      v2.std.witness_evaluation.WitnessRefused { diagnostic: _ } => Absent
+      v2.std.witness_evaluation.WitnessInterrupted { at: _, route: _, state: _ } => Absent
+    }
+  }
+}
+
+fn live_admission_value(canonical: gunbc.fleet.site_pxe_edge_live_evidence.SitePxeEdgeLiveServedCanonical) -> gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeLiveAdmission? {
+  match live_base() {
+    Absent => Absent
+    Present { value: base } => match v2.std.witness_evaluation.evaluate_in_witness_frame(
+      frame: live_reads_frame(),
+      subject: fn(_scope) { gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_live_admission_of(mac: x86_mac, base: base, canonical: canonical, evidence: live_evidence_reading, build: live_build_reading) },
+    ) {
+      v2.std.witness_evaluation.WitnessReturned { value, route: _ } => Present { value: value }
+      v2.std.witness_evaluation.WitnessRefused { diagnostic: _ } => Absent
+      v2.std.witness_evaluation.WitnessInterrupted { at: _, route: _, state: _ } => Absent
+    }
+  }
+}
+
+test fn the_admission_consults_the_readings_only_when_the_canonical_path_is_established() -> Bool {
+  match live_admission_route(canonical: gunbc.fleet.site_pxe_edge_live_evidence.CanonicalEstablished) {
+    Absent => false
+    Present { value: route } => route == ["Write", "WriteCreateNew"]
   }
 }
 
 test fn a_diverged_canonical_refuses_before_either_reading_is_consulted() -> Bool {
-  match census_build() {
+  let expected = "/srv/gunbc-site-pxe-edge/http/iso/live/live.iso" as std.types.NonEmptyStr
+  let canonical = "/srv/gunbc-site-pxe-edge/http/seed/live/live.iso" as std.types.NonEmptyStr
+  let no_reads = match live_admission_route(canonical: gunbc.fleet.site_pxe_edge_live_evidence.CanonicalDiverged { expected: expected, canonical: canonical }) {
     Absent => false
-    Present { value: i } => {
-      let base = live_request_over(client: extdeps.network.mac.MacParsed { address: x86_mac }, build: i, seed: gunbc.machine_intake.mtcollins1_census_image.mtcollins1_census_live_commands)
-      let expected = "/srv/gunbc-site-pxe-edge/http/iso/live/live.iso" as std.types.NonEmptyStr
-      let canonical = "/srv/gunbc-site-pxe-edge/http/seed/live/live.iso" as std.types.NonEmptyStr
-      match gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_live_admission_of(mac: x86_mac, base: base, canonical: gunbc.fleet.site_pxe_edge_live_evidence.CanonicalDiverged { expected: expected, canonical: canonical }, evidence: b => gunbc.fleet.site_pxe_edge_live_evidence.LiveEvidenceUnread { reason: "EVIDENCE_THUNK_RAN" }, build: b => gunbc.fleet.site_pxe_edge_live_build_relation.BuildRelationUnread { reason: "BUILD_THUNK_RAN" }) {
-        gunbc.fleet.site_pxe_edge_converge.LiveExtractionRefused { mac: _, reason: r } => string_contains(s: r, pattern: expected as String) && string_contains(s: r, pattern: canonical as String) && string_contains(s: r, pattern: "neither the build relation nor the boot evidence was read") && !string_contains(s: r, pattern: "BUILD_THUNK_RAN") && !string_contains(s: r, pattern: "EVIDENCE_THUNK_RAN")
-        _ => false
-      }
+    Present { value: route } => route == []
+  }
+  let names_both_paths = match live_admission_value(canonical: gunbc.fleet.site_pxe_edge_live_evidence.CanonicalDiverged { expected: expected, canonical: canonical }) {
+    Absent => false
+    Present { value: adm } => match adm {
+      gunbc.fleet.site_pxe_edge_converge.LiveExtractionRefused { mac: _, reason: r } => string_contains(s: r, pattern: expected as String) && string_contains(s: r, pattern: canonical as String) && string_contains(s: r, pattern: "neither the build relation nor the boot evidence was read")
+      _ => false
     }
   }
+  no_reads && names_both_paths
 }
 
 test fn an_unreadable_canonical_refuses_before_either_reading_is_consulted() -> Bool {
-  match census_build() {
+  let no_reads = match live_admission_route(canonical: gunbc.fleet.site_pxe_edge_live_evidence.CanonicalUnreadable { reason: "realpath exit=1 No such file or directory" }) {
     Absent => false
-    Present { value: i } => {
-      let base = live_request_over(client: extdeps.network.mac.MacParsed { address: x86_mac }, build: i, seed: gunbc.machine_intake.mtcollins1_census_image.mtcollins1_census_live_commands)
-      match gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_live_admission_of(mac: x86_mac, base: base, canonical: gunbc.fleet.site_pxe_edge_live_evidence.CanonicalUnreadable { reason: "realpath exit=1 No such file or directory" }, evidence: b => gunbc.fleet.site_pxe_edge_live_evidence.LiveEvidenceUnread { reason: "EVIDENCE_THUNK_RAN" }, build: b => gunbc.fleet.site_pxe_edge_live_build_relation.BuildRelationUnread { reason: "BUILD_THUNK_RAN" }) {
-        gunbc.fleet.site_pxe_edge_converge.LiveExtractionRefused { mac: _, reason: r } => string_contains(s: r, pattern: "realpath exit=1") && string_contains(s: r, pattern: "neither the build relation nor the boot evidence was read") && !string_contains(s: r, pattern: "BUILD_THUNK_RAN") && !string_contains(s: r, pattern: "EVIDENCE_THUNK_RAN")
-        _ => false
-      }
+    Present { value: route } => route == []
+  }
+  let keeps_exit_code = match live_admission_value(canonical: gunbc.fleet.site_pxe_edge_live_evidence.CanonicalUnreadable { reason: "realpath exit=1 No such file or directory" }) {
+    Absent => false
+    Present { value: adm } => match adm {
+      gunbc.fleet.site_pxe_edge_converge.LiveExtractionRefused { mac: _, reason: r } => string_contains(s: r, pattern: "realpath exit=1") && string_contains(s: r, pattern: "neither the build relation nor the boot evidence was read")
+      _ => false
     }
   }
+  no_reads && keeps_exit_code
 }
 
 test fn a_boot_member_is_placed_at_the_path_its_own_digest_names() -> Bool {
