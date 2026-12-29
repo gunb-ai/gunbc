@@ -312,7 +312,15 @@ fn fan_observe_under_unit_hold<R>(
 fn fan_observation_receipt_body(host: FanObserveHost, policy: FanObservePolicy, taken: FanHeldObservation) -> String {
   match taken.series {
     gunbc.machine_intake.bmc_fan_observation.FanObservationRefused { cause: cause } =>
-      concat("fan observation refused: ", cause as String)
+      join(
+        [
+          "fan observation refused: ",
+          cause as String,
+          "\n",
+          gunbc.machine_intake.bmc_fan_observation.render_run_verbose_block(capture: taken.run_verbose),
+        ],
+        "",
+      )
     gunbc.machine_intake.bmc_fan_observation.FanObservationTaken { rounds: rounds, interval: interval } =>
       render_observation(host: host, window: policy.transition_window, rounds: rounds, interval: interval, run_verbose: taken.run_verbose)
   }
@@ -324,11 +332,11 @@ fn fan_finish_held_observation(host: FanObserveHost, policy: FanObservePolicy, t
       match taken.series {
         gunbc.machine_intake.bmc_fan_observation.FanObservationTaken { rounds: _, interval: _ } =>
           fan_write_observation(host: host, policy: policy, series: taken.series, run_verbose: taken.run_verbose)
-        gunbc.machine_intake.bmc_fan_observation.FanObservationRefused { cause: _ } =>
+        gunbc.machine_intake.bmc_fan_observation.FanObservationRefused { cause: cause } =>
           match fan_write_named_receipt(
             path: policy.receipt_path,
             content: fan_observation_receipt_body(host: host, policy: policy, taken: taken),
-            cause: "fan observation: the fan observation refusal could not be written",
+            cause: concat("fan observation: ", cause as String),
           ) {
             std.process.ExitSuccess => fan_observation_series_release_outcome(series: taken.series)
             other => other
@@ -352,7 +360,7 @@ fn fan_finish_held_observation(host: FanObserveHost, policy: FanObservePolicy, t
 fn fan_hold_release_step_text(series: gunbc.machine_intake.bmc_fan_observation.FanObservationSeries, hold_cause: String) -> String {
   join(
     [
-      "unit hold left held (",
+      "unit hold release not confirmed (",
       hold_cause,
       "); step outcome was: ",
       match fan_observation_series_release_outcome(series: series) {
