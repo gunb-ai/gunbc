@@ -131,12 +131,32 @@ type NetworkInstallJournalCommitAnswer
 
 type NetworkInstallWithdrawal
   = BindingWithdrawnVerified
+  | BindingWithdrawnJournalHeld { detail: std.types.NonEmptyStr }
   | BindingWithdrawalRefused { detail: std.types.NonEmptyStr }
   | BindingWithdrawalUnverified { detail: std.types.NonEmptyStr }
 
 fn network_install_withdrawal_verified(withdrawal: NetworkInstallWithdrawal) -> Bool {
   match withdrawal {
     BindingWithdrawnVerified => true
+    BindingWithdrawnJournalHeld { detail: _ } => true
+    BindingWithdrawalRefused { detail: _ } => false
+    BindingWithdrawalUnverified { detail: _ } => false
+  }
+}
+
+fn network_install_withdrawal_detail(withdrawal: NetworkInstallWithdrawal) -> std.types.NonEmptyStr {
+  match withdrawal {
+    BindingWithdrawnVerified => "" as std.types.NonEmptyStr
+    BindingWithdrawnJournalHeld { detail: detail } => detail
+    BindingWithdrawalRefused { detail: detail } => detail
+    BindingWithdrawalUnverified { detail: detail } => detail
+  }
+}
+
+fn network_install_withdrawal_records_completion(withdrawal: NetworkInstallWithdrawal) -> Bool {
+  match withdrawal {
+    BindingWithdrawnVerified => true
+    BindingWithdrawnJournalHeld { detail: _ } => false
     BindingWithdrawalRefused { detail: _ } => false
     BindingWithdrawalUnverified { detail: _ } => false
   }
@@ -145,6 +165,8 @@ fn network_install_withdrawal_verified(withdrawal: NetworkInstallWithdrawal) -> 
 fn network_install_withdrawal_text(withdrawal: NetworkInstallWithdrawal) -> String {
   match withdrawal {
     BindingWithdrawnVerified => "the install file was withdrawn and read back"
+    BindingWithdrawnJournalHeld { detail: detail } =>
+      join(["the install file was withdrawn; the completion was not recorded: ", detail], "")
     BindingWithdrawalRefused { detail: detail } => join(["the install file was not withdrawn: ", detail], "")
     BindingWithdrawalUnverified { detail: detail } => join(["the withdrawal was not verified: ", detail], "")
   }
@@ -153,6 +175,8 @@ fn network_install_withdrawal_text(withdrawal: NetworkInstallWithdrawal) -> Stri
 fn network_install_refusal_with_withdrawal_text(refusal: String, withdrawal: NetworkInstallWithdrawal) -> String {
   match withdrawal {
     BindingWithdrawnVerified => refusal
+    BindingWithdrawnJournalHeld { detail: _ } =>
+      join([refusal, "; ", network_install_withdrawal_text(withdrawal: withdrawal)], "")
     BindingWithdrawalRefused { detail: _ } =>
       join([refusal, "; ", network_install_withdrawal_text(withdrawal: withdrawal)], "")
     BindingWithdrawalUnverified { detail: _ } =>
@@ -208,6 +232,7 @@ type NetworkInstallCompletionAdmission
   = NetworkInstallCompletionAdmitted { completion: NetworkInstallCompletion }
   | NetworkInstallCompletionRefusedInstallUnread { host: product.host_identity.HostIdentity }
   | NetworkInstallCompletionRefusedBindingNotWithdrawn { host: product.host_identity.HostIdentity, path: std.types.NonEmptyStr }
+  | NetworkInstallCompletionRefusedCleanupUnanswered { host: product.host_identity.HostIdentity, detail: std.types.NonEmptyStr }
 
 fn admit_network_install_completion(
   host: product.host_identity.HostIdentity,
@@ -216,12 +241,16 @@ fn admit_network_install_completion(
   install_receipt: std.types.NonEmptyStr,
   install_read_back: Bool,
   binding_withdrawn_verified: Bool,
+  cleanup_answered: Bool,
+  cleanup_detail: std.types.NonEmptyStr,
   binding_path: std.types.NonEmptyStr
 ) -> NetworkInstallCompletionAdmission {
   if install_read_back == false {
     NetworkInstallCompletionRefusedInstallUnread { host: host }
   } else if binding_withdrawn_verified == false {
     NetworkInstallCompletionRefusedBindingNotWithdrawn { host: host, path: binding_path }
+  } else if cleanup_answered == false {
+    NetworkInstallCompletionRefusedCleanupUnanswered { host: host, detail: cleanup_detail }
   } else {
     NetworkInstallCompletionAdmitted {
       completion: NetworkInstallCompletion {
@@ -275,6 +304,7 @@ type NetworkInstallBindingEvidence
   | BindingWriteFailed { client: std.types.NonEmptyStr, reason: std.types.NonEmptyStr }
   | BindingReadBackMismatch { client: std.types.NonEmptyStr, path: std.types.NonEmptyStr, reason: std.types.NonEmptyStr }
   | BindingWithheld { client: std.types.NonEmptyStr, reason: std.types.NonEmptyStr }
+  | BindingServingUndecided { client: std.types.NonEmptyStr, reason: std.types.NonEmptyStr }
 
 fn network_install_binding_path(binding: NetworkInstallBindingEvidence) -> std.types.NonEmptyStr {
   match binding {
@@ -283,6 +313,7 @@ fn network_install_binding_path(binding: NetworkInstallBindingEvidence) -> std.t
     BindingAbsent { client: _ } => "none"
     BindingWriteFailed { client: _, reason: _ } => "none"
     BindingWithheld { client: _, reason: _ } => "none"
+    BindingServingUndecided { client: _, reason: _ } => "none"
   }
 }
 
@@ -305,6 +336,7 @@ type NetworkInstallDispatchRefusalCause
   | TargetDiskReadingCarriesNoArtifact { host: product.host_identity.HostIdentity }
   | ContentsNotAdmitted { contents: TargetDiskContents }
   | EdgeBindingNotStaged { host: product.host_identity.HostIdentity, client: std.types.NonEmptyStr, reason: String }
+  | EdgeBindingServingUndecided { host: product.host_identity.HostIdentity, client: std.types.NonEmptyStr, reason: String }
   | InstallClientUnknown { host: product.host_identity.HostIdentity }
   | BootNicClientMismatch { host: product.host_identity.HostIdentity, request_mac: std.types.NonEmptyStr, observed_port: std.types.NonEmptyStr }
   | BootNicRequestRefusal { host: product.host_identity.HostIdentity, reason: String }
@@ -420,6 +452,8 @@ fn network_install_admit_subject(
       NetworkInstallDispatchRefused { cause: EdgeBindingNotStaged { host: host, client: client, reason: reason } }
     BindingWithheld { client: client, reason: reason } =>
       NetworkInstallDispatchRefused { cause: EdgeBindingNotStaged { host: host, client: client, reason: reason } }
+    BindingServingUndecided { client: client, reason: reason } =>
+      NetworkInstallDispatchRefused { cause: EdgeBindingServingUndecided { host: host, client: client, reason: reason } }
     BindingReadBackMismatch { client: client, path: _, reason: reason } => NetworkInstallDispatchRefused {
       cause: EdgeBindingNotStaged {
         host: host, client: client,
@@ -1551,6 +1585,8 @@ fn network_install_after_boot(
     install_receipt: selected,
     install_read_back: established,
     binding_withdrawn_verified: withdrawn,
+    cleanup_answered: network_install_withdrawal_records_completion(withdrawal: withdrawal),
+    cleanup_detail: network_install_withdrawal_detail(withdrawal: withdrawal),
     binding_path: binding_path
   ) {
     NetworkInstallCompletionRefusedInstallUnread { host: _ } => NetworkInstallRunWithheld {
@@ -1568,6 +1604,29 @@ fn network_install_after_boot(
         completion_recorded: false,
         refused: false,
         refusal: network_install_refusal_with_withdrawal_text(refusal: "the install did not read back as installed", withdrawal: withdrawal),
+      },
+    }
+    NetworkInstallCompletionRefusedCleanupUnanswered { host: _, detail: detail } => NetworkInstallRunWithheld {
+      receipt: NetworkInstallRunReceipt {
+        host: host,
+        serial: serial,
+        model: model,
+        decided_at: decided_at,
+        binding_path: binding_path,
+        boot_issued: true,
+        boot_readback: selected,
+        install_read_back: true,
+        install_evidence: evidence,
+        binding_withdrawn: true,
+        completion_recorded: false,
+        refused: false,
+        refusal: join(
+          [
+            "the install file was withdrawn; the completion was not recorded because the edge's cleanup did not answer: ",
+            detail as String,
+          ],
+          "",
+        ),
       },
     }
     NetworkInstallCompletionRefusedBindingNotWithdrawn { host: _, path: path } => NetworkInstallRunWithheld {
@@ -1718,6 +1777,16 @@ fn network_install_refusal_text(cause: NetworkInstallDispatchRefusalCause) -> St
     ContentsNotAdmitted { contents: contents } => network_install_contents_cause_text(contents: contents)
     EdgeBindingNotStaged { host: host, client: client, reason: reason } =>
       concat("no install binding is served for client ", client, " of ", host as String, " (", reason, ")")
+    EdgeBindingServingUndecided { host: host, client: client, reason: reason } =>
+      concat(
+        "the edge could not answer whether it may serve a binding for client ",
+        client,
+        " of ",
+        host as String,
+        " (",
+        reason,
+        ")",
+      )
     InstallClientUnknown { host: host } =>
       concat("no install client row for ", host as String, "; nothing was staged at the edge")
     BootNicClientMismatch { host: host, request_mac: request_mac, observed_port: observed_port } =>

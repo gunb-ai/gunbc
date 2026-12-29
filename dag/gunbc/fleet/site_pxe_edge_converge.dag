@@ -1438,10 +1438,18 @@ type SitePxeEdgeLiveSource {
   served_dir: std.types.NonEmptyStr
 }
 
-fn site_pxe_edge_live_placement_of(mode: SitePxeEdgeMode) -> gunbc.fleet.site_pxe_edge_live_evidence.SitePxeEdgeLivePlacementMode {
+fn site_pxe_edge_live_placement_of(
+  mode: SitePxeEdgeMode,
+  permissions: SitePxeEdgeServingPermissions,
+) -> gunbc.fleet.site_pxe_edge_live_evidence.SitePxeEdgeLivePlacementMode {
   match mode {
     SitePxeEdgeObserveOnly => gunbc.fleet.site_pxe_edge_live_evidence.LiveDoNotPlace
-    SitePxeEdgeApply => gunbc.fleet.site_pxe_edge_live_evidence.LivePlaceFromStaging
+    SitePxeEdgeApply =>
+      if permissions.placement {
+        gunbc.fleet.site_pxe_edge_live_evidence.LivePlaceFromStaging
+      } else {
+        gunbc.fleet.site_pxe_edge_live_evidence.LiveDoNotPlace
+      }
   }
 }
 
@@ -2076,6 +2084,8 @@ type SitePxeEdgeRun {
   placement: SitePxeEdgePlacementOutcome
   files: std.types.List<SitePxeEdgeFileResult>
   stale_install_files: SitePxeEdgeStaleStanding
+  serving: SitePxeEdgeServingPermissions
+  serving_refusal: std.optional.Optional<std.types.NonEmptyStr>
   activation: SitePxeEdgeProbe
   unit_active: SitePxeEdgeProbe
   post_activation: SitePxeEdgePostActivation
@@ -2365,6 +2375,30 @@ fn site_pxe_edge_place_media_chain(target: gunbc.fleet.fleet_known_hosts_anchor.
   }
 }
 
+fn site_pxe_edge_media_placement(
+  target: gunbc.fleet.fleet_known_hosts_anchor.SshTarget,
+  context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext,
+  mode: SitePxeEdgeMode,
+  privilege: SitePxeEdgeProbe,
+  pins: std.types.List<SitePxeEdgeChainPin>,
+  standings: std.types.List<SitePxeEdgeChainStanding>,
+  permissions: SitePxeEdgeServingPermissions,
+  reading: SitePxeEdgeTreeReading,
+) -> SitePxeEdgePlacementOutcome {
+  if permissions.placement {
+    site_pxe_edge_placement_for(
+      target: target,
+      context: context,
+      mode: mode,
+      privilege: privilege,
+      pins: pins,
+      standings: standings,
+    )
+  } else {
+    PlacementNotAttempted { reason: site_pxe_edge_placement_block_reason(reading: reading) as String }
+  }
+}
+
 fn site_pxe_edge_placement_for(target: gunbc.fleet.fleet_known_hosts_anchor.SshTarget, context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext, mode: SitePxeEdgeMode, privilege: SitePxeEdgeProbe, pins: std.types.List<SitePxeEdgeChainPin>, standings: std.types.List<SitePxeEdgeChainStanding>) -> SitePxeEdgePlacementOutcome {
   match mode {
     SitePxeEdgeObserveOnly => PlacementNotAttempted { reason: "observe-only" }
@@ -2415,12 +2449,21 @@ type SitePxeEdgeStaleOutcome
   | StaleRemovalRefused { path: String, subject: std.types.NonEmptyStr, reason: String }
   | StaleRemovalUnobservable { path: String, subject: std.types.NonEmptyStr, reason: String }
 
+type SitePxeEdgeRemovalOutcome
+  = RemovalRemoved
+  | RemovalRefused { path: String, subject: std.types.NonEmptyStr, reason: String }
+  | RemovalUnobservable { path: String, subject: std.types.NonEmptyStr, reason: String }
+
 type SitePxeEdgeStaleStanding
   = StaleInstallFilesUnobservable { reason: String }
   | DesiredInstallSetUnknown { reason: std.types.NonEmptyStr }
   | StaleInstallFilesNone
   | StaleInstallPathRefused { path: String, kind: String }
-  | StaleInstallFilesFound { paths: std.types.List<String>, outcome: SitePxeEdgeStaleOutcome }
+  | StaleInstallFilesFound {
+    paths: std.types.List<String>,
+    outcome: SitePxeEdgeStaleOutcome,
+    dirs: SitePxeEdgeRemovalOutcome,
+  }
 
 type SitePxeEdgeRootEntry
   = RootEntryAbsent
@@ -2446,9 +2489,25 @@ fn site_pxe_edge_owned_install_path(path: String) -> Bool {
   any(site_pxe_edge_owned_install_roots(), root => starts_with(s: path, prefix: root))
 }
 
+fn site_pxe_edge_placement_destinations() -> std.types.List<String> {
+  flat_map(
+    site_pxe_edge_media_chains(pins: site_pxe_edge_chain_pins),
+    c => map(site_pxe_edge_pinned_members(chain: c), m => site_pxe_edge_member_path(member: m) as String),
+  ) + map(site_pxe_edge_live_sources, source => site_pxe_edge_live_iso_path(image: source.image) as String)
+}
+
+fn site_pxe_edge_written_path(path: String) -> Bool {
+  site_pxe_edge_owned_install_path(path: path) || any(site_pxe_edge_placement_destinations(), d => d == path)
+}
+
+fn site_pxe_edge_written_above(path: String) -> Bool {
+  let below = join([path, "/"], "")
+  any(site_pxe_edge_owned_install_roots(), root => starts_with(s: root, prefix: below))
+    || any(site_pxe_edge_placement_destinations(), d => starts_with(s: d, prefix: below))
+}
+
 fn site_pxe_edge_link_is_refused(path: String) -> Bool {
-  site_pxe_edge_owned_install_path(path: path)
-    || any(site_pxe_edge_owned_install_roots(), root => starts_with(s: root, prefix: join([path, "/"], "")))
+  site_pxe_edge_written_path(path: path) || site_pxe_edge_written_above(path: path)
 }
 
 fn site_pxe_edge_ancestor_directories(path: String) -> std.types.List<String> {
@@ -2590,32 +2649,32 @@ fn site_pxe_edge_removal_outcome(
   path: String,
   subject: std.types.NonEmptyStr,
   answer: gunbc.host_command_binding.HostLeg,
-) -> SitePxeEdgeStaleOutcome {
+) -> SitePxeEdgeRemovalOutcome {
   match answer {
     gunbc.host_command_binding.LegAnswered { exit_code: exit_code, stdout: _, stderr: stderr } =>
       if gunbc.host_command_binding.host_leg_reply_lost(kind: gunbc.host_command_binding.FleetSshTransport, leg: answer) {
-        StaleRemovalUnobservable {
+        RemovalUnobservable {
           path: path,
           subject: subject,
           reason: join([step, " lost its reply: ssh exit=", to_string(exit_code), " ", std.algebra.trim(s: stderr)], ""),
         }
       } else if exit_code != 0 {
-        StaleRemovalRefused {
+        RemovalRefused {
           path: path,
           subject: subject,
           reason: join([step, " exit=", to_string(exit_code), " ", std.algebra.trim(s: stderr)], ""),
         }
       } else {
-        StaleRemoved
+        RemovalRemoved
       }
-    gunbc.host_command_binding.LegNotDispatched { reason: why } => StaleRemovalRefused { path: path, subject: subject, reason: why }
-    gunbc.host_command_binding.LegUnanswered { cause: why } => StaleRemovalUnobservable { path: path, subject: subject, reason: why }
+    gunbc.host_command_binding.LegNotDispatched { reason: why } => RemovalRefused { path: path, subject: subject, reason: why }
+    gunbc.host_command_binding.LegUnanswered { cause: why } => RemovalUnobservable { path: path, subject: subject, reason: why }
   }
 }
 
-fn site_pxe_edge_remove_stale(legs: SitePxeEdgeStaleLegs, paths: std.types.List<String>) -> SitePxeEdgeStaleOutcome {
+fn site_pxe_edge_remove_stale(legs: SitePxeEdgeStaleLegs, paths: std.types.List<String>) -> SitePxeEdgeRemovalOutcome {
   match paths.first() {
-    Absent => StaleRemoved
+    Absent => RemovalRemoved
     Present { value: p } =>
       match site_pxe_edge_removal_outcome(
         step: "rm stale install file",
@@ -2623,17 +2682,16 @@ fn site_pxe_edge_remove_stale(legs: SitePxeEdgeStaleLegs, paths: std.types.List<
         subject: "stale install file" as std.types.NonEmptyStr,
         answer: legs.removed_file(path: p),
       ) {
-        StaleRemoved => site_pxe_edge_remove_stale(legs: legs, paths: std.algebra.skip(xs: paths, n: 1))
-        StaleLeftObserveOnly => StaleLeftObserveOnly
-        StaleRemovalRefused { path: q, subject: s, reason: why } => StaleRemovalRefused { path: q, subject: s, reason: why }
-        StaleRemovalUnobservable { path: q, subject: s, reason: why } => StaleRemovalUnobservable { path: q, subject: s, reason: why }
+        RemovalRemoved => site_pxe_edge_remove_stale(legs: legs, paths: std.algebra.skip(xs: paths, n: 1))
+        RemovalRefused { path: q, subject: s, reason: why } => RemovalRefused { path: q, subject: s, reason: why }
+        RemovalUnobservable { path: q, subject: s, reason: why } => RemovalUnobservable { path: q, subject: s, reason: why }
       }
   }
 }
 
-fn site_pxe_edge_remove_empty_install_dirs(legs: SitePxeEdgeStaleLegs, dirs: std.types.List<String>) -> SitePxeEdgeStaleOutcome {
+fn site_pxe_edge_remove_empty_install_dirs(legs: SitePxeEdgeStaleLegs, dirs: std.types.List<String>) -> SitePxeEdgeRemovalOutcome {
   match dirs.first() {
-    Absent => StaleRemoved
+    Absent => RemovalRemoved
     Present { value: d } =>
       match site_pxe_edge_removal_outcome(
         step: "rmdir emptied install dir",
@@ -2641,10 +2699,9 @@ fn site_pxe_edge_remove_empty_install_dirs(legs: SitePxeEdgeStaleLegs, dirs: std
         subject: "emptied install folder" as std.types.NonEmptyStr,
         answer: legs.emptied_dir(dir: d),
       ) {
-        StaleRemoved => site_pxe_edge_remove_empty_install_dirs(legs: legs, dirs: std.algebra.skip(xs: dirs, n: 1))
-        StaleLeftObserveOnly => StaleLeftObserveOnly
-        StaleRemovalRefused { path: q, subject: s, reason: why } => StaleRemovalRefused { path: q, subject: s, reason: why }
-        StaleRemovalUnobservable { path: q, subject: s, reason: why } => StaleRemovalUnobservable { path: q, subject: s, reason: why }
+        RemovalRemoved => site_pxe_edge_remove_empty_install_dirs(legs: legs, dirs: std.algebra.skip(xs: dirs, n: 1))
+        RemovalRefused { path: q, subject: s, reason: why } => RemovalRefused { path: q, subject: s, reason: why }
+        RemovalUnobservable { path: q, subject: s, reason: why } => RemovalUnobservable { path: q, subject: s, reason: why }
       }
   }
 }
@@ -2779,9 +2836,12 @@ fn site_pxe_edge_listing_reading(
           ListingUnobservable {
             reason: join([step, " listing answered an entry outside the listed root ", root, ": ", std.algebra.trim(s: stdout)], ""),
           }
-        } else if !any(records, r => site_pxe_edge_entry_kind(record: r) == "d" && site_pxe_edge_entry_path(record: r) == root) {
+        } else if length(filter(records, r => site_pxe_edge_entry_kind(record: r) == "d" && site_pxe_edge_entry_path(record: r) == root)) != 1 {
           ListingUnobservable {
-            reason: join([step, " listing does not name the listed root itself as a directory: ", root], ""),
+            reason: join(
+              [step, " listing does not name the listed root itself exactly once as a directory: ", root],
+              "",
+            ),
           }
         } else {
           ListingRead { entries: site_pxe_edge_listing_entries(records: records) }
@@ -2855,15 +2915,6 @@ fn site_pxe_edge_tree_reading(legs: SitePxeEdgeStaleLegs) -> SitePxeEdgeTreeRead
   }
 }
 
-fn site_pxe_edge_placement_permitted(reading: SitePxeEdgeTreeReading) -> Bool {
-  match reading {
-    TreeReadingUnobservable { reason: _ } => false
-    TreeReadingRefused { path: _, kind: _ } => false
-    TreeReadingAbsent => true
-    TreeReadingRead { file_entries: _, directory_entries: _ } => true
-  }
-}
-
 fn site_pxe_edge_placement_block_reason(reading: SitePxeEdgeTreeReading) -> std.types.NonEmptyStr {
   match reading {
     TreeReadingUnobservable { reason: reason } =>
@@ -2872,6 +2923,30 @@ fn site_pxe_edge_placement_block_reason(reading: SitePxeEdgeTreeReading) -> std.
       join(["a ", kind, " stands in the served install tree: ", path], "") as std.types.NonEmptyStr
     TreeReadingAbsent => "the served install tree is absent" as std.types.NonEmptyStr
     TreeReadingRead { file_entries: _, directory_entries: _ } => "the served install tree stands" as std.types.NonEmptyStr
+  }
+}
+
+type SitePxeEdgeCleanupAnswer {
+  files: SitePxeEdgeStaleOutcome
+  dirs: SitePxeEdgeRemovalOutcome
+}
+
+fn site_pxe_edge_cleanup_answer(
+  legs: SitePxeEdgeStaleLegs,
+  mode: SitePxeEdgeMode,
+  stale: std.types.List<String>,
+  emptied: std.types.List<String>,
+) -> SitePxeEdgeCleanupAnswer {
+  match mode {
+    SitePxeEdgeObserveOnly => SitePxeEdgeCleanupAnswer { files: StaleLeftObserveOnly, dirs: RemovalRemoved }
+    SitePxeEdgeApply => match site_pxe_edge_remove_stale(legs: legs, paths: stale) {
+      RemovalRemoved =>
+        SitePxeEdgeCleanupAnswer { files: StaleRemoved, dirs: site_pxe_edge_remove_empty_install_dirs(legs: legs, dirs: emptied) }
+      RemovalRefused { path: p, subject: s, reason: why } =>
+        SitePxeEdgeCleanupAnswer { files: StaleRemovalRefused { path: p, subject: s, reason: why }, dirs: RemovalRemoved }
+      RemovalUnobservable { path: p, subject: s, reason: why } =>
+        SitePxeEdgeCleanupAnswer { files: StaleRemovalUnobservable { path: p, subject: s, reason: why }, dirs: RemovalRemoved }
+    },
   }
 }
 
@@ -2884,7 +2959,10 @@ fn site_pxe_edge_stale_decision(
   match reading {
     TreeReadingUnobservable { reason: reason } => StaleInstallFilesUnobservable { reason: reason }
     TreeReadingRefused { path: path, kind: kind } => StaleInstallPathRefused { path: path, kind: kind }
-    TreeReadingAbsent => StaleInstallFilesNone
+    TreeReadingAbsent => match desired_set {
+      DesiredSetUnknown { reason: reason } => DesiredInstallSetUnknown { reason: reason }
+      DesiredSetKnown { files: _ } => StaleInstallFilesNone
+    }
     TreeReadingRead { file_entries: file_entries, directory_entries: dir_entries } =>
       match desired_set {
         DesiredSetUnknown { reason: reason } => DesiredInstallSetUnknown { reason: reason }
@@ -2899,20 +2977,14 @@ fn site_pxe_edge_stale_decision(
             desired: known_files,
           )
           let residue = stale + emptied
+          let cleanup = site_pxe_edge_cleanup_answer(legs: legs, mode: mode, stale: stale, emptied: emptied)
           if length(residue) == 0 {
             StaleInstallFilesNone
           } else {
             StaleInstallFilesFound {
               paths: residue,
-              outcome: match mode {
-                SitePxeEdgeObserveOnly => StaleLeftObserveOnly
-                SitePxeEdgeApply => match site_pxe_edge_remove_stale(legs: legs, paths: stale) {
-                  StaleLeftObserveOnly => StaleLeftObserveOnly
-                  StaleRemovalRefused { path: p, subject: s, reason: why } => StaleRemovalRefused { path: p, subject: s, reason: why }
-                  StaleRemovalUnobservable { path: p, subject: s, reason: why } => StaleRemovalUnobservable { path: p, subject: s, reason: why }
-                  StaleRemoved => site_pxe_edge_remove_empty_install_dirs(legs: legs, dirs: emptied)
-                },
-              },
+              outcome: cleanup.files,
+              dirs: cleanup.dirs,
             }
           }
       }
@@ -2937,9 +3009,14 @@ fn site_pxe_edge_stale_install_files(
 type SitePxeEdgeServingRow
   = ServingRowTreeUnreadable { reason: String }
   | ServingRowInstallPathRefused { path: String, kind: String }
+  | ServingRowPlacementOnly
+  | ServingRowRootAbsent
+  | ServingRowRootAbsentSetUnknown { reason: String }
   | ServingRowDesiredSetUnknown { reason: String }
-  | ServingRowCleanupRefused { path: String, subject: String, reason: String }
-  | ServingRowCleanupUnanswered { path: String, subject: String, reason: String }
+  | ServingRowCleanupRefused { path: String, subject: std.types.NonEmptyStr, reason: String }
+  | ServingRowCleanupUnanswered { path: String, subject: std.types.NonEmptyStr, reason: String }
+  | ServingRowFolderRefused
+  | ServingRowFolderUnanswered
   | ServingRowClean
 
 type SitePxeEdgeServingPermissions {
@@ -2947,17 +3024,49 @@ type SitePxeEdgeServingPermissions {
   desired_files: Bool
   staging: Bool
   activation: Bool
+  withdrawal_verified: Bool
   completion: Bool
+  edge_answered: Bool
 }
 
-fn site_pxe_edge_serving_row(standing: SitePxeEdgeStaleStanding) -> SitePxeEdgeServingRow {
+fn site_pxe_edge_tree_serving_row(reading: SitePxeEdgeTreeReading) -> SitePxeEdgeServingRow {
+  match reading {
+    TreeReadingUnobservable { reason: reason } => ServingRowTreeUnreadable { reason: reason }
+    TreeReadingRefused { path: path, kind: kind } => ServingRowInstallPathRefused { path: path, kind: kind }
+    TreeReadingAbsent => ServingRowPlacementOnly
+    TreeReadingRead { file_entries: _, directory_entries: _ } => ServingRowPlacementOnly
+  }
+}
+
+fn site_pxe_edge_tree_root_is_absent(reading: SitePxeEdgeTreeReading) -> Bool {
+  match reading {
+    TreeReadingUnobservable { reason: _ } => false
+    TreeReadingRefused { path: _, kind: _ } => false
+    TreeReadingAbsent => true
+    TreeReadingRead { file_entries: _, directory_entries: _ } => false
+  }
+}
+
+fn site_pxe_edge_serving_row(standing: SitePxeEdgeStaleStanding, root_absent: Bool) -> SitePxeEdgeServingRow {
   match standing {
     StaleInstallFilesUnobservable { reason: reason } => ServingRowTreeUnreadable { reason: reason }
-    DesiredInstallSetUnknown { reason: reason } => ServingRowDesiredSetUnknown { reason: reason as String }
-    StaleInstallFilesNone => ServingRowClean
     StaleInstallPathRefused { path: path, kind: kind } => ServingRowInstallPathRefused { path: path, kind: kind }
-    StaleInstallFilesFound { paths: _, outcome: outcome } => match outcome {
-      StaleRemoved => ServingRowClean
+    DesiredInstallSetUnknown { reason: reason } =>
+      if root_absent {
+        ServingRowRootAbsentSetUnknown { reason: reason as String }
+      } else {
+        ServingRowDesiredSetUnknown { reason: reason as String }
+      }
+    StaleInstallFilesNone => if root_absent { ServingRowRootAbsent } else { ServingRowClean }
+    StaleInstallFilesFound { paths: _, outcome: outcome, dirs: dirs } => match outcome {
+      StaleRemoved => match site_pxe_edge_install_dirs_recorded(dirs: dirs) {
+        true => ServingRowClean
+        false => match dirs {
+          RemovalRemoved => ServingRowClean
+          RemovalRefused { path: _, subject: _, reason: _ } => ServingRowFolderRefused
+          RemovalUnobservable { path: _, subject: _, reason: _ } => ServingRowFolderUnanswered
+        }
+      }
       StaleLeftObserveOnly => ServingRowCleanupUnanswered {
         path: "observe-only",
         subject: "stale install file" as std.types.NonEmptyStr,
@@ -2973,28 +3082,124 @@ fn site_pxe_edge_serving_row(standing: SitePxeEdgeStaleStanding) -> SitePxeEdgeS
 
 fn site_pxe_edge_serving_permissions(row: SitePxeEdgeServingRow) -> SitePxeEdgeServingPermissions {
   match row {
-    ServingRowTreeUnreadable { reason: _ } =>
-      SitePxeEdgeServingPermissions { placement: false, desired_files: false, staging: false, activation: false, completion: false }
-    ServingRowInstallPathRefused { path: _, kind: _ } =>
-      SitePxeEdgeServingPermissions { placement: false, desired_files: false, staging: false, activation: false, completion: false }
-    ServingRowDesiredSetUnknown { reason: _ } =>
-      SitePxeEdgeServingPermissions { placement: true, desired_files: false, staging: false, activation: false, completion: false }
-    ServingRowCleanupRefused { path: _, subject: _, reason: _ } =>
-      SitePxeEdgeServingPermissions { placement: true, desired_files: false, staging: false, activation: false, completion: false }
-    ServingRowCleanupUnanswered { path: _, subject: _, reason: _ } =>
-      SitePxeEdgeServingPermissions { placement: true, desired_files: false, staging: false, activation: false, completion: false }
-    ServingRowClean =>
-      SitePxeEdgeServingPermissions { placement: true, desired_files: true, staging: true, activation: true, completion: true }
+    ServingRowTreeUnreadable { reason: _ } => SitePxeEdgeServingPermissions {
+      placement: false,
+      desired_files: false,
+      staging: false,
+      activation: false,
+      withdrawal_verified: false,
+      completion: false,
+      edge_answered: false,
+    }
+    ServingRowInstallPathRefused { path: _, kind: _ } => SitePxeEdgeServingPermissions {
+      placement: false,
+      desired_files: false,
+      staging: false,
+      activation: false,
+      withdrawal_verified: false,
+      completion: false,
+      edge_answered: true,
+    }
+    ServingRowPlacementOnly => SitePxeEdgeServingPermissions {
+      placement: true,
+      desired_files: false,
+      staging: false,
+      activation: false,
+      withdrawal_verified: false,
+      completion: false,
+      edge_answered: true,
+    }
+    ServingRowRootAbsent => SitePxeEdgeServingPermissions {
+      placement: true,
+      desired_files: true,
+      staging: true,
+      activation: true,
+      withdrawal_verified: true,
+      completion: true,
+      edge_answered: true,
+    }
+    ServingRowRootAbsentSetUnknown { reason: _ } => SitePxeEdgeServingPermissions {
+      placement: true,
+      desired_files: false,
+      staging: false,
+      activation: false,
+      withdrawal_verified: true,
+      completion: true,
+      edge_answered: true,
+    }
+    ServingRowDesiredSetUnknown { reason: _ } => SitePxeEdgeServingPermissions {
+      placement: false,
+      desired_files: false,
+      staging: false,
+      activation: false,
+      withdrawal_verified: false,
+      completion: false,
+      edge_answered: true,
+    }
+    ServingRowCleanupRefused { path: _, subject: _, reason: _ } => SitePxeEdgeServingPermissions {
+      placement: true,
+      desired_files: false,
+      staging: false,
+      activation: false,
+      withdrawal_verified: false,
+      completion: false,
+      edge_answered: true,
+    }
+    ServingRowCleanupUnanswered { path: _, subject: _, reason: _ } => SitePxeEdgeServingPermissions {
+      placement: true,
+      desired_files: false,
+      staging: false,
+      activation: false,
+      withdrawal_verified: false,
+      completion: false,
+      edge_answered: true,
+    }
+    ServingRowFolderRefused => SitePxeEdgeServingPermissions {
+      placement: true,
+      desired_files: true,
+      staging: true,
+      activation: true,
+      withdrawal_verified: true,
+      completion: false,
+      edge_answered: true,
+    }
+    ServingRowFolderUnanswered => SitePxeEdgeServingPermissions {
+      placement: true,
+      desired_files: true,
+      staging: true,
+      activation: true,
+      withdrawal_verified: true,
+      completion: false,
+      edge_answered: true,
+    }
+    ServingRowClean => SitePxeEdgeServingPermissions {
+      placement: true,
+      desired_files: true,
+      staging: true,
+      activation: true,
+      withdrawal_verified: true,
+      completion: true,
+      edge_answered: true,
+    }
   }
-}
-
-fn site_pxe_edge_permissions_of_standing(standing: SitePxeEdgeStaleStanding) -> SitePxeEdgeServingPermissions {
-  site_pxe_edge_serving_permissions(row: site_pxe_edge_serving_row(standing: standing))
 }
 
 fn site_pxe_edge_serving_row_refusal(row: SitePxeEdgeServingRow) -> std.optional.Optional<std.types.NonEmptyStr> {
   match row {
     ServingRowClean => std.optional.Absent
+    ServingRowRootAbsent => std.optional.Absent
+    ServingRowPlacementOnly => std.optional.Absent
+    ServingRowFolderRefused => std.optional.Absent
+    ServingRowFolderUnanswered => std.optional.Absent
+    ServingRowRootAbsentSetUnknown { reason: reason } => std.optional.Present {
+      value: join(
+        [
+          "the served install tree is absent and the desired install set is unknown, so no install file is served and none is claimed stale: ",
+          reason,
+        ],
+        "",
+      ) as std.types.NonEmptyStr
+    }
     ServingRowTreeUnreadable { reason: reason } => std.optional.Present {
       value: join(["the served install paths could not be read: ", reason], "") as std.types.NonEmptyStr
     }
@@ -3013,39 +3218,66 @@ fn site_pxe_edge_serving_row_refusal(row: SitePxeEdgeServingRow) -> std.optional
   }
 }
 
-type SitePxeEdgeServedInstallPathsGuard
-  = ServedInstallPathsPermitted
-  | ServedInstallPathsRefusedBy { reason: std.types.NonEmptyStr }
-
-fn site_pxe_edge_served_install_paths_guard(standing: SitePxeEdgeStaleStanding) -> SitePxeEdgeServedInstallPathsGuard {
-  match site_pxe_edge_serving_row_refusal(row: site_pxe_edge_serving_row(standing: standing)) {
-    std.optional.Absent => ServedInstallPathsPermitted
-    std.optional.Present { value: reason } => ServedInstallPathsRefusedBy { reason: reason }
-  }
-}
-
-fn site_pxe_edge_serving_permits_writes(serving: SitePxeEdgeServedInstallPathsGuard) -> Bool {
-  match serving {
-    ServedInstallPathsPermitted => true
-    ServedInstallPathsRefusedBy { reason: _ } => false
-  }
-}
-
 fn site_pxe_edge_writes_permitted(
   mode: SitePxeEdgeMode,
   gate_causes: std.types.List<SitePxeEdgeGateCause>,
-  serving: SitePxeEdgeServedInstallPathsGuard,
+  permissions: SitePxeEdgeServingPermissions,
 ) -> Bool {
   match mode {
     SitePxeEdgeObserveOnly => false
-    SitePxeEdgeApply => length(gate_causes) == 0 && site_pxe_edge_serving_permits_writes(serving: serving)
+    SitePxeEdgeApply => length(gate_causes) == 0 && permissions.desired_files
   }
 }
 
-fn site_pxe_edge_activation_block_reason(serving: SitePxeEdgeServedInstallPathsGuard) -> String {
-  match serving {
-    ServedInstallPathsPermitted => "gate closed or a file did not settle"
-    ServedInstallPathsRefusedBy { reason: reason } => join(["the served install paths refused serving: ", reason], "")
+fn site_pxe_edge_activation_permitted(
+  gate_open: Bool,
+  permissions: SitePxeEdgeServingPermissions,
+  results: std.types.List<SitePxeEdgeFileResult>,
+) -> Bool {
+  gate_open && permissions.activation && all(results, r => site_pxe_edge_file_outcome_settled(outcome: r.outcome))
+}
+
+fn site_pxe_edge_activation_block_reason(row: SitePxeEdgeServingRow) -> String {
+  match site_pxe_edge_serving_row_refusal(row: row) {
+    std.optional.Absent => "gate closed or a file did not settle"
+    std.optional.Present { value: reason } => join(["the served install paths refused serving: ", reason as String], "")
+  }
+}
+
+fn site_pxe_edge_install_dirs_wire(dirs: SitePxeEdgeRemovalOutcome) -> String {
+  match dirs {
+    RemovalRemoved => ""
+    RemovalRefused { path: p, subject: s, reason: why } =>
+      join(["; the edge refused to remove the ", s as String, " ", p, ": ", why], "")
+    RemovalUnobservable { path: p, subject: s, reason: why } =>
+      join(["; the edge could not tell whether it removed the ", s as String, " ", p, ": ", why], "")
+  }
+}
+
+fn site_pxe_edge_install_dirs_detail(standing: SitePxeEdgeStaleStanding) -> std.types.NonEmptyStr {
+  match standing {
+    StaleInstallFilesFound { paths: _, outcome: _, dirs: dirs } => match dirs {
+      RemovalRemoved => "the edge did not answer for the install file" as std.types.NonEmptyStr
+      RemovalRefused { path: p, subject: s, reason: why } =>
+        join(["the edge refused to remove the ", s as String, " ", p, ": ", why], "") as std.types.NonEmptyStr
+      RemovalUnobservable { path: p, subject: s, reason: why } =>
+        join(["the edge could not tell whether it removed the ", s as String, " ", p, ": ", why], "") as std.types.NonEmptyStr
+    },
+    StaleInstallFilesUnobservable { reason: reason } =>
+      join(["the served install tree could not be read: ", reason], "") as std.types.NonEmptyStr
+    StaleInstallPathRefused { path: path, kind: kind } =>
+      join(["a ", kind, " stands above an owned install path: ", path], "") as std.types.NonEmptyStr
+    DesiredInstallSetUnknown { reason: reason } =>
+      join(["the desired install set is unknown: ", reason as String], "") as std.types.NonEmptyStr
+    StaleInstallFilesNone => "the edge named no install file to withdraw" as std.types.NonEmptyStr
+  }
+}
+
+fn site_pxe_edge_install_dirs_recorded(dirs: SitePxeEdgeRemovalOutcome) -> Bool {
+  match dirs {
+    RemovalRemoved => true
+    RemovalRefused { path: _, subject: _, reason: _ } => false
+    RemovalUnobservable { path: _, subject: _, reason: _ } => false
   }
 }
 
@@ -3055,7 +3287,7 @@ fn site_pxe_edge_stale_wire(standing: SitePxeEdgeStaleStanding) -> String {
     DesiredInstallSetUnknown { reason: r } => join(["desired install set unknown: ", r as String], "")
     StaleInstallFilesNone => "none"
     StaleInstallPathRefused { path: path, kind: kind } => join(["refused: ", path, " reads as ", kind], "")
-    StaleInstallFilesFound { paths: ps, outcome: o } => join([
+    StaleInstallFilesFound { paths: ps, outcome: o, dirs: d } => join([
       match o {
         StaleLeftObserveOnly => "found (observe-only): "
         StaleRemoved => "removed: "
@@ -3063,6 +3295,7 @@ fn site_pxe_edge_stale_wire(standing: SitePxeEdgeStaleStanding) -> String {
         StaleRemovalUnobservable { path: p, subject: s, reason: why } => join(["removal unobservable at ", s as String, " ", p, " (", why, "): "], "")
       },
       join(ps, " "),
+      site_pxe_edge_install_dirs_wire(dirs: d),
     ], "")
   }
 }
@@ -3108,12 +3341,17 @@ fn run_site_pxe_edge(
   let binary = site_pxe_edge_argv_probe(target: target, context: context, argv: ["test", "-x", site_pxe_edge_dnsmasq_binary as String], what: "test -x dnsmasq")
   let first_observations = map(site_pxe_edge_blob_members(pins: pins), m => observe_site_pxe_edge_member(target: target, context: context, member: m))
   let first_standings = map(pins, p => site_pxe_edge_chain_standing(pin: p, observations: first_observations))
-  let placement =
-    if site_pxe_edge_placement_permitted(reading: tree) {
-      site_pxe_edge_placement_for(target: target, context: context, mode: mode, privilege: privilege, pins: pins, standings: first_standings)
-    } else {
-      PlacementNotAttempted { reason: site_pxe_edge_placement_block_reason(reading: tree) as String }
-    }
+  let placement_permissions = site_pxe_edge_serving_permissions(row: site_pxe_edge_tree_serving_row(reading: tree))
+  let placement = site_pxe_edge_media_placement(
+    target: target,
+    context: context,
+    mode: mode,
+    privilege: privilege,
+    pins: pins,
+    standings: first_standings,
+    permissions: placement_permissions,
+    reading: tree,
+  )
   let observations = match placement {
     PlacementVerified { placed: _ } => map(site_pxe_edge_blob_members(pins: pins), m => observe_site_pxe_edge_member(target: target, context: context, member: m))
     PlacementNotNeeded => first_observations
@@ -3124,7 +3362,12 @@ fn run_site_pxe_edge(
   let servable = site_pxe_edge_servable_chains(standings: standings)
   let admissions = map(install_requests, r => site_pxe_edge_request_admission(request: r, decided_at: decided_at))
   let bindings = site_pxe_edge_request_bindings(admissions: admissions)
-  let live_admissions = map(site_pxe_edge_live_sources, r => site_pxe_edge_live_source_admission(host: gunbc.host_command_binding.FleetSshCommandHost { target: target, context: context }, source: r, receipt: LiveReceiptAbsent, placement: site_pxe_edge_live_placement_of(mode: mode)))
+  let live_admissions = map(site_pxe_edge_live_sources, r => site_pxe_edge_live_source_admission(
+        host: gunbc.host_command_binding.FleetSshCommandHost { target: target, context: context },
+        source: r,
+        receipt: LiveReceiptAbsent,
+        placement: site_pxe_edge_live_placement_of(mode: mode, permissions: placement_permissions),
+      ))
   let lan = observe_site_pxe_edge_lan_binding(target: target, context: context)
   let edge = site_pxe_edge_lan_address(lan: lan)
   let inputs = site_pxe_edge_desired_inputs(servable: servable, known: site_pxe_edge_known_client_observations, bindings: bindings, lan: lan)
@@ -3167,16 +3410,18 @@ fn run_site_pxe_edge(
   }
   let desired_set = site_pxe_edge_desired_set(inputs: inputs, files: files, gate_causes: site_pxe_edge_gate_causes(lan: lan, known: site_pxe_edge_known_client_observations, servable: servable, collisions: collisions, dnsmasq_binary: binary, privilege: privilege))
   let stale = site_pxe_edge_stale_decision(reading: tree, mode: mode, desired_set: desired_set, legs: stale_legs)
-  let serving = site_pxe_edge_served_install_paths_guard(standing: stale)
-  let gate_open = site_pxe_edge_writes_permitted(mode: mode, gate_causes: causes, serving: serving)
+  let serving_row = site_pxe_edge_serving_row(standing: stale, root_absent: site_pxe_edge_tree_root_is_absent(reading: tree))
+  let serving = site_pxe_edge_serving_permissions(row: serving_row)
+  let serving_refusal = site_pxe_edge_serving_row_refusal(row: serving_row)
+  let gate_open = site_pxe_edge_writes_permitted(mode: mode, gate_causes: causes, permissions: serving)
   let results = site_pxe_edge_file_results(target: target, context: context, mode: mode, gate_open: gate_open, files: files)
   let activation = match mode {
     SitePxeEdgeObserveOnly => SitePxeEdgeProbeNotAttempted { reason: "observe-only" }
     SitePxeEdgeApply =>
-      if gate_open && site_pxe_edge_permissions_of_standing(standing: stale).activation && all(results, r => site_pxe_edge_file_outcome_settled(outcome: r.outcome)) {
+      if site_pxe_edge_activation_permitted(gate_open: gate_open, permissions: serving, results: results) {
         activate_site_pxe_edge_unit(target: target, context: context)
       } else {
-        SitePxeEdgeProbeNotAttempted { reason: site_pxe_edge_activation_block_reason(serving: serving) }
+        SitePxeEdgeProbeNotAttempted { reason: site_pxe_edge_activation_block_reason(row: serving_row) }
       }
   }
   let unit_active = observe_site_pxe_edge_unit_active(target: target, context: context)
@@ -3222,6 +3467,8 @@ fn run_site_pxe_edge(
     placement: placement,
     files: results,
     stale_install_files: stale,
+    serving: serving,
+    serving_refusal: serving_refusal,
     activation: activation,
     unit_active: unit_active,
     post_activation: post_activation,
@@ -3236,7 +3483,7 @@ fn site_pxe_edge_stale_settled(standing: SitePxeEdgeStaleStanding) -> Bool {
     DesiredInstallSetUnknown { reason: _ } => false
     StaleInstallFilesNone => true
     StaleInstallPathRefused { path: _, kind: _ } => false
-    StaleInstallFilesFound { paths: _, outcome: o } => match o {
+    StaleInstallFilesFound { paths: _, outcome: o, dirs: _ } => match o {
       StaleRemoved => true
       StaleLeftObserveOnly => false
       StaleRemovalRefused { path: _, subject: _, reason: _ } => false
