@@ -539,7 +539,7 @@ test fn a_label_refused_by_selection_refuses_the_whole_invocation_before_anythin
 
 test fn a_declared_row_beside_claim_labels_refuses_and_names_running_it_alone() -> Bool {
   let nowhere = "/nonexistent.remote-test-client-witness"
-  match gunbc.compute.remote_build_client.remote_build_operator_cli_dispatch(operation: "test", targets: "//gunbc/instruments:clippy\n//test/claim/a_witness:all", receipt_path: nowhere, identity_file: "", host: "", isolation: "", wait_bound: "") {
+  match gunbc.compute.remote_build_client.remote_build_operator_cli_dispatch(operation: "test", targets: "//gunbc/instruments:clippy\n//test/claim/a_witness:all", receipt_path: nowhere, identity_file: "", host: "", isolation: "no-such-isolation", wait_bound: "") {
     std.process.ExitFailure { code: 2, reason: r } => std.algebra.string_contains(s: r, pattern: "a declared operation row runs as its own invocation") && std.algebra.string_contains(s: r, pattern: "names 2 targets")
     std.process.ExitFailure { code: _, reason: _ } => false
     std.process.ExitSuccess => false
