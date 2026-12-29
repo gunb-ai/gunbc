@@ -42,14 +42,7 @@ fn gate_path_is_empty(path: std.types.List<String>) -> Bool {
 }
 
 fn gate_path_join(path: std.types.List<String>) -> String {
-  v2.std.text.string_join(
-    fields: std.algebra.fold_list(
-      xs: path,
-      empty: [],
-      cons: fn(acc, seg) { std.algebra.list_snoc_item(xs: acc, item: seg) }
-    ),
-    separator: "."
-  )
+  v2.std.text.string_join(fields: path, separator: ".")
 }
 
 fn gate_ask_member(path: std.types.List<String>, name: v2.std.node.Symbol, channel: v2.std.member_declaration_kind.MemberKindChannel) -> v2.std.member_declaration_kind.MemberKindLookup {
@@ -108,14 +101,10 @@ fn gate_arrow_type_edge(parent: v2.std.node.Node, edge: v2.std.node.Edge, positi
   if !is_arrow {
     false
   } else {
-    match v2.std.node_query.arrow_declared_type_position(arrow: parent) {
-      std.optional.Present { value: position } =>
-        match edge.label {
-          v2.std.node.Positional => positional_index == position
-          v2.std.node.Authored { name: _ } => false
-          v2.std.node.StructuralLabel { label: _ } => false
-        }
-      std.optional.Absent => false
+    match edge.label {
+      v2.std.node.Positional => positional_index == v2.std.node_query.arrow_declared_type_position()
+      v2.std.node.Authored { name: _ } => false
+      v2.std.node.StructuralLabel { label: _ } => false
     }
   }
 }
