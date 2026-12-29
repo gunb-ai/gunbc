@@ -1,0 +1,102 @@
+module test.claim.package_materialized_tree_wet_witness
+
+
+fn with_temp_dir(scenario: fn(String) -> Bool) -> Bool {
+  let dir = extdeps.shell.shell.Mktemp.Dir()
+  if dir.success == false {
+    false
+  } else {
+    let observed = scenario(dir.path as String)
+    let cleaned = extdeps.shell.shell.Remove.RecursiveForce(path: dir.path)
+    observed && cleaned.success
+  }
+}
+
+fn make_symlink(target: String, link: String) -> Bool {
+  match gunbc.command_runner.run_shell_commands(commands: [extdeps.tools.gnu_coreutils.ln_symbolic_force_command(target: target, link_name: link)], transport: extdeps.exec.command.LocalExec) {
+    std.process.ExitSuccess => true
+    std.process.ExitFailure { code: _, reason: _ } => false
+  }
+}
+
+test fn the_package_tree_refuses_a_name_holding_a_tab() -> Bool {
+  test.claim.package_materialized_tree_wet_witness.with_temp_dir(scenario: dir => {
+    let wrote = extdeps.filesystem.filesystem_io.Filesystem.WriteCreateNew(path: join([dir, "/a\tb"], ""), content: "hello").success
+    if wrote == false {
+      false
+    } else {
+      match gunbc.package_delivery.observe_package_materialized_tree(root: dir as std.types.FilePath, work_dir: dir as std.types.FilePath) {
+        gunbc.package_delivery.PackageMaterializedTreeObservationRefused { cause: c } => (c as String) == "installed-tree name holds a tab or a line feed"
+        gunbc.package_delivery.PackageMaterializedTreeObserved { receipt: _ } => false
+      }
+    }
+  })
+}
+
+test fn the_package_tree_refuses_a_link_target_holding_a_line_feed() -> Bool {
+  test.claim.package_materialized_tree_wet_witness.with_temp_dir(scenario: dir => {
+    let wrote = extdeps.filesystem.filesystem_io.Filesystem.WriteCreateNew(path: join([dir, "/t"], ""), content: "hello").success
+    if wrote == false {
+      false
+    } else {
+      let linked = test.claim.package_materialized_tree_wet_witness.make_symlink(target: "x\ny", link: join([dir, "/l"], ""))
+      if linked == false {
+        false
+      } else {
+        match gunbc.package_delivery.observe_package_materialized_tree(root: dir as std.types.FilePath, work_dir: dir as std.types.FilePath) {
+          gunbc.package_delivery.PackageMaterializedTreeObservationRefused { cause: c } => (c as String) == "installed-tree link-target holds a tab or a line feed"
+          gunbc.package_delivery.PackageMaterializedTreeObserved { receipt: _ } => false
+        }
+      }
+    }
+  })
+}
+
+test fn the_package_tree_observes_a_tree_of_ordinary_names() -> Bool {
+  test.claim.package_materialized_tree_wet_witness.with_temp_dir(scenario: dir => {
+    let wrote_a = extdeps.filesystem.filesystem_io.Filesystem.WriteCreateNew(path: join([dir, "/a"], ""), content: "hello").success
+    let wrote_b = extdeps.filesystem.filesystem_io.Filesystem.WriteCreateNew(path: join([dir, "/b"], ""), content: "hello").success
+    let linked = test.claim.package_materialized_tree_wet_witness.make_symlink(target: "a", link: join([dir, "/c"], ""))
+    if wrote_a == false || wrote_b == false || linked == false {
+      false
+    } else {
+      match gunbc.package_delivery.observe_package_materialized_tree(root: dir as std.types.FilePath, work_dir: dir as std.types.FilePath) {
+        gunbc.package_delivery.PackageMaterializedTreeObserved { receipt: _ } => true
+        gunbc.package_delivery.PackageMaterializedTreeObservationRefused { cause: _ } => false
+      }
+    }
+  })
+}
+
+test fn the_package_tree_refuses_a_name_holding_a_line_feed() -> Bool {
+  test.claim.package_materialized_tree_wet_witness.with_temp_dir(scenario: dir => {
+    let wrote = extdeps.filesystem.filesystem_io.Filesystem.WriteCreateNew(path: join([dir, "/a\nb"], ""), content: "hello").success
+    if wrote == false {
+      false
+    } else {
+      match gunbc.package_delivery.observe_package_materialized_tree(root: dir as std.types.FilePath, work_dir: dir as std.types.FilePath) {
+        gunbc.package_delivery.PackageMaterializedTreeObservationRefused { cause: c } => (c as String) == "installed-tree name holds a tab or a line feed"
+        gunbc.package_delivery.PackageMaterializedTreeObserved { receipt: _ } => false
+      }
+    }
+  })
+}
+
+test fn the_package_tree_refuses_a_link_target_holding_a_tab() -> Bool {
+  test.claim.package_materialized_tree_wet_witness.with_temp_dir(scenario: dir => {
+    let wrote = extdeps.filesystem.filesystem_io.Filesystem.WriteCreateNew(path: join([dir, "/t"], ""), content: "hello").success
+    if wrote == false {
+      false
+    } else {
+      let linked = test.claim.package_materialized_tree_wet_witness.make_symlink(target: "x\ty", link: join([dir, "/l"], ""))
+      if linked == false {
+        false
+      } else {
+        match gunbc.package_delivery.observe_package_materialized_tree(root: dir as std.types.FilePath, work_dir: dir as std.types.FilePath) {
+          gunbc.package_delivery.PackageMaterializedTreeObservationRefused { cause: c } => (c as String) == "installed-tree link-target holds a tab or a line feed"
+          gunbc.package_delivery.PackageMaterializedTreeObserved { receipt: _ } => false
+        }
+      }
+    }
+  })
+}

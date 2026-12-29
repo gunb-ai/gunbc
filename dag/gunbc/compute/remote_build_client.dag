@@ -2,15 +2,12 @@ module gunbc.compute.remote_build_client
 
 
 data remote_build_client_git_program: String = "git"
-data remote_build_client_identity_file_child: String = ".ssh/gunbc-remote-build"
 data remote_build_client_job_root_child: String = "ssh-job"
 data remote_build_client_job_root_mode: String = "700"
 
-data remote_build_client_identity_file_variable: String = "GUNBC_REMOTE_BUILD_IDENTITY_FILE"
-
 fn remote_build_client_identity_file() -> std.types.NonEmptyStr? {
   remote_build_client_identity_file_of(
-    named: gunbc.environment_value.environment_value_trimmed(name: remote_build_client_identity_file_variable as std.types.NonEmptyStr),
+    named: gunbc.environment_value.environment_value_trimmed(name: gunbc.compute.remote_build_client_identity.remote_build_client_identity_file_variable as std.types.NonEmptyStr),
     home: gunbc.environment_value.environment_value_trimmed(name: "HOME" as std.types.NonEmptyStr),
   )
 }
@@ -27,7 +24,7 @@ fn remote_build_client_home_identity_file_of(home: String?) -> std.types.NonEmpt
   match home {
     std.optional.Absent => none
     std.optional.Present { value: h } =>
-      if std.algebra.trim(s: h) == "" { none } else { std.optional.Present { value: join([std.algebra.trim(s: h), "/", remote_build_client_identity_file_child], "") as std.types.NonEmptyStr } }
+      if std.algebra.trim(s: h) == "" { none } else { std.optional.Present { value: join([std.algebra.trim(s: h), "/", gunbc.compute.remote_build_client_identity.remote_build_client_identity_file_child], "") as std.types.NonEmptyStr } }
   }
 }
 
