@@ -8236,6 +8236,19 @@ fn eval_tail_expr(node: &Rc<Node>, env: &Rc<Env>, ctx: &InterpContext) -> Interp
     r
 }
 
+fn eval_branch_expr(
+    node: &Rc<Node>,
+    env: &Rc<Env>,
+    ctx: &InterpContext,
+    tail: bool,
+) -> InterpResult<Value> {
+    if tail {
+        eval_tail_expr(node, env, ctx)
+    } else {
+        eval_expr(node, env, ctx)
+    }
+}
+
 fn call_function(
     ctx: &InterpContext,
     fn_node: &Rc<Node>,
@@ -10106,28 +10119,31 @@ mod eval_unaryop_overflow_tests {
 }
 
 fn eval_if(node: &Rc<Node>, env: &Rc<Env>, ctx: &InterpContext) -> InterpResult<Value> {
+    let tail = CALL_TAIL_HERE.with(|c| c.get());
     let cond = eval_expr(&if_condition(node.clone()), env, ctx)?;
     if cond.is_truthy() {
-        eval_tail_expr(&if_then_branch(node.clone()), env, ctx)
+        eval_branch_expr(&if_then_branch(node.clone()), env, ctx, tail)
     } else {
         match if_else_branch(node.clone()) {
-            Some(else_branch) => eval_tail_expr(&else_branch, env, ctx),
+            Some(else_branch) => eval_branch_expr(&else_branch, env, ctx, tail),
             None => Ok(Value::Unit),
         }
     }
 }
 
 fn eval_let(node: &Rc<Node>, env: &Rc<Env>, ctx: &InterpContext) -> InterpResult<Value> {
+    let tail = CALL_TAIL_HERE.with(|c| c.get());
     let name = let_binding_name_at(node.clone(), ctx.si());
     let val = eval_expr(&let_value(node.clone()), env, ctx)?;
     let new_env = Env::with_binding(env, ctx.sym(&name), val);
     match let_body(node.clone()) {
-        Some(body) => eval_tail_expr(&body, &new_env, ctx),
+        Some(body) => eval_branch_expr(&body, &new_env, ctx, tail),
         None => Ok(Value::Unit),
     }
 }
 
 fn eval_block(node: &Rc<Node>, env: &Rc<Env>, ctx: &InterpContext) -> InterpResult<Value> {
+    let tail = CALL_TAIL_HERE.with(|c| c.get());
     let stmts = block_stmts(node.clone());
     let mut current_env = env.clone();
     let mut last_val = Value::Unit;
@@ -10146,7 +10162,7 @@ fn eval_block(node: &Rc<Node>, env: &Rc<Env>, ctx: &InterpContext) -> InterpResu
                 // only it -- is a tail position. A trailing `let` keeps today's semantics (its
                 // value is not admitted here; the emitter's walk admits no more either).
                 last_val = if stmt_index + 1 == stmt_count {
-                    eval_tail_expr(stmt, &current_env, ctx)?
+                    eval_branch_expr(stmt, &current_env, ctx, tail)?
                 } else {
                     eval_expr(stmt, &current_env, ctx)?
                 };
@@ -10217,6 +10233,7 @@ fn match_arm_facts(ctx: &InterpContext, node: &Rc<Node>) -> Rc<MatchArmFacts> {
 }
 
 fn eval_match(node: &Rc<Node>, env: &Rc<Env>, ctx: &InterpContext) -> InterpResult<Value> {
+    let tail = CALL_TAIL_HERE.with(|c| c.get());
     let scrutinee = match_scrutinee(node.clone());
     let scrutinee_val = eval_expr(&scrutinee, env, ctx)?;
     let facts = match_arm_facts(ctx, node);
@@ -10305,7 +10322,7 @@ fn eval_match(node: &Rc<Node>, env: &Rc<Env>, ctx: &InterpContext) -> InterpResu
                     }
                 }
             }
-            return eval_tail_expr(&arm_body(arm.clone()), &arm_env, ctx);
+            return eval_branch_expr(&arm_body(arm.clone()), &arm_env, ctx, tail);
         }
     }
 
