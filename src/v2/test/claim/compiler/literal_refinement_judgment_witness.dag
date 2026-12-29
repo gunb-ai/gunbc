@@ -51,8 +51,7 @@ fn lrj_verdict_code(o: v2.std.diagnostic.Outcome<v2.compiler.checked_program.Che
   match o {
     v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => 2
     v2.std.diagnostic.Rejected { diagnostics: d } =>
-      if d.head.reason == ^refinement_obligation_undischargeable { 3 }
-      else if d.head.reason == ^refinement_predicate_violated { 4 }
+      if d.head.reason == ^refinement_predicate_violated { 4 }
       else { 5 }
   }
 }
@@ -197,20 +196,19 @@ test fn lrj_probe_simplest_refined_argument_records_one_obligation_holds() -> Bo
   ) == 1
 }
 
-test fn lrj_string_holding_predicate_is_refused_undischargeable_never_admitted_holds() -> Bool {
-  match v2.test.lens_common.checked_program_fixture.claim_checked_program(
-    fixture: v2.test.claim.compiler.literal_refinement_judgment_witness.lrj_fixture(source: v2.test.claim.compiler.literal_refinement_judgment_witness.lrj_holds_source, unit: ^lrj_holds_cu)
-  ) {
-    v2.std.diagnostic.Rejected { diagnostics: d } => d.head.reason == ^refinement_obligation_undischargeable
-    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
-  }
+test fn lrj_string_holding_predicate_admits_at_call_and_field_holds() -> Bool {
+  v2.test.claim.compiler.literal_refinement_judgment_witness.lrj_admits(
+    o: v2.test.lens_common.checked_program_fixture.claim_checked_program(
+      fixture: v2.test.claim.compiler.literal_refinement_judgment_witness.lrj_fixture(source: v2.test.claim.compiler.literal_refinement_judgment_witness.lrj_holds_source, unit: ^lrj_holds_cu)
+    )
+  )
 }
 
-test fn lrj_string_violated_predicate_is_refused_undischargeable_never_admitted_holds() -> Bool {
+test fn lrj_string_violated_predicate_refuses_with_predicate_violated_holds() -> Bool {
   match v2.test.lens_common.checked_program_fixture.claim_checked_program(
     fixture: v2.test.claim.compiler.literal_refinement_judgment_witness.lrj_fixture(source: v2.test.claim.compiler.literal_refinement_judgment_witness.lrj_violated_source, unit: ^lrj_violated_cu)
   ) {
-    v2.std.diagnostic.Rejected { diagnostics: d } => d.head.reason == ^refinement_obligation_undischargeable
+    v2.std.diagnostic.Rejected { diagnostics: d } => d.head.reason == ^refinement_predicate_violated
     v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
   }
 }
@@ -222,7 +220,7 @@ test fn lrj_string_violated_predicate_is_refused_at_record_field_holds() -> Bool
       unit: ^lrj_violated_field_cu
     )
   ) {
-    v2.std.diagnostic.Rejected { diagnostics: d } => d.head.reason == ^refinement_obligation_undischargeable
+    v2.std.diagnostic.Rejected { diagnostics: d } => d.head.reason == ^refinement_predicate_violated
     v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
   }
 }
