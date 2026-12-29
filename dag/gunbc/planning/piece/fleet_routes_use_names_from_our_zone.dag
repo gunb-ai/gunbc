@@ -1,0 +1,21 @@
+module gunbc.planning.piece.fleet_routes_use_names_from_our_zone
+
+
+data fleet_routes_use_names_from_our_zone_witness_module: gunbc.planning.piece.NewModule = gunbc.planning.piece.new_module(path: "test.claim.fleet.fleet_routes_use_owned_names_witness")
+
+data fleet_routes_use_names_from_our_zone: gunbc.planning.piece.Piece = gunbc.planning.piece.Piece {
+  id: gunbc.planning.piece.pid(s: "fleet-routes-use-names-from-our-zone"),
+  identity: gunbc.planning.piece.minted(s: "rn_KMNGHXG6EMJZNBQ2WQT22CVW8S"),
+  owner: gunbc.planning.piece.FleetOwner,
+  name: "Router, approval and probe routes use names from our zone, not Tailscale names",
+  produces: [
+    gunbc.planning.piece.creates(module_path: fleet_routes_use_names_from_our_zone_witness_module),
+    gunbc.planning.piece.changes(module_path: "gunbc.fleet.fleet_naming_policy", decl_name: "gunbc_fleet_naming_policy"),
+    gunbc.planning.piece.changes(module_path: "gunbc.fleet.fleet_reach_endpoint", decl_name: "fleet_allocated_endpoint_or_host"),
+    gunbc.planning.piece.changes(module_path: "gunbc.serving.router_dev_policy", decl_name: "router_dev_replica_projection"),
+    gunbc.planning.piece.changes(module_path: "gunbc.auth.approval_broker_endpoint", decl_name: "approval_broker_base_url_on"),
+  ],
+  delivers: [],
+  needs: [gunbc.planning.piece.fleet_names_are_published_to_our_zone.fleet_names_are_published_to_our_zone.id, gunbc.planning.piece.a_name_in_our_zone_gets_its_own_certificate.a_name_in_our_zone_gets_its_own_certificate.id],
+  checks: [gunbc.planning.piece.owed_tests(module_path: fleet_routes_use_names_from_our_zone_witness_module)],
+}

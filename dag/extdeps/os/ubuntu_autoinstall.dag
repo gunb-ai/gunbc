@@ -86,15 +86,19 @@ type AutoinstallIdentityPosture
   | UserDataOnly { users: std.types.List<CloudInitUserEntry> }
 
 fn autoinstall_identity_of(payload: UbuntuAutoinstallPayload) -> std.optional.Optional<AutoinstallIdentity> {
-  match payload.identity_posture {
+  match payload.document.identity_posture {
     WithIdentity { identity: id, user_data: _ } => std.optional.Present { value: id }
     UserDataOnly { users: _ } => std.optional.Absent
   }
 }
 
 type UbuntuAutoinstallPayload {
-  autoinstall_version: Int
   delivery: AutoinstallDeliveryMethod
+  document: UbuntuAutoinstallDocument
+}
+
+type UbuntuAutoinstallDocument {
+  autoinstall_version: Int
   fully_automated: Bool
   target_distribution: std.os.types.UbuntuDistribution
   identity_posture: AutoinstallIdentityPosture
