@@ -1,0 +1,74 @@
+module test.claim.host.host_command_step_witness
+
+
+
+fn carries_word(words: std.types.List<String>, word: String) -> Bool {
+  fold(words, init: false, f: (acc, w) => acc || w == word)
+}
+
+fn digest_command() -> extdeps.exec.command.ArgvCommand {
+  extdeps.crypto.hash.sha256sum_file_command(path: "/srv/image/live.iso")
+}
+
+test fn a_short_read_runs_on_the_probe_leg() -> Bool {
+  gunbc.host_command_binding.host_step_leg_kind(step: gunbc.host_command_binding.ShortRead) == gunbc.fleet.fleet_known_hosts_anchor.ProbeLeg
+}
+
+test fn an_image_digest_runs_on_the_provisioning_leg() -> Bool {
+  gunbc.host_command_binding.host_step_leg_kind(step: gunbc.host_command_binding.ImageDigest) == gunbc.fleet.fleet_known_hosts_anchor.ProvisioningLeg
+}
+
+test fn an_extract_runs_on_the_provisioning_leg() -> Bool {
+  gunbc.host_command_binding.host_step_leg_kind(step: gunbc.host_command_binding.Extract) == gunbc.fleet.fleet_known_hosts_anchor.ProvisioningLeg
+}
+
+test fn a_replay_runs_on_the_provisioning_leg() -> Bool {
+  gunbc.host_command_binding.host_step_leg_kind(step: gunbc.host_command_binding.Replay) == gunbc.fleet.fleet_known_hosts_anchor.ProvisioningLeg
+}
+
+test fn a_short_read_is_not_wrapped_in_timeout() -> Bool {
+  gunbc.host_command_binding.host_step_remote_command(step: gunbc.host_command_binding.ShortRead, command: digest_command()) == digest_command()
+}
+
+test fn an_image_digest_is_wrapped_in_timeout() -> Bool {
+  (gunbc.host_command_binding.host_step_remote_command(step: gunbc.host_command_binding.ImageDigest, command: digest_command()).program.invocation as String)
+    == (extdeps.tools.gnu_coreutils.timeout_program().invocation as String)
+}
+
+test fn an_extract_is_wrapped_in_timeout() -> Bool {
+  (gunbc.host_command_binding.host_step_remote_command(step: gunbc.host_command_binding.Extract, command: digest_command()).program.invocation as String)
+    == (extdeps.tools.gnu_coreutils.timeout_program().invocation as String)
+}
+
+test fn a_replay_is_wrapped_in_timeout() -> Bool {
+  (gunbc.host_command_binding.host_step_remote_command(step: gunbc.host_command_binding.Replay, command: digest_command()).program.invocation as String)
+    == (extdeps.tools.gnu_coreutils.timeout_program().invocation as String)
+}
+
+test fn the_timeout_carries_its_bound_below_the_provisioning_wall() -> Bool {
+  let wrapped = gunbc.host_command_binding.host_step_remote_command(step: gunbc.host_command_binding.ImageDigest, command: digest_command())
+  let bound = extdeps.tools.gnu_coreutils.coreutils_duration_operand(d: gunbc.host_command_binding.host_step_remote_bound)
+  let kill_after = extdeps.tools.gnu_coreutils.coreutils_duration_operand(d: gunbc.host_command_binding.host_step_remote_kill_after)
+  carries_word(words: wrapped.arguments, word: bound)
+    && carries_word(words: wrapped.arguments, word: kill_after)
+    && std.measure.second_count(s: gunbc.host_command_binding.host_step_remote_bound)
+      < std.measure.second_count(s: gunbc.fleet.fleet_known_hosts_anchor.fleet_leg_wall_deadline(kind: gunbc.fleet.fleet_known_hosts_anchor.ProvisioningLeg))
+}
+
+test fn the_unwrapped_digest_command_is_not_the_timeout_program() -> Bool {
+  (digest_command().program.invocation as String) != (extdeps.tools.gnu_coreutils.timeout_program().invocation as String)
+}
+
+test fn scratch_without_a_parent_falls_back_to_the_shared_tmp_prefix() -> Bool {
+  extdeps.provisioning.ubuntu_seeded_install_media_remaster.install_media_remaster_scratch_name(parent: std.optional.Absent) == "/tmp/gunbc-seeded-media."
+}
+
+test fn scratch_with_a_parent_lies_under_that_parent() -> Bool {
+  extdeps.provisioning.ubuntu_seeded_install_media_remaster.install_media_remaster_scratch_name(parent: std.optional.Present { value: "/srv/gunbc-site-pxe-edge/images/staging" as std.types.NonEmptyStr })
+    == "/srv/gunbc-site-pxe-edge/images/staging/gunbc-seeded-media."
+}
+
+test fn the_scratch_template_offers_the_unique_suffix() -> Bool {
+  ends_with(s: (extdeps.provisioning.ubuntu_seeded_install_media_remaster.install_media_remaster_scratch_template(parent: std.optional.Absent) as String), suffix: "XXXXXXXX")
+    && starts_with(s: (extdeps.provisioning.ubuntu_seeded_install_media_remaster.install_media_remaster_scratch_template(parent: std.optional.Present { value: "/srv/gunbc-site-pxe-edge/images/staging" as std.types.NonEmptyStr }) as String), prefix: "/srv/gunbc-site-pxe-edge/images/staging/gunbc-seeded-media.")
+}
