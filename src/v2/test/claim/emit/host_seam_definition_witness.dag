@@ -70,7 +70,7 @@ fn seam_rows_without_stop() -> v2.std.compilers.target_model.ProducedDeclRenderR
 fn seam_target_without_stop_row() -> v2.std.compilers.target_model.TargetModel {
   let base = v2.extdeps.languages.rust.rust_target_model()
   v2.std.compilers.target_model.TargetModel {
-    primitive_realizations: v2.std.compilers.target_model.PrimitiveRealizationsUnwired,
+    primitive_realizations: base.primitive_realizations,
     produced_decl_support: v2.std.compilers.target_model.ProducedDeclWired {
       render_rows: v2.test.claim.emit.host_seam_definition_witness.seam_rows_without_stop(),
       scaffold_relation_rule_name: match base.produced_decl_support {
@@ -151,7 +151,7 @@ fn seam_host_text_call_source() -> String {
 
 test fn the_ordinary_rust_target_writes_the_stop_for_an_unrealized_seam() -> Bool {
   match v2.test.claim.emit.host_seam_definition_witness.seam_verdict_of(source: v2.test.claim.emit.host_seam_definition_witness.seam_trim_source(), entry_dotted: "std.algebra", target: v2.test.claim.emit.host_seam_definition_witness.seam_target()) {
-    v2.test.claim.emit.host_seam_definition_witness.SeamEmitted { text: t } => std.algebra.string_contains(s: t, pattern: "panic!(\"std.algebra.trim has no realization in this target\")")
+    v2.test.claim.emit.host_seam_definition_witness.SeamEmitted { text: t } => t == "fn trim(s: String) -> String { panic!(\"std.algebra.trim has no realization in this target\") }\n"
     _ => false
   }
 }
@@ -229,5 +229,45 @@ test fn a_call_of_the_seam_with_two_rows_for_one_primitive_is_refused_by_its_own
   match v2.test.claim.emit.host_seam_definition_witness.seam_verdict_of(source: v2.test.claim.emit.host_seam_definition_witness.seam_host_text_call_source(), entry_dotted: "std.host_text", target: v2.test.claim.emit.host_seam_definition_witness.seam_target_ambiguous()) {
     v2.test.claim.emit.host_seam_definition_witness.SeamRefused { reason: r, locus: l } => r == ^translate_reason_callable_callee_host_seam_realization_ambiguous && v2.test.claim.emit.host_seam_definition_witness.seam_locus_at(l: l, cu: "seam_row_read", start: "53", end: "66")
     _ => false
+  }
+}
+
+fn seam_channel_free_emission(source: String) -> v2.std.diagnostic.Outcome<v2.compiler.self_host.candidate_generation.RustEmissionCandidate> {
+  match v2.compiler.program_assembly.assemble_program_from_ingest(
+    ingest: std.algebra.Cons {
+      head: v2.compiler.source_authority.DagSourceReadWitness {
+        source: extdeps.communication.medium.Medium { carried: source, fidelity: extdeps.communication.medium.Lossless },
+        artifact: v2.std.artifact.Artifact { kind: v2.std.artifact.SourceFile, id: ^seam_row_read, file_path: "src/v2/test/fixture/host_seam_definition/entry.dag" },
+        compilation_unit: ^seam_row_read,
+        source_root: v2.std.cross_tree.import_model.DagTree
+      },
+      tail: std.algebra.Empty
+    },
+    admission: v2.compiler.name_resolve.Admission {
+      subject: v2.compiler.name_resolve.ResolutionSubject {
+        name: std.algebra.Cons { head: ^std, tail: std.algebra.Cons { head: ^algebra, tail: std.algebra.Empty } }
+      },
+      imports: std.algebra.Empty
+    },
+    lm: v2.extdeps.languages.dag.dag_language_model()
+  ) {
+    v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.Rejected { diagnostics: d }
+    v2.std.diagnostic.Accepted { value: resolved, diagnostics: _ } =>
+      match v2.compiler.refinement_discharge.infer_and_discharge(tree: resolved) {
+        v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.Rejected { diagnostics: d }
+        v2.std.diagnostic.Accepted { value: inferred, diagnostics: _ } =>
+          v2.compiler.self_host.candidate_generation.generate_rust_module_emission_candidate(
+            inferred: inferred,
+            target: v2.test.claim.emit.host_seam_definition_witness.seam_target(),
+            declarations: resolved.resolved_declarations
+          )
+      }
+  }
+}
+
+test fn a_seam_is_refused_where_no_declarations_are_handed_over() -> Bool {
+  match v2.test.claim.emit.host_seam_definition_witness.seam_channel_free_emission(source: v2.test.claim.emit.host_seam_definition_witness.seam_trim_source()) {
+    v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.diagnostics_fatal_reason(d: d) == ^translate_reason_callable_callee_channel_absent
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
   }
 }
