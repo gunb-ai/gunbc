@@ -1724,7 +1724,7 @@ test fn an_install_and_an_awaiting_live_request_on_one_mac_conflict() -> Bool {
       let other = gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_mac_conflict_standing(standing: gunbc.fleet.site_pxe_edge_converge.InstallAdmitted { mac: other_x86_mac }, mac: other_x86_mac, same_kind: [other_x86_mac], other_kind: live_macs)
       live_macs == [x86_mac]
         && refusals_of(st: install_standing) == [gunbc.fleet.site_pxe_edge_converge.InstallMacHasBothKinds { mac: x86_mac }]
-        && (match live_standings.first() { Present { value: st } => refusals_of(st: st) == [gunbc.fleet.site_pxe_edge_converge.InstallMacHasBothKinds { mac: x86_mac }] Absent => false })
+        && (match live_standings.first() { Present { value: st } => refusals_of(st: st) == [gunbc.fleet.site_pxe_edge_converge.InstallMacHasBothKinds { mac: x86_mac }, gunbc.fleet.site_pxe_edge_converge.InstallLiveRequestUnadmitted { admission: awaiting }] Absent => false })
         && admitted(st: other)
         && length(gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_live_gate_causes(admissions: [awaiting])) == 0
     }
