@@ -2000,6 +2000,8 @@ fn design_rulings() -> List<DesignRuling> {
     import_cut_series_exceptions_retired_by_series_end_2026_12_06,
     interpreter_back_doors_dispositions_2026_12_03,
     heal_is_a_fixed_point_check_written_in_dag_2026_12_03,
+    no_required_check_v2_bootstrap_runs_by_hand_2026_12_29,
+    remote_client_admission_is_a_host_memory_budget_2026_12_27,
     v1_changes_are_planned_and_make_it_safer_2026_12_02,
     transparent_reference_is_spelled_alias_2026_12_02,
     never_needs_absurd_and_function_types_match_exactly_2026_12_02,
@@ -3411,4 +3413,11 @@ data every_unit_of_supply_has_one_budget_all_its_users_respect_2026_12_28: Desig
   decided: "2026-12-28",
   governs: std.decl_ref.decl_ref(module_path: "gunbc.planning.result.machines_take_new_work_only_with_room", decl_name: "machines_take_new_work_only_with_room"),
   provenance: "Operator, 2026-12-28, in the chat of session sharp-swift-312, which had been handed the item \"Machines take new work only while they have heat and power room\" and asked four questions about it. Operator words, verbatim, typos included. (1) Where srv4's 10 job slots are set: \"yeah its like ahnd set on the machine - that stuff needs a single source int he repo to control it somehow\". (2) Whether \"memory stays below its limit\" means temperature or RAM use: \"i'd assume both, basically i'm saying for each unit of supply we cover (like ram capacity, heat capacity) - we should understand the constraints against it and everything in the system that impacts that dimension should respect/have harmony\". (3) What a machine with missing part limits does: \"we should force conservative limits, with actual limits allowing more capacity\". (4) Whether to resume at 8 C below the limit after stopping at 5 C: \"i would just pick a number and get everyone on the same page for now - the actual nubmers are less relevant than the policy being applied\". RULED, in those words: each unit of supply has its constraints modeled and everything that draws on it respects them; job counts are controlled from the repository, not on the machine; a missing limit is replaced by a conservative one, and a cited limit allows more. INTERPRETATION, NOT OPERATOR WORDS: a missing or old reading, unlike a missing limit, still means no new work, as the item says; the stop at 5 C and resume at 8 C below the limit are one fleet-wide policy that may change without a new ruling. Fabric keeps the one admission authority: observed heat and power narrow what selection may choose, admission commits the reservation, and a supply shared by several machines is reserved from one budget. Earlier rulings that set a host's CI width or keep it out of CI stand until the operator changes them, and hand-started runners are reported and not drained.",
+}
+
+data no_required_check_v2_bootstrap_runs_by_hand_2026_12_29: DesignRuling = DesignRuling {
+  reference: std.decl_ref.decl_ref(module_path: "gunbc.design_ruling", decl_name: "no_required_check_v2_bootstrap_runs_by_hand_2026_12_29"),
+  decided: "2026-12-29",
+  governs: std.decl_ref.decl_ref(module_path: "gunbc.witness.compiler_gate_workflow", decl_name: "compiler_gate_triggers"),
+  provenance: "Operator, 2026-12-29, in the chat of session quiet-tern-659. Operator words, verbatim, typos included: \"we should remove v2 bootstrap from CI - its not super helpful at this point\". Told that this leaves no required check, that main would lose its only CI check that v2 builds and runs, and asked what the bot should wait for before it merges, with the heal check recommended and the v2 build kept as something started by hand: \"yeah just remove it on a PR, the heal check is fine\". RULED: v2-bootstrap runs only when someone starts it, no check is required to merge, and the bot waits for the heal check on every change that check covers. This replaces the one required job of gunbc.design_ruling::v1_withdrawn_one_required_job.",
 }
