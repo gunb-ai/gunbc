@@ -336,7 +336,7 @@ fn fan_write_held_observation(host: FanObserveHost, policy: FanObservePolicy, ta
         content: join([fan_observation_receipt_body(host: host, policy: policy, taken: taken), "\n", fan_unit_hold_release_refusal_line, reason as String], ""),
         cause: release_cause,
       ) {
-        std.process.ExitSuccess => std.process.exit_failure(reason: release_cause as String)
+        std.process.ExitSuccess => std.process.exit_failure(reason: release_cause)
         other => other
       }
     }
@@ -348,7 +348,7 @@ data fan_unit_hold_refusal_line: String = "FanObserveRefused cause=unit hold: "
 fn fan_write_unit_hold_refusal(policy: FanObservePolicy, cause: std.types.NonEmptyStr) -> std.process.ProcessExit {
   let refusal_cause = concat("fan observation: unit hold: ", cause as String)
   match fan_write_named_receipt(path: policy.receipt_path, content: concat(fan_unit_hold_refusal_line, cause as String), cause: refusal_cause) {
-    std.process.ExitSuccess => std.process.exit_failure(reason: refusal_cause as String)
+    std.process.ExitSuccess => std.process.exit_failure(reason: refusal_cause)
     other => other
   }
 }
