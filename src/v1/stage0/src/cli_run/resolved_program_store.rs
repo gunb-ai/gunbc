@@ -1089,13 +1089,10 @@ fn remove_orphan_manifests(root: &Path) -> Result<(), Fault> {
 
 // ── THE RUNNING BINARY'S SOURCE SLICE ───────────────────────────────────────────────────────────────
 //
-// A bootstrap operation whose CLI row declares `RunningBinarySources`
-// (gunbc.cli_dispatch_surface CliBootstrapSourceOrigin) runs a program that is a TOOL of the binary,
-// not a function of the caller's worktree: the remote-build client ships the worktree as its payload,
-// so resolving the client FROM that payload made every request pay the client's whole resolve and
-// made a sender whose branch broke any module of the client's closure unable to send at all. Its
-// sources are therefore the source roots AT THE REVISION THE BINARY WAS BUILT FROM, read out of the
-// checkout's object store, and its program is keyed by them.
+// The remote-build client ships the caller's worktree as its payload. Resolving the client
+// from that payload would force every request to resolve it again, and an edit in the client's
+// closure could prevent the sender from submitting the worktree. Instead the client reads
+// the source roots at the binary's revision from the checkout's object store.
 //
 // THE KEY, READ THROUGH std.materialization_ladder. The demand recurs once per process, unavoidably;
 // the provider is this store, whose retention is the family budget
@@ -1954,6 +1951,75 @@ mod binary_slice_tests {
         }
     }
 
+    #[test]
+    fn a_cold_remote_batch_exports_one_slice_and_gives_each_operand_its_own_receipt() {
+        use crate::cli_run::{
+            bind_seed_build_identity, remote_client_slots::try_remote_dag_operations,
+        };
+
+        // Both workspace bindings are process-wide. Exercise them in a child
+        // with a private repository and a pure fixture in place of the client.
+        const CHILD: &str = "GUNBC_BINARY_SLICE_BATCH_FIXTURE";
+        if let Ok(revision) = std::env::var(CHILD) {
+            bind_seed_build_identity(revision.leak());
+            let operands = ["first".to_string(), "second".to_string()];
+            assert_eq!(
+                try_remote_dag_operations("compile", &operands, "fixture"),
+                Ok(2)
+            );
+            return;
+        }
+        let repo = Repo::new("cold-batch");
+        repo.write("src/v2/fixture.dag", "module v2.fixture\n");
+        repo.write("dag/gunbc/compute/remote_build_client.dag", r#"module gunbc.compute.remote_build_client
+type ProcessExit = ExitSuccess | ExitFailure { code: Int, reason: String }
+fn remote_build_operator_cli_entry(operation: String, targets: String, receipt_path: String, identity_file: String, host: String, isolation: String, wait_bound: String) -> ProcessExit {
+  let status = if targets == "first" { 2 } else { 1 }
+  ExitFailure { code: status, reason: concat(operation, "/", host, "/", targets, "/", receipt_path) }
+}
+"#);
+        let revision = repo.commit();
+        repo.write("fixture-id", "");
+        let result = Command::new(std::env::current_exe().unwrap())
+            .current_dir(&repo.0)
+            .env(CHILD, revision)
+            .env(
+                "GUNBC_REMOTE_BUILD_IDENTITY_FILE",
+                repo.0.join("fixture-id"),
+            )
+            .env("GUNBC_REMOTE_CLIENT_SLOT_DIR", repo.0.join("slots"))
+            .args([
+                "--exact",
+                std::thread::current().name().unwrap(),
+                "--nocapture",
+            ])
+            .output()
+            .expect("run the batch in its own process");
+        let stderr = String::from_utf8_lossy(&result.stderr);
+        assert!(result.status.success(), "{stderr}");
+        assert_eq!(
+            stderr
+                .matches("[client-source] the running binary's sources:")
+                .count(),
+            1,
+            "{stderr}"
+        );
+        let rows: Vec<_> = stderr
+            .lines()
+            .filter_map(|line| line.strip_prefix("compile/fixture/"))
+            .collect();
+        let [first, second] = rows.as_slice() else {
+            panic!("{stderr}")
+        };
+        assert!(
+            first.starts_with("first/.gunbc-remote-receipts/receipt-") && first.ends_with("-0"),
+            "{stderr}"
+        );
+        assert!(
+            second.starts_with("second/.gunbc-remote-receipts/receipt-") && second.ends_with("-1"),
+            "{stderr}"
+        );
+    }
     /// THE ROUTE DOES NOT DEPEND ON THE PAYLOAD. The slice is read from the binary's revision, so an
     /// uncommitted edit in the worktree -- here one that breaks a module of the closure -- moves
     /// neither its trees nor its closure axis, and the exported slice carries the committed bytes.

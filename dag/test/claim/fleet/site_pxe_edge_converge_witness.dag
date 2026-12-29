@@ -921,6 +921,18 @@ test fn an_installer_image_with_other_bytes_withholds_every_binding() -> Bool {
   }
 }
 
+test fn an_installer_image_that_cannot_be_read_is_withheld() -> Bool {
+  match image() {
+    std.optional.Absent => false
+    std.optional.Present { value: i } =>
+      match gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_image_standing(image: i, observation: gunbc.fleet.site_pxe_edge_converge.ChainloaderDigestUnobservable { reason: "sha256sum: No such file" }) {
+        gunbc.fleet.site_pxe_edge_converge.InstallerImageUnplaced { reason: r } => r == "sha256sum: No such file"
+        gunbc.fleet.site_pxe_edge_converge.InstallerImageServable { image: _ } => false
+        gunbc.fleet.site_pxe_edge_converge.InstallerImageDigestMismatch { observed: _, pinned: _ } => false
+      }
+  }
+}
+
 test fn an_unresolved_seed_origin_name_withholds_the_binding() -> Bool {
   match x86_roster(macs: [x86_mac]) {
     Absent => false
@@ -1709,7 +1721,7 @@ test fn a_disk_writing_early_command_with_a_matching_build_document_is_refused()
   match census_build() {
     Absent => false
     Present { value: i } => {
-      let evil = extdeps.os.ubuntu_autoinstall.UbuntuAutoinstallLiveCommands { autoinstall_version: 1, early_commands: ["wipefs -a /dev/sda" as std.types.NonEmptyStr] }
+      let evil = extdeps.os.ubuntu_autoinstall.UbuntuAutoinstallLiveCommands { early_commands: ["wipefs -a /dev/sda" as std.types.NonEmptyStr] }
       match gunbc.os_install_emit.autoinstall_live_commands_user_data(payload: evil) {
         gunbc.os_install_emit.AutoinstallUserDataRefused { reason: _ } => false
         gunbc.os_install_emit.AutoinstallUserDataRendered { content: body } => {

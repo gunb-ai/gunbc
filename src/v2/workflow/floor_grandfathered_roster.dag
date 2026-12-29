@@ -3222,65 +3222,31 @@ fn floor_grandfathered_cut() -> std.types.List<String> {
   std.algebra.list_flat_map(xs: floor_grandfathered_chunks(), f: fn(c) { c })
 }
 
+fn roster_names(rows: std.types.List<String>) -> std.types.Set<String> {
+  fold(rows, init: empty_set(), f: (names, row) => set_insert(names, row))
+}
+
+fn withdrawn_names(removals: std.types.List<GrandfatheredRemoval>) -> std.types.Set<String> {
+  fold(removals, init: empty_set(), f: (names, r) => set_insert(names, removal_identity(removal: r)))
+}
+
+data grandfathered_cut_names: std.types.Set<String> = roster_names(rows: floor_grandfathered_cut())
+data grandfathered_withdrawn_names: std.types.Set<String> = withdrawn_names(removals: floor_grandfathered_removals)
+
 fn floor_grandfathered_holds(name: String) -> Bool {
-  if grandfathered_cut_holds(name: name) {
-    removal_withdraws(name: name, removals: floor_grandfathered_removals) == false
-  } else {
-    false
-  }
+  grandfathered_cut_holds(name: name) && !set_contains(grandfathered_withdrawn_names, name)
 }
 
 fn grandfathered_cut_holds(name: String) -> Bool {
-  grandfathered_in_chunks(name: name, chunks: floor_grandfathered_chunks())
+  set_contains(grandfathered_cut_names, name)
 }
 
 fn removal_withdraws(name: String, removals: std.types.List<GrandfatheredRemoval>) -> Bool {
-  match removals {
-    std.algebra.Empty {} => false
-    std.algebra.Cons { head: r, tail: rest } =>
-      if removal_identity(removal: r) == name {
-        true
-      } else {
-        removal_withdraws(name: name, removals: rest)
-      }
-  }
-}
-
-fn grandfathered_in_chunks(name: String, chunks: std.types.List<std.types.List<String>>) -> Bool {
-  match chunks {
-    std.algebra.Empty {} => false
-    std.algebra.Cons { head: c, tail: rest } =>
-      if grandfathered_in_chunk(name: name, rows: c) {
-        true
-      } else {
-        grandfathered_in_chunks(name: name, chunks: rest)
-      }
-  }
-}
-
-data grandfathered_membership_descent_dissolve_on: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(
-  description: "dissolve-on: the collection-roster any (std.algebra.collection_any_shape, CallbackAnyByOr) short-circuits its traversal, so std.algebra contains answers without visiting every element and this module deletes grandfathered_in_chunk in favour of it. BLOCKED ON A PRIMITIVE REALIZATION DEFECT, NOT ON PLUMBING: roster any's step is acc || B and visits the whole list after the answer is known, which on this 3,795-row roster is the difference between 8,066 and 43,583 eval steps per claim against a ceiling this lane declares. The two cold membership tests in this module already consume contains; this is the single retained exception and it exists so the corpus carries ONE hand-rolled descent rather than one per hot consumer. Owner of the primitive defect: whoever owns the collection-roster any realization; owner of this row: the required-floor ceiling lane, currently smart-heron-867. Related realization defect in the sibling primitive: gunbc.recurring_failure_mode nested_membership_scan_where_a_map_primitive_exists." as std.types.NonEmptyStr,
-)
-
-fn grandfathered_in_chunk(name: String, rows: std.types.List<String>) -> Bool {
-  match rows {
-    std.algebra.Empty {} => false
-    std.algebra.Cons { head: r, tail: rest } =>
-      if r == name {
-        true
-      } else {
-        grandfathered_in_chunk(name: name, rows: rest)
-      }
-  }
+  set_contains(withdrawn_names(removals: removals), name)
 }
 
 fn floor_grandfathered_members() -> std.types.List<String> {
-  filter(
-    xs: floor_grandfathered_cut(),
-    predicate: fn(n) {
-      removal_withdraws(name: n, removals: floor_grandfathered_removals) == false
-    },
-  )
+  filter(xs: floor_grandfathered_cut(), predicate: n => !set_contains(grandfathered_withdrawn_names, n))
 }
 
 fn floor_grandfathered_cut_size() -> Int {
@@ -3307,16 +3273,20 @@ fn roster_change_verdict(
   }
 }
 
-fn first_addition(current: std.types.List<String>, proposed: std.types.List<String>) -> std.optional.Optional<String> {
-  match proposed {
+fn first_missing_name(rows: std.types.List<String>, names: std.types.Set<String>) -> std.optional.Optional<String> {
+  match rows {
     std.algebra.Empty {} => std.optional.optional_absent()
-    std.algebra.Cons { head: p, tail: rest } =>
-      if std.algebra.contains(xs: current, item: p, eq: fn(a, b) { a == b }) {
-        first_addition(current: current, proposed: rest)
+    std.algebra.Cons { head: row, tail: rest } =>
+      if set_contains(names, row) {
+        first_missing_name(rows: rest, names: names)
       } else {
-        std.optional.optional_present(value: p)
+        std.optional.optional_present(value: row)
       }
   }
+}
+
+fn first_addition(current: std.types.List<String>, proposed: std.types.List<String>) -> std.optional.Optional<String> {
+  first_missing_name(rows: proposed, names: roster_names(rows: current))
 }
 
 fn first_undisposed_removal(
@@ -3324,31 +3294,8 @@ fn first_undisposed_removal(
   proposed: std.types.List<String>,
   removals: std.types.List<GrandfatheredRemoval>,
 ) -> std.optional.Optional<String> {
-  match current {
-    std.algebra.Empty {} => std.optional.optional_absent()
-    std.algebra.Cons { head: c, tail: rest } =>
-      if std.algebra.contains(xs: proposed, item: c, eq: fn(a, b) { a == b }) {
-        first_undisposed_removal(current: rest, proposed: proposed, removals: removals)
-      } else {
-        if removal_names(identity: c, removals: removals) {
-          first_undisposed_removal(current: rest, proposed: proposed, removals: removals)
-        } else {
-          std.optional.optional_present(value: c)
-        }
-      }
-  }
-}
-
-fn removal_names(identity: String, removals: std.types.List<GrandfatheredRemoval>) -> Bool {
-  match removals {
-    std.algebra.Empty {} => false
-    std.algebra.Cons { head: r, tail: rest } =>
-      if removal_identity(removal: r) == identity {
-        true
-      } else {
-        removal_names(identity: identity, removals: rest)
-      }
-  }
+  let accounted = set_union(roster_names(rows: proposed), withdrawn_names(removals: removals))
+  first_missing_name(rows: current, names: accounted)
 }
 
 fn removal_identity(removal: GrandfatheredRemoval) -> String {
@@ -3600,15 +3547,7 @@ fn roster_population_adoption_verdict(
 }
 
 fn first_check_missing_from_roster(rows: std.types.List<String>, chunks: std.types.List<std.types.List<String>>) -> std.optional.Optional<String> {
-  match rows {
-    std.algebra.Empty {} => std.optional.Absent {}
-    std.algebra.Cons { head: r, tail: rest } =>
-      if grandfathered_in_chunks(name: r, chunks: chunks) {
-        first_check_missing_from_roster(rows: rest, chunks: chunks)
-      } else {
-        std.optional.Present { value: r }
-      }
-  }
+  first_addition(current: std.algebra.list_flat_map(xs: chunks, f: fn(c) { c }), proposed: rows)
 }
 
 data floor_grandfathered_completeness_probes: std.types.List<String> = [

@@ -49,8 +49,9 @@ test fn w_the_admitted_binding_carries_bobo_s_bound_mac_from_his_nic_row() -> Bo
     std.optional.Absent => false
     std.optional.Present { value: request } =>
       match gunbc.host.network_install_ci.network_install_ci_binding(request: request, decided_at: ci_decided_at) {
-        std.optional.Absent => false
-        std.optional.Present { value: binding } =>
+        gunbc.fleet.site_pxe_edge_converge.RequestWithheld { standing: _ } => false
+        gunbc.fleet.site_pxe_edge_converge.RequestClientUnparseable { error: _ } => false
+        gunbc.fleet.site_pxe_edge_converge.RequestBound { binding: binding } =>
           (extdeps.network.mac.render_mac_address(addr: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_binding_mac(binding: binding)) as String)
             == (gunbc.machine_intake.srv15_host_nic_observation.srv15_lan1_nic_mac as String)
       }
@@ -308,16 +309,16 @@ test fn w_host_021171_is_not_dispatched_today_and_the_refusal_names_everything_m
   }
 }
 
-test fn w_the_refusal_names_the_missing_bmc_secure_standing_and_the_1d_c_frontier() -> Bool {
+test fn w_the_refusal_names_the_missing_secured_controller_evidence_and_its_producer() -> Bool {
   any(
     xs: gunbc.host.network_install_ci.network_install_ci_missing(
     host: ci_host, dispatch_id: ci_dispatch_id, decided_at: ci_decided_at,
     password_file: std.optional.Present { value: ci_password_path }, edge_view: std.optional.Present { value: gunbc.host.network_install_ci.CiEdgeReady },
   ),
     where: item =>
-      std.algebra.string_contains(s: item.input as String, pattern: "BmcSecureStanding")
-        && std.algebra.string_contains(s: item.cause as String, pattern: "managed_host_binding_for")
-        && std.algebra.string_contains(s: item.cause as String, pattern: "1d-c")
+      std.algebra.string_contains(s: item.input as String, pattern: "secured-controller evidence")
+        && std.algebra.string_contains(s: item.cause as String, pattern: "arrival_secured_controller_evidence")
+        && std.algebra.string_contains(s: item.cause as String, pattern: "bringup-records-a-new-units-readings-itself")
   )
 }
 
@@ -326,19 +327,11 @@ test fn w_the_refusal_names_the_arrival_row_and_the_unit_key_binding_too() -> Bo
     host: ci_host, dispatch_id: ci_dispatch_id, decided_at: ci_decided_at,
     password_file: std.optional.Present { value: ci_password_path }, edge_view: std.optional.Present { value: gunbc.host.network_install_ci.CiEdgeReady },
   )
-  let arrival_absent = match gunbc.machine_intake.arrival_subject.arrival_population_row_in(population: gunbc.machine_intake.arrival_subject.arrival_converge_population, wire: ci_host as String) {
-    std.optional.Absent => true
-    std.optional.Present { value: _ } => false
-  }
-  let unit_absent = match gunbc.host.network_install_ci.network_install_ci_unit_row(host: ci_host) {
-    std.optional.Absent => true
-    std.optional.Present { value: _ } => false
-  }
   let names_arrival = any(xs: missing, where: item =>
-    std.algebra.string_contains(s: item.input as String, pattern: "arrival population row"))
+    std.algebra.string_contains(s: item.input as String, pattern: "secured-controller evidence"))
   let names_unit = any(xs: missing, where: item =>
-    std.algebra.string_contains(s: item.input as String, pattern: "unit key"))
-  arrival_absent == names_arrival && unit_absent == names_unit
+    std.algebra.string_contains(s: item.cause as String, pattern: "machine-unit evidence row"))
+  names_arrival && names_unit
 }
 
 test fn w_the_entry_refuses_to_write_the_fact_that_authorizes_its_own_erase() -> Bool {
@@ -461,7 +454,11 @@ fn controller_row_with(admission: gunbc.machine_intake.bmc_write_controller.BmcW
 }
 
 test fn w_a_run_that_never_authorized_a_disk_gets_a_reading_that_cannot_complete() -> Bool {
-  let readings = gunbc.host.network_install_host_reader.network_install_host_readings_unauthorized(decided_at: ci_decided_at)
+  let readings = gunbc.host.network_install_host_reader.network_install_host_readings_unauthorized(
+    decided_at: ci_decided_at,
+    why: "no target disk was authorized for this run" as std.types.NonEmptyStr,
+    unasked: gunbc.host.network_install_host_reader.UnaskedForWantOfADisk
+  )
   match readings.host.root {
     gunbc.provisioning.network_install_receipt.InstalledRootUnread { why: why } =>
       std.algebra.string_contains(s: why as String, pattern: "no target disk")
@@ -1084,4 +1081,40 @@ test fn w_the_preflight_step_reads_no_secret_and_speaks_only_in_this_mode() -> B
         && !std.algebra.string_contains(s: managed_host_install_step_if(st: preflight), pattern: "always()")
         && std.algebra.string_contains(s: managed_host_install_step_if(st: preflight), pattern: gunbc.fleet.fleet_converge_workflow.fleet_converge_workflow_mode_wire(mode: gunbc.fleet.fleet_converge_workflow.ManagedHostNetworkInstall))
   }
+}
+
+data ci_foreign_controller_address: std.types.NonEmptyStr = "203.0.113.91" as std.types.NonEmptyStr
+
+data ci_foreign_controller: extdeps.bmc.endpoint.BmcControllerEndpoint = extdeps.bmc.endpoint.BmcControllerEndpoint { host: ci_foreign_controller_address }
+
+data ci_committed_controller: extdeps.bmc.endpoint.BmcControllerEndpoint = extdeps.bmc.endpoint.BmcControllerEndpoint { host: host_021171_bmc_address as std.types.NonEmptyStr }
+
+fn ci_injected_arrival_rows(endpoint: extdeps.bmc.endpoint.BmcControllerEndpoint) -> std.types.List<gunbc.machine_intake.arrival_subject.ArrivalSecuredControllerEvidence> {
+  let secure = test.claim.host.network_install_witness.host_021171_secured_standing(endpoint: endpoint)
+  [ gunbc.machine_intake.arrival_subject.ArrivalSecuredControllerEvidence { host: ci_host, access: test.claim.host.network_install_witness.host_021171_access_observation(endpoint: endpoint), secure: secure, observed: secure.subject } ]
+}
+
+test fn w_the_ci_boot_subject_line_names_the_endpoint_refusal_for_a_foreign_bound_controller() -> Bool {
+  let lines = gunbc.host.network_install_ci.network_install_ci_boot_subject_missing_in(
+    rows: ci_injected_arrival_rows(endpoint: ci_foreign_controller),
+    host: ci_host,
+    admission: test.claim.host.network_install_witness.host_021171_unit_admission(),
+    capability_row_override: std.optional.Present { value: test.claim.host.network_install_witness.install_capability_row() },
+  )
+  std.algebra.length(xs: lines) == 1
+    && any(xs: lines, predicate: fn(m) {
+      (m.input as String) == "the arrival's boot subject bound to its own secured controller"
+        && std.algebra.string_contains(s: m.cause as String, pattern: "the run named controller")
+        && std.algebra.string_contains(s: m.cause as String, pattern: "but the unit is bound to")
+        && std.algebra.string_contains(s: m.cause as String, pattern: ci_foreign_controller_address as String)
+    })
+}
+
+test fn w_the_ci_boot_subject_line_is_absent_for_the_bound_controller() -> Bool {
+  std.algebra.length(xs: gunbc.host.network_install_ci.network_install_ci_boot_subject_missing_in(
+    rows: ci_injected_arrival_rows(endpoint: ci_committed_controller),
+    host: ci_host,
+    admission: test.claim.host.network_install_witness.host_021171_unit_admission(),
+    capability_row_override: std.optional.Present { value: test.claim.host.network_install_witness.install_capability_row() },
+  )) == 0
 }

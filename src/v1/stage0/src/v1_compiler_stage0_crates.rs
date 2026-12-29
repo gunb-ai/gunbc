@@ -6,8 +6,8 @@ use self::Stage0CrateBoundaryEmitRefusalCause::*;
 use self::Stage0CrateKind::*;
 use self::Stage0CrateLibEmitOutcome::*;
 use self::Stage0CratePlanOutcome::*;
+use self::Stage0DirectRenderAdmission::*;
 use self::Stage0EmitShellReexportsOutcome::*;
-use self::Stage0ModuleOwnerLookup::*;
 use self::Stage0ModuleOwnerRefusalCause::*;
 use self::Stage0PackageCrateDirLookup::*;
 use self::Stage0PackageCrateDirRefusalCause::*;
@@ -151,12 +151,31 @@ pub fn partition_crate_dep_path(from_crate_dir: String, to_crate_dir: String) ->
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "_variant")]
 pub enum Stage0ModuleOwnerRefusalCause {
-    Stage0ModuleOwnerMissing { module_basename: String },
+    Stage0ModuleOwnerMissing {
+        module_basename: String,
+    },
+    Stage0ModuleOwnerAmbiguous {
+        module_basename: String,
+        packages: Rc<Vec<String>>,
+    },
+    Stage0ModuleOwnedByAnotherPackage {
+        module_basename: String,
+        asked: String,
+        owner: String,
+    },
 }
 impl Stage0ModuleOwnerRefusalCause {
     pub fn module_basename(&self) -> String {
         match self {
             Stage0ModuleOwnerRefusalCause::Stage0ModuleOwnerMissing {
+                module_basename: __val,
+                ..
+            } => __val.clone(),
+            Stage0ModuleOwnerRefusalCause::Stage0ModuleOwnerAmbiguous {
+                module_basename: __val,
+                ..
+            } => __val.clone(),
+            Stage0ModuleOwnerRefusalCause::Stage0ModuleOwnedByAnotherPackage {
                 module_basename: __val,
                 ..
             } => __val.clone(),
@@ -166,13 +185,23 @@ impl Stage0ModuleOwnerRefusalCause {
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "_variant")]
-pub enum Stage0ModuleOwnerLookup {
-    Stage0ModuleOwnerFound {
-        package_name: String,
-    },
-    Stage0ModuleOwnerRefused {
+pub enum Stage0DirectRenderAdmission {
+    Stage0DirectRenderModulesAdmitted,
+    Stage0DirectRenderModuleRefused {
         cause: Rc<Stage0ModuleOwnerRefusalCause>,
     },
+}
+impl Stage0DirectRenderAdmission {
+    pub fn cause(&self) -> Rc<Stage0ModuleOwnerRefusalCause> {
+        match self {
+            Stage0DirectRenderAdmission::Stage0DirectRenderModulesAdmitted => {
+                panic!("no cause on unit variant")
+            }
+            Stage0DirectRenderAdmission::Stage0DirectRenderModuleRefused {
+                cause: __val, ..
+            } => __val.clone(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -290,6 +319,15 @@ pub enum Stage0CrateBoundaryEmitRefusalCause {
     Stage0CrateBoundaryEmitModuleOwnerMissing {
         module_basename: String,
     },
+    Stage0CrateBoundaryEmitModuleOwnerAmbiguous {
+        module_basename: String,
+        packages: Rc<Vec<String>>,
+    },
+    Stage0CrateBoundaryEmitModuleOwnerOwnedByAnother {
+        module_basename: String,
+        asked: String,
+        owner: String,
+    },
     Stage0CrateBoundaryEmitPackageCrateDirMissing {
         package_name: String,
     },
@@ -310,30 +348,6 @@ pub enum Stage0CrateBoundaryEmitOutcome {
     Stage0CrateBoundaryEmitRefused {
         cause: Rc<Stage0CrateBoundaryEmitRefusalCause>,
     },
-}
-
-pub fn stage0_lookup_module_owner_package_name(
-    module_basename: String,
-    rows: Rc<Vec<Rc<GeneratedPartitionCrateRow>>>,
-) -> Rc<Stage0ModuleOwnerLookup> {
-    {
-        let package_name = crate::gunbc_stage0_stage0_emitted_edge_admission::partition_module_owner_packages_over(module_basename.clone(), rows).iter().cloned().fold("".to_string(), |acc: String, pkg: String| if (acc.clone() == "".to_string()) {
-            pkg.clone()
-        } else {
-            acc.clone()
-        });
-        if (package_name.clone() == "".to_string()) {
-            Rc::new(Stage0ModuleOwnerLookup::Stage0ModuleOwnerRefused {
-                cause: Rc::new(Stage0ModuleOwnerRefusalCause::Stage0ModuleOwnerMissing {
-                    module_basename: module_basename.clone(),
-                }),
-            })
-        } else {
-            Rc::new(Stage0ModuleOwnerLookup::Stage0ModuleOwnerFound {
-                package_name: package_name.clone(),
-            })
-        }
-    }
 }
 
 pub fn stage0_lookup_package_crate_dir(
@@ -393,6 +407,15 @@ pub fn stage0_map_module_owner_refusal_to_boundary(
     crate::v1_compiler_stage0_crates::Stage0ModuleOwnerRefusalCause::Stage0ModuleOwnerMissing { module_basename: module_basename, .. } => Rc::new(Stage0CrateBoundaryEmitRefusalCause::Stage0CrateBoundaryEmitModuleOwnerMissing {
     module_basename: module_basename.clone(),
 }),
+    crate::v1_compiler_stage0_crates::Stage0ModuleOwnerRefusalCause::Stage0ModuleOwnerAmbiguous { module_basename, packages, .. } => Rc::new(Stage0CrateBoundaryEmitRefusalCause::Stage0CrateBoundaryEmitModuleOwnerAmbiguous {
+    module_basename: module_basename.clone(),
+    packages: packages.clone(),
+}),
+    crate::v1_compiler_stage0_crates::Stage0ModuleOwnerRefusalCause::Stage0ModuleOwnedByAnotherPackage { module_basename, asked, owner, .. } => Rc::new(Stage0CrateBoundaryEmitRefusalCause::Stage0CrateBoundaryEmitModuleOwnerOwnedByAnother {
+    module_basename: module_basename.clone(),
+    asked: asked.clone(),
+    owner: owner.clone(),
+}),
 }
 }
 
@@ -401,6 +424,8 @@ pub fn stage0_crate_boundary_emit_refusal_message(
 ) -> String {
     match (*cause.clone()).clone() {
     crate::v1_compiler_stage0_crates::Stage0CrateBoundaryEmitRefusalCause::Stage0CrateBoundaryEmitModuleOwnerMissing { module_basename: module_basename, .. } => v1_rt::concat("stage0 partition emit refused: missing module owner for ".to_string(), module_basename.clone()),
+    crate::v1_compiler_stage0_crates::Stage0CrateBoundaryEmitRefusalCause::Stage0CrateBoundaryEmitModuleOwnerAmbiguous { module_basename, packages, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat("stage0 partition emit refused: module ".to_string(), module_basename.clone()), " is claimed by several module-bearing partition packages: ".to_string()), packages.clone().join(&", ".to_string())),
+    crate::v1_compiler_stage0_crates::Stage0CrateBoundaryEmitRefusalCause::Stage0CrateBoundaryEmitModuleOwnerOwnedByAnother { module_basename, asked, owner, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("stage0 partition emit refused: module ".to_string(), module_basename.clone()), " is owned by package ".to_string()), owner.clone()), ", not the asking package ".to_string()), asked.clone()),
     crate::v1_compiler_stage0_crates::Stage0CrateBoundaryEmitRefusalCause::Stage0CrateBoundaryEmitPackageCrateDirMissing { package_name: package_name, .. } => v1_rt::concat("stage0 partition emit refused: missing package crate_dir for ".to_string(), package_name.clone()),
     crate::v1_compiler_stage0_crates::Stage0CrateBoundaryEmitRefusalCause::Stage0CrateBoundaryEmitPackageIdentRefused { cause: cause, .. } => v1_rt::concat("stage0 partition emit refused: ".to_string(), crate::gunbc_rust_crate_package_ident::package_ident_refusal_message(cause.clone())),
     crate::v1_compiler_stage0_crates::Stage0CrateBoundaryEmitRefusalCause::Stage0CrateBoundaryEmitPackageIdentUnbound { package_name: package_name, .. } => v1_rt::concat("stage0 partition emit refused: package is referenced but not in the admitted ident set: ".to_string(), package_name.clone()),
@@ -906,10 +931,53 @@ pub fn stage0_layered_core_reexport_lines_outcome(
 })
 }
 
+pub fn stage0_direct_render_admission(
+    modules: Rc<Vec<String>>,
+    package_name: String,
+    rows: Rc<Vec<Rc<GeneratedPartitionCrateRow>>>,
+) -> Rc<Stage0DirectRenderAdmission> {
+    {
+        let owner_inputs = crate::gunbc_stage0_stage0_emitted_edge_admission::stage0_generated_partition_rows_to_owner_inputs(rows);
+        modules.iter().cloned().fold(Rc::new(Stage0DirectRenderAdmission::Stage0DirectRenderModulesAdmitted), |acc: Rc<Stage0DirectRenderAdmission>, module_basename: String| match (*acc).clone() {
+    crate::v1_compiler_stage0_crates::Stage0DirectRenderAdmission::Stage0DirectRenderModulesAdmitted => match (*crate::gunbc_stage0_stage0_emitted_edge_admission::stage0_partition_module_owner_package_name(module_basename.clone(), owner_inputs.clone())).clone() {
+    crate::gunbc_stage0_stage0_emitted_edge_admission::Stage0PartitionModuleOwner::Stage0PartitionModuleOwnerOwned { package_name: owner, .. } => if (owner.clone() == package_name.clone()) {
+            Rc::new(Stage0DirectRenderAdmission::Stage0DirectRenderModulesAdmitted)
+        } else {
+            Rc::new(Stage0DirectRenderAdmission::Stage0DirectRenderModuleRefused {
+    cause: Rc::new(Stage0ModuleOwnerRefusalCause::Stage0ModuleOwnedByAnotherPackage {
+    module_basename: module_basename.clone(),
+    asked: package_name.clone(),
+    owner: owner.clone(),
+}),
+})
+        },
+    crate::gunbc_stage0_stage0_emitted_edge_admission::Stage0PartitionModuleOwner::Stage0PartitionModuleOwnerMissing { module_basename: missing_module, .. } => Rc::new(Stage0DirectRenderAdmission::Stage0DirectRenderModuleRefused {
+    cause: Rc::new(Stage0ModuleOwnerRefusalCause::Stage0ModuleOwnerMissing {
+    module_basename: missing_module.clone(),
+}),
+}),
+    crate::gunbc_stage0_stage0_emitted_edge_admission::Stage0PartitionModuleOwner::Stage0PartitionModuleOwnerAmbiguous { module_basename: ambiguous_module, packages: owner_packages, .. } => Rc::new(Stage0DirectRenderAdmission::Stage0DirectRenderModuleRefused {
+    cause: Rc::new(Stage0ModuleOwnerRefusalCause::Stage0ModuleOwnerAmbiguous {
+    module_basename: ambiguous_module.clone(),
+    packages: owner_packages.clone(),
+}),
+}),
+},
+    crate::v1_compiler_stage0_crates::Stage0DirectRenderAdmission::Stage0DirectRenderModuleRefused { cause: cause, .. } => Rc::new(Stage0DirectRenderAdmission::Stage0DirectRenderModuleRefused {
+    cause: cause.clone(),
+}),
+})
+    }
+}
+
 pub fn render_stage0_layered_core_lib_outcome(
     spec: Rc<Stage0CrateSpec>,
 ) -> Rc<Stage0CrateLibEmitOutcome> {
-    match (*stage0_layered_core_reexport_lines_outcome(spec.clone())).clone() {
+    match (*stage0_direct_render_admission(spec.modules.clone(), spec.package_name.clone(), spec.partition_rows.clone())).clone() {
+    crate::v1_compiler_stage0_crates::Stage0DirectRenderAdmission::Stage0DirectRenderModuleRefused { cause: cause, .. } => Rc::new(Stage0CrateLibEmitOutcome::Stage0CrateLibEmitRefused {
+    cause: cause.clone(),
+}),
+    crate::v1_compiler_stage0_crates::Stage0DirectRenderAdmission::Stage0DirectRenderModulesAdmitted => match (*stage0_layered_core_reexport_lines_outcome(spec.clone())).clone() {
     crate::v1_compiler_stage0_crates::Stage0ReexportLinesOutcome::Stage0ReexportLinesIdentUnbound { package_name: package_name, .. } => Rc::new(Stage0CrateLibEmitOutcome::Stage0CrateLibEmitIdentUnbound {
     package_name: package_name.clone(),
 }),
@@ -919,6 +987,7 @@ pub fn render_stage0_layered_core_lib_outcome(
     content: render_stage0_layered_core_lib(spec.clone(), idents.clone()),
 }),
 }),
+},
 }
 }
 
@@ -987,7 +1056,9 @@ pub fn stage0_emit_shell_module_reexports_outcome(
     package_idents: Rc<Vec<Rc<PackageIdentBinding>>>,
     rows: Rc<Vec<Rc<GeneratedPartitionCrateRow>>>,
 ) -> Rc<Stage0EmitShellReexportsOutcome> {
-    modules.iter().cloned().fold(Rc::new(Stage0EmitShellReexportsOutcome::Stage0EmitShellReexportsOk {
+    {
+        let owner_inputs = crate::gunbc_stage0_stage0_emitted_edge_admission::stage0_generated_partition_rows_to_owner_inputs(rows);
+        modules.iter().cloned().fold(Rc::new(Stage0EmitShellReexportsOutcome::Stage0EmitShellReexportsOk {
     lines: Rc::new(vec![]),
 }), |acc: Rc<Stage0EmitShellReexportsOutcome>, module_basename: String| match (*acc).clone() {
     crate::v1_compiler_stage0_crates::Stage0EmitShellReexportsOutcome::Stage0EmitShellReexportsRefused { cause: cause, .. } => Rc::new(Stage0EmitShellReexportsOutcome::Stage0EmitShellReexportsRefused {
@@ -996,8 +1067,8 @@ pub fn stage0_emit_shell_module_reexports_outcome(
     crate::v1_compiler_stage0_crates::Stage0EmitShellReexportsOutcome::Stage0EmitShellReexportsIdentUnbound { package_name: missing, .. } => Rc::new(Stage0EmitShellReexportsOutcome::Stage0EmitShellReexportsIdentUnbound {
     package_name: missing.clone(),
 }),
-    crate::v1_compiler_stage0_crates::Stage0EmitShellReexportsOutcome::Stage0EmitShellReexportsOk { lines: lines, .. } => match (*stage0_lookup_module_owner_package_name(module_basename.clone(), rows.clone())).clone() {
-    crate::v1_compiler_stage0_crates::Stage0ModuleOwnerLookup::Stage0ModuleOwnerFound { package_name: owner, .. } => match crate::gunbc_rust_crate_package_ident::package_ident_bound(package_idents.clone(), owner.clone()) {
+    crate::v1_compiler_stage0_crates::Stage0EmitShellReexportsOutcome::Stage0EmitShellReexportsOk { lines: lines, .. } => match (*crate::gunbc_stage0_stage0_emitted_edge_admission::stage0_partition_module_owner_package_name(module_basename.clone(), owner_inputs.clone())).clone() {
+    crate::gunbc_stage0_stage0_emitted_edge_admission::Stage0PartitionModuleOwner::Stage0PartitionModuleOwnerOwned { package_name: owner, .. } => match crate::gunbc_rust_crate_package_ident::package_ident_bound(package_idents.clone(), owner.clone()) {
     std::option::Option::None => Rc::new(Stage0EmitShellReexportsOutcome::Stage0EmitShellReexportsIdentUnbound {
     package_name: owner.clone(),
 }),
@@ -1005,11 +1076,20 @@ pub fn stage0_emit_shell_module_reexports_outcome(
     lines: v1_rt::concat(lines.clone(), Rc::new(vec![v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("pub mod ".to_string(), module_basename.clone()), " {\n    pub use ".to_string()), ident.clone()), "::".to_string()), module_basename.clone()), "::*;\n}".to_string())])),
 }),
 },
-    crate::v1_compiler_stage0_crates::Stage0ModuleOwnerLookup::Stage0ModuleOwnerRefused { cause: cause, .. } => Rc::new(Stage0EmitShellReexportsOutcome::Stage0EmitShellReexportsRefused {
-    cause: cause.clone(),
+    crate::gunbc_stage0_stage0_emitted_edge_admission::Stage0PartitionModuleOwner::Stage0PartitionModuleOwnerMissing { module_basename: missing_module, .. } => Rc::new(Stage0EmitShellReexportsOutcome::Stage0EmitShellReexportsRefused {
+    cause: Rc::new(Stage0ModuleOwnerRefusalCause::Stage0ModuleOwnerMissing {
+    module_basename: missing_module.clone(),
+}),
+}),
+    crate::gunbc_stage0_stage0_emitted_edge_admission::Stage0PartitionModuleOwner::Stage0PartitionModuleOwnerAmbiguous { module_basename: ambiguous_module, packages: owner_packages, .. } => Rc::new(Stage0EmitShellReexportsOutcome::Stage0EmitShellReexportsRefused {
+    cause: Rc::new(Stage0ModuleOwnerRefusalCause::Stage0ModuleOwnerAmbiguous {
+    module_basename: ambiguous_module.clone(),
+    packages: owner_packages.clone(),
+}),
 }),
 },
 })
+    }
 }
 
 pub fn render_stage0_emit_core_lib_outcome(
@@ -1081,24 +1161,21 @@ pub fn partition_facade_wrapper_reexports_outcome(
 
 pub fn emit_stage0_crate_lib_outcome(spec: Rc<Stage0CrateSpec>) -> Rc<Stage0CrateLibEmitOutcome> {
     match spec.kind.clone() {
-        crate::v1_compiler_stage0_crates::Stage0CrateKind::FoundationCrate => {
-            Rc::new(Stage0CrateLibEmitOutcome::Stage0CrateLibEmitOk {
-                file: Rc::new(crate::v1_std_core::TextFile {
-                    path: v1_rt::concat(spec.crate_dir.clone(), "/src/lib.rs".to_string()),
-                    content: render_stage0_foundation_lib(spec.clone()),
-                }),
-            })
-        }
-        crate::v1_compiler_stage0_crates::Stage0CrateKind::LayeredCoreCrate => {
-            render_stage0_layered_core_lib_outcome(spec.clone())
-        }
-        crate::v1_compiler_stage0_crates::Stage0CrateKind::EmitCoreCrate => {
-            render_stage0_emit_core_lib_outcome(spec.clone())
-        }
-        crate::v1_compiler_stage0_crates::Stage0CrateKind::FacadeCrate => {
-            render_partition_facade_lib_outcome(spec.clone())
-        }
-    }
+    crate::v1_compiler_stage0_crates::Stage0CrateKind::FoundationCrate => match (*stage0_direct_render_admission(spec.modules.clone(), spec.package_name.clone(), spec.partition_rows.clone())).clone() {
+    crate::v1_compiler_stage0_crates::Stage0DirectRenderAdmission::Stage0DirectRenderModuleRefused { cause: cause, .. } => Rc::new(Stage0CrateLibEmitOutcome::Stage0CrateLibEmitRefused {
+    cause: cause.clone(),
+}),
+    crate::v1_compiler_stage0_crates::Stage0DirectRenderAdmission::Stage0DirectRenderModulesAdmitted => Rc::new(Stage0CrateLibEmitOutcome::Stage0CrateLibEmitOk {
+    file: Rc::new(crate::v1_std_core::TextFile {
+    path: v1_rt::concat(spec.crate_dir.clone(), "/src/lib.rs".to_string()),
+    content: render_stage0_foundation_lib(spec.clone()),
+}),
+}),
+},
+    crate::v1_compiler_stage0_crates::Stage0CrateKind::LayeredCoreCrate => render_stage0_layered_core_lib_outcome(spec.clone()),
+    crate::v1_compiler_stage0_crates::Stage0CrateKind::EmitCoreCrate => render_stage0_emit_core_lib_outcome(spec.clone()),
+    crate::v1_compiler_stage0_crates::Stage0CrateKind::FacadeCrate => render_partition_facade_lib_outcome(spec.clone()),
+}
 }
 
 pub fn stage0_crate_plan_outcome() -> Rc<Stage0CratePlanOutcome> {

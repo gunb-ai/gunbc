@@ -209,6 +209,24 @@ data fleet_machine_john_tok: HostnameAllocation = HostnameAllocation {
     next_name: std.optional.Absent,
   }
 
+data fleet_machine_yussuf: HostnameAllocation = HostnameAllocation {
+    fleet_slot: gunbc.fleet.fleet_host_identity.operator_host_2de75a,
+    name: DrawnHumanName {
+      name: FirstOnly { first: "yussuf" as extdeps.dns.domain_name.DnsLabel },
+      draw: HumanNameDraw { entropy: 421186803689 },
+    },
+    next_name: std.optional.Absent,
+  }
+
+data fleet_machine_lionel: HostnameAllocation = HostnameAllocation {
+    fleet_slot: gunbc.fleet.fleet_host_identity.operator_host_c33c42,
+    name: DrawnHumanName {
+      name: FirstOnly { first: "lionel" as extdeps.dns.domain_name.DnsLabel },
+      draw: HumanNameDraw { entropy: 880902797309 },
+    },
+    next_name: std.optional.Absent,
+  }
+
 data fleet_machine_bobo: HostnameAllocation = HostnameAllocation {
     fleet_slot: gunbc.fleet.fleet_host_identity.operator_host_021171,
     name: DrawnHumanName {
@@ -304,6 +322,8 @@ data fleet_machine_registry: std.types.List<HostnameAllocation> = [
   fleet_machine_john,
   fleet_machine_sam,
   fleet_machine_john_tok,
+  fleet_machine_lionel,
+  fleet_machine_yussuf,
 ]
 
 data fleet_name_admission: std.allocation_roster.AllocationAdmission<extdeps.dns.domain_name.DnsLabel> = hostname_allocation_admission(allocations: fleet_machine_registry)
@@ -346,6 +366,22 @@ fn next_name_for_fleet_slot(fleet_slot: product.host_identity.HostIdentity) -> A
 
 fn canonical_hostname_for_fleet_slot(fleet_slot: product.host_identity.HostIdentity) -> extdeps.dns.domain_name.DnsLabel? {
   canonical_hostname_in_admission(admission: fleet_name_admission, fleet_slot: fleet_slot)
+}
+
+type HostNameVerdict
+  = HostNameMatches
+  | HostNameUnallocated { machine: product.host_identity.HostIdentity }
+  | HostNameAnsweredAsAnother { asked: std.types.NonEmptyStr, answered_as: std.types.NonEmptyStr }
+
+fn host_name_verdict(machine: product.host_identity.HostIdentity, reported_name: std.types.NonEmptyStr) -> HostNameVerdict {
+  match canonical_hostname_for_fleet_slot(fleet_slot: machine) {
+    std.optional.Absent => HostNameUnallocated { machine: machine }
+    std.optional.Present { value: allocated } => if std.algebra.trim(s: reported_name as String) != (allocated as String) {
+      HostNameAnsweredAsAnother { asked: allocated as std.types.NonEmptyStr, answered_as: reported_name }
+    } else {
+      HostNameMatches
+    }
+  }
 }
 
 type HumanNameDrawOutcome

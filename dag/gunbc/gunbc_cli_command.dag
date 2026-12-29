@@ -35,6 +35,16 @@ fn gunbc_installed_workspace_command(binary: std.types.NonEmptyStr, source: Stri
   )
 }
 
+fn gunbc_installed_isolated_command(binary: std.types.NonEmptyStr, source: String, bindings: std.types.List<std.env_binding.EnvBinding>, arguments: std.types.List<String>) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(
+    program: extdeps.tools.env.env_absolute_program(),
+    arguments: concat([extdeps.tools.env.env_ignore_environment_flag as String, extdeps.tools.env.env_chdir_flag as String, source], extdeps.tools.env.env_prefixed_args(
+      bindings: bindings,
+      command_argv: concat([binary as String], arguments),
+    )),
+  )
+}
+
 fn gunbc_stage0_command(operation: String, operands: std.types.List<String>) -> extdeps.exec.command.ArgvCommand {
   extdeps.exec.command.argv_command(program: gunbc_program(), arguments: append(["stage0", operation], items: operands))
 }

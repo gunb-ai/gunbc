@@ -233,6 +233,8 @@ pub(crate) fn compile_clean_diagnostic_histogram_key(
         TypeNameCarriesNoRecordConstructor { type_name, .. } => type_name.clone(), None;
         DeclarationRealizationGap { name, .. } => name.clone(), None;
         DeclarationRealizationProfile { grain, .. } => grain.clone(), None;
+        // The module a partition refused to adopt is the identity of the refusal.
+        Stage0PartitionOwnerEmissionRefused { module_basename, .. } => module_basename.clone(), None;
     }
 }
 

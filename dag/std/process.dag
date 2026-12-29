@@ -15,3 +15,10 @@ fn exit_ok(e: ProcessExit) -> Bool {
     ExitFailure { code, reason } => false
   }
 }
+
+fn failure_exit_status(code: Int) -> Int {
+  let status = ((code % 256) + 256) % 256
+  if status == extdeps.process.posix_exit.exit_code_success {
+    extdeps.process.posix_exit.exit_code_general_error
+  } else { status }
+}

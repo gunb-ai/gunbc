@@ -1642,13 +1642,57 @@ fn deploy_artifact_closure_gate(spec: gunbc.live_deploy.spec.DeploymentSpec, pla
   }
 }
 
+fn deploy_apply_wholesale_refused(refused: Int) -> DeployApplyPlan {
+  ApplyPlanRefused {
+    step: "wholesale",
+    reason: join(["live-deploy apply refused WHOLESALE: the plan carried member teardown-refusals (a member the deploy does not own, or ownership unknown); the entire fold is refused rather than partially applied. refused-member-count=", to_string(refused)], ""),
+  }
+}
+
+fn deploy_artifact_kind_emits_trigger_units(kind: gunbc.live_deploy.spec.OwnedArtifactKind) -> Bool {
+  match kind {
+    gunbc.live_deploy.spec.ComposeOwned { kind: ck } =>
+      match ck {
+        gunbc.live_deploy.spec.SystemdUnit => false
+        gunbc.live_deploy.spec.FleetConvergeTimerUnit => true
+        gunbc.live_deploy.spec.FabricStorageServeUnit => false
+        gunbc.live_deploy.spec.FabricStorageServeMapping => false
+        gunbc.live_deploy.spec.TailnetDoorServeUnit => false
+        gunbc.live_deploy.spec.AgentDoorServeUnit => false
+        gunbc.live_deploy.spec.OidcConfigArtifact => false
+      }
+    gunbc.live_deploy.spec.UpsertOwned { kind: uk } =>
+      match uk {
+        gunbc.live_deploy.spec.ServeBinary => false
+        gunbc.live_deploy.spec.GunbcSourceTree => false
+        gunbc.live_deploy.spec.BeltEventPathUnit => true
+        gunbc.live_deploy.spec.TailscaleServeMapping => false
+        gunbc.live_deploy.spec.DeployedTreeRemoteUnit => true
+        gunbc.live_deploy.spec.PublicationHelperPathUnit => true
+        gunbc.live_deploy.spec.AttemptUnitDrainPathUnit => true
+        gunbc.live_deploy.spec.ApprovalBrokerFrontDoor => false
+      }
+  }
+}
+
+fn deploy_step_emits_trigger_units(step: gunbc.live_deploy.spec.DeploymentStep) -> Bool {
+  match step {
+    gunbc.live_deploy.spec.ArtifactStep { step: art } => deploy_artifact_kind_emits_trigger_units(kind: art.kind)
+    gunbc.live_deploy.spec.Dependency { step: _ } => false
+  }
+}
+
+fn deploy_apply_trigger_unit_plan(spec: gunbc.live_deploy.spec.DeploymentSpec, plan: gunbc.live_deploy.member_identity.ReleaseEffectPlan, source_root: String) -> DeployApplyPlan {
+  match gunbc.membership_reconcile.membership_effects(plan: gunbc.live_deploy.emit.deployment_apply_plan(spec: spec)) {
+    gunbc.membership_reconcile.ApplyRefused { refusals: rs } => deploy_apply_wholesale_refused(refused: count(rs))
+    gunbc.membership_reconcile.EffectsReady { effects: es } =>
+      deploy_apply_steps_plan(steps: filter(spec.steps, s => deploy_step_emits_trigger_units(step: s)), effects: es, spec: spec, plan: plan, source_root: source_root, oidc_now: std.optional.Absent)
+  }
+}
+
 fn deploy_apply_membership_plan(spec: gunbc.live_deploy.spec.DeploymentSpec, plan: gunbc.live_deploy.member_identity.ReleaseEffectPlan, source_root: String, oidc_now: std.measure.Second?) -> DeployApplyPlan {
   match gunbc.membership_reconcile.membership_effects(plan: gunbc.live_deploy.emit.deployment_apply_plan(spec: spec)) {
-    gunbc.membership_reconcile.ApplyRefused { refusals: rs } =>
-      ApplyPlanRefused {
-        step: "wholesale",
-        reason: join(["live-deploy apply refused WHOLESALE: the plan carried member teardown-refusals (a member the deploy does not own, or ownership unknown); the entire fold is refused rather than partially applied. refused-member-count=", to_string(count(rs))], ""),
-      }
+    gunbc.membership_reconcile.ApplyRefused { refusals: rs } => deploy_apply_wholesale_refused(refused: count(rs))
     gunbc.membership_reconcile.EffectsReady { effects: es } => deploy_artifact_closure_gate(
       spec: spec, plan: plan,
       result: deploy_apply_family_plans(spec: spec, effects: es, plan: plan, source_root: source_root, oidc_now: oidc_now),
