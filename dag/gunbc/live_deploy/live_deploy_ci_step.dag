@@ -20,6 +20,10 @@ data gunbc_ci_live_deploy_transaction_target: gunbc.ci.ci_run_step_target.GunbcR
   module: "gunbc.live_deploy.apply",
   function: "live_deploy_apply_prod_role_transaction_wet",
 )
+data gunbc_ci_live_deploy_retraction_target: gunbc.ci.ci_run_step_target.GunbcRunStepTarget = gunbc.ci.ci_run_step_target.gunbc_run_step_target(
+  module: "gunbc.live_deploy.apply",
+  function: "live_deploy_retract_prod_role_transaction_wet",
+)
 
 data gunbc_ci_microvm_controller_install_target: gunbc.ci.ci_run_step_target.GunbcRunStepTarget = gunbc.ci.ci_run_step_target.gunbc_run_step_target(
   module: "gunbc.live_deploy.apply",
@@ -44,6 +48,13 @@ fn gunbc_ci_live_deploy_transaction_invoke() -> v2.std.diagnostic.Outcome<String
     source_roots: gunbc.ci.ci_layer_roots.witness_layer_roots,
     target: gunbc_ci_live_deploy_transaction_target,
     receipt_rel: gunbc.live_deploy.apply_receipt.live_deploy_apply_receipt_artifact_path_for(instance_id: gunbc.roadmap.roadmap_dashboard_instance.srv1_dashboard_live_id as String)
+  )
+}
+fn gunbc_ci_live_deploy_retraction_invoke() -> Outcome<String> {
+  gunbc_run_step_script_for_target(
+    source_roots: witness_layer_roots,
+    target: gunbc_ci_live_deploy_retraction_target,
+    receipt_rel: none
   )
 }
 

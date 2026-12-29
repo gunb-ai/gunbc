@@ -27,6 +27,7 @@ data sudo_supported_version_banners: std.types.List<String> = ["Sudo version 1.9
 data sudo_listing_entry_marker: String = "Sudoers entry:"
 data sudo_listing_runas_label: String = "RunAsUsers:"
 data sudo_listing_options_label: String = "Options:"
+data sudo_listing_matched_label: String = "Matched:"
 data sudo_listing_no_authenticate_token: String = "!authenticate"
 data sudo_listing_authenticate_token: String = "authenticate"
 data sudo_listing_run_as_any: String = "ALL"
@@ -124,17 +125,25 @@ fn sudo_listing_reading(query: SudoDecisionQuery, stdout: String) -> SudoListing
   } else {
     let runas_values = sudo_listing_field_values(lines: lines, label: sudo_listing_runas_label)
     let option_values = sudo_listing_field_values(lines: lines, label: sudo_listing_options_label)
+    let matched_values = sudo_listing_field_values(lines: lines, label: sudo_listing_matched_label)
     if std.algebra.length(xs: runas_values) != 1 {
       sudo_listing_unparsed(why: "the entry does not carry exactly one run-as line")
     } else {
       if !any(xs: flat_map(runas_values, v => sudo_listing_tokens(value: v)), predicate: t => t == (query.runas as String) || t == sudo_listing_run_as_any) {
         sudo_listing_unparsed(why: "the entry's run-as does not cover the queried account")
       } else {
-        if !any(xs: lines, predicate: l => l == sudo_decision_displayed_command(query: query)) {
+        let displayed = sudo_decision_displayed_command(query: query)
+        let matched_ok =
+          if std.algebra.length(xs: matched_values) > 0 {
+            any(xs: matched_values, predicate: m => m == displayed)
+          } else {
+            any(xs: lines, predicate: l => l == displayed)
+          }
+        if !matched_ok {
           sudo_listing_unparsed(why: "the entry does not list the exact argv")
         } else {
-          if std.algebra.length(xs: option_values) != 1 {
-            sudo_listing_unparsed(why: "the entry does not carry exactly one options line")
+          if std.algebra.length(xs: option_values) > 1 {
+            sudo_listing_unparsed(why: "the entry carries more than one options line")
           } else {
             let tokens = flat_map(option_values, v => sudo_listing_tokens(value: v))
             let negated = any(xs: tokens, predicate: t => t == sudo_listing_no_authenticate_token)
@@ -148,7 +157,11 @@ fn sudo_listing_reading(query: SudoDecisionQuery, stdout: String) -> SudoListing
                 if required {
                   SudoListingAuthenticated
                 } else {
-                  sudo_listing_unparsed(why: "the options state no authentication requirement")
+                  if std.algebra.length(xs: option_values) == 0 {
+                    SudoListingAuthenticated
+                  } else {
+                    sudo_listing_unparsed(why: "the options state no authentication requirement")
+                  }
                 }
               }
             }
@@ -171,7 +184,14 @@ fn sudo_decision_from_listing(query: SudoDecisionQuery, version: SudoVersionRead
           SudoListingUnparsed { cause: why } => SudoDecisionUnobserved { cause: why }
         }
       } else {
-        SudoDecisionUnobserved { cause: join(["the long-listing reading is recorded only for the supported sudo versions; this host reports ", banner as String], "") as std.types.NonEmptyStr }
+        SudoDecisionUnobserved {
+          cause: join([
+            "the long-listing reading is recorded only for the supported sudo versions; this host reports ",
+            banner as String,
+            "; the recorded list that must grow to admit it is: ",
+            join(sudo_supported_version_banners, ", "),
+          ], "") as std.types.NonEmptyStr,
+        }
       }
   }
 }

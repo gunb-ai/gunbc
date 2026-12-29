@@ -1,0 +1,102 @@
+module test.claim.live_deploy.retraction_execution_lease_witness
+
+test fn witness_retraction_transaction_names_the_retraction_not_the_apply() -> Bool {
+  gunbc.live_deploy.apply.live_deploy_retraction_transaction_name == "live_deploy_retract_prod_role_transaction_wet" &&
+    gunbc.live_deploy.apply.live_deploy_retraction_transaction_name != gunbc.live_deploy.apply.live_deploy_transaction_name
+}
+
+test fn witness_retraction_retired_zero_argument_entry_refuses_by_name() -> Bool {
+  match gunbc.live_deploy.apply.live_deploy_retract_prod_role_wet() {
+    std.process.ExitFailure { code: _, reason: r } =>
+      std.algebra.string_contains(s: r as String, pattern: "RetractionEntryRetired") &&
+        std.algebra.string_contains(s: r as String, pattern: "without the deployment-execution gate") &&
+        std.algebra.string_contains(s: r as String, pattern: gunbc.live_deploy.apply.live_deploy_retraction_transaction_name),
+    std.process.ExitSuccess {} => false
+  }
+}
+
+test fn witness_retraction_fold_contention_writes_the_retraction_refusal_receipt() -> Bool {
+  let deployment = gunbc.live_deploy.desired.srv1_lab_desired_deployment()
+  let instance_id = deployment.instance.instance_id as String
+  let dir = gunbc.live_deploy.apply_receipt.live_deploy_apply_receipt_dir_for(instance_id: instance_id)
+  let _ = test.claim.live_deploy.release_pair_activation_exec_witness.w_exec_ok(test.claim.live_deploy.release_pair_activation_exec_witness.w_argv(program: test.claim.live_deploy.release_pair_activation_exec_witness.w_uncataloged(name: "rm"), arguments: ["-rf", dir]))
+  let _ = test.claim.live_deploy.release_pair_activation_exec_witness.w_exec_ok(test.claim.live_deploy.release_pair_activation_exec_witness.w_argv(program: test.claim.live_deploy.release_pair_activation_exec_witness.w_uncataloged(name: "mkdir"), arguments: ["-p", dir]))
+  let e = gunbc.live_deploy.apply.live_deploy_retraction_gate_verdict_exit(deployment: deployment, verdict: gunbc.live_deploy.deployment_execution_lease.OuterHeldByOther {})
+  let ok = match e {
+    std.process.ExitFailure { code: _, reason: r } =>
+      std.algebra.string_contains(s: r, pattern: "refusal receipt written") && std.algebra.string_contains(s: r, pattern: "nothing mutated")
+    std.process.ExitSuccess => false
+  }
+  let listing = test.claim.live_deploy.release_pair_activation_exec_witness.w_exec_text(test.claim.live_deploy.release_pair_activation_exec_witness.w_argv(program: test.claim.live_deploy.release_pair_activation_exec_witness.w_uncataloged(name: "sh"), arguments: ["-c", "ls -A \"$1\" | grep '\\.json$' || true", "sh", dir]))
+  let docs = filter(listing.split("\n"), n => n != "")
+  let body = test.claim.live_deploy.release_pair_activation_exec_witness.w_exec_text(test.claim.live_deploy.release_pair_activation_exec_witness.w_argv(program: test.claim.live_deploy.release_pair_activation_exec_witness.w_uncataloged(name: "cat"), arguments: [gunbc.live_deploy.apply_receipt.live_deploy_transaction_refusal_path_for(instance_id: instance_id)]))
+  let classified = std.algebra.length(docs) == 1 &&
+    (match gunbc.live_deploy.apply_receipt.classify_dashboard_receipt_document(dir: dir, name: test.claim.live_deploy.release_pair_activation_exec_witness.single_name_w(docs)) {
+      gunbc.live_deploy.apply_receipt.ReceiptDocumentRefusal { name: _ } => true
+      _ => false
+    })
+  let _ = test.claim.live_deploy.release_pair_activation_exec_witness.w_exec_ok(test.claim.live_deploy.release_pair_activation_exec_witness.w_argv(program: test.claim.live_deploy.release_pair_activation_exec_witness.w_uncataloged(name: "rm"), arguments: ["-rf", dir]))
+  ok && classified &&
+    std.algebra.string_contains(s: body, pattern: "live_deploy_retract_prod_role_transaction_wet") &&
+    std.algebra.string_contains(s: body, pattern: "DeploymentExecutionLeaseHeld")
+}
+
+test fn witness_retraction_fold_entry_refusal_refuses_with_no_effects() -> Bool {
+  let deployment = gunbc.live_deploy.desired.srv1_lab_desired_deployment()
+  let instance_id = deployment.instance.instance_id as String
+  let dir = gunbc.live_deploy.apply_receipt.live_deploy_apply_receipt_dir_for(instance_id: instance_id)
+  let _ = test.claim.live_deploy.release_pair_activation_exec_witness.w_exec_ok(test.claim.live_deploy.release_pair_activation_exec_witness.w_argv(program: test.claim.live_deploy.release_pair_activation_exec_witness.w_uncataloged(name: "rm"), arguments: ["-rf", dir]))
+  let _ = test.claim.live_deploy.release_pair_activation_exec_witness.w_exec_ok(test.claim.live_deploy.release_pair_activation_exec_witness.w_argv(program: test.claim.live_deploy.release_pair_activation_exec_witness.w_uncataloged(name: "mkdir"), arguments: ["-p", dir]))
+  let e = gunbc.live_deploy.apply.live_deploy_retraction_gate_verdict_exit(
+    deployment: deployment,
+    verdict: gunbc.live_deploy.deployment_execution_lease.EntryRefused { cause: "no lease claim is published at the derived path" },
+  )
+  let ok = match e {
+    std.process.ExitFailure { code: _, reason: r } =>
+      std.algebra.string_contains(s: r, pattern: "no lease claim is published at the derived path")
+        && std.algebra.string_contains(s: r, pattern: "no lease, no effects")
+    std.process.ExitSuccess => false
+  }
+  let body = test.claim.live_deploy.release_pair_activation_exec_witness.w_exec_text(test.claim.live_deploy.release_pair_activation_exec_witness.w_argv(program: test.claim.live_deploy.release_pair_activation_exec_witness.w_uncataloged(name: "cat"), arguments: [gunbc.live_deploy.apply_receipt.live_deploy_transaction_refusal_path_for(instance_id: instance_id)]))
+  let _ = test.claim.live_deploy.release_pair_activation_exec_witness.w_exec_ok(test.claim.live_deploy.release_pair_activation_exec_witness.w_argv(program: test.claim.live_deploy.release_pair_activation_exec_witness.w_uncataloged(name: "rm"), arguments: ["-rf", dir]))
+  ok && std.algebra.string_contains(s: body, pattern: "live_deploy_retract_prod_role_transaction_wet")
+}
+
+test fn witness_retraction_fold_outer_failure_keeps_child_documents_and_names_the_retraction() -> Bool {
+  let deployment = gunbc.live_deploy.desired.srv1_lab_desired_deployment()
+  let instance_id = deployment.instance.instance_id as String
+  let dir = gunbc.live_deploy.apply_receipt.live_deploy_apply_receipt_dir_for(instance_id: instance_id)
+  let _ = test.claim.live_deploy.release_pair_activation_exec_witness.w_exec_ok(test.claim.live_deploy.release_pair_activation_exec_witness.w_argv(program: test.claim.live_deploy.release_pair_activation_exec_witness.w_uncataloged(name: "rm"), arguments: ["-rf", dir]))
+  let _ = test.claim.live_deploy.release_pair_activation_exec_witness.w_exec_ok(test.claim.live_deploy.release_pair_activation_exec_witness.w_argv(program: test.claim.live_deploy.release_pair_activation_exec_witness.w_uncataloged(name: "mkdir"), arguments: ["-p", dir]))
+  let child_doc = v2.std.text.string_join(fields: [dir, "/live_deploy_receipt.json"], separator: "")
+  let planted = extdeps.filesystem.filesystem_io.Filesystem.Write(
+    path: child_doc,
+    content: extdeps.languages.json.emit.serialize_json(v: gunbc.live_deploy.apply_receipt.live_deploy_transaction_refusal_json(r: gunbc.live_deploy.apply_receipt.LiveDeployTransactionRefusalReceipt {
+      schema: gunbc.live_deploy.apply_receipt.live_deploy_transaction_refusal_schema,
+      transaction: "live_deploy_retract_prod_role_transaction_wet",
+      target: "srv1",
+      instance_id: instance_id,
+      arm: "ChildRefusal",
+      detail: "the child decided NotConverged and said so itself",
+      completed_at: "1970-01-01T00:00:00Z",
+      receipt_identity: "",
+    })),
+  )
+  let e = gunbc.live_deploy.apply.live_deploy_retraction_gate_verdict_exit(
+    deployment: deployment,
+    verdict: gunbc.live_deploy.deployment_execution_lease.OuterFailed { exit_code: 9, stderr: "boom" },
+  )
+  let ok = match e {
+    std.process.ExitFailure { code: _, reason: r } =>
+      std.algebra.string_contains(s: r, pattern: "live_deploy_retract_prod_role_transaction_wet: the fenced continuation did not complete")
+        && std.algebra.string_contains(s: r, pattern: "not established")
+        && std.algebra.string_contains(s: r, pattern: "stand UNMODIFIED")
+    std.process.ExitSuccess => false
+  }
+  let body = test.claim.live_deploy.release_pair_activation_exec_witness.w_exec_text(test.claim.live_deploy.release_pair_activation_exec_witness.w_argv(program: test.claim.live_deploy.release_pair_activation_exec_witness.w_uncataloged(name: "cat"), arguments: [child_doc]))
+  let listing = test.claim.live_deploy.release_pair_activation_exec_witness.w_exec_text(test.claim.live_deploy.release_pair_activation_exec_witness.w_argv(program: test.claim.live_deploy.release_pair_activation_exec_witness.w_uncataloged(name: "sh"), arguments: ["-c", "ls -A \"$1\" | grep '\\.json$' || true", "sh", dir]))
+  let docs = filter(listing.split("\n"), n => n != "")
+  let _ = test.claim.live_deploy.release_pair_activation_exec_witness.w_exec_ok(test.claim.live_deploy.release_pair_activation_exec_witness.w_argv(program: test.claim.live_deploy.release_pair_activation_exec_witness.w_uncataloged(name: "rm"), arguments: ["-rf", dir]))
+  planted.success && ok && std.algebra.string_contains(s: body, pattern: "ChildRefusal") && std.algebra.length(docs) == 1
+}
+
