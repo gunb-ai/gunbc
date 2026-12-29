@@ -1962,7 +1962,10 @@ fn emits_mask_command(lines: std.types.List<String>) -> Bool {
 }
 
 fn removes_retired_tree(lines: std.types.List<String>, instance: std.types.NonEmptyStr) -> Bool {
-  any(lines, l => std.algebra.string_contains(s: l, pattern: "-rf") && std.algebra.string_contains(s: l, pattern: join(["/opt/actions-runner/", instance as String], "")))
+  let expected = gunbc.executor_privileged_operation.executor_privileged_operation_shell_command(
+    op: gunbc.executor_privileged_operation.RemoveDirectoryTree { path: gunbc.runner.runner_slot_provision.runner_slot_instance_dir(instance_name: instance) },
+  )
+  any(lines, l => l == expected)
 }
 
 fn slot_family_was_planned(lines: std.types.List<String>) -> Bool {
@@ -2073,6 +2076,7 @@ test fn the_removal_candidate_is_observed_not_desired_and_covered() -> Bool {
   !any(gunbc.runner.runner_slot_provision.desired_runner_slot_members(deploy: wt_srv1_deploy()), m => (m.instance_name as String) == inst)
     && gunbc.runner.runner_slot_retirement.interruption_authorization_covers(auth: gunbc.runner.runner_slot_retirement.srv1_transition_interruption_authorization, unit: unit)
     && (gunbc.runner.runner_slot_provision.slot_member_unit_name(m: witness_removal_candidate_member()) as String) == unit
+    && !gunbc.runner.runner_slot_retirement.interruption_authorization_covers(auth: gunbc.runner.runner_slot_retirement.srv1_width_cut_2026_10_16_interruption_authorization, unit: unit)
 }
 
 
@@ -2083,7 +2087,6 @@ test fn an_uncovered_removed_retiree_with_complete_standing_removes_no_tree() ->
     retirement_evidence: gunbc.runner.runner_slot_retirement.SlotRetirementEvidencePresent { authorization: gunbc.runner.runner_slot_retirement.srv1_width_cut_2026_10_16_interruption_authorization, standings: [witness_candidate_complete_standing()], jobs: [] },
   )
   slot_family_was_planned(lines: lines)
-    && !gunbc.runner.runner_slot_retirement.interruption_authorization_covers(auth: gunbc.runner.runner_slot_retirement.srv1_width_cut_2026_10_16_interruption_authorization, unit: witness_removal_candidate_unit() as String)
     && !removes_retired_tree(lines: lines, instance: witness_removal_candidate_instance())
 }
 
@@ -2098,6 +2101,12 @@ test fn another_slots_completion_removes_nothing_at_the_renderer() -> Bool {
     witness_candidate_pending_standing(),
     witness_open_transition_delta_complete_standing(),
   ])
+  slot_family_was_planned(lines: lines)
+    && !removes_retired_tree(lines: lines, instance: witness_removal_candidate_instance())
+}
+
+test fn another_unit_completion_alone_removes_nothing_at_the_renderer() -> Bool {
+  let lines = witness_removal_candidate_apply(standings: [witness_open_transition_delta_complete_standing()])
   slot_family_was_planned(lines: lines)
     && !removes_retired_tree(lines: lines, instance: witness_removal_candidate_instance())
 }
