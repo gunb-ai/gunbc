@@ -30,24 +30,24 @@ fn witness_bound() -> gunbc.host.host_bound_transport.HostBoundTransport? admit_
   }
 }
 
-fn bound_fixture(then: fn(gunbc.host.host_bound_transport.HostBoundTransport) -> Bool) -> Bool {
+fn bound_fixture(on_result: fn(gunbc.host.host_bound_transport.HostBoundTransport) -> Bool) -> Bool {
   match witness_bound() {
     std.optional.Absent => false
-    std.optional.Present { value: b } => then(b)
+    std.optional.Present { value: b } => on_result(b)
   }
 }
 
-fn ram_claim(then: fn(gunbc.host.bringup_run_expectation.BringupMode) -> Bool) -> Bool {
+fn ram_claim(on_result: fn(gunbc.host.bringup_run_expectation.BringupMode) -> Bool) -> Bool {
   match test.claim.host.bringup_run_expectation_witness.mode_ram() {
     std.optional.Absent => false
-    std.optional.Present { value: m } => then(m)
+    std.optional.Present { value: m } => on_result(m)
   }
 }
 
-fn disk_claim(then: fn(gunbc.host.bringup_run_expectation.BringupMode) -> Bool) -> Bool {
+fn disk_claim(on_result: fn(gunbc.host.bringup_run_expectation.BringupMode) -> Bool) -> Bool {
   match test.claim.host.bringup_run_expectation_witness.mode_disk() {
     std.optional.Absent => false
-    std.optional.Present { value: m } => then(m)
+    std.optional.Present { value: m } => on_result(m)
   }
 }
 
@@ -111,8 +111,8 @@ fn poison_ports() -> gunbc.host.bringup_evidence.BringupEvidencePorts {
 }
 
 test fn a_ram_run_with_a_per_boot_anchor_reads_the_mount_table_backings_and_the_marker() -> Bool {
-  ram_claim(then: fn(mode) {
-    bound_fixture(then: fn(bound) {
+  ram_claim(on_result: fn(mode) {
+    bound_fixture(on_result: fn(bound) {
       match gunbc.host.bringup_evidence.bringup_running_system_evidence(
         mode: mode,
         binding: bound_binding(bound: bound, anchor: per_boot_anchor),
@@ -131,8 +131,8 @@ test fn a_ram_run_with_a_per_boot_anchor_reads_the_mount_table_backings_and_the_
 }
 
 test fn a_table_without_loop_devices_asks_no_backing_leg() -> Bool {
-  ram_claim(then: fn(mode) {
-    bound_fixture(then: fn(bound) {
+  ram_claim(on_result: fn(mode) {
+    bound_fixture(on_result: fn(bound) {
       match gunbc.host.bringup_evidence.bringup_running_system_evidence(
         mode: mode,
         binding: bound_binding(bound: bound, anchor: per_boot_anchor),
@@ -150,8 +150,8 @@ test fn a_table_without_loop_devices_asks_no_backing_leg() -> Bool {
 }
 
 test fn a_marker_that_is_not_there_still_gives_the_receipt() -> Bool {
-  ram_claim(then: fn(mode) {
-    bound_fixture(then: fn(bound) {
+  ram_claim(on_result: fn(mode) {
+    bound_fixture(on_result: fn(bound) {
       match gunbc.host.bringup_evidence.bringup_running_system_evidence(
         mode: mode,
         binding: bound_binding(bound: bound, anchor: per_boot_anchor),
@@ -168,8 +168,8 @@ test fn a_marker_that_is_not_there_still_gives_the_receipt() -> Bool {
 }
 
 test fn an_unanswered_mount_leg_still_gives_a_receipt_naming_its_cause() -> Bool {
-  ram_claim(then: fn(mode) {
-    bound_fixture(then: fn(bound) {
+  ram_claim(on_result: fn(mode) {
+    bound_fixture(on_result: fn(bound) {
       let ports = gunbc.host.bringup_evidence.BringupEvidencePorts {
         dispatch: fn(b, command) {
           if extdeps.exec.command.argv_words(command: command) == extdeps.exec.command.argv_words(command: gunbc.host.host_running_system_reader.running_system_mount_table_command) {
@@ -202,8 +202,8 @@ test fn an_unanswered_mount_leg_still_gives_a_receipt_naming_its_cause() -> Bool
 }
 
 test fn a_ram_run_with_the_installs_anchor_key_reads_no_leg() -> Bool {
-  ram_claim(then: fn(mode) {
-    bound_fixture(then: fn(bound) {
+  ram_claim(on_result: fn(mode) {
+    bound_fixture(on_result: fn(bound) {
       match gunbc.host.bringup_evidence.bringup_running_system_evidence(
         mode: mode,
         binding: bound_binding(bound: bound, anchor: install_anchor),
@@ -219,8 +219,8 @@ test fn a_ram_run_with_the_installs_anchor_key_reads_no_leg() -> Bool {
 }
 
 test fn a_disk_run_with_the_install_anchor_key_reads_the_legs() -> Bool {
-  disk_claim(then: fn(mode) {
-    bound_fixture(then: fn(bound) {
+  disk_claim(on_result: fn(mode) {
+    bound_fixture(on_result: fn(bound) {
       match gunbc.host.bringup_evidence.bringup_running_system_evidence(
         mode: mode,
         binding: bound_binding(bound: bound, anchor: install_anchor),
@@ -238,8 +238,8 @@ test fn a_disk_run_with_the_install_anchor_key_reads_the_legs() -> Bool {
 }
 
 test fn a_disk_run_with_a_per_boot_anchor_reads_the_marker_it_carries() -> Bool {
-  disk_claim(then: fn(mode) {
-    bound_fixture(then: fn(bound) {
+  disk_claim(on_result: fn(mode) {
+    bound_fixture(on_result: fn(bound) {
       match gunbc.host.bringup_evidence.bringup_running_system_evidence(
         mode: mode,
         binding: bound_binding(bound: bound, anchor: per_boot_anchor),
@@ -255,8 +255,8 @@ test fn a_disk_run_with_a_per_boot_anchor_reads_the_marker_it_carries() -> Bool 
 }
 
 test fn a_disk_run_with_a_scanned_first_contact_anchor_key_reads_no_leg() -> Bool {
-  disk_claim(then: fn(mode) {
-    bound_fixture(then: fn(bound) {
+  disk_claim(on_result: fn(mode) {
+    bound_fixture(on_result: fn(bound) {
       match gunbc.host.bringup_evidence.bringup_running_system_evidence(
         mode: mode,
         binding: bound_binding(bound: bound, anchor: first_contact_anchor),
@@ -272,7 +272,7 @@ test fn a_disk_run_with_a_scanned_first_contact_anchor_key_reads_no_leg() -> Boo
 }
 
 test fn a_refused_transport_reads_no_leg() -> Bool {
-  ram_claim(then: fn(mode) {
+  ram_claim(on_result: fn(mode) {
     match gunbc.host.bringup_evidence.bringup_running_system_evidence(
       mode: mode,
       binding: gunbc.host.anchored_host_transport.AnchoredBindingRefused { cause: "no anchor row carries this host" },
@@ -286,7 +286,7 @@ test fn a_refused_transport_reads_no_leg() -> Bool {
 }
 
 test fn a_pin_from_another_boot_reads_no_leg() -> Bool {
-  ram_claim(then: fn(mode) {
+  ram_claim(on_result: fn(mode) {
     match gunbc.host.bringup_evidence.bringup_running_system_evidence(
       mode: mode,
       binding: gunbc.host.anchored_host_transport.AnchoredBindingPinFromAnotherBoot { pinned_boot: "boot-aaaa", expected_boot: "boot-bbbb" },
@@ -301,7 +301,7 @@ test fn a_pin_from_another_boot_reads_no_leg() -> Bool {
 }
 
 test fn a_presented_key_mismatch_reads_no_leg() -> Bool {
-  ram_claim(then: fn(mode) {
+  ram_claim(on_result: fn(mode) {
     match gunbc.host.bringup_evidence.bringup_running_system_evidence(
       mode: mode,
       binding: gunbc.host.anchored_host_transport.AnchoredBindingPresentedKeyMismatch { expected_line: "anchored-line", observed_line: "presented-line" },
@@ -316,7 +316,7 @@ test fn a_presented_key_mismatch_reads_no_leg() -> Bool {
 }
 
 test fn an_unanchored_host_arm_reads_no_leg() -> Bool {
-  ram_claim(then: fn(mode) {
+  ram_claim(on_result: fn(mode) {
     match gunbc.host.bringup_evidence.bringup_running_system_evidence(
       mode: mode,
       binding: gunbc.host.anchored_host_transport.AnchoredBindingNotTheAnchoredHost { cause: "the transport reaches another machine" },
