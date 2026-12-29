@@ -370,3 +370,75 @@ fn text_literal_spelling_refusal_for(token_class: v2.std.node.Symbol) -> Bool {
 test fn a_literal_token_of_a_class_without_a_transform_row_is_refused_by_name() -> Bool {
   v2.test.claim.emit.text_literal_value_witness.text_literal_spelling_refusal_for(token_class: ^text_literal_wire_probe_class)
 }
+
+
+data text_literal_anonymous_prefix_source: String = "module text_literal_probe\n\nfn text_literal_probe_value() -> String { \"<anonymous-parameter-\" }\n"
+data text_literal_anonymous_prefix_spelling: String = "\"<anonymous-parameter-\".to_string()"
+data text_literal_wildcard_source: String = "module text_literal_probe\n\nfn text_literal_probe_value() -> String { \"<wildcard-pattern>\" }\n"
+data text_literal_wildcard_spelling: String = "\"<wildcard-pattern>\".to_string()"
+data text_literal_binding_key_source: String = "module text_literal_probe\n\nfn text_literal_probe_value() -> String { \"rust_binding_param_x\" }\n"
+data text_literal_binding_key_spelling: String = "\"rust_binding_param_x\".to_string()"
+
+test fn a_text_beginning_like_an_anonymous_parameter_is_written_as_it_stands() -> Bool {
+  v2.test.claim.emit.text_literal_value_witness.text_literal_written_in(
+    source: v2.test.claim.emit.text_literal_value_witness.text_literal_anonymous_prefix_source,
+    spelling: v2.test.claim.emit.text_literal_value_witness.text_literal_anonymous_prefix_spelling
+  )
+}
+
+test fn a_text_that_is_the_wildcard_pattern_is_written_as_it_stands() -> Bool {
+  v2.test.claim.emit.text_literal_value_witness.text_literal_written_in(
+    source: v2.test.claim.emit.text_literal_value_witness.text_literal_wildcard_source,
+    spelling: v2.test.claim.emit.text_literal_value_witness.text_literal_wildcard_spelling
+  )
+}
+
+test fn a_text_equal_to_a_binding_name_is_written_as_it_stands() -> Bool {
+  v2.test.claim.emit.text_literal_value_witness.text_literal_written_in(
+    source: v2.test.claim.emit.text_literal_value_witness.text_literal_binding_key_source,
+    spelling: v2.test.claim.emit.text_literal_value_witness.text_literal_binding_key_spelling
+  )
+}
+
+
+fn text_literal_step_expression() -> v2.std.compilers.target_model.TargetValueExpression {
+  v2.std.compilers.target_model.target_value_expression_string_literal(
+    value: v2.test.claim.emit.text_literal_value_witness.text_literal_binding_node(name: v2.std.node.symbol_intern_lexeme(lexeme: "abc")),
+    source: v2.test.claim.emit.text_literal_value_witness.text_literal_node_at(
+      name: ^text_literal_probe_place,
+      occurrence_id: v2.test.claim.emit.text_literal_value_witness.text_literal_place_mint()
+    )
+  )
+}
+
+fn text_literal_model_refuses_a_text_by_name(model: v2.std.compilers.target_model.TargetModel) -> Bool {
+  match v2.std.compilers.target_model.target_value_expression_projection_from_target(target: model) {
+    v2.std.diagnostic.Rejected { diagnostics: d } =>
+      v2.std.diagnostic.diagnostics_fatal_reason(d: d) == ^named_child_missing
+    v2.std.diagnostic.Accepted { value: projection, diagnostics: _ } =>
+      match v2.std.compilers.target_model.target_value_expression_string_literal_to_concrete_tokens(
+        expr: v2.test.claim.emit.text_literal_value_witness.text_literal_step_expression(),
+        projection: projection
+      ) {
+        v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+        v2.std.diagnostic.Rejected { diagnostics: d } =>
+          v2.std.diagnostic.diagnostics_fatal_reason(d: d) == ^target_value_expr_string_literal_form_unwired
+      }
+  }
+}
+
+test fn a_text_literal_in_a_declaration_or_type_model_is_refused_by_name() -> Bool {
+  match std.algebra.list_find_first(
+    xs: [
+      v2.extdeps.languages.rust.rust_enum_general_decl_structural_target_model(),
+      v2.extdeps.languages.rust.rust_struct_general_decl_structural_target_model(),
+      v2.extdeps.languages.rust.rust_sg2_type_expr_target_model(),
+      v2.extdeps.languages.rust.rust_sg2_type_expr_projection_probe_target_model(),
+      v2.extdeps.languages.rust.rust_sg2_type_expr_target_model_staging()
+    ],
+    predicate: fn(model) { !v2.test.claim.emit.text_literal_value_witness.text_literal_model_refuses_a_text_by_name(model: model) }
+  ) {
+    std.optional.Absent => true
+    std.optional.Present { value: _ } => false
+  }
+}

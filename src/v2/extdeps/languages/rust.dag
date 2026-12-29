@@ -803,20 +803,29 @@ fn rust_string_owned_suffix_spelling_optional() -> std.optional.Optional<String>
 fn rust_string_literal_form() -> v2.std.compilers.target_model.TargetStringLiteralShape {
   match v2.extdeps.languages.rust.rust_string_owned_suffix_spelling_optional() {
     std.optional.Present { value: _ } =>
-      v2.std.compilers.target_model.StringLiteralCooked {
-        quote_token: ^rust_token_string_quote,
-        body_token: ^rust_token_string_body,
-        owned_suffix_token: ^rust_token_string_owned_suffix,
-        string_escape_rule: ^rust_string_cooked_escape_rule
-      }
+      v2.std.compilers.target_model.StringLiteralQuoted { literal_token: ^rust_token_text_literal }
     std.optional.Absent => v2.std.compilers.target_model.StringLiteralUnwired
   }
 }
 
-fn rust_string_owned_suffix_lex_rules() -> std.types.List<v2.std.compilers.lexing.LexRule> {
+fn rust_text_literal_emit_transform_rows() -> std.types.Map<v2.std.node.Symbol, v2.std.compilers.target_model.TokenClassEmitTransform> {
   match v2.extdeps.languages.rust.rust_string_owned_suffix_spelling_optional() {
-    std.optional.Present { value: suffix } => [v2.extdeps.languages.rust.rust_lex_rule(token_class: ^rust_token_string_owned_suffix, text: suffix)]
-    std.optional.Absent => []
+    std.optional.Absent => std.algebra.empty_map()
+    std.optional.Present { value: suffix } =>
+      match v2.extdeps.languages.rust.rust_string_literal_emit_spelling_quote() {
+        v2.std.compilers.target_model.EmitSpellingQuote { prefix: p, open: o, close: c, escapes: e } =>
+          std.algebra.map_insert(
+            m: std.algebra.empty_map(),
+            key: ^rust_token_text_literal,
+            value: v2.std.compilers.target_model.EmitSpellingQuote {
+              prefix: p,
+              open: o,
+              close: v2.std.text.string_join(fields: [c, suffix], separator: ""),
+              escapes: e
+            }
+          )
+        _ => std.algebra.empty_map()
+      }
   }
 }
 
@@ -1806,7 +1815,7 @@ fn rust_target_model_staging() -> v2.std.compilers.target_model.TargetModel {
     bundle: rust_target_model_bundle_core(),
     lex: rust_staging_lex(),
     binding_spellings: rust_binding_spellings(),
-    token_class_emit_transforms: v2.std.compilers.target_model.target_model_emit_transforms_empty,
+    token_class_emit_transforms: v2.extdeps.languages.rust.rust_text_literal_emit_transform_rows(),
     authority_source_text: rust_source_text_authority(),
     runtime_row: rust_runtime_row()
   }
@@ -1932,7 +1941,7 @@ fn rust_target_model() -> v2.std.compilers.target_model.TargetModel {
     bundle: rust_target_model_node(),
     lex: rust_production_lex(),
     binding_spellings: rust_binding_spellings(),
-    token_class_emit_transforms: v2.std.compilers.target_model.target_model_emit_transforms_empty,
+    token_class_emit_transforms: v2.extdeps.languages.rust.rust_text_literal_emit_transform_rows(),
     authority_source_text: rust_source_text_authority(),
     runtime_row: rust_runtime_row()
   }
@@ -1991,8 +2000,7 @@ fn rust_staging_lex() -> v2.std.compilers.lexing.LexRules {
 }
 
 fn rust_value_expression_family_lex_rules() -> std.types.List<v2.std.compilers.lexing.LexRule> {
-  std.algebra.list_append(
-    left: [
+  [
     rust_lex_rule(token_class: ^rust_token_closure_pipe, text: "|"),
     rust_lex_rule(token_class: ^rust_token_amp, text: "&"),
     rust_lex_rule(token_class: ^rust_token_closure_nop, text: ""),
@@ -2014,11 +2022,8 @@ fn rust_value_expression_family_lex_rules() -> std.types.List<v2.std.compilers.l
     rust_lex_rule(token_class: ^rust_token_fn_type_lt, text: extdeps.languages.rust.emit.rust_type_arg_open),
     rust_lex_rule(token_class: ^rust_token_fn_type_gt, text: extdeps.languages.rust.emit.rust_type_arg_close),
     rust_lex_rule(token_class: ^rust_token_vec_open, text: "vec!["),
-    v2.extdeps.languages.rust.rust_lex_rule(token_class: ^rust_token_list_close, text: "]"),
-    v2.extdeps.languages.rust.rust_lex_rule(token_class: ^rust_token_string_quote, text: "\"")
-    ],
-    right: v2.extdeps.languages.rust.rust_string_owned_suffix_lex_rules()
-  )
+    v2.extdeps.languages.rust.rust_lex_rule(token_class: ^rust_token_list_close, text: "]")
+  ]
 }
 
 fn rust_fn_add_lex_rules() -> v2.std.compilers.lexing.LexRuleSet {
