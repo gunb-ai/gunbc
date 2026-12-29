@@ -54,6 +54,36 @@ type BmcWriteControllerRefusal
   | ControllerWritesHeld { host: product.host_identity.HostIdentity, reason: std.types.NonEmptyStr, until: BmcWriteHoldRelease }
   | StandingGrantNotAdmittedForController { host: product.host_identity.HostIdentity }
 
+fn bmc_write_controller_board_text(board_ref: extdeps.board_authority.BoardAuthorityRef?) -> std.types.NonEmptyStr {
+  match board_ref {
+    std.optional.Present { value: board } => std.decl_ref.declaration_ref_display_key(ref: board.subject) as std.types.NonEmptyStr
+    std.optional.Absent => "no board at all" as std.types.NonEmptyStr
+  }
+}
+
+fn bmc_write_controller_hold_text(until: BmcWriteHoldRelease) -> std.types.NonEmptyStr {
+  match until {
+    UntilRunnerQualified { host: host } => join(["released when the runner qualifies ", host as String], "") as std.types.NonEmptyStr
+  }
+}
+
+fn bmc_write_controller_refusal_text(refusal: BmcWriteControllerRefusal) -> std.types.NonEmptyStr {
+  match refusal {
+    NoControllerRowForHost { host: host } =>
+      join(["no committed row names a write controller for ", host as String], "") as std.types.NonEmptyStr
+    ControllerRowIsAnotherEndpoint { host: host, row_endpoint: row_endpoint, target: target } =>
+      join(["the write-controller row for ", host as String, " ends at ", row_endpoint.host, ", not at ", target.host], "") as std.types.NonEmptyStr
+    ControllerRowIsAnotherBoard { host: host, row_board: row_board, read_board: read_board } =>
+      join(["the write-controller row for ", host as String, " is grounded on ", bmc_write_controller_board_text(board_ref: row_board), ", the route reports ", bmc_write_controller_board_text(board_ref: read_board)], "") as std.types.NonEmptyStr
+    ControllerRowIsAnotherHost { host: host, row_host: row_host } =>
+      join(["the write-controller row chosen for ", host as String, " is committed to ", row_host as String], "") as std.types.NonEmptyStr
+    ControllerWritesHeld { host: host, reason: reason, until: until } =>
+      join(["writes to ", host as String, "'s controller are held: ", reason, "; ", bmc_write_controller_hold_text(until: until)], "") as std.types.NonEmptyStr
+    StandingGrantNotAdmittedForController { host: host } =>
+      join(["no standing grant admits writing ", host as String, "'s controller"], "") as std.types.NonEmptyStr
+  }
+}
+
 type BmcWriteControllerSelection
   = BmcWriteControllerSelected { row: BmcWriteControllerRow }
   | BmcWriteControllerRefused { cause: BmcWriteControllerRefusal }

@@ -38,6 +38,15 @@ type ArrivalSubjectAdmission
   | ArrivalSubjectIsManagedHostExecutorConfusion { wire: String }
   | ArrivalSubjectOutsideGrant { wire: String }
 
+fn arrival_subject_refusal_text(admission: ArrivalSubjectAdmission) -> std.types.NonEmptyStr {
+  match admission {
+    ArrivalSubjectInPopulation { subject: _ } => "the arrival door admits this subject, nothing was refused" as std.types.NonEmptyStr
+    ArrivalSubjectUnknown { wire: wire } => join(["the arrival door names ", wire, ", which is in no committed population row"], "") as std.types.NonEmptyStr
+    ArrivalSubjectIsManagedHostExecutorConfusion { wire: wire } => join(["the arrival door names ", wire, ", which is a managed host and cannot speak through this door"], "") as std.types.NonEmptyStr
+    ArrivalSubjectOutsideGrant { wire: wire } => join(["the arrival door names ", wire, ", which no standing grant covers"], "") as std.types.NonEmptyStr
+  }
+}
+
 fn arrival_population_row_in(population: std.types.List<ArrivalConvergePopulationRow>, wire: String) -> ArrivalConvergePopulationRow? {
   filter(population, r => (r.host as String) == wire).first()
 }

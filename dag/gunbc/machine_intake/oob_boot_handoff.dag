@@ -9,6 +9,27 @@ type OobBootHandoffAdmission
   | OobHandoffRowUncatalogued { firmware: extdeps.bmc.capability.BmcFirmwareReleaseIdentity }
   | OobHandoffRowAmbiguous { firmware: extdeps.bmc.capability.BmcFirmwareReleaseIdentity, count: Int }
 
+fn oob_boot_handoff_firmware_text(firmware: extdeps.bmc.capability.BmcFirmwareReleaseIdentity) -> std.types.NonEmptyStr {
+  join([
+    gunbc.host.megarac_managed_host.megarac_family_text(family: firmware.family),
+    " ",
+    firmware.raw_version,
+  ], "") as std.types.NonEmptyStr
+}
+
+fn oob_boot_handoff_refusal_text(admission: OobBootHandoffAdmission) -> std.types.NonEmptyStr {
+  match admission {
+    OobHandoffAdmitted { route: _, capability_row: _ } => "the boot handoff is admitted, nothing was refused" as std.types.NonEmptyStr
+    OobHandoffRouteUnobserved => "no boot-control route was observed on the bound route" as std.types.NonEmptyStr
+    OobHandoffBootSourceOverrideUnavailable => "the observed firmware offers no boot-source override" as std.types.NonEmptyStr
+    OobHandoffPowerControlUnavailable => "the observed firmware offers no power control" as std.types.NonEmptyStr
+    OobHandoffRowUncatalogued { firmware: firmware } =>
+      join(["no capability row catalogs firmware ", oob_boot_handoff_firmware_text(firmware: firmware)], "") as std.types.NonEmptyStr
+    OobHandoffRowAmbiguous { firmware: firmware, count: count } =>
+      join([oob_boot_handoff_firmware_text(firmware: firmware), " is catalogued by ", std.integer.int_to_decimal_string(value: count), " capability rows"], "") as std.types.NonEmptyStr
+  }
+}
+
 fn first_observed_boot_control_route(observation: extdeps.bmc.access_profile.BmcAccessObservation) -> extdeps.bmc.access_profile.BmcAccessRoute? {
   fold(
     observation.boot_control_routes,

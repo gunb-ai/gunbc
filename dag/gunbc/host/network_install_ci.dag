@@ -38,6 +38,10 @@ type NetworkInstallCiMissing {
   cause: std.types.NonEmptyStr
 }
 
+type NetworkInstallCiEdgeTarget
+  = EdgeTargetAdmitted { target: gunbc.fleet.fleet_known_hosts_anchor.SshTarget }
+  | EdgeTargetRefused { cause: std.types.NonEmptyStr }
+
 type NetworkInstallCiReaderSubject =
   | ReaderSubjectPresent { subject: gunbc.runner.runner_host_file_converge.FleetHostFileSubject }
   | ReaderSubjectRefused { reason: std.types.NonEmptyStr }
@@ -141,7 +145,7 @@ fn network_install_ci_store_host_refusal(executor: product.host_identity.HostIde
       detail,
       "; the install store, the unit hold and the completion journal live on the site PXE edge host ",
       edge as String,
-      ", so a dispatch run elsewhere would lock and record the machine twice; nothing was read or written",
+      ", so a dispatch run elsewhere would lock and record the machine twice; no credential and no install state was read or written",
     ],
     "",
   )
@@ -1178,12 +1182,21 @@ fn network_install_ci_credential_unread_cause() -> std.types.NonEmptyStr {
 }
 
 fn network_install_ci_edge_missing() -> std.types.List<NetworkInstallCiMissing> {
-  network_install_ci_dropped(
-    input: "the PXE edge ssh target",
-    source: "gunbc.fleet.site_pxe_edge_converge site_pxe_edge_subject",
-    remedy: "the edge host must resolve to an ssh target; the binding stage and its withdrawal run against that target",
-    standing: network_install_ci_edge_target()
-  )
+  network_install_ci_edge_missing_from(subject: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_subject(host: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_host))
+}
+
+fn network_install_ci_edge_missing_from(subject: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeSubjectAdmission) -> std.types.List<NetworkInstallCiMissing> {
+  match subject {
+    gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeSubjectAdmitted { target: _ } => []
+    gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeSubjectRefused { cause: cause } => [ NetworkInstallCiMissing {
+        input: "the PXE edge ssh target" as std.types.NonEmptyStr,
+        cause: join([
+          "the edge refused its ssh subject: ",
+          cause,
+          "; the binding stage and its withdrawal run against that target",
+        ], "") as std.types.NonEmptyStr,
+      } ]
+  }
 }
 
 fn network_install_ci_dropped<T>(input: String, source: String, remedy: String, standing: std.optional.Optional<T>) -> std.types.List<NetworkInstallCiMissing> {
@@ -1262,8 +1275,11 @@ fn network_install_ci_build(
                                             std.optional.Absent => network_install_ci_vanished(input: "BMC password file")
                                             std.optional.Present { value: password_file_raw } =>
                                               match network_install_ci_edge_target() {
-                                                std.optional.Absent => network_install_ci_vanished(input: "PXE edge ssh target")
-                                                std.optional.Present { value: edge_target } =>
+                                                EdgeTargetRefused { cause: cause } => network_install_ci_refused(
+                                                  input: "PXE edge ssh target",
+                                                  cause: join(["the edge refused its ssh subject: ", cause], "") as std.types.NonEmptyStr
+                                                )
+                                                EdgeTargetAdmitted { target: edge_target } =>
                                                   match edge_context {
                                                     std.optional.Absent => network_install_ci_vanished(input: "PXE edge ssh execution context")
                                                     std.optional.Present { value: edge_context } =>
@@ -1414,7 +1430,7 @@ fn network_install_ci_release_hold(store: gunbc.host.network_install_store.Netwo
   gunbc.host.network_install_store.network_install_store_hold_release(store: store, slot: network_install_ci_slot(host: host), owner: owner, authority: authority)
 }
 
-fn network_install_ci_commit_completion(store: gunbc.host.network_install_store.NetworkInstallStore, completion: gunbc.host.network_install.NetworkInstallCompletion) -> Bool {
+fn network_install_ci_commit_completion(store: gunbc.host.network_install_store.NetworkInstallStore, completion: gunbc.host.network_install.NetworkInstallCompletion) -> gunbc.host.network_install.NetworkInstallJournalCommitAnswer {
   gunbc.host.network_install_store.network_install_store_journal_commit(store: store, completion: completion)
 }
 
@@ -1436,7 +1452,7 @@ fn network_install_ci_withdraw(
   store: gunbc.host.network_install_store.NetworkInstallStore,
   plan: NetworkInstallCiPlan,
   host: product.host_identity.HostIdentity
-) -> Bool {
+) -> gunbc.host.network_install.NetworkInstallWithdrawal {
   gunbc.host.network_install_store.network_install_store_binding_withdraw(
     target: plan.edge_target,
     context: plan.edge_context,
@@ -1793,10 +1809,10 @@ fn network_install_ci_trust_row() -> std.optional.Optional<gunbc.network_boot_de
   std.list.first_where(network_install_controlled_network_trust, row => row.site == gunbc.fleet.fleet_physical_inventory.operator_site)
 }
 
-fn network_install_ci_edge_target() -> std.optional.Optional<gunbc.fleet.fleet_known_hosts_anchor.SshTarget> {
+fn network_install_ci_edge_target() -> NetworkInstallCiEdgeTarget {
   match gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_subject(host: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_host) {
-    gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeSubjectAdmitted { target: target } => std.optional.Present { value: target }
-    gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeSubjectRefused { cause: _ } => std.optional.Absent
+    gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeSubjectAdmitted { target: target } => EdgeTargetAdmitted { target: target }
+    gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeSubjectRefused { cause: cause } => EdgeTargetRefused { cause: cause as std.types.NonEmptyStr }
   }
 }
 
@@ -1838,6 +1854,10 @@ fn network_install_ci_reader_subject(host: product.host_identity.HostIdentity) -
       reason: gunbc.fleet.fleet_known_hosts_anchor.ssh_target_refusal_text(endpoint: endpoint, refusal: refusal) as std.types.NonEmptyStr
     }
   }
+}
+
+fn network_install_ci_refused(input: std.types.NonEmptyStr, cause: std.types.NonEmptyStr) -> NetworkInstallCiResolution {
+  NetworkInstallCiIncomplete { missing: [NetworkInstallCiMissing { input: input, cause: cause }] }
 }
 
 fn network_install_ci_vanished(input: std.types.NonEmptyStr) -> NetworkInstallCiResolution {
