@@ -153,9 +153,9 @@ test fn plan_body_names_subject_host_and_generation() -> Bool {
   ) {
       std.optional.Absent => false
       std.optional.Present { value: artifact } => {
-  std.algebra.string_contains(s: artifact.plan_body, pattern: std.format.join(["subject_host:", witness_srv1_identity]))
+  std.algebra.string_contains(s: artifact.plan_body, pattern: join(["subject_host:", witness_srv1_identity as String], ""))
         && std.algebra.string_contains(s: artifact.plan_body, pattern: "plan_generation:5")
-        && std.algebra.string_contains(s: artifact.plan_body, pattern: std.format.join(["lease_key:fleet-converge-plan:", witness_srv1_identity]))
+        && std.algebra.string_contains(s: artifact.plan_body, pattern: join(["lease_key:fleet-converge-plan:", witness_srv1_identity as String], ""))
         && artifact.plan_lease.epoch.generation == 5
         && artifact.observed_baseline_hex != "0000000000000000"
         }
@@ -2000,7 +2000,8 @@ test fn a_populated_cgroup_removes_no_tree_at_the_renderer() -> Bool {
       ),
     ),
   ])
-  !removes_retired_tree(lines: lines)
+  any(lines, l => std.algebra.string_contains(s: l, pattern: "# runner-slot: no slot retirements authorized on this pass"))
+    && !removes_retired_tree(lines: lines)
 }
 
 test fn another_slots_completion_removes_nothing_at_the_renderer() -> Bool {
@@ -2023,7 +2024,8 @@ test fn absent_evidence_neither_masks_nor_removes_at_the_renderer() -> Bool {
     observed_slots: witness_open_transition_delta_members(),
     retirement_evidence: witness_no_retirement_evidence(),
   )
-  !removes_retired_tree(lines: lines)
+  any(lines, l => std.algebra.string_contains(s: l, pattern: "# runner-slot: no slot retirements authorized on this pass"))
+    && !removes_retired_tree(lines: lines)
     && !emits_mask_command(lines: lines)
 }
 
@@ -2134,8 +2136,12 @@ test fn a_refused_host_produces_no_cap_plan() -> Bool {
 }
 
 test fn an_admitted_host_still_produces_a_cap_plan() -> Bool {
-  let lines = gunbc.fleet.fleet_converge_plan.fleet_converge_cap_lines(host: witness_srv1_identity, observed_caps: [])
-  !any(lines, l => std.algebra.string_contains(s: l, pattern: "REFUSED-HOST-NOT-ADMITTED"))
+  match gunbc.fleet.fleet_converge_plan.fleet_converge_cap_axis(host: witness_srv1_identity, observed_caps: []) {
+    gunbc.fleet.fleet_converge_plan.CapAxisPlanned { plan: _ } =>
+      !any(gunbc.fleet.fleet_converge_plan.fleet_converge_cap_lines(host: witness_srv1_identity, observed_caps: []), l => std.algebra.string_contains(s: l, pattern: "REFUSED-HOST-NOT-ADMITTED"))
+    gunbc.fleet.fleet_converge_plan.CapAxisZeroWidth { host: _ } => false
+    gunbc.fleet.fleet_converge_plan.CapAxisHostRefused { host: _, cause: _ } => false
+  }
 }
 
 test fn a_refused_hosts_existing_caps_are_not_proposed_for_removal() -> Bool {
