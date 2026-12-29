@@ -808,10 +808,17 @@ test fn the_scan_wet_refuses_a_host_the_registry_entry_does_not_name() -> Bool {
   && !std.algebra.string_contains(s: text, pattern: "ssh-keyscan")
 }
 
-test fn the_scan_wet_gate_still_gates_the_registered_host() -> Bool {
-  let text = gunbc.host.anchored_host_transport.anchored_host_key_scan_wet(host: gunbc.host.anchored_host_transport.anchored_host_key_scan_registered_host)
-  std.algebra.string_contains(s: text, pattern: "GATED")
-  && std.algebra.string_contains(s: text, pattern: "prepared argv")
+test fn the_scan_registration_guard_passes_the_registered_host_only() -> Bool {
+  match gunbc.host.anchored_host_transport.anchored_host_key_scan_registration_refusal(host: gunbc.host.anchored_host_transport.anchored_host_key_scan_registered_host) {
+    std.optional.Absent => match gunbc.host.anchored_host_transport.anchored_host_key_scan_registration_refusal(host: gunbc.fleet.fleet_host_identity.operator_host_ba61f9) {
+      std.optional.Present { value: refusal } =>
+        std.algebra.string_contains(s: refusal, pattern: "registry entry for anchored_host_key_scan_wet names")
+        && std.algebra.string_contains(s: refusal, pattern: "host-4a10df")
+        && !std.algebra.string_contains(s: refusal, pattern: "prepared argv")
+      _ => false
+    }
+    _ => false
+  }
 }
 
 test fn the_scan_registry_row_names_the_registered_host() -> Bool {
