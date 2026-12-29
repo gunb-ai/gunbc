@@ -668,3 +668,32 @@ test fn a_crossed_baked_release_architecture_refuses_both_ways() -> Bool {
   }
   x86_host_with_arm64_baked && arm64_host_with_x86_baked
 }
+
+test fn the_runner_image_marker_seed_meets_the_bring_up_expected_marker() -> Bool {
+  match gunbc.runner.runner_host_medium.runner_host_medium_image(host: runner_host_medium_x86_fixture_host, baked: runner_host_medium_x86_baked_release()) {
+    gunbc.runner.runner_host_medium.RunnerHostMediumImageDerived { input: input, runner: _ } =>
+      match gunbc.host.bringup_run_expectation.bringup_mode_reading(std.optional.Absent, std.optional.Present { value: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeLiveRequest {
+        role: gunbc.fleet.site_pxe_edge_converge.LiveRoleRunner { host: runner_host_medium_x86_fixture_host, baked: runner_host_medium_x86_baked_release() },
+        client: extdeps.network.mac.parse_mac_address(text: "02:11:71:00:00:01"),
+        architecture: extdeps.toolchain.types.X86_64,
+        image: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeLiveImage { served_path: "iso/bringup-live.iso" as std.types.NonEmptyStr, digest: std.content_hash.Sha256Hash(std.content_hash.Sha256Digest { hex: "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855" }) },
+        evidence_reading: gunbc.fleet.site_pxe_edge_live_evidence.LiveEvidenceUnread { reason: "hermetic: no host read the pair" },
+        build: input,
+        build_reading: gunbc.fleet.site_pxe_edge_live_build_relation.BuildRelationUnread { reason: "hermetic: no host read the derivation record" },
+        seed: extdeps.os.ubuntu_autoinstall.UbuntuAutoinstallLiveCommands { early_commands: [] as std.types.List<std.types.NonEmptyStr> }
+      } }) {
+        gunbc.host.bringup_run_expectation.BringupModeOf { mode: gunbc.host.bringup_run_expectation.BringupRamImage { live: _, expected_marker: em } } =>
+          match gunbc.host.host_image_manifest.host_image_marker_of_input(input: input) {
+            std.optional.Present { value: seed } =>
+              gunbc.host.host_running_system_reader.image_marker_verdict(reading: gunbc.host.host_running_system_reader.MarkerRead { content: seed as String }, expected_digest: em) == gunbc.host.host_running_system_reader.ImageMarkerMatches
+            std.optional.Absent => false
+          }
+        gunbc.host.bringup_run_expectation.BringupModeOf { mode: gunbc.host.bringup_run_expectation.BringupDiskInstall { install: _ } } => false
+        gunbc.host.bringup_run_expectation.BringupModeRefused { reason: _ } => false
+      }
+    gunbc.runner.runner_host_medium.RunnerHostMediumRunnerUnpublished { binary_release: _ } => false
+    gunbc.runner.runner_host_medium.RunnerHostMediumUserDataRefused { reason: _ } => false
+    gunbc.runner.runner_host_medium.RunnerHostMediumBaseMediaAbsent { architecture: _ } => false
+    gunbc.runner.runner_host_medium.RunnerHostMediumBakedReleaseArchitectureDiffers { host: _, baked: _ } => false
+  }
+}
