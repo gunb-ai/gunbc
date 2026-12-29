@@ -12942,6 +12942,11 @@ fn report_store_commit(root: &Path, commit: resolved_program_store::Commit, orig
 /// export before evaluation: evaluation reads the program, never the files it was resolved from,
 /// which the hit arm shows by having none. The caller's worktree is untouched: it stays the process's
 /// working directory, which is where the operation finds the payload it sends.
+///
+/// `before_resolve` runs on the resolve arm only -- a miss, or no store -- immediately before the
+/// export, so a caller that admitted a stored load can charge the resolve it is about to pay at the
+/// point it becomes certain (an entry can be evicted between a caller's probe and this lookup). Its
+/// refusal stops the load before anything is exported or resolved.
 fn load_entry_from_binary_slice(
     repo: &Path,
     slice: &resolved_program_store::BinarySourceSlice,
@@ -12950,6 +12955,7 @@ fn load_entry_from_binary_slice(
     functions: &[String],
     execution_mode: v1_interpreter::ExecutionMode,
     resolved_program_store_root: Option<&Path>,
+    before_resolve: &mut dyn FnMut() -> Result<(), String>,
 ) -> Result<
     (
         Rc<v1_compiler_compile::ResolvedGraph>,
@@ -13012,6 +13018,11 @@ fn load_entry_from_binary_slice(
             }
         }
     }
+    before_resolve().map_err(|cause| {
+        LoadEntryRefusal::Resolve(EntryResolveRefusal::ResolveInfrastructure {
+            message: format!("the in-process resolve was not admitted: {cause}"),
+        })
+    })?;
     let exported =
         resolved_program_store::export_binary_source_slice(repo, slice).map_err(|cause| {
             LoadEntryRefusal::Resolve(EntryResolveRefusal::ResolveInfrastructure {
@@ -13090,6 +13101,26 @@ fn binary_slice_stored_key(
             Err(LoadEntryRefusal::WrongAccount(mismatch).to_string())
         }
     }
+}
+
+/// Whether a program is stored at the address a dispatch of this slice and entry would load: a stat
+/// of the address, never a read or a decode of the program. It decides the load mode the remote
+/// client is charged for before it loads (`remote_client_slots::binary_slice_load_mode`); the load
+/// itself still verifies what it reads, so a stored entry that later fails its envelope refuses there.
+fn binary_slice_program_is_stored(
+    root: &Path,
+    slice: &resolved_program_store::BinarySourceSlice,
+    source_roots: &[String],
+    entry_file: &str,
+    functions: &[String],
+) -> bool {
+    let session = EntrySession::per_entry(source_roots);
+    let scope = binary_slice_program_scope(&session, source_roots, entry_file, functions);
+    resolved_program_store::program_path(
+        root,
+        &resolved_program_store::program_key(&scope, &slice.closure),
+    )
+    .is_file()
 }
 
 /// The miss arm of [`load_entry_from_binary_slice`] over an exported slice: bind the workspace root

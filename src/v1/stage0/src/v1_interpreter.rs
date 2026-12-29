@@ -9076,6 +9076,13 @@ impl InterpContext {
         })
     }
 
+    /// How many `data` rows this evaluation has cached: a reading of its mutable state, for a test
+    /// that one entry's evaluation does not reach the next.
+    #[cfg(test)]
+    pub(crate) fn cached_data_rows(&self) -> usize {
+        self.data_cache.borrow().len()
+    }
+
     /// Reuse the resolved declarations for the next entry, discarding all
     /// evaluation state, including cached effects, counters and deadlines.
     pub(crate) fn fresh_evaluation(self) -> Self {
