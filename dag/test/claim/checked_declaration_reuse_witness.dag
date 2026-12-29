@@ -182,6 +182,7 @@ test fn a_second_service_rechecks_the_whole_program_for_duplicate_names() -> std
     test.claim.checked_declaration_reuse_witness.service_edit_answer(dir: dir, bin: bin, first: plain, second: before, warm: false, kept: false, duplicate: false) &&
     test.claim.checked_declaration_reuse_witness.service_edit_answer(dir: dir, bin: bin, first: plain, second: before, warm: true, kept: true, duplicate: false) &&
     test.claim.checked_declaration_reuse_witness.service_edit_answer(dir: dir, bin: bin, first: plain, second: edited, warm: false, kept: true, duplicate: false) &&
+    test.claim.checked_declaration_reuse_witness.service_edit_answer(dir: dir, bin: bin, first: probe, second: edited, warm: false, kept: false, duplicate: false) &&
     test.claim.checked_declaration_reuse_witness.service_edit_answer(dir: dir, bin: bin, first: probe, second: test.claim.checked_declaration_reuse_witness.service_edit_declaring(name: "second", service: "Probe"), warm: false, kept: false, duplicate: true) &&
     test.claim.checked_declaration_reuse_witness.service_edit_answer(dir: dir, bin: bin, first: probe, second: test.claim.checked_declaration_reuse_witness.service_edit_declaring(name: "second", service: "Other"), warm: false, kept: false, duplicate: false)
   let cleaned = test.claim.serving.demand_serve_program_image_wet_witness.w_cleanup(dirs: [dir, store])
@@ -262,4 +263,52 @@ test fn a_renamed_function_rechecks_the_functions_whose_text_did_not_change() ->
     ], edit => test.claim.checked_declaration_reuse_witness.name_edit_answer(dir: dir, bin: bin, edit: edit))
   let cleaned = test.claim.serving.demand_serve_program_image_wet_witness.w_cleanup(dirs: [dir, store])
   if held && cleaned { std.process.ExitSuccess } else { std.process.exit_failure(reason: "A caller kept the answer of a name that now means something else") }
+}
+
+fn generated_name_answer(dir: String, bin: String, callee: String, refuses: Bool) -> Bool {
+  let entry = concat(dir, "/v2/std/node_reflection/p.dag")
+  let client = concat(
+    "module v2.std.node_reflection.p\n",
+    "fn coproduct_nullary_inhabitants_v2_std_node_reflection__Tag() -> Int { 7 }\n",
+    "fn names(coproduct_nullary_inhabitants: Int, type_name: Int, discriminant_of: Int, disc: Int) -> Int { type_name }\n",
+    "fn read() -> Int { coproduct_nullary_inhabitants_v2_std_node_reflection__Tag() }\n",
+    "fn go() -> std.process.ProcessExit {\n",
+    "  if names(coproduct_nullary_inhabitants: 0, type_name: 0, discriminant_of: 0, disc: 0) + read() + anchor() + edit() == 7 { std.process.ExitSuccess }\n",
+    "  else { std.process.ExitFailure { code: 3, reason: \"wrong sum\" } }\n}\n",
+    "fn edit() -> Int { ", callee, "(type_name: 0, discriminant_of: disc) }\n"
+  )
+  if !extdeps.filesystem.filesystem_io.Filesystem.Write(path: entry, content: client).success { false } else {
+    let out = extdeps.gunbc.gunbc.WitnessBin.Run(
+      workdir: extdeps.git.inspect.git.Inspect.Toplevel().path,
+      bin_path: bin as std.types.FilePath,
+      args: ["run", "--dry-run", "--entry", entry, "--function", "v2.std.node_reflection.p.go",
+        "--source-root", "dag", "--source-root", concat(dir, "/v2")],
+      stderr_capture: std.shell_stream_capture.Complete
+    )
+    !out.stderr_truncated &&
+      (if refuses { out.exit_code != 0 && std.algebra.string_contains(s: out.stderr, pattern: "call shape mismatch calling 'coproduct_nullary_inhabitants_v2_std_node_reflection__Tag'") }
+      else { out.exit_code == 0 && std.algebra.string_contains(s: out.stderr, pattern: "[resolved-program] committed") })
+  }
+}
+
+test fn a_generated_function_never_answers_with_the_check_of_a_written_one() -> std.process.ProcessExit {
+  let dir = test.claim.serving.demand_serve_program_image_wet_witness.w_stage(label: "generated")
+  let store = test.claim.serving.demand_serve_program_image_wet_witness.w_bin_dir(label: "generated")
+  let bin = test.claim.serving.demand_serve_program_image_wet_witness.w_bin(dir: store, store: true)
+  let reflection = concat(
+    "module v2.std.node_reflection\ntype Tag = A | B\nfn disc(v: Tag) -> Int { 0 }\n",
+    "fn coproduct_nullary_inhabitants(type_name: Int, discriminant_of: fn(Tag) -> Int) -> Int { 0 }\n",
+    "fn coproduct_nullary_inhabitant2(type_name: Int, discriminant_of: fn(Tag) -> Int) -> Int { 0 }\n",
+    "fn coproduct_inhabitants_checked<S, I>(type_name: Int, expected: S, module_file: S, inhabitants: I) -> Int { 0 }\n",
+    "fn listed(v: std.types.List<Tag>) -> Int { 0 }\n",
+    "fn anchor() -> Int {\n  coproduct_nullary_inhabitant2(type_name: 0, discriminant_of: disc) + coproduct_nullary_inhabitants(type_name: 0, discriminant_of: disc)",
+    " + coproduct_inhabitants_checked(type_name: 0, expected: 1, module_file: 2, inhabitants: listed)\n}\n"
+  )
+  let held = bin != "" && dir != "" &&
+    extdeps.shell.shell.Mkdir.Parents(path: concat(dir, "/v2/std/node_reflection") as std.types.FilePath).success &&
+    extdeps.filesystem.filesystem_io.Filesystem.Write(path: concat(dir, "/v2/std/node_reflection.dag"), content: reflection).success &&
+    test.claim.checked_declaration_reuse_witness.generated_name_answer(dir: dir, bin: bin, callee: "coproduct_nullary_inhabitant2", refuses: false) &&
+    test.claim.checked_declaration_reuse_witness.generated_name_answer(dir: dir, bin: bin, callee: "coproduct_nullary_inhabitants", refuses: true)
+  let cleaned = test.claim.serving.demand_serve_program_image_wet_witness.w_cleanup(dirs: [dir, store])
+  if held && cleaned { std.process.ExitSuccess } else { std.process.exit_failure(reason: "A caller kept the answer of a function the compiler has replaced") }
 }
