@@ -7,6 +7,7 @@ type TestRead
   = Passed { ran: std.types.List<String> }
   | Failed { ran: std.types.List<String> }
   | Unread { why: String }
+  | NotSent { why: String }
 
 type TestResult { name: String, passed_on_main: Bool, failed_without_change: Bool }
 
@@ -14,6 +15,7 @@ type Finding
   = Proven { tests: std.types.List<TestResult> }
   | Rejected { tests: std.types.List<TestResult>, missing: std.types.List<String> }
   | Unclear { tests: std.types.List<TestResult>, missing: std.types.List<String> }
+  | NotJudged { missing: std.types.List<String> }
 
 fn claim_module(path: String) -> Bool {
   let parts = split(s: path, delimiter: ".")
@@ -104,6 +106,10 @@ fn passed(r: TestRead) -> Bool { match r { gunbc.roadmap.piece_judge.Passed { ra
 
 fn failed(r: TestRead) -> Bool { match r { gunbc.roadmap.piece_judge.Failed { ran: _ } => true  _ => false } }
 
+fn unsent_line(name: String, r: TestRead) -> std.types.List<String> {
+  match r { gunbc.roadmap.piece_judge.NotSent { why } => [join(["Not sent: ", name, " (", why, ")"], "")]  _ => [] }
+}
+
 fn unread_line(prefix: String, name: String, r: TestRead) -> std.types.List<String> {
   match r { gunbc.roadmap.piece_judge.Unread { why } => [join([prefix, name, " (", why, ")"], "")]  _ => [] }
 }
@@ -118,8 +124,10 @@ fn assess(pairs: std.types.List<Pair>) -> Finding {
     flat_map(read, p => gunbc.roadmap.piece_judge.unread_line(prefix: "No result on main: ", name: p.name, r: p.main)),
     flat_map(read, p => gunbc.roadmap.piece_judge.unread_line(prefix: "No result without the work: ", name: p.name, r: p.control))),
     map(filter(read, p => gunbc.roadmap.piece_judge.passed(r: p.control)), p => concat("Also passes without the work: ", p.name)))
+  let unsent = flat_map(read, p => concat(gunbc.roadmap.piece_judge.unsent_line(name: p.name, r: p.main), gunbc.roadmap.piece_judge.unsent_line(name: p.name, r: p.control)))
   if count(pairs) == 0 { gunbc.roadmap.piece_judge.Unclear { tests: [], missing: ["The piece names no test"] } }
   else if count(broken) > 0 { gunbc.roadmap.piece_judge.Rejected { tests: tests, missing: broken } }
+  else if count(unsent) > 0 { gunbc.roadmap.piece_judge.NotJudged { missing: unsent } }
   else if count(doubt) > 0 { gunbc.roadmap.piece_judge.Unclear { tests: tests, missing: doubt } }
   else { gunbc.roadmap.piece_judge.Proven { tests: tests } }
 }

@@ -80,6 +80,7 @@ fn judge(
       match gunbc.roadmap.piece_judge.assess(pairs: gunbc.roadmap.piece_judgement.pairs(checks: request.tests, main: main, control: control, run: run)) {
         gunbc.roadmap.piece_judge.Rejected { tests, missing } => gunbc.roadmap.piece_judgement.verdict(request: request, word: "reject", tests: tests, missing: missing, red_at: red_at)
         gunbc.roadmap.piece_judge.Unclear { tests, missing } => gunbc.roadmap.piece_judgement.verdict(request: request, word: "cannot_tell", tests: tests, missing: missing, red_at: red_at)
+        gunbc.roadmap.piece_judge.NotJudged { missing } => gunbc.roadmap.piece_judgement.verdict(request: request, word: "not_judged", tests: [], missing: missing, red_at: red_at)
         gunbc.roadmap.piece_judge.Proven { tests } => gunbc.roadmap.piece_judgement.read_verdict(request: request, tests: tests, red_at: red_at, reading: gunbc.roadmap.piece_reading.conclude(
           work: gunbc.roadmap.piece_reading.Work { goal: request.goal, output: request.output, tests: request.tests, change: change, proof: gunbc.roadmap.piece_judgement.proof(checks: request.tests, main: main) }, ask: ask, model: model))
       }
@@ -90,9 +91,13 @@ fn remote(identity: String?, bound: std.measure.Second?, checkout: String, targe
   match gunbc.compute.test_selection.admit_claim_pattern(operand: target.label) {
     gunbc.compute.test_selection.ClaimPatternRefused { operand, cause: _ } => gunbc.roadmap.piece_judge.Unread { why: concat("refused label ", operand) }
     gunbc.compute.test_selection.ClaimPatternAdmitted { pattern } => {
+      let folder = extdeps.shell.shell.Mkdir.Parents(path: gunbc.compute.remote_build_client.remote_build_client_receipt_root as std.types.FilePath)
       let answer = gunbc.compute.remote_build_client.remote_test_answer(worktree: checkout, parsed: pattern, profile: gunbc.compute.remote_build.remote_build_shared_os_isolation, identity_file: identity, host: none, bound: bound)
-      gunbc.roadmap.piece_judge.read(target: target, modules: answer.run.modules,
-        log: extdeps.languages.json.emit.serialize_json(v: gunbc.compute.remote_build_client.remote_test_receipt_json(run: answer.run, selection: answer.selection)))
+      let causes = gunbc.compute.remote_build_client.remote_test_not_sent_causes(run: answer.run)
+      if !folder.success { gunbc.roadmap.piece_judge.NotSent { why: "the receipt folder could not be made" } }
+      else if count(causes) > 0 || !gunbc.compute.remote_build_client.remote_test_sent(run: answer.run) { gunbc.roadmap.piece_judge.NotSent { why: join(causes, "; ") } }
+      else { gunbc.roadmap.piece_judge.read(target: target, modules: answer.run.modules,
+        log: extdeps.languages.json.emit.serialize_json(v: gunbc.compute.remote_build_client.remote_test_receipt_json(run: answer.run, selection: answer.selection))) }
     }
   }
 }

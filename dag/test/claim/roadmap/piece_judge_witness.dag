@@ -26,7 +26,7 @@ fn claims(cs: std.types.List<gunbc.compute.remote_build_client.RemoteTestClaim>)
 }
 
 fn word(r: gunbc.roadmap.piece_judge.TestRead) -> String {
-  match r { gunbc.roadmap.piece_judge.Passed { ran: _ } => "pass"  gunbc.roadmap.piece_judge.Failed { ran: _ } => "fail"  gunbc.roadmap.piece_judge.Unread { why: _ } => "unread" }
+  match r { gunbc.roadmap.piece_judge.Passed { ran: _ } => "pass"  gunbc.roadmap.piece_judge.Failed { ran: _ } => "fail"  gunbc.roadmap.piece_judge.Unread { why: _ } => "unread"  gunbc.roadmap.piece_judge.NotSent { why: _ } => "not sent" }
 }
 
 fn of(target: gunbc.roadmap.piece_judge.Target, cs: std.types.List<gunbc.compute.remote_build_client.RemoteTestClaim>, log: String) -> String {
@@ -46,6 +46,7 @@ fn finding(f: gunbc.roadmap.piece_judge.Finding) -> String {
     gunbc.roadmap.piece_judge.Proven { tests: _ } => "proven"
     gunbc.roadmap.piece_judge.Rejected { tests: _, missing } => concat("rejected ", join(missing, "; "))
     gunbc.roadmap.piece_judge.Unclear { tests: _, missing } => concat("unclear ", join(missing, "; "))
+    gunbc.roadmap.piece_judge.NotJudged { missing } => concat("not judged ", join(missing, "; "))
   }
 }
 
@@ -112,4 +113,10 @@ test fn only_a_pass_on_main_and_a_failure_without_the_work_is_proof() -> Bool {
 
 test fn both_sides_must_run_the_same_tests() -> Bool {
   judged(main: pass(ran: ["b", "c"]), control: fail(ran: ["b"])) == "unclear No result without the work: t (it ran different tests than on main)"
+}
+
+test fn a_test_that_was_never_sent_leaves_the_piece_unjudged() -> Bool {
+  let unsent = gunbc.roadmap.piece_judge.NotSent { why: "no host" }
+  judged(main: unsent, control: fail(ran: ["b"])) == "not judged Not sent: t (no host)" && judged(main: pass(ran: ["b"]), control: unsent) == "not judged Not sent: t (no host)"
+    && judged(main: fail(ran: ["b"]), control: unsent) == "rejected Does not pass on main: t"
 }
