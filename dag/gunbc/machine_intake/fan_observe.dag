@@ -177,6 +177,7 @@ fn fan_observe_with(host: FanObserveHost, password_file: std.types.NonEmptyStr, 
         run_verbose: run_verbose,
       }
     },
+    outcome: fn(taken) { fan_observation_series_release_outcome(series: taken.series) },
     finish: fn(taken, released) { fan_write_held_observation(host: host, policy: policy, taken: taken, released: released) },
     refused: fn(cause) { fan_write_unit_hold_refusal(policy: policy, cause: cause) },
   )
@@ -226,6 +227,7 @@ fn fan_observe_boot_phase_with(host: FanObserveHost, password_file: std.types.No
         cipher_suite: extdeps.bmc.access_profile.bmc_observation_ipmi_cipher_suite(observation: host.observation),
       )
     },
+    outcome: fn(series) { fan_observation_series_release_outcome(series: series) },
     finish: fn(series, released) { fan_write_boot_phase_held_observation(host: host, policy: policy, series: series, released: released) },
     refused: fn(cause) { fan_write_boot_phase_hold_refusal(policy: policy, cause: cause) },
   )
@@ -234,16 +236,13 @@ fn fan_observe_boot_phase_with(host: FanObserveHost, password_file: std.types.No
 fn fan_write_boot_phase_observation(host: FanObserveHost, policy: FanObservePolicy, series: gunbc.machine_intake.bmc_fan_observation.FanObservationSeries) -> std.process.ProcessExit {
   match series {
     gunbc.machine_intake.bmc_fan_observation.FanObservationRefused { cause: cause } =>
-      match fan_write_boot_phase_receipt(
+      fan_write_named_receipt(
         path: policy.receipt_path,
         content: concat(concat(fan_boot_phase_refused_prefix, " cause="), cause as String),
-      ) {
-        std.process.ExitSuccess => std.process.ExitSuccess
-        std.process.ExitFailure { code: code, reason: written_reason } =>
-          std.process.ExitFailure { code: code, reason: written_reason }
-      }
+        cause: concat(fan_boot_phase_refused_prefix, " cause=", cause as String),
+      )
     gunbc.machine_intake.bmc_fan_observation.FanObservationTaken { rounds: rounds, interval: interval } =>
-      fan_write_boot_phase_receipt(
+      fan_write_named_receipt(
         path: policy.receipt_path,
         content: concat(
           concat(if series_host_off_in_every_round(rounds: rounds) {
@@ -253,16 +252,8 @@ fn fan_write_boot_phase_observation(host: FanObserveHost, policy: FanObservePoli
           }, "\n"),
           boot_observation_content(host: host, window: policy.transition_window, rounds: rounds, interval: interval),
         ),
+        cause: "fan observation boot phase: the series was taken",
       )
-  }
-}
-
-fn fan_write_boot_phase_receipt(path: String, content: String) -> std.process.ProcessExit {
-  let written = extdeps.filesystem.filesystem_io.Filesystem.Write(path: path, content: content)
-  if written.success {
-    std.process.ExitSuccess
-  } else {
-    std.process.exit_failure(reason: concat("fan observation boot phase: receipt could not be written: ", written.error))
   }
 }
 
@@ -284,9 +275,26 @@ fn fan_unit_hold_owner() -> std.optional.Optional<std.types.NonEmptyStr> {
   }
 }
 
+fn fan_observation_series_release_outcome(series: gunbc.machine_intake.bmc_fan_observation.FanObservationSeries) -> std.process.ProcessExit {
+  match series {
+    gunbc.machine_intake.bmc_fan_observation.FanObservationRefused { cause: cause } => std.process.exit_failure(reason: concat("fan observation: ", cause as String))
+    gunbc.machine_intake.bmc_fan_observation.FanObservationTaken { rounds: _, interval: _ } => std.process.ExitSuccess
+  }
+}
+
+fn fan_write_named_receipt(path: String, content: String, cause: String) -> std.process.ProcessExit {
+  let written = extdeps.filesystem.filesystem_io.Filesystem.Write(path: path, content: content)
+  if written.success {
+    std.process.ExitSuccess
+  } else {
+    std.process.exit_failure(reason: join([cause, "; and its receipt could not be written: ", written.error], ""))
+  }
+}
+
 fn fan_observe_under_unit_hold<R>(
   hold_acquire: fn(std.types.NonEmptyStr) -> gunbc.host.managed_host_unit_hold.UnitHoldAcquisition,
   observe: fn() -> R,
+  outcome: fn(R) -> std.process.ProcessExit,
   finish: fn(R, std.process.ProcessExit) -> std.process.ProcessExit,
   refused: fn(std.types.NonEmptyStr) -> std.process.ProcessExit,
 ) -> std.process.ProcessExit
@@ -302,7 +310,7 @@ fn fan_observe_under_unit_hold<R>(
         gunbc.host.managed_host_unit_hold.UnitHoldRefused { reason: refusal } => refused(refusal)
         gunbc.host.managed_host_unit_hold.UnitHeld { proof: proof } => {
           let taken = observe()
-          let released = gunbc.host.managed_host_unit_hold.unit_hold_release(proof: proof, outcome: std.process.ExitSuccess)
+          let released = gunbc.host.managed_host_unit_hold.unit_hold_release(proof: proof, outcome: outcome(taken))
           finish(taken, released)
         }
       }
@@ -322,14 +330,14 @@ fn fan_write_held_observation(host: FanObserveHost, policy: FanObservePolicy, ta
   match released {
     std.process.ExitSuccess => fan_write_observation(host: host, policy: policy, series: taken.series, run_verbose: taken.run_verbose)
     std.process.ExitFailure { code: _, reason: reason } => {
-      let written = extdeps.filesystem.filesystem_io.Filesystem.Write(
+      let release_cause = concat("fan observation: unit hold release: ", reason as String)
+      match fan_write_named_receipt(
         path: policy.receipt_path,
         content: join([fan_observation_receipt_body(host: host, policy: policy, taken: taken), "\n", fan_unit_hold_release_refusal_line, reason as String], ""),
-      )
-      if written.success {
-        std.process.exit_failure(reason: concat("fan observation: unit hold release: ", reason as String))
-      } else {
-        std.process.exit_failure(reason: join(["fan observation: unit hold release: ", reason as String, "; and its receipt could not be written: ", written.error], ""))
+        cause: release_cause,
+      ) {
+        std.process.ExitSuccess => std.process.exit_failure(reason: release_cause as String)
+        other => other
       }
     }
   }
@@ -338,11 +346,10 @@ fn fan_write_held_observation(host: FanObserveHost, policy: FanObservePolicy, ta
 data fan_unit_hold_refusal_line: String = "FanObserveRefused cause=unit hold: "
 
 fn fan_write_unit_hold_refusal(policy: FanObservePolicy, cause: std.types.NonEmptyStr) -> std.process.ProcessExit {
-  let written = extdeps.filesystem.filesystem_io.Filesystem.Write(path: policy.receipt_path, content: concat(fan_unit_hold_refusal_line, cause as String))
-  if written.success {
-    std.process.exit_failure(reason: concat("fan observation: unit hold: ", cause as String))
-  } else {
-    std.process.exit_failure(reason: join(["fan observation: unit hold: ", cause as String, "; and its refusal receipt could not be written: ", written.error], ""))
+  let refusal_cause = concat("fan observation: unit hold: ", cause as String)
+  match fan_write_named_receipt(path: policy.receipt_path, content: concat(fan_unit_hold_refusal_line, cause as String), cause: refusal_cause) {
+    std.process.ExitSuccess => std.process.exit_failure(reason: refusal_cause as String)
+    other => other
   }
 }
 
@@ -353,7 +360,7 @@ data fan_boot_phase_hold_refusal_line: String = "FanObserveBootPhaseRefused caus
 data fan_boot_phase_release_refusal_line: String = "FanObserveBootPhaseRefused cause=unit hold release: "
 
 fn fan_write_boot_phase_hold_refusal(policy: FanObservePolicy, cause: std.types.NonEmptyStr) -> std.process.ProcessExit {
-  fan_write_boot_phase_receipt(path: policy.receipt_path, content: concat(fan_boot_phase_hold_refusal_line, cause as String))
+  fan_write_named_receipt(path: policy.receipt_path, content: concat(fan_boot_phase_hold_refusal_line, cause as String), cause: concat("fan observation boot phase: unit hold: ", cause as String))
 }
 
 fn fan_boot_phase_body(host: FanObserveHost, policy: FanObservePolicy, series: gunbc.machine_intake.bmc_fan_observation.FanObservationSeries) -> String {
@@ -377,9 +384,10 @@ fn fan_write_boot_phase_held_observation(host: FanObserveHost, policy: FanObserv
   match released {
     std.process.ExitSuccess => fan_write_boot_phase_observation(host: host, policy: policy, series: series)
     std.process.ExitFailure { code: _, reason: reason } =>
-      fan_write_boot_phase_receipt(
+      fan_write_named_receipt(
         path: policy.receipt_path,
         content: join([fan_boot_phase_release_refusal_line, reason as String, "\n", fan_boot_phase_body(host: host, policy: policy, series: series)], ""),
+        cause: concat(fan_boot_phase_release_refusal_line, reason as String),
       )
   }
 }
