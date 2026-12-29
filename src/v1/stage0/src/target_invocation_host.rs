@@ -5837,8 +5837,9 @@ fn run_typed_graph_exclusive_bytes() -> InvocationOutcome {
 /// names, classified by `v1.compiler.emit_rust` `anonymous_record_literal_census` and rendered by
 /// `anonymous_record_literal_census_report`. Each entry resolves alone, through the same demand
 /// acquisition `gunbc compile --entry` uses, and its graph is dropped before the next. The host
-/// resolves, keeps one row per literal occurrence (file and start offset) where closures overlap,
-/// and prints; the classification and the counts are the fold's.
+/// resolves, hands every entry's rows to `anonymous_record_literal_census_merge`, prints, and
+/// refuses when `anonymous_record_literal_census_agrees` does not hold; keeping one row per literal
+/// occurrence, and typing the occurrences two closures classify differently, are the fold's.
 fn run_anonymous_record_literal_census() -> InvocationOutcome {
     use crate::v1_interpreter::Value;
     let label = "anonymous-record-literal-census";
@@ -5909,9 +5910,9 @@ fn run_anonymous_record_literal_census() -> InvocationOutcome {
             format!("refused: {ROSTER} names no entry"),
         );
     }
-    let mut rows: Vec<Rc<crate::v1_compiler_emit_rust::AnonymousRecordLiteralCensusRow>> =
-        Vec::new();
-    let mut seen: std::collections::HashSet<(String, i64)> = std::collections::HashSet::new();
+    let mut per_entry: Vec<
+        Rc<Vec<Rc<crate::v1_compiler_emit_rust::AnonymousRecordLiteralCensusRow>>>,
+    > = Vec::new();
     for entry in &entries {
         eprintln!("{label}: phase=resolve entry={entry}");
         let entry_abs = cli_run::workspace_root().join(entry);
@@ -5938,17 +5939,23 @@ fn run_anonymous_record_literal_census() -> InvocationOutcome {
         drop(resolved);
         let found = crate::v1_compiler_emit_rust::anonymous_record_literal_census(graph);
         eprintln!("{label}: phase=census entry={entry} rows={}", found.len());
-        for row in found.iter() {
-            if seen.insert((row.span.file.to_string(), row.span.start)) {
-                rows.push(row.clone());
-            }
-        }
+        per_entry.push(found);
     }
-    let report = crate::v1_compiler_emit_rust::anonymous_record_literal_census_report(Rc::new(
-        rows.into_iter().collect(),
-    ));
+    let merge =
+        crate::v1_compiler_emit_rust::anonymous_record_literal_census_merge(Rc::new(per_entry));
+    let report =
+        crate::v1_compiler_emit_rust::anonymous_record_literal_census_report(merge.clone());
     for line in report.iter() {
         println!("{line}");
+    }
+    if !crate::v1_compiler_emit_rust::anonymous_record_literal_census_agrees(merge.clone()) {
+        return stop(
+            InvocationTermination::InvocationRefused,
+            format!(
+                "refused: {} literal occurrence(s) are classified differently by different entry closures; each is a disagree line",
+                merge.disagreements.len()
+            ),
+        );
     }
     stop(
         InvocationTermination::InvocationObservationHeld,

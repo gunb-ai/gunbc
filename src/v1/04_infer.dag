@@ -6325,9 +6325,12 @@ fn function_value_call_named_arg_diags(
 fn builtin_positional_arity_diags(
   func_name: String,
   typed_args: List<v1.std.core.Node>,
-  scope: InferScope
+  scope: InferScope,
+  span: std.types.SourceSpan
 ) -> List<v1.std.core.ErrorNode> {
-  if v1.compiler.infer_method.builtin_accepts_surplus_positional(name: func_name) {
+  if with_call_is_record_update(func_name: func_name, typed_args: typed_args, scope: scope) {
+    record_update_arity_diags(typed_args: typed_args, scope: scope, span: span)
+  } else if v1.compiler.infer_method.builtin_accepts_surplus_positional(name: func_name) {
     []
   } else {
     match v1.compiler.infer_method.builtin_signature(name: func_name) {
@@ -6497,10 +6500,7 @@ fn builtin_text_argument_crossing_diags(func_name: String, typed_args: List<v1.s
 }
 
 fn builtin_call_application_plan(func_name: String, typed_args: List<v1.std.core.Node>, scope: InferScope) -> List<v1.std.core.ResolvedCallFormal> {
-  if func_name == "with" && match typed_args |> first {
-    Present { value: ta } => with_receiver_is_record_update(receiver_type: expression_value_type(e: v1.std.core.arg_value(n: ta)), scope: scope)
-    Absent => false
-  } {
+  if with_call_is_record_update(func_name: func_name, typed_args: typed_args, scope: scope) {
     return []
   }
   match v1.compiler.infer_method.builtin_signature(name: func_name) {
@@ -7955,6 +7955,37 @@ fn with_receiver_is_record_update(receiver_type: v1.std.core.Node, scope: InferS
     && v1.compiler.type_head_exposure.type_head_exposure_is_product(exposure: expected_type_head_exposure(formal: receiver_type, scope: scope))
 }
 
+fn with_call_is_record_update(func_name: String, typed_args: List<v1.std.core.Node>, scope: InferScope) -> Bool {
+  func_name == "with" && match typed_args |> first {
+    Present { value: ta } => with_receiver_is_record_update(receiver_type: expression_value_type(e: v1.std.core.arg_value(n: ta)), scope: scope)
+    Absent => false
+  }
+}
+
+data record_update_parameter_names: List<String> = ["receiver", "patch"]
+
+fn record_update_arity_diags(typed_args: List<v1.std.core.Node>, scope: InferScope, span: std.types.SourceSpan) -> List<v1.std.core.ErrorNode> {
+  let capacity = record_update_parameter_names |> count
+  let supplied = typed_args |> count
+  if supplied > capacity {
+    match typed_args |> skip(capacity) |> first {
+      Present { value: overflow } =>
+        [v1.std.core.make_error_node(
+          diagnostic: v1.std.core.CallPositionalSurplus { callee: "with", supplied: supplied, capacity: capacity, span: overflow.span },
+          module_name: scope.module_name)]
+      Absent => []
+    }
+  } else {
+    match record_update_parameter_names |> skip(supplied) |> first {
+      Present { value: missing } =>
+        [v1.std.core.make_error_node(
+          diagnostic: v1.std.core.CallPositionalDeficit { callee: "with", parameter: missing, supplied: supplied, required: capacity, span: span },
+          module_name: scope.module_name)]
+      Absent => []
+    }
+  }
+}
+
 fn minted_anonymous_product(fi_infer_results: List<FieldInferResult>, scope: InferScope) -> v1.std.core.Node {
   let child_nodes = fi_infer_results |> map(fir =>
     v1.std.core.Node {
@@ -9052,7 +9083,7 @@ fn infer_expr_body(texpr: v1.std.core.Node, scope: InferScope, expected: v1.std.
           Absent =>
             []
         } }
-      } else if func_name == "with" && (call_args |> count) == 2 && match call_target {
+      } else if func_name == "with" && (call_args |> count) == (record_update_parameter_names |> count) && match call_target {
         v1.compiler.infer_sigs.BuiltinCallableResolved { primitive_name: _, declared: _ } => true
         _ => false
       } {
@@ -9313,7 +9344,7 @@ fn infer_expr_body(texpr: v1.std.core.Node, scope: InferScope, expected: v1.std.
               span: span,
               name_span: v1.std.core.node_name_span(n: texpr)
             ),
-            emissions: infer_emissions_concat(left: arg_emissions, right: infer_emissions_of_diagnostics(diagnostics: concat(concat(relocated_algebra_evidence_diags(diags: concat(method_resolution.diagnostics, template_subst_diags), span: span, module_name: scope.module_name), algebra_method_host_text_crossing_diags(method_name: func_name, semantics: method_resolution.semantics, receiver: method_receiver, args: remaining, result_type: bridge_result_type, scope: scope)), builtin_positional_arity_diags(func_name: func_name, typed_args: typed_args, scope: scope))))
+            emissions: infer_emissions_concat(left: arg_emissions, right: infer_emissions_of_diagnostics(diagnostics: concat(concat(relocated_algebra_evidence_diags(diags: concat(method_resolution.diagnostics, template_subst_diags), span: span, module_name: scope.module_name), algebra_method_host_text_crossing_diags(method_name: func_name, semantics: method_resolution.semantics, receiver: method_receiver, args: remaining, result_type: bridge_result_type, scope: scope)), builtin_positional_arity_diags(func_name: func_name, typed_args: typed_args, scope: scope, span: span))))
           }
         } else if !callee_is_body_binding && v1.compiler.infer_method.is_empty_map_constructor(name: func_name) && match v1.compiler.infer_lookup.resolved_plain_call_target_for_outcome(outcome: call_target) { v1.std.core.RuntimePrimitiveCall { primitive_name: _, projected_from: _ } => true, _ => false } {
           let bare_m = v1.compiler.infer_types.bare_map_node()
@@ -9489,7 +9520,7 @@ fn infer_expr_body(texpr: v1.std.core.Node, scope: InferScope, expected: v1.std.
               span: span,
               name_span: v1.std.core.node_name_span(n: texpr)
             ),
-            emissions: infer_emissions_concat(left: arg_emissions, right: infer_emissions_of_diagnostics(diagnostics: concat(result_declaration_diags, concat(tier2b.kernel_diags, concat(builtin_text_argument_crossing_diags(func_name: func_name, typed_args: typed_args, scope: scope), concat(builtin_argument_inhabitance_diags(func_name: func_name, typed_args: typed_args, scope: scope), builtin_positional_arity_diags(func_name: func_name, typed_args: typed_args, scope: scope)))))))
+            emissions: infer_emissions_concat(left: arg_emissions, right: infer_emissions_of_diagnostics(diagnostics: concat(result_declaration_diags, concat(tier2b.kernel_diags, concat(builtin_text_argument_crossing_diags(func_name: func_name, typed_args: typed_args, scope: scope), concat(builtin_argument_inhabitance_diags(func_name: func_name, typed_args: typed_args, scope: scope), builtin_positional_arity_diags(func_name: func_name, typed_args: typed_args, scope: scope, span: span)))))))
           }
         } else {
           let callable_local = match v1.compiler.infer_sigs.call_target_local_binding(outcome: call_target) {
