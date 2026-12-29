@@ -1616,8 +1616,10 @@ mod compiler_tests {
         use crate::v1_compiler_compile::SourceFile;
         let sources = vec![
             std::rc::Rc::new(SourceFile { path: "fixtures/kernel_shadow/optional.dag".to_string(), content: "module std.optional\n\ntype Optional<T>\n  = Present { value: T }\n  | Absent\n".to_string() }),
+            std::rc::Rc::new(SourceFile { path: "fixtures/kernel_shadow/collision.dag".to_string(), content: "module hom.collision\n\ntype Optional\n  = CollisionWrapped { value: Int }\n  | CollisionEmpty\n".to_string() }),
+            std::rc::Rc::new(SourceFile { path: "fixtures/kernel_shadow/importer.dag".to_string(), content: "module hom.importer\n\ntype HeldChoice\n  = HeldOptional { held: hom.collision.Optional }\n  | HeldNothing\n".to_string() }),
             std::rc::Rc::new(SourceFile { path: "fixtures/kernel_shadow/plain.dag".to_string(), content: "module hom.plain\n\ntype PlainChoice\n  = PlainHeld { held: Optional<Int> }\n  | PlainNothing\n".to_string() }),
-            std::rc::Rc::new(SourceFile { path: "fixtures/kernel_shadow/user.dag".to_string(), content: "module hom.user\n\nimport hom.plain { PlainChoice }\n\nfn pick(p: PlainChoice) -> Int {\n  1\n}\n".to_string() }),
+            std::rc::Rc::new(SourceFile { path: "fixtures/kernel_shadow/user.dag".to_string(), content: "module hom.user\n\nimport hom.importer { HeldChoice }\nimport hom.plain { PlainChoice }\n\nfn pick(h: HeldChoice, p: PlainChoice) -> Int {\n  1\n}\n".to_string() }),
         ];
         let receipt = crate::v1_tests_claim_carrier_realization_census::typed_census_from_sources(
             std::rc::Rc::new(sources.into()),
@@ -1628,10 +1630,12 @@ mod compiler_tests {
                 .lines()
                 .skip(1)
                 .map(|l| l.split('\t').collect::<Vec<_>>())
-                .filter(|c| c[1] == enclosing && c[2] == "declaration_field" && c[3] == "Optional")
+                .filter(|c| c[1] == enclosing && c[2] == "declaration_field")
                 .map(|c| c[13].to_string())
                 .collect()
         };
+        let held = routes("HeldChoice");
+        assert!(!held.is_empty() && held.iter().all(|r| r == "carried_declaration:Resolved:hom.collision.Optional"), "the full-path Optional carries its declaration hom.collision.Optional, never the kernel:\n{receipt}");
         let plain = routes("PlainChoice");
         assert!(
             !plain.is_empty()
