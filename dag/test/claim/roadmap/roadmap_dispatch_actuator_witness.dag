@@ -833,7 +833,7 @@ test fn the_dedicated_worker_worktree_grant_sweeps_then_proves_and_never_touches
   let words = map(lab, c => extdeps.exec.command.argv_words(command: c))
   count(lab) == 2 && count(live) == 0
     && all(words, ws => any(ws, w => w == join([wt, "/.git"], "")) && any(ws, w => w == "-prune"))
-    && join(words[0], separator: "\0") == join(["find", wt, "-maxdepth", "32", "(", "-path", join([wt, "/.git"], ""), ")", "-prune", "-o", "-not", "-type", "l", "-user", "briansrls", "-exec", "chmod", "g+w", "{", "+", "(", "-type", "d", "-exec", "chmod", "g+s", "{", "+", ")"], separator: "\0")
+    && join(words[0], separator: "\0") == join(["find", wt, "-maxdepth", "32", "(", "-path", join([wt, "/.git"], ""), ")", "-prune", "-o", "-not", "-type", "l", "-user", "briansrls", "-exec", "chmod", "g+w", "{}", "+", "(", "-type", "d", "-exec", "chmod", "g+s", "{}", "+", ")"], separator: "\0")
     && any(words, ws => any(ws, w => w == "-group") && any(ws, w => w == "gunbc-attempt") && any(ws, w => w == "false"))
     && join(map(words, ws => if any(ws, w => w == "-group") { "P" } else { "S" }), separator: "") == "SP"
 }
