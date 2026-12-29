@@ -83,5 +83,23 @@ test fn witness_unknown_runner_name_yields_no_host() -> Bool {
 }
 
 test fn witness_api_fold_returns_one_population_per_fleet_host() -> Bool {
-  (gunbc.build_cache.build_cache_latency_probe.build_latency_population_from_actions_api(jobs: fixture_jobs(), window: fixture_window) |> length) == 4
+  let populations = gunbc.build_cache.build_cache_latency_probe.build_latency_population_from_actions_api(jobs: fixture_jobs(), window: fixture_window)
+  let host_names = map(populations, p => (p.host as String))
+  length(host_names) == 4
+    && match host_names |> skip(n: 0) |> first {
+      Present { value: h } => h == (gunbc.fleet.fleet_host_identity.operator_host_dc8318 as String)
+      Absent => false
+    }
+    && match host_names |> skip(n: 1) |> first {
+      Present { value: h } => h == (gunbc.fleet.fleet_host_identity.operator_host_c7e1f9 as String)
+      Absent => false
+    }
+    && match host_names |> skip(n: 2) |> first {
+      Present { value: h } => h == (gunbc.fleet.fleet_host_identity.operator_host_74c35a as String)
+      Absent => false
+    }
+    && match host_names |> skip(n: 3) |> first {
+      Present { value: h } => h == (gunbc.fleet.fleet_host_identity.operator_host_ab7230 as String)
+      Absent => false
+    }
 }
