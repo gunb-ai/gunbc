@@ -32,6 +32,23 @@ test fn two_r9700_cards_share_a_recipe_only_when_configs_match() -> Bool {
   count(gunbc.instruments.gpu_efficiency_matrix.live_recipes(snapshot: rows)) == 0
 }
 
+fn budget_text_of(outcome: gunbc.fleet.gpu_cap_policy_derivation.DerivedCapOutcome) -> std.types.List<String> {
+  map(gunbc.instruments.fleet_gpu_thermal.hosts().take(n: 1), h => gunbc.instruments.gpu_efficiency_matrix.electrical(host: h.endpoint, rows: [gunbc.fleet.gpu_cap_policy_derivation.DerivedCapRow {
+    host: h.id,
+    subject: gunbc.fleet.gpu_cap_policy_derivation.UnidentifiedCards { reported: "fixture" as std.types.NonEmptyStr, count: 1, reading: "fixture" as std.types.NonEmptyStr },
+    target: std.optional.Absent,
+    outcome: outcome,
+    decision: gunbc.fleet.gpu_cap_policy_derivation.NoOperatorDecision,
+  }]))
+}
+
+test fn a_cap_resting_on_an_assumption_is_not_reported_as_a_settled_budget() -> Bool {
+  let fits = gunbc.fleet.gpu_cap_policy_derivation.PolicyDefaultFits { tightest: std.optional.Absent, slack: std.measure.watt(count: 0) }
+  budget_text_of(outcome: gunbc.fleet.gpu_cap_policy_derivation.CapDerivedConditionally { cap: std.measure.watt(count: 210), allocation: fits, conditions: [] }) == ["host-budget-conditional"]
+    && budget_text_of(outcome: gunbc.fleet.gpu_cap_policy_derivation.CapDerived { cap: std.measure.watt(count: 210), allocation: fits }) == ["check-device-allocation"]
+    && budget_text_of(outcome: gunbc.fleet.gpu_cap_policy_derivation.CapWithheld { causes: [] }) == ["host-budget-unresolved"]
+}
+
 test fn absent_sensor_cannot_turn_into_idle_device() -> Bool {
   let d = gunbc.instruments.gpu_efficiency_matrix.device(row: "0000:c3:00.0 host=dan.test AMD-1002:7551 vram-MiB=32624 used-MiB=unknown heat-unread")
   d.amd && d.used_mib < 0 && d.thermal_hold && d.power == ""

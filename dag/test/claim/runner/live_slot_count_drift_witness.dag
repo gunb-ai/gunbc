@@ -1,0 +1,147 @@
+module test.claim.runner.live_slot_count_drift_witness
+
+
+fn srv4_subject() -> gunbc.runner.runner_host_file_converge.RunnerHostFileSubject? {
+  match gunbc.runner.runner_host_file_converge.runner_host_file_subject(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230) {
+    gunbc.runner.runner_host_file_converge.RunnerHostFileSubjectAdmitted { subject: s } => std.optional.Present { value: s }
+    _ => std.optional.Absent
+  }
+}
+
+fn unit(name: std.types.NonEmptyStr, activity: gunbc.runner.runner_host_file_converge.SlotActivity) -> gunbc.runner.runner_host_file_converge.RunnerSlotUnitResult {
+  gunbc.runner.runner_host_file_converge.RunnerSlotUnitResult {
+    unit: name,
+    standing: gunbc.runner.runner_host_file_converge.SlotTeardownEffective,
+    reload: gunbc.runner.runner_host_file_converge.SlotReloadNotPending,
+    reach: gunbc.runner.runner_host_file_converge.ReachesLiveCgroup,
+    activity: activity,
+  }
+}
+
+fn counted(subject: gunbc.runner.runner_host_file_converge.RunnerHostFileSubject, units: std.types.List<gunbc.runner.runner_host_file_converge.RunnerSlotUnitResult>) -> gunbc.runner.runner_host_file_converge.RunnerSlotCount {
+  gunbc.runner.runner_host_file_converge.runner_slot_count(subject: subject, population: gunbc.runner.runner_host_file_converge.SlotPopulationObserved { units: units })
+}
+
+fn all_running(subject: gunbc.runner.runner_host_file_converge.RunnerHostFileSubject) -> std.types.List<gunbc.runner.runner_host_file_converge.RunnerSlotUnitResult> {
+  map(subject.desired_units, d => unit(name: d, activity: gunbc.runner.runner_host_file_converge.SlotRuns))
+}
+
+test fn a_host_running_every_declared_slot_reports_no_difference() -> Bool {
+  match srv4_subject() {
+    std.optional.Absent => false
+    std.optional.Present { value: s } => match counted(subject: s, units: all_running(subject: s)) {
+      gunbc.runner.runner_host_file_converge.SlotCountAsDeclared { count: n } => n > 0 && n == std.algebra.length(xs: s.desired_units)
+      _ => false
+    }
+  }
+}
+
+test fn a_declared_slot_stopped_by_hand_is_named() -> Bool {
+  match srv4_subject() {
+    std.optional.Absent => false
+    std.optional.Present { value: s } => match first(s.desired_units) {
+      std.optional.Absent => false
+      std.optional.Present { value: off } =>
+        let units = concat([unit(name: off, activity: gunbc.runner.runner_host_file_converge.SlotStopped)], filter(all_running(subject: s), u => (u.unit as String) != (off as String)))
+        let count = counted(subject: s, units: units)
+        match count {
+          gunbc.runner.runner_host_file_converge.SlotCountDiffers { declared: d, running: r, stopped: st, retiring: rt, hand_started: x } =>
+            d == r + 1 && map(st, n => n as String) == [off as String] && std.algebra.length(xs: x) == 0 && std.algebra.length(xs: rt) == 0
+              && contains(gunbc.runner.runner_host_file_converge.runner_slot_count_line(count: count), off as String)
+          _ => false
+        }
+    }
+  }
+}
+
+test fn a_runner_started_by_hand_is_named_and_never_a_drain_candidate() -> Bool {
+  match srv4_subject() {
+    std.optional.Absent => false
+    std.optional.Present { value: s } =>
+      let hand: std.types.NonEmptyStr = "actions-runner@hand-started.service"
+      let count = counted(subject: s, units: concat(all_running(subject: s), [unit(name: hand, activity: gunbc.runner.runner_host_file_converge.SlotRuns)]))
+      match count {
+        gunbc.runner.runner_host_file_converge.SlotCountDiffers { declared: d, running: r, stopped: st, retiring: rt, hand_started: x } =>
+          r == d + 1 && std.algebra.length(xs: st) == 0 && std.algebra.length(xs: rt) == 0 && map(x, n => n as String) == [hand as String]
+            && !any(gunbc.runner.runner_host_file_converge.runner_host_drain_units(subject: s), u => (u as String) == (hand as String))
+        _ => false
+      }
+  }
+}
+
+test fn an_unread_host_is_not_reported_as_matching() -> Bool {
+  match srv4_subject() {
+    std.optional.Absent => false
+    std.optional.Present { value: s } => match gunbc.runner.runner_host_file_converge.runner_slot_count(subject: s, population: gunbc.runner.runner_host_file_converge.SlotPopulationUnobservable { reason: "no route" }) {
+      gunbc.runner.runner_host_file_converge.SlotCountUnread { reason: r } => r == "no route"
+      _ => false
+    }
+  }
+}
+
+fn shown(unit: String, activity: String) -> String {
+  join(["Id=", unit, "\nLoadState=loaded\nNeedDaemonReload=no\nExitType=main\nKillMode=control-group\n", activity, "ControlGroup=/system.slice/x\nCPUQuotaPerSecUSec=1s\nEnvironment=A=b"], "")
+}
+
+fn counted_from_show(activity: String) -> gunbc.runner.runner_host_file_converge.RunnerSlotCount? {
+  match srv4_subject() {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: s } => std.optional.Present { value: counted(subject: s, units: gunbc.runner.runner_host_file_converge.classify_runner_slot_population_with_fabric(
+      units: s.desired_units,
+      fabric: s.fabric_units,
+      retirements: [],
+      show_stdout: join(map(s.desired_units, d => shown(unit: d as String, activity: activity)), "\n\n"),
+      expect: gunbc.runner.runner_host_file_converge.runner_slot_expectation(per_slot: std.measure.hardware_thread_count(count: 1), fragment_delivered: false, residue_absent: true),
+    )) }
+  }
+}
+
+fn is_unread(count: gunbc.runner.runner_host_file_converge.RunnerSlotCount?) -> Bool {
+  match count {
+    std.optional.Present { value: gunbc.runner.runner_host_file_converge.SlotCountUnread { reason: _ } } => true
+    _ => false
+  }
+}
+
+test fn slots_systemd_reports_active_are_counted_as_running() -> Bool {
+  match counted_from_show(activity: "ActiveState=active\n") {
+    std.optional.Present { value: gunbc.runner.runner_host_file_converge.SlotCountAsDeclared { count: _ } } => true
+    _ => false
+  }
+}
+
+test fn a_slot_whose_state_systemd_did_not_report_is_unread() -> Bool {
+  is_unread(count: counted_from_show(activity: ""))
+}
+
+test fn a_slot_in_a_state_we_do_not_know_is_unread() -> Bool {
+  is_unread(count: counted_from_show(activity: "ActiveState=surprising\n"))
+}
+
+test fn a_slot_that_is_stopping_is_not_counted_as_running() -> Bool {
+  match counted_from_show(activity: "ActiveState=deactivating\n") {
+    std.optional.Present { value: gunbc.runner.runner_host_file_converge.SlotCountDiffers { declared: d, running: n, stopped: st, retiring: _, hand_started: _ } } => n == 0 && d > 0 && std.algebra.length(xs: st) == d
+    _ => false
+  }
+}
+
+test fn a_retiring_runner_and_a_hand_started_one_are_told_apart() -> Bool {
+  match srv4_subject() {
+    std.optional.Absent => false
+    std.optional.Present { value: s } => match first(filter(s.retired_units, u => !any(s.desired_units, d => (d as String) == (u as String)))) {
+      std.optional.Absent => false
+      std.optional.Present { value: retiree } =>
+        let hand: std.types.NonEmptyStr = "actions-runner@hand-started.service"
+        let count = counted(subject: s, units: concat(all_running(subject: s), [
+          unit(name: retiree, activity: gunbc.runner.runner_host_file_converge.SlotRuns),
+          unit(name: hand, activity: gunbc.runner.runner_host_file_converge.SlotRuns),
+        ]))
+        match count {
+          gunbc.runner.runner_host_file_converge.SlotCountDiffers { declared: _, running: _, stopped: _, retiring: r, hand_started: h } =>
+            map(r, n => n as String) == [retiree as String] && map(h, n => n as String) == [hand as String]
+              && contains(gunbc.runner.runner_host_file_converge.runner_slot_count_line(count: count), join(["still running while being retired: ", retiree as String, "; started by hand (reported, not drained): ", hand as String], ""))
+          _ => false
+        }
+    }
+  }
+}

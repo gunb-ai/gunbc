@@ -93,7 +93,7 @@ fn context(items: std.types.List<gunbc.roadmap.piece_snapshot.Item>, more: std.t
 
 fn heads(items: std.types.List<gunbc.roadmap.piece_snapshot.Item>, more: std.types.List<gunbc.roadmap.piece_snapshot.Pull> = []) -> std.types.List<String> {
   let ctx = context(items: items, more: more)
-  map(filter(items, i => gunbc.roadmap.piece_recorder.queue_head(ctx: ctx, item: i)), i => i.piece.id as String)
+  map(filter(items, i => gunbc.roadmap.piece_recorder.queue_head(s: ctx.snapshot, item: i)), i => i.piece.id as String)
 }
 
 test fn a_corrected_piece_is_judged_before_the_finished_work_it_paused() -> Bool {
@@ -138,6 +138,7 @@ test fn a_new_judgement_ends_the_one_it_overtook() -> Bool {
   let next = queued_piece(id: "next", needs: [], state: "finished", verdict: "", sequence: 2)
   match gunbc.roadmap.piece_recorder.lease(ctx: context(items: [overtaken, next], more: [naming(item: overtaken, merged: 0)]), item: next) {
     gunbc.roadmap.piece_recorder.Refuse { reason: _ } => false
+    gunbc.roadmap.piece_recorder.Later { reason: _ } => false
     gunbc.roadmap.piece_recorder.Append { events: written, token: _ } => count(written) == 2 && match written.first() {
       Absent => false
       Present { value: e } => {

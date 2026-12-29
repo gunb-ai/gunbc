@@ -983,30 +983,13 @@ fn check_remote_identity() -> Result<(), RemoteClientUnavailable> {
     Ok(())
 }
 
-/// The operation whose operands the remote client answers together
-/// (`gunbc.compute.remote_build_client` `remote_build_operator_cli_test_word`).
-const REMOTE_TEST_OPERATION: &str = "test";
-
-/// Operands are joined by this line break for the client
-/// (`gunbc.compute.remote_build_client` `remote_build_operator_cli_target_separator`).
+/// One invocation's operands cross into the client as one `targets` argument joined by this line
+/// break (`gunbc.compute.remote_build_client` `remote_build_operator_cli_target_separator`); the
+/// client splits them and decides what they mean for the operation.
 pub(super) const REMOTE_TARGET_SEPARATOR: &str = "\n";
 
-/// The requests one remote invocation sends: a test invocation's labels are ONE request, so one
-/// snapshot is taken and one build demanded however many labels it names -- a request per label
-/// snapshotted and built once per label. A compile names one entry per request, so it stays one
-/// request per operand.
-pub(super) fn remote_dispatch_batches(operation: &str, operands: &[String]) -> Vec<String> {
-    if operation == REMOTE_TEST_OPERATION {
-        vec![operands.join(REMOTE_TARGET_SEPARATOR)]
-    } else {
-        operands.to_vec()
-    }
-}
-
 /// A cold binary slice binds the process to its export directory. Resolve it once, and hold its
-/// one memory charge until the last operand has finished. Each of `targets` is one request
-/// ([`remote_dispatch_batches`]): a test invocation's labels arrive as one, joined by
-/// [`REMOTE_TARGET_SEPARATOR`].
+/// one memory charge until the last operand has finished.
 pub(super) fn try_remote_dag_operations<'a>(
     operation: &str,
     targets: &'a [String],
@@ -1622,28 +1605,6 @@ mod tests {
             memory: Box::new(roomy),
             verb: "t".to_string(),
         }
-    }
-
-    #[test]
-    fn a_test_invocations_labels_are_one_dispatch_and_a_compiles_entries_are_one_each() {
-        let labels: Vec<String> = [
-            "//test/claim/a_witness:f",
-            "//test/claim/a_witness:g",
-            "//test/claim/b_witness:all",
-        ]
-        .iter()
-        .map(|l| l.to_string())
-        .collect();
-        assert_eq!(
-            remote_dispatch_batches("test", &labels),
-            vec!["//test/claim/a_witness:f\n//test/claim/a_witness:g\n//test/claim/b_witness:all".to_string()],
-            "two claims of one witness and a third label are one request, so the invocation takes one snapshot"
-        );
-        assert_eq!(
-            remote_dispatch_batches("compile", &labels),
-            labels,
-            "a compile request names one entry, so each operand is its own request"
-        );
     }
 
     #[test]

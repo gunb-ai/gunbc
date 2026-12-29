@@ -482,7 +482,7 @@ fn w_twelve_label_selections() -> std.types.List<gunbc.compute.test_selection.Te
 }
 
 fn w_one_invocation_modules(selections: std.types.List<gunbc.compute.test_selection.TestSelection>) -> std.types.List<gunbc.compute.remote_build.RemoteClaimModule> {
-  match gunbc.compute.remote_build_client.remote_test_request_of(selection: gunbc.compute.remote_build_client.remote_test_selection_union(selections: selections)) {
+  match gunbc.compute.remote_build_client.remote_test_request_of(selection: gunbc.compute.test_selection.join_selections(selections: selections).selection) {
     gunbc.compute.remote_build_client.RemoteTestSend { modules, packs: _ } => modules
     gunbc.compute.remote_build_client.RemoteTestNotSent { step: _, detail: _ } => []
   }
@@ -531,7 +531,7 @@ test fn a_label_refused_by_selection_refuses_the_whole_invocation_before_anythin
   let refused = gunbc.compute.test_selection.TestSelectionRefused { cause: gunbc.compute.test_selection.SelectionAllDeclined {
     pattern: "//test/claim/long_witness:all", long_home: 0, fixture_home: 0, cost_debt: 1, declined: ["test.claim.long_witness.slow: cost debt roster"],
   } }
-  match gunbc.compute.remote_build_client.remote_test_request_of(selection: gunbc.compute.remote_build_client.remote_test_selection_union(selections: concat(w_twelve_label_selections(), [refused]))) {
+  match gunbc.compute.remote_build_client.remote_test_request_of(selection: gunbc.compute.test_selection.join_selections(selections: concat(w_twelve_label_selections(), [refused])).selection) {
     gunbc.compute.remote_build_client.RemoteTestSend { modules: _, packs: _ } => false
     gunbc.compute.remote_build_client.RemoteTestNotSent { step, detail } => step == "selection" && std.algebra.string_contains(s: detail, pattern: "all-declined: ")
   }
@@ -544,4 +544,77 @@ test fn a_declared_row_beside_claim_labels_refuses_and_names_running_it_alone() 
     std.process.ExitFailure { code: _, reason: _ } => false
     std.process.ExitSuccess => false
   }
+}
+
+test fn a_label_that_selects_nothing_beside_held_labels_reads_as_exit_2_and_is_named() -> Bool {
+  let gone = gunbc.compute.test_selection.TestSelectionRefused { cause: gunbc.compute.test_selection.SelectionNoModule { pattern: "//test/claim/gone_witness:all", storage_path: "dag/test/claim/gone_witness.dag", nearest_namespace: none } }
+  let selections = concat(w_label_selections(stems: ["a", "b"]), [gone])
+  let chosen = gunbc.compute.test_selection.join_selections(selections: selections)
+  let modules = w_one_invocation_modules(selections: selections)
+  let run = gunbc.compute.remote_build_client.remote_test_rounds(modules: modules, send: ops => w_ran(results: flat_map(ops, op => w_result_of(op: op, answer: w_serve(asked: w_op_modules(op: op), kill: none, failed: [], unobserved: [])))))
+  let receipt = extdeps.languages.json.emit.serialize_json(v: gunbc.compute.remote_build_client.remote_test_receipt_json(run: run, unfound: chosen.unfound))
+  count(modules) == 2
+    && gunbc.compute.remote_build_client.remote_test_exit_status(run: run) == 0
+    && gunbc.compute.remote_build_client.remote_test_invocation_status(run: run, unfound: chosen.unfound) == 2
+    && std.algebra.string_contains(s: receipt, pattern: "\"unfound\": [\"//test/claim/gone_witness:all\"]")
+    && std.algebra.string_contains(s: receipt, pattern: "\"exit\": \"2\"")
+    && std.algebra.string_contains(s: gunbc.compute.remote_build_client.remote_test_summary_line(run: run, receipt_path: "r", unfound: chosen.unfound), pattern: "labels that selected no claim: //test/claim/gone_witness:all")
+}
+
+test fn a_refused_request_keeps_the_hosts_reason() -> Bool {
+  gunbc.compute.remote_build_client.remote_test_answer_words(a: gunbc.compute.remote_build.HostRefusedRequest { detail: "too old" }) == "the host answered request-refused: too old"
+    && gunbc.compute.remote_build_client.remote_test_answer_words(a: gunbc.compute.remote_build.HostRefusedRequest { detail: "\{\"operation\": \"claims\", \"cause\": \"too old" }) == "the host answered request-refused: too old"
+    && gunbc.compute.remote_build_client.remote_test_answer_words(a: gunbc.compute.remote_build.HostOutcomeUnknown { detail: "lost" }) != "the host answered request-refused: lost"
+}
+
+fn outcome_word(value: extdeps.languages.json.emit.JsonValue, key: String = "outcome") -> String {
+  match gunbc.compute.remote_build_client.remote_test_claim_outcome(claim: extdeps.languages.json.emit.json_object(members: [extdeps.languages.json.emit.json_kv(key: key, value: value)])) {
+    gunbc.compute.remote_build_client.ClaimOutcomeMalformed => "malformed"
+    gunbc.compute.remote_build_client.ClaimOutcomeOf { outcome } => match outcome { std.optional.Present { value: w } => w  std.optional.Absent => "none" }
+  }
+}
+
+test fn an_outcome_that_is_not_a_word_is_never_read_as_missing() -> Bool {
+  outcome_word(value: extdeps.languages.json.emit.json_bool(b: false)) == "malformed" && outcome_word(value: extdeps.languages.json.emit.JsonNull) == "malformed"
+    && outcome_word(value: extdeps.languages.json.emit.json_string(s: "Pass")) == "Pass" && outcome_word(value: extdeps.languages.json.emit.json_string(s: "x"), key: "label") == "none"
+}
+
+fn answer_defect(text: String) -> Bool {
+  match extdeps.languages.json.parse.parse_json_document(s: text) {
+    extdeps.languages.json.parse.JsonDocumentParsed { value } => gunbc.compute.remote_build_client.remote_test_answer_defect(answered: value) != std.optional.Absent
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap: _ } => false
+  }
+}
+
+test fn a_refusal_counts_only_with_an_empty_list_of_claims() -> Bool {
+  !answer_defect(text: "\{\"outcome\":\{\"refusal\":\"x\"\},\"claims\":[]\}") && !answer_defect(text: "\{\"outcome\":\{\},\"claims\":[1]\}")
+    && answer_defect(text: "\{\"outcome\":\{\"refusal\":\"x\"\},\"claims\":[1]\}") && answer_defect(text: "\{\"outcome\":\{\"refusal\":\"x\"\},\"claims\":false\}")
+    && answer_defect(text: "\{\"outcome\":\{\"refusal\":\"x\"\}\}") && answer_defect(text: "\{\"outcome\":\{\"refusal\":false\},\"claims\":[]\}")
+    && answer_defect(text: "\{\"outcome\":\{\"refusal\":null\},\"claims\":[1]\}") && answer_defect(text: "\{\"outcome\":null,\"claims\":[1]\}")
+    && answer_defect(text: "\{\"outcome\":\{\"ending\":\"refused_by_infrastructure\"\},\"claims\":[1]\}")
+}
+
+fn w_reordered(op: gunbc.compute.remote_build.RemoteBuildOperation, twice: Bool) -> gunbc.compute.remote_build.RemoteBuildHostAnswer? {
+  let results = map(flat_map(w_op_modules(op: op), m => w_member_of(m: m)), m => w_held_as_the_host_decides(m: m, failed: [], unobserved: [], over_budget: [], unjudged: []))
+  w_answer_of(results: if twice { concat(results.take(n: 1), results.take(n: 1)) } else { std.algebra.list_reverse(xs: results) }, body: "")
+}
+
+fn w_reordered_run(twice: Bool) -> gunbc.compute.remote_build_client.RemoteTestRounds {
+  gunbc.compute.remote_build_client.remote_test_rounds(modules: gunbc.compute.remote_build_client.remote_test_claim_modules(selections: w_two_modules()), send: ops => w_ran(results: flat_map(ops, op => w_result_of(op: op, answer: w_reordered(op: op, twice: twice)))))
+}
+
+test fn answers_are_matched_by_name_whatever_their_order() -> Bool {
+  w_modules_words(run: w_reordered_run(twice: false)) == ["dag/test/claim/a_witness.dag claims:2", "dag/test/claim/b_witness.dag claims:1"]
+    && all(w_modules_words(run: w_reordered_run(twice: true)), w => std.algebra.string_contains(s: w, pattern: " no-result:"))
+}
+
+fn w_settled_claims(outcome: gunbc.compute.work_request.WorkOutcome) -> Int {
+  count(gunbc.compute.restricted_compile_serve.restricted_claim_settled_verdicts(
+    result: gunbc.compute.work_provider_local.ProvideFresh { outcome: outcome, document: "", host_record: gunbc.compute.work_provider_local.HostRecordWritten },
+    verdicts: [gunbc.compute.restricted_compile_serve.RestrictedClaimVerdict { label: "a", verdict: gunbc.target_invocation.ClaimHeld, outcome: none, eval_step_standing: none, line: "" }]))
+}
+
+test fn a_result_refused_after_its_tests_ran_carries_no_verdict() -> Bool {
+  w_settled_claims(outcome: gunbc.compute.work_request.WorkRefusedByInfrastructure { identity: "i", cause: gunbc.compute.work_request.BuildEnvironmentUnreread { reason: "r" } }) == 0
+    && w_settled_claims(outcome: gunbc.compute.work_request.WorkSucceeded { identity: "i", outputs: [], log_path: gunbc.compute.restricted_compile_serve.restricted_compile_stored_log_locator }) == 1
 }

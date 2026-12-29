@@ -1204,9 +1204,28 @@ fn apply_belt_unit_leg(step: String, dest: std.types.NonEmptyStr, file: extdeps.
   apply_staged_leg(step: step, dest: dest as String, payload: apply_unit_text(file_text: extdeps.systemd.unit_file.serialize_systemd_unit_file(file: file)))
 }
 
+fn apply_piece_acceptor_unit_legs(spec: gunbc.live_deploy.spec.DeploymentSpec, standing: gunbc.live_deploy.piece_acceptor_unit.Standing) -> std.types.List<DeployApplyLeg> {
+  match standing {
+    gunbc.live_deploy.piece_acceptor_unit.Running => [
+      apply_belt_unit_leg(step: "piece-acceptor-unit", dest: gunbc.live_deploy.spec.deployment_piece_acceptor_unit_path(names: spec.names), file: gunbc.live_deploy.piece_acceptor_unit.service_file(spec: spec)),
+      apply_belt_unit_leg(step: "piece-acceptor-timer", dest: gunbc.live_deploy.spec.deployment_piece_acceptor_timer_unit_path(names: spec.names), file: gunbc.live_deploy.piece_acceptor_unit.timer_file(spec: spec)),
+    ]
+    _ => []
+  }
+}
+
+fn apply_piece_acceptor_switch_legs(spec: gunbc.live_deploy.spec.DeploymentSpec, standing: gunbc.live_deploy.piece_acceptor_unit.Standing) -> std.types.List<DeployApplyLeg> {
+  match standing {
+    gunbc.live_deploy.piece_acceptor_unit.Running => apply_enable_restart_legs(step: "piece-acceptor-timer", unit: gunbc.live_deploy.spec.deployment_piece_acceptor_timer_unit_name(names: spec.names))
+    gunbc.live_deploy.piece_acceptor_unit.SwitchedOff => apply_leftover_timer_legs(step: "piece-acceptor-timer-retire", unit: gunbc.live_deploy.spec.deployment_piece_acceptor_timer_unit_name(names: spec.names), path: gunbc.live_deploy.spec.deployment_piece_acceptor_timer_unit_path(names: spec.names))
+    gunbc.live_deploy.piece_acceptor_unit.NotHere => []
+  }
+}
+
 fn deploy_apply_belt_legs(spec: gunbc.live_deploy.spec.DeploymentSpec, path: std.types.NonEmptyStr) -> std.types.List<DeployApplyLeg> {
   let instance_root = spec.service.instance_root as String
   let n = spec.names
+  let acceptor = gunbc.live_deploy.piece_acceptor_unit.standing(spec: spec, mode: gunbc.roadmap.piece_switch.mode)
   let pair_install_legs = match spec.service.pair_delivery {
     gunbc.live_deploy.spec.PairDelivered { base_root: base_root } => [
       apply_belt_unit_leg(step: "belt-pair-delivery-service", dest: gunbc.live_deploy.spec.deployment_pair_delivery_unit_path(names: n), file: gunbc.live_deploy.emit.live_deploy_belt_pair_delivery_unit_file(spec: spec, base_root: base_root)),
@@ -1243,7 +1262,7 @@ fn deploy_apply_belt_legs(spec: gunbc.live_deploy.spec.DeploymentSpec, path: std
       apply_belt_unit_leg(step: "belt-answer-path-unit", dest: gunbc.live_deploy.spec.deployment_belt_answer_path_unit_path(names: n), file: gunbc.live_deploy.emit.live_deploy_belt_answer_path_unit_file(spec: spec)),
       apply_belt_unit_leg(step: "belt-exit-path-unit", dest: path, file: gunbc.live_deploy.emit.live_deploy_belt_exit_path_unit_file(spec: spec)),
       ],
-      pair_install_legs,
+      concat(pair_install_legs, apply_piece_acceptor_unit_legs(spec: spec, standing: acceptor)),
       [
       apply_root_leg(step: "belt-daemon-reload", argv: extdeps.systemd.systemctl.systemctl_daemon_reload_argv()),
       apply_systemctl_leg(step: "belt-exit-drain-enable", action: Enable, unit: gunbc.live_deploy.spec.deployment_belt_exit_drain_service_unit_name(names: n)),
@@ -1256,7 +1275,7 @@ fn deploy_apply_belt_legs(spec: gunbc.live_deploy.spec.DeploymentSpec, path: std
           apply_enable_restart_legs(step: "belt-answer-path", unit: gunbc.live_deploy.spec.deployment_belt_answer_path_unit_name(names: n)),
           apply_enable_restart_legs(step: "belt-credential-recovery-timer", unit: gunbc.live_deploy.spec.deployment_belt_credential_recovery_timer_unit_name(names: n)),
           apply_enable_restart_legs(step: "belt-standings-refresh-timer", unit: gunbc.live_deploy.spec.deployment_belt_standings_refresh_timer_unit_name(names: n)),
-          pair_switch_legs,
+          concat(pair_switch_legs, apply_piece_acceptor_switch_legs(spec: spec, standing: acceptor)),
         ),
       ),
       apply_leftover_timer_legs(step: "belt-retired-timer-retire", unit: gunbc.live_deploy.spec.deployment_retired_belt_timer_unit_name(names: n), path: gunbc.live_deploy.spec.deployment_retired_belt_timer_unit_path(names: n)),

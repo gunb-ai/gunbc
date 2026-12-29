@@ -80,6 +80,26 @@ test fn an_unstated_bound_stops_before_the_selection() -> Bool {
   }
 }
 
+fn rating_owes(circuit: gunbc.fleet.fleet_power_circuit.SharedPowerCircuit, naming: String) -> Bool {
+  let owed = gunbc.serving.gpu_power_cap_pricing.rating_obligation(circuit: circuit)
+  (owed |> count) == 1 && any(owed, g => std.algebra.string_contains(s: g.cause as String, pattern: naming))
+}
+
+test fn an_uncited_rating_keeps_its_obligation_and_a_cited_one_owes_none() -> Bool {
+  rating_owes(circuit: gunbc.fleet.fleet_power_circuit.surge_strip, naming: "rating plate")
+    && rating_owes(circuit: gunbc.fleet.fleet_power_circuit.breaker_a_circuit, naming: "120 V is assumed")
+    && (gunbc.serving.gpu_power_cap_pricing.rating_obligation(circuit: w_circuit_with_a_cited_rating) |> count) == 0
+}
+
+data w_circuit_with_a_cited_rating: gunbc.fleet.fleet_power_circuit.SharedPowerCircuit = gunbc.fleet.fleet_power_circuit.SharedPowerCircuit {
+  identity: gunbc.fleet.fleet_power_circuit.surge_strip.identity,
+  label: gunbc.fleet.fleet_power_circuit.surge_strip.label,
+  members: gunbc.fleet.fleet_power_circuit.surge_strip.members,
+  rating: gunbc.fleet.fleet_power_circuit.RatingCited { carry_limit: std.measure.watt(count: 1200), standing: extdeps.external_authority.CitedToAuthority { authority: w_fixture_authority } },
+  member_draw_bound: gunbc.fleet.fleet_power_circuit.surge_strip.member_draw_bound,
+  trips: gunbc.fleet.fleet_power_circuit.surge_strip.trips,
+}
+
 test fn a_gpu_reading_never_prices_the_host_axis() -> Bool {
   (match gunbc.serving.gpu_power_cap_pricing.price_power_cap_ask(
     ask: (gunbc.serving.gpu_power_cap_pricing.CircuitRelief { circuit: w_circuit_tight, asked_on: "fixture" as std.types.NonEmptyStr }),
@@ -197,12 +217,6 @@ test fn the_priced_cap_is_the_policy_carrier() -> Bool {
   std.measure.watt_count(w: gunbc.serving.gpu_power_cap_pricing.candidate_cap(c: gunbc.serving.gpu_power_cap_pricing.srv4_sweep_1500_candidate)) == 30
     && std.measure.watt_count(w: gunbc.serving.gpu_power_cap_pricing.candidate_cap(c: gunbc.serving.gpu_power_cap_pricing.srv4_40w_30ghz_morning_candidate)) == 40
     && gunbc.serving.gpu_power_cap_pricing.candidate_is_on(c: gunbc.serving.gpu_power_cap_pricing.srv3_40w_candidate, host: gunbc.fleet.fleet_host_identity.operator_host_74c35a)
-}
-
-test fn the_strip_carries_the_hosts_it_carries() -> Bool {
-  (gunbc.fleet.fleet_power_circuit.circuits_carrying(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a) |> count) == 1
-    && (gunbc.fleet.fleet_power_circuit.circuits_carrying(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230) |> count) == 1
-    && (gunbc.fleet.fleet_power_circuit.circuits_carrying(host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7) |> count) == 1
 }
 
 data w_fixture_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {

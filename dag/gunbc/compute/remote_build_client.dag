@@ -2,15 +2,11 @@ module gunbc.compute.remote_build_client
 
 
 data remote_build_client_git_program: String = "git"
-data remote_build_client_identity_file_child: String = ".ssh/gunbc-remote-build"
-data remote_build_client_job_root_child: String = "ssh-job"
 data remote_build_client_job_root_mode: String = "700"
-
-data remote_build_client_identity_file_variable: String = "GUNBC_REMOTE_BUILD_IDENTITY_FILE"
 
 fn remote_build_client_identity_file() -> std.types.NonEmptyStr? {
   remote_build_client_identity_file_of(
-    named: gunbc.environment_value.environment_value_trimmed(name: remote_build_client_identity_file_variable as std.types.NonEmptyStr),
+    named: gunbc.environment_value.environment_value_trimmed(name: gunbc.compute.remote_build_client_identity.remote_build_client_identity_file_variable as std.types.NonEmptyStr),
     home: gunbc.environment_value.environment_value_trimmed(name: "HOME" as std.types.NonEmptyStr),
   )
 }
@@ -27,7 +23,7 @@ fn remote_build_client_home_identity_file_of(home: String?) -> std.types.NonEmpt
   match home {
     std.optional.Absent => none
     std.optional.Present { value: h } =>
-      if std.algebra.trim(s: h) == "" { none } else { std.optional.Present { value: join([std.algebra.trim(s: h), "/", remote_build_client_identity_file_child], "") as std.types.NonEmptyStr } }
+      if std.algebra.trim(s: h) == "" { none } else { std.optional.Present { value: join([std.algebra.trim(s: h), "/", gunbc.compute.remote_build_client_identity.remote_build_client_identity_file_child], "") as std.types.NonEmptyStr } }
   }
 }
 
@@ -42,11 +38,30 @@ type RemoteBuildClientJobRoot
 data remote_build_client_receipt_root: String = ".gunbc-remote-receipts"
 
 fn remote_build_client_job_root_under(receipt_root: String) -> String {
-  join([receipt_root, "/", remote_build_client_job_root_child], "")
+  join([receipt_root, "/", gunbc.compute.remote_build_client_identity.remote_build_client_job_root_child], "")
 }
 
-fn remote_build_client_job_root() -> String {
-  remote_build_client_job_root_under(receipt_root: remote_build_client_receipt_root)
+fn remote_build_client_job_root_handed(handed: String?, receipt_root: String) -> RemoteBuildClientJobRoot {
+  match handed {
+    std.optional.Absent => JobRootReady { path: remote_build_client_job_root_under(receipt_root: receipt_root) }
+    std.optional.Present { value: v } =>
+      if std.algebra.trim(s: v) == "" {
+        JobRootReady { path: remote_build_client_job_root_under(receipt_root: receipt_root) }
+      } else {
+        if !starts_with(s: std.algebra.trim(s: v), prefix: "/") {
+          JobRootRefused { cause: join(["remote-build: the handed job root ", std.algebra.trim(s: v), " is not an absolute path, so the job root would be joined on the working directory"], "") }
+        } else {
+          JobRootReady { path: join([std.algebra.trim(s: v), "/", gunbc.compute.remote_build_client_identity.remote_build_client_job_root_child], "") }
+        }
+      }
+  }
+}
+
+fn remote_build_client_job_root_placed() -> RemoteBuildClientJobRoot {
+  remote_build_client_job_root_handed(
+    handed: gunbc.environment_value.environment_value_trimmed(name: gunbc.compute.remote_build_client_identity.remote_build_client_job_root_variable as std.types.NonEmptyStr),
+    receipt_root: remote_build_client_receipt_root,
+  )
 }
 
 fn remote_build_client_job_root_decision(path: String, entry: extdeps.tools.coreutils_stat.PathFileTypeObservation, mode_text: String, owner: String, principal: String?) -> RemoteBuildClientJobRoot {
@@ -92,20 +107,21 @@ fn materialize_remote_build_client_job_root(root: String) -> RemoteBuildClientJo
 }
 
 fn remote_build_client_context(attempt_raw: String, identity_file_override: String?) -> gunbc.fleet.fleet_ssh_locus.FleetSshContextPreparation {
-  match materialize_remote_build_client_job_root(root: remote_build_client_job_root()) {
+  match remote_build_client_job_root_placed() {
     JobRootRefused { cause } => gunbc.fleet.fleet_ssh_locus.FleetSshContextRefused { cause: cause }
-    JobRootReady { path: job_root } =>
-      match gunbc.fleet.fleet_known_hosts_anchor.fleet_ssh_attempt_identity(raw: attempt_raw) {
+    JobRootReady { path: root } => match materialize_remote_build_client_job_root(root: root) {
+      JobRootRefused { cause } => gunbc.fleet.fleet_ssh_locus.FleetSshContextRefused { cause: cause }
+      JobRootReady { path: job_root } => match gunbc.fleet.fleet_known_hosts_anchor.fleet_ssh_attempt_identity(raw: attempt_raw) {
         std.optional.Absent => gunbc.fleet.fleet_ssh_locus.FleetSshContextRefused { cause: concat("remote-build: the attempt identity is not a safe path segment: ", attempt_raw) }
-        std.optional.Present { value: attempt } =>
-          match identity_file_override {
-            std.optional.Present { value: path } => verify_and_prepare_context(attempt: attempt, identity_path: path, job_root: job_root)
-            std.optional.Absent => match remote_build_client_identity_file() {
-              std.optional.Absent => gunbc.fleet.fleet_ssh_locus.FleetSshContextRefused { cause: "remote-build: no key was named (--identity-file), GUNBC_REMOTE_BUILD_IDENTITY_FILE is unset and HOME is unset, so the remote-build key has no path" }
-              std.optional.Present { value: path } => verify_and_prepare_context(attempt: attempt, identity_path: path as String, job_root: job_root)
-            }
+        std.optional.Present { value: attempt } => match identity_file_override {
+          std.optional.Present { value: path } => verify_and_prepare_context(attempt: attempt, identity_path: path, job_root: job_root)
+          std.optional.Absent => match remote_build_client_identity_file() {
+            std.optional.Absent => gunbc.fleet.fleet_ssh_locus.FleetSshContextRefused { cause: "remote-build: no key was named (--identity-file), GUNBC_REMOTE_BUILD_IDENTITY_FILE is unset and HOME is unset, so the remote-build key has no path" }
+            std.optional.Present { value: path } => verify_and_prepare_context(attempt: attempt, identity_path: path as String, job_root: job_root)
           }
+        }
       }
+    }
   }
 }
 
@@ -257,12 +273,25 @@ type DeliveryInterval {
 }
 
 type RemoteBuildDeliveryRecord {
-  interval: DeliveryInterval? = none
+  interval: DeliveryInterval?
   host: product.host_identity.HostIdentity
   commit: extdeps.git.object_store.GitObjectId
   payload_bytes: Int
   staging_cleanup: String?
   answer_by: std.types.EpochSecs?
+}
+
+fn remote_build_direct_delivery(
+  host: product.host_identity.HostIdentity,
+  commit: extdeps.git.object_store.GitObjectId,
+  payload_bytes: Int,
+  staging_cleanup: String?,
+  answer_by: std.types.EpochSecs?,
+) -> RemoteBuildDeliveryRecord {
+  RemoteBuildDeliveryRecord {
+    interval: none, host: host, commit: commit, payload_bytes: payload_bytes,
+    staging_cleanup: staging_cleanup, answer_by: answer_by,
+  }
 }
 
 fn remote_build_probe_host(context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext, candidate: gunbc.compute.remote_build.RemoteBuildCandidate) -> gunbc.compute.remote_build_placement.RemoteBuildSurveyed {
@@ -353,12 +382,12 @@ fn remote_build_send_to_host(context: gunbc.fleet.fleet_known_hosts_anchor.Fleet
           let cleanup = remote_build_release_payload(dir: payload.dir)
           RemoteBuildHostTry {
             answer: answer,
-            delivery: std.optional.Present { value: RemoteBuildDeliveryRecord {
+            delivery: std.optional.Present { value: remote_build_direct_delivery(
               host: candidate.host, commit: commit,
               payload_bytes: payload.size,
               staging_cleanup: cleanup,
               answer_by: answer_by,
-            } },
+            ) },
           }
         }
       }
@@ -1907,6 +1936,7 @@ type RemoteTestClaim {
   entry: String
   label: String
   verdict: gunbc.target_invocation.ClaimRouteVerdict
+  outcome: String?
   eval_step_standing: gunbc.target_invocation.ClaimRouteEvalStepStanding?
 }
 
@@ -1961,6 +1991,7 @@ type RemoteTestClaimDropCause
   | DropMissingVerdict
   | DropUnknownVerdictWord { word: String }
   | DropStandingMalformed
+  | DropOutcomeMalformed
 
 type RemoteTestClaimDrop { position: Int, label: String, cause: RemoteTestClaimDropCause }
 
@@ -1982,6 +2013,20 @@ fn remote_test_claim_dropped(step: RemoteTestClaimFoldStep, drop: RemoteTestClai
   }
 }
 
+type RemoteTestClaimOutcome = ClaimOutcomeOf { outcome: String? } | ClaimOutcomeMalformed
+
+fn remote_test_claim_outcome(claim: extdeps.languages.json.emit.JsonValue) -> RemoteTestClaimOutcome {
+  match extdeps.languages.json.parse.json_object_unique_member(v: claim, key: "outcome") {
+    extdeps.languages.json.parse.JsonMemberAbsent => ClaimOutcomeOf { outcome: none }
+    extdeps.languages.json.parse.JsonMemberNotAnObject => ClaimOutcomeMalformed
+    extdeps.languages.json.parse.JsonMemberDuplicated { count: _ } => ClaimOutcomeMalformed
+    extdeps.languages.json.parse.JsonMemberFound { value } => match value {
+      extdeps.languages.json.emit.JsonString { value: word } => ClaimOutcomeOf { outcome: std.optional.Present { value: word } }
+      _ => ClaimOutcomeMalformed
+    }
+  }
+}
+
 fn remote_test_claim_fold_step(step: RemoteTestClaimFoldStep, entry: String, c: extdeps.languages.json.emit.JsonValue) -> RemoteTestClaimFoldStep {
   match remote_test_field_string(obj: c, key: "label") {
     std.optional.Absent => remote_test_claim_dropped(step: step, drop: RemoteTestClaimDrop { position: step.seen + 1, label: "", cause: DropMissingLabel })
@@ -1991,7 +2036,10 @@ fn remote_test_claim_fold_step(step: RemoteTestClaimFoldStep, entry: String, c: 
         std.optional.Absent => remote_test_claim_dropped(step: step, drop: RemoteTestClaimDrop { position: step.seen + 1, label: label, cause: DropUnknownVerdictWord { word: word } })
         std.optional.Present { value: verdict } => match gunbc.compute.remote_build_wire.remote_build_claim_standing_of(claim: c) {
           gunbc.compute.remote_build_wire.RemoteBuildClaimStandingMalformed => remote_test_claim_dropped(step: step, drop: RemoteTestClaimDrop { position: step.seen + 1, label: label, cause: DropStandingMalformed })
-          gunbc.compute.remote_build_wire.RemoteBuildClaimStandingOf { standing } => RemoteTestClaimFoldStep { seen: step.seen + 1, kept: concat(step.kept, [RemoteTestClaim { measurement: gunbc.compute.remote_build_wire.remote_build_claim_measurement(claim: c), entry: entry, label: label, verdict: verdict, eval_step_standing: standing }]), answered: concat(step.answered, [label]), drop: step.drop }
+          gunbc.compute.remote_build_wire.RemoteBuildClaimStandingOf { standing } => match remote_test_claim_outcome(claim: c) {
+            ClaimOutcomeMalformed => remote_test_claim_dropped(step: step, drop: RemoteTestClaimDrop { position: step.seen + 1, label: label, cause: DropOutcomeMalformed })
+            ClaimOutcomeOf { outcome } => RemoteTestClaimFoldStep { seen: step.seen + 1, kept: concat(step.kept, [RemoteTestClaim { measurement: gunbc.compute.remote_build_wire.remote_build_claim_measurement(claim: c), entry: entry, label: label, verdict: verdict, outcome: outcome, eval_step_standing: standing }]), answered: concat(step.answered, [label]), drop: step.drop }
+          }
         }
       }
     }
@@ -2039,6 +2087,7 @@ fn remote_test_claim_drop_line(cause: RemoteTestClaimDropCause) -> String {
     DropMissingVerdict => "it declares no verdict"
     DropUnknownVerdictWord { word } => join(["its verdict word ", word, " is not a verdict this client knows"], "")
     DropStandingMalformed => "its eval-step standing is malformed"
+    DropOutcomeMalformed => "its outcome is not a word"
   }
 }
 
@@ -2062,7 +2111,39 @@ fn remote_test_outcome_refusal(outcome: extdeps.languages.json.emit.JsonValue?) 
   match outcome { std.optional.Present { value: o } => remote_test_field_string(obj: o, key: "refusal")  std.optional.Absent => none }
 }
 
+fn remote_test_refusal_defect(outcome: extdeps.languages.json.emit.JsonValue, answered: extdeps.languages.json.emit.JsonValue) -> String? {
+  match extdeps.languages.json.parse.json_member_presence(obj: outcome, key: "refusal") {
+    extdeps.languages.json.parse.JsonMemberMissing => if remote_test_field_is(obj: outcome, key: "ending", text: gunbc.compute.work_ending.work_ending_wire(e: gunbc.compute.work_ending.WorkEndedRefusedByInfrastructure)) { std.optional.Present { value: "it refuses without naming a refusal" } } else { none }
+    extdeps.languages.json.parse.JsonMemberNull => std.optional.Present { value: "its refusal is null" }
+    extdeps.languages.json.parse.JsonMemberUnreadable { cause } => std.optional.Present { value: cause }
+    extdeps.languages.json.parse.JsonMemberValue { value } => match value {
+      extdeps.languages.json.emit.JsonString { value: word } => match remote_test_field_array(obj: answered, key: "claims") {
+        std.optional.Present { value: claims } => if count(claims) == 0 { none } else { std.optional.Present { value: join(["its refusal (", word, ") came with claims"], "") } }
+        std.optional.Absent => std.optional.Present { value: "its refusal came without a list of claims" }
+      }
+      _ => std.optional.Present { value: "its refusal is not a word" }
+    }
+  }
+}
+
+fn remote_test_answer_defect(answered: extdeps.languages.json.emit.JsonValue) -> String? {
+  match extdeps.languages.json.parse.json_member_presence(obj: answered, key: "outcome") {
+    extdeps.languages.json.parse.JsonMemberValue { value } => match value {
+      extdeps.languages.json.emit.JsonObject { members: _ } => remote_test_refusal_defect(outcome: value, answered: answered)
+      _ => std.optional.Present { value: "its module outcome is not an object" }
+    }
+    _ => std.optional.Present { value: "it carries no module outcome" }
+  }
+}
+
 fn remote_test_module_answer(asked: gunbc.compute.remote_build.RemoteClaimModule, answered: extdeps.languages.json.emit.JsonValue) -> RemoteTestModuleRead {
+  match remote_test_answer_defect(answered: answered) {
+    std.optional.Present { value: defect } => RemoteTestModuleUnread { entry: asked.entry as String, cause: defect }
+    std.optional.Absent => remote_test_whole_answer(asked: asked, answered: answered)
+  }
+}
+
+fn remote_test_whole_answer(asked: gunbc.compute.remote_build.RemoteClaimModule, answered: extdeps.languages.json.emit.JsonValue) -> RemoteTestModuleRead {
   let outcome = match extdeps.languages.json.parse.json_field(obj: answered, key: "outcome") { extdeps.languages.json.parse.FieldRead { value } => std.optional.Present { value: value }  extdeps.languages.json.parse.FieldAbsent => none  extdeps.languages.json.parse.FieldMalformed { cause: _ } => none }
   let entry = asked.entry as String
   let this_module = remote_test_field_is(obj: answered, key: "entry", text: entry)
@@ -2090,6 +2171,12 @@ type RemoteTestAnswerModules
   = RemoteTestAnswerRead { reads: std.types.List<RemoteTestModuleRead> }
   | RemoteTestAnswerUnread { detail: String }
 
+fn remote_test_named_answer(asked: gunbc.compute.remote_build.RemoteClaimModule, all_answered: std.types.List<extdeps.languages.json.emit.JsonValue>, at_place: extdeps.languages.json.emit.JsonValue) -> RemoteTestModuleRead {
+  let named = filter(all_answered, j => remote_test_field_is(obj: j, key: "entry", text: asked.entry as String))
+  if count(named) > 1 { RemoteTestModuleUnread { entry: asked.entry as String, cause: "the claims document answers it more than once" } }
+  else { match named |> first { std.optional.Present { value: j } => remote_test_module_answer(asked: asked, answered: j)  std.optional.Absent => remote_test_module_answer(asked: asked, answered: at_place) } }
+}
+
 fn remote_test_answer_modules(asked: std.types.List<gunbc.compute.remote_build.RemoteClaimModule>, text: String) -> RemoteTestAnswerModules {
   match text.split(sep: "\n") |> first {
     std.optional.Absent => RemoteTestAnswerUnread { detail: "the answer is empty" }
@@ -2105,7 +2192,7 @@ fn remote_test_answer_modules(asked: std.types.List<gunbc.compute.remote_build.R
               if count(answered) != count(asked) {
                 RemoteTestAnswerUnread { detail: join(["the claims document answers ", to_string(value: count(answered)), " modules; ", to_string(value: count(asked)), " were asked"], "") }
               } else {
-                RemoteTestAnswerRead { reads: std.algebra.zip_map(a: asked, b: answered, f: (m, j) => remote_test_module_answer(asked: m, answered: j)) }
+                RemoteTestAnswerRead { reads: std.algebra.zip_map(a: asked, b: answered, f: (m, j) => remote_test_named_answer(asked: m, all_answered: answered, at_place: j)) }
               }
           }
         }
@@ -2129,13 +2216,25 @@ fn remote_test_read_all_held(r: RemoteTestModuleRead) -> Bool {
   }
 }
 
+fn remote_test_answer_words(a: gunbc.compute.remote_build.RemoteBuildHostAnswer) -> String {
+  let word = concat("the host answered ", remote_build_answer_word(a: a))
+  match a {
+    gunbc.compute.remote_build.HostRefusedRequest { detail } => {
+      let parts = split(s: detail, delimiter: "\"cause\": \"")
+      let reason = join(if count(parts) > 1 { parts.skip(n: 1).take(n: 1) } else { parts }, "")
+      join([word, ": ", reason.substring(start: 0, end: std.nat.nat_min(a: 400, b: reason.length()))], "")
+    }
+    _ => word
+  }
+}
+
 fn remote_test_request_readings(asked: std.types.List<gunbc.compute.remote_build.RemoteClaimModule>, result: RemoteBuildRequestResult) -> std.types.List<RemoteTestModuleReading> {
   match result.standing {
     std.optional.Present { value: d } => match remote_build_result_answer(x: result) {
       std.optional.Present { value: a } => match a {
         gunbc.compute.remote_build.HostServed { receipt } => remote_test_answered_readings(asked: asked, was_served: true, receipt: receipt)
         gunbc.compute.remote_build.HostWorkFailed { receipt } => remote_test_answered_readings(asked: asked, was_served: false, receipt: receipt)
-        _ => remote_test_each_no_reading(asked: asked, detail: concat("the host answered ", remote_build_answer_word(a: a)))
+        _ => remote_test_each_no_reading(asked: asked, detail: remote_test_answer_words(a: a))
       }
       std.optional.Absent => remote_test_each_no_reading(asked: asked, detail: remote_build_open_standing_detail(d: d))
     }
@@ -2146,7 +2245,7 @@ fn remote_test_request_readings(asked: std.types.List<gunbc.compute.remote_build
         match answer {
           gunbc.compute.remote_build.HostServed { receipt } => remote_test_answered_readings(asked: asked, was_served: true, receipt: receipt)
           gunbc.compute.remote_build.HostWorkFailed { receipt } => remote_test_answered_readings(asked: asked, was_served: false, receipt: receipt)
-          _ => remote_test_each_no_reading(asked: asked, detail: concat("the host answered ", remote_build_answer_word(a: answer)))
+          _ => remote_test_each_no_reading(asked: asked, detail: remote_test_answer_words(a: answer))
         }
     }
   }
@@ -2346,6 +2445,11 @@ fn remote_test_exit_status(run: RemoteTestRounds) -> Int {
   if status == 0 && !remote_test_rounds_clean(run: run) { 1 } else { status }
 }
 
+fn remote_test_invocation_status(run: RemoteTestRounds, unfound: std.types.List<String>) -> Int {
+  let status = remote_test_exit_status(run: run)
+  if status == 0 && count(unfound) > 0 { 2 } else { status }
+}
+
 fn remote_test_claim_json(c: RemoteTestClaim) -> extdeps.languages.json.emit.JsonValue {
   extdeps.languages.json.emit.json_object(members: concat(
     [
@@ -2371,7 +2475,7 @@ fn remote_test_module_reading_json(m: RemoteTestModuleReading) -> extdeps.langua
   ])
 }
 
-fn remote_test_selection_json(run: RemoteTestRounds, selection: std.types.List<gunbc.compute.test_selection.ClaimModuleMatch>) -> extdeps.languages.json.emit.JsonValue {
+fn remote_test_selection_json(run: RemoteTestRounds, selection: std.types.List<gunbc.compute.test_selection.ClaimModuleMatch>, unfound: std.types.List<String>) -> extdeps.languages.json.emit.JsonValue {
   let missing = fold(remote_test_modules_without_reading(run: run), init: std.algebra.empty_map(), f: (m, path) => std.algebra.map_insert(m: m, key: path, value: true))
   let declined = flat_map(selection, m => flat_map(m.declined, d => match d {
     gunbc.compute.test_selection.WitnessPlanned { function: _ } => []
@@ -2386,12 +2490,13 @@ fn remote_test_selection_json(run: RemoteTestRounds, selection: std.types.List<g
     extdeps.languages.json.emit.json_kv(key: "admitted", value: extdeps.languages.json.emit.json_int(n: fold(selection, init: 0, f: (n, m) => n + count(m.planned)))),
     extdeps.languages.json.emit.json_kv(key: "declined", value: extdeps.languages.json.emit.json_array(elements: declined)),
     extdeps.languages.json.emit.json_kv(key: "without_reading", value: extdeps.languages.json.emit.json_array(elements: unread)),
+    extdeps.languages.json.emit.json_kv(key: "unfound", value: extdeps.languages.json.emit.json_array(elements: map(unfound, u => extdeps.languages.json.emit.json_string(s: u)))),
   ])
 }
 
-fn remote_test_receipt_json(run: RemoteTestRounds, selection: std.types.List<gunbc.compute.test_selection.ClaimModuleMatch> = []) -> extdeps.languages.json.emit.JsonValue {
+fn remote_test_receipt_json(run: RemoteTestRounds, selection: std.types.List<gunbc.compute.test_selection.ClaimModuleMatch> = [], unfound: std.types.List<String> = []) -> extdeps.languages.json.emit.JsonValue {
   extdeps.languages.json.emit.json_object(members: concat(concat([
-    extdeps.languages.json.emit.json_kv(key: "selection", value: remote_test_selection_json(run: run, selection: selection)),
+    extdeps.languages.json.emit.json_kv(key: "selection", value: remote_test_selection_json(run: run, selection: selection, unfound: unfound)),
     extdeps.languages.json.emit.json_kv(key: "rounds", value: extdeps.languages.json.emit.json_array(elements: map(run.rounds, r => extdeps.languages.json.emit.json_object(members: [
       extdeps.languages.json.emit.json_kv(key: "requests", value: extdeps.languages.json.emit.json_array(elements: map(r.packs, p => extdeps.languages.json.emit.json_array(elements: map(p, m => extdeps.languages.json.emit.json_string(s: m.entry as String)))))),
       extdeps.languages.json.emit.json_kv(key: "run", value: remote_build_run_json(r: r.run)),
@@ -2399,7 +2504,7 @@ fn remote_test_receipt_json(run: RemoteTestRounds, selection: std.types.List<gun
     ])))),
     extdeps.languages.json.emit.json_kv(key: "modules", value: extdeps.languages.json.emit.json_array(elements: map(run.modules, m => remote_test_module_reading_json(m: m)))),
   ], remote_test_outcome_members(run: run)), [
-    extdeps.languages.json.emit.json_kv(key: "exit", value: extdeps.languages.json.emit.json_string(s: to_string(value: remote_test_exit_status(run: run)))),
+    extdeps.languages.json.emit.json_kv(key: "exit", value: extdeps.languages.json.emit.json_string(s: to_string(value: remote_test_invocation_status(run: run, unfound: unfound)))),
   ]))
 }
 
@@ -2440,7 +2545,7 @@ fn remote_test_not_sent_causes(run: RemoteTestRounds) -> std.types.List<String> 
   })
 }
 
-fn remote_test_summary_line(run: RemoteTestRounds, receipt_path: String) -> String {
+fn remote_test_summary_line(run: RemoteTestRounds, receipt_path: String, unfound: std.types.List<String> = []) -> String {
   let counts = remote_test_claim_counts(run: run)
   let finding = remote_test_finding(run: run)
   let over = remote_test_over_eval_step_budget(run: run)
@@ -2450,7 +2555,7 @@ fn remote_test_summary_line(run: RemoteTestRounds, receipt_path: String) -> Stri
   let unclean = (match finding { gunbc.target_invocation.ClaimRouteEveryClaimHeld => true  _ => false }) && !remote_test_rounds_clean(run: run)
   join(flat_map([
     [join([
-      gunbc.target_invocation.claim_route_finding_word(finding: finding), " (exit ", to_string(value: remote_test_exit_status(run: run)), ") -- ",
+      gunbc.target_invocation.claim_route_finding_word(finding: finding), " (exit ", to_string(value: remote_test_invocation_status(run: run, unfound: unfound)), ") -- ",
       to_string(value: counts.held + counts.did_not_hold + counts.unobserved), " claims: ",
       to_string(value: counts.held), " ", gunbc.target_invocation.claim_route_verdict_word(verdict: gunbc.target_invocation.ClaimHeld), ", ",
       to_string(value: counts.did_not_hold), " ", gunbc.target_invocation.claim_route_verdict_word(verdict: gunbc.target_invocation.ClaimDidNotHold), ", ",
@@ -2460,27 +2565,28 @@ fn remote_test_summary_line(run: RemoteTestRounds, receipt_path: String) -> Stri
     if count(notsent) == 0 { [] as std.types.List<String> } else { [concat("cause: ", join(notsent, "; "))] },
     if count(unjudged) == 0 { [] as std.types.List<String> } else { [concat("eval steps unjudged: ", join(unjudged, ", "))] },
     if count(unread) == 0 { [] as std.types.List<String> } else { [concat("modules without a reading: ", join(unread, "; "))] },
+    if count(unfound) == 0 { [] as std.types.List<String> } else { [concat("labels that selected no claim: ", join(unfound, ", "))] },
     if unclean { ["a round did not end clean: its staged payload was not released"] } else { [] as std.types.List<String> },
     [concat("receipt ", receipt_path)],
   ], xs => xs), "; ")
 }
 
-fn remote_test_exit_reason(run: RemoteTestRounds, receipt_path: String, document: String) -> String {
+fn remote_test_exit_reason(run: RemoteTestRounds, receipt_path: String, document: String, unfound: std.types.List<String> = []) -> String {
   if remote_test_sent(run: run) {
-    join(["gunbc test: ", remote_test_summary_line(run: run, receipt_path: receipt_path), "\n", document], "")
+    join(["gunbc test: ", remote_test_summary_line(run: run, receipt_path: receipt_path, unfound: unfound), "\n", document], "")
   } else {
     join(["gunbc test: ", document], "")
   }
 }
 
-fn remote_test_exit(receipt_path: String, run: RemoteTestRounds, selection: std.types.List<gunbc.compute.test_selection.ClaimModuleMatch> = []) -> std.process.ProcessExit {
-  let document = extdeps.languages.json.emit.serialize_json(v: remote_test_receipt_json(run: run, selection: selection))
+fn remote_test_exit(receipt_path: String, run: RemoteTestRounds, selection: std.types.List<gunbc.compute.test_selection.ClaimModuleMatch> = [], unfound: std.types.List<String> = []) -> std.process.ProcessExit {
+  let document = extdeps.languages.json.emit.serialize_json(v: remote_test_receipt_json(run: run, selection: selection, unfound: unfound))
   let receipt = extdeps.filesystem.filesystem_io.Filesystem.Write(path: receipt_path, content: document)
   if !receipt.success {
     std.process.ExitFailure { code: 2, reason: join(["gunbc test: receipt could not be written to ", receipt_path, ": ", receipt.error, "; report was ", document], "") }
   } else {
-    let status = remote_test_exit_status(run: run)
-    if status == 0 { std.process.ExitSuccess } else { std.process.ExitFailure { code: status, reason: remote_test_exit_reason(run: run, receipt_path: receipt_path, document: document) } }
+    let status = remote_test_invocation_status(run: run, unfound: unfound)
+    if status == 0 { std.process.ExitSuccess } else { std.process.ExitFailure { code: status, reason: remote_test_exit_reason(run: run, receipt_path: receipt_path, document: document, unfound: unfound) } }
   }
 }
 
@@ -2506,8 +2612,44 @@ fn remote_test_not_sent_rounds(step: String, detail: String) -> RemoteTestRounds
   RemoteTestRounds { rounds: [RemoteTestRound { packs: [], run: RemoteBuildNotSent { step: step, detail: detail }, modules: [] }], modules: [] }
 }
 
-fn remote_test_not_sent(receipt_path: String, step: String, detail: String) -> std.process.ProcessExit {
-  remote_test_exit(receipt_path: receipt_path, run: remote_test_not_sent_rounds(step: step, detail: detail))
+type RemoteTestAnswer {
+  run: RemoteTestRounds
+  selection: std.types.List<gunbc.compute.test_selection.ClaimModuleMatch>
+  unfound: std.types.List<String>
+  marked: std.types.List<gunbc.compute.test_selection.MarkedFile>
+}
+
+fn remote_test_answer_not_sent(step: String, detail: String, unfound: std.types.List<String> = [], marked: std.types.List<gunbc.compute.test_selection.MarkedFile> = []) -> RemoteTestAnswer {
+  RemoteTestAnswer { run: remote_test_not_sent_rounds(step: step, detail: detail), selection: [], unfound: unfound, marked: marked }
+}
+
+fn remote_test_answer(worktree: String, patterns: std.types.List<extdeps.bazel.target_pattern.TargetPattern>, profile: product.fabric.isolation.IsolationProfile, identity_file: String?, host: String?, bound: std.measure.Second? = none) -> RemoteTestAnswer {
+  match gunbc.compute.test_run.snapshot_worktree(git: remote_build_client_git_program, worktree: worktree) {
+    gunbc.compute.test_run.SnapshotRefused { step, detail } => remote_test_answer_not_sent(step: step, detail: detail)
+    gunbc.compute.test_run.SnapshotResolved { commit } =>
+      match gunbc.compute.test_run.list_tree(git: remote_build_client_git_program, worktree: worktree, commit: commit) {
+        gunbc.compute.test_run.TreeListingRefused { detail } => remote_test_answer_not_sent(step: "git ls-tree", detail: detail)
+        gunbc.compute.test_run.TreeListed { paths } =>
+          match gunbc.compute.test_run.read_claim_candidates(git: remote_build_client_git_program, worktree: worktree, commit: commit, paths: std.list.distinct_by_key(xs: flat_map(patterns, p => gunbc.compute.test_selection.claim_candidate_paths(pattern: p, paths: paths)), key: fn(x) { x })) {
+            gunbc.compute.test_run.CandidateUnreadable { path } => remote_test_answer_not_sent(step: "git show", detail: concat("the snapshot does not show a candidate file: ", path))
+            gunbc.compute.test_run.CandidatesRead { candidates, marked } => {
+              let chosen = gunbc.compute.test_selection.join_selections(selections: map(patterns, p => gunbc.compute.test_selection.select_test_claims(pattern: p, paths: paths, candidates: candidates)))
+              let selection = chosen.selection
+              match remote_test_request_of(selection: selection) {
+                RemoteTestNotSent { step, detail } => remote_test_answer_not_sent(step: step, detail: detail, unfound: chosen.unfound, marked: marked)
+                RemoteTestSend { modules, packs } => RemoteTestAnswer {
+                  unfound: chosen.unfound,
+                  marked: marked,
+                  selection: match selection { gunbc.compute.test_selection.TestSelectionMade { modules: selected } => selected  _ => [] },
+                  run: remote_test_rounds(modules: modules, initial: std.optional.Present { value: RemoteTestPacked { packs: packs } },
+                    separate: match host { std.optional.Absent => count(modules) <= count(gunbc.compute.remote_build.remote_build_candidates())  _ => false },
+                    send: operations => remote_build_run(worktree: worktree, commit_text: commit, operations: operations, requirements: gunbc.compute.remote_build.remote_build_execution_requirements_isolated(architecture: none, isolation: profile), identity_file: identity_file, host: host, wait_bound: bound)),
+                }
+              }
+            }
+          }
+      }
+  }
 }
 
 type RemoteTestPatterns
@@ -2524,60 +2666,15 @@ fn remote_test_admit_patterns(patterns: std.types.List<String>) -> RemoteTestPat
   })
 }
 
-fn remote_test_candidate_paths(patterns: std.types.List<extdeps.bazel.target_pattern.TargetPattern>, paths: std.types.List<String>) -> std.types.List<String> {
-  std.list.distinct_by_key(flat_map(patterns, p => gunbc.compute.test_selection.claim_candidate_paths(pattern: p, paths: paths)), key: p => p)
-}
-
-fn remote_test_merge_module(into: std.types.List<gunbc.compute.test_selection.ClaimModuleMatch>, m: gunbc.compute.test_selection.ClaimModuleMatch) -> std.types.List<gunbc.compute.test_selection.ClaimModuleMatch> {
-  if any(into, x => x.path == m.path) {
-    map(into, x => if x.path == m.path {
-      gunbc.compute.test_selection.ClaimModuleMatch { path: x.path, module_path: x.module_path, planned: concat(x.planned, m.planned |> filter(f => !any(x.planned, g => g == f))), declined: concat(x.declined, m.declined) }
-    } else { x })
-  } else {
-    append(into, items: [m])
-  }
-}
-
-fn remote_test_selection_union(selections: std.types.List<gunbc.compute.test_selection.TestSelection>) -> gunbc.compute.test_selection.TestSelection {
-  fold(selections, init: gunbc.compute.test_selection.TestSelectionMade { modules: [] }, f: (acc, sel) => match acc {
-    gunbc.compute.test_selection.TestSelectionRefused { cause } => gunbc.compute.test_selection.TestSelectionRefused { cause: cause }
-    gunbc.compute.test_selection.TestSelectionMade { modules: kept } => match sel {
-      gunbc.compute.test_selection.TestSelectionRefused { cause } => gunbc.compute.test_selection.TestSelectionRefused { cause: cause }
-      gunbc.compute.test_selection.TestSelectionMade { modules } => gunbc.compute.test_selection.TestSelectionMade { modules: fold(modules, init: kept, f: (into, m) => remote_test_merge_module(into: into, m: m)) }
-    }
-  })
-}
-
 fn remote_test_cli_bounded(worktree: String, patterns: std.types.List<String>, receipt_path: String, identity_file: String?, host: String?, isolation: String?, bound: std.measure.Second? = none) -> std.process.ProcessExit {
   match remote_test_admit_patterns(patterns: patterns) {
     RemoteTestPatternRefused { operand, cause } => std.process.ExitFailure { code: 2, reason: concat("gunbc test: ", remote_test_label_refusal(remedy: gunbc.compute.test_selection.claim_pattern_refusal_remedy(cause: cause), refusal: concat("the pattern is refused: ", gunbc.compute.test_selection.claim_pattern_refusal_reason(operand: operand, cause: cause)))) }
     RemoteTestPatternsAdmitted { patterns: parsed } =>
       match remote_build_cli_isolation(text: isolation) {
         std.optional.Absent => std.process.ExitFailure { code: 2, reason: remote_build_cli_isolation_refusal(verb: "gunbc test", text: isolation) }
-        std.optional.Present { value: profile } =>
-          match gunbc.compute.test_run.snapshot_worktree(git: remote_build_client_git_program, worktree: worktree) {
-            gunbc.compute.test_run.SnapshotRefused { step, detail } => remote_test_not_sent(receipt_path: receipt_path, step: step, detail: detail)
-            gunbc.compute.test_run.SnapshotResolved { commit } =>
-              match gunbc.compute.test_run.list_tree(git: remote_build_client_git_program, worktree: worktree, commit: commit) {
-                gunbc.compute.test_run.TreeListingRefused { detail } => remote_test_not_sent(receipt_path: receipt_path, step: "git ls-tree", detail: detail)
-                gunbc.compute.test_run.TreeListed { paths } =>
-                  match gunbc.compute.test_run.read_claim_candidates(git: remote_build_client_git_program, worktree: worktree, commit: commit, paths: remote_test_candidate_paths(patterns: parsed, paths: paths)) {
-                    gunbc.compute.test_run.CandidateUnreadable { path } => remote_test_not_sent(receipt_path: receipt_path, step: "git show", detail: concat("the snapshot does not show a candidate file: ", path))
-                    gunbc.compute.test_run.CandidatesRead { candidates } => {
-                      let selection = remote_test_selection_union(selections: map(parsed, p => gunbc.compute.test_selection.select_test_claims(pattern: p, paths: paths, candidates: candidates)))
-                      match remote_test_request_of(selection: selection) {
-                        RemoteTestNotSent { step, detail } => remote_test_not_sent(receipt_path: receipt_path, step: step, detail: detail)
-                        RemoteTestSend { modules, packs } => remote_test_exit(
-                          receipt_path: receipt_path,
-                          selection: match selection { gunbc.compute.test_selection.TestSelectionMade { modules: selected } => selected  _ => [] },
-                          run: remote_test_rounds(modules: modules, initial: std.optional.Present { value: RemoteTestPacked { packs: packs } },
-                            separate: match host { std.optional.Absent => count(modules) <= count(gunbc.compute.remote_build.remote_build_candidates())  _ => false },
-                            send: operations => remote_build_run(worktree: worktree, commit_text: commit, operations: operations, requirements: gunbc.compute.remote_build.remote_build_execution_requirements_isolated(architecture: none, isolation: profile), identity_file: identity_file, host: host, wait_bound: bound)),
-                        )
-                      }
-                    }
-                  }
-              }
+        std.optional.Present { value: profile } => {
+            let answer = remote_test_answer(worktree: worktree, patterns: parsed, profile: profile, identity_file: identity_file, host: host, bound: bound)
+            remote_test_exit(receipt_path: receipt_path, run: answer.run, selection: answer.selection, unfound: answer.unfound)
           }
       }
   }

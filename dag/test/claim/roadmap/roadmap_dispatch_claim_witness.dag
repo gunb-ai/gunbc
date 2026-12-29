@@ -8,7 +8,7 @@ fn item() -> gunbc.roadmap.roadmap_model.RoadmapNodeId { "emitter-produces-main-
 fn item_identity() -> gunbc.planning.piece.MintedIdentity {
   match gunbc.planning.plan_as_roadmap.plan_roadmap_node_identity(node: item()) {
     std.optional.Present { value: identity } => identity
-    std.optional.Absent => gunbc.planning.piece.minted(s: "rn_unminted_emitter-produces-main-rs")
+    std.optional.Absent => gunbc.planning.piece.minted(s: "rn_absent_from_plan_emitter-produces-main-rs")
   }
 }
 
@@ -126,10 +126,6 @@ fn event_kind_word(kind: gunbc.roadmap.roadmap_event_log.RoadmapEventKind) -> St
 }
 
 fn fabric_words() -> String { gunbc.principal_projection.principal_ref_label(p: gunbc.principal_projection.fabric_workflow_principal) }
-
-fn cause_words(cause: gunbc.roadmap.roadmap_spawn_mode.LaunchCause) -> String {
-  gunbc.principal_projection.principal_ref_label(p: gunbc.roadmap.roadmap_attempt_request_binding.dispatch_claim_return_to(cause: cause).principal_ref())
-}
 
 fn dispatch(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, cause: gunbc.roadmap.roadmap_spawn_mode.LaunchCause, grain: gunbc.roadmap.roadmap_model.ClaimGrain, key: String) -> gunbc.roadmap.roadmap_attempt_request_record.AttemptRequestBindingCommit {
   gunbc.roadmap.roadmap_attempt_request_binding.attempt_request_binding_commit_for_instance(
@@ -495,9 +491,71 @@ fn outcome_words(outcome: gunbc.roadmap.roadmap_result_returned.ResultReturnOutc
   }
 }
 
+fn claim_standing_word(s: gunbc.roadmap.roadmap_event_log.LatestClaimStanding) -> String {
+  match s {
+    gunbc.roadmap.roadmap_event_log.LatestClaimOpen { claim: claim, holder: _ } => join(["open ", claim as String], "")
+    gunbc.roadmap.roadmap_event_log.LatestClaimSettledOrNone => "settled or none"
+    gunbc.roadmap.roadmap_event_log.LatestClaimUnreadable { reason: reason } => join(["unreadable: ", reason], "")
+  }
+}
+
+fn settlement_outcome_words(o: gunbc.roadmap.roadmap_result_returned.ResultReturnOutcome) -> String {
+  match o {
+    gunbc.roadmap.roadmap_result_returned.ResultReturnRecorded { node_id: _, attempt_key: _, event: event, outcome_word: word } => join(["recorded ", word, " at ", event], "")
+    gunbc.roadmap.roadmap_result_returned.ResultReturnAlreadyRecorded { node_id: _, attempt_key: _, event: event } => join(["already recorded at ", event], "")
+    gunbc.roadmap.roadmap_result_returned.ResultReturnNotTerminal { node_id: _, attempt_key: _, handoff: handoff } => join(["not terminal, the handoff reads ", handoff], "")
+    gunbc.roadmap.roadmap_result_returned.ResultReturnNoRequest { node_id: _, attempt_key: _, reason: reason } => join(["no request record: ", reason], "")
+    gunbc.roadmap.roadmap_result_returned.ResultReturnFailed { node_id: _, attempt_key: _, step: step, reason: reason } => join([step, ": ", reason], "")
+  }
+}
+
+fn precheck_words(p: gunbc.roadmap.roadmap_result_returned.ResultReturnPrecheck) -> String {
+  match p {
+    gunbc.roadmap.roadmap_result_returned.ResultPrecheckOwed { binding } => join(["owed under claim ", binding.claim as String], "")
+    gunbc.roadmap.roadmap_result_returned.ResultPrecheckSettled { outcome } => join(["already settled: ", test.claim.roadmap.roadmap_dispatch_claim_witness.settlement_outcome_words(o: outcome)], "")
+  }
+}
+
+fn settled_lineage_progress(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, key: String) -> gunbc.roadmap.roadmap_workflow_progress.WorkflowAttemptProgress {
+  let attempt = gunbc.roadmap.roadmap_dispatch_actuator.DispatchAttemptRef {
+    node_id: test.claim.roadmap.roadmap_dispatch_claim_witness.item_identity(),
+    branch: join(["dispatch/", test.claim.roadmap.roadmap_dispatch_claim_witness.item_identity() as String, "-", key], "") as std.types.NonEmptyStr,
+    attempt_key: key,
+  }
+  let base = gunbc.roadmap.roadmap_workflow_progress.workflow_attempt_progress(evidence: gunbc.roadmap.roadmap_belt_actuate.belt_workflow_attempt_evidence_for_key(instance: instance, panes: gunbc.roadmap.roadmap_belt_actuate.belt_attempt_panes_observe_for_instance(instance: instance), attempt: attempt, current_key: key))
+  gunbc.roadmap.roadmap_workflow_progress.WorkflowAttemptProgress {
+    node_id: base.node_id,
+    attempt_key: base.attempt_key,
+    branch: base.branch,
+    admission_receipt: base.admission_receipt,
+    provider: base.provider,
+    process: base.process,
+    validation_summary: base.validation_summary,
+    segments: base.segments,
+    reconciliation: base.reconciliation,
+    rounds: base.rounds,
+    handoff: gunbc.roadmap.roadmap_submission.HandoffVerificationFailed { head_sha: "a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2", verdict_key: "the witness lineage's verification verdict" },
+  }
+}
+
+fn settle_prior_claim(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, key: String, binding: gunbc.roadmap.roadmap_event_log.RoadmapResultBinding) -> gunbc.roadmap.roadmap_result_returned.ResultReturnOutcome {
+  match test.claim.roadmap.roadmap_dispatch_claim_witness.read_log(instance: instance) {
+    test.claim.roadmap.roadmap_dispatch_claim_witness.Observed { events: _, ids_joined: _, envelopes: envelopes } => gunbc.roadmap.roadmap_result_returned.result_return_for_progress(
+      instance: instance,
+      progress: test.claim.roadmap.roadmap_dispatch_claim_witness.settled_lineage_progress(instance: instance, key: key),
+      binding: binding,
+      envelopes: envelopes,
+      recorded_at: test.claim.roadmap.roadmap_dispatch_claim_witness.recorded_at(),
+    ).result
+    test.claim.roadmap.roadmap_dispatch_claim_witness.Unreadable { step: step, reason: reason } => gunbc.roadmap.roadmap_result_returned.ResultReturnFailed {
+      node_id: test.claim.roadmap.roadmap_dispatch_claim_witness.item_identity() as String, attempt_key: key, step: step, reason: reason,
+    }
+  }
+}
+
 fn item_node() -> gunbc.roadmap.roadmap_model.RoadmapNode {
   gunbc.roadmap.roadmap_model.RoadmapNode {
-    identity: "rnfx_RWT4XRCGS4GR90YZXK0Y" as gunbc.planning.piece.MintedIdentity,
+    identity: test.claim.roadmap.roadmap_dispatch_claim_witness.item_identity(),
     node: item(),
     line: gunbc.roadmap.roadmap_status.DerivableLine { prs: [1], title: "emitter-produces-main-rs", description: "" },
     carriers: [],
@@ -1032,7 +1090,18 @@ fn resume_route(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboard
       detail: "the fixture launch was not prepared, so the resume cannot be judged at all",
       provider: "codex", launch: launch,
     }
-    std.optional.Present { value: prepared } => gunbc.roadmap.roadmap_belt_actuate.belt_actuate_spawn_exec_modeled(
+    std.optional.Present { value: prepared } => match gunbc.durable_cas_file_store.listed_slot_store(member: gunbc.roadmap.roadmap_session_attempt_slots_root.session_attempt_slots.member as String, root: gunbc.roadmap.roadmap_session_attempt_slots_root.session_attempt_slots_path(instance: instance)) {
+      gunbc.durable_cas_file_store.SlotStoreListed { root: r } => gunbc.roadmap.roadmap_belt_actuate.SpawnFailed {
+        node_id: test.claim.roadmap.roadmap_dispatch_claim_witness.item_identity() as String, step: "fixture-slots-present",
+        detail: "the fixture carries a session-attempt slots store at " + (r as String) + ", so the resume route would reach staging and a real start; the row must withhold it",
+        provider: "codex", launch: launch,
+      }
+      gunbc.durable_cas_file_store.SlotStoreRefused { detail: d } => gunbc.roadmap.roadmap_belt_actuate.SpawnFailed {
+        node_id: test.claim.roadmap.roadmap_dispatch_claim_witness.item_identity() as String, step: "fixture-slots-unreadable",
+        detail: "the fixture's session-attempt slots store is there but cannot be read, so the resume route would reach staging and a real start; the row must withhold it: " + d,
+        provider: "codex", launch: launch,
+      }
+      gunbc.durable_cas_file_store.SlotStoreAbsent { member: _, root: _ } => gunbc.roadmap.roadmap_belt_actuate.belt_actuate_spawn_exec_modeled(
       probed_at: recorded_at(),
       workdir: gunbc.roadmap.dispatch_worker_unit_confinement.dispatch_worktree_path_for_instance(instance: instance, node_id: item_identity(), attempt_key: key),
       admission_receipt: "witness-admission-receipt",
@@ -1042,6 +1111,7 @@ fn resume_route(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboard
       request: gunbc.roadmap.roadmap_attempt_request_binding.LaunchAutonomous { grain: grain },
       decision: gunbc.roadmap.roadmap_attempt_continuation.Resume { reason: "the worker is still resumable", attempt_key: key, ordinal: 2, causes: ["witness-resume"] },
     )
+    }
   }
 }
 
@@ -1058,7 +1128,7 @@ fn spawn_words(outcome: gunbc.roadmap.roadmap_belt_actuate.BeltSpawnOutcome) -> 
   match outcome {
     gunbc.roadmap.roadmap_belt_actuate.SpawnFailed { node_id: _, step: step, detail: detail, provider: _, launch: _ } => step + ": " + detail
     gunbc.roadmap.roadmap_belt_actuate.Spawned { node_id: _, session_name: name, provider: _, launch: _ } => "spawned as " + name
-    gunbc.roadmap.roadmap_belt_actuate.SpawnNotAdmitted { node_id: _, refusal: _ } => "not admitted"
+    gunbc.roadmap.roadmap_belt_actuate.SpawnNotAdmitted { node_id: _, refusal } => "not admitted: " + gunbc.roadmap.roadmap_launch_admission.launch_refusal_reason(r: refusal)
     gunbc.roadmap.roadmap_belt_actuate.SpawnLaunchPending { node_id: _, session_name: name, provider: _, launch: _, entry: _ } => "launch pending as " + name
   }
 }
@@ -1112,8 +1182,13 @@ test fn a_resume_declaring_the_very_leaf_the_attempt_was_bound_to_proceeds_on_th
         outcome =>
           claim("the resume declaring the leaf the attempt was bound to was admitted (it answered "
                 + spawn_words(outcome: outcome) + ")",
-                spawn_step(outcome: outcome) == "not-admitted"
-                  && !std.algebra.string_contains(s: spawn_words(outcome: outcome), pattern: "the operation identity"))
+                match outcome {
+                  gunbc.roadmap.roadmap_belt_actuate.SpawnNotAdmitted { node_id: _, refusal: gunbc.roadmap.roadmap_launch_admission.LaunchNoPlacementGrant { detail } } =>
+                    detail == gunbc.durable_cas_file_store.slot_store_absent_detail(
+                      member: gunbc.roadmap.roadmap_session_attempt_slots_root.session_attempt_slots.member as String,
+                      root: gunbc.roadmap.roadmap_session_attempt_slots_root.session_attempt_slots_path(instance: instance))
+                  other => test.claim.roadmap.roadmap_dispatch_claim_witness.claim("the resume answered " + test.claim.roadmap.roadmap_dispatch_claim_witness.spawn_step(outcome: other) + " (" + test.claim.roadmap.roadmap_dispatch_claim_witness.spawn_words(outcome: other) + "), not the placement grant refused for the absent store", false)
+                })
             && claim("and it was admitted WITHOUT a claim being opened -- one claim, the attempt's own",
                  match read_log(instance: instance) {
                    Observed { events: _, ids_joined: _, envelopes: envelopes } => claimed_count(envelopes: envelopes) == 1
@@ -1133,8 +1208,13 @@ test fn a_pathless_resume_of_a_bound_attempt_proceeds_on_the_real_resume_route()
         outcome =>
           claim("the timer's pathless resume of an attempt it already bound was admitted (it answered "
                 + spawn_words(outcome: outcome) + ")",
-                spawn_step(outcome: outcome) == "not-admitted"
-                  && !std.algebra.string_contains(s: spawn_words(outcome: outcome), pattern: "the operation identity"))
+                match outcome {
+                  gunbc.roadmap.roadmap_belt_actuate.SpawnNotAdmitted { node_id: _, refusal: gunbc.roadmap.roadmap_launch_admission.LaunchNoPlacementGrant { detail } } =>
+                    detail == gunbc.durable_cas_file_store.slot_store_absent_detail(
+                      member: gunbc.roadmap.roadmap_session_attempt_slots_root.session_attempt_slots.member as String,
+                      root: gunbc.roadmap.roadmap_session_attempt_slots_root.session_attempt_slots_path(instance: instance))
+                  other => test.claim.roadmap.roadmap_dispatch_claim_witness.claim("the resume answered " + test.claim.roadmap.roadmap_dispatch_claim_witness.spawn_step(outcome: other) + " (" + test.claim.roadmap.roadmap_dispatch_claim_witness.spawn_words(outcome: other) + "), not the placement grant refused for the absent store", false)
+                })
             && claim("and the attempt is served the same single claim, never a second one",
                  match read_log(instance: instance) {
                    Observed { events: _, ids_joined: _, envelopes: envelopes } => claimed_count(envelopes: envelopes) == 1
@@ -1181,10 +1261,10 @@ fn fresh_dispatch(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboa
   gunbc.roadmap.roadmap_belt_actuate.belt_actuate_spawn_for_instance(
     instance: instance,
     node: item_node(),
-    probed_at: recorded_at(),
     launch: test.claim.roadmap.roadmap_launch_admission_fixture.launch_fixture_identity(node_id: item_identity() as String, cause: cause, mode: gunbc.roadmap.roadmap_spawn_mode.AutomaticReady),
     request: gunbc.roadmap.roadmap_attempt_request_binding.LaunchAutonomous { grain: grain },
     executor: gunbc.roadmap.roadmap_dispatch_actuator.ExecutorDefault,
+    answer: gunbc.roadmap.roadmap_belt_actuate.belt_start_answer(instance: instance, identity: item_identity()),
   )
 }
 
@@ -1223,15 +1303,20 @@ fn ledger_holds_no_claim(instance: gunbc.roadmap.roadmap_dashboard_instance.Host
   }
 }
 
-test fn an_operator_order_for_a_decomposed_item_is_refused_by_the_grain_law_before_its_slot_is_claimed() -> Bool {
+test fn an_operator_order_claiming_a_leaf_the_item_does_not_have_is_refused_by_the_leaf_law_before_its_slot_is_claimed() -> Bool {
   let run = with_stage_ready_scenario("/tmp/gunbc_dispatch_claim_order_grain.XXXXXX", attempt_key(), fn(instance) {
     let _store = extdeps.shell.shell.Mkdir.Parents(path: gunbc.roadmap.roadmap_attempt_identity_store_root.attempt_identity_slots_path(instance: instance) as String as std.types.FilePath)
-    match fresh_dispatch(instance: instance, cause: (gunbc.roadmap.roadmap_spawn_mode.OperatorOrder { order_id: "witness-order-grain" as std.types.NonEmptyStr }), grain: gunbc.roadmap.roadmap_model.Pathless) {
+    match fresh_dispatch(instance: instance, cause: (gunbc.roadmap.roadmap_spawn_mode.OperatorOrder { order_id: "witness-order-grain" as std.types.NonEmptyStr }), grain: test.claim.roadmap.roadmap_dispatch_claim_witness.other_leaf_grain_value()) {
       outcome =>
-        claim("the order's pathless dispatch of a decomposed item answers at the grain law, in the guard's own words (it answered "
-              + spawn_words(outcome: outcome) + ")",
-              spawn_step(outcome: outcome) == "dispatch-claim-grain"
-                && std.algebra.string_contains(s: spawn_words(outcome: outcome), pattern: "must name a leaf"))
+        test.claim.roadmap.roadmap_dispatch_claim_witness.claim("the item has a leaf of its own that the grain law admits, so the refusal below is about WHICH leaf and not about there being none",
+              match gunbc.roadmap.roadmap_attempt_request_binding.dispatch_grain_admission(node_id: test.claim.roadmap.roadmap_dispatch_claim_witness.item(), grain: test.claim.roadmap.roadmap_dispatch_claim_witness.declared_leaf_grain()) {
+                gunbc.roadmap.roadmap_attempt_request_binding.DispatchGrainAdmitted { grain: _ } => true
+                other => test.claim.roadmap.roadmap_dispatch_claim_witness.claim("the item's own leaf is not admitted either, so this row would show nothing about the unknown leaf", false)
+              })
+          && test.claim.roadmap.roadmap_dispatch_claim_witness.claim("the order's dispatch of a leaf the item does not have answers at the leaf law, in the leaf law's own words (it answered "
+              + test.claim.roadmap.roadmap_dispatch_claim_witness.spawn_words(outcome: outcome) + ")",
+              test.claim.roadmap.roadmap_dispatch_claim_witness.spawn_step(outcome: outcome) == "dispatch-claim-grain"
+                && std.algebra.string_contains(s: test.claim.roadmap.roadmap_dispatch_claim_witness.spawn_words(outcome: outcome), pattern: "the claimed leaf stage/1/0/0"))
           && claim("and the refusal says for itself that nothing was written: " + spawn_words(outcome: outcome),
                std.algebra.string_contains(s: spawn_words(outcome: outcome), pattern: "nothing was minted, selected, placed or staged"))
           && claim("and it refused at the guard, not at a placement grant -- no session was ever taken",
@@ -1246,17 +1331,15 @@ test fn an_operator_order_for_a_decomposed_item_is_refused_by_the_grain_law_befo
   run.judged && run.torn_down
 }
 
-test fn the_timers_fresh_dispatch_of_a_decomposed_item_is_refused_by_the_grain_law_before_anything_is_written() -> Bool {
+test fn the_timers_pathless_start_of_an_item_with_one_leaf_takes_that_leaf_and_stops_at_environment_admission_writing_nothing() -> Bool {
   let run = with_stage_ready_scenario("/tmp/gunbc_dispatch_claim_timer_grain.XXXXXX", attempt_key(), fn(instance) {
     let _store = extdeps.shell.shell.Mkdir.Parents(path: gunbc.roadmap.roadmap_attempt_identity_store_root.attempt_identity_slots_path(instance: instance) as String as std.types.FilePath)
     match fresh_dispatch(instance: instance, cause: gunbc.roadmap.roadmap_spawn_mode.Timer, grain: gunbc.roadmap.roadmap_model.Pathless) {
       outcome =>
-        claim("the timer's pathless dispatch of a decomposed item answers at the grain law (it answered "
-              + spawn_words(outcome: outcome) + ")",
-              spawn_step(outcome: outcome) == "dispatch-claim-grain"
-                && std.algebra.string_contains(s: spawn_words(outcome: outcome), pattern: "must name a leaf"))
-          && claim("and nothing was minted, selected, placed or staged",
-               std.algebra.string_contains(s: spawn_words(outcome: outcome), pattern: "nothing was minted, selected, placed or staged"))
+        test.claim.roadmap.roadmap_dispatch_claim_witness.claim("the timer's pathless start of an item with exactly one leaf takes that leaf and stops at environment admission, in its own words (it answered "
+              + test.claim.roadmap.roadmap_dispatch_claim_witness.spawn_words(outcome: outcome) + ")",
+              test.claim.roadmap.roadmap_dispatch_claim_witness.spawn_step(outcome: outcome) == "environment-admission"
+                && std.algebra.string_contains(s: test.claim.roadmap.roadmap_dispatch_claim_witness.spawn_words(outcome: outcome), pattern: "execution contract is unspecified"))
           && claim("and no attempt identity was claimed", first_attempt_unminted(instance: instance))
           && ledger_holds_no_claim(instance: instance)
           && claim("and no request record was written", binding_is_absent(instance: instance, key: attempt_key()))
@@ -1530,7 +1613,7 @@ fn identity_ordinals_listed(instance: gunbc.roadmap.roadmap_dashboard_instance.H
   }
 }
 
-test fn a_continued_lineage_dispatched_without_a_declared_leaf_is_refused_before_its_ordinal_is_claimed() -> Bool {
+test fn a_further_attempt_over_its_open_claim_is_withheld_naming_that_claim_before_any_ordinal_is_claimed() -> Bool {
   let run = with_dispatch_scenario("/tmp/gunbc_dispatch_claim_next_grain.XXXXXX", fn(instance) {
     match seed_continued_lineage(instance: instance, reap_worktree: false, worker_stream: "{\"type\":\"turn.failed\",\"error\":{\"message\":\"the prior worker ended with a failure\"}}\n") {
       LineageSeeded { key: prior } =>
@@ -1541,17 +1624,16 @@ test fn a_continued_lineage_dispatched_without_a_declared_leaf_is_refused_before
                std.optional.Absent => claim("the attempt identity store could not be listed before the dispatch, so the ordinal it holds is unknown", false)
                std.optional.Present { value: before } =>
                  claim("the prior attempt's own ordinal stands claimed in the store before the dispatch: [" + before + "]",
-                       std.algebra.string_contains(s: before, pattern: item() as String))
+                       std.algebra.string_contains(s: before, pattern: test.claim.roadmap.roadmap_dispatch_claim_witness.item_identity() as String))
                    && match fresh_dispatch(instance: instance, cause: gunbc.roadmap.roadmap_spawn_mode.Operator, grain: gunbc.roadmap.roadmap_model.Pathless) {
-                        outcome =>
-                          claim("the continued lineage's pathless dispatch is refused by the grain law, at the head of the route (it answered "
-                                + spawn_words(outcome: outcome) + ")",
-                                spawn_step(outcome: outcome) == "dispatch-claim-grain"
-                                  && std.algebra.string_contains(s: spawn_words(outcome: outcome), pattern: "nothing was minted, selected, placed or staged for this launch"))
-                            && claim("and the refusal is the grain law's own, naming the leaf the dispatch failed to declare: "
-                                     + spawn_words(outcome: outcome),
-                                 std.algebra.string_contains(s: spawn_words(outcome: outcome), pattern: "must name a leaf"))
-                            && match identity_ordinals_listed(instance: instance) {
+                        outcome => match outcome {
+                          gunbc.roadmap.roadmap_belt_actuate.SpawnNotAdmitted { node_id: _, refusal: gunbc.roadmap.roadmap_launch_admission.LaunchClaimStillOpen { claim: open_claim, holder: _ } } =>
+                            test.claim.roadmap.roadmap_dispatch_claim_witness.claim("the further launch is withheld by the start gate over the prior attempt's still-open claim, and it names THAT claim: " + open_claim,
+                              match gunbc.roadmap.roadmap_attempt_request_record.attempt_request_binding_read_for_instance(instance: instance, node_id: test.claim.roadmap.roadmap_dispatch_claim_witness.item_identity(), attempt_key: prior) {
+                                gunbc.roadmap.roadmap_attempt_request_record.RequestBindingRead { binding: gunbc.roadmap.roadmap_attempt_request_record.RequestClaimBound { claim: prior_claim } } => open_claim == (prior_claim as String)
+                                other => test.claim.roadmap.roadmap_dispatch_claim_witness.claim("the prior attempt carries no bound claim for the withholding to name: " + test.claim.roadmap.roadmap_dispatch_claim_witness.binding_or_not(read: other), false)
+                              })
+                            && match test.claim.roadmap.roadmap_dispatch_claim_witness.identity_ordinals_listed(instance: instance) {
                                  std.optional.Absent => claim("the attempt identity store could not be listed after the refusal", false)
                                  std.optional.Present { value: after } =>
                                    claim("and NO ADDITIONAL ordinal was claimed by the refused launch: before [" + before + "] after [" + after + "]",
@@ -1565,8 +1647,10 @@ test fn a_continued_lineage_dispatched_without_a_declared_leaf_is_refused_before
                             && claim("and the prior attempt's request record is as its own dispatch left it",
                                  match gunbc.roadmap.roadmap_attempt_request_record.attempt_request_binding_read_for_instance(instance: instance, node_id: item_identity(), attempt_key: prior) {
                                    gunbc.roadmap.roadmap_attempt_request_record.RequestBindingRead { binding: gunbc.roadmap.roadmap_attempt_request_record.RequestClaimBound { claim: _ } } => true
-                                   other => claim("the refused launch changed the prior attempt's record: " + binding_or_not(read: other), false)
+                                   other => test.claim.roadmap.roadmap_dispatch_claim_witness.claim("the refused launch changed the prior attempt's record: " + test.claim.roadmap.roadmap_dispatch_claim_witness.binding_or_not(read: other), false)
                                  })
+                          other => test.claim.roadmap.roadmap_dispatch_claim_witness.claim("the further launch was not withheld over the open claim (it answered " + test.claim.roadmap.roadmap_dispatch_claim_witness.spawn_words(outcome: other) + ")", false)
+                        }
                       }
              }
       LineageRefused { detail } => claim("the continued lineage could not be seeded: " + detail, false)
@@ -1578,19 +1662,40 @@ test fn a_continued_lineage_dispatched_without_a_declared_leaf_is_refused_before
 test fn a_continued_lineage_dispatched_with_the_leaf_it_declares_is_admitted_past_the_grain_law() -> Bool {
   let run = with_dispatch_scenario("/tmp/gunbc_dispatch_claim_next_grain_ok.XXXXXX", fn(instance) {
     match seed_continued_lineage(instance: instance, reap_worktree: false, worker_stream: "{\"type\":\"turn.failed\",\"error\":{\"message\":\"the prior worker ended with a failure\"}}\n") {
-      LineageSeeded { key: _ } =>
-        claim("the route's own continuation decision for this item is a NEXT ATTEMPT (it read '"
-              + lineage_decision_word(instance: instance) + "')",
-              lineage_decision_word(instance: instance) == "next-attempt")
-          && match fresh_dispatch(instance: instance, cause: gunbc.roadmap.roadmap_spawn_mode.Operator, grain: declared_leaf_grain()) {
-               outcome =>
-                 claim("the declared-leaf dispatch is NOT refused by the early grain law (it answered " + spawn_words(outcome: outcome) + ")",
-                       !(spawn_step(outcome: outcome) == "dispatch-claim-grain"
-                           && std.algebra.string_contains(s: spawn_words(outcome: outcome), pattern: "nothing was minted, selected, placed or staged for this launch")))
-                   && claim("and what refuses it is a step BELOW the guard, not the guard itself",
-                        spawn_step(outcome: outcome) != "dispatch-claim-grain")
+      test.claim.roadmap.roadmap_dispatch_claim_witness.LineageSeeded { key: prior } =>
+        test.claim.roadmap.roadmap_dispatch_claim_witness.claim("the route's own continuation decision for this item is a NEXT ATTEMPT before the settlement (it read '"
+              + test.claim.roadmap.roadmap_dispatch_claim_witness.lineage_decision_word(instance: instance) + "')",
+              test.claim.roadmap.roadmap_dispatch_claim_witness.lineage_decision_word(instance: instance) == "next-attempt")
+          && match test.claim.roadmap.roadmap_dispatch_claim_witness.settlement(instance: instance, key: prior) {
+               gunbc.roadmap.roadmap_result_returned.ResultPrecheckOwed { binding } =>
+                 test.claim.roadmap.roadmap_dispatch_claim_witness.claim("the prior attempt's own claim stands open before the settlement, so its result is owed under it (attempt "
+                       + (binding.attempt as String) + ")", (binding.attempt as String) == prior)
+                   && match test.claim.roadmap.roadmap_dispatch_claim_witness.settle_prior_claim(instance: instance, key: prior, binding: binding) {
+                        settled =>
+                          test.claim.roadmap.roadmap_dispatch_claim_witness.claim("the program's own settlement pass closes the prior attempt's claim (it answered "
+                                + test.claim.roadmap.roadmap_dispatch_claim_witness.settlement_outcome_words(o: settled) + ")",
+                                match settled {
+                                  gunbc.roadmap.roadmap_result_returned.ResultReturnRecorded { node_id: _, attempt_key: _, event: _, outcome_word: _ } => true
+                                  _ => false
+                                })
+                            && test.claim.roadmap.roadmap_dispatch_claim_witness.claim("and the latest claim reads as CLOSED on the reading the start gate itself takes (it reads "
+                                 + test.claim.roadmap.roadmap_dispatch_claim_witness.claim_standing_word(s: gunbc.roadmap.roadmap_belt_actuate.belt_latest_claim_standing_for_instance(instance: instance, identity: test.claim.roadmap.roadmap_dispatch_claim_witness.item_identity())) + ")",
+                                 gunbc.roadmap.roadmap_belt_actuate.belt_latest_claim_standing_for_instance(instance: instance, identity: test.claim.roadmap.roadmap_dispatch_claim_witness.item_identity())
+                                   == gunbc.roadmap.roadmap_event_log.LatestClaimSettledOrNone)
+                            && test.claim.roadmap.roadmap_dispatch_claim_witness.claim("and the continuation decision is STILL a NEXT ATTEMPT after the settlement (it reads '"
+                                 + test.claim.roadmap.roadmap_dispatch_claim_witness.lineage_decision_word(instance: instance) + "')",
+                                 test.claim.roadmap.roadmap_dispatch_claim_witness.lineage_decision_word(instance: instance) == "next-attempt")
+                            && match test.claim.roadmap.roadmap_dispatch_claim_witness.fresh_dispatch(instance: instance, cause: gunbc.roadmap.roadmap_spawn_mode.Operator, grain: test.claim.roadmap.roadmap_dispatch_claim_witness.declared_leaf_grain()) {
+                                 outcome =>
+                                   test.claim.roadmap.roadmap_dispatch_claim_witness.claim("the declared-leaf start of the next attempt is admitted past the early grain law and stops at environment admission, in its own words (it answered "
+                                         + test.claim.roadmap.roadmap_dispatch_claim_witness.spawn_words(outcome: outcome) + ")",
+                                         test.claim.roadmap.roadmap_dispatch_claim_witness.spawn_step(outcome: outcome) == "environment-admission")
+                               }
+                      }
+               precheck => test.claim.roadmap.roadmap_dispatch_claim_witness.claim("the prior attempt's settlement did not ask for a result owed under its open claim (it answered "
+                                 + test.claim.roadmap.roadmap_dispatch_claim_witness.precheck_words(p: precheck) + ")", false)
              }
-      LineageRefused { detail } => claim("the continued lineage could not be seeded: " + detail, false)
+      test.claim.roadmap.roadmap_dispatch_claim_witness.LineageRefused { detail } => test.claim.roadmap.roadmap_dispatch_claim_witness.claim("the continued lineage could not be seeded: " + detail, false)
     }
   })
   run.judged && run.torn_down
@@ -1608,9 +1713,9 @@ test fn a_same_key_continuation_is_never_judged_by_the_early_grain_law() -> Bool
                std.optional.Present { value: before } =>
                  match fresh_dispatch(instance: instance, cause: gunbc.roadmap.roadmap_spawn_mode.Timer, grain: gunbc.roadmap.roadmap_model.Pathless) {
                    outcome =>
-                     claim("a pathless wake of the same-key continuation is not refused by the early grain law (it answered "
-                           + spawn_words(outcome: outcome) + ")",
-                           !std.algebra.string_contains(s: spawn_words(outcome: outcome), pattern: "nothing was minted, selected, placed or staged for this launch"))
+                     test.claim.roadmap.roadmap_dispatch_claim_witness.claim("a pathless wake of the same-key continuation is admitted past the early grain law and stops at environment admission, in its own words (it answered "
+                           + test.claim.roadmap.roadmap_dispatch_claim_witness.spawn_words(outcome: outcome) + ")",
+                           test.claim.roadmap.roadmap_dispatch_claim_witness.spawn_step(outcome: outcome) == "environment-admission")
                        && match identity_ordinals_listed(instance: instance) {
                             std.optional.Absent => claim("the attempt identity store could not be listed after the wake", false)
                             std.optional.Present { value: after } =>
