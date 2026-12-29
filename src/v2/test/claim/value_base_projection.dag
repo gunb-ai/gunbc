@@ -75,10 +75,10 @@ fn vbp_field_spelled_like_a_param_keeps_field() -> Bool {
   vbp_has_value_projection_of(o: v2.test.claim.type_param_binder_frame.tpb_assemble(src: vbp_field_spelled_like_a_param), field: ^reason)
 }
 
-fn vbp_undeclared_field_is_carried() -> Bool {
+fn vbp_undeclared_field_is_refused_with_the_field_reason() -> Bool {
   match vbp_infer_assembled(o: v2.test.claim.type_param_binder_frame.tpb_assemble(src: vbp_undeclared_field)) {
-    v2.std.diagnostic.Accepted { value: _, diagnostics: d } => v2.std.diagnostic.diagnostics_has_reason(d: d, reason: ^infer_grounding_not_derived)
-    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.diagnostics_fatal_reason(d: d) == ^infer_reason_field_not_declared_on_receiver
   }
 }
 
@@ -109,6 +109,6 @@ test fn vbp_call_result_projection_is_accepted_through_the_frontier() -> Bool {
   vbp_call_projection_accepted_through_the_frontier(o: vbp_call_projection_assembled())
 }
 
-test fn vbp_undeclared_field_off_a_call_result_is_carried_on_the_direct_infer_outcome() -> Bool {
-  vbp_undeclared_field_is_carried()
+test fn vbp_undeclared_field_off_a_call_result_refuses_with_the_field_reason() -> Bool {
+  vbp_undeclared_field_is_refused_with_the_field_reason()
 }

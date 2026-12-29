@@ -249,7 +249,15 @@ type RemoteBuildHostTry {
   delivery: RemoteBuildDeliveryRecord?
 }
 
+type DeliveryInterval {
+  sent: std.types.EpochSecs
+  observed: std.types.EpochSecs?
+  producer: String
+  overlap: std.types.List<DeliverySeatObservation>
+}
+
 type RemoteBuildDeliveryRecord {
+  interval: DeliveryInterval? = none
   host: product.host_identity.HostIdentity
   commit: extdeps.git.object_store.GitObjectId
   payload_bytes: Int
@@ -539,13 +547,13 @@ fn remote_build_drive(context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExec
   }
 }
 
-fn remote_build_drive_from(context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext, worktree: String, request: gunbc.compute.remote_build.RemoteBuildRequest, pin: gunbc.compute.remote_build.RemoteBuildHostPin?, caller_deadline: std.types.EpochSecs?, started: std.types.EpochSecs?) -> RemoteBuildDriven {
+fn remote_build_drive_from(context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext, worktree: String, request: gunbc.compute.remote_build.RemoteBuildRequest, pin: gunbc.compute.remote_build.RemoteBuildHostPin?, caller_deadline: std.types.EpochSecs?, started: std.types.EpochSecs?, initial: RemoteBuildWalkOutcome? = none) -> RemoteBuildDriven {
   let deadline = match started {
     std.optional.Absent => none
     std.optional.Present { value: at } => std.optional.Present { value: remote_build_wait_deadline(started: at, caller: caller_deadline, pin: pin) }
   }
   let roster = remote_build_candidates_starting_at(candidates: gunbc.compute.remote_build.remote_build_pinned_candidates(pin: pin), offset: match started { std.optional.Absent => 0  std.optional.Present { value: at } => at })
-  let waited = remote_build_walk_waiting(context: context, worktree: worktree, request: request, pin: pin, roster: roster, candidates: roster, deadline: deadline, carried: [], excluded: [], waits: 0, waited: std.measure.second(count: 0), remaining: remote_build_reattach_rounds(pin: pin))
+  let waited = remote_build_walk_waiting(context: context, worktree: worktree, request: request, pin: pin, roster: roster, candidates: roster, deadline: deadline, carried: [], excluded: [], waits: 0, waited: std.measure.second(count: 0), remaining: remote_build_reattach_rounds(pin: pin), initial: initial)
   let walked = waited.walked
   let capacity = waited.capacity
   match walked.step {
@@ -632,7 +640,7 @@ fn remote_build_walk_round(state: RemoteBuildDriveState, candidate: gunbc.comput
   }
 }
 
-fn remote_build_walk(context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext, worktree: String, request: gunbc.compute.remote_build.RemoteBuildRequest, pin: gunbc.compute.remote_build.RemoteBuildHostPin?, candidates: std.types.List<gunbc.compute.remote_build.RemoteBuildCandidate>, deadline: RemoteBuildWaitDeadline?) -> RemoteBuildWalkOutcome {
+fn remote_build_survey_order(context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext, request: gunbc.compute.remote_build.RemoteBuildRequest, pin: gunbc.compute.remote_build.RemoteBuildHostPin?, candidates: std.types.List<gunbc.compute.remote_build.RemoteBuildCandidate>) -> gunbc.compute.remote_build_placement.RemoteBuildPlacementOrder {
   let surveyed = gunbc.compute.remote_build_placement.remote_build_survey(
     candidates: candidates,
     refuse: c => match gunbc.compute.remote_build.remote_build_host_placement(requirements: request.requirements, classes: gunbc.fabric.fabric_executor_class.executor_execution_class_roster, host: c.host) {
@@ -641,8 +649,16 @@ fn remote_build_walk(context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecu
     },
     probe: c => remote_build_probe_host(context: context, candidate: c),
   )
-  let placement = gunbc.compute.remote_build_placement.remote_build_placement_order(surveyed: surveyed)
-  let state = fold(placement.order, init: RemoteBuildDriveState { attempts: [], deliveries: [], stop: none }, f: fn(acc, round) {
+  gunbc.compute.remote_build_placement.remote_build_placement_order(surveyed: surveyed)
+}
+
+fn remote_build_walk(context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext, worktree: String, request: gunbc.compute.remote_build.RemoteBuildRequest, pin: gunbc.compute.remote_build.RemoteBuildHostPin?, candidates: std.types.List<gunbc.compute.remote_build.RemoteBuildCandidate>, deadline: RemoteBuildWaitDeadline?) -> RemoteBuildWalkOutcome {
+  let placement = remote_build_survey_order(context: context, request: request, pin: pin, candidates: candidates)
+  remote_build_finish_walk(context: context, worktree: worktree, request: request, placement: placement, deadline: deadline, initial: RemoteBuildDriveState { attempts: [], deliveries: [], stop: none })
+}
+
+fn remote_build_finish_walk(context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext, worktree: String, request: gunbc.compute.remote_build.RemoteBuildRequest, placement: gunbc.compute.remote_build_placement.RemoteBuildPlacementOrder, initial: RemoteBuildDriveState, deadline: RemoteBuildWaitDeadline?) -> RemoteBuildWalkOutcome {
+  let state = fold(placement.order, init: initial, f: fn(acc, round) {
     match gunbc.compute.remote_build.remote_build_next_step(candidates: placement.order, attempts: acc.attempts) {
       gunbc.compute.remote_build.RemoteBuildTryHost { candidate } => remote_build_walk_round(
         state: acc,
@@ -814,8 +830,11 @@ fn remote_build_walked_passed_once_its_step_is_replaced(walked: RemoteBuildWalke
   }
 }
 
-fn remote_build_walk_waiting(context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext, worktree: String, request: gunbc.compute.remote_build.RemoteBuildRequest, pin: gunbc.compute.remote_build.RemoteBuildHostPin?, roster: std.types.List<gunbc.compute.remote_build.RemoteBuildCandidate>, candidates: std.types.List<gunbc.compute.remote_build.RemoteBuildCandidate>, deadline: RemoteBuildWaitDeadline?, carried: std.types.List<RemoteBuildHostNotBefore>, excluded: std.types.List<RemoteBuildHostExclusion>, waits: std.nat.Nat, waited: std.measure.Second, remaining: std.nat.Nat) -> RemoteBuildWaitedWalk {
-  let outcome = remote_build_walk(context: context, worktree: worktree, request: request, pin: pin, candidates: candidates, deadline: deadline)
+fn remote_build_walk_waiting(context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext, worktree: String, request: gunbc.compute.remote_build.RemoteBuildRequest, pin: gunbc.compute.remote_build.RemoteBuildHostPin?, roster: std.types.List<gunbc.compute.remote_build.RemoteBuildCandidate>, candidates: std.types.List<gunbc.compute.remote_build.RemoteBuildCandidate>, deadline: RemoteBuildWaitDeadline?, carried: std.types.List<RemoteBuildHostNotBefore>, excluded: std.types.List<RemoteBuildHostExclusion>, waits: std.nat.Nat, waited: std.measure.Second, remaining: std.nat.Nat, initial: RemoteBuildWalkOutcome? = none) -> RemoteBuildWaitedWalk {
+  let outcome = match initial {
+    std.optional.Present { value: completed } => completed
+    std.optional.Absent => remote_build_walk(context: context, worktree: worktree, request: request, pin: pin, candidates: candidates, deadline: deadline)
+  }
   let walked = outcome.walked
   let at = match deadline { std.optional.Absent => none  std.optional.Present { value: d } => std.optional.Present { value: d.at } }
   let now = remote_build_client_clock_secs()
@@ -1272,8 +1291,18 @@ fn remote_build_run_pinned(worktree: String, commit_text: String, operations: st
 }
 
 fn remote_build_run_with(worktree: String, context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext, snapshot: gunbc.compute.remote_build.RemoteBuildRunSnapshot, source: gunbc.compute.remote_build.RemoteBuildSourceRef, operations: std.types.List<gunbc.compute.remote_build.RemoteBuildOperation>, requirements: product.fabric.work.ExecutionRequirements, pin: gunbc.compute.remote_build.RemoteBuildHostPin?, caller_deadline: std.types.EpochSecs? = none) -> RemoteBuildRun {
-  let results = remote_build_request_results(worktree: worktree, context: context, snapshot: snapshot, source: source, operations: operations, requirements: requirements, pin: pin, caller_deadline: caller_deadline)
-  remote_build_ran(snapshot: snapshot, source: source, results: results)
+  let placed = if delivery_population(operations: operations) {
+    match pin {
+      std.optional.Present { value: _ } => none
+      std.optional.Absent => delivery_run_if_placed(worktree: worktree, context: context, caller: caller_deadline, bindings: map(operations, op => gunbc.compute.delivery_demands.bind_delivery(
+        request: gunbc.compute.remote_build.RemoteBuildRequest { snapshot: snapshot, source: source, operation: op, requirements: requirements },
+      )))
+    }
+  } else { none }
+  match placed {
+    std.optional.Present { value: run } => run
+    std.optional.Absent => remote_build_ran(snapshot: snapshot, source: source, results: remote_build_request_results(worktree: worktree, context: context, snapshot: snapshot, source: source, operations: operations, requirements: requirements, pin: pin, caller_deadline: caller_deadline))
+  }
 }
 
 fn remote_build_request_result_of_driven(operation: gunbc.compute.remote_build.RemoteBuildOperation, driven: RemoteBuildDriven, environment: RemoteBuildEnvironmentRetry = EnvironmentRetryNotTaken) -> RemoteBuildRequestResult {
@@ -1548,13 +1577,25 @@ fn remote_build_step_json(s: gunbc.compute.remote_build.RemoteBuildStep) -> extd
 }
 
 fn remote_build_delivery_json(d: RemoteBuildDeliveryRecord) -> extdeps.languages.json.emit.JsonValue {
-  extdeps.languages.json.emit.json_object(members: [
+  let trace = match d.interval {
+    std.optional.Absent => []
+    std.optional.Present { value: t } => [
+      extdeps.languages.json.emit.json_kv(key: "seat_observations", value: extdeps.languages.json.emit.json_array(elements: map(t.overlap, o => extdeps.languages.json.emit.json_object(members: [
+        extdeps.languages.json.emit.json_kv(key: "host", value: extdeps.languages.json.emit.json_string(s: o.host as String)),
+        extdeps.languages.json.emit.json_kv(key: "receipt", value: extdeps.languages.json.emit.json_string(s: o.receipt)),
+      ])))),
+      extdeps.languages.json.emit.json_kv(key: "bundle_producer", value: extdeps.languages.json.emit.json_string(s: t.producer)),
+      extdeps.languages.json.emit.json_kv(key: "sent_epoch", value: extdeps.languages.json.emit.json_string(s: to_string(value: t.sent))),
+      extdeps.languages.json.emit.json_kv(key: "observed_epoch", value: extdeps.languages.json.emit.json_string(s: match t.observed { std.optional.Absent => ""  std.optional.Present { value: at } => to_string(value: at) })),
+    ]
+  }
+  extdeps.languages.json.emit.json_object(members: concat(trace, [
     extdeps.languages.json.emit.json_kv(key: "host", value: extdeps.languages.json.emit.json_string(s: d.host as String)),
     extdeps.languages.json.emit.json_kv(key: "commit", value: extdeps.languages.json.emit.json_string(s: extdeps.git.object_store.git_object_id_wire_hex(oid: d.commit) as String)),
     extdeps.languages.json.emit.json_kv(key: "delivery", value: extdeps.languages.json.emit.json_string(s: gunbc.compute.remote_build_wire.remote_build_delivery_bundle_word as String)),
     extdeps.languages.json.emit.json_kv(key: "staging_cleanup", value: extdeps.languages.json.emit.json_string(s: match d.staging_cleanup { std.optional.Absent => ""  std.optional.Present { value: detail } => detail })),
     extdeps.languages.json.emit.json_kv(key: "payload_bytes", value: extdeps.languages.json.emit.json_string(s: to_string(value: d.payload_bytes))),
-  ])
+  ]))
 }
 
 fn remote_build_reattach_counts(resends: std.nat.Nat, capacity_full: std.nat.Nat) -> std.types.List<extdeps.languages.json.emit.JsonKeyValue> {
@@ -1774,38 +1815,40 @@ fn remote_test_module_operands(m: gunbc.compute.remote_build.RemoteClaimModule) 
   count(gunbc.compute.remote_build.remote_build_claim_module_words(m: m))
 }
 
-fn remote_test_pack_operands(pack: std.types.List<gunbc.compute.remote_build.RemoteClaimModule>) -> Int {
-  fold(pack, init: 0, f: (n, m) => n + remote_test_module_operands(m: m))
+type RemoteTestPack {
+  modules: std.types.List<gunbc.compute.remote_build.RemoteClaimModule>
+  operands: Int
 }
 
 type RemoteTestPacking
   = RemoteTestPacked { packs: std.types.List<std.types.List<gunbc.compute.remote_build.RemoteClaimModule>> }
   | RemoteTestModuleOverOperandBound { entry: String, operands: Int }
 
-fn remote_test_pack_into(packs: std.types.List<std.types.List<gunbc.compute.remote_build.RemoteClaimModule>>, m: gunbc.compute.remote_build.RemoteClaimModule) -> std.types.List<std.types.List<gunbc.compute.remote_build.RemoteClaimModule>> {
+fn remote_test_pack_into(packs: std.types.List<RemoteTestPack>, m: gunbc.compute.remote_build.RemoteClaimModule) -> std.types.List<RemoteTestPack> {
   let n = remote_test_module_operands(m: m)
-  let none_yet: std.types.List<std.types.List<gunbc.compute.remote_build.RemoteClaimModule>> = []
+  let none_yet: std.types.List<RemoteTestPack> = []
   let placed = fold(packs, init: RemoteTestPackPlacement { placed: false, packs: none_yet }, f: (acc, p) =>
-    if !acc.placed && remote_test_pack_operands(pack: p) + n <= gunbc.compute.remote_build_wire.remote_build_claims_operand_limit {
-      RemoteTestPackPlacement { placed: true, packs: append(acc.packs, items: [append(p, items: [m])]) }
+    if !acc.placed && p.operands + n <= gunbc.compute.remote_build_wire.remote_build_claims_operand_limit {
+      RemoteTestPackPlacement { placed: true, packs: append(acc.packs, items: [RemoteTestPack { modules: append(p.modules, items: [m]), operands: p.operands + n }]) }
     } else {
       RemoteTestPackPlacement { placed: acc.placed, packs: append(acc.packs, items: [p]) }
     }
   )
-  if placed.placed { placed.packs } else { append(placed.packs, items: [[m]]) }
+  if placed.placed { placed.packs } else { append(placed.packs, items: [RemoteTestPack { modules: [m], operands: n }]) }
 }
 
 type RemoteTestPackPlacement {
   placed: Bool
-  packs: std.types.List<std.types.List<gunbc.compute.remote_build.RemoteClaimModule>>
+  packs: std.types.List<RemoteTestPack>
 }
 
 fn remote_test_packs(modules: std.types.List<gunbc.compute.remote_build.RemoteClaimModule>) -> RemoteTestPacking {
   match modules |> filter(m => remote_test_module_operands(m: m) > gunbc.compute.remote_build_wire.remote_build_claims_operand_limit) |> first {
     std.optional.Present { value: m } => RemoteTestModuleOverOperandBound { entry: m.entry as String, operands: remote_test_module_operands(m: m) }
     std.optional.Absent => {
-      let none_yet: std.types.List<std.types.List<gunbc.compute.remote_build.RemoteClaimModule>> = []
-      RemoteTestPacked { packs: fold(modules, init: none_yet, f: (packs, m) => remote_test_pack_into(packs: packs, m: m)) }
+      let none_yet: std.types.List<RemoteTestPack> = []
+      let packs = fold(modules, init: none_yet, f: (acc, m) => remote_test_pack_into(packs: acc, m: m))
+      RemoteTestPacked { packs: map(packs, p => p.modules) }
     }
   }
 }
@@ -1836,6 +1879,7 @@ fn remote_test_request_of(selection: gunbc.compute.test_selection.TestSelection)
 }
 
 type RemoteTestClaim {
+  measurement: gunbc.target_invocation.ClaimMeasurement?
   entry: String
   label: String
   verdict: gunbc.target_invocation.ClaimRouteVerdict
@@ -1902,6 +1946,7 @@ type RemoteTestClaimsFold
   | RemoteTestClaimsEntryMismatch { asked: String, answered: String }
   | RemoteTestClaimsArrayAbsent
   | RemoteTestClaimDropped { position: Int, label: String, cause: RemoteTestClaimDropCause }
+  | RemoteTestLabelsMismatch { answered: std.types.List<String> }
   | RemoteTestClaimsCountMismatch { asked: std.types.List<String>, answered: std.types.List<String>, read: std.types.List<String> }
 
 type RemoteTestClaimFoldStep { seen: Int, kept: std.types.List<RemoteTestClaim>, answered: std.types.List<String>, drop: std.optional.Optional<RemoteTestClaimDrop> }
@@ -1922,11 +1967,20 @@ fn remote_test_claim_fold_step(step: RemoteTestClaimFoldStep, entry: String, c: 
         std.optional.Absent => remote_test_claim_dropped(step: step, drop: RemoteTestClaimDrop { position: step.seen + 1, label: label, cause: DropUnknownVerdictWord { word: word } })
         std.optional.Present { value: verdict } => match gunbc.compute.remote_build_wire.remote_build_claim_standing_of(claim: c) {
           gunbc.compute.remote_build_wire.RemoteBuildClaimStandingMalformed => remote_test_claim_dropped(step: step, drop: RemoteTestClaimDrop { position: step.seen + 1, label: label, cause: DropStandingMalformed })
-          gunbc.compute.remote_build_wire.RemoteBuildClaimStandingOf { standing } => RemoteTestClaimFoldStep { seen: step.seen + 1, kept: concat(step.kept, [RemoteTestClaim { entry: entry, label: label, verdict: verdict, eval_step_standing: standing }]), answered: concat(step.answered, [label]), drop: step.drop }
+          gunbc.compute.remote_build_wire.RemoteBuildClaimStandingOf { standing } => RemoteTestClaimFoldStep { seen: step.seen + 1, kept: concat(step.kept, [RemoteTestClaim { measurement: gunbc.compute.remote_build_wire.remote_build_claim_measurement(claim: c), entry: entry, label: label, verdict: verdict, eval_step_standing: standing }]), answered: concat(step.answered, [label]), drop: step.drop }
         }
       }
     }
   }
+}
+
+fn remote_test_labels_match(asked: gunbc.compute.remote_build.RemoteClaimModule, answered: std.types.List<String>) -> Bool {
+  let seen = fold(answered, init: std.algebra.empty_map(), f: (m, label) => std.algebra.map_insert(m: m, key: label, value: true))
+  count(answered) == count(asked.functions) && all(asked.functions, name =>
+    match gunbc.instruments.claim_operand.claim_identity_operand(entry: asked.entry as String, function: name as String) {
+      gunbc.instruments.claim_operand.ClaimOperand { label } => std.algebra.map_contains_key(m: seen, key: label)
+      gunbc.instruments.claim_operand.ClaimOperandUnnameable { entry: _, function: _, reason: _ } => false
+    })
 }
 
 fn remote_test_claims_gate(step: RemoteTestClaimFoldStep, asked: gunbc.compute.remote_build.RemoteClaimModule) -> RemoteTestClaimsFold {
@@ -1934,6 +1988,8 @@ fn remote_test_claims_gate(step: RemoteTestClaimFoldStep, asked: gunbc.compute.r
     std.optional.Present { value: d } => RemoteTestClaimDropped { position: d.position, label: d.label, cause: d.cause }
     std.optional.Absent => if count(step.kept) != count(asked.functions) {
       RemoteTestClaimsCountMismatch { asked: asked.functions, answered: step.answered, read: map(step.kept, c => c.label) }
+    } else if !remote_test_labels_match(asked: asked, answered: step.answered) {
+      RemoteTestLabelsMismatch { answered: step.answered }
     } else {
       RemoteTestClaimsComplete { claims: step.kept }
     }
@@ -1969,6 +2025,7 @@ fn remote_test_claims_fold_line(fold: RemoteTestClaimsFold) -> String {
     RemoteTestClaimsEntryMismatch { asked, answered } => join(["the module in the claims document is ", answered, ", not the one asked (", asked, ")"], "")
     RemoteTestClaimsArrayAbsent => "the module in the claims document carries no claims array at all"
     RemoteTestClaimDropped { position, label, cause } => join(["claim ", to_string(value: position), if label == "" { "" } else { join([" (", label, ")"], "") }, " was dropped: ", remote_test_claim_drop_line(cause: cause)], "")
+    RemoteTestLabelsMismatch { answered } => concat("the answer did not name every selected label exactly once: ", join(answered, ", "))
     RemoteTestClaimsCountMismatch { asked, answered, read } => join(["the module reads ", to_string(value: count(read)), " claims against ", to_string(value: count(answered)), " answered and ", to_string(value: count(asked)), " asked; asked [", join(asked, ", "), "] answered [", join(answered, ", "), "] read [", join(read, ", "), "]"], "")
   }
 }
@@ -2122,7 +2179,8 @@ fn remote_test_reading_not_run(r: RemoteTestReading) -> Bool {
 }
 
 fn remote_test_resent(modules: std.types.List<gunbc.compute.remote_build.RemoteClaimModule>, readings: std.types.List<RemoteTestModuleReading>) -> std.types.List<gunbc.compute.remote_build.RemoteClaimModule> {
-  modules |> filter(m => any(readings, r => r.entry == (m.entry as String) && remote_test_reading_not_run(r: r.reading)))
+  let pending = fold(readings, init: std.algebra.empty_map(), f: (m, r) => if remote_test_reading_not_run(r: r.reading) { std.algebra.map_insert(m: m, key: r.entry, value: true) } else { m })
+  modules |> filter(m => std.algebra.map_contains_key(m: pending, key: m.entry as String))
 }
 
 type RemoteTestRounds {
@@ -2136,14 +2194,19 @@ type RemoteTestRoundState {
   settled: std.types.List<RemoteTestModuleReading>
 }
 
-fn remote_test_round_step(st: RemoteTestRoundState, send: fn(std.types.List<gunbc.compute.remote_build.RemoteBuildOperation>) -> RemoteBuildRun) -> RemoteTestRoundState {
+fn remote_test_round_step(st: RemoteTestRoundState, send: fn(std.types.List<gunbc.compute.remote_build.RemoteBuildOperation>) -> RemoteBuildRun, separate: Bool = false, initial: RemoteTestPacking? = none) -> RemoteTestRoundState {
   if count(st.remaining) == 0 {
     st
   } else {
-    match remote_test_packs(modules: st.remaining) {
+    let packing = match initial {
+      std.optional.Present { value: p } => if count(st.rounds) == 0 { p } else { remote_test_packs(modules: st.remaining) }
+      std.optional.Absent => remote_test_packs(modules: st.remaining)
+    }
+    match packing {
       RemoteTestModuleOverOperandBound { entry, operands } =>
         RemoteTestRoundState { remaining: [], rounds: st.rounds, settled: concat(st.settled, remote_test_each_no_reading(asked: st.remaining, detail: remote_test_pack_refusal(entry: entry, operands: operands))) }
-      RemoteTestPacked { packs } => {
+      RemoteTestPacked { packs: packed } => {
+        let packs = if separate { map(st.remaining, m => [m]) } else { packed }
         let run = send(remote_test_operations(packs: packs))
         let readings = remote_test_round_readings(packs: packs, run: run)
         RemoteTestRoundState {
@@ -2156,14 +2219,15 @@ fn remote_test_round_step(st: RemoteTestRoundState, send: fn(std.types.List<gunb
   }
 }
 
-fn remote_test_rounds(modules: std.types.List<gunbc.compute.remote_build.RemoteClaimModule>, send: fn(std.types.List<gunbc.compute.remote_build.RemoteBuildOperation>) -> RemoteBuildRun) -> RemoteTestRounds {
+fn remote_test_rounds(modules: std.types.List<gunbc.compute.remote_build.RemoteClaimModule>, send: fn(std.types.List<gunbc.compute.remote_build.RemoteBuildOperation>) -> RemoteBuildRun, separate: Bool = false, initial: RemoteTestPacking? = none) -> RemoteTestRounds {
   let none_rounds: std.types.List<RemoteTestRound> = []
   let none_settled: std.types.List<RemoteTestModuleReading> = []
-  let last = fold(modules, init: RemoteTestRoundState { remaining: modules, rounds: none_rounds, settled: none_settled }, f: (st, _) => remote_test_round_step(st: st, send: send))
+  let last = fold(modules, init: RemoteTestRoundState { remaining: modules, rounds: none_rounds, settled: none_settled }, f: (st, _) => remote_test_round_step(st: st, send: send, separate: separate, initial: initial))
   let settled = concat(last.settled, remote_test_each_no_reading(asked: last.remaining, detail: "the module was still to be asked when the rounds ran out"))
+  let by_entry = fold(settled, init: std.algebra.empty_map(), f: (index, r) => std.algebra.map_insert(m: index, key: r.entry, value: r))
   RemoteTestRounds {
     rounds: last.rounds,
-    modules: map(modules, m => match settled |> filter(r => r.entry == (m.entry as String)) |> first {
+    modules: map(modules, m => match std.algebra.map_lookup(m: by_entry, key: m.entry as String) {
       std.optional.Present { value: r } => r
       std.optional.Absent => RemoteTestModuleReading { entry: m.entry as String, reading: RemoteTestNoReading { detail: "the module has no reading" } }
     }),
@@ -2231,6 +2295,24 @@ fn remote_test_modules_without_reading(run: RemoteTestRounds) -> std.types.List<
   flat_map(run.modules, m => match m.reading { RemoteTestClaimsRead { claims: _ } => [] as std.types.List<String>  _ => [m.entry] })
 }
 
+fn remote_test_reading_cause(reading: RemoteTestReading) -> String? {
+  match reading {
+    RemoteTestClaimsRead { claims: _ } => none
+    RemoteTestTooBigForMemory { entry: _, cause } => std.optional.Present { value: join([gunbc.compute.work_ending.work_refusal_memory_grant_exceeded_word as String, ": ", cause], "") }
+    RemoteTestOverTimeGrant { entry: _, cause } => std.optional.Present { value: join([gunbc.compute.work_ending.work_refusal_time_grant_exceeded_word as String, ": ", cause], "") }
+    RemoteTestNotRun { entry: _, killed } => std.optional.Present { value: join([gunbc.compute.work_ending.work_refusal_claim_module_not_run_word as String, ": it never started, because ", killed, " was stopped at a grant of the same unit"], "") }
+    RemoteTestModuleRefusedByTheHost { entry: _, refusal, cause } => std.optional.Present { value: join([refusal, ": ", cause], "") }
+    RemoteTestNoReading { detail } => std.optional.Present { value: detail }
+  }
+}
+
+fn remote_test_modules_without_reading_causes(run: RemoteTestRounds) -> std.types.List<String> {
+  flat_map(run.modules, m => match remote_test_reading_cause(reading: m.reading) {
+    std.optional.Present { value: cause } => [join([m.entry, " (", cause, ")"], "")]
+    std.optional.Absent => [] as std.types.List<String>
+  })
+}
+
 fn remote_test_rounds_clean(run: RemoteTestRounds) -> Bool {
   all(run.rounds, r => remote_build_run_clean(run: r.run))
 }
@@ -2247,7 +2329,7 @@ fn remote_test_claim_json(c: RemoteTestClaim) -> extdeps.languages.json.emit.Jso
       extdeps.languages.json.emit.json_kv(key: "label", value: extdeps.languages.json.emit.json_string(s: c.label)),
       extdeps.languages.json.emit.json_kv(key: "verdict", value: extdeps.languages.json.emit.json_string(s: gunbc.target_invocation.claim_route_verdict_word(verdict: c.verdict))),
     ],
-    gunbc.compute.remote_build_wire.remote_build_claim_standing_members(standing: c.eval_step_standing),
+    gunbc.compute.remote_build_wire.remote_build_claim_reading_members(standing: c.eval_step_standing, measurement: c.measurement),
   ))
 }
 
@@ -2265,8 +2347,27 @@ fn remote_test_module_reading_json(m: RemoteTestModuleReading) -> extdeps.langua
   ])
 }
 
-fn remote_test_receipt_json(run: RemoteTestRounds) -> extdeps.languages.json.emit.JsonValue {
+fn remote_test_selection_json(run: RemoteTestRounds, selection: std.types.List<gunbc.compute.test_selection.ClaimModuleMatch>) -> extdeps.languages.json.emit.JsonValue {
+  let missing = fold(remote_test_modules_without_reading(run: run), init: std.algebra.empty_map(), f: (m, path) => std.algebra.map_insert(m: m, key: path, value: true))
+  let declined = flat_map(selection, m => flat_map(m.declined, d => match d {
+    gunbc.compute.test_selection.WitnessPlanned { function: _ } => []
+    gunbc.compute.test_selection.WitnessDeclined { function, policy } => [extdeps.languages.json.emit.json_object(members: [
+      extdeps.languages.json.emit.json_kv(key: "label", value: extdeps.languages.json.emit.json_string(s: gunbc.discovery_census.claim_label_text(module_path: m.module_path, function: function))),
+      extdeps.languages.json.emit.json_kv(key: "reason", value: extdeps.languages.json.emit.json_string(s: gunbc.compute.test_selection.home_policy_decline_text(d: policy))),
+    ])]
+  }))
+  let unread = flat_map(filter(selection, m => std.algebra.map_contains_key(m: missing, key: m.path)), m =>
+    map(m.planned, name => extdeps.languages.json.emit.json_string(s: gunbc.discovery_census.claim_label_text(module_path: m.module_path, function: name))))
+  extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "admitted", value: extdeps.languages.json.emit.json_int(n: fold(selection, init: 0, f: (n, m) => n + count(m.planned)))),
+    extdeps.languages.json.emit.json_kv(key: "declined", value: extdeps.languages.json.emit.json_array(elements: declined)),
+    extdeps.languages.json.emit.json_kv(key: "without_reading", value: extdeps.languages.json.emit.json_array(elements: unread)),
+  ])
+}
+
+fn remote_test_receipt_json(run: RemoteTestRounds, selection: std.types.List<gunbc.compute.test_selection.ClaimModuleMatch> = []) -> extdeps.languages.json.emit.JsonValue {
   extdeps.languages.json.emit.json_object(members: concat(concat([
+    extdeps.languages.json.emit.json_kv(key: "selection", value: remote_test_selection_json(run: run, selection: selection)),
     extdeps.languages.json.emit.json_kv(key: "rounds", value: extdeps.languages.json.emit.json_array(elements: map(run.rounds, r => extdeps.languages.json.emit.json_object(members: [
       extdeps.languages.json.emit.json_kv(key: "requests", value: extdeps.languages.json.emit.json_array(elements: map(r.packs, p => extdeps.languages.json.emit.json_array(elements: map(p, m => extdeps.languages.json.emit.json_string(s: m.entry as String)))))),
       extdeps.languages.json.emit.json_kv(key: "run", value: remote_build_run_json(r: r.run)),
@@ -2320,7 +2421,7 @@ fn remote_test_summary_line(run: RemoteTestRounds, receipt_path: String) -> Stri
   let finding = remote_test_finding(run: run)
   let over = remote_test_over_eval_step_budget(run: run)
   let unjudged = remote_test_eval_steps_unjudged(run: run)
-  let unread = remote_test_modules_without_reading(run: run)
+  let unread = remote_test_modules_without_reading_causes(run: run)
   let notsent = remote_test_not_sent_causes(run: run)
   let unclean = (match finding { gunbc.target_invocation.ClaimRouteEveryClaimHeld => true  _ => false }) && !remote_test_rounds_clean(run: run)
   join(flat_map([
@@ -2334,7 +2435,7 @@ fn remote_test_summary_line(run: RemoteTestRounds, receipt_path: String) -> Stri
     if count(over) == 0 { [] as std.types.List<String> } else { [concat("over the eval-step budget: ", join(map(over, o => join([o.label, " ", to_string(value: o.eval_steps), " > ", to_string(value: o.budget_steps)], "")), ", "))] },
     if count(notsent) == 0 { [] as std.types.List<String> } else { [concat("cause: ", join(notsent, "; "))] },
     if count(unjudged) == 0 { [] as std.types.List<String> } else { [concat("eval steps unjudged: ", join(unjudged, ", "))] },
-    if count(unread) == 0 { [] as std.types.List<String> } else { [concat("modules without a reading: ", join(unread, ", "))] },
+    if count(unread) == 0 { [] as std.types.List<String> } else { [concat("modules without a reading: ", join(unread, "; "))] },
     if unclean { ["a round did not end clean: its staged payload was not released"] } else { [] as std.types.List<String> },
     [concat("receipt ", receipt_path)],
   ], xs => xs), "; ")
@@ -2348,8 +2449,8 @@ fn remote_test_exit_reason(run: RemoteTestRounds, receipt_path: String, document
   }
 }
 
-fn remote_test_exit(receipt_path: String, run: RemoteTestRounds) -> std.process.ProcessExit {
-  let document = extdeps.languages.json.emit.serialize_json(v: remote_test_receipt_json(run: run))
+fn remote_test_exit(receipt_path: String, run: RemoteTestRounds, selection: std.types.List<gunbc.compute.test_selection.ClaimModuleMatch> = []) -> std.process.ProcessExit {
+  let document = extdeps.languages.json.emit.serialize_json(v: remote_test_receipt_json(run: run, selection: selection))
   let receipt = extdeps.filesystem.filesystem_io.Filesystem.Write(path: receipt_path, content: document)
   if !receipt.success {
     std.process.ExitFailure { code: 2, reason: join(["gunbc test: receipt could not be written to ", receipt_path, ": ", receipt.error, "; report was ", document], "") }
@@ -2400,17 +2501,350 @@ fn remote_test_cli_bounded(worktree: String, pattern: String, receipt_path: Stri
                 gunbc.compute.test_run.TreeListed { paths } =>
                   match gunbc.compute.test_run.read_claim_candidates(git: remote_build_client_git_program, worktree: worktree, commit: commit, paths: gunbc.compute.test_selection.claim_candidate_paths(pattern: parsed, paths: paths)) {
                     gunbc.compute.test_run.CandidateUnreadable { path } => remote_test_not_sent(receipt_path: receipt_path, step: "git show", detail: concat("the snapshot does not show a candidate file: ", path))
-                    gunbc.compute.test_run.CandidatesRead { candidates } =>
-                      match remote_test_request_of(selection: gunbc.compute.test_selection.select_test_claims(pattern: parsed, paths: paths, candidates: candidates)) {
+                    gunbc.compute.test_run.CandidatesRead { candidates } => {
+                      let selection = gunbc.compute.test_selection.select_test_claims(pattern: parsed, paths: paths, candidates: candidates)
+                      match remote_test_request_of(selection: selection) {
                         RemoteTestNotSent { step, detail } => remote_test_not_sent(receipt_path: receipt_path, step: step, detail: detail)
-                        RemoteTestSend { modules, packs: _ } => remote_test_exit(
+                        RemoteTestSend { modules, packs } => remote_test_exit(
                           receipt_path: receipt_path,
-                          run: remote_test_rounds(modules: modules, send: operations => remote_build_run(worktree: worktree, commit_text: commit, operations: operations, requirements: gunbc.compute.remote_build.remote_build_execution_requirements_isolated(architecture: none, isolation: profile), identity_file: identity_file, host: host, wait_bound: bound)),
+                          selection: match selection { gunbc.compute.test_selection.TestSelectionMade { modules: selected } => selected  _ => [] },
+                          run: remote_test_rounds(modules: modules, initial: std.optional.Present { value: RemoteTestPacked { packs: packs } },
+                            separate: match host { std.optional.Absent => count(modules) <= count(gunbc.compute.remote_build.remote_build_candidates())  _ => false },
+                            send: operations => remote_build_run(worktree: worktree, commit_text: commit, operations: operations, requirements: gunbc.compute.remote_build.remote_build_execution_requirements_isolated(architecture: none, isolation: profile), identity_file: identity_file, host: host, wait_bound: bound)),
                         )
                       }
+                    }
                   }
               }
           }
       }
+  }
+}
+
+type PendingDelivery {
+  pid: Int
+  out: String
+  err: String
+  sent: std.types.EpochSecs
+  answer_by: std.types.EpochSecs
+}
+
+type DeliveryLaunch
+  = DeliveryStarted { child: PendingDelivery }
+  | DeliveryUnsent { detail: String }
+
+fn launch_delivery(context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext, request: gunbc.compute.remote_build.RemoteBuildRequest, payload: RemoteBuildPayload, host: product.host_identity.HostIdentity, deadline: RemoteBuildWaitDeadline?, sent: std.types.EpochSecs, index: Int) -> DeliveryLaunch {
+  match remote_build_host_leg_ceiling(host: host) {
+    HostLegCeilingRefused { reason } => DeliveryUnsent { detail: remote_build_leg_ceiling_refusal(host: host, reason: reason) }
+    HostLegCeilingDerived { ceiling } => {
+      let by = remote_build_leg_answer_by(ceiling: ceiling, sent_at: sent)
+      let kind = remote_build_request_leg_kind(deadline: deadline, now: std.optional.Present { value: sent }, answer_by: std.optional.Present { value: by })
+      let work = gunbc.compute.remote_build.remote_build_request_work(r: request, commit: request.snapshot.parentless)
+      let words = gunbc.compute.remote_build_wire.remote_build_raw_payload_words(byte_count: payload.size, request_words: gunbc.compute.remote_build.remote_build_request_words(r: work))
+      match remote_build_client_target(host: host) {
+        gunbc.fleet.fleet_known_hosts_anchor.SshTargetRefused { endpoint, refusal } => DeliveryUnsent { detail: gunbc.fleet.fleet_known_hosts_anchor.ssh_target_refusal_text(endpoint: endpoint, refusal: refusal) }
+        gunbc.fleet.fleet_known_hosts_anchor.SshTargetResolved { target } =>
+          match gunbc.fleet.fleet_known_hosts_anchor.portable_remote_words(raws: words) {
+            std.optional.Absent => DeliveryUnsent { detail: "a delivery word is not portable" }
+            std.optional.Present { value: w } => {
+              let armed = gunbc.fleet.fleet_known_hosts_anchor.fleet_ssh_armed_key_leg(context: context, leg: gunbc.fleet.fleet_known_hosts_anchor.FleetBareWordLeg { target: target, words: w, kind: kind })
+              let command = gunbc.fleet.fleet_known_hosts_anchor.fleet_ssh_armed_command(armed: armed)
+              let bounded = extdeps.tools.gnu_coreutils.timeout_command(duration: gunbc.fleet.fleet_known_hosts_anchor.fleet_leg_wall_deadline(kind: kind), kill_after: remote_build_leg_answer_margin(), command: command)
+              let stem = join([payload.dir as String, "/delivery-", to_string(value: index)], "")
+              let out = concat(stem, ".out")
+              let err = concat(stem, ".err")
+              match extdeps.posix.process.posix.Process.StartDetachedFromFile(
+                program: bounded.program.invocation, arguments: bounded.arguments, stdin_file: payload.path,
+                stdout_file: out as std.types.NonEmptyStr, stderr_file: err as std.types.NonEmptyStr,
+              ).spawn {
+                extdeps.posix.process.SpawnRefused { program: _, cause } => DeliveryUnsent { detail: cause as String }
+                extdeps.posix.process.Spawned { pid } => DeliveryStarted { child: PendingDelivery { pid: pid, out: out, err: err, sent: sent, answer_by: by } }
+              }
+            }
+          }
+      }
+    }
+  }
+}
+
+fn delivery_poll(child: PendingDelivery) -> gunbc.compute.remote_build.RemoteBuildHostAnswer? {
+  match extdeps.posix.process.posix.Process.Reap(pid: child.pid).reaped {
+    extdeps.posix.process.StillRunning => none
+    extdeps.posix.process.ReapRefused { cause } => std.optional.Present { value: gunbc.compute.remote_build.HostOutcomeUnknown { detail: cause as String } }
+    extdeps.posix.process.Signaled { signal } => std.optional.Present { value: gunbc.compute.remote_build.HostOutcomeUnknown { detail: concat("delivery killed by signal ", to_string(value: signal)) } }
+    extdeps.posix.process.Exited { code } => {
+      let out = extdeps.filesystem.filesystem_io.Filesystem.Read(path: child.out)
+      let err = extdeps.filesystem.filesystem_io.Filesystem.Read(path: child.err)
+      std.optional.Present { value: if !out.success || !err.success || code == extdeps.tools.gnu_coreutils.coreutils_timeout_expired_exit_code {
+        gunbc.compute.remote_build.HostOutcomeUnknown { detail: join(["delivery answer unavailable, exit ", to_string(value: code), " ", out.error, " ", err.error], "") }
+      } else {
+        gunbc.compute.remote_build.remote_build_answer_from_exit(exit_code: code, stdout: out.content, stderr: err.content)
+      } }
+    }
+  }
+}
+
+type DeliveryEngine = v2.std.demand_engine.DemandEngine<gunbc.compute.delivery_demands.DeliveryValue<RemoteBuildPayload, RemoteBuildRequestResult>>
+
+type DeliveryRun {
+  context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext
+  worktree: String
+  caller: std.types.EpochSecs?
+  bindings: std.types.List<gunbc.compute.delivery_demands.DeliveryBinding>
+  placement: gunbc.compute.remote_build_placement.RemoteBuildPlacementOrder
+}
+
+type ActiveDelivery {
+  binding: gunbc.compute.delivery_demands.DeliveryBinding
+  placement: gunbc.compute.remote_build_placement.RemoteBuildPlacementOrder
+  child: PendingDelivery
+  host: product.host_identity.HostIdentity
+  bytes: Int
+}
+
+type DeliveryProgress {
+  engine: DeliveryEngine
+  active: std.types.List<ActiveDelivery>
+  launched: Int
+}
+
+fn delivery_resolved(run: DeliveryRun, binding: gunbc.compute.delivery_demands.DeliveryBinding, first: RemoteBuildDriven) -> RemoteBuildRequestResult {
+  remote_build_request_result_settled(operation: binding.request.operation, first: first, again: _ => remote_build_drive(
+    context: run.context, worktree: run.worktree, request: binding.request, pin: none, caller_deadline: run.caller,
+  ))
+}
+
+fn delivery_collect(run: DeliveryRun, overlap: std.types.List<DeliverySeatObservation>, job: ActiveDelivery, answer: gunbc.compute.remote_build.RemoteBuildHostAnswer) -> RemoteBuildRequestResult {
+  let request = job.binding.request
+  let record = RemoteBuildDeliveryRecord {
+    host: job.host, commit: request.snapshot.parentless, payload_bytes: job.bytes, staging_cleanup: none,
+    answer_by: std.optional.Present { value: job.child.answer_by },
+    interval: std.optional.Present { value: DeliveryInterval { sent: job.child.sent, observed: remote_build_client_clock_secs(), producer: request.source.id as String, overlap: overlap } },
+  }
+  let first = RemoteBuildDriveState {
+    attempts: [gunbc.compute.remote_build.RemoteBuildAttempt { host: job.host, answer: answer }],
+    deliveries: [record], stop: none,
+  }
+  let walked = remote_build_finish_walk(context: run.context, worktree: run.worktree, request: request, placement: job.placement, initial: first, deadline: std.optional.Present { value: remote_build_wait_deadline(started: job.child.sent, caller: run.caller) })
+  delivery_resolved(run: run, binding: job.binding, first: remote_build_drive_from(
+    context: run.context, worktree: run.worktree, request: request, pin: none, caller_deadline: run.caller,
+    started: std.optional.Present { value: job.child.sent }, initial: std.optional.Present { value: walked },
+  ))
+}
+
+fn delivery_finished(progress: DeliveryProgress, b: gunbc.compute.delivery_demands.DeliveryBinding, result: RemoteBuildRequestResult) -> DeliveryProgress {
+  DeliveryProgress {
+    engine: gunbc.compute.delivery_demands.finish_delivery(engine: progress.engine, id: b.delivery, result: gunbc.compute.delivery_demands.RequestObserved { result: result }),
+    active: progress.active, launched: progress.launched,
+  }
+}
+
+fn delivery_drain(run: DeliveryRun, overlap: std.types.List<DeliverySeatObservation>, state: DeliveryProgress) -> DeliveryProgress {
+  fold(state.active, init: DeliveryProgress { engine: state.engine, active: [], launched: state.launched }, f: fn(acc, job) {
+    match delivery_poll(child: job.child) {
+      std.optional.Absent => DeliveryProgress { engine: acc.engine, active: append(acc.active, items: [job]), launched: acc.launched }
+      std.optional.Present { value: answer } =>
+        delivery_finished(progress: acc, b: job.binding, result: delivery_collect(run: run, overlap: overlap, job: job, answer: answer))
+    }
+  })
+}
+
+fn delivery_admit(run: DeliveryRun, state: DeliveryProgress, binding: gunbc.compute.delivery_demands.DeliveryBinding, payload: RemoteBuildPayload, candidate: gunbc.compute.remote_build.RemoteBuildCandidate) -> DeliveryProgress {
+  let next = DeliveryProgress {
+    engine: v2.std.demand_engine.demand_engine_settle(e: state.engine, id: binding.delivery, state: v2.std.demand_engine.DemandRunning),
+    active: state.active, launched: state.launched + 1,
+  }
+  let launch = match remote_build_client_clock_secs() {
+    std.optional.Absent => DeliveryUnsent { detail: "no clock for a bounded delivery" }
+    std.optional.Present { value: now } => {
+      let deadline = std.optional.Present { value: remote_build_wait_deadline(started: now, caller: run.caller) }
+      if remote_build_attempt_affordable(deadline: deadline, now: std.optional.Present { value: now }) {
+        launch_delivery(context: run.context, request: binding.request, payload: payload, host: candidate.host, deadline: deadline, sent: now, index: next.launched)
+      } else { DeliveryUnsent { detail: "the delivery no longer fits the caller deadline" } }
+    }
+  }
+  match launch {
+    DeliveryUnsent { detail } => delivery_finished(progress: next, b: binding, result: remote_build_request_result_of_driven(operation: binding.request.operation, driven: RemoteBuildDriven {
+      step: gunbc.compute.remote_build.RemoteBuildAnswered { host: candidate.host, answer: gunbc.compute.remote_build.HostRefusedRequest { detail: detail } },
+      passed: run.placement.set_aside, deliveries: [], reattach: ReattachNotOpened, standing: none, capacity: remote_build_no_capacity_wait(),
+    }))
+    DeliveryStarted { child } => {
+      let order = concat([candidate], run.placement.order |> filter(c => c.host != candidate.host))
+      let job = ActiveDelivery {
+        child: child, host: candidate.host, bytes: payload.size, binding: binding,
+        placement: gunbc.compute.remote_build_placement.RemoteBuildPlacementOrder { order: order, set_aside: run.placement.set_aside },
+      }
+      DeliveryProgress { engine: next.engine, active: append(next.active, items: [job]), launched: next.launched }
+    }
+  }
+}
+
+fn delivery_dispatch(run: DeliveryRun, state: DeliveryProgress) -> DeliveryProgress {
+  match gunbc.compute.delivery_demands.admitted_delivery(engine: state.engine, bindings: run.bindings, seats: count(run.placement.order)) {
+    std.optional.Absent => state
+    std.optional.Present { value: b } =>
+      match gunbc.compute.delivery_demands.delivery_value(engine: state.engine, id: b.source) {
+        std.optional.Present { value: gunbc.compute.delivery_demands.SourcePrepared { payload } } =>
+          match run.placement.order |> filter(c => !any(state.active, j => j.host == c.host)) |> first {
+            std.optional.Absent => state
+            std.optional.Present { value: c } => delivery_admit(run: run, state: state, binding: b, payload: payload, candidate: c)
+          }
+        _ => state
+      }
+  }
+}
+
+fn delivery_drive(run: DeliveryRun, state: DeliveryProgress, polls: Int, overlap: std.types.List<DeliverySeatObservation>) -> DeliveryEngine {
+  let filled = fold(run.placement.order, init: state, f: (s, _) => delivery_dispatch(run: run, state: s))
+  if count(filled.active) == 0 {
+    if filled.launched > state.launched { delivery_drive(run: run, state: filled, polls: polls, overlap: overlap) } else { filled.engine }
+  } else {
+    let observation = if polls == (std.measure.second_count(s: gunbc.fleet.fleet_known_hosts_anchor.serving_probe_cold_answer_read) as Int) && count(filled.active) > 1 && run.caller == none {
+      delivery_overlap(context: run.context, active: filled.active)
+    } else { overlap }
+    let drained = delivery_drain(run: run, state: filled, overlap: observation)
+    if count(drained.active) == count(filled.active) && !extdeps.tools.sleep.sleep_delay_seconds_second_carrier_projection(duration: std.measure.second(count: 1)) {
+      delivery_reap_remaining(run: run, state: drained, overlap: observation)
+    } else {
+      delivery_drive(run: run, state: drained, polls: polls + 1, overlap: observation)
+    }
+  }
+}
+
+fn delivery_results(run: DeliveryRun, engine: DeliveryEngine) -> std.types.List<RemoteBuildRequestResult> {
+  flat_map(run.bindings, b => match gunbc.compute.delivery_demands.delivery_value(engine: engine, id: b.delivery) {
+    std.optional.Present { value: gunbc.compute.delivery_demands.RequestObserved { result } } => [result]
+    _ => []
+  })
+}
+
+fn drive_shared_source(run: DeliveryRun, first: gunbc.compute.delivery_demands.DeliveryBinding) -> RemoteBuildRun {
+  let empty: DeliveryEngine = v2.std.demand_engine.demand_engine_empty()
+  let plan = gunbc.compute.delivery_demands.delivery_plan(empty: empty, bindings: run.bindings)
+  if plan.ready != [first.source] || count(plan.entry_order) != count(run.bindings) + 1 {
+    RemoteBuildNotSent { step: "source demand", detail: "the delivery graph does not have one shared source" }
+  } else {
+    match remote_build_leg_source(worktree: run.worktree, request: first.request) {
+      LegSourceRefused { detail } => RemoteBuildNotSent { step: "source bundle", detail: detail }
+      LegSourceReady { commit: _, payload } => {
+        let ready = v2.std.demand_engine.demand_engine_settle(e: plan, id: first.source, state: v2.std.demand_engine.DemandAvailable { value: gunbc.compute.delivery_demands.SourcePrepared { payload: payload } })
+        let engine = delivery_drive(run: run, polls: 0, overlap: [], state: DeliveryProgress { engine: ready, active: [], launched: 0 })
+        let results = delivery_results(run: run, engine: engine)
+        let cleanup = remote_build_release_payload(dir: payload.dir)
+        let recorded = match cleanup {
+          std.optional.Absent => results
+          std.optional.Present { value: error } => map(results, r => delivery_cleanup_failure(result: r, error: error))
+        }
+        if count(recorded) == count(run.bindings) {
+          remote_build_ran(snapshot: first.request.snapshot, source: first.request.source, results: recorded)
+        } else {
+          RemoteBuildNotSent { step: "delivery settlement", detail: "the engine did not settle every request" }
+        }
+      }
+    }
+  }
+}
+
+fn delivery_cleanup_failure(result: RemoteBuildRequestResult, error: String) -> RemoteBuildRequestResult {
+  RemoteBuildRequestResult {
+    operation: result.operation, step: result.step, passed: result.passed, reattach: result.reattach,
+    standing: result.standing, capacity: result.capacity, environment: result.environment,
+    deliveries: map(result.deliveries, d => match d.interval {
+      std.optional.Absent => d
+      std.optional.Present { value: _ } => RemoteBuildDeliveryRecord {
+        host: d.host, commit: d.commit, payload_bytes: d.payload_bytes, answer_by: d.answer_by,
+        staging_cleanup: std.optional.Present { value: error }, interval: d.interval,
+      }
+    }),
+  }
+}
+
+fn delivery_run_if_placed(worktree: String, context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext, bindings: std.types.List<gunbc.compute.delivery_demands.DeliveryBinding>, caller: std.types.EpochSecs?) -> RemoteBuildRun? {
+  let started = remote_build_client_clock_secs()
+  let candidates = remote_build_candidates_starting_at(candidates: gunbc.compute.remote_build.remote_build_candidates(), offset: match started { std.optional.Absent => 0  std.optional.Present { value: at } => at })
+  match remote_build_walk_refusal(now: started, caller: caller, candidates: count(candidates)) {
+    std.optional.Present { value: detail } => std.optional.Present { value: RemoteBuildNotSent { step: "wait-bound", detail: detail } }
+    std.optional.Absent => match started {
+      std.optional.Absent => std.optional.Present { value: RemoteBuildNotSent { step: "delivery", detail: "no clock for a bounded delivery" } }
+      std.optional.Present { value: _ } => match bindings |> first {
+        std.optional.Absent => none
+        std.optional.Present { value: first } => {
+          let placement = remote_build_survey_order(context: context, request: first.request, pin: none, candidates: candidates)
+          if count(placement.order) == 0 || any(bindings, b => match gunbc.compute.remote_build.remote_build_host_route_words_placement(request: b.request) {
+            std.optional.Present { value: _ } => true
+            std.optional.Absent => false
+          }) {
+            none
+          } else {
+            let run = DeliveryRun {
+              worktree: worktree, context: context, caller: caller,
+              bindings: bindings, placement: placement,
+            }
+            std.optional.Present { value: drive_shared_source(run: run, first: first) }
+          }
+        }
+      }
+    }
+  }
+}
+
+type DeliverySeatObservation {
+  host: product.host_identity.HostIdentity
+  receipt: String
+}
+
+fn delivery_seat_observation(context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext, job: ActiveDelivery) -> std.types.List<DeliverySeatObservation> {
+  match job.placement.order |> first {
+    std.optional.Absent => []
+    std.optional.Present { value: candidate } =>
+      match remote_build_reattach_probe_words(request: job.binding.request) {
+        std.optional.Absent => []
+        std.optional.Present { value: words } =>
+          match remote_build_probe_host_with(context: context, candidate: candidate, words: words) {
+            gunbc.compute.remote_build_placement.SurveyedAnswered { attempt } =>
+              match attempt.answer {
+                gunbc.compute.remote_build.HostWorkInFlight { receipt } => [DeliverySeatObservation { host: candidate.host, receipt: receipt }]
+                _ => []
+              }
+            _ => []
+          }
+      }
+  }
+}
+
+fn delivery_overlap(context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext, active: std.types.List<ActiveDelivery>) -> std.types.List<DeliverySeatObservation> {
+  match active |> first {
+    std.optional.Absent => []
+    std.optional.Present { value: a } =>
+      match active |> filter(j => j.host != a.host) |> first {
+        std.optional.Absent => []
+        std.optional.Present { value: b } => {
+          let before = delivery_seat_observation(context: context, job: a)
+          if count(before) == 0 { [] } else {
+            let during = delivery_seat_observation(context: context, job: b)
+            if count(during) == 0 { [] } else {
+              let after = delivery_seat_observation(context: context, job: a)
+              if before == after { concat(concat(before, during), after) } else { [] }
+            }
+          }
+        }
+      }
+  }
+}
+
+
+fn delivery_population(operations: std.types.List<gunbc.compute.remote_build.RemoteBuildOperation>) -> Bool {
+  count(operations) > 0 && all(operations, op => match op {
+    gunbc.compute.remote_build.RemoteRunClaims { modules } => count(modules) > 0
+    gunbc.compute.remote_build.RemoteCompileEntry { entry: _ } => true
+    _ => false
+  })
+}
+
+fn delivery_reap_remaining(run: DeliveryRun, state: DeliveryProgress, overlap: std.types.List<DeliverySeatObservation>) -> DeliveryEngine {
+  if count(state.active) == 0 {
+    state.engine
+  } else {
+    delivery_reap_remaining(run: run, state: delivery_drain(run: run, state: state, overlap: overlap), overlap: overlap)
   }
 }
