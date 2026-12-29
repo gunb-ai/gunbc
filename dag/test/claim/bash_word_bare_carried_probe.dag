@@ -2,12 +2,11 @@ module test.claim.bash_word_bare_carried_probe
 
 
 import std.types { String, List, Bool }
-import std.algebra { fold_list, list_cons, empty_list }
+import v2.std.compilers.lexing { LexRules }
 import v2.std.node { Node }
 import v2.std.diagnostic { Outcome, Accepted, Rejected }
 import v2.std.compilers.target_model { TargetModel }
 import v2.extdeps.languages.bash {
-  LexRules,
   bash_word_bare_emitted,
   bash_word_bare_target_model,
   bash_word_bare_translation_rules_node,
@@ -62,8 +61,7 @@ fn probe_text(o: Outcome<String>) -> String {
 }
 
 fn probe_words() -> List<String> {
-  list_cons(item: "alpha", rest: list_cons(item: "beta_word", rest: list_cons(item: "gamma", rest: list_cons(item: "delta_two", rest: list_cons(item: "epsilon", rest: list_cons(item: "zeta_x", rest: list_cons(item: "eta", rest: list_cons(item: "theta_y", rest: list_cons(item: "iota", rest: list_cons(item: "kappa_z", rest: list_cons(item: "lambda", rest: empty_list())))))))))))
-}
+  [ "alpha", "beta_word", "gamma", "delta_two", "epsilon", "zeta_x", "eta", "theta_y", "iota", "kappa_z", "lambda" ]
 
 test fn probe_one_word_today_holds() -> Bool {
   let o = probe_print_today(text: "hello_world")
@@ -76,27 +74,13 @@ test fn probe_one_word_carried_holds() -> Bool {
 }
 
 test fn probe_eleven_words_today_holds() -> Bool {
-  fold_list(
-    xs: probe_words(),
-    empty: true,
-    cons: fn(acc, w) { acc && probe_ok(probe_print_today(text: w)) && probe_text(probe_print_today(text: w)) == w }
-  )
+  count(filter(probe_words(), w => probe_ok(probe_print_today(text: w)) && probe_text(probe_print_today(text: w)) == w)) == 11
 }
 
 test fn probe_eleven_words_carried_holds() -> Bool {
-  fold_list(
-    xs: probe_words(),
-    empty: true,
-    cons: fn(acc, w) { acc && probe_ok(probe_print_carried(text: w)) && probe_text(probe_print_carried(text: w)) == w }
-  )
+  count(filter(probe_words(), w => probe_ok(probe_print_carried(text: w)) && probe_text(probe_print_carried(text: w)) == w)) == 11
 }
 
 test fn probe_carried_prints_same_bytes_holds() -> Bool {
-  fold_list(
-    xs: probe_words(),
-    empty: true,
-    cons: fn(acc, w) {
-      probe_text(probe_print_today(text: w)) == probe_text(probe_print_carried(text: w))
-    }
-  )
+  count(filter(probe_words(), w => probe_text(probe_print_today(text: w)) == probe_text(probe_print_carried(text: w)))) == 11
 }
