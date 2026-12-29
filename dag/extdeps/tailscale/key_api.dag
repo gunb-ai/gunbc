@@ -1,0 +1,151 @@
+module extdeps.tailscale.key_api
+
+
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri { scheme: extdeps.uri.Https, locator: "api.tailscale.com/api/v2?outputOpenapiSchema=true" }
+}
+
+data auth_keys_page_citation: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri { scheme: extdeps.uri.Https, locator: "tailscale.com/docs/features/access-control/auth-keys" }
+}
+
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
+      module_path: "extdeps.tailscale.key_api",
+      decl_name: "TailscaleKey",
+      field: std.decl_ref.WholeDeclaration,
+    }
+  }
+  first_citation: extdeps_external_authority_anchor
+  further_citations: [auth_keys_page_citation]
+}
+
+type TailscaleKeyDeviceCreation {
+  reusable: Bool?
+  ephemeral: Bool?
+  tags: std.types.List<String>?
+}
+
+type TailscaleKeyDevices {
+  create: TailscaleKeyDeviceCreation?
+}
+
+type TailscaleKeyCapabilities {
+  devices: TailscaleKeyDevices?
+}
+
+type TailscaleKey {
+  id: String
+  key_type: String? from "keyType"
+  description: String?
+  invalid: Bool?
+}
+
+type TailscaleKeyList {
+  keys: std.types.List<TailscaleKey>
+}
+
+type TailscaleCreatedKey {
+  id: String
+  key: Secret
+  capabilities: TailscaleKeyCapabilities?
+}
+
+type TailscaleKeyApiError {
+  message: String
+}
+
+data tailscale_key_type_auth: std.types.NonEmptyStr = "auth"
+data tailscale_key_description_max_characters: Int = 50
+
+service tailscale.KeyAdmin {
+  config {
+    endpoint: "https://api.tailscale.com"
+    auth: std.types.Bearer
+    auth_input: api_key
+  }
+
+  operation ListTailnetKeys {
+    requires std.resources.Network
+    input {
+      api_key: Secret
+      tailnet: std.types.NonEmptyStr
+    }
+    output {
+      keys: std.types.List<TailscaleKey>
+    }
+    readonly
+    transport rest {
+      method: GET,
+      path: "/api/v2/tailnet/\{tailnet\}/keys",
+      query: { all: "true" }
+    }
+    response {
+      200 => TailscaleKeyList
+      401 => TailscaleKeyApiError
+      403 => TailscaleKeyApiError
+      404 => TailscaleKeyApiError
+      5xx => TailscaleKeyApiError
+    }
+  }
+
+  operation CreateAuthKey {
+    requires std.resources.Network
+    input {
+      api_key: Secret
+      tailnet: std.types.NonEmptyStr
+      description: String
+      reusable: Bool
+      ephemeral: Bool
+      tags: std.types.List<String>
+      expiry_seconds: Int
+    }
+    output {
+      id: String
+      key: Secret
+      capabilities: TailscaleKeyCapabilities?
+    }
+    transport rest {
+      method: POST,
+      path: "/api/v2/tailnet/\{tailnet\}/keys",
+      body: {
+        description: description,
+        expirySeconds: expiry_seconds,
+        capabilities: { devices: { create: { reusable: reusable, ephemeral: ephemeral, tags: tags } } }
+      }
+    }
+    response {
+      200 => TailscaleCreatedKey
+      400 => TailscaleKeyApiError
+      401 => TailscaleKeyApiError
+      403 => TailscaleKeyApiError
+      404 => TailscaleKeyApiError
+      5xx => TailscaleKeyApiError
+    }
+  }
+
+  operation DeleteKey {
+    requires std.resources.Network
+    input {
+      api_key: Secret
+      tailnet: std.types.NonEmptyStr
+      key_id: std.types.NonEmptyStr
+    }
+    output {
+      response: String
+    }
+    transport rest {
+      method: DELETE,
+      path: "/api/v2/tailnet/\{tailnet\}/keys/\{key_id\}",
+      response_format: Text
+    }
+    response {
+      200 => String
+      401 => TailscaleKeyApiError
+      403 => TailscaleKeyApiError
+      404 => TailscaleKeyApiError
+      5xx => TailscaleKeyApiError
+    }
+  }
+}

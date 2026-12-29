@@ -9,6 +9,7 @@ type OsInstallActuatorRequirementKind
   | InstallWindowAvailability
 
 type OsInstallActuatorReachFacts {
+  observed_bmc_address: std.types.NonEmptyStr
   srv1_reaches_target_bmc: Bool
   srv2_reaches_target_bmc: Bool
 }
@@ -38,7 +39,7 @@ fn is_install_actuator_subject(host: product.host_identity.HostIdentity) -> Bool
   }
 }
 
-data srv3_install_target_bmc_address: std.types.NonEmptyStr = extdeps.boards.asrock_rack.asrock_srv3_live_bmc_host
+data srv3_install_target_bmc_address: std.types.NonEmptyStr = gunbc.fleet.fleet_intent.srv3_baseboard.bmc.host
 
 type ActuatorToolchainHostObservation {
   host: product.host_identity.HostIdentity
@@ -68,6 +69,7 @@ data srv3_os_install_actuator_per_host_observation_forks_dissolution_trigger: st
 }
 
 data live_srv3_actuator_reach_facts: OsInstallActuatorReachFacts = OsInstallActuatorReachFacts {
+  observed_bmc_address: "192.168.0.82",
   srv1_reaches_target_bmc: true,
   srv2_reaches_target_bmc: true,
 }
@@ -99,9 +101,9 @@ fn os_install_actuator_requirement_bmc_network_reach(
   facts: OsInstallActuatorReachFacts,
 ) -> Bool {
   host_identity_on_operator_lan(identity: candidate.identity)
+    && facts.observed_bmc_address == srv3_install_target_bmc_address
     && reach_fact_for_host(facts: facts, identity: candidate.identity)
     && product.network_topology.network_reachability(from: product.network_topology.HostLan, to: product.network_topology.BmcManagement)
-    && gunbc.fleet.fleet_intent_network.srv3_bmc_endpoint.address == srv3_install_target_bmc_address
     && gunbc.fleet.fleet_intent_network.srv3_bmc_endpoint.locality == product.network_topology.Lan
     && gunbc.fleet.fleet_intent_network.operator_lan_segment.locality == product.network_topology.Lan
 }
@@ -382,6 +384,7 @@ fn srv3_os_install_actuator_host_selected_because_requirements_and_policy() -> B
 
 fn srv3_os_install_actuator_host_failover_fixture_selects_srv2() -> Bool {
   let failover_reach = OsInstallActuatorReachFacts {
+    observed_bmc_address: srv3_install_target_bmc_address,
     srv1_reaches_target_bmc: false,
     srv2_reaches_target_bmc: true,
   }

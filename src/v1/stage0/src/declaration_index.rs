@@ -224,14 +224,9 @@ pub struct ModuleDeclarationRecord {
     /// a genuine reference, because telling those apart is the resolver's job and this index
     /// resolves nothing across files.
     ///
-    /// THE OVER-COLLECTION IS BOUNDED, and the earlier reasoning for leaving it unbounded is
-    /// refuted: that it is SYMMETRIC across the two trees the consumer of the day
-    /// (`namespace_wave_admission`, deleted with the wave-admission wall 2026-09-19; its
-    /// baseline machinery survives as `namespace_baseline`) compares, so a spelling denoting
-    /// nothing on both sides contributes no delta. A symmetric COLLECTOR does not give a
-    /// symmetric VERDICT — the
-    /// supplier set is a function of the CORPUS, so deleting an unrelated declaration moves it
-    /// under every site merely spelling the same word. The measured specimen, the two kinds
+    /// Symmetric collection across revisions can still change the verdict.
+    /// Removing a declaration changes the candidate set at every site that
+    /// spells the same word. The measured specimen, the two kinds
     /// now excluded, and the remaining members of the class are on
     /// `collect_reference_occurrences`.
     ///

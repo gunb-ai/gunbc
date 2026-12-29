@@ -17,6 +17,16 @@ fn network_install_store() -> NetworkInstallStore {
   network_install_store_under(tree: gunbc.host_state_root.host_state_tree())
 }
 
+fn network_install_store_directory(tree: gunbc.host_state_root.HostStateTree, owner: extdeps.posix.identity.PosixOwnerNames) -> gunbc.owned_directory.OwnedDirectoryTarget {
+  gunbc.owned_directory.OwnedDirectoryDeclared {
+    member: network_install_store_subdirectory,
+    path: network_install_store_under(tree: tree).root as String as std.types.FilePath,
+    owner: owner,
+    mode: gunbc.managed_directory.DirectoryOwnerAllEveryoneTraverse,
+    group_adoption: gunbc.owned_directory.ForeignOwnershipRefuses,
+  }
+}
+
 fn network_install_store_journal_read(store: NetworkInstallStore, query: gunbc.host.network_install.NetworkInstallJournalQuery) -> gunbc.host.network_install.NetworkInstallJournalReading {
   match gunbc.durable_cas_file_store.observe_cas_slot_state(root: store.root, key: gunbc.host.network_install.network_install_journal_slot_key(host: query.host, serial: query.serial)) {
     std.durable_compare_and_set.CasObservedReadable { readable: std.durable_compare_and_set.CasReadableAbsent } => gunbc.host.network_install.network_install_journal_reading(payload: none)
@@ -82,25 +92,10 @@ fn network_install_store_hold_release(
   slot: std.types.NonEmptyStr,
   owner: std.types.NonEmptyStr,
   authority: gunbc.host.network_install.NetworkInstallReleaseAuthority,
-) -> Bool {
-  let fence_to_present = match authority {
-    gunbc.host.network_install.ReleaseAgainstAcquisition { fence: fence } => Present { value: fence }
-    gunbc.host.network_install.ReleaseReattachToObservedHold => match gunbc.durable_exclusive_hold_file_store.observe_file_hold(root: store.root, key: slot) {
-      std.durable_exclusive_hold.HoldSlotHeld { generation: generation, owner: current } =>
-        if (current as String) == (owner as String) {
-          Present { value: std.durable_exclusive_hold.hold_fence_of(hold: gunbc.durable_exclusive_hold_file_store.file_hold_ref(root: store.root, slot_key: slot), generation: generation) }
-        } else {
-          none
-        }
-      std.durable_exclusive_hold.HoldSlotAbsent => none
-      std.durable_exclusive_hold.HoldSlotFree { generation: _, released_by: _ } => none
-      std.durable_exclusive_hold.HoldSlotUndecodable { generation: _, detail: _ } => none
-      std.durable_exclusive_hold.HoldObservationUnavailable { cause: _ } => none
-    }
-  }
-  match fence_to_present {
-    Absent => false
-    Present { value: fence } => match gunbc.durable_exclusive_hold_file_store.file_hold_release_assess(
+) -> gunbc.host.network_install.NetworkInstallHoldRelease {
+  match network_install_store_release_fence(store: store, slot: slot, owner: owner, authority: authority) {
+    ReleaseFenceUnavailable { reason: reason } => gunbc.host.network_install.HoldReleaseRefused { reason: reason }
+    ReleaseFenceReady { fence: fence } => match gunbc.durable_exclusive_hold_file_store.file_hold_release_assess(
       root: store.root,
       slot_key: slot,
       owner: owner as std.durable_exclusive_hold.DurableHoldOwnerRef,
@@ -108,15 +103,84 @@ fn network_install_store_hold_release(
       released_by: "gunbc.host.network_install_store" as std.durable_exclusive_hold.DurableHoldReleaseRef,
     ) {
       gunbc.durable_exclusive_hold_file_store.FileHoldReleasePlanned { plan: plan } => match gunbc.durable_exclusive_hold_file_store.file_hold_release_commit(plan: plan) {
-        gunbc.durable_exclusive_hold_file_store.FileHoldReleased { slot_key: _, generation: _ } => true
-        gunbc.durable_exclusive_hold_file_store.FileHoldReleaseLost { slot_key: _ } => false
-        gunbc.durable_exclusive_hold_file_store.FileHoldReleaseStoreUnavailable { slot_key: _, cause: _ } => false
-        gunbc.durable_exclusive_hold_file_store.FileHoldReleaseKeyNotSlotAddressable { slot_key: _ } => false
+        gunbc.durable_exclusive_hold_file_store.FileHoldReleased { slot_key: _, generation: _ } => gunbc.host.network_install.HoldReleased
+        gunbc.durable_exclusive_hold_file_store.FileHoldReleaseLost { slot_key: slot_key } => gunbc.host.network_install.HoldReleaseRefused {
+          reason: join(["another writer changed the hold first: slot ", slot_key as String], "") as std.types.NonEmptyStr
+        }
+        gunbc.durable_exclusive_hold_file_store.FileHoldReleaseStoreUnavailable { slot_key: _, cause: cause } => gunbc.host.network_install.HoldReleaseRefused {
+          reason: join(["the hold store could not be written: ", std.durable_compare_and_set.cas_store_failure_detail(cause: cause)], "") as std.types.NonEmptyStr
+        }
+        gunbc.durable_exclusive_hold_file_store.FileHoldReleaseKeyNotSlotAddressable { slot_key: slot_key } => gunbc.host.network_install.HoldReleaseRefused {
+          reason: join(["the unit's slot key does not address a slot: ", slot_key as String], "") as std.types.NonEmptyStr
+        }
       }
-      gunbc.durable_exclusive_hold_file_store.FileHoldReleaseNotEligible { slot_key: _, refusal: _ } => false
+      gunbc.durable_exclusive_hold_file_store.FileHoldReleaseNotEligible { slot_key: _, refusal: refusal } => gunbc.host.network_install.HoldReleaseRefused {
+        reason: network_install_store_hold_refusal_reason(refusal: refusal)
+      }
     }
   }
 }
+
+fn network_install_store_hold_refusal_reason(refusal: std.durable_exclusive_hold.DurableHoldReleaseRefusal) -> std.types.NonEmptyStr {
+  join(
+    [
+      "the hold store refused the release: ",
+      std.durable_exclusive_hold.durable_hold_release_refusal_text(noun: "hold", refusal: refusal)
+    ],
+    ""
+  ) as std.types.NonEmptyStr
+}
+
+type NetworkInstallStoreReleaseFence
+  = ReleaseFenceReady { fence: std.durable_fence.Fence }
+  | ReleaseFenceUnavailable { reason: std.types.NonEmptyStr }
+
+fn network_install_store_release_fence(
+  store: NetworkInstallStore,
+  slot: std.types.NonEmptyStr,
+  owner: std.types.NonEmptyStr,
+  authority: gunbc.host.network_install.NetworkInstallReleaseAuthority,
+) -> NetworkInstallStoreReleaseFence {
+  match authority {
+    gunbc.host.network_install.ReleaseAgainstAcquisition { fence: fence } => ReleaseFenceReady { fence: fence }
+    gunbc.host.network_install.ReleaseReattachToObservedHold => match gunbc.durable_exclusive_hold_file_store.observe_file_hold(root: store.root, key: slot) {
+      std.durable_exclusive_hold.HoldSlotHeld { generation: generation, owner: current } =>
+        if (current as String) == (owner as String) {
+          ReleaseFenceReady {
+            fence: std.durable_exclusive_hold.hold_fence_of(
+              hold: gunbc.durable_exclusive_hold_file_store.file_hold_ref(root: store.root, slot_key: slot),
+              generation: generation
+            )
+          }
+        } else {
+          ReleaseFenceUnavailable {
+            reason: network_install_store_hold_refusal_reason(
+              refusal: std.durable_exclusive_hold.HoldReleaseHeldByAnotherOwner { generation: generation, holder: current }
+            )
+          }
+        }
+      std.durable_exclusive_hold.HoldSlotAbsent => ReleaseFenceUnavailable {
+        reason: network_install_store_hold_refusal_reason(refusal: std.durable_exclusive_hold.HoldReleaseSlotAbsent)
+      }
+      std.durable_exclusive_hold.HoldSlotFree { generation: generation, released_by: released_by } => ReleaseFenceUnavailable {
+        reason: network_install_store_hold_refusal_reason(
+          refusal: std.durable_exclusive_hold.HoldReleaseAlreadyFree { generation: generation, released_by: released_by }
+        )
+      }
+      std.durable_exclusive_hold.HoldSlotUndecodable { generation: generation, detail: detail } => ReleaseFenceUnavailable {
+        reason: network_install_store_hold_refusal_reason(
+          refusal: std.durable_exclusive_hold.HoldReleaseSlotUndecodable { generation: generation, detail: detail }
+        )
+      }
+      std.durable_exclusive_hold.HoldObservationUnavailable { cause: cause } => ReleaseFenceUnavailable {
+        reason: network_install_store_hold_refusal_reason(
+          refusal: std.durable_exclusive_hold.HoldReleaseObservationUnavailable { cause: cause }
+        )
+      }
+    }
+  }
+}
+
 
 fn network_install_edge_user_data_subject(mac: extdeps.network.mac.Eui48Address) -> std.types.NonEmptyStr {
   join(["install-user-data ", extdeps.network.mac.render_mac_address(addr: mac) as String], "") as std.types.NonEmptyStr
@@ -162,6 +226,61 @@ fn network_install_edge_file_standing(
   })
 }
 
+type NetworkInstallEdgeInstallOutcome
+  = EdgeInstallAdmitted
+  | EdgeInstallWithheld { reason: std.types.NonEmptyStr }
+  | EdgeInstallNoStandingForClient
+
+fn network_install_edge_gate_answer(
+  client: std.types.NonEmptyStr,
+  statement: std.types.NonEmptyStr,
+  gate_causes: std.types.List<gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeGateCause>,
+) -> gunbc.host.network_install.NetworkInstallBindingEvidence {
+  let causes = map(
+    gate_causes,
+    cause => gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_gate_cause_text(cause: cause) as std.types.NonEmptyStr
+  )
+  if std.algebra.length(xs: causes) == 0 {
+    gunbc.host.network_install.BindingAbsent { client: client }
+  } else {
+    gunbc.host.network_install.BindingWithheld {
+      client: client,
+      reason: join([statement, " (the edge's own gate: ", join(causes, "; "), ")"], "") as std.types.NonEmptyStr,
+    }
+  }
+}
+
+fn network_install_edge_install_outcome(
+  installs: std.types.List<gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeInstallStanding>,
+  mac: extdeps.network.mac.Eui48Address,
+) -> NetworkInstallEdgeInstallOutcome {
+  if network_install_edge_install_admitted(installs: installs, mac: mac) {
+    EdgeInstallAdmitted
+  } else {
+    let reasons = fold(
+      installs,
+      init: [] as std.types.List<std.types.NonEmptyStr>,
+      f: (acc, standing) => match standing {
+        gunbc.fleet.site_pxe_edge_converge.InstallAdmitted { mac: _ } => acc
+        gunbc.fleet.site_pxe_edge_converge.InstallWithheld { mac: found, refusals: refusals } =>
+          if (extdeps.network.mac.render_mac_address(addr: found) as String)
+            == (extdeps.network.mac.render_mac_address(addr: mac) as String) {
+            acc + [ gunbc.host.network_install.network_install_edge_install_withheld_reason(refusals: refusals) ]
+          } else {
+            acc
+          }
+      },
+    )
+    if std.algebra.length(xs: reasons) == 0 {
+      EdgeInstallNoStandingForClient
+    } else {
+      EdgeInstallWithheld {
+        reason: join(reasons, "; ") as std.types.NonEmptyStr,
+      }
+    }
+  }
+}
+
 fn network_install_edge_install_admitted(
   installs: std.types.List<gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeInstallStanding>,
   mac: extdeps.network.mac.Eui48Address,
@@ -170,6 +289,21 @@ fn network_install_edge_install_admitted(
     gunbc.fleet.site_pxe_edge_converge.InstallAdmitted { mac: found } => acc || ((extdeps.network.mac.render_mac_address(addr: found) as String) == (extdeps.network.mac.render_mac_address(addr: mac) as String))
     gunbc.fleet.site_pxe_edge_converge.InstallWithheld { mac: _, refusals: _ } => acc
   })
+}
+
+fn network_install_edge_unsettled_reason(
+  reason: std.types.NonEmptyStr,
+  gate_causes: std.types.List<gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeGateCause>,
+) -> std.types.NonEmptyStr {
+  let causes = map(
+    gate_causes,
+    cause => gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_gate_cause_text(cause: cause) as std.types.NonEmptyStr
+  )
+  if std.algebra.length(xs: causes) == 0 {
+    reason
+  } else {
+    join([reason, " (the edge's own gate: ", join(causes, "; "), ")"], "") as std.types.NonEmptyStr
+  }
 }
 
 fn network_install_store_binding_stage(
@@ -192,16 +326,27 @@ fn network_install_store_binding_stage(
       reason: "the request carried a MAC the edge could not parse",
     }
     extdeps.network.mac.MacParsed { address: mac } =>
-      if !network_install_edge_install_admitted(installs: run.installs, mac: mac) {
-        gunbc.host.network_install.BindingAbsent { client: client }
-      } else {
-        match network_install_edge_file_standing(files: run.files, subject: network_install_edge_user_data_subject(mac: mac)) {
+      match network_install_edge_install_outcome(installs: run.installs, mac: mac) {
+        EdgeInstallWithheld { reason: reason } => gunbc.host.network_install.BindingWithheld {
+          client: client,
+          reason: network_install_edge_unsettled_reason(reason: reason, gate_causes: run.gate_causes),
+        }
+        EdgeInstallNoStandingForClient => network_install_edge_gate_answer(
+          client: client,
+          statement: "the edge answers no install standing for this client" as std.types.NonEmptyStr,
+          gate_causes: run.gate_causes
+        )
+        EdgeInstallAdmitted => match network_install_edge_file_standing(files: run.files, subject: network_install_edge_user_data_subject(mac: mac)) {
           EdgeFileSettled { path: path } => gunbc.host.network_install.BindingStagedAndReadBack { client: client, path: path }
-          EdgeFileNotAmongTheRun { subject: subject } => gunbc.host.network_install.BindingAbsent { client: client }
+          EdgeFileNotAmongTheRun { subject: subject } => network_install_edge_gate_answer(
+            client: client,
+            statement: join(["the edge ran without a user-data file for ", subject], "") as std.types.NonEmptyStr,
+            gate_causes: run.gate_causes
+          )
           EdgeFileUnsettled { path: path, reason: reason } => gunbc.host.network_install.BindingReadBackMismatch {
             client: client,
             path: path,
-            reason: reason,
+            reason: network_install_edge_unsettled_reason(reason: reason, gate_causes: run.gate_causes),
           }
         }
       }

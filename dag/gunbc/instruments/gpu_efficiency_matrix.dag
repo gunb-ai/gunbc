@@ -160,8 +160,13 @@ fn electrical(host: String, rows: std.types.List<gunbc.fleet.gpu_cap_policy_deri
   if count(matched) == 0 { "host-budget-unknown" }
   else if any(matched, r => match r.outcome {
     gunbc.fleet.gpu_cap_policy_derivation.CapDerived { cap: _, allocation: _ } => false
+    gunbc.fleet.gpu_cap_policy_derivation.CapDerivedConditionally { cap: _, allocation: _, conditions: _ } => false
     _ => true
-  }) { "host-budget-unresolved" } else { "check-device-allocation" }
+  }) { "host-budget-unresolved" }
+  else if any(matched, r => match r.outcome {
+    gunbc.fleet.gpu_cap_policy_derivation.CapDerivedConditionally { cap: _, allocation: _, conditions: _ } => true
+    _ => false
+  }) { "host-budget-conditional" } else { "check-device-allocation" }
 }
 
 fn grid(budgets: std.types.List<gunbc.fleet.gpu_cap_policy_derivation.DerivedCapRow>, devices: std.types.List<gunbc.serving.gpu_efficiency.Device>, configs: std.types.List<gunbc.serving.gpu_efficiency.Recipe>) -> String {

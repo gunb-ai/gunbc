@@ -224,13 +224,6 @@ fn row_selects_ledger(
                 roster.row_module, roster.row_type
             )
         })?;
-        // Local shadowing: the file declares its OWN top-level name equal to the row type, so the
-        // bare head denotes that declaration and never the ledger's row type. The population is the
-        // module's TOP-LEVEL declarations (`module_declared`, collected from item names only), NOT
-        // `self_declared` -- the latter unions every declaration's TYPE PARAMETERS, so an unrelated
-        // `fn identity<GuaranteeStall>(..)` would wrongly shadow a legitimate ledger import used by
-        // a sibling row elsewhere in the file. A type parameter is bound only inside its own
-        // declaration's scope, so it cannot shadow a sibling row's bare head.
         if refs.module_declared.contains(roster.row_type) {
             return Ok(false);
         }

@@ -30,9 +30,114 @@ type ServiceRehearsal {
   stop: ServiceRehearsalStop
 }
 
+type RehearsalIsolationRefusal
+  = RehearsalUserMismatch { unit_user: String, running_user: String }
+  | RehearsalUserUnobservable { cause: String }
+  | RehearsalEnvironmentUnclassified { name: String }
+  | RehearsalEnvironmentFileUnclassified { path: String }
+
 type DeploymentStartupRehearsal
   = DeploymentRehearsalUnprepared { detail: String }
+  | DeploymentRehearsalIsolationRefused { refusal: RehearsalIsolationRefusal }
   | DeploymentRehearsed { instance_id: String, services: std.types.List<ServiceRehearsal> }
+
+type RehearsalEnvClass
+  = RehearsalEnvLauncherOnly
+  | RehearsalEnvUserManagerRuntime
+  | RehearsalEnvReadOnlyConfig
+  | RehearsalEnvUnclassified
+
+type RehearsalEnvironment
+  = RehearsalEnvironmentReady { bindings: std.types.List<std.env_binding.EnvBinding> }
+  | RehearsalEnvironmentRefused { refusal: RehearsalIsolationRefusal }
+
+data startup_rehearsal_failed_dir_name: String = "startup-rehearsal-failed"
+
+data startup_rehearsal_dir_prefix: String = "startup-rehearsal."
+
+fn rehearsal_failed_dir(scratch_root: String) -> String {
+  join([scratch_root, "/", startup_rehearsal_failed_dir_name], "")
+}
+
+fn rehearsal_env_class(name: String) -> RehearsalEnvClass {
+  if name == (gunbc.live_deploy.spec.release_pair_launch_base_root_env as String) || name == (gunbc.live_deploy.spec.release_pair_deliver_serve_binary_env as String) {
+    RehearsalEnvLauncherOnly
+  } else if name == (gunbc.live_deploy.emit.user_manager_runtime_dir_env as String) || name == (gunbc.live_deploy.emit.user_manager_bus_address_env as String) {
+    RehearsalEnvUserManagerRuntime
+  } else if name == (gunbc.auth.oidc_deployment_config.oidc_config_env_var as String) {
+    RehearsalEnvReadOnlyConfig
+  } else {
+    RehearsalEnvUnclassified
+  }
+}
+
+fn rehearsal_assignment_name(assignment: String) -> String {
+  match first(l: split(s: assignment, delimiter: "=")) {
+    std.optional.Present { value } => value
+    std.optional.Absent => assignment
+  }
+}
+
+fn rehearsal_assignment_value(assignment: String) -> String {
+  let name = rehearsal_assignment_name(assignment: assignment)
+  substring(s: assignment, start: string_length(s: name) + 1, end: string_length(s: assignment))
+}
+
+fn rehearsal_relocated_value(name: String, dir: String) -> String {
+  if name == (gunbc.live_deploy.emit.user_manager_bus_address_env as String) { gunbc.live_deploy.emit.user_manager_bus_address(runtime_dir: dir) } else { dir }
+}
+
+fn rehearsal_base_bindings(user: String, dir: String) -> std.types.List<std.env_binding.EnvBinding> {
+  [
+    std.env_binding.EnvSet { name: "PATH", value: extdeps.systemd.unit_file.systemd_system_manager_default_path as String },
+    std.env_binding.EnvSet { name: "USER", value: user },
+    std.env_binding.EnvSet { name: "LOGNAME", value: user },
+    std.env_binding.EnvSet { name: "HOME", value: dir },
+    std.env_binding.EnvSet { name: "TMPDIR", value: dir },
+  ]
+}
+
+fn rehearsal_environment_step(acc: RehearsalEnvironment, directive: extdeps.systemd.unit_file.SystemdServiceDirective, dir: String) -> RehearsalEnvironment {
+  match acc {
+    RehearsalEnvironmentRefused { refusal: _ } => acc
+    RehearsalEnvironmentReady { bindings } =>
+      match directive {
+        extdeps.systemd.unit_file.Environment { assignment } => {
+          let name = rehearsal_assignment_name(assignment: assignment as String)
+          match rehearsal_env_class(name: name) {
+            RehearsalEnvLauncherOnly => acc
+            RehearsalEnvUserManagerRuntime => RehearsalEnvironmentReady { bindings: concat(bindings, [std.env_binding.EnvSet { name: name, value: rehearsal_relocated_value(name: name, dir: dir) }]) }
+            RehearsalEnvReadOnlyConfig => RehearsalEnvironmentReady { bindings: concat(bindings, [std.env_binding.EnvSet { name: name, value: rehearsal_assignment_value(assignment: assignment as String) }]) }
+            RehearsalEnvUnclassified => RehearsalEnvironmentRefused { refusal: RehearsalEnvironmentUnclassified { name: name } }
+          }
+        }
+        extdeps.systemd.unit_file.EnvironmentFile { path } => RehearsalEnvironmentRefused { refusal: RehearsalEnvironmentFileUnclassified { path: path as String } }
+        extdeps.systemd.unit_file.EnvironmentFileIfPresent { path } => RehearsalEnvironmentRefused { refusal: RehearsalEnvironmentFileUnclassified { path: path as String } }
+        _ => acc
+      }
+  }
+}
+
+fn rehearsal_environment(user: String, directives: std.types.List<extdeps.systemd.unit_file.SystemdServiceDirective>, dir: String) -> RehearsalEnvironment {
+  fold(directives, init: RehearsalEnvironmentReady { bindings: rehearsal_base_bindings(user: user, dir: dir) }, f: (acc, d) => rehearsal_environment_step(acc: acc, directive: d, dir: dir))
+}
+
+fn rehearsal_unit_environment(spec: gunbc.live_deploy.spec.DeploymentSpec) -> std.types.List<extdeps.systemd.unit_file.SystemdServiceDirective> {
+  gunbc.live_deploy.emit.live_deploy_serve_environment_directives(
+    spec: spec,
+    start_path: gunbc.live_deploy.emit.pair_delivery_serve_start_path(mode: spec.service.pair_delivery),
+    oidc_env: gunbc.live_deploy.emit.live_deploy_oidc_unit_env_from_placement(spec: spec),
+  )
+}
+
+fn rehearsal_isolation_text(refusal: RehearsalIsolationRefusal) -> String {
+  match refusal {
+    RehearsalUserMismatch { unit_user, running_user } => join(["the unit runs as ", unit_user, " but the rehearsal would run as ", running_user, "; refusing rather than rehearse under another identity"], "")
+    RehearsalUserUnobservable { cause } => concat("the rehearsal's own user could not be read: ", cause)
+    RehearsalEnvironmentUnclassified { name } => join(["the unit sets ", name, ", which no rehearsal environment class covers; refusing rather than rehearse with live state or under a configuration the unit never runs"], "")
+    RehearsalEnvironmentFileUnclassified { path } => join(["the unit reads the environment file ", path, ", which the rehearsal cannot classify; refusing"], "")
+  }
+}
 
 data startup_rehearsal_diagnostic_tail_lines: Int = 12
 
@@ -52,10 +157,11 @@ fn rehearsal_listener(socket: String) -> gunbc.http_ingress.HttpIngressListener 
   gunbc.http_ingress.HttpIngressUnixSocket { path: socket as std.types.NonEmptyStr, mode: gunbc.http_ingress.http_ingress_unix_socket_mode }
 }
 
-fn rehearsal_command(candidate: StartupRehearsalCandidate, ingress: gunbc.live_deploy.served_ingress.ServedIngress, socket: String) -> extdeps.exec.command.ArgvCommand {
-  gunbc.gunbc_cli_command.gunbc_installed_workspace_command(
+fn rehearsal_command(candidate: StartupRehearsalCandidate, ingress: gunbc.live_deploy.served_ingress.ServedIngress, socket: String, bindings: std.types.List<std.env_binding.EnvBinding>) -> extdeps.exec.command.ArgvCommand {
+  gunbc.gunbc_cli_command.gunbc_installed_isolated_command(
     binary: candidate.binary,
     source: candidate.source as String,
+    bindings: bindings,
     arguments: gunbc.live_deploy.served_ingress.served_ingress_run_arguments_over(
       ingress: ingress, listener: rehearsal_listener(socket: socket), release_revision: candidate.revision as String,
     ),
@@ -185,6 +291,7 @@ fn service_rehearsal_text(r: ServiceRehearsal) -> String {
 fn deployment_startup_rehearsal_refusals(r: DeploymentStartupRehearsal) -> std.types.List<String> {
   match r {
     DeploymentRehearsalUnprepared { detail } => [join(["the startup rehearsal could not be prepared: ", detail], "")]
+    DeploymentRehearsalIsolationRefused { refusal } => [concat("the startup rehearsal refused to run: ", rehearsal_isolation_text(refusal: refusal))]
     DeploymentRehearsed { instance_id: _, services } =>
       if count(services) == 0 {
         ["the deployment declares no served ingress, so nothing was rehearsed"]
@@ -197,6 +304,7 @@ fn deployment_startup_rehearsal_refusals(r: DeploymentStartupRehearsal) -> std.t
 fn deployment_startup_rehearsal_report(r: DeploymentStartupRehearsal) -> String {
   match r {
     DeploymentRehearsalUnprepared { detail } => join(["startup rehearsal unprepared: ", detail], "")
+    DeploymentRehearsalIsolationRefused { refusal } => concat("startup rehearsal refused: ", rehearsal_isolation_text(refusal: refusal))
     DeploymentRehearsed { instance_id, services } =>
       join(concat([join(["startup rehearsal of ", instance_id, ":"], "")], map(services, s => concat("  ", service_rehearsal_text(r: s)))), "\n")
   }
@@ -314,13 +422,13 @@ fn rehearsal_of(ingress: gunbc.live_deploy.served_ingress.ServedIngress, verdict
   ServiceRehearsal { role: ingress.role, unit: ingress.unit, handler: ingress.handler, verdict: verdict, stop: stop }
 }
 
-fn rehearse_served_ingress(candidate: StartupRehearsalCandidate, ingress: gunbc.live_deploy.served_ingress.ServedIngress, dir: String) -> ServiceRehearsal {
+fn rehearse_served_ingress(candidate: StartupRehearsalCandidate, ingress: gunbc.live_deploy.served_ingress.ServedIngress, dir: String, bindings: std.types.List<std.env_binding.EnvBinding>) -> ServiceRehearsal {
   let socket = rehearsal_socket_path(dir: dir, ingress: ingress)
   if string_length(s: socket) > startup_rehearsal_socket_path_max_bytes {
     rehearsal_of(ingress: ingress, verdict: RehearsalSpawnRefused { cause: join(["the rehearsal socket path ", socket, " exceeds the unix socket path limit"], "") }, stop: RehearsalNeverSpawned)
   } else {
     let stderr_log = rehearsal_log_path(dir: dir, ingress: ingress, stream: "stderr")
-    let command = rehearsal_command(candidate: candidate, ingress: ingress, socket: socket)
+    let command = rehearsal_command(candidate: candidate, ingress: ingress, socket: socket, bindings: bindings)
     let started = extdeps.posix.process.posix.Process.StartDetached(
       program: command.program.invocation as std.types.NonEmptyStr,
       arguments: command.arguments,
@@ -349,9 +457,39 @@ fn rehearse_served_ingress(candidate: StartupRehearsalCandidate, ingress: gunbc.
   }
 }
 
-fn rehearse_served_ingresses(candidate: StartupRehearsalCandidate, ingresses: std.types.List<gunbc.live_deploy.served_ingress.ServedIngress>, dir: String) -> std.types.List<ServiceRehearsal> {
+fn rehearse_served_ingresses(candidate: StartupRehearsalCandidate, ingresses: std.types.List<gunbc.live_deploy.served_ingress.ServedIngress>, dir: String, bindings: std.types.List<std.env_binding.EnvBinding>) -> std.types.List<ServiceRehearsal> {
   fold(ingresses, init: [] as std.types.List<ServiceRehearsal>, f: (acc, ingress) =>
-    concat(acc, [rehearse_served_ingress(candidate: candidate, ingress: ingress, dir: dir)]))
+    concat(acc, [rehearse_served_ingress(candidate: candidate, ingress: ingress, dir: dir, bindings: bindings)]))
+}
+
+fn rehearsal_running_user() -> extdeps.access.posix_effective_principal.EffectivePosixPrincipalObservationResult {
+  extdeps.access.posix_effective_principal.effective_posix_principal_observation(outcome: extdeps.access.posix_effective_principal_read_op.effective_posix_principal_read(read: (extdeps.access.posix_effective_principal.EffectivePosixPrincipalRead {})))
+}
+
+fn rehearsal_identity(unit_user: String, running: extdeps.access.posix_effective_principal.EffectivePosixPrincipalObservationResult) -> std.optional.Optional<RehearsalIsolationRefusal> {
+  match running {
+    extdeps.access.posix_effective_principal.EffectivePosixPrincipalObservationRefused { read: _, reason } => std.optional.Present { value: RehearsalUserUnobservable { cause: reason } }
+    extdeps.access.posix_effective_principal.EffectivePosixPrincipalObserved { observation } => {
+      let name = extdeps.access.posix_effective_principal.effective_posix_principal_name(observation: observation) as String
+      if name == unit_user { std.optional.Absent } else { std.optional.Present { value: RehearsalUserMismatch { unit_user: unit_user, running_user: name } } }
+    }
+  }
+}
+
+fn rehearsal_stale_dirs(scratch_root: String) -> std.types.List<String> {
+  let listed = extdeps.filesystem.filesystem_io.Filesystem.List(path: scratch_root)
+  if !listed.success { [] } else {
+    map(filter(split(s: listed.entries, delimiter: "\n"), n => starts_with(s: n, prefix: startup_rehearsal_dir_prefix)), n => join([scratch_root, "/", n], ""))
+  }
+}
+
+fn rehearsal_retain_failed(scratch_root: String, dir: String) -> Bool {
+  let kept = rehearsal_failed_dir(scratch_root: scratch_root)
+  let _cleared = extdeps.shell.shell.Remove.RecursiveForce(path: kept as std.types.FilePath)
+  gunbc.live_deploy.release_pair_activation_exec.exec_ran(gunbc.command_runner.run_shell_command_capture(
+    command: extdeps.tools.gnu_coreutils.mv_exact_destination_command(source: dir, destination: kept),
+    transport: extdeps.exec.command.LocalExec,
+  ))
 }
 
 fn rehearse_deployment_startup(
@@ -360,17 +498,33 @@ fn rehearse_deployment_startup(
   scratch_root: std.types.NonEmptyStr,
 ) -> DeploymentStartupRehearsal {
   let spec = gunbc.live_deploy.desired.selected_deployment_spec(row: deployment)
-  let dir = extdeps.shell.shell.Mktemp.DirWithTemplate(template: join([scratch_root as String, "/startup-rehearsal.XXXXXX"], "") as std.types.FilePath)
-  if !dir.success {
-    DeploymentRehearsalUnprepared { detail: join(["no private rehearsal directory could be made under ", scratch_root as String], "") }
-  } else {
-    let services = rehearse_served_ingresses(candidate: candidate, ingresses: gunbc.live_deploy.served_ingress.deployment_served_ingresses(spec: spec), dir: dir.path as String)
-    let rehearsed = DeploymentRehearsed { instance_id: gunbc.live_deploy.desired.instance_id_text(id: deployment.instance.instance_id), services: services }
-    if count(deployment_startup_rehearsal_refusals(r: rehearsed)) == 0 {
-      let _removed = extdeps.shell.shell.Remove.RecursiveForce(path: dir.path)
-      rehearsed
-    } else {
-      rehearsed
+  match rehearsal_identity(unit_user: spec.service.service_user as String, running: rehearsal_running_user()) {
+    std.optional.Present { value: refusal } => DeploymentRehearsalIsolationRefused { refusal: refusal }
+    std.optional.Absent => {
+      let _stale = map(rehearsal_stale_dirs(scratch_root: scratch_root as String), d => extdeps.shell.shell.Remove.RecursiveForce(path: d as std.types.FilePath).success)
+      let dir = extdeps.shell.shell.Mktemp.DirWithTemplate(template: join([scratch_root as String, "/", startup_rehearsal_dir_prefix, "XXXXXX"], "") as std.types.FilePath)
+      if !dir.success {
+        DeploymentRehearsalUnprepared { detail: join(["no private rehearsal directory could be made under ", scratch_root as String], "") }
+      } else {
+        match rehearsal_environment(user: spec.service.service_user as String, directives: rehearsal_unit_environment(spec: spec), dir: dir.path as String) {
+          RehearsalEnvironmentRefused { refusal } => {
+            let _removed = extdeps.shell.shell.Remove.RecursiveForce(path: dir.path)
+            DeploymentRehearsalIsolationRefused { refusal: refusal }
+          }
+          RehearsalEnvironmentReady { bindings } => {
+            let services = rehearse_served_ingresses(candidate: candidate, ingresses: gunbc.live_deploy.served_ingress.deployment_served_ingresses(spec: spec), dir: dir.path as String, bindings: bindings)
+            let rehearsed = DeploymentRehearsed { instance_id: gunbc.live_deploy.desired.instance_id_text(id: deployment.instance.instance_id), services: services }
+            if count(deployment_startup_rehearsal_refusals(r: rehearsed)) == 0 {
+              let _removed = extdeps.shell.shell.Remove.RecursiveForce(path: dir.path)
+              rehearsed
+            } else if rehearsal_retain_failed(scratch_root: scratch_root as String, dir: dir.path as String) {
+              rehearsed
+            } else {
+              DeploymentRehearsalUnprepared { detail: join(["the rehearsal refused and its directory ", dir.path as String, " could not be kept as ", rehearsal_failed_dir(scratch_root: scratch_root as String)], "") }
+            }
+          }
+        }
+      }
     }
   }
 }

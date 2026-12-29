@@ -1,0 +1,144 @@
+module test.claim.one_service_name_wet_witness
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+type StagedModule { name: String, text: String }
+
+fn service_text(path: String, service: String) -> String {
+  concat(
+    "service ", service, " {\n  config { endpoint: \"http://127.0.0.1:9\" }\n",
+    "  operation Observe {\n    output { text: String }\n    readonly\n",
+    "    transport rest { method: extdeps.ietf.http_semantics.GET, path: \"/", path, "\", response_format: std.serialization.Text }\n",
+    "    response { 200 => String }\n  }\n}\n\n"
+  )
+}
+
+fn service_module(name: String, services: std.types.List<String>, called: String) -> test.claim.one_service_name_wet_witness.StagedModule {
+  test.claim.one_service_name_wet_witness.StagedModule { name: name, text: concat(
+    "module test.claim.service_names.", name, "\n\nimport extdeps.transports.rest\n\n",
+    join(map(services, s => test.claim.one_service_name_wet_witness.service_text(path: name, service: s)), separator: ""),
+    "fn ask() -> Int {\n  let r = ", called, ".Observe()\n  1\n}\n"
+  ) }
+}
+
+fn relay_module(name: String, target: String) -> test.claim.one_service_name_wet_witness.StagedModule {
+  test.claim.one_service_name_wet_witness.StagedModule { name: name, text: concat(
+    "module test.claim.service_names.", name, "\n\nfn ask() -> Int { test.claim.service_names.", target, ".ask() }\n"
+  ) }
+}
+
+fn entry_module(left: String, right: String) -> test.claim.one_service_name_wet_witness.StagedModule {
+  test.claim.one_service_name_wet_witness.StagedModule { name: "entry", text: concat(
+    "module test.claim.service_names.entry\n\n",
+    "fn total(ask: Bool) -> Int {\n  if ask { test.claim.service_names.", left, ".ask() + test.claim.service_names.", right, ".ask() } else { 0 }\n}\n\n",
+    "fn go() -> std.process.ProcessExit {\n  if total(ask: false) == 0 { std.process.ExitSuccess } else { std.process.exit_failure(reason: \"asked\") }\n}\n\n",
+    "test fn answers() -> Bool { total(ask: false) == 0 }\n"
+  ) }
+}
+
+data every_verb: std.types.List<String> = ["run", "test", "compile"]
+
+fn answers_match(label: String, verbs: std.types.List<String>, modules: std.types.List<test.claim.one_service_name_wet_witness.StagedModule>, expected: fn(Int, String) -> Bool) -> Bool {
+  let stage = test.claim.serving.demand_serve_program_image_wet_witness.w_stage(label: label)
+  let store = test.claim.serving.demand_serve_program_image_wet_witness.w_bin_dir(label: label)
+  let bin = test.claim.serving.demand_serve_program_image_wet_witness.w_bin(dir: store, store: false)
+  let folder = concat(stage, "/test/claim/service_names/")
+  let ready = bin != "" && stage != "" && extdeps.shell.shell.Mkdir.Parents(path: folder as std.types.FilePath).success &&
+    all(modules, m => extdeps.filesystem.filesystem_io.Filesystem.Write(path: concat(folder, m.name, ".dag"), content: m.text).success)
+  let held = if !ready { false } else {
+    let roots = ["--source-root", stage, "--source-root", "dag", "--source-root", "src/v2"]
+    let entry = concat(folder, "entry.dag")
+    let requests = [
+      concat(["run", "--entry", entry, "--function", "test.claim.service_names.entry.go"], roots),
+      concat(["test", "--local", "--wet"], roots, ["//test/claim/service_names/entry:answers"]),
+      concat(["compile", "--local", "--target", "dag", "--entry", entry], roots)
+    ]
+    let asked = filter(requests, args => any(verbs, verb => any(args, word => word == verb)))
+    count(asked) == count(verbs) && all(asked, args =>
+      let child = extdeps.gunbc.gunbc.WitnessBin.Run(
+        workdir: extdeps.git.inspect.git.Inspect.Toplevel().path,
+        bin_path: bin as std.types.FilePath,
+        args: args,
+        stderr_capture: std.shell_stream_capture.Complete
+      )
+      !child.stderr_truncated && expected(child.exit_code, concat(child.stdout, child.stderr)))
+  }
+  let removed = test.claim.serving.demand_serve_program_image_wet_witness.w_cleanup(dirs: [stage, store])
+  held && removed
+}
+
+fn refuses_repeated(service: String, log: String) -> Bool {
+  std.algebra.string_contains(s: log, pattern: concat("service '", service, "' is declared more than once in this program, by: "))
+}
+
+fn names_both_modules(log: String) -> Bool {
+  std.algebra.string_contains(s: log, pattern: "test.claim.service_names.first") &&
+    std.algebra.string_contains(s: log, pattern: "test.claim.service_names.second")
+}
+
+fn refuses_two_owners(code: Int, log: String) -> Bool {
+  code != 0 && test.claim.one_service_name_wet_witness.refuses_repeated(service: "Probe", log: log) && test.claim.one_service_name_wet_witness.names_both_modules(log: log)
+}
+
+fn refuses_two_spellings(code: Int, log: String) -> Bool {
+  code != 0 && test.claim.one_service_name_wet_witness.refuses_repeated(service: "api.Probe", log: log) && test.claim.one_service_name_wet_witness.names_both_modules(log: log)
+}
+
+fn refuses_two_in_one_module(code: Int, log: String) -> Bool {
+  code != 0 && test.claim.one_service_name_wet_witness.refuses_repeated(service: "api.Probe", log: log) &&
+    std.algebra.string_contains(s: log, pattern: "by: test.claim.service_names.first, test.claim.service_names.first;")
+}
+
+fn answers_normally(code: Int, log: String) -> Bool {
+  code == 0 && !std.algebra.string_contains(s: log, pattern: "is declared more than once in this program")
+}
+
+test fn two_modules_with_one_service_name_refuse() -> Bool {
+  test.claim.one_service_name_wet_witness.answers_match(label: "service-twice", verbs: test.claim.one_service_name_wet_witness.every_verb, modules: [
+    test.claim.one_service_name_wet_witness.service_module(name: "first", services: ["Probe"], called: "Probe"),
+    test.claim.one_service_name_wet_witness.service_module(name: "second", services: ["Probe"], called: "Probe"),
+    test.claim.one_service_name_wet_witness.entry_module(left: "first", right: "second")
+  ], expected: test.claim.one_service_name_wet_witness.refuses_two_owners)
+}
+
+test fn a_second_service_reached_through_other_modules_refuses() -> Bool {
+  test.claim.one_service_name_wet_witness.answers_match(label: "service-late", verbs: test.claim.one_service_name_wet_witness.every_verb, modules: [
+    test.claim.one_service_name_wet_witness.service_module(name: "first", services: ["Probe"], called: "Probe"),
+    test.claim.one_service_name_wet_witness.service_module(name: "second", services: ["Probe"], called: "Probe"),
+    test.claim.one_service_name_wet_witness.relay_module(name: "far", target: "second"),
+    test.claim.one_service_name_wet_witness.relay_module(name: "near", target: "far"),
+    test.claim.one_service_name_wet_witness.entry_module(left: "first", right: "near")
+  ], expected: test.claim.one_service_name_wet_witness.refuses_two_owners)
+}
+
+test fn two_modules_with_two_service_names_answer() -> Bool {
+  test.claim.one_service_name_wet_witness.answers_match(label: "service-apart", verbs: test.claim.one_service_name_wet_witness.every_verb, modules: [
+    test.claim.one_service_name_wet_witness.service_module(name: "first", services: ["Probe"], called: "Probe"),
+    test.claim.one_service_name_wet_witness.service_module(name: "second", services: ["Other"], called: "Other"),
+    test.claim.one_service_name_wet_witness.entry_module(left: "first", right: "second")
+  ], expected: test.claim.one_service_name_wet_witness.answers_normally)
+}
+
+test fn one_service_reached_through_two_modules_answers() -> Bool {
+  test.claim.one_service_name_wet_witness.answers_match(label: "service-shared", verbs: test.claim.one_service_name_wet_witness.every_verb, modules: [
+    test.claim.one_service_name_wet_witness.service_module(name: "first", services: ["Probe"], called: "Probe"),
+    test.claim.one_service_name_wet_witness.relay_module(name: "left", target: "first"),
+    test.claim.one_service_name_wet_witness.relay_module(name: "right", target: "first"),
+    test.claim.one_service_name_wet_witness.entry_module(left: "left", right: "right")
+  ], expected: test.claim.one_service_name_wet_witness.answers_normally)
+}
+
+test fn a_dotted_service_name_written_in_two_ways_is_refused_by_compile() -> Bool {
+  test.claim.one_service_name_wet_witness.answers_match(label: "service-spelled", verbs: ["compile"], modules: [
+    test.claim.one_service_name_wet_witness.service_module(name: "first", services: ["api.Probe"], called: "api.Probe"),
+    test.claim.one_service_name_wet_witness.service_module(name: "second", services: ["api . Probe"], called: "api.Probe"),
+    test.claim.one_service_name_wet_witness.entry_module(left: "first", right: "second")
+  ], expected: test.claim.one_service_name_wet_witness.refuses_two_spellings)
+}
+
+test fn one_module_with_a_dotted_service_name_twice_refuses() -> Bool {
+  test.claim.one_service_name_wet_witness.answers_match(label: "service-inside", verbs: test.claim.one_service_name_wet_witness.every_verb, modules: [
+    test.claim.one_service_name_wet_witness.service_module(name: "first", services: ["api.Probe", "api.Probe"], called: "api.Probe"),
+    test.claim.one_service_name_wet_witness.entry_module(left: "first", right: "first")
+  ], expected: test.claim.one_service_name_wet_witness.refuses_two_in_one_module)
+}

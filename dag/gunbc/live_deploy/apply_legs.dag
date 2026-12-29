@@ -1204,9 +1204,28 @@ fn apply_belt_unit_leg(step: String, dest: std.types.NonEmptyStr, file: extdeps.
   apply_staged_leg(step: step, dest: dest as String, payload: apply_unit_text(file_text: extdeps.systemd.unit_file.serialize_systemd_unit_file(file: file)))
 }
 
+fn apply_piece_acceptor_unit_legs(spec: gunbc.live_deploy.spec.DeploymentSpec, standing: gunbc.live_deploy.piece_acceptor_unit.Standing) -> std.types.List<DeployApplyLeg> {
+  match standing {
+    gunbc.live_deploy.piece_acceptor_unit.Running => [
+      apply_belt_unit_leg(step: "piece-acceptor-unit", dest: gunbc.live_deploy.spec.deployment_piece_acceptor_unit_path(names: spec.names), file: gunbc.live_deploy.piece_acceptor_unit.service_file(spec: spec)),
+      apply_belt_unit_leg(step: "piece-acceptor-timer", dest: gunbc.live_deploy.spec.deployment_piece_acceptor_timer_unit_path(names: spec.names), file: gunbc.live_deploy.piece_acceptor_unit.timer_file(spec: spec)),
+    ]
+    _ => []
+  }
+}
+
+fn apply_piece_acceptor_switch_legs(spec: gunbc.live_deploy.spec.DeploymentSpec, standing: gunbc.live_deploy.piece_acceptor_unit.Standing) -> std.types.List<DeployApplyLeg> {
+  match standing {
+    gunbc.live_deploy.piece_acceptor_unit.Running => apply_enable_restart_legs(step: "piece-acceptor-timer", unit: gunbc.live_deploy.spec.deployment_piece_acceptor_timer_unit_name(names: spec.names))
+    gunbc.live_deploy.piece_acceptor_unit.SwitchedOff => apply_leftover_timer_legs(step: "piece-acceptor-timer-retire", unit: gunbc.live_deploy.spec.deployment_piece_acceptor_timer_unit_name(names: spec.names), path: gunbc.live_deploy.spec.deployment_piece_acceptor_timer_unit_path(names: spec.names))
+    gunbc.live_deploy.piece_acceptor_unit.NotHere => []
+  }
+}
+
 fn deploy_apply_belt_legs(spec: gunbc.live_deploy.spec.DeploymentSpec, path: std.types.NonEmptyStr) -> std.types.List<DeployApplyLeg> {
   let instance_root = spec.service.instance_root as String
   let n = spec.names
+  let acceptor = gunbc.live_deploy.piece_acceptor_unit.standing(spec: spec, mode: gunbc.roadmap.piece_switch.mode)
   let pair_install_legs = match spec.service.pair_delivery {
     gunbc.live_deploy.spec.PairDelivered { base_root: base_root } => [
       apply_belt_unit_leg(step: "belt-pair-delivery-service", dest: gunbc.live_deploy.spec.deployment_pair_delivery_unit_path(names: n), file: gunbc.live_deploy.emit.live_deploy_belt_pair_delivery_unit_file(spec: spec, base_root: base_root)),
@@ -1243,7 +1262,7 @@ fn deploy_apply_belt_legs(spec: gunbc.live_deploy.spec.DeploymentSpec, path: std
       apply_belt_unit_leg(step: "belt-answer-path-unit", dest: gunbc.live_deploy.spec.deployment_belt_answer_path_unit_path(names: n), file: gunbc.live_deploy.emit.live_deploy_belt_answer_path_unit_file(spec: spec)),
       apply_belt_unit_leg(step: "belt-exit-path-unit", dest: path, file: gunbc.live_deploy.emit.live_deploy_belt_exit_path_unit_file(spec: spec)),
       ],
-      pair_install_legs,
+      concat(pair_install_legs, apply_piece_acceptor_unit_legs(spec: spec, standing: acceptor)),
       [
       apply_root_leg(step: "belt-daemon-reload", argv: extdeps.systemd.systemctl.systemctl_daemon_reload_argv()),
       apply_systemctl_leg(step: "belt-exit-drain-enable", action: Enable, unit: gunbc.live_deploy.spec.deployment_belt_exit_drain_service_unit_name(names: n)),
@@ -1256,7 +1275,7 @@ fn deploy_apply_belt_legs(spec: gunbc.live_deploy.spec.DeploymentSpec, path: std
           apply_enable_restart_legs(step: "belt-answer-path", unit: gunbc.live_deploy.spec.deployment_belt_answer_path_unit_name(names: n)),
           apply_enable_restart_legs(step: "belt-credential-recovery-timer", unit: gunbc.live_deploy.spec.deployment_belt_credential_recovery_timer_unit_name(names: n)),
           apply_enable_restart_legs(step: "belt-standings-refresh-timer", unit: gunbc.live_deploy.spec.deployment_belt_standings_refresh_timer_unit_name(names: n)),
-          pair_switch_legs,
+          concat(pair_switch_legs, apply_piece_acceptor_switch_legs(spec: spec, standing: acceptor)),
         ),
       ),
       apply_leftover_timer_legs(step: "belt-retired-timer-retire", unit: gunbc.live_deploy.spec.deployment_retired_belt_timer_unit_name(names: n), path: gunbc.live_deploy.spec.deployment_retired_belt_timer_unit_path(names: n)),
@@ -1642,13 +1661,57 @@ fn deploy_artifact_closure_gate(spec: gunbc.live_deploy.spec.DeploymentSpec, pla
   }
 }
 
+fn deploy_apply_wholesale_refused(refused: Int) -> DeployApplyPlan {
+  ApplyPlanRefused {
+    step: "wholesale",
+    reason: join(["live-deploy apply refused WHOLESALE: the plan carried member teardown-refusals (a member the deploy does not own, or ownership unknown); the entire fold is refused rather than partially applied. refused-member-count=", to_string(refused)], ""),
+  }
+}
+
+fn deploy_artifact_kind_emits_trigger_units(kind: gunbc.live_deploy.spec.OwnedArtifactKind) -> Bool {
+  match kind {
+    gunbc.live_deploy.spec.ComposeOwned { kind: ck } =>
+      match ck {
+        gunbc.live_deploy.spec.SystemdUnit => false
+        gunbc.live_deploy.spec.FleetConvergeTimerUnit => true
+        gunbc.live_deploy.spec.FabricStorageServeUnit => false
+        gunbc.live_deploy.spec.FabricStorageServeMapping => false
+        gunbc.live_deploy.spec.TailnetDoorServeUnit => false
+        gunbc.live_deploy.spec.AgentDoorServeUnit => false
+        gunbc.live_deploy.spec.OidcConfigArtifact => false
+      }
+    gunbc.live_deploy.spec.UpsertOwned { kind: uk } =>
+      match uk {
+        gunbc.live_deploy.spec.ServeBinary => false
+        gunbc.live_deploy.spec.GunbcSourceTree => false
+        gunbc.live_deploy.spec.BeltEventPathUnit => true
+        gunbc.live_deploy.spec.TailscaleServeMapping => false
+        gunbc.live_deploy.spec.DeployedTreeRemoteUnit => true
+        gunbc.live_deploy.spec.PublicationHelperPathUnit => true
+        gunbc.live_deploy.spec.AttemptUnitDrainPathUnit => true
+        gunbc.live_deploy.spec.ApprovalBrokerFrontDoor => false
+      }
+  }
+}
+
+fn deploy_step_emits_trigger_units(step: gunbc.live_deploy.spec.DeploymentStep) -> Bool {
+  match step {
+    gunbc.live_deploy.spec.ArtifactStep { step: art } => deploy_artifact_kind_emits_trigger_units(kind: art.kind)
+    gunbc.live_deploy.spec.Dependency { step: _ } => false
+  }
+}
+
+fn deploy_apply_trigger_unit_plan(spec: gunbc.live_deploy.spec.DeploymentSpec, plan: gunbc.live_deploy.member_identity.ReleaseEffectPlan, source_root: String) -> DeployApplyPlan {
+  match gunbc.membership_reconcile.membership_effects(plan: gunbc.live_deploy.emit.deployment_apply_plan(spec: spec)) {
+    gunbc.membership_reconcile.ApplyRefused { refusals: rs } => deploy_apply_wholesale_refused(refused: count(rs))
+    gunbc.membership_reconcile.EffectsReady { effects: es } =>
+      deploy_apply_steps_plan(steps: filter(spec.steps, s => deploy_step_emits_trigger_units(step: s)), effects: es, spec: spec, plan: plan, source_root: source_root, oidc_now: std.optional.Absent)
+  }
+}
+
 fn deploy_apply_membership_plan(spec: gunbc.live_deploy.spec.DeploymentSpec, plan: gunbc.live_deploy.member_identity.ReleaseEffectPlan, source_root: String, oidc_now: std.measure.Second?) -> DeployApplyPlan {
   match gunbc.membership_reconcile.membership_effects(plan: gunbc.live_deploy.emit.deployment_apply_plan(spec: spec)) {
-    gunbc.membership_reconcile.ApplyRefused { refusals: rs } =>
-      ApplyPlanRefused {
-        step: "wholesale",
-        reason: join(["live-deploy apply refused WHOLESALE: the plan carried member teardown-refusals (a member the deploy does not own, or ownership unknown); the entire fold is refused rather than partially applied. refused-member-count=", to_string(count(rs))], ""),
-      }
+    gunbc.membership_reconcile.ApplyRefused { refusals: rs } => deploy_apply_wholesale_refused(refused: count(rs))
     gunbc.membership_reconcile.EffectsReady { effects: es } => deploy_artifact_closure_gate(
       spec: spec, plan: plan,
       result: deploy_apply_family_plans(spec: spec, effects: es, plan: plan, source_root: source_root, oidc_now: oidc_now),
