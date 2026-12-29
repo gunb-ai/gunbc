@@ -479,13 +479,28 @@ test fn a_refused_request_keeps_the_hosts_reason() -> Bool {
     && gunbc.compute.remote_build_client.remote_test_answer_words(a: gunbc.compute.remote_build.HostOutcomeUnknown { detail: "lost" }) != "the host answered request-refused: lost"
 }
 
-fn outcome_word(value: extdeps.languages.json.emit.JsonValue) -> String {
-  match gunbc.compute.remote_build_client.remote_test_claim_outcome(claim: extdeps.languages.json.emit.json_object(members: [extdeps.languages.json.emit.json_kv(key: "outcome", value: value)])) {
+fn outcome_word(value: extdeps.languages.json.emit.JsonValue, key: String = "outcome") -> String {
+  match gunbc.compute.remote_build_client.remote_test_claim_outcome(claim: extdeps.languages.json.emit.json_object(members: [extdeps.languages.json.emit.json_kv(key: key, value: value)])) {
     gunbc.compute.remote_build_client.ClaimOutcomeMalformed => "malformed"
     gunbc.compute.remote_build_client.ClaimOutcomeOf { outcome } => match outcome { std.optional.Present { value: w } => w  std.optional.Absent => "none" }
   }
 }
 
 test fn an_outcome_that_is_not_a_word_is_never_read_as_missing() -> Bool {
-  outcome_word(value: extdeps.languages.json.emit.json_bool(b: false)) == "malformed" && outcome_word(value: extdeps.languages.json.emit.json_string(s: "Pass")) == "Pass"
+  outcome_word(value: extdeps.languages.json.emit.json_bool(b: false)) == "malformed" && outcome_word(value: extdeps.languages.json.emit.JsonNull) == "malformed"
+    && outcome_word(value: extdeps.languages.json.emit.json_string(s: "Pass")) == "Pass" && outcome_word(value: extdeps.languages.json.emit.json_string(s: "x"), key: "label") == "none"
+}
+
+fn answer_defect(text: String) -> Bool {
+  match extdeps.languages.json.parse.parse_json_document(s: text) {
+    extdeps.languages.json.parse.JsonDocumentParsed { value } => gunbc.compute.remote_build_client.remote_test_answer_defect(answered: value) != std.optional.Absent
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap: _ } => false
+  }
+}
+
+test fn a_refusal_counts_only_with_an_empty_list_of_claims() -> Bool {
+  !answer_defect(text: "\{\"outcome\":\{\"refusal\":\"x\"\},\"claims\":[]\}") && !answer_defect(text: "\{\"outcome\":\{\},\"claims\":[1]\}")
+    && answer_defect(text: "\{\"outcome\":\{\"refusal\":\"x\"\},\"claims\":[1]\}") && answer_defect(text: "\{\"outcome\":\{\"refusal\":\"x\"\},\"claims\":false\}")
+    && answer_defect(text: "\{\"outcome\":\{\"refusal\":\"x\"\}\}") && answer_defect(text: "\{\"outcome\":\{\"refusal\":false\},\"claims\":[]\}")
+    && answer_defect(text: "\{\"outcome\":\{\"refusal\":null\},\"claims\":[1]\}") && answer_defect(text: "\{\"outcome\":null,\"claims\":[1]\}")
 }

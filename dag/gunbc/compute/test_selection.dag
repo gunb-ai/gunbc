@@ -159,7 +159,7 @@ type MarkerScan { before: String, last: String, names: std.types.List<String> }
 
 fn marked_names(words: std.types.List<String>) -> std.types.List<String> {
   fold(words, init: MarkerScan { before: "", last: "", names: [] }, f: (state, word) => {
-    let found = if state.before != "test" { [] }
+    let found = if !state.before.ends_with("test") { [] }
       else if state.last == "fn" { first_token_name(rest: join(word.split(sep: "<").take(n: 1), ""), stop: "(") }
       else if state.last == "data" { first_token_name(rest: word, stop: ":") }
       else { [] }

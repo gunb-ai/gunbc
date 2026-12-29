@@ -1973,10 +1973,11 @@ fn remote_test_claim_dropped(step: RemoteTestClaimFoldStep, drop: RemoteTestClai
 type RemoteTestClaimOutcome = ClaimOutcomeOf { outcome: String? } | ClaimOutcomeMalformed
 
 fn remote_test_claim_outcome(claim: extdeps.languages.json.emit.JsonValue) -> RemoteTestClaimOutcome {
-  match extdeps.languages.json.parse.json_field(obj: claim, key: "outcome") {
-    extdeps.languages.json.parse.FieldAbsent => ClaimOutcomeOf { outcome: none }
-    extdeps.languages.json.parse.FieldMalformed { cause: _ } => ClaimOutcomeMalformed
-    extdeps.languages.json.parse.FieldRead { value } => match value {
+  match extdeps.languages.json.parse.json_object_unique_member(v: claim, key: "outcome") {
+    extdeps.languages.json.parse.JsonMemberAbsent => ClaimOutcomeOf { outcome: none }
+    extdeps.languages.json.parse.JsonMemberNotAnObject => ClaimOutcomeMalformed
+    extdeps.languages.json.parse.JsonMemberDuplicated { count: _ } => ClaimOutcomeMalformed
+    extdeps.languages.json.parse.JsonMemberFound { value } => match value {
       extdeps.languages.json.emit.JsonString { value: word } => ClaimOutcomeOf { outcome: std.optional.Present { value: word } }
       _ => ClaimOutcomeMalformed
     }
@@ -2067,7 +2068,39 @@ fn remote_test_outcome_refusal(outcome: extdeps.languages.json.emit.JsonValue?) 
   match outcome { std.optional.Present { value: o } => remote_test_field_string(obj: o, key: "refusal")  std.optional.Absent => none }
 }
 
+fn remote_test_refusal_defect(outcome: extdeps.languages.json.emit.JsonValue, answered: extdeps.languages.json.emit.JsonValue) -> String? {
+  match extdeps.languages.json.parse.json_member_presence(obj: outcome, key: "refusal") {
+    extdeps.languages.json.parse.JsonMemberMissing => none
+    extdeps.languages.json.parse.JsonMemberNull => std.optional.Present { value: "its refusal is null" }
+    extdeps.languages.json.parse.JsonMemberUnreadable { cause } => std.optional.Present { value: cause }
+    extdeps.languages.json.parse.JsonMemberValue { value } => match value {
+      extdeps.languages.json.emit.JsonString { value: _ } => match remote_test_field_array(obj: answered, key: "claims") {
+        std.optional.Present { value: claims } => if count(claims) == 0 { none } else { std.optional.Present { value: "its refusal came with claims" } }
+        std.optional.Absent => std.optional.Present { value: "its refusal came without a list of claims" }
+      }
+      _ => std.optional.Present { value: "its refusal is not a word" }
+    }
+  }
+}
+
+fn remote_test_answer_defect(answered: extdeps.languages.json.emit.JsonValue) -> String? {
+  match extdeps.languages.json.parse.json_member_presence(obj: answered, key: "outcome") {
+    extdeps.languages.json.parse.JsonMemberValue { value } => match value {
+      extdeps.languages.json.emit.JsonObject { members: _ } => remote_test_refusal_defect(outcome: value, answered: answered)
+      _ => std.optional.Present { value: "its module outcome is not an object" }
+    }
+    _ => std.optional.Present { value: "it carries no module outcome" }
+  }
+}
+
 fn remote_test_module_answer(asked: gunbc.compute.remote_build.RemoteClaimModule, answered: extdeps.languages.json.emit.JsonValue) -> RemoteTestModuleRead {
+  match remote_test_answer_defect(answered: answered) {
+    std.optional.Present { value: defect } => RemoteTestModuleUnread { entry: asked.entry as String, cause: defect }
+    std.optional.Absent => remote_test_whole_answer(asked: asked, answered: answered)
+  }
+}
+
+fn remote_test_whole_answer(asked: gunbc.compute.remote_build.RemoteClaimModule, answered: extdeps.languages.json.emit.JsonValue) -> RemoteTestModuleRead {
   let outcome = match extdeps.languages.json.parse.json_field(obj: answered, key: "outcome") { extdeps.languages.json.parse.FieldRead { value } => std.optional.Present { value: value }  extdeps.languages.json.parse.FieldAbsent => none  extdeps.languages.json.parse.FieldMalformed { cause: _ } => none }
   let entry = asked.entry as String
   let this_module = remote_test_field_is(obj: answered, key: "entry", text: entry)
