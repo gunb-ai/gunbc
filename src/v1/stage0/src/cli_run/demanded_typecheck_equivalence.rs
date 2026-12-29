@@ -522,8 +522,7 @@ fn a_read_outside_the_realized_set_refuses_typed() {
 /// pass if `realization_edges` returned `[]` -- they never touch the code the read-inventory hoist
 /// touched. This test closes that gap. It drives `v1.compiler.infer.realization_edges` (the real
 /// PRODUCER) on a controlled declaration and feeds ITS output to an ACTIVE `realization_audit`
-/// (`inactive_realization` would make the audit read nothing, which is exactly the hole a default
-/// `compile_dag_diagnostic_census` witness falls into).
+/// (`inactive_realization` would make the audit read nothing).
 ///
 /// The declaration's field extent reaches a name only by the deep walk (`GhostDeepName`, no alias row,
 /// so the seven-family block is the sole producer of its edges) and a row that is realized by another
