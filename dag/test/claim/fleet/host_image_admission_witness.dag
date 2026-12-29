@@ -261,6 +261,19 @@ test fn the_served_image_path_is_one_content_addressed_derivation() -> Bool {
   }
 }
 
+test fn the_refused_receipt_reason_reaches_the_rendered_install_receipt() -> Bool {
+  match other_build_receipt(digest_hex: receipt_hex) {
+    std.optional.Absent => false
+    std.optional.Present { value: receipt } =>
+      match step_row(source: prepared_source(), receipt: gunbc.fleet.site_pxe_edge_converge.LiveReceiptSupplied { receipt: receipt }) {
+        gunbc.fleet.site_pxe_edge_converge.LiveSourceRefused { admission: admission } =>
+          string_contains(s: gunbc.host.network_install.network_install_edge_install_refusal_text(refusal: gunbc.fleet.site_pxe_edge_converge.InstallLiveRequestUnadmitted { admission: admission }), pattern: "install-live-request-unadmitted: the host image receipt was refused")
+            && string_contains(s: gunbc.host.network_install.network_install_edge_install_refusal_text(refusal: gunbc.fleet.site_pxe_edge_converge.InstallLiveRequestUnadmitted { admission: admission }), pattern: "is not the build_key of the role")
+        _ => false
+      }
+  }
+}
+
 test fn a_served_dir_the_edge_cleanup_owns_is_refused() -> Bool {
   match matching_receipt(digest_hex: receipt_hex) {
     std.optional.Absent => false
