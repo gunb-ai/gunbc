@@ -309,22 +309,23 @@ impl CheckReuse {
                 _ => return None,
             }
         }
-        let mut invalid = std::collections::HashSet::new();
-        let mut visibility = std::collections::HashSet::new();
-        for (key, (header, body)) in current {
-            match prior.get(key) {
-                Some((other, _)) if other != header => return None,
-                Some((_, digest)) if digest == body => continue,
-                None => {
-                    visibility.insert(key.1.as_str());
-                }
-                _ => {}
-            }
-            invalid.insert(key.clone());
+        if prior.len() != current.len()
+            || current.contains_key(&(
+                crate::v1_compiler_infer::nullary_callee_module(),
+                crate::v1_compiler_infer::nullary_callee_name(),
+            ))
+        {
+            return None;
         }
-        for key in prior.keys().filter(|k| !current.contains_key(*k)) {
-            visibility.insert(key.1.as_str());
-            invalid.insert(key.clone());
+        let mut invalid = std::collections::HashSet::new();
+        for (key, (header, body)) in current {
+            let (other, digest) = prior.get(key)?;
+            if other != header {
+                return None;
+            }
+            if digest != body {
+                invalid.insert(key.clone());
+            }
         }
         let mut kept = Retained::new();
         let mut readers = std::collections::HashMap::<_, Vec<_>>::new();
@@ -342,19 +343,6 @@ impl CheckReuse {
                 }
                 count += 1;
                 if invalid.is_empty() || invalid.contains(&key) {
-                    continue;
-                }
-                // A newly visible or removed declaration can change a formerly
-                // negative lookup. Spelling is a veto, never a reuse identity.
-                if !visibility.is_empty()
-                    && v1_compiler_infer::realization_read_names(
-                        item.clone(),
-                        old.source_indices.clone(),
-                    )
-                    .iter()
-                    .any(|name| visibility.contains(name.as_str()))
-                {
-                    invalid.insert(key);
                     continue;
                 }
                 super::declaration_index::for_each_node(item, &mut |node| {
