@@ -16328,13 +16328,17 @@ fn target_value_expr_project_body_subexpression(
         std.optional.Present { value: leaf } => v2.std.diagnostic.outcome_accepted(target_value_expression_binding_ref(binding: leaf))
         std.optional.Absent =>
       if target_value_expr_record_construct_gate(node: node) {
-        target_project_record_construct(
-          arrow: arrow,
-          body: node,
-          target: target,
-          source_bool_form: source_bool_form,
-          handle_transform: handle_transform
-        )
+        if v2.std.node.declaration_reference_body_marked(target: node) {
+          handle_transform(arrow, node, target)
+        } else {
+          target_project_record_construct(
+            arrow: arrow,
+            body: node,
+            target: target,
+            source_bool_form: source_bool_form,
+            handle_transform: handle_transform
+          )
+        }
       } else {
         if v2.std.node.declaration_reference_body_marked(target: node) {
           handle_transform(arrow, node, target)

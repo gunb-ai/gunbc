@@ -803,6 +803,47 @@ fn project_nullary_arm_binding(
   }
 }
 
+fn project_fielded_arm_pattern(
+  arrow: v2.std.node.Node,
+  node: v2.std.node.Node,
+  target: v2.std.compilers.target_model.TargetModel,
+  declarations: v2.std.symbol_index.SymbolIndex,
+  handle_transform: fn(v2.std.node.Node, v2.std.node.Node, v2.std.compilers.target_model.TargetModel) -> v2.std.diagnostic.Outcome<v2.std.compilers.target_model.TargetValueExpression>
+) -> v2.std.diagnostic.Outcome<v2.std.compilers.target_model.TargetValueExpression> {
+  match construct_spelling_under_declared_type(node: node, index: declarations, target: target) {
+    std.optional.Present { value: spelling_outcome } =>
+      match spelling_outcome {
+        v2.std.diagnostic.Accepted { value: spelling, diagnostics: _ } =>
+          v2.std.diagnostic.bind_outcome(
+            o: v2.std.compilers.target_model.target_value_expr_record_construct_field_slots_from_edges(
+              arrow: arrow,
+              edges: v2.std.node_query.construct_field_edges(n: node),
+              target: target,
+              source_bool_form: v2.extdeps.languages.dag.dag_value_expression_projection().bool_literal_form,
+              handle_transform: handle_transform
+            ),
+            f: fn(fields) {
+              v2.std.diagnostic.outcome_accepted(
+                value: v2.std.compilers.target_model.target_value_expression_record_construct(
+                  type_name: spelling,
+                  fields: fields
+                )
+              )
+            }
+          )
+        v2.std.diagnostic.Rejected { diagnostics: rd } => v2.std.diagnostic.Rejected { diagnostics: rd }
+      }
+    std.optional.Absent =>
+      v2.std.compilers.target_model.target_project_record_construct(
+        arrow: arrow,
+        body: node,
+        target: target,
+        source_bool_form: v2.extdeps.languages.dag.dag_value_expression_projection().bool_literal_form,
+        handle_transform: handle_transform
+      )
+  }
+}
+
 fn project_construct_relabel(
   outcome: v2.std.diagnostic.Outcome<v2.std.compilers.target_model.TargetValueExpression>,
   node: v2.std.node.Node,
@@ -856,7 +897,17 @@ fn match_arm_pattern_nodes(arrow: v2.std.node.Node) -> std.types.List<v2.std.nod
             init: acc,
             f: fn(inner, slot) {
               match v2.std.node_query.find_core_child(root: v2.std.node.child_slot_target(slot: slot), marker: v2.std.node.MatchArmPatternEdge) {
-                v2.std.diagnostic.Accepted { value: arm_pattern, diagnostics: _ } => std.algebra.list_snoc_item(xs: inner, item: arm_pattern)
+                v2.std.diagnostic.Accepted { value: arm_pattern, diagnostics: _ } =>
+                  fold(
+                    v2.std.node.node_subtree_nodes(root: arm_pattern),
+                    init: inner,
+                    f: fn(acc, candidate) {
+                      match candidate.kind {
+                        v2.std.node.TypeNode { connective: v2.std.node.Conj } => std.algebra.list_snoc_item(xs: acc, item: candidate)
+                        _ => acc
+                      }
+                    }
+                  )
                 v2.std.diagnostic.Rejected { diagnostics: _ } => inner
               }
             }
@@ -886,8 +937,32 @@ fn project_nested_node_with_facts(
 ) -> v2.std.diagnostic.Outcome<v2.std.compilers.target_model.TargetValueExpression> {
   match node.kind {
     v2.std.node.TypeNode { connective: v2.std.node.Conj } =>
-      if project_nested_pattern_without_facts(node: node, node_facts: node_facts, declarations: declarations, patterns: patterns) {
-        project_nullary_arm_binding(node: node, index: declarations, target: target)
+      if node_is_match_arm_pattern(patterns: patterns, node: node) {
+        if project_nested_pattern_without_facts(node: node, node_facts: node_facts, declarations: declarations) {
+          project_nullary_arm_binding(node: node, index: declarations, target: target)
+        } else if v2.std.node.declaration_reference_body_marked(target: node)
+          && v2.std.compilers.target_model.target_value_expr_record_construct_gate(node: node) {
+          project_fielded_arm_pattern(
+            arrow: arrow,
+            node: node,
+            target: target,
+            declarations: declarations,
+            handle_transform: fn(a, b, t) {
+              project_nested_node_with_facts(arrow: a, node: b, target: t, node_facts: node_facts, declarations: declarations, patterns: patterns, resolved_declarations: resolved_declarations)
+            }
+          )
+        } else {
+          project_value_node_from_inferred_facts(
+            arrow: arrow,
+            node: node,
+            target: target,
+            node_facts: node_facts,
+            declarations: declarations,
+            handle_transform: fn(a, b, t) {
+              project_nested_node_with_facts(arrow: a, node: b, target: t, node_facts: node_facts, declarations: declarations, patterns: patterns, resolved_declarations: resolved_declarations)
+            }
+          )
+        }
       } else {
         project_value_node_from_inferred_facts(
           arrow: arrow,
@@ -911,14 +986,12 @@ fn project_nested_node_with_facts(
 fn project_nested_pattern_without_facts(
   node: v2.std.node.Node,
   node_facts: std.algebra.PartialFunction<v2.std.node.Node, v2.compiler.inferred_tree.InferredFacts>,
-  declarations: v2.std.symbol_index.SymbolIndex,
-  patterns: std.types.List<v2.std.node.Node>
+  declarations: v2.std.symbol_index.SymbolIndex
 ) -> Bool {
   match inferred_facts_for_projected_node(node_facts: node_facts, node: node) {
     std.optional.Present { value: _ } => false
     std.optional.Absent =>
-      node_is_match_arm_pattern(patterns: patterns, node: node)
-        && v2.std.node.declaration_reference_body_marked(target: node)
+      v2.std.node.declaration_reference_body_marked(target: node)
         && v2.compiler.infer.infer_nullary_zero_param_coproduct_arm_declared(node: node, index: declarations)
   }
 }
