@@ -793,6 +793,33 @@ fn rust_grammar_relation_row_node(row: RustGrammarRelationRow) -> v2.std.node.No
 }
 }
 
+fn rust_string_owned_suffix_spelling() -> String {
+  match extdeps.languages.rust.representation.rust_representation_realization_for(representation: extdeps.languages.rust.representation.RustStdString) {
+    std.optional.Present { value: realization } =>
+      match realization.literal_suffix {
+        std.optional.Present { value: suffix } => suffix
+        std.optional.Absent => ""
+      }
+    std.optional.Absent => ""
+  }
+}
+
+fn rust_string_literal_form() -> v2.std.compilers.target_model.TargetStringLiteralShape {
+  match extdeps.languages.rust.representation.rust_representation_realization_for(representation: extdeps.languages.rust.representation.RustStdString) {
+    std.optional.Present { value: realization } =>
+      match realization.literal_suffix {
+        std.optional.Present { value: _ } =>
+          v2.std.compilers.target_model.StringLiteralCooked {
+            quote_token: ^rust_token_string_quote,
+            body_token: ^rust_token_string_body,
+            owned_suffix_token: ^rust_token_string_owned_suffix
+          }
+        std.optional.Absent => v2.std.compilers.target_model.StringLiteralUnwired
+      }
+    std.optional.Absent => v2.std.compilers.target_model.StringLiteralUnwired
+  }
+}
+
 fn rust_value_expression_projection() -> v2.std.compilers.target_model.TargetValueExpressionProjection {
   v2.std.compilers.target_model.TargetValueExpressionProjection {
     binding_ref_form: v2.std.compilers.target_model.TargetBindingRefShape { ident_token: ^rust_token_ident },
@@ -858,6 +885,7 @@ fn rust_value_expression_projection() -> v2.std.compilers.target_model.TargetVal
       false_token: ^rust_token_kw_false
     },
     int_literal_form: v2.std.compilers.target_model.IntLiteralDecimal { literal_token: ^rust_token_int_literal },
+    string_literal_form: rust_string_literal_form(),
     list_introduction_form: v2.std.compilers.target_model.ListIntroductionDelimited { open: ^rust_token_vec_open, separator: ^rust_token_comma, close: ^rust_token_list_close },
     block_evaluation_mode: v2.std.compilers.target_model.ValueProducing
   }
@@ -1985,7 +2013,9 @@ fn rust_value_expression_family_lex_rules() -> std.types.List<v2.std.compilers.l
     rust_lex_rule(token_class: ^rust_token_fn_type_lt, text: extdeps.languages.rust.emit.rust_type_arg_open),
     rust_lex_rule(token_class: ^rust_token_fn_type_gt, text: extdeps.languages.rust.emit.rust_type_arg_close),
     rust_lex_rule(token_class: ^rust_token_vec_open, text: "vec!["),
-    rust_lex_rule(token_class: ^rust_token_list_close, text: "]")
+    rust_lex_rule(token_class: ^rust_token_list_close, text: "]"),
+    rust_lex_rule(token_class: ^rust_token_string_quote, text: "\""),
+    rust_lex_rule(token_class: ^rust_token_string_owned_suffix, text: rust_string_owned_suffix_spelling())
   ]
 }
 
