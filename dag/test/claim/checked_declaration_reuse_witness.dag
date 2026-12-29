@@ -284,13 +284,15 @@ fn generated_name_answer(dir: String, bin: String, written: test.claim.checked_d
   if !extdeps.filesystem.filesystem_io.Filesystem.Write(path: entry, content: client).success { false } else {
     let out = extdeps.gunbc.gunbc.WitnessBin.Run(
       workdir: extdeps.git.inspect.git.Inspect.Toplevel().path,
-      bin_path: bin as std.types.FilePath,
-      args: ["run", "--dry-run", "--entry", entry, "--function", "v2.std.node_reflection.p.go",
+      bin_path: "env" as std.types.FilePath,
+      args: ["GUNBC_LOAD_SEQUENCE=1", bin, "run", "--dry-run", "--entry", entry, "--function", "v2.std.node_reflection.p.go",
         "--source-root", "dag", "--source-root", concat(dir, "/v2")],
       stderr_capture: std.shell_stream_capture.Complete
     )
-    !out.stderr_truncated &&
-      (if refuses { out.exit_code != 0 && std.algebra.string_contains(s: out.stderr, pattern: concat("call shape mismatch calling 'coproduct_nullary_inhabitants_v2_std_node_reflection__Tag': missing required argument '", written.missing, "'")) }
+    !out.stderr_truncated && !std.algebra.string_contains(s: out.stderr, pattern: "[load-sequence] reuse ") &&
+      (if refuses { out.exit_code != 0 &&
+        std.algebra.string_contains(s: out.stderr, pattern: "[load-sequence] typed v2.std.node_reflection.p.coproduct_nullary_inhabitants_v2_std_node_reflection__Tag") &&
+        std.algebra.string_contains(s: out.stderr, pattern: concat("call shape mismatch calling 'coproduct_nullary_inhabitants_v2_std_node_reflection__Tag': missing required argument '", written.missing, "'")) }
       else { out.exit_code == 0 && std.algebra.string_contains(s: out.stderr, pattern: "[resolved-program] committed") })
   }
 }
