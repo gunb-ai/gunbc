@@ -222,3 +222,60 @@ test fn the_lab_install_refuses_at_oidc_config_past_its_readback_and_plans_withi
     }
 }
 
+
+fn prod_move() -> gunbc.live_deploy.instance_release_move.InstanceMove {
+  let row = prod()
+  let root = row.instance.instance_root as String
+  let target = gunbc.live_deploy.release_pair_delivery.pair_invocation_selection(base_root: root, head: next as std.types.CommitSha, digest: "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc" as std.types.NonEmptyStr)
+  gunbc.live_deploy.instance_release_move.InstanceMove {
+    row: row, current: target, target: target, bootstrap: false,
+    disposition: gunbc.convergence_failure_disposition.LeaveRefused, approval: gunbc.live_deploy.instance_release_move.MoveRunsUnwitnessed,
+  }
+}
+
+fn broker_front_door_routes(spec: gunbc.live_deploy.spec.DeploymentSpec) -> std.types.List<String> {
+  flat_map(spec.steps, s => match s {
+    gunbc.live_deploy.spec.ArtifactStep { step: art } =>
+      if gunbc.live_deploy.instance_release_move.instance_move_broker_step(step: s) { [art.path as String] } else { [] }
+    gunbc.live_deploy.spec.Dependency { step: _ } => []
+  })
+}
+
+fn unconverged_member_read(fact: gunbc.live_deploy.provisioned_host_fact.ProvisionedHostFact, routes: std.types.List<String>) -> Bool {
+  match fact {
+    gunbc.live_deploy.provisioned_host_fact.HostMemberObservedUnconverged { member } => any(routes, r => r == (member as String))
+    _ => false
+  }
+}
+
+fn broker_route_readback(leg: gunbc.live_deploy.apply_legs.DeployApplyLeg, routes: std.types.List<String>) -> Bool {
+  match leg {
+    gunbc.live_deploy.apply_legs.ApplyLegHostProvision { fact, leg: _ } => unconverged_member_read(fact: fact, routes: routes)
+    gunbc.live_deploy.apply_legs.ApplyLegProvisionedReadback { step: _, fact } => unconverged_member_read(fact: fact, routes: routes)
+    _ => false
+  }
+}
+
+fn serve_route_unconverged(member: gunbc.live_deploy.member_identity.ConvergedMember) -> gunbc.live_deploy.member_identity.MemberMutation {
+  match member {
+    gunbc.live_deploy.member_identity.ServeRoute { route: _ } => gunbc.live_deploy.member_identity.AssertServeRoute
+    _ => gunbc.live_deploy.member_identity.KeepMember
+  }
+}
+
+fn first_move_derivation(move: gunbc.live_deploy.instance_release_move.InstanceMove, spec: gunbc.live_deploy.spec.DeploymentSpec) -> gunbc.live_deploy.member_identity.EffectDerivation {
+  gunbc.live_deploy.member_identity.EffectsDerived { plan: gunbc.live_deploy.member_identity.uniform_release_plan(
+    roster: gunbc.live_deploy.member_observe.deployment_member_roster(spec: spec),
+    target: gunbc.live_deploy.instance_release_move.instance_move_release_target(move: move),
+    mutation_for: m => serve_route_unconverged(member: m),
+  ) }
+}
+
+test fn a_production_move_observes_no_broker_member_it_never_installs() -> Bool {
+  let spec = gunbc.live_deploy.desired.selected_deployment_spec(row: prod())
+  let install = gunbc.live_deploy.instance_release_move.instance_move_install_spec(spec: spec)
+  count(broker_front_door_routes(spec: spec)) > 0
+    && count(broker_front_door_routes(spec: install)) == 0
+    && any(gunbc.live_deploy.member_observe.deployment_member_roster(spec: spec), m => serve_route_unconverged(member: m) == gunbc.live_deploy.member_identity.AssertServeRoute)
+    && !any(gunbc.live_deploy.member_observe.deployment_member_roster(spec: install), m => serve_route_unconverged(member: m) == gunbc.live_deploy.member_identity.AssertServeRoute)
+}

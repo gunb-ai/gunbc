@@ -1632,7 +1632,10 @@ fn deploy_artifact_closure_gate(spec: gunbc.live_deploy.spec.DeploymentSpec, pla
         gunbc.roadmap.roadmap_dashboard_instance.DashboardInstanceIdUnknown { instance_id: id } =>
           ApplyPlanRefused { step: "deploy-artifact-gate", reason: join(["live-deploy apply refused: no HostDashboardInstance for instance ", id, " -- the artifact-closure gate cannot resolve the roster to check its unit reads against the install legs"], "") }
         gunbc.roadmap.roadmap_dashboard_instance.DashboardInstanceForId { instance: instance } =>
-          let steps: std.types.List<gunbc.live_deploy.spec.DeploymentArtifactStep> = gunbc.live_deploy.spec.deployment_owned_steps(instance: instance, names: spec.names, holding: spec.role_singletons, lab_plan: spec.target.lab_plan)
+          let steps: std.types.List<gunbc.live_deploy.spec.DeploymentArtifactStep> = flat_map(spec.steps, s => match s {
+            gunbc.live_deploy.spec.ArtifactStep { step } => [step]
+            gunbc.live_deploy.spec.Dependency { step: _ } => []
+          })
           let rows: std.types.List<gunbc.live_deploy.deploy_artifact_closure.DeployReadRow> = gunbc.live_deploy.deploy_artifact_read_sets.deployment_artifact_read_rows(steps: steps, spec: spec, instance: instance, revision: gunbc.live_deploy.release_locus.RevisionBoundAtEmission { revision: plan.target.revision })
           match converger_kind_of(unit_label: "tree-sync", unit: gunbc.live_deploy.emit.live_deploy_tree_sync_unit_file_for_closure(spec: spec)) {
             ConvergerKindMissingUnitFile { unit: unit } =>

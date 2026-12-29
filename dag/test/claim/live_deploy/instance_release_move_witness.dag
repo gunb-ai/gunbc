@@ -739,3 +739,82 @@ test fn a_switch_refuses_without_the_admitted_rehearsal_of_its_own_revision_and_
     && gunbc.live_deploy.instance_release_move.instance_move_switch_rehearsal_refusal(target: target, record: std.optional.Present { value: other_digest }) != std.optional.Absent
     && gunbc.live_deploy.instance_release_move.instance_move_switch_rehearsal_refusal(target: target, record: std.optional.Present { value: "startup rehearsal refused\nreport" }) != std.optional.Absent
 }
+
+fn prod_move() -> gunbc.live_deploy.instance_release_move.InstanceMove {
+  let root = prod().instance.instance_root as String
+  gunbc.live_deploy.instance_release_move.InstanceMove {
+    row: prod(),
+    current: gunbc.live_deploy.release_pair_delivery.pair_invocation_selection(base_root: root, head: prior as std.types.CommitSha, digest: held as std.types.NonEmptyStr),
+    target: gunbc.live_deploy.release_pair_delivery.pair_invocation_selection(base_root: root, head: next as std.types.CommitSha, digest: other as std.types.NonEmptyStr),
+    bootstrap: false, disposition: gunbc.convergence_failure_disposition.LeaveRefused, approval: gunbc.live_deploy.instance_release_move.MoveRunsUnwitnessed,
+  }
+}
+
+fn rehearsal_ports(present: fn(String) -> Bool, observed: String?, known: Bool) -> gunbc.live_deploy.instance_release_move.MoveRehearsalPorts {
+  gunbc.live_deploy.instance_release_move.MoveRehearsalPorts { present: present, observe: fn(l) { observed }, unit_known: fn(u) { known } }
+}
+
+fn rehearsal_steps(shortfalls: std.types.List<gunbc.live_deploy.instance_release_move.MoveLegShortfall>) -> std.types.List<String> {
+  map(shortfalls, x => gunbc.live_deploy.instance_release_move.instance_move_shortfall_text(shortfall: x))
+}
+
+test fn a_helper_snapshot_reads_the_executable_delivered_beside_the_release_checkout() -> Bool {
+  let move = prod_move()
+  let target = move.target
+  let leg = gunbc.live_deploy.apply_legs.ApplyLegRootHelperSnapshot {
+    locus: gunbc.roadmap.attempt_system_unit_launch.attempt_system_unit_launcher_locus(instance: move.row.instance), spine: [],
+    revision: gunbc.live_deploy.release_locus.RevisionBoundAtEmission { revision: target.head }, action: gunbc.live_deploy.apply_legs.HelperSnapshotInstall,
+  }
+  let placed = [concat(target.source_root, "/dag"), concat(target.source_root, "/src/v2"), target.executable]
+  let after_prepare = gunbc.live_deploy.instance_release_move.instance_move_leg_shortfalls(
+    move: move, legs: [leg], source_root: target.source_root, relocate: p => p, ports: rehearsal_ports(present: p => any(placed, x => x == p), observed: std.optional.Absent, known: true),
+  )
+  let unplaced = gunbc.live_deploy.instance_release_move.instance_move_leg_shortfalls(
+    move: move, legs: [leg], source_root: target.source_root, relocate: p => p, ports: rehearsal_ports(present: p => p != target.executable, observed: std.optional.Absent, known: true),
+  )
+  count(after_prepare) == 0
+    && rehearsal_steps(shortfalls: unplaced) == [join(["leg ", gunbc.live_deploy.apply_legs.deploy_apply_leg_step(leg: leg), " lacks its input: no file at ", target.executable], "")]
+}
+
+test fn a_rehearsal_refuses_naming_each_leg_and_the_input_it_lacks() -> Bool {
+  let legs = [
+    gunbc.live_deploy.apply_legs.apply_install_file_leg(step: "u-unit", dest: "/etc/systemd/system/u.service", mode: "0644", owner: "root", group: "root", source: gunbc.live_deploy.apply_legs.Staged { source: "/stage/u.service" }),
+    gunbc.live_deploy.apply_legs.apply_systemctl_leg(step: "u-restart", action: gunbc.live_deploy.apply_legs.Restart, unit: "u.service"),
+    gunbc.live_deploy.apply_legs.apply_systemctl_leg(step: "v-restart", action: gunbc.live_deploy.apply_legs.Restart, unit: "v.service"),
+    gunbc.live_deploy.apply_legs.ApplyLegBrokerTree { revision: gunbc.live_deploy.release_locus.RevisionBoundAtEmission { revision: next as std.types.CommitSha } },
+    gunbc.live_deploy.apply_legs.ApplyLegProvisionedReadback { step: "front-door-readback", fact: gunbc.live_deploy.provisioned_host_fact.HostMemberObservedUnconverged { member: "front-door" } },
+  ]
+  let shortfalls = gunbc.live_deploy.instance_release_move.instance_move_leg_shortfalls(
+    move: prod_move(), legs: legs, source_root: "/src", relocate: p => p, ports: rehearsal_ports(present: p => false, observed: std.optional.Present { value: "unconverged" }, known: false),
+  )
+  let verdict = gunbc.live_deploy.instance_release_move.instance_move_rehearsal_verdict(shortfalls: shortfalls)
+  rehearsal_steps(shortfalls: shortfalls) == [
+    "leg u-unit lacks its input: no file at /stage/u.service",
+    "leg v-restart lacks its input: no loaded unit and no earlier leg installs v.service",
+    concat("leg approval-broker-tree lacks its input: ", gunbc.live_deploy.instance_release_move.instance_move_broker_route_refusal),
+    "leg front-door-readback lacks its input: unconverged",
+  ]
+    && exit_code(e: verdict) == 1
+    && std.algebra.string_contains(s: exit_reason(e: verdict), pattern: "nothing ran and nothing was filed")
+}
+
+test fn a_rehearsal_admits_a_move_whose_every_leg_input_resolves() -> Bool {
+  let legs = [
+    gunbc.live_deploy.apply_legs.apply_install_file_leg(step: "u-unit", dest: "/etc/systemd/system/u.service", mode: "0644", owner: "root", group: "root", source: gunbc.live_deploy.apply_legs.Staged { source: "/stage/u.service" }),
+    gunbc.live_deploy.apply_legs.apply_systemctl_leg(step: "u-restart", action: gunbc.live_deploy.apply_legs.Restart, unit: "u.service"),
+  ]
+  let shortfalls = gunbc.live_deploy.instance_release_move.instance_move_leg_shortfalls(
+    move: prod_move(), legs: legs, source_root: "/src", relocate: p => p, ports: rehearsal_ports(present: p => p == "/stage/u.service", observed: std.optional.Absent, known: false),
+  )
+  count(shortfalls) == 0
+    && gunbc.live_deploy.instance_release_move.instance_move_rehearsal_verdict(shortfalls: shortfalls) == std.process.ExitSuccess
+    && gunbc.live_deploy.instance_release_move.instance_move_rehearsal_report(legs: legs, shortfalls: shortfalls) == "u-unit: ok\nu-restart: ok"
+}
+
+test fn a_rehearsal_reads_release_paths_from_the_scratch_placement() -> Bool {
+  gunbc.live_deploy.instance_release_move.instance_move_relocated(path: "/opt/x/releases/b/source/dag", from: "/opt/x/releases/b", to: "/out/release/releases/b") == "/out/release/releases/b/source/dag"
+    && gunbc.live_deploy.instance_release_move.instance_move_relocated(path: "/opt/x/releases/bb/gunbc", from: "/opt/x/releases/b", to: "/out") == "/opt/x/releases/bb/gunbc"
+    && gunbc.live_deploy.instance_release_move.instance_move_planned_action(action: "plan", candidate: "/c") == "move"
+    && gunbc.live_deploy.instance_release_move.instance_move_planned_action(action: "plan", candidate: "") == "plan"
+    && gunbc.live_deploy.instance_release_move.instance_move_planned_action(action: "switch", candidate: "/c") == "switch"
+}

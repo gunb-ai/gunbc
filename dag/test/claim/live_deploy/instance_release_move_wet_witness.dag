@@ -302,3 +302,53 @@ test fn a_standalone_switch_with_no_admitted_rehearsal_refuses_before_any_effect
       && removed.success
   }
 }
+
+fn scratch_rehearsal(move: gunbc.live_deploy.instance_release_move.InstanceMove, scratch: gunbc.live_deploy.release_pair_delivery.PairInvocationSelection, legs: std.types.List<gunbc.live_deploy.apply_legs.DeployApplyLeg>) -> std.types.List<gunbc.live_deploy.instance_release_move.MoveLegShortfall> {
+  let real = gunbc.live_deploy.instance_release_move.instance_move_rehearsal_ports(row: move.row, source_root: scratch.source_root)
+  gunbc.live_deploy.instance_release_move.instance_move_leg_shortfalls(
+    move: move, legs: legs, source_root: move.target.source_root,
+    relocate: p => gunbc.live_deploy.instance_release_move.instance_move_relocated(path: p, from: move.target.locus, to: scratch.locus),
+    ports: gunbc.live_deploy.instance_release_move.MoveRehearsalPorts { present: real.present, observe: real.observe, unit_known: fn(u) { true } },
+  )
+}
+
+fn first_production_install_readbacks(move: gunbc.live_deploy.instance_release_move.InstanceMove) -> std.types.List<gunbc.live_deploy.apply_legs.DeployApplyLeg> {
+  let spec = gunbc.live_deploy.desired.selected_deployment_spec(row: move.row)
+  let derived = test.claim.live_deploy.instance_move_install_witness.first_move_derivation(move: move, spec: gunbc.live_deploy.instance_release_move.instance_move_install_spec(spec: spec))
+  let routes = test.claim.live_deploy.instance_move_install_witness.broker_front_door_routes(spec: spec)
+  match gunbc.live_deploy.instance_release_move.instance_move_install_of_legs(
+    row: move.row,
+    plan: gunbc.live_deploy.instance_release_move.instance_move_install_plan_of(move: move, now: test.claim.live_deploy.apply_emission_projection.claim_oidc_now_for(spec: spec), derived: derived),
+    observe: fn(path) { extdeps.filesystem.filesystem_io.FilesystemFileRead { path: path, content: "" } },
+    changed_before: false, enabled: fn(unit) { true },
+    approval: gunbc.live_deploy.apply_warrant.RouteHoldsApproval { route: gunbc.live_deploy.instance_release_move.instance_move_install_route, approval: "instance-move-0000000000000000-20261229T120000Z" },
+  ) {
+    gunbc.live_deploy.instance_release_move.InstallLegs { prepare, switch, changed: _ } => filter(concat(prepare, switch), l => test.claim.live_deploy.instance_move_install_witness.broker_route_readback(leg: l, routes: routes))
+    gunbc.live_deploy.instance_release_move.InstallRefused { step: _, reason: _ } => [gunbc.live_deploy.apply_legs.ApplyLegBrokerTree { revision: gunbc.live_deploy.release_locus.RevisionNotInstalled }]
+  }
+}
+
+test fn a_rehearsal_over_a_scratch_placed_production_release_finds_the_snapshot_inputs_and_no_broker_readback() -> Bool {
+  let tmp = extdeps.shell.shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc-instance-move-rehearsal.XXXXXX")
+  if !tmp.success || (tmp.path as String) == "" { false } else {
+    let root = tmp.path as String
+    let prod = gunbc.live_deploy.desired.srv1_production_desired_deployment()
+    let target = selection(root: prod.instance.instance_root as String, head: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", sum: "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc")
+    let scratch = selection(root: root, head: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", sum: "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc")
+    let move = move_of(row: prod, current: target, target: target, bootstrap: false, disposition: gunbc.convergence_failure_disposition.LeaveRefused)
+    let placed = sh(script: "mkdir -p \"$1/source/dag\" \"$1/source/src/v2\" && printf x > \"$1/gunbc\"", root: scratch.locus)
+    let snapshot = gunbc.live_deploy.apply_legs.ApplyLegRootHelperSnapshot {
+      locus: gunbc.roadmap.attempt_system_unit_launch.attempt_system_unit_launcher_locus(instance: prod.instance), spine: [],
+      revision: gunbc.live_deploy.release_locus.RevisionBoundAtEmission { revision: target.head }, action: gunbc.live_deploy.apply_legs.HelperSnapshotInstall,
+    }
+    let readbacks = first_production_install_readbacks(move: move)
+    let shortfalls = scratch_rehearsal(move: move, scratch: scratch, legs: concat([snapshot], readbacks))
+    let control = scratch_rehearsal(move: move, scratch: scratch, legs: [gunbc.live_deploy.apply_legs.ApplyLegProvisionedReadback {
+      step: "front-door-readback", fact: gunbc.live_deploy.provisioned_host_fact.HostMemberObservedUnconverged { member: "front-door" },
+    }])
+    let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root as std.types.FilePath)
+    placed && count(readbacks) == 0 && count(shortfalls) == 0
+      && count(control) == 1
+      && removed.success
+  }
+}

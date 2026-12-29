@@ -29,6 +29,15 @@ Every mutating action runs under the deployment-execution lease (`gunbc.live_dep
 
 `plan` writes one systemd drop-in per release-bound unit into `--arg output=<absolute directory>`. The units are the `ReleaseBound` rows of `gunbc.live_deploy.served_ingress` `deployment_release_bound_units`: the dashboard, the agent door, the tailnet door, and the fabric endpoint when the row holds it. The approval broker has its own install route and is never restarted by a move. Each drop-in replaces `ExecStart` with the release launcher and sets `GUNBC_PAIR_LAUNCH_BASE_ROOT` and `GUNBC_PAIR_DELIVER_SERVE_BINARY`. No drop-in names a revision. Each launch admits the selected pair before executing the selected binary in its own checkout. For a fixed install it also writes `<output>/root-step`: the one-time root step that seeds the first pair, naming what was observed, every path it writes, and the exact `bootstrap` invocation pinned to the observed revision and digest. Without `revision` and `digest` arguments, `plan` takes them from the fixed install.
 
+`plan` with `--arg candidate=<absolute checkout>` also rehearses the whole move without changing the instance (`gunbc.live_deploy.instance_release_move` `instance_move_rehearse`). Run it from the candidate checkout, with `revision` and `digest` naming the candidate. It is admitted as `move` is, including the admitted-branch check, and it files nothing. It writes only under `output`, which must be empty and on the same filesystem as the candidate:
+
+- the drop-ins and, for a fixed install, `root-step`, exactly as `plan` writes them;
+- `approval-intent`: the intent a production move would file, naming every leg it would run;
+- `release/`: the release placed the way `prepare` places it, a clean checkout and the candidate executable;
+- `move-rehearsal`: one line per leg, `ok` or the input it lacks, and the startup rehearsal record of the placed release.
+
+For every leg it checks the inputs the leg reads: the file a copy leg installs from, the tree and executable a helper snapshot copies, each readback (run for real, since a readback only reads), and each unit a `systemctl` leg names. It exits 0 only when every leg's inputs resolve and the startup rehearsal admits the release. Otherwise it exits 1 and names each leg and the input it lacks. A fixed install is refused at `bootstrap` until the root step has run.
+
 `verify` checks the selection without changing anything:
 
 - the selector and receipt;
