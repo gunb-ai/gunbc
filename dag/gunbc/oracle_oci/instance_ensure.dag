@@ -312,15 +312,15 @@ fn oci_send_attempt(planned: product.supplier.oracle_oci.OciPlannedInstance, bod
   let how = if first_send { "launch" } else { "re-send of the recorded launch" }
   match gunbc.oracle_oci.api.oci_signed_exchange(shape: (extdeps.cloud.oracle_oci_request_signing.OciPostJson { text: body }), host: gunbc.oracle_oci.api.oci_iaas_host, path_and_query: "/20160918/instances") {
     gunbc.oracle_oci.api.OciExchangeRefused { cause } => OciInstanceOutcome { line: join(["oci instance ", name, " ", how, " got no answer (", cause as String, "); the launch record stays, and the next run re-sends the same request"], ""), held: false }
-    gunbc.oracle_oci.api.OciAnswered { status, body: answer, next_page } =>
+    gunbc.oracle_oci.api.OciAnswered { status, body: answer, next_page, header_file_remains } =>
       if status == 200 {
-        OciInstanceOutcome { line: join(["oci instance ", name, " ", how, " accepted; run again to read it back RUNNING"], ""), held: false }
+        OciInstanceOutcome { line: join(["oci instance ", name, " ", how, " accepted; run again to read it back RUNNING", gunbc.oracle_oci.api.oci_header_residue_note(remains: header_file_remains)], ""), held: false }
       } else if oci_answer_retires_record(first_send: first_send, status: status, body: answer) {
-        OciInstanceOutcome { line: join(["oci instance ", name, " ", how, " refused (", to_string(status), "), nothing created: ", answer, oci_clear_attempt(planned: planned)], ""), held: false }
+        OciInstanceOutcome { line: join(["oci instance ", name, " ", how, " refused (", to_string(status), "), nothing created: ", answer, oci_clear_attempt(planned: planned), gunbc.oracle_oci.api.oci_header_residue_note(remains: header_file_remains)], ""), held: false }
       } else if first_send {
-        OciInstanceOutcome { line: join(["oci instance ", name, " ", how, " answered ", to_string(status), "; the launch record stays, and the next run re-sends the same request: ", answer], ""), held: false }
+        OciInstanceOutcome { line: join(["oci instance ", name, " ", how, " answered ", to_string(status), "; the launch record stays, and the next run re-sends the same request: ", answer, gunbc.oracle_oci.api.oci_header_residue_note(remains: header_file_remains)], ""), held: false }
       } else {
-        OciInstanceOutcome { line: oci_reconcile_line(planned: planned, why: join(["the ", how, " answered ", to_string(status), ", which says nothing about what the original send did: ", answer], "")), held: false }
+        OciInstanceOutcome { line: concat(oci_reconcile_line(planned: planned, why: join(["the ", how, " answered ", to_string(status), ", which says nothing about what the original send did: ", answer], "")), gunbc.oracle_oci.api.oci_header_residue_note(remains: header_file_remains)), held: false }
       }
   }
 }
