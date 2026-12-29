@@ -76,12 +76,12 @@ Every mutating action runs under the deployment-execution lease (`gunbc.live_dep
 - `service accepted; publication pending` exits 79 (`instance_move_publication_pending_exit`). The service is not failed and nothing loops; run `confirm` again after the next standings refresh.
 - A refused readiness, or a service that stopped answering as the selected release, fails `confirm`.
 
-Run `confirm` from a clean checkout of the target revision.
+Run `confirm` from a clean checkout of the target revision. From any other checkout it is refused before anything changes.
 
 `move` first reads the instance the way `verify` does (`instance_move_route`):
 
-- The target is already selected and verifies, and no trigger is recorded as paused: `move` reports `already current` and exits 0. Nothing is paused, installed, restarted or rehearsed.
-- The target verifies but triggers are still recorded as paused (an earlier attempt failed after its restart): `move` runs `confirm`, which resumes them.
+- The target is already selected and verifies, its confirmation report accepts, and no trigger is recorded as paused: `move` reports `already current` and exits 0. Nothing is paused, installed, restarted or rehearsed.
+- The target verifies, but triggers are still recorded as paused or its confirmation never finished: `move` runs `confirm`. That resumes the triggers, and installs, restarts or removes the piece acceptor's timer. It restarts no release-bound unit.
 - Otherwise `move` runs `prepare`, `switch` and `confirm` in order.
 
 ## Failure

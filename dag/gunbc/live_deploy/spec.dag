@@ -160,6 +160,10 @@ data deployment_serve_source_roots: std.types.List<String> = ["dag", "src/v2"]
 data roadmap_serve_entry_file: std.types.NonEmptyStr = "dag/gunbc/roadmap/roadmap_ingress.dag"
 data roadmap_belt_entry_file: String = "dag/gunbc/roadmap/roadmap_belt_tick_cli.dag"
 data belt_standings_refresh_function: String = "belt_observe_once_cli"
+
+data piece_acceptor_entry_file: String = "dag/gunbc/roadmap/piece_loop_cli.dag"
+
+data piece_acceptor_function: String = "once"
 data roadmap_ingress_function: std.types.NonEmptyStr = "roadmap_ingress"
 
 data approval_broker_serve_entry_file: std.types.NonEmptyStr = "dag/gunbc/auth/approval_broker_ingress.dag"
@@ -493,6 +497,22 @@ fn deployment_belt_credential_recovery_unit_path(names: DeploymentNames) -> std.
 
 fn deployment_belt_credential_recovery_timer_unit_path(names: DeploymentNames) -> std.types.NonEmptyStr {
   join(["/etc/systemd/system/", deployment_belt_credential_recovery_timer_unit_name(names: names) as String], "") as std.types.NonEmptyStr
+}
+
+fn deployment_piece_acceptor_unit_name(names: DeploymentNames) -> std.types.NonEmptyStr {
+  join([deployment_belt_unit_stem(names: names), "-piece-acceptor.service"], "") as std.types.NonEmptyStr
+}
+
+fn deployment_piece_acceptor_timer_unit_name(names: DeploymentNames) -> std.types.NonEmptyStr {
+  join([deployment_belt_unit_stem(names: names), "-piece-acceptor.timer"], "") as std.types.NonEmptyStr
+}
+
+fn deployment_piece_acceptor_unit_path(names: DeploymentNames) -> std.types.NonEmptyStr {
+  join(["/etc/systemd/system/", deployment_piece_acceptor_unit_name(names: names) as String], "") as std.types.NonEmptyStr
+}
+
+fn deployment_piece_acceptor_timer_unit_path(names: DeploymentNames) -> std.types.NonEmptyStr {
+  join(["/etc/systemd/system/", deployment_piece_acceptor_timer_unit_name(names: names) as String], "") as std.types.NonEmptyStr
 }
 
 fn deployment_belt_standings_refresh_unit_path(names: DeploymentNames) -> std.types.NonEmptyStr {

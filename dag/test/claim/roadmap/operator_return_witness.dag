@@ -138,6 +138,7 @@ test fn a_new_judgement_ends_the_one_it_overtook() -> Bool {
   let next = queued_piece(id: "next", needs: [], state: "finished", verdict: "", sequence: 2)
   match gunbc.roadmap.piece_recorder.lease(ctx: context(items: [overtaken, next], more: [naming(item: overtaken, merged: 0)]), item: next) {
     gunbc.roadmap.piece_recorder.Refuse { reason: _ } => false
+    gunbc.roadmap.piece_recorder.Later { reason: _ } => false
     gunbc.roadmap.piece_recorder.Append { events: written, token: _ } => count(written) == 2 && match written.first() {
       Absent => false
       Present { value: e } => {

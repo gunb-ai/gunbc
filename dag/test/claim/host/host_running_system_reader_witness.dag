@@ -68,7 +68,7 @@ data fixture_escaped_option_table: String = "1 0 0:40 / / rw - overlay overlay r
 
 data fixture_malformed_line_table: String = "this line is not a mountinfo record\n"
 
-data fixture_live_ubuntu2404_uefi_table_constructed_from_systemd_v255_mount_setup: String = "1 0 0:15 / / rw,nosuid,noexec - tmpfs tmpfs rw,nodev\n11 1 0:16 / /sys rw,nosuid,nodev,noexec - sysfs sysfs rw\n12 1 0:17 / /proc rw,nosuid,nodev,noexec - proc proc rw\n13 1 0:18 / /dev rw - devtmpfs udev rw\n14 13 0:19 / /dev/pts rw,nosuid,noexec - devpts devpts rw\n15 1 0:20 / /run rw,nosuid,nodev - tmpfs tmpfs rw\n16 1 0:21 / /dev/shm rw,nosuid,nodev,noexec - tmpfs tmpfs rw\n17 1 0:22 / /run/lock rw,nosuid,nodev,noexec - tmpfs tmpfs rw\n18 1 0:23 / /sys/fs/cgroup rw,nosuid,nodev,noexec - cgroup2 cgroup2 rw\n19 1 0:24 / /sys/fs/pstore rw,nosuid,nodev,noexec - pstore pstore rw\n20 1 0:25 / /sys/kernel/security rw,nosuid,nodev,noexec - securityfs securityfs rw\n21 1 0:26 / /sys/firmware/efi/efivars rw,nosuid,nodev,noexec - efivarfs efivarfs rw\n22 1 0:27 / /sys/fs/bpf rw,nosuid,nodev,noexec - bpf bpf rw\n23 1 0:28 / /proc/sys/fs/binfmt_misc rw - autofs systemd-1 rw\n24 1 0:29 / /sys/kernel/debug rw,nosuid,nodev,noexec - autofs systemd-1 rw\n25 1 0:30 / /run/snapd/ns/lxd.mnt rw - nsfs nsfs rw\n31 1 7:0 / /cdrom ro,noatime - iso9660 /dev/loop0 ro\n32 1 0:31 / /casper rw - tmpfs tmpfs rw"
+data fixture_ram_root_table_constructed_from_systemd_v255_mount_setup: String = "1 0 0:15 / / rw,nosuid,noexec - tmpfs tmpfs rw,nodev\n11 1 0:16 / /sys rw,nosuid,nodev,noexec - sysfs sysfs rw\n12 1 0:17 / /proc rw,nosuid,nodev,noexec - proc proc rw\n13 1 0:18 / /dev rw - devtmpfs udev rw\n14 13 0:19 / /dev/pts rw,nosuid,noexec - devpts devpts rw\n15 1 0:20 / /run rw,nosuid,nodev - tmpfs tmpfs rw\n16 1 0:21 / /dev/shm rw,nosuid,nodev,noexec - tmpfs tmpfs rw\n17 1 0:22 / /run/lock rw,nosuid,nodev,noexec - tmpfs tmpfs rw\n18 1 0:23 / /sys/fs/cgroup rw,nosuid,nodev,noexec - cgroup2 cgroup2 rw\n19 1 0:24 / /sys/fs/pstore rw,nosuid,nodev,noexec - pstore pstore rw\n20 1 0:25 / /sys/kernel/security rw,nosuid,nodev,noexec - securityfs securityfs rw\n21 1 0:26 / /sys/firmware/efi/efivars rw,nosuid,nodev,noexec - efivarfs efivarfs rw\n22 1 0:27 / /sys/fs/bpf rw,nosuid,nodev,noexec - bpf bpf rw\n23 1 0:28 / /proc/sys/fs/binfmt_misc rw - autofs systemd-1 rw\n24 1 0:29 / /sys/kernel/debug rw,nosuid,nodev,noexec - autofs systemd-1 rw\n25 1 0:30 / /run/snapd/ns/lxd.mnt rw - nsfs nsfs rw\n31 1 7:0 / /cdrom ro,noatime - iso9660 /dev/loop0 ro\n32 1 0:31 / /casper rw - tmpfs tmpfs rw"
 
 data fixture_overlay_without_lowerdir_table: String = "1 0 0:40 / / rw,relatime - overlay overlay rw,upperdir=/up/rw,workdir=/up/work\n11 1 0:20 / /up rw - tmpfs tmpfs rw"
 
@@ -320,7 +320,7 @@ data fixture_iso_on_sr0a_table: String = "1 0 0:15 / / rw - tmpfs tmpfs rw\n21 1
 
 data fixture_loop_on_medium_iso_table: String = "1 0 0:15 / / rw - tmpfs tmpfs rw\n21 1 11:0 / /cdrom ro - iso9660 /dev/sr0 ro\n31 1 7:0 / /mnt ro - squashfs /dev/loop0 ro"
 
-data fixture_live_ubuntu_backings: std.types.List<gunbc.host.host_running_system_reader.LoopBacking> = [backing("loop0", "/casper/live.iso")]
+data fixture_ram_root_backings: std.types.List<gunbc.host.host_running_system_reader.LoopBacking> = [backing("loop0", "/casper/live.iso")]
 
 fn medium_devices(standing: gunbc.host.host_running_system_reader.BootRootStanding) -> std.types.List<std.types.NonEmptyStr> {
   match standing {
@@ -490,8 +490,8 @@ test fn w_a_loop_on_the_medium_image_is_explained_with_the_medium() -> Bool {
   }
 }
 
-test fn w_the_live_ubuntu_table_yields_a_ram_verdict() -> Bool {
-  match standing(fixture_live_ubuntu2404_uefi_table_constructed_from_systemd_v255_mount_setup, fixture_live_ubuntu_backings) {
+test fn w_the_constructed_ram_root_table_yields_a_ram_verdict() -> Bool {
+  match standing(fixture_ram_root_table_constructed_from_systemd_v255_mount_setup, fixture_ram_root_backings) {
     gunbc.host.host_running_system_reader.NothingOutsideRamMounted => true
     _ => false
   }
@@ -633,4 +633,53 @@ test fn w_a_dependency_chain_as_long_as_the_table_is_explained() -> Bool {
     gunbc.host.host_running_system_reader.NothingOutsideRamMounted => true
     _ => false
   }
+}
+
+data fixture_lowerdir_two_data_parts_table: String = "1 0 0:40 / / rw - overlay overlay rw,lowerdir=/low::/data1::/data2,upperdir=/up,workdir=/up/w\n11 1 0:20 / /low ro - tmpfs tmpfs rw\n12 1 0:21 / /up rw - tmpfs tmpfs rw\n13 1 0:22 / /data1 ro - tmpfs tmpfs rw\n14 1 0:23 / /data2 ro - tmpfs tmpfs rw"
+
+data fixture_data_part_with_colon_table: String = "1 0 0:40 / / rw - overlay overlay rw,lowerdir=/low::/data1:/data2,upperdir=/up,workdir=/up/w\n11 1 0:20 / /low ro - tmpfs tmpfs rw\n12 1 0:21 / /up rw - tmpfs tmpfs rw"
+
+data fixture_loop_wrong_minor_table: String = "1 0 0:15 / / rw - tmpfs tmpfs rw\n21 1 7:1 / /mnt ro - squashfs /dev/loop0 ro\n14 1 0:24 / /iso-store rw - tmpfs tmpfs rw"
+
+data fixture_sr_wrong_minor_table: String = "1 0 0:15 / / rw - tmpfs tmpfs rw\n21 1 11:1 / /cdrom ro - iso9660 /dev/sr0 ro"
+
+test fn w_two_data_only_parts_are_valid_grammar() -> Bool {
+  match standing(fixture_lowerdir_two_data_parts_table, no_backings()) {
+    gunbc.host.host_running_system_reader.NothingOutsideRamMounted => true
+    _ => false
+  }
+}
+
+test fn w_a_data_only_part_naming_two_layers_is_a_gap() -> Bool {
+  undetermined_names(standing(fixture_data_part_with_colon_table, no_backings()), ["an-overlay-mount-in-the-table-leaves-a-gap:/:an-overlay-data-only-part-names-more-than-one-layer:lowerdir=/low::/data1:/data2"])
+}
+
+test fn w_a_loop_device_number_with_the_wrong_minor_is_unexplained() -> Bool {
+  undetermined_names(standing(fixture_loop_wrong_minor_table, [backing("loop0", "/iso-store/a.iso")]), ["a-device-mount-name-and-number-disagree:/mnt:/dev/loop0:7:1"])
+}
+
+test fn w_a_cdrom_device_number_with_the_wrong_minor_is_unexplained() -> Bool {
+  undetermined_names(standing(fixture_sr_wrong_minor_table, no_backings()), ["a-device-mount-name-and-number-disagree:/cdrom:/dev/sr0:11:1"])
+}
+
+test fn w_a_successful_loop_backing_read_explains_the_loop_from_its_command_answer() -> Bool {
+  let read = gunbc.host.host_running_system_reader.loop_backing_read(device: "loop0" as std.types.NonEmptyStr, leg: leg_answered("/iso-store/a.iso\n"))
+  match read {
+    gunbc.host.host_running_system_reader.LoopBackingRead { device: d, backing_file: f } => (d as String) == "loop0" && (f as String) == "/iso-store/a.iso" && (match standing(fixture_sibling_loops_table, [read]) {
+      gunbc.host.host_running_system_reader.NothingOutsideRamMounted => true
+      _ => false
+    })
+    _ => false
+  }
+}
+
+fn all_words_portable(argv: std.types.List<String>) -> Bool {
+  match gunbc.fleet.fleet_known_hosts_anchor.portable_remote_words(raws: argv) {
+    std.optional.Present { value: _ } => true
+    std.optional.Absent => false
+  }
+}
+
+test fn w_the_mount_table_and_loop_backing_commands_pass_the_fleet_portable_word_rule() -> Bool {
+  all_words_portable(extdeps.exec.command.argv_words(command: gunbc.host.host_running_system_reader.running_system_mount_table_command)) && all_words_portable(extdeps.exec.command.argv_words(command: gunbc.host.host_running_system_reader.running_system_loop_backing_command(device: "loop0" as std.types.NonEmptyStr)))
 }
