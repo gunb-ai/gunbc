@@ -155,14 +155,25 @@ fn diagnostic_source(edited: Bool) -> String {
   )
 }
 
-fn inferred_source(edited: Bool) -> String {
+fn inferred_source(edited: Bool, crossing: Bool) -> String {
   concat(
     "module probe_recheck.app\n",
-    "type LocatedValues { value: std.types.Map<String, v2.std.diagnostic.Locus> }\n",
-    "fn probe_recheck_first() -> std.process.ProcessExit {\n",
-    "  let a = probe_recheck.app.LocatedValues { value: std.algebra.empty_map() }\n",
-    "  if a == a { std.process.ExitSuccess }\n",
-    "  else { std.process.ExitFailure { code: 41, reason: \"map equality\" } }\n",
+    if crossing {
+      concat(
+        "fn empty_text(t: v2.std.text.String) -> Bool { v2.std.text.string_is_empty(s: t) }\n",
+        "fn probe_recheck_first() -> std.process.ProcessExit {\n",
+        "  let text = \"\"\n",
+        "  if probe_recheck.app.empty_text(t: text) { std.process.ExitSuccess }\n"
+      )
+    } else {
+      concat(
+        "type LocatedValues { value: std.types.Map<String, v2.std.diagnostic.Locus> }\n",
+        "fn probe_recheck_first() -> std.process.ProcessExit {\n",
+        "  let a = probe_recheck.app.LocatedValues { value: std.algebra.empty_map() }\n",
+        "  if a == a { std.process.ExitSuccess }\n"
+      )
+    },
+    "  else { std.process.ExitFailure { code: 41, reason: \"first answer\" } }\n",
     "}\n",
     "fn probe_recheck_second() -> std.process.ProcessExit {\n",
     "  if 2 == ", if edited { "1" } else { "2" }, " { std.process.ExitSuccess }\n",
@@ -171,13 +182,14 @@ fn inferred_source(edited: Bool) -> String {
   )
 }
 
-type PairedEdit = RemoveOneWarning | ChangeBesideDerivedEquality
+type PairedEdit = RemoveOneWarning | ChangeBesideDerivedEquality | ChangeBesideTextConversion
 
 fn check_pair(dir: String, bin: String, change: test.claim.checked_declaration_reuse_witness.PairedEdit, edited: Bool) -> std.process.ProcessExit {
   let path = concat(dir, "/app.dag")
   let derived = change == test.claim.checked_declaration_reuse_witness.ChangeBesideDerivedEquality
-  let source = if derived {
-    test.claim.checked_declaration_reuse_witness.inferred_source(edited: edited)
+  let crossing = change == test.claim.checked_declaration_reuse_witness.ChangeBesideTextConversion
+  let source = if derived || crossing {
+    test.claim.checked_declaration_reuse_witness.inferred_source(edited: edited, crossing: crossing)
   } else {
     test.claim.checked_declaration_reuse_witness.diagnostic_source(edited: edited)
   }
@@ -192,13 +204,30 @@ fn check_pair(dir: String, bin: String, change: test.claim.checked_declaration_r
       "--source-root", "dag", "--source-root", "src/v2", "--entry", path, "--function", first, "--function", second],
     stderr_capture: std.shell_stream_capture.Complete
   )
-  let answer = if edited && derived {
+  let answer = if edited && (derived || crossing) {
     result.exit_code == 42 && std.algebra.string_contains(s: result.stderr, pattern: "changed")
   } else { result.exit_code == 0 }
   if !answer || result.stderr_truncated {
     return std.process.exit_failure(reason: "The staged pair failed to return the expected answers")
   }
   let lines = std.host_text.string_split_on(s: result.stderr, delimiter: "\n")
+  if crossing {
+    let route = "std.coercion.unicode_scalar_unfold"
+    if count(filter(lines, l => l == concat("[load-sequence] retain ", route))) != 1 {
+      return std.process.exit_failure(reason: "The selected graph lost the text conversion")
+    }
+    let helper = "probe_recheck.app.empty_text"
+    let typed = "[load-sequence] typed "
+    let held = if edited { "[load-sequence] reuse " } else { typed }
+    let work = filter(lines, l => starts_with(s: l, prefix: typed) || starts_with(s: l, prefix: "[load-sequence] reuse "))
+    let first_round = ["std.types.Char", helper, first, second, "std.algebra.FreeMonoid", "std.algebra.is_empty",
+      "std.process.ProcessExit", "v2.std.text.String", "v2.std.text.string_is_empty"]
+    let settled = ["std.types.Char", "std.types.List", helper, first, second, "std.algebra.FreeMonoid", "std.algebra.is_empty",
+      route, "std.host_text.HostText", "std.host_text.chars", "std.process.ProcessExit", "v2.std.text.String", "v2.std.text.string_is_empty"]
+    let expected = std.algebra.list_append(left: map(first_round, n => concat(typed, n)),
+      right: map(settled, n => concat(if n == second { typed } else { held }, n)))
+    return test.claim.entry_sequence_wet_witness.compare_visits(expected: expected, observed: work, step: 1)
+  }
   if derived {
     let required = ["std.algebra.map_values_eq", "v2.std.diagnostic.locus_eq", "probe_recheck.app.equality_derivedLocatedValues"]
     if !all(required, name => count(filter(lines, l => l == concat("[load-sequence] retain ", name))) == 1) {
@@ -254,4 +283,8 @@ test fn editing_one_cast_keeps_the_other_diagnostic_and_reuses_the_recursive_hel
 
 test fn a_changed_answer_rechecks_beside_a_derived_comparison_without_losing_its_callees() -> std.process.ProcessExit {
   test.claim.checked_declaration_reuse_witness.paired_edit(change: test.claim.checked_declaration_reuse_witness.ChangeBesideDerivedEquality)
+}
+
+test fn a_reused_text_conversion_still_requests_its_declared_provider() -> std.process.ProcessExit {
+  test.claim.checked_declaration_reuse_witness.paired_edit(change: test.claim.checked_declaration_reuse_witness.ChangeBesideTextConversion)
 }

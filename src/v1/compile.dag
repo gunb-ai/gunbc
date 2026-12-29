@@ -1366,6 +1366,14 @@ fn compile_frontend_with_options(frontend: FrontendResult, options: CompilePipel
   compile_frontend_reusing(frontend: frontend, options: options, retained: empty_map())
 }
 
+fn program_provider_demands(modules: List<v1.compiler.infer_items.TypedModule>, inferred: List<std.generated_provider.GeneratedProviderDemand>) -> List<std.generated_provider.GeneratedProviderDemand> {
+  std.generated_provider.group_provider_demands(demands: concat(inferred, v1.compiler.emit_rust.native_ingress_program_provider_demands(modules: modules)))
+}
+
+fn retained_provider_demands(modules: List<v1.compiler.infer_items.TypedModule>) -> List<std.generated_provider.GeneratedProviderDemand> {
+  program_provider_demands(modules: modules, inferred: flat_map(modules, m => flat_map(m.checks, check => check.provider_demands)))
+}
+
 fn compile_frontend_reusing(frontend: FrontendResult, options: CompilePipelineOptions, retained: Map<String, Map<String, v1.compiler.infer_items.CheckedDeclaration>>) -> ResolvedPipelineResult {
   let _ = trace_mark("compile.frontend.done")
   let newline_indices = frontend.newline_indices
@@ -1415,7 +1423,7 @@ fn compile_frontend_reusing(frontend: FrontendResult, options: CompilePipelineOp
         declarations: declarations,
         graph: typed,
         diagnostics: concat(frontend.diagnostics, norm_diags, all_diags, test_reference_diags, ambiguous_leaf_diags),
-        provider_demands: std.generated_provider.group_provider_demands(demands: concat(pass.provider_demands, v1.compiler.emit_rust.native_ingress_program_provider_demands(modules: typed.modules))),
+        provider_demands: program_provider_demands(modules: typed.modules, inferred: pass.provider_demands),
         source_indices: source_indices,
         complexity: complexity,
         ownership: ownership,

@@ -534,7 +534,7 @@ impl BatchFrontend {
         sources: &[Rc<SourceFile>],
         options: Rc<CompilePipelineOptions>,
         syntax: &ParsedSources,
-        mut reuse: Option<&mut CheckReuse>,
+        reuse: Option<&mut CheckReuse>,
     ) -> Rc<ResolvedPipelineResult> {
         crate::v1_rt::trace_mark("compile.frontend.begin".to_string());
         let rows = sources.iter().map(|s| &syntax[&s.path]);
@@ -547,7 +547,7 @@ impl BatchFrontend {
         };
         let mut checked = Retained::new();
         let mut unchanged = None;
-        if let Some(state) = reuse.as_deref_mut() {
+        if let Some(state) = reuse {
             // Compare each round with the last settled program. Acquisition
             // still derives the current round's reads. Only the final round's
             // inputs travel with the graph when the loader publishes it.
@@ -602,8 +602,8 @@ impl BatchFrontend {
             return Rc::new(ResolvedPipelineResult {
                 declarations: None,
                 diagnostics: graph.diagnostics.clone(),
+                provider_demands: compile::retained_provider_demands(graph.modules.clone()),
                 graph: Some(graph),
-                provider_demands: Default::default(),
                 source_indices: front.source_indices.clone(),
                 complexity: crate::v1_compiler_complexity::empty_complexity_report(),
                 ownership: Default::default(),
@@ -621,11 +621,6 @@ impl BatchFrontend {
         }
         let checked = Rc::new(checked);
         let result = compile::compile_frontend_reusing(front, options, checked.clone());
-        if let Some(state) = reuse {
-            if !result.provider_demands.is_empty() {
-                state.inputs = None;
-            }
-        }
         #[cfg(feature = "interp_test_witness")]
         if let Some(graph) = result.graph.as_ref() {
             for m in graph.modules.iter() {

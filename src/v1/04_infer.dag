@@ -14909,7 +14909,13 @@ fn infer_items_demanded(retained: Map<String, v1.compiler.infer_items.CheckedDec
       }, emissions: infer_emissions_concat_all(chunks: []) }
     } else {
       match map_get(retained, item.name) {
-        Present { value: checked } => TypedItemResult { item: checked.item, emissions: infer_emissions_of_diagnostics(diagnostics: checked.diagnostics) }
+        Present { value: checked } => TypedItemResult {
+          item: checked.item,
+          emissions: infer_emissions_concat(
+            left: infer_emissions_of_diagnostics(diagnostics: checked.diagnostics),
+            right: infer_emissions_concat_all(chunks: checked.provider_demands |> map(d => infer_emissions_of_provider_demand(demand: d)))
+          )
+        }
         Absent => {
           let r = infer_item(item: item, scope: scope, data_values: data_values)
           if !equality_key_census { r } else {
@@ -19273,7 +19279,8 @@ fn typecheck_module_reusing(resolved: v1.compiler.resolve.ResolvedModule, parent
     typed: v1.compiler.infer_items.TypedModule {
       checks: map(typed_item_results, result => v1.compiler.infer_items.CheckedDeclaration {
         item: result.item,
-        diagnostics: result.emissions.diagnostics
+        diagnostics: result.emissions.diagnostics,
+        provider_demands: result.emissions.provider_demands
       }),
       progress: v1.compiler.infer_items.ItemsChecked,
       module: typed_module,
