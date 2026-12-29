@@ -2119,24 +2119,23 @@ fn remote_test_read_all_held(r: RemoteTestModuleRead) -> Bool {
 }
 
 fn remote_test_request_readings(asked: std.types.List<gunbc.compute.remote_build.RemoteClaimModule>, result: RemoteBuildRequestResult) -> std.types.List<RemoteTestModuleReading> {
-  match result.standing {
-    std.optional.Present { value: d } => match remote_build_result_answer(x: result) {
+  let expected = gunbc.compute.remote_build.RemoteRunClaims { modules: asked }
+  if result.operation != expected {
+    remote_test_each_no_reading(asked: asked, detail: "the returned operation differs from the requested claims")
+  } else {
+    match remote_build_result_answer(x: result) {
       std.optional.Present { value: a } => match a {
         gunbc.compute.remote_build.HostServed { receipt } => remote_test_answered_readings(asked: asked, was_served: true, receipt: receipt)
         gunbc.compute.remote_build.HostWorkFailed { receipt } => remote_test_answered_readings(asked: asked, was_served: false, receipt: receipt)
         _ => remote_test_each_no_reading(asked: asked, detail: concat("the host answered ", remote_build_answer_word(a: a)))
       }
-      std.optional.Absent => remote_test_each_no_reading(asked: asked, detail: remote_build_open_standing_detail(d: d))
-    }
-    std.optional.Absent => match result.step {
-      gunbc.compute.remote_build.RemoteBuildNoHostAvailable { attempts: _ } => remote_test_each_no_reading(asked: asked, detail: "no host was available")
-      gunbc.compute.remote_build.RemoteBuildTryHost { candidate: _ } => remote_test_each_no_reading(asked: asked, detail: "the walk did not finish")
-      gunbc.compute.remote_build.RemoteBuildAnswered { host: _, answer } =>
-        match answer {
-          gunbc.compute.remote_build.HostServed { receipt } => remote_test_answered_readings(asked: asked, was_served: true, receipt: receipt)
-          gunbc.compute.remote_build.HostWorkFailed { receipt } => remote_test_answered_readings(asked: asked, was_served: false, receipt: receipt)
-          _ => remote_test_each_no_reading(asked: asked, detail: concat("the host answered ", remote_build_answer_word(a: answer)))
+      std.optional.Absent => match result.standing {
+        std.optional.Present { value: d } => remote_test_each_no_reading(asked: asked, detail: remote_build_open_standing_detail(d: d))
+        std.optional.Absent => match result.step {
+          gunbc.compute.remote_build.RemoteBuildNoHostAvailable { attempts: _ } => remote_test_each_no_reading(asked: asked, detail: "no host was available")
+          _ => remote_test_each_no_reading(asked: asked, detail: "the walk did not finish")
         }
+      }
     }
   }
 }
