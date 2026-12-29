@@ -1,0 +1,108 @@
+module test.claim.githooks_pre_push_remote_clippy
+
+
+fn w_has(s: String, p: String) -> Bool {
+  string_contains(s: s, pattern: p)
+}
+
+fn w_before(s: String, p: String) -> String {
+  let parts = split(s: s, delimiter: p)
+  if (parts |> count) < 2 {
+    ""
+  } else {
+    match parts |> first {
+      std.optional.Present { value: head } => head
+      std.optional.Absent => ""
+    }
+  }
+}
+
+fn w_after(s: String, p: String) -> String {
+  let parts = split(s: s, delimiter: p)
+  if (parts |> count) < 2 {
+    ""
+  } else {
+    match parts |> last {
+      std.optional.Present { value: tail } => tail
+      std.optional.Absent => ""
+    }
+  }
+}
+
+fn w_invocation() -> String {
+  join(gunbc.githooks.githooks_pre_push_emit.pre_push_remote_clippy_words(), " ")
+}
+
+fn w_ask() -> String {
+  concat(w_invocation(), " || clippy_rc=$?")
+}
+
+fn w_pre_push() -> String {
+  gunbc.githooks.githooks_pre_push_emit.expected_githooks_pre_push_sh()
+}
+
+test fn the_hook_tests_the_clippy_label_through_the_installed_client() -> Bool {
+  gunbc.githooks.githooks_pre_push_emit.pre_push_remote_clippy_words() == [
+    gunbc.host.gunbc_client_install.gunbc_client_install_path as String,
+    "test",
+    extdeps.bazel.label.render_label(l: gunbc.instrument_targets.clippy_label())
+  ]
+    && w_invocation() == "/opt/gunbc/client/bin/gunbc test //gunbc/instruments:clippy"
+    && w_has(s: w_pre_push(), p: concat(w_ask(), "\n"))
+}
+
+test fn the_label_the_hook_asks_is_bound_to_the_declared_clippy_row() -> Bool {
+  match gunbc.instrument_targets.declared_operation_bound_to(operand: extdeps.bazel.label.render_label(l: gunbc.instrument_targets.clippy_label())) {
+    std.optional.Present { value: row } => (match row { gunbc.compute.declared_operation_key.ClippyAllTargets {} => true })
+    std.optional.Absent => false
+  }
+}
+
+test fn the_roster_enrolls_remote_clippy_on_the_pre_push_surface_only() -> Bool {
+  let rows = gunbc.commit_workflow.commit_gate_roster |> filter(e => match e.check {
+    gunbc.commit_workflow.CommitRemoteClippyCheck => true
+    gunbc.commit_workflow.CommitCargoFmtCheck => false
+    gunbc.commit_workflow.CommitSpecGate { gate: _ } => false
+    gunbc.commit_workflow.CommitWitnessClaim { entry: _, check_fns: _, kind: _, span: _ } => false
+  })
+  (rows |> count) == 1
+    && rows |> all(e => e.surfaces == [gunbc.commit_workflow.GitPrePushHook])
+    && (gunbc.commit_workflow.commit_workflow_local_tidy_checks |> any(c => c == gunbc.commit_workflow.LocalTidyRemoteClippyCheck))
+}
+
+test fn clippy_runs_only_after_the_fleet_ref_skip_and_a_clean_fmt() -> Bool {
+  let before_clippy = w_before(s: w_pre_push(), p: w_ask())
+  w_has(s: before_clippy, p: "refs/fleet/* only")
+    && w_has(s: before_clippy, p: "cargo fmt --all --check || fmt_rc=$?")
+    && w_has(s: before_clippy, p: "if [[ \"$fmt_rc\" == \"1\" ]]; then")
+    && w_has(s: before_clippy, p: "if [[ \"$fmt_rc\" != \"0\" ]]; then")
+}
+
+test fn a_remote_refusal_blocks_the_push() -> Bool {
+  let after_ask = w_after(s: w_pre_push(), p: w_ask())
+  w_has(s: after_ask, p: "if [[ \"$clippy_rc\" != \"0\" ]]; then")
+    && w_has(s: after_ask, p: "remote clippy did not pass (exit $clippy_rc)")
+    && w_has(s: after_ask, p: "\" >&2\n  exit 1\nfi\n")
+}
+
+test fn nothing_runs_clippy_on_this_host_instead() -> Bool {
+  let sh = w_pre_push()
+  !w_has(s: sh, p: "cargo clippy")
+    && !w_has(s: gunbc.githooks.githooks_pre_push_emit.emit_pre_push_run_remote_clippy(), p: "--local")
+    && (split(s: sh, delimiter: " || clippy_rc=$?") |> count) == 2
+}
+
+test fn a_missing_client_refuses_rather_than_skipping() -> Bool {
+  let before_ask = w_before(s: gunbc.githooks.githooks_pre_push_emit.emit_pre_push_run_remote_clippy(), p: w_ask())
+  w_has(s: before_ask, p: concat(concat("if [[ ! -x ", gunbc.host.gunbc_client_install.gunbc_client_install_path as String), " ]]; then"))
+    && w_has(s: before_ask, p: concat("no gunbc client is installed at ", gunbc.host.gunbc_client_install.gunbc_client_install_path as String))
+    && w_has(s: before_ask, p: "\" >&2\n  exit 1\nfi\n")
+}
+
+test fn the_pre_commit_hook_keeps_only_fmt() -> Bool {
+  let sh = gunbc.githooks.githooks_pre_commit_emit.expected_githooks_pre_commit_sh()
+  w_has(s: sh, p: "cargo fmt --all --check")
+    && !w_has(s: sh, p: extdeps.bazel.label.render_label(l: gunbc.instrument_targets.clippy_label()))
+    && !w_has(s: sh, p: "cargo clippy")
+    && !w_has(s: sh, p: "clippy_rc")
+}

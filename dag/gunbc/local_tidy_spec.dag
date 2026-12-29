@@ -48,6 +48,7 @@ fn local_tidy_trigger_globs(check: gunbc.commit_workflow.LocalTidyCheck) -> List
   match check {
     gunbc.commit_workflow.LocalTidyWitnessCheck { entry: _, check_fns: _ } => doc_reachability_trigger_globs()
     gunbc.commit_workflow.LocalTidyCargoFmtCheck => cargo_fmt_trigger_globs()
+    gunbc.commit_workflow.LocalTidyRemoteClippyCheck => cargo_fmt_trigger_globs()
   }
 }
 
@@ -66,6 +67,7 @@ fn local_tidy_path_matches_glob(path: String, glob: String) -> Bool {
 fn local_tidy_path_matches_trigger(path: String, check: gunbc.commit_workflow.LocalTidyCheck) -> Bool {
   match check {
     gunbc.commit_workflow.LocalTidyCargoFmtCheck => gunbc.instruments.rust_stage0_gates.path_is_rust_monolith(path: path)
+    gunbc.commit_workflow.LocalTidyRemoteClippyCheck => gunbc.instruments.rust_stage0_gates.path_is_rust_monolith(path: path)
     gunbc.commit_workflow.LocalTidyWitnessCheck { entry: _, check_fns: _ } => any(
       local_tidy_trigger_globs(check: check),
       g => local_tidy_path_matches_glob(path: path, glob: g)

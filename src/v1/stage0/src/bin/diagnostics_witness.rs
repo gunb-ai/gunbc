@@ -667,8 +667,8 @@ fn ambiguous_global_name_shadowed_by_local_binder_compiles_clean() {
         let refusals: Vec<String> = result
             .diagnostics
             .iter()
-            .filter(|d| matches!(&*(&**d).diagnostic, CompilerDiagnostic::AmbiguousReference { .. }))
-            .map(|d| diagnostic_to_message((&**d).diagnostic.clone()))
+            .filter(|d| matches!(&*d.diagnostic, CompilerDiagnostic::AmbiguousReference { .. }))
+            .map(|d| diagnostic_to_message(d.diagnostic.clone()))
             .collect();
         assert!(
             refusals.is_empty(),

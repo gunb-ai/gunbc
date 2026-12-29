@@ -47,6 +47,7 @@ fn check_is_gate(check: gunbc.commit_workflow.CommitCheckKind) -> Bool {
     gunbc.commit_workflow.CommitSpecGate { gate: _ } => true
     gunbc.commit_workflow.CommitWitnessClaim { entry: _, check_fns: _, kind: _, span: _ } => false
     gunbc.commit_workflow.CommitCargoFmtCheck => false
+    gunbc.commit_workflow.CommitRemoteClippyCheck => false
   }
 }
 
@@ -55,6 +56,7 @@ fn check_is_witness(check: gunbc.commit_workflow.CommitCheckKind) -> Bool {
     gunbc.commit_workflow.CommitSpecGate { gate: _ } => false
     gunbc.commit_workflow.CommitWitnessClaim { entry: _, check_fns: _, kind: _, span: _ } => true
     gunbc.commit_workflow.CommitCargoFmtCheck => false
+    gunbc.commit_workflow.CommitRemoteClippyCheck => false
   }
 }
 
@@ -63,6 +65,16 @@ fn check_is_fmt(check: gunbc.commit_workflow.CommitCheckKind) -> Bool {
     gunbc.commit_workflow.CommitSpecGate { gate: _ } => false
     gunbc.commit_workflow.CommitWitnessClaim { entry: _, check_fns: _, kind: _, span: _ } => false
     gunbc.commit_workflow.CommitCargoFmtCheck => true
+    gunbc.commit_workflow.CommitRemoteClippyCheck => false
+  }
+}
+
+fn check_is_remote_clippy(check: gunbc.commit_workflow.CommitCheckKind) -> Bool {
+  match check {
+    gunbc.commit_workflow.CommitSpecGate { gate: _ } => false
+    gunbc.commit_workflow.CommitWitnessClaim { entry: _, check_fns: _, kind: _, span: _ } => false
+    gunbc.commit_workflow.CommitCargoFmtCheck => false
+    gunbc.commit_workflow.CommitRemoteClippyCheck => true
   }
 }
 
@@ -72,6 +84,7 @@ fn check_is_file_grain_witness(check: gunbc.commit_workflow.CommitCheckKind) -> 
       check_fns.count() == 0
     gunbc.commit_workflow.CommitSpecGate { gate: _ } => false
     gunbc.commit_workflow.CommitCargoFmtCheck => false
+    gunbc.commit_workflow.CommitRemoteClippyCheck => false
   }
 }
 
@@ -174,6 +187,7 @@ fn demand_row_matches_complete_discovery(
       }
     gunbc.commit_workflow.CommitSpecGate { gate: _ } => false
     gunbc.commit_workflow.CommitCargoFmtCheck => false
+    gunbc.commit_workflow.CommitRemoteClippyCheck => false
   }
 }
 
@@ -207,16 +221,19 @@ test fn commit_check_demand_live_roster_identities_are_unique_and_kind_partition
       let gates = filter(gunbc.commit_workflow.commit_gate_roster, row => check_is_gate(check: row.check))
       let witnesses = filter(gunbc.commit_workflow.commit_gate_roster, row => check_is_witness(check: row.check))
       let fmt = filter(gunbc.commit_workflow.commit_gate_roster, row => check_is_fmt(check: row.check))
-      (gates.count() + witnesses.count() + fmt.count() == gunbc.commit_workflow.commit_gate_roster.count())
+      let clippy = filter(gunbc.commit_workflow.commit_gate_roster, row => check_is_remote_clippy(check: row.check))
+      (gates.count() + witnesses.count() + fmt.count() + clippy.count() == gunbc.commit_workflow.commit_gate_roster.count())
         && fold(gunbc.commit_workflow.commit_gate_roster, init: true, f: fn(acc, row) {
           let is_gate = check_is_gate(check: row.check)
           let is_witness = check_is_witness(check: row.check)
           let is_fmt = check_is_fmt(check: row.check)
+          let is_clippy = check_is_remote_clippy(check: row.check)
           acc
-            && (is_gate || is_witness || is_fmt)
+            && (is_gate || is_witness || is_fmt || is_clippy)
             && !(is_gate && is_witness)
             && !(is_gate && is_fmt)
             && !(is_witness && is_fmt)
+            && !(is_clippy && (is_gate || is_witness || is_fmt))
         })
     }
     gunbc.commit_workflow.DuplicateCommitCheckFound { check: _ } => false

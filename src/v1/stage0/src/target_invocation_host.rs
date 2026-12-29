@@ -2651,7 +2651,7 @@ fn claim_selectors(
     operands: &[TargetPattern],
 ) -> (impl Fn(&str) -> bool, impl Fn(&str, &str) -> bool) {
     use patterns::TargetPattern as P;
-    let claims: Vec<_> = operands.iter().cloned().collect();
+    let claims: Vec<_> = operands.to_vec();
     let modules = claims.clone();
     let package = |path: &str| {
         Rc::new(labels::PackageName::PackagePath {
