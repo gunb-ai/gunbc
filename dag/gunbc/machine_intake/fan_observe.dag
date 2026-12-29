@@ -279,8 +279,11 @@ fn fan_observe_under_unit_hold<R>(
     std.optional.Present { value: run_id } =>
       match hold_acquire(run_id) {
         gunbc.host.managed_host_unit_hold.UnitHoldRefused { reason: refusal } => refused(refusal)
-        gunbc.host.managed_host_unit_hold.UnitHeld { proof: proof } =>
-          finish(observe(), gunbc.host.managed_host_unit_hold.unit_hold_release(proof: proof, outcome: std.process.ExitSuccess))
+        gunbc.host.managed_host_unit_hold.UnitHeld { proof: proof } => {
+          let taken = observe()
+          let released = gunbc.host.managed_host_unit_hold.unit_hold_release(proof: proof, outcome: std.process.ExitSuccess)
+          finish(taken, released)
+        }
       }
   }
 }
