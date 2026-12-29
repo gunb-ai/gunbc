@@ -612,10 +612,27 @@ test fn grounded_mint_resolves_a_match_over_a_binder_alias_scrutinee() -> Bool {
   v2.test.claim.checked_program_admission.cpa_accepted(o: v2.test.lens_common.checked_program_fixture.claim_resolved(fixture: v2.test.claim.checked_program_admission.cpa_binder_alias_match_fixture()))
 }
 
-test fn grounded_mint_refuses_a_match_over_a_binder_alias_scrutinee() -> Bool {
+fn cpa_data_member_value_source(value: String) -> String {
+  "module cpa_data_member_value\n\ntype Empty {}\n\ndata d: Int = " + value + "\n"
+}
+
+fn cpa_data_member_value_fixture(value: String, unit: v2.std.node.Symbol) -> v2.test.lens_common.checked_program_fixture.ClaimSourceFixture {
+  v2.test.claim.checked_program_admission.cpa_source_of(
+    source: v2.test.claim.checked_program_admission.cpa_data_member_value_source(value: value),
+    unit: unit
+  )
+}
+
+test fn grounded_mint_refuses_a_data_member_value_without_a_derived_type() -> Bool {
   v2.test.claim.checked_program_admission.cpa_refused_with(
-    o: v2.test.lens_common.checked_program_fixture.claim_checked_program(fixture: v2.test.claim.checked_program_admission.cpa_binder_alias_match_fixture()),
+    o: v2.test.lens_common.checked_program_fixture.claim_checked_program(fixture: v2.test.claim.checked_program_admission.cpa_data_member_value_fixture(value: "Empty", unit: ^cpa_data_member_hole_cu)),
     reason: ^grounded_program_grounding_not_derived
+  )
+}
+
+test fn grounded_mint_admits_a_data_member_value_of_the_right_type() -> Bool {
+  v2.test.claim.checked_program_admission.cpa_accepted(
+    o: v2.test.lens_common.checked_program_fixture.claim_checked_program(fixture: v2.test.claim.checked_program_admission.cpa_data_member_value_fixture(value: "1", unit: ^cpa_data_member_twin_cu))
   )
 }
 
