@@ -1,0 +1,74 @@
+module test.claim.host_placement_witness
+
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+fn place_compile(
+  entry: String?,
+  writes_output: Bool = false,
+  local: Bool = false,
+  dry_run: Bool = false,
+  roots: std.types.List<String> = [],
+  target: String? = none,
+  pool: String = "strict",
+  repository: Bool = false,
+  measured: Bool = false,
+  host: String? = none,
+  workspace_root: String = "",
+  github_actions: String = ""
+) -> gunbc.host_placement.CliCompilePlacement {
+  gunbc.host_placement.cli_compile_placement(
+    writes_output: writes_output, local: local, dry_run: dry_run,
+    entry: entry, source_roots: roots, governed_roots: gunbc.source_layout.layout_governed_roots(),
+    target: target, dependency_pool_index: pool, repository: repository, measured_root_demands: measured,
+    host: host, workspace_root: workspace_root, github_actions: github_actions
+  )
+}
+
+fn compile_refused_for(placement: gunbc.host_placement.CliCompilePlacement, word: String) -> Bool {
+  match placement {
+    gunbc.host_placement.CliCompileRefused { reason } => std.algebra.string_contains(s: reason, pattern: word)
+    _ => false
+  }
+}
+
+test fn only_repeated_dot_slash_prefixes_and_trailing_slashes_are_removed() -> Bool {
+  let roots = ["././dag///", "src/v2", "dag/./", "./src//v2///", "/dag/", "../dag", "./", ".", "././dag/child/"]
+  gunbc.host_placement.unserved_route_roots(source_roots: roots, governed_roots: gunbc.source_layout.layout_governed_roots()) ==
+    ["dag/.", "src//v2", "/dag", "../dag", "", ".", "dag/child"]
+}
+
+test fn remote_compile_keeps_the_named_entry_and_accepts_normalized_roots() -> Bool {
+  let path = "dag/gunbc/a.dag"
+  let entry = std.optional.Present { value: path }
+  let expected = gunbc.host_placement.CliCompileRemote { entry: path }
+  place_compile(entry: entry) == expected
+    && place_compile(entry: entry, roots: ["./dag/", "src/v2"], target: std.optional.Present { value: "dag" }, host: std.optional.Present { value: "srv4" }) == expected
+    && place_compile(entry: entry, workspace_root: "  ", github_actions: " true ") == expected
+}
+
+test fn emissions_and_local_checks_stay_on_this_host() -> Bool {
+  let here = gunbc.host_placement.CliCompileHere
+  place_compile(entry: none, writes_output: true, roots: ["src/v1"], target: std.optional.Present { value: "rust" }) == here
+    && place_compile(entry: none, local: true) == here
+    && place_compile(entry: none, workspace_root: "/srv/unit") == here
+    && place_compile(entry: none, github_actions: "true") == here
+}
+
+test fn local_compiles_cannot_honor_host_pins() -> Bool {
+  let pin = std.optional.Present { value: "srv4" }
+  compile_refused_for(placement: place_compile(entry: none, writes_output: true, host: pin), word: "--host srv4")
+    && compile_refused_for(placement: place_compile(entry: none, local: true, host: pin), word: "--host srv4")
+}
+
+test fn a_remote_compile_refuses_options_the_served_unit_cannot_honor() -> Bool {
+  let entry = std.optional.Present { value: "dag/gunbc/a.dag" }
+  let target = std.optional.Present { value: "rust" }
+  compile_refused_for(placement: place_compile(entry: none, roots: ["src/v1"]), word: "--entry")
+    && compile_refused_for(placement: place_compile(entry: entry, roots: ["dag", "./src/v1/"], target: target), word: "src/v1")
+    && compile_refused_for(placement: place_compile(entry: entry, target: target, repository: true), word: "--target rust")
+    && compile_refused_for(placement: place_compile(entry: entry, pool: "other"), word: "--dependency-pool-index")
+    && compile_refused_for(placement: place_compile(entry: entry, repository: true), word: "--repository")
+    && compile_refused_for(placement: place_compile(entry: entry, measured: true), word: "--measured-root-demands")
+    && compile_refused_for(placement: place_compile(entry: entry, dry_run: true), word: "--dry-run")
+}

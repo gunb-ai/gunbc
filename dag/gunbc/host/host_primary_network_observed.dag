@@ -77,6 +77,12 @@ data host_onboard_port_bindings: std.types.List<OnboardPortBinding> = [
     grounds: "the ALTRAD8UD-1L2T carries one Intel i210 and the manual puts it on LAN3 (section 1.6, item 5); srv1's kernel binds this MAC to igb at 0003:06:00.0 (srv1_nic_boot_readings, read 2026-10-25)" as std.types.NonEmptyStr,
   },
   OnboardPortBinding {
+    host: gunbc.fleet.fleet_host_identity.operator_host_dc8318,
+    mac: srv1_x550_port0_mac,
+    port: extdeps.boards.asrock_rack.asrock_altrad8ud_1l2t_lan1,
+    grounds: "the operator moved the cable from LAN3 to LAN1 on 2026-12-28, and at 15:29 enP3p6s0 lost its link and enP3p3s0f0 gained one" as std.types.NonEmptyStr,
+  },
+  OnboardPortBinding {
     host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7,
     mac: ken_eno1_mac,
     port: extdeps.boards.supermicro_h11ssl.supermicro_h11ssl_lan1,
@@ -143,7 +149,7 @@ fn receipt_carrier_reading(receipt: HostPrimaryNetworkReceipt) -> BoardCarrierRe
 }
 
 data board_carrier_readings: std.types.List<BoardCarrierReading> = [
-  receipt_carrier_reading(receipt: srv1_primary_network_receipt_2026_10_25),
+  BoardCarrierReading { host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, observed_at: "2026-12-28T15:56:14Z", carrying: [srv1_x550_port0_mac], unread: [] },
   receipt_carrier_reading(receipt: dan_primary_network_receipt_2026_12_19),
   BoardCarrierReading { host: gunbc.fleet.fleet_host_identity.operator_host_3598aa, observed_at: "2026-12-27T19:23:25Z", carrying: [butch_x550_port0_mac], unread: [] },
   BoardCarrierReading { host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7, observed_at: "2026-12-27T19:23:12Z", carrying: [ken_eno1_mac], unread: [] },
