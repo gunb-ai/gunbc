@@ -545,6 +545,13 @@ fn apply_staged_leg(step: String, dest: String, payload: String) -> DeployApplyL
     source: Payload { bytes: payload })
 }
 
+fn deploy_dependency_fact(dep: gunbc.live_deploy.spec.DeploymentDependencyStep) -> gunbc.live_deploy.provisioned_host_fact.ProvisionedHostFact {
+  match dep.subject {
+    gunbc.live_deploy.spec.EnsuredPackage { package } => gunbc.live_deploy.provisioned_host_fact.HostPackageInstalled { package: package }
+    gunbc.live_deploy.spec.EnsuredOwnershipMarker { marker } => gunbc.live_deploy.provisioned_host_fact.HostFileHolds { path: marker.path, content: marker.content as String }
+  }
+}
+
 fn host_provision(fact: gunbc.live_deploy.provisioned_host_fact.ProvisionedHostFact, leg: DeployApplyLeg) -> DeployApplyLeg {
   ApplyLegHostProvision { fact: fact, leg: leg }
 }
@@ -1322,7 +1329,7 @@ fn deploy_apply_effect_plan(effect: gunbc.membership_reconcile.MemberEffect<gunb
   match effect {
     gunbc.membership_reconcile.EffectAdd { to: step } =>
       match step {
-        gunbc.live_deploy.spec.Dependency { step: dep } => ApplyPlanReady { legs: [host_provision(fact: gunbc.live_deploy.provisioned_host_fact.HostMemberObservedUnconverged { member: gunbc.live_deploy.spec.ensured_subject_identity(subject: dep.subject) }, leg: ApplyLegDependency { dep: dep })] }
+        gunbc.live_deploy.spec.Dependency { step: dep } => ApplyPlanReady { legs: [host_provision(fact: deploy_dependency_fact(dep: dep), leg: ApplyLegDependency { dep: dep })] }
         gunbc.live_deploy.spec.ArtifactStep { step: art } =>
           match art.kind {
             gunbc.live_deploy.spec.UpsertOwned { kind: uk } => deploy_apply_upsert_plan(kind: uk, path: art.path, spec: spec, plan: plan, source_root: source_root)

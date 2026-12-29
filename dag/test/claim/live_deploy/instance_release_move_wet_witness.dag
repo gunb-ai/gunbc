@@ -416,3 +416,30 @@ test fn a_plan_over_a_fixed_unreceipted_install_composes_the_bootstrap_and_repor
       && off_branch != std.optional.Absent && runs_refused && verdicts && removed.success
   }
 }
+
+fn read_on_host(fact: gunbc.live_deploy.provisioned_host_fact.ProvisionedHostFact) -> String {
+  match gunbc.host.host_effect_realize.live_deploy_apply_provisioned_fact_on_host(fact: fact, transport: gunbc.host.host_effect.LocalShell) {
+    gunbc.live_deploy.provisioned_host_fact.ProvisionedFactHolds => "holds"
+    gunbc.live_deploy.provisioned_host_fact.ProvisionedFactDoesNotHold { detail: _ } => "disagrees"
+    gunbc.live_deploy.provisioned_host_fact.ProvisionedFactUnobservable { detail: _ } => "unreadable"
+  }
+}
+
+test fn an_ensured_dependency_is_read_on_the_host_and_holds_only_when_the_read_agrees() -> Bool {
+  let tmp = extdeps.shell.shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc-dependency-readback.XXXXXX")
+  if !tmp.success || (tmp.path as String) == "" { false } else {
+    let root = tmp.path as String
+    let made = sh(script: "set -eu; printf 'instance-a\\n' > \"$1/marker\"; printf 'instance-a\\n' > \"$1/sealed\"; chmod 000 \"$1/sealed\"", root: root)
+    let file = fn(name, content) { gunbc.live_deploy.provisioned_host_fact.HostFileHolds { path: join([root, "/", name], "") as std.types.NonEmptyStr, content: content } }
+    let readings = [
+      read_on_host(fact: gunbc.live_deploy.provisioned_host_fact.HostPackageInstalled { package: "dpkg" }),
+      read_on_host(fact: gunbc.live_deploy.provisioned_host_fact.HostPackageInstalled { package: "gunbc-no-such-package" }),
+      read_on_host(fact: file("marker", "instance-a\n")),
+      read_on_host(fact: file("marker", "instance-b\n")),
+      read_on_host(fact: file("missing", "instance-a\n")),
+      read_on_host(fact: file("sealed", "instance-a\n")),
+    ]
+    let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root as std.types.FilePath)
+    made && readings == ["holds", "disagrees", "holds", "disagrees", "disagrees", "unreadable"] && removed.success
+  }
+}

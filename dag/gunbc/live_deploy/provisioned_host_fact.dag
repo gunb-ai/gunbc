@@ -7,6 +7,7 @@ type ProvisionedHostFact
   | HostPathAbsentHolds { path: std.types.NonEmptyStr }
   | HostOwnedDirectoryHolds { target: gunbc.owned_directory.OwnedDirectoryTarget }
   | HostMemberObservedUnconverged { member: std.types.NonEmptyStr }
+  | HostPackageInstalled { package: std.types.NonEmptyStr }
   | HostProvisionConsequence { what: std.types.NonEmptyStr }
 
 type ProvisionedFactReading
@@ -21,6 +22,7 @@ fn provisioned_host_fact_subject(fact: ProvisionedHostFact) -> String {
     HostPathAbsentHolds { path: p } => join(["absence of ", p as String], "")
     HostOwnedDirectoryHolds { target: t } => join(["host-shared directory ", gunbc.owned_directory.owned_directory_path(t: t) as String], "")
     HostMemberObservedUnconverged { member: m } => join(["host member ", m as String], "")
+    HostPackageInstalled { package: p } => join(["host package ", p as String], "")
     HostProvisionConsequence { what: w } => w as String
   }
 }
@@ -32,6 +34,7 @@ fn provisioned_host_fact_ls_path(fact: ProvisionedHostFact) -> std.optional.Opti
     HostPathAbsentHolds { path: p } => std.optional.Present { value: p as String }
     HostOwnedDirectoryHolds { target: t } => std.optional.Present { value: gunbc.owned_directory.owned_directory_path(t: t) as String }
     HostMemberObservedUnconverged { member: _ } => std.optional.Absent
+    HostPackageInstalled { package: _ } => std.optional.Absent
     HostProvisionConsequence { what: _ } => std.optional.Absent
   }
 }
@@ -69,16 +72,19 @@ fn provisioned_fact_reading_of_ls(fact: ProvisionedHostFact, exit_code: Int, std
         HostOwnedDirectoryHolds { target: _ } => directory_reading(path: path, reading: reading)
         HostFileHolds { path: _, content: _ } => ProvisionedFactUnobservable { detail: "a file fact is read by content" }
         HostMemberObservedUnconverged { member: _ } => ProvisionedFactUnobservable { detail: "a member fact is the membership observation's" }
+        HostPackageInstalled { package: _ } => ProvisionedFactUnobservable { detail: "a package fact is read through dpkg" }
         HostProvisionConsequence { what: _ } => ProvisionedFactUnobservable { detail: "a consequence establishes no fact" }
       }
     }
   }
 }
 
-fn provisioned_fact_reading_of_file(fact: ProvisionedHostFact, read: extdeps.filesystem.filesystem_io.FilesystemReadOutcome) -> ProvisionedFactReading {
+fn provisioned_fact_reading_of_file(fact: ProvisionedHostFact, read: extdeps.filesystem.filesystem_io.FilesystemReadOutcome, absent: Bool) -> ProvisionedFactReading {
   match fact {
     HostFileHolds { path: p, content: want } => match read {
-      extdeps.filesystem.filesystem_io.FilesystemReadRefused { error: e } => ProvisionedFactDoesNotHold { detail: join([p as String, " could not be read: ", e], "") }
+      extdeps.filesystem.filesystem_io.FilesystemReadRefused { error: e } =>
+        if absent { ProvisionedFactDoesNotHold { detail: join([p as String, " is absent"], "") } }
+        else { ProvisionedFactUnobservable { detail: join([p as String, " could not be read: ", e], "") } }
       extdeps.filesystem.filesystem_io.FilesystemReadSucceeded { content: got } =>
         if got == want { ProvisionedFactHolds } else { ProvisionedFactDoesNotHold { detail: join([p as String, " differs from the bytes this revision renders"], "") } }
     }
@@ -86,7 +92,28 @@ fn provisioned_fact_reading_of_file(fact: ProvisionedHostFact, read: extdeps.fil
     HostPathAbsentHolds { path: _ } => ProvisionedFactUnobservable { detail: "an absence fact is read through ls" }
     HostOwnedDirectoryHolds { target: _ } => ProvisionedFactUnobservable { detail: "a directory fact is read through ls" }
     HostMemberObservedUnconverged { member: _ } => ProvisionedFactUnobservable { detail: "a member fact is the membership observation's" }
+    HostPackageInstalled { package: _ } => ProvisionedFactUnobservable { detail: "a package fact is read through dpkg" }
     HostProvisionConsequence { what: _ } => ProvisionedFactUnobservable { detail: "a consequence establishes no fact" }
+  }
+}
+
+fn provisioned_host_fact_dpkg_command(fact: ProvisionedHostFact) -> std.optional.Optional<extdeps.exec.command.ArgvCommand> {
+  match fact {
+    HostPackageInstalled { package: p } => std.optional.Present { value: extdeps.package_managers.dpkg.dpkg_query_status_command(package: p) }
+    _ => std.optional.Absent
+  }
+}
+
+fn provisioned_fact_reading_of_dpkg(fact: ProvisionedHostFact, exit_code: Int, stdout: String, stderr: String) -> ProvisionedFactReading {
+  match fact {
+    HostPackageInstalled { package: p } =>
+      match extdeps.package_managers.dpkg.dpkg_query_status_verdict_of(exit_code: exit_code, stdout: stdout, stderr: stderr) {
+        extdeps.package_managers.dpkg.DpkgPackageInstalled => ProvisionedFactHolds
+        extdeps.package_managers.dpkg.DpkgPackageNotInstalled { status: st } => ProvisionedFactDoesNotHold { detail: join(["package ", p as String, " is not installed (dpkg status: ", st, ")"], "") }
+        extdeps.package_managers.dpkg.DpkgPackageUnknown => ProvisionedFactDoesNotHold { detail: join(["dpkg knows no package ", p as String], "") }
+        extdeps.package_managers.dpkg.DpkgQueryUndecidable { reason: r } => ProvisionedFactUnobservable { detail: join(["the dpkg status of ", p as String, " could not be read: ", r], "") }
+      }
+    _ => ProvisionedFactUnobservable { detail: "this fact is not read through dpkg" }
   }
 }
 
@@ -99,6 +126,7 @@ fn provisioned_fact_reading_without_read(fact: ProvisionedHostFact) -> std.optio
     HostDirectoryHolds { path: _ } => std.optional.Absent
     HostPathAbsentHolds { path: _ } => std.optional.Absent
     HostOwnedDirectoryHolds { target: _ } => std.optional.Absent
+    HostPackageInstalled { package: _ } => std.optional.Absent
   }
 }
 

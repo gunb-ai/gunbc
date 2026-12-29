@@ -96,6 +96,8 @@ It exits:
 
 Run `prepare`, `switch` and `confirm` from a clean checkout of the target revision: the install phase and the publication check both read the candidate release from the checkout they run in. From any other checkout they are refused before anything changes.
 
+That checkout, and the candidate `plan` rehearses, must also hold the revision's complete object closure. Placement fetches the revision's full history from the candidate into the release checkout, and a partial clone (for example `--filter=blob:none`) cannot fetch a missing object lazily while it is serving that fetch, so placement fails on the first absent blob. Hydrate a partial clone before running: fetch the missing objects (`git rev-list --objects --missing=print <revision>` lists them), or use a full clone.
+
 `move` first reads the instance the way `verify` does (`instance_move_route`):
 
 <<<<<<< HEAD

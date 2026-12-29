@@ -4616,8 +4616,21 @@ fn live_deploy_apply_provisioned_fact_on_host(fact: gunbc.live_deploy.provisione
           match fact {
             gunbc.live_deploy.provisioned_host_fact.HostFileHolds { path: p, content: _ } => {
               let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: p as String)
-              gunbc.live_deploy.provisioned_host_fact.provisioned_fact_reading_of_file(fact: fact, read: extdeps.filesystem.filesystem_io.filesystem_read_outcome(content: read.content, success: read.success, error: read.error))
+              let absent = !read.success && match gunbc.live_deploy.member_observe.host_entry_lookup_reading(path: p as String) {
+                extdeps.filesystem.filesystem_io.FilesystemEntryAbsentByLookup { path: _, cause: _ } => true
+                _ => false
+              }
+              gunbc.live_deploy.provisioned_host_fact.provisioned_fact_reading_of_file(fact: fact, read: extdeps.filesystem.filesystem_io.filesystem_read_outcome(content: read.content, success: read.success, error: read.error), absent: absent)
             }
+            gunbc.live_deploy.provisioned_host_fact.HostPackageInstalled { package: _ } =>
+              match gunbc.live_deploy.provisioned_host_fact.provisioned_host_fact_dpkg_command(fact: fact) {
+                Absent => gunbc.live_deploy.provisioned_host_fact.ProvisionedFactUnobservable { detail: "no reading route for this fact" }
+                Present { value: command } =>
+                  match run_argv_over_host_effect_transport(command: command, transport: transport) {
+                    RunArgvTransportRefused { reason: r } => gunbc.live_deploy.provisioned_host_fact.ProvisionedFactUnobservable { detail: r }
+                    RunArgvTransportObserved { observed: o } => gunbc.live_deploy.provisioned_host_fact.provisioned_fact_reading_of_dpkg(fact: fact, exit_code: o.exit_code, stdout: o.stdout, stderr: o.stderr)
+                  }
+              }
             gunbc.live_deploy.provisioned_host_fact.HostDirectoryHolds { path: _ } => gunbc.live_deploy.provisioned_host_fact.ProvisionedFactUnobservable { detail: "no reading route for this fact" }
             gunbc.live_deploy.provisioned_host_fact.HostPathAbsentHolds { path: _ } => gunbc.live_deploy.provisioned_host_fact.ProvisionedFactUnobservable { detail: "no reading route for this fact" }
             gunbc.live_deploy.provisioned_host_fact.HostOwnedDirectoryHolds { target: _ } => gunbc.live_deploy.provisioned_host_fact.ProvisionedFactUnobservable { detail: "no reading route for this fact" }
