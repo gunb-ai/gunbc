@@ -21,6 +21,15 @@ fn bash_conj_emitted_from_tokens(tokens: std.types.List<v2.std.compilers.target_
             tail: std.algebra.Empty
           }
         v2.std.compilers.target_model.FixedToken { token_class: _ } => std.algebra.Empty
+        v2.std.compilers.target_model.LiteralToken { token_class: _, text: t } =>
+          std.algebra.Cons {
+            head: v2.std.node.Edge {
+              label: v2.std.node.Positional,
+              target: bash_word_atom(id: v2.std.node.symbol_intern_lexeme(lexeme: t)),
+              declaration: v2.std.node.NotADeclaration
+            },
+            tail: std.algebra.Empty
+          }
       }
     }),
     occurrence_id: std.occurrence_identity.OccurrenceSynthetic
@@ -32,6 +41,7 @@ fn bash_formal_symbol_from_token(token: v2.std.compilers.target_model.ConcreteSy
     v2.std.compilers.target_model.FixedToken { token_class: c } => v2.std.grammar.grammar_formal_terminal(identity: c)
     v2.std.compilers.target_model.BoundToken { token_class: c, binding: b } =>
       v2.std.grammar.grammar_formal_terminal_bound(identity: c, binding: b)
+    v2.std.compilers.target_model.LiteralToken { token_class: c, text: _ } => v2.std.grammar.grammar_formal_terminal(identity: c)
   }
 }
 

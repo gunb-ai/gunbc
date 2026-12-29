@@ -798,6 +798,7 @@ fn runtime_row_from_target(target: TargetModel) -> v2.std.diagnostic.Outcome<v2.
 type ConcreteSyntaxToken
   = FixedToken { token_class: v2.std.node.Symbol }
   | BoundToken { token_class: v2.std.node.Symbol, binding: v2.std.node.Symbol }
+  | LiteralToken { token_class: v2.std.node.Symbol, text: String }
 
 type ConcreteSyntaxLayoutItem
   = LayoutToken { token: ConcreteSyntaxToken }
@@ -863,6 +864,40 @@ declaration: v2.std.node.NotADeclaration
           }
         ],
         occurrence_id: std.occurrence_identity.OccurrenceSynthetic
+},
+    LiteralToken { token_class: c, text: t } =>
+      v2.std.node.Node {
+        kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
+        children: [
+          v2.std.node.Edge {
+            label: v2.std.node.Authored { name: ^concrete_syntax_token_field_kind },
+            target: v2.std.node.Node {
+              kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^concrete_syntax_token_kind_literal } },
+              children: [],
+              occurrence_id: std.occurrence_identity.OccurrenceSynthetic
+},
+declaration: v2.std.node.NotADeclaration
+          },
+          v2.std.node.Edge {
+            label: v2.std.node.Authored { name: ^concrete_syntax_token_field_class },
+            target: v2.std.node.Node {
+              kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: c } },
+              children: [],
+              occurrence_id: std.occurrence_identity.OccurrenceSynthetic
+},
+declaration: v2.std.node.NotADeclaration
+          },
+          v2.std.node.Edge {
+            label: v2.std.node.Authored { name: ^concrete_syntax_token_field_literal_text },
+            target: v2.std.node.Node {
+              kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: v2.std.node.symbol_intern_lexeme(lexeme: t) } },
+              children: [],
+              occurrence_id: std.occurrence_identity.OccurrenceSynthetic
+},
+declaration: v2.std.node.NotADeclaration
+          }
+        ],
+        occurrence_id: std.occurrence_identity.OccurrenceSynthetic
 }
   }
 }
@@ -871,6 +906,15 @@ fn concrete_syntax_token_class(token: ConcreteSyntaxToken) -> v2.std.node.Symbol
   match token {
     FixedToken { token_class: c } => c
     BoundToken { token_class: c, binding: _ } => c
+    LiteralToken { token_class: c, text: _ } => c
+  }
+}
+
+fn concrete_syntax_token_literal_text_optional(token: ConcreteSyntaxToken) -> std.optional.Optional<String> {
+  match token {
+    FixedToken { token_class: _ } => std.optional.optional_absent()
+    BoundToken { token_class: _, binding: _ } => std.optional.optional_absent()
+    LiteralToken { token_class: _, text: t } => std.optional.optional_present(value: t)
   }
 }
 
@@ -985,6 +1029,8 @@ fn concrete_syntax_token_from_node(token: v2.std.node.Node) -> v2.std.diagnostic
                                 target_concrete_token_kind_invalid_diagnostic(token: token)
                               )
                           }
+                        } else if kind == ^concrete_syntax_token_kind_literal {
+                          literal_token_from_token_node(token: token, token_class: token_class)
                         } else {
                           v2.std.diagnostic.outcome_rejected(
                             target_concrete_token_kind_invalid_diagnostic(token: token)
@@ -1001,6 +1047,34 @@ fn concrete_syntax_token_from_node(token: v2.std.node.Node) -> v2.std.diagnostic
       )
     }
   )
+}
+
+fn literal_token_from_token_node(
+  token: v2.std.node.Node,
+  token_class: v2.std.node.Symbol
+) -> v2.std.diagnostic.Outcome<ConcreteSyntaxToken> {
+  match target_optional_named_child(root: token, name: ^concrete_syntax_token_field_binding) {
+    v2.std.diagnostic.Accepted { value: std.optional.Present { value: _ }, diagnostics: _ } =>
+      v2.std.diagnostic.outcome_rejected(target_concrete_token_kind_invalid_diagnostic(token: token))
+    v2.std.diagnostic.Rejected { diagnostics: _ } =>
+      v2.std.diagnostic.outcome_rejected(target_concrete_token_kind_invalid_diagnostic(token: token))
+    v2.std.diagnostic.Accepted { value: std.optional.Absent, diagnostics: _ } =>
+      match target_optional_named_child(root: token, name: ^concrete_syntax_token_field_literal_text) {
+        v2.std.diagnostic.Accepted { value: std.optional.Present { value: text_child }, diagnostics: _ } =>
+          match target_node_atom_identity(node: text_child) {
+            v2.std.diagnostic.Accepted { value: text_symbol, diagnostics: _ } =>
+              v2.std.diagnostic.outcome_accepted(
+                LiteralToken { token_class: token_class, text: v2.std.node.symbol_lexeme(sym: text_symbol) }
+              )
+            v2.std.diagnostic.Rejected { diagnostics: _ } =>
+              v2.std.diagnostic.outcome_rejected(target_concrete_token_kind_invalid_diagnostic(token: token))
+          }
+        v2.std.diagnostic.Accepted { value: std.optional.Absent, diagnostics: _ } =>
+          v2.std.diagnostic.outcome_rejected(target_concrete_token_kind_invalid_diagnostic(token: token))
+        v2.std.diagnostic.Rejected { diagnostics: _ } =>
+          v2.std.diagnostic.outcome_rejected(target_concrete_token_kind_invalid_diagnostic(token: token))
+      }
+  }
 }
 
 fn target_type_expr_projection_bundle_malformed_diagnostic(bundle: v2.std.node.Node) -> v2.std.diagnostic.Diagnostic {
@@ -1209,6 +1283,11 @@ fn bound_tokens_source_text_with_transforms(
                   )
                 }
               )
+            LiteralToken { token_class: tc, text: t } =>
+              v2.std.diagnostic.bind_outcome(
+                o: literal_token_text_in(transforms: transforms, token_class: tc, spelling: t),
+                f: fn(text) { v2.std.diagnostic.Accepted { value: target_text_seq(acc: partial, next: text), diagnostics: ad } }
+              )
           }
       }
     }
@@ -1307,28 +1386,6 @@ fn fixed_token_spelling_from_model(
   )
 }
 
-fn bound_token_spelling_from_model(
-  target: TargetModel,
-  token_class: v2.std.node.Symbol,
-  binding: v2.std.node.Symbol
-) -> v2.std.diagnostic.Outcome<String> {
-  v2.std.diagnostic.bind_outcome(
-    o: target_binding_spelling_lookup(target: target, binding: binding),
-    f: fn(spelling) {
-      match v2.std.witness.map_get_checked(target.token_class_emit_transforms, token_class) {
-        v2.std.diagnostic.Accepted { value: std.optional.Present { value: transform }, diagnostics: d } =>
-          v2.std.diagnostic.bind_outcome(
-            o: apply_emit_spelling_transform(transform: transform, token_class: token_class, spelling: spelling),
-            f: fn(spelled) { v2.std.diagnostic.outcome_with_diagnostics(value: spelled, diagnostics: d) }
-          )
-        v2.std.diagnostic.Accepted { value: std.optional.Absent, diagnostics: d } =>
-          v2.std.diagnostic.outcome_with_diagnostics(value: spelling, diagnostics: d)
-        v2.std.diagnostic.Rejected { diagnostics: r } => v2.std.diagnostic.Rejected { diagnostics: r }
-      }
-    }
-  )
-}
-
 fn layout_or_atom_in(transforms: std.types.Map<v2.std.node.Symbol, TokenClassEmitTransform>, token_class: v2.std.node.Symbol, spelling: String) -> v2.std.diagnostic.Outcome<TargetText> {
   match v2.std.witness.map_get_checked(transforms, token_class) {
     v2.std.diagnostic.Accepted { value: std.optional.Present { value: transform }, diagnostics: d } =>
@@ -1351,6 +1408,37 @@ fn layout_or_atom(target: TargetModel, token_class: v2.std.node.Symbol, spelling
   layout_or_atom_in(transforms: target.token_class_emit_transforms, token_class: token_class, spelling: spelling)
 }
 
+fn literal_token_text_in(
+  transforms: std.types.Map<v2.std.node.Symbol, TokenClassEmitTransform>,
+  token_class: v2.std.node.Symbol,
+  spelling: String
+) -> v2.std.diagnostic.Outcome<TargetText> {
+  match v2.std.witness.map_get_checked(transforms, token_class) {
+    v2.std.diagnostic.Accepted { value: std.optional.Present { value: transform }, diagnostics: d } =>
+      match transform {
+        EmitLineBreaks { before: b, after: a } =>
+          v2.std.diagnostic.outcome_with_diagnostics(value: target_text_line_breaks(before: b, lexeme: spelling, after: a), diagnostics: d)
+        _ =>
+          v2.std.diagnostic.bind_outcome(
+            o: apply_emit_spelling_transform(transform: transform, token_class: token_class, spelling: spelling),
+            f: fn(spelled) { v2.std.diagnostic.outcome_with_diagnostics(value: text_atom(lexeme: spelled), diagnostics: d) }
+          )
+      }
+    v2.std.diagnostic.Accepted { value: std.optional.Absent, diagnostics: _ } =>
+      v2.std.diagnostic.outcome_rejected(
+        target_value_expr_diagnostic(
+          reason: ^literal_token_class_has_no_transform,
+          node: target_model_type_atom_node(identity: token_class)
+        )
+      )
+    v2.std.diagnostic.Rejected { diagnostics: r } => v2.std.diagnostic.Rejected { diagnostics: r }
+  }
+}
+
+fn literal_token_text(target: TargetModel, token_class: v2.std.node.Symbol, spelling: String) -> v2.std.diagnostic.Outcome<TargetText> {
+  literal_token_text_in(transforms: target.token_class_emit_transforms, token_class: token_class, spelling: spelling)
+}
+
 fn token_text_from_decoded(target: TargetModel, lex: LexLiteralIndex, decoded: ConcreteSyntaxToken) -> v2.std.diagnostic.Outcome<TargetText> {
   match decoded {
     FixedToken { token_class: token_class } =>
@@ -1363,25 +1451,9 @@ fn token_text_from_decoded(target: TargetModel, lex: LexLiteralIndex, decoded: C
         o: target_binding_spelling_lookup(target: target, binding: binding),
         f: fn(spelling) { layout_or_atom(target: target, token_class: token_class, spelling: spelling) }
       )
+    LiteralToken { token_class: token_class, text: t } =>
+      literal_token_text(target: target, token_class: token_class, spelling: t)
   }
-}
-
-fn token_spelling_from_model(target: TargetModel, token: v2.std.node.Node) -> v2.std.diagnostic.Outcome<String> {
-  v2.std.diagnostic.bind_outcome(
-    o: concrete_syntax_token_from_node(token: token),
-    f: fn(decoded) {
-      match decoded {
-        FixedToken { token_class: token_class } =>
-          fixed_token_spelling_from_model(target: target, token_class: token_class)
-        BoundToken { token_class: token_class, binding: binding } =>
-          bound_token_spelling_from_model(
-            target: target,
-            token_class: token_class,
-            binding: binding
-          )
-      }
-    }
-  )
 }
 
 fn serialize_type_expr_arrow_param_spelling(
@@ -4512,6 +4584,28 @@ fn concrete_syntax_token_wire_malformed_diagnostic(token: v2.std.node.Node) -> v
   }
 }
 
+fn wire_conj_named_literal_text_atom(parent: v2.std.node.Node) -> v2.std.diagnostic.Outcome<v2.std.node.Symbol> {
+  v2.std.diagnostic.bind_outcome(
+    o: v2.std.node_query.find_named_child(root: parent, name: ^concrete_syntax_token_field_literal_text),
+    f: fn(text_node) {
+      match text_node.kind {
+        v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: text_symbol } } =>
+          v2.std.diagnostic.outcome_accepted(text_symbol)
+        v2.std.node.TypeNode { connective: v2.std.node.Conj } =>
+          v2.std.diagnostic.outcome_rejected(concrete_syntax_token_wire_malformed_diagnostic(token: parent))
+        v2.std.node.TypeNode { connective: v2.std.node.Disj } =>
+          v2.std.diagnostic.outcome_rejected(concrete_syntax_token_wire_malformed_diagnostic(token: parent))
+        v2.std.node.TypeNode { connective: v2.std.node.Arrow } =>
+          v2.std.diagnostic.outcome_rejected(concrete_syntax_token_wire_malformed_diagnostic(token: parent))
+        v2.std.node.TypeNode { connective: v2.std.node.Instantiation } =>
+          v2.std.diagnostic.outcome_rejected(concrete_syntax_token_wire_malformed_diagnostic(token: parent))
+        v2.std.node.ComputationNode { behavior: _ } =>
+          v2.std.diagnostic.outcome_rejected(concrete_syntax_token_wire_malformed_diagnostic(token: parent))
+      }
+    }
+  )
+}
+
 fn concrete_syntax_token_wire_schema_valid(token: v2.std.node.Node) -> v2.std.diagnostic.Outcome<Bool> {
   match token.kind {
     v2.std.node.TypeNode { connective: v2.std.node.Conj } =>
@@ -4536,6 +4630,7 @@ fn concrete_syntax_token_wire_schema_valid(token: v2.std.node.Node) -> v2.std.di
                   n == ^concrete_syntax_token_field_kind
                   || n == ^concrete_syntax_token_field_class
                   || n == ^concrete_syntax_token_field_binding
+                  || n == ^concrete_syntax_token_field_literal_text
                 v2.std.node.StructuralLabel { label: _ } => false
                 v2.std.node.Positional => false
               }
@@ -4567,7 +4662,26 @@ fn concrete_syntax_token_wire_schema_valid(token: v2.std.node.Node) -> v2.std.di
                       if v2.std.node.name_occurrences(
                         name: ^concrete_syntax_token_field_binding,
                         children: token.children
-                      ) == 1 {
+                      ) == 1 &&
+                        v2.std.node.name_occurrences(
+                          name: ^concrete_syntax_token_field_literal_text,
+                          children: token.children
+                        ) == 0 {
+                        v2.std.diagnostic.outcome_accepted(true)
+                      } else {
+                        v2.std.diagnostic.outcome_rejected(
+                          concrete_syntax_token_wire_malformed_diagnostic(token: token)
+                        )
+                      }
+                    } else if kind == ^concrete_syntax_token_kind_literal {
+                      if v2.std.node.name_occurrences(
+                        name: ^concrete_syntax_token_field_literal_text,
+                        children: token.children
+                      ) == 1 &&
+                        v2.std.node.name_occurrences(
+                          name: ^concrete_syntax_token_field_binding,
+                          children: token.children
+                        ) == 0 {
                         v2.std.diagnostic.outcome_accepted(true)
                       } else {
                         v2.std.diagnostic.outcome_rejected(
@@ -4635,6 +4749,18 @@ fn concrete_syntax_token_from_wire_node(token: v2.std.node.Node) -> v2.std.diagn
                           BoundToken {
                             token_class: token_class,
                             binding: binding
+                          }
+                        )
+                      }
+                    )
+                  } else if kind == ^concrete_syntax_token_kind_literal {
+                    v2.std.diagnostic.bind_outcome(
+                      o: wire_conj_named_literal_text_atom(parent: token),
+                      f: fn(text_symbol) {
+                        v2.std.diagnostic.outcome_accepted(
+                          LiteralToken {
+                            token_class: token_class,
+                            text: v2.std.node.symbol_lexeme(sym: text_symbol)
                           }
                         )
                       }

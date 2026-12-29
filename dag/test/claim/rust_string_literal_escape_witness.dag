@@ -21,6 +21,25 @@ test fn witness_crlf_becomes_two_escapes() -> Bool {
   extdeps.languages.rust.string_literal.escape_rust_cooked_string_literal_body("a\r\nb") == "a\\r\\nb"
 }
 
+test fn witness_tab_becomes_backslash_t() -> Bool {
+  extdeps.languages.rust.string_literal.escape_rust_cooked_string_literal_body("a\tb") == "a\\tb"
+}
+
+test fn witness_nul_becomes_backslash_x00() -> Bool {
+  extdeps.languages.rust.string_literal.escape_rust_cooked_string_literal_body("a\x00b") == "a\\x00b"
+}
+
+test fn witness_all_six_escapes_in_one_text() -> Bool {
+  extdeps.languages.rust.string_literal.escape_rust_cooked_string_literal_body("\\\"\n\r\t\x00")
+    == concat("\\\\", concat("\\\"", concat("\\n", concat("\\r", concat("\\t", "\\x00")))))
+}
+
+test fn witness_every_pair_takes_one_scalar() -> Bool {
+  let pairs = extdeps.languages.string_literal.cooked_string_literal_escape_pairs()
+  count(pairs) > 0
+    && count(filter(pairs, pair => count(std.host_text.chars(text: pair.from)) == 1)) == count(pairs)
+}
+
 test fn witness_backslash_before_quote_is_not_double_escaped() -> Bool {
   extdeps.languages.rust.string_literal.escape_rust_cooked_string_literal_body("\\\"") == "\\\\\\\""
 }

@@ -3660,6 +3660,15 @@ fn rust_conj_emitted_from_tokens(tokens: List<v2.std.compilers.target_model.Conc
               item: v2.std.node.Edge { label: Positional, target: v2.extdeps.languages.rust.rust_inhabitant_atom(id: binding), declaration: v2.std.node.NotADeclaration }
             )
           v2.std.compilers.target_model.FixedToken { token_class: _ } => acc
+          v2.std.compilers.target_model.LiteralToken { token_class: _, text: t } =>
+            std.algebra.list_snoc_item(
+              xs: acc,
+              item: v2.std.node.Edge {
+                label: Positional,
+                target: v2.extdeps.languages.rust.rust_inhabitant_atom(id: v2.std.node.symbol_intern_lexeme(lexeme: t)),
+                declaration: v2.std.node.NotADeclaration
+              }
+            )
         }
       }
     ),
@@ -3672,6 +3681,7 @@ fn rust_formal_symbol_from_token(token: v2.std.compilers.target_model.ConcreteSy
     v2.std.compilers.target_model.FixedToken { token_class: c } => v2.std.grammar.grammar_formal_terminal(identity: c)
     v2.std.compilers.target_model.BoundToken { token_class: c, binding: b } =>
       v2.std.grammar.grammar_formal_terminal_bound(identity: c, binding: b)
+    v2.std.compilers.target_model.LiteralToken { token_class: c, text: _ } => v2.std.grammar.grammar_formal_terminal(identity: c)
   }
 }
 
@@ -3779,10 +3789,7 @@ fn rust_emit_directive_message_spellings(d: v2.std.diagnostic.EmitDirective) -> 
 }
 
 fn rust_string_literal_escapes() -> List<v2.std.compilers.target_model.EmitSpellingEscape> {
-  [
-    v2.std.compilers.target_model.EmitSpellingEscape { from: std.host_text.chars(text: "\\"), to: std.host_text.chars(text: "\\\\") },
-    v2.std.compilers.target_model.EmitSpellingEscape { from: std.host_text.chars(text: "\""), to: std.host_text.chars(text: "\\\"") }
-  ]
+  v2.extdeps.languages.rust.rust_string_literal_escape_pairs()
 }
 
 fn rust_string_literal_transform() -> v2.std.compilers.target_model.TokenClassEmitTransform {

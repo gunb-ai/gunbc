@@ -85,6 +85,18 @@ fn cli_binding_spelling_missing_diagnostic(binding: v2.std.node.Symbol) -> v2.st
   }
 }
 
+fn cli_fragment_literal_unwired_diagnostic(token_class: v2.std.node.Symbol) -> v2.std.diagnostic.Diagnostic {
+  v2.std.diagnostic.Diagnostic {
+    reason: ^cli_fragment_literal_unwired,
+    at: v2.std.diagnostic.node_locus(node: v2.std.node.Node {
+      kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: token_class } },
+      children: [],
+      occurrence_id: std.occurrence_identity.OccurrenceSynthetic
+    }),
+    correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
+  }
+}
+
 fn cli_fragment_spelling(
   fragment: v2.std.compilers.target_model.ConcreteSyntaxToken,
   lex: v2.std.compilers.lexing.LexRules,
@@ -95,6 +107,8 @@ fn cli_fragment_spelling(
       v2.std.compilers.target_model.lex_rules_literal_for_class(rules: lex, token_class: tc)
     v2.std.compilers.target_model.BoundToken { token_class: _, binding: b } =>
       required_bound_spelling(binding_spellings: binding_spellings, binding: b)
+    v2.std.compilers.target_model.LiteralToken { token_class: c, text: _ } =>
+      v2.std.diagnostic.outcome_rejected(cli_fragment_literal_unwired_diagnostic(token_class: c))
   }
 }
 

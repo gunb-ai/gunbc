@@ -24,6 +24,15 @@ fn sql_conj_emitted_from_tokens(tokens: std.types.List<v2.std.compilers.target_m
               item: v2.std.node.Edge { label: v2.std.node.Positional, target: sql_atom(id: binding), declaration: v2.std.node.NotADeclaration }
             )
           v2.std.compilers.target_model.FixedToken { token_class: _ } => acc
+          v2.std.compilers.target_model.LiteralToken { token_class: _, text: t } =>
+            std.algebra.list_snoc_item(
+              xs: acc,
+              item: v2.std.node.Edge {
+                label: v2.std.node.Positional,
+                target: sql_atom(id: v2.std.node.symbol_intern_lexeme(lexeme: t)),
+                declaration: v2.std.node.NotADeclaration
+              }
+            )
         }
       }
     ),
@@ -36,6 +45,7 @@ fn sql_formal_symbol_from_token(token: v2.std.compilers.target_model.ConcreteSyn
     v2.std.compilers.target_model.FixedToken { token_class: c } => v2.std.grammar.grammar_formal_terminal(identity: c)
     v2.std.compilers.target_model.BoundToken { token_class: c, binding: b } =>
       v2.std.grammar.grammar_formal_terminal_bound(identity: c, binding: b)
+    v2.std.compilers.target_model.LiteralToken { token_class: c, text: _ } => v2.std.grammar.grammar_formal_terminal(identity: c)
   }
 }
 

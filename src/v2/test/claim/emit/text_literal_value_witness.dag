@@ -327,3 +327,46 @@ test fn a_text_literal_in_a_match_arm_body_is_written_in_each_arm() -> Bool {
     && v2.test.claim.emit.text_literal_value_witness.text_literal_written_in(source: v2.test.claim.emit.text_literal_value_witness.text_literal_match_body_text_source, spelling: "Shade::Light => \"b\".to_string()")
 }
 
+
+data text_literal_wire_probe_text: String = "<wildcard-pattern>"
+
+test fn a_text_literal_token_written_to_the_wire_comes_back_as_the_same_literal() -> Bool {
+  let written = v2.std.compilers.target_model.concrete_syntax_token_to_node(
+    token: v2.std.compilers.target_model.LiteralToken {
+      token_class: ^text_literal_wire_probe_class,
+      text: v2.test.claim.emit.text_literal_value_witness.text_literal_wire_probe_text
+    }
+  )
+  (v2.std.node.name_occurrences(name: ^concrete_syntax_token_field_literal_text, children: written.children) == 1)
+    && (v2.std.node.name_occurrences(name: ^concrete_syntax_token_field_binding, children: written.children) == 0)
+    && v2.test.claim.emit.text_literal_value_witness.text_literal_wire_read_back_is_the_literal(node: written)
+}
+
+fn text_literal_wire_read_back_is_the_literal(node: v2.std.node.Node) -> Bool {
+  match v2.std.compilers.target_model.concrete_syntax_token_from_node(token: node) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: read_back, diagnostics: _ } =>
+      match v2.std.compilers.target_model.concrete_syntax_token_literal_text_optional(token: read_back) {
+        std.optional.Present { value: t } =>
+          t == v2.test.claim.emit.text_literal_value_witness.text_literal_wire_probe_text
+        std.optional.Absent => false
+      }
+  }
+}
+
+fn text_literal_spelling_refusal_for(token_class: v2.std.node.Symbol) -> Bool {
+  let target = v2.extdeps.languages.rust.rust_target_model()
+  match v2.std.compilers.target_model.token_text_from_decoded(
+    target: target,
+    lex: v2.std.compilers.target_model.lex_literal_index(rules: target.lex),
+    decoded: v2.std.compilers.target_model.LiteralToken { token_class: token_class, text: "abc" }
+  ) {
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: d } =>
+      v2.std.diagnostic.diagnostics_fatal_reason(d: d) == ^literal_token_class_has_no_transform
+  }
+}
+
+test fn a_literal_token_of_a_class_without_a_transform_row_is_refused_by_name() -> Bool {
+  v2.test.claim.emit.text_literal_value_witness.text_literal_spelling_refusal_for(token_class: ^text_literal_wire_probe_class)
+}
