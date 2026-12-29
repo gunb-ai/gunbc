@@ -135,7 +135,7 @@ fn workspace_custody_of_credential(c: gunbc.cloudflare.r2_staged_transfer.WriteC
 }
 
 fn workspace_custody_of_staging(s: gunbc.fabric.fabric_storage_r2_head.R2HeadStagingCustody) -> WorkspaceCustody {
-  WorkspaceCustody { credential_residue: [], staging_residue: s.residue_paths }
+  WorkspaceCustody { credential_residue: s.credential_residue, staging_residue: s.residue_paths }
 }
 
 fn workspace_custody_of_r2_staging(s: gunbc.cloudflare.r2_staged_transfer.R2StagingCustody) -> WorkspaceCustody {
@@ -257,6 +257,18 @@ fn workspace_part_since(part: std.types.NonEmptyStr, start: std.measure.Observat
     std.checkpointed_workspace.WorkspaceAgeOf { age: a } => PartMeasured { label: part, elapsed: a }
     std.checkpointed_workspace.WorkspaceAgeUndefined { order: _ } => PartUnmeasured { label: part, reason: "the span's two monotonic instants did not order within one clock domain" }
   }
+}
+
+fn workspace_measure_uncommitted_exit(receipt: String) -> String {
+  join(["workspace_checkpoint_measure: the checkpoint is not known to be committed; the receipt carries every measured part\n", receipt], "")
+}
+
+fn workspace_barrier_uncommitted_reason(c: WorkspaceInstrumentCommit) -> String {
+  concat("the barrier is not known to be committed, so there is nothing a restore may select: ", workspace_commit_words(c: c))
+}
+
+fn workspace_unput_reason() -> String {
+  "the uncommitted chunk is not known to be put, so its exclusion would prove nothing"
 }
 
 fn workspace_commit_words(c: WorkspaceInstrumentCommit) -> String {
@@ -920,7 +932,7 @@ fn workspace_measure_report(workspace: std.types.NonEmptyStr, snapshot: std.type
   if committed {
     workspace_finish(path: workspace_measure_receipt_path, receipt: concat(receipt, "verdict=measured\n"), outcome: workspace_exit_with_custody(outcome: std.process.ExitSuccess, custody: run_custody))
   } else {
-    workspace_finish(path: workspace_measure_receipt_path, receipt: concat(receipt, "verdict=measured-uncommitted\n"), outcome: workspace_exit_with_custody(outcome: std.process.exit_failure(reason: concat("workspace_checkpoint_measure: the checkpoint did not commit; the receipt carries every measured part\n", receipt)), custody: run_custody))
+    workspace_finish(path: workspace_measure_receipt_path, receipt: concat(receipt, "verdict=measured-uncommitted\n"), outcome: workspace_exit_with_custody(outcome: std.process.exit_failure(reason: workspace_measure_uncommitted_exit(receipt: receipt)), custody: run_custody))
   }
 }
 
@@ -1032,7 +1044,7 @@ fn workspace_restore_barrier(head: String, writer: std.attempt_workspace_identit
           let custody = workspace_custody_join(a: upload_custody, b: attempt.custody)
           let head2 = join([head, "barrier_files=", to_string(length(es)), " commit=", workspace_commit_words(c: attempt.commit), "\n"], "")
           if !workspace_commit_is_committed(c: attempt.commit) {
-            workspace_restore_fail(head: head2, verdict: "refused-barrier-uncommitted", why: concat("the barrier did not commit, so there is nothing a restore may select: ", workspace_commit_words(c: attempt.commit)), custody: custody)
+            workspace_restore_fail(head: head2, verdict: "refused-barrier-uncommitted", why: workspace_barrier_uncommitted_reason(c: attempt.commit), custody: custody)
           } else {
             workspace_restore_after_barrier(head: head2, binding: binding, barrier: es, dir: dir, scratch: scratch, token_source: token_source, custody: custody)
           }
@@ -1052,7 +1064,7 @@ fn workspace_restore_after_barrier(head: String, binding: gunbc.fabric.fabric_st
       let custody2 = workspace_custody_join(a: custody, b: workspace_custody_of_credential(c: put.credential))
       let head2 = join([head, "uncommitted_chunk=", std.fabric_blob.fabric_blob_object_name(address: uncommitted) as String, " put=", gunbc.fabric.workspace_source.workspace_put_words(put: put.verdict), "\n"], "")
       if !gunbc.fabric.workspace_source.workspace_put_landed(put: put.verdict) {
-        workspace_restore_fail(head: head2, verdict: "refused-uncommitted-unput", why: "the uncommitted chunk was not put, so its exclusion would prove nothing", custody: custody2)
+        workspace_restore_fail(head: head2, verdict: "refused-uncommitted-unput", why: workspace_unput_reason(), custody: custody2)
       } else {
         let destroyed = extdeps.shell.shell.Remove.RecursiveForce(path: dir as std.types.FilePath)
         if !destroyed.success {

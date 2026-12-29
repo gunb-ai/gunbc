@@ -522,6 +522,10 @@ fn workspace_put_words(put: std.fabric_blob.FabricBlobPutVerdict) -> String {
   }
 }
 
+fn workspace_publish_reason(put: std.fabric_blob.FabricBlobPutVerdict) -> String {
+  join(["workspace_source_pack: the archive is not known to be published: ", workspace_put_words(put: put)], "")
+}
+
 fn workspace_put_landed(put: std.fabric_blob.FabricBlobPutVerdict) -> Bool {
   std.fabric_blob.fabric_blob_put_verdict_landed(verdict: put)
 }
@@ -672,7 +676,7 @@ fn workspace_stage_placeholders(root: String, placeholders: std.types.List<Works
         WorkspacePlaceholdersRefused { why: "the placeholder parent directory could not be created" }
       } else {
         match extdeps.crypto.seeded_filler.seeded_filler_write(seed: p.member, size: p.size, path: path as std.types.NonEmptyStr) {
-          extdeps.crypto.seeded_filler.SeededFillerRefused { path: _, step: st, detail: _ } => WorkspacePlaceholdersRefused { why: join(["the placeholder filler could not be written: ", extdeps.crypto.seeded_filler.seeded_filler_step_words(step: st)], "") }
+          extdeps.crypto.seeded_filler.SeededFillerRefused { path: _, step: st, detail: _ } => WorkspacePlaceholdersRefused { why: join(["a placeholder filler was not completed: ", extdeps.crypto.seeded_filler.seeded_filler_step_words(step: st)], "") }
           extdeps.crypto.seeded_filler.SeededFillerWritten { path: _, size: _ } =>
             match workspace_file_digest(path: path) {
               std.optional.Absent => WorkspacePlaceholdersRefused { why: "the staged placeholder could not be hashed" }
@@ -729,7 +733,7 @@ fn workspace_pack_refusal_words(refusal: WorkspacePackRefusal) -> String {
     PackRefusedPlaceholderExtractFailed => "refused-placeholder-extract-failed"
     PackRefusedMemberCountMismatch => "refused-member-count-mismatch"
     PackRefusedExcludedMember { rule: x } => join(["refused-excluded-member rule=", x], "")
-    PackRefusedPlaceholderAbsent => "refused-placeholder-absent"
+    PackRefusedPlaceholderAbsent => "refused-placeholder-not-listed"
     PackRefusedPlaceholderNotRegular => "refused-placeholder-not-regular"
     PackRefusedPlaceholderSize => "refused-placeholder-size"
     PackRefusedPlaceholderUnread => "refused-placeholder-unread"
@@ -872,7 +876,7 @@ fn workspace_pack_readback_refusal(readback: WorkspacePackReadback) -> Workspace
     WorkspacePackCarriesExcluded { member: _, by: x } =>
       std.optional.Present { value: WorkspaceReadbackRefusal { refusal: PackRefusedExcludedMember { rule: x.spelling as String }, why: join(["the archive carries a member that the workspace exclusion ", x.spelling as String, " names and no placeholder stands for"], "") } }
     WorkspacePackPlaceholderAbsent { member: _ } =>
-      std.optional.Present { value: WorkspaceReadbackRefusal { refusal: PackRefusedPlaceholderAbsent, why: "the archive holds no member for a transcript placeholder" } }
+      std.optional.Present { value: WorkspaceReadbackRefusal { refusal: PackRefusedPlaceholderAbsent, why: "the archive's listing gave no readable entry for a transcript placeholder" } }
     WorkspacePackPlaceholderNotRegular { member: _, type_letter: _ } =>
       std.optional.Present { value: WorkspaceReadbackRefusal { refusal: PackRefusedPlaceholderNotRegular, why: "a transcript placeholder is archived under a non-regular entry type, not as a regular file" } }
     WorkspacePackPlaceholderSizeDiffers { member: _, planned: _, archived: _ } =>
@@ -952,7 +956,7 @@ fn workspace_source_publish(head: String, archive: String, staging: String) -> s
           if workspace_put_landed(put: put.verdict) {
             workspace_source_finish(receipt: concat(receipt, "verdict=published\n"), outcome: std.process.ExitSuccess)
           } else {
-            workspace_source_finish(receipt: concat(receipt, "verdict=refused-upload\n"), outcome: std.process.exit_failure(reason: concat("workspace_source_pack: the archive was not published: ", workspace_put_words(put: put.verdict))))
+            workspace_source_finish(receipt: concat(receipt, "verdict=refused-upload\n"), outcome: std.process.exit_failure(reason: workspace_publish_reason(put: put.verdict)))
           }
           }
         }

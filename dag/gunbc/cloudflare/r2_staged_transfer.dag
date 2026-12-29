@@ -123,6 +123,8 @@ type R2Put {
 
 data credential_residue_cause: std.types.NonEmptyStr = "the write credential's private directory could not be removed; credential material may remain and requires cleanup"
 
+data read_credential_residue_cause: std.types.NonEmptyStr = "the read credential's private directory could not be removed after the GET; credential material may remain and requires cleanup"
+
 type R2TransportStanding
   = R2TransportPresent
   | R2TransportAbsent { cause: std.types.NonEmptyStr }
@@ -187,9 +189,14 @@ type R2StagingCustody
   = R2StagingNotCreated
   | R2StagingRemoved
   | R2StagingResidue { path: std.types.NonEmptyStr }
+  | R2ReadCredentialLeft { staging: std.types.NonEmptyStr? }
 
 fn r2_release_staging(dir: std.types.NonEmptyStr) -> R2StagingCustody {
   if extdeps.shell.shell.Remove.RecursiveForce(path: dir as std.types.FilePath).success { R2StagingRemoved } else { R2StagingResidue { path: dir } }
+}
+
+fn r2_read_credential_left_failure(cause: std.types.NonEmptyStr, released: R2StagingCustody) -> R2Fetch {
+  R2FetchLocalFailure { cause: cause, staging: R2ReadCredentialLeft { staging: match released { R2StagingResidue { path: p } => std.optional.Present { value: p }  R2StagingNotCreated => std.optional.Absent  R2StagingRemoved => std.optional.Absent  R2ReadCredentialLeft { staging: s } => s } } }
 }
 
 type R2Fetch
@@ -236,7 +243,7 @@ fn r2_fetch_into_staging(target: R2TransferTarget, token_source: gunbc.auth.acce
           token_source: token_source,
         ) {
           gunbc.cloudflare.r2_s3_netrc.R2S3NetrcRefused { cause: cause } => R2FetchLocalFailure { cause: cause, staging: r2_release_staging(dir: dir) }
-          gunbc.cloudflare.r2_s3_netrc.R2S3NetrcRefusedResidueRemains { cause: cause } => R2FetchLocalFailure { cause: cause, staging: r2_release_staging(dir: dir) }
+          gunbc.cloudflare.r2_s3_netrc.R2S3NetrcRefusedResidueRemains { cause: cause } => r2_read_credential_left_failure(cause: cause, released: r2_release_staging(dir: dir))
           gunbc.cloudflare.r2_s3_netrc.R2S3NetrcPlaced { binding: binding, workspace: workspace } => {
             let observed = gunbc.command_runner.run_shell_command_observe(
               command: extdeps.tools.curl.curl_sigv4_s3_download_command(
@@ -250,7 +257,7 @@ fn r2_fetch_into_staging(target: R2TransferTarget, token_source: gunbc.auth.acce
             )
             let shredded = gunbc.cloudflare.r2_s3_netrc.shred_r2_s3_netrc(workspace: workspace)
             if shredded == false {
-              R2FetchLocalFailure { cause: "the read credential's private directory could not be removed after the GET; credential material may remain and requires cleanup, and the fetch is not reported as staged", staging: r2_release_staging(dir: dir) }
+              r2_read_credential_left_failure(cause: "the read credential's private directory could not be removed after the GET; credential material may remain and requires cleanup, and the fetch is not reported as staged" as std.types.NonEmptyStr, released: r2_release_staging(dir: dir))
             } else {
               let verdict = classify_r2_fetch(answer: classify_s3_transfer(observation: observed), staged_path: staged_path, stderr: observed.stderr)
               r2_fetch_of_verdict(verdict: verdict, staging_dir: dir, released: if r2_fetch_retains_staging(verdict: verdict) { R2StagingNotCreated } else { r2_release_staging(dir: dir) })
