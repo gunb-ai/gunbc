@@ -346,6 +346,9 @@ test fn w_the_census_predicates_answer_for_hand_made_routes() -> Bool {
   let write_without_path = test.claim.host.managed_host_unit_hold_store_host_witness.hand_call(service: "Filesystem", operation: "WriteCreateNew", path: std.optional.Absent, outcome: test.claim.host.managed_host_unit_hold_store_host_witness.succeeded_file_outcome())
   let write_at_the_store_root = test.claim.host.managed_host_unit_hold_store_host_witness.hand_call(service: "Filesystem", operation: "WriteCreateNew", path: std.optional.Present { value: test.claim.host.managed_host_unit_hold_store_host_witness.unit_hold_store_prefix() }, outcome: test.claim.host.managed_host_unit_hold_store_host_witness.succeeded_file_outcome())
   let write_with_a_shell_outcome = test.claim.host.managed_host_unit_hold_store_host_witness.hand_call(service: "Filesystem", operation: "WriteCreateNew", path: std.optional.Present { value: test.claim.host.managed_host_unit_hold_store_host_witness.store_slot_path() }, outcome: test.claim.host.managed_host_unit_hold_store_host_witness.succeeded_shell_outcome())
+  let read_of_the_recorded_path_with_a_suffix = test.claim.host.managed_host_unit_hold_store_host_witness.hand_call(service: "Filesystem", operation: "Read", path: std.optional.Present { value: join([test.claim.host.managed_host_unit_hold_store_host_witness.capture_path_for_the_hand_made_records(), ".bak"], "") }, outcome: test.claim.host.managed_host_unit_hold_store_host_witness.succeeded_file_outcome())
+  let delete_on_the_store_slot = test.claim.host.managed_host_unit_hold_store_host_witness.hand_call(service: "Filesystem", operation: "Delete", path: std.optional.Present { value: test.claim.host.managed_host_unit_hold_store_host_witness.store_slot_path() }, outcome: test.claim.host.managed_host_unit_hold_store_host_witness.succeeded_file_outcome())
+  let read_directory_on_the_recorded_path = test.claim.host.managed_host_unit_hold_store_host_witness.hand_call(service: "Filesystem", operation: "ReadDirectory", path: std.optional.Present { value: test.claim.host.managed_host_unit_hold_store_host_witness.capture_path_for_the_hand_made_records() }, outcome: test.claim.host.managed_host_unit_hold_store_host_witness.succeeded_file_outcome())
   (match capture_read {
     std.optional.Present { value: cr } => test.claim.host.managed_host_unit_hold_store_host_witness.hostname_once_and_everything_else_is_a_capture_read(route: [hostname, cr])
     std.optional.Absent => test.claim.host.managed_host_unit_hold_store_host_witness.hostname_once_and_everything_else_is_a_capture_read(route: [hostname])
@@ -382,4 +385,15 @@ test fn w_the_census_predicates_answer_for_hand_made_routes() -> Bool {
     && !test.claim.host.managed_host_unit_hold_store_host_witness.hostname_once_then_a_write_in_the_store(route: [hostname, write_without_path])
     && test.claim.host.managed_host_unit_hold_store_host_witness.hostname_once_then_a_write_in_the_store(route: [hostname, write_at_the_store_root])
     && !test.claim.host.managed_host_unit_hold_store_host_witness.hostname_once_then_a_write_in_the_store(route: [hostname, write_with_a_shell_outcome])
+    && (match capture_read {
+      std.optional.Present { value: cr } => !test.claim.host.managed_host_unit_hold_store_host_witness.hostname_once_then_a_write_in_the_store(route: [cr, store_write, hostname])
+      std.optional.Absent => !test.claim.host.managed_host_unit_hold_store_host_witness.hostname_once_then_a_write_in_the_store(route: [store_write, hostname])
+    })
+    && (match capture_read {
+      std.optional.Present { value: cr } => !test.claim.host.managed_host_unit_hold_store_host_witness.hostname_once_and_everything_else_is_a_capture_read(route: [under_store_read, hostname, cr])
+      std.optional.Absent => !test.claim.host.managed_host_unit_hold_store_host_witness.hostname_once_and_everything_else_is_a_capture_read(route: [under_store_read, hostname])
+    })
+    && !test.claim.host.managed_host_unit_hold_store_host_witness.hostname_once_and_everything_else_is_a_capture_read(route: [hostname, read_of_the_recorded_path_with_a_suffix])
+    && !test.claim.host.managed_host_unit_hold_store_host_witness.hostname_once_then_a_write_in_the_store(route: [hostname, delete_on_the_store_slot])
+    && !test.claim.host.managed_host_unit_hold_store_host_witness.hostname_once_and_everything_else_is_a_capture_read(route: [hostname, read_directory_on_the_recorded_path])
 }
