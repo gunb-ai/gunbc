@@ -1,20 +1,54 @@
 module test.claim.host.bringup_run_expectation_witness
 
-fn mode_of(source: gunbc.host.bringup_run_expectation.BringupModeSource) -> gunbc.host.bringup_run_expectation.BringupModeReading {
-  gunbc.host.bringup_run_expectation.bringup_mode_reading(source: source)
-}
+data witness_mac: extdeps.network.mac.MacParseResult = extdeps.network.mac.parse_mac_address(text: "02:11:71:00:00:01")
 
-fn is_mode_disk(read: gunbc.host.bringup_run_expectation.BringupModeReading) -> Bool {
-  match read {
-    gunbc.host.bringup_run_expectation.BringupModeOf { mode: gunbc.host.bringup_run_expectation.BringupDiskInstall } => true
-    _ => false
+data witness_admission_window: std.types.Milliseconds = 2592000000
+
+data witness_disk_read_at: std.types.EpochMs = 1793232000000
+
+fn install_request() -> gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeInstallRequest {
+  gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeInstallRequest {
+    client: witness_mac,
+    target_disk: gunbc.provisioning.install_target_disk.DiskReported {
+      host: "host-ba61f9" as product.host_identity.HostIdentity,
+      device: "nvme0n1" as std.types.NonEmptyStr,
+      reported_serial: std.optional.Present { value: "25466Q801557" as std.types.NonEmptyStr },
+      reported_model: std.optional.Present { value: "WD Green SN350 1TB 2G0C" as std.types.NonEmptyStr },
+      source: gunbc.provisioning.install_target_disk.LsblkBlockReport,
+      captured_in: "artifacts/bmc/srv15-inband-recovery-2026-10-29/host_identity.txt" as std.types.NonEmptyStr,
+      read_at: witness_disk_read_at
+    },
+    disk_admission_window: witness_admission_window,
+    architecture: extdeps.toolchain.types.Aarch64
   }
 }
 
-fn is_mode_ram(read: gunbc.host.bringup_run_expectation.BringupModeReading) -> Bool {
+fn live_request_with_digest(digest: std.content_hash.ContentHash) -> std.optional.Optional<gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeLiveRequest> {
+  match gunbc.machine_intake.mtcollins1_census_image.mtcollins1_census_image {
+    gunbc.machine_intake.mtcollins1_census_image.CensusImageRefused { reason: _ } => std.optional.Absent
+    gunbc.machine_intake.mtcollins1_census_image.CensusImageDerived { input: i } => std.optional.Present {
+      value: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeLiveRequest {
+        role: gunbc.fleet.site_pxe_edge_converge.LiveRoleCensus,
+        client: witness_mac,
+        architecture: extdeps.toolchain.types.Aarch64,
+        image: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeLiveImage { served_path: "iso/census-live.iso" as std.types.NonEmptyStr, digest: digest },
+        evidence_reading: gunbc.fleet.site_pxe_edge_live_evidence.LiveEvidenceUnread { reason: "hermetic: no host read the pair" },
+        build: i,
+        build_reading: gunbc.fleet.site_pxe_edge_live_build_relation.BuildRelationUnread { reason: "hermetic: no host read the derivation record" },
+        seed: extdeps.os.ubuntu_autoinstall.UbuntuAutoinstallLiveCommands { early_commands: [] as std.types.List<std.types.NonEmptyStr> }
+      }
+    }
+  }
+}
+
+data live_digest_fnv: std.content_hash.ContentHash = std.content_hash.Fnv1a64(std.content_hash.Fnv1a64Structural { digest: "0123456789abcdef" })
+
+data live_digest_sha256: std.content_hash.ContentHash = std.content_hash.Sha256Hash(std.content_hash.Sha256Digest { hex: "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855" })
+
+fn present_mode_of(read: gunbc.host.bringup_run_expectation.BringupModeReading) -> std.optional.Optional<gunbc.host.bringup_run_expectation.BringupMode> {
   match read {
-    gunbc.host.bringup_run_expectation.BringupModeOf { mode: gunbc.host.bringup_run_expectation.BringupRamImage } => true
-    _ => false
+    gunbc.host.bringup_run_expectation.BringupModeOf { mode: m } => std.optional.Present { value: m }
+    gunbc.host.bringup_run_expectation.BringupModeRefused { reason: _ } => std.optional.Absent
   }
 }
 
@@ -23,6 +57,26 @@ fn is_refused_naming(read: gunbc.host.bringup_run_expectation.BringupModeReading
     gunbc.host.bringup_run_expectation.BringupModeRefused { reason: r } => string_contains(s: r as String, pattern: name)
     _ => false
   }
+}
+
+fn mode_of_requests(install: std.optional.Optional<gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeInstallRequest>, live: std.optional.Optional<gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeLiveRequest>) -> gunbc.host.bringup_run_expectation.BringupModeReading {
+  gunbc.host.bringup_run_expectation.bringup_mode_reading(install_request: install, live_request: live)
+}
+
+fn no_install() -> std.optional.Optional<gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeInstallRequest> {
+  std.optional.Absent
+}
+
+fn no_live() -> std.optional.Optional<gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeLiveRequest> {
+  std.optional.Absent
+}
+
+fn mode_ram() -> std.optional.Optional<gunbc.host.bringup_run_expectation.BringupMode> {
+  present_mode_of(mode_of_requests(no_install(), live_request_with_digest(live_digest_fnv)))
+}
+
+fn mode_disk() -> std.optional.Optional<gunbc.host.bringup_run_expectation.BringupMode> {
+  present_mode_of(mode_of_requests(std.optional.Present { value: install_request() }, no_live()))
 }
 
 fn leg_answered(text: String) -> gunbc.host_command_binding.HostLeg {
@@ -106,78 +160,121 @@ fn is_violation_naming(verdict: gunbc.host.bringup_run_expectation.BringupExpect
   }
 }
 
+fn expect_in(mode: std.optional.Optional<gunbc.host.bringup_run_expectation.BringupMode>, text: String, backings: std.types.List<gunbc.host.host_running_system_reader.LoopBacking>, marker: gunbc.host.host_running_system_reader.ImageMarkerVerdict) -> gunbc.host.bringup_run_expectation.BringupExpectationVerdict {
+  match mode {
+    std.optional.Present { value: m } => gunbc.host.bringup_run_expectation.bringup_expectation(mode: m, receipt: receipt(text, backings, marker))
+    std.optional.Absent => gunbc.host.bringup_run_expectation.BringupViolation { reasons: ["fixture: no live build derived" as std.types.NonEmptyStr] }
+  }
+}
+
 test fn w_only_an_install_request_selects_the_disk_mode() -> Bool {
-  is_mode_disk(mode_of(gunbc.host.bringup_run_expectation.HasInstallRequestOnly))
+  match mode_of_requests(std.optional.Present { value: install_request() }, no_live()) {
+    gunbc.host.bringup_run_expectation.BringupModeOf { mode: gunbc.host.bringup_run_expectation.BringupDiskInstall { install: i } } => i.architecture == extdeps.toolchain.types.Aarch64
+    _ => false
+  }
 }
 
 test fn w_only_a_live_request_selects_the_ram_mode() -> Bool {
-  is_mode_ram(mode_of(gunbc.host.bringup_run_expectation.HasLiveRequestOnly))
+  match mode_of_requests(no_install(), live_request_with_digest(live_digest_fnv)) {
+    gunbc.host.bringup_run_expectation.BringupModeOf { mode: gunbc.host.bringup_run_expectation.BringupRamImage { live: l } } => l.architecture == extdeps.toolchain.types.Aarch64
+    _ => false
+  }
 }
 
 test fn w_both_requests_refuse_with_their_reason() -> Bool {
-  is_refused_naming(mode_of(gunbc.host.bringup_run_expectation.HasBothRequests), "both an install request and a live request")
+  is_refused_naming(mode_of_requests(std.optional.Present { value: install_request() }, live_request_with_digest(live_digest_fnv)), "both an install request and a live request")
 }
 
 test fn w_neither_request_refuses_with_its_reason() -> Bool {
-  is_refused_naming(mode_of(gunbc.host.bringup_run_expectation.HasNeitherRequest), "neither an install request nor a live request")
+  is_refused_naming(mode_of_requests(no_install(), no_live()), "neither an install request nor a live request")
+}
+
+test fn w_the_ram_expected_digest_is_the_digest_of_its_own_live_request() -> Bool {
+  match mode_ram() {
+    std.optional.Present { value: m } => match gunbc.host.bringup_run_expectation.ram_expected_digest(mode: m) {
+      std.optional.Present { value: d } => d == "0123456789abcdef"
+      std.optional.Absent => false
+    }
+    std.optional.Absent => false
+  }
+}
+
+test fn w_a_sha256_live_digest_names_no_marker_digest() -> Bool {
+  match present_mode_of(mode_of_requests(no_install(), live_request_with_digest(live_digest_sha256))) {
+    std.optional.Present { value: m } => match gunbc.host.bringup_run_expectation.ram_expected_digest(mode: m) {
+      std.optional.Absent => true
+      std.optional.Present { value: _ } => false
+    }
+    std.optional.Absent => false
+  }
+}
+
+test fn w_the_disk_mode_names_no_marker_digest() -> Bool {
+  match mode_disk() {
+    std.optional.Present { value: m } => match gunbc.host.bringup_run_expectation.ram_expected_digest(mode: m) {
+      std.optional.Absent => true
+      std.optional.Present { value: _ } => false
+    }
+    std.optional.Absent => false
+  }
 }
 
 test fn w_the_ram_mode_expects_a_matching_marker_on_a_ram_standing() -> Bool {
-  is_expected(gunbc.host.bringup_run_expectation.bringup_expectation(mode: gunbc.host.bringup_run_expectation.BringupRamImage, receipt: receipt(ram_table(), [backing_read("loop0", "/ram/x.img")], marker_matches())))
+  is_expected(expect_in(mode_ram(), ram_table(), [backing_read("loop0", "/ram/x.img")], marker_matches()))
 }
 
 test fn w_the_ram_mode_accepts_the_optical_medium_standing() -> Bool {
-  is_expected(gunbc.host.bringup_run_expectation.ram_image_expectation(receipt: receipt(optical_table(), no_backings(), marker_matches())))
+  is_expected(expect_in(mode_ram(), optical_table(), no_backings(), marker_matches()))
 }
 
 test fn w_the_ram_mode_withholds_an_undetermined_standing() -> Bool {
-  is_withheld_naming(gunbc.host.bringup_run_expectation.ram_image_expectation(receipt: receipt(undetermined_table(), no_backings(), marker_matches())), ["the mount table reading is undetermined"])
+  is_withheld_naming(expect_in(mode_ram(), undetermined_table(), no_backings(), marker_matches()), ["the mount table reading is undetermined"])
 }
 
 test fn w_the_ram_mode_violates_a_block_device_root_naming_the_source() -> Bool {
-  is_violation_naming(gunbc.host.bringup_run_expectation.bringup_expectation(mode: gunbc.host.bringup_run_expectation.BringupRamImage, receipt: receipt(disk_table(), no_backings(), marker_matches())), ["the ram image run found its root on a block device:/dev/sda1"])
+  is_violation_naming(expect_in(mode_ram(), disk_table(), no_backings(), marker_matches()), ["the ram image run found its root on a block device:/dev/sda1"])
 }
 
-test fn w_the_ram_mode_violates_a_missing_marker() -> Bool {
-  is_violation_naming(gunbc.host.bringup_run_expectation.ram_image_expectation(receipt: receipt(ram_table(), [backing_read("loop0", "/ram/x.img")], marker_no_marker())), ["the ram image run found no image marker"])
+test fn w_the_ram_mode_violates_a_missing_marker_without_claiming_proven_absence() -> Bool {
+  is_violation_naming(expect_in(mode_ram(), ram_table(), [backing_read("loop0", "/ram/x.img")], marker_no_marker()), ["no image marker was found or it could not be looked up"])
 }
 
 test fn w_the_ram_mode_violates_an_other_image_marker_naming_the_digest() -> Bool {
-  is_violation_naming(gunbc.host.bringup_run_expectation.ram_image_expectation(receipt: receipt(ram_table(), [backing_read("loop0", "/ram/x.img")], marker_other("0000000000000000"))), ["the image marker names another image:0000000000000000"])
+  is_violation_naming(expect_in(mode_ram(), ram_table(), [backing_read("loop0", "/ram/x.img")], marker_other("0000000000000000")), ["the image marker names another image:0000000000000000"])
 }
 
 test fn w_the_ram_mode_withholds_an_unreadable_marker() -> Bool {
-  is_withheld_naming(gunbc.host.bringup_run_expectation.ram_image_expectation(receipt: receipt(ram_table(), [backing_read("loop0", "/ram/x.img")], marker_unreadable("io error"))), ["the image marker could not be read:io error"])
+  is_withheld_naming(expect_in(mode_ram(), ram_table(), [backing_read("loop0", "/ram/x.img")], marker_unreadable("io error")), ["the image marker could not be read:io error"])
 }
 
 test fn w_the_ram_mode_withholds_when_both_readings_stay_open() -> Bool {
-  is_withheld_naming(gunbc.host.bringup_run_expectation.ram_image_expectation(receipt: receipt(undetermined_table(), no_backings(), marker_unreadable("io error"))), ["the mount table reading is undetermined", "the image marker could not be read:io error"])
+  is_withheld_naming(expect_in(mode_ram(), undetermined_table(), no_backings(), marker_unreadable("io error")), ["the mount table reading is undetermined", "the image marker could not be read:io error"])
 }
 
 test fn w_the_ram_mode_violates_a_block_root_even_with_an_unreadable_marker() -> Bool {
-  is_violation_naming(gunbc.host.bringup_run_expectation.ram_image_expectation(receipt: receipt(disk_table(), no_backings(), marker_unreadable("io error"))), ["the ram image run found its root on a block device:/dev/sda1", "the image marker could not be read:io error"])
+  is_violation_naming(expect_in(mode_ram(), disk_table(), no_backings(), marker_unreadable("io error")), ["the ram image run found its root on a block device:/dev/sda1", "the image marker could not be read:io error"])
 }
 
 test fn w_the_disk_mode_expects_no_marker_on_a_block_device_root() -> Bool {
-  is_expected(gunbc.host.bringup_run_expectation.bringup_expectation(mode: gunbc.host.bringup_run_expectation.BringupDiskInstall, receipt: receipt(disk_table(), no_backings(), marker_no_marker())))
+  is_expected(expect_in(mode_disk(), disk_table(), no_backings(), marker_no_marker()))
 }
 
 test fn w_the_disk_mode_violates_a_ram_standing() -> Bool {
-  is_violation_naming(gunbc.host.bringup_run_expectation.disk_install_expectation(receipt: receipt(ram_table(), [backing_read("loop0", "/ram/x.img")], marker_no_marker())), ["the disk install run mounts no block device outside RAM"])
+  is_violation_naming(expect_in(mode_disk(), ram_table(), [backing_read("loop0", "/ram/x.img")], marker_no_marker()), ["the disk install run mounts no block device outside RAM"])
 }
 
 test fn w_the_disk_mode_violates_the_optical_medium_standing() -> Bool {
-  is_violation_naming(gunbc.host.bringup_run_expectation.disk_install_expectation(receipt: receipt(optical_table(), no_backings(), marker_no_marker())), ["the disk install run mounts only RAM and optical media"])
+  is_violation_naming(expect_in(mode_disk(), optical_table(), no_backings(), marker_no_marker()), ["the disk install run mounts only RAM and optical media"])
 }
 
 test fn w_the_disk_mode_violates_a_present_image_marker() -> Bool {
-  is_violation_naming(gunbc.host.bringup_run_expectation.disk_install_expectation(receipt: receipt(disk_table(), no_backings(), marker_matches())), ["the disk install run carries an image marker"])
+  is_violation_naming(expect_in(mode_disk(), disk_table(), no_backings(), marker_matches()), ["the disk install run carries an image marker"])
 }
 
 test fn w_the_disk_mode_withholds_an_unreadable_marker() -> Bool {
-  is_withheld_naming(gunbc.host.bringup_run_expectation.disk_install_expectation(receipt: receipt(disk_table(), no_backings(), marker_unreadable("io error"))), ["the image marker could not be read:io error"])
+  is_withheld_naming(expect_in(mode_disk(), disk_table(), no_backings(), marker_unreadable("io error")), ["the image marker could not be read:io error"])
 }
 
 test fn w_the_disk_mode_withholds_an_undetermined_standing() -> Bool {
-  is_withheld_naming(gunbc.host.bringup_run_expectation.disk_install_expectation(receipt: receipt(undetermined_table(), no_backings(), marker_no_marker())), ["the mount table reading is undetermined"])
+  is_withheld_naming(expect_in(mode_disk(), undetermined_table(), no_backings(), marker_no_marker()), ["the mount table reading is undetermined"])
 }
