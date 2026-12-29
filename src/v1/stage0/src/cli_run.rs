@@ -37,47 +37,35 @@
 
 use im::HashMap;
 use std::cell::{Cell, RefCell};
-use std::collections::{BTreeMap, BTreeSet, HashSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
-use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, OnceLock, RwLock};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::OnceLock;
 
-use crate::coproduct_reflection::{decl_facts_corpus_walk, DeclFactRaw};
 use crate::module_path_index::{
     parse_module_binding, ModuleBindingOutcome, ModuleBindingRefusal, ParsedModuleBinding,
 };
 use crate::std_node::compiler_recursive_types;
-use crate::std_syntax::LiteralValue;
-use crate::std_types::{is_kernel_type, kernel_type_set, SourceSpan};
+use crate::std_types::kernel_type_set;
+#[cfg(test)]
+use crate::std_types::SourceSpan;
 use crate::v1_compiler_compile;
 use crate::v1_compiler_infer;
-use crate::v1_compiler_infer_env::TypeEnv;
-use crate::v1_compiler_infer_items::{item_kind, ItemInfo, ItemKind, ResolvedGraph, TypedModule};
-use crate::v1_compiler_infer_lookup::global_bare_callable_node;
-use crate::v1_compiler_infer_method::infer_builtin_call_type;
-use crate::v1_compiler_infer_sigs::{lookup_resolved_sig, ResolvedFuncEnv, ResolvedFuncSig};
+use crate::v1_compiler_infer_items::{item_kind, ItemKind, ResolvedGraph};
 use crate::v1_compiler_infer_types::node_declaration_identity;
-use crate::v1_compiler_parse;
-use crate::v1_compiler_tokenize;
 use crate::v1_interpreter;
 use crate::v1_interpreter::str_value;
 use crate::v1_interpreter::Value;
 use crate::v1_rt;
+#[cfg(test)]
+use crate::v1_std_core::is_interpreter_blocking_diagnostic;
 use crate::v1_std_core::{
-    arg_name_at, arg_value, arm_body, arm_pattern, authored_name_at, block_stmts,
-    build_newline_index, byte_to_line_col, diagnostic_to_message, diagnostic_to_span,
-    empty_intern_table, empty_node_list, expr_call_func_at, expr_method_name_at, expr_var_name_at,
-    field_access_base, field_access_field_at, field_init_node_name_at, field_init_node_value,
-    has_child_named, inferred_to_node, intern, is_error_diagnostic,
-    is_interpreter_blocking_diagnostic, let_binding_name_at, let_value, make_error_node,
-    match_arm_nodes, match_scrutinee, method_arg_nodes, method_receiver, module_items, no_span,
-    param_node_name_at, param_node_type_expr, type_reference_identity, CompilerDiagnostic,
-    Connective, ErrorNode, ExprData, ExprErrorKind, InferredNode, InternTable, MatchPattern,
-    NewlineIndex, Node, TypeDeclarationProvenance, TypeReferenceIdentity,
+    authored_name_at, diagnostic_to_message, diagnostic_to_span, empty_intern_table, intern,
+    is_error_diagnostic, type_reference_identity, ErrorNode, InferredNode, InternTable,
+    MatchPattern, NewlineIndex, Node, TypeDeclarationProvenance, TypeReferenceIdentity,
 };
-use serde::Serialize;
 
 mod census_heads;
 mod checker_dependency;
@@ -127,7 +115,6 @@ pub use entry_resolve::{
 };
 mod p1_cohort;
 pub(crate) use census_heads::*;
-pub(crate) use p1_cohort::*;
 #[cfg(any(test, feature = "test_hooks"))]
 mod declared_refs;
 #[cfg(any(test, feature = "test_hooks"))]
@@ -148,7 +135,12 @@ pub use emit_host::{
 };
 mod witness_gates;
 pub use witness_gates::witness_layer_roots;
-pub(crate) use witness_gates::*;
+#[cfg(test)]
+use witness_gates::{
+    witness_admission_entry_function_keys_from_source, witness_admission_manifest_key,
+    witness_exclusion_rows_from_module_source, witness_execution_outcome_label,
+    witness_layer_roots_from_source,
+};
 #[cfg(any(test, feature = "test_hooks"))]
 mod class_b_census;
 mod transport_word;
@@ -209,11 +201,7 @@ mod evaluation_budget_consequence_falsifier_host;
 #[cfg(test)]
 pub(crate) mod test_module_hygiene_bridge;
 
-use crate::closure_identity::{subject_digest_for_closure, transform_content_digest};
-use crate::std_content_hash::fnv1a64_structural_hex_digest;
-use crate::std_interface_summary::{module_key, typed_module_key};
-use crate::std_keyed_roster::{keyed_roster_build, KeyedRosterBuild};
-use crate::std_keyed_row::KeyedRow;
+use crate::closure_identity::subject_digest_for_closure;
 
 #[cfg(test)]
 mod generated_cli_dispatch_allocator_integration_tests {
@@ -4594,20 +4582,6 @@ pub struct ModuleGraphFactsLive {
     // the facts read it, and keeping it only widened the cross-worker snapshot payload (gunbc
     // Cut 4).
     pub(crate) read_refusals: Vec<(String, String)>,
-}
-
-#[cfg(test)]
-static MODULE_GRAPH_FACTS_BUILD_COUNT: std::sync::atomic::AtomicUsize =
-    std::sync::atomic::AtomicUsize::new(0);
-
-#[cfg(test)]
-pub(crate) fn reset_module_graph_facts_build_count_for_test() {
-    MODULE_GRAPH_FACTS_BUILD_COUNT.store(0, std::sync::atomic::Ordering::SeqCst);
-}
-
-#[cfg(test)]
-pub(crate) fn module_graph_facts_build_count_for_test() -> usize {
-    MODULE_GRAPH_FACTS_BUILD_COUNT.load(std::sync::atomic::Ordering::SeqCst)
 }
 
 thread_local! {
@@ -14706,10 +14680,7 @@ mod node_frontier_plumbing_controls {
 
 #[cfg(test)]
 mod module_graph_read_refusal_tests {
-    use super::{
-        build_import_adjacency, build_module_graph_facts_live, default_source_roots,
-        ModuleGraphFactsLive,
-    };
+    use super::{build_import_adjacency, ModuleGraphFactsLive};
     use std::path::PathBuf;
 
     fn workspace_root() -> PathBuf {
@@ -15139,16 +15110,6 @@ pub fn dependency_resolution_facts(
     union_dedup_import_facts_reference_first(reference_edges, import_edges)
 }
 
-// THE PER-FILE UNION AND THE PROGRAM-CLOSURE WALK MOVED INTO THE COMPILER THAT
-// LOADED THE PROGRAM (gunbc.plans.interpreter_back_doors::running-program-closure-is-compiler-generated,
-// manager P1-1 ruling msg_f2535636). `dependency_resolution_facts_at` and
-// `program_source_closure` re-derived the entry's source closure BESIDE the loader -- a second
-// derivation, keyed by the census, silently incomplete for unreadable importers. The closure is
-// now the demand acquisition's admitted result itself: `close_over_layout` records the import
-// capture and the reference demands of its own parses, and
-// `cli_run/demand_acquire.rs::admitted_program_closure` walks THOSE tables per settle round and
-// hands the list to the realization pass. The 1949-vs-1950 census note this function carried is
-// retired with it: the admitted acquisition has one population, and the walk has one authority.
 /// THE SAME UNION, AS AN ACCOUNTED OUTCOME. The review census needs more than rows: it must be
 /// able to tell "this tree's modules import nothing" from "the acquisition refused," and it must
 /// never die at the module-index refusal boundary on the way. This composes the SAME authorities
@@ -15280,113 +15241,6 @@ mod dependency_acquisition_tests {
         }
         let _ = std::fs::remove_dir_all(&root);
     }
-}
-
-/// THE SAME UNION, KEYED BY IMPORTER, BUILT FROM THE SAME PER-FILE HALVES. This answers the edges
-/// whose importer is `importer_path` by composing, for that one file, exactly what
-/// `dependency_resolution_facts` composes for every
-/// file: `import_facts_for_file` (the import half's per-file function) and
-/// `reference_edges_for_file_on_demand` (the reference half's), strict-filtered by
-/// `reference_edges_as_import_facts` and unioned by `union_dedup_import_facts_reference_first`.
-/// Any row returned is the row the population read carries for that path, in the same order.
-///
-/// Import membership is keyed by module. Bare-reference classification requires the
-/// pool's full name population. Excluded, out-of-root and unreadable importers
-/// contribute no rows, as in the population query.
-pub fn dependency_resolution_facts_at(
-    pool_roots: &[String],
-    importer_path: &str,
-    exclude_substrings: &[String],
-) -> Vec<ImportResolutionFactRaw> {
-    if is_excluded_import_path(importer_path, exclude_substrings) {
-        return Vec::new();
-    }
-    let abs_pool_roots = pool_roots_abs(pool_roots);
-    let file = process_workspace_root().join(importer_path);
-    if !abs_pool_roots
-        .iter()
-        .any(|root| file.starts_with(Path::new(root)))
-    {
-        return Vec::new();
-    }
-    let Ok(content) = std::fs::read_to_string(&file) else {
-        return Vec::new();
-    };
-    let import_edges = entry_resolve::import_facts_for_file(importer_path, &content, |module| {
-        keyed_module_lookup::keyed_module_path(&abs_pool_roots, module).is_some()
-    });
-    let reference_edges = match entry_resolve::reference_edges_for_file_on_demand(
-        importer_path,
-        Some(&content),
-        || entry_resolve::reference_pool_names(pool_roots),
-    ) {
-        entry_resolve::FileReferenceEdges::Edges(edges) => {
-            reference_edges_as_import_facts(&edges, /* strict */ true)
-        }
-        entry_resolve::FileReferenceEdges::Unaccounted(_) => Vec::new(),
-    };
-    union_dedup_import_facts_reference_first(reference_edges, import_edges)
-}
-
-/// THE RUNNING PROGRAM'S SOURCE CLOSURE, ANSWERED BY THE COMPILER THAT LOADED IT.
-///
-/// One walk over one edge relation: the module-file paths reachable from `entry_path`, where each
-/// importer's edges are the rows [`dependency_resolution_facts_at`] produces for that one file
-/// (the keyed narrowing of [`dependency_resolution_facts`] — import half plus strict-tier reference
-/// half, reference-first deduped, rows in the order the population read carries them), and each
-/// edge's target module is resolved to a path by the keyed module census
-/// [`keyed_module_lookup::keyed_module_path`]. Nothing here re-derives an edge relation or a tier:
-/// it composes the compiler's own definitions and is the only place the walk exists.
-///
-/// THE RESULT IS AN ORDERED LIST AND THE ORDER IS THE CONTRACT. The BFS seeds `[entry_path]` and
-/// appends first-seen targets in discovery order, neighbour order being the edge order above.
-/// `gunbc.fleet.fleet_converge_plan_cli` hands exactly this list to
-/// `FleetConvergePlanSourceClosure { paths, .. }`, and `dag/gunbc/fleet/fleet_converge_receipt.dag`
-/// `fleet_converge_plan_receipt_closure_identity_suffix` joins `paths` WITH `join(paths, ",")` in
-/// recorded order into the v2 receipt's identity hash. A re-sort — or any other normalization —
-/// is a different receipt, and the decoder refuses it. So this returns discovery order, not sorted
-/// order, and a consumer that wants a set sorts for itself and says so.
-///
-/// A target the keyed census does not carry contributes no edge. That is not a smoothing: it is
-/// the whole difference between this closure (1949 on the fleet-converge plan CLI entry) and the
-/// loader's import adjacency (1950), the extra module being
-/// `dag/gunbc/layout_namespace_row/gunbc_tree.dag`, which no file imports and which the keyed
-/// census refuses at that path while the pool-index census accepts it. Both findings are on the
-/// record as `gunbc.integration_concern` rows; neither is fixed here, because fixing one would
-/// move a receipt this function must leave untouched.
-///
-/// REACH. This is reached from the compiler-realized realization row (`v1.compiler.infer`
-/// `synthesize_realization`, the argument-free row keyed by
-/// `v2.lens.module_graph::running_program_source_closure`) and from nothing else: a program asks
-/// for its own source closure by CONTAINING the call, and the compiler answers with a synthesized
-/// item — `gunbc.plans.interpreter_back_doors`, layer 1. It is deliberately not registered as a
-/// user-facing primitive: at run time a pool scan answering "what is in the program" is the tree
-/// answering for a program, which is the back door this item closes.
-pub(crate) fn program_source_closure(
-    entry_path: &str,
-    pool_roots: &[String],
-    exclude_substrings: &[String],
-) -> Vec<String> {
-    let abs_pool_roots = entry_resolve::pool_roots_abs(pool_roots);
-    let mut reached: Vec<String> = Vec::new();
-    let mut seen: HashSet<String> = HashSet::new();
-    let mut queue: VecDeque<String> = VecDeque::new();
-    seen.insert(entry_path.to_string());
-    reached.push(entry_path.to_string());
-    queue.push_back(entry_path.to_string());
-    while let Some(importer) = queue.pop_front() {
-        for fact in dependency_resolution_facts_at(pool_roots, &importer, exclude_substrings) {
-            if let Some(target_path) =
-                keyed_module_lookup::keyed_module_path(&abs_pool_roots, &fact.import_module)
-            {
-                if seen.insert(target_path.clone()) {
-                    reached.push(target_path.clone());
-                    queue.push_back(target_path);
-                }
-            }
-        }
-    }
-    reached
 }
 
 /// THE UNION, ONCE. Reference-first exact dedup over `{path, import_module, target_declared}`,
@@ -16333,47 +16187,6 @@ mod reference_edge_producer_tests {
             .collect();
         assert_eq!(consumer_targets, vec!["frontier"]);
         let _ = std::fs::remove_dir_all(&root);
-    }
-
-    fn str_list_value(items: &[String]) -> crate::v1_interpreter::Value {
-        super::list_value_from_vec(
-            items
-                .iter()
-                .map(|s| crate::v1_interpreter::str_value(s.clone()))
-                .collect(),
-        )
-    }
-
-    fn edge_from_record(
-        ctx: &crate::v1_interpreter::InterpContext,
-        value: &crate::v1_interpreter::Value,
-    ) -> (String, String) {
-        let crate::v1_interpreter::Value::Record { fields, .. } = value else {
-            panic!("expected ModuleDependencyEdge record, got {value}");
-        };
-        let path = match ctx.field(fields, "path") {
-            Some(crate::v1_interpreter::Value::Str(s)) => s.to_string(),
-            other => panic!("path field: {other:?}"),
-        };
-        let target = match ctx.field(fields, "target_module") {
-            Some(crate::v1_interpreter::Value::Str(s)) => s.to_string(),
-            other => panic!("target_module field: {other:?}"),
-        };
-        (path, target)
-    }
-
-    // The list decode is the interpreter's one authority, which reads every List<T> realization
-    // (host Value::List and the FreeMonoid Cons/Empty spelling); a local Cons-only decoder here
-    // went stale when dependency_resolution_facts moved to the host and returned Value::List.
-    fn dependency_edges_from_list(
-        ctx: &crate::v1_interpreter::InterpContext,
-        value: &crate::v1_interpreter::Value,
-    ) -> Vec<(String, String)> {
-        crate::v1_interpreter::free_monoid_to_vec(value)
-            .unwrap_or_else(|| panic!("expected a List<ModuleDependencyEdge>, got {value}"))
-            .iter()
-            .map(|edge| edge_from_record(ctx, edge))
-            .collect()
     }
 }
 

@@ -679,8 +679,6 @@ pub fn import_closure_from_adjacency(
 pub(crate) fn build_module_graph_facts_live_uncached(
     pool_roots: &[String],
 ) -> ModuleGraphFactsLive {
-    #[cfg(test)]
-    MODULE_GRAPH_FACTS_BUILD_COUNT.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
     const EXCLUDE: &[String] = &[];
     let roots = pool_roots_for_module_graph_closure(pool_roots);
     // FIVE ROWS, EACH NET OF THE OTHERS. The import-edge facts are the module path index's first
@@ -1401,10 +1399,6 @@ pub(crate) fn import_resolution_facts_walk(
     }
 }
 
-/// THE PER-FILE HALF of `import_resolution_facts`: one importer's `import` lines, each marked
-/// declared or not against the pool's module index. One authority for both demands on it -- the
-/// population walk above maps it over every importer file, and
-/// `cli_run` `dependency_resolution_facts_at` asks it for one.
 pub(crate) fn import_facts_for_file(
     rel: &str,
     content: &str,
@@ -1550,21 +1544,6 @@ impl ReferencePoolNames {
     }
 }
 
-/// The name index for a consumer that holds no resolve index (the whole-pool selection tier's
-/// affected-set demand): its own heads walk over the roots, into the same derivation.
-///
-/// A ledger row directory whose roster cannot be derived is not a tolerable read miss: a short
-/// pool-name set would silently drop the roster module's names. This wrapper keeps that refusal
-/// fatal for its legacy consumers, while the accounted variant below hands the SAME located
-/// refusal to callers — the review census — that must contain it as an outcome, not die at it.
-pub(crate) fn reference_pool_names(pool_roots: &[String]) -> Rc<ReferencePoolNames> {
-    reference_pool_names_accounted(pool_roots).unwrap_or_else(|cause| panic!("{cause}"))
-}
-
-/// The same walk, with the roster-derivation refusal carried as a value: `Err(cause)` names the
-/// located failure (`acquire_dir_files`' own words — the path, the reserved identity, the fix).
-/// An accountable consumer turns that into its own typed refusal; nothing here shortens the
-/// pool silently, and nothing here exits the process.
 pub(crate) fn reference_pool_names_accounted(
     pool_roots: &[String],
 ) -> Result<Rc<ReferencePoolNames>, String> {
@@ -1895,26 +1874,9 @@ pub(crate) fn reference_edges_for_file(
     content: Option<&str>,
     names: &ReferencePoolNames,
 ) -> FileReferenceEdges {
-    reference_edges_for_file_on_demand(rel, content, || names)
-}
-
-/// The same per-file answer with the pool name index DEMANDED rather than supplied. An unreadable
-/// file is decided from its own bytes and never builds the whole-pool heads index. EVERY readable
-/// file, import-bearing or not, answers its reference edges: an `import` line declares some of a
-/// module's dependencies, not all of them (`v2.std.artifact` imports three modules and reaches
-/// `v2.std.refinement` only by qualified reference), so imports never own a file's edge set.
-pub(crate) fn reference_edges_for_file_on_demand<
-    R: std::ops::Deref<Target = ReferencePoolNames>,
->(
-    rel: &str,
-    content: Option<&str>,
-    names: impl FnOnce() -> R,
-) -> FileReferenceEdges {
     let Some(content) = content else {
         return FileReferenceEdges::Unaccounted("unreadable".to_string());
     };
-    let names = names();
-    let names: &ReferencePoolNames = &names;
     let Some(self_module) = extract_module_path(content) else {
         return FileReferenceEdges::Unaccounted("no-module-line".to_string());
     };
