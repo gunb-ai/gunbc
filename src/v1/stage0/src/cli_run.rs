@@ -18438,6 +18438,7 @@ mod peel_alias_fixpoint_termination {
                 file_modules: empty_index.file_modules.clone(),
                 module_named_imports: empty_index.module_named_imports.clone(),
                 module_imports: empty_index.module_imports.clone(),
+                qualified_projections: empty_index.qualified_projections.clone(),
             });
             let env = std::rc::Rc::new(crate::v1_compiler_infer_env::TypeEnv {
                 module_path: "".to_string(),

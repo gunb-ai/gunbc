@@ -90,10 +90,12 @@ pub use crate::v1_compiler_infer_emit_info::{
     EmitDeclarations, EmitGraphInfo, EmitInfoBuildState, TypeSummaryIndex,
 };
 use crate::v1_compiler_infer_env::GlobalBareLookupState::*;
+use crate::v1_compiler_infer_env::QualifiedProjections::*;
 use crate::v1_compiler_infer_env::TypeReferenceDeclarationReading::*;
 pub use crate::v1_compiler_infer_env::{
     CensusImportRow, GlobalBareCandidate, GlobalBareLookupState, GuardedTypeEnvCacheMerge,
-    SymbolIndex, TypeBinding, TypeEnv, TypeEnvCache, TypeReferenceDeclarationReading,
+    QualifiedProjections, SymbolIndex, TypeBinding, TypeEnv, TypeEnvCache,
+    TypeReferenceDeclarationReading,
 };
 use crate::v1_compiler_infer_items::ItemKind::*;
 use crate::v1_compiler_infer_items::ModuleTypecheckProgress::*;
@@ -17638,10 +17640,10 @@ pub fn qualified_or_service_projection(
                     crate::v1_compiler_infer_env::qualified_all_but_last(spine.dotted.clone());
                 match indexed_variant_owner(decl.clone(), spine.dotted.clone(), scope.clone()) {
                     Some(owner) => {
-                        let parent = crate::v1_compiler_infer_env::qualified_projection_decl_node(
-                            owner.clone(),
-                            owner_module.clone(),
+                        let parent = crate::v1_compiler_infer_env::census_qualified_projection(
                             scope.type_env.symbol_index.clone(),
+                            spine.dotted.clone(),
+                            owner.clone(),
                             scope.type_env.source_indices.clone(),
                         );
                         let binding = Rc::new(VarBindingKind::VariantValueBinding {
@@ -17673,7 +17675,7 @@ pub fn qualified_or_service_projection(
                         };
                         let declared = crate::v1_compiler_infer_env::qualify_borrowed_type_names(
                             raw,
-                            owner_module.clone(),
+                            owner_module,
                             scope.type_env.clone(),
                             v1_rt::rc_empty_map::<String, bool>(),
                             false,
@@ -35736,6 +35738,7 @@ pub fn build_symbol_index_census_raw_nodes(
                 String,
                 Rc<Vec<Rc<crate::v1_compiler_infer_env::CensusImportRow>>>,
             >(),
+            qualified_projections: Rc::new(QualifiedProjections::QualifiedProjectionsUnderived),
         })
     }
 }
@@ -35759,6 +35762,7 @@ pub fn build_symbol_index_census_raw(
             file_modules: raw.file_modules.clone(),
             module_named_imports: raw.module_named_imports.clone(),
             module_imports: census_module_import_rows(modules.clone(), source_indices.clone()),
+            qualified_projections: Rc::new(QualifiedProjections::QualifiedProjectionsUnderived),
         })
     }
 }
@@ -36383,6 +36387,7 @@ v1_rt::rc_map_insert(acc.clone(), k.clone(), Rc::new(GlobalBareLookupState::Glob
             file_modules: index.file_modules.clone(),
             module_named_imports: index.module_named_imports.clone(),
             module_imports: index.module_imports.clone(),
+            qualified_projections: Rc::new(QualifiedProjections::QualifiedProjectionsUnderived),
         })
     }
 }
@@ -36435,6 +36440,7 @@ pub fn census_with_resolved_fn_sigs(
             file_modules: fill.file_modules.clone(),
             module_named_imports: fill.module_named_imports.clone(),
             module_imports: fill.module_imports.clone(),
+            qualified_projections: Rc::new(QualifiedProjections::QualifiedProjectionsUnderived),
         })
     }
 }
@@ -36445,7 +36451,14 @@ pub fn build_symbol_index_census(
 ) -> Rc<SymbolIndex> {
     {
         let raw = build_symbol_index_census_raw(modules, source_indices.clone());
-        census_with_resolved_fn_sigs(raw, source_indices.clone())
+        let raw_carried = crate::v1_compiler_infer_env::symbol_index_with_qualified_projections(
+            raw,
+            source_indices.clone(),
+        );
+        crate::v1_compiler_infer_env::symbol_index_with_qualified_projections(
+            census_with_resolved_fn_sigs(raw_carried, source_indices.clone()),
+            source_indices.clone(),
+        )
     }
 }
 
@@ -36455,7 +36468,14 @@ pub fn build_symbol_index_census_nodes(
 ) -> Rc<SymbolIndex> {
     {
         let raw = build_symbol_index_census_raw_nodes(module_nodes, source_indices.clone());
-        census_with_resolved_fn_sigs(raw, source_indices.clone())
+        let raw_carried = crate::v1_compiler_infer_env::symbol_index_with_qualified_projections(
+            raw,
+            source_indices.clone(),
+        );
+        crate::v1_compiler_infer_env::symbol_index_with_qualified_projections(
+            census_with_resolved_fn_sigs(raw_carried, source_indices.clone()),
+            source_indices.clone(),
+        )
     }
 }
 
@@ -36714,6 +36734,7 @@ pub fn symbol_index_with_bare_fill(
                 tree.module_imports.clone(),
                 closure.module_imports.clone(),
             ),
+            qualified_projections: Rc::new(QualifiedProjections::QualifiedProjectionsUnderived),
         })
     }
 }

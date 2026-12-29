@@ -179,7 +179,12 @@ type SymbolIndex {
   file_modules: Map<String, String>
   module_named_imports: Map<String, Map<String, String>>
   module_imports: Map<String, List<CensusImportRow>>
+  qualified_projections: QualifiedProjections
 }
+
+type QualifiedProjections
+  = QualifiedProjectionsCarried { by_name: Map<String, v1.std.core.Node>, reads: ProjectionReads }
+  | QualifiedProjectionsUnderived
 
 type CensusImportRow {
   src_module: String
@@ -191,7 +196,7 @@ type Scope {
 }
 
 fn empty_symbol_index() -> SymbolIndex {
-  SymbolIndex { entries: empty_map(), global_bare: empty_map(), services: empty_map(), transparent_alias_rep: empty_map(), alias_cycles: empty_map(), type_head_exposures: empty_map(), file_modules: empty_map(), module_named_imports: empty_map(), module_imports: empty_map() }
+  SymbolIndex { entries: empty_map(), global_bare: empty_map(), services: empty_map(), transparent_alias_rep: empty_map(), alias_cycles: empty_map(), type_head_exposures: empty_map(), file_modules: empty_map(), module_named_imports: empty_map(), module_imports: empty_map(), qualified_projections: QualifiedProjectionsCarried { by_name: empty_map(), reads: no_projection_reads() } }
 }
 
 fn empty_type_env() -> TypeEnv {
@@ -323,6 +328,18 @@ fn symbol_index_track_global_bare(
   }
 }
 
+fn projections_after_insert(state: QualifiedProjections, entry_key: String, bare_name: String, resolved: v1.std.core.Node) -> QualifiedProjections {
+  match state {
+    QualifiedProjectionsCarried { by_name: carried, reads: read } =>
+      if entry_has_qualified_projection(n: resolved) || map_has(read.entry_keys, entry_key) || (bare_name != "" && map_has(read.bare_names, bare_name)) {
+        QualifiedProjectionsUnderived
+      } else {
+        QualifiedProjectionsCarried { by_name: map_insert(carried, entry_key, resolved), reads: read }
+      }
+    QualifiedProjectionsUnderived => QualifiedProjectionsUnderived
+  }
+}
+
 fn symbol_index_insert(index: SymbolIndex, qualified_name: String, resolved: v1.std.core.Node) -> SymbolIndex {
   SymbolIndex {
     entries: map_insert(index.entries, qualified_name, resolved),
@@ -333,7 +350,8 @@ fn symbol_index_insert(index: SymbolIndex, qualified_name: String, resolved: v1.
     type_head_exposures: index.type_head_exposures,
     file_modules: index.file_modules,
     module_named_imports: index.module_named_imports,
-    module_imports: index.module_imports
+    module_imports: index.module_imports,
+    qualified_projections: projections_after_insert(state: index.qualified_projections, entry_key: qualified_name, bare_name: "", resolved: resolved)
   }
 }
 
@@ -347,7 +365,8 @@ fn symbol_index_insert_decl(index: SymbolIndex, module_path: String, binding: Ty
     type_head_exposures: index.type_head_exposures,
     file_modules: index.file_modules,
     module_named_imports: index.module_named_imports,
-    module_imports: index.module_imports
+    module_imports: index.module_imports,
+    qualified_projections: projections_after_insert(state: index.qualified_projections, entry_key: concat(module_path, ".", binding.name), bare_name: binding.name, resolved: binding.resolved)
   }
 }
 
@@ -361,7 +380,8 @@ fn symbol_index_insert_service(index: SymbolIndex, name: String, module_path: St
     type_head_exposures: index.type_head_exposures,
     file_modules: index.file_modules,
     module_named_imports: index.module_named_imports,
-    module_imports: index.module_imports
+    module_imports: index.module_imports,
+    qualified_projections: index.qualified_projections
   }
 }
 
@@ -692,6 +712,10 @@ fn lookup_binding_after_global_bare(env: TypeEnv, name: String) -> TypeBinding? 
 }
 
 fn qualified_projection_decl_node(n: v1.std.core.Node, module_path: String, census: SymbolIndex, source_indices: Map<String, v1.std.core.NewlineIndex>) -> v1.std.core.Node {
+  qualified_projection_reading(n: n, module_path: module_path, census: census, source_indices: source_indices).node
+}
+
+fn qualified_projection_reading(n: v1.std.core.Node, module_path: String, census: SymbolIndex, source_indices: Map<String, v1.std.core.NewlineIndex>) -> ReadNode {
   qualified_projection_decl_node_within(n: n, module_path: module_path, census: census, source_indices: source_indices, fuel: projected_reference_settle_fuel())
 }
 
@@ -699,7 +723,47 @@ fn projected_reference_settle_fuel() -> Int {
   8
 }
 
-fn qualified_projection_decl_node_within(n: v1.std.core.Node, module_path: String, census: SymbolIndex, source_indices: Map<String, v1.std.core.NewlineIndex>, fuel: Int) -> v1.std.core.Node {
+type ProjectionReads {
+  bare_names: Map<String, Bool>
+  entry_keys: Map<String, Bool>
+}
+
+type ReadNode {
+  node: v1.std.core.Node
+  reads: ProjectionReads
+}
+
+type ReadInferred {
+  inferred: v1.std.core.InferredNode?
+  reads: ProjectionReads
+}
+
+type ReadChildren {
+  nodes: List<v1.std.core.Node>
+  reads: ProjectionReads
+}
+
+fn no_projection_reads() -> ProjectionReads {
+  ProjectionReads { bare_names: empty_map(), entry_keys: empty_map() }
+}
+
+fn reads_with_bare_name(reads: ProjectionReads, name: String) -> ProjectionReads {
+  ProjectionReads { bare_names: map_insert(reads.bare_names, name, true), entry_keys: reads.entry_keys }
+}
+
+fn reads_with_entry_key(reads: ProjectionReads, key: String) -> ProjectionReads {
+  ProjectionReads { bare_names: reads.bare_names, entry_keys: map_insert(reads.entry_keys, key, true) }
+}
+
+fn reads_merged(left: ProjectionReads, right: ProjectionReads) -> ProjectionReads {
+  ProjectionReads { bare_names: map_merge(left.bare_names, right.bare_names), entry_keys: map_merge(left.entry_keys, right.entry_keys) }
+}
+
+fn declaration_ref_bare_name(decl: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> String {
+  v1.std.core.qualified_last_segment(name: v1.std.core.authored_name_at(source_indices: source_indices, node: decl))
+}
+
+fn qualified_projection_decl_node_within(n: v1.std.core.Node, module_path: String, census: SymbolIndex, source_indices: Map<String, v1.std.core.NewlineIndex>, fuel: Int) -> ReadNode {
   let param_names = n.params |> map(p => v1.std.core.authored_name_at(source_indices: source_indices, node: p))
   let excluded = fold(
     param_names,
@@ -707,34 +771,38 @@ fn qualified_projection_decl_node_within(n: v1.std.core.Node, module_path: Strin
     f: (acc, nm) => map_insert(acc, nm, true)
   )
   let env = census_declaration_type_env(census: census, module_path: module_path, tp_names: param_names, source_indices: source_indices)
-  let qualified = qualify_decl_reference_positions(n: n, owner_module_path: module_path, env: env, excluded: excluded, keep_existing_occurrence: true)
-  let walked = settle_projected_reference_positions(n: qualified, owner_module_path: module_path, env: env, excluded: excluded, fuel: fuel)
-  match walked.declaration {
+  let qualified = qualify_decl_reference_positions_reading(n: n, owner_module_path: module_path, env: env, excluded: excluded, keep_existing_occurrence: true, reads: no_projection_reads())
+  let walked = settle_projected_reference_positions(n: qualified.node, owner_module_path: module_path, env: env, excluded: excluded, fuel: fuel, reads: qualified.reads)
+  match walked.node.declaration {
     Present { value: _ } => walked
     Absent =>
-      match declaration_ref_of_declaration_node(decl: walked, source_indices: source_indices, env: env) {
-        Present { value: d } => projection_node_with_declaration(n: walked, declaration: d)
-        Absent => walked
+      let reads = reads_with_bare_name(reads: walked.reads, name: declaration_ref_bare_name(decl: walked.node, source_indices: source_indices))
+      match declaration_ref_of_declaration_node(decl: walked.node, source_indices: source_indices, env: env) {
+        Present { value: d } => ReadNode { node: projection_node_with_declaration(n: walked.node, declaration: d), reads: reads }
+        Absent => ReadNode { node: walked.node, reads: reads }
       }
   }
 }
 
-fn settle_projected_reference_positions(n: v1.std.core.Node, owner_module_path: String, env: TypeEnv, excluded: Map<String, Bool>, fuel: Int) -> v1.std.core.Node {
+fn settle_projected_reference_positions(n: v1.std.core.Node, owner_module_path: String, env: TypeEnv, excluded: Map<String, Bool>, fuel: Int, reads: ProjectionReads) -> ReadNode {
   let settled_inferred = match n.inferred {
     Present { value: v1.std.core.Resolved { node: t } } =>
-      Present { value: v1.std.core.Resolved { node: settle_projected_reference(t: t, env: env, excluded: excluded, fuel: fuel) } }
-    _ => n.inferred
+      let w = settle_projected_reference(t: t, env: env, excluded: excluded, fuel: fuel, reads: reads)
+      ReadInferred { inferred: Present { value: v1.std.core.Resolved { node: w.node } }, reads: w.reads }
+    _ => ReadInferred { inferred: n.inferred, reads: reads }
   }
   let refinement_base = is_where_refinement_node(n: n)
-  let settled_children = n.children |> map(c =>
+  let settled_children = fold(n.children, init: ReadChildren { nodes: [], reads: settled_inferred.reads }, f: (acc, c) =>
     if refinement_base {
-      let base = qualify_borrowed_type_names(n: c, owner_module_path: owner_module_path, env: env, excluded: excluded, keep_existing_occurrence: true)
-      settle_projected_reference(t: base, env: env, excluded: excluded, fuel: fuel)
+      let base = qualify_borrowed_type_names_reading(n: c, owner_module_path: owner_module_path, env: env, excluded: excluded, keep_existing_occurrence: true, reads: acc.reads)
+      let w = settle_projected_reference(t: base.node, env: env, excluded: excluded, fuel: fuel, reads: base.reads)
+      ReadChildren { nodes: concat(acc.nodes, [w.node]), reads: w.reads }
     } else {
-      settle_projected_reference_positions(n: c, owner_module_path: owner_module_path, env: env, excluded: excluded, fuel: fuel)
+      let w = settle_projected_reference_positions(n: c, owner_module_path: owner_module_path, env: env, excluded: excluded, fuel: fuel, reads: acc.reads)
+      ReadChildren { nodes: concat(acc.nodes, [w.node]), reads: w.reads }
     }
   )
-  node_with_children_carried(n: node_with_inferred_carried(n: n, inferred: settled_inferred), children: settled_children)
+  ReadNode { node: node_with_children_carried(n: node_with_inferred_carried(n: n, inferred: settled_inferred.inferred), children: settled_children.nodes), reads: settled_children.reads }
 }
 
 fn projected_reference_is_unsettled(t: v1.std.core.Node, name: String, excluded: Map<String, Bool>) -> Bool {
@@ -757,36 +825,39 @@ fn projected_reference_with_cardinality(settled: v1.std.core.Node, reference: v1
   if reference.return_cardinality == v1.std.core.CardOptional { v1.std.core.with_optional_cardinality(n: settled) } else { settled }
 }
 
-fn settle_projected_reference(t: v1.std.core.Node, env: TypeEnv, excluded: Map<String, Bool>, fuel: Int) -> v1.std.core.Node {
+fn settle_projected_reference(t: v1.std.core.Node, env: TypeEnv, excluded: Map<String, Bool>, fuel: Int, reads: ProjectionReads) -> ReadNode {
   let name = v1.std.core.authored_name_at(source_indices: env.source_indices, node: t)
   if fuel <= 0 || !projected_reference_is_unsettled(t: t, name: name, excluded: excluded) {
-    t
+    ReadNode { node: t, reads: reads }
   } else {
     let owner = qualified_all_but_last(name: name)
+    let looked = reads_with_entry_key(reads: reads, key: name)
     match symbol_index_lookup(index: env.symbol_index, qualified_name: name) {
-      Absent => t
+      Absent => ReadNode { node: t, reads: looked }
       Present { value: decl } =>
         match transparent_alias_rhs(pre: decl) {
           Present { value: rhs } =>
-            if declaration_is_nominal_opaque(decl: decl) { t } else {
+            if declaration_is_nominal_opaque(decl: decl) { ReadNode { node: t, reads: looked } } else {
               let owner_env = census_declaration_type_env(census: env.symbol_index, module_path: owner, tp_names: [], source_indices: env.source_indices)
-              let rhs_qualified = qualify_borrowed_type_names(n: rhs, owner_module_path: owner, env: owner_env, excluded: empty_map(), keep_existing_occurrence: true)
-              let through = settle_projected_reference(t: rhs_qualified, env: owner_env, excluded: empty_map(), fuel: fuel - 1)
-              if projected_reference_is_kernel_leaf(n: through, source_indices: env.source_indices) {
-                projected_reference_with_cardinality(settled: through, reference: t)
-              } else { t }
+              let rhs_qualified = qualify_borrowed_type_names_reading(n: rhs, owner_module_path: owner, env: owner_env, excluded: empty_map(), keep_existing_occurrence: true, reads: looked)
+              let through = settle_projected_reference(t: rhs_qualified.node, env: owner_env, excluded: empty_map(), fuel: fuel - 1, reads: rhs_qualified.reads)
+              if projected_reference_is_kernel_leaf(n: through.node, source_indices: env.source_indices) {
+                ReadNode { node: projected_reference_with_cardinality(settled: through.node, reference: t), reads: through.reads }
+              } else { ReadNode { node: t, reads: through.reads } }
             }
           Absent =>
             match census_refinement_rhs(decl: decl) {
               Present { value: rhs } =>
                 let owner_env = census_declaration_type_env(census: env.symbol_index, module_path: owner, tp_names: [], source_indices: env.source_indices)
-                let settled = projection_with_declaring_identity(identity: decl, structural: settle_projected_reference_positions(n: rhs, owner_module_path: owner, env: owner_env, excluded: empty_map(), fuel: fuel - 1))
+                let structural = settle_projected_reference_positions(n: rhs, owner_module_path: owner, env: owner_env, excluded: empty_map(), fuel: fuel - 1, reads: looked)
+                let settled = projection_with_declaring_identity(identity: decl, structural: structural.node)
+                let identified_reads = reads_with_bare_name(reads: structural.reads, name: declaration_ref_bare_name(decl: decl, source_indices: env.source_indices))
                 let identified = match declaration_ref_of_declaration_node(decl: decl, source_indices: env.source_indices, env: owner_env) {
                   Present { value: d } => projection_node_with_declaration(n: settled, declaration: d)
                   Absent => settled
                 }
-                projected_reference_with_cardinality(settled: identified, reference: t)
-              Absent => t
+                ReadNode { node: projected_reference_with_cardinality(settled: identified, reference: t), reads: identified_reads }
+              Absent => ReadNode { node: t, reads: looked }
             }
         }
     }
@@ -861,30 +932,77 @@ fn node_with_inferred_carried(n: v1.std.core.Node, inferred: v1.std.core.Inferre
 fn lookup_qualified_module_projection(env: TypeEnv, name: String) -> TypeBinding? {
   match symbol_index_lookup(index: env.symbol_index, qualified_name: name) {
     Present { value: resolved } =>
-      if resolved.connective == v1.std.core.Disj || resolved.connective == v1.std.core.Conj {
-        Present {
-          value: TypeBinding {
-            name: name,
-            resolved: qualified_projection_decl_node(
-              n: resolved,
-              module_path: qualified_all_but_last(name: name),
-              census: env.symbol_index,
-              source_indices: env.source_indices
-            ),
-            provenance: std.induction.SubValueUnknown, alias_rhs: none
-          }
-        }
-      } else {
-        Present {
-          value: TypeBinding {
-            name: name,
-            resolved: resolved,
-            provenance: std.induction.SubValueUnknown, alias_rhs: none
-          }
+      Present {
+        value: TypeBinding {
+          name: name,
+          resolved: census_qualified_projection(index: env.symbol_index, qualified_name: name, resolved: resolved, source_indices: env.source_indices),
+          provenance: std.induction.SubValueUnknown, alias_rhs: none
         }
       }
     Absent => Absent
   }
+}
+
+fn entry_has_qualified_projection(n: v1.std.core.Node) -> Bool {
+  n.connective == v1.std.core.Disj || n.connective == v1.std.core.Conj
+}
+
+fn derived_qualified_projection(index: SymbolIndex, qualified_name: String, resolved: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> v1.std.core.Node {
+  qualified_projection_decl_node(n: resolved, module_path: qualified_all_but_last(name: qualified_name), census: index, source_indices: source_indices)
+}
+
+fn census_qualified_projection(index: SymbolIndex, qualified_name: String, resolved: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> v1.std.core.Node {
+  if !entry_has_qualified_projection(n: resolved) {
+    resolved
+  } else {
+    match index.qualified_projections {
+      QualifiedProjectionsCarried { by_name: carried, reads: _ } =>
+        match map_get(carried, qualified_name) {
+          Present { value: projected } => projected
+          Absent => census_projection_refusal(qualified_name: qualified_name, resolved: resolved, cause: "the census carries no projection for this entry")
+        }
+      QualifiedProjectionsUnderived => census_projection_refusal(qualified_name: qualified_name, resolved: resolved, cause: "the census was read before symbol_index_with_qualified_projections filled it")
+    }
+  }
+}
+
+fn census_projection_refusal(qualified_name: String, resolved: v1.std.core.Node, cause: String) -> v1.std.core.Node {
+  let _ = trace_mark(concat("census.qualified_projection.refused ", qualified_name))
+  v1.std.core.make_expr_error_node(
+    occurrence_identity: std.occurrence_identity.OccurrenceSynthetic,
+    kind: v1.std.core.SemanticExprError,
+    message: concat("qualified projection of '", qualified_name, "' refused: ", cause),
+    span: resolved.span
+  )
+}
+
+fn symbol_index_with_projection_state(index: SymbolIndex, state: QualifiedProjections) -> SymbolIndex {
+  SymbolIndex {
+    entries: index.entries, global_bare: index.global_bare, services: index.services,
+    transparent_alias_rep: index.transparent_alias_rep, alias_cycles: index.alias_cycles,
+    type_head_exposures: index.type_head_exposures, file_modules: index.file_modules,
+    module_named_imports: index.module_named_imports, module_imports: index.module_imports,
+    qualified_projections: state
+  }
+}
+
+type ProjectionFill {
+  by_name: Map<String, v1.std.core.Node>
+  reads: ProjectionReads
+}
+
+fn symbol_index_with_qualified_projections(index: SymbolIndex, source_indices: Map<String, v1.std.core.NewlineIndex>) -> SymbolIndex {
+  let filled = fold(map_keys(index.entries), init: ProjectionFill { by_name: empty_map(), reads: no_projection_reads() }, f: (acc, k) =>
+    match map_get(index.entries, k) {
+      Present { value: resolved } =>
+        if entry_has_qualified_projection(n: resolved) {
+          let projected = qualified_projection_reading(n: resolved, module_path: qualified_all_but_last(name: k), census: index, source_indices: source_indices)
+          ProjectionFill { by_name: map_insert(acc.by_name, k, projected.node), reads: reads_merged(left: acc.reads, right: projected.reads) }
+        } else { acc }
+      Absent => acc
+    }
+  )
+  symbol_index_with_projection_state(index: index, state: QualifiedProjectionsCarried { by_name: filled.by_name, reads: filled.reads })
 }
 
 type SegmentLcpScan {
@@ -1031,19 +1149,34 @@ fn borrowed_generic_param_names(params: List<v1.std.core.Node>, source_indices: 
 }
 
 fn qualify_decl_reference_positions(n: v1.std.core.Node, owner_module_path: String, env: TypeEnv, excluded: Map<String, Bool>, keep_existing_occurrence: Bool) -> v1.std.core.Node {
-  let inf2 = qualify_borrowed_inferred(inferred: n.inferred, owner_module_path: owner_module_path, env: env, excluded: excluded, keep_existing_occurrence: keep_existing_occurrence)
-  let ch2 = n.children |> map(c => qualify_decl_reference_positions(n: c, owner_module_path: owner_module_path, env: env, excluded: excluded, keep_existing_occurrence: keep_existing_occurrence))
-  let step1 = if keep_existing_occurrence { node_with_inferred_carried(n: n, inferred: inf2) } else { node_with_inferred(n: n, inferred: inf2) }
-  if keep_existing_occurrence { node_with_children_carried(n: step1, children: ch2) } else { node_with_children(n: step1, children: ch2) }
+  qualify_decl_reference_positions_reading(n: n, owner_module_path: owner_module_path, env: env, excluded: excluded, keep_existing_occurrence: keep_existing_occurrence, reads: no_projection_reads()).node
 }
 
 fn qualify_borrowed_type_names(n: v1.std.core.Node, owner_module_path: String, env: TypeEnv, excluded: Map<String, Bool>, keep_existing_occurrence: Bool) -> v1.std.core.Node {
-  let qualified_children = if (n.connective == v1.std.core.NoConnective) {
-    n.children |> map(c => qualify_borrowed_type_names(n: c, owner_module_path: owner_module_path, env: env, excluded: excluded, keep_existing_occurrence: keep_existing_occurrence))
-  } else {
-    n.children |> map(c => qualify_decl_reference_positions(n: c, owner_module_path: owner_module_path, env: env, excluded: excluded, keep_existing_occurrence: keep_existing_occurrence))
-  }
-  let rebuild = if keep_existing_occurrence { node_with_children_carried(n: n, children: qualified_children) } else { node_with_children(n: n, children: qualified_children) }
+  qualify_borrowed_type_names_reading(n: n, owner_module_path: owner_module_path, env: env, excluded: excluded, keep_existing_occurrence: keep_existing_occurrence, reads: no_projection_reads()).node
+}
+
+fn qualify_decl_reference_positions_reading(n: v1.std.core.Node, owner_module_path: String, env: TypeEnv, excluded: Map<String, Bool>, keep_existing_occurrence: Bool, reads: ProjectionReads) -> ReadNode {
+  let inf2 = qualify_borrowed_inferred_reading(inferred: n.inferred, owner_module_path: owner_module_path, env: env, excluded: excluded, keep_existing_occurrence: keep_existing_occurrence, reads: reads)
+  let ch2 = fold(n.children, init: ReadChildren { nodes: [], reads: inf2.reads }, f: (acc, c) =>
+    let w = qualify_decl_reference_positions_reading(n: c, owner_module_path: owner_module_path, env: env, excluded: excluded, keep_existing_occurrence: keep_existing_occurrence, reads: acc.reads)
+    ReadChildren { nodes: concat(acc.nodes, [w.node]), reads: w.reads }
+  )
+  let step1 = if keep_existing_occurrence { node_with_inferred_carried(n: n, inferred: inf2.inferred) } else { node_with_inferred(n: n, inferred: inf2.inferred) }
+  let rebuilt = if keep_existing_occurrence { node_with_children_carried(n: step1, children: ch2.nodes) } else { node_with_children(n: step1, children: ch2.nodes) }
+  ReadNode { node: rebuilt, reads: ch2.reads }
+}
+
+fn qualify_borrowed_type_names_reading(n: v1.std.core.Node, owner_module_path: String, env: TypeEnv, excluded: Map<String, Bool>, keep_existing_occurrence: Bool, reads: ProjectionReads) -> ReadNode {
+  let qualified_children = fold(n.children, init: ReadChildren { nodes: [], reads: reads }, f: (acc, c) =>
+    let w = if (n.connective == v1.std.core.NoConnective) {
+      qualify_borrowed_type_names_reading(n: c, owner_module_path: owner_module_path, env: env, excluded: excluded, keep_existing_occurrence: keep_existing_occurrence, reads: acc.reads)
+    } else {
+      qualify_decl_reference_positions_reading(n: c, owner_module_path: owner_module_path, env: env, excluded: excluded, keep_existing_occurrence: keep_existing_occurrence, reads: acc.reads)
+    }
+    ReadChildren { nodes: concat(acc.nodes, [w.node]), reads: w.reads }
+  )
+  let rebuild = if keep_existing_occurrence { node_with_children_carried(n: n, children: qualified_children.nodes) } else { node_with_children(n: n, children: qualified_children.nodes) }
   let name = v1.std.core.authored_name_at(source_indices: env.source_indices, node: n)
   let is_type_var = match n.inferred {
     Present { value: v1.std.core.TypeVariable { id: _ } } => true
@@ -1055,27 +1188,28 @@ fn qualify_borrowed_type_names(n: v1.std.core.Node, owner_module_path: String, e
     && !std.types.is_container_type(name: name)
     && !map_has(excluded, name)
     && !is_type_var
+  let after_reads = if rewrite { reads_with_bare_name(reads: qualified_children.reads, name: name) } else { qualified_children.reads }
   let owner_hit = if rewrite {
     global_bare_owner_module(env: env, owner_module_path: owner_module_path, name: name)
   } else { none }
   match owner_hit {
     Present { value: mp } =>
       if mp == "" {
-        rebuild
+        ReadNode { node: rebuild, reads: after_reads }
       } else {
         let qname = concat(mp, ".", name)
-        v1.std.core.Node {
+        ReadNode { node: v1.std.core.Node {
           ident: Absent,
           occurrence_identity: std.occurrence_identity.OccurrenceSynthetic, name: qname, span: n.span, ident_span: Present { value: v1.std.core.kernel_span(name: qname) },
-          children: qualified_children, connective: n.connective, params: n.params,
+          children: qualified_children.nodes, connective: n.connective, params: n.params,
           inferred: n.inferred, return_cardinality: n.return_cardinality, uses: n.uses,
           body: n.body, transport: n.transport, properties: n.properties,
           type_annotation: n.type_annotation, is_self_recursive: n.is_self_recursive,
           has_non_tail_self_call: n.has_non_tail_self_call, match_pattern: n.match_pattern,
           module_item_kind: n.module_item_kind, declaration_marker: n.declaration_marker, declaration: n.declaration, expr_data: n.expr_data
-        }
+        }, reads: after_reads }
       }
-    Absent => rebuild
+    Absent => ReadNode { node: rebuild, reads: after_reads }
   }
 }
 
@@ -1104,10 +1238,15 @@ fn node_with_inferred(n: v1.std.core.Node, inferred: v1.std.core.InferredNode?) 
 }
 
 fn qualify_borrowed_inferred(inferred: v1.std.core.InferredNode?, owner_module_path: String, env: TypeEnv, excluded: Map<String, Bool>, keep_existing_occurrence: Bool) -> v1.std.core.InferredNode? {
+  qualify_borrowed_inferred_reading(inferred: inferred, owner_module_path: owner_module_path, env: env, excluded: excluded, keep_existing_occurrence: keep_existing_occurrence, reads: no_projection_reads()).inferred
+}
+
+fn qualify_borrowed_inferred_reading(inferred: v1.std.core.InferredNode?, owner_module_path: String, env: TypeEnv, excluded: Map<String, Bool>, keep_existing_occurrence: Bool, reads: ProjectionReads) -> ReadInferred {
   match inferred {
     Present { value: v1.std.core.Resolved { node: t } } =>
-      Present { value: v1.std.core.Resolved { node: qualify_borrowed_type_names(n: t, owner_module_path: owner_module_path, env: env, excluded: excluded, keep_existing_occurrence: keep_existing_occurrence) } }
-    _ => inferred
+      let w = qualify_borrowed_type_names_reading(n: t, owner_module_path: owner_module_path, env: env, excluded: excluded, keep_existing_occurrence: keep_existing_occurrence, reads: reads)
+      ReadInferred { inferred: Present { value: v1.std.core.Resolved { node: w.node } }, reads: w.reads }
+    _ => ReadInferred { inferred: inferred, reads: reads }
   }
 }
 

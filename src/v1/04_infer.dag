@@ -8102,8 +8102,8 @@ fn qualified_or_service_projection(texpr: v1.std.core.Node, scope: InferScope, e
           let owner_module = v1.compiler.infer_env.qualified_all_but_last(name: spine.dotted)
           match indexed_variant_owner(resolved: decl, name: spine.dotted, scope: scope) {
             Present { value: owner } =>
-              let parent = v1.compiler.infer_env.qualified_projection_decl_node(
-                n: owner, module_path: owner_module, census: scope.type_env.symbol_index, source_indices: scope.type_env.source_indices
+              let parent = v1.compiler.infer_env.census_qualified_projection(
+                index: scope.type_env.symbol_index, qualified_name: spine.dotted, resolved: owner, source_indices: scope.type_env.source_indices
               )
               let binding = v1.std.core.VariantValueBinding {
                 parent_enum: v1.std.core.authored_name_at(source_indices: scope.type_env.source_indices, node: parent),
@@ -16174,7 +16174,8 @@ fn build_symbol_index_census_raw_nodes(module_nodes: List<v1.std.core.Node>, sou
       map_insert(acc, module_node.span.file, v1.std.core.authored_name_at(source_indices: source_indices, node: module_node))),
     module_named_imports: module_nodes |> fold(init: empty_map(), f: (acc, module_node) =>
       map_insert(acc, v1.std.core.authored_name_at(source_indices: source_indices, node: module_node), file_named_imports_of(module_node: module_node, source_indices: source_indices))),
-    module_imports: empty_map()
+    module_imports: empty_map(),
+    qualified_projections: v1.compiler.infer_env.QualifiedProjectionsUnderived
   }
 }
 
@@ -16189,7 +16190,8 @@ fn build_symbol_index_census_raw(modules: List<v1.compiler.resolve.ResolvedModul
     type_head_exposures: raw.type_head_exposures,
     file_modules: raw.file_modules,
     module_named_imports: raw.module_named_imports,
-    module_imports: census_module_import_rows(modules: modules, source_indices: source_indices)
+    module_imports: census_module_import_rows(modules: modules, source_indices: source_indices),
+    qualified_projections: v1.compiler.infer_env.QualifiedProjectionsUnderived
   }
 }
 
@@ -16417,7 +16419,7 @@ fn census_bare_fill_with_resolved_fn_sigs(index: v1.compiler.infer_env.SymbolInd
       Absent => acc
     }
   )
-  v1.compiler.infer_env.SymbolIndex { entries: index.entries, global_bare: global2, services: services2, transparent_alias_rep: index.transparent_alias_rep, alias_cycles: index.alias_cycles, type_head_exposures: index.type_head_exposures, file_modules: index.file_modules, module_named_imports: index.module_named_imports, module_imports: index.module_imports }
+  v1.compiler.infer_env.SymbolIndex { entries: index.entries, global_bare: global2, services: services2, transparent_alias_rep: index.transparent_alias_rep, alias_cycles: index.alias_cycles, type_head_exposures: index.type_head_exposures, file_modules: index.file_modules, module_named_imports: index.module_named_imports, module_imports: index.module_imports, qualified_projections: v1.compiler.infer_env.QualifiedProjectionsUnderived }
 }
 
 fn census_with_resolved_fn_sigs(index: v1.compiler.infer_env.SymbolIndex, source_indices: Map<String, v1.std.core.NewlineIndex>) -> v1.compiler.infer_env.SymbolIndex {
@@ -16436,17 +16438,19 @@ fn census_with_resolved_fn_sigs(index: v1.compiler.infer_env.SymbolIndex, source
     }
   )
   let fill = census_bare_fill_with_resolved_fn_sigs(index: index, source_indices: source_indices)
-  v1.compiler.infer_env.SymbolIndex { entries: entries2, global_bare: fill.global_bare, services: fill.services, transparent_alias_rep: fill.transparent_alias_rep, alias_cycles: fill.alias_cycles, type_head_exposures: fill.type_head_exposures, file_modules: fill.file_modules, module_named_imports: fill.module_named_imports, module_imports: fill.module_imports }
+  v1.compiler.infer_env.SymbolIndex { entries: entries2, global_bare: fill.global_bare, services: fill.services, transparent_alias_rep: fill.transparent_alias_rep, alias_cycles: fill.alias_cycles, type_head_exposures: fill.type_head_exposures, file_modules: fill.file_modules, module_named_imports: fill.module_named_imports, module_imports: fill.module_imports, qualified_projections: v1.compiler.infer_env.QualifiedProjectionsUnderived }
 }
 
 fn build_symbol_index_census(modules: List<v1.compiler.resolve.ResolvedModule>, source_indices: Map<String, v1.std.core.NewlineIndex>) -> v1.compiler.infer_env.SymbolIndex {
   let raw = build_symbol_index_census_raw(modules: modules, source_indices: source_indices)
-  census_with_resolved_fn_sigs(index: raw, source_indices: source_indices)
+  let raw_carried = v1.compiler.infer_env.symbol_index_with_qualified_projections(index: raw, source_indices: source_indices)
+  v1.compiler.infer_env.symbol_index_with_qualified_projections(index: census_with_resolved_fn_sigs(index: raw_carried, source_indices: source_indices), source_indices: source_indices)
 }
 
 fn build_symbol_index_census_nodes(module_nodes: List<v1.std.core.Node>, source_indices: Map<String, v1.std.core.NewlineIndex>) -> v1.compiler.infer_env.SymbolIndex {
   let raw = build_symbol_index_census_raw_nodes(module_nodes: module_nodes, source_indices: source_indices)
-  census_with_resolved_fn_sigs(index: raw, source_indices: source_indices)
+  let raw_carried = v1.compiler.infer_env.symbol_index_with_qualified_projections(index: raw, source_indices: source_indices)
+  v1.compiler.infer_env.symbol_index_with_qualified_projections(index: census_with_resolved_fn_sigs(index: raw_carried, source_indices: source_indices), source_indices: source_indices)
 }
 
 type ProviderEntry {
@@ -16544,7 +16548,8 @@ fn symbol_index_with_bare_fill(closure: v1.compiler.infer_env.SymbolIndex, tree:
     type_head_exposures: map_merge(tree.type_head_exposures, closure.type_head_exposures),
     file_modules: map_merge(tree.file_modules, closure.file_modules),
     module_named_imports: map_merge(tree.module_named_imports, closure.module_named_imports),
-    module_imports: map_merge(tree.module_imports, closure.module_imports)
+    module_imports: map_merge(tree.module_imports, closure.module_imports),
+    qualified_projections: v1.compiler.infer_env.QualifiedProjectionsUnderived
   }
 }
 

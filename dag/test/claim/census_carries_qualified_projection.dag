@@ -1,0 +1,172 @@
+module test.claim.census_carries_qualified_projection
+
+data ccqp_module_path: String = "ccqp.shapes"
+
+data ccqp_shape_name: String = "ccqp.shapes.Shape"
+
+data ccqp_holder_name: String = "ccqp.shapes.Holder"
+
+data ccqp_read_bare_name: String = "Widget"
+
+fn ccqp_span(start: Int) -> std.types.SourceSpan {
+  std.types.SourceSpan { file: "ccqp_shapes.dag", start: start, end: start + 1 }
+}
+
+fn ccqp_node(name: String, start: Int, connective: v1.std.core.Connective, children: std.types.List<v1.std.core.Node>, kind: v1.std.core.ParsedModuleItemKind) -> v1.std.core.Node {
+  v1.std.core.Node { ident: Absent, occurrence_identity: std.occurrence_identity.OccurrenceSynthetic, name: name, span: ccqp_span(start: start), ident_span: Present { value: ccqp_span(start: start) }, children: children, params: [], inferred: none, return_cardinality: v1.std.core.Required, uses: [], body: none, connective: connective, transport: none, properties: [], type_annotation: none, is_self_recursive: false, has_non_tail_self_call: false, match_pattern: none, module_item_kind: kind, declaration_marker: v1.std.core.Unmarked, declaration: none, expr_data: v1.std.core.NoExprData }
+}
+
+fn ccqp_shape_decl() -> v1.std.core.Node {
+  ccqp_node(name: "Shape", start: 10, connective: v1.std.core.Disj, children: [
+    ccqp_node(name: "Circle", start: 20, connective: v1.std.core.NoConnective, children: [], kind: v1.std.core.NotAModuleItem),
+    ccqp_node(name: "Square", start: 30, connective: v1.std.core.NoConnective, children: [], kind: v1.std.core.NotAModuleItem),
+  ], kind: v1.std.core.ModuleItemTypeDeclaration)
+}
+
+fn ccqp_holder_decl() -> v1.std.core.Node {
+  let widget = ccqp_node(name: ccqp_read_bare_name, start: 70, connective: v1.std.core.NoConnective, children: [], kind: v1.std.core.NotAModuleItem)
+  let field = ccqp_node(name: "w", start: 65, connective: v1.std.core.NoConnective, children: [], kind: v1.std.core.NotAModuleItem)
+  let typed_field = v1.compiler.infer_env.node_with_inferred(n: field, inferred: Present { value: v1.std.core.Resolved { node: widget } })
+  ccqp_node(name: "Holder", start: 60, connective: v1.std.core.Conj, children: [typed_field], kind: v1.std.core.ModuleItemTypeDeclaration)
+}
+
+fn ccqp_module_node() -> v1.std.core.Node {
+  ccqp_node(name: ccqp_module_path, start: 0, connective: v1.std.core.NoConnective, children: [ccqp_shape_decl(), ccqp_holder_decl()], kind: v1.std.core.NotAModuleItem)
+}
+
+fn ccqp_sentinel() -> v1.std.core.Node {
+  ccqp_node(name: "CarriedSentinel", start: 90, connective: v1.std.core.NoConnective, children: [], kind: v1.std.core.NotAModuleItem)
+}
+
+fn ccqp_env(index: v1.compiler.infer_env.SymbolIndex) -> v1.compiler.infer_env.TypeEnv {
+  let e = v1.compiler.infer_env.empty_type_env()
+  v1.compiler.infer_env.TypeEnv {
+    module_path: "ccqp.consumer", bindings: e.bindings, str_bindings: e.str_bindings,
+    ancestry_str_bindings: e.ancestry_str_bindings, parents: e.parents,
+    recursive_types: e.recursive_types, recursive_type_set: e.recursive_type_set,
+    inductive_fields: e.inductive_fields, source_indices: e.source_indices,
+    intern_table: e.intern_table, source_visible_names: e.source_visible_names,
+    authored_import_names: e.authored_import_names,
+    symbol_index: index,
+    unit_variant_index: e.unit_variant_index, unit_variant_index_observed: e.unit_variant_index_observed,
+    equality_by_target: e.equality_by_target
+  }
+}
+
+fn ccqp_supplied_index(projections: v1.compiler.infer_env.QualifiedProjections) -> v1.compiler.infer_env.SymbolIndex {
+  let e = v1.compiler.infer_env.empty_symbol_index()
+  v1.compiler.infer_env.SymbolIndex {
+    entries: map_insert(e.entries, ccqp_shape_name, ccqp_shape_decl()), global_bare: e.global_bare,
+    services: e.services, transparent_alias_rep: e.transparent_alias_rep,
+    alias_cycles: e.alias_cycles, type_head_exposures: e.type_head_exposures,
+    file_modules: e.file_modules, module_named_imports: e.module_named_imports,
+    module_imports: e.module_imports,
+    qualified_projections: projections
+  }
+}
+
+fn ccqp_reads(bare_names: std.types.List<String>) -> v1.compiler.infer_env.ProjectionReads {
+  v1.compiler.infer_env.ProjectionReads { bare_names: fold(bare_names, init: empty_map(), f: (acc, n) => map_insert(acc, n, true)), entry_keys: empty_map() }
+}
+
+fn ccqp_carried(by_name: Map<String, v1.std.core.Node>, bare_names: std.types.List<String>) -> v1.compiler.infer_env.QualifiedProjections {
+  v1.compiler.infer_env.QualifiedProjectionsCarried { by_name: by_name, reads: ccqp_reads(bare_names: bare_names) }
+}
+
+fn ccqp_looked_up_name(index: v1.compiler.infer_env.SymbolIndex) -> String {
+  match v1.compiler.infer_env.lookup_qualified_module_projection(env: ccqp_env(index: index), name: ccqp_shape_name) {
+    Present { value: binding } => binding.resolved.name
+    Absent => ""
+  }
+}
+
+fn ccqp_real_census() -> v1.compiler.infer_env.SymbolIndex {
+  let graph = v1.compiler.resolve.resolve_modules(modules: [ccqp_module_node()], source_indices: empty_map())
+  v1.compiler.infer.build_symbol_index_census(modules: graph.modules, source_indices: empty_map())
+}
+
+fn ccqp_sentinel_projections() -> Map<String, v1.std.core.Node> {
+  map_insert(empty_map(), ccqp_shape_name, ccqp_sentinel())
+}
+
+test fn a_census_lookup_reads_the_carried_projection_rather_than_deriving_it() -> Bool {
+  ccqp_looked_up_name(index: ccqp_supplied_index(projections: ccqp_carried(by_name: ccqp_sentinel_projections(), bare_names: []))) == "CarriedSentinel"
+}
+
+fn ccqp_refuses_at(index: v1.compiler.infer_env.SymbolIndex, name: String, span: std.types.SourceSpan) -> Bool {
+  match v1.compiler.infer_env.lookup_qualified_module_projection(env: ccqp_env(index: index), name: name) {
+    Present { value: binding } =>
+      match binding.resolved.inferred {
+        Present { value: v1.std.core.CompilerError { message: _, span: sp } } => sp == span
+        _ => false
+      }
+    Absent => false
+  }
+}
+
+fn ccqp_looked_up_refusal(index: v1.compiler.infer_env.SymbolIndex) -> Bool {
+  ccqp_refuses_at(index: index, name: ccqp_shape_name, span: ccqp_span(start: 10))
+}
+
+test fn an_underived_census_lookup_refuses_rather_than_deriving() -> Bool {
+  ccqp_looked_up_refusal(index: ccqp_supplied_index(projections: v1.compiler.infer_env.QualifiedProjectionsUnderived))
+}
+
+test fn a_carried_census_missing_the_entry_refuses_rather_than_deriving() -> Bool {
+  ccqp_looked_up_refusal(index: ccqp_supplied_index(projections: ccqp_carried(by_name: empty_map(), bare_names: [])))
+}
+
+fn ccqp_binding(resolved: v1.std.core.Node) -> v1.compiler.infer_env.TypeBinding {
+  v1.compiler.infer_env.TypeBinding { name: resolved.name, resolved: resolved, provenance: std.induction.SubValueUnknown, alias_rhs: none }
+}
+
+fn ccqp_function_named(name: String) -> v1.std.core.Node {
+  ccqp_node(name: name, start: 40, connective: v1.std.core.NoConnective, children: [], kind: v1.std.core.NotAModuleItem)
+}
+
+test fn inserting_a_declaration_no_projection_read_keeps_the_census_carried() -> Bool {
+  let carried = ccqp_supplied_index(projections: ccqp_carried(by_name: ccqp_sentinel_projections(), bare_names: [ccqp_read_bare_name]))
+  let inserted = v1.compiler.infer_env.symbol_index_insert_decl(index: carried, module_path: ccqp_module_path, binding: ccqp_binding(resolved: ccqp_function_named(name: "equality_derivedShape")))
+  ccqp_looked_up_name(index: inserted) == "CarriedSentinel"
+}
+
+test fn binding_a_bare_name_a_projection_read_leaves_the_census_refusing() -> Bool {
+  let carried = ccqp_supplied_index(projections: ccqp_carried(by_name: ccqp_sentinel_projections(), bare_names: [ccqp_read_bare_name]))
+  let inserted = v1.compiler.infer_env.symbol_index_insert_decl(index: carried, module_path: "ccqp.elsewhere", binding: ccqp_binding(resolved: ccqp_function_named(name: ccqp_read_bare_name)))
+  ccqp_looked_up_refusal(index: inserted)
+}
+
+test fn inserting_a_projecting_declaration_leaves_the_census_refusing() -> Bool {
+  let carried = ccqp_supplied_index(projections: ccqp_carried(by_name: ccqp_sentinel_projections(), bare_names: []))
+  let inserted = v1.compiler.infer_env.symbol_index_insert_decl(index: carried, module_path: ccqp_module_path, binding: ccqp_binding(resolved: ccqp_node(name: "Other", start: 50, connective: v1.std.core.Conj, children: [], kind: v1.std.core.ModuleItemTypeDeclaration)))
+  ccqp_looked_up_refusal(index: inserted)
+}
+
+test fn the_census_builder_carries_the_projection_a_lookup_would_derive() -> Bool {
+  let census = ccqp_real_census()
+  match census.qualified_projections {
+    v1.compiler.infer_env.QualifiedProjectionsUnderived => false
+    v1.compiler.infer_env.QualifiedProjectionsCarried { by_name: carried, reads: _ } =>
+      match map_get(census.entries, ccqp_shape_name) {
+        Absent => false
+        Present { value: entry } =>
+          match map_get(carried, ccqp_shape_name) {
+            Absent => false
+            Present { value: projected } =>
+              projected == v1.compiler.infer_env.derived_qualified_projection(index: census, qualified_name: ccqp_shape_name, resolved: entry, source_indices: empty_map())
+          }
+      }
+  }
+}
+
+test fn the_census_builder_records_the_bare_name_its_projection_read() -> Bool {
+  match ccqp_real_census().qualified_projections {
+    v1.compiler.infer_env.QualifiedProjectionsUnderived => false
+    v1.compiler.infer_env.QualifiedProjectionsCarried { by_name: _, reads: read } => map_has(read.bare_names, ccqp_read_bare_name)
+  }
+}
+
+test fn binding_the_bare_name_the_real_fill_read_leaves_the_census_refusing() -> Bool {
+  let inserted = v1.compiler.infer_env.symbol_index_insert_decl(index: ccqp_real_census(), module_path: "ccqp.elsewhere", binding: ccqp_binding(resolved: ccqp_function_named(name: ccqp_read_bare_name)))
+  ccqp_refuses_at(index: inserted, name: ccqp_holder_name, span: ccqp_span(start: 60))
+}

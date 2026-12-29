@@ -3483,6 +3483,21 @@ impl crate::shared_codec::SharedCodec for crate::std_termination::PositiveDescen
     }
 }
 
+impl crate::shared_codec::SharedCodec for crate::v1_compiler_infer_env::ProjectionReads {
+    fn encode(&self, enc: &mut crate::shared_codec::Encoder) {
+        self.bare_names.encode(enc);
+        self.entry_keys.encode(enc);
+    }
+    fn decode(
+        dec: &mut crate::shared_codec::Decoder<'_>,
+    ) -> Result<Self, crate::shared_codec::DecodeError> {
+        Ok(crate::v1_compiler_infer_env::ProjectionReads {
+            bare_names: crate::shared_codec::SharedCodec::decode(dec)?,
+            entry_keys: crate::shared_codec::SharedCodec::decode(dec)?,
+        })
+    }
+}
+
 impl crate::shared_codec::SharedCodec for crate::std_termination::ProportionalDivisor {
     fn encode(&self, enc: &mut crate::shared_codec::Encoder) {
         match self {
@@ -3507,6 +3522,37 @@ impl crate::shared_codec::SharedCodec for crate::std_termination::ProportionalDi
                 at: 0,
                 tag: t,
                 decoding: "crate::std_termination::ProportionalDivisor",
+            }),
+        }
+    }
+}
+
+impl crate::shared_codec::SharedCodec for crate::v1_compiler_infer_env::QualifiedProjections {
+    fn encode(&self, enc: &mut crate::shared_codec::Encoder) {
+        match self {
+            Self::QualifiedProjectionsCarried { by_name, reads } => {
+                enc.byte(0);
+                by_name.encode(enc);
+                reads.encode(enc);
+            }
+            Self::QualifiedProjectionsUnderived => {
+                enc.byte(1);
+            }
+        }
+    }
+    fn decode(
+        dec: &mut crate::shared_codec::Decoder<'_>,
+    ) -> Result<Self, crate::shared_codec::DecodeError> {
+        match dec.tag(2, "crate::v1_compiler_infer_env::QualifiedProjections")? {
+            0 => Ok(Self::QualifiedProjectionsCarried {
+                by_name: crate::shared_codec::SharedCodec::decode(dec)?,
+                reads: crate::shared_codec::SharedCodec::decode(dec)?,
+            }),
+            1 => Ok(Self::QualifiedProjectionsUnderived),
+            t => Err(crate::shared_codec::DecodeError::UnknownTag {
+                at: 0,
+                tag: t,
+                decoding: "crate::v1_compiler_infer_env::QualifiedProjections",
             }),
         }
     }
@@ -3872,6 +3918,7 @@ impl crate::shared_codec::SharedCodec for crate::v1_compiler_infer_env::SymbolIn
         self.file_modules.encode(enc);
         self.module_named_imports.encode(enc);
         self.module_imports.encode(enc);
+        self.qualified_projections.encode(enc);
     }
     fn decode(
         dec: &mut crate::shared_codec::Decoder<'_>,
@@ -3886,6 +3933,7 @@ impl crate::shared_codec::SharedCodec for crate::v1_compiler_infer_env::SymbolIn
             file_modules: crate::shared_codec::SharedCodec::decode(dec)?,
             module_named_imports: crate::shared_codec::SharedCodec::decode(dec)?,
             module_imports: crate::shared_codec::SharedCodec::decode(dec)?,
+            qualified_projections: crate::shared_codec::SharedCodec::decode(dec)?,
         })
     }
 }
