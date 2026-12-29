@@ -1,0 +1,26 @@
+module gunbc.planning.piece.install_ends_when_host_and_controller_answer_on_the_tailnet
+
+
+data install_ends_when_host_and_controller_answer_on_the_tailnet_module: gunbc.planning.piece.NewModule = gunbc.planning.piece.new_module(path: "gunbc.fleet.tailnet_install_readback")
+data install_ends_when_host_and_controller_answer_on_the_tailnet_witness_module: gunbc.planning.piece.NewModule = gunbc.planning.piece.new_module(path: "test.claim.fleet.tailnet_install_readback_witness")
+
+data install_ends_when_host_and_controller_answer_on_the_tailnet: gunbc.planning.piece.Piece = gunbc.planning.piece.Piece {
+  id: gunbc.planning.piece.pid(s: "install-ends-when-host-and-controller-answer-on-the-tailnet"),
+  identity: gunbc.planning.piece.minted(s: "rn_3EKBHXRTEQWQ343EJCZXE69PH5"),
+  owner: gunbc.planning.piece.FleetOwner,
+  name: "An install ends when host and controller both answer through the tailnet",
+  produces: [
+    gunbc.planning.piece.creates(module_path: gunbc.planning.piece.install_ends_when_host_and_controller_answer_on_the_tailnet.install_ends_when_host_and_controller_answer_on_the_tailnet_module),
+    gunbc.planning.piece.creates(module_path: gunbc.planning.piece.install_ends_when_host_and_controller_answer_on_the_tailnet.install_ends_when_host_and_controller_answer_on_the_tailnet_witness_module),
+  ],
+  delivers: [],
+  needs: [
+    gunbc.planning.piece.installed_host_comes_up_under_its_member_name.installed_host_comes_up_under_its_member_name.id,
+    gunbc.planning.piece.each_tailnet_join_mints_its_own_one_time_key.each_tailnet_join_mints_its_own_one_time_key.id,
+    gunbc.planning.piece.each_controller_opens_a_new_session_with_its_host_off.each_controller_opens_a_new_session_with_its_host_off.id,
+    gunbc.planning.piece.no_fleet_node_key_expires.no_fleet_node_key_expires.id,
+  ],
+  checks: [
+    gunbc.planning.piece.owed_tests(module_path: gunbc.planning.piece.install_ends_when_host_and_controller_answer_on_the_tailnet.install_ends_when_host_and_controller_answer_on_the_tailnet_witness_module),
+  ],
+}

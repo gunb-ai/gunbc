@@ -92,6 +92,7 @@ test fn witness_blocked_child_fold_reaches_no_actuation() -> Bool {
     graph: graph_child_contracted(),
     merged: [],
     workdir: "/nonexistent/launch-admission-witness",
+    start_answer: m => test.claim.roadmap.roadmap_launch_admission_witness.answer_start_initial(m: m),
   )
   count(outcomes) == 1
     && all(outcomes, o => no_actuation_outcome(o: o))
@@ -171,6 +172,7 @@ test fn witness_timer_fold_in_manual_ready_starts_nothing() -> Bool {
     graph: graph(),
     merged: [],
     workdir: "/nonexistent/launch-admission-witness",
+    start_answer: m => test.claim.roadmap.roadmap_launch_admission_witness.answer_start_initial(m: m),
   )
   count(outcomes) == 1
     && all(outcomes, o => no_actuation_outcome(o: o))
@@ -207,6 +209,7 @@ test fn witness_unobserved_revision_refuses_ui_and_backend_with_one_reason() -> 
     graph: graph(),
     merged: [],
     workdir: "/nonexistent/launch-admission-witness",
+    start_answer: m => test.claim.roadmap.roadmap_launch_admission_witness.answer_start_initial(m: m),
   )
   match action_of(a: ui) {
     Absent => false
@@ -435,7 +438,7 @@ fn labels_distinct(labels: std.types.List<String>) -> Bool {
 
 test fn witness_refusal_labels_are_distinct_and_total() -> Bool {
   let labels = map(gunbc.roadmap.roadmap_launch_admission.launch_refusal_exemplars(), r => gunbc.roadmap.roadmap_launch_admission.launch_refusal_label(r: r))
-  count(labels) == 19 && labels_distinct(labels: labels)
+  count(labels) == 22 && labels_distinct(labels: labels)
 }
 
 test fn witness_contract_text_carries_gate_order_and_digest_is_hex16() -> Bool {
@@ -496,6 +499,14 @@ fn decision_withheld_as(d: gunbc.roadmap.roadmap_belt_actuate.BeltLaunchDecision
   }
 }
 
+fn answer_start_initial(m: gunbc.roadmap.roadmap_belt.DispatchMember) -> gunbc.roadmap.roadmap_belt_actuate.BeltStartAnswer {
+  gunbc.roadmap.roadmap_belt_actuate.StartPermitted {
+    decision: gunbc.roadmap.roadmap_attempt_continuation.StartInitial {
+      reason: "witness: the tick asked this item, and no attempt or claim stands for it",
+    },
+  }
+}
+
 fn nth(ds: std.types.List<gunbc.roadmap.roadmap_belt_actuate.BeltLaunchDecision>, n: Int) -> gunbc.roadmap.roadmap_belt_actuate.BeltLaunchDecision? {
   ds.skip(n: n).first()
 }
@@ -506,6 +517,7 @@ test fn witness_three_candidates_one_slot_all_reach_admission() -> Bool {
     standing: test.claim.roadmap.roadmap_launch_admission_fixture.launch_fixture_standing(mode: gunbc.roadmap.roadmap_spawn_mode.AutomaticReady, revision: test.claim.roadmap.roadmap_launch_admission_fixture.launch_fixture_revision_observed(), live: [], max_concurrent: 1),
     graph: rlm_three_graph(),
     merged: [],
+    start_answer: m => test.claim.roadmap.roadmap_launch_admission_witness.answer_start_initial(m: m),
   )
   count(ds) == 3
     && (match nth(ds: ds, n: 0) { Present { value: d } => decision_admits_node(d: d, id: parent_key()) Absent => false })
@@ -526,6 +538,7 @@ test fn witness_three_candidates_manual_ready_all_reach_cause_gate() -> Bool {
     standing: test.claim.roadmap.roadmap_launch_admission_fixture.launch_fixture_standing(mode: gunbc.roadmap.roadmap_spawn_mode.ManualReady, revision: test.claim.roadmap.roadmap_launch_admission_fixture.launch_fixture_revision_observed(), live: [], max_concurrent: 1),
     graph: rlm_three_graph(),
     merged: [],
+    start_answer: m => test.claim.roadmap.roadmap_launch_admission_witness.answer_start_initial(m: m),
   )
   count(ds) == 3
     && all(ds, d => match d {
@@ -567,6 +580,7 @@ fn timer_pass_over_canary(standing: gunbc.roadmap.roadmap_launch_admission.Launc
     graph: graph(),
     merged: [],
     tmux_live: [],
+    start_answer: m => test.claim.roadmap.roadmap_launch_admission_witness.answer_start_initial(m: m),
   )
 }
 
@@ -665,6 +679,7 @@ test fn witness_page_post_timer_bind_one_identity() -> Bool {
     standing: standing,
     graph: graph(),
     merged: [],
+    start_answer: m => test.claim.roadmap.roadmap_launch_admission_witness.answer_start_initial(m: m),
   )).first() {
     Present { value: gunbc.roadmap.roadmap_belt_actuate.BeltLaunchDecided { member: _, launch } } => Present { value: launch }
     _ => none
@@ -707,12 +722,12 @@ test fn witness_tick_receipt_round_trips_launch_identities() -> Bool {
   let id = test.claim.roadmap.roadmap_launch_admission_fixture.launch_fixture_identity(node_id: parent_key(), cause: gunbc.roadmap.roadmap_spawn_mode.Timer, mode: gunbc.roadmap.roadmap_spawn_mode.AutomaticReady)
   let receipt = gunbc.roadmap.roadmap_belt_actuate.BeltTickReceipt {
     observed_at: "2026-08-30T00:00:00Z",
-    execution: TickExecuted { instance_id: "srv1-live", deployed_revision: "0123456789abcdef0123456789abcdef01234567", spawn_mode: gunbc.roadmap.roadmap_spawn_mode.ManualReady },
+    execution: gunbc.roadmap.roadmap_belt_actuate.TickExecuted { instance_id: "srv1-live", deployed_revision: "0123456789abcdef0123456789abcdef01234567", spawn_mode: gunbc.roadmap.roadmap_spawn_mode.ManualReady },
     launches: [id],
     spawn_pass: gunbc.roadmap.roadmap_belt_actuate.BeltPassRecorded,
     teardown_pass: gunbc.roadmap.roadmap_belt_actuate.BeltPassRecorded,
     discovery_pass: gunbc.roadmap.roadmap_belt_actuate.BeltPassRecorded,
-    slots_cutover_pass: BeltPassDeferred { reason: "witness fixture: the cutover pass did not run" },
+    slots_cutover_pass: gunbc.roadmap.roadmap_belt_actuate.BeltPassDeferred { reason: "witness fixture: the cutover pass did not run" },
   }
   match gunbc.roadmap.roadmap_belt_actuate.belt_tick_receipt_decode(raw: extdeps.languages.json.emit.serialize_json(v: gunbc.roadmap.roadmap_belt_actuate.belt_tick_receipt_json_value(receipt: receipt))) {
     gunbc.roadmap.roadmap_belt_actuate.BeltTickReceiptPresent { receipt: back } =>

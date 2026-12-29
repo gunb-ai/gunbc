@@ -174,17 +174,15 @@ fn instance_move_trigger_units_of(legs: std.types.List<gunbc.live_deploy.apply_l
     if instance_move_unit_can_start_work(unit: u) && !any(acc, a => a == u) { concat(acc, [u]) } else { acc })
 }
 
-fn instance_move_emitted_plan(row: gunbc.live_deploy.desired.DesiredDeployment, target: gunbc.live_deploy.release_pair_delivery.PairInvocationSelection, oidc_now: std.measure.Second?) -> gunbc.live_deploy.apply_legs.DeployApplyPlan {
-  let spec = instance_move_spec(row: row)
-  gunbc.live_deploy.apply_legs.deploy_apply_plan_legs(
-    spec: spec,
-    plan: gunbc.live_deploy.member_identity.full_install_plan(
-      roster: gunbc.live_deploy.member_observe.deployment_member_roster(spec: spec),
-      target: gunbc.live_deploy.member_identity.ReleaseTarget { revision: target.head, executable: extdeps.crypto.hash.sha256_digest(hex: target.digest), unit: spec.service.unit_name },
-    ),
-    source_root: target.source_root,
-    oidc_now: oidc_now,
+fn instance_move_install_plan(spec: gunbc.live_deploy.spec.DeploymentSpec, target: gunbc.live_deploy.release_pair_delivery.PairInvocationSelection) -> gunbc.live_deploy.member_identity.ReleaseEffectPlan {
+  gunbc.live_deploy.member_identity.full_install_plan(
+    roster: gunbc.live_deploy.member_observe.deployment_member_roster(spec: spec),
+    target: gunbc.live_deploy.member_identity.ReleaseTarget { revision: target.head, executable: extdeps.crypto.hash.sha256_digest(hex: target.digest), unit: spec.service.unit_name },
   )
+}
+
+fn instance_move_trigger_plan(spec: gunbc.live_deploy.spec.DeploymentSpec, target: gunbc.live_deploy.release_pair_delivery.PairInvocationSelection) -> gunbc.live_deploy.apply_legs.DeployApplyPlan {
+  gunbc.live_deploy.apply_legs.deploy_apply_trigger_unit_plan(spec: spec, plan: instance_move_install_plan(spec: spec, target: target), source_root: target.source_root)
 }
 
 fn instance_move_trigger_units_of_plan(plan: gunbc.live_deploy.apply_legs.DeployApplyPlan) -> MoveTriggerUnits {
@@ -194,8 +192,8 @@ fn instance_move_trigger_units_of_plan(plan: gunbc.live_deploy.apply_legs.Deploy
   }
 }
 
-fn instance_move_trigger_units(row: gunbc.live_deploy.desired.DesiredDeployment, target: gunbc.live_deploy.release_pair_delivery.PairInvocationSelection, oidc_now: std.measure.Second?) -> MoveTriggerUnits {
-  instance_move_trigger_units_of_plan(plan: instance_move_emitted_plan(row: row, target: target, oidc_now: oidc_now))
+fn instance_move_trigger_units(row: gunbc.live_deploy.desired.DesiredDeployment, target: gunbc.live_deploy.release_pair_delivery.PairInvocationSelection) -> MoveTriggerUnits {
+  instance_move_trigger_units_of_plan(plan: instance_move_trigger_plan(spec: instance_move_spec(row: row), target: target))
 }
 
 fn instance_move_trigger_legs(units: std.types.List<String>, start: Bool) -> std.types.List<gunbc.live_deploy.apply_legs.DeployApplyLeg> {
@@ -205,12 +203,25 @@ fn instance_move_trigger_legs(units: std.types.List<String>, start: Bool) -> std
   ))
 }
 
+fn instance_move_acceptor_legs(row: gunbc.live_deploy.desired.DesiredDeployment, mode: gunbc.roadmap.piece_switch.Mode) -> std.types.List<gunbc.live_deploy.apply_legs.DeployApplyLeg> {
+  let spec = instance_move_spec(row: row)
+  let standing = gunbc.live_deploy.piece_acceptor_unit.standing(spec: spec, mode: mode)
+  if standing == gunbc.live_deploy.piece_acceptor_unit.NotHere { [] } else {
+    concat(gunbc.live_deploy.apply_legs.apply_piece_acceptor_unit_legs(spec: spec, standing: standing),
+      concat([instance_move_daemon_reload_leg()], gunbc.live_deploy.apply_legs.apply_piece_acceptor_switch_legs(spec: spec, standing: standing)))
+  }
+}
+
+fn instance_move_resumable(row: gunbc.live_deploy.desired.DesiredDeployment, units: std.types.List<String>) -> std.types.List<String> {
+  filter(units, u => u != (gunbc.live_deploy.spec.deployment_piece_acceptor_timer_unit_name(names: row.names) as String))
+}
+
 fn instance_move_privileged_legs(row: gunbc.live_deploy.desired.DesiredDeployment, revision: std.types.CommitSha, triggers: std.types.List<String>) -> std.types.List<gunbc.live_deploy.apply_legs.DeployApplyLeg> {
   let launchers = match instance_move_launcher_legs(row: row, revision: revision) { std.optional.Present { value: legs } => legs  std.optional.Absent => [] }
   let drain = match instance_move_drain_legs(row: row, revision: revision) { std.optional.Present { value: legs } => legs  std.optional.Absent => [] }
   concat(instance_move_helper_leg(row: row, revision: revision, action: gunbc.live_deploy.apply_legs.HelperSnapshotInstall), concat(launchers, concat(drain, concat(
     [instance_move_daemon_reload_leg()],
-    concat(instance_move_trigger_legs(units: triggers, start: false), concat(instance_move_restart_legs(row: row, revision: revision), instance_move_trigger_legs(units: triggers, start: true))),
+    concat(instance_move_trigger_legs(units: triggers, start: false), concat(instance_move_restart_legs(row: row, revision: revision), concat(instance_move_trigger_legs(units: triggers, start: true), instance_move_acceptor_legs(row: row, mode: gunbc.roadmap.piece_switch.mode)))),
   ))))
 }
 
@@ -236,15 +247,19 @@ fn instance_move_approval(row: gunbc.live_deploy.desired.DesiredDeployment, legs
   }
 }
 
-fn instance_move_approval_for(row: gunbc.live_deploy.desired.DesiredDeployment, revision: String, digest: String, oidc_now: std.measure.Second?) -> InstanceMoveApproval {
+fn instance_move_approval_for(row: gunbc.live_deploy.desired.DesiredDeployment, revision: String, digest: String) -> InstanceMoveApproval {
   let target = gunbc.live_deploy.release_pair_delivery.pair_invocation_selection(base_root: row.instance.instance_root as String, head: revision as std.types.CommitSha, digest: digest as std.types.NonEmptyStr)
-  match instance_move_trigger_units(row: row, target: target, oidc_now: oidc_now) {
+  instance_move_approval_over(row: row, revision: target.head, triggers: instance_move_trigger_units(row: row, target: target))
+}
+
+fn instance_move_approval_over(row: gunbc.live_deploy.desired.DesiredDeployment, revision: std.types.CommitSha, triggers: MoveTriggerUnits) -> InstanceMoveApproval {
+  match triggers {
     MoveTriggersUnderivable { cause } =>
-      match instance_move_approval(row: row, legs: instance_move_privileged_legs(row: row, revision: target.head, triggers: [])) {
+      match instance_move_approval(row: row, legs: instance_move_privileged_legs(row: row, revision: revision, triggers: [])) {
         MoveApprovalOwed { reason } => MoveApprovalOwed { reason: reason }
         MoveApprovalNotOwed { risk: _ } => MoveApprovalOwed { reason: concat("instance_release_move refuses before deriving its effect: ", cause) }
       }
-    MoveTriggersDerived { units } => instance_move_approval(row: row, legs: instance_move_privileged_legs(row: row, revision: target.head, triggers: units))
+    MoveTriggersDerived { units } => instance_move_approval(row: row, legs: instance_move_privileged_legs(row: row, revision: revision, triggers: units))
   }
 }
 
@@ -368,6 +383,27 @@ fn instance_move_checkout_at(path: String, head: std.types.CommitSha, strict: Bo
 
 fn instance_move_checkout(path: String, head: std.types.CommitSha) -> Bool {
   instance_move_checkout_at(path: path, head: head, strict: true)
+}
+
+fn instance_move_candidate_refusal(path: String, head: std.types.CommitSha) -> std.optional.Optional<String> {
+  let running = std.algebra.trim(extdeps.git.inspect.git.Inspect.Toplevel().path as String)
+  if !instance_move_command_matches(command: extdeps.tools.gnu_coreutils.realpath_canonical_command(path: path), expected: path) {
+    std.optional.Present { value: concat("the candidate path is not canonical: ", path) }
+  } else if running != path {
+    std.optional.Present { value: join(["the move runs from the checkout ", running, ", not the candidate ", path, "; what a move executes is what it ships"], "") }
+  } else if !instance_move_command_matches(command: extdeps.git.git_rev_parse_head_command(repository_dir: path), expected: head as String) {
+    std.optional.Present { value: concat("the candidate checkout is not at the requested revision ", head as String) }
+  } else {
+    match gunbc.live_deploy.candidate.observe_candidate_checkout() {
+      gunbc.live_deploy.candidate.CandidateCheckoutClean => std.optional.Absent
+      gunbc.live_deploy.candidate.CandidateCheckoutUnobservable { detail } => std.optional.Present { value: detail }
+      gunbc.live_deploy.candidate.CandidateCheckoutDirty { tracked_changes, staged_changes, untracked_deployed_paths, ignored_deployed_paths } =>
+        std.optional.Present { value: gunbc.live_deploy.candidate.candidate_unobservable_detail(cause: gunbc.live_deploy.candidate.CandidateCheckoutNotClean {
+          tracked_changes: tracked_changes, staged_changes: staged_changes,
+          untracked_deployed_paths: untracked_deployed_paths, ignored_deployed_paths: ignored_deployed_paths,
+        }) }
+    }
+  }
 }
 
 fn instance_move_file_digest(path: String) -> String? {
@@ -610,7 +646,7 @@ fn instance_move_busy_patterns(row: gunbc.live_deploy.desired.DesiredDeployment)
 fn instance_move_excluded_units(row: gunbc.live_deploy.desired.DesiredDeployment) -> std.types.List<String> {
   concat(
     map(gunbc.live_deploy.served_ingress.deployment_served_ingresses(spec: instance_move_spec(row: row)), u => u.unit as String),
-    [gunbc.live_deploy.spec.deployment_pair_delivery_unit_name(names: row.names) as String],
+    [gunbc.live_deploy.spec.deployment_pair_delivery_unit_name(names: row.names) as String, gunbc.live_deploy.spec.deployment_piece_acceptor_unit_name(names: row.names) as String],
   )
 }
 
@@ -823,8 +859,8 @@ fn instance_move_verify_candidate(move: InstanceMove, candidate: String) -> std.
   let binary = instance_move_candidate_binary(candidate: candidate)
   if !starts_with(s: candidate, prefix: "/") {
     std.optional.Present { value: "the candidate must be an absolute checkout path" }
-  } else if !instance_move_checkout(path: candidate, head: move.target.head) {
-    std.optional.Present { value: "the candidate checkout is not a clean checkout of the requested revision" }
+  } else if instance_move_candidate_refusal(path: candidate, head: move.target.head) != std.optional.Absent {
+    instance_move_candidate_refusal(path: candidate, head: move.target.head)
   } else if instance_move_file_digest(path: binary) != (std.optional.Present { value: move.target.digest as String }) {
     std.optional.Present { value: concat("the candidate executable does not carry the requested digest: ", binary) }
   } else {
@@ -954,7 +990,7 @@ fn instance_move_prepare(move: InstanceMove, candidate: String) -> std.process.P
     std.optional.Absent => instance_move_prepare_over(
       placed: fn() { instance_move_ready(target: target) },
       place: fn() { instance_move_place_release(row: move.row, selection: target, from: candidate, member: instance_move_candidate_binary(candidate: candidate)) },
-      fetched: fn() { instance_move_run_ok(command: extdeps.git.git_rev_parse_tree_command(repository_dir: move.row.instance.repo_root as String, revision: concat(target.head as String, "^{commit}"))) },
+      fetched: fn() { instance_move_run_ok(command: extdeps.git.git_rev_parse_tree_command(repository_dir: move.row.instance.repo_root as String, revision: concat(target.head as String, "^\{commit}"))) },
       fetch: fn() {
         if instance_move_run_ok(command: extdeps.git.git_fetch_revision_command(repository_dir: move.row.instance.repo_root as String, remote: candidate, revision: target.head as String)) { std.optional.Absent }
         else { std.optional.Present { value: "the instance checkout could not fetch the candidate revision" } }
@@ -1079,7 +1115,7 @@ fn instance_move_restore_triggers(move: InstanceMove, state: MoveSwitchState, so
 fn instance_move_resume_triggers(move: InstanceMove, source_root: String) -> std.optional.Optional<String> {
   let units = instance_move_paused_units(row: move.row)
   if count(units) == 0 { std.optional.Absent } else {
-    match instance_move_run_legs(legs: instance_move_trigger_legs(units: units, start: true), source_root: source_root) {
+    match instance_move_run_legs(legs: instance_move_trigger_legs(units: instance_move_resumable(row: move.row, units: units), start: true), source_root: source_root) {
       std.optional.Present { value } => std.optional.Present { value: value }
       std.optional.Absent => if instance_move_write_record(row: move.row, units: []) { std.optional.Absent } else { std.optional.Present { value: concat("the paused trigger record could not be removed: ", instance_move_paused_path(row: move.row)) } }
     }
@@ -1346,7 +1382,7 @@ fn instance_move_as_found(move: InstanceMove, before: gunbc.live_deploy.release_
 fn instance_move_switch(move: InstanceMove, candidate: String) -> std.process.ProcessExit {
   let row = move.row
   let target = move.target
-  match instance_move_trigger_units(row: row, target: target, oidc_now: gunbc.auth.tracker_web_oauth_client.tracker_web_oidc_deploy_now_epoch()) {
+  match instance_move_trigger_units(row: row, target: target) {
     MoveTriggersUnderivable { cause } => std.process.exit_failure(reason: concat(cause, "; refusing before any effect"))
     MoveTriggersDerived { units: triggers } =>
       match instance_move_launcher_legs(row: row, revision: target.head) {
@@ -1355,12 +1391,12 @@ fn instance_move_switch(move: InstanceMove, candidate: String) -> std.process.Pr
           std.optional.Absent => std.process.exit_failure(reason: "the attempt drain refused its launch argument; refusing before any effect")
           std.optional.Present { value: drain_legs } => {
             let before = gunbc.live_deploy.release_pair_activation_exec.exec_resolve_selector(base_root: row.instance.instance_root as String)
-            instance_move_switch_exit(move: move, run: instance_move_run_switch(
+            if !instance_move_unconfirm(move: move) { std.process.exit_failure(reason: "the earlier confirmation report could not be removed; refusing before any effect") } else { instance_move_switch_exit(move: move, run: instance_move_run_switch(
               steps: instance_move_switch_steps(),
               run: fn(step, state) { instance_move_switch_step_on_host(move: move, candidate: candidate, triggers: triggers, launcher_legs: launcher_legs, drain_legs: drain_legs, step: step, state: state) },
               restore: fn(state) { instance_move_restore_triggers(move: move, state: state, source_root: candidate) },
               as_found: fn() { instance_move_as_found(move: move, before: before) },
-            ))
+            )) }
           }
         }
       }
@@ -1432,9 +1468,38 @@ fn instance_move_observe_confirmation(move: InstanceMove) -> InstanceMoveConfirm
   }
 }
 
+fn instance_move_confirmation_path(move: InstanceMove) -> String { join([move.target.locus, "/", instance_move_confirmation_report_name], "") }
+
+fn instance_move_report_accepts(text: String) -> Bool { starts_with(s: text, prefix: "service accepted") }
+
+fn instance_move_was_confirmed(move: InstanceMove) -> Bool {
+  let report = extdeps.filesystem.filesystem_io.Filesystem.Read(path: instance_move_confirmation_path(move: move))
+  report.success && instance_move_report_accepts(text: report.content)
+}
+
+fn instance_move_gone(path: String) -> Bool {
+  let d = extdeps.filesystem.filesystem_io.Filesystem.Delete(path: path)
+  match extdeps.filesystem.filesystem_io.filesystem_delete(path: path, success: d.success, error: d.error, error_kind: d.error_kind) {
+    extdeps.filesystem.filesystem_io.FilesystemDeleted { path: _ } => true
+    extdeps.filesystem.filesystem_io.FilesystemDeleteTargetAbsent { path: _ } => true
+    _ => false
+  }
+}
+
+fn instance_move_unconfirm(move: InstanceMove) -> Bool { instance_move_gone(path: instance_move_confirmation_path(move: move)) }
+
+fn instance_move_wrong_checkout(target: String, reading: gunbc.live_deploy.candidate.CandidateObservation) -> std.optional.Optional<String> {
+  match reading {
+    gunbc.live_deploy.candidate.CandidateUnobservable { cause } => std.optional.Present { value: concat("confirm cannot read the checkout it runs from: ", gunbc.live_deploy.candidate.candidate_unobservable_detail(cause: cause)) }
+    gunbc.live_deploy.candidate.CandidateObserved { candidate } =>
+      if (candidate.revision as String) == target { std.optional.Absent }
+      else { std.optional.Present { value: join(["confirm runs from a checkout at ", candidate.revision as String, ", not the selected release ", target], "") } }
+  }
+}
+
 fn instance_move_confirmed(move: InstanceMove, confirmation: InstanceMoveConfirmation) -> std.process.ProcessExit {
   let text = instance_move_confirmation_text(confirmation: confirmation)
-  if extdeps.filesystem.filesystem_io.Filesystem.Write(path: join([move.target.locus, "/", instance_move_confirmation_report_name], ""), content: concat(text, "\n")).success {
+  if extdeps.filesystem.filesystem_io.Filesystem.Write(path: instance_move_confirmation_path(move: move), content: concat(text, "\n")).success {
     instance_move_confirmation_exit(confirmation: confirmation)
   } else {
     std.process.exit_failure(reason: concat("the confirmation report could not be written beside the release: ", text))
@@ -1447,14 +1512,18 @@ fn instance_move_confirm(move: InstanceMove, candidate: String) -> std.process.P
       "confirm refused: ", reason, ". Disposition ", gunbc.convergence_failure_disposition.convergence_failure_disposition_text(disposition: move.disposition),
       ": left refused for this disposition; ", instance_move_paused_text(row: move.row, units: instance_move_paused_units(row: move.row)),
     ], "") }
-    std.process.ExitSuccess => {
+    std.process.ExitSuccess => match instance_move_wrong_checkout(target: move.target.head as String, reading: gunbc.live_deploy.candidate.observe_candidate_release()) {
+      std.optional.Present { value: why } => std.process.exit_failure(reason: join([why, "; nothing was changed; ", instance_move_paused_text(row: move.row, units: instance_move_paused_units(row: move.row))], ""))
+      std.optional.Absent => if !instance_move_unconfirm(move: move) { std.process.exit_failure(reason: "the earlier confirmation report could not be removed; nothing was changed") } else {
       let paused = instance_move_paused_units(row: move.row)
-      let resumed = instance_move_resume_triggers(move: move, source_root: candidate)
+      let accepting = instance_move_run_legs(legs: instance_move_acceptor_legs(row: move.row, mode: gunbc.roadmap.piece_switch.mode), source_root: candidate)
+      let resumed = instance_move_then(prior: accepting, next: fn() { instance_move_resume_triggers(move: move, source_root: candidate) })
       let retired = instance_move_then(prior: resumed, next: fn() { instance_move_run_legs(legs: instance_move_helper_leg(row: move.row, revision: move.target.head, action: gunbc.live_deploy.apply_legs.HelperSnapshotRetireSuperseded), source_root: candidate) })
       let refreshed = instance_move_then(prior: retired, next: fn() { instance_move_run_legs(legs: instance_move_refresh_legs(row: move.row, paused: paused), source_root: candidate) })
       match refreshed {
         std.optional.Present { value: why } => std.process.exit_failure(reason: why)
         std.optional.Absent => instance_move_confirmed(move: move, confirmation: instance_move_observe_confirmation(move: move))
+      }
       }
     }
   }
@@ -1465,9 +1534,9 @@ type MoveRoute
   | MoveConvergeForward { paused: std.types.List<String> }
   | MoveFull
 
-fn instance_move_route(verified: Bool, paused: std.types.List<String>) -> MoveRoute {
+fn instance_move_route(verified: Bool, confirmed: Bool, paused: std.types.List<String>) -> MoveRoute {
   if !verified { MoveFull }
-  else if count(paused) == 0 { MoveAlreadyCurrent }
+  else if confirmed && count(paused) == 0 { MoveAlreadyCurrent }
   else { MoveConvergeForward { paused: paused } }
 }
 
@@ -1544,7 +1613,7 @@ fn instance_move_fenced(move: InstanceMove, action: String, candidate: String) -
     "confirm" => instance_move_confirm(move: move, candidate: candidate)
     "rollback" => instance_move_rollback(move: move)
     "move" => instance_move_routed(
-      route: instance_move_route(verified: std.process.exit_ok(e: instance_move_verify(move: move)), paused: instance_move_paused_units(row: move.row)),
+      route: instance_move_route(verified: std.process.exit_ok(e: instance_move_verify(move: move)), confirmed: instance_move_was_confirmed(move: move), paused: instance_move_paused_units(row: move.row)),
       converge_step: fn() { instance_move_confirm(move: move, candidate: candidate) },
       full_step: fn() { instance_move_sequence(
         prepare_step: fn() { instance_move_prepare(move: move, candidate: candidate) },
@@ -1599,7 +1668,7 @@ fn instance_release_move_cli(instance_id: String, action: String, revision: Stri
       match instance_move_admit(
         row: row, revision: requested_revision, digest: requested_digest, current: current,
         disposition: gunbc.convergence_failure_disposition.convergence_failure_disposition_for(deployment: row.instance.deployment),
-        approval: fn() { instance_move_approval_for(row: row, revision: requested_revision, digest: requested_digest, oidc_now: gunbc.auth.tracker_web_oauth_client.tracker_web_oidc_deploy_now_epoch()) },
+        approval: fn() { instance_move_approval_for(row: row, revision: requested_revision, digest: requested_digest) },
       ) {
         MoveRefused { reason } => std.process.exit_failure(reason: reason)
         MoveAdmitted { move } =>
