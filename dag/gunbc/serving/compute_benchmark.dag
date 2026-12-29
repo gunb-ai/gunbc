@@ -119,7 +119,7 @@ fn span(starts: std.types.List<std.nat.Nat>, ends: std.types.List<std.nat.Nat>) 
   at_percent(values: ends, percent: 100) - at_percent(values: starts, percent: 0)
 }
 
-fn rounds_span(requests: std.types.List<PhaseRequest>, from: (PhaseRequest) -> std.nat.Nat, to: (PhaseRequest) -> std.nat.Nat) -> std.nat.Nat {
+fn rounds_span(requests: std.types.List<PhaseRequest>, from: fn(PhaseRequest) -> std.nat.Nat, to: fn(PhaseRequest) -> std.nat.Nat) -> std.nat.Nat {
   total(xs: map(distinct(xs: map(requests, q => q.round)), n => {
     let own = filter(requests, q => q.round == n)
     span(starts: map(own, q => from(q)), ends: map(own, q => to(q)))

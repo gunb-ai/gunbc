@@ -65,7 +65,7 @@ data fx_pair: std.types.List<extdeps.gpu_bench.request_v4.GpuBenchRequestV4> = [
 
 data fx_full: std.types.List<extdeps.gpu_bench.request_v4.GpuBenchRequestV4> = concat([prime(cached: 0), warm(round: 1, active: 1, session: 0, start: 120, cached: 100000)], fx_pair)
 
-fn refused_with(a: gunbc.serving.compute_benchmark.ComputeRunAdmission, wanted: (gunbc.serving.compute_benchmark.ComputeGap) -> Bool) -> Bool {
+fn refused_with(a: gunbc.serving.compute_benchmark.ComputeRunAdmission, wanted: fn(gunbc.serving.compute_benchmark.ComputeGap) -> Bool) -> Bool {
   match a {
     gunbc.serving.compute_benchmark.ComputeRunRefused { gaps: gs } => any(gs, g => wanted(g))
     gunbc.serving.compute_benchmark.ComputeRunAdmitted { cell: _, cold: _, levels: _ } => false
