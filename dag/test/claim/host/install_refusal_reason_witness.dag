@@ -3694,3 +3694,95 @@ test fn an_unknown_desired_set_staging_refusal_carries_chain_lines() -> Bool {
     _ => false
   }
 }
+
+test fn the_withdrawal_field_alone_leaves_the_withdrawal_unverified() -> Bool {
+  let standing = gunbc.fleet.site_pxe_edge_converge.StaleInstallFilesFound {
+    paths: [stale_owned_stale_file],
+    outcome: gunbc.fleet.site_pxe_edge_converge.StaleRemovalUnobservable {
+      path: stale_owned_stale_file,
+      subject: "stale install file" as std.types.NonEmptyStr,
+      reason: stale_removal_no_reply_cause,
+    },
+    dirs: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeRemovalOutcome.RemovalRemoved,
+  }
+  let on = permissions_off(
+    placement: true,
+    desired_files: true,
+    staging: true,
+    activation: true,
+    withdrawal_verified: true,
+    completion: true,
+  )
+  let off = permissions_off(
+    placement: true,
+    desired_files: true,
+    staging: true,
+    activation: true,
+    withdrawal_verified: false,
+    completion: true,
+  )
+  match withdrawal_of_permissions(standing: standing, serving: on) {
+    std.optional.Absent => match withdrawal_of_permissions(standing: standing, serving: off) {
+      std.optional.Present { value: withdrawal } =>
+        !gunbc.host.network_install.network_install_withdrawal_verified(withdrawal: withdrawal)
+          && !gunbc.host.network_install.network_install_withdrawal_records_completion(withdrawal: withdrawal)
+          && match gunbc.host.network_install.network_install_withdrawal_cleanup_unanswered(withdrawal: withdrawal) {
+            std.optional.Present { value: detail } => std.algebra.string_contains(s: detail as String, pattern: stale_removal_no_reply_cause)
+            std.optional.Absent => false
+          }
+      std.optional.Absent => false
+    }
+    std.optional.Present { value: _ } => false
+  }
+}
+
+test fn the_placement_field_alone_decides_the_media_placement() -> Bool {
+  match test.claim.typed_remote_file_write_fleet_ssh_fixture.fleet_ssh_execution_context_hermetic_witness_fixture() {
+    std.optional.Absent => false
+    std.optional.Present { value: context } =>
+      let unread = gunbc.fleet.site_pxe_edge_converge.TreeReadingUnobservable { reason: "witness: find exit=23" }
+      let off = permissions_off(
+        placement: false,
+        desired_files: true,
+        staging: true,
+        activation: true,
+        withdrawal_verified: true,
+        completion: true,
+      )
+      let on = permissions_off(
+        placement: true,
+        desired_files: true,
+        staging: true,
+        activation: true,
+        withdrawal_verified: true,
+        completion: true,
+      )
+      match gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_media_placement(
+        target: stale_target(),
+        context: context,
+        mode: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeApply,
+        privilege: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeProbeHeld,
+        pins: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_chain_pins,
+        standings: [],
+        permissions: off,
+        reading: unread,
+      ) {
+        gunbc.fleet.site_pxe_edge_converge.PlacementNotAttempted { reason: blocked } =>
+          std.algebra.string_contains(s: blocked, pattern: "witness: find exit=23")
+            && match gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_media_placement(
+              target: stale_target(),
+              context: context,
+              mode: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeApply,
+              privilege: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeProbeHeld,
+              pins: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_chain_pins,
+              standings: [],
+              permissions: on,
+              reading: unread,
+            ) {
+              gunbc.fleet.site_pxe_edge_converge.PlacementNotAttempted { reason: _ } => false
+              _ => true
+            }
+        _ => false
+      }
+  }
+}

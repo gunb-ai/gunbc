@@ -2287,3 +2287,22 @@ fn serving_of(standing: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeStaleStand
 fn serving_refusal_of(standing: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeStaleStanding) -> std.optional.Optional<std.types.NonEmptyStr> {
   gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_serving_row_refusal(row: serving_row_of(standing: standing))
 }
+
+test fn the_tree_answered_field_alone_decides_the_daily_report() -> Bool {
+  let read = observe_run(chains: [], causes: [])
+  let base = serving_of(standing: gunbc.fleet.site_pxe_edge_converge.StaleInstallFilesNone)
+  let unread = gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeRun { mode: read.mode, package: read.package, chains: read.chains, gate_causes: read.gate_causes, installs: read.installs, placement: read.placement, files: read.files, stale_install_files: read.stale_install_files,
+    serving: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeServingPermissions {
+      placement: base.placement,
+      desired_files: base.desired_files,
+      staging: base.staging,
+      activation: base.activation,
+      withdrawal_verified: base.withdrawal_verified,
+      completion: base.completion,
+      edge_answered: base.edge_answered,
+      tree_answered: false,
+    },
+    serving_refusal: read.serving_refusal, activation: read.activation, unit_active: read.unit_active, post_activation: read.post_activation, http: read.http, live_evidence: read.live_evidence }
+  gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_run_succeeded(run: read)
+    && !gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_run_succeeded(run: unread)
+}
