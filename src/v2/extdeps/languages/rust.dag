@@ -801,7 +801,7 @@ fn rust_string_owned_suffix_spelling_optional() -> std.optional.Optional<String>
 }
 
 fn rust_string_literal_form() -> v2.std.compilers.target_model.TargetStringLiteralShape {
-  match rust_string_owned_suffix_spelling_optional() {
+  match v2.extdeps.languages.rust.rust_string_owned_suffix_spelling_optional() {
     std.optional.Present { value: _ } =>
       v2.std.compilers.target_model.StringLiteralCooked {
         quote_token: ^rust_token_string_quote,
@@ -814,8 +814,8 @@ fn rust_string_literal_form() -> v2.std.compilers.target_model.TargetStringLiter
 }
 
 fn rust_string_owned_suffix_lex_rules() -> std.types.List<v2.std.compilers.lexing.LexRule> {
-  match rust_string_owned_suffix_spelling_optional() {
-    std.optional.Present { value: suffix } => [rust_lex_rule(token_class: ^rust_token_string_owned_suffix, text: suffix)]
+  match v2.extdeps.languages.rust.rust_string_owned_suffix_spelling_optional() {
+    std.optional.Present { value: suffix } => [v2.extdeps.languages.rust.rust_lex_rule(token_class: ^rust_token_string_owned_suffix, text: suffix)]
     std.optional.Absent => []
   }
 }
@@ -885,7 +885,7 @@ fn rust_value_expression_projection() -> v2.std.compilers.target_model.TargetVal
       false_token: ^rust_token_kw_false
     },
     int_literal_form: v2.std.compilers.target_model.IntLiteralDecimal { literal_token: ^rust_token_int_literal },
-    string_literal_form: rust_string_literal_form(),
+    string_literal_form: v2.extdeps.languages.rust.rust_string_literal_form(),
     list_introduction_form: v2.std.compilers.target_model.ListIntroductionDelimited { open: ^rust_token_vec_open, separator: ^rust_token_comma, close: ^rust_token_list_close },
     block_evaluation_mode: v2.std.compilers.target_model.ValueProducing
   }
@@ -2014,10 +2014,10 @@ fn rust_value_expression_family_lex_rules() -> std.types.List<v2.std.compilers.l
     rust_lex_rule(token_class: ^rust_token_fn_type_lt, text: extdeps.languages.rust.emit.rust_type_arg_open),
     rust_lex_rule(token_class: ^rust_token_fn_type_gt, text: extdeps.languages.rust.emit.rust_type_arg_close),
     rust_lex_rule(token_class: ^rust_token_vec_open, text: "vec!["),
-    rust_lex_rule(token_class: ^rust_token_list_close, text: "]"),
-    rust_lex_rule(token_class: ^rust_token_string_quote, text: "\"")
+    v2.extdeps.languages.rust.rust_lex_rule(token_class: ^rust_token_list_close, text: "]"),
+    v2.extdeps.languages.rust.rust_lex_rule(token_class: ^rust_token_string_quote, text: "\"")
     ],
-    right: rust_string_owned_suffix_lex_rules()
+    right: v2.extdeps.languages.rust.rust_string_owned_suffix_lex_rules()
   )
 }
 

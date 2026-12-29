@@ -1793,7 +1793,7 @@ type TargetValueExpressionProjection {
   match_form: TargetMatchShape
   bool_literal_form: TargetBoolLiteralShape
   int_literal_form: TargetIntLiteralShape
-  string_literal_form: TargetStringLiteralShape
+  string_literal_form: v2.std.compilers.target_model.TargetStringLiteralShape
   list_introduction_form: TargetListIntroductionShape
   block_evaluation_mode: BlockEvaluationMode
 }
@@ -3418,54 +3418,54 @@ fn int_literal_shape_to_node(shape: TargetIntLiteralShape) -> v2.std.node.Node {
   }
 }
 
-fn decode_string_literal_shape_bundle(bundle: v2.std.node.Node) -> v2.std.diagnostic.Outcome<TargetStringLiteralShape> {
+fn decode_string_literal_shape_bundle(bundle: v2.std.node.Node) -> v2.std.diagnostic.Outcome<v2.std.compilers.target_model.TargetStringLiteralShape> {
   match bundle.kind {
     v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: id } } =>
       if id == ^target_value_expr_string_literal_unwired {
-        v2.std.diagnostic.outcome_accepted(StringLiteralUnwired)
+        v2.std.diagnostic.outcome_accepted(v2.std.compilers.target_model.StringLiteralUnwired)
       } else {
         v2.std.diagnostic.outcome_rejected(
-          target_value_expr_diagnostic(
+          v2.std.compilers.target_model.target_value_expr_diagnostic(
             reason: ^target_value_expr_string_literal_form_malformed,
             node: bundle
           )
         )
       }
-    v2.std.node.TypeNode { connective: v2.std.node.Conj } => decode_string_literal_shape_bundle_otherwise(bundle: bundle)
-    v2.std.node.TypeNode { connective: v2.std.node.Disj } => decode_string_literal_shape_bundle_otherwise(bundle: bundle)
-    v2.std.node.TypeNode { connective: v2.std.node.Arrow } => decode_string_literal_shape_bundle_otherwise(bundle: bundle)
-    v2.std.node.TypeNode { connective: v2.std.node.Instantiation } => decode_string_literal_shape_bundle_otherwise(bundle: bundle)
-    v2.std.node.ComputationNode { behavior: _ } => decode_string_literal_shape_bundle_otherwise(bundle: bundle)
+    v2.std.node.TypeNode { connective: v2.std.node.Conj } => v2.std.compilers.target_model.decode_string_literal_shape_bundle_otherwise(bundle: bundle)
+    v2.std.node.TypeNode { connective: v2.std.node.Disj } => v2.std.compilers.target_model.decode_string_literal_shape_bundle_otherwise(bundle: bundle)
+    v2.std.node.TypeNode { connective: v2.std.node.Arrow } => v2.std.compilers.target_model.decode_string_literal_shape_bundle_otherwise(bundle: bundle)
+    v2.std.node.TypeNode { connective: v2.std.node.Instantiation } => v2.std.compilers.target_model.decode_string_literal_shape_bundle_otherwise(bundle: bundle)
+    v2.std.node.ComputationNode { behavior: _ } => v2.std.compilers.target_model.decode_string_literal_shape_bundle_otherwise(bundle: bundle)
   }
 }
 
-fn decode_string_literal_shape_bundle_otherwise(bundle: v2.std.node.Node) -> v2.std.diagnostic.Outcome<TargetStringLiteralShape> {
+fn decode_string_literal_shape_bundle_otherwise(bundle: v2.std.node.Node) -> v2.std.diagnostic.Outcome<v2.std.compilers.target_model.TargetStringLiteralShape> {
   v2.std.diagnostic.bind_outcome(
-    o: projection_bundle_symbol_field(
+    o: v2.std.compilers.target_model.projection_bundle_symbol_field(
       bundle: bundle,
       field: ^target_value_expr_field_string_quote_token
     ),
     f: fn(quote_token) {
       v2.std.diagnostic.bind_outcome(
-        o: projection_bundle_symbol_field(
+        o: v2.std.compilers.target_model.projection_bundle_symbol_field(
           bundle: bundle,
           field: ^target_value_expr_field_string_body_token
         ),
         f: fn(body_token) {
           v2.std.diagnostic.bind_outcome(
-            o: projection_bundle_symbol_field(
+            o: v2.std.compilers.target_model.projection_bundle_symbol_field(
               bundle: bundle,
               field: ^target_value_expr_field_string_suffix_token
             ),
             f: fn(owned_suffix_token) {
               v2.std.diagnostic.bind_outcome(
-                o: projection_bundle_symbol_field(
+                o: v2.std.compilers.target_model.projection_bundle_symbol_field(
                   bundle: bundle,
                   field: ^target_value_expr_field_string_escape_rule
                 ),
                 f: fn(string_escape_rule) {
                   v2.std.diagnostic.outcome_accepted(
-                    StringLiteralCooked {
+                    v2.std.compilers.target_model.StringLiteralCooked {
                       quote_token: quote_token,
                       body_token: body_token,
                       owned_suffix_token: owned_suffix_token,
@@ -3482,34 +3482,34 @@ fn decode_string_literal_shape_bundle_otherwise(bundle: v2.std.node.Node) -> v2.
   )
 }
 
-fn decode_vep_parent_string_literal(bundle: v2.std.node.Node) -> v2.std.diagnostic.Outcome<TargetStringLiteralShape> {
+fn decode_vep_parent_string_literal(bundle: v2.std.node.Node) -> v2.std.diagnostic.Outcome<v2.std.compilers.target_model.TargetStringLiteralShape> {
   v2.std.diagnostic.bind_outcome(
-    o: projection_bundle_child(bundle: bundle, name: ^target_value_expr_field_string_literal),
-    f: decode_string_literal_shape_bundle
+    o: v2.std.compilers.target_model.projection_bundle_child(bundle: bundle, name: ^target_value_expr_field_string_literal),
+    f: v2.std.compilers.target_model.decode_string_literal_shape_bundle
   )
 }
 
-fn string_literal_shape_to_node(shape: TargetStringLiteralShape) -> v2.std.node.Node {
+fn string_literal_shape_to_node(shape: v2.std.compilers.target_model.TargetStringLiteralShape) -> v2.std.node.Node {
   match shape {
-    StringLiteralUnwired => target_model_type_atom_node(identity: ^target_value_expr_string_literal_unwired)
-    StringLiteralCooked { quote_token: q, body_token: b, owned_suffix_token: s, string_escape_rule: r } =>
-      target_model_type_conj_node(
+    v2.std.compilers.target_model.StringLiteralUnwired => v2.std.compilers.target_model.target_model_type_atom_node(identity: ^target_value_expr_string_literal_unwired)
+    v2.std.compilers.target_model.StringLiteralCooked { quote_token: q, body_token: b, owned_suffix_token: s, string_escape_rule: r } =>
+      v2.std.compilers.target_model.target_model_type_conj_node(
         children: [
-          target_model_named_edge(
+          v2.std.compilers.target_model.target_model_named_edge(
             name: ^target_value_expr_field_string_quote_token,
-            target: target_model_type_atom_node(identity: q)
+            target: v2.std.compilers.target_model.target_model_type_atom_node(identity: q)
           ),
-          target_model_named_edge(
+          v2.std.compilers.target_model.target_model_named_edge(
             name: ^target_value_expr_field_string_body_token,
-            target: target_model_type_atom_node(identity: b)
+            target: v2.std.compilers.target_model.target_model_type_atom_node(identity: b)
           ),
-          target_model_named_edge(
+          v2.std.compilers.target_model.target_model_named_edge(
             name: ^target_value_expr_field_string_suffix_token,
-            target: target_model_type_atom_node(identity: s)
+            target: v2.std.compilers.target_model.target_model_type_atom_node(identity: s)
           ),
-          target_model_named_edge(
+          v2.std.compilers.target_model.target_model_named_edge(
             name: ^target_value_expr_field_string_escape_rule,
-            target: target_model_type_atom_node(identity: r)
+            target: v2.std.compilers.target_model.target_model_type_atom_node(identity: r)
           )
         ]
       )
@@ -3607,7 +3607,7 @@ fn decode_vep_chain_match(
             o: decode_vep_parent_int_literal(bundle: bundle),
             f: fn(int_literal_form) {
           v2.std.diagnostic.bind_outcome(
-            o: decode_vep_parent_string_literal(bundle: bundle),
+            o: v2.std.compilers.target_model.decode_vep_parent_string_literal(bundle: bundle),
             f: fn(string_literal_form) {
           v2.std.diagnostic.bind_outcome(
             o: decode_vep_parent_list_introduction(bundle: bundle),
@@ -3664,7 +3664,7 @@ fn decode_vep_chain_block_eval(
   match_form: TargetMatchShape,
   bool_literal_form: TargetBoolLiteralShape,
   int_literal_form: TargetIntLiteralShape,
-  string_literal_form: TargetStringLiteralShape,
+  string_literal_form: v2.std.compilers.target_model.TargetStringLiteralShape,
   list_introduction_form: TargetListIntroductionShape
 ) -> v2.std.diagnostic.Outcome<TargetValueExpressionProjection> {
   v2.std.diagnostic.bind_outcome(
@@ -5006,7 +5006,7 @@ fn target_value_expression_char_unicode_scalar(codepoint: std.types.Char) -> Tar
   }
 }
 
-fn target_value_expression_string_literal(value: v2.std.node.Node, source: v2.std.node.Node) -> TargetValueExpression {
+fn target_value_expression_string_literal(value: v2.std.node.Node, source: v2.std.node.Node) -> v2.std.compilers.target_model.TargetValueExpression {
   TargetValueExpression {
     kind: TargetValueExprStringLiteral,
     node: v2.std.node.Node {
@@ -5129,7 +5129,7 @@ fn target_value_expression_string_literal_body_from_wire(wire: v2.std.node.Node)
   ) {
     std.optional.Present { value: body } => v2.std.diagnostic.outcome_accepted(value: body)
     std.optional.Absent =>
-      v2.std.diagnostic.outcome_rejected(target_value_expr_operand_wire_malformed_diagnostic(wire: wire))
+      v2.std.diagnostic.outcome_rejected(v2.std.compilers.target_model.target_value_expr_operand_wire_malformed_diagnostic(wire: wire))
   }
 }
 
@@ -5147,34 +5147,34 @@ fn target_string_literal_escaped_body_optional(
 }
 
 fn target_value_expression_string_literal_to_concrete_tokens(
-  expr: TargetValueExpression,
-  projection: TargetValueExpressionProjection
-) -> v2.std.diagnostic.Outcome<std.types.List<ConcreteSyntaxToken>> {
+  expr: v2.std.compilers.target_model.TargetValueExpression,
+  projection: v2.std.compilers.target_model.TargetValueExpressionProjection
+) -> v2.std.diagnostic.Outcome<std.types.List<v2.std.compilers.target_model.ConcreteSyntaxToken>> {
   match projection.string_literal_form {
-    StringLiteralUnwired =>
+    v2.std.compilers.target_model.StringLiteralUnwired =>
       v2.std.diagnostic.outcome_rejected(
-        target_value_expr_diagnostic(reason: ^target_value_expr_string_literal_form_unwired, node: expr.node)
+        v2.std.compilers.target_model.target_value_expr_diagnostic(reason: ^target_value_expr_string_literal_form_unwired, node: expr.node)
       )
-    StringLiteralCooked { quote_token: q, body_token: b, owned_suffix_token: s, string_escape_rule: rule } =>
+    v2.std.compilers.target_model.StringLiteralCooked { quote_token: q, body_token: b, owned_suffix_token: s, string_escape_rule: rule } =>
       v2.std.diagnostic.bind_outcome(
-        o: target_value_expression_string_literal_body_from_wire(wire: expr.node),
+        o: v2.std.compilers.target_model.target_value_expression_string_literal_body_from_wire(wire: expr.node),
         f: fn(body) {
-          match target_string_literal_escaped_body_optional(rule: rule, body: body) {
+          match v2.std.compilers.target_model.target_string_literal_escaped_body_optional(rule: rule, body: body) {
             std.optional.Present { value: escaped } =>
               v2.std.diagnostic.outcome_accepted(
                 [
-                  FixedToken { token_class: q },
-                  BoundToken {
+                  v2.std.compilers.target_model.FixedToken { token_class: q },
+                  v2.std.compilers.target_model.BoundToken {
                     token_class: b,
                     binding: v2.std.node.symbol_intern_lexeme(lexeme: escaped)
                   },
-                  FixedToken { token_class: q },
-                  FixedToken { token_class: s }
+                  v2.std.compilers.target_model.FixedToken { token_class: q },
+                  v2.std.compilers.target_model.FixedToken { token_class: s }
                 ]
               )
             std.optional.Absent =>
               v2.std.diagnostic.outcome_rejected(
-                target_value_expr_diagnostic(
+                v2.std.compilers.target_model.target_value_expr_diagnostic(
                   reason: ^target_value_expr_string_literal_escape_rule_unwired,
                   node: expr.node
                 )
@@ -6783,8 +6783,8 @@ fn target_value_expression_reify_from_wire(wire: v2.std.node.Node) -> v2.std.dia
         )
       } else if atom_id == ^target_value_expression_string_literal_atom {
         v2.std.diagnostic.outcome_accepted(
-          TargetValueExpression {
-            kind: TargetValueExprStringLiteral,
+          v2.std.compilers.target_model.TargetValueExpression {
+            kind: v2.std.compilers.target_model.TargetValueExprStringLiteral,
             node: wire
           }
         )
@@ -9392,8 +9392,8 @@ fn target_value_expression_to_concrete_tokens(
         expr: expr,
         projection: projection
       )
-    TargetValueExprStringLiteral =>
-      target_value_expression_string_literal_to_concrete_tokens(
+    v2.std.compilers.target_model.TargetValueExprStringLiteral =>
+      v2.std.compilers.target_model.target_value_expression_string_literal_to_concrete_tokens(
         expr: expr,
         projection: projection
       )
@@ -9816,9 +9816,9 @@ fn value_expr_projection_bundle_node(projection: TargetValueExpressionProjection
         name: ^target_value_expr_field_int_literal,
         target: int_literal_shape_to_node(shape: projection.int_literal_form)
       ),
-      target_model_named_edge(
+      v2.std.compilers.target_model.target_model_named_edge(
         name: ^target_value_expr_field_string_literal,
-        target: string_literal_shape_to_node(shape: projection.string_literal_form)
+        target: v2.std.compilers.target_model.string_literal_shape_to_node(shape: projection.string_literal_form)
       ),
       target_model_named_edge(
         name: ^target_value_expr_field_list_introduction,
@@ -9882,7 +9882,7 @@ fn target_value_template_apply(
             target_value_template_mismatch_diagnostic(source_carrier: source_carrier)
           )
         std.optional.Present { value: s } =>
-          v2.std.diagnostic.outcome_accepted(target_value_expression_string_literal(value: s, source: source_carrier))
+          v2.std.diagnostic.outcome_accepted(v2.std.compilers.target_model.target_value_expression_string_literal(value: s, source: source_carrier))
       }
     ValueBindingRef =>
       v2.std.diagnostic.outcome_rejected(
@@ -15614,7 +15614,7 @@ fn target_value_expr_is_string_literal_atom(node: v2.std.node.Node) -> Bool {
 }
 
 fn target_value_expr_string_literal_value_symbol_optional(node: v2.std.node.Node) -> std.optional.Optional<v2.std.node.Symbol> {
-  if target_value_expr_is_string_literal_atom(node: node) && (std.algebra.length(xs: node.children) == 1) {
+  if v2.std.compilers.target_model.target_value_expr_is_string_literal_atom(node: node) && (std.algebra.length(xs: node.children) == 1) {
     fold(node.children, init: std.optional.optional_absent(), f: fn(acc, edge) {
       match acc {
         std.optional.Present { value: _ } => acc
@@ -15644,18 +15644,18 @@ fn target_value_expr_string_literal_value_symbol_optional(node: v2.std.node.Node
   }
 }
 
-fn target_value_expr_project_string_literal_atom(node: v2.std.node.Node) -> v2.std.diagnostic.Outcome<TargetValueExpression> {
-  match target_value_expr_string_literal_value_symbol_optional(node: node) {
+fn target_value_expr_project_string_literal_atom(node: v2.std.node.Node) -> v2.std.diagnostic.Outcome<v2.std.compilers.target_model.TargetValueExpression> {
+  match v2.std.compilers.target_model.target_value_expr_string_literal_value_symbol_optional(node: node) {
     std.optional.Present { value: value_symbol } =>
       v2.std.diagnostic.outcome_accepted(
-        target_value_expression_string_literal(
-          value: target_model_type_atom_node(identity: value_symbol),
+        v2.std.compilers.target_model.target_value_expression_string_literal(
+          value: v2.std.compilers.target_model.target_model_type_atom_node(identity: value_symbol),
           source: node
         )
       )
     std.optional.Absent =>
       v2.std.diagnostic.outcome_rejected(
-        target_value_expr_diagnostic(
+        v2.std.compilers.target_model.target_value_expr_diagnostic(
           reason: ^target_value_expr_reason_transform_shape_invalid,
           node: node
         )
@@ -15683,8 +15683,8 @@ fn target_value_expr_project_atom_literal_or(
         )
       } else if target_value_expr_is_int_literal_atom(node: node) {
         target_value_expr_project_int_literal_atom(node: node)
-      } else if target_value_expr_is_string_literal_atom(node: node) {
-        target_value_expr_project_string_literal_atom(node: node)
+      } else if v2.std.compilers.target_model.target_value_expr_is_string_literal_atom(node: node) {
+        v2.std.compilers.target_model.target_value_expr_project_string_literal_atom(node: node)
       } else {
         match target_value_expr_bool_literal_value_from_atom(node: node) {
           std.optional.Present { value: b } =>

@@ -52,7 +52,7 @@ fn text_literal_emission_locus() -> v2.std.node.Node {
   v2.std.node.node_synthetic(kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^text_literal_probe_locus } }, children: [])
 }
 
-fn text_literal_emission(source: String) -> TextLiteralEmission {
+fn text_literal_emission(source: String) -> v2.test.claim.emit.text_literal_value_witness.TextLiteralEmission {
   match v2.compiler.self_host.closure_emission.emit_closure_from_ingest_located(
     ingest: [
       v2.compiler.source_authority.DagSourceReadWitness {
@@ -62,39 +62,39 @@ fn text_literal_emission(source: String) -> TextLiteralEmission {
         source_root: v2.std.cross_tree.import_model.DagTree
       }
     ],
-    entry: v2.std.qualified_name.qualified_name_from_dotted_string(dotted: text_literal_probe_module),
-    entry_locus: text_literal_emission_locus(),
+    entry: v2.std.qualified_name.qualified_name_from_dotted_string(dotted: v2.test.claim.emit.text_literal_value_witness.text_literal_probe_module),
+    entry_locus: v2.test.claim.emit.text_literal_value_witness.text_literal_emission_locus(),
     target: v2.extdeps.languages.rust.rust_target_model()
   ).outcome {
     v2.std.diagnostic.Rejected { diagnostics: d } =>
-      ClosureRefused { reason: v2.std.diagnostic.diagnostics_fatal_reason(d: d) }
+      v2.test.claim.emit.text_literal_value_witness.ClosureRefused { reason: v2.std.diagnostic.diagnostics_fatal_reason(d: d) }
     v2.std.diagnostic.Accepted { value: ce, diagnostics: _ } =>
       match first(ce.modules) {
-        std.optional.Absent => NoModuleWritten
+        std.optional.Absent => v2.test.claim.emit.text_literal_value_witness.NoModuleWritten
         std.optional.Present { value: v2.compiler.self_host.closure_emission.ClosureMemberEmitted { module: _, text: t, references: _ } } =>
-          Emitted { text: t }
+          v2.test.claim.emit.text_literal_value_witness.Emitted { text: t }
         std.optional.Present { value: v2.compiler.self_host.closure_emission.ClosureMemberRefused { module: _, diagnostics: d } } =>
-          MemberRefused { reason: v2.std.diagnostic.diagnostics_fatal_reason(d: d) }
+          v2.test.claim.emit.text_literal_value_witness.MemberRefused { reason: v2.std.diagnostic.diagnostics_fatal_reason(d: d) }
       }
   }
 }
 
 fn text_literal_written_in(source: String, spelling: String) -> Bool {
-  match text_literal_emission(source: source) {
-    Emitted { text: text } => string_contains(s: text, pattern: spelling)
-    ClosureRefused { reason: _ } => false
-    MemberRefused { reason: _ } => false
-    NoModuleWritten => false
+  match v2.test.claim.emit.text_literal_value_witness.text_literal_emission(source: source) {
+    v2.test.claim.emit.text_literal_value_witness.Emitted { text: text } => string_contains(s: text, pattern: spelling)
+    v2.test.claim.emit.text_literal_value_witness.ClosureRefused { reason: _ } => false
+    v2.test.claim.emit.text_literal_value_witness.MemberRefused { reason: _ } => false
+    v2.test.claim.emit.text_literal_value_witness.NoModuleWritten => false
   }
 }
 
 fn text_literal_written_only_as(source: String, spelling: String, not_spelling: String) -> Bool {
-  match text_literal_emission(source: source) {
-    Emitted { text: text } =>
+  match v2.test.claim.emit.text_literal_value_witness.text_literal_emission(source: source) {
+    v2.test.claim.emit.text_literal_value_witness.Emitted { text: text } =>
       string_contains(s: text, pattern: spelling) && !string_contains(s: text, pattern: not_spelling)
-    ClosureRefused { reason: _ } => false
-    MemberRefused { reason: _ } => false
-    NoModuleWritten => false
+    v2.test.claim.emit.text_literal_value_witness.ClosureRefused { reason: _ } => false
+    v2.test.claim.emit.text_literal_value_witness.MemberRefused { reason: _ } => false
+    v2.test.claim.emit.text_literal_value_witness.NoModuleWritten => false
   }
 }
 
@@ -107,7 +107,7 @@ fn text_literal_node_at(name: v2.std.node.Symbol, occurrence_id: std.occurrence_
 }
 
 fn text_literal_binding_node(name: v2.std.node.Symbol) -> v2.std.node.Node {
-  text_literal_node_at(name: name, occurrence_id: std.occurrence_identity.OccurrenceSynthetic)
+  v2.test.claim.emit.text_literal_value_witness.text_literal_node_at(name: name, occurrence_id: std.occurrence_identity.OccurrenceSynthetic)
 }
 
 fn text_literal_parsed_node(value: String, occurrence_id: std.occurrence_identity.NodeOccurrenceIdentity) -> v2.std.node.Node {
@@ -123,7 +123,7 @@ fn text_literal_render_with_target(
   target: v2.std.compilers.target_model.TargetModel,
   projection: v2.std.compilers.target_model.TargetValueExpressionProjection,
   catalog: v2.std.node.Node
-) -> TextLiteralStepVerdict {
+) -> v2.test.claim.emit.text_literal_value_witness.TextLiteralStepVerdict {
   match v2.std.compilers.target_model.target_value_expression_to_concrete_tokens(
     expr: expr,
     projection: projection,
@@ -138,83 +138,83 @@ fn text_literal_render_with_target(
         tokens: tokens
       ) {
         v2.std.diagnostic.Accepted { value: text, diagnostics: _ } =>
-          StepRendered { text: v2.std.compilers.target_model.render_target_text(t: text) }
+          v2.test.claim.emit.text_literal_value_witness.StepRendered { text: v2.std.compilers.target_model.render_target_text(t: text) }
         v2.std.diagnostic.Rejected { diagnostics: d } =>
-          StepRefused { reason: v2.std.diagnostic.diagnostics_fatal_reason(d: d) }
+          v2.test.claim.emit.text_literal_value_witness.StepRefused { reason: v2.std.diagnostic.diagnostics_fatal_reason(d: d) }
       }
     v2.std.diagnostic.Rejected { diagnostics: d } =>
-      StepRefused { reason: v2.std.diagnostic.diagnostics_fatal_reason(d: d) }
+      v2.test.claim.emit.text_literal_value_witness.StepRefused { reason: v2.std.diagnostic.diagnostics_fatal_reason(d: d) }
   }
 }
 
 test fn a_control_program_without_a_text_literal_is_written_whole() -> Bool {
-  match text_literal_emission(source: text_literal_control_source) {
-    Emitted { text: text } =>
+  match v2.test.claim.emit.text_literal_value_witness.text_literal_emission(source: v2.test.claim.emit.text_literal_value_witness.text_literal_control_source) {
+    v2.test.claim.emit.text_literal_value_witness.Emitted { text: text } =>
       string_contains(s: text, pattern: "fn text_literal_probe_value() -> i32 { 42 }")
         && !string_contains(s: text, pattern: "to_string")
-    ClosureRefused { reason: _ } => false
-    MemberRefused { reason: _ } => false
-    NoModuleWritten => false
+    v2.test.claim.emit.text_literal_value_witness.ClosureRefused { reason: _ } => false
+    v2.test.claim.emit.text_literal_value_witness.MemberRefused { reason: _ } => false
+    v2.test.claim.emit.text_literal_value_witness.NoModuleWritten => false
   }
 }
 
 test fn a_text_literal_in_value_position_is_written_as_an_owned_string() -> Bool {
-  text_literal_written_in(source: text_literal_plain_source, spelling: text_literal_plain_spelling)
+  v2.test.claim.emit.text_literal_value_witness.text_literal_written_in(source: v2.test.claim.emit.text_literal_value_witness.text_literal_plain_source, spelling: v2.test.claim.emit.text_literal_value_witness.text_literal_plain_spelling)
 }
 
 test fn a_text_literal_escapes_quote_backslash_and_line_break() -> Bool {
-  text_literal_written_in(source: text_literal_escape_source, spelling: text_literal_escape_spelling)
+  v2.test.claim.emit.text_literal_value_witness.text_literal_written_in(source: v2.test.claim.emit.text_literal_value_witness.text_literal_escape_source, spelling: v2.test.claim.emit.text_literal_value_witness.text_literal_escape_spelling)
 }
 
 test fn a_text_literal_with_braces_is_written_as_plain_text() -> Bool {
-  text_literal_written_in(source: text_literal_brace_source, spelling: text_literal_brace_spelling)
+  v2.test.claim.emit.text_literal_value_witness.text_literal_written_in(source: v2.test.claim.emit.text_literal_value_witness.text_literal_brace_source, spelling: v2.test.claim.emit.text_literal_value_witness.text_literal_brace_spelling)
 }
 
 test fn a_text_literal_outside_ascii_is_written_byte_for_byte() -> Bool {
-  text_literal_written_in(source: text_literal_non_ascii_source, spelling: text_literal_non_ascii_spelling)
+  v2.test.claim.emit.text_literal_value_witness.text_literal_written_in(source: v2.test.claim.emit.text_literal_value_witness.text_literal_non_ascii_source, spelling: v2.test.claim.emit.text_literal_value_witness.text_literal_non_ascii_spelling)
 }
 
 test fn an_empty_text_literal_is_written_as_an_empty_owned_string() -> Bool {
-  text_literal_written_in(source: text_literal_empty_source, spelling: text_literal_empty_spelling)
+  v2.test.claim.emit.text_literal_value_witness.text_literal_written_in(source: v2.test.claim.emit.text_literal_value_witness.text_literal_empty_source, spelling: v2.test.claim.emit.text_literal_value_witness.text_literal_empty_spelling)
 }
 
 test fn a_text_literal_as_a_data_value_is_written_as_an_owned_string() -> Bool {
-  text_literal_written_in(source: text_literal_data_source, spelling: text_literal_plain_spelling)
+  v2.test.claim.emit.text_literal_value_witness.text_literal_written_in(source: v2.test.claim.emit.text_literal_value_witness.text_literal_data_source, spelling: v2.test.claim.emit.text_literal_value_witness.text_literal_plain_spelling)
 }
 
 test fn a_text_literal_as_a_record_field_is_written_inside_the_record() -> Bool {
-  text_literal_written_in(source: text_literal_record_source, spelling: text_literal_record_field_spelling)
+  v2.test.claim.emit.text_literal_value_witness.text_literal_written_in(source: v2.test.claim.emit.text_literal_value_witness.text_literal_record_source, spelling: v2.test.claim.emit.text_literal_value_witness.text_literal_record_field_spelling)
 }
 
 test fn a_text_literal_is_not_replaced_by_a_parameter_of_the_same_spelling() -> Bool {
-  text_literal_written_in(source: text_literal_parameter_literal_source, spelling: text_literal_plain_spelling)
+  v2.test.claim.emit.text_literal_value_witness.text_literal_written_in(source: v2.test.claim.emit.text_literal_value_witness.text_literal_parameter_literal_source, spelling: v2.test.claim.emit.text_literal_value_witness.text_literal_plain_spelling)
 }
 
 test fn a_parameter_named_like_a_text_literal_is_still_written_as_the_parameter() -> Bool {
-  text_literal_written_only_as(
-    source: text_literal_parameter_used_source,
+  v2.test.claim.emit.text_literal_value_witness.text_literal_written_only_as(
+    source: v2.test.claim.emit.text_literal_value_witness.text_literal_parameter_used_source,
     spelling: "\{ abc \}",
     not_spelling: "\"abc\""
   )
 }
 
 test fn a_target_without_the_form_refuses_the_text_literal_by_name() -> Bool {
-  match text_literal_render_with_target(
+  match v2.test.claim.emit.text_literal_value_witness.text_literal_render_with_target(
     expr: v2.std.compilers.target_model.target_value_expression_string_literal(
-      value: text_literal_binding_node(name: v2.std.node.symbol_intern_lexeme(lexeme: "abc")),
-      source: text_literal_node_at(name: ^text_literal_probe_place, occurrence_id: text_literal_place_mint())
+      value: v2.test.claim.emit.text_literal_value_witness.text_literal_binding_node(name: v2.std.node.symbol_intern_lexeme(lexeme: "abc")),
+      source: v2.test.claim.emit.text_literal_value_witness.text_literal_node_at(name: ^text_literal_probe_place, occurrence_id: v2.test.claim.emit.text_literal_value_witness.text_literal_place_mint())
     ),
     target: v2.extdeps.languages.c.c_target_model(),
     projection: v2.extdeps.languages.c.c_value_expression_projection(),
     catalog: v2.extdeps.languages.c.c_operator_realizations_catalog_node()
   ) {
-    StepRendered { text: _ } => false
-    StepRefused { reason: reason } => reason == ^target_value_expr_string_literal_form_unwired
+    v2.test.claim.emit.text_literal_value_witness.StepRendered { text: _ } => false
+    v2.test.claim.emit.text_literal_value_witness.StepRefused { reason: reason } => reason == ^target_value_expr_string_literal_form_unwired
   }
 }
 
-fn text_literal_rust_render(expr: v2.std.compilers.target_model.TargetValueExpression) -> TextLiteralStepVerdict {
-  text_literal_render_with_target(
+fn text_literal_rust_render(expr: v2.std.compilers.target_model.TargetValueExpression) -> v2.test.claim.emit.text_literal_value_witness.TextLiteralStepVerdict {
+  v2.test.claim.emit.text_literal_value_witness.text_literal_render_with_target(
     expr: expr,
     target: v2.extdeps.languages.rust.rust_target_model(),
     projection: v2.extdeps.languages.rust.rust_value_expression_projection(),
@@ -242,24 +242,24 @@ fn text_literal_refusal_at(
 }
 
 fn text_literal_gate_answers_the_literal(expr: v2.std.compilers.target_model.TargetValueExpression) -> Bool {
-  match text_literal_rust_render(expr: expr) {
-    StepRendered { text: text } => string_contains(s: text, pattern: text_literal_plain_spelling)
-    StepRefused { reason: _ } => false
+  match v2.test.claim.emit.text_literal_value_witness.text_literal_rust_render(expr: expr) {
+    v2.test.claim.emit.text_literal_value_witness.StepRendered { text: text } => string_contains(s: text, pattern: v2.test.claim.emit.text_literal_value_witness.text_literal_plain_spelling)
+    v2.test.claim.emit.text_literal_value_witness.StepRefused { reason: _ } => false
   }
 }
 
 fn text_literal_gate_answers_the_scope(name: v2.std.node.Symbol, expr: v2.std.compilers.target_model.TargetValueExpression) -> Bool {
-  match text_literal_rust_render(expr: expr) {
-    StepRendered { text: text } =>
+  match v2.test.claim.emit.text_literal_value_witness.text_literal_rust_render(expr: expr) {
+    v2.test.claim.emit.text_literal_value_witness.StepRendered { text: text } =>
       string_contains(s: text, pattern: v2.std.node.symbol_lexeme(sym: name))
         && !string_contains(s: text, pattern: "\"abc\"")
-    StepRefused { reason: _ } => false
+    v2.test.claim.emit.text_literal_value_witness.StepRefused { reason: _ } => false
   }
 }
 
 fn text_literal_gate_literal_half() -> Bool {
   match v2.std.compilers.target_model.target_value_expr_project_atom_literal_or(
-    node: text_literal_parsed_node(value: "abc", occurrence_id: std.occurrence_identity.OccurrenceSynthetic),
+    node: v2.test.claim.emit.text_literal_value_witness.text_literal_parsed_node(value: "abc", occurrence_id: std.occurrence_identity.OccurrenceSynthetic),
     source_bool_form: v2.extdeps.languages.dag.dag_value_expression_projection().bool_literal_form,
     on_no_literal: fn(sym) {
       v2.std.diagnostic.outcome_accepted(
@@ -267,14 +267,14 @@ fn text_literal_gate_literal_half() -> Bool {
       )
     }
   ) {
-    v2.std.diagnostic.Accepted { value: expr, diagnostics: _ } => text_literal_gate_answers_the_literal(expr: expr)
+    v2.std.diagnostic.Accepted { value: expr, diagnostics: _ } => v2.test.claim.emit.text_literal_value_witness.text_literal_gate_answers_the_literal(expr: expr)
     v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
 fn text_literal_gate_scope_half() -> Bool {
   match v2.std.compilers.target_model.target_value_expr_project_atom_literal_or(
-    node: text_literal_binding_node(name: ^abc),
+    node: v2.test.claim.emit.text_literal_value_witness.text_literal_binding_node(name: ^abc),
     source_bool_form: v2.extdeps.languages.dag.dag_value_expression_projection().bool_literal_form,
     on_no_literal: fn(sym) {
       v2.std.diagnostic.outcome_accepted(
@@ -282,13 +282,13 @@ fn text_literal_gate_scope_half() -> Bool {
       )
     }
   ) {
-    v2.std.diagnostic.Accepted { value: expr, diagnostics: _ } => text_literal_gate_answers_the_scope(name: ^abc, expr: expr)
+    v2.std.diagnostic.Accepted { value: expr, diagnostics: _ } => v2.test.claim.emit.text_literal_value_witness.text_literal_gate_answers_the_scope(name: ^abc, expr: expr)
     v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
 test fn the_projection_gate_answers_a_text_literal_before_it_asks_the_scope() -> Bool {
-  text_literal_gate_literal_half() && text_literal_gate_scope_half()
+  v2.test.claim.emit.text_literal_value_witness.text_literal_gate_literal_half() && v2.test.claim.emit.text_literal_value_witness.text_literal_gate_scope_half()
 }
 
 data text_literal_if_text_source: String = "module text_literal_probe\n\nfn text_literal_probe_value(b: Bool) -> String { if b { \"yes\" } else { \"no\" } }\n"
@@ -296,20 +296,20 @@ data text_literal_if_text_source: String = "module text_literal_probe\n\nfn text
 data text_literal_match_body_text_source: String = "module text_literal_probe\n\ntype Shade = Dark | Light\n\nfn text_literal_probe_value(s: Shade) -> String {\n  match s {\n    Dark => \"a\"\n    Light => \"b\"\n  }\n}\n"
 
 test fn a_text_literal_in_both_branches_of_an_if_is_written_in_each_branch() -> Bool {
-  text_literal_written_in(source: text_literal_if_text_source, spelling: "\"yes\".to_string()")
-    && text_literal_written_in(source: text_literal_if_text_source, spelling: "\"no\".to_string()")
+  v2.test.claim.emit.text_literal_value_witness.text_literal_written_in(source: v2.test.claim.emit.text_literal_value_witness.text_literal_if_text_source, spelling: "\"yes\".to_string()")
+    && v2.test.claim.emit.text_literal_value_witness.text_literal_written_in(source: v2.test.claim.emit.text_literal_value_witness.text_literal_if_text_source, spelling: "\"no\".to_string()")
 }
 
 test fn a_refused_text_literal_points_at_the_text_it_was_parsed_from() -> Bool {
-  let value_node = text_literal_node_at(
+  let value_node = v2.test.claim.emit.text_literal_value_witness.text_literal_node_at(
     name: v2.std.node.symbol_intern_lexeme(lexeme: "abc"),
     occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   )
   let expr = v2.std.compilers.target_model.target_value_expression_string_literal(
     value: value_node,
-    source: text_literal_node_at(name: ^text_literal_probe_place, occurrence_id: text_literal_place_mint())
+    source: v2.test.claim.emit.text_literal_value_witness.text_literal_node_at(name: ^text_literal_probe_place, occurrence_id: v2.test.claim.emit.text_literal_value_witness.text_literal_place_mint())
   )
-  match text_literal_refusal_at(
+  match v2.test.claim.emit.text_literal_value_witness.text_literal_refusal_at(
     expr: expr,
     projection: v2.extdeps.languages.c.c_value_expression_projection(),
     catalog: v2.extdeps.languages.c.c_operator_realizations_catalog_node()
@@ -317,13 +317,13 @@ test fn a_refused_text_literal_points_at_the_text_it_was_parsed_from() -> Bool {
     std.optional.Absent => false
     std.optional.Present { value: at } =>
       (at == v2.std.diagnostic.node_locus(node: expr.node))
-        && (expr.node.occurrence_id == text_literal_place_mint())
+        && (expr.node.occurrence_id == v2.test.claim.emit.text_literal_value_witness.text_literal_place_mint())
         && (expr.node.occurrence_id != std.occurrence_identity.OccurrenceSynthetic)
   }
 }
 
 test fn a_text_literal_in_a_match_arm_body_is_written_in_each_arm() -> Bool {
-  text_literal_written_in(source: text_literal_match_body_text_source, spelling: "Shade::Dark => \"a\".to_string()")
-    && text_literal_written_in(source: text_literal_match_body_text_source, spelling: "Shade::Light => \"b\".to_string()")
+  v2.test.claim.emit.text_literal_value_witness.text_literal_written_in(source: v2.test.claim.emit.text_literal_value_witness.text_literal_match_body_text_source, spelling: "Shade::Dark => \"a\".to_string()")
+    && v2.test.claim.emit.text_literal_value_witness.text_literal_written_in(source: v2.test.claim.emit.text_literal_value_witness.text_literal_match_body_text_source, spelling: "Shade::Light => \"b\".to_string()")
 }
 
