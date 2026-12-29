@@ -523,6 +523,11 @@ struct AcquiredLayoutClosure {
 
 type Members = BTreeMap<String, BTreeSet<String>>;
 
+// Each inference pass can request more declarations. Store the requests, not
+// another graph. A round only applies to the projection that produced it and
+// the same answers to module probes during inference.
+pub(super) type CheckRound = (String, Members, BTreeMap<String, bool>);
+
 fn selected_roots(
     scope: &Rc<v1_compiler_infer::DeclarationScope>,
 ) -> Result<Option<Members>, ResolveFailure> {
@@ -1473,10 +1478,19 @@ impl DemandAcquisition {
         options: Rc<CompilePipelineOptions>,
         mut reuse: Option<&mut super::provider_acquire::CheckReuse>,
     ) -> Result<(Vec<Rc<SourceFile>>, Rc<ResolvedPipelineResult>), ResolveFailure> {
-        self.settle_with(
+        let mut rounds = Vec::new();
+        let previous = reuse
+            .as_mut()
+            .and_then(|state| state.previous.as_mut())
+            .filter(|old| !old.rounds.is_empty())
+            .map(|old| (std::mem::take(&mut old.rounds), old.graph.clone()));
+        let record = reuse.is_some();
+        let result = self.settle_with(
             module,
             source,
             &options,
+            previous,
+            record.then_some(&mut rounds),
             |_| {},
             |sources, options, syntax| {
                 self.frontend.borrow().compile_reusing(
@@ -1486,7 +1500,20 @@ impl DemandAcquisition {
                     reuse.as_deref_mut(),
                 )
             },
-        )
+        );
+        if let Some(state) = reuse {
+            // Keep the original single-pass declaration key when it exists.
+            // A trace must finish at the settled selection, exactly once.
+            if state.inputs.is_none()
+                && rounds
+                    .iter()
+                    .enumerate()
+                    .all(|(i, (_, extra, _))| extra.is_empty() == (i + 1 == rounds.len()))
+            {
+                state.rounds = rounds;
+            }
+        }
+        result
     }
 
     /// THE RUNNING-PROGRAM CLOSURE, AS THE COMPILER SUPPLIES IT
@@ -1520,6 +1547,8 @@ impl DemandAcquisition {
         module: &str,
         source: &Rc<SourceFile>,
         options: &Rc<CompilePipelineOptions>,
+        previous: Option<(Vec<CheckRound>, Rc<v1_compiler_compile::ResolvedGraph>)>,
+        mut rounds: Option<&mut Vec<CheckRound>>,
         observe_authored: impl FnOnce(&[Rc<SourceFile>]),
         resolve: impl FnMut(
             &[Rc<SourceFile>],
@@ -1597,11 +1626,65 @@ impl DemandAcquisition {
                 provider_closure_of(acquired, module).map_err(|e| format!("entry {module}: {e:?}"))
             }
         };
-        let sources = entry_files(&index.borrow())?;
+        let mut sources = entry_files(&index.borrow())?;
         observe_authored(&sources);
+        let projection = || -> Option<String> {
+            let held = index.borrow();
+            let closure = self.admitted_program_closure(&entry_path).ok()?;
+            let files = entry_files(&held).ok()?;
+            self.frontend
+                .borrow()
+                .projection(&files, &held.acquired_syntax, &closure)
+        };
+        // Repeat acquisition in order. A changed projection resumes the ordinary
+        // checker at that round, never with a speculative later selection.
+        if let Some((steps, graph)) = previous {
+            for (key, extra, probes) in steps {
+                if projection().as_ref() != Some(&key) || !probes.iter().all(|(name, present)| {
+                    matches!(work.lookup(name, &|n| self.read(n)), Ok(file) if file.is_some() == *present)
+                }) {
+                    break;
+                }
+                if let Some(current) = rounds.as_deref_mut() {
+                    current.push((key, extra.clone(), probes));
+                }
+                if extra.is_empty() {
+                    // All retained declarations and their diagnostics belong to
+                    // this exact selected program. Locations use today's indices.
+                    let held = index.borrow();
+                    let lines: Rc<im::Vector<_>> = Rc::new(
+                        sources
+                            .iter()
+                            .map(|f| held.acquired_syntax[&f.path].lines.clone())
+                            .collect(),
+                    );
+                    #[cfg(feature = "interp_test_witness")]
+                    observe_graph("reuse", &graph);
+                    return Ok((
+                        sources,
+                        Rc::new(ResolvedPipelineResult {
+                            declarations: None,
+                            diagnostics: graph.diagnostics.clone(),
+                            graph: Some(graph),
+                            provider_demands: Default::default(),
+                            source_indices: v1_compiler_compile::source_indices_by_file(
+                                lines.clone(),
+                            ),
+                            complexity: crate::v1_compiler_complexity::empty_complexity_report(),
+                            ownership: Default::default(),
+                            newline_indices: lines,
+                        }),
+                    ));
+                }
+                let fresh = extend(&mut work, &extra)?;
+                sources = entry_files(&fresh)?;
+                *index.borrow_mut() = fresh;
+            }
+        }
         // Provider demands are already declaration references. Extend only
         // for fresh identities. The existing judge diagnoses a missing or
         // refused provider once no requested declaration can be added.
+        let mut round_key = rounds.as_ref().and_then(|_| projection());
         let extend_scoped =
             |demands: &super::provider_acquire::ProviderDemands,
              graph: &v1_compiler_compile::ResolvedGraph| {
@@ -1609,6 +1692,19 @@ impl DemandAcquisition {
                     return Ok(None);
                 }
                 let mut extra = Members::new();
+                let mut probes = BTreeMap::new();
+                let mut lookup = |owner: &str| {
+                    let answer = work.lookup(owner, &|name| self.read(name));
+                    if let Some(current) = rounds.as_deref_mut() {
+                        if let Ok(file) = &answer {
+                            probes.insert(owner.to_owned(), file.is_some());
+                        } else {
+                            current.clear();
+                            rounds = None;
+                        }
+                    }
+                    answer
+                };
                 // Every retry adds an exact, previously unrequested identity.
                 // Record the site before extending. A second miss must refuse
                 // there, never widen the request or spin the provider loop.
@@ -1634,7 +1730,7 @@ impl DemandAcquisition {
                     // Establish absence through the same recorded layout
                     // lookup. A failed read is never evidence of absence.
                     else {
-                        match work.lookup(owner, &|module| self.read(module)) {
+                        match lookup(owner) {
                             Ok(None) => return,
                             Err(error) => {
                                 missing.get_or_insert(error);
@@ -1680,13 +1776,21 @@ impl DemandAcquisition {
                         ) {
                             continue;
                         }
-                    } else if !matches!(work.lookup(owner, &|name| self.read(name)), Ok(Some(_))) {
+                    } else if !matches!(lookup(owner), Ok(Some(_))) {
                         continue;
                     }
                     extra
                         .entry(owner.clone())
                         .or_default()
                         .insert(member.clone());
+                }
+                if let Some(current) = rounds.as_deref_mut() {
+                    if let Some(key) = round_key.take() {
+                        current.push((key, extra.clone(), probes));
+                    } else {
+                        current.clear();
+                        rounds = None;
+                    }
                 }
                 if extra.is_empty() {
                     if let Some(((file, start), name)) = absent.into_iter().next() {
@@ -1722,6 +1826,7 @@ impl DemandAcquisition {
                 let fresh = extend(&mut work, &extra)?;
                 let sources = entry_files(&fresh)?;
                 *index.borrow_mut() = fresh;
+                round_key = rounds.as_ref().and_then(|_| projection());
                 Ok(Some(sources))
             };
         let providers = RefCell::new(Vec::new());
@@ -3250,6 +3355,8 @@ mod tests {
                 "probe",
                 &source,
                 &options,
+                None,
+                None,
                 |_| {},
                 |files, options, _| {
                     let names: Vec<_> = files

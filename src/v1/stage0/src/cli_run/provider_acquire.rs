@@ -196,6 +196,7 @@ type Retained = HashMap<String, Rc<HashMap<String, Rc<crate::v1_std_core::Node>>
 pub(super) struct CheckReuse {
     pub previous: Option<super::resolved_program_store::ResolvedProgramRecord>,
     pub inputs: Option<super::resolved_program_store::CheckInputs>,
+    pub rounds: Vec<super::demand_acquire::CheckRound>,
     started: bool,
 }
 
@@ -415,6 +416,71 @@ impl Default for BatchFrontend {
 }
 
 impl BatchFrontend {
+    // Hash the actual projection, including imports and authored spelling.
+    // Unselected declarations still contribute their binding names and kinds.
+    // No selected edit can qualify for this whole-round reuse.
+    pub(super) fn projection(
+        &self,
+        files: &[Rc<SourceFile>],
+        syntax: &ParsedSources,
+        closure: &[String],
+    ) -> Option<String> {
+        use crate::shared_codec::encode_root;
+        use sha2::{Digest, Sha256};
+        let mut hash = Sha256::new();
+        hash.update(encode_root(&closure.to_vec()));
+        for source in files {
+            let file = self.files.get(&source.path)?;
+            if file.result.error.is_some() {
+                return None;
+            }
+            let tree = file.tree().ok()?;
+            let projected = syntax.get(&source.path)?.tree().ok()?;
+            hash.update(encode_root(&source.path));
+            hash.update(encode_root(&(tree.children.len() as u64)));
+            let mut selected = projected.children.iter().peekable();
+            let chars = &file.lines.char_codes;
+            let mut start = 0;
+            for (i, item) in tree.children.iter().enumerate() {
+                let at = usize::try_from(item.span.start).ok()?;
+                let end = match tree.children.get(i + 1) {
+                    Some(next) => usize::try_from(next.span.start).ok()?,
+                    None => chars.len(),
+                };
+                if at < start || end <= at || end > chars.len() {
+                    return None;
+                }
+                let included = selected.peek().is_some_and(|s| Rc::ptr_eq(s, item));
+                hash.update(encode_root(&(included, at as u64, end as u64)));
+                if included {
+                    selected.next();
+                    continue;
+                }
+                use crate::v1_std_core::ParsedModuleItemKind::*;
+                if !matches!(
+                    item.module_item_kind,
+                    ModuleItemDataValue | ModuleItemFunction
+                ) {
+                    continue;
+                }
+                hash.update(encode_root(&(**chars).clone().slice(start..at)));
+                hash.update(encode_root(&(
+                    item.name.clone(),
+                    item.module_item_kind,
+                    item.span.clone(),
+                    item.ident_span.clone(),
+                )));
+                start = end;
+            }
+            if selected.next().is_some() {
+                return None;
+            }
+            let end = chars.len();
+            hash.update(encode_root(&(**chars).clone().slice(start..end)));
+        }
+        Some(format!("{:x}", hash.finalize()))
+    }
+
     /// Compare the admitted headers to the actual settled graph, including
     /// omissions made after acquisition. Headers never supply a missing body.
     pub(super) fn record_omissions(
