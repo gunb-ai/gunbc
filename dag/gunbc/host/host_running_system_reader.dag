@@ -562,14 +562,28 @@ fn image_marker_content_digest(content: String) -> std.types.NonEmptyStr? {
   }
 }
 
+data running_system_image_marker_shape_refusal: std.types.NonEmptyStr = "the marker content is not exactly the tag, one space and sixteen lower-case hexadecimal digits"
+
 fn image_marker_verdict(reading: ImageMarkerReading, expected_digest: std.types.NonEmptyStr) -> ImageMarkerVerdict {
   match reading {
     MarkerNotThere => ImageMarkerNoMarker
     MarkerUnreadable { reason: r } => ImageMarkerUnreadable { reason: r }
     MarkerRead { content: c } =>
       match image_marker_content_digest(content: c) {
-        std.optional.Absent => ImageMarkerUnreadable { reason: "the marker content is not exactly the tag, one space and sixteen lower-case hexadecimal digits" as std.types.NonEmptyStr }
+        std.optional.Absent => ImageMarkerUnreadable { reason: running_system_image_marker_shape_refusal }
         std.optional.Present { value: d } => if d == expected_digest { ImageMarkerMatches } else { ImageMarkerOtherImage { digest: d } }
+      }
+  }
+}
+
+fn image_marker_presence_verdict(reading: ImageMarkerReading) -> ImageMarkerVerdict {
+  match reading {
+    MarkerNotThere => ImageMarkerNoMarker
+    MarkerUnreadable { reason: r } => ImageMarkerUnreadable { reason: r }
+    MarkerRead { content: c } =>
+      match image_marker_content_digest(content: c) {
+        std.optional.Absent => ImageMarkerUnreadable { reason: running_system_image_marker_shape_refusal }
+        std.optional.Present { value: d } => ImageMarkerOtherImage { digest: d }
       }
   }
 }
