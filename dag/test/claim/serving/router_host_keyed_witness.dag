@@ -208,6 +208,10 @@ test fn witness_every_row_is_named_for_the_machine_it_runs_on() -> Bool {
           std.optional.Present { value: machine } => u.name.starts_with(concat(machine, "-"))
         })
         && all(rs, u => count(filter(rs, other => other.name == u.name)) == 1)
+        && all(rs, u => match split(s: u.host, delimiter: ".") |> first {
+          std.optional.Absent => false
+          std.optional.Present { value: m } => u.host == concat(m, ".tailecbe08.ts.net")
+        })
   }
 }
 
