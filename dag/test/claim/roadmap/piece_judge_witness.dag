@@ -166,7 +166,7 @@ test fn work_main_has_since_broken_is_never_proven_by_a_changed_test() -> Bool {
 }
 
 test fn a_file_with_skipped_tests_is_not_whole_proof() -> Bool {
-  let sent = gunbc.roadmap.piece_judge.Sent { modules: [answer(at: entry, reading: claims(cs: [broke(name: "b")]))], unfound: [], declined: [entry] }
+  let sent = gunbc.roadmap.piece_judge.Sent { modules: [answer(at: entry, reading: claims(cs: [broke(name: "b")]))], unfound: [], partial: [entry] }
   word(r: gunbc.roadmap.piece_judge.read_answer(target: whole(), asked: whole(), answer: sent)) == "unread" && word(r: gunbc.roadmap.piece_judge.read_answer(target: one(), asked: one(), answer: sent)) == "fail"
 }
 
@@ -182,7 +182,7 @@ test fn a_control_starts_from_main_or_the_works_last_merge() -> Bool {
 fn elsewhere() -> gunbc.roadmap.piece_judge.Target { gunbc.roadmap.piece_judge.Target { label: "//test/claim/roadmap/v:x", entry: "dag/test/claim/roadmap/v.dag", whole: false } }
 
 fn from_answer(target: gunbc.roadmap.piece_judge.Target) -> String {
-  word(r: gunbc.roadmap.piece_judge.read_answer(target: target, asked: target, answer: gunbc.roadmap.piece_judge.Sent { modules: [answer(at: "dag/test/claim/roadmap/u.dag", reading: claims(cs: [broke(name: "z")])), answer(at: entry, reading: claims(cs: [held(name: "b")]))], unfound: [elsewhere().label], declined: [] }))
+  word(r: gunbc.roadmap.piece_judge.read_answer(target: target, asked: target, answer: gunbc.roadmap.piece_judge.Sent { modules: [answer(at: "dag/test/claim/roadmap/u.dag", reading: claims(cs: [broke(name: "z")])), answer(at: entry, reading: claims(cs: [held(name: "b")]))], unfound: [elsewhere().label], partial: [] }))
 }
 
 test fn one_request_answers_each_file_and_a_missing_test_fails() -> Bool {
@@ -193,4 +193,13 @@ test fn a_verdict_that_disagrees_with_its_outcome_proves_nothing() -> Bool {
   let read = (verdict, outcome) => of(target: one(), cs: [said(name: "b", verdict: verdict, outcome: outcome)])
   [read(gunbc.target_invocation.ClaimDidNotHold, "HostEffectRefused"), read(gunbc.target_invocation.ClaimDidNotHold, ""), read(gunbc.target_invocation.ClaimHeld, "Fail"), read(gunbc.target_invocation.ClaimUnobserved, "Pass"), read(gunbc.target_invocation.ClaimDidNotHold, "ExitFailure")]
     == ["unread", "unread", "unread", "unread", "fail"]
+}
+
+test fn a_stored_pass_carries_no_outcome_and_still_counts() -> Bool {
+  of(target: one(), cs: [said(name: "b", verdict: gunbc.target_invocation.ClaimHeld, outcome: "")]) == "pass"
+}
+
+test fn a_test_that_may_be_hidden_in_its_file_is_not_called_missing() -> Bool {
+  let sent = gunbc.roadmap.piece_judge.Sent { modules: [], unfound: [one().label], partial: [entry] }
+  word(r: gunbc.roadmap.piece_judge.read_answer(target: one(), asked: one(), answer: sent)) == "unread"
 }

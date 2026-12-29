@@ -150,8 +150,8 @@ fn declaration_line(line: String, quoted: Bool) -> DeclarationLine {
   fold(parts.skip(n: count(parts) - 1), init: opened, f: (state, part) => declaration_line_part(state: state, part: part, closes: false))
 }
 
-fn code_words(code: String) -> std.types.List<String> {
-  let spaced = fold(["\t", "\r", "\}", "\{", ";"], init: code, f: (acc, mark) => join(acc.split(sep: mark), " "))
+fn code_words(code: String, marks: std.types.List<String> = ["\t", "\r", "\}", "\{", ";"]) -> std.types.List<String> {
+  let spaced = fold(marks, init: code, f: (acc, mark) => join(acc.split(sep: mark), " "))
   filter(spaced.split(sep: " "), w => w != "")
 }
 
@@ -173,6 +173,13 @@ fn test_declaration_names(content: String) -> std.types.List<String> {
     let names = if std.algebra.string_contains(s: read.code, pattern: "test") { concat(state.names, marked_names(words: code_words(code: read.code))) } else { state.names }
     DeclarationScan { quoted: read.quoted, names: names }
   }).names
+}
+
+data every_mark: std.types.List<String> = ["\t", "\r", "\n", "\}", "\{", ";", "\"", "\\", "(", ")", "[", "]", "<", ">", ":", ",", ".", "=", "|", "&", "!", "?", "+", "-", "*", "/", "%", "'", "`", "#", "@", "$", "^", "~"]
+
+fn unlisted_test_names(content: String) -> std.types.List<String> {
+  let listed = test_declaration_names(content: content)
+  filter(marked_names(words: code_words(code: content, marks: every_mark)), name => !any(listed, l => l == name))
 }
 
 fn first_token_name(rest: String, stop: String) -> std.types.List<String> {

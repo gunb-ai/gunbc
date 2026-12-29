@@ -10,7 +10,7 @@ type TestRead
   | NotSent { why: String }
 
 type Answer
-  = Sent { modules: std.types.List<gunbc.compute.remote_build_client.RemoteTestModuleReading>, unfound: std.types.List<String>, declined: std.types.List<String> }
+  = Sent { modules: std.types.List<gunbc.compute.remote_build_client.RemoteTestModuleReading>, unfound: std.types.List<String>, partial: std.types.List<String> }
   | Unsent { why: String }
 
 type TestResult { name: String, passed_on_main: Bool, failed_without_change: Bool }
@@ -93,9 +93,9 @@ fn uncompiled(refusal: String, cause: String) -> Bool {
 fn read_answer(target: Target, asked: Target, answer: Answer) -> TestRead {
   match answer {
     gunbc.roadmap.piece_judge.Unsent { why } => gunbc.roadmap.piece_judge.NotSent { why: why }
-    gunbc.roadmap.piece_judge.Sent { modules, unfound, declined } =>
-      if any(unfound, label => label == asked.label) { gunbc.roadmap.piece_judge.Failed { ran: [] } }
-      else if target.whole && any(declined, entry => entry == target.entry) { gunbc.roadmap.piece_judge.Unread { why: "the test hosts skip some of its tests" } }
+    gunbc.roadmap.piece_judge.Sent { modules, unfound, partial } =>
+      if any(partial, entry => entry == target.entry) && (target.whole || any(unfound, label => label == asked.label)) { gunbc.roadmap.piece_judge.Unread { why: "its file may hold tests that were not run" } }
+      else if any(unfound, label => label == asked.label) { gunbc.roadmap.piece_judge.Failed { ran: [] } }
       else { gunbc.roadmap.piece_judge.read(target: target, asked: asked, modules: filter(modules, m => m.entry == asked.entry)) }
   }
 }
