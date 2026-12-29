@@ -29,10 +29,6 @@ data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdep
 
 data resolved_stub_listener_address: std.types.NonEmptyStr = "127.0.0.53" as std.types.NonEmptyStr
 
-fn resolvectl_link_dns_argv(device: std.types.NonEmptyStr) -> std.types.List<String> {
-  ["resolvectl", "dns", device as String]
-}
-
 fn resolvectl_link_dns_ipv4_servers(stdout: String) -> std.types.List<extdeps.network.ipv4.Ipv4Address> {
   flat_map(split(s: std.algebra.trim(s: stdout), delimiter: " "), t => match extdeps.network.ipv4.parse_ipv4_address(text: std.algebra.trim(s: t)) {
     extdeps.network.ipv4.Ipv4Parsed { address: a } => [a]

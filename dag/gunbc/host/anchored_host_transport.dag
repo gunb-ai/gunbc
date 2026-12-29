@@ -97,6 +97,7 @@ type AnchoredHostBinding
   | AnchoredBindingInstallNotAttested { why: String }
   | AnchoredBindingInstallSuperseded { pinned_install: String, current_install: String }
   | AnchoredBindingCurrentInstallUnestablished { why: String }
+  | AnchoredBindingScanUnregistered { cause: String }
   | AnchoredBindingRefused { cause: String }
 
 fn anchored_host_transport_of(transport: gunbc.host.host_effect.HostEffectTransport, presented_key_line: String) -> AnchoredHostBinding {
@@ -284,6 +285,7 @@ fn anchored_host_binding_refusal_reason(b: AnchoredHostBinding) -> String {
     AnchoredBindingInstallSuperseded { pinned_install: pinned, current_install: current } =>
       join(["AnchoredBindingInstallSuperseded: the pin vouches for install `", pinned as String, "` but the host's current complete record is install `", current as String, "`; a reinstall invalidates the old pin, contacting NO host"], "")
     AnchoredBindingCurrentInstallUnestablished { why: why } => why
+    AnchoredBindingScanUnregistered { cause: cause } => cause
     AnchoredBindingRefused { cause: cause } => cause
   }
 }
@@ -360,33 +362,66 @@ fn anchored_host_key_scan_argv_text(row: gunbc.host.per_boot_console_pin.Anchore
   join(concat([cmd.program.invocation as String], cmd.arguments), " ")
 }
 
-fn anchored_host_key_scan_wet(host: product.host_identity.HostIdentity) -> String {
-  match anchored_host_row_for(host: host) {
-    std.optional.Absent => join(["scan refused: ", anchored_host_binding_refusal_reason(b: AnchoredBindingAnchorAbsent { cause: join(["no anchored row exists for ", host as String], "") }), "\n"], "")
-    std.optional.Present { value: row } => match gunbc.actions_run_binding.actions_variable_read(name: "GUNBC_HOST_KEY_READBACK_GO") {
-      gunbc.actions_run_binding.ActionsVariableAbsent { variable: v, detail: d } => join([
-        "GATED: the ", row.host as String, " host-key readback does not run without a value in ", v, " (", d, ") ",
-        "(it needs the operator's go for the live boot and scan); nothing contacted, nothing minted.\n",
-        "prepared argv: ", anchored_host_key_scan_argv_text(row: row), "\n",
-        "selectors cited -- ", anchored_host_pattern_citation(host: host), " | ", anchored_host_token_source_citation(selection: gunbc.auth.access_token_source.select_access_token_source()), "\n",
-      ], "")
-      gunbc.actions_run_binding.ActionsVariablePresent { value: _ } =>
-        match gunbc.command_runner.run_shell_command_capture(command: anchored_host_key_scan_command(row: row), transport: extdeps.exec.command.LocalExec) {
-          extdeps.shell.exec.ProcessOutputPresent { text: key_text } => join([
-            "scan host=", row.host as String, " outcome=observed\n",
-            "presented ", std.algebra.trim(s: key_text), "\n",
-            "record this presented line through the REAL dispatch (lost_boot_sweep_effect_pairing_frontier); ",
-            "selectors cited -- ", anchored_host_pattern_citation(host: host), " | ", anchored_host_token_source_citation(selection: gunbc.auth.access_token_source.select_access_token_source()), "\n",
-          ], "")
-          extdeps.shell.exec.ProcessOutputAbsent => join(["scan host=", row.host as String, " outcome=no-key-offered; nothing to anchor-match\n"], "")
-          extdeps.shell.exec.ProcessRefused { exit_code: _, stderr: e } => join(["scan host=", row.host as String, " outcome=refused cause=", std.algebra.trim(s: e), "\n"], "")
-        }
+data anchored_host_key_scan_registered_host: product.host_identity.HostIdentity = gunbc.fleet.fleet_host_identity.operator_host_4a10df
+
+fn anchored_host_key_scan_registration_refusal(host: product.host_identity.HostIdentity) -> String? {
+  match product.host_identity.host_identity_eq(a: host, b: anchored_host_key_scan_registered_host) {
+    false => std.optional.Present { value: join(["scan refused: the privileged_effect_registry entry for anchored_host_key_scan_wet names ", anchored_host_key_scan_registered_host as String, ", not ", host as String, "; nothing contacted, nothing minted.\n"], "") }
+    true => std.optional.Absent
+  }
+}
+
+type AnchoredHostKeyScan
+  = ScanUnregistered { cause: String }
+  | ScanRowAbsent { cause: String }
+  | ScanGateClosed { variable: String, detail: String, argv_text: String }
+  | ScanPresented { text: String }
+  | ScanNoKeyOffered
+  | ScanCommandRefused { stderr: String }
+
+fn anchored_host_key_scan_dispatch(host: product.host_identity.HostIdentity) -> AnchoredHostKeyScan {
+  match anchored_host_key_scan_registration_refusal(host: host) {
+    std.optional.Present { value: cause } => ScanUnregistered { cause: cause }
+    std.optional.Absent => match anchored_host_row_for(host: host) {
+      std.optional.Absent => ScanRowAbsent { cause: join(["no anchored row exists for ", host as String], "") }
+      std.optional.Present { value: row } => match gunbc.actions_run_binding.actions_variable_read(name: "GUNBC_HOST_KEY_READBACK_GO") {
+        gunbc.actions_run_binding.ActionsVariableAbsent { variable: v, detail: d } => ScanGateClosed { variable: v, detail: d, argv_text: anchored_host_key_scan_argv_text(row: row) }
+        gunbc.actions_run_binding.ActionsVariablePresent { value: _ } =>
+          match gunbc.command_runner.run_shell_command_capture(command: anchored_host_key_scan_command(row: row), transport: extdeps.exec.command.LocalExec) {
+            extdeps.shell.exec.ProcessOutputPresent { text: key_text } => ScanPresented { text: key_text }
+            extdeps.shell.exec.ProcessOutputAbsent => ScanNoKeyOffered
+            extdeps.shell.exec.ProcessRefused { exit_code: _, stderr: e } => ScanCommandRefused { stderr: e }
+          }
+      }
     }
   }
 }
 
+fn anchored_host_key_scan_wet(host: product.host_identity.HostIdentity) -> String {
+  match anchored_host_key_scan_dispatch(host: host) {
+    ScanUnregistered { cause: cause } => cause
+    ScanRowAbsent { cause: cause } => join(["scan refused: ", anchored_host_binding_refusal_reason(b: AnchoredBindingAnchorAbsent { cause: cause }), "\n"], "")
+    ScanGateClosed { variable: v, detail: d, argv_text: a } => join([
+      "GATED: the ", host as String, " host-key readback does not run without a value in ", v, " (", d, ") ",
+      "(it needs the operator's go for the live boot and scan); nothing contacted, nothing minted.\n",
+      "prepared argv: ", a, "\n",
+      "selectors cited -- ", anchored_host_pattern_citation(host: host), " | ", anchored_host_token_source_citation(selection: gunbc.auth.access_token_source.select_access_token_source()), "\n",
+    ], "")
+    ScanPresented { text: key_text } => join([
+      "scan host=", host as String, " outcome=observed\n",
+      "presented ", std.algebra.trim(s: key_text), "\n",
+      "record this presented line through the REAL dispatch (lost_boot_sweep_effect_pairing_frontier); ",
+      "selectors cited -- ", anchored_host_pattern_citation(host: host), " | ", anchored_host_token_source_citation(selection: gunbc.auth.access_token_source.select_access_token_source()), "\n",
+    ], "")
+    ScanNoKeyOffered => join(["scan host=", host as String, " outcome=no-key-offered; nothing to anchor-match\n"], "")
+    ScanCommandRefused { stderr: e } => join(["scan host=", host as String, " outcome=refused cause=", std.algebra.trim(s: e), "\n"], "")
+  }
+}
+
 fn anchored_host_transport_live_per_boot(host: product.host_identity.HostIdentity, attempt_raw: String, host_key: gunbc.host.per_boot_console_pin.CheckedHostKey?, expected_boot_id: std.types.NonEmptyStr) -> AnchoredHostBinding {
-  match anchored_host_row_for(host: host) {
+  match anchored_host_key_scan_registration_refusal(host: host) {
+    std.optional.Present { value: cause } => AnchoredBindingScanUnregistered { cause: cause }
+    std.optional.Absent => match anchored_host_row_for(host: host) {
     std.optional.Absent => AnchoredBindingAnchorAbsent { cause: join(["no anchored row exists for ", host as String], "") }
     std.optional.Present { value: row } => match host_key {
       std.optional.Absent => AnchoredBindingAnchorAbsent {
@@ -406,21 +441,27 @@ fn anchored_host_transport_live_per_boot(host: product.host_identity.HostIdentit
               gunbc.fleet.fleet_ssh_locus.FleetSshContextReady { context: context, receipt: _ } => match gunbc.fleet.fleet_reach_endpoint.fleet_locus_ssh_target(host: host) {
                 gunbc.fleet.fleet_known_hosts_anchor.SshTargetRefused { endpoint: e, refusal: _ } => AnchoredBindingRefused { cause: join(["the fleet endpoint ", e, " for ", host as String, " is not an SSH target"], "") }
                 gunbc.fleet.fleet_known_hosts_anchor.SshTargetResolved { target: target } =>
-                  match gunbc.command_runner.run_shell_command_capture(command: anchored_host_key_scan_command(row: row), transport: extdeps.exec.command.LocalExec) {
-                    extdeps.shell.exec.ProcessOutputPresent { text: key_text } =>
+                  match anchored_host_key_scan_dispatch(host: host) {
+                    ScanPresented { text: key_text } =>
                       match anchored_host_transport_per_boot(transport: (gunbc.host.host_effect.FleetSsh {kind: gunbc.fleet.fleet_known_hosts_anchor.ProbeLeg, target: target, context: context }), expected_boot_id: expected_boot_id, pin: (std.optional.Present { value: pin }), presented_key_line: std.algebra.trim(s: key_text)) {
                         AnchoredBindingBound { bound: b, anchor: a } =>
                           anchored_host_binding_on_pinned_boot(binding: AnchoredBindingBound { bound: b, anchor: a }, pinned_boot: pin.boot_id, read: gunbc.host.host_operation_exec.host_operation_exec(transport: b.transport, operation: gunbc.host.host_operation_exec.ProcfsReadBootId))
                         other => other
                       }
-                    extdeps.shell.exec.ProcessOutputAbsent => AnchoredBindingRefused { cause: join([host as String, " offered no host key to the scan"], "") }
-                    extdeps.shell.exec.ProcessRefused { exit_code: _, stderr: e } => AnchoredBindingRefused { cause: join(["the host-key scan of ", host as String, " was refused: ", std.algebra.trim(s: e)], "") }
+                    ScanUnregistered { cause: cause } => AnchoredBindingScanUnregistered { cause: cause }
+                    ScanRowAbsent { cause: cause } => AnchoredBindingAnchorAbsent { cause: cause }
+                    ScanGateClosed { variable: v, detail: d, argv_text: _ } => AnchoredBindingRefused {
+                      cause: join(["GATED: no live transport to ", host as String, " without a value in ", v, " (", d, "; it needs the operator's go); nothing contacted"], ""),
+                    }
+                    ScanNoKeyOffered => AnchoredBindingRefused { cause: join([host as String, " offered no host key to the scan"], "") }
+                    ScanCommandRefused { stderr: e } => AnchoredBindingRefused { cause: join(["the host-key scan of ", host as String, " was refused: ", std.algebra.trim(s: e)], "") }
                   }
               }
             }
           }
         }
       }
+    }
     }
   }
 }

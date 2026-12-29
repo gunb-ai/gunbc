@@ -36,9 +36,11 @@ test fn rejection_reopens_then_new_evidence_can_pass() -> Bool {
 }
 
 test fn every_source_is_required() -> Bool {
-  !gunbc.roadmap.piece_rules.readable(plan: false, log: true, prs: true)
-    && !gunbc.roadmap.piece_rules.readable(plan: true, log: false, prs: true)
-    && !gunbc.roadmap.piece_rules.readable(plan: true, log: true, prs: false)
+  gunbc.roadmap.piece_rules.unreadable_reasons(plan: false, broken: [], head: true, main: true, pulls: true) == ["invalid plan"]
+    && gunbc.roadmap.piece_rules.unreadable_reasons(plan: true, broken: ["one", "two"], head: true, main: true, pulls: true) == ["unreadable history of one, two"]
+    && gunbc.roadmap.piece_rules.unreadable_reasons(plan: true, broken: [], head: false, main: true, pulls: true) == ["invalid event log commit"]
+    && gunbc.roadmap.piece_rules.unreadable_reasons(plan: true, broken: [], head: true, main: true, pulls: true) == []
+    && gunbc.roadmap.piece_rules.unreadable_reasons(plan: true, broken: [], head: true, main: true, pulls: false) == ["invalid PR inventory"]
 }
 
 test fn a_prior_acceptance_remains_accepted() -> Bool {

@@ -208,8 +208,9 @@ type MergeQueueTerminal
   | MergeQueueOperational { grouping_strategy: String, nonexclusive: QueueNonexclusiveCause }
   | MergeQueueExclusive { grouping_strategy: String }
 
-fn floor_workflow_admits_merge_group() -> Bool {
-  extdeps.github.actions.workflow_triggers_admit_merge_group(triggers: gunbc.witness.witness_floor_workflow.witness_floor_triggers())
+fn required_checks_can_run_for_a_queued_change(required: List<String>) -> Bool {
+  length(required) == 0
+    || extdeps.github.actions.workflow_triggers_admit_merge_group(triggers: gunbc.witness.compiler_gate_workflow.compiler_gate_triggers())
 }
 
 fn bypass_actor_cause(actor: extdeps.github.rulesets.RulesetBypassActor) -> QueueNonexclusiveCause {
@@ -258,7 +259,7 @@ fn merge_queue_terminal(
       min_entries_to_merge: _,
       min_entries_to_merge_wait: _,
     } =>
-      if !floor_workflow_admits_merge_group() {
+      if !required_checks_can_run_for_a_queued_change(required: gunbc.repo.repo_ruleset.desired_required_contexts()) {
         MergeQueueUnconfigured { reason: "the required workflow does not list the merge_group trigger, so its check can never schedule for a queue composition" }
       } else {
         match first_bypass_route(roster: bypass_roster) {
