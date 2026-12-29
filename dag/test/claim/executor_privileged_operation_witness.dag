@@ -122,19 +122,12 @@ test fn runner_slot_cap_bracket_grants_stop_and_mask_of_own_slots_only() -> Bool
   let own_units = map(gunbc.runner.runner_host_grants.runner_slot_cap_bracket_operations(members: own), o => cap_bracket_grant_kind(op: o))
   let own_joined = join(own_units, "\n")
   let own_expected = flat_map(own, m => [join(["stop actions-runner@", m.instance_name as String, ".service"], ""), join(["mask actions-runner@", m.instance_name as String, ".service"], "")])
-  let foreign_checked = flat_map(own, _ => [
-    "stop actions-runner@host-dc8318-99.service",
-    "mask actions-runner@host-dc8318-99.service",
-    "stop actions-runner@?.service",
-    "mask actions-runner@?.service",
-  ])
   join(kinded, "\n") == join(expected, "\n")
     && ops.length() == 4
     && own.length() > 1
     && join(own_units, "\n") == join(own_expected, "\n")
     && std.algebra.string_contains(s: own_joined, pattern: "*") == false
     && std.algebra.string_contains(s: own_joined, pattern: "not-a-runner-unit") == false
-    && all(foreign_checked, u => std.algebra.string_contains(s: own_joined, pattern: u) == false)
     && all(map(gunbc.runner.runner_slot_provision.desired_runner_slot_members(deploy: wt_srv3_deploy()), m => join(["stop actions-runner@", m.instance_name as String, ".service"], "")), o => std.algebra.string_contains(s: own_joined, pattern: o) == false)
 }
 

@@ -1934,6 +1934,18 @@ fn witness_srv1_evidence(standings: std.types.List<gunbc.runner.runner_slot_reti
   }
 }
 
+fn witness_open_transition_delta_covered_apply(standings: std.types.List<gunbc.runner.runner_slot_retirement.RunnerRetirementStanding>) -> std.types.List<String> {
+  gunbc.fleet.fleet_converge_plan.slot_apply_lines(
+    host: witness_srv1_identity,
+    observed_slots: witness_open_transition_delta_members(),
+    retirement_evidence: gunbc.runner.runner_slot_retirement.SlotRetirementEvidencePresent {
+      authorization: gunbc.runner.runner_slot_retirement.srv1_width_interruption_authorization,
+      standings: standings,
+      jobs: [],
+    },
+  )
+}
+
 fn witness_open_transition_delta_members() -> std.types.List<gunbc.runner.runner_slot_provision.RunnerSlotMember> {
   [gunbc.runner.runner_slot_provision.runner_slot_member_observed(
     instance_name: witness_open_transition_delta_instance(offset: 0),
@@ -1994,7 +2006,7 @@ test fn the_second_pass_does_not_remove_an_unpermitted_required_retiree() -> Boo
 }
 
 test fn a_populated_cgroup_removes_no_tree_at_the_renderer() -> Bool {
-  let lines = witness_open_transition_delta_apply(standings: [
+  let lines = witness_open_transition_delta_covered_apply(standings: [
     gunbc.runner.runner_slot_retirement.runner_retirement_standing(
       o: gunbc.runner.runner_slot_retirement.retirement_observation_from_readings(
         unit: witness_open_transition_delta_unit(offset: 0),
@@ -2012,7 +2024,7 @@ test fn a_populated_cgroup_removes_no_tree_at_the_renderer() -> Bool {
 }
 
 test fn another_slots_completion_removes_nothing_at_the_renderer() -> Bool {
-  let lines = witness_open_transition_delta_apply(standings: [
+  let lines = witness_open_transition_delta_covered_apply(standings: [
     gunbc.runner.runner_slot_retirement.runner_retirement_standing(
       o: gunbc.runner.runner_slot_retirement.retirement_observation_from_readings(
         unit: witness_open_transition_delta_unit(offset: 1),
@@ -2024,6 +2036,18 @@ test fn another_slots_completion_removes_nothing_at_the_renderer() -> Bool {
   ])
   slot_family_was_planned(lines: lines)
     && !removes_retired_tree(lines: lines)
+}
+
+test fn a_covered_complete_retiree_removes_only_its_own_tree_at_the_renderer() -> Bool {
+  let covers = gunbc.runner.runner_slot_retirement.interruption_authorization_covers(
+    auth: gunbc.runner.runner_slot_retirement.srv1_width_interruption_authorization,
+    unit: witness_open_transition_delta_unit(offset: 0) as String,
+  )
+  let lines = witness_open_transition_delta_covered_apply(standings: [witness_open_transition_delta_complete_standing()])
+  covers
+    && slot_family_was_planned(lines: lines)
+    && removes_retired_tree(lines: lines)
+    && !any(lines, l => std.algebra.string_contains(s: l, pattern: join(["/opt/actions-runner/", witness_open_transition_delta_instance(offset: 1)], "")))
 }
 
 test fn absent_evidence_neither_masks_nor_removes_at_the_renderer() -> Bool {
@@ -2349,7 +2373,7 @@ test fn retirement_pending_then_unobserved_refuses() -> Bool {
 }
 
 test fn retirement_pending_plan_renders_no_teardown_for_the_unit() -> Bool {
-  let lines = witness_open_transition_delta_apply(standings: [witness_pending()])
+  let lines = witness_open_transition_delta_covered_apply(standings: [witness_pending()])
   slot_family_was_planned(lines: lines)
     && !removes_retired_tree(lines: lines)
 }
