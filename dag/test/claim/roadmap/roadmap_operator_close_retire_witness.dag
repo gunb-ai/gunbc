@@ -543,7 +543,7 @@ fn writer_second_refusal_witness(instance: gunbc.roadmap.roadmap_dashboard_insta
             && match gunbc.roadmap.roadmap_operator_acceptance.roadmap_operator_close_history(layout: layout) {
               gunbc.roadmap.roadmap_acceptance_history_carrier.RoadmapAcceptanceEventHistoryLoaded { replay: rp } =>
                 test.claim.roadmap.roadmap_operator_close_retire_witness.claim("after the refusal the only live acceptance on the log is the first receipt", count(filter(rp.replayed.live, lr => gunbc.roadmap.roadmap_model.acceptance_receipt_eq(a: lr, b: test.claim.roadmap.roadmap_operator_close_retire_witness.sample_receipt("node-duplicate")))) == 1 && count(rp.replayed.live) == 1)
-                  && test.claim.roadmap.roadmap_operator_close_retire_witness.claim("no revocation stands on the log after the refusal", count(rp.replayed.revoked) == 0 && count(filter(rp.events, e => match e {
+                  && test.claim.roadmap.roadmap_operator_close_retire_witness.claim("no revocation stands on the log after the refusal", count(filter(rp.events, e => match e {
                   gunbc.roadmap.roadmap_model.AcceptanceRevoked { exact_prior_receipt: _, disposition: _, revoked_by: _, revoked_on: _, reason: _ } => true
                   gunbc.roadmap.roadmap_model.AcceptanceRecorded { receipt: _ } => false
                 })) == 0)
@@ -1147,12 +1147,20 @@ fn return_result(body: String) -> gunbc.roadmap.roadmap_serve.ReturnChoice {
 }
 
 test fn a_return_names_its_choice_and_a_send_back_says_why() -> Bool {
-  let again = match test.claim.roadmap.roadmap_operator_close_retire_witness.return_result(body: "choice=again&note=") {
+  let again = match test.claim.roadmap.roadmap_operator_close_retire_witness.return_result(body: "choice=again&note=unused") {
     gunbc.roadmap.roadmap_serve.ReturnNamed { kind } => test.claim.roadmap.roadmap_operator_close_retire_witness.claim("the again choice names its kind", gunbc.roadmap.roadmap_event_log.roadmap_event_kind_word(k: kind) == "piece_recheck")
+      && match kind {
+        gunbc.roadmap.roadmap_event_log.PieceTransition { action: a, payload: p } => test.claim.roadmap.roadmap_operator_close_retire_witness.claim("the again send-back carries no note in its payload", (a as String) == "piece_recheck" && !std.algebra.string_contains(s: p as String, pattern: "unused"))
+        _ => test.claim.roadmap.roadmap_operator_close_retire_witness.claim("the again choice named something other than a piece transition", false)
+      }
     gunbc.roadmap.roadmap_serve.ReturnRefused { why: w } => test.claim.roadmap.roadmap_operator_close_retire_witness.claim("the again choice was refused: " + w, false)
   }
   let back = match test.claim.roadmap.roadmap_operator_close_retire_witness.return_result(body: "choice=back&note=it%20does%20nothing") {
     gunbc.roadmap.roadmap_serve.ReturnNamed { kind } => test.claim.roadmap.roadmap_operator_close_retire_witness.claim("the back choice names its kind", gunbc.roadmap.roadmap_event_log.roadmap_event_kind_word(k: kind) == "piece_rejected")
+      && match kind {
+        gunbc.roadmap.roadmap_event_log.PieceTransition { action: a, payload: p } => test.claim.roadmap.roadmap_operator_close_retire_witness.claim("the send back carries its reason in the transition payload", (a as String) == "piece_rejected" && std.algebra.string_contains(s: p as String, pattern: "it does nothing"))
+        _ => test.claim.roadmap.roadmap_operator_close_retire_witness.claim("the back choice named something other than a piece transition", false)
+      }
     gunbc.roadmap.roadmap_serve.ReturnRefused { why: w } => test.claim.roadmap.roadmap_operator_close_retire_witness.claim("the back choice was refused: " + w, false)
   }
   let blank = match test.claim.roadmap.roadmap_operator_close_retire_witness.return_result(body: "choice=back&note=%20") {
