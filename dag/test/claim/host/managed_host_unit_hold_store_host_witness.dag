@@ -29,6 +29,10 @@ fn with_fs(w: HoldHostWorld, fs: gunbc.filesystem_model.ModeledFilesystem) -> Ho
   HoldHostWorld { hostname: w.hostname, environment: w.environment, fs: fs }
 }
 
+fn world_environment(w: test.claim.host.managed_host_unit_hold_store_host_witness.HoldHostWorld) -> std.types.List<gunbc.process_environment_model.ModeledVariable> {
+  w.environment
+}
+
 data modeled_services: std.types.List<String> = ["os.Hostname", "shell.Env", "Filesystem"]
 
 fn modeled_grant(service: String, verb: std.effect_grant.Verb) -> std.effect_grant.Grant {
@@ -54,7 +58,7 @@ fn hold_host_frame(world: HoldHostWorld) -> v2.std.witness_evaluation.WitnessEva
       bindings: concat(
         gunbc.filesystem_model.filesystem_bindings(get: fn(w) { w.fs }, put: with_fs, cwd: fn(w) { "/" }),
         [
-          gunbc.process_environment_model.environment_binding(get: fn(w) { w.environment }),
+          gunbc.process_environment_model.environment_binding(get: test.claim.host.managed_host_unit_hold_store_host_witness.world_environment),
           v2.std.operation_realization.OperationBinding { at: os_hostname_read_short_operation, handler: hostname_handler },
         ],
       ),
@@ -83,12 +87,8 @@ fn dispatched(route: std.types.List<v2.std.operation_realization.DispatchRecord>
   count(filter(route, r => r.invocation.at.service == service))
 }
 
-fn store_writes(route: std.types.List<v2.std.operation_realization.DispatchRecord>) -> Int {
-  count(filter(route, r => r.invocation.at.service == "Filesystem" && starts_with(s: r.invocation.at.operation, prefix: "Write")))
-}
-
 fn store_files(fs: gunbc.filesystem_model.ModeledFilesystem) -> std.types.List<gunbc.filesystem_model.ModeledFile> {
-  filter(fs.files, f => starts_with(s: f.path, prefix: gunbc.host.managed_host_unit_hold.unit_hold_store_path(tree: gunbc.host_state_root.host_state_tree()) as String))
+  filter(fs.files, f => test.claim.host.managed_host_unit_hold_store_host_witness.path_lies_in_the_store(p: f.path))
 }
 
 fn refused_as_off_the_store_host(e: std.process.ProcessExit, observed: String) -> Bool {
@@ -107,17 +107,88 @@ fn succeeded(e: std.process.ProcessExit) -> Bool {
   }
 }
 
-fn only_the_hostname_was_read(route: std.types.List<v2.std.operation_realization.DispatchRecord>) -> Bool {
-  count(route) == 1
-    && dispatched(route: route, service: "os.Hostname") == 1
-    && dispatched(route: route, service: "shell.Env") == 0
-    && dispatched(route: route, service: "Filesystem") == 0
+fn refused_as_already_held(e: std.process.ProcessExit) -> Bool {
+  match e {
+    std.process.ExitSuccess => false
+    std.process.ExitFailure { code: _, reason: r } => std.algebra.string_contains(s: r, pattern: "unit already held by operator-maintenance:reseating DIMMs")
+  }
 }
 
-fn reached_the_store_after_the_hostname(route: std.types.List<v2.std.operation_realization.DispatchRecord>) -> Bool {
-  (match services_of(route: route).first() { Present { value: s } => s == "os.Hostname"  Absent => false })
-    && dispatched(route: route, service: "os.Hostname") == 1
-    && store_writes(route: route) >= 1
+fn unit_hold_store_prefix() -> String {
+  gunbc.host.managed_host_unit_hold.unit_hold_store_path(tree: gunbc.host_state_root.host_state_tree()) as String
+}
+
+fn srv2_fru_capture_path() -> String? {
+  match gunbc.fleet.fleet_host_smbios_observation.srv2_bmc_fru_second_source {
+    gunbc.fleet.fleet_host_smbios_observation.BmcFruDischarged { machine: _, board_serial: _, fru_capture: ref } => std.optional.Present { value: ref.label as String }
+    gunbc.fleet.fleet_host_smbios_observation.BmcFruOwed { machine: _ } => std.optional.Absent
+  }
+}
+
+fn path_of_call(r: v2.std.operation_realization.DispatchRecord) -> String? {
+  v2.std.operation_realization.operation_input_text(invocation: r.invocation, name: "path")
+}
+
+fn path_has_no_escaping_segment(p: String) -> Bool {
+  all(std.host_text.string_split_on(s: p, delimiter: "/"), seg => seg != "..")
+}
+
+fn path_lies_in_the_store(p: String) -> Bool {
+  let root = test.claim.host.managed_host_unit_hold_store_host_witness.unit_hold_store_prefix()
+  let inside = p == root || starts_with(s: p, prefix: join([root, "/"], ""))
+  inside && test.claim.host.managed_host_unit_hold_store_host_witness.path_has_no_escaping_segment(p: p)
+}
+
+fn call_is_a_read_of_the_srv2_capture(r: v2.std.operation_realization.DispatchRecord) -> Bool {
+  r.invocation.at.service == "Filesystem"
+    && r.invocation.at.operation == "Read"
+    && match test.claim.host.managed_host_unit_hold_store_host_witness.srv2_fru_capture_path() {
+      std.optional.Present { value: cp } => match test.claim.host.managed_host_unit_hold_store_host_witness.path_of_call(r: r) {
+        std.optional.Present { value: p } => p == cp
+        std.optional.Absent => false
+      }
+      std.optional.Absent => false
+    }
+}
+
+fn hostname_once_and_everything_else_is_a_capture_read(route: std.types.List<v2.std.operation_realization.DispatchRecord>) -> Bool {
+  test.claim.host.managed_host_unit_hold_store_host_witness.dispatched(route: route, service: "os.Hostname") == 1
+    && all(filter(route, r => r.invocation.at.service != "os.Hostname"), r => test.claim.host.managed_host_unit_hold_store_host_witness.call_is_a_read_of_the_srv2_capture(r: r))
+}
+
+type BeforeHostname {
+  hostname_seen: Bool
+  allowed: Bool
+}
+
+fn only_capture_reads_before_the_hostname(route: std.types.List<v2.std.operation_realization.DispatchRecord>) -> Bool {
+  let scan = fold(route, init: test.claim.host.managed_host_unit_hold_store_host_witness.BeforeHostname { hostname_seen: false, allowed: true }, f: fn(acc, r) {
+    if acc.hostname_seen {
+      acc
+    } else if r.invocation.at.service == "os.Hostname" {
+      test.claim.host.managed_host_unit_hold_store_host_witness.BeforeHostname { hostname_seen: true, allowed: acc.allowed }
+    } else {
+      test.claim.host.managed_host_unit_hold_store_host_witness.BeforeHostname { hostname_seen: false, allowed: acc.allowed && test.claim.host.managed_host_unit_hold_store_host_witness.call_is_a_read_of_the_srv2_capture(r: r) }
+    }
+  })
+  scan.allowed
+}
+
+fn hostname_once_then_a_write_in_the_store(route: std.types.List<v2.std.operation_realization.DispatchRecord>) -> Bool {
+  test.claim.host.managed_host_unit_hold_store_host_witness.dispatched(route: route, service: "os.Hostname") == 1
+    && test.claim.host.managed_host_unit_hold_store_host_witness.only_capture_reads_before_the_hostname(route: route)
+    && count(filter(route, r => r.invocation.at.service == "Filesystem" && starts_with(s: r.invocation.at.operation, prefix: "Write") && match test.claim.host.managed_host_unit_hold_store_host_witness.path_of_call(r: r) {
+      std.optional.Present { value: p } => test.claim.host.managed_host_unit_hold_store_host_witness.path_lies_in_the_store(p: p)
+      std.optional.Absent => false
+    } && match r.outcome {
+      v2.std.operation_realization.DispatchObserved { observation: v2.std.operation_realization.FileObserved { observation: extdeps.transports.file.FileOperationSucceeded { byte_count: _, content: _ } } } => true
+      v2.std.operation_realization.DispatchObserved { observation: v2.std.operation_realization.FileObserved { observation: extdeps.transports.file.FileOperationFailed { kind: _, error: _ } } } => false
+      v2.std.operation_realization.DispatchObserved { observation: v2.std.operation_realization.ShellObserved } => false
+      v2.std.operation_realization.DispatchWorkerKilled { committed: _ } => false
+      v2.std.operation_realization.DispatchHarnessFault { reason: _ } => false
+      v2.std.operation_realization.DispatchUnbound { cause: _ } => false
+      v2.std.operation_realization.DispatchCallbackFailed { stage: _, cause: _ } => false
+    })) >= 1
 }
 
 fn store_after_take_on_the_store_host() -> gunbc.filesystem_model.ModeledFilesystem? {
@@ -136,7 +207,7 @@ test fn w_take_observed_off_the_store_host_refuses_before_the_reason_lookup_or_a
   match v2.std.witness_evaluation.evaluate_in_witness_frame(frame: hold_host_frame(world: machine(hostname: "srv2", fs: empty_store())), subject: fn(_scope) { gunbc.host.managed_host_unit_hold.maintenance_hold_take(host: gunbc.fleet.fleet_host_identity.operator_host_4a10df as String) }) {
     v2.std.witness_evaluation.WitnessReturned { value, route, state } =>
       refused_as_off_the_store_host(e: value, observed: "srv2")
-        && only_the_hostname_was_read(route: route)
+        && test.claim.host.managed_host_unit_hold_store_host_witness.hostname_once_and_everything_else_is_a_capture_read(route: route)
         && (match state { Present { value: w } => count(store_files(fs: w.fs)) == 0  Absent => false })
     v2.std.witness_evaluation.WitnessRefused { diagnostic: _, route: _, state: _ } => false
     v2.std.witness_evaluation.WitnessInterrupted { at: _, route: _, state: _, now: _ } => false
@@ -147,8 +218,8 @@ test fn w_take_observed_on_the_store_host_reaches_the_store_effect() -> Bool {
   match v2.std.witness_evaluation.evaluate_in_witness_frame(frame: hold_host_frame(world: machine(hostname: "srv1", fs: empty_store())), subject: fn(_scope) { gunbc.host.managed_host_unit_hold.maintenance_hold_take(host: gunbc.fleet.fleet_host_identity.operator_host_4a10df as String) }) {
     v2.std.witness_evaluation.WitnessReturned { value, route, state } =>
       succeeded(e: value)
-        && reached_the_store_after_the_hostname(route: route)
-        && dispatched(route: route, service: "shell.Env") >= 1
+        && hostname_once_then_a_write_in_the_store(route: route)
+        && test.claim.host.managed_host_unit_hold_store_host_witness.dispatched(route: route, service: "shell.Env") >= 1
         && (match state { Present { value: w } => count(store_files(fs: w.fs)) >= 1  Absent => false })
     v2.std.witness_evaluation.WitnessRefused { diagnostic: _, route: _, state: _ } => false
     v2.std.witness_evaluation.WitnessInterrupted { at: _, route: _, state: _, now: _ } => false
@@ -162,7 +233,7 @@ test fn w_release_observed_off_the_store_host_refuses_before_any_store_operation
       match v2.std.witness_evaluation.evaluate_in_witness_frame(frame: hold_host_frame(world: machine(hostname: "srv2", fs: held)), subject: fn(_scope) { gunbc.host.managed_host_unit_hold.maintenance_hold_release(host: gunbc.fleet.fleet_host_identity.operator_host_4a10df as String) }) {
         v2.std.witness_evaluation.WitnessReturned { value, route, state } =>
           refused_as_off_the_store_host(e: value, observed: "srv2")
-            && only_the_hostname_was_read(route: route)
+            && test.claim.host.managed_host_unit_hold_store_host_witness.hostname_once_and_everything_else_is_a_capture_read(route: route)
             && count(store_files(fs: held)) >= 1
             && (match state { Present { value: w } => store_files(fs: w.fs) == store_files(fs: held)  Absent => false })
         v2.std.witness_evaluation.WitnessRefused { diagnostic: _, route: _, state: _ } => false
@@ -178,7 +249,7 @@ test fn w_release_observed_on_the_store_host_reaches_the_store_effect() -> Bool 
       match v2.std.witness_evaluation.evaluate_in_witness_frame(frame: hold_host_frame(world: machine(hostname: "srv1", fs: held)), subject: fn(_scope) { gunbc.host.managed_host_unit_hold.maintenance_hold_release(host: gunbc.fleet.fleet_host_identity.operator_host_4a10df as String) }) {
         v2.std.witness_evaluation.WitnessReturned { value, route, state } =>
           succeeded(e: value)
-            && reached_the_store_after_the_hostname(route: route)
+            && hostname_once_then_a_write_in_the_store(route: route)
             && (match state {
               Absent => false
               Present { value: released } =>
@@ -199,13 +270,130 @@ test fn w_a_second_take_on_the_store_host_is_refused_as_already_held() -> Bool {
     Absent => false
     Present { value: held } =>
       match v2.std.witness_evaluation.evaluate_in_witness_frame(frame: hold_host_frame(world: machine(hostname: "srv1", fs: held)), subject: fn(_scope) { gunbc.host.managed_host_unit_hold.maintenance_hold_take(host: gunbc.fleet.fleet_host_identity.operator_host_4a10df as String) }) {
-        v2.std.witness_evaluation.WitnessReturned { value, route: _, state: _ } =>
-          match value {
-            std.process.ExitSuccess => false
-            std.process.ExitFailure { code: _, reason: r } => string_contains(s: r, pattern: "unit already held by operator-maintenance:reseating DIMMs")
-          }
+        v2.std.witness_evaluation.WitnessReturned { value, route: _, state: _ } => test.claim.host.managed_host_unit_hold_store_host_witness.refused_as_already_held(e: value)
         v2.std.witness_evaluation.WitnessRefused { diagnostic: _, route: _, state: _ } => false
         v2.std.witness_evaluation.WitnessInterrupted { at: _, route: _, state: _, now: _ } => false
       }
   }
+}
+
+fn hand_call(service: String, operation: String, path: String?, outcome: v2.std.operation_realization.DispatchOutcome) -> v2.std.operation_realization.DispatchRecord {
+  v2.std.operation_realization.DispatchRecord {
+    ordinal: 0,
+    invocation: std.operation_argv.BoundOperationInvocation {
+      at: std.operation_argv.OperationRef { path: "test.claim.host.managed_host_unit_hold_store_host_witness", service: service, operation: operation },
+      bindings: match path {
+        std.optional.Present { value: p } => [std.operation_argv.operation_argv_bind_text(name: "path", text: p)]
+        std.optional.Absent => []
+      },
+    },
+    realization: "hand-made census record" as std.types.NonEmptyStr,
+    dispatched_at: std.measure.second(count: 0),
+    completed_at: std.measure.second(count: 0),
+    outcome: outcome,
+  }
+}
+
+fn store_slot_path() -> String {
+  join([test.claim.host.managed_host_unit_hold_store_host_witness.unit_hold_store_prefix(), "/operator-maintenance--reseating-dims.hold"], "")
+}
+
+fn capture_path_for_the_hand_made_records() -> String {
+  match test.claim.host.managed_host_unit_hold_store_host_witness.srv2_fru_capture_path() {
+    std.optional.Present { value: cp } => cp
+    std.optional.Absent => "the-srv2-capture-is-owed-so-no-read-can-be-a-capture-read"
+  }
+}
+
+fn store_prefix_without_a_leading_slash() -> String {
+  join(filter(std.host_text.string_split_on(s: test.claim.host.managed_host_unit_hold_store_host_witness.unit_hold_store_prefix(), delimiter: "/"), p => p != ""), "/")
+}
+
+fn succeeded_file_outcome() -> v2.std.operation_realization.DispatchOutcome {
+  v2.std.operation_realization.DispatchObserved { observation: v2.std.operation_realization.FileObserved { observation: extdeps.transports.file.FileOperationSucceeded { byte_count: std.measure.byte_size(count: std.nat.Nat.Zero), content: "" } } }
+}
+
+fn failed_file_outcome() -> v2.std.operation_realization.DispatchOutcome {
+  v2.std.operation_realization.DispatchObserved { observation: v2.std.operation_realization.FileObserved { observation: extdeps.transports.file.FileOperationFailed { kind: extdeps.filesystem.filesystem_io.FilesystemNotFound, error: "" } } }
+}
+
+fn succeeded_shell_outcome() -> v2.std.operation_realization.DispatchOutcome {
+  v2.std.operation_realization.DispatchObserved { observation: v2.std.operation_realization.ShellObserved { observation: extdeps.transports.shell.ShellProcessExited { exit_code: 0, stdout: "", stderr: "" } } }
+}
+
+fn capture_read_if_the_capture_is_discharged() -> v2.std.operation_realization.DispatchRecord? {
+  match test.claim.host.managed_host_unit_hold_store_host_witness.srv2_fru_capture_path() {
+    std.optional.Present { value: cp } => std.optional.Present { value: test.claim.host.managed_host_unit_hold_store_host_witness.hand_call(service: "Filesystem", operation: "Read", path: std.optional.Present { value: cp }, outcome: test.claim.host.managed_host_unit_hold_store_host_witness.succeeded_file_outcome()) }
+    std.optional.Absent => std.optional.Absent
+  }
+}
+
+test fn w_the_census_predicates_answer_for_hand_made_routes() -> Bool {
+  let hostname = test.claim.host.managed_host_unit_hold_store_host_witness.hand_call(service: "os.Hostname", operation: "ReadShort", path: std.optional.Absent, outcome: test.claim.host.managed_host_unit_hold_store_host_witness.succeeded_shell_outcome())
+  let capture_read = test.claim.host.managed_host_unit_hold_store_host_witness.capture_read_if_the_capture_is_discharged()
+  let store_write = test.claim.host.managed_host_unit_hold_store_host_witness.hand_call(service: "Filesystem", operation: "WriteCreateNew", path: std.optional.Present { value: test.claim.host.managed_host_unit_hold_store_host_witness.store_slot_path() }, outcome: test.claim.host.managed_host_unit_hold_store_host_witness.succeeded_file_outcome())
+  let under_store_read = test.claim.host.managed_host_unit_hold_store_host_witness.hand_call(service: "Filesystem", operation: "Read", path: std.optional.Present { value: test.claim.host.managed_host_unit_hold_store_host_witness.store_slot_path() }, outcome: test.claim.host.managed_host_unit_hold_store_host_witness.succeeded_file_outcome())
+  let relative_store_read = test.claim.host.managed_host_unit_hold_store_host_witness.hand_call(service: "Filesystem", operation: "Read", path: std.optional.Present { value: test.claim.host.managed_host_unit_hold_store_host_witness.store_prefix_without_a_leading_slash() }, outcome: test.claim.host.managed_host_unit_hold_store_host_witness.succeeded_file_outcome())
+  let other_read = test.claim.host.managed_host_unit_hold_store_host_witness.hand_call(service: "Filesystem", operation: "Read", path: std.optional.Present { value: "/etc/hostname" }, outcome: test.claim.host.managed_host_unit_hold_store_host_witness.succeeded_file_outcome())
+  let capture_write = test.claim.host.managed_host_unit_hold_store_host_witness.hand_call(service: "Filesystem", operation: "WriteCreateNew", path: std.optional.Present { value: test.claim.host.managed_host_unit_hold_store_host_witness.capture_path_for_the_hand_made_records() }, outcome: test.claim.host.managed_host_unit_hold_store_host_witness.succeeded_file_outcome())
+  let env_call = test.claim.host.managed_host_unit_hold_store_host_witness.hand_call(service: "shell.Env", operation: "Read", path: std.optional.Present { value: test.claim.host.managed_host_unit_hold_store_host_witness.capture_path_for_the_hand_made_records() }, outcome: test.claim.host.managed_host_unit_hold_store_host_witness.succeeded_file_outcome())
+  let filesystem_without_path = test.claim.host.managed_host_unit_hold_store_host_witness.hand_call(service: "Filesystem", operation: "Read", path: std.optional.Absent, outcome: test.claim.host.managed_host_unit_hold_store_host_witness.succeeded_file_outcome())
+  let write_outside = test.claim.host.managed_host_unit_hold_store_host_witness.hand_call(service: "Filesystem", operation: "WriteCreateNew", path: std.optional.Present { value: "/etc/x" }, outcome: test.claim.host.managed_host_unit_hold_store_host_witness.succeeded_file_outcome())
+  let write_beside_the_store = test.claim.host.managed_host_unit_hold_store_host_witness.hand_call(service: "Filesystem", operation: "WriteCreateNew", path: std.optional.Present { value: join([test.claim.host.managed_host_unit_hold_store_host_witness.unit_hold_store_prefix(), "-old/x"], "") }, outcome: test.claim.host.managed_host_unit_hold_store_host_witness.succeeded_file_outcome())
+  let write_escaping = test.claim.host.managed_host_unit_hold_store_host_witness.hand_call(service: "Filesystem", operation: "WriteCreateNew", path: std.optional.Present { value: join([test.claim.host.managed_host_unit_hold_store_host_witness.unit_hold_store_prefix(), "/../outside"], "") }, outcome: test.claim.host.managed_host_unit_hold_store_host_witness.succeeded_file_outcome())
+  let failed_write = test.claim.host.managed_host_unit_hold_store_host_witness.hand_call(service: "Filesystem", operation: "WriteCreateNew", path: std.optional.Present { value: test.claim.host.managed_host_unit_hold_store_host_witness.store_slot_path() }, outcome: test.claim.host.managed_host_unit_hold_store_host_witness.failed_file_outcome())
+  let another_service_write = test.claim.host.managed_host_unit_hold_store_host_witness.hand_call(service: "shell.Env", operation: "WriteCreateNew", path: std.optional.Present { value: test.claim.host.managed_host_unit_hold_store_host_witness.store_slot_path() }, outcome: test.claim.host.managed_host_unit_hold_store_host_witness.succeeded_file_outcome())
+  let write_without_path = test.claim.host.managed_host_unit_hold_store_host_witness.hand_call(service: "Filesystem", operation: "WriteCreateNew", path: std.optional.Absent, outcome: test.claim.host.managed_host_unit_hold_store_host_witness.succeeded_file_outcome())
+  let write_at_the_store_root = test.claim.host.managed_host_unit_hold_store_host_witness.hand_call(service: "Filesystem", operation: "WriteCreateNew", path: std.optional.Present { value: test.claim.host.managed_host_unit_hold_store_host_witness.unit_hold_store_prefix() }, outcome: test.claim.host.managed_host_unit_hold_store_host_witness.succeeded_file_outcome())
+  let write_with_a_shell_outcome = test.claim.host.managed_host_unit_hold_store_host_witness.hand_call(service: "Filesystem", operation: "WriteCreateNew", path: std.optional.Present { value: test.claim.host.managed_host_unit_hold_store_host_witness.store_slot_path() }, outcome: test.claim.host.managed_host_unit_hold_store_host_witness.succeeded_shell_outcome())
+  let read_of_the_recorded_path_with_a_suffix = test.claim.host.managed_host_unit_hold_store_host_witness.hand_call(service: "Filesystem", operation: "Read", path: std.optional.Present { value: join([test.claim.host.managed_host_unit_hold_store_host_witness.capture_path_for_the_hand_made_records(), ".bak"], "") }, outcome: test.claim.host.managed_host_unit_hold_store_host_witness.succeeded_file_outcome())
+  let delete_on_the_store_slot = test.claim.host.managed_host_unit_hold_store_host_witness.hand_call(service: "Filesystem", operation: "Delete", path: std.optional.Present { value: test.claim.host.managed_host_unit_hold_store_host_witness.store_slot_path() }, outcome: test.claim.host.managed_host_unit_hold_store_host_witness.succeeded_file_outcome())
+  let read_directory_on_the_recorded_path = test.claim.host.managed_host_unit_hold_store_host_witness.hand_call(service: "Filesystem", operation: "ReadDirectory", path: std.optional.Present { value: test.claim.host.managed_host_unit_hold_store_host_witness.capture_path_for_the_hand_made_records() }, outcome: test.claim.host.managed_host_unit_hold_store_host_witness.succeeded_file_outcome())
+  (match capture_read {
+    std.optional.Present { value: cr } => test.claim.host.managed_host_unit_hold_store_host_witness.hostname_once_and_everything_else_is_a_capture_read(route: [hostname, cr])
+    std.optional.Absent => test.claim.host.managed_host_unit_hold_store_host_witness.hostname_once_and_everything_else_is_a_capture_read(route: [hostname])
+  })
+    && !test.claim.host.managed_host_unit_hold_store_host_witness.hostname_once_and_everything_else_is_a_capture_read(route: [hostname, under_store_read])
+    && !test.claim.host.managed_host_unit_hold_store_host_witness.hostname_once_and_everything_else_is_a_capture_read(route: [hostname, other_read])
+    && !test.claim.host.managed_host_unit_hold_store_host_witness.hostname_once_and_everything_else_is_a_capture_read(route: [hostname, capture_write])
+    && !test.claim.host.managed_host_unit_hold_store_host_witness.hostname_once_and_everything_else_is_a_capture_read(route: [hostname, env_call])
+    && !test.claim.host.managed_host_unit_hold_store_host_witness.hostname_once_and_everything_else_is_a_capture_read(route: [hostname, filesystem_without_path])
+    && !test.claim.host.managed_host_unit_hold_store_host_witness.hostname_once_and_everything_else_is_a_capture_read(route: [hostname, hostname])
+    && !test.claim.host.managed_host_unit_hold_store_host_witness.hostname_once_and_everything_else_is_a_capture_read(route: [])
+    && (match capture_read {
+      std.optional.Present { value: cr } => !test.claim.host.managed_host_unit_hold_store_host_witness.hostname_once_and_everything_else_is_a_capture_read(route: [cr, hostname, other_read])
+      std.optional.Absent => !test.claim.host.managed_host_unit_hold_store_host_witness.hostname_once_and_everything_else_is_a_capture_read(route: [hostname, other_read])
+    })
+    && (match capture_read {
+      std.optional.Present { value: cr } => test.claim.host.managed_host_unit_hold_store_host_witness.hostname_once_then_a_write_in_the_store(route: [cr, hostname, store_write])
+      std.optional.Absent => test.claim.host.managed_host_unit_hold_store_host_witness.hostname_once_then_a_write_in_the_store(route: [hostname, store_write])
+    })
+    && !test.claim.host.managed_host_unit_hold_store_host_witness.hostname_once_then_a_write_in_the_store(route: [relative_store_read, hostname, store_write])
+    && !test.claim.host.managed_host_unit_hold_store_host_witness.hostname_once_then_a_write_in_the_store(route: [under_store_read, hostname, store_write])
+    && !test.claim.host.managed_host_unit_hold_store_host_witness.hostname_once_then_a_write_in_the_store(route: [hostname, write_outside])
+    && !test.claim.host.managed_host_unit_hold_store_host_witness.hostname_once_then_a_write_in_the_store(route: [hostname, write_beside_the_store])
+    && !test.claim.host.managed_host_unit_hold_store_host_witness.hostname_once_then_a_write_in_the_store(route: [hostname])
+    && !test.claim.host.managed_host_unit_hold_store_host_witness.hostname_once_then_a_write_in_the_store(route: [hostname, write_escaping])
+    && !test.claim.host.managed_host_unit_hold_store_host_witness.hostname_once_then_a_write_in_the_store(route: [hostname, failed_write])
+    && !test.claim.host.managed_host_unit_hold_store_host_witness.hostname_once_then_a_write_in_the_store(route: [hostname, under_store_read])
+    && !test.claim.host.managed_host_unit_hold_store_host_witness.hostname_once_then_a_write_in_the_store(route: [hostname, hostname, store_write])
+    && !test.claim.host.managed_host_unit_hold_store_host_witness.hostname_once_then_a_write_in_the_store(route: [hostname, another_service_write])
+    && (match capture_read {
+      std.optional.Present { value: cr } => !test.claim.host.managed_host_unit_hold_store_host_witness.hostname_once_then_a_write_in_the_store(route: [under_store_read, cr, hostname, store_write])
+      std.optional.Absent => !test.claim.host.managed_host_unit_hold_store_host_witness.hostname_once_then_a_write_in_the_store(route: [under_store_read, hostname, store_write])
+    })
+    && !test.claim.host.managed_host_unit_hold_store_host_witness.hostname_once_then_a_write_in_the_store(route: [hostname, write_without_path])
+    && test.claim.host.managed_host_unit_hold_store_host_witness.hostname_once_then_a_write_in_the_store(route: [hostname, write_at_the_store_root])
+    && !test.claim.host.managed_host_unit_hold_store_host_witness.hostname_once_then_a_write_in_the_store(route: [hostname, write_with_a_shell_outcome])
+    && (match capture_read {
+      std.optional.Present { value: cr } => !test.claim.host.managed_host_unit_hold_store_host_witness.hostname_once_then_a_write_in_the_store(route: [cr, store_write, hostname])
+      std.optional.Absent => !test.claim.host.managed_host_unit_hold_store_host_witness.hostname_once_then_a_write_in_the_store(route: [store_write, hostname])
+    })
+    && (match capture_read {
+      std.optional.Present { value: cr } => !test.claim.host.managed_host_unit_hold_store_host_witness.hostname_once_and_everything_else_is_a_capture_read(route: [under_store_read, hostname, cr])
+      std.optional.Absent => !test.claim.host.managed_host_unit_hold_store_host_witness.hostname_once_and_everything_else_is_a_capture_read(route: [under_store_read, hostname])
+    })
+    && !test.claim.host.managed_host_unit_hold_store_host_witness.hostname_once_and_everything_else_is_a_capture_read(route: [hostname, read_of_the_recorded_path_with_a_suffix])
+    && !test.claim.host.managed_host_unit_hold_store_host_witness.hostname_once_then_a_write_in_the_store(route: [hostname, delete_on_the_store_slot])
+    && !test.claim.host.managed_host_unit_hold_store_host_witness.hostname_once_and_everything_else_is_a_capture_read(route: [hostname, read_directory_on_the_recorded_path])
 }
