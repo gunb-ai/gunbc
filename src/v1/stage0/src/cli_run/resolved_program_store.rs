@@ -431,6 +431,182 @@ pub(super) fn program_path(root: &Path, key: &str) -> PathBuf {
         .join(format!("{key}.{PROGRAM_SUFFIX}"))
 }
 
+/// Preparation runs before a .dag evaluator exists. Use the seed store's provisioned
+/// root, causal compiler, envelope and budget. Only pure source answers live here.
+/// A key addresses a candidate. The consumer also validates any dynamic inputs.
+pub(super) struct PreparationStore<'a> {
+    root: &'a Path,
+    scope: Sha256,
+    produced: usize,
+    reused: usize,
+    waited: usize,
+    written: u64,
+    read: u64,
+    lookup: std::time::Duration,
+    derive: std::time::Duration,
+}
+
+impl<'a> PreparationStore<'a> {
+    pub(super) fn new(
+        root: &'a Path,
+        workspace: &Path,
+        compiler: &str,
+        roots: &[String],
+        admission: &str,
+        mode: crate::v1_interpreter::ExecutionMode,
+    ) -> Self {
+        let mut scope = Sha256::new();
+        field(&mut scope, b"gunbc-preparation-v1");
+        field(&mut scope, workspace.as_os_str().as_encoded_bytes());
+        field(&mut scope, compiler.as_bytes());
+        field(&mut scope, admission.as_bytes());
+        field(&mut scope, format!("{mode:?}").as_bytes());
+        field(&mut scope, &(roots.len() as u64).to_le_bytes());
+        for path in roots {
+            field(&mut scope, path.as_bytes());
+        }
+        Self {
+            root,
+            scope,
+            produced: 0,
+            reused: 0,
+            waited: 0,
+            written: 0,
+            read: 0,
+            lookup: Default::default(),
+            derive: Default::default(),
+        }
+    }
+
+    pub(super) fn source(
+        &self,
+        module: &str,
+        file: &crate::v1_compiler_compile::SourceFile,
+    ) -> [u8; 32] {
+        let mut h = self.scope.clone();
+        field(&mut h, b"source");
+        field(&mut h, module.as_bytes());
+        field(&mut h, file.path.as_bytes());
+        field(&mut h, file.content.as_bytes());
+        h.finalize().into()
+    }
+
+    pub(super) fn serve<T: serde::Serialize + serde::de::DeserializeOwned, E: From<String>>(
+        &mut self,
+        source: &[u8; 32],
+        operation: &str,
+        indices: &im::Vector<i64>,
+        valid: impl Fn(&T) -> bool,
+        make: impl FnOnce() -> Result<T, E>,
+    ) -> Result<T, E> {
+        let start = std::time::Instant::now();
+        let mut h = Sha256::new();
+        field(&mut h, source);
+        field(&mut h, operation.as_bytes());
+        for index in indices {
+            h.update(index.to_le_bytes());
+        }
+        let digest = h.finalize();
+        let key = format!("{digest:x}");
+        let digest: [u8; 32] = digest.into();
+        let path = program_path(self.root, &key).with_extension(PREPARATION_SUFFIX);
+        let directory = layout(self.root).join(PROGRAMS_DIR);
+        let failure = |e: std::io::Error| format!("preparation {}: {e}", path.display());
+        let read = || -> Result<Option<(T, u64)>, String> {
+            use std::io::Read;
+            let file = match std::fs::File::open(&path) {
+                Ok(file) => file,
+                Err(e) if is_absent(&e) => return Ok(None),
+                Err(e) => return Err(failure(e)),
+            };
+            let mut bytes = Vec::new();
+            file.take(MAX_PREPARATION_BYTES + 1)
+                .read_to_end(&mut bytes)
+                .map_err(failure)?;
+            if bytes.len() as u64 > MAX_PREPARATION_BYTES {
+                return Err(format!("oversized preparation {}", path.display()));
+            }
+            let payload = shared_codec::open(&digest, &bytes)
+                .map_err(|e| format!("corrupt preparation {}: {e:?}", path.display()))?;
+            let value = serde_json::from_slice(payload)
+                .map_err(|e| format!("invalid preparation {}: {e}", path.display()))?;
+            Ok(valid(&value).then_some((value, bytes.len() as u64)))
+        };
+        // Lock only on a miss. Stripes bound lock-file growth. No production
+        // inside this section can demand another key or wait on another lease.
+        let mut lease = None;
+        loop {
+            if let Some((answer, size)) = read()? {
+                self.read += size;
+                self.reused += 1;
+                self.lookup += start.elapsed();
+                #[cfg(feature = "interp_test_witness")]
+                super::demand_acquire::observe_load("reuse-preparation", &key);
+                return Ok(answer);
+            }
+            if lease.is_some() {
+                break;
+            }
+            std::fs::create_dir_all(&directory).map_err(failure)?;
+            let file = std::fs::File::options()
+                .write(true)
+                .create(true)
+                .truncate(false)
+                .open(directory.join(format!("prepare-{:02x}.lock", digest[0])))
+                .map_err(failure)?;
+            match file.try_lock() {
+                Ok(()) => {}
+                Err(std::fs::TryLockError::WouldBlock) => {
+                    self.waited += 1;
+                    file.lock().map_err(failure)?;
+                }
+                Err(std::fs::TryLockError::Error(e)) => return Err(failure(e).into()),
+            }
+            lease = Some(file);
+        }
+        self.lookup += start.elapsed();
+        let begin = std::time::Instant::now();
+        let answer = make()?;
+        self.derive += begin.elapsed();
+        self.produced += 1;
+        #[cfg(feature = "interp_test_witness")]
+        super::demand_acquire::observe_load("produce-preparation", &key);
+        let encoded =
+            serde_json::to_vec(&answer).map_err(|e| format!("encoding {}: {e}", path.display()))?;
+        let bytes = shared_codec::seal(&digest, &encoded);
+        if bytes.len() as u64 > MAX_PREPARATION_BYTES {
+            return Ok(answer);
+        }
+        // One staging name per stripe bounds abandoned files after a killed producer.
+        let staging = directory.join(format!("prepare-{:02x}.staging", digest[0]));
+        if let Err(e) =
+            std::fs::write(&staging, &bytes).and_then(|()| std::fs::rename(&staging, &path))
+        {
+            let _ = std::fs::remove_file(&staging);
+            return Err(failure(e).into());
+        }
+        self.written += bytes.len() as u64;
+        Ok(answer)
+    }
+}
+
+// The JSON decoder reads a whole product. Larger answers may still be computed.
+const MAX_PREPARATION_BYTES: u64 = FAMILY_BUDGET_BYTES / 64;
+const PREPARATION_SUFFIX: &str = "prep";
+
+impl Drop for PreparationStore<'_> {
+    fn drop(&mut self) {
+        // A diagnostic can stop resolution before a program is committed.
+        // Enforce the same budget on this path too.
+        if self.written > 0 {
+            if let Err(fault) = bound_to_budget(self.root, "", FAMILY_BUDGET_BYTES) {
+                eprintln!("[preparation] budget enforcement failed: {fault:?}");
+            }
+        }
+        eprintln!("[preparation] produced={} reused={} waits={} read_bytes={} written_bytes={} lookup_us={} derive_us={}",self.produced,self.reused,self.waited,self.read,self.written,self.lookup.as_micros(),self.derive.as_micros());
+    }
+}
+
 fn manifest_path(root: &Path, scope: &ProgramScope, closure: &str) -> PathBuf {
     scope_dir(root, scope).join(format!("{closure}.{MANIFEST_SUFFIX}"))
 }
@@ -1011,7 +1187,10 @@ pub(super) fn bound_to_budget(root: &Path, keep: &str, budget: u64) -> Result<us
     for entry in std::fs::read_dir(&dir).map_err(|e| fault(root, "listing", &dir, e))? {
         let entry = entry.map_err(|e| fault(root, "listing", &dir, e))?;
         let path = entry.path();
-        if path.extension().is_none_or(|x| x != PROGRAM_SUFFIX) {
+        if path
+            .extension()
+            .is_none_or(|x| x != PROGRAM_SUFFIX && x != PREPARATION_SUFFIX)
+        {
             continue;
         }
         let m = entry
