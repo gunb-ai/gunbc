@@ -804,6 +804,7 @@ test fn the_scan_wet_refuses_a_host_the_registry_entry_does_not_name() -> Bool {
   std.algebra.string_contains(s: text, pattern: "scan refused")
   && std.algebra.string_contains(s: text, pattern: "registry entry for anchored_host_key_scan_wet names")
   && std.algebra.string_contains(s: text, pattern: "host-4a10df")
+  && std.algebra.string_contains(s: text, pattern: "not host-ba61f9")
   && !std.algebra.string_contains(s: text, pattern: "prepared argv")
   && !std.algebra.string_contains(s: text, pattern: "ssh-keyscan")
 }
@@ -825,4 +826,24 @@ test fn the_scan_registry_row_names_the_registered_host() -> Bool {
   let rows = filter(gunbc.auth.privileged_effect_registry.privileged_effect_registry, r => std.decl_ref.declaration_ref_eq(a: r.site, b: std.decl_ref.decl_ref(module_path: "gunbc.host.anchored_host_transport", decl_name: "anchored_host_key_scan_wet")))
   count(rows) == 1
   && all(rows, r => std.algebra.string_contains(s: r.effect.subject as String, pattern: gunbc.host.anchored_host_transport.anchored_host_key_scan_registered_host as String))
+}
+
+test fn the_live_per_boot_route_refuses_an_unregistered_host_without_dispatching_the_scan() -> Bool {
+  match gunbc.host.anchored_host_transport.anchored_host_transport_live_per_boot(host: gunbc.fleet.fleet_host_identity.operator_host_ba61f9, attempt_raw: "scan-refusal-claim", host_key: std.optional.Absent, expected_boot_id: "boot-x") {
+    gunbc.host.anchored_host_transport.AnchoredBindingScanUnregistered { cause: cause } =>
+      std.algebra.string_contains(s: cause, pattern: "registry entry for anchored_host_key_scan_wet names")
+      && std.algebra.string_contains(s: cause, pattern: "host-4a10df")
+      && std.algebra.string_contains(s: cause, pattern: "not host-ba61f9")
+      && !std.algebra.string_contains(s: cause, pattern: "ssh-keyscan")
+    _ => false
+  }
+}
+
+test fn the_scan_dispatch_itself_refuses_an_unregistered_host() -> Bool {
+  match gunbc.host.anchored_host_transport.anchored_host_key_scan_dispatch(host: gunbc.fleet.fleet_host_identity.operator_host_ba61f9) {
+    gunbc.host.anchored_host_transport.ScanUnregistered { cause: cause } =>
+      std.algebra.string_contains(s: cause, pattern: "registry entry for anchored_host_key_scan_wet names")
+      && std.algebra.string_contains(s: cause, pattern: "not host-ba61f9")
+    _ => false
+  }
 }
