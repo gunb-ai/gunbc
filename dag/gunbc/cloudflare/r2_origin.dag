@@ -407,3 +407,20 @@ fn fleet_r2_bucket_admin_credential() -> OriginCredentialStanding {
     ),
   }
 }
+
+fn ci_artifact_expiry(days: Int) -> extdeps.cloudflare.r2_lifecycle.R2LifecycleRule? {
+  if days != gunbc.ci.workflow_artifact_upload.handoff_days
+    && days != gunbc.ci.workflow_artifact_upload.routine_days
+    && days != gunbc.ci.workflow_artifact_upload.cross_run_days
+    && days <= gunbc.ci.workflow_artifact_upload.cross_run_days {
+    std.optional.Absent
+  } else {
+    let age = std.integer.int_to_decimal_string(value: days)
+    std.optional.Present { value: extdeps.cloudflare.r2_lifecycle.R2LifecycleRule {
+      id: join(["ci-artifacts-", age, "d"], "") as std.types.NonEmptyStr,
+      enabled: true,
+      scope: extdeps.cloudflare.r2_lifecycle.R2Prefix { prefix: join(["ci/artifacts/", age, "d/"], "") as std.types.NonEmptyStr },
+      transition: extdeps.cloudflare.r2_lifecycle.R2DeleteObjectsAfterAge { max_age_seconds: days * std.measure.seconds_per_day() },
+    } }
+  }
+}
