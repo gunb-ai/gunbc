@@ -182,15 +182,18 @@ fn seed_growth_declaration_key_is_published(counts: std.types.Map<String, Int>, 
   seed_growth_key_count(counts: counts, key: std.decl_ref.declaration_ref_display_key(ref: ref)) > 0
 }
 
-fn seed_growth_roster_duplicate_keys() -> std.types.List<String> {
-  let keys = seed_growth_roster_declaration_keys()
-  let counts = seed_growth_key_counts(keys: keys)
-  filter(xs: keys, predicate: fn(key) { seed_growth_key_count(counts: counts, key: key) > 1 })
+fn seed_growth_duplicate_keys(keys: std.types.List<String>) -> std.types.List<String> {
+  if seed_growth_has_duplicate_keys(keys: keys) {
+    let counts = seed_growth_key_counts(keys: keys)
+    filter(xs: keys, predicate: fn(key) { seed_growth_key_count(counts: counts, key: key) > 1 })
+  } else {
+    []
+  }
 }
 
 fn seed_growth_has_duplicate_keys(keys: std.types.List<String>) -> Bool {
-  let counts = seed_growth_key_counts(keys: keys)
-  std.algebra.length(xs: std.algebra.map_support_keys(m: counts)) != std.algebra.length(xs: keys)
+  let distinct = seed_growth_set(items: keys)
+  std.algebra.length(xs: std.algebra.map_support_keys(m: distinct)) != std.algebra.length(xs: keys)
 }
 
 fn seed_growth_uncitable_item_keys() -> std.types.List<String> {
@@ -200,10 +203,10 @@ fn seed_growth_uncitable_item_keys() -> std.types.List<String> {
   ]
 }
 
-fn seed_growth_live_set(live_items: std.types.List<std.decl_ref.DeclarationRef>) -> std.types.Map<std.decl_ref.DeclarationRef, Bool> {
-  let empty: std.types.Map<std.decl_ref.DeclarationRef, Bool> = std.algebra.empty_map()
-  std.algebra.fold_list(xs: live_items, empty: empty, cons: fn(acc, r) {
-    std.algebra.map_insert(m: acc, key: r, value: true)
+fn seed_growth_set<K>(items: std.types.List<K>) -> std.types.Map<K, Bool> {
+  let empty: std.types.Map<K, Bool> = std.algebra.empty_map()
+  std.algebra.fold_list(xs: items, empty: empty, cons: fn(acc, k) {
+    std.algebra.map_insert(m: acc, key: k, value: true)
   })
 }
 
@@ -217,7 +220,7 @@ fn seed_growth_stale_declarations(live_items: std.types.List<std.decl_ref.Declar
 }
 
 fn seed_growth_stale_over(roster: std.types.List<std.decl_ref.DeclarationRef>, live_items: std.types.List<std.decl_ref.DeclarationRef>) -> std.types.List<std.decl_ref.DeclarationRef> {
-  let live = seed_growth_live_set(live_items: live_items)
+  let live = seed_growth_set(items: live_items)
   filter(
     xs: roster,
     predicate: fn(r) { !std.algebra.map_contains_key(m: live, key: r) }
@@ -225,7 +228,7 @@ fn seed_growth_stale_over(roster: std.types.List<std.decl_ref.DeclarationRef>, l
 }
 
 fn seed_growth_unjustified_additions(added: std.types.List<std.decl_ref.DeclarationRef>) -> std.types.List<String> {
-  let roster = seed_growth_live_set(live_items: seed_growth_roster_all_declarations())
+  let roster = seed_growth_set(items: seed_growth_roster_all_declarations())
   filter(
     xs: added,
     predicate: fn(r) { !std.algebra.map_contains_key(m: roster, key: r) }
@@ -309,7 +312,7 @@ fn seed_growth_admit_change(
                   projections: live_items |> map(item => gunbc.rust_item_host_observation.item_declaration_ref(item: item))
                 )
               ),
-              duplicate_justifications: seed_growth_roster_duplicate_keys(),
+              duplicate_justifications: seed_growth_duplicate_keys(keys: seed_growth_roster_declaration_keys()),
               uncitable_items: std.algebra.list_append(
                 left: seed_growth_uncitable_item_keys(),
                 right: gunbc.rust_item_host_observation.projected_uncitable_keys(projections: projections)

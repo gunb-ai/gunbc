@@ -11,6 +11,13 @@ test fn the_gate_detects_a_repeated_key_even_across_other_declarations() -> Bool
     && gunbc.seed_growth_admission.seed_growth_has_duplicate_keys(keys: concat(keys, ["a::run"]))
 }
 
+test fn duplicate_reporting_keeps_every_repeated_occurrence_in_roster_order() -> Bool {
+  let keys = ["a::run", "b::run", "a::run::field", "a::run", "b::run", "b::run"]
+  gunbc.seed_growth_admission.seed_growth_duplicate_keys(keys: keys)
+    == ["a::run", "b::run", "a::run", "b::run", "b::run"]
+    && std.algebra.length(xs: gunbc.seed_growth_admission.seed_growth_duplicate_keys(keys: ["a::run", "b::run"])) == 0
+}
+
 fn seed_growth_rogue_declaration() -> std.decl_ref.DeclarationRef {
   std.decl_ref.DeclarationRef {
     module_path: "v1_compiler.cli_run",
