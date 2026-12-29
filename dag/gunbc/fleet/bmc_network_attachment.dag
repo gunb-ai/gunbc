@@ -10,13 +10,14 @@ type BmcNetworkAttachmentRow {
   attachment: BmcNetworkAttachment
 }
 
-data altrad8ud_operator_reading: std.types.NonEmptyStr = "the operator read on 2026-11-02 that every ALTRAD8UD-1L2T host's BMC cable is in the rightmost rear RJ-45, which the manual's panel order (extdeps.boards.asrock_rack::asrock_altrad8ud_1l2t_rear_panel) makes the dedicated IPMI LAN"
+data altrad8ud_operator_reading: std.types.NonEmptyStr = "the operator read on 2026-11-02 that every ALTRAD8UD-1L2T host's BMC cable is in the rightmost rear RJ-45, which the manual's panel order (extdeps.boards.asrock_rack::altra_physical_layout, rear order) makes the dedicated IPMI LAN"
 
 data bmc_network_attachment_rows: std.types.List<BmcNetworkAttachmentRow> = [
   BmcNetworkAttachmentRow {
     host: gunbc.fleet.fleet_host_identity.operator_host_dc8318,
-    attachment: BmcOnDedicatedPort {
-      grounds: "the operator's panel reading, and srv1's in-band read of 2026-11-02 (ipmitool lan print over /dev/ipmi0, no credential): LAN channel 1 holds the BMC's DHCP lease 192.168.1.183 at MAC 48:21:0b:81:c5:03, the MAC srv1's neighbour table holds for that address on enP3p6s0, while channel 2 holds no address (0.0.0.0, MAC 48:21:0b:81:c4:37); the BMC reports only these two channels",
+    attachment: BmcOnSharedPort {
+      port: extdeps.boards.asrock_rack.asrock_altrad8ud_1l2t_lan1,
+      grounds: "read on 2026-12-28 after the operator unplugged the IPMI cable: LAN channel 2 (48:21:0b:81:c4:37) holds 192.168.0.87 and channel 1 holds none; before that, 192.168.0.87 and the dedicated port's 192.168.0.16 answered with one SSH host key, and 192.168.0.16 no longer answers; channel 2 took a lease only after a BMC cold reset",
     },
   },
   BmcNetworkAttachmentRow { host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9, attachment: BmcOnDedicatedPort { grounds: altrad8ud_operator_reading } },

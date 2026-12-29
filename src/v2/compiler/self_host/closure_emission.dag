@@ -129,13 +129,14 @@ fn closure_normalize_loop(
 
 fn closure_resolve_member(
   context: v2.compiler.name_resolve.ResolutionContext,
+  closure_declarations: v2.compiler.name_resolve.ClosureDeclarations,
   member_module: v2.std.qualified_name.QualifiedName,
   type_declaration_modifiers: v2.compiler.body_lowering_fold.TypeDeclarationModifierChannel
 ) -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
   v2.compiler.resolve.resolved_tree_outcome(w: v2.compiler.name_resolve.resolve_walk_in_context(
     context: v2.std.diagnostic.outcome_accepted(value: context),
     admission: v2.compiler.name_resolve.Admission { subject: v2.compiler.name_resolve.ResolutionSubject { name: member_module }, imports: std.algebra.Empty }
-  ).walk, symbol_index: context.symbol_index, closure_declarations: context.symbol_index, module_outcomes: [], outcome_index: v2.compiler.resolve.empty_module_outcome_index(), member_kinds: v2.std.member_declaration_kind.no_member_declaration_kinds(), type_declaration_modifiers: type_declaration_modifiers)
+  ).walk, symbol_index: context.symbol_index, closure_declarations: closure_declarations.declarations, module_outcomes: [], outcome_index: v2.compiler.resolve.empty_module_outcome_index(), member_kinds: v2.std.member_declaration_kind.no_member_declaration_kinds(), type_declaration_modifiers: type_declaration_modifiers)
 }
 
 fn closure_resolved_declaration_channel(
@@ -187,6 +188,7 @@ fn closure_resolved_declaration_channel(
 
 fn closure_member_emission(
   context: v2.compiler.name_resolve.ResolutionContext,
+  closure_declarations: v2.compiler.name_resolve.ClosureDeclarations,
   member: ClosureMember,
   roster: std.types.Map<String, Bool>,
   target: v2.std.compilers.target_model.TargetModel,
@@ -194,6 +196,7 @@ fn closure_member_emission(
 ) -> ClosureMemberEmission {
   match closure_resolve_member(
     context: context,
+    closure_declarations: closure_declarations,
     member_module: member.module,
     type_declaration_modifiers: type_declaration_modifiers
   ) {
@@ -272,12 +275,14 @@ fn closure_emission_of_members(
           active_roots: active_roots,
           policy: v2.std.resolution_policy.default_name_resolution_policy()
         )
+        let closure = v2.compiler.name_resolve.closure_declarations_demand(shared: context)
         v2.std.diagnostic.outcome_accepted(value: ClosureEmission {
           entry: entry,
           members: roster,
           modules: std.algebra.list_map(xs: members, f: fn(m) {
             closure_member_emission(
               context: context,
+              closure_declarations: closure,
               member: m,
               roster: owned,
               target: target,
