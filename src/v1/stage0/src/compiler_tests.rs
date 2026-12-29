@@ -1348,6 +1348,332 @@ mod compiler_tests {
         }
         assert!(failures.is_empty(), "{:?}", failures);
     }
+    // The census carries each Disj/Conj declaration's qualified projection, filled once by
+    // v1.compiler.infer_env symbol_index_with_qualified_projections; a lookup reads it and never
+    // derives. Inputs are supplied SymbolIndex values at that interface, plus one real census build.
+    fn census_projection_span(start: i64) -> std::rc::Rc<crate::std_types::SourceSpan> {
+        std::rc::Rc::new(crate::std_types::SourceSpan {
+            file: "ccqp_shapes.dag".to_string(),
+            start,
+            end: start + 1,
+        })
+    }
+
+    fn census_projection_node(
+        name: &str,
+        start: i64,
+        connective: crate::v1_std_core::Connective,
+        children: Vec<std::rc::Rc<crate::v1_std_core::Node>>,
+        kind: crate::v1_std_core::ParsedModuleItemKind,
+    ) -> std::rc::Rc<crate::v1_std_core::Node> {
+        std::rc::Rc::new(crate::v1_std_core::Node {
+            name: name.to_string(),
+            span: census_projection_span(start),
+            ident_span: Some(census_projection_span(start)),
+            children: std::rc::Rc::new(children.into_iter().collect::<im::Vector<_>>()),
+            connective,
+            inferred: None,
+            module_item_kind: kind,
+            ..(*crate::v1_std_core::divergent_type()).clone()
+        })
+    }
+
+    fn census_projection_leaf(name: &str, start: i64) -> std::rc::Rc<crate::v1_std_core::Node> {
+        census_projection_node(
+            name,
+            start,
+            crate::v1_std_core::Connective::NoConnective,
+            vec![],
+            crate::v1_std_core::ParsedModuleItemKind::NotAModuleItem,
+        )
+    }
+
+    const CENSUS_PROJECTION_MODULE: &str = "ccqp.shapes";
+    const CENSUS_PROJECTION_SHAPE: &str = "ccqp.shapes.Shape";
+    const CENSUS_PROJECTION_HOLDER: &str = "ccqp.shapes.Holder";
+    const CENSUS_PROJECTION_READ_NAME: &str = "Widget";
+
+    fn census_projection_shape() -> std::rc::Rc<crate::v1_std_core::Node> {
+        census_projection_node(
+            "Shape",
+            10,
+            crate::v1_std_core::Connective::Disj,
+            vec![
+                census_projection_leaf("Circle", 20),
+                census_projection_leaf("Square", 30),
+            ],
+            crate::v1_std_core::ParsedModuleItemKind::ModuleItemTypeDeclaration,
+        )
+    }
+
+    fn census_projection_holder() -> std::rc::Rc<crate::v1_std_core::Node> {
+        let field = crate::v1_compiler_infer_env::node_with_inferred(
+            census_projection_leaf("w", 65),
+            Some(std::rc::Rc::new(
+                crate::v1_std_core::InferredNode::Resolved {
+                    node: census_projection_leaf(CENSUS_PROJECTION_READ_NAME, 70),
+                },
+            )),
+        );
+        census_projection_node(
+            "Holder",
+            60,
+            crate::v1_std_core::Connective::Conj,
+            vec![field],
+            crate::v1_std_core::ParsedModuleItemKind::ModuleItemTypeDeclaration,
+        )
+    }
+
+    fn census_projection_reads(
+        bare_names: &[&str],
+    ) -> std::rc::Rc<crate::v1_compiler_infer_env::ProjectionReads> {
+        std::rc::Rc::new(crate::v1_compiler_infer_env::ProjectionReads {
+            bare_names: std::rc::Rc::new(
+                bare_names
+                    .iter()
+                    .map(|n| (n.to_string(), true))
+                    .collect::<HashMap<_, _>>(),
+            ),
+            entry_keys: std::rc::Rc::new(HashMap::new()),
+        })
+    }
+
+    fn census_projection_carried(
+        by_name: Vec<(&str, std::rc::Rc<crate::v1_std_core::Node>)>,
+        bare_names: &[&str],
+    ) -> crate::v1_compiler_infer_env::QualifiedProjections {
+        crate::v1_compiler_infer_env::QualifiedProjections::QualifiedProjectionsCarried {
+            by_name: std::rc::Rc::new(
+                by_name
+                    .into_iter()
+                    .map(|(k, v)| (k.to_string(), v))
+                    .collect::<HashMap<_, _>>(),
+            ),
+            reads: census_projection_reads(bare_names),
+        }
+    }
+
+    fn census_projection_supplied(
+        projections: crate::v1_compiler_infer_env::QualifiedProjections,
+    ) -> std::rc::Rc<crate::v1_compiler_infer_env::SymbolIndex> {
+        let empty = crate::v1_compiler_infer_env::empty_symbol_index();
+        let mut entries = (*empty.entries).clone();
+        entries.insert(
+            CENSUS_PROJECTION_SHAPE.to_string(),
+            census_projection_shape(),
+        );
+        std::rc::Rc::new(crate::v1_compiler_infer_env::SymbolIndex {
+            entries: std::rc::Rc::new(entries),
+            qualified_projections: std::rc::Rc::new(projections),
+            ..(*empty).clone()
+        })
+    }
+
+    fn census_projection_sentinel_index(
+        bare_names: &[&str],
+    ) -> std::rc::Rc<crate::v1_compiler_infer_env::SymbolIndex> {
+        census_projection_supplied(census_projection_carried(
+            vec![(
+                CENSUS_PROJECTION_SHAPE,
+                census_projection_leaf("CarriedSentinel", 90),
+            )],
+            bare_names,
+        ))
+    }
+
+    fn census_projection_lookup(
+        index: std::rc::Rc<crate::v1_compiler_infer_env::SymbolIndex>,
+        name: &str,
+    ) -> std::rc::Rc<crate::v1_std_core::Node> {
+        let env = crate::v1_compiler_infer_env::empty_type_env();
+        let env = std::rc::Rc::new(crate::v1_compiler_infer_env::TypeEnv {
+            module_path: "ccqp.consumer".to_string(),
+            symbol_index: index,
+            ..(*env).clone()
+        });
+        crate::v1_compiler_infer_env::lookup_qualified_module_projection(env, name.to_string())
+            .expect("the entry is in the census")
+            .resolved
+            .clone()
+    }
+
+    fn census_projection_refused_at(resolved: &crate::v1_std_core::Node, start: i64) -> bool {
+        matches!(resolved.inferred.as_deref(), Some(crate::v1_std_core::InferredNode::CompilerError { span, .. }) if **span == *census_projection_span(start))
+    }
+
+    fn census_projection_insert(
+        index: std::rc::Rc<crate::v1_compiler_infer_env::SymbolIndex>,
+        module_path: &str,
+        resolved: std::rc::Rc<crate::v1_std_core::Node>,
+    ) -> std::rc::Rc<crate::v1_compiler_infer_env::SymbolIndex> {
+        crate::v1_compiler_infer_env::symbol_index_insert_decl(
+            index,
+            module_path.to_string(),
+            std::rc::Rc::new(crate::v1_compiler_infer_env::TypeBinding {
+                name: resolved.name.clone(),
+                resolved,
+                provenance: std::rc::Rc::new(
+                    crate::std_induction::SubValueRelation::SubValueUnknown,
+                ),
+                alias_rhs: None,
+            }),
+        )
+    }
+
+    fn census_projection_real_census() -> std::rc::Rc<crate::v1_compiler_infer_env::SymbolIndex> {
+        let module = census_projection_node(
+            CENSUS_PROJECTION_MODULE,
+            0,
+            crate::v1_std_core::Connective::NoConnective,
+            vec![census_projection_shape(), census_projection_holder()],
+            crate::v1_std_core::ParsedModuleItemKind::NotAModuleItem,
+        );
+        let graph = crate::v1_compiler_resolve::resolve_modules(
+            std::rc::Rc::new(im::vector![module]),
+            std::rc::Rc::new(HashMap::new()),
+        );
+        crate::v1_compiler_infer::build_symbol_index_census(
+            graph.modules.clone(),
+            std::rc::Rc::new(HashMap::new()),
+        )
+    }
+
+    // The discriminating red for per-lookup derivation: a carried sentinel is what the lookup returns.
+    #[test]
+    fn census_projection_lookup_reads_the_carried_projection() {
+        assert_eq!(
+            census_projection_lookup(
+                census_projection_sentinel_index(&[]),
+                CENSUS_PROJECTION_SHAPE
+            )
+            .name,
+            "CarriedSentinel"
+        );
+    }
+
+    #[test]
+    fn census_projection_underived_census_refuses() {
+        let index = census_projection_supplied(
+            crate::v1_compiler_infer_env::QualifiedProjections::QualifiedProjectionsUnderived,
+        );
+        assert!(census_projection_refused_at(
+            &census_projection_lookup(index, CENSUS_PROJECTION_SHAPE),
+            10
+        ));
+    }
+
+    #[test]
+    fn census_projection_carried_census_missing_the_key_refuses() {
+        let index = census_projection_supplied(census_projection_carried(vec![], &[]));
+        assert!(census_projection_refused_at(
+            &census_projection_lookup(index, CENSUS_PROJECTION_SHAPE),
+            10
+        ));
+    }
+
+    // Positive control for the insert check: a name no projection read keeps the census carried.
+    #[test]
+    fn census_projection_insert_outside_the_read_set_keeps_carried() {
+        let inserted = census_projection_insert(
+            census_projection_sentinel_index(&[CENSUS_PROJECTION_READ_NAME]),
+            CENSUS_PROJECTION_MODULE,
+            census_projection_leaf("equality_derivedShape", 40),
+        );
+        assert_eq!(
+            census_projection_lookup(inserted, CENSUS_PROJECTION_SHAPE).name,
+            "CarriedSentinel"
+        );
+    }
+
+    #[test]
+    fn census_projection_binding_a_read_bare_name_refuses() {
+        let inserted = census_projection_insert(
+            census_projection_sentinel_index(&[CENSUS_PROJECTION_READ_NAME]),
+            "ccqp.elsewhere",
+            census_projection_leaf(CENSUS_PROJECTION_READ_NAME, 40),
+        );
+        assert!(census_projection_refused_at(
+            &census_projection_lookup(inserted, CENSUS_PROJECTION_SHAPE),
+            10
+        ));
+    }
+
+    #[test]
+    fn census_projection_projecting_insert_refuses() {
+        let other = census_projection_node(
+            "Other",
+            50,
+            crate::v1_std_core::Connective::Conj,
+            vec![],
+            crate::v1_std_core::ParsedModuleItemKind::ModuleItemTypeDeclaration,
+        );
+        let inserted = census_projection_insert(
+            census_projection_sentinel_index(&[]),
+            CENSUS_PROJECTION_MODULE,
+            other,
+        );
+        assert!(census_projection_refused_at(
+            &census_projection_lookup(inserted, CENSUS_PROJECTION_SHAPE),
+            10
+        ));
+    }
+
+    // Inhabitance: the real census builder carries exactly what deriving over it gives.
+    #[test]
+    fn census_projection_real_census_carries_the_derived_projection() {
+        let census = census_projection_real_census();
+        let entry = census
+            .entries
+            .get(CENSUS_PROJECTION_SHAPE)
+            .expect("the census indexes Shape")
+            .clone();
+        let carried = match &*census.qualified_projections {
+            crate::v1_compiler_infer_env::QualifiedProjections::QualifiedProjectionsCarried {
+                by_name,
+                ..
+            } => by_name
+                .get(CENSUS_PROJECTION_SHAPE)
+                .expect("Shape is carried")
+                .clone(),
+            crate::v1_compiler_infer_env::QualifiedProjections::QualifiedProjectionsUnderived => {
+                panic!("the built census is underived")
+            }
+        };
+        let derived = crate::v1_compiler_infer_env::derived_qualified_projection(
+            census.clone(),
+            CENSUS_PROJECTION_SHAPE.to_string(),
+            entry,
+            std::rc::Rc::new(HashMap::new()),
+        );
+        assert_eq!(carried, derived);
+    }
+
+    #[test]
+    fn census_projection_real_census_records_the_bare_name_it_read() {
+        match &*census_projection_real_census().qualified_projections {
+            crate::v1_compiler_infer_env::QualifiedProjections::QualifiedProjectionsCarried {
+                reads,
+                ..
+            } => assert!(reads.bare_names.contains_key(CENSUS_PROJECTION_READ_NAME)),
+            crate::v1_compiler_infer_env::QualifiedProjections::QualifiedProjectionsUnderived => {
+                panic!("the built census is underived")
+            }
+        }
+    }
+
+    #[test]
+    fn census_projection_real_census_refuses_after_binding_the_read_name() {
+        let inserted = census_projection_insert(
+            census_projection_real_census(),
+            "ccqp.elsewhere",
+            census_projection_leaf(CENSUS_PROJECTION_READ_NAME, 40),
+        );
+        assert!(census_projection_refused_at(
+            &census_projection_lookup(inserted, CENSUS_PROJECTION_HOLDER),
+            60
+        ));
+    }
+
     #[test]
     fn generic_optional_over_a_type_application_keeps_the_optional() {
         let result = std::thread::Builder::new()
