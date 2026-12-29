@@ -75,6 +75,7 @@ fn read_claims(target: Target, asked: Target, answered: std.types.List<gunbc.com
   if count(answered) == 0 { gunbc.roadmap.piece_judge.Unread { why: "the answer names no test" } }
   else if any(answered, c => !gunbc.roadmap.piece_judge.asked_for(target: asked, label: c.label)) || (!target.whole && count(claims) != 1) { gunbc.roadmap.piece_judge.Unread { why: "the answer is for another test" } }
   else if any(ran, l => count(filter(ran, other => other == l)) != 1) { gunbc.roadmap.piece_judge.Unread { why: "the answer names a test twice" } }
+  else if any(claims, c => !gunbc.target_invocation.claim_route_outcome_agrees(verdict: c.verdict, outcome: c.outcome)) { gunbc.roadmap.piece_judge.Unread { why: "a verdict and its outcome disagree" } }
   else if count(lost) == 0 {
     if any(claims, c => c.verdict == gunbc.target_invocation.ClaimDidNotHold) { gunbc.roadmap.piece_judge.Failed { ran: ran } } else { gunbc.roadmap.piece_judge.Passed { ran: ran } }
   }

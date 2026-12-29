@@ -11,8 +11,8 @@ fn said(name: String, verdict: gunbc.target_invocation.ClaimRouteVerdict, outcom
   gunbc.compute.remote_build_client.RemoteTestClaim { measurement: none, entry: entry, label: concat("//test/claim/roadmap/w:", name), verdict: verdict, outcome: outcome, eval_step_standing: none }
 }
 
-fn held(name: String) -> gunbc.compute.remote_build_client.RemoteTestClaim { said(name: name, verdict: gunbc.target_invocation.ClaimHeld) }
-fn broke(name: String) -> gunbc.compute.remote_build_client.RemoteTestClaim { said(name: name, verdict: gunbc.target_invocation.ClaimDidNotHold) }
+fn held(name: String) -> gunbc.compute.remote_build_client.RemoteTestClaim { said(name: name, verdict: gunbc.target_invocation.ClaimHeld, outcome: "Pass") }
+fn broke(name: String) -> gunbc.compute.remote_build_client.RemoteTestClaim { said(name: name, verdict: gunbc.target_invocation.ClaimDidNotHold, outcome: "Fail") }
 fn ended(name: String, outcome: String) -> gunbc.compute.remote_build_client.RemoteTestClaim { said(name: name, verdict: gunbc.target_invocation.ClaimUnobserved, outcome: outcome) }
 fn lost(name: String) -> gunbc.compute.remote_build_client.RemoteTestClaim { said(name: name, verdict: gunbc.target_invocation.ClaimUnobserved) }
 
@@ -187,4 +187,10 @@ fn from_answer(target: gunbc.roadmap.piece_judge.Target) -> String {
 
 test fn one_request_answers_each_file_and_a_missing_test_fails() -> Bool {
   from_answer(target: one()) == "pass" && from_answer(target: elsewhere()) == "fail"
+}
+
+test fn a_verdict_that_disagrees_with_its_outcome_proves_nothing() -> Bool {
+  let read = (verdict, outcome) => of(target: one(), cs: [said(name: "b", verdict: verdict, outcome: outcome)])
+  [read(gunbc.target_invocation.ClaimDidNotHold, "HostEffectRefused"), read(gunbc.target_invocation.ClaimDidNotHold, ""), read(gunbc.target_invocation.ClaimHeld, "Fail"), read(gunbc.target_invocation.ClaimUnobserved, "Pass"), read(gunbc.target_invocation.ClaimDidNotHold, "ExitFailure")]
+    == ["unread", "unread", "unread", "unread", "fail"]
 }

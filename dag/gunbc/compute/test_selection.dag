@@ -130,34 +130,48 @@ fn quote_escaped(prefix: String) -> Bool {
 type DeclarationLine {
   quoted: Bool
   comment: Bool
+  code: String
 }
 
-fn declaration_line_quoted(line: String, quoted: Bool) -> Bool {
-  if !std.algebra.string_contains(s: line, pattern: "\"") { quoted } else {
-    let parts = line.split(sep: "\"")
-    let before_quotes = std.algebra.take_prefix(xs: parts, n: count(parts) - 1)
-    fold(before_quotes, init: DeclarationLine { quoted: quoted, comment: false }, f: (state, part) =>
-      if state.comment || (!state.quoted && std.algebra.string_contains(s: part, pattern: "//")) {
-        DeclarationLine { quoted: false, comment: true }
-      } else if state.quoted && quote_escaped(prefix: part) {
-        state
-      } else {
-        DeclarationLine { quoted: !state.quoted, comment: false }
-      }
-    ).quoted
-  }
+fn code_before_comment(text: String) -> String {
+  join(text.split(sep: "//").take(n: 1), "")
+}
+
+fn declaration_line_part(state: DeclarationLine, part: String, closes: Bool) -> DeclarationLine {
+  if state.comment { state }
+  else if state.quoted { DeclarationLine { quoted: !closes || quote_escaped(prefix: part), comment: false, code: state.code } }
+  else if std.algebra.string_contains(s: part, pattern: "//") { DeclarationLine { quoted: false, comment: true, code: join([state.code, code_before_comment(text: part)], " ") } }
+  else { DeclarationLine { quoted: closes, comment: false, code: join([state.code, part], " ") } }
+}
+
+fn declaration_line(line: String, quoted: Bool) -> DeclarationLine {
+  let parts = line.split(sep: "\"")
+  let opened = fold(std.algebra.take_prefix(xs: parts, n: count(parts) - 1), init: DeclarationLine { quoted: quoted, comment: false, code: "" }, f: (state, part) => declaration_line_part(state: state, part: part, closes: true))
+  fold(parts.skip(n: count(parts) - 1), init: opened, f: (state, part) => declaration_line_part(state: state, part: part, closes: false))
+}
+
+fn code_words(code: String) -> std.types.List<String> {
+  let spaced = fold(["\t", "\r", "\}", "\{", ";"], init: code, f: (acc, mark) => join(acc.split(sep: mark), " "))
+  filter(spaced.split(sep: " "), w => w != "")
+}
+
+type MarkerScan { before: String, last: String, names: std.types.List<String> }
+
+fn marked_names(words: std.types.List<String>) -> std.types.List<String> {
+  fold(words, init: MarkerScan { before: "", last: "", names: [] }, f: (state, word) => {
+    let found = if state.before != "test" { [] }
+      else if state.last == "fn" { first_token_name(rest: join(word.split(sep: "<").take(n: 1), ""), stop: "(") }
+      else if state.last == "data" { first_token_name(rest: word, stop: ":") }
+      else { [] }
+    MarkerScan { before: state.last, last: word, names: concat(state.names, found) }
+  }).names
 }
 
 fn test_declaration_names(content: String) -> std.types.List<String> {
   fold(content.split(sep: "\n"), init: DeclarationScan { quoted: false, names: [] }, f: (state, line) => {
-    let quoted = declaration_line_quoted(line: line, quoted: state.quoted)
-    let t = std.algebra.trim(s: line)
-    let names = if state.quoted { state.names } else if text_has_prefix(text: t, prefix: "test fn ") {
-      concat(state.names, first_token_name(rest: t.substring(start: 8, end: t.length()), stop: "("))
-    } else if text_has_prefix(text: t, prefix: "test data ") {
-      concat(state.names, first_token_name(rest: t.substring(start: 10, end: t.length()), stop: ":"))
-    } else { state.names }
-    DeclarationScan { quoted: quoted, names: names }
+    let read = declaration_line(line: line, quoted: state.quoted)
+    let names = if std.algebra.string_contains(s: read.code, pattern: "test") { concat(state.names, marked_names(words: code_words(code: read.code))) } else { state.names }
+    DeclarationScan { quoted: read.quoted, names: names }
   }).names
 }
 

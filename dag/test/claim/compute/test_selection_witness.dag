@@ -241,3 +241,12 @@ test fn joined_selections_keep_what_was_found_and_name_what_was_not() -> Bool {
     && joined(selections: [gone]) == ["refused", "//gone:all"]
     && joined(selections: [picked_file(path: "a"), off]) == ["refused"]
 }
+
+test fn every_marked_declaration_is_found_whatever_its_spacing() -> Bool {
+  gunbc.compute.test_selection.test_declaration_names(content: "module m\ntest  fn second() -> Bool \{ true \}\n\ttest\tfn tabbed () -> Bool \{ true \}\nfn a() -> Bool \{ true \} test fn after_brace() -> Bool \{ true \}\ntest  data row : Bool = true\nfn test_fn() -> Bool \{ true \}\n")
+    == ["second", "tabbed", "after_brace", "row"]
+}
+
+test fn quoted_or_commented_markers_are_not_declarations() -> Bool {
+  gunbc.compute.test_selection.test_declaration_names(content: "data a: String = \" test fn quoted() \"\n// test fn noted()\ndata b: String = \"open\ntest fn inside()\nclosed\"\ntest fn real() -> Bool \{ true \}\n") == ["real"]
+}
