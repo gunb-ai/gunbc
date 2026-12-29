@@ -42,14 +42,12 @@ data witness_john_baked: gunbc.runner.runner_host_medium.RunnerHostBakedRelease 
   architecture: extdeps.toolchain.types.X86_64,
 }
 
-fn john_runner_build() -> std.optional.Optional<extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuildInput> {
-  match gunbc.runner.runner_host_medium.runner_host_medium_image(host: witness_john_runner_host, baked: witness_john_baked) {
-    gunbc.runner.runner_host_medium.RunnerHostMediumImageDerived { input: i, runner: _ } => std.optional.Present { value: i }
-    gunbc.runner.runner_host_medium.RunnerHostMediumRunnerUnpublished { binary_release: _ } => std.optional.Absent
-    gunbc.runner.runner_host_medium.RunnerHostMediumUserDataRefused { reason: _ } => std.optional.Absent
-    gunbc.runner.runner_host_medium.RunnerHostMediumBaseMediaAbsent { architecture: _ } => std.optional.Absent
-    gunbc.runner.runner_host_medium.RunnerHostMediumBakedReleaseArchitectureDiffers { host: _, baked: _ } => std.optional.Absent
-  }
+data john_runner_build: std.optional.Optional<extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuildInput> = match gunbc.runner.runner_host_medium.runner_host_medium_image(host: witness_john_runner_host, baked: witness_john_baked) {
+  gunbc.runner.runner_host_medium.RunnerHostMediumImageDerived { input: i, runner: _ } => std.optional.Present { value: i }
+  gunbc.runner.runner_host_medium.RunnerHostMediumRunnerUnpublished { binary_release: _ } => std.optional.Absent
+  gunbc.runner.runner_host_medium.RunnerHostMediumUserDataRefused { reason: _ } => std.optional.Absent
+  gunbc.runner.runner_host_medium.RunnerHostMediumBaseMediaAbsent { architecture: _ } => std.optional.Absent
+  gunbc.runner.runner_host_medium.RunnerHostMediumBakedReleaseArchitectureDiffers { host: _, baked: _ } => std.optional.Absent
 }
 
 fn witness_runner_role() -> gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeLiveRole {
@@ -69,11 +67,24 @@ fn live_request_from_build(build: extdeps.provisioning.ubuntu_seeded_install_med
   }
 }
 
-fn live_request_with_digest(digest: std.content_hash.ContentHash) -> std.optional.Optional<gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeLiveRequest> {
-  match john_runner_build() {
-    std.optional.Present { value: b } => std.optional.Present { value: live_request_from_build(build: b, digest: digest) }
-    std.optional.Absent => std.optional.Absent
-  }
+data witness_live_request_sha256: std.optional.Optional<gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeLiveRequest> = match john_runner_build {
+  std.optional.Present { value: b } => std.optional.Present { value: live_request_from_build(build: b, digest: live_digest_sha256) }
+  std.optional.Absent => std.optional.Absent
+}
+
+data witness_live_request_fnv: std.optional.Optional<gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeLiveRequest> = match john_runner_build {
+  std.optional.Present { value: b } => std.optional.Present { value: live_request_from_build(build: b, digest: live_digest_fnv) }
+  std.optional.Absent => std.optional.Absent
+}
+
+data witness_live_build_sha256: std.types.NonEmptyStr? = match john_runner_build {
+  std.optional.Present { value: b } => std.optional.Present { value: gunbc.host.host_image_manifest.host_image_identity_of_input(input: b) }
+  std.optional.Absent => std.optional.Absent
+}
+
+data witness_live_marker_sha256: std.types.NonEmptyStr? = match john_runner_build {
+  std.optional.Present { value: b } => gunbc.host.host_image_manifest.host_image_marker_of_input(input: b)
+  std.optional.Absent => std.optional.Absent
 }
 
 fn census_live_request() -> std.optional.Optional<gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeLiveRequest> {
@@ -125,7 +136,7 @@ fn no_live() -> std.optional.Optional<gunbc.fleet.site_pxe_edge_converge.SitePxe
 }
 
 fn mode_ram() -> std.optional.Optional<gunbc.host.bringup_run_expectation.BringupMode> {
-  present_mode_of(mode_of_requests(no_install(), live_request_with_digest(live_digest_sha256)))
+  present_mode_of(mode_of_requests(no_install(), witness_live_request_sha256))
 }
 
 fn mode_disk() -> std.optional.Optional<gunbc.host.bringup_run_expectation.BringupMode> {
@@ -228,36 +239,24 @@ test fn w_only_an_install_request_selects_the_disk_mode() -> Bool {
 }
 
 test fn w_only_a_live_request_selects_the_ram_mode() -> Bool {
-  match mode_of_requests(no_install(), live_request_with_digest(live_digest_fnv)) {
+  match mode_of_requests(no_install(), witness_live_request_fnv) {
     gunbc.host.bringup_run_expectation.BringupModeOf { mode: gunbc.host.bringup_run_expectation.BringupRamImage { live: l } } => l.architecture == extdeps.toolchain.types.X86_64
     _ => false
   }
 }
 
 test fn w_both_requests_refuse_with_their_reason() -> Bool {
-  is_refused_naming(mode_of_requests(std.optional.Present { value: install_request() }, live_request_with_digest(live_digest_fnv)), "both an install request and a live request")
+  is_refused_naming(mode_of_requests(std.optional.Present { value: install_request() }, witness_live_request_fnv), "both an install request and a live request")
 }
 
 test fn w_neither_request_refuses_with_its_reason() -> Bool {
   is_refused_naming(mode_of_requests(no_install(), no_live()), "neither an install request nor a live request")
 }
 
-fn production_marker_verdict(build: extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuildInput) -> std.optional.Optional<gunbc.host.host_running_system_reader.ImageMarkerVerdict> {
-  match gunbc.host.host_image_manifest.host_image_marker_of_input(input: build) {
-    std.optional.Present { value: m } => std.optional.Present {
-      value: gunbc.host.host_running_system_reader.image_marker_verdict(
-        reading: gunbc.host.host_running_system_reader.MarkerRead { content: m as String },
-        expected_digest: gunbc.host.host_image_manifest.host_image_identity_of_input(input: build),
-      )
-    }
-    std.optional.Absent => std.optional.Absent
-  }
-}
-
-fn image_marker_verdict_from_content(build: extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuildInput, content: std.types.NonEmptyStr) -> gunbc.host.host_running_system_reader.ImageMarkerVerdict {
+fn marker_verdict_for(expected: std.types.NonEmptyStr, content: std.types.NonEmptyStr) -> gunbc.host.host_running_system_reader.ImageMarkerVerdict {
   gunbc.host.host_running_system_reader.image_marker_verdict(
     reading: gunbc.host.host_running_system_reader.MarkerRead { content: content as String },
-    expected_digest: gunbc.host.host_image_manifest.host_image_identity_of_input(input: build),
+    expected_digest: expected,
   )
 }
 
@@ -291,51 +290,55 @@ fn is_marker_other(verdict: gunbc.host.host_running_system_reader.ImageMarkerVer
 }
 
 test fn w_a_production_ram_request_with_its_build_marker_expects() -> Bool {
-  match john_runner_build() {
+  match witness_live_request_sha256 {
     std.optional.Absent => false
-    std.optional.Present { value: b } => match mode_of_requests(no_install(), std.optional.Present { value: live_request_from_build(build: b, digest: live_digest_sha256) }) {
-      gunbc.host.bringup_run_expectation.BringupModeRefused { reason: _ } => false
-      gunbc.host.bringup_run_expectation.BringupModeOf { mode: m } => match m {
-        gunbc.host.bringup_run_expectation.BringupRamImage { live: _, expected_marker: em } =>
-          em == gunbc.host.host_image_manifest.host_image_marker_line(marker: gunbc.host.host_image_manifest.host_image_identity_of_input(input: b))
-            && match production_marker_verdict(build: b) {
-              std.optional.Present { value: v } => is_marker_matches(verdict: v) && is_expected(gunbc.host.bringup_run_expectation.bringup_expectation(mode: m, receipt: receipt(ram_table(), [backing_read("loop0", "/ram/x.img")], v)))
-              std.optional.Absent => false
-            }
-        gunbc.host.bringup_run_expectation.BringupDiskInstall { install: _ } => false
+    std.optional.Present { value: _ } => match witness_live_marker_sha256 {
+      std.optional.Absent => false
+      std.optional.Present { value: m } => match witness_live_build_sha256 {
+        std.optional.Absent => false
+        std.optional.Present { value: d } => match mode_of_requests(no_install(), witness_live_request_sha256) {
+          gunbc.host.bringup_run_expectation.BringupModeRefused { reason: _ } => false
+          gunbc.host.bringup_run_expectation.BringupModeOf { mode: mo } => match mo {
+            gunbc.host.bringup_run_expectation.BringupRamImage { live: _, expected_marker: em } =>
+              em == gunbc.host.host_image_manifest.host_image_marker_line(marker: d)
+                && is_marker_matches(verdict: marker_verdict_for(expected: d, content: m))
+                && is_expected(expect_in(std.optional.Present { value: mo }, ram_table(), [backing_read("loop0", "/ram/x.img")], gunbc.host.host_running_system_reader.ImageMarkerMatches))
+            gunbc.host.bringup_run_expectation.BringupDiskInstall { install: _ } => false
+          }
+        }
       }
     }
   }
 }
 
 test fn w_a_marker_from_another_build_is_a_violation() -> Bool {
-  match john_runner_build() {
+  match john_runner_build {
     std.optional.Absent => false
-    std.optional.Present { value: b } => match mode_of_requests(no_install(), std.optional.Present { value: live_request_from_build(build: b, digest: live_digest_sha256) }) {
-      gunbc.host.bringup_run_expectation.BringupModeRefused { reason: _ } => false
-      gunbc.host.bringup_run_expectation.BringupModeOf { mode: m } => {
-        let other = build_renamed(build: b, stem: "other-bringup-live")
-        let verdict = image_marker_verdict_from_content(build: b, content: gunbc.host.host_image_manifest.host_image_marker_line(marker: gunbc.host.host_image_manifest.host_image_identity_of_input(input: other)))
-        is_marker_other(verdict: verdict) && is_violation_naming(gunbc.host.bringup_run_expectation.bringup_expectation(mode: m, receipt: receipt(ram_table(), [backing_read("loop0", "/ram/x.img")], verdict)), ["the image marker names another image:"])
+    std.optional.Present { value: b } => match witness_live_build_sha256 {
+      std.optional.Absent => false
+      std.optional.Present { value: d } => match mode_of_requests(no_install(), witness_live_request_sha256) {
+        gunbc.host.bringup_run_expectation.BringupModeRefused { reason: _ } => false
+        gunbc.host.bringup_run_expectation.BringupModeOf { mode: mo } => {
+          let verdict = marker_verdict_for(expected: d, content: gunbc.host.host_image_manifest.host_image_marker_line(marker: gunbc.host.host_image_manifest.host_image_identity_of_input(input: build_renamed(build: b, stem: "other-bringup-live"))))
+          is_marker_other(verdict: verdict) && is_violation_naming(expect_in(std.optional.Present { value: mo }, ram_table(), [backing_read("loop0", "/ram/x.img")], verdict), ["the image marker names another image:"])
+        }
       }
-      _ => false
     }
   }
 }
 
 test fn w_the_iso_digest_as_marker_is_not_a_match() -> Bool {
-  match john_runner_build() {
+  match witness_live_build_sha256 {
     std.optional.Absent => false
-    std.optional.Present { value: b } => match mode_of_requests(no_install(), std.optional.Present { value: live_request_from_build(build: b, digest: live_digest_sha256) }) {
+    std.optional.Present { value: d } => match mode_of_requests(no_install(), witness_live_request_sha256) {
       gunbc.host.bringup_run_expectation.BringupModeRefused { reason: _ } => false
-      gunbc.host.bringup_run_expectation.BringupModeOf { mode: m } => {
-        let verdict = image_marker_verdict_from_content(build: b, content: gunbc.host.host_image_manifest.host_image_marker_line(marker: "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855" as std.types.NonEmptyStr))
+      gunbc.host.bringup_run_expectation.BringupModeOf { mode: mo } => {
+        let verdict = marker_verdict_for(expected: d, content: gunbc.host.host_image_manifest.host_image_marker_line(marker: "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855" as std.types.NonEmptyStr))
         match verdict {
-          gunbc.host.host_running_system_reader.ImageMarkerUnreadable { reason: _ } => is_withheld_naming(gunbc.host.bringup_run_expectation.bringup_expectation(mode: m, receipt: receipt(ram_table(), [backing_read("loop0", "/ram/x.img")], verdict)), ["the image marker could not be read:"])
+          gunbc.host.host_running_system_reader.ImageMarkerUnreadable { reason: _ } => is_withheld_naming(expect_in(std.optional.Present { value: mo }, ram_table(), [backing_read("loop0", "/ram/x.img")], verdict), ["the image marker could not be read:"])
           _ => false
         }
       }
-      _ => false
     }
   }
 }
