@@ -1,0 +1,103 @@
+module gunbc.roadmap.piece_acceptor
+
+
+type Choice
+  = Rest
+  | Freeze { items: std.types.List<gunbc.roadmap.piece_snapshot.Item> }
+  | Finish { items: std.types.List<gunbc.roadmap.piece_snapshot.Item> }
+  | Take { item: gunbc.roadmap.piece_snapshot.Item }
+
+fn first_finished(items: std.types.List<gunbc.roadmap.piece_snapshot.Item>, pulls: std.types.List<gunbc.roadmap.piece_snapshot.Pull>) -> std.types.List<gunbc.roadmap.piece_snapshot.Item> {
+  std.algebra.list_sort_by_key(xs: filter(items, i => gunbc.roadmap.piece_snapshot.finish_order(item: i, pulls: pulls) > 0), key: i => gunbc.roadmap.piece_snapshot.finish_order(item: i, pulls: pulls), order: std.algebra.int_total_order())
+}
+
+fn free(item: gunbc.roadmap.piece_snapshot.Item, now: Int) -> Bool {
+  item.history.state != "judging" || gunbc.roadmap.piece_history.number(doc: item.history.lease, key: "expires") <= now
+}
+
+fn choose(s: gunbc.roadmap.piece_snapshot.Snapshot, now: Int) -> Choice {
+  let unfixed = filter(s.items, i => gunbc.roadmap.piece_snapshot.backlog(item: i))
+  let done = gunbc.roadmap.piece_acceptor.first_finished(items: s.items, pulls: s.pulls)
+  if count(unfixed) > 0 { gunbc.roadmap.piece_acceptor.Freeze { items: unfixed } }
+  else if count(done) > 0 { gunbc.roadmap.piece_acceptor.Finish { items: done } }
+  else { match filter(s.items, i => gunbc.roadmap.piece_snapshot.queued(item: i) && gunbc.roadmap.piece_recorder.queue_head(s: s, item: i)) |> first {
+    Absent => gunbc.roadmap.piece_acceptor.Rest
+    Present { value: head } => if gunbc.roadmap.piece_acceptor.free(item: head, now: now) { gunbc.roadmap.piece_acceptor.Take { item: head } } else { gunbc.roadmap.piece_acceptor.Rest }
+  } }
+}
+
+fn event(s: gunbc.roadmap.piece_snapshot.Snapshot, kind: String, more: std.types.List<extdeps.languages.json.emit.JsonKeyValue>) -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_object(members: concat([
+    gunbc.roadmap.piece_history.string_member(key: "kind", value: kind), gunbc.roadmap.piece_history.string_member(key: "head", value: s.head), gunbc.roadmap.piece_history.string_member(key: "main", value: s.main),
+  ], more))
+}
+
+fn asked(s: gunbc.roadmap.piece_snapshot.Snapshot, now: Int) -> gunbc.roadmap.piece_transaction.Asked {
+  match gunbc.roadmap.piece_acceptor.choose(s: s, now: now) {
+    gunbc.roadmap.piece_acceptor.Rest => gunbc.roadmap.piece_transaction.Leave
+    gunbc.roadmap.piece_acceptor.Freeze { items } => gunbc.roadmap.piece_transaction.Record { event: gunbc.roadmap.piece_acceptor.event(s: s, kind: "backlog", more: [
+      extdeps.languages.json.emit.json_kv(key: "starts", value: extdeps.languages.json.emit.json_array(elements: map(items, i => gunbc.roadmap.piece_history.freeze(p: i.piece, main: s.main, backlog: true))))]) }
+    gunbc.roadmap.piece_acceptor.Finish { items } => gunbc.roadmap.piece_transaction.Record { event: gunbc.roadmap.piece_acceptor.event(s: s, kind: "finished", more: [gunbc.roadmap.piece_history.list_member(key: "ids", values: map(items, i => i.piece.id as String))]) }
+    gunbc.roadmap.piece_acceptor.Take { item } => gunbc.roadmap.piece_transaction.Record { event: gunbc.roadmap.piece_acceptor.event(s: s, kind: "judging", more: [gunbc.roadmap.piece_history.string_member(key: "id", value: item.piece.id as String)]) }
+  }
+}
+
+fn referrals(item: gunbc.roadmap.piece_snapshot.Item) -> std.types.List<String> {
+  concat(map(gunbc.roadmap.piece_history.approvals(p: item.piece), a => concat("Operator approval required for ", a)),
+    if gunbc.roadmap.piece_history.yes(doc: item.history.saved, key: "fixed_at_finish") { ["Its requirements were fixed when it finished, not before the work started"] } else { [] })
+}
+
+fn request_of(item: gunbc.roadmap.piece_snapshot.Item, main: String) -> gunbc.roadmap.piece_judgement.Request {
+  let saved = item.history.saved
+  gunbc.roadmap.piece_judgement.Request {
+    goal: gunbc.roadmap.piece_history.text(doc: saved, key: "name"), output: gunbc.roadmap.piece_history.text(doc: saved, key: "output"),
+    tests: gunbc.roadmap.piece_history.strings(doc: saved, key: "tests"), digest: gunbc.roadmap.piece_history.text(doc: saved, key: "requirements_digest"),
+    main: main, merges: gunbc.roadmap.piece_history.strings(doc: item.history.finish, key: "merges"), referrals: gunbc.roadmap.piece_acceptor.referrals(item: item),
+  }
+}
+
+fn verdict_asked(s: gunbc.roadmap.piece_snapshot.Snapshot, item: gunbc.roadmap.piece_snapshot.Item, token: String, verdict: extdeps.languages.json.emit.JsonValue) -> gunbc.roadmap.piece_transaction.Asked {
+  gunbc.roadmap.piece_transaction.Record { event: gunbc.roadmap.piece_acceptor.event(s: s, kind: "verdict", more: [
+    gunbc.roadmap.piece_history.string_member(key: "id", value: item.piece.id as String), gunbc.roadmap.piece_history.string_member(key: "token", value: token),
+    extdeps.languages.json.emit.json_kv(key: "backlog", value: extdeps.languages.json.emit.json_bool(b: gunbc.roadmap.piece_history.yes(doc: item.history.saved, key: "backlog"))),
+    extdeps.languages.json.emit.json_kv(key: "verdict", value: verdict),
+  ]) }
+}
+
+type Pass = Rested | Moved { what: String } | Refused { reason: String }
+
+fn token_of(response: gunbc.roadmap.piece_transaction.Response) -> String {
+  match extdeps.languages.json.parse.parse_json_document(s: response.body) {
+    extdeps.languages.json.parse.JsonDocumentParsed { value } => gunbc.roadmap.piece_history.text(doc: value, key: "token")
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap: _ } => ""
+  }
+}
+
+fn pass(
+  transact: fn(fn(gunbc.roadmap.piece_snapshot.Snapshot, Int) -> gunbc.roadmap.piece_transaction.Asked) -> gunbc.roadmap.piece_transaction.Decided,
+  judge: fn(gunbc.roadmap.piece_judgement.Request) -> extdeps.languages.json.emit.JsonValue,
+) -> Pass {
+  let first_step = transact(fn(s, now) { gunbc.roadmap.piece_acceptor.asked(s: s, now: now) })
+  if first_step.response.status == 204 { gunbc.roadmap.piece_acceptor.Rested }
+  else if first_step.response.status != 200 { gunbc.roadmap.piece_acceptor.Refused { reason: first_step.response.body } }
+  else { match first_step.read {
+    gunbc.roadmap.piece_snapshot.Unavailable { reason } => gunbc.roadmap.piece_acceptor.Refused { reason: reason }
+    gunbc.roadmap.piece_snapshot.Loaded { snapshot } => match gunbc.roadmap.piece_acceptor.taken(s: snapshot, token: gunbc.roadmap.piece_acceptor.token_of(response: first_step.response)) {
+      Absent => gunbc.roadmap.piece_acceptor.Moved { what: "log caught up" }
+      Present { value: item } => {
+        let verdict = judge(gunbc.roadmap.piece_acceptor.request_of(item: item, main: snapshot.main))
+        let word = gunbc.roadmap.piece_history.text(doc: verdict, key: "verdict")
+        let what = join([item.piece.id as String, " ", word, " ", join(gunbc.roadmap.piece_history.strings(doc: verdict, key: "missing"), "; ")], "")
+        if word == "not_judged" { gunbc.roadmap.piece_acceptor.Refused { reason: what } }
+        else {
+          let last = transact(fn(s, _) { gunbc.roadmap.piece_acceptor.verdict_asked(s: s, item: item, token: gunbc.roadmap.piece_acceptor.token_of(response: first_step.response), verdict: verdict) })
+          if last.response.status == 200 { gunbc.roadmap.piece_acceptor.Moved { what: what } } else { gunbc.roadmap.piece_acceptor.Refused { reason: join([what, " not recorded: ", last.response.body], "") } }
+        }
+      }
+    }
+  } }
+}
+
+fn taken(s: gunbc.roadmap.piece_snapshot.Snapshot, token: String) -> gunbc.roadmap.piece_snapshot.Item? {
+  if token == "" { none } else { filter(s.items, i => gunbc.roadmap.piece_snapshot.queued(item: i) && gunbc.roadmap.piece_recorder.queue_head(s: s, item: i)) |> first }
+}
