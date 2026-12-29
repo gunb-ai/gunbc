@@ -106,6 +106,7 @@ fn load_in(
     let (module, source) = package.source(stem);
     let functions = vec![format!("{stem}_holds")];
     load_program(
+        crate::v1_interpreter::ExecutionMode::Hermetic,
         session,
         ProgramEntry::Read {
             module: &module,
@@ -156,6 +157,7 @@ fn a_cold_and_a_warm_load_name_one_subject_on_both_commands() {
     }
 
     let run_route = load_program(
+        crate::v1_interpreter::ExecutionMode::Hermetic,
         &EntrySession::per_entry(&roots),
         ProgramEntry::Path(&package.rel("a.dag")),
         &["a_holds".to_string()],
@@ -378,6 +380,7 @@ fn a_census_that_moves_after_its_session_read_it_is_not_published(
     assert!(!stored(&first));
 
     let after = load_program(
+        crate::v1_interpreter::ExecutionMode::Hermetic,
         &EntrySession::per_entry(&roots),
         ProgramEntry::Path(&package.rel("a.dag")),
         &["a_holds".to_string()],
@@ -428,6 +431,7 @@ fn a_rewritten_referent_of_a_linked_source_is_not_served_from_the_store() {
 
     let load = |roots: &[String]| {
         load_program(
+            crate::v1_interpreter::ExecutionMode::Hermetic,
             &EntrySession::per_entry(roots),
             ProgramEntry::Path(&package.rel("a.dag")),
             &["a_holds".to_string()],

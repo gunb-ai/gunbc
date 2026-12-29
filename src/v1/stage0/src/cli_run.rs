@@ -9939,6 +9939,7 @@ pub fn load_entry_for_functions(
         .collect();
     let load_started = std::time::Instant::now();
     let loaded = match load_program(
+        execution_mode,
         session,
         entry,
         &requested,
@@ -10370,6 +10371,7 @@ fn main() -> String {{ pc.{owner}.read_value() }}
             }
             for stored in [false, true] {
                 let loaded = load_program(
+                    crate::v1_interpreter::ExecutionMode::Hermetic,
                     &EntrySession::per_entry(&roots),
                     ProgramEntry::Path(entry.to_str().unwrap()),
                     &requested,
@@ -10557,6 +10559,7 @@ pub(crate) struct LoadedProgram {
 /// refuses with the resolve's own located cause. The resolve already refuses every
 /// interpreter-blocking diagnostic in the settled graph, so no second gate follows it.
 pub(crate) fn load_program(
+    mode: v1_interpreter::ExecutionMode,
     session: &EntrySession<'_>,
     entry: ProgramEntry<'_>,
     functions: &[String],
@@ -10648,16 +10651,17 @@ pub(crate) fn load_program(
     }
     let resolved = session.acquisition().and_then(|acquisition| {
         acquisition.replay_admission_facts();
-        match entry {
-            ProgramEntry::Path(path) => acquisition.resolve_path(path, functions),
-            ProgramEntry::Read { module, source } => {
-                demand_acquire::read_set_record(
-                    "file",
-                    &workspace_relative_entry_path(&source.path),
-                );
-                acquisition.resolve(module, source, functions)
-            }
-        }
+        let mut preparations = store_slot.as_ref().map(|(root, scope)| {
+            resolved_program_store::PreparationStore::new(
+                root,
+                &workspace_root,
+                &scope.compiler,
+                session.source_roots,
+                &session.admission_identity(),
+                mode,
+            )
+        });
+        acquisition.resolve_entry(entry, functions, preparations.as_mut())
     });
     let recorded = if store_slot.is_some() {
         demand_acquire::read_set_collect_take()
@@ -15555,7 +15559,7 @@ struct ExprVarClassification<'a> {
     bare_positions: BarePositions,
 }
 
-#[derive(Default)]
+#[derive(Default, serde::Serialize, serde::Deserialize)]
 pub(crate) struct BarePositions {
     /// Free names at any position OTHER than a dotted head: a free variable, an unbound callee, a
     /// record literal's type, a variant pattern's constructor, a type annotation.
