@@ -173,7 +173,7 @@ test fn w_the_casper_default_netboot_table_reads_undetermined_naming_the_layer()
 }
 
 test fn w_the_evidence_receipt_carries_the_whole_mountinfo_text_when_undetermined() -> Bool {
-  let receipt = gunbc.host.host_running_system_reader.running_system_evidence_receipt(mountinfo_text: casper_netboot_table, backings: casper_netboot_backings, mounts: mount_reading(casper_netboot_table), marker: gunbc.host.host_running_system_reader.ImageMarkerMatches)
+  let receipt = gunbc.host.host_running_system_reader.running_system_evidence_receipt(mount_leg: leg_answered(casper_netboot_table), backings: casper_netboot_backings, marker: gunbc.host.host_running_system_reader.ImageMarkerMatches)
   match receipt.standing {
     gunbc.host.host_running_system_reader.BootRootUndetermined { why: _ } => receipt.mountinfo_text == casper_netboot_table
     _ => false
@@ -181,7 +181,7 @@ test fn w_the_evidence_receipt_carries_the_whole_mountinfo_text_when_undetermine
 }
 
 test fn w_the_evidence_receipt_carries_every_loop_backing_reading_including_unread_ones() -> Bool {
-  let receipt = gunbc.host.host_running_system_reader.running_system_evidence_receipt(mountinfo_text: casper_netboot_table, backings: casper_netboot_backings, mounts: mount_reading(casper_netboot_table), marker: gunbc.host.host_running_system_reader.ImageMarkerMatches)
+  let receipt = gunbc.host.host_running_system_reader.running_system_evidence_receipt(mount_leg: leg_answered(casper_netboot_table), backings: casper_netboot_backings, marker: gunbc.host.host_running_system_reader.ImageMarkerMatches)
   (count(receipt.loop_backings) == 2) && any(receipt.loop_backings, b => match b {
     gunbc.host.host_running_system_reader.LoopBackingRead { device: d, backing_file: f } => (d as String) == "loop0" && (f as String) == "/cdrom/casper/filesystem.squashfs"
     _ => false
@@ -192,11 +192,19 @@ test fn w_the_evidence_receipt_carries_every_loop_backing_reading_including_unre
 }
 
 test fn w_an_undetermined_standing_does_not_hide_a_matching_marker() -> Bool {
-  let receipt = gunbc.host.host_running_system_reader.running_system_evidence_receipt(mountinfo_text: casper_netboot_table, backings: casper_netboot_backings, mounts: mount_reading(casper_netboot_table), marker: verdict(concat(marker_line_a, "\n"), marker_digest_a))
+  let receipt = gunbc.host.host_running_system_reader.running_system_evidence_receipt(mount_leg: leg_answered(casper_netboot_table), backings: casper_netboot_backings, marker: verdict(concat(marker_line_a, "\n"), marker_digest_a))
   match receipt.standing {
     gunbc.host.host_running_system_reader.BootRootUndetermined { why: _ } => is_matches(receipt.marker)
     _ => false
   }
+}
+
+test fn w_an_unparsable_mountinfo_text_keeps_the_text_and_reads_undetermined() -> Bool {
+  let receipt = gunbc.host.host_running_system_reader.running_system_evidence_receipt(mount_leg: leg_answered("not a mount table at all"), backings: [] as std.types.List<gunbc.host.host_running_system_reader.LoopBacking>, marker: gunbc.host.host_running_system_reader.ImageMarkerNoMarker)
+  receipt.mountinfo_text == "not a mount table at all" && (match receipt.standing {
+    gunbc.host.host_running_system_reader.BootRootUndetermined { why: _ } => true
+    _ => false
+  })
 }
 
 test fn w_an_unread_mount_table_is_undetermined_and_never_read_as_ram() -> Bool {

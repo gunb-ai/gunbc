@@ -576,6 +576,12 @@ fn image_marker_verdict(reading: ImageMarkerReading, expected_digest: std.types.
 
 type RunningSystemEvidenceReceipt { mountinfo_text: String, loop_backings: std.types.List<LoopBacking>, standing: BootRootStanding, marker: ImageMarkerVerdict }
 
-fn running_system_evidence_receipt(mountinfo_text: String, backings: std.types.List<LoopBacking>, mounts: MountTableReading, marker: ImageMarkerVerdict) -> RunningSystemEvidenceReceipt {
-  RunningSystemEvidenceReceipt { mountinfo_text: mountinfo_text, loop_backings: backings, standing: boot_root_standing(backings: backings, mounts: mounts), marker: marker }
+fn running_system_evidence_receipt(mount_leg: gunbc.host_command_binding.HostLeg, backings: std.types.List<LoopBacking>, marker: ImageMarkerVerdict) -> RunningSystemEvidenceReceipt {
+  let text = match mount_leg {
+    gunbc.host_command_binding.LegAnswered { exit_code: 0, stdout: out, stderr: _ } => out
+    gunbc.host_command_binding.LegAnswered { exit_code: _, stdout: _, stderr: _ } => ""
+    gunbc.host_command_binding.LegUnanswered { cause: _ } => ""
+    gunbc.host_command_binding.LegNotDispatched { reason: _ } => ""
+  }
+  RunningSystemEvidenceReceipt { mountinfo_text: text, loop_backings: backings, standing: boot_root_standing(backings: backings, mounts: mount_table_reading(leg: mount_leg)), marker: marker }
 }
