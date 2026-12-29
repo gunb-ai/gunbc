@@ -1,0 +1,397 @@
+module v2.test.claim.emit.closure_record_judgment_witness
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+type JudgmentVerdict
+  = Written { text: String, refused_members: String }
+  | Refused { member: String, reason: v2.std.node.Symbol, located: String, position: std.optional.Optional<v2.std.lens_verdict.DiagnosticPosition> }
+  | ClosureRefused { reason: v2.std.node.Symbol }
+
+fn judgment_locus() -> v2.std.node.Node {
+  v2.std.node.node_synthetic(kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^closure_record_judgment_witness_locus } }, children: [])
+}
+
+fn judgment_read(file_path: String, cu: v2.std.node.Symbol, source: String) -> v2.compiler.source_authority.DagSourceReadWitness {
+  v2.compiler.source_authority.DagSourceReadWitness {
+    source: extdeps.communication.medium.Medium { carried: source, fidelity: extdeps.communication.medium.Lossless },
+    artifact: v2.std.artifact.Artifact { kind: v2.std.artifact.SourceFile, id: cu, file_path: file_path },
+    compilation_unit: cu,
+    source_root: v2.std.cross_tree.import_model.DagTree
+  }
+}
+
+fn judgment_home_read() -> v2.compiler.source_authority.DagSourceReadWitness {
+  v2.test.claim.emit.closure_record_judgment_witness.judgment_read(
+    file_path: v2.test.claim.emit.closure_record_judgment_witness.judgment_fixture_path(name: "home"),
+    cu: ^closure_record_judgment_home_cu,
+    source: v2.test.claim.emit.closure_record_judgment_witness.judgment_home_source()
+  )
+}
+
+fn judgment_home_applied_read() -> v2.compiler.source_authority.DagSourceReadWitness {
+  v2.test.claim.emit.closure_record_judgment_witness.judgment_read(
+    file_path: v2.test.claim.emit.closure_record_judgment_witness.judgment_fixture_path(name: "home_applied"),
+    cu: ^closure_record_judgment_home_applied_cu,
+    source: "module v2.test.closure_record_judgment_home_applied\n\ntype B<U> { v: U }\n\nfn fr(r: B<Int>) -> Int { 1 }\n"
+  )
+}
+
+fn judgment_range_head(cu: String, start: String, end: String) -> String {
+  concat(cu, concat(" bytes ", concat(start, concat("..", end))))
+}
+
+fn judgment_located_at(l: String, cu: String, start: String, end: String) -> Bool {
+  let head = v2.test.claim.emit.closure_record_judgment_witness.judgment_range_head(cu: cu, start: start, end: end)
+  std.algebra.string_contains(s: l, pattern: head)
+    && std.algebra.fold_list(
+      xs: ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9"],
+      empty: true,
+      cons: fn(acc, d) { acc && !std.algebra.string_contains(s: l, pattern: concat(head, d)) }
+    )
+}
+
+fn judgment_fixture_path(name: String) -> String {
+  concat("src/v2/test/fixture/closure_record_judgment/", concat(name, ".dag"))
+}
+
+fn judgment_home_source() -> String {
+  "module v2.test.closure_record_judgment_home\n\ntype RI { k: Int }\n\ntype P { z: Int }\n\ntype RP { k: P }\n\ntype RF { k: v2.test.closure_record_judgment_home.P }\n\nfn ok(s: String) -> Bool { true }\n\ntype N = String where ok\n\ntype R { k: N }\n\ntype E = Plain | Payload { k: Int }\n\nfn p(x: Bool) -> Bool { if x { true } else { false } }\n\ntype TB = Bool where p\n\ntype RTB { k: TB }\n\nfn g(k: N) -> Int { 1 }\n"
+}
+
+fn judgment_member_dotted(m: v2.compiler.self_host.closure_emission.ClosureMemberEmission) -> String {
+  match m {
+    v2.compiler.self_host.closure_emission.ClosureMemberEmitted { module: qn, text: _, references: _ } => v2.std.qualified_name.qualified_name_to_dotted_string(qn: qn)
+    v2.compiler.self_host.closure_emission.ClosureMemberRefused { module: qn, diagnostics: _ } => v2.std.qualified_name.qualified_name_to_dotted_string(qn: qn)
+  }
+}
+
+fn judgment_of_ingest(ingest: v2.compiler.source_authority.SourceRootIngest, entry_dotted: String) -> v2.test.claim.emit.closure_record_judgment_witness.JudgmentVerdict {
+  v2.test.claim.emit.closure_record_judgment_witness.judgment_of_ingest_member(ingest: ingest, entry_dotted: entry_dotted, judged_dotted: entry_dotted)
+}
+
+fn judgment_refused_members(ce: v2.compiler.self_host.closure_emission.ClosureEmission, judged_dotted: String) -> String {
+  let fields = std.algebra.fold_list(
+    xs: ce.modules,
+    empty: [],
+    cons: fn(acc, m) {
+      match m {
+        v2.compiler.self_host.closure_emission.ClosureMemberRefused { module: qn, diagnostics: _ } =>
+          std.algebra.list_snoc_item(xs: acc, item: v2.std.qualified_name.qualified_name_to_dotted_string(qn: qn))
+        v2.compiler.self_host.closure_emission.ClosureMemberEmitted { module: _, text: _, references: _ } => acc
+      }
+    }
+  )
+  std.algebra.fold_list(
+    xs: fields,
+    empty: "none",
+    cons: fn(acc, name) {
+      let dotted: String = name
+      if dotted == judged_dotted {
+        acc
+      } else if acc == "none" {
+        dotted
+      } else {
+        concat(acc, concat(",", dotted))
+      }
+    }
+  )
+}
+
+fn judgment_of_ingest_member(ingest: v2.compiler.source_authority.SourceRootIngest, entry_dotted: String, judged_dotted: String) -> v2.test.claim.emit.closure_record_judgment_witness.JudgmentVerdict {
+  let emitted = v2.compiler.self_host.closure_emission.emit_closure_from_ingest_located(
+    ingest: ingest,
+    entry: v2.std.qualified_name.qualified_name_from_dotted_string(dotted: entry_dotted),
+    entry_locus: v2.test.claim.emit.closure_record_judgment_witness.judgment_locus(),
+    target: v2.extdeps.languages.rust.rust_target_model()
+  )
+  match emitted.outcome {
+    v2.std.diagnostic.Rejected { diagnostics: d } => v2.test.claim.emit.closure_record_judgment_witness.ClosureRefused { reason: v2.std.diagnostic.diagnostics_fatal_reason(d: d) }
+    v2.std.diagnostic.Accepted { value: ce, diagnostics: _ } =>
+      match std.algebra.list_find_first(xs: ce.modules, predicate: fn(m) { v2.test.claim.emit.closure_record_judgment_witness.judgment_member_dotted(m: m) == judged_dotted }) {
+        std.optional.Absent => v2.test.claim.emit.closure_record_judgment_witness.ClosureRefused { reason: ^closure_record_judgment_witness_member_absent }
+        std.optional.Present { value: v2.compiler.self_host.closure_emission.ClosureMemberEmitted { module: _, text: t, references: _ } } => v2.test.claim.emit.closure_record_judgment_witness.Written { text: t, refused_members: v2.test.claim.emit.closure_record_judgment_witness.judgment_refused_members(ce: ce, judged_dotted: judged_dotted) }
+        std.optional.Present { value: v2.compiler.self_host.closure_emission.ClosureMemberRefused { module: qn, diagnostics: d } } =>
+          v2.test.claim.emit.closure_record_judgment_witness.Refused {
+            member: v2.std.qualified_name.qualified_name_to_dotted_string(qn: qn),
+            reason: v2.std.diagnostic.diagnostics_fatal_reason(d: d),
+            located: v2.std.lens_verdict.lens_verdict_diagnostic_located_text_in_spans(d: v2.std.diagnostic.diagnostics_fatal(d: d), index: emitted.spans),
+            position: v2.std.lens_verdict.lens_verdict_diagnostic_position_in_spans(d: v2.std.diagnostic.diagnostics_fatal(d: d), index: emitted.spans)
+          }
+      }
+  }
+}
+
+fn judgment_of(name: String, cu: v2.std.node.Symbol, body: String) -> v2.test.claim.emit.closure_record_judgment_witness.JudgmentVerdict {
+  v2.test.claim.emit.closure_record_judgment_witness.judgment_of_ingest(
+    ingest: [
+      v2.test.claim.emit.closure_record_judgment_witness.judgment_home_read(),
+      v2.test.claim.emit.closure_record_judgment_witness.judgment_read(file_path: v2.test.claim.emit.closure_record_judgment_witness.judgment_fixture_path(name: name), cu: cu, source: concat("module v2.test.", concat(name, concat("\n\n", body))))
+    ],
+    entry_dotted: concat("v2.test.", name)
+  )
+}
+
+fn judgment_of_own_module(name: String, cu: v2.std.node.Symbol, body: String) -> v2.test.claim.emit.closure_record_judgment_witness.JudgmentVerdict {
+  v2.test.claim.emit.closure_record_judgment_witness.judgment_of_ingest(
+    ingest: [v2.test.claim.emit.closure_record_judgment_witness.judgment_read(file_path: v2.test.claim.emit.closure_record_judgment_witness.judgment_fixture_path(name: name), cu: cu, source: concat("module v2.test.", concat(name, concat("\n\n", body))))],
+    entry_dotted: concat("v2.test.", name)
+  )
+}
+
+fn field_int_wrong_verdict() -> v2.test.claim.emit.closure_record_judgment_witness.JudgmentVerdict {
+  v2.test.claim.emit.closure_record_judgment_witness.judgment_of(name: "closure_record_judgment_field_int_wrong", cu: ^closure_record_judgment_field_int_wrong_cu, body: "fn a(x: String) -> Int {\n  let r = v2.test.closure_record_judgment_home.RI { k: x }\n  1\n}\n")
+}
+
+test fn a_string_at_a_foreign_record_int_field_refuses_at_the_field_holds() -> Bool {
+  match v2.test.claim.emit.closure_record_judgment_witness.field_int_wrong_verdict() {
+    v2.test.claim.emit.closure_record_judgment_witness.Refused { member: m, reason: r, located: l, position: _ } =>
+      m == "v2.test.closure_record_judgment_field_int_wrong"
+        && r == ^record_field_value_does_not_inhabit
+        && v2.test.claim.emit.closure_record_judgment_witness.judgment_located_at(l: l, cu: "closure_record_judgment_field_int_wrong_cu", start: "136", end: "137")
+    v2.test.claim.emit.closure_record_judgment_witness.Written { text: _, refused_members: _ } => false
+    v2.test.claim.emit.closure_record_judgment_witness.ClosureRefused { reason: _ } => false
+  }
+}
+
+fn field_int_right_verdict() -> v2.test.claim.emit.closure_record_judgment_witness.JudgmentVerdict {
+  v2.test.claim.emit.closure_record_judgment_witness.judgment_of(name: "closure_record_judgment_field_int_right", cu: ^closure_record_judgment_field_int_right_cu, body: "fn a() -> Int {\n  let r = v2.test.closure_record_judgment_home.RI { k: 1 }\n  1\n}\n")
+}
+
+test fn the_right_int_at_a_foreign_record_int_field_is_written_holds() -> Bool {
+  match v2.test.claim.emit.closure_record_judgment_witness.field_int_right_verdict() {
+    v2.test.claim.emit.closure_record_judgment_witness.Written { text: t, refused_members: rm } => std.algebra.string_contains(s: t, pattern: "fn a") && rm == "none" && std.algebra.string_contains(s: t, pattern: "RI { k: 1 }")
+    v2.test.claim.emit.closure_record_judgment_witness.Refused { member: _, reason: _, located: _, position: _ } => false
+    v2.test.claim.emit.closure_record_judgment_witness.ClosureRefused { reason: _ } => false
+  }
+}
+
+fn field_record_wrong_verdict() -> v2.test.claim.emit.closure_record_judgment_witness.JudgmentVerdict {
+  v2.test.claim.emit.closure_record_judgment_witness.judgment_of(name: "closure_record_judgment_field_record_wrong", cu: ^closure_record_judgment_field_record_wrong_cu, body: "fn a(x: String) -> Int {\n  let r = v2.test.closure_record_judgment_home.RP { k: x }\n  1\n}\n")
+}
+
+test fn a_string_at_a_foreign_record_field_whose_type_is_spelled_short_refuses_at_the_field_holds() -> Bool {
+  match v2.test.claim.emit.closure_record_judgment_witness.field_record_wrong_verdict() {
+    v2.test.claim.emit.closure_record_judgment_witness.Refused { member: m, reason: r, located: l, position: _ } =>
+      m == "v2.test.closure_record_judgment_field_record_wrong"
+        && r == ^record_field_value_does_not_inhabit
+        && v2.test.claim.emit.closure_record_judgment_witness.judgment_located_at(l: l, cu: "closure_record_judgment_field_record_wrong_cu", start: "139", end: "140")
+    v2.test.claim.emit.closure_record_judgment_witness.Written { text: _, refused_members: _ } => false
+    v2.test.claim.emit.closure_record_judgment_witness.ClosureRefused { reason: _ } => false
+  }
+}
+
+fn field_record_dot_wrong_verdict() -> v2.test.claim.emit.closure_record_judgment_witness.JudgmentVerdict {
+  v2.test.claim.emit.closure_record_judgment_witness.judgment_of(name: "closure_record_judgment_field_record_dot_wrong", cu: ^closure_record_judgment_field_record_dot_wrong_cu, body: "fn a(x: String) -> Int {\n  let r = v2.test.closure_record_judgment_home.RF { k: x }\n  1\n}\n")
+}
+
+test fn a_string_at_a_foreign_record_field_whose_type_is_spelled_by_its_full_path_refuses_at_the_field_holds() -> Bool {
+  match v2.test.claim.emit.closure_record_judgment_witness.field_record_dot_wrong_verdict() {
+    v2.test.claim.emit.closure_record_judgment_witness.Refused { member: m, reason: r, located: l, position: _ } =>
+      m == "v2.test.closure_record_judgment_field_record_dot_wrong"
+        && r == ^record_field_value_does_not_inhabit
+        && v2.test.claim.emit.closure_record_judgment_witness.judgment_located_at(l: l, cu: "closure_record_judgment_field_record_dot_wrong_cu", start: "143", end: "144")
+    v2.test.claim.emit.closure_record_judgment_witness.Written { text: _, refused_members: _ } => false
+    v2.test.claim.emit.closure_record_judgment_witness.ClosureRefused { reason: _ } => false
+  }
+}
+
+fn field_record_right_verdict() -> v2.test.claim.emit.closure_record_judgment_witness.JudgmentVerdict {
+  v2.test.claim.emit.closure_record_judgment_witness.judgment_of(name: "closure_record_judgment_field_record_right", cu: ^closure_record_judgment_field_record_right_cu, body: "fn a(x: v2.test.closure_record_judgment_home.P) -> Int {\n  let r = v2.test.closure_record_judgment_home.RF { k: x }\n  1\n}\n")
+}
+
+test fn the_right_record_value_at_a_foreign_record_field_is_written_holds() -> Bool {
+  match v2.test.claim.emit.closure_record_judgment_witness.field_record_right_verdict() {
+    v2.test.claim.emit.closure_record_judgment_witness.Written { text: t, refused_members: rm } => std.algebra.string_contains(s: t, pattern: "fn a") && rm == "none" && std.algebra.string_contains(s: t, pattern: "RF { k: x }")
+    v2.test.claim.emit.closure_record_judgment_witness.Refused { member: _, reason: _, located: _, position: _ } => false
+    v2.test.claim.emit.closure_record_judgment_witness.ClosureRefused { reason: _ } => false
+  }
+}
+
+fn field_computed_wrong_verdict() -> v2.test.claim.emit.closure_record_judgment_witness.JudgmentVerdict {
+  v2.test.claim.emit.closure_record_judgment_witness.judgment_of(name: "closure_record_judgment_field_computed_wrong", cu: ^closure_record_judgment_field_computed_wrong_cu, body: "fn a(x: String) -> Int {\n  let r = v2.test.closure_record_judgment_home.R { k: x }\n  1\n}\n")
+}
+
+test fn a_computed_string_at_a_foreign_refinement_field_refuses_at_the_field_holds() -> Bool {
+  match v2.test.claim.emit.closure_record_judgment_witness.field_computed_wrong_verdict() {
+    v2.test.claim.emit.closure_record_judgment_witness.Refused { member: m, reason: r, located: l, position: _ } =>
+      m == "v2.test.closure_record_judgment_field_computed_wrong"
+        && r == ^record_field_value_does_not_inhabit
+        && v2.test.claim.emit.closure_record_judgment_witness.judgment_located_at(l: l, cu: "closure_record_judgment_field_computed_wrong_cu", start: "140", end: "141")
+    v2.test.claim.emit.closure_record_judgment_witness.Written { text: _, refused_members: _ } => false
+    v2.test.claim.emit.closure_record_judgment_witness.ClosureRefused { reason: _ } => false
+  }
+}
+
+fn arm_wrong_verdict() -> v2.test.claim.emit.closure_record_judgment_witness.JudgmentVerdict {
+  v2.test.claim.emit.closure_record_judgment_witness.judgment_of(name: "closure_record_judgment_arm_wrong", cu: ^closure_record_judgment_arm_wrong_cu, body: "fn a(x: String) -> v2.test.closure_record_judgment_home.E {\n  v2.test.closure_record_judgment_home.E.Payload { k: x }\n}\n")
+}
+
+test fn a_wrong_payload_at_a_foreign_variant_arm_refuses_at_the_payload_holds() -> Bool {
+  match v2.test.claim.emit.closure_record_judgment_witness.arm_wrong_verdict() {
+    v2.test.claim.emit.closure_record_judgment_witness.Refused { member: m, reason: r, located: l, position: _ } =>
+      m == "v2.test.closure_record_judgment_arm_wrong"
+        && r == ^record_field_value_does_not_inhabit
+        && v2.test.claim.emit.closure_record_judgment_witness.judgment_located_at(l: l, cu: "closure_record_judgment_arm_wrong_cu", start: "164", end: "165")
+    v2.test.claim.emit.closure_record_judgment_witness.Written { text: _, refused_members: _ } => false
+    v2.test.claim.emit.closure_record_judgment_witness.ClosureRefused { reason: _ } => false
+  }
+}
+
+fn arm_own_wrong_verdict() -> v2.test.claim.emit.closure_record_judgment_witness.JudgmentVerdict {
+  v2.test.claim.emit.closure_record_judgment_witness.judgment_of_own_module(name: "closure_record_judgment_arm_own_wrong", cu: ^closure_record_judgment_arm_own_wrong_cu, body: "type E = Plain | Payload { k: Int }\n\nfn a(x: String) -> E {\n  Payload { k: x }\n}\n")
+}
+
+test fn the_same_wrong_payload_in_its_own_module_refuses_alike_holds() -> Bool {
+  match v2.test.claim.emit.closure_record_judgment_witness.arm_own_wrong_verdict() {
+    v2.test.claim.emit.closure_record_judgment_witness.Refused { member: m, reason: r, located: l, position: _ } =>
+      m == "v2.test.closure_record_judgment_arm_own_wrong"
+        && r == ^record_field_value_does_not_inhabit
+        && v2.test.claim.emit.closure_record_judgment_witness.judgment_located_at(l: l, cu: "closure_record_judgment_arm_own_wrong_cu", start: "129", end: "130")
+    v2.test.claim.emit.closure_record_judgment_witness.Written { text: _, refused_members: _ } => false
+    v2.test.claim.emit.closure_record_judgment_witness.ClosureRefused { reason: _ } => false
+  }
+}
+
+fn formal_wrong_verdict() -> v2.test.claim.emit.closure_record_judgment_witness.JudgmentVerdict {
+  v2.test.claim.emit.closure_record_judgment_witness.judgment_of(name: "closure_record_judgment_formal_wrong", cu: ^closure_record_judgment_formal_wrong_cu, body: "fn a(x: String) -> Int {\n  v2.test.closure_record_judgment_home.g(x)\n}\n")
+}
+
+test fn a_string_at_a_foreign_formal_refuses_at_the_call_holds() -> Bool {
+  match v2.test.claim.emit.closure_record_judgment_witness.formal_wrong_verdict() {
+    v2.test.claim.emit.closure_record_judgment_witness.Refused { member: m, reason: r, located: l, position: _ } =>
+      m == "v2.test.closure_record_judgment_formal_wrong"
+        && r == ^application_argument_does_not_inhabit
+        && v2.test.claim.emit.closure_record_judgment_witness.judgment_located_at(l: l, cu: "closure_record_judgment_formal_wrong_cu", start: "80", end: "82")
+    v2.test.claim.emit.closure_record_judgment_witness.Written { text: _, refused_members: _ } => false
+    v2.test.claim.emit.closure_record_judgment_witness.ClosureRefused { reason: _ } => false
+  }
+}
+
+fn predicate_broken_verdict() -> v2.test.claim.emit.closure_record_judgment_witness.JudgmentVerdict {
+  v2.test.claim.emit.closure_record_judgment_witness.judgment_of(name: "closure_record_judgment_predicate_broken", cu: ^closure_record_judgment_predicate_broken_cu, body: "fn a() -> Int {\n  let r = v2.test.closure_record_judgment_home.RTB { k: false }\n  1\n}\n")
+}
+
+test fn a_value_that_breaks_another_modules_predicate_is_never_written_holds() -> Bool {
+  match v2.test.claim.emit.closure_record_judgment_witness.predicate_broken_verdict() {
+    v2.test.claim.emit.closure_record_judgment_witness.Refused { member: _, reason: _, located: _, position: p } =>
+      match p {
+        std.optional.Present { value: _ } => true
+        std.optional.Absent => false
+      }
+    v2.test.claim.emit.closure_record_judgment_witness.Written { text: _, refused_members: _ } => false
+    v2.test.claim.emit.closure_record_judgment_witness.ClosureRefused { reason: _ } => false
+  }
+}
+
+fn applied_type_wrong_verdict() -> v2.test.claim.emit.closure_record_judgment_witness.JudgmentVerdict {
+  v2.test.claim.emit.closure_record_judgment_witness.judgment_of_ingest_member(ingest: [v2.test.claim.emit.closure_record_judgment_witness.judgment_home_applied_read(), v2.test.claim.emit.closure_record_judgment_witness.judgment_read(file_path: v2.test.claim.emit.closure_record_judgment_witness.judgment_fixture_path(name: "closure_record_judgment_applied_type_wrong"), cu: ^closure_record_judgment_applied_type_wrong_cu, source: "module v2.test.closure_record_judgment_applied_type_wrong\n\nfn a(x: v2.test.closure_record_judgment_home_applied.B<Bool>) -> Int {\n  v2.test.closure_record_judgment_home_applied.fr(r: x)\n}\n")], entry_dotted: "v2.test.closure_record_judgment_applied_type_wrong", judged_dotted: "v2.test.closure_record_judgment_applied_type_wrong")
+}
+
+test fn a_wrong_applied_type_of_another_module_is_refused_at_the_argument_holds() -> Bool {
+  match v2.test.claim.emit.closure_record_judgment_witness.applied_type_wrong_verdict() {
+    v2.test.claim.emit.closure_record_judgment_witness.Refused { member: m, reason: r, located: l, position: p } =>
+      m == "v2.test.closure_record_judgment_applied_type_wrong"
+        && r == ^application_argument_does_not_inhabit
+        && v2.test.claim.emit.closure_record_judgment_witness.judgment_located_at(l: l, cu: "closure_record_judgment_applied_type_wrong_cu", start: "132", end: "134")
+        && match p {
+             std.optional.Present { value: pos } => pos.file == ^closure_record_judgment_applied_type_wrong_cu
+             std.optional.Absent => false
+           }
+    v2.test.claim.emit.closure_record_judgment_witness.Written { text: _, refused_members: _ } => false
+    v2.test.claim.emit.closure_record_judgment_witness.ClosureRefused { reason: _ } => false
+  }
+}
+
+fn arm_right_verdict() -> v2.test.claim.emit.closure_record_judgment_witness.JudgmentVerdict {
+  v2.test.claim.emit.closure_record_judgment_witness.judgment_of(name: "closure_record_judgment_arm_right", cu: ^closure_record_judgment_arm_right_cu, body: "fn a() -> v2.test.closure_record_judgment_home.E {\n  v2.test.closure_record_judgment_home.E.Payload { k: 1 }\n}\n")
+}
+
+test fn the_right_payload_at_a_foreign_variant_arm_is_written_holds() -> Bool {
+  match v2.test.claim.emit.closure_record_judgment_witness.arm_right_verdict() {
+    v2.test.claim.emit.closure_record_judgment_witness.Written { text: t, refused_members: rm } => std.algebra.string_contains(s: t, pattern: "fn a") && rm == "none" && std.algebra.string_contains(s: t, pattern: "Payload { k: 1 }")
+    v2.test.claim.emit.closure_record_judgment_witness.Refused { member: _, reason: _, located: _, position: _ } => false
+    v2.test.claim.emit.closure_record_judgment_witness.ClosureRefused { reason: _ } => false
+  }
+}
+
+fn own_predicate_right_verdict() -> v2.test.claim.emit.closure_record_judgment_witness.JudgmentVerdict {
+  v2.test.claim.emit.closure_record_judgment_witness.judgment_of_own_module(name: "closure_record_judgment_own_predicate_right", cu: ^closure_record_judgment_own_predicate_right_cu, body: "fn p(x: Bool) -> Bool {\n  if x { true } else { false }\n}\n\ntype TB = Bool where p\n\ntype RTB { k: TB }\n\nfn a() -> Int {\n  let r = RTB { k: true }\n  1\n}\n")
+}
+
+test fn the_right_value_at_a_where_type_of_its_own_module_is_written_holds() -> Bool {
+  match v2.test.claim.emit.closure_record_judgment_witness.own_predicate_right_verdict() {
+    v2.test.claim.emit.closure_record_judgment_witness.Written { text: t, refused_members: rm } => std.algebra.string_contains(s: t, pattern: "fn a") && rm == "none" && std.algebra.string_contains(s: t, pattern: "RTB { k: true }")
+    v2.test.claim.emit.closure_record_judgment_witness.Refused { member: _, reason: _, located: _, position: _ } => false
+    v2.test.claim.emit.closure_record_judgment_witness.ClosureRefused { reason: _ } => false
+  }
+}
+
+fn own_predicate_wrong_verdict() -> v2.test.claim.emit.closure_record_judgment_witness.JudgmentVerdict {
+  v2.test.claim.emit.closure_record_judgment_witness.judgment_of_own_module(name: "closure_record_judgment_own_predicate_wrong", cu: ^closure_record_judgment_own_predicate_wrong_cu, body: "fn p(x: Bool) -> Bool {\n  if x { true } else { false }\n}\n\ntype TB = Bool where p\n\ntype RTB { k: TB }\n\nfn a() -> Int {\n  let r = RTB { k: false }\n  1\n}\n")
+}
+
+test fn a_value_that_breaks_a_where_predicate_of_its_own_module_refuses_at_the_value_holds() -> Bool {
+  match v2.test.claim.emit.closure_record_judgment_witness.own_predicate_wrong_verdict() {
+    v2.test.claim.emit.closure_record_judgment_witness.Refused { member: m, reason: r, located: l, position: _ } =>
+      m == "v2.test.closure_record_judgment_own_predicate_wrong"
+        && r == ^refinement_predicate_violated
+        && v2.test.claim.emit.closure_record_judgment_witness.judgment_located_at(l: l, cu: "closure_record_judgment_own_predicate_wrong_cu", start: "197", end: "202")
+    v2.test.claim.emit.closure_record_judgment_witness.Written { text: _, refused_members: _ } => false
+    v2.test.claim.emit.closure_record_judgment_witness.ClosureRefused { reason: _ } => false
+  }
+}
+
+fn foreign_value_passed_on_verdict() -> v2.test.claim.emit.closure_record_judgment_witness.JudgmentVerdict {
+  v2.test.claim.emit.closure_record_judgment_witness.judgment_of(name: "closure_record_judgment_foreign_value_passed_on", cu: ^closure_record_judgment_foreign_value_passed_on_cu, body: "fn a(v: v2.test.closure_record_judgment_home.TB) -> Int {\n  let r = v2.test.closure_record_judgment_home.RTB { k: v }\n  1\n}\n")
+}
+
+test fn a_value_that_already_has_the_foreign_refinement_type_is_written_holds() -> Bool {
+  match v2.test.claim.emit.closure_record_judgment_witness.foreign_value_passed_on_verdict() {
+    v2.test.claim.emit.closure_record_judgment_witness.Written { text: t, refused_members: rm } => std.algebra.string_contains(s: t, pattern: "fn a") && rm == "none" && std.algebra.string_contains(s: t, pattern: "RTB { k: v }")
+    v2.test.claim.emit.closure_record_judgment_witness.Refused { member: _, reason: _, located: _, position: _ } => false
+    v2.test.claim.emit.closure_record_judgment_witness.ClosureRefused { reason: _ } => false
+  }
+}
+
+fn judgment_middle_wrong_ingest() -> v2.compiler.source_authority.SourceRootIngest {
+  [
+    v2.test.claim.emit.closure_record_judgment_witness.judgment_home_read(),
+    v2.test.claim.emit.closure_record_judgment_witness.judgment_read(file_path: v2.test.claim.emit.closure_record_judgment_witness.judgment_fixture_path(name: "closure_record_judgment_middle_wrong"), cu: ^closure_record_judgment_middle_wrong_cu, source: "module v2.test.closure_record_judgment_middle_wrong\n\nfn build(x: String) -> Int {\n  let r = v2.test.closure_record_judgment_home.RI { k: x }\n  1\n}\n"),
+    v2.test.claim.emit.closure_record_judgment_witness.judgment_read(file_path: v2.test.claim.emit.closure_record_judgment_witness.judgment_fixture_path(name: "closure_record_judgment_entry_mid_wrong"), cu: ^closure_record_judgment_entry_mid_wrong_cu, source: "module v2.test.closure_record_judgment_entry_mid_wrong\n\nfn go() -> Int {\n  1\n}\n")
+  ]
+}
+
+fn judgment_middle_right_ingest() -> v2.compiler.source_authority.SourceRootIngest {
+  [
+    v2.test.claim.emit.closure_record_judgment_witness.judgment_home_read(),
+    v2.test.claim.emit.closure_record_judgment_witness.judgment_read(file_path: v2.test.claim.emit.closure_record_judgment_witness.judgment_fixture_path(name: "closure_record_judgment_middle_right"), cu: ^closure_record_judgment_middle_right_cu, source: "module v2.test.closure_record_judgment_middle_right\n\nfn build(x: v2.test.closure_record_judgment_home.P) -> Int {\n  let r = v2.test.closure_record_judgment_home.RF { k: x }\n  1\n}\n"),
+    v2.test.claim.emit.closure_record_judgment_witness.judgment_read(file_path: v2.test.claim.emit.closure_record_judgment_witness.judgment_fixture_path(name: "closure_record_judgment_entry_mid_right"), cu: ^closure_record_judgment_entry_mid_right_cu, source: "module v2.test.closure_record_judgment_entry_mid_right\n\nfn go() -> Int {\n  1\n}\n")
+  ]
+}
+
+fn middle_wrong_verdict() -> v2.test.claim.emit.closure_record_judgment_witness.JudgmentVerdict {
+  v2.test.claim.emit.closure_record_judgment_witness.judgment_of_ingest_member(ingest: v2.test.claim.emit.closure_record_judgment_witness.judgment_middle_wrong_ingest(), entry_dotted: "v2.test.closure_record_judgment_entry_mid_wrong", judged_dotted: "v2.test.closure_record_judgment_middle_wrong")
+}
+
+test fn a_string_at_a_foreign_record_int_field_built_in_another_module_is_refused_there_holds() -> Bool {
+  match v2.test.claim.emit.closure_record_judgment_witness.middle_wrong_verdict() {
+    v2.test.claim.emit.closure_record_judgment_witness.Refused { member: m, reason: r, located: l, position: _ } =>
+      m == "v2.test.closure_record_judgment_middle_wrong"
+        && r == ^record_field_value_does_not_inhabit
+        && v2.test.claim.emit.closure_record_judgment_witness.judgment_located_at(l: l, cu: "closure_record_judgment_middle_wrong_cu", start: "137", end: "138")
+    v2.test.claim.emit.closure_record_judgment_witness.Written { text: _, refused_members: _ } => false
+    v2.test.claim.emit.closure_record_judgment_witness.ClosureRefused { reason: _ } => false
+  }
+}
+
+fn middle_right_verdict() -> v2.test.claim.emit.closure_record_judgment_witness.JudgmentVerdict {
+  v2.test.claim.emit.closure_record_judgment_witness.judgment_of_ingest_member(ingest: v2.test.claim.emit.closure_record_judgment_witness.judgment_middle_right_ingest(), entry_dotted: "v2.test.closure_record_judgment_entry_mid_right", judged_dotted: "v2.test.closure_record_judgment_middle_right")
+}
+
+test fn the_right_record_value_at_a_foreign_record_field_built_in_another_module_is_written_holds() -> Bool {
+  match v2.test.claim.emit.closure_record_judgment_witness.middle_right_verdict() {
+    v2.test.claim.emit.closure_record_judgment_witness.Written { text: t, refused_members: rm } => std.algebra.string_contains(s: t, pattern: "fn build") && rm == "none" && std.algebra.string_contains(s: t, pattern: "RF { k: x }")
+    v2.test.claim.emit.closure_record_judgment_witness.Refused { member: _, reason: _, located: _, position: _ } => false
+    v2.test.claim.emit.closure_record_judgment_witness.ClosureRefused { reason: _ } => false
+  }
+}
