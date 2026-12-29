@@ -1,0 +1,156 @@
+module test.claim.authorization_profile_equality_admission_witness
+
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
+
+fn eq_fixture(source: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(source))
+}
+
+data case_bound_set_field_union_source: String = "module eq_probe_bound_set_union\ntype AudienceSet<P>\n  = UniversalAudience\n  | EnumeratedAudience { members: std.types.Set<P> }\nfn audience_subset<P>(left: AudienceSet<P>, right: AudienceSet<P>) -> Bool {\n  match left {\n    UniversalAudience => false\n    EnumeratedAudience { members: members } => match right {\n      UniversalAudience => false\n      EnumeratedAudience { members: right_members } => set_union(members, right_members) == right_members\n    }\n  }\n}\n"
+
+data case_bound_set_field_direct_source: String = "module eq_probe_bound_set_direct\ntype AudienceSet<P>\n  = UniversalAudience\n  | EnumeratedAudience { members: std.types.Set<P> }\nfn audience_same<P>(left: AudienceSet<P>, right: AudienceSet<P>) -> Bool {\n  match left {\n    UniversalAudience => false\n    EnumeratedAudience { members: members } => match right {\n      UniversalAudience => false\n      EnumeratedAudience { members: right_members } => members == right_members\n    }\n  }\n}\n"
+
+data case_concrete_set_union_source: String = "module eq_probe_concrete_set_union\ntype Audience {\n  members: std.types.Set<Int>\n}\nfn audience_subset(left: Audience, right: Audience) -> Bool {\n  set_union(left.members, right.members) == right.members\n}\n"
+
+data case_bound_generic_cell_source: String = "module eq_probe_bound_generic_cell\ntype Cell<P> {\n  value: P\n}\ntype Carrier<P>\n  = Empty\n  | Full { cell: Cell<P> }\nfn carrier_same<P>(left: Carrier<P>, right: Carrier<P>) -> Bool {\n  match left {\n    Empty => false\n    Full { cell: cell } => match right {\n      Empty => false\n      Full { cell: right_cell } => cell == right_cell\n    }\n  }\n}\n"
+
+data case_join_only_source: String = "module eq_probe_join_only\ntype AudienceSet<P>\n  = UniversalAudience\n  | EnumeratedAudience { members: std.types.Set<P> }\nfn audience_join<P>(left: AudienceSet<P>, right: AudienceSet<P>) -> AudienceSet<P> {\n  match left {\n    UniversalAudience => UniversalAudience\n    EnumeratedAudience { members: left_members } => match right {\n      UniversalAudience => UniversalAudience\n      EnumeratedAudience { members: right_members } => EnumeratedAudience {\n        members: set_union(left_members, right_members)\n      }\n    }\n  }\n}\n"
+
+data case_declared_generic_record_field_source: String = "module eq_probe_declared_generic_record_field\ntype Vendor<Domain> {\n  legal_name: std.types.NonEmptyStr\n}\ntype ProcessorCoolingMount {\n  platform_owner: Vendor<Int>\n  designation: std.types.NonEmptyStr\n}\nfn cooling_mount_eq(a: ProcessorCoolingMount, b: ProcessorCoolingMount) -> Bool {\n  a.platform_owner == b.platform_owner && a.designation == b.designation\n}\n"
+
+data case_direct_set_of_function_values_source: String = "module eq_probe_direct_set_of_function_values\ntype Registry {\n  handlers: std.types.Set<fn(Int) -> Int>\n}\nfn registry_same(left: Registry, right: Registry) -> Bool {\n  left.handlers == right.handlers\n}\n"
+
+data case_alias_set_of_function_values_source: String = "module eq_probe_alias_set_of_function_values\ntype Handlers = std.types.Set<fn(Int) -> Int>\ntype Registry {\n  handlers: Handlers\n}\nfn registry_same(left: Registry, right: Registry) -> Bool {\n  left.handlers == right.handlers\n}\n"
+
+data case_alias_map_of_function_values_source: String = "module eq_probe_alias_map_of_function_values\ntype Callbacks = std.types.Map<String, fn(Int) -> Int>\ntype Registry {\n  callbacks: Callbacks\n}\nfn registry_same(left: Registry, right: Registry) -> Bool {\n  left.callbacks == right.callbacks\n}\n"
+
+data case_parameterised_alias_of_function_values_source: String = "module eq_probe_parameterised_alias_of_function_values\ntype Bag<element> = std.types.Set<element>\ntype Registry {\n  bag: Bag<fn(Int) -> Int>\n}\nfn registry_same(left: Registry, right: Registry) -> Bool {\n  left.bag == right.bag\n}\n"
+
+data case_record_over_set_of_function_values_source: String = "module eq_probe_record_over_set_of_function_values\ntype Registry {\n  handlers: std.types.Set<fn(Int) -> Int>\n}\nfn registry_same(left: Registry, right: Registry) -> Bool {\n  left == right\n}\n"
+
+data case_foreign_set_spelling_source: String = "module eq_probe_foreign_set_spelling\ntype Set<element> {\n  tags: std.types.Set<Int>\n  tick: fn(Int) -> Int\n}\ntype Carrier {\n  held: Set<Int>\n}\nfn carrier_same(left: Carrier, right: Carrier) -> Bool {\n  left.held == right.held\n}\n"
+
+data case_unbounded_type_parameter_source: String = "module eq_probe_unbounded_type_parameter\nfn judge_pair<P>(left: P, right: P) -> Bool {\n  left == right\n}\n"
+
+data case_unresolvable_element_source: String = "module eq_probe_unresolvable_element\ntype Registry {\n  held: std.types.Set<UnresolvedElement>\n}\nfn registry_same(left: Registry, right: Registry) -> Bool {\n  left.held == right.held\n}\n"
+
+fn admits_rows(name: String, source: String) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+    gunbc.instruments.multi_module_compile_fixture.row_with_emitted_paths(fixture: eq_fixture(source), paths: [join(["src/", name, ".rs"], "")]),
+    gunbc.instruments.multi_module_compile_fixture.row_count(eq_fixture(source), gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(), gunbc.instruments.multi_module_compile_fixture.cmp_eq(), 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+  ])
+}
+
+fn refuses_only_with_rows(source: String, diagnostic_class: String) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+    gunbc.instruments.multi_module_compile_fixture.row_count(eq_fixture(source), gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(), gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()),
+    gunbc.instruments.multi_module_compile_fixture.row_count(eq_fixture(source), gunbc.instruments.multi_module_compile_fixture.selector_classes([diagnostic_class], gunbc.instruments.multi_module_compile_fixture.severity_blocking()), gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()),
+    gunbc.instruments.multi_module_compile_fixture.row_selector_counts_eq(eq_fixture(source), gunbc.instruments.multi_module_compile_fixture.selector_classes([diagnostic_class], gunbc.instruments.multi_module_compile_fixture.severity_blocking()), gunbc.instruments.multi_module_compile_fixture.cmp_eq(), gunbc.instruments.multi_module_compile_fixture.selector_all_blocking())
+  ])
+}
+
+fn refuses_function_value_rows(source: String) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  refuses_only_with_rows(source: source, diagnostic_class: "EqualityOnFunctionMember")
+}
+
+fn blind_generic_rows(name: String, source: String) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+    gunbc.instruments.multi_module_compile_fixture.row_with_emitted_paths(fixture: eq_fixture(source), paths: [join(["src/", name, ".rs"], "")]),
+    gunbc.instruments.multi_module_compile_fixture.row_count(eq_fixture(source), gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(), gunbc.instruments.multi_module_compile_fixture.cmp_eq(), 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()),
+    gunbc.instruments.multi_module_compile_fixture.row_count(eq_fixture(source), gunbc.instruments.multi_module_compile_fixture.selector_filtered(class_filter: gunbc.instruments.multi_module_compile_fixture.class_is(diagnostic_class: "EqualityInstantiationBlindGenericSite"), subject_filter: gunbc.instruments.multi_module_compile_fixture.subject_contains(subject_substring: name), severity: gunbc.instruments.multi_module_compile_fixture.severity_advisory()), gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+  ])
+}
+
+fn blocks_without_blind_generic_advisory_rows(source: String) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+    gunbc.instruments.multi_module_compile_fixture.row_count(eq_fixture(source), gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(), gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()),
+    gunbc.instruments.multi_module_compile_fixture.row_count(eq_fixture(source), gunbc.instruments.multi_module_compile_fixture.selector_classes(["EqualityInstantiationBlindGenericSite"], gunbc.instruments.multi_module_compile_fixture.severity_advisory()), gunbc.instruments.multi_module_compile_fixture.cmp_eq(), 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+  ])
+}
+
+test fn a_bound_set_field_compared_through_set_union_admits_with_blind_generic_advisory() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  blind_generic_rows(name: "eq_probe_bound_set_union", source: case_bound_set_field_union_source)
+}
+
+test fn a_bound_set_field_compared_directly_admits_with_blind_generic_advisory() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  blind_generic_rows(name: "eq_probe_bound_set_direct", source: case_bound_set_field_direct_source)
+}
+
+test fn a_concrete_set_field_compared_through_set_union_admits() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  admits_rows(name: "eq_probe_concrete_set_union", source: case_concrete_set_union_source)
+}
+
+test fn a_bound_generic_record_field_admits() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  admits_rows(name: "eq_probe_bound_generic_cell", source: case_bound_generic_cell_source)
+}
+
+test fn a_set_used_only_to_join_admits() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  admits_rows(name: "eq_probe_join_only", source: case_join_only_source)
+}
+
+test fn a_declared_generic_record_field_admits() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  admits_rows(name: "eq_probe_declared_generic_record_field", source: case_declared_generic_record_field_source)
+}
+
+test fn a_direct_set_of_function_values_refuses() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  refuses_function_value_rows(source: case_direct_set_of_function_values_source)
+}
+
+test fn an_alias_of_a_set_of_function_values_refuses() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  refuses_function_value_rows(source: case_alias_set_of_function_values_source)
+}
+
+test fn an_alias_of_a_map_of_function_values_refuses() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  refuses_function_value_rows(source: case_alias_map_of_function_values_source)
+}
+
+test fn a_parameterised_alias_over_a_function_value_refuses() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  refuses_function_value_rows(source: case_parameterised_alias_of_function_values_source)
+}
+
+test fn a_record_whose_field_is_a_set_of_function_values_refuses() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  refuses_function_value_rows(source: case_record_over_set_of_function_values_source)
+}
+
+test fn a_foreign_type_spelled_set_with_a_function_member_refuses() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  refuses_function_value_rows(source: case_foreign_set_spelling_source)
+}
+
+test fn a_comparison_over_an_unbounded_type_parameter_admits_with_blind_generic_advisory() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  blind_generic_rows(name: "eq_probe_unbounded_type_parameter", source: case_unbounded_type_parameter_source)
+}
+
+test fn an_unresolvable_set_element_refuses_without_the_blind_generic_advisory() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  blocks_without_blind_generic_advisory_rows(source: case_unresolvable_element_source)
+}
+
+data case_map_key_needs_a_plan_source: String = "module eq_probe_map_key_needs_a_plan\ntype Cell<P> {\n  entries: std.types.Map<v2.std.node.Node, P>\n}\nfn cell_same<P>(left: Cell<P>, right: Cell<P>) -> Bool {\n  left == right\n}\n"
+
+data case_set_member_beside_a_planned_member_source: String = "module eq_probe_set_beside_planned_member\ntype Carrier<P> {\n  members: std.types.Set<P>\n  anchor: v2.std.node.Node\n}\nfn carrier_same<P>(left: Carrier<P>, right: Carrier<P>) -> Bool {\n  left == right\n}\n"
+
+test fn a_map_whose_key_needs_a_plan_and_whose_value_is_a_parameter_admits_with_blind_generic_advisory() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  blind_generic_rows(name: "eq_probe_map_key_needs_a_plan", source: case_map_key_needs_a_plan_source)
+}
+
+test fn a_generic_record_whose_member_needs_a_plan_refuses_as_unjudgeable() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  refuses_only_with_rows(source: case_set_member_beside_a_planned_member_source, diagnostic_class: "EqualityMemberUnjudgeable")
+}
+
+data case_parameter_named_like_a_refused_route_source: String = "module eq_probe_parameter_named_edge\nfn same<Edge>(left: Edge, right: Edge) -> Bool {\n  left == right\n}\n"
+
+data case_bare_kernel_set_of_function_values_source: String = "module eq_probe_bare_set_of_function_values\nfn same(left: Set<fn(Int) -> Int>, right: Set<fn(Int) -> Int>) -> Bool {\n  left == right\n}\n"
+
+data case_parameterised_alias_at_a_parameter_source: String = "module eq_probe_parameterised_alias_at_a_parameter\ntype Bag<element> = std.types.Set<element>\nfn same<P>(left: Bag<P>, right: Bag<P>) -> Bool {\n  left == right\n}\n"
+
+test fn a_type_parameter_named_like_a_refused_route_admits_with_blind_generic_advisory() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  blind_generic_rows(name: "eq_probe_parameter_named_edge", source: case_parameter_named_like_a_refused_route_source)
+}
+
+test fn a_bare_kernel_set_of_function_values_refuses() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  refuses_function_value_rows(source: case_bare_kernel_set_of_function_values_source)
+}
+
+test fn a_parameterised_alias_at_a_type_parameter_admits_with_blind_generic_advisory() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  blind_generic_rows(name: "eq_probe_parameterised_alias_at_a_parameter", source: case_parameterised_alias_at_a_parameter_source)
+}
