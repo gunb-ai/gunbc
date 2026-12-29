@@ -8687,7 +8687,10 @@ fn bind_call_arguments(
             if !bindings.contains_key(&psym) {
                 // Read where it was written, not where it is called from: `declaring_scope_env`.
                 let default_env = declaring_scope_env(ctx, fn_node, default_node, env);
-                let default_val = eval_expr(default_node, &default_env, ctx)?;
+                let default_val = match eval_expr(default_node, &default_env, ctx) {
+                    Err(InterpError::EarlyReturn { value }) => value.0,
+                    other => other?,
+                };
                 bindings.insert(psym, default_val);
             }
         }
@@ -8776,10 +8779,7 @@ fn call_function_inner(
             msg: format!("'{}' has no body", fn_node.name),
         })?;
 
-    let (_bound_facts, bindings) = match bind_call_arguments(ctx, fn_node, args, env) {
-        Err(InterpError::EarlyReturn { value }) => return Ok(value.0),
-        other => other?,
-    };
+    let (_bound_facts, bindings) = bind_call_arguments(ctx, fn_node, args, env)?;
 
     let call_env = Env::extend(&lexical_base_env(env), bindings);
 

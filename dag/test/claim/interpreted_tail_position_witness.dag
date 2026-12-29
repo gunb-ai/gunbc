@@ -212,7 +212,15 @@ fn return_f(n: Int, acc: Int) -> Int {
 }
 
 fn pick(x: Int = return test.claim.interpreted_tail_position_witness.pick(x: 7)) -> Int {
-  x
+  x + 100
+}
+
+fn p_int(x: Int = return 7) -> Int {
+  x + 1
+}
+
+fn p_str(x: Int = return 7) -> String {
+  "body"
 }
 
 fn after() -> Int {
@@ -319,11 +327,19 @@ test fn w_return_in_a_branch_leaves_the_function() -> Bool {
 }
 
 test fn w_return_in_a_parameter_default_becomes_the_argument() -> Bool {
-  test.claim.interpreted_tail_position_witness.after() == 8
+  test.claim.interpreted_tail_position_witness.after() == 208
 }
 
 test fn w_a_parameter_given_directly_answers_unchanged() -> Bool {
-  test.claim.interpreted_tail_position_witness.pick(x: 3) == 3
+  test.claim.interpreted_tail_position_witness.pick(x: 3) == 103
+}
+
+test fn w_a_return_in_a_default_becomes_the_argument_and_the_body_runs() -> Bool {
+  test.claim.interpreted_tail_position_witness.p_int() == 8
+}
+
+test fn w_a_return_in_a_default_of_another_type_answers_the_body_not_the_value() -> Bool {
+  test.claim.interpreted_tail_position_witness.p_str() == "body"
 }
 
 test fn w_self_call_on_the_right_of_coalesce_is_an_ordinary_call() -> Bool {
