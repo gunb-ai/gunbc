@@ -2821,15 +2821,24 @@ test fn a_normal_ui_asset_observation_leaves_the_unit_hold_free_for_the_boot_run
   }
 }
 
+fn ui_receipt_path_blocked(w: gunbc.machine_intake.mtcollins1_boot_dry_realization.MtCollins1BootWorld) -> gunbc.machine_intake.mtcollins1_boot_dry_realization.MtCollins1BootWorld {
+  gunbc.machine_intake.mtcollins1_boot_dry_realization.with_fs(w: w, fs: gunbc.filesystem_model.ModeledFilesystem {
+    files: w.fs.files,
+    directories: concat(xs: w.fs.directories, ys: [gunbc.filesystem_model.fs_resolved(cwd: gunbc.machine_intake.mtcollins1_boot_dry_realization.dry_worker_checkout, path: ui_claim_receipt_path)]),
+    refused_reads: w.fs.refused_reads,
+    stats: w.fs.stats,
+  })
+}
+
 test fn a_ui_asset_observation_with_no_branch_and_a_lost_receipt_names_both() -> Bool {
-  match run_ui_claim_over(realization: ui_no_branch_asset_bound(realization: fan_claim_production_realization(world: fan_receipt_write_lost(fan_claim_world_over(base: healthy_census_world()))))) {
+  match run_ui_claim_over(realization: ui_no_branch_asset_bound(realization: fan_claim_production_realization(world: ui_receipt_path_blocked(fan_claim_world_over(base: healthy_census_world()))))) {
     v2.std.witness_evaluation.WitnessReturned { value, state: Present { value: after } } =>
       match value {
         std.process.ExitSuccess => false
         std.process.ExitFailure { code: _, reason: reason } =>
           string_contains(s: reason, pattern: "no status-0 branch was found")
             && string_contains(s: reason, pattern: "could not be written")
-            && string_contains(s: reason, pattern: "No such file or directory")
+            && string_contains(s: reason, pattern: "Is a directory")
             && ui_claim_receipt_of(w: after) == ""
         _ => false
       }
