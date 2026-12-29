@@ -1783,29 +1783,88 @@ fn mtcollins1_ui_status_asset_observation_wet() -> std.process.ProcessExit {
         gunbc.machine_intake.mtcollins1_fan_observe.FanCredentialPathReady { path: password_file } =>
           match gunbc.machine_intake.mtcollins1_access_observation.mtcollins1_current_build_firmware {
             std.optional.Absent => ui_refuse_with_receipt(stage: "release" as std.types.NonEmptyStr, reason: "mtcollins1 UI asset observation: no committed firmware release identity for this controller, and a status label read against no release is not this row's label; contacting NO host")
-            std.optional.Present { value: firmware } => {
-              let outcome = megarac_ui_asset_observation_run(
-                host: gunbc.machine_intake.mtcollins1_access_observation.mtcollins1_endpoint.host,
-                account: admitted.account,
-                password_file: password_file,
-                run_label: "observe",
-                read_release: firmware.raw_version,
+            std.optional.Present { value: firmware } =>
+              gunbc.machine_intake.fan_observe.fan_observe_under_unit_hold(
+                hold_acquire: fn(run_id) { gunbc.host.managed_host_unit_hold.boot_run_acquire_unit_hold(host: admitted.host, run_id: run_id, tree: gunbc.host_state_root.host_state_tree()) },
+                observe: fn() {
+                  megarac_ui_asset_observation_run(
+                    host: gunbc.machine_intake.mtcollins1_access_observation.mtcollins1_endpoint.host,
+                    account: admitted.account,
+                    password_file: password_file,
+                    run_label: "observe",
+                    read_release: firmware.raw_version,
+                  )
+                },
+                finish: fn(taken, released) { ui_finish_held_observation(outcome: taken, released: released) },
+                refused: fn(cause) {
+                  ui_refuse_with_receipt(
+                    stage: "hold" as std.types.NonEmptyStr,
+                    reason: join(["mtcollins1 UI asset observation: ", cause as String, "; contacting NO host"], ""),
+                  )
+                },
               )
-              let written = extdeps.filesystem.filesystem_io.Filesystem.Write(
-                path: mtcollins1_ui_status_asset_observation_receipt_path,
-                content: ui_receipt_text(outcome: outcome, credential_env: gunbc.machine_intake.mtcollins1_fan_observe.mtcollins1_fan_credential_path_env),
-              )
-              if !written.success {
-                std.process.exit_failure(reason: concat("mtcollins1 UI asset observation: receipt could not be written: ", written.error))
-              } else if ui_excerpt_window_count(attempts: outcome.attempts, at: 0) == 0 {
-                std.process.exit_failure(reason: "mtcollins1 UI asset observation: the receipt is written; no status-0 branch was found in the served JavaScript, so nothing may be cited")
-              } else if !outcome.session_closed {
-                std.process.exit_failure(reason: "mtcollins1 UI asset observation: an excerpt was found but the session was not confirmed closed; the excerpt must not be cited until that is resolved")
-              } else {
-                std.process.ExitSuccess
-              }
-            }
           }
       }
+  }
+}
+
+data ui_unit_hold_release_refusal_line: String = "FanUiAssetUnitHoldReleaseRefused reason="
+
+fn ui_step_outcome_text(outcome: MegaRacUiRunOutcome) -> std.types.NonEmptyStr {
+  if ui_excerpt_window_count(attempts: outcome.attempts, at: 0) > 0 && outcome.session_closed {
+    "step outcome was: success" as std.types.NonEmptyStr
+  } else {
+    "step outcome was: failure" as std.types.NonEmptyStr
+  }
+}
+
+fn ui_observation_receipt_outcome(written_success: Bool, written_error: String, outcome: MegaRacUiRunOutcome) -> std.process.ProcessExit {
+  if !written_success {
+    std.process.exit_failure(reason: concat("mtcollins1 UI asset observation: receipt could not be written: ", written_error))
+  } else if ui_excerpt_window_count(attempts: outcome.attempts, at: 0) == 0 {
+    std.process.exit_failure(reason: "mtcollins1 UI asset observation: the receipt is written; no status-0 branch was found in the served JavaScript, so nothing may be cited")
+  } else if !outcome.session_closed {
+    std.process.exit_failure(reason: "mtcollins1 UI asset observation: an excerpt was found but the session was not confirmed closed; the excerpt must not be cited until that is resolved")
+  } else {
+    std.process.ExitSuccess
+  }
+}
+
+fn ui_write_named_observation_receipt(content: String, cause: String) -> std.process.ProcessExit {
+  let written = extdeps.filesystem.filesystem_io.Filesystem.Write(
+    path: mtcollins1_ui_status_asset_observation_receipt_path,
+    content: content,
+  )
+  if written.success {
+    std.process.ExitSuccess
+  } else {
+    std.process.exit_failure(reason: join([cause, "; and its receipt could not be written: ", written.error], ""))
+  }
+}
+
+fn ui_finish_held_observation(outcome: MegaRacUiRunOutcome, released: gunbc.host.managed_host_unit_hold.UnitHoldReleaseOutcome) -> std.process.ProcessExit {
+  match released {
+    gunbc.host.managed_host_unit_hold.UnitHoldReleasedCleanly => {
+      let written = extdeps.filesystem.filesystem_io.Filesystem.Write(
+        path: mtcollins1_ui_status_asset_observation_receipt_path,
+        content: ui_receipt_text(outcome: outcome, credential_env: gunbc.machine_intake.mtcollins1_fan_observe.mtcollins1_fan_credential_path_env),
+      )
+      ui_observation_receipt_outcome(
+        written_success: written.success,
+        written_error: written.error,
+        outcome: outcome,
+      )
+    }
+    gunbc.host.managed_host_unit_hold.UnitHoldLeftHeld { cause: hold_cause } => {
+      let step_text = ui_step_outcome_text(outcome: outcome)
+      match ui_write_named_observation_receipt(
+        content: concat(concat(ui_unit_hold_release_refusal_line, hold_cause as String), join(["; ", step_text as String], "")),
+        cause: concat(ui_unit_hold_release_refusal_line, hold_cause as String),
+      ) {
+        std.process.ExitSuccess =>
+          std.process.exit_failure(reason: join([concat(ui_unit_hold_release_refusal_line, hold_cause as String), "; ", step_text as String], ""))
+        std.process.exit_failure(reason: write_reason) => std.process.exit_failure(reason: write_reason)
+      }
+    }
   }
 }
