@@ -15,12 +15,12 @@ type Bench {
   serving_key_file: String
   launcher: String
   launcher_sha256: String
-  start: std.types.List<String>
+  start: std.types.List<Step>
   bench_unit: String
   url: String
   key_file: String
   model: String
-  card: String
+  cards: std.types.List<String>
 }
 
 type Step {
@@ -43,12 +43,27 @@ fn john_card_bench(setup: gunbc.serving.compute_benchmark_coverage.ServingSetup,
     serving_key_file: "/home/ubuntu/strata-pool/api_key",
     launcher: "/home/ubuntu/qwen4/serve.sh",
     launcher_sha256: "52de5aafe9810ef7a7ca4f8e4e75d6fe492de3adac7e570e68bd22c413cda152",
-    start: ["env", "STRATA_Q4_SOLO=0", "STRATA_PARALLEL_SOLO=0", "bash", "/home/ubuntu/qwen4/serve.sh", to_string(card), to_string(setup.seats), to_string(std.measure.token_count_value(t: setup.shared_context))],
+    start: [command(login: "ubuntu@john.tailecbe08.ts.net", argv: ["env", "STRATA_Q4_SOLO=0", "STRATA_PARALLEL_SOLO=0", "bash", "/home/ubuntu/qwen4/serve.sh", to_string(card), to_string(setup.seats), to_string(std.measure.token_count_value(t: setup.shared_context))])],
     bench_unit: concat("qwen4-g", to_string(card)),
     url: concat("http://127.0.0.1:", to_string(18090 + card)),
     key_file: "/home/ubuntu/qwen4/api_key",
     model: "qwen4-35b-a3b-compact",
-    card: to_string(card),
+    cards: ["-i", to_string(card)],
+  }
+}
+
+fn john_three_card_bench() -> Bench {
+  let login = "ubuntu@john.tailecbe08.ts.net"
+  let one = john_card_bench(setup: gunbc.serving.compute_benchmark_coverage.john_three_cards, card: 0)
+  Bench {
+    setup: one.setup, login: login, router: one.router, serving_unit: one.serving_unit, serving_url: one.serving_url, serving_key_file: one.serving_key_file,
+    launcher: "/etc/systemd/system/john-strata.service",
+    launcher_sha256: "6731e22523dfbe541a93809fb24f465c86e2f0178194a4a8a5844c841679a646",
+    start: [
+      command(login: login, argv: ["sudo", "-n", "systemctl", "restart", one.serving_unit]),
+      Step { login: login, argv: ["python3", "-", one.serving_url], payload: wait_loaded },
+    ],
+    bench_unit: one.serving_unit, url: one.serving_url, key_file: one.serving_key_file, model: "qwen3.8-flash-next-iq3_s", cards: [],
   }
 }
 
@@ -56,6 +71,7 @@ data benches: std.types.List<Bench> = [
   john_card_bench(setup: gunbc.serving.compute_benchmark_coverage.john_v100_16, card: 0),
   john_card_bench(setup: gunbc.serving.compute_benchmark_coverage.john_p100, card: 1),
   john_card_bench(setup: gunbc.serving.compute_benchmark_coverage.john_v100_32, card: 2),
+  john_three_card_bench(),
 ]
 
 fn command(login: String, argv: std.types.List<String>) -> Step { Step { login: login, argv: argv, payload: "" } }
@@ -117,10 +133,9 @@ fn put_back_steps(b: Bench) -> std.types.List<Step> {
 fn kit_context(prompt: std.measure.TokenCount) -> String { to_string(std.measure.token_count_value(t: prompt) * 1000 / 784) }
 
 fn measure_steps(b: Bench, workload: gunbc.serving.compute_benchmark_coverage.SpeedWorkload, run: gunbc.serving.compute_benchmark_records.OwedRun, kit: String, output: String) -> std.types.List<Step> {
-  [
-    command(login: b.login, argv: b.start),
-    command(login: b.login, argv: ["sudo", "-n", "systemd-run", "--collect", "--unit", "gunbc-compute-gpu", "nvidia-smi", "dmon", "-i", b.card, "-s", "pucvm", "-d", "1", "-o", "DT", "-f", concat(output, ".gpu.txt")]),
-    command(login: b.login, argv: ["sudo", "-n", "systemd-run", "--collect", "--unit", "gunbc-compute-heat", "nvidia-smi", "-i", b.card, "--query-gpu=clocks_event_reasons.sw_thermal_slowdown", "--format=csv", "-l", "1", "-f", concat(output, ".heat.txt")]),
+  concat(b.start, [
+    command(login: b.login, argv: concat(["sudo", "-n", "systemd-run", "--collect", "--unit", "gunbc-compute-gpu", "nvidia-smi", "dmon"], concat(b.cards, ["-s", "pucvm", "-d", "1", "-o", "DT", "-f", concat(output, ".gpu.txt")]))),
+    command(login: b.login, argv: concat(["sudo", "-n", "systemd-run", "--collect", "--unit", "gunbc-compute-heat", "nvidia-smi"], concat(b.cards, ["--query-gpu=clocks_event_reasons.sw_thermal_slowdown", "--format=csv", "-l", "1", "-f", concat(output, ".heat.txt")]))),
     Step {
       login: b.login,
       argv: [
@@ -131,7 +146,7 @@ fn measure_steps(b: Bench, workload: gunbc.serving.compute_benchmark_coverage.Sp
       payload: kit,
     },
     command(login: b.login, argv: ["sudo", "-n", "systemctl", "stop", "gunbc-compute-gpu", "gunbc-compute-heat"]),
-  ]
+  ])
 }
 
 fn save(path: String, content: String) -> Outcome {
