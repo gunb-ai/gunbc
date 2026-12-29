@@ -159,10 +159,16 @@ fn control_base(base: String, commit: String, merges: std.types.List<String>, be
 
 type ControlReading = ControlFound | ControlInvalid | ControlUnavailable { reason: String }
 
-fn unfetched(ctx: Context, probe: String, reason: String) -> ControlReading {
-  match gunbc.roadmap.roadmap_event_carrier.carrier_exec(layout: ctx.layout, workdir: ctx.layout.worktree as String, args: ["ls-remote", ctx.probe_store, concat("refs/heads/", probe)]) {
-    gunbc.roadmap.roadmap_event_carrier.CarrierExecOk { stdout } => if std.algebra.trim(s: stdout) == "" { gunbc.roadmap.piece_recorder.ControlInvalid } else { gunbc.roadmap.piece_recorder.ControlUnavailable { reason: reason } }
-    gunbc.roadmap.roadmap_event_carrier.CarrierExecFailed { exit_code: _, stderr: _ } => gunbc.roadmap.piece_recorder.ControlUnavailable { reason: reason }
+fn control_told(red: String, base: String, text: String) -> ControlReading {
+  let lines = filter(split(s: text, delimiter: "\n"), l => l != "")
+  let at = n => gunbc.roadmap.piece_judge.part(xs: lines, n: n)
+  if count(lines) == 4 && at(0) == red && at(3) == base && at(1) != at(2) && all(lines, l => std.types.commit_sha_text_holds(head: l)) { gunbc.roadmap.piece_recorder.ControlFound } else { gunbc.roadmap.piece_recorder.ControlInvalid }
+}
+
+fn control_step(ctx: Context, args: std.types.List<String>, next: fn(String) -> ControlReading) -> ControlReading {
+  match gunbc.roadmap.roadmap_event_carrier.carrier_exec(layout: ctx.layout, workdir: ctx.layout.worktree as String, args: args) {
+    gunbc.roadmap.roadmap_event_carrier.CarrierExecFailed { exit_code: _, stderr } => gunbc.roadmap.piece_recorder.ControlUnavailable { reason: concat("the control evidence cannot be read: ", stderr) }
+    gunbc.roadmap.roadmap_event_carrier.CarrierExecOk { stdout } => next(stdout)
   }
 }
 
@@ -172,12 +178,9 @@ fn control_reading(ctx: Context, verdict: extdeps.languages.json.emit.JsonValue,
   let probe = gunbc.roadmap.piece_history.text(doc: verdict, key: "probe_ref")
   if !std.types.commit_sha_text_holds(head: red) || probe != concat("red-control/", red) || !gunbc.roadmap.piece_recorder.control_base(base: base, commit: gunbc.roadmap.piece_history.text(doc: verdict, key: "commit"), merges: merges, before: sha => gunbc.roadmap.piece_store.ancestor(layout: ctx.layout, before: sha, after: base)) || !starts_with(s: ctx.probe_store, prefix: "/") { gunbc.roadmap.piece_recorder.ControlInvalid }
   else {
-    match gunbc.roadmap.roadmap_event_carrier.carrier_exec(layout: ctx.layout, workdir: ctx.layout.worktree as String, args: ["fetch", "-q", ctx.probe_store, concat("refs/heads/", probe)]) {
-      gunbc.roadmap.roadmap_event_carrier.CarrierExecFailed { exit_code: _, stderr } => gunbc.roadmap.piece_recorder.unfetched(ctx: ctx, probe: probe, reason: concat("the control evidence cannot be read: ", stderr))
-      gunbc.roadmap.roadmap_event_carrier.CarrierExecOk { stdout: _ } => if gunbc.roadmap.piece_store.git(layout: ctx.layout, args: ["rev-parse", "FETCH_HEAD"]) == red
-      && gunbc.roadmap.piece_store.git(layout: ctx.layout, args: ["show", "-s", "--format=%P", red]) == base
-      && gunbc.roadmap.piece_store.git(layout: ctx.layout, args: ["show", "-s", "--format=%T", red]) != gunbc.roadmap.piece_store.git(layout: ctx.layout, args: ["show", "-s", "--format=%T", base]) { gunbc.roadmap.piece_recorder.ControlFound } else { gunbc.roadmap.piece_recorder.ControlInvalid }
-    }
+    control_step(ctx: ctx, args: ["fetch", "-q", ctx.probe_store, concat("refs/heads/", probe)], next: fn(_) {
+      control_step(ctx: ctx, args: ["rev-parse", "FETCH_HEAD", "FETCH_HEAD^\{tree\}", concat(base, "^\{tree\}"), "FETCH_HEAD^@"], next: fn(text) { gunbc.roadmap.piece_recorder.control_told(red: red, base: base, text: text) })
+    })
   }
 }
 

@@ -52,18 +52,21 @@ fn tells_evidence_apart(root: String) -> Bool {
   let store = concat(root, "/probes.git")
   let begun = map([["init", "-q", "-b", "main", repo], ["init", "-q", "--bare", store]], a => git(dir: root, args: a))
   let made = test.claim.roadmap.piece_control_wet_witness.folders(paths: [concat(repo, "/src")])
+  let start = test.claim.roadmap.piece_control_wet_witness.put(repo: repo, files: ["src/a"], text: "start")
   let base = test.claim.roadmap.piece_control_wet_witness.put(repo: repo, files: ["src/a"], text: "new")
   let cloned = map(["/one", "/two"], d => git(dir: root, args: ["clone", "-q", repo, concat(root, d)]))
   let red = test.claim.roadmap.piece_control_wet_witness.put(repo: repo, files: ["src/a"], text: "old")
   let pushed = git(dir: repo, args: ["push", "-q", store, concat("HEAD:refs/heads/red-control/", red)])
   let blob = git(dir: repo, args: ["rev-parse", "HEAD:src/a"])
   let found = control_at(worktree: concat(root, "/one"), store: store, red: red, base: base)
-  let missing_ref = control_at(worktree: concat(root, "/two"), store: store, red: base, base: red)
+  let wrong_base = control_at(worktree: concat(root, "/one"), store: store, red: red, base: start)
+  let unread_base = control_at(worktree: concat(root, "/one"), store: store, red: red, base: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
+  let missing_ref = control_at(worktree: concat(root, "/two"), store: store, red: base, base: base)
   let missing_store = control_at(worktree: concat(root, "/two"), store: concat(root, "/none.git"), red: red, base: base)
   let object = join([store, "/objects/", substring(s: blob, start: 0, end: 2), "/", substring(s: blob, start: 2, end: string_length(s: blob))], "")
   let damaged = extdeps.filesystem.filesystem_io.Filesystem.Delete(path: object).success
   begun == ["", ""] && made && cloned == ["", ""] && pushed == "" && damaged
-    && [found, missing_ref, missing_store, control_at(worktree: concat(root, "/two"), store: store, red: red, base: base)] == ["found", "invalid", "unavailable", "unavailable"]
+    && [found, wrong_base, unread_base, missing_ref, missing_store, control_at(worktree: concat(root, "/two"), store: store, red: red, base: base)] == ["found", "invalid", "unavailable", "unavailable", "unavailable", "unavailable"]
 }
 
 fn removes_or_says_so(root: String) -> Bool {
