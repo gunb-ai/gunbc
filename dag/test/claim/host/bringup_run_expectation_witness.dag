@@ -19,11 +19,64 @@ fn install_request() -> gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeInstallReq
       read_at: witness_disk_read_at
     },
     disk_admission_window: witness_admission_window,
-    architecture: extdeps.toolchain.types.Aarch64
+    architecture: extdeps.toolchain.types.X86_64
+  }
+}
+
+data witness_john_console_arg: extdeps.firmware.kernel_cmdline.KernelCmdlineArg = extdeps.firmware.kernel_cmdline.KernelKeyValue {
+  key: "console",
+  value: "ttyS1,115200",
+}
+
+data witness_john_runner_host: gunbc.runner.runner_host_medium.RunnerHostMediumHost = gunbc.runner.runner_host_medium.RunnerHostMediumHost {
+  machine: gunbc.hostname_allocation.allocated_canonical_hostname(allocation: gunbc.hostname_allocation.fleet_machine_john) as std.types.NonEmptyStr,
+  architecture: extdeps.toolchain.types.X86_64,
+  console_device: "/dev/ttyS1" as std.types.NonEmptyStr,
+  console_kernel_arg: witness_john_console_arg,
+}
+
+data witness_john_baked: gunbc.runner.runner_host_medium.RunnerHostBakedRelease = gunbc.runner.runner_host_medium.RunnerHostBakedRelease {
+  revision: "1111111111111111111111111111111111111111",
+  digest: extdeps.crypto.hash.sha256_digest(hex: "2222222222222222222222222222222222222222222222222222222222222222" as std.types.NonEmptyStr),
+  staged_path: "/var/tmp/gunbc-image-staging/gunbc-release-1111111111111111111111111111111111111111.tar" as std.types.NonEmptyStr,
+  architecture: extdeps.toolchain.types.X86_64,
+}
+
+fn john_runner_build() -> std.optional.Optional<extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuildInput> {
+  match gunbc.runner.runner_host_medium.runner_host_medium_image(host: witness_john_runner_host, baked: witness_john_baked) {
+    gunbc.runner.runner_host_medium.RunnerHostMediumImageDerived { input: i, runner: _ } => std.optional.Present { value: i }
+    gunbc.runner.runner_host_medium.RunnerHostMediumRunnerUnpublished { binary_release: _ } => std.optional.Absent
+    gunbc.runner.runner_host_medium.RunnerHostMediumUserDataRefused { reason: _ } => std.optional.Absent
+    gunbc.runner.runner_host_medium.RunnerHostMediumBaseMediaAbsent { architecture: _ } => std.optional.Absent
+    gunbc.runner.runner_host_medium.RunnerHostMediumBakedReleaseArchitectureDiffers { host: _, baked: _ } => std.optional.Absent
+  }
+}
+
+fn witness_runner_role() -> gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeLiveRole {
+  gunbc.fleet.site_pxe_edge_converge.LiveRoleRunner { host: witness_john_runner_host, baked: witness_john_baked }
+}
+
+fn live_request_from_build(build: extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuildInput, digest: std.content_hash.ContentHash) -> gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeLiveRequest {
+  gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeLiveRequest {
+    role: witness_runner_role(),
+    client: witness_mac,
+    architecture: extdeps.toolchain.types.X86_64,
+    image: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeLiveImage { served_path: "iso/bringup-live.iso" as std.types.NonEmptyStr, digest: digest },
+    evidence_reading: gunbc.fleet.site_pxe_edge_live_evidence.LiveEvidenceUnread { reason: "hermetic: no host read the pair" },
+    build: build,
+    build_reading: gunbc.fleet.site_pxe_edge_live_build_relation.BuildRelationUnread { reason: "hermetic: no host read the derivation record" },
+    seed: extdeps.os.ubuntu_autoinstall.UbuntuAutoinstallLiveCommands { early_commands: [] as std.types.List<std.types.NonEmptyStr> }
   }
 }
 
 fn live_request_with_digest(digest: std.content_hash.ContentHash) -> std.optional.Optional<gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeLiveRequest> {
+  match john_runner_build() {
+    std.optional.Present { value: b } => std.optional.Present { value: live_request_from_build(build: b, digest: digest) }
+    std.optional.Absent => std.optional.Absent
+  }
+}
+
+fn census_live_request() -> std.optional.Optional<gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeLiveRequest> {
   match gunbc.machine_intake.mtcollins1_census_image.mtcollins1_census_image {
     gunbc.machine_intake.mtcollins1_census_image.CensusImageRefused { reason: _ } => std.optional.Absent
     gunbc.machine_intake.mtcollins1_census_image.CensusImageDerived { input: i } => std.optional.Present {
@@ -31,7 +84,7 @@ fn live_request_with_digest(digest: std.content_hash.ContentHash) -> std.optiona
         role: gunbc.fleet.site_pxe_edge_converge.LiveRoleCensus,
         client: witness_mac,
         architecture: extdeps.toolchain.types.Aarch64,
-        image: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeLiveImage { served_path: "iso/census-live.iso" as std.types.NonEmptyStr, digest: digest },
+        image: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeLiveImage { served_path: "iso/census-live.iso" as std.types.NonEmptyStr, digest: live_digest_sha256 },
         evidence_reading: gunbc.fleet.site_pxe_edge_live_evidence.LiveEvidenceUnread { reason: "hermetic: no host read the pair" },
         build: i,
         build_reading: gunbc.fleet.site_pxe_edge_live_build_relation.BuildRelationUnread { reason: "hermetic: no host read the derivation record" },
@@ -72,7 +125,7 @@ fn no_live() -> std.optional.Optional<gunbc.fleet.site_pxe_edge_converge.SitePxe
 }
 
 fn mode_ram() -> std.optional.Optional<gunbc.host.bringup_run_expectation.BringupMode> {
-  present_mode_of(mode_of_requests(no_install(), live_request_with_digest(live_digest_fnv)))
+  present_mode_of(mode_of_requests(no_install(), live_request_with_digest(live_digest_sha256)))
 }
 
 fn mode_disk() -> std.optional.Optional<gunbc.host.bringup_run_expectation.BringupMode> {
@@ -169,14 +222,14 @@ fn expect_in(mode: std.optional.Optional<gunbc.host.bringup_run_expectation.Brin
 
 test fn w_only_an_install_request_selects_the_disk_mode() -> Bool {
   match mode_of_requests(std.optional.Present { value: install_request() }, no_live()) {
-    gunbc.host.bringup_run_expectation.BringupModeOf { mode: gunbc.host.bringup_run_expectation.BringupDiskInstall { install: i } } => i.architecture == extdeps.toolchain.types.Aarch64
+    gunbc.host.bringup_run_expectation.BringupModeOf { mode: gunbc.host.bringup_run_expectation.BringupDiskInstall { install: i } } => i.architecture == extdeps.toolchain.types.X86_64
     _ => false
   }
 }
 
 test fn w_only_a_live_request_selects_the_ram_mode() -> Bool {
   match mode_of_requests(no_install(), live_request_with_digest(live_digest_fnv)) {
-    gunbc.host.bringup_run_expectation.BringupModeOf { mode: gunbc.host.bringup_run_expectation.BringupRamImage { live: l } } => l.architecture == extdeps.toolchain.types.Aarch64
+    gunbc.host.bringup_run_expectation.BringupModeOf { mode: gunbc.host.bringup_run_expectation.BringupRamImage { live: l } } => l.architecture == extdeps.toolchain.types.X86_64
     _ => false
   }
 }
@@ -189,33 +242,111 @@ test fn w_neither_request_refuses_with_its_reason() -> Bool {
   is_refused_naming(mode_of_requests(no_install(), no_live()), "neither an install request nor a live request")
 }
 
-test fn w_the_ram_expected_digest_is_the_digest_of_its_own_live_request() -> Bool {
-  match mode_ram() {
-    std.optional.Present { value: m } => match gunbc.host.bringup_run_expectation.ram_expected_digest(mode: m) {
-      std.optional.Present { value: d } => d == "0123456789abcdef"
-      std.optional.Absent => false
+fn production_marker_verdict(build: extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuildInput) -> std.optional.Optional<gunbc.host.host_running_system_reader.ImageMarkerVerdict> {
+  match gunbc.host.host_image_manifest.host_image_marker_of_input(input: build) {
+    std.optional.Present { value: m } => std.optional.Present {
+      value: gunbc.host.host_running_system_reader.image_marker_verdict(
+        reading: gunbc.host.host_running_system_reader.MarkerRead { content: m as String },
+        expected_digest: gunbc.host.host_image_manifest.host_image_identity_of_input(input: build),
+      )
     }
-    std.optional.Absent => false
+    std.optional.Absent => std.optional.Absent
   }
 }
 
-test fn w_a_sha256_live_digest_names_no_marker_digest() -> Bool {
-  match present_mode_of(mode_of_requests(no_install(), live_request_with_digest(live_digest_sha256))) {
-    std.optional.Present { value: m } => match gunbc.host.bringup_run_expectation.ram_expected_digest(mode: m) {
-      std.optional.Absent => true
-      std.optional.Present { value: _ } => false
-    }
-    std.optional.Absent => false
+fn image_marker_verdict_from_content(build: extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuildInput, content: std.types.NonEmptyStr) -> gunbc.host.host_running_system_reader.ImageMarkerVerdict {
+  gunbc.host.host_running_system_reader.image_marker_verdict(
+    reading: gunbc.host.host_running_system_reader.MarkerRead { content: content as String },
+    expected_digest: gunbc.host.host_image_manifest.host_image_identity_of_input(input: build),
+  )
+}
+
+fn build_renamed(build: extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuildInput, stem: std.types.NonEmptyStr) -> extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuildInput {
+  extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuildInput {
+    stock_artifact: build.stock_artifact,
+    nocloud_dir_on_iso: build.nocloud_dir_on_iso,
+    user_data_body: build.user_data_body,
+    seed_files: build.seed_files,
+    seed_artifacts: build.seed_artifacts,
+    grub_kernel_cmdline: build.grub_kernel_cmdline,
+    volume_id: build.volume_id,
+    pinned_dates: build.pinned_dates,
+    image_stem: stem,
+    builder_revision: build.builder_revision,
   }
 }
 
-test fn w_the_disk_mode_names_no_marker_digest() -> Bool {
-  match mode_disk() {
-    std.optional.Present { value: m } => match gunbc.host.bringup_run_expectation.ram_expected_digest(mode: m) {
-      std.optional.Absent => true
-      std.optional.Present { value: _ } => false
-    }
+fn is_marker_matches(verdict: gunbc.host.host_running_system_reader.ImageMarkerVerdict) -> Bool {
+  match verdict {
+    gunbc.host.host_running_system_reader.ImageMarkerMatches => true
+    _ => false
+  }
+}
+
+fn is_marker_other(verdict: gunbc.host.host_running_system_reader.ImageMarkerVerdict) -> Bool {
+  match verdict {
+    gunbc.host.host_running_system_reader.ImageMarkerOtherImage { digest: _ } => true
+    _ => false
+  }
+}
+
+test fn w_a_production_ram_request_with_its_build_marker_expects() -> Bool {
+  match john_runner_build() {
     std.optional.Absent => false
+    std.optional.Present { value: b } => match mode_of_requests(no_install(), std.optional.Present { value: live_request_from_build(build: b, digest: live_digest_sha256) }) {
+      gunbc.host.bringup_run_expectation.BringupModeRefused { reason: _ } => false
+      gunbc.host.bringup_run_expectation.BringupModeOf { mode: m } => match m {
+        gunbc.host.bringup_run_expectation.BringupRamImage { live: _, expected_marker: em } =>
+          em == gunbc.host.host_image_manifest.host_image_marker_line(marker: gunbc.host.host_image_manifest.host_image_identity_of_input(input: b))
+            && match production_marker_verdict(build: b) {
+              std.optional.Present { value: v } => is_marker_matches(verdict: v) && is_expected(gunbc.host.bringup_run_expectation.bringup_expectation(mode: m, receipt: receipt(ram_table(), [backing_read("loop0", "/ram/x.img")], v)))
+              std.optional.Absent => false
+            }
+        gunbc.host.bringup_run_expectation.BringupDiskInstall { install: _ } => false
+      }
+    }
+  }
+}
+
+test fn w_a_marker_from_another_build_is_a_violation() -> Bool {
+  match john_runner_build() {
+    std.optional.Absent => false
+    std.optional.Present { value: b } => match mode_of_requests(no_install(), std.optional.Present { value: live_request_from_build(build: b, digest: live_digest_sha256) }) {
+      gunbc.host.bringup_run_expectation.BringupModeRefused { reason: _ } => false
+      gunbc.host.bringup_run_expectation.BringupModeOf { mode: m } => {
+        let other = build_renamed(build: b, stem: "other-bringup-live")
+        let verdict = image_marker_verdict_from_content(build: b, content: gunbc.host.host_image_manifest.host_image_marker_line(marker: gunbc.host.host_image_manifest.host_image_identity_of_input(input: other)))
+        is_marker_other(verdict: verdict) && is_violation_naming(gunbc.host.bringup_run_expectation.bringup_expectation(mode: m, receipt: receipt(ram_table(), [backing_read("loop0", "/ram/x.img")], verdict)), ["the image marker names another image:"])
+      }
+      _ => false
+    }
+  }
+}
+
+test fn w_the_iso_digest_as_marker_is_not_a_match() -> Bool {
+  match john_runner_build() {
+    std.optional.Absent => false
+    std.optional.Present { value: b } => match mode_of_requests(no_install(), std.optional.Present { value: live_request_from_build(build: b, digest: live_digest_sha256) }) {
+      gunbc.host.bringup_run_expectation.BringupModeRefused { reason: _ } => false
+      gunbc.host.bringup_run_expectation.BringupModeOf { mode: m } => {
+        let verdict = image_marker_verdict_from_content(build: b, content: gunbc.host.host_image_manifest.host_image_marker_line(marker: "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855" as std.types.NonEmptyStr))
+        match verdict {
+          gunbc.host.host_running_system_reader.ImageMarkerUnreadable { reason: _ } => is_withheld_naming(gunbc.host.bringup_run_expectation.bringup_expectation(mode: m, receipt: receipt(ram_table(), [backing_read("loop0", "/ram/x.img")], verdict)), ["the image marker could not be read:"])
+          _ => false
+        }
+      }
+      _ => false
+    }
+  }
+}
+
+test fn w_a_build_without_a_marker_seed_refuses_the_ram_mode() -> Bool {
+  match census_live_request() {
+    std.optional.Absent => false
+    std.optional.Present { value: r } => match gunbc.host.host_image_manifest.host_image_marker_of_input(input: r.build) {
+      std.optional.Present { value: _ } => false
+      std.optional.Absent => is_refused_naming(mode_of_requests(no_install(), std.optional.Present { value: r }), "carries no image marker seed")
+    }
   }
 }
 
