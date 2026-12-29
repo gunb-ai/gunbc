@@ -798,9 +798,11 @@ test fn the_dedicated_worker_attempt_directory_is_group_traversable_and_its_scra
   let key = "a0123456789abcdef"
   let argvs = gunbc.roadmap.roadmap_dispatch_actuator.attempt_state_prepare_argvs_for_instance(instance: instance, node_id: node_id, attempt_key: key)
   let setgid_traverse = gunbc.managed_directory.declared_directory_mode(m: gunbc.managed_directory.DirectoryOwnerAllGroupTraverseSetgid)
-  let command = fold(argvs, init: [] as std.types.List<String>, f: (acc, a) => concat(acc, concat([a.program], a.args)))
+  let commands = map(argvs, a => concat([a.program], a.args))
   std.algebra.length(xs: argvs) == 3
-    && join(command, separator: "\0") == join(["/usr/bin/install", "-d", "-m", "02750", "/opt/gunbc-lab/codex-provider-feedback-v0/attempt-state/rnfx_BELTCAUSEPROBE-aa0123456789abcdef", "/usr/bin/install", "-d", "-m", "02770", "/opt/gunbc-lab/codex-provider-feedback-v0/attempt-state/rnfx_BELTCAUSEPROBE-aa0123456789abcdef/worker", "/opt/gunbc-lab/codex-provider-feedback-v0/attempt-state/rnfx_BELTCAUSEPROBE-aa0123456789abcdef/worker/provider-events.jsonl.wire/", "/usr/bin/install", "-d", "-m", "00700", "/opt/gunbc-lab/codex-provider-feedback-v0/attempt-state/rnfx_BELTCAUSEPROBE-aa0123456789abcdef/publication", "/opt/gunbc-lab/codex-provider-feedback-v0/attempt-state/rnfx_BELTCAUSEPROBE-aa0123456789abcdef/verification", "/opt/gunbc-lab/codex-provider-feedback-v0/attempt-state/rnfx_BELTCAUSEPROBE-aa0123456789abcdef/review", "/opt/gunbc-lab/codex-provider-feedback-v0/attempt-state/rnfx_BELTCAUSEPROBE-aa0123456789abcdef/audit"], separator: "\0")
+    && join(commands[0], separator: "\0") == join(["/usr/bin/install", "-d", "-m", "02750", "/opt/gunbc-lab/codex-provider-feedback-v0/attempt-state/rnfx_BELTCAUSEPROBE-aa0123456789abcdef"], separator: "\0")
+    && join(commands[1], separator: "\0") == join(["/usr/bin/install", "-d", "-m", "02770", "/opt/gunbc-lab/codex-provider-feedback-v0/attempt-state/rnfx_BELTCAUSEPROBE-aa0123456789abcdef/worker", "/opt/gunbc-lab/codex-provider-feedback-v0/attempt-state/rnfx_BELTCAUSEPROBE-aa0123456789abcdef/worker/provider-events.jsonl.wire/"], separator: "\0")
+    && join(commands[2], separator: "\0") == join(["/usr/bin/install", "-d", "-m", "00700", "/opt/gunbc-lab/codex-provider-feedback-v0/attempt-state/rnfx_BELTCAUSEPROBE-aa0123456789abcdef/publication", "/opt/gunbc-lab/codex-provider-feedback-v0/attempt-state/rnfx_BELTCAUSEPROBE-aa0123456789abcdef/verification", "/opt/gunbc-lab/codex-provider-feedback-v0/attempt-state/rnfx_BELTCAUSEPROBE-aa0123456789abcdef/review", "/opt/gunbc-lab/codex-provider-feedback-v0/attempt-state/rnfx_BELTCAUSEPROBE-aa0123456789abcdef/audit"], separator: "\0")
     && setgid_traverse.setgid && setgid_traverse.group.execute && !setgid_traverse.group.write
 }
 
@@ -832,10 +834,8 @@ test fn the_dedicated_worker_worktree_grant_sweeps_then_proves_and_never_touches
   let live = gunbc.roadmap.roadmap_dispatch_actuator.dispatch_attempt_worker_worktree_grant(instance: gunbc.roadmap.roadmap_dashboard_instance.srv1_live_dashboard_instance(), attempt_worktree: wt, group: "gunbc-attempt" as std.types.NonEmptyStr)
   let words = map(lab, c => extdeps.exec.command.argv_words(command: c))
   count(lab) == 2 && count(live) == 0
-    && all(words, ws => any(ws, w => w == join([wt, "/.git"], "")) && any(ws, w => w == "-prune"))
     && join(words[0], separator: "\0") == join(["find", wt, "-maxdepth", "32", "(", "-path", join([wt, "/.git"], ""), ")", "-prune", "-o", "-not", "-type", "l", "-user", "briansrls", "-exec", "chmod", "g+w", "{}", "+", "(", "-type", "d", "-exec", "chmod", "g+s", "{}", "+", ")"], separator: "\0")
-    && any(words, ws => any(ws, w => w == "-group") && any(ws, w => w == "gunbc-attempt") && any(ws, w => w == "false"))
-    && join(map(words, ws => if any(ws, w => w == "-group") { "P" } else { "S" }), separator: "") == "SP"
+    && join(words[1], separator: "\0") == join(["find", wt, "-maxdepth", "32", "(", "-path", join([wt, "/.git"], ""), ")", "-prune", "-o", "-not", "-type", "l", "(", "-not", "-group", "gunbc-attempt", "-o", "(", "-type", "d", "-not", "-perm", "-g+w", ")", "-o", "(", "-type", "f", "-perm", "/222", "-not", "-perm", "-g+w", ")", ")", "-fprint", "/dev/stderr", "-exec", "false", "{}", "+"], separator: "\0")
 }
 
 test fn the_service_user_worker_prepare_stays_one_owner_only_install() -> Bool {
