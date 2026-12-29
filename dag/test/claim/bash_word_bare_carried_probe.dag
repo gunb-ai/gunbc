@@ -1,11 +1,5 @@
-module v2.test.claim.bash_word_bare_carried_probe
+module test.claim.bash_word_bare_carried_probe
 
-// OWNED PROBE FILE (session sleek-moth-112, cool-koi-909's request of 2026-12-29, goal 7).
-// Prints the bash_word_bare form for 1 word and for 11 words, today's route and a
-// probe-local route whose rules node is carried as module data. Nothing in the tree
-// is changed: the carried variant is assembled here from exported helpers.
-// The run's evaluation-step counts are the witness; the labels also pin that both
-// routes print the same bytes.
 
 import std.types { String, List, Bool }
 import std.algebra { fold_list, list_cons, empty_list }
@@ -25,7 +19,6 @@ import v2.extdeps.languages.bash {
 }
 import v2.workflow.bash_command_fold_serialize { bash_fold_serialize_emit_from_node }
 
-// today's route: the rules node is built inside bash_word_bare_target_model per call.
 fn probe_print_today(text: String) -> Outcome<String> {
   bash_fold_serialize_emit_from_node(
     emitted: bash_word_bare_emitted,
@@ -33,7 +26,6 @@ fn probe_print_today(text: String) -> Outcome<String> {
   )
 }
 
-// carried route: the same rules node value, computed once as module data.
 data probe_bare_rules_carried: Node = bash_word_bare_translation_rules_node()
 
 fn probe_target_carried(text: String) -> TargetModel {
@@ -99,7 +91,6 @@ test fn probe_eleven_words_carried_holds() -> Bool {
   )
 }
 
-// agreement: carried and today print the same bytes word by word
 test fn probe_carried_prints_same_bytes_holds() -> Bool {
   fold_list(
     xs: probe_words(),
