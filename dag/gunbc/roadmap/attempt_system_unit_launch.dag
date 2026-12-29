@@ -287,7 +287,7 @@ fn attempt_worker_job_root_property(instance: gunbc.roadmap.roadmap_dashboard_in
 }
 
 fn attempt_worker_job_root_binding(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, plan: gunbc.roadmap.dispatch_worker_unit_confinement.DispatchWorkerUnitPlan) -> std.types.List<extdeps.systemd.systemd_run.SystemdSetenvBinding> {
-  match attempt_worker_job_root_handed_value(instance: instance, unit: plan.unit) {
+  match std.optional.Present { value: join([extdeps.systemd.unit_file.systemd_runtime_directory_root, "/", attempt_worker_job_root_directory_prefix, attempt_worker_job_root_entry(instance: instance, unit: plan.unit) as String], "") } {
     std.optional.Absent => []
     std.optional.Present { value: p } => [extdeps.systemd.systemd_run.SystemdSetenvBinding { name: gunbc.compute.remote_build_client_identity.remote_build_client_job_root_variable as std.types.NonEmptyStr, value: p as std.types.NonEmptyStr }]
   }
