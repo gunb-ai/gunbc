@@ -1,0 +1,46 @@
+module gunbc.integration_concern.privileged_directory_create_ignores_the_declared_ownership_adoption
+
+
+data privileged_directory_create_ignores_the_declared_ownership_adoption: gunbc.integration_concern.IntegrationConcern = gunbc.integration_concern.IntegrationConcern {
+  identity: "privileged_directory_create_ignores_the_declared_ownership_adoption",
+  kind: gunbc.integration_concern.SuspectedCapabilityGap {
+    model: std.decl_ref.decl_ref(module_path: "gunbc.executor_privileged_operation", decl_name: "executor_privileged_owned_directory_plans"),
+    requirement: "the privileged directory create carries the target's OwnedDirectoryGroupAdoption, so a target declared ForeignOwnershipRefuses is never created by a command that would re-own a directory some other principal already owns",
+    standing: gunbc.integration_concern.RequirementEstablished {
+      by: gunbc.integration_concern.CitesDeclaration {
+        declaration: std.decl_ref.decl_ref(module_path: "gunbc.owned_directory", decl_name: "owned_directory_present_owner_is_foreign"),
+      },
+    },
+  },
+  affected: std.algebra.FreeSemigroup {
+    head: std.decl_ref.decl_ref(module_path: "gunbc.executor_privileged_operation", decl_name: "executor_privileged_owned_directory_plans"),
+    tail: [
+      std.decl_ref.decl_ref(module_path: "gunbc.owned_directory", decl_name: "owned_directory_install_plan_of"),
+      std.decl_ref.decl_ref(module_path: "gunbc.owned_directory", decl_name: "owned_directory_group_adoption"),
+      std.decl_ref.decl_ref(module_path: "gunbc.owned_directory", decl_name: "owned_directory_present_owner_is_foreign"),
+      std.decl_ref.decl_ref(module_path: "gunbc.executor_privileged_operation", decl_name: "executor_privileged_operation_converge_command"),
+    ],
+  },
+  question: "Where must an OwnedDirectoryTarget's group_adoption decision reach the privileged create, so that a leaf already owned by another principal is refused instead of re-owned by the granted install?",
+  sightings: std.algebra.FreeSemigroup {
+    head: gunbc.integration_concern.ConcernSighting {
+      revision: "fc502d9fdfac66c89969e26af5fa288ba7316806",
+      evidence: std.algebra.FreeSemigroup {
+        head: gunbc.integration_concern.CitesDeclaration {
+          declaration: std.decl_ref.decl_ref(module_path: "gunbc.owned_directory", decl_name: "owned_directory_install_plan_of"),
+        },
+        tail: [
+          gunbc.integration_concern.CitesDeclaration {
+            declaration: std.decl_ref.decl_ref(module_path: "gunbc.executor_privileged_operation", decl_name: "executor_privileged_owned_directory_plan"),
+          },
+          gunbc.integration_concern.CitesDeclaration {
+            declaration: std.decl_ref.decl_ref(module_path: "gunbc.runner.runner_host_grants", decl_name: "unit_hold_store_targets"),
+          },
+        ],
+      },
+      account: "Read while the network-install store root was added as a provisioning target (gunbc.runner.runner_host_grants network_install_store_targets, PR #19089). Every store target on that route is declared ForeignOwnershipRefuses, and owned_directory_install_plan_of builds its plan from path, owner and mode only: group_adoption is never read there. The emitted privileged create is install -d -o -g -m, which applies the declared owner and group to a leaf that ALREADY EXISTS, so a directory planted or left by another principal under a root-owned parent is taken over rather than refused. The decision has one reader in the corpus, gunbc.fleet.printer_state_parent_reown, on a re-own route that observes first; the provisioning route that grants the sudoers line never observes. The same shape covers the sibling stores (unit-holds, boot-attempts, install media, printer state, host-state root), so this is filed as a gap in the shared route and not repaired by the store-root PR.",
+    },
+    tail: [],
+  },
+  disposition: gunbc.integration_concern.Open,
+}
