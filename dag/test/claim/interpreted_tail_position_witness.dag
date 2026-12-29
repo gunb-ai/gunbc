@@ -228,6 +228,34 @@ fn after() -> Int {
   a + 1
 }
 
+fn p_int_asked() -> Int {
+  let a = test.claim.interpreted_tail_position_witness.p_int()
+  a
+}
+
+fn p_str_asked() -> String {
+  let a = test.claim.interpreted_tail_position_witness.p_str()
+  a
+}
+
+fn r(n: Int, x: Int = return test.claim.interpreted_tail_position_witness.r(n: 0, x: 7)) -> Int {
+  if n == 0 { x } else { test.claim.interpreted_tail_position_witness.r(n: 0) + 100 }
+}
+
+fn r_asked() -> Int {
+  let a = test.claim.interpreted_tail_position_witness.r(n: 1)
+  a
+}
+
+fn s(n: Int, x: Int = return test.claim.interpreted_tail_position_witness.s(n: 0, x: 7)) -> Int {
+  if n == 0 { x + 1 } else { test.claim.interpreted_tail_position_witness.s(n: n - 1) }
+}
+
+fn s_asked() -> Int {
+  let a = test.claim.interpreted_tail_position_witness.s(n: 2)
+  a
+}
+
 data coalesce_absent: std.optional.Optional<Int> = none
 
 fn coalesce_needs(n: Int) -> Int {
@@ -330,18 +358,26 @@ test fn w_return_in_a_parameter_default_becomes_the_argument() -> Bool {
   test.claim.interpreted_tail_position_witness.after() == 208
 }
 
-test fn w_a_parameter_given_directly_answers_unchanged() -> Bool {
+test fn w_a_given_parameter_goes_through_the_body() -> Bool {
   test.claim.interpreted_tail_position_witness.pick(x: 3) == 103
 }
 
 test fn w_a_return_in_a_default_becomes_the_argument_and_the_body_runs() -> Bool {
-  test.claim.interpreted_tail_position_witness.p_int() == 8
+  test.claim.interpreted_tail_position_witness.p_int_asked() == 8
 }
 
 test fn w_a_return_in_a_default_of_another_type_answers_the_body_not_the_value() -> Bool {
-  test.claim.interpreted_tail_position_witness.p_str() == "body"
+  test.claim.interpreted_tail_position_witness.p_str_asked() == "body"
 }
 
 test fn w_self_call_on_the_right_of_coalesce_is_an_ordinary_call() -> Bool {
   test.claim.interpreted_tail_position_witness.coalesce_needs(n: 3) == 1
+}
+
+test fn w_a_self_call_in_a_default_asks_its_own_call_and_the_body_runs() -> Bool {
+  test.claim.interpreted_tail_position_witness.r_asked() == 107
+}
+
+test fn w_a_self_call_in_a_default_that_loops_down_still_answers_by_the_body() -> Bool {
+  test.claim.interpreted_tail_position_witness.s_asked() == 9
 }

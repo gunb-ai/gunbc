@@ -8170,6 +8170,7 @@ enum TailIdent {
     Fn(usize),
     /// A closure application, keyed by (body node, closure capture env) pointers.
     Clos(usize, usize),
+    ParameterDefault,
 }
 
 enum TailArgs {
@@ -8687,7 +8688,17 @@ fn bind_call_arguments(
             if !bindings.contains_key(&psym) {
                 // Read where it was written, not where it is called from: `declaring_scope_env`.
                 let default_env = declaring_scope_env(ctx, fn_node, default_node, env);
-                let default_val = match eval_expr(default_node, &default_env, ctx) {
+                TAIL_CAPTURES.with(|c| {
+                    c.borrow_mut().push(TailCapture {
+                        ident: TailIdent::ParameterDefault,
+                        taken: std::cell::RefCell::new(None),
+                    })
+                });
+                let evaluated_default = eval_expr(default_node, &default_env, ctx);
+                TAIL_CAPTURES.with(|c| {
+                    c.borrow_mut().pop();
+                });
+                let default_val = match evaluated_default {
                     Err(InterpError::EarlyReturn { value }) => value.0,
                     other => other?,
                 };
