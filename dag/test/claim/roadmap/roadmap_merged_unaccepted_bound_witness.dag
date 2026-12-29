@@ -100,6 +100,36 @@ fn items_for(accepted: Bool, with_root: Bool) -> std.types.List<gunbc.roadmap.pi
   if with_root { concat(chain, [gunbc.roadmap.piece_snapshot.item_for(p: test.claim.roadmap.roadmap_merged_unaccepted_bound_witness.root_stand_in(), events: [])]) } else { chain }
 }
 
+fn first_claim_holder(events: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>) -> String {
+  match events.first() {
+    std.optional.Present { value: e } => match e.event.kind {
+      gunbc.roadmap.roadmap_event_log.Claimed { assignee, return_to: _, grain: _ } => gunbc.roadmap.roadmap_event_log.event_principal_label(p: assignee)
+      _ => "not-claimed"
+    }
+    std.optional.Absent => "no-first-event"
+  }
+}
+
+fn second_follows_first(events: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>) -> String {
+  let first_id = match events.first() { std.optional.Present { value: e } => e.id as String std.optional.Absent => "no-first-event" }
+  if count(events) != 2 { "not-two" }
+  else if count(filter(events, e => match e.event.parent { std.optional.Present { value: p } => (p as String) == first_id std.optional.Absent => false })) == 1 { "yes" }
+  else { "no" }
+}
+
+fn start_events_said(events: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>) -> String {
+  let words = map(events, e => join([
+    gunbc.roadmap.roadmap_event_log.roadmap_event_kind_word(k: e.event.kind),
+    "by",
+    gunbc.roadmap.roadmap_event_log.event_principal_label(p: e.event.author),
+    "under",
+    (e.event.identity as String)], " "))
+  join([
+    join(words, "; "),
+    concat("holder=", test.claim.roadmap.roadmap_merged_unaccepted_bound_witness.first_claim_holder(events: events)),
+    concat("second-follows-first=", test.claim.roadmap.roadmap_merged_unaccepted_bound_witness.second_follows_first(events: events))], " | ")
+}
+
 fn asked_to_start(items: std.types.List<gunbc.roadmap.piece_snapshot.Item>) -> String {
   let main = test.claim.roadmap.piece_latest_delivery_witness.sha_new()
   let item = match filter(items, i => (i.piece.id as String) == "made-up-start").first() {
@@ -115,7 +145,7 @@ fn asked_to_start(items: std.types.List<gunbc.roadmap.piece_snapshot.Item>) -> S
     item: item, backlog: false) {
     gunbc.roadmap.piece_recorder.Refuse { reason } => concat("refused ", reason)
     gunbc.roadmap.piece_recorder.Later { reason } => concat("later ", reason)
-    gunbc.roadmap.piece_recorder.Append { events: _, token: _ } => "appended"
+    gunbc.roadmap.piece_recorder.Append { events: events, token: _ } => concat("appended ", test.claim.roadmap.roadmap_merged_unaccepted_bound_witness.start_events_said(events: events))
   }
 }
 
@@ -124,7 +154,7 @@ test fn a_start_two_steps_past_unaccepted_work_is_refused_by_the_start_itself() 
 }
 
 test fn the_same_start_one_step_past_accepted_work_is_appended() -> Bool {
-  test.claim.roadmap.roadmap_merged_unaccepted_bound_witness.asked_to_start(items: test.claim.roadmap.roadmap_merged_unaccepted_bound_witness.items_for(accepted: true, with_root: true)) == "appended"
+  test.claim.roadmap.roadmap_merged_unaccepted_bound_witness.asked_to_start(items: test.claim.roadmap.roadmap_merged_unaccepted_bound_witness.items_for(accepted: true, with_root: true)) == "appended claimed by principal:gunbc/workflows/acceptor under identity-made-up-start; piece_started by principal:gunbc/workflows/acceptor under identity-made-up-start | holder=principal:gunbc/workflows/factorysession | second-follows-first=yes"
 }
 
 test fn a_start_of_a_piece_outside_the_active_results_is_refused_by_the_start_itself() -> Bool {
