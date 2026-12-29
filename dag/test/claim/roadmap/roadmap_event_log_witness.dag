@@ -459,7 +459,16 @@ test fn a_bound_result_is_refused_for_a_second_answer_a_foreign_claim_or_another
   let foreign_claim = evlog_not_admitted_at(a: gunbc.roadmap.roadmap_event_log.roadmap_bound_result_admission(envs: [c1, c2, b1], binding: evlog_binding(claim: b1.id), outcome: evlog_failed_outcome()), step: "result-claim")
   let fork = ev(kind: gunbc.roadmap.roadmap_event_log.Progress { note: "a writer who never saw the second claim" as std.types.NonEmptyStr }, parent: Present { value: c1.id }, author: fabric, at: "t2")
   let forked = evlog_not_admitted_at(a: gunbc.roadmap.roadmap_event_log.roadmap_bound_result_admission(envs: [c1, c2, fork], binding: evlog_binding(claim: c1.id), outcome: evlog_failed_outcome()), step: "history")
-  ending_after_failure && differing_failure && second_ending && reclaimed && elsewhere && absent_claim && not_a_claim && foreign_claim && forked
+  let lone_published = test.claim.roadmap.roadmap_event_log_witness.ev(kind: gunbc.roadmap.roadmap_event_log.ResultReturned { attempt: "feedfacefeedface" as std.types.NonEmptyStr, claim: c1.id, outcome: test.claim.roadmap.roadmap_event_log_witness.evlog_published_outcome() }, parent: std.optional.Present { value: c2.id }, author: fabric, at: "t3")
+  let lone_history = [c1, c2, lone_published]
+  let lone_same_is_on_log = match gunbc.roadmap.roadmap_event_log.roadmap_bound_result_admission(envs: lone_history, binding: test.claim.roadmap.roadmap_event_log_witness.evlog_binding(claim: c1.id), outcome: test.claim.roadmap.roadmap_event_log_witness.evlog_published_outcome()) {
+    gunbc.roadmap.roadmap_event_log.ResultAlreadyOnLog { id } => (id as String) == (lone_published.id as String)
+    gunbc.roadmap.roadmap_event_log.ResultAdmitted { parent: _ } => false
+    gunbc.roadmap.roadmap_event_log.ResultNotAdmitted { step: _, reason: _ } => false
+  }
+  let lone_other_head = test.claim.roadmap.roadmap_event_log_witness.evlog_not_admitted_at(a: gunbc.roadmap.roadmap_event_log.roadmap_bound_result_admission(envs: lone_history, binding: test.claim.roadmap.roadmap_event_log_witness.evlog_binding(claim: c1.id), outcome: gunbc.roadmap.roadmap_event_log.ResultPublished { pr: "p" as std.types.NonEmptyStr, head: "9f1c2d7" as std.types.NonEmptyStr }), step: "result-duplicate")
+  let lone_handed_back = test.claim.roadmap.roadmap_event_log_witness.evlog_not_admitted_at(a: gunbc.roadmap.roadmap_event_log.roadmap_bound_result_admission(envs: lone_history, binding: test.claim.roadmap.roadmap_event_log_witness.evlog_binding(claim: c1.id), outcome: gunbc.roadmap.roadmap_event_log.ResultHandedBack { reason: "the person asked for the work back" as std.types.NonEmptyStr }), step: "result-duplicate")
+  ending_after_failure && differing_failure && second_ending && reclaimed && elsewhere && absent_claim && not_a_claim && foreign_claim && forked && lone_same_is_on_log && lone_other_head && lone_handed_back
 }
 
 test fn progress_actor_does_not_replace_the_committed_holder() -> Bool {
