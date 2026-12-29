@@ -305,11 +305,22 @@ test fn the_pre_ruling_three_field_red_control_round_trips_through_the_one_reade
       claim("the pre-ruling three-field red_control line reads back through the one reader", count(evs) == 1)
         && match evs.first() {
           std.optional.Present { value: gunbc.roadmap.roadmap_model.AcceptanceRecorded { receipt: rec } } =>
-            test.claim.roadmap.roadmap_operator_close_retire_witness.claim("the decoded pre-ruling control keeps its witness module, its witness function and its day", match rec.red_control {
-              gunbc.roadmap.roadmap_status.RedControlExecuted { witness_module: wm, witness_fn: wf, executed_on: eo, observation: _ } => (wm as String) == "test.claim.roadmap.roadmap_red_control_tree_witness" && (wf as String) == "fixture" && (eo as String) == "2026-11-23"
+            test.claim.roadmap.roadmap_operator_close_retire_witness.claim("the pre-ruling control decodes to the unrecorded tree with its three values", match rec.red_control {
+              gunbc.roadmap.roadmap_status.RedControlTreeUnrecorded { witness_module: wm, witness_fn: wf, executed_on: eo } => (wm as String) == "test.claim.roadmap.roadmap_red_control_tree_witness" && (wf as String) == "fixture" && (eo as String) == "2026-11-23"
               _ => test.claim.roadmap.roadmap_operator_close_retire_witness.claim("the pre-ruling control decoded to another red_control shape", false)
             })
-            && test.claim.roadmap.roadmap_operator_close_retire_witness.claim("writing the decoded receipt back gives the same line", gunbc.roadmap.roadmap_operator_acceptance.roadmap_operator_acceptance_receipt_line(receipt: rec) == line)
+            && test.claim.roadmap.roadmap_operator_close_retire_witness.claim("the log's own writer round-trips the decoded control through the one reader", match gunbc.roadmap.roadmap_operator_acceptance.roadmap_operator_acceptance_parse_tail(lines: [concat("{\"variant\":\"acceptance_recorded\",\"receipt\":", concat((extdeps.languages.json.emit.json_object(members: gunbc.roadmap.roadmap_event_log.roadmap_acceptance_receipt_members(r: rec)) as String), "}"))]) {
+              gunbc.roadmap.roadmap_operator_acceptance.RoadmapAcceptanceTailOk { events: evs2 } => match evs2.first() {
+                std.optional.Present { value: gunbc.roadmap.roadmap_model.AcceptanceRecorded { receipt: rec2 } } => match rec2.red_control {
+                  gunbc.roadmap.roadmap_status.RedControlTreeUnrecorded { witness_module: wm2, witness_fn: wf2, executed_on: eo2 } => (wm2 as String) == "test.claim.roadmap.roadmap_red_control_tree_witness" && (wf2 as String) == "fixture" && (eo2 as String) == "2026-11-23"
+                  _ => test.claim.roadmap.roadmap_operator_close_retire_witness.claim("the round-tripped control decoded to another red_control shape", false)
+                }
+                std.optional.Present { value: _ } => test.claim.roadmap.roadmap_operator_close_retire_witness.claim("the round trip returned an event that is not an acceptance", false)
+                std.optional.Absent => test.claim.roadmap.roadmap_operator_close_retire_witness.claim("the round trip claimed one event yet returned none", false)
+              }
+              gunbc.roadmap.roadmap_operator_acceptance.RoadmapAcceptanceTailBad { line_index: _, detail: d } => test.claim.roadmap.roadmap_operator_close_retire_witness.claim("the one reader refused what the log's own writer wrote: " + (d as String), false)
+            })
+            && test.claim.roadmap.roadmap_operator_close_retire_witness.claim("old evidence stays readable yet closes nothing new: its receipt line is empty", gunbc.roadmap.roadmap_operator_acceptance.roadmap_operator_acceptance_receipt_line(receipt: rec) == "")
           std.optional.Present { value: _ } => test.claim.roadmap.roadmap_operator_close_retire_witness.claim("the reader returned an event that is not an acceptance", false)
           std.optional.Absent => test.claim.roadmap.roadmap_operator_close_retire_witness.claim("the reader claimed one event yet returned none", false)
         }
