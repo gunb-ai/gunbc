@@ -2449,13 +2449,15 @@ test fn a_standalone_fan_observation_denied_the_hold_by_a_live_run_reads_no_cont
       match held_unit_prior_acquire(key: subject.key) {
         v2.std.witness_evaluation.WitnessReturned { value: gunbc.durable_exclusive_hold_file_store.FileHoldAcquired { slot_key: _, owner: _, generation: _, acquisition_fence: _ }, state: Present { value: held } } =>
           match run_fan_standalone_claim(world: fan_claim_world_over(base: gunbc.machine_intake.mtcollins1_boot_dry_realization.with_fs(w: held_unit_other_running(), fs: held.fs))) {
-            v2.std.witness_evaluation.WitnessReturned { state: Present { value: after }, route } =>
+            v2.std.witness_evaluation.WitnessReturned { value: std.process.ExitFailure { code: _, reason: refusal_reason }, state: Present { value: after }, route } =>
               count(filter(route, r => is_controller_call(r: r))) == 0
                 && count(filter(route, r => is_hold_write(r: r))) == 0
                 && count(filter(after.fs.files, f => starts_with(s: f.path, prefix: fan_hold_store_prefix) && string_contains(s: f.content, pattern: "4141"))) == 1
                 && starts_with(s: fan_claim_first_line(text: fan_claim_receipt_of(w: after)), prefix: gunbc.machine_intake.fan_observe.fan_unit_hold_refusal_line)
                 && string_contains(s: fan_claim_first_line(text: fan_claim_receipt_of(w: after)), pattern: "is held by 'boot-run:4141@")
                 && string_contains(s: fan_claim_first_line(text: fan_claim_receipt_of(w: after)), pattern: "which is alive")
+                && starts_with(s: refusal_reason as String, prefix: gunbc.machine_intake.fan_observe.fan_unit_hold_exit_refusal_prefix)
+                && string_contains(s: refusal_reason as String, pattern: "is held by 'boot-run:4141@")
             _ => false
           }
         _ => false
