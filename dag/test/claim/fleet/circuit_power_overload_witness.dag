@@ -105,13 +105,25 @@ fn seats_fit_the_full_load(m: gunbc.fleet.circuit_power_plan.PlannedMachine, sea
   seats * std.measure.watt_count(w: gunbc.fleet.circuit_power_plan.seat_watts_of(m: m, seat_threads: seat_threads)) * 1000 <= std.measure.milliwatt_count(w: at_the_wall)
 }
 
-test fn the_build_seats_of_every_machine_stay_within_the_full_load_that_everything_busy_counts() -> Bool {
-  let fleet = gunbc.fleet.circuit_power_plan.fleet_plan()
-  fleet.machines.length() == 12
+fn seats_fit_on(circuit: gunbc.fleet.fleet_power_circuit.SharedPowerCircuit) -> Bool {
+  let fleet = gunbc.fleet.circuit_power_plan.plan_on(circuits: [circuit], strips: [])
+  fleet.machines.length() == circuit.members.length()
     && all(fleet.machines, m => match gunbc.compute.restricted_compile_capacity.restricted_compile_approved_limits_for_host(host: m.parts.host) {
-      std.optional.Absent => true
+      std.optional.Absent => gunbc.compute.host_capacity.restricted_compile_slots_for_host(host: m.parts.host) == 0
       std.optional.Present { value: l } => seats_fit_the_full_load(m: m, seats: gunbc.compute.host_capacity.restricted_compile_slots_for_host(host: m.parts.host), seat_threads: std.measure.hardware_thread_count_value(l.cpu))
     })
+}
+
+test fn the_build_seats_on_breaker_a_stay_within_the_full_load_that_everything_busy_counts() -> Bool { seats_fit_on(circuit: gunbc.fleet.fleet_power_circuit.breaker_a_circuit) }
+
+test fn the_build_seats_on_breaker_b_stay_within_the_full_load_that_everything_busy_counts() -> Bool { seats_fit_on(circuit: gunbc.fleet.fleet_power_circuit.breaker_b_circuit) }
+
+test fn the_build_seats_at_the_remote_location_stay_within_the_full_load_that_everything_busy_counts() -> Bool { seats_fit_on(circuit: gunbc.fleet.fleet_power_circuit.breaker_remote_location_1_circuit) }
+
+test fn every_machine_with_build_seats_hangs_on_one_of_these_breakers() -> Bool {
+  let breakers = [gunbc.fleet.fleet_power_circuit.breaker_a_circuit, gunbc.fleet.fleet_power_circuit.breaker_b_circuit, gunbc.fleet.fleet_power_circuit.breaker_remote_location_1_circuit]
+  gunbc.fleet.fleet_power_circuit.fleet_power_circuits().length() == breakers.length()
+    && all(gunbc.fleet.machine_board.machine_board_rows, r => gunbc.compute.host_capacity.restricted_compile_slots_for_host(host: r.host) == 0 || any(breakers, c => gunbc.fleet.fleet_power_circuit.circuit_carries(c: c, host: r.host)))
 }
 
 test fn more_seats_than_the_processor_has_threads_would_not_fit_its_full_load() -> Bool {
