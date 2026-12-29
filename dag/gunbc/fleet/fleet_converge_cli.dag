@@ -587,28 +587,64 @@ fn converge_cli_revision_line(standing: gunbc.fleet.origin_main_revision_observe
   }
 }
 
+type ConvergeCliHostAnswer
+  = ConvergeCliHostNamed { identity: String }
+  | ConvergeCliHostRefused { refusal: String }
+
+fn converge_cli_host_refusal_text(resolution: gunbc.hostname_allocation.HostSelectorResolution) -> String {
+  let base = match gunbc.hostname_allocation.host_selector_refusal_text(resolution: resolution) {
+    std.optional.Present { value: t } => t
+    std.optional.Absent => "the machine named at the converge entrance is not admitted"
+  }
+  match resolution {
+    gunbc.hostname_allocation.HostSelectorAmbiguous { selector: _, candidates: c } =>
+      join([base, "; it names ", join(map(c, l => l as String), ", ")], "")
+    _ => base
+  }
+}
+
+fn converge_cli_host_answer(resolution: gunbc.hostname_allocation.HostSelectorResolution) -> ConvergeCliHostAnswer {
+  match resolution {
+    gunbc.hostname_allocation.HostSelectorResolved { host: h } => ConvergeCliHostNamed { identity: h as String }
+    _ => ConvergeCliHostRefused { refusal: converge_cli_host_refusal_text(resolution: resolution) }
+  }
+}
+
+fn converge_cli_refused_output(refusal: String) -> ConvergeCliOutput {
+  let cause = concat("gunbc converge refused: ", refusal)
+  ConvergeCliOutput {
+    line: cause,
+    converged: false,
+    reason: std.optional.Present { value: cause },
+  }
+}
+
 fn converge_cli_output(host: String) -> ConvergeCliOutput {
   if host == "self" {
-    let resolved = converge_cli_resolve_self(host: host)
-    let r = converge_cli_run(host: resolved)
-    let standing = gunbc.fleet.origin_main_revision_observe.fleet_revision_standing(repo: gunbc.host.host_layout.srv1_gunbc_repo_root)
-    let joint = converge_cli_receipt_join_revision(r: r, standing: standing)
-    let base_reason = match r.reason {
-      std.optional.Present { value: cause } => std.optional.Present { value: converge_cli_refusal_message(cause: cause) }
-      std.optional.Absent => none
+    match converge_cli_resolve_self(host: host) {
+      ConvergeCliHostRefused { refusal: why } => converge_cli_refused_output(refusal: why)
+      ConvergeCliHostNamed { identity: resolved } => {
+        let r = converge_cli_run(host: resolved)
+        let standing = gunbc.fleet.origin_main_revision_observe.fleet_revision_standing(repo: gunbc.host.host_layout.srv1_gunbc_repo_root)
+        let joint = converge_cli_receipt_join_revision(r: r, standing: standing)
+        let base_reason = match r.reason {
+          std.optional.Present { value: cause } => std.optional.Present { value: converge_cli_refusal_message(cause: cause) }
+          std.optional.Absent => none
+        }
+        converge_cli_publish(
+          out: ConvergeCliOutput {
+            line: converge_cli_receipt_line(r: joint),
+            converged: converge_cli_receipt_converged(r: joint),
+            reason: match converge_cli_revision_reason(standing: standing) {
+              std.optional.Present { value: why } => std.optional.Present { value: why }
+              std.optional.Absent => base_reason
+            },
+          },
+          resolved: resolved,
+          revision_line: converge_cli_revision_line(standing: standing),
+        )
+      }
     }
-    converge_cli_publish(
-      out: ConvergeCliOutput {
-        line: converge_cli_receipt_line(r: joint),
-        converged: converge_cli_receipt_converged(r: joint),
-        reason: match converge_cli_revision_reason(standing: standing) {
-          std.optional.Present { value: why } => std.optional.Present { value: why }
-          std.optional.Absent => base_reason
-        },
-      },
-      resolved: resolved,
-      revision_line: converge_cli_revision_line(standing: standing),
-    )
   } else {
     converge_cli_output_with_verify(host: host, verify_only: false)
   }
@@ -618,31 +654,37 @@ fn converge_cli_verify_output(host: String) -> ConvergeCliOutput {
   converge_cli_output_with_verify(host: host, verify_only: true)
 }
 
-fn converge_cli_resolve_self(host: String) -> String {
+fn converge_cli_resolve_self(host: String) -> ConvergeCliHostAnswer {
   if host == "self" {
     let kernel = converge_local_kernel_short_hostname()
-    let resolved = if kernel == "" { "" } else { converge_host_selector_identity(selector: kernel) }
-    if resolved != "" { resolved } else if kernel != "" { kernel } else { host }
+    if kernel == "" {
+      ConvergeCliHostRefused { refusal: "the machine's own name is unreadable, so the converge entrance cannot name it" }
+    } else {
+      converge_cli_host_answer(resolution: gunbc.hostname_allocation.resolve_host_selector(selector: kernel))
+    }
   } else {
-    let resolved = converge_host_selector_identity(selector: host)
-    if resolved == "" { host } else { resolved }
+    converge_cli_host_answer(resolution: gunbc.hostname_allocation.resolve_host_selector(selector: host))
   }
 }
 
 fn converge_cli_output_with_verify(host: String, verify_only: Bool) -> ConvergeCliOutput {
-  let resolved = converge_cli_resolve_self(host: host)
-  let r = if verify_only {
-    converge_cli_verify_run(host: resolved)
-  } else {
-    converge_cli_run(host: resolved)
-  }
-  ConvergeCliOutput {
-    line: converge_cli_receipt_line(r: r),
-    converged: converge_cli_receipt_converged(r: r),
-    reason: match r.reason {
-      std.optional.Present { value: cause } => std.optional.Present { value: converge_cli_refusal_message(cause: cause) }
-      std.optional.Absent => none
-    },
+  match converge_cli_resolve_self(host: host) {
+    ConvergeCliHostRefused { refusal: why } => converge_cli_refused_output(refusal: why)
+    ConvergeCliHostNamed { identity: resolved } => {
+      let r = if verify_only {
+        converge_cli_verify_run(host: resolved)
+      } else {
+        converge_cli_run(host: resolved)
+      }
+      ConvergeCliOutput {
+        line: converge_cli_receipt_line(r: r),
+        converged: converge_cli_receipt_converged(r: r),
+        reason: match r.reason {
+          std.optional.Present { value: cause } => std.optional.Present { value: converge_cli_refusal_message(cause: cause) }
+          std.optional.Absent => none
+        },
+      }
+    }
   }
 }
 

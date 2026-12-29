@@ -207,11 +207,26 @@ test fn an_unread_regulator_rail_or_clock_aborts_the_sample_by_name() -> Bool {
     && only_refused_path(rails: rails_at(dimm_a1: 60, soc: 60), regulators: cool, at: std.optional.Absent, path: gunbc.bmc.altrad8ud_rail_power.observer_clock_source as String)
 }
 
+fn sampling_admits_the_machine(h: gunbc.bmc.altrad8ud_fan_program.FanHost) -> Bool {
+  (h.host.identity as String) == (gunbc.fleet.fleet_host_identity.operator_host_74c35a as String)
+}
+
 test fn sampling_admits_only_a_named_host_and_a_positive_bound() -> Bool {
-  match gunbc.bmc.altrad8ud_rail_power.admit_sampling(host: "srv3", samples: 3, pause_seconds: 15) { gunbc.bmc.altrad8ud_rail_power.SamplingAdmitted { host: h, samples: _, pause: _ } => (h.host.identity as String) == "srv3"  gunbc.bmc.altrad8ud_rail_power.SamplingRefused { cause: _ } => false }
+  match gunbc.bmc.altrad8ud_rail_power.admit_sampling(host: "srv3", samples: 3, pause_seconds: 15) { gunbc.bmc.altrad8ud_rail_power.SamplingAdmitted { host: h, samples: _, pause: _ } => sampling_admits_the_machine(h)  gunbc.bmc.altrad8ud_rail_power.SamplingRefused { cause: _ } => false }
     && match gunbc.bmc.altrad8ud_rail_power.admit_sampling(host: "srv9", samples: 3, pause_seconds: 15) { gunbc.bmc.altrad8ud_rail_power.SamplingRefused { cause: _ } => true  gunbc.bmc.altrad8ud_rail_power.SamplingAdmitted { host: _, samples: _, pause: _ } => false }
     && match gunbc.bmc.altrad8ud_rail_power.admit_sampling(host: "srv3", samples: 0, pause_seconds: 15) { gunbc.bmc.altrad8ud_rail_power.SamplingRefused { cause: _ } => true  gunbc.bmc.altrad8ud_rail_power.SamplingAdmitted { host: _, samples: _, pause: _ } => false }
     && match gunbc.bmc.altrad8ud_rail_power.admit_sampling(host: "srv3", samples: 3, pause_seconds: 0) { gunbc.bmc.altrad8ud_rail_power.SamplingRefused { cause: _ } => true  gunbc.bmc.altrad8ud_rail_power.SamplingAdmitted { host: _, samples: _, pause: _ } => false }
+}
+
+test fn sampling_admits_the_machine_under_its_declaration() -> Bool {
+  match gunbc.bmc.altrad8ud_rail_power.admit_sampling(
+    host: gunbc.fleet.fleet_host_identity.operator_host_74c35a as String,
+    samples: 3,
+    pause_seconds: 15,
+  ) {
+    gunbc.bmc.altrad8ud_rail_power.SamplingAdmitted { host: h, samples: _, pause: _ } => sampling_admits_the_machine(h)
+    gunbc.bmc.altrad8ud_rail_power.SamplingRefused { cause: _ } => false
+  }
 }
 
 fn reply_line(path: String, v: String) -> String {

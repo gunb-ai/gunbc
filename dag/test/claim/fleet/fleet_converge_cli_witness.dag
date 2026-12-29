@@ -209,13 +209,14 @@ test fn witness_converge_cli_receipt_line_matches_byte_locked_grammar() -> Bool 
     && gunbc.fleet.fleet_converge_cli.converge_cli_receipt_line(r: refused) == "converge-receipt host=srv1 applied=0 drifted=0 verdict=absent"
 }
 
-test fn witness_converge_cli_output_projects_receipt_and_exit_signal() -> Bool {
+test fn witness_converge_cli_output_projects_the_refusal_of_a_machine_that_is_not_named() -> Bool {
   let out = gunbc.fleet.fleet_converge_cli.converge_cli_output(host: "no-such-fleet-host")
-  out.line == "converge-receipt host=no-such-fleet-host applied=0 drifted=0 verdict=absent"
-    && !out.converged
+  !out.converged
+    && std.algebra.string_contains(s: out.line, pattern: "no machine is named no-such-fleet-host")
     && match out.reason {
-      std.optional.Present { value: why } => std.algebra.string_contains(s: why, pattern: "unknown fleet host identity")
-      _ => false
+      std.optional.Present { value: why } =>
+        std.algebra.string_contains(s: why, pattern: "no machine is named no-such-fleet-host")
+      std.optional.Absent => false
     }
 }
 
@@ -317,11 +318,22 @@ test fn witness_converge_cli_fleet_compute_hosts_include_srv1_through_srv4() -> 
     && !gunbc.fleet.fleet_converge_cli.converge_cli_is_fleet_compute_host(host: "srv5")
 }
 
+fn converge_cli_answer_is(host: String, identity: product.host_identity.HostIdentity) -> Bool {
+  match gunbc.fleet.fleet_converge_cli.converge_cli_resolve_self(host: host) {
+    gunbc.fleet.fleet_converge_cli.ConvergeCliHostNamed { identity: i } => (i as String) == (identity as String)
+    gunbc.fleet.fleet_converge_cli.ConvergeCliHostRefused { refusal: _ } => false
+  }
+}
+
 test fn converge_cli_selector_resolves_through_the_naming_authority() -> Bool {
-  gunbc.fleet.fleet_converge_cli.converge_cli_resolve_self(host: "damien") == "host-183527"
-    && gunbc.fleet.fleet_converge_cli.converge_cli_resolve_self(host: "host-183527") == "host-183527"
-    && gunbc.fleet.fleet_converge_cli.converge_cli_resolve_self(host: "srv1") == "srv1"
-    && gunbc.fleet.fleet_converge_cli.converge_cli_resolve_self(host: "nobody-here") == "nobody-here"
+  converge_cli_answer_is(host: "damien", identity: gunbc.fleet.fleet_host_identity.operator_host_183527)
+    && converge_cli_answer_is(host: "host-183527", identity: gunbc.fleet.fleet_host_identity.operator_host_183527)
+    && converge_cli_answer_is(host: "srv1", identity: gunbc.fleet.fleet_host_identity.operator_host_dc8318)
+    && match gunbc.fleet.fleet_converge_cli.converge_cli_resolve_self(host: "nobody-here") {
+      gunbc.fleet.fleet_converge_cli.ConvergeCliHostNamed { identity: _ } => false
+      gunbc.fleet.fleet_converge_cli.ConvergeCliHostRefused { refusal: why } =>
+        std.algebra.string_contains(s: why, pattern: "no machine is named nobody-here")
+    }
 }
 
 test fn converge_cli_routes_a_provider_guest_to_adoption() -> Bool {
