@@ -41,9 +41,7 @@ fn attempt_result_standing(handoff: gunbc.roadmap.roadmap_submission.CandidateHa
 
 type ResultRequestJoin
   = ResultRequestJoined { claim: gunbc.roadmap.roadmap_event_log.RoadmapEventId, return_to: gunbc.roadmap.roadmap_event_log.EventPrincipal }
-  | ResultRequestNone { reason: String }
   | ResultRequestUnjoinable { reason: String }
-  | ResultRequestUnreadable { reason: String }
 
 fn result_claim_join(node_envelopes: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>, claim: gunbc.roadmap.roadmap_event_log.RoadmapEventId) -> ResultRequestJoin {
   match filter(node_envelopes, e => (e.id as String) == (claim as String)).first() {
@@ -160,11 +158,11 @@ type ResultReturnPrecheck
 fn result_return_precheck(identity: gunbc.planning.piece.MintedIdentity, attempt_key: String, binding: gunbc.roadmap.roadmap_attempt_request_record.AttemptRequestBindingRead, envelopes: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>) -> ResultReturnPrecheck {
   match binding {
     gunbc.roadmap.roadmap_attempt_request_record.RequestBindingAbsent =>
-      gunbc.roadmap.roadmap_result_returned.ResultPrecheckSettled { outcome: ResultReturnNoRequest { node_id: identity, attempt_key: attempt_key, reason: "the attempt recorded no request binding at launch, so no request is known for it" } }
+      gunbc.roadmap.roadmap_result_returned.ResultPrecheckSettled { outcome: gunbc.roadmap.roadmap_result_returned.ResultReturnNoRequest { node_id: identity, attempt_key: attempt_key, reason: "the attempt recorded no request binding at launch, so no request is known for it" } }
     gunbc.roadmap.roadmap_attempt_request_record.RequestBindingUnreadable { reason } =>
-      gunbc.roadmap.roadmap_result_returned.ResultPrecheckSettled { outcome: ResultReturnFailed { node_id: identity, attempt_key: attempt_key, step: "request-binding", reason: join(["the attempt's request binding could not be read: ", reason], "") } }
+      gunbc.roadmap.roadmap_result_returned.ResultPrecheckSettled { outcome: gunbc.roadmap.roadmap_result_returned.ResultReturnFailed { node_id: identity, attempt_key: attempt_key, step: "request-binding", reason: join(["the attempt's request binding could not be read: ", reason], "") } }
     gunbc.roadmap.roadmap_attempt_request_record.RequestBindingRead { binding: gunbc.roadmap.roadmap_attempt_request_record.RequestAutonomous } =>
-      gunbc.roadmap.roadmap_result_returned.ResultPrecheckSettled { outcome: ResultReturnNoRequest { node_id: identity, attempt_key: attempt_key, reason: "the attempt was launched autonomously, so there is no requester" } }
+      gunbc.roadmap.roadmap_result_returned.ResultPrecheckSettled { outcome: gunbc.roadmap.roadmap_result_returned.ResultReturnNoRequest { node_id: identity, attempt_key: attempt_key, reason: "the attempt was launched autonomously, so there is no requester" } }
     gunbc.roadmap.roadmap_attempt_request_record.RequestBindingRead { binding: gunbc.roadmap.roadmap_attempt_request_record.RequestClaimBound { claim } } => {
       let bound = gunbc.roadmap.roadmap_event_log.RoadmapResultBinding { identity: identity, attempt: attempt_key as std.types.NonEmptyStr, claim: claim }
       match gunbc.roadmap.roadmap_event_log.attempt_result_answer(envs: envelopes, identity: identity, attempt: attempt_key, claim: claim) {
@@ -179,11 +177,9 @@ fn result_return_precheck(identity: gunbc.planning.piece.MintedIdentity, attempt
         gunbc.roadmap.roadmap_event_log.AttemptAnswerContradictory { first } => gunbc.roadmap.roadmap_result_returned.ResultPrecheckSettled { outcome: gunbc.roadmap.roadmap_result_returned.ResultReturnFailed { node_id: identity, attempt_key: attempt_key, step: "result-duplicate", reason: join(["attempt ", attempt_key, " carries more than one result for claim ", claim as String, " (first event ", first as String, ")"], "") } }
         gunbc.roadmap.roadmap_event_log.AttemptAnswerUnreadable { reason } => gunbc.roadmap.roadmap_result_returned.ResultPrecheckSettled { outcome: gunbc.roadmap.roadmap_result_returned.ResultReturnFailed { node_id: identity, attempt_key: attempt_key, step: "history", reason: reason } }
         gunbc.roadmap.roadmap_event_log.AttemptAnswerClaimMissing { claim: missing } =>
-          match result_claim_join(node_envelopes: result_envelopes_of_identity(envelopes: envelopes, identity: identity), claim: missing) {
-            ResultRequestUnjoinable { reason } => gunbc.roadmap.roadmap_result_returned.ResultPrecheckSettled { outcome: gunbc.roadmap.roadmap_result_returned.ResultReturnFailed { node_id: identity, attempt_key: attempt_key, step: "claim", reason: reason } }
-            ResultRequestJoined { claim: _, return_to: _ } => gunbc.roadmap.roadmap_result_returned.ResultPrecheckSettled { outcome: gunbc.roadmap.roadmap_result_returned.ResultReturnFailed { node_id: identity, attempt_key: attempt_key, step: "claim", reason: join(["claim ", missing as String, " is not in what was read for issue ", identity as String, ", so nothing can be said about what attempt ", attempt_key, " returned"], "") } }
-            ResultRequestNone { reason } => gunbc.roadmap.roadmap_result_returned.ResultPrecheckSettled { outcome: gunbc.roadmap.roadmap_result_returned.ResultReturnFailed { node_id: identity, attempt_key: attempt_key, step: "claim", reason: reason } }
-            ResultRequestUnreadable { reason } => gunbc.roadmap.roadmap_result_returned.ResultPrecheckSettled { outcome: gunbc.roadmap.roadmap_result_returned.ResultReturnFailed { node_id: identity, attempt_key: attempt_key, step: "claim", reason: reason } }
+          match gunbc.roadmap.roadmap_result_returned.result_claim_join(node_envelopes: gunbc.roadmap.roadmap_result_returned.result_envelopes_of_identity(envelopes: envelopes, identity: identity), claim: missing) {
+            gunbc.roadmap.roadmap_result_returned.ResultRequestUnjoinable { reason } => gunbc.roadmap.roadmap_result_returned.ResultPrecheckSettled { outcome: gunbc.roadmap.roadmap_result_returned.ResultReturnFailed { node_id: identity, attempt_key: attempt_key, step: "claim", reason: reason } }
+            gunbc.roadmap.roadmap_result_returned.ResultRequestJoined { claim: _, return_to: _ } => gunbc.roadmap.roadmap_result_returned.ResultPrecheckSettled { outcome: gunbc.roadmap.roadmap_result_returned.ResultReturnFailed { node_id: identity, attempt_key: attempt_key, step: "claim", reason: join(["claim ", missing as String, " is not in what was read for issue ", identity as String, ", so nothing can be said about what attempt ", attempt_key, " returned"], "") } }
           }
         gunbc.roadmap.roadmap_event_log.AttemptAnswerOffIssue { by: _ } => gunbc.roadmap.roadmap_result_returned.ResultPrecheckOwed { binding: bound }
         gunbc.roadmap.roadmap_event_log.AttemptAnswerOfOtherClaim { by: _ } => gunbc.roadmap.roadmap_result_returned.ResultPrecheckOwed { binding: bound }
@@ -328,8 +324,6 @@ fn result_returned_observation_of_envelope(node: gunbc.roadmap.roadmap_model.Roa
           ResultRequestJoined { claim: joined, return_to } =>
             ResultReturnedObserved { node: node, attempt: attempt, event: env.id, claim: joined, return_to: return_to, outcome: outcome, recorded_at: env.event.recorded_at }
           ResultRequestUnjoinable { reason } => ResultReturnedUnobserved { step: "claim", reason: reason }
-          ResultRequestNone { reason } => ResultReturnedUnobserved { step: "claim", reason: reason }
-          ResultRequestUnreadable { reason } => ResultReturnedUnobserved { step: "claim", reason: reason }
         }
       }
     gunbc.roadmap.roadmap_event_log.Claimed { assignee: _, return_to: _ } => ResultReturnedUnobserved { step: "kind", reason: "the selected event is not a result" }
