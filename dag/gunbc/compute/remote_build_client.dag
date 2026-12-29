@@ -2,7 +2,6 @@ module gunbc.compute.remote_build_client
 
 
 data remote_build_client_git_program: String = "git"
-data remote_build_client_job_root_child: String = "ssh-job"
 data remote_build_client_job_root_mode: String = "700"
 
 fn remote_build_client_identity_file() -> std.types.NonEmptyStr? {
@@ -39,11 +38,30 @@ type RemoteBuildClientJobRoot
 data remote_build_client_receipt_root: String = ".gunbc-remote-receipts"
 
 fn remote_build_client_job_root_under(receipt_root: String) -> String {
-  join([receipt_root, "/", remote_build_client_job_root_child], "")
+  join([receipt_root, "/", gunbc.compute.remote_build_client_identity.remote_build_client_job_root_child], "")
 }
 
-fn remote_build_client_job_root() -> String {
-  remote_build_client_job_root_under(receipt_root: remote_build_client_receipt_root)
+fn remote_build_client_job_root_handed(handed: String?, receipt_root: String) -> RemoteBuildClientJobRoot {
+  match handed {
+    std.optional.Absent => JobRootReady { path: remote_build_client_job_root_under(receipt_root: receipt_root) }
+    std.optional.Present { value: v } =>
+      if std.algebra.trim(s: v) == "" {
+        JobRootReady { path: remote_build_client_job_root_under(receipt_root: receipt_root) }
+      } else {
+        if !starts_with(s: std.algebra.trim(s: v), prefix: "/") {
+          JobRootRefused { cause: join(["remote-build: the handed job root ", std.algebra.trim(s: v), " is not an absolute path, so the job root would be joined on the working directory"], "") }
+        } else {
+          JobRootReady { path: join([std.algebra.trim(s: v), "/", gunbc.compute.remote_build_client_identity.remote_build_client_job_root_child], "") }
+        }
+      }
+  }
+}
+
+fn remote_build_client_job_root_placed() -> RemoteBuildClientJobRoot {
+  remote_build_client_job_root_handed(
+    handed: gunbc.environment_value.environment_value_trimmed(name: gunbc.compute.remote_build_client_identity.remote_build_client_job_root_variable as std.types.NonEmptyStr),
+    receipt_root: remote_build_client_receipt_root,
+  )
 }
 
 fn remote_build_client_job_root_decision(path: String, entry: extdeps.tools.coreutils_stat.PathFileTypeObservation, mode_text: String, owner: String, principal: String?) -> RemoteBuildClientJobRoot {
@@ -89,20 +107,21 @@ fn materialize_remote_build_client_job_root(root: String) -> RemoteBuildClientJo
 }
 
 fn remote_build_client_context(attempt_raw: String, identity_file_override: String?) -> gunbc.fleet.fleet_ssh_locus.FleetSshContextPreparation {
-  match materialize_remote_build_client_job_root(root: remote_build_client_job_root()) {
+  match remote_build_client_job_root_placed() {
     JobRootRefused { cause } => gunbc.fleet.fleet_ssh_locus.FleetSshContextRefused { cause: cause }
-    JobRootReady { path: job_root } =>
-      match gunbc.fleet.fleet_known_hosts_anchor.fleet_ssh_attempt_identity(raw: attempt_raw) {
+    JobRootReady { path: root } => match materialize_remote_build_client_job_root(root: root) {
+      JobRootRefused { cause } => gunbc.fleet.fleet_ssh_locus.FleetSshContextRefused { cause: cause }
+      JobRootReady { path: job_root } => match gunbc.fleet.fleet_known_hosts_anchor.fleet_ssh_attempt_identity(raw: attempt_raw) {
         std.optional.Absent => gunbc.fleet.fleet_ssh_locus.FleetSshContextRefused { cause: concat("remote-build: the attempt identity is not a safe path segment: ", attempt_raw) }
-        std.optional.Present { value: attempt } =>
-          match identity_file_override {
-            std.optional.Present { value: path } => verify_and_prepare_context(attempt: attempt, identity_path: path, job_root: job_root)
-            std.optional.Absent => match remote_build_client_identity_file() {
-              std.optional.Absent => gunbc.fleet.fleet_ssh_locus.FleetSshContextRefused { cause: "remote-build: no key was named (--identity-file), GUNBC_REMOTE_BUILD_IDENTITY_FILE is unset and HOME is unset, so the remote-build key has no path" }
-              std.optional.Present { value: path } => verify_and_prepare_context(attempt: attempt, identity_path: path as String, job_root: job_root)
-            }
+        std.optional.Present { value: attempt } => match identity_file_override {
+          std.optional.Present { value: path } => verify_and_prepare_context(attempt: attempt, identity_path: path, job_root: job_root)
+          std.optional.Absent => match remote_build_client_identity_file() {
+            std.optional.Absent => gunbc.fleet.fleet_ssh_locus.FleetSshContextRefused { cause: "remote-build: no key was named (--identity-file), GUNBC_REMOTE_BUILD_IDENTITY_FILE is unset and HOME is unset, so the remote-build key has no path" }
+            std.optional.Present { value: path } => verify_and_prepare_context(attempt: attempt, identity_path: path as String, job_root: job_root)
           }
+        }
       }
+    }
   }
 }
 
