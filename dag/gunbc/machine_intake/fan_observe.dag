@@ -403,16 +403,7 @@ fn fan_boot_phase_body(host: FanObserveHost, policy: FanObservePolicy, series: g
 
 fn fan_finish_boot_phase_held_observation(host: FanObserveHost, policy: FanObservePolicy, series: gunbc.machine_intake.bmc_fan_observation.FanObservationSeries, released: gunbc.host.managed_host_unit_hold.UnitHoldReleaseOutcome) -> std.process.ProcessExit {
   match released {
-    gunbc.host.managed_host_unit_hold.UnitHoldReleasedCleanly =>
-      match fan_write_boot_phase_observation(host: host, policy: policy, series: series) {
-        std.process.ExitSuccess =>
-          match series {
-            gunbc.machine_intake.bmc_fan_observation.FanObservationRefused { cause: cause } =>
-              std.process.exit_failure(reason: concat(concat(fan_boot_phase_refused_prefix, " cause="), cause as String))
-            gunbc.machine_intake.bmc_fan_observation.FanObservationTaken { rounds: _, interval: _ } => std.process.ExitSuccess
-          }
-        other => other
-      }
+    gunbc.host.managed_host_unit_hold.UnitHoldReleasedCleanly => fan_write_boot_phase_observation(host: host, policy: policy, series: series)
     gunbc.host.managed_host_unit_hold.UnitHoldLeftHeld { cause: c } => {
       let step_text = fan_hold_release_step_text(series: series, hold_cause: c as String)
       fan_write_named_receipt(
