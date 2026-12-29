@@ -1159,7 +1159,11 @@ fn return_result(body: String) -> gunbc.roadmap.roadmap_serve.ReturnChoice {
 
 fn missing_note_words(payload: std.types.NonEmptyStr) -> std.types.List<String> {
   match extdeps.languages.json.parse.parse_json_document(s: payload as String) {
-    extdeps.languages.json.parse.JsonDocumentParsed { value } => gunbc.roadmap.piece_history.strings(doc: value, key: "missing")
+    extdeps.languages.json.parse.JsonDocumentParsed { value } => match extdeps.languages.json.parse.json_field_string_list(obj: value, key: "missing") {
+      extdeps.languages.json.parse.FieldRead { value: words } => words
+      extdeps.languages.json.parse.FieldAbsent => ["unreadable missing field"]
+      extdeps.languages.json.parse.FieldMalformed { cause: _ } => ["malformed missing field"]
+    }
     extdeps.languages.json.parse.JsonDocumentUnreadable { gap: _ } => ["unreadable payload"]
   }
 }
