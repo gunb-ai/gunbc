@@ -69,6 +69,7 @@ test fn the_grant_states_who_holds_the_label_and_why_the_others_do_not() -> Bool
               && match gunbc.runner.runner_registration_labels.runner_user_session_grant_of_roster(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, roster: concat(gunbc.runner.runner_host_deploy.runner_job_user_session_hosts, [gunbc.fleet.fleet_host_identity.operator_host_dc8318]), receipt: gunbc.runner.runner_user_session_receipt.runner_user_session_receipt_input_of_text(text: "not a receipt at all", read_at: test.claim.runner.runner_user_session_label_witness.receipt_probe_instant())) {
                 gunbc.runner.runner_registration_labels.RunnerUserSessionRosteredUnconverged { host: _, cause: garbage } =>
                   std.algebra.string_contains(s: garbage as String, pattern: "not readable as a receipt document")
+                    && std.algebra.string_contains(s: garbage as String, pattern: "the converge receipt carries no 'runner_user_session_converge host=' header line")
                   && match gunbc.runner.runner_registration_labels.runner_user_session_grant_of_roster(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, roster: concat(gunbc.runner.runner_host_deploy.runner_job_user_session_hosts, [gunbc.fleet.fleet_host_identity.operator_host_dc8318]), receipt: gunbc.runner.runner_user_session_receipt.runner_user_session_receipt_input_of_text(text: test.claim.runner.runner_user_session_label_witness.receipt_bytes(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, enable_linger: "ok", linger: "yes", bus: "not-answered cause=Connection refused"), read_at: test.claim.runner.runner_user_session_label_witness.receipt_probe_instant())) {
                     gunbc.runner.runner_registration_labels.RunnerUserSessionRosteredUnconverged { host: _, cause: dead_bus } =>
                       std.algebra.string_contains(s: dead_bus as String, pattern: "did not hold")
@@ -446,6 +447,21 @@ fn unjudged(verdict: gunbc.runner.runner_registration_labels.RegistrationLabelsC
     gunbc.runner.runner_registration_labels.RegistrationLabelsConform => false
     gunbc.runner.runner_registration_labels.RegistrationLabelsDiverge => false
     gunbc.runner.runner_registration_labels.RegistrationLabelsUnjudged { host: _, cause: _ } => true
+  }
+}
+
+test fn the_slot_readback_carries_the_parsers_own_sentence_for_an_unreadable_receipt() -> Bool {
+  match gunbc.runner.runner_registration_labels.runner_expected_slot_registration_labels(
+    slot: test.claim.runner.runner_user_session_label_witness.srv4_ci_slot(),
+    receipt: gunbc.runner.runner_user_session_receipt.runner_user_session_receipt_input_of_text(
+      text: "not a receipt at all",
+      read_at: test.claim.runner.runner_user_session_label_witness.receipt_probe_instant(),
+    ),
+  ) {
+    gunbc.runner.runner_registration_labels.RegistrationLabelsRefused { host: _, cause: c } =>
+      std.algebra.string_contains(s: c as String, pattern: "the converge receipt read failed, so whether this host's registration should carry the user-session label is undecided and the readback judges nothing")
+        && std.algebra.string_contains(s: c as String, pattern: "the converge receipt carries no 'runner_user_session_converge host=' header line")
+    gunbc.runner.runner_registration_labels.RegistrationLabelsResolved { labels: _ } => false
   }
 }
 

@@ -63,6 +63,7 @@ fn runner_user_session_converge_receipt_read_command(run: extdeps.github.workflo
 data runner_user_session_receipt_header_prefix: String = "runner_user_session_converge host="
 data runner_user_session_receipt_job_user_prefix: String = " job_user="
 data runner_user_session_receipt_header_separator: String = " "
+data runner_user_session_receipt_host_word_prefix: String = "host="
 data runner_user_session_receipt_probed_at_prefix: String = "probed_at="
 data runner_user_session_receipt_enable_linger_prefix: String = "enable_linger="
 data runner_user_session_receipt_enable_linger_ok: String = "ok"
@@ -143,6 +144,7 @@ type RunnerUserSessionConvergeReceiptParseRefusal
   | BusLineRepeated
   | ProbedAtWordAbsent
   | ProbedAtWordRepeated
+  | HostWordRepeated
   | HostIdentityUnresolved { refusal: gunbc.hostname_allocation.ObservedHostIdentityRefusal }
 
 fn runner_user_session_converge_receipt_parse_refusal_reason(cause: gunbc.runner.runner_user_session_receipt.RunnerUserSessionConvergeReceiptParseRefusal) -> String {
@@ -157,7 +159,19 @@ fn runner_user_session_converge_receipt_parse_refusal_reason(cause: gunbc.runner
     gunbc.runner.runner_user_session_receipt.BusLineRepeated => "the converge receipt carries its user_manager= line more than once"
     gunbc.runner.runner_user_session_receipt.ProbedAtWordAbsent => "the converge receipt header carries no probed_at= word"
     gunbc.runner.runner_user_session_receipt.ProbedAtWordRepeated => "the converge receipt header carries its probed_at= word more than once"
+    gunbc.runner.runner_user_session_receipt.HostWordRepeated => "the converge receipt header names its host more than once"
     gunbc.runner.runner_user_session_receipt.HostIdentityUnresolved { refusal: r } => gunbc.hostname_allocation.observed_host_identity_refusal_text(refusal: r)
+  }
+}
+
+fn header_names_its_host_again(after: String) -> Bool {
+  match std.list.sole_where(
+    xs: split(s: after, delimiter: " "),
+    keep: w => starts_with(s: w, prefix: gunbc.runner.runner_user_session_receipt.runner_user_session_receipt_host_word_prefix)
+  ) {
+    std.list.SoleMatchNone => false
+    std.list.SoleMatchOne { value: _ } => true
+    std.list.SoleMatchRepeated { occurrences: _ } => true
   }
 }
 
@@ -185,7 +199,10 @@ fn parse_runner_user_session_converge_receipt(text: String) -> gunbc.runner.runn
                 std.list.SoleMatchOne { value: b } =>
                   let after = gunbc.runner.runner_user_session_receipt.receipt_after(line: h, prefix: gunbc.runner.runner_user_session_receipt.runner_user_session_receipt_header_prefix)
                   let words = split(s: after, delimiter: " ")
-                  match std.list.sole_where(xs: words, keep: l => starts_with(s: l, prefix: gunbc.runner.runner_user_session_receipt.runner_user_session_receipt_probed_at_prefix)) {
+                  match gunbc.runner.runner_user_session_receipt.header_names_its_host_again(after: after) {
+                    true => gunbc.runner.runner_user_session_receipt.ConvergeReceiptRefused { cause: gunbc.runner.runner_user_session_receipt.HostWordRepeated }
+                    false =>
+                      match std.list.sole_where(xs: words, keep: l => starts_with(s: l, prefix: gunbc.runner.runner_user_session_receipt.runner_user_session_receipt_probed_at_prefix)) {
                     std.list.SoleMatchNone => gunbc.runner.runner_user_session_receipt.ConvergeReceiptRefused { cause: gunbc.runner.runner_user_session_receipt.ProbedAtWordAbsent }
                     std.list.SoleMatchRepeated { occurrences: _ } => gunbc.runner.runner_user_session_receipt.ConvergeReceiptRefused { cause: gunbc.runner.runner_user_session_receipt.ProbedAtWordRepeated }
                     std.list.SoleMatchOne { value: t } =>
@@ -205,6 +222,7 @@ fn parse_runner_user_session_converge_receipt(text: String) -> gunbc.runner.runn
                           }
                         gunbc.hostname_allocation.ObservedHostIdentityRefused { refusal: r } => gunbc.runner.runner_user_session_receipt.ConvergeReceiptRefused { cause: gunbc.runner.runner_user_session_receipt.HostIdentityUnresolved { refusal: r } }
                       }
+                  }
                   }
               }
           }

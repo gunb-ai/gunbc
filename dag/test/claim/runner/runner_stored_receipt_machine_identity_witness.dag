@@ -133,6 +133,23 @@ test fn a_record_stating_the_linger_line_twice_names_the_repetition() -> Bool {
 }
 
 
+test fn a_record_naming_two_machines_in_its_header_is_refused_by_the_repetition() -> Bool {
+  (match gunbc.runner.runner_user_session_receipt.parse_runner_user_session_converge_receipt(
+    text: "runner_user_session_converge host=srv1 host=srv2 job_user=ghrunner probed_at=2026-10-28T00:00:00Z\nenable_linger=ok\nlinger=yes\nuser_manager=answered\n") {
+    gunbc.runner.runner_user_session_receipt.ConvergeReceiptRefused { cause: gunbc.runner.runner_user_session_receipt.HostWordRepeated } =>
+      gunbc.runner.runner_user_session_receipt.runner_user_session_converge_receipt_parse_refusal_reason(cause: gunbc.runner.runner_user_session_receipt.HostWordRepeated)
+        == "the converge receipt header names its host more than once"
+    gunbc.runner.runner_user_session_receipt.ConvergeReceiptSupplied { receipt: _ } => false
+    gunbc.runner.runner_user_session_receipt.ConvergeReceiptRefused { cause: _ } => false
+  })
+    && (match gunbc.runner.runner_user_session_receipt.parse_runner_user_session_converge_receipt(
+      text: test.claim.runner.runner_stored_receipt_machine_identity_witness.session_document(host_word: "srv4")) {
+      gunbc.runner.runner_user_session_receipt.ConvergeReceiptSupplied { receipt: r } =>
+        r.host == gunbc.fleet.fleet_host_identity.operator_host_ab7230
+      gunbc.runner.runner_user_session_receipt.ConvergeReceiptRefused { cause: _ } => false
+    })
+}
+
 test fn a_network_record_naming_a_stranger_machine_is_refused_with_the_resolvers_sentence() -> Bool {
   match gunbc.runner.runner_microvm_network.parse_converged_slot_network(
     text: test.claim.runner.runner_stored_receipt_machine_identity_witness.network_wire(host_word: "totch"),
@@ -154,6 +171,25 @@ test fn a_network_record_naming_a_real_machine_is_read_through_todays_identity()
     gunbc.runner.runner_microvm_network.ConvergedSlotNetworkParsed { receipt: r } =>
       r.host == gunbc.fleet.fleet_host_identity.operator_host_c7e1f9
   }
+}
+
+test fn a_network_record_naming_two_machines_is_refused_for_naming_its_host_twice() -> Bool {
+  (match gunbc.runner.runner_microvm_network.parse_converged_slot_network(
+    text: concat(test.claim.runner.runner_stored_receipt_machine_identity_witness.network_wire(host_word: "srv2"), "host=srv1\n"),
+    candidates: [],
+  ) {
+    gunbc.runner.runner_microvm_network.ConvergedSlotNetworkMalformed { cause } =>
+      cause as String == "the receipt names its host more than once"
+    gunbc.runner.runner_microvm_network.ConvergedSlotNetworkParsed { receipt: _ } => false
+  })
+    && (match gunbc.runner.runner_microvm_network.parse_converged_slot_network(
+      text: test.claim.runner.runner_stored_receipt_machine_identity_witness.network_wire(host_word: "srv2"),
+      candidates: [],
+    ) {
+      gunbc.runner.runner_microvm_network.ConvergedSlotNetworkMalformed { cause: _ } => false
+      gunbc.runner.runner_microvm_network.ConvergedSlotNetworkParsed { receipt: r } =>
+        r.host == gunbc.fleet.fleet_host_identity.operator_host_c7e1f9
+    })
 }
 
 fn network_wire(host_word: String) -> String {
