@@ -4,7 +4,7 @@ fn claim(label: String, satisfied: Bool) -> Bool { satisfied }
 
 type RoadmapWitnessWetRun { result: Bool, swept: Bool, root: String }
 
-fn wet_owned(fn_with: fn(gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapEventCarrierScratch, gunbc.roadmap.roadmap_event_carrier.RoadmapEventCarrierLayout) -> Bool) -> RoadmapWitnessWetRun {
+fn wet_owned(fn_with: fn(gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapEventCarrierScratch, gunbc.roadmap.roadmap_event_carrier.RoadmapEventCarrierLayout, test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapEventCarrierScratch) -> Bool) -> RoadmapWitnessWetRun {
   match test.claim.roadmap.roadmap_event_carrier_fixture.roadmap_event_carrier_run_scoped(template: "/tmp/gunbc_operator_close_witness.XXXXXX" as std.types.NonEmptyStr, body: fn(scratch) { wet_owned_judgement(fn_with: fn_with, scratch: scratch) }) {
     test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapCarrierScopedMintRefused { detail: d } => {
       let _unjudged = claim("the wet scenario could not be minted: " + d, false)
@@ -14,25 +14,25 @@ fn wet_owned(fn_with: fn(gunbc.roadmap.roadmap_dashboard_instance.HostDashboardI
   }
 }
 
-fn wet_owned_judgement(fn_with: fn(gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapEventCarrierScratch, gunbc.roadmap.roadmap_event_carrier.RoadmapEventCarrierLayout) -> Bool, scratch: test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapEventCarrierScratch) -> Bool {
+fn wet_owned_judgement(fn_with: fn(gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapEventCarrierScratch, gunbc.roadmap.roadmap_event_carrier.RoadmapEventCarrierLayout, test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapEventCarrierScratch) -> Bool, scratch: test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapEventCarrierScratch) -> Bool {
   let instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance = test.claim.fabric.fabric_storage_fixture.fabric_fixture_instance(root: scratch.path)
   match test.claim.roadmap.roadmap_event_carrier_fixture.roadmap_event_carrier_provision(instance: instance, scratch: scratch) {
     test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapEventCarrierRefused { step: step, detail: detail } => {
       let _unjudged = test.claim.roadmap.roadmap_operator_close_retire_witness.claim("the wet event carrier could not be stood up at " + step + ": " + detail, false)
       false
     }
-    test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapEventCarrierReady { instance: provisioned, layout: layout } => match test.claim.fabric.fabric_storage_fixture.fabric_wet_store(members: gunbc.fabric.fabric_storage_file_store.fabric_storage_slots, instance: provisioned) {
+    test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapEventCarrierReady { instance: provisioned, layout: layout, scratch: returned } => match test.claim.fabric.fabric_storage_fixture.fabric_wet_store(members: gunbc.fabric.fabric_storage_file_store.fabric_storage_slots, instance: provisioned) {
       test.claim.fabric.fabric_storage_fixture.FabricWetStoreUnready { area: a, detail: d } => {
         let _unjudged = test.claim.roadmap.roadmap_operator_close_retire_witness.claim("the fabric store is not ready at " + (a as String) + ": " + d, false)
         false
       }
-      test.claim.fabric.fabric_storage_fixture.FabricWetStoreReady { store: _ } => fn_with(provisioned, scratch, layout)
+      test.claim.fabric.fabric_storage_fixture.FabricWetStoreReady { store: _ } => fn_with(provisioned, scratch, layout, returned)
     }
   }
 }
 
 fn wet(fn_with: fn(gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> Bool) -> Bool {
-  let run = test.claim.roadmap.roadmap_operator_close_retire_witness.wet_owned(fn_with: fn(instance, _scratch, _layout) { fn_with(instance) })
+  let run = test.claim.roadmap.roadmap_operator_close_retire_witness.wet_owned(fn_with: fn(instance, _scratch, _layout, _returned) { fn_with(instance) })
   run.result && run.swept
 }
 
@@ -303,6 +303,16 @@ test fn the_pre_ruling_three_field_red_control_round_trips_through_the_one_reade
   match gunbc.roadmap.roadmap_operator_acceptance.roadmap_operator_acceptance_parse_tail(lines: [line]) {
     gunbc.roadmap.roadmap_operator_acceptance.RoadmapAcceptanceTailOk { events: evs } =>
       claim("the pre-ruling three-field red_control line reads back through the one reader", count(evs) == 1)
+        && match evs.first() {
+          std.optional.Present { value: gunbc.roadmap.roadmap_model.AcceptanceRecorded { receipt: rec } } =>
+            test.claim.roadmap.roadmap_operator_close_retire_witness.claim("the decoded pre-ruling control keeps its witness module, its witness function and its day", match rec.red_control {
+              gunbc.roadmap.roadmap_status.RedControlExecuted { witness_module: wm, witness_fn: wf, executed_on: eo, observation: _ } => (wm as String) == "test.claim.roadmap.roadmap_red_control_tree_witness" && (wf as String) == "fixture" && (eo as String) == "2026-11-23"
+              _ => test.claim.roadmap.roadmap_operator_close_retire_witness.claim("the pre-ruling control decoded to another red_control shape", false)
+            })
+            && test.claim.roadmap.roadmap_operator_close_retire_witness.claim("writing the decoded receipt back gives the same line", gunbc.roadmap.roadmap_operator_acceptance.roadmap_operator_acceptance_receipt_line(receipt: rec) == line)
+          std.optional.Present { value: _ } => test.claim.roadmap.roadmap_operator_close_retire_witness.claim("the reader returned an event that is not an acceptance", false)
+          std.optional.Absent => test.claim.roadmap.roadmap_operator_close_retire_witness.claim("the reader claimed one event yet returned none", false)
+        }
     gunbc.roadmap.roadmap_operator_acceptance.RoadmapAcceptanceTailBad { line_index: _, detail: d } =>
       claim("the one reader refused the pre-ruling shape: " + (d as String), false)
   }
@@ -393,7 +403,11 @@ test fn a_merged_pr_close_lands_durably_reads_closed_on_reload_and_frees_its_chi
           }
           _ => claim("the twin close refused", false)
         })
-        let accepted = gunbc.roadmap.roadmap_authority.roadmap_node_id_set(["node-merged-ok" as std.types.NonEmptyStr as gunbc.roadmap.roadmap_model.RoadmapNodeId])
+        let parent_node = test.claim.roadmap.roadmap_operator_close_retire_witness.operator_node("node-merged-ok")
+        let accepted = gunbc.roadmap.roadmap_authority.roadmap_node_id_set(match reloaded {
+          gunbc.roadmap.roadmap_acceptance_history_carrier.RoadmapAcceptanceEventHistoryLoaded { replay: rp } => map(filter(rp.replayed.live, r => gunbc.roadmap.roadmap_model.receipt_matches_node(r: r, rn: parent_node)), _r => parent_node.node)
+          gunbc.roadmap.roadmap_acceptance_history_carrier.RoadmapAcceptanceEventHistoryLoadRefused { detail: _ } => [] as std.types.List<gunbc.roadmap.roadmap_model.RoadmapNodeId>
+        })
         let parents = std.algebra.map_insert(std.algebra.empty_map(), "node-child", ["node-merged-ok" as std.types.NonEmptyStr as gunbc.roadmap.roadmap_model.RoadmapNodeId])
         let e6 = claim("a dependent becomes ready once the parent is accepted",
           count(gunbc.roadmap.roadmap_authority.unmet_parents_in(n: operator_node("node-child"), parents: parents, accepted: accepted)) == 0)
@@ -443,7 +457,7 @@ test fn the_same_close_replays_the_first_recording_and_other_content_refuses() -
 }
 
 test fn an_unreadable_event_log_refuses_the_close_rather_than_appending_blind() -> Bool {
-  let run = test.claim.roadmap.roadmap_operator_close_retire_witness.wet_owned(fn_with: fn(instance, scratch, _layout) {
+  let run = test.claim.roadmap.roadmap_operator_close_retire_witness.wet_owned(fn_with: fn(instance, scratch, _layout, _returned) {
     let missing_log_root = concat(scratch.path, "/unreadable-close-log")
     let e0_before = test.claim.roadmap.roadmap_operator_close_retire_witness.claim("the carrier directory this row makes unreadable is not there before the call", test.claim.roadmap.roadmap_event_carrier_fixture.roadmap_carrier_path_is_absent(missing_log_root))
     let written = gunbc.roadmap.roadmap_operator_acceptance.roadmap_operator_close(
@@ -497,7 +511,7 @@ test fn a_duplicate_acceptance_of_one_node_refuses_the_whole_load_located() -> B
 }
 
 test fn the_writer_refuses_a_second_acceptance_of_a_node_and_the_log_keeps_the_first() -> Bool {
-  let run = test.claim.roadmap.roadmap_operator_close_retire_witness.wet_owned(fn_with: fn(instance, _scratch, _layout) { test.claim.roadmap.roadmap_operator_close_retire_witness.writer_second_refusal_witness(instance: instance) })
+  let run = test.claim.roadmap.roadmap_operator_close_retire_witness.wet_owned(fn_with: fn(instance, _scratch, _layout, _returned) { test.claim.roadmap.roadmap_operator_close_retire_witness.writer_second_refusal_witness(instance: instance) })
   run.result && run.swept
 }
 
@@ -526,6 +540,15 @@ fn writer_second_refusal_witness(instance: gunbc.roadmap.roadmap_dashboard_insta
               std.optional.Present { value: kept } => test.claim.roadmap.roadmap_operator_close_retire_witness.claim("the one event the log keeps is the first acceptance, its receipt the live one", kept == gunbc.roadmap.roadmap_operator_acceptance.roadmap_operator_acceptance_receipt_line(receipt: test.claim.roadmap.roadmap_operator_close_retire_witness.sample_receipt("node-duplicate")))
               std.optional.Absent => test.claim.roadmap.roadmap_operator_close_retire_witness.claim("the log lost its one acceptance", false)
             }
+            && match gunbc.roadmap.roadmap_operator_acceptance.roadmap_operator_close_history(layout: layout) {
+              gunbc.roadmap.roadmap_acceptance_history_carrier.RoadmapAcceptanceEventHistoryLoaded { replay: rp } =>
+                test.claim.roadmap.roadmap_operator_close_retire_witness.claim("after the refusal the only live acceptance on the log is the first receipt", count(filter(rp.replayed.live, lr => gunbc.roadmap.roadmap_model.acceptance_receipt_eq(a: lr, b: test.claim.roadmap.roadmap_operator_close_retire_witness.sample_receipt("node-duplicate")))) == 1 && count(rp.replayed.live) == 1)
+                  && test.claim.roadmap.roadmap_operator_close_retire_witness.claim("no revocation stands on the log after the refusal", count(rp.replayed.revoked) == 0 && count(filter(rp.events, e => match e {
+                  gunbc.roadmap.roadmap_model.AcceptanceRevoked { exact_prior_receipt: _, disposition: _, revoked_by: _, revoked_on: _, reason: _ } => true
+                  gunbc.roadmap.roadmap_model.AcceptanceRecorded { receipt: _ } => false
+                })) == 0)
+              gunbc.roadmap.roadmap_acceptance_history_carrier.RoadmapAcceptanceEventHistoryLoadRefused { detail: d } => test.claim.roadmap.roadmap_operator_close_retire_witness.claim("the log the writer refused on reads unreadable: " + d, false)
+            }
         gunbc.roadmap.roadmap_event_carrier.CarrierClosed { result: gunbc.roadmap.roadmap_event_carrier.EventAppended { id: _, published_as: _ }, close: _ } =>
           test.claim.roadmap.roadmap_operator_close_retire_witness.claim("the writer took a second live acceptance of one node into the log", false)
         gunbc.roadmap.roadmap_event_carrier.CarrierClosed { result: _, close: _ } =>
@@ -539,7 +562,7 @@ fn writer_second_refusal_witness(instance: gunbc.roadmap.roadmap_dashboard_insta
 }
 
 test fn the_history_read_never_answers_a_silent_empty() -> Bool {
-  let run = test.claim.roadmap.roadmap_operator_close_retire_witness.wet_owned(fn_with: fn(instance, scratch, _layout) {
+  let run = test.claim.roadmap.roadmap_operator_close_retire_witness.wet_owned(fn_with: fn(instance, scratch, _layout, _returned) {
     let missing_read_root = concat(scratch.path, "/unreadable-read")
     let e0_before = test.claim.roadmap.roadmap_operator_close_retire_witness.claim("the carrier directory this row reads unreadable is not there before the call", test.claim.roadmap.roadmap_event_carrier_fixture.roadmap_carrier_path_is_absent(missing_read_root))
     let clean = gunbc.roadmap.roadmap_operator_acceptance.roadmap_operator_close_history(layout: test.claim.roadmap.roadmap_operator_close_retire_witness.close_layout(instance))
@@ -561,7 +584,7 @@ test fn the_history_read_never_answers_a_silent_empty() -> Bool {
 }
 
 test fn a_closed_nodes_lineage_is_terminal_to_the_belt_and_unreadable_fails_closed() -> Bool {
-  let run = test.claim.roadmap.roadmap_operator_close_retire_witness.wet_owned(fn_with: fn(instance, scratch, _layout) {
+  let run = test.claim.roadmap.roadmap_operator_close_retire_witness.wet_owned(fn_with: fn(instance, scratch, _layout, _returned) {
     let missing_belt_root = concat(scratch.path, "/unreadable-belt")
     let e0_before = test.claim.roadmap.roadmap_operator_close_retire_witness.claim("the carrier directory this row reads unreadable is not there before the call", test.claim.roadmap.roadmap_event_carrier_fixture.roadmap_carrier_path_is_absent(missing_belt_root))
     let a = gunbc.roadmap.roadmap_operator_acceptance.roadmap_operator_close(
@@ -587,7 +610,7 @@ test fn a_closed_nodes_lineage_is_terminal_to_the_belt_and_unreadable_fails_clos
 }
 
 test fn a_terminal_lineage_owes_nothing_and_an_open_one_owes_the_unsettled_review() -> Bool {
-  let run = test.claim.roadmap.roadmap_operator_close_retire_witness.wet_owned(fn_with: fn(instance, _scratch, _layout) {
+  let run = test.claim.roadmap.roadmap_operator_close_retire_witness.wet_owned(fn_with: fn(instance, _scratch, _layout, _returned) {
     let base = test.claim.roadmap.roadmap_belt_actuate_witness.completed_attempt_progress(node_id: "node-belt-owed")
     let segments = [
       gunbc.roadmap.roadmap_workflow_stage.WorkflowSegment { kind: gunbc.roadmap.roadmap_workflow_stage.SubmissionWorkflowSegment, state: gunbc.roadmap.roadmap_workflow_stage.WorkflowSegmentComplete, detail: "committed" },
@@ -615,7 +638,7 @@ test fn a_terminal_lineage_owes_nothing_and_an_open_one_owes_the_unsettled_revie
 }
 
 test fn a_retired_nodes_lineage_is_terminal_to_the_belt() -> Bool {
-  let run = test.claim.roadmap.roadmap_operator_close_retire_witness.wet_owned(fn_with: fn(instance, _scratch, _layout) { test.claim.roadmap.roadmap_operator_close_retire_witness.retired_belt_lineage_witness(instance: instance) })
+  let run = test.claim.roadmap.roadmap_operator_close_retire_witness.wet_owned(fn_with: fn(instance, _scratch, _layout, _returned) { test.claim.roadmap.roadmap_operator_close_retire_witness.retired_belt_lineage_witness(instance: instance) })
   run.result && run.swept
 }
 
@@ -679,12 +702,12 @@ fn launch_gate_refusal_witness(instance: gunbc.roadmap.roadmap_dashboard_instanc
 }
 
 test fn the_launch_gate_refuses_a_retired_node_and_leaves_an_open_node_alone() -> Bool {
-  let run = test.claim.roadmap.roadmap_operator_close_retire_witness.wet_owned(fn_with: fn(instance, _scratch, _layout) { test.claim.roadmap.roadmap_operator_close_retire_witness.launch_gate_refusal_witness(instance: instance) })
+  let run = test.claim.roadmap.roadmap_operator_close_retire_witness.wet_owned(fn_with: fn(instance, _scratch, _layout, _returned) { test.claim.roadmap.roadmap_operator_close_retire_witness.launch_gate_refusal_witness(instance: instance) })
   run.result && run.swept
 }
 
 test fn the_wet_carrier_scenario_is_swept_after_the_launch_gate_claim() -> Bool {
-  let run = test.claim.roadmap.roadmap_operator_close_retire_witness.wet_owned(fn_with: fn(instance, _scratch, _layout) { test.claim.roadmap.roadmap_operator_close_retire_witness.launch_gate_refusal_witness(instance: instance) })
+  let run = test.claim.roadmap.roadmap_operator_close_retire_witness.wet_owned(fn_with: fn(instance, _scratch, _layout, _returned) { test.claim.roadmap.roadmap_operator_close_retire_witness.launch_gate_refusal_witness(instance: instance) })
   claim("the launch-gate claim judged true over the committed log", run.result)
     && claim("the run reported the scenario scratch it minted", string_length(s: run.root) > 0)
     && claim("the sweep of that scratch reported success", run.swept)
@@ -692,12 +715,13 @@ test fn the_wet_carrier_scenario_is_swept_after_the_launch_gate_claim() -> Bool 
 }
 
 test fn the_wet_carrier_admits_the_scenario_instance_it_was_handed() -> Bool {
-  let run = test.claim.roadmap.roadmap_operator_close_retire_witness.wet_owned(fn_with: fn(instance, scratch, layout) {
+  let run = test.claim.roadmap.roadmap_operator_close_retire_witness.wet_owned(fn_with: fn(instance, scratch, layout, returned) {
     match test.claim.roadmap.roadmap_event_carrier_fixture.roadmap_event_carrier_admission(scratch: scratch, instance: instance) {
       test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapCarrierStepRefused { step: step, detail: detail } => test.claim.roadmap.roadmap_operator_close_retire_witness.claim("the ownership gate refused the very instance the composition minted, at " + step + ": " + detail, false)
       test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapCarrierStepDone => test.claim.roadmap.roadmap_operator_close_retire_witness.claim("the ownership gate admitted the instance the composition minted for it", true)
         && test.claim.roadmap.roadmap_operator_close_retire_witness.claim("the layout provision returned names this instance's own repository", (layout.repo_root as String) == (instance.repo_root as String))
-        && test.claim.roadmap.roadmap_operator_close_retire_witness.claim("the layout provision returned stands its worktree inside the scratch it was minted into", std.algebra.string_contains(s: layout.worktree as String, pattern: scratch.path))
+        && test.claim.roadmap.roadmap_operator_close_retire_witness.claim("the layout provision returned names the worktree directory expected under the minted scratch", (layout.worktree as String) == concat(scratch.path, "/" + gunbc.roadmap.roadmap_event_carrier_directory.roadmap_events_worktree_child))
+        && test.claim.roadmap.roadmap_operator_close_retire_witness.claim("the carrier came back on the very scratch it was minted into", (returned.path as String) == (scratch.path as String))
         && test.claim.roadmap.roadmap_operator_close_retire_witness.claim("the repository the returned layout names really stands", test.claim.roadmap.roadmap_event_carrier_fixture.roadmap_carrier_path_is_present(path: layout.repo_root as String))
         && test.claim.roadmap.roadmap_operator_close_retire_witness.claim("the worktree the returned layout names really stands", test.claim.roadmap.roadmap_event_carrier_fixture.roadmap_carrier_path_is_present(path: layout.worktree as String))
     }
@@ -726,7 +750,7 @@ fn carrier_ownership_refusal_witness(instance: gunbc.roadmap.roadmap_dashboard_i
 }
 
 test fn the_wet_carrier_refuses_an_instance_it_does_not_own_and_sweeps_its_scenario() -> Bool {
-  let run = test.claim.roadmap.roadmap_operator_close_retire_witness.wet_owned(fn_with: fn(instance, scratch, _layout) { test.claim.roadmap.roadmap_operator_close_retire_witness.carrier_ownership_refusal_witness(instance: instance, scratch: scratch) })
+  let run = test.claim.roadmap.roadmap_operator_close_retire_witness.wet_owned(fn_with: fn(instance, scratch, _layout, _returned) { test.claim.roadmap.roadmap_operator_close_retire_witness.carrier_ownership_refusal_witness(instance: instance, scratch: scratch) })
   claim("the ownership refusal was judged", run.result)
     && claim("the run reported the scenario scratch it minted", string_length(s: run.root) > 0)
     && claim("the sweep of that scratch reported success", run.swept)
@@ -817,7 +841,14 @@ test fn a_retirement_ends_any_standing_and_nothing_moves_it_afterwards() -> Bool
     gunbc.roadmap.roadmap_event_log.NodeRetired { by: _, reason: _ } => claim("a retired node stays retired — no event moves it back", true)
     _ => claim("a later event moved a retired standing", false)
   }
-  let r4 = test.claim.roadmap.roadmap_operator_close_retire_witness.wet_owned(fn_with: fn(instance, _scratch, _layout) {
+  let e_retire2 = gunbc.roadmap.roadmap_event_log.roadmap_event_envelope(e: gunbc.roadmap.roadmap_event_log.RoadmapEvent {
+    identity: n, author: p, parent: std.optional.Present { value: e_late.id }, kind: gunbc.roadmap.roadmap_event_log.Retired { reason: "operator ended it a second time" as std.types.NonEmptyStr }, recorded_at: "2026-11-04T10:00:00Z" })
+  let even_later = gunbc.roadmap.roadmap_event_log.roadmap_issue_state(envs: [e_claimed, e_back, e_retire, e_late, e_retire2]).standing
+  let e5 = match even_later {
+    gunbc.roadmap.roadmap_event_log.NodeRetired { by: _, reason: r } => test.claim.roadmap.roadmap_operator_close_retire_witness.claim("a second retirement keeps the FIRST retirement's reason", (r as String) == "operator ended the work")
+    _ => test.claim.roadmap.roadmap_operator_close_retire_witness.claim("a second retirement moved the retired standing off NodeRetired", false)
+  }
+  let r4 = test.claim.roadmap.roadmap_operator_close_retire_witness.wet_owned(fn_with: fn(instance, _scratch, _layout, _returned) {
     let layout = test.claim.roadmap.roadmap_operator_close_retire_witness.close_layout(instance)
     match gunbc.roadmap.roadmap_issue_command.issue_command_apply(layout: layout,
       command: (gunbc.roadmap.roadmap_issue_command.RetireNode { subject: (gunbc.roadmap.roadmap_issue_command.IssueCommandSubject {
@@ -846,7 +877,7 @@ test fn a_retirement_ends_any_standing_and_nothing_moves_it_afterwards() -> Bool
     }
   })
   let e4 = r4.result && r4.swept
-  e1 && e2 && e3 && e4
+  e1 && e2 && e3 && e5 && e4
 }
 
 test fn the_close_route_refuses_anonymously_and_without_the_token() -> Bool {
@@ -866,7 +897,7 @@ test fn the_close_route_refuses_anonymously_and_without_the_token() -> Bool {
 }
 
 test fn the_close_route_refuses_an_unknown_node_and_refuses_an_unreadable_lane() -> Bool {
-  let run = test.claim.roadmap.roadmap_operator_close_retire_witness.wet_owned(fn_with: fn(_instance, scratch, _layout) {
+  let run = test.claim.roadmap.roadmap_operator_close_retire_witness.wet_owned(fn_with: fn(_instance, scratch, _layout, _returned) {
     let missing_lane_root = concat(scratch.path, "/unreadable-lane")
     let e0_before = test.claim.roadmap.roadmap_operator_close_retire_witness.claim("the carrier directory this row makes unreadable is not there before the call", test.claim.roadmap.roadmap_event_carrier_fixture.roadmap_carrier_path_is_absent(missing_lane_root))
     let unknown = gunbc.roadmap.roadmap_serve.serve_issue_close_response_over(
@@ -1111,13 +1142,26 @@ test fn a_close_by_note_is_read_as_an_attestation_and_needs_the_note() -> Bool {
   noted && blank && tested
 }
 
-fn return_choice(body: String) -> String {
-  match gunbc.roadmap.roadmap_serve.serve_return_choice(body: concat("key=op-return-1&expected_revision=rev-1&", body)) {
-    gunbc.roadmap.roadmap_serve.ReturnNamed { kind } => gunbc.roadmap.roadmap_event_log.roadmap_event_kind_word(k: kind)
-    gunbc.roadmap.roadmap_serve.ReturnRefused { why: _ } => "refused"
-  }
+fn return_result(body: String) -> gunbc.roadmap.roadmap_serve.ReturnChoice {
+  gunbc.roadmap.roadmap_serve.serve_return_choice(body: concat("key=op-return-1&expected_revision=rev-1&", body))
 }
 
 test fn a_return_names_its_choice_and_a_send_back_says_why() -> Bool {
-  map(["choice=again&note=", "choice=back&note=it%20does%20nothing", "choice=back&note=%20", "note=x"], b => return_choice(body: b)) == ["piece_recheck", "piece_rejected", "refused", "refused"]
+  let again = match test.claim.roadmap.roadmap_operator_close_retire_witness.return_result(body: "choice=again&note=") {
+    gunbc.roadmap.roadmap_serve.ReturnNamed { kind } => test.claim.roadmap.roadmap_operator_close_retire_witness.claim("the again choice names its kind", gunbc.roadmap.roadmap_event_log.roadmap_event_kind_word(k: kind) == "piece_recheck")
+    gunbc.roadmap.roadmap_serve.ReturnRefused { why: w } => test.claim.roadmap.roadmap_operator_close_retire_witness.claim("the again choice was refused: " + w, false)
+  }
+  let back = match test.claim.roadmap.roadmap_operator_close_retire_witness.return_result(body: "choice=back&note=it%20does%20nothing") {
+    gunbc.roadmap.roadmap_serve.ReturnNamed { kind } => test.claim.roadmap.roadmap_operator_close_retire_witness.claim("the back choice names its kind", gunbc.roadmap.roadmap_event_log.roadmap_event_kind_word(k: kind) == "piece_rejected")
+    gunbc.roadmap.roadmap_serve.ReturnRefused { why: w } => test.claim.roadmap.roadmap_operator_close_retire_witness.claim("the back choice was refused: " + w, false)
+  }
+  let blank = match test.claim.roadmap.roadmap_operator_close_retire_witness.return_result(body: "choice=back&note=%20") {
+    gunbc.roadmap.roadmap_serve.ReturnNamed { kind: _ } => test.claim.roadmap.roadmap_operator_close_retire_witness.claim("a send back without its reason named a kind", false)
+    gunbc.roadmap.roadmap_serve.ReturnRefused { why: w } => test.claim.roadmap.roadmap_operator_close_retire_witness.claim("the send back without its reason says why: " + w, w == "sending a piece back needs a reason")
+  }
+  let no_choice = match test.claim.roadmap.roadmap_operator_close_retire_witness.return_result(body: "note=x") {
+    gunbc.roadmap.roadmap_serve.ReturnNamed { kind: _ } => test.claim.roadmap.roadmap_operator_close_retire_witness.claim("a return with no choice named a kind", false)
+    gunbc.roadmap.roadmap_serve.ReturnRefused { why: w } => test.claim.roadmap.roadmap_operator_close_retire_witness.claim("a return with no choice says why: " + w, w == "choose back or again")
+  }
+  again && back && blank && no_choice
 }
