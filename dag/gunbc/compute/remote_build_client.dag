@@ -257,12 +257,25 @@ type DeliveryInterval {
 }
 
 type RemoteBuildDeliveryRecord {
-  interval: DeliveryInterval? = none
+  interval: DeliveryInterval?
   host: product.host_identity.HostIdentity
   commit: extdeps.git.object_store.GitObjectId
   payload_bytes: Int
   staging_cleanup: String?
   answer_by: std.types.EpochSecs?
+}
+
+fn remote_build_direct_delivery(
+  host: product.host_identity.HostIdentity,
+  commit: extdeps.git.object_store.GitObjectId,
+  payload_bytes: Int,
+  staging_cleanup: String?,
+  answer_by: std.types.EpochSecs?,
+) -> RemoteBuildDeliveryRecord {
+  RemoteBuildDeliveryRecord {
+    interval: none, host: host, commit: commit, payload_bytes: payload_bytes,
+    staging_cleanup: staging_cleanup, answer_by: answer_by,
+  }
 }
 
 fn remote_build_probe_host(context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext, candidate: gunbc.compute.remote_build.RemoteBuildCandidate) -> gunbc.compute.remote_build_placement.RemoteBuildSurveyed {
@@ -353,12 +366,12 @@ fn remote_build_send_to_host(context: gunbc.fleet.fleet_known_hosts_anchor.Fleet
           let cleanup = remote_build_release_payload(dir: payload.dir)
           RemoteBuildHostTry {
             answer: answer,
-            delivery: std.optional.Present { value: RemoteBuildDeliveryRecord {
+            delivery: std.optional.Present { value: remote_build_direct_delivery(
               host: candidate.host, commit: commit,
               payload_bytes: payload.size,
               staging_cleanup: cleanup,
               answer_by: answer_by,
-            } },
+            ) },
           }
         }
       }
@@ -1879,6 +1892,7 @@ fn remote_test_request_of(selection: gunbc.compute.test_selection.TestSelection)
 }
 
 type RemoteTestClaim {
+  measurement: gunbc.target_invocation.ClaimMeasurement?
   entry: String
   label: String
   verdict: gunbc.target_invocation.ClaimRouteVerdict
@@ -1966,7 +1980,7 @@ fn remote_test_claim_fold_step(step: RemoteTestClaimFoldStep, entry: String, c: 
         std.optional.Absent => remote_test_claim_dropped(step: step, drop: RemoteTestClaimDrop { position: step.seen + 1, label: label, cause: DropUnknownVerdictWord { word: word } })
         std.optional.Present { value: verdict } => match gunbc.compute.remote_build_wire.remote_build_claim_standing_of(claim: c) {
           gunbc.compute.remote_build_wire.RemoteBuildClaimStandingMalformed => remote_test_claim_dropped(step: step, drop: RemoteTestClaimDrop { position: step.seen + 1, label: label, cause: DropStandingMalformed })
-          gunbc.compute.remote_build_wire.RemoteBuildClaimStandingOf { standing } => RemoteTestClaimFoldStep { seen: step.seen + 1, kept: concat(step.kept, [RemoteTestClaim { entry: entry, label: label, verdict: verdict, eval_step_standing: standing }]), answered: concat(step.answered, [label]), drop: step.drop }
+          gunbc.compute.remote_build_wire.RemoteBuildClaimStandingOf { standing } => RemoteTestClaimFoldStep { seen: step.seen + 1, kept: concat(step.kept, [RemoteTestClaim { measurement: gunbc.compute.remote_build_wire.remote_build_claim_measurement(claim: c), entry: entry, label: label, verdict: verdict, eval_step_standing: standing }]), answered: concat(step.answered, [label]), drop: step.drop }
         }
       }
     }
@@ -2294,6 +2308,24 @@ fn remote_test_modules_without_reading(run: RemoteTestRounds) -> std.types.List<
   flat_map(run.modules, m => match m.reading { RemoteTestClaimsRead { claims: _ } => [] as std.types.List<String>  _ => [m.entry] })
 }
 
+fn remote_test_reading_cause(reading: RemoteTestReading) -> String? {
+  match reading {
+    RemoteTestClaimsRead { claims: _ } => none
+    RemoteTestTooBigForMemory { entry: _, cause } => std.optional.Present { value: join([gunbc.compute.work_ending.work_refusal_memory_grant_exceeded_word as String, ": ", cause], "") }
+    RemoteTestOverTimeGrant { entry: _, cause } => std.optional.Present { value: join([gunbc.compute.work_ending.work_refusal_time_grant_exceeded_word as String, ": ", cause], "") }
+    RemoteTestNotRun { entry: _, killed } => std.optional.Present { value: join([gunbc.compute.work_ending.work_refusal_claim_module_not_run_word as String, ": it never started, because ", killed, " was stopped at a grant of the same unit"], "") }
+    RemoteTestModuleRefusedByTheHost { entry: _, refusal, cause } => std.optional.Present { value: join([refusal, ": ", cause], "") }
+    RemoteTestNoReading { detail } => std.optional.Present { value: detail }
+  }
+}
+
+fn remote_test_modules_without_reading_causes(run: RemoteTestRounds) -> std.types.List<String> {
+  flat_map(run.modules, m => match remote_test_reading_cause(reading: m.reading) {
+    std.optional.Present { value: cause } => [join([m.entry, " (", cause, ")"], "")]
+    std.optional.Absent => [] as std.types.List<String>
+  })
+}
+
 fn remote_test_rounds_clean(run: RemoteTestRounds) -> Bool {
   all(run.rounds, r => remote_build_run_clean(run: r.run))
 }
@@ -2310,7 +2342,7 @@ fn remote_test_claim_json(c: RemoteTestClaim) -> extdeps.languages.json.emit.Jso
       extdeps.languages.json.emit.json_kv(key: "label", value: extdeps.languages.json.emit.json_string(s: c.label)),
       extdeps.languages.json.emit.json_kv(key: "verdict", value: extdeps.languages.json.emit.json_string(s: gunbc.target_invocation.claim_route_verdict_word(verdict: c.verdict))),
     ],
-    gunbc.compute.remote_build_wire.remote_build_claim_standing_members(standing: c.eval_step_standing),
+    gunbc.compute.remote_build_wire.remote_build_claim_reading_members(standing: c.eval_step_standing, measurement: c.measurement),
   ))
 }
 
@@ -2402,7 +2434,7 @@ fn remote_test_summary_line(run: RemoteTestRounds, receipt_path: String) -> Stri
   let finding = remote_test_finding(run: run)
   let over = remote_test_over_eval_step_budget(run: run)
   let unjudged = remote_test_eval_steps_unjudged(run: run)
-  let unread = remote_test_modules_without_reading(run: run)
+  let unread = remote_test_modules_without_reading_causes(run: run)
   let notsent = remote_test_not_sent_causes(run: run)
   let unclean = (match finding { gunbc.target_invocation.ClaimRouteEveryClaimHeld => true  _ => false }) && !remote_test_rounds_clean(run: run)
   join(flat_map([
@@ -2416,7 +2448,7 @@ fn remote_test_summary_line(run: RemoteTestRounds, receipt_path: String) -> Stri
     if count(over) == 0 { [] as std.types.List<String> } else { [concat("over the eval-step budget: ", join(map(over, o => join([o.label, " ", to_string(value: o.eval_steps), " > ", to_string(value: o.budget_steps)], "")), ", "))] },
     if count(notsent) == 0 { [] as std.types.List<String> } else { [concat("cause: ", join(notsent, "; "))] },
     if count(unjudged) == 0 { [] as std.types.List<String> } else { [concat("eval steps unjudged: ", join(unjudged, ", "))] },
-    if count(unread) == 0 { [] as std.types.List<String> } else { [concat("modules without a reading: ", join(unread, ", "))] },
+    if count(unread) == 0 { [] as std.types.List<String> } else { [concat("modules without a reading: ", join(unread, "; "))] },
     if unclean { ["a round did not end clean: its staged payload was not released"] } else { [] as std.types.List<String> },
     [concat("receipt ", receipt_path)],
   ], xs => xs), "; ")

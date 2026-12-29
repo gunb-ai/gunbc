@@ -87,6 +87,19 @@ fn paused_by(items: std.types.List<Item>, item: Item) -> std.types.List<String> 
   }
 }
 
+fn unowned_change(item: Item) -> Bool {
+  queued(item: item) && changed(item: item) && gunbc.roadmap.piece_history.worker(events: item.events) == ""
+}
+
+fn fixes_at_finish(item: Item, before_start: std.types.List<Pull>) -> Bool {
+  item.history.state == "open" || unowned_change(item: item)
+    || any(before_start, pr => pr.merged > item.history.after_merge && named(pr: pr, id: item.piece.id as String, finishes: true))
+}
+
+fn already_delivered(item: Item, pulls: std.types.List<Pull>) -> Bool {
+  any(deliveries(item: item, pulls: pulls), pr => pr.merged > item.history.after_merge && named(pr: pr, id: item.piece.id as String, finishes: true))
+}
+
 fn delivery_open(item: Item, pulls: std.types.List<Pull>) -> Bool {
   any(pulls, pr => pr.merged == 0 && named(pr: pr, id: item.piece.id as String, finishes: false))
 }
@@ -99,7 +112,8 @@ fn judgeable(items: std.types.List<Item>, pulls: std.types.List<Pull>, item: Ite
 fn finish_order(item: Item, pulls: std.types.List<Pull>) -> Int {
   let id = item.piece.id as String
   let merged = filter(deliveries(item: item, pulls: pulls), pr => pr.merged > item.history.after_merge)
-  if backlog(item: item) || changed(item: item) || count(item.piece.checks) == 0 || (item.history.state != "started" && !(queued(item: item) && delivery_changed(item: item, pulls: pulls))) || !any(merged, pr => named(pr: pr, id: id, finishes: true))
+  let waits = item.history.state == "started" || item.history.state == "open" || (queued(item: item) && (delivery_changed(item: item, pulls: pulls) || unowned_change(item: item)))
+  if backlog(item: item) || (changed(item: item) && !unowned_change(item: item)) || count(item.piece.checks) == 0 || !waits || !any(merged, pr => named(pr: pr, id: id, finishes: true))
     || delivery_open(item: item, pulls: pulls) { 0 }
   else { fold(merged, init: 0, f: (last, pr) => if pr.merged > last { pr.merged } else { last }) }
 }
@@ -126,6 +140,7 @@ fn export_item(item: Item, items: std.types.List<Item>, pulls: std.types.List<Pu
     extdeps.languages.json.emit.json_kv(key: "saved", value: h.saved),
     extdeps.languages.json.emit.json_kv(key: "backlog", value: extdeps.languages.json.emit.json_bool(b: backlog(item: item))),
     gunbc.roadmap.piece_history.integer_member(key: "after_merge", n: h.after_merge),
+    gunbc.roadmap.piece_history.integer_member(key: "finish_order", n: finish_order(item: item, pulls: pulls)),
     gunbc.roadmap.piece_history.integer_member(key: "sequence", n: gunbc.roadmap.piece_history.number(doc: h.finish, key: "sequence")),
     gunbc.roadmap.piece_history.list_member(key: "merges", values: gunbc.roadmap.piece_history.strings(doc: h.finish, key: "merges")),
     extdeps.languages.json.emit.json_kv(key: "judgeable", value: extdeps.languages.json.emit.json_bool(b: judgeable(items: items, pulls: pulls, item: item))),

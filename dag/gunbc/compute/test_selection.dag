@@ -212,12 +212,12 @@ type WitnessStanding
   | WitnessDeclined { function: String, policy: HomePolicyDecline }
 
 fn witness_standing(module_path: String, function: String, debt: std.types.Map<String, Bool>) -> WitnessStanding {
-  match v2.workflow.required_floor.first_module_prefix_match(module_path: module_path, prefixes: v2.workflow.required_floor.long_home_prefixes()) {
-    v2.workflow.required_floor.ModulePrefixMatched { prefix } => WitnessDeclined { function: function, policy: DeclinedLongHome { prefix: prefix } }
-    v2.workflow.required_floor.ModulePrefixUnmatched =>
-      match v2.workflow.required_floor.first_module_prefix_match(module_path: module_path, prefixes: v2.workflow.required_floor.fixture_home_prefixes()) {
-        v2.workflow.required_floor.ModulePrefixMatched { prefix } => WitnessDeclined { function: function, policy: DeclinedFixtureHome { prefix: prefix } }
-        v2.workflow.required_floor.ModulePrefixUnmatched =>
+  match gunbc.compute.claim_homes.first_module_prefix_match(module_path: module_path, prefixes: gunbc.compute.claim_homes.long_home_prefixes()) {
+    gunbc.compute.claim_homes.ModulePrefixMatched { prefix } => WitnessDeclined { function: function, policy: DeclinedLongHome { prefix: prefix } }
+    gunbc.compute.claim_homes.ModulePrefixUnmatched =>
+      match gunbc.compute.claim_homes.first_module_prefix_match(module_path: module_path, prefixes: gunbc.compute.claim_homes.fixture_home_prefixes()) {
+        gunbc.compute.claim_homes.ModulePrefixMatched { prefix } => WitnessDeclined { function: function, policy: DeclinedFixtureHome { prefix: prefix } }
+        gunbc.compute.claim_homes.ModulePrefixUnmatched =>
           if std.algebra.map_contains_key(m: debt, key: join([module_path, ".", function], "")) {
             WitnessDeclined { function: function, policy: DeclinedCostDebt }
           } else {
@@ -363,7 +363,7 @@ fn test_selection_refusal_text(cause: TestSelectionRefusal) -> String {
       join(["no-test-fn: ", pattern, " reaches ", to_string(value: count(modules)), " module(s) (", join(paths, ", "), ") but none declares a test fn or test data it names; their claims are ", join(map(modules, m => extdeps.bazel.target_pattern.render_target_pattern(pattern: module_pattern(module_path: m))), ", ")], "")
     SelectionAllDeclined { pattern, long_home, fixture_home, cost_debt, declined } =>
       join([
-        "all-declined: the floor's home policy (v2.workflow.required_floor, v2.workflow.floor_cost_debt) declines every claim ", pattern, " names -- ",
+        "all-declined: the remote test home policy declines every claim ", pattern, " names -- ",
         to_string(value: long_home), " by long home, ", to_string(value: fixture_home), " by fixture home, ", to_string(value: cost_debt), " by the cost-debt roster: ",
         join(declined, "; "),
       ], "")

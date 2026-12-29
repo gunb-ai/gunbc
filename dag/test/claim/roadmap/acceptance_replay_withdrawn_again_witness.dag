@@ -1,0 +1,79 @@
+module test.claim.roadmap.acceptance_replay_withdrawn_again_witness
+
+
+test fn an_acceptance_recorded_again_can_be_withdrawn_again_and_the_four_steps_replay() -> Bool {
+  let receipt = test.claim.roadmap.roadmap_typed_handback_witness.live_acceptance_receipt()
+  let recorded = gunbc.roadmap.roadmap_model.roadmap_acceptance_line_of_receipt(receipt: receipt)
+  let withdrawn = test.claim.roadmap.roadmap_typed_handback_witness.revocation_line(receipt: receipt)
+  let accepted = test.claim.roadmap.roadmap_typed_handback_witness.acceptance_envelope(receipt: receipt)
+  let first_withdrawal = test.claim.roadmap.roadmap_typed_handback_witness.revocation_envelope(
+    after: accepted, receipt: receipt, disposition: gunbc.roadmap.roadmap_model.AcceptanceNodeReopensActiveFrontier)
+  let accepted_again = test.claim.roadmap.roadmap_typed_handback_witness.acceptance_envelope_after(
+    after: first_withdrawal, receipt: receipt, at: "2026-12-27T03:00:00Z")
+  let envelopes = [accepted, first_withdrawal, accepted_again]
+  let three_steps = [recorded, withdrawn, recorded]
+  let four_steps = [recorded, withdrawn, recorded, withdrawn]
+  let the_recorded_again_acceptance_is_live = match gunbc.roadmap.roadmap_model.replay_acceptance_history(events: three_steps) {
+    std.optional.Present { value: s } => count(s.live) == 1 && count(s.revoked) == 1
+    std.optional.Absent => false
+  }
+  let the_second_withdrawal_replays_its_own_step = match gunbc.roadmap.roadmap_model.replay_acceptance_history(events: three_steps) {
+    std.optional.Present { value: s } => match gunbc.roadmap.roadmap_model.replay_acceptance_event(state: s, event: withdrawn) {
+      std.optional.Present { value: after } => count(after.live) == 0 && count(after.revoked) == 2
+      std.optional.Absent => false
+    }
+    std.optional.Absent => false
+  }
+  let the_nodes_own_history_admits_it = match gunbc.roadmap.roadmap_event_log.roadmap_acceptance_history_admission(envs: envelopes, line: withdrawn) {
+    gunbc.roadmap.roadmap_event_log.AcceptanceHistoryAdmitted => true
+    _ => false
+  }
+  let the_append_admits_it = gunbc.roadmap.roadmap_event_log.roadmap_event_admitted_after(
+    envs: envelopes, event: test.claim.roadmap.roadmap_typed_handback_witness.revocation_event(receipt: receipt))
+  let all_four_steps_replay = match gunbc.roadmap.roadmap_model.replay_acceptance_history(events: four_steps) {
+    std.optional.Present { value: s } => count(s.live) == 0 && count(s.revoked) == 2
+    std.optional.Absent => false
+  }
+  let the_four_step_history_keeps_its_integrity = match gunbc.roadmap.roadmap_model.acceptance_history_integrity_verdict(history: four_steps, prior_history: []) {
+    gunbc.roadmap.roadmap_model.AcceptanceHistoryIntegrityHolds => true
+    _ => false
+  }
+  the_recorded_again_acceptance_is_live
+    && the_second_withdrawal_replays_its_own_step
+    && the_nodes_own_history_admits_it
+    && the_append_admits_it
+    && all_four_steps_replay
+    && the_four_step_history_keeps_its_integrity
+}
+
+test fn a_withdrawal_right_after_a_withdrawal_is_refused() -> Bool {
+  let receipt = test.claim.roadmap.roadmap_typed_handback_witness.live_acceptance_receipt()
+  let recorded = gunbc.roadmap.roadmap_model.roadmap_acceptance_line_of_receipt(receipt: receipt)
+  let withdrawn = test.claim.roadmap.roadmap_typed_handback_witness.revocation_line(receipt: receipt)
+  let accepted = test.claim.roadmap.roadmap_typed_handback_witness.acceptance_envelope(receipt: receipt)
+  let first_withdrawal = test.claim.roadmap.roadmap_typed_handback_witness.revocation_envelope(
+    after: accepted, receipt: receipt, disposition: gunbc.roadmap.roadmap_model.AcceptanceNodeReopensActiveFrontier)
+  let envelopes = [accepted, first_withdrawal]
+  let two_steps = [recorded, withdrawn]
+  let the_first_withdrawal_leaves_nothing_live = match gunbc.roadmap.roadmap_model.replay_acceptance_history(events: two_steps) {
+    std.optional.Present { value: s } => count(s.live) == 0 && count(s.revoked) == 1
+    std.optional.Absent => false
+  }
+  let the_second_withdrawal_refuses_its_own_step = match gunbc.roadmap.roadmap_model.replay_acceptance_history(events: two_steps) {
+    std.optional.Present { value: s } => match gunbc.roadmap.roadmap_model.replay_acceptance_event(state: s, event: withdrawn) {
+      std.optional.Absent => true
+      std.optional.Present { value: _ } => false
+    }
+    std.optional.Absent => false
+  }
+  let the_nodes_own_history_refuses_it = match gunbc.roadmap.roadmap_event_log.roadmap_acceptance_history_admission(envs: envelopes, line: withdrawn) {
+    gunbc.roadmap.roadmap_event_log.AcceptanceHistoryRefused => true
+    _ => false
+  }
+  let the_append_refuses_it = !gunbc.roadmap.roadmap_event_log.roadmap_event_admitted_after(
+    envs: envelopes, event: test.claim.roadmap.roadmap_typed_handback_witness.revocation_event(receipt: receipt))
+  the_first_withdrawal_leaves_nothing_live
+    && the_second_withdrawal_refuses_its_own_step
+    && the_nodes_own_history_refuses_it
+    && the_append_refuses_it
+}
