@@ -539,20 +539,19 @@ data wet_second_sol_capture_subject: gunbc.machine_intake.sol_capture.SolCapture
 test fn the_capture_binding_and_record_rules_follow_a_second_subject() -> Bool {
   let dir = scratch_dir()
   let capture = concat(dir, "/capture")
-  let second = gunbc.machine_intake.sol_capture
-  let bound = second.bind_capture_to_attempt(subject: wet_second_sol_capture_subject, capture_path: capture)
+  let bound = gunbc.machine_intake.sol_capture.bind_capture_to_attempt(subject: wet_second_sol_capture_subject, capture_path: capture)
   let sidecars_exist = extdeps.filesystem.filesystem_io.Filesystem.Read(path: concat(capture, wet_second_sol_capture_subject.client_suffix)).success
     && extdeps.filesystem.filesystem_io.Filesystem.Read(path: concat(capture, wet_second_sol_capture_subject.incident_suffix)).success
     && extdeps.filesystem.filesystem_io.Filesystem.Read(path: concat(capture, wet_second_sol_capture_subject.workflow_suffix)).success
   let _cap = extdeps.filesystem.filesystem_io.Filesystem.Write(path: capture, content: "line one\n").success
   let _cl = extdeps.filesystem.filesystem_io.Filesystem.Write(path: concat(capture, wet_second_sol_capture_subject.client_suffix), content: "client line\n").success
-  let recorded = second.sol_teardown_record(subject: wet_second_sol_capture_subject, capture_path: capture, act: "SOL deactivate for the second board")
+  let recorded = gunbc.machine_intake.sol_capture.sol_teardown_record(subject: wet_second_sol_capture_subject, capture_path: capture, act: "SOL deactivate for the second board")
   let snap = read_or_empty(path: concat(capture, wet_second_sol_capture_subject.pre_teardown_suffix))
   let csnap = read_or_empty(path: concat(concat(capture, wet_second_sol_capture_subject.client_suffix), wet_second_sol_capture_subject.pre_teardown_suffix))
   let events = read_or_empty(path: concat(capture, wet_second_sol_capture_subject.workflow_suffix))
   let pid_path = concat(dir, "/second.pid")
   let _p = extdeps.filesystem.filesystem_io.Filesystem.Write(path: pid_path, content: "424242 424242\n").success
-  let foreign = match second.sol_release_owned(subject: wet_second_sol_capture_subject, pid_path: pid_path) { second.SolReleaseForeignRecord { record: _, receipt: _ } => true  _ => false }
+  let foreign = match gunbc.machine_intake.sol_capture.sol_release_owned(subject: wet_second_sol_capture_subject, pid_path: pid_path) { gunbc.machine_intake.sol_capture.SolReleaseForeignRecord { record: _, receipt: _ } => true  _ => false }
   let pid_left = extdeps.filesystem.filesystem_io.Filesystem.Read(path: pid_path).success
   let _removed = extdeps.shell.shell.Remove.RecursiveForce(path: dir)
   bound && sidecars_exist && recorded
