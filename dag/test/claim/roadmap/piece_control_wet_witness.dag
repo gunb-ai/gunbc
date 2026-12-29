@@ -1,0 +1,75 @@
+module test.claim.roadmap.piece_control_wet_witness
+
+
+data paths: gunbc.roadmap.piece_control.Paths = gunbc.roadmap.piece_control.Paths { shown: ["src", "test", "plan"], hidden: ["plan"], tests: ["test"] }
+
+fn git(dir: String, args: std.types.List<String>) -> String {
+  match gunbc.roadmap.piece_control.git(dir: dir, args: args) { gunbc.roadmap.piece_control.Done { text } => text  gunbc.roadmap.piece_control.Stopped { step, reason } => join(["stopped ", step, " ", reason], "") }
+}
+
+fn put(repo: String, files: std.types.List<String>, text: String) -> String {
+  let wrote = all(files, f => extdeps.filesystem.filesystem_io.Filesystem.Write(path: join([repo, "/", f], ""), content: concat(text, "\n")).success)
+  let added = git(dir: repo, args: ["add", "-A"])
+  let made = git(dir: repo, args: ["-c", "user.name=t", "-c", "user.email=t@localhost", "commit", "-q", "-m", text])
+  if wrote && added == "" && made == "" { git(dir: repo, args: ["rev-parse", "HEAD"]) } else { join(["not made ", added, made], "") }
+}
+
+fn folders(paths: std.types.List<String>) -> Bool {
+  extdeps.gunbc.gunbc.WitnessBin.Run(workdir: "/" as std.types.FilePath, bin_path: "/usr/bin/mkdir" as std.types.FilePath, args: concat(["-p"], paths), expect: gunbc.output_policy.OutcomeIsData).success
+}
+
+fn built(root: String, name: String, main: String, merges: std.types.List<String>) -> gunbc.roadmap.piece_control.Control {
+  let dir = join([root, "/", name], "")
+  if !folders(paths: [dir]) { gunbc.roadmap.piece_control.ControlFailed { step: "fixture", reason: dir } }
+  else { gunbc.roadmap.piece_control.build(source: concat(root, "/repo"), evidence: concat(root, "/evidence.git"), dir: dir, main: main, merges: merges, paths: paths) }
+}
+
+fn said(c: gunbc.roadmap.piece_control.Control) -> String {
+  match c {
+    gunbc.roadmap.piece_control.ControlReady { main: _, control: _, red_at: _, change: _ } => "ready"
+    gunbc.roadmap.piece_control.ControlUnusable { why } => why
+    gunbc.roadmap.piece_control.ControlFailed { step, reason } => join([step, ": ", reason], "")
+  }
+}
+
+fn ready_holds(root: String, c: gunbc.roadmap.piece_control.Control, main: String) -> Bool {
+  match c {
+    gunbc.roadmap.piece_control.ControlReady { main: current, control, red_at, change } => {
+      let at = path => git(dir: control, args: ["show", concat("HEAD:", path)])
+      at("src/a") == "old" && at("src/other") == "other" && at("test/t") == "new" && at("plan/p") == "new"
+        && git(dir: control, args: ["rev-parse", "HEAD"]) == red_at && git(dir: control, args: ["status", "--porcelain"]) == ""
+        && git(dir: current, args: ["rev-parse", "HEAD"]) == main && git(dir: current, args: ["show", "HEAD:src/a"]) == "new"
+        && git(dir: concat(root, "/evidence.git"), args: ["show", "-s", "--format=%P", concat("refs/heads/red-control/", red_at)]) == main
+        && std.algebra.string_contains(s: change, pattern: "src/a") && !std.algebra.string_contains(s: change, pattern: "plan/p") && !std.algebra.string_contains(s: change, pattern: "src/other")
+    }
+    _ => false
+  }
+}
+
+fn judged(root: String) -> Bool {
+  let repo = concat(root, "/repo")
+  let setup = map([["init", "-q", "-b", "main", repo], ["init", "-q", "--bare", concat(root, "/evidence.git")]], a => git(dir: root, args: a))
+  let ready_folders = folders(paths: map(["/src", "/test", "/plan"], d => concat(repo, d)))
+  let base = put(repo: repo, files: ["src/a", "test/t", "plan/p"], text: "old")
+  let work = put(repo: repo, files: ["src/a", "test/t", "plan/p"], text: "new")
+  let tests_only = put(repo: repo, files: ["test/t2"], text: "more")
+  let main = put(repo: repo, files: ["src/other"], text: "other")
+  let ready = built(root: root, name: "one", main: main, merges: [work])
+  let unusable = built(root: root, name: "two", main: main, merges: [tests_only])
+  let absent = built(root: root, name: "three", main: base, merges: [work])
+  let later = put(repo: repo, files: ["src/a"], text: "later")
+  let stuck = built(root: root, name: "four", main: later, merges: [work])
+  let none_named = built(root: root, name: "five", main: later, merges: [])
+  setup == ["", ""] && ready_folders && ready_holds(root: root, c: ready, main: main)
+    && said(c: unusable) == "The work changed only tests or files the reading model is not shown"
+    && said(c: absent) == "selection: the change is not on main"
+    && said(c: stuck) == "The work could not be undone on top of main"
+    && said(c: none_named) == "selection: invalid checkout selection"
+}
+
+test fn the_control_lacks_the_work_and_nothing_else() -> Bool {
+  match test.claim.roadmap.roadmap_event_carrier_fixture.roadmap_event_carrier_run_scoped(template: "/tmp/gunbc_piece_control_witness.XXXXXX" as std.types.NonEmptyStr, body: fn(scratch) { judged(root: scratch.path as String) }) {
+    test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapCarrierScopedMintRefused { detail: _ } => false
+    test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapCarrierScopedRan { judged, sweep: _, root: _, torn_down } => judged && torn_down
+  }
+}
