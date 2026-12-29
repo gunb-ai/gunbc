@@ -133,3 +133,29 @@ test fn the_sampling_entrance_refuses_a_refused_registry_and_says_so() -> Bool {
     gunbc.bmc.altrad8ud_rail_power.SamplingAdmitted { host: _, samples: _, pause: _ } => false
   }
 }
+
+test fn another_board_is_admitted_with_its_own_numbers() -> Bool {
+  match gunbc.bmc.altrad8ud_rail_power.admit_sampling(host: "butch", samples: 3, pause_seconds: 15) {
+    gunbc.bmc.altrad8ud_rail_power.SamplingAdmitted { host: h, samples: n, pause: p } =>
+      (h.host.identity as String) == (gunbc.fleet.fleet_host_identity.operator_host_3598aa as String)
+        && std.nat.nat_to_decimal_string(value: n) == "3"
+        && std.nat.nat_to_decimal_string(value: std.measure.measure_count(m: p)) == "15"
+    gunbc.bmc.altrad8ud_rail_power.SamplingRefused { cause: _ } => false
+  }
+}
+
+test fn a_machine_that_is_not_one_of_the_boards_is_refused_by_the_board_list() -> Bool {
+  match gunbc.hostname_allocation.resolve_host_selector(selector: "damien") {
+    gunbc.hostname_allocation.HostSelectorResolved { host: named } =>
+      (named as String) == (gunbc.fleet.fleet_host_identity.operator_host_183527 as String)
+        && match gunbc.bmc.altrad8ud_rail_power.admit_sampling(host: "damien", samples: 3, pause_seconds: 15) {
+          gunbc.bmc.altrad8ud_rail_power.SamplingRefused { cause: c } =>
+            std.algebra.string_contains(s: c, pattern: "no ALTRAD8UD host is named")
+              && !std.algebra.string_contains(s: c, pattern: "no machine is named")
+          gunbc.bmc.altrad8ud_rail_power.SamplingAdmitted { host: _, samples: _, pause: _ } => false
+        }
+    gunbc.hostname_allocation.HostSelectorUnknown { selector: _ } => false
+    gunbc.hostname_allocation.HostSelectorAmbiguous { selector: _, candidates: _ } => false
+    gunbc.hostname_allocation.HostSelectorRegistryRefused { key: _ } => false
+  }
+}
