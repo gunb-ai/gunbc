@@ -105,9 +105,11 @@ fn remote_build_ready_setup_refusal(ready: RemoteBuildReadyHost) -> gunbc.comput
   if remote_build_setup_check_admits(setup: ready.setup) { none } else { std.optional.Present { value: gunbc.compute.remote_build.HostSetupCheckFails { findings: remote_build_setup_check_fails(setup: ready.setup) } } }
 }
 
-fn remote_build_surveyed_setup(surveyed: std.types.List<RemoteBuildSurveyed>, host: product.host_identity.HostIdentity) -> gunbc.compute.remote_build_wire.RemoteBuildSetupStanding? {
-  surveyed |> flat_map(s => match s { SurveyedReady { ready } => if ready.candidate.host == host { [ready.setup] } else { [] }  SurveyedAnswered { attempt: _ } => [] }) |> first
+fn remote_build_placed_setup(placement: RemoteBuildPlacementOrder, host: product.host_identity.HostIdentity) -> gunbc.compute.remote_build_wire.RemoteBuildSetupStanding? {
+  placement.ready |> filter(r => r.candidate.host == host) |> map(r => r.setup) |> first
 }
+
+data remote_build_placed_setup_unread: String = "remote-build placement ordered a host its survey holds no ready reading for, so its setup standing is unread and nothing is sent"
 
 fn remote_build_setup_standing_word(setup: gunbc.compute.remote_build_wire.RemoteBuildSetupStanding) -> String {
   match setup {
@@ -236,6 +238,7 @@ fn remote_build_placement_refusal_text(result: std.decision.RealizationSelection
 type RemoteBuildPlacementOrder {
   order: std.types.List<gunbc.compute.remote_build.RemoteBuildCandidate>
   set_aside: std.types.List<gunbc.compute.remote_build.RemoteBuildAttempt>
+  ready: std.types.List<RemoteBuildReadyHost>
 }
 
 type RemoteBuildPlacementRound {
@@ -287,7 +290,7 @@ fn remote_build_placement_order(surveyed: std.types.List<RemoteBuildSurveyed>) -
   let ready = surveyed |> flat_map(s => match s { SurveyedReady { ready } => [ready]  SurveyedAnswered { attempt: _ } => [] })
   let answered = surveyed |> flat_map(s => match s { SurveyedAnswered { attempt } => [attempt]  SurveyedReady { ready: _ } => [] })
   let ranked = fold(ready, init: RemoteBuildPlacementRound { remaining: ready, order: [], set_aside: [] }, f: fn(acc, round) { remote_build_placement_round(acc: acc) })
-  RemoteBuildPlacementOrder { order: ranked.order, set_aside: concat(answered, ranked.set_aside) }
+  RemoteBuildPlacementOrder { order: ranked.order, set_aside: concat(answered, ranked.set_aside), ready: ready }
 }
 
 fn remote_build_placed_step(placement: RemoteBuildPlacementOrder, sends: std.types.List<gunbc.compute.remote_build.RemoteBuildAttempt>) -> gunbc.compute.remote_build.RemoteBuildStep {

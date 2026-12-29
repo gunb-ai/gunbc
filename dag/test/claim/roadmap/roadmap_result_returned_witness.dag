@@ -1,6 +1,5 @@
 module test.claim.roadmap.roadmap_result_returned_witness
 
-
 data rr_attempt: String = "feedfacefeedface"
 
 fn rr_node() -> gunbc.roadmap.roadmap_model.RoadmapNodeId { "result-returned-node" as gunbc.roadmap.roadmap_model.RoadmapNodeId }
@@ -26,7 +25,7 @@ fn rr_ev(identity: gunbc.planning.piece.MintedIdentity, kind: gunbc.roadmap.road
 }
 
 fn rr_claim_by(identity: gunbc.planning.piece.MintedIdentity, requester: gunbc.roadmap.roadmap_event_log.EventPrincipal, parent: gunbc.roadmap.roadmap_event_log.RoadmapEventId?, at: String) -> gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope {
-  rr_ev(identity: identity, kind: gunbc.roadmap.roadmap_event_log.Claimed { assignee: rr_fabric(), return_to: requester , grain: Pathless }, parent: parent, author: requester, at: at)
+  test.claim.roadmap.roadmap_result_returned_witness.rr_ev(identity: identity, kind: gunbc.roadmap.roadmap_event_log.Claimed { assignee: test.claim.roadmap.roadmap_result_returned_witness.rr_fabric(), return_to: requester , grain: gunbc.roadmap.roadmap_model.Pathless }, parent: parent, author: requester, at: at)
 }
 
 fn rr_claim(identity: gunbc.planning.piece.MintedIdentity) -> gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope {
@@ -64,9 +63,7 @@ fn rr_standing_is_pending(handoff: gunbc.roadmap.roadmap_submission.CandidateHan
 fn rr_joined_to(join: gunbc.roadmap.roadmap_result_returned.ResultRequestJoin, claim: gunbc.roadmap.roadmap_event_log.RoadmapEventId, principal: gunbc.roadmap.roadmap_event_log.EventPrincipal) -> Bool {
   match join {
     gunbc.roadmap.roadmap_result_returned.ResultRequestJoined { claim: c, return_to } => (c as String) == (claim as String) && return_to == principal
-    gunbc.roadmap.roadmap_result_returned.ResultRequestNone { reason: _ } => false
     gunbc.roadmap.roadmap_result_returned.ResultRequestUnjoinable { reason: _ } => false
-    gunbc.roadmap.roadmap_result_returned.ResultRequestUnreadable { reason: _ } => false
   }
 }
 
@@ -155,10 +152,10 @@ test fn a_launch_binds_the_claim_its_dispatch_decision_carried() -> Bool {
   let no_such_claim = all(["0000000000000000" as gunbc.roadmap.roadmap_event_log.RoadmapEventId, foreign.id, note.id], id =>
     rr_binding_refused_at(a: gunbc.roadmap.roadmap_attempt_request_binding.attempt_request_binding_admission(request: gunbc.roadmap.roadmap_attempt_request_binding.LaunchForClaim { node: rr_node(), claim: id }, node_id: rr_node(), read: gunbc.roadmap.roadmap_event_carrier.EventsRead { identity: rr_identity(), envelopes: [c1, c2, note] }), step: "request-claim"))
   let autonomous_refuses = rr_binding_refused_at(
-    a: gunbc.roadmap.roadmap_attempt_request_binding.attempt_request_binding_admission(request: gunbc.roadmap.roadmap_attempt_request_binding.LaunchAutonomous { grain: Pathless }, node_id: rr_node(), read: log),
+    a: gunbc.roadmap.roadmap_attempt_request_binding.attempt_request_binding_admission(request: gunbc.roadmap.roadmap_attempt_request_binding.LaunchAutonomous { grain: gunbc.roadmap.roadmap_model.Pathless }, node_id: test.claim.roadmap.roadmap_result_returned_witness.rr_node(), read: log),
     step: "request-autonomous")
   let autonomous_refuses_even_unreadable = rr_binding_refused_at(
-    a: gunbc.roadmap.roadmap_attempt_request_binding.attempt_request_binding_admission(request: gunbc.roadmap.roadmap_attempt_request_binding.LaunchAutonomous { grain: Pathless }, node_id: rr_node(), read: gunbc.roadmap.roadmap_event_carrier.EventsReadRefused { identity: rr_identity(), step: "sync/fetch", reason: "exit 128" }),
+    a: gunbc.roadmap.roadmap_attempt_request_binding.attempt_request_binding_admission(request: gunbc.roadmap.roadmap_attempt_request_binding.LaunchAutonomous { grain: gunbc.roadmap.roadmap_model.Pathless }, node_id: test.claim.roadmap.roadmap_result_returned_witness.rr_node(), read: gunbc.roadmap.roadmap_event_carrier.EventsReadRefused { identity: test.claim.roadmap.roadmap_result_returned_witness.rr_identity(), step: "sync/fetch", reason: "exit 128" }),
     step: "request-autonomous")
   bound_to_c1 && other_issue && no_such_claim && autonomous_refuses && autonomous_refuses_even_unreadable
 }
@@ -240,31 +237,30 @@ test fn a_later_claim_or_release_does_not_change_the_attempts_requester() -> Boo
   let c1 = rr_claim_by(identity: rr_identity(), requester: rr_alice(), parent: none, at: "t1")
   let c2 = rr_claim_by(identity: rr_identity(), requester: rr_bob(), parent: Present { value: c1.id }, at: "t2")
   let released = rr_ev(identity: rr_identity(), kind: gunbc.roadmap.roadmap_event_log.Released, parent: Present { value: c1.id }, author: rr_alice(), at: "t2")
-  rr_joined_to(join: gunbc.roadmap.roadmap_result_returned.result_request_join(binding: rr_bound(claim: c1.id), node_envelopes: [c1, c2]), claim: c1.id, principal: rr_alice())
-    && rr_joined_to(join: gunbc.roadmap.roadmap_result_returned.result_request_join(binding: rr_bound(claim: c1.id), node_envelopes: [c1, released]), claim: c1.id, principal: rr_alice())
+  test.claim.roadmap.roadmap_result_returned_witness.rr_joined_to(join: gunbc.roadmap.roadmap_result_returned.result_claim_join(node_envelopes: [c1, c2], claim: c1.id), claim: c1.id, principal: test.claim.roadmap.roadmap_result_returned_witness.rr_alice())
+    && test.claim.roadmap.roadmap_result_returned_witness.rr_joined_to(join: gunbc.roadmap.roadmap_result_returned.result_claim_join(node_envelopes: [c1, released], claim: c1.id), claim: c1.id, principal: test.claim.roadmap.roadmap_result_returned_witness.rr_alice())
+    && test.claim.roadmap.roadmap_result_returned_witness.rr_precheck_owed(p: gunbc.roadmap.roadmap_result_returned.result_return_precheck(identity: test.claim.roadmap.roadmap_result_returned_witness.rr_identity(), attempt_key: test.claim.roadmap.roadmap_result_returned_witness.rr_attempt, binding: test.claim.roadmap.roadmap_result_returned_witness.rr_bound(claim: c1.id), envelopes: [c1, c2]), claim: c1.id)
+    && test.claim.roadmap.roadmap_result_returned_witness.rr_precheck_owed(p: gunbc.roadmap.roadmap_result_returned.result_return_precheck(identity: test.claim.roadmap.roadmap_result_returned_witness.rr_identity(), attempt_key: test.claim.roadmap.roadmap_result_returned_witness.rr_attempt, binding: test.claim.roadmap.roadmap_result_returned_witness.rr_bound(claim: c1.id), envelopes: [c1, released]), claim: c1.id)
 }
 
 test fn an_attempt_without_a_request_or_with_a_lost_claim_is_told_apart() -> Bool {
   let claim = rr_claim(identity: rr_identity())
   let note = rr_ev(identity: rr_identity(), kind: gunbc.roadmap.roadmap_event_log.Progress { note: "started" as std.types.NonEmptyStr }, parent: Present { value: claim.id }, author: rr_fabric(), at: "t2")
   let foreign = rr_claim(identity: rr_other_identity())
-  let unjoinable = all([rr_bound(claim: "0000000000000000" as gunbc.roadmap.roadmap_event_log.RoadmapEventId), rr_bound(claim: foreign.id), rr_bound(claim: note.id)], b => match gunbc.roadmap.roadmap_result_returned.result_request_join(binding: b, node_envelopes: [claim, note]) {
-    gunbc.roadmap.roadmap_result_returned.ResultRequestUnjoinable { reason } => string_length(s: reason) > 0
-    gunbc.roadmap.roadmap_result_returned.ResultRequestJoined { claim: _, return_to: _ } => false
-    gunbc.roadmap.roadmap_result_returned.ResultRequestNone { reason: _ } => false
-    gunbc.roadmap.roadmap_result_returned.ResultRequestUnreadable { reason: _ } => false
+  let unjoinable = all([test.claim.roadmap.roadmap_result_returned_witness.rr_bound(claim: "0000000000000000" as gunbc.roadmap.roadmap_event_log.RoadmapEventId), test.claim.roadmap.roadmap_result_returned_witness.rr_bound(claim: foreign.id), test.claim.roadmap.roadmap_result_returned_witness.rr_bound(claim: note.id)], b => match gunbc.roadmap.roadmap_result_returned.result_return_precheck(identity: test.claim.roadmap.roadmap_result_returned_witness.rr_identity(), attempt_key: test.claim.roadmap.roadmap_result_returned_witness.rr_attempt, binding: b, envelopes: [claim, note]) {
+    gunbc.roadmap.roadmap_result_returned.ResultPrecheckSettled { outcome: gunbc.roadmap.roadmap_result_returned.ResultReturnFailed { node_id: _, attempt_key: _, step, reason } } => step == "claim" && string_length(s: reason) > 0
+    gunbc.roadmap.roadmap_result_returned.ResultPrecheckSettled { outcome: _ } => false
+    gunbc.roadmap.roadmap_result_returned.ResultPrecheckOwed { binding: _ } => false
   })
-  let no_request = all([gunbc.roadmap.roadmap_attempt_request_record.RequestBindingAbsent, gunbc.roadmap.roadmap_attempt_request_record.RequestBindingRead { binding: gunbc.roadmap.roadmap_attempt_request_record.RequestAutonomous }], b => match gunbc.roadmap.roadmap_result_returned.result_request_join(binding: b, node_envelopes: [claim, note]) {
-    gunbc.roadmap.roadmap_result_returned.ResultRequestNone { reason } => string_length(s: reason) > 0
-    gunbc.roadmap.roadmap_result_returned.ResultRequestJoined { claim: _, return_to: _ } => false
-    gunbc.roadmap.roadmap_result_returned.ResultRequestUnjoinable { reason: _ } => false
-    gunbc.roadmap.roadmap_result_returned.ResultRequestUnreadable { reason: _ } => false
+  let no_request = all([gunbc.roadmap.roadmap_attempt_request_record.RequestBindingAbsent, gunbc.roadmap.roadmap_attempt_request_record.RequestBindingRead { binding: gunbc.roadmap.roadmap_attempt_request_record.RequestAutonomous }], b => match gunbc.roadmap.roadmap_result_returned.result_return_precheck(identity: test.claim.roadmap.roadmap_result_returned_witness.rr_identity(), attempt_key: test.claim.roadmap.roadmap_result_returned_witness.rr_attempt, binding: b, envelopes: [claim, note]) {
+    gunbc.roadmap.roadmap_result_returned.ResultPrecheckSettled { outcome: gunbc.roadmap.roadmap_result_returned.ResultReturnNoRequest { node_id: _, attempt_key: _, reason } } => string_length(s: reason) > 0
+    gunbc.roadmap.roadmap_result_returned.ResultPrecheckSettled { outcome: _ } => false
+    gunbc.roadmap.roadmap_result_returned.ResultPrecheckOwed { binding: _ } => false
   })
-  let unreadable = match gunbc.roadmap.roadmap_result_returned.result_request_join(binding: (gunbc.roadmap.roadmap_attempt_request_record.RequestBindingUnreadable { reason: "denied" }), node_envelopes: [claim, note]) {
-    gunbc.roadmap.roadmap_result_returned.ResultRequestUnreadable { reason } => string_contains(s: reason, pattern: "denied")
-    gunbc.roadmap.roadmap_result_returned.ResultRequestJoined { claim: _, return_to: _ } => false
-    gunbc.roadmap.roadmap_result_returned.ResultRequestNone { reason: _ } => false
-    gunbc.roadmap.roadmap_result_returned.ResultRequestUnjoinable { reason: _ } => false
+  let unreadable = match gunbc.roadmap.roadmap_result_returned.result_return_precheck(identity: test.claim.roadmap.roadmap_result_returned_witness.rr_identity(), attempt_key: test.claim.roadmap.roadmap_result_returned_witness.rr_attempt, binding: (gunbc.roadmap.roadmap_attempt_request_record.RequestBindingUnreadable { reason: "denied" }), envelopes: [claim, note]) {
+    gunbc.roadmap.roadmap_result_returned.ResultPrecheckSettled { outcome: gunbc.roadmap.roadmap_result_returned.ResultReturnFailed { node_id: _, attempt_key: _, step, reason } } => step == "request-binding" && string_contains(s: reason, pattern: "denied")
+    gunbc.roadmap.roadmap_result_returned.ResultPrecheckSettled { outcome: _ } => false
+    gunbc.roadmap.roadmap_result_returned.ResultPrecheckOwed { binding: _ } => false
   }
   let lost_claim_fails_the_pass = match gunbc.roadmap.roadmap_result_returned.result_return_precheck(identity: rr_identity(), attempt_key: rr_attempt, binding: rr_bound(claim: "0000000000000000" as gunbc.roadmap.roadmap_event_log.RoadmapEventId), envelopes: [claim, note]) {
     gunbc.roadmap.roadmap_result_returned.ResultPrecheckSettled { outcome: gunbc.roadmap.roadmap_result_returned.ResultReturnFailed { node_id: _, attempt_key: _, step, reason: _ } } => step == "claim"
@@ -297,7 +293,11 @@ test fn an_answered_attempt_is_already_returned_only_for_the_same_binding_and_ou
     gunbc.roadmap.roadmap_result_returned.ResultReturnAppend { binding: _, outcome: _ } => false
     gunbc.roadmap.roadmap_result_returned.ResultReturnRefused { step: _, reason: _ } => false
   }
-  let other_outcome = rr_decision_refused_at(d: gunbc.roadmap.roadmap_result_returned.result_return_decision(binding: rr_binding(claim: c1.id), outcome: rr_published(), envelopes: history), step: "result-duplicate")
+  let other_outcome = match gunbc.roadmap.roadmap_result_returned.result_return_decision(binding: test.claim.roadmap.roadmap_result_returned_witness.rr_binding(claim: c1.id), outcome: test.claim.roadmap.roadmap_result_returned_witness.rr_published(), envelopes: history) {
+    gunbc.roadmap.roadmap_result_returned.ResultReturnAppend { binding: b, outcome: o } => b == test.claim.roadmap.roadmap_result_returned_witness.rr_binding(claim: c1.id) && o == test.claim.roadmap.roadmap_result_returned_witness.rr_published()
+    gunbc.roadmap.roadmap_result_returned.ResultAlreadyReturned { id: _ } => false
+    gunbc.roadmap.roadmap_result_returned.ResultReturnRefused { step: _, reason: _ } => false
+  }
   let other_claim = rr_decision_refused_at(d: gunbc.roadmap.roadmap_result_returned.result_return_decision(binding: rr_binding(claim: c2.id), outcome: rr_failed(), envelopes: history), step: "result-duplicate")
   let other = gunbc.roadmap.roadmap_event_log.RoadmapResultBinding { identity: rr_identity(), attempt: "0ther0ther0ther00" as std.types.NonEmptyStr, claim: c2.id }
   let another_attempt_appends = match gunbc.roadmap.roadmap_result_returned.result_return_decision(binding: other, outcome: rr_failed(), envelopes: history) {
@@ -305,7 +305,16 @@ test fn an_answered_attempt_is_already_returned_only_for_the_same_binding_and_ou
     gunbc.roadmap.roadmap_result_returned.ResultAlreadyReturned { id: _ } => false
     gunbc.roadmap.roadmap_result_returned.ResultReturnRefused { step: _, reason: _ } => false
   }
-  same && other_outcome && other_claim && another_attempt_appends
+  let published = test.claim.roadmap.roadmap_result_returned_witness.rr_result(identity: test.claim.roadmap.roadmap_result_returned_witness.rr_identity(), attempt: test.claim.roadmap.roadmap_result_returned_witness.rr_attempt, claim: c1.id, outcome: test.claim.roadmap.roadmap_result_returned_witness.rr_published(), parent: c2.id, at: "t4")
+  let lone_history = [c1, c2, published]
+  let lone_same = match gunbc.roadmap.roadmap_result_returned.result_return_decision(binding: test.claim.roadmap.roadmap_result_returned_witness.rr_binding(claim: c1.id), outcome: test.claim.roadmap.roadmap_result_returned_witness.rr_published(), envelopes: lone_history) {
+    gunbc.roadmap.roadmap_result_returned.ResultAlreadyReturned { id } => (id as String) == (published.id as String)
+    gunbc.roadmap.roadmap_result_returned.ResultReturnAppend { binding: _, outcome: _ } => false
+    gunbc.roadmap.roadmap_result_returned.ResultReturnRefused { step: _, reason: _ } => false
+  }
+  let lone_other_head_refused = test.claim.roadmap.roadmap_result_returned_witness.rr_decision_refused_at(d: gunbc.roadmap.roadmap_result_returned.result_return_decision(binding: test.claim.roadmap.roadmap_result_returned_witness.rr_binding(claim: c1.id), outcome: gunbc.roadmap.roadmap_event_log.ResultPublished { pr: "https://github.com/gunb-ai/gunbc/pull/12210" as std.types.NonEmptyStr, head: "9f1c2d7" as std.types.NonEmptyStr }, envelopes: lone_history), step: "result-duplicate")
+  let lone_handed_back_refused = test.claim.roadmap.roadmap_result_returned_witness.rr_decision_refused_at(d: gunbc.roadmap.roadmap_result_returned.result_return_decision(binding: test.claim.roadmap.roadmap_result_returned_witness.rr_binding(claim: c1.id), outcome: gunbc.roadmap.roadmap_event_log.ResultHandedBack { reason: "the person asked for the work back" as std.types.NonEmptyStr }, envelopes: lone_history), step: "result-duplicate")
+  same && other_outcome && other_claim && another_attempt_appends && lone_same && lone_other_head_refused && lone_handed_back_refused
 }
 
 fn rr_authority_refused_at(a: gunbc.roadmap.roadmap_event_carrier.RoadmapResultAuthority, step: String) -> Bool {

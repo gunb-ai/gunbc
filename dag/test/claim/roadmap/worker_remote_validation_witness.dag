@@ -1,0 +1,39 @@
+module test.claim.roadmap.worker_remote_validation_witness
+
+
+fn checkout_receipt() -> String {
+  "dag/std/disposition.dag"
+}
+
+fn validation_outcome(exit: std.process.ProcessExit) -> gunbc.harness.harness_tool.HarnessToolOutcome {
+  gunbc.harness.harness_tool.harness_validation_outcome(exit: exit, receipt_path: checkout_receipt())
+}
+
+test fn a_client_exit_of_zero_reaches_the_worker_as_zero_with_the_receipt() -> Bool {
+  let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: checkout_receipt())
+  let outcome = validation_outcome(exit: std.process.ExitSuccess)
+  read.success
+    && read.content != ""
+    && !gunbc.harness.harness_tool.harness_outcome_is_error(outcome: outcome)
+    && gunbc.harness.harness_tool.harness_outcome_text(outcome: outcome) == concat(read.content, "\n[exit 0]")
+}
+
+test fn a_client_exit_of_one_reaches_the_worker_as_one_and_is_not_read_as_success() -> Bool {
+  let did_not_hold = std.process.ExitFailure {
+    code: extdeps.process.posix_exit.exit_code_general_error,
+    reason: "1 claims: 0 HELD, 1 DID-NOT-HOLD, 0 UNOBSERVED",
+  }
+  let outcome = validation_outcome(exit: did_not_hold)
+  gunbc.harness.harness_tool.harness_outcome_is_error(outcome: outcome)
+    && gunbc.harness.harness_tool.harness_outcome_text(outcome: outcome) == "1 claims: 0 HELD, 1 DID-NOT-HOLD, 0 UNOBSERVED\n[exit 1]"
+}
+
+test fn a_client_exit_of_two_reaches_the_worker_as_two_and_keeps_the_reason() -> Bool {
+  let ran_nothing = std.process.ExitFailure {
+    code: 2,
+    reason: "gunbc test: no claim was observed and nothing was run",
+  }
+  let outcome = validation_outcome(exit: ran_nothing)
+  gunbc.harness.harness_tool.harness_outcome_is_error(outcome: outcome)
+    && gunbc.harness.harness_tool.harness_outcome_text(outcome: outcome) == "gunbc test: no claim was observed and nothing was run\n[exit 2]"
+}

@@ -74,6 +74,7 @@ fn rehearsal_fixture_ingress(handler: String, answer: gunbc.live_deploy.served_i
     wall_limit: std.evaluation_budget.LimitSet { limit: std.measure.positive_millisecond(count: std.measure.positive_measure_count(predecessor: 4999)) },
     startup_bound: gunbc.live_deploy.service_ready.live_deploy_service_ready_poll_bound,
     probe: gunbc.live_deploy.served_ingress.ServedIngressProbe { path: rehearsal_fixture_probe_path, answer: answer },
+    delivery: gunbc.live_deploy.served_ingress.ReleaseBound,
   }
 }
 
@@ -87,6 +88,7 @@ fn rehearse_fixture(handler: String, answer: gunbc.live_deploy.served_ingress.Se
     },
     ingress: rehearsal_fixture_ingress(handler: handler, answer: answer),
     dir: tmp.path as String,
+    bindings: gunbc.live_deploy.startup_rehearsal.rehearsal_base_bindings(user: "rehearsal", dir: tmp.path as String),
   )
   let _ = extdeps.shell.shell.Remove.RecursiveForce(path: tmp.path)
   rehearsal

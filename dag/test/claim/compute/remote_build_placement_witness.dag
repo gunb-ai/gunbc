@@ -279,7 +279,7 @@ test fn an_unresolved_name_on_the_request_leg_is_proven_unsent_and_moves_on() ->
   let answer = gunbc.compute.remote_build.remote_build_answer_from_exit(exit_code: extdeps.ssh.session.ssh_client_error_exit_status, stdout: "", stderr: w_unresolved_stderr())
   w_names_unresolved(a: gunbc.compute.remote_build.RemoteBuildAttempt { host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, answer: answer }, host: gunbc.fleet.fleet_host_identity.operator_host_ab7230)
     && gunbc.compute.remote_build.remote_build_answer_moves_on(a: answer)
-    && match gunbc.compute.remote_build_placement.remote_build_placed_step(placement: (gunbc.compute.remote_build_placement.RemoteBuildPlacementOrder { order: [w_candidate(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230), w_candidate(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a)], set_aside: [] }), sends: [(gunbc.compute.remote_build.RemoteBuildAttempt { host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, answer: answer })]) {
+    && match gunbc.compute.remote_build_placement.remote_build_placed_step(placement: (gunbc.compute.remote_build_placement.RemoteBuildPlacementOrder { order: [w_candidate(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230), w_candidate(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a)], set_aside: [], ready: [] }), sends: [(gunbc.compute.remote_build.RemoteBuildAttempt { host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, answer: answer })]) {
          gunbc.compute.remote_build.RemoteBuildTryHost { candidate } => candidate.host == gunbc.fleet.fleet_host_identity.operator_host_74c35a
          _ => false
        }
@@ -369,7 +369,7 @@ test fn a_door_host_whose_setup_check_holds_is_still_placed() -> Bool {
   let healthy = gunbc.fleet.fleet_host_identity.operator_host_ab7230
   let placed = gunbc.compute.remote_build_placement.remote_build_placement_order(surveyed: [w_door_with(host: healthy, held: 0, findings: [w_kept_systemd, gunbc.compute.restricted_compile_host_standing.restricted_compile_kernel_finding(approval: gunbc.compute.restricted_compile_host_standing.KernelReleaseApproved)])])
   w_order_hosts(p: placed) == [healthy as String]
-    && match gunbc.compute.remote_build_placement.remote_build_surveyed_setup(surveyed: [w_door_with(host: healthy, held: 0, findings: [w_kept_systemd])], host: healthy) {
+    && match gunbc.compute.remote_build_placement.remote_build_placed_setup(placement: placed, host: healthy) {
       std.optional.Present { value: setup } => gunbc.compute.remote_build_placement.remote_build_setup_standing_word(setup: setup) == "holds"
       std.optional.Absent => false
     }
@@ -380,7 +380,7 @@ test fn a_door_that_reports_no_setup_standing_is_placed_and_its_receipt_says_unr
   let old_door = w_ready_body(host: host, line: "seats 0 8")
   let placed = gunbc.compute.remote_build_placement.remote_build_placement_order(surveyed: [old_door])
   w_order_hosts(p: placed) == [host as String]
-    && match gunbc.compute.remote_build_placement.remote_build_surveyed_setup(surveyed: [old_door], host: host) {
+    && match gunbc.compute.remote_build_placement.remote_build_placed_setup(placement: placed, host: host) {
       std.optional.Present { value: setup } =>
         gunbc.compute.remote_build_placement.remote_build_setup_standing_word(setup: setup) == "unreported"
       std.optional.Absent => false

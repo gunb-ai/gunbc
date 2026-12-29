@@ -508,45 +508,51 @@ fn live_deploy_service_ready_once_for_deploy(
           reason: gunbc.ci.ci_deploy_access.deploy_access_decision_reason(d: verdict),
         },
       }
-    std.access.Permit => {
-      let bundle = gunbc.roadmap.roadmap_site_surface_observe.roadmap_site_tree_surface_bundle()
-      service_readiness_with_served_roadmap_readiness(
-        fingerprint: service_readiness_with_tailnet_door(
-          loopback: observe_service_readiness_from_healthz(
-            read: live_deploy_healthz_get_for_port(
-              port: gunbc.live_deploy.spec.deployment_plan_listen_port(spec: spec),
-              spec: spec,
-              transport: transport,
-            ),
-            bundle: bundle,
-            expected_revision: candidate.revision,
-            expected_surface_identity: candidate.expected_surface_identity,
-          ),
-          door_socket: gunbc.live_deploy.spec.deployment_tailnet_door_socket(names: spec.names),
-          door: fn() {
-            match gunbc.live_deploy.spec.deployment_tailnet_door_socket(names: spec.names) {
-              std.optional.Absent => gunbc.readiness.Pending { cause: ServiceProbeUnanswered { detail: "this deployment has no tailnet door" } }
-              std.optional.Present { value: socket } =>
-                observe_service_readiness_from_healthz(
-                  read: live_deploy_healthz_get_for_socket(socket: socket, spec: spec, transport: transport),
-                  bundle: bundle,
-                  expected_revision: candidate.revision,
-                  expected_surface_identity: candidate.expected_surface_identity,
-                )
-            }
-          },
-        ),
-        candidate: candidate,
-        reply: fn() {
-          live_deploy_roadmap_serve_readiness_get(
-            port: gunbc.live_deploy.spec.deployment_plan_listen_port(spec: spec),
-            spec: spec,
-            transport: transport,
-          )
-        },
-      )
-    }
+    std.access.Permit => live_deploy_service_ready_once_over(spec: spec, candidate: candidate, transport: transport)
   }
+}
+
+fn live_deploy_service_ready_once_over(
+  spec: gunbc.live_deploy.spec.DeploymentSpec,
+  candidate: gunbc.live_deploy.candidate_identity.CandidateRelease,
+  transport: gunbc.host.host_effect.HostEffectTransport,
+) -> ServiceReadiness {
+  let bundle = gunbc.roadmap.roadmap_site_surface_observe.roadmap_site_tree_surface_bundle()
+  service_readiness_with_served_roadmap_readiness(
+    fingerprint: service_readiness_with_tailnet_door(
+      loopback: observe_service_readiness_from_healthz(
+        read: live_deploy_healthz_get_for_port(
+          port: gunbc.live_deploy.spec.deployment_plan_listen_port(spec: spec),
+          spec: spec,
+          transport: transport,
+        ),
+        bundle: bundle,
+        expected_revision: candidate.revision,
+        expected_surface_identity: candidate.expected_surface_identity,
+      ),
+      door_socket: gunbc.live_deploy.spec.deployment_tailnet_door_socket(names: spec.names),
+      door: fn() {
+        match gunbc.live_deploy.spec.deployment_tailnet_door_socket(names: spec.names) {
+          std.optional.Absent => gunbc.readiness.Pending { cause: ServiceProbeUnanswered { detail: "this deployment has no tailnet door" } }
+          std.optional.Present { value: socket } =>
+            observe_service_readiness_from_healthz(
+              read: live_deploy_healthz_get_for_socket(socket: socket, spec: spec, transport: transport),
+              bundle: bundle,
+              expected_revision: candidate.revision,
+              expected_surface_identity: candidate.expected_surface_identity,
+            )
+        }
+      },
+    ),
+    candidate: candidate,
+    reply: fn() {
+      live_deploy_roadmap_serve_readiness_get(
+        port: gunbc.live_deploy.spec.deployment_plan_listen_port(spec: spec),
+        spec: spec,
+        transport: transport,
+      )
+    },
+  )
 }
 
 fn live_deploy_service_ready_once_for_bundle(

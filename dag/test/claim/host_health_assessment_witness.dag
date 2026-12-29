@@ -60,7 +60,7 @@ fn present(c: Int) -> product.host_health.TemperatureSample {
 fn srv2_goal(baseline: product.host_health.HostHealthBaselineBasis) -> product.host_health.HostHealthGoal {
   product.host_health.host_health_goal(
     host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9,
-    fans: product.fan_tach_health.fan_tach_goal(expectation: gunbc.fleet.fleet_fan_tach_expectation.srv2_fan_tach_expectation, minimum_rotating: rotating_floor),
+    fans: product.fan_tach_health.fan_tach_goal(expectation: gunbc.fleet.fleet_fan_tach_observation.srv2_expectation_when_its_windows_were_read, minimum_rotating: rotating_floor),
     temperatures: product.host_health.TemperatureRosterDeclared { sensors: [cited(sensor: "TEMP_SOC", critical: 105)] },
     baseline: baseline,
   )
@@ -235,7 +235,7 @@ test fn zero_celsius_unavailable_disabled_and_absent_remain_distinct() -> Bool {
 test fn an_unestablished_limit_is_never_green_and_a_cited_one_diverges_above_it() -> Bool {
   let unestablished = product.host_health.host_health_goal(
     host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9,
-    fans: product.fan_tach_health.fan_tach_goal(expectation: gunbc.fleet.fleet_fan_tach_expectation.srv2_fan_tach_expectation, minimum_rotating: rotating_floor),
+    fans: product.fan_tach_health.fan_tach_goal(expectation: gunbc.fleet.fleet_fan_tach_observation.srv2_expectation_when_its_windows_were_read, minimum_rotating: rotating_floor),
     temperatures: product.host_health.TemperatureRosterDeclared { sensors: [product.host_health.TemperatureExpectation { sensor: "TEMP_SOC", limit: extdeps.cited_field.NeedsReading { read_obligation: "witness: limit unread" } }] },
     baseline: product.host_health.NoPriorBaseline,
   )
@@ -267,7 +267,7 @@ fn carries_limit_exceeded(goal: product.host_health.HostHealthGoal, observed: pr
 test fn an_uncited_limit_is_neither_a_wall_nor_a_green() -> Bool {
   let goal = product.host_health.host_health_goal(
     host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9,
-    fans: product.fan_tach_health.fan_tach_goal(expectation: gunbc.fleet.fleet_fan_tach_expectation.srv2_fan_tach_expectation, minimum_rotating: rotating_floor),
+    fans: product.fan_tach_health.fan_tach_goal(expectation: gunbc.fleet.fleet_fan_tach_observation.srv2_expectation_when_its_windows_were_read, minimum_rotating: rotating_floor),
     temperatures: product.host_health.TemperatureRosterDeclared { sensors: [uncited(sensor: "TEMP_SOC", critical: 100)] },
     baseline: product.host_health.NoPriorBaseline,
   )

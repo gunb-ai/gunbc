@@ -285,7 +285,7 @@ fn materialize_known_hosts_anchor(root: String, attempt: FleetSshAttemptIdentity
         }
       } else {
         KnownHostsRefused {
-          first: join(["known-hosts materialization refused: readback of ", path as String, " failed -- ", std.algebra.trim(s: back.error)], ""),
+          first: gunbc.fleet.fleet_known_hosts_anchor.known_hosts_readback_failure_text(path: path),
           more: [],
         }
       }
@@ -502,6 +502,11 @@ fn anchored_ssh_target(host: product.host_identity.HostIdentity, principal: std.
     std.optional.Absent => SshTargetRefused { endpoint: host as String, refusal: TargetAnchorRowAbsent { host: host as String } }
     std.optional.Present { value: row } => SshTargetResolved { target: SshTarget { address: row.address, principal: principal } }
   }
+}
+
+fn known_host_rows_checked_for(target: gunbc.fleet.fleet_known_hosts_anchor.SshTarget) -> std.types.List<gunbc.fleet.fleet_host_keys.KnownHostKeyRow> {
+  let field = extdeps.ssh.known_hosts.known_hosts_host_field(address: target.address) as String
+  filter(gunbc.fleet.fleet_known_hosts_anchor.known_hosts_file_rows(), k => gunbc.fleet.fleet_host_keys.known_host_row_field(k: k) == field)
 }
 
 fn ssh_target_refusal_text(endpoint: String, refusal: SshTargetRefusal) -> String {
@@ -939,6 +944,10 @@ fn fleet_ssh_multiplex_directory_path_for(runner_temp: String) -> String {
   join([runner_temp, "/", fleet_ssh_multiplex_directory_name], "")
 }
 
+fn known_hosts_readback_failure_text(path: std.types.NonEmptyStr) -> String {
+  join(["known-hosts materialization refused: readback of ", path as String, " failed"], "")
+}
+
 fn fleet_ssh_multiplex_directory_admitted(
   path: String,
   created: Bool,
@@ -949,20 +958,20 @@ fn fleet_ssh_multiplex_directory_admitted(
   if !fleet_ssh_multiplex_directory_fits(path: path, multiplexing: fleet_ssh_multiplexing) {
     FleetSshMultiplexRefused { cause: join(["the multiplex directory ", path, " leaves no room for a control socket inside sun_path"], "") }
   } else { if mode_text != "700" {
-    FleetSshMultiplexRefused { cause: join(["the multiplex directory ", path, " reads mode ", mode_text, ", not 700"], "") }
+    FleetSshMultiplexRefused { cause: join(["the multiplex directory ", path, " does not read mode 700"], "") }
   } else { if owner == "" || owner != runner_temp_owner {
-    FleetSshMultiplexRefused { cause: join(["the multiplex directory ", path, " is owned by ", owner, ", not by the RUNNER_TEMP owner ", runner_temp_owner], "") }
+    FleetSshMultiplexRefused { cause: join(["the multiplex directory ", path, " is not owned by the RUNNER_TEMP owner"], "") }
   } else {
     FleetSshMultiplexReady {
       directory: fleet_ssh_multiplex_directory_seal(path: path as std.types.NonEmptyStr),
-      receipt: join(["multiplex directory ", path, if created { " created" } else { " adopted" }, " mode=700 owner=", owner], ""),
+      receipt: join(["multiplex directory ", path, if created { " created" } else { " adopted" }, " mode=700, owned by the RUNNER_TEMP owner"], ""),
     }
   } } }
 }
 
 fn materialize_fleet_ssh_multiplex_directory() -> FleetSshMultiplexPreparation {
-  let runner_temp = match extdeps.shell.shell.Env.Get(name: fleet_ssh_multiplex_runner_temp_env as std.types.NonEmptyStr).value {
-    std.optional.Present { value: v } => std.algebra.trim(s: v)
+  let runner_temp = match gunbc.environment_value.environment_value_trimmed(name: fleet_ssh_multiplex_runner_temp_env as std.types.NonEmptyStr) {
+    std.optional.Present { value: v } => v
     std.optional.Absent => ""
   }
   if runner_temp == "" {
@@ -1202,4 +1211,8 @@ fn fabric_rail_known_host_rows() -> std.types.List<gunbc.fleet.fleet_host_keys.K
         provenance: k.provenance,
       }]
     })
+}
+
+fn fleet_ssh_armed_command(armed: FleetSshArmedLeg) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(program: extdeps.ssh.openssh_client_commands.openssh_client_program(), arguments: armed.client_args)
 }

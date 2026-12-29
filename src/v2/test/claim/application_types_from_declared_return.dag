@@ -1,0 +1,197 @@
+module v2.test.claim.application_types_from_declared_return
+
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+data atd_decided_argument_call: String = "module p\n\ntype D {\n  seen: Int\n  reason: Bool\n}\n\nfn mk(x: Int) -> D {\n  D { seen: x, reason: true }\n}\n\nfn r() -> Bool {\n  mk(x: 1).reason\n}\n"
+
+data atd_wrong_typed_argument_call: String = "module p\n\ntype D {\n  seen: Int\n  reason: Bool\n}\n\nfn mk(x: Int) -> D {\n  D { seen: x, reason: true }\n}\n\nfn r() -> Bool {\n  mk(x: \"s\").reason\n}\n"
+
+data atd_lamgen_missing_field_call: String = "module p\n\ntype R {\n  s: Int\n}\n\nfn mk<T>(n: fn(T) -> Int) -> R {\n  R { s: 1 }\n}\n\nfn a() -> Int {\n  mk(n: fn(q) { 1 }).nope\n}\n"
+
+data atd_lamgen_declared_field_call: String = "module p\n\ntype R {\n  s: Int\n}\n\nfn mk<T>(n: fn(T) -> Int) -> R {\n  R { s: 1 }\n}\n\nfn a() -> Int {\n  mk(n: fn(q) { 1 }).s\n}\n"
+
+data atd_undecided_call_returned_against_another_declared_type: String = "module p\n\ntype R {\n  s: Int\n}\n\nfn mk<T>(n: fn(T) -> Int) -> R {\n  R { s: 1 }\n}\n\nfn b() -> Bool {\n  mk(n: fn(q) { 1 })\n}\n"
+
+data atd_undecided_call_returned_at_its_declared_type: String = "module p\n\ntype R {\n  s: Int\n}\n\nfn mk<T>(n: fn(T) -> Int) -> R {\n  R { s: 1 }\n}\n\nfn b() -> R {\n  mk(n: fn(q) { 1 })\n}\n"
+
+data atd_undecided_call_as_argument_of_another_type: String = "module p\n\ntype R {\n  s: Int\n}\n\ntype D {\n  s: Int\n}\n\nfn mk<T>(n: fn(T) -> Int) -> R {\n  R { s: 1 }\n}\n\nfn takes(d: D) -> Int {\n  1\n}\n\nfn c() -> Int {\n  takes(d: mk(n: fn(q) { 1 }))\n}\n"
+
+data atd_undecided_call_as_argument_of_its_own_type: String = "module p\n\ntype R {\n  s: Int\n}\n\nfn takes(r: R) -> Int {\n  1\n}\n\nfn mk<T>(n: fn(T) -> Int) -> R {\n  R { s: 1 }\n}\n\nfn c() -> Int {\n  takes(r: mk(n: fn(q) { 1 }))\n}\n"
+
+fn atd_infer_reason(src: String) -> v2.std.node.Symbol {
+  match v2.test.claim.type_param_binder_frame.tpb_assemble(src: src) {
+    v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.diagnostics_fatal_reason(d: d)
+    v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } =>
+      match v2.compiler.infer.infer(tree: tree) {
+        v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => ^accepted
+        v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.diagnostics_fatal_reason(d: d)
+      }
+  }
+}
+
+fn atd_source_carries_reason(src: String, wanted: v2.std.node.Symbol) -> Bool {
+  match v2.test.claim.type_param_binder_frame.tpb_assemble(src: src) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } =>
+      match v2.compiler.infer.infer(tree: tree) {
+        v2.std.diagnostic.Rejected { diagnostics: _ } => false
+        v2.std.diagnostic.Accepted { value: _, diagnostics: d } =>
+          v2.std.diagnostic.diagnostics_has_reason(d: d, reason: wanted)
+      }
+  }
+}
+
+fn atd_declared_field_type_node_count(src: String, field: v2.std.node.Symbol) -> Int {
+  match v2.test.claim.type_param_binder_frame.tpb_assemble(src: src) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => 0
+    v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } =>
+      fold(v2.std.node.node_subtree_nodes(root: tree.root), init: 0, f: fn(acc, n) {
+        match v2.std.node_query.declared_field_named(payload: n, name: field) {
+          std.optional.Present { value: _ } => acc + 1
+          std.optional.Absent => acc
+        }
+      })
+  }
+}
+
+fn atd_field_type_is_the_declared_one(src: String, field: v2.std.node.Symbol) -> Bool {
+  match v2.test.claim.type_param_binder_frame.tpb_assemble(src: src) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } =>
+      match v2.compiler.infer.infer(tree: tree) {
+        v2.std.diagnostic.Rejected { diagnostics: _ } => false
+        v2.std.diagnostic.Accepted { value: inferred, diagnostics: _ } =>
+          fold(v2.std.node.node_subtree_nodes(root: inferred.root), init: false, f: fn(acc, n) {
+            acc || match v2.std.node_query.field_projection_optional(n: n) {
+              std.optional.Present { value: projection } =>
+                projection.field == field
+                  && match inferred.facts.lookup(n) {
+                    std.optional.Absent => false
+                    std.optional.Present { value: facts } =>
+                      match facts.grounding {
+                        v2.compiler.inferred_tree.DerivedGrounding { grounding: g } =>
+                          v2.test.claim.application_types_from_declared_return.atd_type_node_is_declared_field_type(
+                            tree: tree,
+                            field: field,
+                            derived: g.witness.structural.evidence
+                          )
+                        v2.compiler.inferred_tree.GroundingNotDerived { node: _, site: _, cause: _ } => false
+                        v2.compiler.inferred_tree.GroundingNoValue { node: _ } => false
+                      }
+                  }
+              std.optional.Absent => false
+            }
+          })
+      }
+  }
+}
+
+fn atd_type_node_is_declared_field_type(tree: v2.compiler.resolve.ResolvedTree, field: v2.std.node.Symbol, derived: v2.std.node.Node) -> Bool {
+  fold(v2.std.node.node_subtree_nodes(root: tree.root), init: false, f: fn(any, p) {
+    any || match v2.std.node_query.declared_field_named(payload: p, name: field) {
+      std.optional.Present { value: declared } =>
+        v2.std.node.node_equal_ignoring_provenance(a: derived, b: declared.type_node)
+      std.optional.Absent => false
+    }
+  })
+}
+
+fn atd_row_an_undeclared_field_off_a_call_with_an_undecided_argument_refuses_at_the_field_held() -> Bool {
+  v2.test.claim.application_types_from_declared_return.atd_infer_reason(
+    src: v2.test.claim.application_types_from_declared_return.atd_lamgen_missing_field_call
+  ) == ^infer_reason_field_not_declared_on_receiver
+}
+
+test fn atd_an_undeclared_field_off_a_call_with_an_undecided_argument_refuses_at_the_field() -> Bool {
+  v2.test.claim.application_types_from_declared_return.atd_row_an_undeclared_field_off_a_call_with_an_undecided_argument_refuses_at_the_field_held()
+}
+
+fn atd_row_a_declared_field_off_a_call_with_an_undecided_argument_is_derived_as_written_held() -> Bool {
+  v2.test.claim.application_types_from_declared_return.atd_infer_reason(
+    src: v2.test.claim.application_types_from_declared_return.atd_lamgen_declared_field_call
+  ) == ^accepted
+    && v2.test.claim.application_types_from_declared_return.atd_field_type_is_the_declared_one(
+      src: v2.test.claim.application_types_from_declared_return.atd_lamgen_declared_field_call,
+      field: ^s
+    )
+}
+
+test fn atd_a_declared_field_off_a_call_with_an_undecided_argument_types_as_written() -> Bool {
+  v2.test.claim.application_types_from_declared_return.atd_row_a_declared_field_off_a_call_with_an_undecided_argument_is_derived_as_written_held()
+}
+
+fn atd_row_the_undecided_argument_obligation_is_carried_beside_the_typed_call_held() -> Bool {
+  v2.test.claim.application_types_from_declared_return.atd_source_carries_reason(
+    src: v2.test.claim.application_types_from_declared_return.atd_lamgen_declared_field_call,
+    wanted: ^inhabitance_undecidable_argument_type_not_derived
+  )
+}
+
+test fn atd_the_undecided_argument_obligation_is_carried_beside_the_typed_call() -> Bool {
+  v2.test.claim.application_types_from_declared_return.atd_row_the_undecided_argument_obligation_is_carried_beside_the_typed_call_held()
+}
+
+fn atd_row_wrong_typed_argument_is_refused_with_the_inhabitance_reason_held() -> Bool {
+  v2.test.claim.application_types_from_declared_return.atd_infer_reason(src: v2.test.claim.application_types_from_declared_return.atd_wrong_typed_argument_call)
+    == ^application_argument_does_not_inhabit
+}
+
+test fn atd_wrong_typed_argument_refuses_with_the_inhabitance_reason_not_the_field_reason() -> Bool {
+  v2.test.claim.application_types_from_declared_return.atd_row_wrong_typed_argument_is_refused_with_the_inhabitance_reason_held()
+}
+
+fn atd_row_call_with_every_argument_decided_is_derived_held() -> Bool {
+  v2.test.claim.application_types_from_declared_return.atd_declared_field_type_node_count(
+    src: v2.test.claim.application_types_from_declared_return.atd_decided_argument_call,
+    field: ^reason
+  ) == 1
+    && v2.test.claim.application_types_from_declared_return.atd_field_type_is_the_declared_one(
+      src: v2.test.claim.application_types_from_declared_return.atd_decided_argument_call,
+      field: ^reason
+    )
+}
+
+test fn atd_call_with_every_argument_decided_types_as_its_declared_field_type() -> Bool {
+  v2.test.claim.application_types_from_declared_return.atd_row_call_with_every_argument_decided_is_derived_held()
+}
+
+fn atd_row_returning_an_undecided_call_against_another_declared_type_refuses_held() -> Bool {
+  v2.test.claim.application_types_from_declared_return.atd_infer_reason(
+    src: v2.test.claim.application_types_from_declared_return.atd_undecided_call_returned_against_another_declared_type
+  ) == ^arrow_body_does_not_inhabit_declared_return
+}
+
+test fn atd_returning_an_undecided_call_against_another_declared_type_refuses() -> Bool {
+  v2.test.claim.application_types_from_declared_return.atd_row_returning_an_undecided_call_against_another_declared_type_refuses_held()
+}
+
+fn atd_row_returning_an_undecided_call_at_its_declared_type_is_accepted_held() -> Bool {
+  v2.test.claim.application_types_from_declared_return.atd_infer_reason(
+    src: v2.test.claim.application_types_from_declared_return.atd_undecided_call_returned_at_its_declared_type
+  ) == ^accepted
+}
+
+test fn atd_returning_an_undecided_call_at_its_declared_type_is_accepted() -> Bool {
+  v2.test.claim.application_types_from_declared_return.atd_row_returning_an_undecided_call_at_its_declared_type_is_accepted_held()
+}
+
+fn atd_row_undecided_call_as_argument_of_another_type_refuses_held() -> Bool {
+  v2.test.claim.application_types_from_declared_return.atd_infer_reason(
+    src: v2.test.claim.application_types_from_declared_return.atd_undecided_call_as_argument_of_another_type
+  ) == ^application_argument_does_not_inhabit
+}
+
+test fn atd_undecided_call_as_argument_of_another_type_refuses() -> Bool {
+  v2.test.claim.application_types_from_declared_return.atd_row_undecided_call_as_argument_of_another_type_refuses_held()
+}
+
+fn atd_row_undecided_call_as_argument_of_its_own_type_is_accepted_held() -> Bool {
+  v2.test.claim.application_types_from_declared_return.atd_infer_reason(
+    src: v2.test.claim.application_types_from_declared_return.atd_undecided_call_as_argument_of_its_own_type
+  ) == ^accepted
+}
+
+test fn atd_undecided_call_as_argument_of_its_own_type_is_accepted() -> Bool {
+  v2.test.claim.application_types_from_declared_return.atd_row_undecided_call_as_argument_of_its_own_type_is_accepted_held()
+}

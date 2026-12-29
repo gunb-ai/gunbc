@@ -1,0 +1,50 @@
+module gunbc.serving.router_placement_preference
+
+
+type PlacementPreference
+  = PreferenceMeasured { tokens_per_kilojoule: std.nat.Nat }
+  | PreferenceUndecided
+
+fn cards_power(cards: std.types.List<gunbc.serving.serving_replica_profile.ReplicaGpuCard>) -> std.nat.Nat? {
+  fold(cards, init: if count(cards) == 0 { std.optional.Absent } else { std.optional.Present { value: 0 } }, f: (acc, c) => match acc {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: sum } => match c.power_cap {
+      std.optional.Absent => std.optional.Absent
+      std.optional.Present { value: w } => std.optional.Present { value: sum + std.measure.watt_count(w: w) }
+    }
+  })
+}
+
+fn preference_from(throughput: product.fabric.serving_throughput.ServingThroughput, watts: std.nat.Nat?) -> PlacementPreference {
+  match throughput {
+    product.fabric.serving_throughput.ThroughputUnread => PreferenceUndecided
+    product.fabric.serving_throughput.ThroughputOperatorReading { tokens_per_second: t, at_concurrency: _, standing: _ } => match watts {
+      std.optional.Absent => PreferenceUndecided
+      std.optional.Present { value: w } =>
+        if w == 0 { PreferenceUndecided }
+        else { PreferenceMeasured { tokens_per_kilojoule: std.measure.tokens_per_second_count(r: t) * 1000 / w } }
+    }
+  }
+}
+
+fn placement_preference(profile: gunbc.serving.serving_replica_profile.ServingReplicaProfile) -> PlacementPreference {
+  preference_from(
+    throughput: gunbc.serving.serving_replica_profile.replica_throughput(p: profile, width: gunbc.serving.serving_replica_profile.replica_share_width(p: profile)),
+    watts: cards_power(cards: profile.gpu),
+  )
+}
+
+type PlacementTier = FastestTier | SlowerTier
+
+fn placement_tier(variant: gunbc.serving.served_layers.ServedVariant?) -> PlacementTier {
+  match variant {
+    std.optional.Present { value: v } => match v.weights {
+      gunbc.serving.served_layers.WeightsNvfp4 => FastestTier
+      gunbc.serving.served_layers.WeightsIq3S => SlowerTier
+      gunbc.serving.served_layers.WeightsQ4Lite => SlowerTier
+    }
+    std.optional.Absent => SlowerTier
+  }
+}
+
+fn placement_tier_number(tier: PlacementTier) -> std.nat.Nat { match tier { FastestTier => 0 SlowerTier => 1 } }

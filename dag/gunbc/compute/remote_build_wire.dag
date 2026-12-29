@@ -515,9 +515,15 @@ fn remote_build_retry_hint_of_body(body: String) -> std.retry_law.RetryHint {
 
 data remote_build_claim_eval_steps_key: String = "eval_steps"
 
-fn remote_build_claim_standing_members(standing: gunbc.target_invocation.ClaimRouteEvalStepStanding?) -> std.types.List<extdeps.languages.json.emit.JsonKeyValue> {
+fn remote_build_claim_reading_members(standing: gunbc.target_invocation.ClaimRouteEvalStepStanding?, measurement: gunbc.target_invocation.ClaimMeasurement?) -> std.types.List<extdeps.languages.json.emit.JsonKeyValue> {
   match standing {
-    std.optional.Absent => []
+    std.optional.Absent => match measurement {
+      std.optional.Absent => []
+      std.optional.Present { value: m } => [
+        extdeps.languages.json.emit.json_kv(key: remote_build_claim_eval_steps_key, value: extdeps.languages.json.emit.json_int(n: m.eval_steps)),
+        extdeps.languages.json.emit.json_kv(key: "cpu_ms", value: extdeps.languages.json.emit.json_int(n: m.cpu_ms)),
+      ]
+    }
     std.optional.Present { value: s } => concat(
       [extdeps.languages.json.emit.json_kv(key: gunbc.target_invocation.claim_route_eval_step_standing_key, value: extdeps.languages.json.emit.json_string(s: gunbc.target_invocation.claim_route_eval_step_standing_word(s: s)))],
       match s {
@@ -526,6 +532,17 @@ fn remote_build_claim_standing_members(standing: gunbc.target_invocation.ClaimRo
         gunbc.target_invocation.ClaimEvalStepsUnjudged => []
       },
     )
+  }
+}
+
+fn remote_build_claim_measurement(claim: extdeps.languages.json.emit.JsonValue) -> gunbc.target_invocation.ClaimMeasurement? {
+  match extdeps.languages.json.parse.json_field_int(obj: claim, key: remote_build_claim_eval_steps_key) {
+    extdeps.languages.json.parse.FieldRead { value: steps } => match extdeps.languages.json.parse.json_field_int(obj: claim, key: "cpu_ms") {
+      extdeps.languages.json.parse.FieldRead { value: cpu } =>
+        if cpu < 0 || steps < 0 { none } else { std.optional.Present { value: gunbc.target_invocation.ClaimMeasurement { eval_steps: steps, cpu_ms: cpu } } }
+      _ => none
+    }
+    _ => none
   }
 }
 

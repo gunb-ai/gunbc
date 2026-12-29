@@ -1,0 +1,48 @@
+module gunbc.fleet.printer_tailnet
+
+type RoutePlan
+ = PrinterRoutes {hosts:std.types.List<extdeps.network.ipv4.Ipv4Address>}
+ | RoutePlanRefused {cause:std.types.NonEmptyStr}
+
+fn private_lan(a:extdeps.network.ipv4.Ipv4Address) -> Bool {
+ a.octet1==10 || (a.octet1==172 && a.octet2>=16 && a.octet2<=31) || (a.octet1==192 && a.octet2==168)
+}
+
+fn include_address(plan:RoutePlan,lookup:gunbc.fleet.printer_project_delivery.PrinterAddressLookup) -> RoutePlan {
+ match plan {
+  RoutePlanRefused {cause:_}=>plan
+  PrinterRoutes {hosts:hs}=>match lookup {
+   gunbc.fleet.printer_project_delivery.PrinterAddressFound {address:s}=>match extdeps.network.ipv4.parse_ipv4_address(text:s as String) {
+    extdeps.network.ipv4.Ipv4ParseFailed {error:_}=>RoutePlanRefused {cause:"Expected a single IPv4 printer address"}
+    extdeps.network.ipv4.Ipv4Parsed {address:a}=>{
+     if !private_lan(a:a) || extdeps.network.ipv4.render_ipv4_address(addr:a)!=s {return RoutePlanRefused {cause:"Expected a canonical private LAN address"}}
+     if any(hs,h=>extdeps.network.ipv4.ipv4_address_eq(a:h,b:a)) {return RoutePlanRefused {cause:"Printer addresses must be distinct"}}
+     PrinterRoutes {hosts:std.algebra.list_push(hs,a)}
+    }
+   }
+   gunbc.fleet.printer_project_delivery.PrinterAddressAmbiguous {printer:_}=>RoutePlanRefused {cause:"More than one LAN address for printer"}
+   gunbc.fleet.printer_project_delivery.PrinterAddressUnknown {printer:_}=>RoutePlanRefused {cause:"Missing printer endpoint"}
+   gunbc.fleet.printer_project_delivery.PrinterAddressWrongClass {printer:_}=>RoutePlanRefused {cause:"Expected LAN fabrication appliance"}
+  }
+ }
+}
+
+fn routes(lookups:std.types.List<gunbc.fleet.printer_project_delivery.PrinterAddressLookup>) -> RoutePlan {
+ if count(lookups)==0 {return RoutePlanRefused {cause:"Empty printer inventory"}}
+ fold(lookups,init:PrinterRoutes {hosts:[]},f:(p,l)=>include_address(plan:p,lookup:l))
+}
+
+fn inventory_routes() -> RoutePlan {
+ routes(lookups:map(product.printed_chassis.manufacturing_manifest.owned_printer_inventory,p=>gunbc.fleet.printer_project_delivery.printer_endpoint_address(printer:p.identity)))
+}
+
+fn host_routes(hosts:std.types.List<extdeps.network.ipv4.Ipv4Address>) -> std.types.List<String> {
+ map(hosts,h=>extdeps.network.ipv4.render_ipv4_cidr(addr:h,prefix:32) as String)
+}
+
+fn main() -> gunbc.cli_wire.CliWireResponse {
+ match inventory_routes() {
+  RoutePlanRefused {cause:c}=>gunbc.cli_wire.CliWirePrintable {bytes:c as String,exit:std.process.exit_failure(reason:c as String)}
+  PrinterRoutes {hosts:hs}=>gunbc.cli_wire.CliWirePrintable {bytes:join(host_routes(hosts:hs),","),exit:std.process.ExitSuccess}
+ }
+}

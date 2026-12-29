@@ -638,16 +638,20 @@ fn realize_seeded_install_media_toolchain_ensure_on_host(
   }
 }
 
+fn srv3_bmcweb_session_login_command(request_body_file: std.types.NonEmptyStr) -> extdeps.exec.command.ArgvCommand {
+  extdeps.tools.curl.curl_bmcweb_session_login_command(
+    bmc_host: gunbc.fleet.fleet_intent.srv3_baseboard.bmc.host,
+    request_body_file: request_body_file,
+    response_path: gunbc.srv3.srv3_actuate_shell_paths.srv3_bmcweb_login_response_path as std.types.NonEmptyStr,
+  )
+}
+
 fn realize_bmcweb_session_login_body(
   transport: gunbc.host.host_effect.HostEffectTransport,
   intent: gunbc.host.host_effect.HostEffectIntent,
   request_body_file: std.types.NonEmptyStr,
 ) -> std.realization_reconcile.Reconciliation<gunbc.host.host_effect.HostEffectIntent, gunbc.host.host_effect.HostEffectEvidence> {
-  let login = extdeps.tools.curl.curl_bmcweb_session_login_command(
-    bmc_host: extdeps.boards.asrock_rack.asrock_srv3_live_bmc_host,
-    request_body_file: request_body_file,
-    response_path: gunbc.srv3.srv3_actuate_shell_paths.srv3_bmcweb_login_response_path as std.types.NonEmptyStr,
-  )
+  let login = srv3_bmcweb_session_login_command(request_body_file: request_body_file)
   match srv3_run_tool_by_name(
     tool: extdeps.tools.curl.curl_cli_tool,
     args: login.arguments,
@@ -3205,7 +3209,7 @@ fn realize_install_media_remaster_in_process(intent: gunbc.host.host_effect.Host
         grounding: std.realization_reconcile.Grounds {
           evidence: gunbc.host.host_effect.ConvergePlanApplied {
             exit_code: 0,
-            stdout: concat("install-media-remaster: already published at ", p as String, " sha256 ", b.output_digest as String),
+            stdout: concat("install-media-remaster: already published at ", p as String, " sha256 ", b.output_digest.hex as String),
           }
         }
       )
@@ -3213,7 +3217,7 @@ fn realize_install_media_remaster_in_process(intent: gunbc.host.host_effect.Host
       if !gunbc.host_command_binding.scratch_removed(o: w) || match residue { Absent => false Present { value: _ } => true } {
         std.realization_reconcile.NotConverged {
           reason: concat(
-            "install-media-remaster: published at ", p as String, " sha256 ", b.output_digest as String,
+            "install-media-remaster: published at ", p as String, " sha256 ", b.output_digest.hex as String,
             " but residue remains: ", gunbc.host_command_binding.render_scratch_outcome(label: "work", prefix: "", o: w),
             match residue { Absent => "" Present { value: r } => concat(" staging not removed: ", r) },
           ),
@@ -3226,7 +3230,7 @@ fn realize_install_media_remaster_in_process(intent: gunbc.host.host_effect.Host
           grounding: std.realization_reconcile.Grounds {
             evidence: gunbc.host.host_effect.ConvergePlanApplied {
               exit_code: 0,
-              stdout: concat("install-media-remaster: built and published at ", p as String, " sha256 ", b.output_digest as String),
+              stdout: concat("install-media-remaster: built and published at ", p as String, " sha256 ", b.output_digest.hex as String),
             }
           }
         )
@@ -3234,7 +3238,7 @@ fn realize_install_media_remaster_in_process(intent: gunbc.host.host_effect.Host
     gunbc.provisioning.seeded_install_media_publish.SeededImagePublishedRecordNotWritten { built: b, path: p, work: w, staging_residue: residue, record: rec } =>
       std.realization_reconcile.NotConverged {
         reason: concat(
-          "install-media-remaster: published at ", p as String, " sha256 ", b.output_digest as String,
+          "install-media-remaster: published at ", p as String, " sha256 ", b.output_digest.hex as String,
           " but its derivation record ", gunbc.host_command_binding.host_file_write_text(w: rec), "; ", gunbc.host_command_binding.render_scratch_outcome(label: "work", prefix: "", o: w),
           match residue { Absent => "" Present { value: r } => concat(" staging not removed: ", r) },
         ),
@@ -4230,7 +4234,7 @@ fn live_deploy_apply_prepared_on_host(
   intent: gunbc.host.host_effect.HostEffectIntent,
   access: gunbc.ci.ci_deploy_access.DeployAccess,
 ) -> DeployApplyPrepared {
-  let source_root = git.Inspect.Toplevel().path as String
+  let source_root = extdeps.git.inspect.git.Inspect.Toplevel().path as String
   let selected = deploy_apply_selected_plan(
     spec: spec,
     approval: approval,
@@ -6324,7 +6328,21 @@ fn dark_helper_prepare_command(directory: String, retention: WorkerHelperRetenti
   })
 }
 
+fn dark_helper_snapshot_over(verify: fn() -> DarkState, write: fn() -> DarkState) -> DarkState {
+  match verify() {
+    DarkOk => DarkOk
+    _ => write()
+  }
+}
+
 fn dark_helper_snapshot_at(locus: gunbc.live_deploy.release_locus.HelperLocus, tree: gunbc.live_deploy.release_locus.ReleaseLocus, source_root: String, transport: gunbc.host.host_effect.HostEffectTransport) -> DarkState {
+  dark_helper_snapshot_over(
+    verify: fn() { dark_helper_verify_at(locus: locus, tree: tree, transport: transport) },
+    write: fn() { dark_helper_snapshot_write_at(locus: locus, tree: tree, source_root: source_root, transport: transport) },
+  )
+}
+
+fn dark_helper_snapshot_write_at(locus: gunbc.live_deploy.release_locus.HelperLocus, tree: gunbc.live_deploy.release_locus.ReleaseLocus, source_root: String, transport: gunbc.host.host_effect.HostEffectTransport) -> DarkState {
   match dark_run_leg(state: DarkOk, transport: transport, leg: DarkLegArgv {
     step: DarkStepSnapshot,
     command: dark_helper_prepare_command(directory: tree.locus, retention: worker_helper_retention(locus: locus, transport: transport)),
@@ -6498,7 +6516,7 @@ fn realize_approval_broker_dark_install_on_host(
     spec: spec,
     revision: (gunbc.live_deploy.release_locus.RevisionBoundAtEmission { revision: candidate.revision }),
     principal: access.principal,
-    source_root: git.Inspect.Toplevel().path as String,
+    source_root: extdeps.git.inspect.git.Inspect.Toplevel().path as String,
     transport: transport,
   ) {
     DarkInstallRefused { step: s, reason: r } =>
@@ -9346,7 +9364,7 @@ fn microvm_controller_run_receipt(
 }
 
 fn microvm_controller_source_root() -> String {
-  git.Inspect.Toplevel().path as String
+  extdeps.git.inspect.git.Inspect.Toplevel().path as String
 }
 
 fn realize_microvm_controller_install_on_host(

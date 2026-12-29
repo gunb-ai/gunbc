@@ -24,26 +24,37 @@ fn board_function_admission(host: product.host_identity.HostIdentity, f: extdeps
 fn bmc_dependency_obligation(port: extdeps.boards.types.OnboardEthernetPortRow) -> std.types.NonEmptyStr {
   match port.bmc_sharing {
     extdeps.boards.types.BmcSharingStated => concat("the manual marks ", concat(port.designator as String, " as shared with the BMC, and which port the BMC reaches the network through is not read")) as std.types.NonEmptyStr
+    extdeps.boards.types.BmcSharingStatedForVendorFamily { citation: _ } => concat("the vendor names ", concat(port.designator as String, " as the port its BMCs share, and which port the BMC reaches the network through is not read")) as std.types.NonEmptyStr
     extdeps.boards.types.BmcSharingNotStated => concat("the manual is silent on whether the BMC shares ", concat(port.designator as String, ", and which port the BMC reaches the network through is not read, so the BMC's dependency on it is unresolved")) as std.types.NonEmptyStr
   }
 }
 
 fn onboard_port_admission(host: product.host_identity.HostIdentity, port: extdeps.boards.types.OnboardEthernetPortRow) -> BoardFunctionAdmission {
   let designator = port.designator
-  let primary_nics = map(filter(gunbc.host.host_primary_network_desired.host_primary_network_rows, d => product.host_identity.host_identity_eq(a: d.host, b: host)), d => d.nic)
-  let bound = filter(gunbc.host.host_primary_network_observed.host_onboard_port_bindings, b => product.host_identity.host_identity_eq(a: b.host, b: host) && any(primary_nics, m => extdeps.network.mac.mac_addresses_are_equal(left: m, right: b.mac)))
+  let primary_nics = flat_map(filter(gunbc.host.host_primary_network_desired.host_primary_network_rows, d => product.host_identity.host_identity_eq(a: d.host, b: host)), d => gunbc.host.host_primary_network.primary_network_nics(d: d))
   if length(primary_nics) == 0 {
     AdmissionUnread { obligation: concat("no primary network row names this host's NIC, so which port carries its network is unread; switching off ", concat(designator as String, " could cut the host off")) as std.types.NonEmptyStr }
   } else {
-    if length(bound) == 0 {
-      AdmissionUnread { obligation: "the host's primary NIC is not bound to a rear port (gunbc.host.host_primary_network_observed host_onboard_port_bindings)" }
-    } else {
-      if any(bound, b => b.port == port) {
-        FunctionAdmitted { consumer: std.decl_ref.decl_ref(module_path: "gunbc.host.host_primary_network_desired", decl_name: "host_primary_network_rows") }
-      } else {
-        port_admission_by_bmc(port: port, attachment: gunbc.fleet.bmc_network_attachment.bmc_network_attachment(host: host))
-      }
-    }
+    port_admission_by_network_nics(
+      port: port,
+      nics: primary_nics,
+      bindings: filter(gunbc.host.host_primary_network_observed.host_onboard_port_bindings, b => product.host_identity.host_identity_eq(a: b.host, b: host)),
+      attachment: gunbc.fleet.bmc_network_attachment.bmc_network_attachment(host: host),
+    )
+  }
+}
+
+fn nic_port_bindings(nic: extdeps.network.mac.Eui48Address, bindings: std.types.List<gunbc.host.host_primary_network_observed.OnboardPortBinding>) -> std.types.List<gunbc.host.host_primary_network_observed.OnboardPortBinding> {
+  filter(bindings, b => extdeps.network.mac.mac_addresses_are_equal(left: nic, right: b.mac))
+}
+
+fn port_admission_by_network_nics(port: extdeps.boards.types.OnboardEthernetPortRow, nics: std.types.List<extdeps.network.mac.Eui48Address>, bindings: std.types.List<gunbc.host.host_primary_network_observed.OnboardPortBinding>, attachment: gunbc.fleet.bmc_network_attachment.BmcNetworkAttachment?) -> BoardFunctionAdmission {
+  if any(nics, n => any(nic_port_bindings(nic: n, bindings: bindings), b => b.port == port)) {
+    FunctionAdmitted { consumer: std.decl_ref.decl_ref(module_path: "gunbc.host.host_primary_network_desired", decl_name: "host_primary_network_rows") }
+  } else if any(nics, n => length(nic_port_bindings(nic: n, bindings: bindings)) != 1) {
+    AdmissionUnread { obligation: concat("a NIC the host's network uses or is moving to is not bound to exactly one rear port (gunbc.host.host_primary_network_observed host_onboard_port_bindings), so it may be ", port.designator as String) as std.types.NonEmptyStr }
+  } else {
+    port_admission_by_bmc(port: port, attachment: attachment)
   }
 }
 
@@ -111,7 +122,7 @@ fn controller_removal(port: extdeps.boards.types.OnboardEthernetPortRow, sibling
         route: r,
       }
       std.optional.Absent => RemovalUnmodeled {
-        cause: join(["no port on the ", port.controller as String, " is admitted, but its PCIe path has not been read on this board (gunbc.fleet.board_function_topology ethernet_controller_topology_rows), so the host has no route to remove it"], "") as std.types.NonEmptyStr,
+        cause: join(["no port on the ", port.controller as String, " is admitted, but its mapped controller or PCIe path is unresolved, so the host has no route to remove it"], "") as std.types.NonEmptyStr,
       }
     }
   }
@@ -144,7 +155,7 @@ fn host_side_removal(host: product.host_identity.HostIdentity, catalog: extdeps.
         port: port,
         siblings: siblings,
         sibling_admissions: map(siblings, s => board_function_admission(host: host, f: extdeps.boards.types.OnboardEthernetPort { port: s })),
-        route: gunbc.fleet.board_function_topology.ethernet_controller_detach_route(catalog: catalog, controller: port.controller),
+        route: gunbc.fleet.board_function_topology.ethernet_controller_detach_route(catalog: catalog, port: port),
       )
     }
     extdeps.boards.types.PcieErrorFirmwareFirstHandling => RemovalUnmodeled {
@@ -197,7 +208,7 @@ fn machine_board_function_plans(row: gunbc.fleet.machine_board.MachineBoardRow) 
   match row.board {
     gunbc.fleet.machine_board.MachineBoardCatalogued { catalog, source: _ } =>
       concat(map(board_functions, f => function_plan(host: row.host, f: f, removal: board_function_removal(host: row.host, catalog: catalog, f: f))), port_plans(host: row.host, catalog: catalog))
-    gunbc.fleet.machine_board.MachineBoardUncatalogued { board, obligation } => map(board_functions, f => function_plan(
+    gunbc.fleet.machine_board.MachineBoardUncatalogued { physical: _, board, rear_panel: _, obligation } => map(board_functions, f => function_plan(
       host: row.host,
       f: f,
       removal: RemovalUnmodeled { cause: concat(board as String, concat(" has no board catalog row: ", obligation as String)) as std.types.NonEmptyStr },
