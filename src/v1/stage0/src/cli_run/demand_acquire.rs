@@ -825,9 +825,13 @@ impl DeclarationWork {
         while let Some(module) = queue.pop_front() {
             queued.remove(&module);
             let source = self.acquired.sources[&module].clone();
+            #[cfg(feature = "interp_test_witness")]
+            let start = std::time::Instant::now();
             let first = !self.acquired.syntax.contains_key(&source.path);
             let parsed = frontend.parse(&source);
             let tree = parsed.tree().map_err(ResolveFailure::Diagnostics)?;
+            #[cfg(feature = "interp_test_witness")]
+            let parsed_at = std::time::Instant::now();
             let mut targets = Members::new();
             let si = Rc::new(im::hashmap! { parsed.lines.file.clone() => parsed.lines.clone() });
             let scope = self.selections.get_mut(&module).unwrap();
@@ -867,6 +871,8 @@ impl DeclarationWork {
                         .map(|i| (source.path.clone(), i.name.clone())),
                 );
             }
+            #[cfg(feature = "interp_test_witness")]
+            let indexed_at = std::time::Instant::now();
             let mut wire = Rc::new(im::Vector::new());
             if !batch.is_empty() {
                 let items = batch
@@ -894,6 +900,17 @@ impl DeclarationWork {
                     Rc::new(refs.cast_targets.iter().cloned().collect()),
                     si.clone(),
                 );
+                #[cfg(feature = "interp_test_witness")]
+                if observing_load() {
+                    let now = std::time::Instant::now();
+                    eprintln!(
+                        "[declaration-work] {module} {:?} parse_us={} index_us={} derive_us={}",
+                        batch,
+                        (parsed_at - start).as_micros(),
+                        (indexed_at - parsed_at).as_micros(),
+                        (now - indexed_at).as_micros()
+                    );
+                }
                 enqueue_reads(&mut targets, &reads.sources);
                 wire = reads.wire.clone();
                 for op in reads.operations.iter() {
