@@ -1975,7 +1975,7 @@ test fn a_directory_listing_that_does_not_name_the_served_root_is_unobservable()
   ) {
     std.optional.Absent => false
     std.optional.Present { value: reason } =>
-      std.algebra.string_contains(s: reason, pattern: "directory listing does not name the listed root itself as a directory")
+      std.algebra.string_contains(s: reason, pattern: "directory listing does not name the listed root itself exactly once as a directory")
         && std.algebra.string_contains(s: reason, pattern: stale_served_root)
   }
 }
@@ -2426,7 +2426,7 @@ test fn a_file_listing_that_omits_the_listed_root_itself_is_unobservable() -> Bo
   ) {
     std.optional.Absent => false
     std.optional.Present { value: reason } =>
-      std.algebra.string_contains(s: reason, pattern: "does not name the listed root itself as a directory")
+      std.algebra.string_contains(s: reason, pattern: "does not name the listed root itself exactly once as a directory")
         && std.algebra.string_contains(s: reason, pattern: stale_served_root)
   }
 }
@@ -3020,7 +3020,7 @@ test fn a_lost_ssh_reply_on_a_removal_is_unverified_and_not_a_refusal() -> Bool 
   }
 }
 
-test fn an_unanswered_removal_of_the_emptied_folder_leaves_the_withdrawal_unverified() -> Bool {
+test fn an_unanswered_removal_of_the_emptied_folder_records_no_completion() -> Bool {
   match stale_applied_standing(
     files: stale_files_with_a_stale_owned_file_named(name: stale_owned_stale_file),
     directories: stale_directories_of_the_install_dir(),
@@ -3036,7 +3036,12 @@ test fn an_unanswered_removal_of_the_emptied_folder_leaves_the_withdrawal_unveri
     std.optional.Present {
       value: gunbc.fleet.site_pxe_edge_converge.StaleInstallFilesFound {
         paths: paths,
-        outcome: gunbc.fleet.site_pxe_edge_converge.StaleRemovalUnobservable { path: asked, subject: subject, reason: reason } dirs: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeRemovalOutcome.RemovalRemoved,
+        outcome: gunbc.fleet.site_pxe_edge_converge.StaleRemoved
+        dirs: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeRemovalOutcome.RemovalUnobservable {
+          path: asked,
+          subject: subject,
+          reason: reason,
+        },
       },
     } =>
       paths == [stale_owned_stale_file, stale_owned_stale_dir]
@@ -3046,11 +3051,12 @@ test fn an_unanswered_removal_of_the_emptied_folder_leaves_the_withdrawal_unveri
         && match stale_withdrawal_receipt_after_boot(
           standing: gunbc.fleet.site_pxe_edge_converge.StaleInstallFilesFound {
             paths: paths,
-            outcome: gunbc.fleet.site_pxe_edge_converge.StaleRemovalUnobservable {
+            outcome: gunbc.fleet.site_pxe_edge_converge.StaleRemoved
+            dirs: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeRemovalOutcome.RemovalUnobservable {
               path: asked,
-              subject: subject as std.types.NonEmptyStr,
+              subject: subject,
               reason: reason,
-            } dirs: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeRemovalOutcome.RemovalRemoved,
+            },
           },
           answer: gunbc.host.network_install.JournalCommitted,
         ) {
@@ -3058,7 +3064,10 @@ test fn an_unanswered_removal_of_the_emptied_folder_leaves_the_withdrawal_unveri
           std.optional.Present { value: body } =>
             std.algebra.string_contains(s: body, pattern: "the edge could not tell whether it removed the emptied install folder")
               && std.algebra.string_contains(s: body, pattern: stale_owned_stale_dir)
-              && unverified_receipt_fields(body: body)
+              && std.algebra.string_contains(s: body, pattern: "the completion was not recorded")
+              && std.algebra.string_contains(s: body, pattern: "completion_recorded=false")
+              && std.algebra.string_contains(s: body, pattern: "edge_binding_withdrawn=true")
+              && !std.algebra.string_contains(s: body, pattern: forbidden_completion_write)
         }
     _ => false
   }
@@ -3680,7 +3689,7 @@ test fn an_unknown_desired_set_staging_refusal_carries_chain_lines() -> Bool {
     gunbc.host.network_install.BindingWriteFailed { client: _, reason: reason } =>
       std.algebra.string_contains(s: reason as String, pattern: "the desired install set is unknown")
         && std.algebra.string_contains(s: reason as String, pattern: "the edge's chain lines:")
-        && std.algebra.string_contains(s: reason as String, pattern: "chain x86_64")
+        && std.algebra.string_contains(s: reason as String, pattern: "chain X86_64")
         && std.algebra.string_contains(s: reason as String, pattern: "no rendering was declared")
     _ => false
   }
