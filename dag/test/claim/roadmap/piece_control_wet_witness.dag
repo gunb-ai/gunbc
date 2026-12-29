@@ -28,6 +28,7 @@ fn said(c: gunbc.roadmap.piece_control.Control) -> String {
   match c {
     gunbc.roadmap.piece_control.ControlReady { main: _, control: _, red_at: _, change: _ } => "ready"
     gunbc.roadmap.piece_control.ControlUnusable { why } => why
+    gunbc.roadmap.piece_control.ControlOverlaid { last } => concat("overlaid ", last)
     gunbc.roadmap.piece_control.ControlFailed { step, reason } => join([step, ": ", reason], "")
   }
 }
@@ -41,6 +42,19 @@ fn ready_holds(root: String, c: gunbc.roadmap.piece_control.Control, main: Strin
         && git(dir: current, args: ["rev-parse", "HEAD"]) == main && git(dir: current, args: ["show", "HEAD:src/a"]) == "new"
         && git(dir: concat(root, "/evidence.git"), args: ["show", "-s", "--format=%P", concat("refs/heads/red-control/", red_at)]) == main
         && std.algebra.string_contains(s: change, pattern: "src/a") && !std.algebra.string_contains(s: change, pattern: "plan/p") && !std.algebra.string_contains(s: change, pattern: "src/other")
+    }
+    _ => false
+  }
+}
+
+fn at_merge_holds(root: String, main: String, work: String) -> Bool {
+  let dir = concat(root, "/seven")
+  let made = folders(paths: [dir])
+  match gunbc.roadmap.piece_control.place(source: concat(root, "/repo"), evidence: concat(root, "/evidence.git"), dir: dir, main: main, merges: [work], paths: paths) {
+    gunbc.roadmap.piece_control.Placed { current, with_work, without_work, base, red_at, change } => {
+      let head = d => git(dir: d, args: ["rev-parse", "HEAD"])
+      made && base == work && head(current) == main && head(with_work) == work && head(without_work) == red_at && git(dir: without_work, args: ["rev-parse", "HEAD^"]) == work
+        && git(dir: without_work, args: ["show", "HEAD:src/a"]) == "old" && git(dir: without_work, args: ["show", "HEAD:test/t"]) == "new" && std.algebra.string_contains(s: change, pattern: "src/a")
     }
     _ => false
   }
@@ -65,7 +79,7 @@ fn judged(root: String) -> Bool {
   setup == ["", ""] && moved_back == "" && ready_holds(root: root, c: behind, main: main) && ready_folders && ready_holds(root: root, c: ready, main: main)
     && said(c: unusable) == "The work changed only tests or files the reading model is not shown"
     && said(c: absent) == "selection: the change is not on main"
-    && said(c: stuck) == "The work could not be undone on top of main"
+    && said(c: stuck) == concat("overlaid ", work) && at_merge_holds(root: root, main: later, work: work)
     && said(c: none_named) == "selection: invalid checkout selection"
 }
 

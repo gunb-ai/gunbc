@@ -12,6 +12,7 @@ data repository_paths: Paths = gunbc.roadmap.piece_control.Paths {
 type Control
   = ControlReady { main: String, control: String, red_at: String, change: String }
   | ControlUnusable { why: String }
+  | ControlOverlaid { last: String }
   | ControlFailed { step: String, reason: String }
 
 type Ran = Done { text: String } | Stopped { step: String, reason: String }
@@ -123,7 +124,7 @@ fn build(source: String, evidence: String, dir: String, main: String, merges: st
         let order = gunbc.roadmap.piece_control.on_main(checkout: current, main: main, merges: merges)
         if count(order) != count(merges) { gunbc.roadmap.piece_control.ControlFailed { step: "selection", reason: "the change is not on main" } }
         else { match gunbc.roadmap.piece_control.reverted(control: control, order: order) {
-          gunbc.roadmap.piece_control.Stopped { step: _, reason: _ } => gunbc.roadmap.piece_control.ControlUnusable { why: "The work could not be undone on top of main" }
+          gunbc.roadmap.piece_control.Stopped { step: _, reason: _ } => gunbc.roadmap.piece_control.ControlOverlaid { last: join(order.take(n: 1), "") }
           gunbc.roadmap.piece_control.Done { text: _ } => {
             let kept = gunbc.roadmap.piece_control.chain(before: gunbc.roadmap.piece_control.restore_tests(control: control, main: main, tests: paths.tests), next: _ =>
               gunbc.roadmap.piece_control.restore_unseen(control: control, main: main, paths: paths, list: concat(dir, "/unseen")))
@@ -141,5 +142,33 @@ fn build(source: String, evidence: String, dir: String, main: String, merges: st
         } }
       }
     }
+  }
+}
+
+type Place
+  = Placed { current: String, with_work: String, without_work: String, base: String, red_at: String, change: String }
+  | NoPlace { why: String }
+  | NotPlaced { reason: String }
+
+fn placed(c: Control, current: String, base: String) -> Place {
+  match c {
+    gunbc.roadmap.piece_control.ControlReady { main, control, red_at, change } => gunbc.roadmap.piece_control.Placed { current: current, with_work: main, without_work: control, base: base, red_at: red_at, change: change }
+    gunbc.roadmap.piece_control.ControlUnusable { why } => gunbc.roadmap.piece_control.NoPlace { why: why }
+    gunbc.roadmap.piece_control.ControlOverlaid { last: _ } => gunbc.roadmap.piece_control.NoPlace { why: "The work could not be undone on main or at its last merge" }
+    gunbc.roadmap.piece_control.ControlFailed { step, reason } => gunbc.roadmap.piece_control.NotPlaced { reason: join([step, ": ", reason], "") }
+  }
+}
+
+fn place(source: String, evidence: String, dir: String, main: String, merges: std.types.List<String>, paths: Paths) -> Place {
+  let current = concat(dir, "/main")
+  let first_try = gunbc.roadmap.piece_control.build(source: source, evidence: evidence, dir: dir, main: main, merges: merges, paths: paths)
+  match first_try {
+    gunbc.roadmap.piece_control.ControlOverlaid { last } => {
+      let earlier = concat(dir, "/at-merge")
+      let made = extdeps.shell.shell.Mkdir.Parents(path: earlier as std.types.FilePath)
+      if !made.success { gunbc.roadmap.piece_control.NotPlaced { reason: "the merge folder could not be made" } }
+      else { gunbc.roadmap.piece_control.placed(c: gunbc.roadmap.piece_control.build(source: source, evidence: evidence, dir: earlier, main: last, merges: merges, paths: paths), current: current, base: last) }
+    }
+    _ => gunbc.roadmap.piece_control.placed(c: first_try, current: current, base: main)
   }
 }

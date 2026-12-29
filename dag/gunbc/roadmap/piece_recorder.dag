@@ -128,11 +128,15 @@ fn lease(ctx: Context, item: gunbc.roadmap.piece_snapshot.Item) -> Decision {
   }
 }
 
-fn control_exists(ctx: Context, verdict: extdeps.languages.json.emit.JsonValue) -> Bool {
+fn control_base(base: String, commit: String, merges: std.types.List<String>, before: fn(String) -> Bool) -> Bool {
+  commit != "" && (base == commit || (any(merges, sha => sha == base) && all(merges, sha => before(sha))))
+}
+
+fn control_exists(ctx: Context, verdict: extdeps.languages.json.emit.JsonValue, merges: std.types.List<String>) -> Bool {
   let red = gunbc.roadmap.piece_history.text(doc: verdict, key: "red_at")
   let base = gunbc.roadmap.piece_history.text(doc: verdict, key: "red_base")
   let probe = gunbc.roadmap.piece_history.text(doc: verdict, key: "probe_ref")
-  if !std.types.commit_sha_text_holds(head: red) || probe != concat("red-control/", red) || base != gunbc.roadmap.piece_history.text(doc: verdict, key: "commit") || !starts_with(s: ctx.probe_store, prefix: "/") { false }
+  if !std.types.commit_sha_text_holds(head: red) || probe != concat("red-control/", red) || !gunbc.roadmap.piece_recorder.control_base(base: base, commit: gunbc.roadmap.piece_history.text(doc: verdict, key: "commit"), merges: merges, before: sha => gunbc.roadmap.piece_store.ancestor(layout: ctx.layout, before: sha, after: base)) || !starts_with(s: ctx.probe_store, prefix: "/") { false }
   else {
     gunbc.roadmap.roadmap_event_carrier.carrier_exec_succeeded(e: gunbc.roadmap.roadmap_event_carrier.carrier_exec(layout: ctx.layout, workdir: ctx.layout.worktree as String, args: ["fetch", "-q", ctx.probe_store, concat("refs/heads/", probe)]))
       && gunbc.roadmap.piece_store.git(layout: ctx.layout, args: ["rev-parse", "FETCH_HEAD"]) == red
@@ -163,7 +167,7 @@ fn accept(ctx: Context, item: gunbc.roadmap.piece_snapshot.Item, verdict: extdep
   let admitted = gunbc.roadmap.piece_rules.acceptable(principal: ctx.principal, expected_token: gunbc.roadmap.piece_history.text(doc: holder.lease, key: "token"), token: gunbc.roadmap.piece_history.text(doc: ctx.request, key: "token"), now: ctx.now,
     expires: gunbc.roadmap.piece_history.number(doc: holder.lease, key: "expires"), saved_name: gunbc.roadmap.piece_history.text(doc: holder.saved, key: "name"), name: item.piece.name,
     saved_digest: gunbc.roadmap.piece_history.text(doc: holder.saved, key: "requirements_digest"), digest: gunbc.roadmap.piece_history.criteria(p: item.piece), supplied_digest: gunbc.roadmap.piece_history.text(doc: verdict, key: "requirements_digest"),
-    tests: required, results: gunbc.roadmap.piece_history.items(doc: verdict, key: "tests"), on_main: gunbc.roadmap.piece_store.ancestor(layout: ctx.layout, before: green, after: ctx.snapshot.main), complete: complete, red_exists: control_exists(ctx: ctx, verdict: verdict))
+    tests: required, results: gunbc.roadmap.piece_history.items(doc: verdict, key: "tests"), on_main: gunbc.roadmap.piece_store.ancestor(layout: ctx.layout, before: green, after: ctx.snapshot.main), complete: complete, red_exists: control_exists(ctx: ctx, verdict: verdict, merges: merges))
   if !admitted || gunbc.roadmap.piece_history.needs_the_operator(p: item.piece, saved: holder.saved) { Refuse { reason: "incomplete evidence, stale lease or operator approval required" } }
   else { match gunbc.roadmap.roadmap_status.red_observation_validate(kind: gunbc.roadmap.roadmap_status.Probe, red_at: red, green_at: green, red_base: gunbc.roadmap.piece_history.text(doc: verdict, key: "red_base"), probe_ref: gunbc.roadmap.piece_history.text(doc: verdict, key: "probe_ref")) {
     gunbc.roadmap.roadmap_status.RedObsRefused { cause: _ } => Refuse { reason: "invalid control observation" }

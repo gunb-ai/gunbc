@@ -141,6 +141,18 @@ fn unread_line(prefix: String, name: String, r: TestRead) -> std.types.List<Stri
 
 type Pair { name: String, main: TestRead, control: TestRead }
 
+fn without_work(with_work: TestRead, without: TestRead) -> TestRead {
+  match with_work {
+    gunbc.roadmap.piece_judge.Passed { ran: _ } => match gunbc.roadmap.piece_judge.control_read(main: with_work, control: without) {
+      gunbc.roadmap.piece_judge.Failed { ran: _ } => gunbc.roadmap.piece_judge.Failed { ran: [] }
+      other => other
+    }
+    gunbc.roadmap.piece_judge.Failed { ran: _ } => gunbc.roadmap.piece_judge.Unread { why: "it did not pass where the work merged" }
+    gunbc.roadmap.piece_judge.Unread { why } => gunbc.roadmap.piece_judge.Unread { why: concat("where the work merged: ", why) }
+    gunbc.roadmap.piece_judge.NotSent { why: _ } => with_work
+  }
+}
+
 fn assess(pairs: std.types.List<Pair>) -> Finding {
   let read = map(pairs, p => gunbc.roadmap.piece_judge.Pair { name: p.name, main: p.main, control: gunbc.roadmap.piece_judge.control_read(main: p.main, control: p.control) })
   let tests = map(read, p => gunbc.roadmap.piece_judge.TestResult { name: p.name, passed_on_main: gunbc.roadmap.piece_judge.passed(r: p.main), failed_without_change: gunbc.roadmap.piece_judge.failed(r: p.control) })

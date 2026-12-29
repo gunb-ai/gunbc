@@ -21,7 +21,7 @@ fn result_json(t: gunbc.roadmap.piece_judge.TestResult) -> extdeps.languages.jso
   ])
 }
 
-fn verdict(request: Request, word: String, tests: std.types.List<gunbc.roadmap.piece_judge.TestResult>, missing: std.types.List<String>, red_at: String) -> extdeps.languages.json.emit.JsonValue {
+fn verdict(request: Request, word: String, tests: std.types.List<gunbc.roadmap.piece_judge.TestResult>, missing: std.types.List<String>, red_at: String, base: String = "") -> extdeps.languages.json.emit.JsonValue {
   extdeps.languages.json.emit.json_object(members: concat([
     gunbc.roadmap.piece_history.string_member(key: "verdict", value: word),
     gunbc.roadmap.piece_history.string_member(key: "commit", value: request.main),
@@ -30,27 +30,32 @@ fn verdict(request: Request, word: String, tests: std.types.List<gunbc.roadmap.p
     gunbc.roadmap.piece_history.list_member(key: "missing", values: missing),
   ], if red_at == "" { [] } else { [
     gunbc.roadmap.piece_history.string_member(key: "red_at", value: red_at),
-    gunbc.roadmap.piece_history.string_member(key: "red_base", value: request.main),
+    gunbc.roadmap.piece_history.string_member(key: "red_base", value: if base == "" { request.main } else { base }),
     gunbc.roadmap.piece_history.string_member(key: "probe_ref", value: concat("red-control/", red_at)),
   ] }))
 }
 
-type Pairing { asked: gunbc.roadmap.piece_judge.Target, main: gunbc.roadmap.piece_judge.Answer, control: gunbc.roadmap.piece_judge.Answer }
+type Pairing { asked: gunbc.roadmap.piece_judge.Target, main: gunbc.roadmap.piece_judge.Answer, merged: gunbc.roadmap.piece_judge.Answer, control: gunbc.roadmap.piece_judge.Answer }
 
 fn known(checks: std.types.List<String>) -> std.types.List<gunbc.roadmap.piece_judge.Target> {
   flat_map(checks, name => match gunbc.roadmap.piece_judge.target(check: name) { Absent => []  Present { value: t } => [t] })
 }
 
-fn pairs(checks: std.types.List<String>, main: String, control: String, run: fn(String, gunbc.roadmap.piece_judge.Target) -> gunbc.roadmap.piece_judge.Answer) -> std.types.List<gunbc.roadmap.piece_judge.Pair> {
+fn pairs(checks: std.types.List<String>, main: String, merged: String, control: String, run: fn(String, gunbc.roadmap.piece_judge.Target) -> gunbc.roadmap.piece_judge.Answer) -> std.types.List<gunbc.roadmap.piece_judge.Pair> {
   let targets = gunbc.roadmap.piece_judgement.known(checks: checks)
-  let answers = map(gunbc.roadmap.piece_judge.requests(targets: targets), r => gunbc.roadmap.piece_judgement.Pairing { asked: r, main: run(main, r), control: run(control, r) })
+  let answers = map(gunbc.roadmap.piece_judge.requests(targets: targets), r => {
+    let on_main = run(main, r)
+    gunbc.roadmap.piece_judgement.Pairing { asked: r, main: on_main, merged: if merged == main { on_main } else { run(merged, r) }, control: run(control, r) }
+  })
   let missing = gunbc.roadmap.piece_judge.Unread { why: "no test host runs it" }
   map(checks, name => match gunbc.roadmap.piece_judge.target(check: name) {
     Absent => gunbc.roadmap.piece_judge.Pair { name: name, main: missing, control: missing }
     Present { value: t } => match filter(answers, a => a.asked.label == gunbc.roadmap.piece_judge.request_for(target: t, targets: targets).label) |> first {
       Absent => gunbc.roadmap.piece_judge.Pair { name: name, main: missing, control: missing }
       Present { value: a } => gunbc.roadmap.piece_judge.Pair { name: name,
-        main: gunbc.roadmap.piece_judge.read_answer(target: t, asked: a.asked, answer: a.main), control: gunbc.roadmap.piece_judge.read_answer(target: t, asked: a.asked, answer: a.control) }
+        main: gunbc.roadmap.piece_judge.read_answer(target: t, asked: a.asked, answer: a.main),
+        control: if merged == main { gunbc.roadmap.piece_judge.read_answer(target: t, asked: a.asked, answer: a.control) }
+          else { gunbc.roadmap.piece_judge.without_work(with_work: gunbc.roadmap.piece_judge.read_answer(target: t, asked: a.asked, answer: a.merged), without: gunbc.roadmap.piece_judge.read_answer(target: t, asked: a.asked, answer: a.control)) } }
     }
   })
 }
@@ -66,13 +71,13 @@ fn proof(checks: std.types.List<String>, main: String) -> std.types.List<gunbc.r
   })
 }
 
-fn read_verdict(request: Request, tests: std.types.List<gunbc.roadmap.piece_judge.TestResult>, reading: gunbc.roadmap.piece_reading.Reading, red_at: String) -> extdeps.languages.json.emit.JsonValue {
+fn read_verdict(request: Request, tests: std.types.List<gunbc.roadmap.piece_judge.TestResult>, reading: gunbc.roadmap.piece_reading.Reading, red_at: String, base: String) -> extdeps.languages.json.emit.JsonValue {
   match reading {
-    gunbc.roadmap.piece_reading.Rejects { missing } => gunbc.roadmap.piece_judgement.verdict(request: request, word: "reject", tests: tests, missing: missing, red_at: red_at)
-    gunbc.roadmap.piece_reading.CannotTell { missing } => gunbc.roadmap.piece_judgement.verdict(request: request, word: "cannot_tell", tests: tests, missing: missing, red_at: red_at)
+    gunbc.roadmap.piece_reading.Rejects { missing } => gunbc.roadmap.piece_judgement.verdict(request: request, word: "reject", tests: tests, missing: missing, red_at: red_at, base: base)
+    gunbc.roadmap.piece_reading.CannotTell { missing } => gunbc.roadmap.piece_judgement.verdict(request: request, word: "cannot_tell", tests: tests, missing: missing, red_at: red_at, base: base)
     gunbc.roadmap.piece_reading.Accepts =>
-      if count(request.referrals) > 0 { gunbc.roadmap.piece_judgement.verdict(request: request, word: "cannot_tell", tests: tests, missing: request.referrals, red_at: red_at) }
-      else { gunbc.roadmap.piece_judgement.verdict(request: request, word: "accept", tests: tests, missing: [], red_at: red_at) }
+      if count(request.referrals) > 0 { gunbc.roadmap.piece_judgement.verdict(request: request, word: "cannot_tell", tests: tests, missing: request.referrals, red_at: red_at, base: base) }
+      else { gunbc.roadmap.piece_judgement.verdict(request: request, word: "accept", tests: tests, missing: [], red_at: red_at, base: base) }
   }
 }
 
@@ -86,16 +91,16 @@ fn judge(
   let unknown = filter(request.tests, name => match gunbc.roadmap.piece_judge.target(check: name) { Absent => true  Present { value: _ } => false })
   if count(request.tests) == 0 { gunbc.roadmap.piece_judgement.verdict(request: request, word: "cannot_tell", tests: [], missing: if count(request.referrals) > 0 { request.referrals } else { ["The piece names no test"] }, red_at: "") }
   else if count(unknown) > 0 { gunbc.roadmap.piece_judgement.verdict(request: request, word: "cannot_tell", tests: [], missing: map(unknown, n => concat("No test host runs ", n)), red_at: "") }
-  else { match gunbc.roadmap.piece_control.build(source: places.source, evidence: places.evidence, dir: places.scratch, main: request.main, merges: request.merges, paths: places.paths) {
-    gunbc.roadmap.piece_control.ControlUnusable { why } => gunbc.roadmap.piece_judgement.verdict(request: request, word: "cannot_tell", tests: [], missing: [why], red_at: "")
-    gunbc.roadmap.piece_control.ControlFailed { step, reason } => gunbc.roadmap.piece_judgement.verdict(request: request, word: "not_judged", tests: [], missing: [join([step, ": ", reason], "")], red_at: "")
-    gunbc.roadmap.piece_control.ControlReady { main, control, red_at, change } =>
-      match gunbc.roadmap.piece_judge.assess(pairs: gunbc.roadmap.piece_judgement.pairs(checks: request.tests, main: main, control: control, run: run)) {
-        gunbc.roadmap.piece_judge.Rejected { tests, missing } => gunbc.roadmap.piece_judgement.verdict(request: request, word: "reject", tests: tests, missing: missing, red_at: red_at)
-        gunbc.roadmap.piece_judge.Unclear { tests, missing } => gunbc.roadmap.piece_judgement.verdict(request: request, word: "cannot_tell", tests: tests, missing: missing, red_at: red_at)
-        gunbc.roadmap.piece_judge.NotJudged { missing } => gunbc.roadmap.piece_judgement.verdict(request: request, word: "not_judged", tests: [], missing: missing, red_at: red_at)
-        gunbc.roadmap.piece_judge.Proven { tests } => gunbc.roadmap.piece_judgement.read_verdict(request: request, tests: tests, red_at: red_at, reading: gunbc.roadmap.piece_reading.conclude(
-          work: gunbc.roadmap.piece_reading.Work { goal: request.goal, output: request.output, tests: request.tests, change: change, proof: gunbc.roadmap.piece_judgement.proof(checks: request.tests, main: main) }, ask: ask, model: model))
+  else { match gunbc.roadmap.piece_control.place(source: places.source, evidence: places.evidence, dir: places.scratch, main: request.main, merges: request.merges, paths: places.paths) {
+    gunbc.roadmap.piece_control.NoPlace { why } => gunbc.roadmap.piece_judgement.verdict(request: request, word: "cannot_tell", tests: [], missing: [why], red_at: "")
+    gunbc.roadmap.piece_control.NotPlaced { reason } => gunbc.roadmap.piece_judgement.verdict(request: request, word: "not_judged", tests: [], missing: [reason], red_at: "")
+    gunbc.roadmap.piece_control.Placed { current, with_work, without_work, base, red_at, change } =>
+      match gunbc.roadmap.piece_judge.assess(pairs: gunbc.roadmap.piece_judgement.pairs(checks: request.tests, main: current, merged: with_work, control: without_work, run: run)) {
+        gunbc.roadmap.piece_judge.Rejected { tests, missing } => gunbc.roadmap.piece_judgement.verdict(request: request, word: "reject", tests: tests, missing: missing, red_at: red_at, base: base)
+        gunbc.roadmap.piece_judge.Unclear { tests, missing } => gunbc.roadmap.piece_judgement.verdict(request: request, word: "cannot_tell", tests: tests, missing: missing, red_at: red_at, base: base)
+        gunbc.roadmap.piece_judge.NotJudged { missing } => gunbc.roadmap.piece_judgement.verdict(request: request, word: "not_judged", tests: [], missing: missing, red_at: red_at, base: base)
+        gunbc.roadmap.piece_judge.Proven { tests } => gunbc.roadmap.piece_judgement.read_verdict(request: request, tests: tests, red_at: red_at, base: base, reading: gunbc.roadmap.piece_reading.conclude(
+          work: gunbc.roadmap.piece_reading.Work { goal: request.goal, output: request.output, tests: request.tests, change: change, proof: gunbc.roadmap.piece_judgement.proof(checks: request.tests, main: with_work) }, ask: ask, model: model))
       }
   } }
 }

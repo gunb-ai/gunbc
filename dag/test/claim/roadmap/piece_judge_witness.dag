@@ -136,3 +136,32 @@ test fn each_test_is_read_from_the_whole_files_answer_alone() -> Bool {
   let both = [held(name: "b"), broke(name: "c"), lost(name: "d")]
   from_file(target: one(), cs: both) == "pass" && from_file(target: other(), cs: both) == "fail" && from_file(target: other(), cs: [held(name: "b")]) == "unread"
 }
+
+fn ran_as(name: String) -> gunbc.roadmap.piece_judge.TestRead {
+  if name == "pass" { gunbc.roadmap.piece_judge.Passed { ran: ["old name"] } } else if name == "fail" { gunbc.roadmap.piece_judge.Failed { ran: ["old name"] } }
+  else if name == "unsent" { gunbc.roadmap.piece_judge.NotSent { why: "busy" } } else { gunbc.roadmap.piece_judge.Unread { why: "x" } }
+}
+
+fn at_merge(with_work: String, without: String) -> String {
+  let control = gunbc.roadmap.piece_judge.without_work(with_work: ran_as(name: with_work), without: ran_as(name: without))
+  match gunbc.roadmap.piece_judge.assess(pairs: [gunbc.roadmap.piece_judge.Pair { name: "t", main: gunbc.roadmap.piece_judge.Passed { ran: ["old name", "added since"] }, control: control }]) {
+    gunbc.roadmap.piece_judge.Proven { tests: _ } => "proven"
+    gunbc.roadmap.piece_judge.Rejected { tests: _, missing: _ } => "rejected"
+    gunbc.roadmap.piece_judge.Unclear { tests: _, missing: _ } => "unclear"
+    gunbc.roadmap.piece_judge.NotJudged { missing: _ } => "not judged"
+  }
+}
+
+test fn work_undone_at_its_merge_counts_only_when_its_tests_passed_there() -> Bool {
+  [at_merge(with_work: "pass", without: "fail"), at_merge(with_work: "pass", without: "pass"), at_merge(with_work: "fail", without: "fail"), at_merge(with_work: "gone", without: "fail"), at_merge(with_work: "unsent", without: "fail"), at_merge(with_work: "pass", without: "unsent")]
+    == ["proven", "unclear", "unclear", "unclear", "not judged", "not judged"]
+}
+
+fn starts(base: String, merges: std.types.List<String>, earlier: std.types.List<String>) -> Bool {
+  gunbc.roadmap.piece_recorder.control_base(base: base, commit: "main", merges: merges, before: sha => any(earlier, e => e == sha))
+}
+
+test fn a_control_starts_from_main_or_the_works_last_merge() -> Bool {
+  starts(base: "main", merges: ["a", "b"], earlier: []) && starts(base: "b", merges: ["a", "b"], earlier: ["a", "b"])
+    && !starts(base: "a", merges: ["a", "b"], earlier: ["a"]) && !starts(base: "c", merges: ["a", "b"], earlier: ["a", "b", "c"])
+}
