@@ -31,9 +31,11 @@ fn limited_by(c: gunbc.fleet.circuit_power_plan.PlannedCard) -> String {
   if std.measure.permille_count(p: c.work.at_work) < 1000 {
     if limit == std.measure.milliwatt_count(w: c.card.part.lowest_limit) { "heat; the driver takes no lower limit" } else { "heat" }
   } else {
-    match c.card.approved {
-      std.optional.Present { value: _ } => "the approved limit"
-      std.optional.Absent => "its rated watts"
+    if limit < std.measure.milliwatt_count(w: c.card.part.highest_limit) { "the limit in force; a higher one is not worth the change or its circuit does not hold it" } else {
+      match c.card.approved {
+        std.optional.Present { value: _ } => "the approved limit"
+        std.optional.Absent => "its rated watts"
+      }
     }
   }
 }
@@ -103,8 +105,8 @@ fn supply_row(m: gunbc.fleet.circuit_power_plan.PlannedMachine) -> String {
     m.parts.name,
     watts(w: gunbc.fleet.circuit_power_plan.output_at(m: m, load: gunbc.fleet.circuit_power_plan.LoadWithoutBuilds)),
     watts(w: out),
-    join([n(x: std.measure.watt_count(w: m.parts.supply.output)), " W", if m.parts.supply.named { "" } else { ", estimated" }], ""),
-    if m.parts.supply.tested { "test report" } else { "90 % and 0.90, estimated" },
+    join([n(x: std.measure.watt_count(w: m.supply.output)), " W", if m.supply.conditions.length() == 0 { "" } else { ", on condition" }], ""),
+    if m.supply.tested { "test report" } else { "90 % and 0.90, estimated" },
     concat(n(x: gunbc.fleet.circuit_power_plan.drawn_by(m: m, load: gunbc.fleet.circuit_power_plan.LoadWithEverythingBusy)), " VA"),
   ])
 }
@@ -125,8 +127,30 @@ fn circuit_row(p: gunbc.fleet.circuit_power_plan.CircuitPlan) -> String {
     n(x: gunbc.fleet.circuit_power_plan.drawn_on(machines: p.machines, load: gunbc.fleet.circuit_power_plan.LoadOfToday)),
     n(x: gunbc.fleet.circuit_power_plan.drawn_on(machines: p.machines, load: gunbc.fleet.circuit_power_plan.LoadWithoutBuilds)),
     n(x: gunbc.fleet.circuit_power_plan.drawn_on(machines: p.machines, load: gunbc.fleet.circuit_power_plan.LoadWithEverythingBusy)),
-    join([n(x: gunbc.fleet.circuit_power_plan.volt_amperes_left(p: p)), " VA, or ", n(x: std.measure.watt_count(w: gunbc.fleet.circuit_power_plan.watts_left_on(p: p))), " W"], ""),
+    left_text(p: p),
+    match gunbc.fleet.circuit_power_plan.standing_on(p: p) {
+      gunbc.fleet.circuit_power_plan.HoldsWithEverythingBusy => "holds with everything busy"
+      gunbc.fleet.circuit_power_plan.OverItsGoalWithEverythingBusy => "over the goal with everything busy: limits in force stay, nothing higher"
+      gunbc.fleet.circuit_power_plan.CircuitOverloaded => "OVERLOADED: limits in force stay, nothing higher, and nothing is left for builds"
+    },
   ])
+}
+
+fn left_text(p: gunbc.fleet.circuit_power_plan.CircuitPlan) -> String {
+  match gunbc.fleet.circuit_power_plan.volt_amperes_left(p: p) {
+    std.optional.Absent => "nothing"
+    std.optional.Present { value: v } => match gunbc.fleet.circuit_power_plan.watts_left_on(p: p) {
+      std.optional.Absent => "nothing"
+      std.optional.Present { value: w } => join([n(x: v), " VA, or ", n(x: std.measure.watt_count(w: w)), " W"], "")
+    }
+  }
+}
+
+fn circuit_condition_rows(c: gunbc.fleet.circuit_power_plan.CircuitPlanning) -> std.types.List<String> {
+  match c {
+    gunbc.fleet.circuit_power_plan.CircuitPlanned { plan: p } => map(gunbc.fleet.circuit_power_plan.conditions_on(p: p), x => join(["- ", p.circuit.identity.decl_name as String, ": ", x as String], ""))
+    gunbc.fleet.circuit_power_plan.CircuitNotPlanned { circuit: _, cause: _ } => [] as std.types.List<String>
+  }
 }
 
 fn best_clock_row(m: gunbc.fleet.power_rule_parts.CardModel) -> std.types.List<String> {
@@ -144,10 +168,10 @@ fn plan_table(plan: gunbc.fleet.circuit_power_plan.FleetPlan) -> String {
   join(flat_map([
     [row(cells: ["machine", "part", "today", "proposed", "clock", "share of time at work", "change in speed", "what limits it", "heat: read or estimated"]), "|---|---|---|---|---|---|---|---|---|"],
     flat_map(plan.machines, m => machine_rows(m: m)),
-    ["", row(cells: ["circuit", "goal, VA", "rating, VA", "today, everything busy and no card resting", "planned, without builds", "planned, everything busy and hot cards resting", "left for builds"]), "|---|---|---|---|---|---|---|"],
+    ["", row(cells: ["circuit", "goal, VA", "rating, VA", "today, everything busy and no card resting", "planned, without builds", "planned, everything busy and hot cards resting", "left for builds", "what follows"]), "|---|---|---|---|---|---|---|---|"],
     flat_map(plan.circuits, c => match c {
       gunbc.fleet.circuit_power_plan.CircuitPlanned { plan: p } => [circuit_row(p: p)]
-      gunbc.fleet.circuit_power_plan.CircuitNotPlanned { circuit: x, cause: why } => [row(cells: [x.label as String, "-", "-", "-", "-", "-", why as String])]
+      gunbc.fleet.circuit_power_plan.CircuitNotPlanned { circuit: x, cause: why } => [row(cells: [x.label as String, "-", "-", "-", "-", "-", "-", why as String])]
     }),
     ["", row(cells: ["machine", "supply gives, without builds", "everything busy", "rated", "supply losses", "drawn, everything busy"]), "|---|---|---|---|---|---|"],
     map(plan.machines, m => supply_row(m: m)),
@@ -155,6 +179,9 @@ fn plan_table(plan: gunbc.fleet.circuit_power_plan.FleetPlan) -> String {
     map(filter(plan.machines, m => m.cards.length() > 0), m => peak_row(m: m)),
     ["", gunbc.fleet.power_rule_figures.short_peak_recordings.taken_from as String],
     ["", concat("clock with the most work per watt, if one is wanted: ", join(flat_map(gunbc.fleet.power_rule_parts.card_models, m => best_clock_row(m: m)), ", "))],
+    ["", "These figures hold on these conditions:"],
+    flat_map(plan.circuits, c => circuit_condition_rows(c: c)),
+    map(gunbc.fleet.fleet_power_circuit.hosts_on_no_circuit, h => join(["- ", gunbc.fleet.power_rule_parts.machine_name(host: h.host), " is on no circuit: ", gunbc.fleet.fleet_power_circuit.no_circuit_text(h: h)], "")),
     map(plan.refused, r => concat("NOT PLANNED: ", r)),
   ], x => x), "\n")
 }

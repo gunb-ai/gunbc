@@ -24,8 +24,8 @@ fn limits_the_plan_counts_on(m: gunbc.fleet.circuit_power_plan.PlannedMachine, a
 
 fn against_a_raise(point: gunbc.fleet.circuit_power_plan.HostPoint, addressed: std.types.List<gunbc.fleet.card_limit_reading.ExpectedCard>, limits: gunbc.fleet.card_limit_reading.CardLimitLegs) -> std.types.List<String> {
   match point {
-    gunbc.fleet.circuit_power_plan.PointPlanned { machine: m } => concat(
-      if product.peak_power.a_clock_may_go_up(peaks: m.peaks) { [] as std.types.List<String> } else { [gunbc.fleet.peak_text.peaks_line(peaks: m.peaks)] },
+    gunbc.fleet.circuit_power_plan.PointPlanned { machine: m, circuits_against_a_raise: against } => concat(
+      concat(against, if product.peak_power.a_clock_may_go_up(peaks: m.peaks) { [] as std.types.List<String> } else { [gunbc.fleet.peak_text.peaks_line(peaks: m.peaks)] }),
       gunbc.fleet.card_limit_reading.cards_against_a_raise(cards: limits_the_plan_counts_on(m: m, addressed: addressed), nvidia: limits.nvidia, amd: limits.amd),
     )
     gunbc.fleet.circuit_power_plan.HostNotInThePlan => ["there is no plan for this machine"]

@@ -93,6 +93,17 @@ test fn a_small_supply_needs_lower_card_limits_and_while_one_of_them_is_missing_
     && starts_with(s: said(point: small, legs: legs(before_khz: "1500000", red_microwatts: "160000000", blue_watts: "160.00")), prefix: applied)
 }
 
+test fn a_circuit_over_its_goal_keeps_the_clock_from_going_up_and_not_from_going_down() -> Bool {
+  match point(supply: 1000, blue: brief(highest: 300)) {
+    gunbc.fleet.circuit_power_plan.PointPlanned { machine: m, circuits_against_a_raise: _ } => {
+      let over = gunbc.fleet.circuit_power_plan.PointPlanned { machine: m, circuits_against_a_raise: ["a strip: over its goal"] }
+      has_all(text: said(point: over, legs: legs(before_khz: "1500000", red_microwatts: "200000000", blue_watts: "200.00")), words: [refused_a_raise, "a strip: over its goal"])
+        && starts_with(s: said(point: over, legs: legs(before_khz: "2400000", red_microwatts: "200000000", blue_watts: "200.00")), prefix: applied)
+    }
+    _ => false
+  }
+}
+
 test fn a_machine_without_a_plan_gets_no_change() -> Bool {
   has_all(text: said(point: gunbc.fleet.circuit_power_plan.PointRefused { cause: "no supply on record" }, legs: legs(before_khz: "1500000", red_microwatts: "200000000", blue_watts: "200.00")), words: ["REFUSED at choose a clock: no supply on record", "the clock was left at 1 policies at 1500 MHz"])
 }

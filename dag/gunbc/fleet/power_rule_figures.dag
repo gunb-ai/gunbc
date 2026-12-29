@@ -13,7 +13,7 @@ data card_flat_share: RuleFigure<std.measure.Percent> = RuleFigure {
 
 data processor_flat_share: RuleFigure<std.measure.Percent> = RuleFigure {
   figure: product.node_power_envelope.cpu_clock_law_static_share_bound,
-  taken_from: "an estimate: product.node_power_envelope cpu_clock_law_static_share_bound; no processor was read at full load" as std.types.NonEmptyStr,
+  taken_from: "an estimate: product.node_power_envelope cpu_clock_law_static_share_bound. srv1 alone was read with every thread busy, at 2000 MHz (artifacts/bmc/altrad8ud-thermal-load-srv1-2026-12-09): its core and SoC rails gave at most 81 W, where this line counts 127 W. One machine under one load is a sign that the line lies high and proves nothing for another, so no figure is lowered for it" as std.types.NonEmptyStr,
 }
 
 data air_at_the_parts: RuleFigure<std.measure.Celsius> = RuleFigure {
@@ -58,7 +58,7 @@ data share_of_the_circuit: RuleFigure<std.measure.Percent> = RuleFigure {
 
 data board_memory_drives_and_fans: RuleFigure<std.measure.Milliwatt> = RuleFigure {
   figure: std.measure.milliwatt(count: 80000),
-  taken_from: "an estimate for each machine: the 200 W the operator set aside for everything but the cards of one machine, less what its processor draws" as std.types.NonEmptyStr,
+  taken_from: "an estimate, the same fixed 80 W for the memory, board, drives and fans of every machine: the 200 W the operator set aside for everything but the cards of one machine, less what its processor draws. It can be too low: the memory rails of srv1 alone gave up to 58 W under a memory test (artifacts/bmc/altrad8ud-thermal-load-srv1-2026-12-09)" as std.types.NonEmptyStr,
 }
 
 data untested_supply_efficiency: RuleFigure<std.measure.Percent> = RuleFigure {

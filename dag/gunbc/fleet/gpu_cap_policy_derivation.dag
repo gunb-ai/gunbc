@@ -208,7 +208,7 @@ fn hedged_supply(host: product.host_identity.HostIdentity, psu: gunbc.fleet.host
   match psu {
     gunbc.fleet.host_power_constraints.PsuRatedOutputOperatorStated { component: _, rated_output: w, rating_basis: b, stated_by: _, efficiency_floor: _, model_read_obligation: o } => match b {
       gunbc.fleet.host_power_constraints.RatingHedgedByTheOperator { words: said } => [gunbc.fleet.fleet_power_circuit.CircuitAssumption {
-        assumed: join(["the supply of ", host as String, " is rated ", watts_text(w: w), ", which the operator said with a hedge (\"", said as String, "\")"], "") as std.types.NonEmptyStr,
+        assumed: join(["the supply of ", host as String, " ", gunbc.fleet.machine_supply.said_with_a_hedge(output: w, words: said)], "") as std.types.NonEmptyStr,
         read_obligation: o,
       }]
       gunbc.fleet.host_power_constraints.RatingInferred { from: _ } => [] as std.types.List<gunbc.fleet.fleet_power_circuit.CircuitAssumption>

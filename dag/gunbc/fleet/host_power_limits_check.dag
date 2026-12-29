@@ -35,7 +35,7 @@ fn expected_clock_of(point: gunbc.fleet.circuit_power_plan.HostPoint, on_record:
   match on_record {
     std.optional.Absent => NoApprovedClock
     std.optional.Present { value: held } => match point {
-      gunbc.fleet.circuit_power_plan.PointPlanned { machine: m } => ClockShouldBe { clock: held, boost: m.processor.processor.boost, notes: [gunbc.fleet.power_rule_figures.processor_flat_share.taken_from] }
+      gunbc.fleet.circuit_power_plan.PointPlanned { machine: m, circuits_against_a_raise: _ } => ClockShouldBe { clock: held, boost: m.processor.processor.boost, notes: [gunbc.fleet.power_rule_figures.processor_flat_share.taken_from] }
       gunbc.fleet.circuit_power_plan.PointRefused { cause: c } => ExpectedClockRefused { cause: c }
       gunbc.fleet.circuit_power_plan.HostNotInThePlan => ClockShouldBe { clock: held, boost: gunbc.fleet.power_rule_parts.NoBoostSwitch, notes: [] }
     }
@@ -48,7 +48,7 @@ fn expected_limits_of(host: product.host_identity.HostIdentity, point: gunbc.fle
     clock: expected_clock_of(point: point, on_record: gunbc.fleet.cpu_freq_cap_boot_state.host_clock_ceiling(host: host)),
     cards: cards,
     plan: match point {
-      gunbc.fleet.circuit_power_plan.PointPlanned { machine: m } => [gunbc.fleet.peak_text.peaks_line(peaks: m.peaks)]
+      gunbc.fleet.circuit_power_plan.PointPlanned { machine: m, circuits_against_a_raise: against } => concat([gunbc.fleet.peak_text.peaks_line(peaks: m.peaks)], against)
       gunbc.fleet.circuit_power_plan.PointRefused { cause: c } => [concat("no power plan covers this machine: ", c)]
       gunbc.fleet.circuit_power_plan.HostNotInThePlan => ["no power plan covers this machine"]
     },
