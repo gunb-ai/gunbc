@@ -38,7 +38,16 @@ fn install_media_remaster_grub_cfg_path(work_dir: std.types.NonEmptyStr) -> std.
 
 data install_media_remaster_work_prefix: String = "/tmp/gunbc-seeded-media."
 
-data install_media_remaster_work_template: std.types.NonEmptyStr = concat(install_media_remaster_work_prefix, "XXXXXXXX") as std.types.NonEmptyStr
+fn install_media_remaster_scratch_name(parent: std.types.NonEmptyStr?) -> String {
+  match parent {
+    std.optional.Absent => install_media_remaster_work_prefix
+    std.optional.Present { value: p } => concat(p as String, "/gunbc-seeded-media.")
+  }
+}
+
+fn install_media_remaster_scratch_template(parent: std.types.NonEmptyStr?) -> std.types.NonEmptyStr {
+  concat(install_media_remaster_scratch_name(parent: parent), "XXXXXXXX") as std.types.NonEmptyStr
+}
 
 data install_media_remaster_tree_mode: std.types.NonEmptyStr = "u=rwX,go=rX"
 
@@ -120,7 +129,7 @@ fn install_media_remaster_ensure_grub_cmdline(host: gunbc.host_command_binding.C
         if (d.hex as String) != (stock.content_sha256 as String) {
           GrubCmdlineRefused { reason: concat(grub_cfg as String, " hashes to ", d.hex as String, ", not the stock member's ", stock.content_sha256 as String, "; refusing to write an edit of a file this builder did not model") }
         } else {
-          match gunbc.host_command_binding.host_command(host: host, command: extdeps.tools.gnu_coreutils.cat_command(path: grub_cfg as String)) {
+          match gunbc.host_command_binding.host_command(host: host, step: gunbc.host_command_binding.ShortRead, command: extdeps.tools.gnu_coreutils.cat_command(path: grub_cfg as String)) {
             gunbc.host_command_binding.HostCommandDone { stdout: observed } =>
               if observed != stock.content {
                 GrubCmdlineRefused { reason: concat("the grub.cfg read back from ", grub_cfg as String, " does not match the modeled text this edit builds on; refusing to write an edit of text this builder did not model") }
@@ -204,7 +213,7 @@ fn install_media_remaster_fetch_artifact(host: gunbc.host_command_binding.Comman
   std.decl_ref.decl_ref(module_path: "extdeps.provisioning.ubuntu_seeded_install_media_remaster", decl_name: "install_media_remaster_fetch_artifacts"),
 ] {
   let path = concat(nocloud_dir as String, "/", artifact.basename.value as String) as std.types.NonEmptyStr
-  match gunbc.host_command_binding.host_command(host: host, command: seed_artifact_place_command(source: artifact.source, destination: path)) {
+  match gunbc.host_command_binding.host_command(host: host, step: gunbc.host_command_binding.ShortRead, command: seed_artifact_place_command(source: artifact.source, destination: path)) {
     gunbc.host_command_binding.HostCommandDone { stdout: _ } =>
       match install_media_remaster_digest(host: host, path: path) {
         DigestUnread { cause: c } => std.optional.Present { value: c as String }
@@ -229,7 +238,7 @@ fn install_media_remaster_write_nocloud_seed(host: gunbc.host_command_binding.Co
     extdeps.provisioning.ubuntu_seeded_install_media.SeedArtifactsRefused { refusals: rs } => std.optional.Present { value: join(map(rs, r => extdeps.provisioning.ubuntu_seeded_install_media.seed_artifact_admission_refusal_text(refusal: r)), "; ") }
     extdeps.provisioning.ubuntu_seeded_install_media.SeedArtifactsAdmitted { artifacts: admitted } => {
       let nocloud_dir = concat(work_dir as String, "/", input.nocloud_dir_on_iso as String) as std.types.NonEmptyStr
-      match gunbc.host_command_binding.host_command(host: host, command: extdeps.tools.gnu_coreutils.mkdir_parents_command(path: nocloud_dir as String)) {
+      match gunbc.host_command_binding.host_command(host: host, step: gunbc.host_command_binding.ShortRead, command: extdeps.tools.gnu_coreutils.mkdir_parents_command(path: nocloud_dir as String)) {
         gunbc.host_command_binding.HostCommandDone { stdout: _ } =>
           match install_media_remaster_write_seeds(host: host, writes: install_media_remaster_seed_writes(nocloud_dir: nocloud_dir, input: input), scope_root: work_dir) {
             std.optional.Present { value: r } => std.optional.Present { value: r }
@@ -246,7 +255,7 @@ type InstallMediaDigest
   | DigestUnread { cause: std.types.NonEmptyStr }
 
 fn install_media_remaster_digest(host: gunbc.host_command_binding.CommandHost, path: std.types.NonEmptyStr) -> InstallMediaDigest {
-  let outcome = gunbc.host_command_binding.host_command(host: host, command: extdeps.crypto.hash.sha256sum_file_command(path: path as String))
+  let outcome = gunbc.host_command_binding.host_command(host: host, step: gunbc.host_command_binding.ImageDigest, command: extdeps.crypto.hash.sha256sum_file_command(path: path as String))
   match outcome {
     gunbc.host_command_binding.HostCommandDone { stdout: o } =>
       match extdeps.provisioning.ubuntu_seeded_install_media.measured_image_digest_from_sha256sum_output(path: path, success: true, line: o) {
@@ -268,9 +277,9 @@ fn install_media_remaster_from_tree(
   work_dir: std.types.NonEmptyStr,
 ) -> SeededInstallMediaStageOutcome? {
   let grub_cfg = install_media_remaster_grub_cfg_path(work_dir: work_dir)
-  match gunbc.host_command_binding.host_command(host: host, command: extdeps.tools.xorriso.xorriso_extract_tree_command(iso_path: stock_path, destination: work_dir)) {
+  match gunbc.host_command_binding.host_command(host: host, step: gunbc.host_command_binding.Extract, command: extdeps.tools.xorriso.xorriso_extract_tree_command(iso_path: stock_path, destination: work_dir)) {
     gunbc.host_command_binding.HostCommandDone { stdout: _ } =>
-      match gunbc.host_command_binding.host_command(host: host, command: extdeps.tools.chmod.chmod_recursive_set_mode_command(chmod_program: extdeps.tools.chmod.chmod_path_resolved_program, mode: install_media_remaster_tree_mode, path: work_dir as String)) {
+      match gunbc.host_command_binding.host_command(host: host, step: gunbc.host_command_binding.ShortRead, command: extdeps.tools.chmod.chmod_recursive_set_mode_command(chmod_program: extdeps.tools.chmod.chmod_path_resolved_program, mode: install_media_remaster_tree_mode, path: work_dir as String)) {
         gunbc.host_command_binding.HostCommandDone { stdout: _ } =>
           match install_media_remaster_write_nocloud_seed(host: host, work_dir: work_dir, input: input) {
             std.optional.Present { value: r } => std.optional.Present { value: seeded_install_media_stage_refused(reason: concat("writing NoCloud seed files failed: ", r), work: gunbc.host_command_binding.CreationNotRequested) }
@@ -278,7 +287,7 @@ fn install_media_remaster_from_tree(
               match install_media_remaster_grub_edit(host: host, grub_cfg: grub_cfg, input: input, scope_root: work_dir) {
                 GrubCmdlineRefused { reason: r } => std.optional.Present { value: seeded_install_media_stage_refused(reason: concat("grub kernel cmdline not applied: ", r), work: gunbc.host_command_binding.CreationNotRequested) }
                 GrubCmdlineApplied =>
-                  match gunbc.host_command_binding.host_command(host: host, command: extdeps.tools.xorriso.xorriso_replay_build_pinned_dates_command(
+                  match gunbc.host_command_binding.host_command(host: host, step: gunbc.host_command_binding.Replay, command: extdeps.tools.xorriso.xorriso_replay_build_pinned_dates_command(
                     stock_iso_path: stock_path,
                     output_path: staging_path,
                     volume_id: input.volume_id,
@@ -317,11 +326,13 @@ fn install_media_remaster_in_scratch(
   input: extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuildInput,
   stock_path: std.types.NonEmptyStr,
   staging_path: std.types.NonEmptyStr,
+  scratch_parent: std.types.NonEmptyStr?,
 ) -> SeededInstallMediaStageOutcome {
   let kind = gunbc.host_command_binding.host_transport_kind(host: host)
-  match gunbc.host_command_binding.scratch_acquisition_of(kind: kind, prefix: install_media_remaster_work_prefix, leg: gunbc.host_command_binding.host_run(host: host, command: extdeps.tools.gnu_coreutils.mktemp_directory_command(template: install_media_remaster_work_template))) {
+  let prefix = install_media_remaster_scratch_name(parent: scratch_parent)
+  match gunbc.host_command_binding.scratch_acquisition_of(kind: kind, prefix: prefix, leg: gunbc.host_command_binding.host_run(host: host, step: gunbc.host_command_binding.ShortRead, command: extdeps.tools.gnu_coreutils.mktemp_directory_command(template: install_media_remaster_scratch_template(parent: scratch_parent)))) {
     gunbc.host_command_binding.ScratchNotAcquired { outcome: o } =>
-      seeded_install_media_stage_refused(reason: concat("no work directory: ", gunbc.host_command_binding.render_scratch_outcome(label: "work", prefix: install_media_remaster_work_prefix, o: o)), work: o)
+      seeded_install_media_stage_refused(reason: concat("no work directory: ", gunbc.host_command_binding.render_scratch_outcome(label: "work", prefix: prefix, o: o)), work: o)
     gunbc.host_command_binding.ScratchAcquired { dir: work_dir } => {
       let built = match install_media_remaster_from_tree(host: host, input: input, stock_path: stock_path, staging_path: staging_path, work_dir: work_dir) {
         Absent => seeded_install_media_stage_refused(reason: "the remaster produced no outcome", work: gunbc.host_command_binding.CreationNotRequested)
@@ -329,7 +340,7 @@ fn install_media_remaster_in_scratch(
       }
       install_media_remaster_with_work(
         outcome: built,
-        work: gunbc.host_command_binding.scratch_removal_of(kind: kind, dir: work_dir, leg: gunbc.host_command_binding.host_run(host: host, command: extdeps.tools.gnu_coreutils.rm_recursive_force_one_file_system_command(path: work_dir as String))),
+        work: gunbc.host_command_binding.scratch_removal_of(kind: kind, dir: work_dir, leg: gunbc.host_command_binding.host_run(host: host, step: gunbc.host_command_binding.ShortRead, command: extdeps.tools.gnu_coreutils.rm_recursive_force_one_file_system_command(path: work_dir as String))),
       )
     }
   }
@@ -340,14 +351,15 @@ fn seeded_install_media_stage(
   input: extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuildInput,
   stock_path: std.types.NonEmptyStr,
   staging_path: std.types.NonEmptyStr,
+  scratch_parent: std.types.NonEmptyStr?,
 ) -> SeededInstallMediaStageOutcome {
-  match gunbc.host_command_binding.host_command(host: host, command: extdeps.posix.test_utility.test_regular_file_command(path: stock_path as String)) {
+  match gunbc.host_command_binding.host_command(host: host, step: gunbc.host_command_binding.ShortRead, command: extdeps.posix.test_utility.test_regular_file_command(path: stock_path as String)) {
     gunbc.host_command_binding.HostCommandDone { stdout: _ } =>
       match install_media_remaster_digest(host: host, path: stock_path) {
         DigestUnread { cause: c } => seeded_install_media_stage_refused(reason: c as String, work: gunbc.host_command_binding.CreationNotRequested)
         DigestMeasured { digest: d } =>
           if (d.hex as String) == (input.stock_artifact.content_sha256 as String) {
-            install_media_remaster_in_scratch(host: host, input: input, stock_path: stock_path, staging_path: staging_path)
+            install_media_remaster_in_scratch(host: host, input: input, stock_path: stock_path, staging_path: staging_path, scratch_parent: scratch_parent)
           } else {
             seeded_install_media_stage_refused(reason: concat("stock ISO at ", stock_path as String, " does not hash to the pinned ", input.stock_artifact.content_sha256 as String), work: gunbc.host_command_binding.CreationNotRequested)
           }

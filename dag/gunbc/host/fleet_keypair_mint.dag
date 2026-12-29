@@ -49,9 +49,9 @@ fn fleet_keypair_mint_subject_for(lane: String) -> FleetKeypairMintSubject? {
 }
 
 fn fleet_keypair_generate_pair(subject: FleetKeypairMintSubject) -> FleetKeypairGeneration {
-  let made = gunbc.host_command_binding.host_command(host: gunbc.host_command_binding.LocalCommandHost, command: fleet_keypair_make_dir_command(subject: subject))
+  let made = gunbc.host_command_binding.host_command(host: gunbc.host_command_binding.LocalCommandHost, step: gunbc.host_command_binding.ShortRead, command: fleet_keypair_make_dir_command(subject: subject))
   let fstype = match made {
-    gunbc.host_command_binding.HostCommandDone { stdout: _ } => gunbc.host_command_binding.host_command(host: gunbc.host_command_binding.LocalCommandHost, command: fleet_keypair_fstype_command(subject: subject))
+    gunbc.host_command_binding.HostCommandDone { stdout: _ } => gunbc.host_command_binding.host_command(host: gunbc.host_command_binding.LocalCommandHost, step: gunbc.host_command_binding.ShortRead, command: fleet_keypair_fstype_command(subject: subject))
     gunbc.host_command_binding.HostCommandFailed { exit_code: _, stderr: _ } => gunbc.host_command_binding.HostCommandNotDispatched { reason: "the directory was not created" }
     gunbc.host_command_binding.HostCommandUnconfirmed { exit_code: _, stdout: _, stderr: _ } => gunbc.host_command_binding.HostCommandNotDispatched { reason: "the directory was not created" }
     gunbc.host_command_binding.HostCommandNotDispatched { reason: _ } => gunbc.host_command_binding.HostCommandNotDispatched { reason: "the directory was not created" }
@@ -65,10 +65,10 @@ fn fleet_keypair_generate_pair(subject: FleetKeypairMintSubject) -> FleetKeypair
     MintDirOnTmpfs => {
       let key_file = fleet_keypair_mint_key_file(subject: subject)
       let public_file = fleet_keypair_mint_public_file(subject: subject)
-      let generated = gunbc.host_command_binding.host_command(host: gunbc.host_command_binding.LocalCommandHost, command: fleet_keypair_generate_command(subject: subject))
+      let generated = gunbc.host_command_binding.host_command(host: gunbc.host_command_binding.LocalCommandHost, step: gunbc.host_command_binding.ShortRead, command: fleet_keypair_generate_command(subject: subject))
       let private_read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: key_file)
       let public_read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: public_file)
-      let fingerprint = gunbc.host_command_binding.host_command(host: gunbc.host_command_binding.LocalCommandHost, command: fleet_keypair_fingerprint_command(subject: subject))
+      let fingerprint = gunbc.host_command_binding.host_command(host: gunbc.host_command_binding.LocalCommandHost, step: gunbc.host_command_binding.ShortRead, command: fleet_keypair_fingerprint_command(subject: subject))
       let removed = extdeps.shell.shell.Remove.RecursiveForce(path: subject.mint_dir as std.types.FilePath)
       fleet_keypair_generation_verdict(
         removed: removed.success,
