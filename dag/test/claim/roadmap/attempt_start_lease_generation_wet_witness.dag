@@ -141,11 +141,15 @@ fn launched_slot_owned_by(dir: String?, ordinal: Int, attempt_key: String) -> In
 }
 
 fn request_under(ordinal: Int, generation: Int) -> gunbc.roadmap.attempt_system_unit_launch.AttemptSystemUnitStartRequest {
+  test.claim.roadmap.attempt_start_lease_generation_wet_witness.request_under_grant(ordinal: ordinal, generation: generation, granted: 8388608)
+}
+
+fn request_under_grant(ordinal: Int, generation: Int, granted: Int) -> gunbc.roadmap.attempt_system_unit_launch.AttemptSystemUnitStartRequest {
   gunbc.roadmap.attempt_system_unit_launch.AttemptSystemUnitStartRequest {
     node_id: test.claim.roadmap.attempt_start_lease_generation_wet_witness.node_a,
     attempt_key: test.claim.roadmap.attempt_start_lease_generation_wet_witness.key_a,
     ordinal: ordinal,
-    granted: std.measure.kibibyte(count: 1),
+    granted: std.measure.kibibyte(count: granted),
     inner_argv: ["/bin/true"],
     slot_generation: generation,
   }
@@ -199,6 +203,23 @@ fn record_under(reference: String, identity: String, owner_key: String, unit: St
     state: gunbc.compute.attempt_lifecycle.AttemptLaunching,
     owner: gunbc.compute.attempt_lifecycle.DispatchOwned { node_id: test.claim.roadmap.attempt_start_lease_generation_wet_witness.node_identity(), attempt_key: owner_key },
   )
+}
+
+fn record_under_principals(attempt_principal: std.types.NonEmptyStr, work_principal: std.types.NonEmptyStr, reference: String, identity: String, owner_key: String, unit: String) -> gunbc.compute.attempt_lifecycle.AttemptRecord {
+  gunbc.compute.attempt_lifecycle.AttemptRecord {
+    attempt: product.fabric.execution.Attempt {
+      id: product.fabric.identity.FabricIdentity { principal: attempt_principal, key: reference as product.fabric.identity.ExecutionAttemptKey },
+      work: product.fabric.identity.FabricIdentity { principal: work_principal, key: identity as product.fabric.identity.WorkKey },
+      lineage: product.fabric.execution.InitialAttempt { initiating_demand: product.fabric.identity.FabricIdentity { principal: test.claim.roadmap.attempt_start_lease_generation_wet_witness.node_identity() as std.types.NonEmptyStr, key: identity as product.fabric.identity.DemandKey } },
+      created_at: "1000",
+    },
+    unit: unit,
+    granted: std.measure.kibibyte(count: 8388608),
+    opened_at: 1000,
+    launch_deadline: 1000 + gunbc.compute.attempt_lifecycle.compute_pre_launch_ceiling_seconds,
+    state: gunbc.compute.attempt_lifecycle.AttemptLaunching,
+    owner: gunbc.compute.attempt_lifecycle.DispatchOwned { node_id: test.claim.roadmap.attempt_start_lease_generation_wet_witness.node_identity(), attempt_key: owner_key },
+  }
 }
 
 fn slot_payload_written(dir: String?, unit: String, generation: Int, record: gunbc.compute.attempt_lifecycle.AttemptRecord) -> Bool {
@@ -396,5 +417,59 @@ test fn a_slot_launched_to_a_later_generation_starts_through_encode_and_decode()
   let generation = test.claim.roadmap.attempt_start_lease_generation_wet_witness.launched_slot(dir: dir, ordinal: 0)
   let held = generation >= 2
     && test.claim.roadmap.attempt_start_lease_generation_wet_witness.is_admitted(test.claim.roadmap.attempt_start_lease_generation_wet_witness.verdict_through_encode_and_decode(dir: dir, ordinal: 0, generation: generation))
+  test.claim.roadmap.attempt_start_lease_generation_wet_witness.cleanup(dir: dir, held: held)
+}
+
+test fn a_slot_whose_attempt_principal_is_another_node_does_not_start() -> Bool {
+  let dir = test.claim.roadmap.attempt_start_lease_generation_wet_witness.fresh_dir(tag: "otherattemptprincipal")
+  let generation = test.claim.roadmap.attempt_start_lease_generation_wet_witness.launched_slot(dir: dir, ordinal: 0)
+  let held = generation > 0
+    && test.claim.roadmap.attempt_start_lease_generation_wet_witness.slot_payload_written(dir: dir, unit: test.claim.roadmap.attempt_start_lease_generation_wet_witness.unit_wire_for(ordinal: 0) as String, generation: generation, record: test.claim.roadmap.attempt_start_lease_generation_wet_witness.record_under_principals(attempt_principal: "rn_other_lease_node" as std.types.NonEmptyStr, work_principal: test.claim.roadmap.attempt_start_lease_generation_wet_witness.node_identity() as std.types.NonEmptyStr, reference: test.claim.roadmap.attempt_start_lease_generation_wet_witness.unit_wire_for(ordinal: 0) as String, identity: test.claim.roadmap.attempt_start_lease_generation_wet_witness.attempt_identity_for(attempt_key: test.claim.roadmap.attempt_start_lease_generation_wet_witness.key_a), owner_key: test.claim.roadmap.attempt_start_lease_generation_wet_witness.key_a, unit: test.claim.roadmap.attempt_start_lease_generation_wet_witness.unit_wire_for(ordinal: 0) as String))
+    && test.claim.roadmap.attempt_start_lease_generation_wet_witness.refusal_holds(test.claim.roadmap.attempt_start_lease_generation_wet_witness.check(dir: dir, ordinal: 0, generation: generation), pattern: "is not bound to this attempt")
+    && test.claim.roadmap.attempt_start_lease_generation_wet_witness.refusal_holds(test.claim.roadmap.attempt_start_lease_generation_wet_witness.check(dir: dir, ordinal: 0, generation: generation), pattern: "the slot's attempt principal is rn_other_lease_node")
+  test.claim.roadmap.attempt_start_lease_generation_wet_witness.cleanup(dir: dir, held: held)
+}
+
+test fn a_slot_whose_work_principal_is_another_node_does_not_start() -> Bool {
+  let dir = test.claim.roadmap.attempt_start_lease_generation_wet_witness.fresh_dir(tag: "otherworkprincipal")
+  let generation = test.claim.roadmap.attempt_start_lease_generation_wet_witness.launched_slot(dir: dir, ordinal: 0)
+  let held = generation > 0
+    && test.claim.roadmap.attempt_start_lease_generation_wet_witness.slot_payload_written(dir: dir, unit: test.claim.roadmap.attempt_start_lease_generation_wet_witness.unit_wire_for(ordinal: 0) as String, generation: generation, record: test.claim.roadmap.attempt_start_lease_generation_wet_witness.record_under_principals(attempt_principal: test.claim.roadmap.attempt_start_lease_generation_wet_witness.node_identity() as std.types.NonEmptyStr, work_principal: "rn_other_lease_node" as std.types.NonEmptyStr, reference: test.claim.roadmap.attempt_start_lease_generation_wet_witness.unit_wire_for(ordinal: 0) as String, identity: test.claim.roadmap.attempt_start_lease_generation_wet_witness.attempt_identity_for(attempt_key: test.claim.roadmap.attempt_start_lease_generation_wet_witness.key_a), owner_key: test.claim.roadmap.attempt_start_lease_generation_wet_witness.key_a, unit: test.claim.roadmap.attempt_start_lease_generation_wet_witness.unit_wire_for(ordinal: 0) as String))
+    && test.claim.roadmap.attempt_start_lease_generation_wet_witness.refusal_holds(test.claim.roadmap.attempt_start_lease_generation_wet_witness.check(dir: dir, ordinal: 0, generation: generation), pattern: "is not bound to this attempt")
+    && test.claim.roadmap.attempt_start_lease_generation_wet_witness.refusal_holds(test.claim.roadmap.attempt_start_lease_generation_wet_witness.check(dir: dir, ordinal: 0, generation: generation), pattern: "the slot's work principal is rn_other_lease_node")
+  test.claim.roadmap.attempt_start_lease_generation_wet_witness.cleanup(dir: dir, held: held)
+}
+
+test fn a_slot_granted_another_amount_than_the_start_asks_for_does_not_start() -> Bool {
+  let dir = test.claim.roadmap.attempt_start_lease_generation_wet_witness.fresh_dir(tag: "othergrant")
+  let generation = test.claim.roadmap.attempt_start_lease_generation_wet_witness.launched_slot(dir: dir, ordinal: 0)
+  let held = generation > 0 && match dir {
+    std.optional.Absent => false
+    std.optional.Present { value: minted } => test.claim.roadmap.attempt_start_lease_generation_wet_witness.refusal_holds(test.claim.roadmap.attempt_start_lease_generation_wet_witness.check_at(dir: minted, request: test.claim.roadmap.attempt_start_lease_generation_wet_witness.request_under_grant(ordinal: 0, generation: generation, granted: 1)), pattern: "the slot was granted 8388608 KiB and the start asks for 1 KiB")
+  }
+  test.claim.roadmap.attempt_start_lease_generation_wet_witness.cleanup(dir: dir, held: held)
+}
+
+test fn a_record_as_the_acquire_writes_it_is_still_admitted_for_settling() -> Bool {
+  let dir = test.claim.roadmap.attempt_start_lease_generation_wet_witness.fresh_dir(tag: "settleadmitted")
+  let generation = test.claim.roadmap.attempt_start_lease_generation_wet_witness.launched_slot(dir: dir, ordinal: 0)
+  let held = generation > 0 && match test.claim.roadmap.attempt_start_lease_generation_wet_witness.slot_store_at(dir: dir) {
+    std.optional.Absent => false
+    std.optional.Present { value: slots } =>
+      match gunbc.compute.attempt_lifecycle.attempt_slot_read(store: slots, reference: test.claim.roadmap.attempt_start_lease_generation_wet_witness.unit_wire_for(ordinal: 0)) {
+        slot => match gunbc.roadmap.roadmap_session_placement.session_slot_settlement_admission(key: test.claim.roadmap.attempt_start_lease_generation_wet_witness.unit_wire_for(ordinal: 0) as std.types.NonEmptyStr, slot: slot) {
+          gunbc.roadmap.roadmap_session_placement.SlotAdmissionAdmitted { record, generation: g, attempt: _ } =>
+            std.durable_compare_and_set.cas_generation_count(g: g) == generation
+              && record.unit == (test.claim.roadmap.attempt_start_lease_generation_wet_witness.unit_wire_for(ordinal: 0) as String)
+              && (record.attempt.id.principal as String) == (test.claim.roadmap.attempt_start_lease_generation_wet_witness.node_identity() as String)
+              && (record.attempt.work.principal as String) == (test.claim.roadmap.attempt_start_lease_generation_wet_witness.node_identity() as String)
+              && std.measure.kibibyte_count(k: record.granted) == 8388608
+          gunbc.roadmap.roadmap_session_placement.SlotAdmissionAbsent => false
+          gunbc.roadmap.roadmap_session_placement.SlotAdmissionUnreadable { detail: _ } => false
+          gunbc.roadmap.roadmap_session_placement.SlotAdmissionUnbindable { identity: _ } => false
+          gunbc.roadmap.roadmap_session_placement.SlotAdmissionForeign { mismatch: _ } => false
+        }
+      }
+  }
   test.claim.roadmap.attempt_start_lease_generation_wet_witness.cleanup(dir: dir, held: held)
 }

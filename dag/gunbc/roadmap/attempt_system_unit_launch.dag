@@ -479,12 +479,12 @@ fn attempt_system_unit_start_request_decode(lines: std.types.List<String>) -> At
       match attempt_system_unit_start_verb_parse(tag: tag) {
         AttemptSystemUnitStartVerbUnrecognized { tag: unknown } => AttemptSystemUnitStartVerbUnknown { tag: unknown }
         AttemptSystemUnitStartVerbParsed { verb } =>
-          match lines[7] {
-            std.optional.Present { value: extra } =>
-              if extra != "" {
+          match lines[6] {
+            std.optional.Present { value: carried_ordinal } =>
+              if carried_ordinal == "" {
                 gunbc.roadmap.attempt_system_unit_launch.AttemptSystemUnitStartRequestMalformed { reason: "start request carries more than node id, attempt key, grant, argv, slot generation and ordinal" }
               } else {
-                match lines[8] {
+                match lines[7] {
                   std.optional.Present { value: _ } =>
                     gunbc.roadmap.attempt_system_unit_launch.AttemptSystemUnitStartRequestMalformed { reason: "start request carries more than node id, attempt key, grant, argv, slot generation and ordinal" }
                   std.optional.Absent => attempt_system_unit_start_request_fields(verb: verb, lines: lines)
@@ -993,6 +993,8 @@ fn attempt_start_lease_generation_check(instance: gunbc.roadmap.roadmap_dashboar
                     gunbc.roadmap.attempt_system_unit_launch.AttemptStartRefused { reason: join(["attempt slot is not bound to this attempt: ", binding, "; the start is refused"], "") }
                   } else if !gunbc.roadmap.attempt_system_unit_launch.attempt_slot_owner_matches(slot: slot, node_id: node_id, attempt_key: request.attempt_key) {
                     gunbc.roadmap.attempt_system_unit_launch.AttemptStartRefused { reason: "attempt slot belongs to another dispatch owner; the start is refused" }
+                  } else if std.measure.kibibyte_count(k: slot.granted) != std.measure.kibibyte_count(k: request.granted) {
+                    gunbc.roadmap.attempt_system_unit_launch.AttemptStartRefused { reason: join(["the slot was granted ", to_string(value: std.measure.kibibyte_count(k: slot.granted)), " KiB and the start asks for ", to_string(value: std.measure.kibibyte_count(k: request.granted)), " KiB; the start is refused"], "") }
                   } else {
                     match slot.state {
                       gunbc.compute.attempt_lifecycle.AttemptTerminal { verdict: _, detail: _ } =>
