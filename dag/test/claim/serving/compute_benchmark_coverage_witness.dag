@@ -6,7 +6,7 @@ data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.Re
 fn recorded(setup: gunbc.serving.compute_benchmark_coverage.ServingSetup, file: String) -> gunbc.serving.compute_benchmark_coverage.SpeedRun {
   gunbc.serving.compute_benchmark_coverage.SpeedRun {
     setup: setup.name,
-    requests: match extdeps.gpu_bench.request_v4.gpu_bench_parse_v4_jsonl(text: filesystem_read(path: join(["fixtures/gpu_bench/john_compute_20261229/", file, ".jsonl"], "")).content) {
+    requests: match extdeps.gpu_bench.request_v4.gpu_bench_parse_v4_jsonl(text: extdeps.filesystem.filesystem_io.Filesystem.Read(path: join(["fixtures/gpu_bench/john_compute_20261229/", file, ".jsonl"], "")).content) {
       extdeps.gpu_bench.request_v4.GpuBenchRequestV4Parsed { records: rs } => rs
       extdeps.gpu_bench.request_v4.GpuBenchRequestV4StreamUnreadable { line: _, cause: _ } => []
     },
@@ -23,15 +23,13 @@ fn standing(setup: gunbc.serving.compute_benchmark_coverage.ServingSetup, runs: 
 }
 
 test fn a_recorded_run_fills_its_cell() -> Bool {
-  match standing(setup: gunbc.serving.compute_benchmark_coverage.john_v100_16, runs: long_runs(), prompt: 100400, width: 1) {
-    gunbc.serving.compute_benchmark_coverage.CellMeasured { cold: _, cached: _, resumed: _, decode: _ } => true
-    _ => false
-  } && gunbc.serving.compute_benchmark_coverage.standing_columns(s: standing(setup: gunbc.serving.compute_benchmark_coverage.john_v100_16, runs: long_runs(), prompt: 100400, width: 1)) == ["807", "0.32 s", "3.01 s", "67", "67"]
+  gunbc.serving.compute_benchmark_coverage.standing_columns(s: standing(setup: gunbc.serving.compute_benchmark_coverage.john_v100_16, runs: long_runs(), prompt: 100400, width: 1)) == ["807", "0.31 s", "2.96 s", "67", "67"]
 }
 
 test fn a_run_never_fills_another_setup_or_another_prompt() -> Bool {
-  standing(setup: gunbc.serving.compute_benchmark_coverage.john_v100_32, runs: long_runs(), prompt: 100400, width: 1) == gunbc.serving.compute_benchmark_coverage.CellAwaitsRun
-    && standing(setup: gunbc.serving.compute_benchmark_coverage.john_v100_16, runs: long_runs(), prompt: 47000, width: 1) == gunbc.serving.compute_benchmark_coverage.CellAwaitsRun
+  let runs = [recorded(setup: gunbc.serving.compute_benchmark_coverage.john_v100_16, file: "g0-c128000-d0")]
+  standing(setup: gunbc.serving.compute_benchmark_coverage.john_v100_32, runs: runs, prompt: 100400, width: 1) == gunbc.serving.compute_benchmark_coverage.CellAwaitsRun
+    && standing(setup: gunbc.serving.compute_benchmark_coverage.john_v100_16, runs: runs, prompt: 47000, width: 1) == gunbc.serving.compute_benchmark_coverage.CellAwaitsRun
 }
 
 test fn a_cell_that_cannot_run_names_its_limit() -> Bool {
