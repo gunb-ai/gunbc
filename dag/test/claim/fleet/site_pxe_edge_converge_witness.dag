@@ -1650,6 +1650,11 @@ test fn a_mac_named_by_two_bindings_is_withheld_by_a_typed_conflict() -> Bool {
     && admitted(st: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_mac_conflict_standing(standing: gunbc.fleet.site_pxe_edge_converge.InstallAdmitted { mac: x86_mac }, mac: x86_mac, same_kind: [x86_mac], other_kind: [stranger_mac]))
 }
 
+test fn a_withheld_conflict_keeps_its_prior_refusal_beside_the_conflict() -> Bool {
+  let prior = gunbc.fleet.site_pxe_edge_converge.InstallLiveRequestUnadmitted { admission: gunbc.fleet.site_pxe_edge_converge.LiveReceiptRefused { mac: x86_mac, reason: "the prior live refusal reason" } }
+  refusals_of(st: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_mac_conflict_standing(standing: gunbc.fleet.site_pxe_edge_converge.InstallWithheld { mac: x86_mac, refusals: std.algebra.FreeSemigroup { head: prior, tail: [] } }, mac: x86_mac, same_kind: [x86_mac], other_kind: [x86_mac])) == [gunbc.fleet.site_pxe_edge_converge.InstallMacHasBothKinds { mac: x86_mac }, prior]
+}
+
 test fn a_disk_writing_early_command_with_a_matching_build_document_is_refused() -> Bool {
   match census_build() {
     Absent => false

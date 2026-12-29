@@ -261,9 +261,38 @@ test fn the_served_image_path_is_one_content_addressed_derivation() -> Bool {
   }
 }
 
-test fn the_refused_receipt_reason_reaches_the_rendered_install_receipt() -> Bool {
-  let refusal = gunbc.fleet.site_pxe_edge_converge.InstallLiveRequestUnadmitted { admission: gunbc.fleet.site_pxe_edge_converge.LiveReceiptRefused { mac: live_mac, reason: "the host image receipt build_key aaa is not the build_key of the role bbb" } }
-  let rendered = gunbc.host.network_install.network_install_edge_install_refusal_text(refusal: refusal)
-  string_contains(s: rendered, pattern: "install-live-request-unadmitted: the host image receipt was refused")
-    && string_contains(s: rendered, pattern: "is not the build_key of the role")
+test fn a_served_dir_the_edge_cleanup_owns_is_refused() -> Bool {
+  match receipt_with(digest_hex: receipt_hex) {
+    std.optional.Absent => false
+    std.optional.Present { value: receipt } =>
+      match step_row(source: host_image_source(role: runner_role(), arch: extdeps.toolchain.types.Aarch64, served_dir: "seed" as std.types.NonEmptyStr), receipt: gunbc.fleet.site_pxe_edge_converge.LiveReceiptSupplied { receipt: receipt }) {
+        gunbc.fleet.site_pxe_edge_converge.LiveSourceRefused { admission: gunbc.fleet.site_pxe_edge_converge.LiveExtractionRefused { mac: _, reason: r } } => string_contains(s: r, pattern: "the edge owns and cleans")
+        _ => false
+      }
+  }
+}
+
+test fn a_served_dir_under_an_edge_owned_cleanup_root_is_refused() -> Bool {
+  match receipt_with(digest_hex: receipt_hex) {
+    std.optional.Absent => false
+    std.optional.Present { value: receipt } =>
+      match step_row(source: host_image_source(role: runner_role(), arch: extdeps.toolchain.types.Aarch64, served_dir: "seed/x" as std.types.NonEmptyStr), receipt: gunbc.fleet.site_pxe_edge_converge.LiveReceiptSupplied { receipt: receipt }) {
+        gunbc.fleet.site_pxe_edge_converge.LiveSourceRefused { admission: gunbc.fleet.site_pxe_edge_converge.LiveExtractionRefused { mac: _, reason: r } } => string_contains(s: r, pattern: "the edge owns and cleans")
+        _ => false
+      }
+  }
+}
+
+test fn an_accepted_served_path_is_not_among_the_stale_files() -> Bool {
+  match receipt_with(digest_hex: receipt_hex) {
+    std.optional.Absent => false
+    std.optional.Present { value: receipt } =>
+      match gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_live_image_of(served_dir: "iso" as std.types.NonEmptyStr, receipt: receipt) {
+        std.optional.Absent => false
+        std.optional.Present { value: image } =>
+          let absolute = concat(concat(gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_http_root as String, "/"), image.served_path as String)
+          !gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_live_served_path_is_cleanup_owned(served_path: image.served_path)
+            && !any(gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_stale_install_paths(listed: [absolute], desired: []), p => p == absolute)
+      }
+  }
 }

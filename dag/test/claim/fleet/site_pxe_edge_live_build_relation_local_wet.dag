@@ -102,6 +102,22 @@ fn relation_unread_matching(dir_path: String, served_path: std.types.NonEmptyStr
   }
 }
 
+fn relation_diverged(dir_path: String, served_path: std.types.NonEmptyStr, recorded: String, observed: String) -> Bool {
+  match gunbc.fleet.site_pxe_edge_live_build_relation.site_pxe_edge_live_build_relation_on(
+    host: host(),
+    input: wet_input(),
+    dir: dir_path as std.types.NonEmptyStr,
+    served_path: served_path,
+  ) {
+    gunbc.fleet.site_pxe_edge_live_build_relation.BuildRelationUnread { reason: reason } =>
+      string_contains(s: reason, pattern: "the derivation record names")
+        && string_contains(s: reason, pattern: recorded)
+        && string_contains(s: reason, pattern: " measures ")
+        && string_contains(s: reason, pattern: observed)
+    _ => false
+  }
+}
+
 test fn the_relation_reads_a_served_image_at_its_content_addressed_path_by_real_execution() -> Bool {
   let dir = extdeps.shell.shell.Mktemp.Dir()
   let dir_path = dir.path as String
@@ -137,7 +153,8 @@ test fn a_record_that_disagrees_with_the_served_image_is_refused_by_real_executi
   let served = cas_image_path_of(dir_path, recorded_digest as String)
   let wrote_mismatched = wrote(served as String, other_image_bytes())
   let wrote_record = wrote_record(dir_path, recorded_digest as String)
-  let refused = relation_unread_matching(dir_path, served, recorded_digest as String)
+  let observed_digest = digest_of_written_probe(dir_path, other_image_bytes())
+  let refused = relation_diverged(dir_path, served, recorded_digest as String, observed_digest as String)
   let cleaned = extdeps.shell.shell.Remove.RecursiveForce(path: dir.path)
-  dir.success && (recorded_digest as String) != "unreadable" && made && wrote_mismatched && wrote_record && refused && cleaned
+  dir.success && (recorded_digest as String) != "unreadable" && (observed_digest as String) != "unreadable" && (recorded_digest as String) != (observed_digest as String) && made && wrote_mismatched && wrote_record && refused && cleaned
 }

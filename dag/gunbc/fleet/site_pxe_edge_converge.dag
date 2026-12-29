@@ -1055,6 +1055,11 @@ type SitePxeEdgeLiveSourceRequest
   = LiveSourcePrepared { request: SitePxeEdgeLiveRequest }
   | LiveSourceRefused { admission: SitePxeEdgeLiveAdmission }
 
+fn site_pxe_edge_live_served_path_is_cleanup_owned(served_path: std.types.NonEmptyStr) -> Bool {
+  let absolute = concat(concat(site_pxe_edge_http_root as String, "/"), served_path as String)
+  site_pxe_edge_owned_install_path(path: absolute) || any(site_pxe_edge_owned_install_roots(), root => starts_with(s: root, prefix: absolute))
+}
+
 fn site_pxe_edge_live_source_request(source: SitePxeEdgeLiveSource, receipt: SitePxeEdgeLiveReceipt) -> SitePxeEdgeLiveSourceRequest {
   match source.client {
     extdeps.network.mac.MacParseFailed { error: e } => LiveSourceRefused { admission: LiveClientUnparseable { error: e } }
@@ -1082,6 +1087,8 @@ fn site_pxe_edge_live_source_request(source: SitePxeEdgeLiveSource, receipt: Sit
                           std.optional.Present { value: image } =>
                             if !(gunbc.fleet.site_pxe_edge_live_evidence.site_pxe_edge_live_root_relative_contained(path: image.served_path)) {
                               LiveSourceRefused { admission: LiveExtractionRefused { mac: mac, reason: "a live source image path escapes the HTTP root or has an empty segment; nothing was dispatched" } }
+                            } else if site_pxe_edge_live_served_path_is_cleanup_owned(served_path: image.served_path) {
+                              LiveSourceRefused { admission: LiveExtractionRefused { mac: mac, reason: "the served image path lies under a directory the edge owns and cleans, so the stale cleanup could remove the admitted image; choose a served directory the cleanup does not own" } }
                             } else {
                               LiveSourcePrepared { request: SitePxeEdgeLiveRequest { role: source.role, client: source.client, architecture: source.architecture, image: image, evidence_reading: gunbc.fleet.site_pxe_edge_live_evidence.LiveEvidenceUnread { reason: "the served boot pair is read on the edge by the admission" }, build: b, build_reading: gunbc.fleet.site_pxe_edge_live_build_relation.BuildRelationUnread { reason: "the build relation is read on the edge by the admission" }, seed: seed } }
                             }
@@ -1257,12 +1264,19 @@ fn site_pxe_edge_live_withheld(admissions: std.types.List<SitePxeEdgeLiveAdmissi
   })
 }
 
+fn site_pxe_edge_conflict_refusal_prepended(refusal: SitePxeEdgeInstallRefusal, standing: SitePxeEdgeInstallStanding) -> SitePxeEdgeInstallStanding {
+  match standing {
+    InstallWithheld { mac: m, refusals: std.algebra.FreeSemigroup { head: prior_head, tail: prior_tail } } => InstallWithheld { mac: m, refusals: std.algebra.FreeSemigroup { head: refusal, tail: [prior_head] + prior_tail } }
+    InstallAdmitted { mac: m } => InstallWithheld { mac: m, refusals: std.algebra.FreeSemigroup { head: refusal, tail: [] } }
+  }
+}
+
 fn site_pxe_edge_mac_conflict_standing(standing: SitePxeEdgeInstallStanding, mac: extdeps.network.mac.Eui48Address, same_kind: std.types.List<extdeps.network.mac.Eui48Address>, other_kind: std.types.List<extdeps.network.mac.Eui48Address>) -> SitePxeEdgeInstallStanding {
   if any(other_kind, m => m == mac) {
-    InstallWithheld { mac: mac, refusals: std.algebra.FreeSemigroup { head: InstallMacHasBothKinds { mac: mac }, tail: [] } }
+    site_pxe_edge_conflict_refusal_prepended(refusal: InstallMacHasBothKinds { mac: mac }, standing: standing)
   } else {
     if length(filter(same_kind, m => m == mac)) > 1 {
-      InstallWithheld { mac: mac, refusals: std.algebra.FreeSemigroup { head: InstallMacBoundMoreThanOnce { mac: mac }, tail: [] } }
+      site_pxe_edge_conflict_refusal_prepended(refusal: InstallMacBoundMoreThanOnce { mac: mac }, standing: standing)
     } else {
       standing
     }
