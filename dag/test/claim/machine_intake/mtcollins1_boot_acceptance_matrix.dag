@@ -721,7 +721,7 @@ test fn the_right_filename_on_the_wrong_share_refuses_before_any_power_action() 
   match run_attempt(world: media_varied(media: media_with(images: [(gunbc.megarac_media_model.MegaRacImage { image_name: desired_image(), image_index: 5 })], share: wrong, cd: gunbc.megarac_media_model.megarac_cleared_cd_at_the_current_build(), ready_after: 12, withdraw_after_ready: no_withdrawal()))) {
     v2.std.witness_evaluation.WitnessReturned { value, route } =>
       string_contains(s: outcome_reason(a: value), pattern: "remote-media share is not this unit's boot share")
-        && string_contains(s: outcome_reason(a: value), pattern: "observed 192.168.1.99:/srv/bmc")
+        && !string_contains(s: outcome_reason(a: value), pattern: "192.168.1.99")
         && count_named(route: route, name: "megarac.Media.StartMedia") == 0
         && reached_no_power_action(route: route)
     _ => false

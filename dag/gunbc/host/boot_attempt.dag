@@ -225,14 +225,14 @@ type StaleOverrideClearance
 
 type StaleOverrideClearWrite
   = ClearWriteAccepted
-  | ClearWriteRefused { code: Int, detail: String }
-  | ClearWriteUnanswered { exit_code: Int, detail: String }
+  | ClearWriteRefused { code: Int }
+  | ClearWriteUnanswered { exit_code: Int }
 
 fn stale_override_clear_write_text(w: StaleOverrideClearWrite) -> String {
   match w {
     ClearWriteAccepted => "the controller accepted the write"
-    ClearWriteRefused { code: c, detail: d } => join(["the controller refused the write with code ", to_string(c), ": ", std.algebra.trim(d)], "")
-    ClearWriteUnanswered { exit_code: x, detail: d } => join(["the write was not answered (client exited ", to_string(x), " naming no code), so whether it landed is unknown: ", std.algebra.trim(d)], "")
+    ClearWriteRefused { code: c } => concat("the controller refused the write with code ", to_string(c))
+    ClearWriteUnanswered { exit_code: x } => join(["the write was not answered (client exited ", to_string(x), " naming no code), so whether it landed is unknown"], "")
   }
 }
 
@@ -279,12 +279,14 @@ fn override_consumption_text(c: BootOverrideConsumption) -> String {
 
 type AttemptIdentityReading
   = AttemptRunId { run_id: std.types.NonEmptyStr }
-  | AttemptIdentityUnavailable { variable: std.types.NonEmptyStr, detail: String }
+  | AttemptIdentityPresentButEmpty { variable: std.types.NonEmptyStr }
+  | AttemptIdentityAbsent { variable: std.types.NonEmptyStr }
 
 fn attempt_identity_text(a: AttemptIdentityReading) -> String {
   match a {
     AttemptRunId { run_id: r } => r as String
-    AttemptIdentityUnavailable { variable: v, detail: d } => concat("UNAVAILABLE: ", v as String, " could not be read: ", d)
+    AttemptIdentityPresentButEmpty { variable: v } => concat("UNAVAILABLE: ", v as String, " is present but empty")
+    AttemptIdentityAbsent { variable: v } => concat("UNAVAILABLE: ", v as String, " is not set in this run")
   }
 }
 
@@ -301,7 +303,7 @@ fn diagnostic_ref_text(d: DiagnosticRef) -> String {
     DiagnosticRetained { path: p, digest: dg } => match dg {
       extdeps.tools.sha256sum.Sha256FileDigest { digest: x } => concat(concat("retained at ", p), concat(" (sha256 ", x.hex as String))
       extdeps.tools.sha256sum.Sha256FileDigestUnavailable { path: up, reason: r } =>
-        concat(concat("retained at ", p), concat(" (digest unavailable for ", concat(up, concat(": ", r))))
+        concat(concat("retained at ", p), concat(" (its digest is unavailable)"))
     }
     DiagnosticNotRetained { reason: r } => concat("not retained: ", r as String)
     DiagnosticUnavailable { reason: r } => concat("unavailable: ", r as String)

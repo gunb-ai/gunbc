@@ -6,9 +6,7 @@ type FanManagerReadStanding
 
 type FanGatePowerDownAttempt {
   command_success: Bool
-  command_stdout: String
   command_exit_code: Int
-  command_stderr: String
   readbacks: std.types.List<extdeps.bmc.ipmi_chassis_control.ChassisPowerObservation>
 }
 
@@ -23,7 +21,7 @@ type FanGateSafeStopReceipt {
 
 type FanGateWrite
   = FanGateWritten { path: std.types.NonEmptyStr }
-  | FanGateWriteFailed { path: std.types.NonEmptyStr, error: String }
+  | FanGateWriteFailed { path: std.types.NonEmptyStr }
 
 type FanGateEvidence {
   observation_file: FanGateWrite
@@ -134,7 +132,7 @@ fn post_power_fan_gate_pre_stop_text(fitted: gunbc.machine_intake.chassis_fan_es
 }
 
 fn power_down_attempt_text(label: String, attempt: FanGatePowerDownAttempt) -> String {
-  join([label, ": command success=", to_string(attempt.command_success), " exit=", to_string(attempt.command_exit_code), " stdout=[", attempt.command_stdout, "] stderr=[", attempt.command_stderr, "]; readbacks ", to_string(attempt.readbacks.length()), ": ", join(map(attempt.readbacks, r => extdeps.bmc.ipmi_chassis_control.chassis_observation_text(observation: r) as String), ","), "\n"], "")
+  join([label, ": command success=", to_string(attempt.command_success), " exit=", to_string(attempt.command_exit_code), "; readbacks ", to_string(attempt.readbacks.length()), ": ", join(map(attempt.readbacks, r => extdeps.bmc.ipmi_chassis_control.chassis_observation_text(observation: r) as String), ","), "\n"], "")
 }
 
 fn post_power_fan_gate_stop_section(stop: FanGateSafeStopReceipt) -> String {
@@ -147,7 +145,7 @@ fn post_power_fan_gate_stop_section(stop: FanGateSafeStopReceipt) -> String {
 fn fan_gate_write_text(w: FanGateWrite) -> String {
   match w {
     FanGateWritten { path: p } => concat("written to ", p as String)
-    FanGateWriteFailed { path: p, error: e } => concat("NOT written to ", concat(p as String, concat(": ", e)))
+    FanGateWriteFailed { path: p } => concat("NOT written to ", p as String)
   }
 }
 
