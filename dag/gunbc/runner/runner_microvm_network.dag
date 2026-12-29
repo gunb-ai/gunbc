@@ -1297,16 +1297,23 @@ fn parse_converged_slots(
     }
   )
   if length(parsed) != length(raw) {
-    ConvergedSlotNetworkMalformed { cause: "a slot line named a slot this host does not own, or disagreed with the address this fleet derives for it" as std.types.NonEmptyStr }
+    gunbc.runner.runner_microvm_network.ConvergedSlotNetworkMalformed { cause: "a slot line named a slot this host does not own, or disagreed with the address this fleet derives for it" as std.types.NonEmptyStr }
   } else {
-    ConvergedSlotNetworkParsed {
-      receipt: ConvergedSlotNetwork {
-        host: host as product.host_identity.HostIdentity,
-        generation: generation as ConvergeGeneration,
-        slots: parsed,
-        helpers: helpers,
-        nft_digest: digest,
-      },
+    match gunbc.hostname_allocation.observed_host_identity(observed: host) {
+      gunbc.hostname_allocation.ObservedHostIdentityResolved { host: resolved } =>
+        gunbc.runner.runner_microvm_network.ConvergedSlotNetworkParsed {
+          receipt: gunbc.runner.runner_microvm_network.ConvergedSlotNetwork {
+            host: resolved,
+            generation: generation as gunbc.runner.runner_microvm_network.ConvergeGeneration,
+            slots: parsed,
+            helpers: helpers,
+            nft_digest: digest,
+          },
+        }
+      gunbc.hostname_allocation.ObservedHostIdentityRefused { refusal: refusal } =>
+        gunbc.runner.runner_microvm_network.ConvergedSlotNetworkMalformed {
+          cause: gunbc.hostname_allocation.observed_host_identity_refusal_text(refusal: refusal) as std.types.NonEmptyStr,
+        }
     }
   }
 }
