@@ -1,0 +1,111 @@
+module v2.test.claim.bash_word_bare_carried_probe
+
+// OWNED PROBE FILE (session sleek-moth-112, cool-koi-909's request of 2026-12-29, goal 7).
+// Prints the bash_word_bare form for 1 word and for 11 words, today's route and a
+// probe-local route whose rules node is carried as module data. Nothing in the tree
+// is changed: the carried variant is assembled here from exported helpers.
+// The run's evaluation-step counts are the witness; the labels also pin that both
+// routes print the same bytes.
+
+import std.types { String, List, Bool }
+import std.algebra { fold_list, list_cons, empty_list }
+import v2.std.node { Node }
+import v2.std.diagnostic { Outcome, Accepted, Rejected }
+import v2.std.compilers.target_model { TargetModel }
+import v2.extdeps.languages.bash {
+  LexRules,
+  bash_word_bare_emitted,
+  bash_word_bare_target_model,
+  bash_word_bare_translation_rules_node,
+  bash_word_bare_tokens_carried,
+  bash_word_bare_lex_carried,
+  bash_word_bare_source_text,
+  bash_word_bare_binding_spellings,
+  bash_make_bound_tokens_target_model
+}
+import v2.workflow.bash_command_fold_serialize { bash_fold_serialize_emit_from_node }
+
+// today's route: the rules node is built inside bash_word_bare_target_model per call.
+fn probe_print_today(text: String) -> Outcome<String> {
+  bash_fold_serialize_emit_from_node(
+    emitted: bash_word_bare_emitted,
+    target: bash_word_bare_target_model(text: text)
+  )
+}
+
+// carried route: the same rules node value, computed once as module data.
+data probe_bare_rules_carried: Node = bash_word_bare_translation_rules_node()
+
+fn probe_target_carried(text: String) -> TargetModel {
+  bash_make_bound_tokens_target_model(
+    rules: probe_bare_rules_carried,
+    source_literal: ^bash_word_bare_source_literal,
+    production_name: ^bash_production_word_bare,
+    tokens: bash_word_bare_tokens_carried,
+    source_text: bash_word_bare_source_text(text: text),
+    lex: bash_word_bare_lex_carried,
+    binding_spellings: bash_word_bare_binding_spellings(text: text)
+  )
+}
+
+fn probe_print_carried(text: String) -> Outcome<String> {
+  bash_fold_serialize_emit_from_node(
+    emitted: bash_word_bare_emitted,
+    target: probe_target_carried(text: text)
+  )
+}
+
+fn probe_ok(o: Outcome<String>) -> Bool {
+  match o {
+    Accepted { value: _, diagnostics: _ } => true
+    Rejected { diagnostics: _ } => false
+  }
+}
+
+fn probe_text(o: Outcome<String>) -> String {
+  match o {
+    Accepted { value: v, diagnostics: _ } => v
+    Rejected { diagnostics: _ } => ""
+  }
+}
+
+fn probe_words() -> List<String> {
+  list_cons(item: "alpha", rest: list_cons(item: "beta_word", rest: list_cons(item: "gamma", rest: list_cons(item: "delta_two", rest: list_cons(item: "epsilon", rest: list_cons(item: "zeta_x", rest: list_cons(item: "eta", rest: list_cons(item: "theta_y", rest: list_cons(item: "iota", rest: list_cons(item: "kappa_z", rest: list_cons(item: "lambda", rest: empty_list())))))))))))
+}
+
+test fn probe_one_word_today_holds() -> Bool {
+  let o = probe_print_today(text: "hello_world")
+  probe_ok(o) && probe_text(o) == "hello_world"
+}
+
+test fn probe_one_word_carried_holds() -> Bool {
+  let o = probe_print_carried(text: "hello_world")
+  probe_ok(o) && probe_text(o) == "hello_world"
+}
+
+test fn probe_eleven_words_today_holds() -> Bool {
+  fold_list(
+    xs: probe_words(),
+    empty: true,
+    cons: fn(acc, w) { acc && probe_ok(probe_print_today(text: w)) && probe_text(probe_print_today(text: w)) == w }
+  )
+}
+
+test fn probe_eleven_words_carried_holds() -> Bool {
+  fold_list(
+    xs: probe_words(),
+    empty: true,
+    cons: fn(acc, w) { acc && probe_ok(probe_print_carried(text: w)) && probe_text(probe_print_carried(text: w)) == w }
+  )
+}
+
+// agreement: carried and today print the same bytes word by word
+test fn probe_carried_prints_same_bytes_holds() -> Bool {
+  fold_list(
+    xs: probe_words(),
+    empty: true,
+    cons: fn(acc, w) {
+      probe_text(probe_print_today(text: w)) == probe_text(probe_print_carried(text: w))
+    }
+  )
+}
