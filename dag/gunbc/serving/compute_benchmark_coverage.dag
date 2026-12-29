@@ -100,6 +100,33 @@ data john_three_cards: ServingSetup = ServingSetup {
 
 data john_setups: std.types.List<ServingSetup> = [john_v100_16, john_v100_32, john_p100, john_three_cards]
 
+data flash_next_nvfp4_fp8: ModelPrecision = ModelPrecision { weights: named(name: "NVFP4, 4-bit"), kv_cache: named(name: "fp8"), embeddings: PrecisionUnconfirmed, drafter: PrecisionUnconfirmed }
+
+fn unread_setup(name: String, model: String, precision: ModelPrecision, drafting: DraftUse, engine: String, shared_context: std.nat.Nat, seats: std.nat.Nat, access: SetupAccess) -> ServingSetup {
+  ServingSetup {
+    name: name as std.types.NonEmptyStr, model: model as std.types.NonEmptyStr, precision: precision, drafting: drafting, engine: engine as std.types.NonEmptyStr,
+    memory: gunbc.serving.setup_memory.SetupMemoryUnread { reason: concat("read the engine's load log and the card's memory at load for ", name) as std.types.NonEmptyStr },
+    shared_context: std.measure.token_count(count: shared_context), seats: seats, access: access,
+  }
+}
+
+fn flash_next_iq3_s_setup(name: String, seats: std.nat.Nat) -> ServingSetup {
+  unread_setup(name: name, model: "Qwen3.8-Flash-Next", precision: flash_next_iq3_s_q4_0, drafting: DraftUseUnread, engine: "Strata", shared_context: 229376, seats: seats, access: AccessGranted)
+}
+
+fn qwen4_one_seat_setup(name: String, access: SetupAccess) -> ServingSetup {
+  unread_setup(name: name, model: "Qwen4-35B-A3B-Compact", precision: qwen4_compact_int8, drafting: DraftsOneRequestOnly, engine: "Strata q4-lite", shared_context: 229376, seats: 1, access: access)
+}
+
+data fleet_setups: std.types.List<ServingSetup> = concat(john_setups, [
+  unread_setup(name: "srv1 RTX PRO 6000 Blackwell", model: "Qwen3.8-Flash-Next", precision: flash_next_nvfp4_fp8, drafting: DraftUseUnread, engine: "vLLM", shared_context: 744477, seats: 4, access: AccessGranted),
+  flash_next_iq3_s_setup(name: "dan R9700", seats: 1),
+  flash_next_iq3_s_setup(name: "ken 3x T10", seats: 4),
+  qwen4_one_seat_setup(name: "srv3 RTX 2000 Ada", access: AccessGranted),
+  qwen4_one_seat_setup(name: "srv4 RTX 2000 Ada", access: AccessGranted),
+  qwen4_one_seat_setup(name: "lionel T10", access: SetupOutOfService),
+])
+
 fn tokens(t: std.measure.TokenCount) -> std.nat.Nat { std.measure.token_count_value(t: t) }
 
 fn context_needed(workload: SpeedWorkload, prompt: std.measure.TokenCount, width: std.nat.Nat) -> std.nat.Nat {
