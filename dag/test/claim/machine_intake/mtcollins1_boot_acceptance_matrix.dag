@@ -2619,9 +2619,11 @@ test fn a_standalone_fan_observation_of_an_unreadable_chassis_is_refused_with_no
     v2.std.witness_evaluation.WitnessReturned { value, state: std.optional.Present { value: after } } =>
       match value {
         std.process.ExitSuccess => false
-        std.process.ExitFailure { code: _, reason: _ } =>
+        std.process.ExitFailure { code: _, reason: reason } =>
           starts_with(s: fan_claim_first_line(text: fan_claim_receipt_of(w: after)), prefix: "fan observation refused:")
-            && !string_contains(s: fan_claim_receipt_of(w: after), pattern: "unit hold")
+            && !string_contains(s: fan_claim_receipt_of(w: after), pattern: gunbc.machine_intake.fan_observe.fan_unit_hold_release_refusal_line)
+            && starts_with(s: reason as String, prefix: "fan observation: ")
+            && !string_contains(s: reason as String, pattern: "unit hold")
             && match run_attempt(world: after) {
                  v2.std.witness_evaluation.WitnessReturned { value: boot_value } => !string_contains(s: outcome_reason(a: boot_value), pattern: "is held by")
                  _ => false
