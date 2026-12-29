@@ -2118,13 +2118,25 @@ fn remote_test_read_all_held(r: RemoteTestModuleRead) -> Bool {
   }
 }
 
+fn remote_test_answer_words(a: gunbc.compute.remote_build.RemoteBuildHostAnswer) -> String {
+  let word = concat("the host answered ", remote_build_answer_word(a: a))
+  match a {
+    gunbc.compute.remote_build.HostRefusedRequest { detail } => {
+      let parts = split(s: detail, delimiter: "\"cause\": \"")
+      let reason = join(if count(parts) > 1 { parts.skip(n: 1).take(n: 1) } else { parts }, "")
+      join([word, ": ", reason.substring(start: 0, end: std.nat.nat_min(a: 400, b: reason.length()))], "")
+    }
+    _ => word
+  }
+}
+
 fn remote_test_request_readings(asked: std.types.List<gunbc.compute.remote_build.RemoteClaimModule>, result: RemoteBuildRequestResult) -> std.types.List<RemoteTestModuleReading> {
   match result.standing {
     std.optional.Present { value: d } => match remote_build_result_answer(x: result) {
       std.optional.Present { value: a } => match a {
         gunbc.compute.remote_build.HostServed { receipt } => remote_test_answered_readings(asked: asked, was_served: true, receipt: receipt)
         gunbc.compute.remote_build.HostWorkFailed { receipt } => remote_test_answered_readings(asked: asked, was_served: false, receipt: receipt)
-        _ => remote_test_each_no_reading(asked: asked, detail: concat("the host answered ", remote_build_answer_word(a: a)))
+        _ => remote_test_each_no_reading(asked: asked, detail: remote_test_answer_words(a: a))
       }
       std.optional.Absent => remote_test_each_no_reading(asked: asked, detail: remote_build_open_standing_detail(d: d))
     }
@@ -2135,7 +2147,7 @@ fn remote_test_request_readings(asked: std.types.List<gunbc.compute.remote_build
         match answer {
           gunbc.compute.remote_build.HostServed { receipt } => remote_test_answered_readings(asked: asked, was_served: true, receipt: receipt)
           gunbc.compute.remote_build.HostWorkFailed { receipt } => remote_test_answered_readings(asked: asked, was_served: false, receipt: receipt)
-          _ => remote_test_each_no_reading(asked: asked, detail: concat("the host answered ", remote_build_answer_word(a: answer)))
+          _ => remote_test_each_no_reading(asked: asked, detail: remote_test_answer_words(a: answer))
         }
     }
   }

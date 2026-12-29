@@ -472,3 +472,9 @@ test fn a_module_that_made_no_observation_alone_reads_as_exit_2() -> Bool {
   let alone = w_terminations_run(selections: [w_selected(path: "dag/test/claim/c_witness.dag", stem: "c_witness", planned: ["k"])])
   w_modules_words(run: alone) == ["dag/test/claim/c_witness.dag refused:claim-module-made-no-observation"] && gunbc.compute.remote_build_client.remote_test_exit_status(run: alone) == 2
 }
+
+test fn a_refused_request_keeps_the_hosts_reason() -> Bool {
+  gunbc.compute.remote_build_client.remote_test_answer_words(a: gunbc.compute.remote_build.HostRefusedRequest { detail: "too old" }) == "the host answered request-refused: too old"
+    && gunbc.compute.remote_build_client.remote_test_answer_words(a: gunbc.compute.remote_build.HostRefusedRequest { detail: "\{\"operation\": \"claims\", \"cause\": \"too old" }) == "the host answered request-refused: too old"
+    && gunbc.compute.remote_build_client.remote_test_answer_words(a: gunbc.compute.remote_build.HostOutcomeUnknown { detail: "lost" }) != "the host answered request-refused: lost"
+}
