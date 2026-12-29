@@ -431,6 +431,17 @@ pub(super) fn program_path(root: &Path, key: &str) -> PathBuf {
         .join(format!("{key}.{PROGRAM_SUFFIX}"))
 }
 
+#[cfg(test)]
+type PreparationRead = (String, String, bool);
+#[cfg(test)]
+thread_local! {
+    static PREPARATION_READS: std::cell::RefCell<Vec<PreparationRead>> = const {std::cell::RefCell::new(Vec::new())};
+}
+#[cfg(test)]
+pub(super) fn take_preparation_reads() -> Vec<PreparationRead> {
+    PREPARATION_READS.take()
+}
+
 /// Preparation runs before a .dag evaluator exists. Use the seed store's provisioned
 /// root, causal compiler, envelope and budget. Only pure source answers live here.
 /// A key addresses a candidate. The consumer also validates any dynamic inputs.
@@ -542,6 +553,9 @@ impl<'a> PreparationStore<'a> {
                 self.lookup += start.elapsed();
                 #[cfg(feature = "interp_test_witness")]
                 super::demand_acquire::observe_load("reuse-preparation", &key);
+                #[cfg(test)]
+                PREPARATION_READS
+                    .with_borrow_mut(|rows| rows.push((key.clone(), operation.into(), true)));
                 return Ok(answer);
             }
             if lease.is_some() {
@@ -571,6 +585,8 @@ impl<'a> PreparationStore<'a> {
         self.produced += 1;
         #[cfg(feature = "interp_test_witness")]
         super::demand_acquire::observe_load("produce-preparation", &key);
+        #[cfg(test)]
+        PREPARATION_READS.with_borrow_mut(|rows| rows.push((key.clone(), operation.into(), false)));
         let encoded =
             serde_json::to_vec(&answer).map_err(|e| format!("encoding {}: {e}", path.display()))?;
         let bytes = shared_codec::seal(&digest, &encoded);
@@ -1728,6 +1744,100 @@ mod key_algebra_tests {
         fn drop(&mut self) {
             let _ = std::fs::remove_dir_all(&self.0);
         }
+    }
+
+    #[test]
+    fn preparation_scope_and_dynamic_reads_are_both_checked() {
+        use crate::v1_interpreter::ExecutionMode::{Hermetic, Wet};
+        let ws = Scratch::new("preparation-scope");
+        let make = |compiler: &str, roots: &[String], mode| {
+            PreparationStore::new(&ws.0, &ws.0, compiler, roots, "refuse-duplicates", mode)
+        };
+        let roots = ["dag".into(), "src/v2".into()];
+        let mut store = make("build", &roots, Hermetic);
+        let mut file = crate::v1_compiler_compile::SourceFile {
+            path: "dag/demo.dag".into(),
+            content: "module demo".into(),
+        };
+        let key = store.source("demo", &file);
+        for other in [
+            make("build", &roots, Wet),
+            make("other", &roots, Hermetic),
+            make("build", &[roots[1].clone(), roots[0].clone()], Hermetic),
+        ] {
+            assert_ne!(key, other.source("demo", &file));
+        }
+        file.content.push(' ');
+        assert_ne!(key, store.source("demo", &file));
+        let mut ask = |indices: im::Vector<i64>, present: bool| {
+            store
+                .serve(
+                    &key,
+                    "declaration-reads",
+                    &indices,
+                    |v: &bool| *v == present,
+                    || Ok::<_, String>(present),
+                )
+                .unwrap()
+        };
+        assert!(!ask(im::vector![1], false));
+        assert!(!ask(im::vector![1], false));
+        assert!(ask(im::vector![1], true));
+        assert!(ask(im::vector![2], true));
+        assert_eq!((store.produced, store.reused), (3, 1));
+        assert_eq!(bound_to_budget(&ws.0, "", 0).unwrap(), 2);
+    }
+
+    #[test]
+    fn preparation_coalesces_overlapping_producers_and_releases_a_failed_lease() {
+        use std::sync::{
+            atomic::{AtomicUsize, Ordering},
+            Barrier,
+        };
+        let ws = Scratch::new("preparation-share");
+        let attempts = AtomicUsize::new(0);
+        let start = Barrier::new(2);
+        let make = || {
+            PreparationStore::new(
+                &ws.0,
+                &ws.0,
+                "compiler",
+                &[],
+                "admission",
+                crate::v1_interpreter::ExecutionMode::Hermetic,
+            )
+        };
+        let source = [7; 32];
+        let refused = make().serve(
+            &source,
+            "tokenize",
+            &im::Vector::new(),
+            |_: &u64| true,
+            || Err::<_, String>("production refused".into()),
+        );
+        assert_eq!(refused.unwrap_err(), "production refused");
+        std::thread::scope(|scope| {
+            for _ in 0..2 {
+                scope.spawn(|| {
+                    let mut store = make();
+                    start.wait();
+                    let answer = store
+                        .serve(
+                            &source,
+                            "tokenize",
+                            &im::Vector::new(),
+                            |_: &u64| true,
+                            || {
+                                attempts.fetch_add(1, Ordering::SeqCst);
+                                Ok::<_, String>(42)
+                            },
+                        )
+                        .unwrap();
+                    assert_eq!(answer, 42);
+                });
+            }
+        });
+        assert_eq!(attempts.load(Ordering::SeqCst), 1);
     }
 
     fn scope(ws: &Path, compiler: &str, functions: &[&str]) -> ProgramScope {

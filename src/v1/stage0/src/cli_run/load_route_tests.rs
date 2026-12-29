@@ -465,3 +465,91 @@ fn a_rewritten_referent_of_a_linked_source_is_not_served_from_the_store() {
         ),
     }
 }
+
+#[test]
+fn preparation_is_consumed_across_entry_misses_and_invalidated_by_its_inputs() {
+    use super::resolved_program_store::take_preparation_reads;
+    let _guard = COLLECTOR.lock().unwrap_or_else(|e| e.into_inner());
+    let roots = enter_workspace();
+    let p = Package::create("zz_preparation");
+    p.shared(7);
+    for entry in ["a", "b", "c"] {
+        p.consumer(entry);
+    }
+    // A new acquisition per load excludes the frontend's in-process memo.
+    let load = |stem: &str| {
+        take_preparation_reads();
+        let loaded = load_in(&EntrySession::per_entry(&roots), &p, stem, Some(&p.store));
+        (loaded, take_preparation_reads())
+    };
+    let (a, first) = load("a");
+    let (b, second) = load("b");
+    assert!(!stored(&a) && !stored(&b));
+    let shared: Vec<_> = first
+        .iter()
+        .filter(|(key, _, _)| second.iter().any(|(k, _, hit)| *hit && key == k))
+        .collect();
+    for kind in ["tokenize", "declaration-reads"] {
+        assert!(
+            shared
+                .iter()
+                .any(|(_, operation, hit)| !*hit && operation == kind),
+            "no common {kind} production"
+        );
+    }
+    let fresh = load_in(&EntrySession::per_entry(&roots), &p, "b", None);
+    assert_eq!(b.graph, fresh.graph);
+    assert_eq!(b.subject, fresh.subject);
+    let (warm, reads) = load("b");
+    assert!(stored(&warm) && reads.is_empty());
+    p.write(
+        "unrelated.dag",
+        format!("module {}.unrelated\nfn x() -> Int {{ 0 }}\n", p.module),
+    );
+    assert!(stored(&load("b").0));
+    p.write(
+        "a.dag",
+        std::fs::read_to_string(p.dir.join("a.dag"))
+            .unwrap()
+            .replace("> 0", "> 3"),
+    );
+    let (leaf, reads) = load("a");
+    assert!(!stored(&leaf));
+    assert_ne!(a.subject, leaf.subject);
+    assert!(shared
+        .iter()
+        .all(|(k, _, _)| reads.iter().any(|(key, _, hit)| *hit && key == k)));
+    p.shared(8);
+    let (edited, reads) = load("a");
+    assert!(!stored(&edited));
+    assert!(shared
+        .iter()
+        .all(|(k, _, _)| !reads.iter().any(|(key, _, _)| key == k)));
+    let (edited_b, reads_b) = load("b");
+    assert!(!stored(&edited_b));
+    let (key, _, _) = reads
+        .iter()
+        .find(|(k, op, hit)| {
+            !*hit
+                && op == "declaration-reads"
+                && reads_b.iter().any(|(other, _, used)| *used && other == k)
+        })
+        .expect("edited product shared again");
+    let path = super::resolved_program_store::program_path(&p.store, key).with_extension("prep");
+    std::fs::write(&path, b"damaged").unwrap();
+    let err = load_program(
+        crate::v1_interpreter::ExecutionMode::Hermetic,
+        &EntrySession::per_entry(&roots),
+        ProgramEntry::Path(&p.rel("c.dag")),
+        &["c_holds".to_string()],
+        Some(&p.store),
+        &workspace_root(),
+    )
+    .err()
+    .expect("a third consumer must read the damaged product");
+    assert!(err.to_string().contains("corrupt preparation"), "{err}");
+    assert_eq!(std::fs::read(&path).unwrap(), b"damaged");
+    let clean = load_in(&EntrySession::per_entry(&roots), &p, "a", None);
+    assert_eq!(edited.graph, clean.graph);
+    assert_eq!(edited.subject, clean.subject);
+}
