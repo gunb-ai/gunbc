@@ -45,6 +45,18 @@ fn heal_trigger_paths() -> std.types.List<String> {
   )
 }
 
+fn heal_trigger_path_covers(pattern: String, path: String) -> Bool {
+  if ends_with(s: pattern, suffix: "/**") {
+    starts_with(s: path, prefix: substring(s: pattern, start: 0, end: length(pattern) - 2))
+  } else {
+    path == pattern
+  }
+}
+
+fn heal_runs_for_path(path: String) -> Bool {
+  any(heal_trigger_paths(), pattern => heal_trigger_path_covers(pattern: pattern, path: path))
+}
+
 fn heal_checkout_step() -> extdeps.github.actions.Step {
   extdeps.github.actions.UsesStep {
     name: std.optional.Present { value: "Checkout the exact pull request head this check judges" },

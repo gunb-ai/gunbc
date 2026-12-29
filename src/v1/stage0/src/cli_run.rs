@@ -53,7 +53,7 @@ use crate::std_types::kernel_type_set;
 use crate::std_types::SourceSpan;
 use crate::v1_compiler_compile;
 use crate::v1_compiler_infer;
-use crate::v1_compiler_infer_items::{item_kind, ItemKind, ResolvedGraph};
+use crate::v1_compiler_infer_items::ResolvedGraph;
 use crate::v1_compiler_infer_types::node_declaration_identity;
 use crate::v1_interpreter;
 use crate::v1_interpreter::str_value;
@@ -154,17 +154,12 @@ mod compile_clean;
 pub use compile_clean::compile_clean_diagnostic_is_hard;
 pub(crate) use compile_clean::*;
 mod test_marker;
-// THE BASELINE RECONSTRUCTION RIDES THE SAME SWEEP the index above is built by, which is why it
-// is registered here rather than beside it: `run_dag_parse_sweep` is the one parse both consume,
-// and a second acquisition of the corpus to answer a second question is the cost-shape defect
-// gunbc.design_argument::how_to_work names.
+
 mod demand_acquire;
 #[cfg(test)]
 mod load_route_tests;
 use demand_acquire::DemandAcquisition;
 pub(crate) mod keyed_module_lookup;
-#[path = "namespace_baseline.rs"]
-pub mod namespace_baseline;
 pub(crate) mod pool_acquire;
 mod provider_acquire;
 pub(crate) mod source_layout_lookup;
@@ -13755,11 +13750,6 @@ fn normalize_repo_path(path: &str) -> String {
     path.strip_prefix("./").unwrap_or(path).replace('\\', "/")
 }
 
-fn span_file_matches(span_file: &str, target_norm: &str) -> bool {
-    let s = normalize_repo_path(span_file);
-    s == target_norm || s.ends_with(target_norm) || target_norm.ends_with(&s)
-}
-
 fn list_value_from_vec(items: Vec<v1_interpreter::Value>) -> v1_interpreter::Value {
     v1_interpreter::list_value(items)
 }
@@ -13881,26 +13871,6 @@ pub(crate) const CLI_RUN_AFFECTED_SET_STOP_LINE_BRIDGE_MARKER: &str =
 
 const COMPILE_CLEAN_SHARD_A_VALIDATING_ENTRY: &str =
     "dag/test/claim/dag_compile_clean_shard_a_witness.dag";
-
-/// True when `name` is declared as a `data` item at `file_norm`, verified against the entry's
-/// own resolved import closure (`ctx.modules`) rather than by bare name — `item_registry` is
-/// flat-namespace-keyed (name only, no origin file), so a homonym declared in some unrelated
-/// file must not be mistaken for the diff-changed declaration. Because `ctx.modules` already
-/// contains only this entry's resolved import closure, a `file_norm` the entry does not import
-/// yields no match here regardless of name collisions elsewhere in the corpus.
-fn data_item_declared_in_file(
-    ctx: &v1_interpreter::InterpContext,
-    name: &str,
-    file_norm: &str,
-) -> bool {
-    ctx.modules.iter().any(|module| {
-        module.items.iter().any(|item| {
-            item_kind(item.clone()) == ItemKind::DataItem
-                && span_file_matches(&item.span.file, file_norm)
-                && authored_name_at(ctx.source_indices.clone(), item.clone()) == name
-        })
-    })
-}
 
 // SCAFFOLD: folds into a .dag execution witness when the discovery/diff seed plumbing
 // migrates off the v1 host layer (gunbc.design_argument::how_to_work dissolution trigger)
