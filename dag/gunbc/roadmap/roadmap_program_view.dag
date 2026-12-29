@@ -320,6 +320,38 @@ fn program_depth_weight(accepted_map: Map<String, Bool>, id: String) -> Int {
   if program_map_member(map: accepted_map, id: id) { 0 } else { 1 }
 }
 
+type ChainRelaxation {
+  lengths: Map<String, Int>,
+  settled: Bool,
+}
+
+fn program_consumer_index_step(
+  acc: Map<String, List<String>>,
+  edge: gunbc.roadmap.roadmap_model.RoadmapEdge,
+) -> Map<String, List<String>> {
+  let child = edge.child as String
+  let prerequisite = edge.parent as String
+  match map_get(acc, prerequisite) {
+    std.optional.Present { value: consumers } => map_insert(acc, prerequisite, concat(consumers, [child]))
+    std.optional.Absent => map_insert(acc, prerequisite, [child])
+  }
+}
+
+fn program_consumer_index(edges: List<gunbc.roadmap.roadmap_model.RoadmapEdge>) -> Map<String, List<String>> {
+  edges |> fold(init: empty_map(), f: gunbc.roadmap.roadmap_program_view.program_consumer_index_step)
+}
+
+fn program_reachable_from_roots(
+  parent_index: Map<String, List<String>>,
+  roots: List<String>,
+) -> List<String> {
+  gunbc.roadmap.roadmap_program_view.program_dedupe_ids(flat_map(roots, root => std.graph.dfs_collect_component(
+    node: root,
+    adjacency: parent_index,
+    acc: std.graph.SccComponentAcc { visited: empty_set(), members: [] },
+  ).members))
+}
+
 fn program_parent_index_step(
   acc: Map<String, List<String>>,
   edge: gunbc.roadmap.roadmap_model.RoadmapEdge,
@@ -389,9 +421,9 @@ fn program_relax_to_fixpoint(
   parent_index: Map<String, List<String>>,
   accepted_map: Map<String, Bool>,
   remaining_passes: Int,
-) -> Map<String, Int> {
+) -> gunbc.roadmap.roadmap_program_view.ChainRelaxation {
   if remaining_passes <= 0 {
-    depth_map
+    gunbc.roadmap.roadmap_program_view.ChainRelaxation { lengths: depth_map, settled: false }
   } else {
     let next = program_relax_once(
       depth_map: depth_map,
@@ -400,7 +432,7 @@ fn program_relax_to_fixpoint(
       accepted_map: accepted_map,
     )
     if program_depths_equal_map(a: next, b: depth_map, ids: ids) {
-      next
+      gunbc.roadmap.roadmap_program_view.ChainRelaxation { lengths: next, settled: true }
     } else {
       program_relax_to_fixpoint(
         depth_map: next,
@@ -413,11 +445,11 @@ fn program_relax_to_fixpoint(
   }
 }
 
-fn program_sequential_depth_map(
+fn program_sequential_depth_relaxation(
   ids: List<String>,
   parent_index: Map<String, List<String>>,
   accepted_map: Map<String, Bool>,
-) -> Map<String, Int> {
+) -> gunbc.roadmap.roadmap_program_view.ChainRelaxation {
   let init = ids |> fold(init: empty_map(), f: (acc, id) =>
     map_insert(acc, id, program_depth_weight(accepted_map: accepted_map, id: id)))
   program_relax_to_fixpoint(
@@ -427,6 +459,18 @@ fn program_sequential_depth_map(
     accepted_map: accepted_map,
     remaining_passes: count(ids),
   )
+}
+
+fn program_sequential_depth_map(
+  ids: List<String>,
+  parent_index: Map<String, List<String>>,
+  accepted_map: Map<String, Bool>,
+) -> Map<String, Int> {
+  gunbc.roadmap.roadmap_program_view.program_sequential_depth_relaxation(
+    ids: ids,
+    parent_index: parent_index,
+    accepted_map: accepted_map,
+  ).lengths
 }
 
 fn program_line_scope_ids(

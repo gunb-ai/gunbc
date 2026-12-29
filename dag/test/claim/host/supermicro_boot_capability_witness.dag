@@ -1,0 +1,117 @@
+module test.claim.host.supermicro_boot_capability_witness
+
+fn supermicro_release(raw: std.types.NonEmptyStr) -> extdeps.bmc.capability.BmcFirmwareReleaseIdentity {
+  extdeps.bmc.capability.bmc_firmware_release_identity_of_wire(family: extdeps.bmc.endpoint.SupermicroAten, wire: raw)
+}
+
+fn openbmc_release(raw: std.types.NonEmptyStr) -> extdeps.bmc.capability.BmcFirmwareReleaseIdentity {
+  extdeps.bmc.capability.bmc_firmware_release_identity_of_wire(family: extdeps.bmc.endpoint.OpenBmc, wire: raw)
+}
+
+fn megarac_release(raw: std.types.NonEmptyStr) -> extdeps.bmc.capability.BmcFirmwareReleaseIdentity {
+  extdeps.bmc.capability.bmc_firmware_release_identity_of_wire(family: extdeps.bmc.endpoint.AmiMegaRac, wire: raw)
+}
+
+fn committed_rows() -> std.types.List<extdeps.bmc.capability.BmcFirmwareReleaseCapabilityRow> {
+  gunbc.host.bmc_release_capability_catalog.bmc_release_capability_rows
+}
+
+fn observed_row(firmware: extdeps.bmc.capability.BmcFirmwareReleaseIdentity) -> extdeps.bmc.capability.BmcFirmwareReleaseCapabilityRow {
+  extdeps.bmc.capability.BmcFirmwareReleaseCapabilityRow {
+    firmware: firmware,
+    capabilities: [extdeps.bmc.capability.CapabilityBootSourceOverride, extdeps.bmc.capability.CapabilityPowerControl],
+  }
+}
+
+test fn w_a_committed_megarac_release_resolves_through_the_one_lookup() -> Bool {
+  match gunbc.host.bmc_release_capability_catalog.bmc_release_capability_row_for(rows: committed_rows(), firmware: extdeps.bmc.megarac.megarac_firmware_0_32) {
+    gunbc.host.bmc_release_capability_catalog.BmcReleaseCapabilityKnown { row: row } =>
+      extdeps.bmc.capability.bmc_firmware_release_identity_eq(a: row.firmware, b: extdeps.bmc.megarac.megarac_firmware_0_32)
+    _ => false
+  }
+}
+
+test fn w_an_unlisted_megarac_release_refuses_never_the_nearest() -> Bool {
+  match gunbc.host.bmc_release_capability_catalog.bmc_release_capability_row_for(rows: committed_rows(), firmware: megarac_release(raw: "9.9.9")) {
+    gunbc.host.bmc_release_capability_catalog.BmcReleaseCapabilityUncatalogued { firmware: f } =>
+      extdeps.bmc.capability.bmc_firmware_release_identity_eq(a: f, b: megarac_release(raw: "9.9.9"))
+    _ => false
+  }
+}
+
+test fn w_a_recognised_supermicro_release_without_an_observed_row_refuses_by_name() -> Bool {
+  match gunbc.host.bmc_release_capability_catalog.bmc_release_capability_row_for(rows: committed_rows(), firmware: supermicro_release(raw: "1.52")) {
+    gunbc.host.bmc_release_capability_catalog.BmcReleaseCapabilityUncatalogued { firmware: f } =>
+      extdeps.bmc.capability.bmc_firmware_release_identity_eq(a: f, b: supermicro_release(raw: "1.52"))
+    _ => false
+  }
+}
+
+test fn w_a_catalogued_supermicro_release_does_not_answer_for_openbmc() -> Bool {
+  let rows = [observed_row(firmware: supermicro_release(raw: "1.52"))]
+  match gunbc.host.bmc_release_capability_catalog.bmc_release_capability_row_for(rows: rows, firmware: openbmc_release(raw: "1.52")) {
+    gunbc.host.bmc_release_capability_catalog.BmcReleaseCapabilityUncatalogued { firmware: f } =>
+      extdeps.bmc.capability.bmc_firmware_release_identity_eq(a: f, b: openbmc_release(raw: "1.52"))
+      && !extdeps.bmc.capability.bmc_firmware_release_identity_eq(a: f, b: supermicro_release(raw: "1.52"))
+    _ => false
+  }
+}
+
+test fn w_a_data_only_supermicro_row_resolves_and_its_neighbour_release_does_not() -> Bool {
+  let rows = [observed_row(firmware: supermicro_release(raw: "1.52"))]
+  let resolves_exact = match gunbc.host.bmc_release_capability_catalog.bmc_release_capability_row_for(rows: rows, firmware: supermicro_release(raw: "1.52")) {
+    gunbc.host.bmc_release_capability_catalog.BmcReleaseCapabilityKnown { row: r } =>
+      extdeps.bmc.capability.bmc_firmware_release_identity_eq(a: r.firmware, b: supermicro_release(raw: "1.52"))
+    _ => false
+  }
+  let neighbour_refuses = match gunbc.host.bmc_release_capability_catalog.bmc_release_capability_row_for(rows: rows, firmware: supermicro_release(raw: "1.53")) {
+    gunbc.host.bmc_release_capability_catalog.BmcReleaseCapabilityUncatalogued { firmware: f } =>
+      extdeps.bmc.capability.bmc_firmware_release_identity_eq(a: f, b: supermicro_release(raw: "1.53"))
+    _ => false
+  }
+  resolves_exact && neighbour_refuses
+}
+
+data supermicro_witness_endpoint: extdeps.bmc.endpoint.BmcControllerEndpoint = extdeps.bmc.endpoint.BmcControllerEndpoint {
+  host: "192.0.2.61" as std.types.NonEmptyStr,
+}
+
+data supermicro_witness_observed_at: std.types.EpochMs = 1793300005000
+
+fn supermicro_observed_access() -> extdeps.bmc.access_profile.BmcAccessObservationStanding {
+  extdeps.bmc.access_profile.BmcAccessObserved { observation: extdeps.bmc.access_profile.BmcAccessObservation {
+    endpoint: supermicro_witness_endpoint,
+    identity: extdeps.bmc.access_profile.BmcObservedIdentity {
+      board: extdeps.board_authority.BoardFruRead { fru: extdeps.board_authority.BoardFruIdentity {
+        manufacturer: "Supermicro" as std.types.NonEmptyStr,
+        product: "H11SSL-i" as std.types.NonEmptyStr,
+        part_number: std.optional.Absent,
+      } },
+      chassis_part_number: std.optional.Absent,
+      firmware: supermicro_release(raw: "1.52"),
+    },
+    discovered_surfaces: [],
+    boot_control_routes: [],
+    redfish_virtual_media_probe: std.optional.Absent,
+    successful_read_surfaces: [],
+    successful_write_surfaces: [],
+    raw_response: std.content_hash.content_hash_of_value(value: "supermicro-witness-access-observation"),
+    observed_at: extdeps.clock.captured_point(at: supermicro_witness_observed_at),
+  } }
+}
+
+test fn w_two_rows_for_one_release_answer_ambiguous_with_count_two() -> Bool {
+  let rows = [observed_row(firmware: supermicro_release(raw: "1.52")), observed_row(firmware: supermicro_release(raw: "1.52"))]
+  match gunbc.host.bmc_release_capability_catalog.bmc_release_capability_row_for(rows: rows, firmware: supermicro_release(raw: "1.52")) {
+    gunbc.host.bmc_release_capability_catalog.BmcReleaseCapabilityAmbiguous { firmware: _, count: count } => count == 2
+    _ => false
+  }
+}
+
+test fn w_host_capability_row_resolves_an_observed_supermicro_access() -> Bool {
+  match gunbc.host.host_capability_row.host_capability_row(evidence: gunbc.host.megarac_managed_host.megarac_operation_evidence(), access: supermicro_observed_access()) {
+    gunbc.host.host_capability_row.HostCapabilityRowResolved { lookup: gunbc.host.bmc_release_capability_catalog.BmcReleaseCapabilityUncatalogued { firmware: f } } =>
+      extdeps.bmc.capability.bmc_firmware_release_identity_eq(a: f, b: supermicro_release(raw: "1.52"))
+    _ => false
+  }
+}

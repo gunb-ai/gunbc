@@ -432,16 +432,13 @@ test fn an_unknown_write_outcome_is_not_reported_as_a_lost_value() -> Bool {
     && !string_contains(s: content, pattern: "is lost")
 }
 
-test fn a_landed_unverified_version_is_named_and_disabled_not_revoked() -> Bool {
+test fn a_landed_unverified_version_is_disabled_only_once_shown_to_be_this_attempts() -> Bool {
   let content = gunbc.cloudflare.r2_token_mint_run.r2_orphan_receipt_content(
     token: witness_minted_token(),
     cause: "A VERSION LANDED BUT DID NOT VERIFY" as std.types.NonEmptyStr,
-    custody: gunbc.cloudflare.r2_token_mint_run.VersionLandedUnverified { version: "projects/p/secrets/s/versions/4" as std.types.NonEmptyStr },
+    custody: gunbc.cloudflare.r2_token_mint_run.VersionLandedUnverified,
   )
-  string_contains(s: content, pattern: "stored=unverified")
-    && string_contains(s: content, pattern: "versions/4")
-    && string_contains(s: content, pattern: "DISABLE THE VERSION")
-    && !string_contains(s: content, pattern: "stored=no")
+  content == "token_id=witnesstokenid\nstored=unverified\nstore_refusal=A VERSION LANDED BUT DID NOT VERIFY\naction=DISABLE THE VERSION THIS RUN ADDED rather than rewriting it: list the secret's versions, and disable one only once it's shown to be this attempt's; then decide on the token: a version did land, so this is not the lost-value case.\nreconcile=gunbc run --source-root dag --source-root src/v2 --entry dag/gunbc/cloudflare/r2_token_mint_run.dag --function list_account_tokens_for_reconcile"
 }
 
 test fn a_non_writing_entry_waives_the_container_with_a_stated_reason() -> Bool {
@@ -725,4 +722,13 @@ test fn a_refused_or_revoked_listing_never_licenses_a_re_create_after_uncertaint
   std.delivery.may_resend_non_idempotent(d: after_refused) == false
     && std.delivery.may_resend_non_idempotent(d: after_revoked) == false
     && std.delivery.may_resend_non_idempotent(d: a_not_sent) == true
+}
+
+test fn the_refused_token_listing_note_says_did_not_succeed_and_keeps_both_our_causes() -> Bool {
+  let outcome: gunbc.cloudflare.r2_token_mint_run.R2TokenMintOutcome = std.delivery.uncertain(cause: "no response arrived" as std.types.NonEmptyStr)
+  let refused: gunbc.cloudflare.r2_token_mint_run.R2AccountTokenListing = gunbc.cloudflare.r2_token_mint_run.R2AccountTokenListRefused { cause: "the token list got no response" as std.types.NonEmptyStr }
+  match gunbc.cloudflare.r2_token_mint_run.r2_token_mint_readback(outcome: outcome, listing: refused, intended_name: "r2-origin-read") {
+    std.delivery.ReadbackUnavailable { cause: cause } => cause == "no response arrived; the account token listing did not succeed: the token list got no response"
+    _ => false
+  }
 }

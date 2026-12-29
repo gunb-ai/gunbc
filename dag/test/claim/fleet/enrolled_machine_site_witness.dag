@@ -32,3 +32,33 @@ test fn a_machine_that_names_no_site_or_two_is_found() -> Bool {
   without_one_site(enrollments: gunbc.fleet.fleet_enrollment.fleet_enrollments, sites: filter(sites, a => !product.host_identity.host_identity_eq(a: a.host, b: dan))) == [dan]
     && without_one_site(enrollments: gunbc.fleet.fleet_enrollment.fleet_enrollments, sites: concat(sites, [one_more])) == [dan]
 }
+
+fn circuits_across_sites(
+  circuits: std.types.List<gunbc.fleet.fleet_power_circuit.SharedPowerCircuit>,
+  sites: std.types.List<gunbc.fleet.fleet_site_locale.HostSiteAssignment>,
+) -> std.types.List<String> {
+  map(
+    filter(circuits, c => {
+      let on_it = filter(sites, a => gunbc.fleet.fleet_power_circuit.circuit_carries(c: c, host: a.host))
+      any(on_it, a => any(on_it, b => a.site != b.site))
+    }),
+    c => gunbc.fleet.fleet_power_circuit.circuit_label(c: c) as String,
+  )
+}
+
+test fn the_machines_on_one_circuit_stand_at_one_site() -> Bool {
+  let circuits = gunbc.fleet.fleet_power_circuit.fleet_power_circuits()
+  count(circuits) > 0 && circuits_across_sites(circuits: circuits, sites: gunbc.fleet.fleet_site_locale.fleet_host_site_assignments) == []
+}
+
+test fn a_circuit_that_would_cross_two_sites_is_found() -> Bool {
+  let srv1 = gunbc.fleet.fleet_host_identity.operator_host_dc8318
+  let moved = map(gunbc.fleet.fleet_site_locale.fleet_host_site_assignments, a =>
+    if product.host_identity.host_identity_eq(a: a.host, b: srv1) {
+      gunbc.fleet.fleet_site_locale.HostSiteAssignment { host: srv1, site: gunbc.fleet.fleet_physical_inventory.remote_location_1 }
+    } else {
+      a
+    })
+  circuits_across_sites(circuits: [gunbc.fleet.fleet_power_circuit.breaker_a_circuit, gunbc.fleet.fleet_power_circuit.breaker_b_circuit], sites: moved)
+    == [gunbc.fleet.fleet_power_circuit.circuit_label(c: gunbc.fleet.fleet_power_circuit.breaker_a_circuit) as String]
+}

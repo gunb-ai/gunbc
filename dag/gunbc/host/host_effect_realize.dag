@@ -638,16 +638,20 @@ fn realize_seeded_install_media_toolchain_ensure_on_host(
   }
 }
 
+fn srv3_bmcweb_session_login_command(request_body_file: std.types.NonEmptyStr) -> extdeps.exec.command.ArgvCommand {
+  extdeps.tools.curl.curl_bmcweb_session_login_command(
+    bmc_host: gunbc.fleet.fleet_intent.srv3_baseboard.bmc.host,
+    request_body_file: request_body_file,
+    response_path: gunbc.srv3.srv3_actuate_shell_paths.srv3_bmcweb_login_response_path as std.types.NonEmptyStr,
+  )
+}
+
 fn realize_bmcweb_session_login_body(
   transport: gunbc.host.host_effect.HostEffectTransport,
   intent: gunbc.host.host_effect.HostEffectIntent,
   request_body_file: std.types.NonEmptyStr,
 ) -> std.realization_reconcile.Reconciliation<gunbc.host.host_effect.HostEffectIntent, gunbc.host.host_effect.HostEffectEvidence> {
-  let login = extdeps.tools.curl.curl_bmcweb_session_login_command(
-    bmc_host: gunbc.fleet.fleet_intent.srv3_baseboard.bmc.host,
-    request_body_file: request_body_file,
-    response_path: gunbc.srv3.srv3_actuate_shell_paths.srv3_bmcweb_login_response_path as std.types.NonEmptyStr,
-  )
+  let login = srv3_bmcweb_session_login_command(request_body_file: request_body_file)
   match srv3_run_tool_by_name(
     tool: extdeps.tools.curl.curl_cli_tool,
     args: login.arguments,
