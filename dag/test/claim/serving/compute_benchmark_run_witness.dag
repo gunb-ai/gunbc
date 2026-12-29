@@ -1,0 +1,39 @@
+module test.claim.serving.compute_benchmark_run_witness
+
+
+fn bench() -> gunbc.instruments.compute_benchmark_run.Bench {
+  gunbc.instruments.compute_benchmark_run.john_card_bench(setup: gunbc.serving.compute_benchmark_coverage.john_v100_16, card: 0)
+}
+
+fn position(steps: std.types.List<gunbc.instruments.compute_benchmark_run.Step>, word: String) -> std.nat.Nat {
+  fold(steps, init: { seen: false, at: 0 }, f: (acc, s) => if acc.seen || any(s.argv, w => w == word) { { seen: true, at: acc.at } } else { { seen: false, at: acc.at + 1 } }).at
+}
+
+test fn traffic_and_rescue_come_before_the_serving_engine_stops() -> Bool {
+  let steps = gunbc.instruments.compute_benchmark_run.take_out_steps(b: bench())
+  let leave = gunbc.instruments.compute_benchmark_run.leave_router_steps(b: bench())
+  let stop = position(steps: steps, word: "john-strata.service")
+  position(steps: leave, word: "out") == count(leave) - 1
+    && position(steps: steps, word: "reload") < position(steps: steps, word: bench().serving_key_file)
+    && position(steps: steps, word: gunbc.instruments.compute_benchmark_run.rescue_stop) < position(steps: steps, word: gunbc.instruments.compute_benchmark_run.rescue_start)
+    && position(steps: steps, word: gunbc.instruments.compute_benchmark_run.rescue_start) == stop && stop == count(steps) - 2
+}
+
+test fn traffic_returns_only_after_the_serving_engine_has_loaded() -> Bool {
+  let steps = gunbc.instruments.compute_benchmark_run.put_back_steps(b: bench())
+  position(steps: steps, word: "john-strata.service") == 0 && position(steps: steps, word: bench().serving_url) == 1 && position(steps: steps, word: "in") > 1 && position(steps: steps, word: "in") < count(steps)
+}
+
+test fn every_remote_word_is_portable() -> Bool {
+  let run = gunbc.serving.compute_benchmark_records.OwedRun { prompt: std.measure.token_count(count: 47000), width: 4, new_text: std.measure.token_count(count: 2000) }
+  let b = bench()
+  let steps = concat(concat(gunbc.instruments.compute_benchmark_run.leave_router_steps(b: b), gunbc.instruments.compute_benchmark_run.take_out_steps(b: b)), concat(gunbc.instruments.compute_benchmark_run.put_back_steps(b: b),
+    gunbc.instruments.compute_benchmark_run.measure_steps(b: b, workload: gunbc.serving.compute_benchmark_coverage.speed_workload_v1, run: run, kit: "", output: "/tmp/gunbc-compute-AAAAAAAA/run.jsonl")))
+  all(steps, s => all(s.argv, w => gunbc.typed_argv_token.typed_argv_portable_argv_token(token: w)))
+}
+
+test fn only_cells_awaiting_a_run_are_owed_and_each_owes_two() -> Bool {
+  let workload = gunbc.serving.compute_benchmark_coverage.speed_workload_v1
+  let cells = gunbc.serving.compute_benchmark_coverage.coverage(setups: [gunbc.serving.compute_benchmark_coverage.john_v100_16], workload: workload, runs: [])
+  count(gunbc.serving.compute_benchmark_records.owed_runs(cells: cells, workload: workload)) == 22
+}

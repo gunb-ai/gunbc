@@ -21,3 +21,21 @@ fn pinned_v4() -> String {
     source.stdout
   } else { "" }
 }
+
+type TextEdit {
+  from: String
+  to: String
+}
+
+data exact_continuation_edits: std.types.List<TextEdit> = [
+  TextEdit { from: "\"max_tokens\":max_tokens,\"ignore_eos\":True,\"temperature\":0.7,", to: "\"max_tokens\":max_tokens,\"temperature\":0,\"reasoning_effort\":\"none\",\"chat_template_kwargs\":\{\"enable_thinking\":False\}," },
+  TextEdit { from: "if d.get(\"content\"): text.append(d[\"content\"])", to: "text.append((d.get(\"content\") or \"\")+(d.get(\"reasoning_content\") or d.get(\"reasoning\") or \"\"))" },
+  TextEdit { from: "\"Summarize in one word.\",1,0", to: "\"Summarize these notes in a few sentences.\",16,0" },
+  TextEdit { from: "describe one risk in these notes.", to: "write a detailed essay of at least 1500 words about one risk in these notes." },
+  TextEdit { from: "key=os.environ[\"BENCH_API_KEY\"]", to: "key=open(os.environ[\"BENCH_API_KEY_FILE\"]).read().strip()" },
+]
+
+fn exact_continuation_v4() -> String {
+  let source = fold(exact_continuation_edits, init: extdeps.gpu_bench.kit_source.pinned_v4(), f: (acc, e) => replace(s: acc, from: e.from, to: e.to))
+  if std.content_hash.sha256_hex_of_text(text: source) == "a010711ed93bc4895641f0c16582818657def3b37a245246b32c26cb5242334a" { source } else { "" }
+}

@@ -1,0 +1,53 @@
+module gunbc.serving.compute_benchmark_records
+
+
+type OwedRun {
+  prompt: std.measure.TokenCount
+  width: std.nat.Nat
+  new_text: std.measure.TokenCount
+}
+
+fn slug(setup: gunbc.serving.compute_benchmark_coverage.ServingSetup) -> String { replace(s: setup.name as String, from: " ", to: "-") }
+
+fn number(t: std.measure.TokenCount) -> String { to_string(std.measure.token_count_value(t: t)) }
+
+fn record_path(setup: gunbc.serving.compute_benchmark_coverage.ServingSetup, run: OwedRun) -> String {
+  join(["fixtures/gpu_bench/compute/", slug(setup: setup), "-p", number(t: run.prompt), "-n", to_string(run.width), "-d", number(t: run.new_text), ".jsonl"], "")
+}
+
+fn read_run(setup: gunbc.serving.compute_benchmark_coverage.ServingSetup, path: String) -> std.types.List<gunbc.serving.compute_benchmark_coverage.SpeedRun> {
+  let file = extdeps.filesystem.filesystem_io.Filesystem.Read(path: path)
+  if !file.success { [] } else {
+    match extdeps.gpu_bench.request_v4.gpu_bench_parse_v4_jsonl(text: file.content) {
+      extdeps.gpu_bench.request_v4.GpuBenchRequestV4StreamUnreadable { line: _, cause: _ } => []
+      extdeps.gpu_bench.request_v4.GpuBenchRequestV4Parsed { records: rs } => [gunbc.serving.compute_benchmark_coverage.SpeedRun { setup: setup.name, requests: rs }]
+    }
+  }
+}
+
+fn runs_for(workload: gunbc.serving.compute_benchmark_coverage.SpeedWorkload, prompt: std.measure.TokenCount, width: std.nat.Nat) -> std.types.List<OwedRun> {
+  map([workload.new_text, std.measure.token_count(count: 0)], d => OwedRun { prompt: prompt, width: width, new_text: d })
+}
+
+fn first_john_files(setup: gunbc.serving.compute_benchmark_coverage.ServingSetup) -> std.types.List<String> {
+  let prefix = if setup.name == gunbc.serving.compute_benchmark_coverage.john_v100_16.name { "g0" }
+    else if setup.name == gunbc.serving.compute_benchmark_coverage.john_p100.name { "g1" }
+    else if setup.name == gunbc.serving.compute_benchmark_coverage.john_v100_32.name { "g2" }
+    else if setup.name == gunbc.serving.compute_benchmark_coverage.john_three_cards.name { "trio" }
+    else { "" }
+  if prefix == "" { [] } else {
+    flat_map(["8000", "32000", "128000"], c => map(["0", "2000"], d => join(["fixtures/gpu_bench/john_compute_20261229/", prefix, "-c", c, "-d", d, ".jsonl"], "")))
+  }
+}
+
+fn recorded(setup: gunbc.serving.compute_benchmark_coverage.ServingSetup, workload: gunbc.serving.compute_benchmark_coverage.SpeedWorkload) -> std.types.List<gunbc.serving.compute_benchmark_coverage.SpeedRun> {
+  let owed = flat_map(workload.prompts, p => flat_map(workload.widths, w => runs_for(workload: workload, prompt: p, width: w)))
+  flat_map(concat(first_john_files(setup: setup), map(owed, r => record_path(setup: setup, run: r))), f => read_run(setup: setup, path: f))
+}
+
+fn owed_runs(cells: std.types.List<gunbc.serving.compute_benchmark_coverage.CoverageCell>, workload: gunbc.serving.compute_benchmark_coverage.SpeedWorkload) -> std.types.List<OwedRun> {
+  flat_map(cells, c => match c.standing {
+    gunbc.serving.compute_benchmark_coverage.CellAwaitsRun => runs_for(workload: workload, prompt: c.prompt, width: c.width)
+    _ => []
+  })
+}
