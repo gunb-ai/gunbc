@@ -280,7 +280,7 @@ fn attempt_worker_job_root_handed_value(instance: gunbc.roadmap.roadmap_dashboar
 }
 
 fn attempt_worker_job_root_property(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, plan: gunbc.roadmap.dispatch_worker_unit_confinement.DispatchWorkerUnitPlan) -> std.types.List<extdeps.systemd.systemd_run.SystemdRunProperty> {
-  match attempt_worker_job_root_directory(instance: instance, unit: plan.unit) {
+  match std.optional.Present { value: join([attempt_worker_job_root_directory_prefix, attempt_worker_job_root_entry(instance: instance, unit: plan.unit) as String], "") } {
     std.optional.Absent => []
     std.optional.Present { value: d } => [extdeps.systemd.systemd_run.NamedUnitSetting { property: extdeps.systemd.RuntimeDirectoryProperty, value: d as std.types.NonEmptyStr }]
   }
