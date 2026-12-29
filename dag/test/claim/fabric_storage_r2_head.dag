@@ -193,7 +193,7 @@ fn creds_are(st: gunbc.fabric.fabric_storage_r2_head.R2HeadStagingCustody, expec
     && fold(st.credential_residue, init: "", f: (acc, p) => join([acc, p as String, "|"], "")) == fold(expected, init: "", f: (acc, p) => join([acc, p, "|"], ""))
 }
 
-data read_credential_sentence: String = "the read credential's private directory could not be removed; credential material may remain and requires cleanup"
+data read_credential_sentence: String = "the removal of the read credential's private directory did not succeed; credential material may remain and requires cleanup"
 
 test fn a_read_credential_left_is_custody_of_its_own_with_the_staging_path_it_kept() -> Bool {
   creds_are(st: gunbc.fabric.fabric_storage_r2_head.r2_head_staging_of(custody: gunbc.cloudflare.r2_staged_transfer.R2ReadCredentialLeft { staging: none }), expected: [read_credential_sentence])
@@ -208,4 +208,12 @@ test fn a_join_of_read_credential_and_staging_custody_keeps_both_sides() -> Bool
     b: gunbc.fabric.fabric_storage_r2_head.r2_head_staging_of(custody: gunbc.cloudflare.r2_staged_transfer.R2StagingResidue { path: "/tmp/read-a" }),
   )
   creds_are(st: joined, expected: [read_credential_sentence]) && paths_are(st: joined, expected: ["/tmp/read-a"])
+    && creds_are(st: gunbc.fabric.fabric_storage_r2_head.r2_head_staging_join(
+        a: gunbc.fabric.fabric_storage_r2_head.r2_head_staging_of(custody: gunbc.cloudflare.r2_staged_transfer.R2StagingResidue { path: "/tmp/write-a" }),
+        b: gunbc.fabric.fabric_storage_r2_head.r2_head_staging_of(custody: gunbc.cloudflare.r2_staged_transfer.R2ReadCredentialLeft { staging: std.optional.Present { value: "/tmp/read-x" } }),
+      ), expected: [read_credential_sentence])
+    && paths_are(st: gunbc.fabric.fabric_storage_r2_head.r2_head_staging_join(
+        a: gunbc.fabric.fabric_storage_r2_head.r2_head_staging_of(custody: gunbc.cloudflare.r2_staged_transfer.R2StagingResidue { path: "/tmp/write-a" }),
+        b: gunbc.fabric.fabric_storage_r2_head.r2_head_staging_of(custody: gunbc.cloudflare.r2_staged_transfer.R2ReadCredentialLeft { staging: std.optional.Present { value: "/tmp/read-x" } }),
+      ), expected: ["/tmp/write-a", "/tmp/read-x"])
 }

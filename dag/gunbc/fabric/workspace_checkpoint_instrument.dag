@@ -274,7 +274,7 @@ fn workspace_unput_reason() -> String {
 fn workspace_commit_words(c: WorkspaceInstrumentCommit) -> String {
   match c {
     InstrumentCommitCasNotGrounded { read_obligation: o } => join(["refused-cas-not-grounded read_obligation=", o as String], "")
-    InstrumentCommitObjectUnput { verdict: v } => join(["refused-revision-object-unput ", workspace_object_put_words(v: v)], "")
+    InstrumentCommitObjectUnput { verdict: v } => join(["revision-object-not-confirmed ", workspace_object_put_words(v: v)], "")
     InstrumentCommitHeadAdvance { advance: a } =>
       match a.verdict {
         gunbc.fabric.fabric_storage_r2_head.R2HeadPreconditionRefused { cause: _ } => "head-advance-precondition-refused"
@@ -313,21 +313,21 @@ type WorkspaceRestoredFile {
 type WorkspaceRestoreComparison
   = RestoreByteEqual { files: Int }
   | RestoreMissingFile { path: std.types.NonEmptyStr }
-  | RestoreExtraFile { path: std.types.NonEmptyStr }
+  | RestoreExtraFile
   | RestoreBytesDiffer { path: std.types.NonEmptyStr }
-  | RestoreCarriesUncommittedChunk { path: std.types.NonEmptyStr }
+  | RestoreCarriesUncommittedChunk
 
 fn workspace_restore_compare(barrier: std.types.List<std.checkpointed_workspace.WorkspaceEntry>, restored: std.types.List<WorkspaceRestoredFile>, uncommitted: std.fabric_blob.FabricBlobAddress) -> WorkspaceRestoreComparison {
   let by_path: std.types.Map<String, std.content_hash.Sha256Digest> = std.algebra.map_from_entries(entries: map(restored, f => std.algebra.MapIntroductionEntry { key: std.checked_paths.checked_relative_path_text(path: f.path) as String, value: f.digest }))
   let barrier_paths: std.types.Map<String, Bool> = std.algebra.map_from_entries(entries: map(barrier, e => std.algebra.MapIntroductionEntry { key: std.checked_paths.checked_relative_path_text(path: e.path) as String, value: true }))
   match workspace_restore_first_uncommitted(restored: restored, uncommitted: uncommitted) {
-    std.optional.Present { value: p } => RestoreCarriesUncommittedChunk { path: p }
+    std.optional.Present { value: _ } => RestoreCarriesUncommittedChunk
     std.optional.Absent =>
       match workspace_restore_barrier_fault(barrier: barrier, by_path: by_path) {
         std.optional.Present { value: fault } => fault
         std.optional.Absent =>
           match workspace_restore_extra(restored: restored, barrier_paths: barrier_paths) {
-            std.optional.Present { value: p } => RestoreExtraFile { path: p }
+            std.optional.Present { value: _ } => RestoreExtraFile
             std.optional.Absent => RestoreByteEqual { files: length(barrier) }
           }
       }
@@ -376,10 +376,32 @@ fn workspace_restore_words(c: WorkspaceRestoreComparison) -> String {
   match c {
     RestoreByteEqual { files: n } => join(["byte-equal files=", to_string(n)], "")
     RestoreMissingFile { path: p } => join(["missing ", p as String], "")
-    RestoreExtraFile { path: p } => join(["extra ", p as String], "")
+    RestoreExtraFile => "extra-file"
     RestoreBytesDiffer { path: p } => join(["bytes-differ ", p as String], "")
-    RestoreCarriesUncommittedChunk { path: p } => join(["carries-uncommitted-chunk ", p as String], "")
+    RestoreCarriesUncommittedChunk => "carries-uncommitted-chunk"
   }
+}
+
+data chunk_absent_cause: String = "a chunk of the restored revision is absent"
+
+data chunk_hash_mismatch_cause: String = "the fetched bytes of a chunk do not hash to its address"
+
+data chunk_write_cause: String = "a fetched chunk could not be written to its path"
+
+data chunk_fetch_refused_prefix: String = "a chunk of the restored revision could not be fetched: "
+
+data kopia_no_asset_cause: String = "no pinned kopia asset for this machine's architecture"
+
+data source_digest_mismatch_cause: String = "the fetched source does not hash to the dispatched address"
+
+data verdict_measure_commit_line: std.types.NonEmptyStr = "verdict=measured-commit-not-confirmed\n"
+
+data verdict_barrier_not_confirmed: String = "barrier-not-confirmed"
+
+data verdict_uncommitted_chunk_not_confirmed: String = "uncommitted-chunk-not-confirmed"
+
+fn kopia_digest_mismatch_cause(name: std.types.NonEmptyStr, pinned: String) -> String {
+  join(["the downloaded ", name as String, " does not have the pinned SHA-256 ", pinned], "")
 }
 
 data workspace_head_prefix: std.types.NonEmptyStr = "heads/"
@@ -715,7 +737,7 @@ type KopiaAsset {
 fn kopia_place(scratch: std.types.NonEmptyStr) -> KopiaPlacement {
   let machine = extdeps.shell.shell.Uname.Machine()
   match kopia_asset_for(kopia: extdeps.tools.kopia.kopia_release, machine: replace(machine.machine, "\n", "")) {
-    std.optional.Absent => KopiaUnplaced { cause: join(["no pinned kopia asset for machine '", replace(machine.machine, "\n", ""), "'"], "") }
+    std.optional.Absent => KopiaUnplaced { cause: kopia_no_asset_cause }
     std.optional.Present { value: asset } => {
       let archive = join([scratch as String, "/", asset.name as String], "")
       let dir = join([scratch as String, "/kopia-bin"], "")
@@ -726,7 +748,7 @@ fn kopia_place(scratch: std.types.NonEmptyStr) -> KopiaPlacement {
             std.fabric_blob.FabricBlobReadRefused { fault: f } => KopiaUnplaced { cause: std.fabric_blob.fabric_blob_fault_kind_words(fault: f) }
             std.fabric_blob.FabricBlobRead { reading: r } =>
               if std.fabric_blob.fabric_blob_reading_digest(reading: r).hex != (asset.digest.hex as String) {
-                KopiaUnplaced { cause: join(["the downloaded ", asset.name as String, " has SHA-256 ", std.fabric_blob.fabric_blob_reading_digest(reading: r).hex, ", not the pinned ", asset.digest.hex as String], "") }
+                KopiaUnplaced { cause: kopia_digest_mismatch_cause(name: asset.name, pinned: asset.digest.hex as String) }
               } else {
                 let made = extdeps.shell.shell.Mkdir.Parents(path: dir as std.types.FilePath)
                 match gunbc.fabric.workspace_source.workspace_run_refusal(run: workspace_run_local(command: extdeps.tools.tar.tar_extract_command(archive: archive, into_directory: dir, strip_components: extdeps.tools.kopia.kopia_release_strip_components, existing_directories: extdeps.tools.tar.TarOverwriteDir))) {
@@ -851,7 +873,7 @@ fn workspace_measure_on_btrfs_with_workspace(parent: std.types.NonEmptyStr, run:
                 std.fabric_blob.FabricBlobGetUnavailable { address: _, fault: f } => workspace_measure_fail(head: head, verdict: "refused-source-unavailable", why: std.fabric_blob.fabric_blob_fault_kind_words(fault: f), custody: workspace_custody_of_r2_staging(s: gunbc.fabric.fabric_blob_r2.release_fabric_blob_staging(staging: fetched.staging)))
                 std.fabric_blob.FabricBlobFetched { address: _, reading: r } =>
                   if !std.content_hash.content_hash_eq_cryptographic(left: std.fabric_blob.fabric_blob_reading_digest(reading: r), right: source.key) {
-                    workspace_measure_fail(head: head, verdict: "refused-source-digest-mismatch", why: join(["the fetched source hashes to ", std.fabric_blob.fabric_blob_reading_digest(reading: r).hex, ", not the dispatched address"], ""), custody: workspace_custody_of_r2_staging(s: gunbc.fabric.fabric_blob_r2.release_fabric_blob_staging(staging: fetched.staging)))
+                    workspace_measure_fail(head: head, verdict: "refused-source-digest-mismatch", why: source_digest_mismatch_cause, custody: workspace_custody_of_r2_staging(s: gunbc.fabric.fabric_blob_r2.release_fabric_blob_staging(staging: fetched.staging)))
                   } else {
                     let extracted = gunbc.fabric.workspace_source.workspace_run_refusal(run: workspace_run_local(command: extdeps.tools.tar.tar_extract_command(archive: std.fabric_blob.fabric_blob_reading_path(reading: r) as String, into_directory: workspace, strip_components: 0, existing_directories: extdeps.tools.tar.TarOverwriteDir)))
                     let source_custody = workspace_custody_of_r2_staging(s: gunbc.fabric.fabric_blob_r2.release_fabric_blob_staging(staging: fetched.staging))
@@ -932,7 +954,7 @@ fn workspace_measure_report(workspace: std.types.NonEmptyStr, snapshot: std.type
   if committed {
     workspace_finish(path: workspace_measure_receipt_path, receipt: concat(receipt, "verdict=measured\n"), outcome: workspace_exit_with_custody(outcome: std.process.ExitSuccess, custody: run_custody))
   } else {
-    workspace_finish(path: workspace_measure_receipt_path, receipt: concat(receipt, "verdict=measured-uncommitted\n"), outcome: workspace_exit_with_custody(outcome: std.process.exit_failure(reason: workspace_measure_uncommitted_exit(receipt: receipt)), custody: run_custody))
+    workspace_finish(path: workspace_measure_receipt_path, receipt: concat(receipt, verdict_measure_commit_line), outcome: workspace_exit_with_custody(outcome: std.process.exit_failure(reason: workspace_measure_uncommitted_exit(receipt: receipt)), custody: run_custody))
   }
 }
 
@@ -1044,7 +1066,7 @@ fn workspace_restore_barrier(head: String, writer: std.attempt_workspace_identit
           let custody = workspace_custody_join(a: upload_custody, b: attempt.custody)
           let head2 = join([head, "barrier_files=", to_string(length(es)), " commit=", workspace_commit_words(c: attempt.commit), "\n"], "")
           if !workspace_commit_is_committed(c: attempt.commit) {
-            workspace_restore_fail(head: head2, verdict: "refused-barrier-uncommitted", why: workspace_barrier_uncommitted_reason(c: attempt.commit), custody: custody)
+            workspace_restore_fail(head: head2, verdict: verdict_barrier_not_confirmed, why: workspace_barrier_uncommitted_reason(c: attempt.commit), custody: custody)
           } else {
             workspace_restore_after_barrier(head: head2, binding: binding, barrier: es, dir: dir, scratch: scratch, token_source: token_source, custody: custody)
           }
@@ -1064,7 +1086,7 @@ fn workspace_restore_after_barrier(head: String, binding: gunbc.fabric.fabric_st
       let custody2 = workspace_custody_join(a: custody, b: workspace_custody_of_credential(c: put.credential))
       let head2 = join([head, "uncommitted_chunk=", std.fabric_blob.fabric_blob_object_name(address: uncommitted) as String, " put=", gunbc.fabric.workspace_source.workspace_put_words(put: put.verdict), "\n"], "")
       if !gunbc.fabric.workspace_source.workspace_put_landed(put: put.verdict) {
-        workspace_restore_fail(head: head2, verdict: "refused-uncommitted-unput", why: workspace_unput_reason(), custody: custody2)
+        workspace_restore_fail(head: head2, verdict: verdict_uncommitted_chunk_not_confirmed, why: workspace_unput_reason(), custody: custody2)
       } else {
         let destroyed = extdeps.shell.shell.Remove.RecursiveForce(path: dir as std.types.FilePath)
         if !destroyed.success {
@@ -1103,9 +1125,9 @@ fn workspace_restore_recreate(head: String, binding: gunbc.fabric.fabric_storage
                     match comparison {
                       RestoreByteEqual { files: _ } => workspace_finish(path: workspace_restore_receipt_path, receipt: join([receipt, workspace_custody_words(c: all_custody), "\nverdict=restored-byte-equal\n"], ""), outcome: workspace_exit_with_custody(outcome: std.process.ExitSuccess, custody: all_custody))
                       RestoreMissingFile { path: _ } => workspace_restore_fail(head: receipt, verdict: "restore-differs", why: workspace_restore_words(c: comparison), custody: all_custody)
-                      RestoreExtraFile { path: _ } => workspace_restore_fail(head: receipt, verdict: "restore-differs", why: workspace_restore_words(c: comparison), custody: all_custody)
+                      RestoreExtraFile => workspace_restore_fail(head: receipt, verdict: "restore-differs", why: workspace_restore_words(c: comparison), custody: all_custody)
                       RestoreBytesDiffer { path: _ } => workspace_restore_fail(head: receipt, verdict: "restore-differs", why: workspace_restore_words(c: comparison), custody: all_custody)
-                      RestoreCarriesUncommittedChunk { path: _ } => workspace_restore_fail(head: receipt, verdict: "restore-carries-uncommitted", why: workspace_restore_words(c: comparison), custody: all_custody)
+                      RestoreCarriesUncommittedChunk => workspace_restore_fail(head: receipt, verdict: "restore-carries-uncommitted", why: workspace_restore_words(c: comparison), custody: all_custody)
                     }
                   }
                 }
@@ -1125,17 +1147,17 @@ type WorkspaceEntryRestore {
 fn workspace_restore_entry(dir: std.types.NonEmptyStr, entry: std.checkpointed_workspace.WorkspaceEntry, token_source: gunbc.auth.access_token_source.AccessTokenSource) -> WorkspaceEntryRestore {
   let fetched = gunbc.fabric.fabric_blob_r2.get_workspace_chunk(address: entry.chunk, token_source: token_source)
   match fetched.verdict {
-    std.fabric_blob.FabricBlobAbsent { address: _ } => WorkspaceEntryRestore { failures: [join([std.checked_paths.checked_relative_path_text(path: entry.path) as String, ": the chunk is absent"], "")], custody: workspace_custody_of_r2_staging(s: gunbc.fabric.fabric_blob_r2.release_fabric_blob_staging(staging: fetched.staging)) }
-    std.fabric_blob.FabricBlobGetUnavailable { address: _, fault: f } => WorkspaceEntryRestore { failures: [join([std.checked_paths.checked_relative_path_text(path: entry.path) as String, ": ", std.fabric_blob.fabric_blob_fault_kind_words(fault: f)], "")], custody: workspace_custody_of_r2_staging(s: gunbc.fabric.fabric_blob_r2.release_fabric_blob_staging(staging: fetched.staging)) }
+    std.fabric_blob.FabricBlobAbsent { address: _ } => WorkspaceEntryRestore { failures: [chunk_absent_cause], custody: workspace_custody_of_r2_staging(s: gunbc.fabric.fabric_blob_r2.release_fabric_blob_staging(staging: fetched.staging)) }
+    std.fabric_blob.FabricBlobGetUnavailable { address: _, fault: f } => WorkspaceEntryRestore { failures: [join([chunk_fetch_refused_prefix, std.fabric_blob.fabric_blob_fault_kind_words(fault: f)], "")], custody: workspace_custody_of_r2_staging(s: gunbc.fabric.fabric_blob_r2.release_fabric_blob_staging(staging: fetched.staging)) }
     std.fabric_blob.FabricBlobFetched { address: _, reading: r } =>
       if !std.content_hash.content_hash_eq_cryptographic(left: std.fabric_blob.fabric_blob_reading_digest(reading: r), right: entry.chunk.key) {
-        WorkspaceEntryRestore { failures: [join([std.checked_paths.checked_relative_path_text(path: entry.path) as String, ": the fetched bytes do not hash to the chunk's address"], "")], custody: workspace_custody_of_r2_staging(s: gunbc.fabric.fabric_blob_r2.release_fabric_blob_staging(staging: fetched.staging)) }
+        WorkspaceEntryRestore { failures: [chunk_hash_mismatch_cause], custody: workspace_custody_of_r2_staging(s: gunbc.fabric.fabric_blob_r2.release_fabric_blob_staging(staging: fetched.staging)) }
       } else {
         let target = join([dir as String, "/", std.checked_paths.checked_relative_path_text(path: entry.path) as String], "")
         let made = extdeps.shell.shell.Mkdir.Parents(path: workspace_dirname(path: target) as std.types.FilePath)
         let copied = extdeps.shell.shell.Copy.File(source: std.fabric_blob.fabric_blob_reading_path(reading: r) as std.types.FilePath, destination: target as std.types.FilePath)
         let custody = workspace_custody_of_r2_staging(s: gunbc.fabric.fabric_blob_r2.release_fabric_blob_staging(staging: fetched.staging))
-        WorkspaceEntryRestore { failures: if made.success && copied.success { [] } else { [join([std.checked_paths.checked_relative_path_text(path: entry.path) as String, ": the chunk could not be written to its path"], "")] }, custody: custody }
+        WorkspaceEntryRestore { failures: if made.success && copied.success { [] } else { [chunk_write_cause] }, custody: custody }
       }
   }
 }

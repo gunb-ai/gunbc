@@ -121,9 +121,11 @@ type R2Put {
   credential: WriteCredentialCustody
 }
 
-data credential_residue_cause: std.types.NonEmptyStr = "the write credential's private directory could not be removed; credential material may remain and requires cleanup"
+data credential_residue_cause: std.types.NonEmptyStr = "the removal of the write credential's private directory did not succeed; credential material may remain and requires cleanup"
 
-data read_credential_residue_cause: std.types.NonEmptyStr = "the read credential's private directory could not be removed; credential material may remain and requires cleanup"
+data read_credential_residue_cause: std.types.NonEmptyStr = "the removal of the read credential's private directory did not succeed; credential material may remain and requires cleanup"
+
+data read_credential_left_get_cause: std.types.NonEmptyStr = "the removal of the read credential's private directory did not succeed after the GET; credential material may remain and requires cleanup, and the fetch is not reported as staged"
 
 type R2TransportStanding
   = R2TransportPresent
@@ -206,6 +208,26 @@ type R2Fetch
   | R2FetchTransportUnanswered { cause: std.types.NonEmptyStr, staging: R2StagingCustody }
   | R2FetchLocalFailure { cause: std.types.NonEmptyStr, staging: R2StagingCustody }
 
+fn r2_fetch_of_netrc_refusal(cause: std.types.NonEmptyStr, residue_remains: Bool, released: R2StagingCustody) -> R2Fetch {
+  if residue_remains {
+    r2_read_credential_left_failure(cause: cause, released: released)
+  } else {
+    R2FetchLocalFailure { cause: cause, staging: released }
+  }
+}
+
+fn r2_fetch_staging_remains(shredded: Bool, verdict: R2FetchVerdict) -> Bool {
+  shredded && r2_fetch_retains_staging(verdict: verdict)
+}
+
+fn r2_fetch_settled(shredded: Bool, verdict: R2FetchVerdict, staging_dir: std.types.NonEmptyStr, released: R2StagingCustody) -> R2Fetch {
+  if !shredded {
+    r2_read_credential_left_failure(cause: read_credential_left_get_cause, released: released)
+  } else {
+    r2_fetch_of_verdict(verdict: verdict, staging_dir: staging_dir, released: released)
+  }
+}
+
 fn r2_fetch_of_verdict(verdict: R2FetchVerdict, staging_dir: std.types.NonEmptyStr, released: R2StagingCustody) -> R2Fetch {
   match verdict {
     R2FetchStagedAt { staged_path: p, tag: t } => R2FetchStaged { staged_path: p, staging_dir: staging_dir, tag: t }
@@ -242,8 +264,8 @@ fn r2_fetch_into_staging(target: R2TransferTarget, token_source: gunbc.auth.acce
           token_value: target.token_value,
           token_source: token_source,
         ) {
-          gunbc.cloudflare.r2_s3_netrc.R2S3NetrcRefused { cause: cause } => R2FetchLocalFailure { cause: cause, staging: r2_release_staging(dir: dir) }
-          gunbc.cloudflare.r2_s3_netrc.R2S3NetrcRefusedResidueRemains { cause: cause } => r2_read_credential_left_failure(cause: cause, released: r2_release_staging(dir: dir))
+          gunbc.cloudflare.r2_s3_netrc.R2S3NetrcRefused { cause: cause } => r2_fetch_of_netrc_refusal(cause: cause, residue_remains: false, released: r2_release_staging(dir: dir))
+          gunbc.cloudflare.r2_s3_netrc.R2S3NetrcRefusedResidueRemains { cause: cause } => r2_fetch_of_netrc_refusal(cause: cause, residue_remains: true, released: r2_release_staging(dir: dir))
           gunbc.cloudflare.r2_s3_netrc.R2S3NetrcPlaced { binding: binding, workspace: workspace } => {
             let observed = gunbc.command_runner.run_shell_command_observe(
               command: extdeps.tools.curl.curl_sigv4_s3_download_command(
@@ -256,12 +278,9 @@ fn r2_fetch_into_staging(target: R2TransferTarget, token_source: gunbc.auth.acce
               transport: extdeps.exec.command.LocalExec,
             )
             let shredded = gunbc.cloudflare.r2_s3_netrc.shred_r2_s3_netrc(workspace: workspace)
-            if shredded == false {
-              r2_read_credential_left_failure(cause: "the read credential's private directory could not be removed after the GET; credential material may remain and requires cleanup, and the fetch is not reported as staged" as std.types.NonEmptyStr, released: r2_release_staging(dir: dir))
-            } else {
-              let verdict = classify_r2_fetch(answer: classify_s3_transfer(observation: observed), staged_path: staged_path)
-              r2_fetch_of_verdict(verdict: verdict, staging_dir: dir, released: if r2_fetch_retains_staging(verdict: verdict) { R2StagingNotCreated } else { r2_release_staging(dir: dir) })
-            }
+            let verdict = classify_r2_fetch(answer: classify_s3_transfer(observation: observed), staged_path: staged_path)
+            let released = if r2_fetch_staging_remains(shredded: shredded, verdict: verdict) { R2StagingNotCreated } else { r2_release_staging(dir: dir) }
+            r2_fetch_settled(shredded: shredded, verdict: verdict, staging_dir: dir, released: released)
           }
         }
       }

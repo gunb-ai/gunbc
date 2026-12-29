@@ -522,6 +522,10 @@ fn workspace_put_words(put: std.fabric_blob.FabricBlobPutVerdict) -> String {
   }
 }
 
+data verdict_upload_not_confirmed_line: std.types.NonEmptyStr = "verdict=upload-not-confirmed\n"
+
+data verdict_upload_not_confirmed_with_residue: String = "upload-not-confirmed-with-residue"
+
 fn workspace_publish_reason(put: std.fabric_blob.FabricBlobPutVerdict) -> String {
   join(["workspace_source_pack: the archive is not known to be published: ", workspace_put_words(put: put)], "")
 }
@@ -951,12 +955,12 @@ fn workspace_source_publish(head: String, archive: String, staging: String) -> s
           let receipt = join([head2, "upload=", workspace_put_words(put: put.verdict), " upload_span=", up_span, " staging_removed=", if removed.success { "yes" } else { "no" }, "\n"], "")
           match put.credential {
             gunbc.cloudflare.r2_staged_transfer.WriteCredentialResidueRemains { cause: _ } =>
-              workspace_source_finish(receipt: join([receipt, "credential=RESIDUE ", gunbc.cloudflare.r2_staged_transfer.credential_residue_cause, "\nverdict=", if workspace_put_landed(put: put.verdict) { "published-with-residue" } else { "refused-upload-with-residue" }, "\n"], ""), outcome: std.process.exit_failure(reason: join(["workspace_source_pack: ", gunbc.cloudflare.r2_staged_transfer.credential_residue_cause, " (upload=", workspace_put_words(put: put.verdict), ")"], "")))
+              workspace_source_finish(receipt: join([receipt, "credential=RESIDUE ", gunbc.cloudflare.r2_staged_transfer.credential_residue_cause, "\nverdict=", if workspace_put_landed(put: put.verdict) { "published-with-residue" } else { verdict_upload_not_confirmed_with_residue }, "\n"], ""), outcome: std.process.exit_failure(reason: join(["workspace_source_pack: ", gunbc.cloudflare.r2_staged_transfer.credential_residue_cause, " (upload=", workspace_put_words(put: put.verdict), ")"], "")))
             gunbc.cloudflare.r2_staged_transfer.WriteCredentialShredded =>
           if workspace_put_landed(put: put.verdict) {
             workspace_source_finish(receipt: concat(receipt, "verdict=published\n"), outcome: std.process.ExitSuccess)
           } else {
-            workspace_source_finish(receipt: concat(receipt, "verdict=refused-upload\n"), outcome: std.process.exit_failure(reason: workspace_publish_reason(put: put.verdict)))
+            workspace_source_finish(receipt: concat(receipt, verdict_upload_not_confirmed_line), outcome: std.process.exit_failure(reason: workspace_publish_reason(put: put.verdict)))
           }
           }
         }

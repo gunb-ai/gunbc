@@ -459,7 +459,7 @@ test fn a_missing_extra_or_changed_file_is_its_own_refusal() -> Bool {
       let extra = match all_present_files(files: [restored(path: "README.md", c: "a"), restored(path: "src/a.txt", c: "b"), restored(path: "stray", c: "c")]) {
         std.optional.Absent => false
         std.optional.Present { value: files } =>
-          match gunbc.fabric.workspace_checkpoint_instrument.workspace_restore_compare(barrier: barrier, restored: files, uncommitted: address(c: "f")) { gunbc.fabric.workspace_checkpoint_instrument.RestoreExtraFile { path: p } => (p as String) == "stray"  other => false }
+          match gunbc.fabric.workspace_checkpoint_instrument.workspace_restore_compare(barrier: barrier, restored: files, uncommitted: address(c: "f")) { gunbc.fabric.workspace_checkpoint_instrument.RestoreExtraFile => true  other => false }
       }
       let changed = match all_present_files(files: [restored(path: "README.md", c: "c"), restored(path: "src/a.txt", c: "b")]) {
         std.optional.Absent => false
@@ -479,7 +479,7 @@ test fn a_restored_file_holding_the_uncommitted_chunk_refuses() -> Bool {
         std.optional.Absent => false
         std.optional.Present { value: files } =>
           match gunbc.fabric.workspace_checkpoint_instrument.workspace_restore_compare(barrier: barrier, restored: files, uncommitted: address(c: "f")) {
-            gunbc.fabric.workspace_checkpoint_instrument.RestoreCarriesUncommittedChunk { path: p } => (p as String) == "src/a.txt"
+            gunbc.fabric.workspace_checkpoint_instrument.RestoreCarriesUncommittedChunk => true
             other => false
           }
       }
@@ -944,8 +944,8 @@ test fn a_storage_fault_kind_words_say_only_the_kind() -> Bool {
   let peer_unrostered = std.fabric_storage.fabric_storage_fault_kind_words(fault: std.fabric_storage.FabricWriterRefused { refusal: std.fabric_storage.WriterPeerUnrostered { account: put_marker_cause } })
   let peer_unattested = std.fabric_storage.fabric_storage_fault_kind_words(fault: std.fabric_storage.FabricWriterRefused { refusal: std.fabric_storage.WriterPeerUnattested })
   let peer_outside = std.fabric_storage.fabric_storage_fault_kind_words(fault: std.fabric_storage.FabricWriterRefused { refusal: std.fabric_storage.WriterPeerOutsidePartition { account: put_marker_cause, head: put_marker_cause } })
-  unreachable == "store-unreachable"
-    && head_unreadable == "store-head-unreadable"
+  unreachable == "store-access-not-completed"
+    && head_unreadable == "store-read-refused-or-unreadable"
     && publication == "store-publication-refused"
     && exhausted == "store-generation-space-exhausted"
     && missing == join(["object-missing ", wire], "")
@@ -1019,29 +1019,110 @@ test fn a_differing_placeholder_digest_refuses_without_member_and_digests() -> B
     && (! std.algebra.string_contains(s: readback_why(readback: r), pattern: "aaaaaaaa"))
 }
 
-data read_credential_residue_sentence: String = "the read credential's private directory could not be removed; credential material may remain and requires cleanup"
+data read_credential_residue_sentence: String = "the removal of the read credential's private directory did not succeed; credential material may remain and requires cleanup"
 
-fn read_left_custody(released: gunbc.cloudflare.r2_staged_transfer.R2StagingCustody) -> gunbc.fabric.fabric_storage_r2_head.R2HeadStagingCustody {
-  match gunbc.cloudflare.r2_staged_transfer.r2_read_credential_left_failure(cause: "the read credential's private directory could not be removed after the GET; credential material may remain and requires cleanup, and the fetch is not reported as staged" as std.types.NonEmptyStr, released: released) {
-    gunbc.cloudflare.r2_staged_transfer.R2FetchLocalFailure { cause: _, staging: st } => gunbc.fabric.fabric_storage_r2_head.r2_head_staging_of(custody: st)
-    _ => gunbc.fabric.fabric_storage_r2_head.R2HeadStagingCustody { credential_residue: [], residue_paths: [] }
+data read_credential_left_get_sentence: String = "the removal of the read credential's private directory did not succeed after the GET; credential material may remain and requires cleanup, and the fetch is not reported as staged"
+
+data netrc_refusal_marker: String = "the S3 credentials file could not be written: MARKER"
+
+test fn a_netrc_refusal_without_residue_is_a_local_failure() -> Bool {
+  gunbc.cloudflare.r2_staged_transfer.r2_fetch_of_netrc_refusal(cause: "the S3 credentials file could not be written: MARKER" as std.types.NonEmptyStr, residue_remains: false, released: gunbc.cloudflare.r2_staged_transfer.R2StagingRemoved) == gunbc.cloudflare.r2_staged_transfer.R2FetchLocalFailure { cause: "the S3 credentials file could not be written: MARKER" as std.types.NonEmptyStr, staging: gunbc.cloudflare.r2_staged_transfer.R2StagingRemoved }
+}
+
+test fn a_netrc_refusal_that_left_residue_carries_the_read_credential_custody() -> Bool {
+  gunbc.cloudflare.r2_staged_transfer.r2_fetch_of_netrc_refusal(cause: "the S3 credentials file could not be written: MARKER" as std.types.NonEmptyStr, residue_remains: true, released: gunbc.cloudflare.r2_staged_transfer.R2StagingResidue { path: "/tmp/tmp.read-stage" }) == gunbc.cloudflare.r2_staged_transfer.R2FetchLocalFailure { cause: "the S3 credentials file could not be written: MARKER" as std.types.NonEmptyStr, staging: gunbc.cloudflare.r2_staged_transfer.R2ReadCredentialLeft { staging: std.optional.Present { value: "/tmp/tmp.read-stage" } } }
+}
+
+test fn a_fetch_that_left_the_credential_behind_is_residue_whatever_the_get_answered() -> Bool {
+  match gunbc.cloudflare.r2_staged_transfer.r2_fetch_settled(shredded: false, verdict: gunbc.cloudflare.r2_staged_transfer.R2FetchStagedAt { staged_path: "/tmp/tmp.read-stage/object" as std.types.NonEmptyStr, tag: std.optional.Absent }, staging_dir: "/tmp/tmp.read-stage" as std.types.NonEmptyStr, released: gunbc.cloudflare.r2_staged_transfer.R2StagingRemoved) {
+    gunbc.cloudflare.r2_staged_transfer.R2FetchLocalFailure { cause: c, staging: st } => (c as String) == read_credential_left_get_sentence && st == gunbc.cloudflare.r2_staged_transfer.R2ReadCredentialLeft { staging: std.optional.Absent }
+    _ => false
   }
+    && match gunbc.cloudflare.r2_staged_transfer.r2_fetch_settled(shredded: false, verdict: gunbc.cloudflare.r2_staged_transfer.R2FetchRefused { cause: "the store refused the GET with 403" as std.types.NonEmptyStr }, staging_dir: "/tmp/tmp.read-stage" as std.types.NonEmptyStr, released: gunbc.cloudflare.r2_staged_transfer.R2StagingRemoved) {
+      gunbc.cloudflare.r2_staged_transfer.R2FetchLocalFailure { cause: c, staging: st } => (c as String) == read_credential_left_get_sentence && st == gunbc.cloudflare.r2_staged_transfer.R2ReadCredentialLeft { staging: std.optional.Absent }
+      _ => false
+    }
+    && match gunbc.cloudflare.r2_staged_transfer.r2_fetch_settled(shredded: false, verdict: gunbc.cloudflare.r2_staged_transfer.R2FetchUnanswered { cause: "the store did not answer the GET" as std.types.NonEmptyStr }, staging_dir: "/tmp/tmp.read-stage" as std.types.NonEmptyStr, released: gunbc.cloudflare.r2_staged_transfer.R2StagingResidue { path: "/tmp/tmp.read-stage" }) {
+      gunbc.cloudflare.r2_staged_transfer.R2FetchLocalFailure { cause: c, staging: st } => (c as String) == read_credential_left_get_sentence && st == gunbc.cloudflare.r2_staged_transfer.R2ReadCredentialLeft { staging: std.optional.Present { value: "/tmp/tmp.read-stage" } }
+      _ => false
+    }
+}
+
+test fn a_shredded_fetch_reports_its_verdict_and_the_released_custody() -> Bool {
+  gunbc.cloudflare.r2_staged_transfer.r2_fetch_settled(shredded: true, verdict: gunbc.cloudflare.r2_staged_transfer.R2FetchStagedAt { staged_path: "/tmp/tmp.read-stage/object" as std.types.NonEmptyStr, tag: std.optional.Absent }, staging_dir: "/tmp/tmp.read-stage" as std.types.NonEmptyStr, released: gunbc.cloudflare.r2_staged_transfer.R2StagingRemoved) == gunbc.cloudflare.r2_staged_transfer.R2FetchStaged { staged_path: "/tmp/tmp.read-stage/object" as std.types.NonEmptyStr, staging_dir: "/tmp/tmp.read-stage" as std.types.NonEmptyStr, tag: std.optional.Absent }
+    && gunbc.cloudflare.r2_staged_transfer.r2_fetch_settled(shredded: true, verdict: gunbc.cloudflare.r2_staged_transfer.R2FetchAbsent, staging_dir: "/tmp/tmp.read-stage" as std.types.NonEmptyStr, released: gunbc.cloudflare.r2_staged_transfer.R2StagingRemoved) == gunbc.cloudflare.r2_staged_transfer.R2FetchObjectAbsent { staging: gunbc.cloudflare.r2_staged_transfer.R2StagingRemoved }
+    && gunbc.cloudflare.r2_staged_transfer.r2_fetch_settled(shredded: true, verdict: gunbc.cloudflare.r2_staged_transfer.R2FetchRefused { cause: "the store refused the GET with 403" as std.types.NonEmptyStr }, staging_dir: "/tmp/tmp.read-stage" as std.types.NonEmptyStr, released: gunbc.cloudflare.r2_staged_transfer.R2StagingRemoved) == gunbc.cloudflare.r2_staged_transfer.R2FetchStoreRefused { cause: "the store refused the GET with 403" as std.types.NonEmptyStr, staging: gunbc.cloudflare.r2_staged_transfer.R2StagingRemoved }
+    && gunbc.cloudflare.r2_staged_transfer.r2_fetch_settled(shredded: true, verdict: gunbc.cloudflare.r2_staged_transfer.R2FetchUnanswered { cause: "the store did not answer the GET" as std.types.NonEmptyStr }, staging_dir: "/tmp/tmp.read-stage" as std.types.NonEmptyStr, released: gunbc.cloudflare.r2_staged_transfer.R2StagingRemoved) == gunbc.cloudflare.r2_staged_transfer.R2FetchTransportUnanswered { cause: "the store did not answer the GET" as std.types.NonEmptyStr, staging: gunbc.cloudflare.r2_staged_transfer.R2StagingRemoved }
+}
+
+test fn the_staging_stays_only_when_the_credential_was_shredded_and_the_bytes_landed() -> Bool {
+  gunbc.cloudflare.r2_staged_transfer.r2_fetch_staging_remains(shredded: true, verdict: gunbc.cloudflare.r2_staged_transfer.R2FetchStagedAt { staged_path: "/tmp/tmp.read-stage/object" as std.types.NonEmptyStr, tag: std.optional.Absent })
+    && (! gunbc.cloudflare.r2_staged_transfer.r2_fetch_staging_remains(shredded: false, verdict: gunbc.cloudflare.r2_staged_transfer.R2FetchStagedAt { staged_path: "/tmp/tmp.read-stage/object" as std.types.NonEmptyStr, tag: std.optional.Absent }))
+    && (! gunbc.cloudflare.r2_staged_transfer.r2_fetch_staging_remains(shredded: true, verdict: gunbc.cloudflare.r2_staged_transfer.R2FetchAbsent))
+    && (! gunbc.cloudflare.r2_staged_transfer.r2_fetch_staging_remains(shredded: true, verdict: gunbc.cloudflare.r2_staged_transfer.R2FetchRefused { cause: "the store refused the GET with 403" as std.types.NonEmptyStr }))
+    && (! gunbc.cloudflare.r2_staged_transfer.r2_fetch_staging_remains(shredded: true, verdict: gunbc.cloudflare.r2_staged_transfer.R2FetchUnanswered { cause: "the store did not answer the GET" as std.types.NonEmptyStr }))
+    && (! gunbc.cloudflare.r2_staged_transfer.r2_fetch_staging_remains(shredded: false, verdict: gunbc.cloudflare.r2_staged_transfer.R2FetchAbsent))
+}
+
+test fn the_restore_entry_causes_are_fixed_sentences_without_paths() -> Bool {
+  gunbc.fabric.workspace_checkpoint_instrument.chunk_absent_cause == "a chunk of the restored revision is absent"
+    && gunbc.fabric.workspace_checkpoint_instrument.chunk_hash_mismatch_cause == "the fetched bytes of a chunk do not hash to its address"
+    && gunbc.fabric.workspace_checkpoint_instrument.chunk_write_cause == "a fetched chunk could not be written to its path"
+    && join([gunbc.fabric.workspace_checkpoint_instrument.chunk_fetch_refused_prefix, "store-access-not-completed"], "") == "a chunk of the restored revision could not be fetched: store-access-not-completed"
+}
+
+test fn the_kopia_and_digest_refusals_speak_their_fixed_sentences() -> Bool {
+  gunbc.fabric.workspace_checkpoint_instrument.kopia_no_asset_cause == "no pinned kopia asset for this machine's architecture"
+    && gunbc.fabric.workspace_checkpoint_instrument.kopia_digest_mismatch_cause(name: "kopia-linux-amd64" as std.types.NonEmptyStr, pinned: "PINNED-HEX") == "the downloaded kopia-linux-amd64 does not have the pinned SHA-256 PINNED-HEX"
+    && gunbc.fabric.workspace_checkpoint_instrument.source_digest_mismatch_cause == "the fetched source does not hash to the dispatched address"
+}
+
+test fn the_read_refusal_of_an_object_speaks_the_read_kind_alone() -> Bool {
+  let words = std.fabric_storage.fabric_storage_fault_kind_words(fault: gunbc.fabric.fabric_object_r2.fabric_object_r2_read_refused_fault(cause: put_marker_cause))
+  words == "store-read-refused-or-unreadable"
+    && (! std.algebra.string_contains(s: words, pattern: "MARKER-cause-not-carried"))
+}
+
+test fn the_unconfirmed_verdicts_are_named_as_verdicts() -> Bool {
+  gunbc.fabric.workspace_checkpoint_instrument.verdict_barrier_not_confirmed == "barrier-not-confirmed"
+    && gunbc.fabric.workspace_checkpoint_instrument.verdict_uncommitted_chunk_not_confirmed == "uncommitted-chunk-not-confirmed"
+    && (gunbc.fabric.workspace_checkpoint_instrument.verdict_measure_commit_line as String) == "verdict=measured-commit-not-confirmed\n"
+    && (gunbc.fabric.workspace_source.verdict_upload_not_confirmed_line as String) == "verdict=upload-not-confirmed\n"
+    && gunbc.fabric.workspace_source.verdict_upload_not_confirmed_with_residue == "upload-not-confirmed-with-residue"
+    && gunbc.fabric.workspace_checkpoint_instrument.workspace_commit_words(c: gunbc.fabric.workspace_checkpoint_instrument.WorkspaceCommitAttempt { commit: gunbc.fabric.workspace_checkpoint_instrument.InstrumentCommitObjectUnput { verdict: gunbc.fabric.fabric_object_r2.FabricObjectR2PreconditionRefused { object: put_marker_cause, cause: put_marker_cause } }, custody: gunbc.fabric.workspace_checkpoint_instrument.workspace_custody_of_r2_staging(s: gunbc.cloudflare.r2_staged_transfer.R2StagingRemoved) }) == "revision-object-not-confirmed precondition-refused"
+    && (gunbc.cloudflare.r2_staged_transfer.credential_residue_cause as String) == "the removal of the write credential's private directory did not succeed; credential material may remain and requires cleanup"
+    && (gunbc.cloudflare.r2_staged_transfer.read_credential_residue_cause as String) == "the removal of the read credential's private directory did not succeed; credential material may remain and requires cleanup"
+    && (gunbc.cloudflare.r2_staged_transfer.read_credential_left_get_cause as String) == "the removal of the read credential's private directory did not succeed after the GET; credential material may remain and requires cleanup, and the fetch is not reported as staged"
 }
 
 test fn a_read_that_left_its_credential_is_residue_without_a_staging_path() -> Bool {
-  gunbc.fabric.workspace_checkpoint_instrument.workspace_custody_words(c: gunbc.fabric.workspace_checkpoint_instrument.workspace_custody_of_staging(s: read_left_custody(released: gunbc.cloudflare.r2_staged_transfer.R2StagingRemoved))) == join(["custody=RESIDUE credential=[", read_credential_residue_sentence, "] staging=[]"], "")
+  match gunbc.cloudflare.r2_staged_transfer.r2_fetch_settled(shredded: false, verdict: gunbc.cloudflare.r2_staged_transfer.R2FetchStagedAt { staged_path: "/tmp/tmp.read-stage/object" as std.types.NonEmptyStr, tag: std.optional.Absent }, staging_dir: "/tmp/tmp.read-stage" as std.types.NonEmptyStr, released: gunbc.cloudflare.r2_staged_transfer.R2StagingRemoved) {
+    gunbc.cloudflare.r2_staged_transfer.R2FetchLocalFailure { cause: cause, staging: st } => (cause as String) == read_credential_left_get_sentence && gunbc.fabric.workspace_checkpoint_instrument.workspace_custody_words(c: gunbc.fabric.workspace_checkpoint_instrument.workspace_custody_of_staging(s: gunbc.fabric.fabric_storage_r2_head.r2_head_staging_of(custody: st))) == join(["custody=RESIDUE credential=[", read_credential_residue_sentence, "] staging=[]"], "")
+    _ => false
+  }
 }
 
 test fn a_read_that_left_its_credential_and_its_staging_names_both() -> Bool {
-  gunbc.fabric.workspace_checkpoint_instrument.workspace_custody_words(c: gunbc.fabric.workspace_checkpoint_instrument.workspace_custody_of_staging(s: read_left_custody(released: gunbc.cloudflare.r2_staged_transfer.R2StagingResidue { path: "/tmp/tmp.read-stage" }))) == join(["custody=RESIDUE credential=[", read_credential_residue_sentence, "] staging=[/tmp/tmp.read-stage]"], "")
+  match gunbc.cloudflare.r2_staged_transfer.r2_fetch_settled(shredded: false, verdict: gunbc.cloudflare.r2_staged_transfer.R2FetchStagedAt { staged_path: "/tmp/tmp.read-stage/object" as std.types.NonEmptyStr, tag: std.optional.Absent }, staging_dir: "/tmp/tmp.read-stage" as std.types.NonEmptyStr, released: gunbc.cloudflare.r2_staged_transfer.R2StagingResidue { path: "/tmp/tmp.read-stage" }) {
+    gunbc.cloudflare.r2_staged_transfer.R2FetchLocalFailure { cause: cause, staging: st } => (cause as String) == read_credential_left_get_sentence && gunbc.fabric.workspace_checkpoint_instrument.workspace_custody_words(c: gunbc.fabric.workspace_checkpoint_instrument.workspace_custody_of_staging(s: gunbc.fabric.fabric_storage_r2_head.r2_head_staging_of(custody: st))) == join(["custody=RESIDUE credential=[", read_credential_residue_sentence, "] staging=[/tmp/tmp.read-stage]"], "")
+    _ => false
+  }
 }
 
 test fn a_plain_store_failure_keeps_custody_clean() -> Bool {
-  gunbc.fabric.workspace_checkpoint_instrument.workspace_custody_words(c: gunbc.fabric.workspace_checkpoint_instrument.workspace_custody_of_r2_staging(s: gunbc.cloudflare.r2_staged_transfer.R2StagingRemoved)) == "custody=clean"
+  match gunbc.cloudflare.r2_staged_transfer.r2_fetch_settled(shredded: true, verdict: gunbc.cloudflare.r2_staged_transfer.R2FetchRefused { cause: "the store refused the GET with 403" as std.types.NonEmptyStr }, staging_dir: "/tmp/tmp.read-stage" as std.types.NonEmptyStr, released: gunbc.cloudflare.r2_staged_transfer.R2StagingRemoved) {
+    gunbc.cloudflare.r2_staged_transfer.R2FetchStoreRefused { cause: c, staging: st } => (c as String) == "the store refused the GET with 403" && gunbc.fabric.workspace_checkpoint_instrument.workspace_custody_words(c: gunbc.fabric.workspace_checkpoint_instrument.workspace_custody_of_staging(s: gunbc.fabric.fabric_storage_r2_head.r2_head_staging_of(custody: st))) == "custody=clean"
+    _ => false
+  }
 }
 
+
 test fn an_exit_with_read_credential_residue_fails_a_run_that_succeeded() -> Bool {
-  let c = gunbc.fabric.workspace_checkpoint_instrument.workspace_custody_of_staging(s: read_left_custody(released: gunbc.cloudflare.r2_staged_transfer.R2StagingRemoved))
+  let left = match gunbc.cloudflare.r2_staged_transfer.r2_fetch_settled(shredded: false, verdict: gunbc.cloudflare.r2_staged_transfer.R2FetchStagedAt { staged_path: "/tmp/tmp.read-stage/object" as std.types.NonEmptyStr, tag: std.optional.Absent }, staging_dir: "/tmp/tmp.read-stage" as std.types.NonEmptyStr, released: gunbc.cloudflare.r2_staged_transfer.R2StagingRemoved) {
+    gunbc.cloudflare.r2_staged_transfer.R2FetchLocalFailure { staging: st } => std.optional.Present { value: st }
+    _ => std.optional.Absent
+  }
+  let c = gunbc.fabric.workspace_checkpoint_instrument.workspace_custody_of_staging(s: match left { std.optional.Present { value: st } => gunbc.fabric.fabric_storage_r2_head.r2_head_staging_of(custody: st)  std.optional.Absent => gunbc.fabric.fabric_storage_r2_head.R2HeadStagingCustody { credential_residue: [], residue_paths: [] } })
   match gunbc.fabric.workspace_checkpoint_instrument.workspace_exit_with_custody(outcome: std.process.ExitSuccess, custody: c) {
     std.process.ExitFailure { code: _, reason: r } => r == join(["workspace_checkpoint: the run completed but left residue requiring cleanup: custody=RESIDUE credential=[", read_credential_residue_sentence, "] staging=[]"], "")
     std.process.ExitSuccess => false
