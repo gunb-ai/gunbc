@@ -1,0 +1,130 @@
+module test.claim.host.host_running_system_reader_open_cases_witness
+
+fn leg_answered(text: String) -> gunbc.host_command_binding.HostLeg {
+  gunbc.host_command_binding.LegAnswered { exit_code: 0, stdout: text, stderr: "" }
+}
+
+fn table_reading(content: String) -> gunbc.host.host_running_system_reader.MountTableReading {
+  gunbc.host.host_running_system_reader.mount_table_reading(leg: leg_answered(text: content))
+}
+
+fn no_backings() -> std.types.List<gunbc.host.host_running_system_reader.LoopBacking> {
+  []
+}
+
+fn backing(device: String, file: String) -> gunbc.host.host_running_system_reader.LoopBacking {
+  gunbc.host.host_running_system_reader.LoopBackingRead { device: device as std.types.NonEmptyStr, backing_file: file as std.types.NonEmptyStr }
+}
+
+fn standing(content: String, backings: std.types.List<gunbc.host.host_running_system_reader.LoopBacking>) -> gunbc.host.host_running_system_reader.BootRootStanding {
+  gunbc.host.host_running_system_reader.boot_root_standing(mounts: table_reading(content: content), backings: backings)
+}
+
+fn undetermined_names(standing: gunbc.host.host_running_system_reader.BootRootStanding, expected_names: std.types.List<String>) -> Bool {
+  match standing {
+    gunbc.host.host_running_system_reader.BootRootUndetermined { why: why } => all(expected_names, n => string_contains(s: why as String, pattern: n))
+    _ => false
+  }
+}
+
+data c_ext4_data_table: String = "1 0 0:15 / / rw - tmpfs tmpfs rw\n11 1 8:1 / /data rw - ext4 /dev/sda1 rw"
+
+data c_loop_under_data_table: String = "1 0 0:15 / / rw - tmpfs tmpfs rw\n21 1 7:0 / /mnt ro - squashfs /dev/loop0 ro\n15 1 8:1 / /data rw - ext4 /dev/sda1 rw"
+
+data c_loop_name_not_digits_table: String = "1 0 0:15 / / rw - tmpfs tmpfs rw\n21 1 7:0 / /mnt ro - squashfs /dev/loop0 ro\n14 1 0:24 / /iso-store rw - tmpfs tmpfs rw\n31 1 7:1 / /mnt2 ro - ext4 /dev/loopx ro"
+
+data c_table_loop_device_node_table: String = "1 0 0:15 / / rw - tmpfs tmpfs rw\n21 1 7:0 / /mnt ro - ext4 /dev/loop0 ro\n13 1 0:23 / /dev rw - devtmpfs udev rw"
+
+data c_table_loop_ram_backing_table: String = "1 0 0:15 / / rw - tmpfs tmpfs rw\n21 1 7:0 / /mnt ro - squashfs /dev/loop0 ro\n14 1 0:24 / /iso-store rw - tmpfs tmpfs rw"
+
+data c_lowerdir_colon_table: String = "1 0 0:40 / / rw - overlay overlay rw,lowerdir=:,upperdir=/up,workdir=/work\n11 1 0:21 / /up rw - tmpfs tmpfs rw"
+
+data c_data_dir_only_table: String = "1 0 0:40 / / rw - overlay overlay rw,upperdir=/up,workdir=/work,datadir=/up\n11 1 0:21 / /up rw - tmpfs tmpfs rw"
+
+data c_upperdir_empty_table: String = "1 0 0:40 / / rw - overlay overlay rw,lowerdir=/up,upperdir=,workdir=/work\n11 1 0:21 / /up rw - tmpfs tmpfs rw"
+
+data c_upper_on_disk_table: String = "1 0 0:40 / / rw - overlay overlay rw,lowerdir=/low,upperdir=/data/up,workdir=/data/work\n11 1 0:20 / /low ro - tmpfs tmpfs rw\n15 1 8:1 / /data rw - ext4 /dev/sda1 rw"
+
+data c_nested_overlay_escaped_lower_table: String = "1 0 0:40 / / rw - overlay overlay rw,lowerdir=/outer,upperdir=/uu,workdir=/uu/w\n11 1 0:60 / /uu rw - tmpfs tmpfs rw\n40 1 0:70 / /outer rw - overlay overlay rw,lowerdir=/a\\:/b,upperdir=/uu,workdir=/uu/w"
+
+data c_zram_mount_table: String = "1 0 0:15 / / rw - tmpfs tmpfs rw\n28 1 251:0 / /mnt/zram rw - ext4 /dev/zram0 rw"
+
+data c_unresolvable_layer_table: String = "1 0 0:40 / / rw - overlay overlay rw,lowerdir=/mnt/cdrom,upperdir=/upper/rw,workdir=/upper/work\n11 1 0:20 / /upper rw - tmpfs tmpfs rw"
+
+data c_loop_under_its_own_mount_table: String = "1 0 0:40 / / rw - overlay overlay rw,lowerdir=/low,upperdir=/up,workdir=/up/w\n11 1 0:20 / /low ro - tmpfs tmpfs rw\n12 1 0:21 / /up rw - tmpfs tmpfs rw\n21 1 7:0 / /mnt ro - squashfs /dev/loop0 ro"
+
+test fn c_an_ext4_mount_beside_a_ram_root_is_unexplained_and_named() -> Bool {
+  undetermined_names(standing(c_ext4_data_table, no_backings()), ["a-mount-is-not-explained:/data:ext4:/dev/sda1"])
+}
+
+test fn c_a_loop_backed_by_a_disk_device_node_is_unexplained() -> Bool {
+  undetermined_names(standing(c_table_loop_device_node_table, [backing("loop0", "/dev/sda1")]), ["a-loop-backing-file-is-under-the-device-directory:loop0:/dev/sda1"])
+}
+
+test fn c_a_loop_backed_under_dev_shm_is_unexplained() -> Bool {
+  undetermined_names(standing(c_table_loop_ram_backing_table, [backing("loop0", "/dev/shm/x.iso")]), ["a-loop-backing-file-is-under-the-device-directory:loop0:/dev/shm/x.iso"])
+}
+
+test fn c_a_loop_with_a_relative_backing_is_unexplained() -> Bool {
+  undetermined_names(standing(c_table_loop_ram_backing_table, [backing("loop0", "images/a.iso")]), ["a-loop-backing-file-is-not-an-absolute-path:loop0:images/a.iso"])
+}
+
+test fn c_a_loop_backed_under_an_unexplained_mount_is_unexplained() -> Bool {
+  undetermined_names(standing(c_loop_under_data_table, [backing("loop0", "/data/x.iso")]), ["a-loop-backing-file-is-held-by-a-mount-that-is-not-explained:loop0:/data/x.iso:the holding mount is not explained"])
+}
+
+test fn c_a_loop_backing_row_missing_entirely_is_unexplained() -> Bool {
+  undetermined_names(standing(c_table_loop_ram_backing_table, no_backings()), ["a-loop-device-in-the-table-has-no-backing-file-read:loop0"])
+}
+
+test fn c_a_loop_backing_reading_that_did_not_answer_is_unexplained() -> Bool {
+  undetermined_names(standing(c_table_loop_ram_backing_table, [gunbc.host.host_running_system_reader.LoopBackingUnread { device: "loop0" as std.types.NonEmptyStr, why: "the backing file answer did not arrive" as std.types.NonEmptyStr }]), ["a-loop-backing-file-reading-did-not-answer:loop0"])
+}
+
+test fn c_conflicting_loop_backings_are_unexplained() -> Bool {
+  undetermined_names(standing(c_table_loop_ram_backing_table, [backing("loop0", "/iso-store/a.iso"), backing("loop0", "/iso-store/b.iso")]), ["conflicting-backing-readings-for-a-loop-device:loop0"])
+}
+
+test fn c_a_loop_backing_with_dot_components_is_not_looked_up() -> Bool {
+  undetermined_names(standing(c_table_loop_ram_backing_table, [backing("loop0", "/iso-store/../iso-store/a.iso")]), ["the mount tree is not looked up for it"])
+}
+
+test fn c_a_loop_device_name_without_digits_is_unexplained() -> Bool {
+  undetermined_names(standing(c_loop_name_not_digits_table, [backing("loop0", "/iso-store/a.iso"), backing("loopx", "/iso-store/b.iso")]), ["a-mount-is-not-explained:/mnt2:ext4:/dev/loopx"])
+}
+
+test fn c_a_dotted_mount_id_repeated_in_the_table_is_refused() -> Bool {
+  undetermined_names(standing("1 0 0:15 / / rw - tmpfs tmpfs rw\n1 1 8:1 / /data rw - ext4 /dev/sda1 rw\n", no_backings()), ["a mount id is repeated in the table"])
+}
+
+test fn c_a_lowerdir_colon_has_no_layer() -> Bool {
+  undetermined_names(standing(c_lowerdir_colon_table, no_backings()), ["no-ordinary-lower-layer-read-from-overlay"])
+}
+
+test fn c_a_data_only_overlay_has_no_lower_layer() -> Bool {
+  undetermined_names(standing(c_data_dir_only_table, no_backings()), ["no-ordinary-lower-layer-read-from-overlay"])
+}
+
+test fn c_an_upperdir_naming_no_layer_is_a_gap() -> Bool {
+  undetermined_names(standing(c_upperdir_empty_table, no_backings()), ["an-overlay-option-names-no-layer:upperdir="])
+}
+
+test fn c_an_upperdir_on_a_disk_is_unexplained() -> Bool {
+  undetermined_names(standing(c_upper_on_disk_table, no_backings()), ["an-overlay-layer-is-not-held-by-an-explained-mount:/:/data/up:the holding mount is not explained"])
+}
+
+test fn c_a_nested_overlay_with_an_escaped_option_leaves_the_nesting_open() -> Bool {
+  undetermined_names(standing(c_nested_overlay_escaped_lower_table, no_backings()), ["an-overlay-mount-in-the-table-leaves-a-gap:/outer"])
+}
+
+test fn c_a_lower_layer_held_by_no_mount_is_unexplained() -> Bool {
+  undetermined_names(standing(c_unresolvable_layer_table, no_backings()), ["an-overlay-layer-is-not-held-by-an-explained-mount:/:/mnt/cdrom:the holding mount is not explained"])
+}
+
+test fn c_a_zram_mount_is_unexplained() -> Bool {
+  undetermined_names(standing(c_zram_mount_table, no_backings()), ["a-mount-is-not-explained:/mnt/zram:ext4:/dev/zram0"])
+}
+
+test fn c_a_loop_backing_under_its_own_mount_point_is_unexplained() -> Bool {
+  undetermined_names(standing(c_loop_under_its_own_mount_table, [backing("loop0", "/mnt/x.iso")]), ["a-loop-backing-file-is-held-by-a-mount-that-is-not-explained:loop0:/mnt/x.iso:the holding mount is not explained"])
+}

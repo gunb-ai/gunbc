@@ -54,19 +54,7 @@ data fixture_boot_id_a: String = "f47ac10b-58cc-4372-a567-0e02b2c3d479\n"
 
 data fixture_boot_id_b: String = "0b3e4d4c-1a2b-4c3d-9e8f-7a6b5c4d3e2f\n"
 
-data fixture_ram_root_table: String = "1 0 0:15 / / rw,relatime - tmpfs tmpfs rw\n24 1 0:23 / /dev rw,nosuid - tmpfs tmpfs rw"
-
 data fixture_disk_root_table: String = "1 0 8:3 / / rw,relatime - ext4 /dev/sda3 rw"
-
-data fixture_second_disk_root_table: String = "1 0 259:2 / / rw,relatime - ext4 /dev/nvme1n1p2 rw"
-
-data fixture_nfs_root_table: String = "1 0 0:5 / / rw - nfs 10.0.0.9:/srv rw"
-
-data fixture_overlay_layer_on_disk_table: String = "1 0 0:40 / / rw,relatime - overlay overlay rw,lowerdir=/low,upperdir=/up,workdir=/work\n41 1 8:2 / /low ro,relatime - ext4 /dev/sda2 ro"
-
-data fixture_overlay_loop_backing_on_disk_table: String = "1 0 0:40 / / rw,relatime - overlay overlay rw,lowerdir=/live,upperdir=/upper/rw,workdir=/upper/work\n11 1 0:20 / /upper rw - tmpfs tmpfs rw\n12 1 0:41 / /live ro - ext4 /dev/loop0 ro\n19 1 8:1 / /images rw - ext4 /dev/sda1 rw"
-
-data fixture_ram_overlay_no_disk_table: String = "1 0 0:40 / / rw,relatime - overlay overlay rw,lowerdir=/low:/base,upperdir=/upper/rw,workdir=/upper/work\n11 1 0:20 / /upper rw - tmpfs tmpfs rw\n41 1 0:42 / /low ro - ext4 /dev/loop0 ro\n42 1 0:43 / /base ro - ext4 /dev/loop1 ro"
 
 data fixture_virtual_media_live_table_constructed: String = "1 0 0:40 / / rw,relatime - overlay overlay rw,lowerdir=/ro.fs,upperdir=/rw,workdir=/rw/work\n11 1 0:20 / /rw rw - tmpfs tmpfs rw\n21 1 7:0 / /cdrom ro,noatime - iso9660 /dev/sr0 ro,noatime\n31 1 7:1 / /ro.fs ro - squashfs /dev/loop0 ro"
 
@@ -74,49 +62,19 @@ data fixture_iso_on_stick_table: String = "1 0 0:15 / / rw - tmpfs tmpfs rw\n21 
 
 data fixture_nbd_mount_table: String = "1 0 0:15 / / rw - tmpfs tmpfs rw\n26 1 43:0 / /mnt/nbd rw - ext4 /dev/nbd0 rw"
 
-data fixture_zfs_upper_table: String = "1 0 0:40 / / rw,relatime - overlay overlay rw,lowerdir=/base,upperdir=/data,workdir=/data/work\n11 1 0:21 / /base ro - tmpfs tmpfs rw\n21 1 0:22 / /data rw - zfs rpool/data rw"
-
-data fixture_nfs_layer_table: String = "1 0 0:40 / / rw - overlay overlay rw,lowerdir=/net,upperdir=/up,workdir=/work\n11 1 0:21 / /up rw - tmpfs tmpfs rw\n31 1 0:9 / /net rw - nfs 10.0.0.9:/srv rw"
-
-data fixture_tmpfs_named_ext4_root_table: String = "1 0 0:15 / / rw - ext4 tmpfs rw"
-
-data fixture_tmpfs_named_ext4_layer_table: String = "1 0 0:40 / / rw - overlay overlay rw,lowerdir=/low,upperdir=/up,workdir=/work\n11 1 0:21 / /up rw - tmpfs tmpfs rw\n12 1 0:15 / /low ro - ext4 tmpfs ro"
-
-data fixture_backing_unread_table: String = "1 0 0:15 / / rw - tmpfs tmpfs rw\n31 1 7:0 / /mnt/iso ro - iso9660 /dev/loop0 ro"
-
-data fixture_unrelated_loop_table: String = "1 0 0:15 / / rw - tmpfs tmpfs rw\n31 1 7:0 / /snap/a/3 ro - iso9660 /dev/loop0 ro"
-
-data fixture_unrelated_disk_table: String = "1 0 0:15 / / rw - tmpfs tmpfs rw\n19 1 8:1 / /mnt/data rw - ext4 /dev/sda1 rw"
-
 data fixture_unresolvable_layer_table: String = "1 0 0:40 / / rw - overlay overlay rw,lowerdir=/mnt/cdrom,upperdir=/upper/rw,workdir=/upper/work\n11 1 0:20 / /upper rw - tmpfs tmpfs rw"
 
 data fixture_escaped_option_table: String = "1 0 0:40 / / rw - overlay overlay rw,lowerdir=/a\\:/b,upperdir=/up,workdir=/work\n11 1 0:21 / /up rw - tmpfs tmpfs rw"
 
-data fixture_empty_source_line_table: String = "22 0 0:20 / / rw - tmpfs  rw\n"
-
-data fixture_missing_source_line_table: String = "22 0 0:20 / / rw - tmpfs\n"
-
 data fixture_malformed_line_table: String = "this line is not a mountinfo record\n"
 
-data fixture_empty_table: String = ""
-
-data fixture_virtual_media_with_kernel_interfaces_constructed: String = "1 0 0:40 / / rw,relatime - overlay overlay rw,lowerdir=/ro.fs,upperdir=/rw,workdir=/rw/work\n11 1 0:20 / /rw rw - tmpfs tmpfs rw\n21 1 7:0 / /cdrom ro,noatime - iso9660 /dev/sr0 ro,noatime\n31 1 7:1 / /ro.fs ro - squashfs /dev/loop0 ro\n41 1 0:24 / /sys rw,nosuid,nodev,noexec,relatime - sysfs sysfs rw\n42 1 0:25 / /proc/sys/fs/binfmt_misc rw - autofs systemd-1 rw\n43 1 0:26 / /sys/fs/pstore rw - pstore pstore rw\n44 1 0:27 / /sys/firmware/efi/efivars rw - efivarfs efivarfs rw\n45 1 0:28 / /run/snapd/ns/lxd.mnt rw - nsfs nsfs rw"
-
-data fixture_pstore_holds_layer_table: String = "1 0 0:40 / / rw,relatime - overlay overlay rw,lowerdir=/sys/fs/pstore/lower,upperdir=/rw,workdir=/rw/work\n11 1 0:20 / /rw rw - tmpfs tmpfs rw\n43 1 0:26 / /sys/fs/pstore rw - pstore pstore rw"
-
 data fixture_live_ubuntu2404_uefi_table_constructed_from_systemd_v255_mount_setup: String = "1 0 0:15 / / rw,nosuid,noexec - tmpfs tmpfs rw,nodev\n11 1 0:16 / /sys rw,nosuid,nodev,noexec - sysfs sysfs rw\n12 1 0:17 / /proc rw,nosuid,nodev,noexec - proc proc rw\n13 1 0:18 / /dev rw - devtmpfs udev rw\n14 13 0:19 / /dev/pts rw,nosuid,noexec - devpts devpts rw\n15 1 0:20 / /run rw,nosuid,nodev - tmpfs tmpfs rw\n16 1 0:21 / /dev/shm rw,nosuid,nodev,noexec - tmpfs tmpfs rw\n17 1 0:22 / /run/lock rw,nosuid,nodev,noexec - tmpfs tmpfs rw\n18 1 0:23 / /sys/fs/cgroup rw,nosuid,nodev,noexec - cgroup2 cgroup2 rw\n19 1 0:24 / /sys/fs/pstore rw,nosuid,nodev,noexec - pstore pstore rw\n20 1 0:25 / /sys/kernel/security rw,nosuid,nodev,noexec - securityfs securityfs rw\n21 1 0:26 / /sys/firmware/efi/efivars rw,nosuid,nodev,noexec - efivarfs efivarfs rw\n22 1 0:27 / /sys/fs/bpf rw,nosuid,nodev,noexec - bpf bpf rw\n23 1 0:28 / /proc/sys/fs/binfmt_misc rw - autofs systemd-1 rw\n24 1 0:29 / /sys/kernel/debug rw,nosuid,nodev,noexec - autofs systemd-1 rw\n25 1 0:30 / /run/snapd/ns/lxd.mnt rw - nsfs nsfs rw\n31 1 7:1 / /cdrom ro,noatime - iso9660 /dev/loop0 ro\n32 1 0:31 / /casper rw - tmpfs tmpfs rw"
-
-data fixture_appended_layers_table: String = "1 0 0:40 / / rw,relatime - overlay overlay rw,lowerdir+=/low1,lowerdir+=/low2,datadir+=/extra,upperdir=/up/rw,workdir=/up/work\n11 1 0:20 / /up rw - tmpfs tmpfs rw\n12 1 0:21 / /low1 ro - tmpfs tmpfs rw\n13 1 0:22 / /low2 ro - tmpfs tmpfs rw\n14 1 0:23 / /extra ro - tmpfs tmpfs rw"
-
-data fixture_appended_layers_on_disk_table: String = "1 0 0:40 / / rw,relatime - overlay overlay rw,lowerdir+=/low1,lowerdir+=/looped\n11 1 8:1 / /low1 rw - ext4 /dev/sda1 rw\n12 1 0:30 / /looped ro - ext4 /dev/loop0 ro"
 
 data fixture_overlay_without_lowerdir_table: String = "1 0 0:40 / / rw,relatime - overlay overlay rw,upperdir=/up/rw,workdir=/up/work\n11 1 0:20 / /up rw - tmpfs tmpfs rw"
 
 data fixture_uptime_answer: String = "512.34 480.02\n"
 
 data fixture_malformed_uptime_answer: String = "not-uptime\n"
-
-data fixture_loop_backing_answer: String = "/images/live.squashfs\n"
 
 data fixture_uptime_at_issue: String = "600.00 0.00\n"
 
@@ -134,13 +92,7 @@ data fixture_host_uptime_1200ms: gunbc.host.host_running_system_reader.UptimeRea
 
 data fixture_host_uptime_unread: gunbc.host.host_running_system_reader.UptimeReading = gunbc.host.host_running_system_reader.UptimeUnread { why: "the uptime answer did not arrive" as std.types.NonEmptyStr }
 
-data fixture_ram_overlay_backings: std.types.List<gunbc.host.host_running_system_reader.LoopBacking> = [backing("loop0", "/low.squashfs"), backing("loop1", "/base.squashfs")]
-
 data fixture_medium_backings: std.types.List<gunbc.host.host_running_system_reader.LoopBacking> = [backing("loop0", "/cdrom/casper/filesystem.squashfs")]
-
-data fixture_conflicted_backings: std.types.List<gunbc.host.host_running_system_reader.LoopBacking> = [backing("loop0", "/a.iso"), backing("loop0", "/b.iso")]
-
-data fixture_mixed_backings: std.types.List<gunbc.host.host_running_system_reader.LoopBacking> = [backing_unread("loop0"), backing("loop0", "/mnt/iso.iso")]
 
 test fn w_the_plain_uptime_fixture_reads_as_a_duration() -> Bool {
   match gunbc.host.host_running_system_reader.uptime_reading(leg: leg_answered(fixture_uptime_answer)) {
@@ -261,8 +213,6 @@ test fn w_an_unread_host_uptime_is_a_start_reading_gap() -> Bool {
   }
 }
 
-data fixture_virtual_media_datadir_append_empty_constructed: String = "1 0 0:40 / / rw,relatime - overlay overlay rw,lowerdir=/ro.fs,upperdir=/rw,workdir=/rw/work,datadir+=\n11 1 0:20 / /rw rw - tmpfs tmpfs rw\n21 1 7:0 / /cdrom ro,noatime - iso9660 /dev/sr0 ro,noatime\n31 1 7:1 / /ro.fs ro - squashfs /dev/loop0 ro"
-
 test fn w_a_slow_answer_cannot_establish_a_start_before_its_dispatch() -> Bool {
   match gunbc.host.host_running_system_reader.image_start_verdict(
     reader_at_boot_issue: uptime_point("667.00 0.00\n"),
@@ -287,27 +237,13 @@ test fn w_reader_clock_points_out_of_order_are_undecided() -> Bool {
   }
 }
 
-data fixture_loop_backed_by_device_node_table: String = "1 0 0:40 / / rw - overlay overlay rw,lowerdir=/live,upperdir=/upper/rw,workdir=/upper/work\n11 1 0:20 / /upper rw - tmpfs tmpfs rw\n12 1 0:41 / /live ro - ext4 /dev/loop0 ro\n13 1 0:23 / /dev rw - devtmpfs udev rw"
-
-data fixture_loop_on_loop_table: String = "1 0 0:40 / / rw - overlay overlay rw,lowerdir=/live,upperdir=/upper/rw,workdir=/upper/work\n11 1 0:20 / /upper rw - tmpfs tmpfs rw\n12 1 0:41 / /live ro - ext4 /dev/loop0 ro\n13 1 0:23 / /dev rw - devtmpfs udev rw\n14 1 0:24 / /images rw - tmpfs tmpfs rw"
-
-data fixture_loop_backed_by_zram_table: String = "1 0 0:40 / / rw - overlay overlay rw,lowerdir=/live,upperdir=/upper/rw,workdir=/upper/work\n11 1 0:20 / /upper rw - tmpfs tmpfs rw\n12 1 0:41 / /live ro - ext4 /dev/loop0 ro\n13 1 0:23 / /dev rw - devtmpfs udev rw"
-
 data fixture_zram_mount_table: String = "1 0 0:15 / / rw - tmpfs tmpfs rw\n28 1 251:0 / /mnt/zram rw - ext4 /dev/zram0 rw"
 
 data fixture_empty_lowerdir_table: String = "1 0 0:40 / / rw - overlay overlay rw,lowerdir=,upperdir=/up,workdir=/work\n11 1 0:21 / /up rw - tmpfs tmpfs rw"
 
 data fixture_empty_lowerdir_append_table: String = "1 0 0:40 / / rw - overlay overlay rw,lowerdir+=,upperdir=/up,workdir=/work\n11 1 0:21 / /up rw - tmpfs tmpfs rw"
 
-data fixture_nested_overlay_on_disk_table: String = "1 0 0:40 / / rw - overlay overlay rw,lowerdir=/outer,upperdir=/uu,workdir=/uu/w\n11 1 0:60 / /uu rw - tmpfs tmpfs rw\n40 1 0:70 / /outer rw - overlay overlay rw,lowerdir=/inner,upperdir=/uu,workdir=/uu/w\n41 1 8:2 / /inner ro - ext4 /dev/sdb2 ro"
-
 data fixture_nested_overlay_in_ram_table: String = "1 0 0:40 / / rw - overlay overlay rw,lowerdir=/outer,upperdir=/uu,workdir=/uu/w\n11 1 0:60 / /uu rw - tmpfs tmpfs rw\n40 1 0:70 / /outer rw - overlay overlay rw,lowerdir=/inner,upperdir=/uu,workdir=/uu/w\n41 1 0:71 / /inner ro - tmpfs tmpfs rw"
-
-data fixture_nested_overlay_without_lower_table: String = "1 0 0:40 / / rw - overlay overlay rw,lowerdir=/outer,upperdir=/uu,workdir=/uu/w\n11 1 0:60 / /uu rw - tmpfs tmpfs rw\n40 1 0:70 / /outer rw - overlay overlay rw,upperdir=/uu,workdir=/uu/w"
-
-data fixture_kernel_interface_layer_table: String = "1 0 0:40 / / rw - overlay overlay rw,lowerdir=/sys/fs/pstore/lower,upperdir=/uu,workdir=/uu/w\n11 1 0:60 / /uu rw - tmpfs tmpfs rw\n42 1 0:26 / /sys/fs/pstore rw - pstore pstore rw"
-
-data fixture_deep_dependency_chain_table: String = "1 0 0:40 / / rw - overlay overlay rw,lowerdir=/o1,upperdir=/uu,workdir=/uu/w\n11 1 0:60 / /uu rw - tmpfs tmpfs rw\n21 1 0:61 / /o1 rw - overlay overlay rw,lowerdir=/o2,upperdir=/uu,workdir=/uu/w\n22 1 0:62 / /o2 rw - overlay overlay rw,lowerdir=/o3,upperdir=/uu,workdir=/uu/w\n23 1 0:63 / /o3 rw - overlay overlay rw,lowerdir=/o4,upperdir=/uu,workdir=/uu/w\n24 1 0:64 / /o4 rw - overlay overlay rw,lowerdir=/o5,upperdir=/uu,workdir=/uu/w\n25 1 0:65 / /o5 rw - overlay overlay rw,lowerdir=/o6,upperdir=/uu,workdir=/uu/w\n26 1 0:66 / /o6 rw - overlay overlay rw,lowerdir=/o7,upperdir=/uu,workdir=/uu/w\n27 1 0:67 / /o7 rw - overlay overlay rw,lowerdir=/o8,upperdir=/uu,workdir=/uu/w\n28 1 0:68 / /o8 rw - overlay overlay rw,lowerdir=/o9,upperdir=/uu,workdir=/uu/w\n29 1 0:69 / /o9 rw - overlay overlay rw,lowerdir=/o10,upperdir=/uu,workdir=/uu/w\n30 1 0:70 / /o10 rw - overlay overlay rw,lowerdir=/o11,upperdir=/uu,workdir=/uu/w\n31 1 0:71 / /o11 rw - overlay overlay rw,lowerdir=/o12,upperdir=/uu,workdir=/uu/w\n32 1 0:72 / /o12 rw - overlay overlay rw,lowerdir=/o13,upperdir=/uu,workdir=/uu/w\n33 1 0:73 / /o13 rw - overlay overlay rw,lowerdir=/o14,upperdir=/uu,workdir=/uu/w\n90 1 0:90 / /o14 rw - tmpfs tmpfs rw"
 
 data fixture_host_uptime_30990ms: gunbc.host.host_running_system_reader.UptimeReading = gunbc.host.host_running_system_reader.UptimeRead { uptime: std.measure.millisecond(count: 30990) }
 
@@ -348,8 +284,6 @@ test fn w_an_unanswered_boot_id_leg_leaves_the_start_reading_unread() -> Bool {
 
 data fixture_nested_overlay_escaped_lower_table: String = "1 0 0:40 / / rw - overlay overlay rw,lowerdir=/outer,upperdir=/uu,workdir=/uu/w\n11 1 0:60 / /uu rw - tmpfs tmpfs rw\n40 1 0:70 / /outer rw - overlay overlay rw,lowerdir=/a\\:/b,upperdir=/uu,workdir=/uu/w"
 
-data fixture_nested_overlay_escaped_upper_table: String = "1 0 0:40 / / rw - overlay overlay rw,lowerdir=/outer,upperdir=/uu,workdir=/uu/w\n11 1 0:60 / /uu rw - tmpfs tmpfs rw\n40 1 0:70 / /outer rw - overlay overlay rw,lowerdir=/inner,upperdir=/u\\:u,workdir=/uu/w\n41 1 0:71 / /inner ro - tmpfs tmpfs rw"
-
 data fixture_table_loop_device_node_table: String = "1 0 0:15 / / rw - tmpfs tmpfs rw\n21 1 7:0 / /mnt ro - ext4 /dev/loop0 ro\n13 1 0:23 / /dev rw - devtmpfs udev rw"
 
 data fixture_table_loop_ram_backing_table: String = "1 0 0:15 / / rw - tmpfs tmpfs rw\n21 1 7:0 / /mnt ro - squashfs /dev/loop0 ro\n14 1 0:24 / /iso-store rw - tmpfs tmpfs rw"
@@ -381,8 +315,6 @@ data fixture_cdrom_table: String = "1 0 0:15 / / rw - tmpfs tmpfs rw\n21 1 7:0 /
 data fixture_iso_on_sr0a_table: String = "1 0 0:15 / / rw - tmpfs tmpfs rw\n21 1 7:0 / /cdrom ro - iso9660 /dev/sr0a ro"
 
 data fixture_loop_on_medium_iso_table: String = "1 0 0:15 / / rw - tmpfs tmpfs rw\n21 1 7:0 / /cdrom ro - iso9660 /dev/sr0 ro\n31 1 7:1 / /mnt ro - squashfs /dev/loop0 ro"
-
-data fixture_medium_two_loop_backings: std.types.List<gunbc.host.host_running_system_reader.LoopBacking> = [backing("loop0", "/cdrom/casper/base.squashfs"), backing("loop1", "/cdrom/casper/patches.squashfs")]
 
 data fixture_live_ubuntu_backings: std.types.List<gunbc.host.host_running_system_reader.LoopBacking> = [backing("loop0", "/casper/live.iso")]
 
