@@ -987,8 +987,6 @@ test fn an_unread_edge_address_refusal_carries_the_lan_reading_that_failed() -> 
     }
   }
 }
-  }
-}
 
 test fn a_closed_gate_turns_the_edges_absence_into_a_withholding_that_names_the_gate() -> Bool {
   match gunbc.host.network_install_store.network_install_edge_gate_answer(
@@ -1312,26 +1310,26 @@ test fn two_contended_journal_slots_name_the_instant_each_stands_at() -> Bool {
 
 test fn a_stale_install_file_withdrawal_names_the_file_and_why_it_remains() -> Bool {
   let refused_path = "/srv/tftp/grub/grub.cfg-01-9c-6b-00-e7-ca-63"
-  let not_settled = gunbc.host.network_install_store.network_install_store_stale_withdrawal(
+  let not_settled = gunbc.host.network_install_store.withdrawal_of(
     standing: gunbc.fleet.site_pxe_edge_converge.StaleInstallFilesFound {
       paths: [refused_path],
       outcome: gunbc.fleet.site_pxe_edge_converge.StaleRemovalRefused {
         path: refused_path,
         subject: "stale install file" as std.types.NonEmptyStr,
         reason: "rm exit=1 Read-only file system",
-      },
+      } dirs: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeRemovalOutcome.RemovalRemoved,
     },
   )
-  let blind_listing = gunbc.host.network_install_store.network_install_store_stale_withdrawal(
+  let blind_listing = gunbc.host.network_install_store.withdrawal_of(
     standing: gunbc.fleet.site_pxe_edge_converge.StaleInstallFilesUnobservable { reason: "find exit=128 the ssh leg was refused" },
   )
-  let link_in_path = gunbc.host.network_install_store.network_install_store_stale_withdrawal(
+  let link_in_path = gunbc.host.network_install_store.withdrawal_of(
     standing: gunbc.fleet.site_pxe_edge_converge.StaleInstallPathRefused {
       path: refused_path,
       kind: "symbolic link",
     },
   )
-  let nothing_stale = gunbc.host.network_install_store.network_install_store_stale_withdrawal(
+  let nothing_stale = gunbc.host.network_install_store.withdrawal_of(
     standing: gunbc.fleet.site_pxe_edge_converge.StaleInstallFilesNone,
   )
   match not_settled {
@@ -2023,6 +2021,8 @@ fn withdrawal_run(standing: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeStaleS
     placement: gunbc.fleet.site_pxe_edge_converge.PlacementNotNeeded,
     files: [],
     stale_install_files: standing,
+    serving: serving_of(standing: standing),
+    serving_refusal: serving_refusal_of(standing: standing),
     activation: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeProbeHeld,
     unit_active: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeProbeHeld,
     post_activation: gunbc.fleet.site_pxe_edge_converge.PostActivationNotRead { reason: "witness: not read" },
@@ -2249,7 +2249,7 @@ test fn a_stale_file_the_edge_removal_answered_success_for_withdraws_the_binding
     std.optional.Present {
       value: gunbc.fleet.site_pxe_edge_converge.StaleInstallFilesFound {
         paths: paths,
-        outcome: gunbc.fleet.site_pxe_edge_converge.StaleRemoved,
+        outcome: gunbc.fleet.site_pxe_edge_converge.StaleRemoved dirs: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeRemovalOutcome.RemovalRemoved,
       },
     } =>
       paths == [stale_owned_stale_file]
@@ -2257,7 +2257,7 @@ test fn a_stale_file_the_edge_removal_answered_success_for_withdraws_the_binding
           run: withdrawal_run(
             standing: gunbc.fleet.site_pxe_edge_converge.StaleInstallFilesFound {
               paths: paths,
-              outcome: gunbc.fleet.site_pxe_edge_converge.StaleRemoved,
+              outcome: gunbc.fleet.site_pxe_edge_converge.StaleRemoved dirs: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeRemovalOutcome.RemovalRemoved,
             },
           ),
           mac: client,
@@ -2295,7 +2295,7 @@ test fn a_removal_that_answered_a_failure_refuses_the_withdrawal_naming_the_path
     std.optional.Present {
       value: gunbc.fleet.site_pxe_edge_converge.StaleInstallFilesFound {
         paths: paths,
-        outcome: gunbc.fleet.site_pxe_edge_converge.StaleRemovalRefused { path: refused, subject: subject, reason: reason },
+        outcome: gunbc.fleet.site_pxe_edge_converge.StaleRemovalRefused { path: refused, subject: subject, reason: reason } dirs: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeRemovalOutcome.RemovalRemoved,
       },
     } =>
       paths == [stale_owned_stale_file]
@@ -2310,7 +2310,7 @@ test fn a_removal_that_answered_a_failure_refuses_the_withdrawal_naming_the_path
               path: refused,
               subject: subject as std.types.NonEmptyStr,
               reason: reason,
-            },
+            } dirs: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeRemovalOutcome.RemovalRemoved,
           },
           answer: gunbc.host.network_install.JournalCommitted,
         ) {
@@ -2337,7 +2337,7 @@ test fn a_removal_that_answered_nothing_leaves_the_withdrawal_unverified_and_rec
     std.optional.Present {
       value: gunbc.fleet.site_pxe_edge_converge.StaleInstallFilesFound {
         paths: paths,
-        outcome: gunbc.fleet.site_pxe_edge_converge.StaleRemovalUnobservable { path: asked, subject: subject, reason: reason },
+        outcome: gunbc.fleet.site_pxe_edge_converge.StaleRemovalUnobservable { path: asked, subject: subject, reason: reason } dirs: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeRemovalOutcome.RemovalRemoved,
       },
     } =>
       paths == [stale_owned_stale_file]
@@ -2351,7 +2351,7 @@ test fn a_removal_that_answered_nothing_leaves_the_withdrawal_unverified_and_rec
               path: asked,
               subject: subject as std.types.NonEmptyStr,
               reason: reason,
-            },
+            } dirs: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeRemovalOutcome.RemovalRemoved,
           },
           answer: gunbc.host.network_install.JournalCommitted,
         ) {
@@ -2378,7 +2378,7 @@ test fn a_stale_name_carrying_a_trailing_space_is_removed_under_that_exact_name(
     std.optional.Present {
       value: gunbc.fleet.site_pxe_edge_converge.StaleInstallFilesFound {
         paths: paths,
-        outcome: gunbc.fleet.site_pxe_edge_converge.StaleRemoved,
+        outcome: gunbc.fleet.site_pxe_edge_converge.StaleRemoved dirs: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeRemovalOutcome.RemovalRemoved,
       },
     } => paths == [stale_padded_stale_name()]
     _ => false
@@ -2430,10 +2430,10 @@ test fn a_file_listing_that_omits_the_listed_root_itself_is_unobservable() -> Bo
 }
 
 test fn a_stale_file_left_in_place_refuses_the_withdrawal_with_its_reason() -> Bool {
-  match gunbc.host.network_install_store.network_install_store_stale_withdrawal(
+  match gunbc.host.network_install_store.withdrawal_of(
     standing: gunbc.fleet.site_pxe_edge_converge.StaleInstallFilesFound {
       paths: [stale_grub_file],
-      outcome: gunbc.fleet.site_pxe_edge_converge.StaleLeftObserveOnly,
+      outcome: gunbc.fleet.site_pxe_edge_converge.StaleLeftObserveOnly dirs: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeRemovalOutcome.RemovalRemoved,
     },
   ) {
     std.optional.Absent => false
@@ -2442,14 +2442,14 @@ test fn a_stale_file_left_in_place_refuses_the_withdrawal_with_its_reason() -> B
         && std.algebra.string_contains(s: detail, pattern: stale_grub_file)
     _ => false
   }
-    && match gunbc.host.network_install_store.network_install_store_stale_withdrawal(
+    && match gunbc.host.network_install_store.withdrawal_of(
       standing: gunbc.fleet.site_pxe_edge_converge.StaleInstallFilesFound {
         paths: [stale_grub_file],
         outcome: gunbc.fleet.site_pxe_edge_converge.StaleRemovalRefused {
           path: stale_grub_file,
           subject: "stale install file" as std.types.NonEmptyStr,
           reason: "rm exit=1 Read-only file system",
-        },
+        } dirs: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeRemovalOutcome.RemovalRemoved,
       },
     ) {
       std.optional.Absent => false
@@ -2519,7 +2519,7 @@ fn stale_withdrawal_receipt_after_boot(
   standing: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeStaleStanding,
   answer: gunbc.host.network_install.NetworkInstallJournalCommitAnswer,
 ) -> std.optional.Optional<String> {
-  match gunbc.host.network_install_store.network_install_store_stale_withdrawal(standing: standing) {
+  match gunbc.host.network_install_store.withdrawal_of(standing: standing) {
     std.optional.Absent => std.optional.Absent
     std.optional.Present { value: withdrawal } => match after_boot_outcome(
       answer: answer,
@@ -2581,6 +2581,8 @@ fn staging_run(
       },
     ],
     stale_install_files: standing,
+    serving: serving_of(standing: standing),
+    serving_refusal: serving_refusal_of(standing: standing),
     activation: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeProbeHeld,
     unit_active: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeProbeHeld,
     post_activation: gunbc.fleet.site_pxe_edge_converge.PostActivationNotRead { reason: "witness: not read" },
@@ -2617,14 +2619,16 @@ test fn a_refused_link_above_an_owned_install_path_refuses_the_binding_staging_b
     gunbc.host.network_install.BindingWriteFailed { client: _, reason: reason } =>
       std.algebra.string_contains(s: reason as String, pattern: "a symbolic link stands above an owned install path")
         && std.algebra.string_contains(s: reason as String, pattern: stale_grub_install_link)
+        && std.algebra.string_contains(s: reason as String, pattern: "the edge's chain lines:")
     gunbc.host.network_install.BindingAbsent { client: _ } => false
     gunbc.host.network_install.BindingWithheld { client: _, reason: _ } => false
     gunbc.host.network_install.BindingStagedAndReadBack { client: _, path: _ } => false
+    gunbc.host.network_install.BindingServingUndecided { client: _, reason: _ } => false
     gunbc.host.network_install.BindingReadBackMismatch { client: _, path: _, reason: _ } => false
   }
 }
 
-test fn an_unobservable_stale_listing_refuses_the_binding_staging_with_its_cause() -> Bool {
+test fn an_unreadable_tree_leaves_the_binding_answer_undecided() -> Bool {
   match gunbc.host.network_install_store.network_install_store_binding_staging_of(
     run: staging_run(
       standing: gunbc.fleet.site_pxe_edge_converge.StaleInstallFilesUnobservable {
@@ -2635,24 +2639,28 @@ test fn an_unobservable_stale_listing_refuses_the_binding_staging_with_its_cause
     client: "00:25:90:00:00:01" as std.types.NonEmptyStr,
     request: staging_request(mac: client),
   ) {
-    gunbc.host.network_install.BindingWriteFailed { client: _, reason: reason } =>
+    gunbc.host.network_install.BindingServingUndecided { client: _, reason: reason } =>
       std.algebra.string_contains(s: reason as String, pattern: "the served install paths could not be read")
         && std.algebra.string_contains(s: reason as String, pattern: "Permission denied")
+        && std.algebra.string_contains(s: reason as String, pattern: "the edge's chain lines:")
     gunbc.host.network_install.BindingAbsent { client: _ } => false
     gunbc.host.network_install.BindingWithheld { client: _, reason: _ } => false
     gunbc.host.network_install.BindingStagedAndReadBack { client: _, path: _ } => false
+    gunbc.host.network_install.BindingWriteFailed { client: _, reason: _ } => false
     gunbc.host.network_install.BindingReadBackMismatch { client: _, path: _, reason: _ } => false
   }
 }
 
 fn serving_permits(standing: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeStaleStanding) -> Bool {
-  gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_serving_permits_writes(
-    serving: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_served_install_paths_guard(standing: standing),
+  gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_writes_permitted(
+    mode: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeApply,
+    gate_causes: [],
+    permissions: serving_of(standing: standing),
   )
 }
 
 fn stale_found(outcome: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeStaleOutcome) -> gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeStaleStanding {
-  gunbc.fleet.site_pxe_edge_converge.StaleInstallFilesFound { paths: [stale_owned_stale_file], outcome: outcome }
+  gunbc.fleet.site_pxe_edge_converge.StaleInstallFilesFound { paths: [stale_owned_stale_file], outcome: outcome , dirs: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeRemovalOutcome.RemovalRemoved}
 }
 
 test fn the_serving_guard_permits_writes_only_for_a_standing_that_is_clean() -> Bool {
@@ -2708,7 +2716,7 @@ test fn an_empty_owned_install_directory_is_emptied_by_the_edge_command_and_stil
     std.optional.Present {
       value: gunbc.fleet.site_pxe_edge_converge.StaleInstallFilesFound {
         paths: paths,
-        outcome: gunbc.fleet.site_pxe_edge_converge.StaleRemoved,
+        outcome: gunbc.fleet.site_pxe_edge_converge.StaleRemoved dirs: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeRemovalOutcome.RemovalRemoved,
       },
     } => paths == [stale_owned_stale_file, stale_owned_stale_dir]
     _ => false
@@ -2716,53 +2724,51 @@ test fn an_empty_owned_install_directory_is_emptied_by_the_edge_command_and_stil
 }
 
 test fn nothing_is_written_or_activated_while_the_served_install_paths_refuse_serving() -> Bool {
-  let permitted = gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_served_install_paths_guard(
-    standing: gunbc.fleet.site_pxe_edge_converge.StaleInstallFilesNone,
-  )
-  let refused = gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_served_install_paths_guard(
+  let permitted = serving_row_of(standing: gunbc.fleet.site_pxe_edge_converge.StaleInstallFilesNone)
+  let refused = serving_row_of(
     standing: gunbc.fleet.site_pxe_edge_converge.StaleInstallPathRefused {
       path: stale_grub_install_link,
       kind: "symbolic link",
     },
   )
-  let unread = gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_served_install_paths_guard(
+  let unread = serving_row_of(
     standing: gunbc.fleet.site_pxe_edge_converge.StaleInstallFilesUnobservable { reason: "file listing answered a failure: find exit=23" },
   )
   gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_writes_permitted(
     mode: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeApply,
     gate_causes: [],
-    serving: permitted,
+    permissions: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_serving_permissions(row: permitted),
   )
     && !gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_writes_permitted(
       mode: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeObserveOnly,
       gate_causes: [],
-      serving: permitted,
+      permissions: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_serving_permissions(row: permitted),
     )
     && !gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_writes_permitted(
       mode: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeApply,
       gate_causes: [gunbc.fleet.site_pxe_edge_converge.LanBindingUnreadable { reason: "ip -br addr answered rc=2" }],
-      serving: permitted,
+      permissions: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_serving_permissions(row: permitted),
     )
     && !gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_writes_permitted(
       mode: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeApply,
       gate_causes: [],
-      serving: refused,
+      permissions: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_serving_permissions(row: refused),
     )
     && !gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_writes_permitted(
       mode: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeApply,
       gate_causes: [],
-      serving: unread,
+      permissions: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_serving_permissions(row: unread),
     )
     && std.algebra.string_contains(
-      s: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_activation_block_reason(serving: refused),
+      s: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_activation_block_reason(row: refused),
       pattern: "a symbolic link stands above an owned install path",
     )
     && std.algebra.string_contains(
-      s: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_activation_block_reason(serving: refused),
+      s: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_activation_block_reason(row: refused),
       pattern: stale_grub_install_link,
     )
     && std.algebra.string_contains(
-      s: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_activation_block_reason(serving: unread),
+      s: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_activation_block_reason(row: unread),
       pattern: "the served install paths could not be read",
     )
 }
@@ -2854,15 +2860,15 @@ fn unknown_desired_set() -> gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeDesire
 fn stale_permissions(
   standing: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeStaleStanding,
 ) -> gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeServingPermissions {
-  gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_permissions_of_standing(standing: standing)
+  serving_of(standing: standing)
 }
 
 fn stale_guard_refusal_text(
   standing: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeStaleStanding,
 ) -> std.optional.Optional<String> {
-  match gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_served_install_paths_guard(standing: standing) {
-    gunbc.fleet.site_pxe_edge_converge.ServedInstallPathsPermitted => std.optional.Absent
-    gunbc.fleet.site_pxe_edge_converge.ServedInstallPathsRefusedBy { reason: reason } => std.optional.Present { value: reason as String }
+  match serving_refusal_of(standing: standing) {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: reason } => std.optional.Present { value: reason as String }
   }
 }
 
@@ -2949,15 +2955,15 @@ test fn an_unreadable_tree_or_a_refused_link_closes_placement_too() -> Bool {
     entry: stale_parent_kind(kind: "d"),
   )
   match blind {
-    std.optional.Present { value: r } => !gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_placement_permitted(reading: r)
+    std.optional.Present { value: r } => !placement_permitted(reading: r)
     _ => false
   }
     && match linked {
-      std.optional.Present { value: r } => !gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_placement_permitted(reading: r)
+      std.optional.Present { value: r } => !placement_permitted(reading: r)
       _ => false
     }
     && match clean {
-      std.optional.Present { value: r } => gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_placement_permitted(reading: r)
+      std.optional.Present { value: r } => placement_permitted(reading: r)
       _ => false
     }
     && std.algebra.string_contains(
@@ -2982,7 +2988,7 @@ test fn a_lost_ssh_reply_on_a_removal_is_unverified_and_not_a_refusal() -> Bool 
     std.optional.Present {
       value: gunbc.fleet.site_pxe_edge_converge.StaleInstallFilesFound {
         paths: paths,
-        outcome: gunbc.fleet.site_pxe_edge_converge.StaleRemovalUnobservable { path: asked, subject: subject, reason: reason },
+        outcome: gunbc.fleet.site_pxe_edge_converge.StaleRemovalUnobservable { path: asked, subject: subject, reason: reason } dirs: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeRemovalOutcome.RemovalRemoved,
       },
     } =>
       paths == [stale_owned_stale_file]
@@ -2997,7 +3003,7 @@ test fn a_lost_ssh_reply_on_a_removal_is_unverified_and_not_a_refusal() -> Bool 
               path: asked,
               subject: subject as std.types.NonEmptyStr,
               reason: reason,
-            },
+            } dirs: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeRemovalOutcome.RemovalRemoved,
           },
           answer: gunbc.host.network_install.JournalCommitted,
         ) {
@@ -3027,7 +3033,7 @@ test fn an_unanswered_removal_of_the_emptied_folder_leaves_the_withdrawal_unveri
     std.optional.Present {
       value: gunbc.fleet.site_pxe_edge_converge.StaleInstallFilesFound {
         paths: paths,
-        outcome: gunbc.fleet.site_pxe_edge_converge.StaleRemovalUnobservable { path: asked, subject: subject, reason: reason },
+        outcome: gunbc.fleet.site_pxe_edge_converge.StaleRemovalUnobservable { path: asked, subject: subject, reason: reason } dirs: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeRemovalOutcome.RemovalRemoved,
       },
     } =>
       paths == [stale_owned_stale_file, stale_owned_stale_dir]
@@ -3041,7 +3047,7 @@ test fn an_unanswered_removal_of_the_emptied_folder_leaves_the_withdrawal_unveri
               path: asked,
               subject: subject as std.types.NonEmptyStr,
               reason: reason,
-            },
+            } dirs: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeRemovalOutcome.RemovalRemoved,
           },
           answer: gunbc.host.network_install.JournalCommitted,
         ) {
@@ -3072,7 +3078,7 @@ test fn a_refused_cleanup_writes_nothing_stages_nothing_and_activates_nothing() 
       match standing {
         gunbc.fleet.site_pxe_edge_converge.StaleInstallFilesFound {
           paths: paths,
-          outcome: gunbc.fleet.site_pxe_edge_converge.StaleRemovalRefused { path: _, subject: _, reason: _ },
+          outcome: gunbc.fleet.site_pxe_edge_converge.StaleRemovalRefused { path: _, subject: _, reason: _ } dirs: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeRemovalOutcome.RemovalRemoved,
         } => paths == [stale_owned_stale_file]
         _ => false
       }
@@ -3080,7 +3086,7 @@ test fn a_refused_cleanup_writes_nothing_stages_nothing_and_activates_nothing() 
         && !gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_writes_permitted(
           mode: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeApply,
           gate_causes: [],
-          serving: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_served_install_paths_guard(standing: standing),
+          permissions: serving_of(standing: standing),
         )
         && stale_permissions(standing: standing).placement
         && !stale_permissions(standing: standing).desired_files
@@ -3235,4 +3241,444 @@ test fn the_serving_table_names_every_row_and_its_permissions() -> Bool {
     && unknown.placement && !unknown.desired_files && !unknown.staging && !unknown.activation && !unknown.completion
     && refused.placement && !refused.desired_files && !refused.staging && !refused.activation && !refused.completion
     && unanswered.placement && !unanswered.desired_files && !unanswered.staging && !unanswered.activation && !unanswered.completion
+}
+
+fn serving_row_of(standing: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeStaleStanding) -> gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeServingRow {
+  gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_serving_row(standing: standing, root_absent: false)
+}
+
+fn serving_of(standing: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeStaleStanding) -> gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeServingPermissions {
+  gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_serving_permissions(row: serving_row_of(standing: standing))
+}
+
+fn serving_refusal_of(standing: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeStaleStanding) -> std.optional.Optional<std.types.NonEmptyStr> {
+  gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_serving_row_refusal(row: serving_row_of(standing: standing))
+}
+
+fn placement_permitted(reading: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeTreeReading) -> Bool {
+  gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_serving_permissions(
+    row: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_tree_serving_row(reading: reading),
+  ).placement
+}
+
+fn withdrawal_of(standing: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeStaleStanding) -> std.optional.Optional<gunbc.host.network_install.NetworkInstallWithdrawal> {
+  gunbc.host.network_install_store.network_install_store_stale_withdrawal(standing: standing, serving: serving_of(standing: standing))
+}
+
+fn permissions_all_on() -> gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeServingPermissions {
+  gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeServingPermissions {
+    placement: true,
+    desired_files: true,
+    staging: true,
+    activation: true,
+    withdrawal_verified: true,
+    completion: true,
+    edge_answered: true,
+    tree_answered: true,
+  }
+}
+
+fn permissions_off(
+  placement: Bool,
+  desired_files: Bool,
+  staging: Bool,
+  activation: Bool,
+  withdrawal_verified: Bool,
+  completion: Bool,
+) -> gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeServingPermissions {
+  gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeServingPermissions {
+    placement: placement,
+    desired_files: desired_files,
+    staging: staging,
+    activation: activation,
+    withdrawal_verified: withdrawal_verified,
+    completion: completion,
+    edge_answered: true,
+    tree_answered: true,
+  }
+}
+
+fn settled_edge_file_results() -> std.types.List<gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeFileResult> {
+  [
+    gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeFileResult {
+      file: staging_file_for(mac: client),
+      before: gunbc.fleet.site_pxe_edge_converge.EdgeFileAbsent,
+      outcome: gunbc.fleet.site_pxe_edge_converge.EdgeFileWrittenAndReadBack,
+    },
+  ]
+}
+
+fn staging_run_with(
+  standing: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeStaleStanding,
+  mac: extdeps.network.mac.Eui48Address,
+  chains: std.types.List<gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeChainStanding>,
+  permissions: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeServingPermissions,
+  refusal: std.optional.Optional<std.types.NonEmptyStr>,
+) -> gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeRun {
+  gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeRun {
+    mode: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeApply,
+    package: gunbc.fleet.site_pxe_edge_converge.PackageHeld {
+      binary: gunbc.fleet.site_pxe_edge_converge.PackageBinaryDigestUnread { reason: "witness: supplied by the run" },
+    },
+    chains: chains,
+    gate_causes: [],
+    installs: [gunbc.fleet.site_pxe_edge_converge.InstallAdmitted { mac: mac }],
+    placement: gunbc.fleet.site_pxe_edge_converge.PlacementNotNeeded,
+    files: [
+      gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeFileResult {
+        file: staging_file_for(mac: mac),
+        before: gunbc.fleet.site_pxe_edge_converge.EdgeFileAbsent,
+        outcome: gunbc.fleet.site_pxe_edge_converge.EdgeFileWrittenAndReadBack,
+      },
+    ],
+    stale_install_files: standing,
+    serving: permissions,
+    serving_refusal: refusal,
+    activation: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeProbeHeld,
+    unit_active: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeProbeHeld,
+    post_activation: gunbc.fleet.site_pxe_edge_converge.PostActivationDigestHeld,
+    http: gunbc.fleet.site_pxe_edge_converge.HttpLegNotNeeded,
+    live_evidence: [],
+  }
+}
+
+fn withdrawal_of_permissions(
+  standing: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeStaleStanding,
+  serving: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeServingPermissions,
+) -> std.optional.Optional<gunbc.host.network_install.NetworkInstallWithdrawal> {
+  gunbc.host.network_install_store.network_install_store_stale_withdrawal(standing: standing, serving: serving)
+}
+
+test fn the_placement_field_alone_decides_the_live_placement() -> Bool {
+  let on = permissions_all_on()
+  let off = permissions_off(placement: false, desired_files: true, staging: true, activation: true, withdrawal_verified: true, completion: true)
+  gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_live_placement_of(
+    mode: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeApply,
+    permissions: on,
+  ) == gunbc.fleet.site_pxe_edge_live_evidence.LivePlaceFromStaging
+    && gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_live_placement_of(
+      mode: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeApply,
+      permissions: off,
+    ) == gunbc.fleet.site_pxe_edge_live_evidence.LiveDoNotPlace
+    && gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_writes_permitted(
+      mode: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeApply,
+      gate_causes: [],
+      permissions: on,
+    )
+      == gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_writes_permitted(
+        mode: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeApply,
+        gate_causes: [],
+        permissions: off,
+      )
+    && gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_activation_permitted(
+      gate_open: true,
+      permissions: on,
+      results: settled_edge_file_results(),
+    )
+      == gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_activation_permitted(
+        gate_open: true,
+        permissions: off,
+        results: settled_edge_file_results(),
+      )
+    && match withdrawal_of_permissions(standing: gunbc.fleet.site_pxe_edge_converge.StaleInstallFilesNone, serving: on) {
+      std.optional.Absent => match withdrawal_of_permissions(standing: gunbc.fleet.site_pxe_edge_converge.StaleInstallFilesNone, serving: off) {
+        std.optional.Absent => true
+        _ => false
+      }
+      _ => false
+    }
+}
+
+test fn the_desired_files_field_alone_decides_the_edge_file_write() -> Bool {
+  let on = permissions_all_on()
+  let off = permissions_off(placement: true, desired_files: false, staging: true, activation: true, withdrawal_verified: true, completion: true)
+  !gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_writes_permitted(
+    mode: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeApply,
+    gate_causes: [],
+    permissions: off,
+  )
+    && gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_writes_permitted(
+      mode: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeApply,
+      gate_causes: [],
+      permissions: on,
+    )
+    && gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_live_placement_of(
+      mode: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeApply,
+      permissions: off,
+    ) == gunbc.fleet.site_pxe_edge_live_evidence.LivePlaceFromStaging
+    && gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_activation_permitted(
+      gate_open: true,
+      permissions: off,
+      results: settled_edge_file_results(),
+    )
+    && match withdrawal_of_permissions(standing: gunbc.fleet.site_pxe_edge_converge.StaleInstallFilesNone, serving: off) {
+      std.optional.Absent => true
+      _ => false
+    }
+}
+
+test fn the_activation_field_alone_decides_the_unit_activation() -> Bool {
+  let on = permissions_all_on()
+  let off = permissions_off(placement: true, desired_files: true, staging: true, activation: false, withdrawal_verified: true, completion: true)
+  !gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_activation_permitted(
+    gate_open: true,
+    permissions: off,
+    results: settled_edge_file_results(),
+  )
+    && gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_activation_permitted(
+      gate_open: true,
+      permissions: on,
+      results: settled_edge_file_results(),
+    )
+    && gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_writes_permitted(
+      mode: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeApply,
+      gate_causes: [],
+      permissions: off,
+    )
+    && gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_live_placement_of(
+      mode: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeApply,
+      permissions: off,
+    ) == gunbc.fleet.site_pxe_edge_live_evidence.LivePlaceFromStaging
+    && match withdrawal_of_permissions(standing: gunbc.fleet.site_pxe_edge_converge.StaleInstallFilesNone, serving: off) {
+      std.optional.Absent => true
+      _ => false
+    }
+}
+
+test fn the_staging_field_alone_decides_the_binding_staging() -> Bool {
+  let on = permissions_all_on()
+  let off = permissions_off(placement: true, desired_files: true, staging: false, activation: true, withdrawal_verified: true, completion: true)
+  let refusal = std.optional.Present { value: "witness: the staging row closed staging" as std.types.NonEmptyStr }
+  match gunbc.host.network_install_store.network_install_store_binding_staging_of(
+    run: staging_run_with(
+      standing: gunbc.fleet.site_pxe_edge_converge.StaleInstallFilesNone,
+      mac: client,
+      chains: [],
+      permissions: off,
+      refusal: refusal,
+    ),
+    client: "00:25:90:00:00:01" as std.types.NonEmptyStr,
+    request: staging_request(mac: client),
+  ) {
+    gunbc.host.network_install.BindingWriteFailed { client: _, reason: reason } =>
+      std.algebra.string_contains(s: reason as String, pattern: "witness: the staging row closed staging")
+        && std.algebra.string_contains(s: reason as String, pattern: "the edge's chain lines:")
+    _ => false
+  }
+    && match gunbc.host.network_install_store.network_install_store_binding_staging_of(
+      run: staging_run_with(
+        standing: gunbc.fleet.site_pxe_edge_converge.StaleInstallFilesNone,
+        mac: client,
+        chains: [],
+        permissions: on,
+        refusal: std.optional.Absent,
+      ),
+      client: "00:25:90:00:00:01" as std.types.NonEmptyStr,
+      request: staging_request(mac: client),
+    ) {
+      gunbc.host.network_install.BindingStagedAndReadBack { client: _, path: _ } => true
+      _ => false
+    }
+    && gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_writes_permitted(
+      mode: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeApply,
+      gate_causes: [],
+      permissions: off,
+    )
+    && gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_activation_permitted(
+      gate_open: true,
+      permissions: off,
+      results: settled_edge_file_results(),
+    )
+}
+
+test fn the_completion_field_alone_withholds_the_completion_journal() -> Bool {
+  let standing = gunbc.fleet.site_pxe_edge_converge.StaleInstallFilesFound {
+    paths: [stale_owned_stale_file],
+    outcome: gunbc.fleet.site_pxe_edge_converge.StaleRemoved,
+    dirs: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeRemovalOutcome.RemovalRefused {
+      path: stale_owned_stale_dir,
+      subject: "emptied install folder" as std.types.NonEmptyStr,
+      reason: "rmdir exit=1: Directory not empty",
+    },
+  }
+  let on = permissions_all_on()
+  let off = permissions_off(placement: true, desired_files: true, staging: true, activation: true, withdrawal_verified: true, completion: false)
+  match withdrawal_of_permissions(standing: standing, serving: on) {
+    std.optional.Absent => match withdrawal_of_permissions(standing: standing, serving: off) {
+      std.optional.Present { value: withdrawal } =>
+        match withdrawal {
+          gunbc.host.network_install.BindingWithdrawnJournalHeld { detail: detail } =>
+            std.algebra.string_contains(s: detail as String, pattern: "the edge refused to remove the emptied install folder")
+              && std.algebra.string_contains(s: detail as String, pattern: stale_owned_stale_dir)
+              && !gunbc.host.network_install.network_install_withdrawal_records_completion(withdrawal: withdrawal)
+              && gunbc.host.network_install.network_install_withdrawal_verified(withdrawal: withdrawal)
+          _ => false
+        }
+      _ => false
+    }
+    _ => false
+  }
+}
+
+test fn a_journal_held_after_a_withdrawal_says_so_on_the_receipt() -> Bool {
+  match after_boot_outcome(
+    answer: gunbc.host.network_install.JournalCommitted,
+    withdrawal: gunbc.host.network_install.BindingWithdrawnJournalHeld {
+      detail: "the edge refused to remove the emptied install folder /srv/gunbc-site-pxe-edge/http/seed/00-25-90-00-00-01: rmdir exit=1: Directory not empty" as std.types.NonEmptyStr,
+    },
+    observed: good_readings(secure_boot: gunbc.secure_boot_observation.SecureBootEnabled),
+  ) {
+    std.optional.Present { value: outcome } => match outcome {
+      gunbc.host.network_install.NetworkInstallRunWithheld { receipt: receipt } =>
+        let body = gunbc.host.network_install_ci.network_install_ci_receipt_body(receipt: receipt)
+        !receipt.completion_recorded
+          && receipt.binding_withdrawn
+          && std.algebra.string_contains(
+            s: body,
+            pattern: "the completion was not recorded because the edge's cleanup did not answer: the edge refused to remove the emptied install folder",
+          )
+          && std.algebra.string_contains(s: body, pattern: "completion_recorded=false")
+          && std.algebra.string_contains(s: body, pattern: "edge_binding_withdrawn=true")
+      _ => false
+    }
+    std.optional.Absent => false
+  }
+}
+
+test fn an_absent_root_with_an_unknown_desired_set_still_withdraws() -> Bool {
+  let reading = stale_tree_reading(
+    files: stale_files_ordinary(),
+    directories: stale_directories_ordinary(),
+    entry: stale_parent_absent(),
+  )
+  let standing = stale_applied_standing_of(
+    files: stale_files_ordinary(),
+    directories: stale_directories_ordinary(),
+    entry: stale_parent_absent(),
+    desired_set: gunbc.fleet.site_pxe_edge_converge.DesiredSetUnknown { reason: "no servable chain for this client" },
+    removed_file: stale_removal_only_for(name: stale_owned_stale_file, answer: stale_leg_answered(exit_code: 0, stdout: "", stderr: "")),
+    emptied_dir: stale_emptied_dir_answered(exit_code: 0),
+  )
+  match reading {
+    std.optional.Present { value: r } =>
+      gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_tree_root_is_absent(reading: r)
+        && gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_serving_permissions(
+          row: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_tree_serving_row(reading: r),
+        ).placement
+    _ => false
+  }
+    && match standing {
+      std.optional.Present { value: s } => match s {
+        gunbc.fleet.site_pxe_edge_converge.DesiredInstallSetUnknown { reason: _ } =>
+          let row = gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_serving_row(
+            standing: s,
+            root_absent: true,
+          )
+          let permissions = gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_serving_permissions(row: row)
+          permissions.placement
+            && !permissions.desired_files
+            && !permissions.staging
+            && !permissions.activation
+            && permissions.withdrawal_verified
+            && permissions.completion
+            && match gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_serving_row_refusal(row: row) {
+              std.optional.Present { value: why } =>
+                std.algebra.string_contains(s: why as String, pattern: "the served install tree is absent and the desired install set is unknown")
+              std.optional.Absent => false
+            }
+            && match withdrawal_of_permissions(standing: s, serving: permissions) {
+              std.optional.Absent => true
+              _ => false
+            }
+        _ => false
+      }
+      _ => false
+    }
+}
+
+test fn a_link_at_a_placement_destination_stops_placement() -> Bool {
+  let destinations = gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_placement_destinations()
+  let images = filter(destinations, d => ends_with(s: d, suffix: ".iso"))
+  match first(images) {
+    std.optional.Present { value: iso } => {
+      let above = std.filesystem.path_parent_directory(path: iso)
+      let linked = stale_tree_reading(
+        files: stale_files_with_link_at(link: iso),
+        directories: stale_directories_ordinary(),
+        entry: stale_parent_kind(kind: "d"),
+      )
+      let linked_above = stale_tree_reading(
+        files: stale_files_with_link_at(link: above),
+        directories: stale_directories_ordinary(),
+        entry: stale_parent_kind(kind: "d"),
+      )
+      let elsewhere = stale_tree_reading(
+        files: stale_files_with_link_at(link: "/srv/gunbc-site-pxe-edge/other/thing.iso"),
+        directories: stale_directories_ordinary(),
+        entry: stale_parent_kind(kind: "d"),
+      )
+      match linked {
+        std.optional.Present { value: r } => !placement_permitted(reading: r)
+        _ => false
+      }
+        && match linked_above {
+          std.optional.Present { value: r } => !placement_permitted(reading: r)
+          _ => false
+        }
+        && match elsewhere {
+          std.optional.Present { value: r } => placement_permitted(reading: r)
+          _ => false
+        }
+    }
+    std.optional.Absent => false
+  }
+}
+
+test fn a_listing_naming_the_root_twice_is_not_a_clean_reading() -> Bool {
+  match stale_standing(
+    files: stale_listing(records: [
+      stale_record(kind: "d", path: stale_served_root),
+      stale_record(kind: "d", path: stale_served_root),
+      stale_record(kind: "f", path: stale_grub_file),
+    ]),
+    directories: stale_directories_ordinary(),
+    entry: stale_parent_kind(kind: "d"),
+  ) {
+    std.optional.Present { value: standing } => match standing {
+      gunbc.fleet.site_pxe_edge_converge.StaleInstallFilesUnobservable { reason: reason } =>
+        std.algebra.string_contains(s: reason, pattern: "does not name the listed root itself exactly once as a directory")
+      _ => false
+    }
+    std.optional.Absent => false
+  }
+}
+
+test fn an_unknown_desired_set_staging_refusal_carries_chain_lines() -> Bool {
+  let standing = gunbc.fleet.site_pxe_edge_converge.DesiredInstallSetUnknown { reason: "no servable chain for this client" }
+  let withheld = gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeChainWithheld {
+    architecture: extdeps.toolchain.types.X86_64,
+    audience: gunbc.site_pxe_edge.EveryKnownClient,
+    causes: std.algebra.FreeSemigroup {
+      head: gunbc.fleet.site_pxe_edge_converge.ChainUnpinned { obligation: "witness: no rendering was declared" },
+      tail: [],
+    },
+  }
+  match gunbc.host.network_install_store.network_install_store_binding_staging_of(
+    run: staging_run_with(
+      standing: standing,
+      mac: client,
+      chains: [withheld],
+      permissions: serving_of(standing: standing),
+      refusal: serving_refusal_of(standing: standing),
+    ),
+    client: "00:25:90:00:00:01" as std.types.NonEmptyStr,
+    request: staging_request(mac: client),
+  ) {
+    gunbc.host.network_install.BindingWriteFailed { client: _, reason: reason } =>
+      std.algebra.string_contains(s: reason as String, pattern: "the desired install set is unknown")
+        && std.algebra.string_contains(s: reason as String, pattern: "the edge's chain lines:")
+        && std.algebra.string_contains(s: reason as String, pattern: "chain x86_64")
+        && std.algebra.string_contains(s: reason as String, pattern: "no rendering was declared")
+    _ => false
+  }
 }

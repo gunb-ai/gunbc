@@ -2489,11 +2489,24 @@ fn site_pxe_edge_owned_install_path(path: String) -> Bool {
   any(site_pxe_edge_owned_install_roots(), root => starts_with(s: path, prefix: root))
 }
 
+fn site_pxe_edge_placement_image_paths() -> std.types.List<String> {
+  flat_map(
+    site_pxe_edge_media_chains(pins: site_pxe_edge_chain_pins),
+    c => match site_pxe_edge_chain_media(chain: c) {
+      ChainMediaOne { media: md } => match site_pxe_edge_installer_image(media: md) {
+        std.optional.Present { value: image } => [site_pxe_edge_installer_image_path(image: image) as String]
+        std.optional.Absent => []
+      }
+      ChainMediaRefused { cause: _ } => []
+    },
+  ) + map(site_pxe_edge_live_sources, source => site_pxe_edge_live_iso_path(image: source.image) as String)
+}
+
 fn site_pxe_edge_placement_destinations() -> std.types.List<String> {
   flat_map(
     site_pxe_edge_media_chains(pins: site_pxe_edge_chain_pins),
     c => map(site_pxe_edge_pinned_members(chain: c), m => site_pxe_edge_member_path(member: m) as String),
-  ) + map(site_pxe_edge_live_sources, source => site_pxe_edge_live_iso_path(image: source.image) as String)
+  ) + site_pxe_edge_placement_image_paths()
 }
 
 fn site_pxe_edge_written_path(path: String) -> Bool {
@@ -3027,6 +3040,7 @@ type SitePxeEdgeServingPermissions {
   withdrawal_verified: Bool
   completion: Bool
   edge_answered: Bool
+  tree_answered: Bool
 }
 
 fn site_pxe_edge_tree_serving_row(reading: SitePxeEdgeTreeReading) -> SitePxeEdgeServingRow {
@@ -3090,6 +3104,7 @@ fn site_pxe_edge_serving_permissions(row: SitePxeEdgeServingRow) -> SitePxeEdgeS
       withdrawal_verified: false,
       completion: false,
       edge_answered: false,
+      tree_answered: false,
     }
     ServingRowInstallPathRefused { path: _, kind: _ } => SitePxeEdgeServingPermissions {
       placement: false,
@@ -3099,6 +3114,7 @@ fn site_pxe_edge_serving_permissions(row: SitePxeEdgeServingRow) -> SitePxeEdgeS
       withdrawal_verified: false,
       completion: false,
       edge_answered: true,
+      tree_answered: false,
     }
     ServingRowPlacementOnly => SitePxeEdgeServingPermissions {
       placement: true,
@@ -3108,6 +3124,7 @@ fn site_pxe_edge_serving_permissions(row: SitePxeEdgeServingRow) -> SitePxeEdgeS
       withdrawal_verified: false,
       completion: false,
       edge_answered: true,
+      tree_answered: true,
     }
     ServingRowRootAbsent => SitePxeEdgeServingPermissions {
       placement: true,
@@ -3117,6 +3134,7 @@ fn site_pxe_edge_serving_permissions(row: SitePxeEdgeServingRow) -> SitePxeEdgeS
       withdrawal_verified: true,
       completion: true,
       edge_answered: true,
+      tree_answered: true,
     }
     ServingRowRootAbsentSetUnknown { reason: _ } => SitePxeEdgeServingPermissions {
       placement: true,
@@ -3126,6 +3144,7 @@ fn site_pxe_edge_serving_permissions(row: SitePxeEdgeServingRow) -> SitePxeEdgeS
       withdrawal_verified: true,
       completion: true,
       edge_answered: true,
+      tree_answered: false,
     }
     ServingRowDesiredSetUnknown { reason: _ } => SitePxeEdgeServingPermissions {
       placement: false,
@@ -3135,6 +3154,7 @@ fn site_pxe_edge_serving_permissions(row: SitePxeEdgeServingRow) -> SitePxeEdgeS
       withdrawal_verified: false,
       completion: false,
       edge_answered: true,
+      tree_answered: false,
     }
     ServingRowCleanupRefused { path: _, subject: _, reason: _ } => SitePxeEdgeServingPermissions {
       placement: true,
@@ -3144,6 +3164,7 @@ fn site_pxe_edge_serving_permissions(row: SitePxeEdgeServingRow) -> SitePxeEdgeS
       withdrawal_verified: false,
       completion: false,
       edge_answered: true,
+      tree_answered: true,
     }
     ServingRowCleanupUnanswered { path: _, subject: _, reason: _ } => SitePxeEdgeServingPermissions {
       placement: true,
@@ -3153,6 +3174,7 @@ fn site_pxe_edge_serving_permissions(row: SitePxeEdgeServingRow) -> SitePxeEdgeS
       withdrawal_verified: false,
       completion: false,
       edge_answered: true,
+      tree_answered: true,
     }
     ServingRowFolderRefused => SitePxeEdgeServingPermissions {
       placement: true,
@@ -3162,6 +3184,7 @@ fn site_pxe_edge_serving_permissions(row: SitePxeEdgeServingRow) -> SitePxeEdgeS
       withdrawal_verified: true,
       completion: false,
       edge_answered: true,
+      tree_answered: true,
     }
     ServingRowFolderUnanswered => SitePxeEdgeServingPermissions {
       placement: true,
@@ -3171,6 +3194,7 @@ fn site_pxe_edge_serving_permissions(row: SitePxeEdgeServingRow) -> SitePxeEdgeS
       withdrawal_verified: true,
       completion: false,
       edge_answered: true,
+      tree_answered: true,
     }
     ServingRowClean => SitePxeEdgeServingPermissions {
       placement: true,
@@ -3180,6 +3204,7 @@ fn site_pxe_edge_serving_permissions(row: SitePxeEdgeServingRow) -> SitePxeEdgeS
       withdrawal_verified: true,
       completion: true,
       edge_answered: true,
+      tree_answered: true,
     }
   }
 }
@@ -3477,21 +3502,6 @@ fn run_site_pxe_edge(
   }
 }
 
-fn site_pxe_edge_stale_settled(standing: SitePxeEdgeStaleStanding) -> Bool {
-  match standing {
-    StaleInstallFilesUnobservable { reason: _ } => false
-    DesiredInstallSetUnknown { reason: _ } => false
-    StaleInstallFilesNone => true
-    StaleInstallPathRefused { path: _, kind: _ } => false
-    StaleInstallFilesFound { paths: _, outcome: o, dirs: _ } => match o {
-      StaleRemoved => true
-      StaleLeftObserveOnly => false
-      StaleRemovalRefused { path: _, subject: _, reason: _ } => false
-      StaleRemovalUnobservable { path: _, subject: _, reason: _ } => false
-    }
-  }
-}
-
 fn site_pxe_edge_run_succeeded(run: SitePxeEdgeRun) -> Bool {
   match run.mode {
     SitePxeEdgeObserveOnly =>
@@ -3510,13 +3520,7 @@ fn site_pxe_edge_run_succeeded(run: SitePxeEdgeRun) -> Bool {
           PackageNotAttempted { reason: _ } => true
         })
         && site_pxe_edge_probe_observable(probe: run.unit_active)
-        && (match run.stale_install_files {
-          StaleInstallFilesUnobservable { reason: _ } => false
-          DesiredInstallSetUnknown { reason: _ } => false
-          StaleInstallFilesNone => true
-          StaleInstallPathRefused { path: _, kind: _ } => false
-          StaleInstallFilesFound { paths: _, outcome: _ } => true
-        })
+        && run.serving.tree_answered
         && !any(run.files, r => match r.before {
           EdgeFileUnobservable { reason: _ } => true
           EdgeFileIdentical => false
@@ -3527,7 +3531,8 @@ fn site_pxe_edge_run_succeeded(run: SitePxeEdgeRun) -> Bool {
       length(run.gate_causes) == 0
         && site_pxe_edge_package_outcome_settled(outcome: run.package)
         && all(run.files, r => site_pxe_edge_file_outcome_settled(outcome: r.outcome))
-        && site_pxe_edge_stale_settled(standing: run.stale_install_files)
+        && run.serving.activation
+        && run.serving.withdrawal_verified
         && site_pxe_edge_probe_held(probe: run.activation)
         && site_pxe_edge_probe_held(probe: run.unit_active)
         && (match run.placement {

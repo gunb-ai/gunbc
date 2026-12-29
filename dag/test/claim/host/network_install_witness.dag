@@ -815,11 +815,14 @@ test fn w_an_unread_install_records_no_completion() -> Bool {
     install_receipt: "artifacts/pxe/srv15-install-2026-11-20/receipt.txt" as std.types.NonEmptyStr,
     install_read_back: false,
     binding_withdrawn_verified: true,
+    cleanup_answered: true,
+    cleanup_detail: "the edge removed the install file and its emptied folder" as std.types.NonEmptyStr,
     binding_path: "/srv/tftp/grub/grub.cfg-01-9c-6b-00-e7-ca-63" as std.types.NonEmptyStr
   ) {
     gunbc.host.network_install.NetworkInstallCompletionRefusedInstallUnread { host: h } => h == install_unit
     gunbc.host.network_install.NetworkInstallCompletionAdmitted { completion: _ } => false
     gunbc.host.network_install.NetworkInstallCompletionRefusedBindingNotWithdrawn { host: _, path: _ } => false
+    gunbc.host.network_install.NetworkInstallCompletionRefusedCleanupUnanswered { host: _, detail: _ } => false
   }
 }
 
@@ -831,9 +834,12 @@ test fn w_a_binding_still_served_records_no_completion() -> Bool {
     install_receipt: "artifacts/pxe/srv15-install-2026-11-20/receipt.txt" as std.types.NonEmptyStr,
     install_read_back: true,
     binding_withdrawn_verified: false,
+    cleanup_answered: true,
+    cleanup_detail: "the edge removed the install file and its emptied folder" as std.types.NonEmptyStr,
     binding_path: "/srv/tftp/grub/grub.cfg-01-9c-6b-00-e7-ca-63" as std.types.NonEmptyStr
   ) {
     gunbc.host.network_install.NetworkInstallCompletionRefusedBindingNotWithdrawn { host: h, path: _ } => h == install_unit
+    gunbc.host.network_install.NetworkInstallCompletionRefusedCleanupUnanswered { host: _, detail: _ } => false
     gunbc.host.network_install.NetworkInstallCompletionAdmitted { completion: _ } => false
     gunbc.host.network_install.NetworkInstallCompletionRefusedInstallUnread { host: _ } => false
   }
@@ -847,12 +853,15 @@ test fn w_a_verified_install_and_withdrawal_records_the_completion() -> Bool {
     install_receipt: "artifacts/pxe/srv15-install-2026-11-20/receipt.txt" as std.types.NonEmptyStr,
     install_read_back: true,
     binding_withdrawn_verified: true,
+    cleanup_answered: true,
+    cleanup_detail: "the edge removed the install file and its emptied folder" as std.types.NonEmptyStr,
     binding_path: "/srv/tftp/grub/grub.cfg-01-9c-6b-00-e7-ca-63" as std.types.NonEmptyStr
   ) {
     gunbc.host.network_install.NetworkInstallCompletionAdmitted { completion: completion } =>
       (gunbc.host.network_install.network_install_journal_payload(completion: completion) as String) == "1793300000000"
     gunbc.host.network_install.NetworkInstallCompletionRefusedInstallUnread { host: _ } => false
     gunbc.host.network_install.NetworkInstallCompletionRefusedBindingNotWithdrawn { host: _, path: _ } => false
+    gunbc.host.network_install.NetworkInstallCompletionRefusedCleanupUnanswered { host: _, detail: _ } => false
   }
 }
 
@@ -864,6 +873,8 @@ test fn w_the_journal_payload_reads_back_as_the_instant_it_carried() -> Bool {
     install_receipt: "artifacts/pxe/srv15-install-2026-11-20/receipt.txt" as std.types.NonEmptyStr,
     install_read_back: true,
     binding_withdrawn_verified: true,
+    cleanup_answered: true,
+    cleanup_detail: "the edge removed the install file and its emptied folder" as std.types.NonEmptyStr,
     binding_path: "/srv/tftp/grub/grub.cfg-01-9c-6b-00-e7-ca-63" as std.types.NonEmptyStr
   ) {
     gunbc.host.network_install.NetworkInstallCompletionAdmitted { completion: completion } =>
@@ -881,6 +892,7 @@ test fn w_the_journal_payload_reads_back_as_the_instant_it_carried() -> Bool {
         }
     gunbc.host.network_install.NetworkInstallCompletionRefusedInstallUnread { host: _ } => false
     gunbc.host.network_install.NetworkInstallCompletionRefusedBindingNotWithdrawn { host: _, path: _ } => false
+    gunbc.host.network_install.NetworkInstallCompletionRefusedCleanupUnanswered { host: _, detail: _ } => false
   }
 }
 
@@ -966,6 +978,26 @@ test fn w_a_binding_whose_write_failed_plans_no_boot_step() -> Bool {
     decided_at: 1793300001000
   ) {
     gunbc.host.network_install.NetworkInstallDispatchRefused { cause: _ } => true
+    gunbc.host.network_install.NetworkInstallDispatchAdmitted { host: _, subject: _, disk: _, serial: _, model: _, decided_at: _, binding: _ } => false
+  }
+}
+
+test fn w_an_undecided_edge_binding_answer_plans_no_boot_step() -> Bool {
+  match dispatch(
+    journal: gunbc.host.network_install.JournalSlotAbsent,
+    hold: gunbc.host.network_install.HoldFree,
+    binding: (gunbc.host.network_install.BindingServingUndecided {
+      client: "9c:6b:00:e7:ca:63" as std.types.NonEmptyStr,
+      reason: "the served install paths could not be read: find exit=23" as std.types.NonEmptyStr,
+    }),
+    population: population_of(host: install_unit),
+    reading: reported_disk(host: install_unit, read_at: reading_instant),
+    decided_at: 1793300001000
+  ) {
+    gunbc.host.network_install.NetworkInstallDispatchRefused {
+      cause: gunbc.host.network_install.EdgeBindingServingUndecided { host: h, client: _, reason: _ }
+    } => h == install_unit
+    gunbc.host.network_install.NetworkInstallDispatchRefused { cause: _ } => false
     gunbc.host.network_install.NetworkInstallDispatchAdmitted { host: _, subject: _, disk: _, serial: _, model: _, decided_at: _, binding: _ } => false
   }
 }

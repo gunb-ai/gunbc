@@ -70,6 +70,8 @@ test fn an_apply_run_with_an_unsettled_package_does_not_succeed() -> Bool {
     placement: gunbc.fleet.site_pxe_edge_converge.PlacementNotNeeded,
     files: [],
     stale_install_files: gunbc.fleet.site_pxe_edge_converge.StaleInstallFilesNone,
+    serving: serving_of(standing: gunbc.fleet.site_pxe_edge_converge.StaleInstallFilesNone),
+    serving_refusal: serving_refusal_of(standing: gunbc.fleet.site_pxe_edge_converge.StaleInstallFilesNone),
     activation: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeProbeHeld,
     unit_active: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeProbeHeld,
     post_activation: gunbc.fleet.site_pxe_edge_converge.PostActivationDigestHeld,
@@ -88,10 +90,24 @@ test fn an_observe_run_with_an_undecidable_package_does_not_succeed() -> Bool {
     placement: gunbc.fleet.site_pxe_edge_converge.PlacementNotNeeded,
     files: [],
     stale_install_files: gunbc.fleet.site_pxe_edge_converge.StaleInstallFilesNone,
+    serving: serving_of(standing: gunbc.fleet.site_pxe_edge_converge.StaleInstallFilesNone),
+    serving_refusal: serving_refusal_of(standing: gunbc.fleet.site_pxe_edge_converge.StaleInstallFilesNone),
     activation: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeProbeNotAttempted { reason: "observe-only" },
     unit_active: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeProbeHeld,
     post_activation: gunbc.fleet.site_pxe_edge_converge.PostActivationNotRead { reason: "observe-only" },
     http: gunbc.fleet.site_pxe_edge_converge.HttpLegNotNeeded,
     live_evidence: [],
   }) == false
+}
+
+fn serving_row_of(standing: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeStaleStanding) -> gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeServingRow {
+  gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_serving_row(standing: standing, root_absent: false)
+}
+
+fn serving_of(standing: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeStaleStanding) -> gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeServingPermissions {
+  gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_serving_permissions(row: serving_row_of(standing: standing))
+}
+
+fn serving_refusal_of(standing: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeStaleStanding) -> std.optional.Optional<std.types.NonEmptyStr> {
+  gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_serving_row_refusal(row: serving_row_of(standing: standing))
 }

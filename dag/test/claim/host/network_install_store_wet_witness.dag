@@ -48,12 +48,15 @@ fn admitted_completion(instant: std.types.EpochMs) -> std.optional.Optional<gunb
     install_receipt: "network-install-2c-0001" as std.types.NonEmptyStr,
     install_read_back: true,
     binding_withdrawn_verified: true,
+    cleanup_answered: true,
+    cleanup_detail: "the edge removed the install file and its emptied folder" as std.types.NonEmptyStr,
     binding_path: "/var/lib/gunbc/network-install/binding/host-ba61f9" as std.types.NonEmptyStr,
   ) {
     gunbc.host.network_install.NetworkInstallCompletionAdmitted { completion: completion } =>
       std.optional.Present { value: completion }
     gunbc.host.network_install.NetworkInstallCompletionRefusedInstallUnread { host: _ } => std.optional.Absent
     gunbc.host.network_install.NetworkInstallCompletionRefusedBindingNotWithdrawn { host: _, path: _ } => std.optional.Absent
+    gunbc.host.network_install.NetworkInstallCompletionRefusedCleanupUnanswered { host: _, detail: _ } => std.optional.Absent
   }
 }
 
