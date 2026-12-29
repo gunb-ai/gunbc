@@ -56,7 +56,7 @@ data fixture_boot_id_b: String = "0b3e4d4c-1a2b-4c3d-9e8f-7a6b5c4d3e2f\n"
 
 data fixture_disk_root_table: String = "1 0 8:3 / / rw,relatime - ext4 /dev/sda3 rw"
 
-data fixture_virtual_media_live_table_constructed: String = "1 0 0:40 / / rw,relatime - overlay overlay rw,lowerdir=/ro.fs,upperdir=/rw,workdir=/rw/work\n11 1 0:20 / /rw rw - tmpfs tmpfs rw\n21 1 7:0 / /cdrom ro,noatime - iso9660 /dev/sr0 ro,noatime\n31 1 7:1 / /ro.fs ro - squashfs /dev/loop0 ro"
+data fixture_virtual_media_live_table_constructed: String = "1 0 0:40 / / rw,relatime - overlay overlay rw,lowerdir=/ro.fs,upperdir=/rw,workdir=/rw/work\n11 1 0:20 / /rw rw - tmpfs tmpfs rw\n21 1 11:0 / /cdrom ro,noatime - iso9660 /dev/sr0 ro,noatime\n31 1 7:0 / /ro.fs ro - squashfs /dev/loop0 ro"
 
 data fixture_iso_on_stick_table: String = "1 0 0:15 / / rw - tmpfs tmpfs rw\n21 1 8:1 / /cdrom ro - iso9660 /dev/sdb1 ro"
 
@@ -68,7 +68,7 @@ data fixture_escaped_option_table: String = "1 0 0:40 / / rw - overlay overlay r
 
 data fixture_malformed_line_table: String = "this line is not a mountinfo record\n"
 
-data fixture_live_ubuntu2404_uefi_table_constructed_from_systemd_v255_mount_setup: String = "1 0 0:15 / / rw,nosuid,noexec - tmpfs tmpfs rw,nodev\n11 1 0:16 / /sys rw,nosuid,nodev,noexec - sysfs sysfs rw\n12 1 0:17 / /proc rw,nosuid,nodev,noexec - proc proc rw\n13 1 0:18 / /dev rw - devtmpfs udev rw\n14 13 0:19 / /dev/pts rw,nosuid,noexec - devpts devpts rw\n15 1 0:20 / /run rw,nosuid,nodev - tmpfs tmpfs rw\n16 1 0:21 / /dev/shm rw,nosuid,nodev,noexec - tmpfs tmpfs rw\n17 1 0:22 / /run/lock rw,nosuid,nodev,noexec - tmpfs tmpfs rw\n18 1 0:23 / /sys/fs/cgroup rw,nosuid,nodev,noexec - cgroup2 cgroup2 rw\n19 1 0:24 / /sys/fs/pstore rw,nosuid,nodev,noexec - pstore pstore rw\n20 1 0:25 / /sys/kernel/security rw,nosuid,nodev,noexec - securityfs securityfs rw\n21 1 0:26 / /sys/firmware/efi/efivars rw,nosuid,nodev,noexec - efivarfs efivarfs rw\n22 1 0:27 / /sys/fs/bpf rw,nosuid,nodev,noexec - bpf bpf rw\n23 1 0:28 / /proc/sys/fs/binfmt_misc rw - autofs systemd-1 rw\n24 1 0:29 / /sys/kernel/debug rw,nosuid,nodev,noexec - autofs systemd-1 rw\n25 1 0:30 / /run/snapd/ns/lxd.mnt rw - nsfs nsfs rw\n31 1 7:1 / /cdrom ro,noatime - iso9660 /dev/loop0 ro\n32 1 0:31 / /casper rw - tmpfs tmpfs rw"
+data fixture_live_ubuntu2404_uefi_table_constructed_from_systemd_v255_mount_setup: String = "1 0 0:15 / / rw,nosuid,noexec - tmpfs tmpfs rw,nodev\n11 1 0:16 / /sys rw,nosuid,nodev,noexec - sysfs sysfs rw\n12 1 0:17 / /proc rw,nosuid,nodev,noexec - proc proc rw\n13 1 0:18 / /dev rw - devtmpfs udev rw\n14 13 0:19 / /dev/pts rw,nosuid,noexec - devpts devpts rw\n15 1 0:20 / /run rw,nosuid,nodev - tmpfs tmpfs rw\n16 1 0:21 / /dev/shm rw,nosuid,nodev,noexec - tmpfs tmpfs rw\n17 1 0:22 / /run/lock rw,nosuid,nodev,noexec - tmpfs tmpfs rw\n18 1 0:23 / /sys/fs/cgroup rw,nosuid,nodev,noexec - cgroup2 cgroup2 rw\n19 1 0:24 / /sys/fs/pstore rw,nosuid,nodev,noexec - pstore pstore rw\n20 1 0:25 / /sys/kernel/security rw,nosuid,nodev,noexec - securityfs securityfs rw\n21 1 0:26 / /sys/firmware/efi/efivars rw,nosuid,nodev,noexec - efivarfs efivarfs rw\n22 1 0:27 / /sys/fs/bpf rw,nosuid,nodev,noexec - bpf bpf rw\n23 1 0:28 / /proc/sys/fs/binfmt_misc rw - autofs systemd-1 rw\n24 1 0:29 / /sys/kernel/debug rw,nosuid,nodev,noexec - autofs systemd-1 rw\n25 1 0:30 / /run/snapd/ns/lxd.mnt rw - nsfs nsfs rw\n31 1 7:0 / /cdrom ro,noatime - iso9660 /dev/loop0 ro\n32 1 0:31 / /casper rw - tmpfs tmpfs rw"
 
 data fixture_overlay_without_lowerdir_table: String = "1 0 0:40 / / rw,relatime - overlay overlay rw,upperdir=/up/rw,workdir=/up/work\n11 1 0:20 / /up rw - tmpfs tmpfs rw"
 
@@ -251,6 +251,10 @@ fn leg_unanswered(cause: String) -> gunbc.host_command_binding.HostLeg {
   gunbc.host_command_binding.LegUnanswered { cause: cause }
 }
 
+fn leg_not_dispatched(reason: String) -> gunbc.host_command_binding.HostLeg {
+  gunbc.host_command_binding.LegNotDispatched { reason: reason }
+}
+
 test fn w_a_truncated_uptime_answer_cannot_establish_a_start_after_the_issue() -> Bool {
   match gunbc.host.host_running_system_reader.image_start_verdict(
     reader_at_boot_issue: uptime_point("669.00 0.00\n"),
@@ -310,11 +314,11 @@ data fixture_upperdir_empty_table: String = "1 0 0:40 / / rw - overlay overlay r
 
 data fixture_upper_on_disk_table: String = "1 0 0:40 / / rw - overlay overlay rw,lowerdir=/low,upperdir=/data/up,workdir=/data/work\n11 1 0:20 / /low ro - tmpfs tmpfs rw\n15 1 8:1 / /data rw - ext4 /dev/sda1 rw"
 
-data fixture_cdrom_table: String = "1 0 0:15 / / rw - tmpfs tmpfs rw\n21 1 7:0 / /cdrom ro - iso9660 /dev/sr0 ro"
+data fixture_cdrom_table: String = "1 0 0:15 / / rw - tmpfs tmpfs rw\n21 1 11:0 / /cdrom ro - iso9660 /dev/sr0 ro"
 
 data fixture_iso_on_sr0a_table: String = "1 0 0:15 / / rw - tmpfs tmpfs rw\n21 1 7:0 / /cdrom ro - iso9660 /dev/sr0a ro"
 
-data fixture_loop_on_medium_iso_table: String = "1 0 0:15 / / rw - tmpfs tmpfs rw\n21 1 7:0 / /cdrom ro - iso9660 /dev/sr0 ro\n31 1 7:1 / /mnt ro - squashfs /dev/loop0 ro"
+data fixture_loop_on_medium_iso_table: String = "1 0 0:15 / / rw - tmpfs tmpfs rw\n21 1 11:0 / /cdrom ro - iso9660 /dev/sr0 ro\n31 1 7:0 / /mnt ro - squashfs /dev/loop0 ro"
 
 data fixture_live_ubuntu_backings: std.types.List<gunbc.host.host_running_system_reader.LoopBacking> = [backing("loop0", "/casper/live.iso")]
 
@@ -349,7 +353,7 @@ test fn w_an_ext4_mount_beside_a_ram_root_is_unexplained_and_named() -> Bool {
 
 test fn w_a_disk_root_is_named_as_disk_boot() -> Bool {
   match standing(fixture_disk_root_table, no_backings()) {
-    gunbc.host.host_running_system_reader.RootOnDisk { source: s } => (s as String) == "/dev/sda3"
+    gunbc.host.host_running_system_reader.RootOnBlockDevice { source: s } => (s as String) == "/dev/sda3"
     _ => false
   }
 }
@@ -369,11 +373,11 @@ test fn w_a_loop_with_a_relative_backing_is_unexplained() -> Bool {
 data fixture_loop_under_its_own_mount_table: String = "1 0 0:40 / / rw - overlay overlay rw,lowerdir=/low,upperdir=/up,workdir=/up/w\n11 1 0:20 / /low ro - tmpfs tmpfs rw\n12 1 0:21 / /up rw - tmpfs tmpfs rw\n21 1 7:0 / /mnt ro - squashfs /dev/loop0 ro"
 
 test fn w_a_loop_backing_under_its_own_mount_point_is_unexplained() -> Bool {
-  undetermined_names(standing(fixture_loop_under_its_own_mount_table, [backing("loop0", "/mnt/x.iso")]), ["a-loop-backing-file-is-held-by-a-mount-that-is-not-explained:loop0:/mnt/x.iso:the holding mount is not explained"])
+  undetermined_names(standing(fixture_loop_under_its_own_mount_table, [backing("loop0", "/mnt/x.iso")]), ["a-loop-backing-file-is-held-by-a-mount-that-is-not-explained:loop0:/mnt/x.iso:the-holding-mount-is-not-explained-as-holding-files"])
 }
 
 test fn w_a_loop_backed_under_an_unexplained_mount_is_unexplained() -> Bool {
-  undetermined_names(standing(fixture_loop_under_data_table, [backing("loop0", "/data/x.iso")]), ["a-loop-backing-file-is-held-by-a-mount-that-is-not-explained:loop0:/data/x.iso:the holding mount is not explained"])
+  undetermined_names(standing(fixture_loop_under_data_table, [backing("loop0", "/data/x.iso")]), ["a-loop-backing-file-is-held-by-a-mount-that-is-not-explained:loop0:/data/x.iso:the-holding-mount-is-not-explained-as-holding-files"])
 }
 
 test fn w_a_loop_backing_row_missing_entirely_is_unexplained() -> Bool {
@@ -426,7 +430,7 @@ test fn w_an_empty_lowerdir_append_value_is_no_lower_layer() -> Bool {
 }
 
 test fn w_a_lowerdir_colon_has_no_layer() -> Bool {
-  undetermined_names(standing(fixture_lowerdir_colon_table, no_backings()), ["no-ordinary-lower-layer-read-from-overlay"])
+  undetermined_names(standing(fixture_lowerdir_colon_table, no_backings()), ["an-overlay-mount-in-the-table-leaves-a-gap:/:an-overlay-lowerdir-has-an-empty-layer-component:lowerdir=:"])
 }
 
 test fn w_a_data_only_overlay_has_no_lower_layer() -> Bool {
@@ -457,11 +461,11 @@ test fn w_an_overlay_without_a_lowerdir_option_has_no_lower_layer() -> Bool {
 }
 
 test fn w_a_lower_layer_held_by_no_mount_is_unexplained() -> Bool {
-  undetermined_names(standing(fixture_unresolvable_layer_table, no_backings()), ["an-overlay-layer-is-not-held-by-an-explained-mount:/:/mnt/cdrom:the holding mount is not explained"])
+  undetermined_names(standing(fixture_unresolvable_layer_table, no_backings()), ["an-overlay-layer-is-not-held-by-an-explained-mount:/:/mnt/cdrom:the-holding-mount-is-not-explained-as-holding-files"])
 }
 
 test fn w_an_upperdir_on_a_disk_is_unexplained() -> Bool {
-  undetermined_names(standing(fixture_upper_on_disk_table, no_backings()), ["an-overlay-layer-is-not-held-by-an-explained-mount:/:/data/up:the holding mount is not explained"])
+  undetermined_names(standing(fixture_upper_on_disk_table, no_backings()), ["an-overlay-layer-is-not-held-by-an-explained-mount:/:/data/up:the-holding-mount-is-not-explained-as-holding-files"])
 }
 
 test fn w_a_medium_from_an_optical_device_is_named() -> Bool {
@@ -511,6 +515,122 @@ test fn w_a_mount_id_repeated_in_the_table_is_refused() -> Bool {
 test fn w_a_malformed_mountinfo_line_is_still_refused() -> Bool {
   match extdeps.linux.proc_mountinfo.mountinfo_entries(content: fixture_malformed_line_table) {
     extdeps.linux.proc_mountinfo.MountEntriesUndecodable { line: _, cause: _ } => true
+    _ => false
+  }
+}
+
+data fixture_loop_wrong_major_table: String = "1 0 0:15 / / rw - tmpfs tmpfs rw\n21 1 8:0 / /mnt ro - squashfs /dev/loop0 ro\n14 1 0:24 / /iso-store rw - tmpfs tmpfs rw"
+
+data fixture_sr_wrong_major_table: String = "1 0 0:15 / / rw - tmpfs tmpfs rw\n21 1 7:0 / /cdrom ro - iso9660 /dev/sr0 ro"
+
+data fixture_layer_below_pstore_table: String = "1 0 0:40 / / rw - overlay overlay rw,lowerdir=/sys/fs/pstore/lower,upperdir=/up,workdir=/up/w\n11 1 0:21 / /up rw - tmpfs tmpfs rw\n19 1 0:24 / /sys/fs/pstore rw - pstore pstore rw"
+
+data fixture_backing_below_pstore_table: String = "1 0 0:15 / / rw - tmpfs tmpfs rw\n21 1 7:0 / /mnt ro - squashfs /dev/loop0 ro\n19 1 0:24 / /sys/fs/pstore rw - pstore pstore rw"
+
+data fixture_kernel_interfaces_only_table: String = "1 0 0:15 / / rw - tmpfs tmpfs rw\n19 1 0:24 / /sys/fs/pstore rw - pstore pstore rw\n21 1 0:26 / /sys/firmware/efi/efivars rw - efivarfs efivarfs rw\n23 1 0:28 / /proc/sys/fs/binfmt_misc rw - autofs systemd-1 rw\n25 1 0:30 / /run/snapd/ns/lxd.mnt rw - nsfs nsfs rw"
+
+data fixture_lowerdir_trailing_colon_table: String = "1 0 0:40 / / rw - overlay overlay rw,lowerdir=/low:,upperdir=/up,workdir=/up/w\n11 1 0:20 / /low ro - tmpfs tmpfs rw\n12 1 0:21 / /up rw - tmpfs tmpfs rw"
+
+data fixture_lowerdir_empty_data_component_table: String = "1 0 0:40 / / rw - overlay overlay rw,lowerdir=/low::,upperdir=/up,workdir=/up/w\n11 1 0:20 / /low ro - tmpfs tmpfs rw\n12 1 0:21 / /up rw - tmpfs tmpfs rw"
+
+data fixture_lowerdir_data_only_part_table: String = "1 0 0:40 / / rw - overlay overlay rw,lowerdir=/low::/data,upperdir=/up,workdir=/up/w\n11 1 0:20 / /low ro - tmpfs tmpfs rw\n12 1 0:21 / /up rw - tmpfs tmpfs rw\n13 1 0:22 / /data ro - tmpfs tmpfs rw"
+
+data fixture_bad_device_number_line: String = "1 0 8x0 / / rw - ext4 /dev/sda1 rw\n"
+
+test fn w_a_loop_device_with_a_disagreeing_major_is_unexplained_and_named() -> Bool {
+  undetermined_names(standing(fixture_loop_wrong_major_table, [backing("loop0", "/iso-store/a.iso")]), ["a-device-mount-name-and-number-disagree:/mnt:/dev/loop0:8:0"])
+}
+
+test fn w_a_read_only_medium_with_a_disagreeing_major_is_unexplained_and_named() -> Bool {
+  undetermined_names(standing(fixture_sr_wrong_major_table, no_backings()), ["a-device-mount-name-and-number-disagree:/cdrom:/dev/sr0:7:0"])
+}
+
+test fn w_a_layer_below_a_kernel_interface_mount_is_unexplained() -> Bool {
+  undetermined_names(standing(fixture_layer_below_pstore_table, no_backings()), ["an-overlay-layer-is-not-held-by-an-explained-mount:/:/sys/fs/pstore/lower:the-holding-mount-is-not-explained-as-holding-files"])
+}
+
+test fn w_a_backing_below_a_kernel_interface_mount_is_unexplained() -> Bool {
+  undetermined_names(standing(fixture_backing_below_pstore_table, [backing("loop0", "/sys/fs/pstore/x.iso")]), ["a-loop-backing-file-is-held-by-a-mount-that-is-not-explained:loop0:/sys/fs/pstore/x.iso:the-holding-mount-is-not-explained-as-holding-files"])
+}
+
+test fn w_kernel_interface_mounts_are_explained_as_mounts() -> Bool {
+  match standing(fixture_kernel_interfaces_only_table, no_backings()) {
+    gunbc.host.host_running_system_reader.NothingOutsideRamMounted => true
+    _ => false
+  }
+}
+
+test fn w_a_lowerdir_component_after_a_trailing_colon_is_a_gap() -> Bool {
+  undetermined_names(standing(fixture_lowerdir_trailing_colon_table, no_backings()), ["an-overlay-mount-in-the-table-leaves-a-gap:/:an-overlay-lowerdir-has-an-empty-layer-component:lowerdir=/low:"])
+}
+
+test fn w_an_empty_data_only_component_after_the_double_colon_is_a_gap() -> Bool {
+  undetermined_names(standing(fixture_lowerdir_empty_data_component_table, no_backings()), ["an-overlay-mount-in-the-table-leaves-a-gap:/:an-overlay-lowerdir-has-an-empty-layer-component:lowerdir=/low::"])
+}
+
+test fn w_the_data_only_part_after_the_double_colon_is_not_a_lower_layer() -> Bool {
+  match standing(fixture_lowerdir_data_only_part_table, no_backings()) {
+    gunbc.host.host_running_system_reader.NothingOutsideRamMounted => true
+    _ => false
+  }
+}
+
+test fn w_an_unreadable_device_number_field_refuses_the_line() -> Bool {
+  match extdeps.linux.proc_mountinfo.mountinfo_entries(content: fixture_bad_device_number_line) {
+    extdeps.linux.proc_mountinfo.MountEntriesUndecodable { line: _, cause: _ } => true
+    _ => false
+  }
+}
+
+test fn w_a_mount_table_leg_that_was_not_dispatched_is_unread() -> Bool {
+  match gunbc.host.host_running_system_reader.boot_root_standing(mounts: gunbc.host.host_running_system_reader.mount_table_reading(leg: leg_not_dispatched("the mount table leg was not dispatched")), backings: no_backings()) {
+    gunbc.host.host_running_system_reader.BootRootUndetermined { why: why } => string_contains(s: why as String, pattern: "the mount table leg was not dispatched")
+    _ => false
+  }
+}
+
+test fn w_a_mount_table_command_that_fails_names_its_stderr() -> Bool {
+  match gunbc.host.host_running_system_reader.boot_root_standing(mounts: gunbc.host.host_running_system_reader.mount_table_reading(leg: leg_failed("cannot open /proc/self/mountinfo")), backings: no_backings()) {
+    gunbc.host.host_running_system_reader.BootRootUndetermined { why: why } => string_contains(s: why as String, pattern: "cannot open /proc/self/mountinfo")
+    _ => false
+  }
+}
+
+test fn w_an_empty_mount_table_answer_is_unread() -> Bool {
+  match gunbc.host.host_running_system_reader.boot_root_standing(mounts: gunbc.host.host_running_system_reader.mount_table_reading(leg: leg_answered("")), backings: no_backings()) {
+    gunbc.host.host_running_system_reader.BootRootUndetermined { why: why } => string_contains(s: why as String, pattern: "names no mounts")
+    _ => false
+  }
+}
+
+test fn w_a_loop_backing_leg_that_was_not_dispatched_is_unread() -> Bool {
+  match gunbc.host.host_running_system_reader.loop_backing_read(device: "loop0" as std.types.NonEmptyStr, leg: leg_not_dispatched("the backing leg was not dispatched")) {
+    gunbc.host.host_running_system_reader.LoopBackingUnread { device: d, why: why } => (d as String) == "loop0" && string_contains(s: why as String, pattern: "the backing leg was not dispatched")
+    gunbc.host.host_running_system_reader.LoopBackingRead { device: _, backing_file: _ } => false
+  }
+}
+
+test fn w_a_loop_backing_command_that_fails_names_its_stderr() -> Bool {
+  match gunbc.host.host_running_system_reader.loop_backing_read(device: "loop0" as std.types.NonEmptyStr, leg: leg_failed("cannot open backing_file")) {
+    gunbc.host.host_running_system_reader.LoopBackingUnread { device: _, why: why } => string_contains(s: why as String, pattern: "cannot open backing_file")
+    gunbc.host.host_running_system_reader.LoopBackingRead { device: _, backing_file: _ } => false
+  }
+}
+
+test fn w_an_empty_loop_backing_answer_is_unread() -> Bool {
+  match gunbc.host.host_running_system_reader.loop_backing_read(device: "loop0" as std.types.NonEmptyStr, leg: leg_answered("")) {
+    gunbc.host.host_running_system_reader.LoopBackingUnread { device: _, why: why } => string_contains(s: why as String, pattern: "answer is empty")
+    gunbc.host.host_running_system_reader.LoopBackingRead { device: _, backing_file: _ } => false
+  }
+}
+
+data fixture_deep_chain_table: String = "1 0 0:15 / / rw - tmpfs tmpfs rw\n11 1 7:1 / /d1 ro - squashfs /dev/loop1 ro\n12 1 7:2 / /d2 ro - squashfs /dev/loop2 ro\n13 1 7:3 / /d3 ro - squashfs /dev/loop3 ro\n14 1 7:4 / /d4 ro - squashfs /dev/loop4 ro\n15 1 7:5 / /d5 ro - squashfs /dev/loop5 ro\n16 1 7:6 / /d6 ro - squashfs /dev/loop6 ro\n17 1 7:7 / /d7 ro - squashfs /dev/loop7 ro\n18 1 7:8 / /d8 ro - squashfs /dev/loop8 ro\n19 1 7:9 / /d9 ro - squashfs /dev/loop9 ro\n20 1 7:10 / /d10 ro - squashfs /dev/loop10 ro\n21 1 7:11 / /d11 ro - squashfs /dev/loop11 ro\n22 1 7:12 / /d12 ro - squashfs /dev/loop12 ro\n23 1 7:13 / /d13 ro - squashfs /dev/loop13 ro\n24 1 7:14 / /d14 ro - squashfs /dev/loop14 ro"
+
+data fixture_deep_chain_backings: std.types.List<gunbc.host.host_running_system_reader.LoopBacking> = [backing("loop1", "/d2/f1"), backing("loop2", "/d3/f2"), backing("loop3", "/d4/f3"), backing("loop4", "/d5/f4"), backing("loop5", "/d6/f5"), backing("loop6", "/d7/f6"), backing("loop7", "/d8/f7"), backing("loop8", "/d9/f8"), backing("loop9", "/d10/f9"), backing("loop10", "/d11/f10"), backing("loop11", "/d12/f11"), backing("loop12", "/d13/f12"), backing("loop13", "/d14/f13"), backing("loop14", "/root.iso")]
+
+test fn w_a_dependency_chain_as_long_as_the_table_is_explained() -> Bool {
+  match standing(fixture_deep_chain_table, fixture_deep_chain_backings) {
+    gunbc.host.host_running_system_reader.NothingOutsideRamMounted => true
     _ => false
   }
 }
