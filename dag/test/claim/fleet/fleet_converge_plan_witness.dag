@@ -1990,7 +1990,15 @@ fn witness_removal_candidate_unit() -> std.types.NonEmptyStr {
 }
 
 fn witness_removal_candidate_member() -> gunbc.runner.runner_slot_provision.RunnerSlotMember {
-  gunbc.runner.runner_slot_provision.runner_slot_member_from_instance_name(instance_name: witness_removal_candidate_instance() as String)
+  gunbc.runner.runner_slot_provision.runner_slot_member_observed(
+    instance_name: witness_removal_candidate_instance() as String,
+    provenance: gunbc.runner.runner_slot_provision.SlotProvenanceObserved {
+      in_host_grammar: true,
+      registration: gunbc.runner.runner_slot_provision.SlotUnregistered,
+      unit_active: false,
+      unit_enabled: false,
+    },
+  )
 }
 
 fn witness_removal_candidate_members() -> std.types.List<gunbc.runner.runner_slot_provision.RunnerSlotMember> {
@@ -2059,16 +2067,14 @@ test fn a_covered_removed_retiree_with_complete_standing_removes_its_own_tree() 
     && removes_retired_tree(lines: lines, instance: witness_removal_candidate_instance())
 }
 
-fn witness_removal_candidate_remove_marker() -> String {
-  join(["REMOVE runner-slot ", gunbc.runner.runner_slot_provision.runner_slot_member_key(m: witness_removal_candidate_member()) as String], "")
+test fn the_removal_candidate_is_observed_not_desired_and_covered() -> Bool {
+  let inst = witness_removal_candidate_instance() as String
+  let unit = witness_removal_candidate_unit() as String
+  !any(gunbc.runner.runner_slot_provision.desired_runner_slot_members(deploy: wt_srv1_deploy()), m => (m.instance_name as String) == inst)
+    && gunbc.runner.runner_slot_retirement.interruption_authorization_covers(auth: gunbc.runner.runner_slot_retirement.srv1_transition_interruption_authorization, unit: unit)
+    && (gunbc.runner.runner_slot_provision.slot_member_unit_name(m: witness_removal_candidate_member()) as String) == unit
 }
 
-test fn the_removal_candidate_is_observed_not_desired_and_covered() -> Bool {
-  let lines = witness_removal_candidate_apply(standings: [witness_candidate_complete_standing()])
-  any(lines, l => l == witness_removal_candidate_remove_marker())
-    && gunbc.runner.runner_slot_retirement.interruption_authorization_covers(auth: gunbc.runner.runner_slot_retirement.srv1_transition_interruption_authorization, unit: witness_removal_candidate_unit() as String)
-    && (gunbc.runner.runner_slot_provision.slot_member_unit_name(m: witness_removal_candidate_member()) as String) == (witness_removal_candidate_unit() as String)
-}
 
 test fn an_uncovered_removed_retiree_with_complete_standing_removes_no_tree() -> Bool {
   let lines = gunbc.fleet.fleet_converge_plan.slot_apply_lines(
