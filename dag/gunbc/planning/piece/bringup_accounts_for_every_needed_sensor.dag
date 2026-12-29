@@ -1,0 +1,25 @@
+module gunbc.planning.piece.bringup_accounts_for_every_needed_sensor
+
+
+data bringup_accounts_for_every_needed_sensor_account_module: gunbc.planning.piece.NewModule = gunbc.planning.piece.new_module(path: "gunbc.fleet.bringup_sensor_account")
+
+data bringup_accounts_for_every_needed_sensor_witness_module: gunbc.planning.piece.NewModule = gunbc.planning.piece.new_module(path: "test.claim.fleet.bringup_sensor_account_witness")
+
+data bringup_accounts_for_every_needed_sensor: gunbc.planning.piece.Piece = gunbc.planning.piece.Piece {
+  id: gunbc.planning.piece.pid(s: "bringup-accounts-for-every-needed-sensor"),
+  identity: gunbc.planning.piece.minted(s: "rn_6XBSBW2PVXRCMP1D1N17DE8F0K"),
+  owner: gunbc.planning.piece.FleetOwner,
+  name: "Bring-up shows each heat, power and fan sensor moving, or calculates its value",
+  produces: [
+    gunbc.planning.piece.creates(module_path: bringup_accounts_for_every_needed_sensor_account_module),
+    gunbc.planning.piece.changes(module_path: "gunbc.fleet.fleet_host_power", decl_name: "PowerProvenance"),
+    gunbc.planning.piece.changes(module_path: "gunbc.fleet.fleet_cpu_heat_rejection", decl_name: "CpuPackagePowerAtCeilingReading"),
+    gunbc.planning.piece.creates(module_path: bringup_accounts_for_every_needed_sensor_witness_module),
+  ],
+  delivers: [],
+  needs: [gunbc.planning.piece.host_cooling_inventory_at_onboarding.host_cooling_inventory_at_onboarding.id],
+  checks: [
+    gunbc.planning.piece.owed_tests(module_path: bringup_accounts_for_every_needed_sensor_witness_module),
+    gunbc.planning.piece.seed_tests(module_path: "test.claim.fleet.fleet_cpu_heat_rejection_witness", anchor: "a_reading_at_the_ceiling_replaces_the_law"),
+  ],
+}

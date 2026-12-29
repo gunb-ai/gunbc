@@ -533,6 +533,7 @@ fn serialize_concrete_syntax_tokens_to_source_string(
 
 fn translate_declared_callable_callee(
   operator_child: v2.std.node.Node,
+  target: v2.std.compilers.target_model.TargetModel,
   resolved_declarations: std.optional.Optional<v2.std.compilers.target_model.ResolvedDeclarationChannel>
 ) -> v2.std.diagnostic.Outcome<v2.std.node.Symbol> {
   match resolved_declarations {
@@ -553,12 +554,30 @@ fn translate_declared_callable_callee(
                 d: v2.std.compilers.target_model.target_value_expr_diagnostic(reason: ^translate_reason_callable_callee_unresolved, node: operator_child)
               )
             std.optional.Present { value: declaration } =>
-              if (declaration.module_path as String) == channel.emitting_module {
-                v2.std.diagnostic.outcome_accepted(value: v2.std.node.symbol_intern_lexeme(lexeme: declaration.decl_name as String))
-              } else {
-                v2.std.diagnostic.outcome_rejected(
-                  d: v2.std.compilers.target_model.target_value_expr_diagnostic(reason: ^translate_reason_callable_callee_foreign_declaration, node: operator_child)
-                )
+              match v2.std.operation_declaration.operation_declaration_projected_host_seam_at(declaration: declaration) {
+                std.optional.Present { value: seam_row } =>
+                  match v2.std.compilers.target_model.target_seam_realization_answer(target: target, primitive: seam_row.primitive) {
+                    v2.std.passing_candidate_fold.NoPassingCandidate =>
+                      v2.std.diagnostic.outcome_rejected(
+                        d: v2.std.compilers.target_model.target_value_expr_diagnostic(reason: ^translate_reason_callable_callee_host_seam_unrealized, node: operator_child)
+                      )
+                    v2.std.passing_candidate_fold.OnePassingCandidate { candidate: _ } =>
+                      v2.std.diagnostic.outcome_rejected(
+                        d: v2.std.compilers.target_model.target_value_expr_diagnostic(reason: ^translate_reason_callable_callee_host_seam_realized_not_writable, node: operator_child)
+                      )
+                    v2.std.passing_candidate_fold.ManyPassingCandidates =>
+                      v2.std.diagnostic.outcome_rejected(
+                        d: v2.std.compilers.target_model.target_value_expr_diagnostic(reason: ^translate_reason_callable_callee_host_seam_realization_ambiguous, node: operator_child)
+                      )
+                  }
+                std.optional.Absent =>
+                  if (declaration.module_path as String) == channel.emitting_module {
+                    v2.std.diagnostic.outcome_accepted(value: v2.std.node.symbol_intern_lexeme(lexeme: declaration.decl_name as String))
+                  } else {
+                    v2.std.diagnostic.outcome_rejected(
+                      d: v2.std.compilers.target_model.target_value_expr_diagnostic(reason: ^translate_reason_callable_callee_foreign_declaration, node: operator_child)
+                    )
+                  }
               }
           }
       }
@@ -615,8 +634,9 @@ fn translate_project_transform_surface_or_callable_in_arrow_scope(
           )
         std.optional.Present { value: _ } =>
           v2.std.diagnostic.bind_outcome(
-            o: translate_declared_callable_callee(
+            o: v2.compiler.target_serialize.translate_declared_callable_callee(
               operator_child: operator_child,
+              target: target,
               resolved_declarations: resolved_declarations
             ),
             f: fn(callee) {
