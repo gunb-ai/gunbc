@@ -17,11 +17,11 @@ fn leg_not_dispatched(reason: String) -> gunbc.host_command_binding.HostLeg {
 }
 
 fn present_leg() -> gunbc.host_command_binding.HostLeg {
-  leg_exit(1, "")
+  leg_answered("")
 }
 
 fn absent_leg() -> gunbc.host_command_binding.HostLeg {
-  leg_exit(0, "")
+  leg_exit(1, "")
 }
 
 fn verdict(content: String, expected: String) -> gunbc.host.host_running_system_reader.ImageMarkerVerdict {
@@ -215,4 +215,41 @@ test fn w_an_unread_mount_table_is_undetermined_and_never_read_as_ram() -> Bool 
     gunbc.host.host_running_system_reader.RootOnBlockDevice { source: _ } => false
     gunbc.host.host_running_system_reader.BootRootUndetermined { why: _ } => true
   }
+}
+
+data sibling_loop_table: String = "1 0 0:45 / / rw,nosuid,nodev - tmpfs tmpfs rw\n2 1 7:0 / /mnt/loop ro,relatime - ext4 /dev/loop0 ro\n3 1 0:46 / /ram rw,nosuid,nodev - tmpfs tmpfs rw"
+
+test fn w_the_sibling_loop_table_reads_as_ram_through_the_evidence_receipt() -> Bool {
+  let receipt = gunbc.host.host_running_system_reader.running_system_evidence_receipt(mount_leg: leg_answered(sibling_loop_table), backings: [backing_read("loop0", "/ram/x.img")], marker: gunbc.host.host_running_system_reader.ImageMarkerMatches)
+  receipt.mountinfo_text == sibling_loop_table && (match receipt.standing {
+    gunbc.host.host_running_system_reader.NothingOutsideRamMounted => true
+    _ => false
+  })
+}
+
+test fn w_the_sibling_loop_without_its_backing_reading_stays_undetermined_in_the_receipt() -> Bool {
+  let receipt = gunbc.host.host_running_system_reader.running_system_evidence_receipt(mount_leg: leg_answered(sibling_loop_table), backings: [backing_missing("loop0", "the loop backing file command did not answer")], marker: gunbc.host.host_running_system_reader.ImageMarkerMatches)
+  match receipt.standing {
+    gunbc.host.host_running_system_reader.BootRootUndetermined { why: _ } => string_contains(s: receipt.mountinfo_text, pattern: "/dev/loop0")
+    _ => false
+  }
+}
+
+test fn w_a_nonzero_mount_leg_keeps_its_stdout_and_stays_undetermined() -> Bool {
+  let receipt = gunbc.host.host_running_system_reader.running_system_evidence_receipt(mount_leg: gunbc.host_command_binding.LegAnswered { exit_code: 1, stdout: sibling_loop_table, stderr: "cat: read interrupted" }, backings: [backing_read("loop0", "/ram/x.img")], marker: gunbc.host.host_running_system_reader.ImageMarkerMatches)
+  receipt.mountinfo_text == sibling_loop_table && (match receipt.standing {
+    gunbc.host.host_running_system_reader.BootRootUndetermined { why: w } => string_contains(s: w as String, pattern: "the mount table command answered with a non-zero exit:cat: read interrupted")
+    _ => false
+  })
+}
+
+fn all_words_portable(argv: std.types.List<String>) -> Bool {
+  match gunbc.fleet.fleet_known_hosts_anchor.portable_remote_words(raws: argv) {
+    std.optional.Present { value: _ } => true
+    std.optional.Absent => false
+  }
+}
+
+test fn w_the_marker_presence_and_content_commands_pass_the_fleet_portable_word_rule() -> Bool {
+  all_words_portable(extdeps.exec.command.argv_words(command: gunbc.host.host_running_system_reader.running_system_image_marker_presence_command)) && all_words_portable(extdeps.exec.command.argv_words(command: gunbc.host.host_running_system_reader.running_system_image_marker_command))
 }

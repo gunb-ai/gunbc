@@ -507,7 +507,7 @@ fn image_start_verdict(reader_at_boot_issue: ReaderClockPoint, reader_at_host_re
   }
 }
 
-data running_system_image_marker_presence_command: extdeps.exec.command.ArgvCommand = extdeps.tools.gnu_coreutils.test_path_absent_command(path: gunbc.host.host_image_manifest.host_image_marker_path)
+data running_system_image_marker_presence_command: extdeps.exec.command.ArgvCommand = extdeps.posix.test_utility.test_exists_command(path: gunbc.host.host_image_manifest.host_image_marker_path as String)
 
 data running_system_image_marker_command: extdeps.exec.command.ArgvCommand = extdeps.tools.gnu_coreutils.cat_command(path: gunbc.host.host_image_manifest.host_image_marker_path as String)
 
@@ -532,8 +532,6 @@ fn image_marker_reading(presence_leg: gunbc.host_command_binding.HostLeg, conten
     gunbc.host_command_binding.LegUnanswered { cause: c } => MarkerUnreadable { reason: c as std.types.NonEmptyStr }
     gunbc.host_command_binding.LegAnswered { exit_code: e, stdout: _, stderr: err } =>
       if e == 0 {
-        MarkerNotThere
-      } else if e == 1 {
         match content_leg {
           gunbc.host_command_binding.LegNotDispatched { reason: r } => MarkerUnreadable { reason: r as std.types.NonEmptyStr }
           gunbc.host_command_binding.LegUnanswered { cause: c } => MarkerUnreadable { reason: c as std.types.NonEmptyStr }
@@ -544,6 +542,8 @@ fn image_marker_reading(presence_leg: gunbc.host_command_binding.HostLeg, conten
               MarkerRead { content: out }
             }
         }
+      } else if e == 1 {
+        MarkerNotThere
       } else {
         MarkerUnreadable { reason: concat("the marker presence command answered with a non-zero exit:", err) as std.types.NonEmptyStr }
       }
@@ -574,12 +574,11 @@ fn image_marker_verdict(reading: ImageMarkerReading, expected_digest: std.types.
   }
 }
 
-type RunningSystemEvidenceReceipt { mountinfo_text: String, loop_backings: std.types.List<LoopBacking>, standing: BootRootStanding, marker: ImageMarkerVerdict }
+type RunningSystemEvidenceReceipt sole_constructor { mountinfo_text: String, loop_backings: std.types.List<LoopBacking>, standing: BootRootStanding, marker: ImageMarkerVerdict }
 
 fn running_system_evidence_receipt(mount_leg: gunbc.host_command_binding.HostLeg, backings: std.types.List<LoopBacking>, marker: ImageMarkerVerdict) -> RunningSystemEvidenceReceipt {
   let text = match mount_leg {
-    gunbc.host_command_binding.LegAnswered { exit_code: 0, stdout: out, stderr: _ } => out
-    gunbc.host_command_binding.LegAnswered { exit_code: _, stdout: _, stderr: _ } => ""
+    gunbc.host_command_binding.LegAnswered { exit_code: _, stdout: out, stderr: _ } => out
     gunbc.host_command_binding.LegUnanswered { cause: _ } => ""
     gunbc.host_command_binding.LegNotDispatched { reason: _ } => ""
   }

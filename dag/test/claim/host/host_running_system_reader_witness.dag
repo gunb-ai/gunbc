@@ -672,3 +672,14 @@ test fn w_a_successful_loop_backing_read_explains_the_loop_from_its_command_answ
     _ => false
   }
 }
+
+fn all_words_portable(argv: std.types.List<String>) -> Bool {
+  match gunbc.fleet.fleet_known_hosts_anchor.portable_remote_words(raws: argv) {
+    std.optional.Present { value: _ } => true
+    std.optional.Absent => false
+  }
+}
+
+test fn w_the_mount_table_and_loop_backing_commands_pass_the_fleet_portable_word_rule() -> Bool {
+  all_words_portable(extdeps.exec.command.argv_words(command: gunbc.host.host_running_system_reader.running_system_mount_table_command)) && all_words_portable(extdeps.exec.command.argv_words(command: gunbc.host.host_running_system_reader.running_system_loop_backing_command(device: "loop0" as std.types.NonEmptyStr)))
+}
