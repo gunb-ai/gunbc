@@ -16,6 +16,53 @@ pub struct Cli {
     pub dry_run: bool,
 }
 
+#[derive(clap::Args)]
+pub struct TargetArgs {
+    /// Select claims by module and function name.
+    /// `//test/claim/<module>:<test_fn>`: one claim
+    /// `//test/claim/<module>:all`: every claim of one module
+    /// `//test/claim/<dir>/...`: claims in and under a module
+    /// `//test/claim/<module>`: the claim named after the last path segment
+    /// Use the declared module path after test.claim, replacing dots with slashes.
+    /// For test.claim.a.b_witness use `//test/claim/a/b_witness:all`.
+    /// A storage path like `//dag/test/claim:<file>` is refused.
+    /// A remote batch sends each pattern separately from one client.
+    /// A local batch runs each claim once even if patterns overlap.
+    #[arg(value_name = "TARGET_PATTERN", num_args = 1.., verbatim_doc_comment)]
+    operands: Vec<String>,
+    /// Run without ambient state, clocks, randomness or host tools (default).
+    #[arg(long, requires = "operands")]
+    hermetic: bool,
+    /// Allow admitted checkout, git and host reads. Conflicts with --hermetic and --record.
+    #[arg(long, requires = "operands")]
+    wet: bool,
+    /// Run real host calls and record them. Requires --fixture-store.
+    #[arg(long, requires = "operands")]
+    record: bool,
+    /// Use with --record to write fixtures or --hermetic to replay them.
+    #[arg(long, requires = "operands")]
+    fixture_store: Option<String>,
+    /// Search this source root. Repeat for each root, in order.
+    /// For claims this replaces the default pair (dag, src/v2).
+    #[arg(long = "source-root")]
+    source_roots: Vec<String>,
+    /// Report each held claim's evaluation steps against its required floor.
+    #[arg(long, requires = "operands")]
+    eval_step_standing: bool,
+    /// Run claims here. Claims and declared operations default to remote execution,
+    /// with no local fallback. --wet, --record, --fixture-store, GITHUB_ACTIONS=true,
+    /// GUNBC_WORKSPACE_ROOT and GUNBC_TEST_ROUTE=local also select local execution.
+    /// Declared operations require a remote host.
+    #[arg(long, requires = "operands")]
+    local: bool,
+    /// Pin a claim, declared operation (//gunbc/instruments:clippy), or `gunbc compile` check
+    /// to a remote host. The client uses remote_build_host_pin to check the name
+    /// and lists admitted hosts on failure. Omit to let it choose.
+    /// Local requests, including --output-dir, cannot take a pin.
+    #[arg(long, requires = "operands")]
+    host: Option<String>,
+}
+
 #[derive(Subcommand)]
 pub enum Commands {
     /// Compile .dag source files to a target language
@@ -55,41 +102,33 @@ pub enum Commands {
         /// GITHUB_ACTIONS=true, or under GUNBC_WORKSPACE_ROOT (a served or deployed unit).
         #[arg(long)]
         local: bool,
-        /// Pin a remote request -- a //test/claim pattern, a declared-operation label
-        /// such as //gunbc/instruments:clippy, or a `gunbc compile` check -- to one
-        /// remote-build host. The remote client reads the pin
-        /// (gunbc.compute.remote_build remote_build_host_pin): a dispatch-roster
-        /// host is pinned, an admitted measuring host is pinned as measuring, and any
-        /// other name refuses with the roster. Without it the client walks the roster.
-        /// Refused where the request runs here: --local, --wet, --record,
-        /// --fixture-store or --output-dir.
+        /// Pin a claim, declared operation (//gunbc/instruments:clippy), or `gunbc compile` check
+        /// to a remote host. The client uses remote_build_host_pin to check the name
+        /// and lists admitted hosts on failure. Omit to let it choose.
+        /// Local requests, including --output-dir, cannot take a pin.
         #[arg(long)]
         host: Option<String>,
     },
-    /// Run a .dag function or the entry's native CLI program
+    /// Run functions, a native CLI entry, or named targets
     Run {
-        /// Source root directories (searched recursively for .dag files)
-        #[arg(long = "source-root")]
-        source_roots: Vec<String>,
         /// Build and execute the entry's declared NativeCliDriver. Each --arg supplies one
         /// literal argv word in order. Use --arg=--flag for a word starting with a dash.
         /// Incompatible with --function and --dry-run.
         /// A failed preparation stops the run before execution.
-        #[arg(long)]
+        #[arg(long, conflicts_with = "operands")]
         native: bool,
-        /// Entry function to execute, repeatable: every named function runs in ONE process over
-        /// ONE load of the entry's closure, in the order given. Absent, an ordinary run executes
-        /// `main`. Claims are not executed by this verb: the `gunbc test` route is the one claim entrypoint.
-        #[arg(long = "function")]
+        /// Execute these functions in order over one load. Defaults to main.
+        #[arg(long = "function", conflicts_with = "operands")]
         functions: Vec<String>,
-        /// Entry `.dag` file: load only this module and its transitive imports
-        /// (not every file under --source-root). Required for scoped TestClaim runs.
-        #[arg(long)]
+        /// Load this .dag entry for a function or native CLI request
+        #[arg(long, conflicts_with = "operands")]
         entry: Option<String>,
         /// With --native, one argv word. Otherwise a named argument, repeatable: `--arg name=value`.
         /// Bound against the parameter's resolved type identity: kernel String, Int, and Bool, and std.types NonEmptyStr (String where string_non_empty). Other types refuse.
-        #[arg(long = "arg")]
+        #[arg(long = "arg", conflicts_with = "operands")]
         args: Vec<String>,
+        #[command(flatten)]
+        targets: TargetArgs,
     },
     /// Print the whole-source-subject compiler identity for a submitted tree and an observed toolchain.
     /// The single derivation remote-compile-reuses-the-compiler-build keys NativeCompilerArtifactRequest on;
@@ -116,7 +155,7 @@ pub enum Commands {
     /// Run a seed build or verification operation.
     Stage0 {
         /// Operation followed by its path operands.
-        #[arg(value_name = "OPERATION_OR_PATH", num_args = 1..)]
+        #[arg(value_name = "OPERATION_OR_PATH", num_args = 1.., verbatim_doc_comment)]
         operation_and_paths: Vec<String>,
         /// Source root for the regeneration models. Repeat for each root.
         #[arg(long = "source-root")]
@@ -160,72 +199,9 @@ pub enum Commands {
         #[arg(long, default_value = "")]
         candidate_branch: String,
     },
-    /// Run a target named by an absolute label or a bazel-style target PATTERN, and
-    /// report the standing its own producer answers in. An exact label routes to
-    /// its bound producer. Under `//test/claim` patterns mean what they mean in
-    /// bazel: `//pkg:all` runs one module's claims and `//pkg/...` runs it and every
-    /// module beneath it. Outside it a set form runs only through the native test
-    /// route, or is refused with status 2.
-    /// A form the pattern grammar does not admit, or an unbound or unknown target,
-    /// refuses rather than reporting a pass.
-    Test {
-        /// Names of the claims to run:
-        /// `//test/claim/<module>:<test_fn>`: one claim;
-        /// `//test/claim/<module>:all`: every claim of one module;
-        /// `//test/claim/<dir>/...`: the module at `<dir>` and every module beneath it;
-        /// `//test/claim/<module>`: the one claim named like the module's last segment;
-        /// `<module>` is the declared module path after test.claim with `.` written `/`
-        /// (module test.claim.a.b_witness is `//test/claim/a/b_witness:all`), never the
-        /// storage path: `//dag/test/claim:<file>` is refused.
-        /// Several operands run exactly the claims they denote, together in ONE process;
-        /// an identity two operands both denote is selected once.
-        #[arg(value_name = "TARGET_PATTERN", num_args = 1..)]
-        operands: Vec<String>,
-        /// Hermetic execution (the default): no clock, entropy, random, wall time,
-        /// host tool or ambient state reaches a claim.
-        #[arg(long)]
-        hermetic: bool,
-        /// Wet execution: the claim may read the ambient checkout, git and host state
-        /// through the host prelude's own admission. Conflicts with --hermetic.
-        #[arg(long)]
-        wet: bool,
-        /// Record mode: host tool calls run wet and are written to --fixture-store.
-        /// Requires --fixture-store.
-        #[arg(long)]
-        record: bool,
-        /// Fixture-store directory for --record and replay; refused outside record mode.
-        #[arg(long)]
-        fixture_store: Option<String>,
-        /// Claim corpus root. Replaces the default pair (dag, src/v2) when given; repeat
-        /// once per root the request spans. Claim-route only: a route that cannot
-        /// honour the corpus it is asked to read refuses rather than reading the default.
-        #[arg(long = "source-root")]
-        source_roots: Vec<String>,
-        /// Judge each held claim's eval steps by the required floor's step standing for
-        /// its identity, read from the corpus, and print the standing on its line.
-        /// Claim-route only.
-        #[arg(long)]
-        eval_step_standing: bool,
-        /// Run here instead of on a remote-build serving host. Without it, //test/claim
-        /// targets and declared-operation labels (//gunbc/instruments:clippy) run
-        /// remotely by default and refuse when remote does not serve them; nothing
-        /// runs here in their place. Also local: --wet, --record, a run under
-        /// GITHUB_ACTIONS=true, under GUNBC_WORKSPACE_ROOT (a served or deployed unit),
-        /// or GUNBC_TEST_ROUTE=local. A declared-operation label refuses here: no
-        /// local-provider entry admits a declared row yet.
-        #[arg(long)]
-        local: bool,
-        /// Pin a remote request -- a //test/claim pattern, a declared-operation label
-        /// such as //gunbc/instruments:clippy, or a `gunbc compile` check -- to one
-        /// remote-build host. The remote client reads the pin
-        /// (gunbc.compute.remote_build remote_build_host_pin): a dispatch-roster
-        /// host is pinned, an admitted measuring host is pinned as measuring, and any
-        /// other name refuses with the roster. Without it the client walks the roster.
-        /// Refused where the request runs here: --local, --wet, --record,
-        /// --fixture-store or --output-dir.
-        #[arg(long)]
-        host: Option<String>,
-    },
+    /// Run named targets. Unknown targets and unsupported patterns exit with status 2.
+    #[command(hide = true, mut_arg("operands", |arg| arg.required(true)))]
+    Test(TargetArgs),
 }
 
 pub trait CliDispatchHost {
@@ -276,6 +252,10 @@ pub fn dispatch<H: CliDispatchHost>(
     dry_run: bool,
     __gunbc_dispatch_executor_0: &H,
 ) -> ! {
+    let command = match command {
+        Commands::Run { targets, .. } if !targets.operands.is_empty() => Commands::Test(targets),
+        other => other,
+    };
     match (command, dry_run) {
         (
             Commands::Compile {
@@ -303,7 +283,7 @@ pub fn dispatch<H: CliDispatchHost>(
         ),
         (
             Commands::Run {
-                source_roots,
+                targets: TargetArgs { source_roots, .. },
                 native,
                 functions,
                 entry,
@@ -375,7 +355,7 @@ pub fn dispatch<H: CliDispatchHost>(
             ".gunbc-converge-receipts",
         ),
         (
-            Commands::Test {
+            Commands::Test(TargetArgs {
                 operands,
                 hermetic,
                 wet,
@@ -385,7 +365,7 @@ pub fn dispatch<H: CliDispatchHost>(
                 eval_step_standing,
                 local,
                 host,
-            },
+            }),
             _,
         ) => __gunbc_dispatch_executor_0.invoke_bound_target_producer(
             operands,

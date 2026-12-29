@@ -4060,11 +4060,13 @@ pub fn regen_source_roots() -> RegenSourceRoots {
     }
 }
 
-/// Every `(repo-relative path, source text)` in the stage0 compile closure.
+/// The stage0 compile closure in repository path order.
 ///
 /// Start with the modules under `src/v1` and the providers required by Rust.
 /// Acquire their dependencies from the same regeneration roots.
-pub fn regen_input_sources(workspace: &Path) -> Result<Vec<(String, String)>, String> {
+fn regen_input_sources(
+    workspace: &Path,
+) -> Result<Vec<Rc<v1_compiler_compile::SourceFile>>, String> {
     let roots = regen_source_roots();
     let abs_roots: Vec<String> = roots
         .all()
@@ -4079,14 +4081,8 @@ pub fn regen_input_sources(workspace: &Path) -> Result<Vec<(String, String)>, St
     let entry_root = workspace.join(roots.entry().repo_relative_path());
     let session =
         DemandAcquisition::for_entry(&abs_roots, demand_acquire::CustomRootDuplicate::Refuse)?;
-    let closure = session.seed_root_closure(&entry_root)?;
-    let mut result: Vec<(String, String)> = closure
-        .into_iter()
-        .map(|s| (s.path.clone(), s.content.clone()))
-        .collect();
-    result.sort_by(|a, b| a.0.cmp(&b.0));
-    result.dedup_by(|a, b| a.0 == b.0);
-    Ok(result)
+    // The closure already returns unique paths in path order.
+    session.seed_root_closure(&entry_root)
 }
 
 pub fn free_monoid_symbol_value_to_dotted_string(value: &v1_interpreter::Value) -> String {
@@ -11213,7 +11209,7 @@ pub fn run_named_function(
     function: &str,
     text_args: &[(String, String)],
 ) -> Result<v1_interpreter::Value, NamedFunctionRefusal> {
-    if v1_interpreter::declared_parameter_names(ctx, function).is_none() {
+    if !designation_is_declared_function(ctx, function) {
         return Err(NamedFunctionRefusal::FunctionAbsent);
     }
     let bound = bind_run_args_for_entry(ctx, function, text_args)

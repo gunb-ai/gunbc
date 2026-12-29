@@ -28,14 +28,18 @@ pub struct EmitResult {
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-pub struct TestProjection {
+pub struct ModuleTests {
     pub module_name: String,
-    pub service_name: String,
+    pub projections: Rc<Vec<Rc<TestProjection>>>,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct TestProjection {
+    pub service_ident: String,
     pub operation_name: String,
     pub inferred: Rc<crate::v1_std_core::Node>,
     pub params: Rc<Vec<Rc<crate::v1_std_core::Node>>>,
     pub mock_field_inits: Rc<Vec<Rc<crate::v1_std_core::Node>>>,
-    pub source_indices: Rc<HashMap<String, Rc<crate::v1_std_core::NewlineIndex>>>,
     pub type_env: Rc<crate::v1_compiler_infer_env::TypeEnv>,
 }
 
@@ -519,14 +523,11 @@ pub fn test_function_name(projection: Rc<TestProjection>, target: RenderTarget) 
         let conventions = crate::v1_compiler_languages::test_conventions_for_target(target);
         let formatted = match conventions.name_style.clone() {
             crate::v1_compiler_languages::TestNameStyle::SnakeCaseTestNames => v1_rt::concat(
-                v1_rt::concat(
-                    to_snake(sanitize_service_name(projection.service_name.clone())),
-                    "_".to_string(),
-                ),
+                v1_rt::concat(to_snake(projection.service_ident.clone()), "_".to_string()),
                 to_snake(projection.operation_name.clone()),
             ),
             crate::v1_compiler_languages::TestNameStyle::PascalCaseTestNames => v1_rt::concat(
-                to_pascal(sanitize_service_name(projection.service_name.clone())),
+                to_pascal(projection.service_ident.clone()),
                 to_pascal(projection.operation_name.clone()),
             ),
         };
@@ -683,102 +684,39 @@ pub fn has_mock_prefix(name: String) -> bool {
     }
 }
 
-pub fn extract_test_projections(typed: Rc<ResolvedGraph>) -> Rc<Vec<Rc<TestProjection>>> {
+pub fn extract_test_projections(typed: Rc<ResolvedGraph>) -> Rc<Vec<Rc<ModuleTests>>> {
     Rc::new({
         let mut __result = Vec::new();
         for tm in typed.modules.clone().iter().cloned() {
-            __result.extend(
-                (*Rc::new({
-                    let mut __result = Vec::new();
-                    for item in Rc::new({
-                        let mut __result = Vec::new();
-                        for item in tm.items.clone().iter().cloned() {
-                            if (item.module_item_kind.clone()
-                                == ParsedModuleItemKind::ModuleItemService)
-                            {
-                                __result.push(item);
-                            }
-                        }
-                        __result
-                    })
-                    .iter()
-                    .cloned()
-                    {
-                        __result.extend(
-                            (*Rc::new({
-                                let mut __result = Vec::new();
-                                for c in Rc::new({
-                                    let mut __result = Vec::new();
-                                    for c in item.children.clone().iter().cloned() {
-                                        if {
-                                            let mut __found = false;
-                                            for p in c.properties.clone().iter().cloned() {
-                                                if has_mock_prefix(
-                                                    crate::v1_std_core::field_init_node_name_at(
-                                                        p.clone(),
-                                                        tm.type_env.source_indices.clone(),
-                                                    ),
-                                                ) {
-                                                    __found = true;
-                                                    break;
-                                                }
-                                            }
-                                            __found
-                                        } {
-                                            __result.push(c);
-                                        }
-                                    }
-                                    __result
-                                })
-                                .iter()
-                                .cloned()
-                                {
-                                    __result.push(Rc::new(TestProjection {
-                                        module_name: crate::v1_std_core::authored_name_at(
-                                            tm.type_env.source_indices.clone(),
-                                            tm.module.clone(),
-                                        ),
-                                        service_name: crate::v1_std_core::authored_name_at(
-                                            tm.type_env.source_indices.clone(),
-                                            item.clone(),
-                                        ),
-                                        operation_name: crate::v1_std_core::authored_name_at(
-                                            tm.type_env.source_indices.clone(),
-                                            c.clone(),
-                                        ),
-                                        inferred: crate::v1_compiler_infer_types::resolved_type(
-                                            c.clone(),
-                                        ),
-                                        params: c.params.clone(),
-                                        mock_field_inits: Rc::new({
-                                            let mut __result = Vec::new();
-                                            for p in c.properties.clone().iter().cloned() {
-                                                if has_mock_prefix(
-                                                    crate::v1_std_core::field_init_node_name_at(
-                                                        p.clone(),
-                                                        tm.type_env.source_indices.clone(),
-                                                    ),
-                                                ) {
-                                                    __result.push(p);
-                                                }
-                                            }
-                                            __result
-                                        }),
-                                        source_indices: tm.type_env.source_indices.clone(),
-                                        type_env: tm.type_env.clone(),
-                                    }));
-                                }
-                                __result
-                            }))
-                            .iter()
-                            .cloned(),
-                        );
-                    }
-                    __result
-                }))
-                .iter()
-                .cloned(),
-            );
+            __result.extend((*{
+        let indices = tm.type_env.source_indices.clone();
+let projections = Rc::new({ let mut __result = Vec::new(); for item in Rc::new({ let mut __result = Vec::new(); for item in tm.items.clone().iter().cloned() { if (item.module_item_kind.clone() == ParsedModuleItemKind::ModuleItemService) { __result.push(item); } } __result }).iter().cloned() { __result.extend((*{
+            let service_ident = sanitize_service_name(crate::v1_std_core::authored_name_at(indices.clone(), item.clone()));
+Rc::new({ let mut __result = Vec::new(); for c in item.children.clone().iter().cloned() { __result.extend((*{
+                let mocks = Rc::new({ let mut __result = Vec::new(); for p in c.properties.clone().iter().cloned() { if has_mock_prefix(crate::v1_std_core::field_init_node_name_at(p.clone(), indices.clone())) { __result.push(p); } } __result });
+if ((mocks.clone().len() as i64) == 0) {
+                    Rc::new(vec![])
+                } else {
+                    Rc::new(vec![Rc::new(TestProjection {
+    service_ident: service_ident.clone(),
+    operation_name: crate::v1_std_core::authored_name_at(indices.clone(), c.clone()),
+    inferred: crate::v1_compiler_infer_types::resolved_type(c.clone()),
+    params: c.params.clone(),
+    mock_field_inits: mocks.clone(),
+    type_env: tm.type_env.clone(),
+})])
+                }
+}).iter().cloned()); } __result })
+}).iter().cloned()); } __result });
+if ((projections.clone().len() as i64) == 0) {
+            Rc::new(vec![])
+        } else {
+            Rc::new(vec![Rc::new(ModuleTests {
+    module_name: crate::v1_std_core::authored_name_at(indices.clone(), tm.module.clone()),
+    projections: projections.clone(),
+})])
+        }
+}).iter().cloned());
         }
         __result
     })

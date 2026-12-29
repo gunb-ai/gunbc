@@ -100,11 +100,43 @@ test fn the_recheck_runs_the_rebuilt_binary_at_the_next_generation() -> Bool {
     && take(xs: skip(xs: build, n: count(build) - 2), n: 2) == ["--target-dir", "target"]
 }
 
+test fn mirror_findings_follow_their_input_order_and_keep_the_hand_roster_separate() -> Bool {
+  let hand = gunbc.heal_compare.heal_names(names: ["main.rs"])
+  let compared = gunbc.heal_compare.heal_compare_names(
+    committed: ["z.rs", "d.rs", "a.rs", "b.rs"],
+    roster: ["new.rs", "a.rs", "main.rs", "z.rs", "more.rs"], hand: hand)
+  let empty = gunbc.heal_compare.heal_compare_names(committed: ["z.rs"], roster: ["main.rs"], hand: hand)
+  match compared {
+    gunbc.heal_compare.HealCompared { added, missing, shared, all_emitted } =>
+      added == ["new.rs", "more.rs"] && missing == ["d.rs", "b.rs"] && shared == ["z.rs", "a.rs"]
+        && set_contains(all_emitted, "main.rs") && !set_contains(all_emitted, "b.rs")
+        && (match empty { gunbc.heal_compare.HealPopulationRefused { cause: _ } => true  _ => false })
+    _ => false
+  }
+}
+
+test fn the_first_hand_home_or_scan_failure_decides_each_name() -> Bool {
+  let homes = gunbc.heal_compare.heal_hand_homes(
+    names: ["one.rs", "two.rs", "three.rs"], dirs: ["first", "second", "failed", "later"],
+    scan: fn(home) {
+      if home == "first" { gunbc.heal_compare.HealScanned { names: ["one.rs"] } }
+      else if home == "second" { gunbc.heal_compare.HealScanned { names: ["one.rs", "two.rs"] } }
+      else if home == "failed" { gunbc.heal_compare.HealScanRefused { cause: "unreadable" } }
+      else { gunbc.heal_compare.HealScanned { names: ["three.rs"] } }
+    })
+  let absent = gunbc.heal_compare.heal_hand_homes(
+    names: ["new.rs"], dirs: ["first"], scan: fn(home) { gunbc.heal_compare.HealScanned { names: [home] } })
+  std.algebra.map_lookup(m: homes, key: "one.rs") == std.optional.Present { value: gunbc.heal_compare.HealHomeFound { home: "first" } }
+    && std.algebra.map_lookup(m: homes, key: "two.rs") == std.optional.Present { value: gunbc.heal_compare.HealHomeFound { home: "second" } }
+    && std.algebra.map_lookup(m: homes, key: "three.rs") == std.optional.Present { value: gunbc.heal_compare.HealHomeUnknown { cause: "unreadable" } }
+    && !std.algebra.map_contains_key(m: absent, key: "new.rs")
+}
+
 test fn an_unreadable_emitted_hand_file_cannot_be_skipped() -> Bool {
   let name = "hand.rs"
-  let seen = gunbc.heal_compare.heal_hand_read_failure(basename: name, emitted: [name], declared_divergent: false, cause: "read refused")
-  let ordinary = gunbc.heal_compare.heal_hand_read_failure(basename: name, emitted: [], declared_divergent: false, cause: "missing")
-  let declared = gunbc.heal_compare.heal_hand_read_failure(basename: name, emitted: [], declared_divergent: true, cause: "missing")
+  let seen = gunbc.heal_compare.heal_hand_read_failure(basename: name, emitted: gunbc.heal_compare.heal_names(names: [name]), declared_divergent: false, cause: "read refused")
+  let ordinary = gunbc.heal_compare.heal_hand_read_failure(basename: name, emitted: empty_set(), declared_divergent: false, cause: "missing")
+  let declared = gunbc.heal_compare.heal_hand_read_failure(basename: name, emitted: empty_set(), declared_divergent: true, cause: "missing")
   count(seen) == 1
     && any(seen, f => match f { gunbc.heal_check.HandMaintainedUnverifiable { basename: b, cause: c } => b == name && c == "read refused"  _ => false })
     && count(ordinary) == 0

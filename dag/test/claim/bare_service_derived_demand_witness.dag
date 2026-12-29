@@ -13,3 +13,30 @@ test data a_function_that_does_not_call_the_service_stays_pure: gunbc.instrument
 
 test data a_same_spelled_local_is_not_a_service: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(bsd_same_spelled_local_source)), "src/bsd_local_probe.rs", ["fn bsd_keeps_the_local"], ["async fn bsd_keeps_the_local"])
+
+fn bsd_service_pair() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  let sibling = concat(
+    "module bsd_sibling\nimport bsd_probe \{ bsd_does_not_call_it }\n",
+    "service Peer \{\n  operation Ping \{\n",
+    "    input \{ arg: String }\n    output \{ exit_code: Int from \"exit_code\" }\n",
+    "    readonly\n    transport shell \{ argv: [\"true\", arg] }\n",
+    "    exit \{ 0 => Unit  nonzero => Unit }\n",
+    "    mock_response \{ 0 => \{ exit_code: 0 } \"hermetic\" }\n  }\n}\n",
+    "fn peer_value() -> Int \{ bsd_does_not_call_it(x: 1) }\n")
+  gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
+    modules: [
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "bsd_probe.dag", content: bsd_service_source),
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "bsd_sibling.dag", content: sibling)
+    ],
+    entry: "bsd_sibling.dag")
+}
+
+test data same_named_operations_generate_tests_only_in_their_own_modules: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+    gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+      fixture: bsd_service_pair(), emitted_file: "tests/bsd_probe_test.rs",
+      includes: ["fn test_bsd_store_ping()"], excludes: ["test_peer_ping"]),
+    gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+      fixture: bsd_service_pair(), emitted_file: "tests/bsd_sibling_test.rs",
+      includes: ["fn test_peer_ping()"], excludes: ["test_bsd_store_ping"])
+  ])

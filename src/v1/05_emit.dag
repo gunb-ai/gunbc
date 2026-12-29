@@ -463,6 +463,35 @@ fn test_file_path(module_name: String, target: v1.compiler.artifact.RenderTarget
   concat(file_dir, conventions.file_prefix, filename, conventions.file_suffix, v1.compiler.emit_core_support.language_spec(target: target).scaffold.source_file_extension)
 }
 
+fn test_signature_with(
+  projection: v1.compiler.emit_core_support.TestProjection,
+  target: v1.compiler.artifact.RenderTarget,
+  param_type: fn(v1.std.core.Node) -> String
+) -> String {
+  let indices = projection.type_env.source_indices
+  let syntax = v1.compiler.emit_core_support.language_spec(target: target).items
+  let params = projection.params |> map(p => concat(
+    v1.std.core.param_node_name_at(n: p, source_indices: indices), syntax.param_type_sep,
+    param_type(v1.std.core.param_node_type_expr(n: p))))
+  concat("Signature: ", projection.service_ident, ".", projection.operation_name,
+    "(", params |> join(separator: syntax.param_separator), ")", syntax.return_arrow,
+    emit_node_type(n: projection.inferred, target: target, source_indices: indices))
+}
+
+fn test_signature(projection: v1.compiler.emit_core_support.TestProjection, target: v1.compiler.artifact.RenderTarget) -> String {
+  test_signature_with(projection: projection, target: target, param_type: fn(n) {
+    emit_node_type(n: n, target: target, source_indices: projection.type_env.source_indices)
+  })
+}
+
+fn emit_mock_setup(projection: v1.compiler.emit_core_support.TestProjection, target: v1.compiler.artifact.RenderTarget) -> String {
+  let indices = projection.type_env.source_indices
+  projection.mock_field_inits |> map(prop => emit_let_binding(
+    name: v1.std.core.field_init_node_name_at(n: prop, source_indices: indices),
+    value: emit_simple_expr(expr: v1.std.core.field_init_node_value(n: prop), target: target, source_indices: indices),
+    target: target)) |> join(separator: "\n")
+}
+
 fn escape_rust_interp_text(s: String) -> String {
   extdeps.languages.string_literal.escape_cooked_interp_string_literal_body(s: s, pairs: extdeps.languages.rust.string_literal.rust_string_interp_escape_pairs)
 }

@@ -7,7 +7,9 @@ pub use crate::v1_compiler_artifact::RenderTarget;
 use crate::v1_compiler_artifact::RenderTarget::*;
 pub use crate::v1_compiler_emit::BoundOperation;
 use crate::v1_compiler_emit::BoundOperation::*;
-pub use crate::v1_compiler_emit_core_support::{EmitResult, EmittedCarrierBinding, TestProjection};
+pub use crate::v1_compiler_emit_core_support::{
+    EmitResult, EmittedCarrierBinding, ModuleTests, TestProjection,
+};
 pub use crate::v1_compiler_infer::InferScope;
 pub use crate::v1_compiler_infer_env::TypeEnv;
 pub use crate::v1_compiler_infer_items::{ItemInfo, ResolvedGraph, TypedModule};
@@ -57,8 +59,6 @@ pub fn emit_go(typed: Rc<ResolvedGraph>) -> Rc<EmitResult> {
             });
         }
         let registry = typed.item_registry.clone();
-        let test_projections =
-            crate::v1_compiler_emit_core_support::extract_test_projections(typed.clone());
         let module_files = Rc::new({
             let mut __result = Vec::new();
             for tm in typed.modules.clone().iter().cloned() {
@@ -68,38 +68,12 @@ pub fn emit_go(typed: Rc<ResolvedGraph>) -> Rc<EmitResult> {
         });
         let test_files = Rc::new({
             let mut __result = Vec::new();
-            for f in Rc::new({
-                let mut __result = Vec::new();
-                for tm in typed.modules.clone().iter().cloned() {
-                    __result.push(emit_go_test_file(
-                        crate::v1_std_core::authored_name_at(
-                            tm.type_env.source_indices.clone(),
-                            tm.module.clone(),
-                        ),
-                        Rc::new({
-                            let mut __result = Vec::new();
-                            for p in test_projections.iter().cloned() {
-                                if (p.module_name.clone()
-                                    == crate::v1_std_core::authored_name_at(
-                                        tm.type_env.source_indices.clone(),
-                                        tm.module.clone(),
-                                    ))
-                                {
-                                    __result.push(p);
-                                }
-                            }
-                            __result
-                        }),
-                    ));
-                }
-                __result
-            })
-            .iter()
-            .cloned()
+            for tests in
+                crate::v1_compiler_emit_core_support::extract_test_projections(typed.clone())
+                    .iter()
+                    .cloned()
             {
-                if (v1_rt::string_length(&f.content.clone()) > 0) {
-                    __result.push(f);
-                }
+                __result.push(emit_go_test_file(tests.clone()));
             }
             __result
         });
@@ -149,132 +123,38 @@ pub fn emit_go_mod(module_name: String) -> Rc<TextFile> {
     }
 }
 
-pub fn go_mock_expr_uses_fmt(
-    expr: Rc<Node>,
-    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
-) -> bool {
-    {
-        let rendered =
-            crate::v1_compiler_emit::emit_simple_expr(expr, RenderTarget::Go, source_indices);
-        ((Rc::new(
-            rendered
-                .clone()
-                .split(&"fmt.Sprintf(".to_string())
-                .map(|s| s.to_string())
-                .collect::<Vec<_>>(),
-        )
-        .len() as i64)
-            > 1)
-    }
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct GoOperationTest {
+    pub text: String,
+    pub uses_fmt: bool,
 }
 
-pub fn go_test_import_block(projections: Rc<Vec<Rc<TestProjection>>>) -> String {
+pub fn emit_go_test_file(tests: Rc<ModuleTests>) -> Rc<TextFile> {
     {
-        let needs_fmt = {
+        let target = RenderTarget::Go;
+        let operations = Rc::new({
+            let mut __result = Vec::new();
+            for p in tests.projections.clone().iter().cloned() {
+                __result.push(emit_go_operation_test(p.clone()));
+            }
+            __result
+        });
+        let imports = if {
             let mut __found = false;
-            for p in projections.iter().cloned() {
-                if {
-                    let mut __found = false;
-                    for mp in p.mock_field_inits.clone().iter().cloned() {
-                        if go_mock_expr_uses_fmt(
-                            crate::v1_std_core::field_init_node_value(mp.clone()),
-                            p.source_indices.clone(),
-                        ) {
-                            __found = true;
-                            break;
-                        }
-                    }
-                    __found
-                } {
+            for op in operations.iter().cloned() {
+                if op.uses_fmt.clone() {
                     __found = true;
                     break;
                 }
             }
             __found
-        };
-        if needs_fmt.clone() {
+        } {
             "import (\n\t\"fmt\"\n\t\"testing\"\n)\n\n".to_string()
         } else {
             "import \"testing\"\n\n".to_string()
-        }
-    }
-}
-
-pub fn go_test_signature_comment(projection: Rc<TestProjection>) -> String {
-    {
-        let params_str = Rc::new({
-            let mut __result = Vec::new();
-            for p in projection.params.clone().iter().cloned() {
-                __result.push(v1_rt::concat(
-                    v1_rt::concat(
-                        crate::v1_std_core::param_node_name_at(
-                            p.clone(),
-                            projection.source_indices.clone(),
-                        ),
-                        " ".to_string(),
-                    ),
-                    crate::v1_compiler_emit::emit_node_type(
-                        crate::v1_std_core::param_node_type_expr(p.clone()),
-                        RenderTarget::Go,
-                        projection.source_indices.clone(),
-                    ),
-                ));
-            }
-            __result
-        })
-        .join(&", ".to_string());
-        v1_rt::concat(
+        };
+        let content = v1_rt::concat(
             v1_rt::concat(
-                v1_rt::concat(
-                    v1_rt::concat(
-                        v1_rt::concat(
-                            v1_rt::concat(
-                                v1_rt::concat(
-                                    "// Signature: ".to_string(),
-                                    crate::v1_compiler_emit_core_support::sanitize_service_name(
-                                        projection.service_name.clone(),
-                                    ),
-                                ),
-                                ".".to_string(),
-                            ),
-                            projection.operation_name.clone(),
-                        ),
-                        "(".to_string(),
-                    ),
-                    params_str.clone(),
-                ),
-                ") ".to_string(),
-            ),
-            crate::v1_compiler_emit::emit_node_type(
-                projection.inferred.clone(),
-                RenderTarget::Go,
-                projection.source_indices.clone(),
-            ),
-        )
-    }
-}
-
-pub fn emit_go_test_file(
-    module_name: String,
-    projections: Rc<Vec<Rc<TestProjection>>>,
-) -> Rc<TextFile> {
-    if ((projections.clone().len() as i64) == 0) {
-        Rc::new(crate::v1_std_core::TextFile {
-            path: "<none>".to_string(),
-            content: "".to_string(),
-        })
-    } else {
-        {
-            let package_name = go_package_name(module_name.clone());
-            let tests_str = Rc::new({
-                let mut __result = Vec::new();
-                for p in projections.iter().cloned() {
-                    __result.push(emit_go_operation_test(p.clone(), 0));
-                }
-                __result
-            })
-            .join(&"\n\n".to_string());
-            let content = v1_rt::concat(
                 v1_rt::concat(
                     v1_rt::concat(
                         v1_rt::concat(
@@ -283,94 +163,63 @@ pub fn emit_go_test_file(
                                     v1_rt::concat(
                                         v1_rt::concat(
                                             v1_rt::concat(
-                                                v1_rt::concat(
-                                                    "// Generated tests -- do not edit.\n"
-                                                        .to_string(),
-                                                    "// Source module: ".to_string(),
-                                                ),
-                                                module_name.clone(),
+                                                "// Generated tests -- do not edit.\n".to_string(),
+                                                "// Source module: ".to_string(),
                                             ),
-                                            "\n\n".to_string(),
+                                            tests.module_name.clone(),
                                         ),
-                                        crate::v1_compiler_emit_core_support::language_spec(
-                                            RenderTarget::Go,
-                                        )
-                                        .items
-                                        .module_keyword
-                                        .clone(),
+                                        "\n\n".to_string(),
                                     ),
-                                    " ".to_string(),
+                                    crate::v1_compiler_emit_core_support::language_spec(
+                                        target.clone(),
+                                    )
+                                    .items
+                                    .module_keyword
+                                    .clone(),
                                 ),
-                                package_name.clone(),
+                                " ".to_string(),
                             ),
-                            "\n\n".to_string(),
+                            go_package_name(tests.module_name.clone()),
                         ),
-                        go_test_import_block(projections.clone()),
+                        "\n\n".to_string(),
                     ),
-                    tests_str.clone(),
+                    imports.clone(),
                 ),
-                "\n".to_string(),
-            );
-            Rc::new(crate::v1_std_core::TextFile {
-                path: crate::v1_compiler_emit::test_file_path(
-                    module_name.clone(),
-                    RenderTarget::Go,
-                ),
-                content: content.clone(),
-            })
-        }
+                Rc::new({
+                    let mut __result = Vec::new();
+                    for op in operations.iter().cloned() {
+                        __result.push(op.text.clone());
+                    }
+                    __result
+                })
+                .join(&"\n\n".to_string()),
+            ),
+            "\n".to_string(),
+        );
+        Rc::new(crate::v1_std_core::TextFile {
+            path: crate::v1_compiler_emit::test_file_path(
+                tests.module_name.clone(),
+                target.clone(),
+            ),
+            content: content.clone(),
+        })
     }
 }
 
-pub fn emit_go_operation_test(projection: Rc<TestProjection>, depth: i64) -> String {
+pub fn emit_go_operation_test(projection: Rc<TestProjection>) -> Rc<GoOperationTest> {
     {
+        let target = RenderTarget::Go;
         let test_name = crate::v1_compiler_emit_core_support::test_function_name(
             projection.clone(),
-            RenderTarget::Go,
+            target.clone(),
         );
-        let struct_name = crate::v1_compiler_emit_core_support::sanitize_service_name(
-            projection.service_name.clone(),
-        );
-        let indent =
-            crate::v1_compiler_emit_core_support::make_indent(v1_rt::int_add(depth.clone(), 1));
-        let mock_setup = Rc::new({
-            let mut __result = Vec::new();
-            for mp in projection.mock_field_inits.clone().iter().cloned() {
-                __result.push(emit_go_mock_prop_setup(
-                    mp.clone(),
-                    v1_rt::int_add(depth.clone(), 1),
-                    projection.source_indices.clone(),
-                ));
-            }
-            __result
-        })
-        .join(&"\n".to_string());
-        v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(crate::v1_compiler_emit_core_support::language_spec(RenderTarget::Go).items.func_keyword.clone(), " ".to_string()), test_name.clone()), "(t *testing.T) {\n".to_string()), indent.clone()), go_test_signature_comment(projection.clone())), "\n".to_string()), indent.clone()), "_ = ".to_string()), struct_name.clone()), "{}\n".to_string()), indent.clone()), mock_setup.clone()), "\n".to_string()), indent.clone()), "// TODO: add dry-run support to Go service emission for full invocation tests\n".to_string()), "}".to_string())
+        let indent = crate::v1_compiler_emit_core_support::make_indent(1);
+        let setup = crate::v1_compiler_emit::emit_mock_setup(projection.clone(), target.clone());
+        Rc::new(GoOperationTest {
+    uses_fmt: v1_rt::string_contains(&setup, "fmt.Sprintf(".to_string()),
+    text: v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(crate::v1_compiler_emit_core_support::language_spec(target.clone()).items.func_keyword.clone(), " ".to_string()), test_name.clone()), "(t *testing.T) {\n".to_string()), indent.clone()), "// ".to_string()), crate::v1_compiler_emit::test_signature(projection.clone(), target.clone())), "\n".to_string()), indent.clone()), "_ = ".to_string()), projection.service_ident.clone()), "{}\n".to_string()), indent.clone()), setup.clone()), "\n".to_string()), indent.clone()), "// TODO: add dry-run support to Go service emission for full invocation tests\n".to_string()), "}".to_string()),
+})
     }
-}
-
-pub fn emit_go_mock_prop_setup(
-    mock_prop: Rc<Node>,
-    depth: i64,
-    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
-) -> String {
-    v1_rt::concat(
-        v1_rt::concat(
-            crate::v1_compiler_emit::emit_ident(
-                crate::v1_std_core::field_init_node_name_at(
-                    mock_prop.clone(),
-                    source_indices.clone(),
-                ),
-                RenderTarget::Go,
-            ),
-            " := ".to_string(),
-        ),
-        crate::v1_compiler_emit::emit_simple_expr(
-            crate::v1_std_core::field_init_node_value(mock_prop.clone()),
-            RenderTarget::Go,
-            source_indices.clone(),
-        ),
-    )
 }
 
 pub fn emit_go_module(

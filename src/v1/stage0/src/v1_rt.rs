@@ -315,7 +315,16 @@ pub trait VecJoin {
 
 impl VecJoin for Vec<String> {
     fn join(&self, sep: &str) -> String {
-        self.iter().cloned().collect::<std::vec::Vec<_>>().join(sep)
+        let bytes =
+            self.iter().map(String::len).sum::<usize>() + self.len().saturating_sub(1) * sep.len();
+        let mut text = String::with_capacity(bytes);
+        for (i, field) in self.iter().enumerate() {
+            if i != 0 {
+                text.push_str(sep);
+            }
+            text.push_str(field);
+        }
+        text
     }
 }
 
@@ -553,6 +562,7 @@ fn concat_separated_answers_the_declared_fold_on_every_shape() {
     assert_eq!(joined(&["a", "b", "c"], ", "), "a, b, c", "order is kept");
     assert_eq!(joined(&["a", "b"], ""), "ab", "no separator between them");
     assert_eq!(joined(&["", ""], "|"), "|", "empty fields join too");
+    assert_eq!(joined(&["", "é", "", "雪"], "→"), "→é→→雪");
 }
 
 #[test]

@@ -307,11 +307,12 @@ fn prepare_programs(roots: &[String], paths: &[String]) -> Status {
             source_indices,
             super::execution_mode_for(None, false, true),
         );
-        if crate::v1_interpreter::declared_parameter_names(&ctx, &pair[1]).is_none() {
-            eprintln!("prepare-programs: {} has no function {}", pair[0], pair[1]);
-            return Err(ExitCode::FAILURE);
-        }
-        Ok(())
+        super::command_function_designations(&ctx, &pair[0], &pair[1..])
+            .map(|_| ())
+            .map_err(|cause| {
+                eprintln!("prepare-programs: {cause}");
+                ExitCode::FAILURE
+            })
     };
     // A hit is already a verified readback. Only a subsequent resolve can write
     // and evict it. Retain keys, never multiple live graphs, and recheck the

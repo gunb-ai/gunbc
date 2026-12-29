@@ -2318,17 +2318,7 @@ fn rust_serde_rename_template_text() -> String {
 }
 
 fn rust_test_file_path(module_name: String) -> String {
-  let conventions = v1.compiler.languages.test_conventions_for_target(target: v1.compiler.artifact.Rust)
-  let file_dir = match conventions.file_dir {
-    Present { value: dir } => dir
-    Absent => ""
-  }
-  let filename = gunbc.rust_emitted_edge.module_to_filename(name: module_name)
-  concat(file_dir, conventions.file_prefix, filename, conventions.file_suffix, rust_source_ext())
-}
-
-fn rust_test_name(projection: v1.compiler.emit_core_support.TestProjection) -> String {
-  v1.compiler.emit_core_support.test_function_name(projection: projection, target: v1.compiler.artifact.Rust)
+  v1.compiler.emit.test_file_path(module_name: module_name, target: v1.compiler.artifact.Rust)
 }
 
 fn rust_async_test_decorator() -> String {
@@ -2760,7 +2750,6 @@ type EmitRustContext {
   anonymous_record_diags: List<v1.std.core.ErrorNode>
   effectful_recursion_diags: List<v1.std.core.ErrorNode>
   svc_module_map: Map<String, String>
-  test_projections: List<v1.compiler.emit_core_support.TestProjection>
   export_sets: Map<String, Map<String, Bool>>
   module_index: ModuleIndex
   unlisted_type_names_by_module: Map<String, List<ReferenceDerivedNameOccurrence>>
@@ -2852,7 +2841,6 @@ fn build_emit_rust_context(typed: v1.compiler.infer_items.ResolvedGraph, declara
       map_insert(a, v1.std.core.authored_name_at(source_indices: tm.type_env.source_indices, node: svc), mod_filename)
     )
   )
-  let test_projections = v1.compiler.emit_core_support.extract_test_projections(typed: typed)
   let export_sets = build_module_export_sets(modules: typed.modules)
   let unlisted_type_names_by_module = group_unlisted_type_names(diags: typed.diagnostics)
   EmitRustContext {
@@ -2862,7 +2850,6 @@ fn build_emit_rust_context(typed: v1.compiler.infer_items.ResolvedGraph, declara
     anonymous_record_diags: anonymous_record_diags,
     effectful_recursion_diags: effectful_recursion_diags,
     svc_module_map: svc_module_map,
-    test_projections: test_projections,
     export_sets: export_sets,
     module_index: module_index,
     unlisted_type_names_by_module: unlisted_type_names_by_module,
@@ -2913,34 +2900,34 @@ fn emit_rust_selected(typed: v1.compiler.infer_items.ResolvedGraph, declarations
   if shared_consistency_diags |> count > 0 {
     return v1.compiler.emit_core_support.EmitResult { files: [], diagnostics: shared_consistency_diags, emitted_edges: [], rust_crates: [] }
   }
-  let test_projections = ctx.test_projections
-  let module_emissions = typed.modules
-    |> filter(tm => rust_module_render_selection_renders(
-      selection: selection,
-      module_name: v1.std.core.authored_name_at(source_indices: tm.type_env.source_indices, node: tm.module)))
+  let selected_paths = rust_selected_module_paths(selection: selection)
+  let rendered_modules = match selected_paths {
+    Absent => typed.modules
+    Present { value: paths } => typed.modules |> filter(tm =>
+      set_contains(paths, rust_module_emit_path(
+        module_name: v1.std.core.authored_name_at(source_indices: tm.type_env.source_indices, node: tm.module))))
+  }
+  let module_emissions = rendered_modules
     |> map(tm => emit_module_full_with_dispositions(typed_module: tm, ctx: ctx, typed_modules: typed.modules))
-  let published_module_emissions = module_emissions |> filter(e =>
-    (e.module_refusals |> filter(r => v1.std.core.is_error_diagnostic(d: r.diagnostic)) |> count) == 0)
   let unpublished_module_paths = module_emissions
-    |> filter(e => (e.module_refusals |> filter(r => v1.std.core.is_error_diagnostic(d: r.diagnostic)) |> count) > 0)
-    |> map(e => e.file.path)
+    |> filter(e => e.module_refusals |> any(r => v1.std.core.is_error_diagnostic(d: r.diagnostic)))
+    |> fold(init: empty_set(), f: (paths, e) => set_insert(paths, e.file.path))
+  let published_module_emissions = module_emissions |> filter(e => !set_contains(unpublished_module_paths, e.file.path))
   let module_files = published_module_emissions |> map(e => e.file)
   let module_refusals = module_emissions |> flat_map(e => e.module_refusals)
   let module_paths = typed.modules
     |> map(tm => rust_module_emit_path(
       module_name: v1.std.core.authored_name_at(source_indices: tm.type_env.source_indices, node: tm.module)))
-    |> filter(path => (unpublished_module_paths |> filter(p => p == path) |> count) == 0)
-  let test_module_names = typed.modules
-    |> map(tm => v1.std.core.authored_name_at(source_indices: tm.type_env.source_indices, node: tm.module))
-    |> filter(name =>
-      ((test_projections |> filter(p => p.module_name == name)) |> count > 0)
-      && ((unpublished_module_paths |> filter(p => p == rust_module_emit_path(module_name: name)) |> count) == 0))
-  let test_file_paths = test_module_names |> map(name => rust_test_file_path(module_name: name))
-  let test_files = test_module_names
-    |> filter(name => rust_module_render_selection_renders(selection: selection, module_name: name))
-    |> map(name => emit_test_file(
-      module_name: name,
-      projections: test_projections |> filter(p => p.module_name == name)))
+    |> filter(path => !set_contains(unpublished_module_paths, path))
+  let test_modules = v1.compiler.emit_core_support.extract_test_projections(typed: typed)
+    |> filter(tests => !set_contains(unpublished_module_paths, rust_module_emit_path(module_name: tests.module_name)))
+  let test_file_paths = test_modules |> map(tests => rust_test_file_path(module_name: tests.module_name))
+  let rendered_tests = match selected_paths {
+    Absent => test_modules
+    Present { value: paths } => test_modules |> filter(tests =>
+      set_contains(paths, rust_module_emit_path(module_name: tests.module_name)))
+  }
+  let test_files = rendered_tests |> map(tests => emit_test_file(tests: tests))
   let has_services = v1.compiler.emit.has_service_items(typed: typed)
   let has_pipeline = compiler_pipeline_entry_is_retained_host(modules: typed.modules)
   let crate_name = if has_pipeline { "v1_compiler" } else { "v1_compiled" }
@@ -3004,7 +2991,7 @@ fn emit_rust_selected(typed: v1.compiler.infer_items.ResolvedGraph, declarations
     cli_host_boundary_file |> map(f => f.path),
     test_file_paths
   )
-    let lib_rs_admission = admit_lib_rs_module_owners(
+  let lib_rs_admission = admit_lib_rs_module_owners(
     all_module_paths: all_mod_paths,
     written_module_paths: concat(
       shared_codec_impls_file |> map(f => f.path),
@@ -3144,11 +3131,13 @@ fn rust_module_emit_path(module_name: String) -> String {
   concat(rust_source_root(), gunbc.rust_emitted_edge.rust_module_emit_filename(module_name: module_name), rust_source_ext())
 }
 
-fn rust_module_render_selection_renders(selection: v1.compiler.artifact.RustModuleRenderSelection, module_name: String) -> Bool {
+fn rust_selected_module_paths(selection: v1.compiler.artifact.RustModuleRenderSelection) -> Set<String>? {
   match selection {
-    v1.compiler.artifact.RenderEveryModule => true
-    v1.compiler.artifact.RenderSelectedMirrors { basenames: basenames } =>
-      basenames |> any(b => b == concat(gunbc.rust_emitted_edge.rust_module_emit_filename(module_name: module_name), rust_source_ext()))
+    v1.compiler.artifact.RenderEveryModule => none
+    v1.compiler.artifact.RenderSelectedMirrors { basenames } => {
+      let root = rust_source_root()
+      Present { value: basenames |> fold(init: empty_set(), f: (paths, name) => set_insert(paths, concat(root, name))) }
+    }
   }
 }
 
@@ -17362,54 +17351,36 @@ fn emit_data_def_body(type_node: v1.std.core.Node, value: v1.std.core.Node, regi
   }
 }
 
-fn emit_test_file(module_name: String, projections: List<v1.compiler.emit_core_support.TestProjection>) -> v1.std.core.TextFile {
-  let depth = 0
-  let test_fns = projections
-    |> map(p => emit_operation_test(projection: p, depth: depth + 1))
-  if test_fns |> count == 0 {
-    v1.std.core.TextFile { path: "<none>", content: "" }
-  } else {
-    let filename = gunbc.rust_emitted_edge.module_to_filename(name: module_name)
-    let tests_str = test_fns |> join(separator: "\n\n")
-    let content = concat("// Generated tests -- do not edit.\n",
-      "// Source module: ", module_name, "\n\n",
-      "#[cfg(test)]\nmod tests {\n",
-      "    use super::*;\n\n",
-      v1.compiler.emit_core_support.make_indent(level: depth + 1),tests_str, "\n",
-      "}\n")
-    v1.std.core.TextFile { path: rust_test_file_path(module_name: module_name), content: content }
-  }
+fn emit_test_file(tests: v1.compiler.emit_core_support.ModuleTests) -> v1.std.core.TextFile {
+  let tests_str = tests.projections
+    |> map(p => emit_operation_test(projection: p))
+    |> join(separator: "\n\n")
+  let content = concat("// Generated tests -- do not edit.\n",
+    "// Source module: ", tests.module_name, "\n\n",
+    "#[cfg(test)]\nmod tests {\n",
+    "    use super::*;\n\n",
+    v1.compiler.emit_core_support.make_indent(level: 1), tests_str, "\n",
+    "}\n")
+  v1.std.core.TextFile { path: rust_test_file_path(module_name: tests.module_name), content: content }
 }
 
-fn rust_test_signature_comment(projection: v1.compiler.emit_core_support.TestProjection) -> String {
-  let params_str = projection.params
-    |> map(p => concat(v1.std.core.param_node_name_at(n: p, source_indices: projection.source_indices), ": ", emit_rust_param_type(n: v1.std.core.param_node_type_expr(n: p), generic_param_names: [], shared_types: v1.compiler.infer_emit_info.empty_shared_types(), source_indices: projection.source_indices, variant_to_enum: empty_map(), env: projection.type_env, fn_param_needs_static: false)))
-    |> join(separator: ", ")
-  concat(
-    "// Signature: ",
-    v1.compiler.emit_core_support.sanitize_service_name(name: projection.service_name), ".",
-    projection.operation_name,
-    "(",
-    params_str,
-    ") -> ",
-    v1.compiler.emit.emit_node_type(n: projection.inferred, target: v1.compiler.artifact.Rust, source_indices: projection.source_indices))
-}
-
-fn emit_operation_test(projection: v1.compiler.emit_core_support.TestProjection, depth: Int) -> String {
-  let test_name = rust_test_name(projection: projection)
-  let struct_name = v1.compiler.emit_core_support.sanitize_service_name(name: projection.service_name)
+fn emit_operation_test(projection: v1.compiler.emit_core_support.TestProjection) -> String {
+  let target = v1.compiler.artifact.Rust
+  let indices = projection.type_env.source_indices
+  let test_name = v1.compiler.emit_core_support.test_function_name(projection: projection, target: target)
+  let signature = v1.compiler.emit.test_signature_with(projection: projection, target: target, param_type: fn(n) {
+    emit_rust_param_type(n: n, generic_param_names: [], shared_types: v1.compiler.infer_emit_info.empty_shared_types(),
+      source_indices: indices, variant_to_enum: empty_map(), env: projection.type_env, fn_param_needs_static: false)
+  })
   let op_method = v1.compiler.emit_core_support.to_snake(name: projection.operation_name)
-  let indent = v1.compiler.emit_core_support.make_indent(level: depth + 1)
-  let param_args = projection.params |> map(p =>
-    emit_rust_default_value(param: p, source_indices: projection.source_indices)
-  )
-  let args_str = param_args |> join(separator: ", ")
-  let call_args = if args_str == "" { "" } else { args_str }
+  let indent = v1.compiler.emit_core_support.make_indent(level: 2)
+  let call_args = projection.params |> map(p =>
+    emit_rust_default_value(param: p, source_indices: indices)) |> join(separator: ", ")
   concat(rust_async_test_decorator(), "\nasync fn ", test_name, "() {\n",
-    indent, rust_test_signature_comment(projection: projection), "\n",
-    indent, "let service = ", struct_name, "::new(crate::dry_run::DryRunMode(true));\n",
-    indent, "let result = service.", v1.compiler.emit.emit_ident(name: op_method, target: v1.compiler.artifact.Rust), "(", call_args, ").await;\n",
-    indent, "assert!(result.is_ok(), \"", struct_name, ".", projection.operation_name, " should succeed in dry-run mode: {:?}\", result.err());\n",
+    indent, "// ", signature, "\n",
+    indent, "let service = ", projection.service_ident, "::new(crate::dry_run::DryRunMode(true));\n",
+    indent, "let result = service.", v1.compiler.emit.emit_ident(name: op_method, target: target), "(", call_args, ").await;\n",
+    indent, "assert!(result.is_ok(), \"", projection.service_ident, ".", projection.operation_name, " should succeed in dry-run mode: {:?}\", result.err());\n",
     "}")
 }
 
@@ -17918,13 +17889,19 @@ fn cli_dispatch_host_method_name(sub: gunbc.cli_dispatch_surface.CliSubcommandRo
 fn emit_generated_dispatch_match_arm(sub: gunbc.cli_dispatch_surface.CliSubcommandRow, crate_name: String, executor_name: String) -> DispatchArmFacts {
   let fields = gunbc.cli_dispatch_surface.modeled_subcommand_bound_fields(sub: sub)
   let binds = fields |> join(separator: ", ")
-  let call_args = fields |> join(separator: ", ")
   match cli_dispatch_host_method_name(sub: sub) {
-    Present { value: method } => DispatchArmFacts {
-      text: concat(
-        "        (Commands::", sub.variant, if binds == "" { "" } else { concat(" { ", binds, " }") }, ", _)" ,
-        " => ", executor_name, ".", method, "(", call_args, "),"),
-      crate_targets: [] }
+    Present { value: method } => {
+      let pattern = if sub.variant == gunbc.cli_dispatch_surface.cli_run_variant {
+        let roots = gunbc.cli_dispatch_surface.cli_run_source_roots_field
+        let entry_fields = fields |> filter(field => field != roots)
+        concat(" { targets: TargetArgs { ", roots, ", .. }, ", entry_fields |> join(separator: ", "), " }")
+      } else if sub.realization == gunbc.cli_dispatch_surface.CliInvokesBoundTargetProducer {
+        concat("(TargetArgs { ", binds, " })")
+      } else if binds == "" { "" } else { concat(" { ", binds, " }") }
+      DispatchArmFacts {
+        text: concat("        (Commands::", sub.variant, pattern, ", _) => ", executor_name, ".", method, "(", binds, "),"),
+        crate_targets: [] }
+    }
     Absent => match sub.realization {
       gunbc.cli_dispatch_surface.CliRefusesUnwired { successor } => DispatchArmFacts {
         text: concat(
@@ -17943,7 +17920,16 @@ fn emit_generated_dispatch_match_arm(sub: gunbc.cli_dispatch_surface.CliSubcomma
 }
 
 fn emit_gunbc_cli_dispatch_generated_with_executor_name(crate_name: String, rows: List<gunbc.cli_dispatch_surface.CliSubcommandRow>, executor_name: String) -> GeneratedFileFacts {
-  let variants = rows |> map(sub => emit_modeled_subcommand_variant(sub: sub, depth: 0)) |> join(separator: "\n")
+  let variants = rows |> map(sub => emit_modeled_subcommand_variant(sub: sub)) |> join(separator: "\n")
+  let producers = rows |> filter(sub => sub.realization == gunbc.cli_dispatch_surface.CliInvokesBoundTargetProducer)
+  let target_args = producers |> map(sub => concat("#[derive(clap::Args)]\npub struct TargetArgs {\n", emit_modeled_cli_fields(sub: sub, depth: 1), "}\n\n"))
+    |> join(separator: "")
+  let target_dispatch = producers |> map(sub => concat(
+    "    let command = match command {\n",
+    "        Commands::", gunbc.cli_dispatch_surface.cli_run_variant, " { targets, .. } if !targets.",
+    gunbc.cli_dispatch_surface.cli_target_patterns_field, ".is_empty() => Commands::", sub.variant, "(targets),\n",
+    "        other => other,\n",
+    "    };\n")) |> join(separator: "")
   let host_methods = rows |> flat_map(sub => match cli_dispatch_host_method_name(sub: sub) {
     Present { value: method } => [emit_cli_dispatch_host_method(sub: sub, method: method)]
     Absent => []
@@ -17959,9 +17945,12 @@ fn emit_gunbc_cli_dispatch_generated_with_executor_name(crate_name: String, rows
         "// Authority: gunbc.cli_dispatch_surface.\n\n",
         "use clap::\{Parser, Subcommand};\n\n",
         emit_cli_root_struct(binary_name: gunbc.cli_dispatch_surface.gunbc_cli_binary_name(), about: gunbc.cli_dispatch_surface.gunbc_cli_about(), public: true), "\n\n",
+        target_args,
         "#[derive(Subcommand)]\npub enum Commands {\n", variants, "\n}\n\n",
         "pub trait CliDispatchHost {\n", host_methods, "}\n\n",
-        "pub fn dispatch<H: CliDispatchHost>(command: Commands, dry_run: bool, ", executor_name, ": &H) -> ! {\n    match (command, dry_run) {\n",
+        "pub fn dispatch<H: CliDispatchHost>(command: Commands, dry_run: bool, ", executor_name, ": &H) -> ! {\n",
+        target_dispatch,
+        "    match (command, dry_run) {\n",
         arms, "\n    }\n}\n")
     },
     crate_targets: crate_targets
@@ -19035,7 +19024,7 @@ fn emit_main_rs(modules: List<v1.compiler.infer_items.TypedModule>, crate_name: 
       "}\n\n",
       "fn parse_cli() -> ", crate_name, "::gunbc_cli_dispatch_generated::Cli {\n",
       "    let mut command = cli_command();\n",
-      "    let mut matches = command.clone().get_matches();\n",
+      "    let mut matches = command.get_matches_mut();\n",
       "    match <", crate_name, "::gunbc_cli_dispatch_generated::Cli as clap::FromArgMatches>::from_arg_matches_mut(\n",
       "        &mut matches,\n",
       "    ) {\n",
@@ -21340,27 +21329,36 @@ fn emit_cli_root_struct(binary_name: String, about: String, public: Bool) -> Str
   )
 }
 
-fn emit_modeled_subcommand_variant(sub: gunbc.cli_dispatch_surface.CliSubcommandRow, depth: Int) -> String {
-  let doc_lines = sub.doc |> map(d => concat("/// ", d))
-  let doc_str = if doc_lines |> count == 0 {
-    ""
+fn emit_modeled_subcommand_variant(sub: gunbc.cli_dispatch_surface.CliSubcommandRow) -> String {
+  let doc = sub.doc |> map(d => concat("    /// ", d, "\n")) |> join(separator: "")
+  if sub.realization == gunbc.cli_dispatch_surface.CliInvokesBoundTargetProducer {
+    concat(doc, "    #[command(hide = true, mut_arg(\"", gunbc.cli_dispatch_surface.cli_target_patterns_field,
+      "\", |arg| arg.required(true)))]\n    ", sub.variant, "(TargetArgs),")
   } else {
-    concat(doc_lines |> join(separator: concat("\n", v1.compiler.emit_core_support.make_indent(level: depth + 1))), "\n")
+    let fields = emit_modeled_cli_fields(sub: sub, depth: 2)
+    let body = if fields == "" { "," } else { concat(" {\n", fields, "    },") }
+    concat(doc, "    ", sub.variant, body)
   }
-  let emitted_operands = gunbc.cli_dispatch_surface.cli_subcommand_generated_dispatch_operands(sub: sub)
-  let emitted_options = gunbc.cli_dispatch_surface.cli_subcommand_generated_dispatch_options(sub: sub)
-  if (emitted_operands |> count == 0) && (emitted_options |> count == 0) {
-    concat(doc_str, v1.compiler.emit_core_support.make_indent(level: depth + 1), sub.variant, ",")
-  } else {
-    let operand_fields = emitted_operands |> map(operand => emit_modeled_operand_field(operand: operand, depth: depth + 2))
-    let option_fields = emitted_options |> map(opt => emit_modeled_option_field(opt: opt, depth: depth + 2))
-    let field_str = concat(operand_fields, option_fields) |> join(separator: "")
-    concat(
-      doc_str,
-      v1.compiler.emit_core_support.make_indent(level: depth + 1), sub.variant, " {\n",
-      field_str,
-      v1.compiler.emit_core_support.make_indent(level: depth + 1), "},")
-  }
+}
+
+fn emit_modeled_cli_fields(sub: gunbc.cli_dispatch_surface.CliSubcommandRow, depth: Int) -> String {
+  let roots = gunbc.cli_dispatch_surface.cli_run_source_roots_field
+  let patterns = gunbc.cli_dispatch_surface.cli_target_patterns_field
+  let entry = sub.variant == gunbc.cli_dispatch_surface.cli_run_variant
+  let target = sub.realization == gunbc.cli_dispatch_surface.CliInvokesBoundTargetProducer
+  let operands = gunbc.cli_dispatch_surface.cli_subcommand_generated_dispatch_operands(sub: sub)
+    |> map(operand => emit_modeled_operand_field(operand: operand, depth: depth))
+  let options = gunbc.cli_dispatch_surface.cli_subcommand_generated_dispatch_options(sub: sub)
+    |> filter(opt => !entry || opt.field != roots)
+    |> map(opt => {
+      let relation = if entry { concat(", conflicts_with = \"", patterns, "\"") }
+        else if target && opt.field != roots { concat(", requires = \"", patterns, "\"") } else { "" }
+      emit_modeled_option_field(opt: opt, depth: depth, relation: relation)
+    })
+  concat(
+    concat(operands, options) |> join(separator: ""),
+    if entry { "        #[command(flatten)]\n        targets: TargetArgs,\n" } else { "" }
+  )
 }
 
 fn emit_modeled_operand_field(operand: gunbc.cli_dispatch_surface.CliOperandRow, depth: Int) -> String {
@@ -21368,16 +21366,16 @@ fn emit_modeled_operand_field(operand: gunbc.cli_dispatch_surface.CliOperandRow,
   let doc_str = operand.doc |> map(d => concat(indent, "/// ", d, "\n")) |> join(separator: "")
   match operand.arity {
     CliExactlyOneOperand => concat(doc_str, indent, "#[arg(value_name = \"", operand.placeholder, "\")]\n", indent, operand.field, ": String,\n")
-    CliOneOrMoreOperands => concat(doc_str, indent, "#[arg(value_name = \"", operand.placeholder, "\", num_args = 1..)]\n", indent, operand.field, ": Vec<String>,\n")
+    CliOneOrMoreOperands => concat(doc_str, indent, "#[arg(value_name = \"", operand.placeholder, "\", num_args = 1.., verbatim_doc_comment)]\n", indent, operand.field, ": Vec<String>,\n")
   }
 }
 
-fn emit_modeled_option_field(opt: gunbc.cli_dispatch_surface.CliOptionRow, depth: Int) -> String {
+fn emit_modeled_option_field(opt: gunbc.cli_dispatch_surface.CliOptionRow, depth: Int, relation: String) -> String {
   let indent = v1.compiler.emit_core_support.make_indent(level: depth)
   let doc_str = opt.doc |> map(d => concat(indent, "/// ", d, "\n")) |> join(separator: "")
   concat(
     doc_str,
-    indent, "#[arg(", cli_option_arg_attribute_body(opt: opt), ")]\n",
+    indent, "#[arg(", cli_option_arg_attribute_body(opt: opt), relation, ")]\n",
     indent, opt.field, ": ", cli_option_rust_type(opt: opt), ",\n")
 }
 
@@ -21663,8 +21661,8 @@ type EmitLibRsAdmission
 fn admit_lib_rs_module_owners(all_module_paths: List<String>, written_module_paths: List<String>, has_compiler_tests: Bool, standalone: Bool, partition_rows: List<gunbc.stage0.stage0_crate_partition_generated.GeneratedPartitionCrateRow>) -> EmitLibRsAdmission {
   let file_derived_names = all_module_paths |> map(lib_rs_mod_name_from_path)
   let written_names = written_module_paths |> map(lib_rs_mod_name_from_path)
-  let owner_inputs = gunbc.stage0.stage0_emitted_edge_admission.stage0_generated_partition_rows_to_owner_inputs(rows: partition_rows)
-  match gunbc.stage0.stage0_emitted_edge_admission.stage0_lib_rs_declaration_owners(declared_names: file_derived_names, written_names: written_names, has_compiler_tests: has_compiler_tests, standalone: standalone, owner_inputs: owner_inputs) {
+  let owners = gunbc.stage0.stage0_emitted_edge_admission.stage0_generated_partition_owners(rows: partition_rows)
+  match gunbc.stage0.stage0_emitted_edge_admission.stage0_lib_rs_declaration_owners(declared_names: file_derived_names, written_names: written_names, has_compiler_tests: has_compiler_tests, standalone: standalone, owners: owners) {
     gunbc.stage0.stage0_emitted_edge_admission.Stage0LibRsDeclarationOwnersRefused { module_basename: module_basename, packages: packages } =>
       EmitLibRsAdmissionRefused { module_basename: module_basename, packages: packages }
     gunbc.stage0.stage0_emitted_edge_admission.Stage0LibRsDeclarationOwnersChecked { host_shell_modules: host_shell_modules } => EmitLibRsAdmissionAdmitted {

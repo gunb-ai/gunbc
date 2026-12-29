@@ -7,7 +7,9 @@ pub use crate::v1_compiler_artifact::RenderTarget;
 use crate::v1_compiler_artifact::RenderTarget::*;
 pub use crate::v1_compiler_emit::BoundOperation;
 use crate::v1_compiler_emit::BoundOperation::*;
-pub use crate::v1_compiler_emit_core_support::{EmitResult, EmittedCarrierBinding, TestProjection};
+pub use crate::v1_compiler_emit_core_support::{
+    EmitResult, EmittedCarrierBinding, ModuleTests, TestProjection,
+};
 pub use crate::v1_compiler_infer::InferScope;
 pub use crate::v1_compiler_infer_env::TypeEnv;
 pub use crate::v1_compiler_infer_items::{ItemInfo, ResolvedGraph, TypedModule};
@@ -49,8 +51,6 @@ pub fn emit_python(typed: Rc<ResolvedGraph>) -> Rc<EmitResult> {
             });
         }
         let registry = typed.item_registry.clone();
-        let test_projections =
-            crate::v1_compiler_emit_core_support::extract_test_projections(typed.clone());
         let module_files = Rc::new({
             let mut __result = Vec::new();
             for tm in typed.modules.clone().iter().cloned() {
@@ -60,38 +60,12 @@ pub fn emit_python(typed: Rc<ResolvedGraph>) -> Rc<EmitResult> {
         });
         let test_files = Rc::new({
             let mut __result = Vec::new();
-            for f in Rc::new({
-                let mut __result = Vec::new();
-                for tm in typed.modules.clone().iter().cloned() {
-                    __result.push(emit_py_test_file(
-                        crate::v1_std_core::authored_name_at(
-                            tm.type_env.source_indices.clone(),
-                            tm.module.clone(),
-                        ),
-                        Rc::new({
-                            let mut __result = Vec::new();
-                            for p in test_projections.iter().cloned() {
-                                if (p.module_name.clone()
-                                    == crate::v1_std_core::authored_name_at(
-                                        tm.type_env.source_indices.clone(),
-                                        tm.module.clone(),
-                                    ))
-                                {
-                                    __result.push(p);
-                                }
-                            }
-                            __result
-                        }),
-                    ));
-                }
-                __result
-            })
-            .iter()
-            .cloned()
+            for tests in
+                crate::v1_compiler_emit_core_support::extract_test_projections(typed.clone())
+                    .iter()
+                    .cloned()
             {
-                if (v1_rt::string_length(&f.content.clone()) > 0) {
-                    __result.push(f);
-                }
+                __result.push(emit_py_test_file(tests.clone()));
             }
             __result
         });
@@ -186,152 +160,52 @@ pub fn emit_init_py(modules: Rc<Vec<Rc<TypedModule>>>) -> Rc<TextFile> {
     }
 }
 
-pub fn python_test_signature_comment(projection: Rc<TestProjection>) -> String {
+pub fn emit_py_test_file(tests: Rc<ModuleTests>) -> Rc<TextFile> {
     {
-        let params_str = Rc::new({
+        let tests_str = Rc::new({
             let mut __result = Vec::new();
-            for p in projection.params.clone().iter().cloned() {
-                __result.push(v1_rt::concat(
-                    v1_rt::concat(
-                        crate::v1_std_core::param_node_name_at(
-                            p.clone(),
-                            projection.source_indices.clone(),
-                        ),
-                        ": ".to_string(),
-                    ),
-                    crate::v1_compiler_emit::emit_node_type(
-                        crate::v1_std_core::param_node_type_expr(p.clone()),
-                        RenderTarget::Python,
-                        projection.source_indices.clone(),
-                    ),
-                ));
+            for p in tests.projections.clone().iter().cloned() {
+                __result.push(emit_py_operation_test(p.clone()));
             }
             __result
         })
-        .join(&", ".to_string());
-        v1_rt::concat(
+        .join(&"\n\n".to_string());
+        let content = v1_rt::concat(
             v1_rt::concat(
                 v1_rt::concat(
                     v1_rt::concat(
                         v1_rt::concat(
-                            v1_rt::concat(
-                                v1_rt::concat(
-                                    "# Signature: ".to_string(),
-                                    crate::v1_compiler_emit_core_support::sanitize_service_name(
-                                        projection.service_name.clone(),
-                                    ),
-                                ),
-                                ".".to_string(),
-                            ),
-                            projection.operation_name.clone(),
+                            "# Generated tests -- do not edit.\n".to_string(),
+                            "# Source module: ".to_string(),
                         ),
-                        "(".to_string(),
+                        tests.module_name.clone(),
                     ),
-                    params_str.clone(),
+                    "\n\n".to_string(),
                 ),
-                ") -> ".to_string(),
+                tests_str.clone(),
             ),
-            crate::v1_compiler_emit::emit_node_type(
-                projection.inferred.clone(),
-                RenderTarget::Python,
-                projection.source_indices.clone(),
-            ),
-        )
-    }
-}
-
-pub fn emit_py_test_file(
-    module_name: String,
-    projections: Rc<Vec<Rc<TestProjection>>>,
-) -> Rc<TextFile> {
-    if ((projections.clone().len() as i64) == 0) {
+            "\n".to_string(),
+        );
         Rc::new(crate::v1_std_core::TextFile {
-            path: "<none>".to_string(),
-            content: "".to_string(),
+            path: crate::v1_compiler_emit::test_file_path(
+                tests.module_name.clone(),
+                RenderTarget::Python,
+            ),
+            content: content.clone(),
         })
-    } else {
-        {
-            let tests_str = Rc::new({
-                let mut __result = Vec::new();
-                for p in projections.iter().cloned() {
-                    __result.push(emit_py_operation_test(p.clone(), 0));
-                }
-                __result
-            })
-            .join(&"\n\n".to_string());
-            let content = v1_rt::concat(
-                v1_rt::concat(
-                    v1_rt::concat(
-                        v1_rt::concat(
-                            v1_rt::concat(
-                                "# Generated tests -- do not edit.\n".to_string(),
-                                "# Source module: ".to_string(),
-                            ),
-                            module_name.clone(),
-                        ),
-                        "\n\n".to_string(),
-                    ),
-                    tests_str.clone(),
-                ),
-                "\n".to_string(),
-            );
-            Rc::new(crate::v1_std_core::TextFile {
-                path: crate::v1_compiler_emit::test_file_path(
-                    module_name.clone(),
-                    RenderTarget::Python,
-                ),
-                content: content.clone(),
-            })
-        }
     }
 }
 
-pub fn emit_py_operation_test(projection: Rc<TestProjection>, depth: i64) -> String {
+pub fn emit_py_operation_test(projection: Rc<TestProjection>) -> String {
     {
+        let target = RenderTarget::Python;
         let test_name = crate::v1_compiler_emit_core_support::test_function_name(
             projection.clone(),
-            RenderTarget::Python,
+            target.clone(),
         );
-        let indent =
-            crate::v1_compiler_emit_core_support::make_indent(v1_rt::int_add(depth.clone(), 1));
-        let mock_setup = Rc::new({
-            let mut __result = Vec::new();
-            for mp in projection.mock_field_inits.clone().iter().cloned() {
-                __result.push(emit_py_mock_prop_setup(
-                    mp.clone(),
-                    v1_rt::int_add(depth.clone(), 1),
-                    projection.source_indices.clone(),
-                ));
-            }
-            __result
-        })
-        .join(&"\n".to_string());
-        v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(crate::v1_compiler_emit_core_support::language_spec(RenderTarget::Python).items.func_keyword.clone(), " ".to_string()), test_name.clone()), "() -> None:\n".to_string()), indent.clone()), python_test_signature_comment(projection.clone())), "\n".to_string()), indent.clone()), mock_setup.clone()), "\n".to_string()), indent.clone()), "# TODO: add dry-run support to Python service emission for full invocation tests\n".to_string()), indent.clone()), "assert True  # mock data setup verified\n".to_string())
+        let indent = crate::v1_compiler_emit_core_support::make_indent(1);
+        v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(crate::v1_compiler_emit_core_support::language_spec(target.clone()).items.func_keyword.clone(), " ".to_string()), test_name.clone()), "() -> None:\n".to_string()), indent.clone()), "# ".to_string()), crate::v1_compiler_emit::test_signature(projection.clone(), target.clone())), "\n".to_string()), indent.clone()), crate::v1_compiler_emit::emit_mock_setup(projection.clone(), target.clone())), "\n".to_string()), indent.clone()), "# TODO: add dry-run support to Python service emission for full invocation tests\n".to_string()), indent.clone()), "assert True  # mock data setup verified\n".to_string())
     }
-}
-
-pub fn emit_py_mock_prop_setup(
-    mock_prop: Rc<Node>,
-    depth: i64,
-    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
-) -> String {
-    v1_rt::concat(
-        v1_rt::concat(
-            crate::v1_compiler_emit::emit_ident(
-                crate::v1_std_core::field_init_node_name_at(
-                    mock_prop.clone(),
-                    source_indices.clone(),
-                ),
-                RenderTarget::Python,
-            ),
-            " = ".to_string(),
-        ),
-        crate::v1_compiler_emit::emit_simple_expr(
-            crate::v1_std_core::field_init_node_value(mock_prop.clone()),
-            RenderTarget::Python,
-            source_indices.clone(),
-        ),
-    )
 }
 
 pub fn emit_py_module(

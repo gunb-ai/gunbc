@@ -25,13 +25,9 @@ fn emit_python(typed: v1.compiler.infer_items.ResolvedGraph) -> v1.compiler.emit
     return v1.compiler.emit_core_support.EmitResult { files: [], diagnostics: symbol_collisions, emitted_edges: [], rust_crates: [] }
   }
   let registry = typed.item_registry
-  let test_projections = v1.compiler.emit_core_support.extract_test_projections(typed: typed)
   let module_files = typed.modules |> map(tm => emit_py_module(typed_module: tm, registry: registry))
-  let test_files = typed.modules
-    |> map(tm => emit_py_test_file(
-      module_name: v1.std.core.authored_name_at(source_indices: tm.type_env.source_indices, node: tm.module),
-      projections: test_projections |> filter(p => p.module_name == v1.std.core.authored_name_at(source_indices: tm.type_env.source_indices, node: tm.module))))
-    |> filter(f => string_length(s: f.content) > 0)
+  let test_files = v1.compiler.emit_core_support.extract_test_projections(typed: typed)
+    |> map(tests => emit_py_test_file(tests: tests))
   let init_file = emit_init_py(modules: typed.modules)
   let requirements = emit_requirements_txt(has_services: v1.compiler.emit.has_service_items(typed: typed))
   let files = concat([requirements, init_file], module_files, test_files)
@@ -67,54 +63,27 @@ fn emit_init_py(modules: List<v1.compiler.infer_items.TypedModule>) -> v1.std.co
   v1.std.core.TextFile { path: init_path, content: content }
 }
 
-fn python_test_signature_comment(projection: v1.compiler.emit_core_support.TestProjection) -> String {
-  let params_str = projection.params
-    |> map(p => concat(v1.std.core.param_node_name_at(n: p, source_indices: projection.source_indices), ": ", v1.compiler.emit.emit_node_type(n: v1.std.core.param_node_type_expr(n: p), target: v1.compiler.artifact.Python, source_indices: projection.source_indices)))
-    |> join(separator: ", ")
-  concat(
-    "# Signature: ",
-    v1.compiler.emit_core_support.sanitize_service_name(name: projection.service_name), ".",
-    projection.operation_name,
-    "(",
-    params_str,
-    ") -> ",
-    v1.compiler.emit.emit_node_type(n: projection.inferred, target: v1.compiler.artifact.Python, source_indices: projection.source_indices))
+fn emit_py_test_file(tests: v1.compiler.emit_core_support.ModuleTests) -> v1.std.core.TextFile {
+  let tests_str = tests.projections
+    |> map(p => emit_py_operation_test(projection: p))
+    |> join(separator: "\n\n")
+  let content = concat(
+    "# Generated tests -- do not edit.\n",
+    "# Source module: ", tests.module_name, "\n\n",
+    tests_str, "\n")
+  v1.std.core.TextFile { path: v1.compiler.emit.test_file_path(module_name: tests.module_name, target: v1.compiler.artifact.Python), content: content }
 }
 
-fn emit_py_test_file(module_name: String, projections: List<v1.compiler.emit_core_support.TestProjection>) -> v1.std.core.TextFile {
-  if projections |> count == 0 {
-    v1.std.core.TextFile { path: "<none>", content: "" }
-  } else {
-    let tests_str = projections
-      |> map(p => emit_py_operation_test(projection: p, depth: 0))
-      |> join(separator: "\n\n")
-    let content = concat(
-      "# Generated tests -- do not edit.\n",
-      "# Source module: ", module_name, "\n\n",
-      tests_str, "\n")
-    v1.std.core.TextFile { path: v1.compiler.emit.test_file_path(module_name: module_name, target: v1.compiler.artifact.Python), content: content }
-  }
-}
-
-fn emit_py_operation_test(projection: v1.compiler.emit_core_support.TestProjection, depth: Int) -> String {
-  let test_name = v1.compiler.emit_core_support.test_function_name(projection: projection, target: v1.compiler.artifact.Python)
-  let indent = v1.compiler.emit_core_support.make_indent(level: depth + 1)
-  let mock_setup = projection.mock_field_inits
-    |> map(mp => emit_py_mock_prop_setup(mock_prop: mp, depth: depth + 1, source_indices: projection.source_indices))
-    |> join(separator: "\n")
+fn emit_py_operation_test(projection: v1.compiler.emit_core_support.TestProjection) -> String {
+  let target = v1.compiler.artifact.Python
+  let test_name = v1.compiler.emit_core_support.test_function_name(projection: projection, target: target)
+  let indent = v1.compiler.emit_core_support.make_indent(level: 1)
   concat(
-    v1.compiler.emit_core_support.language_spec(target: v1.compiler.artifact.Python).items.func_keyword, " ", test_name, "() -> None:\n",
-    indent, python_test_signature_comment(projection: projection), "\n",
-    indent, mock_setup, "\n",
+    v1.compiler.emit_core_support.language_spec(target: target).items.func_keyword, " ", test_name, "() -> None:\n",
+    indent, "# ", v1.compiler.emit.test_signature(projection: projection, target: target), "\n",
+    indent, v1.compiler.emit.emit_mock_setup(projection: projection, target: target), "\n",
     indent, "# TODO: add dry-run support to Python service emission for full invocation tests\n",
     indent, "assert True  # mock data setup verified\n")
-}
-
-fn emit_py_mock_prop_setup(mock_prop: v1.std.core.Node, depth: Int, source_indices: Map<String, v1.std.core.NewlineIndex>) -> String {
-  concat(
-    v1.compiler.emit.emit_ident(name: v1.std.core.field_init_node_name_at(n: mock_prop, source_indices: source_indices), target: v1.compiler.artifact.Python),
-    " = ",
-    v1.compiler.emit.emit_simple_expr(expr: v1.std.core.field_init_node_value(n: mock_prop), target: v1.compiler.artifact.Python, source_indices: source_indices))
 }
 
 fn emit_py_module(typed_module: v1.compiler.infer_items.TypedModule, registry: Map<String, v1.compiler.infer_items.ItemInfo>) -> v1.std.core.TextFile {

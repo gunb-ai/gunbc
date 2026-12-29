@@ -40,6 +40,7 @@ use crate::std_syntax::LiteralValue::*;
 pub use crate::std_syntax::{AlgebraFieldKind, BinOp, LiteralValue};
 pub use crate::v1_compiler_artifact::RenderTarget;
 use crate::v1_compiler_artifact::RenderTarget::*;
+pub use crate::v1_compiler_emit_core_support::TestProjection;
 pub use crate::v1_compiler_infer::InferScope;
 use crate::v1_compiler_infer_emit_info::DataVariantWireSpelling::*;
 pub use crate::v1_compiler_infer_emit_info::{DataVariantWireSpelling, SharedTypes};
@@ -1259,6 +1260,89 @@ pub fn test_file_path(module_name: String, target: RenderTarget) -> String {
                 .source_file_extension
                 .clone(),
         )
+    }
+}
+
+pub fn test_signature_with(
+    projection: Rc<TestProjection>,
+    target: RenderTarget,
+    param_type: impl Fn(Rc<Node>) -> String + Clone,
+) -> String {
+    {
+        let indices = projection.type_env.source_indices.clone();
+        let syntax = crate::v1_compiler_emit_core_support::language_spec(target.clone())
+            .items
+            .clone();
+        let params = Rc::new({
+            let mut __result = Vec::new();
+            for p in projection.params.clone().iter().cloned() {
+                __result.push(v1_rt::concat(
+                    v1_rt::concat(
+                        crate::v1_std_core::param_node_name_at(p.clone(), indices.clone()),
+                        syntax.param_type_sep.clone(),
+                    ),
+                    param_type(crate::v1_std_core::param_node_type_expr(p.clone())),
+                ));
+            }
+            __result
+        });
+        v1_rt::concat(
+            v1_rt::concat(
+                v1_rt::concat(
+                    v1_rt::concat(
+                        v1_rt::concat(
+                            v1_rt::concat(
+                                v1_rt::concat(
+                                    v1_rt::concat(
+                                        "Signature: ".to_string(),
+                                        projection.service_ident.clone(),
+                                    ),
+                                    ".".to_string(),
+                                ),
+                                projection.operation_name.clone(),
+                            ),
+                            "(".to_string(),
+                        ),
+                        params.clone().join(&syntax.param_separator.clone()),
+                    ),
+                    ")".to_string(),
+                ),
+                syntax.return_arrow.clone(),
+            ),
+            emit_node_type(projection.inferred.clone(), target.clone(), indices.clone()),
+        )
+    }
+}
+
+pub fn test_signature(projection: Rc<TestProjection>, target: RenderTarget) -> String {
+    test_signature_with(projection.clone(), target.clone(), |n| {
+        emit_node_type(
+            n,
+            target.clone(),
+            projection.type_env.source_indices.clone(),
+        )
+    })
+}
+
+pub fn emit_mock_setup(projection: Rc<TestProjection>, target: RenderTarget) -> String {
+    {
+        let indices = projection.type_env.source_indices.clone();
+        Rc::new({
+            let mut __result = Vec::new();
+            for prop in projection.mock_field_inits.clone().iter().cloned() {
+                __result.push(emit_let_binding(
+                    crate::v1_std_core::field_init_node_name_at(prop.clone(), indices.clone()),
+                    emit_simple_expr(
+                        crate::v1_std_core::field_init_node_value(prop.clone()),
+                        target.clone(),
+                        indices.clone(),
+                    ),
+                    target.clone(),
+                ));
+            }
+            __result
+        })
+        .join(&"\n".to_string())
     }
 }
 
