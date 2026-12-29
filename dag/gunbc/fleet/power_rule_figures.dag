@@ -71,9 +71,21 @@ data untested_supply_power_factor: RuleFigure<std.measure.Percent> = RuleFigure 
   taken_from: "an estimate for a supply without a test report (gunbc.fleet.fleet_power_circuit assumed_load_power_factor)" as std.types.NonEmptyStr,
 }
 
-data unnamed_supply_output: RuleFigure<std.measure.Watt> = RuleFigure {
-  figure: std.measure.watt(count: 500),
-  taken_from: "the operator, 2026-12-27: \"unconfirmed wattage, like 500w conservative estimate\"" as std.types.NonEmptyStr,
+type ProvisionalSupplyEstimate {
+  watts: std.measure.Watt
+  hosts: std.types.List<product.host_identity.HostIdentity>
+  ruled_by: std.decl_ref.DeclarationRef
+}
+
+data unnamed_supply_output: ProvisionalSupplyEstimate = ProvisionalSupplyEstimate {
+  watts: std.measure.watt(count: 500),
+  hosts: [
+    gunbc.fleet.fleet_host_identity.operator_host_021171,
+    gunbc.fleet.fleet_host_identity.operator_host_c7692b,
+    gunbc.fleet.fleet_host_identity.operator_host_33d28b,
+    gunbc.fleet.fleet_host_identity.operator_host_3598aa,
+  ],
+  ruled_by: gunbc.design_ruling.unread_supplies_estimated_at_500_watts_2026_12_27.reference,
 }
 
 data part_rule: product.part_power_rule.RuleFigures = product.part_power_rule.RuleFigures {

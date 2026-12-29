@@ -57,7 +57,7 @@ fn machine_supply(host: product.host_identity.HostIdentity) -> MachineSupply {
       std.optional.Present { value: r } => product.power_supply_input.InputTested { points: r.points }
       std.optional.Absent => untested_supply
     },
-    output: match output { std.optional.Present { value: w } => w  std.optional.Absent => gunbc.fleet.power_rule_figures.unnamed_supply_output.figure },
+    output: match output { std.optional.Present { value: w } => w  std.optional.Absent => gunbc.fleet.power_rule_figures.unnamed_supply_output.watts },
     short_peaks: match built_to_the_guide { std.optional.Present { value: r } => r.column  std.optional.Absent => gunbc.fleet.power_rule_figures.column_of_a_supply_without_a_claim.figure },
     on_file_as_built_to_the_guide: match built_to_the_guide { std.optional.Present { value: _ } => true  std.optional.Absent => false },
     tested: match report { std.optional.Present { value: _ } => true  std.optional.Absent => false },
@@ -67,4 +67,16 @@ fn machine_supply(host: product.host_identity.HostIdentity) -> MachineSupply {
 
 fn output_for(supply: MachineSupply, lasts: std.measure.Millisecond) -> std.measure.Watt {
   extdeps.power.atx_power_excursion.output_for(rated: supply.output, column: supply.short_peaks, lasts: std.measure.microsecond(count: std.measure.millisecond_count(m: lasts) * 1000))
+}
+
+fn provisional_supply_text(host: product.host_identity.HostIdentity) -> String {
+  let e = gunbc.fleet.power_rule_figures.unnamed_supply_output
+  if any(e.hosts, h => product.host_identity.host_identity_eq(a: h, b: host)) {
+    join([
+      "; provisionally ", std.nat.nat_to_decimal_string(value: std.measure.watt_count(w: e.watts)),
+      " W (", e.ruled_by.decl_name as String, "), an estimate and not a rating, so no limit is derived from it",
+    ], "")
+  } else {
+    ""
+  }
 }
