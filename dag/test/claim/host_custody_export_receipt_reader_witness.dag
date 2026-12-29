@@ -145,6 +145,15 @@ test fn a_record_naming_another_machine_is_refused_on_the_identity_comparison() 
   }
 }
 
+test fn a_record_naming_that_other_machine_joins_where_it_belongs() -> Bool {
+  match test.claim.host_custody_export_receipt_reader_witness.reader_join(host_text: "srv2", declared_host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9) {
+    gunbc.dispatch_credential_snapshot.SnapshotReceiptJoined { receipt: receipt } =>
+      (receipt.host as String) == (gunbc.fleet.fleet_host_identity.operator_host_c7e1f9 as String)
+        && (receipt.publisher as String) == (test.claim.host_custody_export_receipt_reader_witness.reader_owner() as String)
+    gunbc.dispatch_credential_snapshot.SnapshotReceiptJoinRefused { reason: _ } => false
+  }
+}
+
 test fn a_record_naming_no_machine_is_refused_by_the_naming_authority() -> Bool {
   match test.claim.host_custody_export_receipt_reader_witness.decode_cause_of(result: test.claim.host_custody_export_receipt_reader_witness.reader_join(host_text: "srv7-not-a-machine", declared_host: gunbc.fleet.fleet_host_identity.operator_host_dc8318)) {
     std.optional.Present { value: gunbc.host_custody_export_receipt.ReceiptWireHostRefused { refusal: refusal } } =>
