@@ -1961,8 +1961,8 @@ fn emits_mask_command(lines: std.types.List<String>) -> Bool {
   any(lines, l => std.algebra.string_contains(s: l, pattern: "'mask'"))
 }
 
-fn removes_retired_tree(lines: std.types.List<String>) -> Bool {
-  any(lines, l => std.algebra.string_contains(s: l, pattern: "-rf") && std.algebra.string_contains(s: l, pattern: join(["/opt/actions-runner/", witness_open_transition_delta_instance(offset: 0)], "")))
+fn removes_retired_tree(lines: std.types.List<String>, instance: std.types.NonEmptyStr) -> Bool {
+  any(lines, l => std.algebra.string_contains(s: l, pattern: "-rf") && std.algebra.string_contains(s: l, pattern: join(["/opt/actions-runner/", instance as String], "")))
 }
 
 fn slot_family_was_planned(lines: std.types.List<String>) -> Bool {
@@ -1977,53 +1977,123 @@ fn witness_open_transition_delta_apply(standings: std.types.List<gunbc.runner.ru
     retirement_evidence: witness_srv1_evidence(standings: standings),
   )
 }
+fn witness_removal_candidate_slot() -> gunbc.build_cache.build_cache_instance.RunnerSlotIdentity {
+  gunbc.build_cache.build_cache_instance.RunnerSlotIdentity { host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, slot_index: 16 }
+}
+
+fn witness_removal_candidate_instance() -> std.types.NonEmptyStr {
+  gunbc.runner.runner_unit.runner_registration_name(slot: witness_removal_candidate_slot())
+}
+
+fn witness_removal_candidate_unit() -> std.types.NonEmptyStr {
+  gunbc.runner.runner_unit.runner_slot_unit_name(slot: witness_removal_candidate_slot())
+}
+
+fn witness_removal_candidate_member() -> gunbc.runner.runner_slot_provision.RunnerSlotMember {
+  gunbc.runner.runner_slot_provision.runner_slot_member_from_instance_name(instance_name: witness_removal_candidate_instance() as String)
+}
+
+fn witness_removal_candidate_members() -> std.types.List<gunbc.runner.runner_slot_provision.RunnerSlotMember> {
+  [witness_removal_candidate_member()]
+}
+
+fn witness_candidate_covered_evidence(standings: std.types.List<gunbc.runner.runner_slot_retirement.RunnerRetirementStanding>) -> gunbc.runner.runner_slot_retirement.SlotRetirementEvidence {
+  gunbc.runner.runner_slot_retirement.SlotRetirementEvidencePresent { authorization: gunbc.runner.runner_slot_retirement.srv1_transition_interruption_authorization, standings: standings, jobs: [] }
+}
+
+fn witness_removal_candidate_apply(standings: std.types.List<gunbc.runner.runner_slot_retirement.RunnerRetirementStanding>) -> std.types.List<String> {
+  gunbc.fleet.fleet_converge_plan.slot_apply_lines(
+    host: witness_srv1_identity,
+    observed_slots: witness_removal_candidate_members(),
+    retirement_evidence: witness_candidate_covered_evidence(standings: standings),
+  )
+}
+
+fn witness_candidate_complete_standing() -> gunbc.runner.runner_slot_retirement.RunnerRetirementStanding {
+  gunbc.runner.runner_slot_retirement.runner_retirement_standing(
+    o: gunbc.runner.runner_slot_retirement.retirement_observation_from_readings(
+      unit: witness_removal_candidate_unit(),
+      unit_file_state: "masked",
+      active_state: "inactive",
+      occupancy: gunbc.runner.runner_slot_retirement.CgroupAbsent,
+    ),
+  )
+}
+
+fn witness_candidate_populated_standing() -> gunbc.runner.runner_slot_retirement.RunnerRetirementStanding {
+  gunbc.runner.runner_slot_retirement.runner_retirement_standing(
+    o: gunbc.runner.runner_slot_retirement.retirement_observation_from_readings(
+      unit: witness_removal_candidate_unit(),
+      unit_file_state: "masked",
+      active_state: "inactive",
+      occupancy: gunbc.runner.runner_slot_retirement.cgroup_occupancy_from_reads(
+        directory_test: gunbc.host.host_operation_exec.HostOperationObserved { stdout: "", success: true, stderr: none },
+        events_read: gunbc.host.host_operation_exec.HostOperationObserved { stdout: "populated 1\nfrozen 0\n", success: true, stderr: none },
+      ),
+    ),
+  )
+}
+
+fn witness_candidate_pending_standing() -> gunbc.runner.runner_slot_retirement.RunnerRetirementStanding {
+  gunbc.runner.runner_slot_retirement.RetirementPendingDrain { unit: witness_removal_candidate_unit() as String, cause: "occupied" }
+}
 
 test fn the_first_pass_does_not_act_on_an_unpermitted_required_retiree() -> Bool {
   let lines = witness_open_transition_delta_apply(standings: [])
   slot_family_was_planned(lines: lines)
     && witness_open_transition_delta_is_a_required_retiree()
     && !emits_mask_command(lines: lines)
-    && !removes_retired_tree(lines: lines)
+    && !removes_retired_tree(lines: lines, instance: witness_open_transition_delta_instance(offset: 0))
 }
 
 test fn the_second_pass_does_not_remove_an_unpermitted_required_retiree() -> Bool {
   let lines = witness_open_transition_delta_apply(standings: [witness_open_transition_delta_complete_standing()])
   slot_family_was_planned(lines: lines)
-    && !removes_retired_tree(lines: lines)
+    && !removes_retired_tree(lines: lines, instance: witness_open_transition_delta_instance(offset: 0))
     && !emits_mask_command(lines: lines)
 }
 
-test fn a_populated_cgroup_removes_no_tree_at_the_renderer() -> Bool {
-  let lines = witness_open_transition_delta_apply(standings: [
-    gunbc.runner.runner_slot_retirement.runner_retirement_standing(
-      o: gunbc.runner.runner_slot_retirement.retirement_observation_from_readings(
-        unit: witness_open_transition_delta_unit(offset: 0),
-        unit_file_state: "masked",
-        active_state: "inactive",
-        occupancy: gunbc.runner.runner_slot_retirement.cgroup_occupancy_from_reads(
-          directory_test: gunbc.host.host_operation_exec.HostOperationObserved { stdout: "", success: true, stderr: none },
-          events_read: gunbc.host.host_operation_exec.HostOperationObserved { stdout: "populated 1\nfrozen 0\n", success: true, stderr: none },
-        ),
-      ),
-    ),
-  ])
+test fn a_covered_removed_retiree_with_complete_standing_removes_its_own_tree() -> Bool {
+  let lines = witness_removal_candidate_apply(standings: [witness_candidate_complete_standing()])
   slot_family_was_planned(lines: lines)
-    && !removes_retired_tree(lines: lines)
+    && removes_retired_tree(lines: lines, instance: witness_removal_candidate_instance())
+}
+
+fn witness_removal_candidate_remove_marker() -> String {
+  join(["REMOVE runner-slot ", gunbc.runner.runner_slot_provision.runner_slot_member_key(m: witness_removal_candidate_member()) as String], "")
+}
+
+test fn the_removal_candidate_is_observed_not_desired_and_covered() -> Bool {
+  let lines = witness_removal_candidate_apply(standings: [witness_candidate_complete_standing()])
+  any(lines, l => l == witness_removal_candidate_remove_marker())
+    && gunbc.runner.runner_slot_retirement.interruption_authorization_covers(auth: gunbc.runner.runner_slot_retirement.srv1_transition_interruption_authorization, unit: witness_removal_candidate_unit() as String)
+    && (gunbc.runner.runner_slot_provision.slot_member_unit_name(m: witness_removal_candidate_member()) as String) == (witness_removal_candidate_unit() as String)
+}
+
+test fn an_uncovered_removed_retiree_with_complete_standing_removes_no_tree() -> Bool {
+  let lines = gunbc.fleet.fleet_converge_plan.slot_apply_lines(
+    host: witness_srv1_identity,
+    observed_slots: witness_removal_candidate_members(),
+    retirement_evidence: gunbc.runner.runner_slot_retirement.SlotRetirementEvidencePresent { authorization: gunbc.runner.runner_slot_retirement.srv1_width_cut_2026_10_16_interruption_authorization, standings: [witness_candidate_complete_standing()], jobs: [] },
+  )
+  slot_family_was_planned(lines: lines)
+    && !gunbc.runner.runner_slot_retirement.interruption_authorization_covers(auth: gunbc.runner.runner_slot_retirement.srv1_width_cut_2026_10_16_interruption_authorization, unit: witness_removal_candidate_unit() as String)
+    && !removes_retired_tree(lines: lines, instance: witness_removal_candidate_instance())
+}
+
+test fn a_populated_cgroup_removes_no_tree_at_the_renderer() -> Bool {
+  let lines = witness_removal_candidate_apply(standings: [witness_candidate_populated_standing()])
+  slot_family_was_planned(lines: lines)
+    && !removes_retired_tree(lines: lines, instance: witness_removal_candidate_instance())
 }
 
 test fn another_slots_completion_removes_nothing_at_the_renderer() -> Bool {
-  let lines = witness_open_transition_delta_apply(standings: [
-    gunbc.runner.runner_slot_retirement.runner_retirement_standing(
-      o: gunbc.runner.runner_slot_retirement.retirement_observation_from_readings(
-        unit: witness_open_transition_delta_unit(offset: 1),
-        unit_file_state: "masked",
-        active_state: "inactive",
-        occupancy: gunbc.runner.runner_slot_retirement.CgroupAbsent,
-      ),
-    ),
+  let lines = witness_removal_candidate_apply(standings: [
+    witness_candidate_pending_standing(),
+    witness_open_transition_delta_complete_standing(),
   ])
   slot_family_was_planned(lines: lines)
-    && !removes_retired_tree(lines: lines)
+    && !removes_retired_tree(lines: lines, instance: witness_removal_candidate_instance())
 }
 
 test fn absent_evidence_neither_masks_nor_removes_at_the_renderer() -> Bool {
@@ -2033,7 +2103,7 @@ test fn absent_evidence_neither_masks_nor_removes_at_the_renderer() -> Bool {
     retirement_evidence: witness_no_retirement_evidence(),
   )
   slot_family_was_planned(lines: lines)
-    && !removes_retired_tree(lines: lines)
+    && !removes_retired_tree(lines: lines, instance: witness_open_transition_delta_instance(offset: 0))
     && !emits_mask_command(lines: lines)
 }
 
@@ -2349,9 +2419,9 @@ test fn retirement_pending_then_unobserved_refuses() -> Bool {
 }
 
 test fn retirement_pending_plan_renders_no_teardown_for_the_unit() -> Bool {
-  let lines = witness_open_transition_delta_apply(standings: [witness_pending()])
+  let lines = witness_removal_candidate_apply(standings: [witness_candidate_pending_standing()])
   slot_family_was_planned(lines: lines)
-    && !removes_retired_tree(lines: lines)
+    && !removes_retired_tree(lines: lines, instance: witness_removal_candidate_instance())
 }
 
 test fn retirement_unknown_wire_in_plan_refuses_as_undecodable_not_drift() -> Bool {
