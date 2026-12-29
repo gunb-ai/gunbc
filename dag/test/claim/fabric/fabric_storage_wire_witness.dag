@@ -145,6 +145,10 @@ test fn a_writer_refusal_crosses_the_wire_as_its_arm() -> Bool {
   absent && unrostered && peer && unattested && trailing
 }
 
+fn door_stdout(response: extdeps.http.server.ServeWireResponse) -> String {
+  join([response.body, "\n", to_string(response.status)], "")
+}
+
 fn door_refusal_detail(stdout: String) -> String {
   match gunbc.fabric.fabric_storage_client.served_reply_from(exit_code: 0, stdout: stdout) {
     gunbc.fabric.fabric_storage_client.ServedFault { fault: f } => match f {
@@ -156,35 +160,35 @@ fn door_refusal_detail(stdout: String) -> String {
 }
 
 test fn the_placed_store_unready_body_becomes_our_own_word_without_a_piece_of_the_detail() -> Bool {
-  door_refusal_detail(stdout: "fabric_storage/1 the store is unready: MARKER-detail\n503") == "HTTP 503: the store is unready"
+  door_refusal_detail(stdout: door_stdout(response: gunbc.fabric.fabric_storage_protocol.door_refusal_response(decl: gunbc.fabric.fabric_storage_protocol.fabric_door_store_unready, detail: "MARKER-detail"))) == "HTTP 503: the store is unready"
 }
 
 test fn the_roster_unread_body_becomes_our_own_word_without_a_piece_of_the_detail() -> Bool {
-  door_refusal_detail(stdout: "fabric_storage/1 the writer roster is unread: MARKER-detail\n503") == "HTTP 503: the writer roster is unread"
+  door_refusal_detail(stdout: door_stdout(response: gunbc.fabric.fabric_storage_protocol.door_refusal_response(decl: gunbc.fabric.fabric_storage_protocol.fabric_door_roster_unread, detail: "MARKER-detail"))) == "HTTP 503: the writer roster is unread"
 }
 
 test fn the_placement_refused_body_becomes_our_own_word_without_a_piece_of_the_detail() -> Bool {
-  door_refusal_detail(stdout: "fabric_storage/1 the fabric DB placement is refused: MARKER-detail\n503") == "HTTP 503: the fabric DB placement is refused"
+  door_refusal_detail(stdout: door_stdout(response: gunbc.fabric.fabric_storage_protocol.door_refusal_response(decl: gunbc.fabric.fabric_storage_protocol.fabric_door_placement_refused, detail: "MARKER-detail"))) == "HTTP 503: the fabric DB placement is refused"
 }
 
 test fn the_state_unready_body_becomes_our_own_word_without_a_piece_of_the_detail() -> Bool {
-  door_refusal_detail(stdout: "fabric_storage/1 the state store is unready: MARKER-detail\n503") == "HTTP 503: the state store is unready"
+  door_refusal_detail(stdout: door_stdout(response: gunbc.fabric.fabric_storage_protocol.door_refusal_response(decl: gunbc.fabric.fabric_storage_protocol.fabric_door_state_unready, detail: "MARKER-detail"))) == "HTTP 503: the state store is unready"
 }
 
 test fn the_no_route_body_becomes_our_own_word_without_a_piece_of_the_path() -> Bool {
-  door_refusal_detail(stdout: "fabric_storage/1 no route /MARKER-path\n404") == "HTTP 404: the door has no such route"
+  door_refusal_detail(stdout: door_stdout(response: gunbc.fabric.fabric_storage_protocol.door_refusal_response(decl: gunbc.fabric.fabric_storage_protocol.fabric_door_no_route, detail: "/MARKER-path"))) == "HTTP 404: the door has no such route"
 }
 
 test fn the_principal_refused_line_becomes_our_own_word() -> Bool {
-  door_refusal_detail(stdout: join([gunbc.fabric.fabric_storage_protocol.door_refusal_body_text(decl: gunbc.fabric.fabric_storage_protocol.fabric_door_principal_refused), "\n", "403"], "")) == "HTTP 403: the transport principal was refused"
+  door_refusal_detail(stdout: door_stdout(response: gunbc.fabric.fabric_storage_protocol.door_line_response(decl: gunbc.fabric.fabric_storage_protocol.fabric_door_principal_refused))) == "HTTP 403: the transport principal was refused"
 }
 
 test fn the_only_post_line_becomes_our_own_word() -> Bool {
-  door_refusal_detail(stdout: join([gunbc.fabric.fabric_storage_protocol.door_refusal_body_text(decl: gunbc.fabric.fabric_storage_protocol.fabric_door_only_post), "\n", "405"], "")) == "HTTP 405: the door admits only POST"
+  door_refusal_detail(stdout: door_stdout(response: gunbc.fabric.fabric_storage_protocol.door_line_response(decl: gunbc.fabric.fabric_storage_protocol.fabric_door_only_post))) == "HTTP 405: the door admits only POST"
 }
 
 test fn the_unplaced_line_becomes_our_own_word() -> Bool {
-  door_refusal_detail(stdout: join([gunbc.fabric.fabric_storage_protocol.door_refusal_body_text(decl: gunbc.fabric.fabric_storage_protocol.fabric_door_unplaced), "\n", "503"], "")) == "HTTP 503: the fabric DB is unplaced"
+  door_refusal_detail(stdout: door_stdout(response: gunbc.fabric.fabric_storage_protocol.door_line_response(decl: gunbc.fabric.fabric_storage_protocol.fabric_door_unplaced))) == "HTTP 503: the fabric DB is unplaced"
 }
 
 test fn a_line_without_a_detail_plus_a_marker_is_the_status_alone() -> Bool {
