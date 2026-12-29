@@ -107,7 +107,7 @@ fn materialize_remote_build_client_job_root(root: String) -> RemoteBuildClientJo
 }
 
 fn remote_build_client_context(attempt_raw: String, identity_file_override: String?) -> gunbc.fleet.fleet_ssh_locus.FleetSshContextPreparation {
-  match remote_build_client_job_root_placed() {
+  match JobRootReady { path: remote_build_client_job_root_under(receipt_root: remote_build_client_receipt_root) } {
     JobRootRefused { cause } => gunbc.fleet.fleet_ssh_locus.FleetSshContextRefused { cause: cause }
     JobRootReady { path: root } => match materialize_remote_build_client_job_root(root: root) {
       JobRootRefused { cause } => gunbc.fleet.fleet_ssh_locus.FleetSshContextRefused { cause: cause }
