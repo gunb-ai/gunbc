@@ -144,12 +144,12 @@ fn network_install_withdrawal_verified(withdrawal: NetworkInstallWithdrawal) -> 
   }
 }
 
-fn network_install_withdrawal_detail(withdrawal: NetworkInstallWithdrawal) -> std.types.NonEmptyStr {
+fn network_install_withdrawal_cleanup_unanswered(withdrawal: NetworkInstallWithdrawal) -> std.optional.Optional<std.types.NonEmptyStr> {
   match withdrawal {
-    BindingWithdrawnVerified => "" as std.types.NonEmptyStr
-    BindingWithdrawnJournalHeld { detail: detail } => detail
-    BindingWithdrawalRefused { detail: detail } => detail
-    BindingWithdrawalUnverified { detail: detail } => detail
+    BindingWithdrawnVerified => std.optional.Absent
+    BindingWithdrawnJournalHeld { detail: detail } => std.optional.Present { value: detail }
+    BindingWithdrawalRefused { detail: detail } => std.optional.Present { value: detail }
+    BindingWithdrawalUnverified { detail: detail } => std.optional.Present { value: detail }
   }
 }
 
@@ -241,24 +241,27 @@ fn admit_network_install_completion(
   install_receipt: std.types.NonEmptyStr,
   install_read_back: Bool,
   binding_withdrawn_verified: Bool,
-  cleanup_answered: Bool,
-  cleanup_detail: std.types.NonEmptyStr,
+  cleanup_unanswered: std.optional.Optional<std.types.NonEmptyStr>,
   binding_path: std.types.NonEmptyStr
 ) -> NetworkInstallCompletionAdmission {
   if install_read_back == false {
     NetworkInstallCompletionRefusedInstallUnread { host: host }
   } else if binding_withdrawn_verified == false {
     NetworkInstallCompletionRefusedBindingNotWithdrawn { host: host, path: binding_path }
-  } else if cleanup_answered == false {
-    NetworkInstallCompletionRefusedCleanupUnanswered { host: host, detail: cleanup_detail }
   } else {
-    NetworkInstallCompletionAdmitted {
-      completion: NetworkInstallCompletion {
+    match cleanup_unanswered {
+      std.optional.Present { value: detail } => NetworkInstallCompletionRefusedCleanupUnanswered {
         host: host,
-        serial: serial,
-        completed_at: completed_at,
-        install_receipt: install_receipt,
-        withdrawal_verified: true,
+        detail: detail
+      }
+      std.optional.Absent => NetworkInstallCompletionAdmitted {
+        completion: NetworkInstallCompletion {
+          host: host,
+          serial: serial,
+          completed_at: completed_at,
+          install_receipt: install_receipt,
+          withdrawal_verified: true,
+        },
       }
     }
   }
@@ -1585,8 +1588,7 @@ fn network_install_after_boot(
     install_receipt: selected,
     install_read_back: established,
     binding_withdrawn_verified: withdrawn,
-    cleanup_answered: network_install_withdrawal_records_completion(withdrawal: withdrawal),
-    cleanup_detail: network_install_withdrawal_detail(withdrawal: withdrawal),
+    cleanup_unanswered: network_install_withdrawal_cleanup_unanswered(withdrawal: withdrawal),
     binding_path: binding_path
   ) {
     NetworkInstallCompletionRefusedInstallUnread { host: _ } => NetworkInstallRunWithheld {

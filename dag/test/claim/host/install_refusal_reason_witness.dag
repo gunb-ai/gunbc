@@ -1000,6 +1000,7 @@ test fn a_closed_gate_turns_the_edges_absence_into_a_withholding_that_names_the_
     gunbc.host.network_install.BindingAbsent { client: _ } => false
     gunbc.host.network_install.BindingStagedAndReadBack { client: _, path: _ } => false
     gunbc.host.network_install.BindingWriteFailed { client: _, reason: _ } => false
+    gunbc.host.network_install.BindingServingUndecided { client: _, reason: _ } => false
     gunbc.host.network_install.BindingReadBackMismatch { client: _, path: _, reason: _ } => false
   }
 }
@@ -1015,6 +1016,7 @@ test fn an_open_gate_leaves_the_edges_absence_an_absence() -> Bool {
     gunbc.host.network_install.BindingWithheld { client: _, reason: _ } => false
     gunbc.host.network_install.BindingStagedAndReadBack { client: _, path: _ } => false
     gunbc.host.network_install.BindingWriteFailed { client: _, reason: _ } => false
+    gunbc.host.network_install.BindingServingUndecided { client: _, reason: _ } => false
     gunbc.host.network_install.BindingReadBackMismatch { client: _, path: _, reason: _ } => false
   }
 }
@@ -1310,7 +1312,7 @@ test fn two_contended_journal_slots_name_the_instant_each_stands_at() -> Bool {
 
 test fn a_stale_install_file_withdrawal_names_the_file_and_why_it_remains() -> Bool {
   let refused_path = "/srv/tftp/grub/grub.cfg-01-9c-6b-00-e7-ca-63"
-  let not_settled = gunbc.host.network_install_store.withdrawal_of(
+  let not_settled = withdrawal_of(
     standing: gunbc.fleet.site_pxe_edge_converge.StaleInstallFilesFound {
       paths: [refused_path],
       outcome: gunbc.fleet.site_pxe_edge_converge.StaleRemovalRefused {
@@ -1320,16 +1322,16 @@ test fn a_stale_install_file_withdrawal_names_the_file_and_why_it_remains() -> B
       } dirs: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeRemovalOutcome.RemovalRemoved,
     },
   )
-  let blind_listing = gunbc.host.network_install_store.withdrawal_of(
+  let blind_listing = withdrawal_of(
     standing: gunbc.fleet.site_pxe_edge_converge.StaleInstallFilesUnobservable { reason: "find exit=128 the ssh leg was refused" },
   )
-  let link_in_path = gunbc.host.network_install_store.withdrawal_of(
+  let link_in_path = withdrawal_of(
     standing: gunbc.fleet.site_pxe_edge_converge.StaleInstallPathRefused {
       path: refused_path,
       kind: "symbolic link",
     },
   )
-  let nothing_stale = gunbc.host.network_install_store.withdrawal_of(
+  let nothing_stale = withdrawal_of(
     standing: gunbc.fleet.site_pxe_edge_converge.StaleInstallFilesNone,
   )
   match not_settled {
@@ -2430,7 +2432,7 @@ test fn a_file_listing_that_omits_the_listed_root_itself_is_unobservable() -> Bo
 }
 
 test fn a_stale_file_left_in_place_refuses_the_withdrawal_with_its_reason() -> Bool {
-  match gunbc.host.network_install_store.withdrawal_of(
+  match withdrawal_of(
     standing: gunbc.fleet.site_pxe_edge_converge.StaleInstallFilesFound {
       paths: [stale_grub_file],
       outcome: gunbc.fleet.site_pxe_edge_converge.StaleLeftObserveOnly dirs: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeRemovalOutcome.RemovalRemoved,
@@ -2442,7 +2444,7 @@ test fn a_stale_file_left_in_place_refuses_the_withdrawal_with_its_reason() -> B
         && std.algebra.string_contains(s: detail, pattern: stale_grub_file)
     _ => false
   }
-    && match gunbc.host.network_install_store.withdrawal_of(
+    && match withdrawal_of(
       standing: gunbc.fleet.site_pxe_edge_converge.StaleInstallFilesFound {
         paths: [stale_grub_file],
         outcome: gunbc.fleet.site_pxe_edge_converge.StaleRemovalRefused {
@@ -2519,7 +2521,7 @@ fn stale_withdrawal_receipt_after_boot(
   standing: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeStaleStanding,
   answer: gunbc.host.network_install.NetworkInstallJournalCommitAnswer,
 ) -> std.optional.Optional<String> {
-  match gunbc.host.network_install_store.withdrawal_of(standing: standing) {
+  match withdrawal_of(standing: standing) {
     std.optional.Absent => std.optional.Absent
     std.optional.Present { value: withdrawal } => match after_boot_outcome(
       answer: answer,
@@ -2647,6 +2649,7 @@ test fn an_unreadable_tree_leaves_the_binding_answer_undecided() -> Bool {
     gunbc.host.network_install.BindingWithheld { client: _, reason: _ } => false
     gunbc.host.network_install.BindingStagedAndReadBack { client: _, path: _ } => false
     gunbc.host.network_install.BindingWriteFailed { client: _, reason: _ } => false
+    gunbc.host.network_install.BindingServingUndecided { client: _, reason: _ } => false
     gunbc.host.network_install.BindingReadBackMismatch { client: _, path: _, reason: _ } => false
   }
 }
