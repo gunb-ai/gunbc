@@ -213,19 +213,29 @@ fn planned_whole() -> std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEven
   [first, second]
 }
 
-fn snapshot_holds_a_document(events: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>) -> Bool {
+fn snapshot_answer(events: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>, main: String) -> String {
   match gunbc.roadmap.piece_snapshot.snapshot_of(
-    main: "0123456789abcdef0123456789abcdef01234567",
+    main: main,
     head: "fedcba9876543210fedcba9876543210fedcba98",
     events: events,
     pulls: []) {
-    gunbc.roadmap.piece_snapshot.Loaded { snapshot: _ } => true
-    gunbc.roadmap.piece_snapshot.Unavailable { reason: _ } => false
+    gunbc.roadmap.piece_snapshot.Loaded { snapshot: _ } => "loaded"
+    gunbc.roadmap.piece_snapshot.Unavailable { reason } => reason
   }
+}
+
+fn snapshot_holds_a_document(events: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>) -> Bool {
+  test.claim.roadmap.roadmap_history_missing_parent_witness.snapshot_answer(events: events, main: "0123456789abcdef0123456789abcdef01234567") == "loaded"
 }
 
 test fn a_cut_off_history_of_a_planned_piece_leaves_the_snapshot_reading_no_document() -> Bool {
   let planned = test.claim.roadmap.roadmap_history_missing_parent_witness.planned_whole()
   !test.claim.roadmap.roadmap_history_missing_parent_witness.snapshot_holds_a_document(events: planned.skip(n: 1))
     && test.claim.roadmap.roadmap_history_missing_parent_witness.snapshot_holds_a_document(events: planned)
+}
+
+test fn an_unreadable_snapshot_names_the_broken_piece_and_every_other_fault() -> Bool {
+  let cut = test.claim.roadmap.roadmap_history_missing_parent_witness.planned_whole().skip(n: 1)
+  let named = concat("unreadable history of ", gunbc.planning.piece.a_result_after_a_recorded_failure_is_that_attempts_answer.a_result_after_a_recorded_failure_is_that_attempts_answer.id as String)
+  test.claim.roadmap.roadmap_history_missing_parent_witness.snapshot_answer(events: cut, main: "") == concat(named, "; invalid main commit")
 }
