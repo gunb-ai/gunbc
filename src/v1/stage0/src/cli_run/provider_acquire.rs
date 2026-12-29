@@ -310,6 +310,214 @@ impl TokenProduct {
     }
 }
 
+type Retained = HashMap<String, Rc<HashMap<String, Rc<crate::v1_std_core::Node>>>>;
+
+#[derive(Default)]
+pub(super) struct CheckReuse {
+    pub previous: Option<super::resolved_program_store::ResolvedProgramRecord>,
+    pub inputs: Option<super::resolved_program_store::CheckInputs>,
+    started: bool,
+}
+
+impl CheckReuse {
+    fn inputs(
+        parsed: &compile::FrontendAccum,
+        files: &ParsedSources,
+        options: &CompilePipelineOptions,
+    ) -> Option<super::resolved_program_store::CheckInputs> {
+        use crate::shared_codec::encode_root;
+        use crate::v1_std_core::ParsedModuleItemKind::ModuleItemFunction;
+        use sha2::{Digest, Sha256};
+        if parsed.module_inputs.len() != parsed.parse_results.len() {
+            return None;
+        }
+        let mut context = Sha256::new();
+        context.update(encode_root(&options.program_source_closure));
+        let indices = compile::source_indices_by_file(parsed.newline_indices.clone());
+        let mut inputs = std::collections::BTreeMap::new();
+        for input in parsed.module_inputs.iter() {
+            let module = &input.module;
+            let file = files.get(&module.span.file)?;
+            let full = file.tree().ok()?;
+            if !module.params.is_empty() || file.result.error.is_some() {
+                return None;
+            }
+            // A module's items are a projection. The parser's span on a declaration
+            // is its opening token. Delimit its text by the next authored item.
+            let chars = &file.lines.char_codes;
+            let mut selected = module.children.iter().peekable();
+            let mut previous = 0;
+            // The parser interns the module name after parsing its bodies.
+            // The checked module carries the path and spans, never that slot.
+            context.update(encode_root(&(
+                module.span.clone(),
+                module.name.clone(),
+                // Local references use the authored owner. Moving whitespace across
+                // a dot can preserve both the parsed name and its span.
+                crate::v1_std_core::authored_name_at(indices.clone(), module.clone()),
+                module.ident_span.clone(),
+            )));
+            for (i, item) in full.children.iter().enumerate() {
+                let start = usize::try_from(item.span.start).ok()?;
+                let end = match full.children.get(i + 1) {
+                    Some(next) => usize::try_from(next.span.start).ok()?,
+                    None => chars.len(),
+                };
+                if start < previous || end <= start || end > chars.len() {
+                    return None;
+                }
+                previous = end;
+                if !selected.peek().is_some_and(|s| Rc::ptr_eq(s, item)) {
+                    continue;
+                }
+                selected.next();
+                let key = (module.name.clone(), item.name.clone());
+                let mut body = Sha256::new();
+                body.update(encode_root(item));
+                let mut text = (**chars).clone();
+                body.update(encode_root(&text.slice(start..end)));
+                let digest = format!("{:x}", body.finalize());
+                let signature = if item.module_item_kind == ModuleItemFunction
+                    && item.inferred.is_some()
+                {
+                    let header = crate::v1_std_core::Node {
+                        body: None,
+                        occurrence_identity: Rc::new(crate::std_occurrence_identity::NodeOccurrenceIdentity::OccurrenceSynthetic),
+                        ..(**item).clone()
+                    };
+                    format!("{:x}", Sha256::digest(encode_root(&header)))
+                } else {
+                    context.update(encode_root(&key));
+                    context.update(digest.as_bytes());
+                    String::new()
+                };
+                if inputs.insert(key, (signature, digest)).is_some() {
+                    return None;
+                }
+            }
+            if selected.next().is_some() {
+                return None;
+            }
+        }
+        Some((format!("{:x}", context.finalize()), inputs))
+    }
+
+    fn retained(&self, parsed: &compile::FrontendAccum) -> Option<Retained> {
+        use crate::v1_std_core::{CompilerDiagnostic, InferredNode};
+        let old = self.previous.as_ref()?;
+        let (prior_context, prior) = old.checks.as_ref()?;
+        let (context, current) = self.inputs.as_ref()?;
+        if context != prior_context {
+            return None;
+        }
+        // analyze_item resolves every declared return type before infer_item.
+        // Only diagnostics rebuilt independently of the retained bodies may
+        // be absent from their emissions.
+        let mut returns = std::collections::HashSet::new();
+        for input in parsed.module_inputs.iter() {
+            for item in input.module.children.iter() {
+                if let Some(InferredNode::Resolved { node }) = item.inferred.as_deref() {
+                    returns.insert((&node.span.file, node.span.start, node.span.end));
+                }
+            }
+        }
+        for d in old.graph.diagnostics.iter() {
+            match d.diagnostic.as_ref() {
+                CompilerDiagnostic::DeclarationRealizationProfile { .. } => {}
+                CompilerDiagnostic::UnlistedImportUse { span, .. }
+                    if returns.contains(&(&span.file, span.start, span.end)) => {}
+                _ => return None,
+            }
+        }
+        let mut invalid = std::collections::HashSet::new();
+        let mut visibility = std::collections::HashSet::new();
+        for (key, (header, body)) in current {
+            match prior.get(key) {
+                Some((other, _)) if other != header => return None,
+                Some((_, digest)) if digest == body => continue,
+                None => {
+                    visibility.insert(key.1.as_str());
+                }
+                _ => {}
+            }
+            invalid.insert(key.clone());
+        }
+        for key in prior.keys().filter(|k| !current.contains_key(*k)) {
+            visibility.insert(key.1.as_str());
+            invalid.insert(key.clone());
+        }
+        let mut kept = Retained::new();
+        let mut readers = std::collections::HashMap::<_, Vec<_>>::new();
+        let mut count = 0;
+        for module in old.graph.modules.iter() {
+            let owner = module.func_env.name.clone();
+            let mut items = HashMap::new();
+            for item in module.items.iter() {
+                let key = (owner.clone(), item.name.clone());
+                if !prior.contains_key(&key)
+                    || item.is_self_recursive
+                    || items.insert(item.name.clone(), item.clone()).is_some()
+                {
+                    return None;
+                }
+                count += 1;
+                if invalid.is_empty() || invalid.contains(&key) {
+                    continue;
+                }
+                // A newly visible or removed declaration can change a formerly
+                // negative lookup. Spelling is a veto, never a reuse identity.
+                if !visibility.is_empty()
+                    && v1_compiler_infer::realization_read_names(
+                        item.clone(),
+                        old.source_indices.clone(),
+                    )
+                    .iter()
+                    .any(|name| visibility.contains(name.as_str()))
+                {
+                    invalid.insert(key);
+                    continue;
+                }
+                super::declaration_index::for_each_node(item, &mut |node| {
+                    for target in
+                        crate::v1_compiler_infer_demand_key::checked_reads(node.clone()).iter()
+                    {
+                        if let Some(member) = &target.decl_name {
+                            readers
+                                .entry((target.module_path.clone(), member.clone()))
+                                .or_default()
+                                .push(key.clone());
+                        }
+                    }
+                });
+            }
+            if kept.insert(owner, Rc::new(items)).is_some() {
+                return None;
+            }
+        }
+        if count != prior.len() {
+            return None;
+        }
+        let mut pending: Vec<_> = invalid.iter().cloned().collect();
+        while let Some(name) = pending.pop() {
+            if let Some(deps) = readers.remove(&name) {
+                for reader in deps {
+                    if invalid.insert(reader.clone()) {
+                        pending.push(reader);
+                    }
+                }
+            }
+        }
+        if !invalid.is_empty() {
+            for (owner, member) in invalid {
+                if let Some(items) = kept.get_mut(&owner) {
+                    Rc::make_mut(items).remove(&member);
+                }
+            }
+        }
+        Some(kept)
+    }
+}
+
 pub(super) struct BatchFrontend {
     files: ParsedSources,
     symbols: Rc<crate::v1_std_core::InternTable>,
@@ -480,14 +688,15 @@ impl BatchFrontend {
         for source in sources {
             self.parse(source);
         }
-        self.compile_acquired(sources, options, &self.files)
+        self.compile_reusing(sources, options, &self.files, None)
     }
 
-    pub(super) fn compile_acquired(
+    pub(super) fn compile_reusing(
         &self,
         sources: &[Rc<SourceFile>],
         options: Rc<CompilePipelineOptions>,
         syntax: &ParsedSources,
+        mut reuse: Option<&mut CheckReuse>,
     ) -> Rc<ResolvedPipelineResult> {
         crate::v1_rt::trace_mark("compile.frontend.begin".to_string());
         let rows = sources.iter().map(|s| &syntax[&s.path]);
@@ -498,12 +707,52 @@ impl BatchFrontend {
             intern_table: self.symbols.clone(),
             occurrence_allocator: self.occurrences.clone(),
         };
+        let mut checked = Retained::new();
+        let mut unchanged = None;
+        if let Some(state) = reuse.as_deref_mut() {
+            // A retry acquired new evidence from an earlier check. Until those
+            // reads are stored, only a single settled round supplies checks.
+            state.inputs = if std::mem::replace(&mut state.started, true) {
+                None
+            } else {
+                CheckReuse::inputs(&parsed, &self.files, &options)
+            };
+            if state.inputs.is_some()
+                && state
+                    .previous
+                    .as_ref()
+                    .is_some_and(|p| p.checks == state.inputs)
+            {
+                unchanged = state.previous.take().map(|p| p.graph);
+            } else {
+                checked = state.retained(&parsed).unwrap_or_default();
+                state.previous = None;
+            }
+        }
+        let mut parsed = parsed;
+        // Import-free modules have no consumers of export sets. Resolve the
+        // new headers, validate the current occurrence transport, and restore
+        // the selected inputs before building the symbol index.
+        let mut projected = std::collections::HashMap::new();
+        if unchanged.is_some() || !checked.is_empty() {
+            for input in Rc::make_mut(&mut parsed.module_inputs).iter_mut() {
+                let module = &input.module;
+                if unchanged.is_some() {
+                    Rc::make_mut(&mut Rc::make_mut(input).module).children = Default::default();
+                } else if let Some(held) = checked.get(&module.name) {
+                    let mut fresh = (**module).clone();
+                    Rc::make_mut(&mut fresh.children).retain(|item| !held.contains_key(&item.name));
+                    projected.insert(module.name.clone(), module.clone());
+                    Rc::make_mut(input).module = Rc::new(fresh);
+                }
+            }
+        }
         #[cfg(feature = "interp_test_witness")]
         for input in parsed.module_inputs.iter() {
             super::demand_acquire::observe_items("resolve", &input.module, &input.module.children);
         }
         use super::pre_entry_phase::{timed, PhaseScale};
-        let front = timed("closure_resolve", PhaseScale::Closure, || {
+        let mut front = timed("closure_resolve", PhaseScale::Closure, || {
             compile::front_end_from_parsed(Rc::new(parsed))
         });
         #[cfg(feature = "interp_test_witness")]
@@ -512,12 +761,58 @@ impl BatchFrontend {
                 super::demand_acquire::observe_items("resolved", &m.module, &m.module.children);
             }
         }
+        if let Some(graph) = unchanged {
+            if front.graph.is_none() || !front.diagnostics.is_empty() {
+                return timed("closure_typecheck", PhaseScale::Closure, || {
+                    compile::compile_frontend_with_options(front, options)
+                });
+            }
+            crate::v1_rt::trace_mark("compile.frontend.done".to_string());
+            #[cfg(feature = "interp_test_witness")]
+            super::demand_acquire::observe_graph("reuse", &graph);
+            return Rc::new(ResolvedPipelineResult {
+                declarations: None,
+                diagnostics: graph.diagnostics.clone(),
+                graph: Some(graph),
+                provider_demands: Default::default(),
+                source_indices: front.source_indices.clone(),
+                complexity: crate::v1_compiler_complexity::empty_complexity_report(),
+                ownership: Default::default(),
+                newline_indices: front.newline_indices.clone(),
+            });
+        }
+        if !projected.is_empty() {
+            if let Some(graph) = Rc::make_mut(&mut front).graph.as_mut() {
+                for module in Rc::make_mut(&mut Rc::make_mut(graph).modules).iter_mut() {
+                    if let Some(current) = projected.remove(&module.module.name) {
+                        Rc::make_mut(module).module = current;
+                    }
+                }
+            }
+        }
+        let checked = Rc::new(checked);
         let result = timed("closure_typecheck", PhaseScale::Closure, || {
-            compile::compile_frontend_with_options(front, options)
+            compile::compile_frontend_reusing(front, options, checked.clone())
         });
+        if let Some(state) = reuse {
+            if !result.provider_demands.is_empty() {
+                state.inputs = None;
+            }
+        }
         #[cfg(feature = "interp_test_witness")]
         if let Some(graph) = result.graph.as_ref() {
-            super::demand_acquire::observe_graph("typed", graph);
+            for m in graph.modules.iter() {
+                let retained = checked.get(&m.func_env.name);
+                for item in m.items.iter() {
+                    let reused = retained
+                        .and_then(|items| items.get(&item.name))
+                        .is_some_and(|old| Rc::ptr_eq(old, item));
+                    super::demand_acquire::observe_load(
+                        if reused { "reuse" } else { "typed" },
+                        &format!("{}.{}", m.func_env.name, item.name),
+                    );
+                }
+            }
         }
         result
     }
@@ -1125,7 +1420,7 @@ pub(super) mod tests {
     /// crossing is the nonempty-transport half). Over the parsed `src/v1/04_infer.dag`:
     /// an `InferEmissions` record literal appears only inside its authority functions, and a
     /// `.diagnostics` / `.provider_demands` read off an emissions value appears only there and at
-    /// `typecheck_module_demanded`'s stage-boundary finalization. Construction is identified exactly, by the
+    /// `typecheck_module_reusing`'s stage-boundary finalization. Construction is identified exactly, by the
     /// literal's type name. Projection is identified SYNTACTICALLY -- a field read whose base is a
     /// `.emissions` field or a local whose name ends in `emissions` -- so a projection through a
     /// differently-named local escapes it; the next rung is the same reader over the typed graph,
@@ -1141,7 +1436,7 @@ pub(super) mod tests {
             "infer_emissions_filter_diagnostics",
             "infer_emissions_concat_all",
         ];
-        const FINALIZATION: &str = "typecheck_module_demanded";
+        const FINALIZATION: &str = "typecheck_module_reusing";
         let path = "src/v1/04_infer.dag";
         let content = std::fs::read_to_string(super::super::process_workspace_root().join(path))
             .expect("04_infer.dag is readable");

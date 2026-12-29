@@ -10613,8 +10613,14 @@ pub(crate) fn load_program(
         )),
         None => None,
     };
+    let mut reuse = provider_acquire::CheckReuse::default();
     if let Some((root, scope)) = store_slot.as_ref() {
-        match resolved_program_store::lookup(root, &workspace_root, scope) {
+        match resolved_program_store::lookup_for_check(
+            root,
+            &workspace_root,
+            scope,
+            (!functions.is_empty()).then_some(&mut reuse.previous),
+        ) {
             resolved_program_store::Lookup::Hit {
                 record,
                 key,
@@ -10679,7 +10685,25 @@ pub(crate) fn load_program(
                 mode,
             )
         });
-        acquisition.resolve_entry(entry, functions, preparations.as_mut())
+        let checking = (store_slot.is_some() && !functions.is_empty()).then_some(&mut reuse);
+        match entry {
+            ProgramEntry::Path(path) => {
+                acquisition.resolve_path_checking(path, functions, preparations.as_mut(), checking)
+            }
+            ProgramEntry::Read { module, source } => {
+                demand_acquire::read_set_record(
+                    "file",
+                    &workspace_relative_entry_path(&source.path),
+                );
+                acquisition.resolve_checking(
+                    module,
+                    source,
+                    functions,
+                    preparations.as_mut(),
+                    checking,
+                )
+            }
+        }
     });
     let recorded = if store_slot.is_some() {
         demand_acquire::read_set_collect_take()
@@ -10688,6 +10712,7 @@ pub(crate) fn load_program(
     };
     let resolved = resolved.map_err(LoadEntryRefusal::Resolve)?;
     let record = resolved_program_store::ResolvedProgramRecord {
+        checks: reuse.inputs,
         subject: subject_digest_for_closure(&resolved.sources),
         omitted: resolved.omitted,
         graph: prepared_graph_without_typecheck_caches(&resolved.graph),
@@ -11014,6 +11039,7 @@ fn resolve_and_commit_binary_slice(
     };
     let resolved = resolved.map_err(LoadEntryRefusal::Resolve)?;
     let record = resolved_program_store::ResolvedProgramRecord {
+        checks: None,
         subject: subject_digest_for_closure(&resolved.sources),
         omitted: resolved.omitted,
         graph: prepared_graph_without_typecheck_caches(&resolved.graph),

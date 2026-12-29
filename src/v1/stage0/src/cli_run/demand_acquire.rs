@@ -400,7 +400,7 @@ pub(crate) fn demand_acquired_entry_resolved(
     let acquisition = DemandAcquisition::for_entry(source_roots, duplicates)?;
     let (module, source) = read_entry(entry_file).map_err(|e| e.message().to_string())?;
     acquisition
-        .settle(&module, &source, options, None)
+        .settle(&module, &source, options, None, None)
         .map_err(ResolveFailure::into_message)
 }
 
@@ -1506,6 +1506,7 @@ impl DemandAcquisition {
         source: &Rc<SourceFile>,
         options: Rc<CompilePipelineOptions>,
         preparation: Option<&mut PreparationStore>,
+        mut reuse: Option<&mut super::provider_acquire::CheckReuse>,
     ) -> Result<(Vec<Rc<SourceFile>>, Rc<ResolvedPipelineResult>), ResolveFailure> {
         self.settle_with(
             module,
@@ -1514,9 +1515,12 @@ impl DemandAcquisition {
             preparation,
             |_| {},
             |sources, options, syntax| {
-                self.frontend
-                    .borrow()
-                    .compile_acquired(sources, options, syntax)
+                self.frontend.borrow().compile_reusing(
+                    sources,
+                    options,
+                    syntax,
+                    reuse.as_deref_mut(),
+                )
             },
         )
     }
@@ -1825,39 +1829,22 @@ impl DemandAcquisition {
         )
     }
 
-    pub(super) fn resolve_entry(
-        &self,
-        entry: super::ProgramEntry<'_>,
-        functions: &[String],
-        preparation: Option<&mut PreparationStore>,
-    ) -> Result<ResolvedEntry, EntryResolveRefusal> {
-        match entry {
-            super::ProgramEntry::Path(path) => {
-                let (module, source) = read_entry(path)?;
-                self.resolve_prepared(&module, &source, functions, preparation)
-            }
-            super::ProgramEntry::Read { module, source } => {
-                read_set_record("file", &super::workspace_relative_entry_path(&source.path));
-                self.resolve_prepared(module, source, functions, preparation)
-            }
-        }
-    }
-
     pub(super) fn resolve(
         &self,
         module: &str,
         source: &Rc<SourceFile>,
         functions: &[impl AsRef<str>],
     ) -> Result<ResolvedEntry, EntryResolveRefusal> {
-        self.resolve_prepared(module, source, functions, None)
+        self.resolve_checking(module, source, functions, None, None)
     }
 
-    fn resolve_prepared(
+    pub(super) fn resolve_checking(
         &self,
         module: &str,
         source: &Rc<SourceFile>,
         functions: &[impl AsRef<str>],
         preparation: Option<&mut PreparationStore>,
+        reuse: Option<&mut super::provider_acquire::CheckReuse>,
     ) -> Result<ResolvedEntry, EntryResolveRefusal> {
         let roots: Vec<_> = functions
             .iter()
@@ -1870,7 +1857,7 @@ impl DemandAcquisition {
                 }
             })
             .collect();
-        self.resolve_roots(module, source, &roots, preparation)
+        self.resolve_roots(module, source, &roots, preparation, reuse)
     }
 
     fn resolve_roots(
@@ -1879,6 +1866,7 @@ impl DemandAcquisition {
         source: &Rc<SourceFile>,
         roots: &[String],
         preparation: Option<&mut PreparationStore>,
+        reuse: Option<&mut super::provider_acquire::CheckReuse>,
     ) -> Result<ResolvedEntry, EntryResolveRefusal> {
         let scope = if roots.is_empty() {
             v1_compiler_infer::DeclarationScope::EveryDeclaration
@@ -1906,6 +1894,7 @@ impl DemandAcquisition {
                 source,
                 v1_compiler_compile::run_settle_compile_options(Rc::new(scope)),
                 preparation,
+                reuse,
             )
             .map_err(EntryResolveRefusal::from)?;
         let mut entry = resolved_entry(sources, resolved)?;
@@ -1923,8 +1912,18 @@ impl DemandAcquisition {
         path: &str,
         functions: &[impl AsRef<str>],
     ) -> Result<ResolvedEntry, EntryResolveRefusal> {
+        self.resolve_path_checking(path, functions, None, None)
+    }
+
+    pub(super) fn resolve_path_checking(
+        &self,
+        path: &str,
+        functions: &[impl AsRef<str>],
+        preparation: Option<&mut PreparationStore>,
+        reuse: Option<&mut super::provider_acquire::CheckReuse>,
+    ) -> Result<ResolvedEntry, EntryResolveRefusal> {
         let (module, source) = read_entry(path)?;
-        self.resolve(&module, &source, functions)
+        self.resolve_checking(&module, &source, functions, preparation, reuse)
     }
 
     // Only data declarations can supply a live-tree disposition or a wire row.
