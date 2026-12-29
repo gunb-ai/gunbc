@@ -194,7 +194,6 @@ mod emitted_closure_compile_host;
 // TEST-ONLY, and wired the same #[path] way as the hosts above rather than through lib.rs: the
 // falsifier exists to be invoked by one #[ignore] test and has no production caller, so declaring
 // it unconditionally would put a module nothing calls into every release build.
-pub(crate) mod claim_call_site_demand;
 #[cfg(test)]
 #[path = "evaluation_budget_consequence_falsifier_host.rs"]
 mod evaluation_budget_consequence_falsifier_host;
@@ -10595,8 +10594,14 @@ pub(crate) fn load_program(
         )),
         None => None,
     };
+    let mut reuse = provider_acquire::CheckReuse::default();
     if let Some((root, scope)) = store_slot.as_ref() {
-        match resolved_program_store::lookup(root, &workspace_root, scope) {
+        match resolved_program_store::lookup_for_check(
+            root,
+            &workspace_root,
+            scope,
+            (!functions.is_empty()).then_some(&mut reuse.previous),
+        ) {
             resolved_program_store::Lookup::Hit {
                 record,
                 key,
@@ -10648,14 +10653,17 @@ pub(crate) fn load_program(
     }
     let resolved = session.acquisition().and_then(|acquisition| {
         acquisition.replay_admission_facts();
+        let checking = (store_slot.is_some() && !functions.is_empty()).then_some(&mut reuse);
         match entry {
-            ProgramEntry::Path(path) => acquisition.resolve_path(path, functions),
+            ProgramEntry::Path(path) => {
+                acquisition.resolve_path_checking(path, functions, checking)
+            }
             ProgramEntry::Read { module, source } => {
                 demand_acquire::read_set_record(
                     "file",
                     &workspace_relative_entry_path(&source.path),
                 );
-                acquisition.resolve(module, source, functions)
+                acquisition.resolve_checking(module, source, functions, checking)
             }
         }
     });
@@ -10666,6 +10674,7 @@ pub(crate) fn load_program(
     };
     let resolved = resolved.map_err(LoadEntryRefusal::Resolve)?;
     let record = resolved_program_store::ResolvedProgramRecord {
+        checks: reuse.inputs,
         subject: subject_digest_for_closure(&resolved.sources),
         omitted: resolved.omitted,
         graph: prepared_graph_without_typecheck_caches(&resolved.graph),
@@ -10992,6 +11001,7 @@ fn resolve_and_commit_binary_slice(
     };
     let resolved = resolved.map_err(LoadEntryRefusal::Resolve)?;
     let record = resolved_program_store::ResolvedProgramRecord {
+        checks: None,
         subject: subject_digest_for_closure(&resolved.sources),
         omitted: resolved.omitted,
         graph: prepared_graph_without_typecheck_caches(&resolved.graph),

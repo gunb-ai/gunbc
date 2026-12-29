@@ -399,6 +399,61 @@ fn roadmap_claimed_grain_refusal_text(reason: ClaimedGrainRefusal) -> String {
   }
 }
 
+type StartGrainRefusal
+  = StartItemUndecomposed { node: gunbc.roadmap.roadmap_model.RoadmapNodeId }
+  | StartItemAmbiguous { node: gunbc.roadmap.roadmap_model.RoadmapNodeId, leaves: Int }
+  | StartItemLeadsNoLeaf { node: gunbc.roadmap.roadmap_model.RoadmapNodeId }
+
+type StartGrainVerdict
+  = StartGrainNamed { grain: gunbc.roadmap.roadmap_model.ClaimGrain, label: String }
+  | StartGrainRefused { reason: gunbc.roadmap.roadmap_decomposition.StartGrainRefusal }
+
+fn start_leaf_labels(d: gunbc.roadmap.roadmap_decomposition.WorkDecomposition) -> std.types.List<String> {
+  fold(d.stages, init: [] as std.types.List<String>, f: (acc, stage) =>
+    fold(stage.pieces, init: acc, f: (inner, piece) => match piece {
+      gunbc.roadmap.roadmap_decomposition.Leaf { label, days: _, evidence: _ } => concat(inner, [label])
+      gunbc.roadmap.roadmap_decomposition.Family { label: _, days: _, population: _, owner: _ } => inner
+      gunbc.roadmap.roadmap_decomposition.Join { label: _ } => inner
+      gunbc.roadmap.roadmap_decomposition.Decision { label: _, alternatives: _ } => inner
+      gunbc.roadmap.roadmap_decomposition.Composite { label: _, stages: _ } => inner
+    })
+  )
+}
+
+fn roadmap_start_grain_for_item_in(pieces: std.types.List<gunbc.roadmap.roadmap_decomposition.WorkDecomposition>, node: gunbc.roadmap.roadmap_model.RoadmapNodeId) -> gunbc.roadmap.roadmap_decomposition.StartGrainVerdict {
+  let ds = gunbc.roadmap.roadmap_decomposition.decompositions_in(pieces: pieces, node: node)
+  match ds.first() {
+    std.optional.Absent => gunbc.roadmap.roadmap_decomposition.StartGrainRefused { reason: gunbc.roadmap.roadmap_decomposition.StartItemUndecomposed { node: node } }
+    std.optional.Present { value: d } => match d.stages.first() {
+      std.optional.Absent => gunbc.roadmap.roadmap_decomposition.StartGrainRefused { reason: gunbc.roadmap.roadmap_decomposition.StartItemLeadsNoLeaf { node: node } }
+      std.optional.Present { value: stage } => match stage.pieces.first() {
+        std.optional.Absent => gunbc.roadmap.roadmap_decomposition.StartGrainRefused { reason: gunbc.roadmap.roadmap_decomposition.StartItemLeadsNoLeaf { node: node } }
+        std.optional.Present { value: piece } => match piece {
+          gunbc.roadmap.roadmap_decomposition.Leaf { label, days: _, evidence: _ } =>
+            if count(ds) != 1 || count(d.stages) != 1 || count(stage.pieces) != 1 {
+              gunbc.roadmap.roadmap_decomposition.StartGrainRefused { reason: gunbc.roadmap.roadmap_decomposition.StartItemAmbiguous { node: node, leaves: count(fold(ds, init: [] as std.types.List<String>, f: (acc, each) => concat(acc, gunbc.roadmap.roadmap_decomposition.start_leaf_labels(d: each)))) } }
+            } else {
+              gunbc.roadmap.roadmap_decomposition.StartGrainNamed {
+                grain: gunbc.roadmap.roadmap_model.AtPath {
+                  path: gunbc.roadmap.roadmap_model.LeafPath { identity: d.identity, stage: 0, piece: 0, member: 0 },
+                },
+                label: label,
+              }
+            }
+          gunbc.roadmap.roadmap_decomposition.Family { label: _, days: _, population: _, owner: _ } => gunbc.roadmap.roadmap_decomposition.StartGrainRefused { reason: gunbc.roadmap.roadmap_decomposition.StartItemLeadsNoLeaf { node: node } }
+          gunbc.roadmap.roadmap_decomposition.Join { label: _ } => gunbc.roadmap.roadmap_decomposition.StartGrainRefused { reason: gunbc.roadmap.roadmap_decomposition.StartItemLeadsNoLeaf { node: node } }
+          gunbc.roadmap.roadmap_decomposition.Decision { label: _, alternatives: _ } => gunbc.roadmap.roadmap_decomposition.StartGrainRefused { reason: gunbc.roadmap.roadmap_decomposition.StartItemLeadsNoLeaf { node: node } }
+          gunbc.roadmap.roadmap_decomposition.Composite { label: _, stages: _ } => gunbc.roadmap.roadmap_decomposition.StartGrainRefused { reason: gunbc.roadmap.roadmap_decomposition.StartItemLeadsNoLeaf { node: node } }
+        }
+      }
+    }
+  }
+}
+
+fn roadmap_start_grain_for_item(node: gunbc.roadmap.roadmap_model.RoadmapNodeId) -> gunbc.roadmap.roadmap_decomposition.StartGrainVerdict {
+  gunbc.roadmap.roadmap_decomposition.roadmap_start_grain_for_item_in(pieces: gunbc.roadmap.roadmap_decomposition.roadmap_decompositions, node: node)
+}
+
 fn stages_per_node(pieces: std.types.List<WorkDecomposition>) -> std.types.Map<gunbc.roadmap.roadmap_model.RoadmapNodeId, Int> {
   let empty: std.types.Map<gunbc.roadmap.roadmap_model.RoadmapNodeId, Int> = std.algebra.empty_map()
   fold(pieces, init: empty, f: (acc, d) =>

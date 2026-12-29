@@ -117,6 +117,7 @@ test fn a_start_whose_requirements_changed_does_not_finish() -> Bool {
   let item = gunbc.roadmap.piece_snapshot.item_for(p: piece, events: started_with(p: other_requirements()))
   match gunbc.roadmap.piece_recorder.finish(ctx: context(item: item, merged: [pull(merged: 80, line: "Finishes: ")]), item: item, index: 0) {
     gunbc.roadmap.piece_recorder.Refuse { reason: _ } => true
+    gunbc.roadmap.piece_recorder.Later { reason: _ } => false
     gunbc.roadmap.piece_recorder.Append { events: _, token: _ } => false
   }
 }
@@ -147,6 +148,7 @@ fn started_over(events: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEv
     extdeps.languages.json.emit.json_kv(key: "starts", value: extdeps.languages.json.emit.json_array(elements: [gunbc.roadmap.piece_history.freeze(p: piece, main: base.snapshot.main, backlog: backlog)]))])
   match gunbc.roadmap.piece_recorder.start_one(ctx: gunbc.roadmap.piece_recorder.Context { layout: base.layout, snapshot: base.snapshot, request: asked, principal: base.principal, now: base.now, at: base.at, day: base.day, probe_store: "" }, item: item, backlog: backlog) {
     gunbc.roadmap.piece_recorder.Refuse { reason } => reason
+    gunbc.roadmap.piece_recorder.Later { reason } => reason
     gunbc.roadmap.piece_recorder.Append { events: written, token: _ } => {
       let h = gunbc.roadmap.piece_history.history(events: concat(written, events))
       if gunbc.roadmap.piece_history.needs_the_operator(p: piece, saved: h.saved) { "operator" } else { h.state }
@@ -194,6 +196,7 @@ fn cancelled(events: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEvent
   let asked = extdeps.languages.json.emit.json_object(members: [gunbc.roadmap.piece_history.string_member(key: "worker", value: gunbc.roadmap.piece_history.worker(events: events))])
   match gunbc.roadmap.piece_recorder.cancel(ctx: gunbc.roadmap.piece_recorder.Context { layout: base.layout, snapshot: base.snapshot, request: asked, principal: base.principal, now: base.now, at: base.at, day: base.day, probe_store: "" }, item: item) {
     gunbc.roadmap.piece_recorder.Refuse { reason } => gunbc.roadmap.piece_history.empty(state: reason)
+    gunbc.roadmap.piece_recorder.Later { reason } => gunbc.roadmap.piece_history.empty(state: reason)
     gunbc.roadmap.piece_recorder.Append { events: written, token: _ } => gunbc.roadmap.piece_history.history(events: concat(written, events))
   }
 }
