@@ -2606,7 +2606,8 @@ test fn a_fan_observation_of_an_unreadable_chassis_is_refused_with_no_word_about
         std.process.ExitFailure { code: _, reason: _ } =>
           starts_with(s: fan_claim_first_line(text: fan_claim_receipt_of(w: after)), prefix: gunbc.machine_intake.fan_observe.fan_boot_phase_refused_prefix)
             && !string_contains(s: fan_claim_receipt_of(w: after), pattern: "hold")
-            && count(filter(after.fs.files, f => starts_with(s: f.path, prefix: fan_hold_store_prefix))) == 0
+            && count(filter(after.fs.files, f => starts_with(s: f.path, prefix: fan_hold_store_prefix) && string_contains(s: f.content, pattern: gunbc.durable_exclusive_hold_file_store.hold_held_tag))) == 0
+            && count(filter(after.fs.files, f => starts_with(s: f.path, prefix: fan_hold_store_prefix) && string_contains(s: f.content, pattern: gunbc.durable_exclusive_hold_file_store.hold_free_tag))) == 1
       }
     _ => false
   }
@@ -2620,7 +2621,8 @@ test fn a_standalone_fan_observation_of_an_unreadable_chassis_is_refused_with_no
         std.process.ExitFailure { code: _, reason: _ } =>
           starts_with(s: fan_claim_first_line(text: fan_claim_receipt_of(w: after)), prefix: "fan observation refused:")
             && !string_contains(s: fan_claim_receipt_of(w: after), pattern: "hold")
-            && count(filter(after.fs.files, f => starts_with(s: f.path, prefix: fan_hold_store_prefix))) == 0
+            && count(filter(after.fs.files, f => starts_with(s: f.path, prefix: fan_hold_store_prefix) && string_contains(s: f.content, pattern: gunbc.durable_exclusive_hold_file_store.hold_held_tag))) == 0
+            && count(filter(after.fs.files, f => starts_with(s: f.path, prefix: fan_hold_store_prefix) && string_contains(s: f.content, pattern: gunbc.durable_exclusive_hold_file_store.hold_free_tag))) == 1
       }
     _ => false
   }
