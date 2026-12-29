@@ -785,11 +785,23 @@ test fn the_item_after_a_started_one_is_refused_for_capacity_before_its_claim() 
 }
 
 test fn a_claim_history_with_a_missing_parent_is_unreadable_from_the_log() -> Bool {
-  let orphan = test.claim.roadmap.roadmap_belt_offered_leaf_witness.claim_ev(parent: std.optional.Present { value: "evt-not-in-this-log" as std.types.NonEmptyStr as gunbc.roadmap.roadmap_event_log.RoadmapEventId }, at: "2026-12-27T10:00:00Z")
-  match test.claim.roadmap.roadmap_belt_offered_leaf_witness.standing_of(envs: [orphan]) {
+  let missing = "evt-not-in-this-log" as std.types.NonEmptyStr as gunbc.roadmap.roadmap_event_log.RoadmapEventId
+  let orphaned_claim = test.claim.roadmap.roadmap_belt_offered_leaf_witness.claim_ev(parent: std.optional.Present { value: missing }, at: "2026-12-27T10:00:00Z")
+  let orphaned_release = test.claim.roadmap.roadmap_belt_offered_leaf_witness.released_ev(parent: std.optional.Present { value: missing }, at: "2026-12-27T11:00:00Z")
+  match test.claim.roadmap.roadmap_belt_offered_leaf_witness.standing_of(envs: [orphaned_claim]) {
     gunbc.roadmap.roadmap_event_log.LatestClaimUnreadable { reason } =>
       string_contains(s: reason, pattern: "missing_ancestors")
-        && match test.claim.roadmap.roadmap_belt_offered_leaf_witness.gate_start(first_start: false, standing: test.claim.roadmap.roadmap_belt_offered_leaf_witness.standing_of(envs: [orphan])) {
+        && match test.claim.roadmap.roadmap_belt_offered_leaf_witness.gate_start(first_start: false, standing: test.claim.roadmap.roadmap_belt_offered_leaf_witness.standing_of(envs: [orphaned_claim])) {
+          std.optional.Absent => false
+          std.optional.Present { value: refusal } => test.claim.roadmap.roadmap_belt_offered_leaf_witness.refused_unreadable(r: std.optional.Present { value: refusal }) && test.claim.roadmap.roadmap_belt_offered_leaf_witness.loud(r: refusal)
+        }
+    _ => false
+  }
+    &&
+  match test.claim.roadmap.roadmap_belt_offered_leaf_witness.standing_of(envs: [orphaned_release]) {
+    gunbc.roadmap.roadmap_event_log.LatestClaimUnreadable { reason } =>
+      string_contains(s: reason, pattern: "missing_ancestors")
+        && match test.claim.roadmap.roadmap_belt_offered_leaf_witness.gate_start(first_start: false, standing: test.claim.roadmap.roadmap_belt_offered_leaf_witness.standing_of(envs: [orphaned_release])) {
           std.optional.Absent => false
           std.optional.Present { value: refusal } => test.claim.roadmap.roadmap_belt_offered_leaf_witness.refused_unreadable(r: std.optional.Present { value: refusal }) && test.claim.roadmap.roadmap_belt_offered_leaf_witness.loud(r: refusal)
         }
