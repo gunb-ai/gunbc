@@ -397,6 +397,38 @@ test fn a_wide_request_body_naming_a_root_exit_hook_is_malformed() -> Bool {
   }
 }
 
+test fn an_eighth_line_of_text_beyond_the_writers_last_line_is_malformed() -> Bool {
+  match gunbc.roadmap.attempt_system_unit_launch.attempt_system_unit_start_request_decode(lines: ["start-checked", "rn_n1", "k1", "1", "[\"/bin/true\"]", "1", "2", "a stray eighth line"]) {
+    gunbc.roadmap.attempt_system_unit_launch.AttemptSystemUnitStartRequestMalformed { reason } =>
+      reason == "start request carries more than node id, attempt key, grant, argv, slot generation and ordinal"
+    gunbc.roadmap.attempt_system_unit_launch.AttemptSystemUnitStartRequestDecoded { verb: _, request: _ } => false
+    gunbc.roadmap.attempt_system_unit_launch.AttemptSystemUnitStartVerbUnknown { tag: _ } => false
+  }
+}
+
+test fn a_body_beyond_the_writers_last_line_is_malformed() -> Bool {
+  match gunbc.roadmap.attempt_system_unit_launch.attempt_system_unit_start_request_decode(lines: ["start-checked", "rn_n1", "k1", "1", "[\"/bin/true\"]", "1", "2", "", "echo planted"]) {
+    gunbc.roadmap.attempt_system_unit_launch.AttemptSystemUnitStartRequestMalformed { reason } =>
+      reason == "start request carries more than node id, attempt key, grant, argv, slot generation and ordinal"
+    gunbc.roadmap.attempt_system_unit_launch.AttemptSystemUnitStartRequestDecoded { verb: _, request: _ } => false
+    gunbc.roadmap.attempt_system_unit_launch.AttemptSystemUnitStartVerbUnknown { tag: _ } => false
+  }
+    && match gunbc.roadmap.attempt_system_unit_launch.attempt_system_unit_start_request_decode(lines: ["start-checked", "rn_n1", "k1", "1", "[\"/bin/true\"]", "1", "2", ""]) {
+      gunbc.roadmap.attempt_system_unit_launch.AttemptSystemUnitStartRequestDecoded { verb: _, request: _ } => true
+      gunbc.roadmap.attempt_system_unit_launch.AttemptSystemUnitStartRequestMalformed { reason: _ } => false
+      gunbc.roadmap.attempt_system_unit_launch.AttemptSystemUnitStartVerbUnknown { tag: _ } => false
+    }
+}
+
+test fn a_later_generation_request_body_round_trips() -> Bool {
+  test.claim.roadmap.attempt_system_unit_launch_witness.start_request_round_trips(
+    verb: gunbc.roadmap.attempt_system_unit_launch.StartChecked,
+    request: gunbc.roadmap.attempt_system_unit_launch.AttemptSystemUnitStartRequest {
+      node_id: "rn_n1", attempt_key: "k1", ordinal: 0, granted: std.measure.kibibyte(count: 1), inner_argv: ["/bin/true"], slot_generation: 3,
+    },
+  )
+}
+
 test fn a_narrow_request_body_round_trips() -> Bool {
   test.claim.roadmap.attempt_system_unit_launch_witness.start_request_round_trips(verb: gunbc.roadmap.attempt_system_unit_launch.StartChecked, request: test.claim.roadmap.attempt_system_unit_launch_witness.claim_request(node_id: "rn_n1", attempt_key: "k1"))
 }

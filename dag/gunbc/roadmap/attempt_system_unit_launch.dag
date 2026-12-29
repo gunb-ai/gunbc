@@ -320,10 +320,8 @@ fn attempt_system_unit_start_verb_parse(tag: String) -> AttemptSystemUnitStartVe
   }
 }
 
-type AttemptSystemUnitArgvEmpty {}
-
 type AttemptSystemUnitStartUnencodableCause
-  = AttemptSystemUnitArgvEmpty
+  = AttemptSystemUnitArgvEmpty {}
 
 type AttemptSystemUnitStartEncode
   = AttemptSystemUnitStartEncoded { body: String }
@@ -331,13 +329,13 @@ type AttemptSystemUnitStartEncode
 
 fn attempt_system_unit_start_unencodable_detail(cause: AttemptSystemUnitStartUnencodableCause) -> String {
   match cause {
-    gunbc.roadmap.attempt_system_unit_launch.AttemptSystemUnitArgvEmpty {} => "start request argv is empty"
+    AttemptSystemUnitArgvEmpty => "start request argv is empty"
   }
 }
 
 fn attempt_system_unit_argv_unencodable(argv: std.types.List<String>) -> AttemptSystemUnitStartUnencodableCause? {
   match argv.first() {
-    std.optional.Absent => std.optional.Present { value: gunbc.roadmap.attempt_system_unit_launch.AttemptSystemUnitArgvEmpty {} }
+    std.optional.Absent => std.optional.Present { value: AttemptSystemUnitArgvEmpty }
     std.optional.Present { value: _ } => none
   }
 }
@@ -444,7 +442,11 @@ fn attempt_system_unit_start_request_decode(lines: std.types.List<String>) -> At
               if extra != "" {
                 gunbc.roadmap.attempt_system_unit_launch.AttemptSystemUnitStartRequestMalformed { reason: "start request carries more than node id, attempt key, grant, argv, slot generation and ordinal" }
               } else {
-                attempt_system_unit_start_request_fields(verb: verb, lines: lines)
+                match lines[8] {
+                  std.optional.Present { value: _ } =>
+                    gunbc.roadmap.attempt_system_unit_launch.AttemptSystemUnitStartRequestMalformed { reason: "start request carries more than node id, attempt key, grant, argv, slot generation and ordinal" }
+                  std.optional.Absent => attempt_system_unit_start_request_fields(verb: verb, lines: lines)
+                }
               }
             std.optional.Absent => attempt_system_unit_start_request_fields(verb: verb, lines: lines)
           }
@@ -941,9 +943,12 @@ fn attempt_start_lease_generation_check(instance: gunbc.roadmap.roadmap_dashboar
                   gunbc.roadmap.attempt_system_unit_launch.AttemptStartRefused { reason: "attempt slot is absent; only an attempt the belt launched into the shared slot store may start" }
                 gunbc.compute.attempt_lifecycle.AttemptSlotUnreadable { detail } =>
                   gunbc.roadmap.attempt_system_unit_launch.AttemptStartRefused { reason: join(["attempt slot is unreadable: ", detail, "; the start is refused"], "") }
-                gunbc.compute.attempt_lifecycle.AttemptSlotHeld { record: slot, generation: g } =>
-                  if slot.unit != (unit as String) {
-                    gunbc.roadmap.attempt_system_unit_launch.AttemptStartRefused { reason: join(["attempt slot binds another unit: the slot holds ", slot.unit, ", the request names ", unit as String, "; the start is refused"], "") }
+                gunbc.compute.attempt_lifecycle.AttemptSlotHeld { record: slot, generation: g } => {
+                  let binding = gunbc.roadmap.session_unit_naming.session_slot_binding_mismatch(record: slot, node_id: node_id, attempt_key: request.attempt_key)
+                  if gunbc.compute.attempt_lifecycle.attempt_record_reference(r: slot) != (unit as String) {
+                    gunbc.roadmap.attempt_system_unit_launch.AttemptStartRefused { reason: join(["attempt slot holds a record that references another unit: the record references ", gunbc.compute.attempt_lifecycle.attempt_record_reference(r: slot), ", the request names ", unit as String, "; the start is refused"], "") }
+                  } else if binding != "" {
+                    gunbc.roadmap.attempt_system_unit_launch.AttemptStartRefused { reason: join(["attempt slot is not bound to this attempt: ", binding, "; the start is refused"], "") }
                   } else if !gunbc.roadmap.attempt_system_unit_launch.attempt_slot_owner_matches(slot: slot, node_id: node_id, attempt_key: request.attempt_key) {
                     gunbc.roadmap.attempt_system_unit_launch.AttemptStartRefused { reason: "attempt slot belongs to another dispatch owner; the start is refused" }
                   } else {
@@ -960,6 +965,7 @@ fn attempt_start_lease_generation_check(instance: gunbc.roadmap.roadmap_dashboar
                         }
                     }
                   }
+                }
               }
           }
       }
