@@ -1,11 +1,22 @@
 module test.claim.compute.delivery.verdicts
 
 
+fn w_placed(ops: std.types.List<gunbc.compute.remote_build.RemoteBuildOperation>, seats: Int) -> std.types.List<gunbc.compute.remote_build.RemoteBuildOperation> {
+  match test.claim.compute.remote_build_client_witness.w_request() {
+    std.optional.Absent => []
+    std.optional.Present { value: r } => {
+      let bindings = map(ops, op => gunbc.compute.delivery_demands.bind_delivery(request: gunbc.compute.remote_build.RemoteBuildRequest {
+        snapshot: r.snapshot, source: r.source, requirements: r.requirements, operation: op,
+      }))
+      map(gunbc.compute.delivery_demands.placed_bindings(bindings: bindings, seats: seats), b => b.request.operation)
+    }
+  }
+}
+
 fn w_independent_rounds(failed: std.types.List<String>, unobserved: std.types.List<String>) -> gunbc.compute.remote_build_client.RemoteTestRounds {
   gunbc.compute.remote_build_client.remote_test_rounds(
     modules: gunbc.compute.remote_build_client.remote_test_claim_modules(selections: test.claim.compute.remote_test_client_witness.w_two_modules()),
-    separate: true,
-    send: ops => test.claim.compute.remote_test_client_witness.w_ran(results: flat_map(ops, op => test.claim.compute.remote_test_client_witness.w_result_of(op: op, answer: test.claim.compute.remote_test_client_witness.w_serve(asked: test.claim.compute.remote_test_client_witness.w_op_modules(op: op), kill: none, failed: failed, unobserved: unobserved)))),
+    send: ops => test.claim.compute.remote_test_client_witness.w_ran(results: flat_map(w_placed(ops: ops, seats: 2), op => test.claim.compute.remote_test_client_witness.w_result_of(op: op, answer: test.claim.compute.remote_test_client_witness.w_serve(asked: test.claim.compute.remote_test_client_witness.w_op_modules(op: op), kill: none, failed: failed, unobserved: unobserved)))),
   )
 }
 
@@ -78,4 +89,16 @@ test fn a_correct_receipt_attached_to_a_different_request_cannot_settle_the_sele
       _ => false
     })
     && gunbc.compute.remote_build_client.remote_test_exit_status(run: run) == 2
+}
+
+test fn a_partial_or_duplicate_split_cannot_claim_a_packed_success() -> Bool {
+  let modules = gunbc.compute.remote_build_client.remote_test_claim_modules(selections: test.claim.compute.remote_test_client_witness.w_two_modules())
+  let ops = w_placed(ops: gunbc.compute.remote_build_client.remote_test_operations(packs: [modules]), seats: 2)
+  let results = flat_map(ops, op => test.claim.compute.remote_test_client_witness.w_result_of(op: op, answer: test.claim.compute.remote_test_client_witness.w_serve(asked: test.claim.compute.remote_test_client_witness.w_op_modules(op: op), kill: none, failed: [], unobserved: [])))
+  let partial = std.algebra.take_prefix(results, 1)
+  count(results) == 2 && all([partial, concat(partial, partial)], fn(answers) {
+    let run = gunbc.compute.remote_build_client.remote_test_rounds(modules: modules, send: _ => test.claim.compute.remote_test_client_witness.w_ran(results: answers))
+    count(run.modules) == 2 && gunbc.compute.remote_build_client.remote_test_exit_status(run: run) == 2
+      && all(run.modules, m => match m.reading { gunbc.compute.remote_build_client.RemoteTestNoReading { detail: _ } => true  _ => false })
+  })
 }

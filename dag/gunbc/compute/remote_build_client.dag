@@ -2173,6 +2173,17 @@ type RemoteTestRound {
   modules: std.types.List<RemoteTestModuleReading>
 }
 
+fn remote_test_dispatched_packs(packed: std.types.List<std.types.List<gunbc.compute.remote_build.RemoteClaimModule>>, run: RemoteBuildRun) -> std.types.List<std.types.List<gunbc.compute.remote_build.RemoteClaimModule>> {
+  match run {
+    RemoteBuildRan { commit: _, snapshot: _, source_ref: _, results } =>
+      if count(results) > count(packed) {
+        let independent = flat_map(packed, modules => map(modules, m => [m]))
+        if remote_test_operations(packs: independent) == map(results, r => r.operation) { independent } else { packed }
+      } else { packed }
+    RemoteBuildNotSent { step: _, detail: _ } => packed
+  }
+}
+
 fn remote_test_round_readings(packs: std.types.List<std.types.List<gunbc.compute.remote_build.RemoteClaimModule>>, run: RemoteBuildRun) -> std.types.List<RemoteTestModuleReading> {
   let asked = flat_map(packs, p => p)
   match run {
@@ -2206,7 +2217,7 @@ type RemoteTestRoundState {
   settled: std.types.List<RemoteTestModuleReading>
 }
 
-fn remote_test_round_step(st: RemoteTestRoundState, send: fn(std.types.List<gunbc.compute.remote_build.RemoteBuildOperation>) -> RemoteBuildRun, separate: Bool = false, initial: RemoteTestPacking? = none) -> RemoteTestRoundState {
+fn remote_test_round_step(st: RemoteTestRoundState, send: fn(std.types.List<gunbc.compute.remote_build.RemoteBuildOperation>) -> RemoteBuildRun, initial: RemoteTestPacking? = none) -> RemoteTestRoundState {
   if count(st.remaining) == 0 {
     st
   } else {
@@ -2218,8 +2229,8 @@ fn remote_test_round_step(st: RemoteTestRoundState, send: fn(std.types.List<gunb
       RemoteTestModuleOverOperandBound { entry, operands } =>
         RemoteTestRoundState { remaining: [], rounds: st.rounds, settled: concat(st.settled, remote_test_each_no_reading(asked: st.remaining, detail: remote_test_pack_refusal(entry: entry, operands: operands))) }
       RemoteTestPacked { packs: packed } => {
-        let packs = if separate { map(st.remaining, m => [m]) } else { packed }
-        let run = send(remote_test_operations(packs: packs))
+        let run = send(remote_test_operations(packs: packed))
+        let packs = remote_test_dispatched_packs(packed: packed, run: run)
         let readings = remote_test_round_readings(packs: packs, run: run)
         RemoteTestRoundState {
           remaining: remote_test_resent(modules: st.remaining, readings: readings),
@@ -2231,10 +2242,10 @@ fn remote_test_round_step(st: RemoteTestRoundState, send: fn(std.types.List<gunb
   }
 }
 
-fn remote_test_rounds(modules: std.types.List<gunbc.compute.remote_build.RemoteClaimModule>, send: fn(std.types.List<gunbc.compute.remote_build.RemoteBuildOperation>) -> RemoteBuildRun, separate: Bool = false, initial: RemoteTestPacking? = none) -> RemoteTestRounds {
+fn remote_test_rounds(modules: std.types.List<gunbc.compute.remote_build.RemoteClaimModule>, send: fn(std.types.List<gunbc.compute.remote_build.RemoteBuildOperation>) -> RemoteBuildRun, initial: RemoteTestPacking? = none) -> RemoteTestRounds {
   let none_rounds: std.types.List<RemoteTestRound> = []
   let none_settled: std.types.List<RemoteTestModuleReading> = []
-  let last = fold(modules, init: RemoteTestRoundState { remaining: modules, rounds: none_rounds, settled: none_settled }, f: (st, _) => remote_test_round_step(st: st, send: send, separate: separate, initial: initial))
+  let last = fold(modules, init: RemoteTestRoundState { remaining: modules, rounds: none_rounds, settled: none_settled }, f: (st, _) => remote_test_round_step(st: st, send: send, initial: initial))
   let settled = concat(last.settled, remote_test_each_no_reading(asked: last.remaining, detail: "the module was still to be asked when the rounds ran out"))
   let by_entry = fold(settled, init: std.algebra.empty_map(), f: (index, r) => std.algebra.map_insert(m: index, key: r.entry, value: r))
   RemoteTestRounds {
@@ -2521,7 +2532,6 @@ fn remote_test_cli_bounded(worktree: String, pattern: String, receipt_path: Stri
                           receipt_path: receipt_path,
                           selection: match selection { gunbc.compute.test_selection.TestSelectionMade { modules: selected } => selected  _ => [] },
                           run: remote_test_rounds(modules: modules, initial: std.optional.Present { value: RemoteTestPacked { packs: packs } },
-                            separate: match host { std.optional.Absent => count(modules) <= count(gunbc.compute.remote_build.remote_build_candidates())  _ => false },
                             send: operations => remote_build_run(worktree: worktree, commit_text: commit, operations: operations, requirements: gunbc.compute.remote_build.remote_build_execution_requirements_isolated(architecture: none, isolation: profile), identity_file: identity_file, host: host, wait_bound: bound)),
                         )
                       }
@@ -2788,11 +2798,17 @@ fn delivery_run_if_placed(worktree: String, context: gunbc.fleet.fleet_known_hos
           }) {
             none
           } else {
-            let run = DeliveryRun {
-              worktree: worktree, context: context, caller: caller,
-              bindings: bindings, placement: placement,
+            let placed = gunbc.compute.delivery_demands.placed_bindings(bindings: bindings, seats: count(placement.order))
+            match placed |> first {
+              std.optional.Absent => none
+              std.optional.Present { value: head } => {
+                let run = DeliveryRun {
+                  worktree: worktree, context: context, caller: caller,
+                  bindings: placed, placement: placement,
+                }
+                std.optional.Present { value: drive_shared_source(run: run, first: head) }
+              }
             }
-            std.optional.Present { value: drive_shared_source(run: run, first: first) }
           }
         }
       }

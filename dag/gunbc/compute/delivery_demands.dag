@@ -29,6 +29,23 @@ fn bind_delivery(request: gunbc.compute.remote_build.RemoteBuildRequest) -> Deli
   }
 }
 
+fn placed_bindings(bindings: std.types.List<DeliveryBinding>, seats: Int) -> std.types.List<DeliveryBinding> {
+  if seats <= count(bindings) {
+    bindings
+  } else {
+    flat_map(bindings, b => match b.request.operation {
+      gunbc.compute.remote_build.RemoteRunClaims { modules } =>
+        if count(modules) < 2 { [b] } else {
+          map(modules, m => bind_delivery(request: gunbc.compute.remote_build.RemoteBuildRequest {
+            snapshot: b.request.snapshot, source: b.request.source, requirements: b.request.requirements,
+            operation: gunbc.compute.remote_build.RemoteRunClaims { modules: [m] },
+          }))
+        }
+      _ => [b]
+    })
+  }
+}
+
 fn delivery_plan<V>(empty: v2.std.demand_engine.DemandEngine<V>, bindings: std.types.List<DeliveryBinding>) -> v2.std.demand_engine.DemandEngine<V> {
   let graph = fold(bindings, init: empty, f: fn(e, b) {
     let source = v2.std.demand_engine.demand_engine_request(e: e, id: b.source, nature: std.materialization_ladder.IdempotentEffect)
