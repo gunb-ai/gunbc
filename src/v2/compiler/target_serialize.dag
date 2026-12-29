@@ -570,7 +570,8 @@ fn translate_project_transform_surface_or_callable_in_arrow_scope(
   body: v2.std.node.Node,
   operator_child: v2.std.node.Node,
   target: v2.std.compilers.target_model.TargetModel,
-  resolved_declarations: std.optional.Optional<v2.std.compilers.target_model.ResolvedDeclarationChannel>
+  resolved_declarations: std.optional.Optional<v2.std.compilers.target_model.ResolvedDeclarationChannel>,
+  handle_transform: fn(v2.std.node.Node, v2.std.node.Node, v2.std.compilers.target_model.TargetModel) -> v2.std.diagnostic.Outcome<v2.std.compilers.target_model.TargetValueExpression>
 ) -> v2.std.diagnostic.Outcome<v2.std.compilers.target_model.TargetValueExpression> {
   match operator_child.kind {
     v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: op_sym } } =>
@@ -589,14 +590,7 @@ fn translate_project_transform_surface_or_callable_in_arrow_scope(
             body: body,
             target: target,
             source_bool_form: v2.extdeps.languages.dag.dag_value_expression_projection().bool_literal_form,
-            handle_transform: fn(a, b, t) {
-              translate_project_transform_in_arrow_scope(
-                arrow: a,
-                body: b,
-                target: t,
-                resolved_declarations: resolved_declarations
-              )
-            },
+            handle_transform: handle_transform,
             declared_callee: std.optional.optional_absent()
           )
       }
@@ -618,14 +612,7 @@ fn translate_project_transform_surface_or_callable_in_arrow_scope(
                 body: body,
                 target: target,
                 source_bool_form: v2.extdeps.languages.dag.dag_value_expression_projection().bool_literal_form,
-                handle_transform: fn(a, b, t) {
-                  translate_project_transform_in_arrow_scope(
-                    arrow: a,
-                    body: b,
-                    target: t,
-                    resolved_declarations: resolved_declarations
-                  )
-                },
+                handle_transform: handle_transform,
                 declared_callee: std.optional.optional_present(value: callee)
               )
             }
@@ -642,7 +629,8 @@ fn translate_project_transform_in_arrow_scope(
   arrow: v2.std.node.Node,
   body: v2.std.node.Node,
   target: v2.std.compilers.target_model.TargetModel,
-  resolved_declarations: std.optional.Optional<v2.std.compilers.target_model.ResolvedDeclarationChannel>
+  resolved_declarations: std.optional.Optional<v2.std.compilers.target_model.ResolvedDeclarationChannel>,
+  handle_transform: fn(v2.std.node.Node, v2.std.node.Node, v2.std.compilers.target_model.TargetModel) -> v2.std.diagnostic.Outcome<v2.std.compilers.target_model.TargetValueExpression>
 ) -> v2.std.diagnostic.Outcome<v2.std.compilers.target_model.TargetValueExpression> {
   v2.std.diagnostic.bind_outcome(
     o: v2.std.compilers.target_model.target_transform_operator_child(node: body),
@@ -662,7 +650,8 @@ fn translate_project_transform_in_arrow_scope(
             body: body,
             operator_child: operator_child,
             target: target,
-            resolved_declarations: resolved_declarations
+            resolved_declarations: resolved_declarations,
+            handle_transform: handle_transform
           )
       }
     }
@@ -897,17 +886,7 @@ fn match_arm_pattern_nodes(arrow: v2.std.node.Node) -> std.types.List<v2.std.nod
             init: acc,
             f: fn(inner, slot) {
               match v2.std.node_query.find_core_child(root: v2.std.node.child_slot_target(slot: slot), marker: v2.std.node.MatchArmPatternEdge) {
-                v2.std.diagnostic.Accepted { value: arm_pattern, diagnostics: _ } =>
-                  fold(
-                    v2.std.node.node_subtree_nodes(root: arm_pattern),
-                    init: inner,
-                    f: fn(acc, candidate) {
-                      match candidate.kind {
-                        v2.std.node.TypeNode { connective: v2.std.node.Conj } => std.algebra.list_snoc_item(xs: acc, item: candidate)
-                        _ => acc
-                      }
-                    }
-                  )
+                v2.std.diagnostic.Accepted { value: arm_pattern, diagnostics: _ } => std.algebra.list_snoc_item(xs: inner, item: arm_pattern)
                 v2.std.diagnostic.Rejected { diagnostics: _ } => inner
               }
             }
@@ -932,36 +911,22 @@ fn project_nested_node_with_facts(
   target: v2.std.compilers.target_model.TargetModel,
   node_facts: std.algebra.PartialFunction<v2.std.node.Node, v2.compiler.inferred_tree.InferredFacts>,
   declarations: v2.std.symbol_index.SymbolIndex,
-  patterns: std.types.List<v2.std.node.Node>,
   resolved_declarations: std.optional.Optional<v2.std.compilers.target_model.ResolvedDeclarationChannel>
 ) -> v2.std.diagnostic.Outcome<v2.std.compilers.target_model.TargetValueExpression> {
   match node.kind {
     v2.std.node.TypeNode { connective: v2.std.node.Conj } =>
-      if node_is_match_arm_pattern(patterns: patterns, node: node) {
-        if project_nested_pattern_without_facts(node: node, node_facts: node_facts, declarations: declarations) {
-          project_nullary_arm_binding(node: node, index: declarations, target: target)
-        } else if v2.std.compilers.target_model.target_value_expr_record_construct_gate(node: node) {
-          project_fielded_arm_pattern(
-            arrow: arrow,
-            node: node,
-            target: target,
-            declarations: declarations,
-            handle_transform: fn(a, b, t) {
-              project_nested_node_with_facts(arrow: a, node: b, target: t, node_facts: node_facts, declarations: declarations, patterns: patterns, resolved_declarations: resolved_declarations)
-            }
-          )
-        } else {
-          project_value_node_from_inferred_facts(
-            arrow: arrow,
-            node: node,
-            target: target,
-            node_facts: node_facts,
-            declarations: declarations,
-            handle_transform: fn(a, b, t) {
-              project_nested_node_with_facts(arrow: a, node: b, target: t, node_facts: node_facts, declarations: declarations, patterns: patterns, resolved_declarations: resolved_declarations)
-            }
-          )
-        }
+      if project_nested_pattern_without_facts(node: node, node_facts: node_facts, declarations: declarations) {
+        project_nullary_arm_binding(node: node, index: declarations, target: target)
+      } else if v2.std.compilers.target_model.target_value_expr_record_construct_gate(node: node) {
+        project_fielded_arm_pattern(
+          arrow: arrow,
+          node: node,
+          target: target,
+          declarations: declarations,
+          handle_transform: fn(a, b, t) {
+            project_nested_node_with_facts(arrow: a, node: b, target: t, node_facts: node_facts, declarations: declarations, resolved_declarations: resolved_declarations)
+          }
+        )
       } else {
         project_value_node_from_inferred_facts(
           arrow: arrow,
@@ -970,15 +935,15 @@ fn project_nested_node_with_facts(
           node_facts: node_facts,
           declarations: declarations,
           handle_transform: fn(a, b, t) {
-            project_nested_node_with_facts(arrow: a, node: b, target: t, node_facts: node_facts, declarations: declarations, patterns: patterns, resolved_declarations: resolved_declarations)
+            project_nested_node_with_facts(arrow: a, node: b, target: t, node_facts: node_facts, declarations: declarations, resolved_declarations: resolved_declarations)
           }
         )
       }
-    v2.std.node.ComputationNode { behavior: _ } => translate_project_transform_in_arrow_scope(arrow: arrow, body: node, target: target, resolved_declarations: resolved_declarations)
-    v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: _ } } => translate_project_transform_in_arrow_scope(arrow: arrow, body: node, target: target, resolved_declarations: resolved_declarations)
-    v2.std.node.TypeNode { connective: v2.std.node.Disj } => translate_project_transform_in_arrow_scope(arrow: arrow, body: node, target: target, resolved_declarations: resolved_declarations)
-    v2.std.node.TypeNode { connective: v2.std.node.Arrow } => translate_project_transform_in_arrow_scope(arrow: arrow, body: node, target: target, resolved_declarations: resolved_declarations)
-    v2.std.node.TypeNode { connective: v2.std.node.Instantiation } => translate_project_transform_in_arrow_scope(arrow: arrow, body: node, target: target, resolved_declarations: resolved_declarations)
+    v2.std.node.ComputationNode { behavior: _ } => translate_project_transform_in_arrow_scope(arrow: arrow, body: node, target: target, resolved_declarations: resolved_declarations, handle_transform: fn(a, b, t) { project_nested_node_with_facts(arrow: a, node: b, target: t, node_facts: node_facts, declarations: declarations, resolved_declarations: resolved_declarations) })
+    v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: _ } } => translate_project_transform_in_arrow_scope(arrow: arrow, body: node, target: target, resolved_declarations: resolved_declarations, handle_transform: fn(a, b, t) { project_nested_node_with_facts(arrow: a, node: b, target: t, node_facts: node_facts, declarations: declarations, resolved_declarations: resolved_declarations) })
+    v2.std.node.TypeNode { connective: v2.std.node.Disj } => translate_project_transform_in_arrow_scope(arrow: arrow, body: node, target: target, resolved_declarations: resolved_declarations, handle_transform: fn(a, b, t) { project_nested_node_with_facts(arrow: a, node: b, target: t, node_facts: node_facts, declarations: declarations, resolved_declarations: resolved_declarations) })
+    v2.std.node.TypeNode { connective: v2.std.node.Arrow } => translate_project_transform_in_arrow_scope(arrow: arrow, body: node, target: target, resolved_declarations: resolved_declarations, handle_transform: fn(a, b, t) { project_nested_node_with_facts(arrow: a, node: b, target: t, node_facts: node_facts, declarations: declarations, resolved_declarations: resolved_declarations) })
+    v2.std.node.TypeNode { connective: v2.std.node.Instantiation } => translate_project_transform_in_arrow_scope(arrow: arrow, body: node, target: target, resolved_declarations: resolved_declarations, handle_transform: fn(a, b, t) { project_nested_node_with_facts(arrow: a, node: b, target: t, node_facts: node_facts, declarations: declarations, resolved_declarations: resolved_declarations) })
   }
 }
 
@@ -1177,7 +1142,15 @@ fn project_value_node_structurally(
         handle_transform: handle_transform
       )
     v2.std.node.TypeNode { connective: v2.std.node.Conj } =>
-      if v2.std.node.declaration_reference_body_marked(target: node) {
+      if v2.std.compilers.target_model.target_value_expr_record_construct_gate(node: node) {
+        v2.std.compilers.target_model.target_project_record_construct(
+          arrow: arrow,
+          body: node,
+          target: target,
+          source_bool_form: v2.extdeps.languages.dag.dag_value_expression_projection().bool_literal_form,
+          handle_transform: handle_transform
+        )
+      } else if v2.std.node.declaration_reference_body_marked(target: node) {
         match inferred_facts_for_projected_node(node_facts: node_facts, node: node) {
           std.optional.Absent =>
             v2.std.diagnostic.outcome_rejected(d: emit_declaration_reference_facts_absent_diagnostic(body: node))
@@ -1331,7 +1304,6 @@ fn target_serialize_bodied_arrow_with_scaffolded_header(
           v2.std.diagnostic.bind_outcome(
             o: v2.std.compilers.target_model.target_value_expression_projection_from_target(target: target),
             f: fn(projection) {
-              let arm_patterns = match_arm_pattern_nodes(arrow: emitted)
               v2.std.diagnostic.bind_outcome(
                 o: project_arrow_body_from_inferred_facts(
                   arrow: emitted,
@@ -1339,7 +1311,7 @@ fn target_serialize_bodied_arrow_with_scaffolded_header(
                   node_facts: node_facts,
                   declarations: declarations,
                   handle_transform: fn(a, b, t) {
-                    project_nested_node_with_facts(arrow: a, node: b, target: t, node_facts: node_facts, declarations: declarations, patterns: arm_patterns, resolved_declarations: resolved_declarations)
+                    project_nested_node_with_facts(arrow: a, node: b, target: t, node_facts: node_facts, declarations: declarations, resolved_declarations: resolved_declarations)
                   }
                 ),
                 f: fn(expr) {
