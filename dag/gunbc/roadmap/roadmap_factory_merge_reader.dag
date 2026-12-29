@@ -1,0 +1,312 @@
+module gunbc.roadmap.roadmap_factory_merge_reader
+
+
+data reader_files_cap: Int = 3000
+data reader_checks_endpoint: std.types.NonEmptyStr = "List check runs for a Git reference"
+
+data reader_reviews_endpoint: std.types.NonEmptyStr = "List reviews for a pull request"
+
+data reader_files_endpoint: std.types.NonEmptyStr = "List files in a pull request"
+
+data reader_files_over_cap_rule: std.types.NonEmptyStr = "files over the cap"
+
+data reader_not_open_rule: std.types.NonEmptyStr = "pull request not open"
+
+type ReaderPage<T>
+  = ReaderPageFetched { items: std.types.List<T> }
+  | ReaderPageFailed
+
+type ReaderReading<T>
+  = ReaderReadingFinished { items: std.types.List<T>, pages_read: Int }
+  | ReaderReadingInterrupted { endpoint: std.types.NonEmptyStr, page: Int }
+
+type ReaderFilesReading
+  = ReaderFilesFinished { items: std.types.List<extdeps.github.pulls.PullRequestFile>, pages_read: Int }
+  | ReaderFilesInterrupted { endpoint: std.types.NonEmptyStr, page: Int }
+  | ReaderFilesOverCap { limit: Int }
+
+type ReaderWalk<T> {
+  items: std.types.List<T>,
+  pages_read: Int,
+  broken: Bool,
+  finished: Bool
+}
+
+fn reader_walk_step<T>(walk: gunbc.roadmap.roadmap_factory_merge_reader.ReaderWalk<T>, page: gunbc.roadmap.roadmap_factory_merge_reader.ReaderPage<T>) -> gunbc.roadmap.roadmap_factory_merge_reader.ReaderWalk<T> {
+  if walk.broken { walk }
+  else if walk.finished { match page {
+    gunbc.roadmap.roadmap_factory_merge_reader.ReaderPageFailed => gunbc.roadmap.roadmap_factory_merge_reader.ReaderWalk { items: walk.items, pages_read: walk.pages_read + 1, broken: true, finished: true }
+    gunbc.roadmap.roadmap_factory_merge_reader.ReaderPageFetched { items: _ } => gunbc.roadmap.roadmap_factory_merge_reader.ReaderWalk { items: walk.items, pages_read: walk.pages_read + 1, broken: true, finished: true }
+  } }
+  else { match page {
+    gunbc.roadmap.roadmap_factory_merge_reader.ReaderPageFailed => gunbc.roadmap.roadmap_factory_merge_reader.ReaderWalk { items: walk.items, pages_read: walk.pages_read + 1, broken: true, finished: false }
+    gunbc.roadmap.roadmap_factory_merge_reader.ReaderPageFetched { items } => gunbc.roadmap.roadmap_factory_merge_reader.ReaderWalk { items: concat(walk.items, items), pages_read: walk.pages_read + 1, broken: false, finished: count(items) == 0 }
+  } }
+}
+
+fn reader_walk<T>(endpoint: std.types.NonEmptyStr, pages: std.types.List<gunbc.roadmap.roadmap_factory_merge_reader.ReaderPage<T>>) -> gunbc.roadmap.roadmap_factory_merge_reader.ReaderReading<T> {
+  let end = fold(pages, init: gunbc.roadmap.roadmap_factory_merge_reader.ReaderWalk { items: [] as std.types.List<T>, pages_read: 0, broken: false, finished: false }, f: (walk, page) => gunbc.roadmap.roadmap_factory_merge_reader.reader_walk_step(walk: walk, page: page))
+  if end.broken { gunbc.roadmap.roadmap_factory_merge_reader.ReaderReadingInterrupted { endpoint: endpoint, page: end.pages_read } }
+  else if !end.finished { gunbc.roadmap.roadmap_factory_merge_reader.ReaderReadingInterrupted { endpoint: endpoint, page: end.pages_read + 1 } }
+  else { gunbc.roadmap.roadmap_factory_merge_reader.ReaderReadingFinished { items: end.items, pages_read: end.pages_read } }
+}
+
+fn reader_checked_runs(runs: std.types.List<extdeps.github.checks.CheckRun>, total_count: Int, pages_read: Int) -> gunbc.roadmap.roadmap_factory_merge_reader.ReaderReading<extdeps.github.checks.CheckRun> {
+  let kept: std.types.List<extdeps.github.checks.CheckRun> = std.list.distinct_by_key(xs: runs, key: run => to_string(run.id))
+  if count(kept) != count(runs) || count(runs) != total_count { gunbc.roadmap.roadmap_factory_merge_reader.ReaderReadingInterrupted { endpoint: gunbc.roadmap.roadmap_factory_merge_reader.reader_checks_endpoint, page: pages_read + 1 } }
+  else { gunbc.roadmap.roadmap_factory_merge_reader.ReaderReadingFinished { items: runs, pages_read: pages_read } }
+}
+
+fn reader_check_reading(pages: std.types.List<gunbc.roadmap.roadmap_factory_merge_reader.ReaderPage<extdeps.github.checks.CheckRun>>, total_count: Int) -> gunbc.roadmap.roadmap_factory_merge_reader.ReaderReading<extdeps.github.checks.CheckRun> {
+  let answer: gunbc.roadmap.roadmap_factory_merge_reader.ReaderReading<extdeps.github.checks.CheckRun> = gunbc.roadmap.roadmap_factory_merge_reader.reader_walk(endpoint: gunbc.roadmap.roadmap_factory_merge_reader.reader_checks_endpoint, pages: pages)
+  match answer {
+    gunbc.roadmap.roadmap_factory_merge_reader.ReaderReadingInterrupted { endpoint: endpoint, page: page } => gunbc.roadmap.roadmap_factory_merge_reader.ReaderReadingInterrupted { endpoint: endpoint, page: page }
+    gunbc.roadmap.roadmap_factory_merge_reader.ReaderReadingFinished { items: runs, pages_read: pages_read } => gunbc.roadmap.roadmap_factory_merge_reader.reader_checked_runs(runs: runs, total_count: total_count, pages_read: pages_read)
+  }
+}
+
+fn reader_reviewed_reviews(reviews: std.types.List<extdeps.github.pulls.PullReview>, pages_read: Int) -> gunbc.roadmap.roadmap_factory_merge_reader.ReaderReading<extdeps.github.pulls.PullReview> {
+  let kept: std.types.List<extdeps.github.pulls.PullReview> = std.list.distinct_by_key(xs: reviews, key: review => to_string(review.id))
+  if count(kept) != count(reviews) { gunbc.roadmap.roadmap_factory_merge_reader.ReaderReadingInterrupted { endpoint: gunbc.roadmap.roadmap_factory_merge_reader.reader_reviews_endpoint, page: pages_read + 1 } }
+  else { gunbc.roadmap.roadmap_factory_merge_reader.ReaderReadingFinished { items: reviews, pages_read: pages_read } }
+}
+
+fn reader_review_reading(pages: std.types.List<gunbc.roadmap.roadmap_factory_merge_reader.ReaderPage<extdeps.github.pulls.PullReview>>) -> gunbc.roadmap.roadmap_factory_merge_reader.ReaderReading<extdeps.github.pulls.PullReview> {
+  let answer: gunbc.roadmap.roadmap_factory_merge_reader.ReaderReading<extdeps.github.pulls.PullReview> = gunbc.roadmap.roadmap_factory_merge_reader.reader_walk(endpoint: gunbc.roadmap.roadmap_factory_merge_reader.reader_reviews_endpoint, pages: pages)
+  match answer {
+    gunbc.roadmap.roadmap_factory_merge_reader.ReaderReadingInterrupted { endpoint: endpoint, page: page } => gunbc.roadmap.roadmap_factory_merge_reader.ReaderReadingInterrupted { endpoint: endpoint, page: page }
+    gunbc.roadmap.roadmap_factory_merge_reader.ReaderReadingFinished { items: reviews, pages_read: pages_read } => gunbc.roadmap.roadmap_factory_merge_reader.reader_reviewed_reviews(reviews: reviews, pages_read: pages_read)
+  }
+}
+
+fn reader_file_reading(pages: std.types.List<gunbc.roadmap.roadmap_factory_merge_reader.ReaderPage<extdeps.github.pulls.PullRequestFile>>, changed_files: Int) -> gunbc.roadmap.roadmap_factory_merge_reader.ReaderFilesReading {
+  if changed_files > gunbc.roadmap.roadmap_factory_merge_reader.reader_files_cap { gunbc.roadmap.roadmap_factory_merge_reader.ReaderFilesOverCap { limit: gunbc.roadmap.roadmap_factory_merge_reader.reader_files_cap } }
+  else {
+    let answer: gunbc.roadmap.roadmap_factory_merge_reader.ReaderReading<extdeps.github.pulls.PullRequestFile> = gunbc.roadmap.roadmap_factory_merge_reader.reader_walk(endpoint: gunbc.roadmap.roadmap_factory_merge_reader.reader_files_endpoint, pages: pages)
+    match answer {
+      gunbc.roadmap.roadmap_factory_merge_reader.ReaderReadingInterrupted { endpoint: endpoint, page: page } => gunbc.roadmap.roadmap_factory_merge_reader.ReaderFilesInterrupted { endpoint: endpoint, page: page }
+      gunbc.roadmap.roadmap_factory_merge_reader.ReaderReadingFinished { items: files, pages_read: pages_read } =>
+        let kept_names: std.types.List<extdeps.github.pulls.PullRequestFile> = std.list.distinct_by_key(xs: files, key: file => file.filename as String)
+        if count(files) == changed_files && count(kept_names) == count(files) { gunbc.roadmap.roadmap_factory_merge_reader.ReaderFilesFinished { items: files, pages_read: pages_read } }
+        else { gunbc.roadmap.roadmap_factory_merge_reader.ReaderFilesInterrupted { endpoint: gunbc.roadmap.roadmap_factory_merge_reader.reader_files_endpoint, page: pages_read + 1 } }
+    }
+  }
+}
+
+fn reader_pull_reading_stable(before: extdeps.github.pulls.PullRequestDetail, after: extdeps.github.pulls.PullRequestDetail) -> Bool {
+  gunbc.roadmap.roadmap_factory_merge.factory_merge_commit_id_holds(head_sha: before.head.sha) &&
+    before.number == after.number &&
+    before.changed_files == after.changed_files &&
+    before.head.sha == after.head.sha &&
+    before.base.ref == after.base.ref &&
+    before.draft == after.draft &&
+    before.state == after.state
+}
+
+fn reader_check_run_admissible(run: extdeps.github.checks.CheckRun, allowed_app_slugs: std.types.List<String>) -> Bool {
+  match run.app {
+    std.optional.Present { value: app } => any(allowed_app_slugs, slug => slug == app.slug as String)
+    std.optional.Absent => false
+  }
+}
+
+fn reader_completed_conclusion_state(conclusion: extdeps.github.checks.CheckConclusion?) -> gunbc.roadmap.roadmap_factory_merge.MergeCheckState {
+  match conclusion {
+    std.optional.Present { value: conclusion_value } =>
+      match conclusion_value {
+        extdeps.github.checks.Success => gunbc.roadmap.roadmap_factory_merge.MergeCheckSuccess
+        extdeps.github.checks.Failure => gunbc.roadmap.roadmap_factory_merge.MergeCheckFailed
+        extdeps.github.checks.ActionRequired => gunbc.roadmap.roadmap_factory_merge.MergeCheckFailed
+        extdeps.github.checks.Cancelled => gunbc.roadmap.roadmap_factory_merge.MergeCheckFailed
+        extdeps.github.checks.Stale => gunbc.roadmap.roadmap_factory_merge.MergeCheckFailed
+        extdeps.github.checks.TimedOut => gunbc.roadmap.roadmap_factory_merge.MergeCheckFailed
+        extdeps.github.checks.Neutral => gunbc.roadmap.roadmap_factory_merge.MergeCheckUnreadable
+        extdeps.github.checks.Skipped => gunbc.roadmap.roadmap_factory_merge.MergeCheckUnreadable
+      }
+    std.optional.Absent => gunbc.roadmap.roadmap_factory_merge.MergeCheckUnreadable
+  }
+}
+
+type ReaderLatestRun {
+  found: Bool,
+  best_started_at: std.types.Timestamp,
+  best_id: Int,
+  tie: Bool,
+  missing_started: Bool
+}
+
+fn reader_latest_started_at(runs: std.types.List<extdeps.github.checks.CheckRun>) -> gunbc.roadmap.roadmap_factory_merge_reader.ReaderLatestRun {
+  fold(runs, init: gunbc.roadmap.roadmap_factory_merge_reader.ReaderLatestRun { found: false, best_started_at: "", best_id: 0, tie: false, missing_started: false }, f: (best, run) =>
+    match run.started_at {
+      std.optional.Absent => gunbc.roadmap.roadmap_factory_merge_reader.ReaderLatestRun { found: best.found, best_started_at: best.best_started_at, best_id: best.best_id, tie: best.tie, missing_started: true }
+      std.optional.Present { value: started_at } =>
+        if !best.found { gunbc.roadmap.roadmap_factory_merge_reader.ReaderLatestRun { found: true, best_started_at: started_at, best_id: run.id, tie: false, missing_started: best.missing_started } }
+        else { match std.algebra.string_compare_canonical(a: started_at, b: best.best_started_at) {
+          std.algebra.Greater => gunbc.roadmap.roadmap_factory_merge_reader.ReaderLatestRun { found: true, best_started_at: started_at, best_id: run.id, tie: false, missing_started: best.missing_started }
+          std.algebra.Less => best
+          std.algebra.Equal => if run.id == best.best_id { best } else { gunbc.roadmap.roadmap_factory_merge_reader.ReaderLatestRun { found: true, best_started_at: best.best_started_at, best_id: best.best_id, tie: true, missing_started: best.missing_started } }
+        } }
+    })
+}
+
+fn reader_check_state_for_name(runs: std.types.List<extdeps.github.checks.CheckRun>, name: std.types.NonEmptyStr, head_sha: std.types.CommitSha) -> gunbc.roadmap.roadmap_factory_merge.MergeCheckState {
+  let named = filter(runs, run => run.name == name)
+  if count(named) == 0 { gunbc.roadmap.roadmap_factory_merge.MergeCheckNotReported }
+  else if any(named, run => !gunbc.roadmap.roadmap_factory_merge.factory_merge_commit_id_holds(head_sha: run.head_sha)) { gunbc.roadmap.roadmap_factory_merge.MergeCheckUnreadable }
+  else {
+    let at_head = filter(named, run => run.head_sha == head_sha)
+    if count(at_head) == 0 { gunbc.roadmap.roadmap_factory_merge.MergeCheckNotReported }
+    else {
+      let latest = gunbc.roadmap.roadmap_factory_merge_reader.reader_latest_started_at(runs: at_head)
+      if !latest.found || latest.tie || latest.missing_started { gunbc.roadmap.roadmap_factory_merge.MergeCheckUnreadable }
+      else {
+        let winners = filter(at_head, run => run.id == latest.best_id)
+        match winners {
+          std.algebra.Empty => gunbc.roadmap.roadmap_factory_merge.MergeCheckUnreadable
+          std.algebra.Cons { head: winner, tail: _ } => if winner.status != extdeps.github.checks.Completed { gunbc.roadmap.roadmap_factory_merge.MergeCheckRunning } else { gunbc.roadmap.roadmap_factory_merge_reader.reader_completed_conclusion_state(conclusion: winner.conclusion) }
+        }
+      }
+    }
+  }
+}
+
+type ReaderReviewerRecord {
+  last_id: Int,
+  last_at: std.types.Timestamp,
+  last_state: extdeps.github.pulls.ReviewState,
+  tie: Bool
+}
+
+type ReaderReviewFold {
+  by_person: std.types.Map<String, gunbc.roadmap.roadmap_factory_merge_reader.ReaderReviewerRecord>,
+  missing_submitted: Bool,
+  unattributed_standing: Bool
+}
+
+fn reader_review_counted(state: extdeps.github.pulls.ReviewState) -> Bool {
+  state == extdeps.github.pulls.Approved || state == extdeps.github.pulls.ChangesRequested
+}
+
+fn reader_review_fold_step(fold_state: gunbc.roadmap.roadmap_factory_merge_reader.ReaderReviewFold, review: extdeps.github.pulls.PullReview) -> gunbc.roadmap.roadmap_factory_merge_reader.ReaderReviewFold {
+  if !gunbc.roadmap.roadmap_factory_merge_reader.reader_review_counted(state: review.state) { fold_state }
+  else { match review.user {
+    std.optional.Absent =>
+      if review.state == extdeps.github.pulls.ChangesRequested { gunbc.roadmap.roadmap_factory_merge_reader.ReaderReviewFold { by_person: fold_state.by_person, missing_submitted: fold_state.missing_submitted, unattributed_standing: true } }
+      else { fold_state }
+    std.optional.Present { value: person } =>
+      match review.submitted_at {
+        std.optional.Absent => gunbc.roadmap.roadmap_factory_merge_reader.ReaderReviewFold { by_person: fold_state.by_person, missing_submitted: true, unattributed_standing: fold_state.unattributed_standing }
+        std.optional.Present { value: submitted_at } =>
+          if std.algebra.map_contains_key(m: fold_state.by_person, key: to_string(person.id)) {
+            let prior = (match std.algebra.map_lookup(m: fold_state.by_person, key: to_string(person.id)) { std.optional.Present { value: record } => record std.optional.Absent => gunbc.roadmap.roadmap_factory_merge_reader.ReaderReviewerRecord { last_id: review.id, last_at: submitted_at, last_state: review.state, tie: false } })
+            match std.algebra.string_compare_canonical(a: submitted_at, b: prior.last_at) {
+              std.algebra.Greater => gunbc.roadmap.roadmap_factory_merge_reader.ReaderReviewFold { by_person: std.algebra.map_insert(m: fold_state.by_person, key: to_string(person.id), value: gunbc.roadmap.roadmap_factory_merge_reader.ReaderReviewerRecord { last_id: review.id, last_at: submitted_at, last_state: review.state, tie: false }), missing_submitted: fold_state.missing_submitted, unattributed_standing: fold_state.unattributed_standing }
+              std.algebra.Less => fold_state
+              std.algebra.Equal => if review.id == prior.last_id { fold_state } else { gunbc.roadmap.roadmap_factory_merge_reader.ReaderReviewFold { by_person: std.algebra.map_insert(m: fold_state.by_person, key: to_string(person.id), value: gunbc.roadmap.roadmap_factory_merge_reader.ReaderReviewerRecord { last_id: prior.last_id, last_at: prior.last_at, last_state: prior.last_state, tie: true }), missing_submitted: fold_state.missing_submitted, unattributed_standing: fold_state.unattributed_standing } }
+            }
+          }
+          else { gunbc.roadmap.roadmap_factory_merge_reader.ReaderReviewFold { by_person: std.algebra.map_insert(m: fold_state.by_person, key: to_string(person.id), value: gunbc.roadmap.roadmap_factory_merge_reader.ReaderReviewerRecord { last_id: review.id, last_at: submitted_at, last_state: review.state, tie: false }), missing_submitted: fold_state.missing_submitted, unattributed_standing: fold_state.unattributed_standing } }
+      }
+  } }
+}
+
+type ReaderReviewStop
+  = NoStandingRequest
+  | StandingChangeRequest
+  | ReviewStopUnreadable
+
+fn reader_review_stop(reviews: std.types.List<extdeps.github.pulls.PullReview>) -> gunbc.roadmap.roadmap_factory_merge_reader.ReaderReviewStop {
+  let empty: std.types.Map<String, gunbc.roadmap.roadmap_factory_merge_reader.ReaderReviewerRecord> = std.algebra.empty_map()
+  let end = fold(reviews, init: gunbc.roadmap.roadmap_factory_merge_reader.ReaderReviewFold { by_person: empty, missing_submitted: false, unattributed_standing: false }, f: (fold_state, review) => gunbc.roadmap.roadmap_factory_merge_reader.reader_review_fold_step(fold_state: fold_state, review: review))
+  let logins = std.algebra.map_support_keys(m: end.by_person)
+  let ties = filter(logins, login => match std.algebra.map_lookup(m: end.by_person, key: login) { std.optional.Present { value: record } => record.tie std.optional.Absent => false })
+  let standing = filter(logins, login => match std.algebra.map_lookup(m: end.by_person, key: login) { std.optional.Present { value: record } => record.last_state == extdeps.github.pulls.ChangesRequested std.optional.Absent => false })
+  if end.missing_submitted || count(ties) > 0 { gunbc.roadmap.roadmap_factory_merge_reader.ReviewStopUnreadable }
+  else if count(standing) > 0 || end.unattributed_standing { gunbc.roadmap.roadmap_factory_merge_reader.StandingChangeRequest }
+  else { gunbc.roadmap.roadmap_factory_merge_reader.NoStandingRequest }
+}
+
+fn reader_changed_file(file: extdeps.github.pulls.PullRequestFile) -> gunbc.roadmap.roadmap_factory_merge.MergeChangedFile {
+  gunbc.roadmap.roadmap_factory_merge.MergeChangedFile { path: file.filename as String, previous: match file.previous_filename { std.optional.Present { value: prior_name } => std.optional.Present { value: prior_name as String } std.optional.Absent => std.optional.Absent } }
+}
+
+type FactoryMergeReaderAnswer
+  = ReaderInputsReady { inputs: gunbc.roadmap.roadmap_factory_merge.FactoryMergeInputs }
+  | ReaderPullReadingUnstable
+  | ReaderPullNotOpen
+  | ReaderListInterrupted { endpoint: std.types.NonEmptyStr, page: Int }
+  | ReaderReviewReadingUnreadable
+  | ReaderFilesOverCapAnswer { limit: Int }
+
+fn reader_build_inputs(
+  merge_switch: gunbc.roadmap.roadmap_factory_merge.FactoryMergeSwitch,
+  before: extdeps.github.pulls.PullRequestDetail,
+  runs: std.types.List<extdeps.github.checks.CheckRun>,
+  files: std.types.List<extdeps.github.pulls.PullRequestFile>,
+  review: gunbc.roadmap.roadmap_factory_merge.MergeReviewReading,
+  mergeability: gunbc.roadmap.roadmap_factory_merge.MergeMergeabilityReading,
+  allowed_app_slugs: std.types.List<String>
+) -> gunbc.roadmap.roadmap_factory_merge.FactoryMergeInputs {
+  let admissible = filter(runs, run => gunbc.roadmap.roadmap_factory_merge_reader.reader_check_run_admissible(run: run, allowed_app_slugs: allowed_app_slugs))
+  let guarded_name = gunbc.roadmap.roadmap_factory_merge.factory_merge_guarded_check_name()
+  let guarded_reading = match guarded_name {
+    std.optional.Present { value: name } => [gunbc.roadmap.roadmap_factory_merge.MergeCheckReading { name: name, head_sha: before.head.sha, state: gunbc.roadmap.roadmap_factory_merge_reader.reader_check_state_for_name(runs: admissible, name: name, head_sha: before.head.sha) }]
+    std.optional.Absent => []
+  }
+  let changed_files = map(files, file => gunbc.roadmap.roadmap_factory_merge_reader.reader_changed_file(file: file))
+  gunbc.roadmap.roadmap_factory_merge.FactoryMergeInputs {
+    merge_switch: merge_switch,
+    base_name: before.base.ref as String,
+    head_sha: before.head.sha,
+    draft: before.draft,
+    review: review,
+    checks: guarded_reading,
+    mergeability: mergeability,
+    changed: gunbc.roadmap.roadmap_factory_merge.MergeChangedPathsAt { head_sha: before.head.sha, files: changed_files, named_count: count(changed_files) }
+  }
+}
+
+fn reader_merge_inputs(
+  merge_switch: gunbc.roadmap.roadmap_factory_merge.FactoryMergeSwitch,
+  before: extdeps.github.pulls.PullRequestDetail,
+  after: extdeps.github.pulls.PullRequestDetail,
+  check_pages: std.types.List<gunbc.roadmap.roadmap_factory_merge_reader.ReaderPage<extdeps.github.checks.CheckRun>>,
+  total_count: Int,
+  review_pages: std.types.List<gunbc.roadmap.roadmap_factory_merge_reader.ReaderPage<extdeps.github.pulls.PullReview>>,
+  file_pages: std.types.List<gunbc.roadmap.roadmap_factory_merge_reader.ReaderPage<extdeps.github.pulls.PullRequestFile>>,
+  review: gunbc.roadmap.roadmap_factory_merge.MergeReviewReading,
+  mergeability: gunbc.roadmap.roadmap_factory_merge.MergeMergeabilityReading,
+  allowed_app_slugs: std.types.List<String>
+) -> gunbc.roadmap.roadmap_factory_merge_reader.FactoryMergeReaderAnswer {
+  if !gunbc.roadmap.roadmap_factory_merge_reader.reader_pull_reading_stable(before: before, after: after) { gunbc.roadmap.roadmap_factory_merge_reader.ReaderPullReadingUnstable }
+  else if after.state != extdeps.github.pulls.Open { gunbc.roadmap.roadmap_factory_merge_reader.ReaderPullNotOpen }
+  else { match gunbc.roadmap.roadmap_factory_merge_reader.reader_check_reading(pages: check_pages, total_count: total_count) {
+    gunbc.roadmap.roadmap_factory_merge_reader.ReaderReadingInterrupted { endpoint: checks_endpoint, page: checks_page } => gunbc.roadmap.roadmap_factory_merge_reader.ReaderListInterrupted { endpoint: checks_endpoint, page: checks_page }
+    gunbc.roadmap.roadmap_factory_merge_reader.ReaderReadingFinished { items: runs, pages_read: _ } =>
+      match gunbc.roadmap.roadmap_factory_merge_reader.reader_review_reading(pages: review_pages) {
+        gunbc.roadmap.roadmap_factory_merge_reader.ReaderReadingInterrupted { endpoint: reviews_endpoint, page: reviews_page } => gunbc.roadmap.roadmap_factory_merge_reader.ReaderListInterrupted { endpoint: reviews_endpoint, page: reviews_page }
+        gunbc.roadmap.roadmap_factory_merge_reader.ReaderReadingFinished { items: all_reviews, pages_read: _ } =>
+          match gunbc.roadmap.roadmap_factory_merge_reader.reader_file_reading(pages: file_pages, changed_files: after.changed_files) {
+            gunbc.roadmap.roadmap_factory_merge_reader.ReaderFilesInterrupted { endpoint: files_endpoint, page: files_page } => gunbc.roadmap.roadmap_factory_merge_reader.ReaderListInterrupted { endpoint: files_endpoint, page: files_page }
+            gunbc.roadmap.roadmap_factory_merge_reader.ReaderFilesOverCap { limit: cap } => gunbc.roadmap.roadmap_factory_merge_reader.ReaderFilesOverCapAnswer { limit: cap }
+            gunbc.roadmap.roadmap_factory_merge_reader.ReaderFilesFinished { items: files, pages_read: _ } =>
+              match gunbc.roadmap.roadmap_factory_merge_reader.reader_review_stop(reviews: all_reviews) {
+                gunbc.roadmap.roadmap_factory_merge_reader.ReviewStopUnreadable => gunbc.roadmap.roadmap_factory_merge_reader.ReaderReviewReadingUnreadable
+                gunbc.roadmap.roadmap_factory_merge_reader.StandingChangeRequest => gunbc.roadmap.roadmap_factory_merge_reader.ReaderInputsReady { inputs: gunbc.roadmap.roadmap_factory_merge_reader.reader_build_inputs(merge_switch: merge_switch, before: before, runs: runs, files: files, review: gunbc.roadmap.roadmap_factory_merge.MergeReviewAt { head_sha: before.head.sha, verdict: gunbc.roadmap.roadmap_review_role.ReviewChangesRequested { reasons: [] } }, mergeability: mergeability, allowed_app_slugs: allowed_app_slugs) }
+                gunbc.roadmap.roadmap_factory_merge_reader.NoStandingRequest => gunbc.roadmap.roadmap_factory_merge_reader.ReaderInputsReady { inputs: gunbc.roadmap.roadmap_factory_merge_reader.reader_build_inputs(merge_switch: merge_switch, before: before, runs: runs, files: files, review: review, mergeability: mergeability, allowed_app_slugs: allowed_app_slugs) }
+              }
+          }
+      }
+  } }
+}
+
+fn reader_decision(answer: gunbc.roadmap.roadmap_factory_merge_reader.FactoryMergeReaderAnswer) -> std.optional.Optional<gunbc.roadmap.roadmap_factory_merge.FactoryMergeAnswer> {
+  match answer {
+    gunbc.roadmap.roadmap_factory_merge_reader.ReaderInputsReady { inputs } => std.optional.Present { value: gunbc.roadmap.roadmap_factory_merge.factory_merge_decision(inputs: inputs) }
+    gunbc.roadmap.roadmap_factory_merge_reader.ReaderFilesOverCapAnswer { limit: _ } => std.optional.Present { value: gunbc.roadmap.roadmap_factory_merge.RefuseBecause { rule: gunbc.roadmap.roadmap_factory_merge_reader.reader_files_over_cap_rule as String } }
+    gunbc.roadmap.roadmap_factory_merge_reader.ReaderPullReadingUnstable => std.optional.Absent
+    gunbc.roadmap.roadmap_factory_merge_reader.ReaderPullNotOpen => std.optional.Present { value: gunbc.roadmap.roadmap_factory_merge.RefuseBecause { rule: gunbc.roadmap.roadmap_factory_merge_reader.reader_not_open_rule as String } }
+    gunbc.roadmap.roadmap_factory_merge_reader.ReaderListInterrupted { endpoint: _, page: _ } => std.optional.Absent
+    gunbc.roadmap.roadmap_factory_merge_reader.ReaderReviewReadingUnreadable => std.optional.Absent
+  }
+}
