@@ -507,9 +507,14 @@ type WorkspaceChunkOutcome
 fn workspace_upload_tree(root: std.types.NonEmptyStr, token_source: gunbc.auth.access_token_source.AccessTokenSource) -> WorkspaceUpload {
   let listing = extdeps.shell.shell.Find.FilesAndSymlinksWithMode(root: root as std.types.FilePath)
   if listing.success == false {
-    WorkspaceUploadRefused { detail: concat("the workspace could not be enumerated: ", listing.stderr), custody: workspace_custody_clean }
+    WorkspaceUploadRefused { detail: join(["the workspace could not be enumerated (exit ", to_string(listing.exit_code), ")"], ""), custody: workspace_custody_clean }
   } else {
-    workspace_upload_summary(outcomes: map(filter(split(listing.stdout, separator: "\n"), l => l != ""), l => workspace_chunk_of_line(root: root, line: l, token_source: token_source)))
+    match extdeps.shell.file_listing_records(output: listing.stdout) {
+      extdeps.shell.FileListingMalformed { record_number: n, fault: f } =>
+        WorkspaceUploadRefused { detail: extdeps.shell.file_listing_malformed_text(record_number: n, fault: f), custody: workspace_custody_clean }
+      extdeps.shell.FileListingRecords { records: records } =>
+        workspace_upload_summary(outcomes: chunk_outcomes_of_records(root: root, records: records, token_source: token_source))
+    }
   }
 }
 
@@ -551,33 +556,39 @@ fn workspace_upload_summary(outcomes: std.types.List<WorkspaceChunkOutcome>) -> 
   }
 }
 
-fn workspace_chunk_of_line(root: std.types.NonEmptyStr, line: String, token_source: gunbc.auth.access_token_source.AccessTokenSource) -> WorkspaceChunkOutcome {
-  match split(line, separator: "\t") {
-    std.algebra.Cons { head: kind, tail: std.algebra.Cons { head: _, tail: std.algebra.Cons { head: relative, tail: _ } } } =>
-      if kind == "l" {
-        ChunkSymlinkNotCarried
-      } else if kind == "f" && relative != "" {
-        workspace_chunk_of_file(root: root, relative: relative, token_source: token_source)
-      } else {
-        ChunkRefused { detail: concat("an enumeration line is not a file or symlink record: ", line), custody: workspace_custody_clean }
-      }
-    std.algebra.Cons { head: _, tail: _ } => ChunkRefused { detail: concat("an enumeration line is not a file or symlink record: ", line), custody: workspace_custody_clean }
-    std.algebra.Empty => ChunkRefused { detail: "an empty enumeration line", custody: workspace_custody_clean }
+type ChunkFoldAcc {
+  index: Int
+  outcomes: std.types.List<WorkspaceChunkOutcome>
+}
+
+fn chunk_outcomes_of_records(root: std.types.NonEmptyStr, records: std.types.List<extdeps.shell.FileListingRecord>, token_source: gunbc.auth.access_token_source.AccessTokenSource) -> std.types.List<WorkspaceChunkOutcome> {
+  fold(
+    records,
+    init: ChunkFoldAcc { index: 1, outcomes: std.algebra.Empty },
+    f: (acc, record) =>
+      ChunkFoldAcc {
+        index: acc.index + 1
+        outcomes: acc.outcomes |> list_push(workspace_chunk_of_record(root: root, record: record, record_number: acc.index, token_source: token_source))
+      },
+  ).outcomes
+}
+
+fn workspace_chunk_of_record(root: std.types.NonEmptyStr, record: extdeps.shell.FileListingRecord, record_number: Int, token_source: gunbc.auth.access_token_source.AccessTokenSource) -> WorkspaceChunkOutcome {
+  if record.kind == "l" {
+    ChunkSymlinkNotCarried
+  } else {
+    match std.checked_paths.admit_checked_relative_path(text: record.path) {
+      std.checked_paths.CheckedPathRefused { text: _, cause: c } =>
+        ChunkRefused { detail: c, custody: workspace_custody_clean }
+      std.checked_paths.CheckedPathAdmitted { path: checked } => workspace_chunk_of_checked_file(root: root, checked: checked, record_number: record_number, token_source: token_source)
+    }
   }
 }
 
-fn workspace_chunk_of_file(root: std.types.NonEmptyStr, relative: String, token_source: gunbc.auth.access_token_source.AccessTokenSource) -> WorkspaceChunkOutcome {
-  match std.checked_paths.admit_checked_relative_path(text: relative) {
-    std.checked_paths.CheckedPathRefused { text: _, cause: c } =>
-      ChunkRefused { detail: c, custody: workspace_custody_clean }
-    std.checked_paths.CheckedPathAdmitted { path: checked } => workspace_chunk_of_checked_file(root: root, checked: checked, token_source: token_source)
-  }
-}
-
-fn workspace_chunk_of_checked_file(root: std.types.NonEmptyStr, checked: std.checked_paths.CheckedRelativePath, token_source: gunbc.auth.access_token_source.AccessTokenSource) -> WorkspaceChunkOutcome {
+fn workspace_chunk_of_checked_file(root: std.types.NonEmptyStr, checked: std.checked_paths.CheckedRelativePath, record_number: Int, token_source: gunbc.auth.access_token_source.AccessTokenSource) -> WorkspaceChunkOutcome {
   let relative = std.checked_paths.checked_relative_path_text(path: checked) as String
   match std.fabric_blob.read_staged_fabric_blob(path: join([root as String, "/", relative], "") as std.types.NonEmptyStr) {
-    std.fabric_blob.FabricBlobReadRefused { fault: f } => ChunkRefused { detail: join([relative, ": ", std.fabric_blob.fabric_blob_fault_text(fault: f)], ""), custody: workspace_custody_clean }
+    std.fabric_blob.FabricBlobReadRefused { fault: _ } => ChunkRefused { detail: join(["record ", to_string(record_number), ": the staged blob could not be read"], ""), custody: workspace_custody_clean }
     std.fabric_blob.FabricBlobRead { reading: r } => {
       let address = std.fabric_blob.FabricBlobAddress { key: std.fabric_blob.fabric_blob_reading_digest(reading: r) }
       let entry = std.checkpointed_workspace.WorkspaceEntry { path: checked, chunk: address, size: std.fabric_blob.fabric_blob_reading_size(reading: r) }
@@ -585,13 +596,13 @@ fn workspace_chunk_of_checked_file(root: std.types.NonEmptyStr, checked: std.che
       let custody = workspace_custody_of_credential(c: put.credential)
       match put.verdict {
         std.fabric_blob.FabricBlobPutPreconditionRefused { precondition: p } =>
-          ChunkRefused { detail: join([relative, ": ", std.fabric_blob.fabric_blob_precondition_words(p: p)], ""), custody: custody }
+          ChunkRefused { detail: join(["record ", to_string(record_number), ": ", std.fabric_blob.fabric_blob_precondition_words(p: p)], ""), custody: custody }
         std.fabric_blob.FabricBlobPutStep { delivery: delivery } => match delivery {
           std.delivery.Answered { answer: std.fabric_blob.FabricBlobStored { address: _ }, running: _ } => ChunkStored { entry: entry, custody: custody }
           std.delivery.Answered { answer: std.fabric_blob.FabricBlobOccupied { address: _ }, running: _ } => ChunkOccupied { entry: entry, custody: custody }
-          std.delivery.Answered { answer: std.fabric_blob.FabricBlobRejected { address: _, fault: _ }, running: _ } => ChunkRefused { detail: join([relative, ": ", gunbc.fabric.workspace_source.workspace_put_words(put: put.verdict)], ""), custody: custody }
-          std.delivery.ProvenNotSent { cause: _ } => ChunkRefused { detail: join([relative, ": ", gunbc.fabric.workspace_source.workspace_put_words(put: put.verdict)], ""), custody: custody }
-          std.delivery.Uncertain { cause: _ } => ChunkRefused { detail: join([relative, ": ", gunbc.fabric.workspace_source.workspace_put_words(put: put.verdict)], ""), custody: custody }
+          std.delivery.Answered { answer: std.fabric_blob.FabricBlobRejected { address: _, fault: _ }, running: _ } => ChunkRefused { detail: join(["record ", to_string(record_number), ": ", gunbc.fabric.workspace_source.workspace_put_words(put: put.verdict)], ""), custody: custody }
+          std.delivery.ProvenNotSent { cause: _ } => ChunkRefused { detail: join(["record ", to_string(record_number), ": ", gunbc.fabric.workspace_source.workspace_put_words(put: put.verdict)], ""), custody: custody }
+          std.delivery.Uncertain { cause: _ } => ChunkRefused { detail: join(["record ", to_string(record_number), ": ", gunbc.fabric.workspace_source.workspace_put_words(put: put.verdict)], ""), custody: custody }
         }
       }
     }
@@ -1127,31 +1138,30 @@ fn workspace_restored_files(dir: std.types.NonEmptyStr) -> std.types.List<Worksp
   if listing.success == false {
     none
   } else {
-    let read = map(filter(split(listing.stdout, separator: "\n"), l => l != ""), l => workspace_restored_file(dir: dir, line: l))
-    if any(read, r => match r { std.optional.Absent => true  std.optional.Present { value: _ } => false }) {
-      none
-    } else {
-      std.optional.Present { value: flat_map(read, r => match r { std.optional.Present { value: f } => [f]  std.optional.Absent => [] }) }
+    match extdeps.shell.file_listing_records(output: listing.stdout) {
+      extdeps.shell.FileListingMalformed { record_number: _, fault: _ } => none
+      extdeps.shell.FileListingRecords { records: records } =>
+        let read = map(records, r => workspace_restored_file(dir: dir, record: r))
+        if any(read, r => match r { std.optional.Absent => true  std.optional.Present { value: _ } => false }) {
+          none
+        } else {
+          std.optional.Present { value: flat_map(read, r => match r { std.optional.Present { value: f } => [f]  std.optional.Absent => [] }) }
+        }
     }
   }
 }
 
-fn workspace_restored_file(dir: std.types.NonEmptyStr, line: String) -> WorkspaceRestoredFile? {
-  match split(line, separator: "\t") {
-    std.algebra.Cons { head: kind, tail: std.algebra.Cons { head: _, tail: std.algebra.Cons { head: relative, tail: _ } } } =>
-      if kind != "f" || relative == "" {
-        none
-      } else {
-        match std.checked_paths.admit_checked_relative_path(text: relative) {
-          std.checked_paths.CheckedPathRefused { text: _, cause: _ } => none
-          std.checked_paths.CheckedPathAdmitted { path: checked } =>
-            match std.fabric_blob.read_staged_fabric_blob(path: join([dir as String, "/", std.checked_paths.checked_relative_path_text(path: checked) as String], "") as std.types.NonEmptyStr) {
-              std.fabric_blob.FabricBlobReadRefused { fault: _ } => none
-              std.fabric_blob.FabricBlobRead { reading: r } => std.optional.Present { value: WorkspaceRestoredFile { path: checked, digest: std.fabric_blob.fabric_blob_reading_digest(reading: r) } }
-            }
+fn workspace_restored_file(dir: std.types.NonEmptyStr, record: extdeps.shell.FileListingRecord) -> WorkspaceRestoredFile? {
+  if record.kind != "f" {
+    none
+  } else {
+    match std.checked_paths.admit_checked_relative_path(text: record.path) {
+      std.checked_paths.CheckedPathRefused { text: _, cause: _ } => none
+      std.checked_paths.CheckedPathAdmitted { path: checked } =>
+        match std.fabric_blob.read_staged_fabric_blob(path: join([dir as String, "/", std.checked_paths.checked_relative_path_text(path: checked) as String], "") as std.types.NonEmptyStr) {
+          std.fabric_blob.FabricBlobReadRefused { fault: _ } => none
+          std.fabric_blob.FabricBlobRead { reading: r } => std.optional.Present { value: WorkspaceRestoredFile { path: checked, digest: std.fabric_blob.fabric_blob_reading_digest(reading: r) } }
         }
-      }
-    std.algebra.Cons { head: _, tail: _ } => none
-    std.algebra.Empty => none
+    }
   }
 }

@@ -2,7 +2,7 @@ module test.claim.supplier.oracle_oci_compartment_ensure_witness
 
 
 fn decide(status: Int, body: String) -> String {
-  let c = gunbc.oracle_oci.compartment_ensure.classify_oci_compartment_ensure(read: gunbc.oracle_oci.compartment_ensure.classify_oci_compartment_list(exchange: gunbc.oracle_oci.api.OciAnswered { status: status, body: body, next_page: "" }))
+  let c = gunbc.oracle_oci.compartment_ensure.classify_oci_compartment_ensure(read: gunbc.oracle_oci.compartment_ensure.classify_oci_compartment_list(exchange: gunbc.oracle_oci.api.OciAnswered { status: status, body: body, next_page: "", header_file_remains: false }))
   let d = match c.decision {
     std.upsert_decision.Noop => "noop"
     std.upsert_decision.Apply { plan } => "apply"
@@ -55,8 +55,8 @@ test fn a_malformed_row_refuses_rather_than_reading_as_absent_or_converged() -> 
 }
 
 test fn an_empty_page_with_a_continuation_does_not_authorize_creation() -> Bool {
-  let continued = gunbc.oracle_oci.compartment_ensure.classify_oci_compartment_ensure(read: gunbc.oracle_oci.compartment_ensure.classify_oci_compartment_list(exchange: gunbc.oracle_oci.api.OciAnswered { status: 200, body: "[]", next_page: "page-2-token" }))
-  let finished = gunbc.oracle_oci.compartment_ensure.classify_oci_compartment_ensure(read: gunbc.oracle_oci.compartment_ensure.classify_oci_compartment_list(exchange: gunbc.oracle_oci.api.OciAnswered { status: 200, body: "[]", next_page: "" }))
+  let continued = gunbc.oracle_oci.compartment_ensure.classify_oci_compartment_ensure(read: gunbc.oracle_oci.compartment_ensure.classify_oci_compartment_list(exchange: gunbc.oracle_oci.api.OciAnswered { status: 200, body: "[]", next_page: "page-2-token", header_file_remains: false }))
+  let finished = gunbc.oracle_oci.compartment_ensure.classify_oci_compartment_ensure(read: gunbc.oracle_oci.compartment_ensure.classify_oci_compartment_list(exchange: gunbc.oracle_oci.api.OciAnswered { status: 200, body: "[]", next_page: "", header_file_remains: false }))
   let continued_refuses = match continued.decision { std.upsert_decision.Refuse { reason } => true  std.upsert_decision.Noop => false  std.upsert_decision.Apply { plan } => false }
   let finished_creates = match finished.decision { std.upsert_decision.Apply { plan } => true  std.upsert_decision.Noop => false  std.upsert_decision.Refuse { reason } => false }
   continued_refuses && finished_creates
@@ -81,4 +81,109 @@ test fn the_retry_token_is_stable_per_request_and_distinct_across_requests() -> 
   let other_body = gunbc.oracle_oci.api.oci_retry_token(path_and_query: "/20160918/compartments", body: "{\"name\": \"y\"}") as String
   let other_path = gunbc.oracle_oci.api.oci_retry_token(path_and_query: "/20160918/vcns", body: "{\"name\": \"x\"}") as String
   a == again && a != other_body && a != other_path && string_length(a) == 54
+}
+
+data receipt_row_path: String = "/tmp/compartment-receipt/compartment-receipt.json"
+
+data receipt_row_outcome_text: String = "oci compartment ocid1.compartment.oc5..witness converged after readback"
+
+data receipt_row_write_error_marker: String = "the host denied the receipt write [marker-7c]"
+
+data receipt_row_modelled_services: std.types.List<String> = ["Filesystem"]
+
+data receipt_row_realization_identity: std.types.NonEmptyStr = "compartment-receipt-frame" as std.types.NonEmptyStr
+
+fn receipt_row_grant(service: String, verb: std.effect_grant.Verb) -> std.effect_grant.Grant {
+  std.effect_grant.Grant {
+    verb: verb
+    root: std.effect_grant.NamespacePosition { tree: std.effect_grant.ServiceOpTree { service: service }, path: [] }
+    binding: std.effect_grant.ModeledRealization { realization: test.claim.supplier.oracle_oci_compartment_ensure_witness.receipt_row_realization_identity as String }
+    lifecycle: std.effect_grant.LifecycleByConstruction
+  }
+}
+
+fn receipt_row_write_binding(write_fails: Bool) -> v2.std.operation_realization.OperationBinding<String> {
+  v2.std.operation_realization.OperationBinding {
+    at: gunbc.filesystem_model.filesystem_operation(operation: "Write"),
+    handler: fn(state, _call) {
+      if write_fails {
+        v2.std.operation_realization.OperationObserved {
+          observation: v2.std.operation_realization.FileObserved { observation: extdeps.transports.file.FileOperationFailed { kind: extdeps.filesystem.filesystem_io.FilesystemPermissionDenied, error: test.claim.supplier.oracle_oci_compartment_ensure_witness.receipt_row_write_error_marker } },
+          state: concat(state, "write-refused "),
+          elapsed: std.measure.second(count: 0),
+        }
+      } else {
+        v2.std.operation_realization.OperationObserved {
+          observation: v2.std.operation_realization.FileObserved { observation: extdeps.transports.file.FileOperationSucceeded { byte_count: std.measure.byte_size(count: std.nat.Zero), content: "" } },
+          state: concat(state, "write "),
+          elapsed: std.measure.second(count: 0),
+        }
+      }
+    },
+  }
+}
+
+fn receipt_row_frame(write_fails: Bool) -> v2.std.witness_evaluation.WitnessEvaluationFrame<String> {
+  v2.std.witness_evaluation.WitnessEvaluationFrame {
+    envelope: std.effect_grant.Envelope {
+      frame: std.materialization_ladder.Frame { name: "compartment-receipt-frame", kind: std.materialization_ladder.SharedStateFrame }
+      grants: concat(map(test.claim.supplier.oracle_oci_compartment_ensure_witness.receipt_row_modelled_services, s => test.claim.supplier.oracle_oci_compartment_ensure_witness.receipt_row_grant(service: s, verb: std.effect_grant.Read)), map(test.claim.supplier.oracle_oci_compartment_ensure_witness.receipt_row_modelled_services, s => test.claim.supplier.oracle_oci_compartment_ensure_witness.receipt_row_grant(service: s, verb: std.effect_grant.Write)))
+    }
+    rest_fixtures: []
+    realization: std.optional.Present { value: v2.std.operation_realization.OperationRealization {
+      identity: test.claim.supplier.oracle_oci_compartment_ensure_witness.receipt_row_realization_identity,
+      initial: "",
+      epoch: v2.std.operation_realization.virtual_clock_origin(),
+      bindings: [test.claim.supplier.oracle_oci_compartment_ensure_witness.receipt_row_write_binding(write_fails: write_fails)],
+      advance: fn(state, _now) { state },
+    } }
+  }
+}
+
+fn receipt_row_exit_text(exit: std.process.ProcessExit) -> String {
+  match exit {
+    std.process.ExitSuccess => "success"
+    std.process.ExitFailure { code, reason } => join(["failed ", to_string(code), ";", reason], "")
+  }
+}
+
+fn receipt_row_route_text(route: std.types.List<v2.std.operation_realization.DispatchRecord>) -> String {
+  join(map(route, r => concat(concat(r.invocation.at.service, "."), r.invocation.at.operation)), " ")
+}
+
+fn receipt_row_written_input(route: std.types.List<v2.std.operation_realization.DispatchRecord>, input: String) -> String {
+  fold(route, init: "", f: fn(acc, r) {
+    if acc != "" { acc } else if r.invocation.at.service == "Filesystem" && r.invocation.at.operation == "Write" {
+      match v2.std.operation_realization.operation_input_text(invocation: r.invocation, name: input) {
+        std.optional.Present { value } => value
+        std.optional.Absent => ""
+      }
+    } else { "" }
+  })
+}
+
+fn receipt_row_holds(write_fails: Bool, held: Bool, expected_exit: String) -> Bool {
+  match v2.std.witness_evaluation.evaluate_in_witness_frame(
+    frame: test.claim.supplier.oracle_oci_compartment_ensure_witness.receipt_row_frame(write_fails: write_fails),
+    subject: fn(_scope) { gunbc.oracle_oci.receipt_exit.oci_write_receipt_and_exit(path: test.claim.supplier.oracle_oci_compartment_ensure_witness.receipt_row_path, outcome_text: test.claim.supplier.oracle_oci_compartment_ensure_witness.receipt_row_outcome_text, held: held) },
+  ) {
+    v2.std.witness_evaluation.WitnessReturned { value, route, state } =>
+      test.claim.supplier.oracle_oci_compartment_ensure_witness.receipt_row_exit_text(exit: value) == expected_exit
+        && test.claim.supplier.oracle_oci_compartment_ensure_witness.receipt_row_route_text(route: route) == "Filesystem.Write"
+        && test.claim.supplier.oracle_oci_compartment_ensure_witness.receipt_row_written_input(route: route, input: "path") == test.claim.supplier.oracle_oci_compartment_ensure_witness.receipt_row_path
+        && test.claim.supplier.oracle_oci_compartment_ensure_witness.receipt_row_written_input(route: route, input: "content") == test.claim.supplier.oracle_oci_compartment_ensure_witness.receipt_row_outcome_text
+    _ => false
+  }
+}
+
+test fn a_receipt_write_the_host_refused_refuses_with_the_outcome_words() -> Bool {
+  test.claim.supplier.oracle_oci_compartment_ensure_witness.receipt_row_holds(write_fails: true, held: true, expected_exit: "failed 1;THE RECEIPT COULD NOT BE WRITTEN: oci compartment ocid1.compartment.oc5..witness converged after readback")
+}
+
+test fn a_written_receipt_with_held_answer_exits_success() -> Bool {
+  test.claim.supplier.oracle_oci_compartment_ensure_witness.receipt_row_holds(write_fails: false, held: true, expected_exit: "success")
+}
+
+test fn a_written_receipt_without_held_answer_refuses_with_exactly_the_outcome_text() -> Bool {
+  test.claim.supplier.oracle_oci_compartment_ensure_witness.receipt_row_holds(write_fails: false, held: false, expected_exit: "failed 1;oci compartment ocid1.compartment.oc5..witness converged after readback")
 }
