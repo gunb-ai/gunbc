@@ -174,9 +174,10 @@ fn plans_of(plans: std.types.List<gunbc.fleet.board_function_admission.HostBoard
 }
 
 test fn fleet_plans_cover_every_machine_by_its_board() -> Bool {
+  let rows = gunbc.fleet.machine_board.machine_board_rows
   let plans = gunbc.fleet.board_function_admission.fleet_board_function_plans()
-  length(gunbc.fleet.machine_board.machine_board_rows) == length(gunbc.hostname_allocation.operator_hosts)
-    && all(gunbc.hostname_allocation.operator_hosts, h => length(filter(gunbc.fleet.machine_board.machine_board_rows, r => (r.host as String) == (h as String))) == 1)
+  length(rows) == length(gunbc.hostname_allocation.operator_hosts)
+    && all(gunbc.hostname_allocation.operator_hosts, h => length(filter(rows, r => (r.host as String) == (h as String))) == 1)
     && length(plans_of(plans: plans, host: gunbc.fleet.fleet_host_identity.operator_host_dc8318 as String)) == 6
     && length(plans_of(plans: plans, host: gunbc.fleet.fleet_host_identity.operator_host_6ce85c as String)) == 5
     && all(plans_of(plans: plans, host: gunbc.fleet.fleet_host_identity.operator_host_61f0b4 as String), p => removal_unmodeled(r: p.removal))
