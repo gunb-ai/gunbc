@@ -194,7 +194,6 @@ mod emitted_closure_compile_host;
 // TEST-ONLY, and wired the same #[path] way as the hosts above rather than through lib.rs: the
 // falsifier exists to be invoked by one #[ignore] test and has no production caller, so declaring
 // it unconditionally would put a module nothing calls into every release build.
-pub(crate) mod claim_call_site_demand;
 #[cfg(test)]
 #[path = "evaluation_budget_consequence_falsifier_host.rs"]
 mod evaluation_budget_consequence_falsifier_host;

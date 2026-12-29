@@ -13,7 +13,15 @@ fn current(expected: String, actual: String, expected_main: String, main: String
   expected != "" && expected == actual && expected_main != "" && expected_main == main
 }
 
-fn readable(plan: Bool, log: Bool, prs: Bool) -> Bool { plan && log && prs }
+fn unreadable_reasons(plan: Bool, broken: std.types.List<String>, head: Bool, main: Bool, pulls: Bool) -> std.types.List<String> {
+  flat_map([
+    if plan { "" } else { "invalid plan" },
+    if count(broken) == 0 { "" } else { concat("unreadable history of ", join(broken, ", ")) },
+    if head { "" } else { "invalid event log commit" },
+    if main { "" } else { "invalid main commit" },
+    if pulls { "" } else { "invalid PR inventory" },
+  ], why => if why == "" { [] } else { [why] })
+}
 
 fn reachable(rows: std.types.List<Row>, roots: std.types.List<String>, id: String, budget: Int) -> Bool {
   if any(roots, root => root == id) { true }

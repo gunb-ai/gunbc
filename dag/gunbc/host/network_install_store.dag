@@ -17,6 +17,16 @@ fn network_install_store() -> NetworkInstallStore {
   network_install_store_under(tree: gunbc.host_state_root.host_state_tree())
 }
 
+fn network_install_store_directory(tree: gunbc.host_state_root.HostStateTree, owner: extdeps.posix.identity.PosixOwnerNames) -> gunbc.owned_directory.OwnedDirectoryTarget {
+  gunbc.owned_directory.OwnedDirectoryDeclared {
+    member: network_install_store_subdirectory,
+    path: network_install_store_under(tree: tree).root as String as std.types.FilePath,
+    owner: owner,
+    mode: gunbc.managed_directory.DirectoryOwnerAllEveryoneTraverse,
+    group_adoption: gunbc.owned_directory.ForeignOwnershipRefuses,
+  }
+}
+
 fn network_install_store_journal_read(store: NetworkInstallStore, query: gunbc.host.network_install.NetworkInstallJournalQuery) -> gunbc.host.network_install.NetworkInstallJournalReading {
   match gunbc.durable_cas_file_store.observe_cas_slot_state(root: store.root, key: gunbc.host.network_install.network_install_journal_slot_key(host: query.host, serial: query.serial)) {
     std.durable_compare_and_set.CasObservedReadable { readable: std.durable_compare_and_set.CasReadableAbsent } => gunbc.host.network_install.network_install_journal_reading(payload: none)

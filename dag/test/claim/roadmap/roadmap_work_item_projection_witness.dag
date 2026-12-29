@@ -92,6 +92,38 @@ fn doc_of(rows: std.types.List<gunbc.roadmap.roadmap_work_item_projection.Projec
     claims: [] as std.types.List<gunbc.roadmap.roadmap_work_item_projection.ProjectionItemClaims>))
 }
 
+fn row_doc_with_one_event(leaves: std.types.List<gunbc.roadmap.roadmap_work_item_projection.ProjectionLeaf>, in_flight: std.types.List<gunbc.roadmap.roadmap_work_item_projection.ProjectionInFlight>) -> String {
+  match gunbc.roadmap.roadmap_work_item_projection.projection_build_row(
+    node: "item-a", identity: fid("item-a"), bindings: [bound_node("item-a")], standings: open_standings(),
+    leaves: leaves, in_flight: in_flight,
+    envs: [ envelope(fid("item-a"), claimed(fid("item-a")), "2026-11-01") ],
+    day_priors: [] as std.types.List<Int>,
+  ) {
+    gunbc.roadmap.roadmap_work_item_projection.ProjectionRowBuilt { row: r, day_priors: _ } => doc_of([r])
+    gunbc.roadmap.roadmap_work_item_projection.ProjectionRowRefused { refusal: _ } => ""
+  }
+}
+
+fn row_doc_without_events(leaves: std.types.List<gunbc.roadmap.roadmap_work_item_projection.ProjectionLeaf>, in_flight: std.types.List<gunbc.roadmap.roadmap_work_item_projection.ProjectionInFlight>) -> String {
+  match gunbc.roadmap.roadmap_work_item_projection.projection_build_row(
+    node: "item-a", identity: fid("item-a"), bindings: [bound_node("item-a")], standings: open_standings(),
+    leaves: leaves, in_flight: in_flight,
+    envs: [] as std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>,
+    day_priors: [] as std.types.List<Int>,
+  ) {
+    gunbc.roadmap.roadmap_work_item_projection.ProjectionRowBuilt { row: r, day_priors: _ } => doc_of([r])
+    gunbc.roadmap.roadmap_work_item_projection.ProjectionRowRefused { refusal: _ } => ""
+  }
+}
+
+fn one_declared_leaf() -> std.types.List<gunbc.roadmap.roadmap_work_item_projection.ProjectionLeaf> {
+  [gunbc.roadmap.roadmap_work_item_projection.ProjectionLeaf { path: "item-a#7#0#0", start_day: "2026-11-10", finish_day: "2026-11-12", on_critical_path: true }]
+}
+
+fn one_declared_in_flight() -> std.types.List<gunbc.roadmap.roadmap_work_item_projection.ProjectionInFlight> {
+  [gunbc.roadmap.roadmap_work_item_projection.ProjectionInFlight { path: "item-a#7#0#0", assignee: "principal:google-oidc/accounts/alice", return_to: "principal:google-oidc/accounts/bob" }]
+}
+
 fn first_slice_row_declares_every_declared_field() -> Bool {
   let derived = [
     gunbc.roadmap.roadmap_event_log.LeafInFlightEntry {
@@ -143,6 +175,12 @@ fn first_slice_row_declares_every_declared_field() -> Bool {
       && std.algebra.string_contains(s: d, pattern: "\"worker_count\"")
       && std.algebra.string_contains(s: d, pattern: "\"day_priors\"")
       && std.algebra.string_contains(s: d, pattern: "\"assumed_findings_counts\"")
+      && std.algebra.string_contains(s: d, pattern: "\"leaves\"")
+      && std.algebra.string_contains(s: row_doc_with_one_event(leaves: one_declared_leaf(), in_flight: [] as std.types.List<gunbc.roadmap.roadmap_work_item_projection.ProjectionInFlight>), pattern: "\"path\"")
+      && std.algebra.string_contains(s: row_doc_with_one_event(leaves: [] as std.types.List<gunbc.roadmap.roadmap_work_item_projection.ProjectionLeaf>, in_flight: one_declared_in_flight()), pattern: "\"path\"")
+      && std.algebra.string_contains(s: row_doc_with_one_event(leaves: [] as std.types.List<gunbc.roadmap.roadmap_work_item_projection.ProjectionLeaf>, in_flight: [] as std.types.List<gunbc.roadmap.roadmap_work_item_projection.ProjectionInFlight>), pattern: "\"kind\"")
+      && std.algebra.string_contains(s: row_doc_with_one_event(leaves: [] as std.types.List<gunbc.roadmap.roadmap_work_item_projection.ProjectionLeaf>, in_flight: [] as std.types.List<gunbc.roadmap.roadmap_work_item_projection.ProjectionInFlight>), pattern: "\"recorded_at\"")
+      && !std.algebra.string_contains(s: row_doc_without_events(leaves: [] as std.types.List<gunbc.roadmap.roadmap_work_item_projection.ProjectionLeaf>, in_flight: [] as std.types.List<gunbc.roadmap.roadmap_work_item_projection.ProjectionInFlight>), pattern: "\"recorded_at\"")
       && std.algebra.string_contains(s: d, pattern: "\"rows\"")
       && !std.algebra.string_contains(s: d, pattern: "carol@roadmap")
       && !std.algebra.string_contains(s: d, pattern: "2099-01-01")
