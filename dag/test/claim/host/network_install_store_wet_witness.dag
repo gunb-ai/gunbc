@@ -9,17 +9,23 @@ data journal_first_instant: std.types.EpochMs = 1793300001000
 
 data journal_second_instant: std.types.EpochMs = 1793300002000
 
-fn journal_store() -> std.optional.Optional<gunbc.host.network_install_store.NetworkInstallStore> {
+fn isolated_tree() -> std.optional.Optional<gunbc.host_state_root.HostStateTree> {
   let made = extdeps.shell.shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_network_install_store.XXXXXX")
   if made.success == false {
     std.optional.Absent
   } else {
     std.optional.Present {
-      value: gunbc.host.network_install_store.network_install_store_under(
-        tree: gunbc.host_state_root.isolated_host_state_tree(dir: made.path as String as std.types.NonEmptyStr),
-      ),
+      value: gunbc.host_state_root.isolated_host_state_tree(dir: made.path as String as std.types.NonEmptyStr),
     }
   }
+}
+
+fn journal_store(tree: gunbc.host_state_root.HostStateTree) -> gunbc.host.network_install_store.NetworkInstallStore {
+  gunbc.host.network_install_store.network_install_store_under(tree: tree)
+}
+
+fn store_root_is_ensured(store: gunbc.host.network_install_store.NetworkInstallStore) -> Bool {
+  extdeps.shell.shell.Mkdir.Parents(path: store.root as String as std.types.FilePath).success
 }
 
 fn journal_query() -> gunbc.host.network_install.NetworkInstallJournalQuery {
@@ -65,11 +71,26 @@ fn reading_stands_at(reading: gunbc.host.network_install.NetworkInstallJournalRe
   }
 }
 
-test fn w_the_journal_writes_once_and_the_standing_instant_survives_a_second_commit() -> Bool {
-  match journal_store() {
+test fn w_a_journal_slot_under_a_store_root_that_was_never_created_is_a_refusal_and_never_absent() -> Bool {
+  match isolated_tree() {
     std.optional.Absent => false
-    std.optional.Present { value: store } =>
-      match admitted_completion(instant: journal_first_instant) {
+    std.optional.Present { value: tree } =>
+      match read_journal(store: journal_store(tree: tree)) {
+        gunbc.host.network_install.JournalSlotAbsent => false
+        gunbc.host.network_install.JournalSlotCompleted { completed_at: _ } => false
+        gunbc.host.network_install.JournalSlotMalformed { payload: _ } => false
+        gunbc.host.network_install.JournalSlotUnreadable { detail: detail } => detail != ""
+      }
+  }
+}
+
+test fn w_the_journal_writes_once_and_the_standing_instant_survives_a_second_commit() -> Bool {
+  match isolated_tree() {
+    std.optional.Absent => false
+    std.optional.Present { value: tree } =>
+      let store = journal_store(tree: tree)
+      store_root_is_ensured(store: store)
+      && match admitted_completion(instant: journal_first_instant) {
         std.optional.Absent => false
         std.optional.Present { value: first } =>
           reading_is_absent(reading: read_journal(store: store))
