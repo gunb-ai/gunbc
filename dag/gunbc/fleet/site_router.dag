@@ -602,10 +602,11 @@ fn site_router_lan_deviation_name(d: gunbc.fleet.site_router_lan.SiteRouterLanDe
     gunbc.fleet.site_router_lan.LanDhcpNetworkMissing { network: n } => join(["the LAN: a dhcp network is missing, wanted ", n as String], "") as std.types.NonEmptyStr
     gunbc.fleet.site_router_lan.LanDhcpServerMissing { interface: i } => join(["the LAN: a dhcp server is missing, wanted on ", i as String], "") as std.types.NonEmptyStr
     gunbc.fleet.site_router_lan.LanDhcpServerPoolDiffers { id: _, server: _, reported: _ } => "the LAN: the dhcp server pool differs" as std.types.NonEmptyStr
-    gunbc.fleet.site_router_lan.RetiredLanStillLeased { retired: _, lease: _ } => "the LAN: a lease entry remains in a retired range" as std.types.NonEmptyStr
+    gunbc.fleet.site_router_lan.RetirementAwaiting { item: k, range: r, inside_address: t } => join(["the LAN: an address ", t, " remains in the retired ", k, " range ", r], "") as std.types.NonEmptyStr
+    gunbc.fleet.site_router_lan.RetirementBlocked { item: k, range: r, lease_unread: true } => join(["the LAN: a lease cannot be read, so the retired ", k, " range ", r, " stays"], "") as std.types.NonEmptyStr
+    gunbc.fleet.site_router_lan.RetirementBlocked { item: k, range: _, lease_unread: false } => join(["the LAN: a retired ", k, " range cannot be read"], "") as std.types.NonEmptyStr
     gunbc.fleet.site_router_lan.RetiredLanAddress { id: _, address: _ } => "the LAN: a retired address is still held" as std.types.NonEmptyStr
     gunbc.fleet.site_router_lan.RetiredDhcpNetwork { id: _, network: _ } => "the LAN: a retired dhcp network is still held" as std.types.NonEmptyStr
-    gunbc.fleet.site_router_lan.RetiredPool { id: _, name: _ } => "the LAN: a retired pool is still held" as std.types.NonEmptyStr
   }
 }
 
@@ -659,7 +660,6 @@ fn site_router_lan_change_name(c: gunbc.fleet.site_router_lan.SiteRouterLanChang
     gunbc.fleet.site_router_lan.SetLanDhcpServerPool { id: _, pool: p } => join(["SetLanDhcpServerPool ", p as String], "") as std.types.NonEmptyStr
     gunbc.fleet.site_router_lan.RemoveRetiredAddress { id: _ } => "RemoveRetiredAddress" as std.types.NonEmptyStr
     gunbc.fleet.site_router_lan.RemoveRetiredDhcpNetwork { id: _ } => "RemoveRetiredDhcpNetwork" as std.types.NonEmptyStr
-    gunbc.fleet.site_router_lan.RemoveRetiredPool { id: _ } => "RemoveRetiredPool" as std.types.NonEmptyStr
   }
 }
 

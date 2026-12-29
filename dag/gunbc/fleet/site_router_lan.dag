@@ -75,33 +75,126 @@ type SiteRouterLanDeviation
   | LanDhcpNetworkMissing { network: std.types.NonEmptyStr }
   | LanDhcpServerMissing { interface: std.types.NonEmptyStr }
   | LanDhcpServerPoolDiffers { id: String, server: String, reported: String }
-  | RetiredLanStillLeased { retired: String, lease: String }
   | RetiredLanAddress { id: String, address: String }
   | RetiredDhcpNetwork { id: String, network: String }
-  | RetiredPool { id: String, name: String }
+  | RetirementBlocked { item: String, range: String, lease_unread: Bool }
+  | RetirementAwaiting { item: String, range: String, inside_address: String }
 
-fn inside_address(cidr: String, host: String) -> Bool {
-  match extdeps.network.ipv4.parse_ipv4_interface_address(text: cidr) {
-    extdeps.network.ipv4.Ipv4CidrParseFailed { error: _ } => false
-    extdeps.network.ipv4.Ipv4CidrParsed { value: net } =>
-      match extdeps.network.ipv4.parse_ipv4_interface_address(text: concat(host, "/32")) {
-        extdeps.network.ipv4.Ipv4CidrParseFailed { error: _ } => false
-        extdeps.network.ipv4.Ipv4CidrParsed { value: h } => extdeps.network.ipv4.ipv4_interface_addresses_overlap(a: net, b: h)
+type LeaseField = FieldNotNamed | FieldUnread | FieldHost { address: extdeps.network.ipv4.Ipv4Address, text: String }
+
+fn configured_field(text: String) -> LeaseField {
+  if text == "0.0.0.0" {
+    FieldNotNamed
+  } else {
+    match extdeps.network.ipv4.parse_ipv4_interface_address(text: concat(text, "/32")) {
+      extdeps.network.ipv4.Ipv4CidrParseFailed { error: _ } => FieldUnread
+      extdeps.network.ipv4.Ipv4CidrParsed { value: h } =>
+        FieldHost { address: h.address, text: extdeps.network.ipv4.render_ipv4_address(addr: h.address) as String }
+    }
+  }
+}
+
+fn active_field(opt: std.optional.Optional<String>) -> LeaseField {
+  match opt {
+    std.optional.Absent => FieldNotNamed
+    std.optional.Present { value: v } =>
+      if v == "0.0.0.0" { FieldUnread }
+      else {
+        match extdeps.network.ipv4.parse_ipv4_interface_address(text: concat(v, "/32")) {
+          extdeps.network.ipv4.Ipv4CidrParseFailed { error: _ } => FieldUnread
+          extdeps.network.ipv4.Ipv4CidrParsed { value: h } =>
+            FieldHost { address: h.address, text: extdeps.network.ipv4.render_ipv4_address(addr: h.address) as String }
+        }
       }
   }
 }
 
+fn host_inside(host: extdeps.network.ipv4.Ipv4Address, net: extdeps.network.ipv4.Ipv4InterfaceAddress) -> Bool {
+  extdeps.network.ipv4.ipv4_interface_addresses_overlap(a: net, b: extdeps.network.ipv4.Ipv4InterfaceAddress { address: host, prefix: 32 })
+}
+
+type LeaseVerdict = VerdictInside { host: String } | VerdictOutside | VerdictUnread
+
+fn lease_verdict(net: extdeps.network.ipv4.Ipv4InterfaceAddress, l: extdeps.mikrotik.routeros.RouterOsDhcpLeaseWire) -> LeaseVerdict {
+  let fields = [configured_field(text: l.address), active_field(opt: l.active_address)]
+  if any(fields, f => match f { FieldHost { address: a, text: _ } => host_inside(host: a, net: net)  _ => false }) {
+    match first(filter(fields, f => match f { FieldHost { address: a, text: _ } => host_inside(host: a, net: net)  _ => false })) {
+      std.optional.Present { value: FieldHost { address: _, text: t } } => VerdictInside { host: t }
+      std.optional.Present { value: _ } => VerdictUnread
+      std.optional.Absent => VerdictOutside
+    }
+  }
+  else if any(fields, f => match f { FieldUnread => true  _ => false }) { VerdictUnread }
+  else if all(fields, f => match f { FieldNotNamed => true  _ => false }) { VerdictUnread }
+  else { VerdictOutside }
+}
+
+fn parse_range(text: String) -> std.optional.Optional<extdeps.network.ipv4.Ipv4InterfaceAddress> {
+  match extdeps.network.ipv4.parse_ipv4_interface_address(text: text) {
+    extdeps.network.ipv4.Ipv4CidrParseFailed { error: _ } => std.optional.Absent
+    extdeps.network.ipv4.Ipv4CidrParsed { value: net } => std.optional.Present { value: net }
+  }
+}
+
+type RetiredItem sole_constructor { item: String, id: String, range: String, removable: SiteRouterLanDeviation }
+
+type ItemOutcome sole_constructor {
+  item: String
+  range: String
+  removable: SiteRouterLanDeviation
+  free: Bool
+  unread: Bool
+  lease_unread: Bool
+  unread_range: String
+  occupied: Bool
+  inside: String
+}
+
+fn item_outcome(it: RetiredItem, leases: std.types.List<extdeps.mikrotik.routeros.RouterOsDhcpLeaseWire>) -> ItemOutcome {
+  match parse_range(text: it.range) {
+    std.optional.Absent => ItemOutcome { item: it.item, range: it.range, removable: it.removable, free: false, unread: true, lease_unread: false, unread_range: "", occupied: false, inside: "" }
+    std.optional.Present { value: netv } =>
+      let shown = extdeps.network.ipv4.render_ipv4_cidr(addr: netv.address, prefix: netv.prefix) as String
+      let vs = map(leases, l => lease_verdict(net: netv, l: l))
+      match first(filter(vs, v => match v { VerdictUnread => true  _ => false })) {
+        std.optional.Present { value: _ } => ItemOutcome { item: it.item, range: it.range, removable: it.removable, free: false, unread: true, lease_unread: true, unread_range: shown, occupied: false, inside: "" }
+        std.optional.Absent => match first(filter(vs, v => match v { VerdictInside { host: _ } => true  _ => false })) {
+          std.optional.Present { value: VerdictInside { host: t } } => ItemOutcome { item: it.item, range: it.range, removable: it.removable, free: false, unread: false, lease_unread: false, unread_range: "", occupied: true, inside: t }
+          std.optional.Present { value: _ } => ItemOutcome { item: it.item, range: it.range, removable: it.removable, free: false, unread: true, lease_unread: true, unread_range: shown, occupied: false, inside: "" }
+          std.optional.Absent => ItemOutcome { item: it.item, range: it.range, removable: it.removable, free: true, unread: false, lease_unread: false, unread_range: "", occupied: false, inside: "" }
+        }
+      }
+  }
+}
+
+type RetirementDecision
+  = RetirementAllFree
+  | RetirementSomeBlocked { item: String, range: String, lease_unread: Bool }
+  | RetirementSomeAwaiting { item: String, range: String, inside_address: String }
+
+fn retirement_decision(items: std.types.List<RetiredItem>, leases: std.types.List<extdeps.mikrotik.routeros.RouterOsDhcpLeaseWire>) -> RetirementDecision {
+  let outs = map(items, it => item_outcome(it: it, leases: leases))
+  match first(filter(outs, o => o.unread)) {
+    std.optional.Present { value: o } => RetirementSomeBlocked { item: o.item, range: o.unread_range, lease_unread: o.lease_unread }
+    std.optional.Absent =>
+      match first(filter(outs, o => o.occupied)) {
+        std.optional.Present { value: o } => RetirementSomeAwaiting { item: o.item, range: o.range, inside_address: o.inside }
+        std.optional.Absent => RetirementAllFree
+      }
+  }
+}
+
+fn retirement_deviations(items: std.types.List<RetiredItem>, leases: std.types.List<extdeps.mikrotik.routeros.RouterOsDhcpLeaseWire>) -> std.types.List<SiteRouterLanDeviation> {
+  match retirement_decision(items: items, leases: leases) {
+    RetirementAllFree => map(items, it => it.removable)
+    RetirementSomeBlocked { item: i, range: r, lease_unread: u } => [ RetirementBlocked { item: i, range: r, lease_unread: u } ]
+    RetirementSomeAwaiting { item: i, range: r, inside_address: t } => [ RetirementAwaiting { item: i, range: r, inside_address: t } ]
+  }
+}
 fn server_pool(v: extdeps.mikrotik.routeros.RouterOsDhcpServerWire) -> String {
   match v.address_pool {
     std.optional.Present { value: x } => x
     std.optional.Absent => ""
-  }
-}
-
-fn retired_address_deviation(a: extdeps.mikrotik.routeros.RouterOsAddressWire, leases: std.types.List<extdeps.mikrotik.routeros.RouterOsDhcpLeaseWire>) -> SiteRouterLanDeviation {
-  match first(filter(leases, l => inside_address(cidr: a.address, host: l.address))) {
-    std.optional.Present { value: l } => RetiredLanStillLeased { retired: a.address, lease: l.address }
-    std.optional.Absent => RetiredLanAddress { id: a.id, address: a.address }
   }
 }
 
@@ -130,10 +223,9 @@ fn site_router_lan_deviations(goal: SiteRouterLanIntent, addresses: std.types.Li
   let pending = address + pool + network + server
   let retirement = if std.algebra.length(xs: pending) != 0 { [] }
     else {
-      map(retired_addresses, a => retired_address_deviation(a: a, leases: observed.leases))
-        + map(filter(observed.networks, n => n.address != (goal.network as String)), n => RetiredDhcpNetwork { id: n.id, network: n.address })
-        + map(filter(observed.pools, p => p.name != (goal.pool_name as String) && !any(observed.servers, v => server_pool(v: v) == p.name)),
-            p => RetiredPool { id: p.id, name: p.name })
+      let items = map(retired_addresses, a => RetiredItem { item: "address", id: a.id, range: a.address, removable: RetiredLanAddress { id: a.id, address: a.address } })
+        + map(filter(observed.networks, n => n.address != (goal.network as String)), n => RetiredItem { item: "network", id: n.id, range: n.address, removable: RetiredDhcpNetwork { id: n.id, network: n.address } })
+      retirement_deviations(items: items, leases: observed.leases)
     }
   pending + retirement
 }
@@ -150,7 +242,6 @@ type SiteRouterLanChange
   | SetLanDhcpServerPool { id: String, pool: std.types.NonEmptyStr }
   | RemoveRetiredAddress { id: String }
   | RemoveRetiredDhcpNetwork { id: String }
-  | RemoveRetiredPool { id: String }
 
 fn site_router_lan_remedy(goal: SiteRouterLanIntent, d: SiteRouterLanDeviation) -> SiteRouterLanRemedy {
   match d {
@@ -161,10 +252,10 @@ fn site_router_lan_remedy(goal: SiteRouterLanIntent, d: SiteRouterLanDeviation) 
     LanDhcpNetworkMissing { network: n } => SiteRouterLanRemedied { change: AddLanDhcpNetwork { network: n, gateway: goal.gateway } }
     LanDhcpServerMissing { interface: _ } => SiteRouterLanUnremedied
     LanDhcpServerPoolDiffers { id: i, server: _, reported: _ } => SiteRouterLanRemedied { change: SetLanDhcpServerPool { id: i, pool: goal.pool_name } }
-    RetiredLanStillLeased { retired: _, lease: _ } => SiteRouterLanAwaiting
+    RetirementBlocked { item: _, range: _, lease_unread: _ } => SiteRouterLanUnremedied
+    RetirementAwaiting { item: _, range: _, inside_address: _ } => SiteRouterLanAwaiting
     RetiredLanAddress { id: i, address: _ } => SiteRouterLanRemedied { change: RemoveRetiredAddress { id: i } }
     RetiredDhcpNetwork { id: i, network: _ } => SiteRouterLanRemedied { change: RemoveRetiredDhcpNetwork { id: i } }
-    RetiredPool { id: i, name: _ } => SiteRouterLanRemedied { change: RemoveRetiredPool { id: i } }
   }
 }
 
@@ -205,11 +296,6 @@ fn apply_site_router_lan_change(base: String, username: String, password: Secret
       }
     RemoveRetiredDhcpNetwork { id: i } =>
       match extdeps.mikrotik.routeros.routeros.Rest.RemoveDhcpNetwork(base: base, username: username, password: password, id: i) {
-        extdeps.transports.rest.RestAnswered { answer: _ } => SiteRouterLanChangeApplied
-        extdeps.transports.rest.RestRefused { refusal: r } => lan_applied(r: r)
-      }
-    RemoveRetiredPool { id: i } =>
-      match extdeps.mikrotik.routeros.routeros.Rest.RemovePool(base: base, username: username, password: password, id: i) {
         extdeps.transports.rest.RestAnswered { answer: _ } => SiteRouterLanChangeApplied
         extdeps.transports.rest.RestRefused { refusal: r } => lan_applied(r: r)
       }

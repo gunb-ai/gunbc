@@ -127,7 +127,11 @@ fn dhcp_server(pool: String) -> extdeps.mikrotik.routeros.RouterOsDhcpServerWire
 }
 
 fn lease(address: String) -> extdeps.mikrotik.routeros.RouterOsDhcpLeaseWire {
-  extdeps.mikrotik.routeros.RouterOsDhcpLeaseWire { id: "*L1", address: address, mac_address: std.optional.Present { value: "02:00:00:00:00:01" }, status: std.optional.Present { value: "bound" } }
+  extdeps.mikrotik.routeros.RouterOsDhcpLeaseWire { id: "*L1", address: address, active_address: std.optional.Absent, mac_address: std.optional.Present { value: "02:00:00:00:00:01" }, status: std.optional.Present { value: "bound" } }
+}
+
+fn lease_with_active(address: String, active: std.optional.Optional<String>) -> extdeps.mikrotik.routeros.RouterOsDhcpLeaseWire {
+  extdeps.mikrotik.routeros.RouterOsDhcpLeaseWire { id: "*L1", address: address, active_address: active, mac_address: std.optional.Present { value: "02:00:00:00:00:01" }, status: std.optional.Present { value: "bound" } }
 }
 
 fn lan_converged() -> gunbc.fleet.site_router_lan.SiteRouterLanWire {
@@ -474,6 +478,15 @@ fn moving_lan(leased: String) -> gunbc.fleet.site_router_lan.SiteRouterLanWire {
   }
 }
 
+fn converged_lan_with_extra_pool() -> gunbc.fleet.site_router_lan.SiteRouterLanWire {
+  gunbc.fleet.site_router_lan.SiteRouterLanWire {
+    pools: [pool(id: "*P2", name: "lan", ranges: "10.57.165.10-10.57.165.254"), pool(id: "*PX", name: "stale", ranges: "10.99.99.10-10.99.99.254")],
+    networks: [dhcp_network(id: "*N2", address: "10.57.165.0/24", gateway: "10.57.165.1")],
+    servers: [dhcp_server(pool: "lan")],
+    leases: [lease(address: "10.57.165.253")],
+  }
+}
+
 test fn witness_a_router_on_its_factory_lan_gains_the_site_lan_beside_it() -> Bool {
   match gunbc.fleet.site_router.decide_site_router(i: gunbc.fleet.site_router.inspect_site_router(site: gunbc.fleet.site_router_site.site_router_01, read: read_lan(addresses: ["192.168.88.1/24"], lan: factory_lan()))) {
     std.upsert_decision.Apply { plan: std.algebra.Cons { head: gunbc.fleet.site_router.ConvergeLanPart { change: gunbc.fleet.site_router_lan.AddLanAddress { address: a, interface: i } }, tail: std.algebra.Cons {
@@ -486,21 +499,57 @@ test fn witness_a_router_on_its_factory_lan_gains_the_site_lan_beside_it() -> Bo
   }
 }
 
-test fn witness_the_old_range_stays_while_a_lease_is_in_it() -> Bool {
-  let r = read_lan(addresses: ["192.168.88.1/24", "10.57.165.1/24"], lan: moving_lan(leased: "192.168.88.253"))
-  let waits = match gunbc.fleet.site_router.inspect_site_router(site: gunbc.fleet.site_router_site.site_router_01, read: r) {
+fn retired_still_leased_deviation(i: gunbc.fleet.site_router.SiteRouterInspection, item: String, range: String, inside: String) -> Bool {
+  match i {
     std.goal_assessment.GoalInspected { subject: _, goal: _, request: _, observed: _, assessment: std.goal_assessment.GoalDiverged { deviations: ds } } =>
-      any(std.algebra.non_empty_to_list(xs: ds), d => match d { gunbc.fleet.site_router.LanPartDiffers { deviation: gunbc.fleet.site_router_lan.RetiredLanStillLeased { retired: x, lease: l } } => x == "192.168.88.1/24" && l == "192.168.88.253"  _ => false })
+      any(std.algebra.non_empty_to_list(xs: ds), d => match d { gunbc.fleet.site_router.LanPartDiffers { deviation: gunbc.fleet.site_router_lan.RetirementAwaiting { item: k, range: x, inside_address: l } } => k == item && x == range && l == inside  _ => false })
     _ => false
   }
-  let plan = match gunbc.fleet.site_router.decide_site_router(i: gunbc.fleet.site_router.inspect_site_router(site: gunbc.fleet.site_router_site.site_router_01, read: r)) {
-    std.upsert_decision.Apply { plan: cs } =>
-      !any(cs, c => match c { gunbc.fleet.site_router.ConvergeLanPart { change: gunbc.fleet.site_router_lan.RemoveRetiredAddress { id: _ } } => true  _ => false })
-        && any(cs, c => match c { gunbc.fleet.site_router.ConvergeLanPart { change: gunbc.fleet.site_router_lan.RemoveRetiredDhcpNetwork { id: i } } => i == "*N1"  _ => false })
-        && any(cs, c => match c { gunbc.fleet.site_router.ConvergeLanPart { change: gunbc.fleet.site_router_lan.RemoveRetiredPool { id: i } } => i == "*P1"  _ => false })
+}
+
+fn retired_lease_unread_deviation(i: gunbc.fleet.site_router.SiteRouterInspection, item: String, range: String) -> Bool {
+  match i {
+    std.goal_assessment.GoalInspected { subject: _, goal: _, request: _, observed: _, assessment: std.goal_assessment.GoalDiverged { deviations: ds } } =>
+      any(std.algebra.non_empty_to_list(xs: ds), d => match d { gunbc.fleet.site_router.LanPartDiffers { deviation: gunbc.fleet.site_router_lan.RetirementBlocked { item: k, range: x, lease_unread: true } } => k == item && x == range  _ => false })
     _ => false
   }
-  waits && plan
+}
+
+fn retired_range_unread_deviation(i: gunbc.fleet.site_router.SiteRouterInspection, item: String) -> Bool {
+  match i {
+    std.goal_assessment.GoalInspected { subject: _, goal: _, request: _, observed: _, assessment: std.goal_assessment.GoalDiverged { deviations: ds } } =>
+      any(std.algebra.non_empty_to_list(xs: ds), d => match d { gunbc.fleet.site_router.LanPartDiffers { deviation: gunbc.fleet.site_router_lan.RetirementBlocked { item: k, range: _, lease_unread: false } } => k == item  _ => false })
+    _ => false
+  }
+}
+
+fn no_retired_removal(i: gunbc.fleet.site_router.SiteRouterInspection) -> Bool {
+  match gunbc.fleet.site_router.decide_site_router(i: i) {
+    std.upsert_decision.Apply { plan: cs } => !any(cs, c => match c {
+      gunbc.fleet.site_router.ConvergeLanPart { change: gunbc.fleet.site_router_lan.RemoveRetiredAddress { id: _ } } => true
+      gunbc.fleet.site_router.ConvergeLanPart { change: gunbc.fleet.site_router_lan.RemoveRetiredDhcpNetwork { id: _ } } => true
+      _ => false })
+    std.upsert_decision.Refuse { reason: _ } => true
+    _ => false
+  }
+}
+
+fn only_awaiting(i: gunbc.fleet.site_router.SiteRouterInspection) -> Bool {
+  gunbc.fleet.site_router.site_router_only_awaiting(i: i)
+}
+
+fn lan_plan_refused(i: gunbc.fleet.site_router.SiteRouterInspection) -> Bool {
+  match gunbc.fleet.site_router.decide_site_router(i: i) {
+    std.upsert_decision.Refuse { reason: _ } => true
+    _ => false
+  }
+}
+
+test fn witness_the_old_range_stays_while_a_lease_is_in_it() -> Bool {
+  let i = gunbc.fleet.site_router.inspect_site_router(site: gunbc.fleet.site_router_site.site_router_01, read: read_lan(addresses: ["192.168.88.1/24", "10.57.165.1/24"], lan: moving_lan(leased: "192.168.88.253")))
+  retired_still_leased_deviation(i: i, item: "address", range: "192.168.88.1/24", inside: "192.168.88.253")
+    && no_retired_removal(i: i)
+    && only_awaiting(i: i)
 }
 
 test fn witness_a_lease_in_the_old_range_alone_is_awaited_not_refused_by_a_change() -> Bool {
@@ -510,8 +559,9 @@ test fn witness_a_lease_in_the_old_range_alone_is_awaited_not_refused_by_a_chang
     servers: [dhcp_server(pool: "lan")],
     leases: [lease(address: "192.168.88.253")],
   }
-  match gunbc.fleet.site_router.decide_site_router(i: gunbc.fleet.site_router.inspect_site_router(site: gunbc.fleet.site_router_site.site_router_01, read: read_lan(addresses: ["192.168.88.1/24", "10.57.165.1/24"], lan: lan))) {
-    std.upsert_decision.Refuse { reason: x } => contains(x as String, "the LAN: a lease entry remains in a retired range")
+  let insp = gunbc.fleet.site_router.inspect_site_router(site: gunbc.fleet.site_router_site.site_router_01, read: read_lan(addresses: ["192.168.88.1/24", "10.57.165.1/24"], lan: lan))
+  match gunbc.fleet.site_router.decide_site_router(i: insp) {
+    std.upsert_decision.Refuse { reason: x } => contains(x as String, "remains in the retired address range 192.168.88.1/24") && only_awaiting(i: insp)
     _ => false
   }
 }
@@ -520,6 +570,206 @@ test fn witness_the_old_address_goes_once_its_leases_have_moved() -> Bool {
   match gunbc.fleet.site_router.decide_site_router(i: gunbc.fleet.site_router.inspect_site_router(site: gunbc.fleet.site_router_site.site_router_01, read: read_lan(addresses: ["192.168.88.1/24", "10.57.165.1/24"], lan: moving_lan(leased: "10.57.165.253")))) {
     std.upsert_decision.Apply { plan: cs } =>
       any(cs, c => match c { gunbc.fleet.site_router.ConvergeLanPart { change: gunbc.fleet.site_router_lan.RemoveRetiredAddress { id: i } } => i == "*192.168.88.1/24"  _ => false })
+    _ => false
+  }
+}
+
+test fn witness_an_unread_lease_blocks_removing_the_retired_address() -> Bool {
+  let i = gunbc.fleet.site_router.inspect_site_router(site: gunbc.fleet.site_router_site.site_router_01, read: read_lan(addresses: ["192.168.88.1/24", "10.57.165.1/24"], lan: moving_lan(leased: "pool1")))
+  retired_lease_unread_deviation(i: i, item: "address", range: "192.168.88.1/24")
+    && no_retired_removal(i: i)
+    && lan_plan_refused(i: i)
+    && !only_awaiting(i: i)
+}
+
+test fn witness_a_readable_lease_inside_the_retired_range_waits() -> Bool {
+  let i = gunbc.fleet.site_router.inspect_site_router(site: gunbc.fleet.site_router_site.site_router_01, read: read_lan(addresses: ["192.168.88.1/24", "10.57.165.1/24"], lan: moving_lan(leased: "192.168.88.253")))
+  retired_still_leased_deviation(i: i, item: "address", range: "192.168.88.1/24", inside: "192.168.88.253")
+    && no_retired_removal(i: i)
+}
+
+fn plans_remove_network(i: gunbc.fleet.site_router.SiteRouterInspection, wanted: String) -> Bool {
+  match gunbc.fleet.site_router.decide_site_router(i: i) {
+    std.upsert_decision.Apply { plan: cs } => any(cs, c => match c { gunbc.fleet.site_router.ConvergeLanPart { change: gunbc.fleet.site_router_lan.RemoveRetiredDhcpNetwork { id: j } } => j == wanted  _ => false })
+    _ => false
+  }
+}
+
+fn plans_not_remove_network(i: gunbc.fleet.site_router.SiteRouterInspection, wanted: String) -> Bool {
+  match gunbc.fleet.site_router.decide_site_router(i: i) {
+    std.upsert_decision.Apply { plan: cs } => !any(cs, c => match c { gunbc.fleet.site_router.ConvergeLanPart { change: gunbc.fleet.site_router_lan.RemoveRetiredDhcpNetwork { id: j } } => j == wanted  _ => false })
+    std.upsert_decision.Refuse { reason: _ } => true
+    _ => false
+  }
+}
+
+fn retirement_lan(pools: std.types.List<extdeps.mikrotik.routeros.RouterOsPoolWire>, networks: std.types.List<extdeps.mikrotik.routeros.RouterOsDhcpNetworkWire>, leases: std.types.List<extdeps.mikrotik.routeros.RouterOsDhcpLeaseWire>) -> gunbc.fleet.site_router_lan.SiteRouterLanWire {
+  gunbc.fleet.site_router_lan.SiteRouterLanWire { pools: pools, networks: networks, servers: [dhcp_server(pool: "lan")], leases: leases }
+}
+
+test fn witness_an_occupied_retired_network_makes_a_clear_one_wait_too() -> Bool {
+  let i = gunbc.fleet.site_router.inspect_site_router(site: gunbc.fleet.site_router_site.site_router_01, read: read_lan(addresses: ["10.57.165.1/24"], lan: retirement_lan(
+    pools: [pool(id: "*P2", name: "lan", ranges: "10.57.165.10-10.57.165.254")],
+    networks: [dhcp_network(id: "*N2", address: "10.57.165.0/24", gateway: "10.57.165.1"), dhcp_network(id: "*N1", address: "192.168.88.0/24", gateway: "192.168.88.1"), dhcp_network(id: "*N3", address: "192.168.99.0/24", gateway: "192.168.99.1")],
+    leases: [lease(address: "192.168.88.253")])))
+  retired_still_leased_deviation(i: i, item: "network", range: "192.168.88.0/24", inside: "192.168.88.253")
+    && plans_not_remove_network(i: i, wanted: "*N1")
+    && plans_not_remove_network(i: i, wanted: "*N3")
+    && no_retired_removal(i: i)
+    && only_awaiting(i: i)
+}
+
+test fn witness_clear_retired_ranges_are_removed_by_their_id() -> Bool {
+  let i = gunbc.fleet.site_router.inspect_site_router(site: gunbc.fleet.site_router_site.site_router_01, read: read_lan(addresses: ["10.57.165.1/24"], lan: retirement_lan(
+    pools: [pool(id: "*P2", name: "lan", ranges: "10.57.165.10-10.57.165.254")],
+    networks: [dhcp_network(id: "*N2", address: "10.57.165.0/24", gateway: "10.57.165.1"), dhcp_network(id: "*N1", address: "192.168.88.0/24", gateway: "192.168.88.1"), dhcp_network(id: "*N3", address: "192.168.99.0/24", gateway: "192.168.99.1")],
+    leases: [lease(address: "10.57.165.253")])))
+  plans_remove_network(i: i, wanted: "*N1") && plans_remove_network(i: i, wanted: "*N3")
+}
+
+fn retired_prefix(range: String, leased: String) -> gunbc.fleet.site_router.SiteRouterInspection {
+  gunbc.fleet.site_router.inspect_site_router(site: gunbc.fleet.site_router_site.site_router_01, read: read_lan(addresses: ["10.57.165.1/24"], lan: retirement_lan(
+    pools: [pool(id: "*P2", name: "lan", ranges: "10.57.165.10-10.57.165.254")],
+    networks: [dhcp_network(id: "*N2", address: "10.57.165.0/24", gateway: "10.57.165.1"), dhcp_network(id: "*NR", address: range, gateway: "0.0.0.0")],
+    leases: [lease(address: leased)])))
+}
+
+test fn witness_prefix_bounds_decide_the_retirement_gate() -> Bool {
+  retired_still_leased_deviation(i: retired_prefix(range: "0.0.0.0/0", leased: "1.2.3.4"), item: "network", range: "0.0.0.0/0", inside: "1.2.3.4")
+    && retired_still_leased_deviation(i: retired_prefix(range: "0.0.0.0/0", leased: "250.250.250.250"), item: "network", range: "0.0.0.0/0", inside: "250.250.250.250")
+    && retired_still_leased_deviation(i: retired_prefix(range: "10.200.0.0/23", leased: "10.200.0.1"), item: "network", range: "10.200.0.0/23", inside: "10.200.0.1")
+    && retired_still_leased_deviation(i: retired_prefix(range: "10.200.0.0/23", leased: "10.200.1.254"), item: "network", range: "10.200.0.0/23", inside: "10.200.1.254")
+    && plans_remove_network(i: retired_prefix(range: "10.200.0.0/23", leased: "10.200.2.0"), wanted: "*NR")
+    && retired_still_leased_deviation(i: retired_prefix(range: "10.200.5.0/25", leased: "10.200.5.1"), item: "network", range: "10.200.5.0/25", inside: "10.200.5.1")
+    && retired_still_leased_deviation(i: retired_prefix(range: "10.200.5.0/25", leased: "10.200.5.127"), item: "network", range: "10.200.5.0/25", inside: "10.200.5.127")
+    && plans_remove_network(i: retired_prefix(range: "10.200.5.0/25", leased: "10.200.5.128"), wanted: "*NR")
+    && retired_still_leased_deviation(i: retired_prefix(range: "10.200.9.9/32", leased: "10.200.9.9"), item: "network", range: "10.200.9.9/32", inside: "10.200.9.9")
+    && plans_remove_network(i: retired_prefix(range: "10.200.9.9/32", leased: "10.200.9.10"), wanted: "*NR")
+}
+
+test fn witness_lease_order_does_not_change_the_retirement_gate() -> Bool {
+  let one = gunbc.fleet.site_router.inspect_site_router(site: gunbc.fleet.site_router_site.site_router_01, read: read_lan(addresses: ["10.57.165.1/24"], lan: retirement_lan(
+    pools: [pool(id: "*P2", name: "lan", ranges: "10.57.165.10-10.57.165.254")],
+    networks: [dhcp_network(id: "*N2", address: "10.57.165.0/24", gateway: "10.57.165.1"), dhcp_network(id: "*N1", address: "192.168.88.0/24", gateway: "192.168.88.1"), dhcp_network(id: "*N3", address: "192.168.99.0/24", gateway: "192.168.99.1")],
+    leases: [lease(address: "192.168.88.253"), lease(address: "192.168.99.253")])))
+  let other = gunbc.fleet.site_router.inspect_site_router(site: gunbc.fleet.site_router_site.site_router_01, read: read_lan(addresses: ["10.57.165.1/24"], lan: retirement_lan(
+    pools: [pool(id: "*P2", name: "lan", ranges: "10.57.165.10-10.57.165.254")],
+    networks: [dhcp_network(id: "*N2", address: "10.57.165.0/24", gateway: "10.57.165.1"), dhcp_network(id: "*N1", address: "192.168.88.0/24", gateway: "192.168.88.1"), dhcp_network(id: "*N3", address: "192.168.99.0/24", gateway: "192.168.99.1")],
+    leases: [lease(address: "192.168.99.253"), lease(address: "192.168.88.253")])))
+  no_retired_removal(i: one) && only_awaiting(i: one)
+    && plans_not_remove_network(i: one, wanted: "*N1") && plans_not_remove_network(i: one, wanted: "*N3")
+    && no_retired_removal(i: other) && only_awaiting(i: other)
+    && plans_not_remove_network(i: other, wanted: "*N1") && plans_not_remove_network(i: other, wanted: "*N3")
+}
+
+test fn witness_an_unread_lease_among_clear_ones_still_blocks() -> Bool {
+  let i = gunbc.fleet.site_router.inspect_site_router(site: gunbc.fleet.site_router_site.site_router_01, read: read_lan(addresses: ["10.57.165.1/24"], lan: retirement_lan(
+    pools: [pool(id: "*P2", name: "lan", ranges: "10.57.165.10-10.57.165.254")],
+    networks: [dhcp_network(id: "*N2", address: "10.57.165.0/24", gateway: "10.57.165.1"), dhcp_network(id: "*N1", address: "192.168.88.0/24", gateway: "192.168.88.1"), dhcp_network(id: "*N3", address: "192.168.99.0/24", gateway: "192.168.99.1")],
+    leases: [lease(address: "10.57.165.253"), lease(address: "n0t-an-ip")])))
+  retired_lease_unread_deviation(i: i, item: "network", range: "192.168.88.0/24")
+    && plans_not_remove_network(i: i, wanted: "*N1")
+    && plans_not_remove_network(i: i, wanted: "*N3")
+    && no_retired_removal(i: i)
+    && lan_plan_refused(i: i)
+    && !only_awaiting(i: i)
+}
+
+test fn witness_a_zero_address_lease_uses_its_active_address() -> Bool {
+  let i = gunbc.fleet.site_router.inspect_site_router(site: gunbc.fleet.site_router_site.site_router_01, read: read_lan(addresses: ["10.57.165.1/24"], lan: retirement_lan(
+    pools: [pool(id: "*P2", name: "lan", ranges: "10.57.165.10-10.57.165.254")],
+    networks: [dhcp_network(id: "*N2", address: "10.57.165.0/24", gateway: "10.57.165.1"), dhcp_network(id: "*N1", address: "192.168.88.0/24", gateway: "192.168.88.1")],
+    leases: [lease_with_active(address: "0.0.0.0", active: std.optional.Present { value: "192.168.88.253" })])))
+  retired_still_leased_deviation(i: i, item: "network", range: "192.168.88.0/24", inside: "192.168.88.253")
+    && plans_not_remove_network(i: i, wanted: "*N1")
+}
+
+test fn witness_a_zero_address_lease_without_an_active_address_is_unread() -> Bool {
+  let i = gunbc.fleet.site_router.inspect_site_router(site: gunbc.fleet.site_router_site.site_router_01, read: read_lan(addresses: ["10.57.165.1/24"], lan: retirement_lan(
+    pools: [pool(id: "*P2", name: "lan", ranges: "10.57.165.10-10.57.165.254")],
+    networks: [dhcp_network(id: "*N2", address: "10.57.165.0/24", gateway: "10.57.165.1"), dhcp_network(id: "*N1", address: "192.168.88.0/24", gateway: "192.168.88.1")],
+    leases: [lease_with_active(address: "0.0.0.0", active: std.optional.Absent)])))
+  retired_lease_unread_deviation(i: i, item: "network", range: "192.168.88.0/24")
+    && plans_not_remove_network(i: i, wanted: "*N1")
+}
+
+test fn witness_a_static_lease_holding_an_old_active_address_blocks_the_retired_network() -> Bool {
+  let i = gunbc.fleet.site_router.inspect_site_router(site: gunbc.fleet.site_router_site.site_router_01, read: read_lan(addresses: ["10.57.165.1/24"], lan: retirement_lan(
+    pools: [pool(id: "*P2", name: "lan", ranges: "10.57.165.10-10.57.165.254")],
+    networks: [dhcp_network(id: "*N2", address: "10.57.165.0/24", gateway: "10.57.165.1"), dhcp_network(id: "*N1", address: "192.168.88.0/24", gateway: "192.168.88.1")],
+    leases: [lease_with_active(address: "10.57.165.50", active: std.optional.Present { value: "192.168.88.90" })])))
+  retired_still_leased_deviation(i: i, item: "network", range: "192.168.88.0/24", inside: "192.168.88.90")
+    && plans_not_remove_network(i: i, wanted: "*N1")
+}
+
+test fn witness_a_pool_name_address_with_a_readable_inside_active_address_is_judged_inside() -> Bool {
+  let i = gunbc.fleet.site_router.inspect_site_router(site: gunbc.fleet.site_router_site.site_router_01, read: read_lan(addresses: ["10.57.165.1/24"], lan: retirement_lan(
+    pools: [pool(id: "*P2", name: "lan", ranges: "10.57.165.10-10.57.165.254")],
+    networks: [dhcp_network(id: "*N2", address: "10.57.165.0/24", gateway: "10.57.165.1"), dhcp_network(id: "*N1", address: "192.168.88.0/24", gateway: "192.168.88.1")],
+    leases: [lease_with_active(address: "default-dhcp", active: std.optional.Present { value: "192.168.88.90" })])))
+  retired_still_leased_deviation(i: i, item: "network", range: "192.168.88.0/24", inside: "192.168.88.90")
+    && plans_not_remove_network(i: i, wanted: "*N1")
+}
+
+test fn witness_a_pool_name_configured_address_with_an_outside_active_address_is_unread() -> Bool {
+  let i = gunbc.fleet.site_router.inspect_site_router(site: gunbc.fleet.site_router_site.site_router_01, read: read_lan(addresses: ["10.57.165.1/24"], lan: retirement_lan(
+    pools: [pool(id: "*P2", name: "lan", ranges: "10.57.165.10-10.57.165.254")],
+    networks: [dhcp_network(id: "*N2", address: "10.57.165.0/24", gateway: "10.57.165.1"), dhcp_network(id: "*N1", address: "192.168.88.0/24", gateway: "192.168.88.1")],
+    leases: [lease_with_active(address: "default-dhcp", active: std.optional.Present { value: "10.57.165.50" })])))
+  retired_lease_unread_deviation(i: i, item: "network", range: "192.168.88.0/24")
+    && plans_not_remove_network(i: i, wanted: "*N1")
+}
+
+test fn witness_a_lease_outside_by_configured_with_an_unread_active_is_unread() -> Bool {
+  let i = gunbc.fleet.site_router.inspect_site_router(site: gunbc.fleet.site_router_site.site_router_01, read: read_lan(addresses: ["10.57.165.1/24"], lan: retirement_lan(
+    pools: [pool(id: "*P2", name: "lan", ranges: "10.57.165.10-10.57.165.254")],
+    networks: [dhcp_network(id: "*N2", address: "10.57.165.0/24", gateway: "10.57.165.1"), dhcp_network(id: "*N1", address: "192.168.88.0/24", gateway: "192.168.88.1")],
+    leases: [lease_with_active(address: "10.57.165.50", active: std.optional.Present { value: "n0t-an-ip" })])))
+  retired_lease_unread_deviation(i: i, item: "network", range: "192.168.88.0/24")
+    && plans_not_remove_network(i: i, wanted: "*N1")
+    && lan_plan_refused(i: i)
+    && !only_awaiting(i: i)
+}
+
+test fn witness_a_lease_inside_by_either_of_its_addresses_blocks() -> Bool {
+  let i = gunbc.fleet.site_router.inspect_site_router(site: gunbc.fleet.site_router_site.site_router_01, read: read_lan(addresses: ["10.57.165.1/24"], lan: retirement_lan(
+    pools: [pool(id: "*P2", name: "lan", ranges: "10.57.165.10-10.57.165.254")],
+    networks: [dhcp_network(id: "*N2", address: "10.57.165.0/24", gateway: "10.57.165.1"), dhcp_network(id: "*N1", address: "192.168.88.0/24", gateway: "192.168.88.1")],
+    leases: [lease_with_active(address: "192.168.88.90", active: std.optional.Present { value: "10.57.165.50" })])))
+  retired_still_leased_deviation(i: i, item: "network", range: "192.168.88.0/24", inside: "192.168.88.90")
+    && plans_not_remove_network(i: i, wanted: "*N1")
+}
+
+test fn witness_a_lease_with_every_address_outside_the_retired_range_permits_removal() -> Bool {
+  let i = gunbc.fleet.site_router.inspect_site_router(site: gunbc.fleet.site_router_site.site_router_01, read: read_lan(addresses: ["10.57.165.1/24"], lan: retirement_lan(
+    pools: [pool(id: "*P2", name: "lan", ranges: "10.57.165.10-10.57.165.254")],
+    networks: [dhcp_network(id: "*N2", address: "10.57.165.0/24", gateway: "10.57.165.1"), dhcp_network(id: "*N1", address: "192.168.88.0/24", gateway: "192.168.88.1")],
+    leases: [lease_with_active(address: "10.57.165.50", active: std.optional.Present { value: "10.57.165.60" })])))
+  plans_remove_network(i: i, wanted: "*N1")
+}
+
+test fn witness_a_malformed_retired_range_blocks_with_its_own_cause() -> Bool {
+  let i = gunbc.fleet.site_router.inspect_site_router(site: gunbc.fleet.site_router_site.site_router_01, read: read_lan(addresses: ["10.57.165.1/24"], lan: retirement_lan(
+    pools: [pool(id: "*P2", name: "lan", ranges: "10.57.165.10-10.57.165.254")],
+    networks: [dhcp_network(id: "*N2", address: "10.57.165.0/24", gateway: "10.57.165.1"), dhcp_network(id: "*N9", address: "not-an-ip", gateway: "x")],
+    leases: [lease(address: "10.57.165.253")])))
+  retired_range_unread_deviation(i: i, item: "network")
+    && plans_not_remove_network(i: i, wanted: "*N9")
+}
+
+test fn witness_a_retired_range_without_a_prefix_is_unread_not_a_single_host() -> Bool {
+  let i = gunbc.fleet.site_router.inspect_site_router(site: gunbc.fleet.site_router_site.site_router_01, read: read_lan(addresses: ["10.57.165.1/24"], lan: retirement_lan(
+    pools: [pool(id: "*P2", name: "lan", ranges: "10.57.165.10-10.57.165.254")],
+    networks: [dhcp_network(id: "*N2", address: "10.57.165.0/24", gateway: "10.57.165.1"), dhcp_network(id: "*N9", address: "192.168.88.0", gateway: "192.168.88.1")],
+    leases: [lease(address: "10.57.165.253")])))
+  retired_range_unread_deviation(i: i, item: "network")
+    && plans_not_remove_network(i: i, wanted: "*N9")
+}
+
+test fn witness_an_unreferenced_old_pool_is_no_deviation() -> Bool {
+  let read = gunbc.fleet.site_router.SiteRouterReadTaken { identity: "router-01", board_name: "probe-board", version: "7.24.8 (long-term)", ethernet: ports(n: "nine"), platform: platform_with_lan(current: "7.24.8", available: "7.24.8", container: "true", tailnet: tailnet_converged(), citizenship: citizenship_converged(), lan: converged_lan_with_extra_pool()) }
+  match gunbc.fleet.site_router.decide_site_router(i: gunbc.fleet.site_router.inspect_site_router(site: gunbc.fleet.site_router_site.site_router_01, read: read)) {
+    std.upsert_decision.Noop => true
     _ => false
   }
 }
@@ -643,12 +893,13 @@ test fn witness_deviation_names_answer_every_lan_arm() -> Bool {
     gunbc.fleet.site_router.site_router_lan_deviation_name(d: gunbc.fleet.site_router_lan.LanDhcpNetworkMissing { network: "10.77.1.0/24" }) as String,
     gunbc.fleet.site_router.site_router_lan_deviation_name(d: gunbc.fleet.site_router_lan.LanDhcpServerMissing { interface: "bridge-lan" }) as String,
     gunbc.fleet.site_router.site_router_lan_deviation_name(d: gunbc.fleet.site_router_lan.LanDhcpServerPoolDiffers { id: "ZQXV12", server: "ZQXV13", reported: "ZQXV14" }) as String,
-    gunbc.fleet.site_router.site_router_lan_deviation_name(d: gunbc.fleet.site_router_lan.RetiredLanStillLeased { retired: "10.77.1.20", lease: "ZQXV15" }) as String,
+    gunbc.fleet.site_router.site_router_lan_deviation_name(d: gunbc.fleet.site_router_lan.RetirementAwaiting { item: "address", range: "10.77.1.20", inside_address: "10.77.1.50" }) as String,
+    gunbc.fleet.site_router.site_router_lan_deviation_name(d: gunbc.fleet.site_router_lan.RetirementBlocked { item: "network", range: "10.77.1.0/24", lease_unread: true }) as String,
+    gunbc.fleet.site_router.site_router_lan_deviation_name(d: gunbc.fleet.site_router_lan.RetirementBlocked { item: "network", range: "", lease_unread: false }) as String,
     gunbc.fleet.site_router.site_router_lan_deviation_name(d: gunbc.fleet.site_router_lan.RetiredLanAddress { id: "ZQXV16", address: "ZQXV17" }) as String,
     gunbc.fleet.site_router.site_router_lan_deviation_name(d: gunbc.fleet.site_router_lan.RetiredDhcpNetwork { id: "ZQXV18", network: "ZQXV19" }) as String,
-    gunbc.fleet.site_router.site_router_lan_deviation_name(d: gunbc.fleet.site_router_lan.RetiredPool { id: "ZQXV20", name: "ZQXV21" }) as String,
   ]
-  let wanted = "the LAN: an address is missing, wanted 10.77.1.1 on bridge-lan; the LAN: a pool is missing, wanted lan 10.77.1.10-10.77.1.254; the LAN: the pool differs, wanted lan; the LAN: the pool for an address cannot be derived, wanted 10.77.1.10; the LAN: a dhcp network is missing, wanted 10.77.1.0/24; the LAN: a dhcp server is missing, wanted on bridge-lan; the LAN: the dhcp server pool differs; the LAN: a lease entry remains in a retired range; the LAN: a retired address is still held; the LAN: a retired dhcp network is still held; the LAN: a retired pool is still held"
+  let wanted = "the LAN: an address is missing, wanted 10.77.1.1 on bridge-lan; the LAN: a pool is missing, wanted lan 10.77.1.10-10.77.1.254; the LAN: the pool differs, wanted lan; the LAN: the pool for an address cannot be derived, wanted 10.77.1.10; the LAN: a dhcp network is missing, wanted 10.77.1.0/24; the LAN: a dhcp server is missing, wanted on bridge-lan; the LAN: the dhcp server pool differs; the LAN: an address 10.77.1.50 remains in the retired address range 10.77.1.20; the LAN: a lease cannot be read, so the retired network range 10.77.1.0/24 stays; the LAN: a retired network range cannot be read; the LAN: a retired address is still held; the LAN: a retired dhcp network is still held"
   let whole = join(names, "; ")
   whole == wanted && !contains(whole, "ZQXV")
 }
@@ -712,9 +963,8 @@ test fn witness_lan_change_names_answer_every_arm() -> Bool {
     gunbc.fleet.site_router.site_router_lan_change_name(c: gunbc.fleet.site_router_lan.SetLanDhcpServerPool { id: "ZQXV42", pool: "lan" }) as String,
     gunbc.fleet.site_router.site_router_lan_change_name(c: gunbc.fleet.site_router_lan.RemoveRetiredAddress { id: "ZQXV43" }) as String,
     gunbc.fleet.site_router.site_router_lan_change_name(c: gunbc.fleet.site_router_lan.RemoveRetiredDhcpNetwork { id: "ZQXV44" }) as String,
-    gunbc.fleet.site_router.site_router_lan_change_name(c: gunbc.fleet.site_router_lan.RemoveRetiredPool { id: "ZQXV45" }) as String,
   ]
-  let wanted = "AddLanAddress 10.77.1.1 on bridge-lan; AddLanPool lan 10.77.1.10-10.77.1.254; AddLanDhcpNetwork 10.77.1.0/24 via 10.77.1.1; SetLanDhcpServerPool lan; RemoveRetiredAddress; RemoveRetiredDhcpNetwork; RemoveRetiredPool"
+  let wanted = "AddLanAddress 10.77.1.1 on bridge-lan; AddLanPool lan 10.77.1.10-10.77.1.254; AddLanDhcpNetwork 10.77.1.0/24 via 10.77.1.1; SetLanDhcpServerPool lan; RemoveRetiredAddress; RemoveRetiredDhcpNetwork"
   let whole = join(names, "; ")
   whole == wanted && !contains(whole, "ZQXV")
 }
@@ -764,7 +1014,7 @@ test fn witness_plan_reason_text_carries_our_names() -> Bool {
     leases: [lease(address: "192.168.88.253")],
   }
   let awaiting = match gunbc.fleet.site_router.decide_site_router(i: gunbc.fleet.site_router.inspect_site_router(site: gunbc.fleet.site_router_site.site_router_01, read: read_lan(addresses: ["192.168.88.1/24", "10.57.165.1/24"], lan: lan))) {
-    std.upsert_decision.Refuse { reason: x } => x as String == "awaiting: the LAN: a lease entry remains in a retired range"
+    std.upsert_decision.Refuse { reason: x } => x as String == "awaiting: the LAN: an address 192.168.88.253 remains in the retired address range 192.168.88.1/24"
     _ => false
   }
   blocked && awaiting
