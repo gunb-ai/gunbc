@@ -840,7 +840,7 @@ fn project_nullary_arm_binding(
   }
 }
 
-fn project_fielded_arm_pattern(
+fn project_fielded_construct(
   arrow: v2.std.node.Node,
   node: v2.std.node.Node,
   target: v2.std.compilers.target_model.TargetModel,
@@ -967,7 +967,7 @@ fn project_nested_node_with_facts(
       if project_nested_pattern_without_facts(node: node, node_facts: node_facts, declarations: declarations, patterns: patterns) {
         project_nullary_arm_binding(node: node, index: declarations, target: target)
       } else if v2.std.compilers.target_model.target_value_expr_record_construct_gate(node: node) {
-        project_fielded_arm_pattern(
+        project_fielded_construct(
           arrow: arrow,
           node: node,
           target: target,
@@ -1346,6 +1346,7 @@ fn target_serialize_bodied_arrow_with_scaffolded_header(
   declarations: v2.std.symbol_index.SymbolIndex,
   resolved_declarations: std.optional.Optional<v2.std.compilers.target_model.ResolvedDeclarationChannel>
 ) -> v2.std.diagnostic.Outcome<v2.std.compilers.target_model.TargetText> {
+  let scaffold_arm_patterns = match_arm_pattern_nodes(arrow: emitted)
   v2.std.diagnostic.bind_outcome(
     o: target_bundle_child(target: target, edge_name: ^target_model_edge_translation_rules),
     f: fn(rules) {
@@ -1356,14 +1357,13 @@ fn target_serialize_bodied_arrow_with_scaffolded_header(
             o: v2.std.compilers.target_model.target_value_expression_projection_from_target(target: target),
             f: fn(projection) {
               v2.std.diagnostic.bind_outcome(
-              let arm_patterns = match_arm_pattern_nodes(arrow: emitted)
                 o: project_arrow_body_from_inferred_facts(
                   arrow: emitted,
                   target: target,
                   node_facts: node_facts,
                   declarations: declarations,
                   handle_transform: fn(a, b, t) {
-                    project_nested_node_with_facts(arrow: a, node: b, target: t, node_facts: node_facts, declarations: declarations, patterns: patterns, resolved_declarations: resolved_declarations)
+                    project_nested_node_with_facts(arrow: a, node: b, target: t, node_facts: node_facts, declarations: declarations, patterns: scaffold_arm_patterns, resolved_declarations: resolved_declarations)
                   }
                 ),
                 f: fn(expr) {
