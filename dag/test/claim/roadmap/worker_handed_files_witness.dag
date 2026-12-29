@@ -503,16 +503,22 @@ test fn a_service_user_unit_gains_no_runtime_folder_and_no_job_root_word() -> Bo
     && count(gunbc.roadmap.attempt_system_unit_launch.attempt_worker_job_root_binding(instance: service_user, plan: plan)) == 0
 }
 
-test fn a_folder_too_long_for_the_control_socket_is_refused_by_name() -> Bool {
+data job_root_child: String = "/ssh-job"
+
+test fn the_runtime_folder_leaves_room_for_the_control_socket() -> Bool {
   let dedicated = test.claim.roadmap.dedicated_worker_probe.dedicated_worker_probe_instance()
-  let too_long = "/run/gunbc-job-0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
-  match gunbc.roadmap.attempt_system_unit_launch.attempt_worker_job_root_fits_refusal(root: too_long) {
+  let words = worker_start_words(instance: dedicated)
+  match match runtime_directory_words(words: words).first() {
+    std.optional.Present { value: r } => std.optional.Present { value: word_after(word: r, prefix: job_root_property_prefix) }
+    std.optional.Absent => std.optional.Absent
+  } {
     std.optional.Absent => false
-    std.optional.Present { value: why } =>
-      std.algebra.string_contains(s: why, pattern: too_long)
-        && match gunbc.roadmap.attempt_system_unit_launch.attempt_worker_job_root_refusal(instance: dedicated, plan: unit_plan()) {
-          std.optional.Present { value: _ } => false
-          std.optional.Absent => true
-        }
+    std.optional.Present { value: directory } =>
+      gunbc.fleet.fleet_known_hosts_anchor.fleet_ssh_multiplex_directory_fits(
+        path: gunbc.fleet.fleet_known_hosts_anchor.fleet_ssh_multiplex_directory_path_for(
+          runner_temp: join([job_root_runtime_prefix, directory, job_root_child], ""),
+        ),
+        multiplexing: gunbc.fleet.fleet_known_hosts_anchor.fleet_ssh_multiplexing,
+      )
   }
 }

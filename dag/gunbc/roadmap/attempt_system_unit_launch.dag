@@ -270,10 +270,6 @@ fn attempt_worker_job_root_directory(instance: gunbc.roadmap.roadmap_dashboard_i
   }
 }
 
-fn attempt_worker_job_root_hand(path: String) -> String {
-  join([path, "/", gunbc.compute.remote_build_client_identity.remote_build_client_job_root_child], "")
-}
-
 fn attempt_worker_job_root_handed_value(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, unit: std.types.NonEmptyStr) -> String? {
   match attempt_worker_job_root_directory(instance: instance, unit: unit) {
     std.optional.Absent => std.optional.Absent
@@ -292,24 +288,6 @@ fn attempt_worker_job_root_binding(instance: gunbc.roadmap.roadmap_dashboard_ins
   match attempt_worker_job_root_handed_value(instance: instance, unit: plan.unit) {
     std.optional.Absent => []
     std.optional.Present { value: p } => [extdeps.systemd.systemd_run.SystemdSetenvBinding { name: gunbc.compute.remote_build_client_identity.remote_build_client_job_root_variable as std.types.NonEmptyStr, value: p as std.types.NonEmptyStr }]
-  }
-}
-
-fn attempt_worker_job_root_fits_refusal(root: String) -> String? {
-  if gunbc.fleet.fleet_known_hosts_anchor.fleet_ssh_multiplex_directory_fits(
-    path: gunbc.fleet.fleet_known_hosts_anchor.fleet_ssh_multiplex_directory_path_for(runner_temp: attempt_worker_job_root_hand(path: root)),
-    multiplexing: gunbc.fleet.fleet_known_hosts_anchor.fleet_ssh_multiplexing,
-  ) {
-    std.optional.Absent
-  } else {
-    std.optional.Present { value: join(["the worker's job root ", root, " leaves no room for a control socket inside sun_path"], "") }
-  }
-}
-
-fn attempt_worker_job_root_refusal(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, plan: gunbc.roadmap.dispatch_worker_unit_confinement.DispatchWorkerUnitPlan) -> String? {
-  match attempt_worker_job_root_handed_value(instance: instance, unit: plan.unit) {
-    std.optional.Absent => std.optional.Absent
-    std.optional.Present { value: root } => attempt_worker_job_root_fits_refusal(root: root)
   }
 }
 
@@ -1082,10 +1060,7 @@ fn attempt_worker_handed_files_refusal_of(instance: gunbc.roadmap.roadmap_dashbo
 fn attempt_worker_program_handed_first(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, plan: gunbc.roadmap.dispatch_worker_unit_confinement.DispatchWorkerUnitPlan) -> AttemptWorkerProgram {
   match attempt_worker_handed_files_refusal(instance: instance) {
     std.optional.Present { value: why } => AttemptWorkerProgramRefused { reason: why }
-    std.optional.Absent => match attempt_worker_job_root_refusal(instance: instance, plan: plan) {
-      std.optional.Present { value: why } => AttemptWorkerProgramRefused { reason: why }
-      std.optional.Absent => attempt_worker_program(instance: instance, plan: plan)
-    }
+    std.optional.Absent => attempt_worker_program(instance: instance, plan: plan)
   }
 }
 
