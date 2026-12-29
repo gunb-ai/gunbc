@@ -698,6 +698,8 @@ test fn the_wet_carrier_admits_the_scenario_instance_it_was_handed() -> Bool {
       test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapCarrierStepDone => test.claim.roadmap.roadmap_operator_close_retire_witness.claim("the ownership gate admitted the instance the composition minted for it", true)
         && test.claim.roadmap.roadmap_operator_close_retire_witness.claim("the layout provision returned names this instance's own repository", (layout.repo_root as String) == (instance.repo_root as String))
         && test.claim.roadmap.roadmap_operator_close_retire_witness.claim("the layout provision returned stands its worktree inside the scratch it was minted into", std.algebra.string_contains(s: layout.worktree as String, pattern: scratch.path))
+        && test.claim.roadmap.roadmap_operator_close_retire_witness.claim("the repository the returned layout names really stands", test.claim.roadmap.roadmap_event_carrier_fixture.roadmap_carrier_path_is_present(path: layout.repo_root as String))
+        && test.claim.roadmap.roadmap_operator_close_retire_witness.claim("the worktree the returned layout names really stands", test.claim.roadmap.roadmap_event_carrier_fixture.roadmap_carrier_path_is_present(path: layout.worktree as String))
     }
   })
   run.result && run.swept
@@ -909,7 +911,7 @@ test fn the_retire_route_refuses_anonymously_by_token_by_name_and_by_form() -> B
     let unknown = gunbc.roadmap.roadmap_serve.serve_issue_retire_response_over(
       instance: test.claim.fabric.fabric_storage_fixture.fabric_fixture_instance(root: concat(scratch.path, "/retire-unknown-node")), plan: fn() { test.claim.roadmap.roadmap_operator_close_retire_witness.plan_with_nodes([test.claim.roadmap.roadmap_operator_close_retire_witness.operator_route_node]) },
       request: test.claim.roadmap.roadmap_operator_close_retire_witness.close_request_as_operator(body: retire_body, node_id: "not-a-node"), params: test.claim.roadmap.roadmap_operator_close_retire_witness.node_param("not-a-node"))
-    let e3 = test.claim.roadmap.roadmap_operator_close_retire_witness.claim("the unknown node is named: " + unknown.body, unknown.status == 404)
+    let e3 = test.claim.roadmap.roadmap_operator_close_retire_witness.claim("the retire route refuses an unknown node: " + unknown.body, unknown.status == 404)
     let malformed = gunbc.roadmap.roadmap_serve.serve_issue_retire_response_over(
       instance: test.claim.fabric.fabric_storage_fixture.fabric_fixture_instance(root: concat(scratch.path, "/retire-malformed")), plan: fn() { test.claim.roadmap.roadmap_operator_close_retire_witness.plan_with_nodes([test.claim.roadmap.roadmap_operator_close_retire_witness.operator_route_node]) },
       request: test.claim.roadmap.roadmap_operator_close_retire_witness.close_request_as_operator(body: "key=op-serve-retire-1&csrf=csrf-opr&reason=ended", node_id: test.claim.roadmap.roadmap_operator_close_retire_witness.operator_route_node), params: test.claim.roadmap.roadmap_operator_close_retire_witness.node_param(test.claim.roadmap.roadmap_operator_close_retire_witness.operator_route_node))
