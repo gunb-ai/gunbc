@@ -152,11 +152,19 @@ fn or_inverted(n: Int) -> Bool {
   if n == 0 {
     true
   } else {
-    match (false || (if n > 100 { true } else { test.claim.interpreted_tail_position_witness.or_inverted(n: n - 1) })) {
+    match ((if n > 100 { true } else { test.claim.interpreted_tail_position_witness.or_inverted(n: n - 1) }) || false) {
       true => false
       false => true
     }
   }
+}
+
+fn return_count(n: Int, acc: Int) -> Int {
+  return if n == 0 { acc } else { test.claim.interpreted_tail_position_witness.return_count(n: n - 1, acc: acc + 1) }
+}
+
+fn leaves_the_function(n: Int) -> Int {
+  1 + (if n == 0 { 0 } else { return test.claim.interpreted_tail_position_witness.leaves_the_function(n: n - 1) })
 }
 
 fn scrut_needs(k: Int, depth: Int) -> Bool {
@@ -193,6 +201,14 @@ fn two_loops_f(n: Int, acc: Int) -> Int {
   } else {
     test.claim.interpreted_tail_position_witness.two_loops_f(n: n - 1, acc: acc + 1)
   }
+}
+
+fn return_g(n: Int, acc: Int) -> Int {
+  return if n == 0 { acc } else { test.claim.interpreted_tail_position_witness.return_g(n: n - 1, acc: acc + 1) }
+}
+
+fn return_f(n: Int, acc: Int) -> Int {
+  return if n == 0 { test.claim.interpreted_tail_position_witness.return_g(n: 60000, acc: acc) } else { test.claim.interpreted_tail_position_witness.return_f(n: n - 1, acc: acc + 1) }
 }
 
 fn two_loops_probe() -> std.process.ProcessExit {
@@ -237,7 +253,7 @@ test fn w_self_call_two_levels_deep_if_inside_if_inside_a_let() -> Bool {
 
 test fn w_list_built_through_a_needed_if_keeps_every_item() -> Bool {
   let xs = test.claim.interpreted_tail_position_witness.list_down(from: 3)
-  fold(xs, init: 0, f: (acc, x) => acc + x) == 6 && fold(xs, init: 0, f: (acc, x) => acc + 1) == 3
+  [3, 2, 1] == xs
 }
 
 test fn w_self_call_in_a_match_inside_the_function_given_to_fold() -> Bool {
@@ -266,4 +282,12 @@ test fn w_self_call_on_the_left_of_or_inside_a_match_scrutinee() -> Bool {
 
 test fn w_ordinary_tail_recursion_still_answers() -> Bool {
   test.claim.interpreted_tail_position_witness.deep(n: 2000, acc: 0) == 2000
+}
+
+test fn w_return_if_tail_call_answers() -> Bool {
+  test.claim.interpreted_tail_position_witness.return_count(n: 7, acc: 0) == 7
+}
+
+test fn w_return_in_a_condition_leaves_the_function() -> Bool {
+  test.claim.interpreted_tail_position_witness.leaves_the_function(n: 3) == 1
 }

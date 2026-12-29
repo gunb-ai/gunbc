@@ -9340,7 +9340,9 @@ fn eval_expr_inner(node: &Rc<Node>, env: &Rc<Env>, ctx: &InterpContext) -> Inter
         ExprData::ExprSlice => eval_slice(node, env, ctx),
 
         ExprData::ExprReturn => {
-            let val = eval_expr(&return_value(node.clone()), env, ctx)?;
+            // The compiler's own walk (expr_has_non_tail_self_call, arm ExprReturn) puts a
+            // return's operand in tail position: nothing follows it before the call returns.
+            let val = eval_tail_expr(&return_value(node.clone()), env, ctx)?;
             Err(InterpError::EarlyReturn {
                 value: ReturnedValue(val),
             })
