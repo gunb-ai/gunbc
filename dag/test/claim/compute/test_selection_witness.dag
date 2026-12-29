@@ -250,3 +250,7 @@ test fn every_marked_declaration_is_found_whatever_its_spacing() -> Bool {
 test fn quoted_or_commented_markers_are_not_declarations() -> Bool {
   gunbc.compute.test_selection.test_declaration_names(content: "data a: String = \" test fn quoted() \"\n// test fn noted()\ndata b: String = \"open\ntest fn inside()\nclosed\"\ntest fn real() -> Bool \{ true \}\n") == ["real"]
 }
+
+test fn the_text_names_every_test_even_one_the_line_reader_misses() -> Bool {
+  gunbc.compute.test_selection.names_in_text(content: "module m\nfn banner() -> String \{ \"\{(\"a\\\"b\")\}\" \}\ntest fn second() -> Bool \{ false \}\ntest  data all : Bool = true\n") == ["second", "all"]
+}

@@ -10,7 +10,7 @@ type TestRead
   | NotSent { why: String }
 
 type Answer
-  = Sent { modules: std.types.List<gunbc.compute.remote_build_client.RemoteTestModuleReading>, unfound: std.types.List<String>, declined: std.types.List<String> }
+  = Sent { modules: std.types.List<gunbc.compute.remote_build_client.RemoteTestModuleReading>, unfound: std.types.List<String>, marked: std.types.List<gunbc.compute.test_selection.MarkedFile> }
   | Unsent { why: String }
 
 type TestResult { name: String, passed_on_main: Bool, failed_without_change: Bool }
@@ -27,7 +27,7 @@ fn claim_module(path: String) -> Bool {
 }
 
 fn name_text(s: String) -> Bool {
-  s != "" && all(s |> chars, c => (c >= 48 && c <= 57) || (c >= 97 && c <= 122) || c == 95)
+  s != "" && all(s |> chars, c => (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c == 95)
 }
 
 fn target_of(path: String, name: String, whole: Bool) -> Target? {
@@ -79,8 +79,8 @@ fn read_claims(target: Target, asked: Target, answered: std.types.List<gunbc.com
   else if count(lost) == 0 {
     if any(claims, c => c.verdict == gunbc.target_invocation.ClaimDidNotHold) { gunbc.roadmap.piece_judge.Failed { ran: ran } } else { gunbc.roadmap.piece_judge.Passed { ran: ran } }
   }
-  else if count(lost) == count(claims) && all(lost, c => c.outcome == "ClosureDiagnostics") { gunbc.roadmap.piece_judge.Failed { ran: ran } }
-  else if all(lost, c => c.outcome == "HostEffectRefused") {
+  else if count(lost) == count(claims) && all(lost, c => c.outcome == Present { value: "ClosureDiagnostics" }) { gunbc.roadmap.piece_judge.Failed { ran: ran } }
+  else if all(lost, c => c.outcome == Present { value: "HostEffectRefused" }) {
     gunbc.roadmap.piece_judge.Unread { why: join([to_string(value: count(lost)), " of ", to_string(value: count(claims)), " tests touch files or commands, which the test hosts refuse"], "") }
   }
   else { gunbc.roadmap.piece_judge.Unread { why: join([to_string(value: count(lost)), " of ", to_string(value: count(claims)), " tests gave no result"], "") } }
@@ -90,12 +90,34 @@ fn uncompiled(refusal: String, cause: String) -> Bool {
   refusal == "claim-module-made-no-observation" && std.algebra.string_contains(s: cause, pattern: "cause=FloorDiscoveryTestMarkersUnreadable ")
 }
 
+fn names_of(marked: std.types.List<gunbc.compute.test_selection.MarkedFile>, entry: String) -> std.types.List<String>? {
+  match filter(marked, m => m.path == entry) |> first { Present { value: m } => Present { value: m.names }  Absent => none }
+}
+
+fn labelled(target: Target, name: String) -> String { join([gunbc.roadmap.piece_judge.part(xs: split(s: target.label, delimiter: ":"), n: 0), ":", name], "") }
+
+fn absent(target: Target, asked: Target, names: std.types.List<String>?) -> TestRead {
+  let seen = match names { Absent => false  Present { value: xs } => if asked.whole { count(xs) > 0 } else { any(xs, n => gunbc.roadmap.piece_judge.labelled(target: target, name: n) == target.label) } }
+  if seen { gunbc.roadmap.piece_judge.Unread { why: "its file names a test that gunbc test did not find" } } else { gunbc.roadmap.piece_judge.Failed { ran: [] } }
+}
+
+fn covered(target: Target, modules: std.types.List<gunbc.compute.remote_build_client.RemoteTestModuleReading>, names: std.types.List<String>?) -> Bool {
+  let answered = flat_map(modules, m => match m.reading {
+    gunbc.compute.remote_build_client.RemoteTestClaimsRead { claims } => if m.entry == target.entry { map(claims, c => c.label) } else { [] }
+    _ => []
+  })
+  match names {
+    Absent => false
+    Present { value: xs } => count(answered) == 0 || all(xs, n => any(answered, l => l == gunbc.roadmap.piece_judge.labelled(target: target, name: n)))
+  }
+}
+
 fn read_answer(target: Target, asked: Target, answer: Answer) -> TestRead {
   match answer {
     gunbc.roadmap.piece_judge.Unsent { why } => gunbc.roadmap.piece_judge.NotSent { why: why }
-    gunbc.roadmap.piece_judge.Sent { modules, unfound, declined } =>
-      if any(unfound, label => label == asked.label) { gunbc.roadmap.piece_judge.Failed { ran: [] } }
-      else if target.whole && any(declined, entry => entry == target.entry) { gunbc.roadmap.piece_judge.Unread { why: "the test hosts skip some of its tests" } }
+    gunbc.roadmap.piece_judge.Sent { modules, unfound, marked } =>
+      if any(unfound, label => label == asked.label) { gunbc.roadmap.piece_judge.absent(target: target, asked: asked, names: gunbc.roadmap.piece_judge.names_of(marked: marked, entry: target.entry)) }
+      else if target.whole && !gunbc.roadmap.piece_judge.covered(target: target, modules: modules, names: gunbc.roadmap.piece_judge.names_of(marked: marked, entry: target.entry)) { gunbc.roadmap.piece_judge.Unread { why: "its file may hold tests that gave no result" } }
       else { gunbc.roadmap.piece_judge.read(target: target, asked: asked, modules: filter(modules, m => m.entry == asked.entry)) }
   }
 }

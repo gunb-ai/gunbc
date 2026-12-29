@@ -478,3 +478,14 @@ test fn a_refused_request_keeps_the_hosts_reason() -> Bool {
     && gunbc.compute.remote_build_client.remote_test_answer_words(a: gunbc.compute.remote_build.HostRefusedRequest { detail: "\{\"operation\": \"claims\", \"cause\": \"too old" }) == "the host answered request-refused: too old"
     && gunbc.compute.remote_build_client.remote_test_answer_words(a: gunbc.compute.remote_build.HostOutcomeUnknown { detail: "lost" }) != "the host answered request-refused: lost"
 }
+
+fn outcome_word(value: extdeps.languages.json.emit.JsonValue) -> String {
+  match gunbc.compute.remote_build_client.remote_test_claim_outcome(claim: extdeps.languages.json.emit.json_object(members: [extdeps.languages.json.emit.json_kv(key: "outcome", value: value)])) {
+    gunbc.compute.remote_build_client.ClaimOutcomeMalformed => "malformed"
+    gunbc.compute.remote_build_client.ClaimOutcomeOf { outcome } => match outcome { std.optional.Present { value: w } => w  std.optional.Absent => "none" }
+  }
+}
+
+test fn an_outcome_that_is_not_a_word_is_never_read_as_missing() -> Bool {
+  outcome_word(value: extdeps.languages.json.emit.json_bool(b: false)) == "malformed" && outcome_word(value: extdeps.languages.json.emit.json_string(s: "Pass")) == "Pass"
+}
