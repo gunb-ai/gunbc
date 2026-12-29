@@ -92,34 +92,22 @@ use crate::v1_std_core::{
 };
 use serde::Serialize;
 
-/// Process-wide counts of corpus-index clones and entries, scratch-map clones and entries,
-/// disk reads and bytes, and source-identity refusals. The local census cost test brackets
-/// each series of calls with a reset and checks the counters alongside the actual diagnostics.
-pub fn compile_dag_diagnostic_census_cost_counts() -> (u64, u64, u64, u64, u64, u64, u64) {
+pub fn compile_dag_diagnostic_census_cost_counts() -> (u64, u64, u64, u64) {
+    use std::sync::atomic::Ordering::Relaxed;
     (
-        crate::cli_run::CENSUS_COST_INDEX_CLONES.load(std::sync::atomic::Ordering::Relaxed),
-        crate::cli_run::CENSUS_COST_INDEX_CLONED_ENTRIES.load(std::sync::atomic::Ordering::Relaxed),
-        crate::cli_run::CENSUS_COST_SHARED_VEC_CLONES.load(std::sync::atomic::Ordering::Relaxed),
-        crate::cli_run::CENSUS_COST_SHARED_VEC_LEN.load(std::sync::atomic::Ordering::Relaxed),
-        crate::cli_run::CENSUS_COST_DISK_READS.load(std::sync::atomic::Ordering::Relaxed),
-        crate::cli_run::CENSUS_COST_DISK_READ_BYTES.load(std::sync::atomic::Ordering::Relaxed),
-        crate::cli_run::CENSUS_COST_IDENTITY_REFUSALS.load(std::sync::atomic::Ordering::Relaxed),
+        super::CENSUS_COST_INDEX_CLONES.load(Relaxed),
+        super::CENSUS_COST_INDEX_CLONED_ENTRIES.load(Relaxed),
+        super::CENSUS_COST_DISK_READS.load(Relaxed),
+        super::CENSUS_COST_DISK_READ_BYTES.load(Relaxed),
     )
 }
 
-/// Zero the seven cost counters and return them (read-and-reset, so a caller brackets one
-/// census call or a run of them without subtracting an earlier snapshot).
-pub fn reset_compile_dag_diagnostic_census_cost_counts() -> (u64, u64, u64, u64, u64, u64, u64) {
-    (
-        crate::cli_run::CENSUS_COST_INDEX_CLONES.swap(0, std::sync::atomic::Ordering::Relaxed),
-        crate::cli_run::CENSUS_COST_INDEX_CLONED_ENTRIES
-            .swap(0, std::sync::atomic::Ordering::Relaxed),
-        crate::cli_run::CENSUS_COST_SHARED_VEC_CLONES.swap(0, std::sync::atomic::Ordering::Relaxed),
-        crate::cli_run::CENSUS_COST_SHARED_VEC_LEN.swap(0, std::sync::atomic::Ordering::Relaxed),
-        crate::cli_run::CENSUS_COST_DISK_READS.swap(0, std::sync::atomic::Ordering::Relaxed),
-        crate::cli_run::CENSUS_COST_DISK_READ_BYTES.swap(0, std::sync::atomic::Ordering::Relaxed),
-        crate::cli_run::CENSUS_COST_IDENTITY_REFUSALS.swap(0, std::sync::atomic::Ordering::Relaxed),
-    )
+pub fn reset_compile_dag_diagnostic_census_cost_counts() {
+    use std::sync::atomic::Ordering::Relaxed;
+    super::CENSUS_COST_INDEX_CLONES.store(0, Relaxed);
+    super::CENSUS_COST_INDEX_CLONED_ENTRIES.store(0, Relaxed);
+    super::CENSUS_COST_DISK_READS.store(0, Relaxed);
+    super::CENSUS_COST_DISK_READ_BYTES.store(0, Relaxed);
 }
 
 /// Each call compiles the supplied source and its demand-acquired closure. The local
@@ -1227,17 +1215,13 @@ mod fixture_closure_union_tests {
     const GUNBC_MODULE_REACH_MEMBER: &str =
         "module efr_member\nimport extdeps.gunbc { packages }\nfn ignore() -> Int { 0 }\n";
 
-    /// RED: extending a fixture through the process-shared index left that fixture's
-    /// both-closure in the caches the claim fold reads. GREEN: the same walk still
-    /// closes (syllogism reaches its reference provider) and the shared typed cache
-    /// and both-closure edge map do not grow.
     #[test]
     fn fixture_closure_extension_does_not_populate_the_process_shared_index() {
         let _serial = INDEX_TEST_LOCK.lock().unwrap_or_else(|p| p.into_inner());
         let layers = crate::cli_run::witness_layer_roots();
         let shared = super::entry_resolve::try_process_shared_index(&layers)
             .unwrap_or_else(|e| panic!("process-shared index is the subject of this control: {e}"));
-        let typed_before = shared.typed_module_cache.borrow().len();
+        let reads_before = shared.parsed_references.borrow().len();
         let edges_before = shared
             .both_closure_edges
             .borrow()
@@ -1256,7 +1240,7 @@ mod fixture_closure_union_tests {
             "the syllogism specimen must pull its provider, got {}",
             sources.len()
         );
-        let typed_after = shared.typed_module_cache.borrow().len();
+        let reads_after = shared.parsed_references.borrow().len();
         let edges_after = shared
             .both_closure_edges
             .borrow()
@@ -1264,8 +1248,8 @@ mod fixture_closure_union_tests {
             .map(|e| e.ref_out.len())
             .unwrap_or(0);
         assert_eq!(
-            typed_before, typed_after,
-            "fixture closure must not admit typed-cache rows on the process-shared index"
+            reads_before, reads_after,
+            "fixture closure must not admit parsed reference rows on the process-shared index"
         );
         assert_eq!(
             edges_before, edges_after,
@@ -1322,10 +1306,6 @@ mod fixture_closure_union_tests {
         let layers = crate::cli_run::witness_layer_roots();
         let shared = super::entry_resolve::try_process_shared_index(&layers)
             .unwrap_or_else(|e| panic!("process-shared index is the subject of this control: {e}"));
-        let scratch = super::entry_resolve::new_multi_entry_index_scratch_over(
-            shared.source_files.clone(),
-            &shared.source_roots,
-        );
         let rel = "dag/test/claim/host/megarac_managed_host_forged_probe_witness.dag";
         let content = std::fs::read_to_string(process_workspace_root().join(rel))
             .unwrap_or_else(|e| panic!("read {rel}: {e}"));
@@ -1333,9 +1313,8 @@ mod fixture_closure_union_tests {
             path: rel.to_string(),
             content,
         });
-        let closed =
-            crate::cli_run::extend_sources_to_both_closure_fixpoint(vec![source.clone()], &scratch)
-                .unwrap_or_else(|e| panic!("witness-module closure must close: {e}"));
+        let closed = crate::cli_run::extend_sources_to_both_closure_fixpoint(vec![source], &shared)
+            .unwrap_or_else(|e| panic!("witness-module closure must close: {e}"));
         let megarac: Vec<String> = closed
             .iter()
             .map(|s| s.path.replace('\\', "/"))
@@ -1347,34 +1326,6 @@ mod fixture_closure_union_tests {
              forged_probe_source; pulled {megarac:?} (closure_len={})",
             closed.len()
         );
-    }
-
-    /// Scratch over an already-indexed name set is recorded as `ScratchCachesOverExistingSet`
-    /// and must not refuse as a second `NameSetIndex`.
-    #[test]
-    fn fixture_scratch_shell_is_not_a_second_index_of_the_name_set() {
-        let _serial = INDEX_TEST_LOCK.lock().unwrap_or_else(|p| p.into_inner());
-        let layers = crate::cli_run::witness_layer_roots();
-        let shared = super::entry_resolve::try_process_shared_index(&layers)
-            .unwrap_or_else(|e| panic!("process-shared index is the subject of this control: {e}"));
-        let before = crate::cli_run::multi_entry_index_builds();
-        let _ = super::entry_resolve::new_multi_entry_index_scratch_over(
-            shared.source_files.clone(),
-            &shared.source_roots,
-        );
-        let _ = super::entry_resolve::new_multi_entry_index_scratch_over(
-            shared.source_files.clone(),
-            &shared.source_roots,
-        );
-        let after = crate::cli_run::multi_entry_index_builds();
-        assert_eq!(
-            after.len(),
-            before.len() + 2,
-            "scratches are countable constructions"
-        );
-        crate::cli_run::multi_entry_index_sharing_control(&after).unwrap_or_else(|e| {
-            panic!("scratch kind must not refuse as a second name-set index: {e}")
-        });
     }
 
     #[test]

@@ -200,33 +200,11 @@ fn seed_growth_uncitable_item_keys() -> std.types.List<String> {
   ]
 }
 
-fn seed_growth_decl_identity(r: std.decl_ref.DeclarationRef) -> String {
-  let field = match r.field {
-    std.decl_ref.WholeDeclaration => "W"
-    std.decl_ref.NamedField { field_name: f } => join(["N", to_string(string_length(f as String)), ":", f as String], "")
-    std.decl_ref.TypeParameter { name: t } => join(["T", to_string(string_length(t as String)), ":", t as String], "")
-  }
-  join([
-    to_string(string_length(r.module_path as String)), ":", r.module_path as String,
-    to_string(string_length(r.decl_name as String)), ":", r.decl_name as String,
-    field,
-  ], "")
-}
-
-fn seed_growth_live_set(live_items: std.types.List<std.decl_ref.DeclarationRef>) -> std.types.Map<String, Bool> {
-  let empty: std.types.Map<String, Bool> = std.algebra.empty_map()
-  std.algebra.fold_list(xs: live_items, empty: empty, cons: fn(acc, r) { std.algebra.map_insert(m: acc, key: seed_growth_decl_identity(r: r), value: true) })
-}
-
-fn seed_growth_live_has(live: std.types.Map<String, Bool>, r: std.decl_ref.DeclarationRef) -> Bool {
-  match seed_growth_live_lookup(live: live, key: seed_growth_decl_identity(r: r)) {
-    Present { value: _ } => true
-    Absent => false
-  }
-}
-
-fn seed_growth_live_lookup(live: std.types.Map<String, Bool>, key: String) -> Bool? {
-  std.algebra.map_lookup(m: live, key: key)
+fn seed_growth_live_set(live_items: std.types.List<std.decl_ref.DeclarationRef>) -> std.types.Map<std.decl_ref.DeclarationRef, Bool> {
+  let empty: std.types.Map<std.decl_ref.DeclarationRef, Bool> = std.algebra.empty_map()
+  std.algebra.fold_list(xs: live_items, empty: empty, cons: fn(acc, r) {
+    std.algebra.map_insert(m: acc, key: r, value: true)
+  })
 }
 
 fn seed_growth_stale_justifications(live_items: std.types.List<std.decl_ref.DeclarationRef>) -> std.types.List<String> {
@@ -242,7 +220,7 @@ fn seed_growth_stale_over(roster: std.types.List<std.decl_ref.DeclarationRef>, l
   let live = seed_growth_live_set(live_items: live_items)
   filter(
     xs: roster,
-    predicate: fn(r) { !seed_growth_live_has(live: live, r: r) }
+    predicate: fn(r) { !std.algebra.map_contains_key(m: live, key: r) }
   )
 }
 
@@ -250,7 +228,7 @@ fn seed_growth_unjustified_additions(added: std.types.List<std.decl_ref.Declarat
   let roster = seed_growth_live_set(live_items: seed_growth_roster_all_declarations())
   filter(
     xs: added,
-    predicate: fn(r) { !seed_growth_live_has(live: roster, r: r) }
+    predicate: fn(r) { !std.algebra.map_contains_key(m: roster, key: r) }
   )
     |> map(r => std.decl_ref.declaration_ref_display_key(ref: r))
 }

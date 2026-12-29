@@ -164,9 +164,6 @@ pub fn parse_module_binding(
     // `v1.compiler.parse.parse_heads_with_table`. Building an index was full-parsing the
     // corpus as a side effect, which coupled every pool-derived resolve in the process to
     // the grammaticality of every body in the tree (gunbc.design_argument::single_authority: one fact, one authority).
-    //
-    // The reading is the file-local one `pool_acquire::heads_reading_for` holds, which the pool
-    // census projects rather than re-parses: one heads reading per file per process.
     let result = crate::cli_run::pool_acquire::heads_reading_for(&key, content);
     if let Some(err) = result.error.as_ref() {
         if module_declaration_line_present(content) {
