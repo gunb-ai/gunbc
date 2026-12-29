@@ -1,0 +1,54 @@
+module test.claim.serving.compute_benchmark_coverage_witness
+
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
+
+fn recorded(setup: gunbc.serving.compute_benchmark_coverage.ServingSetup, file: String) -> gunbc.serving.compute_benchmark_coverage.SpeedRun {
+  gunbc.serving.compute_benchmark_coverage.SpeedRun {
+    setup: setup.name,
+    requests: match extdeps.gpu_bench.request_v4.gpu_bench_parse_v4_jsonl(text: filesystem_read(path: join(["fixtures/gpu_bench/john_compute_20261229/", file, ".jsonl"], "")).content) {
+      extdeps.gpu_bench.request_v4.GpuBenchRequestV4Parsed { records: rs } => rs
+      extdeps.gpu_bench.request_v4.GpuBenchRequestV4StreamUnreadable { line: _, cause: _ } => []
+    },
+  }
+}
+
+fn long_runs() -> std.types.List<gunbc.serving.compute_benchmark_coverage.SpeedRun> {
+  let s = gunbc.serving.compute_benchmark_coverage.john_v100_16
+  [recorded(setup: s, file: "g0-c128000-d0"), recorded(setup: s, file: "g0-c128000-d2000")]
+}
+
+fn standing(setup: gunbc.serving.compute_benchmark_coverage.ServingSetup, runs: std.types.List<gunbc.serving.compute_benchmark_coverage.SpeedRun>, prompt: std.nat.Nat, width: std.nat.Nat) -> gunbc.serving.compute_benchmark_coverage.CellStanding {
+  gunbc.serving.compute_benchmark_coverage.cell_standing(setup: setup, workload: gunbc.serving.compute_benchmark_coverage.speed_workload_v1, runs: runs, prompt: std.measure.token_count(count: prompt), width: width)
+}
+
+test fn a_recorded_run_fills_its_cell() -> Bool {
+  match standing(setup: gunbc.serving.compute_benchmark_coverage.john_v100_16, runs: long_runs(), prompt: 100400, width: 1) {
+    gunbc.serving.compute_benchmark_coverage.CellMeasured { cold: _, cached: _, resumed: _, decode: _ } => true
+    _ => false
+  } && gunbc.serving.compute_benchmark_coverage.standing_columns(s: standing(setup: gunbc.serving.compute_benchmark_coverage.john_v100_16, runs: long_runs(), prompt: 100400, width: 1)) == ["807", "0.32 s", "3.01 s", "67", "67"]
+}
+
+test fn a_run_never_fills_another_setup_or_another_prompt() -> Bool {
+  standing(setup: gunbc.serving.compute_benchmark_coverage.john_v100_32, runs: long_runs(), prompt: 100400, width: 1) == gunbc.serving.compute_benchmark_coverage.CellAwaitsRun
+    && standing(setup: gunbc.serving.compute_benchmark_coverage.john_v100_16, runs: long_runs(), prompt: 47000, width: 1) == gunbc.serving.compute_benchmark_coverage.CellAwaitsRun
+}
+
+test fn a_cell_that_cannot_run_names_its_limit() -> Bool {
+  let one_seat = gunbc.serving.compute_benchmark_coverage.ServingSetup {
+    name: "one seat" as std.types.NonEmptyStr, model: "fixture" as std.types.NonEmptyStr, precision: gunbc.serving.compute_benchmark_coverage.qwen4_q4_lite_int8, engine: "fixture" as std.types.NonEmptyStr,
+    shared_context: std.measure.token_count(count: 229376), seats: 1, access: gunbc.serving.compute_benchmark_coverage.AccessNotGranted,
+  }
+  standing(setup: one_seat, runs: [], prompt: 6300, width: 2) == gunbc.serving.compute_benchmark_coverage.CellExceedsSeats { seats: 1 }
+    && standing(setup: one_seat, runs: [], prompt: 6300, width: 1) == gunbc.serving.compute_benchmark_coverage.CellAwaitsAccess
+    && standing(setup: gunbc.serving.compute_benchmark_coverage.john_p100, runs: [], prompt: 100400, width: 4) == gunbc.serving.compute_benchmark_coverage.CellExceedsContext { needed: std.measure.token_count(count: 421696), available: std.measure.token_count(count: 229376) }
+    && standing(setup: gunbc.serving.compute_benchmark_coverage.john_p100, runs: [], prompt: 100400, width: 2) == gunbc.serving.compute_benchmark_coverage.CellAwaitsRun
+}
+
+test fn every_owed_cell_has_one_line_in_the_table() -> Bool {
+  let cells = gunbc.serving.compute_benchmark_coverage.coverage(setups: gunbc.serving.compute_benchmark_coverage.john_setups, workload: gunbc.serving.compute_benchmark_coverage.speed_workload_v1, runs: [])
+  let setups = count(gunbc.serving.compute_benchmark_coverage.john_setups)
+  let workload = gunbc.serving.compute_benchmark_coverage.speed_workload_v1
+  count(cells) == setups * count(workload.prompts) * count(workload.widths)
+    && count(split(s: gunbc.serving.compute_benchmark_coverage.coverage_table(cells: cells), delimiter: "\n")) == count(cells) + 2
+}

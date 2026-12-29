@@ -1,0 +1,193 @@
+module gunbc.serving.compute_benchmark_coverage
+
+
+type Precision
+  = PrecisionNamed { name: std.types.NonEmptyStr }
+  | PrecisionUnconfirmed
+  | PartAbsent
+
+type ModelPrecision {
+  weights: Precision
+  kv_cache: Precision
+  embeddings: Precision
+  drafter: Precision
+}
+
+type SetupAccess = AccessGranted | AccessNotGranted | SetupOutOfService
+
+type ServingSetup {
+  name: std.types.NonEmptyStr
+  model: std.types.NonEmptyStr
+  precision: ModelPrecision
+  engine: std.types.NonEmptyStr
+  shared_context: std.measure.TokenCount
+  seats: std.nat.Nat
+  access: SetupAccess
+}
+
+type SpeedWorkload {
+  prompts: std.types.List<std.measure.TokenCount>
+  prompt_band: std.measure.Permille
+  widths: std.types.List<std.nat.Nat>
+  new_text: std.measure.TokenCount
+  output: std.measure.TokenCount
+  rounds_per_width: std.nat.Nat
+}
+
+type SpeedRun {
+  setup: std.types.NonEmptyStr
+  requests: std.types.List<extdeps.gpu_bench.request_v4.GpuBenchRequestV4>
+}
+
+type CellStanding
+  = CellMeasured { cold: gunbc.serving.compute_benchmark.ColdRead, cached: gunbc.serving.compute_benchmark.ResumedRead, resumed: gunbc.serving.compute_benchmark.ResumedRead, decode: gunbc.serving.compute_benchmark.DecodeFigure }
+  | CellRunRefused { gaps: std.types.List<gunbc.serving.compute_benchmark.ComputeGap> }
+  | CellExceedsSeats { seats: std.nat.Nat }
+  | CellExceedsContext { needed: std.measure.TokenCount, available: std.measure.TokenCount }
+  | CellAwaitsRun
+  | CellAwaitsAccess
+  | CellOutOfService
+
+type CoverageCell {
+  setup: ServingSetup
+  prompt: std.measure.TokenCount
+  width: std.nat.Nat
+  standing: CellStanding
+}
+
+data speed_workload_v1: SpeedWorkload = SpeedWorkload {
+  prompts: [std.measure.token_count(count: 6300), std.measure.token_count(count: 25100), std.measure.token_count(count: 47000), std.measure.token_count(count: 100400)],
+  prompt_band: std.measure.permille(count: 20),
+  widths: [1, 2, 4],
+  new_text: std.measure.token_count(count: 2000),
+  output: std.measure.token_count(count: 512),
+  rounds_per_width: 2,
+}
+
+fn named(name: String) -> Precision { PrecisionNamed { name: name as std.types.NonEmptyStr } }
+
+data qwen4_q4_lite_int8: ModelPrecision = ModelPrecision { weights: named(name: "Q4 Lite"), kv_cache: named(name: "int8"), embeddings: named(name: "Q4"), drafter: PrecisionUnconfirmed }
+
+data flash_next_iq3_s_q4_0: ModelPrecision = ModelPrecision { weights: named(name: "IQ3_S"), kv_cache: named(name: "q4_0"), embeddings: PrecisionUnconfirmed, drafter: PrecisionUnconfirmed }
+
+fn john_card(name: String) -> ServingSetup {
+  ServingSetup { name: name as std.types.NonEmptyStr, model: "Qwen4-35B-A3B-Compact" as std.types.NonEmptyStr, precision: qwen4_q4_lite_int8, engine: "Strata q4-lite" as std.types.NonEmptyStr, shared_context: std.measure.token_count(count: 229376), seats: 4, access: AccessGranted }
+}
+
+data john_v100_16: ServingSetup = john_card(name: "john V100 16 GB")
+data john_v100_32: ServingSetup = john_card(name: "john V100 32 GB")
+data john_p100: ServingSetup = john_card(name: "john P100")
+
+data john_three_cards: ServingSetup = ServingSetup {
+  name: "john V100 16 GB + P100 + V100 32 GB" as std.types.NonEmptyStr, model: "Qwen3.8-Flash-Next" as std.types.NonEmptyStr, precision: flash_next_iq3_s_q4_0,
+  engine: "Strata" as std.types.NonEmptyStr, shared_context: std.measure.token_count(count: 229376), seats: 4, access: AccessGranted,
+}
+
+data john_setups: std.types.List<ServingSetup> = [john_v100_16, john_v100_32, john_p100, john_three_cards]
+
+fn tokens(t: std.measure.TokenCount) -> std.nat.Nat { std.measure.token_count_value(t: t) }
+
+fn context_needed(workload: SpeedWorkload, prompt: std.measure.TokenCount, width: std.nat.Nat) -> std.nat.Nat {
+  width * (tokens(t: prompt) + workload.rounds_per_width * (tokens(t: workload.new_text) + tokens(t: workload.output)))
+}
+
+fn phase_of(run: SpeedRun, phase: extdeps.gpu_bench.request_v2.GpuBenchPhase) -> std.types.List<gunbc.serving.compute_benchmark.PhaseRequest> {
+  gunbc.serving.compute_benchmark.measured(reads: gunbc.serving.compute_benchmark.reads_of(requests: run.requests, phase: phase))
+}
+
+fn at_prompt(run: SpeedRun, prompt: std.measure.TokenCount, band: std.measure.Permille) -> Bool {
+  let observed = gunbc.serving.compute_benchmark.at_percent(values: map(phase_of(run: run, phase: extdeps.gpu_bench.request_v2.GpuBenchPhasePrime), q => q.prompt), percent: 50)
+  let slack = tokens(t: prompt) * std.measure.permille_count(p: band) / 1000
+  observed + slack >= tokens(t: prompt) && observed <= tokens(t: prompt) + slack
+}
+
+fn adds(run: SpeedRun, new_text: std.nat.Nat) -> Bool {
+  count(run.requests) > 0 && all(filter(run.requests, r => r.phase == extdeps.gpu_bench.request_v2.GpuBenchPhaseWarm), r => tokens(t: r.delta_tokens) == new_text)
+}
+
+fn cell_standing(setup: ServingSetup, workload: SpeedWorkload, runs: std.types.List<SpeedRun>, prompt: std.measure.TokenCount, width: std.nat.Nat) -> CellStanding {
+  let needed = context_needed(workload: workload, prompt: prompt, width: width)
+  if width > setup.seats { CellExceedsSeats { seats: setup.seats } }
+  else if needed > tokens(t: setup.shared_context) { CellExceedsContext { needed: std.measure.token_count(count: needed), available: setup.shared_context } }
+  else {
+    let here = filter(runs, r => r.setup == setup.name && at_prompt(run: r, prompt: prompt, band: workload.prompt_band)
+      && any(phase_of(run: r, phase: extdeps.gpu_bench.request_v2.GpuBenchPhaseWarm), q => q.active == width))
+    let unmeasured = match setup.access { AccessGranted => CellAwaitsRun, AccessNotGranted => CellAwaitsAccess, SetupOutOfService => CellOutOfService }
+    match first(filter(here, r => adds(run: r, new_text: 0))) {
+      std.optional.Absent => unmeasured
+      std.optional.Present { value: repeat } => match first(filter(here, r => adds(run: r, new_text: tokens(t: workload.new_text)))) {
+        std.optional.Absent => unmeasured
+        std.optional.Present { value: extended } => {
+          let gaps = concat(gunbc.serving.compute_benchmark.run_gaps(requests: repeat.requests), gunbc.serving.compute_benchmark.run_gaps(requests: extended.requests))
+          if count(gaps) > 0 { CellRunRefused { gaps: gaps } } else {
+            let own = fn(run) { filter(phase_of(run: run, phase: extdeps.gpu_bench.request_v2.GpuBenchPhaseWarm), q => q.active == width) }
+            CellMeasured {
+              cold: gunbc.serving.compute_benchmark.cold_read(requests: phase_of(run: extended, phase: extdeps.gpu_bench.request_v2.GpuBenchPhasePrime)),
+              cached: gunbc.serving.compute_benchmark.resumed_read(requests: own(repeat)),
+              resumed: gunbc.serving.compute_benchmark.resumed_read(requests: own(extended)),
+              decode: gunbc.serving.compute_benchmark.decode_figure(requests: own(repeat)),
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+fn coverage(setups: std.types.List<ServingSetup>, workload: SpeedWorkload, runs: std.types.List<SpeedRun>) -> std.types.List<CoverageCell> {
+  flat_map(setups, s => flat_map(workload.prompts, p => map(workload.widths, w =>
+    CoverageCell { setup: s, prompt: p, width: w, standing: cell_standing(setup: s, workload: workload, runs: runs, prompt: p, width: w) })))
+}
+
+fn precision_text(p: Precision) -> String {
+  match p {
+    PrecisionNamed { name: n } => n as String
+    PrecisionUnconfirmed => "unknown"
+    PartAbsent => "none"
+  }
+}
+
+fn rate_text(r: std.measure.MilliTokensPerSecond) -> String { to_string((std.measure.milli_tokens_per_second_count(r: r) + 500) / 1000) }
+
+fn seconds_text(m: std.measure.Microsecond) -> String {
+  let hundredths = (std.measure.microsecond_count(m: m) + 5000) / 10000
+  let part = hundredths % 100
+  join([to_string(hundredths / 100), ".", if part < 10 { "0" } else { "" }, to_string(part), " s"], "")
+}
+
+fn resumed_text(r: gunbc.serving.compute_benchmark.ResumedRead) -> String {
+  match r {
+    gunbc.serving.compute_benchmark.ResumedReadMeasured { requests: _, reused_median: _, new_median: _, first_token_median: m, first_token_p95: _ } => seconds_text(m: m)
+    gunbc.serving.compute_benchmark.ResumedReadMissedCache { requests: n, missed: k } => join(["cache missed ", to_string(k), " of ", to_string(n)], "")
+  }
+}
+
+fn standing_columns(s: CellStanding) -> std.types.List<String> {
+  let blank = fn(why) { [why, "", "", "", ""] }
+  match s {
+    CellMeasured { cold: c, cached: k, resumed: r, decode: d } => [
+      match c {
+        gunbc.serving.compute_benchmark.ColdReadMeasured { requests: _, prompt_median: _, rate: x, first_token_median: _, first_token_p95: _ } => rate_text(r: x)
+        gunbc.serving.compute_benchmark.ColdReadFoundWarmCache { reused: _ } => "cache was warm"
+      },
+      resumed_text(r: k), resumed_text(r: r), rate_text(r: d.per_request_median), rate_text(r: d.aggregate),
+    ]
+    CellRunRefused { gaps: g } => blank(join(["run refused, gaps: ", to_string(count(g))], ""))
+    CellExceedsSeats { seats: n } => blank(join(["only ", to_string(n), " seats"], ""))
+    CellExceedsContext { needed: n, available: a } => blank(join(["needs ", to_string(tokens(t: n)), " of ", to_string(tokens(t: a)), " shared tokens"], ""))
+    CellAwaitsRun => blank("not run yet")
+    CellAwaitsAccess => blank("no access yet")
+    CellOutOfService => blank("out of service")
+  }
+}
+
+data table_header: std.types.List<String> = ["Setup", "Model", "Weights", "KV cache", "Embeddings", "Draft model", "Engine", "Prompt", "Requests", "Cold read tok/s", "Cached first token", "New text first token", "Decode each tok/s", "Decode total tok/s"]
+
+fn table_line(columns: std.types.List<String>) -> String { join(["| ", join(columns, " | "), " |"], "") }
+
+fn coverage_table(cells: std.types.List<CoverageCell>) -> String {
+  join(concat([table_line(columns: table_header), table_line(columns: map(table_header, h => "---"))], map(cells, c => table_line(columns: concat([
+    c.setup.name as String, c.setup.model as String, precision_text(p: c.setup.precision.weights), precision_text(p: c.setup.precision.kv_cache), precision_text(p: c.setup.precision.embeddings),
+    precision_text(p: c.setup.precision.drafter), c.setup.engine as String, to_string(tokens(t: c.prompt)), to_string(c.width),
+  ], standing_columns(s: c.standing))))), "\n")
+}

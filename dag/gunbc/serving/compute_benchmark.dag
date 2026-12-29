@@ -183,17 +183,21 @@ fn absent_phase(reads: std.types.List<PhaseRequestRead>, phase: extdeps.gpu_benc
   if count(reads) == 0 { [PhaseNotObserved { phase: phase }] } else { [] as std.types.List<ComputeGap> }
 }
 
-fn admit_compute_run(cell: gunbc.serving.serving_benchmark_run_receipt.ServingCellIdentity, requests: std.types.List<extdeps.gpu_bench.request_v4.GpuBenchRequestV4>) -> ComputeRunAdmission {
+fn run_gaps(requests: std.types.List<extdeps.gpu_bench.request_v4.GpuBenchRequestV4>) -> std.types.List<ComputeGap> {
   let cold = reads_of(requests: requests, phase: extdeps.gpu_bench.request_v2.GpuBenchPhasePrime)
   let warm = reads_of(requests: requests, phase: extdeps.gpu_bench.request_v2.GpuBenchPhaseWarm)
-  let turns = measured(reads: warm)
-  let identity = map(gunbc.serving.serving_benchmark_run_receipt.setup_identity_gaps(cell: cell), g => SetupNotIdentified { gap: g })
   let phases = concat(absent_phase(reads: cold, phase: extdeps.gpu_bench.request_v2.GpuBenchPhasePrime), absent_phase(reads: warm, phase: extdeps.gpu_bench.request_v2.GpuBenchPhaseWarm))
-  let gaps = concat(identity, concat(phases, concat(unread(reads: cold), concat(unread(reads: warm), width_gaps(requests: turns)))))
+  concat(phases, concat(unread(reads: cold), concat(unread(reads: warm), width_gaps(requests: measured(reads: warm)))))
+}
+
+fn admit_compute_run(cell: gunbc.serving.serving_benchmark_run_receipt.ServingCellIdentity, requests: std.types.List<extdeps.gpu_bench.request_v4.GpuBenchRequestV4>) -> ComputeRunAdmission {
+  let turns = measured(reads: reads_of(requests: requests, phase: extdeps.gpu_bench.request_v2.GpuBenchPhaseWarm))
+  let identity = map(gunbc.serving.serving_benchmark_run_receipt.setup_identity_gaps(cell: cell), g => SetupNotIdentified { gap: g })
+  let gaps = concat(identity, run_gaps(requests: requests))
   if count(gaps) > 0 { ComputeRunRefused { gaps: gaps } } else {
     ComputeRunAdmitted {
       cell: cell,
-      cold: cold_read(requests: measured(reads: cold)),
+      cold: cold_read(requests: measured(reads: reads_of(requests: requests, phase: extdeps.gpu_bench.request_v2.GpuBenchPhasePrime))),
       levels: map(distinct(xs: map(turns, q => q.active)), n => {
         let own = filter(turns, q => q.active == n)
         ComputeLevel { active: n, resumed: resumed_read(requests: own), decode: decode_figure(requests: own) }
