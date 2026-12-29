@@ -1160,7 +1160,7 @@ fn return_result(body: String) -> gunbc.roadmap.roadmap_serve.ReturnChoice {
 fn missing_note_words(payload: std.types.NonEmptyStr) -> std.types.List<String> {
   match extdeps.languages.json.parse.parse_json_document(s: payload as String) {
     extdeps.languages.json.parse.JsonDocumentParsed { value } => gunbc.roadmap.piece_history.strings(doc: value, key: "missing")
-    extdeps.languages.json.parse.JsonDocumentUnreadable { gap: _ } => []
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap: _ } => ["unreadable payload"]
   }
 }
 
@@ -1168,7 +1168,7 @@ test fn a_return_names_its_choice_and_a_send_back_says_why() -> Bool {
   let again = match test.claim.roadmap.roadmap_operator_close_retire_witness.return_result(body: "choice=again&note=unused") {
     gunbc.roadmap.roadmap_serve.ReturnNamed { kind } => test.claim.roadmap.roadmap_operator_close_retire_witness.claim("the again choice names its kind", gunbc.roadmap.roadmap_event_log.roadmap_event_kind_word(k: kind) == "piece_recheck")
       && match kind {
-        gunbc.roadmap.roadmap_event_log.PieceTransition { action: a, payload: p } => test.claim.roadmap.roadmap_operator_close_retire_witness.claim("the again send-back carries no note in its payload", (a as String) == "piece_recheck" && test.claim.roadmap.roadmap_operator_close_retire_witness.missing_note_words(payload: p) == [])
+        gunbc.roadmap.roadmap_event_log.PieceTransition { action: a, payload: p } => test.claim.roadmap.roadmap_operator_close_retire_witness.claim("the again send-back carries no note in its payload", (a as String) == "piece_recheck" && test.claim.roadmap.roadmap_operator_close_retire_witness.missing_note_words(payload: p) == [] && !std.algebra.string_contains(s: p as String, pattern: "unused"))
         _ => test.claim.roadmap.roadmap_operator_close_retire_witness.claim("the again choice named something other than a piece transition", false)
       }
     gunbc.roadmap.roadmap_serve.ReturnRefused { why: w } => test.claim.roadmap.roadmap_operator_close_retire_witness.claim("the again choice was refused: " + w, false)
