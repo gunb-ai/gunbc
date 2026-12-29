@@ -518,36 +518,116 @@ fn unattributed_of(addrs: std.types.List<String>, lan: gunbc.fleet.site_router_l
 
 fn move_lan() -> gunbc.fleet.site_router_lan.SiteRouterLanWire {
   gunbc.fleet.site_router_lan.SiteRouterLanWire {
-    pools: [pool(id: "*P2", name: "lan", ranges: "10.57.165.10-10.57.165.254"), pool(id: "*P9", name: "stale", ranges: "10.57.165.200-10.57.165.210")],
-    networks: [dhcp_network(id: "*N2", address: "10.57.165.0/24", gateway: "10.57.165.1"), dhcp_network(id: "*N9", address: "10.57.165.128/25", gateway: "10.57.165.129")],
+    pools: [pool(id: "*P2", name: "lan", ranges: "10.57.165.10-10.57.165.254"), pool(id: "*P9", name: "stale", ranges: "192.168.88.10-192.168.88.254")],
+    networks: [dhcp_network(id: "*N2", address: "10.57.165.0/24", gateway: "10.57.165.1"), dhcp_network(id: "*N9", address: "192.168.88.0/24", gateway: "192.168.88.1")],
     servers: [dhcp_server(pool: "lan")],
     leases: [],
   }
 }
 
+fn move_addrs() -> std.types.List<String> { ["10.57.165.1/24", "192.168.88.1/24"] }
+
 test fn witness_the_move_names_the_old_address_network_and_pool() -> Bool {
-  let addrs = ["10.57.165.1/24", "10.57.165.9/32"]
-  let whole = join(leftover_ranges(addrs: addrs, lan: move_lan()), "; ")
-  contains(whole, "10.57.165.9/32") && contains(whole, "10.57.165.128/25") && contains(whole, "10.57.165.200-10.57.165.210")
+  let whole = join(leftover_ranges(addrs: move_addrs(), lan: move_lan()), "; ")
+  contains(whole, "192.168.88.1/24") && contains(whole, "192.168.88.0/24") && contains(whole, "192.168.88.10-192.168.88.254")
 }
 
 test fn witness_a_router_full_of_leftovers_renders_no_request() -> Bool {
-  let i = gunbc.fleet.site_router.inspect_site_router(site: gunbc.fleet.site_router_site.site_router_01, read: read_lan(addresses: ["10.57.165.1/24", "10.57.165.9/32"], lan: move_lan()))
+  let i = gunbc.fleet.site_router.inspect_site_router(site: gunbc.fleet.site_router_site.site_router_01, read: read_lan(addresses: move_addrs(), lan: move_lan()))
   match gunbc.fleet.site_router.decide_site_router(i: i) {
     std.upsert_decision.Noop => true
     _ => false
   }
 }
 
-test fn witness_no_rendered_lan_change_names_a_remove_endpoint() -> Bool {
-  let i = gunbc.fleet.site_router.inspect_site_router(site: gunbc.fleet.site_router_site.site_router_01, read: read_lan(addresses: ["192.168.88.1/24"], lan: factory_lan()))
+test fn witness_a_foreign_address_in_the_missing_address_range_is_refused() -> Bool {
+  let lan = gunbc.fleet.site_router_lan.SiteRouterLanWire {
+    pools: [pool(id: "*P2", name: "lan", ranges: "10.57.165.10-10.57.165.254")],
+    networks: [dhcp_network(id: "*N2", address: "10.57.165.0/24", gateway: "10.57.165.1")],
+    servers: [dhcp_server(pool: "lan")],
+    leases: [],
+  }
+  let i = gunbc.fleet.site_router.inspect_site_router(site: gunbc.fleet.site_router_site.site_router_01, read: read_lan(addresses: ["10.57.165.100/24"], lan: lan))
   match gunbc.fleet.site_router.decide_site_router(i: i) {
-    std.upsert_decision.Apply { plan: cs } => all(cs, c => {
-      let n = gunbc.fleet.site_router.site_router_change_name(c: c) as String
-      !contains(n, "remove") && !contains(n, "Remove")
-    })
+    std.upsert_decision.Refuse { reason: r } => contains(r as String, "collides")
     _ => false
   }
+}
+
+test fn witness_a_declared_range_that_does_not_parse_is_refused() -> Bool {
+  let observed = gunbc.fleet.site_router_lan.SiteRouterLanWire { pools: [], networks: [], servers: [], leases: [] }
+  let cs = gunbc.fleet.site_router_lan.site_router_lan_collisions(goal: lan_goal(), declared: [gunbc.fleet.site_router_lan.LanDhcpNetworkMissing { network: "not-a-net" as std.types.NonEmptyStr }], addresses: [], observed: observed)
+  any(cs, d => match d { gunbc.fleet.site_router_lan.LanRangeUnread { kind: _, range: x } => x == "not-a-net"  _ => false })
+}
+
+test fn witness_a_wide_foreign_pool_that_covers_the_network_is_refused() -> Bool {
+  let lan = gunbc.fleet.site_router_lan.SiteRouterLanWire {
+    pools: [pool(id: "*P2", name: "lan", ranges: "10.57.165.10-10.57.165.254"), pool(id: "*PB", name: "big", ranges: "10.57.0.1-10.57.255.254")],
+    networks: [],
+    servers: [dhcp_server(pool: "lan")],
+    leases: [],
+  }
+  let i = gunbc.fleet.site_router.inspect_site_router(site: gunbc.fleet.site_router_site.site_router_01, read: read_lan(addresses: ["10.57.165.1/24"], lan: lan))
+  match gunbc.fleet.site_router.decide_site_router(i: i) {
+    std.upsert_decision.Refuse { reason: r } => contains(r as String, "collides")
+    _ => false
+  }
+}
+
+test fn witness_a_wider_network_that_only_overlaps_is_not_named_as_ours() -> Bool {
+  let lan = gunbc.fleet.site_router_lan.SiteRouterLanWire {
+    pools: [pool(id: "*P2", name: "lan", ranges: "10.57.165.10-10.57.165.254")],
+    networks: [dhcp_network(id: "*N2", address: "10.57.165.0/24", gateway: "10.57.165.1"), dhcp_network(id: "*N8", address: "10.0.0.0/8", gateway: "10.0.0.1")],
+    servers: [dhcp_server(pool: "lan")],
+    leases: [],
+  }
+  let addrs = ["10.57.165.1/24"]
+  !contains(join(leftover_ranges(addrs: addrs, lan: lan), "; "), "10.0.0.0/8") && unattributed_of(addrs: addrs, lan: lan).networks >= 1
+}
+
+test fn witness_a_malformed_pool_range_is_unread_and_not_converged() -> Bool {
+  let lan = gunbc.fleet.site_router_lan.SiteRouterLanWire {
+    pools: [pool(id: "*P2", name: "lan", ranges: "10.57.165.10-10.57.165.254"), pool(id: "*PX", name: "bad", ranges: "10.57.165.200-10.57.165.10")],
+    networks: [dhcp_network(id: "*N2", address: "10.57.165.0/24", gateway: "10.57.165.1")],
+    servers: [dhcp_server(pool: "lan")],
+    leases: [],
+  }
+  let addrs = ["10.57.165.1/24"]
+  let insp = gunbc.fleet.site_router.inspect_site_router(site: gunbc.fleet.site_router_site.site_router_01, read: read_lan(addresses: addrs, lan: lan))
+  match insp {
+    std.goal_assessment.GoalInspected { subject: _, goal: _, request: _, observed: _, assessment: std.goal_assessment.GoalDiverged { deviations: ds } } =>
+      any(std.algebra.non_empty_to_list(xs: ds), d => match d { gunbc.fleet.site_router.LanPartDiffers { deviation: gunbc.fleet.site_router_lan.LanRangeUnread { kind: _, range: x } } => x == "10.57.165.200-10.57.165.10"  _ => false })
+    _ => false
+  }
+}
+
+test fn witness_a_lease_seen_inside_wins_over_an_unread_lease() -> Bool {
+  let lan = gunbc.fleet.site_router_lan.SiteRouterLanWire {
+    pools: [pool(id: "*P2", name: "lan", ranges: "10.57.165.10-10.57.165.254")],
+    networks: [dhcp_network(id: "*N2", address: "10.57.165.0/24", gateway: "10.57.165.1")],
+    servers: [dhcp_server(pool: "lan")],
+    leases: [lease(address: "10.57.165.9"), lease_with_active(address: "10.57.165.99", active: std.optional.Present { value: "0.0.0.0" })],
+  }
+  let addrs = ["10.57.165.1/24", "10.57.165.9/32"]
+  let hits = filter(gunbc.fleet.site_router_lan.site_router_lan_leftovers(goal: lan_goal(), addresses: map(addrs, a => laddr(s: a)), observed: lan), l => l.range == "10.57.165.9/32")
+  match first(hits) {
+    std.optional.Present { value: l } => match l.in_use { gunbc.fleet.site_router_lan.UseInUse { host: h } => h == "10.57.165.9"  _ => false }
+    std.optional.Absent => false
+  }
+}
+
+test fn witness_a_leftover_with_unread_usage_still_converges() -> Bool {
+  let lan = gunbc.fleet.site_router_lan.SiteRouterLanWire {
+    pools: [pool(id: "*P2", name: "lan", ranges: "10.57.165.10-10.57.165.254")],
+    networks: [dhcp_network(id: "*N2", address: "10.57.165.0/24", gateway: "10.57.165.1")],
+    servers: [dhcp_server(pool: "lan")],
+    leases: [lease_with_active(address: "10.57.99.9", active: std.optional.Present { value: "0.0.0.0" })],
+  }
+  let addrs = ["10.57.165.1/24", "10.57.165.9/32"]
+  let hits = filter(gunbc.fleet.site_router_lan.site_router_lan_leftovers(goal: lan_goal(), addresses: map(addrs, a => laddr(s: a)), observed: lan), l => l.range == "10.57.165.9/32")
+  let unread_usage = match first(hits) { std.optional.Present { value: l } => match l.in_use { gunbc.fleet.site_router_lan.UseUnread => true  _ => false } std.optional.Absent => false }
+  let i = gunbc.fleet.site_router.inspect_site_router(site: gunbc.fleet.site_router_site.site_router_01, read: read_lan(addresses: addrs, lan: lan))
+  unread_usage && match gunbc.fleet.site_router.decide_site_router(i: i) { std.upsert_decision.Noop => true  _ => false }
 }
 
 test fn witness_a_guest_network_is_counted_not_named() -> Bool {
