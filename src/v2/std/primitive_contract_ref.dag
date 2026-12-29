@@ -5,14 +5,25 @@ fn primitive_contract_module_path() -> String {
   "std.primitives"
 }
 
+fn primitive_contract_name_from_runtime_name(runtime_name: String) -> String {
+  concat(runtime_name, "_contract", "")
+}
+
 fn primitive_contract_declaration_name(head: v2.std.node.Symbol) -> String {
-  concat(v2.std.node.symbol_lexeme(sym: head), "_contract", "")
+  v2.std.primitive_contract_ref.primitive_contract_name_from_runtime_name(runtime_name: v2.std.node.symbol_lexeme(sym: head))
 }
 
 fn primitive_contract_declaration_ref(head: v2.std.node.Symbol) -> std.decl_ref.DeclarationRef {
   std.decl_ref.decl_ref(
     module_path: primitive_contract_module_path(),
     decl_name: primitive_contract_declaration_name(head: head)
+  )
+}
+
+fn primitive_contract_declaration_ref_from_identity(identity: std.primitive_projection.PrimitiveIdentity) -> std.decl_ref.DeclarationRef {
+  std.decl_ref.decl_ref(
+    module_path: v2.std.primitive_contract_ref.primitive_contract_module_path(),
+    decl_name: v2.std.primitive_contract_ref.primitive_contract_name_from_runtime_name(runtime_name: std.primitive_projection.primitive_identity_runtime_name(identity: identity))
   )
 }
 

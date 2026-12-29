@@ -1,0 +1,189 @@
+module test.claim.fleet.fleet_tailnet_standing_witness
+
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+data subject: product.host_identity.HostIdentity = gunbc.fleet.fleet_host_identity.operator_host_dc8318
+data other: product.host_identity.HostIdentity = gunbc.fleet.fleet_host_identity.operator_host_ab7230
+
+data probe_view: gunbc.fleet.fleet_tailnet_standing.TailnetView = gunbc.fleet.fleet_tailnet_standing.TailnetView {
+  observer: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9,
+  read_at: "2026-01-01T00:00:00Z",
+  hosts: [subject],
+  node_keys_expiring: [gunbc.fleet.fleet_tailnet_standing.NodeKeyExpiry { host: subject, expires_on: "2026-02-01" }],
+  controllers_routed: [subject],
+}
+
+fn by_hand(host: product.host_identity.HostIdentity) -> gunbc.fleet.fleet_tailnet_standing.HostJoinRecord {
+  gunbc.fleet.fleet_tailnet_standing.HostJoinRecord {
+    host: host,
+    basis: gunbc.fleet.fleet_tailnet_standing.JoinedByHand { recorded: std.decl_ref.decl_ref(module_path: "probe.module", decl_name: "probe_row") },
+  }
+}
+
+fn standing_text(host: product.host_identity.HostIdentity, records: std.types.List<gunbc.fleet.fleet_tailnet_standing.HostJoinRecord>) -> String {
+  gunbc.fleet.fleet_tailnet_standing.host_tailnet_standing_text(standing: gunbc.fleet.fleet_tailnet_standing.host_tailnet_standing(host: host, view: probe_view, records: records))
+}
+
+test fn a_join_record_says_how_and_never_that_a_host_is_there() -> Bool {
+  starts_with(standing_text(host: subject, records: [by_hand(host: subject)]), "joined by hand: ")
+    && standing_text(host: subject, records: []) == "joined; how is not recorded"
+    && standing_text(host: other, records: [by_hand(host: other)]) == "not joined: absent from the view"
+}
+
+test fn a_node_key_with_an_end_date_is_shown_beside_its_own_host_only() -> Bool {
+  gunbc.fleet.fleet_tailnet_standing.node_key_expiry_text(host: subject, view: probe_view) == "; its node key expires on 2026-02-01"
+    && gunbc.fleet.fleet_tailnet_standing.node_key_expiry_text(host: other, view: probe_view) == ""
+}
+
+fn controller_text(host: product.host_identity.HostIdentity, endpoints: std.types.List<product.network_topology.NetworkEndpoint>) -> String {
+  gunbc.fleet.fleet_tailnet_standing.controller_tailnet_standing_text(standing: gunbc.fleet.fleet_tailnet_standing.controller_tailnet_standing(host: host, backing: none, view: probe_view, endpoints: endpoints))
+}
+
+fn controller_endpoint(host: product.host_identity.HostIdentity) -> product.network_topology.NetworkEndpoint {
+  product.network_topology.NetworkEndpoint {
+    label: "controller-probe",
+    subject: product.network_topology.EndpointHost { host: host },
+    address: "192.0.2.10",
+    role: product.network_topology.BmcOutOfBand,
+    locality: product.network_topology.Lan,
+  }
+}
+
+test fn a_controller_is_reached_only_by_a_route_and_an_address_does_not_make_one() -> Bool {
+  controller_text(host: subject, endpoints: []) == "routed through another host"
+    && controller_text(host: other, endpoints: [controller_endpoint(host: other)]) == "no route in the view"
+    && controller_text(host: other, endpoints: [controller_endpoint(host: subject)]) == "no route in the view; its address is unread"
+}
+
+test fn every_registered_machine_we_still_have_stands_in_the_table_once() -> Bool {
+  let owned = filter(gunbc.hostname_allocation.operator_hosts, h => !gunbc.spark.dgx_procurement.dgx_spark_host_disposed(host: h))
+  count(owned) > 0
+    && map(gunbc.fleet.fleet_tailnet_standing.fleet_tailnet_rows(), r => r.machine) == map(owned, h => gunbc.fleet.fleet_tailnet_standing.machine_name_text(host: h))
+}
+
+data srv2: product.host_identity.HostIdentity = gunbc.fleet.fleet_host_identity.operator_host_c7e1f9
+data srv3: product.host_identity.HostIdentity = gunbc.fleet.fleet_host_identity.operator_host_74c35a
+data dan: product.host_identity.HostIdentity = gunbc.fleet.fleet_host_identity.operator_host_6ce85c
+data runs_from_ram: product.host_identity.HostIdentity = gunbc.fleet.fleet_host_identity.operator_host_4a10df
+
+fn at_site(host: product.host_identity.HostIdentity, site: String) -> gunbc.fleet.fleet_site_locale.HostSiteAssignment {
+  gunbc.fleet.fleet_site_locale.HostSiteAssignment { host: host, site: site as product.placement_supply.SiteIdentity }
+}
+
+fn enrolled(hosts: std.types.List<product.host_identity.HostIdentity>) -> std.types.List<gunbc.fleet.fleet_enrollment.HostEnrollmentIntent> {
+  filter(gunbc.fleet.fleet_enrollment.fleet_enrollments, e => any(hosts, h => product.host_identity.host_identity_eq(a: e.host, b: h)))
+}
+
+fn view_of(
+  hosts: std.types.List<product.host_identity.HostIdentity>,
+  expiring: std.types.List<product.host_identity.HostIdentity>,
+) -> gunbc.fleet.fleet_tailnet_standing.TailnetView {
+  gunbc.fleet.fleet_tailnet_standing.TailnetView {
+    observer: subject,
+    read_at: "2026-01-01T00:00:00Z",
+    hosts: hosts,
+    node_keys_expiring: map(expiring, h => gunbc.fleet.fleet_tailnet_standing.NodeKeyExpiry { host: h, expires_on: "2026-02-01" }),
+    controllers_routed: [],
+  }
+}
+
+fn facts_of(
+  enrolled_hosts: std.types.List<product.host_identity.HostIdentity>,
+  view: gunbc.fleet.fleet_tailnet_standing.TailnetView,
+  sites: std.types.List<gunbc.fleet.fleet_site_locale.HostSiteAssignment>,
+) -> gunbc.fleet.fleet_tailnet_standing.RelayFacts {
+  gunbc.fleet.fleet_tailnet_standing.RelayFacts { enrollments: enrolled(hosts: enrolled_hosts), view: view, sites: sites }
+}
+
+fn together(hosts: std.types.List<product.host_identity.HostIdentity>) -> std.types.List<gunbc.fleet.fleet_site_locale.HostSiteAssignment> {
+  map(hosts, h => at_site(host: h, site: "site-a"))
+}
+
+data four: std.types.List<product.host_identity.HostIdentity> = [subject, srv2, srv3, other]
+
+fn four_that_can_all_relay() -> gunbc.fleet.fleet_tailnet_standing.RelayFacts {
+  facts_of(enrolled_hosts: four, view: view_of(hosts: four, expiring: []), sites: together(hosts: four))
+}
+
+fn relays_text(host: product.host_identity.HostIdentity, facts: gunbc.fleet.fleet_tailnet_standing.RelayFacts) -> String {
+  gunbc.fleet.fleet_tailnet_standing.controller_relays_text(relays: gunbc.fleet.fleet_tailnet_standing.controller_relays(host: host, facts: facts))
+}
+
+test fn every_other_host_at_the_site_relays_a_controller_and_its_own_host_does_not() -> Bool {
+  relays_text(host: subject, facts: four_that_can_all_relay()) == "srv2, srv3, srv4"
+    && relays_text(host: srv2, facts: four_that_can_all_relay()) == "srv1, srv3, srv4"
+}
+
+test fn a_host_without_a_lasting_tailnet_identity_does_not_relay() -> Bool {
+  let hosts = [subject, srv2, srv3, other, runs_from_ram]
+  let sites = together(hosts: hosts)
+  relays_text(host: subject, facts: facts_of(enrolled_hosts: hosts, view: view_of(hosts: hosts, expiring: []), sites: sites)) == "srv2, srv3, srv4"
+    && relays_text(host: subject, facts: facts_of(enrolled_hosts: hosts, view: view_of(hosts: hosts, expiring: [srv2]), sites: sites)) == "srv3, srv4"
+    && relays_text(host: subject, facts: facts_of(enrolled_hosts: hosts, view: view_of(hosts: [subject, srv2, other], expiring: []), sites: sites)) == "srv2, srv4"
+    && relays_text(host: subject, facts: facts_of(enrolled_hosts: [subject, srv2], view: view_of(hosts: hosts, expiring: []), sites: sites)) == "srv2"
+    && relays_text(host: subject, facts: facts_of(enrolled_hosts: hosts, view: view_of(hosts: [subject, runs_from_ram], expiring: []), sites: sites))
+      == "none: no other host at its site has a lasting tailnet identity"
+}
+
+test fn a_machine_alone_at_its_site_gets_no_relay_from_another_site() -> Bool {
+  let hosts = [subject, srv2, dan]
+  let sites = [at_site(host: subject, site: "site-a"), at_site(host: srv2, site: "site-a"), at_site(host: dan, site: "site-b")]
+  let facts = facts_of(enrolled_hosts: hosts, view: view_of(hosts: hosts, expiring: []), sites: sites)
+  relays_text(host: dan, facts: facts) == "none: no other host at its site" && relays_text(host: subject, facts: facts) == "srv2"
+}
+
+test fn a_machine_that_names_no_single_site_is_undecided() -> Bool {
+  let named_twice = facts_of(enrolled_hosts: four, view: view_of(hosts: four, expiring: []), sites: concat(together(hosts: four), [at_site(host: subject, site: "site-b")]))
+  let unnamed = facts_of(enrolled_hosts: four, view: view_of(hosts: four, expiring: []), sites: together(hosts: [srv2, srv3, other]))
+  relays_text(host: subject, facts: named_twice) == "undecided: its site is not named"
+    && relays_text(host: subject, facts: unnamed) == "undecided: its site is not named"
+}
+
+fn circuit_of(name: String, members: std.types.List<product.host_identity.HostIdentity>) -> gunbc.fleet.fleet_power_circuit.SharedPowerCircuit {
+  gunbc.fleet.fleet_power_circuit.SharedPowerCircuit {
+    identity: std.decl_ref.decl_ref(module_path: "probe.module", decl_name: name as std.types.NonEmptyStr),
+    label: name as std.types.NonEmptyStr,
+    members: members,
+    rating: gunbc.fleet.fleet_power_circuit.RatingUnread { read_obligation: "probe" },
+    member_draw_bound: gunbc.fleet.fleet_power_circuit.BoundUnstated { read_obligation: "probe" },
+    trips: [],
+  }
+}
+
+fn left_without_a_relay(
+  tripped: std.types.List<product.host_identity.HostIdentity>,
+  staying: std.types.List<product.host_identity.HostIdentity>,
+) -> std.types.List<product.host_identity.HostIdentity> {
+  let one = circuit_of(name: "one", members: tripped)
+  gunbc.fleet.fleet_tailnet_standing.controllers_a_trip_leaves_without_a_relay(
+    controllers: four,
+    facts: four_that_can_all_relay(),
+    tripped: one,
+    circuits: [one, circuit_of(name: "two", members: staying)],
+  )
+}
+
+test fn a_trip_names_the_controller_that_keeps_power_and_loses_every_relay() -> Bool {
+  left_without_a_relay(tripped: [srv2, srv3, other], staying: [subject]) == [subject]
+    && left_without_a_relay(tripped: [srv2, srv3], staying: [subject, other]) == []
+}
+
+test fn a_relay_on_no_known_circuit_is_not_counted_as_still_running() -> Bool {
+  left_without_a_relay(tripped: [srv2, srv3], staying: [subject]) == [subject]
+}
+
+test fn todays_table_gives_no_controller_its_own_host_and_dan_none() -> Bool {
+  let facts = gunbc.fleet.fleet_tailnet_standing.relay_facts_today()
+  let with_a_controller = gunbc.fleet.fleet_tailnet_standing.machines_with_a_controller_of_ours()
+  relays_text(host: dan, facts: facts) == "none: no other host at its site"
+    && any(with_a_controller, m => match gunbc.fleet.fleet_tailnet_standing.controller_relays(host: m, facts: facts) {
+      gunbc.fleet.fleet_tailnet_standing.RelayedBy { relays: _ } => true
+      _ => false
+    })
+    && all(with_a_controller, m => match gunbc.fleet.fleet_tailnet_standing.controller_relays(host: m, facts: facts) {
+      gunbc.fleet.fleet_tailnet_standing.RelayedBy { relays: relays } => !any(relays, r => product.host_identity.host_identity_eq(a: r, b: m))
+      gunbc.fleet.fleet_tailnet_standing.ControllerSiteNotNamed => !any(facts.enrollments, e => product.host_identity.host_identity_eq(a: e.host, b: m))
+      _ => true
+    })
+}

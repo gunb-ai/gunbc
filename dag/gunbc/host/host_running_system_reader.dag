@@ -1,0 +1,586 @@
+module gunbc.host.host_running_system_reader
+
+type MountTableReading
+  = MountTableEntries { entries: std.types.List<extdeps.linux.proc_mountinfo.MountinfoEntry> }
+  | MountTableUnread { why: std.types.NonEmptyStr }
+
+type LoopBacking
+  = LoopBackingRead { device: std.types.NonEmptyStr, backing_file: std.types.NonEmptyStr }
+  | LoopBackingUnread { device: std.types.NonEmptyStr, why: std.types.NonEmptyStr }
+
+type UptimeReading
+  = UptimeRead { uptime: std.measure.Millisecond }
+  | UptimeUnread { why: std.types.NonEmptyStr }
+
+type ReaderClockPoint
+  = ReaderClockPointRead { uptime: std.measure.Millisecond, boot_id: gunbc.host.host_boot_id.HostBootId }
+  | ReaderClockPointUnread { why: std.types.NonEmptyStr }
+
+type MountCategory
+  = CategoryRamOrPseudo
+  | CategoryOverlay
+  | CategoryLoop { device: std.types.NonEmptyStr }
+  | CategoryReadOnlyImageMedium { device: std.types.NonEmptyStr }
+  | CategoryRamDevice { device: std.types.NonEmptyStr }
+  | CategoryBlockDevice { source: std.types.NonEmptyStr }
+  | CategoryDeviceNameMismatch { source: std.types.NonEmptyStr, number: std.types.NonEmptyStr }
+  | CategoryOther
+  | CategoryKernelInterfaceFilesystem
+
+type BootRootStanding
+  = NothingOutsideRamMounted
+  | OnlyRamAndOpticalMediumMounted { devices: std.types.List<std.types.NonEmptyStr> }
+  | RootOnBlockDevice { source: std.types.NonEmptyStr }
+  | BootRootUndetermined { why: std.types.NonEmptyStr }
+
+type ImageStartInterval
+  = StartIntervalBounded { earliest: std.measure.Millisecond, latest: std.measure.Millisecond }
+  | StartIntervalOpenBelow { latest: std.measure.Millisecond }
+  | StartIntervalRefusedBelowReaderClockStart { why: std.types.NonEmptyStr }
+
+type ImageStartVerdict
+  = StartFollowsBootIssueEstablished
+  | ImageStartsBeforeBootIssued
+  | StartUndecided { why: std.types.NonEmptyStr }
+  | StartReadingUnread { why: std.types.NonEmptyStr }
+
+data running_system_device_prefix: String = "/dev/"
+data running_system_zram_device_prefix: String = "/dev/zram"
+data running_system_nbd_device_prefix: String = "/dev/nbd"
+data running_system_uptime_quantization_millis: Int = 10
+data running_system_loop_device_prefix: String = "/dev/loop"
+
+data running_system_optical_device_prefix: String = "/dev/sr"
+
+data running_system_loop_device_major_number: Int = 7
+
+data running_system_optical_device_major_number: Int = 11
+
+data running_system_iso9660_fs_type: String = "iso9660"
+
+data running_system_overlay_option_lowerdir_prefix: String = "lowerdir="
+
+data running_system_overlay_option_upperdir_prefix: String = "upperdir="
+
+data running_system_overlay_option_lowerdir_append_prefix: String = "lowerdir+="
+
+data running_system_overlay_option_datadir_append_prefix: String = "datadir+="
+
+data running_system_overlay_layer_separator: String = ":"
+
+data running_system_mount_table_command: extdeps.exec.command.ArgvCommand = extdeps.tools.gnu_coreutils.cat_command(path: extdeps.linux.procfs_path.procfs_path_literal(extdeps.linux.procfs_path.ProcSelfMountinfo) as String)
+
+data running_system_uptime_command: extdeps.exec.command.ArgvCommand = extdeps.tools.gnu_coreutils.cat_command(path: extdeps.linux.procfs_path.procfs_path_literal(extdeps.linux.procfs_path.ProcUptime) as String)
+
+data running_system_boot_id_command: extdeps.exec.command.ArgvCommand = extdeps.tools.gnu_coreutils.cat_command(path: extdeps.linux.kernel_random.kernel_boot_id_path)
+
+fn running_system_loop_backing_path(device: std.types.NonEmptyStr) -> String {
+  concat("/sys/block/", device as String, "/loop/backing_file")
+}
+
+fn running_system_loop_backing_command(device: std.types.NonEmptyStr) -> extdeps.exec.command.ArgvCommand {
+  extdeps.tools.gnu_coreutils.cat_command(path: running_system_loop_backing_path(device: device))
+}
+
+fn running_system_name_matches_device_number(name_digits: std.types.NonEmptyStr, expected_major: Int, entry: extdeps.linux.proc_mountinfo.MountinfoEntry) -> Bool {
+  match parse_int(s: name_digits as String) {
+    std.optional.Absent => false
+    std.optional.Present { value: n } => entry.device_major == expected_major && entry.device_minor == n
+  }
+}
+
+fn device_number_text(entry: extdeps.linux.proc_mountinfo.MountinfoEntry) -> std.types.NonEmptyStr {
+  concat(to_string(entry.device_major), concat(":", to_string(entry.device_minor))) as std.types.NonEmptyStr
+}
+
+fn mount_category(entry: extdeps.linux.proc_mountinfo.MountinfoEntry) -> MountCategory {
+  let source = entry.mount_source as std.types.NonEmptyStr
+  if starts_with(s: entry.mount_source, prefix: running_system_loop_device_prefix) && running_system_is_digit_device_name(name: running_system_after_prefix(text: source, prefix: running_system_loop_device_prefix)) {
+    if running_system_name_matches_device_number(name_digits: running_system_after_prefix(text: source, prefix: running_system_loop_device_prefix), expected_major: running_system_loop_device_major_number, entry: entry) {
+      CategoryLoop { device: loop_device_name(entry.mount_source) }
+    } else {
+      CategoryDeviceNameMismatch { source: source, number: device_number_text(entry: entry) }
+    }
+  } else if entry.fs_type == running_system_iso9660_fs_type && starts_with(s: entry.mount_source, prefix: running_system_optical_device_prefix) && running_system_is_digit_device_name(name: running_system_after_prefix(text: source, prefix: running_system_optical_device_prefix)) {
+    if running_system_name_matches_device_number(name_digits: running_system_after_prefix(text: source, prefix: running_system_optical_device_prefix), expected_major: running_system_optical_device_major_number, entry: entry) {
+      CategoryReadOnlyImageMedium { device: source }
+    } else {
+      CategoryDeviceNameMismatch { source: source, number: device_number_text(entry: entry) }
+    }
+  } else if starts_with(s: entry.mount_source, prefix: running_system_zram_device_prefix) && running_system_is_digit_device_name(name: running_system_after_prefix(text: source, prefix: running_system_zram_device_prefix)) {
+    CategoryRamDevice { device: text_after_prefix(text: entry.mount_source, prefix: running_system_device_prefix) as std.types.NonEmptyStr }
+  } else if starts_with(s: entry.mount_source, prefix: running_system_nbd_device_prefix) {
+    CategoryOther
+  } else if starts_with(s: entry.mount_source, prefix: running_system_device_prefix) {
+    CategoryBlockDevice { source: source }
+  } else {
+    match extdeps.filesystem.linux.linux_filesystem_kind_from_mount_type(mount_type: entry.fs_type as std.types.NonEmptyStr) {
+      extdeps.filesystem.linux.LinuxMemoryOnlyFs { filesystem: _ } => CategoryRamOrPseudo
+      extdeps.filesystem.linux.LinuxOverlayFs => CategoryOverlay
+      extdeps.filesystem.linux.LinuxKernelInterfaceFs { filesystem: _ } => CategoryKernelInterfaceFilesystem
+      _ => CategoryOther
+    }
+  }
+}
+
+fn loop_device_name(mount_source: String) -> std.types.NonEmptyStr {
+  substring(s: mount_source, start: string_length(s: running_system_device_prefix), end: string_length(s: mount_source)) as std.types.NonEmptyStr
+}
+
+fn text_after_prefix(text: String, prefix: String) -> String {
+  substring(s: text, start: string_length(s: prefix), end: string_length(s: text))
+}
+
+fn mount_table_reading(leg: gunbc.host_command_binding.HostLeg) -> MountTableReading {
+  match leg {
+    gunbc.host_command_binding.LegNotDispatched { reason: r } => MountTableUnread { why: r as std.types.NonEmptyStr }
+    gunbc.host_command_binding.LegUnanswered { cause: c } => MountTableUnread { why: c as std.types.NonEmptyStr }
+    gunbc.host_command_binding.LegAnswered { exit_code: e, stdout: out, stderr: err } =>
+      if e != 0 {
+        MountTableUnread { why: concat("the mount table command answered with a non-zero exit:", err) as std.types.NonEmptyStr }
+      } else {
+        match extdeps.linux.proc_mountinfo.mountinfo_entries(content: out) {
+          extdeps.linux.proc_mountinfo.MountEntriesUndecodable { line: _, cause: c } => MountTableUnread { why: c }
+          extdeps.linux.proc_mountinfo.MountEntriesRead { entries: es } =>
+            if count(es) == 0 {
+              MountTableUnread { why: "the mount table names no mounts" as std.types.NonEmptyStr }
+            } else {
+              MountTableEntries { entries: es }
+            }
+        }
+      }
+  }
+}
+
+fn loop_backing_read(device: std.types.NonEmptyStr, leg: gunbc.host_command_binding.HostLeg) -> LoopBacking {
+  match leg {
+    gunbc.host_command_binding.LegNotDispatched { reason: r } => LoopBackingUnread { device: device, why: r as std.types.NonEmptyStr }
+    gunbc.host_command_binding.LegUnanswered { cause: c } => LoopBackingUnread { device: device, why: c as std.types.NonEmptyStr }
+    gunbc.host_command_binding.LegAnswered { exit_code: e, stdout: out, stderr: err } =>
+      if e != 0 {
+        LoopBackingUnread { device: device, why: concat("the loop backing file command answered with a non-zero exit:", err) as std.types.NonEmptyStr }
+      } else {
+        let content = std.algebra.trim(s: out)
+        if content == "" {
+          LoopBackingUnread { device: device, why: "the loop backing file answer is empty" as std.types.NonEmptyStr }
+        } else {
+          LoopBackingRead { device: device, backing_file: content as std.types.NonEmptyStr }
+        }
+      }
+  }
+}
+
+fn uptime_reading(leg: gunbc.host_command_binding.HostLeg) -> UptimeReading {
+  match leg {
+    gunbc.host_command_binding.LegNotDispatched { reason: r } => UptimeUnread { why: r as std.types.NonEmptyStr }
+    gunbc.host_command_binding.LegUnanswered { cause: c } => UptimeUnread { why: c as std.types.NonEmptyStr }
+    gunbc.host_command_binding.LegAnswered { exit_code: e, stdout: out, stderr: err } =>
+      if e != 0 {
+        UptimeUnread { why: concat("the uptime command answered with a non-zero exit:", err) as std.types.NonEmptyStr }
+      } else {
+        match extdeps.linux.proc_uptime.proc_uptime_parse(text: out) {
+          extdeps.linux.proc_uptime.UptimeObserved { uptime: u } => UptimeRead { uptime: u }
+          extdeps.linux.proc_uptime.UptimeRefused { detail: d } => UptimeUnread { why: d as std.types.NonEmptyStr }
+        }
+      }
+  }
+}
+
+fn reader_clock_point(uptime_leg: gunbc.host_command_binding.HostLeg, boot_id_leg: gunbc.host_command_binding.HostLeg) -> ReaderClockPoint {
+  match uptime_reading(leg: uptime_leg) {
+    UptimeUnread { why: why } => ReaderClockPointUnread { why: why }
+    UptimeRead { uptime: u } =>
+      match boot_id_leg {
+        gunbc.host_command_binding.LegNotDispatched { reason: r } => ReaderClockPointUnread { why: r as std.types.NonEmptyStr }
+        gunbc.host_command_binding.LegUnanswered { cause: c } => ReaderClockPointUnread { why: c as std.types.NonEmptyStr }
+        gunbc.host_command_binding.LegAnswered { exit_code: e, stdout: out, stderr: err } =>
+          if e != 0 {
+            ReaderClockPointUnread { why: concat("the boot id command answered with a non-zero exit:", err) as std.types.NonEmptyStr }
+          } else {
+            match gunbc.host.host_boot_id.host_boot_id_of_kernel_text(text: out) {
+              std.optional.Present { value: b } => ReaderClockPointRead { uptime: u, boot_id: b }
+              std.optional.Absent => ReaderClockPointUnread { why: "the boot id answer is not a boot id" as std.types.NonEmptyStr }
+            }
+          }
+      }
+  }
+}
+
+type OverlayComposition { lowers: std.types.List<std.types.NonEmptyStr>, others: std.types.List<std.types.NonEmptyStr>, gaps: std.types.List<std.types.NonEmptyStr> }
+
+type MountExplain
+  = ExplainedRam
+  | ExplainedOpticalMedium { device: std.types.NonEmptyStr }
+  | ExplainedKernelInterface
+  | NotExplained { reason: std.types.NonEmptyStr }
+
+data running_system_overlay_option_datadir_prefix: String = "datadir="
+
+data running_system_overlay_data_only_separator: String = "::"
+
+data running_system_overlay_gap_no_lower_layer: String = "no-ordinary-lower-layer-read-from-overlay"
+
+type OverlayValueFold { lowers: std.types.List<std.types.NonEmptyStr>, others: std.types.List<std.types.NonEmptyStr>, gaps: std.types.List<std.types.NonEmptyStr>, sides_seen: Int }
+
+fn overlay_lowerdir_components(value: String, option: std.types.NonEmptyStr, acc: OverlayComposition) -> OverlayComposition {
+  if string_contains(s: value, pattern: "\\") {
+    OverlayComposition { lowers: acc.lowers, others: acc.others, gaps: list_push(acc.gaps, option) }
+  } else if value == "" {
+    OverlayComposition { lowers: acc.lowers, others: acc.others, gaps: list_push(acc.gaps, running_system_overlay_gap_no_lower_layer as std.types.NonEmptyStr) }
+  } else {
+    let state = fold(
+      split(s: value, delimiter: running_system_overlay_data_only_separator),
+      init: OverlayValueFold { lowers: acc.lowers, others: acc.others, gaps: acc.gaps, sides_seen: 0 },
+      f: (inner, side) => {
+        let processed = if inner.sides_seen == 0 {
+          fold(split(s: side, delimiter: running_system_overlay_layer_separator), init: inner, f: (deep, layer) => if layer == "" { OverlayValueFold { lowers: deep.lowers, others: deep.others, gaps: list_push(deep.gaps, concat("an-overlay-lowerdir-has-an-empty-layer-component:", option) as std.types.NonEmptyStr), sides_seen: deep.sides_seen } } else { OverlayValueFold { lowers: list_push(deep.lowers, layer as std.types.NonEmptyStr), others: deep.others, gaps: deep.gaps, sides_seen: deep.sides_seen } })
+        } else if side == "" {
+          OverlayValueFold { lowers: inner.lowers, others: inner.others, gaps: list_push(inner.gaps, concat("an-overlay-lowerdir-has-an-empty-layer-component:", option) as std.types.NonEmptyStr), sides_seen: inner.sides_seen }
+        } else if string_contains(s: side, pattern: running_system_overlay_layer_separator) {
+          OverlayValueFold { lowers: inner.lowers, others: inner.others, gaps: list_push(inner.gaps, concat("an-overlay-data-only-part-names-more-than-one-layer:", option) as std.types.NonEmptyStr), sides_seen: inner.sides_seen }
+        } else {
+          OverlayValueFold { lowers: inner.lowers, others: list_push(inner.others, side as std.types.NonEmptyStr), gaps: inner.gaps, sides_seen: inner.sides_seen }
+        }
+        OverlayValueFold { lowers: processed.lowers, others: processed.others, gaps: processed.gaps, sides_seen: processed.sides_seen + 1 }
+      },
+    )
+    OverlayComposition { lowers: state.lowers, others: state.others, gaps: state.gaps }
+  }
+}
+
+fn text_is_empty_text(text: std.types.NonEmptyStr) -> Bool {
+  (text as String) == ""
+}
+
+fn running_system_is_digit_device_name(name: std.types.NonEmptyStr) -> Bool {
+  !text_is_empty_text(text: name) && all(std.host_text.chars(text: name as String), c => std.annotation_reference.code_point_is_ascii_digit(cp: std.unicode.char_class.unicode_char_code_point(c: c)))
+}
+
+fn running_system_after_prefix(text: std.types.NonEmptyStr, prefix: std.types.NonEmptyStr) -> std.types.NonEmptyStr {
+  substring(s: text as String, start: string_length(s: prefix as String), end: string_length(s: text as String)) as std.types.NonEmptyStr
+}
+
+fn overlay_composition(options: std.types.List<String>) -> OverlayComposition {
+  fold(
+    options,
+    init: OverlayComposition { lowers: [], others: [], gaps: [] },
+    f: (acc, option) =>
+      if starts_with(s: option, prefix: running_system_overlay_option_lowerdir_append_prefix) {
+        let value = text_after_prefix(text: option, prefix: running_system_overlay_option_lowerdir_append_prefix)
+        if string_contains(s: value, pattern: "\\") { OverlayComposition { lowers: acc.lowers, others: acc.others, gaps: list_push(acc.gaps, option as std.types.NonEmptyStr) } }
+        else if value == "" { OverlayComposition { lowers: acc.lowers, others: acc.others, gaps: list_push(acc.gaps, running_system_overlay_gap_no_lower_layer as std.types.NonEmptyStr) } }
+        else { OverlayComposition { lowers: list_push(acc.lowers, value as std.types.NonEmptyStr), others: acc.others, gaps: acc.gaps } }
+      } else if starts_with(s: option, prefix: running_system_overlay_option_lowerdir_prefix) {
+        let value = text_after_prefix(text: option, prefix: running_system_overlay_option_lowerdir_prefix)
+        overlay_lowerdir_components(value: value, option: option as std.types.NonEmptyStr, acc: acc)
+      } else if starts_with(s: option, prefix: running_system_overlay_option_upperdir_prefix) {
+        let value = text_after_prefix(text: option, prefix: running_system_overlay_option_upperdir_prefix)
+        if string_contains(s: value, pattern: "\\") { OverlayComposition { lowers: acc.lowers, others: acc.others, gaps: list_push(acc.gaps, option as std.types.NonEmptyStr) } }
+        else if value == "" { OverlayComposition { lowers: acc.lowers, others: acc.others, gaps: list_push(acc.gaps, concat("an-overlay-option-names-no-layer:", option) as std.types.NonEmptyStr) } }
+        else { OverlayComposition { lowers: acc.lowers, others: list_push(acc.others, value as std.types.NonEmptyStr), gaps: acc.gaps } }
+      } else if starts_with(s: option, prefix: running_system_overlay_option_datadir_append_prefix) {
+        let value = text_after_prefix(text: option, prefix: running_system_overlay_option_datadir_append_prefix)
+        if string_contains(s: value, pattern: "\\") { OverlayComposition { lowers: acc.lowers, others: acc.others, gaps: list_push(acc.gaps, option as std.types.NonEmptyStr) } }
+        else if value == "" { OverlayComposition { lowers: acc.lowers, others: acc.others, gaps: list_push(acc.gaps, concat("an-overlay-option-names-no-layer:", option) as std.types.NonEmptyStr) } }
+        else { OverlayComposition { lowers: acc.lowers, others: list_push(acc.others, value as std.types.NonEmptyStr), gaps: acc.gaps } }
+      } else if starts_with(s: option, prefix: running_system_overlay_option_datadir_prefix) {
+        let value = text_after_prefix(text: option, prefix: running_system_overlay_option_datadir_prefix)
+        if string_contains(s: value, pattern: "\\") { OverlayComposition { lowers: acc.lowers, others: acc.others, gaps: list_push(acc.gaps, option as std.types.NonEmptyStr) } }
+        else if value == "" { OverlayComposition { lowers: acc.lowers, others: acc.others, gaps: list_push(acc.gaps, concat("an-overlay-option-names-no-layer:", option) as std.types.NonEmptyStr) } }
+        else { OverlayComposition { lowers: acc.lowers, others: list_push(acc.others, value as std.types.NonEmptyStr), gaps: acc.gaps } }
+      } else { acc },
+  )
+}
+
+fn loop_backing_rows(backings: std.types.List<LoopBacking>, device: std.types.NonEmptyStr) -> std.types.List<LoopBacking> {
+  fold(backings, init: [] as std.types.List<LoopBacking>, f: (acc, b) =>
+    match b { LoopBackingRead { device: d, backing_file: _ } => if d == device { list_push(acc, b) } else { acc } LoopBackingUnread { device: d, why: _ } => if d == device { list_push(acc, b) } else { acc } })
+}
+
+fn loop_backing_explain(backings: std.types.List<LoopBacking>, device: std.types.NonEmptyStr, held_by_explained: fn(std.types.NonEmptyStr) -> std.types.NonEmptyStr?) -> MountExplain {
+  let rows = loop_backing_rows(backings: backings, device: device)
+  let unread_reading = fold(rows, init: std.optional.Absent, f: (acc, row) => match acc { std.optional.Present { value: w } => std.optional.Present { value: w } std.optional.Absent => match row { LoopBackingUnread { device: _, why: w } => std.optional.Present { value: w } LoopBackingRead { device: _, backing_file: _ } => std.optional.Absent } })
+  let read_count = fold(rows, init: 0, f: (acc, row) => match row { LoopBackingRead { device: _, backing_file: _ } => acc + 1 LoopBackingUnread { device: _, why: _ } => acc })
+  let read_file = fold(rows, init: std.optional.Absent, f: (acc, row) => match acc { std.optional.Present { value: r } => std.optional.Present { value: r } std.optional.Absent => match row { LoopBackingRead { device: _, backing_file: f } => std.optional.Present { value: f } LoopBackingUnread { device: _, why: _ } => std.optional.Absent } })
+  if count(rows) == 0 {
+    NotExplained { reason: concat("a-loop-device-in-the-table-has-no-backing-file-read:", device) as std.types.NonEmptyStr }
+  } else {
+    match unread_reading {
+      std.optional.Present { value: w } => NotExplained { reason: concat("a-loop-backing-file-reading-did-not-answer:", device, ":", w) as std.types.NonEmptyStr }
+      std.optional.Absent =>
+        if read_count != 1 {
+          NotExplained { reason: concat("conflicting-backing-readings-for-a-loop-device:", device) as std.types.NonEmptyStr }
+        } else {
+          match read_file {
+            std.optional.Absent => NotExplained { reason: concat("conflicting-backing-readings-for-a-loop-device:", device) as std.types.NonEmptyStr }
+            std.optional.Present { value: backing_file } =>
+              if starts_with(s: backing_file, prefix: running_system_device_prefix as std.types.NonEmptyStr) {
+                NotExplained { reason: concat("a-loop-backing-file-is-under-the-device-directory:", device, ":", backing_file) as std.types.NonEmptyStr }
+              } else if !starts_with(s: backing_file as String, prefix: "/") {
+                NotExplained { reason: concat("a-loop-backing-file-is-not-an-absolute-path:", device, ":", backing_file) as std.types.NonEmptyStr }
+              } else {
+                match held_by_explained(backing_file) {
+                  std.optional.Present { value: holder_reason } => NotExplained { reason: concat("a-loop-backing-file-is-held-by-a-mount-that-is-not-explained:", device, ":", backing_file, ":", holder_reason) as std.types.NonEmptyStr }
+                  std.optional.Absent => ExplainedRam
+                }
+              }
+          }
+        }
+    }
+  }
+}
+
+fn unexplained_mount_reason(entry: extdeps.linux.proc_mountinfo.MountinfoEntry) -> std.types.NonEmptyStr {
+  concat("a-mount-is-not-explained:", entry.mount_point, ":", entry.fs_type, ":", entry.mount_source) as std.types.NonEmptyStr
+}
+
+fn mount_explain_once(entries: std.types.List<extdeps.linux.proc_mountinfo.MountinfoEntry>, backings: std.types.List<LoopBacking>, holders: std.types.List<Int>, entry: extdeps.linux.proc_mountinfo.MountinfoEntry) -> MountExplain {
+  let holder_now = path =>
+    match extdeps.linux.proc_mountinfo.mountinfo_mount_holding(entries: entries, path: path) {
+      extdeps.linux.proc_mountinfo.MountHolds { entry: h } => if any(holders, id => h.mount_id == id) { std.optional.Absent } else { std.optional.Present { value: "the-holding-mount-is-not-explained-as-holding-files" as std.types.NonEmptyStr } }
+      extdeps.linux.proc_mountinfo.MountHoldsNone => std.optional.Present { value: "the path is held by no mount" as std.types.NonEmptyStr }
+      extdeps.linux.proc_mountinfo.MountVisibilityUnresolved { cause: c } => std.optional.Present { value: c }
+    }
+  match mount_category(entry: entry) {
+    CategoryRamOrPseudo => ExplainedRam
+    CategoryKernelInterfaceFilesystem => ExplainedKernelInterface
+    CategoryReadOnlyImageMedium { device } => ExplainedOpticalMedium { device }
+    CategoryLoop { device } => loop_backing_explain(backings: backings, device: device, held_by_explained: holder_now)
+    CategoryOverlay =>
+      let composition = overlay_composition(options: entry.super_options)
+      if count(composition.gaps) > 0 { NotExplained { reason: concat("an-overlay-mount-in-the-table-leaves-a-gap:", entry.mount_point, ":", join_open_reasons(composition.gaps)) as std.types.NonEmptyStr } }
+      else if count(composition.lowers) == 0 { NotExplained { reason: concat("no-ordinary-lower-layer-read-from-overlay:", entry.mount_point) as std.types.NonEmptyStr } }
+      else {
+        let bad_layer = fold(concat_layers(left: composition.lowers, right: composition.others), init: std.optional.Absent, f: (acc, layer) =>
+          match acc {
+            std.optional.Present { value: r } => std.optional.Present { value: r }
+            std.optional.Absent =>
+              if !starts_with(s: layer as String, prefix: "/") { std.optional.Present { value: concat("an-overlay-layer-is-not-an-absolute-path:", entry.mount_point, ":", layer) as std.types.NonEmptyStr } }
+              else { match holder_now(layer) { std.optional.Present { value: why } => std.optional.Present { value: concat("an-overlay-layer-is-not-held-by-an-explained-mount:", entry.mount_point, ":", layer, ":", why) as std.types.NonEmptyStr } std.optional.Absent => std.optional.Absent } }
+          })
+        match bad_layer { std.optional.Present { value: r } => NotExplained { reason: r } std.optional.Absent => ExplainedRam }
+      }
+    CategoryDeviceNameMismatch { source, number } => NotExplained { reason: concat("a-device-mount-name-and-number-disagree:", entry.mount_point, ":", source, ":", number) as std.types.NonEmptyStr }
+    CategoryRamDevice { device } => NotExplained { reason: unexplained_mount_reason(entry: entry) }
+    CategoryBlockDevice { source } => NotExplained { reason: unexplained_mount_reason(entry: entry) }
+    CategoryOther => NotExplained { reason: unexplained_mount_reason(entry: entry) }
+  }
+}
+
+fn concat_layers(left: std.types.List<std.types.NonEmptyStr>, right: std.types.List<std.types.NonEmptyStr>) -> std.types.List<std.types.NonEmptyStr> {
+  fold(right, init: left, f: (acc, x) => list_push(acc, x))
+}
+
+fn join_open_reasons(reasons: std.types.List<std.types.NonEmptyStr>) -> std.types.NonEmptyStr {
+  let joined = fold(reasons, init: std.optional.Absent, f: (acc, reason) => match acc { std.optional.Absent => std.optional.Present { value: reason } std.optional.Present { value: v } => std.optional.Present { value: concat(v, ",", reason) as std.types.NonEmptyStr } })
+  match joined { std.optional.Present { value: v } => v std.optional.Absent => "no-reasons-collected" as std.types.NonEmptyStr }
+}
+
+type ExplainProgress { explained: std.types.List<Int>, holders: std.types.List<Int>, done: Bool }
+
+fn explain_pass(progress: ExplainProgress, entries: std.types.List<extdeps.linux.proc_mountinfo.MountinfoEntry>, backings: std.types.List<LoopBacking>) -> ExplainProgress {
+  if progress.done {
+    progress
+  } else {
+    let grown = fold(entries, init: ExplainProgress { explained: progress.explained, holders: progress.holders, done: false }, f: (acc, entry) =>
+      if any(acc.explained, id => entry.mount_id == id) { acc }
+      else {
+        match mount_explain_once(entries: entries, backings: backings, holders: acc.holders, entry: entry) {
+          ExplainedRam => ExplainProgress { explained: list_push(acc.explained, entry.mount_id), holders: list_push(acc.holders, entry.mount_id), done: false }
+          ExplainedOpticalMedium { device: _ } => ExplainProgress { explained: list_push(acc.explained, entry.mount_id), holders: list_push(acc.holders, entry.mount_id), done: false }
+          ExplainedKernelInterface => ExplainProgress { explained: list_push(acc.explained, entry.mount_id), holders: acc.holders, done: false }
+          NotExplained { reason: _ } => acc
+        }
+      })
+    if count(grown.explained) == count(progress.explained) && count(grown.holders) == count(progress.holders) {
+      ExplainProgress { explained: grown.explained, holders: grown.holders, done: true }
+    } else {
+      grown
+    }
+  }
+}
+
+fn explain_rounds(entries: std.types.List<extdeps.linux.proc_mountinfo.MountinfoEntry>, backings: std.types.List<LoopBacking>) -> ExplainProgress {
+  fold(entries, init: ExplainProgress { explained: [], holders: [], done: false }, f: (acc, _) => explain_pass(progress: acc, entries: entries, backings: backings))
+}
+
+fn unexplained_mount_reasons(entries: std.types.List<extdeps.linux.proc_mountinfo.MountinfoEntry>, backings: std.types.List<LoopBacking>, progress: ExplainProgress) -> std.types.List<std.types.NonEmptyStr> {
+  fold(entries, init: [] as std.types.List<std.types.NonEmptyStr>, f: (acc, entry) =>
+    if any(progress.explained, id => entry.mount_id == id) { acc }
+    else { match mount_explain_once(entries: entries, backings: backings, holders: progress.holders, entry: entry) { NotExplained { reason: reason } => list_push(acc, reason) _ => acc } })
+}
+
+fn optical_medium_devices(entries: std.types.List<extdeps.linux.proc_mountinfo.MountinfoEntry>, explained: std.types.List<Int>) -> std.types.List<std.types.NonEmptyStr> {
+  dedupe_open_reasons(fold(entries, init: [] as std.types.List<std.types.NonEmptyStr>, f: (acc, entry) =>
+    if !any(explained, id => entry.mount_id == id) { acc }
+    else { match mount_category(entry: entry) { CategoryReadOnlyImageMedium { device } => list_push(acc, device) _ => acc } }))
+}
+
+fn root_source_is_disk_block(source: std.types.NonEmptyStr) -> Bool {
+  starts_with(s: source, prefix: running_system_device_prefix) &&
+  !(starts_with(s: source, prefix: running_system_loop_device_prefix) && running_system_is_digit_device_name(name: running_system_after_prefix(text: source, prefix: running_system_loop_device_prefix))) &&
+  !(starts_with(s: source, prefix: running_system_optical_device_prefix) && running_system_is_digit_device_name(name: running_system_after_prefix(text: source, prefix: running_system_optical_device_prefix))) &&
+  !(starts_with(s: source, prefix: running_system_zram_device_prefix) && running_system_is_digit_device_name(name: running_system_after_prefix(text: source, prefix: running_system_zram_device_prefix)))
+}
+
+fn boot_root_standing(backings: std.types.List<LoopBacking>, mounts: MountTableReading) -> BootRootStanding {
+  match mounts {
+    MountTableUnread { why: w } => BootRootUndetermined { why: w }
+    MountTableEntries { entries: es } =>
+      match extdeps.linux.proc_mountinfo.mountinfo_mount_holding(entries: es, path: "/" as std.types.NonEmptyStr) {
+        extdeps.linux.proc_mountinfo.MountHoldsNone => BootRootUndetermined { why: "no mount in the table holds the root path" as std.types.NonEmptyStr }
+        extdeps.linux.proc_mountinfo.MountVisibilityUnresolved { cause: c } => BootRootUndetermined { why: c }
+        extdeps.linux.proc_mountinfo.MountHolds { entry: root } =>
+          if root_source_is_disk_block(source: root.mount_source as std.types.NonEmptyStr) {
+            RootOnBlockDevice { source: root.mount_source as std.types.NonEmptyStr }
+          } else {
+            let progress = explain_rounds(entries: es, backings: backings)
+            let unexplained = unexplained_mount_reasons(entries: es, backings: backings, progress: progress)
+            if count(unexplained) > 0 { BootRootUndetermined { why: join_open_reasons(reasons: dedupe_open_reasons(reasons: unexplained)) } }
+            else {
+              let mediums = optical_medium_devices(entries: es, explained: progress.explained)
+              if count(mediums) > 0 { OnlyRamAndOpticalMediumMounted { devices: mediums } }
+              else { NothingOutsideRamMounted }
+            }
+          }
+      }
+  }
+}
+
+fn dedupe_open_reasons(reasons: std.types.List<std.types.NonEmptyStr>) -> std.types.List<std.types.NonEmptyStr> {
+  fold(reasons, init: [] as std.types.List<std.types.NonEmptyStr>, f: (acc, reason) => if any(acc, kept => kept == reason) { acc } else { list_push(acc, reason) })
+}
+
+fn reader_start_interval(reader_uptime_at_host_read_issue: std.measure.Millisecond, reader_uptime_at_host_read_answer: std.measure.Millisecond, host_uptime: std.measure.Millisecond) -> ImageStartInterval {
+  let host_floor_millis = std.measure.millisecond(count: std.measure.second_count(s: std.measure.millisecond_to_second_floor(m: host_uptime)) * std.measure.milliseconds_per_second())
+  match std.measure.measure_sub(a: reader_uptime_at_host_read_answer, b: host_floor_millis) {
+    std.measure.MeasureDifference { value: latest_bound } =>
+      match std.measure.measure_sub(a: reader_uptime_at_host_read_issue, b: std.measure.millisecond(count: std.measure.millisecond_count(m: host_floor_millis) + std.measure.milliseconds_per_second() + running_system_uptime_quantization_millis)) {
+        std.measure.MeasureDifference { value: earliest } => StartIntervalBounded { earliest: earliest, latest: std.measure.millisecond(count: std.measure.millisecond_count(m: latest_bound) + running_system_uptime_quantization_millis) }
+        std.measure.MeasureSubtrahendExceedsMinuend => StartIntervalOpenBelow { latest: std.measure.millisecond(count: std.measure.millisecond_count(m: latest_bound) + running_system_uptime_quantization_millis) }
+      }
+    std.measure.MeasureSubtrahendExceedsMinuend => StartIntervalRefusedBelowReaderClockStart { why: "the host uptime exceeds the reader clock age at the host read answer" as std.types.NonEmptyStr }
+  }
+}
+
+fn image_start_verdict(reader_at_boot_issue: ReaderClockPoint, reader_at_host_read_issue: ReaderClockPoint, reader_at_host_read_answer: ReaderClockPoint, host_uptime: UptimeReading) -> ImageStartVerdict {
+  match reader_at_boot_issue {
+    ReaderClockPointUnread { why: why } => StartReadingUnread { why: why }
+    ReaderClockPointRead { uptime: issued, boot_id: issue_boot } =>
+      match reader_at_host_read_issue {
+        ReaderClockPointUnread { why: why } => StartReadingUnread { why: why }
+        ReaderClockPointRead { uptime: read_issue, boot_id: read_issue_boot } =>
+          match reader_at_host_read_answer {
+            ReaderClockPointUnread { why: why } => StartReadingUnread { why: why }
+            ReaderClockPointRead { uptime: answer, boot_id: answer_boot } =>
+              if (issue_boot.boot_id as String) != (read_issue_boot.boot_id as String) || (read_issue_boot.boot_id as String) != (answer_boot.boot_id as String) {
+                StartUndecided { why: "the reader's boot id changed between the boot issue and the reading" as std.types.NonEmptyStr }
+              } else if !std.measure.measure_le(a: issued, b: answer) {
+                StartUndecided { why: "the reader clock answer predates its issue reading" as std.types.NonEmptyStr }
+              } else if !std.measure.measure_le(a: issued, b: read_issue) || !std.measure.measure_le(a: read_issue, b: answer) {
+                StartUndecided { why: "the reader clock points are out of order" as std.types.NonEmptyStr }
+              } else {
+                match host_uptime {
+                  UptimeUnread { why: why } => StartReadingUnread { why: why }
+                  UptimeRead { uptime: u } =>
+                    match reader_start_interval(reader_uptime_at_host_read_issue: read_issue, reader_uptime_at_host_read_answer: answer, host_uptime: u) {
+                      StartIntervalRefusedBelowReaderClockStart { why: _ } => ImageStartsBeforeBootIssued
+                      StartIntervalBounded { earliest: earliest, latest: latest } =>
+                        if !std.measure.measure_le(a: issued, b: std.measure.millisecond(count: std.measure.millisecond_count(m: latest) + running_system_uptime_quantization_millis)) {
+                          ImageStartsBeforeBootIssued
+                        } else if std.measure.millisecond_count(m: earliest) >= running_system_uptime_quantization_millis && std.measure.measure_le(a: issued, b: std.measure.millisecond(count: std.measure.millisecond_count(m: earliest) - running_system_uptime_quantization_millis)) {
+                          StartFollowsBootIssueEstablished
+                        } else {
+                          StartUndecided { why: "the start interval spans the boot issue" as std.types.NonEmptyStr }
+                        }
+                      StartIntervalOpenBelow { latest: latest } =>
+                        if !std.measure.measure_le(a: issued, b: std.measure.millisecond(count: std.measure.millisecond_count(m: latest) + running_system_uptime_quantization_millis)) {
+                          ImageStartsBeforeBootIssued
+                        } else {
+                          StartUndecided { why: "the earliest possible start predates the reader clock start" as std.types.NonEmptyStr }
+                        }
+                    }
+                }
+              }
+          }
+      }
+  }
+}
+
+data running_system_image_marker_presence_command: extdeps.exec.command.ArgvCommand = extdeps.posix.test_utility.test_exists_command(path: gunbc.host.host_image_manifest.host_image_marker_path as String)
+
+data running_system_image_marker_command: extdeps.exec.command.ArgvCommand = extdeps.tools.gnu_coreutils.cat_command(path: gunbc.host.host_image_manifest.host_image_marker_path as String)
+
+data running_system_image_marker_line_prefix: String = concat(gunbc.host.host_image_manifest.host_image_marker_tag as String, gunbc.host.host_image_manifest.host_image_marker_field_separator as String)
+
+data running_system_image_marker_newline: String = "\n"
+
+type ImageMarkerReading
+  = MarkerRead { content: String }
+  | MarkerNotThere
+  | MarkerUnreadable { reason: std.types.NonEmptyStr }
+
+type ImageMarkerVerdict
+  = ImageMarkerMatches
+  | ImageMarkerNoMarker
+  | ImageMarkerOtherImage { digest: std.types.NonEmptyStr }
+  | ImageMarkerUnreadable { reason: std.types.NonEmptyStr }
+
+fn image_marker_reading(presence_leg: gunbc.host_command_binding.HostLeg, content_leg: gunbc.host_command_binding.HostLeg) -> ImageMarkerReading {
+  match presence_leg {
+    gunbc.host_command_binding.LegNotDispatched { reason: r } => MarkerUnreadable { reason: r as std.types.NonEmptyStr }
+    gunbc.host_command_binding.LegUnanswered { cause: c } => MarkerUnreadable { reason: c as std.types.NonEmptyStr }
+    gunbc.host_command_binding.LegAnswered { exit_code: e, stdout: _, stderr: err } =>
+      if e == 0 {
+        match content_leg {
+          gunbc.host_command_binding.LegNotDispatched { reason: r } => MarkerUnreadable { reason: r as std.types.NonEmptyStr }
+          gunbc.host_command_binding.LegUnanswered { cause: c } => MarkerUnreadable { reason: c as std.types.NonEmptyStr }
+          gunbc.host_command_binding.LegAnswered { exit_code: ce, stdout: out, stderr: cerr } =>
+            if ce != 0 {
+              MarkerUnreadable { reason: concat("the marker content command answered with a non-zero exit:", cerr) as std.types.NonEmptyStr }
+            } else {
+              MarkerRead { content: out }
+            }
+        }
+      } else if e == 1 {
+        MarkerNotThere
+      } else {
+        MarkerUnreadable { reason: concat("the marker presence command answered with a non-zero exit:", err) as std.types.NonEmptyStr }
+      }
+  }
+}
+
+fn image_marker_content_digest(content: String) -> std.types.NonEmptyStr? {
+  let body = if ends_with(s: content, suffix: running_system_image_marker_newline) { substring(s: content, start: 0, end: string_length(s: content) - 1) } else { content }
+  if string_contains(s: body, pattern: running_system_image_marker_newline) {
+    std.optional.Absent
+  } else if !starts_with(s: body, prefix: running_system_image_marker_line_prefix) {
+    std.optional.Absent
+  } else {
+    let digest = text_after_prefix(text: body, prefix: running_system_image_marker_line_prefix)
+    if std.content_hash.lower_hex_16(value: digest) { std.optional.Present { value: digest as std.types.NonEmptyStr } } else { std.optional.Absent }
+  }
+}
+
+fn image_marker_verdict(reading: ImageMarkerReading, expected_digest: std.types.NonEmptyStr) -> ImageMarkerVerdict {
+  match reading {
+    MarkerNotThere => ImageMarkerNoMarker
+    MarkerUnreadable { reason: r } => ImageMarkerUnreadable { reason: r }
+    MarkerRead { content: c } =>
+      match image_marker_content_digest(content: c) {
+        std.optional.Absent => ImageMarkerUnreadable { reason: "the marker content is not exactly the tag, one space and sixteen lower-case hexadecimal digits" as std.types.NonEmptyStr }
+        std.optional.Present { value: d } => if d == expected_digest { ImageMarkerMatches } else { ImageMarkerOtherImage { digest: d } }
+      }
+  }
+}
+
+type RunningSystemEvidenceReceipt sole_constructor { mountinfo_text: String, loop_backings: std.types.List<LoopBacking>, standing: BootRootStanding, marker: ImageMarkerVerdict }
+
+fn running_system_evidence_receipt(mount_leg: gunbc.host_command_binding.HostLeg, backings: std.types.List<LoopBacking>, marker: ImageMarkerVerdict) -> RunningSystemEvidenceReceipt {
+  let text = match mount_leg {
+    gunbc.host_command_binding.LegAnswered { exit_code: _, stdout: out, stderr: _ } => out
+    gunbc.host_command_binding.LegUnanswered { cause: _ } => ""
+    gunbc.host_command_binding.LegNotDispatched { reason: _ } => ""
+  }
+  RunningSystemEvidenceReceipt { mountinfo_text: text, loop_backings: backings, standing: boot_root_standing(backings: backings, mounts: mount_table_reading(leg: mount_leg)), marker: marker }
+}

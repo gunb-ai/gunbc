@@ -90,14 +90,74 @@ type NetworkInstallCiVerdict {
 type NetworkInstallCiRouting
   = NetworkInstallCiRouted { lookup: product.host_identity.HostIdentity, executor: product.host_identity.HostIdentity }
   | NetworkInstallCiConflated { refusal: String }
+  | NetworkInstallCiExecutorOffEdge { refusal: String }
 
 fn network_install_ci_identity_route(host: product.host_identity.HostIdentity, install_unit: product.host_identity.HostIdentity) -> NetworkInstallCiRouting {
   if (host as String) == (install_unit as String) {
     NetworkInstallCiConflated {
       refusal: network_install_ci_conflation_refusal(host: host, install_unit: install_unit),
     }
+  } else if (host as String) != (gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_host as String) {
+    NetworkInstallCiExecutorOffEdge {
+      refusal: network_install_ci_executor_off_edge_refusal(executor: host, edge: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_host),
+    }
   } else {
     NetworkInstallCiRouted { lookup: install_unit, executor: host }
+  }
+}
+
+fn network_install_ci_executor_off_edge_refusal(executor: product.host_identity.HostIdentity, edge: product.host_identity.HostIdentity) -> String {
+  join(
+    [
+      "network-install: the executor ",
+      executor as String,
+      " is not the site PXE edge host ",
+      edge as String,
+      "; the install store, the unit hold and the completion journal live on the edge, so a dispatch from any other executor would lock and record the machine twice",
+    ],
+    "",
+  )
+}
+
+fn network_install_ci_observed_hostname() -> std.optional.Optional<std.types.NonEmptyStr> {
+  let read = extdeps.tools.hostname.os.Hostname.ReadShort()
+  if read.success { std.optional.Present { value: read.value as std.types.NonEmptyStr } } else { std.optional.Absent }
+}
+
+fn network_install_ci_store_host_refusal(executor: product.host_identity.HostIdentity, decision: gunbc.host.managed_host_unit_hold.UnitHoldStoreExecutorDecision) -> std.types.NonEmptyStr {
+  let edge = gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_host
+  let detail = match decision {
+    gunbc.host.managed_host_unit_hold.UnitHoldExecutorIsStoreHost { observed: _ } => ""
+    gunbc.host.managed_host_unit_hold.UnitHoldExecutorElsewhere { observed: observed, store_host: _, allocated: allocated } =>
+      join(["this process observes its own host as ", observed as String, ", while the edge host ", edge as String, " is allocated the hostname ", allocated as String], "")
+    gunbc.host.managed_host_unit_hold.UnitHoldStoreHostUnallocated { store_host: store_host } =>
+      join(["the edge host ", store_host as String, " has no hostname allocated in gunbc.hostname_allocation, so this process cannot establish that it runs there"], "")
+    gunbc.host.managed_host_unit_hold.UnitHoldExecutorUnread { store_host: _ } =>
+      "this process could not read its own short hostname, so it cannot establish that it runs on the edge"
+  }
+  join(
+    [
+      "network-install: ",
+      detail,
+      "; the install store, the unit hold and the completion journal live on the site PXE edge host ",
+      edge as String,
+      ", so a dispatch run elsewhere would lock and record the machine twice; nothing was read or written",
+    ],
+    "",
+  )
+}
+
+fn network_install_ci_store_host_gate(executor: product.host_identity.HostIdentity, observed: std.optional.Optional<std.types.NonEmptyStr>) -> std.optional.Optional<std.types.NonEmptyStr> {
+  let decision = gunbc.host.managed_host_unit_hold.unit_hold_store_host_decision(
+    store_host: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_host as std.types.NonEmptyStr,
+    observed: match observed {
+      std.optional.Present { value: value } => std.optional.Present { value: value as String }
+      std.optional.Absent => std.optional.Absent
+    },
+  )
+  match decision {
+    gunbc.host.managed_host_unit_hold.UnitHoldExecutorIsStoreHost { observed: _ } => std.optional.Absent
+    _ => std.optional.Present { value: network_install_ci_store_host_refusal(executor: executor, decision: decision) }
   }
 }
 
@@ -559,8 +619,15 @@ fn network_install_ci_open_identity(dispatch_id: std.types.NonEmptyStr, decided_
           std.optional.Present { value: unit } => match network_install_ci_identity_route(host: executor, install_unit: unit) {
             NetworkInstallCiConflated { refusal: refusal } =>
               CiOpeningRefusal { reason: refusal, dispatch_id: std.optional.Present { value: dispatch_id } }
+            NetworkInstallCiExecutorOffEdge { refusal: refusal } =>
+              CiOpeningRefusal { reason: refusal, dispatch_id: std.optional.Present { value: dispatch_id } }
             NetworkInstallCiRouted { lookup: lookup, executor: routed } =>
-              CiOpeningReady { host: lookup, executor: routed, dispatch_id: dispatch_id, decided_at: decided_at }
+              match network_install_ci_store_host_gate(executor: routed, observed: network_install_ci_observed_hostname()) {
+                std.optional.Present { value: refusal } =>
+                  CiOpeningRefusal { reason: refusal as String, dispatch_id: std.optional.Present { value: dispatch_id } }
+                std.optional.Absent =>
+                  CiOpeningReady { host: lookup, executor: routed, dispatch_id: dispatch_id, decided_at: decided_at }
+              }
           }
         }
       }

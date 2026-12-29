@@ -103,6 +103,8 @@ fn dc_enum_derive_binding_row(coproduct: v2.std.node.Node) -> v2.std.node.Edge {
 
 fn dc_enum_nongeneric(name: String, coproduct: v2.std.node.Node, variants: List<v2.std.node.Node>) -> v2.std.node.Node {
   dc_conj(children: [
+    dc_pos(target: dc_nil()),
+    dc_pos(target: dc_nil()),
     dc_enum_derive_binding_row(coproduct: coproduct),
     dc_pos(target: dc_atom(s: name)),
     dc_pos(target: dc_variant_block(variants: variants))
@@ -111,6 +113,8 @@ fn dc_enum_nongeneric(name: String, coproduct: v2.std.node.Node, variants: List<
 
 fn dc_enum_generic(name: String, coproduct: v2.std.node.Node, params: List<String>, variants: List<v2.std.node.Node>) -> v2.std.node.Node {
   dc_conj(children: [
+    dc_pos(target: dc_nil()),
+    dc_pos(target: dc_nil()),
     dc_enum_derive_binding_row(coproduct: coproduct),
     dc_pos(target: dc_atom(s: name)),
     dc_pos(target: dc_generic_params(params: params)),
@@ -120,6 +124,8 @@ fn dc_enum_generic(name: String, coproduct: v2.std.node.Node, params: List<Strin
 
 fn dc_struct_nongeneric(name: String, fields: List<v2.std.node.Node>) -> v2.std.node.Node {
   dc_conj(children: [
+    dc_pos(target: dc_nil()),
+    dc_pos(target: dc_nil()),
     dc_pos(target: dc_derive_attr(binding: v2.extdeps.languages.rust.rust_decl_struct_derive_binding())),
     dc_pos(target: dc_atom(s: name)),
     dc_pos(target: dc_field_block(fields: fields))
@@ -128,6 +134,8 @@ fn dc_struct_nongeneric(name: String, fields: List<v2.std.node.Node>) -> v2.std.
 
 fn dc_struct_generic(name: String, params: List<String>, fields: List<v2.std.node.Node>) -> v2.std.node.Node {
   dc_conj(children: [
+    dc_pos(target: dc_nil()),
+    dc_pos(target: dc_nil()),
     dc_pos(target: dc_derive_attr(binding: v2.extdeps.languages.rust.rust_decl_struct_derive_binding())),
     dc_pos(target: dc_atom(s: name)),
     dc_pos(target: dc_generic_params(params: params)),
@@ -356,7 +364,9 @@ test fn dc_structs_covered_holds() -> Bool {
 }
 
 test fn dc_golden_discriminates_holds() -> Bool {
-  !dc_enum_matches(emitted: dc_bool_emitted(), golden: dc_execmode_golden)
+  dc_enum_matches(emitted: dc_bool_emitted(), golden: dc_bool_golden)
+    && dc_struct_matches(emitted: dc_spw_emitted(), golden: dc_spw_golden)
+    && !dc_enum_matches(emitted: dc_bool_emitted(), golden: dc_execmode_golden)
     && !dc_enum_matches(emitted: dc_bool_emitted(), golden: concat(extdeps.languages.rust.emit.rust_enum_derives_copy, "\npub enum Bool { True, FALSE }"))
     && !v2.test.claim.emit.decl_emit_consolidated.dc_struct_matches(emitted: v2.test.claim.emit.decl_emit_consolidated.dc_spw_emitted(), golden: concat(extdeps.languages.rust.emit.rust_struct_derives, "\npub struct StructuralPropertyWitness { pub property: Symbol, pub evidence: NODE }"))
     && !dc_enum_matches(emitted: dc_bool_emitted(), golden: "enum Bool { True, False }")

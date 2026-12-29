@@ -1,0 +1,79 @@
+module extdeps.fix.fix_messages
+
+
+
+data new_order_single_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
+      module_path: "extdeps.fix.fix_messages",
+      decl_name: "NewOrderSingle",
+      field: std.decl_ref.WholeDeclaration
+    }
+  },
+  first_citation: extdeps.fix.fix_latest.fix_latest_source_address,
+  further_citations: [extdeps.fix.fix_latest.fix_latest_licence_address]
+}
+
+data execution_report_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
+      module_path: "extdeps.fix.fix_messages",
+      decl_name: "ExecutionReport",
+      field: std.decl_ref.WholeDeclaration
+    }
+  },
+  first_citation: extdeps.fix.fix_latest.fix_latest_source_address,
+  further_citations: [extdeps.fix.fix_latest.fix_latest_licence_address]
+}
+
+data order_cancel_reject_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
+      module_path: "extdeps.fix.fix_messages",
+      decl_name: "OrderCancelReject",
+      field: std.decl_ref.WholeDeclaration
+    }
+  },
+  first_citation: extdeps.fix.fix_latest.fix_latest_source_address,
+  further_citations: [extdeps.fix.fix_latest.fix_latest_licence_address]
+}
+
+type Side
+  = Buy
+  | Sell
+
+type TimeInForce
+  = ImmediateOrCancel
+  | FillOrKill
+  | GoodTillDate
+
+type CxlRejResponseTo
+  = OrderCancelRequest
+  | OrderCancelReplaceRequest
+
+type NewOrderSingle {
+  cl_ord_id: std.types.NonEmptyStr
+  side: extdeps.fix.fix_messages.Side
+  transact_time: std.types.Timestamp
+  order_qty: std.nat.Nat
+  time_in_force: extdeps.fix.fix_messages.TimeInForce?
+  expire_time: std.types.Timestamp?
+}
+
+type ExecutionReport {
+  order_id: std.types.NonEmptyStr
+  exec_id: std.types.NonEmptyStr
+  exec_type: extdeps.fix.exec_type.ExecType
+  ord_status: extdeps.fix.ord_status.OrdStatus
+  side: extdeps.fix.fix_messages.Side
+  leaves_qty: std.nat.Nat
+  cum_qty: std.nat.Nat
+}
+
+type OrderCancelReject {
+  order_id: std.types.NonEmptyStr
+  cl_ord_id: std.types.NonEmptyStr
+  orig_cl_ord_id: std.types.NonEmptyStr
+  ord_status: extdeps.fix.ord_status.OrdStatus
+  cxl_rej_response_to: extdeps.fix.fix_messages.CxlRejResponseTo
+}
