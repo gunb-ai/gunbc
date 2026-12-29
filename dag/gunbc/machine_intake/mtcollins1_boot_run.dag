@@ -7,6 +7,11 @@ data mtcollins1_boot_label: String = "mtcollins1 boot"
 
 data mtcollins1_sol_collector_executable: std.types.NonEmptyStr = "ipmitool"
 
+data mtcollins1_sol_capture_subject: gunbc.machine_intake.sol_capture.SolCaptureSubject = gunbc.machine_intake.sol_capture.SolCaptureSubject {
+  label: mtcollins1_boot_label,
+  endpoint: gunbc.machine_intake.megarac_boot_diagnostic_bundle.megarac_ipmi_endpoint(row: gunbc.machine_intake.mtcollins1_boot_row.mtcollins1_boot_row_value),
+}
+
 data mtcollins1_boot_artifact_glob: String = "artifacts/mtcollins1-boot-*"
 
 data mtcollins1_boot_receipt_path: String = "artifacts/mtcollins1-boot-receipt.txt"
@@ -65,132 +70,36 @@ fn mtcollins1_boot_step_timeout_minutes() -> std.measure.Minute {
   std.measure.minute(count: (secs + 59) / 60)
 }
 
-fn proc_stat_after_comm(stat: String) -> List<String> {
-  match split(s: stat, delimiter: ") ").last() {
-    std.optional.Absent => []
-    std.optional.Present { value: rest } => filter(split(s: std.algebra.trim(s: rest), delimiter: " "), w => w != "")
-  }
-}
-
-fn proc_stat_is_zombie(fields: List<String>) -> Bool {
-  match fields.first() { std.optional.Present { value: st } => st == "Z"  std.optional.Absent => false }
-}
-
-type ProcReadOutcome
-  = ProcRead { content: String }
-  | ProcReadRefused { kind: String }
-
-fn proc_read_outcome(success: Bool, content: String, error_kind: String) -> gunbc.machine_intake.mtcollins1_boot_run.ProcReadOutcome {
-  if success { gunbc.machine_intake.mtcollins1_boot_run.ProcRead { content: content } } else { gunbc.machine_intake.mtcollins1_boot_run.ProcReadRefused { kind: error_kind } }
-}
-
-fn proc_read_refused_text(what: String, kind: String) -> String {
-  join([what, " could not be read (", extdeps.filesystem.filesystem_io.filesystem_failure_kind_text(observed: kind), ")"], "")
-}
-
-type SolCollectorObservation
-  = SolCollectorHeld
-  | SolCollectorExited { evidence: SolExitEvidence }
-  | SolCollectorUnrecorded
-  | SolCollectorUnobservable { cause: String }
-  | SolCollectorPathUnset
-
-type SolExitEvidence
-  = SolExitPidGone
-  | SolExitPidReused
-  | SolExitZombie
-
-fn sol_collector_observation_of(pid_path_set: Bool, pid_file: ProcReadOutcome, stat: ProcReadOutcome, cmdline: ProcReadOutcome) -> SolCollectorObservation {
-  if !pid_path_set {
-    SolCollectorPathUnset
-  } else {
-    match pid_file {
-      gunbc.machine_intake.mtcollins1_boot_run.ProcReadRefused { kind: k } =>
-        if k == "not_found" { gunbc.machine_intake.mtcollins1_boot_run.SolCollectorUnrecorded } else { gunbc.machine_intake.mtcollins1_boot_run.SolCollectorUnobservable { cause: gunbc.machine_intake.mtcollins1_boot_run.proc_read_refused_text(what: "the pid file", kind: k) } }
-      ProcRead { content: c } =>
-        match gunbc.owned_process.owned_process_record(content: c) {
-          gunbc.owned_process.OwnedUnrecorded { detail: _ } => SolCollectorUnrecorded
-          gunbc.owned_process.OwnedRecorded { pid: _, start_time: recorded } =>
-            match stat {
-              gunbc.machine_intake.mtcollins1_boot_run.ProcReadRefused { kind: k } =>
-                if k == "not_found" { gunbc.machine_intake.mtcollins1_boot_run.SolCollectorExited { evidence: gunbc.machine_intake.mtcollins1_boot_run.SolExitPidGone } } else { gunbc.machine_intake.mtcollins1_boot_run.SolCollectorUnobservable { cause: gunbc.machine_intake.mtcollins1_boot_run.proc_read_refused_text(what: "the recorded pid's /proc stat", kind: k) } }
-              ProcRead { content: st } => {
-                let fields = proc_stat_after_comm(stat: st)
-                match fields.skip(n: 19).first() {
-                  std.optional.Absent => SolCollectorUnobservable { cause: "the recorded pid's /proc stat did not parse (no start-time field)" }
-                  std.optional.Present { value: live_start } =>
-                    if live_start != recorded {
-                      SolCollectorExited { evidence: SolExitPidReused }
-                    } else if proc_stat_is_zombie(fields: fields) {
-                      SolCollectorExited { evidence: SolExitZombie }
-                    } else {
-                      match cmdline {
-                        gunbc.machine_intake.mtcollins1_boot_run.ProcReadRefused { kind: k } =>
-                          if k == "not_found" { gunbc.machine_intake.mtcollins1_boot_run.SolCollectorExited { evidence: gunbc.machine_intake.mtcollins1_boot_run.SolExitPidGone } } else { gunbc.machine_intake.mtcollins1_boot_run.SolCollectorUnobservable { cause: gunbc.machine_intake.mtcollins1_boot_run.proc_read_refused_text(what: "the recorded pid's /proc cmdline", kind: k) } }
-                        ProcRead { content: cl } =>
-                          if string_contains(s: cl, pattern: "ipmitool") { SolCollectorHeld } else { SolCollectorUnobservable { cause: "the recorded pid carries the recorded start time but its cmdline names no ipmitool" } }
-                      }
-                    }
-                }
-              }
-            }
-        }
-    }
-  }
-}
-
-fn mtcollins1_sol_collector_observe(pid_path: String) -> SolCollectorObservation {
+fn mtcollins1_sol_collector_observe(pid_path: String) -> gunbc.machine_intake.sol_capture.SolCollectorObservation {
   if pid_path == "" {
-    SolCollectorPathUnset
+    gunbc.machine_intake.sol_capture.SolCollectorPathUnset
   } else {
     let pid_read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: pid_path)
-    let pid_file = gunbc.machine_intake.mtcollins1_boot_run.proc_read_outcome(success: pid_read.success, content: pid_read.content, error_kind: pid_read.error_kind)
+    let pid_file = gunbc.machine_intake.sol_capture.proc_read_outcome(success: pid_read.success, content: pid_read.content, error_kind: pid_read.error_kind)
     match pid_file {
-      ProcRead { content: c } =>
+      gunbc.machine_intake.sol_capture.ProcRead { content: c } =>
         match gunbc.owned_process.owned_process_record(content: c) {
           gunbc.owned_process.OwnedRecorded { pid: pid, start_time: _ } => {
             let stat = extdeps.filesystem.filesystem_io.Filesystem.Read(path: concat("/proc/", concat(pid, "/stat")))
             let cmdline = extdeps.filesystem.filesystem_io.Filesystem.Read(path: concat("/proc/", concat(pid, "/cmdline")))
-            sol_collector_observation_of(
+            gunbc.machine_intake.sol_capture.sol_collector_observation_of(
               pid_path_set: true,
               pid_file: pid_file,
-              stat: gunbc.machine_intake.mtcollins1_boot_run.proc_read_outcome(success: stat.success, content: stat.content , error_kind: stat.error_kind),
-              cmdline: gunbc.machine_intake.mtcollins1_boot_run.proc_read_outcome(success: cmdline.success, content: cmdline.content , error_kind: cmdline.error_kind),
+              stat: gunbc.machine_intake.sol_capture.proc_read_outcome(success: stat.success, content: stat.content , error_kind: stat.error_kind),
+              cmdline: gunbc.machine_intake.sol_capture.proc_read_outcome(success: cmdline.success, content: cmdline.content , error_kind: cmdline.error_kind),
             )
           }
-          gunbc.owned_process.OwnedUnrecorded { detail: _ } => SolCollectorUnrecorded
+          gunbc.owned_process.OwnedUnrecorded { detail: _ } => gunbc.machine_intake.sol_capture.SolCollectorUnrecorded
         }
-      gunbc.machine_intake.mtcollins1_boot_run.ProcReadRefused { kind: _ } =>
-        sol_collector_observation_of(pid_path_set: true, pid_file: pid_file, stat: ProcRead { content: "" }, cmdline: ProcRead { content: "" })
+      gunbc.machine_intake.sol_capture.ProcReadRefused { kind: _ } =>
+        gunbc.machine_intake.sol_capture.sol_collector_observation_of(pid_path_set: true, pid_file: pid_file, stat: gunbc.machine_intake.sol_capture.ProcRead { content: "" }, cmdline: gunbc.machine_intake.sol_capture.ProcRead { content: "" })
     }
-  }
-}
-
-fn held_lease_of_collector(observation: SolCollectorObservation) -> std.temporal_effect.HeldLeaseObservedState {
-  match observation {
-    SolCollectorHeld => std.temporal_effect.LeaseRunningExpected
-    SolCollectorExited { evidence: _ } => std.temporal_effect.LeaseRunningPastExpiry
-    SolCollectorUnrecorded => std.temporal_effect.LeaseAbsent
-    SolCollectorUnobservable { cause: _ } => std.temporal_effect.LeaseInaccessible
-    SolCollectorPathUnset => std.temporal_effect.LeaseInaccessible
-  }
-}
-
-fn sol_collector_observation_text(observation: SolCollectorObservation) -> String {
-  match observation {
-    SolCollectorHeld => "the collector is held"
-    SolCollectorExited { evidence: SolExitPidGone } => "the collector has exited (its /proc entry is gone)"
-    SolCollectorExited { evidence: SolExitPidReused } => "the collector has exited (its pid now carries a later start time)"
-    SolCollectorExited { evidence: SolExitZombie } => "the collector has exited (it is a zombie awaiting its supervisor)"
-    SolCollectorUnrecorded => "no collector pid and start time are recorded"
-    SolCollectorUnobservable { cause: c } => concat("the collector's state could not be observed: ", c)
-    SolCollectorPathUnset => "the collector pid path is unset"
   }
 }
 
 fn mtcollins1_boot_sol_is_held(pid_path: String) -> Bool {
   match mtcollins1_sol_collector_observe(pid_path: pid_path) {
-    SolCollectorHeld => true
+    gunbc.machine_intake.sol_capture.SolCollectorHeld => true
     _ => false
   }
 }
@@ -216,29 +125,6 @@ fn mtcollins1_sol_release(
     retry_bound_retries: extdeps.bmc.ipmi.ipmi_retry_bound_retries_word(bound: gunbc.machine_intake.bmc_read_policy.bmc_ipmi_retry_bound()), retry_bound_timeout: extdeps.bmc.ipmi.ipmi_retry_bound_timeout_word(bound: gunbc.machine_intake.bmc_read_policy.bmc_ipmi_retry_bound()), cipher_suite_argv: extdeps.bmc.ipmi.ipmi_cipher_suite_argv(suite: gunbc.machine_intake.mtcollins1_boot_row.mtcollins1_boot_row_value.ipmi_cipher_suite),
   )
   dropped.success
-}
-
-type SolAcquirePlan
-  = SolAcquireRefuse { reason: std.types.NonEmptyStr }
-  | SolAcquireBindHeldCollector
-  | SolAcquireReleaseThenStart
-  | SolAcquireStart
-
-fn sol_acquire_plan(verdict: std.upsert_decision.ObservationVerdict, pid_path: String, capture_path: String) -> SolAcquirePlan {
-  if pid_path == "" {
-    SolAcquireRefuse { reason: "mtcollins1 boot: SOL pid path unset; cannot observe a collector we hold" as std.types.NonEmptyStr }
-  } else if capture_path == "" {
-    SolAcquireRefuse { reason: "mtcollins1 boot: SOL capture path unset; cannot bind a capture to this attempt" as std.types.NonEmptyStr }
-  } else {
-    match verdict {
-      std.upsert_decision.Conflict => SolAcquireRefuse { reason: "mtcollins1 boot: refusing live foreign SOL; not deactivating a session we do not hold" as std.types.NonEmptyStr }
-      std.upsert_decision.Inaccessible => SolAcquireRefuse { reason: "mtcollins1 boot: SOL collector observation is inaccessible" as std.types.NonEmptyStr }
-      std.upsert_decision.UnknownRefused => SolAcquireRefuse { reason: "mtcollins1 boot: SOL lease observation classification unknown" as std.types.NonEmptyStr }
-      std.upsert_decision.Converged => SolAcquireBindHeldCollector
-      std.upsert_decision.Drifted => SolAcquireReleaseThenStart
-      std.upsert_decision.Absent => SolAcquireStart
-    }
-  }
 }
 
 fn mtcollins1_sol_bind_capture_to_attempt(capture_path: String) -> Bool {
@@ -285,17 +171,17 @@ fn mtcollins1_sol_acquire_under_unit_hold(
     std.optional.Absent =>
       std.process.exit_failure(reason: "mtcollins1 boot: BMC is not BmcSecured; refusing SOL acquire")
     std.optional.Present { value: username } =>
-      match sol_acquire_plan(
+      match gunbc.machine_intake.sol_capture.sol_acquire_plan(
         verdict: std.temporal_effect.held_lease_observed_verdict(
-          observed: held_lease_of_collector(observation: mtcollins1_sol_collector_observe(pid_path: pid_path)),
+          observed: gunbc.machine_intake.sol_capture.held_lease_of_collector(observation: mtcollins1_sol_collector_observe(pid_path: pid_path)),
         ),
         pid_path: pid_path,
         capture_path: capture_path,
       ) {
-        SolAcquireRefuse { reason: r } => std.process.exit_failure(reason: r as String)
-        SolAcquireBindHeldCollector =>
+        gunbc.machine_intake.sol_capture.SolAcquireRefuse { reason: r } => std.process.exit_failure(reason: r as String)
+        gunbc.machine_intake.sol_capture.SolAcquireBindHeldCollector =>
           match mtcollins1_sol_adopted_activation(pid_path: pid_path) {
-            SolNotEstablished { failure: f } => std.process.exit_failure(reason: concat(sol_establishment_failure_text(failure: f), "; not binding the capture to an unproven collector"))
+            SolNotEstablished { failure: f } => std.process.exit_failure(reason: concat(gunbc.machine_intake.sol_capture.sol_establishment_failure_text(subject: mtcollins1_sol_capture_subject, failure: f), "; not binding the capture to an unproven collector"))
             SolEstablished { at: _ } =>
           if mtcollins1_sol_bind_capture_to_attempt(capture_path: capture_path) {
             std.process.ExitSuccess
@@ -303,73 +189,14 @@ fn mtcollins1_sol_acquire_under_unit_hold(
             std.process.exit_failure(reason: concat("mtcollins1 boot: a collector is held but the capture at ", capture_path, " could not be bound to this attempt; refusing rather than reading another attempt's lines"))
           }
           }
-        SolAcquireReleaseThenStart => {
+        gunbc.machine_intake.sol_capture.SolAcquireReleaseThenStart => {
           let _cleared = mtcollins1_sol_release(proof: proof, username: username, password_file: password_file)
           mtcollins1_sol_activate_held(proof: proof, username: username, password_file: password_file, pid_path: pid_path, capture_path: capture_path)
         }
-        SolAcquireStart =>
+        gunbc.machine_intake.sol_capture.SolAcquireStart =>
           mtcollins1_sol_activate_held(proof: proof, username: username, password_file: password_file, pid_path: pid_path, capture_path: capture_path)
       }
   }
-}
-
-type SolReceiptEvidence
-  = SolReceiptAbsent
-  | SolReceiptUnread
-  | SolReceiptNotCompared
-  | SolReceiptNamesThis
-  | SolReceiptNotConfirmed
-
-type SolEstablishmentFailure
-  = SolSpawnRefused { exit_code: Int }
-  | SolPidNotPublished
-  | SolPidNotPublishedUnstopped
-  | SolActivateRefused { refusal: extdeps.bmc.ipmi.IpmitoolSolActivateRefusal }
-  | SolSessionRefused { cause: gunbc.machine_intake.megarac_boot_diagnostic_bundle.BmcReadCause }
-  | SolCollectorLeftUnexplained { collector: SolCollectorObservation }
-  | SolClientDiagnosticsUnread { collector: SolCollectorObservation }
-  | SolActivationUnconfirmed { collector: SolCollectorObservation, allowance: std.measure.Second }
-  | SolActivationInstanceUnread
-  | SolActivationReceiptUnwritten
-  | SolEstablishmentClockUnread
-  | SolEstablishmentPaceRefused
-  | SolEstablishmentClockStalled { uptime: std.measure.Millisecond }
-  | SolAdoptedActivationUnproven { collector: SolCollectorObservation, receipt: SolReceiptEvidence }
-
-fn sol_establishment_failure(collector: SolCollectorObservation, client_diagnostics: String, client_read: Bool, at: std.types.NonEmptyStr) -> gunbc.machine_intake.mtcollins1_boot_run.SolEstablishmentFailure {
-  if string_contains(s: client_diagnostics, pattern: gunbc.machine_intake.sol_hold.sol_hold_pid_not_published_unstopped_line) {
-    SolPidNotPublishedUnstopped
-  } else if string_contains(s: client_diagnostics, pattern: gunbc.machine_intake.sol_hold.sol_hold_pid_not_published_line) {
-    SolPidNotPublished
-  } else {
-    match extdeps.bmc.ipmi.ipmitool_sol_activate_refusal(output: client_diagnostics) {
-      std.optional.Present { value: r } => SolActivateRefused { refusal: r }
-      std.optional.Absent =>
-        match gunbc.machine_intake.megarac_boot_diagnostic_bundle.bmc_ipmitool_session_cause(endpoint: gunbc.machine_intake.megarac_boot_diagnostic_bundle.megarac_ipmi_endpoint(row: gunbc.machine_intake.mtcollins1_boot_row.mtcollins1_boot_row_value), at: at, step: "the SOL session", stderr: client_diagnostics) {
-          std.optional.Present { value: c } => SolSessionRefused { cause: c }
-          std.optional.Absent => if client_read { gunbc.machine_intake.mtcollins1_boot_run.SolCollectorLeftUnexplained { collector: collector } } else { gunbc.machine_intake.mtcollins1_boot_run.SolClientDiagnosticsUnread { collector: collector } }
-        }
-    }
-  }
-}
-
-fn sol_establishment_failure_text(failure: SolEstablishmentFailure) -> String {
-  concat("mtcollins1 boot: SOL collector not established: ", match failure {
-    gunbc.machine_intake.mtcollins1_boot_run.SolSpawnRefused { exit_code: e } => concat("the hold could not start it (exit ", concat(to_string(e), ")"))
-    SolPidNotPublished => "its pid and start time could not be published, so the hold stopped the child it had started"
-    SolPidNotPublishedUnstopped => "its pid and start time could not be published, and the child it had started survived TERM and KILL, so an unrecorded collector may still be running"
-    SolActivateRefused { refusal: r } => extdeps.bmc.ipmi.ipmitool_sol_activate_refusal_text(refusal: r)
-    SolSessionRefused { cause: c } => gunbc.machine_intake.megarac_boot_diagnostic_bundle.bmc_read_cause_text(cause: c)
-    gunbc.machine_intake.mtcollins1_boot_run.SolCollectorLeftUnexplained { collector: o } => concat(gunbc.machine_intake.mtcollins1_boot_run.sol_collector_observation_text(observation: o), "; the client named no reason we recognise")
-    gunbc.machine_intake.mtcollins1_boot_run.SolClientDiagnosticsUnread { collector: o } => concat(gunbc.machine_intake.mtcollins1_boot_run.sol_collector_observation_text(observation: o), "; the client diagnostics could not be read, so its reason is not known")
-    gunbc.machine_intake.mtcollins1_boot_run.SolActivationUnconfirmed { collector: o, allowance: a } => concat(gunbc.machine_intake.mtcollins1_boot_run.sol_collector_observation_text(observation: o), concat(", but its operational banner was not observed within ", concat(to_string(std.measure.second_count(s: a)), " s, so activation is unconfirmed")))
-    gunbc.machine_intake.mtcollins1_boot_run.SolEstablishmentClockUnread => "the establishment deadline could not be measured, so activation is unconfirmed"
-    SolEstablishmentPaceRefused => "the establishment wait could not pace its next poll, so activation is unconfirmed"
-    SolEstablishmentClockStalled { uptime: t } => concat("the monotonic clock did not advance across a paced poll (uptime ", concat(to_string(std.measure.millisecond_count(m: t)), " ms), so the establishment deadline cannot be measured and activation is unconfirmed"))
-    gunbc.machine_intake.mtcollins1_boot_run.SolActivationInstanceUnread => "the banner was seen but no instance could be read from the pid file"
-    gunbc.machine_intake.mtcollins1_boot_run.SolActivationReceiptUnwritten => "the banner was seen but the activation receipt could not be written"
-    gunbc.machine_intake.mtcollins1_boot_run.SolAdoptedActivationUnproven { collector: o, receipt: r } => concat(gunbc.machine_intake.mtcollins1_boot_run.sol_collector_observation_text(observation: o), "; an adopted collector is not taken as established (activation receipt: ", match r { gunbc.machine_intake.mtcollins1_boot_run.SolReceiptAbsent => "absent" gunbc.machine_intake.mtcollins1_boot_run.SolReceiptUnread => "could not be read" gunbc.machine_intake.mtcollins1_boot_run.SolReceiptNotCompared => "not compared, no instance could be read from the pid file" gunbc.machine_intake.mtcollins1_boot_run.SolReceiptNamesThis => "names this instance" gunbc.machine_intake.mtcollins1_boot_run.SolReceiptNotConfirmed => "not confirmed as this attempt's" }, ")")
-  })
 }
 
 fn mtcollins1_sol_activate_held(
@@ -410,64 +237,23 @@ fn mtcollins1_sol_activate_held(
     client_diagnostic_path: client_diagnostic_path as std.types.NonEmptyStr,
   )
   if !spawned.success {
-    return std.process.exit_failure(reason: concat(std.dissolution.dissolution_description(condition: gunbc.machine_intake.sol_hold.mtcollins1_sol_hold_shell_emit_dissolution_trigger), concat(" ", gunbc.machine_intake.mtcollins1_boot_run.sol_establishment_failure_text(failure: gunbc.machine_intake.mtcollins1_boot_run.SolSpawnRefused { exit_code: spawned.exit_code }))))
+    return std.process.exit_failure(reason: concat(std.dissolution.dissolution_description(condition: gunbc.machine_intake.sol_hold.mtcollins1_sol_hold_shell_emit_dissolution_trigger), concat(" ", gunbc.machine_intake.sol_capture.sol_establishment_failure_text(subject: mtcollins1_sol_capture_subject, failure: gunbc.machine_intake.sol_capture.SolSpawnRefused { exit_code: spawned.exit_code }))))
   }
   match mtcollins1_sol_await_establishment(pid_path: pid_path, capture_path: capture_path, allowance: mtcollins1_boot_sol_establish_allowance) {
     SolEstablished { at: _ } => std.process.ExitSuccess
     SolNotEstablished { failure: f } =>
-      std.process.exit_failure(reason: concat(sol_establishment_failure_text(failure: f), concat("; not deactivating a session this hold did not establish; client diagnostics: ", client_diagnostic_path)))
+      std.process.exit_failure(reason: concat(gunbc.machine_intake.sol_capture.sol_establishment_failure_text(subject: mtcollins1_sol_capture_subject, failure: f), concat("; not deactivating a session this hold did not establish; client diagnostics: ", client_diagnostic_path)))
   }
 }
 
 type SolEstablishment
   = SolEstablished { at: std.types.NonEmptyStr }
-  | SolNotEstablished { failure: SolEstablishmentFailure }
-
-fn sol_capture_opens_with_banner(capture: String) -> Bool {
-  match split(s: capture, delimiter: "\n").first() {
-    std.optional.Present { value: l } => string_contains(s: l, pattern: extdeps.bmc.ipmi.ipmitool_sol_operational_banner)
-    std.optional.Absent => false
-  }
-}
-
-type SolEstablishmentGate
-  = GateEstablish
-  | GateExpired
-  | GateContinue
-
-fn sol_establishment_deadline(start: std.measure.Millisecond, allowance: std.measure.Second) -> std.measure.Millisecond {
-  std.measure.measure_add(a: start, b: std.measure.second_to_millisecond(s: allowance))
-}
-
-fn sol_establishment_gate(banner_seen: Bool, now: std.measure.Millisecond, deadline: std.measure.Millisecond) -> SolEstablishmentGate {
-  if std.measure.measure_le(a: deadline, b: now) {
-    GateExpired
-  } else if banner_seen {
-    GateEstablish
-  } else {
-    GateContinue
-  }
-}
-
-type SolEstablishmentPace
-  = PaceAdvanced
-  | PaceRefused
-  | PaceClockStalled
-
-fn sol_establishment_pace(paced: Bool, previous: std.measure.Millisecond, now: std.measure.Millisecond) -> SolEstablishmentPace {
-  if !paced {
-    PaceRefused
-  } else if std.measure.measure_le(a: now, b: previous) {
-    PaceClockStalled
-  } else {
-    PaceAdvanced
-  }
-}
+  | SolNotEstablished { failure: gunbc.machine_intake.sol_capture.SolEstablishmentFailure }
 
 fn mtcollins1_sol_await_establishment(pid_path: String, capture_path: String, allowance: std.measure.Second) -> SolEstablishment {
   match extdeps.linux.proc_uptime.proc_uptime_read() {
-    extdeps.linux.proc_uptime.UptimeRefused { detail: _ } => gunbc.machine_intake.mtcollins1_boot_run.SolNotEstablished { failure: gunbc.machine_intake.mtcollins1_boot_run.SolEstablishmentClockUnread }
-    extdeps.linux.proc_uptime.UptimeObserved { uptime: u } => sol_await_establishment_until(pid_path: pid_path, capture_path: capture_path, allowance: allowance, deadline: sol_establishment_deadline(start: u, allowance: allowance), previous: u, paced: true, first: true)
+    extdeps.linux.proc_uptime.UptimeRefused { detail: _ } => gunbc.machine_intake.mtcollins1_boot_run.SolNotEstablished { failure: gunbc.machine_intake.sol_capture.SolEstablishmentClockUnread }
+    extdeps.linux.proc_uptime.UptimeObserved { uptime: u } => sol_await_establishment_until(pid_path: pid_path, capture_path: capture_path, allowance: allowance, deadline: gunbc.machine_intake.sol_capture.sol_establishment_deadline(start: u, allowance: allowance), previous: u, paced: true, first: true)
   }
 }
 
@@ -475,39 +261,39 @@ fn sol_await_establishment_until(pid_path: String, capture_path: String, allowan
   let at = gunbc.clock_read.clock_now_probed_at_or_unknown()
   let collector = mtcollins1_sol_collector_observe(pid_path: pid_path)
   let banner_seen = match collector {
-    SolCollectorHeld => {
+    gunbc.machine_intake.sol_capture.SolCollectorHeld => {
       let capture = extdeps.filesystem.filesystem_io.Filesystem.Read(path: capture_path)
-      capture.success && sol_capture_opens_with_banner(capture: capture.content)
+      capture.success && gunbc.machine_intake.sol_capture.sol_capture_opens_with_banner(capture: capture.content)
     }
-    SolCollectorUnobservable { cause: _ } => false
-    SolCollectorUnrecorded => {
+    gunbc.machine_intake.sol_capture.SolCollectorUnobservable { cause: _ } => false
+    gunbc.machine_intake.sol_capture.SolCollectorUnrecorded => {
       let client = extdeps.filesystem.filesystem_io.Filesystem.Read(path: gunbc.machine_intake.mtcollins1_sol_notice_facts.mtcollins1_sol_client_diagnostic_path(capture_path: capture_path))
       let words = if client.success { client.content } else { "" }
       if string_contains(s: words, pattern: gunbc.machine_intake.sol_hold.sol_hold_pid_not_published_line) || string_contains(s: words, pattern: gunbc.machine_intake.sol_hold.sol_hold_pid_not_published_unstopped_line) || string_contains(s: words, pattern: gunbc.machine_intake.sol_hold.sol_hold_exit_record_prefix) {
-        return gunbc.machine_intake.mtcollins1_boot_run.SolNotEstablished { failure: gunbc.machine_intake.mtcollins1_boot_run.sol_establishment_failure(collector: collector, client_diagnostics: words, client_read: client.success, at: at) }
+        return gunbc.machine_intake.mtcollins1_boot_run.SolNotEstablished { failure: gunbc.machine_intake.sol_capture.sol_establishment_failure(subject: mtcollins1_sol_capture_subject, collector: collector, client_diagnostics: words, client_read: client.success, at: at) }
       }
       false
     }
     _ => {
       let client = extdeps.filesystem.filesystem_io.Filesystem.Read(path: gunbc.machine_intake.mtcollins1_sol_notice_facts.mtcollins1_sol_client_diagnostic_path(capture_path: capture_path))
-      return gunbc.machine_intake.mtcollins1_boot_run.SolNotEstablished { failure: gunbc.machine_intake.mtcollins1_boot_run.sol_establishment_failure(collector: collector, client_diagnostics: if client.success { client.content } else { "" }, client_read: client.success, at: at) }
+      return gunbc.machine_intake.mtcollins1_boot_run.SolNotEstablished { failure: gunbc.machine_intake.sol_capture.sol_establishment_failure(subject: mtcollins1_sol_capture_subject, collector: collector, client_diagnostics: if client.success { client.content } else { "" }, client_read: client.success, at: at) }
     }
   }
   let now = match extdeps.linux.proc_uptime.proc_uptime_read() {
-    extdeps.linux.proc_uptime.UptimeRefused { detail: _ } => return gunbc.machine_intake.mtcollins1_boot_run.SolNotEstablished { failure: gunbc.machine_intake.mtcollins1_boot_run.SolEstablishmentClockUnread }
+    extdeps.linux.proc_uptime.UptimeRefused { detail: _ } => return gunbc.machine_intake.mtcollins1_boot_run.SolNotEstablished { failure: gunbc.machine_intake.sol_capture.SolEstablishmentClockUnread }
     extdeps.linux.proc_uptime.UptimeObserved { uptime: n } => n
   }
   if !first {
-    match sol_establishment_pace(paced: paced, previous: previous, now: now) {
-      PaceRefused => return SolNotEstablished { failure: SolEstablishmentPaceRefused }
-      PaceClockStalled => return SolNotEstablished { failure: SolEstablishmentClockStalled { uptime: now } }
-      PaceAdvanced => {}
+    match gunbc.machine_intake.sol_capture.sol_establishment_pace(paced: paced, previous: previous, now: now) {
+      gunbc.machine_intake.sol_capture.PaceRefused => return SolNotEstablished { failure: gunbc.machine_intake.sol_capture.SolEstablishmentPaceRefused }
+      gunbc.machine_intake.sol_capture.PaceClockStalled => return SolNotEstablished { failure: gunbc.machine_intake.sol_capture.SolEstablishmentClockStalled { uptime: now } }
+      gunbc.machine_intake.sol_capture.PaceAdvanced => {}
     }
   }
-  match sol_establishment_gate(banner_seen: banner_seen, now: now, deadline: deadline) {
-    GateExpired => SolNotEstablished { failure: SolActivationUnconfirmed { collector: collector, allowance: allowance } }
-    GateEstablish => sol_record_activation(pid_path: pid_path, at: at)
-    GateContinue => {
+  match gunbc.machine_intake.sol_capture.sol_establishment_gate(banner_seen: banner_seen, now: now, deadline: deadline) {
+    gunbc.machine_intake.sol_capture.GateExpired => SolNotEstablished { failure: gunbc.machine_intake.sol_capture.SolActivationUnconfirmed { collector: collector, allowance: allowance } }
+    gunbc.machine_intake.sol_capture.GateEstablish => sol_record_activation(pid_path: pid_path, at: at)
+    gunbc.machine_intake.sol_capture.GateContinue => {
       let slept = extdeps.tools.sleep.sleep_delay_seconds_second_carrier_projection(duration: std.measure.second(count: 1))
       sol_await_establishment_until(pid_path: pid_path, capture_path: capture_path, allowance: allowance, deadline: deadline, previous: now, paced: slept, first: false)
     }
@@ -527,24 +313,8 @@ fn sol_record_activation(pid_path: String, at: std.types.NonEmptyStr) -> SolEsta
   if identity != "" && w.success {
     SolEstablished { at: at }
   } else {
-    gunbc.machine_intake.mtcollins1_boot_run.SolNotEstablished { failure: if identity == "" { gunbc.machine_intake.mtcollins1_boot_run.SolActivationInstanceUnread } else { gunbc.machine_intake.mtcollins1_boot_run.SolActivationReceiptUnwritten } }
+    gunbc.machine_intake.mtcollins1_boot_run.SolNotEstablished { failure: if identity == "" { gunbc.machine_intake.sol_capture.SolActivationInstanceUnread } else { gunbc.machine_intake.sol_capture.SolActivationReceiptUnwritten } }
   }
-}
-
-fn sol_receipt_evidence(success: Bool, error_kind: String, content: String, identity: String) -> gunbc.machine_intake.mtcollins1_boot_run.SolReceiptEvidence {
-  if !success {
-    if error_kind == "not_found" { gunbc.machine_intake.mtcollins1_boot_run.SolReceiptAbsent } else { gunbc.machine_intake.mtcollins1_boot_run.SolReceiptUnread }
-  } else if identity == "" {
-    gunbc.machine_intake.mtcollins1_boot_run.SolReceiptNotCompared
-  } else if gunbc.machine_intake.mtcollins1_boot_run.sol_activation_receipt_names(receipt: content, identity: identity) {
-    gunbc.machine_intake.mtcollins1_boot_run.SolReceiptNamesThis
-  } else {
-    gunbc.machine_intake.mtcollins1_boot_run.SolReceiptNotConfirmed
-  }
-}
-
-fn sol_activation_receipt_names(receipt: String, identity: String) -> Bool {
-  identity != "" && starts_with(s: receipt, prefix: concat(identity, " at="))
 }
 
 fn mtcollins1_sol_adopted_activation(pid_path: String) -> SolEstablishment {
@@ -552,13 +322,13 @@ fn mtcollins1_sol_adopted_activation(pid_path: String) -> SolEstablishment {
   let receipt = extdeps.filesystem.filesystem_io.Filesystem.Read(path: concat(pid_path, mtcollins1_sol_activation_suffix))
   let identity = sol_published_identity(pid_path: pid_path)
   match collector {
-    SolCollectorHeld =>
-      if receipt.success && sol_activation_receipt_names(receipt: receipt.content, identity: identity) {
+    gunbc.machine_intake.sol_capture.SolCollectorHeld =>
+      if receipt.success && gunbc.machine_intake.sol_capture.sol_activation_receipt_names(receipt: receipt.content, identity: identity) {
         SolEstablished { at: gunbc.clock_read.clock_now_probed_at_or_unknown() }
       } else {
-        gunbc.machine_intake.mtcollins1_boot_run.SolNotEstablished { failure: gunbc.machine_intake.mtcollins1_boot_run.SolAdoptedActivationUnproven { collector: collector, receipt: gunbc.machine_intake.mtcollins1_boot_run.sol_receipt_evidence(success: receipt.success, error_kind: receipt.error_kind, content: receipt.content, identity: identity) } }
+        gunbc.machine_intake.mtcollins1_boot_run.SolNotEstablished { failure: gunbc.machine_intake.sol_capture.SolAdoptedActivationUnproven { collector: collector, receipt: gunbc.machine_intake.sol_capture.sol_receipt_evidence(success: receipt.success, error_kind: receipt.error_kind, content: receipt.content, identity: identity) } }
       }
-    other => gunbc.machine_intake.mtcollins1_boot_run.SolNotEstablished { failure: gunbc.machine_intake.mtcollins1_boot_run.SolAdoptedActivationUnproven { collector: other, receipt: gunbc.machine_intake.mtcollins1_boot_run.sol_receipt_evidence(success: receipt.success, error_kind: receipt.error_kind, content: receipt.content, identity: identity) } }
+    other => gunbc.machine_intake.mtcollins1_boot_run.SolNotEstablished { failure: gunbc.machine_intake.sol_capture.SolAdoptedActivationUnproven { collector: other, receipt: gunbc.machine_intake.sol_capture.sol_receipt_evidence(success: receipt.success, error_kind: receipt.error_kind, content: receipt.content, identity: identity) } }
   }
 }
 
@@ -1067,7 +837,7 @@ fn sol_client_diagnostics(text: String) -> gunbc.machine_intake.mtcollins1_boot_
 
 type SolChannelReading
   = SolChannelLive
-  | SolChannelNotLive { collector: SolCollectorObservation, client: gunbc.machine_intake.mtcollins1_boot_run.SolClientDiagnostics }
+  | SolChannelNotLive { collector: gunbc.machine_intake.sol_capture.SolCollectorObservation, client: gunbc.machine_intake.mtcollins1_boot_run.SolClientDiagnostics }
 
 fn sol_client_diagnostics_of(read_succeeded: Bool, text: String) -> gunbc.machine_intake.mtcollins1_boot_run.SolClientDiagnostics {
   if read_succeeded {
@@ -1077,24 +847,24 @@ fn sol_client_diagnostics_of(read_succeeded: Bool, text: String) -> gunbc.machin
   }
 }
 
-fn sol_channel_reading_of(collector: SolCollectorObservation, client_read_succeeded: Bool, client_text: String) -> gunbc.machine_intake.mtcollins1_boot_run.SolChannelReading {
+fn sol_channel_reading_of(collector: gunbc.machine_intake.sol_capture.SolCollectorObservation, client_read_succeeded: Bool, client_text: String) -> gunbc.machine_intake.mtcollins1_boot_run.SolChannelReading {
   match collector {
-    SolCollectorHeld => SolChannelLive
+    gunbc.machine_intake.sol_capture.SolCollectorHeld => SolChannelLive
     other => gunbc.machine_intake.mtcollins1_boot_run.SolChannelNotLive { collector: other, client: gunbc.machine_intake.mtcollins1_boot_run.sol_client_diagnostics_of(read_succeeded: client_read_succeeded, text: client_text) }
   }
 }
 
-fn sol_channel_reading(collector: SolCollectorObservation, client_diagnostics: String) -> gunbc.machine_intake.mtcollins1_boot_run.SolChannelReading {
+fn sol_channel_reading(collector: gunbc.machine_intake.sol_capture.SolCollectorObservation, client_diagnostics: String) -> gunbc.machine_intake.mtcollins1_boot_run.SolChannelReading {
   gunbc.machine_intake.mtcollins1_boot_run.sol_channel_reading_of(collector: collector, client_read_succeeded: true, client_text: client_diagnostics)
 }
 
-fn sol_collector_exit_established(collector: SolCollectorObservation) -> Bool {
+fn sol_collector_exit_established(collector: gunbc.machine_intake.sol_capture.SolCollectorObservation) -> Bool {
   match collector {
-    SolCollectorExited { evidence: _ } => true
-    SolCollectorHeld => false
-    SolCollectorUnrecorded => false
-    SolCollectorUnobservable { cause: _ } => false
-    SolCollectorPathUnset => false
+    gunbc.machine_intake.sol_capture.SolCollectorExited { evidence: _ } => true
+    gunbc.machine_intake.sol_capture.SolCollectorHeld => false
+    gunbc.machine_intake.sol_capture.SolCollectorUnrecorded => false
+    gunbc.machine_intake.sol_capture.SolCollectorUnobservable { cause: _ } => false
+    gunbc.machine_intake.sol_capture.SolCollectorPathUnset => false
   }
 }
 
@@ -1122,7 +892,7 @@ type WatchTick
   = WatchAccepted
   | WatchRunnerHostAccepted { up: gunbc.runner.runner_host_medium.RunnerHostUp }
   | WatchRefused { causes: List<MtCollins1BootTerminalCause> }
-  | WatchChannelLost { collector: SolCollectorObservation, client: gunbc.machine_intake.mtcollins1_boot_run.SolClientDiagnostics, last: String }
+  | WatchChannelLost { collector: gunbc.machine_intake.sol_capture.SolCollectorObservation, client: gunbc.machine_intake.mtcollins1_boot_run.SolClientDiagnostics, last: String }
   | WatchContinue { reason: String }
 
 fn watch_tick(verdict: MtCollins1BootTerminalVerdict, channel: gunbc.machine_intake.mtcollins1_boot_run.SolChannelReading) -> gunbc.machine_intake.mtcollins1_boot_run.WatchTick {
@@ -1167,7 +937,7 @@ type SolObservationLoss {
   stage: SolLossStage
   last_live_at: String
   observed_gone_at: std.types.NonEmptyStr
-  collector: SolCollectorObservation
+  collector: gunbc.machine_intake.sol_capture.SolCollectorObservation
   client: gunbc.machine_intake.mtcollins1_boot_run.SolClientDiagnostics
   last_capture_observation: String
 }
@@ -1186,7 +956,7 @@ fn sol_observation_loss_text(loss: SolObservationLoss) -> String {
     sol_loss_stage_text(stage: loss.stage),
     ". Observed at ", loss.observed_gone_at as String,
     "; last observed held at ", if loss.last_live_at == "" { "(not observed held in this stage)" } else { loss.last_live_at },
-    ". ", sol_collector_observation_text(observation: loss.collector),
+    ". ", gunbc.machine_intake.sol_capture.sol_collector_observation_text(observation: loss.collector),
     if sol_collector_exit_established(collector: loss.collector) { " -- so the capture read after this is final" } else { " -- so the capture read is NOT known to be final and no exit is claimed" },
     "; ", sol_client_diagnostics_text(client: loss.client),
     ". Last capture observation: ", loss.last_capture_observation,
@@ -1288,7 +1058,7 @@ fn mtcollins1_sol_supervised(stage: SolLossStage, pid_path: String, capture_path
   }
   let collector = mtcollins1_sol_collector_observe(pid_path: pid_path)
   match collector {
-    SolCollectorHeld => SolHeldAt { at: at }
+    gunbc.machine_intake.sol_capture.SolCollectorHeld => SolHeldAt { at: at }
     other => {
       let client = extdeps.filesystem.filesystem_io.Filesystem.Read(path: gunbc.machine_intake.mtcollins1_sol_notice_facts.mtcollins1_sol_client_diagnostic_path(capture_path: capture_path))
       let lost = mtcollins1_boot_channel_lost(
@@ -1356,24 +1126,24 @@ fn mtcollins1_sol_notice_watcher_path(capture_path: String) -> String {
   concat(capture_path, concat(gunbc.machine_intake.mtcollins1_sol_notice_facts.mtcollins1_sol_notice_file_infix, "watcher"))
 }
 
-fn sol_observer_refusal_of(record: ProcReadOutcome, stat: ProcReadOutcome) -> String? {
+fn sol_observer_refusal_of(record: gunbc.machine_intake.sol_capture.ProcReadOutcome, stat: gunbc.machine_intake.sol_capture.ProcReadOutcome) -> String? {
   let lead = "mtcollins1 boot: the SOL notice watcher is required before a further BMC effect, and "
   match record {
-    gunbc.machine_intake.mtcollins1_boot_run.ProcReadRefused { kind: k } => std.optional.Present { value: concat(lead, gunbc.machine_intake.mtcollins1_boot_run.proc_read_refused_text(what: "its process record", kind: k)) }
-    ProcRead { content: c } =>
+    gunbc.machine_intake.sol_capture.ProcReadRefused { kind: k } => std.optional.Present { value: concat(lead, gunbc.machine_intake.sol_capture.proc_read_refused_text(what: "its process record", kind: k)) }
+    gunbc.machine_intake.sol_capture.ProcRead { content: c } =>
       match gunbc.owned_process.owned_process_record(content: c) {
         gunbc.owned_process.OwnedUnrecorded { detail: _ } => std.optional.Present { value: concat(lead, "its process record names no \"<pid> <starttime>\"") }
         gunbc.owned_process.OwnedRecorded { pid: _, start_time: recorded } =>
           match stat {
-            gunbc.machine_intake.mtcollins1_boot_run.ProcReadRefused { kind: k } =>
-              if k == "not_found" { std.optional.Present { value: concat(lead, "the recorded watcher process has exited") } } else { std.optional.Present { value: concat(lead, gunbc.machine_intake.mtcollins1_boot_run.proc_read_refused_text(what: "the watcher's /proc stat", kind: k)) } }
-            ProcRead { content: st } => {
-              let fields = proc_stat_after_comm(stat: st)
+            gunbc.machine_intake.sol_capture.ProcReadRefused { kind: k } =>
+              if k == "not_found" { std.optional.Present { value: concat(lead, "the recorded watcher process has exited") } } else { std.optional.Present { value: concat(lead, gunbc.machine_intake.sol_capture.proc_read_refused_text(what: "the watcher's /proc stat", kind: k)) } }
+            gunbc.machine_intake.sol_capture.ProcRead { content: st } => {
+              let fields = gunbc.machine_intake.sol_capture.proc_stat_after_comm(stat: st)
               match fields.skip(n: 19).first() {
                 std.optional.Absent => std.optional.Present { value: concat(lead, "the watcher's /proc stat did not parse") }
                 std.optional.Present { value: live } =>
                   if live != recorded { std.optional.Present { value: concat(lead, "the recorded pid now names a different process") } }
-                  else if proc_stat_is_zombie(fields: fields) { std.optional.Present { value: concat(lead, "the recorded watcher process has exited (zombie)") } }
+                  else if gunbc.machine_intake.sol_capture.proc_stat_is_zombie(fields: fields) { std.optional.Present { value: concat(lead, "the recorded watcher process has exited (zombie)") } }
                   else { none }
               }
             }
@@ -1384,16 +1154,16 @@ fn sol_observer_refusal_of(record: ProcReadOutcome, stat: ProcReadOutcome) -> St
 
 fn mtcollins1_sol_observer_refusal(capture_path: String) -> String? {
   let r = extdeps.filesystem.filesystem_io.Filesystem.Read(path: mtcollins1_sol_notice_watcher_path(capture_path: capture_path))
-  let record = gunbc.machine_intake.mtcollins1_boot_run.proc_read_outcome(success: r.success, content: r.content , error_kind: r.error_kind)
+  let record = gunbc.machine_intake.sol_capture.proc_read_outcome(success: r.success, content: r.content , error_kind: r.error_kind)
   let stat = match record {
-    ProcRead { content: c } => match gunbc.owned_process.owned_process_record(content: c) {
+    gunbc.machine_intake.sol_capture.ProcRead { content: c } => match gunbc.owned_process.owned_process_record(content: c) {
       gunbc.owned_process.OwnedRecorded { pid: pid, start_time: _ } => {
         let st = extdeps.filesystem.filesystem_io.Filesystem.Read(path: concat("/proc/", concat(pid, "/stat")))
-        gunbc.machine_intake.mtcollins1_boot_run.proc_read_outcome(success: st.success, content: st.content , error_kind: st.error_kind)
+        gunbc.machine_intake.sol_capture.proc_read_outcome(success: st.success, content: st.content , error_kind: st.error_kind)
       }
-      gunbc.owned_process.OwnedUnrecorded { detail: _ } => ProcRead { content: "" }
+      gunbc.owned_process.OwnedUnrecorded { detail: _ } => gunbc.machine_intake.sol_capture.ProcRead { content: "" }
     }
-    gunbc.machine_intake.mtcollins1_boot_run.ProcReadRefused { kind: k } => gunbc.machine_intake.mtcollins1_boot_run.ProcReadRefused { kind: k }
+    gunbc.machine_intake.sol_capture.ProcReadRefused { kind: k } => gunbc.machine_intake.sol_capture.ProcReadRefused { kind: k }
   }
   sol_observer_refusal_of(record: record, stat: stat)
 }
@@ -1458,7 +1228,7 @@ fn mtcollins1_boot_await_capture_terminal(
   }
 }
 
-fn mtcollins1_boot_watch_channel_lost(seen: SolWatchObservation, collector: SolCollectorObservation, client: gunbc.machine_intake.mtcollins1_boot_run.SolClientDiagnostics, last: String, last_live_at: String, capture_path: String, password_file: String, screen: gunbc.machine_intake.megarac_kvm_still.KvmObserverStart) -> std.process.ProcessExit {
+fn mtcollins1_boot_watch_channel_lost(seen: SolWatchObservation, collector: gunbc.machine_intake.sol_capture.SolCollectorObservation, client: gunbc.machine_intake.mtcollins1_boot_run.SolClientDiagnostics, last: String, last_live_at: String, capture_path: String, password_file: String, screen: gunbc.machine_intake.megarac_kvm_still.KvmObserverStart) -> std.process.ProcessExit {
   let lost = mtcollins1_boot_channel_lost(
     loss: SolObservationLoss { stage: SolLostDuringWatch, last_live_at: last_live_at, observed_gone_at: seen.at, collector: collector, client: client, last_capture_observation: last },
     capture_path: capture_path,
@@ -1899,7 +1669,7 @@ fn mtcollins1_boot_power_after_poll(password_file: String, census_ended: Bool, r
 }
 
 type SolReleaseOutcome
-  = SolReleased { evidence: SolExitEvidence }
+  = SolReleased { evidence: gunbc.machine_intake.sol_capture.SolExitEvidence }
   | SolReleaseNoRecord
   | SolReleaseForeignRecord
   | SolReleaseStillHeld
@@ -1931,7 +1701,7 @@ fn sol_release_is_clean(outcome: SolReleaseOutcome) -> Bool {
 }
 
 fn sol_record_is_ours(record: String, receipt: String) -> Bool {
-  sol_activation_receipt_names(receipt: receipt, identity: std.algebra.trim(s: record))
+  gunbc.machine_intake.sol_capture.sol_activation_receipt_names(receipt: receipt, identity: std.algebra.trim(s: record))
 }
 
 fn sol_release_no_record() -> SolReleaseOutcome {
@@ -1940,11 +1710,11 @@ fn sol_release_no_record() -> SolReleaseOutcome {
 
 fn sol_release_await_gone(pid_path: String, remaining: Int) -> SolReleaseOutcome {
   match mtcollins1_sol_collector_observe(pid_path: pid_path) {
-    SolCollectorExited { evidence: e } => SolReleased { evidence: e }
-    SolCollectorUnrecorded => sol_release_no_record()
-    SolCollectorPathUnset => sol_release_no_record()
-    SolCollectorUnobservable { cause: c } => SolReleaseUnobservable { cause: c }
-    SolCollectorHeld =>
+    gunbc.machine_intake.sol_capture.SolCollectorExited { evidence: e } => SolReleased { evidence: e }
+    gunbc.machine_intake.sol_capture.SolCollectorUnrecorded => sol_release_no_record()
+    gunbc.machine_intake.sol_capture.SolCollectorPathUnset => sol_release_no_record()
+    gunbc.machine_intake.sol_capture.SolCollectorUnobservable { cause: c } => SolReleaseUnobservable { cause: c }
+    gunbc.machine_intake.sol_capture.SolCollectorHeld =>
       if remaining <= 0 {
         SolReleaseStillHeld
       } else {
@@ -1974,7 +1744,7 @@ fn mtcollins1_sol_release_owned(pid_path: String) -> SolReleaseOutcome {
     return sol_release_no_record()
   }
   if !record.success {
-    return gunbc.machine_intake.mtcollins1_boot_run.SolReleaseUnobservable { cause: gunbc.machine_intake.mtcollins1_boot_run.proc_read_refused_text(what: "the pid file", kind: record.error_kind) }
+    return gunbc.machine_intake.mtcollins1_boot_run.SolReleaseUnobservable { cause: gunbc.machine_intake.sol_capture.proc_read_refused_text(what: "the pid file", kind: record.error_kind) }
   }
   let receipt = extdeps.filesystem.filesystem_io.Filesystem.Read(path: concat(pid_path, mtcollins1_sol_activation_suffix))
   let receipt_text = if receipt.success { std.algebra.trim(s: receipt.content) } else { "" }
