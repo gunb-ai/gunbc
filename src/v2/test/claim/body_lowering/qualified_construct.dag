@@ -21,6 +21,8 @@ data qc_unqualified_unimported_source: String = "module v2.test.qc_unimported\n\
 
 data qc_bodyless_source: String = "module v2.test.qc_bodyless\n\nimport std.types { Bool }\nimport v2.test.qcp { QcShape }\n\nfn qc_make() -> QcShape { v2.test.qcp.QcRow }\n"
 
+data qc_fn_name_source: String = "module v2.test.qc_fn_name\n\nimport std.types { Bool }\n\nfn qc_helper() -> Bool { true }\n\nfn qc_wrong() -> Bool { qc_helper { n: true } }\n"
+
 data qc_seven_form_source: String = "module v2.test.qc_seven_form\n\nfn qc_refuse() -> v2.std.diagnostic.Outcome<Int> {\n  v2.std.diagnostic.Rejected { diagnostics: v2.std.diagnostic.None }\n}\n"
 
 fn qc_read(source: String, id: v2.std.node.Symbol, unit: v2.std.node.Symbol, path: String) -> v2.compiler.source_authority.DagSourceReadWitness {
@@ -45,7 +47,8 @@ data qc_ingest: v2.compiler.source_authority.SourceRootIngest = [
   qc_read(source: qc_type_tag_bare_source, id: ^qc_type_tag_bare_read, unit: ^qc_type_tag_bare_cu, path: "src/v2/test/fixture/qualified_construct/type_tag_bare.dag"),
   qc_read(source: qc_unqualified_unimported_source, id: ^qc_unimported_read, unit: ^qc_unimported_cu, path: "src/v2/test/fixture/qualified_construct/unimported.dag"),
   qc_read(source: qc_bodyless_source, id: ^qc_bodyless_read, unit: ^qc_bodyless_cu, path: "src/v2/test/fixture/qualified_construct/bodyless.dag"),
-  qc_read(source: qc_seven_form_source, id: ^qc_seven_form_read, unit: ^qc_seven_form_cu, path: "src/v2/test/fixture/qualified_construct/seven_form.dag")
+  v2.test.claim.body_lowering.qualified_construct.qc_read(source: v2.test.claim.body_lowering.qualified_construct.qc_seven_form_source, id: ^qc_seven_form_read, unit: ^qc_seven_form_cu, path: "src/v2/test/fixture/qualified_construct/seven_form.dag"),
+  v2.test.claim.body_lowering.qualified_construct.qc_read(source: v2.test.claim.body_lowering.qualified_construct.qc_fn_name_source, id: ^qc_fn_name_read, unit: ^qc_fn_name_cu, path: "src/v2/test/fixture/qualified_construct/fn_name.dag")
 ]
 
 fn qc_fixture_normalized() -> v2.std.diagnostic.Outcome<std.algebra.FreeMonoid<v2.compiler.normalized_tree.NormalizedTree>> {
@@ -72,6 +75,10 @@ fn qc_resolved_twins() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.Resolved
 fn qc_resolved_type_tag() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> { qc_resolve_subject(subject: "v2.test.qc_type_tag") }
 fn qc_resolved_unimported() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> { qc_resolve_subject(subject: "v2.test.qc_unimported") }
 fn qc_resolved_bodyless() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> { qc_resolve_subject(subject: "v2.test.qc_bodyless") }
+
+fn qc_resolved_type_tag_bare() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> { v2.test.claim.body_lowering.qualified_construct.qc_resolve_subject(subject: "v2.test.qc_type_tag_bare") }
+
+fn qc_resolved_fn_name() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> { v2.test.claim.body_lowering.qualified_construct.qc_resolve_subject(subject: "v2.test.qc_fn_name") }
 
 fn qc_constructs(root: v2.std.node.Node) -> std.types.List<v2.std.node.Node> {
   fold(v2.std.node.node_subtree_nodes(root: root), init: std.algebra.Empty, f: fn(acc, n) {
@@ -148,6 +155,20 @@ test fn qc_same_leaf_in_two_modules_binds_two_declarations_holds() -> Bool {
 
 test fn qc_a_type_tag_refuses_as_not_a_constructor_holds() -> Bool {
   match qc_resolved_type_tag() {
+    v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.diagnostics_fatal_reason(d: d) == ^resolve_reason_construct_tag_not_a_constructor
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+  }
+}
+
+test fn qc_a_bare_type_tag_refuses_as_not_a_constructor_holds() -> Bool {
+  match v2.test.claim.body_lowering.qualified_construct.qc_resolved_type_tag_bare() {
+    v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.diagnostics_fatal_reason(d: d) == ^resolve_reason_construct_tag_not_a_constructor
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+  }
+}
+
+test fn qc_a_function_name_refuses_as_not_a_constructor_holds() -> Bool {
+  match v2.test.claim.body_lowering.qualified_construct.qc_resolved_fn_name() {
     v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.diagnostics_fatal_reason(d: d) == ^resolve_reason_construct_tag_not_a_constructor
     v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
   }
