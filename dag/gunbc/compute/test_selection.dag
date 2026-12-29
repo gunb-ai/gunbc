@@ -157,9 +157,13 @@ fn code_words(code: String, marks: std.types.List<String> = ["\t", "\r", "\}", "
 
 type MarkerScan { before: String, last: String, names: std.types.List<String> }
 
+fn marker_word(word: String) -> Bool {
+  word.ends_with("test") && all(word.substring(start: 0, end: word.length() - 4) |> chars, c => (c >= 48 && c <= 57) || c == 46)
+}
+
 fn marked_names(words: std.types.List<String>) -> std.types.List<String> {
   fold(words, init: MarkerScan { before: "", last: "", names: [] }, f: (state, word) => {
-    let found = if !state.before.ends_with("test") { [] }
+    let found = if !marker_word(word: state.before) { [] }
       else if state.last == "fn" { first_token_name(rest: join(word.split(sep: "<").take(n: 1), ""), stop: "(") }
       else if state.last == "data" { first_token_name(rest: word, stop: ":") }
       else { [] }
