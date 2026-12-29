@@ -35,10 +35,23 @@ fn verdict(request: Request, word: String, tests: std.types.List<gunbc.roadmap.p
   ] }))
 }
 
-fn pairs(checks: std.types.List<String>, main: String, control: String, run: fn(String, gunbc.roadmap.piece_judge.Target) -> gunbc.roadmap.piece_judge.TestRead) -> std.types.List<gunbc.roadmap.piece_judge.Pair> {
+type Pairing { asked: gunbc.roadmap.piece_judge.Target, main: gunbc.roadmap.piece_judge.Answer, control: gunbc.roadmap.piece_judge.Answer }
+
+fn known(checks: std.types.List<String>) -> std.types.List<gunbc.roadmap.piece_judge.Target> {
+  flat_map(checks, name => match gunbc.roadmap.piece_judge.target(check: name) { Absent => []  Present { value: t } => [t] })
+}
+
+fn pairs(checks: std.types.List<String>, main: String, control: String, run: fn(String, gunbc.roadmap.piece_judge.Target) -> gunbc.roadmap.piece_judge.Answer) -> std.types.List<gunbc.roadmap.piece_judge.Pair> {
+  let targets = gunbc.roadmap.piece_judgement.known(checks: checks)
+  let answers = map(gunbc.roadmap.piece_judge.requests(targets: targets), r => gunbc.roadmap.piece_judgement.Pairing { asked: r, main: run(main, r), control: run(control, r) })
+  let missing = gunbc.roadmap.piece_judge.Unread { why: "no test host runs it" }
   map(checks, name => match gunbc.roadmap.piece_judge.target(check: name) {
-    Absent => gunbc.roadmap.piece_judge.Pair { name: name, main: gunbc.roadmap.piece_judge.Unread { why: "no test host runs it" }, control: gunbc.roadmap.piece_judge.Unread { why: "no test host runs it" } }
-    Present { value: t } => gunbc.roadmap.piece_judge.Pair { name: name, main: run(main, t), control: run(control, t) }
+    Absent => gunbc.roadmap.piece_judge.Pair { name: name, main: missing, control: missing }
+    Present { value: t } => match filter(answers, a => a.asked.label == gunbc.roadmap.piece_judge.request_for(target: t, targets: targets).label) |> first {
+      Absent => gunbc.roadmap.piece_judge.Pair { name: name, main: missing, control: missing }
+      Present { value: a } => gunbc.roadmap.piece_judge.Pair { name: name,
+        main: gunbc.roadmap.piece_judge.read_answer(target: t, asked: a.asked, answer: a.main), control: gunbc.roadmap.piece_judge.read_answer(target: t, asked: a.asked, answer: a.control) }
+    }
   })
 }
 
@@ -67,7 +80,7 @@ fn judge(
   request: Request,
   places: Places,
   model: String,
-  run: fn(String, gunbc.roadmap.piece_judge.Target) -> gunbc.roadmap.piece_judge.TestRead,
+  run: fn(String, gunbc.roadmap.piece_judge.Target) -> gunbc.roadmap.piece_judge.Answer,
   ask: fn(String) -> gunbc.roadmap.piece_reading.Answer,
 ) -> extdeps.languages.json.emit.JsonValue {
   let unknown = filter(request.tests, name => match gunbc.roadmap.piece_judge.target(check: name) { Absent => true  Present { value: _ } => false })
@@ -87,17 +100,17 @@ fn judge(
   } }
 }
 
-fn remote(identity: String?, bound: std.measure.Second?, checkout: String, target: gunbc.roadmap.piece_judge.Target) -> gunbc.roadmap.piece_judge.TestRead {
+fn remote(identity: String?, bound: std.measure.Second?, checkout: String, target: gunbc.roadmap.piece_judge.Target) -> gunbc.roadmap.piece_judge.Answer {
   match gunbc.compute.test_selection.admit_claim_pattern(operand: target.label) {
-    gunbc.compute.test_selection.ClaimPatternRefused { operand, cause: _ } => gunbc.roadmap.piece_judge.Unread { why: concat("refused label ", operand) }
+    gunbc.compute.test_selection.ClaimPatternRefused { operand, cause: _ } => gunbc.roadmap.piece_judge.Unsent { why: concat("refused label ", operand) }
     gunbc.compute.test_selection.ClaimPatternAdmitted { pattern } => {
       let folder = extdeps.shell.shell.Mkdir.Parents(path: gunbc.compute.remote_build_client.remote_build_client_receipt_root as std.types.FilePath)
       let answer = gunbc.compute.remote_build_client.remote_test_answer(worktree: checkout, parsed: pattern, profile: gunbc.compute.remote_build.remote_build_shared_os_isolation, identity_file: identity, host: none, bound: bound)
       let causes = gunbc.compute.remote_build_client.remote_test_not_sent_causes(run: answer.run)
-      if !folder.success { gunbc.roadmap.piece_judge.NotSent { why: "the receipt folder could not be made" } }
-      else if count(causes) > 0 || !gunbc.compute.remote_build_client.remote_test_sent(run: answer.run) { gunbc.roadmap.piece_judge.NotSent { why: join(causes, "; ") } }
-      else { gunbc.roadmap.piece_judge.read(target: target, modules: answer.run.modules,
-        log: extdeps.languages.json.emit.serialize_json(v: gunbc.compute.remote_build_client.remote_test_receipt_json(run: answer.run, selection: answer.selection))) }
+      if !folder.success { gunbc.roadmap.piece_judge.Unsent { why: "the receipt folder could not be made" } }
+      else if count(causes) > 0 || !gunbc.compute.remote_build_client.remote_test_sent(run: answer.run) { gunbc.roadmap.piece_judge.Unsent { why: join(causes, "; ") } }
+      else { gunbc.roadmap.piece_judge.Sent { modules: answer.run.modules,
+        log: extdeps.languages.json.emit.serialize_json(v: gunbc.compute.remote_build_client.remote_test_receipt_json(run: answer.run, selection: answer.selection)) } }
     }
   }
 }

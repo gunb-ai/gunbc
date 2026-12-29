@@ -110,8 +110,7 @@ fn ahead(other: gunbc.roadmap.piece_snapshot.Item, item: gunbc.roadmap.piece_sna
   else { gunbc.roadmap.piece_history.number(doc: other.history.finish, key: "sequence") <= gunbc.roadmap.piece_history.number(doc: item.history.finish, key: "sequence") }
 }
 
-fn queue_head(ctx: Context, item: gunbc.roadmap.piece_snapshot.Item) -> Bool {
-  let s = ctx.snapshot
+fn queue_head(s: gunbc.roadmap.piece_snapshot.Snapshot, item: gunbc.roadmap.piece_snapshot.Item) -> Bool {
   gunbc.roadmap.piece_history.number(doc: item.history.finish, key: "sequence") >= 0 && gunbc.roadmap.piece_snapshot.judgeable(items: s.items, pulls: s.pulls, item: item)
     && !any(s.items, other => other.piece.id != item.piece.id && gunbc.roadmap.piece_snapshot.queued(item: other) && ahead(other: other, item: item)
       && gunbc.roadmap.piece_snapshot.judgeable(items: s.items, pulls: s.pulls, item: other))
@@ -119,7 +118,7 @@ fn queue_head(ctx: Context, item: gunbc.roadmap.piece_snapshot.Item) -> Bool {
 
 fn lease(ctx: Context, item: gunbc.roadmap.piece_snapshot.Item) -> Decision {
   let h = item.history
-  if !queue_head(ctx: ctx, item: item) || gunbc.roadmap.piece_snapshot.changed(item: item) || (h.state != "finished" && !(h.state == "judging" && gunbc.roadmap.piece_history.number(doc: h.lease, key: "expires") <= ctx.now)) { Refuse { reason: "not available at queue head" } }
+  if !queue_head(s: ctx.snapshot, item: item) || gunbc.roadmap.piece_snapshot.changed(item: item) || (h.state != "finished" && !(h.state == "judging" && gunbc.roadmap.piece_history.number(doc: h.lease, key: "expires") <= ctx.now)) { Refuse { reason: "not available at queue head" } }
   else {
     let token = join([ctx.snapshot.head, item.piece.identity as String, to_string(value: ctx.now)], "-")
     let body = extdeps.languages.json.emit.json_object(members: [gunbc.roadmap.piece_history.string_member(key: "token", value: token), gunbc.roadmap.piece_history.string_member(key: "main", value: ctx.snapshot.main), gunbc.roadmap.piece_history.integer_member(key: "expires", n: ctx.now + 3600000)])
@@ -249,7 +248,7 @@ fn decide(ctx: Context, item: gunbc.roadmap.piece_snapshot.Item) -> Decision {
   let green = gunbc.roadmap.piece_history.text(doc: v, key: "commit")
   let merges = gunbc.roadmap.piece_history.strings(doc: h.finish, key: "merges")
   let prs = gunbc.roadmap.piece_snapshot.deliveries(item: item, pulls: ctx.snapshot.pulls)
-  if !queue_head(ctx: ctx, item: item) || h.state != "judging" || !gunbc.roadmap.piece_rules.lease_valid(principal: ctx.principal, expected_token: gunbc.roadmap.piece_history.text(doc: h.lease, key: "token"), token: gunbc.roadmap.piece_history.text(doc: ctx.request, key: "token"), now: ctx.now, expires: gunbc.roadmap.piece_history.number(doc: h.lease, key: "expires")) { Refuse { reason: "invalid judging lease" } }
+  if !queue_head(s: ctx.snapshot, item: item) || h.state != "judging" || !gunbc.roadmap.piece_rules.lease_valid(principal: ctx.principal, expected_token: gunbc.roadmap.piece_history.text(doc: h.lease, key: "token"), token: gunbc.roadmap.piece_history.text(doc: ctx.request, key: "token"), now: ctx.now, expires: gunbc.roadmap.piece_history.number(doc: h.lease, key: "expires")) { Refuse { reason: "invalid judging lease" } }
   else if gunbc.roadmap.piece_snapshot.changed(item: item) || gunbc.roadmap.piece_history.text(doc: v, key: "requirements_digest") != gunbc.roadmap.piece_history.criteria(p: item.piece) || gunbc.roadmap.piece_history.text(doc: h.lease, key: "main") != green
     || gunbc.roadmap.piece_history.yes(doc: h.saved, key: "backlog") != gunbc.roadmap.piece_history.yes(doc: ctx.request, key: "backlog") { Refuse { reason: "requirements or commit changed" } }
   else if !gunbc.roadmap.piece_recorder.merge_commit_list_matches(pulls: prs, merges: merges) || any(ctx.snapshot.pulls, pr => pr.merged == 0 && gunbc.roadmap.piece_snapshot.named(pr: pr, id: item.piece.id as String, finishes: false)) { Refuse { reason: "delivery set changed" } }

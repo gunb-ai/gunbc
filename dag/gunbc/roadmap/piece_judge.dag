@@ -9,6 +9,10 @@ type TestRead
   | Unread { why: String }
   | NotSent { why: String }
 
+type Answer
+  = Sent { modules: std.types.List<gunbc.compute.remote_build_client.RemoteTestModuleReading>, log: String }
+  | Unsent { why: String }
+
 type TestResult { name: String, passed_on_main: Bool, failed_without_change: Bool }
 
 type Finding
@@ -30,6 +34,19 @@ fn target_of(path: String, name: String, whole: Bool) -> Target? {
   let stored = join(split(s: path, delimiter: "."), "/")
   if !gunbc.roadmap.piece_judge.claim_module(path: path) || !gunbc.roadmap.piece_judge.name_text(s: name) { none }
   else { Present { value: gunbc.roadmap.piece_judge.Target { label: join(["//", stored, ":", name], ""), entry: join(["dag/", stored, ".dag"], ""), whole: whole } } }
+}
+
+fn request_for(target: Target, targets: std.types.List<Target>) -> Target {
+  if target.whole || count(filter(targets, t => t.entry == target.entry)) < 2 { target }
+  else { gunbc.roadmap.piece_judge.Target { label: concat(gunbc.roadmap.piece_judge.part(xs: split(s: target.label, delimiter: ":"), n: 0), ":all"), entry: target.entry, whole: true } }
+}
+
+fn requests(targets: std.types.List<Target>) -> std.types.List<Target> {
+  let none_yet: std.types.List<gunbc.roadmap.piece_judge.Target> = []
+  fold(targets, init: none_yet, f: (acc, t) => {
+    let r = gunbc.roadmap.piece_judge.request_for(target: t, targets: targets)
+    if any(acc, seen => seen.label == r.label) { acc } else { concat(acc, [r]) }
+  })
 }
 
 fn part(xs: std.types.List<String>, n: Int) -> String {
@@ -55,11 +72,12 @@ fn lost_to(log: String, label: String, outcome: String) -> Bool {
   std.algebra.string_contains(s: log, pattern: join([label, " UNOBSERVED outcome=", outcome, " "], ""))
 }
 
-fn read_claims(target: Target, claims: std.types.List<gunbc.compute.remote_build_client.RemoteTestClaim>, log: String) -> TestRead {
+fn read_claims(target: Target, asked: Target, answered: std.types.List<gunbc.compute.remote_build_client.RemoteTestClaim>, log: String) -> TestRead {
+  let claims = if target.whole { answered } else { filter(answered, c => c.label == target.label) }
   let ran = std.algebra.list_sort_by_key(xs: map(claims, c => c.label), key: fn(x) { x }, order: std.algebra.string_total_order())
   let lost = filter(claims, c => c.verdict == gunbc.target_invocation.ClaimUnobserved)
-  if count(claims) == 0 { gunbc.roadmap.piece_judge.Unread { why: "the answer names no test" } }
-  else if any(claims, c => !gunbc.roadmap.piece_judge.asked_for(target: target, label: c.label)) || (!target.whole && count(claims) != 1) { gunbc.roadmap.piece_judge.Unread { why: "the answer is for another test" } }
+  if count(answered) == 0 { gunbc.roadmap.piece_judge.Unread { why: "the answer names no test" } }
+  else if any(answered, c => !gunbc.roadmap.piece_judge.asked_for(target: asked, label: c.label)) || (!target.whole && count(claims) != 1) { gunbc.roadmap.piece_judge.Unread { why: "the answer is for another test" } }
   else if any(ran, l => count(filter(ran, other => other == l)) != 1) { gunbc.roadmap.piece_judge.Unread { why: "the answer names a test twice" } }
   else if count(lost) == 0 {
     if any(claims, c => c.verdict == gunbc.target_invocation.ClaimDidNotHold) { gunbc.roadmap.piece_judge.Failed { ran: ran } } else { gunbc.roadmap.piece_judge.Passed { ran: ran } }
@@ -75,11 +93,18 @@ fn uncompiled(refusal: String, cause: String) -> Bool {
   refusal == "claim-module-made-no-observation" && std.algebra.string_contains(s: cause, pattern: "cause=FloorDiscoveryTestMarkersUnreadable ")
 }
 
-fn read(target: Target, modules: std.types.List<gunbc.compute.remote_build_client.RemoteTestModuleReading>, log: String) -> TestRead {
+fn read_answer(target: Target, asked: Target, answer: Answer) -> TestRead {
+  match answer {
+    gunbc.roadmap.piece_judge.Unsent { why } => gunbc.roadmap.piece_judge.NotSent { why: why }
+    gunbc.roadmap.piece_judge.Sent { modules, log } => gunbc.roadmap.piece_judge.read(target: target, asked: asked, modules: modules, log: log)
+  }
+}
+
+fn read(target: Target, asked: Target, modules: std.types.List<gunbc.compute.remote_build_client.RemoteTestModuleReading>, log: String) -> TestRead {
   match if count(modules) == 1 { modules |> first } else { none } {
     Present { value: m } => if m.entry != target.entry { gunbc.roadmap.piece_judge.Unread { why: "the answer is for another test" } } else {
       match m.reading {
-        gunbc.compute.remote_build_client.RemoteTestClaimsRead { claims } => gunbc.roadmap.piece_judge.read_claims(target: target, claims: claims, log: log)
+        gunbc.compute.remote_build_client.RemoteTestClaimsRead { claims } => gunbc.roadmap.piece_judge.read_claims(target: target, asked: asked, answered: claims, log: log)
         gunbc.compute.remote_build_client.RemoteTestModuleRefusedByTheHost { entry: _, refusal, cause } =>
           if gunbc.roadmap.piece_judge.uncompiled(refusal: refusal, cause: cause) { gunbc.roadmap.piece_judge.Failed { ran: [] } } else { gunbc.roadmap.piece_judge.Unread { why: cause } }
         gunbc.compute.remote_build_client.RemoteTestTooBigForMemory { entry: _, cause } => gunbc.roadmap.piece_judge.Unread { why: cause }

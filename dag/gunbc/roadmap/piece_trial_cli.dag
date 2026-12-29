@@ -80,9 +80,13 @@ fn baseline(since: String) -> extdeps.languages.json.emit.JsonValue {
   ])
 }
 
-fn judged(item: gunbc.roadmap.piece_snapshot.Item, snapshot: gunbc.roadmap.piece_snapshot.Snapshot, source: String, evidence: String) -> extdeps.languages.json.emit.JsonValue {
+fn altered(request: gunbc.roadmap.piece_judgement.Request, goal: String, tests: String) -> gunbc.roadmap.piece_judgement.Request {
+  gunbc.roadmap.piece_judgement.Request { goal: if goal == "" { request.goal } else { goal }, output: request.output, tests: if tests == "" { request.tests } else { [tests] },
+    digest: request.digest, main: request.main, merges: request.merges, referrals: request.referrals }
+}
+
+fn judged(request: gunbc.roadmap.piece_judgement.Request, source: String, evidence: String) -> extdeps.languages.json.emit.JsonValue {
   let scratch = extdeps.shell.shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc-piece-judge.XXXXXXXXXX")
-  let request = gunbc.roadmap.piece_trial_cli.request_of(item: item, snapshot: snapshot)
   if !scratch.success { gunbc.roadmap.piece_judgement.verdict(request: request, word: "not_judged", tests: [], missing: ["no scratch folder"], red_at: "") }
   else {
     let said = gunbc.roadmap.piece_judgement.judge(
@@ -97,7 +101,7 @@ fn judged(item: gunbc.roadmap.piece_snapshot.Item, snapshot: gunbc.roadmap.piece
   }
 }
 
-fn trial(piece: String, source: String, state: String, since: String, today: String) -> std.process.ProcessExit {
+fn trial(piece: String, source: String, state: String, since: String, today: String, goal: String = "", tests: String = "", label: String = "") -> std.process.ProcessExit {
   let layout = gunbc.roadmap.roadmap_event_carrier.roadmap_event_carrier_layout(repo_root: source as std.types.FilePath, instance_root: state as std.types.FilePath, git_program: "/usr/bin/git", directory_program: "/usr/bin/install")
   match gunbc.roadmap.roadmap_event_carrier.roadmap_event_private_snapshot(layout: layout) {
     gunbc.roadmap.roadmap_event_carrier.CarrierSnapshotRefused { reason } => std.process.exit_failure(reason: reason)
@@ -109,8 +113,8 @@ fn trial(piece: String, source: String, state: String, since: String, today: Str
         gunbc.roadmap.piece_snapshot.Loaded { snapshot } => match filter(snapshot.items, i => (i.piece.id as String) == piece) |> first {
           Absent => std.process.exit_failure(reason: concat("not in the plan: ", piece))
           Present { value: item } => {
-            let out = extdeps.filesystem.filesystem_io.Filesystem.Write(path: join([state, "/verdict-", piece, ".json"], ""),
-              content: extdeps.languages.json.emit.serialize_json(v: gunbc.roadmap.piece_trial_cli.judged(item: item, snapshot: snapshot, source: source, evidence: concat(state, "/probes.git"))))
+            let out = extdeps.filesystem.filesystem_io.Filesystem.Write(path: join([state, "/verdict-", piece, label, ".json"], ""),
+              content: extdeps.languages.json.emit.serialize_json(v: gunbc.roadmap.piece_trial_cli.judged(request: gunbc.roadmap.piece_trial_cli.altered(request: gunbc.roadmap.piece_trial_cli.request_of(item: item, snapshot: snapshot), goal: goal, tests: tests), source: source, evidence: concat(state, "/probes.git"))))
             if !out.success { std.process.exit_failure(reason: out.error) } else { match closed { Present { value: why } => std.process.exit_failure(reason: why)  Absent => std.process.ExitSuccess } }
           }
         }
