@@ -884,26 +884,6 @@ fn site_pxe_edge_image_standing(image: SitePxeEdgeInstallerImage, observation: S
   }
 }
 
-type HostImageWithhold
-  = HostImageDigestUnobservable { reason: String }
-  | HostImageDigestDiffers { expected: std.content_hash.ContentHash, observed: std.content_hash.ContentHash }
-
-type SitePxeEdgeHostImageStanding
-  = HostImageServable { name: std.types.NonEmptyStr, digest: std.content_hash.ContentHash }
-  | HostImageWithheld { name: std.types.NonEmptyStr, withhold: HostImageWithhold }
-
-fn site_pxe_edge_host_image_standing(receipt: gunbc.host.host_image_manifest.HostImageBuildReceipt, name: std.types.NonEmptyStr, observation: SitePxeEdgeChainloaderObservation) -> SitePxeEdgeHostImageStanding {
-  match std.content_hash.sha256_hex_digest(hex: receipt.digest.hex as String) {
-    std.optional.Absent => std.error_primitives.absurd(std.error_primitives.pure_dag_seam_unreachable())
-    std.optional.Present { value: d } =>
-      match site_pxe_edge_digest_verdict(expected: std.content_hash.Sha256Hash(d), observation: observation) {
-        DigestAgrees => HostImageServable { name: name, digest: std.content_hash.Sha256Hash(d) }
-        DigestUnobservable { reason: r } => HostImageWithheld { name: name, withhold: HostImageDigestUnobservable { reason: r } }
-        DigestMismatch { observed: o, expected: e } => HostImageWithheld { name: name, withhold: HostImageDigestDiffers { expected: e, observed: o } }
-      }
-  }
-}
-
 type SitePxeEdgeInstallRefusal
   = InstallClientNotOnRoster { mac: extdeps.network.mac.Eui48Address }
   | InstallImageNotServable { standing: SitePxeEdgeImageStanding }
@@ -1005,7 +985,7 @@ fn site_pxe_edge_rendered_boot_files(serves: std.types.List<SitePxeEdgeInstallSe
   site_pxe_edge_install_files(serves: serves, bind: bind) + (if length(serves) == 0 { site_pxe_edge_live_files(serves: live_serves, bind: bind) } else { site_pxe_edge_live_files_without_unit(serves: live_serves, bind: bind) })
 }
 
-type SitePxeEdgeLiveImage {
+type SitePxeEdgeLiveImage sole_constructor {
   served_path: std.types.NonEmptyStr
   digest: std.content_hash.ContentHash
 }
@@ -1052,6 +1032,56 @@ type SitePxeEdgeLiveBinding {
   architecture: extdeps.toolchain.types.Architecture
   image_served_path: std.types.NonEmptyStr
   kernel_cmdline: std.types.List<extdeps.firmware.kernel_cmdline.KernelCmdlineArg>
+}
+
+type SitePxeEdgeLiveReceipt
+  = LiveReceiptSupplied { receipt: gunbc.host.host_image_manifest.HostImageBuildReceipt }
+  | LiveReceiptAbsent
+  | LiveReceiptUnreadable { reason: String }
+
+fn site_pxe_edge_live_image_of(served_dir: std.types.NonEmptyStr, receipt: gunbc.host.host_image_manifest.HostImageBuildReceipt) -> std.optional.Optional<SitePxeEdgeLiveImage> {
+  match gunbc.host.host_image_manifest.host_image_receipt_content_hash(receipt: receipt) {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: d } =>
+      match gunbc.fleet.site_pxe_edge_live_evidence.site_pxe_edge_live_cas_path(digest: d, name: "live.iso") {
+        std.optional.Absent => std.optional.Absent
+        std.optional.Present { value: cas } =>
+          std.optional.Present { value: SitePxeEdgeLiveImage { served_path: concat(concat(served_dir as String, "/"), cas as String) as std.types.NonEmptyStr, digest: d } }
+      }
+  }
+}
+
+type SitePxeEdgeLiveSourceRequest
+  = LiveSourcePrepared { request: SitePxeEdgeLiveRequest }
+  | LiveSourceRefused { admission: SitePxeEdgeLiveAdmission }
+
+fn site_pxe_edge_live_source_request(source: SitePxeEdgeLiveSource, receipt: SitePxeEdgeLiveReceipt) -> SitePxeEdgeLiveSourceRequest {
+  match source.client {
+    extdeps.network.mac.MacParseFailed { error: e } => LiveSourceRefused { admission: LiveClientUnparseable { error: e } }
+    extdeps.network.mac.MacParsed { address: mac } =>
+      match receipt {
+        LiveReceiptAbsent => LiveSourceRefused { admission: LiveReceiptRefused { mac: mac, reason: "no host image receipt was supplied for this live source, so its served image would carry no digest of its own" } }
+        LiveReceiptUnreadable { reason: r } => LiveSourceRefused { admission: LiveReceiptRefused { mac: mac, reason: concat("the host image receipt for this live source could not be read: ", r) } }
+        LiveReceiptSupplied { receipt: rec } =>
+          if rec.architecture != source.architecture {
+            LiveSourceRefused { admission: LiveArchitectureRefused { mac: mac, reason: concat("the host image receipt architecture ", concat(extdeps.toolchain.types.architecture_diagnostic_name(arch: rec.architecture) as String, concat(" differs from the served row architecture ", extdeps.toolchain.types.architecture_diagnostic_name(arch: source.architecture) as String))) } }
+          } else {
+            match site_pxe_edge_live_role_identity(role: source.role) {
+              LiveRoleIdentityRefused { reason: r } => LiveSourceRefused { admission: LiveBuildRefused { mac: mac, reason: r } }
+              LiveRoleIdentity { build: b, commands: seed } =>
+                match site_pxe_edge_live_image_of(served_dir: source.served_dir, receipt: rec) {
+                  std.optional.Absent => LiveSourceRefused { admission: LiveExtractionRefused { mac: mac, reason: "the host image receipt names no sha256 digest, so no content-addressed served image can be named" } }
+                  std.optional.Present { value: image } =>
+                    if !(gunbc.fleet.site_pxe_edge_live_evidence.site_pxe_edge_live_root_relative_contained(path: image.served_path)) {
+                      LiveSourceRefused { admission: LiveExtractionRefused { mac: mac, reason: "a live source image path escapes the HTTP root or has an empty segment; nothing was dispatched" } }
+                    } else {
+                      LiveSourcePrepared { request: SitePxeEdgeLiveRequest { role: source.role, client: source.client, architecture: source.architecture, image: image, evidence_reading: gunbc.fleet.site_pxe_edge_live_evidence.LiveEvidenceUnread { reason: "the served boot pair is read on the edge by the admission" }, build: b, build_reading: gunbc.fleet.site_pxe_edge_live_build_relation.BuildRelationUnread { reason: "the build relation is read on the edge by the admission" }, seed: seed } }
+                    }
+                }
+            }
+          }
+      }
+  }
 }
 
 type SitePxeEdgeLiveSeedStanding
@@ -1152,6 +1182,7 @@ type SitePxeEdgeLiveAdmission
   | LiveBuildRefused { mac: extdeps.network.mac.Eui48Address, reason: String }
   | LiveArchitectureRefused { mac: extdeps.network.mac.Eui48Address, reason: String }
   | LiveExtractionRefused { mac: extdeps.network.mac.Eui48Address, reason: String }
+  | LiveReceiptRefused { mac: extdeps.network.mac.Eui48Address, reason: String }
 
 fn site_pxe_edge_live_request_admission(request: SitePxeEdgeLiveRequest) -> SitePxeEdgeLiveAdmission {
   site_pxe_edge_live_request_admission_at(request: request, iso_path: site_pxe_edge_live_iso_path(image: request.image))
@@ -1196,6 +1227,7 @@ fn site_pxe_edge_live_gate_causes(admissions: std.types.List<SitePxeEdgeLiveAdmi
     LiveBuildRefused { mac: _, reason: _ } => []
     LiveArchitectureRefused { mac: _, reason: _ } => []
     LiveExtractionRefused { mac: _, reason: _ } => []
+    LiveReceiptRefused { mac: _, reason: _ } => []
   })
 }
 
@@ -1211,6 +1243,7 @@ fn site_pxe_edge_live_withheld(admissions: std.types.List<SitePxeEdgeLiveAdmissi
     LiveBuildRefused { mac: m, reason: _ } => site_pxe_edge_live_withheld_one(mac: m, admission: a)
     LiveArchitectureRefused { mac: m, reason: _ } => site_pxe_edge_live_withheld_one(mac: m, admission: a)
     LiveExtractionRefused { mac: m, reason: _ } => site_pxe_edge_live_withheld_one(mac: m, admission: a)
+    LiveReceiptRefused { mac: m, reason: _ } => site_pxe_edge_live_withheld_one(mac: m, admission: a)
   })
 }
 
@@ -1249,6 +1282,7 @@ fn site_pxe_edge_live_macs(admissions: std.types.List<SitePxeEdgeLiveAdmission>)
     LiveBuildRefused { mac: m, reason: _ } => [m]
     LiveArchitectureRefused { mac: m, reason: _ } => [m]
     LiveExtractionRefused { mac: m, reason: _ } => [m]
+    LiveReceiptRefused { mac: m, reason: _ } => [m]
   })
 }
 
@@ -1298,6 +1332,7 @@ fn site_pxe_edge_live_readings(admissions: std.types.List<SitePxeEdgeLiveAdmissi
     LiveBuildRefused { mac: _, reason: _ } => []
     LiveArchitectureRefused { mac: _, reason: _ } => []
     LiveExtractionRefused { mac: _, reason: _ } => []
+    LiveReceiptRefused { mac: _, reason: _ } => []
   })
 }
 
@@ -1368,7 +1403,7 @@ data site_pxe_edge_live_partial_placement_frontier: SitePxeEdgeLiveUnexecutedArm
 
 data site_pxe_edge_live_client_mac_frontier: SitePxeEdgeLiveUnexecutedArm = SitePxeEdgeLiveUnexecutedArm {
   withheld_at: std.decl_ref.decl_ref(module_path: "gunbc.fleet.site_pxe_edge_converge", decl_name: "site_pxe_edge_live_sources"),
-  trigger: gunbc.guarantee_stall.climbs_when(capability: "srv4's dnsmasq has observed the MAC mtcollins1's data NIC sends in a PXE request and that MAC is read back from the edge, after which one SitePxeEdgeLiveSource (that MAC, the role the image serves, its served path and digest, the build input and the declared live args) is added"),
+  trigger: gunbc.guarantee_stall.climbs_when(capability: "srv4's dnsmasq has observed the MAC mtcollins1's data NIC sends in a PXE request and that MAC is read back from the edge, after which one SitePxeEdgeLiveSource (that MAC, the role the image serves, its architecture, its client and the served directory) is added, its served image named by the build receipt's digest and not by the row"),
 }
 
 type SitePxeEdgeLiveSource {
@@ -1376,9 +1411,7 @@ type SitePxeEdgeLiveSource {
   host: product.host_identity.HostIdentity
   client: extdeps.network.mac.MacParseResult
   architecture: extdeps.toolchain.types.Architecture
-  image: SitePxeEdgeLiveImage
-  build: extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuildInput
-  seed: extdeps.os.ubuntu_autoinstall.UbuntuAutoinstallLiveCommands
+  served_dir: std.types.NonEmptyStr
 }
 
 fn site_pxe_edge_live_placement_of(mode: SitePxeEdgeMode) -> gunbc.fleet.site_pxe_edge_live_evidence.SitePxeEdgeLivePlacementMode {
@@ -1392,24 +1425,20 @@ fn site_pxe_edge_live_iso_path(image: SitePxeEdgeLiveImage) -> std.types.NonEmpt
   join([site_pxe_edge_http_root as String, "/", image.served_path as String], "") as std.types.NonEmptyStr
 }
 
-fn site_pxe_edge_live_source_admission(host: gunbc.host_command_binding.CommandHost, source: SitePxeEdgeLiveSource, placement: gunbc.fleet.site_pxe_edge_live_evidence.SitePxeEdgeLivePlacementMode) -> SitePxeEdgeLiveAdmission {
-  match source.client {
-    extdeps.network.mac.MacParseFailed { error: e } => LiveClientUnparseable { error: e }
-    extdeps.network.mac.MacParsed { address: mac } =>
-      if !(gunbc.fleet.site_pxe_edge_live_evidence.site_pxe_edge_live_root_relative_contained(path: source.image.served_path)) {
-        LiveExtractionRefused { mac: mac, reason: "a live source image path escapes the HTTP root or has an empty segment; nothing was dispatched" }
-      } else {
+fn site_pxe_edge_live_source_admission(host: gunbc.host_command_binding.CommandHost, source: SitePxeEdgeLiveSource, receipt: SitePxeEdgeLiveReceipt, placement: gunbc.fleet.site_pxe_edge_live_evidence.SitePxeEdgeLivePlacementMode) -> SitePxeEdgeLiveAdmission {
+  match site_pxe_edge_live_source_request(source: source, receipt: receipt) {
+    LiveSourceRefused { admission: a } => a
+    LiveSourcePrepared { request: base } =>
       site_pxe_edge_live_request_admission(request: SitePxeEdgeLiveRequest {
-        role: source.role,
-        client: source.client,
-        architecture: source.architecture,
-        image: source.image,
-        evidence_reading: gunbc.fleet.site_pxe_edge_live_evidence.site_pxe_edge_live_evidence_on(host: host, dir: site_pxe_edge_staging_root, iso_path: site_pxe_edge_live_iso_path(image: source.image), tftp_root: site_pxe_edge_tftp_root, pinned_iso_digest: source.image.digest, placement: placement),
-        build: source.build,
-        build_reading: gunbc.fleet.site_pxe_edge_live_build_relation.site_pxe_edge_live_build_relation_on(host: host, input: source.build, dir: site_pxe_edge_http_root, served_path: site_pxe_edge_live_iso_path(image: source.image)),
-        seed: source.seed,
+        role: base.role,
+        client: base.client,
+        architecture: base.architecture,
+        image: base.image,
+        evidence_reading: gunbc.fleet.site_pxe_edge_live_evidence.site_pxe_edge_live_evidence_on(host: host, dir: site_pxe_edge_staging_root, iso_path: site_pxe_edge_live_iso_path(image: base.image), tftp_root: site_pxe_edge_tftp_root, pinned_iso_digest: base.image.digest, placement: placement),
+        build: base.build,
+        build_reading: gunbc.fleet.site_pxe_edge_live_build_relation.site_pxe_edge_live_build_relation_on(host: host, input: base.build, dir: site_pxe_edge_http_root, served_path: site_pxe_edge_live_iso_path(image: base.image)),
+        seed: base.seed,
       })
-      }
   }
 }
 
@@ -2532,7 +2561,7 @@ fn run_site_pxe_edge(
   let servable = site_pxe_edge_servable_chains(standings: standings)
   let admissions = map(install_requests, r => site_pxe_edge_request_admission(request: r, decided_at: decided_at))
   let bindings = site_pxe_edge_request_bindings(admissions: admissions)
-  let live_admissions = map(site_pxe_edge_live_sources, r => site_pxe_edge_live_source_admission(host: gunbc.host_command_binding.FleetSshCommandHost { target: target, context: context }, source: r, placement: site_pxe_edge_live_placement_of(mode: mode)))
+  let live_admissions = map(site_pxe_edge_live_sources, r => site_pxe_edge_live_source_admission(host: gunbc.host_command_binding.FleetSshCommandHost { target: target, context: context }, source: r, receipt: LiveReceiptAbsent, placement: site_pxe_edge_live_placement_of(mode: mode)))
   let lan = observe_site_pxe_edge_lan_binding(target: target, context: context)
   let edge = site_pxe_edge_lan_address(lan: lan)
   let inputs = site_pxe_edge_desired_inputs(servable: servable, known: site_pxe_edge_known_client_observations, bindings: bindings, lan: lan)

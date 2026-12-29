@@ -1484,8 +1484,51 @@ test fn the_run_report_puts_the_placement_step_before_the_stale_listing() -> Boo
     && !any(after_stale, part => contains(part, "placement="))
 }
 
+fn census_host_manifest() -> gunbc.host.host_image_manifest.HostImageManifest {
+  gunbc.host.host_image_manifest.HostImageManifest {
+    architecture: extdeps.toolchain.types.X86_64,
+    image_stem: "gunbc-census-ubuntu-24.04.3-x86_64",
+    nocloud_dir_on_iso: "gunbc-census",
+    live_commands: extdeps.os.ubuntu_autoinstall.UbuntuAutoinstallLiveCommands { early_commands: [] },
+    console_kernel_arg: extdeps.firmware.kernel_cmdline.KernelKeyValue { key: "console", value: "ttyS0,115200" },
+    seed_files: [],
+    seed_artifacts: [],
+    volume_id: "GUNBC_CENSUS_2404_3",
+    pinned_dates: gunbc.provisioning.seeded_install_media_policy.seeded_install_media_pinned_dates,
+    builder_revision: gunbc.provisioning.seeded_install_media_policy.seeded_install_media_builder_revision,
+  }
+}
+
+fn census_publication(input: extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuildInput, digest: std.types.NonEmptyStr) -> gunbc.provisioning.seeded_install_media_publish.SeededImagePublication {
+  gunbc.provisioning.seeded_install_media_publish.SeededImagePublished {
+    built: extdeps.provisioning.ubuntu_seeded_install_media.ubuntu_seeded_install_media_built(input: input, output_digest: test.fixture.measured_image_digest_fixture.measured_image_digest(hex: digest, path: "/srv/bmc/gunbc-census.iso" as std.types.NonEmptyStr)),
+    path: "/srv/bmc/gunbc-census.iso" as std.types.NonEmptyStr,
+    work: gunbc.host_command_binding.Removed { dir: "/var/tmp/gunbc-image-staging/scratch" },
+    staging_residue: std.optional.Absent,
+  }
+}
+
+fn census_receipt(digest: std.types.NonEmptyStr) -> gunbc.host.host_image_manifest.HostImageBuildReceipt? {
+  match gunbc.host.host_image_manifest.host_image_build(manifest: census_host_manifest()) {
+    gunbc.host.host_image_manifest.HostImageBuildDerived { input: input } =>
+      gunbc.host.host_image_manifest.host_image_build_receipt(
+        build: gunbc.host.host_image_manifest.host_image_build(manifest: census_host_manifest()),
+        publication: census_publication(input: input, digest: digest),
+      )
+    gunbc.host.host_image_manifest.HostImageBaseMediaAbsent { architecture: _ } => std.optional.Absent
+    gunbc.host.host_image_manifest.HostImageInstructionsRefused { reason: _ } => std.optional.Absent
+  }
+}
+
 fn live_image() -> gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeLiveImage {
-  gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeLiveImage { served_path: "iso/census-live.iso" as std.types.NonEmptyStr, digest: digest_a }
+  match census_receipt(digest: hex_a as std.types.NonEmptyStr) {
+    std.optional.Absent => std.error_primitives.absurd(std.error_primitives.pure_dag_seam_unreachable())
+    std.optional.Present { value: receipt } =>
+      match gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_live_image_of(served_dir: "iso" as std.types.NonEmptyStr, receipt: receipt) {
+        std.optional.Absent => std.error_primitives.absurd(std.error_primitives.pure_dag_seam_unreachable())
+        std.optional.Present { value: image } => image
+      }
+  }
 }
 
 fn live_boot_file(digest: std.content_hash.ContentHash) -> gunbc.fleet.site_pxe_edge_live_boot_pair.SitePxeEdgeLiveBootFile {
@@ -1738,13 +1781,9 @@ test fn the_live_served_paths_are_under_the_root_the_dnsmasq_config_renders() ->
 }
 
 test fn a_live_source_with_an_unparseable_client_is_refused_before_any_producer_runs() -> Bool {
-  match census_build() {
-    Absent => false
-    Present { value: i } =>
-      match gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_live_source_admission(host: gunbc.host_command_binding.LocalCommandHost, source: (gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeLiveSource { role: gunbc.fleet.site_pxe_edge_converge.LiveRoleCensus, host: gunbc.fleet.fleet_host_identity.operator_host_4a10df, client: (extdeps.network.mac.MacParseFailed { error: (extdeps.network.mac.MacWrongOctetCount { observed_count: 3 }) }), architecture: extdeps.toolchain.types.Aarch64, image: live_image(), build: i, seed: gunbc.machine_intake.mtcollins1_census_image.mtcollins1_census_live_commands }), placement: gunbc.fleet.site_pxe_edge_live_evidence.LiveDoNotPlace) {
-        gunbc.fleet.site_pxe_edge_converge.LiveClientUnparseable { error: _ } => true
-        _ => false
-      }
+  match gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_live_source_admission(host: gunbc.host_command_binding.LocalCommandHost, source: (gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeLiveSource { role: gunbc.fleet.site_pxe_edge_converge.LiveRoleCensus, host: gunbc.fleet.fleet_host_identity.operator_host_4a10df, client: (extdeps.network.mac.MacParseFailed { error: (extdeps.network.mac.MacWrongOctetCount { observed_count: 3 }) }), architecture: extdeps.toolchain.types.Aarch64, served_dir: "iso" as std.types.NonEmptyStr }), receipt: gunbc.fleet.site_pxe_edge_converge.LiveReceiptAbsent, placement: gunbc.fleet.site_pxe_edge_live_evidence.LiveDoNotPlace) {
+    gunbc.fleet.site_pxe_edge_converge.LiveClientUnparseable { error: _ } => true
+    _ => false
   }
 }
 
@@ -1755,16 +1794,15 @@ fn live_extraction_refused_before_dispatch(a: gunbc.fleet.site_pxe_edge_converge
   }
 }
 
-test fn a_live_source_path_outside_its_root_is_refused_before_extraction_dispatches() -> Bool {
-  match census_build() {
+test fn a_live_source_served_dir_outside_its_root_is_refused_before_extraction_dispatches() -> Bool {
+  match census_receipt(digest: hex_a as std.types.NonEmptyStr) {
     Absent => false
-    Present { value: i } => {
+    Present { value: receipt } => {
       let mac = extdeps.network.mac.MacParsed { address: x86_mac }
-      let image_at = p => gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeLiveImage { served_path: p as std.types.NonEmptyStr, digest: live_image().digest }
-      let admit = img => gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_live_source_admission(host: gunbc.host_command_binding.LocalCommandHost, source: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeLiveSource { role: gunbc.fleet.site_pxe_edge_converge.LiveRoleCensus, host: gunbc.fleet.fleet_host_identity.operator_host_4a10df, client: mac, architecture: extdeps.toolchain.types.Aarch64, image: img, build: i, seed: gunbc.machine_intake.mtcollins1_census_image.mtcollins1_census_live_commands }, placement: gunbc.fleet.site_pxe_edge_live_evidence.LiveDoNotPlace)
-      live_extraction_refused_before_dispatch(admit(image_at("../other.iso")))
-        && live_extraction_refused_before_dispatch(admit(image_at("/etc/shadow")))
-        && live_extraction_refused_before_dispatch(admit(image_at("iso//a.iso")))
+      let admit = dir => gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_live_source_admission(host: gunbc.host_command_binding.LocalCommandHost, source: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeLiveSource { role: gunbc.fleet.site_pxe_edge_converge.LiveRoleCensus, host: gunbc.fleet.fleet_host_identity.operator_host_4a10df, client: mac, architecture: extdeps.toolchain.types.X86_64, served_dir: dir as std.types.NonEmptyStr }, receipt: gunbc.fleet.site_pxe_edge_converge.LiveReceiptSupplied { receipt: receipt }, placement: gunbc.fleet.site_pxe_edge_live_evidence.LiveDoNotPlace)
+      live_extraction_refused_before_dispatch(admit("../other"))
+        && live_extraction_refused_before_dispatch(admit("/etc/shadow"))
+        && live_extraction_refused_before_dispatch(admit("iso//a.iso"))
     }
   }
 }
