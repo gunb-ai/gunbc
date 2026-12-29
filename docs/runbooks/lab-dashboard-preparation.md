@@ -34,14 +34,14 @@ Every mutating action runs under the deployment-execution lease (`gunbc.live_dep
 - the drop-ins and, for a fixed install, `root-step`, exactly as `plan` writes them;
 - `approval-intent`: the intent a production move would file, naming every leg it would run;
 - `release/`: the release placed the way `prepare` places it, a clean checkout and the candidate executable;
-- `move-rehearsal`: one line per leg, `ok` or the input it lacks, one line per owed precondition, and the startup rehearsal record of the placed release.
+- `move-rehearsal`: one line per leg, `ok`, `owed under approval`, or the input it lacks, one line per owed precondition, and the startup rehearsal record of the placed release.
 
 For every leg it checks the inputs the leg reads: the file a copy leg installs from, the tree and executable a helper snapshot copies, each readback (run for real, since a readback only reads), and each unit a `systemctl` leg names. For a fixed install it composes the bootstrap and then the move over the state the bootstrap declares: the fixed receipt, the first release, the serving directory and the selector. It checks the bootstrap's own inputs (the clean fixed checkout, the fixed executable and its digest, the admitted ref, the fixed receipt if one exists) and lists the bootstrap's legs before the move's.
 
 It exits:
 
 - 0 when every leg's inputs resolve, the startup rehearsal admits the release, and nothing is owed;
-- 82 (`instance_move_preconditions_owed_exit`) when every leg composes but a precondition is owed, listing them one per line: the bootstrap (its root step written to `root-step`), or a revision not yet on the admitted branch;
+- 82 (`instance_move_preconditions_owed_exit`) when every leg composes but a precondition is owed, listing them one per line: the bootstrap (its root step written to `root-step`), a revision not yet on the admitted branch, or an ensured dependency whose fact reads as not holding (its ensure leg is listed in `approval-intent`, runs only under the approval the move holds, and is read back after; a fact that cannot be read, or that has no ensure leg, still exits 1);
 - 1 when any leg lacks an input, naming the leg and the input, whatever else is owed.
 
 `verify` checks the selection without changing anything:

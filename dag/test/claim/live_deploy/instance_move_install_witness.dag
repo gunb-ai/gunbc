@@ -52,7 +52,7 @@ fn install_of(plan: gunbc.live_deploy.apply_legs.DeployApplyPlan, observe: fn(St
 }
 
 fn install_enabled(plan: gunbc.live_deploy.apply_legs.DeployApplyPlan, observe: fn(String) -> extdeps.filesystem.filesystem_io.FilesystemFileObservation, changed_before: Bool, enabled: Bool) -> gunbc.live_deploy.instance_release_move.InstanceMoveInstall {
-  gunbc.live_deploy.instance_release_move.instance_move_install_of_legs(row: lab(), plan: plan, observe: observe, changed_before: changed_before, enabled: fn(unit) { enabled }, approval: unapproved())
+  gunbc.live_deploy.instance_release_move.instance_move_install_of_legs(row: lab(), plan: plan, observe: observe, changed_before: changed_before, enabled: fn(unit) { enabled }, approval: unapproved(), provisioned: fn(f) { gunbc.live_deploy.provisioned_host_fact.ProvisionedFactHolds })
 }
 
 fn unapproved() -> gunbc.live_deploy.apply_warrant.RouteApproval {
@@ -186,9 +186,9 @@ test fn a_deployment_holding_the_role_singletons_installs_everything_but_the_bro
 test fn a_production_install_refuses_without_an_approval_and_plans_its_owed_legs_under_one() -> Bool {
   let plan = gunbc.live_deploy.apply_legs.ApplyPlanReady { legs: [gunbc.live_deploy.apply_legs.apply_root_leg(step: "install-probe", argv: ["/bin/true"])] }
   let observe = fn(path) { extdeps.filesystem.filesystem_io.FilesystemFileRead { path: path, content: "" } }
-  let without = gunbc.live_deploy.instance_release_move.instance_move_install_of_legs(row: prod(), plan: plan, observe: observe, changed_before: false, enabled: fn(unit) { true }, approval: unapproved())
+  let without = gunbc.live_deploy.instance_release_move.instance_move_install_of_legs(row: prod(), plan: plan, observe: observe, changed_before: false, enabled: fn(unit) { true }, approval: unapproved(), provisioned: fn(f) { gunbc.live_deploy.provisioned_host_fact.ProvisionedFactHolds })
   let under = gunbc.live_deploy.instance_release_move.instance_move_install_of_legs(row: prod(), plan: plan, observe: observe, changed_before: false, enabled: fn(unit) { true },
-    approval: gunbc.live_deploy.apply_warrant.RouteHoldsApproval { route: gunbc.live_deploy.instance_release_move.instance_move_install_route, approval: "instance-move-0000000000000000-20261228T120000Z" })
+    approval: gunbc.live_deploy.apply_warrant.RouteHoldsApproval { route: gunbc.live_deploy.instance_release_move.instance_move_install_route, approval: "instance-move-0000000000000000-20261228T120000Z" }, provisioned: fn(f) { gunbc.live_deploy.provisioned_host_fact.ProvisionedFactHolds })
   match without {
     gunbc.live_deploy.instance_release_move.InstallRefused { step, reason: _ } => step == "route-approval"
     _ => false
@@ -278,4 +278,133 @@ test fn a_production_move_observes_no_broker_member_it_never_installs() -> Bool 
     && count(broker_front_door_routes(spec: install)) == 0
     && any(gunbc.live_deploy.member_observe.deployment_member_roster(spec: spec), m => serve_route_unconverged(member: m) == gunbc.live_deploy.member_identity.AssertServeRoute)
     && !any(gunbc.live_deploy.member_observe.deployment_member_roster(spec: install), m => serve_route_unconverged(member: m) == gunbc.live_deploy.member_identity.AssertServeRoute)
+}
+
+data owed_digest: String = "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+data approval_issued: std.types.Timestamp = "2026-12-29T12:00:00Z" as std.types.Timestamp
+data approval_decided: std.types.Timestamp = "2026-12-29T12:01:00Z" as std.types.Timestamp
+data approval_read: std.types.Timestamp = "2026-12-29T12:05:00Z" as std.types.Timestamp
+data approval_execute_by: std.types.Timestamp = "2026-12-29T13:00:00Z" as std.types.Timestamp
+
+fn prod_marker_dependencies() -> std.types.List<gunbc.live_deploy.spec.DeploymentDependencyStep> {
+  flat_map(gunbc.live_deploy.desired.selected_deployment_spec(row: prod()).steps, s => match s {
+    gunbc.live_deploy.spec.Dependency { step } => match step.subject {
+      gunbc.live_deploy.spec.EnsuredOwnershipMarker { marker: _ } => [step]
+      gunbc.live_deploy.spec.EnsuredPackage { package: _ } => []
+    }
+    gunbc.live_deploy.spec.ArtifactStep { step: _ } => []
+  })
+}
+
+fn provision_legs(deps: std.types.List<gunbc.live_deploy.spec.DeploymentDependencyStep>) -> std.types.List<gunbc.live_deploy.apply_legs.DeployApplyLeg> {
+  map(deps, d => gunbc.live_deploy.apply_legs.host_provision(fact: gunbc.live_deploy.apply_legs.deploy_dependency_fact(dep: d), leg: gunbc.live_deploy.apply_legs.ApplyLegDependency { dep: d }))
+}
+
+fn held_route() -> gunbc.live_deploy.apply_warrant.RouteApproval {
+  gunbc.live_deploy.apply_warrant.RouteHoldsApproval { route: gunbc.live_deploy.instance_release_move.instance_move_install_route, approval: "instance-move-0000000000000000-20261229T120000Z" }
+}
+
+fn provisioning_install(legs: std.types.List<gunbc.live_deploy.apply_legs.DeployApplyLeg>, approval: gunbc.live_deploy.apply_warrant.RouteApproval, reading: gunbc.live_deploy.provisioned_host_fact.ProvisionedFactReading) -> gunbc.live_deploy.instance_release_move.InstanceMoveInstall {
+  gunbc.live_deploy.instance_release_move.instance_move_install_of_legs(
+    row: prod(), plan: gunbc.live_deploy.apply_legs.ApplyPlanReady { legs: legs },
+    observe: fn(path) { extdeps.filesystem.filesystem_io.FilesystemFileRead { path: path, content: "" } },
+    changed_before: false, enabled: fn(unit) { true }, approval: approval, provisioned: fn(f) { reading },
+  )
+}
+
+fn install_steps(install: gunbc.live_deploy.instance_release_move.InstanceMoveInstall) -> std.types.List<String> {
+  concat(prepare_steps(install: install), switch_steps(install: install))
+}
+
+fn move_intent(legs: std.types.List<gunbc.live_deploy.apply_legs.DeployApplyLeg>) -> gunbc.live_deploy.instance_move_approval.InstanceMoveIntent {
+  gunbc.live_deploy.instance_move_approval.instance_move_intent_of(
+    instance_id: prod().instance.instance_id, instance_root: prod().instance.instance_root as String as std.types.NonEmptyStr, action: "move",
+    revision: next as std.types.CommitSha, digest: owed_digest as std.types.NonEmptyStr, legs: legs,
+  )
+}
+
+fn capability_for(legs: std.types.List<gunbc.live_deploy.apply_legs.DeployApplyLeg>) -> gunbc.live_deploy.instance_move_approval.MoveCapability {
+  let intent = move_intent(legs: legs)
+  gunbc.live_deploy.instance_move_approval.MoveCapability {
+    request: gunbc.live_deploy.instance_move_approval.instance_move_approval_request(intent: intent, escalation_id: gunbc.live_deploy.instance_move_approval.instance_move_escalation_id(intent: intent, issued_at: approval_issued)),
+    window_expires_at: "2026-12-29T16:00:00Z" as std.types.Timestamp,
+    decided_by: "operator",
+  }
+}
+
+fn capability_admits(capability: gunbc.live_deploy.instance_move_approval.MoveCapability, legs: std.types.List<gunbc.live_deploy.apply_legs.DeployApplyLeg>) -> String {
+  let revision = std.content_hash.serialize_content_hash(hash: gunbc.live_deploy.instance_move_approval.instance_move_intent_hash(intent: capability.request.subject))
+  match gunbc.live_deploy.instance_move_approval.instance_move_capability_admits(
+    capability: capability, legs: legs,
+    standing: gunbc.auth.approval_request_client.PollApproved { revision: revision, decided_by: "operator", decided_at: approval_decided, execute_by: approval_execute_by },
+    observed_at: approval_read,
+  ) {
+    std.optional.Present { value } => value
+    std.optional.Absent => "admitted"
+  }
+}
+
+fn admits_text(admission: std.optional.Optional<String>) -> String {
+  match admission {
+    std.optional.Present { value } => value
+    std.optional.Absent => "admitted"
+  }
+}
+
+test fn an_owed_ownership_marker_joins_the_approval_scope_and_runs_only_under_the_held_capability() -> Bool {
+  let legs = provision_legs(deps: prod_marker_dependencies())
+  let owed = prepare_legs(install: provisioning_install(legs: legs, approval: held_route(), reading: gunbc.live_deploy.provisioned_host_fact.ProvisionedFactDoesNotHold { detail: "differs from the bytes this revision renders" }))
+  let holding = prepare_legs(install: provisioning_install(legs: legs, approval: held_route(), reading: gunbc.live_deploy.provisioned_host_fact.ProvisionedFactHolds))
+  count(legs) == 1
+    && map(owed, l => gunbc.live_deploy.apply_legs.deploy_apply_leg_step(leg: l)) == ["dependency-ownership-marker", "dependency-ownership-marker-readback"]
+    && map(holding, l => gunbc.live_deploy.apply_legs.deploy_apply_leg_step(leg: l)) == ["dependency-ownership-marker-readback"]
+    && move_intent(legs: owed).steps == ["dependency-ownership-marker", "dependency-ownership-marker-readback"]
+    && capability_admits(capability: capability_for(legs: owed), legs: owed) == "admitted"
+    && std.algebra.string_contains(s: capability_admits(capability: capability_for(legs: holding), legs: owed), pattern: "does not cover the step dependency-ownership-marker")
+    && std.algebra.string_contains(s: admits_text(admission: gunbc.live_deploy.instance_release_move.instance_move_admits_legs(move: prod_move(), legs: owed)), pattern: "runs only under the move's held approval")
+    && gunbc.live_deploy.instance_release_move.instance_move_admits_legs(move: prod_move(), legs: holding) == std.optional.Absent
+    && !gunbc.live_deploy.instance_release_move.instance_move_holds_capability(move: prod_move())
+}
+
+fn refusing_rehearsal_ports() -> gunbc.live_deploy.instance_release_move.MoveRehearsalPorts {
+  gunbc.live_deploy.instance_release_move.MoveRehearsalPorts {
+    present: fn(p) { true },
+    observe: fn(l) { std.optional.Present { value: "provisioned host fact does not hold" } },
+    unit_known: fn(u) { true },
+  }
+}
+
+fn rehearsal_exit(legs: std.types.List<gunbc.live_deploy.apply_legs.DeployApplyLeg>) -> Int {
+  let shortfalls = gunbc.live_deploy.instance_release_move.instance_move_leg_shortfalls(move: prod_move(), legs: legs, source_root: "/src", relocate: p => p, ports: refusing_rehearsal_ports())
+  match gunbc.live_deploy.instance_release_move.instance_move_rehearsal_verdict(
+    shortfalls: shortfalls,
+    preconditions: gunbc.live_deploy.instance_release_move.instance_move_plan_preconditions(move: prod_move(), output: "/out", off_branch: std.optional.Absent, legs: legs),
+  ) {
+    std.process.ExitFailure { code, reason: _ } => code
+    std.process.ExitSuccess => 0
+  }
+}
+
+test fn a_plan_reports_an_owed_provisioning_leg_under_approval_and_exits_owed() -> Bool {
+  let legs = provision_legs(deps: prod_marker_dependencies())
+  let owed = prepare_legs(install: provisioning_install(legs: legs, approval: held_route(), reading: gunbc.live_deploy.provisioned_host_fact.ProvisionedFactDoesNotHold { detail: "differs" }))
+  let preconditions = gunbc.live_deploy.instance_release_move.instance_move_plan_preconditions(move: prod_move(), output: "/out", off_branch: std.optional.Absent, legs: owed)
+  rehearsal_exit(legs: owed) == gunbc.live_deploy.instance_release_move.instance_move_preconditions_owed_exit
+    && std.algebra.string_contains(s: gunbc.live_deploy.instance_release_move.instance_move_rehearsal_report(legs: owed, shortfalls: []), pattern: "dependency-ownership-marker: owed under approval")
+    && count(preconditions) == 1
+    && all(preconditions, p => std.algebra.string_contains(s: gunbc.live_deploy.instance_release_move.instance_move_precondition_text(precondition: p), pattern: "provisioning owed under approval: dependency-ownership-marker (host file /opt/gunbc/fabric-storage-control/"))
+}
+
+test fn an_owed_fact_with_no_ensure_leg_is_only_read_back_and_refuses() -> Bool {
+  let staged = gunbc.live_deploy.apply_legs.host_staged_leg(step: "root-unit", dest: "/etc/systemd/system/owed.service", payload: "[Unit]\n")
+  let install = provisioning_install(legs: [staged], approval: held_route(), reading: gunbc.live_deploy.provisioned_host_fact.ProvisionedFactDoesNotHold { detail: "differs" })
+  let steps = install_steps(install: install)
+  any(steps, s => s == "root-unit-readback") && !any(steps, s => s == "root-unit")
+    && rehearsal_exit(legs: concat(prepare_legs(install: install), switch_legs(install: install))) == 1
+}
+
+test fn an_unobservable_ensured_fact_is_read_back_and_refuses_never_provisioned() -> Bool {
+  let install = provisioning_install(legs: provision_legs(deps: prod_marker_dependencies()), approval: held_route(), reading: gunbc.live_deploy.provisioned_host_fact.ProvisionedFactUnobservable { detail: "permission denied" })
+  install_steps(install: install) == ["dependency-ownership-marker-readback"]
+    && rehearsal_exit(legs: prepare_legs(install: install)) == 1
 }

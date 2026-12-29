@@ -1084,7 +1084,17 @@ fn instance_move_snapshot_executables_root(row: gunbc.live_deploy.desired.Desire
   gunbc.live_deploy.release_locus.release_locus_dir(root: row.instance.instance_root as String, revision: revision)
 }
 
-fn instance_move_apply_ports(row: gunbc.live_deploy.desired.DesiredDeployment, source_root: String) -> gunbc.host.host_effect_realize.DeployApplyPorts {
+fn instance_move_dependency_intent(row: gunbc.live_deploy.desired.DesiredDeployment, dep: gunbc.live_deploy.spec.DeploymentDependencyStep) -> gunbc.host.host_effect.HostEffectIntent {
+  gunbc.host.host_effect.HostEffectIntent {
+    target: gunbc.host.host_effect.HostOs { node: gunbc.live_deploy.desired.selected_deployment_spec(row: row).target.host },
+    effect: gunbc.host.host_effect.LiveDeployEnsureDependency { dep: dep },
+    evidence: gunbc.host.host_effect.host_effect_identity_evidence,
+    transport: gunbc.host.host_effect.LocalShell,
+    privilege_denial: none,
+  }
+}
+
+fn instance_move_apply_ports(row: gunbc.live_deploy.desired.DesiredDeployment, source_root: String, provisioning: Bool) -> gunbc.host.host_effect_realize.DeployApplyPorts {
   let transport = gunbc.host.host_effect.LocalShell
   gunbc.host.host_effect_realize.DeployApplyPorts {
     command: fn(c) { gunbc.host.host_effect_realize.run_argv_over_host_effect_transport(command: c, transport: transport) },
@@ -1094,7 +1104,7 @@ fn instance_move_apply_ports(row: gunbc.live_deploy.desired.DesiredDeployment, s
     state_directories: fn(r) { std.optional.Present { value: instance_move_broker_route_refusal } },
     root_helper_snapshot: fn(locus, spine, r, action) { gunbc.host.host_effect_realize.live_deploy_apply_root_helper_snapshot_on_host(locus: locus, spine: spine, revision: r, action: action, source_root: source_root, executables_root: instance_move_snapshot_executables_root(row: row, revision: r), transport: transport) },
     broker_tree: fn(r) { std.optional.Present { value: instance_move_broker_route_refusal } },
-    dependency: fn(d) { std.optional.Present { value: instance_move_dependency_refusal } },
+    dependency: fn(d) { if provisioning { gunbc.host.host_effect_realize.live_deploy_apply_dependency_on_host(dep: d, transport: transport, intent: instance_move_dependency_intent(row: row, dep: d)) } else { std.optional.Present { value: instance_move_dependency_refusal } } },
     retract: gunbc.host.host_effect_realize.deploy_retract_ports_on_host(transport: transport),
     object_source: fn() { extdeps.git.partial_clone.observe_object_source_serve(source: source_root) },
   }
@@ -1102,7 +1112,13 @@ fn instance_move_apply_ports(row: gunbc.live_deploy.desired.DesiredDeployment, s
 
 fn instance_move_admits_legs(move: InstanceMove, legs: std.types.List<gunbc.live_deploy.apply_legs.DeployApplyLeg>) -> std.optional.Optional<String> {
   match move.approval {
-    MoveRunsUnwitnessed => std.optional.Absent
+    MoveRunsUnwitnessed => match filter(legs, l => instance_move_owed_provisioning(leg: l)) {
+      std.algebra.Cons { head: owed, tail: _ } => std.optional.Present { value: join([
+        "the provisioning leg ", gunbc.live_deploy.apply_legs.deploy_apply_leg_step(leg: owed),
+        " runs only under the move's held approval, and this move runs unwitnessed",
+      ], "") }
+      std.algebra.Empty => std.optional.Absent
+    }
     MoveOwesCapability { selection: _ } => std.optional.Present { value: "the move owes an operator approval it does not hold, so no root leg runs" }
     MoveHoldsCapability { capability } =>
       if count(legs) == 0 { std.optional.Absent } else { gunbc.live_deploy.instance_move_approval.instance_move_capability_read(capability: capability, legs: legs) }
@@ -1112,7 +1128,7 @@ fn instance_move_admits_legs(move: InstanceMove, legs: std.types.List<gunbc.live
 fn instance_move_run_legs(move: InstanceMove, legs: std.types.List<gunbc.live_deploy.apply_legs.DeployApplyLeg>, source_root: String) -> std.optional.Optional<String> {
   match instance_move_admits_legs(move: move, legs: legs) {
     std.optional.Present { value: why } => std.optional.Present { value: concat("refused before any of these legs ran: ", why) }
-    std.optional.Absent => match gunbc.host.host_effect_realize.deploy_apply_run_legs(legs: legs, ports: instance_move_apply_ports(row: move.row, source_root: source_root)) {
+    std.optional.Absent => match gunbc.host.host_effect_realize.deploy_apply_run_legs(legs: legs, ports: instance_move_apply_ports(row: move.row, source_root: source_root, provisioning: instance_move_holds_capability(move: move))) {
       gunbc.host.host_effect_realize.ApplyRunOk { legs_run: _, reports: _ } => std.optional.Absent
       gunbc.host.host_effect_realize.ApplyRunFailed { step, reason, legs_run } =>
         std.optional.Present { value: join(["step ", step, " refused after ", std.integer.int_to_decimal_string(value: legs_run), " legs: ", reason], "") }
@@ -1120,7 +1136,38 @@ fn instance_move_run_legs(move: InstanceMove, legs: std.types.List<gunbc.live_de
   }
 }
 
-data instance_move_dependency_refusal: String = "an ensured dependency is host provisioning: a move reads it back and never performs it"
+data instance_move_dependency_refusal: String = "an ensured dependency is host provisioning: a move performs it only under its held approval, and reads it back otherwise"
+
+fn instance_move_holds_capability(move: InstanceMove) -> Bool {
+  match move.approval {
+    MoveHoldsCapability { capability: _ } => true
+    _ => false
+  }
+}
+
+fn instance_move_owed_provisioning(leg: gunbc.live_deploy.apply_legs.DeployApplyLeg) -> Bool {
+  match leg {
+    gunbc.live_deploy.apply_legs.ApplyLegDependency { dep: _ } => true
+    _ => false
+  }
+}
+
+fn instance_move_provisioned_legs(
+  legs: std.types.List<gunbc.live_deploy.apply_legs.DeployApplyLeg>,
+  provisioned: fn(gunbc.live_deploy.provisioned_host_fact.ProvisionedHostFact) -> gunbc.live_deploy.provisioned_host_fact.ProvisionedFactReading,
+) -> std.types.List<gunbc.live_deploy.apply_legs.DeployApplyLeg> {
+  flat_map(legs, l => {
+    let read_back = gunbc.live_deploy.apply_legs.deploy_apply_legs_read_back_provisioning(legs: [l])
+    match l {
+      gunbc.live_deploy.apply_legs.ApplyLegHostProvision { fact, leg: inner } =>
+        if instance_move_owed_provisioning(leg: inner) && match provisioned(fact) {
+          gunbc.live_deploy.provisioned_host_fact.ProvisionedFactDoesNotHold { detail: _ } => true
+          _ => false
+        } { concat([inner], read_back) } else { read_back }
+      _ => read_back
+    }
+  })
+}
 data instance_move_broker_route_refusal: String = "the approval broker keeps its own install route (gunbc.auth.approval_ci_step gunbc_ci_approval_broker_dark_install_target); a move never installs it"
 data instance_move_install_marker_name: String = ".gunbc-move-install-owed"
 data instance_move_install_route: std.types.NonEmptyStr = "gunbc.live_deploy.instance_release_move install phase"
@@ -1147,6 +1194,7 @@ fn instance_move_install_member_plan(plan: gunbc.live_deploy.member_identity.Rel
 fn instance_move_install_prepares(leg: gunbc.live_deploy.apply_legs.DeployApplyLeg) -> Bool {
   match leg {
     gunbc.live_deploy.apply_legs.ApplyLegObjectSource => true
+    gunbc.live_deploy.apply_legs.ApplyLegDependency { dep: _ } => true
     gunbc.live_deploy.apply_legs.ApplyLegProvisionedReadback { step: _, fact: _ } => true
     gunbc.live_deploy.apply_legs.ApplyLegDigestVerify { step: _, path: _, digest: _ } => true
     gunbc.live_deploy.apply_legs.ApplyLegEnsureDirectory { target: _ } => true
@@ -1172,6 +1220,7 @@ fn instance_move_install_of_legs(
   changed_before: Bool,
   enabled: fn(std.types.NonEmptyStr) -> Bool,
   approval: gunbc.live_deploy.apply_warrant.RouteApproval,
+  provisioned: fn(gunbc.live_deploy.provisioned_host_fact.ProvisionedHostFact) -> gunbc.live_deploy.provisioned_host_fact.ProvisionedFactReading,
 ) -> InstanceMoveInstall {
   match plan {
     gunbc.live_deploy.apply_legs.ApplyPlanRefused { step, reason } => InstallRefused { step: step, reason: reason }
@@ -1183,7 +1232,7 @@ fn instance_move_install_of_legs(
       ) {
         gunbc.live_deploy.apply_legs.ApplyRefusedWithoutApproval { reason } => InstallRefused { step: "route-approval", reason: reason }
         gunbc.live_deploy.apply_legs.ApplyUnderApproval { legs: approved, effect: _ } =>
-          instance_move_install_owed(row: row, legs: gunbc.live_deploy.apply_legs.deploy_apply_legs_read_back_provisioning(legs: approved), observe: observe, changed_before: changed_before, enabled: enabled)
+          instance_move_install_owed(row: row, legs: instance_move_provisioned_legs(legs: approved, provisioned: provisioned), observe: observe, changed_before: changed_before, enabled: enabled)
         gunbc.live_deploy.apply_legs.ApplyWithoutWitness { legs: read_back } =>
           instance_move_install_owed(row: row, legs: read_back, observe: observe, changed_before: changed_before, enabled: enabled)
       }
@@ -1324,6 +1373,7 @@ fn instance_move_install(move: InstanceMove) -> InstanceMoveInstall {
           changed_before: extdeps.filesystem.filesystem_io.Filesystem.Read(path: instance_move_install_marker_path(move: move)).success,
           enabled: fn(unit) { instance_move_unit_enabled(unit: unit) },
           approval: instance_move_route_approval(move: move),
+          provisioned: fn(f) { gunbc.host.host_effect_realize.live_deploy_apply_provisioned_fact_on_host(fact: f, transport: gunbc.host.host_effect.LocalShell) },
         )
       }
   }
@@ -2321,12 +2371,14 @@ type MoveRehearsalPorts {
 
 type MoveRehearsalWalk {
   installed: std.types.List<String>
+  provided: std.types.List<gunbc.live_deploy.provisioned_host_fact.ProvisionedHostFact>
   shortfalls: std.types.List<MoveLegShortfall>
 }
 
 type MovePlanPrecondition
   = PlanRevisionOffAdmittedBranch { refusal: String }
   | PlanBootstrapOwed { root_step: String }
+  | PlanProvisioningOwed { step: String, fact: String }
 
 type MoveBootstrapReading {
   checkout_at_head: Bool
@@ -2364,7 +2416,7 @@ fn instance_move_leg_inputs(move: InstanceMove, leg: gunbc.live_deploy.apply_leg
     gunbc.live_deploy.apply_legs.ApplyLegHostProvision { fact: _, leg: inner } => instance_move_leg_inputs(move: move, leg: inner, source_root: source_root)
     gunbc.live_deploy.apply_legs.ApplyLegBrokerStateDirectories { revision: _ } => [LegRefusedByMove { why: instance_move_broker_route_refusal }]
     gunbc.live_deploy.apply_legs.ApplyLegBrokerTree { revision: _ } => [LegRefusedByMove { why: instance_move_broker_route_refusal }]
-    gunbc.live_deploy.apply_legs.ApplyLegDependency { dep: _ } => [LegRefusedByMove { why: instance_move_dependency_refusal }]
+    gunbc.live_deploy.apply_legs.ApplyLegDependency { dep: _ } => []
     _ => []
   }
 }
@@ -2373,6 +2425,20 @@ fn instance_move_leg_installs(leg: gunbc.live_deploy.apply_legs.DeployApplyLeg) 
   match leg {
     gunbc.live_deploy.apply_legs.ApplyLegInstallFile { step: _, command: _, dest, source: _ } => [dest]
     _ => []
+  }
+}
+
+fn instance_move_leg_provides(leg: gunbc.live_deploy.apply_legs.DeployApplyLeg) -> std.types.List<gunbc.live_deploy.provisioned_host_fact.ProvisionedHostFact> {
+  match leg {
+    gunbc.live_deploy.apply_legs.ApplyLegDependency { dep } => [gunbc.live_deploy.apply_legs.deploy_dependency_fact(dep: dep)]
+    _ => []
+  }
+}
+
+fn instance_move_readback_provided(leg: gunbc.live_deploy.apply_legs.DeployApplyLeg, provided: std.types.List<gunbc.live_deploy.provisioned_host_fact.ProvisionedHostFact>) -> Bool {
+  match leg {
+    gunbc.live_deploy.apply_legs.ApplyLegProvisionedReadback { step: _, fact } => any(provided, f => f == fact)
+    _ => false
   }
 }
 
@@ -2393,7 +2459,7 @@ fn instance_move_leg_fact_path(leg: gunbc.live_deploy.apply_legs.DeployApplyLeg)
   }
 }
 
-fn instance_move_input_shortfall(input: MoveLegInput, installed: std.types.List<String>, declared: std.types.List<String>, relocate: fn(String) -> String, ports: MoveRehearsalPorts) -> std.optional.Optional<String> {
+fn instance_move_input_shortfall(input: MoveLegInput, installed: std.types.List<String>, declared: std.types.List<String>, relocate: fn(String) -> String, ports: MoveRehearsalPorts, provided: std.types.List<gunbc.live_deploy.provisioned_host_fact.ProvisionedHostFact> = []) -> std.optional.Optional<String> {
   let present = ports.present
   let observe = ports.observe
   let unit_known = ports.unit_known
@@ -2401,10 +2467,10 @@ fn instance_move_input_shortfall(input: MoveLegInput, installed: std.types.List<
     LegReadsPath { path } =>
       if any(installed, d => d == path) || instance_move_declared_by(path: path, declared: declared) || present(relocate(path)) { std.optional.Absent }
       else { std.optional.Present { value: concat("no file at ", relocate(path)) } }
-    LegObserves { leg } => match instance_move_leg_fact_path(leg: leg) {
+    LegObserves { leg } => if instance_move_readback_provided(leg: leg, provided: provided) { std.optional.Absent } else { match instance_move_leg_fact_path(leg: leg) {
       std.optional.Present { value: path } => if instance_move_declared_by(path: path, declared: declared) { std.optional.Absent } else { observe(leg) }
       std.optional.Absent => observe(leg)
-    }
+    } }
     LegNamesUnit { unit } =>
       if any(installed, d => ends_with(s: d, suffix: concat("/", unit))) || unit_known(unit) { std.optional.Absent }
       else { std.optional.Present { value: concat("no loaded unit and no earlier leg installs ", unit) } }
@@ -2412,8 +2478,8 @@ fn instance_move_input_shortfall(input: MoveLegInput, installed: std.types.List<
   }
 }
 
-fn instance_move_leg_shortfalls_of(step: String, inputs: std.types.List<MoveLegInput>, installed: std.types.List<String>, declared: std.types.List<String>, relocate: fn(String) -> String, ports: MoveRehearsalPorts) -> std.types.List<MoveLegShortfall> {
-  flat_map(inputs, i => match instance_move_input_shortfall(input: i, installed: installed, declared: declared, relocate: relocate, ports: ports) {
+fn instance_move_leg_shortfalls_of(step: String, inputs: std.types.List<MoveLegInput>, installed: std.types.List<String>, declared: std.types.List<String>, relocate: fn(String) -> String, ports: MoveRehearsalPorts, provided: std.types.List<gunbc.live_deploy.provisioned_host_fact.ProvisionedHostFact> = []) -> std.types.List<MoveLegShortfall> {
+  flat_map(inputs, i => match instance_move_input_shortfall(input: i, installed: installed, declared: declared, relocate: relocate, ports: ports, provided: provided) {
     std.optional.Present { value } => [MoveLegShortfall { step: step, missing: value }]
     std.optional.Absent => []
   })
@@ -2421,12 +2487,13 @@ fn instance_move_leg_shortfalls_of(step: String, inputs: std.types.List<MoveLegI
 
 fn instance_move_leg_shortfalls(move: InstanceMove, legs: std.types.List<gunbc.live_deploy.apply_legs.DeployApplyLeg>, source_root: String, relocate: fn(String) -> String, ports: MoveRehearsalPorts) -> std.types.List<MoveLegShortfall> {
   let declared = instance_move_bootstrap_post_paths(move: move)
-  let walked = fold(legs, init: MoveRehearsalWalk { installed: [], shortfalls: [] }, f: (acc, leg) => MoveRehearsalWalk {
+  let walked = fold(legs, init: MoveRehearsalWalk { installed: [], provided: [], shortfalls: [] }, f: (acc, leg) => MoveRehearsalWalk {
     installed: concat(acc.installed, instance_move_leg_installs(leg: leg)),
+    provided: concat(acc.provided, instance_move_leg_provides(leg: leg)),
     shortfalls: concat(acc.shortfalls, instance_move_leg_shortfalls_of(
       step: gunbc.live_deploy.apply_legs.deploy_apply_leg_step(leg: leg),
       inputs: instance_move_leg_inputs(move: move, leg: leg, source_root: source_root),
-      installed: acc.installed, declared: declared, relocate: relocate, ports: ports,
+      installed: acc.installed, declared: declared, relocate: relocate, ports: ports, provided: acc.provided,
     )),
   })
   walked.shortfalls
@@ -2491,18 +2558,29 @@ fn instance_move_observe_bootstrap(move: InstanceMove) -> MoveBootstrapReading {
   }
 }
 
-fn instance_move_plan_preconditions(move: InstanceMove, output: String, off_branch: std.optional.Optional<InstanceMoveAdmission>) -> std.types.List<MovePlanPrecondition> {
-  concat(
+fn instance_move_owed_provisioning_preconditions(legs: std.types.List<gunbc.live_deploy.apply_legs.DeployApplyLeg>) -> std.types.List<MovePlanPrecondition> {
+  flat_map(legs, l => match l {
+    gunbc.live_deploy.apply_legs.ApplyLegDependency { dep } => [PlanProvisioningOwed {
+      step: gunbc.live_deploy.apply_legs.deploy_apply_leg_step(leg: l),
+      fact: gunbc.live_deploy.provisioned_host_fact.provisioned_host_fact_subject(fact: gunbc.live_deploy.apply_legs.deploy_dependency_fact(dep: dep)),
+    }]
+    _ => []
+  })
+}
+
+fn instance_move_plan_preconditions(move: InstanceMove, output: String, off_branch: std.optional.Optional<InstanceMoveAdmission>, legs: std.types.List<gunbc.live_deploy.apply_legs.DeployApplyLeg> = []) -> std.types.List<MovePlanPrecondition> {
+  concat(concat(
     if move.bootstrap { [PlanBootstrapOwed { root_step: join([output, "/", instance_move_root_step_name], "") }] } else { [] },
     match off_branch {
       std.optional.Present { value } => [PlanRevisionOffAdmittedBranch { refusal: instance_move_admission_refusal(admission: value) }]
       std.optional.Absent => []
     },
-  )
+  ), instance_move_owed_provisioning_preconditions(legs: legs))
 }
 
 fn instance_move_precondition_text(precondition: MovePlanPrecondition) -> String {
   match precondition {
+    PlanProvisioningOwed { step, fact } => join(["provisioning owed under approval: ", step, " (", fact, " does not hold; the step is in approval-intent, runs only under the held approval and is read back after)"], "")
     PlanBootstrapOwed { root_step } => join(["bootstrap owed (root-step written at ", root_step, ")"], "")
     PlanRevisionOffAdmittedBranch { refusal } => concat("revision not admitted yet; prepare, switch and move refuse until it is: ", refusal)
   }
@@ -2515,7 +2593,8 @@ fn instance_move_shortfall_text(shortfall: MoveLegShortfall) -> String {
 fn instance_move_leg_report_line(leg: gunbc.live_deploy.apply_legs.DeployApplyLeg, shortfalls: std.types.List<MoveLegShortfall>) -> String {
   let step = gunbc.live_deploy.apply_legs.deploy_apply_leg_step(leg: leg)
   let missing = filter(shortfalls, x => x.step == step)
-  if count(missing) == 0 { concat(step, ": ok") } else { join([step, ": ", join(map(missing, x => x.missing), "; ")], "") }
+  if count(missing) == 0 && instance_move_owed_provisioning(leg: leg) { concat(step, ": owed under approval") }
+  else if count(missing) == 0 { concat(step, ": ok") } else { join([step, ": ", join(map(missing, x => x.missing), "; ")], "") }
 }
 
 fn instance_move_rehearsal_report(legs: std.types.List<gunbc.live_deploy.apply_legs.DeployApplyLeg>, shortfalls: std.types.List<MoveLegShortfall>) -> String {
@@ -2546,7 +2625,7 @@ fn instance_move_unit_loaded(unit: String) -> Bool {
 fn instance_move_rehearsal_ports(row: gunbc.live_deploy.desired.DesiredDeployment, source_root: String) -> MoveRehearsalPorts {
   MoveRehearsalPorts {
     present: fn(p) { gunbc.live_deploy.member_observe.host_entry_lookup_reading(path: p) == (extdeps.filesystem.filesystem_io.FilesystemEntryPresentByLookup { path: p }) },
-    observe: fn(l) { match gunbc.host.host_effect_realize.deploy_apply_run_legs(legs: [l], ports: instance_move_apply_ports(row: row, source_root: source_root)) {
+    observe: fn(l) { match gunbc.host.host_effect_realize.deploy_apply_run_legs(legs: [l], ports: instance_move_apply_ports(row: row, source_root: source_root, provisioning: false)) {
       gunbc.host.host_effect_realize.ApplyRunOk { legs_run: _, reports: _ } => std.optional.Absent
       gunbc.host.host_effect_realize.ApplyRunFailed { step: _, reason, legs_run: _ } => std.optional.Present { value: reason }
     } },
@@ -2621,7 +2700,7 @@ fn instance_move_rehearse(move: InstanceMove, candidate: String, output: String,
           } else {
             match instance_move_place_release(row: move.row, selection: scratch, from: candidate, member: instance_move_candidate_binary(candidate: candidate)) {
               std.optional.Present { value: why } => std.process.exit_failure(reason: concat("the rehearsal could not place the release under its output: ", why))
-              std.optional.Absent => instance_move_rehearse_placed(move: move, legs: concat(seeded, legs), scratch: scratch, output: output, preconditions: instance_move_plan_preconditions(move: move, output: output, off_branch: off_branch))
+              std.optional.Absent => instance_move_rehearse_placed(move: move, legs: concat(seeded, legs), scratch: scratch, output: output, preconditions: instance_move_plan_preconditions(move: move, output: output, off_branch: off_branch, legs: legs))
             }
           }
         }

@@ -85,7 +85,7 @@ fn deploy_apply_leg_step(leg: DeployApplyLeg) -> String {
     }
     ApplyLegBrokerTree { revision: _ } => "approval-broker-tree"
     ApplyLegRetract { step: st, leg: _ } => st
-    ApplyLegDependency { dep: _ } => "dependency"
+    ApplyLegDependency { dep: d } => deploy_dependency_step(dep: d)
     ApplyLegDigestEnvFile { step: st, binary: _, env_name: _, dest: _, owner: _ } => st
     ApplyLegCredstoreCopy { step: st, source: _, dest: _, file_name: _ } => st
     ApplyLegAclGrant { step: st, grant: _ } => st
@@ -543,6 +543,13 @@ fn apply_staged_leg(step: String, dest: String, payload: String) -> DeployApplyL
   apply_install_file_leg(step: step, dest: dest, mode: gunbc.live_deploy.emit.install_file_shared_mode,
     owner: gunbc.live_deploy.release_locus.approval_broker_helper_root_principal, group: gunbc.live_deploy.release_locus.approval_broker_helper_root_principal,
     source: Payload { bytes: payload })
+}
+
+fn deploy_dependency_step(dep: gunbc.live_deploy.spec.DeploymentDependencyStep) -> String {
+  match dep.subject {
+    gunbc.live_deploy.spec.EnsuredPackage { package } => join(["dependency-", package as String], "")
+    gunbc.live_deploy.spec.EnsuredOwnershipMarker { marker: _ } => "dependency-ownership-marker"
+  }
 }
 
 fn deploy_dependency_fact(dep: gunbc.live_deploy.spec.DeploymentDependencyStep) -> gunbc.live_deploy.provisioned_host_fact.ProvisionedHostFact {

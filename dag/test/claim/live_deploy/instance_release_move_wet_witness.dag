@@ -322,6 +322,7 @@ fn first_production_install_readbacks(move: gunbc.live_deploy.instance_release_m
     observe: fn(path) { extdeps.filesystem.filesystem_io.FilesystemFileRead { path: path, content: "" } },
     changed_before: false, enabled: fn(unit) { true },
     approval: gunbc.live_deploy.apply_warrant.RouteHoldsApproval { route: gunbc.live_deploy.instance_release_move.instance_move_install_route, approval: "instance-move-0000000000000000-20261229T120000Z" },
+    provisioned: fn(f) { gunbc.live_deploy.provisioned_host_fact.ProvisionedFactHolds },
   ) {
     gunbc.live_deploy.instance_release_move.InstallLegs { prepare, switch, changed: _ } => filter(concat(prepare, switch), l => test.claim.live_deploy.instance_move_install_witness.broker_route_readback(leg: l, routes: routes))
     gunbc.live_deploy.instance_release_move.InstallRefused { step: _, reason: _ } => [gunbc.live_deploy.apply_legs.ApplyLegBrokerTree { revision: gunbc.live_deploy.release_locus.RevisionNotInstalled }]
