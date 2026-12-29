@@ -14,6 +14,7 @@ data instance_move_confirmation_report_name: String = ".gunbc-move-confirmation"
 
 data instance_move_publication_pending_exit: Int = 79
 data instance_move_readiness_pending_exit: Int = 80
+data instance_move_preconditions_owed_exit: Int = 82
 data instance_move_root_step_name: String = "root-step"
 
 data instance_move_mid_work_restart_frontier: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(description: "dissolves-on: the planning piece gunbc.planning.piece.factory_attempt_execution_on_fabric_lease lands its owed module test.claim.roadmap.attempt_start_lease_generation_wet_witness, whose attempt worker holds a fabric lease with a capture obligation a test harness can drive across a dashboard restart. Until then instance_move_worker_safety is witnessed at its decision, and the first live lab move with a pinned worker active is the acceptance receipt that the capture completes after the restart.")
@@ -374,6 +375,7 @@ fn instance_move_admit(
   disposition: gunbc.convergence_failure_disposition.ConvergenceFailureDisposition,
   approval: fn() -> InstanceMoveApproval,
   lineage: fn() -> extdeps.git.inspect.MergeBaseOutcome?,
+  composing: Bool = false,
 ) -> InstanceMoveAdmission {
   match instance_move_pair_root(row: row) {
     std.optional.Absent => MoveRefused { reason: "the deployment is not an operator-admitted pair at its declared instance root" }
@@ -386,15 +388,15 @@ fn instance_move_admit(
         match approval() {
           MoveApprovalOwed { selection } =>
             if instance_move_selects_capability(selection: selection) {
-              match instance_move_lineage_refusal(row: row, revision: revision, lineage: lineage) {
+              match (if composing { std.optional.Absent } else { instance_move_lineage_refusal(row: row, revision: revision, lineage: lineage) }) {
                 std.optional.Present { value: refused } => refused
-                std.optional.Absent => instance_move_admitted_over(row: row, root: root, revision: revision, digest: digest, current: current, disposition: disposition, approval: MoveOwesCapability { selection: selection })
+                std.optional.Absent => instance_move_admitted_over(row: row, root: root, revision: revision, digest: digest, current: current, disposition: disposition, approval: MoveOwesCapability { selection: selection }, composing: composing)
               }
             } else {
               MoveApprovalUnadmissible { instance_id: row.instance.instance_id, selection: selection }
             }
           MoveApprovalUnderivable { cause } => MoveRefused { reason: concat("instance_release_move refuses before deriving its effect: ", cause) }
-          MoveApprovalNotOwed { risk: _ } => instance_move_admitted_over(row: row, root: root, revision: revision, digest: digest, current: current, disposition: disposition, approval: MoveRunsUnwitnessed)
+          MoveApprovalNotOwed { risk: _ } => instance_move_admitted_over(row: row, root: root, revision: revision, digest: digest, current: current, disposition: disposition, approval: MoveRunsUnwitnessed, composing: composing)
         }
       }
   }
@@ -409,14 +411,14 @@ fn instance_move_selects_capability(selection: gunbc.auth.authorization_pattern_
 
 fn instance_move_admitted_over(
   row: gunbc.live_deploy.desired.DesiredDeployment, root: String, revision: String, digest: String, current: CurrentSelectionReading,
-  disposition: gunbc.convergence_failure_disposition.ConvergenceFailureDisposition, approval: MoveApprovalStanding,
+  disposition: gunbc.convergence_failure_disposition.ConvergenceFailureDisposition, approval: MoveApprovalStanding, composing: Bool,
 ) -> InstanceMoveAdmission {
   match current {
     CurrentSelectionRefused { cause } => MoveRefused { reason: concat("the current selection could not be read: ", cause) }
     CurrentPairSelected { head, digest: held } => instance_move_admitted(row: row, root: root, head: head, held: held, revision: revision, digest: digest, bootstrap: false, disposition: disposition, approval: approval)
     CurrentFixedOnly { head, digest: held } => instance_move_admitted(row: row, root: root, head: head, held: held, revision: revision, digest: digest, bootstrap: true, disposition: disposition, approval: approval)
     CurrentFixedUnreceipted { head, digest: held } =>
-      if (head as String) != revision || (held as String) != digest {
+      if !composing && ((head as String) != revision || (held as String) != digest) {
         MoveRefused { reason: join([
           "a fixed install with no receipt is admitted only at the revision and digest observed on it (", head as String, ", ", held as String,
           "), named explicitly, so the one-time root step binds exactly what was approved; run plan again",
@@ -2322,6 +2324,17 @@ type MoveRehearsalWalk {
   shortfalls: std.types.List<MoveLegShortfall>
 }
 
+type MovePlanPrecondition
+  = PlanRevisionOffAdmittedBranch { refusal: String }
+  | PlanBootstrapOwed { root_step: String }
+
+type MoveBootstrapReading {
+  checkout_at_head: Bool
+  executable_digest: std.optional.Optional<String>
+  admitted_ref_head: std.optional.Optional<String>
+  fixed_receipt: std.optional.Optional<String>
+}
+
 data instance_move_rehearsal_leg_report_name: String = "move-rehearsal"
 data instance_move_approval_intent_name: String = "approval-intent"
 data instance_move_rehearsal_release_dir_name: String = "release"
@@ -2363,15 +2376,35 @@ fn instance_move_leg_installs(leg: gunbc.live_deploy.apply_legs.DeployApplyLeg) 
   }
 }
 
-fn instance_move_input_shortfall(input: MoveLegInput, installed: std.types.List<String>, relocate: fn(String) -> String, ports: MoveRehearsalPorts) -> std.optional.Optional<String> {
+fn instance_move_declared_by(path: String, declared: std.types.List<String>) -> Bool {
+  any(declared, q => path == q || starts_with(s: path, prefix: concat(q, "/")))
+}
+
+fn instance_move_leg_fact_path(leg: gunbc.live_deploy.apply_legs.DeployApplyLeg) -> std.optional.Optional<String> {
+  let fact = match leg {
+    gunbc.live_deploy.apply_legs.ApplyLegProvisionedReadback { step: _, fact } => std.optional.Present { value: fact }
+    gunbc.live_deploy.apply_legs.ApplyLegHostProvision { fact, leg: _ } => std.optional.Present { value: fact }
+    _ => std.optional.Absent
+  }
+  match fact {
+    std.optional.Present { value: gunbc.live_deploy.provisioned_host_fact.HostFileHolds { path, content: _ } } => std.optional.Present { value: path as String }
+    std.optional.Present { value: gunbc.live_deploy.provisioned_host_fact.HostDirectoryHolds { path } } => std.optional.Present { value: path as String }
+    _ => std.optional.Absent
+  }
+}
+
+fn instance_move_input_shortfall(input: MoveLegInput, installed: std.types.List<String>, declared: std.types.List<String>, relocate: fn(String) -> String, ports: MoveRehearsalPorts) -> std.optional.Optional<String> {
   let present = ports.present
   let observe = ports.observe
   let unit_known = ports.unit_known
   match input {
     LegReadsPath { path } =>
-      if any(installed, d => d == path) || present(relocate(path)) { std.optional.Absent }
+      if any(installed, d => d == path) || instance_move_declared_by(path: path, declared: declared) || present(relocate(path)) { std.optional.Absent }
       else { std.optional.Present { value: concat("no file at ", relocate(path)) } }
-    LegObserves { leg } => observe(leg)
+    LegObserves { leg } => match instance_move_leg_fact_path(leg: leg) {
+      std.optional.Present { value: path } => if instance_move_declared_by(path: path, declared: declared) { std.optional.Absent } else { observe(leg) }
+      std.optional.Absent => observe(leg)
+    }
     LegNamesUnit { unit } =>
       if any(installed, d => ends_with(s: d, suffix: concat("/", unit))) || unit_known(unit) { std.optional.Absent }
       else { std.optional.Present { value: concat("no loaded unit and no earlier leg installs ", unit) } }
@@ -2379,20 +2412,21 @@ fn instance_move_input_shortfall(input: MoveLegInput, installed: std.types.List<
   }
 }
 
-fn instance_move_leg_shortfalls_of(step: String, inputs: std.types.List<MoveLegInput>, installed: std.types.List<String>, relocate: fn(String) -> String, ports: MoveRehearsalPorts) -> std.types.List<MoveLegShortfall> {
-  flat_map(inputs, i => match instance_move_input_shortfall(input: i, installed: installed, relocate: relocate, ports: ports) {
+fn instance_move_leg_shortfalls_of(step: String, inputs: std.types.List<MoveLegInput>, installed: std.types.List<String>, declared: std.types.List<String>, relocate: fn(String) -> String, ports: MoveRehearsalPorts) -> std.types.List<MoveLegShortfall> {
+  flat_map(inputs, i => match instance_move_input_shortfall(input: i, installed: installed, declared: declared, relocate: relocate, ports: ports) {
     std.optional.Present { value } => [MoveLegShortfall { step: step, missing: value }]
     std.optional.Absent => []
   })
 }
 
 fn instance_move_leg_shortfalls(move: InstanceMove, legs: std.types.List<gunbc.live_deploy.apply_legs.DeployApplyLeg>, source_root: String, relocate: fn(String) -> String, ports: MoveRehearsalPorts) -> std.types.List<MoveLegShortfall> {
+  let declared = instance_move_bootstrap_post_paths(move: move)
   let walked = fold(legs, init: MoveRehearsalWalk { installed: [], shortfalls: [] }, f: (acc, leg) => MoveRehearsalWalk {
     installed: concat(acc.installed, instance_move_leg_installs(leg: leg)),
     shortfalls: concat(acc.shortfalls, instance_move_leg_shortfalls_of(
       step: gunbc.live_deploy.apply_legs.deploy_apply_leg_step(leg: leg),
       inputs: instance_move_leg_inputs(move: move, leg: leg, source_root: source_root),
-      installed: acc.installed, relocate: relocate, ports: ports,
+      installed: acc.installed, declared: declared, relocate: relocate, ports: ports,
     )),
   })
   walked.shortfalls
@@ -2402,9 +2436,75 @@ fn instance_move_relocated(path: String, from: String, to: String) -> String {
   if path == from || starts_with(s: path, prefix: concat(from, "/")) { concat(to, path.replace(from: from, to: "")) } else { path }
 }
 
-fn instance_move_bootstrap_shortfall(move: InstanceMove, output: String) -> std.types.List<MoveLegShortfall> {
+fn instance_move_bootstrap_post_paths(move: InstanceMove) -> std.types.List<String> {
   if !move.bootstrap { [] } else {
-    [MoveLegShortfall { step: "bootstrap", missing: join(["no release pair is selected yet: the one-time root step at ", output, "/", instance_move_root_step_name, " runs first"], "") }]
+    let root = move.row.instance.instance_root as String
+    [
+      gunbc.live_deploy.release_locus.release_locus_sibling_tree_receipt_path(serve_binary: move.row.instance.serve_binary as String),
+      move.current.locus,
+      gunbc.live_deploy.release_pair_delivery.release_pair_serving_dir(base_root: root),
+      gunbc.live_deploy.release_pair_delivery.release_pair_selector_path(base_root: root),
+    ]
+  }
+}
+
+fn instance_move_bootstrap_shortfalls(move: InstanceMove, reading: MoveBootstrapReading) -> std.types.List<MoveLegShortfall> {
+  if !move.bootstrap { [] } else {
+    let fixed = move.current
+    let binary = move.row.instance.serve_binary as String
+    let refused = fn(missing) { [MoveLegShortfall { step: "bootstrap", missing: missing }] }
+    concat(
+      concat(
+        if reading.checkout_at_head { [] } else { refused(join(["no clean checkout of ", fixed.head as String, " at ", move.row.instance.repo_root as String], "")) },
+        match reading.executable_digest {
+          std.optional.Absent => refused(concat("no readable fixed executable at ", binary))
+          std.optional.Present { value } => if value == (fixed.digest as String) { [] } else { refused(join(["the fixed executable ", binary, " has sha256 ", value, ", not the fixed release's ", fixed.digest as String], "")) }
+        },
+      ),
+      concat(
+        match reading.admitted_ref_head {
+          std.optional.Absent => []
+          std.optional.Present { value } => if value == (fixed.head as String) { [] } else { refused(join(["the admitted ref ", instance_move_admitted_ref(row: move.row) as String, " names ", value, ", not the fixed release ", fixed.head as String], "")) }
+        },
+        match reading.fixed_receipt {
+          std.optional.Absent => []
+          std.optional.Present { value } => if instance_move_receipt_matches(body: value, target: fixed) { [] } else { refused(concat("the fixed receipt names another release, or is unreadable: ", gunbc.live_deploy.release_locus.release_locus_sibling_tree_receipt_path(serve_binary: binary))) }
+        },
+      ),
+    )
+  }
+}
+
+fn instance_move_observe_bootstrap(move: InstanceMove) -> MoveBootstrapReading {
+  let receipt = gunbc.live_deploy.release_locus.release_locus_sibling_tree_receipt_path(serve_binary: move.row.instance.serve_binary as String)
+  MoveBootstrapReading {
+    checkout_at_head: instance_move_checkout_at(path: move.row.instance.repo_root as String, head: move.current.head, strict: false),
+    executable_digest: instance_move_file_digest(path: move.row.instance.serve_binary as String),
+    admitted_ref_head: instance_move_admitted_ref_head(row: move.row),
+    fixed_receipt: match gunbc.live_deploy.member_observe.host_entry_lookup_reading(path: receipt) {
+      extdeps.filesystem.filesystem_io.FilesystemEntryAbsentByLookup { path: _, cause: _ } => std.optional.Absent
+      _ => {
+        let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: receipt)
+        std.optional.Present { value: if read.success { read.content } else { "" } }
+      }
+    },
+  }
+}
+
+fn instance_move_plan_preconditions(move: InstanceMove, output: String, off_branch: std.optional.Optional<InstanceMoveAdmission>) -> std.types.List<MovePlanPrecondition> {
+  concat(
+    if move.bootstrap { [PlanBootstrapOwed { root_step: join([output, "/", instance_move_root_step_name], "") }] } else { [] },
+    match off_branch {
+      std.optional.Present { value } => [PlanRevisionOffAdmittedBranch { refusal: instance_move_admission_refusal(admission: value) }]
+      std.optional.Absent => []
+    },
+  )
+}
+
+fn instance_move_precondition_text(precondition: MovePlanPrecondition) -> String {
+  match precondition {
+    PlanBootstrapOwed { root_step } => join(["bootstrap owed (root-step written at ", root_step, ")"], "")
+    PlanRevisionOffAdmittedBranch { refusal } => concat("revision not admitted yet; prepare, switch and move refuse until it is: ", refusal)
   }
 }
 
@@ -2423,9 +2523,17 @@ fn instance_move_rehearsal_report(legs: std.types.List<gunbc.live_deploy.apply_l
   join(concat(map(unplaced, x => join([x.step, ": ", x.missing], "")), map(legs, l => instance_move_leg_report_line(leg: l, shortfalls: shortfalls))), "\n")
 }
 
-fn instance_move_rehearsal_verdict(shortfalls: std.types.List<MoveLegShortfall>) -> std.process.ProcessExit {
-  if count(shortfalls) == 0 { std.process.ExitSuccess }
-  else { std.process.exit_failure(reason: concat("the move would refuse; nothing ran and nothing was filed: ", join(map(shortfalls, x => instance_move_shortfall_text(shortfall: x)), "; "))) }
+fn instance_move_rehearsal_verdict(shortfalls: std.types.List<MoveLegShortfall>, preconditions: std.types.List<MovePlanPrecondition> = []) -> std.process.ProcessExit {
+  if count(shortfalls) > 0 {
+    std.process.exit_failure(reason: concat("the move would refuse; nothing ran and nothing was filed: ", join(map(shortfalls, x => instance_move_shortfall_text(shortfall: x)), "; ")))
+  } else if count(preconditions) > 0 {
+    std.process.ExitFailure {
+      code: instance_move_preconditions_owed_exit,
+      reason: join(concat(["every leg composes; nothing ran and nothing was filed; owed before the move runs:"], map(preconditions, p => concat("precondition: ", instance_move_precondition_text(precondition: p)))), "\n"),
+    }
+  } else {
+    std.process.ExitSuccess
+  }
 }
 
 fn instance_move_unit_loaded(unit: String) -> Bool {
@@ -2446,20 +2554,26 @@ fn instance_move_rehearsal_ports(row: gunbc.live_deploy.desired.DesiredDeploymen
   }
 }
 
+fn instance_move_startup_before(startup: std.process.ProcessExit, then: std.process.ProcessExit) -> std.process.ProcessExit {
+  match startup {
+    std.process.ExitFailure { code: _, reason } => std.process.exit_failure(reason: concat("the startup rehearsal of the placed release refused: ", reason))
+    std.process.ExitSuccess => then
+  }
+}
+
 fn instance_move_rehearsal_outcome(verdict: std.process.ProcessExit, startup: std.process.ProcessExit, reported: Bool, output: String) -> std.process.ProcessExit {
   if !reported { std.process.exit_failure(reason: concat("the rehearsal report could not be written under ", output)) }
   else { match verdict {
-    std.process.ExitFailure { code, reason } => std.process.ExitFailure { code: code, reason: reason }
-    std.process.ExitSuccess => match startup {
-      std.process.ExitFailure { code, reason } => std.process.ExitFailure { code: code, reason: concat("the startup rehearsal of the placed release refused: ", reason) }
-      std.process.ExitSuccess => std.process.ExitSuccess
-    }
+    std.process.ExitFailure { code, reason } =>
+      if code == instance_move_preconditions_owed_exit { instance_move_startup_before(startup: startup, then: std.process.ExitFailure { code: code, reason: reason }) }
+      else { std.process.ExitFailure { code: code, reason: reason } }
+    std.process.ExitSuccess => instance_move_startup_before(startup: startup, then: std.process.ExitSuccess)
   } }
 }
 
-fn instance_move_rehearse_placed(move: InstanceMove, legs: std.types.List<gunbc.live_deploy.apply_legs.DeployApplyLeg>, scratch: gunbc.live_deploy.release_pair_delivery.PairInvocationSelection, output: String) -> std.process.ProcessExit {
+fn instance_move_rehearse_placed(move: InstanceMove, legs: std.types.List<gunbc.live_deploy.apply_legs.DeployApplyLeg>, scratch: gunbc.live_deploy.release_pair_delivery.PairInvocationSelection, output: String, preconditions: std.types.List<MovePlanPrecondition>) -> std.process.ProcessExit {
   let target = move.target
-  let shortfalls = concat(instance_move_bootstrap_shortfall(move: move, output: output), instance_move_leg_shortfalls(
+  let shortfalls = concat(instance_move_bootstrap_shortfalls(move: move, reading: instance_move_observe_bootstrap(move: move)), instance_move_leg_shortfalls(
     move: move, legs: legs, source_root: target.source_root,
     relocate: p => instance_move_relocated(path: p, from: target.locus, to: scratch.locus),
     ports: instance_move_rehearsal_ports(row: move.row, source_root: scratch.source_root),
@@ -2469,23 +2583,33 @@ fn instance_move_rehearse_placed(move: InstanceMove, legs: std.types.List<gunbc.
   )
   let report = extdeps.filesystem.filesystem_io.Filesystem.WriteCreateNew(
     path: join([output, "/", instance_move_rehearsal_leg_report_name], ""),
-    content: join([instance_move_rehearsal_report(legs: legs, shortfalls: shortfalls), instance_move_rehearsal_record(target: scratch, rehearsal: startup), ""], "\n"),
+    content: join([
+      instance_move_rehearsal_report(legs: legs, shortfalls: shortfalls),
+      join(map(preconditions, p => concat("precondition: ", instance_move_precondition_text(precondition: p))), "\n"),
+      instance_move_rehearsal_record(target: scratch, rehearsal: startup), "",
+    ], "\n"),
   )
   instance_move_rehearsal_outcome(
-    verdict: instance_move_rehearsal_verdict(shortfalls: shortfalls),
+    verdict: instance_move_rehearsal_verdict(shortfalls: shortfalls, preconditions: preconditions),
     startup: gunbc.live_deploy.startup_rehearsal.deployment_startup_rehearsal_exit(r: startup),
     reported: report.success, output: output,
   )
 }
 
-fn instance_move_rehearse(move: InstanceMove, candidate: String, output: String) -> std.process.ProcessExit {
+fn instance_move_bootstrap_legs(move: InstanceMove) -> MoveApprovedLegs {
+  if !move.bootstrap { MoveLegsDerived { legs: [] } } else { instance_move_approved_legs(move: move, action: "bootstrap", route: MoveFull) }
+}
+
+fn instance_move_rehearse(move: InstanceMove, candidate: String, output: String, off_branch: std.optional.Optional<InstanceMoveAdmission>) -> std.process.ProcessExit {
   let target = move.target
   let root = move.row.instance.instance_root as String as std.types.NonEmptyStr
   match instance_move_write_plan(move: move, output: output) {
     std.process.ExitFailure { code, reason } => std.process.ExitFailure { code: code, reason: reason }
     std.process.ExitSuccess => match instance_move_verify_candidate(move: move, candidate: candidate) {
       std.optional.Present { value: why } => std.process.exit_failure(reason: concat("the rehearsal refused at the candidate: ", why))
-      std.optional.Absent => match instance_move_approved_legs(move: move, action: "move", route: MoveFull) {
+      std.optional.Absent => match instance_move_bootstrap_legs(move: move) {
+        MoveLegsRefused { reason } => std.process.exit_failure(reason: concat("the rehearsal refused deriving the bootstrap's legs: ", reason))
+        MoveLegsDerived { legs: seeded } => match instance_move_approved_legs(move: move, action: "move", route: MoveFull) {
         MoveLegsRefused { reason } => std.process.exit_failure(reason: concat("the rehearsal refused deriving the move's legs: ", reason))
         MoveLegsDerived { legs } => {
           let intent = gunbc.live_deploy.instance_move_approval.instance_move_intent_of(
@@ -2497,9 +2621,10 @@ fn instance_move_rehearse(move: InstanceMove, candidate: String, output: String)
           } else {
             match instance_move_place_release(row: move.row, selection: scratch, from: candidate, member: instance_move_candidate_binary(candidate: candidate)) {
               std.optional.Present { value: why } => std.process.exit_failure(reason: concat("the rehearsal could not place the release under its output: ", why))
-              std.optional.Absent => instance_move_rehearse_placed(move: move, legs: legs, scratch: scratch, output: output)
+              std.optional.Absent => instance_move_rehearse_placed(move: move, legs: concat(seeded, legs), scratch: scratch, output: output, preconditions: instance_move_plan_preconditions(move: move, output: output, off_branch: off_branch))
             }
           }
+        }
         }
       }
     }
@@ -2672,11 +2797,14 @@ fn instance_release_move_cli(instance_id: String, action: String, revision: Stri
         CurrentFixedUnreceipted { head: _, digest: held } => if action == "plan" && digest == "" { held as String } else { digest }
         _ => digest
       }
+      let composing = action == "plan" && candidate != ""
+      let lineage = fn() { if instance_move_introduces_revision(action: instance_move_planned_action(action: action, candidate: candidate)) { std.optional.Present { value: instance_move_revision_lineage(repository_path: std.algebra.trim(s: extdeps.git.inspect.git.Inspect.Toplevel().path as String), revision: requested_revision, admitted: row.admitted_branch) } } else { std.optional.Absent } }
       let admission = instance_move_admit(
         row: row, revision: requested_revision, digest: requested_digest, current: current,
         disposition: gunbc.convergence_failure_disposition.convergence_failure_disposition_for(deployment: row.instance.deployment),
         approval: fn() { instance_move_owed_approval(row: row, action: instance_move_action_of(action: instance_move_planned_action(action: action, candidate: candidate)), revision: requested_revision, digest: requested_digest) },
-        lineage: fn() { if instance_move_introduces_revision(action: instance_move_planned_action(action: action, candidate: candidate)) { std.optional.Present { value: instance_move_revision_lineage(repository_path: std.algebra.trim(s: extdeps.git.inspect.git.Inspect.Toplevel().path as String), revision: requested_revision, admitted: row.admitted_branch) } } else { std.optional.Absent } },
+        lineage: lineage,
+        composing: composing,
       )
       match admission {
         MoveRefused { reason: _ } => std.process.exit_failure(reason: instance_move_admission_refusal(admission: admission))
@@ -2687,7 +2815,7 @@ fn instance_release_move_cli(instance_id: String, action: String, revision: Stri
             instance_move_write_plan(move: move, output: output)
           } else if action == "plan" {
             if !starts_with(s: candidate, prefix: "/") { std.process.exit_failure(reason: "a rehearsing plan requires --arg candidate=<absolute checkout of the revision with its built executable>") }
-            else { instance_move_rehearse(move: move, candidate: candidate, output: output) }
+            else { instance_move_rehearse(move: move, candidate: candidate, output: output, off_branch: instance_move_lineage_refusal(row: row, revision: requested_revision, lineage: lineage)) }
           } else if action == "verify" {
             instance_move_verify(move: move)
           } else if action != "bootstrap" && action != "confirm" && action != "rollback" && !starts_with(s: candidate, prefix: "/") {

@@ -818,3 +818,109 @@ test fn a_rehearsal_reads_release_paths_from_the_scratch_placement() -> Bool {
     && gunbc.live_deploy.instance_release_move.instance_move_planned_action(action: "plan", candidate: "") == "plan"
     && gunbc.live_deploy.instance_release_move.instance_move_planned_action(action: "switch", candidate: "/c") == "switch"
 }
+
+fn unreceipted_prior() -> gunbc.live_deploy.instance_release_move.CurrentSelectionReading {
+  gunbc.live_deploy.instance_release_move.CurrentFixedUnreceipted { head: prior as std.types.CommitSha, digest: held as std.types.NonEmptyStr }
+}
+
+fn plan_admission(composing: Bool) -> gunbc.live_deploy.instance_release_move.InstanceMoveAdmission {
+  let row = prod()
+  gunbc.live_deploy.instance_release_move.instance_move_admit(
+    row: row, revision: next, digest: other, current: unreceipted_prior(), disposition: gunbc.convergence_failure_disposition.LeaveRefused,
+    approval: fn() { supplied_approval(row: row, action: gunbc.live_deploy.instance_release_move.MoveEffect, rev: next, sum: other) },
+    lineage: fn() { std.optional.Present { value: extdeps.git.inspect.MergeBaseReported { base_hex: prior } } },
+    composing: composing,
+  )
+}
+
+fn owed_bootstrap() -> gunbc.live_deploy.instance_release_move.MovePlanPrecondition {
+  gunbc.live_deploy.instance_release_move.PlanBootstrapOwed { root_step: "/out/root-step" }
+}
+
+fn owed_landing() -> gunbc.live_deploy.instance_release_move.MovePlanPrecondition {
+  gunbc.live_deploy.instance_release_move.PlanRevisionOffAdmittedBranch { refusal: "not on refs/remotes/origin/main" }
+}
+
+fn missing_unit() -> gunbc.live_deploy.instance_release_move.MoveLegShortfall {
+  gunbc.live_deploy.instance_release_move.MoveLegShortfall { step: "u-restart", missing: "no loaded unit and no earlier leg installs u.service" }
+}
+
+test fn a_composed_plan_exits_zero_only_when_every_leg_composes_and_nothing_is_owed() -> Bool {
+  let ok = std.process.ExitSuccess
+  gunbc.live_deploy.instance_release_move.instance_move_rehearsal_verdict(shortfalls: [], preconditions: []) == std.process.ExitSuccess
+    && gunbc.live_deploy.instance_release_move.instance_move_rehearsal_outcome(verdict: std.process.ExitSuccess, startup: ok, reported: true, output: "/out") == std.process.ExitSuccess
+    && exit_code(e: gunbc.live_deploy.instance_release_move.instance_move_rehearsal_outcome(verdict: std.process.ExitSuccess, startup: std.process.exit_failure(reason: "refused"), reported: true, output: "/out")) == 1
+}
+
+test fn a_composed_plan_that_owes_a_precondition_exits_its_own_code_listing_each() -> Bool {
+  let owed = gunbc.live_deploy.instance_release_move.instance_move_rehearsal_verdict(shortfalls: [], preconditions: [owed_bootstrap(), owed_landing()])
+  let lines = split(s: exit_reason(e: owed), delimiter: "\n")
+  exit_code(e: owed) == gunbc.live_deploy.instance_release_move.instance_move_preconditions_owed_exit
+    && gunbc.live_deploy.instance_release_move.instance_move_preconditions_owed_exit == 82
+    && count(lines) == 3
+    && any(lines, l => l == "precondition: bootstrap owed (root-step written at /out/root-step)")
+    && any(lines, l => starts_with(s: l, prefix: "precondition: revision not admitted yet") && std.algebra.string_contains(s: l, pattern: "not on refs/remotes/origin/main"))
+    && gunbc.live_deploy.instance_release_move.instance_move_rehearsal_outcome(verdict: owed, startup: std.process.ExitSuccess, reported: true, output: "/out") == owed
+    && exit_code(e: gunbc.live_deploy.instance_release_move.instance_move_rehearsal_outcome(verdict: owed, startup: std.process.exit_failure(reason: "refused"), reported: true, output: "/out")) == 1
+}
+
+test fn a_leg_that_lacks_its_input_exits_one_even_when_preconditions_are_owed() -> Bool {
+  let refused = gunbc.live_deploy.instance_release_move.instance_move_rehearsal_verdict(shortfalls: [missing_unit()], preconditions: [owed_bootstrap(), owed_landing()])
+  exit_code(e: refused) == 1
+    && std.algebra.string_contains(s: exit_reason(e: refused), pattern: "leg u-restart lacks its input: no loaded unit and no earlier leg installs u.service")
+    && exit_code(e: gunbc.live_deploy.instance_release_move.instance_move_rehearsal_outcome(verdict: refused, startup: std.process.ExitSuccess, reported: true, output: "/out")) == 1
+}
+
+test fn a_plan_composes_an_unlanded_revision_over_an_owed_bootstrap_that_a_move_refuses() -> Bool {
+  let composed = admitted(a: plan_admission(composing: true))
+  let refused = plan_admission(composing: false)
+  let move_refuses = match refused {
+    gunbc.live_deploy.instance_release_move.MoveRevisionOffAdmittedBranch { instance_id: _, revision: _, admitted_ref: _, cause: _ } => true
+    _ => false
+  }
+  match composed {
+    std.optional.Absent => false
+    std.optional.Present { value: move } => {
+      let preconditions = gunbc.live_deploy.instance_release_move.instance_move_plan_preconditions(move: move, output: "/out", off_branch: std.optional.Present { value: refused })
+      move_refuses && move.bootstrap
+        && (move.current.head as String) == prior && (move.target.head as String) == next
+        && map(preconditions, p => gunbc.live_deploy.instance_release_move.instance_move_precondition_text(precondition: p)) == [
+          "bootstrap owed (root-step written at /out/root-step)",
+          concat("revision not admitted yet; prepare, switch and move refuse until it is: ", refusal(a: refused)),
+        ]
+    }
+  }
+}
+
+fn bootstrap_reading(clean: Bool, sum: std.optional.Optional<String>, ref_head: std.optional.Optional<String>) -> gunbc.live_deploy.instance_release_move.MoveBootstrapReading {
+  gunbc.live_deploy.instance_release_move.MoveBootstrapReading { checkout_at_head: clean, executable_digest: sum, admitted_ref_head: ref_head, fixed_receipt: std.optional.Absent }
+}
+
+test fn an_owed_bootstrap_checks_its_own_inputs_and_declares_its_post_state_to_the_move() -> Bool {
+  match admitted(a: plan_admission(composing: true)) {
+    std.optional.Absent => false
+    std.optional.Present { value: move } => {
+      let reads_current = gunbc.live_deploy.apply_legs.apply_install_file_leg(step: "current-digest", dest: "/etc/x", mode: "0644", owner: "root", group: "root", source: gunbc.live_deploy.apply_legs.Staged { source: concat(move.current.locus, "/gunbc") })
+      let over_bootstrap = gunbc.live_deploy.instance_release_move.instance_move_leg_shortfalls(
+        move: move, legs: [reads_current], source_root: "/src", relocate: p => p, ports: rehearsal_ports(present: p => false, observed: std.optional.Absent, known: true),
+      )
+      let without = gunbc.live_deploy.instance_release_move.instance_move_leg_shortfalls(
+        move: steady_move(move: move), legs: [reads_current], source_root: "/src", relocate: p => p, ports: rehearsal_ports(present: p => false, observed: std.optional.Absent, known: true),
+      )
+      count(gunbc.live_deploy.instance_release_move.instance_move_bootstrap_shortfalls(move: move, reading: bootstrap_reading(clean: true, sum: std.optional.Present { value: held }, ref_head: std.optional.Absent))) == 0
+        && count(gunbc.live_deploy.instance_release_move.instance_move_bootstrap_shortfalls(move: move, reading: bootstrap_reading(clean: true, sum: std.optional.Present { value: held }, ref_head: std.optional.Present { value: prior }))) == 0
+        && rehearsal_steps(shortfalls: gunbc.live_deploy.instance_release_move.instance_move_bootstrap_shortfalls(move: move, reading: bootstrap_reading(clean: false, sum: std.optional.Present { value: other }, ref_head: std.optional.Present { value: next }))) == [
+          join(["leg bootstrap lacks its input: no clean checkout of ", prior, " at ", move.row.instance.repo_root as String], ""),
+          join(["leg bootstrap lacks its input: the fixed executable ", move.row.instance.serve_binary as String, " has sha256 ", other, ", not the fixed release's ", held], ""),
+          join(["leg bootstrap lacks its input: the admitted ref ", gunbc.live_deploy.instance_release_move.instance_move_admitted_ref(row: move.row) as String, " names ", next, ", not the fixed release ", prior], ""),
+        ]
+        && count(gunbc.live_deploy.instance_release_move.instance_move_bootstrap_shortfalls(move: steady_move(move: move), reading: bootstrap_reading(clean: false, sum: std.optional.Absent, ref_head: std.optional.Absent))) == 0
+        && count(over_bootstrap) == 0
+        && rehearsal_steps(shortfalls: without) == [join(["leg current-digest lacks its input: no file at ", move.current.locus, "/gunbc"], "")]
+    }
+  }
+}
+
+fn steady_move(move: gunbc.live_deploy.instance_release_move.InstanceMove) -> gunbc.live_deploy.instance_release_move.InstanceMove {
+  gunbc.live_deploy.instance_release_move.InstanceMove { row: move.row, current: move.current, target: move.target, bootstrap: false, disposition: move.disposition, approval: move.approval }
+}

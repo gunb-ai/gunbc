@@ -352,3 +352,67 @@ test fn a_rehearsal_over_a_scratch_placed_production_release_finds_the_snapshot_
       && removed.success
   }
 }
+
+fn composed_plan_exit(move: gunbc.live_deploy.instance_release_move.InstanceMove, output: String, off_branch: std.optional.Optional<gunbc.live_deploy.instance_release_move.InstanceMoveAdmission>) -> std.process.ProcessExit {
+  gunbc.live_deploy.instance_release_move.instance_move_rehearsal_verdict(
+    shortfalls: gunbc.live_deploy.instance_release_move.instance_move_bootstrap_shortfalls(move: move, reading: gunbc.live_deploy.instance_release_move.instance_move_observe_bootstrap(move: move)),
+    preconditions: gunbc.live_deploy.instance_release_move.instance_move_plan_preconditions(move: move, output: output, off_branch: off_branch),
+  )
+}
+
+fn exit_code_of(e: std.process.ProcessExit) -> Int {
+  match e {
+    std.process.ExitSuccess => 0
+    std.process.ExitFailure { code, reason: _ } => code
+  }
+}
+
+test fn a_plan_over_a_fixed_unreceipted_install_composes_the_bootstrap_and_reports_what_is_owed() -> Bool {
+  let tmp = extdeps.shell.shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc-instance-move-plan.XXXXXX")
+  if !tmp.success || (tmp.path as String) == "" { false } else {
+    let root = tmp.path as String
+    let made = sh(script: join([
+      "set -eu", "cd \"$1\"", "mkdir -p bin out",
+      "git init -q -b deployed source",
+      "git -C source config user.name lab", "git -C source config user.email lab@example.test",
+      "for f in before after", "do", "echo \"$f\" > source/example", "git -C source add example",
+      "git -C source -c commit.gpgsign=false -c core.hooksPath=/dev/null commit -qm \"$f\"", "done",
+      "git -C source update-ref refs/remotes/origin/main HEAD~1",
+      "git -C source checkout -q --detach HEAD~1",
+      "printf '#!/bin/sh\\necho fixed\\n' > bin/gunbc", "chmod +x bin/gunbc",
+    ], "\n"), root: root)
+    let row = fixture_row(root: root)
+    let repo = row.instance.repo_root as String
+    let fixed = std.algebra.trim(s: text(script: "git -C \"$1/source\" rev-parse HEAD", root: root))
+    let ahead = std.algebra.trim(s: text(script: "git -C \"$1/source\" rev-parse deployed", root: root))
+    let sum = digest(path: row.instance.serve_binary as String)
+    let output = concat(root, "/out")
+    let current = gunbc.live_deploy.instance_release_move.instance_move_observe_current(row: row)
+    let lineage = fn() { std.optional.Present { value: gunbc.live_deploy.instance_release_move.instance_move_revision_lineage(repository_path: repo, revision: ahead, admitted: row.admitted_branch) } }
+    let admit = fn(composing) { gunbc.live_deploy.instance_release_move.instance_move_admit(
+      row: row, revision: ahead, digest: "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc", current: current,
+      disposition: gunbc.convergence_failure_disposition.LeaveRefused,
+      approval: fn() { gunbc.live_deploy.instance_release_move.instance_move_owed_approval(row: row, action: gunbc.live_deploy.instance_release_move.MovePlan, revision: ahead, digest: sum) },
+      lineage: lineage, composing: composing,
+    ) }
+    let off_branch = gunbc.live_deploy.instance_release_move.instance_move_lineage_refusal(row: row, revision: ahead, lineage: lineage)
+    let runs_refused = match admit(false) {
+      gunbc.live_deploy.instance_release_move.MoveAdmitted { move: _ } => false
+      _ => true
+    }
+    let verdicts = match admit(true) {
+      gunbc.live_deploy.instance_release_move.MoveAdmitted { move } => {
+        let owed = composed_plan_exit(move: move, output: output, off_branch: off_branch)
+        let removed_binary = sh(script: "rm -f \"$1/bin/gunbc\"", root: root)
+        let short = composed_plan_exit(move: move, output: output, off_branch: off_branch)
+        move.bootstrap && (move.current.head as String) == fixed && (move.target.head as String) == ahead
+          && exit_code_of(e: owed) == gunbc.live_deploy.instance_release_move.instance_move_preconditions_owed_exit
+          && removed_binary && exit_code_of(e: short) == 1
+      }
+      _ => false
+    }
+    let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root as std.types.FilePath)
+    made && current == (gunbc.live_deploy.instance_release_move.CurrentFixedUnreceipted { head: fixed as std.types.CommitSha, digest: sum as std.types.NonEmptyStr })
+      && off_branch != std.optional.Absent && runs_refused && verdicts && removed.success
+  }
+}
