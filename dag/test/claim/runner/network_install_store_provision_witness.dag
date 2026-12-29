@@ -153,35 +153,64 @@ test fn the_store_root_row_survives_the_wide_plan_merge() -> Bool {
   }
 }
 
-test fn w_the_store_root_apply_command_names_the_owner_and_mode() -> Bool {
-  match edge_spec() {
+data expected_store_root_apply_command: String = "'/usr/bin/sudo' '-n' '/usr/bin/install' '-d' '-m' '00755' '-o' 'ghrunner' '-g' 'ghrunner' '/var/lib/gunbc/network-install'"
+
+test fn w_the_store_root_apply_command_is_the_command_written_here() -> Bool {
+  match store_root_apply_line_on(host: edge_host() as std.types.NonEmptyStr) {
     std.optional.Absent => false
-    std.optional.Present { value: spec } => match store_root_apply_line_on(host: edge_host() as std.types.NonEmptyStr) {
-      std.optional.Absent => false
-      std.optional.Present { value: line } =>
-        any(gunbc.fleet.fleet_converge_plan.host_wide_grant_apply_lines(host: edge_host() as std.types.NonEmptyStr), l => (l as String) == line)
-          && string_contains(s: line, pattern: "install")
-          && string_contains(s: line, pattern: "-d")
-          && string_contains(s: line, pattern: store_root())
-          && string_contains(s: line, pattern: spec.job_user as String)
-          && string_contains(s: line, pattern: "00755")
-    }
+    std.optional.Present { value: line } =>
+      line == expected_store_root_apply_command
+        && any(gunbc.fleet.fleet_converge_plan.host_wide_grant_apply_lines(host: edge_host() as std.types.NonEmptyStr), l => (l as String) == expected_store_root_apply_command)
+  }
+}
+
+fn gate_verdicts_as_honest_executor() -> std.types.List<Bool> {
+  fold(other_enrolled_runner_hosts(), init: [], f: (acc, h) => match allocated_hostname_of(host: h) {
+    std.optional.Absent => acc
+    std.optional.Present { value: name } =>
+      if (name as String) == (edge_host() as String) {
+        acc
+      } else {
+        concat(acc, [gate_refusal_names_edge_and_observed(
+          executor: h as product.host_identity.HostIdentity,
+          observed: name,
+        )])
+      }
+  })
+}
+
+fn gate_verdicts_as_edge_label() -> std.types.List<Bool> {
+  fold(other_enrolled_runner_hosts(), init: [], f: (acc, h) => match allocated_hostname_of(host: h) {
+    std.optional.Absent => acc
+    std.optional.Present { value: name } =>
+      if (name as String) == (edge_host() as String) {
+        acc
+      } else {
+        concat(acc, [gate_refusal_names_edge_and_observed(executor: edge_host(), observed: name)])
+      }
+  })
+}
+
+fn gate_refusal_names_edge_and_observed(executor: product.host_identity.HostIdentity, observed: std.types.NonEmptyStr) -> Bool {
+  match gunbc.host.network_install_ci.network_install_ci_store_host_gate(
+    executor: executor,
+    observed: std.optional.Present { value: observed },
+  ) {
+    std.optional.Absent => false
+    std.optional.Present { value: refusal } =>
+      string_contains(s: refusal as String, pattern: edge_host() as String)
+        && string_contains(s: refusal as String, pattern: observed as String)
   }
 }
 
 test fn w_a_runner_that_observes_itself_off_the_edge_is_refused() -> Bool {
-  all(other_enrolled_runner_hosts(), h => match allocated_hostname_of(host: h) {
-    std.optional.Absent => true
-    std.optional.Present { value: name } => match gunbc.host.network_install_ci.network_install_ci_store_host_gate(
-      executor: h as product.host_identity.HostIdentity,
-      observed: std.optional.Present { value: name },
-    ) {
-      std.optional.Absent => false
-      std.optional.Present { value: refusal } =>
-        string_contains(s: refusal as String, pattern: edge_host() as String)
-          && string_contains(s: refusal as String, pattern: name as String)
-    }
-  })
+  let verdicts = gate_verdicts_as_honest_executor()
+  count(verdicts) >= 1 && all(verdicts, v => v)
+}
+
+test fn w_an_executor_labelling_itself_the_edge_but_reading_another_host_is_refused() -> Bool {
+  let verdicts = gate_verdicts_as_edge_label()
+  count(verdicts) >= 1 && all(verdicts, v => v)
 }
 
 test fn w_the_edge_host_observes_itself_on_the_edge() -> Bool {
