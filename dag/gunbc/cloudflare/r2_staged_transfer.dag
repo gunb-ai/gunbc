@@ -21,19 +21,19 @@ fn classify_s3_transfer(observation: extdeps.shell.exec.ProcessObservation) -> S
   let code = s3_stdout_line(stdout: observation.stdout, index: 0)
   if code == "000" {
     S3NotAnswered {
-      cause: concat("no HTTP status was received from the store: ", std.algebra.trim(s: observation.stderr)) as std.types.NonEmptyStr,
+      cause: concat("no HTTP status was received from the store: ", extdeps.tools.curl.curl_exit_outcome_name(outcome: extdeps.tools.curl.curl_exit_outcome(code: observation.exit_code))) as std.types.NonEmptyStr,
     }
   } else {
     match parse_int(s: code) {
       std.optional.Absent =>
         S3NotAnswered {
-          cause: join(["the transport printed no HTTP status (exit ", to_string(observation.exit_code), "): ", std.algebra.trim(s: observation.stderr)], "") as std.types.NonEmptyStr,
+          cause: join(["the transport printed no HTTP status (exit ", to_string(observation.exit_code), ")"], "") as std.types.NonEmptyStr,
         }
       std.optional.Present { value: n } =>
         match std.types.http_status_of(n: n) {
           std.optional.Absent =>
             S3NotAnswered {
-              cause: join(["the transport printed a status outside HTTP's range: ", code], "") as std.types.NonEmptyStr,
+              cause: "the transport printed a status outside HTTP's range" as std.types.NonEmptyStr,
             }
           std.optional.Present { value: status } => S3Answered { status: status, tag: s3_entity_tag_of(stdout: observation.stdout) }
         }
@@ -61,7 +61,7 @@ fn r2_put_verdict_needs_readback(verdict: R2PutVerdict) -> Bool {
        }
 }
 
-fn classify_r2_put(precondition: extdeps.object_storage.ObjectPutPrecondition, answer: S3TransferAnswer, stderr: String) -> R2PutVerdict {
+fn classify_r2_put(precondition: extdeps.object_storage.ObjectPutPrecondition, answer: S3TransferAnswer) -> R2PutVerdict {
   match answer {
     S3NotAnswered { cause: cause } =>
       std.delivery.uncertain(cause: concat("the PUT may have committed, no verdict was received; reconcile by fetching the key: ", cause as String) as std.types.NonEmptyStr)
@@ -75,9 +75,9 @@ fn classify_r2_put(precondition: extdeps.object_storage.ObjectPutPrecondition, a
           extdeps.object_storage.PutUnconditional => std.delivery.settled_by_answer(answer: R2PutStoreRefused { cause: "the store answered 412 to a PUT that carried no precondition; that is not this protocol" as std.types.NonEmptyStr })
         }
       } else if extdeps.transports.rest.mutation_status_is_commit_ambiguous(status: status) {
-        std.delivery.uncertain(cause: join(["the store answered ", to_string(status), ", which does not establish that the PUT did not commit: ", std.algebra.trim(s: stderr)], "") as std.types.NonEmptyStr)
+        std.delivery.uncertain(cause: join(["the store answered ", to_string(status), ", which does not establish that the PUT did not commit"], "") as std.types.NonEmptyStr)
       } else {
-        std.delivery.settled_by_answer(answer: R2PutStoreRefused { cause: join(["the store refused the PUT with ", to_string(status), ": ", std.algebra.trim(s: stderr)], "") as std.types.NonEmptyStr })
+        std.delivery.settled_by_answer(answer: R2PutStoreRefused { cause: join(["the store refused the PUT with ", to_string(status)], "") as std.types.NonEmptyStr })
       }
   }
 }
@@ -88,7 +88,7 @@ type R2FetchVerdict
   | R2FetchRefused { cause: std.types.NonEmptyStr }
   | R2FetchUnanswered { cause: std.types.NonEmptyStr }
 
-fn classify_r2_fetch(answer: S3TransferAnswer, staged_path: std.types.NonEmptyStr, stderr: String) -> R2FetchVerdict {
+fn classify_r2_fetch(answer: S3TransferAnswer, staged_path: std.types.NonEmptyStr) -> R2FetchVerdict {
   match answer {
     S3NotAnswered { cause: cause } => R2FetchUnanswered { cause: cause }
     S3Answered { status: status, tag: tag } =>
@@ -98,7 +98,7 @@ fn classify_r2_fetch(answer: S3TransferAnswer, staged_path: std.types.NonEmptySt
         R2FetchAbsent
       } else {
         R2FetchRefused {
-          cause: join(["the store refused the GET with ", to_string(status), ": ", std.algebra.trim(s: stderr)], "") as std.types.NonEmptyStr,
+          cause: join(["the store refused the GET with ", to_string(status)], "") as std.types.NonEmptyStr,
         }
       }
   }
@@ -170,7 +170,7 @@ fn r2_put_staged_file(target: R2TransferTarget, local_path: std.types.FilePath, 
           )
           let shredded = gunbc.cloudflare.r2_s3_netrc.shred_r2_s3_netrc(workspace: workspace)
           R2Put {
-            verdict: classify_r2_put(precondition: target.precondition, answer: classify_s3_transfer(observation: observed), stderr: observed.stderr),
+            verdict: classify_r2_put(precondition: target.precondition, answer: classify_s3_transfer(observation: observed)),
             credential: if shredded { WriteCredentialShredded } else { WriteCredentialResidueRemains { cause: credential_residue_cause } },
           }
         }
@@ -259,7 +259,7 @@ fn r2_fetch_into_staging(target: R2TransferTarget, token_source: gunbc.auth.acce
             if shredded == false {
               r2_read_credential_left_failure(cause: "the read credential's private directory could not be removed after the GET; credential material may remain and requires cleanup, and the fetch is not reported as staged" as std.types.NonEmptyStr, released: r2_release_staging(dir: dir))
             } else {
-              let verdict = classify_r2_fetch(answer: classify_s3_transfer(observation: observed), staged_path: staged_path, stderr: observed.stderr)
+              let verdict = classify_r2_fetch(answer: classify_s3_transfer(observation: observed), staged_path: staged_path)
               r2_fetch_of_verdict(verdict: verdict, staging_dir: dir, released: if r2_fetch_retains_staging(verdict: verdict) { R2StagingNotCreated } else { r2_release_staging(dir: dir) })
             }
           }

@@ -84,7 +84,7 @@ test fn an_ambiguous_put_is_reconciled_only_by_a_readback_of_the_same_head() -> 
 }
 
 fn get_of(stdout: String) -> gunbc.fabric.fabric_storage_r2_head.R2HeadObserved {
-  let verdict = gunbc.cloudflare.r2_staged_transfer.classify_r2_fetch(answer: gunbc.cloudflare.r2_staged_transfer.classify_s3_transfer(observation: extdeps.shell.exec.process_observation(exit_code: 22, stdout: stdout, stderr: "denied")), staged_path: "/tmp/d/object", stderr: "denied")
+  let verdict = gunbc.cloudflare.r2_staged_transfer.classify_r2_fetch(answer: gunbc.cloudflare.r2_staged_transfer.classify_s3_transfer(observation: extdeps.shell.exec.process_observation(exit_code: 22, stdout: stdout, stderr: "denied")), staged_path: "/tmp/d/object")
   gunbc.fabric.fabric_storage_r2_head.r2_head_observed_of(fetch: gunbc.cloudflare.r2_staged_transfer.r2_fetch_of_verdict(verdict: verdict, staging_dir: "/tmp/d", released: gunbc.cloudflare.r2_staged_transfer.R2StagingRemoved), body: none)
 }
 
@@ -92,10 +92,10 @@ test fn a_get_403_is_store_refused_and_no_answer_is_unreachable() -> Bool {
   let refused = match get_of(stdout: "403\n") { gunbc.fabric.fabric_storage_r2_head.R2HeadObservedRefused { read: std.fabric_storage.FabricHeadReadRefused { fault: std.fabric_storage.FabricStoreRefused { cause: _ } } } => true  other => false }
   let unanswered = match get_of(stdout: "000") { gunbc.fabric.fabric_storage_r2_head.R2HeadObservedRefused { read: std.fabric_storage.FabricHeadReadRefused { fault: std.fabric_storage.FabricStoreUnreachable { detail: _ } } } => true  other => false }
   let absent = match get_of(stdout: "404\n") { gunbc.fabric.fabric_storage_r2_head.R2HeadObservedAbsent => true  other => false }
-  let v403 = gunbc.cloudflare.r2_staged_transfer.classify_r2_fetch(answer: gunbc.cloudflare.r2_staged_transfer.classify_s3_transfer(observation: extdeps.shell.exec.process_observation(exit_code: 22, stdout: "403\n", stderr: "")), staged_path: "/tmp/d/object", stderr: "")
-  let v404 = gunbc.cloudflare.r2_staged_transfer.classify_r2_fetch(answer: gunbc.cloudflare.r2_staged_transfer.classify_s3_transfer(observation: extdeps.shell.exec.process_observation(exit_code: 22, stdout: "404\n", stderr: "")), staged_path: "/tmp/d/object", stderr: "")
-  let v000 = gunbc.cloudflare.r2_staged_transfer.classify_r2_fetch(answer: gunbc.cloudflare.r2_staged_transfer.classify_s3_transfer(observation: extdeps.shell.exec.process_observation(exit_code: 7, stdout: "000", stderr: "")), staged_path: "/tmp/d/object", stderr: "")
-  let v200 = gunbc.cloudflare.r2_staged_transfer.classify_r2_fetch(answer: gunbc.cloudflare.r2_staged_transfer.classify_s3_transfer(observation: extdeps.shell.exec.process_observation(exit_code: 0, stdout: "200\n\"e\"\n", stderr: "")), staged_path: "/tmp/d/object", stderr: "")
+  let v403 = gunbc.cloudflare.r2_staged_transfer.classify_r2_fetch(answer: gunbc.cloudflare.r2_staged_transfer.classify_s3_transfer(observation: extdeps.shell.exec.process_observation(exit_code: 22, stdout: "403\n", stderr: "")), staged_path: "/tmp/d/object")
+  let v404 = gunbc.cloudflare.r2_staged_transfer.classify_r2_fetch(answer: gunbc.cloudflare.r2_staged_transfer.classify_s3_transfer(observation: extdeps.shell.exec.process_observation(exit_code: 22, stdout: "404\n", stderr: "")), staged_path: "/tmp/d/object")
+  let v000 = gunbc.cloudflare.r2_staged_transfer.classify_r2_fetch(answer: gunbc.cloudflare.r2_staged_transfer.classify_s3_transfer(observation: extdeps.shell.exec.process_observation(exit_code: 7, stdout: "000", stderr: "")), staged_path: "/tmp/d/object")
+  let v200 = gunbc.cloudflare.r2_staged_transfer.classify_r2_fetch(answer: gunbc.cloudflare.r2_staged_transfer.classify_s3_transfer(observation: extdeps.shell.exec.process_observation(exit_code: 0, stdout: "200\n\"e\"\n", stderr: "")), staged_path: "/tmp/d/object")
   let released = !gunbc.cloudflare.r2_staged_transfer.r2_fetch_retains_staging(verdict: v403) && !gunbc.cloudflare.r2_staged_transfer.r2_fetch_retains_staging(verdict: v404) && !gunbc.cloudflare.r2_staged_transfer.r2_fetch_retains_staging(verdict: v000) && gunbc.cloudflare.r2_staged_transfer.r2_fetch_retains_staging(verdict: v200)
   let custody_carried = match gunbc.cloudflare.r2_staged_transfer.r2_fetch_of_verdict(verdict: v404, staging_dir: "/tmp/d", released: (gunbc.cloudflare.r2_staged_transfer.R2StagingResidue { path: "/tmp/d" })) {
     gunbc.cloudflare.r2_staged_transfer.R2FetchObjectAbsent { staging: gunbc.cloudflare.r2_staged_transfer.R2StagingResidue { path: p } } => (p as String) == "/tmp/d"
