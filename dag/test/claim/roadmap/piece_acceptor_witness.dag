@@ -33,6 +33,7 @@ fn log_reply(event: extdeps.languages.json.emit.JsonValue, takes: String) -> gun
   let text = key => gunbc.roadmap.piece_history.text(doc: event, key: key)
   if text("kind") == "judging" && text("id") == "early" { answered(status: 200, body: "\{\"ok\":true,\"token\":\"t1\"\}") }
   else if text("kind") == takes && (text("token") == "t1" || text("token") == "") { answered(status: 200, body: "\{\"ok\":true,\"token\":\"\"\}") }
+  else if takes == "stale" { answered(status: 503, body: "stale plan") }
   else { answered(status: 409, body: concat("refused ", text("kind"))) }
 }
 
@@ -87,7 +88,7 @@ test fn the_oldest_finished_piece_is_judged_first() -> Bool {
 test fn a_piece_whose_lease_ended_goes_back_instead_of_being_judged_again() -> Bool {
   let items = [leased(item: piece(id: "early", state: "finished", sequence: 1), expires: 100), piece(id: "late", state: "finished", sequence: 2)]
   chosen(items: items, now: 99) == "rest" && chosen(items: items, now: 100) == "return early"
-    && ran(items: [waiting(token: "t1")], holding: none, now: 100, word: "accept", takes: "not_judged") == "moved log caught up"
+    && ran(items: [waiting(token: "t1")], holding: none, now: 100, word: "accept", takes: "lapsed") == "moved log caught up"
 }
 
 test fn a_lease_outlasts_the_longest_pass_and_its_recording() -> Bool {
@@ -98,6 +99,7 @@ test fn a_judged_piece_is_held_with_its_lease_until_it_is_recorded() -> Bool {
   ran(items: [piece(id: "early", state: "finished", sequence: 1)], holding: none, now: 0, word: "reject", takes: "") == "judged t1 early reject m"
     && ran(items: [waiting(token: "t1")], holding: held_as(word: "reject", refusals: 0), now: 0, word: "", takes: "verdict") == "moved early reject m"
     && ran(items: [waiting(token: "t1")], holding: held_as(word: "reject", refusals: 0), now: 0, word: "", takes: "") == "kept 1 refused verdict"
+    && ran(items: [waiting(token: "t1")], holding: held_as(word: "reject", refusals: 4), now: 0, word: "", takes: "stale") == "kept 4 stale plan"
 }
 
 test fn a_verdict_whose_lease_ended_or_moved_is_dropped() -> Bool {
@@ -126,8 +128,12 @@ fn put_back_context(token: String, now: Int) -> gunbc.roadmap.piece_recorder.Con
     request: extdeps.languages.json.emit.json_object(members: [gunbc.roadmap.piece_history.string_member(key: "token", value: token)]) }
 }
 
-fn put_back_place(token: String, now: Int = 0) -> Int {
-  match gunbc.roadmap.piece_recorder.put_back(ctx: put_back_context(token: token, now: now), item: waiting(token: "t1")) {
+fn put_back_place(token: String, now: Int = 0) -> Int { place(d: gunbc.roadmap.piece_recorder.put_back(ctx: put_back_context(token: token, now: now), item: waiting(token: "t1"))) }
+
+fn lapsed_place(token: String, now: Int) -> Int { place(d: gunbc.roadmap.piece_recorder.lapse(ctx: put_back_context(token: token, now: now), item: waiting(token: "t1"))) }
+
+fn place(d: gunbc.roadmap.piece_recorder.Decision) -> Int {
+  match d {
     gunbc.roadmap.piece_recorder.Refuse { reason: _ } => 0
     gunbc.roadmap.piece_recorder.Append { events, token: _ } => {
       let h = gunbc.roadmap.piece_history.history(events: events)
@@ -137,7 +143,8 @@ fn put_back_place(token: String, now: Int = 0) -> Int {
 }
 
 test fn only_the_lease_holder_puts_a_piece_behind_all_others() -> Bool {
-  put_back_place(token: "t1") == 3 && put_back_place(token: "t1", now: 100) == 3 && put_back_place(token: "t2") == 0
+  put_back_place(token: "t1") == 3 && put_back_place(token: "t1", now: 100) == 0 && put_back_place(token: "t2") == 0
+    && lapsed_place(token: "t1", now: 100) == 3 && lapsed_place(token: "t1", now: 99) == 0 && lapsed_place(token: "t2", now: 100) == 0
 }
 
 test fn an_idle_log_is_left_alone() -> Bool { ran(items: [], holding: none, now: 0, word: "accept", takes: "") == "rested" }

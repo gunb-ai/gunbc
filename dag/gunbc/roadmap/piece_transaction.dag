@@ -23,7 +23,8 @@ fn command(layout: gunbc.roadmap.roadmap_event_carrier.RoadmapEventCarrierLayout
 }
 
 fn lease_current(ctx: gunbc.roadmap.piece_recorder.Context) -> Bool {
-  if gunbc.roadmap.piece_history.text(doc: ctx.request, key: "kind") != "verdict" { true }
+  let kind = gunbc.roadmap.piece_history.text(doc: ctx.request, key: "kind")
+  if kind != "verdict" && kind != "not_judged" { true }
   else { match extdeps.clock.clock_unix_millis_read() {
     extdeps.clock.ClockUnixMillisRefused { detail: _ } => false
     extdeps.clock.ClockUnixMillisObserved { millis } => any(ctx.snapshot.items, i =>

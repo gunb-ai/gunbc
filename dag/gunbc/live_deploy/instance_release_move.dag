@@ -203,12 +203,25 @@ fn instance_move_trigger_legs(units: std.types.List<String>, start: Bool) -> std
   ))
 }
 
+fn instance_move_acceptor_legs(row: gunbc.live_deploy.desired.DesiredDeployment, mode: gunbc.roadmap.piece_switch.Mode) -> std.types.List<gunbc.live_deploy.apply_legs.DeployApplyLeg> {
+  let spec = instance_move_spec(row: row)
+  let standing = gunbc.live_deploy.piece_acceptor_unit.standing(spec: spec, mode: mode)
+  if standing == gunbc.live_deploy.piece_acceptor_unit.NotHere { [] } else {
+    concat(gunbc.live_deploy.apply_legs.apply_piece_acceptor_unit_legs(spec: spec, standing: standing),
+      concat([instance_move_daemon_reload_leg()], gunbc.live_deploy.apply_legs.apply_piece_acceptor_switch_legs(spec: spec, standing: standing)))
+  }
+}
+
+fn instance_move_resumable(row: gunbc.live_deploy.desired.DesiredDeployment, units: std.types.List<String>) -> std.types.List<String> {
+  filter(units, u => u != (gunbc.live_deploy.spec.deployment_piece_acceptor_timer_unit_name(names: row.names) as String))
+}
+
 fn instance_move_privileged_legs(row: gunbc.live_deploy.desired.DesiredDeployment, revision: std.types.CommitSha, triggers: std.types.List<String>) -> std.types.List<gunbc.live_deploy.apply_legs.DeployApplyLeg> {
   let launchers = match instance_move_launcher_legs(row: row, revision: revision) { std.optional.Present { value: legs } => legs  std.optional.Absent => [] }
   let drain = match instance_move_drain_legs(row: row, revision: revision) { std.optional.Present { value: legs } => legs  std.optional.Absent => [] }
   concat(instance_move_helper_leg(row: row, revision: revision, action: gunbc.live_deploy.apply_legs.HelperSnapshotInstall), concat(launchers, concat(drain, concat(
     [instance_move_daemon_reload_leg()],
-    concat(instance_move_trigger_legs(units: triggers, start: false), concat(instance_move_restart_legs(row: row, revision: revision), instance_move_trigger_legs(units: triggers, start: true))),
+    concat(instance_move_trigger_legs(units: triggers, start: false), concat(instance_move_restart_legs(row: row, revision: revision), concat(instance_move_trigger_legs(units: triggers, start: true), instance_move_acceptor_legs(row: row, mode: gunbc.roadmap.piece_switch.mode)))),
   ))))
 }
 
@@ -633,7 +646,7 @@ fn instance_move_busy_patterns(row: gunbc.live_deploy.desired.DesiredDeployment)
 fn instance_move_excluded_units(row: gunbc.live_deploy.desired.DesiredDeployment) -> std.types.List<String> {
   concat(
     map(gunbc.live_deploy.served_ingress.deployment_served_ingresses(spec: instance_move_spec(row: row)), u => u.unit as String),
-    [gunbc.live_deploy.spec.deployment_pair_delivery_unit_name(names: row.names) as String],
+    [gunbc.live_deploy.spec.deployment_pair_delivery_unit_name(names: row.names) as String, gunbc.live_deploy.spec.deployment_piece_acceptor_unit_name(names: row.names) as String],
   )
 }
 
@@ -1102,7 +1115,7 @@ fn instance_move_restore_triggers(move: InstanceMove, state: MoveSwitchState, so
 fn instance_move_resume_triggers(move: InstanceMove, source_root: String) -> std.optional.Optional<String> {
   let units = instance_move_paused_units(row: move.row)
   if count(units) == 0 { std.optional.Absent } else {
-    match instance_move_run_legs(legs: instance_move_trigger_legs(units: units, start: true), source_root: source_root) {
+    match instance_move_run_legs(legs: instance_move_trigger_legs(units: instance_move_resumable(row: move.row, units: units), start: true), source_root: source_root) {
       std.optional.Present { value } => std.optional.Present { value: value }
       std.optional.Absent => if instance_move_write_record(row: move.row, units: []) { std.optional.Absent } else { std.optional.Present { value: concat("the paused trigger record could not be removed: ", instance_move_paused_path(row: move.row)) } }
     }
@@ -1472,7 +1485,8 @@ fn instance_move_confirm(move: InstanceMove, candidate: String) -> std.process.P
     ], "") }
     std.process.ExitSuccess => {
       let paused = instance_move_paused_units(row: move.row)
-      let resumed = instance_move_resume_triggers(move: move, source_root: candidate)
+      let accepting = instance_move_run_legs(legs: instance_move_acceptor_legs(row: move.row, mode: gunbc.roadmap.piece_switch.mode), source_root: candidate)
+      let resumed = instance_move_then(prior: accepting, next: fn() { instance_move_resume_triggers(move: move, source_root: candidate) })
       let retired = instance_move_then(prior: resumed, next: fn() { instance_move_run_legs(legs: instance_move_helper_leg(row: move.row, revision: move.target.head, action: gunbc.live_deploy.apply_legs.HelperSnapshotRetireSuperseded), source_root: candidate) })
       let refreshed = instance_move_then(prior: retired, next: fn() { instance_move_run_legs(legs: instance_move_refresh_legs(row: move.row, paused: paused), source_root: candidate) })
       match refreshed {

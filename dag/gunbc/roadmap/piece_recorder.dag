@@ -87,12 +87,17 @@ fn holds_lease(ctx: Context, h: gunbc.roadmap.piece_history.History, now: Int) -
 }
 
 fn put_back(ctx: Context, item: gunbc.roadmap.piece_snapshot.Item) -> Decision {
-  if !holds_lease(ctx: ctx, h: item.history, now: 0) { Refuse { reason: "invalid judging lease" } }
-  else {
-    let done = item.history.finish
-    let body = extdeps.languages.json.emit.json_object(members: [gunbc.roadmap.piece_history.integer_member(key: "sequence", n: last_place(s: ctx.snapshot) + 1), gunbc.roadmap.piece_history.integer_member(key: "last_merge", n: gunbc.roadmap.piece_history.number(doc: done, key: "last_merge")), gunbc.roadmap.piece_history.list_member(key: "merges", values: gunbc.roadmap.piece_history.strings(doc: done, key: "merges"))])
-    Append { events: [mark(ctx: ctx, item: item, action: "piece_finished", body: body, parent: prior(item: item))], token: "" }
-  }
+  if !holds_lease(ctx: ctx, h: item.history, now: ctx.now) { Refuse { reason: "invalid judging lease" } } else { to_the_back(ctx: ctx, item: item) }
+}
+
+fn lapse(ctx: Context, item: gunbc.roadmap.piece_snapshot.Item) -> Decision {
+  if !holds_lease(ctx: ctx, h: item.history, now: 0) || holds_lease(ctx: ctx, h: item.history, now: ctx.now) { Refuse { reason: "not a lapsed lease" } } else { to_the_back(ctx: ctx, item: item) }
+}
+
+fn to_the_back(ctx: Context, item: gunbc.roadmap.piece_snapshot.Item) -> Decision {
+  let done = item.history.finish
+  let body = extdeps.languages.json.emit.json_object(members: [gunbc.roadmap.piece_history.integer_member(key: "sequence", n: last_place(s: ctx.snapshot) + 1), gunbc.roadmap.piece_history.integer_member(key: "last_merge", n: gunbc.roadmap.piece_history.number(doc: done, key: "last_merge")), gunbc.roadmap.piece_history.list_member(key: "merges", values: gunbc.roadmap.piece_history.strings(doc: done, key: "merges"))])
+  Append { events: [mark(ctx: ctx, item: item, action: "piece_finished", body: body, parent: prior(item: item))], token: "" }
 }
 
 fn finished_events(ctx: Context, item: gunbc.roadmap.piece_snapshot.Item, order: Int, merged: std.types.List<gunbc.roadmap.piece_snapshot.Pull>, before_start: std.types.List<gunbc.roadmap.piece_snapshot.Pull>, index: Int) -> std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope> {
@@ -292,6 +297,7 @@ fn one(ctx: Context, item: gunbc.roadmap.piece_snapshot.Item, kind: String, inde
   else if kind == "judging" { lease(ctx: ctx, item: item) }
   else if kind == "verdict" { decide(ctx: ctx, item: item) }
   else if kind == "not_judged" { put_back(ctx: ctx, item: item) }
+  else if kind == "lapsed" { lapse(ctx: ctx, item: item) }
   else { Refuse { reason: "unknown operation" } }
 }
 

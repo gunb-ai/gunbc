@@ -1,7 +1,7 @@
 module gunbc.live_deploy.piece_acceptor_unit
 
 
-data source_url: String = "https://github.com/gunb-ai/gunbc"
+fn source_url() -> String { concat("https://github.com/", gunbc.ci.repository_ci_profile.gunbc_repository_slug as String) }
 
 type Standing = NotHere | SwitchedOff | Running
 
@@ -21,7 +21,7 @@ fn preparation(spec: gunbc.live_deploy.spec.DeploymentSpec) -> std.types.List<St
   [
     join(["/usr/bin/git init --quiet --bare ", state, "/probes.git"], ""),
     concat("/usr/bin/git init --quiet ", source),
-    join(["/usr/bin/git -C ", source, " config remote.origin.url ", gunbc.live_deploy.piece_acceptor_unit.source_url], ""),
+    join(["/usr/bin/git -C ", source, " config remote.origin.url ", gunbc.live_deploy.piece_acceptor_unit.source_url()], ""),
     join(["/usr/bin/git -C ", source, " fetch --quiet origin +refs/heads/main:refs/remotes/origin/main"], ""),
     join(["/usr/bin/git -C ", source, " checkout --quiet --force --detach refs/remotes/origin/main"], ""),
   ]

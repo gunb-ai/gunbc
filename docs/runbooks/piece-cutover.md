@@ -12,7 +12,7 @@ The lab judges finished pieces itself. A timer runs one pass at a time from curr
 | `AcceptorDecidesVerdicts` | the acceptor | people |
 | `AcceptorDecidesVerdictsAndStarts` | the acceptor | the acceptor |
 
-- Turning it on takes two steps: merge the mode change, then update the lab. The lab update installs the timer.
+- Turning it on takes two steps: merge the mode change, then update the lab with `instance_release_move`. Its confirm step installs the timer. An update does not wait for a running pass.
 - Turning it off takes one: merge the mode change. Each new pass reads it from main and stops. The next lab update removes the timer.
 - A pass that is already running finishes. To stop it at once, stop the acceptor's timer and service on the lab.
 
@@ -31,12 +31,12 @@ The lab judges finished pieces itself. A timer runs one pass at a time from curr
 
 ## Recording trial
 
-The operator approves this trial first. Use a replica with its own main and its own `roadmap-events` branch, and set `AcceptorDecidesVerdicts` in that main only. Never point it at the real event log.
+The operator approves this trial first. Use a separate GitHub repository with its own main, pull requests and `roadmap-events` branch. In its main only, set `gunbc_repository_slug` in `gunbc.ci.repository_ci_profile` to that repository and the mode to `AcceptorDecidesVerdicts`. The slug decides which pull requests are listed; the checkout's `origin` decides which event log is written. Check both before the first pass. Run `once` by hand from a checkout of that repository, with its own `state` folder. Do not use the lab or its timer.
 
 1. Run a pass with an empty queue. Nothing may change.
 2. Let it judge one good piece. The pass keeps the verdict in `held.json`, and the next pass records it.
-3. Give it a piece whose test does not depend on the work. It must be rejected, and a fix must be judged afresh.
-4. Give it a piece it cannot decide. It must go to the operator, not be accepted.
+3. Give it a piece whose test fails on main. It must be rejected, and a fix must be judged afresh.
+4. Give it a piece whose test also passes without the work. It must go to the operator, not be accepted.
 5. Stop a pass halfway. Its piece stays claimed for up to four hours, and no other piece is judged meanwhile. After that it must go to the back of the queue, with nothing recorded twice.
 6. Move main between judging and recording. A verdict on changed requirements must be dropped.
 
