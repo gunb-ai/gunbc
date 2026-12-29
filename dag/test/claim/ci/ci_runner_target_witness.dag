@@ -35,12 +35,12 @@ test fn witness_runner_yaml_forms_discriminate_hosted_vs_label_routed() -> Bool 
     && hosted != extdeps.languages.yaml.gha_workflow.string_list_flow(items: ["ubuntu-24.04-arm"])
 }
 
-test fn witness_fleet_regime_is_slot_carved_with_throttle_line() -> Bool {
+test fn witness_fleet_regime_is_slot_carved_without_throttle_line() -> Bool {
   match gunbc.ci.ci_runner_target.ci_runner_target_memory_regime(target: gunbc.ci.ci_runner_target.FleetSelfHosted) {
     SlotCarved { desired: d } =>
       let high = std.measure.byte_size_count(b: d.memory_high)
       let max = std.measure.byte_size_count(b: d.memory_max)
-      high < max && high >= std.measure.byte_size_count(b: gunbc.runner.runner_slot_allocation.gunbc_floor_minimum_viable_armed_budget)
+      high == max && high >= std.measure.byte_size_count(b: gunbc.runner.runner_slot_allocation.gunbc_floor_minimum_viable_armed_budget)
     WholeMachine { ram: _ } => false
   }
 }
