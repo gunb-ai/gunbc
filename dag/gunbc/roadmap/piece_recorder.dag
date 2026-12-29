@@ -73,11 +73,30 @@ fn cancel(ctx: Context, item: gunbc.roadmap.piece_snapshot.Item) -> Decision {
   }
 }
 
-fn finished_events(ctx: Context, item: gunbc.roadmap.piece_snapshot.Item, order: Int, merged: std.types.List<gunbc.roadmap.piece_snapshot.Pull>, before_start: std.types.List<gunbc.roadmap.piece_snapshot.Pull>, index: Int) -> std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope> {
-  let latest = fold(ctx.snapshot.items, init: 0, f: (acc, other) => {
+data lease_millis: Int = 7200000
+
+fn last_place(s: gunbc.roadmap.piece_snapshot.Snapshot) -> Int {
+  fold(s.items, init: 0, f: (acc, other) => {
     let seq = gunbc.roadmap.piece_history.number(doc: other.history.finish, key: "sequence")
     if seq > acc { seq } else { acc }
   })
+}
+
+fn holds_lease(ctx: Context, h: gunbc.roadmap.piece_history.History) -> Bool {
+  h.state == "judging" && gunbc.roadmap.piece_rules.lease_valid(principal: ctx.principal, expected_token: gunbc.roadmap.piece_history.text(doc: h.lease, key: "token"), token: gunbc.roadmap.piece_history.text(doc: ctx.request, key: "token"), now: ctx.now, expires: gunbc.roadmap.piece_history.number(doc: h.lease, key: "expires"))
+}
+
+fn put_back(ctx: Context, item: gunbc.roadmap.piece_snapshot.Item) -> Decision {
+  if !holds_lease(ctx: ctx, h: item.history) { Refuse { reason: "invalid judging lease" } }
+  else {
+    let done = item.history.finish
+    let body = extdeps.languages.json.emit.json_object(members: [gunbc.roadmap.piece_history.integer_member(key: "sequence", n: last_place(s: ctx.snapshot) + 1), gunbc.roadmap.piece_history.integer_member(key: "last_merge", n: gunbc.roadmap.piece_history.number(doc: done, key: "last_merge")), gunbc.roadmap.piece_history.list_member(key: "merges", values: gunbc.roadmap.piece_history.strings(doc: done, key: "merges"))])
+    Append { events: [mark(ctx: ctx, item: item, action: "piece_finished", body: body, parent: prior(item: item))], token: "" }
+  }
+}
+
+fn finished_events(ctx: Context, item: gunbc.roadmap.piece_snapshot.Item, order: Int, merged: std.types.List<gunbc.roadmap.piece_snapshot.Pull>, before_start: std.types.List<gunbc.roadmap.piece_snapshot.Pull>, index: Int) -> std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope> {
+  let latest = last_place(s: ctx.snapshot)
   let frozen: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope> = if !gunbc.roadmap.piece_snapshot.fixes_at_finish(item: item, before_start: before_start) { [] }
     else { [mark(ctx: ctx, item: item, action: "piece_backlog", body: gunbc.roadmap.piece_history.freeze_at_finish(p: item.piece, main: ctx.snapshot.main), parent: prior(item: item))] }
   let records = fold(gunbc.roadmap.piece_recorder.deliveries_without_event(prs: merged, events: item.events), init: frozen, f: (acc, pr) => {
@@ -121,7 +140,7 @@ fn lease(ctx: Context, item: gunbc.roadmap.piece_snapshot.Item) -> Decision {
   if !queue_head(s: ctx.snapshot, item: item) || gunbc.roadmap.piece_snapshot.changed(item: item) || (h.state != "finished" && !(h.state == "judging" && gunbc.roadmap.piece_history.number(doc: h.lease, key: "expires") <= ctx.now)) { Refuse { reason: "not available at queue head" } }
   else {
     let token = join([ctx.snapshot.head, item.piece.identity as String, to_string(value: ctx.now)], "-")
-    let body = extdeps.languages.json.emit.json_object(members: [gunbc.roadmap.piece_history.string_member(key: "token", value: token), gunbc.roadmap.piece_history.string_member(key: "main", value: ctx.snapshot.main), gunbc.roadmap.piece_history.integer_member(key: "expires", n: ctx.now + 3600000)])
+    let body = extdeps.languages.json.emit.json_object(members: [gunbc.roadmap.piece_history.string_member(key: "token", value: token), gunbc.roadmap.piece_history.string_member(key: "main", value: ctx.snapshot.main), gunbc.roadmap.piece_history.integer_member(key: "expires", n: ctx.now + lease_millis)])
     let abandoned = filter(ctx.snapshot.items, other => other.piece.id != item.piece.id && other.history.state == "judging")
     let back = map(abandoned, other => mark(ctx: ctx, item: other, action: "piece_finished", body: other.history.finish, parent: prior(item: other)))
     Append { events: concat(back, [mark(ctx: ctx, item: item, action: "piece_judging", body: body, parent: prior(item: item))]), token: token }
@@ -252,7 +271,7 @@ fn decide(ctx: Context, item: gunbc.roadmap.piece_snapshot.Item) -> Decision {
   let green = gunbc.roadmap.piece_history.text(doc: v, key: "commit")
   let merges = gunbc.roadmap.piece_history.strings(doc: h.finish, key: "merges")
   let prs = gunbc.roadmap.piece_snapshot.deliveries(item: item, pulls: ctx.snapshot.pulls)
-  if !queue_head(s: ctx.snapshot, item: item) || h.state != "judging" || !gunbc.roadmap.piece_rules.lease_valid(principal: ctx.principal, expected_token: gunbc.roadmap.piece_history.text(doc: h.lease, key: "token"), token: gunbc.roadmap.piece_history.text(doc: ctx.request, key: "token"), now: ctx.now, expires: gunbc.roadmap.piece_history.number(doc: h.lease, key: "expires")) { Refuse { reason: "invalid judging lease" } }
+  if !queue_head(s: ctx.snapshot, item: item) || !holds_lease(ctx: ctx, h: h) { Refuse { reason: "invalid judging lease" } }
   else if gunbc.roadmap.piece_snapshot.changed(item: item) || gunbc.roadmap.piece_history.text(doc: v, key: "requirements_digest") != gunbc.roadmap.piece_history.criteria(p: item.piece) || gunbc.roadmap.piece_history.text(doc: h.lease, key: "main") != green
     || gunbc.roadmap.piece_history.yes(doc: h.saved, key: "backlog") != gunbc.roadmap.piece_history.yes(doc: ctx.request, key: "backlog") { Refuse { reason: "requirements or commit changed" } }
   else if !gunbc.roadmap.piece_recorder.merge_commit_list_matches(pulls: prs, merges: merges) || any(ctx.snapshot.pulls, pr => pr.merged == 0 && gunbc.roadmap.piece_snapshot.named(pr: pr, id: item.piece.id as String, finishes: false)) { Refuse { reason: "delivery set changed" } }
@@ -272,6 +291,7 @@ fn one(ctx: Context, item: gunbc.roadmap.piece_snapshot.Item, kind: String, inde
   else if kind == "finished" { finish(ctx: ctx, item: item, index: index) }
   else if kind == "judging" { lease(ctx: ctx, item: item) }
   else if kind == "verdict" { decide(ctx: ctx, item: item) }
+  else if kind == "not_judged" { put_back(ctx: ctx, item: item) }
   else { Refuse { reason: "unknown operation" } }
 }
 
