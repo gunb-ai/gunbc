@@ -112,6 +112,10 @@ fn w_job_root_cause(r: gunbc.compute.remote_build_client.RemoteBuildClientJobRoo
   match r { gunbc.compute.remote_build_client.JobRootReady { path: _ } => ""  gunbc.compute.remote_build_client.JobRootRefused { cause } => cause }
 }
 
+fn w_job_root_path(r: gunbc.compute.remote_build_client.RemoteBuildClientJobRoot) -> String {
+  match r { gunbc.compute.remote_build_client.JobRootReady { path: p } => p  gunbc.compute.remote_build_client.JobRootRefused { cause: _ } => "" }
+}
+
 data w_session_principal: String = "node"
 data w_worktree_root: String = "/workspace/gunbc"
 data w_session_cargo_target_dir: String = "/cargo-target"
@@ -139,7 +143,7 @@ fn w_job_root_outside_the_cargo_target(job_root: String, facts: WCargoTargetFact
 }
 
 test fn the_job_root_is_the_owner_only_child_of_the_remote_receipt_channel() -> Bool {
-  gunbc.compute.remote_build_client.remote_build_client_job_root() == join([gunbc.compute.remote_build_client.remote_build_client_receipt_root, "/", gunbc.compute.remote_build_client.remote_build_client_job_root_child], "")
+  gunbc.compute.remote_build_client.remote_build_client_job_root() == join([gunbc.compute.remote_build_client.remote_build_client_receipt_root, "/", gunbc.compute.remote_build_client_identity.remote_build_client_job_root_child], "")
     && gunbc.compute.remote_build_client.remote_build_client_receipt_root == ".gunbc-remote-receipts"
 }
 
@@ -1436,4 +1440,32 @@ test fn a_readback_probe_is_admitted_until_the_attempts_deadline_even_where_a_re
     && gunbc.compute.remote_build_client.remote_build_resend_admitted(now: answer_by - left + interval, deadline: answer_by + 9000)
     && !gunbc.compute.remote_build_client.remote_build_next_probe_admitted(now: answer_by - interval - probe + 1, deadline: answer_by)
     && !gunbc.compute.remote_build_client.remote_build_probe_admitted(now: answer_by - probe + 1, deadline: answer_by)
+}
+
+data w_handed_job_root: String = "/run/gunbc-job-0123456789abcdef"
+
+data w_handed_job_root_child: String = "ssh-job"
+
+data w_receipts_elsewhere: String = "receipts-elsewhere"
+
+test fn the_handed_folder_places_the_job_root_beneath_it() -> Bool {
+  let r = gunbc.compute.remote_build_client.remote_build_client_job_root_handed(handed: std.optional.Present { value: w_handed_job_root }, receipt_root: w_receipts_elsewhere)
+  w_job_root_ready(r: r) && w_job_root_path(r: r) == join([w_handed_job_root, "/", w_handed_job_root_child], "")
+}
+
+test fn an_unhanded_worker_keeps_the_receipt_channel_child() -> Bool {
+  let r = gunbc.compute.remote_build_client.remote_build_client_job_root_handed(handed: std.optional.Absent, receipt_root: w_receipts_elsewhere)
+  w_job_root_ready(r: r) && w_job_root_path(r: r) == join([w_receipts_elsewhere, "/", w_handed_job_root_child], "")
+}
+
+test fn an_empty_handed_value_falls_back_to_the_receipt_channel() -> Bool {
+  let r = gunbc.compute.remote_build_client.remote_build_client_job_root_handed(handed: std.optional.Present { value: "   " }, receipt_root: w_receipts_elsewhere)
+  w_job_root_ready(r: r) && w_job_root_path(r: r) == join([w_receipts_elsewhere, "/", w_handed_job_root_child], "")
+}
+
+test fn a_relative_handed_value_is_refused_and_never_joined() -> Bool {
+  let r = gunbc.compute.remote_build_client.remote_build_client_job_root_handed(handed: std.optional.Present { value: "run/gunbc-job-relative" }, receipt_root: w_receipts_elsewhere)
+  !w_job_root_ready(r: r)
+    && std.algebra.string_contains(s: w_job_root_cause(r: r), pattern: "run/gunbc-job-relative")
+    && !std.algebra.string_contains(s: w_job_root_cause(r: r), pattern: w_receipts_elsewhere)
 }
