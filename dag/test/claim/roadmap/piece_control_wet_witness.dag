@@ -37,7 +37,7 @@ fn ready_holds(root: String, c: gunbc.roadmap.piece_control.Control, main: Strin
   match c {
     gunbc.roadmap.piece_control.ControlReady { main: current, control, red_at, change } => {
       let at = path => git(dir: control, args: ["show", concat("HEAD:", path)])
-      at("src/a") == "old" && at("src/other") == "other" && at("test/t") == "new" && at("plan/p") == "new"
+      at("src/a") == "old" && at("src/other") == "other" && at("test/t") == "new" && at("plan/p") == "new" && at(" lead") == "new"
         && git(dir: control, args: ["rev-parse", "HEAD"]) == red_at && git(dir: control, args: ["status", "--porcelain"]) == ""
         && git(dir: current, args: ["rev-parse", "HEAD"]) == main && git(dir: current, args: ["show", "HEAD:src/a"]) == "new"
         && git(dir: concat(root, "/evidence.git"), args: ["show", "-s", "--format=%P", concat("refs/heads/red-control/", red_at)]) == main
@@ -51,9 +51,11 @@ fn at_merge_holds(root: String, main: String, work: String) -> Bool {
   let dir = concat(root, "/seven")
   let made = folders(paths: [dir])
   match gunbc.roadmap.piece_control.place(source: concat(root, "/repo"), evidence: concat(root, "/evidence.git"), dir: dir, main: main, merges: [work], paths: paths) {
-    gunbc.roadmap.piece_control.Placed { current, with_work, without_work, base, red_at, change } => {
+    gunbc.roadmap.piece_control.Placed { current, with_work, without_work, kept, base, red_at, change } => {
       let head = d => git(dir: d, args: ["rev-parse", "HEAD"])
-      made && base == work && head(current) == main && head(with_work) == work && head(without_work) == red_at && git(dir: without_work, args: ["rev-parse", "HEAD^"]) == work
+      let on_disk = path => { let r = extdeps.filesystem.filesystem_io.Filesystem.Read(path: join([kept, "/", path], "")) if r.success { r.content } else { "absent" } }
+      head(kept) == main && on_disk("src/a") == "later\n" && on_disk("test/t") == "new\n" && !starts_with(s: on_disk("test/t2"), prefix: "more")
+        && made && base == work && head(current) == main && head(with_work) == work && head(without_work) == red_at && git(dir: without_work, args: ["rev-parse", "HEAD^"]) == work
         && git(dir: without_work, args: ["show", "HEAD:src/a"]) == "old" && git(dir: without_work, args: ["show", "HEAD:test/t"]) == "new" && std.algebra.string_contains(s: change, pattern: "src/a")
     }
     _ => false
@@ -64,14 +66,14 @@ fn judged(root: String) -> Bool {
   let repo = concat(root, "/repo")
   let setup = map([["init", "-q", "-b", "main", repo], ["init", "-q", "--bare", concat(root, "/evidence.git")]], a => git(dir: root, args: a))
   let ready_folders = folders(paths: map(["/src", "/test", "/plan"], d => concat(repo, d)))
-  let base = put(repo: repo, files: ["src/a", "test/t", "plan/p"], text: "old")
-  let work = put(repo: repo, files: ["src/a", "test/t", "plan/p"], text: "new")
+  let base = put(repo: repo, files: ["src/a", "test/t", "plan/p", " lead"], text: "old")
+  let work = put(repo: repo, files: ["src/a", "test/t", "plan/p", " lead"], text: "new")
   let tests_only = put(repo: repo, files: ["test/t2"], text: "more")
   let main = put(repo: repo, files: ["src/other"], text: "other")
   let ready = built(root: root, name: "one", main: main, merges: [work])
   let unusable = built(root: root, name: "two", main: main, merges: [tests_only])
   let absent = built(root: root, name: "three", main: base, merges: [work])
-  let later = put(repo: repo, files: ["src/a"], text: "later")
+  let later = put(repo: repo, files: ["src/a", "test/t"], text: "later")
   let stuck = built(root: root, name: "four", main: later, merges: [work])
   let none_named = built(root: root, name: "five", main: later, merges: [])
   let moved_back = git(dir: repo, args: ["update-ref", "refs/heads/main", base])

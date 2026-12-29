@@ -15,13 +15,17 @@ type Control
   | ControlOverlaid { last: String }
   | ControlFailed { step: String, reason: String }
 
+fn raw(dir: String, args: std.types.List<String>) -> Ran {
+  match gunbc.roadmap.roadmap_event_carrier.carrier_exec_program(program: "/usr/bin/git", workdir: dir, args: args) {
+    gunbc.roadmap.roadmap_event_carrier.CarrierExecOk { stdout } => gunbc.roadmap.piece_control.Done { text: stdout }
+    gunbc.roadmap.roadmap_event_carrier.CarrierExecFailed { exit_code: _, stderr } => gunbc.roadmap.piece_control.Stopped { step: join(args, " "), reason: stderr }
+  }
+}
+
 type Ran = Done { text: String } | Stopped { step: String, reason: String }
 
 fn git(dir: String, args: std.types.List<String>) -> Ran {
-  match gunbc.roadmap.roadmap_event_carrier.carrier_exec_program(program: "/usr/bin/git", workdir: dir, args: args) {
-    gunbc.roadmap.roadmap_event_carrier.CarrierExecOk { stdout } => gunbc.roadmap.piece_control.Done { text: std.algebra.trim(s: stdout) }
-    gunbc.roadmap.roadmap_event_carrier.CarrierExecFailed { exit_code: _, stderr } => gunbc.roadmap.piece_control.Stopped { step: join(args, " "), reason: stderr }
-  }
+  gunbc.roadmap.piece_control.chain(before: gunbc.roadmap.piece_control.raw(dir: dir, args: args), next: text => gunbc.roadmap.piece_control.Done { text: std.algebra.trim(s: text) })
 }
 
 fn chain(before: Ran, next: fn(String) -> Ran) -> Ran {
@@ -36,7 +40,7 @@ fn lines(text: String) -> std.types.List<String> { filter(split(s: text, delimit
 fn shown_paths(paths: Paths) -> std.types.List<String> { concat(paths.shown, map(paths.hidden, p => concat(":(exclude)", p))) }
 
 fn undone(control: String, main: String, at: std.types.List<String>) -> Ran {
-  gunbc.roadmap.piece_control.git(dir: control, args: concat(["diff", "--cached", "--name-only", "--no-renames", main, "--"], at))
+  gunbc.roadmap.piece_control.raw(dir: control, args: concat(["-c", "core.quotePath=false", "diff", "--cached", "--name-only", "--no-renames", main, "--"], at))
 }
 
 fn revert(control: String, id: String) -> Ran {
@@ -52,18 +56,24 @@ fn restore_tests(control: String, main: String, tests: std.types.List<String>) -
     })
 }
 
-fn restore_unseen(control: String, main: String, paths: Paths, list: String) -> Ran {
+fn unseen_changes(control: String, main: String, paths: Paths) -> Ran {
   gunbc.roadmap.piece_control.chain(before: gunbc.roadmap.piece_control.undone(control: control, main: main, at: gunbc.roadmap.piece_control.shown_paths(paths: paths)), next: visible =>
     gunbc.roadmap.piece_control.chain(before: gunbc.roadmap.piece_control.undone(control: control, main: main, at: []), next: all_of => {
       let seen = gunbc.roadmap.piece_control.lines(text: visible)
-      let unseen = filter(gunbc.roadmap.piece_control.lines(text: all_of), f => !any(seen, v => v == f))
-      if count(unseen) == 0 { gunbc.roadmap.piece_control.Done { text: "" } }
-      else {
-        let written = extdeps.filesystem.filesystem_io.Filesystem.Write(path: list, content: concat(join(unseen, "\n"), "\n"))
-        if !written.success { gunbc.roadmap.piece_control.Stopped { step: "write path list", reason: written.error } }
-        else { gunbc.roadmap.piece_control.git(dir: control, args: ["--literal-pathspecs", "reset", "--quiet", main, concat("--pathspec-from-file=", list)]) }
-      }
+      gunbc.roadmap.piece_control.Done { text: join(filter(gunbc.roadmap.piece_control.lines(text: all_of), f => !any(seen, v => v == f)), "\n") }
     }))
+}
+
+fn restore_unseen(control: String, main: String, paths: Paths, list: String) -> Ran {
+  gunbc.roadmap.piece_control.chain(before: gunbc.roadmap.piece_control.unseen_changes(control: control, main: main, paths: paths), next: unseen =>
+    if unseen == "" { gunbc.roadmap.piece_control.Done { text: "" } }
+    else {
+      let written = extdeps.filesystem.filesystem_io.Filesystem.Write(path: list, content: concat(unseen, "\n"))
+      if !written.success { gunbc.roadmap.piece_control.Stopped { step: "write path list", reason: written.error } }
+      else { gunbc.roadmap.piece_control.chain(before: gunbc.roadmap.piece_control.git(dir: control, args: ["--literal-pathspecs", "reset", "--quiet", main, concat("--pathspec-from-file=", list)]), next: _ =>
+        gunbc.roadmap.piece_control.chain(before: gunbc.roadmap.piece_control.unseen_changes(control: control, main: main, paths: paths), next: left =>
+          if left == "" { gunbc.roadmap.piece_control.Done { text: "" } } else { gunbc.roadmap.piece_control.Stopped { step: "restore unseen files", reason: left } })) }
+    })
 }
 
 fn on_main(checkout: String, main: String, merges: std.types.List<String>) -> std.types.List<String> {
@@ -146,17 +156,23 @@ fn build(source: String, evidence: String, dir: String, main: String, merges: st
 }
 
 type Place
-  = Placed { current: String, with_work: String, without_work: String, base: String, red_at: String, change: String }
+  = Placed { current: String, with_work: String, without_work: String, kept: String, base: String, red_at: String, change: String }
   | NoPlace { why: String }
   | NotPlaced { reason: String }
 
-fn placed(c: Control, current: String, base: String) -> Place {
+fn placed(c: Control, current: String, kept: String, base: String) -> Place {
   match c {
-    gunbc.roadmap.piece_control.ControlReady { main, control, red_at, change } => gunbc.roadmap.piece_control.Placed { current: current, with_work: main, without_work: control, base: base, red_at: red_at, change: change }
+    gunbc.roadmap.piece_control.ControlReady { main, control, red_at, change } => gunbc.roadmap.piece_control.Placed { current: current, with_work: main, without_work: control, kept: kept, base: base, red_at: red_at, change: change }
     gunbc.roadmap.piece_control.ControlUnusable { why } => gunbc.roadmap.piece_control.NoPlace { why: why }
     gunbc.roadmap.piece_control.ControlOverlaid { last: _ } => gunbc.roadmap.piece_control.NoPlace { why: "The work could not be undone on main or at its last merge" }
     gunbc.roadmap.piece_control.ControlFailed { step, reason } => gunbc.roadmap.piece_control.NotPlaced { reason: join([step, ": ", reason], "") }
   }
+}
+
+fn main_with_original_tests(current: String, kept: String, main: String, last: String, tests: std.types.List<String>) -> Ran {
+  gunbc.roadmap.piece_control.chain(before: gunbc.roadmap.piece_control.git(dir: current, args: ["worktree", "add", "--quiet", "--detach", kept, main]), next: _ =>
+    gunbc.roadmap.piece_control.chain(before: gunbc.roadmap.piece_control.git(dir: kept, args: concat(["rm", "-r", "-q", "-f", "--ignore-unmatch", "--"], tests)), next: _ =>
+      gunbc.roadmap.piece_control.restore_tests(control: kept, main: last, tests: tests)))
 }
 
 fn place(source: String, evidence: String, dir: String, main: String, merges: std.types.List<String>, paths: Paths) -> Place {
@@ -165,10 +181,14 @@ fn place(source: String, evidence: String, dir: String, main: String, merges: st
   match first_try {
     gunbc.roadmap.piece_control.ControlOverlaid { last } => {
       let earlier = concat(dir, "/at-merge")
+      let kept = concat(dir, "/original-tests")
       let made = extdeps.shell.shell.Mkdir.Parents(path: earlier as std.types.FilePath)
       if !made.success { gunbc.roadmap.piece_control.NotPlaced { reason: "the merge folder could not be made" } }
-      else { gunbc.roadmap.piece_control.placed(c: gunbc.roadmap.piece_control.build(source: source, evidence: evidence, dir: earlier, main: last, merges: merges, paths: paths), current: current, base: last) }
+      else { match gunbc.roadmap.piece_control.main_with_original_tests(current: current, kept: kept, main: main, last: last, tests: paths.tests) {
+        gunbc.roadmap.piece_control.Stopped { step, reason } => gunbc.roadmap.piece_control.NotPlaced { reason: join([step, ": ", reason], "") }
+        gunbc.roadmap.piece_control.Done { text: _ } => gunbc.roadmap.piece_control.placed(c: gunbc.roadmap.piece_control.build(source: source, evidence: evidence, dir: earlier, main: last, merges: merges, paths: paths), current: current, kept: kept, base: last)
+      } }
     }
-    _ => gunbc.roadmap.piece_control.placed(c: first_try, current: current, base: main)
+    _ => gunbc.roadmap.piece_control.placed(c: first_try, current: current, kept: current, base: main)
   }
 }
