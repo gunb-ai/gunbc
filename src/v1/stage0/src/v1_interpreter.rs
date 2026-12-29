@@ -5465,21 +5465,38 @@ service pc.Probe {
         let value = Value::Str(RcStr::from("once"));
 
         let ctx = ctx_admitting(&fn_node);
-        let first_guard = CrossClaimFillGuard::enter("prepare_grammar");
-        let first = store_cross_claim_pure_memo(&ctx, &fn_node, &args, &value, Some(&first_guard));
-        assert_eq!(first, CrossClaimStoreOutcome::Stored);
-        assert!(first_guard.stored.get(), "the fresh store bills its fill");
-        drop(first_guard);
-
-        let second_guard = CrossClaimFillGuard::enter("prepare_grammar");
-        let second =
-            store_cross_claim_pure_memo(&ctx, &fn_node, &args, &value, Some(&second_guard));
-        assert_eq!(second, CrossClaimStoreOutcome::AlreadyPresent);
-        assert!(
-            !second_guard.stored.get(),
-            "an already-present entry did no work, so it must not bill a fill"
+        let start = super::shared_artifact_fill_eval_steps();
+        let charged = || super::shared_artifact_fill_eval_steps() - start;
+        let outer = CrossClaimFillGuard::enter("prepare_grammar");
+        super::record_eval_step();
+        let duplicate = CrossClaimFillGuard::enter("prepare_grammar");
+        super::record_eval_step();
+        let first = CrossClaimFillGuard::enter("prepare_grammar");
+        super::record_eval_step();
+        assert_eq!(
+            store_cross_claim_pure_memo(&ctx, &fn_node, &args, &value, Some(&first)),
+            CrossClaimStoreOutcome::Stored
         );
-        drop(second_guard);
+        drop(first);
+        assert_eq!(charged(), 1);
+        assert_eq!(
+            store_cross_claim_pure_memo(&ctx, &fn_node, &args, &value, Some(&duplicate)),
+            CrossClaimStoreOutcome::AlreadyPresent
+        );
+        drop(duplicate);
+        assert_eq!(charged(), 1);
+
+        let other_args = [(None, list_value(vec![Value::Int(10)]))];
+        assert_eq!(
+            store_cross_claim_pure_memo(&ctx, &fn_node, &other_args, &value, Some(&outer)),
+            CrossClaimStoreOutcome::Stored
+        );
+        drop(outer);
+        assert_eq!(
+            charged(),
+            3,
+            "the outer fill must count its stored descendant once"
+        );
         super::clear_cross_claim_pure_memos();
     }
 
