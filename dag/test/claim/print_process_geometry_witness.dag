@@ -19,3 +19,12 @@ test fn every_declared_plane_derives_its_print_pose() -> Bool {
    std.orthogonal_geometry.OrthogonalRefused {cause:_}=>false
   }
 }
+
+test fn only_single_part_plates_keep_the_checked_position() -> Bool {
+ let a=product.printed_chassis.print_preparation.PlatePlacement {id:"left",rx:0,ry:0,rz:0,x_um:std.measure.micrometer(count:10000),y_um:std.measure.micrometer(count:10000)}
+ let b=product.printed_chassis.print_preparation.PlatePlacement {id:"right",rx:0,ry:0,rz:90,x_um:std.measure.micrometer(count:90000),y_um:a.y_um}
+ let one=product.printed_chassis.print_preparation.PlatePreparation {placements:[a],support_free:[]}
+ let two=product.printed_chassis.print_preparation.PlatePreparation {placements:[a,b],support_free:[]}
+ extdeps.printing.orca_slicer.arrangement_argument(mode:product.printed_chassis.print_preparation.plate_arrangement(plan:one))=="0"
+ && extdeps.printing.orca_slicer.arrangement_argument(mode:product.printed_chassis.print_preparation.plate_arrangement(plan:two))=="1"
+}

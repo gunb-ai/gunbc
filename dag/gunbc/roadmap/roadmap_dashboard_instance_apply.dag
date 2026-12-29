@@ -465,15 +465,36 @@ fn dashboard_keep_previous_and_rename(instance: gunbc.roadmap.roadmap_dashboard_
   }
 }
 
-fn dashboard_require_lab_idle(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> gunbc.roadmap.roadmap_dashboard_instance_observe.DashboardExecResult {
-  if instance.instance_id != gunbc.roadmap.roadmap_dashboard_instance.srv1_dashboard_lab_id {
-    gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_exec_ok(stdout: "")
+fn dashboard_target_outcome(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, command: extdeps.exec.command.ArgvCommand) -> extdeps.shell.exec.ProcessOutcome {
+  let ran = dashboard_target_exec(instance: instance, program: command.program.invocation as String as std.types.FilePath, args: command.arguments)
+  if !ran.success {
+    extdeps.shell.exec.ProcessRefused { exit_code: 1, stderr: ran.stderr }
+  } else if ran.stdout == "" {
+    extdeps.shell.exec.ProcessOutputAbsent
   } else {
-    let listed = dashboard_target_exec(instance: instance, program: extdeps.systemd.systemctl.systemctl_binary_path() as std.types.FilePath, args: gunbc.live_deploy.dashboard_release_programs.dashboard_lab_busy_command().arguments)
-    match gunbc.live_deploy.dashboard_release_programs.dashboard_lab_idle_refusal(placement: gunbc.live_deploy.dashboard_release_programs.FixedDashboardBinary, success: listed.success, stdout: listed.stdout) {
-      std.optional.Present { value } => gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_exec_refused(detail: value as String)
-      std.optional.Absent => gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_exec_ok(stdout: "")
+    extdeps.shell.exec.ProcessOutputPresent { text: ran.stdout }
+  }
+}
+
+fn dashboard_require_move_safe(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> gunbc.roadmap.roadmap_dashboard_instance_observe.DashboardExecResult {
+  match gunbc.live_deploy.instance_release_move.instance_move_row_for_base_root(base_root: instance.instance_root as String) {
+    std.optional.Absent => gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_exec_ok(stdout: "")
+    std.optional.Present { value: row } => {
+      let safety = gunbc.live_deploy.instance_release_move.instance_move_observe_worker_safety(row: row, run: fn(c) { dashboard_target_outcome(instance: instance, command: c) })
+      match safety {
+        gunbc.live_deploy.instance_release_move.MoveSafe { pinned: _ } => gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_exec_ok(stdout: "")
+        gunbc.live_deploy.instance_release_move.MoveDeferred { unsafe: _ } =>
+          gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_exec_refused(detail: gunbc.live_deploy.instance_release_move.instance_move_worker_safety_text(safety: safety))
+      }
     }
+  }
+}
+
+fn dashboard_fixed_program_entries(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> std.types.List<gunbc.live_deploy.dashboard_release_programs.DashboardProgramEntry> {
+  match gunbc.live_deploy.desired.desired_deployment_for_instance_id(instance_id: instance.instance_id as String) {
+    gunbc.live_deploy.desired.DesiredDeploymentFound { row } =>
+      gunbc.live_deploy.dashboard_release_programs.dashboard_release_program_entries(spec: gunbc.live_deploy.desired.selected_deployment_spec(row: row), placement: gunbc.live_deploy.dashboard_release_programs.FixedDashboardBinary)
+    _ => gunbc.live_deploy.dashboard_release_programs.dashboard_release_program_entries_over(pair_delivery: gunbc.live_deploy.spec.NotPairDelivered, fabric_storage: false, placement: gunbc.live_deploy.dashboard_release_programs.FixedDashboardBinary)
   }
 }
 
@@ -481,7 +502,7 @@ fn dashboard_prepare_binary_programs(instance: gunbc.roadmap.roadmap_dashboard_i
   let commands = gunbc.live_deploy.dashboard_release_programs.dashboard_release_commands(
     binary: binary as std.types.NonEmptyStr,
     source: build.repo_root,
-    placement: gunbc.live_deploy.dashboard_release_programs.FixedDashboardBinary,
+    entries: dashboard_fixed_program_entries(instance: instance),
   )
   let prepared = dashboard_run_target_argvs(instance: instance, commands: [
     DashboardArgv {
@@ -493,15 +514,18 @@ fn dashboard_prepare_binary_programs(instance: gunbc.roadmap.roadmap_dashboard_i
       args: concat(gunbc.live_deploy.serve_binary_build.serve_binary_work_scope_argv(programs: 2), extdeps.exec.command.argv_words(command: commands.prepare)),
     },
   ])
+  let unready = gunbc.live_deploy.dashboard_release_programs.dashboard_programs_unready(entries: dashboard_fixed_program_entries(instance: instance), stderr: prepared.stderr)
   if !prepared.success {
     prepared
+  } else if count(unready) != 0 {
+    gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_exec_refused(detail: concat("program preparation reported no ready key for: ", join(map(unready, e => join([e.entry, " ", e.function], "")), ", ")))
   } else {
     let head = dashboard_target_exec(instance: instance, program: "/usr/bin/git" as std.types.FilePath, args: gunbc.live_deploy.serve_binary_build.serve_binary_head_argv(build: build))
     let admitted = dashboard_target_exec(instance: instance, program: "/usr/bin/git" as std.types.FilePath,
       args: extdeps.git.shape_git_rev_parse_argv(repo: instance.repo_root, target: gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_converged_ref(instance: instance) as std.types.GitRef))
     let status = dashboard_target_exec(instance: instance, program: "/usr/bin/git" as std.types.FilePath, args: extdeps.git.shape_git_status_porcelain_argv(repo: instance.repo_root))
     let source = dashboard_prepared_source_status(revision: build.revision, head: head, admitted: admitted, status: status)
-    if source.success { dashboard_require_lab_idle(instance: instance) } else { source }
+    if source.success { dashboard_require_move_safe(instance: instance) } else { source }
   }
 }
 
@@ -2300,7 +2324,7 @@ fn dashboard_apply_provision_op(
         anchor_ref: anchor_ref,
       )
     gunbc.roadmap.roadmap_dashboard_instance.DashboardResetConvergedSourceRepo { repo, anchor_ref } => {
-      let idle = dashboard_require_lab_idle(instance: instance)
+      let idle = dashboard_require_move_safe(instance: instance)
       if idle.success {
         dashboard_reset_converged_source_repo(instance: instance, repo: repo, anchor_ref: anchor_ref)
       } else {

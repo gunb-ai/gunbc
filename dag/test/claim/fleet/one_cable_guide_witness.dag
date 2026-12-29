@@ -62,10 +62,10 @@ fn supplied_binding(mac: extdeps.network.mac.Eui48Address, port: extdeps.boards.
   gunbc.host.host_primary_network_observed.OnboardPortBinding { host: gunbc.fleet.fleet_host_identity.operator_host_6ce85c, mac: mac, port: port, grounds: "supplied" }
 }
 
-fn supplied_standing(bmc: extdeps.boards.types.OnboardEthernetPortRow, carrying: std.types.List<extdeps.network.mac.Eui48Address>) -> gunbc.fleet.one_cable_guide.CableStanding {
+fn supplied_standing(bmc: extdeps.boards.types.OnboardEthernetPortRow, carrying: std.types.List<extdeps.network.mac.Eui48Address>, unread: std.types.List<extdeps.network.mac.Eui48Address>) -> gunbc.fleet.one_cable_guide.CableStanding {
   gunbc.fleet.one_cable_guide.cable_standing_of(
     attachment: shared_on(port: bmc),
-    readings: [gunbc.host.host_primary_network_observed.BoardCarrierReading { host: gunbc.fleet.fleet_host_identity.operator_host_6ce85c, observed_at: "supplied", carrying: carrying }],
+    readings: [gunbc.host.host_primary_network_observed.BoardCarrierReading { host: gunbc.fleet.fleet_host_identity.operator_host_6ce85c, observed_at: "supplied", carrying: carrying, unread: unread }],
     bindings: [supplied_binding(mac: gunbc.host.host_primary_network_observed.dan_eno1_mac, port: extdeps.boards.supermicro_h11ssl.supermicro_h11ssl_lan1), supplied_binding(mac: gunbc.host.host_primary_network_observed.dan_eno2_mac, port: extdeps.boards.supermicro_h11ssl.supermicro_h11ssl_lan2)],
   )
 }
@@ -74,11 +74,11 @@ test fn one_cable_needs_the_carrying_nic_and_the_bmc_on_one_connector() -> Bool 
   let lan1 = extdeps.boards.supermicro_h11ssl.supermicro_h11ssl_lan1
   let eno1 = gunbc.host.host_primary_network_observed.dan_eno1_mac
   let eno2 = gunbc.host.host_primary_network_observed.dan_eno2_mac
-  supplied_standing(bmc: lan1, carrying: [eno1]) == gunbc.fleet.one_cable_guide.OneCableObserved { observed_at: "supplied" }
-    && (match supplied_standing(bmc: lan1, carrying: [eno2]) { gunbc.fleet.one_cable_guide.HostAndBmcOnDifferentJacks { host: h, bmc: b } => h != b  _ => false })
-    && supplied_standing(bmc: lan1, carrying: []) == gunbc.fleet.one_cable_guide.CablingNotEstablished
-    && supplied_standing(bmc: lan1, carrying: [eno1, eno2]) == gunbc.fleet.one_cable_guide.CablingNotEstablished
-    && supplied_standing(bmc: lan1, carrying: [eno1, gunbc.host.host_primary_network_observed.ken_eno1_mac]) == gunbc.fleet.one_cable_guide.CablingNotEstablished
+  supplied_standing(bmc: lan1, carrying: [eno1], unread: []) == gunbc.fleet.one_cable_guide.OneCableObserved { observed_at: "supplied" }
+    && (match supplied_standing(bmc: lan1, carrying: [eno2], unread: []) { gunbc.fleet.one_cable_guide.HostAndBmcOnDifferentJacks { host: h, bmc: b } => h != b  _ => false })
+    && supplied_standing(bmc: lan1, carrying: [], unread: []) == gunbc.fleet.one_cable_guide.CablingNotEstablished
+    && supplied_standing(bmc: lan1, carrying: [eno1, eno2], unread: []) == gunbc.fleet.one_cable_guide.CablingNotEstablished
+    && supplied_standing(bmc: lan1, carrying: [eno1, gunbc.host.host_primary_network_observed.ken_eno1_mac], unread: []) == gunbc.fleet.one_cable_guide.CablingNotEstablished
     && gunbc.fleet.one_cable_guide.cable_standing_of(attachment: shared_on(port: lan1), readings: [], bindings: []) == gunbc.fleet.one_cable_guide.CablingNotEstablished
     && gunbc.fleet.one_cable_guide.cable_standing_of(attachment: std.optional.Absent, readings: [], bindings: []) == gunbc.fleet.one_cable_guide.CablingNotEstablished
 }
@@ -87,10 +87,66 @@ fn reads_one_cable(host: product.host_identity.HostIdentity) -> Bool {
   match gunbc.fleet.one_cable_guide.cable_standing(host: host) { gunbc.fleet.one_cable_guide.OneCableObserved { observed_at: _ } => true  _ => false }
 }
 
-test fn the_read_machines_are_on_one_cable_and_srv1_and_dan_are_not() -> Bool {
-  all([gunbc.fleet.fleet_host_identity.operator_host_3598aa, gunbc.fleet.fleet_host_identity.operator_host_e2d4b7, gunbc.fleet.fleet_host_identity.operator_host_021171], h => reads_one_cable(host: h))
-    && gunbc.fleet.one_cable_guide.cable_standing(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318) == gunbc.fleet.one_cable_guide.BmcOnItsOwnJack
+test fn a_port_left_unread_never_reads_as_one_cable() -> Bool {
+  let lan1 = extdeps.boards.supermicro_h11ssl.supermicro_h11ssl_lan1
+  let eno1 = gunbc.host.host_primary_network_observed.dan_eno1_mac
+  let receipt = gunbc.host.host_primary_network_observed.receipt_carrier_reading(receipt: gunbc.host.host_primary_network_observed.dan_primary_network_receipt_2026_12_19)
+  supplied_standing(bmc: lan1, carrying: [eno1], unread: [gunbc.host.host_primary_network_observed.dan_eno2_mac]) == gunbc.fleet.one_cable_guide.CablingNotEstablished
+    && supplied_standing(bmc: lan1, carrying: [eno1], unread: []) == gunbc.fleet.one_cable_guide.OneCableObserved { observed_at: "supplied" }
+    && receipt.carrying == [gunbc.host.host_primary_network_observed.dan_eno2_mac]
+    && receipt.unread == [eno1]
+}
+
+test fn the_read_machines_are_on_one_cable_and_srv2_and_dan_are_not() -> Bool {
+  all([gunbc.fleet.fleet_host_identity.operator_host_dc8318, gunbc.fleet.fleet_host_identity.operator_host_3598aa, gunbc.fleet.fleet_host_identity.operator_host_e2d4b7, gunbc.fleet.fleet_host_identity.operator_host_021171, gunbc.fleet.fleet_host_identity.operator_host_33d28b, gunbc.fleet.fleet_host_identity.operator_host_c7692b, gunbc.fleet.fleet_host_identity.operator_host_74c35a, gunbc.fleet.fleet_host_identity.operator_host_ab7230, gunbc.fleet.fleet_host_identity.operator_host_ba61f9], h => reads_one_cable(host: h))
+    && gunbc.fleet.one_cable_guide.cable_standing(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9) == gunbc.fleet.one_cable_guide.BmcOnItsOwnJack
     && gunbc.fleet.one_cable_guide.cable_standing(host: gunbc.fleet.fleet_host_identity.operator_host_6ce85c) == gunbc.fleet.one_cable_guide.CablingNotEstablished
+}
+
+fn boot_delivery_target(solution: gunbc.boot_artifact_delivery.BootDeliverySolution) -> String {
+  match solution {
+    gunbc.boot_artifact_delivery.BootDeliveryRefused { cause: gunbc.boot_artifact_delivery.DeliveryAccessUnbound { standing: gunbc.machine_intake.access.AccessContextProfileLookupNotRun { endpoint: e } } } => e.host as String
+    _ => ""
+  }
+}
+
+test fn a_moved_bmc_is_reached_at_one_address_by_every_live_target() -> Bool {
+  gunbc.fleet.fleet_intent_network.srv3_bmc_endpoint.address == gunbc.fleet.fleet_intent.srv3_baseboard.bmc.host
+    && gunbc.os_install_actuator_selection.srv3_install_target_bmc_address == gunbc.fleet.fleet_intent.srv3_baseboard.bmc.host
+    && gunbc.fleet.fleet_intent_network.srv4_bmc_endpoint.address == gunbc.fleet.fleet_intent.srv4_baseboard.bmc.host
+    && gunbc.bmc.bmc_netboot_serve.srv4_bmc_netboot_serve_plan.bmc_host == gunbc.fleet.fleet_intent.srv4_baseboard.bmc.host
+    && gunbc.srv3.srv3_nbd_proxy_serve_intent.srv3_nbd_proxy_serve_transport_intent(iso_path: "/tmp/a.iso" as std.types.NonEmptyStr).bmc_host == gunbc.fleet.fleet_intent.srv3_baseboard.bmc.host
+    && gunbc.bmc.bmc_virtual_media.srv4_virtual_media_intent.bmc_host == gunbc.fleet.fleet_intent.srv4_baseboard.bmc.host
+    && gunbc.uefi_shell_over_sol.srv4_uefi_boot_config_sol_send_intent.bmc_host == gunbc.fleet.fleet_intent.srv4_baseboard.bmc.host
+    && boot_delivery_target(solution: gunbc.fleet.fleet_boot_delivery_solution.srv3_boot_delivery_solution) == gunbc.fleet.fleet_intent.srv3_baseboard.bmc.host as String
+    && boot_delivery_target(solution: gunbc.fleet.fleet_boot_delivery_solution.srv4_boot_delivery_solution) == gunbc.fleet.fleet_intent.srv4_baseboard.bmc.host as String
+    && gunbc.fleet.fleet_intent.srv3_baseboard.bmc.host != gunbc.fleet.fleet_intent.srv4_baseboard.bmc.host
+}
+
+test fn a_past_bmc_reading_keeps_the_address_it_was_taken_at() -> Bool {
+  gunbc.fleet.fleet_bmc_observation.srv3_bmc_firmware_observation.endpoint.host == "192.168.1.192"
+    && gunbc.fleet.fleet_bmc_observation.srv4_bmc_firmware_observation.endpoint.host == "192.168.1.195"
+    && gunbc.fleet.fleet_bmc_firmware_evidence.srv1_bmc_firmware_attestation.endpoint.host == "192.168.1.183"
+    && gunbc.fleet.fleet_bmc_firmware_evidence.srv2_bmc_firmware_attestation.endpoint.host == "192.168.1.184"
+    && gunbc.fleet.fleet_bmc_firmware_evidence.srv1_bmc_firmware_attestation.endpoint.host != gunbc.fleet.fleet_intent.srv1_baseboard.bmc.host
+}
+
+test fn install_reach_read_at_another_address_is_refused() -> Bool {
+  let current = gunbc.os_install_actuator_selection.live_srv3_actuator_reach_facts
+  let moved = gunbc.os_install_actuator_selection.OsInstallActuatorReachFacts { observed_bmc_address: "192.168.0.23", srv1_reaches_target_bmc: true, srv2_reaches_target_bmc: true }
+  gunbc.os_install_actuator_selection.os_install_actuator_requirement_bmc_network_reach(candidate: gunbc.fleet.fleet_intent.srv1_host, facts: current)
+    && !gunbc.os_install_actuator_selection.os_install_actuator_requirement_bmc_network_reach(candidate: gunbc.fleet.fleet_intent.srv1_host, facts: moved)
+}
+
+fn boot_nic_carries_the_cable(boot: gunbc.host.host_network_diagnosis.BootNicAssignment, readings: std.types.List<gunbc.host.host_primary_network_observed.BoardCarrierReading>) -> Bool {
+  any(readings, r => product.host_identity.host_identity_eq(a: r.host, b: boot.host) && any(r.carrying, m => extdeps.network.mac.render_mac_address(addr: m) == boot.boot_nic.mac))
+}
+
+test fn a_machine_boots_from_the_nic_that_carries_its_cable() -> Bool {
+  let readings = gunbc.host.host_primary_network_observed.board_carrier_readings
+  let empty_port = gunbc.host.host_network_diagnosis.BootNicAssignment { host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, boot_nic: gunbc.host.host_network_diagnosis.srv4_lan_interface }
+  all(gunbc.host.host_network_diagnosis.boot_nic_inventory, b => boot_nic_carries_the_cable(boot: b, readings: readings))
+    && !boot_nic_carries_the_cable(boot: empty_port, readings: readings)
 }
 
 test fn the_two_records_of_butch_s_bmc_address_agree() -> Bool {

@@ -8,11 +8,15 @@ fn day(text: String) -> Int {
 }
 
 fn pull(number: Int, body: String) -> gunbc.roadmap.piece_snapshot.Pull {
-  gunbc.roadmap.piece_snapshot.Pull { number: number, head: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", body: body, url: concat("https://github.com/gunb-ai/gunbc/pull/", to_string(value: number)), merged: 1, at: "2026-12-09T09:00:00Z", commit: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", exempt: "" }
+  gunbc.roadmap.piece_snapshot.Pull { number: number, head: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", body: body, url: concat("https://github.com/gunb-ai/gunbc/pull/", to_string(value: number)), merged: 1, at: "2026-12-09T09:00:00Z", commit: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", exempt: "",
+    names: gunbc.roadmap.piece_snapshot.piece_names(body: body),
+    finishes: gunbc.roadmap.piece_snapshot.finish_names(body: body) }
 }
 
 fn open_pull(number: Int, body: String) -> gunbc.roadmap.piece_snapshot.Pull {
-  gunbc.roadmap.piece_snapshot.Pull { number: number, head: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", body: body, url: concat("https://github.com/gunb-ai/gunbc/pull/", to_string(value: number)), merged: 0, at: "", commit: "", exempt: "" }
+  gunbc.roadmap.piece_snapshot.Pull { number: number, head: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", body: body, url: concat("https://github.com/gunb-ai/gunbc/pull/", to_string(value: number)), merged: 0, at: "", commit: "", exempt: "",
+    names: gunbc.roadmap.piece_snapshot.piece_names(body: body),
+    finishes: gunbc.roadmap.piece_snapshot.finish_names(body: body) }
 }
 
 fn windows(since: String, today: String) -> std.types.List<gunbc.roadmap.piece_store.InventoryWindow> {
@@ -61,6 +65,11 @@ fn page_full_text() -> String {
 
 fn decide(elements: std.types.List<extdeps.languages.json.emit.JsonValue>) -> gunbc.roadmap.piece_store.Inventory {
   gunbc.roadmap.piece_store.inventory_page_decision(elements: elements, baseline: test.claim.roadmap.piece_inventory_windows_witness.empty_baseline(), full: test.claim.roadmap.piece_inventory_windows_witness.page_full_text())
+}
+
+
+fn many_pulls() -> std.types.List<gunbc.roadmap.piece_snapshot.Pull> {
+  map([100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111], n => test.claim.roadmap.piece_inventory_windows_witness.pull(number: n, body: "Piece: listed"))
 }
 
 test fn windows_cover_the_span_with_no_gap_and_no_overlap() -> Bool {
@@ -213,5 +222,22 @@ test fn a_number_listed_twice_in_two_merged_windows_refuses() -> Bool {
   match gunbc.roadmap.piece_store.inventory_join(opened: [], merged: merged) {
     gunbc.roadmap.piece_store.ListingFailed { reason } => reason == "PR changed during inventory"
     gunbc.roadmap.piece_store.Listed { pulls: _ } => false
+  }
+}
+
+test fn a_duplicate_as_the_last_of_many_refuses() -> Bool {
+  let many = test.claim.roadmap.piece_inventory_windows_witness.many_pulls()
+  let with_copy = concat(many, [test.claim.roadmap.piece_inventory_windows_witness.pull(number: 100, body: "Piece: listed")])
+  match gunbc.roadmap.piece_store.inventory_join(opened: [], merged: with_copy) {
+    gunbc.roadmap.piece_store.ListingFailed { reason } => reason == "PR changed during inventory"
+    gunbc.roadmap.piece_store.Listed { pulls: _ } => false
+  }
+}
+
+test fn the_same_pulls_without_the_copy_are_listed_in_the_order_they_came() -> Bool {
+  let many = test.claim.roadmap.piece_inventory_windows_witness.many_pulls()
+  match gunbc.roadmap.piece_store.inventory_join(opened: [], merged: many) {
+    gunbc.roadmap.piece_store.ListingFailed { reason: _ } => false
+    gunbc.roadmap.piece_store.Listed { pulls } => map(pulls, pr => pr.number) == [100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111]
   }
 }

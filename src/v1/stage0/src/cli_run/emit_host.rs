@@ -1273,9 +1273,8 @@ mod fixture_closure_union_tests {
         );
     }
 
-    /// THE DISCRIMINATING RED of the class: the pre-fix loader
-    /// (`try_index_for_run_or_owned_pool` over the layer roots) grows `both_closure_edges`
-    /// on the process-shared index. If this greens, the green control above has no red.
+    /// The same fixture import grows the process-wide edge cache when the
+    /// closure writes to the shared index. This checks the green control's probe.
     #[test]
     fn fixture_closure_extension_via_shared_index_grows_both_closure_edges() {
         let _serial = INDEX_TEST_LOCK.lock().unwrap_or_else(|p| p.into_inner());
@@ -1289,11 +1288,13 @@ mod fixture_closure_union_tests {
             .map(|e| e.ref_out.len())
             .unwrap_or(0);
         let module_index = crate::cli_run::build_module_path_index_from_witness_roots();
-        let sources = crate::cli_run::extend_fixture_imports_on_process_shared_index(
-            FIXTURE_CLOSURE_REFERENCE_REACH_MEMBER,
-            &module_index,
-        )
-        .unwrap_or_else(|e| panic!("pre-fix shared-index extension must still close: {e}"));
+        let imports = extract_import_paths(FIXTURE_CLOSURE_REFERENCE_REACH_MEMBER);
+        assert_eq!(imports, ["std.syllogism"]);
+        let seed = fixture_source(&module_index, &imports[0])
+            .expect("syllogism import reads")
+            .expect("syllogism import has a provider");
+        let sources = crate::cli_run::extend_sources_to_both_closure_fixpoint(vec![seed], &shared)
+            .unwrap_or_else(|e| panic!("pre-fix shared-index extension must still close: {e}"));
         assert!(
             sources.len() > 1,
             "the syllogism specimen must pull its provider, got {}",

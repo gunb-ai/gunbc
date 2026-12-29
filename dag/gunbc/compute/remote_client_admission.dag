@@ -1,0 +1,119 @@
+module gunbc.compute.remote_client_admission
+
+
+type RemoteClientLoadMode
+  = StoredProgramLoad
+  | InProcessResolve
+
+type RemoteClientFootprint {
+  mode: RemoteClientLoadMode
+  footprint: std.measure.Kibibyte
+  standing: extdeps.external_authority.CitedFigureStanding
+}
+
+type RemoteClientMemoryBasis {
+  host: product.host_identity.HostIdentity
+  installed: std.measure.Kibibyte
+  installed_standing: extdeps.external_authority.CitedFigureStanding
+  budget: std.measure.Kibibyte
+  headroom: std.measure.Kibibyte
+  ruling: gunbc.design_ruling.DesignRuling
+}
+
+data remote_client_footprint_read_obligation: std.types.NonEmptyStr = "re-read VmHWM in /proc/<pid>/status of remote clients holding admission on a session host, split by the [resolved-program] reuse or miss line each prints, and the client's own [pre-entry] process_cpu max_rss_kib line; the figure stands until a reading exceeds it" as std.types.NonEmptyStr
+
+fn remote_client_footprint_row(mode: gunbc.compute.remote_client_admission.RemoteClientLoadMode) -> gunbc.compute.remote_client_admission.RemoteClientFootprint {
+  match mode {
+    gunbc.compute.remote_client_admission.StoredProgramLoad => gunbc.compute.remote_client_admission.RemoteClientFootprint {
+      mode: mode,
+      footprint: std.measure.kibibyte(count: 786432),
+      standing: extdeps.external_authority.TranscribedUncited { read_obligation: gunbc.compute.remote_client_admission.remote_client_footprint_read_obligation },
+    }
+    gunbc.compute.remote_client_admission.InProcessResolve => gunbc.compute.remote_client_admission.RemoteClientFootprint {
+      mode: mode,
+      footprint: std.measure.kibibyte(count: 1572864),
+      standing: extdeps.external_authority.TranscribedUncited { read_obligation: gunbc.compute.remote_client_admission.remote_client_footprint_read_obligation },
+    }
+  }
+}
+
+fn remote_client_footprint(mode: gunbc.compute.remote_client_admission.RemoteClientLoadMode) -> std.measure.Kibibyte {
+  gunbc.compute.remote_client_admission.remote_client_footprint_row(mode: mode).footprint
+}
+
+data remote_client_load_modes: std.types.List<gunbc.compute.remote_client_admission.RemoteClientLoadMode> = [
+  gunbc.compute.remote_client_admission.StoredProgramLoad,
+  gunbc.compute.remote_client_admission.InProcessResolve,
+]
+
+fn remote_client_load_mode_word(mode: gunbc.compute.remote_client_admission.RemoteClientLoadMode) -> String {
+  match mode {
+    gunbc.compute.remote_client_admission.StoredProgramLoad => "stored-program load"
+    gunbc.compute.remote_client_admission.InProcessResolve => "in-process resolve"
+  }
+}
+
+fn remote_client_load_mode_variant(mode: gunbc.compute.remote_client_admission.RemoteClientLoadMode) -> String {
+  match mode {
+    gunbc.compute.remote_client_admission.StoredProgramLoad => "StoredProgramLoad"
+    gunbc.compute.remote_client_admission.InProcessResolve => "InProcessResolve"
+  }
+}
+
+data remote_client_memory_basis: gunbc.compute.remote_client_admission.RemoteClientMemoryBasis = gunbc.compute.remote_client_admission.RemoteClientMemoryBasis {
+  host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9,
+  installed: std.measure.kibibyte(count: 131166556),
+  installed_standing: extdeps.external_authority.TranscribedUncited { read_obligation: "re-read MemTotal in /proc/meminfo on the basis host; a different reading is a different basis" as std.types.NonEmptyStr },
+  budget: std.measure.kibibyte(count: 20971520),
+  headroom: std.measure.kibibyte(count: 41943040),
+  ruling: gunbc.design_ruling.remote_client_admission_is_a_host_memory_budget_2026_12_27.remote_client_admission_is_a_host_memory_budget_2026_12_27,
+}
+
+data remote_client_memory_unit: std.measure.Kibibyte = std.measure.kibibyte(count: 131072)
+
+fn remote_client_memory_budget(installed: std.measure.Kibibyte) -> std.measure.Kibibyte {
+  let basis = gunbc.compute.remote_client_admission.remote_client_memory_basis
+  std.measure.measure_scale_fraction_floor(m: installed, num: std.measure.kibibyte_count(k: basis.budget), den: std.measure.kibibyte_count(k: basis.installed))
+}
+
+fn remote_client_memory_headroom(installed: std.measure.Kibibyte) -> std.measure.Kibibyte {
+  let basis = gunbc.compute.remote_client_admission.remote_client_memory_basis
+  std.measure.measure_scale_fraction_ceil(m: installed, num: std.measure.kibibyte_count(k: basis.headroom), den: std.measure.kibibyte_count(k: basis.installed))
+}
+
+fn remote_client_budget_units(installed: std.measure.Kibibyte) -> std.nat.Nat {
+  std.measure.measure_fit_count_floor(capacity: gunbc.compute.remote_client_admission.remote_client_memory_budget(installed: installed), each: gunbc.compute.remote_client_admission.remote_client_memory_unit)
+}
+
+fn remote_client_footprint_units(mode: gunbc.compute.remote_client_admission.RemoteClientLoadMode) -> std.nat.Nat {
+  let footprint = std.measure.kibibyte_count(k: gunbc.compute.remote_client_admission.remote_client_footprint(mode: mode))
+  match std.nat.nat_ceil_div(a: footprint, b: std.measure.kibibyte_count(k: gunbc.compute.remote_client_admission.remote_client_memory_unit)) {
+    std.optional.Present { value: units } => units
+    std.optional.Absent => footprint
+  }
+}
+
+type RemoteClientAdmission
+  = RemoteClientAdmitted { charged: std.nat.Nat }
+  | RemoteClientNeverFits { need: std.nat.Nat, budget: std.nat.Nat }
+  | RemoteClientWaitsBehindOlder { older: std.nat.Nat }
+  | RemoteClientWaitsForBudget { need: std.nat.Nat, free: std.nat.Nat }
+  | RemoteClientWaitsForHeadroom { need: std.measure.Kibibyte, available: std.measure.Kibibyte, headroom: std.measure.Kibibyte }
+
+fn remote_client_admission(need: std.nat.Nat, budget: std.nat.Nat, charged: std.nat.Nat, older: std.nat.Nat, available: std.measure.Kibibyte, installed: std.measure.Kibibyte) -> gunbc.compute.remote_client_admission.RemoteClientAdmission {
+  let free = std.nat.nat_saturating_sub(a: budget, b: charged)
+  let unit = std.measure.kibibyte_count(k: gunbc.compute.remote_client_admission.remote_client_memory_unit)
+  let committed = std.measure.kibibyte(count: (charged + need) * unit)
+  let headroom = gunbc.compute.remote_client_admission.remote_client_memory_headroom(installed: installed)
+  if need > budget {
+    gunbc.compute.remote_client_admission.RemoteClientNeverFits { need: need, budget: budget }
+  } else if older > 0 {
+    gunbc.compute.remote_client_admission.RemoteClientWaitsBehindOlder { older: older }
+  } else if free < need {
+    gunbc.compute.remote_client_admission.RemoteClientWaitsForBudget { need: need, free: free }
+  } else if std.measure.kibibyte_count(k: available) < std.measure.kibibyte_count(k: committed) + std.measure.kibibyte_count(k: headroom) {
+    gunbc.compute.remote_client_admission.RemoteClientWaitsForHeadroom { need: std.measure.kibibyte(count: need * unit), available: available, headroom: headroom }
+  } else {
+    gunbc.compute.remote_client_admission.RemoteClientAdmitted { charged: charged + need }
+  }
+}

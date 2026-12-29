@@ -107,13 +107,40 @@ test fn commissioning_plan_exposes_the_dependency_without_publishing_readiness()
     && !string_contains(s: artifact.plan_body, pattern: "commissioning-credential:")
     && !string_contains(s: artifact.apply_shell, pattern: "apt-get")
     && !string_contains(s: artifact.apply_shell, pattern: "systemctl reboot")
-    && (match gunbc.fleet.fleet_converge_plan.fleet_converge_apply_artifact_admits(planned_host_text: "srv1", planned_scope_wire: gunbc.workspace_commissioning_executor_plan.workspace_executor_scope_wire,
+    && (match gunbc.fleet.fleet_converge_plan.fleet_converge_apply_artifact_admits(planned_host_text: gunbc.fleet.fleet_host_identity.operator_host_dc8318 as String, planned_scope_wire: gunbc.workspace_commissioning_executor_plan.workspace_executor_scope_wire,
       planned_fingerprint_text: std.content_hash.serialize_content_hash(hash: artifact.subject.member_set_fingerprint), observed: request) {
       gunbc.fleet.fleet_converge_plan.ApplyAwaitingCapability { capability } => capability == gunbc.host.host_kernel_dependency.host_kernel_maintenance_capability other => false
     })
-    && (match filter(gunbc.runner.runner_slot_allocation.workspace_execution_slot_identities(), slot => slot.host == "srv1").first() {
+    && (match filter(gunbc.runner.runner_slot_allocation.workspace_execution_slot_identities(), slot => slot.host == gunbc.fleet.fleet_host_identity.operator_host_dc8318).first() {
       Present { value: slot } => gunbc.runner.runner_microvm_network_sanitation_observe.slot_network_tun_queue_requirement(slot: slot) == kernel_fixture_plan().requirement
       Absent => false
     })
+  }
+}
+
+test fn kernel_host_identity_binds_the_handle_to_its_allocated_name() -> Bool {
+  (match gunbc.hostname_allocation.host_name_verdict(machine: gunbc.fleet.fleet_host_identity.operator_host_dc8318, reported_name: "srv1" as std.types.NonEmptyStr) {
+    gunbc.hostname_allocation.HostNameMatches => true
+    other => false
+  }) && (match gunbc.hostname_allocation.host_name_verdict(machine: gunbc.fleet.fleet_host_identity.operator_host_ab7230, reported_name: "srv4" as std.types.NonEmptyStr) {
+    gunbc.hostname_allocation.HostNameMatches => true
+    other => false
+  }) && (match gunbc.hostname_allocation.host_name_verdict(machine: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9, reported_name: "srv2" as std.types.NonEmptyStr) {
+    gunbc.hostname_allocation.HostNameMatches => true
+    other => false
+  })
+}
+
+test fn kernel_host_identity_refuses_a_host_answering_another_allocated_name() -> Bool {
+  match gunbc.hostname_allocation.host_name_verdict(machine: gunbc.fleet.fleet_host_identity.operator_host_dc8318, reported_name: "srv2" as std.types.NonEmptyStr) {
+    gunbc.hostname_allocation.HostNameAnsweredAsAnother { asked: a, answered_as: b } => ((a as String) == "srv1") && ((b as String) == "srv2")
+    other => false
+  }
+}
+
+test fn kernel_host_identity_refuses_a_slot_with_no_allocated_name() -> Bool {
+  match gunbc.hostname_allocation.host_name_verdict(machine: "host-ffffee" as product.host_identity.HostIdentity, reported_name: "srv1" as std.types.NonEmptyStr) {
+    gunbc.hostname_allocation.HostNameUnallocated { machine: m } => (m as String) == "host-ffffee"
+    other => false
   }
 }

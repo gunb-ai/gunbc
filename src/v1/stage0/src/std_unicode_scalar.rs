@@ -33,11 +33,11 @@ impl NotUnicodeScalar {
 pub fn scalar_of_code_point(
     cp: i64,
 ) -> Rc<crate::std_error_primitives::Result<i64, Rc<NotUnicodeScalar>>> {
-    if crate::std_unicode_types::unicode_scalar(cp.clone()) {
+    if crate::std_types::unicode_scalar(cp.clone()) {
         Rc::new(Result::Ok { value: cp.clone() })
     } else {
-        if ((cp.clone() >= crate::std_unicode_types::unicode_surrogate_first_code_point())
-            && (cp.clone() <= crate::std_unicode_types::unicode_surrogate_last_code_point()))
+        if ((cp.clone() >= crate::std_types::unicode_surrogate_first_code_point())
+            && (cp.clone() <= crate::std_types::unicode_surrogate_last_code_point()))
         {
             Rc::new(Result::Err {
                 value: Rc::new(NotUnicodeScalar::SurrogateCodePoint {

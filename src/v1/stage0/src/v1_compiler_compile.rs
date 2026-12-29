@@ -3240,18 +3240,94 @@ pub fn module_inputs_transport(
     }))
 }
 
+pub fn source_indices_by_file(
+    indices: Rc<Vec<Rc<NewlineIndex>>>,
+) -> Rc<HashMap<String, Rc<NewlineIndex>>> {
+    indices.iter().cloned().fold(
+        v1_rt::rc_empty_map::<String, Rc<NewlineIndex>>(),
+        |acc: Rc<HashMap<String, Rc<NewlineIndex>>>, idx: Rc<NewlineIndex>| {
+            v1_rt::rc_map_insert(acc, idx.file.clone(), idx.clone())
+        },
+    )
+}
+
+pub fn cli_diagnostic_text(
+    node: Rc<ErrorNode>,
+    hard: bool,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> String {
+    {
+        let span = crate::v1_std_core::diagnostic_to_span(node.diagnostic.clone());
+        let location = crate::v1_std_core::locate_span(span.clone(), source_indices.clone());
+        let label = if (span.file.clone() == "".to_string()) {
+            node.module_name.clone()
+        } else {
+            crate::v1_std_core::render_span_location_of(location.clone())
+        };
+        let excerpt = if (span.file.clone() == "".to_string()) {
+            "".to_string()
+        } else {
+            match (*location.clone()).clone() {
+                crate::v1_std_core::SpanLocation::Unlocated { cause: _, .. } => "".to_string(),
+                crate::v1_std_core::SpanLocation::Located { at: at, .. } => {
+                    match v1_rt::map_get(&source_indices, at.file.clone()) {
+                        Some(idx) => crate::gunbc_cli_diagnostic::diagnostic_excerpt(
+                            crate::v1_std_core::source_line_at(idx.clone(), at.start_line.clone()),
+                            at.start_line.clone(),
+                            at.start_col.clone(),
+                            at.end_line.clone(),
+                            at.end_col.clone(),
+                        ),
+                        std::option::Option::None => "".to_string(),
+                    }
+                }
+            }
+        };
+        crate::gunbc_cli_diagnostic::diagnostic_text(
+            hard,
+            label,
+            crate::v1_std_core::diagnostic_to_message(node.diagnostic.clone()),
+            excerpt,
+        )
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct CliDiagnostic {
+    pub blocking: i64,
+    pub text: String,
+}
+
+pub fn cli_diagnostic(
+    node: Rc<ErrorNode>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+    blocking: i64,
+    write_advisories: bool,
+) -> Rc<CliDiagnostic> {
+    {
+        let hard = crate::v1_std_core::is_interpreter_blocking_diagnostic(node.diagnostic.clone());
+        Rc::new(CliDiagnostic {
+            blocking: if hard.clone() {
+                v1_rt::int_add(blocking.clone(), 1)
+            } else {
+                blocking.clone()
+            },
+            text: if (hard.clone() || write_advisories.clone()) {
+                cli_diagnostic_text(node.clone(), hard.clone(), source_indices)
+            } else {
+                "".to_string()
+            },
+        })
+    }
+}
+
 pub fn front_end_from_parsed(parsed: Rc<FrontendAccum>) -> Rc<FrontendResult> {
     {
         let parse_results = parsed.parse_results.clone();
         let newline_indices = parsed.newline_indices.clone();
         let parse_diagnostics = collect_diagnostics(parse_results);
         let module_inputs = parsed.module_inputs.clone();
-        let source_indices = newline_indices.iter().cloned().fold(
-            v1_rt::rc_empty_map::<String, Rc<NewlineIndex>>(),
-            |acc: Rc<HashMap<String, Rc<NewlineIndex>>>, si: Rc<NewlineIndex>| {
-                v1_rt::rc_map_insert(acc, si.file.clone(), si.clone())
-            },
-        );
+        let source_indices = source_indices_by_file(newline_indices.clone());
         let occurrence_transport = module_inputs_transport(module_inputs.clone());
         let resolution = resolve_frontend_occurrence_transport(
             module_inputs.clone(),

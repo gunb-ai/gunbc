@@ -1,0 +1,98 @@
+module gunbc.serving.router_turn_policy
+
+
+type PolicyUnit = PolicySeconds | PolicyTurns | PolicyPercent | PolicyTier
+
+type PolicyFigure {
+  value: std.nat.Nat
+  unit: PolicyUnit
+  source: std.types.NonEmptyStr
+  uncertainty: std.types.NonEmptyStr
+}
+
+type ArbitrageStanding = ArbitrageActs | ArbitrageRecords
+
+type RouterTurnPolicy {
+  retry_after: PolicyFigure
+  waiter_live: PolicyFigure
+  last_refusal_memory: PolicyFigure
+  recent_use: PolicyFigure
+  sideways_tier: PolicyFigure
+  sideways_after: PolicyFigure
+  long_wait: PolicyFigure
+  ejection: PolicyFigure
+  failed_card_avoided: PolicyFigure
+  arbitrage: ArbitrageStanding
+  arbitrage_after: PolicyFigure
+  arbitrage_every: PolicyFigure
+  arbitrage_turns: PolicyFigure
+  arbitrage_margin: PolicyFigure
+  arbitrage_reread_max: PolicyFigure
+  arbitrage_hold: PolicyFigure
+  turn_mean_weight: PolicyFigure
+}
+
+fn figure(value: std.nat.Nat, unit: PolicyUnit, source: String, uncertainty: String) -> PolicyFigure {
+  PolicyFigure { value: value, unit: unit, source: source as std.types.NonEmptyStr, uncertainty: uncertainty as std.types.NonEmptyStr }
+}
+
+fn chosen(value: std.nat.Nat, unit: PolicyUnit, source: String) -> PolicyFigure {
+  figure(value: value, unit: unit, source: source, uncertainty: "a choice; no other value was measured")
+}
+
+data srv1_router_turn_policy: RouterTurnPolicy = RouterTurnPolicy {
+  retry_after: chosen(value: 2, unit: PolicySeconds, source: "2026-11-24: the session client obeys Retry-After as given"),
+  waiter_live: chosen(value: 6, unit: PolicySeconds, source: "2026-11-24: three retry intervals; a client on a 60 s backoff had held freed slots idle"),
+  last_refusal_memory: chosen(value: 30, unit: PolicySeconds, source: "2026-11-24: outlives the live-waiter window it is compared with"),
+  recent_use: chosen(value: 600, unit: PolicySeconds, source: "2026-11-23: both srv1 cards read 16 of 16 bound with 9 and 7 seen in ten minutes"),
+  sideways_tier: chosen(value: 0, unit: PolicyTier, source: "2026-11-23: a re-read costs seconds on srv1 and minutes on every other card"),
+  sideways_after: chosen(value: 30, unit: PolicySeconds, source: "2026-11-23: a conversation waited 240 s while the other srv1 card had free slots"),
+  long_wait: chosen(value: 600, unit: PolicySeconds, source: "operator 2026-11-24: anything that waited more than a few minutes takes any free slot"),
+  ejection: chosen(value: 30, unit: PolicySeconds, source: "set with the first version of this router, 2026-10-25"),
+  failed_card_avoided: chosen(value: 900, unit: PolicySeconds, source: "2026-12-27: a conversation retried its dead card for about nine minutes"),
+  arbitrage: ArbitrageActs,
+  arbitrage_after: chosen(value: 4, unit: PolicySeconds, source: "operator-approved 2026-12-27: two retry intervals"),
+  arbitrage_every: chosen(value: 5, unit: PolicySeconds, source: "operator-approved 2026-12-27"),
+  arbitrage_turns: figure(value: 20, unit: PolicyTurns, source: "operator-approved 2026-12-27", uncertainty: "how many turns a conversation has left is not measured"),
+  arbitrage_margin: chosen(value: 60, unit: PolicySeconds, source: "operator-approved 2026-12-27"),
+  arbitrage_reread_max: chosen(value: 360, unit: PolicySeconds, source: "operator-approved 2026-12-27"),
+  arbitrage_hold: chosen(value: 900, unit: PolicySeconds, source: "operator-approved 2026-12-27"),
+  turn_mean_weight: chosen(value: 5, unit: PolicyPercent, source: "operator-approved 2026-12-27"),
+}
+
+type NamedPolicyFigure { name: String, figure: PolicyFigure }
+
+fn policy_figures(policy: RouterTurnPolicy) -> std.types.List<NamedPolicyFigure> {
+  [
+    NamedPolicyFigure { name: "retry_after", figure: policy.retry_after },
+    NamedPolicyFigure { name: "waiter_live", figure: policy.waiter_live },
+    NamedPolicyFigure { name: "last_refusal_memory", figure: policy.last_refusal_memory },
+    NamedPolicyFigure { name: "recent_use", figure: policy.recent_use },
+    NamedPolicyFigure { name: "sideways_tier", figure: policy.sideways_tier },
+    NamedPolicyFigure { name: "sideways_after", figure: policy.sideways_after },
+    NamedPolicyFigure { name: "long_wait", figure: policy.long_wait },
+    NamedPolicyFigure { name: "ejection", figure: policy.ejection },
+    NamedPolicyFigure { name: "failed_card_avoided", figure: policy.failed_card_avoided },
+    NamedPolicyFigure { name: "arbitrage_after", figure: policy.arbitrage_after },
+    NamedPolicyFigure { name: "arbitrage_every", figure: policy.arbitrage_every },
+    NamedPolicyFigure { name: "arbitrage_turns", figure: policy.arbitrage_turns },
+    NamedPolicyFigure { name: "arbitrage_margin", figure: policy.arbitrage_margin },
+    NamedPolicyFigure { name: "arbitrage_reread_max", figure: policy.arbitrage_reread_max },
+    NamedPolicyFigure { name: "arbitrage_hold", figure: policy.arbitrage_hold },
+    NamedPolicyFigure { name: "turn_mean_weight", figure: policy.turn_mean_weight },
+  ]
+}
+
+fn policy_unit_text(unit: PolicyUnit) -> String {
+  match unit { PolicySeconds => "seconds" PolicyTurns => "turns" PolicyPercent => "percent" PolicyTier => "tier" }
+}
+
+fn lua_text(s: String) -> String { extdeps.languages.lua.emit.lua_short_string_literal(s: s) }
+
+fn router_policy_lines(policy: RouterTurnPolicy) -> std.types.List<String> {
+  flat_map([
+    ["ROUTER_POLICY, ROUTER_POLICY_FACTS = \{}, \{}"],
+    map(policy_figures(policy: policy), n => join(["ROUTER_POLICY.", n.name, " = ", std.nat.nat_to_decimal_string(value: n.figure.value), " ROUTER_POLICY_FACTS.", n.name, " = \{value = ROUTER_POLICY.", n.name, ", unit = ", lua_text(s: policy_unit_text(unit: n.figure.unit)), ", source = ", lua_text(s: n.figure.source as String), ", uncertainty = ", lua_text(s: n.figure.uncertainty as String), "}"], "")),
+    ["ROUTER_ARBITRAGE_ACTS = " + match policy.arbitrage { ArbitrageActs => "true" ArbitrageRecords => "false" }],
+  ], part => part)
+}

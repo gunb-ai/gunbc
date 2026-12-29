@@ -4476,7 +4476,6 @@ fn declared_realizes_as_kernel_numeric(
 }
 
 fn settled_product_declaration(n: v1.std.core.Node, env: v1.compiler.infer_env.TypeEnv) -> std.decl_ref.DeclarationRef? {
-  if n.declaration == none && n.connective != v1.std.core.Conj { return none }
   match v1.compiler.infer_env.settled_type(n: n, source_indices: env.source_indices, env: env, fuel: 16) {
     Present { value: settled } =>
       let head = settled.head
@@ -16503,6 +16502,38 @@ fn census_duplicate_provider_diagnostics(module_nodes: List<v1.std.core.Node>, s
 }
 
 
+fn service_providers(module_nodes: List<v1.std.core.Node>, source_indices: Map<String, v1.std.core.NewlineIndex>) -> Map<String, List<v1.compiler.infer.ProviderEntry>> {
+  fold(module_nodes, init: empty_map(), f: (acc, module_node) =>
+    let module_path = v1.std.core.authored_name_at(source_indices: source_indices, node: module_node)
+    fold(v1.std.core.module_items(n: module_node), init: acc, f: (a, item) =>
+      let name = if item.name == "" { v1.std.core.authored_name_at(source_indices: source_indices, node: item) } else { item.name }
+      if item.module_item_kind != v1.std.core.ModuleItemService || name == "" { a } else {
+        let entry = v1.compiler.infer.ProviderEntry { module_path: module_path, name: name, span: item.span }
+        match map_get(a, name) {
+          std.optional.Absent => map_insert(a, name, [entry])
+          std.optional.Present { value: xs } => map_insert(a, name, list_push(xs, entry))
+        }
+      }
+    )
+  )
+}
+
+fn service_name_diagnostics(module_nodes: List<v1.std.core.Node>, source_indices: Map<String, v1.std.core.NewlineIndex>) -> List<v1.std.core.ErrorNode> {
+  let providers = v1.compiler.infer.service_providers(module_nodes: module_nodes, source_indices: source_indices)
+  sorted_map_keys(providers) |> flat_map(name =>
+    match map_get(providers, name) {
+      std.optional.Absent => []
+      std.optional.Present { value: xs } => if !v1.compiler.infer.has_two_distinct_providers(xs: xs) { [] } else {
+        let owners = xs |> map(p => p.module_path) |> join(separator: ", ")
+        xs |> map(p => v1.compiler.infer.inference_error(
+          message: concat("service '", name, "' is declared more than once in this program, by: ", owners, "; two services of one name cannot be loaded together yet"),
+          span: p.span, module_name: p.module_path
+        ))
+      }
+    }
+  )
+}
+
 fn symbol_index_with_bare_fill(closure: v1.compiler.infer_env.SymbolIndex, tree: v1.compiler.infer_env.SymbolIndex) -> v1.compiler.infer_env.SymbolIndex {
   let global2 = map_merge(tree.global_bare, closure.global_bare)
   let services2 = map_merge(tree.services, closure.services)
@@ -19776,11 +19807,12 @@ fn typecheck_scoped(graph: v1.compiler.resolve.ModuleGraph, source_indices: Map<
       Absent => []
     }
   )
+  let module_nodes = graph.modules |> map(rm => rm.module)
   TypecheckPass {
     graph: v1.compiler.infer_items.TypedGraph {
       modules: modules,
       item_registry: analysed_registry,
-      diagnostics: concat(census_duplicate_provider_diagnostics(module_nodes: graph.modules |> map(rm => rm.module), source_indices: source_indices), concat(concat(flat_map(diag_chunks, c => c), incompleteness_diagnostics), realization_profile_diagnostic(scope: scope, modules: graph.modules, diagnostics: flat_map(diag_chunks, c => c), source_indices: source_indices)))
+      diagnostics: concat(census_duplicate_provider_diagnostics(module_nodes: module_nodes, source_indices: source_indices), v1.compiler.infer.service_name_diagnostics(module_nodes: module_nodes, source_indices: source_indices), concat(concat(flat_map(diag_chunks, c => c), incompleteness_diagnostics), realization_profile_diagnostic(scope: scope, modules: graph.modules, diagnostics: flat_map(diag_chunks, c => c), source_indices: source_indices)))
     },
     provider_demands: std.generated_provider.group_provider_demands(demands: flat_map(demand_chunks, c => c))
   }
