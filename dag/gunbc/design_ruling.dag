@@ -8,6 +8,11 @@ type DesignRuling {
   provenance: String
 }
 
+fn ruling_is_rostered(reference: std.decl_ref.DeclarationRef) -> Bool {
+  let name = reference.decl_name as String
+  any(gunbc.design_ruling.roster.design_ruling_roster, r => r.reference.decl_name as String == name && std.decl_ref.declaration_ref_eq(a: r.reference, b: reference))
+}
+
 fn ruling_blocks(r: DesignRuling) -> List<std.markdown.MarkdownBlock> {
   [
     gunbc.markdown_helpers.h2(text: concat(r.reference.decl_name as String, " — ", r.decided, " — ", std.decl_ref.declaration_ref_display_key(ref: r.governs))),
