@@ -343,6 +343,9 @@ test fn w_the_census_predicates_answer_for_hand_made_routes() -> Bool {
   let write_escaping = test.claim.host.managed_host_unit_hold_store_host_witness.hand_call(service: "Filesystem", operation: "WriteCreateNew", path: std.optional.Present { value: join([test.claim.host.managed_host_unit_hold_store_host_witness.unit_hold_store_prefix(), "/../outside"], "") }, outcome: test.claim.host.managed_host_unit_hold_store_host_witness.succeeded_file_outcome())
   let failed_write = test.claim.host.managed_host_unit_hold_store_host_witness.hand_call(service: "Filesystem", operation: "WriteCreateNew", path: std.optional.Present { value: test.claim.host.managed_host_unit_hold_store_host_witness.store_slot_path() }, outcome: test.claim.host.managed_host_unit_hold_store_host_witness.failed_file_outcome())
   let another_service_write = test.claim.host.managed_host_unit_hold_store_host_witness.hand_call(service: "shell.Env", operation: "WriteCreateNew", path: std.optional.Present { value: test.claim.host.managed_host_unit_hold_store_host_witness.store_slot_path() }, outcome: test.claim.host.managed_host_unit_hold_store_host_witness.succeeded_file_outcome())
+  let write_without_path = test.claim.host.managed_host_unit_hold_store_host_witness.hand_call(service: "Filesystem", operation: "WriteCreateNew", path: std.optional.Absent, outcome: test.claim.host.managed_host_unit_hold_store_host_witness.succeeded_file_outcome())
+  let write_at_the_store_root = test.claim.host.managed_host_unit_hold_store_host_witness.hand_call(service: "Filesystem", operation: "WriteCreateNew", path: std.optional.Present { value: test.claim.host.managed_host_unit_hold_store_host_witness.unit_hold_store_prefix() }, outcome: test.claim.host.managed_host_unit_hold_store_host_witness.succeeded_file_outcome())
+  let write_with_a_shell_outcome = test.claim.host.managed_host_unit_hold_store_host_witness.hand_call(service: "Filesystem", operation: "WriteCreateNew", path: std.optional.Present { value: test.claim.host.managed_host_unit_hold_store_host_witness.store_slot_path() }, outcome: test.claim.host.managed_host_unit_hold_store_host_witness.succeeded_shell_outcome())
   (match capture_read {
     std.optional.Present { value: cr } => test.claim.host.managed_host_unit_hold_store_host_witness.hostname_once_and_everything_else_is_a_capture_read(route: [hostname, cr])
     std.optional.Absent => test.claim.host.managed_host_unit_hold_store_host_witness.hostname_once_and_everything_else_is_a_capture_read(route: [hostname])
@@ -354,6 +357,10 @@ test fn w_the_census_predicates_answer_for_hand_made_routes() -> Bool {
     && !test.claim.host.managed_host_unit_hold_store_host_witness.hostname_once_and_everything_else_is_a_capture_read(route: [hostname, filesystem_without_path])
     && !test.claim.host.managed_host_unit_hold_store_host_witness.hostname_once_and_everything_else_is_a_capture_read(route: [hostname, hostname])
     && !test.claim.host.managed_host_unit_hold_store_host_witness.hostname_once_and_everything_else_is_a_capture_read(route: [])
+    && (match capture_read {
+      std.optional.Present { value: cr } => !test.claim.host.managed_host_unit_hold_store_host_witness.hostname_once_and_everything_else_is_a_capture_read(route: [cr, hostname, other_read])
+      std.optional.Absent => !test.claim.host.managed_host_unit_hold_store_host_witness.hostname_once_and_everything_else_is_a_capture_read(route: [hostname, other_read])
+    })
     && (match capture_read {
       std.optional.Present { value: cr } => test.claim.host.managed_host_unit_hold_store_host_witness.hostname_once_then_a_write_in_the_store(route: [cr, hostname, store_write])
       std.optional.Absent => test.claim.host.managed_host_unit_hold_store_host_witness.hostname_once_then_a_write_in_the_store(route: [hostname, store_write])
@@ -368,4 +375,11 @@ test fn w_the_census_predicates_answer_for_hand_made_routes() -> Bool {
     && !test.claim.host.managed_host_unit_hold_store_host_witness.hostname_once_then_a_write_in_the_store(route: [hostname, under_store_read])
     && !test.claim.host.managed_host_unit_hold_store_host_witness.hostname_once_then_a_write_in_the_store(route: [hostname, hostname, store_write])
     && !test.claim.host.managed_host_unit_hold_store_host_witness.hostname_once_then_a_write_in_the_store(route: [hostname, another_service_write])
+    && (match capture_read {
+      std.optional.Present { value: cr } => !test.claim.host.managed_host_unit_hold_store_host_witness.hostname_once_then_a_write_in_the_store(route: [under_store_read, cr, hostname, store_write])
+      std.optional.Absent => !test.claim.host.managed_host_unit_hold_store_host_witness.hostname_once_then_a_write_in_the_store(route: [under_store_read, hostname, store_write])
+    })
+    && !test.claim.host.managed_host_unit_hold_store_host_witness.hostname_once_then_a_write_in_the_store(route: [hostname, write_without_path])
+    && test.claim.host.managed_host_unit_hold_store_host_witness.hostname_once_then_a_write_in_the_store(route: [hostname, write_at_the_store_root])
+    && !test.claim.host.managed_host_unit_hold_store_host_witness.hostname_once_then_a_write_in_the_store(route: [hostname, write_with_a_shell_outcome])
 }
