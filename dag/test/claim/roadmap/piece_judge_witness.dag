@@ -165,3 +165,13 @@ test fn a_control_starts_from_main_or_the_works_last_merge() -> Bool {
   starts(base: "main", merges: ["a", "b"], earlier: []) && starts(base: "b", merges: ["a", "b"], earlier: ["a", "b"])
     && !starts(base: "a", merges: ["a", "b"], earlier: ["a"]) && !starts(base: "c", merges: ["a", "b"], earlier: ["a", "b", "c"])
 }
+
+fn elsewhere() -> gunbc.roadmap.piece_judge.Target { gunbc.roadmap.piece_judge.Target { label: "//test/claim/roadmap/v:x", entry: "dag/test/claim/roadmap/v.dag", whole: false } }
+
+fn from_answer(target: gunbc.roadmap.piece_judge.Target) -> String {
+  word(r: gunbc.roadmap.piece_judge.read_answer(target: target, asked: target, answer: gunbc.roadmap.piece_judge.Sent { modules: [answer(at: "dag/test/claim/roadmap/u.dag", reading: claims(cs: [broke(name: "z")])), answer(at: entry, reading: claims(cs: [held(name: "b")]))], unfound: [elsewhere().label], log: "" }))
+}
+
+test fn one_request_answers_each_file_and_a_missing_test_fails() -> Bool {
+  from_answer(target: one()) == "pass" && from_answer(target: elsewhere()) == "fail"
+}

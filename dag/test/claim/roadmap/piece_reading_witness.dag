@@ -14,6 +14,7 @@ fn word(r: gunbc.roadmap.piece_reading.Reading) -> String {
     gunbc.roadmap.piece_reading.Accepts => "accept"
     gunbc.roadmap.piece_reading.Rejects { missing } => concat("reject ", join(missing, ","))
     gunbc.roadmap.piece_reading.CannotTell { missing } => concat("cannot_tell ", join(missing, ","))
+    gunbc.roadmap.piece_reading.NoReading { why } => concat("no_reading ", why)
   }
 }
 
@@ -35,7 +36,7 @@ test fn the_model_decides_only_over_shown_work() -> Bool {
 }
 
 test fn an_answer_that_never_came_is_not_an_acceptance() -> Bool {
-  word(r: gunbc.roadmap.piece_reading.conclude(work: work(change: "diff", proof: "the test"), ask: fn(_) { gunbc.roadmap.piece_reading.NotAnswered { why: "down" } }, model: "m")) == "cannot_tell The reading model did not answer: down"
+  word(r: gunbc.roadmap.piece_reading.conclude(work: work(change: "diff", proof: "the test"), ask: fn(_) { gunbc.roadmap.piece_reading.NotAnswered { why: "down" } }, model: "m")) == "no_reading The reading model did not answer: down"
     && completed(body: reply(finish: "stop")) == "x" && completed(body: reply(finish: "length")) == "incomplete answer" && completed(body: "\{\}") == "the reply has no choice" && completed(body: "x") == "the reply is not JSON"
 }
 

@@ -10,7 +10,7 @@ type TestRead
   | NotSent { why: String }
 
 type Answer
-  = Sent { modules: std.types.List<gunbc.compute.remote_build_client.RemoteTestModuleReading>, log: String }
+  = Sent { modules: std.types.List<gunbc.compute.remote_build_client.RemoteTestModuleReading>, unfound: std.types.List<String>, log: String }
   | Unsent { why: String }
 
 type TestResult { name: String, passed_on_main: Bool, failed_without_change: Bool }
@@ -96,7 +96,9 @@ fn uncompiled(refusal: String, cause: String) -> Bool {
 fn read_answer(target: Target, asked: Target, answer: Answer) -> TestRead {
   match answer {
     gunbc.roadmap.piece_judge.Unsent { why } => gunbc.roadmap.piece_judge.NotSent { why: why }
-    gunbc.roadmap.piece_judge.Sent { modules, log } => gunbc.roadmap.piece_judge.read(target: target, asked: asked, modules: modules, log: log)
+    gunbc.roadmap.piece_judge.Sent { modules, unfound, log } =>
+      if any(unfound, label => label == asked.label) { gunbc.roadmap.piece_judge.Failed { ran: [] } }
+      else { gunbc.roadmap.piece_judge.read(target: target, asked: asked, modules: filter(modules, m => m.entry == asked.entry), log: log) }
   }
 }
 

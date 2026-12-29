@@ -5,7 +5,7 @@ data busy_rounds: Int = 9
 
 data busy_wait: std.measure.Second = std.measure.second(count: 60)
 
-data answer_deadline: std.measure.Second = std.measure.second(count: 300)
+data answer_deadline: std.measure.Second = std.measure.second(count: 900)
 
 data test_wait_bound: std.measure.Second = std.measure.second(count: 2400)
 
@@ -93,7 +93,7 @@ fn judged(request: gunbc.roadmap.piece_judgement.Request, source: String, eviden
       request: request,
       places: gunbc.roadmap.piece_judgement.Places { source: source, evidence: evidence, scratch: scratch.path as String, paths: gunbc.roadmap.piece_control.repository_paths },
       model: gunbc.harness.harness_reasoning_wire.harness_unit_model_id(unit: gunbc.harness.harness_operator_route.harness_router_operator_route.unit) as String,
-      run: fn(checkout, target) { gunbc.roadmap.piece_judgement.remote(identity: none, bound: Present { value: gunbc.roadmap.piece_trial_cli.test_wait_bound }, checkout: checkout, target: target) },
+      run: fn(checkout, targets) { gunbc.roadmap.piece_judgement.remote(identity: none, bound: Present { value: gunbc.roadmap.piece_trial_cli.test_wait_bound }, checkout: checkout, targets: targets) },
       ask: fn(text) { gunbc.roadmap.piece_trial_cli.ask(request: text) },
     )
     let removed = extdeps.gunbc.gunbc.WitnessBin.Run(workdir: "/tmp" as std.types.FilePath, bin_path: "/usr/bin/rm" as std.types.FilePath, args: ["-rf", "--", scratch.path as String], expect: gunbc.output_policy.OutcomeIsData)
