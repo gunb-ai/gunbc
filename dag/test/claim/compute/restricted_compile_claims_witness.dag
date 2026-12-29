@@ -154,12 +154,27 @@ test fn a_held_claim_whose_standing_blocks_fails_its_module_unstored() -> Bool {
     && w_standing_words(o: decided) == "admits blocks; admits"
 }
 
-test fn a_held_claim_that_was_not_judged_is_not_stored() -> Bool {
+test fn ordinary_measurements_store_but_an_explicit_unjudged_result_does_not() -> Bool {
   let bare = w_outcomes(lines: [w_af_held, w_ag_bare, w_ra(status: 0), w_bh_held, w_rb(status: 0)], service_result: "success", exit_code: "exited", exit_status: "0")
-  w_decided_words(o: bare) == "dag/test/claim/a_witness.dag failed:2 2; dag/test/claim/b_witness.dag stored 1"
-    && w_standing_words(o: bare) == "admits unjudged; admits"
+  w_decided_words(o: bare) == "dag/test/claim/a_witness.dag stored 2; dag/test/claim/b_witness.dag stored 1"
+    && w_standing_words(o: bare) == "admits none; admits"
     && w_decided_words(o: w_outcomes(lines: [w_af_held, w_ag_unjudged, w_ra(status: 0), w_bh_held, w_rb(status: 0)], service_result: "success", exit_code: "exited", exit_status: "0"))
       == "dag/test/claim/a_witness.dag failed:2 2; dag/test/claim/b_witness.dag stored 1"
+}
+
+test fn ordinary_worker_measurements_survive_the_wire_without_a_budget() -> Bool {
+  let measured = gunbc.target_invocation.claim_measurement_of_line(line: w_ag_bare)
+  let wire = extdeps.languages.json.emit.json_object(members: gunbc.compute.remote_build_wire.remote_build_claim_reading_members(standing: none, measurement: measured))
+  !any(gunbc.compute.restricted_compile_units.restricted_compile_claim_command(), w => w == "--eval-step-standing")
+    && measured == std.optional.Present { value: gunbc.target_invocation.ClaimMeasurement { eval_steps: 3, cpu_ms: 1 } }
+    && gunbc.compute.remote_build_wire.remote_build_claim_measurement(claim: wire) == measured
+    && gunbc.compute.remote_build_wire.remote_build_claim_standing_of(claim: wire) == gunbc.compute.remote_build_wire.RemoteBuildClaimStandingOf { standing: none }
+}
+
+test fn a_truncated_measurement_or_malformed_standing_cannot_be_stored_as_a_pass() -> Bool {
+  all(["//test/claim/a_witness:g HELD outcome=Pass eval_steps=3", concat(w_ag_bare, " eval_step_standing=unknown")], l =>
+    gunbc.compute.restricted_compile_serve.restricted_claim_line_standing(verdict: gunbc.target_invocation.ClaimHeld, line: l)
+      == std.optional.Present { value: gunbc.target_invocation.ClaimEvalStepsUnjudged })
 }
 
 test fn a_claim_that_did_not_hold_carries_no_standing() -> Bool {

@@ -41,13 +41,15 @@ test fn an_unclosed_declaration_is_no_answer() -> Bool {
   repair_key(answer: "```\nfn pick<T>(a: T) -> T {\n  id(x: a)\n```") == "no_answer"
 }
 
+data fixture_elapsed: std.observation.Measured<std.measure.Nanosecond> = std.observation.MeasuredValue { value: std.measure.nanosecond(count: 5000000) }
+
 fn chat_graded(body: String, key: String) -> Bool {
   all(gunbc.frontend_eval.principle_task.principle_tasks, t =>
-    gunbc.frontend_eval.comparison.grade_key(grade: gunbc.frontend_eval.comparison_run.row_from_body(task: gunbc.frontend_eval.comparison.PrincipleTaskBare { task: t }, original: "", body: body, answered_by: "").grade) == key)
+    gunbc.frontend_eval.comparison.grade_key(grade: gunbc.frontend_eval.comparison_run.row_from_body(task: gunbc.frontend_eval.comparison.PrincipleTaskBare { task: t }, original: "", body: body, answered_by: "", elapsed: fixture_elapsed).grade) == key)
 }
 
 fn chat_body(finish: String, content: String) -> String {
-  join(["\{\"id\":\"x\",\"object\":\"chat.completion\",\"model\":\"m\",\"choices\":[\{\"index\":0,\"message\":\{\"role\":\"assistant\",\"content\":\"", content, "\"},\"finish_reason\":\"", finish, "\"}],\"usage\":\{\"prompt_tokens\":1,\"completion_tokens\":1,\"total_tokens\":2}}"], "")
+  join(["\{\"id\":\"x\",\"object\":\"chat.completion\",\"model\":\"m\",\"choices\":[\{\"index\":0,\"message\":\{\"role\":\"assistant\",\"content\":\"", content, "\"},\"finish_reason\":\"", finish, "\"}],\"usage\":\{\"prompt_tokens\":11,\"completion_tokens\":7,\"total_tokens\":18}}"], "")
 }
 
 test fn an_empty_or_cut_off_reply_did_not_run() -> Bool {
@@ -57,9 +59,61 @@ test fn an_empty_or_cut_off_reply_did_not_run() -> Bool {
     && chat_graded(body: chat_body(finish: "stop", content: "I cannot say."), key: "no_answer")
 }
 
-test fn a_reply_without_a_token_count_says_so() -> Bool {
-  let rows = map(gunbc.frontend_eval.principle_task.principle_tasks, t => gunbc.frontend_eval.comparison.row_not_run(task: gunbc.frontend_eval.comparison.PrincipleTaskBare { task: t }, detail: ""))
-  gunbc.frontend_eval.comparison.output_tokens_text(rows: rows) == join(["0 (", to_string(count(rows)), " answers without a count)"], "")
+fn fixture_row(finish: String) -> std.types.List<gunbc.frontend_eval.comparison.ComparisonRow> {
+  map(take(gunbc.frontend_eval.principle_task.principle_tasks, n: 1), t =>
+    gunbc.frontend_eval.comparison_run.row_from_body(task: gunbc.frontend_eval.comparison.PrincipleTaskBare { task: t }, original: "", body: chat_body(finish: finish, content: "ANSWER: A"), answered_by: "server-1", elapsed: fixture_elapsed))
+}
+
+fn unsent_row() -> std.types.List<gunbc.frontend_eval.comparison.ComparisonRow> {
+  map(take(gunbc.frontend_eval.principle_task.principle_tasks, n: 1), t =>
+    gunbc.frontend_eval.comparison_run.row_not_sent(task: gunbc.frontend_eval.comparison.PrincipleTaskBare { task: t }, detail: ""))
+}
+
+test fn a_cut_off_reply_keeps_what_it_spent() -> Bool {
+  let line = gunbc.frontend_eval.comparison.family_line(rows: fixture_row(finish: "length"), family: gunbc.frontend_eval.comparison.PrincipleBareFamily)
+  line == "| principle_bare | 0/1 | 0 | 0 | 0 | 1 | 11 | 7 | 5 | 5 |"
+    && all(fixture_row(finish: "length"), r => r.answered_by == "server-1")
+}
+
+fn milliseconds(count: std.nat.Nat) -> std.observation.Measured<std.measure.Nanosecond> {
+  std.observation.MeasuredValue { value: std.measure.nanosecond(count: count * 1000000) }
+}
+
+fn walked_spend(outcomes: std.types.List<gunbc.frontend_eval.comparison_run.AskOutcome>) -> std.types.List<String> {
+  let walk = fold(outcomes, init: gunbc.frontend_eval.comparison_run.nothing_asked, f: (acc, o) => gunbc.frontend_eval.comparison_run.walk_after(walk: acc, outcome: o))
+  map(take(gunbc.frontend_eval.principle_task.principle_tasks, n: 1), t =>
+    gunbc.frontend_eval.comparison.spend_text(row: gunbc.frontend_eval.comparison_run.settled_row(task: gunbc.frontend_eval.comparison.PrincipleTaskBare { task: t }, walk: walk, elapsed: milliseconds(count: 9000))))
+}
+
+fn refused_after(count: std.nat.Nat) -> gunbc.frontend_eval.comparison_run.AskOutcome {
+  gunbc.frontend_eval.comparison_run.RouterBusy { detail: "HTTP 429", elapsed: milliseconds(count: count) }
+}
+
+test fn a_refused_attempt_keeps_its_own_time_beside_the_answer() -> Bool {
+  walked_spend(outcomes: concat([refused_after(count: 3)], map(fixture_row(finish: "stop"), r => gunbc.frontend_eval.comparison_run.Settled { row: r })))
+    == ["input_tokens=11 output_tokens=7 elapsed_ms=5 elapsed_with_waits_ms=9000 refused_attempts_ms=[3]"]
+}
+
+test fn a_router_that_stays_busy_keeps_every_refused_attempt() -> Bool {
+  walked_spend(outcomes: [refused_after(count: 3), refused_after(count: 4)])
+    == ["input_tokens=unread output_tokens=unread elapsed_ms=unread elapsed_with_waits_ms=9000 refused_attempts_ms=[3,4]"]
+}
+
+fn timed_report(first: std.nat.Nat, second: std.nat.Nat) -> String {
+  let tasks = take(gunbc.frontend_eval.principle_task.principle_tasks, n: 2)
+  let times = [first, second]
+  gunbc.frontend_eval.comparison.comparison_report(model: gunbc.frontend_eval.comparison.FlashNext, rows: std.algebra.zip_map(a: tasks, b: times, f: fn(t, n) {
+    gunbc.frontend_eval.comparison_run.row_from_body(task: gunbc.frontend_eval.comparison.PrincipleTaskBare { task: t }, original: "", body: chat_body(finish: "stop", content: "ANSWER: A"), answered_by: "", elapsed: milliseconds(count: n))
+  }))
+}
+
+test fn two_tasks_that_trade_times_change_the_report() -> Bool {
+  timed_report(first: 4000, second: 12000) != timed_report(first: 12000, second: 4000)
+}
+
+test fn an_unread_amount_is_counted_as_unread_and_not_as_zero() -> Bool {
+  let line = gunbc.frontend_eval.comparison.family_line(rows: concat(fixture_row(finish: "length"), unsent_row()), family: gunbc.frontend_eval.comparison.PrincipleBareFamily)
+  line == "| principle_bare | 0/2 | 0 | 0 | 0 | 2 | 11 (1 unread) | 7 (1 unread) | 5 (1 unread) | 5 (1 unread) |"
 }
 
 test fn a_changed_text_literal_or_word_break_is_not_a_pass() -> Bool {

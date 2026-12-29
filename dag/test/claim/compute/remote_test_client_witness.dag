@@ -424,6 +424,24 @@ test fn a_module_stopped_at_the_time_grant_reads_as_over_the_builds_time_grant()
     }
 }
 
+test fn the_summary_line_names_the_time_grant_that_stopped_a_module() -> Bool {
+  let run = w_time_rounds(selections: w_two_modules())
+  let line = gunbc.compute.remote_build_client.remote_test_summary_line(run: run, receipt_path: "receipt.json")
+  std.algebra.string_contains(s: line, pattern: "modules without a reading: dag/test/claim/b_witness.dag (time-grant-exceeded: ")
+    && std.algebra.string_contains(s: line, pattern: "stopped at its time grant")
+    && std.algebra.string_contains(s: line, pattern: "932 s")
+    && !std.algebra.string_contains(s: line, pattern: "dag/test/claim/a_witness.dag (")
+}
+
+test fn the_summary_line_names_why_a_module_after_a_stopped_one_never_started() -> Bool {
+  let run = w_kill_first_rounds(selections: w_b_then_c())
+  let line = gunbc.compute.remote_build_client.remote_test_summary_line(run: run, receipt_path: "receipt.json")
+  match run.modules |> filter(m => match m.reading { gunbc.compute.remote_build_client.RemoteTestClaimsRead { claims: _ } => false  _ => true }) |> first {
+    std.optional.Absent => false
+    std.optional.Present { value: m } => std.algebra.string_contains(s: line, pattern: concat(m.entry, " ("))
+  }
+}
+
 fn w_terminations_output() -> String {
   "gunbc test: //test/claim/c_witness:k refused: dag/test/claim/c_witness.dag:2:1: name 'k_input' not found in scope"
 }

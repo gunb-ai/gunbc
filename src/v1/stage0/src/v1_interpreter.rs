@@ -9076,6 +9076,13 @@ impl InterpContext {
         })
     }
 
+    /// How many `data` rows this evaluation has cached: a reading of its mutable state, for a test
+    /// that one entry's evaluation does not reach the next.
+    #[cfg(test)]
+    pub(crate) fn cached_data_rows(&self) -> usize {
+        self.data_cache.borrow().len()
+    }
+
     /// Reuse the resolved declarations for the next entry, discarding all
     /// evaluation state, including cached effects, counters and deadlines.
     pub(crate) fn fresh_evaluation(self) -> Self {
@@ -11898,7 +11905,7 @@ fn coalesce_present(left: &Value, ctx: &InterpContext) -> InterpResult<Option<Va
 }
 
 /// Whether a value is a std `Optional`, by the question a body asks: another type may have that name.
-fn value_is_std_optional(value: &Value, ctx: &InterpContext) -> InterpResult<bool> {
+pub(crate) fn value_is_std_optional(value: &Value, ctx: &InterpContext) -> InterpResult<bool> {
     let Value::Variant {
         type_name,
         variant_name,
@@ -11919,7 +11926,10 @@ fn is_optional_variant(value: &Value, ctx: &InterpContext) -> bool {
 /// not an `Optional` variant (host null or a bare element) refuses: there is one representation.
 /// An `Optional.Present` without its `value` field is malformed and refuses rather than reading
 /// as absent.
-fn optional_present_payload(value: &Value, ctx: &InterpContext) -> InterpResult<Option<Value>> {
+pub(crate) fn optional_present_payload(
+    value: &Value,
+    ctx: &InterpContext,
+) -> InterpResult<Option<Value>> {
     match value {
         Value::Variant {
             variant_name,
@@ -12212,7 +12222,11 @@ fn variant_parts(ctx: &InterpContext, value: &Value) -> Option<(String, Rc<Vec<(
     }
 }
 
-fn record_value(ctx: &InterpContext, type_name: &str, fields: Vec<(&str, Value)>) -> Value {
+pub(crate) fn record_value(
+    ctx: &InterpContext,
+    type_name: &str,
+    fields: Vec<(&str, Value)>,
+) -> Value {
     Value::Record {
         type_name: ctx.sym(type_name),
         fields: Rc::new(sorted_fields(
@@ -12221,7 +12235,7 @@ fn record_value(ctx: &InterpContext, type_name: &str, fields: Vec<(&str, Value)>
     }
 }
 
-fn variant_value(
+pub(crate) fn variant_value(
     ctx: &InterpContext,
     type_name: &str,
     variant: &str,
@@ -19699,7 +19713,10 @@ fn dispatch_service_wet(
     // THIS process's own children (otherwise ECHILD). No foreign argv can realize either edge,
     // so like shell.Env.Get these are native handlers; the modeled authority is
     // dag/extdeps/posix/process.dag (POSIX spawn anchor), which the seed only realizes.
-    if intent == "posix.Process.StartDetached" {
+    if matches!(
+        intent,
+        "posix.Process.StartDetached" | "posix.Process.StartDetachedFromFile"
+    ) {
         return dispatch_start_detached_native(op_node, param_env, ctx, intent);
     }
     if intent == "posix.Process.Reap" {
@@ -22109,6 +22126,7 @@ fn detached_children(
 /// SpawnRefused, not a panic and not a silent fallback.
 fn spawn_shell_detached(
     argv: &[String],
+    stdin_path: Option<&str>,
     stdout_path: &str,
     stderr_path: &str,
     _ctx: &InterpContext,
@@ -22120,12 +22138,23 @@ fn spawn_shell_detached(
             cause: format!("posix_spawn file action failed on '{path}': {err}"),
         })
     };
+    let input = match stdin_path {
+        None => std::process::Stdio::null(),
+        Some(path) => crate::gunbc_file_transport_generated::gunbc_open_child_stdin(
+            std::path::Path::new(path),
+        )
+        .map(std::process::Stdio::from)
+        .map_err(|err| InterpError::ShellSpawnRefused {
+            argv0: argv[0].clone(),
+            cause: format!("posix_spawn stdin action failed on '{path}': {err}"),
+        })?,
+    };
     let stdout_file = open_stdio(stdout_path)?;
     let stderr_file = open_stdio(stderr_path)?;
 
     let mut cmd = std::process::Command::new(&argv[0]);
     cmd.args(&argv[1..])
-        .stdin(std::process::Stdio::null())
+        .stdin(input)
         .stdout(std::process::Stdio::from(stdout_file))
         .stderr(std::process::Stdio::from(stderr_file));
     // The child leads its own process group: detached by contract, killable by exactly one pid.
@@ -22222,7 +22251,10 @@ fn dispatch_start_detached_native(
         return Err(err);
     }
 
-    spawn_shell_detached(&argv, &stdout_path, &stderr_path, ctx, intent)
+    let stdin_path = (intent == "posix.Process.StartDetachedFromFile")
+        .then(|| stdio_path_input(param_env, ctx, "stdin_file"))
+        .transpose()?;
+    spawn_shell_detached(&argv, stdin_path.as_deref(), &stdout_path, &stderr_path, ctx, intent)
         .and_then(|pid| {
             let mapped = map_detached_outputs(op_node, ctx)?;
             let field = transport_outcome_output_field(op_node, ctx, "ProcessSpawnOutcome")

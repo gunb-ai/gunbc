@@ -1,22 +1,9 @@
-//! Generated-provider acquisition: the seed's one fixed-point loop around the model's decision.
-//!
-//! A compiler-generated declaration reference (an admitted conversion plan's route, a generated
-//! collection head) demands its provider; the closure owes that declaration's module even though no
-//! authored import names it (operator ruling N2b, 2026-10-15; option 1b, 2026-10-20). The model is
-//! `.dag`: inference emits the demands (`v1.compiler.infer` `InferEmissions`), the pass groups them
-//! once (`ReconciledPass` / `group_provider_demands`), `v1.compiler.infer`
-//! `closure_provider_acquisition_step` observes them against the checked closure, and
-//! `std.generated_provider` `provider_acquisition_step` decides acquire / complete / refuse. This file
-//! only transports: it concatenates the per-module demand chunks, answers the one fact a closure
-//! builder owns (which demanded modules its pool holds), and unpacks the decision. It never chooses a
-//! provider, never rescans `conversion_plan_rows`, and never shrinks a closure.
-//!
 //! Seed-growth receipt: `gunbc.generated_provider_acquire_seed_growth`.
 
 use super::entry_resolve::{ParsedFileReferences, ResolveFailure};
 use crate::std_generated_provider::{
-    group_provider_demands, stalled_acquisition_step, GeneratedProviderDemand,
-    ProviderAcquisitionStep, ProviderModuleFact, ProviderPoolObservation,
+    stalled_acquisition_step, GeneratedProviderDemand, ProviderAcquisitionStep, ProviderModuleFact,
+    ProviderPoolObservation,
 };
 use crate::v1_compiler_compile::{
     self as compile, CompilePipelineOptions, ResolvedPipelineResult, SourceFile,
@@ -27,19 +14,7 @@ use crate::v1_std_core::{ErrorNode, NewlineIndex};
 use im::HashMap;
 use std::rc::Rc;
 
-/// One pass's demands, ungrouped per module or grouped per pass.
 pub(crate) type ProviderDemands = Rc<im::Vector<Rc<GeneratedProviderDemand>>>;
-
-/// Group a whole pass's demands once, in module order. Grouping per module would leave the same
-/// declaration demanded twice across modules; grouping inside inference would make every
-/// intermediate concatenation quadratic.
-pub(crate) fn group_pass_demands(chunks: &[ProviderDemands]) -> ProviderDemands {
-    let mut all = im::Vector::new();
-    for chunk in chunks {
-        all.extend(chunk.iter().cloned());
-    }
-    group_provider_demands(Rc::new(all))
-}
 
 /// What one checked closure owes, as the model decided it.
 pub(crate) enum ClosureProviderStep {
@@ -425,7 +400,7 @@ impl CheckReuse {
 
 pub(super) struct BatchFrontend {
     files: ParsedSources,
-    pub(super) symbols: Rc<crate::v1_std_core::InternTable>,
+    symbols: Rc<crate::v1_std_core::InternTable>,
     occurrences: compile::OccurrenceIdAllocator,
 }
 
@@ -605,7 +580,10 @@ impl BatchFrontend {
         for input in parsed.module_inputs.iter() {
             super::demand_acquire::observe_items("resolve", &input.module, &input.module.children);
         }
-        let mut front = compile::front_end_from_parsed(Rc::new(parsed));
+        use super::pre_entry_phase::{timed, PhaseScale};
+        let mut front = timed("closure_resolve", PhaseScale::Closure, || {
+            compile::front_end_from_parsed(Rc::new(parsed))
+        });
         #[cfg(feature = "interp_test_witness")]
         if let Some(graph) = front.graph.as_ref() {
             for m in graph.modules.iter() {
@@ -614,7 +592,9 @@ impl BatchFrontend {
         }
         if let Some(graph) = unchanged {
             if front.graph.is_none() || !front.diagnostics.is_empty() {
-                return compile::compile_frontend_with_options(front, options);
+                return timed("closure_typecheck", PhaseScale::Closure, || {
+                    compile::compile_frontend_with_options(front, options)
+                });
             }
             crate::v1_rt::trace_mark("compile.frontend.done".to_string());
             #[cfg(feature = "interp_test_witness")]
@@ -640,7 +620,9 @@ impl BatchFrontend {
             }
         }
         let checked = Rc::new(checked);
-        let result = compile::compile_frontend_reusing(front, options, checked.clone());
+        let result = timed("closure_typecheck", PhaseScale::Closure, || {
+            compile::compile_frontend_reusing(front, options, checked.clone())
+        });
         if let Some(state) = reuse {
             if !result.provider_demands.is_empty() {
                 state.inputs = None;
@@ -679,14 +661,33 @@ pub(crate) fn compile_to_provider_fixed_point(
     )
         -> Result<Vec<Rc<crate::v1_compiler_compile::SourceFile>>, ClosureOfError>,
 ) -> Result<Rc<crate::v1_compiler_compile::ResolvedPipelineResult>, String> {
+    compile_in_closed_pool(
+        sources,
+        compile::default_compile_pipeline_options(),
+        pool,
+        closure_of,
+    )
+    .map(|(_, resolved)| resolved)
+    .map_err(ResolveFailure::into_message)
+}
+
+pub(super) fn compile_in_closed_pool(
+    sources: Vec<Rc<SourceFile>>,
+    options: Rc<CompilePipelineOptions>,
+    pool: &dyn Fn(&str) -> PoolAnswer,
+    closure_of: &dyn Fn(&str) -> Result<Vec<Rc<SourceFile>>, ClosureOfError>,
+) -> Result<(Vec<Rc<SourceFile>>, Rc<ResolvedPipelineResult>), ResolveFailure> {
     compile_to_provider_fixed_point_with(
         sources,
-        |sources| compile::compile_to_resolved(Rc::new(sources.iter().cloned().collect())),
+        |sources| {
+            compile::compile_to_resolved_with_options(
+                Rc::new(sources.iter().cloned().collect()),
+                options.clone(),
+            )
+        },
         |_, _| Ok(None),
         pool,
         closure_of,
-        // Emit-check and the hermetic fixture hold their whole pool, so their closure step never
-        // reports a provider outside their index.
         &|outside, _sources| {
             Err(format!(
                 "generated providers {outside:?} are outside a pool this builder holds whole"
@@ -694,8 +695,6 @@ pub(crate) fn compile_to_provider_fixed_point(
             .into())
         },
     )
-    .map(|(_, resolved)| resolved)
-    .map_err(ResolveFailure::into_message)
 }
 
 /// What a builder does with providers its pool holds but its index does not: it rebuilds the whole
@@ -1145,9 +1144,6 @@ pub(super) mod tests {
         ));
     }
 
-    /// Entry-resolve surface (claims, claim_batch, whole-tree compile, demand-acquired run): the
-    /// index is the pool and an acquired module joins with its own entry closure; an acquisition
-    /// that adds nothing is the model's AcquisitionMadeNoProgress, not a loop and not prose.
     #[test]
     #[ignore = "live-corpus: prepares or builds over the live tree (minutes per test); the receipts lane runs these with --ignored, the required unit run does not"]
     fn entry_resolve_pool_acquires_the_demanded_module_and_a_stalled_extension_refuses_typed() {
@@ -1162,12 +1158,8 @@ pub(super) mod tests {
         assert!(!sources
             .iter()
             .any(|s| s.path.ends_with("dag/std/coercion.dag")));
-        let (graph, si, _) = super::super::entry_resolve::resolved_graph_from_sources_with_index(
-            &index,
-            sources.clone(),
-            super::super::ResolvedGraphMemoShare::Ephemeral,
-        )
-        .expect("entry resolves");
+        let (graph, si) = super::super::entry_resolve::resolve_entry_with_index(&index, entry)
+            .expect("entry resolves");
         let demand = supplied("std.coercion", "unicode_scalar_unfold");
         let holds = |m: &str| {
             if index.source_files.contains_key(m) {
@@ -1190,17 +1182,7 @@ pub(super) mod tests {
             ),
         };
         assert_eq!(modules, vec!["std.coercion".to_string()]);
-        let closure_of = |m: &str| {
-            let provider = index.source_files.get(m).cloned().expect("pool answered");
-            let walked = super::super::resolve_transitively(
-                vec![provider],
-                &index.source_files,
-                &index.module_graph_facts,
-            )
-            .map_err(ClosureOfError::Closure)?;
-            super::super::extend_sources_to_both_closure_fixpoint(walked, &index)
-                .map_err(ClosureOfError::Closure)
-        };
+        let closure_of = |m: &str| super::super::entry_resolve::provider_closure_of(&index, m);
         let extended = extended_sources(
             extend_with_acquired(sources, &modules, &closure_of)
                 .expect("the provider's closure loads"),

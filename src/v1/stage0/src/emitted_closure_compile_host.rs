@@ -650,7 +650,15 @@ pub(crate) fn create_private_probe_root(base: &Path) -> Result<PrivateProbeRoot,
 /// The kernel's exclusive `mkdir` is the whole ownership claim: a directory that already exists
 /// was created by someone else and is refused, never adopted.
 fn create_exclusive_probe_root(path: PathBuf) -> Result<PrivateProbeRoot, String> {
-    match std::fs::create_dir(&path) {
+    // Socket probes put their listener and lock directly in this directory.
+    // Set private permissions at creation, before any path is exposed.
+    let mut builder = std::fs::DirBuilder::new();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt;
+        builder.mode(0o700);
+    }
+    match builder.create(&path) {
         Ok(()) => Ok(PrivateProbeRoot {
             path,
             retained: false,
@@ -5085,12 +5093,7 @@ mod tests {
     /// refused, never adopted.
     #[test]
     fn two_runs_over_different_trees_do_not_share_a_probe_root() {
-        let base = std::env::temp_dir().join(format!(
-            "gunbc-probe-root-control-{}-{:?}",
-            std::process::id(),
-            std::thread::current().id()
-        ));
-        let _ = std::fs::remove_dir_all(&base);
+        let base = local_emit_compile_probe_root().expect("private parent for both probes");
         let first = create_private_probe_root(&base).expect("the first run creates its root");
         let second = create_private_probe_root(&base).expect("the second run creates its root");
         assert_ne!(
@@ -5126,6 +5129,13 @@ mod tests {
             "a root another run created must be refused, not adopted"
         );
 
+        drop(adopted);
+        assert_eq!(
+            std::fs::read_to_string(first_crate.join("marker")).expect("the owner's file survives"),
+            "// emitted by run A\n",
+            "a refusal must leave another run's tree alone"
+        );
+
         let dropped = second.path().to_path_buf();
         drop(second);
         assert!(
@@ -5134,7 +5144,6 @@ mod tests {
         );
         let kept = first.retain();
         assert!(kept.is_dir(), "a retained root survives its value");
-        let _ = std::fs::remove_dir_all(&base);
     }
 
     /// A FAILED RESTORE MUST WIN OVER EVERY NON-TERMINAL FAULT VERDICT.

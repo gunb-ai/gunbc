@@ -532,14 +532,36 @@ fn network_install_host_leg(
   )
 }
 
-fn network_install_host_readings_unauthorized(decided_at: std.types.EpochMs) -> gunbc.provisioning.network_install_receipt.NetworkInstallReadings {
+type NetworkInstallHostReadingUnasked
+  = UnaskedForWantOfADisk
+  | UnaskedForWantOfTheHost
+
+fn network_install_host_root_unread_tail(unasked: NetworkInstallHostReadingUnasked) -> std.types.NonEmptyStr {
+  match unasked {
+    UnaskedForWantOfADisk => ", so the root filesystem has no disk to be checked against" as std.types.NonEmptyStr
+    UnaskedForWantOfTheHost => ", so the host was never asked for its root filesystem" as std.types.NonEmptyStr
+  }
+}
+
+fn network_install_host_record_unread_tail(unasked: NetworkInstallHostReadingUnasked) -> std.types.NonEmptyStr {
+  match unasked {
+    UnaskedForWantOfADisk => ", so the installer record has nothing to be read beside" as std.types.NonEmptyStr
+    UnaskedForWantOfTheHost => ", so the host was never asked for its installer record" as std.types.NonEmptyStr
+  }
+}
+
+fn network_install_host_readings_unauthorized(
+  decided_at: std.types.EpochMs,
+  why: std.types.NonEmptyStr,
+  unasked: NetworkInstallHostReadingUnasked
+) -> gunbc.provisioning.network_install_receipt.NetworkInstallReadings {
   gunbc.provisioning.network_install_receipt.NetworkInstallReadings {
     client_class: gunbc.provisioning.network_install_receipt.ClientClassUnread { why: "the fetch side of the edge is a declared gap of this workflow, not a reading this port withholds" as std.types.NonEmptyStr }
     fetches: []
     host: gunbc.provisioning.network_install_receipt.InstalledHostReading {
-      interface_macs: gunbc.provisioning.network_install_receipt.InterfaceMacsUnread { reason: "no target disk was authorized for this run, so the host was never asked for its interfaces" as std.types.NonEmptyStr }
-      root: gunbc.provisioning.network_install_receipt.InstalledRootUnread { why: "no target disk was authorized for this run, so the root filesystem has no disk to be checked against" as std.types.NonEmptyStr }
-      installer_record: gunbc.provisioning.network_install_receipt.InstallerRecordUnread { why: "no target disk was authorized, so the installer record has nothing to be read beside" as std.types.NonEmptyStr }
+      interface_macs: gunbc.provisioning.network_install_receipt.InterfaceMacsUnread { reason: join([why, ", so the host was never asked for its interfaces"], "") as std.types.NonEmptyStr }
+      root: gunbc.provisioning.network_install_receipt.InstalledRootUnread { why: join([why, network_install_host_root_unread_tail(unasked: unasked)], "") as std.types.NonEmptyStr }
+      installer_record: gunbc.provisioning.network_install_receipt.InstallerRecordUnread { why: join([why, network_install_host_record_unread_tail(unasked: unasked)], "") as std.types.NonEmptyStr }
       secure_boot: gunbc.secure_boot_observation.SecureBootUnobserved { reason: "this reader reads the installed host, not its controller" as std.types.NonEmptyStr }
       observed_at: decided_at
     }
