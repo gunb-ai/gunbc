@@ -37,52 +37,35 @@
 
 use im::HashMap;
 use std::cell::{Cell, RefCell};
-use std::collections::{BTreeMap, BTreeSet, HashSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
-use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, OnceLock, RwLock};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::OnceLock;
 
-use crate::coproduct_reflection::{decl_facts_corpus_walk, DeclFactRaw};
 use crate::module_path_index::{
     parse_module_binding, ModuleBindingOutcome, ModuleBindingRefusal, ParsedModuleBinding,
 };
 use crate::std_node::compiler_recursive_types;
-use crate::std_syntax::LiteralValue;
-use crate::std_types::{is_kernel_type, kernel_type_set, SourceSpan};
+use crate::std_types::kernel_type_set;
+#[cfg(test)]
+use crate::std_types::SourceSpan;
 use crate::v1_compiler_compile;
 use crate::v1_compiler_infer;
-use crate::v1_compiler_infer_env::{
-    lookup_binding_by_name, lookup_type_by_name, qualified_all_but_last, symbol_index_insert,
-    symbol_index_lookup, GlobalBareLookupState, SymbolIndex, TypeEnv,
-};
-use crate::v1_compiler_infer_items::{item_kind, ItemInfo, ItemKind, ResolvedGraph, TypedModule};
-use crate::v1_compiler_infer_lookup::global_bare_callable_node;
-use crate::v1_compiler_infer_method::infer_builtin_call_type;
-use crate::v1_compiler_infer_sigs::{lookup_resolved_sig, ResolvedFuncEnv, ResolvedFuncSig};
+use crate::v1_compiler_infer_items::{item_kind, ItemKind, ResolvedGraph};
 use crate::v1_compiler_infer_types::node_declaration_identity;
-use crate::v1_compiler_normalize;
-use crate::v1_compiler_parse;
-use crate::v1_compiler_resolve;
-use crate::v1_compiler_tokenize;
 use crate::v1_interpreter;
 use crate::v1_interpreter::str_value;
 use crate::v1_interpreter::Value;
 use crate::v1_rt;
+#[cfg(test)]
+use crate::v1_std_core::is_interpreter_blocking_diagnostic;
 use crate::v1_std_core::{
-    arg_name_at, arg_value, arm_body, arm_pattern, authored_name_at, block_stmts,
-    build_newline_index, byte_to_line_col, diagnostic_to_message, diagnostic_to_span,
-    empty_intern_table, empty_node_list, expr_call_func_at, expr_method_name_at, expr_var_name_at,
-    field_access_base, field_access_field_at, field_init_node_name_at, field_init_node_value,
-    has_child_named, inferred_to_node, intern, is_error_diagnostic,
-    is_interpreter_blocking_diagnostic, let_binding_name_at, let_value, make_error_node,
-    match_arm_nodes, match_scrutinee, method_arg_nodes, method_receiver, module_items, no_span,
-    param_node_name_at, param_node_type_expr, type_reference_identity, Cardinality,
-    CompilerDiagnostic, Connective, ErrorNode, ExprData, ExprErrorKind, InferredNode, InternTable,
+    authored_name_at, diagnostic_to_message, diagnostic_to_span, empty_intern_table, intern,
+    is_error_diagnostic, type_reference_identity, ErrorNode, InferredNode, InternTable,
     MatchPattern, NewlineIndex, Node, TypeDeclarationProvenance, TypeReferenceIdentity,
 };
-use serde::Serialize;
 
 mod census_heads;
 mod checker_dependency;
@@ -128,12 +111,10 @@ pub(crate) use entry_resolve::*;
 
 pub use entry_resolve::{
     process_shared_index_or_refuse, resolve_entry_graph, resolve_entry_with_index,
-    resolve_entry_with_index_typed, resolve_seeded_compile_closure, resolve_stage_totals,
-    EntryResolveRefusal,
+    resolve_entry_with_index_typed, resolve_seeded_compile_closure, EntryResolveRefusal,
 };
 mod p1_cohort;
 pub(crate) use census_heads::*;
-pub(crate) use p1_cohort::*;
 #[cfg(any(test, feature = "test_hooks"))]
 mod declared_refs;
 #[cfg(any(test, feature = "test_hooks"))]
@@ -154,7 +135,12 @@ pub use emit_host::{
 };
 mod witness_gates;
 pub use witness_gates::witness_layer_roots;
-pub(crate) use witness_gates::*;
+#[cfg(test)]
+use witness_gates::{
+    witness_admission_entry_function_keys_from_source, witness_admission_manifest_key,
+    witness_exclusion_rows_from_module_source, witness_execution_outcome_label,
+    witness_layer_roots_from_source,
+};
 #[cfg(any(test, feature = "test_hooks"))]
 mod class_b_census;
 mod transport_word;
@@ -215,11 +201,7 @@ mod evaluation_budget_consequence_falsifier_host;
 #[cfg(test)]
 pub(crate) mod test_module_hygiene_bridge;
 
-use crate::closure_identity::{subject_digest_for_closure, transform_content_digest};
-use crate::std_content_hash::fnv1a64_structural_hex_digest;
-use crate::std_interface_summary::{module_key, typed_module_key};
-use crate::std_keyed_roster::{keyed_roster_build, KeyedRosterBuild};
-use crate::std_keyed_row::KeyedRow;
+use crate::closure_identity::subject_digest_for_closure;
 
 #[cfg(test)]
 mod generated_cli_dispatch_allocator_integration_tests {
@@ -629,35 +611,30 @@ fn test_sig_or_none(
 
 #[cfg(test)]
 pub(crate) mod bare_reference_scanner_tests {
-    use super::{bare_candidates_from_source, explicit_import_member_names, BareCandidates};
+    use super::{entry_resolve, explicit_import_member_names, BarePositions};
 
-    /// The names the gate treats as bound by the module itself, read from the module's parse
-    /// (`module_self_bound_names` through `parsed_file_references`).
-    fn module_self_declared_names(src: &str) -> std::collections::BTreeSet<String> {
-        let src = if src.starts_with("module ") {
-            src.to_string()
-        } else {
-            format!("module t\n{src}")
-        };
-        super::entry_resolve::parsed_file_references(
-            "fixture/self_declared.dag",
-            &src,
-            "t",
-            &std::collections::HashSet::new(),
-        )
-        .unwrap_or_else(|cause| panic!("fixture must parse and reconcile: {cause}"))
-        .self_declared
-    }
-
-    /// The gate's reading of a fixture source, over an empty module set.
-    fn parsed(src: &str) -> BareCandidates {
-        bare_candidates_from_source(
+    fn references(src: &str) -> entry_resolve::ParsedFileReferences {
+        entry_resolve::parsed_file_references(
             "fixture/bare_candidates.dag",
             src,
             "t",
             &std::collections::HashSet::new(),
         )
-        .unwrap_or_else(|cause| panic!("fixture must parse and reconcile: {cause}"))
+        .expect("fixture must parse")
+    }
+
+    fn module_self_declared_names(src: &str) -> std::collections::BTreeSet<String> {
+        if src.starts_with("module ") {
+            references(src).module_declared
+        } else {
+            references(&format!("module t\n{src}")).module_declared
+        }
+    }
+
+    fn parsed(src: &str) -> BarePositions {
+        let mut refs = references(src);
+        refs.positions.undotted.extend(refs.authored_types);
+        refs.positions
     }
 
     pub(super) const SERVICE_SPECIMEN: &str = "module ext.svc\n\
@@ -691,8 +668,8 @@ pub(crate) mod bare_reference_scanner_tests {
     #[test]
     fn a_service_response_block_is_not_a_reference_to_response() {
         let c = parsed(SERVICE_SPECIMEN);
-        assert!(!c.names.contains("response"), "{:?}", c.names);
-        assert!(!c.call_position.contains("response"));
+        assert!(!c.undotted.contains("response"), "{:?}", c.undotted);
+        assert!(!c.callees.contains("response"));
         assert!(!c.dotted_heads.contains("response"));
         // The discriminator (ported from #12600's scanner control): a genuine call to `response`
         // in the SAME file is still a reference, so the reader did not buy the fix by going blind
@@ -701,9 +678,9 @@ pub(crate) mod bare_reference_scanner_tests {
             "{SERVICE_SPECIMEN}fn use_it() -> String {{ response(result: \"x\") }}\n"
         ));
         assert!(
-            calling.call_position.contains("response"),
+            calling.callees.contains("response"),
             "{:?}",
-            calling.call_position
+            calling.callees
         );
     }
 
@@ -711,9 +688,9 @@ pub(crate) mod bare_reference_scanner_tests {
     #[test]
     fn a_named_argument_label_is_not_a_reference() {
         let c = parsed("module t\nfn f() -> Int { g(label_arg: 1) }\n");
-        assert!(!c.names.contains("label_arg"), "{:?}", c.names);
+        assert!(!c.undotted.contains("label_arg"), "{:?}", c.undotted);
         assert!(
-            c.call_position.contains("g"),
+            c.callees.contains("g"),
             "positive control: the callee is collected"
         );
     }
@@ -724,18 +701,18 @@ pub(crate) mod bare_reference_scanner_tests {
     fn a_field_after_a_dot_is_not_a_reference() {
         let c = parsed("module t\nfn f(row: Row) -> Int { row.field_name + other_row.width }\n");
         for field in ["field_name", "width"] {
-            assert!(!c.names.contains(field), "{field}: {:?}", c.names);
+            assert!(!c.undotted.contains(field), "{field}: {:?}", c.undotted);
             assert!(!c.dotted_heads.contains(field));
         }
-        assert!(!c.names.contains("row"), "a parameter receiver is bound");
+        assert!(!c.undotted.contains("row"), "a parameter receiver is bound");
         assert!(!c.dotted_heads.contains("row"));
         assert!(
             c.dotted_heads.contains("other_row"),
             "a free receiver is a dotted head"
         );
-        assert!(!c.names.contains("other_row"), "and only a dotted head");
+        assert!(!c.undotted.contains("other_row"), "and only a dotted head");
         assert!(
-            c.names.contains("Row"),
+            c.undotted.contains("Row"),
             "positive control: the parameter type is a reference"
         );
         let typed = parsed(
@@ -743,13 +720,13 @@ pub(crate) mod bare_reference_scanner_tests {
         );
         for ty in ["Item", "Out", "DataTy", "FieldTy"] {
             assert!(
-                typed.names.contains(ty),
+                typed.undotted.contains(ty),
                 "{ty} at an authored type position: {:?}",
-                typed.names
+                typed.undotted
             );
         }
         assert!(
-            !typed.names.contains("fld"),
+            !typed.undotted.contains("fld"),
             "a record field label is not a reference"
         );
         let op = parsed(
@@ -757,15 +734,15 @@ pub(crate) mod bare_reference_scanner_tests {
         );
         for label in ["context", "headless", "raw"] {
             assert!(
-                !op.names.contains(label),
+                !op.undotted.contains(label),
                 "{label} is a field label: {:?}",
-                op.names
+                op.undotted
             );
         }
         assert!(
-            op.names.contains("BrowserContext"),
+            op.undotted.contains("BrowserContext"),
             "an output field's TYPE is a reference: {:?}",
-            op.names
+            op.undotted
         );
     }
 
@@ -773,14 +750,14 @@ pub(crate) mod bare_reference_scanner_tests {
     #[test]
     fn a_record_literal_key_is_not_a_reference() {
         let c = parsed("module t\nfn f() -> Point { Point { xcoord: 1, ycoord: seed } }\n");
-        assert!(!c.names.contains("xcoord"), "{:?}", c.names);
-        assert!(!c.names.contains("ycoord"));
+        assert!(!c.undotted.contains("xcoord"), "{:?}", c.undotted);
+        assert!(!c.undotted.contains("ycoord"));
         assert!(
-            c.names.contains("Point"),
+            c.undotted.contains("Point"),
             "positive control: the record type is a reference"
         );
         assert!(
-            c.names.contains("seed"),
+            c.undotted.contains("seed"),
             "positive control: a field VALUE is a reference"
         );
     }
@@ -789,9 +766,9 @@ pub(crate) mod bare_reference_scanner_tests {
     #[test]
     fn a_local_binder_and_its_reads_are_not_references() {
         let c = parsed("module t\nfn f() -> Int {\n  let local_total = seed()\n  local_total\n}\n");
-        assert!(!c.names.contains("local_total"), "{:?}", c.names);
+        assert!(!c.undotted.contains("local_total"), "{:?}", c.undotted);
         assert!(
-            c.call_position.contains("seed"),
+            c.callees.contains("seed"),
             "positive control: the bound value's call"
         );
     }
@@ -802,8 +779,8 @@ pub(crate) mod bare_reference_scanner_tests {
         let c = parsed(
             "module t\nfn f() -> Int { match tokenize(text: \"x\", file: ^probe) { _ => 1 } }\n",
         );
-        assert!(!c.names.contains("probe"), "{:?}", c.names);
-        assert!(c.call_position.contains("tokenize"));
+        assert!(!c.undotted.contains("probe"), "{:?}", c.undotted);
+        assert!(c.callees.contains("tokenize"));
     }
 
     /// `==` is a comparison: its operand stays a real reference.
@@ -812,27 +789,27 @@ pub(crate) mod bare_reference_scanner_tests {
         let c = parsed(
             "module t\nfn f(xs: List<Int>) -> Bool { total == 1 && any(xs, f: e => e > 0) }\n",
         );
-        assert!(c.names.contains("total"), "{:?}", c.names);
+        assert!(c.undotted.contains("total"), "{:?}", c.undotted);
         assert!(
-            c.call_position.contains("any"),
+            c.callees.contains("any"),
             "a callee is a call position: {:?}",
-            c.call_position
+            c.callees
         );
         let piped = parsed(
             "module t\nfn f(xs: List<Int>) -> Int { xs |> filter(e => e > 0) |> length() }\nfn g(xs: List<Int>) -> Int { xs.length() }\n",
         );
         for method in ["filter", "length"] {
             assert!(
-                !piped.names.contains(method) && !piped.call_position.contains(method),
+                !piped.undotted.contains(method) && !piped.callees.contains(method),
                 "a method name resolves through its receiver's type, never as a bare reference: \
                  {method} in {:?} / {:?}",
-                piped.names,
-                piped.call_position
+                piped.undotted,
+                piped.callees
             );
         }
-        assert!(!c.names.contains("e"), "the lambda parameter is bound");
+        assert!(!c.undotted.contains("e"), "the lambda parameter is bound");
         assert!(
-            !c.names.contains("f"),
+            !c.undotted.contains("f"),
             "the named-argument label is not a reference"
         );
     }
@@ -856,14 +833,18 @@ pub(crate) mod bare_reference_scanner_tests {
                    }\n";
         let c = parsed(src);
         for bound in ["t", "v", "acc", "step", "xs", "o"] {
-            assert!(!c.names.contains(bound), "{bound} is bound: {:?}", c.names);
+            assert!(
+                !c.undotted.contains(bound),
+                "{bound} is bound: {:?}",
+                c.undotted
+            );
             assert!(!c.dotted_heads.contains(bound), "{bound} is bound");
         }
         for reference in ["Absent", "Present", "name", "merge"] {
             assert!(
-                c.names.contains(reference),
+                c.undotted.contains(reference),
                 "{reference} is a reference: {:?}",
-                c.names
+                c.undotted
             );
         }
     }
@@ -873,10 +854,10 @@ pub(crate) mod bare_reference_scanner_tests {
     fn annotation_prose_is_not_a_reference_but_code_is() {
         let annotated =
             parsed("module m\n// the identity edge is a tag\nfn f() -> Bool { true }\n");
-        assert!(!annotated.names.contains("edge"));
-        assert!(!annotated.names.contains("identity"));
+        assert!(!annotated.undotted.contains("edge"));
+        assert!(!annotated.undotted.contains("identity"));
         let code = parsed("module m\nfn f() -> Bool { edge }\n");
-        assert!(code.names.contains("edge"));
+        assert!(code.undotted.contains("edge"));
     }
 
     /// An import edge is the authority for a name it names, so the resolve loop subtracts
@@ -975,26 +956,24 @@ pub(crate) mod bare_reference_scanner_tests {
             "Predicted",
             "Measured",
             "CostAccount",
-            "S",
             "Result",
-            "ok",
-            "err",
             "Ok",
             "Err",
             "volume_row",
             "trim_one",
             "id",
-            "t",
         ] {
             assert!(
                 names.contains(expected),
                 "missing self-declared name {expected}"
             );
         }
-        assert!(
-            !names.contains("x") && !names.contains("s"),
-            "a function's VALUE parameter is a local binder, not a module-wide declaration"
-        );
+        for parameter in ["x", "s", "S", "ok", "err", "t"] {
+            assert!(
+                !names.contains(parameter),
+                "local parameter {parameter} leaked into module scope"
+            );
+        }
     }
 
     /// A coproduct may be spaced out. `std.measure`'s `Dimension` puts blank lines
@@ -1058,8 +1037,8 @@ pub(crate) mod bare_reference_scanner_tests {
         );
         assert!(names.contains("List"), "the alias itself is declared here");
         assert!(
-            names.contains("element"),
-            "its type parameter is bound here"
+            !names.contains("element"),
+            "the alias binds its own type parameter"
         );
         assert!(
             !names.contains("FreeMonoid"),
@@ -3605,44 +3584,14 @@ pub enum CompileDiagnosticCensus {
     NotRunnable(String),
 }
 
-// STEP 0 COST COUNTERS (census cost-shape scoping — measurement only, no behavior change).
-// Process-wide, atomic, read/reset through the pub fns in emit_host; a receipt is
-// process-differential (deltas around calls in one process).
-// What each one sees is the point of each one:
-//  * INDEX_CLONES / INDEX_CLONED_ENTRIES — every `build_module_path_index` call deep-clones
-//    the whole corpus-keyed module-path index (one String key + one String path per corpus
-//    module, allocated fresh per clone). The index itself is memoized (MODULE_PATH_INDEX_CACHE);
-//    these count what the memo does NOT remove: the per-call materialization of its bytes.
-//  * SHARED_VEC_CLONES / SHARED_VEC_LEN — the scratch route clones the process-shared index's
-//    corpus-length Vec<Rc<SourceFile>> per census call (Rc bumps, but corpus-length per call).
-//  * DISK_READS / DISK_READ_BYTES — every actual fs::read_to_string the census's resolve path
-//    performs (the import-closure seeds). These are the "files and bytes materialized per call"
-//    the census is accused of paying corpus-scale for; the counters settle whether that
-//    accusation is closure-scale or corpus-scale with numbers, not adjectives.
 pub static CENSUS_COST_INDEX_CLONES: std::sync::atomic::AtomicU64 =
     std::sync::atomic::AtomicU64::new(0);
 pub static CENSUS_COST_INDEX_CLONED_ENTRIES: std::sync::atomic::AtomicU64 =
-    std::sync::atomic::AtomicU64::new(0);
-pub static CENSUS_COST_SHARED_VEC_CLONES: std::sync::atomic::AtomicU64 =
-    std::sync::atomic::AtomicU64::new(0);
-pub static CENSUS_COST_SHARED_VEC_LEN: std::sync::atomic::AtomicU64 =
     std::sync::atomic::AtomicU64::new(0);
 pub static CENSUS_COST_DISK_READS: std::sync::atomic::AtomicU64 =
     std::sync::atomic::AtomicU64::new(0);
 pub static CENSUS_COST_DISK_READ_BYTES: std::sync::atomic::AtomicU64 =
     std::sync::atomic::AtomicU64::new(0);
-/// Times the underlay identity proof REFUSED -- i.e. a scratch tried to read the pool out of its
-/// underlay and was denied, with the refusal PROPAGATED (`?`), not swallowed and not downgraded to
-/// "build it yourself". Zero is the expected value for a census call; a nonzero count means either
-/// the pool drifted (the correct refusal, and the census call surfaces it as NotRunnable) or the
-/// proof is wrong about a legitimate scratch (which would be a loud red, not a silent loss of the
-/// fix, because the refusal propagates). `census_cost_step0_measurement` asserts it at zero over
-/// the warm series (a local cargo test, not a required-path gate -- see that file's
-/// execution-locus block), and cli_run's own `underlay_identity_proof_tests` drives it nonzero on
-/// drifted facts -- which is what keeps the proof from being code that never runs.
-pub static CENSUS_COST_IDENTITY_REFUSALS: std::sync::atomic::AtomicU64 =
-    std::sync::atomic::AtomicU64::new(0);
-
 /// One supplied module of a [`compile_dag_multi_module_fixture`] manifest: the path the compile
 /// sees and the exact bytes at it. Both are AUTHORED BY THE FIXTURE — nothing here is read from
 /// the checkout, which is the whole reason this instrument can answer a question about name
@@ -4614,49 +4563,17 @@ fn workspace_relative_entry_path(path: &str) -> String {
     norm
 }
 
-/// The scratch-index tests distinguish independent scans even if the files agree.
-#[cfg(test)]
-pub(crate) fn next_facts_build_id() -> u64 {
-    static NEXT: AtomicU64 = AtomicU64::new(1);
-    NEXT.fetch_add(1, Ordering::Relaxed)
-}
-
 /// Pre-built `import_resolution_facts` / `module_declaration_facts` rows for one pool-root
 /// set. Built once per `MultiEntryIndex` / resolve pass so closure queries do not re-scan the
 /// corpus on every `resolve_transitively` call (Phase 1 perf receipt, gunbc.design_argument::minimize_redundancy).
 #[derive(Clone)]
 pub struct ModuleGraphFactsLive {
-    /// Only the scratch underlay proof needs to distinguish a clone from another scan.
-    #[cfg(test)]
-    pub(crate) build_id: u64,
-    pub(crate) nodes: Vec<ModuleDeclarationFactRaw>,
     pub(crate) adjacency: HashMap<String, Vec<String>>,
     // Workspace-relative paths of `nodes`, precomputed once per facts build: the
     // membership question is asked per ENTRY on the resolve path (see
     // `resolve_transitively`), so deriving it per call would rebuild an O(corpus)
     // set per entry (bare-minimum-cost, gunbc.design_argument::how_to_work).
     pub(crate) declared_paths: HashSet<String>,
-    // SELECTION-ONLY tier: `adjacency` above PLUS strict-tier (Qualified + UniqueBare)
-    // reference-derived edges for import-less files, and the import-less files the reference
-    // producer could not answer for (`reference_unaccounted`).
-    // The host `entry_file_touched` decider that also read this tier
-    // (`entry_file_touched_via_import_closure`) was deleted in read-set convergence P0
-    // (gunbc.plans.read_set_convergence C4/C6: zero callers); the tier's live consumer is
-    // the reference-only schedule-edge fold (`reference_only_direct_import_paths`).
-    //
-    // Loader closures use import edges and strictly resolve everything they reach.
-    // Unioning reference edges into it grew the mock-corpus precompute closure until it pulled
-    // `dag/` modules importing `v2.*` into a dag-only pool where those imports cannot resolve
-    // (82 keys to a hard failure). Selection wants maximum precision; the loader wants a safe
-    // superset over a pool it can resolve.
-    //
-    // Produced on demand at the grain demanded -- see `ReferenceSelectionTier`.
-    pub(crate) selection: Rc<ReferenceSelectionTier>,
-    // Reverse of `build_import_adjacency`'s internal `module_to_path`: declared module name by
-    // repo path, built once per facts build. Read by the discovery witness run loop (a witness
-    // entry with no module identity refuses rather than fabricating a `DeclarationRef`) and by
-    // `declared_source_refs_axis_for_entry`, which used to rebuild this same map per entry.
-    pub(crate) path_to_module: HashMap<String, String>,
     // The producers skip an unreadable file at scan time, so a vanished module would be
     // indistinguishable from an absent one; every recorded refusal stops the build
     // (`refuse_on_module_graph_read_refusals`) rather than being absorbed (operator review
@@ -4665,49 +4582,6 @@ pub struct ModuleGraphFactsLive {
     // the facts read it, and keeping it only widened the cross-worker snapshot payload (gunbc
     // Cut 4).
     pub(crate) read_refusals: Vec<(String, String)>,
-}
-
-#[cfg(test)]
-static MODULE_GRAPH_FACTS_BUILD_COUNT: std::sync::atomic::AtomicUsize =
-    std::sync::atomic::AtomicUsize::new(0);
-
-#[cfg(test)]
-pub(crate) fn reset_module_graph_facts_build_count_for_test() {
-    MODULE_GRAPH_FACTS_BUILD_COUNT.store(0, std::sync::atomic::Ordering::SeqCst);
-}
-
-#[cfg(test)]
-pub(crate) fn module_graph_facts_build_count_for_test() -> usize {
-    MODULE_GRAPH_FACTS_BUILD_COUNT.load(std::sync::atomic::Ordering::SeqCst)
-}
-
-#[cfg(test)]
-mod shared_cache_collision_guard_tests {
-    use super::check_module_source_identity_map;
-
-    // Collision-honesty receipt (union-resolve §6.3): the shared typed-module cache's
-    // source-identity guard fails LOUD when one module name resolves from two declaring files
-    // in a process, and stays green when the same file is re-seen through many import paths.
-    // This is the guard exercised by execution with a red control — not an inert wall.
-    #[test]
-    fn source_identity_flags_coresidence_collision_but_allows_reexport() {
-        let mut reg = std::collections::HashMap::new();
-        // First sight records the identity.
-        assert!(check_module_source_identity_map(&mut reg, "std.foo", "dag/std/foo.dag").is_ok());
-        // GREEN control: the SAME module reached again (a legitimate re-export / second
-        // import path) is benign — one authority, many hops — so no error.
-        assert!(check_module_source_identity_map(&mut reg, "std.foo", "dag/std/foo.dag").is_ok());
-        // A distinct name from a distinct file is fine.
-        assert!(check_module_source_identity_map(&mut reg, "std.bar", "dag/std/bar.dag").is_ok());
-        // RED control: the same name from a DIFFERENT declaring file is the co-residence
-        // surprise — a loud typed error, never a silently divergent resolution.
-        let err = check_module_source_identity_map(&mut reg, "std.foo", "src/v2/std/foo.dag")
-            .expect_err("a colliding module name from a second file must fail closed");
-        assert!(
-            err.contains("co-residence collision") && err.contains("std.foo"),
-            "collision error must name the module and the seam: {err}"
-        );
-    }
 }
 
 thread_local! {
@@ -4726,38 +4600,6 @@ impl ModuleGraphFactsLive {
     /// the set precomputed at facts build.
     pub(crate) fn declares_repo_path(&self, rel: &str) -> bool {
         self.declared_paths.contains(rel)
-    }
-
-    /// The dotted module names `importer_repo_path` depends on ONLY through a strict-tier
-    /// reference edge (`selection_adjacency` minus `adjacency`) — i.e. the direct-import term
-    /// a stripped (no `import` line) module is otherwise missing from its typed-module content
-    /// key (gunbc.design_argument::single_authority: consumes the same `selection_adjacency` authority affected-set selection
-    /// already reads; no second reference-edge producer). For an import-bearing file it
-    /// returns the modules it reaches by qualified reference (bare names there are lexically bound) WITHOUT importing them;
-    /// its declared imports are already covered by `resolved.resolved_imports`.
-    /// Workspace-relative repo paths `importer_repo_path` depends on ONLY through a strict-tier
-    /// reference edge (`selection_adjacency` minus `adjacency`). The path-grain authority
-    /// `selection_adjacency` already carries; module names are derived only for diagnostics.
-    pub(crate) fn reference_only_direct_import_paths(
-        &self,
-        importer_repo_path: &str,
-    ) -> Vec<String> {
-        let import_targets: HashSet<&str> = self
-            .adjacency
-            .get(importer_repo_path)
-            .into_iter()
-            .flatten()
-            .map(|s| s.as_str())
-            .collect();
-        let mut out: Vec<String> = self
-            .selection
-            .strict_reference_targets(importer_repo_path)
-            .into_iter()
-            .filter(|p| !import_targets.contains(p.as_str()))
-            .collect();
-        out.sort();
-        out.dedup();
-        out
     }
 }
 
@@ -4787,49 +4629,38 @@ fn resolve_transitively_bfs_legacy(
 }
 
 fn resolve_transitively(
-    entry_sources: Vec<Rc<v1_compiler_compile::SourceFile>>,
-    index: &ModuleSourceIndex,
-    facts: &ModuleGraphFactsLive,
+    entry: Rc<v1_compiler_compile::SourceFile>,
+    index: &MultiEntryIndex,
 ) -> Result<Vec<Rc<v1_compiler_compile::SourceFile>>, String> {
-    let mut path_lookup = path_to_source_lookup(index);
-    for entry in &entry_sources {
-        let rel = workspace_relative_entry_path(&entry.path);
-        path_lookup.entry(rel).or_insert_with(|| entry.clone());
-        path_lookup
-            .entry(entry.path.clone())
-            .or_insert_with(|| entry.clone());
-    }
-
-    let mut all_paths: BTreeSet<String> = BTreeSet::new();
-    for entry in &entry_sources {
-        let entry_rel = workspace_relative_entry_path(&entry.path);
-        // An entry the facts pool does not declare has NO import edges in the adjacency — the
-        // scan never saw it, not because it imports nothing. Answering with the entry-only
-        // closure would silently drop its imports and surface as `unresolved import` on modules
-        // that exist (the interp_recorded fixture-witness dark red, masked since the facts
-        // repoint in #6210). Refuse, never narrow (gunbc.design_argument::fail_closed).
-        if !facts.declares_repo_path(&entry_rel) {
-            return Err(format!(
-                "import_closure_live: entry '{entry_rel}' has no provenance in the \
+    let facts = &index.module_graph_facts;
+    let entry_rel = workspace_relative_entry_path(&entry.path);
+    if !facts.declares_repo_path(&entry_rel) {
+        return Err(format!(
+            "import_closure_live: entry '{entry_rel}' has no provenance in the \
                  module-graph facts pool (outside every source root, or missing a \
                  module declaration), so its import closure cannot be derived \
                  (fail-closed); pass a --source-root that covers the entry — the \
                  module universe is workspace-anchored"
-            ));
-        }
-        for path in import_closure_live_paths_with_facts(&entry_rel, facts) {
-            all_paths.insert(workspace_relative_repo_path(&path));
-        }
+        ));
     }
 
-    let mut result = Vec::with_capacity(all_paths.len());
-    for path in all_paths {
-        let sf = path_lookup.get(&path).cloned().ok_or_else(|| {
-            format!(
+    let paths = import_closure_live_paths_with_facts(&entry_rel, facts);
+    let lookup = pool_path_lookup(index);
+    let mut result = Vec::with_capacity(paths.len());
+    for path in paths {
+        match lookup.get(&path) {
+            Some(source) => result.push(source.clone()),
+            None if path == entry_rel => result.push(entry.clone()),
+            None => return Err(format!(
                 "import_closure_live: closure path '{path}' has no provenance in module index (fail-closed)"
-            )
-        })?;
-        result.push(sf);
+            )),
+        }
+    }
+    if !result
+        .iter()
+        .any(|source| source.path == entry.path || same_canonical_file(&source.path, &entry.path))
+    {
+        result.push(entry);
     }
     result.sort_by(|a, b| a.path.cmp(&b.path));
     Ok(result)
@@ -5805,29 +5636,6 @@ pub fn compile_emission_over(request: &CompileRequest, residency: IndexResidency
 }
 
 #[cfg(any(test, feature = "test_hooks"))]
-fn load_declared_import_closure_sources(
-    index: &MultiEntryIndex,
-    entry_path: &str,
-) -> Result<Vec<Rc<v1_compiler_compile::SourceFile>>, String> {
-    let entry_source = entry_source_from_index_or_disk(&index.source_files, entry_path)?;
-    let rel_path = entry_source.path.clone();
-    let mut sources = resolve_transitively(
-        vec![entry_source.clone()],
-        &index.source_files,
-        &index.module_graph_facts,
-    )?;
-    if !sources
-        .iter()
-        .any(|s| s.path == rel_path || same_canonical_file(&s.path, &rel_path))
-    {
-        sources.push(entry_source);
-    }
-    sources.sort_by(|a, b| a.path.cmp(&b.path));
-    sources.dedup_by(|a, b| a.path == b.path);
-    Ok(sources)
-}
-
-#[cfg(any(test, feature = "test_hooks"))]
 /// Pool-scoped variant: builds the module index from `pool_roots` but compiles only
 /// the entry's declared import-edge closure. Use a tmp-root overlay (primary-precedence
 /// root[0]) when simulating a stripped entry so pool membership can affect resolution
@@ -5845,43 +5653,14 @@ pub fn compile_declared_import_closure_only_with_pool(
             content: content.to_string(),
         })]
     } else {
-        load_declared_import_closure_sources(&index, entry_path)?
+        let entry = entry_source_from_index_or_disk(&index.source_files, entry_path)?;
+        let mut sources = resolve_transitively(entry, &index)?;
+        sources.dedup_by(|a, b| a.path == b.path);
+        sources
     };
     Ok(v1_compiler_compile::compile_to_resolved(Rc::new(
         sources.into(),
     )))
-}
-
-/// A file's bare-reference candidates for the bare-provider gate, read from the file's FULL
-/// parse by the one structural reference walk (`entry_resolve::parsed_file_references` over
-/// `collect_node_refs`) -- never from its bytes.
-///
-/// WHY NOT A SCANNER: a byte scanner has no grammar, so it cannot tell a reference from a
-/// keyword-like production head, a label, a field, a record key or a binder. It read every
-/// service operation's `response { .. }` block as a bare reference to `response`, and once a
-/// top-level `fn response` entered the pool (#12421) every such file refused as an
-/// unimported provider or AMBIGUOUS; renaming the fn (#12381, #12542) only moved the
-/// collision. Each binder form it learned (`let`, arrow lambdas, pattern leaves, assignment
-/// targets) was a second, weaker copy of a production the parser already owns.
-struct BareCandidates {
-    /// Free names at a position other than a dotted head: variables, callees, record literal
-    /// types, variant pattern constructors, type annotations.
-    names: BTreeSet<String>,
-    /// Unbound callees. The pull discriminator: the census strips fn bodies, so a 0-arg fn and
-    /// a type alias share a census shape, but only the fn is called.
-    call_position: BTreeSet<String>,
-    /// Names with at least one occurrence that is NOT a callee (`BarePositions::non_call`, plus
-    /// authored types and dotted heads). `call_position` minus this set is the names used ONLY
-    /// as callees.
-    non_call: BTreeSet<String>,
-    /// Field chains and method-call chains (`cron.Tab.List` in `cron.Tab.List()`): a SERVICE
-    /// reference's prefix is a services-census key (`cron.Tab`, `llm.Codex`) with no module
-    /// spelling, so the consumer tries each dot-prefix against the services census.
-    dotted_chains: BTreeSet<String>,
-    /// Free variables that head a chain or a method receiver and are not module-path roots.
-    dotted_heads: BTreeSet<String>,
-    /// Names this module binds for itself (`module_self_bound_names`), never a reference out.
-    self_declared: BTreeSet<String>,
 }
 
 /// One demanded file's reference reading, parsed once per index (see
@@ -5893,20 +5672,6 @@ fn parsed_file_references_of(
     let file = workspace_relative_repo_path(&sf.path);
     if let Some(hit) = index.parsed_references.borrow().get(&file) {
         return hit.clone();
-    }
-    // The same identity fact the census read-throughs rest on, so the same gate: reading a
-    // per-file parse out of the underlay is answering a question about THE POOL from a pool the
-    // caller must prove it shares. A refusal PROPAGATES via `?` -- it does not fall through to
-    // parsing it here -- because reading a pool you cannot prove you share is the failure this
-    // overlay exists to prevent, and gunbc.design_argument::fail_closed fail-closed means refusing loudly (the builtin reports
-    // the located Err, the census reports NotRunnable, CI goes red) rather than proceeding on a
-    // guess. The pre-underlay behavior of parsing it here is what an index with NO underlay
-    // still does; that path is the `Ok(None)` branch of the gate, not a refusal.
-    #[cfg(test)]
-    if let Some(base) = scratch_underlay_if_proven(index)? {
-        if let Some(hit) = base.parsed_references.borrow().get(&file) {
-            return hit.clone();
-        }
     }
     let module_names = pool_module_names(index);
     let self_module = extract_module_path(&sf.content).unwrap_or_default();
@@ -5966,40 +5731,6 @@ fn pool_path_lookup(
         .clone()
 }
 
-#[cfg(test)]
-fn bare_candidates_from_source(
-    path: &str,
-    content: &str,
-    referencing_module: &str,
-    module_names: &HashSet<String>,
-) -> Result<BareCandidates, String> {
-    entry_resolve::parsed_file_references(path, content, referencing_module, module_names)
-        .map(|refs| bare_candidates_from_references(&refs))
-}
-
-#[cfg(test)]
-fn bare_candidates_from_references(refs: &entry_resolve::ParsedFileReferences) -> BareCandidates {
-    let dotted_chains = refs
-        .chains
-        .iter()
-        .chain(refs.positions.method_chains.iter())
-        .map(|chain| chain.join("."))
-        .collect();
-    let mut names = refs.positions.undotted.clone();
-    names.extend(refs.authored_types.iter().cloned());
-    let mut non_call = refs.positions.non_call.clone();
-    non_call.extend(refs.authored_types.iter().cloned());
-    non_call.extend(refs.positions.dotted_heads.iter().cloned());
-    BareCandidates {
-        names,
-        call_position: refs.positions.callees.clone(),
-        non_call,
-        dotted_chains,
-        dotted_heads: refs.positions.dotted_heads.clone(),
-        self_declared: refs.self_declared.clone(),
-    }
-}
-
 /// Each demanded row shares the index's source snapshots for its direct providers.
 /// Storing their transitive import closures here multiplied endpoints across rows
 /// (#gunbc.recurring_failure_mode.an_edge_index_spells_each_endpoint_once_per_occurrence::an_edge_index_spells_each_endpoint_once_per_occurrence).
@@ -6028,7 +5759,6 @@ fn extend_sources_via_demanded_edges(
         let file_rel = workspace_relative_repo_path(&source.path);
         for provider in build_both_closure_edge_index(index, source)?.iter() {
             let dep_rel = workspace_relative_repo_path(&provider.path);
-            let started = std::time::Instant::now();
             let paths = import_closure_from_adjacency(
                 &dep_rel,
                 &index.module_graph_facts.adjacency,
@@ -6037,10 +5767,10 @@ fn extend_sources_via_demanded_edges(
             if paths.is_empty() {
                 continue;
             }
-            resolve_stage_slot_add(|st| {
-                st.edge_index_closure_expand += started.elapsed().as_nanos();
-                st.edge_index_closure_expand_calls += 1;
-            });
+            #[cfg(test)]
+            index
+                .import_expansions
+                .set(index.import_expansions.get() + 1);
             for path in paths {
                 let rel = workspace_relative_repo_path(&path);
                 if known_paths.contains(&rel) {
@@ -6062,31 +5792,19 @@ fn extend_sources_via_demanded_edges(
     Ok(sources)
 }
 
-/// Return one demanded row. Scratch indexes may read a shared row only after
-/// proving the identity of the underlying pool.
 fn build_both_closure_edge_index(
     index: &MultiEntryIndex,
     source: &Rc<v1_compiler_compile::SourceFile>,
 ) -> Result<Rc<[Rc<v1_compiler_compile::SourceFile>]>, String> {
     let file = workspace_relative_repo_path(&source.path);
-    let lookup = |pool: &MultiEntryIndex| {
-        pool.both_closure_edges
-            .borrow()
-            .as_ref()?
-            .ref_out
-            .get(&file)
-            .cloned()
-    };
-    if let Some(row) = lookup(index) {
+    if let Some(row) = index
+        .both_closure_edges
+        .borrow()
+        .as_ref()
+        .and_then(|edges| edges.ref_out.get(&file).cloned())
+    {
         return Ok(row);
     }
-    #[cfg(test)]
-    if let Some(base) = scratch_underlay_if_proven(index)? {
-        if let Some(row) = lookup(&base) {
-            return Ok(row);
-        }
-    }
-    let ref_started = std::time::Instant::now();
     let refs = parsed_file_references_of(index, source).map_err(|cause| {
         format!(
             "reference_closure: '{file}' has no readable reference set (cause={cause}); its \
@@ -6108,18 +5826,9 @@ fn build_both_closure_edge_index(
         direct.push(dep.clone());
     }
     let providers: Rc<[_]> = direct.into();
-    resolve_stage_slot_add(|st| st.edge_index_ref_half += ref_started.elapsed().as_nanos());
-    let publish_started = std::time::Instant::now();
     let mut slot = index.both_closure_edges.borrow_mut();
-    let edges = slot.get_or_insert_with(|| {
-        resolve_stage_slot_add(|st| st.edge_index_builds += 1);
-        BothClosureEdgeIndex::default()
-    });
+    let edges = slot.get_or_insert_with(BothClosureEdgeIndex::default);
     edges.ref_out.insert(file, providers.clone());
-    resolve_stage_slot_add(|st| {
-        st.edge_index_source_files += 1;
-        st.edge_index_publish += publish_started.elapsed().as_nanos();
-    });
     Ok(providers)
 }
 
@@ -6386,7 +6095,7 @@ mod closure_edge_demand_tests {
         ]);
         let index = fixture.index();
         let (graph, _) =
-            resolve_entry_with_parse_cache(&index, &fixture.0.join("entry.dag").to_string_lossy())
+            resolve_entry_with_index(&index, &fixture.0.join("entry.dag").to_string_lossy())
                 .expect("qualified provider is on the reference-closure fixpoint");
         let blocking: Vec<String> = graph
             .diagnostics
@@ -6433,7 +6142,7 @@ mod closure_edge_demand_tests {
         ]);
         let index = fixture.index();
         let outcome =
-            resolve_entry_with_parse_cache(&index, &fixture.0.join("entry.dag").to_string_lossy());
+            resolve_entry_with_index(&index, &fixture.0.join("entry.dag").to_string_lossy());
         let (graph, _) = outcome.expect("qualified provider must resolve");
         let all_diags: Vec<String> = graph
             .diagnostics
@@ -6470,7 +6179,7 @@ mod closure_edge_demand_tests {
         )]);
         let index = fixture.index();
         let outcome =
-            resolve_entry_with_parse_cache(&index, &fixture.0.join("entry.dag").to_string_lossy());
+            resolve_entry_with_index(&index, &fixture.0.join("entry.dag").to_string_lossy());
         let err = match outcome {
             Err(e) => e,
             Ok((graph, _)) => graph
@@ -6498,7 +6207,7 @@ mod closure_edge_demand_tests {
         )]);
         let index = fixture.index();
         let outcome =
-            resolve_entry_with_parse_cache(&index, &fixture.0.join("entry.dag").to_string_lossy());
+            resolve_entry_with_index(&index, &fixture.0.join("entry.dag").to_string_lossy());
         let err = match outcome {
             Err(e) => e,
             Ok((graph, _)) => graph
@@ -6540,10 +6249,8 @@ mod closure_edge_demand_tests {
             ),
         ]);
         let index = fixture.index();
-        let outcome = resolve_entry_with_parse_cache(
-            &index,
-            &fixture.0.join("ambient.dag").to_string_lossy(),
-        );
+        let outcome =
+            resolve_entry_with_index(&index, &fixture.0.join("ambient.dag").to_string_lossy());
         let err = match outcome {
             Err(e) => e,
             Ok((graph, _)) => graph
@@ -6591,7 +6298,7 @@ mod closure_edge_demand_tests {
         ]);
         let index = fixture.index();
         let (graph, _) =
-            resolve_entry_with_parse_cache(&index, &fixture.0.join("entry.dag").to_string_lossy())
+            resolve_entry_with_index(&index, &fixture.0.join("entry.dag").to_string_lossy())
                 .expect("builtin get must not fail host resolve because a census get exists");
         let blocking: Vec<String> = graph
             .diagnostics
@@ -6633,7 +6340,7 @@ mod closure_edge_demand_tests {
         ]);
         let index = fixture.index();
         let outcome =
-            resolve_entry_with_parse_cache(&index, &fixture.0.join("entry.dag").to_string_lossy());
+            resolve_entry_with_index(&index, &fixture.0.join("entry.dag").to_string_lossy());
         let err = match outcome {
             Err(e) => e,
             Ok((graph, _)) => graph
@@ -6666,7 +6373,7 @@ mod closure_edge_demand_tests {
         ]);
         let index = fixture.index();
         let outcome =
-            resolve_entry_with_parse_cache(&index, &fixture.0.join("entry.dag").to_string_lossy());
+            resolve_entry_with_index(&index, &fixture.0.join("entry.dag").to_string_lossy());
         let err = match outcome {
             Err(e) => e,
             Ok((graph, _)) => graph
@@ -6705,7 +6412,7 @@ mod closure_edge_demand_tests {
         ]);
         let index = fixture.index();
         let (graph, _) =
-            resolve_entry_with_parse_cache(&index, &fixture.0.join("entry.dag").to_string_lossy())
+            resolve_entry_with_index(&index, &fixture.0.join("entry.dag").to_string_lossy())
                 .expect(
                     "kernel empty_map must not fail host resolve because a census empty_map exists",
                 );
@@ -6743,7 +6450,7 @@ mod closure_edge_demand_tests {
         )]);
         let index = fixture.index();
         let (graph, _) =
-            resolve_entry_with_parse_cache(&index, &fixture.0.join("entry.dag").to_string_lossy())
+            resolve_entry_with_index(&index, &fixture.0.join("entry.dag").to_string_lossy())
                 .expect("kernel empty_map must inhabit a Map type alias");
         let blocking: Vec<String> = graph
             .diagnostics
@@ -6769,7 +6476,7 @@ mod closure_edge_demand_tests {
         )]);
         let index = fixture.index();
         let outcome =
-            resolve_entry_with_parse_cache(&index, &fixture.0.join("entry.dag").to_string_lossy());
+            resolve_entry_with_index(&index, &fixture.0.join("entry.dag").to_string_lossy());
         let err = match outcome {
             Err(e) => e,
             Ok((graph, _)) => graph
@@ -6994,12 +6701,11 @@ mod closure_edge_demand_tests {
             workspace_relative_repo_path(&provider.path),
             vec![workspace_relative_repo_path(&mid.path)],
         );
-        let before = resolve_stage_totals().edge_index_closure_expand_calls;
+        let before = index.import_expansions.get();
         let files =
             extend_sources_to_both_closure_fixpoint(vec![first.clone(), second.clone()], &index)
                 .unwrap();
-        let after = resolve_stage_totals().edge_index_closure_expand_calls;
-        assert_eq!(after - before, 1);
+        assert_eq!(index.import_expansions.get() - before, 1);
         assert_eq!(files.len(), 4);
         for (file, expected) in files.iter().zip([&first, &mid, &provider, &second]) {
             assert!(Rc::ptr_eq(file, expected));
@@ -7085,7 +6791,6 @@ fn extend_with_layout_ancestor_declarers(
     mut sources: Vec<Rc<v1_compiler_compile::SourceFile>>,
     mei: &MultiEntryIndex,
 ) -> Vec<Rc<v1_compiler_compile::SourceFile>> {
-    let started = std::time::Instant::now();
     let mut present: HashSet<String> = sources
         .iter()
         .map(|source| workspace_relative_repo_path(&source.path))
@@ -7111,10 +6816,8 @@ fn extend_with_layout_ancestor_declarers(
             modules.push(declared);
         }
     }
-    let mut probes = 0u128;
     for module in modules {
         for (dot, _) in module.match_indices('.') {
-            probes += 1;
             let Some(ancestor) = mei.source_files.get(&module[..dot]) else {
                 // An absent intermediate does not cut off its own ancestors: the loop keeps going,
                 // exactly as the acquisition's ancestor demand keeps going.
@@ -7125,10 +6828,6 @@ fn extend_with_layout_ancestor_declarers(
             }
         }
     }
-    resolve_stage_slot_add(|st| {
-        st.load_layout_ancestor_closure += started.elapsed().as_nanos();
-        st.load_layout_ancestor_probes += probes;
-    });
     sources
 }
 
@@ -7143,12 +6842,7 @@ pub(crate) fn extend_sources_to_both_closure_fixpoint(
     let mut expanded = HashSet::new();
     loop {
         let before = sources.len();
-        let pool_started = std::time::Instant::now();
         sources = extend_sources_via_demanded_edges(sources, mei, &mut expanded)?;
-        resolve_stage_slot_add(|s| {
-            s.load_pool_reference_closure += pool_started.elapsed().as_nanos();
-            s.load_fixpoint_rounds += 1;
-        });
         sources = extend_with_layout_ancestor_declarers(sources, mei);
         sources.sort_by(|a, b| a.path.cmp(&b.path));
         sources.dedup_by(|a, b| a.path == b.path);
@@ -8048,104 +7742,18 @@ pub(crate) fn reset_process_shared_index_for_test() {
     });
 }
 
-/// Per-file parse memo for `resolved_graph_from_sources_with_index`.
-
-#[derive(Clone)]
-pub(crate) struct ParseCacheEntry {
-    parse_result: Rc<v1_compiler_parse::ParseResult>,
-    newline_index: Rc<NewlineIndex>,
-}
-
 pub struct MultiEntryIndex {
     /// Opaque identity of THIS index, minted at construction (see `next_index_generation`).
     generation: u64,
     source_files: ModuleSourceIndex,
     module_graph_facts: ModuleGraphFactsLive,
-    /// Per-index typed results, keyed by the typed-module CONTENT key
-    /// (`std.interface_summary.typed_module_key`: module source hash ⊕ direct-import
-    /// interface hashes ⊕ compiler identity) — never by authored module name. The
-    /// content key is the soundness license for eviction (PR-β) and the S2b-ready
-    /// backend shape (cross-entry-typed-module-memo-sketch (deleted) gunbc.design_argument::goal_safe_efficient_predictable, operator-signed
-    /// 2026-07-16); within one process it also makes a same-name/different-file
-    /// collision structurally unable to serve the wrong typecheck (the name-keyed
-    /// store relied on `module_source_identity` failing loud instead).
-    typed_module_cache:
-        RefCell<std::collections::HashMap<String, Rc<v1_compiler_infer::TypecheckModuleResult>>>,
-    /// Counted evictions from the host-budget-derived typed-cache entry cap (width=1
-    /// drain accumulation lane). Each eviction is a typed, located diagnostic — never
-    /// a silent widen (gunbc.design_argument::fail_closed).
-    typed_cache_evictions: Cell<u64>,
-    /// Content keys the cap has evicted from this index — the governor's memory of its own
-    /// evictions, consulted on the next miss so a recompute of previously-evicted work is
-    /// countable as a READMISSION rather than folded into ordinary misses. Carried in the
-    /// stall refusal's observation (`gunbc.host.memory_stall_refusal`) so an operator reading
-    /// the refusal can see whether the typed cache was implicated in the treadmill.
-    typed_cache_evicted_keys: RefCell<std::collections::HashSet<String>>,
-    /// Count of misses whose key was previously evicted from this index (see above).
-    typed_cache_readmissions: Cell<u64>,
-    /// The open stall-observation window for this index (`gunbc.host.memory_stall_refusal`):
-    /// the wall instant and counter values the current window started at. Rolls forward on
-    /// every admissible verdict, so an hour of quiet history can never dilute a fresh
-    /// treadmill.
-    memory_stall_window: RefCell<Option<MemoryStallWindowStart>>,
-    /// Host-budget-derived typed-cache entry cap, sampled ONCE for this index's
-    /// lifetime — a run-start fact, never re-read per insert. Re-deriving the cap
-    /// from a live, host-shared signal (`/proc/meminfo MemAvailable`, then the fallback
-    /// when no private cgroup memory limit was discoverable — since deleted, such a host
-    /// now refuses) on every insert was the 2026-07-21 fleet OOM incident: the cap chased the host's real-time noise
-    /// across every co-resident session, and each eviction's recompute-on-miss
-    /// added the exact memory pressure the cap exists to relieve — a thrashing
-    /// feedback loop, not a bound. `OnceCell` gives lazy single-sample semantics
-    /// so index construction stays free of the governor read for callers that
-    /// never touch the typed cache.
-    typed_module_cache_cap: std::cell::OnceCell<Result<usize, String>>,
-    /// Source-content hashes by file path, recorded in the parse loop (where the
-    /// `SourceFile.content` is in hand) — the source-hash key term for
-    /// `typed_module_content_key`. A reconcile of a module whose file never passed
-    /// the parse loop is a fail-closed error, never a silently keyless entry.
-    source_hash_by_file: RefCell<std::collections::HashMap<String, String>>,
-    /// Per-index module-to-source collision registry.
-    module_source_identity: RefCell<std::collections::HashMap<String, String>>,
-    /// Per-index intern table — paired with `parse_cache` on this worker (never shared).
-    intern_table: RefCell<Rc<InternTable>>,
-    parse_cache: RefCell<std::collections::HashMap<String, ParseCacheEntry>>,
-    normalize_diag_cache: RefCell<std::collections::HashMap<String, Rc<im::Vector<Rc<ErrorNode>>>>>,
-    /// The source roots this index was built from — the tree identities behind the
-    /// per-tree bare census layers (a module's bare-name universe is its own tree).
-    source_roots: Vec<String>,
-    /// Parse-grade pool snapshot (every indexed module parsed once, with pool-wide
-    /// newline indexes) — the shared input of the per-tree bare layers below.
-    /// Entry-independent, built once per process.
-    pool_parse: RefCell<Option<Rc<PoolParse>>>,
-    /// The heads name index over `pool_parse` (`entry_resolve::reference_pool_names_for_index`):
-    /// a fact of this index, demanded per out-of-tree bare name, so derived once here.
-    reference_pool_names: RefCell<Option<Rc<entry_resolve::ReferencePoolNames>>>,
-    /// Per-source-root full census (bare + qualified + services) over that root's
-    /// pool modules — the SAME-TREE bare layer underlaid beneath a module's closure
-    /// census when it typechecks (bare = own tree; cross-tree bare reach stays
-    /// refused). Keyed by source root, built lazily.
-    tree_bare_census: RefCell<std::collections::HashMap<String, Rc<SymbolIndex>>>,
-    /// Memo: normalized entry path → name-derived closure sources. The bare-
-    /// reference fixpoint (`extend_sources_to_both_closure_fixpoint`) is pure
-    /// for a fixed pool; witnesses sharing an entry file within one floor worker
-    /// reused the loader without this and re-paid the #6848 walk each time.
-    entry_closure_sources: RefCell<HashMap<String, Vec<Rc<v1_compiler_compile::SourceFile>>>>,
     /// Memo of the ONE demanded-edge index this index built
     /// (`build_both_closure_edge_index`). The whole-pool fill that used to answer
     /// every row (`whole_pool_closure_edge_index`) was the census's, and is retired
     /// with it: a claim run now asks for the edges its entry demanded, never for every row.
     both_closure_edges: RefCell<Option<BothClosureEdgeIndex>>,
-    /// Fixture-scratch read-through: the process-shared index. Writes stay on this index.
     #[cfg(test)]
-    scratch_underlay: RefCell<Option<Rc<MultiEntryIndex>>>,
-    /// Memoized verdict of `scratch_underlay_identity_proof` for THIS scratch: `None` = not yet
-    /// computed, `Some(None)` = proven, `Some(Some(reason))` = refused. Memoized because the
-    /// proof walks the corpus by pointer and one of the five read-throughs
-    /// (`parsed_file_references_of`) runs once per DEMANDED FILE -- recomputing it per file would
-    /// cost more than the read-through saves. A scratch is per census call, so it is one proof
-    /// per call.
-    #[cfg(test)]
-    underlay_identity: RefCell<Option<Option<String>>>,
+    import_expansions: Cell<usize>,
     /// The pool's declared module paths, as the set `parsed_bare_candidates` hands the reference
     /// walk so a chain whose prefix is a module path is read as a path, not a bare head. Derived
     /// once from `source_files`, which is fixed for the index's life.
@@ -8163,20 +7771,6 @@ pub struct MultiEntryIndex {
     /// this one value; the file's bytes and the pool's module names are fixed for the index's life.
     parsed_references:
         RefCell<HashMap<String, Result<Rc<entry_resolve::ParsedFileReferences>, String>>>,
-    // Per-process subject-digest → resolved-graph share, the ReferenceTier and the only
-    // tier of the resolved graph: it serves same-subject repeats within the process and is
-    // populated on first assembly. Without it, N same-subject resolves each retained an
-    // independent graph — the reconcile_assembly per-entry rerun receipt (resolve-split #6535).
-    resolved_graph_memo: RefCell<
-        HashMap<
-            String,
-            (
-                Rc<v1_compiler_compile::ResolvedGraph>,
-                Rc<HashMap<String, Rc<NewlineIndex>>>,
-                Rc<im::Vector<Rc<ErrorNode>>>,
-            ),
-        >,
-    >,
 }
 
 #[track_caller]
@@ -8212,16 +7806,6 @@ fn build_multi_entry_index_primary_precedence(source_roots: &[String]) -> MultiE
     )
 }
 
-/// Drop every assembled per-closure graph from the in-process share memo, leaving the
-/// per-module typed cache warm. Reproduces the production state after the compile-clean
-/// gate warms the shared index Ephemerally (D0.1): modules cached, no per-entry graph
-/// pin — so the next per-entry resolve misses the memo and takes reconcile's ALL-HITS
-/// probe, the path D0.2's schedule-key registration lives on.
-#[cfg(any(test, feature = "interp_test_witness"))]
-pub fn clear_resolved_graph_memo_for_test(index: &MultiEntryIndex) {
-    index.resolved_graph_memo.borrow_mut().clear();
-}
-
 /// Monotone per-process index identity.
 ///
 /// The manifest's subject must be minted by the thing that PRODUCED the facts, never handed in by
@@ -8232,440 +7816,6 @@ pub fn clear_resolved_graph_memo_for_test(index: &MultiEntryIndex) {
 fn next_index_generation() -> u64 {
     static NEXT: AtomicU64 = AtomicU64::new(1);
     NEXT.fetch_add(1, Ordering::Relaxed)
-}
-
-/// Proves the ONE fact every `scratch_underlay` read-through rests on: that a scratch's pool IS
-/// its underlay's pool, so answering a scratch's query from the underlay cannot answer a
-/// different question than the scratch would have answered for itself.
-///
-/// WHAT IT CHECKS, and why each half is needed:
-/// * every module path the scratch maps is the underlay's, BY `Rc` POINTER, not by content. The
-///   scratch's map is built by cloning the shared map, and this type is a persistent
-///   `im::HashMap<String, Rc<SourceFile>>`, so a clone hands out the SAME `Rc` allocations --
-///   pointer identity therefore means "the same pool", and a scratch whose entry was replaced
-///   with an equal-content-but-different value still fails. Comparing contents would be both
-///   slower and weaker: two independent scans of a pool that happens not to have changed agree
-///   on content while proving nothing about which scan the answer came from.
-/// * the graph facts carry the underlay's `build_id`. Facts are NOT shared by pointer because
-///   `ReferenceSelectionTier` has interior mutability (`OnceCell`/`RefCell` memos) and a scratch
-///   must not fill the shared index's caches -- so the pointer trick is unavailable there, and
-///   the minted build id is the release-live substitute: only a clone of the same build can share
-///   an id.
-///
-/// WHY THIS IS NOT ANOTHER `debug_assert_eq!`. It runs in `--release`, which is the only shape
-/// that exists here: every `claim_batch` build, and therefore every census call in CI, is
-/// `--release`. A `debug_assert_eq!` beside a pool read is a decoration -- it never executes
-/// where the thing it guards runs (gunbc.design_argument::guarantee_ladder, "a check whose forbidden state is expressible
-/// nowhere it runs is a decoration, green by construction and later cited as coverage"). It
-/// returns a located `Err` rather than panicking, so a drift makes the builtin refuse the way
-/// every other refusal here does instead of aborting the process.
-///
-/// COST: O(#pool files) pointer comparisons, once per census call (a scratch is built per call),
-/// against the ~336 ms a warm call takes -- and it is what lets the two read-throughs below
-/// delete the pool rebuilds instead of paying them.
-#[cfg(test)]
-pub(crate) fn scratch_underlay_identity_proof(
-    scratch: &MultiEntryIndex,
-    base: &MultiEntryIndex,
-) -> Result<(), String> {
-    if scratch.source_files.len() != base.source_files.len() {
-        CENSUS_COST_IDENTITY_REFUSALS.fetch_add(1, Ordering::Relaxed);
-        return Err(format!(
-            "scratch underlay identity refused: scratch maps {} module paths, its underlay maps {}",
-            scratch.source_files.len(),
-            base.source_files.len()
-        ));
-    }
-    for (path, source) in scratch.source_files.iter() {
-        match base.source_files.get(path) {
-            // Pointer equality, not `==`: see the doc. A missing key is drift too.
-            Some(base_source) if Rc::ptr_eq(source, base_source) => {}
-            Some(_) => {
-                CENSUS_COST_IDENTITY_REFUSALS.fetch_add(1, Ordering::Relaxed);
-                return Err(format!(
-                    "scratch underlay identity refused: {path} is a different source value than \
-                     the underlay's, so the underlay cannot answer for this scratch"
-                ));
-            }
-            None => {
-                CENSUS_COST_IDENTITY_REFUSALS.fetch_add(1, Ordering::Relaxed);
-                return Err(format!(
-                    "scratch underlay identity refused: scratch maps {path}, the underlay does not"
-                ));
-            }
-        }
-    }
-    if scratch.module_graph_facts.build_id != base.module_graph_facts.build_id {
-        CENSUS_COST_IDENTITY_REFUSALS.fetch_add(1, Ordering::Relaxed);
-        return Err(format!(
-            "scratch underlay identity refused: scratch's graph facts were built by scan {} and \
-             the underlay's by scan {}, so reading through would mix two scans of the pool",
-            scratch.module_graph_facts.build_id, base.module_graph_facts.build_id
-        ));
-    }
-    Ok(())
-}
-
-/// THE GATE EVERY UNDERLAY READ-THROUGH MUST PASS. Returns the underlay to read through, or
-/// `None` when this index has no underlay (an ordinary index, which simply answers for itself),
-/// or a located `Err` when the identity proof refused.
-///
-/// There are three read-throughs of `scratch_underlay` -- `pool_parse`,
-/// `parsed_file_references_of` and `build_both_closure_edge_index` -- and all three answer a
-/// question about THE POOL from the underlay's caches, so all three rest on the same fact and all
-/// three go through here. (The census's two own read-throughs, `closure_name_census` and
-/// `admit_bare_references_of_file`, were the whole-tree census and are retired with it.) A refusal
-/// is returned rather than swallowed: a scratch that cannot prove its pool would otherwise be
-/// handed an answer from a pool it does not share, which is the failure the overlay exists to
-/// avoid; and it is not silently downgraded to "rebuild it yourself", because a false refusal on
-/// a legitimate scratch should be LOUD (the builtin refuses, CI goes red) rather than invisible
-/// (the fix quietly stops applying and the census just gets slow again).
-#[cfg(test)]
-pub(crate) fn scratch_underlay_if_proven(
-    index: &MultiEntryIndex,
-) -> Result<Option<Rc<MultiEntryIndex>>, String> {
-    let base = index.scratch_underlay.borrow().clone();
-    let Some(base) = base else { return Ok(None) };
-    let memo = index.underlay_identity.borrow().clone();
-    if let Some(verdict) = memo {
-        return match verdict {
-            None => Ok(Some(base)),
-            Some(reason) => Err(reason),
-        };
-    }
-    let verdict = scratch_underlay_identity_proof(index, &base);
-    // The memo stores the verdict as `Option<String>` (None = proven); the proof speaks `Result`.
-    *index.underlay_identity.borrow_mut() = Some(verdict.as_ref().err().cloned());
-    verdict?;
-    Ok(Some(base))
-}
-
-/// One `MultiEntryIndex` construction: the module-name set it indexes (as a digest over the sorted
-/// module paths, with its size) and the first caller outside the `#[track_caller]` chain of index
-/// builders that demanded it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum MultiEntryIndexBuildKind {
-    /// One demand for a module-name set. Two of these with one digest refuse.
-    NameSetIndex,
-    /// Isolated caches over an already-indexed name set. Countable, not a second index.
-    ScratchCachesOverExistingSet,
-}
-
-#[derive(Clone, Debug)]
-pub(crate) struct MultiEntryIndexBuild {
-    pub(crate) name_set_digest: u64,
-    pub(crate) modules: usize,
-    pub(crate) site: String,
-    pub(crate) kind: MultiEntryIndexBuildKind,
-}
-
-static MULTI_ENTRY_INDEX_BUILDS: std::sync::Mutex<Vec<MultiEntryIndexBuild>> =
-    std::sync::Mutex::new(Vec::new());
-
-pub(crate) fn record_multi_entry_index_site(
-    site: &std::panic::Location<'_>,
-    source_files: &ModuleSourceIndex,
-    kind: MultiEntryIndexBuildKind,
-) {
-    use std::hash::{Hash, Hasher};
-    // The POOL, not only its names: two scratch pools declaring one module path at different
-    // sources are different demands, while one set of roots indexed twice is the same one.
-    let mut pool: Vec<(&String, &String)> = source_files
-        .iter()
-        .map(|(name, sf)| (name, &sf.path))
-        .collect();
-    pool.sort();
-    let mut hasher = std::collections::hash_map::DefaultHasher::new();
-    pool.hash(&mut hasher);
-    if let Ok(mut builds) = MULTI_ENTRY_INDEX_BUILDS.lock() {
-        builds.push(MultiEntryIndexBuild {
-            name_set_digest: hasher.finish(),
-            modules: pool.len(),
-            site: format!("{}:{}", site.file(), site.line()),
-            kind,
-        });
-    }
-}
-
-#[cfg(test)]
-pub(crate) fn multi_entry_index_builds() -> Vec<MultiEntryIndexBuild> {
-    MULTI_ENTRY_INDEX_BUILDS
-        .lock()
-        .map(|builds| builds.clone())
-        .unwrap_or_default()
-}
-
-#[cfg(test)]
-/// ONE NAME-SET INDEX PER MODULE-NAME SET. Two `NameSetIndex` constructions over one set are one
-/// demand built twice. `ScratchCachesOverExistingSet` is recorded (countable) and is not a second
-/// index of that set. Refuses with the sites of every set indexed more than once; distinct sets
-/// are distinct demands and are not limited.
-pub(crate) fn multi_entry_index_sharing_control(
-    builds: &[MultiEntryIndexBuild],
-) -> Result<usize, String> {
-    let mut by_set: BTreeMap<u64, Vec<&MultiEntryIndexBuild>> = BTreeMap::new();
-    for build in builds {
-        if build.kind != MultiEntryIndexBuildKind::NameSetIndex {
-            continue;
-        }
-        by_set.entry(build.name_set_digest).or_default().push(build);
-    }
-    let repeated: Vec<String> = by_set
-        .values()
-        .filter(|group| group.len() > 1)
-        .map(|group| {
-            format!(
-                "modules={} built={} sites={:?}",
-                group[0].modules,
-                group.len(),
-                group.iter().map(|b| b.site.as_str()).collect::<Vec<_>>()
-            )
-        })
-        .collect();
-    if !repeated.is_empty() {
-        return Err(format!(
-            "MultiEntryIndexBuiltTwiceForOneNameSet: {} -- one module-name set indexed more than \
-             once, so its files' reference readings were parsed again per index",
-            repeated.join("; ")
-        ));
-    }
-    Ok(by_set.len())
-}
-
-/// Parse-grade pool snapshot: every indexed module's declaration heads plus the
-/// pool-wide newline indexes, in deterministic (sorted module path) order.
-/// Function bodies are stripped (refusing marker only) — census consumers read
-/// `module_items` / `local_binding_for_item`, never bodies.
-struct PoolParse {
-    /// Workspace-relative file path → census-head module node.
-    nodes_by_file: Vec<(String, Rc<Node>)>,
-    combined_si: Rc<HashMap<String, Rc<NewlineIndex>>>,
-}
-
-// Once-per-node resolve receipt (union-resolve minimum-upper-bound contract, §6.2 of
-// many module typechecks were actually COMPUTED (cache misses). When every consumer of
-// the process shares one typed_module_cache, this stays ≤ the distinct module count of
-// the process union.
-/// The typed-module content key for `resolved` — the Rust realization of
-/// `std.interface_summary.typed_module_key` over the live store's inputs
-/// (cross-entry-typed-module-memo-sketch (deleted) gunbc.design_argument::goal_safe_efficient_predictable, operator-signed 2026-07-16):
-///
-///   key = typed_module_key(module_key(source_hash, direct-import interface hashes),
-///                          compiler identity)
-///
-/// - `source_hash` was recorded by `note_source_hash` in the parse loop; a module whose
-///   file never passed that loop REFUSES (fail-closed) — the key never silently drops a
-///   term.
-/// - Direct-import interface hashes come from `interface_hash_by_name`, filled in
-///   dependency order as import results are obtained (hit or computed); a missing import
-///   hash likewise refuses — it would mean the schedule dispatched a dependent before
-///   its import. The interface hash is the Inc-B `ModuleInterface.summary.interface_hash`
-///   (v0 fingerprint; its declared-weak grain and upgrade trigger live at
-///   `src/v1/04_infer.dag` the `interface_signature_fingerprint_v0_note` annotation).
-/// - Compiler identity is `closure_identity::transform_content_digest` — the same
-///   single authority the resolved-graph subject digest consumes (gunbc.design_argument::single_authority: one concept, one
-///   authority; a seed rebuild invalidates both stores through one term).
-fn closure_path_to_authored_name_map<'a>(
-    closure_modules: &[Rc<v1_compiler_resolve::ResolvedModule>],
-    closure_names: &'a [String],
-) -> HashMap<String, &'a str> {
-    closure_modules
-        .iter()
-        .zip(closure_names.iter())
-        .map(|(resolved, name)| {
-            (
-                workspace_relative_repo_path(&resolved.module.span.file),
-                name.as_str(),
-            )
-        })
-        .collect()
-}
-
-fn typed_key_dependency_hash_not_ready(err: &str) -> bool {
-    err.contains("typed-module content key refused:") && err.contains("has no interface hash yet")
-}
-
-/// Record `mod_name`'s interface hash for downstream key derivation (one entry per
-/// module per reconcile; the interface is a pure projection of the typed result).
-fn note_interface_hash(
-    interface_hash_by_name: &mut std::collections::HashMap<String, String>,
-    mod_name: &str,
-    tc_result: &Rc<v1_compiler_infer::TypecheckModuleResult>,
-) {
-    interface_hash_by_name.insert(
-        mod_name.to_string(),
-        tc_result
-            .typed
-            .interface
-            .summary
-            .interface_hash
-            .digest
-            .clone(),
-    );
-}
-
-const TYPECHECK_MINUTE_SWITCH_SECONDS: u64 = 90;
-
-fn typecheck_emoji() -> bool {
-    std::env::var("GITHUB_ACTIONS").as_deref() == Ok("true")
-}
-
-fn typecheck_human_duration(ms: u64) -> String {
-    if ms < 1_000 {
-        format!("{ms}ms")
-    } else if ms < TYPECHECK_MINUTE_SWITCH_SECONDS * 1_000 {
-        format!("{} seconds", ms / 1_000)
-    } else {
-        format!("{} minutes", ms / 60_000)
-    }
-}
-
-/// Mirror of `gunbc.observation_seed_render.typecheck_concluded_line`.
-pub fn render_typecheck_concluded_line_mirror(
-    module_path: &str,
-    elapsed_ms: u64,
-    emoji: bool,
-) -> String {
-    let glyph = if emoji { "✅" } else { "✓" };
-    format!(
-        "{glyph} typecheck {module_path} done in {}",
-        typecheck_human_duration(elapsed_ms)
-    )
-}
-
-/// Enforce the host-budget-derived entry cap on the private typed cache. Evictions
-/// are counted and logged — a typed, located diagnostic, never a silent widen.
-/// Victim selection is arbitrary (first `HashMap` key), not LRU or load-aware:
-/// correctness is preserved by content-key recompute on miss; only cost/frequency
-/// is affected if a hot entry is dropped.
-fn enforce_typed_cache_entry_cap(index: &MultiEntryIndex) -> Result<(), String> {
-    let cap = typed_module_cache_cap(index)?;
-    let mut cache = index.typed_module_cache.borrow_mut();
-    let mut evicted = 0u64;
-    while cache.len() > cap {
-        let Some(key) = cache.keys().next().cloned() else {
-            break;
-        };
-        cache.remove(&key);
-        // Remember WHAT was evicted, not just how many: a later miss on this key is a
-        // readmission — the governor re-buying work it already paid for — which is the
-        // eviction/readmission observation the stall refusal carries.
-        index.typed_cache_evicted_keys.borrow_mut().insert(key);
-        evicted += 1;
-    }
-    drop(cache);
-    if evicted > 0 {
-        let total = index.typed_cache_evictions.get() + evicted;
-        index.typed_cache_evictions.set(total);
-        eprintln!(
-            "[floor-drain] typed_cache_eviction: evicted={evicted} cap={cap} total_evictions={total}"
-        );
-    }
-    Ok(())
-}
-
-/// Read the typed cache: per-index `Rc` when private; shared byte snapshots only when
-/// cross-worker store is armed (no local duplicate — serde transport is one authority).
-/// `typed_key` is the content key from `typed_module_content_key`, never a module name.
-fn index_get_typed(
-    index: &MultiEntryIndex,
-    typed_key: &str,
-) -> Result<Option<Rc<v1_compiler_infer::TypecheckModuleResult>>, String> {
-    Ok(index.typed_module_cache.borrow().get(typed_key).cloned())
-}
-
-fn check_index_module_source_identity(
-    index: &MultiEntryIndex,
-    mod_name: &str,
-    decl_file: &str,
-) -> Result<(), String> {
-    check_module_source_identity_map(
-        &mut index.module_source_identity.borrow_mut(),
-        mod_name,
-        decl_file,
-    )
-}
-
-/// Where the open stall window started: a wall instant and the counter values at that
-/// instant, so the window's observation is a pure delta.
-pub(crate) struct MemoryStallWindowStart {
-    started: std::time::Instant,
-    major_faults: u64,
-    self_user_cpu_ms: u64,
-    cache_evictions: u64,
-    cache_readmissions: u64,
-}
-
-/// The stall governor's per-module-boundary step (`gunbc.host.memory_stall_refusal`): fold the
-/// counters since the window opened into one observation and act on its verdict — open
-/// window accumulates, an admissible verdict rolls the window forward, a refusal stops the
-/// line with the pressure clause located to the module that was in hand and the budget the
-/// run was admitted under. Inert (`Ok`) where the fault counter is unreadable (Darwin has
-/// no procfs): a check that cannot observe must not refuse, and must not fabricate a zero.
-fn memory_stall_check(index: &MultiEntryIndex, mod_name: &str) -> Result<(), String> {
-    let (Some(now_faults), Some(now_cpu_ms)) = (
-        crate::memory_governor::self_major_faults(),
-        crate::memory_governor::self_user_cpu_ms(),
-    ) else {
-        return Ok(());
-    };
-    let evictions = index.typed_cache_evictions.get();
-    let readmissions = index.typed_cache_readmissions.get();
-    let mut window = index.memory_stall_window.borrow_mut();
-    let Some(start) = window.as_ref() else {
-        *window = Some(MemoryStallWindowStart {
-            started: std::time::Instant::now(),
-            major_faults: now_faults,
-            self_user_cpu_ms: now_cpu_ms,
-            cache_evictions: evictions,
-            cache_readmissions: readmissions,
-        });
-        return Ok(());
-    };
-    let observation = crate::memory_governor::MemoryStallObservation {
-        window_wall_ms: start.started.elapsed().as_millis() as u64,
-        major_faults_in_window: now_faults.saturating_sub(start.major_faults),
-        self_user_cpu_ms_in_window: now_cpu_ms.saturating_sub(start.self_user_cpu_ms),
-        cache_evictions_in_window: evictions.saturating_sub(start.cache_evictions),
-        cache_readmissions_in_window: readmissions.saturating_sub(start.cache_readmissions),
-    };
-    match crate::memory_governor::memory_stall_verdict(observation) {
-        crate::memory_governor::MemoryStallVerdict::StallWindowOpen { .. } => Ok(()),
-        crate::memory_governor::MemoryStallVerdict::ProgressUnderMemoryAdmissible { .. } => {
-            *window = Some(MemoryStallWindowStart {
-                started: std::time::Instant::now(),
-                major_faults: now_faults,
-                self_user_cpu_ms: now_cpu_ms,
-                cache_evictions: evictions,
-                cache_readmissions: readmissions,
-            });
-            Ok(())
-        }
-        refusal @ crate::memory_governor::MemoryStallVerdict::StallRefusedPageThrash { .. } => {
-            let (budget, source) = crate::memory_governor::read_host_budget_bytes();
-            Err(format!(
-                "{} (while typechecking module '{mod_name}'; admitted budget={} bytes, \
-                 source={source})",
-                crate::memory_governor::memory_stall_refusal_pressure_text(&refusal),
-                budget
-                    .map(|b| b.to_string())
-                    .unwrap_or_else(|| "unreadable".into()),
-            ))
-        }
-    }
-}
-
-fn index_insert_typed(
-    index: &MultiEntryIndex,
-    typed_key: String,
-    result: Rc<v1_compiler_infer::TypecheckModuleResult>,
-) -> Result<Rc<v1_compiler_infer::TypecheckModuleResult>, String> {
-    index
-        .typed_module_cache
-        .borrow_mut()
-        .insert(typed_key, result.clone());
-    enforce_typed_cache_entry_cap(index)?;
-    Ok(result)
 }
 
 fn seed_kernel_intern_names(table: Rc<InternTable>) -> Rc<InternTable> {
@@ -8680,859 +7830,6 @@ fn seed_kernel_intern_names(table: Rc<InternTable>) -> Rc<InternTable> {
         t = intern(t, name).table.clone();
     }
     t
-}
-
-/// Per-entry stage attribution for the one-lump `resolve_nanos` (run-stability
-/// throughline): per-entry resolve cost
-/// was a single undifferentiated number, so which stage to memoize at module grain
-/// could not be chosen by receipt. Filled per entry by `resolve_entry_with_parse_cache`
-/// (reconcile internals accumulate their own rows) through a worker-local slot — each
-/// floor worker resolves its entries sequentially on its own thread, so a thread-local
-/// is per-worker-correct at width > 1, where a process-global last-writer-wins sampler
-/// would be explicitly not attribution.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub struct ResolveStageNanos {
-    /// `load_sources_for_entry_with_pool` inside the timed window (closure walk over the index).
-    pub load: u128,
-    /// Parse-cache assembly loop: tokenize+parse on miss, cache clone on hit.
-    pub parse: u128,
-    /// `resolve_modules` + its blocking-diagnostic scan (per-module import resolution, closure topo/dup).
-    pub resolve: u128,
-    /// `normalize_graph` + its blocking-diagnostic scan (pure per-module diagnostics).
-    pub normalize: u128,
-    /// Genuine `typecheck_module` computes inside reconcile (typed-cache misses only).
-    pub typecheck_compute: u128,
-    /// `collect_parent_envs` calls inside reconcile (every module, cache hit or miss).
-    pub parent_envs: u128,
-    /// Reconcile total minus the rows above and the assembly sub-rows below: the
-    /// unattributed whole-closure assembly residue that reruns per entry even at
-    /// 100% cache hits.
-    pub reconcile_assembly: u128,
-    /// `extract_ownership_proofs` + its diagnostics walk.
-    pub ownership: u128,
-    // Assembly sub-rows (floor batch-3 lane, 2026-07-25). `reconcile_assembly` was one
-    // undifferentiated number covering ~96% of the discovery-corpus resolve wall — the same
-    // condition this struct's own doc-comment was written to end one level up, so the split
-    // is the same move applied to its own residue. These rows located
-    // `rewire_type_env_import_str_binding_identity` as 58% of the wall.
-    // Like `[gantt]` / `[pre-entry]`, this is a host-side stderr projection.
-    /// `module_schedule_batches` — antichain schedule build over the closure.
-    pub assembly_schedule: u128,
-    /// `try_reconcile_all_cache_hits` pass 1: per-module content key + store probe.
-    pub assembly_probe: u128,
-    /// Closure vectors and the final `ResolvedGraph` view (per entry).
-    pub assembly_graph: u128,
-    /// Closure-scoped symbol-index census construction (per entry with cache misses).
-    pub assembly_symbol_index: u128,
-    /// Closure variant-owner base construction (per entry with cache misses).
-    pub assembly_variant_base: u128,
-    /// Compose the closure index with one source tree's bare census (once per root used).
-    pub assembly_root_symbol_index: u128,
-    /// Variant-owner base for a composed per-root symbol index (once per root used).
-    pub assembly_root_variant_base: u128,
-    /// Interface/variant surface installation (per computed or cached module membership).
-    pub assembly_environment: u128,
-    /// Diagnostic chunk/fork-ledger collection and diagnostic flattening.
-    pub assembly_diagnostics: u128,
-    /// `item_registry` merge fold across the closure's typed modules.
-    pub assembly_registry: u128,
-    /// `expand_transitive_services` (monotone fixpoint over every bodied item, under a bound
-    /// derived from the registry rather than a chosen pass count).
-    pub assembly_services: u128,
-    /// The two `rewire_*` passes (type-env parents, func-env parents).
-    pub assembly_rewire: u128,
-    /// `rewire_type_env_parent_links` alone.
-    pub assembly_rewire_type_env: u128,
-    /// `rewire_func_env_parent_links` alone.
-    pub assembly_rewire_func_env: u128,
-    /// `corpus_has_v1_seed_source_indices` + `build_emit_graph_info`.
-    pub assembly_emit_info: u128,
-    // These phases are included in `load` and excluded from the exclusive sum.
-    /// `resolve_transitively` — the import-edge closure, including its file reads.
-    pub load_import_closure: u128,
-    /// `extend_sources_via_demanded_edges` inside the same fixpoint.
-    pub load_pool_reference_closure: u128,
-    /// Fixpoint iterations (a round is one pool-reference pass; the bare-name pass
-    /// that used to pair with it was the whole-tree census and is retired).
-    pub load_fixpoint_rounds: u128,
-    /// `extend_with_layout_ancestor_declarers` — the successor to that retired bare-name pass,
-    /// and the reason it is cheaper: it asks the ACQUIRED index for the proper ancestors of each
-    /// module already in the closure (the chain `demand_acquire::demanded_module_names` demanded
-    /// by the layout rule), so it costs hashmap probes, not a root walk. INCLUSIVE within `load`,
-    /// like the other `load_*` sub-rows.
-    pub load_layout_ancestor_closure: u128,
-    /// Ancestor prefixes probed by that step — the multiplicity its probes are paid at. A name
-    /// no ancestor declares is not pulled, which is what
-    /// `a_bare_reference_only_the_census_could_answer_refuses` pins; this row is what that
-    /// refusal costs.
-    pub load_layout_ancestor_probes: u128,
-    /// Inclusive components of load_pool_reference_closure. Rows belong to
-    /// the index, while import traversal belongs to one source closure.
-    pub edge_index_builds: u128,
-    /// Direct provider rows materialized on this index.
-    pub edge_index_source_files: u128,
-    /// Time spent selecting direct providers, summed over materialized rows.
-    pub edge_index_ref_half: u128,
-    /// Time spent following previously unvisited import subgraphs.
-    pub edge_index_closure_expand: u128,
-    /// Provider walks started across all rounds of the fixpoint.
-    pub edge_index_closure_expand_calls: u128,
-    /// Cold builds of the typechecker's same-tree bare underlay
-    /// (`tree_bare_census_for_root`) — the MISSES only. A HIT costs a memo clone and is
-    /// already inside the parent window's own nanos, so only cold builds get a row; the
-    /// retired census-total rows (`edge_index_tree_census`, `..._calls`) used to average
-    /// the two together and described no real call.
-    pub edge_index_tree_census_misses: u128,
-    /// Nanos spent in those cold builds only, NET of `pool_parse` (see that row): the
-    /// census's own BFS over the entry's ACQUIRED closure under its root, plus
-    /// `build_symbol_index_census_nodes`, and nothing else. It is therefore closure-scale,
-    /// not tree-scale: it is a child of `assembly_root_symbol_index`, the window whose
-    /// value the census produces.
-    pub edge_index_tree_census_miss_nanos: u128,
-    /// `pool_parse` — the WHOLE-CORPUS tokenize+parse behind every pool-derived term
-    /// (the per-root same-tree bare underlay, the pool reference closure). It is
-    /// memoized on the index and forced LAZILY by whichever consumer reaches it first,
-    /// so it has no single owner: charging it to that consumer reports one term's cost
-    /// under another term's name. Measured 2026-08-24 on `dag` + `src/v2`: 14.25s of
-    /// the 21.3s that `edge_index_tree_census_miss_nanos` used to report, because the
-    /// miss timer started before the pool force.
-    ///
-    /// EVERY window that can contain the parse is recorded NET of it, via
-    /// `nanos_net_of_pool_parse` or the same subtraction inline. The forcing paths are
-    /// two, and they land in DIFFERENT top-level rows — which is why this row is an
-    /// exclusive peer rather than a child of any of them:
-    ///   - `load` -> the pool reference closure -> the demanded-edge index;
-    ///   - reconcile -> `assembly_root_symbol_index` (via the per-root census).
-    pub pool_parse: u128,
-    /// Cold builds of the pool parse — 1 per index that forces it, 0 if nothing does.
-    pub pool_parse_builds: u128,
-    /// Modules parsed by those cold builds.
-    pub pool_parse_modules: u128,
-    /// `Rc::new` + hand-off of the finished index.
-    pub edge_index_publish: u128,
-}
-
-impl ResolveStageNanos {
-    pub fn accumulate(&mut self, other: &ResolveStageNanos) {
-        self.load += other.load;
-        self.parse += other.parse;
-        self.resolve += other.resolve;
-        self.normalize += other.normalize;
-        self.typecheck_compute += other.typecheck_compute;
-        self.parent_envs += other.parent_envs;
-        self.reconcile_assembly += other.reconcile_assembly;
-        self.ownership += other.ownership;
-        self.assembly_schedule += other.assembly_schedule;
-        self.assembly_probe += other.assembly_probe;
-        self.assembly_graph += other.assembly_graph;
-        self.assembly_symbol_index += other.assembly_symbol_index;
-        self.assembly_variant_base += other.assembly_variant_base;
-        self.assembly_root_symbol_index += other.assembly_root_symbol_index;
-        self.assembly_root_variant_base += other.assembly_root_variant_base;
-        self.assembly_environment += other.assembly_environment;
-        self.assembly_diagnostics += other.assembly_diagnostics;
-        self.assembly_registry += other.assembly_registry;
-        self.assembly_services += other.assembly_services;
-        self.assembly_rewire += other.assembly_rewire;
-        self.assembly_rewire_type_env += other.assembly_rewire_type_env;
-        self.assembly_rewire_func_env += other.assembly_rewire_func_env;
-        self.assembly_emit_info += other.assembly_emit_info;
-        self.load_import_closure += other.load_import_closure;
-        self.edge_index_builds += other.edge_index_builds;
-        self.edge_index_source_files += other.edge_index_source_files;
-        self.edge_index_ref_half += other.edge_index_ref_half;
-        self.edge_index_closure_expand += other.edge_index_closure_expand;
-        self.edge_index_closure_expand_calls += other.edge_index_closure_expand_calls;
-        self.edge_index_tree_census_misses += other.edge_index_tree_census_misses;
-        self.edge_index_tree_census_miss_nanos += other.edge_index_tree_census_miss_nanos;
-        self.pool_parse += other.pool_parse;
-        self.pool_parse_builds += other.pool_parse_builds;
-        self.pool_parse_modules += other.pool_parse_modules;
-        self.edge_index_publish += other.edge_index_publish;
-        self.load_pool_reference_closure += other.load_pool_reference_closure;
-        self.load_fixpoint_rounds += other.load_fixpoint_rounds;
-        self.load_layout_ancestor_closure += other.load_layout_ancestor_closure;
-        self.load_layout_ancestor_probes += other.load_layout_ancestor_probes;
-    }
-
-    /// Exclusive rows nested inside one reconcile span. Callers must subtract a
-    /// pre-span snapshot: the thread-local slot can already contain assembly work
-    /// performed while loading the entry (notably whole-tree census preparation).
-    fn reconcile_attributed_total(&self) -> u128 {
-        self.typecheck_compute
-            + self.parent_envs
-            + self.assembly_schedule
-            + self.assembly_probe
-            + self.assembly_graph
-            + self.assembly_symbol_index
-            + self.assembly_variant_base
-            + self.assembly_root_symbol_index
-            + self.assembly_root_variant_base
-            + self.assembly_environment
-            + self.assembly_diagnostics
-            + self.assembly_registry
-            + self.assembly_services
-            + self.assembly_rewire_type_env
-            + self.assembly_rewire_func_env
-            + self.assembly_emit_info
-    }
-}
-
-thread_local! {
-    static RESOLVE_STAGE_SLOT: std::cell::Cell<ResolveStageNanos> =
-        const { std::cell::Cell::new(ResolveStageNanos {
-            load: 0,
-            parse: 0,
-            resolve: 0,
-            normalize: 0,
-            typecheck_compute: 0,
-            parent_envs: 0,
-            reconcile_assembly: 0,
-            ownership: 0,
-            assembly_schedule: 0,
-            assembly_probe: 0,
-            assembly_graph: 0,
-            assembly_symbol_index: 0,
-            assembly_variant_base: 0,
-            assembly_root_symbol_index: 0,
-            assembly_root_variant_base: 0,
-            assembly_environment: 0,
-            assembly_diagnostics: 0,
-            assembly_registry: 0,
-            assembly_services: 0,
-            assembly_rewire: 0,
-            assembly_rewire_type_env: 0,
-            assembly_rewire_func_env: 0,
-            assembly_emit_info: 0,
-            load_import_closure: 0,
-            load_pool_reference_closure: 0,
-            load_fixpoint_rounds: 0,
-            load_layout_ancestor_closure: 0,
-            load_layout_ancestor_probes: 0,
-            edge_index_builds: 0,
-            edge_index_source_files: 0,
-            edge_index_ref_half: 0,
-            edge_index_closure_expand: 0,
-            edge_index_closure_expand_calls: 0,
-            edge_index_tree_census_misses: 0,
-            edge_index_tree_census_miss_nanos: 0,
-            pool_parse: 0,
-            pool_parse_builds: 0,
-            pool_parse_modules: 0,
-            edge_index_publish: 0,
-        }) };
-}
-
-thread_local! {
-    static RESOLVE_STAGE_TOTAL: std::cell::RefCell<ResolveStageNanos> =
-        std::cell::RefCell::new(ResolveStageNanos::default());
-}
-
-/// Run `f` and return its value beside its wall NET of any cold `pool_parse` build
-/// forced inside it.
-///
-/// The whole-corpus pool parse is a SHARED, lazily-forced term: the per-root bare
-/// census and the pool bare census all need it, none of them owns it, and whichever
-/// arrives first pays for all of them. A timer started around that first arrival
-/// therefore reports the corpus parse under the arriving consumer's name
-/// — the mis-attribution measured 2026-08-24, where two `tree_bare_census_for_root`
-/// misses reported 23.02s of which 14.25s was this parse. Subtracting here (and
-/// reporting the parse once, on `pool_parse`) is what keeps the enclosing rows about
-/// the work they are named for. `saturating_sub` because the two clocks are read at
-/// slightly different instants, never because a negative remainder is meaningful.
-fn nanos_net_of_pool_parse<T>(f: impl FnOnce() -> T) -> (T, u128) {
-    let before = resolve_stage_slot_snapshot().pool_parse;
-    let started = std::time::Instant::now();
-    let out = f();
-    let elapsed = started.elapsed().as_nanos();
-    let pool = resolve_stage_slot_snapshot()
-        .pool_parse
-        .saturating_sub(before);
-    (out, elapsed.saturating_sub(pool))
-}
-
-/// Whether an assembled closure graph joins the in-process share tier
-/// (`resolved_graph_memo`). Per-entry discovery resolves `Memoize` so a re-resolve of the
-/// same subject is served by reference (the ReferenceTier). The compile-clean whole-tree
-/// gate resolves `Ephemeral`: its aggregate graph strong-`Rc`-pins every `TypedModule` in
-/// the tree and is never re-hit by discovery's smaller per-entry subjects, so memoizing it
-/// is the 9.2GB-class resident-retention leak D0.1 removes (ci-two-tier §5). The per-module
-/// `typed_module_cache` warming that IS the gate's purpose happens in reconcile regardless.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum ResolvedGraphMemoShare {
-    Memoize,
-    Ephemeral,
-}
-
-/// Collision-honesty check for the shared typed-module cache (union-resolve receipt §6.3,
-/// resolver-graph-major-design (plan doc deleted 2026-08-28)). The typed cache is keyed by authored module
-/// name and reused across every entry that co-resides in one process's shared index, so a
-/// name that maps to two DIFFERENT declaring files is a co-residence surprise: serving one
-/// file's typecheck for the other's would be a gunbc.design_argument::fail_closed fail-open (a divergent resolution passing
-/// as plausible). This fails loud instead. Re-seeing the SAME (name, file) — one module
-/// reached through many import paths — is benign and records nothing new; first sight records
-/// the identity, a later mismatch is a typed error. `build_module_index` already walls
-/// tree-wide module-path collisions at index build; this is the same wall at the cache seam
-/// the union widens (e.g. an on-disk entry whose module path shadows an indexed module,
-/// reached via `entry_source_from_index_or_disk`).
-fn check_module_source_identity_map(
-    registry: &mut std::collections::HashMap<String, String>,
-    mod_name: &str,
-    decl_file: &str,
-) -> Result<(), String> {
-    if let Some(prev_file) = registry.get(mod_name).cloned() {
-        if prev_file != decl_file {
-            return Err(format!(
-                "co-residence collision: module '{mod_name}' resolved from two files \
-                 ('{prev_file}' and '{decl_file}') in one process — one module, one authority \
-                 (gunbc.design_argument::single_authority). The shared resolve store fails loud rather than silently serving \
-                 a divergent module (resolver-graph-major-design.md §6.3)."
-            ));
-        }
-        return Ok(());
-    }
-    registry.insert(mod_name.to_string(), decl_file.to_string());
-    Ok(())
-}
-
-/// Antichain batches (Kahn levels) over the closure's resolved import edges — the host
-/// realization of the modeled module-node schedule (resolver-graph-major-design (deleted) gunbc.design_argument::self_hosting S2a
-/// move 2: module nodes ride the same scheduler/runner shape as the CI floor,
-/// `v2.workflow.module_resolution_plan` is the model authority). Nodes are the closure's
-/// modules at authored-name grain (the typed-store key); edges are `resolved_imports` rows
-/// restricted to the closure (a dangling import is not a schedule edge — the missing-parent
-/// diagnostic stays typecheck's own, unchanged). A cyclic residue is unschedulable by a
-/// forward walk; it is appended as a final batch in the resolver's original order — never
-/// silently dropped — so its missing-parent diagnostics are the same set the serial fold
-/// produced (original order is a DFS postorder, so acyclic imports always precede their
-/// importers; only within-cycle edges can be "missing", identically in both walks).
-/// Batches are deterministic: within a level, modules keep their original relative order.
-fn module_schedule_batches(
-    modules: &[Rc<v1_compiler_resolve::ResolvedModule>],
-    module_names: &[String],
-    index: &MultiEntryIndex,
-) -> (Vec<Vec<usize>>, HashSet<usize>) {
-    let position: HashMap<&str, usize> = module_names
-        .iter()
-        .enumerate()
-        .map(|(i, name)| (name.as_str(), i))
-        .collect();
-    let mut edges: Vec<(usize, usize)> = modules
-        .iter()
-        .enumerate()
-        .flat_map(|(i, resolved)| {
-            let position = &position;
-            resolved
-                .resolved_imports
-                .iter()
-                .filter_map(move |imp| position.get(imp.module_path.as_str()).map(|&src| (src, i)))
-                .collect::<Vec<_>>()
-        })
-        .collect();
-    let path_to_slot: HashMap<String, usize> = modules
-        .iter()
-        .enumerate()
-        .map(|(i, resolved)| (workspace_relative_repo_path(&resolved.module.span.file), i))
-        .collect();
-    // Stripped modules' bare-name dependencies (`selection_adjacency` minus `adjacency`, the
-    // same reference-derived term `typed_module_content_key` now folds into the content key)
-    // must precede their dependent in the schedule too, or the content-key fail-closed refuse
-    // fires on a dependency whose interface hash simply hasn't been produced yet — an ordering
-    // gap, not a missing term. A dangling reference target (outside this closure) is not a
-    // schedule edge, matching the declared-import case above. Match by repo path — the same
-    // grain `selection_adjacency` carries — not declaration module name, so schedule edges stay
-    // aligned with the closure's authored-name interface-hash table.
-    for (i, resolved) in modules.iter().enumerate() {
-        let decl_file = workspace_relative_repo_path(&resolved.module.span.file);
-        for dep_path in index
-            .module_graph_facts
-            .reference_only_direct_import_paths(&decl_file)
-        {
-            if let Some(&src) = path_to_slot.get(dep_path.as_str()) {
-                edges.push((src, i));
-            }
-        }
-    }
-    let batches = schedule_batches_from_edges(modules.len(), &edges);
-    let mut cycle_residue_slots = HashSet::new();
-    if let Some(residue) = batches.last() {
-        let scheduled_before_residue: usize = batches
-            .iter()
-            .take(batches.len().saturating_sub(1))
-            .map(|b| b.len())
-            .sum();
-        if scheduled_before_residue < modules.len() && residue.len() > 1 {
-            cycle_residue_slots.extend(residue.iter().copied());
-        }
-    }
-    (batches, cycle_residue_slots)
-}
-
-/// The pure batching core of `module_schedule_batches`: nodes are `0..n` in dependency-view
-/// order, `edges` are `(source, dependent)` pairs (duplicates and self-edges tolerated —
-/// deduped and skipped respectively, matching repeated `import` rows of one module).
-fn schedule_batches_from_edges(n: usize, edges: &[(usize, usize)]) -> Vec<Vec<usize>> {
-    let mut indegree: Vec<usize> = vec![0; n];
-    let mut dependents: Vec<Vec<usize>> = vec![Vec::new(); n];
-    let mut seen_edges: HashSet<(usize, usize)> = HashSet::new();
-    for &(src, dependent) in edges {
-        if src != dependent && seen_edges.insert((src, dependent)) {
-            dependents[src].push(dependent);
-            indegree[dependent] += 1;
-        }
-    }
-    let mut batches: Vec<Vec<usize>> = Vec::new();
-    let mut scheduled = vec![false; n];
-    let mut frontier: Vec<usize> = (0..n).filter(|&i| indegree[i] == 0).collect();
-    let mut scheduled_count = 0;
-    while !frontier.is_empty() {
-        for &i in &frontier {
-            scheduled[i] = true;
-        }
-        scheduled_count += frontier.len();
-        let mut next: Vec<usize> = Vec::new();
-        for &i in &frontier {
-            for &dep in &dependents[i] {
-                indegree[dep] -= 1;
-                if indegree[dep] == 0 {
-                    next.push(dep);
-                }
-            }
-        }
-        next.sort_unstable();
-        batches.push(std::mem::replace(&mut frontier, next));
-    }
-    if scheduled_count < n {
-        batches.push((0..n).filter(|&i| !scheduled[i]).collect());
-    }
-    batches
-}
-
-#[cfg(test)]
-mod module_schedule_batches_tests {
-    use super::schedule_batches_from_edges;
-
-    fn flat(batches: &[Vec<usize>]) -> Vec<usize> {
-        batches.iter().flatten().copied().collect()
-    }
-
-    // Once-per-node by construction (gunbc.design_argument::fail_closed): every node appears in the schedule exactly once,
-    // and a dependent is never batched before its source.
-    #[test]
-    fn diamond_schedules_antichain_levels() {
-        // 0 -> {1, 2} -> 3 (diamond): 1 and 2 are the same level (the parallel frontier).
-        let batches = schedule_batches_from_edges(4, &[(0, 1), (0, 2), (1, 3), (2, 3)]);
-        assert_eq!(batches, vec![vec![0], vec![1, 2], vec![3]]);
-    }
-
-    #[test]
-    fn chain_is_one_node_per_batch_and_covers_every_node_once() {
-        let batches = schedule_batches_from_edges(3, &[(0, 1), (1, 2)]);
-        assert_eq!(batches, vec![vec![0], vec![1], vec![2]]);
-        assert_eq!(flat(&batches), vec![0, 1, 2]);
-    }
-
-    #[test]
-    fn duplicate_and_self_edges_do_not_deadlock() {
-        // A module importing the same module twice (two import rows) and a self-import
-        // must not inflate indegree — both were representable in resolved_imports.
-        let batches = schedule_batches_from_edges(2, &[(0, 1), (0, 1), (1, 1)]);
-        assert_eq!(batches, vec![vec![0], vec![1]]);
-    }
-
-    // RED-control shape: a cycle is unschedulable by the forward walk; the residue is
-    // appended as a final batch in original order — never silently dropped (coverage
-    // stays total), and never interleaved ahead of schedulable nodes.
-    #[test]
-    fn cycle_residue_is_final_batch_in_original_order() {
-        // 0 standalone; 1 <-> 2 cycle; 3 depends on the cycle (also residue: its
-        // prerequisite never completes the forward walk).
-        let batches = schedule_batches_from_edges(4, &[(1, 2), (2, 1), (2, 3)]);
-        assert_eq!(batches, vec![vec![0], vec![1, 2, 3]]);
-        let mut all = flat(&batches);
-        all.sort_unstable();
-        assert_eq!(all, vec![0, 1, 2, 3]);
-    }
-
-    #[test]
-    fn within_level_order_is_original_relative_order() {
-        // Independent nodes keep dependency-view order inside their level — the
-        // determinism the byte-identical assembled-view receipt rides on.
-        let batches = schedule_batches_from_edges(3, &[]);
-        assert_eq!(batches, vec![vec![0, 1, 2]]);
-    }
-}
-
-type TypedSlot = (
-    Rc<im::Vector<Rc<ErrorNode>>>,
-    Rc<v1_compiler_infer::TypecheckModuleResult>,
-);
-
-// Both cache paths supply resolver order. Parent diagnostics precede local ones
-// in every slot, and incompleteness diagnostics follow the last module.
-fn finish_resolved_graph_assembly(
-    slots: impl ExactSizeIterator<Item = TypedSlot>,
-    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
-) -> Result<(Rc<ResolvedGraph>, provider_acquire::ProviderDemands), String> {
-    let mut modules = im::Vector::new();
-    let mut diagnostics = im::Vector::new();
-    let mut demand_chunks = Vec::with_capacity(slots.len());
-    let mut same_tree_fork_count = 0usize;
-    let mut cross_tree_fork_count = 0usize;
-    for (parent_diags, result) in slots {
-        let graph_started = std::time::Instant::now();
-        modules.push_back(result.typed.clone());
-        resolve_stage_slot_add(|s| s.assembly_graph += graph_started.elapsed().as_nanos());
-        let diagnostics_started = std::time::Instant::now();
-        diagnostics.extend(parent_diags.iter().cloned());
-        diagnostics.extend(result.diagnostics.iter().cloned());
-        demand_chunks.push(result.provider_demands.clone());
-        // Forks are counted separately on the ledger and never become diagnostics.
-        for fork in result.binding_forks.iter() {
-            if fork.same_tree {
-                same_tree_fork_count += 1;
-            } else {
-                cross_tree_fork_count += 1;
-            }
-        }
-        resolve_stage_slot_add(|s| {
-            s.assembly_diagnostics += diagnostics_started.elapsed().as_nanos()
-        });
-    }
-    let modules = Rc::new(modules);
-    let registry_started = std::time::Instant::now();
-    let item_registry = modules.iter().fold(v1_rt::rc_empty_map(), |acc, typed| {
-        v1_rt::rc_map_merge(acc, typed.item_registry.clone())
-    });
-    resolve_stage_slot_add(|s| s.assembly_registry += registry_started.elapsed().as_nanos());
-    let services_started = std::time::Instant::now();
-    let effect_analysis = crate::v1_compiler_infer_service::expand_transitive_services(
-        modules.clone(),
-        item_registry,
-    );
-    // ONE AUTHORITY FOR THE CAUSE-TO-DIAGNOSTIC MAPPING, called rather than mirrored by hand. This
-    // block used to hand-copy `typecheck`'s five-arm `EffectIncompleteness` match,
-    // three of its message strings verbatim included -- two sources for one fact, which gunbc.design_argument::minimize_redundancy
-    // calls the forked-logic trap and gunbc.design_argument::single_authority an authority fork, and whose failure is silent: a message
-    // edited on one side, or a sixth arm added on one side and defaulted on the other, disagrees
-    // with nothing that would refuse. It now calls the generated mirror of the `.dag` declaration
-    // `v1.compiler.infer` `effect_incompleteness_diagnostics`, so the two paths cannot disagree and
-    // a new arm is a compile error on both. What stays mirrored here is only the SHAPE of the
-    // unwrap: the registry is reachable through the complete arm alone, and an incomplete summary
-    // carries its causes onto the graph's diagnostics rather than being unwrapped into something
-    // indistinguishable from a fixed point.
-    let (expanded_registry, incompleteness_diagnostics): (
-        Rc<im::HashMap<String, Rc<ItemInfo>>>,
-        Vec<Rc<ErrorNode>>,
-    ) = match effect_analysis.as_ref() {
-        crate::v1_compiler_infer_service::ServiceEffectAnalysis::EffectsComplete { registry } => {
-            (registry.clone(), Vec::new())
-        }
-        crate::v1_compiler_infer_service::ServiceEffectAnalysis::EffectsIncomplete {
-            partial,
-            causes,
-        } => (
-            partial.clone(),
-            v1_compiler_infer::effect_incompleteness_diagnostics(causes.clone())
-                .iter()
-                .cloned()
-                .collect(),
-        ),
-    };
-    resolve_stage_slot_add(|s| s.assembly_services += services_started.elapsed().as_nanos());
-    let diagnostics_started = std::time::Instant::now();
-    diagnostics.extend(incompleteness_diagnostics.iter().cloned());
-    let diagnostics = Rc::new(diagnostics);
-    let total_fork_count = same_tree_fork_count + cross_tree_fork_count;
-    if total_fork_count > 0 && floor_verbose() {
-        eprintln!(
-            "[binding-fork-ledger] same_tree={same_tree_fork_count} cross_tree={cross_tree_fork_count} total={total_fork_count}"
-        );
-    }
-    resolve_stage_slot_add(|s| s.assembly_diagnostics += diagnostics_started.elapsed().as_nanos());
-    let rewire_started = std::time::Instant::now();
-    let rewire_index = modules.iter().cloned().fold(
-        v1_rt::rc_empty_map::<String, Rc<v1_compiler_infer::TypedModule>>(),
-        |acc, m| {
-            v1_rt::rc_map_insert(
-                acc,
-                authored_name_at(source_indices.clone(), m.module.clone()),
-                m.clone(),
-            )
-        },
-    );
-    let modules = v1_compiler_infer::rewire_type_env_parent_links(
-        modules.clone(),
-        rewire_index.clone(),
-        source_indices.clone(),
-    );
-    resolve_stage_slot_add(|s| s.assembly_rewire_type_env += rewire_started.elapsed().as_nanos());
-    let rewire3_started = std::time::Instant::now();
-    let modules = v1_compiler_infer::rewire_func_env_parent_links(
-        modules.clone(),
-        rewire_index.clone(),
-        source_indices.clone(),
-    );
-    resolve_stage_slot_add(|s| s.assembly_rewire_func_env += rewire3_started.elapsed().as_nanos());
-    resolve_stage_slot_add(|s| s.assembly_rewire += rewire_started.elapsed().as_nanos());
-    // NO EmitGraphInfo IS BUILT HERE (v1.compiler.infer_items ResolvedGraph): emission builds its
-    // own, and the resolve carries only the registry's leaf-owner projection. `assembly_emit_info`
-    // therefore reads zero from this change on -- the before/after of the cut, not a lost slot.
-    let graph_started = std::time::Instant::now();
-    let graph = Rc::new(ResolvedGraph {
-        modules,
-        item_leaf_owner_modules: crate::v1_compiler_infer_items::leaf_owner_modules_from_registry(
-            expanded_registry.clone(),
-        ),
-        item_registry: expanded_registry,
-        diagnostics,
-    });
-    resolve_stage_slot_add(|s| s.assembly_graph += graph_started.elapsed().as_nanos());
-    Ok((graph, provider_acquire::group_pass_demands(&demand_chunks)))
-}
-
-/// When every module in the closure is already in the typed cache, skip the
-/// schedule-dispatch loop's per-module `collect_parent_envs` and
-/// `build_variant_export_surface` work — both exist only to feed a cold
-/// `typecheck_module` — and jump straight to closure assembly (expand, rewire,
-/// emit). The assembled output matches the serial dispatch path because
-/// variant surfaces are not consulted on a cache hit and parent-env diagnostics
-/// are empty when every import parent is already in the store.
-///
-/// Under the content key this is also the all-hits PROBE: the closure is walked
-/// in resolver order (imports precede importers), each module's key derived from
-/// its imports' interface hashes as their cached results are read. Returns
-/// `Ok(None)` on the first store miss — the caller falls through to the schedule
-/// loop, which recomputes keys the same way (hits are cheap Rc clones, so the
-/// repeated lookups cost nothing over the old name-keyed precheck).
-fn try_reconcile_all_cache_hits(
-    closure_modules: &[Rc<v1_compiler_resolve::ResolvedModule>],
-    closure_names: &[String],
-    schedule: &[Vec<usize>],
-    cycle_residue_slots: &HashSet<usize>,
-    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
-    index: &MultiEntryIndex,
-) -> Result<Option<(Rc<ResolvedGraph>, provider_acquire::ProviderDemands)>, String> {
-    // Pass 1 — DEPENDENCY order (`schedule`, the same antichain batches the dispatch loop
-    // below uses): a stripped module's reference-derived dependencies are not guaranteed to
-    // precede it in `closure_modules`'s resolver order (that DFS only follows declared
-    // imports), so deriving the content key in resolver order can ask for an as-yet-unfilled
-    // reference-derived interface hash — an ordering gap, not a real miss. Walking dependency
-    // order first fills `interface_hash_by_name` correctly and lets the probe still fail
-    // closed (return `Ok(None)`) on a genuine store miss.
-    let mut interface_hash_by_name: std::collections::HashMap<String, String> =
-        std::collections::HashMap::with_capacity(closure_modules.len());
-    let closure_name_set: std::collections::HashSet<&str> =
-        closure_names.iter().map(|s| s.as_str()).collect();
-    let closure_path_to_authored_name =
-        closure_path_to_authored_name_map(closure_modules, closure_names);
-    let mut results: Vec<Option<Rc<v1_compiler_infer::TypecheckModuleResult>>> =
-        vec![None; closure_modules.len()];
-    let probe_started = std::time::Instant::now();
-    let mut pending: Vec<usize> = schedule.iter().flatten().copied().collect();
-    let mut defer_pass = 0usize;
-    while !pending.is_empty() {
-        let mut next_pending = Vec::new();
-        let mut progressed = false;
-        for slot in pending.drain(..) {
-            let resolved = &closure_modules[slot];
-            let mod_name = &closure_names[slot];
-            let decl_file = workspace_relative_repo_path(&resolved.module.span.file);
-            check_index_module_source_identity(index, mod_name, &decl_file)?;
-            let typed_key = match typed_module_content_key(
-                index,
-                resolved,
-                mod_name,
-                &interface_hash_by_name,
-                &closure_name_set,
-                &closure_path_to_authored_name,
-                !cycle_residue_slots.contains(&slot),
-            ) {
-                Ok(key) => key,
-                Err(ref e) if typed_key_dependency_hash_not_ready(e) => {
-                    next_pending.push(slot);
-                    continue;
-                }
-                Err(e) => return Err(e),
-            };
-            let Some(tc_result) = index_get_typed(index, &typed_key)? else {
-                resolve_stage_slot_add(|s| s.assembly_probe += probe_started.elapsed().as_nanos());
-                return Ok(None);
-            };
-            note_interface_hash(&mut interface_hash_by_name, mod_name, &tc_result);
-            results[slot] = Some(tc_result);
-            progressed = true;
-        }
-        if !progressed {
-            defer_pass += 1;
-            if defer_pass > next_pending.len().max(1) {
-                let stuck: Vec<&str> = next_pending
-                    .iter()
-                    .map(|&slot| closure_names[slot].as_str())
-                    .collect();
-                return Err(format!(
-                    "typed-module all-hits probe refused: reference-derived schedule ordering \
-                     cycle among {} module(s): {}",
-                    stuck.len(),
-                    stuck.join(", ")
-                ));
-            }
-            pending = next_pending;
-        } else {
-            defer_pass = 0;
-            pending = next_pending;
-        }
-    }
-
-    resolve_stage_slot_add(|s| s.assembly_probe += probe_started.elapsed().as_nanos());
-
-    // Pass 2 — resolver's ORIGINAL order, assembling the `ResolvedGraph` byte-identically to
-    // the legacy serial fold (module order is an output-shape invariant, not just a schedule
-    // convenience — see `reconcile_with_typed_cache`'s S2a move 2 comment).
-    let empty = Rc::new(im::Vector::new());
-    let slots = results.into_iter().map(|entry| {
-        let result = entry.expect("every slot filled by the dependency-order pass above");
-        (empty.clone(), result)
-    });
-    finish_resolved_graph_assembly(slots, source_indices).map(Some)
-}
-
-/// Record the source-content hash for `source` (insert-if-absent: the tree is a fixed
-/// snapshot within a process, so first sight is authoritative). This is the source-hash
-/// key term of `typed_module_content_key`; it is recorded exactly where the content is
-/// already in hand — never re-read from disk at key-derivation time (purity: the key
-/// derives from declared inputs, not a fresh WorldRead).
-fn note_source_hash(index: &MultiEntryIndex, source: &Rc<v1_compiler_compile::SourceFile>) {
-    let mut map = index.source_hash_by_file.borrow_mut();
-    if !map.contains_key(&source.path) {
-        map.insert(
-            source.path.clone(),
-            v1_rt::atom_identity_hash(source.content.clone()),
-        );
-    }
-}
-
-fn parse_module_heads_for_pool_census(
-    index: &MultiEntryIndex,
-    source: Rc<v1_compiler_compile::SourceFile>,
-) -> Result<(Rc<Node>, Rc<NewlineIndex>), String> {
-    note_source_hash(index, &source);
-    if let Some(parsed) = index.acquired_syntax.get(&source.path) {
-        return Ok((
-            v1_compiler_compile::census_heads_module_node(parsed.tree()?),
-            parsed.lines.clone(),
-        ));
-    }
-    let current_table = index.intern_table.borrow().clone();
-    // The HEADS reading of the grammar, not the full one. Every declaration head is
-    // parsed by the same productions; brace-delimited fn bodies and data initializer
-    // values are skipped at token grain instead of being built, because
-    // `census_heads_module_node` below replaces every function body with the refusing stand-in
-    // anyway. Building thousands of modules' bodies for a consumer that discards them
-    // was the largest single term
-    // in `pool_parse` (7.15s of 14.24s, `docs/probes/edge_index_tree_census_attribution_2026-08-24.md`)
-    // — a cost-shape defect gunbc.design_argument::how_to_work's bare-minimum-cost rule says is always fixed.
-    //
-    // The strip below is KEPT rather than folded into the parser, and that is load-bearing
-    // rather than leftover: it is what makes the two readings agree BY CONSTRUCTION. The
-    // exact shape of the stand-in the parser substitutes is then not a fact any consumer
-    // can depend on, because the normalizer overwrites it — so the heads reading cannot
-    // drift from the full reading through the body slot, only through the heads, which is
-    // the surface the differential receipt measures.
-    //
-    // ONE HEADS READING PER FILE: the file-local reading `module_path_index` already took is
-    // PROJECTED into this pool's threaded intern/occurrence space (`census_heads::
-    // project_heads_reading`, a total map), not parsed a second time.
-    let local = pool_acquire::heads_reading_for(&source.path, &source.content);
-    let (result, table) = census_heads::project_heads_reading(&local, &current_table)?;
-    *index.intern_table.borrow_mut() = table;
-    // Pool census needs declaration heads only — do NOT install full-body ASTs into
-    // `parse_cache` here. Closure resolve retains full bodies on its own cache miss.
-    if let Some(err) = &result.error {
-        let span = diagnostic_to_span(err.diagnostic.clone());
-        let loc = format_error_loc(&span.file, span.start, &Rc::new(HashMap::new()));
-        return Err(format!(
-            "symbol_index qualified-projection census refused: parse failed for {}: {}",
-            loc,
-            diagnostic_to_message(err.diagnostic.clone())
-        ));
-    }
-    match &result.module {
-        Some(module) => Ok((
-            v1_compiler_compile::census_heads_module_node(module.clone()),
-            local.lines.clone(),
-        )),
-        None => Err(format!(
-            "symbol_index qualified-projection census refused: no module in {}",
-            source.path
-        )),
-    }
-}
-
-// SCAFFOLD (gunbc.design_argument::self_hosting seed-retained HAND-RUST — namespace lane, pool snapshot)
-// `pool_parse` is the shared tokenize+parse snapshot for pool-derived terms that
-// still exist (per-tree bare census, heads name index). It is not a qualified-name
-// universe for product typecheck: a declaration that affects an entry belongs in
-// that entry's acquired dependency closure.
-fn pool_parse(index: &MultiEntryIndex) -> Result<Rc<PoolParse>, String> {
-    if let Some(cached) = index.pool_parse.borrow().clone() {
-        return Ok(cached);
-    }
-    // POOL FACT, READ THROUGH THE UNDERLAY -- gated on the identity proof, IN RELEASE. A
-    // fixture scratch's `source_files` is the process-shared slot's map cloned verbatim (its only
-    // constructor, `scratch_index_for_fixture_closure_extension`, does exactly
-    // `shared.source_files.clone()` and the fixture is never inserted here -- it is appended to
-    // the returned source Vec after the fixpoint), so `scratch_underlay: Some(base)` can only mean
-    // "my pool IS base's pool". That is the claim `scratch_underlay_if_proven` CHECKS rather than
-    // assumes; see its doc for why a check that only exists in debug builds is no check at all
-    // here (every `claim_batch` is `--release`).
-    // Falling through makes the ~4 s pool parse build once per process on the shared slot instead
-    // of once per census call. Isolation is unaffected: this READS base's warm copy and writes
-    // nothing to it -- the fixture's writes stay on the scratch's own parse/typed caches
-    // (RFM `fixture_compile_retained_on_the_process_shared_index`). The digest-equality,
-    // collision-stability and RFM arbiters in tests/census_cost_step0_measurement.rs judge it.
-    #[cfg(test)]
-    if let Some(base) = scratch_underlay_if_proven(index)? {
-        return pool_parse(&base);
-    }
-    // Deterministic pool order (sorted module paths keeps every derived census
-    // build reproducible — determinism gate).
-    let mut pool_paths: Vec<String> = index.source_files.keys().cloned().collect();
-    pool_paths.sort();
-    let pool_started = std::time::Instant::now();
-    let mut combined_si: HashMap<String, Rc<NewlineIndex>> = HashMap::new();
-    let mut nodes_by_file: Vec<(String, Rc<Node>)> = Vec::with_capacity(pool_paths.len());
-    for module_path in pool_paths {
-        let source = index
-            .source_files
-            .get(&module_path)
-            .cloned()
-            .expect("pool path came from source_files keys");
-        let (module, nl_index) = parse_module_heads_for_pool_census(index, source)?;
-        let file = nl_index.file.clone();
-        combined_si.insert(file.clone(), nl_index);
-        nodes_by_file.push((file, module));
-    }
-    let parsed = Rc::new(PoolParse {
-        nodes_by_file,
-        combined_si: Rc::new(combined_si),
-    });
-    pre_entry_phase::record(
-        "pool_census_parse",
-        pre_entry_phase::index_scale(),
-        pool_started.elapsed(),
-    );
-    *index.pool_parse.borrow_mut() = Some(parsed.clone());
-    // The one place this term is measured, so it is counted once wherever it is forced
-    // from. Every enclosing timer records itself net of this row — see
-    // `nanos_net_of_pool_parse`.
-    let modules = parsed.nodes_by_file.len() as u128;
-    resolve_stage_slot_add(|st| {
-        st.pool_parse += pool_started.elapsed().as_nanos();
-        st.pool_parse_builds += 1;
-        st.pool_parse_modules += modules;
-    });
-    Ok(parsed)
 }
 
 /// The corpus-scale differential receipt for the heads reading.
@@ -9570,10 +7867,6 @@ pub struct HeadsReadingDifferential {
     /// two hosts, or two corpus states. A before/after figure from two separately-built
     /// binaries would have to argue all three of those away; this one has nothing to argue
     /// away.
-    ///
-    /// It measures the PARSE only. `tokenize`, `build_newline_index` and the per-file
-    /// setup sit outside both timers and are untouched by this repair, so this figure is
-    /// not the whole-`pool_parse` saving and must never be quoted as one.
     pub full_reading_nanos: u128,
     pub heads_reading_nanos: u128,
 }
@@ -9614,6 +7907,7 @@ fn node_without_occurrence_identities(node: &Rc<Node>) -> Result<serde_json::Val
 /// Read every indexed module both ways and classify. Deterministic (sorted paths).
 pub fn heads_reading_differential(source_roots: &[String]) -> HeadsReadingDifferential {
     let index = build_multi_entry_index(source_roots);
+    let table = seed_kernel_intern_names(empty_intern_table());
     let mut paths: Vec<String> = index.source_files.keys().cloned().collect();
     paths.sort();
     let mut out = HeadsReadingDifferential {
@@ -9634,7 +7928,7 @@ pub fn heads_reading_differential(source_roots: &[String]) -> HeadsReadingDiffer
         };
         out.modules_compared += 1;
         let ((full_read, full_nanos), (heads_read, heads_nanos)) =
-            census_heads_both_readings(&index, &source);
+            census_heads_both_readings(&table, &source);
         out.full_reading_nanos += full_nanos;
         out.heads_reading_nanos += heads_nanos;
         match (full_read, heads_read) {
@@ -9673,479 +7967,17 @@ pub fn heads_reading_differential(source_roots: &[String]) -> HeadsReadingDiffer
     out
 }
 
-/// The source root (longest prefix match) a workspace-relative file lives under,
-/// or None for files outside every indexed root.
-fn source_tree_root_of(roots: &[String], file: &str) -> Option<String> {
-    let mut best: Option<String> = None;
-    for root in roots {
-        // Roots arrive as the caller spelled them — CI's claim_executor passes
-        // ABSOLUTE `--source-root "$ROOT/dag"` while pool/decl paths here are
-        // workspace-relative. Normalize before comparing: without this, every
-        // lookup missed under absolute roots and the bare-reference loader and
-        // the per-module census underlay silently no-oped in CI while working
-        // locally (relative roots) — a CI-vs-local dual-surface split.
-        let trimmed = workspace_relative_repo_path(root.trim_end_matches('/'));
-        let trimmed = trimmed.trim_end_matches('/');
-        if (file == trimmed || file.starts_with(&format!("{trimmed}/")))
-            && best.as_deref().is_none_or(|b| trimmed.len() > b.len())
-        {
-            best = Some(trimmed.to_string());
-        }
-    }
-    best
-}
-
-/// THE CLOSURE'S OWN NAME UNIVERSE. The census population is the modules THIS index acquired
-/// that live under `root` — the closure the route is running, read through the index's one
-/// parse. It is not the root's whole subtree, and it does not follow the root's import edges:
-/// a declaration the route never demanded does not supply a bare name's binding. (The deleted
-/// `tree_census_nodes` walked `module_graph_facts.adjacency` from every file under the root, so
-/// on the process-shared whole-tree index a name declared anywhere under the root — or in
-/// anything it imports, in any pool — could answer a bare reference the run had no demand for.)
-fn closure_census_nodes_under_root(pool: &Rc<PoolParse>, root: &str) -> Rc<im::Vector<Rc<Node>>> {
-    let trimmed = root.trim_end_matches('/');
-    let prefix = format!("{trimmed}/");
-    Rc::new(
-        pool.nodes_by_file
-            .iter()
-            .filter(|(file, _)| file == trimmed || file.starts_with(&prefix))
-            .map(|(_, node)| node.clone())
-            .collect(),
-    )
-}
-
-/// Bare, qualified and service names from the modules this index acquired under this root,
-/// cached per root. This is the typechecker's same-tree bare underlay: it is the CLOSURE, not
-/// the root's subtree — a declaration the route never demanded is not in the universe, and a
-/// bare reference to it is unbound and refuses located.
-fn tree_bare_census_for_root(
-    index: &MultiEntryIndex,
-    root: &str,
-) -> Result<Rc<SymbolIndex>, String> {
-    if let Some(hit) = index.tree_bare_census.borrow().get(root) {
-        return Ok(hit.clone());
-    }
-    // MISS-ONLY accounting. The call count alone is a trap: this census IS memoized per
-    // root, so dividing total nanos by calls reports an "average per call" that describes
-    // no actual call — a handful of cold builds amortised over ~1.6k hits looks like a
-    // uniform per-file cost and would justify the wrong fix (deduplicate the calls)
-    // instead of the right one (make the cold build cheaper, or build it once per process
-    // rather than once per index).
-    let miss_started = std::time::Instant::now();
-    let pool_before = resolve_stage_slot_snapshot().pool_parse;
-    resolve_stage_slot_add(|st| st.edge_index_tree_census_misses += 1);
-    // Identity of the cold misses, not just their count. The count alone cannot
-    // distinguish "the same subject recomputed per index" from "a different subject
-    // each time", and those two have different fixes: the first is materialized once
-    // and shared, the second needs the subject in the materialization key. The index
-    // address distinguishes which index paid it.
-    // A stopped-line audit read, never a control: it reports which subject paid and
-    // which index paid it, and writes nothing that changes what the resolve does.
-    if std::env::var("GUNBC_EDGE_INDEX_CENSUS_TRACE").as_deref() == Ok("1") {
-        eprintln!(
-            "[edge-index-census-miss] root={root} index={:p}",
-            index as *const MultiEntryIndex
-        );
-    }
-    let pool = pool_parse(index)?;
-    // THE RAW CENSUS OF THIS ROOT IS ONE FACT, built over the closure population alone
-    // (`closure_census_nodes_under_root`) and the pool's shared newline indexes.
-    let started = std::time::Instant::now();
-    let raw = v1_compiler_infer::build_symbol_index_census_raw_nodes(
-        closure_census_nodes_under_root(&pool, root),
-        pool.combined_si.clone(),
-    );
-    let raw_nanos = started.elapsed().as_nanos();
-    // Only the bare-fill half is upgraded: `symbol_index_with_bare_fill`, this census's one
-    // production reader, keeps the closure's `entries` (see
-    // `v1.compiler.infer.census_bare_fill_with_resolved_fn_sigs`).
-    let census =
-        v1_compiler_infer::census_bare_fill_with_resolved_fn_sigs(raw, pool.combined_si.clone());
-    index
-        .tree_bare_census
-        .borrow_mut()
-        .insert(root.to_string(), census.clone());
-    // Net of the whole-corpus pool parse this build may have been the first to force:
-    // that parse is shared with the pool bare census and is
-    // reported once on `pool_parse`. Before this subtraction the row read 23.02s for
-    // two misses, 14.25s of which was the parse (measured 2026-08-24).
-    let pool_here = resolve_stage_slot_snapshot()
-        .pool_parse
-        .saturating_sub(pool_before);
-    resolve_stage_slot_add(|st| {
-        st.edge_index_tree_census_miss_nanos += miss_started
-            .elapsed()
-            .as_nanos()
-            .saturating_sub(pool_here)
-            .saturating_sub(raw_nanos);
-    });
-    Ok(census)
-}
-
-fn build_symbol_index_for_reconcile(
-    graph: Rc<v1_compiler_resolve::ModuleGraph>,
-    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
-) -> Rc<SymbolIndex> {
-    let symbol_index_started = std::time::Instant::now();
-    let symbol_index =
-        v1_compiler_infer::build_symbol_index_census(graph.modules.clone(), source_indices);
-    resolve_stage_slot_add(|s| {
-        s.assembly_symbol_index += symbol_index_started.elapsed().as_nanos()
-    });
-    symbol_index
-}
-
-fn reconcile_with_typed_cache(
-    graph: Rc<v1_compiler_resolve::ModuleGraph>,
-    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
-    intern_table: Rc<InternTable>,
-    index: &MultiEntryIndex,
-) -> Result<(Rc<ResolvedGraph>, provider_acquire::ProviderDemands), String> {
-    let mut module_index: Rc<HashMap<String, Rc<TypedModule>>> = v1_rt::rc_empty_map();
-    let mut variant_surfaces: Rc<HashMap<String, Rc<v1_compiler_infer::VariantExportSurface>>> =
-        v1_rt::rc_empty_map();
-    let mut equality_by_target: Rc<HashMap<String, bool>> = v1_rt::rc_empty_map();
-    // S2a move 2 (resolver-graph-major-design (deleted) gunbc.design_argument::self_hosting): per-module typecheck is DISPATCHED in
-    // the module-node schedule's antichain-batch order, with the typed cache as the
-    // node-keyed store a dependent's handler reads its imports' results from — once-per-node
-    // holds by schedule (a node appears once), not merely by cache lookup. The ResolvedGraph
-    // stays an ASSEMBLED VIEW in the resolver's original module order (the loop below this
-    // one), so the output is byte-identical to the legacy serial fold; module-grain purity
-    // (a result is a function of the module and its import closure, not of dispatch order)
-    // is the same assumption the shared typed cache already ships on, held by the
-    // every-order equivalence oracles (§6.1).
-    let graph_started = std::time::Instant::now();
-    let closure_modules: Vec<Rc<v1_compiler_resolve::ResolvedModule>> =
-        graph.modules.iter().cloned().collect();
-    let closure_names: Vec<String> = closure_modules
-        .iter()
-        .map(|m| authored_name_at(source_indices.clone(), m.module.clone()))
-        .collect();
-    resolve_stage_slot_add(|s| s.assembly_graph += graph_started.elapsed().as_nanos());
-    let schedule_started = std::time::Instant::now();
-    let (schedule, cycle_residue_slots) =
-        module_schedule_batches(&closure_modules, &closure_names, index);
-    resolve_stage_slot_add(|s| s.assembly_schedule += schedule_started.elapsed().as_nanos());
-    if let Some(assembled) = try_reconcile_all_cache_hits(
-        &closure_modules,
-        &closure_names,
-        &schedule,
-        &cycle_residue_slots,
-        source_indices.clone(),
-        index,
-    )? {
-        return Ok(assembled);
-    }
-    // Corpus-wide bare-name census lives on SymbolIndex.global_bare (namespace-resolution-design.md §8 PR-4):
-    // built once, order-independent, over the whole graph before any module typechecks — see
-    // global_bare_fallback_invariant in v1_compiler_infer_env. The base below is the
-    // entry's closure census; each module that actually typechecks additionally gets
-    // its OWN tree's bare census underlaid (bare = own tree, cross-tree bare stays
-    // refused), composed lazily per root in `tree_symbol_index_memo`. A declaration
-    // that affects this product belongs in the acquired dependency closure, not in an
-    // ambient whole-pool qualified underlay.
-    //
-    // Built AFTER the all-cache-hits shortcut (fix axis 2b,
-    // floor-memory-pool-parse-regression-diagnosis (plan doc deleted 2026-08-28) §9): the shortcut
-    // consumes no symbol index, so an all-hits entry — the warm single-process case,
-    // and any cold child whose closure fully hits the typed/cross-process caches —
-    // must not pay closure census construction. Genuine misses reach the build below
-    // exactly as before.
-    let symbol_index = build_symbol_index_for_reconcile(graph.clone(), source_indices.clone());
-    // Whole-closure variant-owner base for merge_global_bare_variant_locals
-    // (the merge_global_bare_variant_locals_cost_note annotation in v1.compiler.infer): eligibility
-    // depends only on (global_bare, si), so it is computed once per symbol index —
-    // once here for the closure index, once per composed per-root index below —
-    // instead of rescanning the census inside every module's build_module_context.
-    let variant_base_started = std::time::Instant::now();
-    let closure_variant_base = v1_compiler_infer::build_global_bare_variant_locals(
-        symbol_index.global_bare.clone(),
-        source_indices.clone(),
-    );
-    resolve_stage_slot_add(|s| {
-        s.assembly_variant_base += variant_base_started.elapsed().as_nanos()
-    });
-    let mut tree_symbol_index_memo: std::collections::HashMap<
-        String,
-        (
-            Rc<SymbolIndex>,
-            Rc<HashMap<String, Rc<crate::v1_compiler_infer_env::GlobalBareLookupState>>>,
-        ),
-    > = std::collections::HashMap::new();
-    // Interface hashes of processed modules, for dependents' content keys — filled in
-    // batch order (a batch's imports all live in earlier batches), read by
-    // `typed_module_content_key` at each module's store lookup.
-    let mut interface_hash_by_name: std::collections::HashMap<String, String> =
-        std::collections::HashMap::with_capacity(closure_modules.len());
-    let closure_name_set: std::collections::HashSet<&str> =
-        closure_names.iter().map(|s| s.as_str()).collect();
-    let closure_path_to_authored_name =
-        closure_path_to_authored_name_map(&closure_modules, &closure_names);
-    let mut dispatched: Vec<Option<TypedSlot>> = vec![None; closure_modules.len()];
-
-    for batch in &schedule {
-        let mut pending: Vec<usize> = batch.clone();
-        let mut defer_pass = 0usize;
-        while !pending.is_empty() {
-            let mut next_pending = Vec::new();
-            let mut progressed = false;
-            for slot in pending.drain(..) {
-                let resolved = closure_modules[slot].clone();
-                let mod_name = closure_names[slot].clone();
-                // Collision-honesty guard (union-resolve receipt §6.3): the typed cache is keyed by
-                // authored name and shared across every co-resident entry, so a name that resolves
-                // from two DIFFERENT declaring files in one process is a co-residence surprise — the
-                // shared store must fail loud here, never silently serve one file's typecheck for the
-                // other's (that would be a gunbc.design_argument::fail_closed fail-open: a divergent resolution passing as plausible).
-                // build_module_index already walls tree-wide module-path collisions at index build;
-                // this is the same wall at the cache seam the union widens (e.g. an on-disk entry whose
-                // module path shadows an indexed module reached via entry_source_from_index_or_disk).
-                // Normalize to the workspace-relative form so a module reached both index-loaded
-                // (absolute path) and via the disk-entry fallback (relative path) is recognized as ONE
-                // authority — the guard must fire on genuinely different files, not path representations.
-                let decl_file = workspace_relative_repo_path(&resolved.module.span.file);
-                {
-                    check_index_module_source_identity(index, &mod_name, &decl_file)?;
-                }
-                let typed_key = match typed_module_content_key(
-                    index,
-                    &resolved,
-                    &mod_name,
-                    &interface_hash_by_name,
-                    &closure_name_set,
-                    &closure_path_to_authored_name,
-                    !cycle_residue_slots.contains(&slot),
-                ) {
-                    Ok(key) => key,
-                    Err(ref e) if typed_key_dependency_hash_not_ready(e) => {
-                        next_pending.push(slot);
-                        continue;
-                    }
-                    Err(e) => return Err(e),
-                };
-                let cached = index_get_typed(index, &typed_key)?;
-                let was_cache_hit = cached.is_some();
-                let parent_diags = if was_cache_hit {
-                    Rc::new(im::Vector::new())
-                } else {
-                    let parent_envs_started = std::time::Instant::now();
-                    let parent_diagnostics = v1_compiler_infer::missing_parent_env_diagnostics(
-                        resolved.clone(),
-                        module_index.clone(),
-                        source_indices.clone(),
-                    );
-                    resolve_stage_slot_add(|s| {
-                        s.parent_envs += parent_envs_started.elapsed().as_nanos()
-                    });
-                    parent_diagnostics.clone()
-                };
-                let tc_result = match cached {
-                    Some(hit) => hit,
-                    None => {
-                        let mut compute_on_miss =
-                            || -> Result<Rc<v1_compiler_infer::TypecheckModuleResult>, String> {
-                                if let Some(hit) = index_get_typed(index, &typed_key)? {
-                                    return Ok(hit);
-                                }
-                                // A miss on a key this index already evicted is a READMISSION —
-                                // the governor re-buying paid-for work — counted for the stall
-                                // refusal's observation (`gunbc.host.memory_stall_refusal`).
-                                if index.typed_cache_evicted_keys.borrow().contains(&typed_key) {
-                                    index
-                                        .typed_cache_readmissions
-                                        .set(index.typed_cache_readmissions.get() + 1);
-                                }
-                                // Same-tree unique-bare underlay for the module being typechecked
-                                // (bare = own tree); out-of-root modules keep the
-                                // closure-only bare universe. Qualified names come from
-                                // the closure census, not a whole-pool fill (#13925).
-                                // Demand-acquired indexes still use this over *acquired*
-                                // same-root files (not a whole-tree walk). Without it,
-                                // unique-bares such as `join` refuse on mtcollins1_boot_run.
-                                let (module_symbol_index, module_variant_base) =
-                                    match source_tree_root_of(&index.source_roots, &decl_file) {
-                                        Some(root) => match tree_symbol_index_memo.get(&root) {
-                                            Some(hit) => hit.clone(),
-                                            None => {
-                                                let (composed, composed_nanos) =
-                                                    nanos_net_of_pool_parse(|| {
-                                                        tree_bare_census_for_root(index, &root).map(
-                                                            |tree| {
-                                                                v1_compiler_infer::symbol_index_with_bare_fill(
-                                                                    symbol_index.clone(),
-                                                                    tree,
-                                                                )
-                                                            },
-                                                        )
-                                                    });
-                                                let composed = composed?;
-                                                resolve_stage_slot_add(|s| {
-                                                    s.assembly_root_symbol_index += composed_nanos
-                                                });
-                                                // The composed index's global_bare = closure ∪ tree,
-                                                // so its variant base is computed from the composed
-                                                // map — once per root, beside the index it belongs to.
-                                                let root_variant_base_started =
-                                                    std::time::Instant::now();
-                                                let base =
-                                            v1_compiler_infer::build_global_bare_variant_locals(
-                                                composed.global_bare.clone(),
-                                                source_indices.clone(),
-                                            );
-                                                resolve_stage_slot_add(|s| {
-                                                    s.assembly_root_variant_base +=
-                                                        root_variant_base_started
-                                                            .elapsed()
-                                                            .as_nanos()
-                                                });
-                                                tree_symbol_index_memo
-                                                    .insert(root, (composed.clone(), base.clone()));
-                                                (composed, base)
-                                            }
-                                        },
-                                        None => {
-                                            (symbol_index.clone(), closure_variant_base.clone())
-                                        }
-                                    };
-                                let module_tc_started = std::time::Instant::now();
-                                let computed = v1_compiler_infer::typecheck_module(
-                                    resolved.clone(),
-                                    module_index.clone(),
-                                    variant_surfaces.clone(),
-                                    source_indices.clone(),
-                                    intern_table.clone(),
-                                    module_symbol_index,
-                                    module_variant_base,
-                                    equality_by_target.clone(),
-                                );
-                                // Per-module attribution for the typecheck-dominant resolves measured
-                                // 2026-07-04 (a closure sat in typecheck for 13+ min after ~1s of
-                                // parse+resolve+normalize). Threshold keeps the floor log quiet;
-                                // anything over it is a pathology-lane candidate by name.
-                                let module_tc_elapsed = module_tc_started.elapsed();
-                                resolve_stage_slot_add(|s| {
-                                    s.typecheck_compute += module_tc_elapsed.as_nanos()
-                                });
-                                let module_tc_ms = module_tc_elapsed.as_millis();
-                                if module_tc_ms >= 2_000 {
-                                    eprintln!(
-                                        "{}",
-                                        render_typecheck_concluded_line_mirror(
-                                            &mod_name,
-                                            module_tc_ms as u64,
-                                            typecheck_emoji(),
-                                        )
-                                    );
-                                }
-                                // A RESULT COMPUTED WHILE A DEMANDED PROVIDER WAS OUTSIDE THIS CLOSURE IS NOT
-                                // THE MODULE'S ANSWER. Its generated references were left as
-                                // needs-acquisition, and the content key (source hash plus direct-import
-                                // interfaces) cannot see a provider no import names, so caching it would
-                                // serve the unacquired result again after the provider joins. Only a
-                                // result whose every demanded provider is in the closure it was computed
-                                // against is cached; the draft is recomputed on the grown closure.
-                                let providers_held = computed.provider_demands.iter().all(|d| {
-                                    closure_names
-                                        .iter()
-                                        .any(|n| *n == d.declaration.module_path)
-                                });
-                                let computed = if providers_held {
-                                    index_insert_typed(index, typed_key.clone(), computed)?
-                                } else {
-                                    computed
-                                };
-                                Ok(computed)
-                            };
-
-                        compute_on_miss()?
-                    }
-                };
-                let environment_started = std::time::Instant::now();
-                note_interface_hash(&mut interface_hash_by_name, &mod_name, &tc_result);
-                let typed = tc_result.typed.clone();
-                let typed_path = authored_name_at(source_indices.clone(), typed.module.clone());
-                let variant_surface = v1_compiler_infer::build_variant_export_surface(
-                    typed.clone(),
-                    variant_surfaces.clone(),
-                    source_indices.clone(),
-                );
-                variant_surfaces =
-                    v1_rt::rc_map_insert(variant_surfaces, typed_path.clone(), variant_surface);
-                equality_by_target = v1_compiler_infer::equality_table_with_module(
-                    equality_by_target,
-                    typed.clone(),
-                    source_indices.clone(),
-                );
-                module_index = v1_rt::rc_map_insert(module_index, typed_path, typed.clone());
-                dispatched[slot] = Some((parent_diags, tc_result));
-                resolve_stage_slot_add(|s| {
-                    s.assembly_environment += environment_started.elapsed().as_nanos()
-                });
-                memory_stall_check(index, &mod_name)?;
-                progressed = true;
-            }
-            if !progressed {
-                defer_pass += 1;
-                if defer_pass > batch.len().max(1) {
-                    let stuck: Vec<&str> = next_pending
-                        .iter()
-                        .map(|&slot| closure_names[slot].as_str())
-                        .collect();
-                    return Err(format!(
-                        "typed-module reconcile refused: reference-derived schedule ordering \
-                         cycle among {} module(s) in one antichain batch: {}",
-                        stuck.len(),
-                        stuck.join(", ")
-                    ));
-                }
-                pending = next_pending;
-            } else {
-                defer_pass = 0;
-                pending = next_pending;
-            }
-        }
-    }
-
-    let slots = dispatched.into_iter().enumerate().map(|(slot, entry)| {
-        entry.unwrap_or_else(|| {
-            unreachable!(
-                "module '{}' missing from the dispatch store: module_schedule_batches must \
-                 cover every closure node exactly once",
-                closure_names[slot]
-            )
-        })
-    });
-    finish_resolved_graph_assembly(slots, source_indices)
-}
-
-/// THE ONE HOST ENTRY TO THE SPAN AUTHORITY. Every reader-facing `file:line:col` this file prints
-/// goes through here, and this function now contains NO formatting of its own: it hands the span and
-/// the index to the function emitted from the seed's span authority (`src/v1/00_core.dag`) and prints
-/// what comes back. The located shape is unchanged (`m.dag:67:20`) -- claims such as
-/// dag/test/claim/frontend_eval_witness.dag assert `x.dag:67:20: error: …` and keep passing -- and
-/// what CHANGED is the arm this function could not express before: a span with no index used to
-/// return the bare path, which reads as a location with the position missing. It now comes back as
-/// the authority's typed unlocated line, `<file>: (no position: <cause>)`, naming the file and
-/// saying why there is no position. A second `format!("{}:{}:{}", …)` written in host Rust is the
-/// fork this removes (gunbc.design_argument::earliest_unjustified_boundary).
-fn format_error_loc(file: &str, start: i64, si: &HashMap<String, Rc<NewlineIndex>>) -> String {
-    let span = Rc::new(crate::v1_std_core::SourceSpan {
-        file: file.to_string(),
-        start,
-        // A caller hands over ONE coordinate -- the site an author is sent to. The end is the same
-        // boundary; the authority's start arm is what is printed, and the authority (not this
-        // number) decides whether a position exists at all.
-        end: start,
-    });
-    crate::v1_std_core::render_span_location(span, Rc::new(si.clone()))
-}
-
 fn format_error_node(
     d: &Rc<ErrorNode>,
     source_indices: &Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> String {
     let span = diagnostic_to_span(d.diagnostic.clone());
-    let loc = format_error_loc(&span.file, span.start, source_indices);
+    let start = Rc::new(crate::v1_std_core::SourceSpan {
+        file: span.file.clone(),
+        start: span.start,
+        end: span.start,
+    });
+    let loc = crate::v1_std_core::render_span_location(start, source_indices.clone());
     format!(
         "{}: error: {}",
         loc,
@@ -12763,8 +10595,14 @@ pub(crate) fn load_program(
         )),
         None => None,
     };
+    let mut reuse = provider_acquire::CheckReuse::default();
     if let Some((root, scope)) = store_slot.as_ref() {
-        match resolved_program_store::lookup(root, &workspace_root, scope) {
+        match resolved_program_store::lookup_for_check(
+            root,
+            &workspace_root,
+            scope,
+            (!functions.is_empty()).then_some(&mut reuse.previous),
+        ) {
             resolved_program_store::Lookup::Hit {
                 record,
                 key,
@@ -12816,14 +10654,17 @@ pub(crate) fn load_program(
     }
     let resolved = session.acquisition().and_then(|acquisition| {
         acquisition.replay_admission_facts();
+        let checking = (store_slot.is_some() && !functions.is_empty()).then_some(&mut reuse);
         match entry {
-            ProgramEntry::Path(path) => acquisition.resolve_path(path, functions),
+            ProgramEntry::Path(path) => {
+                acquisition.resolve_path_checking(path, functions, checking)
+            }
             ProgramEntry::Read { module, source } => {
                 demand_acquire::read_set_record(
                     "file",
                     &workspace_relative_entry_path(&source.path),
                 );
-                acquisition.resolve(module, source, functions)
+                acquisition.resolve_checking(module, source, functions, checking)
             }
         }
     });
@@ -12834,6 +10675,7 @@ pub(crate) fn load_program(
     };
     let resolved = resolved.map_err(LoadEntryRefusal::Resolve)?;
     let record = resolved_program_store::ResolvedProgramRecord {
+        checks: reuse.inputs,
         subject: subject_digest_for_closure(&resolved.sources),
         omitted: resolved.omitted,
         graph: prepared_graph_without_typecheck_caches(&resolved.graph),
@@ -13160,6 +11002,7 @@ fn resolve_and_commit_binary_slice(
     };
     let resolved = resolved.map_err(LoadEntryRefusal::Resolve)?;
     let record = resolved_program_store::ResolvedProgramRecord {
+        checks: None,
         subject: subject_digest_for_closure(&resolved.sources),
         omitted: resolved.omitted,
         graph: prepared_graph_without_typecheck_caches(&resolved.graph),
@@ -13890,45 +11733,12 @@ mod run_route_mode_tests {
     }
 }
 
-/// Print the pre-entry phase receipt (`pre_entry_phase`): the tree-scaled phases recorded where
-/// they ran, then the closure-scaled resolve stages from `ResolveStageNanos`, then the inclusive
-/// resolve window they sit inside. Printed whether resolve succeeded or refused, because a
-/// refusal after minutes of preparation is exactly the run whose cost the operator most needs
-/// attributed.
 fn report_pre_entry_phases(
     resolve_inclusive: std::time::Duration,
     source_roots: &[String],
     closure_files: Option<usize>,
 ) {
     use pre_entry_phase::{record, take_lines, PhaseScale};
-    let st = resolve_stage_totals();
-    let ns = |n: u128| std::time::Duration::from_nanos(n as u64);
-    for (name, nanos) in [
-        ("closure_load", st.load),
-        ("closure_parse", st.parse),
-        ("closure_resolve", st.resolve),
-        ("closure_normalize", st.normalize),
-        ("closure_typecheck", st.typecheck_compute),
-        ("closure_parent_envs", st.parent_envs),
-        ("closure_reconcile_assembly", st.reconcile_assembly),
-        ("closure_ownership", st.ownership),
-    ] {
-        record(name, PhaseScale::Closure, ns(nanos));
-    }
-    // Reconcile sub-rows whose INPUT is the pool, not the closure: per source root
-    // the same-tree bare underlay and its variant base. They sit inside reconcile but
-    // outside every closure row above, so without these lines a small-closure run
-    // reported seconds of tree-scale work as an unexplained gap between the phase sum
-    // and `resolve_entry_graph_inclusive`.
-    for (name, nanos) in [
-        (
-            "reconcile_root_bare_underlay",
-            st.assembly_root_symbol_index,
-        ),
-        ("reconcile_root_variant_base", st.assembly_root_variant_base),
-    ] {
-        record(name, pre_entry_phase::index_scale(), ns(nanos));
-    }
     record(
         "resolve_entry_graph_inclusive",
         PhaseScale::Closure,
@@ -14556,258 +12366,6 @@ mod cli_wire_outcome_tests {
         )
         .expect("a wire outcome");
         assert_eq!(out.status, 1, "code 0 on a Failure must not become success");
-    }
-}
-
-/// What the closure resolver does with a bare name the census reports as FORKED.
-///
-/// One name for the zero/one/many classification, so it can be witnessed. Review 58002's
-/// sharpest finding was that the five tests I had enrolled all exercised
-/// the bare-identifier scanner (since replaced by `parsed_bare_candidates`) and `explicit_import_member_names` -- and not
-/// one of them reached the ambiguity arm this branch rewrote. It also noted that `[AMBIG] = 0`
-/// over the repaired corpus proves the current population no longer REACHES the arm, which is
-/// not evidence about what the arm DOES. Both are right, and they are the same mistake I have
-/// a standing note about: an executed conjunct can still be an inert wall.
-///
-/// The CHAIN FILTER is not reimplemented here. It delegates to
-/// `v1_compiler_infer_env::global_bare_chain_candidates`, the §13 authority the type env uses,
-/// so there is one containment rule and this function only classifies its output.
-pub enum ClosureBareDisposition {
-    /// Exactly one candidate on the referencing module's ancestor chain: that is what the
-    /// reference means, and an unrelated same-spelled declaration elsewhere is not a reason to
-    /// reject a program the type env accepts.
-    UniqueOnChain {
-        module_path: String,
-        binding: Rc<crate::v1_compiler_infer_env::TypeBinding>,
-    },
-    /// Two or more on-chain. Refuse, naming the full on-chain population in deterministic
-    /// order -- never rank them.
-    AmbiguousOnChain { modules: Vec<String> },
-    /// Nothing on the chain. `global_bare_lookup` returns `Absent` here and
-    /// `global_bare_is_ambiguous` answers false (ModulePathBindingMiss), so the semantic result
-    /// is UNRESOLVED and the closure must not fabricate a provider. It pulls nothing.
-    NoOnChainCandidate,
-}
-
-#[cfg(test)]
-pub fn closure_bare_disposition(
-    referencing_module: &str,
-    candidates: Rc<im::Vector<Rc<crate::v1_compiler_infer_env::GlobalBareCandidate>>>,
-) -> ClosureBareDisposition {
-    let on_chain = crate::v1_compiler_infer_env::global_bare_chain_candidates(
-        referencing_module.to_string(),
-        candidates,
-    );
-    if on_chain.is_empty() {
-        return ClosureBareDisposition::NoOnChainCandidate;
-    }
-    if on_chain.len() == 1 {
-        let cand = on_chain[0].clone();
-        return ClosureBareDisposition::UniqueOnChain {
-            module_path: cand.module_path.clone(),
-            binding: cand.binding.clone(),
-        };
-    }
-    // COUNT BINDERS, NOT MODULE LABELS. An earlier revision projected the on-chain candidates to
-    // module paths, deduped THOSE, and returned UniqueOnChain when they all came from one module,
-    // taking `on_chain[0]` as the binding. That is not §13's rule and it diverged from inference
-    // exactly where it matters: `global_bare_unique_chain_candidate` routes the COMPLETE on-chain
-    // owner list through `module_path_owner_binding_decide`, which counts the list and answers
-    // ModulePathBindingAmbiguous at two entries EVEN WHEN THE OWNER STRINGS ARE EQUAL. So two
-    // distinct bindings at one module path are ambiguous to the type env and were a free choice
-    // here — a silent pick inside the change whose whole purpose is banning silent picks.
-    // Caught by external review; my own sixth test had canonized the wrong answer.
-    //
-    // Duplicates are KEPT rather than collapsed: two bindings at one module path is what the
-    // operator has to fix, and naming that module once would describe it as something else.
-    // Sorted for determinism — a candidate list that permutes between runs cannot be diffed.
-    let mut modules: Vec<String> = on_chain.iter().map(|c| c.module_path.clone()).collect();
-    modules.sort();
-    ClosureBareDisposition::AmbiguousOnChain { modules }
-}
-
-#[cfg(test)]
-mod closure_bare_disposition_tests {
-    use super::{closure_bare_disposition, ClosureBareDisposition};
-    use crate::v1_compiler_infer_env::{GlobalBareCandidate, TypeBinding};
-    use std::rc::Rc;
-
-    /// A synthetic binding: this decision reads only `module_path`, so the node carries no
-    /// meaning and must not pretend to. Same shape the generated tests use for a synthetic node.
-    fn candidate(module_path: &str) -> Rc<GlobalBareCandidate> {
-        candidate_bound_as(module_path, "Target")
-    }
-
-    /// Two candidates at ONE module path must be able to DIFFER, or the duplicate case degenerates
-    /// into the same value twice — which the production index already suppresses, so it would not
-    /// be the counterexample that matters.
-    fn candidate_bound_as(module_path: &str, decl_name: &str) -> Rc<GlobalBareCandidate> {
-        let span = crate::v1_std_core::no_span();
-        let node = Rc::new(crate::v1_std_core::Node {
-            occurrence_identity: Rc::new(
-                crate::std_occurrence_identity::NodeOccurrenceIdentity::OccurrenceSynthetic,
-            ),
-            name: decl_name.to_string(),
-            ident: None,
-            span: span.clone(),
-            ident_span: Some(span),
-            children: crate::v1_std_core::empty_node_list(),
-            connective: crate::v1_std_core::Connective::NoConnective,
-            params: crate::v1_std_core::empty_node_list(),
-            inferred: None,
-            return_cardinality: crate::v1_std_core::Cardinality::Required,
-            uses: crate::v1_std_core::empty_node_list(),
-            body: None,
-            transport: None,
-            properties: crate::v1_std_core::empty_node_list(),
-            type_annotation: None,
-            is_self_recursive: false,
-            has_non_tail_self_call: false,
-            match_pattern: None,
-            module_item_kind: crate::v1_std_core::ParsedModuleItemKind::NotAModuleItem,
-            declaration_marker: crate::v1_std_core::DeclarationMarker::Unmarked,
-            declaration: None,
-            expr_data: Rc::new(crate::v1_std_core::ExprData::NoExprData),
-        });
-        Rc::new(GlobalBareCandidate {
-            module_path: module_path.to_string(),
-            binding: Rc::new(TypeBinding {
-                name: decl_name.to_string(),
-                resolved: node,
-                provenance: Rc::new(crate::std_induction::SubValueRelation::PreservedValue),
-                alias_rhs: None,
-            }),
-        })
-    }
-
-    /// CASE 1 — one on-chain, one off-chain. The on-chain declaration is what the reference
-    /// means. RED if the flat raw-candidate rule is restored: that rule refuses here.
-    #[test]
-    fn one_on_chain_and_one_off_chain_resolves_to_the_on_chain_declaration() {
-        let d = closure_bare_disposition(
-            "a.b.c",
-            Rc::new(im::Vector::from(vec![candidate("a.b"), candidate("x.y")])),
-        );
-        match d {
-            ClosureBareDisposition::UniqueOnChain { module_path, .. } => {
-                assert_eq!(
-                    module_path, "a.b",
-                    "containment decides, not proximity or count"
-                );
-            }
-            ClosureBareDisposition::AmbiguousOnChain { modules } => panic!(
-                "refused a reference the type env resolves; a flat rule was restored: {modules:?}"
-            ),
-            ClosureBareDisposition::NoOnChainCandidate => {
-                panic!("a.b IS on a.b.c's chain")
-            }
-        }
-    }
-
-    /// CASE 2 — two on-chain at different depths. §13 refuses and names BOTH. RED if
-    /// nearest/LCP ranking is restored: ranking would pick `a.b` as the longer prefix.
-    #[test]
-    fn two_on_chain_candidates_refuse_and_name_the_whole_on_chain_population() {
-        let d = closure_bare_disposition(
-            "a.b.c",
-            Rc::new(im::Vector::from(vec![candidate("a"), candidate("a.b")])),
-        );
-        match d {
-            ClosureBareDisposition::AmbiguousOnChain { modules } => {
-                assert_eq!(
-                    modules,
-                    vec!["a".to_string(), "a.b".to_string()],
-                    "both on-chain candidates, deterministically ordered"
-                );
-            }
-            ClosureBareDisposition::UniqueOnChain { module_path, .. } => panic!(
-                "ranked instead of refusing — picked {module_path}; the deleted proximity                  heuristic is back"
-            ),
-            ClosureBareDisposition::NoOnChainCandidate => panic!("both are on-chain"),
-        }
-    }
-
-    /// CASE 3 — zero on-chain with several global candidates. The type env returns `Absent`
-    /// here, so the semantic result is unresolved and the closure pulls nothing rather than
-    /// fabricating a provider. RED if a raw-candidate refusal is restored.
-    ///
-    /// This is also the case the corpus is FULL of: 129 forked names span std.* and v2.std.*,
-    /// and none has two candidates on one referencing module's chain.
-    #[test]
-    fn zero_on_chain_pulls_nothing_rather_than_refusing_or_choosing() {
-        let d = closure_bare_disposition(
-            "gunbc.instruments.ci_run_step_roster",
-            Rc::new(im::Vector::from(vec![
-                candidate("std.nat"),
-                candidate("v2.std.nat"),
-            ])),
-        );
-        match d {
-            ClosureBareDisposition::NoOnChainCandidate => {}
-            ClosureBareDisposition::AmbiguousOnChain { modules } => panic!(
-                "refused with off-chain candidates {modules:?} — that is a rule the type env                  does not apply"
-            ),
-            ClosureBareDisposition::UniqueOnChain { module_path, .. } => {
-                panic!("fabricated a provider off-chain: {module_path}")
-            }
-        }
-    }
-
-    /// The chain is LEADING-SEGMENT containment, not string prefix: `a.bc` is not on `a.b.c`'s
-    /// chain, and a rule written with `starts_with` would say it is.
-    #[test]
-    fn a_segment_boundary_is_respected_so_a_bc_is_not_on_a_b_c_s_chain() {
-        let d =
-            closure_bare_disposition("a.b.c", Rc::new(im::Vector::from(vec![candidate("a.bc")])));
-        assert!(
-            matches!(d, ClosureBareDisposition::NoOnChainCandidate),
-            "a.bc shares a string prefix with a.b.c but is not an ancestor of it"
-        );
-    }
-
-    /// The referencing module itself is on its own chain (equal, not strictly above).
-    #[test]
-    fn the_referencing_module_is_on_its_own_chain() {
-        let d =
-            closure_bare_disposition("a.b.c", Rc::new(im::Vector::from(vec![candidate("a.b.c")])));
-        match d {
-            ClosureBareDisposition::UniqueOnChain { module_path, .. } => {
-                assert_eq!(module_path, "a.b.c")
-            }
-            _ => panic!("a module declaring a name is on its own chain"),
-        }
-    }
-
-    /// CASE 6 — two DISTINCT bindings at one module path are AMBIGUOUS, not a free choice.
-    ///
-    /// This asserted the OPPOSITE until review caught it. §13 is unique BINDER on the chain, not
-    /// unique module containing one or more binders: `module_path_owner_binding_decide` counts the
-    /// owner list (`owners |> count`) and answers Ambiguous at two entries EVEN WHEN THE STRINGS
-    /// ARE EQUAL. A closure resolver that deduped the labels and took `on_chain[0]` would silently
-    /// pick — the exact class this change bans — and would disagree with the type env on one input.
-    #[test]
-    fn two_distinct_bindings_at_one_module_path_are_ambiguous_not_a_free_choice() {
-        let d = closure_bare_disposition(
-            "a.b.c",
-            Rc::new(im::Vector::from(vec![
-                candidate_bound_as("a.b", "Target"),
-                candidate_bound_as("a.b", "TargetAgain"),
-            ])),
-        );
-        match d {
-            ClosureBareDisposition::AmbiguousOnChain { modules } => {
-                assert_eq!(
-                    modules,
-                    vec!["a.b".to_string(), "a.b".to_string()],
-                    "both binders are reported; collapsing them to one label would describe two \
-                     bindings at one path as something else"
-                );
-            }
-            ClosureBareDisposition::UniqueOnChain { module_path, .. } => panic!(
-                "chose a binding where inference refuses — module-label dedup is back: {module_path}"
-            ),
-            ClosureBareDisposition::NoOnChainCandidate => panic!("a.b is on-chain"),
-        }
     }
 }
 
@@ -16349,106 +13907,6 @@ fn data_item_declared_in_file(
     })
 }
 
-#[cfg(test)]
-mod underlay_identity_proof_tests {
-    use super::{
-        default_source_roots, new_multi_entry_index_scratch_over, new_multi_entry_index_shell,
-        scratch_underlay_if_proven, try_build_module_index,
-    };
-    use std::rc::Rc;
-
-    /// THE GUARD RUNS WHERE THE GUARDED THING RUNS (mgr finding on #14675: the guard that used
-    /// to sit on these read-throughs was two `debug_assert_eq!`s, which are compiled out of
-    /// `--release` -- and `Cargo.toml` additionally sets `debug-assertions = false` for this
-    /// crate in dev, so they compiled out in EVERY profile the census runs in, and every
-    /// `claim_batch` build is `--release`. A guard that never executes where the thing it guards
-    /// runs is a decoration, gunbc.design_argument::guarantee_ladder).
-    ///
-    /// ARMS, one per forgery the proof has to catch:
-    /// * DRIFTED FACTS refuse. This is the arm no content comparison can provide: the scratch's
-    ///   facts are doctored to be CONTENT-EQUAL to the underlay's, differing only in the minted
-    ///   `build_id`. Two independent scans of an unchanged pool agree on every byte and still
-    ///   answer different questions, because each carries its own warm caches. So the witness has
-    ///   to be identity, and this asserts the refusal. Delete the `build_id` comparison, or turn
-    ///   it back into a `debug_assert_eq!`, and this arm goes red.
-    /// * A REPLACED POOL ENTRY refuses, by pointer. One entry is swapped for an equal-content
-    ///   copy: a content check would pass, the pointer witness does not.
-    /// * THE PROVEN SCRATCH PASSES and reads through. Without this arm the RED above could be
-    ///   satisfied by a guard that always refuses -- which is the silent-revert failure mode
-    ///   (correct output, the ~10 s back, nothing red), so the pair is what makes the guard live
-    ///   in both directions.
-    /// * AN ORDINARY INDEX has no underlay: not a refusal, just itself.
-    #[test]
-    fn underlay_identity_proof_refuses_drift_and_permits_the_proven_scratch() {
-        let roots = default_source_roots();
-        let map = try_build_module_index(&roots)
-            .expect("test fixture: default_source_roots must build a module index");
-        let base = Rc::new(new_multi_entry_index_shell(map.clone(), &roots));
-
-        let scratch = new_multi_entry_index_scratch_over(base.source_files.clone(), &roots);
-        *scratch.scratch_underlay.borrow_mut() = Some(Rc::clone(&base));
-        assert!(
-            scratch_underlay_if_proven(&scratch)
-                .expect(
-                    "a legitimate scratch must be PERMITTED: an always-refusing guard would                      satisfy every other assertion in this test, so this arm is what stops the                      RED from being satisfied by a guard that simply never lets anything through"
-                )
-                .is_some(),
-            "a scratch that IS its underlay's pool must be allowed to read through it"
-        );
-        assert!(
-            scratch_underlay_if_proven(&scratch).unwrap().is_some(),
-            "the verdict is memoized and stays proven"
-        );
-
-        let mut drifted = new_multi_entry_index_scratch_over(base.source_files.clone(), &roots);
-        drifted.module_graph_facts.build_id = base.module_graph_facts.build_id + 1;
-        *drifted.scratch_underlay.borrow_mut() = Some(Rc::clone(&base));
-        assert_eq!(
-            drifted.module_graph_facts.adjacency,
-            base.module_graph_facts.adjacency,
-            "precondition: the drift must be CONTENT-equal, or this arm only proves a content              comparison would have caught it -- which is the witness that cannot work"
-        );
-        let err = scratch_underlay_if_proven(&drifted)
-            .err()
-            .expect("facts minted by a different scan must refuse to read through the underlay");
-        assert!(
-            err.contains("scratch underlay identity refused") && err.contains("scan"),
-            "the refusal must name itself and the drift, got: {err}"
-        );
-
-        let mut replaced = new_multi_entry_index_scratch_over(base.source_files.clone(), &roots);
-        let some_path = base
-            .source_files
-            .keys()
-            .next()
-            .expect("the pool is not empty")
-            .clone();
-        // A FRESH allocation of equal content: deref to the SourceFile and clone the value, so
-        // the Rc is not the underlay's Rc even though the bytes are identical.
-        let copy = Rc::new(
-            (**base
-                .source_files
-                .get(&some_path)
-                .expect("the pool lists a key it holds"))
-            .clone(),
-        );
-        replaced.source_files.insert(some_path.clone(), copy);
-        *replaced.scratch_underlay.borrow_mut() = Some(Rc::clone(&base));
-        let err = scratch_underlay_if_proven(&replaced)
-            .err()
-            .expect("a pool entry that is not the underlay's allocation must refuse");
-        assert!(
-            err.contains("different source value") && err.contains(&some_path),
-            "the refusal must name the drifted module path, got: {err}"
-        );
-
-        let plain = new_multi_entry_index_shell(map, &roots);
-        assert!(scratch_underlay_if_proven(&plain)
-            .expect("having no underlay is not an error")
-            .is_none());
-    }
-}
-
 // SCAFFOLD: folds into a .dag execution witness when the discovery/diff seed plumbing
 // migrates off the v1 host layer (gunbc.design_argument::how_to_work dissolution trigger)
 #[cfg(test)]
@@ -17268,10 +14726,7 @@ mod node_frontier_plumbing_controls {
 
 #[cfg(test)]
 mod module_graph_read_refusal_tests {
-    use super::{
-        build_import_adjacency, build_module_graph_facts_live, default_source_roots,
-        ImportResolutionFactRaw, ModuleDeclarationFactRaw, ModuleGraphFactsLive,
-    };
+    use super::{build_import_adjacency, ModuleGraphFactsLive};
     use std::path::PathBuf;
 
     fn workspace_root() -> PathBuf {
@@ -17286,46 +14741,7 @@ mod module_graph_read_refusal_tests {
     /// build uses (`build_import_adjacency`), so the walk tests exercise real
     /// adjacency construction, not a parallel hand map.
     fn synthetic_facts(nodes: &[(&str, &str)], edges: &[(&str, &str)]) -> ModuleGraphFactsLive {
-        let node_rows: Vec<ModuleDeclarationFactRaw> = nodes
-            .iter()
-            .map(|(module, path)| ModuleDeclarationFactRaw {
-                module: module.to_string(),
-                path: path.to_string(),
-            })
-            .collect();
-        let declared_modules: std::collections::HashSet<&str> =
-            nodes.iter().map(|(module, _)| *module).collect();
-        let edge_rows: Vec<ImportResolutionFactRaw> = edges
-            .iter()
-            .map(|(path, target)| ImportResolutionFactRaw {
-                path: path.to_string(),
-                import_module: target.to_string(),
-                target_declared: declared_modules.contains(*target),
-            })
-            .collect();
-        let adjacency = build_import_adjacency(&edge_rows, &node_rows);
-        let declared_paths: std::collections::HashSet<String> = node_rows
-            .iter()
-            .map(|n| super::workspace_relative_repo_path(&n.path))
-            .collect();
-        let path_to_module: super::HashMap<String, String> = node_rows
-            .iter()
-            .map(|n| {
-                (
-                    super::workspace_relative_repo_path(&n.path),
-                    n.module.clone(),
-                )
-            })
-            .collect();
-        ModuleGraphFactsLive {
-            build_id: super::next_facts_build_id(),
-            nodes: node_rows,
-            adjacency: adjacency.clone(),
-            selection: std::rc::Rc::new(super::ReferenceSelectionTier::supplied(adjacency)),
-            declared_paths,
-            path_to_module,
-            read_refusals: Vec::new(),
-        }
+        build_import_adjacency(nodes.iter().copied(), edges.iter().copied(), Vec::new())
     }
 
     // BLOCKER-1 RED (operator review 2026-07-28): a module PRESENT in the
@@ -17740,16 +15156,6 @@ pub fn dependency_resolution_facts(
     union_dedup_import_facts_reference_first(reference_edges, import_edges)
 }
 
-// THE PER-FILE UNION AND THE PROGRAM-CLOSURE WALK MOVED INTO THE COMPILER THAT
-// LOADED THE PROGRAM (gunbc.plans.interpreter_back_doors::running-program-closure-is-compiler-generated,
-// manager P1-1 ruling msg_f2535636). `dependency_resolution_facts_at` and
-// `program_source_closure` re-derived the entry's source closure BESIDE the loader -- a second
-// derivation, keyed by the census, silently incomplete for unreadable importers. The closure is
-// now the demand acquisition's admitted result itself: `close_over_layout` records the import
-// capture and the reference demands of its own parses, and
-// `cli_run/demand_acquire.rs::admitted_program_closure` walks THOSE tables per settle round and
-// hands the list to the realization pass. The 1949-vs-1950 census note this function carried is
-// retired with it: the admitted acquisition has one population, and the walk has one authority.
 /// THE SAME UNION, AS AN ACCOUNTED OUTCOME. The review census needs more than rows: it must be
 /// able to tell "this tree's modules import nothing" from "the acquisition refused," and it must
 /// never die at the module-index refusal boundary on the way. This composes the SAME authorities
@@ -17883,113 +15289,6 @@ mod dependency_acquisition_tests {
     }
 }
 
-/// THE SAME UNION, KEYED BY IMPORTER, BUILT FROM THE SAME PER-FILE HALVES. This answers the edges
-/// whose importer is `importer_path` by composing, for that one file, exactly what
-/// `dependency_resolution_facts` composes for every
-/// file: `import_facts_for_file` (the import half's per-file function) and
-/// `reference_edges_for_file_on_demand` (the reference half's), strict-filtered by
-/// `reference_edges_as_import_facts` and unioned by `union_dedup_import_facts_reference_first`.
-/// Any row returned is the row the population read carries for that path, in the same order.
-///
-/// Import membership is keyed by module. Bare-reference classification requires the
-/// pool's full name population. Excluded, out-of-root and unreadable importers
-/// contribute no rows, as in the population query.
-pub fn dependency_resolution_facts_at(
-    pool_roots: &[String],
-    importer_path: &str,
-    exclude_substrings: &[String],
-) -> Vec<ImportResolutionFactRaw> {
-    if is_excluded_import_path(importer_path, exclude_substrings) {
-        return Vec::new();
-    }
-    let abs_pool_roots = pool_roots_abs(pool_roots);
-    let file = process_workspace_root().join(importer_path);
-    if !abs_pool_roots
-        .iter()
-        .any(|root| file.starts_with(Path::new(root)))
-    {
-        return Vec::new();
-    }
-    let Ok(content) = std::fs::read_to_string(&file) else {
-        return Vec::new();
-    };
-    let import_edges = entry_resolve::import_facts_for_file(importer_path, &content, |module| {
-        keyed_module_lookup::keyed_module_path(&abs_pool_roots, module).is_some()
-    });
-    let reference_edges = match entry_resolve::reference_edges_for_file_on_demand(
-        importer_path,
-        Some(&content),
-        || entry_resolve::reference_pool_names(pool_roots),
-    ) {
-        entry_resolve::FileReferenceEdges::Edges(edges) => {
-            reference_edges_as_import_facts(&edges, /* strict */ true)
-        }
-        entry_resolve::FileReferenceEdges::Unaccounted(_) => Vec::new(),
-    };
-    union_dedup_import_facts_reference_first(reference_edges, import_edges)
-}
-
-/// THE RUNNING PROGRAM'S SOURCE CLOSURE, ANSWERED BY THE COMPILER THAT LOADED IT.
-///
-/// One walk over one edge relation: the module-file paths reachable from `entry_path`, where each
-/// importer's edges are the rows [`dependency_resolution_facts_at`] produces for that one file
-/// (the keyed narrowing of [`dependency_resolution_facts`] — import half plus strict-tier reference
-/// half, reference-first deduped, rows in the order the population read carries them), and each
-/// edge's target module is resolved to a path by the keyed module census
-/// [`keyed_module_lookup::keyed_module_path`]. Nothing here re-derives an edge relation or a tier:
-/// it composes the compiler's own definitions and is the only place the walk exists.
-///
-/// THE RESULT IS AN ORDERED LIST AND THE ORDER IS THE CONTRACT. The BFS seeds `[entry_path]` and
-/// appends first-seen targets in discovery order, neighbour order being the edge order above.
-/// `gunbc.fleet.fleet_converge_plan_cli` hands exactly this list to
-/// `FleetConvergePlanSourceClosure { paths, .. }`, and `dag/gunbc/fleet/fleet_converge_receipt.dag`
-/// `fleet_converge_plan_receipt_closure_identity_suffix` joins `paths` WITH `join(paths, ",")` in
-/// recorded order into the v2 receipt's identity hash. A re-sort — or any other normalization —
-/// is a different receipt, and the decoder refuses it. So this returns discovery order, not sorted
-/// order, and a consumer that wants a set sorts for itself and says so.
-///
-/// A target the keyed census does not carry contributes no edge. That is not a smoothing: it is
-/// the whole difference between this closure (1949 on the fleet-converge plan CLI entry) and the
-/// loader's import adjacency (1950), the extra module being
-/// `dag/gunbc/layout_namespace_row/gunbc_tree.dag`, which no file imports and which the keyed
-/// census refuses at that path while the pool-index census accepts it. Both findings are on the
-/// record as `gunbc.integration_concern` rows; neither is fixed here, because fixing one would
-/// move a receipt this function must leave untouched.
-///
-/// REACH. This is reached from the compiler-realized realization row (`v1.compiler.infer`
-/// `synthesize_realization`, the argument-free row keyed by
-/// `v2.lens.module_graph::running_program_source_closure`) and from nothing else: a program asks
-/// for its own source closure by CONTAINING the call, and the compiler answers with a synthesized
-/// item — `gunbc.plans.interpreter_back_doors`, layer 1. It is deliberately not registered as a
-/// user-facing primitive: at run time a pool scan answering "what is in the program" is the tree
-/// answering for a program, which is the back door this item closes.
-pub(crate) fn program_source_closure(
-    entry_path: &str,
-    pool_roots: &[String],
-    exclude_substrings: &[String],
-) -> Vec<String> {
-    let abs_pool_roots = entry_resolve::pool_roots_abs(pool_roots);
-    let mut reached: Vec<String> = Vec::new();
-    let mut seen: HashSet<String> = HashSet::new();
-    let mut queue: VecDeque<String> = VecDeque::new();
-    seen.insert(entry_path.to_string());
-    reached.push(entry_path.to_string());
-    queue.push_back(entry_path.to_string());
-    while let Some(importer) = queue.pop_front() {
-        for fact in dependency_resolution_facts_at(pool_roots, &importer, exclude_substrings) {
-            if let Some(target_path) =
-                keyed_module_lookup::keyed_module_path(&abs_pool_roots, &fact.import_module)
-            {
-                if seen.insert(target_path.clone()) {
-                    reached.push(target_path.clone());
-                    queue.push_back(target_path);
-                }
-            }
-        }
-    }
-    reached
-}
-
 /// THE UNION, ONCE. Reference-first exact dedup over `{path, import_module, target_declared}`,
 /// keeping first occurrence and therefore a stable order.
 ///
@@ -18102,45 +15401,6 @@ fn collect_module_decl_names(module: &Rc<crate::v1_std_core::Node>) -> Vec<Strin
     names
 }
 
-/// The names a module binds FOR ITSELF: every name it exports (`collect_module_decl_names`, which
-/// already carries each coproduct's variant heads, a single payload-bearing variant included) plus
-/// the TYPE PARAMETERS of its declaration heads. Kept apart from `collect_module_decl_names`
-/// because a type parameter is bound only inside its declaration and is not importable: adding it
-/// there would put `ok` and `S` into the pool's name→module index.
-///
-/// Why each member is here, measured on the closure before this reading existed: a module that
-/// declares `type VisibilityScope = Repo | Org | Network | World` and writes `World` bound it to
-/// `type World` in `gunbc.product.spatial_world`; `Volume`, `Measured` and `ExtentInFrame` did the
-/// same through `std.measure`, `std.realization_schedule` and `std.spatial_frame`; and
-/// `type Result<ok, err>` in `std.error_primitives` bound `ok` to a spark serving witness's
-/// `fn ok`. A name the module itself declares is bound by that declaration, so it can never be a
-/// reference OUT -- the language's own scoping rule, not a heuristic.
-///
-/// An alias TARGET is not a member (`type List<element> = FreeMonoid<element>` declares `List`
-/// and binds `element`; `FreeMonoid` is a reference out), and neither is a record field label.
-/// A function's value parameters are not either: they are binders the reference walk already
-/// scopes, and module-wide they would suppress real references of the same spelling.
-fn module_self_bound_names(module: &Rc<crate::v1_std_core::Node>) -> BTreeSet<String> {
-    use crate::v1_std_core::ParsedModuleItemKind;
-    let mut out: BTreeSet<String> = collect_module_decl_names(module).into_iter().collect();
-    for item in module.children.iter() {
-        let type_params = match item.module_item_kind {
-            ParsedModuleItemKind::ModuleItemTypeDeclaration => item.params.clone(),
-            ParsedModuleItemKind::ModuleItemFunction => {
-                crate::v1_compiler_emit_rust::function_type_params(item.params.clone())
-            }
-            _ => continue,
-        };
-        out.extend(
-            type_params
-                .iter()
-                .filter(|p| !p.name.is_empty())
-                .map(|p| p.name.clone()),
-        );
-    }
-    out
-}
-
 /// SUBSTRATE VOCABULARY IS NOT A MODULE MEMBER: the kernel type names
 /// (`std_types::kernel_type_set`) and the container carrier spellings
 /// (`std_types::container_type_arity`) are resolved by the type env as primitives and pull no
@@ -18191,10 +15451,6 @@ fn collect_type_ref_names_positioned(
     classify
         .bare_positions
         .undotted
-        .extend(names.iter().cloned());
-    classify
-        .bare_positions
-        .non_call
         .extend(names.iter().cloned());
     bare.extend(names);
 }
@@ -18314,12 +15570,6 @@ struct ExprVarClassification<'a> {
     bare_positions: BarePositions,
 }
 
-/// THE GRAMMAR POSITIONS OF A MODULE'S FREE NAMES, recorded by the one structural walk
-/// (`collect_node_refs`) rather than recovered from bytes. `bare` answers "which names does this
-/// module reach"; the bare-provider gate also needs to know HOW each was reached, because a name
-/// that only ever heads a dotted chain or a method receiver (`Filesystem.Write(..)`) is answered
-/// by the services census before the bare census is asked, and a callee may pull a declaration a
-/// plain value read would not.
 #[derive(Default)]
 pub(crate) struct BarePositions {
     /// Free names at any position OTHER than a dotted head: a free variable, an unbound callee, a
@@ -18329,13 +15579,6 @@ pub(crate) struct BarePositions {
     pub(crate) dotted_heads: BTreeSet<String>,
     /// Unbound callee names (`f` in `f(x)`).
     pub(crate) callees: BTreeSet<String>,
-    /// Names with at least one occurrence that is NOT a callee: a free variable, a dotted head, a
-    /// record literal's type, a variant pattern's constructor. A name in `callees` and not here is
-    /// used ONLY as a callee, which is the one role call inference's classification describes.
-    pub(crate) non_call: BTreeSet<String>,
-    /// Receiver chain plus method (`cron.Tab.List` in `cron.Tab.List()`), which `chains` does not
-    /// carry because it records field-access chains only.
-    pub(crate) method_chains: Vec<Vec<String>>,
     pub(crate) free_chains: Vec<Vec<String>>,
 }
 
@@ -18498,9 +15741,8 @@ fn collect_node_refs_inner(
         // kept, for the services-prefix lookup.
         if let Some((chain, _)) = ref_field_chain(node) {
             if !bound.iter().any(|(n, _)| n == &chain[0]) {
-                classify.bare_positions.free_chains.push(chain.clone());
+                classify.bare_positions.free_chains.push(chain);
             }
-            classify.bare_positions.method_chains.push(chain);
         }
         if let Some(receiver) = node.children.get(0) {
             if let ExprData::ExprVar { .. } = &*receiver.expr_data {
@@ -18533,7 +15775,6 @@ fn collect_node_refs_inner(
                         } else {
                             positions.undotted.insert(node.name.clone());
                         }
-                        positions.non_call.insert(node.name.clone());
                     }
                 }
             }
@@ -18553,7 +15794,6 @@ fn collect_node_refs_inner(
                 if !node.name.is_empty() {
                     bare.insert(node.name.clone());
                     classify.bare_positions.undotted.insert(node.name.clone());
-                    classify.bare_positions.non_call.insert(node.name.clone());
                 }
                 for c in node.children.iter() {
                     collect_node_refs_inner(
@@ -18589,7 +15829,6 @@ fn collect_node_refs_inner(
                 if !name.is_empty() {
                     bare.insert(name.clone());
                     classify.bare_positions.undotted.insert(name.clone());
-                    classify.bare_positions.non_call.insert(name.clone());
                 }
             }
         }
@@ -18703,44 +15942,88 @@ fn collect_node_refs_inner(
     bound.truncate(restore_to);
 }
 
-/// Declarers on the referencing module's ancestor chain, sorted for a stable AmbiguousBare dump.
-/// Containment is `type_ref_module_path_is_containment_prefix` (segment LCP), the same
-/// predicate `global_bare_chain_candidates` applies to each candidate — not a second rule.
-fn on_chain_declarers<'a>(
+fn pick_importless_bare<'a>(
     referencing_module: &str,
-    declarers: impl IntoIterator<Item = &'a String>,
-) -> Vec<&'a String> {
-    let mut out: Vec<&'a String> = declarers
+    declarers: impl IntoIterator<Item = &'a str>,
+) -> Rc<crate::v1_compiler_infer_occurrence_binding::ModulePathBindingProjection> {
+    let on_chain = declarers
         .into_iter()
-        .filter(|m| {
+        .filter(|owner| {
             crate::v1_compiler_infer_env::type_ref_module_path_is_containment_prefix(
-                (*m).clone(),
+                owner.to_string(),
                 referencing_module.to_string(),
             )
         })
+        .map(str::to_owned)
         .collect();
-    out.sort();
-    out
+    crate::v1_compiler_infer_occurrence_binding::module_path_owner_binding_decide(Rc::new(on_chain))
 }
 
-/// Import-less UniqueBare pick: on-chain unique, else nothing. A census-unique declarer OFF the
-/// chain has no lexical authority (the resolver's UniqueBinding arm now refuses it too), so it
-/// yields no edge; never nearest-prefix among homonyms.
-enum ImportlessBarePick<'a> {
-    Unique(&'a String),
-    Ambiguous(Vec<&'a String>),
-    None,
-}
+#[cfg(test)]
+mod closure_bare_disposition_tests {
+    use super::pick_importless_bare;
+    use crate::v1_compiler_infer_occurrence_binding::ModulePathBindingProjection::*;
+    use std::rc::Rc;
 
-fn pick_importless_bare<'a>(
-    referencing_module: &str,
-    mods: &'a std::collections::BTreeSet<String>,
-) -> ImportlessBarePick<'a> {
-    let on_chain = on_chain_declarers(referencing_module, mods.iter());
-    match on_chain.len() {
-        1 => ImportlessBarePick::Unique(on_chain[0]),
-        n if n > 1 => ImportlessBarePick::Ambiguous(on_chain),
-        _ => ImportlessBarePick::None,
+    #[test]
+    fn one_on_chain_and_one_off_chain_resolves_to_the_on_chain_declaration() {
+        assert_eq!(
+            *pick_importless_bare("a.b.c", ["a.b", "x.y"]),
+            ModulePathBindingHit {
+                owner: "a.b".into()
+            }
+        );
+    }
+
+    #[test]
+    fn two_on_chain_candidates_refuse_and_name_the_whole_on_chain_population() {
+        assert_eq!(
+            *pick_importless_bare("a.b.c", ["a", "a.b", "x.y"]),
+            ModulePathBindingAmbiguous {
+                owners: Rc::new(im::vector!["a".into(), "a.b".into()])
+            }
+        );
+    }
+
+    #[test]
+    fn zero_on_chain_pulls_nothing_rather_than_refusing_or_choosing() {
+        assert_eq!(
+            *pick_importless_bare(
+                "gunbc.instruments.ci_run_step_roster",
+                ["std.nat", "v2.std.nat"]
+            ),
+            ModulePathBindingMiss
+        );
+    }
+
+    #[test]
+    fn a_segment_boundary_is_respected_so_a_bc_is_not_on_a_b_c_s_chain() {
+        assert_eq!(
+            *pick_importless_bare("a.b.c", ["a.bc"]),
+            ModulePathBindingMiss
+        );
+    }
+
+    #[test]
+    fn the_referencing_module_is_on_its_own_chain() {
+        assert_eq!(
+            *pick_importless_bare("a.b.c", ["a.b.c"]),
+            ModulePathBindingHit {
+                owner: "a.b.c".into()
+            }
+        );
+    }
+
+    #[test]
+    fn two_distinct_bindings_at_one_module_path_are_ambiguous_not_a_free_choice() {
+        let bindings = [("a.b", "Target"), ("a.b", "TargetAgain")];
+        let owners = bindings.iter().map(|(owner, _)| *owner);
+        assert_eq!(
+            *pick_importless_bare("a.b.c", owners),
+            ModulePathBindingAmbiguous {
+                owners: Rc::new(im::vector!["a.b".into(), "a.b".into()])
+            }
+        );
     }
 }
 
@@ -18950,47 +16233,6 @@ mod reference_edge_producer_tests {
             .collect();
         assert_eq!(consumer_targets, vec!["frontier"]);
         let _ = std::fs::remove_dir_all(&root);
-    }
-
-    fn str_list_value(items: &[String]) -> crate::v1_interpreter::Value {
-        super::list_value_from_vec(
-            items
-                .iter()
-                .map(|s| crate::v1_interpreter::str_value(s.clone()))
-                .collect(),
-        )
-    }
-
-    fn edge_from_record(
-        ctx: &crate::v1_interpreter::InterpContext,
-        value: &crate::v1_interpreter::Value,
-    ) -> (String, String) {
-        let crate::v1_interpreter::Value::Record { fields, .. } = value else {
-            panic!("expected ModuleDependencyEdge record, got {value}");
-        };
-        let path = match ctx.field(fields, "path") {
-            Some(crate::v1_interpreter::Value::Str(s)) => s.to_string(),
-            other => panic!("path field: {other:?}"),
-        };
-        let target = match ctx.field(fields, "target_module") {
-            Some(crate::v1_interpreter::Value::Str(s)) => s.to_string(),
-            other => panic!("target_module field: {other:?}"),
-        };
-        (path, target)
-    }
-
-    // The list decode is the interpreter's one authority, which reads every List<T> realization
-    // (host Value::List and the FreeMonoid Cons/Empty spelling); a local Cons-only decoder here
-    // went stale when dependency_resolution_facts moved to the host and returned Value::List.
-    fn dependency_edges_from_list(
-        ctx: &crate::v1_interpreter::InterpContext,
-        value: &crate::v1_interpreter::Value,
-    ) -> Vec<(String, String)> {
-        crate::v1_interpreter::free_monoid_to_vec(value)
-            .unwrap_or_else(|| panic!("expected a List<ModuleDependencyEdge>, got {value}"))
-            .iter()
-            .map(|edge| edge_from_record(ctx, edge))
-            .collect()
     }
 }
 
@@ -22706,68 +19948,6 @@ mod reference_collector_binder_fixtures {
             "module fixture\n\nfn f() -> Bool {\n  let elsewhere_row = elsewhere_row\n  true\n}\n",
         );
         assert!(names.contains("elsewhere_row"), "{names:?}");
-    }
-}
-
-#[cfg(test)]
-mod multi_entry_index_sharing_control_tests {
-    use super::{
-        multi_entry_index_sharing_control, MultiEntryIndexBuild, MultiEntryIndexBuildKind,
-    };
-
-    fn build(digest: u64, site: &str) -> MultiEntryIndexBuild {
-        MultiEntryIndexBuild {
-            name_set_digest: digest,
-            modules: 7,
-            site: site.to_string(),
-            kind: MultiEntryIndexBuildKind::NameSetIndex,
-        }
-    }
-
-    fn scratch(digest: u64, site: &str) -> MultiEntryIndexBuild {
-        MultiEntryIndexBuild {
-            name_set_digest: digest,
-            modules: 7,
-            site: site.to_string(),
-            kind: MultiEntryIndexBuildKind::ScratchCachesOverExistingSet,
-        }
-    }
-
-    /// Distinct name sets are distinct demands: admitted, and counted.
-    #[test]
-    fn distinct_name_sets_are_admitted() {
-        assert_eq!(
-            multi_entry_index_sharing_control(&[build(1, "a:1"), build(2, "b:2")]),
-            Ok(2)
-        );
-    }
-
-    /// One name set built twice refuses, naming both sites.
-    #[test]
-    fn one_name_set_built_twice_refuses_with_both_sites() {
-        let err =
-            multi_entry_index_sharing_control(&[build(1, "a:1"), build(2, "b:2"), build(1, "c:3")])
-                .unwrap_err();
-        assert!(
-            err.contains("MultiEntryIndexBuiltTwiceForOneNameSet"),
-            "{err}"
-        );
-        assert!(
-            err.contains("a:1") && err.contains("c:3") && !err.contains("b:2"),
-            "{err}"
-        );
-    }
-
-    #[test]
-    fn scratch_kind_does_not_count_as_a_second_name_set_index() {
-        assert_eq!(
-            multi_entry_index_sharing_control(&[
-                build(1, "a:1"),
-                scratch(1, "s:1"),
-                scratch(1, "s:2"),
-            ]),
-            Ok(1)
-        );
     }
 }
 

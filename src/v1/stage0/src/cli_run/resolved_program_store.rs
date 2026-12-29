@@ -106,6 +106,7 @@ const FAMILY_BUDGET_BYTES: u64 = 4_294_967_296;
 /// would force a second read pass on every reuse and silently re-derive indices from bytes that the
 /// key already committed to.
 pub struct ResolvedProgramRecord {
+    pub(super) checks: Option<CheckInputs>,
     pub(crate) omitted: crate::v1_interpreter::OmittedDeclarations,
     pub graph: Rc<ResolvedGraph>,
     pub source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
@@ -122,6 +123,7 @@ impl SharedCodec for ResolvedProgramRecord {
         self.omitted.wire.encode(enc);
         self.omitted.operations.encode(enc);
         self.omitted.absent_operation_files.encode(enc);
+        self.checks.encode(enc);
     }
     fn decode(dec: &mut Decoder<'_>) -> Result<Self, DecodeError> {
         Ok(ResolvedProgramRecord {
@@ -133,9 +135,15 @@ impl SharedCodec for ResolvedProgramRecord {
                 operations: SharedCodec::decode(dec)?,
                 absent_operation_files: SharedCodec::decode(dec)?,
             },
+            checks: SharedCodec::decode(dec)?,
         })
     }
 }
+
+pub(super) type CheckInputs = (
+    String,
+    std::collections::BTreeMap<(String, String), (String, String)>,
+);
 
 fn hex(bytes: &[u8]) -> String {
     format!("{:x}", Sha256::digest(bytes))
@@ -737,6 +745,16 @@ fn manifests_newest_first(root: &Path, dir: &Path) -> Result<Vec<PathBuf>, Looku
 }
 
 pub(super) fn lookup(root: &Path, workspace_root: &Path, scope: &ProgramScope) -> Lookup {
+    lookup_for_check(root, workspace_root, scope, None)
+}
+
+pub(super) fn lookup_for_check(
+    root: &Path,
+    workspace_root: &Path,
+    scope: &ProgramScope,
+    previous: Option<&mut Option<ResolvedProgramRecord>>,
+) -> Lookup {
+    let mut newest = None;
     let manifests = match manifests_newest_first(root, &scope_dir(root, scope)) {
         Ok(m) => m,
         Err(refused) => return refused,
@@ -767,11 +785,22 @@ pub(super) fn lookup(root: &Path, workspace_root: &Path, scope: &ProgramScope) -
             ));
         }
         match manifest_holds(workspace_root, &facts) {
-            Ok(false) => continue,
+            Ok(false) => {
+                if previous.is_some() && newest.is_none() {
+                    newest = Some(closure);
+                }
+                continue;
+            }
             Ok(true) => {}
             Err(cause) => return corrupt(format!("a recorded fact cannot be observed: {cause}")),
         }
         return read_program(root, &program_key(scope, &closure), &closure, facts);
+    }
+    if let (Some(slot), Some(closure)) = (previous, newest) {
+        match read_program(root, &program_key(scope, &closure), &closure, Vec::new()) {
+            Lookup::Hit { record, .. } => *slot = Some(record),
+            other => return other,
+        }
     }
     Lookup::Miss
 }
@@ -1888,6 +1917,7 @@ mod binary_slice_tests {
 
     fn empty_record() -> ResolvedProgramRecord {
         ResolvedProgramRecord {
+            checks: None,
             graph: empty_graph(),
             source_indices: Rc::new(HashMap::new()),
             subject: "subject".to_string(),

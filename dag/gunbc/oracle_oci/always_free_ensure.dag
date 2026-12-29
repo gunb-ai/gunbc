@@ -30,13 +30,9 @@ fn oci_always_free_converge() -> OciAlwaysFreeOutcome uses net: std.resources.Ne
 
 fn ensure() -> std.process.ProcessExit uses net: std.resources.Network {
   let outcome = oci_always_free_converge()
-  let text = join(outcome.lines, "\n")
-  let written = extdeps.filesystem.filesystem_io.Filesystem.Write(path: oci_always_free_ensure_receipt_path, content: text)
-  if !written.success {
-    std.process.exit_failure(reason: concat("THE RECEIPT COULD NOT BE WRITTEN: ", written.error))
-  } else if outcome.held {
-    std.process.ExitSuccess
-  } else {
-    std.process.exit_failure(reason: text)
-  }
+  gunbc.oracle_oci.receipt_exit.oci_write_receipt_and_exit(
+    path: oci_always_free_ensure_receipt_path,
+    outcome_text: join(outcome.lines, "\n"),
+    held: outcome.held,
+  )
 }

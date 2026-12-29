@@ -1986,6 +1986,16 @@ fn restricted_claim_module_decided(member: RestrictedClaimRunMember, located: st
   }
 }
 
+fn restricted_claim_settled_verdicts(result: gunbc.compute.work_provider_local.ProvideResult, verdicts: std.types.List<RestrictedClaimVerdict>) -> std.types.List<RestrictedClaimVerdict> {
+  match result {
+    gunbc.compute.work_provider_local.ProvideFresh { outcome, document: _, host_record: _ } => match outcome {
+      gunbc.compute.work_request.WorkRefusedByInfrastructure { identity: _, cause: _ } => []
+      _ => verdicts
+    }
+    gunbc.compute.work_provider_local.ProvideAttached { identity: _, ending: _, document: _, host_record: _ } => verdicts
+  }
+}
+
 fn restricted_claim_module_settled(subject: gunbc.compute.work_request.WorkSubject, compiler: RestrictedCompilerNaming, toolchain: gunbc.compute.work_request.AdmittedToolchain, store: gunbc.compute.work_provider_local.ComputeStore, environment: RestrictedCompileEnvironmentStanding, decided: RestrictedClaimModuleDecided) -> RestrictedClaimModuleResult {
   let m = decided.member
   let document = restricted_compile_outcome_wire(o: decided.outcome, subject: subject, compiler: compiler, op: m.op)
@@ -1994,7 +2004,7 @@ fn restricted_claim_module_settled(subject: gunbc.compute.work_request.WorkSubje
   } else {
     let request = std.materialization_provider.ComputeWorkRequest { subject: subject, operation: m.op, toolchain: toolchain, isolation: gunbc.compute.work_provider_local.compute_shared_os_isolation }
     let settled = restricted_compile_settled_result(identity: m.identity, subject: subject, compiler: compiler, op: m.op, outcome: decided.outcome, document: document, environment: environment, commit: _ => restricted_compile_store_commit(store: store, request: request, document: document, log: join(map(decided.verdicts, v => v.line), "\n")))
-    RestrictedClaimModuleResult { entry: m.entry, result: settled.result, verdicts: decided.verdicts, consumption: settled.consumption }
+    RestrictedClaimModuleResult { entry: m.entry, result: settled.result, verdicts: restricted_claim_settled_verdicts(result: settled.result, verdicts: decided.verdicts), consumption: settled.consumption }
   }
 }
 
