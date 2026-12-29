@@ -153,9 +153,9 @@ test fn plan_body_names_subject_host_and_generation() -> Bool {
   ) {
       std.optional.Absent => false
       std.optional.Present { value: artifact } => {
-  std.algebra.string_contains(s: artifact.plan_body, pattern: "subject_host:srv1")
+  std.algebra.string_contains(s: artifact.plan_body, pattern: std.format.join(["subject_host:", witness_srv1_identity]))
         && std.algebra.string_contains(s: artifact.plan_body, pattern: "plan_generation:5")
-        && std.algebra.string_contains(s: artifact.plan_body, pattern: "lease_key:fleet-converge-plan:srv1")
+        && std.algebra.string_contains(s: artifact.plan_body, pattern: std.format.join(["lease_key:fleet-converge-plan:", witness_srv1_identity]))
         && artifact.plan_lease.epoch.generation == 5
         && artifact.observed_baseline_hex != "0000000000000000"
         }
