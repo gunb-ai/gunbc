@@ -511,7 +511,34 @@ fn site_pxe_edge_live_image_is_pinned(extraction: gunbc.fleet.site_pxe_edge_live
   std.content_hash.content_hash_equal(left: extraction.iso_digest, right: pinned)
 }
 
+type SitePxeEdgeLiveServedCanonical
+  = CanonicalEstablished
+  | CanonicalDiverged { expected: std.types.NonEmptyStr, canonical: std.types.NonEmptyStr }
+  | CanonicalUnreadable { reason: String }
+
+fn site_pxe_edge_live_served_canonical_standing(file: gunbc.host_command_binding.HostLeg, expected: std.types.NonEmptyStr) -> SitePxeEdgeLiveServedCanonical {
+  match site_pxe_edge_live_leg_unobserved(answer: file) {
+    Present { value: why } => CanonicalUnreadable { reason: why }
+    Absent => match site_pxe_edge_live_canonical_path(answer: file) {
+      Absent => CanonicalUnreadable { reason: "the served file's realpath was not one clean absolute path" }
+      Present { value: canonical } => if (canonical as String) == (expected as String) { CanonicalEstablished } else { CanonicalDiverged { expected: expected, canonical: canonical } }
+    }
+  }
+}
+
+fn site_pxe_edge_live_served_canonical_on(host: gunbc.host_command_binding.CommandHost, expected: std.types.NonEmptyStr) -> SitePxeEdgeLiveServedCanonical {
+  site_pxe_edge_live_served_canonical_standing(file: gunbc.machine_intake.mtcollins1_census_member_readback.answer_on(host: host, command: extdeps.tools.gnu_coreutils.realpath_canonical_command(path: expected as String)), expected: expected)
+}
+
 fn site_pxe_edge_live_evidence_on(host: gunbc.host_command_binding.CommandHost, dir: std.types.NonEmptyStr, iso_path: std.types.NonEmptyStr, tftp_root: std.types.NonEmptyStr, pinned_iso_digest: std.content_hash.ContentHash, placement: SitePxeEdgeLivePlacementMode) -> SitePxeEdgeLiveEvidenceReading {
+  match site_pxe_edge_live_served_canonical_on(host: host, expected: iso_path) {
+    CanonicalUnreadable { reason: why } => LiveEvidenceUnread { reason: concat("the served image's canonical path could not be read (", why, "); it was not measured") }
+    CanonicalDiverged { expected: e, canonical: c } => LiveEvidenceUnread { reason: join(["the served image is a link: its expected path ", e as String, " resolves to ", c as String, " on the edge; it was not measured"], "") }
+    CanonicalEstablished => site_pxe_edge_live_evidence_measured(host: host, dir: dir, iso_path: iso_path, tftp_root: tftp_root, pinned_iso_digest: pinned_iso_digest, placement: placement)
+  }
+}
+
+fn site_pxe_edge_live_evidence_measured(host: gunbc.host_command_binding.CommandHost, dir: std.types.NonEmptyStr, iso_path: std.types.NonEmptyStr, tftp_root: std.types.NonEmptyStr, pinned_iso_digest: std.content_hash.ContentHash, placement: SitePxeEdgeLivePlacementMode) -> SitePxeEdgeLiveEvidenceReading {
   match site_pxe_edge_live_extraction_on(host: host, dir: dir, iso_path: iso_path) {
     LiveExtractionUnread { reason: r } => LiveEvidenceUnread { reason: concat("the extraction receipt could not be produced: ", r) }
     LiveExtractionRead { extraction: measured } =>

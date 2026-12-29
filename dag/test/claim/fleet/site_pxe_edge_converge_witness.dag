@@ -1655,6 +1655,11 @@ test fn a_withheld_conflict_keeps_its_prior_refusal_beside_the_conflict() -> Boo
   refusals_of(st: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_mac_conflict_standing(standing: gunbc.fleet.site_pxe_edge_converge.InstallWithheld { mac: x86_mac, refusals: std.algebra.FreeSemigroup { head: prior, tail: [] } }, mac: x86_mac, same_kind: [x86_mac], other_kind: [x86_mac])) == [gunbc.fleet.site_pxe_edge_converge.InstallMacHasBothKinds { mac: x86_mac }, prior]
 }
 
+test fn a_live_bound_mac_conflict_keeps_the_unresolved_seed_origin_refusal() -> Bool {
+  refusals_of(st: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_live_bound_standing(mac: x86_mac, live_macs: [x86_mac, x86_mac], request_macs: [], seed_origin_name: std.optional.Absent, name_resolution: resolved))
+    == [gunbc.fleet.site_pxe_edge_converge.InstallMacBoundMoreThanOnce { mac: x86_mac }, gunbc.fleet.site_pxe_edge_converge.SeedOriginNameRowUnallocated { host: gunbc.fleet.fleet_host_identity.operator_host_ab7230 }]
+}
+
 test fn a_disk_writing_early_command_with_a_matching_build_document_is_refused() -> Bool {
   match census_build() {
     Absent => false

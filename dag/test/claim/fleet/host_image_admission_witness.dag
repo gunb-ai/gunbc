@@ -267,8 +267,12 @@ test fn the_refused_receipt_reason_reaches_the_rendered_install_receipt() -> Boo
     std.optional.Present { value: receipt } =>
       match step_row(source: prepared_source(), receipt: gunbc.fleet.site_pxe_edge_converge.LiveReceiptSupplied { receipt: receipt }) {
         gunbc.fleet.site_pxe_edge_converge.LiveSourceRefused { admission: admission } =>
-          string_contains(s: gunbc.host.network_install.network_install_edge_install_refusal_text(refusal: gunbc.fleet.site_pxe_edge_converge.InstallLiveRequestUnadmitted { admission: admission }), pattern: "install-live-request-unadmitted: the host image receipt was refused")
-            && string_contains(s: gunbc.host.network_install.network_install_edge_install_refusal_text(refusal: gunbc.fleet.site_pxe_edge_converge.InstallLiveRequestUnadmitted { admission: admission }), pattern: "is not the build_key of the role")
+          match gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_live_withheld(admissions: [admission]).first() {
+            std.optional.Present { value: gunbc.fleet.site_pxe_edge_converge.InstallWithheld { mac: _, refusals: refusals } } =>
+              string_contains(s: gunbc.host.network_install.network_install_edge_install_withheld_reason(refusals: refusals), pattern: "install-live-request-unadmitted: the host image receipt was refused")
+                && string_contains(s: gunbc.host.network_install.network_install_edge_install_withheld_reason(refusals: refusals), pattern: "is not the build_key of the role")
+            _ => false
+          }
         _ => false
       }
   }
