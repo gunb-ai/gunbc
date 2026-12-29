@@ -12,11 +12,27 @@ test fn eight_pin_carries_four_twelve_volt_contacts_and_the_signal_pinout_is_tot
   && (match extdeps.boards.asrock_rack.asrock_altrad8ud_atx4pin_signal(pin: 5) { std.optional.Present { value: _ } => false std.optional.Absent => true })
 }
 
-test fn power_and_fan_headers_sit_on_the_front_edge() -> Bool {
-  let front = fn(d) { match extdeps.boards.asrock_rack.asrock_altrad8ud_connector_edge(designator: d) { std.optional.Present { value: e } => match e { extdeps.boards.asrock_rack.FrontEdge => true extdeps.boards.asrock_rack.RearIoEdge => false extdeps.boards.asrock_rack.SideEdgeNearDimmBankA => false extdeps.boards.asrock_rack.SideEdgeNearPcieSlots => false } std.optional.Absent => false } }
-  front("ATX12V1") && front("ATX12V2") && front("ATX12V3") && front("FAN1") && front("FAN5")
-  && !front("PANEL1")
-  && (match extdeps.boards.asrock_rack.asrock_altrad8ud_connector_edge(designator: "NOPE") { std.optional.Present { value: _ } => false std.optional.Absent => true })
+fn service_origin_matches(key: std.types.NonEmptyStr, across: Int, inward: Int) -> Bool {
+  let layout = extdeps.boards.asrock_rack.altra_physical_layout
+  match std.list.sole_where(xs: layout.parts, keep: p => p.key == key) {
+    std.list.SoleMatchOne { value: p } => match p.place {
+      extdeps.boards.types.CadBoardOrigin { u, depth, face: extdeps.boards.types.ComponentFace, locator: _ } =>
+        (std.measure.micrometer_count(m: u) as Int) == across && (std.measure.micrometer_count(m: depth) as Int) == inward
+      _ => false
+    }
+    _ => false
+  }
+}
+
+test fn power_fan_and_panel_headers_use_the_step_frame() -> Bool {
+  service_origin_matches(key: "ATX4PIN1", across: 3330, inward: 226420)
+    && service_origin_matches(key: "ATX12V1", across: 24831, inward: 229973)
+    && service_origin_matches(key: "ATX12V2", across: 134450, inward: 257340)
+    && service_origin_matches(key: "ATX12V3", across: 152010, inward: 257340)
+    && service_origin_matches(key: "FAN1", across: 164300, inward: 256728)
+    && service_origin_matches(key: "FAN5", across: 210650, inward: 256728)
+    && service_origin_matches(key: "PANEL1", across: 238252, inward: 229006)
+    && !service_origin_matches(key: "NOPE", across: 238252, inward: 229006)
 }
 
 test fn wire_table_answers_listed_gauges_and_refuses_others() -> Bool {
