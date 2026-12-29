@@ -1457,6 +1457,15 @@ fn site_pxe_edge_live_canonical_refusal_diverged(mac: extdeps.network.mac.Eui48A
   LiveExtractionRefused { mac: mac, reason: join(["the served image is a link: its expected path ", expected as String, " resolves to ", canonical as String, " on the edge; neither the build relation nor the boot evidence was read"], "") }
 }
 
+fn site_pxe_edge_live_admission_of(mac: extdeps.network.mac.Eui48Address, base: SitePxeEdgeLiveRequest, canonical: gunbc.fleet.site_pxe_edge_live_evidence.SitePxeEdgeLiveServedCanonical, evidence: fn(SitePxeEdgeLiveRequest) -> gunbc.fleet.site_pxe_edge_live_evidence.SitePxeEdgeLiveEvidenceReading, build: fn(SitePxeEdgeLiveRequest) -> gunbc.fleet.site_pxe_edge_live_build_relation.SitePxeEdgeLiveBuildReading) -> SitePxeEdgeLiveAdmission {
+  match canonical {
+    gunbc.fleet.site_pxe_edge_live_evidence.CanonicalUnreadable { reason: why } => site_pxe_edge_live_canonical_refusal_unreadable(mac: mac, reason: why)
+    gunbc.fleet.site_pxe_edge_live_evidence.CanonicalDiverged { expected: e, canonical: c } => site_pxe_edge_live_canonical_refusal_diverged(mac: mac, expected: e, canonical: c)
+    gunbc.fleet.site_pxe_edge_live_evidence.CanonicalEstablished =>
+      site_pxe_edge_live_request_admission(request: SitePxeEdgeLiveRequest { role: base.role, client: base.client, architecture: base.architecture, image: base.image, evidence_reading: evidence(base), build: base.build, build_reading: build(base), seed: base.seed })
+  }
+}
+
 fn site_pxe_edge_live_source_admission(host: gunbc.host_command_binding.CommandHost, source: SitePxeEdgeLiveSource, receipt: SitePxeEdgeLiveReceipt, placement: gunbc.fleet.site_pxe_edge_live_evidence.SitePxeEdgeLivePlacementMode) -> SitePxeEdgeLiveAdmission {
   match site_pxe_edge_live_source_request(source: source, receipt: receipt) {
     LiveSourceRefused { admission: a } => a
@@ -1464,21 +1473,13 @@ fn site_pxe_edge_live_source_admission(host: gunbc.host_command_binding.CommandH
       match source.client {
         extdeps.network.mac.MacParseFailed { error: e } => LiveClientUnparseable { error: e }
         extdeps.network.mac.MacParsed { address: mac } =>
-          match gunbc.fleet.site_pxe_edge_live_evidence.site_pxe_edge_live_served_canonical_on(host: host, expected: site_pxe_edge_live_iso_path(image: base.image)) {
-            gunbc.fleet.site_pxe_edge_live_evidence.CanonicalUnreadable { reason: why } => site_pxe_edge_live_canonical_refusal_unreadable(mac: mac, reason: why)
-            gunbc.fleet.site_pxe_edge_live_evidence.CanonicalDiverged { expected: e, canonical: c } => site_pxe_edge_live_canonical_refusal_diverged(mac: mac, expected: e, canonical: c)
-            gunbc.fleet.site_pxe_edge_live_evidence.CanonicalEstablished =>
-              site_pxe_edge_live_request_admission(request: SitePxeEdgeLiveRequest {
-                role: base.role,
-                client: base.client,
-                architecture: base.architecture,
-                image: base.image,
-                evidence_reading: gunbc.fleet.site_pxe_edge_live_evidence.site_pxe_edge_live_evidence_on(host: host, dir: site_pxe_edge_staging_root, iso_path: site_pxe_edge_live_iso_path(image: base.image), tftp_root: site_pxe_edge_tftp_root, pinned_iso_digest: base.image.digest, placement: placement),
-                build: base.build,
-                build_reading: gunbc.fleet.site_pxe_edge_live_build_relation.site_pxe_edge_live_build_relation_on(host: host, input: base.build, dir: site_pxe_edge_http_root, served_path: site_pxe_edge_live_iso_path(image: base.image)),
-                seed: base.seed,
-              })
-          }
+          site_pxe_edge_live_admission_of(
+            mac: mac,
+            base: base,
+            canonical: gunbc.fleet.site_pxe_edge_live_evidence.site_pxe_edge_live_served_canonical_on(host: host, expected: site_pxe_edge_live_iso_path(image: base.image)),
+            evidence: b => gunbc.fleet.site_pxe_edge_live_evidence.site_pxe_edge_live_evidence_on(host: host, dir: site_pxe_edge_staging_root, iso_path: site_pxe_edge_live_iso_path(image: b.image), tftp_root: site_pxe_edge_tftp_root, pinned_iso_digest: b.image.digest, placement: placement),
+            build: b => gunbc.fleet.site_pxe_edge_live_build_relation.site_pxe_edge_live_build_relation_on(host: host, input: b.build, dir: site_pxe_edge_http_root, served_path: site_pxe_edge_live_iso_path(image: b.image)),
+          )
       }
   }
 }

@@ -1851,19 +1851,44 @@ test fn a_live_source_served_dir_outside_its_root_is_refused_before_extraction_d
   }
 }
 
-test fn a_canonical_link_refusal_names_both_paths_and_says_nothing_was_read() -> Bool {
-  let expected = "/srv/gunbc-site-pxe-edge/http/iso/live/live.iso" as std.types.NonEmptyStr
-  let canonical = "/srv/gunbc-site-pxe-edge/http/seed/live/live.iso" as std.types.NonEmptyStr
-  match gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_live_canonical_refusal_diverged(mac: x86_mac, expected: expected, canonical: canonical) {
-    gunbc.fleet.site_pxe_edge_converge.LiveExtractionRefused { mac: _, reason: why } => string_contains(s: why, pattern: expected as String) && string_contains(s: why, pattern: canonical as String) && string_contains(s: why, pattern: "neither the build relation nor the boot evidence was read")
-    _ => false
+test fn the_admission_consults_the_readings_only_when_the_canonical_path_is_established() -> Bool {
+  match census_build() {
+    Absent => false
+    Present { value: i } => {
+      let base = live_request_over(client: extdeps.network.mac.MacParsed { address: x86_mac }, build: i, seed: gunbc.machine_intake.mtcollins1_census_image.mtcollins1_census_live_commands)
+      match gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_live_admission_of(mac: x86_mac, base: base, canonical: gunbc.fleet.site_pxe_edge_live_evidence.CanonicalEstablished, evidence: b => gunbc.fleet.site_pxe_edge_live_evidence.LiveEvidenceUnread { reason: "EVIDENCE_THUNK_RAN" }, build: b => gunbc.fleet.site_pxe_edge_live_build_relation.BuildRelationUnread { reason: "BUILD_THUNK_RAN" }) {
+        gunbc.fleet.site_pxe_edge_converge.LiveBuildRefused { mac: _, reason: r } => string_contains(s: r, pattern: "BUILD_THUNK_RAN")
+        _ => false
+      }
+    }
   }
 }
 
-test fn a_canonical_unreadable_refusal_says_nothing_was_read() -> Bool {
-  match gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_live_canonical_refusal_unreadable(mac: x86_mac, reason: "realpath exit=1 No such file or directory") {
-    gunbc.fleet.site_pxe_edge_converge.LiveExtractionRefused { mac: _, reason: why } => string_contains(s: why, pattern: "realpath exit=1 No such file or directory") && string_contains(s: why, pattern: "neither the build relation nor the boot evidence was read")
-    _ => false
+test fn a_diverged_canonical_refuses_before_either_reading_is_consulted() -> Bool {
+  match census_build() {
+    Absent => false
+    Present { value: i } => {
+      let base = live_request_over(client: extdeps.network.mac.MacParsed { address: x86_mac }, build: i, seed: gunbc.machine_intake.mtcollins1_census_image.mtcollins1_census_live_commands)
+      let expected = "/srv/gunbc-site-pxe-edge/http/iso/live/live.iso" as std.types.NonEmptyStr
+      let canonical = "/srv/gunbc-site-pxe-edge/http/seed/live/live.iso" as std.types.NonEmptyStr
+      match gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_live_admission_of(mac: x86_mac, base: base, canonical: gunbc.fleet.site_pxe_edge_live_evidence.CanonicalDiverged { expected: expected, canonical: canonical }, evidence: b => gunbc.fleet.site_pxe_edge_live_evidence.LiveEvidenceUnread { reason: "EVIDENCE_THUNK_RAN" }, build: b => gunbc.fleet.site_pxe_edge_live_build_relation.BuildRelationUnread { reason: "BUILD_THUNK_RAN" }) {
+        gunbc.fleet.site_pxe_edge_converge.LiveExtractionRefused { mac: _, reason: r } => string_contains(s: r, pattern: expected as String) && string_contains(s: r, pattern: canonical as String) && string_contains(s: r, pattern: "neither the build relation nor the boot evidence was read") && !string_contains(s: r, pattern: "BUILD_THUNK_RAN") && !string_contains(s: r, pattern: "EVIDENCE_THUNK_RAN")
+        _ => false
+      }
+    }
+  }
+}
+
+test fn an_unreadable_canonical_refuses_before_either_reading_is_consulted() -> Bool {
+  match census_build() {
+    Absent => false
+    Present { value: i } => {
+      let base = live_request_over(client: extdeps.network.mac.MacParsed { address: x86_mac }, build: i, seed: gunbc.machine_intake.mtcollins1_census_image.mtcollins1_census_live_commands)
+      match gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_live_admission_of(mac: x86_mac, base: base, canonical: gunbc.fleet.site_pxe_edge_live_evidence.CanonicalUnreadable { reason: "realpath exit=1 No such file or directory" }, evidence: b => gunbc.fleet.site_pxe_edge_live_evidence.LiveEvidenceUnread { reason: "EVIDENCE_THUNK_RAN" }, build: b => gunbc.fleet.site_pxe_edge_live_build_relation.BuildRelationUnread { reason: "BUILD_THUNK_RAN" }) {
+        gunbc.fleet.site_pxe_edge_converge.LiveExtractionRefused { mac: _, reason: r } => string_contains(s: r, pattern: "realpath exit=1") && string_contains(s: r, pattern: "neither the build relation nor the boot evidence was read") && !string_contains(s: r, pattern: "BUILD_THUNK_RAN") && !string_contains(s: r, pattern: "EVIDENCE_THUNK_RAN")
+        _ => false
+      }
+    }
   }
 }
 
