@@ -150,17 +150,21 @@ test fn the_job_root_is_the_owner_only_child_of_the_remote_receipt_channel() -> 
 }
 
 test fn the_job_root_is_outside_the_cargo_target_when_cargo_target_dir_is_set() -> Bool {
-  w_job_root_outside_the_cargo_target(
-    job_root: w_any_job_root_path,
-    facts: WCargoTargetFacts { worktree_root: w_worktree_root, cargo_target_dir: std.optional.Present { value: w_session_cargo_target_dir }, worktree_target_link: std.optional.Absent },
-  )
+  let placed = w_placed_job_root_when_no_folder_is_handed()
+  !v2.std.text.string_is_empty(s: placed)
+    && w_job_root_outside_the_cargo_target(
+      job_root: placed,
+      facts: WCargoTargetFacts { worktree_root: w_worktree_root, cargo_target_dir: std.optional.Present { value: w_session_cargo_target_dir }, worktree_target_link: std.optional.Absent },
+    )
 }
 
 test fn the_job_root_is_outside_the_cargo_target_when_target_links_to_a_root_owned_directory() -> Bool {
-  w_job_root_outside_the_cargo_target(
-    job_root: w_any_job_root_path,
-    facts: WCargoTargetFacts { worktree_root: w_worktree_root, cargo_target_dir: std.optional.Present { value: w_session_cargo_target_dir }, worktree_target_link: std.optional.Present { value: w_session_cargo_target_dir } },
-  )
+  let placed = w_placed_job_root_when_no_folder_is_handed()
+  !v2.std.text.string_is_empty(s: placed)
+    && w_job_root_outside_the_cargo_target(
+      job_root: placed,
+      facts: WCargoTargetFacts { worktree_root: w_worktree_root, cargo_target_dir: std.optional.Present { value: w_session_cargo_target_dir }, worktree_target_link: std.optional.Present { value: w_session_cargo_target_dir } },
+    )
 }
 
 test fn red_a_job_root_inside_the_cargo_target_is_caught_by_the_placement_reading() -> Bool {
@@ -1501,8 +1505,8 @@ data w_handed_folder_variable_name: std.types.NonEmptyStr = "GUNBC_REMOTE_BUILD_
 
 data w_relative_handed_folder_value: String = "run/gunbc-job-relative"
 
-fn w_handed_folder_variables() -> std.types.List<gunbc.process_environment_model.ModeledVariable> {
-  [gunbc.process_environment_model.ModeledVariable { name: w_handed_folder_variable_name as String, value: w_relative_handed_folder_value }]
+fn w_handed_folder_variables(value: String) -> std.types.List<gunbc.process_environment_model.ModeledVariable> {
+  [gunbc.process_environment_model.ModeledVariable { name: w_handed_folder_variable_name as String, value: value }]
 }
 
 fn w_job_root_wiring_grant(service: String, verb: std.effect_grant.Verb) -> std.effect_grant.Grant {
@@ -1514,7 +1518,7 @@ fn w_job_root_wiring_grant(service: String, verb: std.effect_grant.Verb) -> std.
   }
 }
 
-fn w_job_root_wiring_frame() -> v2.std.witness_evaluation.WitnessEvaluationFrame<std.types.List<gunbc.process_environment_model.ModeledVariable>> {
+fn w_job_root_wiring_frame(variables: std.types.List<gunbc.process_environment_model.ModeledVariable>) -> v2.std.witness_evaluation.WitnessEvaluationFrame<std.types.List<gunbc.process_environment_model.ModeledVariable>> {
   v2.std.witness_evaluation.WitnessEvaluationFrame {
     envelope: std.effect_grant.Envelope {
       frame: std.materialization_ladder.Frame { name: w_job_root_wiring_realization, kind: std.materialization_ladder.SharedStateFrame }
@@ -1526,7 +1530,7 @@ fn w_job_root_wiring_frame() -> v2.std.witness_evaluation.WitnessEvaluationFrame
     rest_fixtures: []
     realization: std.optional.Present { value: v2.std.operation_realization.OperationRealization {
       identity: w_job_root_wiring_realization,
-      initial: w_handed_folder_variables(),
+      initial: variables,
       epoch: v2.std.operation_realization.virtual_clock_origin(),
       bindings: [gunbc.process_environment_model.environment_binding(get: fn(state) { state })],
       advance: fn(state, _now) { state },
@@ -1534,9 +1538,9 @@ fn w_job_root_wiring_frame() -> v2.std.witness_evaluation.WitnessEvaluationFrame
   }
 }
 
-fn w_context_route_with_a_handed_folder() -> v2.std.witness_evaluation.WitnessEvaluation<gunbc.fleet.fleet_ssh_locus.FleetSshContextPreparation, std.types.List<gunbc.process_environment_model.ModeledVariable>> {
+fn w_context_route_handed_folder(value: String) -> v2.std.witness_evaluation.WitnessEvaluation<gunbc.fleet.fleet_ssh_locus.FleetSshContextPreparation, std.types.List<gunbc.process_environment_model.ModeledVariable>> {
   v2.std.witness_evaluation.evaluate_in_witness_frame(
-    frame: w_job_root_wiring_frame(),
+    frame: w_job_root_wiring_frame(variables: w_handed_folder_variables(value: value)),
     subject: fn(_scope) {
       gunbc.compute.remote_build_client.remote_build_client_context(
         attempt_raw: "remote-build-wiring",
@@ -1544,6 +1548,10 @@ fn w_context_route_with_a_handed_folder() -> v2.std.witness_evaluation.WitnessEv
       )
     },
   )
+}
+
+fn w_context_route_with_a_handed_folder() -> v2.std.witness_evaluation.WitnessEvaluation<gunbc.fleet.fleet_ssh_locus.FleetSshContextPreparation, std.types.List<gunbc.process_environment_model.ModeledVariable>> {
+  w_context_route_handed_folder(value: w_relative_handed_folder_value)
 }
 
 fn w_route_is_the_environment_read_alone(route: std.types.List<v2.std.operation_realization.DispatchRecord>) -> Bool {
@@ -1570,6 +1578,51 @@ test fn the_context_asks_the_handed_folder_before_it_touches_the_filesystem() ->
         gunbc.fleet.fleet_ssh_locus.FleetSshContextReady { context: _, receipt: _ } => false
       }
     v2.std.witness_evaluation.WitnessRefused { diagnostic: _, route: _, state: _ } => false
+    v2.std.witness_evaluation.WitnessInterrupted { at: _, route: _, state: _, now: _ } => false
+  }
+}
+
+fn w_placed_job_root_when_no_folder_is_handed() -> String {
+  match v2.std.witness_evaluation.evaluate_in_witness_frame(
+    frame: w_job_root_wiring_frame(variables: []),
+    subject: fn(_scope) { gunbc.compute.remote_build_client.remote_build_client_job_root_placed() },
+  ) {
+    v2.std.witness_evaluation.WitnessReturned { value: placed, route: _, state: _ } => w_job_root_path(r: placed)
+    v2.std.witness_evaluation.WitnessRefused { diagnostic: _, route: _, state: _ } => ""
+    v2.std.witness_evaluation.WitnessInterrupted { at: _, route: _, state: _, now: _ } => ""
+  }
+}
+
+fn w_filesystem_calls(route: std.types.List<v2.std.operation_realization.DispatchRecord>) -> std.types.List<v2.std.operation_realization.DispatchRecord> {
+  filter(route, record => record.invocation.at.service != w_env_service)
+}
+
+fn w_is_the_owner_only_creation_of(call: v2.std.operation_realization.DispatchRecord, folder: String) -> Bool {
+  (call.invocation.at.service == w_mkdir_service)
+    && (call.invocation.at.operation == w_mkdir_operation)
+    && match v2.std.operation_realization.operation_input_text(invocation: call.invocation, name: "path") {
+      std.optional.Present { value: dispatched } => dispatched == folder
+      std.optional.Absent => false
+    }
+}
+
+data w_mkdir_service: String = "shell.Mkdir"
+
+data w_mkdir_operation: String = "NewOwnerOnly"
+
+test fn the_context_creates_the_handed_folder_as_its_own_private_child() -> Bool {
+  let expected = join([w_handed_job_root, "/", w_handed_job_root_child], "")
+  match w_context_route_handed_folder(value: w_handed_job_root) {
+    v2.std.witness_evaluation.WitnessReturned { value: _, route: route, state: _ } =>
+      match w_filesystem_calls(route: route).first() {
+        std.optional.Absent => false
+        std.optional.Present { value: call } => w_is_the_owner_only_creation_of(call: call, folder: expected)
+      }
+    v2.std.witness_evaluation.WitnessRefused { diagnostic: _, route: route, state: _ } =>
+      match w_filesystem_calls(route: route).first() {
+        std.optional.Absent => false
+        std.optional.Present { value: call } => w_is_the_owner_only_creation_of(call: call, folder: expected)
+      }
     v2.std.witness_evaluation.WitnessInterrupted { at: _, route: _, state: _, now: _ } => false
   }
 }
