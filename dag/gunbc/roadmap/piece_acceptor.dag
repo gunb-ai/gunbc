@@ -6,13 +6,16 @@ type Choice
   | Freeze { items: std.types.List<gunbc.roadmap.piece_snapshot.Item> }
   | Finish { items: std.types.List<gunbc.roadmap.piece_snapshot.Item> }
   | Take { item: gunbc.roadmap.piece_snapshot.Item }
+  | Return { item: gunbc.roadmap.piece_snapshot.Item }
 
 fn first_finished(items: std.types.List<gunbc.roadmap.piece_snapshot.Item>, pulls: std.types.List<gunbc.roadmap.piece_snapshot.Pull>) -> std.types.List<gunbc.roadmap.piece_snapshot.Item> {
   std.algebra.list_sort_by_key(xs: filter(items, i => gunbc.roadmap.piece_snapshot.finish_order(item: i, pulls: pulls) > 0), key: i => gunbc.roadmap.piece_snapshot.finish_order(item: i, pulls: pulls), order: std.algebra.int_total_order())
 }
 
-fn free(item: gunbc.roadmap.piece_snapshot.Item, now: Int) -> Bool {
-  item.history.state != "judging" || gunbc.roadmap.piece_history.number(doc: item.history.lease, key: "expires") <= now
+fn at_head(item: gunbc.roadmap.piece_snapshot.Item, now: Int) -> Choice {
+  if item.history.state != "judging" { gunbc.roadmap.piece_acceptor.Take { item: item } }
+  else if gunbc.roadmap.piece_history.number(doc: item.history.lease, key: "expires") <= now { gunbc.roadmap.piece_acceptor.Return { item: item } }
+  else { gunbc.roadmap.piece_acceptor.Rest }
 }
 
 fn unfixed_starts(s: gunbc.roadmap.piece_snapshot.Snapshot) -> std.types.List<gunbc.roadmap.piece_snapshot.Item> {
@@ -33,7 +36,7 @@ fn choose(s: gunbc.roadmap.piece_snapshot.Snapshot, now: Int) -> Choice {
   else if count(done) > 0 { gunbc.roadmap.piece_acceptor.Finish { items: done } }
   else { match filter(s.items, i => gunbc.roadmap.piece_snapshot.queued(item: i) && gunbc.roadmap.piece_recorder.queue_head(s: s, item: i)) |> first {
     Absent => gunbc.roadmap.piece_acceptor.Rest
-    Present { value: head } => if gunbc.roadmap.piece_acceptor.free(item: head, now: now) { gunbc.roadmap.piece_acceptor.Take { item: head } } else { gunbc.roadmap.piece_acceptor.Rest }
+    Present { value: head } => gunbc.roadmap.piece_acceptor.at_head(item: head, now: now)
   } }
 }
 
@@ -50,6 +53,8 @@ fn asked(s: gunbc.roadmap.piece_snapshot.Snapshot, now: Int) -> gunbc.roadmap.pi
       extdeps.languages.json.emit.json_kv(key: "starts", value: extdeps.languages.json.emit.json_array(elements: map(items, i => gunbc.roadmap.piece_history.freeze(p: i.piece, main: s.main, backlog: true))))]) }
     gunbc.roadmap.piece_acceptor.Finish { items } => gunbc.roadmap.piece_transaction.Record { event: gunbc.roadmap.piece_acceptor.event(s: s, kind: "finished", more: [gunbc.roadmap.piece_history.list_member(key: "ids", values: map(items, i => i.piece.id as String))]) }
     gunbc.roadmap.piece_acceptor.Take { item } => gunbc.roadmap.piece_transaction.Record { event: gunbc.roadmap.piece_acceptor.event(s: s, kind: "judging", more: [gunbc.roadmap.piece_history.string_member(key: "id", value: item.piece.id as String)]) }
+    gunbc.roadmap.piece_acceptor.Return { item } => gunbc.roadmap.piece_transaction.Record { event: gunbc.roadmap.piece_acceptor.event(s: s, kind: "not_judged", more: [
+      gunbc.roadmap.piece_history.string_member(key: "id", value: item.piece.id as String), gunbc.roadmap.piece_history.string_member(key: "token", value: gunbc.roadmap.piece_history.text(doc: item.history.lease, key: "token"))]) }
   }
 }
 

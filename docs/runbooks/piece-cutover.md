@@ -37,7 +37,7 @@ The operator approves this trial first. Use a replica with its own main and its 
 2. Let it judge one good piece. The pass keeps the verdict in `held.json`, and the next pass records it.
 3. Give it a piece whose test does not depend on the work. It must be rejected, and a fix must be judged afresh.
 4. Give it a piece it cannot decide. It must go to the operator, not be accepted.
-5. Stop a pass halfway. The next pass must carry on without recording anything twice.
+5. Stop a pass halfway. Its piece stays claimed for up to four hours, and no other piece is judged meanwhile. After that it must go to the back of the queue, with nothing recorded twice.
 6. Move main between judging and recording. A verdict on changed requirements must be dropped.
 
 After each step, read the replica's event log.
