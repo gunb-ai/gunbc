@@ -26,15 +26,15 @@ fn drawn(slot: String, first: String, last: String) -> gunbc.hostname_allocation
 }
 
 fn one_machine_roster() -> std.types.List<gunbc.hostname_allocation.HostnameAllocation> {
-  [allocated(slot: "host-aaaa", hostname: "alpha")]
+  [test.claim.fleet.typed_machine_name_resolved_at_the_command_witness.allocated(slot: "host-aaaa", hostname: "alpha")]
 }
 
 fn two_machines_under_one_short_name() -> std.types.List<gunbc.hostname_allocation.HostnameAllocation> {
-  [drawn(slot: "host-bbbb", first: "ada", last: "smith"), drawn(slot: "host-cccc", first: "ada", last: "jones")]
+  [test.claim.fleet.typed_machine_name_resolved_at_the_command_witness.drawn(slot: "host-bbbb", first: "ada", last: "smith"), test.claim.fleet.typed_machine_name_resolved_at_the_command_witness.drawn(slot: "host-cccc", first: "ada", last: "jones")]
 }
 
 fn registry_claiming_one_hostname_twice() -> std.types.List<gunbc.hostname_allocation.HostnameAllocation> {
-  [allocated(slot: "host-dddd", hostname: "fox"), allocated(slot: "host-eeee", hostname: "fox")]
+  [test.claim.fleet.typed_machine_name_resolved_at_the_command_witness.allocated(slot: "host-dddd", hostname: "fox"), test.claim.fleet.typed_machine_name_resolved_at_the_command_witness.allocated(slot: "host-eeee", hostname: "fox")]
 }
 
 test fn the_sampling_admission_answers_the_same_for_the_old_name_and_for_the_id() -> Bool {
@@ -64,38 +64,45 @@ test fn an_unnamed_machine_is_refused_at_the_sampling_entrance_by_the_registry_s
   }
 }
 
-test fn the_sampling_refusal_of_an_unknown_name_carries_only_that_cause() -> Bool {
+test fn the_naming_authority_refuses_an_unknown_name_with_that_cause_alone() -> Bool {
   let resolution = gunbc.hostname_allocation.resolve_host_selector_in(
-    allocations: one_machine_roster(),
+    allocations: test.claim.fleet.typed_machine_name_resolved_at_the_command_witness.one_machine_roster(),
     selector: "beta",
   )
-  let cause = gunbc.bmc.altrad8ud_rail_power.sampling_name_refusal(resolution: resolution, selector: "beta")
-  std.algebra.string_contains(s: cause, pattern: "no machine is named beta")
-    && !std.algebra.string_contains(s: cause, pattern: "more than one machine")
-    && !std.algebra.string_contains(s: cause, pattern: "claimed twice")
+  match gunbc.hostname_allocation.host_selector_refusal_text(resolution: resolution) {
+    std.optional.Present { value: cause } =>
+      std.algebra.string_contains(s: cause, pattern: "no machine is named beta")
+        && !std.algebra.string_contains(s: cause, pattern: "more than one machine")
+        && !std.algebra.string_contains(s: cause, pattern: "claimed twice")
+    std.optional.Absent => false
+  }
 }
 
-test fn the_sampling_refusal_of_a_name_that_means_two_names_the_machines_it_means() -> Bool {
+test fn the_naming_authority_says_which_machines_a_name_that_means_two_means() -> Bool {
   let resolution = gunbc.hostname_allocation.resolve_host_selector_in(
-    allocations: two_machines_under_one_short_name(),
+    allocations: test.claim.fleet.typed_machine_name_resolved_at_the_command_witness.two_machines_under_one_short_name(),
     selector: "ada",
   )
-  let cause = gunbc.bmc.altrad8ud_rail_power.sampling_name_refusal(resolution: resolution, selector: "ada")
-  std.algebra.string_contains(s: cause, pattern: "names more than one machine")
-    && std.algebra.string_contains(s: cause, pattern: "ada-smith")
-    && std.algebra.string_contains(s: cause, pattern: "ada-jones")
-    && !std.algebra.string_contains(s: cause, pattern: "claimed twice")
+  match gunbc.hostname_allocation.host_selector_refusal_text(resolution: resolution) {
+    std.optional.Present { value: cause } =>
+      std.algebra.string_contains(s: cause, pattern: "ada names more than one machine: ada-smith, ada-jones")
+        && !std.algebra.string_contains(s: cause, pattern: "claimed twice")
+    std.optional.Absent => false
+  }
 }
 
-test fn the_sampling_refusal_of_a_refused_registry_says_the_registry_was_refused() -> Bool {
+test fn the_naming_authority_says_the_registry_was_refused() -> Bool {
   let resolution = gunbc.hostname_allocation.resolve_host_selector_in(
-    allocations: registry_claiming_one_hostname_twice(),
+    allocations: test.claim.fleet.typed_machine_name_resolved_at_the_command_witness.registry_claiming_one_hostname_twice(),
     selector: "fox",
   )
-  let cause = gunbc.bmc.altrad8ud_rail_power.sampling_name_refusal(resolution: resolution, selector: "fox")
-  std.algebra.string_contains(s: cause, pattern: "is claimed twice")
-    && !std.algebra.string_contains(s: cause, pattern: "no machine is named")
-    && !std.algebra.string_contains(s: cause, pattern: "more than one machine")
+  match gunbc.hostname_allocation.host_selector_refusal_text(resolution: resolution) {
+    std.optional.Present { value: cause } =>
+      std.algebra.string_contains(s: cause, pattern: "is claimed twice")
+        && !std.algebra.string_contains(s: cause, pattern: "no machine is named")
+        && !std.algebra.string_contains(s: cause, pattern: "more than one machine")
+    std.optional.Absent => false
+  }
 }
 
 test fn the_converge_entrance_names_the_machine_by_its_id_for_its_old_name() -> Bool {
@@ -122,7 +129,7 @@ test fn the_converge_entrance_names_the_machine_by_its_id_for_its_id() -> Bool {
 
 test fn the_converge_entrance_refuses_an_unknown_name_by_that_cause_alone() -> Bool {
   let resolution = gunbc.hostname_allocation.resolve_host_selector_in(
-    allocations: one_machine_roster(),
+    allocations: test.claim.fleet.typed_machine_name_resolved_at_the_command_witness.one_machine_roster(),
     selector: "beta",
   )
   match gunbc.fleet.fleet_converge_cli.converge_cli_host_answer(resolution: resolution) {
@@ -136,7 +143,7 @@ test fn the_converge_entrance_refuses_an_unknown_name_by_that_cause_alone() -> B
 
 test fn the_converge_entrance_refuses_a_name_that_means_two_and_names_the_machines() -> Bool {
   let resolution = gunbc.hostname_allocation.resolve_host_selector_in(
-    allocations: two_machines_under_one_short_name(),
+    allocations: test.claim.fleet.typed_machine_name_resolved_at_the_command_witness.two_machines_under_one_short_name(),
     selector: "ada",
   )
   match gunbc.fleet.fleet_converge_cli.converge_cli_host_answer(resolution: resolution) {
@@ -150,7 +157,7 @@ test fn the_converge_entrance_refuses_a_name_that_means_two_and_names_the_machin
 
 test fn the_converge_entrance_refuses_a_refused_registry_and_says_so() -> Bool {
   let resolution = gunbc.hostname_allocation.resolve_host_selector_in(
-    allocations: registry_claiming_one_hostname_twice(),
+    allocations: test.claim.fleet.typed_machine_name_resolved_at_the_command_witness.registry_claiming_one_hostname_twice(),
     selector: "fox",
   )
   match gunbc.fleet.fleet_converge_cli.converge_cli_host_answer(resolution: resolution) {

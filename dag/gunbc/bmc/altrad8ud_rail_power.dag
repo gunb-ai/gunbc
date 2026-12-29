@@ -479,15 +479,10 @@ type SamplingAdmission
   = SamplingAdmitted { host: gunbc.bmc.altrad8ud_fan_program.FanHost, samples: std.nat.Nat, pause: std.measure.Second }
   | SamplingRefused { cause: String }
 
-fn sampling_name_refusal(resolution: gunbc.hostname_allocation.HostSelectorResolution, selector: String) -> String {
-  let base = match gunbc.hostname_allocation.host_selector_refusal_text(resolution: resolution) {
-    std.optional.Present { value: t } => t
-    std.optional.Absent => concat("no machine is named ", selector)
-  }
-  match resolution {
-    gunbc.hostname_allocation.HostSelectorAmbiguous { selector: _, candidates: c } =>
-      join([base, "; it names ", join(map(c, l => l as String), ", ")], "")
-    _ => base
+fn sampling_host_refused(resolution: gunbc.hostname_allocation.HostSelectorResolution) -> gunbc.bmc.altrad8ud_rail_power.SamplingAdmission {
+  match gunbc.hostname_allocation.host_selector_refusal_text(resolution: resolution) {
+    std.optional.Present { value: t } => gunbc.bmc.altrad8ud_rail_power.SamplingRefused { cause: t }
+    std.optional.Absent => std.error_primitives.absurd(std.error_primitives.pure_dag_seam_unreachable())
   }
 }
 
@@ -513,7 +508,9 @@ fn admit_sampling(host: String, samples: Int, pause_seconds: Int) -> SamplingAdm
         }
       }
       }
-    _ => SamplingRefused { cause: sampling_name_refusal(resolution: resolution, selector: host) }
+    gunbc.hostname_allocation.HostSelectorUnknown { selector: _ } => sampling_host_refused(resolution: resolution)
+    gunbc.hostname_allocation.HostSelectorAmbiguous { selector: _, candidates: _ } => sampling_host_refused(resolution: resolution)
+    gunbc.hostname_allocation.HostSelectorRegistryRefused { key: _ } => sampling_host_refused(resolution: resolution)
   }
 }
 
