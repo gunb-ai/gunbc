@@ -86,7 +86,11 @@ test fn the_service_user_worker_twin_keeps_its_owner_and_the_staged_mode() -> Bo
     gunbc.managed_directory.declared_directory_mode_octal(
       m: gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_worker_writable_mode(instance: twin, staged: gunbc.managed_directory.DirectoryOwnerAllGroupTraverseSetgid),
     ) == "2750"
-  identity_is_the_service_user && owner_is_the_directory_owner_pair && staged_mode_is_kept && second_staged_mode_is_kept_too
+  let everyone_traverse_kept_as_text =
+    gunbc.managed_directory.declared_directory_mode_octal(
+      m: gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_worker_writable_mode(instance: twin, staged: gunbc.managed_directory.DirectoryOwnerAllEveryoneTraverse),
+    ) == "0755"
+  identity_is_the_service_user && owner_is_the_directory_owner_pair && staged_mode_is_kept && second_staged_mode_is_kept_too && everyone_traverse_kept_as_text
 }
 
 test fn the_dedicated_worker_twin_of_the_lab_wears_the_dedicated_pair() -> Bool {
@@ -104,7 +108,11 @@ test fn the_dedicated_worker_twin_of_the_lab_wears_the_dedicated_pair() -> Bool 
     ) == "2770"
   let git_worker_grant_mode_is_the_shared_octal =
     gunbc.roadmap.roadmap_dashboard_instance.dashboard_git_worker_directory_mode_octal(mode: gunbc.roadmap.roadmap_dashboard_instance.dashboard_git_worker_granted_directory_mode) == "2770"
-  identity_is_dedicated && worker_user_is_the_dedicated_account && owner_is_the_shared_group_pair && staged_mode_becomes_the_shared_pair && git_worker_grant_mode_is_the_shared_octal
+  let everyone_traverse_becomes_the_shared_pair =
+    gunbc.managed_directory.declared_directory_mode_octal(
+      m: gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_worker_writable_mode(instance: twin, staged: gunbc.managed_directory.DirectoryOwnerAllEveryoneTraverse),
+    ) == "2770"
+  identity_is_dedicated && worker_user_is_the_dedicated_account && owner_is_the_shared_group_pair && staged_mode_becomes_the_shared_pair && git_worker_grant_mode_is_the_shared_octal && everyone_traverse_becomes_the_shared_pair
 }
 
 test fn witness_supplied_row_is_the_lab_row_at_a_supplied_root() -> Bool {
