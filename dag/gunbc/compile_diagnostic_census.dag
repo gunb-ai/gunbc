@@ -81,15 +81,11 @@ fn census_key_of(r: CompileDiagnosticCensusRow) -> CensusKey {
 }
 
 fn census_histogram_count(h: std.types.Map<CensusKey, Int>, key: CensusKey) -> Int {
-  match std.algebra.map_lookup(m: h, key: key) {
-    std.optional.Present { value: n } => n
-    std.optional.Absent => 0
-  }
+  gunbc.instruments.multi_module_compile_fixture.histogram_count(h: h, key: key)
 }
 
 fn census_histogram(rows: std.types.List<CompileDiagnosticCensusRow>) -> std.types.Map<CensusKey, Int> {
-  let seed: std.types.Map<CensusKey, Int> = std.algebra.empty_map()
-  fold(rows, init: seed, f: (acc, r) => std.algebra.map_insert(m: acc, key: census_key_of(r: r), value: census_histogram_count(h: acc, key: census_key_of(r: r)) + r.count))
+  gunbc.instruments.multi_module_compile_fixture.histogram_of(rows: rows, key_of: r => census_key_of(r: r), weight: r => r.count)
 }
 
 fn census_histogram_keys_all_offset(
@@ -97,18 +93,23 @@ fn census_histogram_keys_all_offset(
   right: std.types.Map<CensusKey, Int>,
   offset: fn(CensusKey) -> Int
 ) -> Bool {
-  std.algebra.map_support_keys(m: left) |> all(k => census_histogram_count(h: left, key: k) - census_histogram_count(h: right, key: k) == offset(k))
+  gunbc.instruments.multi_module_compile_fixture.histogram_keys_match(left: left, right: right, include: k => true, offset: offset)
 }
 
 fn census_histograms_equal(a: std.types.List<CompileDiagnosticCensusRow>, b: std.types.List<CompileDiagnosticCensusRow>) -> Bool {
-  let ha = census_histogram(rows: a)
-  let hb = census_histogram(rows: b)
-  census_histogram_keys_all_offset(left: ha, right: hb, offset: k => 0)
-    && census_histogram_keys_all_offset(left: hb, right: ha, offset: k => 0)
+  gunbc.instruments.multi_module_compile_fixture.histograms_equal(
+    a: census_histogram(rows: a),
+    b: census_histogram(rows: b),
+    include: k => true
+  )
 }
 
 fn census_blocking_histograms_equal(a: std.types.List<CompileDiagnosticCensusRow>, b: std.types.List<CompileDiagnosticCensusRow>) -> Bool {
-  census_histograms_equal(a: census_blocking_rows(rows: a), b: census_blocking_rows(rows: b))
+  gunbc.instruments.multi_module_compile_fixture.histograms_equal(
+    a: census_histogram(rows: a),
+    b: census_histogram(rows: b),
+    include: k => k.blocking
+  )
 }
 
 fn censuses_differ_by_exactly_the_target_key(
@@ -117,12 +118,11 @@ fn censuses_differ_by_exactly_the_target_key(
   target_class: String,
   target_subject: String
 ) -> Bool {
-  let hr = census_histogram(rows: red)
-  let hg = census_histogram(rows: green)
-  let target = CensusKey { diagnostic_class: target_class, subject_name: target_subject, blocking: true }
-  ((census_histogram_count(h: hr, key: target) - census_histogram_count(h: hg, key: target)) == 1)
-    && census_histogram_keys_all_offset(left: hr, right: hg, offset: k => if k == target { 1 } else { 0 })
-    && census_histogram_keys_all_offset(left: hg, right: hr, offset: k => if k == target { -1 } else { 0 })
+  gunbc.instruments.multi_module_compile_fixture.histograms_differ_by_one(
+    a: census_histogram(rows: red),
+    b: census_histogram(rows: green),
+    target: CensusKey { diagnostic_class: target_class, subject_name: target_subject, blocking: true }
+  )
 }
 
 fn shell_transport_operation_rows() -> std.types.List<std.operation_argv.ShellTransportOperationRow> {

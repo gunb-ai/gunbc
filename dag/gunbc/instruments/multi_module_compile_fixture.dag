@@ -117,6 +117,146 @@ type CensusMeasure
   = MeasureOccurrences
   | MeasureRows
 
+type CensusSample {
+  diagnostic_class: std.types.NonEmptyStr
+  subject_name: String
+  blocking: Bool
+  count: Int
+}
+
+fn severity_matches(severity: Severity, blocking: Bool) -> Bool {
+  match severity {
+    SeverityBlocking => blocking
+    SeverityAdvisory => !blocking
+    SeverityEither => true
+  }
+}
+
+fn census_row_selected(selector: CensusSelector, row: CensusSample) -> Bool {
+  match selector {
+    AllBlocking => row.blocking
+    AllRows => true
+    Classes { classes: cs, severity: s } =>
+      severity_matches(severity: s, blocking: row.blocking)
+        && (count(cs) == 0 || any(cs, c => c == (row.diagnostic_class as String)))
+    Located { diagnostic_class: c, subject_name: name, severity: s } =>
+      severity_matches(severity: s, blocking: row.blocking)
+        && (row.diagnostic_class as String) == (c as String) && row.subject_name == name
+    NotLocated { diagnostic_class: c, subject_name: name, severity: s } =>
+      severity_matches(severity: s, blocking: row.blocking)
+        && !((row.diagnostic_class as String) == (c as String) && row.subject_name == name)
+    Filtered { class_filter: cf, subject_filter: sf, severity: s } => {
+      let class_ok = match cf {
+        ClassAny => true
+        ClassIs { diagnostic_class: c } => (row.diagnostic_class as String) == (c as String)
+      }
+      let subject_ok = match sf {
+        SubjectAny => true
+        SubjectContains { subject_substring: needle } => string_contains(s: row.subject_name, pattern: needle)
+        SubjectIs { subject_name: name } => row.subject_name == name
+        SubjectIsNot { subject_name: name } => row.subject_name != name
+      }
+      severity_matches(severity: s, blocking: row.blocking) && class_ok && subject_ok
+    }
+  }
+}
+
+fn census_count(rows: std.types.List<CensusSample>, selector: CensusSelector, measure: CensusMeasure) -> Int {
+  fold(rows, init: 0, f: (n, row) =>
+    if census_row_selected(selector: selector, row: row) {
+      match measure {
+        MeasureOccurrences => n + row.count
+        MeasureRows => n + 1
+      }
+    } else { n }
+  )
+}
+
+fn census_count_holds(sum: Int, cmp: CensusCmp, k: Int) -> Bool {
+  match cmp {
+    CountEq => sum == k
+    CountAtLeast => sum >= k
+  }
+}
+
+fn census_delta_holds(delta: Int, cmp: CensusDeltaCmp, k: Int) -> Bool {
+  match cmp {
+    DeltaEq => delta == k
+    DeltaAtLeast => delta >= k
+    DeltaAtMost => delta <= k
+  }
+}
+
+fn histogram_count<K>(h: std.types.Map<K, Int>, key: K) -> Int {
+  match std.algebra.map_lookup(m: h, key: key) {
+    std.optional.Present { value: n } => n
+    std.optional.Absent => 0
+  }
+}
+
+fn histogram_of<R, K>(
+  rows: std.types.List<R>,
+  key_of: fn(R) -> K,
+  weight: fn(R) -> Int
+) -> std.types.Map<K, Int> {
+  let seed: std.types.Map<K, Int> = std.algebra.empty_map()
+  let indexed = rows |> fold(init: seed, f: (acc, row) =>
+    std.algebra.map_insert(m: acc, key: key_of(row), value: weight(row))
+  )
+  if count(rows) < 2 || count(std.algebra.map_support_keys(m: indexed)) == count(rows) {
+    indexed
+  } else {
+    fold(rows, init: seed, f: (acc, row) =>
+      let key = key_of(row)
+      std.algebra.map_insert(m: acc, key: key, value: histogram_count(h: acc, key: key) + weight(row))
+    )
+  }
+}
+
+fn histogram_keys_match<K>(
+  left: std.types.Map<K, Int>,
+  right: std.types.Map<K, Int>,
+  include: fn(K) -> Bool,
+  offset: fn(K) -> Int
+) -> Bool {
+  std.algebra.map_support_keys(m: left) |> all(k =>
+    !include(k) || histogram_count(h: left, key: k) - histogram_count(h: right, key: k) == offset(k)
+  )
+}
+
+fn histograms_equal<K>(
+  a: std.types.Map<K, Int>,
+  b: std.types.Map<K, Int>,
+  include: fn(K) -> Bool
+) -> Bool {
+  a == b || (histogram_keys_match(left: a, right: b, include: include, offset: k => 0)
+    && histogram_keys_match(left: b, right: a, include: include, offset: k => 0))
+}
+
+fn histograms_differ_by_one<K>(a: std.types.Map<K, Int>, b: std.types.Map<K, Int>, target: K) -> Bool {
+  histogram_count(h: a, key: target) - histogram_count(h: b, key: target) == 1
+    && histogram_keys_match(left: a, right: b, include: k => true, offset: k => if k == target { 1 } else { 0 })
+    && histogram_keys_match(left: b, right: a, include: k => true, offset: k => if k == target { -1 } else { 0 })
+}
+
+fn blocking_rows(rows: std.types.List<CensusSample>) -> std.types.List<ExpectedCensusRow> {
+  rows |> filter(r => r.blocking) |> map(r =>
+    ExpectedCensusRow { diagnostic_class: r.diagnostic_class, subject_name: r.subject_name, count: r.count }
+  )
+}
+
+fn exact_blocking_histogram(rows: std.types.List<ExpectedCensusRow>) -> std.types.Map<ExpectedCensusRow, Int> {
+  histogram_of(rows: rows, key_of: row => row, weight: row => 1)
+}
+
+fn exact_blocking_holds(expected: std.types.List<ExpectedCensusRow>, observed: std.types.List<ExpectedCensusRow>) -> Bool {
+  histograms_equal(
+    a: exact_blocking_histogram(rows: expected),
+    b: exact_blocking_histogram(rows: observed),
+    include: row => true
+  )
+}
+
 type CompileExpectation
   = EmittedTextExpected {
       emitted_file: std.types.NonEmptyStr
@@ -158,6 +298,55 @@ type CompileFixtureCheck {
 
 type CompileFixtureRow {
   checks: std.types.List<CompileFixtureCheck>
+}
+
+fn selector_has_empty_needle(selector: CensusSelector) -> Bool {
+  match selector {
+    Filtered { class_filter: _, subject_filter: sf, severity: _ } => match sf {
+      SubjectContains { subject_substring: needle } => (needle as String) == ""
+      _ => false
+    }
+    _ => false
+  }
+}
+
+fn expectation_has_empty_needle(expectation: CompileExpectation) -> Bool {
+  match expectation {
+    CensusExpected { predicate: p } => match p {
+      Count { selector: s, cmp: _, k: _, measure: _ } => selector_has_empty_needle(selector: s)
+      SelectorCountsEq { selector_a: a, cmp: _, selector_b: b } =>
+        selector_has_empty_needle(selector: a) || selector_has_empty_needle(selector: b)
+      _ => false
+    }
+    CensusPairExpected { source_b: _, relation: rel } => match rel {
+      CountDelta { selector: s, cmp: _, k: _, measure: _ } => selector_has_empty_needle(selector: s)
+      _ => false
+    }
+    _ => false
+  }
+}
+
+fn fixture_checks_refusal(checks: std.types.List<CompileFixtureCheck>) -> String? {
+  if count(checks) == 0 {
+    std.optional.Present { value: "the row declares no check" }
+  } else {
+    let no_refusal: String? = std.optional.Absent
+    fold(checks, init: no_refusal, f: (prior, check) =>
+      match prior {
+        std.optional.Present { value: _ } => prior
+        std.optional.Absent => match check.expectation {
+          EmittedPathsPresentExpected { paths: paths } =>
+            if count(paths) == 0 {
+              std.optional.Present { value: "`EmittedPathsPresentExpected.paths` is empty: a presence obligation that names no path holds on any clean compile and observes nothing; name at least one emitted path" }
+            } else { no_refusal }
+          _ =>
+            if expectation_has_empty_needle(expectation: check.expectation) {
+              std.optional.Present { value: "`SubjectContains` requires a non-empty `subject_substring`: an empty needle matches every subject and silently behaves like `SubjectAny`" }
+            } else { no_refusal }
+        }
+      }
+    )
+  }
 }
 
 data emit_check_fixture_entry_path: std.types.NonEmptyStr = "test.dag"
