@@ -2604,8 +2604,10 @@ test fn a_fan_observation_of_an_unreadable_chassis_is_refused_with_no_word_about
       value == std.process.ExitSuccess
         && starts_with(s: fan_claim_first_line(text: fan_claim_receipt_of(w: after)), prefix: gunbc.machine_intake.fan_observe.fan_boot_phase_refused_prefix)
         && !string_contains(s: fan_claim_receipt_of(w: after), pattern: "unit hold")
-        && match run_attempt(world: after) {
-             v2.std.witness_evaluation.WitnessReturned { value: boot_value } => !string_contains(s: outcome_reason(a: boot_value), pattern: "is held by")
+        && match run_fan_claim_over(realization: fan_chassis_unreadable(realization: fan_claim_production_realization(world: after))) {
+             v2.std.witness_evaluation.WitnessReturned { state: std.optional.Present { value: after2 } } =>
+               starts_with(s: fan_claim_first_line(text: fan_claim_receipt_of(w: after2)), prefix: gunbc.machine_intake.fan_observe.fan_boot_phase_refused_prefix)
+                 && !string_contains(s: fan_claim_receipt_of(w: after2), pattern: "unit hold")
              _ => false
            }
     _ => false
