@@ -1508,6 +1508,40 @@ fn census_publication(input: extdeps.provisioning.ubuntu_seeded_install_media.Ub
   }
 }
 
+data served_dir_runner_host: gunbc.runner.runner_host_medium.RunnerHostMediumHost = gunbc.runner.runner_host_medium.RunnerHostMediumHost {
+  machine: gunbc.machine_intake.mtcollins1_census_image.mtcollins1_census_machine,
+  architecture: extdeps.toolchain.types.Aarch64,
+  console_device: gunbc.machine_intake.mtcollins1_census_image.mtcollins1_census_console_device,
+  console_kernel_arg: gunbc.machine_intake.mtcollins1_census_image.mtcollins1_census_console_arg,
+}
+
+fn served_dir_baked() -> gunbc.runner.runner_host_medium.RunnerHostBakedRelease {
+  gunbc.runner.runner_host_medium.RunnerHostBakedRelease {
+    revision: "1111111111111111111111111111111111111111",
+    digest: extdeps.crypto.hash.sha256_digest(hex: "2222222222222222222222222222222222222222222222222222222222222222" as std.types.NonEmptyStr),
+    staged_path: "/var/tmp/gunbc-image-staging/gunbc-release.tar" as std.types.NonEmptyStr,
+    architecture: extdeps.toolchain.types.Aarch64,
+  }
+}
+
+fn served_dir_role() -> gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeLiveRole {
+  gunbc.fleet.site_pxe_edge_converge.LiveRoleRunner { host: served_dir_runner_host, baked: served_dir_baked() }
+}
+
+fn served_dir_receipt(digest: std.types.NonEmptyStr) -> gunbc.host.host_image_manifest.HostImageBuildReceipt? {
+  match gunbc.runner.runner_host_medium.runner_host_medium_image(host: served_dir_runner_host, baked: served_dir_baked()) {
+    gunbc.runner.runner_host_medium.RunnerHostMediumImageDerived { input: i, runner: _ } =>
+      gunbc.host.host_image_manifest.host_image_build_receipt(
+        build: gunbc.host.host_image_manifest.HostImageBuildDerived { input: i },
+        publication: census_publication(input: i, digest: digest),
+      )
+    gunbc.runner.runner_host_medium.RunnerHostMediumRunnerUnpublished { binary_release: _ } => std.optional.Absent
+    gunbc.runner.runner_host_medium.RunnerHostMediumUserDataRefused { reason: _ } => std.optional.Absent
+    gunbc.runner.runner_host_medium.RunnerHostMediumBaseMediaAbsent { architecture: _ } => std.optional.Absent
+    gunbc.runner.runner_host_medium.RunnerHostMediumBakedReleaseArchitectureDiffers { host: _, baked: _ } => std.optional.Absent
+  }
+}
+
 fn census_receipt(digest: std.types.NonEmptyStr) -> gunbc.host.host_image_manifest.HostImageBuildReceipt? {
   match gunbc.host.host_image_manifest.host_image_build(manifest: census_host_manifest()) {
     gunbc.host.host_image_manifest.HostImageBuildDerived { input: input } =>
@@ -1795,11 +1829,11 @@ fn live_extraction_refused_before_dispatch(a: gunbc.fleet.site_pxe_edge_converge
 }
 
 test fn a_live_source_served_dir_outside_its_root_is_refused_before_extraction_dispatches() -> Bool {
-  match census_receipt(digest: hex_a as std.types.NonEmptyStr) {
+  match served_dir_receipt(digest: hex_a as std.types.NonEmptyStr) {
     Absent => false
     Present { value: receipt } => {
       let mac = extdeps.network.mac.MacParsed { address: x86_mac }
-      let admit = dir => gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_live_source_admission(host: gunbc.host_command_binding.LocalCommandHost, source: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeLiveSource { role: gunbc.fleet.site_pxe_edge_converge.LiveRoleHostImage { manifest: census_host_manifest() }, host: gunbc.fleet.fleet_host_identity.operator_host_4a10df, client: mac, architecture: extdeps.toolchain.types.X86_64, served_dir: dir as std.types.NonEmptyStr }, receipt: gunbc.fleet.site_pxe_edge_converge.LiveReceiptSupplied { receipt: receipt }, placement: gunbc.fleet.site_pxe_edge_live_evidence.LiveDoNotPlace)
+      let admit = dir => gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_live_source_admission(host: gunbc.host_command_binding.LocalCommandHost, source: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeLiveSource { role: served_dir_role(), host: gunbc.fleet.fleet_host_identity.operator_host_4a10df, client: mac, architecture: extdeps.toolchain.types.Aarch64, served_dir: dir as std.types.NonEmptyStr }, receipt: gunbc.fleet.site_pxe_edge_converge.LiveReceiptSupplied { receipt: receipt }, placement: gunbc.fleet.site_pxe_edge_live_evidence.LiveDoNotPlace)
       live_extraction_refused_before_dispatch(admit("../other"))
         && live_extraction_refused_before_dispatch(admit("/etc/shadow"))
         && live_extraction_refused_before_dispatch(admit("iso//a.iso"))

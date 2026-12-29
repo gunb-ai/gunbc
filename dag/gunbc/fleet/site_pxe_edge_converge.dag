@@ -993,7 +993,6 @@ type SitePxeEdgeLiveImage sole_constructor {
 type SitePxeEdgeLiveRole
   = LiveRoleCensus
   | LiveRoleRunner { host: gunbc.runner.runner_host_medium.RunnerHostMediumHost, baked: gunbc.runner.runner_host_medium.RunnerHostBakedRelease }
-  | LiveRoleHostImage { manifest: gunbc.host.host_image_manifest.HostImageManifest }
 
 type SitePxeEdgeLiveRoleIdentity
   = LiveRoleIdentity { build: extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuildInput, commands: extdeps.os.ubuntu_autoinstall.UbuntuAutoinstallLiveCommands }
@@ -1013,12 +1012,6 @@ fn site_pxe_edge_live_role_identity(role: SitePxeEdgeLiveRole) -> SitePxeEdgeLiv
         gunbc.runner.runner_host_medium.RunnerHostMediumBaseMediaAbsent { architecture: _ } => LiveRoleIdentityRefused { reason: "the runner host image has no base media row for its architecture (runner_host_medium_image)" }
         gunbc.runner.runner_host_medium.RunnerHostMediumBakedReleaseArchitectureDiffers { host: h, baked: b } => LiveRoleIdentityRefused { reason: concat("the runner host row architecture ", concat(extdeps.toolchain.types.architecture_diagnostic_name(arch: h) as String, concat(" does not match the baked gunbc release architecture ", extdeps.toolchain.types.architecture_diagnostic_name(arch: b) as String))) }
         gunbc.runner.runner_host_medium.RunnerHostMediumImageDerived { input: i, runner: _ } => LiveRoleIdentity { build: i, commands: gunbc.host.host_image_manifest.host_image_augmented_live_commands(nocloud_dir: gunbc.runner.runner_host_medium.runner_host_medium_nocloud_dir, live_commands: gunbc.runner.runner_host_medium.runner_host_medium_live_commands) }
-      }
-    LiveRoleHostImage { manifest: m } =>
-      match gunbc.host.host_image_manifest.host_image_build(manifest: m) {
-        gunbc.host.host_image_manifest.HostImageBaseMediaAbsent { architecture: a } => LiveRoleIdentityRefused { reason: concat("the host image manifest names no base media row for its architecture ", extdeps.toolchain.types.architecture_diagnostic_name(arch: a) as String) }
-        gunbc.host.host_image_manifest.HostImageInstructionsRefused { reason: r } => LiveRoleIdentityRefused { reason: r }
-        gunbc.host.host_image_manifest.HostImageBuildDerived { input: i } => LiveRoleIdentity { build: i, commands: gunbc.host.host_image_manifest.host_image_live_commands(manifest: m) }
       }
   }
 }
@@ -1081,13 +1074,17 @@ fn site_pxe_edge_live_source_request(source: SitePxeEdgeLiveSource, receipt: Sit
                   } else if (rec.build_key as String) != (extdeps.provisioning.ubuntu_seeded_install_media.seeded_install_media_build_key(input: b) as String) {
                     LiveSourceRefused { admission: LiveReceiptRefused { mac: mac, reason: concat("the host image receipt build_key ", concat(rec.build_key as String, concat(" is not the build_key of the role this image serves ", extdeps.provisioning.ubuntu_seeded_install_media.seeded_install_media_build_key(input: b) as String))) } }
                   } else {
-                    match site_pxe_edge_live_image_of(served_dir: source.served_dir, receipt: rec) {
-                      std.optional.Absent => LiveSourceRefused { admission: LiveExtractionRefused { mac: mac, reason: "the host image receipt names no sha256 digest, so no content-addressed served image can be named" } }
-                      std.optional.Present { value: image } =>
-                        if !(gunbc.fleet.site_pxe_edge_live_evidence.site_pxe_edge_live_root_relative_contained(path: image.served_path)) {
-                          LiveSourceRefused { admission: LiveExtractionRefused { mac: mac, reason: "a live source image path escapes the HTTP root or has an empty segment; nothing was dispatched" } }
-                        } else {
-                          LiveSourcePrepared { request: SitePxeEdgeLiveRequest { role: source.role, client: source.client, architecture: source.architecture, image: image, evidence_reading: gunbc.fleet.site_pxe_edge_live_evidence.LiveEvidenceUnread { reason: "the served boot pair is read on the edge by the admission" }, build: b, build_reading: gunbc.fleet.site_pxe_edge_live_build_relation.BuildRelationUnread { reason: "the build relation is read on the edge by the admission" }, seed: seed } }
+                    match site_pxe_edge_live_architecture_standing(build: b, claimed: source.architecture) {
+                      std.optional.Present { value: r } => LiveSourceRefused { admission: LiveArchitectureRefused { mac: mac, reason: r } }
+                      std.optional.Absent =>
+                        match site_pxe_edge_live_image_of(served_dir: source.served_dir, receipt: rec) {
+                          std.optional.Absent => LiveSourceRefused { admission: LiveExtractionRefused { mac: mac, reason: "the host image receipt names no sha256 digest, so no content-addressed served image can be named" } }
+                          std.optional.Present { value: image } =>
+                            if !(gunbc.fleet.site_pxe_edge_live_evidence.site_pxe_edge_live_root_relative_contained(path: image.served_path)) {
+                              LiveSourceRefused { admission: LiveExtractionRefused { mac: mac, reason: "a live source image path escapes the HTTP root or has an empty segment; nothing was dispatched" } }
+                            } else {
+                              LiveSourcePrepared { request: SitePxeEdgeLiveRequest { role: source.role, client: source.client, architecture: source.architecture, image: image, evidence_reading: gunbc.fleet.site_pxe_edge_live_evidence.LiveEvidenceUnread { reason: "the served boot pair is read on the edge by the admission" }, build: b, build_reading: gunbc.fleet.site_pxe_edge_live_build_relation.BuildRelationUnread { reason: "the build relation is read on the edge by the admission" }, seed: seed } }
+                            }
                         }
                     }
                   }

@@ -11,25 +11,11 @@ type SitePxeEdgeLiveBuildReading
   | BuildRelationUnread { reason: String }
 
 fn site_pxe_edge_live_build_relation_on(host: gunbc.host_command_binding.CommandHost, input: extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuildInput, dir: std.types.NonEmptyStr, served_path: std.types.NonEmptyStr) -> SitePxeEdgeLiveBuildReading {
-  let record_path = extdeps.provisioning.ubuntu_seeded_install_media.ubuntu_seeded_install_media_record_path(dir: dir, input: input)
-  match gunbc.host_command_binding.host_command(host: host, command: extdeps.tools.gnu_coreutils.cat_command(path: record_path as String)) {
-    gunbc.host_command_binding.HostCommandFailed { exit_code: _, stderr: _ } => BuildRelationUnread { reason: concat("no derivation record at ", record_path as String) }
-    gunbc.host_command_binding.HostCommandDone { stdout: content } => {
-      let recorded = std.algebra.trim(s: content)
-      if recorded.length() == 0 {
-        BuildRelationUnread { reason: concat("derivation record is empty at ", record_path as String) }
-      } else {
-        match gunbc.machine_intake.boot_image_fetch.boot_image_measured_digest_on(host: host, path: served_path) {
-          std.optional.Absent => BuildRelationUnread { reason: concat("the served image at ", served_path as String, " exists but its digest could not be measured from the tool output") }
-          std.optional.Present { value: d } =>
-            if (d.hex as String) == (recorded as String) {
-              BuildRelationRead { relation: SitePxeEdgeLiveBuildRelation { built: extdeps.provisioning.ubuntu_seeded_install_media.ubuntu_seeded_install_media_built(input: input, output_digest: d), path: served_path } }
-            } else {
-              BuildRelationUnread { reason: concat("the derivation record names ", recorded, " but ", served_path as String, " measures ", d.hex as String) }
-            }
-        }
-      }
-    }
-    other => BuildRelationUnread { reason: concat("the derivation record at ", record_path as String, " was not readable: ", gunbc.host_command_binding.host_command_outcome_text(e: other)) }
+  match gunbc.provisioning.seeded_install_media_publish.resolve_seeded_image_at_image_path(host: host, input: input, dir: dir, image_path: served_path) {
+    gunbc.provisioning.seeded_install_media_publish.SeededImageResolved { built: b, path: p } => BuildRelationRead { relation: SitePxeEdgeLiveBuildRelation { built: b, path: p } }
+    gunbc.provisioning.seeded_install_media_publish.SeededImageNotBuilt { record_path: r } => BuildRelationUnread { reason: concat("no derivation record at ", r as String) }
+    gunbc.provisioning.seeded_install_media_publish.SeededImageRecordedImageAbsent { path: p, recorded: _ } => BuildRelationUnread { reason: concat("the image the derivation record names is absent at ", p as String) }
+    gunbc.provisioning.seeded_install_media_publish.SeededImageRecordDiverged { path: p, recorded: r, observed: o } => BuildRelationUnread { reason: concat("the derivation record names ", r, " but ", p as String, " measures ", o as String) }
+    gunbc.provisioning.seeded_install_media_publish.SeededImageUnobservable { reason: r } => BuildRelationUnread { reason: r }
   }
 }
