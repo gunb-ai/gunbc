@@ -1773,7 +1773,7 @@ type TargetIntLiteralShape
 
 type TargetStringLiteralShape
   = StringLiteralUnwired
-  | StringLiteralCooked { quote_token: v2.std.node.Symbol, body_token: v2.std.node.Symbol, owned_suffix_token: v2.std.node.Symbol }
+  | StringLiteralCooked { quote_token: v2.std.node.Symbol, body_token: v2.std.node.Symbol, owned_suffix_token: v2.std.node.Symbol, string_escape_rule: v2.std.node.Symbol }
 
 type TargetListIntroductionShape
   = ListIntroductionUnwired
@@ -3458,11 +3458,20 @@ fn decode_string_literal_shape_bundle_otherwise(bundle: v2.std.node.Node) -> v2.
               field: ^target_value_expr_field_string_suffix_token
             ),
             f: fn(owned_suffix_token) {
-              v2.std.diagnostic.outcome_accepted(
-                StringLiteralCooked {
-                  quote_token: quote_token,
-                  body_token: body_token,
-                  owned_suffix_token: owned_suffix_token
+              v2.std.diagnostic.bind_outcome(
+                o: projection_bundle_symbol_field(
+                  bundle: bundle,
+                  field: ^target_value_expr_field_string_escape_rule
+                ),
+                f: fn(string_escape_rule) {
+                  v2.std.diagnostic.outcome_accepted(
+                    StringLiteralCooked {
+                      quote_token: quote_token,
+                      body_token: body_token,
+                      owned_suffix_token: owned_suffix_token,
+                      string_escape_rule: string_escape_rule
+                    }
+                  )
                 }
               )
             }
@@ -3483,7 +3492,7 @@ fn decode_vep_parent_string_literal(bundle: v2.std.node.Node) -> v2.std.diagnost
 fn string_literal_shape_to_node(shape: TargetStringLiteralShape) -> v2.std.node.Node {
   match shape {
     StringLiteralUnwired => target_model_type_atom_node(identity: ^target_value_expr_string_literal_unwired)
-    StringLiteralCooked { quote_token: q, body_token: b, owned_suffix_token: s } =>
+    StringLiteralCooked { quote_token: q, body_token: b, owned_suffix_token: s, string_escape_rule: r } =>
       target_model_type_conj_node(
         children: [
           target_model_named_edge(
@@ -3497,6 +3506,10 @@ fn string_literal_shape_to_node(shape: TargetStringLiteralShape) -> v2.std.node.
           target_model_named_edge(
             name: ^target_value_expr_field_string_suffix_token,
             target: target_model_type_atom_node(identity: s)
+          ),
+          target_model_named_edge(
+            name: ^target_value_expr_field_string_escape_rule,
+            target: target_model_type_atom_node(identity: r)
           )
         ]
       )
@@ -4993,7 +5006,7 @@ fn target_value_expression_char_unicode_scalar(codepoint: std.types.Char) -> Tar
   }
 }
 
-fn target_value_expression_string_literal(value: v2.std.node.Node) -> TargetValueExpression {
+fn target_value_expression_string_literal(value: v2.std.node.Node, source: v2.std.node.Node) -> TargetValueExpression {
   TargetValueExpression {
     kind: TargetValueExprStringLiteral,
     node: v2.std.node.Node {
@@ -5006,7 +5019,7 @@ fn target_value_expression_string_literal(value: v2.std.node.Node) -> TargetValu
           target: value
         )
       ],
-      occurrence_id: std.occurrence_identity.OccurrenceSynthetic
+      occurrence_id: source.occurrence_id
 }
   }
 }
@@ -5120,6 +5133,19 @@ fn target_value_expression_string_literal_body_from_wire(wire: v2.std.node.Node)
   }
 }
 
+fn target_string_literal_escaped_body_optional(
+  rule: v2.std.node.Symbol,
+  body: String
+) -> std.optional.Optional<String> {
+  if rule == ^rust_string_cooked_escape_rule {
+    std.optional.optional_present(
+      value: extdeps.languages.rust.string_literal.escape_rust_cooked_string_literal_body(s: body)
+    )
+  } else {
+    std.optional.optional_absent()
+  }
+}
+
 fn target_value_expression_string_literal_to_concrete_tokens(
   expr: TargetValueExpression,
   projection: TargetValueExpressionProjection
@@ -5129,23 +5155,31 @@ fn target_value_expression_string_literal_to_concrete_tokens(
       v2.std.diagnostic.outcome_rejected(
         target_value_expr_diagnostic(reason: ^target_value_expr_string_literal_form_unwired, node: expr.node)
       )
-    StringLiteralCooked { quote_token: q, body_token: b, owned_suffix_token: s } =>
+    StringLiteralCooked { quote_token: q, body_token: b, owned_suffix_token: s, string_escape_rule: rule } =>
       v2.std.diagnostic.bind_outcome(
         o: target_value_expression_string_literal_body_from_wire(wire: expr.node),
         f: fn(body) {
-          v2.std.diagnostic.outcome_accepted(
-            [
-              FixedToken { token_class: q },
-              BoundToken {
-                token_class: b,
-                binding: v2.std.node.symbol_intern_lexeme(
-                  lexeme: extdeps.languages.rust.string_literal.escape_rust_cooked_string_literal_body(s: body)
+          match target_string_literal_escaped_body_optional(rule: rule, body: body) {
+            std.optional.Present { value: escaped } =>
+              v2.std.diagnostic.outcome_accepted(
+                [
+                  FixedToken { token_class: q },
+                  BoundToken {
+                    token_class: b,
+                    binding: v2.std.node.symbol_intern_lexeme(lexeme: escaped)
+                  },
+                  FixedToken { token_class: q },
+                  FixedToken { token_class: s }
+                ]
+              )
+            std.optional.Absent =>
+              v2.std.diagnostic.outcome_rejected(
+                target_value_expr_diagnostic(
+                  reason: ^target_value_expr_string_literal_escape_rule_unwired,
+                  node: expr.node
                 )
-              },
-              FixedToken { token_class: q },
-              FixedToken { token_class: s }
-            ]
-          )
+              )
+          }
         }
       )
   }
@@ -9848,7 +9882,7 @@ fn target_value_template_apply(
             target_value_template_mismatch_diagnostic(source_carrier: source_carrier)
           )
         std.optional.Present { value: s } =>
-          v2.std.diagnostic.outcome_accepted(target_value_expression_string_literal(value: s))
+          v2.std.diagnostic.outcome_accepted(target_value_expression_string_literal(value: s, source: source_carrier))
       }
     ValueBindingRef =>
       v2.std.diagnostic.outcome_rejected(
@@ -15581,19 +15615,30 @@ fn target_value_expr_is_string_literal_atom(node: v2.std.node.Node) -> Bool {
 
 fn target_value_expr_string_literal_value_symbol_optional(node: v2.std.node.Node) -> std.optional.Optional<v2.std.node.Symbol> {
   if target_value_expr_is_string_literal_atom(node: node) && (std.algebra.length(xs: node.children) == 1) {
-    match std.algebra.list_at_optional(xs: node.children, index: 0) {
-      std.optional.Present { value: edge } =>
-        match edge.target.kind {
-          v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: value_symbol } } =>
-            std.optional.optional_present(value: value_symbol)
-          v2.std.node.TypeNode { connective: v2.std.node.Conj } => std.optional.optional_absent()
-          v2.std.node.TypeNode { connective: v2.std.node.Disj } => std.optional.optional_absent()
-          v2.std.node.TypeNode { connective: v2.std.node.Arrow } => std.optional.optional_absent()
-          v2.std.node.TypeNode { connective: v2.std.node.Instantiation } => std.optional.optional_absent()
-          v2.std.node.ComputationNode { behavior: _ } => std.optional.optional_absent()
-        }
-      std.optional.Absent => std.optional.optional_absent()
-    }
+    fold(node.children, init: std.optional.optional_absent(), f: fn(acc, edge) {
+      match acc {
+        std.optional.Present { value: _ } => acc
+        std.optional.Absent =>
+          match edge {
+            v2.std.node.Edge { label: v2.std.node.Authored { name: field }, target: child } =>
+              if field == ^string_literal_value_field {
+                match child.kind {
+                  v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: value_symbol } } =>
+                    std.optional.optional_present(value: value_symbol)
+                  v2.std.node.TypeNode { connective: v2.std.node.Conj } => std.optional.optional_absent()
+                  v2.std.node.TypeNode { connective: v2.std.node.Disj } => std.optional.optional_absent()
+                  v2.std.node.TypeNode { connective: v2.std.node.Arrow } => std.optional.optional_absent()
+                  v2.std.node.TypeNode { connective: v2.std.node.Instantiation } => std.optional.optional_absent()
+                  v2.std.node.ComputationNode { behavior: _ } => std.optional.optional_absent()
+                }
+              } else {
+                std.optional.optional_absent()
+              }
+            v2.std.node.Edge { label: v2.std.node.StructuralLabel { label: _ }, target: _ } => std.optional.optional_absent()
+            v2.std.node.Edge { label: v2.std.node.Positional, target: _ } => std.optional.optional_absent()
+          }
+      }
+    })
   } else {
     std.optional.optional_absent()
   }
@@ -15604,7 +15649,8 @@ fn target_value_expr_project_string_literal_atom(node: v2.std.node.Node) -> v2.s
     std.optional.Present { value: value_symbol } =>
       v2.std.diagnostic.outcome_accepted(
         target_value_expression_string_literal(
-          value: target_model_type_atom_node(identity: value_symbol)
+          value: target_model_type_atom_node(identity: value_symbol),
+          source: node
         )
       )
     std.optional.Absent =>

@@ -793,30 +793,30 @@ fn rust_grammar_relation_row_node(row: RustGrammarRelationRow) -> v2.std.node.No
 }
 }
 
-fn rust_string_owned_suffix_spelling() -> String {
+fn rust_string_owned_suffix_spelling_optional() -> std.optional.Optional<String> {
   match extdeps.languages.rust.representation.rust_representation_realization_for(representation: extdeps.languages.rust.representation.RustStdString) {
-    std.optional.Present { value: realization } =>
-      match realization.literal_suffix {
-        std.optional.Present { value: suffix } => suffix
-        std.optional.Absent => ""
-      }
-    std.optional.Absent => ""
+    std.optional.Present { value: realization } => realization.literal_suffix
+    std.optional.Absent => std.optional.optional_absent()
   }
 }
 
 fn rust_string_literal_form() -> v2.std.compilers.target_model.TargetStringLiteralShape {
-  match extdeps.languages.rust.representation.rust_representation_realization_for(representation: extdeps.languages.rust.representation.RustStdString) {
-    std.optional.Present { value: realization } =>
-      match realization.literal_suffix {
-        std.optional.Present { value: _ } =>
-          v2.std.compilers.target_model.StringLiteralCooked {
-            quote_token: ^rust_token_string_quote,
-            body_token: ^rust_token_string_body,
-            owned_suffix_token: ^rust_token_string_owned_suffix
-          }
-        std.optional.Absent => v2.std.compilers.target_model.StringLiteralUnwired
+  match rust_string_owned_suffix_spelling_optional() {
+    std.optional.Present { value: _ } =>
+      v2.std.compilers.target_model.StringLiteralCooked {
+        quote_token: ^rust_token_string_quote,
+        body_token: ^rust_token_string_body,
+        owned_suffix_token: ^rust_token_string_owned_suffix,
+        string_escape_rule: ^rust_string_cooked_escape_rule
       }
     std.optional.Absent => v2.std.compilers.target_model.StringLiteralUnwired
+  }
+}
+
+fn rust_string_owned_suffix_lex_rules() -> std.types.List<v2.std.compilers.lexing.LexRule> {
+  match rust_string_owned_suffix_spelling_optional() {
+    std.optional.Present { value: suffix } => [rust_lex_rule(token_class: ^rust_token_string_owned_suffix, text: suffix)]
+    std.optional.Absent => []
   }
 }
 
@@ -1991,7 +1991,8 @@ fn rust_staging_lex() -> v2.std.compilers.lexing.LexRules {
 }
 
 fn rust_value_expression_family_lex_rules() -> std.types.List<v2.std.compilers.lexing.LexRule> {
-  [
+  std.algebra.list_append(
+    left: [
     rust_lex_rule(token_class: ^rust_token_closure_pipe, text: "|"),
     rust_lex_rule(token_class: ^rust_token_amp, text: "&"),
     rust_lex_rule(token_class: ^rust_token_closure_nop, text: ""),
@@ -2014,9 +2015,10 @@ fn rust_value_expression_family_lex_rules() -> std.types.List<v2.std.compilers.l
     rust_lex_rule(token_class: ^rust_token_fn_type_gt, text: extdeps.languages.rust.emit.rust_type_arg_close),
     rust_lex_rule(token_class: ^rust_token_vec_open, text: "vec!["),
     rust_lex_rule(token_class: ^rust_token_list_close, text: "]"),
-    rust_lex_rule(token_class: ^rust_token_string_quote, text: "\""),
-    rust_lex_rule(token_class: ^rust_token_string_owned_suffix, text: rust_string_owned_suffix_spelling())
-  ]
+    rust_lex_rule(token_class: ^rust_token_string_quote, text: "\"")
+    ],
+    right: rust_string_owned_suffix_lex_rules()
+  )
 }
 
 fn rust_fn_add_lex_rules() -> v2.std.compilers.lexing.LexRuleSet {
