@@ -15,12 +15,47 @@ fn record_path(setup: gunbc.serving.compute_benchmark_coverage.ServingSetup, run
   join(["fixtures/gpu_bench/compute/", slug(setup: setup), "-p", number(t: run.prompt), "-n", to_string(run.width), "-d", number(t: run.new_text), ".jsonl"], "")
 }
 
+fn reading(cells: std.types.List<String>, i: std.nat.Nat) -> std.nat.Nat {
+  match get(xs: cells, index: i) {
+    std.optional.Absent => 0
+    std.optional.Present { value: s } => match std.checked_arithmetic.checked_int_to_nat(n: match parse_int(s: s) { std.optional.Present { value: n } => n, std.optional.Absent => 0 }) {
+      std.optional.Present { value: n } => n
+      std.optional.Absent => 0
+    }
+  }
+}
+
+fn heat_limited_percent(flags: String) -> std.nat.Nat? {
+  let lines = map(split(s: flags, delimiter: "\n"), l => std.algebra.trim(s: l))
+  let slowed = count(filter(lines, l => l == "Active"))
+  let read = slowed + count(filter(lines, l => l == "Not Active"))
+  if read == 0 { std.optional.Absent } else { std.optional.Present { value: slowed * 100 / read } }
+}
+
+fn card_readings(dmon: String, heat: String) -> gunbc.serving.compute_benchmark_coverage.CardReadings? {
+  let rows = map(filter(split(s: dmon, delimiter: "\n"), l => l != "" && !starts_with(s: l, prefix: "#")), l => filter(split(s: l, delimiter: " "), w => w != ""))
+  let busy = filter(rows, r => reading(cells: r, i: 6) >= 50)
+  if count(busy) == 0 { std.optional.Absent } else {
+    let at = fn(i, percent) { gunbc.serving.compute_benchmark.at_percent(values: map(busy, r => reading(cells: r, i: i)), percent: percent) }
+    std.optional.Present { value: gunbc.serving.compute_benchmark_coverage.CardReadings {
+      watts: at(3, 50), hottest: at(4, 100), megahertz: at(13, 50),
+      heat_limited_percent: heat_limited_percent(flags: heat),
+    } }
+  }
+}
+
+fn read_card(path: String) -> gunbc.serving.compute_benchmark_coverage.CardReadings? {
+  let file = extdeps.filesystem.filesystem_io.Filesystem.Read(path: concat(path, ".gpu.txt"))
+  let heat = extdeps.filesystem.filesystem_io.Filesystem.Read(path: concat(path, ".heat.txt"))
+  if file.success { card_readings(dmon: file.content, heat: if heat.success { heat.content } else { "" }) } else { std.optional.Absent }
+}
+
 fn read_run(setup: gunbc.serving.compute_benchmark_coverage.ServingSetup, path: String) -> std.types.List<gunbc.serving.compute_benchmark_coverage.SpeedRun> {
   let file = extdeps.filesystem.filesystem_io.Filesystem.Read(path: path)
   if !file.success { [] } else {
     match extdeps.gpu_bench.request_v4.gpu_bench_parse_v4_jsonl(text: file.content) {
       extdeps.gpu_bench.request_v4.GpuBenchRequestV4StreamUnreadable { line: _, cause: _ } => []
-      extdeps.gpu_bench.request_v4.GpuBenchRequestV4Parsed { records: rs } => [gunbc.serving.compute_benchmark_coverage.SpeedRun { setup: setup.name, requests: rs }]
+      extdeps.gpu_bench.request_v4.GpuBenchRequestV4Parsed { records: rs } => [gunbc.serving.compute_benchmark_coverage.SpeedRun { setup: setup.name, card: read_card(path: path), requests: rs }]
     }
   }
 }

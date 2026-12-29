@@ -6,6 +6,7 @@ data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.Re
 fn recorded(setup: gunbc.serving.compute_benchmark_coverage.ServingSetup, file: String) -> gunbc.serving.compute_benchmark_coverage.SpeedRun {
   gunbc.serving.compute_benchmark_coverage.SpeedRun {
     setup: setup.name,
+    card: std.optional.Absent,
     requests: match extdeps.gpu_bench.request_v4.gpu_bench_parse_v4_jsonl(text: extdeps.filesystem.filesystem_io.Filesystem.Read(path: join(["fixtures/gpu_bench/john_compute_20261229/", file, ".jsonl"], "")).content) {
       extdeps.gpu_bench.request_v4.GpuBenchRequestV4Parsed { records: rs } => rs
       extdeps.gpu_bench.request_v4.GpuBenchRequestV4StreamUnreadable { line: _, cause: _ } => []
@@ -34,7 +35,7 @@ test fn a_run_never_fills_another_setup_or_another_prompt() -> Bool {
 
 test fn a_cell_that_cannot_run_names_its_limit() -> Bool {
   let one_seat = gunbc.serving.compute_benchmark_coverage.ServingSetup {
-    name: "one seat" as std.types.NonEmptyStr, model: "fixture" as std.types.NonEmptyStr, precision: gunbc.serving.compute_benchmark_coverage.qwen4_q4_lite_int8, engine: "fixture" as std.types.NonEmptyStr,
+    name: "one seat" as std.types.NonEmptyStr, model: "fixture" as std.types.NonEmptyStr, precision: gunbc.serving.compute_benchmark_coverage.qwen4_compact_int8, drafting: gunbc.serving.compute_benchmark_coverage.DraftUseUnread, engine: "fixture" as std.types.NonEmptyStr,
     memory: gunbc.serving.setup_memory.SetupMemoryUnread { reason: "fixture" as std.types.NonEmptyStr },
     shared_context: std.measure.token_count(count: 229376), seats: 1, access: gunbc.serving.compute_benchmark_coverage.AccessNotGranted,
   }
@@ -50,4 +51,26 @@ test fn every_owed_cell_has_one_line_in_the_table() -> Bool {
   let workload = gunbc.serving.compute_benchmark_coverage.speed_workload_v1
   count(cells) == setups * count(workload.prompts) * count(workload.widths)
     && count(split(s: gunbc.serving.compute_benchmark_coverage.coverage_table(cells: cells), delimiter: "\n")) == count(cells) + 2
+}
+
+test fn card_readings_count_only_busy_seconds() -> Bool {
+  let idle = " 20261229    21:23:28       0     40     30     59      3      0      0      0      -      -    877   1200      0      0  15809      5      0"
+  let warm = " 20261229    21:23:29       0     82     62     59     90     15      0      0      -      -    877   1387      0      0  15809      5      0"
+  let hot = " 20261229    21:23:30       0     84     83     59     90     15      0      0      -      -    877    952      0      1  15809      5      0"
+  match gunbc.serving.compute_benchmark_records.card_readings(dmon: join(["#Date Time gpu", idle, warm, hot, ""], "\n"), heat: "clocks_event_reasons.sw_thermal_slowdown\nNot Active\nActive\n") {
+    std.optional.Absent => false
+    std.optional.Present { value: r } => r.watts == 82 && r.hottest == 83 && r.megahertz == 952 && r.heat_limited_percent == std.optional.Present { value: 50 }
+  }
+}
+
+test fn an_unread_heat_flag_is_never_zero() -> Bool {
+  gunbc.serving.compute_benchmark_records.heat_limited_percent(flags: "") == std.optional.Absent
+    && gunbc.serving.compute_benchmark_records.heat_limited_percent(flags: "[N/A]\n[N/A]") == std.optional.Absent
+    && gunbc.serving.compute_benchmark_records.heat_limited_percent(flags: "Not Active\n") == std.optional.Present { value: 0 }
+}
+
+test fn every_line_has_every_column() -> Bool {
+  let cells = gunbc.serving.compute_benchmark_coverage.coverage(setups: gunbc.serving.compute_benchmark_coverage.john_setups, workload: gunbc.serving.compute_benchmark_coverage.speed_workload_v1, runs: [])
+  let columns = count(gunbc.serving.compute_benchmark_coverage.table_header)
+  all(split(s: gunbc.serving.compute_benchmark_coverage.coverage_table(cells: cells), delimiter: "\n"), l => count(split(s: l, delimiter: " | ")) == columns)
 }

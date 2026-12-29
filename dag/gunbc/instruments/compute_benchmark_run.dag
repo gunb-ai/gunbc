@@ -120,6 +120,7 @@ fn measure_steps(b: Bench, workload: gunbc.serving.compute_benchmark_coverage.Sp
   [
     command(login: b.login, argv: b.start),
     command(login: b.login, argv: ["sudo", "-n", "systemd-run", "--collect", "--unit", "gunbc-compute-gpu", "nvidia-smi", "dmon", "-i", b.card, "-s", "pucvm", "-d", "1", "-o", "DT", "-f", concat(output, ".gpu.txt")]),
+    command(login: b.login, argv: ["sudo", "-n", "systemd-run", "--collect", "--unit", "gunbc-compute-heat", "nvidia-smi", "-i", b.card, "--query-gpu=clocks_event_reasons.sw_thermal_slowdown", "--format=csv", "-l", "1", "-f", concat(output, ".heat.txt")]),
     Step {
       login: b.login,
       argv: [
@@ -129,7 +130,7 @@ fn measure_steps(b: Bench, workload: gunbc.serving.compute_benchmark_coverage.Sp
       ],
       payload: kit,
     },
-    command(login: b.login, argv: ["sudo", "-n", "systemctl", "stop", "gunbc-compute-gpu"]),
+    command(login: b.login, argv: ["sudo", "-n", "systemctl", "stop", "gunbc-compute-gpu", "gunbc-compute-heat"]),
   ]
 }
 
@@ -152,9 +153,15 @@ fn measure(anchor: String, b: Bench, workload: gunbc.serving.compute_benchmark_c
       let local = gunbc.serving.compute_benchmark_records.record_path(setup: b.setup, run: run)
       match execute_all(anchor: anchor, steps: measure_steps(b: b, workload: workload, run: run, kit: kit, output: remote)) {
         Stopped { step: s, reason: r } => Stopped { step: s, reason: r }
-        Done { output: _ } => match fetch(anchor: anchor, b: b, remote: concat(remote, ".gpu.txt"), local: concat(local, ".gpu.txt")) {
-          Stopped { step: s, reason: r } => Stopped { step: s, reason: r }
-          Done { output: _ } => fetch(anchor: anchor, b: b, remote: remote, local: local)
+        Done { output: _ } => {
+          let beside = fold([".gpu.txt", ".heat.txt"], init: fetch(anchor: anchor, b: b, remote: concat(remote, ".after_warm.prom"), local: concat(local, ".engine.json")), f: (acc, ending) => match acc {
+            Stopped { step: _, reason: _ } => acc
+            Done { output: _ } => fetch(anchor: anchor, b: b, remote: concat(remote, ending), local: concat(local, ending))
+          })
+          match beside {
+            Stopped { step: s, reason: r } => Stopped { step: s, reason: r }
+            Done { output: _ } => fetch(anchor: anchor, b: b, remote: remote, local: local)
+          }
         }
       }
     }
@@ -162,7 +169,7 @@ fn measure(anchor: String, b: Bench, workload: gunbc.serving.compute_benchmark_c
 }
 
 fn clear_steps(b: Bench) -> std.types.List<Step> {
-  map([b.bench_unit, "gunbc-compute-gpu", concat(rescue_stop, ".timer")], u => command(login: b.login, argv: ["sudo", "-n", "systemctl", "stop", u]))
+  map([b.bench_unit, "gunbc-compute-gpu", "gunbc-compute-heat", concat(rescue_stop, ".timer")], u => command(login: b.login, argv: ["sudo", "-n", "systemctl", "stop", u]))
 }
 
 fn run_bench(anchor: String, b: Bench, workload: gunbc.serving.compute_benchmark_coverage.SpeedWorkload, owed: std.types.List<gunbc.serving.compute_benchmark_records.OwedRun>, kit: String) -> Outcome {
