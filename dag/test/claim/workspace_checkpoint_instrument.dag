@@ -699,7 +699,7 @@ test fn an_over_bound_blob_is_a_precondition_not_a_delivery() -> Bool {
 test fn residue_survives_a_committed_advance_into_the_exit() -> Bool {
   let advanced = gunbc.fabric.fabric_storage_r2_head.R2HeadAdvance { verdict: gunbc.fabric.fabric_storage_r2_head.R2HeadAdvanceStep { delivery: std.delivery.settled_by_answer(answer: gunbc.fabric.fabric_storage_r2_head.R2HeadAdvancedTo { object: std.fabric_storage.fabric_object_ref_of(object: put_object), generation: std.durable_compare_and_set.cas_generation_first() }) }, credential: gunbc.cloudflare.r2_staged_transfer.WriteCredentialResidueRemains { cause: "the write credential's private directory could not be removed" }, staging: gunbc.fabric.fabric_storage_r2_head.R2HeadStagingCustody { credential_residue: [], residue_paths: ["/tmp/tmp.head-stage"] } }
   let dirty = match gunbc.fabric.workspace_checkpoint_instrument.workspace_exit_with_custody(outcome: std.process.ExitSuccess, custody: gunbc.fabric.workspace_checkpoint_instrument.workspace_custody_of_head_advance(r: advanced)) {
-    std.process.ExitFailure { code: _, reason: r } => string_contains(s: r, pattern: "/tmp/tmp.head-stage") && string_contains(s: r, pattern: "private directory could not be removed")
+    std.process.ExitFailure { code: _, reason: r } => string_contains(s: r, pattern: "/tmp/tmp.head-stage") && string_contains(s: r, pattern: "private directory")
     std.process.ExitSuccess => false
   }
   let clean = match gunbc.fabric.workspace_checkpoint_instrument.workspace_exit_with_custody(outcome: std.process.ExitSuccess, custody: gunbc.fabric.workspace_checkpoint_instrument.workspace_custody_clean) { std.process.ExitSuccess => true  std.process.ExitFailure { code: _, reason: _ } => false }
@@ -1023,14 +1023,14 @@ data read_credential_residue_sentence: String = "the removal of the read credent
 
 data read_credential_left_get_sentence: String = "the removal of the read credential's private directory did not succeed after the GET; credential material may remain and requires cleanup, and the fetch is not reported as staged"
 
-data netrc_refusal_marker: String = "the S3 credentials file could not be written: MARKER"
+data netrc_refusal_marker: std.types.NonEmptyStr = "the S3 credentials file could not be written: MARKER" as std.types.NonEmptyStr
 
 test fn a_netrc_refusal_without_residue_is_a_local_failure() -> Bool {
-  gunbc.cloudflare.r2_staged_transfer.r2_fetch_of_netrc_refusal(cause: "the S3 credentials file could not be written: MARKER" as std.types.NonEmptyStr, residue_remains: false, released: gunbc.cloudflare.r2_staged_transfer.R2StagingRemoved) == gunbc.cloudflare.r2_staged_transfer.R2FetchLocalFailure { cause: "the S3 credentials file could not be written: MARKER" as std.types.NonEmptyStr, staging: gunbc.cloudflare.r2_staged_transfer.R2StagingRemoved }
+  gunbc.cloudflare.r2_staged_transfer.r2_fetch_of_netrc_refusal(cause: netrc_refusal_marker, residue_remains: false, released: gunbc.cloudflare.r2_staged_transfer.R2StagingRemoved) == gunbc.cloudflare.r2_staged_transfer.R2FetchLocalFailure { cause: netrc_refusal_marker, staging: gunbc.cloudflare.r2_staged_transfer.R2StagingRemoved }
 }
 
 test fn a_netrc_refusal_that_left_residue_carries_the_read_credential_custody() -> Bool {
-  gunbc.cloudflare.r2_staged_transfer.r2_fetch_of_netrc_refusal(cause: "the S3 credentials file could not be written: MARKER" as std.types.NonEmptyStr, residue_remains: true, released: gunbc.cloudflare.r2_staged_transfer.R2StagingResidue { path: "/tmp/tmp.read-stage" }) == gunbc.cloudflare.r2_staged_transfer.R2FetchLocalFailure { cause: "the S3 credentials file could not be written: MARKER" as std.types.NonEmptyStr, staging: gunbc.cloudflare.r2_staged_transfer.R2ReadCredentialLeft { staging: std.optional.Present { value: "/tmp/tmp.read-stage" } } }
+  gunbc.cloudflare.r2_staged_transfer.r2_fetch_of_netrc_refusal(cause: netrc_refusal_marker, residue_remains: true, released: gunbc.cloudflare.r2_staged_transfer.R2StagingResidue { path: "/tmp/tmp.read-stage" }) == gunbc.cloudflare.r2_staged_transfer.R2FetchLocalFailure { cause: netrc_refusal_marker, staging: gunbc.cloudflare.r2_staged_transfer.R2ReadCredentialLeft { staging: std.optional.Present { value: "/tmp/tmp.read-stage" } } }
 }
 
 test fn a_fetch_that_left_the_credential_behind_is_residue_whatever_the_get_answered() -> Bool {

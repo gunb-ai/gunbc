@@ -35,8 +35,12 @@ data fabric_door_refusal_lines: std.types.List<FabricDoorRefusalLine> = [
   fabric_door_store_unready,
 ]
 
+fn door_refusal_body_text(decl: FabricDoorRefusalLine) -> String {
+  join([decl.line as String, "\n"], "")
+}
+
 fn door_line_response(decl: FabricDoorRefusalLine) -> extdeps.http.server.ServeWireResponse {
-  text_response(status: decl.status, body: join([decl.line as String, "\n"], ""))
+  text_response(status: decl.status, body: door_refusal_body_text(decl: decl))
 }
 
 fn door_refusal_response(decl: FabricDoorRefusalLine, detail: String) -> extdeps.http.server.ServeWireResponse {
@@ -44,7 +48,7 @@ fn door_refusal_response(decl: FabricDoorRefusalLine, detail: String) -> extdeps
 }
 
 fn fabric_door_client_word(status: Int, body: String) -> String? {
-  match std.list.first_where(xs: fabric_door_refusal_lines, keep: d => d.status == status && (if d.detail_follows { body.starts_with(prefix: d.line as String) } else { body == d.line as String })) {
+  match std.list.first_where(xs: fabric_door_refusal_lines, keep: d => d.status == status && (if d.detail_follows { body.starts_with(prefix: d.line as String) } else { body == door_refusal_body_text(decl: d) })) {
     std.optional.Present { value: d } => std.optional.Present { value: join(["HTTP ", to_string(status), ": ", d.client_word as String], "") }
     std.optional.Absent => none
   }
