@@ -1,0 +1,72 @@
+module test.claim.extdeps.network.ipv4_witness
+
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+fn cidr(text: String) -> extdeps.network.ipv4.Ipv4InterfaceAddress {
+  match extdeps.network.ipv4.parse_ipv4_interface_address(text: text) {
+    extdeps.network.ipv4.Ipv4CidrParsed { value: v } => v
+    extdeps.network.ipv4.Ipv4CidrParseFailed { error: _ } => extdeps.network.ipv4.Ipv4InterfaceAddress { address: extdeps.network.ipv4.ipv4_address(octet1: 0, octet2: 0, octet3: 0, octet4: 0), prefix: 0 }
+  }
+}
+
+fn addr(text: String) -> extdeps.network.ipv4.Ipv4Address {
+  match extdeps.network.ipv4.parse_ipv4_address(text: text) {
+    extdeps.network.ipv4.Ipv4Parsed { address: a } => a
+    extdeps.network.ipv4.Ipv4ParseFailed { error: _ } => extdeps.network.ipv4.ipv4_address(octet1: 0, octet2: 0, octet3: 0, octet4: 0)
+  }
+}
+
+test fn the_whole_space_is_the_interval_of_a_default_route() -> Bool {
+  let i = extdeps.network.ipv4.ipv4_interval_of(a: cidr(text: "0.0.0.0/0"))
+  i.start == 0 && i.end == 4294967295
+}
+
+test fn a_slash_24_covers_two_hundred_and_fifty_six_addresses() -> Bool {
+  let i = extdeps.network.ipv4.ipv4_interval_of(a: cidr(text: "10.57.165.0/24"))
+  i.start == 171549952 && i.end == 171550207
+}
+
+test fn a_slash_25_covers_the_upper_half_of_a_slash_24() -> Bool {
+  let i = extdeps.network.ipv4.ipv4_interval_of(a: cidr(text: "10.57.165.128/25"))
+  i.start == 171550080 && i.end == 171550207
+}
+
+test fn a_slash_31_covers_exactly_two_addresses() -> Bool {
+  let i = extdeps.network.ipv4.ipv4_interval_of(a: cidr(text: "10.0.0.0/31"))
+  i.start == 167772160 && i.end == 167772161
+}
+
+test fn a_slash_32_covers_exactly_one_address() -> Bool {
+  let i = extdeps.network.ipv4.ipv4_interval_of(a: cidr(text: "192.168.1.5/32"))
+  i.start == 3232235781 && i.end == 3232235781
+}
+
+test fn the_host_interval_of_an_address_is_a_single_point() -> Bool {
+  let i = extdeps.network.ipv4.ipv4_host_interval(a: addr(text: "192.168.1.5"))
+  i.start == 3232235781 && i.end == 3232235781
+}
+
+test fn a_spanning_interval_overlaps_a_narrow_one_both_ways() -> Bool {
+  let wide = extdeps.network.ipv4.ipv4_interval(start: 171507712, end: 171612415)
+  let narrow = extdeps.network.ipv4.ipv4_interval_of(a: cidr(text: "10.57.165.0/24"))
+  extdeps.network.ipv4.ipv4_intervals_overlap(a: wide, b: narrow) && extdeps.network.ipv4.ipv4_intervals_overlap(a: narrow, b: wide)
+}
+
+test fn two_disjoint_intervals_do_not_overlap() -> Bool {
+  let a = extdeps.network.ipv4.ipv4_interval_of(a: cidr(text: "10.57.165.0/24"))
+  let b = extdeps.network.ipv4.ipv4_interval_of(a: cidr(text: "10.57.166.0/24"))
+  !extdeps.network.ipv4.ipv4_intervals_overlap(a: a, b: b)
+}
+
+test fn containment_holds_only_from_the_wider_interval() -> Bool {
+  let wide = extdeps.network.ipv4.ipv4_interval_of(a: cidr(text: "10.57.165.0/24"))
+  let narrow = extdeps.network.ipv4.ipv4_interval_of(a: cidr(text: "10.57.165.128/25"))
+  extdeps.network.ipv4.ipv4_interval_contains(outer: wide, inner: narrow) && !extdeps.network.ipv4.ipv4_interval_contains(outer: narrow, inner: wide)
+}
+
+test fn containment_needs_both_ends_inside_not_a_mere_overlap() -> Bool {
+  let outer = extdeps.network.ipv4.ipv4_interval_of(a: cidr(text: "10.57.165.0/24"))
+  let spanning = extdeps.network.ipv4.ipv4_interval(start: 171507712, end: 171612415)
+  !extdeps.network.ipv4.ipv4_interval_contains(outer: outer, inner: spanning)
+}

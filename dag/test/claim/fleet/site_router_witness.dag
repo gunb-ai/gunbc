@@ -1071,3 +1071,67 @@ test fn witness_container_mode_lines_are_fixed() -> Bool {
 test fn witness_changes_text_says_nothing_for_none() -> Bool {
   gunbc.fleet.site_router.site_router_changes_text(changes: []) == "nothing"
 }
+
+test fn witness_a_lease_inside_an_old_pool_names_it_in_use() -> Bool {
+  let lan = gunbc.fleet.site_router_lan.SiteRouterLanWire {
+    pools: [pool(id: "*P2", name: "lan", ranges: "10.57.165.10-10.57.165.254"), pool(id: "*PX", name: "stale", ranges: "10.57.165.100-10.57.165.110")],
+    networks: [dhcp_network(id: "*N2", address: "10.57.165.0/24", gateway: "10.57.165.1")],
+    servers: [dhcp_server(pool: "lan")],
+    leases: [lease(address: "10.57.165.105")],
+  }
+  let hits = filter(gunbc.fleet.site_router_lan.site_router_lan_leftovers(goal: lan_goal(), addresses: map(["10.57.165.1/24"], a => laddr(s: a)), observed: lan), l => l.name == "stale")
+  match first(hits) {
+    std.optional.Present { value: l } => match l.in_use { gunbc.fleet.site_router_lan.UseInUse { host: h } => h == "10.57.165.105"  _ => false }
+    std.optional.Absent => false
+  }
+}
+
+test fn witness_an_unreadable_foreign_address_on_another_interface_blocks_adding() -> Bool {
+  let lan = gunbc.fleet.site_router_lan.SiteRouterLanWire { pools: [], networks: [], servers: [], leases: [] }
+  let addrs = [extdeps.mikrotik.routeros.RouterOsAddressWire { id: "*A1", address: "not-an-ip", interface: "ether1" }]
+  let ds = gunbc.fleet.site_router_lan.site_router_lan_deviations(goal: lan_goal(), addresses: addrs, observed: lan)
+  any(ds, d => match d { gunbc.fleet.site_router_lan.LanRangeUnread { kind: _, range: x } => x == "not-an-ip"  _ => false })
+}
+
+test fn witness_an_unreadable_foreign_address_on_another_interface_is_ignored_when_nothing_is_added() -> Bool {
+  let lan = gunbc.fleet.site_router_lan.SiteRouterLanWire {
+    pools: [pool(id: "*P2", name: "lan", ranges: "10.57.165.10-10.57.165.254")],
+    networks: [dhcp_network(id: "*N2", address: "10.57.165.0/24", gateway: "10.57.165.1")],
+    servers: [dhcp_server(pool: "lan")],
+    leases: [],
+  }
+  let addrs = [
+    extdeps.mikrotik.routeros.RouterOsAddressWire { id: "*A1", address: "10.57.165.1/24", interface: "bridge" },
+    extdeps.mikrotik.routeros.RouterOsAddressWire { id: "*A2", address: "not-an-ip", interface: "ether1" },
+  ]
+  let ds = gunbc.fleet.site_router_lan.site_router_lan_deviations(goal: lan_goal(), addresses: addrs, observed: lan)
+  !any(ds, d => match d { gunbc.fleet.site_router_lan.LanRangeUnread { kind: _, range: x } => x == "not-an-ip"  _ => false })
+}
+
+test fn witness_the_converged_line_names_two_leftovers_and_one_unattributed_network() -> Bool {
+  let g = gunbc.fleet.site_router.site_router_intent(site: gunbc.fleet.site_router_site.site_router_01)
+  let lan = gunbc.fleet.site_router_lan.SiteRouterLanWire {
+    pools: [pool(id: "*P2", name: "lan", ranges: "10.57.165.10-10.57.165.254"), pool(id: "*PX", name: "stale", ranges: "10.57.165.100-10.57.165.110")],
+    networks: [dhcp_network(id: "*N2", address: "10.57.165.0/24", gateway: "10.57.165.1"), dhcp_network(id: "*N5", address: "10.57.165.128/25", gateway: "10.57.165.129"), dhcp_network(id: "*N7", address: "192.168.9.0/24", gateway: "192.168.9.1")],
+    servers: [dhcp_server(pool: "lan")],
+    leases: [],
+  }
+  let line = gunbc.fleet.site_router.lan_result_suffix(goal: g, addresses: map(["10.57.165.1/24"], a => laddr(s: a)), observed_lan: lan)
+  contains(line, "2 leftover(s)")
+    && contains(line, "10.57.165.128/25")
+    && contains(line, "stale 10.57.165.100-10.57.165.110")
+    && contains(line, "Remove pools and networks first, the address last")
+    && contains(line, "1 DHCP networks and 0 pools on this router belong to no address on our interface; not judged.")
+}
+
+test fn witness_a_declared_address_that_does_not_parse_is_refused() -> Bool {
+  let observed = gunbc.fleet.site_router_lan.SiteRouterLanWire { pools: [], networks: [], servers: [], leases: [] }
+  let cs = gunbc.fleet.site_router_lan.site_router_lan_collisions(goal: lan_goal(), declared: [gunbc.fleet.site_router_lan.LanAddressMissing { address: "not-an-ip" as std.types.NonEmptyStr, interface: "bridge" as std.types.NonEmptyStr }], addresses: [], observed: observed)
+  any(cs, d => match d { gunbc.fleet.site_router_lan.LanRangeUnread { kind: _, range: x } => x == "not-an-ip"  _ => false })
+}
+
+test fn witness_a_declared_pool_that_does_not_parse_is_refused() -> Bool {
+  let observed = gunbc.fleet.site_router_lan.SiteRouterLanWire { pools: [], networks: [], servers: [], leases: [] }
+  let cs = gunbc.fleet.site_router_lan.site_router_lan_collisions(goal: lan_goal(), declared: [gunbc.fleet.site_router_lan.LanPoolMissing { name: "lan" as std.types.NonEmptyStr, ranges: "not-a-range" as std.types.NonEmptyStr }], addresses: [], observed: observed)
+  any(cs, d => match d { gunbc.fleet.site_router_lan.LanRangeUnread { kind: _, range: x } => x == "not-a-range"  _ => false })
+}

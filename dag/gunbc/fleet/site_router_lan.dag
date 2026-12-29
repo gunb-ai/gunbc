@@ -107,24 +107,24 @@ fn active_field(opt: std.optional.Optional<String>) -> LeaseField {
   }
 }
 
-fn host_inside(host: extdeps.network.ipv4.Ipv4Address, net: extdeps.network.ipv4.Ipv4InterfaceAddress) -> Bool {
-  extdeps.network.ipv4.ipv4_interface_addresses_overlap(a: net, b: extdeps.network.ipv4.Ipv4InterfaceAddress { address: host, prefix: 32 })
+fn host_in_intervals(host: extdeps.network.ipv4.Ipv4Address, intervals: std.types.List<extdeps.network.ipv4.Ipv4Interval>) -> Bool {
+  let h = extdeps.network.ipv4.ipv4_address_to_int(a: host)
+  any(intervals, it => it.start <= h && h <= it.end)
 }
 
 type LeaseVerdict = VerdictInside { host: String } | VerdictOutside | VerdictUnread
 
-fn lease_verdict(net: extdeps.network.ipv4.Ipv4InterfaceAddress, l: extdeps.mikrotik.routeros.RouterOsDhcpLeaseWire) -> LeaseVerdict {
+fn lease_verdict(intervals: std.types.List<extdeps.network.ipv4.Ipv4Interval>, l: extdeps.mikrotik.routeros.RouterOsDhcpLeaseWire) -> LeaseVerdict {
   let fields = [configured_field(text: l.address), active_field(opt: l.active_address)]
-  if any(fields, f => match f { FieldHost { address: a, text: _ } => host_inside(host: a, net: net)  _ => false }) {
-    match first(filter(fields, f => match f { FieldHost { address: a, text: _ } => host_inside(host: a, net: net)  _ => false })) {
-      std.optional.Present { value: FieldHost { address: _, text: t } } => VerdictInside { host: t }
-      std.optional.Present { value: _ } => VerdictUnread
-      std.optional.Absent => VerdictOutside
-    }
+  let inside = filter(fields, f => match f { FieldHost { address: a, text: _ } => host_in_intervals(host: a, intervals: intervals)  _ => false })
+  match first(inside) {
+    std.optional.Present { value: FieldHost { address: _, text: t } } => VerdictInside { host: t }
+    std.optional.Present { value: _ } => VerdictUnread
+    std.optional.Absent =>
+      if any(fields, f => match f { FieldUnread => true  _ => false }) { VerdictUnread }
+      else if all(fields, f => match f { FieldNotNamed => true  _ => false }) { VerdictUnread }
+      else { VerdictOutside }
   }
-  else if any(fields, f => match f { FieldUnread => true  _ => false }) { VerdictUnread }
-  else if all(fields, f => match f { FieldNotNamed => true  _ => false }) { VerdictUnread }
-  else { VerdictOutside }
 }
 
 fn parse_range(text: String) -> std.optional.Optional<extdeps.network.ipv4.Ipv4InterfaceAddress> {
@@ -162,59 +162,26 @@ fn leftover_text(l: LanLeftover) -> std.types.NonEmptyStr {
 
 type LanUnattributed sole_constructor { networks: Int, pools: Int }
 
-fn in_use(net: extdeps.network.ipv4.Ipv4InterfaceAddress, leases: std.types.List<extdeps.mikrotik.routeros.RouterOsDhcpLeaseWire>) -> InUse {
-  let vs = map(leases, l => lease_verdict(net: net, l: l))
+fn in_use(intervals: std.types.List<extdeps.network.ipv4.Ipv4Interval>, leases: std.types.List<extdeps.mikrotik.routeros.RouterOsDhcpLeaseWire>) -> InUse {
+  let vs = map(leases, l => lease_verdict(intervals: intervals, l: l))
   match first(filter(vs, v => match v { VerdictInside { host: _ } => true  _ => false })) {
     std.optional.Present { value: VerdictInside { host: t } } => UseInUse { host: t }
     _ => if any(vs, v => match v { VerdictUnread => true  _ => false }) { UseUnread } else { UseFree }
   }
 }
 
-type Interval sole_constructor { start: Int, end: Int }
+fn intervals_of_cidr(a: extdeps.network.ipv4.Ipv4InterfaceAddress) -> extdeps.network.ipv4.Ipv4Interval { extdeps.network.ipv4.ipv4_interval_of(a: a) }
 
-fn ip_to_int(a: extdeps.network.ipv4.Ipv4Address) -> Int {
-  ((a.octet1 as Int) * 16777216) + ((a.octet2 as Int) * 65536) + ((a.octet3 as Int) * 256) + (a.octet4 as Int)
-}
+fn ranges_overlap(a: extdeps.network.ipv4.Ipv4Interval, b: extdeps.network.ipv4.Ipv4Interval) -> Bool { extdeps.network.ipv4.ipv4_intervals_overlap(a: a, b: b) }
 
-fn pow2_small(k: Int) -> Int {
-  if k <= 0 { 1 }
-  else if k == 1 { 2 } else if k == 2 { 4 } else if k == 3 { 8 } else if k == 4 { 16 }
-  else if k == 5 { 32 } else if k == 6 { 64 } else if k == 7 { 128 } else { 256 }
-}
-
-fn kept_octet(prefix: Int, position: Int) -> Int {
-  let k = prefix - 8 * position
-  if k < 0 { 0 } else if k > 8 { 8 } else { k }
-}
-
-fn host_mask_octet(prefix: Int, position: Int) -> Int { pow2_small(k: 8 - kept_octet(prefix: prefix, position: position)) - 1 }
-
-fn iface_start(a: extdeps.network.ipv4.Ipv4InterfaceAddress) -> Int {
-  let n = extdeps.network.ipv4.ipv4_network_of(a: a).network
-  ((n.octet1 as Int) * 16777216) + ((n.octet2 as Int) * 65536) + ((n.octet3 as Int) * 256) + (n.octet4 as Int)
-}
-
-fn iface_end(a: extdeps.network.ipv4.Ipv4InterfaceAddress) -> Int {
-  let n = extdeps.network.ipv4.ipv4_network_of(a: a).network
-  let p = a.prefix as Int
-  (((n.octet1 as Int) + host_mask_octet(prefix: p, position: 0)) * 16777216)
-    + (((n.octet2 as Int) + host_mask_octet(prefix: p, position: 1)) * 65536)
-    + (((n.octet3 as Int) + host_mask_octet(prefix: p, position: 2)) * 256)
-    + ((n.octet4 as Int) + host_mask_octet(prefix: p, position: 3))
-}
-
-fn intervals_of_cidr(a: extdeps.network.ipv4.Ipv4InterfaceAddress) -> Interval { Interval { start: iface_start(a: a), end: iface_end(a: a) } }
-
-fn ranges_overlap(a: Interval, b: Interval) -> Bool { a.start <= b.end && b.start <= a.end }
-
-fn host_interval(text: String) -> std.optional.Optional<Interval> {
+fn host_interval(text: String) -> std.optional.Optional<extdeps.network.ipv4.Ipv4Interval> {
   match extdeps.network.ipv4.parse_ipv4_address(text: text) {
-    extdeps.network.ipv4.Ipv4Parsed { address: addr } => std.optional.Present { value: Interval { start: ip_to_int(a: addr), end: ip_to_int(a: addr) } }
+    extdeps.network.ipv4.Ipv4Parsed { address: addr } => std.optional.Present { value: extdeps.network.ipv4.ipv4_host_interval(a: addr) }
     extdeps.network.ipv4.Ipv4ParseFailed { error: _ } => std.optional.Absent
   }
 }
 
-fn segment_interval(seg: String) -> std.optional.Optional<Interval> {
+fn segment_interval(seg: String) -> std.optional.Optional<extdeps.network.ipv4.Ipv4Interval> {
   let parts = filter(split(s: seg, delimiter: "-"), x => x != "")
   match parts {
     std.algebra.Cons { head: one, tail: std.algebra.Empty } => host_interval(text: one)
@@ -223,14 +190,14 @@ fn segment_interval(seg: String) -> std.optional.Optional<Interval> {
         std.optional.Absent => std.optional.Absent
         std.optional.Present { value: a } => match host_interval(text: two) {
           std.optional.Absent => std.optional.Absent
-          std.optional.Present { value: b } => if a.start <= b.end { std.optional.Present { value: Interval { start: a.start, end: b.end } } } else { std.optional.Absent }
+          std.optional.Present { value: b } => if a.start <= b.end { std.optional.Present { value: extdeps.network.ipv4.ipv4_interval(start: a.start, end: b.end) } } else { std.optional.Absent }
         }
       }
     _ => std.optional.Absent
   }
 }
 
-fn pool_intervals(ranges: String) -> std.optional.Optional<std.types.List<Interval>> {
+fn pool_intervals(ranges: String) -> std.optional.Optional<std.types.List<extdeps.network.ipv4.Ipv4Interval>> {
   let segs = filter(split(s: ranges, delimiter: ","), x => x != "")
   if std.algebra.length(xs: segs) == 0 { std.optional.Absent }
   else {
@@ -241,14 +208,12 @@ fn pool_intervals(ranges: String) -> std.optional.Optional<std.types.List<Interv
 }
 
 fn subnet_contains(sub: extdeps.network.ipv4.Ipv4InterfaceAddress, r: extdeps.network.ipv4.Ipv4InterfaceAddress) -> Bool {
-  let b = intervals_of_cidr(a: sub)
-  let x = intervals_of_cidr(a: r)
-  b.start <= x.start && x.end <= b.end
+  extdeps.network.ipv4.ipv4_interval_contains(outer: extdeps.network.ipv4.ipv4_interval_of(a: sub), inner: extdeps.network.ipv4.ipv4_interval_of(a: r))
 }
 
-fn pool_in_subnet(items: std.types.List<Interval>, sub: extdeps.network.ipv4.Ipv4InterfaceAddress) -> Bool {
-  let b = intervals_of_cidr(a: sub)
-  all(items, it => b.start <= it.start && it.end <= b.end)
+fn pool_in_subnet(items: std.types.List<extdeps.network.ipv4.Ipv4Interval>, sub: extdeps.network.ipv4.Ipv4InterfaceAddress) -> Bool {
+  let b = extdeps.network.ipv4.ipv4_interval_of(a: sub)
+  all(items, it => extdeps.network.ipv4.ipv4_interval_contains(outer: b, inner: it))
 }
 
 fn range_within(r: extdeps.network.ipv4.Ipv4InterfaceAddress, subnets: std.types.List<extdeps.network.ipv4.Ipv4InterfaceAddress>) -> Bool {
@@ -310,6 +275,8 @@ fn site_router_lan_deviations(goal: SiteRouterLanIntent, addresses: std.types.Li
       |> map(n => LanRangeUnread { kind: "dhcp-network" as std.types.NonEmptyStr, range: n.address }))
     + (filter(observed.pools, p => !pool_ranges_read(ranges: p.ranges))
       |> map(p => LanRangeUnread { kind: "pool" as std.types.NonEmptyStr, range: p.ranges }))
+    + (match pending { std.algebra.Empty => []  _ => filter(addresses, a => a.interface != (goal.bridge as String) && match parse_range(text: a.address) { std.optional.Absent => true  std.optional.Present { value: _ } => false })
+      |> map(a => LanRangeUnread { kind: "address" as std.types.NonEmptyStr, range: a.address }) })
   let collisions = site_router_lan_collisions(goal: goal, declared: pending, addresses: addresses, observed: observed)
   pending + unread + collisions
 }
@@ -357,13 +324,16 @@ fn site_router_lan_leftovers(goal: SiteRouterLanIntent, addresses: std.types.Lis
     std.optional.Present { value: subnets } =>
       let addr_leftovers = flat_map(filter(addresses, a => a.interface == (goal.bridge as String) && a.address != (goal.address as String)), a => match parse_range(text: a.address) {
         std.optional.Absent => []
-        std.optional.Present { value: v } => [LanLeftover { kind: KindAddress, name: a.interface, range: a.address, in_use: in_use(net: v, leases: observed.leases) }]
+        std.optional.Present { value: v } => [LanLeftover { kind: KindAddress, name: a.interface, range: a.address, in_use: in_use(intervals: [extdeps.network.ipv4.ipv4_interval_of(a: v)], leases: observed.leases) }]
       })
       let net_leftovers = flat_map(filter(observed.networks, n => n.address != (goal.network as String)), n => match parse_range(text: n.address) {
         std.optional.Absent => []
-        std.optional.Present { value: v } => if range_within(r: v, subnets: subnets) { [LanLeftover { kind: KindDhcpNetwork, name: n.id, range: n.address, in_use: in_use(net: v, leases: observed.leases) }] } else { [] }
+        std.optional.Present { value: v } => if range_within(r: v, subnets: subnets) { [LanLeftover { kind: KindDhcpNetwork, name: n.id, range: n.address, in_use: in_use(intervals: [extdeps.network.ipv4.ipv4_interval_of(a: v)], leases: observed.leases) }] } else { [] }
       })
-      let pool_leftovers = flat_map(filter(observed.pools, p => p.name != (goal.pool_name as String)), p => if pool_within_one(ranges: p.ranges, subnets: subnets) { [LanLeftover { kind: KindPool, name: p.name, range: p.ranges, in_use: in_use(net: extdeps.network.ipv4.Ipv4InterfaceAddress { address: extdeps.network.ipv4.ipv4_address(octet1: 0, octet2: 0, octet3: 0, octet4: 0), prefix: 0 }, leases: []) }] } else { [] })
+      let pool_leftovers = flat_map(filter(observed.pools, p => p.name != (goal.pool_name as String)), p => match pool_intervals(ranges: p.ranges) {
+        std.optional.Absent => []
+        std.optional.Present { value: items } => if pool_within_one(ranges: p.ranges, subnets: subnets) { [LanLeftover { kind: KindPool, name: p.name, range: p.ranges, in_use: in_use(intervals: items, leases: observed.leases) }] } else { [] }
+      })
       addr_leftovers + net_leftovers + pool_leftovers
   }
 }

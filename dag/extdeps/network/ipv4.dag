@@ -206,3 +206,40 @@ fn ipv4_interface_addresses_overlap(a: Ipv4InterfaceAddress, b: Ipv4InterfaceAdd
   (render_ipv4_prefix(p: ipv4_network_of(a: Ipv4InterfaceAddress { address: a.address, prefix: shorter })) as String)
     == (render_ipv4_prefix(p: ipv4_network_of(a: Ipv4InterfaceAddress { address: b.address, prefix: shorter })) as String)
 }
+
+type Ipv4Interval sole_constructor { start: Int, end: Int }
+
+fn ipv4_interval(start: Int, end: Int) -> Ipv4Interval { Ipv4Interval { start: start, end: end } }
+
+fn ipv4_address_to_int(a: Ipv4Address) -> Int {
+  ((a.octet1 as Int) * 16777216) + ((a.octet2 as Int) * 65536) + ((a.octet3 as Int) * 256) + (a.octet4 as Int)
+}
+
+fn ipv4_first_address(a: Ipv4InterfaceAddress) -> Int {
+  ipv4_address_to_int(a: ipv4_network_of(a: a).network)
+}
+
+fn ipv4_last_address(a: Ipv4InterfaceAddress) -> Int {
+  let n = ipv4_network_of(a: a).network
+  let p = a.prefix as Int
+  (((n.octet1 as Int) + ipv4_octet_mask_divisor(kept: p) - 1) * 16777216)
+    + (((n.octet2 as Int) + ipv4_octet_mask_divisor(kept: p - 8) - 1) * 65536)
+    + (((n.octet3 as Int) + ipv4_octet_mask_divisor(kept: p - 16) - 1) * 256)
+    + ((n.octet4 as Int) + ipv4_octet_mask_divisor(kept: p - 24) - 1)
+}
+
+fn ipv4_interval_of(a: Ipv4InterfaceAddress) -> Ipv4Interval {
+  Ipv4Interval { start: ipv4_first_address(a: a), end: ipv4_last_address(a: a) }
+}
+
+fn ipv4_host_interval(a: Ipv4Address) -> Ipv4Interval {
+  Ipv4Interval { start: ipv4_address_to_int(a: a), end: ipv4_address_to_int(a: a) }
+}
+
+fn ipv4_intervals_overlap(a: Ipv4Interval, b: Ipv4Interval) -> Bool {
+  a.start <= b.end && b.start <= a.end
+}
+
+fn ipv4_interval_contains(outer: Ipv4Interval, inner: Ipv4Interval) -> Bool {
+  outer.start <= inner.start && inner.end <= outer.end
+}
