@@ -1028,13 +1028,18 @@ fn resume_route(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboard
       detail: "the fixture launch was not prepared, so the resume cannot be judged at all",
       provider: "codex", launch: launch,
     }
-    std.optional.Present { value: prepared } => match gunbc.roadmap.roadmap_session_attempt_slots_root.session_attempt_slots_store(instance: instance) {
-      gunbc.roadmap.roadmap_session_attempt_slots_root.SessionAttemptSlotsStoreReady { store: _ } => gunbc.roadmap.roadmap_belt_actuate.SpawnFailed {
+    std.optional.Present { value: prepared } => match gunbc.durable_cas_file_store.listed_slot_store(member: gunbc.roadmap.roadmap_session_attempt_slots_root.session_attempt_slots.member as String, root: gunbc.roadmap.roadmap_session_attempt_slots_root.session_attempt_slots_path(instance: instance)) {
+      gunbc.durable_cas_file_store.SlotStoreListed { root: r } => gunbc.roadmap.roadmap_belt_actuate.SpawnFailed {
         node_id: test.claim.roadmap.roadmap_dispatch_claim_witness.item_identity() as String, step: "fixture-slots-present",
-        detail: "the fixture carries a session-attempt slots store, so the resume route would reach staging and a real start; the row must withhold it",
+        detail: "the fixture carries a session-attempt slots store at " + (r as String) + ", so the resume route would reach staging and a real start; the row must withhold it",
         provider: "codex", launch: launch,
       }
-      gunbc.roadmap.roadmap_session_attempt_slots_root.SessionAttemptSlotsStoreUnready { detail: _ } => gunbc.roadmap.roadmap_belt_actuate.belt_actuate_spawn_exec_modeled(
+      gunbc.durable_cas_file_store.SlotStoreRefused { detail: d } => gunbc.roadmap.roadmap_belt_actuate.SpawnFailed {
+        node_id: test.claim.roadmap.roadmap_dispatch_claim_witness.item_identity() as String, step: "fixture-slots-unreadable",
+        detail: "the fixture's session-attempt slots store is there but cannot be read, so the resume route would reach staging and a real start; the row must withhold it: " + d,
+        provider: "codex", launch: launch,
+      }
+      gunbc.durable_cas_file_store.SlotStoreAbsent { member: _, root: _ } => gunbc.roadmap.roadmap_belt_actuate.belt_actuate_spawn_exec_modeled(
       probed_at: recorded_at(),
       workdir: gunbc.roadmap.dispatch_worker_unit_confinement.dispatch_worktree_path_for_instance(instance: instance, node_id: item_identity(), attempt_key: key),
       admission_receipt: "witness-admission-receipt",
@@ -1061,7 +1066,7 @@ fn spawn_words(outcome: gunbc.roadmap.roadmap_belt_actuate.BeltSpawnOutcome) -> 
   match outcome {
     gunbc.roadmap.roadmap_belt_actuate.SpawnFailed { node_id: _, step: step, detail: detail, provider: _, launch: _ } => step + ": " + detail
     gunbc.roadmap.roadmap_belt_actuate.Spawned { node_id: _, session_name: name, provider: _, launch: _ } => "spawned as " + name
-    gunbc.roadmap.roadmap_belt_actuate.SpawnNotAdmitted { node_id: _, refusal: _ } => "not admitted"
+    gunbc.roadmap.roadmap_belt_actuate.SpawnNotAdmitted { node_id: _, refusal } => "not admitted: " + gunbc.roadmap.roadmap_launch_admission.launch_refusal_reason(r: refusal)
     gunbc.roadmap.roadmap_belt_actuate.SpawnLaunchPending { node_id: _, session_name: name, provider: _, launch: _, entry: _ } => "launch pending as " + name
   }
 }
@@ -1115,8 +1120,13 @@ test fn a_resume_declaring_the_very_leaf_the_attempt_was_bound_to_proceeds_on_th
         outcome =>
           claim("the resume declaring the leaf the attempt was bound to was admitted (it answered "
                 + spawn_words(outcome: outcome) + ")",
-                spawn_step(outcome: outcome) == "not-admitted"
-                  && !std.algebra.string_contains(s: spawn_words(outcome: outcome), pattern: "the operation identity"))
+                match outcome {
+                  gunbc.roadmap.roadmap_belt_actuate.SpawnNotAdmitted { node_id: _, refusal: gunbc.roadmap.roadmap_launch_admission.LaunchNoPlacementGrant { detail } } =>
+                    detail == gunbc.durable_cas_file_store.slot_store_absent_detail(
+                      member: gunbc.roadmap.roadmap_session_attempt_slots_root.session_attempt_slots.member as String,
+                      root: gunbc.roadmap.roadmap_session_attempt_slots_root.session_attempt_slots_path(instance: instance))
+                  other => test.claim.roadmap.roadmap_dispatch_claim_witness.claim("the resume answered " + test.claim.roadmap.roadmap_dispatch_claim_witness.spawn_step(outcome: other) + " (" + test.claim.roadmap.roadmap_dispatch_claim_witness.spawn_words(outcome: other) + "), not the placement grant refused for the absent store", false)
+                })
             && claim("and it was admitted WITHOUT a claim being opened -- one claim, the attempt's own",
                  match read_log(instance: instance) {
                    Observed { events: _, ids_joined: _, envelopes: envelopes } => claimed_count(envelopes: envelopes) == 1
@@ -1136,8 +1146,13 @@ test fn a_pathless_resume_of_a_bound_attempt_proceeds_on_the_real_resume_route()
         outcome =>
           claim("the timer's pathless resume of an attempt it already bound was admitted (it answered "
                 + spawn_words(outcome: outcome) + ")",
-                spawn_step(outcome: outcome) == "not-admitted"
-                  && !std.algebra.string_contains(s: spawn_words(outcome: outcome), pattern: "the operation identity"))
+                match outcome {
+                  gunbc.roadmap.roadmap_belt_actuate.SpawnNotAdmitted { node_id: _, refusal: gunbc.roadmap.roadmap_launch_admission.LaunchNoPlacementGrant { detail } } =>
+                    detail == gunbc.durable_cas_file_store.slot_store_absent_detail(
+                      member: gunbc.roadmap.roadmap_session_attempt_slots_root.session_attempt_slots.member as String,
+                      root: gunbc.roadmap.roadmap_session_attempt_slots_root.session_attempt_slots_path(instance: instance))
+                  other => test.claim.roadmap.roadmap_dispatch_claim_witness.claim("the resume answered " + test.claim.roadmap.roadmap_dispatch_claim_witness.spawn_step(outcome: other) + " (" + test.claim.roadmap.roadmap_dispatch_claim_witness.spawn_words(outcome: other) + "), not the placement grant refused for the absent store", false)
+                })
             && claim("and the attempt is served the same single claim, never a second one",
                  match read_log(instance: instance) {
                    Observed { events: _, ids_joined: _, envelopes: envelopes } => claimed_count(envelopes: envelopes) == 1
