@@ -1851,6 +1851,22 @@ test fn a_live_source_served_dir_outside_its_root_is_refused_before_extraction_d
   }
 }
 
+test fn a_canonical_link_refusal_names_both_paths_and_says_nothing_was_read() -> Bool {
+  let expected = "/srv/gunbc-site-pxe-edge/http/iso/live/live.iso" as std.types.NonEmptyStr
+  let canonical = "/srv/gunbc-site-pxe-edge/http/seed/live/live.iso" as std.types.NonEmptyStr
+  match gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_live_canonical_refusal_diverged(mac: x86_mac, expected: expected, canonical: canonical) {
+    gunbc.fleet.site_pxe_edge_converge.LiveExtractionRefused { mac: _, reason: why } => string_contains(s: why, pattern: expected as String) && string_contains(s: why, pattern: canonical as String) && string_contains(s: why, pattern: "neither the build relation nor the boot evidence was read")
+    _ => false
+  }
+}
+
+test fn a_canonical_unreadable_refusal_says_nothing_was_read() -> Bool {
+  match gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_live_canonical_refusal_unreadable(mac: x86_mac, reason: "realpath exit=1 No such file or directory") {
+    gunbc.fleet.site_pxe_edge_converge.LiveExtractionRefused { mac: _, reason: why } => string_contains(s: why, pattern: "realpath exit=1 No such file or directory") && string_contains(s: why, pattern: "neither the build relation nor the boot evidence was read")
+    _ => false
+  }
+}
+
 test fn a_boot_member_is_placed_at_the_path_its_own_digest_names() -> Bool {
   let k = cas_str(digest: digest_a, name: "vmlinuz")
   let sha1 = std.content_hash.Sha1Hash(std.content_hash.Sha1Digest { hex: "1111111111111111111111111111111111111111" })

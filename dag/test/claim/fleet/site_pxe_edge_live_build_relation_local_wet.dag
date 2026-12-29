@@ -170,28 +170,3 @@ test fn a_record_that_disagrees_with_the_served_image_is_refused_by_real_executi
     (recorded_digest as String) != "unreadable" && (observed_digest as String) != "unreadable" && (recorded_digest as String) != (observed_digest as String) && made && wrote_mismatched && wrote_record && refused
   })
 }
-
-fn hex_image_digest() -> std.types.NonEmptyStr {
-  "1111111111111111111111111111111111111111111111111111111111111111" as std.types.NonEmptyStr
-}
-
-fn hex_image_hash() -> std.content_hash.ContentHash {
-  std.content_hash.Sha256Hash(std.content_hash.Sha256Digest { hex: hex_image_digest() as String })
-}
-
-test fn the_canonical_gate_refuses_before_the_image_is_measured() -> Bool {
-  with_guarded_temp_dir(scenario: dir_path => {
-    let missing = cas_image_path_of(dir_path, hex_image_digest() as String)
-    match gunbc.fleet.site_pxe_edge_live_evidence.site_pxe_edge_live_evidence_on(
-      host: host(),
-      dir: dir_path as std.types.NonEmptyStr,
-      iso_path: missing,
-      tftp_root: dir_path as std.types.NonEmptyStr,
-      pinned_iso_digest: hex_image_hash(),
-      placement: gunbc.fleet.site_pxe_edge_live_evidence.LiveDoNotPlace,
-    ) {
-      gunbc.fleet.site_pxe_edge_live_evidence.LiveEvidenceUnread { reason: r } => string_contains(s: r, pattern: "canonical path could not be read") && !string_contains(s: r, pattern: "extraction receipt")
-      _ => false
-    }
-  })
-}
