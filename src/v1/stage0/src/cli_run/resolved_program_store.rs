@@ -1209,9 +1209,12 @@ pub(super) fn bound_to_budget(root: &Path, keep: &str, budget: u64) -> Result<us
         {
             continue;
         }
-        let m = entry
-            .metadata()
-            .map_err(|e| fault(root, "inspecting", &path, e))?;
+        let m = match entry.metadata() {
+            Ok(metadata) => metadata,
+            // A concurrent producer may already have swept this record.
+            Err(e) if is_absent(&e) => continue,
+            Err(e) => return Err(fault(root, "inspecting", &path, e)),
+        };
         let modified = m
             .modified()
             .map_err(|e| fault(root, "reading the time of", &path, e))?;

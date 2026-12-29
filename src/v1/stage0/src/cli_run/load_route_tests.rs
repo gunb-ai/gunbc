@@ -553,3 +553,57 @@ fn preparation_is_consumed_across_entry_misses_and_invalidated_by_its_inputs() {
     assert_eq!(edited.graph, clean.graph);
     assert_eq!(edited.subject, clean.subject);
 }
+
+#[test]
+fn preparation_rechecks_module_prefixes_and_selected_declarations() {
+    use super::provider_acquire::BatchFrontend;
+    use super::resolved_program_store::take_preparation_reads;
+    let _guard = COLLECTOR.lock().unwrap_or_else(|e| e.into_inner());
+    let roots = enter_workspace();
+    let source = Rc::new(SourceFile {
+        path: "demo.dag".into(),
+        content: "module demo\nfn value() -> Int { other.provider.value() }\n".into(),
+    });
+    let parsed = BatchFrontend::default().parse(&source);
+    let empty = Default::default();
+    let present = ["other.provider".to_string()].into_iter().collect();
+    let absent = parsed.declaration_product("demo", &empty).unwrap();
+    assert!(absent.holds(&empty));
+    assert!(!absent.holds(&present));
+    let found = parsed.declaration_product("demo", &present).unwrap();
+    assert!(found.holds(&present));
+    assert!(!found.holds(&empty));
+
+    let p = Package::create("zz_selected");
+    p.shared(42);
+    p.write(
+        "choice.dag",
+        format!(
+            "module {m}.choice\nimport {m}.shared {{ base }}\nfn left() -> Int {{ 1 }}\nfn right() -> Int {{ base() }}\n",
+            m = p.module
+        ),
+    );
+    let select = |name: &str, store| {
+        take_preparation_reads();
+        let loaded = load_program(
+            crate::v1_interpreter::ExecutionMode::Hermetic,
+            &EntrySession::per_entry(&roots),
+            ProgramEntry::Path(&p.rel("choice.dag")),
+            &[name.to_string()],
+            store,
+            &workspace_root(),
+        )
+        .unwrap_or_else(|e| panic!("{e}"));
+        (loaded, take_preparation_reads())
+    };
+    let (left, _) = select("left", Some(&p.store));
+    let (right, reads) = select("right", Some(&p.store));
+    assert!(!stored(&left) && !stored(&right));
+    assert!(reads.iter().any(|(_, op, hit)| *hit && op == "tokenize"));
+    assert!(reads
+        .iter()
+        .any(|(_, op, hit)| !*hit && op == "declaration-reads"));
+    let (clean, _) = select("right", None);
+    assert_eq!(right.graph, clean.graph);
+    assert_eq!(right.subject, clean.subject);
+}

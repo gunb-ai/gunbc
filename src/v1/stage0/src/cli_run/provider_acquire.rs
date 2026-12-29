@@ -773,6 +773,21 @@ pub(super) mod tests {
     use crate::v1_std_core::CompilerDiagnostic;
 
     #[test]
+    fn preparation_preserves_spans_comments_and_token_shapes() {
+        let source = Rc::new(SourceFile {
+            path: "fx/unicode.dag".into(),
+            content: "module fx.unicode\n// π\nfn x() -> String { \"λ\\n\" }\n".into(),
+        });
+        let original = compile::prepare_frontend_file(
+            source.clone(),
+            crate::extdeps_languages_dag_syntax::dag_parse_environment(),
+        );
+        let bytes = serde_json::to_vec(&TokenProduct::from_tokens(&original.input)).unwrap();
+        let product: TokenProduct = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(original, product.restore(&source).unwrap());
+    }
+
+    #[test]
     fn batch_parses_shared_files_once_and_resolves_only_the_current_sources() {
         let file = |name: &str, body: &str| {
             Rc::new(SourceFile {
