@@ -211,8 +211,34 @@ fn return_f(n: Int, acc: Int) -> Int {
   return if n == 0 { test.claim.interpreted_tail_position_witness.return_g(n: 60000, acc: acc) } else { test.claim.interpreted_tail_position_witness.return_f(n: n - 1, acc: acc + 1) }
 }
 
+fn pick(x: Int = return test.claim.interpreted_tail_position_witness.pick(x: 7)) -> Int {
+  x
+}
+
+fn after() -> Int {
+  let a = test.claim.interpreted_tail_position_witness.pick()
+  a + 1
+}
+
+data coalesce_absent: std.optional.Optional<Int> = none
+
+fn coalesce_needs(n: Int) -> Int {
+  if n == 0 {
+    0
+  } else {
+    match (coalesce_absent ?? (if n > 100 { 7 } else { test.claim.interpreted_tail_position_witness.coalesce_needs(n: n - 1) })) {
+      0 => 9
+      v => 1
+    }
+  }
+}
+
 fn two_loops_probe() -> std.process.ProcessExit {
   std.process.ExitFailure { code: 1, reason: join(["TWOLOOPS<<", to_string(test.claim.interpreted_tail_position_witness.two_loops_f(n: 60000, acc: 0)), ">>"], "") }
+}
+
+fn return_loops_probe() -> std.process.ProcessExit {
+  std.process.ExitFailure { code: 1, reason: join(["RETURNLOOPS<<", to_string(test.claim.interpreted_tail_position_witness.return_f(n: 60000, acc: 0)), ">>"], "") }
 }
 
 test fn w_self_call_in_an_if_whose_value_is_needed() -> Bool {
@@ -288,6 +314,18 @@ test fn w_return_if_tail_call_answers() -> Bool {
   test.claim.interpreted_tail_position_witness.return_count(n: 7, acc: 0) == 7
 }
 
-test fn w_return_in_a_condition_leaves_the_function() -> Bool {
+test fn w_return_in_a_branch_leaves_the_function() -> Bool {
   test.claim.interpreted_tail_position_witness.leaves_the_function(n: 3) == 1
+}
+
+test fn w_return_in_a_parameter_default_becomes_the_argument() -> Bool {
+  test.claim.interpreted_tail_position_witness.after() == 8
+}
+
+test fn w_a_parameter_given_directly_answers_unchanged() -> Bool {
+  test.claim.interpreted_tail_position_witness.pick(x: 3) == 3
+}
+
+test fn w_self_call_on_the_right_of_coalesce_is_an_ordinary_call() -> Bool {
+  test.claim.interpreted_tail_position_witness.coalesce_needs(n: 3) == 1
 }

@@ -8776,7 +8776,10 @@ fn call_function_inner(
             msg: format!("'{}' has no body", fn_node.name),
         })?;
 
-    let (_bound_facts, bindings) = bind_call_arguments(ctx, fn_node, args, env)?;
+    let (_bound_facts, bindings) = match bind_call_arguments(ctx, fn_node, args, env) {
+        Err(InterpError::EarlyReturn { value }) => return Ok(value.0),
+        other => other?,
+    };
 
     let call_env = Env::extend(&lexical_base_env(env), bindings);
 
