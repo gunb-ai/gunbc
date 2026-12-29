@@ -285,12 +285,12 @@ fn unit_hold_store_plan(spec: gunbc.runner.runner_host_deploy.RunnerHostSpec) ->
   gunbc.executor_privileged_operation.executor_privileged_owned_directory_plans(targets: unit_hold_store_targets(spec: spec))
 }
 
-fn network_install_store_gate_admits(host: product.host_identity.HostIdentity) -> Bool {
-  any(gunbc.fleet.fleet_runner_connectivity.fleet_hosts(), h => (h as String) == (host as String))
+fn network_install_store_edge_admits(host: product.host_identity.HostIdentity) -> Bool {
+  (host as String) == (gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_host as String)
 }
 
 fn network_install_store_targets(spec: gunbc.runner.runner_host_deploy.RunnerHostSpec) -> std.types.List<gunbc.owned_directory.OwnedDirectoryTarget> {
-  if network_install_store_gate_admits(host: spec.host) {
+  if network_install_store_edge_admits(host: spec.host) {
     let owner = extdeps.posix.identity.PosixOwnerNames { user: spec.job_user, group: spec.job_user }
     [gunbc.host.network_install_store.network_install_store_directory(tree: gunbc.host_state_root.host_state_tree(), owner: owner)]
   } else {

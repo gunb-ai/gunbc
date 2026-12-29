@@ -90,15 +90,33 @@ type NetworkInstallCiVerdict {
 type NetworkInstallCiRouting
   = NetworkInstallCiRouted { lookup: product.host_identity.HostIdentity, executor: product.host_identity.HostIdentity }
   | NetworkInstallCiConflated { refusal: String }
+  | NetworkInstallCiExecutorOffEdge { refusal: String }
 
 fn network_install_ci_identity_route(host: product.host_identity.HostIdentity, install_unit: product.host_identity.HostIdentity) -> NetworkInstallCiRouting {
   if (host as String) == (install_unit as String) {
     NetworkInstallCiConflated {
       refusal: network_install_ci_conflation_refusal(host: host, install_unit: install_unit),
     }
+  } else if (host as String) != (gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_host as String) {
+    NetworkInstallCiExecutorOffEdge {
+      refusal: network_install_ci_executor_off_edge_refusal(executor: host, edge: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_host),
+    }
   } else {
     NetworkInstallCiRouted { lookup: install_unit, executor: host }
   }
+}
+
+fn network_install_ci_executor_off_edge_refusal(executor: product.host_identity.HostIdentity, edge: product.host_identity.HostIdentity) -> String {
+  join(
+    [
+      "network-install: the executor ",
+      executor as String,
+      " is not the site PXE edge host ",
+      edge as String,
+      "; the install store, the unit hold and the completion journal live on the edge, so a dispatch from any other executor would lock and record the machine twice",
+    ],
+    "",
+  )
 }
 
 fn network_install_ci_run() -> std.process.ProcessExit {
@@ -558,6 +576,8 @@ fn network_install_ci_open_identity(dispatch_id: std.types.NonEmptyStr, decided_
           std.optional.Absent => CiOpeningRefusal { reason: network_install_ci_unregistered_refusal(role: "install unit"), dispatch_id: std.optional.Present { value: dispatch_id } }
           std.optional.Present { value: unit } => match network_install_ci_identity_route(host: executor, install_unit: unit) {
             NetworkInstallCiConflated { refusal: refusal } =>
+              CiOpeningRefusal { reason: refusal, dispatch_id: std.optional.Present { value: dispatch_id } }
+            NetworkInstallCiExecutorOffEdge { refusal: refusal } =>
               CiOpeningRefusal { reason: refusal, dispatch_id: std.optional.Present { value: dispatch_id } }
             NetworkInstallCiRouted { lookup: lookup, executor: routed } =>
               CiOpeningReady { host: lookup, executor: routed, dispatch_id: dispatch_id, decided_at: decided_at }
