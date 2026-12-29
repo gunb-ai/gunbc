@@ -1,0 +1,221 @@
+module gunbc.fleet.station_sighting
+
+
+type StationSightingRow {
+  address: extdeps.network.ipv4.Ipv4Address
+  mac: extdeps.network.mac.Eui48Address?
+  state: extdeps.linux.neighbour.NeighbourNudState
+}
+
+type StationProjection {
+  rows: std.types.List<StationSightingRow>
+  undecodable: std.types.List<String>
+}
+
+type StationSightingCapture {
+  observer: std.types.NonEmptyStr
+  device: String
+  captured_at: extdeps.clock.CapturedInstant
+  rows: std.types.List<StationSightingRow>
+  undecodable: std.types.List<String>
+}
+
+type KnownStation {
+  mac: extdeps.network.mac.Eui48Address
+  address: extdeps.network.ipv4.Ipv4Address
+}
+
+type StationRowUnusable
+  = StationMacNull
+  | StationMacGroup
+  | StationMacAbsent
+  | StationAddressUnusable
+
+type StationRowClass
+  = RowUnusable { reason: StationRowUnusable }
+  | RowNotCurrent
+  | RowKnown
+  | RowAddressConflict { address: extdeps.network.ipv4.Ipv4Address }
+  | RowUnknownCandidate { mac: extdeps.network.mac.Eui48Address }
+
+type StationCandidate {
+  address: extdeps.network.ipv4.Ipv4Address
+  mac: extdeps.network.mac.Eui48Address
+}
+
+type StationClassification {
+  observer: std.types.NonEmptyStr
+  captured_at: extdeps.clock.CapturedInstant
+  known: std.types.List<StationSightingRow>
+  address_conflicts: std.types.List<StationSightingRow>
+  unusable: std.types.List<StationSightingRow>
+  not_current: std.types.List<StationSightingRow>
+  unknown_candidates: std.types.List<StationSightingRow>
+}
+
+type StationConflictReason
+  = OneMacTwoAddresses { mac: extdeps.network.mac.Eui48Address }
+  | OneAddressTwoMacs { address: extdeps.network.ipv4.Ipv4Address }
+
+type StationVerdict
+  = StationCaptureAfterNow { observer: std.types.NonEmptyStr, captured_at: extdeps.clock.CapturedInstant, now: extdeps.clock.CapturedInstant }
+  | StationCaptureCannotBeOrdered { observer: std.types.NonEmptyStr, captured_at: extdeps.clock.CapturedInstant, now: extdeps.clock.CapturedInstant }
+  | StationUndecodableLines { observer: std.types.NonEmptyStr, captured_at: extdeps.clock.CapturedInstant, lines: std.types.List<String> }
+  | NoneSeenFromObserver { classification: StationClassification }
+  | NoUnknownStation { classification: StationClassification }
+  | StationFound { classification: StationClassification, candidate: StationCandidate }
+  | StationAmbiguous { classification: StationClassification, candidates: std.types.List<StationCandidate> }
+  | StationConflict { classification: StationClassification, reason: StationConflictReason }
+
+fn station_projection_from_ip_neigh(lines: std.types.List<extdeps.iproute2.ip_neigh.IpNeighLine>) -> StationProjection {
+  fold(lines, init: StationProjection { rows: [], undecodable: [] }, f: (acc, line) =>
+    match line {
+      extdeps.iproute2.ip_neigh.NeighbourEntryLine { entry: entry } =>
+        StationProjection {
+          rows: std.algebra.list_snoc_item(xs: acc.rows, item: StationSightingRow { address: entry.address, mac: entry.link, state: entry.state }),
+          undecodable: acc.undecodable,
+        }
+      extdeps.iproute2.ip_neigh.UndecodableLine { line: bad_line } =>
+        StationProjection { rows: acc.rows, undecodable: std.algebra.list_snoc_item(xs: acc.undecodable, item: bad_line) }
+    })
+}
+
+fn state_is_reachable(state: extdeps.linux.neighbour.NeighbourNudState) -> Bool {
+  state == extdeps.linux.neighbour.NudReachable
+}
+
+fn is_known_mac(mac: extdeps.network.mac.Eui48Address, known: std.types.List<KnownStation>) -> Bool {
+  count(filter(known, k => extdeps.network.mac.mac_addresses_are_equal(left: k.mac, right: mac))) > 0
+}
+
+fn is_known_address(address: extdeps.network.ipv4.Ipv4Address, known: std.types.List<KnownStation>) -> Bool {
+  count(filter(known, k => extdeps.network.ipv4.ipv4_address_eq(a: k.address, b: address))) > 0
+}
+
+fn is_known_mac_at(mac: extdeps.network.mac.Eui48Address, address: extdeps.network.ipv4.Ipv4Address, known: std.types.List<KnownStation>) -> Bool {
+  count(filter(known, k => extdeps.network.mac.mac_addresses_are_equal(left: k.mac, right: mac) && extdeps.network.ipv4.ipv4_address_eq(a: k.address, b: address))) > 0
+}
+
+fn address_is_unusable(address: extdeps.network.ipv4.Ipv4Address) -> Bool {
+  extdeps.network.ipv4.ipv4_address_eq(a: address, b: extdeps.network.ipv4.ipv4_address(octet1: 0, octet2: 0, octet3: 0, octet4: 0))
+  || extdeps.network.address.ip_address_is_loopback(addr: extdeps.network.address.ip_v4(addr: address))
+  || (address.octet1 >= 224 && address.octet1 <= 239)
+  || extdeps.network.ipv4.ipv4_address_eq(a: address, b: extdeps.network.ipv4.ipv4_address(octet1: 255, octet2: 255, octet3: 255, octet4: 255))
+}
+
+fn station_row_class(row: StationSightingRow, known: std.types.List<KnownStation>) -> StationRowClass {
+  if state_is_reachable(state: row.state) == false {
+    RowNotCurrent
+  } else {
+    match row.mac {
+      std.optional.Absent => RowUnusable { reason: StationMacAbsent }
+      std.optional.Present { value: mac } =>
+        if extdeps.network.mac.mac_address_is_null(addr: mac) {
+          RowUnusable { reason: StationMacNull }
+        } else if extdeps.network.mac.mac_address_transmission(addr: mac) == extdeps.network.mac.GroupAddress {
+          RowUnusable { reason: StationMacGroup }
+        } else if address_is_unusable(address: row.address) {
+          RowUnusable { reason: StationAddressUnusable }
+        } else if is_known_mac(mac: mac, known: known) {
+          if is_known_mac_at(mac: mac, address: row.address, known: known) {
+            RowKnown
+          } else {
+            RowAddressConflict { address: row.address }
+          }
+        } else if is_known_address(address: row.address, known: known) {
+          RowAddressConflict { address: row.address }
+        } else {
+          RowUnknownCandidate { mac: mac }
+        }
+    }
+  }
+}
+
+fn classify_capture(capture: StationSightingCapture, known: std.types.List<KnownStation>) -> StationClassification {
+  StationClassification {
+    observer: capture.observer,
+    captured_at: capture.captured_at,
+    known: filter(capture.rows, r => match station_row_class(row: r, known: known) { RowKnown => true _ => false }),
+    address_conflicts: filter(capture.rows, r => match station_row_class(row: r, known: known) { RowAddressConflict { address: _ } => true _ => false }),
+    unusable: filter(capture.rows, r => match station_row_class(row: r, known: known) { RowUnusable { reason: _ } => true _ => false }),
+    not_current: filter(capture.rows, r => match station_row_class(row: r, known: known) { RowNotCurrent => true _ => false }),
+    unknown_candidates: filter(capture.rows, r => match station_row_class(row: r, known: known) { RowUnknownCandidate { mac: _ } => true _ => false }),
+  }
+}
+
+fn claims_of(rows: std.types.List<StationSightingRow>) -> std.types.List<StationCandidate> {
+  fold(rows, init: [], f: (acc, row) =>
+    match row.mac {
+      std.optional.Present { value: mac } => std.algebra.list_snoc_item(xs: acc, item: StationCandidate { address: row.address, mac: mac })
+      std.optional.Absent => acc
+    })
+}
+
+fn candidate_pair_eq(left: StationCandidate, right: StationCandidate) -> Bool {
+  extdeps.network.mac.mac_addresses_are_equal(left: left.mac, right: right.mac)
+    && extdeps.network.ipv4.ipv4_address_eq(a: left.address, b: right.address)
+}
+
+fn distinct_candidates(candidates: std.types.List<StationCandidate>) -> std.types.List<StationCandidate> {
+  fold(candidates, init: [], f: (acc, c) =>
+    if count(filter(acc, d => candidate_pair_eq(left: c, right: d))) > 0 { acc } else { std.algebra.list_snoc_item(xs: acc, item: c) })
+}
+
+fn mac_on_other_address(candidate: StationCandidate, claims: std.types.List<StationCandidate>) -> Bool {
+  count(filter(claims, d => extdeps.network.mac.mac_addresses_are_equal(left: candidate.mac, right: d.mac)
+    && !extdeps.network.ipv4.ipv4_address_eq(a: candidate.address, b: d.address))) > 0
+}
+
+fn address_with_other_mac(candidate: StationCandidate, claims: std.types.List<StationCandidate>) -> Bool {
+  count(filter(claims, d => extdeps.network.ipv4.ipv4_address_eq(a: candidate.address, b: d.address)
+    && !extdeps.network.mac.mac_addresses_are_equal(left: candidate.mac, right: d.mac))) > 0
+}
+
+fn conflicting_candidate(candidates: std.types.List<StationCandidate>, all_claims: std.types.List<StationCandidate>) -> StationConflictReason? {
+  match filter(candidates, c => mac_on_other_address(candidate: c, claims: all_claims) || address_with_other_mac(candidate: c, claims: all_claims)).first() {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: c } =>
+      if mac_on_other_address(candidate: c, claims: all_claims) {
+        std.optional.Present { value: OneMacTwoAddresses { mac: c.mac } }
+      } else {
+        std.optional.Present { value: OneAddressTwoMacs { address: c.address } }
+      }
+  }
+}
+
+fn decide_from(capture: StationSightingCapture, known: std.types.List<KnownStation>) -> StationVerdict {
+  let classification = classify_capture(capture: capture, known: known)
+  let candidates = distinct_candidates(claims_of(rows: classification.unknown_candidates))
+  let all_claims = std.algebra.list_append(claims_of(rows: classification.unknown_candidates), claims_of(rows: classification.address_conflicts))
+  if count(capture.undecodable) > 0 {
+    StationUndecodableLines { observer: capture.observer, captured_at: capture.captured_at, lines: capture.undecodable }
+  } else if count(capture.rows) == 0 {
+    NoneSeenFromObserver { classification: classification }
+  } else {
+    match conflicting_candidate(candidates: candidates, all_claims: all_claims) {
+      std.optional.Present { value: reason } => StationConflict { classification: classification, reason: reason }
+      std.optional.Absent =>
+        if count(candidates) == 0 {
+          NoUnknownStation { classification: classification }
+        } else if count(candidates) == 1 {
+          match candidates.first() {
+            std.optional.Present { value: candidate } => StationFound { classification: classification, candidate: candidate }
+            std.optional.Absent => NoUnknownStation { classification: classification }
+          }
+        } else {
+          StationAmbiguous { classification: classification, candidates: candidates }
+        }
+    }
+  }
+}
+
+fn station_from_sighting(capture: StationSightingCapture, known: std.types.List<KnownStation>, now: extdeps.clock.CapturedInstant) -> StationVerdict {
+  match extdeps.clock.capture_versus_now(captured_at: capture.captured_at, now: now) {
+    extdeps.clock.CaptureAfterNow { captured_low: _, captured_high: _, now_low: _, now_high: _ } =>
+      StationCaptureAfterNow { observer: capture.observer, captured_at: capture.captured_at, now: now }
+    extdeps.clock.CaptureCannotBeOrdered =>
+      StationCaptureCannotBeOrdered { observer: capture.observer, captured_at: capture.captured_at, now: now }
+    extdeps.clock.CaptureBeforeNow { captured_low: _, captured_high: _, now_low: _, now_high: _ } =>
+      decide_from(capture: capture, known: known)
+  }
+}

@@ -1,0 +1,20 @@
+module gunbc.planning.piece.ci_slots_ask_the_room_check
+
+
+data ci_slots_ask_the_room_check_witness_module: gunbc.planning.piece.NewModule = gunbc.planning.piece.new_module(path: "test.claim.runner.ci_slot_room_witness")
+
+data ci_slots_ask_the_room_check: gunbc.planning.piece.Piece = gunbc.planning.piece.Piece {
+  id: gunbc.planning.piece.pid(s: "ci-slots-ask-the-room-check"),
+  identity: gunbc.planning.piece.minted(s: "rn_KGT4GZ8VQ79B63FP2MTMP8M8CW"),
+  owner: gunbc.planning.piece.FleetOwner,
+  name: "A CI slot takes its next job only once its room and reservation are admitted",
+  produces: [
+    gunbc.planning.piece.creates(module_path: gunbc.planning.piece.ci_slots_ask_the_room_check.ci_slots_ask_the_room_check_witness_module),
+    gunbc.planning.piece.changes(module_path: "gunbc.runner.runner_unit_file", decl_name: "runner_jit_wrapper_script"),
+  ],
+  delivers: [],
+  needs: [gunbc.planning.piece.one_check_answers_whether_a_machine_has_room.one_check_answers_whether_a_machine_has_room.id, gunbc.planning.piece.machines_on_one_circuit_or_cooler_share_one_budget.machines_on_one_circuit_or_cooler_share_one_budget.id, gunbc.planning.piece.ci_runners_are_a_declared_reservation_until_ci_is_removed.ci_runners_are_a_declared_reservation_until_ci_is_removed.id],
+  checks: [
+    gunbc.planning.piece.owed_tests(module_path: gunbc.planning.piece.ci_slots_ask_the_room_check.ci_slots_ask_the_room_check_witness_module),
+  ],
+}
