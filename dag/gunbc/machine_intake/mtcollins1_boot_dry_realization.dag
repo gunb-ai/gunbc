@@ -184,10 +184,6 @@ fn sdr_elist_cached_handler(w: MtCollins1BootWorld, call: v2.std.operation_reali
   }
 }
 
-fn sdr_elist_verbose_handler(w: MtCollins1BootWorld, call: v2.std.operation_realization.OperationCall) -> v2.std.operation_realization.OperationStep<MtCollins1BootWorld> {
-  exited_step(state: w, stdout: mtcollins1_dry_sdr_repository_text, exit_code: 0)
-}
-
 fn redfish_get_refused_handler(w: MtCollins1BootWorld, call: v2.std.operation_realization.OperationCall) -> v2.std.operation_realization.OperationStep<MtCollins1BootWorld> {
   exited_step(state: w, stdout: "", exit_code: 22)
 }
@@ -369,7 +365,6 @@ fn mtcollins1_boot_dry_realization(identity: std.types.NonEmptyStr, initial: MtC
   let spanning = [
     v2.std.operation_realization.OperationBinding { at: gunbc.bmc_dry_realization.bmc_ipmi_operation(operation: "SdrDumpAuthenticated"), handler: sdr_dump_handler },
     v2.std.operation_realization.OperationBinding { at: gunbc.bmc_dry_realization.bmc_ipmi_operation(operation: "SdrElistAuthenticatedCached"), handler: sdr_elist_cached_handler },
-    v2.std.operation_realization.OperationBinding { at: gunbc.bmc_dry_realization.bmc_ipmi_operation(operation: "SdrElistVerbose"), handler: sdr_elist_verbose_handler },
     v2.std.operation_realization.OperationBinding { at: redfish_get_resource_operation, handler: redfish_get_refused_handler },
     v2.std.operation_realization.OperationBinding { at: gunbc.bmc_dry_realization.bmc_ipmi_operation(operation: "SolDeactivate"), handler: sol_deactivate_handler },
     v2.std.operation_realization.OperationBinding { at: gunbc.bmc_dry_realization.bmc_ipmi_operation(operation: "MasterWriteReadAuthenticated"), handler: smpro_refused_handler },
