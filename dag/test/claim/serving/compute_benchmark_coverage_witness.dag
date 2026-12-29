@@ -35,11 +35,12 @@ test fn a_run_never_fills_another_setup_or_another_prompt() -> Bool {
 test fn a_cell_that_cannot_run_names_its_limit() -> Bool {
   let one_seat = gunbc.serving.compute_benchmark_coverage.ServingSetup {
     name: "one seat" as std.types.NonEmptyStr, model: "fixture" as std.types.NonEmptyStr, precision: gunbc.serving.compute_benchmark_coverage.qwen4_q4_lite_int8, engine: "fixture" as std.types.NonEmptyStr,
+    memory: gunbc.serving.setup_memory.SetupMemoryUnread { reason: "fixture" as std.types.NonEmptyStr },
     shared_context: std.measure.token_count(count: 229376), seats: 1, access: gunbc.serving.compute_benchmark_coverage.AccessNotGranted,
   }
   standing(setup: one_seat, runs: [], prompt: 6300, width: 2) == gunbc.serving.compute_benchmark_coverage.CellExceedsSeats { seats: 1 }
     && standing(setup: one_seat, runs: [], prompt: 6300, width: 1) == gunbc.serving.compute_benchmark_coverage.CellAwaitsAccess
-    && standing(setup: gunbc.serving.compute_benchmark_coverage.john_p100, runs: [], prompt: 100400, width: 4) == gunbc.serving.compute_benchmark_coverage.CellExceedsContext { needed: std.measure.token_count(count: 421696), available: std.measure.token_count(count: 229376) }
+    && standing(setup: gunbc.serving.compute_benchmark_coverage.john_p100, runs: [], prompt: 100400, width: 4) == gunbc.serving.compute_benchmark_coverage.CellExceedsEngineLimit { needed: std.measure.token_count(count: 421696), available: std.measure.token_count(count: 229376) }
     && standing(setup: gunbc.serving.compute_benchmark_coverage.john_p100, runs: [], prompt: 100400, width: 2) == gunbc.serving.compute_benchmark_coverage.CellAwaitsRun
 }
 
