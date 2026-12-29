@@ -2392,8 +2392,7 @@ test fn a_fan_observation_whose_release_was_refused_is_not_reported_observed() -
         && fan_claim_first_line(text: fan_claim_receipt_of(w: after)) != gunbc.machine_intake.fan_observe.fan_boot_phase_taken_prefix
         && fan_claim_first_line(text: fan_claim_receipt_of(w: after)) != gunbc.machine_intake.fan_observe.fan_boot_phase_unestablished_host_off_line
         && string_contains(s: fan_claim_receipt_of(w: after), pattern: gunbc.machine_intake.fan_observe.fan_boot_phase_unestablished_host_off_line)
-        && string_contains(s: fan_claim_receipt_of(w: after), pattern: "fan=FAN4_0_Speed")
-        && string_contains(s: fan_claim_receipt_of(w: after), pattern: "reading=5700 RPM")
+        && any(fan_claim_lines(text: fan_claim_receipt_of(w: after)), l => l == "  round=0 fan=FAN4_0_Speed status=ok reading=5700 RPM")
         && count(filter(route, r => is_hold_write(r: r))) == 1
     _ => false
   }
@@ -2472,8 +2471,7 @@ test fn a_standalone_fan_observation_whose_release_was_refused_keeps_the_reading
         std.process.ExitSuccess => false
         std.process.ExitFailure { code: _, reason: _ } =>
           string_contains(s: fan_claim_receipt_of(w: after), pattern: gunbc.machine_intake.fan_observe.fan_unit_hold_release_refusal_line)
-            && string_contains(s: fan_claim_receipt_of(w: after), pattern: "fan=FAN4_0_Speed")
-            && string_contains(s: fan_claim_receipt_of(w: after), pattern: "reading=5700 RPM")
+            && any(fan_claim_lines(text: fan_claim_receipt_of(w: after)), l => l == "  round=0 fan=FAN4_0_Speed status=ok reading=5700 RPM")
             && string_contains(s: fan_claim_receipt_of(w: after), pattern: "synthetic verbose sdr elist reply for the fan hold claim")
             && count(filter(route, r => is_hold_write(r: r))) == 1
             && count(filter(route, r => is_controller_call(r: r))) > 0
