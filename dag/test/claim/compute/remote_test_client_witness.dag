@@ -546,9 +546,12 @@ test fn a_declared_row_beside_claim_labels_refuses_and_names_running_it_alone() 
   }
 }
 
+fn w_gone_selection() -> gunbc.compute.test_selection.TestSelection {
+  gunbc.compute.test_selection.TestSelectionRefused { cause: gunbc.compute.test_selection.SelectionNoModule { pattern: "//test/claim/gone_witness:all", storage_path: "dag/test/claim/gone_witness.dag", nearest_namespace: none } }
+}
+
 test fn a_label_that_selects_nothing_beside_held_labels_reads_as_exit_2_and_is_named() -> Bool {
-  let gone = gunbc.compute.test_selection.TestSelectionRefused { cause: gunbc.compute.test_selection.SelectionNoModule { pattern: "//test/claim/gone_witness:all", storage_path: "dag/test/claim/gone_witness.dag", nearest_namespace: none } }
-  let selections = concat(w_label_selections(stems: ["a", "b"]), [gone])
+  let selections = concat(w_label_selections(stems: ["a", "b"]), [w_gone_selection()])
   let chosen = gunbc.compute.test_selection.join_selections(selections: selections)
   let modules = w_one_invocation_modules(selections: selections)
   let run = gunbc.compute.remote_build_client.remote_test_rounds(modules: modules, send: ops => w_ran(results: flat_map(ops, op => w_result_of(op: op, answer: w_serve(asked: w_op_modules(op: op), kill: none, failed: [], unobserved: [])))))
@@ -559,6 +562,14 @@ test fn a_label_that_selects_nothing_beside_held_labels_reads_as_exit_2_and_is_n
     && std.algebra.string_contains(s: receipt, pattern: "\"unfound\": [\"//test/claim/gone_witness:all\"]")
     && std.algebra.string_contains(s: receipt, pattern: "\"exit\": \"2\"")
     && std.algebra.string_contains(s: gunbc.compute.remote_build_client.remote_test_summary_line(run: run, receipt_path: "r", unfound: chosen.unfound), pattern: "labels that selected no claim: //test/claim/gone_witness:all")
+}
+
+test fn a_label_that_selects_nothing_beside_a_claim_that_did_not_hold_still_reads_as_exit_2() -> Bool {
+  let selections = concat(w_label_selections(stems: ["a"]), [w_gone_selection()])
+  let chosen = gunbc.compute.test_selection.join_selections(selections: selections)
+  let run = gunbc.compute.remote_build_client.remote_test_rounds(modules: w_one_invocation_modules(selections: selections), send: ops => w_ran(results: flat_map(ops, op => w_result_of(op: op, answer: w_serve(asked: w_op_modules(op: op), kill: none, failed: ["//test/claim/a_witness:f"], unobserved: [])))))
+  gunbc.compute.remote_build_client.remote_test_exit_status(run: run) == 1
+    && gunbc.compute.remote_build_client.remote_test_invocation_status(run: run, unfound: chosen.unfound) == 2
 }
 
 test fn a_refused_request_keeps_the_hosts_reason() -> Bool {
