@@ -139,21 +139,24 @@ test fn a_path_that_appeared_between_the_readings_is_a_handover() -> Bool {
   }
 }
 
-test fn an_unreadable_act_time_reading_never_fabricates_a_handover() -> Bool {
-  match gunbc.owned_directory.owned_directory_act_time_handover(
-    before: observed(line: "directory|svc|svc|700"),
-    at_act: (gunbc.ensure.EnsureAbsent { reason: "gone" }),
-  ) {
-    Present { value: _ } => false
-    Absent => true
-  }
-    && match gunbc.owned_directory.owned_directory_act_time_handover(
-      before: observed(line: "directory|svc|svc|700"),
-      at_act: (gunbc.ensure.EnsureInaccessible { reason: "stat failed" }),
-    ) {
-      Present { value: _ } => false
-      Absent => true
-    }
+fn act_time_answer(before: gunbc.ensure.EnsureObservation<gunbc.owned_directory.OwnedDirectoryReading>, at_act: gunbc.ensure.EnsureObservation<gunbc.owned_directory.OwnedDirectoryReading>) -> String {
+  let handover = gunbc.owned_directory.owned_directory_act_time_handover(before: before, at_act: at_act)
+  let ran = gunbc.owned_directory.owned_directory_applied(
+    decision: gunbc.owned_directory.owned_directory_decide(policy: gunbc.ensure.EnsureMayApply, target: gunbc.owned_directory.owned_directory_inheriting_from_parent(parent: regrouped_parent(), child: target()), observation: before),
+    handover: handover, run: plan => true)
+  concat(match handover {
+    std.optional.Absent => "same"
+    std.optional.Present { value: gunbc.owned_directory.HandoverUnread { reason: _ } } => "unread"
+    std.optional.Present { value: _ } => "changed"
+  }, if ran { ":ran" } else { ":held" })
+}
+
+test fn an_owner_unread_right_before_the_act_holds_the_install() -> Bool {
+  let old = observed(line: "directory|svc|gunbc-attempt|2700")
+  let gone: gunbc.ensure.EnsureObservation<gunbc.owned_directory.OwnedDirectoryReading> = gunbc.ensure.EnsureAbsent { reason: "gone" }
+  let unread: gunbc.ensure.EnsureObservation<gunbc.owned_directory.OwnedDirectoryReading> = gunbc.ensure.EnsureInaccessible { reason: "stat failed" }
+  [act_time_answer(before: old, at_act: old), act_time_answer(before: old, at_act: unread), act_time_answer(before: gone, at_act: unread), act_time_answer(before: old, at_act: gone), act_time_answer(before: old, at_act: observed(line: "directory|root|root|700"))]
+    == ["same:ran", "unread:held", "unread:held", "same:ran", "changed:held"]
 }
 
 test fn an_unreadable_plan_time_reading_never_fabricates_a_handover() -> Bool {
