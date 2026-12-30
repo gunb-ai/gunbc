@@ -1529,118 +1529,256 @@ test fn a_directory_emptied_by_the_withdrawal_is_pruned_and_the_family_roots_sta
   })
 }
 
-test fn a_refused_directory_removal_names_the_failed_folder_and_those_left_alone() -> Bool {
-  let base = apply_run(post: gunbc.fleet.site_pxe_edge_converge.PostActivationDigestHeld)
-  let stale = [
-    "/srv/gunbc-site-pxe-edge/http/seed/9c:6b:00:e7:ca:9c/user-data",
-    "/srv/gunbc-site-pxe-edge/http/seed/9c:6b:00:e7:ca:9c/meta-data",
-    "/srv/gunbc-site-pxe-edge/staging/withdrawn-h11new/ac:1f:6b:e6:75:eb.cfg",
-  ]
-  let failed = "/srv/gunbc-site-pxe-edge/http/seed/9c-6b-00-e7-ca-9c"
-  let left = "/srv/gunbc-site-pxe-edge/http/iso/9c-6b-00-e7-ca-9c"
-  let last = "/srv/gunbc-site-pxe-edge/grub/install/9c-6b-00-e7-ca-9c"
-  let folders = [failed, left, last]
-  let subject = "emptied install folder" as std.types.NonEmptyStr
-  let clean = gunbc.fleet.site_pxe_edge_converge.StaleInstallFilesFound {
-    removed: stale,
-    not_tried: [],
-    outcome: gunbc.fleet.site_pxe_edge_converge.StaleRemoved,
-    dirs: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeRemovalRun {
-      outcome: gunbc.fleet.site_pxe_edge_converge.RemovalRemoved,
-      removed: folders,
-      not_tried: [],
-    },
-  }
-  let refused = gunbc.fleet.site_pxe_edge_converge.StaleInstallFilesFound {
-    removed: stale,
-    not_tried: [],
-    outcome: gunbc.fleet.site_pxe_edge_converge.StaleRemoved,
-    dirs: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeRemovalRun {
-      outcome: gunbc.fleet.site_pxe_edge_converge.RemovalRefused {
-        path: failed,
-        subject: subject,
-        reason: "rmdir exit=1: Directory not empty",
+fn stale_three_folder_reading() -> gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeTreeReading {
+  gunbc.fleet.site_pxe_edge_converge.TreeReadingRead {
+    file_entries: [
+      gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeListingEntry { kind: "d", path: "/srv/gunbc-site-pxe-edge" },
+      gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeListingEntry {
+        kind: "f",
+        path: "/srv/gunbc-site-pxe-edge/http/seed/9c-6b-00-e7-ca-9c/user-data",
       },
-      removed: [],
-      not_tried: [left, last],
-    },
-  }
-  let unanswered = gunbc.fleet.site_pxe_edge_converge.StaleInstallFilesFound {
-    removed: stale,
-    not_tried: [],
-    outcome: gunbc.fleet.site_pxe_edge_converge.StaleRemoved,
-    dirs: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeRemovalRun {
-      outcome: gunbc.fleet.site_pxe_edge_converge.RemovalUnobservable {
-        path: failed,
-        subject: subject,
-        reason: "witness: the rmdir leg never answered",
+      gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeListingEntry {
+        kind: "f",
+        path: "/srv/gunbc-site-pxe-edge/http/seed/9c-6b-00-e7-ca-9c/meta-data",
       },
-      removed: [],
-      not_tried: [left, last],
-    },
+    ],
+    directory_entries: [
+      gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeListingEntry {
+        kind: "d",
+        path: "/srv/gunbc-site-pxe-edge/http/seed/9c-6b-00-e7-ca-9c",
+      },
+      gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeListingEntry {
+        kind: "d",
+        path: "/srv/gunbc-site-pxe-edge/http/seed/9c-6b-00-e7-ca-9d",
+      },
+      gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeListingEntry {
+        kind: "d",
+        path: "/srv/gunbc-site-pxe-edge/http/seed/9c-6b-00-e7-ca-9e",
+      },
+    ],
   }
-  let refused_wire = gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_stale_wire(standing: refused)
-  let unanswered_wire = gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_stale_wire(standing: unanswered)
-  let clean_wire = gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_stale_wire(standing: clean)
-  gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_run_succeeded(run: run_with_stale(base: base, standing: clean))
-    && serving_of(standing: clean).completion
-    && serving_of(standing: clean).activation
-    && !serving_of(standing: refused).completion
-    && serving_of(standing: refused).activation
-    && serving_of(standing: refused).withdrawal_verified
-    && serving_of(standing: refused).staging
-    && !serving_of(standing: unanswered).completion
-    && serving_of(standing: unanswered).activation
-    && serving_of(standing: unanswered).withdrawal_verified
-    && string_contains(
-      s: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_install_dirs_detail(standing: refused) as String,
-      pattern: "the edge refused to remove the emptied install folder /srv/gunbc-site-pxe-edge/http/seed/9c-6b-00-e7-ca-9c: rmdir exit=1: Directory not empty",
-    )
-    && string_contains(
-      s: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_install_dirs_detail(standing: unanswered) as String,
-      pattern: "the edge could not tell whether it removed the emptied install folder",
-    )
-    && gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_run_succeeded(run: run_with_stale(base: base, standing: refused))
-    && gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_run_succeeded(run: run_with_stale(base: base, standing: unanswered))
-    && string_contains(s: clean_wire, pattern: "removed install folders: /srv/gunbc-site-pxe-edge/http/seed/9c-6b-00-e7-ca-9c")
-    && !string_contains(s: refused_wire, pattern: "removed install folders:")
-    && string_contains(s: refused_wire, pattern: "the edge refused to remove the emptied install folder")
-    && string_contains(s: refused_wire, pattern: "the edge tried no removal for the install folders: /srv/gunbc-site-pxe-edge/http/iso/9c-6b-00-e7-ca-9c")
-    && !string_contains(s: refused_wire, pattern: last)
-    && string_contains(s: unanswered_wire, pattern: "the edge could not tell whether it removed the emptied install folder")
-    && string_contains(s: unanswered_wire, pattern: "the edge tried no removal for the install folders: /srv/gunbc-site-pxe-edge/http/iso/9c-6b-00-e7-ca-9c")
+}
+
+fn stale_answered_legs(
+  file_answer: gunbc.host_command_binding.HostLeg,
+  dir_answer: gunbc.host_command_binding.HostLeg,
+) -> gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeStaleLegs {
+  gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeStaleLegs {
+    root_entry: fn() { gunbc.host_command_binding.LegNotDispatched { reason: "the reading stands" } },
+    listed_files: fn() { gunbc.host_command_binding.LegNotDispatched { reason: "the reading stands" } },
+    listed_directories: fn() { gunbc.host_command_binding.LegNotDispatched { reason: "the reading stands" } },
+    removed_file: fn(_path) { file_answer },
+    emptied_dir: fn(_dir) { dir_answer },
+  }
+}
+
+fn stale_removed_answer() -> gunbc.host_command_binding.HostLeg {
+  gunbc.host_command_binding.LegAnswered { exit_code: 0, stdout: "", stderr: "" }
+}
+
+fn stale_folder_refusal_answer() -> gunbc.host_command_binding.HostLeg {
+  gunbc.host_command_binding.LegAnswered {
+    exit_code: 1,
+    stdout: "",
+    stderr: "Directory not empty",
+  }
+}
+
+fn stale_folder_no_reply_answer() -> gunbc.host_command_binding.HostLeg {
+  gunbc.host_command_binding.LegUnanswered { cause: "witness: the rmdir leg never answered" }
+}
+
+fn stale_file_refusal_answer() -> gunbc.host_command_binding.HostLeg {
+  gunbc.host_command_binding.LegAnswered { exit_code: 1, stdout: "", stderr: "Permission denied" }
+}
+
+fn stale_three_folder_plan() -> std.types.List<String> {
+  match gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_removal_plan(
+    reading: stale_three_folder_reading(),
+    desired_set: gunbc.fleet.site_pxe_edge_converge.DesiredSetKnown { files: [] },
+  ) {
+    std.optional.Absent => []
+    std.optional.Present { value: plan } => plan.emptied
+  }
+}
+
+fn stale_folder_decision(
+  file_answer: gunbc.host_command_binding.HostLeg,
+  dir_answer: gunbc.host_command_binding.HostLeg,
+) -> gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeStaleStanding {
+  gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_stale_decision(
+    reading: stale_three_folder_reading(),
+    mode: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeApply,
+    desired_set: gunbc.fleet.site_pxe_edge_converge.DesiredSetKnown { files: [] },
+    legs: stale_answered_legs(file_answer: file_answer, dir_answer: dir_answer),
+  )
+}
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+test fn a_clean_removal_names_every_removed_file_and_folder() -> Bool {
+  let standing = stale_folder_decision(
+    file_answer: stale_removed_answer(),
+    dir_answer: stale_removed_answer(),
+  )
+  let wire = gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_stale_wire(standing: standing)
+  match standing {
+    gunbc.fleet.site_pxe_edge_converge.StaleInstallFilesFound {
+      removed: files_removed,
+      not_tried: files_not_tried,
+      outcome: gunbc.fleet.site_pxe_edge_converge.StaleRemoved,
+      dirs: dirs,
+    } => match dirs.outcome {
+      gunbc.fleet.site_pxe_edge_converge.RemovalRemoved =>
+        std.algebra.length(xs: files_removed) == 2
+          && std.algebra.length(xs: files_not_tried) == 0
+          && std.algebra.length(xs: dirs.removed) == 3
+          && std.algebra.length(xs: dirs.not_tried) == 0
+          && serving_of(standing: standing).completion
+          && serving_of(standing: standing).activation
+          && std.algebra.string_contains(s: wire, pattern: "removed: /srv/gunbc-site-pxe-edge/http/seed/9c-6b-00-e7-ca-9c/user-data")
+          && std.algebra.string_contains(s: wire, pattern: "removed install folders:")
+          && std.algebra.string_contains(s: wire, pattern: "/srv/gunbc-site-pxe-edge/http/seed/9c-6b-00-e7-ca-9c")
+          && std.algebra.string_contains(s: wire, pattern: "/srv/gunbc-site-pxe-edge/http/seed/9c-6b-00-e7-ca-9d")
+          && std.algebra.string_contains(s: wire, pattern: "/srv/gunbc-site-pxe-edge/http/seed/9c-6b-00-e7-ca-9e")
+          && !std.algebra.string_contains(s: wire, pattern: "the edge tried no removal for the install folders:")
+      _ => false
+    }
+    _ => false
+  }
+}
+
+test fn a_refused_folder_removal_names_the_failed_folder_and_those_left_alone() -> Bool {
+  let standing = stale_folder_decision(
+    file_answer: stale_removed_answer(),
+    dir_answer: stale_folder_refusal_answer(),
+  )
+  let wire = gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_stale_wire(standing: standing)
+  let plan = stale_three_folder_plan()
+  match standing {
+    gunbc.fleet.site_pxe_edge_converge.StaleInstallFilesFound {
+      removed: files_removed,
+      not_tried: files_not_tried,
+      outcome: gunbc.fleet.site_pxe_edge_converge.StaleRemoved,
+      dirs: dirs,
+    } => match dirs.outcome {
+      gunbc.fleet.site_pxe_edge_converge.RemovalRefused { path: failed, subject: subject, reason: reason } =>
+        std.algebra.length(xs: files_removed) == 2
+          && std.algebra.length(xs: files_not_tried) == 0
+          && std.algebra.length(xs: dirs.removed) == 0
+          && std.algebra.length(xs: dirs.not_tried) == 2
+          && !any(dirs.not_tried, d => d == failed)
+          && any(plan, d => d == failed)
+          && dirs.not_tried == std.algebra.skip(xs: plan, n: 1)
+          && std.algebra.length(xs: plan) == 3
+          && subject == "emptied install folder"
+          && std.algebra.string_contains(s: reason, pattern: "exit=1")
+          && !serving_of(standing: standing).completion
+          && serving_of(standing: standing).activation
+          && serving_of(standing: standing).staging
+          && serving_of(standing: standing).withdrawal_verified
+          && !std.algebra.string_contains(s: wire, pattern: "removed install folders:")
+          && std.algebra.string_contains(s: wire, pattern: "the edge refused to remove the emptied install folder")
+          && std.algebra.string_contains(s: wire, pattern: "the edge tried no removal for the install folders:")
+      _ => false
+    }
+    _ => false
+  }
+}
+
+test fn an_unanswered_folder_removal_keeps_serving_and_withholds_the_completion() -> Bool {
+  let standing = stale_folder_decision(
+    file_answer: stale_removed_answer(),
+    dir_answer: stale_folder_no_reply_answer(),
+  )
+  let wire = gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_stale_wire(standing: standing)
+  let plan = stale_three_folder_plan()
+  match standing {
+    gunbc.fleet.site_pxe_edge_converge.StaleInstallFilesFound {
+      removed: files_removed,
+      not_tried: files_not_tried,
+      outcome: gunbc.fleet.site_pxe_edge_converge.StaleRemoved,
+      dirs: dirs,
+    } => match dirs.outcome {
+      gunbc.fleet.site_pxe_edge_converge.RemovalUnobservable { path: failed, subject: subject, reason: reason } =>
+        std.algebra.length(xs: files_removed) == 2
+          && std.algebra.length(xs: files_not_tried) == 0
+          && std.algebra.length(xs: dirs.removed) == 0
+          && std.algebra.length(xs: dirs.not_tried) == 2
+          && !any(dirs.not_tried, d => d == failed)
+          && any(plan, d => d == failed)
+          && dirs.not_tried == std.algebra.skip(xs: plan, n: 1)
+          && std.algebra.length(xs: plan) == 3
+          && subject == "emptied install folder"
+          && std.algebra.string_contains(s: reason, pattern: "the rmdir leg never answered")
+          && !serving_of(standing: standing).completion
+          && serving_of(standing: standing).activation
+          && std.algebra.string_contains(s: wire, pattern: "the edge could not tell whether it removed the emptied install folder")
+          && std.algebra.string_contains(s: wire, pattern: "the edge tried no removal for the install folders:")
+      _ => false
+    }
+    _ => false
+  }
 }
 
 test fn a_refused_file_removal_leaves_the_emptied_folders_untried() -> Bool {
-  let base = apply_run(post: gunbc.fleet.site_pxe_edge_converge.PostActivationDigestHeld)
-  let first = "/srv/gunbc-site-pxe-edge/http/seed/9c:6b:00:e7:ca:9c/user-data"
-  let second = "/srv/gunbc-site-pxe-edge/http/seed/9c:6b:00:e7:ca:9c/meta-data"
-  let waiting = "/srv/gunbc-site-pxe-edge/http/seed/9c-6b-00-e7-ca-9c"
-  let file_subject = "stale install file" as std.types.NonEmptyStr
-  let standing = gunbc.fleet.site_pxe_edge_converge.StaleInstallFilesFound {
-    removed: [],
-    not_tried: [second],
-    outcome: gunbc.fleet.site_pxe_edge_converge.StaleRemovalRefused {
-      path: first,
-      subject: file_subject,
-      reason: "rm exit=1: Permission denied",
-    },
-    dirs: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeRemovalRun {
-      outcome: gunbc.fleet.site_pxe_edge_converge.RemovalNotAttempted { paths: [waiting] },
-      removed: [],
-      not_tried: [waiting],
-    },
-  }
+  let standing = stale_folder_decision(
+    file_answer: stale_file_refusal_answer(),
+    dir_answer: stale_removed_answer(),
+  )
   let wire = gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_stale_wire(standing: standing)
-  let run = run_with_stale(base: base, standing: standing)
-  !gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_run_succeeded(run: run)
-    && !serving_of(standing: standing).activation
-    && !serving_of(standing: standing).staging
-    && !serving_of(standing: standing).completion
-    && string_contains(s: wire, pattern: "the edge refused to remove the stale install file")
-    && !string_contains(s: wire, pattern: "removed: ")
-    && string_contains(s: wire, pattern: "the edge tried no removal for: /srv/gunbc-site-pxe-edge/http/seed/9c:6b:00:e7:ca:9c/meta-data")
-    && string_contains(s: wire, pattern: "the edge tried no removal for the install folders: /srv/gunbc-site-pxe-edge/http/seed/9c-6b-00-e7-ca-9c")
+  match standing {
+    gunbc.fleet.site_pxe_edge_converge.StaleInstallFilesFound {
+      removed: files_removed,
+      not_tried: files_not_tried,
+      outcome: gunbc.fleet.site_pxe_edge_converge.StaleRemovalRefused { path: failed_file, subject: file_subject, reason: _ },
+      dirs: dirs,
+    } => match dirs.outcome {
+      gunbc.fleet.site_pxe_edge_converge.RemovalNotAttempted { paths: planned } =>
+        std.algebra.length(xs: files_removed) == 0
+          && std.algebra.length(xs: files_not_tried) == 1
+          && std.algebra.length(xs: dirs.removed) == 0
+          && std.algebra.length(xs: dirs.not_tried) == 3
+          && std.algebra.length(xs: planned) == 3
+          && failed_file == "/srv/gunbc-site-pxe-edge/http/seed/9c-6b-00-e7-ca-9c/user-data"
+          && file_subject == "stale install file"
+          && !serving_of(standing: standing).activation
+          && !serving_of(standing: standing).staging
+          && !serving_of(standing: standing).completion
+          && string_contains(s: wire, pattern: "the edge refused to remove the stale install file")
+          && !string_contains(s: wire, pattern: "removed: ")
+          && string_contains(s: wire, pattern: "the edge tried no removal for: /srv/gunbc-site-pxe-edge/http/seed/9c-6b-00-e7-ca-9c/meta-data")
+          && string_contains(s: wire, pattern: "the edge tried no removal for the install folders:")
+      _ => false
+    }
+    _ => false
+  }
 }
 
 fn stale_two_client_reading() -> gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeTreeReading {
@@ -2500,3 +2638,37 @@ test fn the_tree_answered_field_alone_decides_the_daily_report() -> Bool {
   gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_run_succeeded(run: read)
     && !gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_run_succeeded(run: unread)
 }
+
+fn tmp_refused() -> gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeStaleStanding {
+  stale_folder_decision(file_answer: stale_removed_answer(), dir_answer: stale_folder_refusal_answer())
+}
+
+fn tmp_unanswered() -> gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeStaleStanding {
+  stale_folder_decision(file_answer: stale_removed_answer(), dir_answer: stale_folder_no_reply_answer())
+}
+
+fn tmp_clean() -> gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeStaleStanding {
+  stale_folder_decision(file_answer: stale_removed_answer(), dir_answer: stale_removed_answer())
+}
+
+fn tmp_file_refused() -> gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeStaleStanding {
+  stale_folder_decision(file_answer: stale_file_refusal_answer(), dir_answer: stale_removed_answer())
+}
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+

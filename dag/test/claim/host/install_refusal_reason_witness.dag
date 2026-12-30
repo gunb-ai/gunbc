@@ -2257,7 +2257,7 @@ test fn a_stale_file_the_edge_removal_answered_success_for_withdraws_the_binding
       value: gunbc.fleet.site_pxe_edge_converge.StaleInstallFilesFound {
         removed: removed,
         not_tried: not_tried,
-        outcome: gunbc.fleet.site_pxe_edge_converge.StaleRemoved dirs: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeRemovalRun { outcome: gunbc.fleet.site_pxe_edge_converge.RemovalRemoved, removed: [], not_tried: [] },
+        outcome: gunbc.fleet.site_pxe_edge_converge.StaleRemoved, dirs: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeRemovalRun { outcome: gunbc.fleet.site_pxe_edge_converge.RemovalRemoved, removed: _, not_tried: _ },
       },
     } =>
       removed == [stale_owned_stale_file]
@@ -2266,7 +2266,7 @@ test fn a_stale_file_the_edge_removal_answered_success_for_withdraws_the_binding
             standing: gunbc.fleet.site_pxe_edge_converge.StaleInstallFilesFound {
               removed: removed,
               not_tried: not_tried,
-              outcome: gunbc.fleet.site_pxe_edge_converge.StaleRemoved dirs: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeRemovalRun { outcome: gunbc.fleet.site_pxe_edge_converge.RemovalRemoved, removed: [], not_tried: [] },
+              outcome: gunbc.fleet.site_pxe_edge_converge.StaleRemoved, dirs: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeRemovalRun { outcome: gunbc.fleet.site_pxe_edge_converge.RemovalRemoved, removed: [], not_tried: [] },
             },
           ),
           mac: client,
@@ -2288,6 +2288,16 @@ test fn a_stale_file_the_edge_removal_answered_success_for_withdraws_the_binding
   }
 }
 
+
+
+
+
+
+
+
+
+
+
 test fn a_removal_that_answered_a_failure_refuses_the_withdrawal_naming_the_path_and_the_exit() -> Bool {
   match stale_applied_standing(
     files: stale_files_with_a_stale_owned_file_named(name: stale_owned_stale_file),
@@ -2305,10 +2315,15 @@ test fn a_removal_that_answered_a_failure_refuses_the_withdrawal_naming_the_path
       value: gunbc.fleet.site_pxe_edge_converge.StaleInstallFilesFound {
         removed: removed,
         not_tried: not_tried,
-        outcome: gunbc.fleet.site_pxe_edge_converge.StaleRemovalRefused { path: refused, subject: subject, reason: reason } dirs: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeRemovalRun { outcome: gunbc.fleet.site_pxe_edge_converge.RemovalRemoved, removed: [], not_tried: [] },
+        outcome: gunbc.fleet.site_pxe_edge_converge.StaleRemovalRefused { path: refused, subject: subject, reason: reason }, dirs: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeRemovalRun {
+          outcome: gunbc.fleet.site_pxe_edge_converge.RemovalNotAttempted { paths: dirs_planned },
+          removed: dirs_removed,
+          not_tried: dirs_not_tried,
+        },
       },
     } =>
-      removed == [stale_owned_stale_file]
+      std.algebra.length(xs: removed) == 0
+        && std.algebra.length(xs: not_tried) == 0
         && refused == stale_owned_stale_file
         && subject == "stale install file"
         && std.algebra.string_contains(s: reason, pattern: "exit=1")
@@ -2321,7 +2336,11 @@ test fn a_removal_that_answered_a_failure_refuses_the_withdrawal_naming_the_path
               path: refused,
               subject: subject as std.types.NonEmptyStr,
               reason: reason,
-            } dirs: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeRemovalRun { outcome: gunbc.fleet.site_pxe_edge_converge.RemovalRemoved, removed: [], not_tried: [] },
+            } dirs: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeRemovalRun {
+              outcome: gunbc.fleet.site_pxe_edge_converge.RemovalNotAttempted { paths: dirs_planned },
+              removed: dirs_removed,
+              not_tried: dirs_not_tried,
+            },
           },
           answer: gunbc.host.network_install.JournalCommitted,
         ) {
@@ -2334,6 +2353,10 @@ test fn a_removal_that_answered_a_failure_refuses_the_withdrawal_naming_the_path
     _ => false
   }
 }
+
+
+
+
 
 test fn a_removal_that_answered_nothing_leaves_the_withdrawal_unverified_and_records_nothing() -> Bool {
   match stale_applied_standing(
@@ -2349,10 +2372,15 @@ test fn a_removal_that_answered_nothing_leaves_the_withdrawal_unverified_and_rec
       value: gunbc.fleet.site_pxe_edge_converge.StaleInstallFilesFound {
         removed: removed,
         not_tried: not_tried,
-        outcome: gunbc.fleet.site_pxe_edge_converge.StaleRemovalUnobservable { path: asked, subject: subject, reason: reason } dirs: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeRemovalRun { outcome: gunbc.fleet.site_pxe_edge_converge.RemovalRemoved, removed: [], not_tried: [] },
+        outcome: gunbc.fleet.site_pxe_edge_converge.StaleRemovalUnobservable { path: asked, subject: subject, reason: reason }, dirs: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeRemovalRun {
+          outcome: gunbc.fleet.site_pxe_edge_converge.RemovalNotAttempted { paths: dirs_planned },
+          removed: dirs_removed,
+          not_tried: dirs_not_tried,
+        },
       },
     } =>
-      removed == [stale_owned_stale_file]
+      std.algebra.length(xs: removed) == 0
+        && std.algebra.length(xs: not_tried) == 0
         && asked == stale_owned_stale_file
         && subject == "stale install file"
         && std.algebra.string_contains(s: reason, pattern: stale_removal_no_reply_cause)
@@ -2364,7 +2392,11 @@ test fn a_removal_that_answered_nothing_leaves_the_withdrawal_unverified_and_rec
               path: asked,
               subject: subject as std.types.NonEmptyStr,
               reason: reason,
-            } dirs: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeRemovalRun { outcome: gunbc.fleet.site_pxe_edge_converge.RemovalRemoved, removed: [], not_tried: [] },
+            } dirs: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeRemovalRun {
+              outcome: gunbc.fleet.site_pxe_edge_converge.RemovalNotAttempted { paths: dirs_planned },
+              removed: dirs_removed,
+              not_tried: dirs_not_tried,
+            },
           },
           answer: gunbc.host.network_install.JournalCommitted,
         ) {
@@ -2392,7 +2424,7 @@ test fn a_stale_name_carrying_a_trailing_space_is_removed_under_that_exact_name(
       value: gunbc.fleet.site_pxe_edge_converge.StaleInstallFilesFound {
         removed: removed,
         not_tried: not_tried,
-        outcome: gunbc.fleet.site_pxe_edge_converge.StaleRemoved dirs: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeRemovalRun { outcome: gunbc.fleet.site_pxe_edge_converge.RemovalRemoved, removed: [], not_tried: [] },
+        outcome: gunbc.fleet.site_pxe_edge_converge.StaleRemoved, dirs: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeRemovalRun { outcome: gunbc.fleet.site_pxe_edge_converge.RemovalRemoved, removed: _, not_tried: _ },
       },
     } => removed == [stale_padded_stale_name()]
     _ => false
@@ -2753,9 +2785,18 @@ test fn an_empty_owned_install_directory_is_emptied_by_the_edge_command_and_stil
       value: gunbc.fleet.site_pxe_edge_converge.StaleInstallFilesFound {
         removed: removed,
         not_tried: not_tried,
-        outcome: gunbc.fleet.site_pxe_edge_converge.StaleRemoved dirs: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeRemovalRun { outcome: gunbc.fleet.site_pxe_edge_converge.RemovalRemoved, removed: [], not_tried: [] },
+        outcome: gunbc.fleet.site_pxe_edge_converge.StaleRemoved,
+        dirs: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeRemovalRun {
+          outcome: gunbc.fleet.site_pxe_edge_converge.RemovalRemoved,
+          removed: dirs_removed,
+          not_tried: dirs_not_tried,
+        },
       },
-    } => removed == [stale_owned_stale_file, stale_owned_stale_dir] && not_tried == []
+    } =>
+      removed == [stale_owned_stale_file]
+        && not_tried == []
+        && dirs_removed == [stale_owned_stale_dir]
+        && std.algebra.length(xs: dirs_not_tried) == 0
     _ => false
   }
 }
@@ -3026,10 +3067,15 @@ test fn a_lost_ssh_reply_on_a_removal_is_unverified_and_not_a_refusal() -> Bool 
       value: gunbc.fleet.site_pxe_edge_converge.StaleInstallFilesFound {
         removed: removed,
         not_tried: not_tried,
-        outcome: gunbc.fleet.site_pxe_edge_converge.StaleRemovalUnobservable { path: asked, subject: subject, reason: reason } dirs: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeRemovalRun { outcome: gunbc.fleet.site_pxe_edge_converge.RemovalRemoved, removed: [], not_tried: [] },
+        outcome: gunbc.fleet.site_pxe_edge_converge.StaleRemovalUnobservable { path: asked, subject: subject, reason: reason }, dirs: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeRemovalRun {
+          outcome: gunbc.fleet.site_pxe_edge_converge.RemovalNotAttempted { paths: dirs_planned },
+          removed: dirs_removed,
+          not_tried: dirs_not_tried,
+        },
       },
     } =>
-      removed == [stale_owned_stale_file]
+      std.algebra.length(xs: removed) == 0
+        && std.algebra.length(xs: not_tried) == 0
         && asked == stale_owned_stale_file
         && subject == "stale install file"
         && std.algebra.string_contains(s: reason, pattern: "lost its reply")
@@ -3042,7 +3088,11 @@ test fn a_lost_ssh_reply_on_a_removal_is_unverified_and_not_a_refusal() -> Bool 
               path: asked,
               subject: subject as std.types.NonEmptyStr,
               reason: reason,
-            } dirs: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeRemovalRun { outcome: gunbc.fleet.site_pxe_edge_converge.RemovalRemoved, removed: [], not_tried: [] },
+            } dirs: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeRemovalRun {
+              outcome: gunbc.fleet.site_pxe_edge_converge.RemovalNotAttempted { paths: dirs_planned },
+              removed: dirs_removed,
+              not_tried: dirs_not_tried,
+            },
           },
           answer: gunbc.host.network_install.JournalCommitted,
         ) {
@@ -3073,16 +3123,16 @@ test fn an_unanswered_removal_of_the_emptied_folder_records_no_completion() -> B
       value: gunbc.fleet.site_pxe_edge_converge.StaleInstallFilesFound {
         removed: removed,
         not_tried: not_tried,
-        outcome: gunbc.fleet.site_pxe_edge_converge.StaleRemoved
+        outcome: gunbc.fleet.site_pxe_edge_converge.StaleRemoved,
         dirs: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeRemovalRun {
-        outcome: gunbc.fleet.site_pxe_edge_converge.RemovalUnobservable {
-          path: asked,
-          subject: subject,
-          reason: reason,
+          outcome: gunbc.fleet.site_pxe_edge_converge.RemovalUnobservable {
+            path: asked,
+            subject: subject,
+            reason: reason,
+          },
+          removed: _,
+          not_tried: _,
         },
-        removed: [],
-        not_tried: [],
-      },
       },
     } =>
       removed == [stale_owned_stale_file]
@@ -3138,8 +3188,9 @@ test fn a_refused_cleanup_writes_nothing_stages_nothing_and_activates_nothing() 
         gunbc.fleet.site_pxe_edge_converge.StaleInstallFilesFound {
           removed: removed,
           not_tried: not_tried,
-          outcome: gunbc.fleet.site_pxe_edge_converge.StaleRemovalRefused { path: _, subject: _, reason: _ } dirs: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeRemovalRun { outcome: gunbc.fleet.site_pxe_edge_converge.RemovalRemoved, removed: [], not_tried: [] },
-        } => removed == [stale_owned_stale_file]
+          outcome: gunbc.fleet.site_pxe_edge_converge.StaleRemovalRefused { path: _, subject: _, reason: _ },
+          dirs: _,
+        } => std.algebra.length(xs: removed) == 0 && std.algebra.length(xs: not_tried) == 0
         _ => false
       }
         && !serving_permits(standing: standing)
@@ -3278,7 +3329,10 @@ test fn a_known_desired_set_dispatches_exactly_the_modelled_removals() -> Bool {
             std.optional.Absent => false
             std.optional.Present { value: standing } => match standing {
               gunbc.fleet.site_pxe_edge_converge.StaleInstallFilesFound { removed: removed, not_tried: not_tried, outcome: outcome, dirs: dirs } =>
-                removed == [stale_owned_stale_file, stale_second_client_cfg, stale_owned_stale_dir]
+                removed == [stale_owned_stale_file, stale_second_client_cfg]
+                  && not_tried == []
+                  && dirs.removed == [stale_owned_stale_dir]
+                  && std.algebra.length(xs: dirs.not_tried) == 0
                   && match outcome {
                     gunbc.fleet.site_pxe_edge_converge.StaleRemoved => match dirs.outcome {
                       gunbc.fleet.site_pxe_edge_converge.RemovalRemoved => true

@@ -2693,45 +2693,59 @@ fn site_pxe_edge_removal_outcome(
   }
 }
 
+fn site_pxe_edge_removal_run_from(
+  leg: fn(String) -> gunbc.host_command_binding.HostLeg,
+  step: String,
+  subject: std.types.NonEmptyStr,
+  paths: std.types.List<String>,
+  removed: std.types.List<String>,
+) -> SitePxeEdgeRemovalRun {
+  match paths.first() {
+    Absent => SitePxeEdgeRemovalRun { outcome: RemovalRemoved, removed: removed, not_tried: [] }
+    Present { value: p } => {
+      let step_outcome = site_pxe_edge_removal_outcome(step: step, path: p, subject: subject, answer: leg(p))
+      match step_outcome {
+        RemovalRemoved =>
+          site_pxe_edge_removal_run_from(
+            leg: leg,
+            step: step,
+            subject: subject,
+            paths: std.algebra.skip(xs: paths, n: 1),
+            removed: std.algebra.list_append(left: removed, right: [p]),
+          )
+        RemovalRefused { path: q, subject: s, reason: why } => SitePxeEdgeRemovalRun {
+          outcome: RemovalRefused { path: q, subject: s, reason: why },
+          removed: removed,
+          not_tried: std.algebra.skip(xs: paths, n: 1),
+        }
+        RemovalUnobservable { path: q, subject: s, reason: why } => SitePxeEdgeRemovalRun {
+          outcome: RemovalUnobservable { path: q, subject: s, reason: why },
+          removed: removed,
+          not_tried: std.algebra.skip(xs: paths, n: 1),
+        }
+        RemovalNotAttempted { paths: planned } => SitePxeEdgeRemovalRun {
+          outcome: RemovalNotAttempted { paths: planned },
+          removed: removed,
+          not_tried: planned,
+        }
+      }
+    }
+  }
+}
+
 fn site_pxe_edge_removal_run(
   leg: fn(String) -> gunbc.host_command_binding.HostLeg,
   step: String,
   subject: std.types.NonEmptyStr,
   paths: std.types.List<String>,
 ) -> SitePxeEdgeRemovalRun {
-  match paths.first() {
-    Absent => SitePxeEdgeRemovalRun { outcome: RemovalRemoved, removed: [], not_tried: [] }
-    Present { value: p } =>
-      match site_pxe_edge_removal_outcome(step: step, path: p, subject: subject, answer: leg(path: p)) {
-        RemovalRemoved =>
-          let rest = site_pxe_edge_removal_run(
-            leg: leg,
-            step: step,
-            subject: subject,
-            paths: std.algebra.skip(xs: paths, n: 1),
-          )
-          SitePxeEdgeRemovalRun {
-            outcome: rest.outcome,
-            removed: [p] + rest.removed,
-            not_tried: rest.not_tried,
-          }
-        RemovalRefused { path: q, subject: s, reason: why } => SitePxeEdgeRemovalRun {
-          outcome: RemovalRefused { path: q, subject: s, reason: why },
-          removed: [],
-          not_tried: std.algebra.skip(xs: paths, n: 1),
-        }
-        RemovalUnobservable { path: q, subject: s, reason: why } => SitePxeEdgeRemovalRun {
-          outcome: RemovalUnobservable { path: q, subject: s, reason: why },
-          removed: [],
-          not_tried: std.algebra.skip(xs: paths, n: 1),
-        }
-        RemovalNotAttempted { paths: _ } => SitePxeEdgeRemovalRun {
-          outcome: RemovalNotAttempted { paths: paths },
-          removed: [],
-          not_tried: paths,
-        }
-      }
-  }
+  site_pxe_edge_removal_run_from(
+    leg: leg,
+    step: step,
+    subject: subject,
+    paths: paths,
+    removed: [],
+  )
 }
 
 fn site_pxe_edge_remove_stale(legs: SitePxeEdgeStaleLegs, paths: std.types.List<String>) -> SitePxeEdgeRemovalRun {
@@ -3014,45 +3028,45 @@ fn site_pxe_edge_cleanup_answer(
     SitePxeEdgeApply =>
       let files = site_pxe_edge_remove_stale(legs: legs, paths: stale)
       match files.outcome {
-      RemovalRemoved =>
-        let dirs = site_pxe_edge_remove_empty_install_dirs(legs: legs, dirs: emptied)
-        SitePxeEdgeCleanupAnswer {
-          files: StaleRemoved,
-          dirs: dirs,
-          removed: files.removed + dirs.removed,
-          not_tried: dirs.not_tried,
+        RemovalRemoved =>
+          let dirs = site_pxe_edge_remove_empty_install_dirs(legs: legs, dirs: emptied)
+          SitePxeEdgeCleanupAnswer {
+            files: StaleRemoved,
+            dirs: dirs,
+            removed: files.removed,
+            not_tried: files.not_tried,
+          }
+        RemovalRefused { path: p, subject: s, reason: why } => SitePxeEdgeCleanupAnswer {
+          files: StaleRemovalRefused { path: p, subject: s, reason: why },
+          dirs: SitePxeEdgeRemovalRun {
+            outcome: RemovalNotAttempted { paths: emptied },
+            removed: [],
+            not_tried: emptied,
+          },
+          removed: files.removed,
+          not_tried: files.not_tried,
         }
-      RemovalRefused { path: p, subject: s, reason: why } => SitePxeEdgeCleanupAnswer {
-        files: StaleRemovalRefused { path: p, subject: s, reason: why },
-        dirs: SitePxeEdgeRemovalRun {
-        outcome: RemovalNotAttempted { paths: emptied },
-        removed: [],
-        not_tried: emptied,
-      },
-        removed: files.removed,
-        not_tried: files.not_tried + emptied,
+        RemovalUnobservable { path: p, subject: s, reason: why } => SitePxeEdgeCleanupAnswer {
+          files: StaleRemovalUnobservable { path: p, subject: s, reason: why },
+          dirs: SitePxeEdgeRemovalRun {
+            outcome: RemovalNotAttempted { paths: emptied },
+            removed: [],
+            not_tried: emptied,
+          },
+          removed: files.removed,
+          not_tried: files.not_tried,
+        }
+        RemovalNotAttempted { paths: planned } => SitePxeEdgeCleanupAnswer {
+          files: StaleLeftObserveOnly,
+          dirs: SitePxeEdgeRemovalRun {
+            outcome: RemovalNotAttempted { paths: emptied },
+            removed: [],
+            not_tried: emptied,
+          },
+          removed: files.removed,
+          not_tried: std.algebra.list_append(left: files.not_tried, right: planned),
+        }
       }
-      RemovalUnobservable { path: p, subject: s, reason: why } => SitePxeEdgeCleanupAnswer {
-        files: StaleRemovalUnobservable { path: p, subject: s, reason: why },
-        dirs: SitePxeEdgeRemovalRun {
-        outcome: RemovalNotAttempted { paths: emptied },
-        removed: [],
-        not_tried: emptied,
-      },
-        removed: files.removed,
-        not_tried: files.not_tried + emptied,
-      }
-      RemovalNotAttempted { paths: _ } => SitePxeEdgeCleanupAnswer {
-        files: StaleLeftObserveOnly,
-        dirs: SitePxeEdgeRemovalRun {
-        outcome: RemovalNotAttempted { paths: emptied },
-        removed: [],
-        not_tried: emptied,
-      },
-        removed: files.removed,
-        not_tried: files.not_tried + emptied,
-      }
-    }
   }
 }
 
