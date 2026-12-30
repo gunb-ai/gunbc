@@ -5,7 +5,7 @@ fn fabric_seat_probe(receipt: std.types.NonEmptyStr) -> std.process.ProcessExit 
   let host = extdeps.tools.hostname.os.Hostname.ReadShort()
   let short = if host.success { std.algebra.trim(s: host.value) } else { "" }
   let stamp = match gunbc.harness.harness_seat.harness_now_epoch() { Absent => "no-clock"  Present { value: n } => to_string(n) }
-  let binding = gunbc.harness.harness_seat.harness_bind_seat(short_hostname: short, class: gunbc.serving.turn_admission.InteractiveQualitySensitive, requirement: gunbc.harness.harness_seat.AnyAdmittedModel, shape: gunbc.harness.harness_wire.OpenAiChatCompletionsShape, inputs: ["seat-probe"], actor: join(["seat-probe:", short], "") as std.types.NonEmptyStr, attempt: join(["seat-probe:", short, "@", stamp], "") as std.types.NonEmptyStr, policy: gunbc.harness.harness_cli.harness_seat_policy, session: none, admission: gunbc.harness.harness_cli.harness_cli_admission(), turn: none)
+  let binding = gunbc.harness.harness_seat.harness_bind_seat(short_hostname: short, class: gunbc.serving.turn_admission.InteractiveQualitySensitive, requirement: gunbc.harness.harness_seat.AnyAdmittedModel, shape: gunbc.harness.harness_wire.OpenAiChatCompletionsShape, inputs: ["seat-probe"], actor: join(["seat-probe:", short], "") as std.types.NonEmptyStr, attempt: join(["seat-probe:", short, "@", stamp], "") as std.types.NonEmptyStr, policy: gunbc.harness.harness_cli.harness_seat_policy, session: none, admission: gunbc.harness.harness_cli.harness_cli_admission(class: gunbc.serving.turn_admission.InteractiveQualitySensitive), turn: none)
   match binding {
     gunbc.harness.harness_seat.HarnessSeatRefused { detail: d } => std.process.exit_failure(reason: join(["seat probe: bind refused: ", d], ""))
     gunbc.harness.harness_seat.HarnessSeatPending { detail: d } => std.process.exit_failure(reason: join(["seat probe: placement pending: ", d], ""))
@@ -61,7 +61,7 @@ fn fabric_seat_collision_probe(endpoint: std.types.NonEmptyStr, partition: std.t
 }
 
 fn wait_until_epoch(go_at: Int, max_seconds: std.nat.Nat) -> Bool {
-  let reached = fold(nat_range_inclusive(lo: 1, hi: max_seconds), init: false, f: (done, _i) =>
+  let reached = fold(std.nat.nat_range_inclusive(lo: 1, hi: max_seconds), init: false, f: (done, _i) =>
     if done { true } else {
       match gunbc.harness.harness_seat.harness_now_epoch() {
         Absent => true

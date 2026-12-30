@@ -15,7 +15,7 @@ use v1_compiler::cli_run::{
 };
 use v1_compiler::std_syntax::ParseEnvironment;
 use v1_compiler::v1_interpreter::{
-    eval_data_item_value, with_active_context, ExecutionMode, InterpContext,
+    eval_declaration_expr, with_active_context, Env, ExecutionMode, InterpContext,
 };
 use v1_compiler::v1_std_core::Connective;
 
@@ -99,9 +99,16 @@ pub fn evaluate(root: &Path, entry: &str, item: &str) -> Result<(Value, InterpCo
             node.span.file
         ));
     }
-    let value = with_active_context(&ctx, || eval_data_item_value(&ctx, item))
-        .map_err(|e| e.to_string())?
-        .ok_or_else(|| format!("{item} is not data"))?;
+    use v1_compiler::v1_compiler_infer_items::{item_kind, ItemKind};
+    let Some(body) = node
+        .body
+        .as_ref()
+        .filter(|_| item_kind(node.clone()) == ItemKind::DataItem)
+    else {
+        return Err(format!("{item} is not data"));
+    };
+    let value = with_active_context(&ctx, || eval_declaration_expr(body, &Env::empty(), &ctx))
+        .map_err(|e| e.to_string())?;
     Ok((
         value_to_wire_json(&value, &ctx).map_err(|e| e.to_string())?,
         ctx,

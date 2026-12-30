@@ -12,6 +12,8 @@ The profile supplies a measured outline, ten round keyhole centres and two locki
 
 The tray includes side rails, one front pull, and the rear attachment holes. Rear accessories, cooling and the power assembly are separate design work. The pull has no loaded lifting qualification.
 
+The generator now refuses this tray. MH1, MH3, MH5, MH8, MH9, MH11, MH12, MH14, N1 and N2 were not measured closely enough for fixed posts; only MH6 and MH15 were. The print results and instructions below are from before that refusal.
+
 ## First fit
 
 Lay the assembled tray flat. Check all ten pads for contact and check clearance beneath both socket backplates before starting either screw. Compare N1 and N2 with the pilot centres with the board at rest. N1 depends on a diagonal measurement and the survey assumes the N2 reading ends at the centre. Stop if either is off centre. The M3 × 8 screws and pilot engagement are proposals.

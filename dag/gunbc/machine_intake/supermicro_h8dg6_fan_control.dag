@@ -1,0 +1,200 @@
+module gunbc.machine_intake.supermicro_h8dg6_fan_control
+
+
+data fan_chip_1: gunbc.machine_intake.held_evidence.HeldEvidence = gunbc.machine_intake.held_evidence.HeldEvidence {
+  label: "artifacts/bmc/h8dg6-fans-2026-12-26/fan-chip-1.txt",
+  sha256: "fa177c1ca56652f5a727717a01aa44133262b8f78bc6df065a0a9c00813c944e" as std.content_hash.Sha256DigestHex,
+}
+
+data fan_chip_2: gunbc.machine_intake.held_evidence.HeldEvidence = gunbc.machine_intake.held_evidence.HeldEvidence {
+  label: "artifacts/bmc/h8dg6-fans-2026-12-26/fan-chip-2.txt",
+  sha256: "e0e124ab6582f93774f2158f3e2642c9db43b1021c963a8892bd595819e3669e" as std.content_hash.Sha256DigestHex,
+}
+
+data fan_chip_3: gunbc.machine_intake.held_evidence.HeldEvidence = gunbc.machine_intake.held_evidence.HeldEvidence {
+  label: "artifacts/bmc/h8dg6-fans-2026-12-26/fan-chip-3.txt",
+  sha256: "0a4c6be27010bb4624af27b15dd84388c60af6bd698592fcb1af2ec5f7edf326" as std.content_hash.Sha256DigestHex,
+}
+
+data fan_unit_run: gunbc.machine_intake.held_evidence.HeldEvidence = gunbc.machine_intake.held_evidence.HeldEvidence {
+  label: "artifacts/bmc/h8dg6-fans-2026-12-30/reading.txt",
+  sha256: "7f1074a4dd236196437f885248c771626be9bab16b81a0f77118662d631d0e6b" as std.content_hash.Sha256DigestHex,
+}
+
+type FanChipOnBus {
+  bus: extdeps.bmc.ipmi_master_write_read.MasterWriteReadBus
+  seven_bit_address: Int
+}
+
+data h8dg6_fan_chip: FanChipOnBus = FanChipOnBus {
+  bus: extdeps.bmc.ipmi_master_write_read.MasterWriteReadBus { channel: 0, bus_id: 2, bus_type: extdeps.bmc.ipmi_master_write_read.PrivateBus },
+  seven_bit_address: 47,
+}
+
+type FanChipRegister {
+  register: extdeps.linux.w83795.W83795Register
+  value: Int
+  capture: gunbc.machine_intake.held_evidence.HeldEvidence
+}
+
+data h8dg6_fan_chip_after_a_start: std.types.List<FanChipRegister> = [
+  FanChipRegister { register: extdeps.linux.w83795.OutputsHoldingASpeed, value: 0, capture: fan_chip_1 },
+  FanChipRegister { register: extdeps.linux.w83795.TemperaturesUsingTheirCurve, value: 15, capture: fan_chip_1 },
+  FanChipRegister { register: extdeps.linux.w83795.FansFollowingTemperature { temperature_input: 1 }, value: 255, capture: fan_chip_1 },
+  FanChipRegister { register: extdeps.linux.w83795.FansFollowingTemperature { temperature_input: 2 }, value: 255, capture: fan_chip_1 },
+  FanChipRegister { register: extdeps.linux.w83795.FansFollowingTemperature { temperature_input: 3 }, value: 255, capture: fan_chip_1 },
+  FanChipRegister { register: extdeps.linux.w83795.FansFollowingTemperature { temperature_input: 4 }, value: 255, capture: fan_chip_1 },
+  FanChipRegister { register: extdeps.linux.w83795.FansFollowingTemperature { temperature_input: 5 }, value: 0, capture: fan_chip_1 },
+  FanChipRegister { register: extdeps.linux.w83795.FansFollowingTemperature { temperature_input: 6 }, value: 0, capture: fan_chip_1 },
+  FanChipRegister { register: extdeps.linux.w83795.OutputDuty { output: 1 }, value: 255, capture: fan_chip_1 },
+  FanChipRegister { register: extdeps.linux.w83795.OutputDuty { output: 2 }, value: 255, capture: fan_chip_1 },
+  FanChipRegister { register: extdeps.linux.w83795.OutputDuty { output: 3 }, value: 255, capture: fan_chip_1 },
+  FanChipRegister { register: extdeps.linux.w83795.OutputDuty { output: 4 }, value: 255, capture: fan_chip_1 },
+  FanChipRegister { register: extdeps.linux.w83795.OutputDuty { output: 5 }, value: 255, capture: fan_chip_1 },
+  FanChipRegister { register: extdeps.linux.w83795.OutputDuty { output: 6 }, value: 255, capture: fan_chip_1 },
+  FanChipRegister { register: extdeps.linux.w83795.OutputDuty { output: 7 }, value: 255, capture: fan_chip_1 },
+  FanChipRegister { register: extdeps.linux.w83795.OutputDuty { output: 8 }, value: 255, capture: fan_chip_1 },
+  FanChipRegister { register: extdeps.linux.w83795.FullSpeedTemperature { temperature_input: 1 }, value: 65, capture: fan_chip_2 },
+  FanChipRegister { register: extdeps.linux.w83795.FullSpeedTemperature { temperature_input: 2 }, value: 65, capture: fan_chip_2 },
+  FanChipRegister { register: extdeps.linux.w83795.FullSpeedTemperature { temperature_input: 3 }, value: 85, capture: fan_chip_2 },
+  FanChipRegister { register: extdeps.linux.w83795.FullSpeedTemperature { temperature_input: 4 }, value: 85, capture: fan_chip_2 },
+  FanChipRegister { register: extdeps.linux.w83795.CurveTemperature { temperature_input: 1, point: 1 }, value: 55, capture: fan_chip_2 },
+  FanChipRegister { register: extdeps.linux.w83795.CurveTemperature { temperature_input: 1, point: 2 }, value: 65, capture: fan_chip_2 },
+  FanChipRegister { register: extdeps.linux.w83795.CurveDuty { temperature_input: 1, point: 1 }, value: 76, capture: fan_chip_2 },
+  FanChipRegister { register: extdeps.linux.w83795.CurveDuty { temperature_input: 1, point: 2 }, value: 255, capture: fan_chip_2 },
+  FanChipRegister { register: extdeps.linux.w83795.CurveTemperature { temperature_input: 2, point: 1 }, value: 55, capture: fan_chip_3 },
+  FanChipRegister { register: extdeps.linux.w83795.CurveTemperature { temperature_input: 2, point: 2 }, value: 65, capture: fan_chip_3 },
+  FanChipRegister { register: extdeps.linux.w83795.CurveDuty { temperature_input: 2, point: 1 }, value: 76, capture: fan_chip_3 },
+  FanChipRegister { register: extdeps.linux.w83795.CurveDuty { temperature_input: 2, point: 2 }, value: 255, capture: fan_chip_3 },
+  FanChipRegister { register: extdeps.linux.w83795.CurveTemperature { temperature_input: 3, point: 1 }, value: 0, capture: fan_chip_3 },
+  FanChipRegister { register: extdeps.linux.w83795.CurveTemperature { temperature_input: 3, point: 2 }, value: 0, capture: fan_chip_3 },
+  FanChipRegister { register: extdeps.linux.w83795.CurveDuty { temperature_input: 3, point: 1 }, value: 0, capture: fan_chip_3 },
+  FanChipRegister { register: extdeps.linux.w83795.CurveDuty { temperature_input: 3, point: 2 }, value: 0, capture: fan_chip_3 },
+  FanChipRegister { register: extdeps.linux.w83795.CurveTemperature { temperature_input: 4, point: 1 }, value: 0, capture: fan_chip_3 },
+  FanChipRegister { register: extdeps.linux.w83795.CurveTemperature { temperature_input: 4, point: 2 }, value: 0, capture: fan_chip_3 },
+  FanChipRegister { register: extdeps.linux.w83795.CurveDuty { temperature_input: 4, point: 1 }, value: 0, capture: fan_chip_3 },
+  FanChipRegister { register: extdeps.linux.w83795.CurveDuty { temperature_input: 4, point: 2 }, value: 0, capture: fan_chip_3 },
+]
+
+fn register_value(chip: std.types.List<FanChipRegister>, register: extdeps.linux.w83795.W83795Register) -> Int? {
+  match chip.filter(r => extdeps.linux.w83795.w83795_register_address(r: r.register) == extdeps.linux.w83795.w83795_register_address(r: register)).first() {
+    Absent => none
+    Present { value: r } => Present { value: r.value }
+  }
+}
+
+fn written_over(chip: std.types.List<FanChipRegister>, writes: std.types.List<FanChipRegister>) -> std.types.List<FanChipRegister> {
+  concat(chip.filter(r => !writes.any(w => extdeps.linux.w83795.w83795_register_address(r: w.register) == extdeps.linux.w83795.w83795_register_address(r: r.register))), writes)
+}
+
+data h8dg6_fan_unit_writes: std.types.List<FanChipRegister> = [
+  FanChipRegister { register: extdeps.linux.w83795.CurveDuty { temperature_input: 1, point: 1 }, value: 76, capture: fan_unit_run },
+  FanChipRegister { register: extdeps.linux.w83795.CurveDuty { temperature_input: 2, point: 1 }, value: 76, capture: fan_unit_run },
+  FanChipRegister { register: extdeps.linux.w83795.TemperatureInputControl { number: 1 }, value: 51, capture: fan_unit_run },
+  FanChipRegister { register: extdeps.linux.w83795.TemperatureInputControl { number: 2 }, value: 80, capture: fan_unit_run },
+  FanChipRegister { register: extdeps.linux.w83795.FansFollowingTemperature { temperature_input: 3 }, value: 0, capture: fan_unit_run },
+  FanChipRegister { register: extdeps.linux.w83795.FansFollowingTemperature { temperature_input: 4 }, value: 0, capture: fan_unit_run },
+]
+
+fn register_of_duty(duty: std.measure.Percent) -> Int {
+  (std.measure.percent_count(p: duty) as Int) * extdeps.linux.w83795.w83795_full_duty_register / 100
+}
+
+fn duty_of_register(register: Int) -> std.measure.Percent? {
+  let full = extdeps.linux.w83795.w83795_full_duty_register
+  if register > full { none } else {
+    match std.checked_arithmetic.checked_int_to_nat(n: (register * 100 + full / 2) / full) {
+      Present { value: count } => std.optional.Present { value: std.measure.percent(count: count) }
+      Absent => none
+    }
+  }
+}
+
+type ChipCurve
+  = LowestDutyThenFull { lowest_duty_register: Int, rises_from: std.measure.Celsius, full_at: std.measure.Celsius }
+  | SecondPointBelowFull { lowest_duty_register: Int, second_duty_register: Int, second_point_at: std.measure.Celsius, full_speed_temperature: std.measure.Celsius }
+  | CurveAllZero { full_speed_temperature: std.measure.Celsius }
+  | CurveNotInUse
+  | CurveNotRead { registers: std.types.List<extdeps.linux.w83795.W83795Register> }
+
+fn curve_registers(temperature_input: Int) -> std.types.List<extdeps.linux.w83795.W83795Register> {
+  [
+    extdeps.linux.w83795.CurveDuty { temperature_input: temperature_input, point: 1 },
+    extdeps.linux.w83795.CurveTemperature { temperature_input: temperature_input, point: 1 },
+    extdeps.linux.w83795.CurveDuty { temperature_input: temperature_input, point: 2 },
+    extdeps.linux.w83795.CurveTemperature { temperature_input: temperature_input, point: 2 },
+    extdeps.linux.w83795.FullSpeedTemperature { temperature_input: temperature_input },
+  ]
+}
+
+fn registers_not_read(chip: std.types.List<FanChipRegister>, registers: std.types.List<extdeps.linux.w83795.W83795Register>) -> std.types.List<extdeps.linux.w83795.W83795Register> {
+  filter(registers, r => match register_value(chip: chip, register: r) {
+    Absent => true
+    Present { value: _ } => false
+  })
+}
+
+fn curve_of_values(lowest: Int, from: Int, second: Int, second_at: Int, full_at: Int) -> ChipCurve {
+  if (lowest == 0) && (from == 0) && (second == 0) && (second_at == 0) {
+    CurveAllZero { full_speed_temperature: std.measure.celsius(count: full_at) }
+  } else if second == extdeps.linux.w83795.w83795_full_duty_register {
+    LowestDutyThenFull { lowest_duty_register: lowest, rises_from: std.measure.celsius(count: from), full_at: std.measure.celsius(count: if second_at < full_at { second_at } else { full_at }) }
+  } else {
+    SecondPointBelowFull { lowest_duty_register: lowest, second_duty_register: second, second_point_at: std.measure.celsius(count: second_at), full_speed_temperature: std.measure.celsius(count: full_at) }
+  }
+}
+
+fn chip_curve(chip: std.types.List<FanChipRegister>, temperature_input: Int) -> ChipCurve {
+  let unread = CurveNotRead { registers: registers_not_read(chip: chip, registers: concat([extdeps.linux.w83795.TemperaturesUsingTheirCurve], curve_registers(temperature_input: temperature_input))) }
+  match register_value(chip: chip, register: extdeps.linux.w83795.TemperaturesUsingTheirCurve) {
+    Absent => unread
+    Present { value: used } => if !extdeps.linux.w83795.w83795_register_bit(value: used, number: temperature_input) { CurveNotInUse } else {
+      match register_value(chip: chip, register: extdeps.linux.w83795.CurveDuty { temperature_input: temperature_input, point: 1 }) {
+        Absent => unread
+        Present { value: lowest } => match register_value(chip: chip, register: extdeps.linux.w83795.CurveTemperature { temperature_input: temperature_input, point: 1 }) {
+          Absent => unread
+          Present { value: from } => match register_value(chip: chip, register: extdeps.linux.w83795.CurveDuty { temperature_input: temperature_input, point: 2 }) {
+            Absent => unread
+            Present { value: second } => match register_value(chip: chip, register: extdeps.linux.w83795.CurveTemperature { temperature_input: temperature_input, point: 2 }) {
+              Absent => unread
+              Present { value: second_at } => match register_value(chip: chip, register: extdeps.linux.w83795.FullSpeedTemperature { temperature_input: temperature_input }) {
+                Absent => unread
+                Present { value: full_at } => curve_of_values(lowest: lowest, from: from, second: second, second_at: second_at, full_at: full_at)
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+type TemperatureInputUse
+  = InputDrivesTheOutput { curve: ChipCurve }
+  | InputDoesNotDriveTheOutput
+  | InputUseUnread { registers: std.types.List<extdeps.linux.w83795.W83795Register> }
+
+type TemperatureInputForOutput {
+  temperature_input: Int
+  use: TemperatureInputUse
+}
+
+fn temperature_input_use(chip: std.types.List<FanChipRegister>, output: Int, temperature_input: Int) -> TemperatureInputUse {
+  let follows = extdeps.linux.w83795.FansFollowingTemperature { temperature_input: temperature_input }
+  let unread = InputUseUnread { registers: registers_not_read(chip: chip, registers: [extdeps.linux.w83795.OutputsHoldingASpeed, follows]) }
+  match register_value(chip: chip, register: extdeps.linux.w83795.OutputsHoldingASpeed) {
+    Absent => unread
+    Present { value: holding } => match register_value(chip: chip, register: follows) {
+      Absent => unread
+      Present { value: following } => if extdeps.linux.w83795.w83795_register_bit(value: holding, number: output) || !extdeps.linux.w83795.w83795_register_bit(value: following, number: output) {
+        InputDoesNotDriveTheOutput
+      } else {
+        InputDrivesTheOutput { curve: chip_curve(chip: chip, temperature_input: temperature_input) }
+      }
+    }
+  }
+}
+
+fn temperature_inputs_for_output(chip: std.types.List<FanChipRegister>, output: Int) -> std.types.List<TemperatureInputForOutput> {
+  map(extdeps.linux.w83795.w83795_temperature_inputs, t => TemperatureInputForOutput { temperature_input: t, use: temperature_input_use(chip: chip, output: output, temperature_input: t) })
+}

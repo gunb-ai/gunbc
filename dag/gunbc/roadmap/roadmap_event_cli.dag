@@ -399,7 +399,7 @@ type AcceptanceCommandOutcome
   | AcceptanceAlreadyPresent { id: gunbc.roadmap.roadmap_event_log.RoadmapEventId, closes: std.types.List<gunbc.roadmap.roadmap_event_carrier.CarrierSnapshotClose> }
   | AcceptanceCommandRefused { step: String, reason: String, closes: std.types.List<gunbc.roadmap.roadmap_event_carrier.CarrierSnapshotClose> }
 
-fn roadmap_acceptance_command_over(layout: gunbc.roadmap.roadmap_event_carrier.RoadmapEventCarrierLayout, author_ref: gunbc.principal_projection.PrincipalRef, identity: gunbc.planning.piece.MintedIdentity, choice: AcceptanceCommandChoice) -> AcceptanceCommandOutcome {
+fn roadmap_acceptance_command_over(layout: gunbc.roadmap.roadmap_event_carrier.RoadmapEventCarrierLayout, author_ref: gunbc.principal_projection.PrincipalRef, identity: gunbc.planning.piece.MintedIdentity, choice: AcceptanceCommandChoice, mode: gunbc.roadmap.piece_switch.Mode = gunbc.roadmap.piece_switch.mode) -> AcceptanceCommandOutcome {
   let history = gunbc.roadmap.roadmap_event_carrier.roadmap_events_read(layout: layout, identity: identity)
   match history.result {
     gunbc.roadmap.roadmap_event_carrier.EventsReadRefused { identity: _, step, reason } =>
@@ -417,7 +417,7 @@ fn roadmap_acceptance_command_over(layout: gunbc.roadmap.roadmap_event_carrier.R
           operation: roadmap_acceptance_operation_identity_in(history: envelopes, identity: identity, choice: choice) as std.types.NonEmptyStr,
           expected: expected,
         }
-        let applied = gunbc.roadmap.roadmap_issue_command.issue_command_apply(layout: layout, command: roadmap_acceptance_built_command(subject: subject, choice: choice), recorded_at: match gunbc.clock_read.clock_now_probed_at() { Present { value: t } => t as String  Absent => "" })
+        let applied = gunbc.roadmap.roadmap_issue_command.issue_command_apply(layout: layout, command: roadmap_acceptance_built_command(subject: subject, choice: choice), recorded_at: match gunbc.clock_read.clock_now_probed_at() { Present { value: t } => t as String  Absent => "" }, mode: mode)
         match applied.result {
           gunbc.roadmap.roadmap_event_carrier.EventAppended { id, published_as } =>
             AcceptanceAppended { id: id, published_as: published_as, closes: [history.close, applied.close] }

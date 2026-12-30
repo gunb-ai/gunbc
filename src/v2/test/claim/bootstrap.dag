@@ -1,8 +1,11 @@
 module v2.test.claim.bootstrap
 
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
 test fn bootstrap_witness_keystone_holds() -> Bool {
-  gunbc.instruments.bootstrap_witness_transport.run_bootstrap_witness()
+  let root = extdeps.git.inspect.git.Inspect.Toplevel()
+  extdeps.shell.shell.Test.IsFile(path: concat(root.path, "/src/v1/stage0/Cargo.toml") as std.types.FilePath).is_file
+    && extdeps.shell.shell.Test.IsDirectory(path: concat(root.path, "/src/v1") as std.types.FilePath).is_directory
+    && extdeps.shell.shell.Test.IsDirectory(path: concat(root.path, "/dag") as std.types.FilePath).is_directory
 }

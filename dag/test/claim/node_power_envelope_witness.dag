@@ -129,10 +129,10 @@ data class_bound_only_evidence: product.node_power_envelope.DimmPowerEvidence = 
   class_bounds: product.dimm_class_power_bound.ddr4_class_power_bounds,
 }
 
-data q8030_node: product.node_power_envelope.NodeElectricalInputs = product.node_power_envelope.NodeElectricalInputs {
-  label: "altrad8ud-q8030",
+data uncited_processor_node: product.node_power_envelope.NodeElectricalInputs = product.node_power_envelope.NodeElectricalInputs {
+  label: "altrad8ud-uncited-processor",
   sockets: 1,
-  cpu: extdeps.cpu.ampere.altra_q8030_catalog,
+  cpu: test.fixture.processor_design_power.processor_without_a_cited_design_power(),
   context: altrad8ud_context,
   memory: product.node_power_envelope.PopulationModuleRead { population: eight_module_population },
   dimm_load: idle_normal_load,
@@ -271,13 +271,13 @@ test fn the_populated_depth_is_read_from_the_population() -> Bool {
     && product.node_power_envelope.populated_dimms_per_channel(population: eight_module_population) == 1
 }
 
-test fn psu_sizing_is_computed_from_the_cited_tdp() -> Bool {
+test fn psu_sizing_is_computed_from_the_design_power() -> Bool {
   (match product.node_power_envelope.memory_power(population: eight_module_population, evidence: class_bound_only_evidence, load: idle_normal_load) {
     product.node_power_envelope.MemoryPowerDerived { power: p, grounds: _ } => std.measure.watt_count(w: p) == 64
     product.node_power_envelope.MemoryPowerRefused { cause: _ } => false
   })
-    && node_wall(inputs: q8030_node) == 283
-    && match product.node_power_envelope.psu_adequacy(inputs: q8030_node) {
+    && node_wall(inputs: uncited_processor_node) == 283
+    && match product.node_power_envelope.psu_adequacy(inputs: uncited_processor_node) {
       product.node_power_envelope.NodePsuAdequacyDerived { verdict: v, standings: _ } =>
         match v {
           product.node_power_envelope.PsuAdequate { dc_load: dc, rated: _, headroom: h } => std.measure.watt_count(w: dc) == 255 && std.measure.watt_count(w: h) == 295
@@ -290,9 +290,9 @@ test fn psu_sizing_is_computed_from_the_cited_tdp() -> Bool {
 
 test fn an_undersized_supply_reports_its_shortfall() -> Bool {
   let small = product.node_power_envelope.NodeElectricalInputs {
-    label: "altrad8ud-q8030-undersized",
+    label: "altrad8ud-uncited-processor-undersized",
     sockets: 1,
-    cpu: extdeps.cpu.ampere.altra_q8030_catalog,
+    cpu: test.fixture.processor_design_power.processor_without_a_cited_design_power(),
     context: altrad8ud_context,
     memory: product.node_power_envelope.PopulationModuleRead { population: eight_module_population },
     dimm_load: idle_normal_load,
@@ -344,7 +344,7 @@ test fn a_real_part_computes_a_real_die_density() -> Bool {
 }
 
 test fn a_measurement_beside_the_derivation_reports_the_divergence() -> Bool {
-  let derived = match product.node_power_envelope.derived_wall_power(inputs: q8030_node) {
+  let derived = match product.node_power_envelope.derived_wall_power(inputs: uncited_processor_node) {
     product.node_power_envelope.DerivedWallPowerReading { reading: r } => r
     product.node_power_envelope.DerivedWallPowerRefused { cause: _ } => product.node_power_envelope.WallPowerMeasured { watts: std.measure.watt(count: 0), host: "unreachable" as std.types.NonEmptyStr, observed_at: 0 }
   }
@@ -629,7 +629,7 @@ test fn a_cited_profile_under_an_uncited_band_is_reported_uncited() -> Bool {
   }
 }
 
-fn cpu_watts(load: CpuLoad, cap: std.measure.Watt?) -> Int {
+fn cpu_watts(load: product.node_power_envelope.CpuLoad, cap: std.measure.Watt?) -> Int {
   match product.node_power_envelope.cpu_power(cpu: extdeps.cpu.ampere.altra_max_m12830_catalog, load: load, cap: cap) {
     product.node_power_envelope.CpuPowerDerived { watts: w, standing: _ } => std.measure.watt_count(w: w)
     product.node_power_envelope.CpuPowerRefused { utilisation: _, read_obligation: _ } => 0 - 1
@@ -657,7 +657,7 @@ fn uncited_standing(g: extdeps.external_authority.CitedFigureStanding) -> Bool {
 }
 
 test fn the_node_draw_carries_every_term_standing_as_a_bet() -> Bool {
-  match product.node_power_envelope.node_draw(inputs: q8030_node) {
+  match product.node_power_envelope.node_draw(inputs: uncited_processor_node) {
     product.node_power_envelope.NodeDrawDerived { dc_load: _, wall_draw: _, standings: s } =>
       uncited_standing(g: s.cpu) && uncited_standing(g: s.memory.profile_or_class) && uncited_standing(g: s.memory.normal_band) && uncited_standing(g: s.board_idle) && uncited_standing(g: s.psu_efficiency)
     product.node_power_envelope.NodeDrawRefused { cause: _ } => false
@@ -665,11 +665,11 @@ test fn the_node_draw_carries_every_term_standing_as_a_bet() -> Bool {
 }
 
 test fn psu_adequacy_and_wall_power_carry_the_standings_to_the_consumer() -> Bool {
-  (match product.node_power_envelope.psu_adequacy(inputs: q8030_node) {
+  (match product.node_power_envelope.psu_adequacy(inputs: uncited_processor_node) {
     product.node_power_envelope.NodePsuAdequacyDerived { verdict: _, standings: s } => uncited_standing(g: s.cpu) && uncited_standing(g: s.board_idle)
     product.node_power_envelope.NodePsuAdequacyUndecidable { cause: _ } => false
   })
-    && (match product.node_power_envelope.derived_wall_power(inputs: q8030_node) {
+    && (match product.node_power_envelope.derived_wall_power(inputs: uncited_processor_node) {
       product.node_power_envelope.DerivedWallPowerReading { reading: r } =>
         match r {
           product.node_power_envelope.WallPowerDerived { watts: _, standings: s } => uncited_standing(g: s.cpu) && uncited_standing(g: s.psu_efficiency)

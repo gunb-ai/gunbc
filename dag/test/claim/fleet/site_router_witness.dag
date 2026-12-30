@@ -1224,11 +1224,12 @@ test fn witness_an_overlapping_present_network_is_refused_and_not_a_leftover() -
   }
   let i = gunbc.fleet.site_router.inspect_site_router(site: gunbc.fleet.site_router_site.site_router_01, read: read_lan(addresses: ["10.57.165.1/24"], lan: lan))
   let line = gunbc.fleet.site_router.site_router_inspection_line(i: i)
+  let leftovers = leftover_ranges(addrs: ["10.57.165.1/24"], lan: lan)
   let refused = match gunbc.fleet.site_router.decide_site_router(i: i) {
     std.upsert_decision.Refuse { reason: x } => contains(x as String, "collides with the dhcp-network 10.57.165.128/25")
     _ => false
   }
-  refused && contains(line, "DIVERGED") && !contains(line, "leftover(s)")
+  refused && contains(line, "DIVERGED") && !contains(line, "leftover(s)") && !contains(leftovers, "10.57.165.128/25")
 }
 
 test fn witness_a_pool_range_with_a_trailing_dash_is_unread() -> Bool {

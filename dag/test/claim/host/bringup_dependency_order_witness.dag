@@ -72,7 +72,7 @@ test fn an_install_by_virtual_media_needs_no_boot_edge() -> Bool {
 }
 
 test fn a_first_machine_with_no_machine_to_converge_it_is_refused() -> Bool {
-  any(unmet_with(provisioning: gunbc.fleet.fleet_host_backing.provisioning_over_bmc_via_network_boot(), available: without(resource: gunbc.host.bringup_dependency.ConvergeExecutor)), u => u.phase == "prefix:bmc-credential-converge")
+  any(unmet_with(provisioning: gunbc.fleet.fleet_host_backing.provisioning_over_bmc_via_network_boot(), available: without(resource: gunbc.host.bringup_dependency.ConvergeExecutor)), u => u.step == "prefix:bmc-credential-converge")
 }
 
 test fn an_appliance_arrives_with_its_operating_system() -> Bool {
@@ -90,5 +90,5 @@ test fn the_codex_phase_waits_on_the_deployed_checkout_and_nothing_else() -> Boo
   }
   let supplied = concat(gunbc.host.bringup_dependency.established_fleet_resources, [gunbc.host.bringup_dependency.DeployedGunbcCheckout])
   std.algebra.length(gunbc.host.host_assimilation_program.assimilation_program_with(intent: intent, available: supplied).unmet) == 0
-    && all(gunbc.host.host_assimilation_program.assimilation_program_for(intent: intent).unmet, u => u.phase == "P1c:codex-runtime-provision" && u.need.resource == gunbc.host.bringup_dependency.DeployedGunbcCheckout)
+    && all(gunbc.host.host_assimilation_program.assimilation_program_for(intent: intent).unmet, u => u.step == "P1c:codex-runtime-provision" && u.need.resource == gunbc.host.bringup_dependency.DeployedGunbcCheckout)
 }
