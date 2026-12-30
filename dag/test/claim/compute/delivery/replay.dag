@@ -332,8 +332,8 @@ fn w_surveyed(walk: v2.std.demand_walk.Walk<gunbc.compute.remote_build_client.Re
   }
 }
 
-fn w_survey_from_full(request: gunbc.compute.remote_build.RemoteBuildRequest, caller: std.types.EpochSecs?, free_at: std.types.EpochSecs) -> Surveyed {
-  w_surveyed(walk: gunbc.compute.remote_build_client.delivery_survey(request: request, candidates: w_two_hosts(), caller: caller, started: replay_start), now: replay_start, free_at: free_at)
+fn w_survey_from_full(hosts: std.types.List<gunbc.compute.remote_build.RemoteBuildCandidate>, request: gunbc.compute.remote_build.RemoteBuildRequest, caller: std.types.EpochSecs?, free_at: std.types.EpochSecs) -> Surveyed {
+  w_surveyed(walk: gunbc.compute.remote_build_client.delivery_survey(request: request, candidates: hosts, caller: caller, started: replay_start), now: replay_start, free_at: free_at)
 }
 
 test fn a_full_fleet_is_asked_again_and_then_fills_every_worker_that_came_free() -> Bool {
@@ -344,7 +344,8 @@ test fn a_full_fleet_is_asked_again_and_then_fills_every_worker_that_came_free()
       match test.claim.compute.remote_build_client_witness.w_request() {
         std.optional.Absent => false
         std.optional.Present { value: request } => {
-          let freed = w_survey_from_full(request: request, caller: none, free_at: replay_start + 100)
+          let whole = w_survey_from_full(hosts: gunbc.compute.remote_build.remote_build_candidates(), request: request, caller: none, free_at: replay_start + 100)
+          let freed = w_survey_from_full(hosts: w_two_hosts(), request: request, caller: none, free_at: replay_start + 100)
           let run = w_run(request: request, context: context, caller: none, placement: freed.waited.placement, surveyed: freed.waited.capacity)
           let clock = std.optional.Present { value: freed.at }
           let opened: ReplayFlow = v2.std.demand_walk.walk_flow_round(
@@ -353,8 +354,9 @@ test fn a_full_fleet_is_asked_again_and_then_fills_every_worker_that_came_free()
             start: (call, at, _) => w_start(run: run, first: StillBuilding, call: call, now: at), poll: w_poll,
           )
           let played = w_play(run: run, first: StillBuilding, flow: opened, now: freed.at + 10, finished: [])
-          let never = w_survey_from_full(request: request, caller: std.optional.Present { value: replay_start + interval }, free_at: replay_start + 100)
-          count(freed.waited.placement.order) == 2 && freed.at >= replay_start + interval
+          let never = w_survey_from_full(hosts: w_two_hosts(), request: request, caller: std.optional.Present { value: replay_start + interval }, free_at: replay_start + 100)
+          count(whole.waited.placement.order) == count(gunbc.compute.remote_build.remote_build_candidates()) && whole.waited.capacity.waits == 1
+            && count(freed.waited.placement.order) == 2 && freed.at >= replay_start + interval
             && count(opened.running) == 2 && all(w_two_hosts(), c => any(opened.running, job => job.handle.host == c.host))
             && w_served_once_each(played: played) && all(played.results, r => r.capacity.waits == 1)
             && count(never.waited.placement.order) == 0 && never.at < replay_start + interval

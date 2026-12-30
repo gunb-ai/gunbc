@@ -853,11 +853,10 @@ fn remote_build_capacity_wait(step: gunbc.compute.remote_build.RemoteBuildStep, 
                 match deadline {
                   std.optional.Absent => CapacityWaitEnds { ending: CapacityWaitUnclocked, excluded: out }
                   std.optional.Present { value: d } => {
-                    let walk = count(eligible) * (std.measure.second_count(s: gunbc.fleet.fleet_known_hosts_anchor.remote_build_step_budget()) as Int)
-                    if wake + walk <= d {
+                    if remote_build_resend_admitted(now: wake, deadline: d) {
                       CapacityWaitThenRewalk { at: at, wake: wake, eligible: eligible, waiting: waiting, excluded: out }
                     } else {
-                      CapacityWaitEnds { ending: CapacityWaitBoundSpent { wait: std.measure.second(count: pause), detail: join(["the roster was full; a ", std.nat.nat_to_decimal_string(value: pause), " s wait and a ", std.integer.int_to_decimal_string(value: walk), " s walk of ", std.integer.int_to_decimal_string(value: count(eligible)), " eligible host(s) need more than the ", std.integer.int_to_decimal_string(value: d - at), " s left before the deadline, so no further walk is made"], "") }, excluded: out }
+                      CapacityWaitEnds { ending: CapacityWaitBoundSpent { wait: std.measure.second(count: pause), detail: join(["the roster was full; a ", std.nat.nat_to_decimal_string(value: pause), " s wait and one attempt of ", std.nat.nat_to_decimal_string(value: std.measure.second_count(s: gunbc.fleet.fleet_known_hosts_anchor.remote_build_step_budget())), " s need more than the ", std.integer.int_to_decimal_string(value: d - at), " s left before the deadline, so no further walk is made"], "") }, excluded: out }
                     }
                   }
                 }

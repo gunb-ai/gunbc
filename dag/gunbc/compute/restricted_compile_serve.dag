@@ -872,6 +872,8 @@ type RestrictedCompilePreparedSource {
 
 data restricted_compile_source_production_bound: std.measure.Second = gunbc.fleet.fleet_known_hosts_anchor.serving_request_pre_reservation_read
 
+data restricted_compile_source_publish_allowance: std.measure.Second = std.measure.second(count: std.measure.second_count(s: extdeps.realization.materialization_store_local.local_store_hold_wait) + 60)
+
 fn restricted_compile_source_key(request: std.materialization_provider.ArtifactRequest) -> String {
   std.materialization_provider.request_canonical_digest(req: request).hex as String
 }
@@ -923,7 +925,7 @@ fn restricted_compile_source_published(leases: gunbc.compute.compute_producer_le
   match now {
     std.optional.Absent => SourceLeaseLost { detail: "the host clock could not be read, so the lease's term is unknown" }
     std.optional.Present { value: at } =>
-      match gunbc.compute.compute_producer_lease.compute_producer_lease_publish_admission(leases: leases, hold: hold, now: at) {
+      match gunbc.compute.compute_producer_lease.compute_producer_lease_publish_admission(leases: leases, hold: hold, now: at, allowance: restricted_compile_source_publish_allowance) {
         gunbc.compute.compute_producer_lease.ComputeProducerLeasePublishRefused { detail } => SourceLeaseLost { detail: detail }
         gunbc.compute.compute_producer_lease.ComputeProducerLeasePublishAdmitted =>
           match gunbc.compute.restricted_compile_source_subject.restricted_compile_source_subject_commit(store: store, request: request, subject: prepared.subject) {
@@ -969,6 +971,17 @@ fn restricted_compile_source_turn(
   }
 }
 
+fn restricted_compile_source_settled(production: gunbc.compute.prerequisites.Production<RestrictedCompilePreparedSource, gunbc.cli_wire.CliWireResponse>, released: String?) -> gunbc.compute.prerequisites.Production<RestrictedCompilePreparedSource, gunbc.cli_wire.CliWireResponse> {
+  match released {
+    std.optional.Absent => production
+    std.optional.Present { value: why } =>
+      match production {
+        gunbc.compute.prerequisites.Failed { error: _ } => production
+        gunbc.compute.prerequisites.Produced { value, note } => gunbc.compute.prerequisites.Produced { value: value, note: join([note, why, "; "], "") }
+      }
+  }
+}
+
 fn restricted_compile_source_produced(
   read: fn(Bool) -> gunbc.compute.prerequisites.Lookup<RestrictedCompilePreparedSource>,
   lease: fn(Bool) -> RestrictedCompileProducer,
@@ -993,11 +1006,7 @@ fn restricted_compile_source_produced(
             derive: _ => gunbc.compute.prerequisites.Failed { error: response }, publish: publish, remaining: remaining, response: response,
           )
         }
-        SourceTurnEnded { production } =>
-          match released {
-            std.optional.Absent => production
-            std.optional.Present { value: why } => gunbc.compute.prerequisites.Failed { error: restricted_compile_cannot_serve(text: concat("the source subject was settled and then ", why)) }
-          }
+        SourceTurnEnded { production } => restricted_compile_source_settled(production: production, released: released)
       }
     }
     RestrictedCompileProducerOccupied { response } => restricted_compile_source_waited(read: read, lease: lease, derive: derive, publish: publish, remaining: remaining, response: response)

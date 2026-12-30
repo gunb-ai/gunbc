@@ -168,18 +168,16 @@ fn compute_producer_lease_reclaim(leases: ComputeProducerLeases, identity: Strin
   }
 }
 
-data compute_producer_lease_publish_allowance: std.measure.Second = std.measure.second(count: 30)
-
 type ComputeProducerLeasePublish
   = ComputeProducerLeasePublishAdmitted
   | ComputeProducerLeasePublishRefused { detail: String }
 
-fn compute_producer_lease_publish_admission(leases: ComputeProducerLeases, hold: ComputeProducerHold, now: std.types.EpochSecs) -> ComputeProducerLeasePublish {
+fn compute_producer_lease_publish_admission(leases: ComputeProducerLeases, hold: ComputeProducerHold, now: std.types.EpochSecs, allowance: std.measure.Second) -> ComputeProducerLeasePublish {
   match gunbc.durable_exclusive_hold_file_store.observe_file_hold(root: leases.root, key: hold.identity as std.types.NonEmptyStr) {
     std.durable_exclusive_hold.HoldSlotHeld { generation, owner } =>
       if generation != hold.generation || (owner as String) != hold.owner {
         ComputeProducerLeasePublishRefused { detail: "another producer holds the lease" }
-      } else if compute_producer_lease_term_passed(owner: hold.owner, now: now + (std.measure.second_count(s: compute_producer_lease_publish_allowance) as Int)) {
+      } else if compute_producer_lease_term_passed(owner: hold.owner, now: now + (std.measure.second_count(s: allowance) as Int)) {
         ComputeProducerLeasePublishRefused { detail: "the lease's term leaves no time to publish" }
       } else {
         ComputeProducerLeasePublishAdmitted

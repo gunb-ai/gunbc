@@ -132,6 +132,25 @@ test fn a_new_tree_is_derived_and_stored_once_and_the_next_request_reads_the_sto
   })
 }
 
+test fn a_stored_source_is_answered_even_when_the_lease_changes_hands_before_its_release_by_real_execution() -> Bool {
+  w_with(body: (root, request) => {
+    let settled = gunbc.compute.restricted_compile_serve.restricted_compile_source_produced(
+      read: _ => gunbc.compute.prerequisites.Missing,
+      lease: _ => gunbc.compute.restricted_compile_serve.restricted_compile_producer(instance: w_instance(root: root), identity: gunbc.compute.restricted_compile_serve.restricted_compile_source_key(request: request), holder: "/wet/first", term: 600),
+      derive: _ => w_derived(root: root, name: "first"),
+      publish: (leases, hold, prepared) => {
+        let stored = gunbc.compute.restricted_compile_serve.restricted_compile_source_published(leases: leases, hold: hold, now: gunbc.fabric.fabric_event_log_host.now_epoch_seconds(), store: w_serving_store(root: root), request: request, prepared: prepared)
+        if w_taken_over(root: root, request: request, publishes: false) { stored } else { gunbc.compute.restricted_compile_serve.SourcePublishRefused { detail: "not taken over" } }
+      },
+      remaining: 0,
+    )
+    w_stored(root: root, request: request) == ["first"] && match settled {
+      gunbc.compute.prerequisites.Produced { value, note } => value.subject.paths == ["first"] && string_contains(s: note, pattern: "lease")
+      gunbc.compute.prerequisites.Failed { error: _ } => false
+    }
+  })
+}
+
 test fn a_store_that_refuses_the_lookup_stops_the_demand_before_any_derivation_by_real_execution() -> Bool {
   w_with(body: (root, request) => {
     let asked = w_asked(root: root, store: w_store(root: root, scope: gunbc.persistent_instance_roots.Srv2Deploy), request: request, consumer: "first", derive: _ => w_derived(root: root, name: "first"))
@@ -185,7 +204,7 @@ test fn a_lease_publishes_inside_its_term_and_never_after_it_or_without_a_clock_
     std.optional.Absent => false
     std.optional.Present { value: hold } => {
       let after = w_publishes(root: root, request: request, hold: hold, now: std.optional.Present { value: 1000 })
-      let too_late = w_publishes(root: root, request: request, hold: hold, now: std.optional.Present { value: 999 })
+      let too_late = w_publishes(root: root, request: request, hold: hold, now: std.optional.Present { value: 1000 - (std.measure.second_count(s: extdeps.realization.materialization_store_local.local_store_hold_wait) as Int) })
       let unclocked = w_publishes(root: root, request: request, hold: hold, now: none)
       let nothing = w_stored(root: root, request: request) == []
       let within = w_publishes(root: root, request: request, hold: hold, now: std.optional.Present { value: 500 })
