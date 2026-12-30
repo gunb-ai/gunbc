@@ -24,8 +24,7 @@ fn join_key_list_over_rest(token: Secret) -> JoinKeyRows uses net: std.resources
   }
 }
 
-fn join_key_create_over_rest(token: Secret, description: String) -> JoinKeyCreation uses net: std.resources.Network {
-  let policy = gunbc.tailscale_fleet_auth_key.tailscale_fleet_auth_key_policy
+fn join_key_create_over_rest(token: Secret, description: String, policy: extdeps.tailscale.join.TailscaleAuthKeyPolicy = gunbc.tailscale_fleet_auth_key.tailscale_fleet_auth_key_policy) -> JoinKeyCreation uses net: std.resources.Network {
   match extdeps.tailscale.key_api.tailscale.KeyAdmin.CreateAuthKey(
     api_key: token,
     tailnet: extdeps.tailscale.acl_api.tailscale_api_default_tailnet,
@@ -48,10 +47,10 @@ fn join_key_delete_over_rest(token: Secret, key_id: String) -> String? uses net:
   }
 }
 
-fn join_key_api_over_rest() -> JoinKeyApi uses net: std.resources.Network {
+fn join_key_api_over_rest(policy: extdeps.tailscale.join.TailscaleAuthKeyPolicy = gunbc.tailscale_fleet_auth_key.tailscale_fleet_auth_key_policy) -> JoinKeyApi uses net: std.resources.Network {
   JoinKeyApi {
     list: fn(token) { join_key_list_over_rest(token: token) },
-    create: fn(token, description) { join_key_create_over_rest(token: token, description: description) },
+    create: fn(token, description) { join_key_create_over_rest(token: token, description: description, policy: policy) },
     delete: fn(token, key_id) { join_key_delete_over_rest(token: token, key_id: key_id) },
   }
 }
@@ -85,8 +84,12 @@ fn join_key_description(host: product.host_identity.HostIdentity) -> String {
 }
 
 fn join_key_can_still_be_used(key: extdeps.tailscale.key_api.TailscaleKey, host: product.host_identity.HostIdentity) -> Bool {
+  described_key_can_still_be_used(key: key, description: join_key_description(host: host))
+}
+
+fn described_key_can_still_be_used(key: extdeps.tailscale.key_api.TailscaleKey, description: String) -> Bool {
   key.key_type == Present { value: extdeps.tailscale.key_api.tailscale_key_type_auth as String }
-    && key.description == Present { value: join_key_description(host: host) }
+    && key.description == Present { value: description }
     && key.invalid != Present { value: true }
 }
 
@@ -95,12 +98,16 @@ type UnusedJoinKeys
   | UnusedJoinKeysOpen { cause: String }
 
 fn remove_unused_join_keys(api: JoinKeyApi, token: Secret, host: product.host_identity.HostIdentity) -> UnusedJoinKeys {
+  remove_unused_described_keys(api: api, token: token, description: join_key_description(host: host))
+}
+
+fn remove_unused_described_keys(api: JoinKeyApi, token: Secret, description: String) -> UnusedJoinKeys {
   let list = api.list
   let delete = api.delete
   match list(token) {
     JoinKeyRowsUnread { cause: cause } => UnusedJoinKeysOpen { cause: concat("the tailnet's keys could not be listed: ", cause) }
     JoinKeyRowsRead { keys: keys } => {
-      let found = filter(keys, k => join_key_can_still_be_used(key: k, host: host))
+      let found = filter(keys, k => described_key_can_still_be_used(key: k, description: description))
       if count(found) == 0 {
         UnusedJoinKeysGone { removed: 0 }
       } else {
@@ -108,7 +115,7 @@ fn remove_unused_join_keys(api: JoinKeyApi, token: Secret, host: product.host_id
           std.optional.Present { value: cause } => [cause]
           std.optional.Absent => []
         })
-        unused_join_keys_after(found: count(found), refusals: refusals, after: list(token), host: host)
+        unused_join_keys_after(found: count(found), refusals: refusals, after: list(token), description: description)
       }
     }
   }
@@ -118,12 +125,12 @@ fn unused_join_keys_after(
   found: Int,
   refusals: std.types.List<String>,
   after: JoinKeyRows,
-  host: product.host_identity.HostIdentity,
+  description: String,
 ) -> UnusedJoinKeys {
   match after {
     JoinKeyRowsUnread { cause: cause } => UnusedJoinKeysOpen { cause: concat("whether an earlier run's key is deleted could not be read: ", cause) }
     JoinKeyRowsRead { keys: keys } => {
-      let left = count(filter(keys, k => join_key_can_still_be_used(key: k, host: host)))
+      let left = count(filter(keys, k => described_key_can_still_be_used(key: k, description: description)))
       if left == 0 {
         UnusedJoinKeysGone { removed: found }
       } else {
@@ -148,8 +155,8 @@ fn created_join_key_device_creation(key: extdeps.tailscale.key_api.TailscaleCrea
   }
 }
 
-fn created_join_key_refusal(key: extdeps.tailscale.key_api.TailscaleCreatedKey) -> String? {
-  let wanted = map(gunbc.tailscale_fleet_auth_key.tailscale_fleet_auth_key_policy.key_tags, t => t as String)
+fn created_join_key_refusal(key: extdeps.tailscale.key_api.TailscaleCreatedKey, policy: extdeps.tailscale.join.TailscaleAuthKeyPolicy = gunbc.tailscale_fleet_auth_key.tailscale_fleet_auth_key_policy) -> String? {
+  let wanted = map(policy.key_tags, t => t as String)
   match created_join_key_device_creation(key: key) {
     std.optional.Absent => std.optional.Present { value: "the answer does not say what the new key can do" }
     std.optional.Present { value: made } => {
@@ -168,18 +175,22 @@ fn created_join_key_refusal(key: extdeps.tailscale.key_api.TailscaleCreatedKey) 
 }
 
 fn make_join_key(api: JoinKeyApi, token: Secret, host: product.host_identity.HostIdentity) -> JoinKeyMaking {
+  make_described_key(api: api, token: token, description: join_key_description(host: host), policy: gunbc.tailscale_fleet_auth_key.tailscale_fleet_auth_key_policy)
+}
+
+fn make_described_key(api: JoinKeyApi, token: Secret, description: String, policy: extdeps.tailscale.join.TailscaleAuthKeyPolicy) -> JoinKeyMaking {
   let create = api.create
   let list = api.list
-  match create(token, join_key_description(host: host)) {
+  match create(token, description) {
     JoinKeyNotCreated { cause: cause } => JoinKeyNotMade { cause: concat("no join key was made: ", cause) }
     JoinKeyCreated { key: key } => {
-      let refusal = match created_join_key_refusal(key: key) {
+      let refusal = match created_join_key_refusal(key: key, policy: policy) {
         std.optional.Present { value: cause } => std.optional.Present { value: cause }
         std.optional.Absent =>
           match list(token) {
             JoinKeyRowsUnread { cause: cause } => std.optional.Present { value: concat("the new key could not be looked up in the tailnet's list: ", cause) }
             JoinKeyRowsRead { keys: keys } =>
-              if any(keys, k => k.id == key.id && join_key_can_still_be_used(key: k, host: host)) {
+              if any(keys, k => k.id == key.id && described_key_can_still_be_used(key: k, description: description)) {
                 std.optional.Absent
               } else {
                 std.optional.Present { value: "the new key is not in the tailnet's list under this machine's name, so a later run could not find it" }

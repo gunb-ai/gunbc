@@ -1,0 +1,52 @@
+module test.claim.fleet.site_router_join_key_witness
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+fn created(tags: std.types.List<String>, reusable: Bool) -> gunbc.tailscale_join_key.JoinKeyCreation {
+  gunbc.tailscale_join_key.JoinKeyCreated { key: extdeps.tailscale.key_api.TailscaleCreatedKey {
+    id: "kNEW",
+    key: "MATERIAL" as Secret,
+    capabilities: std.optional.Present { value: extdeps.tailscale.key_api.TailscaleKeyCapabilities { devices: std.optional.Present { value: extdeps.tailscale.key_api.TailscaleKeyDevices {
+      create: std.optional.Present { value: extdeps.tailscale.key_api.TailscaleKeyDeviceCreation { reusable: std.optional.Present { value: reusable }, ephemeral: std.optional.Present { value: false }, tags: std.optional.Present { value: tags } } },
+    } } } },
+  } }
+}
+
+fn made(tags: std.types.List<String>, reusable: Bool) -> String {
+  let description = gunbc.fleet.site_router_join_key.site_router_join_key_description(router: gunbc.fleet.fleet_asset_identity.router_stanley)
+  let api = gunbc.tailscale_join_key.JoinKeyApi {
+    list: fn(t) { gunbc.tailscale_join_key.JoinKeyRowsRead { keys: [extdeps.tailscale.key_api.TailscaleKey { id: "kNEW", key_type: std.optional.Present { value: "auth" }, description: std.optional.Present { value: description }, invalid: std.optional.Absent }] } },
+    create: fn(t, d) { if d == "gunbc join router stanley" { created(tags: tags, reusable: reusable) } else { gunbc.tailscale_join_key.JoinKeyNotCreated { cause: "another description" } } },
+    delete: fn(t, id) { std.optional.Absent },
+  }
+  match gunbc.tailscale_join_key.make_described_key(api: api, token: "T" as Secret, description: description, policy: gunbc.fleet.site_router_join_key.site_router_join_key_policy) {
+    gunbc.tailscale_join_key.JoinKeyMade { material: m } => m as String
+    gunbc.tailscale_join_key.JoinKeyNotMade { cause: _ } => "refused"
+  }
+}
+
+test fn a_one_time_key_with_only_the_router_tag_is_used() -> Bool {
+  made(tags: ["tag:site-router"], reusable: false) == "MATERIAL"
+}
+
+test fn a_key_with_a_servers_tag_or_a_reusable_one_is_refused() -> Bool {
+  made(tags: ["tag:ci"], reusable: false) == "refused"
+    && made(tags: ["tag:site-router", "tag:ci"], reusable: false) == "refused"
+    && made(tags: ["tag:site-router"], reusable: true) == "refused"
+}
+
+test fn the_credentials_own_tag_owns_the_router_tag() -> Bool {
+  let owners = flat_map(extdeps.tailscale.acl.operator_tailscale_acl_tag_owners(), r => if r.tag == extdeps.tailscale.acl.tag_site_router { map(r.owners, o => o as String) } else { [] })
+  all(gunbc.tailscale_join_key_credential.tailscale_join_key_client.tags, t => any(owners, o => o == (t as String)))
+}
+
+test fn a_key_is_made_only_when_none_is_stored() -> Bool {
+  (match gunbc.fleet.site_router_join_key.join_key_step(stored: gunbc.fleet.site_router_password.StoredVersionMissing) { gunbc.fleet.site_router_join_key.JoinKeyOwed => true  _ => false })
+    && (match gunbc.fleet.site_router_join_key.join_key_step(stored: gunbc.fleet.site_router_password.StoredVersionPresent) { gunbc.fleet.site_router_join_key.JoinKeyAlreadyStored => true  _ => false })
+    && (match gunbc.fleet.site_router_join_key.join_key_step(stored: gunbc.fleet.site_router_password.StoredVersionUnread { cause: "status 403" as std.types.NonEmptyStr }) { gunbc.fleet.site_router_join_key.JoinKeyStepRefused { cause: _ } => true  _ => false })
+}
+
+test fn each_routers_key_has_its_own_description_within_the_limit() -> Bool {
+  all(gunbc.fleet.site_router_site.site_routers, s => string_length(s: gunbc.fleet.site_router_join_key.site_router_join_key_description(router: s.router)) <= extdeps.tailscale.key_api.tailscale_key_description_max_characters)
+    && gunbc.fleet.site_router_join_key.site_router_join_key_description(router: gunbc.fleet.fleet_asset_identity.router_stanley) != gunbc.fleet.site_router_join_key.site_router_join_key_description(router: gunbc.fleet.fleet_asset_identity.router_brad)
+}

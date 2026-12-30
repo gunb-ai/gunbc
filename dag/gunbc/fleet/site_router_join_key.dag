@@ -1,0 +1,109 @@
+module gunbc.fleet.site_router_join_key
+
+
+data site_router_join_key_policy: extdeps.tailscale.join.TailscaleAuthKeyPolicy = extdeps.tailscale.join.tailscale_auth_key_policy_of(
+  kind: extdeps.tailscale.join.AuthKeyOneOff,
+  approval: std.optional.Absent,
+  key_tags: [extdeps.tailscale.acl.tag_site_router],
+  expires_after: std.measure.second(count: 30 * std.measure.seconds_per_day()),
+)
+
+fn site_router_join_key_description(router: product.placement_supply.PhysicalAssetIdentity) -> String {
+  concat("gunbc join router ", router as String)
+}
+
+type JoinKeyStep
+  = JoinKeyOwed
+  | JoinKeyAlreadyStored
+  | JoinKeyStepRefused { cause: std.types.NonEmptyStr }
+
+fn join_key_step(stored: gunbc.fleet.site_router_password.StoredVersion) -> JoinKeyStep {
+  match stored {
+    gunbc.fleet.site_router_password.StoredVersionPresent => JoinKeyAlreadyStored
+    gunbc.fleet.site_router_password.StoredVersionMissing => JoinKeyOwed
+    gunbc.fleet.site_router_password.StoredVersionUnread { cause: c } => JoinKeyStepRefused { cause: concat("whether a key is already stored could not be read: ", c as String) as std.types.NonEmptyStr }
+  }
+}
+
+fn join_key_receipt_path(router: product.placement_supply.PhysicalAssetIdentity) -> String {
+  join(["target/site-router-", router as String, "-join-key-receipt.txt"], "")
+}
+
+fn join_key_exit(router: product.placement_supply.PhysicalAssetIdentity, line: String, ok: Bool) -> std.process.ProcessExit {
+  let text = join(["router ", router as String, ": ", line], "")
+  let written = extdeps.filesystem.filesystem_io.Filesystem.Write(path: join_key_receipt_path(router: router), content: concat(text, "\n"))
+  if !written.success { std.process.exit_failure(reason: concat(text, "; the receipt could not be written")) }
+  else if ok { std.process.ExitSuccess }
+  else { std.process.exit_failure(reason: text) }
+}
+
+fn mint_named_site_router_join_key(router: String) -> std.process.ProcessExit uses net: std.resources.Network {
+  match gunbc.fleet.site_router_site.site_router_named(router: router) {
+    std.optional.Absent => gunbc.fleet.site_router.site_router_unknown(router: router)
+    std.optional.Present { value: s } => match gunbc.auth.access_token_source.resolve_access_token() {
+      gunbc.auth.access_token_source.AccessTokenUpsertRequired { plan: p } => join_key_exit(router: s.router, line: concat("no key was made: ", gunbc.auth.access_token_source.access_token_upsert_required_reason(plan: p)), ok: false)
+      gunbc.auth.access_token_source.AccessTokenEnsureRefused { reason: r } => join_key_exit(router: s.router, line: concat("no key was made: ", r as String), ok: false)
+      gunbc.auth.access_token_source.AccessTokenReady { token: token } => mint_site_router_join_key(site: s, store_token: token)
+    }
+  }
+}
+
+fn mint_site_router_join_key(site: gunbc.fleet.site_router_site.SiteRouterSite, store_token: Secret) -> std.process.ProcessExit uses net: std.resources.Network {
+  let ref = gunbc.fleet.site_router_credential.site_router_tailscale_auth_key_ref(router: site.router)
+  match join_key_step(stored: gunbc.fleet.site_router_password.read_stored_version(ref: ref, token: store_token)) {
+    JoinKeyAlreadyStored => join_key_exit(router: site.router, line: "nothing to make; a key is already stored", ok: true)
+    JoinKeyStepRefused { cause: c } => join_key_exit(router: site.router, line: concat("no key was made: ", c as String), ok: false)
+    JoinKeyOwed => match gunbc.tailscale_join_key.join_key_credential_open() {
+      gunbc.tailscale_join_key.JoinKeyCredentialNotOpened { cause: c } => join_key_exit(router: site.router, line: concat("no key was made: ", c), ok: false)
+      gunbc.tailscale_join_key.JoinKeyCredentialOpen { token: tailnet_token } => {
+        let api = gunbc.tailscale_join_key.join_key_api_over_rest(policy: site_router_join_key_policy)
+        let description = site_router_join_key_description(router: site.router)
+        match gunbc.tailscale_join_key.remove_unused_described_keys(api: api, token: tailnet_token, description: description) {
+          gunbc.tailscale_join_key.UnusedJoinKeysOpen { cause: c } => join_key_exit(router: site.router, line: concat("no key was made: ", c), ok: false)
+          gunbc.tailscale_join_key.UnusedJoinKeysGone { removed: _ } => match gunbc.tailscale_join_key.make_described_key(api: api, token: tailnet_token, description: description, policy: site_router_join_key_policy) {
+            gunbc.tailscale_join_key.JoinKeyNotMade { cause: c } => join_key_exit(router: site.router, line: c, ok: false)
+            gunbc.tailscale_join_key.JoinKeyMade { material: material } => {
+              let stored = store_site_router_join_key(ref: ref, router: site.router, material: material, token: store_token)
+              match stored {
+                JoinKeyStored => join_key_exit(router: site.router, line: "KEY STORED; it can be used once", ok: true)
+                JoinKeyNotStored { cause: c } => join_key_exit(router: site.router, line: join(["the key was not confirmed as stored: ", c as String, "; ",
+                  match gunbc.tailscale_join_key.remove_unused_described_keys(api: api, token: tailnet_token, description: description) {
+                    gunbc.tailscale_join_key.UnusedJoinKeysGone { removed: _ } => "it was deleted at Tailscale"
+                    gunbc.tailscale_join_key.UnusedJoinKeysOpen { cause: open } => concat("it may still be usable at Tailscale: ", open)
+                  }], ""), ok: false)
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+type JoinKeyStoring
+  = JoinKeyStored
+  | JoinKeyNotStored { cause: std.types.NonEmptyStr }
+
+fn store_site_router_join_key(ref: extdeps.cloud.gcp.secret_ref.SecretRef, router: product.placement_supply.PhysicalAssetIdentity, material: Secret, token: Secret) -> JoinKeyStoring uses net: std.resources.Network {
+  let attempt = concat("site-router-join-key:", router as String) as gunbc.secret_provision.SecretProvisionAttemptIdentity
+  match gunbc.secret_provision_actuator.snapshot_minted_secret(payload: material) {
+    gunbc.secret_provision_actuator.CredentialSnapshotRefused { cause: c } => JoinKeyNotStored { cause: c }
+    gunbc.secret_provision_actuator.CredentialSnapshotRefusedResidueRemains { workspace: w, cause: c } => JoinKeyNotStored { cause: join([c as String, " (a copy may remain at ", w as String, ")"], "") as std.types.NonEmptyStr }
+    gunbc.secret_provision_actuator.CredentialSnapshotTaken { snapshot: snapshot } => match gunbc.secret_provision_actuator.observe_secret_container(project: ref.project, secret_id: ref.secret, token: token) {
+      gunbc.secret_provision_actuator.SecretObservationRefused { cause: c } => JoinKeyNotStored { cause: c }
+      gunbc.secret_provision_actuator.SecretContainerObserved { container: container } => join_key_storing_of(
+        added: gunbc.secret_provision_actuator.add_initial_version(capability: gunbc.secret_provision_actuator.version_add_capability_for_observed_container(container: container, attempt: attempt, snapshot: snapshot), token: token),
+        pinned: ref.version,
+      )
+      gunbc.secret_provision_actuator.SecretContainerAbsent { project: _, secret_id: _ } => match gunbc.secret_provision_actuator.create_secret_for_attempt(attempt: attempt, project: ref.project, secret_id: ref.secret, snapshot: snapshot, token: token) {
+        std.delivery.Answered { answer: gunbc.secret_provision_actuator.SecretCreatedForAttempt { capability: capability }, running: _ } => join_key_storing_of(added: gunbc.secret_provision_actuator.add_initial_version(capability: capability, token: token), pinned: ref.version)
+        other => JoinKeyNotStored { cause: concat("the secret could not be created: ", gunbc.secret_provision_actuator.creation_outcome_name(o: other)) as std.types.NonEmptyStr }
+      }
+    }
+  }
+}
+
+fn join_key_storing_of(added: gunbc.secret_provision_actuator.VersionAdditionOutcome, pinned: std.types.NonEmptyStr) -> JoinKeyStoring {
+  if gunbc.fleet.site_router_password.minted_version_is_pinned(added: added, pinned: pinned) { JoinKeyStored }
+  else { JoinKeyNotStored { cause: join(["not confirmed as version ", pinned as String, " (", gunbc.secret_provision_actuator.addition_outcome_name(o: added), ")"], "") as std.types.NonEmptyStr } }
+}
