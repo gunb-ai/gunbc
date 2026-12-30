@@ -2538,7 +2538,7 @@ fn stale_withdrawal_receipt_after_boot(
   standing: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeStaleStanding,
   answer: gunbc.host.network_install.NetworkInstallJournalCommitAnswer,
 ) -> std.optional.Optional<String> {
-  match withdrawal_of(standing: standing) {
+  match withdrawal_of_withdrawn_client(standing: standing) {
     std.optional.Absent => std.optional.Absent
     std.optional.Present { value: withdrawal } => match after_boot_outcome(
       answer: answer,
@@ -3461,6 +3461,18 @@ fn placement_permitted(reading: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeTr
 
 fn withdrawal_of(standing: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeStaleStanding) -> std.optional.Optional<gunbc.host.network_install.NetworkInstallWithdrawal> {
   gunbc.host.network_install_store.network_install_store_stale_withdrawal(standing: standing, serving: serving_of(standing: standing))
+}
+
+fn withdrawal_of_withdrawn_client(
+  standing: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeStaleStanding,
+) -> std.optional.Optional<gunbc.host.network_install.NetworkInstallWithdrawal> {
+  let serving = serving_of(standing: standing)
+  match gunbc.host.network_install_store.network_install_store_stale_withdrawal(standing: standing, serving: serving) {
+    std.optional.Present { value: withdrawal } => std.optional.Present { value: withdrawal }
+    std.optional.Absent => std.optional.Present {
+      value: gunbc.host.network_install_store.network_install_store_verified_withdrawal(standing: standing, serving: serving),
+    }
+  }
 }
 
 fn permissions_all_on() -> gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeServingPermissions {
