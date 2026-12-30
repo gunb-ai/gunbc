@@ -79,7 +79,7 @@ type SiteRouterLanDeviation
   | LanDhcpNetworkMissing { network: std.types.NonEmptyStr }
   | LanDhcpServerMissing { interface: std.types.NonEmptyStr }
   | LanDhcpServerPoolDiffers { id: String, server: String, reported: String }
-  | LanRangeUnread { kind: std.types.NonEmptyStr, range: String, router_id: std.types.NonEmptyStr }
+  | LanRangeUnread { kind: std.types.NonEmptyStr, range: String, entry_id: std.optional.Optional<std.types.NonEmptyStr> }
   | LanCollision { declared_kind: std.types.NonEmptyStr, declared: String, existing_kind: std.types.NonEmptyStr, existing: String }
 
 type LeaseField = FieldNotNamed | FieldUnread | FieldHost { address: extdeps.network.ipv4.Ipv4Address, text: String }
@@ -251,7 +251,7 @@ fn server_pool(v: extdeps.mikrotik.routeros.RouterOsDhcpServerWire) -> String {
   }
 }
 
-fn site_router_lan_deviations(goal: SiteRouterLanIntent, addresses: std.types.List<extdeps.mikrotik.routeros.RouterOsAddressWire>, observed: SiteRouterLanWire, router_id: std.types.NonEmptyStr) -> std.types.List<SiteRouterLanDeviation> {
+fn site_router_lan_deviations(goal: SiteRouterLanIntent, addresses: std.types.List<extdeps.mikrotik.routeros.RouterOsAddressWire>, observed: SiteRouterLanWire) -> std.types.List<SiteRouterLanDeviation> {
   let on_bridge = filter(addresses, a => a.interface == (goal.bridge as String))
   let address = if any(on_bridge, a => a.address == (goal.address as String)) { [] }
     else { [LanAddressMissing { address: goal.address, interface: goal.bridge }] }
@@ -275,21 +275,24 @@ fn site_router_lan_deviations(goal: SiteRouterLanIntent, addresses: std.types.Li
   let pending = address + pool + network + server
   let unread =
     (filter(on_bridge, a => match parse_range(text: a.address) { std.optional.Absent => true  std.optional.Present { value: _ } => false })
-      |> map(a => LanRangeUnread { kind: "address" as std.types.NonEmptyStr, range: a.address, router_id: router_id }))
+      |> map(a => LanRangeUnread { kind: "address" as std.types.NonEmptyStr, range: a.address, entry_id: std.optional.Present { value: a.id as std.types.NonEmptyStr } }))
     + (filter(observed.networks, n => match parse_range(text: n.address) { std.optional.Absent => true  std.optional.Present { value: _ } => false })
-      |> map(n => LanRangeUnread { kind: "dhcp-network" as std.types.NonEmptyStr, range: n.address, router_id: router_id }))
+      |> map(n => LanRangeUnread { kind: "dhcp-network" as std.types.NonEmptyStr, range: n.address, entry_id: std.optional.Present { value: n.id as std.types.NonEmptyStr } }))
     + (filter(observed.pools, p => !pool_ranges_read(ranges: p.ranges))
-      |> map(p => LanRangeUnread { kind: "pool" as std.types.NonEmptyStr, range: p.ranges, router_id: router_id }))
+      |> map(p => LanRangeUnread { kind: "pool" as std.types.NonEmptyStr, range: p.ranges, entry_id: std.optional.Present { value: p.id as std.types.NonEmptyStr } }))
     + (match pending { std.algebra.Empty => []  _ => filter(addresses, a => a.interface != (goal.bridge as String) && match parse_range(text: a.address) { std.optional.Absent => true  std.optional.Present { value: _ } => false })
-      |> map(a => LanRangeUnread { kind: "address" as std.types.NonEmptyStr, range: a.address, router_id: router_id }) })
-  let collisions = site_router_lan_collisions(goal: goal, addresses: addresses, observed: observed, router_id: router_id)
+      |> map(a => LanRangeUnread { kind: "address" as std.types.NonEmptyStr, range: a.address, entry_id: std.optional.Present { value: a.id as std.types.NonEmptyStr } }) })
+  let collisions = site_router_lan_collisions(goal: goal, addresses: addresses, observed: observed)
   pending + unread + collisions
 }
 
-data router_id_digits: std.types.List<String> = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9"]
+data entry_id_hex_digits: std.types.List<String> = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "a", "b", "c", "d", "e", "f", "A", "B", "C", "D", "E", "F"]
 
-fn checked_router_id(text: String) -> std.optional.Optional<std.types.NonEmptyStr> {
-  if any(router_id_digits, x => any(router_id_digits, y => text == concat("router-", concat(x, y)))) { std.optional.Present { value: text as std.types.NonEmptyStr } } else { std.optional.Absent }
+fn entry_id_is_readable(text: String) -> Bool {
+  match split(s: text, delimiter: "") {
+    std.algebra.Cons { head: star, tail: rest } => star == "*" && match rest { std.algebra.Cons { head: _, tail: _ } => all(rest, ch => any(entry_id_hex_digits, h => h == ch))  std.algebra.Empty => false }
+    std.algebra.Empty => false
+  }
 }
 
 fn render_cidr(text: String) -> std.optional.Optional<String> {
@@ -346,7 +349,7 @@ fn lan_collisions_between(declared: std.types.List<LanItem>, foreign: std.types.
     if lan_items_overlap(d: d, f: f) { [LanCollision { declared_kind: d.kind, declared: d.rendered, existing_kind: f.kind, existing: f.rendered }] } else { [] }))
 }
 
-fn site_router_lan_collisions(goal: SiteRouterLanIntent, addresses: std.types.List<extdeps.mikrotik.routeros.RouterOsAddressWire>, observed: SiteRouterLanWire, router_id: std.types.NonEmptyStr) -> std.types.List<SiteRouterLanDeviation> {
+fn site_router_lan_collisions(goal: SiteRouterLanIntent, addresses: std.types.List<extdeps.mikrotik.routeros.RouterOsAddressWire>, observed: SiteRouterLanWire) -> std.types.List<SiteRouterLanDeviation> {
   let da = lan_item_cidr(kind: "address" as std.types.NonEmptyStr, text: goal.address as String)
   let dn = lan_item_cidr(kind: "dhcp-network" as std.types.NonEmptyStr, text: goal.network as String)
   let dp = match goal.pool_ranges {
@@ -355,11 +358,11 @@ fn site_router_lan_collisions(goal: SiteRouterLanIntent, addresses: std.types.Li
   }
   let declared_items = lan_readables([da, dn, dp])
   let declared_unread =
-    (match da { std.optional.Absent => [LanRangeUnread { kind: "address" as std.types.NonEmptyStr, range: goal.address as String, router_id: router_id }]  std.optional.Present { value: _ } => [] })
-    + (match dn { std.optional.Absent => [LanRangeUnread { kind: "dhcp-network" as std.types.NonEmptyStr, range: goal.network as String, router_id: router_id }]  std.optional.Present { value: _ } => [] })
+    (match da { std.optional.Absent => [LanRangeUnread { kind: "address" as std.types.NonEmptyStr, range: goal.address as String, entry_id: std.optional.Absent }]  std.optional.Present { value: _ } => [] })
+    + (match dn { std.optional.Absent => [LanRangeUnread { kind: "dhcp-network" as std.types.NonEmptyStr, range: goal.network as String, entry_id: std.optional.Absent }]  std.optional.Present { value: _ } => [] })
     + (match goal.pool_ranges {
         std.optional.Absent => []
-        std.optional.Present { value: ranges } => match dp { std.optional.Absent => [LanRangeUnread { kind: "pool" as std.types.NonEmptyStr, range: ranges as String, router_id: router_id }]  std.optional.Present { value: _ } => [] }
+        std.optional.Present { value: ranges } => match dp { std.optional.Absent => [LanRangeUnread { kind: "pool" as std.types.NonEmptyStr, range: ranges as String, entry_id: std.optional.Absent }]  std.optional.Present { value: _ } => [] }
       })
   let foreign_addr_items = lan_readables(map(filter(addresses, a => !(a.address == (goal.address as String) && a.interface == (goal.bridge as String))), a => lan_item_cidr(kind: "address" as std.types.NonEmptyStr, text: a.address)))
   let foreign_net_items = lan_readables(map(filter(observed.networks, n => n.address != (goal.network as String)), n => lan_item_cidr(kind: "dhcp-network" as std.types.NonEmptyStr, text: n.address)))
