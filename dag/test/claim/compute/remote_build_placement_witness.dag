@@ -217,15 +217,18 @@ test fn a_measuring_host_is_never_placed_by_a_walk_even_with_the_most_free_seats
   match w_request() {
     std.optional.Absent => false
     std.optional.Present { value: request } => {
-      let surveyed = gunbc.compute.remote_build_placement.remote_build_survey(
+      let read: fn(gunbc.compute.remote_build.RemoteBuildCandidate, gunbc.compute.remote_build.RemoteBuildCandidate) -> gunbc.compute.remote_build_placement.RemoteBuildSurveyed = (_, c) => if c.host == gunbc.fleet.fleet_host_identity.operator_host_e2d4b7 {
+        gunbc.compute.remote_build_placement.SurveyedReady { ready: gunbc.compute.remote_build_placement.RemoteBuildReadyHost { candidate: c, reading: gunbc.compute.remote_build_wire.RemoteBuildSeatReading { held: 0, seats: 8 }, setup: gunbc.compute.remote_build_wire.SetupStandingHolds } }
+      } else {
+        w_surveyed_through_the_door(host: c.host, admission: gunbc.compute.remote_build_serve_front_door.DoorAdmitted { held: 1, seats: 2 })
+      }
+      let surveyed = v2.std.demand_walk.walk_settled(walk: gunbc.compute.remote_build_placement.remote_build_survey(
         candidates: [w_candidate(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a), w_candidate(host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7)],
         refuse: c => gunbc.compute.remote_build.remote_build_host_route_placement_on(request: request, host: c.host, restricted: true, work: if c.host == gunbc.fleet.fleet_host_identity.operator_host_e2d4b7 { supplied_measuring } else { gunbc.compute.restricted_compile_time_rule.restricted_compile_host_work(host: c.host) }),
-        probe: c => if c.host == gunbc.fleet.fleet_host_identity.operator_host_e2d4b7 {
-          gunbc.compute.remote_build_placement.SurveyedReady { ready: gunbc.compute.remote_build_placement.RemoteBuildReadyHost { candidate: c, reading: gunbc.compute.remote_build_wire.RemoteBuildSeatReading { held: 0, seats: 8 }, setup: gunbc.compute.remote_build_wire.SetupStandingHolds } }
-        } else {
-          w_surveyed_through_the_door(host: c.host, admission: gunbc.compute.remote_build_serve_front_door.DoorAdmitted { held: 1, seats: 2 })
-        },
-      )
+        probe: c => c,
+        read: read,
+        surveyed: [], now: none,
+      ), clock: _ => none, nap: _ => false, perform: c => c)
       let placed = gunbc.compute.remote_build_placement.remote_build_placement_order(surveyed: surveyed)
       measuring && !rostered_measuring
         && w_order_hosts(p: placed) == [gunbc.fleet.fleet_host_identity.operator_host_74c35a as String]

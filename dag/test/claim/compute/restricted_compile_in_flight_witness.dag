@@ -25,6 +25,7 @@ fn client_reading(response: gunbc.cli_wire.CliWireResponse) -> gunbc.compute.rem
 
 fn answered(admission: gunbc.compute.restricted_compile_serve.RestrictedCompileProducerAdmission) -> gunbc.compute.remote_build.RemoteBuildHostAnswer? {
   match admission {
+    gunbc.compute.restricted_compile_serve.RestrictedCompileProducerInFlight { response } => client_reading(response: response)
     gunbc.compute.restricted_compile_serve.RestrictedCompileProducerAnswered { response } => client_reading(response: response)
     gunbc.compute.restricted_compile_serve.RestrictedCompileProducerAdmitted { hold: _ } => none
   }
@@ -33,6 +34,7 @@ fn answered(admission: gunbc.compute.restricted_compile_serve.RestrictedCompileP
 fn admitted_identity(admission: gunbc.compute.restricted_compile_serve.RestrictedCompileProducerAdmission) -> String {
   match admission {
     gunbc.compute.restricted_compile_serve.RestrictedCompileProducerAdmitted { hold } => hold.identity
+    gunbc.compute.restricted_compile_serve.RestrictedCompileProducerInFlight { response: _ } => ""
     gunbc.compute.restricted_compile_serve.RestrictedCompileProducerAnswered { response: _ } => ""
   }
 }
