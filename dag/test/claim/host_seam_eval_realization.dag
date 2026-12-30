@@ -751,7 +751,7 @@ test fn a_single_host_row_selects_the_realization_and_a_single_modeled_row_does_
   case_a_single_host_row_selects_the_realization_and_a_single_modeled_row_does_not()
 }
 
-test fn dynamic_call_to_unrostered_callee_refuses_at_the_callee_by_binding_lookup_miss_holds() -> Bool {
+test fn dynamic_call_to_unrostered_callee_refuses_at_the_callee_grounding_not_derived_holds() -> Bool {
   let callee = test.claim.host_seam_eval_realization.unrostered_callee()
   let arrow = test.claim.host_seam_eval_realization.seam_arrow(
     param_type: test.claim.host_seam_eval_realization.bytes_carrier_type(),
@@ -763,7 +763,7 @@ test fn dynamic_call_to_unrostered_callee_refuses_at_the_callee_by_binding_looku
     args: [test.claim.host_seam_eval_realization.bytes_carrier_value(octets: [104])]
   ) {
     v2.std.diagnostic.Rejected { diagnostics: d } =>
-      d.head.reason == ^eval_rejected_runtime_binding_lookup_miss
+      d.head.reason == ^infer_grounding_not_derived
         && d.head.at == v2.std.diagnostic.node_locus(node: callee)
     v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
   }
