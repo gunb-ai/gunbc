@@ -46,12 +46,12 @@ fn need_provision<N, R>(
   }
 }
 
-fn unmet_needs<N, R>(
+fn provision_walk<N, R>(
   steps: std.types.List<ProvisionStep<N, R>>,
   available: std.types.List<R>,
   resource_of: fn(N) -> R,
   eq: fn(R, R) -> Bool,
-) -> std.types.List<UnmetNeed<N>> {
+) -> ProvisionWalk<N, R> {
   fold(
     steps,
     init: ProvisionWalk { held: available, withdrawn: [], unmet: [] },
@@ -76,7 +76,16 @@ fn unmet_needs<N, R>(
         ),
       ),
     },
-  ).unmet
+  )
+}
+
+fn unmet_needs<N, R>(
+  steps: std.types.List<ProvisionStep<N, R>>,
+  available: std.types.List<R>,
+  resource_of: fn(N) -> R,
+  eq: fn(R, R) -> Bool,
+) -> std.types.List<UnmetNeed<N>> {
+  provision_walk(steps: steps, available: available, resource_of: resource_of, eq: eq).unmet
 }
 
 fn need_provision_line(provision: NeedProvision) -> String {

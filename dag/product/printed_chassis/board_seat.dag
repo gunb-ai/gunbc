@@ -64,14 +64,22 @@ fn lock_post(l:product.printed_chassis.cassette_layout.CassetteLayout,k:product.
   product.printed_chassis.board_mechanical_reference.LockScrewReadingBeyondArithmetic {largest_nm:_}=>[]
  }
 }
-data lock_position_allowance:std.measure.Micrometer = std.measure.micrometer(count:200)
-fn position_spread_nm(xl:Int,xh:Int,yl:Int,yh:Int) -> Int {let x=xh-xl let y=yh-yl if x>y {x} else {y}}
+data lock_radial_allowance:std.measure.Micrometer = std.measure.micrometer(count:200)
+fn farther(low:Int,high:Int) -> Int {
+ let at=(low+high)/2000*1000
+ let a=at-low let b=high-at
+ if a>b {a} else {b}
+}
+fn post_reaches(xl:Int,xh:Int,yl:Int,yh:Int,allowance_nm:Int) -> Bool {
+ let x=farther(low:xl,high:xh) let y=farther(low:yl,high:yh)
+ allowance_nm>=0 && x<=allowance_nm && y<=allowance_nm && x*x+y*y<=allowance_nm*allowance_nm
+}
 fn unsettled_pads(r:product.printed_chassis.board_mechanical_reference.MeasuredMountReading,entry_high_nm:Int) -> std.types.List<String> {
- map(filter(r.points,q=>position_spread_nm(xl:q.from_left_low_nm,xh:q.from_left_high_nm,yl:q.from_front_low_nm,yh:q.from_front_high_nm)>um(m:pad_diameter)*1000-entry_high_nm),q=>q.label as String)
+ map(filter(r.points,q=>!post_reaches(xl:q.from_left_low_nm,xh:q.from_left_high_nm,yl:q.from_front_low_nm,yh:q.from_front_high_nm,allowance_nm:(um(m:pad_diameter)*1000-entry_high_nm)/2)),q=>q.label as String)
 }
 fn unsettled_locks(locks:std.types.List<product.printed_chassis.board_mechanical_reference.MeasuredLockScrew>) -> std.types.List<String> {
  map(filter(locks,k=>match k.position {
-  product.printed_chassis.board_mechanical_reference.LockScrewPositionFromSurveyedEdges {placement:_,assignment:_,contact:_,from_left_low_nm:xl,from_left_high_nm:xh,from_front_low_nm:yl,from_front_high_nm:yh}=>position_spread_nm(xl:xl,xh:xh,yl:yl,yh:yh)>2*um(m:lock_position_allowance)*1000
+  product.printed_chassis.board_mechanical_reference.LockScrewPositionFromSurveyedEdges {placement:_,assignment:_,contact:_,from_left_low_nm:xl,from_left_high_nm:xh,from_front_low_nm:yl,from_front_high_nm:yh}=>!post_reaches(xl:xl,xh:xh,yl:yl,yh:yh,allowance_nm:um(m:lock_radial_allowance)*1000)
   product.printed_chassis.board_mechanical_reference.LockScrewTriangleInfeasible {diagonal_high_nm:_,perpendicular_low_nm:_}=>true
   product.printed_chassis.board_mechanical_reference.LockScrewReadingBeyondArithmetic {largest_nm:_}=>true
  }),k=>k.silkscreen as String)

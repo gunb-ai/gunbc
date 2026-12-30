@@ -151,20 +151,23 @@ fn collins_settled_to(pad_spread_nm:Int,lock_spread_nm:Int) -> product.printed_c
 fn seat_refusal(seat:product.printed_chassis.board_seat.BoardSeat) -> String {
  match seat {product.printed_chassis.board_seat.BoardSeatRefused {cause:c}=>c as String product.printed_chassis.board_seat.BoardSeatReady {geometry:_}=>""}
 }
-test fn a_survey_looser_than_its_posts_is_refused_and_names_the_mounts() -> Bool {
- let live=seat_refusal(seat:product.printed_chassis.board_seat.seat_for(profile:product.printed_chassis.cassette_profiles.mt_collins_profile))
- string_contains(s:live,pattern:"MH14") && string_contains(s:live,pattern:"N1") && !string_contains(s:live,pattern:"MH15")
+fn lands(x:Int,y:Int) -> Bool {product.printed_chassis.board_seat.post_reaches(xl:10000000-x,xh:10000000+x,yl:20000000-y,yh:20000000+y,allowance_nm:975000)}
+test fn a_post_is_judged_by_its_farthest_corner() -> Bool {
+ lands(x:975000,y:0) && !lands(x:975001,y:0) && lands(x:585000,y:780000) && !lands(x:586000,y:780000) && !lands(x:922000,y:500000)
+}
+test fn a_rounded_post_centre_counts_against_its_allowance() -> Bool {
+ product.printed_chassis.board_seat.post_reaches(xl:10000000,xh:10001000,yl:0,yh:0,allowance_nm:1000) && !product.printed_chassis.board_seat.post_reaches(xl:10000000,xh:10001000,yl:0,yh:0,allowance_nm:999)
 }
 test fn a_loose_pad_is_refused_without_blaming_the_locks() -> Bool {
- let pads=seat_refusal(seat:collins_settled_to(pad_spread_nm:3000000,lock_spread_nm:400000))
+ let pads=seat_refusal(seat:collins_settled_to(pad_spread_nm:3000000,lock_spread_nm:282000))
  string_contains(s:pads,pattern:"MH15") && !string_contains(s:pads,pattern:"N1")
 }
 test fn a_loose_lock_is_refused_without_blaming_the_pads() -> Bool {
- let locks=seat_refusal(seat:collins_settled_to(pad_spread_nm:0,lock_spread_nm:402000))
+ let locks=seat_refusal(seat:collins_settled_to(pad_spread_nm:0,lock_spread_nm:284000))
  string_contains(s:locks,pattern:"N1") && !string_contains(s:locks,pattern:"MH15")
 }
 test fn a_survey_as_close_as_its_posts_need_is_seated() -> Bool {
- match collins_settled_to(pad_spread_nm:1000000,lock_spread_nm:400000) {product.printed_chassis.board_seat.BoardSeatReady {geometry:_}=>true product.printed_chassis.board_seat.BoardSeatRefused {cause:_}=>false}
+ match collins_settled_to(pad_spread_nm:1000000,lock_spread_nm:282000) {product.printed_chassis.board_seat.BoardSeatReady {geometry:_}=>true product.printed_chassis.board_seat.BoardSeatRefused {cause:_}=>false}
 }
 test fn a_closely_read_collins_tray_has_its_own_print_inventory_and_clear_docks() -> Bool {
  match product.printed_chassis.tray_review.selection(profile:collins_settled_profile(pad_spread_nm:0,lock_spread_nm:0)) {

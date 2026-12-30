@@ -17,7 +17,8 @@ type SiteHazard
   | Pollen
   | Dust
   | Intruders
-  | PowerSurge
+  | MainsSurge
+  | AntennaSurge
   | ReturningWarmAir
 
 fn site_hazard_label(hazard: SiteHazard) -> std.types.NonEmptyStr {
@@ -37,7 +38,8 @@ fn site_hazard_label(hazard: SiteHazard) -> std.types.NonEmptyStr {
     Pollen => "pollen"
     Dust => "dust"
     Intruders => "intruders"
-    PowerSurge => "power surge"
+    MainsSurge => "surge on the power line"
+    AntennaSurge => "surge on the antenna line"
     ReturningWarmAir => "returning warm air"
   }
 }
@@ -93,7 +95,8 @@ data site_hazards: std.types.List<HazardReach> = [
   HazardReach { hazard: Pollen, faces: [JointFace, DoorFace, IntakeFace, ExhaustFace, CableFace] },
   HazardReach { hazard: Dust, faces: [JointFace, DoorFace, IntakeFace, ExhaustFace, CableFace] },
   HazardReach { hazard: Intruders, faces: [WallFace, RoofFace, DoorFace, IntakeFace, ExhaustFace] },
-  HazardReach { hazard: PowerSurge, faces: [CableFace] },
+  HazardReach { hazard: MainsSurge, faces: [CableFace] },
+  HazardReach { hazard: AntennaSurge, faces: [CableFace] },
   HazardReach { hazard: ReturningWarmAir, faces: [ServerWallFace] },
 ]
 
@@ -160,11 +163,16 @@ type UpkeepTiming
   = EveryMonths { months: std.nat.Nat }
   | WhenFilterLoads { longest: std.nat.Nat }
 
+type UpkeepScope
+  = OnceASite
+  | InEachBay
+
 type Upkeep {
   task: std.types.NonEmptyStr
   timing: UpkeepTiming
-  minutes_each_bay: std.nat.Nat
-  supplies_each_bay: std.measure.UsdWholeDollars
+  scope: UpkeepScope
+  minutes: std.nat.Nat
+  supplies: std.measure.UsdWholeDollars
 }
 
 type PartUpkeep
@@ -198,6 +206,13 @@ fn task_interval(task: Upkeep, filter: FilterLife, visit_months: std.nat.Nat) ->
   }
   let visits = visits_before(months: wanted, visit_months: visit_months)
   if visits == 0 { DueBetweenVisits { months: wanted } } else { DueEvery { months: visits * visit_months } }
+}
+
+fn upkeep_places(scope: UpkeepScope, bays: std.nat.Nat) -> std.nat.Nat {
+  match scope {
+    OnceASite => 1
+    InEachBay => bays
+  }
 }
 
 type UpkeepYear {
@@ -234,8 +249,8 @@ fn upkeep_plan(tasks: std.types.List<Upkeep>, filter: FilterLife, visit_months: 
         DueBetweenVisits { months: _ } => acc
         DueEvery { months: m } => UpkeepYear {
           visits: acc.visits,
-          minutes: acc.minutes + ceil_div(a: t.minutes_each_bay * bays * months_per_year, b: m),
-          supplies: std.measure.measure_add(acc.supplies, std.measure.usd_whole_dollars(count: ceil_div(a: std.measure.usd_whole_dollars_count(m: t.supplies_each_bay) * bays * months_per_year, b: m))),
+          minutes: acc.minutes + ceil_div(a: t.minutes * upkeep_places(scope: t.scope, bays: bays) * months_per_year, b: m),
+          supplies: std.measure.measure_add(acc.supplies, std.measure.usd_whole_dollars(count: ceil_div(a: std.measure.usd_whole_dollars_count(m: t.supplies) * upkeep_places(scope: t.scope, bays: bays) * months_per_year, b: m))),
         }
       }) }
   }

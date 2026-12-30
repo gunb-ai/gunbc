@@ -13,6 +13,18 @@ type HandReach {
   highest: std.measure.Micrometer
 }
 
+type SwapRoom {
+  reach: HandReach
+  person: std.measure.Micrometer
+  behind: std.measure.Micrometer
+}
+
+type SiteFeeder {
+  continuous: std.measure.VoltAmpere
+  power_factor: std.measure.Percent
+  overhead: std.measure.Percent
+}
+
 type AirDrive {
   resistance: std.measure.Pascal
   fan_efficiency: std.measure.Percent
@@ -24,6 +36,8 @@ type SiteDesign {
   size: product.equipment_site.SiteSize
   average: std.measure.Watt
   shape: BayShape
+  swap: SwapRoom
+  feeder: SiteFeeder
   slot: product.equipment_dock.SlotModule
   air: product.equipment_site.AirPath
   drive: AirDrive
@@ -31,6 +45,27 @@ type SiteDesign {
   dust: std.measure.Measure<std.measure.Density, std.measure.Nano, std.nat.Nat>
   ground: product.equipment_site.BayGround
   visit_months: std.nat.Nat
+}
+
+fn feeder_real_power(feeder: SiteFeeder) -> std.measure.Watt? {
+  match product.rack_power.real_power_at(apparent: feeder.continuous, power_factor: feeder.power_factor) {
+    product.rack_power.PowerReady { value: w } => std.optional.Present { value: w }
+    product.rack_power.PowerRefused { cause: _ } => none
+  }
+}
+
+fn whole_site_draw(feeder: SiteFeeder, servers: std.measure.Watt) -> std.measure.Watt {
+  std.measure.measure_scale_fraction_ceil(servers, std.measure.percent_count(p: feeder.overhead), 100)
+}
+
+fn feeder_server_power(feeder: SiteFeeder) -> std.measure.Watt? {
+  let overhead = std.measure.percent_count(p: feeder.overhead)
+  if overhead == 0 { none } else {
+    match feeder_real_power(feeder: feeder) {
+      std.optional.Absent => none
+      std.optional.Present { value: w } => std.optional.Present { value: std.measure.watt(count: std.measure.watt_count(w: w) * 100 / overhead) }
+    }
+  }
 }
 
 fn bay_flow(design: SiteDesign, heat: std.measure.Watt) -> std.measure.MillilitrePerSecond? {
@@ -69,7 +104,7 @@ fn fan_power(drive: AirDrive, flow: std.measure.MillilitrePerSecond) -> std.meas
 }
 
 fn site_fan_power(design: SiteDesign) -> std.measure.Watt? {
-  match bay_flow(design: design, heat: product.equipment_site.site_peak(size: design.size)) {
+  match bay_flow(design: design, heat: design.size.peak) {
     std.optional.Absent => none
     std.optional.Present { value: f } => match fan_power(drive: design.drive, flow: f) {
       std.optional.Absent => none
@@ -78,28 +113,25 @@ fn site_fan_power(design: SiteDesign) -> std.measure.Watt? {
   }
 }
 
-fn bay_room(design: SiteDesign) -> product.equipment_dock.DockRoom {
-  product.equipment_dock.DockRoom {
-    length: design.shape.width,
-    width: std.measure.measure_add(std.measure.measure_add(design.shape.cool_room, design.slot.depth), design.shape.warm_room),
-    end_clearance: std.measure.micrometer(count: 0),
-    wall_clearance: design.shape.warm_room,
-    aisle: design.shape.cool_room,
-  }
+fn slots_across(width: std.measure.Micrometer, slot: product.equipment_dock.SlotModule) -> std.nat.Nat {
+  std.measure.measure_fit_count_floor(width, slot.width)
 }
 
 fn bay_slots(design: SiteDesign) -> std.nat.Nat {
-  match product.equipment_dock.dock_row(room: bay_room(design: design), module: design.slot) {
-    product.equipment_dock.DockRowFits { modules: n, aisle: _ } => n
-    product.equipment_dock.DockAisleTooNarrow { short_by: _ } => 0
-    product.equipment_dock.DockModuleHasNoWidth => 0
-  }
+  if std.measure.measure_le(std.measure.measure_add(design.slot.depth, design.swap.person), design.shape.cool_room)
+    && std.measure.measure_le(design.swap.behind, design.shape.warm_room) {
+    slots_across(width: design.shape.width, slot: design.slot)
+  } else { no_slots }
 }
+
+data no_slots: std.nat.Nat = 0
 
 type RequirementTest
   = LayersGive { resources: std.types.List<product.equipment_site.SiteResource> }
   | EveryPathGuarded
-  | SlotsInReach { reach: HandReach }
+  | SwapHasRoom
+  | FeederCarriesAll
+  | InletStaysCool
   | FilterSpeedAtMost { limit: std.measure.MicrometrePerSecond }
   | VisitsAtMost { visits: std.nat.Nat }
   | BayStaysPut
@@ -115,8 +147,15 @@ type RequirementStanding
   | RequirementMissing { resources: std.types.List<product.equipment_site.SiteResource> }
   | PathsAllGuarded { paths: std.nat.Nat }
   | PathsLeftOpen { paths: std.types.List<product.site_envelope.HazardPath> }
-  | SlotsReached { lowest: std.measure.Micrometer, highest: std.measure.Micrometer }
-  | SlotsOutOfReach { lowest: std.measure.Micrometer, highest: std.measure.Micrometer }
+  | SwapClear { slots: std.nat.Nat, lowest: std.measure.Micrometer, highest: std.measure.Micrometer }
+  | SwapOutOfReach { lowest: std.measure.Micrometer, highest: std.measure.Micrometer }
+  | SwapHasNoRoom
+  | FeederWithin { draw: std.measure.Watt, carries: std.measure.Watt }
+  | FeederOver { draw: std.measure.Watt, carries: std.measure.Watt }
+  | FeederUnrated
+  | CoolAllYear { inlet: std.measure.Celsius }
+  | CoolBelow { outdoor: std.measure.Celsius, hottest_inlet: std.measure.Celsius }
+  | AirNotDriven
   | FilterSlowEnough { speed: std.measure.MicrometrePerSecond }
   | FilterTooFast { speed: std.measure.MicrometrePerSecond }
   | FilterHasNoAir
@@ -128,6 +167,7 @@ type RequirementStanding
 
 type RequirementVerdict
   = RequirementHolds
+  | RequirementHoldsInPart
   | RequirementFails
   | RequirementOpen
 
@@ -137,8 +177,15 @@ fn requirement_verdict(standing: RequirementStanding) -> RequirementVerdict {
     RequirementMissing { resources: _ } => RequirementFails
     PathsAllGuarded { paths: _ } => RequirementHolds
     PathsLeftOpen { paths: _ } => RequirementFails
-    SlotsReached { lowest: _, highest: _ } => RequirementHolds
-    SlotsOutOfReach { lowest: _, highest: _ } => RequirementFails
+    SwapClear { slots: _, lowest: _, highest: _ } => RequirementHolds
+    SwapOutOfReach { lowest: _, highest: _ } => RequirementFails
+    SwapHasNoRoom => RequirementFails
+    FeederWithin { draw: _, carries: _ } => RequirementHolds
+    FeederOver { draw: _, carries: _ } => RequirementFails
+    FeederUnrated => RequirementFails
+    CoolAllYear { inlet: _ } => RequirementHolds
+    CoolBelow { outdoor: _, hottest_inlet: _ } => RequirementHoldsInPart
+    AirNotDriven => RequirementFails
     FilterSlowEnough { speed: _ } => RequirementHolds
     FilterTooFast { speed: _ } => RequirementFails
     FilterHasNoAir => RequirementFails
@@ -162,7 +209,8 @@ fn resource_givers(layers: std.types.List<product.equipment_site.SiteLayer>, res
 fn requirement_standing(design: SiteDesign, requirement: SiteRequirement) -> RequirementStanding {
   match requirement.test_by {
     LayersGive { resources: rs } => {
-      let missing = filter(rs, r => !any(design.layers, l => any(l.step.provides, x => x == r)))
+      let held = product.equipment_site.site_walk(layers: design.layers).held
+      let missing = filter(rs, r => !any(held, x => x == r))
       if std.algebra.length(missing) > 0 { RequirementMissing { resources: missing } } else {
         RequirementGiven { by: resource_givers(layers: design.layers, resources: rs) }
       }
@@ -173,15 +221,33 @@ fn requirement_standing(design: SiteDesign, requirement: SiteRequirement) -> Req
         PathsAllGuarded { paths: std.algebra.length(product.site_envelope.hazard_paths(reaches: design.hazards)) }
       }
     }
-    SlotsInReach { reach: h } => {
+    SwapHasRoom => {
       let top = std.measure.measure_add(design.shape.slot_sill, design.slot.height)
-      if std.measure.measure_le(h.lowest, design.shape.slot_sill) && std.measure.measure_le(top, h.highest) {
-        SlotsReached { lowest: design.shape.slot_sill, highest: top }
-      } else {
-        SlotsOutOfReach { lowest: design.shape.slot_sill, highest: top }
+      let slots = bay_slots(design: design)
+      if slots == 0 { SwapHasNoRoom } else {
+        if std.measure.measure_le(design.swap.reach.lowest, design.shape.slot_sill) && std.measure.measure_le(top, design.swap.reach.highest) {
+          SwapClear { slots: slots, lowest: design.shape.slot_sill, highest: top }
+        } else {
+          SwapOutOfReach { lowest: design.shape.slot_sill, highest: top }
+        }
       }
     }
-    FilterSpeedAtMost { limit: l } => match bay_flow(design: design, heat: product.equipment_site.site_peak(size: design.size)) {
+    FeederCarriesAll => match feeder_real_power(feeder: design.feeder) {
+      std.optional.Absent => FeederUnrated
+      std.optional.Present { value: c } => {
+        let draw = whole_site_draw(feeder: design.feeder, servers: design.size.peak)
+        if std.measure.measure_le(draw, c) { FeederWithin { draw: draw, carries: c } } else { FeederOver { draw: draw, carries: c } }
+      }
+    }
+    InletStaysCool => match site_fan_power(design: design) {
+      std.optional.Absent => AirNotDriven
+      std.optional.Present { value: _ } => match product.equipment_site.outside_air_fit(path: design.air, heat: design.size.peak) {
+        product.equipment_site.OutsideAirSuffices { inlet: i, exhaust: _, flow: _ } => CoolAllYear { inlet: i }
+        product.equipment_site.OutsideAirTooWarm { inlet: i, limit: _, flow: _ } => CoolBelow { outdoor: product.equipment_site.outdoor_limit(path: design.air), hottest_inlet: i }
+        product.equipment_site.OutsideAirHasNoRise => AirNotDriven
+      }
+    }
+    FilterSpeedAtMost { limit: l } => match bay_flow(design: design, heat: design.size.peak) {
       std.optional.Absent => FilterHasNoAir
       std.optional.Present { value: f } => match product.site_envelope.filter_face_speed(bank: design.filter, flow: f) {
         std.optional.Absent => FilterHasNoAir
@@ -205,28 +271,40 @@ fn required_resources(requirements: std.types.List<SiteRequirement>) -> std.type
 }
 
 data site_requirements: std.types.List<SiteRequirement> = [
-  SiteRequirement { label: "hold any server we choose, in one standard slot", test_by: LayersGive { resources: [product.equipment_site.SlotSupport, product.equipment_site.ServerSpace] } },
-  SiteRequirement { label: "give it power and a network", test_by: LayersGive { resources: [product.equipment_site.SlotConnections] } },
-  SiteRequirement { label: "take its heat away for good", test_by: LayersGive { resources: [product.equipment_site.SlotAir, product.equipment_site.HeatRemoval] } },
-  SiteRequirement { label: "keep everything else out", test_by: EveryPathGuarded },
+  SiteRequirement { label: "hold mixed servers, each in one or more standard slots", test_by: LayersGive { resources: [product.equipment_site.SlotSupport, product.equipment_site.ServerSpace] } },
+  SiteRequirement { label: "let one person slide a server onto a cart without lifting it", test_by: SwapHasRoom },
+  SiteRequirement { label: "give each slot power and a network", test_by: LayersGive { resources: [product.equipment_site.SlotConnections] } },
+  SiteRequirement { label: "carry the full load on its feeder", test_by: FeederCarriesAll },
+  SiteRequirement { label: "send warm air out so it cannot come back", test_by: LayersGive { resources: [product.equipment_site.SlotAir, product.equipment_site.HeatRemoval] } },
+  SiteRequirement { label: "keep the servers cool enough to run", test_by: InletStaysCool },
+  SiteRequirement { label: "deliver that air through real filters and servers", test_by: StillToRead { obligation: "the fan curve against clean and full filters, and flow measured at a loaded slot beside an empty one and with the door open" } },
+  SiteRequirement { label: "name a safeguard for every way in", test_by: EveryPathGuarded },
   SiteRequirement { label: "stay put in snow and wind", test_by: BayStaysPut },
-  SiteRequirement { label: "let one person swap a server without lifting it", test_by: SlotsInReach { reach: HandReach { lowest: std.measure.micrometer(count: 500000), highest: std.measure.micrometer(count: 1400000) } } },
-  SiteRequirement { label: "move air slowly, so filters last and fans stay quiet", test_by: FilterSpeedAtMost { limit: std.measure.micrometre_per_second(count: 250000) } },
+  SiteRequirement { label: "move air slowly through the filters", test_by: FilterSpeedAtMost { limit: std.measure.micrometre_per_second(count: 250000) } },
   SiteRequirement { label: "need only a few visits a year", test_by: VisitsAtMost { visits: 4 } },
   SiteRequirement { label: "tell someone elsewhere when it is in trouble", test_by: LayersGive { resources: [product.equipment_site.SiteAlarms] } },
   SiteRequirement { label: "grow without rebuilding", test_by: LayersGive { resources: [product.equipment_site.RemovableEnd] } },
   SiteRequirement { label: "be quiet at the property line", test_by: StillToRead { obligation: "the sound level of the chosen fan and of the loudest server, and the distance to the nearest neighbour" } },
 ]
 
-type SiteStanding
-  = SiteMeets { open: std.nat.Nat }
-  | SiteFallsShort { requirements: std.types.List<std.types.NonEmptyStr> }
+type AssessedRequirement {
+  label: std.types.NonEmptyStr
+  standing: RequirementStanding
+  verdict: RequirementVerdict
+}
 
-fn site_standing(design: SiteDesign, requirements: std.types.List<SiteRequirement>) -> SiteStanding {
-  let failing = filter(requirements, r => requirement_verdict(standing: requirement_standing(design: design, requirement: r)) == RequirementFails)
-  if std.algebra.length(failing) > 0 {
-    SiteFallsShort { requirements: map(failing, r => r.label) }
-  } else {
-    SiteMeets { open: std.algebra.length(filter(requirements, r => requirement_verdict(standing: requirement_standing(design: design, requirement: r)) == RequirementOpen)) }
-  }
+type SiteAssessment {
+  design: SiteDesign
+  requirements: std.types.List<AssessedRequirement>
+}
+
+fn assess_site(design: SiteDesign, requirements: std.types.List<SiteRequirement>) -> SiteAssessment {
+  SiteAssessment { design: design, requirements: map(requirements, r => {
+    let standing = requirement_standing(design: design, requirement: r)
+    AssessedRequirement { label: r.label, standing: standing, verdict: requirement_verdict(standing: standing) }
+  }) }
+}
+
+fn requirements_that(assessment: SiteAssessment, verdict: RequirementVerdict) -> std.types.List<std.types.NonEmptyStr> {
+  map(filter(assessment.requirements, r => r.verdict == verdict), r => r.label)
 }

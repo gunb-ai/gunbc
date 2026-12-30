@@ -141,8 +141,19 @@ fn every(months: std.nat.Nat, task: std.types.NonEmptyStr, minutes: std.nat.Nat,
   product.site_envelope.Upkeep {
     task: task,
     timing: product.site_envelope.EveryMonths { months: months },
-    minutes_each_bay: minutes,
-    supplies_each_bay: std.measure.usd_whole_dollars(count: supplies),
+    scope: product.site_envelope.InEachBay,
+    minutes: minutes,
+    supplies: std.measure.usd_whole_dollars(count: supplies),
+  }
+}
+
+fn once(months: std.nat.Nat, task: std.types.NonEmptyStr, minutes: std.nat.Nat, supplies: std.nat.Nat) -> product.site_envelope.Upkeep {
+  product.site_envelope.Upkeep {
+    task: task,
+    timing: product.site_envelope.EveryMonths { months: months },
+    scope: product.site_envelope.OnceASite,
+    minutes: minutes,
+    supplies: std.measure.usd_whole_dollars(count: supplies),
   }
 }
 
@@ -192,7 +203,7 @@ data access_layer: SiteLayer = site_layer(
   needs: [KnownGround], provides: [TruckAccess], withdraws: [],
   guards: [],
   upkeep: tended(tasks: [
-    every(months: 12, task: "refill ruts in the drive", minutes: 10, supplies: 10),
+    once(months: 12, task: "refill ruts in the drive", minutes: 10, supplies: 10),
   ]),
   costs: [cost_from(scaling: OncePerSite, low: 300, spread: 1200)],
 )
@@ -301,7 +312,7 @@ data door_layer: SiteLayer = site_layer(
     guard(face: product.site_envelope.DoorFace, stops: [product.site_envelope.RainAndSnow, product.site_envelope.OutdoorHeat, product.site_envelope.Rodents, product.site_envelope.Insects, product.site_envelope.Intruders]),
   ],
   upkeep: tended(tasks: [
-    every(months: 12, task: "check the lock, the seal and the bottom sweep", minutes: 5, supplies: 5),
+    once(months: 12, task: "check the lock, the seal and the bottom sweep", minutes: 5, supplies: 5),
   ]),
   costs: [cost_from(scaling: OncePerSite, low: 900, spread: 1100)],
 )
@@ -332,8 +343,9 @@ data filter_wall_layer: SiteLayer = site_layer(
     product.site_envelope.Upkeep {
       task: "replace the filters",
       timing: product.site_envelope.WhenFilterLoads { longest: 12 },
-      minutes_each_bay: 15,
-      supplies_each_bay: std.measure.usd_whole_dollars(count: 160),
+      scope: product.site_envelope.InEachBay,
+      minutes: 15,
+      supplies: std.measure.usd_whole_dollars(count: 160),
     },
   ]),
   costs: [cost_from(scaling: EachBay, low: 250, spread: 350)],
@@ -348,7 +360,7 @@ data cable_entries_layer: SiteLayer = site_layer(
     guard(face: product.site_envelope.CableFace, stops: [product.site_envelope.GroundWater, product.site_envelope.RainAndSnow, product.site_envelope.Rodents, product.site_envelope.Insects]),
   ],
   upkeep: tended(tasks: [
-    every(months: 12, task: "push on every seal and refill loose ones", minutes: 5, supplies: 3),
+    once(months: 12, task: "push on every seal and refill loose ones", minutes: 5, supplies: 3),
   ]),
   costs: [cost_from(scaling: OncePerSite, low: 200, spread: 300)],
 )
@@ -359,7 +371,7 @@ data electrical_layer: SiteLayer = site_layer(
   trade: Electrician,
   needs: [BuriedConduit, WeathertightShell], provides: [BranchPower], withdraws: [],
   guards: [
-    guard(face: product.site_envelope.CableFace, stops: [product.site_envelope.PowerSurge]),
+    guard(face: product.site_envelope.CableFace, stops: [product.site_envelope.MainsSurge]),
   ],
   upkeep: tended(tasks: [
     every(months: 12, task: "trip-test the breakers and read the surge light", minutes: 10, supplies: 0),
@@ -408,7 +420,7 @@ data winter_flap_layer: SiteLayer = site_layer(
     guard(face: product.site_envelope.IntakeFace, stops: [product.site_envelope.Condensation]),
   ],
   upkeep: tended(tasks: [
-    every(months: 12, task: "run the flap through its full travel", minutes: 5, supplies: 0),
+    once(months: 12, task: "run the flap through its full travel", minutes: 5, supplies: 0),
   ]),
   costs: [cost_from(scaling: OncePerSite, low: 300, spread: 500)],
 )
@@ -419,10 +431,10 @@ data network_layer: SiteLayer = site_layer(
   trade: OwnerInstalls,
   needs: [BranchPower, WeathertightShell], provides: [NetworkLink], withdraws: [],
   guards: [
-    guard(face: product.site_envelope.CableFace, stops: [product.site_envelope.PowerSurge]),
+    guard(face: product.site_envelope.CableFace, stops: [product.site_envelope.AntennaSurge]),
   ],
   upkeep: tended(tasks: [
-    every(months: 12, task: "check the antenna mount and its surge protector", minutes: 5, supplies: 0),
+    once(months: 12, task: "check the antenna mount and its surge protector", minutes: 5, supplies: 0),
   ]),
   costs: [cost_from(scaling: OncePerSite, low: 500, spread: 1000)],
 )
@@ -437,7 +449,7 @@ data alarms_layer: SiteLayer = site_layer(
     guard(face: product.site_envelope.ServerWallFace, stops: [product.site_envelope.InsideFire]),
   ],
   upkeep: tended(tasks: [
-    every(months: 6, task: "set off each sensor and confirm the message arrives", minutes: 5, supplies: 0),
+    once(months: 6, task: "set off each sensor and confirm the message arrives", minutes: 5, supplies: 0),
   ]),
   costs: [cost_from(scaling: OncePerSite, low: 500, spread: 1500)],
 )
@@ -539,6 +551,10 @@ type AirPath {
   inlet_limit: std.measure.Celsius
 }
 
+fn outdoor_limit(path: AirPath) -> std.measure.Celsius {
+  std.measure.celsius(count: std.measure.celsius_count(c: path.inlet_limit) - std.measure.celsius_delta_count(delta: path.recirculation))
+}
+
 type OutsideAirFit
   = OutsideAirSuffices { inlet: std.measure.Celsius, exhaust: std.measure.Celsius, flow: std.measure.MillilitrePerSecond }
   | OutsideAirTooWarm { inlet: std.measure.Celsius, limit: std.measure.Celsius, flow: std.measure.MillilitrePerSecond }
@@ -564,13 +580,17 @@ fn outside_air_fit(path: AirPath, heat: std.measure.Watt) -> OutsideAirFit {
 
 data raw_parcel: std.types.List<SiteResource> = [OpenGround]
 
-fn unmet_site_needs(layers: std.types.List<SiteLayer>) -> std.types.List<std.provision_order.UnmetNeed<SiteResource>> {
-  std.provision_order.unmet_needs(
+fn site_walk(layers: std.types.List<SiteLayer>) -> std.provision_order.ProvisionWalk<SiteResource, SiteResource> {
+  std.provision_order.provision_walk(
     steps: map(layers, l => l.step),
     available: raw_parcel,
     resource_of: r => r,
     eq: (a, b) => a == b,
   )
+}
+
+fn unmet_site_needs(layers: std.types.List<SiteLayer>) -> std.types.List<std.provision_order.UnmetNeed<SiteResource>> {
+  site_walk(layers: layers).unmet
 }
 
 type SiteStackStanding
@@ -579,28 +599,24 @@ type SiteStackStanding
   | StackHoldsNoServers
 
 fn site_stack_standing(layers: std.types.List<SiteLayer>) -> SiteStackStanding {
-  let unmet = unmet_site_needs(layers: layers)
-  if std.algebra.length(unmet) > 0 {
-    StackLayerUnsupported { unmet: unmet }
+  let walk = site_walk(layers: layers)
+  if std.algebra.length(walk.unmet) > 0 {
+    StackLayerUnsupported { unmet: walk.unmet }
   } else {
-    if any(layers, l => any(l.step.provides, r => r == ServerSpace)) { StackHoldsServers } else { StackHoldsNoServers }
+    if any(walk.held, r => r == ServerSpace) { StackHoldsServers } else { StackHoldsNoServers }
   }
 }
 
 type SiteSize {
   bays: std.nat.Nat
-  peak_per_bay: std.measure.Watt
-}
-
-fn site_peak(size: SiteSize) -> std.measure.Watt {
-  std.measure.watt(count: size.bays * std.measure.watt_count(w: size.peak_per_bay))
+  peak: std.measure.Watt
 }
 
 fn scaling_quantity(scaling: CostScaling, size: SiteSize) -> std.nat.Nat {
   match scaling {
     OncePerSite => if size.bays == 0 { 0 } else { 1 }
     EachBay => size.bays
-    EachKilowatt => product.site_envelope.ceil_div(a: std.measure.watt_count(w: site_peak(size: size)), b: 1000)
+    EachKilowatt => product.site_envelope.ceil_div(a: std.measure.watt_count(w: size.peak), b: 1000)
   }
 }
 
@@ -624,19 +640,19 @@ fn estimate_high(e: CostEstimate) -> std.measure.UsdWholeDollars {
 type SiteGrowth {
   from: SiteSize
   added_bays: std.nat.Nat
-  added_peak_per_bay: std.measure.Watt
+  added_peak: std.measure.Watt
 }
 
-data bare_site: SiteSize = SiteSize { bays: 0, peak_per_bay: std.measure.watt(count: 0) }
+data bare_site: SiteSize = SiteSize { bays: 0, peak: std.measure.watt(count: 0) }
 
 fn first_build(size: SiteSize) -> SiteGrowth {
-  SiteGrowth { from: bare_site, added_bays: size.bays, added_peak_per_bay: size.peak_per_bay }
+  SiteGrowth { from: bare_site, added_bays: size.bays, added_peak: size.peak }
 }
 
 fn grown_size(growth: SiteGrowth) -> SiteSize {
   SiteSize {
     bays: growth.from.bays + growth.added_bays,
-    peak_per_bay: std.measure.measure_add(growth.from.peak_per_bay, growth.added_peak_per_bay),
+    peak: std.measure.measure_add(growth.from.peak, growth.added_peak),
   }
 }
 

@@ -17,17 +17,20 @@ type DockUnit {
   height: std.measure.Micrometer
   mass: std.measure.Gram
   peak: std.measure.Watt
+  cords: std.nat.Nat
 }
 
 type SlotBound
   = BoundByThickness
   | BoundByWeight
-  | BoundByPower
+  | BoundByCords
   | BoundByAir
 
 type SlotRefusal
   = UnitTooDeep { over: std.measure.Micrometer }
   | UnitTooTall { over: std.measure.Micrometer }
+  | UnitHasNoCord
+  | CordOverOutlet { over: std.measure.Watt }
   | UnitWarmsAirByNothing
   | ModuleOffersNothing
 
@@ -53,6 +56,13 @@ fn over(size: std.measure.Micrometer, limit: std.measure.Micrometer) -> std.meas
   if excess == 0 { none } else { std.optional.Present { value: std.measure.micrometer(count: excess) } }
 }
 
+fn cord_refusal(module: SlotModule, unit: DockUnit) -> SlotRefusal? {
+  if unit.cords == 0 { std.optional.Present { value: UnitHasNoCord } } else {
+    let excess = std.nat.nat_saturating_sub(a: product.site_envelope.ceil_div(a: std.measure.watt_count(w: unit.peak), b: unit.cords), b: std.measure.watt_count(w: module.outlet))
+    if excess == 0 { none } else { std.optional.Present { value: CordOverOutlet { over: std.measure.watt(count: excess) } } }
+  }
+}
+
 fn admit_unit(module: SlotModule, unit: DockUnit, rise: std.measure.CelsiusDelta) -> SlotAdmission {
   match over(size: unit.depth, limit: module.depth) {
     std.optional.Present { value: o } => SlotRefused { cause: UnitTooDeep { over: o } }
@@ -63,7 +73,9 @@ fn admit_unit(module: SlotModule, unit: DockUnit, rise: std.measure.CelsiusDelta
         std.optional.Present { value: flow } =>
           if !module_offers(module: module) {
             SlotRefused { cause: ModuleOffersNothing }
-          } else {
+          } else { match cord_refusal(module: module, unit: unit) {
+            std.optional.Present { value: c } => SlotRefused { cause: c }
+            std.optional.Absent => {
             let n = wider(
               a: wider(
                 a: wider(
@@ -73,41 +85,13 @@ fn admit_unit(module: SlotModule, unit: DockUnit, rise: std.measure.CelsiusDelta
                 b: need(demand: std.measure.gram_count(g: unit.mass), each: std.measure.gram_count(g: module.carries), bound: BoundByWeight),
               ),
               b: wider(
-                a: need(demand: std.measure.watt_count(w: unit.peak), each: std.measure.watt_count(w: module.outlet), bound: BoundByPower),
+                a: SlotNeed { modules: unit.cords, bound: BoundByCords },
                 b: need(demand: std.measure.millilitre_per_second_count(f: flow), each: std.measure.millilitre_per_second_count(f: module.flow), bound: BoundByAir),
               ),
             )
             SlotTakes { modules: n.modules, bound: n.bound, flow: flow }
-          }
-      }
-    }
-  }
-}
-
-type DockRoom {
-  length: std.measure.Micrometer
-  width: std.measure.Micrometer
-  end_clearance: std.measure.Micrometer
-  wall_clearance: std.measure.Micrometer
-  aisle: std.measure.Micrometer
-}
-
-type DockRow
-  = DockRowFits { modules: std.nat.Nat, aisle: std.measure.Micrometer }
-  | DockAisleTooNarrow { short_by: std.measure.Micrometer }
-  | DockModuleHasNoWidth
-
-fn dock_row(room: DockRoom, module: SlotModule) -> DockRow {
-  let width = std.measure.micrometer_count(m: module.width)
-  let needed = std.measure.micrometer_count(m: room.wall_clearance) + std.measure.micrometer_count(m: module.depth) + std.measure.micrometer_count(m: room.aisle)
-  if width == 0 {
-    DockModuleHasNoWidth
-  } else {
-    match std.nat.nat_sub(a: std.measure.micrometer_count(m: room.width), b: needed) {
-      std.nat.NatSubtrahendExceedsMinuend => DockAisleTooNarrow { short_by: std.measure.micrometer(count: std.nat.nat_saturating_sub(a: needed, b: std.measure.micrometer_count(m: room.width))) }
-      std.nat.NatDifference { value: spare } => DockRowFits {
-        modules: std.nat.nat_saturating_sub(a: std.measure.micrometer_count(m: room.length), b: 2 * std.measure.micrometer_count(m: room.end_clearance)) / width,
-        aisle: std.measure.micrometer(count: std.measure.micrometer_count(m: room.aisle) + spare),
+            }
+          } }
       }
     }
   }
@@ -115,20 +99,62 @@ fn dock_row(room: DockRoom, module: SlotModule) -> DockRow {
 
 type FleetPart { unit: DockUnit, count: std.nat.Nat }
 
-type FleetLoad {
-  modules: std.nat.Nat
-  peak: std.nat.Nat
-  mass: std.nat.Nat
-  flow: std.nat.Nat
-}
+type BayLimit { modules: std.nat.Nat, power: std.measure.Watt }
+
+type WholeUnit { label: std.types.NonEmptyStr, modules: std.nat.Nat, peak: std.measure.Watt }
+
+type BayFill { units: std.types.List<std.types.NonEmptyStr>, modules: std.nat.Nat, peak: std.measure.Watt }
 
 type FleetUnitRefusal { unit: DockUnit, cause: SlotRefusal }
 
-type FleetFit
-  = FleetFits { load: FleetLoad, modules: std.nat.Nat, available: std.measure.Watt }
-  | FleetNeedsWall { needed: std.nat.Nat, modules: std.nat.Nat }
-  | FleetNeedsPower { needed: std.measure.Watt, available: std.measure.Watt }
+type FleetPlacement
+  = FleetPlaced { bays: std.types.List<BayFill> }
   | FleetUnitsRefused { units: std.types.List<FleetUnitRefusal> }
+  | FleetUnitsOverBay { units: std.types.List<std.types.NonEmptyStr> }
+
+fn bay_takes(limit: BayLimit, fill: BayFill, unit: WholeUnit) -> Bool {
+  fill.modules + unit.modules <= limit.modules
+    && std.measure.measure_le(std.measure.measure_add(fill.peak, unit.peak), limit.power)
+}
+
+fn with_unit(fill: BayFill, unit: WholeUnit) -> BayFill {
+  BayFill { units: concat(fill.units, [unit.label]), modules: fill.modules + unit.modules, peak: std.measure.measure_add(fill.peak, unit.peak) }
+}
+
+data empty_bay: BayFill = BayFill { units: [], modules: 0, peak: std.measure.watt(count: 0) }
+
+type FirstFit { bays: std.types.List<BayFill>, placed: Bool }
+
+fn put_unit(limit: BayLimit, bays: std.types.List<BayFill>, unit: WholeUnit) -> std.types.List<BayFill> {
+  let tried = fold(bays, init: FirstFit { bays: [], placed: false }, f: (acc, b) =>
+    if !acc.placed && bay_takes(limit: limit, fill: b, unit: unit) {
+      FirstFit { bays: concat(acc.bays, [with_unit(fill: b, unit: unit)]), placed: true }
+    } else {
+      FirstFit { bays: concat(acc.bays, [b]), placed: acc.placed }
+    })
+  if tried.placed { tried.bays } else { concat(tried.bays, [with_unit(fill: empty_bay, unit: unit)]) }
+}
+
+fn larger(a: WholeUnit, b: WholeUnit) -> Bool {
+  a.modules > b.modules || (a.modules == b.modules && std.measure.watt_count(w: a.peak) > std.measure.watt_count(w: b.peak))
+}
+
+fn largest_first(units: std.types.List<WholeUnit>) -> std.types.List<WholeUnit> {
+  fold(units, init: [], f: (acc, u) => concat(filter(acc, x => !larger(a: u, b: x)), concat([u], filter(acc, x => larger(a: u, b: x)))))
+}
+
+fn pack_whole_units(limit: BayLimit, units: std.types.List<WholeUnit>) -> FleetPlacement {
+  let over = filter(units, u => !bay_takes(limit: limit, fill: empty_bay, unit: u))
+  if std.algebra.length(over) > 0 {
+    FleetUnitsOverBay { units: map(over, u => u.label) }
+  } else {
+    FleetPlaced { bays: fold(largest_first(units: units), init: [], f: (acc, u) => put_unit(limit: limit, bays: acc, unit: u)) }
+  }
+}
+
+fn whole_units(part: FleetPart, modules: std.nat.Nat) -> std.types.List<WholeUnit> {
+  map(std.nat.nat_range_inclusive(lo: 1, hi: part.count), _ => WholeUnit { label: part.unit.label, modules: modules, peak: part.unit.peak })
+}
 
 fn refused_units(module: SlotModule, rise: std.measure.CelsiusDelta, fleet: std.types.List<FleetPart>) -> std.types.List<FleetUnitRefusal> {
   flat_map(fleet, p => match admit_unit(module: module, unit: p.unit, rise: rise) {
@@ -137,32 +163,16 @@ fn refused_units(module: SlotModule, rise: std.measure.CelsiusDelta, fleet: std.
   })
 }
 
-fn fleet_load(module: SlotModule, rise: std.measure.CelsiusDelta, fleet: std.types.List<FleetPart>) -> FleetLoad {
-  fold(fleet, init: FleetLoad { modules: 0, peak: 0, mass: 0, flow: 0 }, f: (acc, p) => match admit_unit(module: module, unit: p.unit, rise: rise) {
-    SlotRefused { cause: _ } => acc
-    SlotTakes { modules: m, bound: _, flow: f } => FleetLoad {
-      modules: acc.modules + m * p.count,
-      peak: acc.peak + std.measure.watt_count(w: p.unit.peak) * p.count,
-      mass: acc.mass + std.measure.gram_count(g: p.unit.mass) * p.count,
-      flow: acc.flow + std.measure.millilitre_per_second_count(f: f) * p.count,
-    }
-  })
+fn place_fleet(module: SlotModule, limit: BayLimit, rise: std.measure.CelsiusDelta, fleet: std.types.List<FleetPart>) -> FleetPlacement {
+  let refused = refused_units(module: module, rise: rise, fleet: fleet)
+  if std.algebra.length(refused) > 0 { FleetUnitsRefused { units: refused } } else {
+    pack_whole_units(limit: limit, units: flat_map(fleet, p => match admit_unit(module: module, unit: p.unit, rise: rise) {
+      SlotTakes { modules: m, bound: _, flow: _ } => whole_units(part: p, modules: m)
+      SlotRefused { cause: _ } => []
+    }))
+  }
 }
 
-fn fleet_fit(module: SlotModule, modules: std.nat.Nat, rise: std.measure.CelsiusDelta, fleet: std.types.List<FleetPart>, available: std.measure.Watt) -> FleetFit {
-  let refused = refused_units(module: module, rise: rise, fleet: fleet)
-  if std.algebra.length(refused) > 0 {
-    FleetUnitsRefused { units: refused }
-  } else {
-    let load = fleet_load(module: module, rise: rise, fleet: fleet)
-    if load.modules > modules {
-      FleetNeedsWall { needed: load.modules, modules: modules }
-    } else {
-      if load.peak > std.measure.watt_count(w: available) {
-        FleetNeedsPower { needed: std.measure.watt(count: load.peak), available: available }
-      } else {
-        FleetFits { load: load, modules: modules, available: available }
-      }
-    }
-  }
+fn fleet_peak(fleet: std.types.List<FleetPart>) -> std.measure.Watt {
+  fold(fleet, init: std.measure.watt(count: 0), f: (acc, p) => std.measure.measure_add(acc, std.measure.watt(count: std.measure.watt_count(w: p.unit.peak) * p.count)))
 }
