@@ -10237,6 +10237,7 @@ pub(crate) fn load_program(
     };
     let resolved = resolved.map_err(LoadEntryRefusal::Resolve)?;
     let record = resolved_program_store::ResolvedProgramRecord {
+        rounds: reuse.rounds,
         checks: reuse.inputs,
         subject: subject_digest_for_closure(&resolved.sources),
         omitted: resolved.omitted,
@@ -10564,6 +10565,7 @@ fn resolve_and_commit_binary_slice(
     };
     let resolved = resolved.map_err(LoadEntryRefusal::Resolve)?;
     let record = resolved_program_store::ResolvedProgramRecord {
+        rounds: vec![],
         checks: None,
         subject: subject_digest_for_closure(&resolved.sources),
         omitted: resolved.omitted,

@@ -106,6 +106,7 @@ const FAMILY_BUDGET_BYTES: u64 = 4_294_967_296;
 /// would force a second read pass on every reuse and silently re-derive indices from bytes that the
 /// key already committed to.
 pub struct ResolvedProgramRecord {
+    pub(super) rounds: Vec<super::demand_acquire::CheckRound>,
     pub(super) checks: Option<CheckInputs>,
     pub(crate) omitted: crate::v1_interpreter::OmittedDeclarations,
     pub graph: Rc<ResolvedGraph>,
@@ -124,6 +125,7 @@ impl SharedCodec for ResolvedProgramRecord {
         self.omitted.operations.encode(enc);
         self.omitted.absent_operation_files.encode(enc);
         self.checks.encode(enc);
+        self.rounds.encode(enc);
     }
     fn decode(dec: &mut Decoder<'_>) -> Result<Self, DecodeError> {
         Ok(ResolvedProgramRecord {
@@ -136,6 +138,7 @@ impl SharedCodec for ResolvedProgramRecord {
                 absent_operation_files: SharedCodec::decode(dec)?,
             },
             checks: SharedCodec::decode(dec)?,
+            rounds: SharedCodec::decode(dec)?,
         })
     }
 }
@@ -1917,6 +1920,7 @@ mod binary_slice_tests {
 
     fn empty_record() -> ResolvedProgramRecord {
         ResolvedProgramRecord {
+            rounds: Vec::new(),
             checks: None,
             graph: empty_graph(),
             source_indices: Rc::new(HashMap::new()),
