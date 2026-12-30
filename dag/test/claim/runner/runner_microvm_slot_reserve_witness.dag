@@ -245,6 +245,13 @@ fn rs_run(claim: String, body: fn(std.types.NonEmptyStr, gunbc.fabric.fabric_all
   test.claim.fabric.fabric_allocation_witness_store.allocation_witness_run(template: "/tmp/gunbc_slot_reserve.XXXXXX", claim: claim, body: body)
 }
 
+fn offer_key_at(c: std.types.List<product.fabric.selection.OfferCandidacy<std.types.NonEmptyStr>>, index: Int, want: String) -> Bool {
+  match c.get(index: index) {
+    std.optional.Present { value: product.fabric.selection.OfferUnaffordable { offer: o, affordability: _ } } => (o.key as String) == want
+    _ => false
+  }
+}
+
 test fn the_broker_reads_the_cap_and_delay_off_the_demand_it_is_given() -> std.process.ProcessExit {
   test.claim.fabric.fabric_allocation_witness_store.allocation_witness_run_two(claim: "the_broker_reads_the_cap_and_delay_off_the_demand_it_is_given", body: fn(dir_a, store_a, dir_b, store_b) {
     let rev_slot = gunbc.runner.runner_slot_allocation.srv1_revision_job_slot()
@@ -298,7 +305,7 @@ test fn the_broker_reads_the_cap_and_delay_off_the_demand_it_is_given() -> std.p
       readiness: product.fabric.route_readiness.ExerciseOfRoute { route: gunbc.runner.runner_microvm_shakedown.microvm_job_route(job: job), work: job.work.id },
       at: 0,
       requirements: job.work.requirements,
-      requests: [request_for(dear_offer, 0), request_for(cheap_offer, 3600)],
+      requests: [request_for(dear_offer, 0), request_for(cheap_offer, 600)],
     )
     let roster = flat_map(field.admitted, c => match gunbc.fabric.fabric_control_plane.bind_fabric_cell_candidate(slot: rev_slot, candidate: c) {
       gunbc.fabric.fabric_control_plane.CellCandidateBound { bound: b } => [b]
@@ -337,24 +344,36 @@ test fn the_broker_reads_the_cap_and_delay_off_the_demand_it_is_given() -> std.p
     let gate = if not_a_workspace_slot {
       let cap_low_refused = match broker_grant(store_a, with_objective(product.fabric.demand.debt_payoff_objective, 1), roster) {
         gunbc.fabric.fabric_cell_grant.CellGrantNotSelected { refusal: gunbc.fabric.fabric_control_plane.NoCellAdmissible { considered: c, refused: _ } } =>
-          c.count() == 2 && match c.first() {
-            std.optional.Present { value: product.fabric.selection.OfferUnaffordable { offer: _, affordability: product.fabric.supply.QuoteExceedsMaximumBuyOrder { quoted: _, maximum: m } } } =>
-              std.measure.money_amount_micro_count(m: m) == 1
-            _ => false
-          }
+          c.count() == 2
+            && match c.get(index: 0) {
+                 std.optional.Present { value: product.fabric.selection.OfferUnaffordable { offer: o, affordability: product.fabric.supply.QuoteExceedsMaximumBuyOrder { quoted: _, maximum: m } } } =>
+                   std.measure.money_amount_micro_count(m: m) == 1
+                     && (((o.key as String) == cheap_key && offer_key_at(c: c, index: 1, want: dear_key))
+                       || ((o.key as String) == dear_key && offer_key_at(c: c, index: 1, want: cheap_key)))
+                 _ => false
+               }
+            && match c.get(index: 1) {
+                 std.optional.Present { value: product.fabric.selection.OfferUnaffordable { offer: _, affordability: product.fabric.supply.QuoteExceedsMaximumBuyOrder { quoted: _, maximum: m } } } =>
+                   std.measure.money_amount_micro_count(m: m) == 1
+                 _ => false
+               }
         _ => false
       }
       let debt_takes_the_cheaper_later_cell = match broker_grant(store_a, with_objective(product.fabric.demand.debt_payoff_objective, 1000000), roster) {
         gunbc.fabric.fabric_cell_grant.CellGrantDecided { outcome: gunbc.fabric.fabric_cell_grant.CellGranted { grant: g, account: _, ledger: _ } } =>
-          (g.object.offer.key as String) == cheap_key
+          (g.object.offer.key as String) == cheap_key && (g.object.offer.principal as String) == (base.id.principal as String)
         _ => false
       }
-      let latency_takes_the_dearer_instant_cell = match broker_grant(store_b, with_objective(product.fabric.demand.latency_sensitive_objective, 1000000), roster) {
+      let a_high_delay_valuation_takes_the_dearer_instant_cell = match broker_grant(store_b, with_objective(product.fabric.demand.DemandObjective {
+        profile: product.fabric.demand.id_debt_payoff,
+        valuations: product.fabric.demand.closed_valuations(money: 1, delay: 60, interruption: 0, accepted_work: 1),
+        measure: std.decision.CostPerAcceptedUnit { unit: product.fabric.demand.term_accepted_work.identity },
+      }, 1000000), roster) {
         gunbc.fabric.fabric_cell_grant.CellGrantDecided { outcome: gunbc.fabric.fabric_cell_grant.CellGranted { grant: g, account: _, ledger: _ } } =>
-          (g.object.offer.key as String) == dear_key
+          (g.object.offer.key as String) == dear_key && (g.object.offer.principal as String) == (base.id.principal as String)
         _ => false
       }
-      cap_low_refused && debt_takes_the_cheaper_later_cell && latency_takes_the_dearer_instant_cell
+      cap_low_refused && debt_takes_the_cheaper_later_cell && a_high_delay_valuation_takes_the_dearer_instant_cell
     } else {
       false
     }

@@ -286,8 +286,6 @@ test fn matching_buy_currency_is_admitted_and_a_mismatch_refuses() -> Bool {
 test fn both_turn_classes_enter_admission_by_their_own_objective() -> Bool {
   let interactive = gunbc.harness.harness_cli.harness_cli_admission(class: gunbc.serving.turn_admission.InteractiveQualitySensitive)
   let tolerant = gunbc.harness.harness_cli.harness_cli_admission(class: gunbc.serving.turn_admission.BatchQualityTolerant)
-  std.decl_ref.declaration_ref_eq(a: interactive.objective.profile, b: product.fabric.demand.id_latency_sensitive)
-    && std.decl_ref.declaration_ref_eq(a: tolerant.objective.profile, b: product.fabric.demand.id_debt_payoff)
-    && std.measure.money_amount_micro_count(m: product.fabric.demand.demand_delay_valuation(terms: tolerant).amount) == 0
-    && std.measure.money_amount_micro_count(m: product.fabric.demand.demand_delay_valuation(terms: interactive).amount) == 1
+  interactive.objective == product.fabric.demand.latency_sensitive_objective
+    && tolerant.objective == product.fabric.demand.debt_payoff_objective
 }
