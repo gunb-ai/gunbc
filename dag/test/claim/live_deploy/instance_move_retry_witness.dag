@@ -176,17 +176,73 @@ test fn a_host_that_does_not_hold_the_selected_release_resumes_nothing() -> Bool
     }
 }
 
+data rev_a: String = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+data rev_b: String = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+
+fn held_record(install: gunbc.live_deploy.instance_release_move.MoveInstallState, units: std.types.List<String>) -> gunbc.live_deploy.instance_release_move.MovePausedRecord { gunbc.live_deploy.instance_release_move.MovePausedRecord { install: install, units: units } }
+
+fn text_of(install: gunbc.live_deploy.instance_release_move.MoveInstallState, units: std.types.List<String>) -> String { gunbc.live_deploy.instance_release_move.instance_move_record_text(record: held_record(install: install, units: units)) }
+
 fn record_reads(content: String?, present: Bool) -> String {
-  match gunbc.live_deploy.instance_release_move.instance_move_paused_reading_of(path: "/r", entry: if present { extdeps.filesystem.filesystem_io.FilesystemEntryPresentByLookup { path: "/r" } } else { extdeps.filesystem.filesystem_io.FilesystemEntryAbsentByLookup { path: "/r", cause: "none" } }, content: content) {
-    gunbc.live_deploy.instance_release_move.PausedRecorded { units } => join(units, "+")
+  match gunbc.live_deploy.instance_release_move.instance_move_paused_reading_of(
+    path: "/r", entry: if present { extdeps.filesystem.filesystem_io.FilesystemEntryPresentByLookup { path: "/r" } } else { extdeps.filesystem.filesystem_io.FilesystemEntryAbsentByLookup { path: "/r", cause: "none" } }, content: content,
+    known: fn() { gunbc.live_deploy.instance_release_move.MoveTriggersDerived { units: ["a.path", "b.timer", "retired.timer"], kept: ["a.path", "b.timer"] } },
+  ) {
+    gunbc.live_deploy.instance_release_move.PausedRecorded { record } => join(concat([gunbc.live_deploy.instance_release_move.instance_move_install_line(install: record.install)], record.units), "+")
     gunbc.live_deploy.instance_release_move.PausedUnreadable { why: _ } => "refused"
   }
 }
 
-test fn only_a_missing_record_is_empty_and_a_broken_one_refuses() -> Bool {
-  record_reads(content: std.optional.Absent, present: false) == "" && record_reads(content: std.optional.Absent, present: true) == "refused"
-    && map(["a.path\nb.timer\n", "", "\n", "a.path\nb.tim", "a.path\nb.timer", "a.path\n\nb.timer\n", "a.service\n"], c => record_reads(content: std.optional.Present { value: c }, present: true))
-      == ["a.path+b.timer", "refused", "refused", "refused", "refused", "refused", "refused"]
+test fn a_whole_record_reads_back_and_only_a_missing_one_is_empty() -> Bool {
+  let read = fn(install, units) { record_reads(content: std.optional.Present { value: text_of(install: install, units: units) }, present: true) }
+  record_reads(content: std.optional.Absent, present: false) == "install none" && record_reads(content: std.optional.Absent, present: true) == "refused"
+    && read(gunbc.live_deploy.instance_release_move.NoInstallBegun, ["a.path", "retired.timer"]) == "install none+a.path+retired.timer"
+    && read(gunbc.live_deploy.instance_release_move.InstallBegun { revision: rev_b }, []) == concat("install begun ", rev_b)
+    && read(gunbc.live_deploy.instance_release_move.InstallFinished { revision: rev_b }, ["b.timer"]) == join(["install finished ", rev_b, "+b.timer"], "")
+}
+
+test fn a_record_that_lost_a_line_or_names_another_instances_trigger_refuses() -> Bool {
+  let whole = text_of(install: gunbc.live_deploy.instance_release_move.NoInstallBegun, units: ["a.path", "b.timer"])
+  let cut = ["", "\n", "install none\n", "install none\na.path\n", "install none\na.path\nb.timer\n", "install none\na.path\nend 2\n", "a.path\nb.timer\nend 2\n", "a.path\nb.timer\n", "install begun x\nend 0\n", concat(whole, "a.path\n")]
+  let foreign = text_of(install: gunbc.live_deploy.instance_release_move.NoInstallBegun, units: ["a.path", "gunbc-other.timer"])
+  all(cut, c => record_reads(content: std.optional.Present { value: c }, present: true) == "refused")
+    && record_reads(content: std.optional.Present { value: foreign }, present: true) == "refused"
+    && record_reads(content: std.optional.Present { value: whole }, present: true) == "install none+a.path+b.timer"
+}
+
+fn routed_to(install: gunbc.live_deploy.instance_release_move.MoveInstallState, head: String) -> gunbc.live_deploy.instance_release_move.MoveRoute {
+  gunbc.live_deploy.instance_release_move.instance_move_route_from(record: held_record(install: install, units: ["a.path"]), head: head, verification: gunbc.live_deploy.instance_release_move.MoveVerified, confirmed: true)
+}
+
+test fn an_install_that_did_not_finish_is_never_confirmed_by_a_later_attempt() -> Bool {
+  let settled = fn(install, head) { gunbc.live_deploy.instance_release_move.instance_move_install_settled(install: install, head: head) }
+  let forward = gunbc.live_deploy.instance_release_move.MoveConvergeForward { paused: ["a.path"] }
+  [settled(gunbc.live_deploy.instance_release_move.InstallBegun { revision: rev_b }, rev_a), settled(gunbc.live_deploy.instance_release_move.InstallBegun { revision: rev_b }, rev_b), settled(gunbc.live_deploy.instance_release_move.InstallFinished { revision: rev_b }, rev_a), settled(gunbc.live_deploy.instance_release_move.InstallFinished { revision: rev_b }, rev_b), settled(gunbc.live_deploy.instance_release_move.NoInstallBegun, rev_a)] == [false, false, false, true, true]
+    && routed_to(install: gunbc.live_deploy.instance_release_move.InstallBegun { revision: rev_b }, head: rev_a) == gunbc.live_deploy.instance_release_move.MoveFull && routed_to(install: gunbc.live_deploy.instance_release_move.InstallBegun { revision: rev_a }, head: rev_a) == gunbc.live_deploy.instance_release_move.MoveFull
+    && routed_to(install: gunbc.live_deploy.instance_release_move.InstallFinished { revision: rev_b }, head: rev_a) == gunbc.live_deploy.instance_release_move.MoveFull && routed_to(install: gunbc.live_deploy.instance_release_move.InstallFinished { revision: rev_a }, head: rev_a) == forward
+    && gunbc.live_deploy.instance_release_move.instance_move_route_from(record: held_record(install: gunbc.live_deploy.instance_release_move.InstallFinished { revision: rev_a }, units: []), head: rev_a, verification: gunbc.live_deploy.instance_release_move.MoveVerified, confirmed: true) == (gunbc.live_deploy.instance_release_move.MoveConvergeForward { paused: [] })
+    && gunbc.live_deploy.instance_release_move.instance_move_route_from(record: held_record(install: gunbc.live_deploy.instance_release_move.NoInstallBegun, units: []), head: rev_a, verification: gunbc.live_deploy.instance_release_move.MoveVerified, confirmed: true) == gunbc.live_deploy.instance_release_move.MoveAlreadyCurrent
+}
+
+fn kept_after(step: gunbc.live_deploy.instance_release_move.MoveStepResult) -> String {
+  match step {
+    gunbc.live_deploy.instance_release_move.StepPaused { prior, record, stopped, failure } => join([join(prior, "+"), join(record, "+"), join(stopped, "+"), match failure { std.optional.Present { value } => value  std.optional.Absent => "" }], "|")
+    _ => "other"
+  }
+}
+
+test fn an_unread_trigger_never_hides_what_an_earlier_attempt_paused() -> Bool {
+  let pause = fn(observed, wrote) { kept_after(step: gunbc.live_deploy.instance_release_move.instance_move_pause_over(recorded: ["a.path"], observed: observed, write: fn(units) { wrote }, stop: fn(units) { std.optional.Absent })) }
+  pause(gunbc.live_deploy.instance_release_move.ActiveTriggersUnread { why: "unread" }, std.optional.Absent) == "a.path|a.path||unread"
+    && pause(gunbc.live_deploy.instance_release_move.ActiveTriggers { units: ["b.timer"] }, std.optional.Present { value: "disk" }) == "a.path|a.path||disk"
+    && pause(gunbc.live_deploy.instance_release_move.ActiveTriggers { units: ["b.timer"] }, std.optional.Absent) == "a.path|a.path+b.timer|b.timer|"
+}
+
+test fn the_record_closes_only_after_everything_owed_was_done() -> Bool {
+  let owed = fn(first, second, closes) { gunbc.live_deploy.instance_release_move.instance_move_owed_in_order(accept: fn() { std.optional.Absent }, resume: fn() { first }, retire: fn() { std.optional.Absent }, refresh: fn() { second }, close: fn() { closes }) }
+  owed(std.optional.Absent, std.optional.Absent, true) == std.optional.Absent && owed(std.optional.Absent, std.optional.Absent, false) != std.optional.Absent
+    && owed(std.optional.Absent, std.optional.Present { value: "refresh failed" }, false) == std.optional.Present { value: "refresh failed" }
+    && owed(std.optional.Present { value: "resume failed" }, std.optional.Present { value: "refresh failed" }, true) == std.optional.Present { value: "resume failed" }
 }
 
 fn seen(states: std.types.List<String>) -> String {
