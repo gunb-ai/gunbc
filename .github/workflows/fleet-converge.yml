@@ -19,7 +19,7 @@ on:
         options: [host-dc8318, host-c7e1f9, host-74c35a, host-ab7230, host-3598aa, host-4a10df]
         type: choice
       subject_host:
-        description: "The host this run ACTS ON (runner_host_file_converge / withdraw / restore, host_primary_network_observe / converge, board_function_converge, qualification_attempt, service_slot_start, tailscale_join_converge). hostname_converge only: the TARGET whose Linux hostname converges -- the name it converges TO is never an input, it comes from gunbc.hostname_allocation canonical_hostname_for_fleet_slot through deployed_intent_v1_from_fleet_slot, and the name a rollback writes back comes from the committed baseline, so no dispatch can rename a machine to a name the allocation does not admit. Work that reaches this machine over SSH runs where the tailnet policy lets it, not on the machine named in host. A withdraw, restore, rename, primary network or board change is refused when that machine is the subject itself; a primary network readback from the subject never crosses the uplink it judges. runner_host_file_converge may act on its own machine, because its bracket leaves the job's own slot alone"
+        description: "The host this run ACTS ON (runner_host_file_converge / withdraw / restore, host_primary_network_observe / converge, board_function_converge, qualification_attempt, service_slot_start, tailscale_join_converge). hostname_converge only: the TARGET whose Linux hostname converges -- the name it converges TO is never an input, it comes from gunbc.hostname_allocation canonical_hostname_for_fleet_slot through deployed_intent_v1_from_fleet_slot, and the name a rollback writes back comes from the committed baseline, so no dispatch can rename a machine to a name the allocation does not admit. Any runner may do work that reaches this machine over SSH. A withdraw, restore, rename, primary network or board change runs on the machine named in host and is refused when that is the subject itself, so name another one there; a primary network readback from the subject never crosses the uplink it judges. runner_host_file_converge may act on its own machine, because its bracket leaves the job's own slot alone"
         required: false
         options: [host-dc8318, host-c7e1f9, host-74c35a, host-ab7230, host-3598aa, host-e2d4b7, host-6ce85c, host-33d28b, host-021171, host-c7692b, host-4a10df, host-183527, host-3dde7f]
         type: choice
@@ -715,7 +715,7 @@ jobs:
         env:
           GUNBC_HOSTNAME_CONVERGE_MODE: ${{ github.event.inputs.mode }}
           FLEET_CONVERGE_HOSTNAME_TARGET: ${{ github.event.inputs.subject_host }}
-          FLEET_CONVERGE_HOSTNAME_PEER: host-dc8318
+          FLEET_CONVERGE_HOSTNAME_PEER: ${{ github.event.inputs.host }}
         if: github.event.inputs.mode == 'hostname_converge'
         timeout-minutes: 5
       - name: Pack release bins with member manifest into staging (build outcomes only; tar keeps exec bits)
@@ -963,7 +963,7 @@ jobs:
         if: always() && github.event.inputs.mode == 'fleet_keypair_mint'
         timeout-minutes: 10
   fleet-converge:
-    runs-on: ${{ (github.event.inputs.mode == 'org_actions_observe' || github.event.inputs.mode == 'app_control_plane_observe' || github.event.inputs.mode == 'r2_mint_preflight' || github.event.inputs.mode == 'r2_object_write_mint' || github.event.inputs.mode == 'org_runner_roster_observe' || github.event.inputs.mode == 'app_key_version_verify' || github.event.inputs.mode == 'r2_bucket_ensure' || github.event.inputs.mode == 'r2_bucket_admin_mint' || github.event.inputs.mode == 'r2_workspace_object_read_mint' || github.event.inputs.mode == 'r2_workspace_object_write_mint' || github.event.inputs.mode == 'r2_cache_object_read_mint' || github.event.inputs.mode == 'r2_cache_object_write_mint' || github.event.inputs.mode == 'r2_conditional_put_race_probe' || github.event.inputs.mode == 'gunbc_client_publish' || github.event.inputs.mode == 'tailnet_policy_plan' || github.event.inputs.mode == 'tailnet_device_tags_plan' || github.event.inputs.mode == 'jit_dead_registration_sweep' || github.event.inputs.mode == 'jit_dead_registration_sweep_dry_run' || github.event.inputs.mode == 'hetzner_cloud_server_read' || github.event.inputs.mode == 'flex_pass' || github.event.inputs.mode == 'flex_template_ensure') && fromJSON('["self-hosted","linux","arm64"]') || (github.event.inputs.mode == 'administrator_access_observe' || github.event.inputs.mode == 'runner_host_file_converge' || github.event.inputs.mode == 'host_primary_network_observe' || github.event.inputs.mode == 'host_primary_network_converge' || github.event.inputs.mode == 'board_function_converge' || github.event.inputs.mode == 'runner_host_withdraw' || github.event.inputs.mode == 'runner_host_restore' || github.event.inputs.mode == 'gunbc_client_install' || github.event.inputs.mode == 'microvm_runner_group_ensure' || github.event.inputs.mode == 'tailnet_policy_apply' || github.event.inputs.mode == 'tailnet_device_tags_apply' || github.event.inputs.mode == 'fleet_host_key_scan') && fromJSON('["self-hosted","linux","arm64","srv1"]') || fromJSON(format('["self-hosted","linux","arm64","{0}"]', github.event.inputs.host == 'host-4a10df' && 'mtcollins1' || github.event.inputs.host == 'host-3598aa' && 'srv14' || github.event.inputs.host == 'host-ab7230' && 'srv4' || github.event.inputs.host == 'host-74c35a' && 'srv3' || github.event.inputs.host == 'host-c7e1f9' && 'srv2' || github.event.inputs.host == 'host-dc8318' && 'srv1' || github.event.inputs.host)) }}
+    runs-on: ${{ (github.event.inputs.mode == 'org_actions_observe' || github.event.inputs.mode == 'app_control_plane_observe' || github.event.inputs.mode == 'administrator_access_observe' || github.event.inputs.mode == 'runner_host_file_converge' || github.event.inputs.mode == 'r2_mint_preflight' || github.event.inputs.mode == 'r2_object_write_mint' || github.event.inputs.mode == 'org_runner_roster_observe' || github.event.inputs.mode == 'app_key_version_verify' || github.event.inputs.mode == 'r2_bucket_ensure' || github.event.inputs.mode == 'r2_bucket_admin_mint' || github.event.inputs.mode == 'r2_workspace_object_read_mint' || github.event.inputs.mode == 'r2_workspace_object_write_mint' || github.event.inputs.mode == 'r2_cache_object_read_mint' || github.event.inputs.mode == 'r2_cache_object_write_mint' || github.event.inputs.mode == 'r2_conditional_put_race_probe' || github.event.inputs.mode == 'gunbc_client_publish' || github.event.inputs.mode == 'gunbc_client_install' || github.event.inputs.mode == 'tailnet_policy_plan' || github.event.inputs.mode == 'tailnet_device_tags_plan' || github.event.inputs.mode == 'jit_dead_registration_sweep' || github.event.inputs.mode == 'jit_dead_registration_sweep_dry_run' || github.event.inputs.mode == 'hetzner_cloud_server_read' || github.event.inputs.mode == 'fleet_host_key_scan' || github.event.inputs.mode == 'flex_pass' || github.event.inputs.mode == 'flex_template_ensure') && fromJSON('["self-hosted","linux","arm64"]') || (github.event.inputs.mode == 'microvm_runner_group_ensure' || github.event.inputs.mode == 'tailnet_policy_apply' || github.event.inputs.mode == 'tailnet_device_tags_apply') && fromJSON('["self-hosted","linux","arm64","srv1"]') || fromJSON(format('["self-hosted","linux","arm64","{0}"]', github.event.inputs.host == 'host-4a10df' && 'mtcollins1' || github.event.inputs.host == 'host-3598aa' && 'srv14' || github.event.inputs.host == 'host-ab7230' && 'srv4' || github.event.inputs.host == 'host-74c35a' && 'srv3' || github.event.inputs.host == 'host-c7e1f9' && 'srv2' || github.event.inputs.host == 'host-dc8318' && 'srv1' || github.event.inputs.host)) }}
     needs: [build, branch-run-grant-await]
     timeout-minutes: 334
     if: "!cancelled() && needs.build.result == 'success' && (needs['branch-run-grant-await'].result == 'success' || needs['branch-run-grant-await'].result == 'skipped' && !(github.event.inputs.mode == 'plan' && github.ref != 'refs/heads/main' || github.event.inputs.mode == 'apply' && github.ref != 'refs/heads/main' || github.event.inputs.mode == 'runner_host_file_observe' && github.ref != 'refs/heads/main' || github.event.inputs.mode == 'runner_host_file_converge' && github.ref != 'refs/heads/main' || github.event.inputs.mode == 'mtcollins1_boot' && github.ref != 'refs/heads/main' || github.event.inputs.mode == 'hetzner_cloud_server_read')) && (github.event.inputs.mode == 'plan' || github.event.inputs.mode == 'launch_environment_plan' || github.event.inputs.mode == 'allocation_store_plan' || github.event.inputs.mode == 'workspace_commissioning_plan' || github.event.inputs.mode == 'workspace_allocation_plan' || github.event.inputs.mode == 'workspace_image_build' || github.event.inputs.mode == 'revision_job_image_build' || github.event.inputs.mode == 'apply' || github.event.inputs.mode == 'org_actions_observe' || github.event.inputs.mode == 'app_control_plane_observe' || github.event.inputs.mode == 'microvm_host_converge' || github.event.inputs.mode == 'microvm_network_observe' || github.event.inputs.mode == 'microvm_network_apply' || github.event.inputs.mode == 'guest_image_observe' || github.event.inputs.mode == 'guest_image_converge' || github.event.inputs.mode == 'microvm_boot_probe' || github.event.inputs.mode == 'spark_grants' || github.event.inputs.mode == 'spark_bootstrap' || github.event.inputs.mode == 'spark_serving_apply' || github.event.inputs.mode == 'spark_native_serving_apply' || github.event.inputs.mode == 'spark_runtime_image_probe' || github.event.inputs.mode == 'spark_wireless_link_converge' || github.event.inputs.mode == 'spark_grants_observe' || github.event.inputs.mode == 'microvm_slot_reserve' || github.event.inputs.mode == 'microvm_slot_start' || github.event.inputs.mode == 'runner_host_file_observe' || github.event.inputs.mode == 'host_memory_observe' || github.event.inputs.mode == 'administrator_access_observe' || github.event.inputs.mode == 'host_truth_read_observe' || github.event.inputs.mode == 'runner_host_file_converge' || github.event.inputs.mode == 'host_primary_network_observe' || github.event.inputs.mode == 'host_primary_network_converge' || github.event.inputs.mode == 'board_function_converge' || github.event.inputs.mode == 'runner_host_withdraw' || github.event.inputs.mode == 'runner_host_restore' || github.event.inputs.mode == 'site_pxe_edge_observe' || github.event.inputs.mode == 'site_pxe_edge_converge' || github.event.inputs.mode == 'runner_password_session_tool_converge' || github.event.inputs.mode == 'runner_browser_toolchain_converge' || github.event.inputs.mode == 'runner_user_session_converge' || github.event.inputs.mode == 'runner_gpu_container_toolchain_converge' || github.event.inputs.mode == 'managed_host_network_install' || github.event.inputs.mode == 'r2_mint_preflight' || github.event.inputs.mode == 'r2_object_write_mint' || github.event.inputs.mode == 'org_runner_roster_observe' || github.event.inputs.mode == 'approval_keyring_converge' || github.event.inputs.mode == 'mtcollins1_fan_observe' || github.event.inputs.mode == 'mtcollins1_kvm_observer_observe' || github.event.inputs.mode == 'mtcollins1_census_image_publish' || github.event.inputs.mode == 'mtcollins1_runner_image_publish' || github.event.inputs.mode == 'mtcollins1_census_member_readback' || github.event.inputs.mode == 'mtcollins1_census_qemu_host_observe' || github.event.inputs.mode == 'mtcollins1_census_qemu_toolchain_converge' || github.event.inputs.mode == 'host_credential_custody_converge' || github.event.inputs.mode == 'tailscale_join_converge' || github.event.inputs.mode == 'app_key_version_verify' || github.event.inputs.mode == 'r2_bucket_ensure' || github.event.inputs.mode == 'r2_bucket_admin_mint' || github.event.inputs.mode == 'r2_workspace_object_read_mint' || github.event.inputs.mode == 'r2_workspace_object_write_mint' || github.event.inputs.mode == 'r2_cache_object_read_mint' || github.event.inputs.mode == 'r2_cache_object_write_mint' || github.event.inputs.mode == 'r2_conditional_put_race_probe' || github.event.inputs.mode == 'workspace_source_pack' || github.event.inputs.mode == 'gunbc_client_publish' || github.event.inputs.mode == 'gunbc_client_install' || github.event.inputs.mode == 'workspace_checkpoint_measure' || github.event.inputs.mode == 'workspace_checkpoint_restore' || github.event.inputs.mode == 'workspace_transcript_rate_observe' || github.event.inputs.mode == 'fabric_writer_identity_observe' || github.event.inputs.mode == 'microvm_runner_group_ensure' || github.event.inputs.mode == 'tailnet_policy_plan' || github.event.inputs.mode == 'tailnet_policy_apply' || github.event.inputs.mode == 'tailnet_device_tags_plan' || github.event.inputs.mode == 'tailnet_device_tags_apply' || github.event.inputs.mode == 'service_runner_lost_boot_sweep' || github.event.inputs.mode == 'service_runner_lost_boot_sweep_dry_run' || github.event.inputs.mode == 'jit_dead_registration_sweep' || github.event.inputs.mode == 'jit_dead_registration_sweep_dry_run' || github.event.inputs.mode == 'service_slot_start' || github.event.inputs.mode == 'hetzner_cloud_server_read' || github.event.inputs.mode == 'export_host_reader_converge' || github.event.inputs.mode == 'boot_medium_reader_probe' || github.event.inputs.mode == 'fleet_host_key_scan' || github.event.inputs.mode == 'flex_pass' || github.event.inputs.mode == 'flex_template_ensure' || github.event.inputs.mode == 'qualification_attempt')"
@@ -2762,7 +2762,7 @@ jobs:
           if '[' "$FLEET_CONVERGE_SUBJECT_RULE" '=' 'required_and_distinct' ']' && '[' "$FLEET_CONVERGE_EXPECTED_HOST" '=' "$FLEET_CONVERGE_SUBJECT_HOST" ']'; then 'echo' 'REFUSED: fleet-converge self-subject' >&2; exit 1; fi
           'echo' 'split precondition holds for the dispatched mode'\''s rule'
         env:
-          FLEET_CONVERGE_EXPECTED_HOST: ${{ github.event.inputs.mode == 'administrator_access_observe' && 'host-dc8318' || github.event.inputs.mode == 'runner_host_file_converge' && 'host-dc8318' || github.event.inputs.mode == 'runner_host_withdraw' && 'host-dc8318' || github.event.inputs.mode == 'runner_host_restore' && 'host-dc8318' || github.event.inputs.mode == 'gunbc_client_install' && 'host-dc8318' || github.event.inputs.host }}
+          FLEET_CONVERGE_EXPECTED_HOST: ${{ github.event.inputs.host }}
           FLEET_CONVERGE_SUBJECT_HOST: ${{ github.event.inputs.subject_host }}
           FLEET_CONVERGE_SUBJECT_RULE: ${{ github.event.inputs.mode == 'host_memory_observe' && 'may_be_executors_own' || github.event.inputs.mode == 'administrator_access_observe' && 'may_be_executors_own' || github.event.inputs.mode == 'runner_host_file_converge' && 'drained_around_own_slot' || github.event.inputs.mode == 'runner_host_withdraw' && 'required_and_distinct' || github.event.inputs.mode == 'runner_host_restore' && 'required_and_distinct' || github.event.inputs.mode == 'tailscale_join_converge' && 'may_be_executors_own' || github.event.inputs.mode == 'gunbc_client_install' && 'may_be_executors_own' || 'not_applicable' }}
         if: github.event.inputs.mode == 'host_memory_observe' || github.event.inputs.mode == 'administrator_access_observe' || github.event.inputs.mode == 'runner_host_file_converge' || github.event.inputs.mode == 'runner_host_withdraw' || github.event.inputs.mode == 'runner_host_restore' || github.event.inputs.mode == 'tailscale_join_converge' || github.event.inputs.mode == 'gunbc_client_install'
@@ -2879,7 +2879,7 @@ jobs:
           "$ROOT/target/release/gunbc" run --source-root "$ROOT/dag" --source-root "$ROOT/src/v2" --entry dag/gunbc/runner/runner_host_file_converge.dag --function runner_host_file_converge_ci_wet
           cat "$ROOT/target/runner-host-file-converge-receipt.txt"
         env:
-          FLEET_CONVERGE_EXPECTED_HOST: host-dc8318
+          FLEET_CONVERGE_EXPECTED_HOST: ${{ github.event.inputs.host }}
           FLEET_CONVERGE_SUBJECT_HOST: ${{ github.event.inputs.subject_host }}
           FLEET_CONVERGE_SUBJECT_RULE: drained_around_own_slot
           RUNNER_HOST_CAP_STEP_BUDGET_SECONDS: "6855"
@@ -2893,7 +2893,7 @@ jobs:
           "$ROOT/target/release/gunbc" run --source-root "$ROOT/dag" --source-root "$ROOT/src/v2" --entry dag/gunbc/runner/runner_host_file_converge.dag --function runner_host_cap_release_ci_wet
           cat "$ROOT/target/runner-host-cap-release-receipt.txt"
         env:
-          FLEET_CONVERGE_EXPECTED_HOST: host-dc8318
+          FLEET_CONVERGE_EXPECTED_HOST: ${{ github.event.inputs.host }}
           FLEET_CONVERGE_SUBJECT_HOST: ${{ github.event.inputs.subject_host }}
         if: always() && (github.event.inputs.mode == 'runner_host_file_converge')
         timeout-minutes: 49
@@ -2914,7 +2914,7 @@ jobs:
           "$ROOT/target/release/gunbc" run --source-root "$ROOT/dag" --source-root "$ROOT/src/v2" --entry dag/gunbc/host/host_primary_network_apply.dag --function host_primary_network_observe_ci_wet
           cat "$ROOT/target/host-primary-network-receipt.txt"
         env:
-          FLEET_CONVERGE_EXPECTED_HOST: ${{ github.event.inputs.mode == 'host_primary_network_observe' && 'host-dc8318' || github.event.inputs.mode == 'host_primary_network_converge' && 'host-dc8318' || github.event.inputs.mode == 'board_function_converge' && 'host-dc8318' || github.event.inputs.host }}
+          FLEET_CONVERGE_EXPECTED_HOST: ${{ github.event.inputs.host }}
           FLEET_CONVERGE_SUBJECT_HOST: ${{ github.event.inputs.subject_host }}
         if: github.event.inputs.mode == 'host_primary_network_observe'
         timeout-minutes: 15
@@ -2925,7 +2925,7 @@ jobs:
           "$ROOT/target/release/gunbc" run --source-root "$ROOT/dag" --source-root "$ROOT/src/v2" --entry dag/gunbc/host/host_primary_network_apply.dag --function host_primary_network_converge_ci_wet
           cat "$ROOT/target/host-primary-network-receipt.txt"
         env:
-          FLEET_CONVERGE_EXPECTED_HOST: ${{ github.event.inputs.mode == 'host_primary_network_observe' && 'host-dc8318' || github.event.inputs.mode == 'host_primary_network_converge' && 'host-dc8318' || github.event.inputs.mode == 'board_function_converge' && 'host-dc8318' || github.event.inputs.host }}
+          FLEET_CONVERGE_EXPECTED_HOST: ${{ github.event.inputs.host }}
           FLEET_CONVERGE_SUBJECT_HOST: ${{ github.event.inputs.subject_host }}
         if: github.event.inputs.mode == 'host_primary_network_converge'
         timeout-minutes: 47
@@ -2946,7 +2946,7 @@ jobs:
           "$ROOT/target/release/gunbc" run --source-root "$ROOT/dag" --source-root "$ROOT/src/v2" --entry dag/gunbc/fleet/board_function_converge_delivery.dag --function board_function_converge_delivery_ci_wet
           cat "$ROOT/target/board-function-converge-delivery-receipt.txt"
         env:
-          FLEET_CONVERGE_EXPECTED_HOST: ${{ github.event.inputs.mode == 'host_primary_network_observe' && 'host-dc8318' || github.event.inputs.mode == 'host_primary_network_converge' && 'host-dc8318' || github.event.inputs.mode == 'board_function_converge' && 'host-dc8318' || github.event.inputs.host }}
+          FLEET_CONVERGE_EXPECTED_HOST: ${{ github.event.inputs.host }}
           FLEET_CONVERGE_SUBJECT_HOST: ${{ github.event.inputs.subject_host }}
         if: github.event.inputs.mode == 'board_function_converge'
         timeout-minutes: 15
@@ -2967,7 +2967,7 @@ jobs:
           "$ROOT/target/release/gunbc" run --source-root "$ROOT/dag" --source-root "$ROOT/src/v2" --entry dag/gunbc/runner/runner_host_withdraw.dag --function runner_host_withdraw_ci_wet
           cat "$ROOT/target/runner-host-withdraw-receipt.txt"
         env:
-          FLEET_CONVERGE_EXPECTED_HOST: host-dc8318
+          FLEET_CONVERGE_EXPECTED_HOST: ${{ github.event.inputs.host }}
           FLEET_CONVERGE_SUBJECT_HOST: ${{ github.event.inputs.subject_host }}
           RUNNER_HOST_CAP_STEP_BUDGET_SECONDS: "6855"
         if: github.event.inputs.mode == 'runner_host_withdraw'
@@ -2989,7 +2989,7 @@ jobs:
           "$ROOT/target/release/gunbc" run --source-root "$ROOT/dag" --source-root "$ROOT/src/v2" --entry dag/gunbc/runner/runner_host_withdraw.dag --function runner_host_restore_ci_wet
           cat "$ROOT/target/runner-host-restore-receipt.txt"
         env:
-          FLEET_CONVERGE_EXPECTED_HOST: host-dc8318
+          FLEET_CONVERGE_EXPECTED_HOST: ${{ github.event.inputs.host }}
           FLEET_CONVERGE_SUBJECT_HOST: ${{ github.event.inputs.subject_host }}
         if: github.event.inputs.mode == 'runner_host_restore'
         timeout-minutes: 15
@@ -3646,7 +3646,7 @@ jobs:
         timeout-minutes: 10
   hostname-converge:
     name: hostname-converge
-    runs-on: [self-hosted, linux, arm64, srv1]
+    runs-on: ${{ fromJSON(format('["self-hosted","linux","arm64","{0}"]', github.event.inputs.host == 'host-4a10df' && 'mtcollins1' || github.event.inputs.host == 'host-3598aa' && 'srv14' || github.event.inputs.host == 'host-ab7230' && 'srv4' || github.event.inputs.host == 'host-74c35a' && 'srv3' || github.event.inputs.host == 'host-c7e1f9' && 'srv2' || github.event.inputs.host == 'host-dc8318' && 'srv1' || github.event.inputs.host)) }}
     needs: [build]
     timeout-minutes: 115
     if: github.event.inputs.mode == 'hostname_converge'
@@ -3680,7 +3680,7 @@ jobs:
           cat "$ROOT/target/host-hostname-converge.txt"
         env:
           FLEET_CONVERGE_HOSTNAME_TARGET: ${{ github.event.inputs.subject_host }}
-          FLEET_CONVERGE_HOSTNAME_PEER: host-dc8318
+          FLEET_CONVERGE_HOSTNAME_PEER: ${{ github.event.inputs.host }}
           FLEET_CONVERGE_HOSTNAME_ACT: ${{ github.event.inputs.transaction_nonce }}
           FLEET_CONVERGE_HOSTNAME_ATTEMPT: ${{ github.run_id }}-${{ github.run_attempt }}
         if: github.event.inputs.mode == 'hostname_converge'
@@ -3693,7 +3693,7 @@ jobs:
           cat "$ROOT/target/host-hostname-converge.txt"
         env:
           FLEET_CONVERGE_HOSTNAME_TARGET: ${{ github.event.inputs.subject_host }}
-          FLEET_CONVERGE_HOSTNAME_PEER: host-dc8318
+          FLEET_CONVERGE_HOSTNAME_PEER: ${{ github.event.inputs.host }}
           FLEET_CONVERGE_HOSTNAME_ACT: ${{ github.event.inputs.transaction_nonce }}
           FLEET_CONVERGE_HOSTNAME_ATTEMPT: ${{ github.run_id }}-${{ github.run_attempt }}
         if: github.event.inputs.mode == 'hostname_converge' && (github.event.inputs.transaction_nonce == 'converge' || github.event.inputs.transaction_nonce == 'rollback')
@@ -3706,7 +3706,7 @@ jobs:
           cat "$ROOT/target/host-hostname-converge.txt"
         env:
           FLEET_CONVERGE_HOSTNAME_TARGET: ${{ github.event.inputs.subject_host }}
-          FLEET_CONVERGE_HOSTNAME_PEER: host-dc8318
+          FLEET_CONVERGE_HOSTNAME_PEER: ${{ github.event.inputs.host }}
           FLEET_CONVERGE_HOSTNAME_ACT: ${{ github.event.inputs.transaction_nonce }}
           FLEET_CONVERGE_HOSTNAME_ATTEMPT: ${{ github.run_id }}-${{ github.run_attempt }}
         if: github.event.inputs.mode == 'hostname_converge'
@@ -3719,7 +3719,7 @@ jobs:
           cat "$ROOT/target/host-hostname-converge.txt"
         env:
           FLEET_CONVERGE_HOSTNAME_TARGET: ${{ github.event.inputs.subject_host }}
-          FLEET_CONVERGE_HOSTNAME_PEER: host-dc8318
+          FLEET_CONVERGE_HOSTNAME_PEER: ${{ github.event.inputs.host }}
           FLEET_CONVERGE_HOSTNAME_ACT: ${{ github.event.inputs.transaction_nonce }}
           FLEET_CONVERGE_HOSTNAME_ATTEMPT: ${{ github.run_id }}-${{ github.run_attempt }}
         if: github.event.inputs.mode == 'hostname_converge' && github.event.inputs.transaction_nonce == 'adopt'
