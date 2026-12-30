@@ -46,12 +46,27 @@ fn owned_directory_owner(t: OwnedDirectoryTarget) -> extdeps.posix.identity.Posi
   }
 }
 
+fn owned_directory_with_prior_group_of(parent: OwnedDirectoryTarget, child: OwnedDirectoryTarget) -> OwnedDirectoryTarget {
+  match owned_directory_group_adoption(t: parent) {
+    SameUserRegroupFromPriorGroup { prior_group } => match child {
+      OwnedDirectoryDeclared { member, path, owner, mode, group_adoption } => match group_adoption {
+        ForeignOwnershipRefuses => OwnedDirectoryDeclared {
+          member: member, path: path, owner: owner, mode: mode, group_adoption: SameUserRegroupFromPriorGroup { prior_group: prior_group },
+        }
+        _ => child
+      }
+      OwnedDirectoryManaged { directory: _ } => child
+    }
+    _ => child
+  }
+}
+
 fn owned_directory_inheriting_from_parent(parent: OwnedDirectoryTarget, child: OwnedDirectoryTarget) -> OwnedDirectoryTarget {
   match owned_directory_mode(t: parent) {
     OwnedDirectoryModeRefused { reason: _ } => child
     OwnedDirectoryModeResolved { mode } =>
       match mode.setgid {
-        false => child
+        false => owned_directory_with_prior_group_of(parent: parent, child: child)
         true =>
           match child {
             OwnedDirectoryDeclared { member, path, owner, mode: child_mode, group_adoption } =>

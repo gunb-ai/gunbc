@@ -259,6 +259,43 @@ test fn a_non_setgid_parents_child_still_expects_the_owners_group() -> Bool {
     && starts_with(s: inheriting_child_decision(parent_mode: gunbc.managed_directory.DirectoryOwnerAllGroupTraverse, line: "directory|svc|gunbc-attempt|2700"), prefix: "refuse:")
 }
 
+fn regrouped_parent() -> gunbc.owned_directory.OwnedDirectoryTarget {
+  gunbc.owned_directory.OwnedDirectoryDeclared {
+    member: "attempt-state" as std.types.NonEmptyStr,
+    path: "/srv/instance/attempt-state" as std.types.FilePath,
+    owner: extdeps.posix.identity.PosixOwnerNames { user: "svc" as std.types.NonEmptyStr, group: "svc" as std.types.NonEmptyStr },
+    mode: gunbc.managed_directory.DirectoryOwnerOnly,
+    group_adoption: gunbc.owned_directory.SameUserRegroupFromPriorGroup { prior_group: "gunbc-attempt" as std.types.NonEmptyStr },
+  }
+}
+
+fn taken_over(target: gunbc.owned_directory.OwnedDirectoryTarget, line: String) -> String {
+  match gunbc.owned_directory.owned_directory_decide(policy: gunbc.ensure.EnsureMayApply, target: target, observation: observed(line: line)) {
+    std.upsert_decision.Noop => "noop"
+    std.upsert_decision.Apply { plan } => join(["apply:", plan.owner.user as String, ":", plan.owner.group as String], "")
+    std.upsert_decision.Refuse { reason: _ } => "refuse"
+  }
+}
+
+test fn a_child_leaves_the_prior_group_its_parent_leaves_and_no_other() -> Bool {
+  let child = gunbc.owned_directory.owned_directory_inheriting_from_parent(parent: regrouped_parent(), child: target())
+  map(["directory|svc|gunbc-attempt|2700", "directory|svc|svc|700", "directory|svc|wheel|700", "directory|root|gunbc-attempt|2700"], line => taken_over(target: child, line: line))
+    == ["apply:svc:svc", "noop", "refuse", "refuse"]
+}
+
+test fn the_lab_attempt_state_children_leave_the_worker_group_with_their_parent() -> Bool {
+  let lab = gunbc.roadmap.roadmap_dashboard_instance.srv1_lab_dashboard_instance()
+  let user = lab.directory_owner.user as String
+  let shared = gunbc.fleet.fleet_posix_accounts.fleet_posix_worker_shared_group_name as String
+  let line = join(["directory|", user, "|", shared, "|2700"], "")
+  let applied = join(["apply:", user, ":", lab.directory_owner.group as String], "")
+  map([
+    gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_dispatch_attempt_state_directory(instance: lab),
+    gunbc.roadmap.roadmap_belt_receipt_store_root.belt_projects_directory(instance: lab),
+    gunbc.roadmap.roadmap_session_attempt_slots_root.session_attempt_slots_directory(instance: lab),
+  ], t => taken_over(target: t, line: line)) == [applied, applied, applied]
+}
+
 test fn a_child_whose_live_group_or_bit_differs_from_the_derived_still_refuses() -> Bool {
   starts_with(s: inheriting_child_decision(parent_mode: gunbc.managed_directory.DirectoryOwnerGroupWritableSetgid, line: "directory|svc|svc|2700"), prefix: "refuse:")
     && inheriting_child_decision(parent_mode: gunbc.managed_directory.DirectoryOwnerGroupWritableSetgid, line: "directory|svc|gunbc-attempt|700") == "apply"
