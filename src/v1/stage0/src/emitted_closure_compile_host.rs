@@ -5280,39 +5280,43 @@ error: could not compile `probe` (lib) due to 1 previous error
         );
     }
 
-    /// A ONE-MODULE CRATE TO PLANT EACH ARM OF THE PRODUCER IN. `lib_rs` decides whether `m` is
-    /// compiled at all; `m_rs` is the entry module's emitted text.
-    fn planted_red_crate(
-        tag: &str,
+    /// Build the fault and restore controls through the production locked Cargo path.
+    fn build_planted_crate(
         lib_rs: &str,
         m_rs: &str,
-    ) -> (crate::cli_run::EmittedWorkspace, PathBuf) {
-        let root = std::env::temp_dir().join(format!(
-            "planted_red_{tag}_{}_{:?}",
-            std::process::id(),
-            std::thread::current().id()
-        ));
-        let _ = std::fs::remove_dir_all(&root);
-        let src = root.join("src");
-        std::fs::create_dir_all(&src).expect("src");
-        std::fs::write(
-            root.join("Cargo.toml"),
-            "[package]\nname = \"planted_red\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[workspace]\n",
-        )
-        .expect("manifest");
-        std::fs::write(src.join("lib.rs"), lib_rs).expect("lib.rs");
-        std::fs::write(src.join("m.rs"), m_rs).expect("m.rs");
+        build_rs: Option<&str>,
+        experiment: FaultExperiment,
+    ) -> (PrivateProbeRoot, RedThenGreen) {
+        let probe = local_emit_compile_probe_root().expect("private crate");
+        let package = "name = \"planted_red\"\nversion = \"0.1.0\"\n";
+        let manifest = format!("[package]\n{package}edition = \"2021\"\n\n[workspace]\n");
+        let lock = format!("version = 4\n\n[[package]]\n{package}");
+        let mut files = vec![
+            ("Cargo.toml", manifest.as_str()),
+            ("Cargo.lock", lock.as_str()),
+            ("src/lib.rs", lib_rs),
+            ("src/m.rs", m_rs),
+        ];
+        if let Some(script) = build_rs {
+            files.push(("build.rs", script));
+        }
+        std::fs::create_dir(probe.join("src")).expect("src");
+        for (path, text) in &files {
+            std::fs::write(probe.join(path), text).expect(path);
+        }
         let workspace = crate::cli_run::EmittedWorkspace {
-            root: root.clone(),
-            module_dir: src,
+            root: probe.path().to_owned(),
+            module_dir: probe.join("src"),
             modules: vec!["m".to_string()],
             crate_count: 1,
             members: Vec::new(),
-            files: vec!["src/lib.rs".to_string(), "src/m.rs".to_string()],
+            files: files.into_iter().map(|(path, _)| path.to_owned()).collect(),
         };
-        (workspace, root.join("target"))
+        let built = build_with_discriminating_red(&workspace, &probe.target_dir(), "m", experiment);
+        (probe, built)
     }
 
+    const PLANTED_LIB: &str = "pub mod m;\n";
     const PLANTED_M: &str = "pub const M: u8 = 1;\n";
 
     /// THE ORDINARY CASE: the fault goes red naming the probe, the bytes come back, and the one
@@ -5320,8 +5324,8 @@ error: could not compile `probe` (lib) due to 1 previous error
     #[test]
     #[ignore = "spawns cargo over a planted crate; run with --ignored"]
     fn a_compiling_tree_is_discriminated_by_one_faulted_and_one_green_build() {
-        let (workspace, target) = planted_red_crate("ordinary", "pub mod m;\n", PLANTED_M);
-        let built = build_with_discriminating_red(&workspace, &target, "m", FaultExperiment::Run);
+        let (probe, built) =
+            build_planted_crate(PLANTED_LIB, PLANTED_M, None, FaultExperiment::Run);
         assert!(
             cargo_verdict_compiled(&built.green),
             "{}",
@@ -5333,10 +5337,9 @@ error: could not compile `probe` (lib) due to 1 previous error
             mutation_verdict_summary(&built.mutation)
         );
         assert_eq!(
-            std::fs::read_to_string(workspace.module_dir.join("m.rs")).expect("m.rs"),
+            std::fs::read_to_string(probe.join("src/m.rs")).expect("m.rs"),
             PLANTED_M
         );
-        let _ = std::fs::remove_dir_all(&workspace.root);
     }
 
     /// A TREE THAT DOES NOT COMPILE IS DECIDED BY THE GREEN BUILD: its red names the probe too, and
@@ -5345,35 +5348,36 @@ error: could not compile `probe` (lib) due to 1 previous error
     #[ignore = "spawns cargo over a planted crate; run with --ignored"]
     fn a_failing_tree_is_classified_by_its_green_build_not_its_red() {
         let broken = "pub const M: u8 = \"not a byte\";\n";
-        let (workspace, target) = planted_red_crate("failing", "pub mod m;\n", broken);
-        let built = build_with_discriminating_red(&workspace, &target, "m", FaultExperiment::Run);
-        assert!(!cargo_verdict_compiled(&built.green));
+        let (probe, built) = build_planted_crate(PLANTED_LIB, broken, None, FaultExperiment::Run);
+        assert!(
+            cargo_verdict_first_error(&built.green)
+                .is_some_and(|error| error.header.contains(FIXTURE_RED_EXPECTED_RUSTC_CODE)),
+            "{}",
+            cargo_verdict_summary(&built.green)
+        );
         assert!(
             matches!(built.mutation, MutationVerdict::NotAttempted { .. }),
             "{}",
             mutation_verdict_summary(&built.mutation)
         );
         assert_eq!(
-            std::fs::read_to_string(workspace.module_dir.join("m.rs")).expect("m.rs"),
+            std::fs::read_to_string(probe.join("src/m.rs")).expect("m.rs"),
             broken
         );
-        let _ = std::fs::remove_dir_all(&workspace.root);
     }
 
     /// A FAULT THAT COMPILES -- here the subject file is not part of the crate -- is not a red.
     #[test]
     #[ignore = "spawns cargo over a planted crate; run with --ignored"]
     fn a_fault_that_compiles_is_not_discriminating() {
-        let (workspace, target) =
-            planted_red_crate("compiles", "pub const L: u8 = 1;\n", PLANTED_M);
-        let built = build_with_discriminating_red(&workspace, &target, "m", FaultExperiment::Run);
+        let detached = "pub const L: u8 = 1;\n";
+        let (_, built) = build_planted_crate(detached, PLANTED_M, None, FaultExperiment::Run);
         assert!(cargo_verdict_compiled(&built.green));
         assert!(
             matches!(built.mutation, MutationVerdict::NotDiscriminating { .. }),
             "{}",
             mutation_verdict_summary(&built.mutation)
         );
-        let _ = std::fs::remove_dir_all(&workspace.root);
     }
 
     /// A FAILED RESTORE ENDS THE RUN, AND NO GREEN BUILD FOLLOWS IT. The planted crate's own build
@@ -5383,21 +5387,20 @@ error: could not compile `probe` (lib) due to 1 previous error
     #[test]
     #[ignore = "spawns cargo over a planted crate; run with --ignored"]
     fn a_failed_restore_is_terminal_and_runs_no_green_build() {
-        let (workspace, target) = planted_red_crate("restore_fails", "pub mod m;\n", PLANTED_M);
-        std::fs::write(
-            workspace.root.join("build.rs"),
-            format!(
-                "fn main() {{\n    \
-                 let m = std::path::Path::new(&std::env::var(\"CARGO_MANIFEST_DIR\").unwrap()).join(\"src/m.rs\");\n    \
-                 println!(\"cargo:rerun-if-changed=src/m.rs\");\n    \
-                 if std::fs::read_to_string(&m).map(|t| t.contains(\"{MUTATION_PROBE_SYMBOL}\")).unwrap_or(false) {{\n        \
-                 std::fs::remove_file(&m).unwrap();\n        \
-                 std::fs::create_dir(&m).unwrap();\n    \
-                 }}\n}}\n"
-            ),
-        )
-        .expect("build.rs");
-        let built = build_with_discriminating_red(&workspace, &target, "m", FaultExperiment::Run);
+        let script = format!(
+            r#"
+fn main() {{
+    let m = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/m.rs");
+    println!("cargo:rerun-if-changed=src/m.rs");
+    if std::fs::read_to_string(&m).unwrap().contains("{MUTATION_PROBE_SYMBOL}") {{
+        std::fs::remove_file(&m).unwrap();
+        std::fs::create_dir(&m).unwrap();
+    }}
+}}
+"#
+        );
+        let (probe, built) =
+            build_planted_crate(PLANTED_LIB, PLANTED_M, Some(&script), FaultExperiment::Run);
         assert!(
             matches!(built.mutation, MutationVerdict::RestoreFailed { .. }),
             "{}",
@@ -5409,30 +5412,23 @@ error: could not compile `probe` (lib) due to 1 previous error
             cargo_verdict_summary(&built.green)
         );
         assert!(
-            workspace.module_dir.join("m.rs").is_dir(),
+            probe.join("src/m.rs").is_dir(),
             "the fixture's build script must have run and replaced the file"
         );
-        let _ = std::fs::remove_dir_all(&workspace.root);
     }
 
     /// A SKIPPED EXPERIMENT RUNS THE GREEN BUILD ONLY, and carries why.
     #[test]
     #[ignore = "spawns cargo over a planted crate; run with --ignored"]
     fn a_skipped_experiment_runs_the_green_build_only() {
-        let (workspace, target) = planted_red_crate("skipped", "pub mod m;\n", PLANTED_M);
-        let built = build_with_discriminating_red(
-            &workspace,
-            &target,
-            "m",
-            FaultExperiment::Skipped {
-                reason: "planted skip".to_string(),
-            },
-        );
+        let skip = FaultExperiment::Skipped {
+            reason: "planted skip".into(),
+        };
+        let (_, built) = build_planted_crate(PLANTED_LIB, PLANTED_M, None, skip);
         assert!(cargo_verdict_compiled(&built.green));
         assert!(
             matches!(&built.mutation, MutationVerdict::NotAttempted { reason } if reason == "planted skip")
         );
-        let _ = std::fs::remove_dir_all(&workspace.root);
     }
 
     /// THE GREEN BUILD FOLLOWS THE RESTORE IN THE PRODUCER, so the artifacts it leaves are those of
