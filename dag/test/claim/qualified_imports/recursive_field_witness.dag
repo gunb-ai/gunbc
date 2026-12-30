@@ -1,5 +1,7 @@
 module test.claim.qualified_imports.recursive_field_witness
 
+data provider_root: test.fixture.recursive_tree_provider.Node = test.fixture.recursive_tree_provider.Node { key: 0, children: [], body: std.optional.Absent }
+
 fn recursive_field_fixture(consumer: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
   gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
     modules: [
@@ -32,14 +34,14 @@ test fn recursive_fields_retain_the_owner_of_the_qualified_parameter() -> gunbc.
 test fn a_local_record_cannot_supply_a_field_on_a_recursive_child() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   gunbc.instruments.multi_module_compile_fixture.rows_all([
     gunbc.instruments.multi_module_compile_fixture.row_refused_named(
-      gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: "module probe_recursive_field_local\ntype Node { other: Int }\nfn child(n: v2.std.node.Node) -> Int { match n.children |> first { Present { value: e } => e.target.other  Absent => 0 } }\n")),
+      gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: "module probe_recursive_field_local\ntype Node { other: Int }\nfn child(n: test.fixture.recursive_tree_provider.Node) -> Int { match n.children |> first { Present { value: c } => c.other  Absent => 0 } }\n")),
       "src/probe_recursive_field_local.rs",
       [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "InternalError", subject: "no field 'other' on type 'Node'")]
     ),
     gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
-      gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: "module probe_recursive_field_local_ok\ntype Node { other: Int }\nfn own(n: Node) -> Int { n.other }\n")),
+      gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: "module probe_recursive_field_local_ok\ntype Node { other: Int }\nfn child(n: test.fixture.recursive_tree_provider.Node) -> Int { match n.children |> first { Present { value: c } => c.key  Absent => 0 } }\n")),
       "src/probe_recursive_field_local_ok.rs",
-      ["fn own("],
+      ["fn child("],
       []
     )
   ])
