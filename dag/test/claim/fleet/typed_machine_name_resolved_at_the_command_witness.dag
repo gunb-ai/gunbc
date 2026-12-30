@@ -48,8 +48,8 @@ test fn the_sampling_admission_answers_the_same_for_the_old_name_and_for_the_id(
     gunbc.bmc.altrad8ud_rail_power.SamplingAdmitted { host: old_host, samples: _, pause: _ } =>
       match by_id {
         gunbc.bmc.altrad8ud_rail_power.SamplingAdmitted { host: id_host, samples: _, pause: _ } =>
-          (old_host.host.identity as String) == (gunbc.fleet.fleet_host_identity.operator_host_74c35a as String)
-            && (id_host.host.identity as String) == (old_host.host.identity as String)
+          (old_host as String) == (gunbc.fleet.fleet_host_identity.operator_host_74c35a as String)
+            && (id_host as String) == (old_host as String)
         gunbc.bmc.altrad8ud_rail_power.SamplingRefused { cause: _ } => false
       }
     gunbc.bmc.altrad8ud_rail_power.SamplingRefused { cause: _ } => false
@@ -137,7 +137,7 @@ test fn the_sampling_entrance_refuses_a_refused_registry_and_says_so() -> Bool {
 test fn another_board_is_admitted_with_its_own_numbers() -> Bool {
   match gunbc.bmc.altrad8ud_rail_power.admit_sampling(host: "butch", samples: 3, pause_seconds: 15) {
     gunbc.bmc.altrad8ud_rail_power.SamplingAdmitted { host: h, samples: n, pause: p } =>
-      (h.host.identity as String) == (gunbc.fleet.fleet_host_identity.operator_host_3598aa as String)
+      (h as String) == (gunbc.fleet.fleet_host_identity.operator_host_3598aa as String)
         && std.nat.nat_to_decimal_string(value: n) == "3"
         && std.nat.nat_to_decimal_string(value: std.measure.measure_count(m: p)) == "15"
     gunbc.bmc.altrad8ud_rail_power.SamplingRefused { cause: _ } => false
