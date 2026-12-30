@@ -1765,15 +1765,19 @@ fn instance_move_record_text(record: MovePausedRecord) -> String {
 
 fn instance_move_record_closed(record: MovePausedRecord) -> Bool { record.install == NoInstallBegun && count(record.units) == 0 }
 
+fn instance_move_record_not_whole(path: String) -> String {
+  join(["the paused trigger record is not whole: ", path, "; start no trigger and keep the file until the Failure section of docs/runbooks/lab-dashboard-preparation.md was followed"], "")
+}
+
 fn instance_move_record_of(path: String, content: String, known: std.types.List<String>) -> MovePausedReading {
   let lines = filter(split(s: content, delimiter: "\n"), l => l != "")
   let units = lines.skip(n: 1).take(n: count(lines) - 2)
   let foreign = filter(units, u => !any(known, k => k == u))
   match instance_move_install_of(line: match lines.first() { std.optional.Present { value } => value  std.optional.Absent => "" }) {
-    std.optional.Absent => PausedUnreadable { why: concat("the paused trigger record is not whole: ", path) }
+    std.optional.Absent => PausedUnreadable { why: instance_move_record_not_whole(path: path) }
     std.optional.Present { value: install } => {
       let record = MovePausedRecord { install: install, units: units }
-      if count(lines) < 2 || instance_move_record_text(record: record) != content || instance_move_record_closed(record: record) { PausedUnreadable { why: concat("the paused trigger record is not whole: ", path) } }
+      if count(lines) < 2 || instance_move_record_text(record: record) != content || instance_move_record_closed(record: record) { PausedUnreadable { why: instance_move_record_not_whole(path: path) } }
       else if count(foreign) > 0 { PausedUnreadable { why: join(["the paused trigger record ", path, " names units that are not triggers of this instance: ", join(foreign, ", ")], "") } }
       else { PausedRecorded { record: record } }
     }
@@ -2154,7 +2158,7 @@ fn instance_move_run_switch(
 fn instance_move_restore_text(row: gunbc.live_deploy.desired.DesiredDeployment, restore_failure: std.optional.Optional<String>, state: MoveSwitchState) -> String {
   let restored = match restore_failure {
     std.optional.Absent => if count(state.stopped) == 0 { "no trigger was paused by this attempt" } else { concat("the triggers this attempt paused were resumed: ", join(state.stopped, ", ")) }
-    std.optional.Present { value } => concat("the triggers this attempt paused were not all resumed and stay recorded: ", value)
+    std.optional.Present { value } => concat("resuming the triggers this attempt paused was not completed; they stay recorded and some may be running: ", value)
   }
   let outstanding = instance_move_outstanding(state: state)
   if count(outstanding) == 0 || restore_failure != std.optional.Absent { restored } else { join([restored, "; still owed: ", instance_move_paused_text(row: row, units: outstanding)], "") }
