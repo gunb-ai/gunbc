@@ -798,6 +798,32 @@ fn missing_function_error(name: String, span: std.types.SourceSpan, module_name:
   inference_error(message: concat("function '", name, "' not found in scope"), span: span, module_name: module_name)
 }
 
+fn reads_an_unnamed_binding(texpr: v1.std.core.Node, source_indices: std.types.Map<String, v1.std.core.NewlineIndex>) -> Bool {
+  match texpr.expr_data {
+    v1.std.core.ExprVar { binding_kind: _ } => v1.compiler.infer.is_anonymous_bound_name(name: v1.std.core.expr_var_name_at(texpr: texpr, source_indices: source_indices))
+    v1.std.core.ExprCall { call_semantics: _, descent_evidence: _ } => v1.compiler.infer.is_anonymous_bound_name(name: v1.std.core.expr_call_func_at(texpr: texpr, source_indices: source_indices))
+    _ => false
+  }
+}
+
+fn undefined_variable_refusal(texpr: v1.std.core.Node, name: String, scope: v1.compiler.infer.InferScope) -> v1.compiler.infer.InferResult {
+  v1.compiler.infer.InferResult {
+    typed: v1.std.core.make_named_expr_node(occurrence_identity: texpr.occurrence_identity,
+      name: name,
+      expr_data: v1.std.core.ExprVar { binding_kind: std.optional.Absent },
+      children: [],
+      inferred: std.optional.Present { value: v1.std.core.Resolved { node: v1.std.core.error_type } },
+      span: texpr.span,
+      name_span: texpr.span
+    ),
+    emissions: v1.compiler.infer.infer_emissions_of_diagnostics(diagnostics: [v1.compiler.infer.inference_error(
+      message: concat("undefined variable '", name, "'"),
+      span: texpr.span,
+      module_name: scope.module_name
+    )])
+  }
+}
+
 fn ambiguous_reference_refusal(name: String, candidates: List<String>, span: std.types.SourceSpan, scope: InferScope) -> InferResult {
   InferResult {
     typed: semantic_expr_error_node(message: concat("ambiguous reference '", name, "'"), span: span),
@@ -2441,7 +2467,11 @@ fn stamped_variant_arm_admission(texpr: v1.std.core.Node, name: String, expected
 
 fn infer_expr(texpr: v1.std.core.Node, scope: InferScope, expected: v1.std.core.Node?) -> InferResult {
   with_expected_where_refinement_diags(
-    result: infer_expr_body(texpr: nullary_redirect_call(texpr: texpr, scope: scope), scope: scope, expected: expected),
+    result: if v1.compiler.infer.reads_an_unnamed_binding(texpr: texpr, source_indices: scope.type_env.source_indices) {
+      v1.compiler.infer.undefined_variable_refusal(texpr: texpr, name: v1.std.core.expr_var_name_at(texpr: texpr, source_indices: scope.type_env.source_indices), scope: scope)
+    } else {
+      v1.compiler.infer.infer_expr_body(texpr: v1.compiler.infer.nullary_redirect_call(texpr: texpr, scope: scope), scope: scope, expected: expected)
+    },
     expected: expected,
     scope: scope
   )
@@ -7335,11 +7365,10 @@ fn present_arms_over_unresolved_scrutinee(arms: List<v1.std.core.Node>, span: st
 }
 
 fn build_params_scope(scope: InferScope, params: List<v1.std.core.Node>) -> InferScope {
-  let named = params |> filter(p => !v1.compiler.infer.is_anonymous_bound_name(name: v1.std.core.param_node_name_at(n: p, source_indices: scope.type_env.source_indices)))
-  let new_locals = fold(named, init: scope.locals, f: (acc, p) =>
+  let new_locals = fold(params, init: scope.locals, f: (acc, p) =>
     map_insert(acc, v1.std.core.param_node_name_at(n: p, source_indices: scope.type_env.source_indices), v1.compiler.infer_env.TypeBinding { name: v1.std.core.param_node_name_at(n: p, source_indices: scope.type_env.source_indices), resolved: v1.std.core.param_node_type_expr(n: p), provenance: std.induction.PreservedValue, alias_rhs: none })
   )
-  let new_body_locals = fold(named, init: scope.body_locals, f: (acc, p) =>
+  let new_body_locals = fold(params, init: scope.body_locals, f: (acc, p) =>
     map_insert(acc, v1.std.core.param_node_name_at(n: p, source_indices: scope.type_env.source_indices), true)
   )
   InferScope {
@@ -7441,42 +7470,36 @@ fn annotated_let_bound_type(declared: v1.std.core.Node?, val_type: v1.std.core.N
 }
 
 fn extend_scope(scope: InferScope, name: String, resolved: v1.std.core.Node, provenance: std.induction.SubValueRelation) -> InferScope {
-  if v1.compiler.infer.is_anonymous_bound_name(name: name) { scope }
-  else {
-    v1.compiler.infer.InferScope {
-      type_env: scope.type_env,
-      func_env: scope.func_env,
-      locals: map_insert(scope.locals, name, v1.compiler.infer_env.TypeBinding { name: name, resolved: resolved, provenance: provenance, alias_rhs: none }),
-      body_locals: map_insert(scope.body_locals, name, true),
-      match_bound_names: scope.match_bound_names,
-      module_name: scope.module_name,
-      service_registry: scope.service_registry,
-      item_registry: scope.item_registry,
-      caller_decl_name: scope.caller_decl_name,
-      lambda_param_provenance: scope.lambda_param_provenance,
-      in_flight_lambda_param_names: scope.in_flight_lambda_param_names,
-      enclosing_declared_type_param_names: scope.enclosing_declared_type_param_names
-    }
+  InferScope {
+    type_env: scope.type_env,
+    func_env: scope.func_env,
+    locals: map_insert(scope.locals, name, v1.compiler.infer_env.TypeBinding { name: name, resolved: resolved, provenance: provenance, alias_rhs: none }),
+    body_locals: map_insert(scope.body_locals, name, true),
+    match_bound_names: scope.match_bound_names,
+    module_name: scope.module_name,
+    service_registry: scope.service_registry,
+    item_registry: scope.item_registry,
+    caller_decl_name: scope.caller_decl_name,
+    lambda_param_provenance: scope.lambda_param_provenance,
+    in_flight_lambda_param_names: scope.in_flight_lambda_param_names,
+    enclosing_declared_type_param_names: scope.enclosing_declared_type_param_names
   }
 }
 
 fn extend_scope_match_bound(scope: InferScope, name: String, resolved: v1.std.core.Node, provenance: std.induction.SubValueRelation) -> InferScope {
-  if v1.compiler.infer.is_anonymous_bound_name(name: name) { scope }
-  else {
-    v1.compiler.infer.InferScope {
-      type_env: scope.type_env,
-      func_env: scope.func_env,
-      locals: map_insert(scope.locals, name, v1.compiler.infer_env.TypeBinding { name: name, resolved: resolved, provenance: provenance, alias_rhs: none }),
-      body_locals: map_insert(scope.body_locals, name, true),
-      match_bound_names: map_insert(scope.match_bound_names, name, true),
-      module_name: scope.module_name,
-      service_registry: scope.service_registry,
-      item_registry: scope.item_registry,
-      caller_decl_name: scope.caller_decl_name,
-      lambda_param_provenance: scope.lambda_param_provenance,
-      in_flight_lambda_param_names: scope.in_flight_lambda_param_names,
-      enclosing_declared_type_param_names: scope.enclosing_declared_type_param_names
-    }
+  InferScope {
+    type_env: scope.type_env,
+    func_env: scope.func_env,
+    locals: map_insert(scope.locals, name, v1.compiler.infer_env.TypeBinding { name: name, resolved: resolved, provenance: provenance, alias_rhs: none }),
+    body_locals: map_insert(scope.body_locals, name, true),
+    match_bound_names: map_insert(scope.match_bound_names, name, true),
+    module_name: scope.module_name,
+    service_registry: scope.service_registry,
+    item_registry: scope.item_registry,
+    caller_decl_name: scope.caller_decl_name,
+    lambda_param_provenance: scope.lambda_param_provenance,
+    in_flight_lambda_param_names: scope.in_flight_lambda_param_names,
+    enclosing_declared_type_param_names: scope.enclosing_declared_type_param_names
   }
 }
 
@@ -8760,22 +8783,7 @@ fn infer_expr_body(texpr: v1.std.core.Node, scope: InferScope, expected: v1.std.
                       if (var_ambiguity_cands |> count) > 0 {
                         ambiguous_reference_refusal(name: name, candidates: var_ambiguity_cands, span: span, scope: scope)
                       } else {
-                      let err_texpr = v1.std.core.make_named_expr_node(occurrence_identity: texpr.occurrence_identity,
-                        name: name,
-                        expr_data: v1.std.core.ExprVar { binding_kind: none },
-                        children: [],
-                        inferred: Present { value: v1.std.core.Resolved { node: v1.std.core.error_type } },
-                        span: span,
-                        name_span: span
-                      )
-                      InferResult {
-                        typed: err_texpr,
-                        emissions: infer_emissions_of_diagnostics(diagnostics: [inference_error(
-                          message: concat("undefined variable '", name, "'"),
-                          span: span,
-                          module_name: scope.module_name
-                        )])
-                      }
+                      v1.compiler.infer.undefined_variable_refusal(texpr: texpr, name: name, scope: scope)
                       }
                   }
               }
