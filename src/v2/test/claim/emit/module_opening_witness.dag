@@ -35,8 +35,8 @@ fn mo_witness_source(src: String, artifact: v2.std.artifact.Artifact, cu: v2.std
 
 fn mo_witness_ingest() -> v2.compiler.source_authority.SourceRootIngest {
   [
-    mo_witness_source(src: mo_witness_lib_source, artifact: mo_witness_lib_artifact, cu: ^mo_witness_cu),
-    mo_witness_source(src: mo_witness_user_source, artifact: mo_witness_user_artifact, cu: ^mo_witness_cu)
+    v2.test.claim.emit.module_opening_witness.mo_witness_source(src: v2.test.claim.emit.module_opening_witness.mo_witness_lib_source, artifact: v2.test.claim.emit.module_opening_witness.mo_witness_lib_artifact, cu: ^mo_witness_cu),
+    v2.test.claim.emit.module_opening_witness.mo_witness_source(src: v2.test.claim.emit.module_opening_witness.mo_witness_user_source, artifact: v2.test.claim.emit.module_opening_witness.mo_witness_user_artifact, cu: ^mo_witness_cu)
   ]
 }
 
@@ -53,9 +53,9 @@ fn mo_witness_emitted_lib_text() -> std.optional.Optional<String> {
     v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.optional_absent()
     v2.std.diagnostic.Accepted { value: _, diagnostics: _ } =>
       let emitted = v2.compiler.self_host.closure_emission.emit_closure_from_ingest_located(
-        ingest: mo_witness_ingest(),
+        ingest: v2.test.claim.emit.module_opening_witness.mo_witness_ingest(),
         entry: v2.std.qualified_name.qualified_name_from_dotted_string(dotted: "test.claim.mo_user"),
-        entry_locus: mo_witness_entry_locus(),
+        entry_locus: v2.test.claim.emit.module_opening_witness.mo_witness_entry_locus(),
         target: v2.extdeps.languages.rust.rust_target_model()
       )
       match emitted.outcome {
@@ -93,7 +93,7 @@ fn mo_witness_strip_serde_derive(text: String) -> String {
     xs: std.host_text.string_split_on(s: text, delimiter: "\n"),
     empty: [],
     cons: fn(acc, l) {
-      if mo_witness_contains(text: l, needle: "serde") {
+      if v2.test.claim.emit.module_opening_witness.mo_witness_contains(text: l, needle: "serde") {
         acc
       } else {
         concat(acc, [l])
@@ -109,27 +109,27 @@ fn mo_witness_write(dir: String, name: String, content: String) -> Bool {
 }
 
 test fn a_written_module_writes_pub_on_its_function_type_and_field_holds() -> Bool {
-  match mo_witness_emitted_lib_text() {
+  match v2.test.claim.emit.module_opening_witness.mo_witness_emitted_lib_text() {
     std.optional.Absent => false
     std.optional.Present { value: t } =>
-      mo_witness_contains(text: t, needle: "pub struct Rec")
-      && mo_witness_contains(text: t, needle: "pub field: i32")
-      && mo_witness_contains(text: t, needle: "pub fn add(a: i32, b: i32) -> i32")
-      && mo_witness_contains(text: t, needle: "pub enum Verdict")
-      && mo_witness_contains(text: t, needle: "Bad { code: i32 }")
-      && !mo_witness_contains(text: t, needle: "Bad { pub code: i32 }")
+      v2.test.claim.emit.module_opening_witness.mo_witness_contains(text: t, needle: "pub struct Rec")
+      && v2.test.claim.emit.module_opening_witness.mo_witness_contains(text: t, needle: "pub field: i32")
+      && v2.test.claim.emit.module_opening_witness.mo_witness_contains(text: t, needle: "pub fn add(a: i32, b: i32) -> i32")
+      && v2.test.claim.emit.module_opening_witness.mo_witness_contains(text: t, needle: "pub enum Verdict")
+      && v2.test.claim.emit.module_opening_witness.mo_witness_contains(text: t, needle: "Bad { code: i32 }")
+      && !v2.test.claim.emit.module_opening_witness.mo_witness_contains(text: t, needle: "Bad { pub code: i32 }")
   }
 }
 
 test fn a_written_module_opens_its_data_through_the_signature_row_holds() -> Bool {
-  match mo_witness_emitted_lib_text() {
+  match v2.test.claim.emit.module_opening_witness.mo_witness_emitted_lib_text() {
     std.optional.Absent => false
-    std.optional.Present { value: t } => mo_witness_contains(text: t, needle: "pub fn Flag() -> bool")
+    std.optional.Present { value: t } => v2.test.claim.emit.module_opening_witness.mo_witness_contains(text: t, needle: "pub fn Flag() -> bool")
   }
 }
 
 test fn an_emitted_module_can_be_used_by_handwritten_rust_across_modules_holds() -> Bool {
-  match mo_witness_emitted_lib_text() {
+  match v2.test.claim.emit.module_opening_witness.mo_witness_emitted_lib_text() {
     std.optional.Absent => false
     std.optional.Present { value: t } => {
       let tmp = extdeps.shell.shell.Mktemp.DirWithTemplate(template: "/tmp/mo_opening_witness_XXXXXX")
@@ -140,10 +140,10 @@ test fn an_emitted_module_can_be_used_by_handwritten_rust_across_modules_holds()
         if !made.success {
           false
         } else {
-          let toml_ok = mo_witness_write(dir: tmp.path, name: "Cargo.toml", content: mo_witness_crate_manifest)
-          let lib_ok = mo_witness_write(dir: tmp.path, name: "src/lib.rs", content: mo_witness_lib_rs)
-          let emit_ok = mo_witness_write(dir: tmp.path, name: "src/mo_lib.rs", content: mo_witness_strip_serde_derive(t))
-          let user_ok = mo_witness_write(dir: tmp.path, name: "src/mo_user.rs", content: mo_witness_handwritten_user)
+          let toml_ok = v2.test.claim.emit.module_opening_witness.mo_witness_write(dir: tmp.path, name: "Cargo.toml", content: v2.test.claim.emit.module_opening_witness.mo_witness_crate_manifest)
+          let lib_ok = v2.test.claim.emit.module_opening_witness.mo_witness_write(dir: tmp.path, name: "src/lib.rs", content: v2.test.claim.emit.module_opening_witness.mo_witness_lib_rs)
+          let emit_ok = v2.test.claim.emit.module_opening_witness.mo_witness_write(dir: tmp.path, name: "src/mo_lib.rs", content: v2.test.claim.emit.module_opening_witness.mo_witness_strip_serde_derive(t))
+          let user_ok = v2.test.claim.emit.module_opening_witness.mo_witness_write(dir: tmp.path, name: "src/mo_user.rs", content: v2.test.claim.emit.module_opening_witness.mo_witness_handwritten_user)
           if !toml_ok || !lib_ok || !emit_ok || !user_ok {
             false
           } else {
