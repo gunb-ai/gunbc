@@ -1280,7 +1280,14 @@ data tailnet_serving_acl_admin_console_additions_2026_11_18: DesignRuling = Desi
   reference: std.decl_ref.decl_ref(module_path: "gunbc.design_ruling", decl_name: "tailnet_serving_acl_admin_console_additions_2026_11_18"),
   decided: "2026-11-18",
   governs: std.decl_ref.decl_ref(module_path: "gunbc.tailscale_operator_acl", decl_name: "operator_tailscale_acl_grants"),
-  provenance: "Operator, in chat to smart-crane-730, 2026-11-18, reporting the two changes added BY HAND in the tailnet admin console, which the model must now emit: a tagOwners row tag:serving -> [autogroup:admin] (extdeps.tailscale.acl::operator_tailscale_acl_tag_owners), and a grant src [tag:dashboard] -> dst [tag:serving] on ip tcp:18081-18083 (extdeps.tailscale.acl::tag_dashboard_to_serving_grant, whose ports are the single extdeps.tailscale.acl::tailscale_serving_port_grants declaration -- which also fixes the previously dangling tailscale_serving_port_grants citation). The witness test.claim.tailscale_acl_reported_reconcile_witness proves the emitted policy is equal to a fixture of the operator's 2026-11-18 report (dag/test/fixture/tailscale_acl_reference.json, transcribed by hand from that report; its serving ports follow the operator's 2026-12-28 report of the console edit) through the policy plan gunbc.tailscale_tailnet_converge::tailnet_policy_plan (until 2026-12-07 through the byte-comparing gunbc.tailscale_acl_phase2_credential acl_diff_from_authority, since deleted). That witness reads no live policy: it is model-equals-the-reported-report, not model-equals-live; the live comparison is the fleet-converge mode tailnet_policy_plan.",
+  provenance: "Operator, in chat to smart-crane-730, 2026-11-18, reporting the two changes added BY HAND in the tailnet admin console, which the model must now emit: a tagOwners row tag:serving -> [autogroup:admin] (extdeps.tailscale.acl::operator_tailscale_acl_tag_owners), and a grant src [tag:dashboard] -> dst [tag:serving] on ip tcp:18081-18083 (extdeps.tailscale.acl::tag_dashboard_to_serving_grant, whose ports are the single extdeps.tailscale.acl::tailscale_serving_port_grants declaration -- which also fixes the previously dangling tailscale_serving_port_grants citation). The witness test.claim.tailscale_acl_reported_reconcile_witness proves the emitted policy is equal to a fixture of the operator's 2026-11-18 report (dag/test/fixture/tailscale_acl_reference.json, transcribed by hand from that report; its serving ports follow the operator's 2026-12-28 report of the console edit) through the policy plan gunbc.tailscale_tailnet_converge::tailnet_policy_plan (until 2026-12-07 through the byte-comparing gunbc.tailscale_acl_phase2_credential acl_diff_from_authority, since deleted). That witness reads no live policy: it is model-equals-the-reported-report, not model-equals-live; the live comparison is the fleet-converge mode tailnet_policy_plan. SUPERSEDED FOR THE GRANTS on 2026-12-30 by gunbc.design_ruling::every_tailnet_device_reaches_every_other_2026_12_30: tag_dashboard_to_serving_grant is deleted, and that witness now holds that the model differs from the reported policy only in its grants and in the funnel attribute, which is removed.",
+}
+
+data every_tailnet_device_reaches_every_other_2026_12_30: DesignRuling = DesignRuling {
+  reference: std.decl_ref.decl_ref(module_path: "gunbc.design_ruling", decl_name: "every_tailnet_device_reaches_every_other_2026_12_30"),
+  decided: "2026-12-30",
+  governs: std.decl_ref.decl_ref(module_path: "gunbc.tailscale_operator_acl", decl_name: "every_tailnet_device_grant"),
+  provenance: "Operator, 2026-12-30, in the chat of session vivid-dove-292, asked whether SSH jobs should leave srv1. Operator words, verbatim, typos included: \"i'm not trying to rely on github more, but we should really challenge whatever restrictions we had - those tailscale rules you referenced were from before this project even existed, so everything should be changed if needed\" and \"we should have good access to any machine ont he network - today we don't have any real segmentation policy anyway\". Told that applying the change opened servers to each other, the operator answered, verbatim: \"i'm comfortable with all tailnet devices being able to reach each other freely\", then \"i would tyr to simplify/consolidate the rules - we really just need a single isolated network\", and on Funnel, \"we don't have anything funneled today\". RULED, in those words: every tailnet device may reach every other, on a single isolated network. INTERPRETATION, NOT OPERATOR WORDS: the sources are members' devices and tagged devices, not people a device is shared with; the destinations include approved subnet routes; reaching a port grants no login; the funnel attribute is removed so no device may publish through Tailscale Funnel, which does not by itself keep a device off the internet by other routes.",
 }
 
 data tailscale_fleet_key_untagged_join_causality_2026_11_18: DesignRuling = DesignRuling {
@@ -1323,14 +1330,14 @@ data tailscale_ssh_off_on_fleet_build_hosts_2026_11_20: DesignRuling = DesignRul
 data tailscale_ci_oauth_client_replaced_githubcirunners_2026_11_20: DesignRuling = DesignRuling {
   reference: std.decl_ref.decl_ref(module_path: "gunbc.design_ruling", decl_name: "tailscale_ci_oauth_client_replaced_githubcirunners_2026_11_20"),
   decided: "2026-11-20",
-  governs: std.decl_ref.decl_ref(module_path: "extdeps.tailscale.acl", decl_name: "operator_tailscale_acl_tag_owners"),
+  governs: std.decl_ref.decl_ref(module_path: "gunbc.tailscale_operator_acl", decl_name: "operator_tailscale_acl_tag_owners"),
   provenance: "Decides the OAuth client identity for CI tailnet joins: the operator created gunbc-ci-github (auth_keys:write, tag:ci-dispatch, ephemeral) and the model names it (ci_oauth_client_name); the predecessor client for GitHub runners, named githubcirunners, is REPLACED, its revocation PENDING -- it stays alive until CI works on gunbc-ci-github, then the operator revokes it. The relay of 2026-11-20 (clever-raven-401, msg_069afa76) said \"recorded as revoked\"; the operator corrected that on 2026-11-21 via gentle-crab-832 (msg_525f0786): NOT revoked yet, revoked after CI works on the new client. RECORDED REVOKED 2026-11-22 by operator relay via gentle-crab-832 (msg_72d82cf5): the admin console shows 'Revoked on Nov 21, 2026' (operator's local date; effective ~2026-11-22T04:00Z UTC), and revocation also cancelled any tokens issued from that client; gunbc-ci-github is untouched and active. The source of this fact is the operator's relay, NOT a model read -- no client read-back route is modeled (see INTERPRETATION). INTERPRETATION (mine, 2026-11-20, not the operator's words): replaced, not grown beside. The revocation has no executing consumer today -- the tailnet reconcile route (tailscale_acl_reported) reads ACL policy, not OAuth clients -- so the lifecycle fact lives HERE, in this ledger row, and not as string data beside the client rows; if a client read-back route is modeled, this row's fact moves into a closed lifecycle type that route consumes.",
 }
 
 data tailscale_acl_ssh_section_residue_2026_11_20: DesignRuling = DesignRuling {
   reference: std.decl_ref.decl_ref(module_path: "gunbc.design_ruling", decl_name: "tailscale_acl_ssh_section_residue_2026_11_20"),
   decided: "2026-11-20",
-  governs: std.decl_ref.decl_ref(module_path: "extdeps.tailscale.acl", decl_name: "operator_tailscale_acl_ssh"),
+  governs: std.decl_ref.decl_ref(module_path: "gunbc.tailscale_operator_acl", decl_name: "operator_tailscale_acl_ssh"),
   provenance: "Classifies the emitted ssh section of the tailnet policy as RESIDUE. Finding relayed by gentle-crab-832 (msg_c1605991, 2026-11-20): \"The tailnet policy's ssh section now has no consumer. Under the Consumption rule it should be dropped from what tailscale_acl_emit emits, or recorded as residue.\" The recorded disposition, agreed with gentle-crab-832 (msg_85c8392d: \"Recording the ssh section as residue with a consumer note is fine\"): KEEP emitting the rules unchanged, because the emitted document must equal the live tailnet policy -- the reconcile fixture test/fixture/tailscale_acl_reference.json carries them -- and dropping them from the emit before the tailnet drops them would invert the drift rather than remove it. DISSOLUTION CONDITION, typed by this row: when the tailnet read-back (tailscale_acl_reported reconcile) first reports the section ABSENT, the residue is gone and the emit drops with it; the reconcile route is the consumer that makes that moment visible instead of a comment.",
 }
 
@@ -1948,6 +1955,7 @@ fn design_rulings() -> List<DesignRuling> {
     cassette_removal_is_a_cold_service_operation_2026_12_20,
     the_selected_assembly_determines_its_clearances_cables_and_service_sequence_2026_12_20,
     srv2_supply_sits_on_a_shelf_beside_the_cassette_for_now_2026_12_20,
+    compute_units_stand_upright_in_a_low_dock_2026_12_30,
     fold_list_arms_retained_until_the_native_route_runs_std_algebra_bodies_2026_12_20,
     seed_code_is_deleted_before_it_is_ported_2026_12_22,
     shared_store_publication_follows_trust_and_there_is_no_merge_queue_2026_12_17,
@@ -1962,6 +1970,7 @@ fn design_rulings() -> List<DesignRuling> {
     network_citizenship_is_least_capability_at_every_stage_2026_12_16,
     remote_build_bobo_restricted_pool_eight_seats_operator_admitted_2026_12_16,
     remote_build_sam_restricted_pool_seven_seats_operator_ruled_2026_12_16,
+    selecting_a_module_visits_its_import_lines_2026_12_28,
     gunbhub_secrets_are_references_and_committed_files_are_bounded_2026_12_16,
     gunbhub_withholds_secrets_from_unauthorized_viewers_2026_12_13,
     gunbhub_store_is_lossless_content_addressed_and_path_classified_2026_12_13,
@@ -2308,6 +2317,7 @@ fn design_rulings() -> List<DesignRuling> {
     codex_app_server_trip_pinned_oracle_repointed_to_direct_argv,
     ken_dan_both_participation_carries_ci_and_serving_tags_2026_11_18,
     tailnet_serving_acl_admin_console_additions_2026_11_18,
+    every_tailnet_device_reaches_every_other_2026_12_30,
     tailscale_fleet_key_untagged_join_causality_2026_11_18,
     native_scm_fabric_first_gate_lifted_2026_11_19,
     pxe_default_install_and_no_standing_erase_2026_11_10,
@@ -2692,6 +2702,13 @@ data aws_spot_any_region_quota_requested_2026_11_25: DesignRuling = DesignRuling
   decided: "2026-11-25",
   governs: std.decl_ref.decl_ref(module_path: "gunbc.fleet.flex_aws_pass", decl_name: "flex_aws_scan_regions"),
   provenance: "Operator, same session: asked whether to set up us-west-2 and eu-north-1 ahead of their quota grants, verbatim \"yes please.\", and then \"i can do non US if they have nthem for GPU as well\". ACTED 2026-11-25: us-west-2 and eu-north-1 provisioned (security group admitting the router host on 18000, notice queue with the interruption and rebalance rules, weights bucket and its /gunbc-flex/weights-bucket parameter, weights and tuning cache copied server-side from us-east-1); G and VT spot quota increases of 24 vCPU requested in the remaining six g7e regions (us-east-2, eu-west-2, eu-central-1, ap-south-1, ap-northeast-1, ap-northeast-2), all PENDING at filing. Each of those regions is set up only once AWS grants its quota.",
+}
+
+data selecting_a_module_visits_its_import_lines_2026_12_28: DesignRuling = DesignRuling {
+  reference: std.decl_ref.decl_ref(module_path: "gunbc.design_ruling", decl_name: "selecting_a_module_visits_its_import_lines_2026_12_28"),
+  decided: "2026-12-28",
+  governs: std.decl_ref.decl_ref(module_path: "gunbc.plans.declaration_acquisition", decl_name: "declaration_acquisition_plan"),
+  provenance: "Operator ruling of 2026-12-28, relayed by the coordinating session to the worker on gunbc#18991; the words below are the coordinator's relay, not verbatim operator words. The question: a fixture module with no declarations has no declaration root, so the run route's declaration-grain settle never visited it, and its import lines went unchecked or were misreported (Codex on gunbc#18991: `module probe` with `import std.types` reported UnresolvedImport, and `import nonexistent.provider { Missing }` refused the closure instead of reporting a located UnresolvedImport). RULED, as relayed: selecting a module counts as visiting it. A selected module's own import lines are checked even when it has no declarations. A whole-module import demands that the imported module exists, at header grain. A named import demands that the name exists in it. Nothing else is fetched. Both Codex cases report a located UnresolvedImport. `gunbc run` with no function named still refuses as it does today. The visit sits on the run route itself, in the demand acquisition keyed on the selected module, not as a census special case, so one route answers both. The same relay names three reds: `import std.types` fetches only std.types' header and reports no error; `import nonexistent.provider { Missing }` reports a located UnresolvedImport; `import std.types { NoSuchName }` reports a located error. So of the two Codex cases, only the missing-module one reports UnresolvedImport. INTERPRETATION (not the operator's words): the import-line demands are the ones v1.compiler.infer_demand_key visible_reads already makes on a module's first visit; what changes is that a selection naming no declaration still visits its module, and the fixture settle stops promoting specifically imported names to settle roots."
 }
 
 data acceptance_is_earned_on_a_head_and_the_merge_is_its_own_event: DesignRuling = DesignRuling {
@@ -3310,6 +3327,13 @@ data srv2_supply_sits_on_a_shelf_beside_the_cassette_for_now_2026_12_20: DesignR
   decided: "2026-12-20",
   governs: std.decl_ref.decl_ref(module_path: "product.printed_chassis.power_cassette", decl_name: "power_cassette_earth_obligations"),
   provenance: "Operator, directly to Claude Code session nimble-stag-233, after assembling the printed r10 srv2 cassette and before the six rulings of 2026-12-20 were accepted; the exact date of these words is not recorded, and 2026-12-20 is the date the arrangement is recorded. Verbatim, typos included: \"yeah i will just have the psu sit next to it on a shelf for now, but, we should discuss the design/ruling for the casette - i also need the actual chassis/thing that houses the casettes at that point\". RULED, in those words: srv2's supply sits on a shelf next to the compute cassette for now. INTERPRETATION, the session's, not operator words: this is a temporary exception to NoMainsPartOutsidePowerCassette alone, limited to the placement of srv2's one complete, enclosed supply beside the cassette, admitted by the operator outside the diff. The other power cassette obligations, SupplyEnclosureBondedToInletEarth, DcReturnBondingRequiresSelectedSupplyDesign, NoPrintedPolymerInEarthPath and NodeCassetteRemovalLeavesEarthIntact, continue to apply, and the arrangement confers no electrical or installation qualification. It ends when srv2's supply is secured in its own power cassette under gunbc.design_ruling::altrad8ud_supply_is_its_own_power_cassette_2026_12_20, and until then it is not an accepted installation. WHAT THIS DOES NOT DECIDE: the supply's mounting, its electrical or thermal checks, or the power cassette's design.",
+}
+
+data compute_units_stand_upright_in_a_low_dock_2026_12_30: DesignRuling = DesignRuling {
+  reference: std.decl_ref.decl_ref(module_path: "gunbc.design_ruling", decl_name: "compute_units_stand_upright_in_a_low_dock_2026_12_30"),
+  decided: "2026-12-30",
+  governs: std.decl_ref.decl_ref(module_path: "gunbc.plans.carryable_compute_cassette", decl_name: "carryable_compute_cassette_plan"),
+  provenance: "Operator, to the Claude Code session in worktree keen-otter-806, pasted by the operator on 2026-12-30 into session tidy-stag-151 together with ownership of the cassette. Verbatim, typos included: \"lifting things in/out of a rack is actually not easy - the higher up it is, the harder it is\"; \"my goal is to get these to be dead quiet/well cooled\"; \"i would say upright is preferred even with that tradeoff for ease of access (you don't need to lift other trays, and they aren't stacked extremely high vertically) - i think a reasonably sized shelf is fine\". RULED, in those words: units stand upright, low, and are not stacked in tall racks; quiet cooling is a goal of the design. INTERPRETATION, the session's, not operator words: units stand side by side in a dock that supplies their air, and leave it by sliding rather than by lifting. WHAT THIS DOES NOT DECIDE: the lean angle, the unit's material or thickness, whether the fans live in the dock, or whether the Mt. Collins supplies are replaced.",
 }
 
 data fold_list_arms_retained_until_the_native_route_runs_std_algebra_bodies_2026_12_20: DesignRuling = DesignRuling {

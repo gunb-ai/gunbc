@@ -9,6 +9,7 @@ type ProvisionedHostFact
   | HostMemberObservedUnconverged { member: std.types.NonEmptyStr }
   | HostPackageInstalled { package: std.types.NonEmptyStr }
   | HostProvisionConsequence { what: std.types.NonEmptyStr }
+  | HostServeRouteHolds { endpoint: extdeps.tailscale.serve.TailscaleServeEndpoint }
 
 type ProvisionedFactReading
   = ProvisionedFactHolds
@@ -24,6 +25,7 @@ fn provisioned_host_fact_subject(fact: ProvisionedHostFact) -> String {
     HostMemberObservedUnconverged { member: m } => join(["host member ", m as String], "")
     HostPackageInstalled { package: p } => join(["host package ", p as String], "")
     HostProvisionConsequence { what: w } => w as String
+    HostServeRouteHolds { endpoint: e } => join(["serve route ", extdeps.tailscale.serve.tailscale_serve_route_member_path(endpoint: e) as String], "")
   }
 }
 
@@ -36,6 +38,7 @@ fn provisioned_host_fact_ls_path(fact: ProvisionedHostFact) -> std.optional.Opti
     HostMemberObservedUnconverged { member: _ } => std.optional.Absent
     HostPackageInstalled { package: _ } => std.optional.Absent
     HostProvisionConsequence { what: _ } => std.optional.Absent
+    HostServeRouteHolds { endpoint: _ } => std.optional.Absent
   }
 }
 
@@ -74,6 +77,7 @@ fn provisioned_fact_reading_of_ls(fact: ProvisionedHostFact, exit_code: Int, std
         HostMemberObservedUnconverged { member: _ } => ProvisionedFactUnobservable { detail: "a member fact is the membership observation's" }
         HostPackageInstalled { package: _ } => ProvisionedFactUnobservable { detail: "a package fact is read through dpkg" }
         HostProvisionConsequence { what: _ } => ProvisionedFactUnobservable { detail: "a consequence establishes no fact" }
+        HostServeRouteHolds { endpoint: _ } => ProvisionedFactUnobservable { detail: "a serve route is read through tailscale serve status" }
       }
     }
   }
@@ -94,6 +98,7 @@ fn provisioned_fact_reading_of_file(fact: ProvisionedHostFact, read: extdeps.fil
     HostMemberObservedUnconverged { member: _ } => ProvisionedFactUnobservable { detail: "a member fact is the membership observation's" }
     HostPackageInstalled { package: _ } => ProvisionedFactUnobservable { detail: "a package fact is read through dpkg" }
     HostProvisionConsequence { what: _ } => ProvisionedFactUnobservable { detail: "a consequence establishes no fact" }
+    HostServeRouteHolds { endpoint: _ } => ProvisionedFactUnobservable { detail: "a serve route is read through tailscale serve status" }
   }
 }
 
@@ -117,6 +122,35 @@ fn provisioned_fact_reading_of_dpkg(fact: ProvisionedHostFact, exit_code: Int, s
   }
 }
 
+fn provisioned_host_fact_serve_status_command(fact: ProvisionedHostFact) -> std.optional.Optional<extdeps.exec.command.ArgvCommand> {
+  match fact {
+    HostServeRouteHolds { endpoint: _ } => std.optional.Present { value: extdeps.tailscale.serve.tailscale_serve_status_json_command() }
+    _ => std.optional.Absent
+  }
+}
+
+fn provisioned_fact_reading_of_serve_status(fact: ProvisionedHostFact, exit_code: Int, stdout: String, stderr: String) -> ProvisionedFactReading {
+  match fact {
+    HostServeRouteHolds { endpoint: e } =>
+      if exit_code != 0 {
+        ProvisionedFactUnobservable { detail: join(["tailscale serve status exited ", to_string(exit_code), ": ", stderr], "") }
+      } else {
+        match extdeps.tailscale.serve.tailscale_serve_status_route_proxy_targets(status_json: stdout, key: extdeps.tailscale.serve.tailscale_serve_route_key(endpoint: e)) {
+          extdeps.tailscale.serve.ServeStatusUnreadable => ProvisionedFactUnobservable { detail: "tailscale serve status did not parse as the serve configuration" }
+          extdeps.tailscale.serve.ServeStatusProxies { targets: targets } =>
+            if any(targets, t => t == extdeps.tailscale.serve.tailscale_serve_proxy_url(endpoint: e)) {
+              ProvisionedFactHolds
+            } else if count(targets) == 0 {
+              ProvisionedFactDoesNotHold { detail: "no proxy is mapped at this route" }
+            } else {
+              ProvisionedFactDoesNotHold { detail: join(["the route proxies ", join(targets, ", "), ", not ", extdeps.tailscale.serve.tailscale_serve_proxy_url(endpoint: e)], "") }
+            }
+        }
+      }
+    _ => ProvisionedFactUnobservable { detail: "this fact is not read through tailscale serve status" }
+  }
+}
+
 fn provisioned_fact_reading_without_read(fact: ProvisionedHostFact) -> std.optional.Optional<ProvisionedFactReading> {
   match fact {
     HostMemberObservedUnconverged { member: m } =>
@@ -127,6 +161,7 @@ fn provisioned_fact_reading_without_read(fact: ProvisionedHostFact) -> std.optio
     HostPathAbsentHolds { path: _ } => std.optional.Absent
     HostOwnedDirectoryHolds { target: _ } => std.optional.Absent
     HostPackageInstalled { package: _ } => std.optional.Absent
+    HostServeRouteHolds { endpoint: _ } => std.optional.Absent
   }
 }
 
