@@ -699,10 +699,11 @@ fn serve_issue_close_response_over(
     std.access.Deny { refusal } => serve_text_response(status: 403, content_type: extdeps.http.server.text_plain_utf8, body: std.access.access_refusal_reason(refusal: refusal))
     std.access.Permit => {
       let proj = plan()
-      if !gunbc.roadmap.roadmap_page.issue_detail_node_exists(proj: proj, node_id: node_id) { serve_text_response(status: 404, content_type: extdeps.http.server.text_plain_utf8, body: "close refused: unknown node\n") }
+      let known = serve_close_ticket(proj: proj, node_id: node_id)
+      if known == std.optional.Absent { serve_text_response(status: 404, content_type: extdeps.http.server.text_plain_utf8, body: "close refused: unknown node\n") }
       else { match authenticated_write_author_principal(security: request.security) {
         Absent => serve_text_response(status: 403, content_type: extdeps.http.server.text_plain_utf8, body: "authenticated principal required")
-        Present { value: author } => match roadmap_plan_node_ticket(proj: proj, node_id: node_id) {
+        Present { value: author } => match known {
           Absent => serve_text_response(status: 404, content_type: extdeps.http.server.text_plain_utf8, body: "close refused: unknown node\n")
           Present { value: ticket } => {
             let get = fn(name) { issue_form_field(body: request.body, name: name) }
@@ -871,6 +872,21 @@ fn serve_close_scalar_text(v: extdeps.languages.json.emit.JsonValue) -> String {
     extdeps.languages.json.emit.JsonNumber { lexeme: l } => l
     extdeps.languages.json.emit.JsonBool { value: b } => if b { "true" } else { "false" }
     _ => ""
+  }
+}
+
+fn serve_close_ticket(proj: gunbc.roadmap.roadmap_authority.RoadmapAuthorityProjection, node_id: String) -> gunbc.roadmap.roadmap_status.TicketFields? {
+  match roadmap_plan_node_ticket(proj: proj, node_id: node_id) {
+    Present { value } => Present { value: value }
+    Absent => match proj {
+      gunbc.roadmap.roadmap_authority.RoadmapAuthorityProjectionRefused { detail: _ } => none
+      gunbc.roadmap.roadmap_authority.RoadmapAuthorityProjected { doc: _, accepted, withheld: _, receipt_mismatched: _ } =>
+        if !any(accepted, id => (id as String) == node_id) { none }
+        else { match filter(gunbc.roadmap.roadmap_authority.declared_roadmap_nodes(), n => (n.node as String) == node_id).first() {
+          Absent => none
+          Present { value: n } => gunbc.roadmap.roadmap_status.line_ticket(item: n.line)
+        } }
+    }
   }
 }
 

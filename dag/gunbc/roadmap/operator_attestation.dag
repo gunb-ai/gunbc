@@ -31,6 +31,14 @@ fn names_the_referred_requirements(events: std.types.List<gunbc.roadmap.roadmap_
   value != "" && gunbc.roadmap.piece_history.text(doc: gunbc.roadmap.piece_history.history(events: events).saved, key: key) == value
 }
 
+fn shows_the_referred_requirements(events: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>, shown: gunbc.roadmap.roadmap_status.TicketFields?) -> Bool {
+  match shown {
+    Absent => false
+    Present { value: ticket } => names_the_referred_requirements(events: events, key: "name", value: ticket.headline as String)
+      && names_the_referred_requirements(events: events, key: "requirements_digest", value: std.content_hash.serialize_content_hash(hash: std.content_hash.as_content_hash_structural(structural: gunbc.roadmap.roadmap_model.roadmap_criteria_digest(t: ticket))) as String)
+  }
+}
+
 fn digest_text(receipt: gunbc.roadmap.roadmap_model.RoadmapAcceptanceReceipt) -> String {
   std.content_hash.serialize_content_hash(hash: std.content_hash.as_content_hash_structural(structural: receipt.criteria_digest)) as String
 }
@@ -46,8 +54,8 @@ fn referred(events: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventE
 
 fn shown_to_operator(viewer: String) -> Bool { viewer == gunbc.principal_projection.principal_ref_label(p: operator()) }
 
-fn note_awaited(viewer: String, mode: gunbc.roadmap.piece_switch.Mode, notes: Bool, events: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>) -> Bool {
-  shown_to_operator(viewer: viewer) && notes && (!gunbc.roadmap.piece_switch.owns_verdicts(mode: mode) || referred(events: events))
+fn note_awaited(viewer: String, mode: gunbc.roadmap.piece_switch.Mode, notes: Bool, events: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>, shown: gunbc.roadmap.roadmap_status.TicketFields?) -> Bool {
+  shown_to_operator(viewer: viewer) && notes && (!gunbc.roadmap.piece_switch.owns_verdicts(mode: mode) || (referred(events: events) && shows_the_referred_requirements(events: events, shown: shown)))
 }
 
 fn returns_a_piece(event: gunbc.roadmap.roadmap_event_log.RoadmapEvent) -> Bool {

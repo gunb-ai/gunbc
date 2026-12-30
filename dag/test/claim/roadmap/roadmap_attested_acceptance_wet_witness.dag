@@ -165,3 +165,32 @@ test fn a_note_accepts_only_the_referral_it_was_written_on_and_again_after_a_rev
         && newest != standing && test.claim.roadmap.roadmap_operator_close_retire_witness.close_row_count(instance) == 2)
   })
 }
+
+fn declared_with_ticket() -> std.types.List<gunbc.roadmap.roadmap_model.RoadmapNode> {
+  filter(gunbc.roadmap.roadmap_authority.declared_roadmap_nodes(), n => gunbc.roadmap.roadmap_status.line_ticket(item: n.line) != std.optional.Absent).take(n: 1)
+}
+
+fn plan_after_acceptance(ids: std.types.List<gunbc.roadmap.roadmap_model.RoadmapNodeId>) -> gunbc.roadmap.roadmap_authority.RoadmapAuthorityProjection {
+  match test.claim.roadmap.roadmap_operator_close_retire_witness.plan_with_nodes([]) {
+    gunbc.roadmap.roadmap_authority.RoadmapAuthorityProjected { doc, accepted: _, withheld, receipt_mismatched } => gunbc.roadmap.roadmap_authority.RoadmapAuthorityProjected { doc: doc, accepted: ids, withheld: withheld, receipt_mismatched: receipt_mismatched }
+    gunbc.roadmap.roadmap_authority.RoadmapAuthorityProjectionRefused { detail } => gunbc.roadmap.roadmap_authority.RoadmapAuthorityProjectionRefused { detail: detail }
+  }
+}
+
+test fn the_close_route_still_knows_a_piece_after_its_acceptance() -> Bool {
+  let nodes = declared_with_ticket()
+  let ids = map(nodes, n => n.node)
+  let id = join(map(ids, i => i as String), "")
+  let plan = plan_after_acceptance(ids: ids)
+  let kept = match gunbc.roadmap.roadmap_serve.serve_close_ticket(proj: plan, node_id: id) { Present { value } => [test.claim.roadmap.roadmap_attested_acceptance_witness.ticket_digest(ticket: value)]  Absent => [] }
+  let declared = flat_map(nodes, n => match gunbc.roadmap.roadmap_status.line_ticket(item: n.line) { Present { value } => [test.claim.roadmap.roadmap_attested_acceptance_witness.ticket_digest(ticket: value)]  Absent => [] })
+  over_a_scratch_log(judge: fn(instance) {
+    let answer = fn(proj) { gunbc.roadmap.roadmap_serve.serve_issue_close_response_over(instance: instance, plan: fn() { proj },
+      request: test.claim.roadmap.roadmap_operator_close_retire_witness.close_request_as_operator(body: "csrf=csrf-opr&basis=note&note=used&repo=briansrls/gunbc&pr=14189", node_id: id), params: test.claim.roadmap.roadmap_operator_close_retire_witness.node_param(id),
+      read: fn(_repo, number) { test.claim.roadmap.roadmap_operator_close_retire_witness.merged_readback(number: number) }) }
+    let known = answer(plan)
+    let unknown = answer(plan_after_acceptance(ids: []))
+    count(kept) == 1 && kept == declared && known.status == 400 && std.algebra.string_contains(s: known.body, pattern: "the revision the note was written against") && unknown.status == 404
+      && test.claim.roadmap.roadmap_operator_close_retire_witness.close_row_count(instance) == 0
+  })
+}

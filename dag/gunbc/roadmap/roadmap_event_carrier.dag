@@ -374,7 +374,14 @@ fn roadmap_event_operation_path(event: gunbc.roadmap.roadmap_event_log.RoadmapEv
 }
 
 fn roadmap_event_same_command(a: gunbc.roadmap.roadmap_event_log.RoadmapEvent, b: gunbc.roadmap.roadmap_event_log.RoadmapEvent) -> Bool {
-  a.identity == b.identity && a.author == b.author && a.kind == b.kind
+  a.identity == b.identity && a.author == b.author && a.kind == b.kind && (!roadmap_event_is_a_note(e: a) || a.parent == b.parent)
+}
+
+fn roadmap_event_is_a_note(e: gunbc.roadmap.roadmap_event_log.RoadmapEvent) -> Bool {
+  match e.kind {
+    gunbc.roadmap.roadmap_event_log.AcceptanceRecordedEvent { receipt, evidence: _ } => gunbc.roadmap.roadmap_status.acceptance_is_attested(e: receipt.red_control)
+    _ => false
+  }
 }
 
 fn roadmap_event_append_after_no_operation_receipt(

@@ -1651,7 +1651,7 @@ fn issue_chain_breadcrumb_node(chain: gunbc.roadmap.roadmap_hierarchy_view.NodeC
   })
 }
 
-fn issue_detail_page(view: gunbc.roadmap.roadmap_presentation.WorkRowView, hierarchy: gunbc.roadmap.roadmap_hierarchy_view.IssueHierarchyView, observation: gunbc.roadmap.roadmap_presentation.ObservationImpactView, attempts: List<gunbc.roadmap.roadmap_workflow_progress.WorkflowAttemptProgress>, events: List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>, viewer: String, recents: List<gunbc.roadmap.roadmap_event_log.EventPrincipal>, expected_revision: String, command_context: gunbc.roadmap.roadmap_issue_command.IssueFormContext = gunbc.roadmap.roadmap_issue_command.IssueFormContext { operation: "", csrf: "" }) -> std.markup.Fragment {
+fn issue_detail_page(view: gunbc.roadmap.roadmap_presentation.WorkRowView, hierarchy: gunbc.roadmap.roadmap_hierarchy_view.IssueHierarchyView, observation: gunbc.roadmap.roadmap_presentation.ObservationImpactView, attempts: List<gunbc.roadmap.roadmap_workflow_progress.WorkflowAttemptProgress>, events: List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>, viewer: String, recents: List<gunbc.roadmap.roadmap_event_log.EventPrincipal>, expected_revision: String, command_context: gunbc.roadmap.roadmap_issue_command.IssueFormContext = gunbc.roadmap.roadmap_issue_command.IssueFormContext { operation: "", csrf: "" }, shown: gunbc.roadmap.roadmap_status.TicketFields? = none) -> std.markup.Fragment {
   gunbc.site.markup.el_attrs("main", [
     std.markup.attr(name: "class", value: "issue-detail" ),
     std.markup.attr(name: "data-tab", value: "comments" ),
@@ -1670,7 +1670,7 @@ fn issue_detail_page(view: gunbc.roadmap.roadmap_presentation.WorkRowView, hiera
     ]),
     gunbc.site.markup.el_class("div", "issue-body", [
       gunbc.site.markup.el_class("div", "issue-panels", [
-        gunbc.site.markup.el_class("section", "panel-comments", issue_comments_tab_nodes(view: view, viewer: viewer, events: events, expected_revision: expected_revision, command_context: command_context)),
+        gunbc.site.markup.el_class("section", "panel-comments", issue_comments_tab_nodes(view: view, viewer: viewer, events: events, expected_revision: expected_revision, command_context: command_context, shown: shown)),
         gunbc.site.markup.el_class("section", "panel-dependencies", issue_dependencies_tab_nodes(view: view, hierarchy: hierarchy)),
         gunbc.site.markup.el_attrs("section", [std.markup.attr(name: "class", value: "panel-work"), std.markup.attr(name: "id", value: gunbc.roadmap.roadmap_issue_location.issue_work_tab_anchor)], issue_work_tab_nodes(view: view, attempts: attempts, events: events)),
         gunbc.site.markup.el_class("section", "panel-history", issue_history_tab_nodes(events: events, profiles: view.profiles)),
@@ -1680,13 +1680,13 @@ fn issue_detail_page(view: gunbc.roadmap.roadmap_presentation.WorkRowView, hiera
   ])
 }
 
-fn issue_comments_tab_nodes(view: gunbc.roadmap.roadmap_presentation.WorkRowView, viewer: String, events: List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>, expected_revision: String, command_context: gunbc.roadmap.roadmap_issue_command.IssueFormContext = gunbc.roadmap.roadmap_issue_command.IssueFormContext { operation: "", csrf: "" }) -> List<std.markup.Fragment> {
+fn issue_comments_tab_nodes(view: gunbc.roadmap.roadmap_presentation.WorkRowView, viewer: String, events: List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>, expected_revision: String, command_context: gunbc.roadmap.roadmap_issue_command.IssueFormContext = gunbc.roadmap.roadmap_issue_command.IssueFormContext { operation: "", csrf: "" }, shown: gunbc.roadmap.roadmap_status.TicketFields? = none) -> List<std.markup.Fragment> {
   [gunbc.site.markup.el_class("div", "issue-reading-surface", concat(
     [issue_description_node(view: view)],
     concat(concat(issue_return_form_nodes(viewer: viewer, node_id: view.node_id, events: events, expected_revision: expected_revision, command_context: command_context), disclosure_folded_nodes(d: view.disclosure, done: gunbc.roadmap.roadmap_presentation.work_lifecycle_key(l: view.lifecycle) == "done")), [
       issue_comments_stream_node(node_id: view.node_id, envs: events, profiles: view.profiles),
       issue_comment_composer_node(node_id: view.node_id, expected_revision: expected_revision, profiles: view.profiles, command_context: command_context),
-    ] + issue_attest_forms(admitted: gunbc.roadmap.operator_attestation.note_awaited(viewer: viewer, mode: gunbc.roadmap.piece_switch.mode, notes: gunbc.roadmap.piece_switch.notes_admitted, events: events), node_id: view.node_id, expected_revision: expected_revision, command_context: command_context) + issue_close_forms(mode: gunbc.roadmap.piece_switch.mode, node_id: view.node_id, command_context: command_context) + [
+    ] + issue_attest_forms(admitted: gunbc.roadmap.operator_attestation.note_awaited(viewer: viewer, mode: gunbc.roadmap.piece_switch.mode, notes: gunbc.roadmap.piece_switch.notes_admitted, events: events, shown: shown), node_id: view.node_id, expected_revision: expected_revision, command_context: command_context) + issue_close_forms(mode: gunbc.roadmap.piece_switch.mode, node_id: view.node_id, command_context: command_context) + [
       issue_retire_form_nodes(node_id: view.node_id, expected_revision: expected_revision, command_context: command_context),
     ])))]
 }
@@ -1834,9 +1834,9 @@ fn issue_modified_value(events: List<gunbc.roadmap.roadmap_event_log.RoadmapEven
   }
 }
 
-fn issue_detail_page_launch(view: gunbc.roadmap.roadmap_presentation.WorkRowView, hierarchy: gunbc.roadmap.roadmap_hierarchy_view.IssueHierarchyView, observation: gunbc.roadmap.roadmap_presentation.ObservationImpactView, attempts: List<gunbc.roadmap.roadmap_workflow_progress.WorkflowAttemptProgress>, events: List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>, viewer: String, recents: List<gunbc.roadmap.roadmap_event_log.EventPrincipal>, expected_revision: String, command_context: gunbc.roadmap.roadmap_issue_command.IssueFormContext = gunbc.roadmap.roadmap_issue_command.IssueFormContext { operation: "", csrf: "" }, profiles: List<gunbc.auth.profile_projection.PrincipalProfile>) -> std.markup.Fragment {
+fn issue_detail_page_launch(view: gunbc.roadmap.roadmap_presentation.WorkRowView, hierarchy: gunbc.roadmap.roadmap_hierarchy_view.IssueHierarchyView, observation: gunbc.roadmap.roadmap_presentation.ObservationImpactView, attempts: List<gunbc.roadmap.roadmap_workflow_progress.WorkflowAttemptProgress>, events: List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>, viewer: String, recents: List<gunbc.roadmap.roadmap_event_log.EventPrincipal>, expected_revision: String, command_context: gunbc.roadmap.roadmap_issue_command.IssueFormContext = gunbc.roadmap.roadmap_issue_command.IssueFormContext { operation: "", csrf: "" }, profiles: List<gunbc.auth.profile_projection.PrincipalProfile>, shown: gunbc.roadmap.roadmap_status.TicketFields? = none) -> std.markup.Fragment {
   gunbc.site.document.site_document(title: join(["gunbc — issue ", view.node_id], ""), heading: "issue", styles: gunbc.roadmap.roadmap_style.roadmap_styles(), content: [
-issue_detail_page(view: view, hierarchy: hierarchy, observation: observation, attempts: attempts, events: events, viewer: viewer, recents: recents, expected_revision: expected_revision, command_context: command_context),
+issue_detail_page(view: view, hierarchy: hierarchy, observation: observation, attempts: attempts, events: events, viewer: viewer, recents: recents, expected_revision: expected_revision, command_context: command_context, shown: shown),
 dispatch_client_script()
 ], navigation: gunbc.site.document.site_navigation())
 }
@@ -1897,6 +1897,7 @@ fn issue_detail_page_for(
         Present { value: rn } =>
           issue_detail_page_launch(
             view: observed_row_view(rn: rn, obs: obs),
+            shown: gunbc.roadmap.roadmap_status.line_ticket(item: rn.line),
             hierarchy: issue_detail_hierarchy_for(rn: rn, plan: nodes, declared: gunbc.roadmap.roadmap_authority.declared_roadmap_nodes(), edges: edges, obs: obs, accepted: accepted, withheld: withheld),
             observation: observation,
             attempts: attempts,

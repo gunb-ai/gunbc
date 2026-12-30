@@ -159,12 +159,34 @@ test fn the_note_form_is_shown_only_when_notes_are_on() -> Bool {
     && count(gunbc.roadmap.roadmap_page.issue_attest_forms(admitted: true, node_id: "n", expected_revision: "r1", command_context: context)) == 1
 }
 
+fn ticket_named(name: String, needs: std.types.List<String>) -> gunbc.roadmap.roadmap_status.TicketFields {
+  let base = test.claim.roadmap.roadmap_task_record_witness.sample_ticket()
+  gunbc.roadmap.roadmap_status.TicketFields { headline: name, produces: base.produces, needs: needs, checks: base.checks }
+}
+
+fn ticket_digest(ticket: gunbc.roadmap.roadmap_status.TicketFields) -> String {
+  std.content_hash.serialize_content_hash(hash: std.content_hash.as_content_hash_structural(structural: gunbc.roadmap.roadmap_model.roadmap_criteria_digest(t: ticket))) as String
+}
+
 test fn the_page_asks_for_a_note_only_where_one_is_accepted() -> Bool {
   let on = gunbc.roadmap.piece_switch.AcceptorDecidesVerdicts
+  let off = gunbc.roadmap.piece_switch.WorkspaceDecides
   let label = fn(who) { gunbc.principal_projection.principal_ref_label(p: who) }
-  let asks = fn(mode, notes, action) { gunbc.roadmap.operator_attestation.note_awaited(viewer: label(operator_ref()), mode: mode, notes: notes, events: piece_in(action: action)) }
-  [asks(on, true, "piece_cannot_tell"), asks(on, true, "piece_finished"), asks(on, false, "piece_cannot_tell"), asks(gunbc.roadmap.piece_switch.WorkspaceDecides, true, "piece_finished")] == [true, false, false, true]
-    && !gunbc.roadmap.operator_attestation.note_awaited(viewer: label(someone_else()), mode: on, notes: true, events: piece_in(action: "piece_cannot_tell"))
+  let shown = ticket_named(name: "n", needs: [])
+  let mine = referred_on(digest: ticket_digest(ticket: shown), deliveries: [delivery_event(url: delivered, commit: merge_one)], judged: [merge_one])
+  let asks = fn(who, mode, notes, events, ticket) { gunbc.roadmap.operator_attestation.note_awaited(viewer: label(who), mode: mode, notes: notes, events: events, shown: ticket) }
+  let page = Present { value: shown }
+  [asks(operator_ref(), on, true, mine, page), asks(operator_ref(), on, true, piece_in(action: "piece_finished"), page), asks(operator_ref(), on, false, mine, page),
+    asks(operator_ref(), off, true, piece_in(action: "piece_finished"), page), asks(someone_else(), on, true, mine, page)] == [true, false, false, true, false]
+    && [asks(operator_ref(), on, true, mine, Present { value: ticket_named(name: "older name", needs: []) }), asks(operator_ref(), on, true, mine, Present { value: ticket_named(name: "n", needs: ["older"]) }), asks(operator_ref(), on, true, mine, none)] == [false, false, false]
+}
+
+test fn a_note_repeated_on_another_parent_is_another_command() -> Bool {
+  let note = attestation(note: "I used it", by: operator_ref())
+  let on_parent = fn(e, parent) { gunbc.roadmap.roadmap_event_log.RoadmapEvent { identity: e.identity, author: e.author, parent: Present { value: parent as std.types.NonEmptyStr as gunbc.roadmap.roadmap_event_log.RoadmapEventId }, kind: e.kind, recorded_at: e.recorded_at } }
+  let tested = test.claim.roadmap.acceptance_before_starts_witness.accepted().event
+  let same = fn(a, b) { gunbc.roadmap.roadmap_event_carrier.roadmap_event_same_command(a: a, b: b) }
+  [same(on_parent(note, "p1"), on_parent(note, "p1")), same(on_parent(note, "p1"), on_parent(note, "p2")), same(on_parent(tested, "p1"), on_parent(tested, "p2"))] == [true, false, true]
 }
 
 fn page_text(nodes: std.types.List<std.markup.Fragment>) -> String {
