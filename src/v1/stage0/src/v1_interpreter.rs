@@ -5776,8 +5776,9 @@ pub fn eval_call_memo_frame_exit(ctx: &InterpContext) {
 //
 // KEYS ARE BUILT FOR THE MODULES A ROOT REACHES: the first call evaluated in a module builds that
 // module's rows, so a claim pays for the modules it executes, not for every module in scope.
-#[derive(Clone)]
 struct DemandShareSite {
+    // Keep the admitted address valid without retaining the whole demand row.
+    _call: Rc<Node>,
     key: Rc<str>,
     #[cfg(test)]
     producer: Rc<str>,
@@ -5799,11 +5800,8 @@ pub struct DemandShareProducerCounts {
 #[derive(Default)]
 pub(crate) struct DemandShare {
     // `None` records a call node that belongs to a keyed module but has no admitted key.
-    by_call: HashMap<usize, Option<DemandShareSite>>,
-    // The rows own their call nodes, so an admitted pointer in `by_call` cannot be reused by another
-    // node while this table lives. A `None` entry for a node that is later freed can only withhold a
-    // share, never serve one.
-    rows: Vec<Rc<crate::v1_compiler_infer_demand_key::DemandKeyRow>>,
+    // Only a positive entry can serve a value, so only those entries pin a node.
+    by_call: HashMap<*const Node, Option<Rc<DemandShareSite>>>,
     keyed_modules: std::collections::HashSet<String>,
     // The reach verdict of each declaration decided so far: `None` is pure.
     reach: std::collections::HashMap<Rc<str>, Option<Rc<str>>>,
@@ -5835,9 +5833,20 @@ fn demand_share_pure_operations() -> std::collections::HashSet<String> {
 struct DemandShareReach<'a> {
     ctx: &'a InterpContext,
     pure_operations: &'a std::collections::HashSet<String>,
-    memo: &'a std::collections::HashMap<Rc<str>, Option<Rc<str>>>,
+    memo: &'a mut std::collections::HashMap<Rc<str>, Option<Rc<str>>>,
     visited: std::collections::HashSet<Rc<str>>,
     follow_data: bool,
+}
+
+// A complete walk establishes purity for every declaration it visited.
+// A walk stopped by an effect has decided only its root.
+fn record_reach(walk: DemandShareReach<'_>, root: impl Into<Rc<str>>, reason: &Option<Rc<str>>) {
+    if reason.is_some() {
+        walk.memo.insert(root.into(), reason.clone());
+    } else {
+        walk.memo
+            .extend(walk.visited.into_iter().map(|key| (key, None)));
+    }
 }
 
 impl DemandShareReach<'_> {
@@ -5943,17 +5952,11 @@ impl DemandShareReach<'_> {
             // target. A plain ExprBinOp adds no purity reason (the `_ => {}` below).
             _ => {}
         }
-        let nested = node
-            .params
+        node.params
             .iter()
             .chain(node.children.iter())
-            .chain(node.body.iter());
-        for child in nested {
-            if let Some(reason) = self.node(child) {
-                return Some(reason);
-            }
-        }
-        None
+            .chain(node.body.iter())
+            .find_map(|child| self.node(child))
     }
 
     fn data_reference(&mut self, node: &Node) -> Option<Option<Rc<str>>> {
@@ -5998,17 +6001,7 @@ fn demand_share_reach(
         follow_data: false,
     };
     let verdict = walk.declaration(identity);
-    let visited = std::mem::take(&mut walk.visited);
-    match &verdict {
-        None => {
-            for entered in visited {
-                memo.insert(entered, None);
-            }
-        }
-        Some(_) => {
-            memo.insert(Rc::from(identity), verdict.clone());
-        }
-    }
+    record_reach(walk, identity, &verdict);
     verdict
 }
 
@@ -6029,22 +6022,12 @@ fn data_value_reach_is_pure(ctx: &InterpContext, data: &Rc<Node>, body: &Node) -
     let mut walk = DemandShareReach {
         ctx,
         pure_operations: &pure_operations,
-        memo: &memo,
+        memo: &mut memo,
         visited: std::collections::HashSet::from([identity.clone()]),
         follow_data: true,
     };
     let verdict = walk.node(body);
-    let visited = std::mem::take(&mut walk.visited);
-    match &verdict {
-        None => {
-            for entered in visited {
-                memo.insert(entered, None);
-            }
-        }
-        Some(_) => {
-            memo.insert(identity, verdict.clone());
-        }
-    }
+    record_reach(walk, identity, &verdict);
     ctx.demand_share.borrow_mut().data_reach = memo;
     verdict.is_none()
 }
@@ -6069,8 +6052,7 @@ fn demand_share_key_module(ctx: &InterpContext, file: &str) {
             .clone();
         (std::mem::take(&mut share.reach), pure_operations)
     };
-    let mut sites: Vec<(usize, Option<DemandShareSite>)> = Vec::new();
-    let mut rows = Vec::new();
+    let mut sites = Vec::new();
     if let Some(module) = ctx.typed_module_for_authored_path(&module_path) {
         for row in crate::v1_compiler_infer_demand_key::demand_key_rows_of_module(module).iter() {
             let site = match row.target.as_ref() {
@@ -6082,26 +6064,26 @@ fn demand_share_key_module(ctx: &InterpContext, file: &str) {
                     if demand_share_reach(ctx, &producer, &pure_operations, &mut reach).is_some() {
                         None
                     } else {
-                        ctx.lookup_fn_node(&producer)
-                            .map(|declaration| DemandShareSite {
+                        ctx.lookup_fn_node(&producer).map(|declaration| {
+                            Rc::new(DemandShareSite {
+                                _call: row.call.clone(),
                                 key: Rc::from(row.key.as_str()),
                                 #[cfg(test)]
                                 producer: Rc::from(producer),
                                 declaration,
                             })
+                        })
                     }
                 }
                 _ => None,
             };
-            sites.push((Rc::as_ptr(&row.call) as usize, site));
-            rows.push(row.clone());
+            sites.push((Rc::as_ptr(&row.call), site));
         }
     }
     let mut share = ctx.demand_share.borrow_mut();
     share.reach = reach;
     share.keyed_modules.insert(module_path);
     share.by_call.extend(sites);
-    share.rows.extend(rows);
 }
 
 #[cfg(test)]
@@ -6114,8 +6096,8 @@ fn demand_share_note_body_entry(ctx: &InterpContext, fn_node: &Rc<Node>) {
     }
 }
 
-fn demand_share_site(ctx: &InterpContext, node: &Rc<Node>) -> Option<DemandShareSite> {
-    let ptr = Rc::as_ptr(node) as usize;
+fn demand_share_site(ctx: &InterpContext, node: &Rc<Node>) -> Option<Rc<DemandShareSite>> {
+    let ptr = Rc::as_ptr(node);
     if let Some(entry) = ctx.demand_share.borrow().by_call.get(&ptr) {
         return entry.clone();
     }
@@ -6589,6 +6571,50 @@ pub(crate) struct OmittedDeclarations {
     pub(crate) absent_operation_files: Option<std::collections::BTreeSet<String>>,
 }
 
+// Syntax facts are local to a context. An address can be reused as soon as
+// its node dies, so store the node and its fact in the same entry.
+type NodeCache<T> = RefCell<HashMap<*const Node, (Rc<Node>, T)>>;
+
+fn cached_node_fact<T: Clone>(cache: &NodeCache<T>, node: &Rc<Node>) -> Option<T> {
+    cache
+        .borrow()
+        .get(&Rc::as_ptr(node))
+        .map(|(_, value)| value.clone())
+}
+
+fn store_node_fact<T: Clone>(cache: &NodeCache<T>, node: &Rc<Node>, value: T) -> T {
+    cache
+        .borrow_mut()
+        .insert(Rc::as_ptr(node), (node.clone(), value.clone()));
+    value
+}
+
+fn node_fact_or_compute<T: Clone>(
+    cache: &NodeCache<T>,
+    node: &Rc<Node>,
+    compute: impl FnOnce() -> T,
+) -> T {
+    // A miss may read other facts. Release the borrow before deriving one.
+    cached_node_fact(cache, node).unwrap_or_else(|| store_node_fact(cache, node, compute()))
+}
+
+#[test]
+fn cached_facts_pin_only_their_own_syntax_nodes_until_the_cache_drops() {
+    let cache = NodeCache::default();
+    let node = witness_carrier::node();
+    let copy = Rc::new((*node).clone());
+    let weak = Rc::downgrade(&node);
+    node_fact_or_compute(&cache, &node, || {
+        node_fact_or_compute(&cache, &copy, || 1) + 1
+    });
+    assert_eq!(cached_node_fact(&cache, &copy), Some(1));
+    assert_eq!(node_fact_or_compute(&cache, &node, || unreachable!()), 2);
+    drop(node);
+    assert!(weak.upgrade().is_some());
+    drop(cache);
+    assert!(weak.upgrade().is_none());
+}
+
 pub struct InterpContext {
     pub(crate) omitted: OmittedDeclarations,
     /// The heavy maps, SHARED across every claim this scope serves. The four `Rc` handles
@@ -6632,31 +6658,13 @@ pub struct InterpContext {
             Option<Rc<crate::v1_compiler_emit_rust::RustEnumWireSerde>>,
         >,
     >,
-    // Parameter-name derivation is invariant per fn_node but was re-sliced from source spans
-    // per call (authored_name_at). Memoized per fn_node pointer. The pointer alone is unsound:
-    // the ctx does not own fn_nodes (borrowed `Rc<Node>`s droppable while the ctx lives), so a
-    // freed address can be reused and collide. keepalive_fns retains the `Rc<Node>` behind each
-    // key for the ctx's lifetime (as EvalCallMemo.keepalive_fns),
-    // and the cache dies with the ctx (as data_cache).
-    // Value = every per-parameter fact call_function reads (FnParamFacts): the declaration fixes
-    // all of them, so none is re-derived per call.
-    param_name_cache: std::cell::RefCell<HashMap<usize, Rc<FnParamFacts>>>,
-    param_name_cache_keepalive: std::cell::RefCell<Vec<Rc<Node>>>,
-    // The same discipline for a match: which arms see an optional's present value is a function
-    // of the match node alone (MatchArmFacts), memoized per match-node pointer and kept alive by
-    // match_arm_facts_keepalive for the ctx's lifetime.
-    match_arm_facts: std::cell::RefCell<HashMap<usize, Rc<MatchArmFacts>>>,
-    match_arm_facts_keepalive: std::cell::RefCell<Vec<Rc<Node>>>,
-    // A pattern's field-binding name (and its interned symbol), per binding-node pointer, kept
-    // alive by field_binding_names_keepalive; see field_binding_name_cached.
-    field_binding_names: std::cell::RefCell<HashMap<usize, Rc<FieldBindingName>>>,
-    field_binding_names_keepalive: std::cell::RefCell<Vec<Rc<Node>>>,
-    // Same chokepoint, ExprVar arm: eval_var rebuilt the name String from its span
-    // (expr_var_name_at) and re-interned it (ctx.sym) per read. The interned Symbol is memoized
-    // per ExprVar node pointer, kept alive via var_sym_cache_keepalive as param_name_cache above;
-    // eval goes straight to env.lookup(sym), materializing the String only on the registry slow path.
-    var_sym_cache: std::cell::RefCell<HashMap<usize, Symbol>>,
-    var_sym_cache_keepalive: std::cell::RefCell<Vec<Rc<Node>>>,
+    param_name_cache: NodeCache<Rc<FnParamFacts>>,
+    match_arm_facts: NodeCache<Rc<MatchArmFacts>>,
+    field_binding_names: NodeCache<Rc<FieldBindingName>>,
+    var_sym_cache: NodeCache<Symbol>,
+    call_func_name_cache: NodeCache<String>,
+    cast_kernel_cache: NodeCache<Rc<CastTargetNames>>,
+    cast_source_name_cache: NodeCache<String>,
     /// A refusal raised inside `match_pattern` (which answers match / no-match as an `Option`),
     /// taken by the one caller that owns the match and turned into
     /// `InterpError::VariantRealizationRefused` -- so an undecidable native arm stops the match
@@ -6666,20 +6674,6 @@ pub struct InterpContext {
     /// carries, raised inside `match_pattern` by `resolve_coproduct_type_node` and taken by the
     /// match that owns it as `InterpError::CoproductTypeUnresolved`.
     coproduct_type_refusal: std::cell::RefCell<Option<String>>,
-    // Same chokepoint, ExprCall callee name: eval_call re-sliced the callee name from its source
-    // span (expr_call_func_at -> authored_name_at) on every call. Memoize the decoded name per
-    // call node — keyed by node pointer, kept alive via call_func_name_cache_keepalive as above.
-    call_func_name_cache: std::cell::RefCell<HashMap<usize, String>>,
-    call_func_name_cache_keepalive: std::cell::RefCell<Vec<Rc<Node>>>,
-    // Cast names are pure functions of target node + module set. The alias walk reads the
-    // prepared scope's type_items; only the per-expression result lives in the evaluation frame,
-    // keyed and kept alive like call_func_name_cache above.
-    cast_kernel_cache: std::cell::RefCell<HashMap<usize, Rc<CastTargetNames>>>,
-    cast_kernel_cache_keepalive: std::cell::RefCell<Vec<Rc<Node>>>,
-    // The cast's SOURCE-side name, same class as cast_kernel_cache above (see
-    // cast_expr_inferred_type_name).
-    cast_source_name_cache: std::cell::RefCell<HashMap<usize, String>>,
-    cast_source_name_cache_keepalive: std::cell::RefCell<Vec<Rc<Node>>>,
     allocation_keyed_memo: std::cell::RefCell<AllocationKeyedMemo>,
     eval_call_memo: std::cell::RefCell<EvalCallMemo>,
     demand_share: std::cell::RefCell<DemandShare>,
@@ -7046,22 +7040,15 @@ impl InterpContext {
             wire_renaming_types: std::cell::RefCell::new(None),
             wire_contract_rows: std::cell::RefCell::new(None),
             wire_policy_index: std::cell::RefCell::new(std::collections::HashMap::new()),
-            param_name_cache: std::cell::RefCell::new(HashMap::new()),
-            param_name_cache_keepalive: std::cell::RefCell::new(Vec::new()),
-            match_arm_facts: std::cell::RefCell::new(HashMap::new()),
-            match_arm_facts_keepalive: std::cell::RefCell::new(Vec::new()),
-            field_binding_names: std::cell::RefCell::new(HashMap::new()),
-            field_binding_names_keepalive: std::cell::RefCell::new(Vec::new()),
-            var_sym_cache: std::cell::RefCell::new(HashMap::new()),
-            var_sym_cache_keepalive: std::cell::RefCell::new(Vec::new()),
+            param_name_cache: NodeCache::default(),
+            match_arm_facts: NodeCache::default(),
+            field_binding_names: NodeCache::default(),
+            var_sym_cache: NodeCache::default(),
+            call_func_name_cache: NodeCache::default(),
+            cast_kernel_cache: NodeCache::default(),
+            cast_source_name_cache: NodeCache::default(),
             variant_realization_refusal: std::cell::RefCell::new(None),
             coproduct_type_refusal: std::cell::RefCell::new(None),
-            call_func_name_cache: std::cell::RefCell::new(HashMap::new()),
-            call_func_name_cache_keepalive: std::cell::RefCell::new(Vec::new()),
-            cast_kernel_cache: std::cell::RefCell::new(HashMap::new()),
-            cast_kernel_cache_keepalive: std::cell::RefCell::new(Vec::new()),
-            cast_source_name_cache: std::cell::RefCell::new(HashMap::new()),
-            cast_source_name_cache_keepalive: std::cell::RefCell::new(Vec::new()),
             allocation_keyed_memo: std::cell::RefCell::new(AllocationKeyedMemo::default()),
             eval_call_memo: std::cell::RefCell::new(EvalCallMemo::default()),
             demand_share: std::cell::RefCell::new(DemandShare::default()),
@@ -7945,19 +7932,9 @@ impl FnParamFacts {
 /// resolved-declaration realization (`try_resolved_declaration_realization`) binds through it too,
 /// because it runs before that path's binder and cannot wait for it.
 fn cached_param_facts(ctx: &InterpContext, fn_node: &Rc<Node>) -> Rc<FnParamFacts> {
-    let key = Rc::as_ptr(fn_node) as usize;
-    // Bind the lookup to a local so the immutable borrow is released before the
-    // None branch takes a mutable borrow (an `if let ...borrow()` would hold it through `else`).
-    let hit = ctx.param_name_cache.borrow().get(&key).cloned();
-    if let Some(c) = hit {
-        return c;
-    }
-    let c = Rc::new(FnParamFacts::of(ctx, fn_node));
-    ctx.param_name_cache_keepalive
-        .borrow_mut()
-        .push(fn_node.clone());
-    ctx.param_name_cache.borrow_mut().insert(key, c.clone());
-    c
+    node_fact_or_compute(&ctx.param_name_cache, fn_node, || {
+        Rc::new(FnParamFacts::of(ctx, fn_node))
+    })
 }
 
 /// A caller label names a declared parameter when it is that parameter's authored name, or the
@@ -8794,21 +8771,9 @@ fn eval_var(
     env: &Rc<Env>,
     ctx: &InterpContext,
 ) -> InterpResult<Value> {
-    // Resolve and intern this ExprVar's name once, then reuse the Symbol on every eval
-    // (skips the per-eval source-span slice in expr_var_name_at and the ctx.sym re-intern).
-    let sym = {
-        let key = Rc::as_ptr(node) as usize;
-        let existing = ctx.var_sym_cache.borrow().get(&key).copied();
-        if let Some(s) = existing {
-            s
-        } else {
-            let name = expr_var_name_at(node.clone(), ctx.si());
-            let fresh = ctx.sym(&name);
-            ctx.var_sym_cache_keepalive.borrow_mut().push(node.clone());
-            ctx.var_sym_cache.borrow_mut().insert(key, fresh);
-            fresh
-        }
-    };
+    let sym = node_fact_or_compute(&ctx.var_sym_cache, node, || {
+        ctx.sym(&expr_var_name_at(node.clone(), ctx.si()))
+    });
 
     if let Some(VarBindingKind::VariantValueBinding {
         parent_enum,
@@ -9577,9 +9542,7 @@ struct MatchArmFacts {
 }
 
 fn match_arm_facts(ctx: &InterpContext, node: &Rc<Node>) -> Rc<MatchArmFacts> {
-    let key = Rc::as_ptr(node) as usize;
-    let hit = ctx.match_arm_facts.borrow().get(&key).cloned();
-    if let Some(facts) = hit {
+    if let Some(facts) = cached_node_fact(&ctx.match_arm_facts, node) {
         return facts;
     }
     let scrutinee = match_scrutinee(node.clone());
@@ -9610,11 +9573,7 @@ fn match_arm_facts(ctx: &InterpContext, node: &Rc<Node>) -> Rc<MatchArmFacts> {
         typed: scrutinee_type.is_some(),
         sees_present_value,
     });
-    ctx.match_arm_facts_keepalive
-        .borrow_mut()
-        .push(node.clone());
-    ctx.match_arm_facts.borrow_mut().insert(key, facts.clone());
-    facts
+    store_node_fact(&ctx.match_arm_facts, node, facts)
 }
 
 fn eval_match(node: &Rc<Node>, env: &Rc<Env>, ctx: &InterpContext) -> InterpResult<Value> {
@@ -11010,23 +10969,13 @@ impl FieldBindingName {
 }
 
 fn field_binding_name_cached(ctx: &InterpContext, fb: &Rc<Node>) -> Rc<FieldBindingName> {
-    let key = Rc::as_ptr(fb) as usize;
-    let hit = ctx.field_binding_names.borrow().get(&key).cloned();
-    if let Some(name) = hit {
-        return name;
-    }
-    let text = field_binding_name_at(fb.clone(), ctx.source_indices.clone());
-    let name = Rc::new(FieldBindingName {
-        sym: ctx.sym(&text),
-        text,
-    });
-    ctx.field_binding_names_keepalive
-        .borrow_mut()
-        .push(fb.clone());
-    ctx.field_binding_names
-        .borrow_mut()
-        .insert(key, name.clone());
-    name
+    node_fact_or_compute(&ctx.field_binding_names, fb, || {
+        let text = field_binding_name_at(fb.clone(), ctx.source_indices.clone());
+        Rc::new(FieldBindingName {
+            sym: ctx.sym(&text),
+            text,
+        })
+    })
 }
 
 #[cfg(test)]
@@ -12297,7 +12246,7 @@ fn eval_call(node: &Rc<Node>, env: &Rc<Env>, ctx: &InterpContext) -> InterpResul
     let observed = ctx.effect_observation_count.get() != observations_before;
     #[cfg(test)]
     {
-        let counts = share.producers.entry(site.producer).or_default();
+        let counts = share.producers.entry(site.producer.clone()).or_default();
         if observed {
             counts.observed += 1;
         } else {
@@ -12305,7 +12254,7 @@ fn eval_call(node: &Rc<Node>, env: &Rc<Env>, ctx: &InterpContext) -> InterpResul
         }
     }
     if !observed {
-        share.values.insert(site.key, result.clone());
+        share.values.insert(site.key.clone(), result.clone());
     }
     drop(share);
     Ok(result)
@@ -12319,22 +12268,9 @@ fn eval_call_unshared(
 ) -> InterpResult<Value> {
     use crate::v1_std_core::{call_semantics_target, CallTargetIdentity};
     let tail_here = CALL_TAIL_HERE.with(|c| c.get());
-    let func_name = {
-        let key = Rc::as_ptr(node) as usize;
-        let existing = ctx.call_func_name_cache.borrow().get(&key).cloned();
-        if let Some(s) = existing {
-            s
-        } else {
-            let fresh = expr_call_func_at(node.clone(), ctx.si());
-            ctx.call_func_name_cache_keepalive
-                .borrow_mut()
-                .push(node.clone());
-            ctx.call_func_name_cache
-                .borrow_mut()
-                .insert(key, fresh.clone());
-            fresh
-        }
-    };
+    let func_name = node_fact_or_compute(&ctx.call_func_name_cache, node, || {
+        expr_call_func_at(node.clone(), ctx.si())
+    });
 
     // The checker and the emitter use this same projection of the call occurrence.
     let target = match node.expr_data.as_ref() {
@@ -12363,64 +12299,61 @@ fn eval_call_unshared(
         _ => None,
     });
     let fn_node = if let Some(decl) = declaration {
-        decl.clone()
+        decl
     } else {
-        match env.lookup(ctx.sym(&func_name)) {
-            Some(closure @ Value::Closure { .. }) => {
+        match (env.lookup(ctx.sym(&func_name)), target.as_ref()) {
+            (Some(closure @ Value::Closure { .. }), _) => {
                 let arg_vals: Vec<Value> = args.iter().map(|(_, v)| v.clone()).collect();
                 let _arm = tail_here.then(ApplyDispatchTailArm::new);
                 return apply_closure(closure, &arg_vals, env, ctx);
             }
-            Some(Value::Fn { node: bound_fn }) => bound_fn.clone(),
-            _ => {
-                match target.as_ref() {
-                    CallTargetIdentity::RuntimePrimitiveCall {
-                        primitive_name,
-                        projected_from,
-                    } => {
-                        if let Some(value) = eval_builtin(primitive_name, &args, ctx)? {
-                            #[cfg(test)]
-                            capture_call_row(node, &func_name, Some(&target));
-                            return Ok(value);
-                        }
-                        // Only the declaration named by the projection may realize a
-                        // declined primitive. Never retry its spelling as a native call.
-                        let Some(decl) = projected_from.as_ref().and_then(|from| {
-                            ctx.indexes
-                                .recorded_target_fn(&from.owner_module_path, &from.decl_name)
-                        }) else {
-                            let owner = ctx
-                                .indexes
-                                .file_module_paths
-                                .get(node.span.file.as_str())
-                                .map(|owner| &**owner)
-                                .unwrap_or(node.span.file.as_str());
-                            return Err(InterpError::TypeError {
-                            msg: format!("no host realization for {owner}.{func_name} ({primitive_name})"),
-                        });
-                        };
-                        decl.clone()
-                    }
-                    CallTargetIdentity::SourceDeclarationCall { .. }
-                    | CallTargetIdentity::LocallyBoundCall { .. }
-                    | CallTargetIdentity::CallableTargetUndetermined => {
-                        #[cfg(test)]
-                        capture_call_row(node, &func_name, None);
-                        v1_native_intercept_arms!(
-                            v1_native_intercept_dispatch,
-                            func_name,
-                            args,
-                            env,
-                            ctx
-                        );
-                        return Err(InterpError::NoSuchFunction { name: func_name });
-                    }
+            (Some(Value::Fn { node }), _) => node,
+            (
+                _,
+                CallTargetIdentity::RuntimePrimitiveCall {
+                    primitive_name,
+                    projected_from,
+                },
+            ) => {
+                if let Some(value) = eval_builtin(primitive_name, &args, ctx)? {
+                    #[cfg(test)]
+                    capture_call_row(node, &func_name, Some(&target));
+                    return Ok(value);
                 }
+                // Only the recorded projection can realize a declined primitive.
+                let Some(decl) = projected_from.as_ref().and_then(|from| {
+                    ctx.indexes
+                        .recorded_target_fn(&from.owner_module_path, &from.decl_name)
+                }) else {
+                    let owner = ctx
+                        .indexes
+                        .file_module_paths
+                        .get(node.span.file.as_str())
+                        .map(|owner| &**owner)
+                        .unwrap_or(node.span.file.as_str());
+                    return Err(InterpError::TypeError {
+                        msg: format!(
+                            "no host realization for {owner}.{func_name} ({primitive_name})"
+                        ),
+                    });
+                };
+                decl
+            }
+            (
+                _,
+                CallTargetIdentity::SourceDeclarationCall { .. }
+                | CallTargetIdentity::LocallyBoundCall { .. }
+                | CallTargetIdentity::CallableTargetUndetermined,
+            ) => {
+                #[cfg(test)]
+                capture_call_row(node, &func_name, None);
+                v1_native_intercept_arms!(v1_native_intercept_dispatch, func_name, args, env, ctx);
+                return Err(InterpError::NoSuchFunction { name: func_name });
             }
         }
     };
 
-    if let Some(result) = try_witness_evaluation_dispatch(ctx, node, &fn_node, &args, env) {
+    if let Some(result) = try_witness_evaluation_dispatch(ctx, node, fn_node, &args, env) {
         return result;
     }
 
@@ -12432,25 +12365,25 @@ fn eval_call_unshared(
     // not a self-call of the innermost activation -- other fn, non-tail, no capture -- dispatches
     // exactly as before, through every tier unchanged.)
     if tail_here {
-        let ident = TailIdent::Fn(Rc::as_ptr(&fn_node) as usize);
+        let ident = TailIdent::Fn(Rc::as_ptr(fn_node) as usize);
         if tail_capture_matches_last(ident) {
             tail_capture_record_last(args);
             CALL_TAIL_TRANSFERRED.with(|c| c.set(true));
             return Ok(Value::Unit);
         }
     }
-    if let Some(memo_key) = allocation_keyed_memo_key(ctx, &fn_node, &args) {
+    if let Some(memo_key) = allocation_keyed_memo_key(ctx, fn_node, &args) {
         if let Some(v) = allocation_keyed_memo_get(ctx, &memo_key) {
             return Ok(v);
         }
-        let result = call_function(ctx, &fn_node, &args, env)?;
+        let result = call_function(ctx, fn_node, &args, env)?;
         allocation_keyed_memo_put(ctx, &memo_key, result.clone());
         return Ok(result);
     }
     if fn_node.uses.is_empty() {
-        return eval_pure_named_call(ctx, &fn_node, &func_name, &args, env);
+        return eval_pure_named_call(ctx, fn_node, &func_name, &args, env);
     }
-    call_function(ctx, &fn_node, &args, env)
+    call_function(ctx, fn_node, &args, env)
 }
 
 fn eval_pure_named_call(
@@ -14971,9 +14904,7 @@ struct CastTargetNames {
 }
 
 fn cast_target_names(ctx: &InterpContext, target: Rc<Node>) -> Rc<CastTargetNames> {
-    let key = Rc::as_ptr(&target) as usize;
-    let existing = ctx.cast_kernel_cache.borrow().get(&key).cloned();
-    if let Some(hit) = existing {
+    if let Some(hit) = cached_node_fact(&ctx.cast_kernel_cache, &target) {
         if memo_verify_enabled() {
             assert_eq!(
                 hit.seed,
@@ -14995,13 +14926,7 @@ fn cast_target_names(ctx: &InterpContext, target: Rc<Node>) -> Rc<CastTargetName
     if fresh.seed.is_empty() {
         return fresh;
     }
-    ctx.cast_kernel_cache_keepalive
-        .borrow_mut()
-        .push(target.clone());
-    ctx.cast_kernel_cache
-        .borrow_mut()
-        .insert(key, fresh.clone());
-    fresh
+    store_node_fact(&ctx.cast_kernel_cache, &target, fresh)
 }
 
 fn cast_target_seed_name(ctx: &InterpContext, target: Rc<Node>) -> String {
@@ -15040,10 +14965,9 @@ fn cast_target_seed_name_uncached(ctx: &InterpContext, target: Rc<Node>) -> Stri
 /// second `authored_name_at`. Memoized per node under the same pointer-key + keepalive
 /// discipline as `cast_kernel_cache`.
 fn cast_expr_inferred_type_name(ctx: &InterpContext, expr: Rc<Node>) -> String {
-    let key = Rc::as_ptr(&expr) as usize;
-    let existing = ctx.cast_source_name_cache.borrow().get(&key).cloned();
-    if let Some(hit) = existing {
+    if let Some(hit) = cached_node_fact(&ctx.cast_source_name_cache, &expr) {
         if memo_verify_enabled() {
+            let key = Rc::as_ptr(&expr) as usize;
             let recomputed = cast_expr_inferred_type_name_uncached(ctx, expr.clone());
             if recomputed != hit {
                 panic!(
@@ -15058,17 +14982,11 @@ fn cast_expr_inferred_type_name(ctx: &InterpContext, expr: Rc<Node>) -> String {
     let fresh = cast_expr_inferred_type_name_uncached(ctx, expr.clone());
     // Same unbounded-growth bound as cast_target_names: an error node's inferred is
     // CompilerError rather than Resolved, so it yields "" — never cache it, or a malformed
-    // cast in a loop grows this keepalive without bound on freshly allocated nodes.
+    // cast in a loop would keep each freshly allocated node alive.
     if fresh.is_empty() {
         return fresh;
     }
-    ctx.cast_source_name_cache_keepalive
-        .borrow_mut()
-        .push(expr.clone());
-    ctx.cast_source_name_cache
-        .borrow_mut()
-        .insert(key, fresh.clone());
-    fresh
+    store_node_fact(&ctx.cast_source_name_cache, &expr, fresh)
 }
 
 fn cast_expr_inferred_type_name_uncached(ctx: &InterpContext, expr: Rc<Node>) -> String {
