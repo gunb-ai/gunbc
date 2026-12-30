@@ -110,7 +110,7 @@ fn host_command_expired_cause(command: extdeps.exec.command.ArgvCommand) -> Stri
 fn host_command_killed_cause(command: extdeps.exec.command.ArgvCommand) -> String {
   concat(
     concat("the ", host_command_effective_program(command: command)),
-    " command was killed; whether by the time limit or by something else is not known",
+    " command ended with status 137; whether the command was stopped is not known",
   )
 }
 
@@ -118,9 +118,9 @@ fn host_command_elevated_overrun_cause(command: extdeps.exec.command.ArgvCommand
   concat(
     concat(
       concat("the ", host_command_effective_program(command: command)),
-      concat(" command was elevated and ran on the remote end past the connection deadline of ", to_string(std.measure.second_count(s: gunbc.fleet.fleet_known_hosts_anchor.fleet_leg_wall_deadline(kind: gunbc.fleet.fleet_known_hosts_anchor.ProvisioningLeg)))),
+      concat(" command gave no answer within ", to_string(std.measure.second_count(s: gunbc.fleet.fleet_known_hosts_anchor.fleet_leg_wall_deadline(kind: gunbc.fleet.fleet_known_hosts_anchor.ProvisioningLeg)))),
     ),
-    "s; the remote end is not bounded and whether it was stopped is not known",
+    "s of the connection; the remote end is not bounded, and whether the command ran or was stopped is not known",
   )
 }
 
@@ -271,10 +271,16 @@ type ScratchAcquisition
   = ScratchAcquired { dir: std.types.NonEmptyStr }
   | ScratchNotAcquired { outcome: ScratchOutcome }
 
+fn scratch_path_is_safe(path: String) -> Bool {
+  !string_contains(s: path, pattern: "\n")
+    && !string_contains(s: path, pattern: " ")
+    && !string_contains(s: path, pattern: "\t")
+    && !string_contains(s: path, pattern: "/..")
+}
+
 fn admitted_scratch_path(prefix: String, stdout: String) -> String? {
   let dir = std.algebra.trim(s: stdout)
-  if !starts_with(s: dir, prefix: prefix) || dir == prefix
-      || string_contains(s: dir, pattern: "\n") || string_contains(s: dir, pattern: " ") || string_contains(s: dir, pattern: "/..") {
+  if !starts_with(s: dir, prefix: prefix) || dir == prefix || !scratch_path_is_safe(path: dir) {
     none
   } else {
     std.optional.Present { value: dir }
@@ -351,8 +357,8 @@ fn host_admit_scratch_parent(parent: std.types.NonEmptyStr) -> HostScratchParent
     HostScratchParentRefused { directory: text, cause: "the scratch parent has an empty or trailing path segment" }
   } else if any(xs: parts, predicate: x => x == "." || x == "..") {
     HostScratchParentRefused { directory: text, cause: "the scratch parent is not a normalized directory" }
-  } else if any(xs: parts, predicate: x => string_contains(s: x, pattern: " ") || string_contains(s: x, pattern: "\t")) {
-    HostScratchParentRefused { directory: text, cause: "the scratch parent has whitespace in a path segment" }
+  } else if !scratch_path_is_safe(path: text) {
+    HostScratchParentRefused { directory: text, cause: "the scratch parent has whitespace or a parent-directory segment in a path segment" }
   } else {
     HostScratchParentAdmitted { directory: parent }
   }

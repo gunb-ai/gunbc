@@ -15,7 +15,8 @@ type BootImageFetchOutcome
 
 type BootImageMeasurement
   = BootImageMeasured { digest: extdeps.provisioning.ubuntu_seeded_install_media.MeasuredImageDigest }
-  | BootImageMeasurementUnread { reason: String }
+  | BootImageMeasurementUnanswered { program: String, path: std.types.NonEmptyStr, bound: Int }
+  | BootImageMeasurementAnsweredFailure { program: String, path: std.types.NonEmptyStr, bound: Int, exit_code: Int, stderr: String }
   | BootImageMeasurementUnparseable { path: std.types.NonEmptyStr }
 
 fn boot_image_digest_agrees(observed: extdeps.tools.sha256sum.Sha256FileDigest, expected: std.types.NonEmptyStr) -> Bool {
@@ -48,21 +49,38 @@ fn boot_image_digest_on(host: gunbc.host_command_binding.CommandHost, path: std.
   }
 }
 
-fn boot_image_measurement_of(outcome: gunbc.host_command_binding.HostCommandOutcome, path: std.types.NonEmptyStr) -> BootImageMeasurement {
+fn boot_image_measurement_of(
+  outcome: gunbc.host_command_binding.HostCommandOutcome,
+  program: String,
+  path: std.types.NonEmptyStr,
+  bound: Int,
+) -> BootImageMeasurement
+  admit_callers: [
+    decl_ref(module_path: "gunbc.machine_intake.boot_image_fetch", decl_name: "boot_image_measured_digest_on"),
+    decl_ref(module_path: "test.claim.host.host_command_step_witness", decl_name: "a_timed_out_image_measurement_reports_the_bound_rather_than_a_parse_failure"),
+    decl_ref(module_path: "test.claim.host.host_command_step_witness", decl_name: "an_unreadable_image_measurement_is_not_reported_as_a_tool_output_failure"),
+    decl_ref(module_path: "test.claim.host.host_command_step_witness", decl_name: "an_answered_failure_measurement_is_not_reported_as_unanswered"),
+    decl_ref(module_path: "test.claim.host.host_command_step_witness", decl_name: "an_unparseable_image_measurement_says_the_tool_output_said_nothing"),
+  ]
+{
   match outcome {
     gunbc.host_command_binding.HostCommandDone { stdout: o } =>
       match extdeps.provisioning.ubuntu_seeded_install_media.measured_image_digest_from_sha256sum_output(path: path, success: true, line: o) {
         std.optional.Absent => BootImageMeasurementUnparseable { path: path }
         std.optional.Present { value: d } => BootImageMeasured { digest: d }
       }
-    other => BootImageMeasurementUnread { reason: gunbc.host_command_binding.host_command_outcome_text(e: other) }
+    gunbc.host_command_binding.HostCommandFailed { exit_code: c, stderr: s } =>
+      BootImageMeasurementAnsweredFailure { program: program, path: path, bound: bound, exit_code: c, stderr: s }
+    _ => BootImageMeasurementUnanswered { program: program, path: path, bound: bound }
   }
 }
 
 fn boot_image_measured_digest_on(host: gunbc.host_command_binding.CommandHost, path: std.types.NonEmptyStr) -> BootImageMeasurement {
   boot_image_measurement_of(
     outcome: gunbc.host_command_binding.host_command(host: host, command: extdeps.crypto.hash.sha256sum_file_command(path: path as String)),
+    program: extdeps.crypto.hash.sha256sum_file_command(path: path as String).program.invocation as String,
     path: path,
+    bound: std.measure.second_count(s: gunbc.host_command_binding.host_long_remote_bound),
   )
 }
 

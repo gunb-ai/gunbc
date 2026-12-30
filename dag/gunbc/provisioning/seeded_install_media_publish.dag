@@ -31,8 +31,10 @@ fn seeded_image_publication_refused(reason: String) -> SeededImagePublication {
 
 fn seeded_image_resolution_of(measurement: gunbc.machine_intake.boot_image_fetch.BootImageMeasurement, input: extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuildInput, recorded: std.types.NonEmptyStr, path: std.types.NonEmptyStr) -> SeededImageResolution {
   match measurement {
-    gunbc.machine_intake.boot_image_fetch.BootImageMeasurementUnread { reason: r } =>
-      SeededImageUnobservable { reason: concat("whether ", path as String, " yields its digest is unanswered: ", r) }
+    gunbc.machine_intake.boot_image_fetch.BootImageMeasurementUnanswered { program: program, path: p, bound: b } =>
+      SeededImageUnobservable { reason: concat(concat(concat("whether ", p as String), " yields its digest by "), concat(concat(program, " is unanswered: it gave no answer within "), concat(to_string(b), "s"))) }
+    gunbc.machine_intake.boot_image_fetch.BootImageMeasurementAnsweredFailure { program: program, path: p, bound: _, exit_code: c, stderr: s } =>
+      SeededImageUnobservable { reason: concat(concat(concat("the digest of ", p as String), " by "), concat(program, concat(" answered with failure exit=", concat(to_string(c), std.algebra.trim(s: s))))) }
     gunbc.machine_intake.boot_image_fetch.BootImageMeasurementUnparseable { path: _ } =>
       SeededImageUnobservable { reason: concat("the image at ", path as String, " exists but its digest could not be measured from the tool output") }
     gunbc.machine_intake.boot_image_fetch.BootImageMeasured { digest: d } =>

@@ -198,8 +198,10 @@ test fn an_elevated_long_step_overrun_says_the_remote_end_is_not_bounded() -> Bo
     gunbc.host_command_binding.LegAnswered { exit_code: _, stdout: _, stderr: _ } => false
     gunbc.host_command_binding.LegUnanswered { cause: c } =>
       std.algebra.string_contains(s: c, pattern: "install")
-        && std.algebra.string_contains(s: c, pattern: "not bounded")
-        && std.algebra.string_contains(s: c, pattern: "whether it was stopped is not known")
+        && std.algebra.string_contains(s: c, pattern: "no answer within")
+        && std.algebra.string_contains(s: c, pattern: "of the connection")
+        && std.algebra.string_contains(s: c, pattern: "the remote end is not bounded")
+        && std.algebra.string_contains(s: c, pattern: "whether the command ran or was stopped is not known")
     gunbc.host_command_binding.LegNotDispatched { reason: _ } => false
   }
 }
@@ -220,8 +222,8 @@ test fn a_wrapped_digest_answering_the_kill_status_says_only_that_it_was_killed(
   match gunbc.host_command_binding.host_leg_of_fleet_argv(command: digest_command(), outcome: converged_with_exit(exit_code: 137)) {
     gunbc.host_command_binding.LegAnswered { exit_code: _, stdout: _, stderr: _ } => false
     gunbc.host_command_binding.LegUnanswered { cause: c } =>
-      std.algebra.string_contains(s: c, pattern: "was killed")
-        && std.algebra.string_contains(s: c, pattern: "whether by the time limit or by something else is not known")
+      std.algebra.string_contains(s: c, pattern: "ended with status 137")
+        && std.algebra.string_contains(s: c, pattern: "whether the command was stopped is not known")
         && !std.algebra.string_contains(s: c, pattern: "did not finish within the remote bound")
     gunbc.host_command_binding.LegNotDispatched { reason: _ } => false
   }
@@ -309,33 +311,138 @@ test fn a_scratch_parent_with_a_trailing_slash_is_refused() -> Bool {
   }
 }
 
+test fn a_scratch_parent_with_a_parent_directory_substring_is_refused() -> Bool {
+  match gunbc.host_command_binding.host_admit_scratch_parent(parent: "/srv/..cache" as std.types.NonEmptyStr) {
+    gunbc.host_command_binding.HostScratchParentAdmitted { directory: _ } => false
+    gunbc.host_command_binding.HostScratchParentRefused { directory: _, cause: _ } => true
+  }
+}
+
+test fn a_scratch_parent_with_a_line_break_is_refused() -> Bool {
+  match gunbc.host_command_binding.host_admit_scratch_parent(parent: "/srv/staging\nx" as std.types.NonEmptyStr) {
+    gunbc.host_command_binding.HostScratchParentAdmitted { directory: _ } => false
+    gunbc.host_command_binding.HostScratchParentRefused { directory: _, cause: _ } => true
+  }
+}
+
 fn timed_out_image_measurement_outcome() -> gunbc.host_command_binding.HostCommandOutcome {
   gunbc.host_command_binding.HostCommandUnanswered { cause: gunbc.host_command_binding.host_command_expired_cause(command: digest_command()) }
 }
 
+fn failed_image_measurement_outcome() -> gunbc.host_command_binding.HostCommandOutcome {
+  gunbc.host_command_binding.HostCommandFailed { exit_code: 1, stderr: "sha256sum: cannot open" }
+}
+
+fn measure_program() -> String {
+  "sha256sum"
+}
+
+fn measure_bound() -> Int {
+  std.measure.second_count(s: gunbc.host_command_binding.host_long_remote_bound)
+}
+
 test fn a_timed_out_image_measurement_reports_the_bound_rather_than_a_parse_failure() -> Bool {
-  match gunbc.machine_intake.boot_image_fetch.boot_image_measurement_of(outcome: timed_out_image_measurement_outcome(), path: "/srv/image/live.iso") {
-    gunbc.machine_intake.boot_image_fetch.BootImageMeasurementUnread { reason: r } =>
-      std.algebra.string_contains(s: r, pattern: "did not finish within the remote bound")
-        && std.algebra.string_contains(s: r, pattern: "780s")
-    gunbc.machine_intake.boot_image_fetch.BootImageMeasurementUnparseable { path: _ } => false
-    gunbc.machine_intake.boot_image_fetch.BootImageMeasured { digest: _ } => false
+  match gunbc.machine_intake.boot_image_fetch.boot_image_measurement_of(
+    outcome: timed_out_image_measurement_outcome(),
+    program: measure_program(),
+    path: "/srv/image/live.iso" as std.types.NonEmptyStr,
+    bound: measure_bound(),
+  ) {
+    gunbc.machine_intake.boot_image_fetch.BootImageMeasurementUnanswered { program: p, path: pa, bound: b } =>
+      p == measure_program() && (pa as String) == "/srv/image/live.iso" && b == 780
+    _ => false
   }
 }
 
 test fn an_unreadable_image_measurement_is_not_reported_as_a_tool_output_failure() -> Bool {
-  match gunbc.machine_intake.boot_image_fetch.boot_image_measurement_of(outcome: timed_out_image_measurement_outcome(), path: "/srv/image/live.iso") {
-    gunbc.machine_intake.boot_image_fetch.BootImageMeasurementUnread { reason: r } =>
-      !std.algebra.string_contains(s: r, pattern: "could not be measured from the tool output")
+  match gunbc.machine_intake.boot_image_fetch.boot_image_measurement_of(
+    outcome: timed_out_image_measurement_outcome(),
+    program: measure_program(),
+    path: "/srv/image/live.iso" as std.types.NonEmptyStr,
+    bound: measure_bound(),
+  ) {
+    gunbc.machine_intake.boot_image_fetch.BootImageMeasurementUnanswered { program: _, path: _, bound: _ } => true
+    gunbc.machine_intake.boot_image_fetch.BootImageMeasurementUnparseable { path: _ } => false
+    _ => false
+  }
+}
+
+test fn an_answered_failure_measurement_is_not_reported_as_unanswered() -> Bool {
+  match gunbc.machine_intake.boot_image_fetch.boot_image_measurement_of(
+    outcome: failed_image_measurement_outcome(),
+    program: measure_program(),
+    path: "/srv/image/live.iso" as std.types.NonEmptyStr,
+    bound: measure_bound(),
+  ) {
+    gunbc.machine_intake.boot_image_fetch.BootImageMeasurementAnsweredFailure { program: p, path: _, bound: _, exit_code: c, stderr: _ } =>
+      p == measure_program() && c == 1
+    gunbc.machine_intake.boot_image_fetch.BootImageMeasurementUnanswered { program: _, path: _, bound: _ } => false
     _ => false
   }
 }
 
 test fn an_unparseable_image_measurement_says_the_tool_output_said_nothing() -> Bool {
-  match gunbc.machine_intake.boot_image_fetch.boot_image_measurement_of(outcome: gunbc.host_command_binding.HostCommandDone { stdout: "not a digest line at all" }, path: "/srv/image/live.iso") {
+  match gunbc.machine_intake.boot_image_fetch.boot_image_measurement_of(
+    outcome: gunbc.host_command_binding.HostCommandDone { stdout: "not a digest line at all" },
+    program: measure_program(),
+    path: "/srv/image/live.iso" as std.types.NonEmptyStr,
+    bound: measure_bound(),
+  ) {
     gunbc.machine_intake.boot_image_fetch.BootImageMeasurementUnparseable { path: p } => (p as String) == "/srv/image/live.iso"
-    gunbc.machine_intake.boot_image_fetch.BootImageMeasurementUnread { reason: _ } => false
-    gunbc.machine_intake.boot_image_fetch.BootImageMeasured { digest: _ } => false
+    _ => false
+  }
+}
+
+fn scratch_resolution_input() -> extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuildInput? {
+  match gunbc.host.host_image_manifest.host_image_build(manifest: scratch_guard_x86_manifest()) {
+    gunbc.host.host_image_manifest.HostImageBuildDerived { input: i } => std.optional.Present { value: i }
+    _ => std.optional.Absent
+  }
+}
+
+test fn an_unanswered_measurement_resolves_to_an_unobservable_that_names_program_path_and_bound() -> Bool {
+  match scratch_resolution_input() {
+    std.optional.Present { value: input } => match gunbc.provisioning.seeded_install_media_publish.seeded_image_resolution_of(
+      measurement: gunbc.machine_intake.boot_image_fetch.BootImageMeasurementUnanswered {
+        program: measure_program(),
+        path: "/srv/image/live.iso" as std.types.NonEmptyStr,
+        bound: 780,
+      },
+      input: input,
+      recorded: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef" as std.types.NonEmptyStr,
+      path: "/srv/image/live.iso" as std.types.NonEmptyStr,
+    ) {
+      gunbc.provisioning.seeded_install_media_publish.SeededImageUnobservable { reason: r } =>
+        std.algebra.string_contains(s: r, pattern: "sha256sum")
+          && std.algebra.string_contains(s: r, pattern: "/srv/image/live.iso")
+          && std.algebra.string_contains(s: r, pattern: "780s")
+          && std.algebra.string_contains(s: r, pattern: "unanswered")
+      _ => false
+    }
+    std.optional.Absent => false
+  }
+}
+
+test fn an_answered_failure_does_not_resolve_to_an_unanswered_sentence() -> Bool {
+  match scratch_resolution_input() {
+    std.optional.Present { value: input } => match gunbc.provisioning.seeded_install_media_publish.seeded_image_resolution_of(
+      measurement: gunbc.machine_intake.boot_image_fetch.BootImageMeasurementAnsweredFailure {
+        program: measure_program(),
+        path: "/srv/image/live.iso" as std.types.NonEmptyStr,
+        bound: 780,
+        exit_code: 1,
+        stderr: "sha256sum: cannot open",
+      },
+      input: input,
+      recorded: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef" as std.types.NonEmptyStr,
+      path: "/srv/image/live.iso" as std.types.NonEmptyStr,
+    ) {
+      gunbc.provisioning.seeded_install_media_publish.SeededImageUnobservable { reason: r } =>
+        !std.algebra.string_contains(s: r, pattern: "unanswered")
+          && std.algebra.string_contains(s: r, pattern: "answered with failure exit=1")
+      _ => false
+    }
+    std.optional.Absent => false
   }
 }
 
@@ -421,7 +528,7 @@ fn step_shell_frame() -> v2.std.witness_evaluation.WitnessEvaluationFrame<String
       initial: "",
       epoch: v2.std.operation_realization.virtual_clock_origin(),
       bindings: [v2.std.operation_realization.OperationBinding {
-        at: gunbc.host_command_model.shell_exec_run_argv_operation,
+        at: gunbc.host_command_model.shell_exec_run_argv_outcome_operation,
         handler: fn(state, _call) {
           v2.std.operation_realization.OperationObserved {
             observation: v2.std.operation_realization.ShellObserved { observation: extdeps.transports.shell.ShellProcessExited { exit_code: 0, stdout: "", stderr: "" } },
@@ -489,6 +596,43 @@ test fn install_media_remaster_in_scratch_with_a_relative_parent_refuses_before_
         }
         std.optional.Absent => false
       }
+    gunbc.host.host_image_manifest.HostImageBaseMediaAbsent { architecture: _ } => false
+    gunbc.host.host_image_manifest.HostImageInstructionsRefused { reason: _ } => false
+  }
+}
+
+fn scratch_route_program(record: v2.std.operation_realization.DispatchRecord) -> String {
+  match v2.std.operation_realization.operation_input_text(invocation: record.invocation, name: "program") {
+    std.optional.Present { value: s } => s
+    std.optional.Absent => ""
+  }
+}
+
+fn scratch_absolute_mktemp_count(input: extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuildInput) -> Int? {
+  match v2.std.witness_evaluation.evaluate_in_witness_frame(
+    frame: step_shell_frame(),
+    subject: fn(_scope) {
+      extdeps.provisioning.ubuntu_seeded_install_media_remaster.install_media_remaster_in_scratch(
+        host: gunbc.host_command_binding.LocalCommandHost,
+        input: input,
+        stock_path: "/srv/stock.iso",
+        staging_path: "/srv/staging/gunbc-host.iso",
+        scratch_parent: std.optional.Present { value: "/srv/gunbc-site-pxe-edge/images/staging" as std.types.NonEmptyStr },
+      )
+    },
+  ) {
+    v2.std.witness_evaluation.WitnessReturned { value: _, route: route } => std.optional.Present { value: count(filter(map(route, r => scratch_route_program(record: r)), p => std.algebra.string_contains(s: p, pattern: "mktemp"))) }
+    v2.std.witness_evaluation.WitnessRefused { diagnostic: _ } => std.optional.Absent
+    v2.std.witness_evaluation.WitnessInterrupted { at: _, route: _, state: _ } => std.optional.Absent
+  }
+}
+
+test fn install_media_remaster_in_scratch_with_an_absolute_parent_dispatches_exactly_one_mktemp() -> Bool {
+  match gunbc.host.host_image_manifest.host_image_build(manifest: scratch_guard_x86_manifest()) {
+    gunbc.host.host_image_manifest.HostImageBuildDerived { input: input } => match scratch_absolute_mktemp_count(input: input) {
+      std.optional.Present { value: n } => n == 1
+      std.optional.Absent => false
+    }
     gunbc.host.host_image_manifest.HostImageBaseMediaAbsent { architecture: _ } => false
     gunbc.host.host_image_manifest.HostImageInstructionsRefused { reason: _ } => false
   }
