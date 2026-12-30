@@ -564,36 +564,32 @@ test fn a_window_that_spent_with_the_effect_open_never_moves_the_walk_to_another
   let open = gunbc.compute.remote_build.remote_build_delivery_of(a: gunbc.compute.remote_build.HostOutcomeUnknown { detail: "the request leg's reply was lost" })
   let capacity = gunbc.compute.remote_build.HostCapacityFull { detail: "the host pool is full", retry: std.retry_law.RetryHintNone }
   let candidate = w_supplied_candidate()
-  match w_reattach_hermetic_context() {
+  match w_request() {
     std.optional.Absent => false
-    std.optional.Present { value: context } =>
-      match w_request() {
-        std.optional.Absent => false
-        std.optional.Present { value: request } => {
-          let run_bound = gunbc.compute.remote_build_client.remote_build_wait_deadline_within(own: w_supplied_seat_term_deadline(started: started), caller: none)
-          let waited = gunbc.compute.remote_build_client.remote_build_reattach_loop(
-            context: context, worktree: "wt", request: request, candidate: candidate,
-            bound: run_bound, deadline: run_bound,
-            attach: gunbc.compute.remote_build_client.RemoteBuildAttachKey { tree: w_commit(), host: candidate.host },
-            last: capacity, open: open,
-            resends: 2, capacity_full: 1, deliveries: [], remaining: 0,
-          )
-          let result = w_open_capacity_result(host: candidate.host, standing: waited.standing)
-          let run = extdeps.languages.json.emit.serialize_json(v: gunbc.compute.remote_build_client.remote_build_run_json(r: w_run(results: [result])))
-          (match waited.standing { std.delivery.Uncertain { cause: _ } => true  _ => false })
-            && std.delivery.is_open(d: waited.standing)
-            && !std.delivery.may_resend_non_idempotent(d: waited.standing)
-            && gunbc.compute.remote_build.remote_build_answer_moves_on(a: waited.answer)
-            && (match gunbc.compute.remote_build_client.remote_build_result_answer(x: result) {
-                 std.optional.Absent => true
-                 std.optional.Present { value: _ } => false
-               })
-            && !gunbc.compute.remote_build_client.remote_build_result_served(x: result)
-            && gunbc.compute.remote_build_client.remote_build_standing_word(d: std.optional.Present { value: waited.standing }) == "open"
-            && run.contains("\"standing\": \"open\"")
-            && run.contains("capacity-full")
-        }
-      }
+    std.optional.Present { value: request } => {
+      let run_bound = gunbc.compute.remote_build_client.remote_build_wait_deadline_within(own: w_supplied_seat_term_deadline(started: started), caller: none)
+      let waited = w_settled(walk: gunbc.compute.remote_build_client.remote_build_reattach_loop(
+        request: request, candidate: candidate,
+        bound: run_bound, deadline: run_bound,
+        attach: gunbc.compute.remote_build_client.RemoteBuildAttachKey { tree: w_commit(), host: candidate.host },
+        last: capacity, open: open,
+        resends: 2, capacity_full: 1, deliveries: [], remaining: 0, now: std.optional.Present { value: started },
+      ))
+      let result = w_open_capacity_result(host: candidate.host, standing: waited.standing)
+      let run = extdeps.languages.json.emit.serialize_json(v: gunbc.compute.remote_build_client.remote_build_run_json(r: w_run(results: [result])))
+      (match waited.standing { std.delivery.Uncertain { cause: _ } => true  _ => false })
+        && std.delivery.is_open(d: waited.standing)
+        && !std.delivery.may_resend_non_idempotent(d: waited.standing)
+        && gunbc.compute.remote_build.remote_build_answer_moves_on(a: waited.answer)
+        && (match gunbc.compute.remote_build_client.remote_build_result_answer(x: result) {
+             std.optional.Absent => true
+             std.optional.Present { value: _ } => false
+           })
+        && !gunbc.compute.remote_build_client.remote_build_result_served(x: result)
+        && gunbc.compute.remote_build_client.remote_build_standing_word(d: std.optional.Present { value: waited.standing }) == "open"
+        && run.contains("\"standing\": \"open\"")
+        && run.contains("capacity-full")
+    }
   }
 }
 
@@ -643,6 +639,14 @@ test fn a_caller_bound_too_short_for_one_attempt_sends_nothing_and_says_so() -> 
         && detail.contains("one attempt at a candidate needs ")
     }
   }
+}
+
+fn w_settled<R>(walk: v2.std.demand_walk.Walk<gunbc.compute.remote_build_client.RemoteBuildCall, gunbc.compute.remote_build_client.RemoteBuildCallAnswer, R>) -> R {
+  v2.std.demand_walk.walk_settled(walk: walk, clock: _ => none, nap: _ => false, perform: _ => gunbc.compute.remote_build_client.RemoteBuildCallAnswer { leg: gunbc.compute.remote_build_client.RemoteBuildLegNotSent { detail: "the fixture sends nothing" }, delivery: none })
+}
+
+fn w_done<R>(result: R) -> v2.std.demand_walk.Walk<gunbc.compute.remote_build_client.RemoteBuildCall, gunbc.compute.remote_build_client.RemoteBuildCallAnswer, R> {
+  v2.std.demand_walk.WalkDone { result: result, now: none }
 }
 
 fn w_walked_with(attempts: std.types.List<gunbc.compute.remote_build.RemoteBuildAttempt>) -> gunbc.compute.remote_build_client.RemoteBuildWalked {
@@ -772,14 +776,14 @@ test fn a_walk_stop_before_any_send_claims_no_open_outcome() -> Bool {
 
 test fn a_walk_stop_after_only_proven_not_sent_attempts_claims_no_open_build() -> Bool {
   let attempt = std.measure.second_count(s: gunbc.fleet.fleet_known_hosts_anchor.remote_build_step_budget()) as Int
-  let walked_once = gunbc.compute.remote_build_client.remote_build_walk_round(state: w_drive_state(), candidate: w_stop_candidate(), deadline: std.optional.Present { value: w_caller_bound(at: 1000 + attempt) }, now: std.optional.Present { value: 1000 }, send: c => w_refused_send(candidate: c))
-  let after = gunbc.compute.remote_build_client.remote_build_walk_round(
+  let walked_once = w_settled(walk: gunbc.compute.remote_build_client.remote_build_walk_round(state: w_drive_state(), candidate: w_stop_candidate(), deadline: std.optional.Present { value: w_caller_bound(at: 1000 + attempt) }, now: std.optional.Present { value: 1000 }, send: c => w_done(w_refused_send(candidate: c))))
+  let after = w_settled(walk: gunbc.compute.remote_build_client.remote_build_walk_round(
     state: gunbc.compute.remote_build_client.RemoteBuildDriveState { attempts: walked_once.attempts, deliveries: walked_once.deliveries, stop: walked_once.stop },
     candidate: w_stop_candidate(),
     deadline: std.optional.Present { value: w_caller_bound(at: 1000) },
     now: std.optional.Present { value: 1000 },
-    send: c => w_refused_send(candidate: c),
-  )
+    send: c => w_done(w_refused_send(candidate: c)),
+  ))
   count(after.attempts) == 1
     && match after.stop {
          std.optional.Present { value: s } => count(s.attempts) == 1
@@ -800,14 +804,14 @@ test fn a_walk_stop_after_only_proven_not_sent_attempts_claims_no_open_build() -
 
 test fn a_walk_round_the_bound_covers_records_the_send_and_keeps_walking() -> Bool {
   let attempt = std.measure.second_count(s: gunbc.fleet.fleet_known_hosts_anchor.remote_build_step_budget()) as Int
-  let after = gunbc.compute.remote_build_client.remote_build_walk_round(state: w_drive_state(), candidate: w_stop_candidate(), deadline: std.optional.Present { value: w_caller_bound(at: 1000 + attempt) }, now: std.optional.Present { value: 1000 }, send: c => w_supplied_send(candidate: c))
+  let after = w_settled(walk: gunbc.compute.remote_build_client.remote_build_walk_round(state: w_drive_state(), candidate: w_stop_candidate(), deadline: std.optional.Present { value: w_caller_bound(at: 1000 + attempt) }, now: std.optional.Present { value: 1000 }, send: c => w_done(w_supplied_send(candidate: c))))
   count(after.attempts) == 1
     && count(after.deliveries) == 1
     && match after.stop { std.optional.Absent => true  _ => false }
 }
 
 test fn a_walk_round_the_bound_no_longer_covers_stops_without_another_send() -> Bool {
-  let after = gunbc.compute.remote_build_client.remote_build_walk_round(state: w_drive_state(), candidate: w_stop_candidate(), deadline: std.optional.Present { value: w_caller_bound(at: 1000) }, now: std.optional.Present { value: 1000 }, send: c => w_supplied_send(candidate: c))
+  let after = w_settled(walk: gunbc.compute.remote_build_client.remote_build_walk_round(state: w_drive_state(), candidate: w_stop_candidate(), deadline: std.optional.Present { value: w_caller_bound(at: 1000) }, now: std.optional.Present { value: 1000 }, send: c => w_done(w_supplied_send(candidate: c))))
   count(after.attempts) == 0
     && count(after.deliveries) == 0
     && match after.stop {
@@ -825,7 +829,7 @@ test fn a_walk_round_the_bound_no_longer_covers_stops_without_another_send() -> 
 test fn a_stopped_walk_keeps_its_first_stop_and_sends_nothing_more() -> Bool {
   let first = gunbc.compute.remote_build_client.remote_build_walk_stop(candidate: w_stop_candidate(), attempts: w_not_sent_attempts(2), deadline: std.optional.Present { value: w_caller_bound(at: 1000) }, now: std.optional.Present { value: 1000 })
   let carried = gunbc.compute.remote_build_client.RemoteBuildDriveState { attempts: w_not_sent_attempts(1), deliveries: [], stop: std.optional.Present { value: first } }
-  let after = gunbc.compute.remote_build_client.remote_build_walk_round(state: carried, candidate: w_stop_candidate(), deadline: std.optional.Present { value: w_caller_bound(at: 1000) }, now: std.optional.Present { value: 1000 }, send: c => w_supplied_send(candidate: c))
+  let after = w_settled(walk: gunbc.compute.remote_build_client.remote_build_walk_round(state: carried, candidate: w_stop_candidate(), deadline: std.optional.Present { value: w_caller_bound(at: 1000) }, now: std.optional.Present { value: 1000 }, send: c => w_done(w_supplied_send(candidate: c))))
   count(after.attempts) == 1
     && count(after.deliveries) == 0
     && match after.stop {
@@ -1268,12 +1272,12 @@ fn w_second() -> gunbc.compute.remote_build_client.RemoteBuildDriven {
 }
 
 fn w_retry_of(first: gunbc.compute.remote_build.RemoteBuildHostAnswer, again: gunbc.compute.remote_build_client.RemoteBuildDriven) -> gunbc.compute.remote_build_client.RemoteBuildEnvironmentRetry {
-  let settled = gunbc.compute.remote_build_client.remote_build_environment_retry(first: w_driven(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, answer: first), again: _ => again)
+  let settled = w_settled(walk: gunbc.compute.remote_build_client.remote_build_environment_retry(first: w_driven(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, answer: first), again: _ => w_done(again), now: none))
   settled.retry
 }
 
 fn w_answer_after(first: gunbc.compute.remote_build.RemoteBuildHostAnswer, again: gunbc.compute.remote_build_client.RemoteBuildDriven) -> String {
-  let settled = gunbc.compute.remote_build_client.remote_build_environment_retry(first: w_driven(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, answer: first), again: _ => again)
+  let settled = w_settled(walk: gunbc.compute.remote_build_client.remote_build_environment_retry(first: w_driven(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, answer: first), again: _ => w_done(again), now: none))
   match settled.driven.step {
     gunbc.compute.remote_build.RemoteBuildAnswered { host: _, answer } => gunbc.compute.remote_build_client.remote_build_answer_text(a: answer)
     _ => "the retry ended on no answer"
@@ -1281,7 +1285,7 @@ fn w_answer_after(first: gunbc.compute.remote_build.RemoteBuildHostAnswer, again
 }
 
 fn w_no_host_retry() -> gunbc.compute.remote_build_client.RemoteBuildEnvironmentRetry {
-  let settled = gunbc.compute.remote_build_client.remote_build_environment_retry(first: gunbc.compute.remote_build_client.RemoteBuildDriven { step: gunbc.compute.remote_build.RemoteBuildNoHostAvailable { attempts: [] }, passed: [], deliveries: [], reattach: gunbc.compute.remote_build_client.ReattachNotOpened, standing: none, capacity: gunbc.compute.remote_build_client.remote_build_no_capacity_wait() }, again: _ => w_second())
+  let settled = w_settled(walk: gunbc.compute.remote_build_client.remote_build_environment_retry(first: gunbc.compute.remote_build_client.RemoteBuildDriven { step: gunbc.compute.remote_build.RemoteBuildNoHostAvailable { attempts: [] }, passed: [], deliveries: [], reattach: gunbc.compute.remote_build_client.ReattachNotOpened, standing: none, capacity: gunbc.compute.remote_build_client.remote_build_no_capacity_wait() }, again: _ => w_done(w_second()), now: none))
   settled.retry
 }
 
@@ -1329,7 +1333,7 @@ fn w_retried_run(first_cleanup: String?) -> gunbc.compute.remote_build_client.Re
   let moved = gunbc.compute.remote_build.HostWorkFailed { receipt: w_refused_line(cause: w_moved()) }
   let first = w_driven_delivering(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, answer: moved, payload_bytes: 31337, staging_cleanup: first_cleanup)
   let second = w_driven_delivering(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, answer: gunbc.compute.remote_build.HostServed { receipt: "{\"ending\": \"succeeded\"}" }, payload_bytes: 4242, staging_cleanup: none)
-  w_run(results: [gunbc.compute.remote_build_client.remote_build_request_result_settled(operation: gunbc.compute.remote_build.RemoteCompileEntry { entry: "dag/x.dag" as std.types.FilePath }, first: first, again: _ => second)])
+  w_run(results: [w_settled(walk: gunbc.compute.remote_build_client.remote_build_request_settled(operation: gunbc.compute.remote_build.RemoteCompileEntry { entry: "dag/x.dag" as std.types.FilePath }, first: first, again: _ => w_done(second), now: none))])
 }
 
 test fn a_retried_request_keeps_the_first_payloads_unreleased_staging_on_its_receipt_and_exit() -> Bool {
@@ -1395,7 +1399,7 @@ test fn a_capacity_fallback_keeps_the_direct_leg_without_an_invented_interval() 
     host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, commit: w_commit(),
     payload_bytes: 12, staging_cleanup: none, answer_by: none,
     interval: std.optional.Present { value: gunbc.compute.remote_build_client.DeliveryInterval {
-      sent: 1000, observed: std.optional.Present { value: 1001 }, producer: "source", overlap: [],
+      sent: 1000, observed: std.optional.Present { value: 1001 }, producer: "source",
     } },
   }
   let sent = extdeps.languages.json.emit.serialize_json(v: gunbc.compute.remote_build_client.remote_build_delivery_json(d: initial))

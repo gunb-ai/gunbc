@@ -662,3 +662,36 @@ test fn a_running_dependent_keeps_its_seat_and_refusal_when_a_prerequisite_confl
     && g_state_is(e: reported, id: g_b(), want: want_b)
     && std.algebra.length(xs: v2.std.demand_engine.demand_engine_ready_queue(e: reported)) == 0
 }
+
+fn g_suspended_is(e: v2.std.demand_engine.DemandEngine<Int>, id: std.judgment_contract.DemandIdentity) -> Bool {
+  match v2.std.demand_engine.demand_engine_entry(e: e, id: id) {
+    std.optional.Absent => false
+    std.optional.Present { value: entry } => match entry.state { v2.std.demand_engine.DemandSuspended => true  _ => false }
+  }
+}
+
+test fn a_suspended_demand_gives_its_seat_to_a_peer_and_returns_only_when_resumed_holds() -> Bool {
+  let running = v2.std.demand_engine.demand_engine_settle(e: g_independent_peer(), id: g_a(), state: v2.std.demand_engine.DemandRunning)
+  let held = v2.std.demand_engine.demand_engine_next(e: running, offer: v2.std.demand_engine.DemandLeaseOffer { seats: 1 })
+  let paused = v2.std.demand_engine.demand_engine_suspend(e: running, id: g_a())
+  let peer = v2.std.demand_engine.demand_engine_next(e: paused, offer: v2.std.demand_engine.DemandLeaseOffer { seats: 1 })
+  let peer_done = v2.std.demand_engine.demand_engine_settle(
+    e: v2.std.demand_engine.demand_engine_settle(e: paused, id: g_e(), state: v2.std.demand_engine.DemandRunning),
+    id: g_e(), state: v2.std.demand_engine.DemandAvailable { value: 5 }
+  )
+  let resumed = v2.std.demand_engine.demand_engine_resume(e: peer_done, id: g_a())
+  (match held { v2.std.demand_engine.DemandAdmitted { identity: _ } => false  v2.std.demand_engine.DemandNotAdmitted { cause: _ } => true })
+    && (match peer { v2.std.demand_engine.DemandAdmitted { identity: id } => v2.std.demand_engine.demand_identity_eq(a: id, b: g_e())  v2.std.demand_engine.DemandNotAdmitted { cause: _ } => false })
+    && v2.std.demand_engine.demand_engine_in_flight(e: paused) == 0
+    && g_suspended_is(e: peer_done, id: g_a())
+    && g_state_is(e: peer_done, id: g_b(), want: v2.std.demand_engine.DemandWaiting)
+    && g_state_is(e: resumed, id: g_a(), want: v2.std.demand_engine.DemandReady)
+}
+
+test fn only_a_running_demand_suspends_and_only_a_suspended_one_resumes_holds() -> Bool {
+  let e = g_independent_peer()
+  let settled = v2.std.demand_engine.demand_engine_settle(e: e, id: g_a(), state: v2.std.demand_engine.DemandAvailable { value: 1 })
+  g_state_is(e: v2.std.demand_engine.demand_engine_suspend(e: e, id: g_a()), id: g_a(), want: v2.std.demand_engine.DemandReady)
+    && g_state_is(e: v2.std.demand_engine.demand_engine_suspend(e: settled, id: g_a()), id: g_a(), want: v2.std.demand_engine.DemandAvailable { value: 1 })
+    && g_state_is(e: v2.std.demand_engine.demand_engine_resume(e: settled, id: g_a()), id: g_a(), want: v2.std.demand_engine.DemandAvailable { value: 1 })
+}

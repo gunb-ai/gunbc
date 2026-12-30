@@ -1,0 +1,225 @@
+module test.claim.compute.delivery.replay
+
+
+type FirstAnswer
+  = StillBuilding
+  | HostFull
+  | LegLost
+
+type Leg {
+  host: product.host_identity.HostIdentity
+  done_at: std.types.EpochSecs
+  answer: gunbc.compute.remote_build_client.RemoteBuildLeg
+}
+
+type Finish {
+  entry: String
+  at: Int
+}
+
+type Replayed {
+  results: std.types.List<gunbc.compute.remote_build_client.RemoteBuildRequestResult>
+  finished: std.types.List<Finish>
+  open: Int
+}
+
+type ReplayFlow = v2.std.demand_walk.WalkFlow<gunbc.compute.remote_build_client.RemoteBuildCall, gunbc.compute.remote_build_client.RemoteBuildCallAnswer, gunbc.compute.remote_build_client.DeliveryValue, Leg>
+
+data replay_start: std.types.EpochSecs = 1000000
+data slow_a: String = "dag/a.dag"
+data slow_b: String = "dag/b.dag"
+data ready_c: String = "dag/c.dag"
+
+fn w_ran(exit_code: Int, stdout: String) -> gunbc.compute.remote_build_client.RemoteBuildLeg {
+  gunbc.compute.remote_build_client.RemoteBuildLegRan { outcome: extdeps.ssh.session.SessionCompleted { exit_code: exit_code, success: exit_code == 0, stdout: stdout, stderr: "" } }
+}
+
+fn w_answer(ending: gunbc.compute.remote_build_wire.RemoteBuildServeEnding, text: String) -> gunbc.compute.remote_build_client.RemoteBuildLeg {
+  match gunbc.compute.remote_build_serve_answer.remote_build_serve_answer(ending: ending, text: text) {
+    gunbc.cli_wire.CliWirePrintable { bytes, exit: _ } => w_ran(exit_code: gunbc.compute.remote_build_wire.remote_build_serve_exit_code(e: ending), stdout: bytes)
+    gunbc.cli_wire.CliWireUnprintable { cause } => gunbc.compute.remote_build_client.RemoteBuildLegNotSent { detail: cause as String }
+  }
+}
+
+fn w_ready() -> gunbc.compute.remote_build_client.RemoteBuildLeg {
+  w_ran(exit_code: gunbc.compute.remote_build_wire.remote_build_serve_exit_code(e: gunbc.compute.remote_build_wire.ServeReady), stdout: join([
+    gunbc.compute.remote_build_wire.remote_build_serve_header(e: gunbc.compute.remote_build_wire.ServeReady), "ready", gunbc.compute.remote_build_wire.remote_build_raw_payload_capability(),
+    gunbc.compute.remote_build_wire.remote_build_seat_reading_line(reading: gunbc.compute.remote_build_wire.RemoteBuildSeatReading { held: 0, seats: 2 }),
+  ], "\n"))
+}
+
+fn w_entry(operation: gunbc.compute.remote_build.RemoteBuildOperation) -> String {
+  match operation { gunbc.compute.remote_build.RemoteCompileEntry { entry } => entry as String  _ => "" }
+}
+
+fn w_first(first: FirstAnswer) -> gunbc.compute.remote_build_client.RemoteBuildLeg {
+  match first {
+    StillBuilding => w_answer(ending: gunbc.compute.remote_build_wire.ServeWorkInFlight, text: "the compiler is being built")
+    HostFull => w_answer(ending: gunbc.compute.remote_build_wire.ServeHostFull, text: "every seat is held")
+    LegLost => gunbc.compute.remote_build_client.RemoteBuildLegLost { detail: "the connection dropped" }
+  }
+}
+
+fn w_leg(first: FirstAnswer, call: gunbc.compute.remote_build_client.RemoteBuildCall, at: std.types.EpochSecs) -> v2.std.demand_walk.WalkStart<Leg, gunbc.compute.remote_build_client.RemoteBuildCallAnswer> {
+  match call {
+    gunbc.compute.remote_build_client.CallProbe { host, words: _ } => v2.std.demand_walk.CallStarted { handle: Leg { host: host, done_at: at + 5, answer: w_ready() } }
+    gunbc.compute.remote_build_client.CallSend { request, host, ceiling: _, deadline: _ } => {
+      let served = w_answer(ending: gunbc.compute.remote_build_wire.ServeServed, text: "{\"ending\": \"succeeded\"}")
+      let leg = if w_entry(operation: request.operation) == ready_c {
+        Leg { host: host, done_at: at + 200, answer: served }
+      } else if at < replay_start + 558 {
+        Leg { host: host, done_at: at + 190, answer: w_first(first: first) }
+      } else {
+        Leg { host: host, done_at: at + 60, answer: served }
+      }
+      v2.std.demand_walk.CallStarted { handle: leg }
+    }
+  }
+}
+
+fn w_start(first: FirstAnswer, call: gunbc.compute.remote_build_client.RemoteBuildCall, now: std.types.EpochSecs?) -> v2.std.demand_walk.WalkStart<Leg, gunbc.compute.remote_build_client.RemoteBuildCallAnswer> {
+  match now {
+    std.optional.Present { value: at } => w_leg(first: first, call: call, at: at)
+    std.optional.Absent => v2.std.demand_walk.CallAnswered { answer: gunbc.compute.remote_build_client.RemoteBuildCallAnswer { leg: gunbc.compute.remote_build_client.RemoteBuildLegNotSent { detail: "no clock" }, delivery: none } }
+  }
+}
+
+fn w_poll(leg: Leg, now: std.types.EpochSecs?) -> gunbc.compute.remote_build_client.RemoteBuildCallAnswer? {
+  match now {
+    std.optional.Absent => none
+    std.optional.Present { value: at } =>
+      if leg.done_at <= at { std.optional.Present { value: gunbc.compute.remote_build_client.RemoteBuildCallAnswer { leg: leg.answer, delivery: none } } } else { none }
+  }
+}
+
+fn w_newly_finished(run: gunbc.compute.remote_build_client.DeliveryRun, flow: ReplayFlow, finished: std.types.List<Finish>, now: std.types.EpochSecs) -> std.types.List<Finish> {
+  flat_map(run.bindings, b => match gunbc.compute.prerequisites.available(engine: flow.engine, id: b.delivery) {
+    std.optional.Present { value: _ } => {
+      let entry = w_entry(operation: b.request.operation)
+      if any(finished, f => f.entry == entry) { [] } else { [Finish { entry: entry, at: now - replay_start }] }
+    }
+    std.optional.Absent => []
+  })
+}
+
+fn w_play(run: gunbc.compute.remote_build_client.DeliveryRun, first: FirstAnswer, flow: ReplayFlow, now: std.types.EpochSecs, finished: std.types.List<Finish>) -> Replayed {
+  let clock = std.optional.Present { value: now }
+  let fresh: fn(std.judgment_contract.DemandIdentity, ReplayFlow, std.types.EpochSecs?) -> v2.std.demand_walk.Walk<gunbc.compute.remote_build_client.RemoteBuildCall, gunbc.compute.remote_build_client.RemoteBuildCallAnswer, gunbc.compute.remote_build_client.DeliveryValue>? = (id, standing, at) =>
+    gunbc.compute.remote_build_client.delivery_fresh(run: run, id: id, busy: map(standing.running, job => job.handle.host), now: at)
+  let next: ReplayFlow = v2.std.demand_walk.walk_flow_round(
+    flow: flow, seats: count(run.placement.order), now: clock,
+    fresh: fresh,
+    start: (call, at) => w_start(first: first, call: call, now: at),
+    poll: w_poll,
+  )
+  let done = concat(finished, w_newly_finished(run: run, flow: next, finished: finished, now: now))
+  let open = count(next.running) + count(next.parked)
+  if open == 0 || now > replay_start + 5000 {
+    Replayed { results: gunbc.compute.remote_build_client.delivery_results(run: run, engine: next.engine), finished: done, open: open }
+  } else {
+    let wait = if count(next.running) == 0 { v2.std.demand_walk.walk_flow_idle_seconds(flow: next, now: clock) as Int } else { 10 }
+    w_play(run: run, first: first, flow: next, now: now + wait, finished: done)
+  }
+}
+
+fn w_replay(first: FirstAnswer, caller: std.types.EpochSecs?) -> Replayed? {
+  match test.claim.compute.remote_build_client_witness.w_reattach_hermetic_context() {
+    std.optional.Absent => none
+    std.optional.Present { value: context } =>
+      match test.claim.compute.remote_build_client_witness.w_request() {
+        std.optional.Absent => none
+        std.optional.Present { value: r } => {
+          let bindings = map([slow_a, slow_b, ready_c], entry => gunbc.compute.delivery_demands.bind_delivery(request: gunbc.compute.remote_build.RemoteBuildRequest {
+            snapshot: r.snapshot, source: r.source, requirements: r.requirements,
+            operation: gunbc.compute.remote_build.RemoteCompileEntry { entry: entry as std.types.FilePath },
+          }))
+          let run = gunbc.compute.remote_build_client.DeliveryRun {
+            context: context, worktree: "wt", caller: caller, bindings: bindings,
+            placement: gunbc.compute.remote_build_placement.RemoteBuildPlacementOrder { order: std.algebra.take_prefix(gunbc.compute.remote_build.remote_build_candidates(), 2), set_aside: [] },
+          }
+          let empty: gunbc.compute.remote_build_client.DeliveryEngine = v2.std.demand_engine.demand_engine_empty()
+          let payload = gunbc.compute.remote_build_client.RemoteBuildPayload { dir: "/w" as std.types.FilePath, path: "/w/b" as std.types.FilePath, size: 1 }
+          let ready = fold(map(bindings, b => b.source), init: gunbc.compute.delivery_demands.delivery_plan(empty: empty, bindings: bindings), f: (e, id) =>
+            v2.std.demand_engine.demand_engine_settle(e: e, id: id, state: v2.std.demand_engine.DemandAvailable { value: gunbc.compute.delivery_demands.SourcePrepared { payload: payload } }))
+          let flow: ReplayFlow = v2.std.demand_walk.walk_flow(engine: ready)
+          std.optional.Present { value: w_play(run: run, first: first, flow: flow, now: replay_start, finished: []) }
+        }
+      }
+  }
+}
+
+fn w_at(played: Replayed, entry: String) -> Int {
+  match played.finished |> filter(f => f.entry == entry) |> first {
+    std.optional.Present { value: f } => f.at
+    std.optional.Absent => 100000
+  }
+}
+
+fn w_served_once_each(played: Replayed) -> Bool {
+  played.open == 0 && count(played.results) == 3 && count(played.finished) == 3
+    && all(played.results, r => gunbc.compute.remote_build_client.remote_build_result_served(x: r))
+}
+
+fn w_waits_hold_no_worker(first: FirstAnswer) -> Bool {
+  let interval = std.measure.second_count(s: gunbc.compute.remote_build_client.remote_build_reattach_interval()) as Int
+  match w_replay(first: first, caller: none) {
+    std.optional.Absent => false
+    std.optional.Present { value: played } => {
+      let a = w_at(played: played, entry: slow_a)
+      let b = w_at(played: played, entry: slow_b)
+      let c = w_at(played: played, entry: ready_c)
+      w_served_once_each(played: played) && c < interval && a > interval && b > interval && a < 2 * interval && b < 2 * interval
+    }
+  }
+}
+
+fn w_resent_once(result: gunbc.compute.remote_build_client.RemoteBuildRequestResult) -> Bool {
+  match result.reattach {
+    gunbc.compute.remote_build_client.ReattachSettledBy { resends, capacity_full } => resends == 1 && capacity_full == 0
+    _ => false
+  }
+}
+
+test fn two_builds_in_flight_wait_together_while_a_third_job_uses_the_free_worker() -> Bool {
+  w_waits_hold_no_worker(first: StillBuilding)
+    && match w_replay(first: StillBuilding, caller: none) {
+      std.optional.Absent => false
+      std.optional.Present { value: played } => count(played.results |> filter(r => w_resent_once(result: r))) == 2
+    }
+}
+
+test fn full_workers_are_asked_again_together_without_holding_up_a_third_job() -> Bool {
+  match w_replay(first: HostFull, caller: none) {
+    std.optional.Absent => false
+    std.optional.Present { value: played } => {
+      let interval = std.measure.second_count(s: gunbc.compute.remote_build_client.remote_build_reattach_interval()) as Int
+      w_served_once_each(played: played)
+        && w_at(played: played, entry: ready_c) < w_at(played: played, entry: slow_a)
+        && w_at(played: played, entry: slow_a) < 3 * interval && w_at(played: played, entry: slow_b) < 3 * interval
+        && count(played.results |> filter(r => r.capacity.waits == 1)) == 2
+    }
+  }
+}
+
+test fn a_lost_leg_is_read_back_before_it_is_sent_again_and_holds_up_nothing() -> Bool {
+  w_waits_hold_no_worker(first: LegLost)
+}
+
+test fn a_wait_past_the_callers_bound_ends_open_while_the_third_job_is_served() -> Bool {
+  let attempt = std.measure.second_count(s: gunbc.fleet.fleet_known_hosts_anchor.remote_build_step_budget()) as Int
+  let bounded = w_replay(first: StillBuilding, caller: std.optional.Present { value: replay_start + attempt + 300 })
+  let unsendable = w_replay(first: StillBuilding, caller: std.optional.Present { value: replay_start + attempt - 1 })
+  (match bounded {
+    std.optional.Absent => false
+    std.optional.Present { value: played } =>
+      played.open == 0 && count(played.results) == 3 && w_at(played: played, entry: ready_c) == 390
+        && count(played.results |> filter(r => gunbc.compute.remote_build_client.remote_build_result_served(x: r))) == 1
+        && count(played.results |> filter(r => gunbc.compute.remote_build_client.remote_build_standing_word(d: r.standing) == "open")) == 2
+  })
+    && (match unsendable {
+      std.optional.Absent => false
+      std.optional.Present { value: played } =>
+        played.open == 0 && count(played.results) == 3 && all(played.finished, f => f.at == 0)
+          && !any(played.results, r => gunbc.compute.remote_build_client.remote_build_result_served(x: r))
+    })
+}
