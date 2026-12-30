@@ -3,8 +3,10 @@ module test.claim.machine_intake.supermicro_h8dg6_fan_wiring_witness
 
 data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
+data case_headers_with_a_reading: std.types.List<std.types.NonEmptyStr> = ["FAN1", "FAN2", "FAN3", "FAN4"]
+
 fn adapter_carrying(pins: std.types.List<extdeps.fans.types.FanConnectorPin>) -> gunbc.fleet.fleet_fan_wiring.FanAdapterCable {
-  gunbc.fleet.fleet_fan_wiring.FanAdapterCable { catalog: gunbc.machine_intake.supermicro_h8dg6_fan_wiring_observation.h8dg6_ordered_fan_adapter.catalog, conductors: gunbc.fleet.fleet_fan_wiring.AdapterConductorsRead { carried: pins, supply: gunbc.fleet.fleet_fan_wiring.SupplyThroughTheHeader } }
+  gunbc.fleet.fleet_fan_wiring.FanAdapterCable { catalog: gunbc.machine_intake.supermicro_h8dg6_fan_wiring_observation.h8dg6_fan_adapter.catalog, conductors: gunbc.fleet.fleet_fan_wiring.AdapterConductorsRead { carried: pins, supply: gunbc.fleet.fleet_fan_wiring.SupplyThroughTheHeader } }
 }
 
 fn without_pwm() -> gunbc.fleet.fleet_fan_wiring.FanAdapterCable {
@@ -12,7 +14,7 @@ fn without_pwm() -> gunbc.fleet.fleet_fan_wiring.FanAdapterCable {
 }
 
 fn wiring_with(adapter: gunbc.fleet.fleet_fan_wiring.FanAdapterCable) -> std.types.List<gunbc.fleet.fleet_fan_wiring.FanHeaderWiring> {
-  gunbc.machine_intake.supermicro_h8dg6_fan_wiring_observation.h8dg6_fan_headers_with_adapter(adapter: adapter)
+  gunbc.machine_intake.supermicro_h8dg6_fan_wiring_observation.h8dg6_fan_headers_with_adapter(adapter: adapter, headers: case_headers_with_a_reading)
 }
 
 fn wiring_once_every_header_is_read(adapter: gunbc.fleet.fleet_fan_wiring.FanAdapterCable) -> std.types.List<gunbc.fleet.fleet_fan_wiring.FanHeaderWiring> {
@@ -66,12 +68,12 @@ test fn w_the_groups_hold_every_header_on_the_drawing_and_not_only_those_that_an
     && (map(filter(wired, b => b.lead == gunbc.fleet.fleet_fan_wiring.LeadUnread), b => b.header) == gunbc.machine_intake.supermicro_h8dg6_fan_wiring_observation.h8dg6_fans_before_output_1_was_lowered.without_a_reading)
 }
 
-test fn w_as_wired_now_the_two_groups_share_one_output() -> Bool {
-  as_drawn(wiring: gunbc.machine_intake.supermicro_h8dg6_fan_wiring_observation.h8dg6_fan_headers_under(standing: gunbc.machine_intake.supermicro_h8dg6_fan_wiring_observation.h8dg6_fan_adapter_standing), holds: shares_output_1)
+test fn w_with_two_fans_on_adapters_the_two_rear_ones_still_share_the_processor_fans_output() -> Bool {
+  as_drawn(wiring: gunbc.machine_intake.supermicro_h8dg6_fan_wiring_observation.h8dg6_fan_headers_now(), holds: shares_output_1)
 }
 
 test fn w_an_adapter_without_pwm_leaves_the_separation_open_until_fan5_and_fan6_are_read() -> Bool {
-  as_drawn(wiring: gunbc.machine_intake.supermicro_h8dg6_fan_wiring_observation.h8dg6_fan_headers_under(standing: gunbc.machine_intake.supermicro_h8dg6_fan_wiring_observation.FanAdapterFitted { adapter: without_pwm() }), holds: x => unread_for(separation: x, headers: ["FAN5", "FAN6"]))
+  as_drawn(wiring: wiring_with(adapter: without_pwm()), holds: x => unread_for(separation: x, headers: ["FAN5", "FAN6"]))
 }
 
 test fn w_with_every_header_read_the_case_fans_run_at_a_fixed_speed_and_only_the_processor_fans_are_controlled() -> Bool {
@@ -86,11 +88,28 @@ test fn w_an_adapter_that_carries_pwm_sets_nothing_apart() -> Bool {
   as_drawn(wiring: wiring_with(adapter: adapter_carrying(pins: extdeps.boards.supermicro_h8dg6.supermicro_h8dg6_fan_headers.pins)), holds: shares_output_1)
 }
 
-test fn w_the_ordered_cables_unread_conductors_leave_the_groups_unread() -> Bool {
-  as_drawn(wiring: wiring_with(adapter: gunbc.machine_intake.supermicro_h8dg6_fan_wiring_observation.h8dg6_ordered_fan_adapter), holds: x => unread_for(separation: x, headers: ["FAN1", "FAN2", "FAN3", "FAN4", "FAN5", "FAN6"]))
+test fn w_a_cable_with_unread_conductors_leaves_the_groups_unread() -> Bool {
+  let unread = gunbc.fleet.fleet_fan_wiring.FanAdapterCable { catalog: gunbc.machine_intake.supermicro_h8dg6_fan_wiring_observation.h8dg6_fan_adapter.catalog, conductors: gunbc.fleet.fleet_fan_wiring.AdapterConductorsUnread { read_obligation: "designed" } }
+  as_drawn(wiring: wiring_with(adapter: unread), holds: x => unread_for(separation: x, headers: ["FAN1", "FAN2", "FAN3", "FAN4", "FAN5", "FAN6"]))
 }
 
-data case_headers_with_a_reading: std.types.List<std.types.NonEmptyStr> = ["FAN1", "FAN2", "FAN3", "FAN4"]
+fn left_the_boards_speed(now: gunbc.machine_intake.supermicro_h8dg6_fan_wiring_observation.H8dg6FanReading) -> std.types.List<std.types.NonEmptyStr> {
+  gunbc.machine_intake.supermicro_h8dg6_fan_wiring_observation.headers_that_left_the_boards_speed(before: gunbc.machine_intake.supermicro_h8dg6_fan_wiring_observation.h8dg6_fans_before_output_1_was_lowered, now: now)
+}
+
+test fn w_two_case_fans_left_the_boards_speed_and_before_the_adapters_none_had() -> Bool {
+  (left_the_boards_speed(now: gunbc.machine_intake.supermicro_h8dg6_fan_wiring_observation.h8dg6_fans_with_adapters) == ["FAN3", "FAN4"])
+    && (count(left_the_boards_speed(now: gunbc.machine_intake.supermicro_h8dg6_fan_wiring_observation.h8dg6_fans_after_output_1_was_lowered)) == 0)
+    && (count(left_the_boards_speed(now: gunbc.machine_intake.supermicro_h8dg6_fan_wiring_observation.h8dg6_fans_before_output_1_was_lowered)) == 0)
+}
+
+test fn w_the_fitted_adapter_accounts_for_the_speeds_read_behind_it() -> Bool {
+  let through_it = filter(gunbc.machine_intake.supermicro_h8dg6_fan_wiring_observation.h8dg6_fan_headers_now(), b => match gunbc.fleet.fleet_fan_wiring.duty_at_fan(lead: b.lead, header_duty: std.measure.percent(count: 30)) {
+    gunbc.fleet.fleet_fan_wiring.FanAtFullSpeedWithoutSignal { standing: _ } => gunbc.fleet.fleet_fan_wiring.tach_carries_readback(standing: gunbc.fleet.fleet_fan_wiring.tach_source_through_lead(binding: b))
+    _ => false
+  })
+  map(through_it, b => b.header) == left_the_boards_speed(now: gunbc.machine_intake.supermicro_h8dg6_fan_wiring_observation.h8dg6_fans_with_adapters)
+}
 
 test fn w_without_pwm_a_lowered_header_leaves_only_the_case_fans_at_full_speed() -> Bool {
   let full = filter(wiring_with(adapter: without_pwm()), b => match gunbc.fleet.fleet_fan_wiring.duty_at_fan(lead: b.lead, header_duty: std.measure.percent(count: 50)) {

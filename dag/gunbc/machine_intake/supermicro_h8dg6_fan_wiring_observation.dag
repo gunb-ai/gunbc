@@ -16,9 +16,9 @@ data fan_limits_read: gunbc.machine_intake.held_evidence.HeldEvidence = gunbc.ma
   sha256: "b048640db90beab145de85c4ece3c773a68c254a69c0b1a57c80c1aaac752d70" as std.content_hash.Sha256DigestHex,
 }
 
-data fans_settled_at_the_floor: gunbc.machine_intake.held_evidence.HeldEvidence = gunbc.machine_intake.held_evidence.HeldEvidence {
-  label: "artifacts/bmc/h8dg6-fans-2026-12-28/readings-settle.txt",
-  sha256: "6aa26946cd9638c76e126ffae6330df98dbb3c4443d20e509116c8a8584b3777" as std.content_hash.Sha256DigestHex,
+data fans_with_adapters_read: gunbc.machine_intake.held_evidence.HeldEvidence = gunbc.machine_intake.held_evidence.HeldEvidence {
+  label: "artifacts/bmc/h8dg6-fans-2026-12-30/reading.txt",
+  sha256: "7f1074a4dd236196437f885248c771626be9bab16b81a0f77118662d631d0e6b" as std.content_hash.Sha256DigestHex,
 }
 
 type H8dg6FanSpeed {
@@ -70,19 +70,19 @@ data h8dg6_fans_after_output_1_was_lowered: H8dg6FanReading = H8dg6FanReading {
   without_a_reading: ["FAN5", "FAN6"],
 }
 
-data h8dg6_fans_at_the_quiet_floor: H8dg6FanReading = H8dg6FanReading {
+data h8dg6_fans_with_adapters: H8dg6FanReading = H8dg6FanReading {
   unit: gunbc.machine_intake.supermicro_h8dg6_unit.h8dg6_unit,
-  read_at: "2026-12-28, after 05:33:56Z",
-  capture: fans_settled_at_the_floor,
+  read_at: "2026-12-30T02:40:12Z",
+  capture: fans_with_adapters_read,
   output: "W83795 output 1",
-  duty_register: 51,
+  duty_register: 76,
   speeds: [
     H8dg6FanSpeed { header: "FAN1", speed: std.measure.rpm(676) },
     H8dg6FanSpeed { header: "FAN2", speed: std.measure.rpm(729) },
-    H8dg6FanSpeed { header: "FAN3", speed: std.measure.rpm(676) },
-    H8dg6FanSpeed { header: "FAN4", speed: std.measure.rpm(676) },
+    H8dg6FanSpeed { header: "FAN3", speed: std.measure.rpm(2025) },
+    H8dg6FanSpeed { header: "FAN4", speed: std.measure.rpm(2025) },
     H8dg6FanSpeed { header: "FAN7", speed: std.measure.rpm(2500) },
-    H8dg6FanSpeed { header: "FAN8", speed: std.measure.rpm(1764) },
+    H8dg6FanSpeed { header: "FAN8", speed: std.measure.rpm(1849) },
   ],
   without_a_reading: ["FAN5", "FAN6"],
 }
@@ -100,7 +100,7 @@ type H8dg6FanAlarmLimits {
   known_from: H8dg6LimitsKnownFrom
 }
 
-data h8dg6_fan_alarm_limits_before_the_quiet_floor: H8dg6FanAlarmLimits = H8dg6FanAlarmLimits {
+data h8dg6_fan_alarm_limits_before_2026_12_28: H8dg6FanAlarmLimits = H8dg6FanAlarmLimits {
   unit: gunbc.machine_intake.supermicro_h8dg6_unit.h8dg6_unit,
   headers: ["FAN1", "FAN2", "FAN3", "FAN4", "FAN7", "FAN8"],
   lower_non_critical_raw: 28,
@@ -237,29 +237,23 @@ fn h8dg6_fan_headers_as_measured() -> std.types.List<gunbc.fleet.fleet_fan_wirin
     if any(driven, d => d == h) { h8dg6_driven_header(header: h) } else { h8dg6_header_without_a_reading(header: h) })
 }
 
-data h8dg6_ordered_fan_adapter: gunbc.fleet.fleet_fan_wiring.FanAdapterCable = gunbc.fleet.fleet_fan_wiring.FanAdapterCable {
+data h8dg6_fan_adapter: gunbc.fleet.fleet_fan_wiring.FanAdapterCable = gunbc.fleet.fleet_fan_wiring.FanAdapterCable {
   catalog: std.decl_ref.decl_ref(module_path: "extdeps.fans.gintooyun", decl_name: "gintooyun_4pin_pwm_to_3pin_cable"),
-  conductors: gunbc.fleet.fleet_fan_wiring.AdapterConductorsUnread {
-    read_obligation: "read from the cable in hand: which end takes the fan's plug and which end fits the board's header, and that ground, 12 V and tachometer pass and PWM does not",
+  conductors: gunbc.fleet.fleet_fan_wiring.AdapterConductorsRead {
+    carried: [extdeps.fans.types.FanGnd, extdeps.fans.types.Fan12V, extdeps.fans.types.FanTach],
+    supply: gunbc.fleet.fleet_fan_wiring.SupplyThroughTheHeader,
   },
 }
 
-type H8dg6FanAdapterStanding
-  = FanAdapterOrdered { adapter: gunbc.fleet.fleet_fan_wiring.FanAdapterCable, decision: gunbc.operator_fan_declaration.OperatorStatement }
-  | FanAdapterFitted { adapter: gunbc.fleet.fleet_fan_wiring.FanAdapterCable }
-
-data h8dg6_fan_adapter_standing: H8dg6FanAdapterStanding = FanAdapterOrdered {
-  adapter: h8dg6_ordered_fan_adapter,
-  decision: gunbc.operator_fan_declaration.OperatorStatement {
-    declarant: "repository operator",
-    declared_at: 1798243200000,
-    prompt: "how the chassis fans leave the one board-controlled fan speed (relayed by the coordinating session, which did not pass on its own question)",
-    quotation: "a bypass of the 4 pin so we can work around the modeled issue of one zone",
-  },
+fn headers_that_left_the_boards_speed(before: H8dg6FanReading, now: H8dg6FanReading) -> std.types.List<std.types.NonEmptyStr> {
+  let still_driven = output_seen_to_drive(before: before, after: now).headers
+  if now.duty_register >= before.duty_register { [] } else {
+    filter(h8dg6_driven_headers(), h => any(now.speeds, s => s.header == h) && !any(still_driven, d => d == h))
+  }
 }
 
-fn h8dg6_fan_headers_with_adapter(adapter: gunbc.fleet.fleet_fan_wiring.FanAdapterCable) -> std.types.List<gunbc.fleet.fleet_fan_wiring.FanHeaderWiring> {
-  map(h8dg6_fan_headers_as_measured(), b => if !named_for_a_processor(header: b.header) && (b.lead != gunbc.fleet.fleet_fan_wiring.LeadUnread) {
+fn h8dg6_fan_headers_with_adapter(adapter: gunbc.fleet.fleet_fan_wiring.FanAdapterCable, headers: std.types.List<std.types.NonEmptyStr>) -> std.types.List<gunbc.fleet.fleet_fan_wiring.FanHeaderWiring> {
+  map(h8dg6_fan_headers_as_measured(), b => if any(headers, h => h == b.header) && (b.lead != gunbc.fleet.fleet_fan_wiring.LeadUnread) {
     gunbc.fleet.fleet_fan_wiring.FanHeaderWiring {
       header: b.header,
       lead: gunbc.fleet.fleet_fan_wiring.LeadThroughAdapter { adapter: adapter },
@@ -272,11 +266,8 @@ fn h8dg6_fan_headers_with_adapter(adapter: gunbc.fleet.fleet_fan_wiring.FanAdapt
   })
 }
 
-fn h8dg6_fan_headers_under(standing: H8dg6FanAdapterStanding) -> std.types.List<gunbc.fleet.fleet_fan_wiring.FanHeaderWiring> {
-  match standing {
-    FanAdapterOrdered { adapter: _, decision: _ } => h8dg6_fan_headers_as_measured()
-    FanAdapterFitted { adapter } => h8dg6_fan_headers_with_adapter(adapter: adapter)
-  }
+fn h8dg6_fan_headers_now() -> std.types.List<gunbc.fleet.fleet_fan_wiring.FanHeaderWiring> {
+  h8dg6_fan_headers_with_adapter(adapter: h8dg6_fan_adapter, headers: headers_that_left_the_boards_speed(before: h8dg6_fans_before_output_1_was_lowered, now: h8dg6_fans_with_adapters))
 }
 
 fn h8dg6_fan_group_separation(wiring: std.types.List<gunbc.fleet.fleet_fan_wiring.FanHeaderWiring>) -> gunbc.fleet.fleet_fan_wiring.FanGroupSeparationStanding {
@@ -399,5 +390,5 @@ fn h8dg6_processor_fans_against_rating(reading: H8dg6FanReading) -> std.types.Li
 }
 
 data supermicro_h8dg6_fan_wiring_consumer_frontier: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(
-  description: "gunbc.design_argument::consumption: only claims read this board's rows today. gunbc.fleet.fleet_fan_wiring fan_group_separation and duty_at_fan are called by this module and by claims, and by no fan program. TRIGGER ONE: gunbc.planning.piece.fans_follow_the_hottest_card_with_a_cutoff lands: before it lets the case fans follow a card it reads h8dg6_fan_group_separation, because while one output drives every fan the processor fans rise with them, and it may not take a separation that still assumes the drawing as established. TRIGGER TWO: gunbc.planning.piece.supermicro_h8dg6_fan_actuation lands: before it writes a lower duty it reads headers_under_their_alarm_limit, because at the quiet floor the case fans run under the limits the board had before. SUFFICIENT FOR: one gives h8dg6_fan_groups, h8dg6_fan_headers_as_measured and h8dg6_fan_group_separation a production reader, two gives the alarm limits and the reading at the floor one. The load run and the comparison with rated speeds are the evidence behind those rows and decide nothing themselves." as std.types.NonEmptyStr
+  description: "gunbc.design_argument::consumption: only claims read this board's rows today. gunbc.fleet.fleet_fan_wiring fan_group_separation and duty_at_fan are called by this module and by claims, and by no fan program. TRIGGER ONE: gunbc.planning.piece.fans_follow_the_hottest_card_with_a_cutoff lands: before it lets the case fans follow a card it reads h8dg6_fan_group_separation of h8dg6_fan_headers_now, because the two rear case fans still share one output with the processor fans, and it may not take a separation that still assumes the drawing as established. TRIGGER TWO: gunbc.planning.piece.supermicro_h8dg6_fan_actuation lands: before it writes a lower duty it reads headers_under_their_alarm_limit, because at 30 % the two rear case fans run under the limits the board had before. SUFFICIENT FOR: one gives h8dg6_fan_groups, h8dg6_fan_headers_now and h8dg6_fan_group_separation a production reader, two gives the alarm limits and the reading with the adapters one. The load run and the comparison with rated speeds are the evidence behind those rows and decide nothing themselves." as std.types.NonEmptyStr
 )

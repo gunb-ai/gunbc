@@ -21,7 +21,8 @@ data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdep
 }
 
 type W83795Register
-  = OutputsHoldingASpeed
+  = TemperatureInputControl { number: Int }
+  | OutputsHoldingASpeed
   | TemperaturesUsingTheirCurve
   | FansFollowingTemperature { temperature_input: Int }
   | OutputDuty { output: Int }
@@ -31,6 +32,7 @@ type W83795Register
 
 fn w83795_register_address(r: W83795Register) -> Int {
   match r {
+    TemperatureInputControl { number: n } => 4 + (n - 1)
     OutputsHoldingASpeed => 513
     TemperaturesUsingTheirCurve => 520
     FansFollowingTemperature { temperature_input: t } => 514 + (t - 1)
