@@ -119,6 +119,10 @@ fn redemption_envelope(id: std.types.NonEmptyStr, payload: product.capacity.rede
   product.capacity.event_chain.ChainEnvelope { id: id as product.capacity.event_chain.EventId, event: product.capacity.event_chain.ChainEvent { partition: product.capacity.redemption.redemption_partition_of(pool_partition: witness_partition), parent: none, recorded_at: 1050, actor: proxy, payload: payload } }
 }
 
+fn redemption_envelope_after(id: std.types.NonEmptyStr, parent: product.capacity.event_chain.EventId?, payload: product.capacity.redemption.RedemptionEvent) -> product.capacity.event_chain.ChainEnvelope<product.capacity.redemption.RedemptionEvent> {
+  product.capacity.event_chain.ChainEnvelope { id: id as product.capacity.event_chain.EventId, event: product.capacity.event_chain.ChainEvent { partition: product.capacity.redemption.redemption_partition_of(pool_partition: test.claim.serving.serving_front_door_witness.witness_partition), parent: parent, recorded_at: 1050, actor: test.claim.serving.serving_front_door_witness.proxy, payload: payload } }
+}
+
 data no_redemptions: product.capacity.event_chain.ChainWalk<product.capacity.redemption.RedemptionEvent> = product.capacity.event_chain.ChainWalked { oldest_first: [] }
 
 data redeemed_once: product.capacity.event_chain.ChainWalk<product.capacity.redemption.RedemptionEvent> = product.capacity.event_chain.ChainWalked { oldest_first: [
@@ -466,10 +470,9 @@ test fn a_use_ended_without_a_redemption_leaves_the_release_undecidable() -> Boo
 }
 
 test fn a_grant_redeemed_twice_leaves_the_release_undecidable() -> Bool {
-  let redeemed_twice = product.capacity.event_chain.ChainWalked { oldest_first: [
-    test.claim.serving.serving_front_door_witness.redemption_envelope(id: "ev-redeem-1" as std.types.NonEmptyStr, payload: product.capacity.redemption.GrantRedeemed { reference: test.claim.serving.serving_front_door_witness.witness_reference, request: test.claim.serving.serving_front_door_witness.request_one, holder: test.claim.serving.serving_front_door_witness.proxy }),
-    test.claim.serving.serving_front_door_witness.redemption_envelope(id: "ev-redeem-2" as std.types.NonEmptyStr, payload: product.capacity.redemption.GrantRedeemed { reference: test.claim.serving.serving_front_door_witness.witness_reference, request: test.claim.serving.serving_front_door_witness.request_two, holder: test.claim.serving.serving_front_door_witness.proxy }),
-  ] }
+  let first = test.claim.serving.serving_front_door_witness.redemption_envelope(id: "ev-redeem-1" as std.types.NonEmptyStr, payload: product.capacity.redemption.GrantRedeemed { reference: test.claim.serving.serving_front_door_witness.witness_reference, request: test.claim.serving.serving_front_door_witness.request_one, holder: test.claim.serving.serving_front_door_witness.proxy })
+  let second = test.claim.serving.serving_front_door_witness.redemption_envelope_after(id: "ev-redeem-2" as std.types.NonEmptyStr, parent: std.optional.Present { value: "ev-redeem-1" as product.capacity.event_chain.EventId }, payload: product.capacity.redemption.GrantRedeemed { reference: test.claim.serving.serving_front_door_witness.witness_reference, request: test.claim.serving.serving_front_door_witness.request_two, holder: test.claim.serving.serving_front_door_witness.proxy })
+  let redeemed_twice = product.capacity.event_chain.chain_from_head(envs: [first, second], head: (product.capacity.event_chain.HeadAt { id: "ev-redeem-2" as product.capacity.event_chain.EventId }), budget: 10)
   match product.capacity.redemption.redemption_release_owner(state: product.capacity.redemption.redemption_state_of(walk: redeemed_twice, reference: test.claim.serving.serving_front_door_witness.witness_reference)) {
     product.capacity.redemption.ReleaseUndecidable { detail: d } => d == "contradictory at ev-redeem-2: a second redemption of a grant that is already in flight"
     _ => false
