@@ -26,8 +26,10 @@ fn referred(events: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventE
   gunbc.roadmap.piece_history.history(events: events).state == "cannot_tell"
 }
 
-fn note_awaited(mode: gunbc.roadmap.piece_switch.Mode, notes: Bool, events: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>) -> Bool {
-  notes && (!gunbc.roadmap.piece_switch.owns_verdicts(mode: mode) || referred(events: events))
+fn shown_to_operator(viewer: String) -> Bool { viewer == gunbc.principal_projection.principal_ref_label(p: operator()) }
+
+fn note_awaited(viewer: String, mode: gunbc.roadmap.piece_switch.Mode, notes: Bool, events: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>) -> Bool {
+  shown_to_operator(viewer: viewer) && notes && (!gunbc.roadmap.piece_switch.owns_verdicts(mode: mode) || referred(events: events))
 }
 
 fn returns_a_piece(event: gunbc.roadmap.roadmap_event_log.RoadmapEvent) -> Bool {

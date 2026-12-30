@@ -104,14 +104,44 @@ test fn a_note_is_refused_until_notes_are_turned_on() -> Bool {
 
 test fn the_note_form_is_shown_only_when_notes_are_on() -> Bool {
   let context = gunbc.roadmap.roadmap_issue_command.IssueFormContext { csrf: "c", operation: "op" }
-  count(gunbc.roadmap.roadmap_page.issue_attest_forms(admitted: false, node_id: "n", command_context: context)) == 0
-    && count(gunbc.roadmap.roadmap_page.issue_attest_forms(admitted: true, node_id: "n", command_context: context)) == 1
+  count(gunbc.roadmap.roadmap_page.issue_attest_forms(admitted: false, node_id: "n", expected_revision: "r1", command_context: context)) == 0
+    && count(gunbc.roadmap.roadmap_page.issue_attest_forms(admitted: true, node_id: "n", expected_revision: "r1", command_context: context)) == 1
 }
 
 test fn the_page_asks_for_a_note_only_where_one_is_accepted() -> Bool {
   let on = gunbc.roadmap.piece_switch.AcceptorDecidesVerdicts
-  let asks = fn(mode, notes, action) { gunbc.roadmap.operator_attestation.note_awaited(mode: mode, notes: notes, events: piece_in(action: action)) }
+  let label = fn(who) { gunbc.principal_projection.principal_ref_label(p: who) }
+  let asks = fn(mode, notes, action) { gunbc.roadmap.operator_attestation.note_awaited(viewer: label(operator_ref()), mode: mode, notes: notes, events: piece_in(action: action)) }
   [asks(on, true, "piece_cannot_tell"), asks(on, true, "piece_finished"), asks(on, false, "piece_cannot_tell"), asks(gunbc.roadmap.piece_switch.WorkspaceDecides, true, "piece_finished")] == [true, false, false, true]
+    && !gunbc.roadmap.operator_attestation.note_awaited(viewer: label(someone_else()), mode: on, notes: true, events: piece_in(action: "piece_cannot_tell"))
+}
+
+fn page_text(nodes: std.types.List<std.markup.Fragment>) -> String {
+  test.fixture.markup_render.render_html(extdeps.languages.html.serialize_html_source(node: gunbc.site.markup.el_class("div", "t", nodes)))
+}
+
+test fn the_operators_forms_carry_the_revision_and_are_shown_to_nobody_else() -> Bool {
+  let context = gunbc.roadmap.roadmap_issue_command.IssueFormContext { csrf: "c", operation: "op" }
+  let label = fn(who) { gunbc.principal_projection.principal_ref_label(p: who) }
+  let back = fn(viewer) { count(gunbc.roadmap.roadmap_page.issue_return_form_nodes(viewer: viewer, node_id: "n", events: test.claim.roadmap.operator_return_witness.referred_events(), expected_revision: "seen-revision", command_context: context)) }
+  let form = page_text(nodes: gunbc.roadmap.roadmap_page.issue_attest_forms(admitted: true, node_id: "n", expected_revision: "seen-revision", command_context: context))
+  [back(label(operator_ref())), back(label(someone_else())), back("")] == [1, 0, 0]
+    && std.algebra.string_contains(s: form, pattern: "expected_revision") && std.algebra.string_contains(s: form, pattern: "seen-revision")
+}
+
+test fn a_submitted_note_names_its_revision_only_when_the_form_carried_one() -> Bool {
+  let read = fn(body) { match gunbc.roadmap.roadmap_serve.note_revision(body: body) { Present { value } => concat("seen ", value)  Absent => "none" } }
+  map(["basis=note&expected_revision=abc", "basis=note&expected_revision=", "basis=note", "expected_revision=abc"], b => read(b)) == ["seen abc", "seen ", "none", "none"]
+}
+
+test fn the_import_command_refuses_a_note() -> Bool {
+  let answer = fn(r) { match gunbc.roadmap.roadmap_event_cli.roadmap_acceptance_record_migration_cli(repo_root: "/nonexistent", pr_url: "", head_sha: "", author: gunbc.principal_projection.principal_ref_label(p: operator_ref()),
+      receipt_line: gunbc.roadmap.roadmap_operator_acceptance.roadmap_operator_acceptance_receipt_line(receipt: r)) {
+    std.process.ExitFailure { code: _, reason } => reason
+    _ => "accepted"
+  } }
+  let attestation_only = "roadmap_acceptance_record_cli: an operator attestation is recorded only from the signed-in close form"
+  answer(attested(note: "I used it", by: operator_ref())) == attestation_only && answer(test.claim.roadmap.roadmap_claim_balance_witness.cb_receipt(identity: identity())) != attestation_only
 }
 
 test fn the_log_refuses_a_note_from_any_writer_while_notes_are_off() -> Bool {
