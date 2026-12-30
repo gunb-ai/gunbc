@@ -984,11 +984,6 @@ pub fn rust_host_bridge_shapes() -> Rc<Vec<Rc<RustHostBridgeShape>>> {
         passes_by_ref: false,
         wraps_result: false,
     }), Rc::new(RustHostBridgeShape {
-        primitive: crate::std_primitive_projection::primitive_identity_slug("type_ref_hit_ne_bind_measure_active".to_string()),
-        bridge_name: "type_ref_hit_ne_bind_measure_active".to_string(),
-        passes_by_ref: false,
-        wraps_result: false,
-    }), Rc::new(RustHostBridgeShape {
         primitive: crate::std_primitive_projection::primitive_identity_slug("resolution_type_lookup_miss".to_string()),
         bridge_name: "resolution_type_lookup_miss".to_string(),
         passes_by_ref: false,

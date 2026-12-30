@@ -9,7 +9,7 @@ data dr_decl_source: String = "module v2.test.dr.decl\n\nimport v2.test.dr.v2lib
 
 data dr_user_source: String = "module v2.test.dr.user\n\nimport v2.test.dr.decl { Rec }\nfn f(x: Rec) -> Rec { x }\n"
 
-data dr_ctor_user_source: String = "module v2.test.dr.ctor_user\n\nimport v2.test.dr.decl { Rec }\nfn g() -> Rec { Rec { value: L } }\n"
+data dr_ctor_user_source: String = "module v2.test.dr.ctor_user\n\nimport v2.test.dr.decl { Rec }\nfn g() -> Int {\n  let r = Rec { value: 1 }\n  2\n}"
 
 data dr_rec_source: String = "module v2.test.dr.rec\n\ntype Rec { value: Unit }\ntype Unit = | U\n"
 
@@ -132,6 +132,31 @@ fn dr_refuses_with(v: v2.compiler.source_root_eval.NativeModuleResolveVerdict, r
   }
 }
 
+fn dr_link_is_node_named(di: v2.std.diagnostic.Diagnostic, name: v2.std.node.Symbol) -> Bool {
+  match di.at {
+    v2.std.diagnostic.NodeLocus { anchor: a } =>
+      match v2.std.grammar.node_atom_identity_optional(node: a.at.node) {
+        std.optional.Present { value: n } => n == name
+        std.optional.Absent => false
+      }
+    _ => false
+  }
+}
+
+fn dr_unbound_link_names(di: v2.std.diagnostic.Diagnostic, name: v2.std.node.Symbol) -> Bool {
+  di.reason == ^resolve_reason_unbound_symbol && v2.test.claim.name_resolve.declarer_refused.dr_link_is_node_named(di: di, name: name)
+}
+
+fn dr_chain_binds_unbound_name(v: v2.compiler.source_root_eval.NativeModuleResolveVerdict, name: v2.std.node.Symbol) -> Bool {
+  match v2.test.claim.name_resolve.declarer_refused.dr_refused_first(v: v) {
+    std.optional.Present { value: d } =>
+      fold(concat([d.head], d.tail), init: false, f: fn(found, di) {
+        found || v2.test.claim.name_resolve.declarer_refused.dr_unbound_link_names(di: di, name: name)
+      })
+    std.optional.Absent => false
+  }
+}
+
 fn dr_chain_names_cause(v: v2.compiler.source_root_eval.NativeModuleResolveVerdict, reason: v2.std.node.Symbol) -> Bool {
   match dr_refused_first(v: v) {
     std.optional.Present { value: d } =>
@@ -145,7 +170,7 @@ test fn an_imported_name_from_a_cross_tree_refused_declarer_is_declarer_refused(
     std.optional.Absent => false
     std.optional.Present { value: vs } =>
       dr_refuses_with(v: vs.user, reason: ^resolve_reason_declarer_refused)
-        && dr_chain_names_cause(v: vs.user, reason: ^resolve_cross_tree_import_denied)
+        && v2.test.claim.name_resolve.declarer_refused.dr_chain_binds_unbound_name(v: vs.user, name: ^L)
         && !dr_refuses_with(v: vs.user, reason: ^resolve_reason_unbound_symbol)
   }
 }
@@ -155,7 +180,7 @@ test fn an_imported_record_construct_tag_from_a_refused_declarer_is_declarer_ref
     std.optional.Absent => false
     std.optional.Present { value: vs } =>
       dr_refuses_with(v: vs.ctor_user, reason: ^resolve_reason_declarer_refused)
-        && dr_chain_names_cause(v: vs.ctor_user, reason: ^resolve_cross_tree_import_denied)
+        && v2.test.claim.name_resolve.declarer_refused.dr_chain_binds_unbound_name(v: vs.ctor_user, name: ^L)
         && !dr_refuses_with(v: vs.ctor_user, reason: ^resolve_reason_unbound_symbol)
   }
 }
@@ -186,7 +211,7 @@ test fn an_actual_declaring_provider_refusal_chain_survives() -> Bool {
     std.optional.Absent => false
     std.optional.Present { value: vs } =>
       dr_refuses_with(v: vs.user, reason: ^resolve_reason_declarer_refused)
-        && dr_chain_names_cause(v: vs.user, reason: ^resolve_cross_tree_import_denied)
+        && v2.test.claim.name_resolve.declarer_refused.dr_chain_binds_unbound_name(v: vs.user, name: ^L)
   }
 }
 
