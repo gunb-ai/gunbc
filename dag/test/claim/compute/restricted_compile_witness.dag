@@ -404,7 +404,7 @@ fn w_row(mode: String, kind: String, oid: String, path: String) -> String {
 }
 
 fn w_admitted_count(listing: String) -> Int {
-  match gunbc.compute.restricted_compile_source.restricted_compile_tree_admission(listing: std.bytes.utf8_encode_bytes(s: listing), format: extdeps.git.object_store.GitObjectFormatSha1) {
+  match gunbc.compute.restricted_compile_source.restricted_compile_tree_admission(listing: listing, format: extdeps.git.object_store.GitObjectFormatSha1) {
     gunbc.compute.restricted_compile_source.RestrictedCompileTreeAdmitted { files } => count(files)
     gunbc.compute.restricted_compile_source.RestrictedCompileTreeRefused { reason: _ } => -1
   }
@@ -433,6 +433,19 @@ test fn reserved_paths_odd_bytes_mismatched_types_and_empty_trees_refuse() -> Bo
     && w_admitted_count(listing: concat(w_good_tree(), w_row(mode: "100644", kind: "blob", oid: w_blob, path: "a b.dag"))) == -1
     && w_admitted_count(listing: concat(w_good_tree(), w_row(mode: "100644", kind: "tree", oid: w_blob, path: "c.dag"))) == -1
     && w_admitted_count(listing: "") == -1
+}
+
+fn w_refused_path(path: String) -> Bool {
+  w_admitted_count(listing: concat(w_good_tree(), w_row(mode: "100644", kind: "blob", oid: w_blob, path: path))) == -1
+}
+
+test fn escaping_repeated_and_malformed_rows_refuse_beside_an_admitted_nested_path() -> Bool {
+  all(["../x.dag", "dag/../x.dag", "./x.dag", "dag/./x.dag", "/etc/passwd", "dag//x.dag", "dag/", "", "..", "a\u{9}b.dag", "a\nb.dag", "a\u{e9}.dag", "dag/x.dag"], p => w_refused_path(path: p))
+    && !w_refused_path(path: "dag/a_b/c-d+e..f.dag")
+    && w_admitted_count(listing: concat(w_good_tree(), "100644 blob")) == -1
+    && w_admitted_count(listing: concat(w_good_tree(), "\u{0}")) == -1
+    && w_admitted_count(listing: concat(w_good_tree(), w_row(mode: "100600", kind: "blob", oid: w_blob, path: "c.dag"))) == -1
+    && w_admitted_count(listing: concat(w_good_tree(), w_row(mode: "120000", kind: "blob", oid: "not-hex", path: "README.md"))) == -1
 }
 
 fn line(name: String) -> String {
@@ -471,20 +484,16 @@ data w_compile_operation: gunbc.compute.remote_build.RemoteBuildOperation = gunb
 data w_claims_operation: gunbc.compute.remote_build.RemoteBuildOperation = gunbc.compute.remote_build.RemoteRunClaims { modules: [gunbc.compute.remote_build.RemoteClaimModule { entry: "dag/test/claim/x_witness.dag", functions: ["holds" as std.types.NonEmptyStr] }] }
 
 fn w_composed_paths(operation: gunbc.compute.remote_build.RemoteBuildOperation) -> std.types.List<String> {
-  match w_oid() {
+  match w_work_of(operation: operation) {
     std.optional.Absent => [] as std.types.List<String>
-    std.optional.Present { value: oid } =>
-      match w_work_of(operation: operation) {
-        std.optional.Absent => [] as std.types.List<String>
-        std.optional.Present { value: work } =>
-          map(gunbc.compute.restricted_compile_serve.restricted_compile_composed_files(composition: gunbc.compute.restricted_compile_serve.restricted_compile_operation_composition(work: work), files: [
-            gunbc.compute.restricted_compile_source.RestrictedCompileSourceFile { path: ".gitattributes", oid: oid },
-            gunbc.compute.restricted_compile_source.RestrictedCompileSourceFile { path: "Cargo.lock", oid: oid },
-            gunbc.compute.restricted_compile_source.RestrictedCompileSourceFile { path: "artifacts/bmc/run/capture.txt", oid: oid },
-            gunbc.compute.restricted_compile_source.RestrictedCompileSourceFile { path: "dag/test/claim/x_witness.dag", oid: oid },
-            gunbc.compute.restricted_compile_source.RestrictedCompileSourceFile { path: "dag/x.dag", oid: oid },
-          ]), f => f.path as String)
-      }
+    std.optional.Present { value: work } =>
+      map(gunbc.compute.restricted_compile_serve.restricted_compile_composed_files(composition: gunbc.compute.restricted_compile_serve.restricted_compile_operation_composition(work: work), files: [
+        gunbc.compute.restricted_compile_source.RestrictedCompileSourceFile { path: ".gitattributes" },
+        gunbc.compute.restricted_compile_source.RestrictedCompileSourceFile { path: "Cargo.lock" },
+        gunbc.compute.restricted_compile_source.RestrictedCompileSourceFile { path: "artifacts/bmc/run/capture.txt" },
+        gunbc.compute.restricted_compile_source.RestrictedCompileSourceFile { path: "dag/test/claim/x_witness.dag" },
+        gunbc.compute.restricted_compile_source.RestrictedCompileSourceFile { path: "dag/x.dag" },
+      ]), f => f.path as String)
   }
 }
 
