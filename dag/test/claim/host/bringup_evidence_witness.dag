@@ -84,19 +84,17 @@ fn bound_binding(bound: gunbc.host.host_bound_transport.HostBoundTransport, anch
 
 fn answering_ports(bound: gunbc.host.host_bound_transport.HostBoundTransport, table: String, backing: String, presence_exit: Int, content: String) -> gunbc.host.bringup_evidence.BringupEvidencePorts {
   gunbc.host.bringup_evidence.BringupEvidencePorts {
-    dispatch: fn(b, command) {
+    dispatch: fn(b, question) {
       if b != bound {
         gunbc.host_command_binding.LegNotDispatched { reason: "the leg was not handed the transport bound to this boot" }
-      } else if extdeps.exec.command.argv_words(command: command) == extdeps.exec.command.argv_words(command: gunbc.host.host_running_system_reader.running_system_mount_table_command) {
-        gunbc.host_command_binding.LegAnswered { exit_code: 0, stdout: table, stderr: "" }
-      } else if extdeps.exec.command.argv_words(command: command) == extdeps.exec.command.argv_words(command: gunbc.host.host_running_system_reader.running_system_loop_backing_command(device: "loop0" as std.types.NonEmptyStr)) {
-        gunbc.host_command_binding.LegAnswered { exit_code: 0, stdout: backing, stderr: "" }
-      } else if extdeps.exec.command.argv_words(command: command) == extdeps.exec.command.argv_words(command: gunbc.host.host_running_system_reader.running_system_image_marker_presence_command) {
-        gunbc.host_command_binding.LegAnswered { exit_code: presence_exit, stdout: "", stderr: "" }
-      } else if extdeps.exec.command.argv_words(command: command) == extdeps.exec.command.argv_words(command: gunbc.host.host_running_system_reader.running_system_image_marker_command) {
-        gunbc.host_command_binding.LegAnswered { exit_code: 0, stdout: content, stderr: "" }
       } else {
-        gunbc.host_command_binding.LegAnswered { exit_code: 2, stdout: "", stderr: "the leg asked for a command the fixture did not supply" }
+        match question {
+          gunbc.host.host_running_system_reader.MountTableQuestion => gunbc.host_command_binding.LegAnswered { exit_code: 0, stdout: table, stderr: "" }
+          gunbc.host.host_running_system_reader.LoopBackingOf { device: d } => if (d as String) == "loop0" { gunbc.host_command_binding.LegAnswered { exit_code: 0, stdout: backing, stderr: "" } } else { gunbc.host_command_binding.LegAnswered { exit_code: 2, stdout: "", stderr: "the leg asked about a device the fixture does not back" } }
+          gunbc.host.host_running_system_reader.ImageMarkerPresenceQuestion => gunbc.host_command_binding.LegAnswered { exit_code: presence_exit, stdout: "", stderr: "" }
+          gunbc.host.host_running_system_reader.ImageMarkerContentQuestion => gunbc.host_command_binding.LegAnswered { exit_code: 0, stdout: content, stderr: "" }
+          gunbc.host.host_running_system_reader.UptimeQuestion => gunbc.host_command_binding.LegAnswered { exit_code: 2, stdout: "", stderr: "the leg asked a question the fixture did not supply" }
+        }
       }
     },
   }
@@ -104,7 +102,7 @@ fn answering_ports(bound: gunbc.host.host_bound_transport.HostBoundTransport, ta
 
 fn poison_ports() -> gunbc.host.bringup_evidence.BringupEvidencePorts {
   gunbc.host.bringup_evidence.BringupEvidencePorts {
-    dispatch: fn(b, command) {
+    dispatch: fn(b, question) {
       gunbc.host_command_binding.LegAnswered { exit_code: 3, stdout: "", stderr: "a leg was dispatched for a transport that was refused" }
     },
   }
@@ -171,15 +169,13 @@ test fn an_unanswered_mount_leg_still_gives_a_receipt_naming_its_cause() -> Bool
   ram_claim(on_result: fn(mode) {
     bound_fixture(on_result: fn(bound) {
       let ports = gunbc.host.bringup_evidence.BringupEvidencePorts {
-        dispatch: fn(b, command) {
-          if extdeps.exec.command.argv_words(command: command) == extdeps.exec.command.argv_words(command: gunbc.host.host_running_system_reader.running_system_mount_table_command) {
-            gunbc.host_command_binding.LegUnanswered { cause: "the mount table leg did not answer before its deadline" }
-          } else if extdeps.exec.command.argv_words(command: command) == extdeps.exec.command.argv_words(command: gunbc.host.host_running_system_reader.running_system_image_marker_presence_command) {
-            gunbc.host_command_binding.LegAnswered { exit_code: 0, stdout: "", stderr: "" }
-          } else if extdeps.exec.command.argv_words(command: command) == extdeps.exec.command.argv_words(command: gunbc.host.host_running_system_reader.running_system_image_marker_command) {
-            gunbc.host_command_binding.LegAnswered { exit_code: 0, stdout: ram_marker_content, stderr: "" }
-          } else {
-            gunbc.host_command_binding.LegAnswered { exit_code: 2, stdout: "", stderr: "the leg asked for a command the fixture did not supply" }
+        dispatch: fn(b, question) {
+          match question {
+            gunbc.host.host_running_system_reader.MountTableQuestion => gunbc.host_command_binding.LegUnanswered { cause: "the mount table leg did not answer before its deadline" }
+            gunbc.host.host_running_system_reader.LoopBackingOf { device: _ } => gunbc.host_command_binding.LegAnswered { exit_code: 2, stdout: "", stderr: "the leg asked a question the fixture did not supply" }
+            gunbc.host.host_running_system_reader.ImageMarkerPresenceQuestion => gunbc.host_command_binding.LegAnswered { exit_code: 0, stdout: "", stderr: "" }
+            gunbc.host.host_running_system_reader.ImageMarkerContentQuestion => gunbc.host_command_binding.LegAnswered { exit_code: 0, stdout: ram_marker_content, stderr: "" }
+            gunbc.host.host_running_system_reader.UptimeQuestion => gunbc.host_command_binding.LegAnswered { exit_code: 2, stdout: "", stderr: "the leg asked a question the fixture did not supply" }
           }
         },
       }

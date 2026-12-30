@@ -683,3 +683,11 @@ fn all_words_portable(argv: std.types.List<String>) -> Bool {
 test fn w_the_mount_table_and_loop_backing_commands_pass_the_fleet_portable_word_rule() -> Bool {
   all_words_portable(extdeps.exec.command.argv_words(command: gunbc.host.host_running_system_reader.running_system_mount_table_command)) && all_words_portable(extdeps.exec.command.argv_words(command: gunbc.host.host_running_system_reader.running_system_loop_backing_command(device: "loop0" as std.types.NonEmptyStr)))
 }
+
+test fn the_ported_questions_are_answered_by_the_rows_the_reader_already_owns() -> Bool {
+  extdeps.exec.command.argv_words(command: gunbc.host.host_running_system_reader.running_system_question_command(question: gunbc.host.host_running_system_reader.MountTableQuestion)) == extdeps.exec.command.argv_words(command: gunbc.host.host_running_system_reader.running_system_mount_table_command)
+    && extdeps.exec.command.argv_words(command: gunbc.host.host_running_system_reader.running_system_question_command(question: gunbc.host.host_running_system_reader.LoopBackingOf { device: "loop0" as std.types.NonEmptyStr })) == extdeps.exec.command.argv_words(command: gunbc.host.host_running_system_reader.running_system_loop_backing_command(device: "loop0" as std.types.NonEmptyStr))
+    && extdeps.exec.command.argv_words(command: gunbc.host.host_running_system_reader.running_system_question_command(question: gunbc.host.host_running_system_reader.ImageMarkerPresenceQuestion)) == extdeps.exec.command.argv_words(command: gunbc.host.host_running_system_reader.running_system_image_marker_presence_command)
+    && extdeps.exec.command.argv_words(command: gunbc.host.host_running_system_reader.running_system_question_command(question: gunbc.host.host_running_system_reader.ImageMarkerContentQuestion)) == extdeps.exec.command.argv_words(command: gunbc.host.host_running_system_reader.running_system_image_marker_command)
+    && extdeps.exec.command.argv_words(command: gunbc.host.host_running_system_reader.running_system_question_command(question: gunbc.host.host_running_system_reader.UptimeQuestion)) == extdeps.exec.command.argv_words(command: gunbc.host.host_running_system_reader.running_system_uptime_command)
+}

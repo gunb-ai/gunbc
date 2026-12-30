@@ -511,6 +511,23 @@ data running_system_image_marker_presence_command: extdeps.exec.command.ArgvComm
 
 data running_system_image_marker_command: extdeps.exec.command.ArgvCommand = extdeps.tools.gnu_coreutils.cat_command(path: gunbc.host.host_image_manifest.host_image_marker_path as String)
 
+type RunningSystemQuestion
+  = MountTableQuestion
+  | LoopBackingOf { device: std.types.NonEmptyStr }
+  | ImageMarkerPresenceQuestion
+  | ImageMarkerContentQuestion
+  | UptimeQuestion
+
+fn running_system_question_command(question: RunningSystemQuestion) -> extdeps.exec.command.ArgvCommand {
+  match question {
+    MountTableQuestion => running_system_mount_table_command
+    LoopBackingOf { device: d } => running_system_loop_backing_command(device: d)
+    ImageMarkerPresenceQuestion => running_system_image_marker_presence_command
+    ImageMarkerContentQuestion => running_system_image_marker_command
+    UptimeQuestion => running_system_uptime_command
+  }
+}
+
 data running_system_image_marker_line_prefix: String = concat(gunbc.host.host_image_manifest.host_image_marker_tag as String, gunbc.host.host_image_manifest.host_image_marker_field_separator as String)
 
 data running_system_image_marker_newline: String = "\n"

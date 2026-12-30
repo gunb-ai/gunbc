@@ -1,7 +1,7 @@
 module gunbc.host.bringup_evidence
 
 type BringupEvidencePorts {
-  dispatch: fn(gunbc.host.host_bound_transport.HostBoundTransport, extdeps.exec.command.ArgvCommand) -> gunbc.host_command_binding.HostLeg
+  dispatch: fn(gunbc.host.host_bound_transport.HostBoundTransport, gunbc.host.host_running_system_reader.RunningSystemQuestion) -> gunbc.host_command_binding.HostLeg
 }
 
 type BringupRunningSystemEvidence
@@ -62,12 +62,12 @@ fn bringup_running_system_evidence(
       if !bringup_anchor_admitted_for_mode(mode: mode, provenance: anchor.provenance) {
         BringupEvidenceAnchorKindRefused { cause: bringup_anchor_kind_refusal(mode: mode, provenance: anchor.provenance) }
       } else {
-        let mount_leg = ports.dispatch(bound: bound, command: gunbc.host.host_running_system_reader.running_system_mount_table_command)
+        let mount_leg = ports.dispatch(bound: bound, question: gunbc.host.host_running_system_reader.MountTableQuestion)
         let devices = bringup_loop_device_names(mounts: gunbc.host.host_running_system_reader.mount_table_reading(leg: mount_leg))
-        let backings = map(devices, d => gunbc.host.host_running_system_reader.loop_backing_read(device: d, leg: ports.dispatch(bound: bound, command: gunbc.host.host_running_system_reader.running_system_loop_backing_command(device: d))))
+        let backings = map(devices, d => gunbc.host.host_running_system_reader.loop_backing_read(device: d, leg: ports.dispatch(bound: bound, question: gunbc.host.host_running_system_reader.LoopBackingOf { device: d })))
         let reading = gunbc.host.host_running_system_reader.image_marker_reading(
-          presence_leg: ports.dispatch(bound: bound, command: gunbc.host.host_running_system_reader.running_system_image_marker_presence_command),
-          content_leg: ports.dispatch(bound: bound, command: gunbc.host.host_running_system_reader.running_system_image_marker_command),
+          presence_leg: ports.dispatch(bound: bound, question: gunbc.host.host_running_system_reader.ImageMarkerPresenceQuestion),
+          content_leg: ports.dispatch(bound: bound, question: gunbc.host.host_running_system_reader.ImageMarkerContentQuestion),
         )
         let marker = match mode {
           gunbc.host.bringup_run_expectation.BringupRamImage { live: _, expected_marker: m } => gunbc.host.host_running_system_reader.image_marker_verdict(reading: reading, expected_digest: m)
