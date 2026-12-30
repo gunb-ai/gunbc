@@ -299,15 +299,15 @@ fn page_fold_run<I>(
 fn page_fold_live<I>(
   subject: PageFoldSubject,
   bound: PageBound,
-  first: PageCursor,
-  fetch: fn(PageCursor) -> PageObservation<I>
+  first: std.page_fold.PageCursor,
+  fetch: fn(std.page_fold.PageCursor) -> std.page_fold.PageObservation<I>
 ) -> PageFoldOutcome<I> {
-  match page_fold_walk(
+  match std.page_fold.page_fold_walk(
     state: page_fold_begin(subject: subject, bound: bound, first: first),
-    fetch: fn(cursor) { PageDelivered { observation: fetch(cursor) } }
+    fetch: fn(cursor) { std.page_fold.PageDelivered { observation: fetch(cursor) } }
   ) {
-    PageWalked { outcome: outcome, state: _ } => outcome
-    PageWalkFailed { cursor: _, cause: _, state: state } => page_fold_finish(state: state)
+    std.page_fold.PageWalked { outcome: outcome, state: _ } => outcome
+    std.page_fold.PageWalkFailed { cursor: _, cause: _, state: state } => std.page_fold.page_fold_finish(state: state)
   }
 }
 
@@ -321,20 +321,20 @@ type PageWalkOutcome<I, X>
 
 fn page_fold_walk<I, X>(
   state: PageFoldState<I>,
-  fetch: fn(PageCursor) -> PageRead<I, X>
-) -> PageWalkOutcome<I, X> {
+  fetch: fn(std.page_fold.PageCursor) -> std.page_fold.PageRead<I, X>
+) -> std.page_fold.PageWalkOutcome<I, X> {
   match page_fold_demand(state: state) {
-    DemandNone =>
-      PageWalked { outcome: page_fold_finish(state: state), state: state }
-    DemandPage { cursor: cursor } =>
+    std.page_fold.DemandNone =>
+      std.page_fold.PageWalked { outcome: std.page_fold.page_fold_finish(state: state), state: state }
+    std.page_fold.DemandPage { cursor: cursor } =>
       match fetch(cursor) {
-        PageDelivered { observation: observation } =>
-          page_fold_walk(
-            state: page_fold_observe(state: state, page: observation),
+        std.page_fold.PageDelivered { observation: observation } =>
+          std.page_fold.page_fold_walk(
+            state: std.page_fold.page_fold_observe(state: state, page: observation),
             fetch: fetch
           )
-        PageReadFailed { cause: cause } =>
-          PageWalkFailed { cursor: cursor, cause: cause, state: state }
+        std.page_fold.PageReadFailed { cause: cause } =>
+          std.page_fold.PageWalkFailed { cursor: cursor, cause: cause, state: state }
       }
   }
 }
