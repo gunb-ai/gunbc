@@ -16676,7 +16676,6 @@ mod witness_layer_roots_compile_clean_tests {
             provider_demands: Rc::new(im::Vector::new()),
             source_indices: v1_rt::rc_empty_map::<String, Rc<NewlineIndex>>(),
             complexity: empty_complexity_report(),
-            ownership: Rc::new(im::Vector::new()),
             newline_indices: Rc::new(im::Vector::new()),
         });
         let observation = declared_import_closure_binding_observation_from_resolved(
@@ -16836,7 +16835,6 @@ mod witness_layer_roots_compile_clean_tests {
                 provider_demands: compiled.provider_demands.clone(),
                 source_indices: compiled.source_indices.clone(),
                 complexity: compiled.complexity.clone(),
-                ownership: compiled.ownership.clone(),
                 newline_indices: compiled.newline_indices.clone(),
             });
             let observation = declared_import_closure_binding_observation_from_resolved(

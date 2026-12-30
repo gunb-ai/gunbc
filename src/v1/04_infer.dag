@@ -3139,11 +3139,12 @@ fn equality_argument_by_target(n: v1.std.core.Node, scope: InferScope, depth: In
 }
 
 fn equality_table_with_module(table: Map<String, Bool>, typed: v1.compiler.infer_items.TypedModule, source_indices: Map<String, v1.std.core.NewlineIndex>) -> Map<String, Bool> {
-  fold(typed.items |> filter(item => equality_declaration_is_walked(item: item) || equality_declaration_is_marker(item: item, source_indices: source_indices)), init: table, f: (acc, d) =>
-    match map_get(typed.type_env.equality_by_target, v1.compiler.infer_types.node_declaration_identity(n: d, source_indices: source_indices)) {
-      Present { value: by_target } => map_insert(acc, v1.compiler.infer_types.node_declaration_identity(n: d, source_indices: source_indices), by_target)
-      Absent => map_insert(acc, v1.compiler.infer_types.node_declaration_identity(n: d, source_indices: source_indices), false)
-    })
+  typed.items |> fold(init: table, f: (acc, d) =>
+    if equality_declaration_is_walked(item: d) || equality_declaration_is_marker(item: d, source_indices: source_indices) {
+      let key = v1.compiler.infer_types.node_declaration_identity(n: d, source_indices: source_indices)
+      map_insert(acc, key, map_get(typed.type_env.equality_by_target, key) == Present { value: true })
+    } else { acc }
+  )
 }
 
 fn equality_declaration_is_walked(item: v1.std.core.Node) -> Bool {
@@ -3158,36 +3159,49 @@ fn equality_declaration_is_marker(item: v1.std.core.Node, source_indices: Map<St
   head.connective == v1.std.core.NoConnective && (head.children |> count) == 0 && head.transport == none && head.type_annotation == none && (head.properties |> filter(p => !type_head_preserving_property(p: p)) |> count) == 0 && !std.types.is_kernel_type(name: v1.std.core.authored_name_at(source_indices: source_indices, node: head)) && v1.compiler.infer_types.node_declaration_identity(n: item, source_indices: source_indices) != "::"
 }
 
-fn build_equality_by_target(items: List<v1.std.core.Node>, env: v1.compiler.infer_env.TypeEnv, module_name: String) -> Map<String, Bool> {
-  let source_indices = env.source_indices
-  let declarations = items |> filter(item => equality_declaration_is_walked(item: item))
-  let seed = fold(declarations, init: env.equality_by_target, f: (acc, d) =>
-    map_insert(acc, v1.compiler.infer_types.node_declaration_identity(n: d, source_indices: source_indices), true))
-  let settled = equality_by_target_rounds(declarations: declarations, env: env, module_name: module_name, table: seed, fuel: (declarations |> count) + 1)
-  fold(items |> filter(item => equality_declaration_is_marker(item: item, source_indices: source_indices)), init: settled, f: (acc, d) =>
-    map_insert(acc, v1.compiler.infer_types.node_declaration_identity(n: d, source_indices: source_indices), true))
+type EqualitySubject {
+  declaration: v1.std.core.Node
+  identity: String
 }
 
-fn equality_by_target_rounds(declarations: List<v1.std.core.Node>, env: v1.compiler.infer_env.TypeEnv, module_name: String, table: Map<String, Bool>, fuel: Int) -> Map<String, Bool> {
+fn build_equality_by_target(items: List<v1.std.core.Node>, env: v1.compiler.infer_env.TypeEnv, module_name: String) -> Map<String, Bool> {
+  let source_indices = env.source_indices
+  let declarations = items |> flat_map(d =>
+    if equality_declaration_is_walked(item: d) {
+      [EqualitySubject { declaration: d, identity: v1.compiler.infer_types.node_declaration_identity(n: d, source_indices: source_indices) }]
+    } else { [] }
+  )
+  let total = declarations |> count
+  let settled = if total == 0 { env.equality_by_target } else {
+    let seed = declarations |> fold(init: env.equality_by_target, f: (acc, d) => map_insert(acc, d.identity, true))
+    equality_by_target_rounds(declarations: declarations, env: env, module_name: module_name, table: seed, true_count: total, fuel: total + 1)
+  }
+  items |> fold(init: settled, f: (acc, d) =>
+    if equality_declaration_is_marker(item: d, source_indices: source_indices) {
+      map_insert(acc, v1.compiler.infer_types.node_declaration_identity(n: d, source_indices: source_indices), true)
+    } else { acc }
+  )
+}
+
+fn equality_by_target_rounds(declarations: List<EqualitySubject>, env: v1.compiler.infer_env.TypeEnv, module_name: String, table: Map<String, Bool>, true_count: Int, fuel: Int) -> Map<String, Bool> {
   let scope = equality_synthesis_scope(env: v1.compiler.infer_env.type_env_with_equality_by_target(env: env, by_target: table), module_name: module_name)
-  let next = fold(declarations, init: table, f: (acc, d) =>
-    map_insert(acc, v1.compiler.infer_types.node_declaration_identity(n: d, source_indices: env.source_indices), equality_declaration_by_target(d: d, scope: scope)))
-  if equality_true_count(declarations: declarations, table: next, source_indices: env.source_indices) == equality_true_count(declarations: declarations, table: table, source_indices: env.source_indices) {
+  let next = declarations |> fold(init: table, f: (acc, d) =>
+    map_insert(acc, d.identity, equality_declaration_by_target(subject: d, scope: scope)))
+  let next_count = declarations |> fold(init: 0, f: (n, d) =>
+    if map_get(next, d.identity) == Present { value: true } { n + 1 } else { n })
+  if next_count == true_count {
     next
   } else if fuel <= 0 {
-    fold(declarations, init: next, f: (acc, d) => map_insert(acc, v1.compiler.infer_types.node_declaration_identity(n: d, source_indices: env.source_indices), false))
+    declarations |> fold(init: next, f: (acc, d) => map_insert(acc, d.identity, false))
   } else {
-    equality_by_target_rounds(declarations: declarations, env: env, module_name: module_name, table: next, fuel: fuel - 1)
+    equality_by_target_rounds(declarations: declarations, env: env, module_name: module_name, table: next, true_count: next_count, fuel: fuel - 1)
   }
 }
 
-fn equality_true_count(declarations: List<v1.std.core.Node>, table: Map<String, Bool>, source_indices: Map<String, v1.std.core.NewlineIndex>) -> Int {
-  declarations |> filter(d => map_get(table, v1.compiler.infer_types.node_declaration_identity(n: d, source_indices: source_indices)) == Present { value: true }) |> count
-}
-
-fn equality_declaration_by_target(d: v1.std.core.Node, scope: InferScope) -> Bool {
-  let source_indices = scope.type_env.source_indices
-  let w = equality_declaration_walk(rt: d, peeled: d, name: v1.std.core.authored_name_at(source_indices: source_indices, node: d), identity: v1.compiler.infer_types.node_declaration_identity(n: d, source_indices: source_indices), scope: scope, visited: empty_map(), depth: 0, at_root: false)
+fn equality_declaration_by_target(subject: EqualitySubject, scope: InferScope) -> Bool {
+  let d = subject.declaration
+  let name = v1.std.core.authored_name_at(source_indices: scope.type_env.source_indices, node: d)
+  let w = equality_declaration_walk(rt: d, peeled: d, name: name, identity: subject.identity, scope: scope, visited: empty_map(), depth: 0, at_root: false)
   w.refusal == none && (match equality_plan_of_walk(w: w) { Absent => true Present { value: _ } => false })
 }
 
@@ -16612,39 +16626,30 @@ fn kernel_optional_type_node() -> v1.std.core.Node {
   kernel_optional
 }
 
-fn build_type_env(module: v1.compiler.resolve.ResolvedModule, items: List<v1.std.core.Node>, parent_index: Map<String, v1.compiler.infer_items.TypedModule>, source_indices: Map<String, v1.std.core.NewlineIndex>, intern_table: v1.std.core.InternTable, symbol_index: v1.compiler.infer_env.SymbolIndex, equality_by_target: Map<String, Bool>) -> BuildTypeEnvResult {
-  let source_indices = fold(map_keys(std.types.kernel_type_set), init: source_indices, f: (acc, name) =>
-    map_insert(acc, concat("<kernel:", name, ">"), v1.std.core.build_newline_index(file: concat("<kernel:", name, ">"), source: name))
-  )
-  let source_indices = fold(["Optional", "Present", "Absent", "value", "none", "True", "False"], init: source_indices, f: (acc, name) =>
-    map_insert(acc, concat("<kernel:", name, ">"), v1.std.core.build_newline_index(file: concat("<kernel:", name, ">"), source: name))
-  )
-  let intern_table = seed_kernel_intern_table(intern_table: intern_table)
-  let kernel_bindings_base = fold(
-    map_keys(std.types.kernel_type_set),
-    init: empty_map(),
-    f: (acc, name) => map_insert(acc, v1.std.core.intern(table: intern_table, s: name).id, v1.compiler.infer_env.TypeBinding {
-      name: name,
-      resolved: v1.std.core.Node { ident: Absent, occurrence_identity: std.occurrence_identity.OccurrenceSynthetic, name: name, span: kernel_span(name: name), ident_span: Present { value: kernel_span(name: name) }, children: [], connective: v1.std.core.NoConnective, params: [], inferred: none, return_cardinality: v1.std.core.Required, uses: [], body: none, transport: none, properties: [], type_annotation: none, is_self_recursive: false, has_non_tail_self_call: false, match_pattern: none, module_item_kind: v1.std.core.NotAModuleItem, declaration_marker: v1.std.core.Unmarked, declaration: none, expr_data: v1.std.core.NoExprData },
-      provenance: std.induction.SubValueUnknown, alias_rhs: none
-    })
-  )
-  let unit_span = kernel_span(name: "Unit")
-  let kernel_bindings = map_insert(kernel_bindings_base, v1.std.core.intern(table: intern_table, s: "Unit").id, v1.compiler.infer_env.TypeBinding {
-    name: "Unit",
-    resolved: v1.std.core.Node { ident: Absent, occurrence_identity: std.occurrence_identity.OccurrenceSynthetic, name: "Unit", span: unit_span, ident_span: Present { value: unit_span }, children: [], connective: v1.std.core.Conj, params: [], inferred: none, return_cardinality: v1.std.core.Required, uses: [], body: none, transport: none, properties: [], type_annotation: none, is_self_recursive: false, has_non_tail_self_call: false, match_pattern: none, module_item_kind: v1.std.core.NotAModuleItem, declaration_marker: v1.std.core.Unmarked, declaration: none, expr_data: v1.std.core.NoExprData },
-    provenance: std.induction.SubValueUnknown, alias_rhs: none
-  })
-  let kernel_optional = kernel_optional_type_node()
-  let kernel_bindings = map_insert(kernel_bindings, v1.std.core.intern(table: intern_table, s: "Optional").id, v1.compiler.infer_env.TypeBinding { name: "Optional", resolved: kernel_optional, provenance: std.induction.SubValueUnknown, alias_rhs: none })
-  let kernel_bindings = map_insert(kernel_bindings, v1.std.core.intern(table: intern_table, s: "Bool").id, v1.compiler.infer_env.TypeBinding { name: "Bool", resolved: kernel_bool_type_node(), provenance: std.induction.SubValueUnknown, alias_rhs: none })
+type ModuleKernel {
+  env: v1.compiler.infer_env.TypeEnv
+  cache: v1.compiler.infer_env.TypeEnvCache
+}
 
-  let node_fields = v1.compiler.infer_env.inductive_fields_list_to_map(fields: std.node.compiler_inductive_fields)
-  let kernel_recursive_types = map_keys(std.node.compiler_recursive_types) |> map(name => v1.std.core.intern(table: intern_table, s: name).id)
-  let kernel_recursive_type_set = fold(map_keys(std.node.compiler_recursive_types), init: empty_map(), f: (acc, name) => map_insert(acc, v1.std.core.intern(table: intern_table, s: name).id, true))
-  let kernel_str_bindings = v1.compiler.infer_env.str_bindings_from_bindings(bindings: kernel_bindings)
-  let kernel = v1.compiler.infer_env.TypeEnv { module_path: "", bindings: kernel_bindings, str_bindings: kernel_str_bindings, ancestry_str_bindings: empty_map(), parents: [], recursive_types: kernel_recursive_types, recursive_type_set: kernel_recursive_type_set, inductive_fields: node_fields, source_indices: source_indices, intern_table: intern_table, source_visible_names: empty_map(), authored_import_names: empty_map(), symbol_index: v1.compiler.infer_env.empty_symbol_index(), unit_variant_index: v1.compiler.infer_env.build_unit_variant_index(str_bindings: kernel_str_bindings, parents: [], source_indices: source_indices), unit_variant_index_observed: true, equality_by_target: empty_map() }
+fn module_kernel(source_indices: Map<String, v1.std.core.NewlineIndex>, intern_table: v1.std.core.InternTable) -> ModuleKernel {
+  let names = concat(map_keys(std.types.kernel_type_set), ["Optional", "Present", "Absent", "value", "none", "True", "False"])
+  let indices = names |> fold(init: source_indices, f: (acc, name) =>
+    let file = concat("<kernel:", name, ">")
+    map_insert(acc, file, v1.std.core.build_newline_index(file: file, source: name))
+  )
+  let seeded = concat(names, map_keys(std.node.compiler_recursive_types)) |> fold(init: intern_table, f: (t, name) =>
+    v1.std.core.intern(table: t, s: name).table
+  )
+  let env = compiler_kernel_type_env(source_indices: indices, intern_table: seeded)
+  ModuleKernel {
+    env: env,
+    cache: type_env_cache_from_bindings(bindings: env.bindings, source_indices: indices, cycle_set_str: compiler_recursive_name_set())
+  }
+}
 
+fn build_type_env(module: v1.compiler.resolve.ResolvedModule, items: List<v1.std.core.Node>, parent_index: Map<String, v1.compiler.infer_items.TypedModule>, kernel: ModuleKernel, symbol_index: v1.compiler.infer_env.SymbolIndex, equality_by_target: Map<String, Bool>) -> BuildTypeEnvResult {
+  let source_indices = kernel.env.source_indices
+  let intern_table = kernel.env.intern_table
   let module_name_str = v1.std.core.authored_name_at(source_indices: source_indices, node: module.module)
   let import_parents = flat_map(module.resolved_imports, imp =>
     match map_get(parent_index, imp.module_path) {
@@ -16652,7 +16657,7 @@ fn build_type_env(module: v1.compiler.resolve.ResolvedModule, items: List<v1.std
       Absent => []
     }
   )
-  let scope_parents = concat(import_parents, [kernel])
+  let scope_parents = concat(import_parents, [kernel.env])
   let import_diags = flat_map(module.resolved_imports, imp => match map_get(parent_index, imp.module_path) { Present { value: _ } => [] Absent => [v1.std.core.make_error_node(diagnostic: v1.std.core.InternalError { message: concat("missing parent environment for imported module '", imp.module_path, "' while typechecking '", module_name_str, "'"), span: imp.target_module.value.span }, module_name: module_name_str)] })
   let namespace_alias_diags = flat_map(items, item =>
     if is_namespace_alias_item(item: item, source_indices: source_indices) {
@@ -16706,12 +16711,7 @@ fn build_type_env(module: v1.compiler.resolve.ResolvedModule, items: List<v1.std
   let local_name_set = fold(local_bindings |> map_keys, init: local_name_seed, f: (acc, ident) => map_insert(acc, ident, true))
   let all_local_bindings = map_merge(local_bindings, param_bindings)
 
-  let kernel_cache = type_env_cache_from_bindings(
-    bindings: kernel_bindings,
-    source_indices: source_indices,
-    cycle_set_str: compiler_recursive_name_set()
-  )
-  let ancestry_precedence = build_ancestry_precedence(resolved_imports: module.resolved_imports, parent_index: parent_index, kernel_cache: kernel_cache)
+  let ancestry_precedence = build_ancestry_precedence(resolved_imports: module.resolved_imports, parent_index: parent_index, kernel_cache: kernel.cache)
   let ancestry_cache = ancestry_precedence.cache
   let binding_forks = ancestry_precedence.conflicts
 
@@ -19147,13 +19147,13 @@ fn typecheck_module(resolved: v1.compiler.resolve.ResolvedModule, parent_index: 
 }
 
 fn typecheck_module_demanded(resolved: v1.compiler.resolve.ResolvedModule, parent_index: Map<String, v1.compiler.infer_items.TypedModule>, variant_surfaces: Map<String, VariantExportSurface>, source_indices: Map<String, v1.std.core.NewlineIndex>, intern_table: v1.std.core.InternTable, symbol_index: v1.compiler.infer_env.SymbolIndex, global_variant_base: Map<String, v1.compiler.infer_env.GlobalBareLookupState>, equality_by_target: Map<String, Bool>, demand: DeclarationDemand, service_census: Map<String, List<v1.compiler.infer_service.OpEntry>>?, equality_key_census: Bool, program_source_closure: List<String>) -> TypecheckModuleResult {
-  typecheck_module_reusing(resolved: resolved, parent_index: parent_index, variant_surfaces: variant_surfaces, source_indices: source_indices, intern_table: intern_table, symbol_index: symbol_index, global_variant_base: global_variant_base, equality_by_target: equality_by_target, demand: demand, service_census: service_census, equality_key_census: equality_key_census, program_source_closure: program_source_closure, retained: empty_map())
+  typecheck_module_reusing(resolved: resolved, parent_index: parent_index, variant_surfaces: variant_surfaces, source_indices: source_indices, kernel: module_kernel(source_indices: source_indices, intern_table: intern_table), symbol_index: symbol_index, global_variant_base: global_variant_base, equality_by_target: equality_by_target, demand: demand, service_census: service_census, equality_key_census: equality_key_census, program_source_closure: program_source_closure, retained: empty_map())
 }
 
-fn typecheck_module_reusing(resolved: v1.compiler.resolve.ResolvedModule, parent_index: Map<String, v1.compiler.infer_items.TypedModule>, variant_surfaces: Map<String, VariantExportSurface>, source_indices: Map<String, v1.std.core.NewlineIndex>, intern_table: v1.std.core.InternTable, symbol_index: v1.compiler.infer_env.SymbolIndex, global_variant_base: Map<String, v1.compiler.infer_env.GlobalBareLookupState>, equality_by_target: Map<String, Bool>, demand: DeclarationDemand, service_census: Map<String, List<v1.compiler.infer_service.OpEntry>>?, equality_key_census: Bool, program_source_closure: List<String>, retained: Map<String, v1.std.core.Node>) -> TypecheckModuleResult {
+fn typecheck_module_reusing(resolved: v1.compiler.resolve.ResolvedModule, parent_index: Map<String, v1.compiler.infer_items.TypedModule>, variant_surfaces: Map<String, VariantExportSurface>, source_indices: Map<String, v1.std.core.NewlineIndex>, kernel: ModuleKernel, symbol_index: v1.compiler.infer_env.SymbolIndex, global_variant_base: Map<String, v1.compiler.infer_env.GlobalBareLookupState>, equality_by_target: Map<String, Bool>, demand: DeclarationDemand, service_census: Map<String, List<v1.compiler.infer_service.OpEntry>>?, equality_key_census: Bool, program_source_closure: List<String>, retained: Map<String, v1.std.core.Node>) -> TypecheckModuleResult {
   let realization = declaration_demand_realization(demand: demand)
   let realized_items = realized_declaration_items(items: v1.std.core.module_items(n: resolved.module), demand: demand, source_indices: source_indices)
-  let env_result = build_type_env(module: resolved, items: realized_items, parent_index: parent_index, source_indices: source_indices, intern_table: intern_table, symbol_index: symbol_index, equality_by_target: equality_by_target)
+  let env_result = build_type_env(module: resolved, items: realized_items, parent_index: parent_index, kernel: kernel, symbol_index: symbol_index, equality_by_target: equality_by_target)
   let env = env_result.env
   let env_cache = env_result.cache
   let env_diags = env_result.diagnostics
@@ -19565,7 +19565,7 @@ fn imported_owner_of_bare_ref(import_index: Map<String, Map<String, String>>, mo
   }
 }
 
-fn build_emit_declarations(modules: List<v1.compiler.infer_items.TypedModule>, registry: Map<String, v1.compiler.infer_items.ItemInfo>) -> v1.compiler.infer_emit_info.EmitDeclarations {
+fn build_emit_declarations(modules: List<v1.compiler.infer_items.TypedModule>, registry: Map<String, v1.compiler.infer_items.ItemInfo>, leaf_owners: Map<String, v1.std.core.LeafOwner>) -> v1.compiler.infer_emit_info.EmitDeclarations {
   let qualified_names = match modules |> first {
     Present { value: m } => m.type_env.symbol_index
     Absent => v1.compiler.infer_env.empty_symbol_index()
@@ -19592,7 +19592,7 @@ fn build_emit_declarations(modules: List<v1.compiler.infer_items.TypedModule>, r
   let summaries = v1.compiler.infer_emit_info.close_fn_fields(summaries: built_raw.type_summaries, structural_alias_fn_surface_names: built_raw.structural_alias_fn_surface_names, structural_alias_direct_fn_names: built_raw.structural_alias_direct_fn_names)
   v1.compiler.infer_emit_info.EmitDeclarations {
     value_refs: v1.compiler.infer_emit_info.ValueRefIndex {
-      item_leaf_owner_modules: v1.compiler.infer_items.leaf_owner_modules_from_registry(registry: registry),
+      item_leaf_owner_modules: leaf_owners,
       bare_import_owner_index: bare_import_owner_index(modules: modules, registry: registry),
       type_summaries: summaries,
       variant_to_enum: v1.compiler.infer_emit_info.derive_variant_to_enum(type_summaries: summaries)
@@ -19618,59 +19618,18 @@ fn compute_emit_recursive_type_set(modules: List<v1.compiler.infer_items.TypedMo
 }
 
 fn build_emit_graph_info(modules: List<v1.compiler.infer_items.TypedModule>, registry: Map<String, v1.compiler.infer_items.ItemInfo>) -> v1.compiler.infer_emit_info.EmitGraphInfo {
-  emit_graph_info_from_declarations(modules: modules, built: build_emit_declarations(modules: modules, registry: registry))
+  emit_graph_info_from_declarations(modules: modules, built: build_emit_declarations(modules: modules, registry: registry, leaf_owners: v1.compiler.infer_items.leaf_owner_modules_from_registry(registry: registry)))
 }
 
 fn emit_graph_info_from_declarations(modules: List<v1.compiler.infer_items.TypedModule>, built: v1.compiler.infer_emit_info.EmitDeclarations) -> v1.compiler.infer_emit_info.EmitGraphInfo {
   let all_recursive = compute_emit_recursive_type_set(modules: modules)
   let variant_shapes = build_enum_variant_shape_sets(modules: modules, type_summaries: built.value_refs.type_summaries)
-  v1.compiler.infer_emit_info.EmitGraphInfo {
-    value_refs: built.value_refs,
-    type_decl_items: built.type_decl_items,
-    fn_constructor_tag_bounds: empty_map(),
-    constructor_tag_impl_types: empty_set(),
-    constructor_tag_impl_refusals: [],
-    fn_constructor_tag_params: [],
-    fn_ctor_tag_operand_types: [],
-    fn_ctor_tag_operand_table: empty_map(),
-    data_variant_wire_spellings: empty_map(),
-    fn_decl_items: built.fn_decl_items,
-    fn_decl_identity_items: built.fn_decl_identity_items,
-    fn_decl_leaf_identity: built.fn_decl_leaf_identity,
-    fn_map_key_bounds: empty_map(),
-    fn_equality_bounds: empty_map(),
-    fn_call_forwarding: empty_map(),
-    fn_call_forwarding_sites: [],
+  v1.compiler.infer_emit_info.emit_graph_info(
+    declarations: built,
     recursive_type_set: all_recursive,
     fielded_variants: variant_shapes.fielded,
-    positional_payload_variants: variant_shapes.positional_payload,
-    shared_types: v1.compiler.infer_emit_info.empty_shared_types(),
-    ownership_index: empty_map(),
-    moved_argument_index: empty_map(),
-    movable: empty_set(),
-    moved_argument_occurrences: empty_set(),
-    owned_bindings: empty_set(),
-    read_only_params_index: empty_map(),
-    read_only_params: empty_set(),
-    clone_bounded_type_params: empty_map(),
-    map_key_required_type_names: empty_set(),
-    clone_impl_required_type_params: empty_map(),
-    map_key_bounded_type_params: empty_map(),
-        fn_generic_param_names: [],
-    fn_type_env: v1.compiler.infer_env.empty_type_env(),
-    fn_return_type: none,
-    expected_type: none,
-    tco_cursor_params: [],
-    tco_cursor_tails: empty_map(),
-    trmc_out: false,
-    dying_base_sites: empty_map()
-  }
-}
-
-fn seed_kernel_intern_table(intern_table: v1.std.core.InternTable) -> v1.std.core.InternTable {
-  let intern_table = fold(map_keys(std.types.kernel_type_set), init: intern_table, f: (t, name) => v1.std.core.intern(table: t, s: name).table)
-  let intern_table = fold(["Optional", "Present", "Absent", "value", "none", "True", "False"], init: intern_table, f: (t, name) => v1.std.core.intern(table: t, s: name).table)
-  fold(map_keys(std.node.compiler_recursive_types), init: intern_table, f: (t, name) => v1.std.core.intern(table: t, s: name).table)
+    positional_payload_variants: variant_shapes.positional_payload
+  )
 }
 
 type RealizeState {
@@ -19744,6 +19703,8 @@ fn generated_provider_unavailable_diagnostics(step: std.generated_provider.Provi
 }
 
 type TypecheckPass {
+  kernel: v1.compiler.infer_env.TypeEnv
+  module_index: Map<String, v1.compiler.infer_items.TypedModule>
   graph: v1.compiler.infer_items.TypedGraph
   provider_demands: List<std.generated_provider.GeneratedProviderDemand>
 }
@@ -19764,13 +19725,13 @@ fn typecheck_scoped(graph: v1.compiler.resolve.ModuleGraph, source_indices: Map<
 }
 
 fn typecheck_reusing(graph: v1.compiler.resolve.ModuleGraph, source_indices: Map<String, v1.std.core.NewlineIndex>, intern_table: v1.std.core.InternTable, scope: DeclarationScope, equality_key_census: Bool, program_source_closure: List<String>, retained: Map<String, Map<String, v1.std.core.Node>>) -> TypecheckPass {
-  let intern_table = seed_kernel_intern_table(intern_table: intern_table)
+  let kernel = module_kernel(source_indices: source_indices, intern_table: intern_table)
   let resolved_by_name = graph.modules |> fold(init: empty_map(), f: (acc, rm) =>
     map_insert(acc, v1.std.core.authored_name_at(source_indices: source_indices, node: rm.module), rm)
   )
   let symbol_index = build_symbol_index_census(modules: graph.modules, source_indices: source_indices)
   let global_variant_base = build_global_bare_variant_locals(global_bare: symbol_index.global_bare, source_indices: source_indices)
-  let service_census = service_census_registry(env: type_env_over_symbol_index(env: compiler_kernel_type_env(source_indices: source_indices, intern_table: intern_table), symbol_index: symbol_index))
+  let service_census = service_census_registry(env: type_env_over_symbol_index(env: compiler_kernel_type_env(source_indices: source_indices, intern_table: kernel.env.intern_table), symbol_index: symbol_index))
   let state = graph.modules |> fold(init: RealizeState {
     module_index: empty_map(),
     variant_surfaces: empty_map(),
@@ -19785,7 +19746,7 @@ fn typecheck_reusing(graph: v1.compiler.resolve.ModuleGraph, source_indices: Map
       resolved_by_name: resolved_by_name,
       state: st,
       source_indices: source_indices,
-      intern_table: intern_table,
+      kernel: kernel,
       symbol_index: symbol_index,
       global_variant_base: global_variant_base,
       service_census: service_census,
@@ -19823,6 +19784,8 @@ fn typecheck_reusing(graph: v1.compiler.resolve.ModuleGraph, source_indices: Map
   )
   let module_nodes = graph.modules |> map(rm => rm.module)
   TypecheckPass {
+    kernel: kernel.env,
+    module_index: state.module_index,
     graph: v1.compiler.infer_items.TypedGraph {
       modules: modules,
       item_registry: analysed_registry,
@@ -19915,7 +19878,7 @@ fn realize_module(
   resolved_by_name: Map<String, v1.compiler.resolve.ResolvedModule>,
   state: RealizeState,
   source_indices: Map<String, v1.std.core.NewlineIndex>,
-  intern_table: v1.std.core.InternTable,
+  kernel: ModuleKernel,
   symbol_index: v1.compiler.infer_env.SymbolIndex,
   global_variant_base: Map<String, v1.compiler.infer_env.GlobalBareLookupState>,
   service_census: Map<String, List<v1.compiler.infer_service.OpEntry>>,
@@ -19935,7 +19898,7 @@ fn realize_module(
               resolved_by_name: resolved_by_name,
               state: st,
               source_indices: source_indices,
-              intern_table: intern_table,
+              kernel: kernel,
               symbol_index: symbol_index,
               global_variant_base: global_variant_base,
               service_census: service_census,
@@ -19948,7 +19911,7 @@ fn realize_module(
             Present { value: checked } => checked
             Absent => empty_map()
           }
-          let tc_result = typecheck_module_reusing(retained: previous, resolved: resolved, parent_index: dep_state.module_index, variant_surfaces: dep_state.variant_surfaces, source_indices: source_indices, intern_table: intern_table, symbol_index: symbol_index, global_variant_base: global_variant_base, equality_by_target: dep_state.equality_by_target, demand: AllDeclarations, service_census: Present { value: service_census }, equality_key_census: equality_key_census, program_source_closure: program_source_closure)
+          let tc_result = typecheck_module_reusing(retained: previous, resolved: resolved, parent_index: dep_state.module_index, variant_surfaces: dep_state.variant_surfaces, source_indices: source_indices, kernel: kernel, symbol_index: symbol_index, global_variant_base: global_variant_base, equality_by_target: dep_state.equality_by_target, demand: AllDeclarations, service_census: Present { value: service_census }, equality_key_census: equality_key_census, program_source_closure: program_source_closure)
           let typed = tc_result.typed
           let typed_path = v1.std.core.authored_name_at(source_indices: source_indices, node: typed.module)
           RealizeState {
@@ -19992,88 +19955,46 @@ fn compiler_kernel_type_env(source_indices: Map<String, v1.std.core.NewlineIndex
   let kernel_bindings = map_insert(kernel_bindings, v1.std.core.intern(table: intern_table, s: "Bool").id, v1.compiler.infer_env.TypeBinding { name: "Bool", resolved: kernel_bool_type_node(), provenance: std.induction.SubValueUnknown, alias_rhs: none })
   let node_fields = v1.compiler.infer_env.inductive_fields_list_to_map(fields: std.node.compiler_inductive_fields)
   let kernel_recursive_types = map_keys(std.node.compiler_recursive_types) |> map(name => v1.std.core.intern(table: intern_table, s: name).id)
-  let kernel_recursive_type_set = fold(map_keys(std.node.compiler_recursive_types), init: empty_map(), f: (acc, name) => map_insert(acc, v1.std.core.intern(table: intern_table, s: name).id, true))
+  let kernel_recursive_type_set = kernel_recursive_types |> fold(init: empty_map(), f: (acc, id) => map_insert(acc, id, true))
   let kernel_str_bindings = v1.compiler.infer_env.str_bindings_from_bindings(bindings: kernel_bindings)
   v1.compiler.infer_env.TypeEnv { module_path: "", bindings: kernel_bindings, str_bindings: kernel_str_bindings, ancestry_str_bindings: empty_map(), parents: [], recursive_types: kernel_recursive_types, recursive_type_set: kernel_recursive_type_set, inductive_fields: node_fields, source_indices: source_indices, intern_table: intern_table, source_visible_names: empty_map(), authored_import_names: empty_map(), symbol_index: v1.compiler.infer_env.empty_symbol_index(), unit_variant_index: v1.compiler.infer_env.build_unit_variant_index(str_bindings: kernel_str_bindings, parents: [], source_indices: source_indices), unit_variant_index_observed: true, equality_by_target: empty_map() }
 }
 
-fn rewire_type_env_parent_links(modules: List<v1.compiler.infer_items.TypedModule>, index: Map<String, v1.compiler.infer_items.TypedModule>, source_indices: Map<String, v1.std.core.NewlineIndex>) -> List<v1.compiler.infer_items.TypedModule> {
-  let shared_kernel = match modules |> flat_map(m =>
-      match m.type_env.parents |> last {
-        Present { value: kernel } => if map_is_empty(kernel.bindings) { [] } else { [kernel] }
-        Absent => []
-      }
-    ) |> first {
-    Present { value: kernel } => kernel
-    Absent =>
-      match modules |> first {
-        Present { value: m } => compiler_kernel_type_env(source_indices: source_indices, intern_table: m.type_env.intern_table)
-        Absent => compiler_kernel_type_env(source_indices: source_indices, intern_table: v1.std.core.empty_intern_table())
-      }
-  }
-  map(modules, m =>
-    let import_parents = flat_map(v1.std.core.module_imports(n: m.module), imp =>
-      let path = import_module_path_at(imp: imp, source_indices: source_indices)
-      match map_get(index, path) {
-        Present { value: parent } => [interface_env_for_import(module_path: path, parent_env: parent.type_env)]
-        Absent => []
-      }
-    )
-    let rewired_parents = concat(import_parents, [shared_kernel])
-    let rewired_index = v1.compiler.infer_env.build_unit_variant_index(str_bindings: m.type_env.str_bindings, parents: rewired_parents, source_indices: m.type_env.source_indices)
-    v1.compiler.infer_items.TypedModule {
-      progress: m.progress,
-      module: m.module,
-      items: m.items,
-      type_env: v1.compiler.infer_env.TypeEnv { module_path: m.type_env.module_path,
-        bindings: m.type_env.bindings,
-        str_bindings: m.type_env.str_bindings,
-        ancestry_str_bindings: m.type_env.ancestry_str_bindings,
-        parents: rewired_parents,
-        recursive_types: m.type_env.recursive_types,
-        recursive_type_set: m.type_env.recursive_type_set,
-        inductive_fields: m.type_env.inductive_fields,
-        source_indices: m.type_env.source_indices,
-        intern_table: m.type_env.intern_table,
-        source_visible_names: m.type_env.source_visible_names, authored_import_names: m.type_env.authored_import_names,
-        symbol_index: m.type_env.symbol_index,
-        unit_variant_index: rewired_index,
-        unit_variant_index_observed: true,
-        equality_by_target: m.type_env.equality_by_target
-      },
-      type_env_cache: m.type_env_cache,
-      interface: m.interface,
-      func_env: m.func_env,
-      item_registry: m.item_registry,
-      occurrence_transport: m.occurrence_transport,
-    }
-  )
+type ParentEnvironments {
+  types: List<v1.compiler.infer_env.TypeEnv>
+  functions: List<v1.compiler.infer_sigs.ResolvedFuncEnv>
 }
 
-fn rewire_func_env_parent_links(modules: List<v1.compiler.infer_items.TypedModule>, index: Map<String, v1.compiler.infer_items.TypedModule>, source_indices: Map<String, v1.std.core.NewlineIndex>) -> List<v1.compiler.infer_items.TypedModule> {
+fn rewire_type_env_parent_links(env: v1.compiler.infer_env.TypeEnv, parents: List<v1.compiler.infer_env.TypeEnv>) -> v1.compiler.infer_env.TypeEnv {
+  let index = v1.compiler.infer_env.build_unit_variant_index(str_bindings: env.str_bindings, parents: parents, source_indices: env.source_indices)
+  with(env, { parents: parents, unit_variant_index: index, unit_variant_index_observed: true })
+}
+
+fn rewire_func_env_parent_links(env: v1.compiler.infer_sigs.ResolvedFuncEnv, views: List<v1.compiler.infer_sigs.ResolvedFuncEnv>) -> v1.compiler.infer_sigs.ResolvedFuncEnv {
+  let parents = v1.compiler.infer_sigs.merge_func_env_views_by_owner(views)
+  with(env, { parents: v1.compiler.infer_sigs.flatten_parent_envs(direct_parents: parents) })
+}
+
+fn rewire_parent_links(shared_kernel: v1.compiler.infer_env.TypeEnv, modules: List<v1.compiler.infer_items.TypedModule>, index: Map<String, v1.compiler.infer_items.TypedModule>, source_indices: Map<String, v1.std.core.NewlineIndex>) -> List<v1.compiler.infer_items.TypedModule> {
   map(modules, m =>
-    let parents = v1.compiler.infer_sigs.merge_func_env_views_by_owner(flat_map(v1.std.core.module_imports(n: m.module), imp =>
+    let imports = v1.std.core.module_imports(n: m.module) |> fold(init: ParentEnvironments { types: [], functions: [] }, f: (acc, imp) =>
       let path = import_module_path_at(imp: imp, source_indices: source_indices)
       match map_get(index, path) {
-        Present { value: parent } => func_env_views_for_import(
-          parent: parent.func_env,
-          is_all: v1.std.core.import_is_all(n: imp),
-          specific_names: v1.std.core.import_specific_names_at(n: imp, source_indices: source_indices)
-        )
-        Absent => []
+        Absent => acc
+        Present { value: parent } => ParentEnvironments {
+          types: list_push(acc.types, interface_env_for_import(module_path: path, parent_env: parent.type_env)),
+          functions: concat(acc.functions, func_env_views_for_import(
+            parent: parent.func_env,
+            is_all: v1.std.core.import_is_all(n: imp),
+            specific_names: v1.std.core.import_specific_names_at(n: imp, source_indices: source_indices)
+          ))
+        }
       }
-    ))
-    v1.compiler.infer_items.TypedModule {
-      progress: m.progress,
-      module: m.module,
-      items: m.items,
-      type_env: m.type_env,
-      type_env_cache: m.type_env_cache,
-      interface: m.interface,
-      func_env: v1.compiler.infer_sigs.ResolvedFuncEnv { name: m.func_env.name, local: m.func_env.local, parents: v1.compiler.infer_sigs.flatten_parent_envs(direct_parents: parents) },
-      item_registry: m.item_registry,
-      occurrence_transport: m.occurrence_transport,
-    }
+    )
+    with(m, {
+      type_env: rewire_type_env_parent_links(env: m.type_env, parents: list_push(imports.types, shared_kernel)),
+      func_env: rewire_func_env_parent_links(env: m.func_env, views: imports.functions)
+    })
   )
 }
 
@@ -20088,12 +20009,7 @@ fn reconcile_scoped(graph: v1.compiler.resolve.ModuleGraph, source_indices: Map<
 fn reconcile_reusing(graph: v1.compiler.resolve.ModuleGraph, source_indices: Map<String, v1.std.core.NewlineIndex>, intern_table: v1.std.core.InternTable, scope: DeclarationScope, equality_key_census: Bool, program_source_closure: List<String>, retained: Map<String, Map<String, v1.std.core.Node>>) -> ReconciledPass {
   let pass = typecheck_reusing(retained: retained, graph: graph, source_indices: source_indices, intern_table: intern_table, scope: scope, equality_key_census: equality_key_census, program_source_closure: program_source_closure)
   let typed = pass.graph
-  let index_seed: Map<String, v1.compiler.infer_items.TypedModule> = empty_map()
-  let index = fold(typed.modules, init: index_seed, f: (acc, m) =>
-    map_insert(acc, v1.std.core.authored_name_at(source_indices: source_indices, node: m.module), m)
-  )
-  let modules = rewire_type_env_parent_links(modules: typed.modules, index: index, source_indices: source_indices)
-  let modules = rewire_func_env_parent_links(modules: modules, index: index, source_indices: source_indices)
+  let modules = rewire_parent_links(shared_kernel: pass.kernel, modules: typed.modules, index: pass.module_index, source_indices: source_indices)
   ReconciledPass {
     graph: v1.compiler.infer_items.ResolvedGraph {
       modules: modules,

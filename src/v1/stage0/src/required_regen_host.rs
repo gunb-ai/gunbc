@@ -15,12 +15,9 @@ use super::workspace_root;
 use crate::gunbc_stage0_stage0_emitted_edge_admission::{
     stage0_declared_partition_module_names, Stage0EmittedTreePackages,
 };
-use crate::gunbc_stage0_stage0_emitted_population_manifest::{
-    emitted_population_manifest_basename, emitted_population_paths_from_manifest,
-};
-use crate::v1_compiler_artifact::{RenderTarget, RustModuleRenderSelection};
+use crate::gunbc_stage0_stage0_emitted_population_manifest as manifest;
 use crate::v1_compiler_compile::{
-    compile_sources_selected, stage0_self_compile_refusal_message, SourceFile,
+    compile_stage0_sources, stage0_self_compile_refusal_message, SourceFile,
 };
 use crate::v1_rt::VecJoin;
 use crate::v1_std_core::TextFile;
@@ -49,14 +46,17 @@ pub fn run_emit_generated(output_dir: &Path) -> Result<usize, String> {
         body.push('\n');
         fs::write(&path, body).map_err(|e| format!("write {}: {e}", path.display()))
     };
-    roster("generated.txt", emitted.basenames.join("\n"))?;
+    roster(
+        &manifest::generated_roster_basename(),
+        emitted.basenames.join("\n"),
+    )?;
     if names.is_empty() {
         roster(
-            "partition-unavailable.txt",
+            &manifest::partition_unavailable_basename(),
             "the partition this run resolved declares no module at all".into(),
         )?;
     } else {
-        roster("partition.txt", names.join("\n"))?;
+        roster(&manifest::partition_roster_basename(), names.join("\n"))?;
     }
     Ok(emitted.basenames.len())
 }
@@ -97,12 +97,7 @@ fn compile_stage0(
     sources: Vec<Rc<SourceFile>>,
     packages: Rc<Stage0EmittedTreePackages>,
 ) -> Result<GeneratedSurfaceEmit, String> {
-    let result = compile_sources_selected(
-        Rc::new(sources.into()),
-        RenderTarget::Rust,
-        Rc::new(RustModuleRenderSelection::RenderEveryModule),
-        packages.rows.clone(),
-    );
+    let result = compile_stage0_sources(Rc::new(sources.into()), packages.rows.clone());
     if let Some(message) =
         stage0_self_compile_refusal_message("v2 self-compile".to_string(), result.clone())
     {
@@ -110,8 +105,8 @@ fn compile_stage0(
     }
     // Admission needs module names. The mirror comparison needs filenames.
     // Both come from the declaration, never from the rendered file keys.
-    let manifest_key = format!("src/{}", emitted_population_manifest_basename());
-    let manifest = result
+    let manifest_key = format!("src/{}", manifest::emitted_population_manifest_basename());
+    let manifest_text = result
         .files
         .iter()
         .find(|file| file.path == manifest_key)
@@ -122,7 +117,7 @@ fn compile_stage0(
                  emitted-edge admission must answer from does not exist"
             )
         })?;
-    let declared = emitted_population_paths_from_manifest(manifest);
+    let declared = manifest::emitted_population_paths_from_manifest(manifest_text);
     let mut basenames = BTreeSet::new();
     let mut modules = im::Vector::new();
     for path in declared.iter() {
@@ -529,32 +524,27 @@ fn normalize_generated_source_attempt(
     }
 }
 
-/// THE ONE WAY a boundary outcome is rendered from the partition a change AUTHORS: fold the rows
-/// the change declared (through the host bridge, `emitted_tree_packages`, which asks the model over
-/// the corpus `declared_partition_corpus_roots` projects) and hand them to the renderer that takes
-/// rows as input. EVERY surface that must write or adjudicate a partition crate's `lib.rs` or
-/// `Cargo.toml` goes through here — the partition-generation move above, and the built seed's own
-/// `--emit-partition-crates` producer in `partition_crate_boundary_host`.
-///
-/// WHY NOT THE COMPILED-IN ROWS. `stage0_crate_boundary_emit_outcome()` renders from the snapshot
-/// `gunbc.stage0.stage0_crate_partition_generated` that the RUNNING binary was built with, which on
-/// a change that authors a row is the PREDECESSOR's partition: the new module is invisible to it, so
-/// it reports no divergence for the crate root that has to gain that module, the round installs
-/// nothing there, and the stage build then fails with E0432 on `crate::<new_module>`. srv1's
-/// `ppe-16373` observed exactly that (`boundary=0` at `stage_scope_decided`, then
-/// `round.rebuild_from_installed` refusing). A reader that must answer "what does THIS change's
-/// partition need the tree to hold" can never be answered from a snapshot of the last one.
-pub(crate) fn boundary_outcome_from_declared_partition(
+/// The linked partition can predate a module added by this checkout. Both
+/// the check and the writer take their rows from the same source as emission.
+pub(super) fn boundary_outcome_from_declared_partition(
     workspace: &Path,
-) -> Result<crate::v1_compiler_stage0_crates::Stage0CrateBoundaryEmitOutcome, String> {
+) -> Result<Rc<im::Vector<Rc<TextFile>>>, String> {
+    use crate::v1_compiler_stage0_crates::{
+        partition_crate_boundary_emit_outcome_over, stage0_foundation_runtime_dependencies,
+        Stage0CrateBoundaryEmitOutcome::{
+            Stage0CrateBoundaryEmitOk, Stage0CrateBoundaryEmitRefused,
+        },
+    };
     let packages = emitted_tree_packages(workspace)?;
-    Ok(
-        (*crate::v1_compiler_stage0_crates::partition_crate_boundary_emit_outcome_over(
-            packages.rows.clone(),
-            crate::v1_compiler_stage0_crates::stage0_foundation_runtime_dependencies(),
-        ))
-        .clone(),
+    match partition_crate_boundary_emit_outcome_over(
+        packages.rows.clone(),
+        stage0_foundation_runtime_dependencies(),
     )
+    .as_ref()
+    {
+        Stage0CrateBoundaryEmitOk { files } => Ok(files.clone()),
+        Stage0CrateBoundaryEmitRefused { cause } => Err(format!("{cause:?}")),
+    }
 }
 
 /// The diagnostic line for the cgroup at `dir`, under `mount_root`.

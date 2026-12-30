@@ -35,12 +35,10 @@ fn usage(edges: &[(EdgeKind, &str, i64)]) -> Rc<BindingUsage> {
 
 fn movable(binding: Rc<BindingUsage>) -> bool {
     let proof = Rc::new(OwnershipProof {
-        func_name: "fixture".into(),
         bindings: Rc::new(im::hashmap! { "item".into() => binding }),
-        decisions: Rc::new(im::Vector::new()),
-        fold_acc_unwrap: Rc::new(im::Vector::new()),
+        param_names: Rc::new(im::ordset! { "item".into() }),
     });
-    build_movable_set(proof, Rc::new(im::ordset! { "item".into() })).contains("item")
+    build_movable_set(proof).contains("item")
 }
 
 #[test]
@@ -95,10 +93,18 @@ fn authored_constructor_orders_emit_clones() {
              Item {{ child: item.child, text: item.text, other: item.other }} }} }}"
         );
         let result = compile_sources(
-            Rc::new(im::vector![Rc::new(SourceFile {
-                path: "move_probe.dag".into(),
-                content: source
-            })]),
+            Rc::new(im::vector![
+                Rc::new(SourceFile {
+                    path: "dag/std/optional.dag".into(),
+                    content:
+                        "module std.optional\ntype Optional<T> = Absent | Present { value: T }\n"
+                            .into(),
+                }),
+                Rc::new(SourceFile {
+                    path: "move_probe.dag".into(),
+                    content: source
+                })
+            ]),
             RenderTarget::Rust,
         );
         assert!(

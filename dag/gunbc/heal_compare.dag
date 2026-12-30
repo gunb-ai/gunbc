@@ -58,7 +58,7 @@ fn heal_population(emitted_dir: String, hand: std.types.List<String>) -> HealPop
       if count(committed) == 0 {
         HealPopulationRefused { cause: "the committed generated population is empty" }
       } else {
-        match gunbc.heal_check.heal_read(path: gunbc.heal_check.heal_join_path(dir: emitted_dir, name: "generated.txt")) {
+        match gunbc.heal_check.heal_read(path: gunbc.heal_check.heal_join_path(dir: emitted_dir, name: gunbc.stage0.stage0_emitted_population_manifest.generated_roster_basename)) {
           gunbc.heal_check.HealReadAbsent { cause: why } => HealPopulationRefused { cause: concat("the emission wrote no generated roster: ", why) }
           gunbc.heal_check.HealReadBytes { content: roster } =>
             heal_compare_names(committed: committed, roster: gunbc.heal_check.heal_lines(text: roster), hand: retained)
@@ -137,10 +137,10 @@ fn heal_partition_modules(modules: std.types.List<String>) -> HealPartition {
 }
 
 fn heal_partition(emitted_dir: String) -> HealPartition {
-  match gunbc.heal_check.heal_read(path: gunbc.heal_check.heal_join_path(dir: emitted_dir, name: "partition.txt")) {
+  match gunbc.heal_check.heal_read(path: gunbc.heal_check.heal_join_path(dir: emitted_dir, name: gunbc.stage0.stage0_emitted_population_manifest.partition_roster_basename)) {
     gunbc.heal_check.HealReadBytes { content: c } => heal_partition_modules(modules: gunbc.heal_check.heal_lines(text: c))
     gunbc.heal_check.HealReadAbsent { cause: _ } =>
-      match gunbc.heal_check.heal_read(path: gunbc.heal_check.heal_join_path(dir: emitted_dir, name: "partition-unavailable.txt")) {
+      match gunbc.heal_check.heal_read(path: gunbc.heal_check.heal_join_path(dir: emitted_dir, name: gunbc.stage0.stage0_emitted_population_manifest.partition_unavailable_basename)) {
         gunbc.heal_check.HealReadBytes { content: c } => HealPartitionUnavailable { reason: std.algebra.trim(s: c) }
         gunbc.heal_check.HealReadAbsent { cause: why } => HealPartitionUnavailable { reason: concat("the emission wrote neither partition roster: ", why) }
       }
@@ -261,8 +261,6 @@ fn heal_artifact_findings() -> std.types.List<gunbc.heal_check.HealFinding> {
 
 type HealBoundaryReport = HealBoundaryDivergent { paths: std.types.List<String> } | HealBoundaryUnreadable { cause: String }
 
-data heal_partition_boundary_schema: String = "gunbc.partition_boundary_report.v1"
-
 fn heal_last_line(text: String) -> String {
   fold(gunbc.heal_check.heal_lines(text: text), init: "", f: fn(acc, l) { if l != "" { l } else { acc } })
 }
@@ -292,11 +290,12 @@ fn heal_json_member_string(v: extdeps.languages.json.emit.JsonValue, key: String
 }
 
 fn heal_partition_boundary_report(stdout: String) -> HealBoundaryReport {
+  let schema = gunbc.stage0.stage0_emitted_population_manifest.partition_boundary_report_schema
   match extdeps.languages.json.parse.parse_json_document(s: heal_last_line(text: stdout)) {
     extdeps.languages.json.parse.JsonDocumentUnreadable { gap: g } => HealBoundaryUnreadable { cause: concat("the boundary report did not parse: ", extdeps.languages.json.parse.json_document_gap_text(gap: g)) }
     extdeps.languages.json.parse.JsonDocumentParsed { value: v } =>
-      if heal_json_member_string(v: v, key: "schema") != heal_partition_boundary_schema {
-        HealBoundaryUnreadable { cause: concat("the boundary report does not carry the schema ", heal_partition_boundary_schema) }
+      if heal_json_member_string(v: v, key: "schema") != schema {
+        HealBoundaryUnreadable { cause: concat("the boundary report does not carry the schema ", schema) }
       } else {
         match extdeps.languages.json.parse.json_object_unique_member(v: v, key: "divergent") {
           extdeps.languages.json.parse.JsonMemberFound { value: d } =>

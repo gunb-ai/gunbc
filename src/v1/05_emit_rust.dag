@@ -2626,46 +2626,6 @@ fn build_shared_types(type_summaries: v1.compiler.infer_emit_info.TypeSummaryInd
   v1.compiler.infer_emit_info.SharedTypes { leaf_shared: leaf_with_containers, identity_shared: identity_with_containers, type_decl_items: type_decl_items, inconsistent_leaves: inconsistent_leaves, representation_keys: representation_keys, disagreeing_leaves: disagreeing_leaves }
 }
 
-type OwnershipProofEntry {
-  name: String
-  proof: v1.compiler.ownership.OwnershipProof
-  param_names: Set<String>
-}
-
-type OwnershipBuildResult {
-  ownership_index: Map<String, Set<String>>
-  moved_argument_index: Map<String, Set<Int>>
-  read_only_params_index: Map<String, Set<String>>
-}
-
-fn build_ownership_results(modules: List<v1.compiler.infer_items.TypedModule>) -> OwnershipBuildResult {
-  let callable_set = modules |> fold(init: empty_set(), f: (acc, m) =>
-    m.items |> filter(item => item.body != Absent) |> fold(init: acc, f: (inner, item) =>
-      set_union(inner, v1.compiler.ownership.collect_callable_refs(texpr: item.body.value, si: m.type_env.source_indices))
-    )
-  )
-  let proofs = modules |> flat_map(m =>
-    m.items |> filter(item => item.body != Absent) |> map(item =>
-      let pnames = item.params |> fold(init: empty_set(), f: (acc, p) =>
-        set_insert(acc, v1.std.core.param_node_name_at(n: p, source_indices: m.type_env.source_indices))
-      )
-      let si = m.type_env.source_indices
-      let qualified = concat(v1.std.core.authored_name_at(source_indices: si, node: m.module), ".", v1.std.core.authored_name_at(source_indices: si, node: item))
-      OwnershipProofEntry { name: qualified, proof: v1.compiler.ownership.analyze_ownership(func_name: v1.std.core.authored_name_at(source_indices: si, node: item), params: item.params, body: item.body.value, si: si), param_names: pnames }
-    )
-  )
-  proofs |> fold(init: OwnershipBuildResult { ownership_index: empty_map(), moved_argument_index: empty_map(), read_only_params_index: empty_map() }, f: (acc, entry) =>
-    let read_only = if set_contains(callable_set, entry.proof.func_name) { empty_set() }
-      else { v1.compiler.ownership.build_read_only_params(proof: entry.proof, param_names: entry.param_names) }
-    let movable = v1.compiler.ownership.build_movable_set(proof: entry.proof, param_names: entry.param_names)
-    OwnershipBuildResult {
-      ownership_index: map_insert(acc.ownership_index, entry.name, movable),
-      moved_argument_index: map_insert(acc.moved_argument_index, entry.name, v1.compiler.ownership.build_moved_argument_occurrences(proof: entry.proof, param_names: entry.param_names, locals_admitted: true)),
-      read_only_params_index: map_insert(acc.read_only_params_index, entry.name, read_only)
-    }
-  )
-}
-
 type ReferenceDerivedNameOccurrence {
   name: String
   span: std.types.SourceSpan
@@ -2675,12 +2635,8 @@ fn reference_derived_name_occurrence(name: String, span: std.types.SourceSpan) -
   ReferenceDerivedNameOccurrence { name: name, span: span }
 }
 
-fn reference_derived_span_is_narrower(candidate: std.types.SourceSpan, current: std.types.SourceSpan) -> Bool {
-  candidate.file == current.file && (candidate.end - candidate.start) < (current.end - current.start)
-}
-
 fn reference_derived_span_spells_name(source_indices: Map<String, v1.std.core.NewlineIndex>, name: String, span: std.types.SourceSpan) -> Bool {
-  if span.end <= span.start { false } else {
+  if span.end <= span.start || span.end - span.start != string_length(s: name) { false } else {
     match map_get(source_indices, span.file) {
       Present { value: index } => v1.std.core.source_text_at(index: index, span: span) == name
       Absent => false
@@ -2690,18 +2646,10 @@ fn reference_derived_span_spells_name(source_indices: Map<String, v1.std.core.Ne
 
 fn reference_derived_occurrence_index(entries: List<ReferenceDerivedNameOccurrence>, source_indices: Map<String, v1.std.core.NewlineIndex>) -> Map<String, std.types.SourceSpan> {
   fold(entries, init: empty_map(), f: (acc, e) =>
-    if !reference_derived_span_spells_name(source_indices: source_indices, name: e.name, span: e.span) {
+    if map_contains_key(acc, e.name) || !reference_derived_span_spells_name(source_indices: source_indices, name: e.name, span: e.span) {
       acc
     } else {
-      match map_get(acc, e.name) {
-        Present { value: current } =>
-          if reference_derived_span_is_narrower(candidate: e.span, current: current) {
-            map_insert(acc, e.name, e.span)
-          } else {
-            acc
-          }
-        Absent => map_insert(acc, e.name, e.span)
-      }
+      map_insert(acc, e.name, e.span)
     }
   )
 }
@@ -2739,10 +2687,6 @@ fn v1_map_key_seed_type_exprs(modules: List<v1.compiler.infer_items.TypedModule>
   concat(declaration_field_exprs, signature_exprs)
 }
 
-fn merged_module_source_indices(modules: List<v1.compiler.infer_items.TypedModule>) -> Map<String, v1.std.core.NewlineIndex> {
-  modules |> fold(init: empty_map(), f: (acc, m) => map_merge(acc, m.type_env.source_indices))
-}
-
 type EmitRustContext {
   emit_info: v1.compiler.infer_emit_info.EmitGraphInfo
   registry: Map<String, v1.compiler.infer_items.ItemInfo>
@@ -2761,9 +2705,8 @@ fn build_emit_rust_context(typed: v1.compiler.infer_items.ResolvedGraph, declara
     Present { value: built } => v1.compiler.infer.emit_graph_info_from_declarations(modules: typed.modules, built: built)
     Absent => v1.compiler.infer.build_emit_graph_info(modules: typed.modules, registry: typed.item_registry)
   }
-  let ownership = build_ownership_results(modules: typed.modules)
   let shared = build_shared_types(type_summaries: base_info.value_refs.type_summaries, recursive_type_set: base_info.recursive_type_set, target: v1.compiler.artifact.Rust, type_decl_items: base_info.type_decl_items)
-  let closure_source_indices = merged_module_source_indices(modules: typed.modules)
+  let closure_source_indices = v1.compiler.infer_items.graph_source_indices(typed: typed)
   let clone_bounded = v1.compiler.trait_derive_emit.v1_clone_bounded_type_params(
     type_decl_items: base_info.type_decl_items,
     source_indices: closure_source_indices
@@ -2790,47 +2733,21 @@ fn build_emit_rust_context(typed: v1.compiler.infer_items.ResolvedGraph, declara
   let map_key_bound_build = v1_fn_map_key_bound_table(fn_decl_items: base_info.fn_decl_items, fn_leaf_identity: base_info.fn_decl_leaf_identity, forwarding: call_forwarding, type_decl_items: base_info.type_decl_items, type_bounds: map_key_bounded, source_indices: closure_source_indices)
   let equality_bound_build = v1_fn_equality_bound_table(fn_decl_items: base_info.fn_decl_items, fn_leaf_identity: base_info.fn_decl_leaf_identity, forwarding: call_forwarding, source_indices: closure_source_indices)
   let bound_fixpoint_refusals = concat(map_key_bound_build.refusals, equality_bound_build.refusals)
-  let emit_info = v1.compiler.infer_emit_info.EmitGraphInfo {
-    value_refs: base_info.value_refs,
-    type_decl_items: base_info.type_decl_items,
+  let emit_info = with(base_info, {
     data_variant_wire_spellings: build_data_variant_wire_spellings(modules: typed.modules, data_items: data_items, module_index: module_index),
-    fn_decl_items: base_info.fn_decl_items,
-    fn_decl_identity_items: base_info.fn_decl_identity_items,
-    fn_decl_leaf_identity: base_info.fn_decl_leaf_identity,
     fn_map_key_bounds: map_key_bound_build.table,
     fn_equality_bounds: equality_bound_build.table,
     fn_call_forwarding: call_forwarding,
-    fn_call_forwarding_sites: [],
     fn_constructor_tag_bounds: ctor_tag_bounds,
     fn_ctor_tag_operand_table: ctor_tag_operands,
     constructor_tag_impl_types: ctor_tag_impl_types,
     constructor_tag_impl_refusals: concat(ctor_tag_impl_refusals, bound_fixpoint_refusals),
-    fn_constructor_tag_params: [],
-    fn_ctor_tag_operand_types: [],
-    recursive_type_set: base_info.recursive_type_set,
-    fielded_variants: base_info.fielded_variants,
-    positional_payload_variants: base_info.positional_payload_variants,
     shared_types: shared,
-    ownership_index: ownership.ownership_index,
-    moved_argument_index: ownership.moved_argument_index,
-    movable: empty_set(),
-    moved_argument_occurrences: empty_set(),
-    owned_bindings: empty_set(),
-    read_only_params_index: ownership.read_only_params_index,
-    read_only_params: empty_set(),
     clone_bounded_type_params: clone_bounded,
     map_key_required_type_names: map_key_required,
     clone_impl_required_type_params: clone_impl_required,
-    map_key_bounded_type_params: map_key_bounded,
-        fn_generic_param_names: base_info.fn_generic_param_names,
-    fn_type_env: base_info.fn_type_env,
-    fn_return_type: none,
-    expected_type: none,
-    tco_cursor_params: [],
-    tco_cursor_tails: empty_map(),
-    trmc_out: false,
-    dying_base_sites: empty_map()
-  }
+    map_key_bounded_type_params: map_key_bounded
+  })
   let registry = typed.item_registry
   let anonymous_record_diags = typed.modules |> flat_map(tm => tm.items |> flat_map(item => ambiguous_anonymous_record_literal_diagnostics(n: item, type_summaries: emit_info.value_refs.type_summaries, source_indices: tm.type_env.source_indices, module_name: v1.std.core.authored_name_at(source_indices: tm.type_env.source_indices, node: tm.module))))
   let effectful_recursion_diags = typed.modules |> flat_map(tm => effectful_self_recursion_diagnostics(tm: tm, registry: registry))
@@ -3171,31 +3088,57 @@ fn emit_shared_codec_impls_module(type_decl_items: v1.compiler.infer_emit_info.T
   v1.std.core.TextFile { path: concat(rust_source_root(), "shared_codec_impls", rust_source_ext()), content: v1.compiler.trait_derive_emit.v1_shared_codec_impls_source(type_decl_items: type_decl_items, source_indices: source_indices) }
 }
 
+type ModuleReferenceSurface {
+  value_occurrences: List<ReferenceDerivedNameOccurrence>
+  type_names: List<String>
+  candidates: List<std.repair_input_origin.RepairInputOriginCandidate>
+}
+
+fn module_reference_surface(
+  rows: List<ItemTypeSurfaceRow>,
+  module_name: String,
+  unlisted: List<ReferenceDerivedNameOccurrence>,
+  emit_info: v1.compiler.infer_emit_info.EmitGraphInfo,
+  source_indices: Map<String, v1.std.core.NewlineIndex>,
+  shared_types: v1.compiler.infer_emit_info.SharedTypes
+) -> ModuleReferenceSurface {
+  let refs = emit_info.value_refs
+  let values = rows |> flat_map(row => collect_value_ref_occurrences(n: row.item, source_indices: source_indices, type_summaries: refs.type_summaries, variant_to_enum: refs.variant_to_enum))
+  let types = v1.compiler.emit_core_support.unique_strings(items: rows |> flat_map(row =>
+    collect_item_emit_surface_names(item: row.item, source_indices: source_indices, signature_names: row.names, emit_info: emit_info)))
+  let rendered = rows |> flat_map(row =>
+    collect_item_realized_surface_names(item: row.item, shared_types: shared_types, source_indices: source_indices, emit_info: emit_info))
+  ModuleReferenceSurface {
+    value_occurrences: values,
+    type_names: types,
+    candidates: std.repair_input_origin.repair_input_origin_candidates(
+      emitting_module: module_name,
+      unlisted_type_names: unlisted |> map(e => e.name),
+      value_reference_names: v1.compiler.emit_core_support.unique_strings(items: values |> map(e => e.name)),
+      item_emit_surface_names: types,
+      field_import_surface_names: collect_items_field_import_surface_names(surface_names: types, emit_info: emit_info),
+      variant_payload_surface_names: expand_variant_payload_struct_imports(names: types, type_summaries: refs.type_summaries, variant_to_enum: refs.variant_to_enum),
+      rendered_type_surface_names: v1.compiler.emit_core_support.unique_strings(items: rendered),
+    )
+  }
+}
+
 fn module_reference_candidate_names(typed_module: v1.compiler.infer_items.TypedModule, ctx: EmitRustContext) -> List<String> {
-  let source_indices = typed_module.type_env.source_indices
-  let emit_info = ctx.emit_info
-  let this_module_name = v1.std.core.authored_name_at(source_indices: source_indices, node: typed_module.module)
-  let items = typed_module.items
-  let value_names = v1.compiler.emit_core_support.unique_strings(items: items |> flat_map(item => collect_value_ref_names(n: item, source_indices: source_indices, type_summaries: emit_info.value_refs.type_summaries, variant_to_enum: emit_info.value_refs.variant_to_enum)))
-  let item_emit_surface_names = items |> flat_map(item => collect_item_emit_surface_names(item: item, source_indices: source_indices, signature_names: collect_item_type_surface_names(item: item, source_indices: source_indices), emit_info: emit_info))
-  let type_surface_names = v1.compiler.emit_core_support.unique_strings(items: item_emit_surface_names)
-  let field_surface_names = collect_items_field_import_surface_names(surface_names: item_emit_surface_names, emit_info: emit_info)
-  let variant_payload_structs = expand_variant_payload_struct_imports(names: type_surface_names, type_summaries: emit_info.value_refs.type_summaries, variant_to_enum: emit_info.value_refs.variant_to_enum)
-  let realized_surface_names = v1.compiler.emit_core_support.unique_strings(items: items |> flat_map(item => collect_item_realized_surface_names(item: item, shared_types: emit_info.shared_types, source_indices: source_indices, emit_info: emit_info)))
-  let unlisted_type_name_entries = match map_get(ctx.unlisted_type_names_by_module, this_module_name) {
+  let si = typed_module.type_env.source_indices
+  let module_name = v1.std.core.authored_name_at(source_indices: si, node: typed_module.module)
+  let unlisted = match map_get(ctx.unlisted_type_names_by_module, module_name) {
     Present { value: v } => v
     Absent => []
   }
-  let origin_candidates = std.repair_input_origin.repair_input_origin_candidates(
-    emitting_module: this_module_name,
-    unlisted_type_names: unlisted_type_name_entries |> map(e => e.name),
-    value_reference_names: value_names,
-    item_emit_surface_names: type_surface_names,
-    field_import_surface_names: field_surface_names,
-    variant_payload_surface_names: variant_payload_structs,
-    rendered_type_surface_names: realized_surface_names,
+  let surface = module_reference_surface(
+    rows: typed_module.items |> map(item => collect_item_type_surface(item: item, source_indices: si)),
+    module_name: module_name,
+    unlisted: unlisted,
+    emit_info: ctx.emit_info,
+    source_indices: si,
+    shared_types: ctx.emit_info.shared_types
   )
-  v1.compiler.emit_core_support.unique_strings(items: std.repair_input_origin.repair_input_origin_compatibility_names(candidates: origin_candidates))
+  v1.compiler.emit_core_support.unique_strings(items: std.repair_input_origin.repair_input_origin_compatibility_names(candidates: surface.candidates))
     |> filter(name => !reference_is_host_realized_builtin(name: name))
 }
 
@@ -3509,16 +3452,6 @@ fn collect_value_ref_occurrences(n: v1.std.core.Node, source_indices: Map<String
   concat(self_occurrences, concat(pattern_occurrences, concat(list_fields, opt_fields)))
 }
 
-fn collect_value_ref_names(n: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>, type_summaries: v1.compiler.infer_emit_info.TypeSummaryIndex, variant_to_enum: Map<String, String>) -> List<String> {
-  collect_value_ref_occurrences(n: n, source_indices: source_indices, type_summaries: type_summaries, variant_to_enum: variant_to_enum) |> map(e => e.name)
-}
-
-type ItemTypeSurface {
-  names: List<String>
-  occurrences: List<v1.compiler.infer_emit_info.TypeSurfaceOccurrence>
-  signature_occurrences: List<v1.compiler.infer_emit_info.TypeSurfaceOccurrence>
-}
-
 type ItemTypeSurfaceRow {
   item: v1.std.core.Node
   names: List<String>
@@ -3526,7 +3459,7 @@ type ItemTypeSurfaceRow {
   signature_occurrences: List<v1.compiler.infer_emit_info.TypeSurfaceOccurrence>
 }
 
-fn collect_item_type_surface(item: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> ItemTypeSurface {
+fn collect_item_type_surface(item: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> ItemTypeSurfaceRow {
   let from_ann = match item.type_annotation {
     Present { value: t } => v1.compiler.infer_emit_info.collect_type_node_import_surface_occurrences(n: t, applied_argument: false, source_indices: source_indices)
     Absent => []
@@ -3539,23 +3472,14 @@ fn collect_item_type_surface(item: v1.std.core.Node, source_indices: Map<String,
     _ => []
   }
   let use_walks = item.uses |> map(u => v1.compiler.infer_emit_info.collect_type_node_import_surface_occurrences(n: v1.std.core.resource_use_resource(n: u), applied_argument: false, source_indices: source_indices))
-  let names = concat(
-    v1.compiler.infer_emit_info.dedupe_nonempty_strings(from_ann |> map(o => o.name)),
-    concat(
-      param_walks |> flat_map(w => v1.compiler.infer_emit_info.dedupe_nonempty_strings(w |> map(o => o.name))),
-      concat(
-        v1.compiler.infer_emit_info.dedupe_nonempty_strings(from_inferred |> map(o => o.name)),
-        use_walks |> flat_map(w => v1.compiler.infer_emit_info.dedupe_nonempty_strings(w |> map(o => o.name)))
-      )
-    )
-  )
-  let shared_occurrences = concat(from_ann, concat(param_walks |> flat_map(w => w), concat(from_inferred, use_walks |> flat_map(w => w))))
-  { names: names, occurrences: shared_occurrences, signature_occurrences: concat(from_ann, param_walks |> flat_map(w => w)) }
-}
-
-fn collect_item_type_surface_names(item: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> List<String> {
-  let surface = collect_item_type_surface(item: item, source_indices: source_indices)
-  surface.names
+  let signature = concat(from_ann, param_walks |> flat_map(w => w))
+  let occurrences = concat(signature, concat(from_inferred, use_walks |> flat_map(w => w)))
+  ItemTypeSurfaceRow {
+    item: item,
+    names: occurrences |> map(o => o.name),
+    occurrences: occurrences,
+    signature_occurrences: signature
+  }
 }
 
 fn collect_item_type_surface_occurrences(item: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> List<v1.compiler.infer_emit_info.TypeSurfaceOccurrence> {
@@ -4022,11 +3946,6 @@ type ReferenceDerivedUseLinePlan {
   edges: List<gunbc.rust_emitted_edge.EmittedEdge>
 }
 
-type ReferenceDerivedProviderBinding {
-  name: String
-  provider_module: String
-}
-
 fn canonical_string_set(items: List<String>) -> List<String> {
   let presence = items |> fold(init: empty_map(), f: (acc, item) =>
     if item == "" { acc } else { map_insert(acc, item, true) }
@@ -4036,46 +3955,22 @@ fn canonical_string_set(items: List<String>) -> List<String> {
 
 fn reference_derived_use_line_plan(items: List<v1.std.core.Node>, item_type_surface_rows: List<ItemTypeSurfaceRow>, unlisted_type_names: List<ReferenceDerivedNameOccurrence>, this_module_name: String, emit_info: v1.compiler.infer_emit_info.EmitGraphInfo, registry: Map<String, v1.compiler.infer_items.ItemInfo>, local_type_names: List<String>, already_imported_names: List<String>, export_sets: Map<String, Map<String, Bool>>, typed_modules: List<v1.compiler.infer_items.TypedModule>, source_indices: Map<String, v1.std.core.NewlineIndex>, module_index: ModuleIndex, shared_types: v1.compiler.infer_emit_info.SharedTypes, emitted_source: String, applied_type_argument_names: List<String>) -> ReferenceDerivedUseLinePlan {
   {
-    let value_occurrences = items |> flat_map(item => collect_value_ref_occurrences(n: item, source_indices: source_indices, type_summaries: emit_info.value_refs.type_summaries, variant_to_enum: emit_info.value_refs.variant_to_enum))
-    let value_names = v1.compiler.emit_core_support.unique_strings(items: value_occurrences |> map(e => e.name))
-    let item_emit_surface_names = item_type_surface_rows |> flat_map(row => collect_item_emit_surface_names(item: row.item, source_indices: source_indices, signature_names: row.names, emit_info: emit_info))
-    let item_emit_surface_occurrences = item_type_surface_rows |> flat_map(row =>
-      collect_item_emit_surface_names(item: row.item, source_indices: source_indices, signature_names: row.names, emit_info: emit_info)
-        |> map(nm => reference_derived_name_occurrence(name: nm, span: row.item.span))
+    let surface = module_reference_surface(
+      rows: item_type_surface_rows,
+      module_name: this_module_name,
+      unlisted: unlisted_type_names,
+      emit_info: emit_info,
+      source_indices: source_indices,
+      shared_types: shared_types
     )
-    let type_surface_names = v1.compiler.emit_core_support.unique_strings(items: item_emit_surface_names)
-    let type_position_set = type_surface_names |> fold(init: empty_map(), f: (acc, nm) => map_insert(acc, nm, true))
-    let field_surface_occurrences = item_type_surface_rows |> flat_map(row =>
-      collect_items_field_import_surface_names(surface_names: collect_item_emit_surface_names(item: row.item, source_indices: source_indices, signature_names: row.names, emit_info: emit_info), emit_info: emit_info)
-        |> map(nm => reference_derived_name_occurrence(name: nm, span: row.item.span))
+    let type_position_set = v1.compiler.infer_sigs.build_name_set(names: surface.type_names)
+    let occurrence_index = reference_derived_occurrence_index(
+      entries: concat(unlisted_type_names, concat(surface.value_occurrences, signature_surface_occurrences(rows: item_type_surface_rows))),
+      source_indices: source_indices
     )
-    let field_surface_names = field_surface_occurrences |> map(e => e.name)
-    let variant_payload_occurrences = item_type_surface_rows |> flat_map(row =>
-      expand_variant_payload_struct_imports(names: v1.compiler.emit_core_support.unique_strings(items: collect_item_emit_surface_names(item: row.item, source_indices: source_indices, signature_names: row.names, emit_info: emit_info)), type_summaries: emit_info.value_refs.type_summaries, variant_to_enum: emit_info.value_refs.variant_to_enum)
-        |> map(nm => reference_derived_name_occurrence(name: nm, span: row.item.span))
-    )
-    let variant_payload_structs = variant_payload_occurrences |> map(e => e.name)
-    let realized_occurrences = items |> flat_map(item =>
-      collect_item_realized_surface_names(item: item, shared_types: shared_types, source_indices: source_indices, emit_info: emit_info)
-        |> map(nm => reference_derived_name_occurrence(name: nm, span: item.span))
-    )
-    let realized_surface_names = v1.compiler.emit_core_support.unique_strings(items: realized_occurrences |> map(e => e.name))
-    let token_precise_occurrences = concat(unlisted_type_names, value_occurrences)
-    let item_surface_occurrences = concat(item_emit_surface_occurrences, concat(field_surface_occurrences, concat(variant_payload_occurrences, realized_occurrences)))
-    let signature_position_occurrences = signature_surface_occurrences(rows: item_type_surface_rows)
-    let occurrence_index = reference_derived_occurrence_index(entries: concat(token_precise_occurrences, concat(item_surface_occurrences, signature_position_occurrences)), source_indices: source_indices)
     let emitted_source_tokens = rust_identifier_tokens(s: rust_qualified_segments_marked(s: rust_code_outside_string_literals(s: emitted_source)))
-    let emitted_source_token_set = emitted_source_tokens
-      |> fold(init: empty_map(), f: (acc, t) => map_insert(acc, t, true))
-    let origin_candidates = std.repair_input_origin.repair_input_origin_candidates(
-      emitting_module: this_module_name,
-      unlisted_type_names: unlisted_type_names |> map(e => e.name),
-      value_reference_names: value_names,
-      item_emit_surface_names: type_surface_names,
-      field_import_surface_names: field_surface_names,
-      variant_payload_surface_names: variant_payload_structs,
-      rendered_type_surface_names: realized_surface_names,
-    )
+    let emitted_source_token_set = v1.compiler.infer_sigs.build_name_set(names: emitted_source_tokens)
+    let origin_candidates = surface.candidates
     let surface_names = std.repair_input_origin.repair_input_origin_compatibility_names(candidates: origin_candidates)
     let qualified_leaves = surface_names |> filter(n => contains(n, ".")) |> map(n => v1.std.core.qualified_last_segment(name: n))
     let witness_names = emitted_source_tokens |> filter(token => rust_witness_parent_leaf(parent: token))
@@ -4087,44 +3982,50 @@ fn reference_derived_use_line_plan(items: List<v1.std.core.Node>, item_type_surf
       if nm == "" { [] } else { [nm] }
     )
     let local_variant_names = local_coproduct_variant_names(items: items, source_indices: source_indices)
-    let already = concat(already_imported_names, concat(local_type_names, concat(local_decl_names, local_variant_names)))
-      |> fold(init: empty_map(), f: (acc, nm) => map_insert(acc, nm, true))
+    let already = v1.compiler.infer_sigs.build_name_set(names: concat(already_imported_names, concat(local_type_names, concat(local_decl_names, local_variant_names))))
+    let module_entry = map_get(module_index.by_name, this_module_name)
     let rows = candidates |> flat_map(name =>
-      if v1.compiler.infer_types.emit_map_has(m: already, key: name) || (!rust_witness_parent_leaf(parent: name) && candidate_path_is_kernel_home(name: name, registry: registry, typed_modules: typed_modules, export_sets: export_sets, source_indices: source_indices, module_index: module_index)) {
+      if map_contains_key(already, name) || (!rust_witness_parent_leaf(parent: name) && candidate_path_is_kernel_home(name: name, registry: registry, typed_modules: typed_modules, export_sets: export_sets, source_indices: source_indices, module_index: module_index)) {
         []
       } else {
+        let in_type_position = map_contains_key(type_position_set, name)
+        let disposition = reference_derived_candidate_disposition(emit_info: emit_info, name: name, this_module_name: this_module_name, registry: registry, export_sets: export_sets, typed_modules: typed_modules, source_indices: source_indices, module_index: module_index, type_summaries: emit_info.value_refs.type_summaries, variant_to_enum: emit_info.value_refs.variant_to_enum, in_type_position: in_type_position)
+        let site = map_get(occurrence_index, name)
+        let occurrence = if site == none && in_type_position && disposition == gunbc.namespace_cut.reference_derived_candidate.CandidateLeafAmbiguous {
+          match module_entry {
+            Present { value: tm } => authored_type_reference_span(tm: tm, name: name)
+            Absent => none
+          }
+        } else { site }
         [gunbc.namespace_cut.reference_derived_candidate.ReferenceDerivedCandidateRow {
           module_name: this_module_name,
           name: name,
-          disposition: reference_derived_candidate_disposition(emit_info: emit_info, name: name, this_module_name: this_module_name, registry: registry, export_sets: export_sets, typed_modules: typed_modules, source_indices: source_indices, module_index: module_index, type_summaries: emit_info.value_refs.type_summaries, variant_to_enum: emit_info.value_refs.variant_to_enum, in_type_position: v1.compiler.infer_types.emit_map_has(m: type_position_set, key: name)),
-          occurrence: map_get(occurrence_index, name)
+          disposition: disposition,
+          occurrence: occurrence
         }]
       }
     )
-    let resolved = rows |> flat_map(r =>
-      match r.disposition {
-        gunbc.namespace_cut.reference_derived_candidate.CandidateSurvived { provider_module: provider } => [ReferenceDerivedProviderBinding { name: r.name, provider_module: provider }]
-        _ => []
-      }
-    )
     let grouped_seed: Map<String, List<String>> = empty_map()
-    let grouped = resolved |> fold(init: grouped_seed, f: (acc, b) =>
-      if b.provider_module == "" { acc } else {
-        let existing = match map_get(acc, b.provider_module) { Present { value: v } => v  Absent => [] }
-        map_insert(acc, b.provider_module, concat(existing, [b.name]))
+    let grouped = rows |> fold(init: grouped_seed, f: (acc, row) =>
+      match row.disposition {
+        gunbc.namespace_cut.reference_derived_candidate.CandidateSurvived { provider_module: provider } =>
+          if provider == "" { acc } else {
+            let names = match map_get(acc, provider) { Present { value: v } => v  Absent => [] }
+            map_insert(acc, provider, list_push(names, row.name))
+          }
+        _ => acc
       }
     )
-    let providers = sorted_map_keys(grouped)
-    let typed_lines = providers |> flat_map(provider =>
+    let plan_module_env = match module_entry {
+      Present { value: tm } => Present { value: tm.type_env }
+      Absent => none
+    }
+    let typed_lines = sorted_map_keys(grouped) |> flat_map(provider =>
       let names = canonical_string_set(items: match map_get(grouped, provider) { Present { value: v } => v  Absent => [] })
-      let plan_module_env = match map_get(module_index.by_name, this_module_name) {
-        Present { value: tm } => Present { value: tm.type_env }
-        Absent => none
-      }
       let block_lines = emit_specific_import_use_lines(import_module: provider, mod_name: gunbc.rust_emitted_edge.module_to_filename(name: provider), filtered_names: names, type_position_names: applied_type_argument_names, emit_info: emit_info, registry: registry, local_names: local_type_names, export_sets: export_sets, typed_modules: typed_modules, source_indices: source_indices, module_index: module_index, module_env: plan_module_env)
-      let emitted_here = block_lines |> flat_map(l => imported_names_in_use_line(line: l.text))
+      let emitted_here = v1.compiler.infer_sigs.build_name_set(names: block_lines |> flat_map(l => imported_names_in_use_line(line: l.text)))
       let fallback = names |> flat_map(nm =>
-        if (emitted_here |> any(e => e == nm)) || (v1.compiler.infer_emit_info.is_known_variant(variant_to_enum: emit_info.value_refs.variant_to_enum, name: nm) && !v1.compiler.infer_types.emit_map_has(m: type_position_set, key: nm)) {
+        if map_contains_key(emitted_here, nm) || (v1.compiler.infer_emit_info.is_known_variant(variant_to_enum: emit_info.value_refs.variant_to_enum, name: nm) && !map_contains_key(type_position_set, nm)) {
           []
         } else if provider_proven_exports_symbol(name: nm, provider_module: provider, export_sets: export_sets, typed_modules: typed_modules, source_indices: source_indices, module_index: module_index) {
           [RustUseLine { target_module: gunbc.rust_emitted_edge.module_to_filename(name: provider), text: concat(rust_visibility_prefix(), concat("use crate::", concat(gunbc.rust_emitted_edge.module_to_filename(name: provider), concat("::", concat(emit_import_name(owner_module: provider, n: nm, registry: registry), ";"))))) }]
@@ -4136,7 +4037,7 @@ fn reference_derived_use_line_plan(items: List<v1.std.core.Node>, item_type_surf
     )
     let lines = typed_lines |> map(l => l.text)
     let qualified_rows = qualified_type_reference_rows(emit_info: emit_info, names: std.repair_input_origin.qualified_item_emit_surface_compatibility_names(candidates: origin_candidates) |> filter(nm => v1.compiler.infer_types.emit_map_has(m: emitted_source_token_set, key: v1.std.core.qualified_last_segment(name: nm))), this_module_name: this_module_name, registry: registry, export_sets: export_sets, typed_modules: typed_modules, source_indices: source_indices, module_index: module_index)
-    let rebound_rows = match map_get(module_index.by_name, this_module_name) {
+    let rebound_rows = match module_entry {
       Present { value: tm } => {
         let rebound_occurrences = items |> flat_map(item => signature_leaves_bound_to_another_declaration_occurrences(item: item, env: tm.type_env))
         let rebound_index = reference_derived_occurrence_index(entries: rebound_occurrences, source_indices: source_indices)
@@ -4181,6 +4082,22 @@ fn bare_type_reference_bound_to_another_declaration(n: v1.std.core.Node, env: v1
         }
       Absent => false
     }
+  }
+}
+
+fn authored_type_reference_span(tm: v1.compiler.infer_items.TypedModule, name: String) -> std.types.SourceSpan? {
+  match tm.occurrence_transport {
+    Absent => none
+    Present { value: transport } =>
+      let authored = transport.index.entries |> fold(init: empty_map(), f: (ids, e) =>
+        if e.projection.authored_name == name { map_insert(ids, e.projection.occurrence, true) } else { ids })
+      transport.references
+        |> filter(r => r.category == std.occurrence_identity.TypeOccurrence
+          && map_contains_key(authored, r.occurrence)
+          && r.diagnostic_span.file == tm.module.span.file
+          && reference_derived_span_spells_name(source_indices: tm.type_env.source_indices, name: name, span: r.diagnostic_span))
+        |> map(r => r.diagnostic_span)
+        |> first
   }
 }
 
@@ -4321,9 +4238,10 @@ fn emit_module_full_with_dispositions(typed_module: v1.compiler.infer_items.Type
 
 fn emit_module_full(typed_module: v1.compiler.infer_items.TypedModule, registry: Map<String, v1.compiler.infer_items.ItemInfo>, emit_info: v1.compiler.infer_emit_info.EmitGraphInfo, shared_types: v1.compiler.infer_emit_info.SharedTypes, svc_module_map: Map<String, String>, data_items: Map<String, v1.std.core.Node>, export_sets: Map<String, Map<String, Bool>>, typed_modules: List<v1.compiler.infer_items.TypedModule>, module_index: ModuleIndex, unlisted_type_names: List<ReferenceDerivedNameOccurrence>) -> ModuleEmission {
   let m = typed_module.module
+  let module_imports = v1.std.core.module_imports(n: m)
   let scope = v1.compiler.emit.module_emit_scope(typed_module: typed_module)
   let emit_info = v1.compiler.infer_emit_info.emit_info_with_fn_type_context(emit_info: emit_info, generic_param_names: emit_info.fn_generic_param_names, env: scope.type_env)
-  let module_contract_imports = contracts_imports_for_module(module_name: v1.compiler.infer_env.authored_name(env: scope.type_env, node: m), typed_modules: typed_modules, source_indices: scope.type_env.source_indices, module_index: module_index)
+  let module_contract_imports = contracts_imports_for_module(module_name: scope.module_name, typed_modules: typed_modules, source_indices: scope.type_env.source_indices, module_index: module_index)
   let phantom_zst_marker_list = collect_phantom_zst_markers(items: typed_module.items, env: scope.type_env, emit_info: emit_info)
   let scoped_data_items = augment_scoped_data_item_index_with_imports(
     scoped: build_scoped_data_item_index(typed_module: typed_module, data_items: data_items),
@@ -4331,7 +4249,7 @@ fn emit_module_full(typed_module: v1.compiler.infer_items.TypedModule, registry:
     source_indices: scope.type_env.source_indices,
     data_items: data_items
   )
-  let prelude_imported_names = v1.std.core.module_imports(n: m)
+  let prelude_imported_names = module_imports
     |> flat_map(imp => v1.std.core.import_specific_names_at(n: imp, source_indices: scope.type_env.source_indices))
   let local_type_names = concat(
     typed_module.items
@@ -4343,10 +4261,8 @@ fn emit_module_full(typed_module: v1.compiler.infer_items.TypedModule, registry:
       |> map(item => v1.compiler.infer_env.authored_name(env: scope.type_env, node: item)),
     phantom_zst_marker_owed_names(markers: phantom_zst_marker_list)
   )
-  let this_module_name = v1.compiler.infer_env.authored_name(env: scope.type_env, node: m)
   let item_type_surface_rows = typed_module.items |> map(item =>
-    let surface = collect_item_type_surface(item: item, source_indices: scope.type_env.source_indices)
-    ItemTypeSurfaceRow { item: item, names: surface.names, occurrences: surface.occurrences, signature_occurrences: surface.signature_occurrences })
+    collect_item_type_surface(item: item, source_indices: scope.type_env.source_indices))
   let applied_type_argument_names = v1.compiler.emit_core_support.unique_strings(items: item_type_surface_rows
     |> flat_map(row =>
       let from_decl_children = if v1.compiler.emit_core_support.is_type_def_item(item: row.item) {
@@ -4357,10 +4273,10 @@ fn emit_module_full(typed_module: v1.compiler.infer_items.TypedModule, registry:
     |> map(occurrence => occurrence.name))
   let wire = emission_wire_context(tm: typed_module, module_index: module_index, source_indices: scope.type_env.source_indices)
   let item_fragments = typed_module.items
-    |> map(item => emit_typed_item(item: item, module_name: v1.compiler.infer_env.authored_name(env: scope.type_env, node: m), registry: registry, scope: scope, shared_types: shared_types, emit_info: emit_info, wire: wire, data_items: scoped_data_items, module_items: v1.std.core.module_items(n: m), imports: module_contract_imports, export_sets: export_sets, typed_modules: typed_modules, module_index: module_index, svc_module_map: svc_module_map))
+    |> map(item => emit_typed_item(item: item, module_name: scope.module_name, registry: registry, scope: scope, shared_types: shared_types, emit_info: emit_info, wire: wire, data_items: scoped_data_items, module_items: v1.std.core.module_items(n: m), imports: module_contract_imports, export_sets: export_sets, typed_modules: typed_modules, module_index: module_index, svc_module_map: svc_module_map))
   let items_str = item_fragments |> join(separator: "\n\n")
-  let prelude = emit_prelude(module_name: this_module_name)
-  let rendered_imports = emit_imports(imports: v1.std.core.module_imports(n: m), emit_info: emit_info, registry: registry, local_names: local_type_names, export_sets: export_sets, typed_modules: typed_modules, source_indices: scope.type_env.source_indices, module_index: module_index, supplement_items: typed_module.items, module_env: Present { value: scope.type_env }, from_module: gunbc.rust_emitted_edge.rust_module_emit_filename(module_name: this_module_name), applied_type_argument_names: applied_type_argument_names)
+  let prelude = emit_prelude(module_name: scope.module_name)
+  let rendered_imports = emit_imports(imports: module_imports, emit_info: emit_info, registry: registry, local_names: local_type_names, export_sets: export_sets, typed_modules: typed_modules, source_indices: scope.type_env.source_indices, module_index: module_index, supplement_items: typed_module.items, module_env: Present { value: scope.type_env }, from_module: gunbc.rust_emitted_edge.rust_module_emit_filename(module_name: scope.module_name), applied_type_argument_names: applied_type_argument_names)
   let imports_str = rendered_imports.text
   let dag_import_lines = if imports_str == "" { [] } else { imports_str |> split(delimiter: "\n") }
   let already_imported_names = concat(
@@ -4371,7 +4287,7 @@ fn emit_module_full(typed_module: v1.compiler.infer_items.TypedModule, registry:
       items: typed_module.items,
       item_type_surface_rows: item_type_surface_rows,
       unlisted_type_names: unlisted_type_names,
-      this_module_name: v1.compiler.infer_env.authored_name(env: scope.type_env, node: m),
+      this_module_name: scope.module_name,
       registry: registry,
       emit_info: emit_info,
       local_type_names: local_type_names,
@@ -4388,10 +4304,10 @@ fn emit_module_full(typed_module: v1.compiler.infer_items.TypedModule, registry:
   let merged_import_lines = dedupe_rust_import_lines(lines: concat(dag_import_lines, reference_use_lines))
   let merged_imports = merged_import_lines |> join(separator: "\n")
   let imports_section = if merged_imports == "" { "" } else { concat("\n", merged_imports) }
-  let this_mod_filename = gunbc.rust_emitted_edge.module_to_filename(name: v1.compiler.infer_env.authored_name(env: scope.type_env, node: m))
-  let this_mod_endpoint = gunbc.rust_emitted_edge.rust_module_emit_filename(module_name: v1.compiler.infer_env.authored_name(env: scope.type_env, node: m))
+  let this_mod_filename = gunbc.rust_emitted_edge.module_to_filename(name: scope.module_name)
+  let this_mod_endpoint = gunbc.rust_emitted_edge.rust_module_emit_filename(module_name: scope.module_name)
   let all_svc_names = typed_module.items |> flat_map(item =>
-    match v1.compiler.emit.lookup_item_by_identity(registry: registry, id: (v1.std.core.DeclaredCallableIdentity { owner_module_path: v1.compiler.infer_env.authored_name(env: scope.type_env, node: m), decl_name: v1.compiler.infer_env.authored_name(env: scope.type_env, node: item) })) {
+    match v1.compiler.emit.lookup_item_by_identity(registry: registry, id: (v1.std.core.DeclaredCallableIdentity { owner_module_path: scope.module_name, decl_name: v1.compiler.infer_env.authored_name(env: scope.type_env, node: item) })) {
       Present { value: info } => info.service_names
       Absent => []
     }
@@ -4412,26 +4328,26 @@ fn emit_module_full(typed_module: v1.compiler.infer_items.TypedModule, registry:
   let local_enum_uses = typed_module.items
     |> filter(item => v1.compiler.emit_core_support.is_type_def_item(item: item) && v1.compiler.infer_types.is_coproduct_type(n: item)
       && !declaration_is_grounded_coproduct_native_alias(module_path: scope.type_env.module_path, decl_name: v1.compiler.infer_env.authored_name(env: scope.type_env, node: item))
-      && !rust_declaration_realizes_as_native_alias(module_path: v1.compiler.infer_env.authored_name(env: scope.type_env, node: m), decl_name: v1.compiler.infer_env.authored_name(env: scope.type_env, node: item))
+      && !rust_declaration_realizes_as_native_alias(module_path: scope.module_name, decl_name: v1.compiler.infer_env.authored_name(env: scope.type_env, node: item))
       && rust_kernel_grounded_type_decl(module_name: scope.module_name, item_text: v1.compiler.infer_env.authored_name(env: scope.type_env, node: item)) == none)
     |> map(item => concat("use self::", v1.compiler.infer_env.authored_name(env: scope.type_env, node: item), "::*;"))
   let coproduct_wire_contract_validations = emit_coproduct_wire_contract_validations(wire: wire)
   let coproduct_wire_contract_validation_section = if coproduct_wire_contract_validations == "" { "" } else { concat(coproduct_wire_contract_validations, "\n\n") }
   let local_uses_str = if local_enum_uses |> count == 0 { "" }
     else { concat("\n", local_enum_uses |> join(separator: "\n")) }
-  let ctor_tag_refusal_owner = concat(" instantiated at ", v1.compiler.infer_env.authored_name(env: scope.type_env, node: m), ".")
+  let ctor_tag_refusal_owner = concat(" instantiated at ", scope.module_name, ".")
   let ctor_tag_refusal_lines = emit_info.constructor_tag_impl_refusals |> filter(r => string_contains(s: r, pattern: ctor_tag_refusal_owner)) |> map(r => concat("compile_error!(\"", r, "\");"))
   let ctor_tag_refusal_section = if ctor_tag_refusal_lines |> count == 0 { "" } else { concat("\n\n", ctor_tag_refusal_lines |> join(separator: "\n")) }
-  let bound_fixpoint_refusal_lines = v1_emit_bound_fixpoint_refusal_lines(module_authored_name: v1.compiler.infer_env.authored_name(env: scope.type_env, node: m), refusals: emit_info.constructor_tag_impl_refusals)
+  let bound_fixpoint_refusal_lines = v1_emit_bound_fixpoint_refusal_lines(module_authored_name: scope.module_name, refusals: emit_info.constructor_tag_impl_refusals)
   let bound_fixpoint_refusal_section = if bound_fixpoint_refusal_lines |> count == 0 { "" } else { concat("\n\n", bound_fixpoint_refusal_lines |> join(separator: "\n")) }
   let phantom_zst_markers = emit_module_phantom_zst_markers(markers: phantom_zst_marker_list)
   let phantom_section = if phantom_zst_markers == "" { "" } else { concat("\n\n", phantom_zst_markers) }
-  let module_emit_path = rust_module_emit_path(module_name: v1.compiler.infer_env.authored_name(env: scope.type_env, node: m))
-  let module_attrs = if v1.compiler.infer_env.authored_name(env: scope.type_env, node: m) == "std.error_primitives" {
+  let module_emit_path = rust_module_emit_path(module_name: scope.module_name)
+  let module_attrs = if scope.module_name == "std.error_primitives" {
     "#![allow(non_camel_case_types)]\n\n"
   } else { "" }
   let content = concat("// Generated by v1 compiler -- do not edit.\n",
-    "// Source module: ", v1.compiler.infer_env.authored_name(env: scope.type_env, node: m), "\n\n",
+    "// Source module: ", scope.module_name, "\n\n",
     module_attrs, prelude, imports_section, svc_imports_str, local_uses_str, "\n\n",
     coproduct_wire_contract_validation_section, items_str, phantom_section, ctor_tag_refusal_section, bound_fixpoint_refusal_section, "\n")
   ModuleEmission {
@@ -4442,7 +4358,7 @@ fn emit_module_full(typed_module: v1.compiler.infer_items.TypedModule, registry:
       concat(item_fragments, [phantom_section, ctor_tag_refusal_section])))),
     emitted_edges: concat(
       gunbc.rust_emitted_edge.rust_prelude_emitted_edges(module: this_mod_endpoint),
-      declared_import_edges(from: this_mod_endpoint, imports: v1.std.core.module_imports(n: m), source_indices: scope.type_env.source_indices, module_index: module_index),
+      declared_import_edges(from: this_mod_endpoint, imports: module_imports, source_indices: scope.type_env.source_indices, module_index: module_index),
       if typed_module.items |> any(item => item.module_item_kind == v1.std.core.ModuleItemService) { [gunbc.rust_emitted_edge.service_runtime_surface_edge(from: this_mod_endpoint)] } else { [] },
       rust_use_line_edges_surviving(
         edges: concat(rendered_imports.edges, reference_plan.edges, rust_use_line_edges(from: this_mod_endpoint, lines: uncovered_svc_use_lines)),
@@ -6231,57 +6147,21 @@ fn emit_typed_item(item: v1.std.core.Node, module_name: String, registry: Map<St
         Present { value: fn_body } => {
           let id = v1.std.core.DeclaredCallableIdentity { owner_module_path: module_name, decl_name: item_text }
           let qualified_name = v1.std.core.callable_identity(id: id)
-          let fn_movable = match map_get(emit_info.ownership_index, qualified_name) {
-            Present { value: m } => m
-            Absent => empty_set()
-          }
-          let fn_moved_arguments = match map_get(emit_info.moved_argument_index, qualified_name) {
-            Present { value: m } => m
-            Absent => empty_set()
-          }
+          let params = item.params |> map(p => v1.std.core.param_node_name_at(n: p, source_indices: env.source_indices))
+          let proof = v1.compiler.ownership.analyze_ownership(param_names: params, body: fn_body, si: env.source_indices)
           let item_is_tco = v1.compiler.emit.is_tco_eligible(id: id, body: fn_body, registry: registry, source_indices: env.source_indices)
             || is_trmc_eligible(body: fn_body, fn_name: item_text, emit_info: emit_info, si: env.source_indices)
-          let fn_read_only = if item_is_tco { empty_set() } else {
-            match map_get(emit_info.read_only_params_index, qualified_name) {
-              Present { value: m } => m
-              Absent => empty_set()
-            }
-          }
           let fn_dying_base_sites = if item_is_tco { empty_map() } else {
             v1.compiler.ownership.analyze_dying_base_sites(params: item.params, body: fn_body, si: env.source_indices)
           }
-          let fn_emit_info = v1.compiler.infer_emit_info.EmitGraphInfo {
-            value_refs: emit_info.value_refs,
-            type_decl_items: emit_info.type_decl_items,
-            data_variant_wire_spellings: emit_info.data_variant_wire_spellings,
-            fn_decl_items: emit_info.fn_decl_items,
-            fn_decl_identity_items: emit_info.fn_decl_identity_items,
-            fn_decl_leaf_identity: emit_info.fn_decl_leaf_identity,
-            fn_map_key_bounds: emit_info.fn_map_key_bounds,
-            fn_equality_bounds: emit_info.fn_equality_bounds,
-            fn_call_forwarding: emit_info.fn_call_forwarding,
+          let fn_emit_info = with(emit_info, {
             fn_call_forwarding_sites: match map_get(emit_info.fn_call_forwarding, qualified_name) {
               Present { value: row_for_this_declaration } => row_for_this_declaration.sites
               Absent => []
             },
-            recursive_type_set: emit_info.recursive_type_set,
-            fielded_variants: emit_info.fielded_variants,
-            positional_payload_variants: emit_info.positional_payload_variants,
-            shared_types: emit_info.shared_types,
-            ownership_index: emit_info.ownership_index,
-            moved_argument_index: emit_info.moved_argument_index,
-            movable: fn_movable,
-            moved_argument_occurrences: fn_moved_arguments,
+            movable: v1.compiler.ownership.build_movable_set(proof: proof),
+            moved_argument_occurrences: v1.compiler.ownership.build_moved_argument_occurrences(proof: proof, locals_admitted: true),
             owned_bindings: empty_set(),
-            read_only_params_index: emit_info.read_only_params_index,
-            read_only_params: fn_read_only,
-            clone_bounded_type_params: emit_info.clone_bounded_type_params,
-            map_key_required_type_names: emit_info.map_key_required_type_names,
-            clone_impl_required_type_params: emit_info.clone_impl_required_type_params,
-            map_key_bounded_type_params: emit_info.map_key_bounded_type_params,
-            fn_constructor_tag_bounds: emit_info.fn_constructor_tag_bounds,
-            constructor_tag_impl_types: emit_info.constructor_tag_impl_types,
-              constructor_tag_impl_refusals: emit_info.constructor_tag_impl_refusals,
             fn_constructor_tag_params: match map_get(emit_info.fn_constructor_tag_bounds, qualified_name) {
               Present { value: ctor_row } => ctor_row
               Absent => []
@@ -6290,16 +6170,9 @@ fn emit_typed_item(item: v1.std.core.Node, module_name: String, registry: Map<St
               Present { value: op_row } => op_row
               Absent => []
             },
-            fn_ctor_tag_operand_table: emit_info.fn_ctor_tag_operand_table,
-                        fn_generic_param_names: emit_info.fn_generic_param_names,
-            fn_type_env: emit_info.fn_type_env,
-            fn_return_type: emit_info.fn_return_type,
-            expected_type: emit_info.expected_type,
-            tco_cursor_params: emit_info.tco_cursor_params,
-            tco_cursor_tails: emit_info.tco_cursor_tails,
             trmc_out: false,
             dying_base_sites: fn_dying_base_sites
-          }
+          })
 
           let is_effectful = match v1.compiler.emit.lookup_item_by_identity(registry: registry, id: id) {
             Present { value: info } => v1.compiler.infer_items.item_is_effectful_callee(info: info)
@@ -9134,7 +9007,7 @@ fn emit_fn_def(name: String, params: List<v1.std.core.Node>, inferred: v1.std.co
   } else {
     emit_type_params(params: type_params, source_indices: si)
   }
-  let params_str = emit_params(params: value_params, generic_param_names: generic_param_names, shared_types: shared_types, source_indices: si, read_only_params: emit_info.read_only_params, variant_to_enum: emit_info.value_refs.variant_to_enum, env: scope.type_env, static_fn_param_names: static_fn_param_names)
+  let params_str = emit_params(params: value_params, generic_param_names: generic_param_names, shared_types: shared_types, source_indices: si, variant_to_enum: emit_info.value_refs.variant_to_enum, env: scope.type_env, static_fn_param_names: static_fn_param_names)
   let ret_str = emit_inferred(inferred: inferred, generic_param_names: generic_param_names, shared_types: shared_types, source_indices: si, variant_to_enum: emit_info.value_refs.variant_to_enum, env: scope.type_env)
   let body_scope = v1.compiler.infer.build_params_scope(scope: scope, params: value_params)
   let depth = 0
@@ -9335,7 +9208,7 @@ fn emit_func_def(
     Present { value: info } => info.service_names
     Absent => []
   }
-  let params_str = emit_func_params(params: params, uses: uses, service_names: service_names, shared_types: shared_types, source_indices: scope.type_env.source_indices, read_only_params: emit_info.read_only_params, variant_to_enum: emit_info.value_refs.variant_to_enum, env: scope.type_env, registry: registry, svc_module_map: svc_module_map)
+  let params_str = emit_func_params(params: params, uses: uses, service_names: service_names, shared_types: shared_types, source_indices: scope.type_env.source_indices, variant_to_enum: emit_info.value_refs.variant_to_enum, env: scope.type_env, registry: registry, svc_module_map: svc_module_map)
   let ret_str = emit_func_inferred(inferred: inferred, shared_types: shared_types, source_indices: scope.type_env.source_indices, variant_to_enum: emit_info.value_refs.variant_to_enum, env: scope.type_env)
   let body_scope = v1.compiler.infer.build_params_scope(scope: with(scope, { caller_decl_name: name }), params: params)
   let si = scope.type_env.source_indices
@@ -9345,7 +9218,7 @@ fn emit_func_def(
   let use_tco = v1.compiler.emit.is_tco_eligible(id: v1.std.core.DeclaredCallableIdentity { owner_module_path: scope.module_name, decl_name: name }, body: body, registry: registry, source_indices: si)
   if use_tco {
     let value_params = emit_tco_params(params: params, generic_param_names: [], shared_types: shared_types, source_indices: si, variant_to_enum: emit_info.value_refs.variant_to_enum, env: scope.type_env)
-    let effect_params = emit_func_params(params: [], uses: uses, service_names: service_names, shared_types: shared_types, source_indices: si, read_only_params: emit_info.read_only_params, variant_to_enum: emit_info.value_refs.variant_to_enum, env: scope.type_env, registry: registry, svc_module_map: svc_module_map)
+    let effect_params = emit_func_params(params: [], uses: uses, service_names: service_names, shared_types: shared_types, source_indices: si, variant_to_enum: emit_info.value_refs.variant_to_enum, env: scope.type_env, registry: registry, svc_module_map: svc_module_map)
     let all_params = [value_params, effect_params] |> filter(part => part != "") |> join(separator: ", ")
     let loop_body = emit_typed_tco_body(texpr: body, fn_name: name, params: params, registry: registry, scope: body_scope, depth: depth + 1, shared_types: shared_types, emit_info: emit_info)
     return concat(rust_visibility_prefix(), rust_items().async_prefix, rust_items().func_keyword, " ", v1.compiler.emit.emit_ident(name: name, target: v1.compiler.artifact.Rust),
@@ -9413,8 +9286,8 @@ fn emit_tco_param(param: v1.std.core.Node, generic_param_names: List<String>, sh
   concat("mut ", v1.compiler.emit.emit_ident(name: v1.compiler.emit.tco_loop_slot_name(param_name: v1.std.core.param_node_name_at(n: param, source_indices: source_indices)), target: v1.compiler.artifact.Rust), rust_items().param_type_sep, ty)
 }
 
-fn emit_func_params(params: List<v1.std.core.Node>, uses: List<v1.std.core.Node>, service_names: List<String>, shared_types: v1.compiler.infer_emit_info.SharedTypes, source_indices: Map<String, v1.std.core.NewlineIndex>, read_only_params: Set<String>, variant_to_enum: Map<String, String>, env: v1.compiler.infer_env.TypeEnv, registry: Map<String, v1.compiler.infer_items.ItemInfo>, svc_module_map: Map<String, String>) -> String {
-  let param_strs = params |> map(p => emit_param(param: p, generic_param_names: [], shared_types: shared_types, source_indices: source_indices, read_only_params: read_only_params, variant_to_enum: variant_to_enum, env: env, fn_param_needs_static: false))
+fn emit_func_params(params: List<v1.std.core.Node>, uses: List<v1.std.core.Node>, service_names: List<String>, shared_types: v1.compiler.infer_emit_info.SharedTypes, source_indices: Map<String, v1.std.core.NewlineIndex>, variant_to_enum: Map<String, String>, env: v1.compiler.infer_env.TypeEnv, registry: Map<String, v1.compiler.infer_items.ItemInfo>, svc_module_map: Map<String, String>) -> String {
+  let param_strs = params |> map(p => emit_param(param: p, generic_param_names: [], shared_types: shared_types, source_indices: source_indices, variant_to_enum: variant_to_enum, env: env, fn_param_needs_static: false))
   let resource_strs = uses |> map(u =>
     let resource = v1.std.core.resource_use_resource(n: u)
     let rendered = render_rust_type(n: resource, shared_types: shared_types, source_indices: source_indices, emit_info: v1.compiler.infer_emit_info.empty_emit_graph_info())
@@ -9543,8 +9416,8 @@ fn v1_item_static_fn_param_names(
   }
 }
 
-fn emit_params(params: List<v1.std.core.Node>, generic_param_names: List<String>, shared_types: v1.compiler.infer_emit_info.SharedTypes, source_indices: Map<String, v1.std.core.NewlineIndex>, read_only_params: Set<String>, variant_to_enum: Map<String, String>, env: v1.compiler.infer_env.TypeEnv, static_fn_param_names: List<String>) -> String {
-  let strs = params |> map(p => emit_param(param: p, generic_param_names: generic_param_names, shared_types: shared_types, source_indices: source_indices, read_only_params: read_only_params, variant_to_enum: variant_to_enum, env: env, fn_param_needs_static: static_fn_param_names |> any(n => n == v1.std.core.param_node_name_at(n: p, source_indices: source_indices))))
+fn emit_params(params: List<v1.std.core.Node>, generic_param_names: List<String>, shared_types: v1.compiler.infer_emit_info.SharedTypes, source_indices: Map<String, v1.std.core.NewlineIndex>, variant_to_enum: Map<String, String>, env: v1.compiler.infer_env.TypeEnv, static_fn_param_names: List<String>) -> String {
+  let strs = params |> map(p => emit_param(param: p, generic_param_names: generic_param_names, shared_types: shared_types, source_indices: source_indices, variant_to_enum: variant_to_enum, env: env, fn_param_needs_static: static_fn_param_names |> any(n => n == v1.std.core.param_node_name_at(n: p, source_indices: source_indices))))
   strs |> join(separator: ", ")
 }
 
@@ -9561,7 +9434,7 @@ fn emit_rust_param_type(n: v1.std.core.Node, generic_param_names: List<String>, 
   }
 }
 
-fn emit_param(param: v1.std.core.Node, generic_param_names: List<String>, shared_types: v1.compiler.infer_emit_info.SharedTypes, source_indices: Map<String, v1.std.core.NewlineIndex>, read_only_params: Set<String>, variant_to_enum: Map<String, String>, env: v1.compiler.infer_env.TypeEnv, fn_param_needs_static: Bool) -> String {
+fn emit_param(param: v1.std.core.Node, generic_param_names: List<String>, shared_types: v1.compiler.infer_emit_info.SharedTypes, source_indices: Map<String, v1.std.core.NewlineIndex>, variant_to_enum: Map<String, String>, env: v1.compiler.infer_env.TypeEnv, fn_param_needs_static: Bool) -> String {
   let pname = v1.std.core.param_node_name_at(n: param, source_indices: source_indices)
   let authored = v1.std.core.param_node_type_expr(n: param)
   let ty = if rust_type_node_is_arrow(n: authored) {
@@ -11355,7 +11228,7 @@ fn emit_rust_expr_method_call(expr: v1.std.core.Node, registry: Map<String, v1.c
       let r = v1.std.core.method_receiver(texpr: expr)
       let a = v1.std.core.method_arg_nodes(texpr: expr)
       let m = v1.std.core.expr_method_name_at(texpr: expr, source_indices: scope.type_env.source_indices)
-      emit_typed_method_call(method_call_node: expr, receiver: r, method: m, args: a, result_type: expr.inferred, method_semantics: method_semantics, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info)
+      emit_typed_method_call(receiver: r, method: m, args: a, result_type: expr.inferred, method_semantics: method_semantics, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info)
     _ => v1.compiler.emit.emit_error_expr(message: "emit_rust_expr_method_call expected ExprMethodCall", target: v1.compiler.artifact.Rust)
   }
 }
@@ -11880,8 +11753,8 @@ fn user_call_lambda_emit_info(arg: v1.std.core.Node, emit_info: v1.compiler.infe
   match arg.expr_data {
     v1.std.core.ExprLambda =>
       let ps = v1.std.core.lambda_param_names_at(texpr: arg, source_indices: si)
-      let proof = v1.compiler.ownership.analyze_ownership_of_names(func_name: "", param_names: ps, body: v1.std.core.lambda_body(texpr: arg), si: si)
-      let moved = v1.compiler.ownership.build_moved_argument_occurrences(proof: proof, param_names: ps |> fold(init: empty_set(), f: (acc, p) => set_insert(acc, p)), locals_admitted: false)
+      let proof = v1.compiler.ownership.analyze_ownership(param_names: ps, body: v1.std.core.lambda_body(texpr: arg), si: si)
+      let moved = v1.compiler.ownership.build_moved_argument_occurrences(proof: proof, locals_admitted: false)
       with(emit_info, { moved_argument_occurrences: set_union(emit_info.moved_argument_occurrences, moved) })
     _ => emit_info
   }
@@ -12539,9 +12412,12 @@ fn emit_typed_fold_lambda(lambda_expr: v1.std.core.Node, acc_type_str: String, e
   }
 }
 
-fn emit_rust_fold_method_call(method_call_node: v1.std.core.Node, fold_accumulator_type: v1.std.core.Node?, result_type: v1.std.core.InferredNode?, receiver: v1.std.core.Node, args: List<v1.std.core.Node>, registry: Map<String, v1.compiler.infer_items.ItemInfo>, scope: v1.compiler.infer.InferScope, depth: Int, shared_types: v1.compiler.infer_emit_info.SharedTypes, emit_info: v1.compiler.infer_emit_info.EmitGraphInfo) -> String {
+fn emit_rust_fold_method_call(fold_accumulator_type: v1.std.core.Node?, result_type: v1.std.core.InferredNode?, receiver: v1.std.core.Node, args: List<v1.std.core.Node>, registry: Map<String, v1.compiler.infer_items.ItemInfo>, scope: v1.compiler.infer.InferScope, depth: Int, shared_types: v1.compiler.infer_emit_info.SharedTypes, emit_info: v1.compiler.infer_emit_info.EmitGraphInfo) -> String {
   let recv_str = emit_typed_iter_owned_receiver(receiver: receiver, downstream: args, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info)
   let elem_type_str = collection_element_type(receiver_type: receiver.inferred, shared_types: shared_types, source_indices: scope.type_env.source_indices, emit_info: emit_info, type_env: scope.type_env)
+  let values = args |> map(arg => v1.std.core.arg_value(n: arg))
+  let initial = values |> first
+  let step = values |> skip(1) |> first
   let contextual_acc_type = match result_type {
     Present { value: v1.std.core.Resolved { node: method_result_type } } => Present { value: method_result_type }
     _ => none
@@ -12563,35 +12439,25 @@ fn emit_rust_fold_method_call(method_call_node: v1.std.core.Node, fold_accumulat
       match contextual_acc_type {
         Present { value: concrete_type } => concrete_type
         Absent =>
-          match args |> first {
+          match initial {
             Present { value: init_arg } =>
-              if v1.std.core.arg_value(n: init_arg).inferred != none {
-                v1.compiler.infer_types.resolved_type(n: v1.std.core.arg_value(n: init_arg))
+              if init_arg.inferred != none {
+                v1.compiler.infer_types.resolved_type(n: init_arg)
               } else { type_variable_node(id: "fold_accum") }
             Absent => type_variable_node(id: "fold_accum")
           }
       }
   }
   let acc_type_name = v1.std.core.authored_name_at(source_indices: scope.type_env.source_indices, node: acc_type_node)
-  let fold_lambda_node = match args |> skip(1) |> first {
-    Present { value: a } => v1.std.core.arg_value(n: a)
-    Absent => type_variable_node(id: "")
+  let fold_emit_info = match v1.compiler.ownership.analyze_single_fold(initial: initial, step: step, si: scope.type_env.source_indices) {
+    v1.compiler.ownership.FoldAccRetained => emit_info
+    v1.compiler.ownership.FoldAccMayMove { name: name } =>
+      v1.compiler.infer_emit_info.emit_info_with_fold_binding(emit_info: emit_info, name: name, unwrap: false)
+    v1.compiler.ownership.FoldAccMayUnwrap { name: name } =>
+      if v1.compiler.infer_emit_info.reference_is_shared_type(n: acc_type_node, leaf: acc_type_name, shared_types: shared_types, source_indices: scope.type_env.source_indices, env: scope.type_env, family: "fold_acc_unwrap") {
+        v1.compiler.infer_emit_info.emit_info_with_fold_binding(emit_info: emit_info, name: name, unwrap: true)
+      } else { emit_info }
   }
-  let fold_proof = v1.compiler.ownership.analyze_single_fold(method_call: method_call_node, si: scope.type_env.source_indices)
-  let structural_unwrap = fold_proof.eligible && fold_proof.body_constructs_acc && fold_proof.safe_field_moves
-  let structural_move = fold_proof.eligible && fold_proof.whole_acc_single_use
-  let acc_unwrap = structural_unwrap && v1.compiler.infer_emit_info.reference_is_shared_type(n: acc_type_node, leaf: acc_type_name, shared_types: shared_types, source_indices: scope.type_env.source_indices, env: scope.type_env, family: "fold_acc_unwrap")
-  let fold_emit_info = if acc_unwrap || structural_move {
-    match fold_lambda_node.expr_data {
-      v1.std.core.ExprLambda =>
-        match v1.std.core.lambda_param_names_at(texpr: fold_lambda_node, source_indices: scope.type_env.source_indices) |> first {
-          Present { value: acc_name } =>
-            v1.compiler.infer_emit_info.emit_info_with_fold_binding(emit_info: emit_info, name: acc_name, unwrap: acc_unwrap)
-          Absent => emit_info
-        }
-      _ => emit_info
-    }
-  } else { emit_info }
   let acc_type_str = render_rust_type(n: acc_type_node, shared_types: shared_types, source_indices: scope.type_env.source_indices, emit_info: fold_emit_info)
   let acc_type_is_type_var = if acc_type_node.inferred != none { is_type_variable(inferred: acc_type_node.inferred.value) } else { false }
   let acc_child_is_type_var = acc_type_node.children |> any(c => type_node_child_is_type_variable(c: c))
@@ -12604,11 +12470,11 @@ fn emit_rust_fold_method_call(method_call_node: v1.std.core.Node, fold_accumulat
   let lambda_acc_type_str = if is_bare_container || acc_type_is_type_var || acc_child_is_type_var || acc_has_unbound_type_var || acc_has_closure_unbound_generic || acc_render_has_spurious_generic || acc_carries_bare_parametric_head { "_" } else { acc_type_str }
   let fold_elem_type_str = if elem_render_has_spurious_generic { "_" } else { elem_type_str }
   let acc_has_unit_child = acc_type_node.children |> any(c => v1.compiler.infer_types.is_unit_like(n: c) || c.ident_span == none) || acc_type_node.children |> any(c => c.children |> any(gc => v1.compiler.infer_types.is_unit_like(n: gc) || gc.ident_span == none))
-  let init_str = match args |> first {
+  let init_str = match initial {
     Present { value: init_arg } =>
-      match v1.std.core.arg_value(n: init_arg).expr_data {
+      match init_arg.expr_data {
         v1.std.core.ExprCall { call_semantics: _, descent_evidence: _ } =>
-          let init_func = v1.std.core.expr_call_func_at(texpr: v1.std.core.arg_value(n: init_arg), source_indices: scope.type_env.source_indices)
+          let init_func = v1.std.core.expr_call_func_at(texpr: init_arg, source_indices: scope.type_env.source_indices)
           if init_func == "empty_map" && acc_type_str != "_" && acc_type_str != "" && !acc_has_unit_child {
             rust_empty_map_init_expr(map_type: acc_type_node, shared_types: shared_types, source_indices: scope.type_env.source_indices, emit_info: emit_info)
           } else if init_func == "empty_map" {
@@ -12618,32 +12484,28 @@ fn emit_rust_fold_method_call(method_call_node: v1.std.core.Node, fold_accumulat
           } else if init_func == "empty_set" {
             "v1_rt::rc_empty_set::<_>()"
           } else {
-            emit_typed_expr(texpr: v1.std.core.arg_value(n: init_arg), registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: fold_emit_info, fuel: 1024)
+            emit_typed_expr(texpr: init_arg, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: fold_emit_info, fuel: 1024)
           }
-        _ => emit_typed_expr(texpr: v1.std.core.arg_value(n: init_arg), registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: fold_emit_info, fuel: 1024)
+        _ => emit_typed_expr(texpr: init_arg, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: fold_emit_info, fuel: 1024)
       }
     Absent => "compile_error!(\"missing fold init argument\")"
   }
   let sharing = v1.compiler.emit_core_support.language_spec(target: v1.compiler.artifact.Rust).sharing
-  let elem_unused = match args |> skip(1) |> first {
-    Present { value: a } => fold_lambda_element_unused(lambda_expr: v1.std.core.arg_value(n: a), source_indices: scope.type_env.source_indices)
+  let elem_unused = match step {
+    Present { value: a } => fold_lambda_element_unused(lambda_expr: a, source_indices: scope.type_env.source_indices)
     Absent => false
   }
   let iter_template = if elem_unused { replace(sharing.iter_owned, ".cloned()", "") } else { sharing.iter_owned }
   let iter_str = v1.compiler.emit_core_support.apply_type_template1(template: iter_template, arg0: recv_str)
-  let step_awaits = match args |> skip(1) |> first {
-    Present { value: a } => rust_expr_reaches_awaited_call(n: v1.std.core.arg_value(n: a), registry: registry, source_indices: scope.type_env.source_indices)
-    Absent => false
-  }
-  if step_awaits {
-    emit_rust_effectful_fold_loop(lambda_expr: fold_lambda_node, iter_str: iter_str, init_str: init_str, acc_type_str: lambda_acc_type_str, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: fold_emit_info)
-  } else {
-    let fold_fn = match args |> skip(1) |> first {
-      Present { value: a } =>
-        emit_typed_fold_lambda(lambda_expr: v1.std.core.arg_value(n: a), acc_type_str: lambda_acc_type_str, elem_type_str: fold_elem_type_str, elem_borrowed: elem_unused, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: fold_emit_info)
-      Absent => "compile_error!(\"missing fold function argument\")"
-    }
-    concat(iter_str, ".fold(", init_str, ", ", fold_fn, ")")
+  match step {
+    Present { value: lambda } =>
+      if rust_expr_reaches_awaited_call(n: lambda, registry: registry, source_indices: scope.type_env.source_indices) {
+        emit_rust_effectful_fold_loop(lambda_expr: lambda, iter_str: iter_str, init_str: init_str, acc_type_str: lambda_acc_type_str, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: fold_emit_info)
+      } else {
+        let fold_fn = emit_typed_fold_lambda(lambda_expr: lambda, acc_type_str: lambda_acc_type_str, elem_type_str: fold_elem_type_str, elem_borrowed: elem_unused, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: fold_emit_info)
+        concat(iter_str, ".fold(", init_str, ", ", fold_fn, ")")
+      }
+    Absent => concat(iter_str, ".fold(", init_str, ", compile_error!(\"missing fold function argument\"))")
   }
 }
 
@@ -12920,7 +12782,7 @@ fn rust_unrealized_service_op_refusal(service_name: String, method: String, modu
   concat("panic!(\"unrealized host seam: service op ", service_name, ".", method, " in ", module_name, ": the Rust realization binds a service only through an async fn parameter, and this function declares none\")")
 }
 
-fn emit_typed_method_call(method_call_node: v1.std.core.Node, receiver: v1.std.core.Node, method: String, args: List<v1.std.core.Node>, result_type: v1.std.core.InferredNode?, method_semantics: v1.std.core.MethodSemantics?, registry: Map<String, v1.compiler.infer_items.ItemInfo>, scope: v1.compiler.infer.InferScope, depth: Int, shared_types: v1.compiler.infer_emit_info.SharedTypes, emit_info: v1.compiler.infer_emit_info.EmitGraphInfo) -> String {
+fn emit_typed_method_call(receiver: v1.std.core.Node, method: String, args: List<v1.std.core.Node>, result_type: v1.std.core.InferredNode?, method_semantics: v1.std.core.MethodSemantics?, registry: Map<String, v1.compiler.infer_items.ItemInfo>, scope: v1.compiler.infer.InferScope, depth: Int, shared_types: v1.compiler.infer_emit_info.SharedTypes, emit_info: v1.compiler.infer_emit_info.EmitGraphInfo) -> String {
   if method_semantics != none { match method_semantics.value {
     v1.std.core.ServiceMethodSemantics { service_name: svc_name, op_params: op_params } => if !v1.compiler.infer_service.is_typed_service_call_receiver(receiver: receiver, source_indices: scope.type_env.source_indices) {
       rust_unrealized_service_op_refusal(service_name: svc_name, method: method, module_name: scope.module_name)
@@ -12964,7 +12826,7 @@ fn emit_typed_method_call(method_call_node: v1.std.core.Node, receiver: v1.std.c
       if algebra_field_call != none {
         match algebra_field_call { Present { value: field_call } => field_call  Absent => "" }
       } else if method_name == "fold" {
-        emit_rust_fold_method_call(method_call_node: method_call_node, fold_accumulator_type: fold_accumulator_type, result_type: result_type, receiver: receiver, args: args, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info)
+        emit_rust_fold_method_call(fold_accumulator_type: fold_accumulator_type, result_type: result_type, receiver: receiver, args: args, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info)
       } else if method_name == "sort_by" {
         emit_rust_sort_by_method_call(receiver: receiver, args: args, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info)
       } else if method_name == "map" {
