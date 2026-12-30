@@ -238,3 +238,29 @@ test fn w_the_chip_is_reached_with_the_bytes_that_were_used_by_hand() -> Bool {
     && byte_is(byte: extdeps.bmc.ipmi_master_write_read.master_write_read_slave_byte(seven_bit_address: gunbc.machine_intake.supermicro_h8dg6_fan_control.h8dg6_fan_chip.seven_bit_address), wanted: 94)
     && !byte_is(byte: extdeps.bmc.ipmi_master_write_read.master_write_read_bus_byte(bus: public), wanted: 5)
 }
+
+fn percentage_of(register: Int) -> std.nat.Nat? {
+  match gunbc.machine_intake.supermicro_h8dg6_fan_control.duty_of_register(register: register) {
+    Present { value: p } => std.optional.Present { value: std.measure.percent_count(p: p) }
+    Absent => none
+  }
+}
+
+fn comes_back(duty: std.nat.Nat) -> Bool {
+  match percentage_of(register: gunbc.machine_intake.supermicro_h8dg6_fan_control.register_of_duty(duty: std.measure.percent(count: duty))) {
+    Present { value: p } => p == duty
+    Absent => false
+  }
+}
+
+fn is_no_duty(register: Int) -> Bool {
+  match percentage_of(register: register) {
+    Present { value: _ } => false
+    Absent => true
+  }
+}
+
+test fn w_a_duty_register_reads_as_the_percentage_it_was_written_from() -> Bool {
+  comes_back(duty: 0) && comes_back(duty: 20) && comes_back(duty: 50) && comes_back(duty: 100)
+    && is_no_duty(register: 256) && is_no_duty(register: -100)
+}

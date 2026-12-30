@@ -185,3 +185,14 @@ test fn w_a_fan_that_went_silent_is_a_question_and_a_header_without_a_fan_is_not
   }
   sam && john_tok && gunbc.fleet.fleet_fan_placement.tach_asks(entries: gunbc.fleet.fleet_fan_placement.fan_headers_on(host: gunbc.fleet.fleet_host_identity.operator_host_c7692b)).length() == 0
 }
+
+test fn w_lionels_rows_carry_the_speeds_its_board_gave_at_full_duty() -> Bool {
+  let lionel = gunbc.fleet.fleet_host_identity.operator_host_c33c42
+  let read = flat_map(gunbc.fleet.fleet_fan_placement.fan_headers_on(host: lionel), e => match e {
+    gunbc.fleet.fleet_fan_placement.HeaderWithFan { header: h, group: _, tach: gunbc.fleet.fleet_fan_placement.TachReads { speed: s, duty: gunbc.fleet.fleet_fan_placement.DutyRead { duty: d }, read_on: _ }, place: _, air: _ } => [join([h as String, std.nat.nat_to_decimal_string(value: std.measure.rpm_count(s)), std.nat.nat_to_decimal_string(value: std.measure.percent_count(p: d))], " ")]
+    _ => [] as std.types.List<String>
+  })
+  read == ["FAN1 2304 100", "FAN2 2304 100", "FAN3 2025 100", "FAN4 1681 100", "FAN7 10404 100", "FAN8 9216 100"]
+    && case_fan_speeds(host: lionel) == [2304, 2304, 2025, 1681]
+    && gunbc.fleet.fleet_fan_placement.tach_asks(entries: gunbc.fleet.fleet_fan_placement.fan_headers_on(host: lionel)).length() == 1
+}

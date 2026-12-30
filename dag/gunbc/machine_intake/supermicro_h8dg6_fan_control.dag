@@ -134,6 +134,16 @@ fn register_of_duty(duty: std.measure.Percent) -> Int {
   (std.measure.percent_count(p: duty) as Int) * extdeps.linux.w83795.w83795_full_duty_register / 100
 }
 
+fn duty_of_register(register: Int) -> std.measure.Percent? {
+  let full = extdeps.linux.w83795.w83795_full_duty_register
+  if register > full { none } else {
+    match std.checked_arithmetic.checked_int_to_nat(n: (register * 100 + full / 2) / full) {
+      Present { value: count } => std.optional.Present { value: std.measure.percent(count: count) }
+      Absent => none
+    }
+  }
+}
+
 type ChipCurve
   = LowestDutyThenFull { lowest_duty_register: Int, rises_from: std.measure.Celsius, full_at: std.measure.Celsius }
   | SecondPointBelowFull { lowest_duty_register: Int, second_duty_register: Int, second_point_at: std.measure.Celsius, full_speed_temperature: std.measure.Celsius }

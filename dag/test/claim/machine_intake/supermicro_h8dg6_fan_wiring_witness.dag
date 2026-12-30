@@ -151,3 +151,8 @@ test fn w_both_processor_fans_read_above_their_rating_and_fan7_by_twice_as_much(
   let fans = gunbc.machine_intake.supermicro_h8dg6_fan_wiring_observation.h8dg6_processor_fans_against_rating(reading: gunbc.machine_intake.supermicro_h8dg6_fan_wiring_observation.h8dg6_fans_before_output_1_was_lowered)
   (map(fans, m => m.header) == ["FAN7", "FAN8"]) && (map(fans, m => std.measure.percent_count(p: gunbc.machine_intake.supermicro_h8dg6_fan_wiring_observation.percent_of_rating(r: m))) == [130, 115])
 }
+
+test fn w_the_boards_header_list_comes_from_its_layout() -> Bool {
+  extdeps.boards.supermicro_h8dg6.supermicro_h8dg6_fan_headers.designators.map(d => d as String) == ["FAN1", "FAN2", "FAN3", "FAN4", "FAN5", "FAN6", "FAN7", "FAN8"]
+    && extdeps.boards.supermicro_h8dg6.supermicro_h8dg6_fan_headers.processor_headers.all(p => extdeps.boards.supermicro_h8dg6.supermicro_h8dg6_fan_headers.designators.any(d => d == p.designator))
+}
