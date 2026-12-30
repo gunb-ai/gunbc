@@ -11164,6 +11164,16 @@ fn infer_callee_declaration_from_declarations(declarations: v2.std.symbol_index.
   }
 }
 
+fn infer_callee_data_value_diags_built(application: v2.std.node.Node, suggested: v2.std.node.Node) -> std.optional.Optional<v2.std.diagnostic.Diagnostics> {
+  std.optional.optional_present(value: v2.compiler.infer.infer_admission_diags_of([
+    v2.std.diagnostic.Diagnostic {
+      reason: ^infer_reason_caller_admission_callee_data_value,
+      at: v2.std.diagnostic.node_locus(node: application),
+      correction: v2.std.diagnostic.Suggested { node: suggested }
+    }
+  ]))
+}
+
 fn infer_callee_data_value_diags(arrow: v2.std.node.Node, application: v2.std.node.Node, declarations: v2.std.symbol_index.SymbolIndex, bindings: v2.std.symbol_index.SymbolIndex) -> std.optional.Optional<v2.std.diagnostic.Diagnostics> {
   match v2.std.node_query.arrow_constant_member_codomain(arrow: arrow) {
     std.optional.Absent => std.optional.optional_absent()
@@ -11173,24 +11183,12 @@ fn infer_callee_data_value_diags(arrow: v2.std.node.Node, application: v2.std.no
         std.optional.Present { value: settled_head } =>
           if v2.compiler.infer.infer_callee_data_codomain_settled_noncallable(t: settled_head, declarations: declarations, bindings: bindings) {
             match v2.std.compilers.body_lowering.application_head_read(site: application) {
-              v2.std.compilers.body_lowering.ApplicationHeadFound { head: head, head_identity: _, operands: _ } => std.optional.optional_present(value: v2.compiler.infer.infer_admission_diags_of([
-                v2.std.diagnostic.Diagnostic {
-                  reason: ^infer_reason_caller_admission_callee_data_value,
-                  at: v2.std.diagnostic.node_locus(node: application),
-                  correction: v2.std.diagnostic.Suggested { node: head }
-                }
-              ]))
+              v2.std.compilers.body_lowering.ApplicationHeadFound { head: head, head_identity: _, operands: _ } => v2.compiler.infer.infer_callee_data_value_diags_built(application: application, suggested: head)
               v2.std.compilers.body_lowering.NotApplicationHead => std.optional.optional_absent()
               v2.std.compilers.body_lowering.ApplicationHeadRefused { diagnostics: _ } =>
                 match std.algebra.list_at_optional(xs: v2.std.node.positional_child_target_nodes(node: application), index: 0) {
                   std.optional.Absent => std.optional.optional_absent()
-                  std.optional.Present { value: child0 } => std.optional.optional_present(value: v2.compiler.infer.infer_admission_diags_of([
-                    v2.std.diagnostic.Diagnostic {
-                      reason: ^infer_reason_caller_admission_callee_data_value,
-                      at: v2.std.diagnostic.node_locus(node: application),
-                      correction: v2.std.diagnostic.Suggested { node: child0 }
-                    }
-                  ]))
+                  std.optional.Present { value: child0 } => v2.compiler.infer.infer_callee_data_value_diags_built(application: application, suggested: child0)
                 }
             }
           } else {
@@ -11200,7 +11198,34 @@ fn infer_callee_data_value_diags(arrow: v2.std.node.Node, application: v2.std.no
   }
 }
 
-fn infer_callee_data_codomain_head_walk(t: v2.std.node.Node, declarations: v2.std.symbol_index.SymbolIndex, bindings: v2.std.symbol_index.SymbolIndex, seen: std.types.List<std.decl_ref.DeclarationRef>) -> std.optional.Optional<v2.std.node.Node> {
+type InferCalleeDataCodomainWalkStep {
+  head: std.decl_ref.DeclarationRef
+  args: std.types.List<v2.std.node.Node>
+}
+
+fn infer_callee_data_codomain_walk_args_eq(a: std.types.List<v2.std.node.Node>, b: std.types.List<v2.std.node.Node>) -> Bool {
+  match a {
+    std.algebra.Empty => match b {
+      std.algebra.Empty => true
+      std.algebra.Cons { head: _, tail: _ } => false
+    }
+    std.algebra.Cons { head: x, tail: xs } =>
+      match b {
+        std.algebra.Empty => false
+        std.algebra.Cons { head: y, tail: ys } => v2.std.node.node_equal_ignoring_provenance(a: x, b: y) && v2.compiler.infer.infer_callee_data_codomain_walk_args_eq(a: xs, b: ys)
+      }
+  }
+}
+
+fn infer_callee_data_codomain_walk_seen(head: std.decl_ref.DeclarationRef, args: std.types.List<v2.std.node.Node>, seen: std.types.List<InferCalleeDataCodomainWalkStep>) -> Bool {
+  match seen {
+    std.algebra.Empty => false
+    std.algebra.Cons { head: s, tail: rest } =>
+      (std.decl_ref.declaration_ref_eq(a: s.head, b: head) && v2.compiler.infer.infer_callee_data_codomain_walk_args_eq(a: s.args, b: args)) || v2.compiler.infer.infer_callee_data_codomain_walk_seen(head: head, args: args, seen: rest)
+  }
+}
+
+fn infer_callee_data_codomain_head_walk(t: v2.std.node.Node, declarations: v2.std.symbol_index.SymbolIndex, bindings: v2.std.symbol_index.SymbolIndex, seen: std.types.List<InferCalleeDataCodomainWalkStep>) -> std.optional.Optional<v2.std.node.Node> {
   match v2.compiler.infer.infer_kernel_value_type_optional(t: t) {
     std.optional.Present { value: _ } => std.optional.optional_present(value: t)
     std.optional.Absent =>
@@ -11210,10 +11235,10 @@ fn infer_callee_data_codomain_head_walk(t: v2.std.node.Node, declarations: v2.st
           match v2.compiler.infer.infer_type_declaration_ref(t: t) {
             std.optional.Absent => std.optional.optional_absent()
             std.optional.Present { value: head } =>
-              if std.decl_ref.declaration_ref_in_list(target: head, refs: seen) {
+              if v2.compiler.infer.infer_callee_data_codomain_walk_seen(head: head, args: v2.compiler.infer.infer_type_head_and_args(t: t).args, seen: seen) {
                 std.optional.optional_absent()
               } else {
-                v2.compiler.infer.infer_callee_data_codomain_head_walk(t: rhs, declarations: declarations, bindings: bindings, seen: std.algebra.list_snoc_item(xs: seen, item: head))
+                v2.compiler.infer.infer_callee_data_codomain_head_walk(t: rhs, declarations: declarations, bindings: bindings, seen: std.algebra.list_snoc_item(xs: seen, item: v2.compiler.infer.InferCalleeDataCodomainWalkStep { head: head, args: v2.compiler.infer.infer_type_head_and_args(t: t).args }))
               }
           }
       }
