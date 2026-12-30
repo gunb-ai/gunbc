@@ -1,0 +1,1 @@
+Fixtures for the list-literal gate rows in src/v2/test/claim/checked_program_admission.dag. The v2 tree is bound to this directory by cpa_lists_bindings; the dag tree stays the repository dag/. Each subject is one program; the rows name the verdict each subject must answer.

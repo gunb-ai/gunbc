@@ -918,3 +918,169 @@ test fn grounded_mint_refuses_ungrounded_node_under_binder_default_edge() -> Boo
     reason: ^grounded_program_grounding_not_derived
   )
 }
+
+fn cpa_lists_bindings() -> std.types.List<v2.compiler.module_acquisition.SourceRootBinding> {
+  [
+    v2.compiler.module_acquisition.SourceRootBinding { tree: v2.std.cross_tree.import_model.V2Tree, host_directory: "fixtures/checked_program_admission_lists" },
+    v2.compiler.module_acquisition.SourceRootBinding { tree: v2.std.cross_tree.import_model.DagTree, host_directory: "dag" }
+  ]
+}
+
+fn cpa_lists_subject(
+  modules: std.types.List<v2.compiler.module_acquisition.AcquiredModule>,
+  name: String
+) -> std.optional.Optional<v2.compiler.module_acquisition.AcquiredModule> {
+  match modules {
+    std.algebra.Empty => std.optional.optional_absent()
+    std.algebra.Cons { head: m, tail: rest } =>
+      if m.name == name {
+        std.optional.optional_present(value: m)
+      } else {
+        v2.test.claim.checked_program_admission.cpa_lists_subject(modules: rest, name: name)
+      }
+  }
+}
+
+fn cpa_lists_program(module_name: String) -> v2.std.diagnostic.Outcome<v2.compiler.checked_program.CheckedProgram> {
+  match v2.compiler.module_acquisition.acquire_verified(
+    layout: v2.cli.repository_layout.repository_storage_layout(),
+    bindings: v2.test.claim.checked_program_admission.cpa_lists_bindings(),
+    entries: [module_name]
+  ) {
+    v2.compiler.module_acquisition.AcquisitionVerified { modules: modules, reads: _, absent_probes: _ } =>
+      match v2.test.claim.checked_program_admission.cpa_lists_subject(modules: modules, name: module_name) {
+        std.optional.Absent => v2.std.diagnostic.outcome_rejected(
+          d: v2.std.diagnostic.Diagnostic {
+            reason: ^cpa_lists_subject_absent,
+            at: v2.std.diagnostic.Textual { file: ^cpa_lists_fixture_root, extent: v2.std.diagnostic.WholeFile },
+            correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.UserInputBoundary }
+          }
+        )
+        std.optional.Present { value: subject } =>
+          match v2.compiler.self_host.frontier_probe.frontier_probe_admission_from_ingest(
+            ingest: v2.compiler.module_acquisition.acquisition_ingest(modules: modules),
+            module_path: gunbc.source_root_read.source_root_child_path(
+              directory: subject.host_directory,
+              name: subject.file.relative_path
+            )
+          ) {
+            v2.std.diagnostic.Rejected { diagnostics: r } => v2.std.diagnostic.Rejected { diagnostics: r }
+            v2.std.diagnostic.Accepted { value: admission, diagnostics: _ } =>
+              match v2.compiler.program_assembly.assemble_program_from_ingest(
+                ingest: v2.compiler.module_acquisition.acquisition_ingest(modules: modules),
+                admission: admission,
+                lm: v2.extdeps.languages.dag.dag_language_model()
+              ) {
+                v2.std.diagnostic.Rejected { diagnostics: r } => v2.std.diagnostic.Rejected { diagnostics: r }
+                v2.std.diagnostic.Accepted { value: resolved, diagnostics: _ } =>
+                  v2.compiler.refinement_discharge.infer_and_discharge(tree: resolved)
+              }
+          }
+      }
+    _ => v2.std.diagnostic.outcome_rejected(
+      d: v2.std.diagnostic.Diagnostic {
+        reason: ^cpa_lists_acquisition_refused,
+        at: v2.std.diagnostic.Textual { file: ^cpa_lists_fixture_root, extent: v2.std.diagnostic.WholeFile },
+        correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.UserInputBoundary }
+      }
+    )
+  }
+}
+
+fn cpa_lists_refused_with(
+  module_name: String,
+  reason: v2.std.node.Symbol
+) -> Bool {
+  match v2.test.claim.checked_program_admission.cpa_lists_program(module_name: module_name) {
+    v2.std.diagnostic.Rejected { diagnostics: d } => d.head.reason == reason
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+  }
+}
+
+fn cpa_lists_refused_with_reason_at_source_text(module_name: String, reason: v2.std.node.Symbol) -> Bool {
+  match v2.test.claim.checked_program_admission.cpa_lists_program(module_name: module_name) {
+    v2.std.diagnostic.Rejected { diagnostics: d } =>
+      d.head.reason == reason
+        && match d.head.at {
+          v2.std.diagnostic.Textual { file: _, extent: _ } => true
+          _ => false
+        }
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+  }
+}
+
+fn cpa_lists_gap_anchors_minted_occurrence(module_name: String, reason: v2.std.node.Symbol) -> Bool {
+  match v2.test.claim.checked_program_admission.cpa_lists_program(module_name: module_name) {
+    v2.std.diagnostic.Rejected { diagnostics: d } =>
+      d.head.reason == reason
+        && match d.head.at {
+          v2.std.diagnostic.NodeLocus { anchor: anchor } =>
+            match anchor.at.node.occurrence_id {
+              std.occurrence_identity.OccurrenceMinted { id: _ } => true
+              _ => false
+            }
+          _ => false
+        }
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+  }
+}
+
+test fn lists_scalar_let_control_admits() -> Bool {
+  v2.test.claim.checked_program_admission.cpa_accepted(o: v2.test.claim.checked_program_admission.cpa_lists_program(module_name: "test.claim.gm_nolist"))
+}
+
+test fn lists_let_bound_list_literal_admits() -> Bool {
+  v2.test.claim.checked_program_admission.cpa_accepted(o: v2.test.claim.checked_program_admission.cpa_lists_program(module_name: "test.claim.gl_let"))
+}
+
+test fn lists_int_list_literal_admits() -> Bool {
+  v2.test.claim.checked_program_admission.cpa_accepted(o: v2.test.claim.checked_program_admission.cpa_lists_program(module_name: "test.claim.gl_int"))
+}
+
+test fn lists_string_list_literal_admits() -> Bool {
+  v2.test.claim.checked_program_admission.cpa_accepted(o: v2.test.claim.checked_program_admission.cpa_lists_program(module_name: "test.claim.gl_str"))
+}
+
+test fn lists_empty_list_literal_admits() -> Bool {
+  v2.test.claim.checked_program_admission.cpa_accepted(o: v2.test.claim.checked_program_admission.cpa_lists_program(module_name: "test.claim.gl_empty"))
+}
+
+test fn lists_nested_list_literal_admits() -> Bool {
+  v2.test.claim.checked_program_admission.cpa_accepted(o: v2.test.claim.checked_program_admission.cpa_lists_program(module_name: "test.claim.gh_nested"))
+}
+
+test fn lists_map_literal_with_one_entry_admits() -> Bool {
+  v2.test.claim.checked_program_admission.cpa_accepted(o: v2.test.claim.checked_program_admission.cpa_lists_program(module_name: "test.claim.gt_map_one_entry"))
+}
+
+test fn lists_text_template_with_hole_admits() -> Bool {
+  v2.test.claim.checked_program_admission.cpa_accepted(o: v2.test.claim.checked_program_admission.cpa_lists_program(module_name: "test.claim.gt_template_hole"))
+}
+
+test fn lists_text_in_int_list_refused_at_the_element() -> Bool {
+  v2.test.claim.checked_program_admission.cpa_lists_refused_with(
+    module_name: "test.claim.gl_wrong",
+    reason: ^arrow_body_does_not_inhabit_declared_return
+  )
+}
+
+test fn lists_unknown_element_refused_at_the_element() -> Bool {
+  v2.test.claim.checked_program_admission.cpa_lists_refused_with(
+    module_name: "test.claim.gh_unknown",
+    reason: ^resolve_reason_unbound_symbol
+  )
+}
+
+test fn lists_type_name_element_refused_with_source_place() -> Bool {
+  v2.test.claim.checked_program_admission.cpa_lists_refused_with_reason_at_source_text(
+    module_name: "test.claim.gh_type_elem",
+    reason: ^resolve_reason_unbound_symbol
+  )
+}
+
+test fn lists_gap_on_generated_node_anchors_minted_occurrence() -> Bool {
+  v2.test.claim.checked_program_admission.cpa_lists_gap_anchors_minted_occurrence(
+    module_name: "test.claim.gt_optgen",
+    reason: ^grounded_program_grounding_not_derived
+  )
+}
