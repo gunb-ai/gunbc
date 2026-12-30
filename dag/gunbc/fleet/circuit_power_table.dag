@@ -12,7 +12,22 @@ fn basis_text(a: product.part_power_rule.HeatAllowance) -> String {
     product.part_power_rule.HeatRead => join(["read: sheds ", watts(w: a.watts)], "")
     product.part_power_rule.HeatReadWithFanInReserve => join(["read: sheds at least ", watts(w: a.watts), ", its fan was not needed in full"], "")
     product.part_power_rule.HeatRatedByTheMaker => join(["cooler's rating, less a fifth: ", watts(w: a.watts)], "")
+    product.part_power_rule.HeatEstimatedForTheCooler => join(["estimate for its cooler: ", watts(w: a.watts)], "")
     product.part_power_rule.HeatEstimated { from: f } => join(["estimate: sheds ", watts(w: a.watts), ", from ", join(f, ", ")], "")
+  }
+}
+
+fn allowance_text(a: product.part_power_rule.HeatAllowance?) -> String {
+  match a {
+    std.optional.Present { value: x } => basis_text(a: x)
+    std.optional.Absent => "nothing like it was read: no allowance, the limit in force stays"
+  }
+}
+
+fn rest_text(part: product.part_power_rule.Part) -> String {
+  match part.at_rest {
+    std.optional.Present { value: w } => concat("read: ", watts(w: w))
+    std.optional.Absent => concat("not read; at most ", watts(w: product.part_power_rule.flat_draw(curve: part.curve)))
   }
 }
 
@@ -53,7 +68,8 @@ fn card_row(m: gunbc.fleet.circuit_power_plan.PlannedMachine, c: gunbc.fleet.cir
     per_cent(p: share),
     if share < 1000 { join([if same { "none in mixed work; " } else { "" }, "-", per_cent(p: std.nat.nat_saturating_sub(a: 1000, b: share)), " in nonstop dense work"], "") } else { if same { "none" } else { "not told by the curve" } },
     limited_by(c: c),
-    basis_text(a: c.allowance),
+    rest_text(part: part),
+    allowance_text(a: c.allowance),
   ])
 }
 
@@ -66,32 +82,24 @@ fn processor_row(machine: String, p: gunbc.fleet.circuit_power_plan.PlannedProce
     concat("processor ", p.processor.part.name),
     join([mhz(h: p.today), match p.processor.on_record { std.optional.Present { value: _ } => ""  std.optional.Absent => " (no limit set)" }, ", up to ", watts(w: p.dense_today)], ""),
     join([mhz(h: p.clock), if from == to { ", as today" } else { "" }, ", up to ", watts(w: p.dense)], ""),
-    concat("its cooler allows ", mhz(h: p.cooler_allows)),
+    match p.cooler_allows { std.optional.Present { value: h } => concat("its cooler allows ", mhz(h: h))  std.optional.Absent => "-" },
     "100 %",
     if slower == 0 { "none" } else { concat("-", per_cent(p: slower)) },
     if from == to { "the clock on record" } else { "heat" },
-    basis_text(a: p.allowance),
+    "-",
+    allowance_text(a: p.allowance),
   ])
 }
 
 fn memory_row(machine: String, part: product.part_power_rule.Part, a: product.part_power_rule.HeatAllowance) -> String {
-  let share = std.measure.permille_count(p: product.part_power_rule.share_of(part: a.watts, whole: part.curve.rated))
-  row(cells: [machine, "memory", watts(w: part.today), "no setting of its own", "-", per_cent(p: share), "none", if share < 1000 { "heat; fewer jobs at once" } else { "nothing" }, basis_text(a: a)])
+  let holds = std.measure.milliwatt_count(w: a.watts) >= std.measure.milliwatt_count(w: part.curve.rated)
+  row(cells: [machine, "memory", watts(w: part.today), "no setting of its own", "-", "-", "-", if holds { "nothing" } else { join(["heat: no more than ", watts(w: a.watts), " on average; fewer jobs at once"], "") }, "-", basis_text(a: a)])
 }
 
 fn memory_rows(m: gunbc.fleet.circuit_power_plan.PlannedMachine) -> std.types.List<String> {
-  flat_map(m.parts.memory, p => match p.reading {
+  flat_map(m.parts.memory, p => match product.part_power_rule.allowance_read(part: p, figures: gunbc.fleet.power_rule_figures.part_rule) {
     std.optional.Absent => [] as std.types.List<String>
-    std.optional.Present { value: r } => {
-      let room = product.part_power_rule.room_of(part: p, figures: gunbc.fleet.power_rule_figures.part_rule)
-      match product.part_power_rule.degrees_per_watt(reading: r, air: room.air) {
-        std.optional.Absent => [] as std.types.List<String>
-        std.optional.Present { value: d } => match product.part_power_rule.heat_shed(resistance: d, room: room) {
-          std.optional.Absent => [] as std.types.List<String>
-          std.optional.Present { value: w } => [memory_row(machine: m.parts.name, part: p, a: product.part_power_rule.HeatAllowance { watts: w, basis: product.part_power_rule.HeatRead })]
-        }
-      }
-    }
+    std.optional.Present { value: a } => [memory_row(machine: m.parts.name, part: p, a: a)]
   })
 }
 
@@ -107,7 +115,7 @@ fn supply_row(m: gunbc.fleet.circuit_power_plan.PlannedMachine) -> String {
     watts(w: out),
     join([n(x: std.measure.watt_count(w: m.supply.output)), " W", if m.supply.conditions.length() == 0 { "" } else { ", on condition" }], ""),
     if m.supply.tested { "test report" } else { "90 % and 0.90, estimated" },
-    concat(n(x: gunbc.fleet.circuit_power_plan.drawn_by(m: m, load: gunbc.fleet.circuit_power_plan.LoadWithEverythingBusy)), " VA"),
+    concat(n(x: gunbc.fleet.circuit_power_plan.at_the_plug(m: m, output: out)), " VA"),
   ])
 }
 
@@ -120,30 +128,34 @@ fn peak_row(m: gunbc.fleet.circuit_power_plan.PlannedMachine) -> String {
   ])
 }
 
-fn circuit_row(p: gunbc.fleet.circuit_power_plan.CircuitPlan) -> String {
-  row(cells: [
-    p.circuit.label as String,
-    n(x: p.goal), n(x: p.rating),
-    n(x: gunbc.fleet.circuit_power_plan.drawn_on(machines: p.machines, load: gunbc.fleet.circuit_power_plan.LoadOfToday)),
-    n(x: gunbc.fleet.circuit_power_plan.drawn_on(machines: p.machines, load: gunbc.fleet.circuit_power_plan.LoadWithoutBuilds)),
-    n(x: gunbc.fleet.circuit_power_plan.drawn_on(machines: p.machines, load: gunbc.fleet.circuit_power_plan.LoadWithEverythingBusy)),
-    left_text(p: p),
-    match gunbc.fleet.circuit_power_plan.standing_on(p: p) {
-      gunbc.fleet.circuit_power_plan.HoldsWithEverythingBusy => "holds with everything busy"
-      gunbc.fleet.circuit_power_plan.OverItsGoalWithEverythingBusy => "over the goal with everything busy: limits in force stay, nothing higher"
-      gunbc.fleet.circuit_power_plan.CircuitOverloaded => "OVERLOADED: limits in force stay, nothing higher, and nothing is left for builds"
-    },
-  ])
+fn volt_amperes_cells(p: gunbc.fleet.circuit_power_plan.CircuitPlan) -> std.types.List<String> {
+  concat(
+    map([gunbc.fleet.circuit_power_plan.FullWithoutBuilds, gunbc.fleet.circuit_power_plan.FullWithEverythingBusy], l => n(x: gunbc.fleet.circuit_power_plan.full_draw_on(machines: p.machines, load: l).volt_amperes)),
+    map([gunbc.fleet.circuit_power_plan.LoadWithoutBuilds, gunbc.fleet.circuit_power_plan.LoadWithEverythingBusy], l => n(x: gunbc.fleet.circuit_power_plan.forecast_on(machines: p.machines, load: l).volt_amperes)),
+  )
 }
 
-fn left_text(p: gunbc.fleet.circuit_power_plan.CircuitPlan) -> String {
-  match gunbc.fleet.circuit_power_plan.volt_amperes_left(p: p) {
-    std.optional.Absent => "nothing"
-    std.optional.Present { value: v } => match gunbc.fleet.circuit_power_plan.watts_left_on(p: p) {
-      std.optional.Absent => "nothing"
-      std.optional.Present { value: w } => join([n(x: v), " VA, or ", n(x: std.measure.watt_count(w: w)), " W"], "")
+fn what_follows(p: gunbc.fleet.circuit_power_plan.CircuitPlan) -> String {
+  if gunbc.fleet.circuit_power_plan.admits_a_raise(p: p) { "holds with every card at its full limit" } else {
+    match gunbc.fleet.circuit_power_plan.standing_on(p: p) {
+      gunbc.fleet.circuit_power_plan.CircuitOverloaded => "OVERLOADED: limits in force stay, nothing higher, and nothing is left for builds"
+      gunbc.fleet.circuit_power_plan.OverItsGoalWithEverythingBusy => "over the goal with everything busy: nothing higher"
+      gunbc.fleet.circuit_power_plan.HoldsWithEverythingBusy => "over the goal unless its cards rest: nothing higher"
     }
   }
+}
+
+fn circuit_row(p: gunbc.fleet.circuit_power_plan.CircuitPlan) -> String {
+  row(cells: concat(concat([p.circuit.label as String, n(x: p.goal), n(x: p.rating)], volt_amperes_cells(p: p)), [
+    watts_or_nothing(w: gunbc.fleet.circuit_power_plan.watts_available_on(p: p)),
+    match gunbc.fleet.circuit_power_plan.watts_forecast_on(p: p) { std.optional.Present { value: f } => watts_or_nothing(w: std.optional.Present { value: f.watts })  std.optional.Absent => "nothing" },
+    match gunbc.fleet.circuit_power_plan.interim_on(circuit: p.circuit) { std.optional.Present { value: i } => watts_or_nothing(w: std.optional.Present { value: i.in_force })  std.optional.Absent => "-" },
+    what_follows(p: p),
+  ]))
+}
+
+fn watts_or_nothing(w: std.measure.Watt?) -> String {
+  match w { std.optional.Present { value: x } => concat(n(x: std.measure.watt_count(w: x)), " W")  std.optional.Absent => "nothing" }
 }
 
 fn circuit_condition_rows(c: gunbc.fleet.circuit_power_plan.CircuitPlanning) -> std.types.List<String> {
@@ -166,12 +178,12 @@ fn best_clock_row(m: gunbc.fleet.power_rule_parts.CardModel) -> std.types.List<S
 
 fn plan_table(plan: gunbc.fleet.circuit_power_plan.FleetPlan) -> String {
   join(flat_map([
-    [row(cells: ["machine", "part", "today", "proposed", "clock", "share of time at work", "change in speed", "what limits it", "heat: read or estimated"]), "|---|---|---|---|---|---|---|---|---|"],
+    [row(cells: ["machine", "part", "today", "proposed", "clock", "share of time at work", "change in speed", "what limits it", "draws at rest", "heat: read or estimated"]), "|---|---|---|---|---|---|---|---|---|---|"],
     flat_map(plan.machines, m => machine_rows(m: m)),
-    ["", row(cells: ["circuit", "goal, VA", "rating, VA", "today, everything busy and no card resting", "planned, without builds", "planned, everything busy and hot cards resting", "left for builds", "what follows"]), "|---|---|---|---|---|---|---|---|"],
+    ["", row(cells: ["circuit", "goal, VA", "rating, VA", "full limits, without builds", "full limits, everything busy", "forecast with hot cards resting, without builds", "forecast, everything busy", "for builds: available with full limits", "for builds: by the forecast", "for builds: allocated today", "what follows"]), "|---|---|---|---|---|---|---|---|---|---|---|"],
     flat_map(plan.circuits, c => match c {
       gunbc.fleet.circuit_power_plan.CircuitPlanned { plan: p } => [circuit_row(p: p)]
-      gunbc.fleet.circuit_power_plan.CircuitNotPlanned { circuit: x, cause: why } => [row(cells: [x.label as String, "-", "-", "-", "-", "-", "-", why as String])]
+      gunbc.fleet.circuit_power_plan.CircuitNotPlanned { circuit: x, cause: why } => [row(cells: concat(concat([x.label as String], map([1, 2, 3, 4, 5, 6, 7, 8, 9], i => "-")), [why as String]))]
     }),
     ["", row(cells: ["machine", "supply gives, without builds", "everything busy", "rated", "supply losses", "drawn, everything busy"]), "|---|---|---|---|---|---|"],
     map(plan.machines, m => supply_row(m: m)),

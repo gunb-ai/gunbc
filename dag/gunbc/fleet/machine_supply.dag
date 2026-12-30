@@ -6,6 +6,7 @@ type MachineSupply {
   output: std.measure.Watt
   short_peaks: extdeps.power.atx_power_excursion.SupplyColumn
   on_file_as_built_to_the_guide: Bool
+  excursions: extdeps.power.atx_power_excursion.ExcursionsRead
   tested: Bool
   conditions: std.types.List<std.types.NonEmptyStr>
 }
@@ -94,6 +95,7 @@ fn supply_of(rating: SupplyRating, fitted: std.types.List<std.decl_ref.Declarati
     output: rating.output,
     short_peaks: match built_to_the_guide { std.optional.Present { value: r } => r.column  std.optional.Absent => gunbc.fleet.power_rule_figures.column_of_a_supply_without_a_claim.figure },
     on_file_as_built_to_the_guide: match built_to_the_guide { std.optional.Present { value: _ } => true  std.optional.Absent => false },
+    excursions: extdeps.power.atx_power_excursion.no_excursions_read,
     tested: match report { std.optional.Present { value: _ } => true  std.optional.Absent => false },
     conditions: rating.conditions,
   }
@@ -106,8 +108,8 @@ fn machine_supply(host: product.host_identity.HostIdentity) -> MachineSupply? {
   }
 }
 
-fn output_for(supply: MachineSupply, lasts: std.measure.Millisecond) -> std.measure.Watt {
-  extdeps.power.atx_power_excursion.output_for(rated: supply.output, column: supply.short_peaks, lasts: std.measure.microsecond(count: std.measure.millisecond_count(m: lasts) * 1000))
+fn output_for(supply: MachineSupply, lasts: std.measure.Microsecond) -> std.measure.Watt {
+  extdeps.power.atx_power_excursion.output_for(rated: supply.output, column: supply.short_peaks, lasts: lasts)
 }
 
 fn provisional_supply_text(host: product.host_identity.HostIdentity) -> String {

@@ -3,16 +3,16 @@ module gunbc.fleet.circuit_power_plan
 
 type PlannedCard {
   card: gunbc.fleet.power_rule_parts.CardPart
-  allowance: product.part_power_rule.HeatAllowance
+  allowance: product.part_power_rule.HeatAllowance?
   work: product.part_power_rule.PartWork
 }
 
 type PlannedProcessor {
   processor: gunbc.fleet.power_rule_parts.ProcessorPart
-  allowance: product.part_power_rule.HeatAllowance
+  allowance: product.part_power_rule.HeatAllowance?
   today: std.measure.Hertz
   clock: std.measure.Hertz
-  cooler_allows: std.measure.Hertz
+  cooler_allows: std.measure.Hertz?
   quiet: std.measure.Milliwatt
   dense: std.measure.Milliwatt
   dense_today: std.measure.Milliwatt
@@ -40,7 +40,7 @@ fn watts_text(w: std.measure.Milliwatt) -> String { concat(std.nat.nat_to_decima
 fn why_text(name: String, cause: WhyNotPlanned) -> String {
   match cause {
     NotOnRecord { missing: what } => join([name, ": ", join(map(what, w => w as String), "; ")], "")
-    CoolerOverloaded { part: p, draws_at_least: d, sheds: s } => join([name, ": COOLER OVERLOADED: ", p, " draws ", watts_text(w: d), " at its lowest, and its cooler sheds ", watts_text(w: s)], "")
+    CoolerOverloaded { part: p, draws_at_least: d, sheds: s } => join([name, ": COOLER OVERLOADED: ", p, " draws ", watts_text(w: d), " at rest, and its cooler sheds ", watts_text(w: s)], "")
     SupplyOverloaded { needs_at_least: n, gives: g } => join([name, ": SUPPLY OVERLOADED: its processor at full load, its other parts and the lowest limits of its cards need ", watts_text(w: n), ", and its supply gives ", watts_text(w: g)], "")
   }
 }
@@ -66,18 +66,30 @@ fn part_under(part: product.part_power_rule.Part, higher: HigherLimits) -> produ
   match higher {
     HigherLimitsAllowed => part
     LimitsInForceStay => product.part_power_rule.Part {
-      name: part.name, curve: part.curve, clock: part.clock, cooling: part.cooling, hottest: part.hottest, reading: part.reading, maker_sheds: part.maker_sheds,
-      lowest_limit: part.lowest_limit, highest_limit: product.part_power_rule.smaller(a: part.highest_limit, b: part.today), today: part.today,
+      name: part.name, cooled_as: part.cooled_as, curve: part.curve, clock: part.clock, hottest: part.hottest, reading: part.reading, cooler: part.cooler, at_rest: part.at_rest,
+      lowest_limit: product.part_power_rule.smaller(a: part.lowest_limit, b: part.today), highest_limit: product.part_power_rule.smaller(a: part.highest_limit, b: part.today), today: part.today,
     }
   }
 }
 
+fn card_at_the_limit_in_force(card: gunbc.fleet.power_rule_parts.CardPart) -> PlannedCard {
+  PlannedCard { card: card, allowance: std.optional.Absent, work: product.part_power_rule.work_at_the_limit_in_force(part: part_under(part: card.part, higher: LimitsInForceStay)) }
+}
+
+fn no_limit_is_left(part: product.part_power_rule.Part) -> std.types.NonEmptyStr {
+  join([part.name, " may stand at ", watts_text(w: part.highest_limit), " at most, and its driver takes no less than ", watts_text(w: part.lowest_limit)], "") as std.types.NonEmptyStr
+}
+
 fn planned_card(card: gunbc.fleet.power_rule_parts.CardPart, recorded: std.types.List<product.part_power_rule.Part>, higher: HigherLimits) -> CardPlanning {
-  match product.part_power_rule.heat_allowance(part: card.part, recorded: recorded, figures: gunbc.fleet.power_rule_figures.part_rule) {
-    std.optional.Absent => CardNotPlanned { cause: NotOnRecord { missing: ["no card with the same kind of cooling was ever read, so there is nothing to estimate from" as std.types.NonEmptyStr] } }
-    std.optional.Present { value: a } =>
-      if mw(w: a.watts) == 0 { CardNotPlanned { cause: CoolerOverloaded { part: card.part.name, draws_at_least: card.part.lowest_limit, sheds: a.watts } } }
-      else { CardPlanned { card: PlannedCard { card: card, allowance: a, work: product.part_power_rule.work_of(part: part_under(part: card.part, higher: higher), allowance: a, figures: gunbc.fleet.power_rule_figures.part_rule) } } }
+  let part = part_under(part: card.part, higher: higher)
+  if mw(w: card.part.highest_limit) < mw(w: card.part.lowest_limit) { CardNotPlanned { cause: NotOnRecord { missing: [no_limit_is_left(part: card.part)] } } } else {
+    match product.part_power_rule.heat_allowance(part: card.part, recorded: recorded, figures: gunbc.fleet.power_rule_figures.part_rule) {
+      std.optional.Absent => CardPlanned { card: card_at_the_limit_in_force(card: card) }
+      std.optional.Present { value: a } => match product.part_power_rule.work_of(part: part, allowance: a, figures: gunbc.fleet.power_rule_figures.part_rule) {
+        std.optional.Absent => CardNotPlanned { cause: CoolerOverloaded { part: card.part.name, draws_at_least: product.part_power_rule.smaller(a: product.part_power_rule.draw_at_rest(part: part), b: part.lowest_limit), sheds: a.watts } }
+        std.optional.Present { value: w } => CardPlanned { card: PlannedCard { card: card, allowance: std.optional.Present { value: a }, work: w } }
+      }
+    }
   }
 }
 
@@ -102,29 +114,31 @@ type ProcessorPlanning
   = ProcessorPlanned { processor: PlannedProcessor }
   | ProcessorNotPlanned { cause: WhyNotPlanned }
 
+fn processor_at(processor: gunbc.fleet.power_rule_parts.ProcessorPart, rated: std.measure.Hertz, allowance: product.part_power_rule.HeatAllowance?, allows: std.measure.Hertz?) -> PlannedProcessor {
+  let curve = processor.part.curve
+  let today = match processor.on_record { std.optional.Present { value: c } => c  std.optional.Absent => rated }
+  let clock = match allows { std.optional.Present { value: a } => clock_kept_or_lowered(allows: a, today: today)  std.optional.Absent => today }
+  PlannedProcessor {
+    processor: processor,
+    allowance: allowance,
+    today: today,
+    clock: clock,
+    cooler_allows: allows,
+    quiet: product.part_power_rule.flat_draw(curve: curve),
+    dense: product.part_power_rule.draw_at(curve: curve, clock: clock_share(clock: clock, rated: rated)),
+    dense_today: product.part_power_rule.draw_at(curve: curve, clock: clock_share(clock: today, rated: rated)),
+  }
+}
+
 fn planned_processor(processor: gunbc.fleet.power_rule_parts.ProcessorPart, recorded: std.types.List<product.part_power_rule.Part>) -> ProcessorPlanning {
   let curve = processor.part.curve
   match processor.part.clock {
     std.optional.Absent => ProcessorNotPlanned { cause: NotOnRecord { missing: ["the processor has no rated clock" as std.types.NonEmptyStr] } }
     std.optional.Present { value: rated } => match product.part_power_rule.heat_allowance(part: processor.part, recorded: recorded, figures: gunbc.fleet.power_rule_figures.part_rule) {
-      std.optional.Absent => ProcessorNotPlanned { cause: NotOnRecord { missing: ["there is nothing to estimate the cooling of the processor from" as std.types.NonEmptyStr] } }
+      std.optional.Absent => ProcessorPlanned { processor: processor_at(processor: processor, rated: rated, allowance: std.optional.Absent, allows: std.optional.Absent) }
       std.optional.Present { value: a } => match product.part_power_rule.clock_within(curve: curve, draw: a.watts) {
         std.optional.Absent => ProcessorNotPlanned { cause: CoolerOverloaded { part: processor.part.name, draws_at_least: product.part_power_rule.flat_draw(curve: curve), sheds: a.watts } }
-        std.optional.Present { value: share } => {
-          let today = match processor.on_record { std.optional.Present { value: c } => c  std.optional.Absent => rated }
-          let allows = clock_at_share(rated: rated, share: share)
-          let clock = clock_kept_or_lowered(allows: allows, today: today)
-          ProcessorPlanned { processor: PlannedProcessor {
-            processor: processor,
-            allowance: a,
-            today: today,
-            clock: clock,
-            cooler_allows: allows,
-            quiet: product.part_power_rule.flat_draw(curve: curve),
-            dense: product.part_power_rule.draw_at(curve: curve, clock: clock_share(clock: clock, rated: rated)),
-            dense_today: product.part_power_rule.draw_at(curve: curve, clock: clock_share(clock: today, rated: rated)),
-          } }
-        }
+        std.optional.Present { value: share } => ProcessorPlanned { processor: processor_at(processor: processor, rated: rated, allowance: std.optional.Present { value: a }, allows: std.optional.Present { value: clock_at_share(rated: rated, share: share) }) }
       }
     }
   }
@@ -136,19 +150,29 @@ fn eased_card(c: PlannedCard, factor: std.measure.Permille) -> PlannedCard {
   PlannedCard { card: c.card, allowance: c.allowance, work: product.part_power_rule.eased(part: c.card.part, work: c.work, factor: factor) }
 }
 
+fn eased_cards(cards: std.types.List<PlannedCard>, factor: std.measure.Permille) -> std.types.List<PlannedCard> { map(cards, c => eased_card(c: c, factor: factor)) }
+
+fn supply_gives(supply: gunbc.fleet.machine_supply.MachineSupply, cards: std.types.List<PlannedCard>) -> product.peak_power.SupplyOutput {
+  product.peak_power.SupplyOutput {
+    rated: std.measure.milliwatt(count: std.measure.watt_count(w: supply.output) * 1000),
+    carried: fn(lasts) { std.measure.milliwatt(count: std.measure.watt_count(w: gunbc.fleet.machine_supply.output_for(supply: supply, lasts: lasts)) * 1000) },
+    terms_not_shown: map(extdeps.power.atx_power_excursion.terms_not_shown(rated: supply.output, read: supply.excursions, cards: cards.length()), t => t as String),
+  }
+}
+
 fn peaks_of(parts: gunbc.fleet.power_rule_parts.MachineParts, supply: gunbc.fleet.machine_supply.MachineSupply, cards: std.types.List<PlannedCard>, processor: PlannedProcessor) -> product.peak_power.MachinePeaks {
   product.peak_power.machine_peaks(
     cards: map(cards, c => product.peak_power.PeakCard { name: c.card.part.name, limit: c.work.limit, readings: c.card.peaks }),
-    rest: std.measure.milliwatt(count: besides_the_cards(processor: processor.processor)),
-    carried: fn(time) { std.measure.milliwatt(count: std.measure.watt_count(w: gunbc.fleet.machine_supply.output_for(supply: supply, lasts: time)) * 1000) },
     readings: product.peak_power.PeakReadings { lengths: gunbc.fleet.power_rule_figures.peak_lengths.figure, on_any_card: parts.peaks_of_any_card },
+    rest: std.measure.milliwatt(count: besides_the_cards(processor: processor.processor)),
+    supply: supply_gives(supply: supply, cards: cards),
     estimated_besides: if supply.on_file_as_built_to_the_guide { [] as std.types.List<String> } else { ["its supply"] },
   )
 }
 
 fn eased_machine(m: PlannedMachine, factor: std.measure.Permille) -> PlannedMachine {
   if std.measure.permille_count(p: factor) >= 1000 { m } else {
-    let cards = map(m.cards, c => eased_card(c: c, factor: factor))
+    let cards = eased_cards(cards: m.cards, factor: factor)
     PlannedMachine { parts: m.parts, supply: m.supply, processor: m.processor, cards: cards, peaks: peaks_of(parts: m.parts, supply: m.supply, cards: cards, processor: m.processor) }
   }
 }
@@ -201,24 +225,46 @@ fn planned_machine(parts: gunbc.fleet.power_rule_parts.MachineParts, recorded: s
   }
 }
 
-type MachineLoad = LoadWithoutBuilds | LoadWithEverythingBusy | LoadOfToday
+type ForecastLoad = LoadWithoutBuilds | LoadWithEverythingBusy
 
-fn output_at(m: PlannedMachine, load: MachineLoad) -> std.measure.Milliwatt {
-  let cards = match load {
-    LoadWithoutBuilds => sum_of(xs: map(m.cards, c => mw(w: c.work.mean)))
-    LoadWithEverythingBusy => sum_of(xs: map(m.cards, c => mw(w: c.work.mean)))
-    LoadOfToday => sum_of(xs: map(m.cards, c => mw(w: c.card.part.today)))
-  }
-  let processor = match load {
-    LoadWithoutBuilds => m.processor.quiet
-    LoadWithEverythingBusy => m.processor.dense
-    LoadOfToday => m.processor.dense_today
-  }
-  std.measure.milliwatt(count: cards + mw(w: processor) + mw(w: gunbc.fleet.power_rule_figures.board_memory_drives_and_fans.figure))
+type ForecastDraw { volt_amperes: std.nat.Nat }
+
+type FullLoad = FullWithoutBuilds | FullWithEverythingBusy
+
+type FullDraw { volt_amperes: std.nat.Nat }
+
+fn with_the_rest(cards: std.nat.Nat, processor: std.nat.Nat) -> std.measure.Milliwatt {
+  std.measure.milliwatt(count: cards + processor + mw(w: gunbc.fleet.power_rule_figures.board_memory_drives_and_fans.figure))
 }
 
-fn drawn_by(m: PlannedMachine, load: MachineLoad) -> std.nat.Nat {
-  std.measure.volt_ampere_count(v: product.power_supply_input.supply_input(basis: m.supply.basis, output: output_at(m: m, load: load)).apparent)
+fn at_the_plug(m: PlannedMachine, output: std.measure.Milliwatt) -> std.nat.Nat {
+  std.measure.volt_ampere_count(v: product.power_supply_input.supply_input(basis: m.supply.basis, output: output).apparent)
+}
+
+fn forecast_output(m: PlannedMachine, factor: std.measure.Permille, load: ForecastLoad) -> std.measure.Milliwatt {
+  with_the_rest(cards: sum_of(xs: map(eased_cards(cards: m.cards, factor: factor), c => mw(w: c.work.mean))), processor: match load {
+    LoadWithoutBuilds => mw(w: m.processor.quiet)
+    LoadWithEverythingBusy => mw(w: m.processor.dense)
+  })
+}
+
+fn output_at(m: PlannedMachine, load: ForecastLoad) -> std.measure.Milliwatt { forecast_output(m: m, factor: std.measure.permille(count: 1000), load: load) }
+
+fn full_output(m: PlannedMachine, load: FullLoad) -> std.measure.Milliwatt {
+  with_the_rest(cards: sum_of(xs: map(m.cards, c => std.nat.nat_max(a: mw(w: c.work.limit), b: mw(w: c.card.part.today)))), processor: match load {
+    FullWithoutBuilds => mw(w: m.processor.quiet)
+    FullWithEverythingBusy => std.nat.nat_max(a: mw(w: m.processor.dense), b: mw(w: m.processor.dense_today))
+  })
+}
+
+fn forecast_eased(machines: std.types.List<PlannedMachine>, factor: std.measure.Permille, load: ForecastLoad) -> ForecastDraw {
+  ForecastDraw { volt_amperes: sum_of(xs: map(machines, m => at_the_plug(m: m, output: forecast_output(m: m, factor: factor, load: load)))) }
+}
+
+fn forecast_on(machines: std.types.List<PlannedMachine>, load: ForecastLoad) -> ForecastDraw { forecast_eased(machines: machines, factor: std.measure.permille(count: 1000), load: load) }
+
+fn full_draw_on(machines: std.types.List<PlannedMachine>, load: FullLoad) -> FullDraw {
+  FullDraw { volt_amperes: sum_of(xs: map(machines, m => at_the_plug(m: m, output: full_output(m: m, load: load)))) }
 }
 
 type CircuitPlan {
@@ -232,8 +278,6 @@ type CircuitPlanning
   = CircuitPlanned { plan: CircuitPlan }
   | CircuitNotPlanned { circuit: gunbc.fleet.fleet_power_circuit.SharedPowerCircuit, cause: std.types.NonEmptyStr }
 
-fn drawn_on(machines: std.types.List<PlannedMachine>, load: MachineLoad) -> std.nat.Nat { sum_of(xs: map(machines, m => drawn_by(m: m, load: load))) }
-
 fn rated_volt_amperes(c: gunbc.fleet.fleet_power_circuit.SharedPowerCircuit) -> std.nat.Nat? {
   match c.rating {
     gunbc.fleet.fleet_power_circuit.RatingCited { carry_limit: w, standing: _ } => std.optional.Present { value: std.measure.watt_count(w: w) }
@@ -246,8 +290,8 @@ fn rated_volt_amperes(c: gunbc.fleet.fleet_power_circuit.SharedPowerCircuit) -> 
 fn goal_of(rating: std.nat.Nat) -> std.nat.Nat { rating * std.measure.percent_count(p: gunbc.fleet.power_rule_figures.share_of_the_circuit.figure) / 100 }
 
 fn fits_on(machines: std.types.List<PlannedMachine>, rating: std.nat.Nat, factor: std.measure.Permille) -> Bool {
-  let eased = map(machines, m => eased_machine(m: m, factor: factor))
-  drawn_on(machines: eased, load: LoadWithoutBuilds) <= goal_of(rating: rating) && drawn_on(machines: eased, load: LoadWithEverythingBusy) <= rating
+  forecast_eased(machines: machines, factor: factor, load: LoadWithoutBuilds).volt_amperes <= goal_of(rating: rating)
+    && forecast_eased(machines: machines, factor: factor, load: LoadWithEverythingBusy).volt_amperes <= rating
 }
 
 fn factor_on(machines: std.types.List<PlannedMachine>, rating: std.nat.Nat) -> std.measure.Permille? {
@@ -264,12 +308,12 @@ fn carried_by(machines: std.types.List<PlannedMachine>, c: gunbc.fleet.fleet_pow
 
 type CircuitFactor { members: std.types.List<product.host_identity.HostIdentity>, factor: std.nat.Nat }
 
-fn circuit_factors(machines: std.types.List<PlannedMachine>, circuits: std.types.List<gunbc.fleet.fleet_power_circuit.SharedPowerCircuit>) -> std.types.List<CircuitFactor> {
-  flat_map(circuits, c => match rated_volt_amperes(c: c) {
-    std.optional.Absent => [] as std.types.List<CircuitFactor>
-    std.optional.Present { value: r } => match factor_on(machines: carried_by(machines: machines, c: c), rating: r) {
+fn circuit_factors(circuits: std.types.List<CircuitPlanning>) -> std.types.List<CircuitFactor> {
+  flat_map(circuits, c => match c {
+    CircuitNotPlanned { circuit: _, cause: _ } => [] as std.types.List<CircuitFactor>
+    CircuitPlanned { plan: p } => match factor_on(machines: p.machines, rating: p.rating) {
       std.optional.Absent => [] as std.types.List<CircuitFactor>
-      std.optional.Present { value: f } => [CircuitFactor { members: c.members, factor: std.measure.permille_count(p: f) }]
+      std.optional.Present { value: f } => [CircuitFactor { members: p.circuit.members, factor: std.measure.permille_count(p: f) }]
     }
   })
 }
@@ -296,34 +340,58 @@ type CircuitStanding
   | CircuitOverloaded
 
 fn standing_on(p: CircuitPlan) -> CircuitStanding {
-  let busy = drawn_on(machines: p.machines, load: LoadWithEverythingBusy)
-  if drawn_on(machines: p.machines, load: LoadWithoutBuilds) > p.goal || busy > p.rating { CircuitOverloaded }
+  let busy = forecast_on(machines: p.machines, load: LoadWithEverythingBusy).volt_amperes
+  if forecast_on(machines: p.machines, load: LoadWithoutBuilds).volt_amperes > p.goal || busy > p.rating { CircuitOverloaded }
   else if busy > p.goal { OverItsGoalWithEverythingBusy }
   else { HoldsWithEverythingBusy }
 }
 
+fn holds_at_full_limits(full: FullDraw, goal: std.nat.Nat) -> Bool { full.volt_amperes <= goal }
+
 fn volt_amperes_text(x: std.nat.Nat) -> String { concat(std.nat.nat_to_decimal_string(value: x), " VA") }
 
+fn admits_a_raise(p: CircuitPlan) -> Bool { holds_at_full_limits(full: full_draw_on(machines: p.machines, load: FullWithEverythingBusy), goal: p.goal) }
+
 fn against_a_raise_on(p: CircuitPlan) -> std.types.List<String> {
-  let busy = volt_amperes_text(x: drawn_on(machines: p.machines, load: LoadWithEverythingBusy))
-  match standing_on(p: p) {
-    HoldsWithEverythingBusy => [] as std.types.List<String>
-    OverItsGoalWithEverythingBusy => [join([p.circuit.label as String, ": with everything busy its machines draw ", busy, ", over its goal of ", volt_amperes_text(x: p.goal), "; limits in force stay, nothing higher"], "")]
-    CircuitOverloaded => [overload_text(p: p)]
+  if admits_a_raise(p: p) { [] as std.types.List<String> } else {
+    match standing_on(p: p) {
+      CircuitOverloaded => [overload_text(p: p)]
+      OverItsGoalWithEverythingBusy => [over_its_goal_text(p: p)]
+      HoldsWithEverythingBusy => [over_its_goal_text(p: p)]
+    }
   }
 }
 
-fn overload_text(p: CircuitPlan) -> String {
-  let at_rest = map(p.machines, m => eased_machine(m: m, factor: std.measure.permille(count: 0)))
+fn over_its_goal_text(p: CircuitPlan) -> String {
   join([
-    p.circuit.label as String, ": CIRCUIT OVERLOADED: even with every card at rest its machines draw ", volt_amperes_text(x: drawn_on(machines: at_rest, load: LoadWithoutBuilds)),
-    " without builds, for a goal of ", volt_amperes_text(x: p.goal), ", or ", volt_amperes_text(x: drawn_on(machines: at_rest, load: LoadWithEverythingBusy)),
+    p.circuit.label as String, ": with every card at its full limit, none at rest, and every processor busy its machines draw ", volt_amperes_text(x: full_draw_on(machines: p.machines, load: FullWithEverythingBusy).volt_amperes),
+    ", over its goal of ", volt_amperes_text(x: p.goal), "; limits in force stay, nothing higher",
+  ], "")
+}
+
+fn overload_text(p: CircuitPlan) -> String {
+  let at_rest = std.measure.permille(count: 0)
+  join([
+    p.circuit.label as String, ": CIRCUIT OVERLOADED: even with every card at rest its machines draw ", volt_amperes_text(x: forecast_eased(machines: p.machines, factor: at_rest, load: LoadWithoutBuilds).volt_amperes),
+    " without builds, for a goal of ", volt_amperes_text(x: p.goal), ", or ", volt_amperes_text(x: forecast_eased(machines: p.machines, factor: at_rest, load: LoadWithEverythingBusy).volt_amperes),
     " with everything busy, for a rating of ", volt_amperes_text(x: p.rating), "; limits in force stay, nothing higher, and nothing is left for builds",
   ], "")
 }
 
+fn circuits_above(circuits: std.types.List<CircuitPlanning>, host: product.host_identity.HostIdentity) -> std.types.List<CircuitPlanning> {
+  filter(circuits, c => gunbc.fleet.fleet_power_circuit.circuit_carries(c: circuit_of(c: c), host: host))
+}
+
+fn every_circuit_admits_a_raise(circuits: std.types.List<CircuitPlanning>, host: product.host_identity.HostIdentity) -> Bool {
+  let above = circuits_above(circuits: circuits, host: host)
+  above.length() > 0 && all(above, c => match c {
+    CircuitPlanned { plan: p } => admits_a_raise(p: p)
+    CircuitNotPlanned { circuit: _, cause: _ } => false
+  })
+}
+
 fn circuits_against_a_raise(circuits: std.types.List<CircuitPlanning>, host: product.host_identity.HostIdentity) -> std.types.List<String> {
-  let above = filter(circuits, c => gunbc.fleet.fleet_power_circuit.circuit_carries(c: circuit_of(c: c), host: host))
+  let above = circuits_above(circuits: circuits, host: host)
   if above.length() == 0 { ["no circuit on record carries this machine, so nothing shows that a higher limit fits"] } else {
     flat_map(above, c => match c {
       CircuitPlanned { plan: p } => against_a_raise_on(p: p)
@@ -341,23 +409,32 @@ fn circuit_of(c: CircuitPlanning) -> gunbc.fleet.fleet_power_circuit.SharedPower
 
 fn asks_for_more(m: PlannedMachine) -> Bool { any(m.cards, c => mw(w: c.work.limit) > mw(w: c.card.part.today)) }
 
-fn plan_with(parts: std.types.List<gunbc.fleet.power_rule_parts.MachineParts>, circuits: std.types.List<gunbc.fleet.fleet_power_circuit.SharedPowerCircuit>, nothing_higher_on: std.types.List<product.host_identity.HostIdentity>) -> FleetPlan {
+fn planned_in(plans: std.types.List<MachinePlan>) -> std.types.List<PlannedMachine> {
+  flat_map(plans, p => match p { MachinePlanned { machine: m } => [m]  MachineNotPlanned { host: _, name: _, cause: _ } => [] as std.types.List<PlannedMachine> })
+}
+
+fn settled(wished: MachinePlan, asked: std.types.List<CircuitPlanning>, recorded: std.types.List<product.part_power_rule.Part>) -> MachinePlan {
+  match wished {
+    MachineNotPlanned { host: _, name: _, cause: _ } => wished
+    MachinePlanned { machine: m } => if !asks_for_more(m: m) || every_circuit_admits_a_raise(circuits: asked, host: m.parts.host) { wished } else {
+      planned_machine(parts: m.parts, recorded: recorded, higher: LimitsInForceStay)
+    }
+  }
+}
+
+fn plan_of(parts: std.types.List<gunbc.fleet.power_rule_parts.MachineParts>, circuits: std.types.List<gunbc.fleet.fleet_power_circuit.SharedPowerCircuit>) -> FleetPlan {
   let recorded = recorded_parts(machines: parts)
-  let plans = map(parts, p => planned_machine(parts: p, recorded: recorded, higher: if any(nothing_higher_on, h => product.host_identity.host_identity_eq(a: h, b: p.host)) { LimitsInForceStay } else { HigherLimitsAllowed }))
-  let first = flat_map(plans, p => match p { MachinePlanned { machine: m } => [m]  MachineNotPlanned { host: _, name: _, cause: _ } => [] as std.types.List<PlannedMachine> })
-  let factors = circuit_factors(machines: first, circuits: circuits)
-  let machines = map(first, m => eased_machine(m: m, factor: tightest_factor(host: m.parts.host, factors: factors)))
+  let wished = map(parts, p => planned_machine(parts: p, recorded: recorded, higher: HigherLimitsAllowed))
+  let asked = map(circuits, c => circuit_planning(c: c, machines: planned_in(plans: wished)))
+  let plans = map(wished, w => settled(wished: w, asked: asked, recorded: recorded))
+  let within = planned_in(plans: plans)
+  let factors = circuit_factors(circuits: map(circuits, c => circuit_planning(c: c, machines: within)))
+  let machines = map(within, m => eased_machine(m: m, factor: tightest_factor(host: m.parts.host, factors: factors)))
   FleetPlan {
     machines: machines,
     circuits: map(circuits, c => circuit_planning(c: c, machines: machines)),
     refused: flat_map(plans, p => match p { MachinePlanned { machine: _ } => [] as std.types.List<String>  MachineNotPlanned { host: _, name: n, cause: c } => [why_text(name: n, cause: c)] }),
   }
-}
-
-fn plan_of(parts: std.types.List<gunbc.fleet.power_rule_parts.MachineParts>, circuits: std.types.List<gunbc.fleet.fleet_power_circuit.SharedPowerCircuit>) -> FleetPlan {
-  let asked = plan_with(parts: parts, circuits: circuits, nothing_higher_on: [])
-  let held = filter(asked.machines, m => asks_for_more(m: m) && circuits_against_a_raise(circuits: asked.circuits, host: m.parts.host).length() > 0)
-  if held.length() == 0 { asked } else { plan_with(parts: parts, circuits: circuits, nothing_higher_on: map(held, m => m.parts.host)) }
 }
 
 fn plan_on(circuits: std.types.List<gunbc.fleet.fleet_power_circuit.SharedPowerCircuit>, strips: std.types.List<gunbc.fleet.fleet_power_circuit.SharedPowerCircuit>) -> FleetPlan {
@@ -370,23 +447,30 @@ fn fleet_plan() -> FleetPlan {
 
 type BuildWattsLeft
   = BuildWattsLeftDerived { circuit: gunbc.fleet.fleet_power_circuit.SharedPowerCircuit, left: std.measure.Watt, assumes: std.types.List<std.types.NonEmptyStr> }
+  | BuildWattsLeftAllocated { circuit: gunbc.fleet.fleet_power_circuit.SharedPowerCircuit, in_force: std.measure.Watt, until: std.types.NonEmptyStr, available: std.measure.Watt?, forecast: ForecastWattsLeft?, assumes: std.types.List<std.types.NonEmptyStr> }
   | BuildWattsLeftBudgetUnread { circuit: gunbc.fleet.fleet_power_circuit.SharedPowerCircuit, read_obligation: std.types.NonEmptyStr }
   | BuildWattsLeftRefused { circuit: gunbc.fleet.fleet_power_circuit.SharedPowerCircuit, cause: std.types.NonEmptyStr }
 
-fn volt_amperes_left(p: CircuitPlan) -> std.nat.Nat? {
-  match standing_on(p: p) {
-    CircuitOverloaded => std.optional.Absent
-    _ => match std.nat.nat_sub(a: p.goal, b: drawn_on(machines: p.machines, load: LoadWithoutBuilds)) {
-      std.nat.NatDifference { value: v } => std.optional.Present { value: v }
-      std.nat.NatSubtrahendExceedsMinuend => std.optional.Absent
-    }
+type ForecastWattsLeft { watts: std.measure.Watt }
+
+fn watts_within(goal: std.nat.Nat, drawn: std.nat.Nat) -> std.measure.Watt? {
+  match std.nat.nat_sub(a: goal, b: drawn) {
+    std.nat.NatDifference { value: v } => std.optional.Present { value: std.measure.watt(count: v * std.measure.percent_count(p: gunbc.fleet.power_rule_figures.untested_supply_power_factor.figure) / 100) }
+    std.nat.NatSubtrahendExceedsMinuend => std.optional.Absent
   }
 }
 
-fn watts_left_on(p: CircuitPlan) -> std.measure.Watt? {
-  match volt_amperes_left(p: p) {
-    std.optional.Absent => std.optional.Absent
-    std.optional.Present { value: v } => std.optional.Present { value: std.measure.watt(count: v * std.measure.percent_count(p: gunbc.fleet.power_rule_figures.untested_supply_power_factor.figure) / 100) }
+fn watts_available_on(p: CircuitPlan) -> std.measure.Watt? {
+  watts_within(goal: p.goal, drawn: full_draw_on(machines: p.machines, load: FullWithoutBuilds).volt_amperes)
+}
+
+fn watts_forecast_on(p: CircuitPlan) -> ForecastWattsLeft? {
+  match standing_on(p: p) {
+    CircuitOverloaded => std.optional.Absent
+    _ => match watts_within(goal: p.goal, drawn: forecast_on(machines: p.machines, load: LoadWithoutBuilds).volt_amperes) {
+      std.optional.Absent => std.optional.Absent
+      std.optional.Present { value: w } => std.optional.Present { value: ForecastWattsLeft { watts: w } }
+    }
   }
 }
 
@@ -403,8 +487,8 @@ fn machine_conditions(m: PlannedMachine) -> std.types.List<std.types.NonEmptyStr
 
 fn work_that_is_not_counted(p: CircuitPlan) -> std.types.NonEmptyStr {
   join([
-    "CI and other work on these machines is not counted in the watts left for builds: with every processor at full load they draw ",
-    volt_amperes_text(x: drawn_on(machines: p.machines, load: LoadWithEverythingBusy)), ", and without builds ", volt_amperes_text(x: drawn_on(machines: p.machines, load: LoadWithoutBuilds)),
+    "CI and other work on these machines is not counted in the watts left for builds: with every card at its full limit and every processor at full load they draw ",
+    volt_amperes_text(x: full_draw_on(machines: p.machines, load: FullWithEverythingBusy).volt_amperes), ", and without builds ", volt_amperes_text(x: full_draw_on(machines: p.machines, load: FullWithoutBuilds).volt_amperes),
     ", for a goal of ", volt_amperes_text(x: p.goal),
   ], "") as std.types.NonEmptyStr
 }
@@ -419,12 +503,12 @@ data builds_assume: std.types.List<std.types.NonEmptyStr> = [
   gunbc.fleet.power_rule_figures.untested_supply_power_factor.taken_from,
 ]
 
-type InterimBuildWatts { circuit: std.decl_ref.DeclarationRef, left: std.measure.Watt, until: std.types.NonEmptyStr }
+type InterimBuildWatts { circuit: std.decl_ref.DeclarationRef, in_force: std.measure.Watt, until: std.types.NonEmptyStr }
 
 data interim_build_watts: std.types.List<InterimBuildWatts> = [
   InterimBuildWatts {
     circuit: gunbc.fleet.fleet_power_circuit.breaker_b,
-    left: std.measure.watt(count: 118),
+    in_force: std.measure.watt(count: 118),
     until: "interim: these are the watts in force for builds since 2026-12-27, and they stay until starting work depends on the heat and power room a machine has at that moment" as std.types.NonEmptyStr,
   },
 ]
@@ -433,14 +517,24 @@ fn interim_on(circuit: gunbc.fleet.fleet_power_circuit.SharedPowerCircuit) -> In
   filter(interim_build_watts, i => std.decl_ref.declaration_ref_eq(a: i.circuit, b: circuit.identity)).first()
 }
 
-fn derived_left(circuit: gunbc.fleet.fleet_power_circuit.SharedPowerCircuit, by_the_rule: std.measure.Watt, conditions: std.types.List<std.types.NonEmptyStr>) -> BuildWattsLeft {
-  let assumes = concat(builds_assume, conditions)
-  match interim_on(circuit: circuit) {
-    std.optional.Absent => BuildWattsLeftDerived { circuit: circuit, left: by_the_rule, assumes: assumes }
-    std.optional.Present { value: i } => BuildWattsLeftDerived { circuit: circuit, left: i.left, assumes: concat([
-      i.until,
-      join(["by the rule ", std.nat.nat_to_decimal_string(value: std.measure.watt_count(w: by_the_rule)), " W would be left"], "") as std.types.NonEmptyStr,
-    ], assumes) }
+fn nothing_left_text(p: CircuitPlan) -> std.types.NonEmptyStr {
+  join([
+    p.circuit.label as String, ": nothing is left for builds: with every card at its full limit its machines draw ", volt_amperes_text(x: full_draw_on(machines: p.machines, load: FullWithoutBuilds).volt_amperes),
+    " without builds, for a goal of ", volt_amperes_text(x: p.goal),
+  ], "") as std.types.NonEmptyStr
+}
+
+fn left_on(p: CircuitPlan) -> BuildWattsLeft {
+  let assumes = concat(builds_assume, conditions_on(p: p))
+  match standing_on(p: p) {
+    CircuitOverloaded => BuildWattsLeftRefused { circuit: p.circuit, cause: overload_text(p: p) as std.types.NonEmptyStr }
+    _ => match interim_on(circuit: p.circuit) {
+      std.optional.Present { value: i } => BuildWattsLeftAllocated { circuit: p.circuit, in_force: i.in_force, until: i.until, available: watts_available_on(p: p), forecast: watts_forecast_on(p: p), assumes: assumes }
+      std.optional.Absent => match watts_available_on(p: p) {
+        std.optional.Absent => BuildWattsLeftRefused { circuit: p.circuit, cause: nothing_left_text(p: p) }
+        std.optional.Present { value: w } => BuildWattsLeftDerived { circuit: p.circuit, left: w, assumes: assumes }
+      }
+    }
   }
 }
 
@@ -448,10 +542,7 @@ fn watts_left_in(fleet: FleetPlan, circuit: gunbc.fleet.fleet_power_circuit.Shar
   match rated_volt_amperes(c: circuit) {
     std.optional.Absent => BuildWattsLeftBudgetUnread { circuit: circuit, read_obligation: "read the rating of this circuit" as std.types.NonEmptyStr }
     std.optional.Present { value: _ } => match circuit_planning(c: circuit, machines: fleet.machines) {
-      CircuitPlanned { plan: p } => match watts_left_on(p: p) {
-        std.optional.Absent => BuildWattsLeftRefused { circuit: circuit, cause: overload_text(p: p) as std.types.NonEmptyStr }
-        std.optional.Present { value: w } => derived_left(circuit: circuit, by_the_rule: w, conditions: conditions_on(p: p))
-      }
+      CircuitPlanned { plan: p } => left_on(p: p)
       CircuitNotPlanned { circuit: _, cause: c } => BuildWattsLeftRefused { circuit: circuit, cause: join(concat([c as String], fleet.refused), "; ") as std.types.NonEmptyStr }
     }
   }

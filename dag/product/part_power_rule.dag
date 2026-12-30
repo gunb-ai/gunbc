@@ -6,9 +6,15 @@ type PartCurve {
   flat_share: std.measure.Percent
 }
 
+type FanReading = FanNotRead | FanTurnedAtMost { share: std.measure.Percent }
+
+type WindowStanding = WindowCounts | WindowSetAside { because: String }
+
 type PartReading {
   mean_draw: std.measure.Milliwatt
   mean_tenths_celsius: std.nat.Nat
+  fan: FanReading
+  standing: WindowStanding
 }
 
 type HeatRoom {
@@ -19,7 +25,6 @@ type HeatRoom {
 
 type PartWork {
   limit: std.measure.Milliwatt
-  draws: std.measure.Milliwatt
   at_work: std.measure.Permille
   mean: std.measure.Milliwatt
 }
@@ -94,22 +99,33 @@ fn part_of(w: std.measure.Milliwatt, share: std.measure.Permille) -> std.measure
 fn smaller(a: std.measure.Milliwatt, b: std.measure.Milliwatt) -> std.measure.Milliwatt { if mw_of(w: b) < mw_of(w: a) { b } else { a } }
 fn larger(a: std.measure.Milliwatt, b: std.measure.Milliwatt) -> std.measure.Milliwatt { if mw_of(w: b) > mw_of(w: a) { b } else { a } }
 
-fn work_within(may_draw: std.measure.Milliwatt, lowest_limit: std.measure.Milliwatt, highest_limit: std.measure.Milliwatt) -> PartWork {
-  let limit = larger(a: lowest_limit, b: smaller(a: may_draw, b: highest_limit))
-  let at_work = share_of(part: may_draw, whole: limit)
-  PartWork { limit: limit, draws: limit, at_work: at_work, mean: part_of(w: limit, share: at_work) }
+fn less(a: std.measure.Milliwatt, b: std.measure.Milliwatt) -> std.measure.Milliwatt { std.measure.milliwatt(count: std.nat.nat_saturating_sub(a: mw_of(w: a), b: mw_of(w: b))) }
+fn both(a: std.measure.Milliwatt, b: std.measure.Milliwatt) -> std.measure.Milliwatt { std.measure.milliwatt(count: mw_of(w: a) + mw_of(w: b)) }
+
+fn work_at(limit: std.measure.Milliwatt, may_draw: std.measure.Milliwatt, at_rest: std.measure.Milliwatt) -> PartWork {
+  let resting = smaller(a: at_rest, b: limit)
+  let at_work = share_of(part: less(a: may_draw, b: resting), whole: less(a: limit, b: resting))
+  PartWork { limit: limit, at_work: at_work, mean: both(a: resting, b: part_of(w: less(a: limit, b: resting), share: at_work)) }
 }
 
-type PartCooling = OwnFan | AirOfTheCase
+fn limit_between(may_draw: std.measure.Milliwatt, lowest_limit: std.measure.Milliwatt, highest_limit: std.measure.Milliwatt) -> std.measure.Milliwatt {
+  larger(a: lowest_limit, b: smaller(a: may_draw, b: highest_limit))
+}
+
+type CoolerFigure
+  = MakerRates { watts: std.measure.Milliwatt }
+  | CoolerEstimated { resistance: std.measure.MillikelvinPerWatt }
+  | NoCoolerFigure
 
 type Part {
   name: String
+  cooled_as: String
   curve: PartCurve
   clock: std.measure.Hertz?
-  cooling: PartCooling
   hottest: std.measure.Celsius
   reading: PartReading?
-  maker_sheds: std.measure.Milliwatt?
+  cooler: CoolerFigure
+  at_rest: std.measure.Milliwatt?
   lowest_limit: std.measure.Milliwatt
   highest_limit: std.measure.Milliwatt
   today: std.measure.Milliwatt
@@ -126,6 +142,7 @@ type AllowanceBasis
   = HeatRead
   | HeatReadWithFanInReserve
   | HeatRatedByTheMaker
+  | HeatEstimatedForTheCooler
   | HeatEstimated { from: std.types.List<String> }
 
 type HeatAllowance { watts: std.measure.Milliwatt, basis: AllowanceBasis }
@@ -134,37 +151,41 @@ type ShedShare { part: String, share: std.nat.Nat }
 
 fn room_of(part: Part, figures: RuleFigures) -> HeatRoom { HeatRoom { hottest: part.hottest, margin: figures.margin, air: figures.air } }
 
+fn fan_in_reserve(reading: PartReading, room: HeatRoom) -> Bool {
+  match reading.fan {
+    FanNotRead => false
+    FanTurnedAtMost { share: s } => std.measure.percent_count(p: s) < 100 && reading.mean_tenths_celsius < held_at_tenths(room: room)
+  }
+}
+
 fn read_allowance(part: Part, reading: PartReading, figures: RuleFigures) -> HeatAllowance? {
   let room = room_of(part: part, figures: figures)
-  match degrees_per_watt(reading: reading, air: figures.air) {
-    std.optional.Absent => std.optional.Absent
-    std.optional.Present { value: r } => match heat_shed(resistance: r, room: room) {
+  match reading.standing {
+    WindowSetAside { because: _ } => std.optional.Absent
+    WindowCounts => match degrees_per_watt(reading: reading, air: figures.air) {
       std.optional.Absent => std.optional.Absent
-      std.optional.Present { value: shed } => std.optional.Present { value: HeatAllowance {
-        watts: smaller(a: shed, b: part.curve.rated),
-        basis: match part.cooling {
-          AirOfTheCase => HeatRead
-          OwnFan => if reading.mean_tenths_celsius < held_at_tenths(room: room) { HeatReadWithFanInReserve } else { HeatRead }
-        },
-      } }
+      std.optional.Present { value: r } => match heat_shed(resistance: r, room: room) {
+        std.optional.Absent => std.optional.Absent
+        std.optional.Present { value: shed } => std.optional.Present { value: HeatAllowance {
+          watts: smaller(a: shed, b: part.curve.rated),
+          basis: if fan_in_reserve(reading: reading, room: room) { HeatReadWithFanInReserve } else { HeatRead },
+        } }
+      }
     }
   }
 }
 
-fn same_cooling(a: PartCooling, b: PartCooling) -> Bool {
-  match a {
-    OwnFan => match b { OwnFan => true  AirOfTheCase => false }
-    AirOfTheCase => match b { AirOfTheCase => true  OwnFan => false }
+fn allowance_read(part: Part, figures: RuleFigures) -> HeatAllowance? {
+  match part.reading {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: r } => read_allowance(part: part, reading: r, figures: figures)
   }
 }
 
 fn shed_shares(part: Part, recorded: std.types.List<Part>, figures: RuleFigures) -> std.types.List<ShedShare> {
-  flat_map(filter(recorded, o => o.name != part.name && same_cooling(a: o.cooling, b: part.cooling)), o => match o.reading {
+  flat_map(filter(recorded, o => o.name != part.name && o.cooled_as == part.cooled_as), o => match allowance_read(part: o, figures: figures) {
     std.optional.Absent => [] as std.types.List<ShedShare>
-    std.optional.Present { value: r } => match read_allowance(part: o, reading: r, figures: figures) {
-      std.optional.Absent => [] as std.types.List<ShedShare>
-      std.optional.Present { value: a } => [ShedShare { part: o.name, share: std.measure.permille_count(p: share_of(part: a.watts, whole: o.curve.rated)) }]
-    }
+    std.optional.Present { value: a } => [ShedShare { part: o.name, share: std.measure.permille_count(p: share_of(part: a.watts, whole: o.curve.rated)) }]
   })
 }
 
@@ -178,16 +199,24 @@ fn estimated_allowance(part: Part, recorded: std.types.List<Part>, figures: Rule
   }
 }
 
-fn heat_allowance(part: Part, recorded: std.types.List<Part>, figures: RuleFigures) -> HeatAllowance? {
-  match part.reading {
-    std.optional.Absent => match part.maker_sheds {
-      std.optional.Present { value: w } => std.optional.Present { value: HeatAllowance {
-        watts: smaller(a: part.curve.rated, b: std.measure.milliwatt(count: mw_of(w: w) * std.measure.percent_count(p: figures.share_of_a_borrowed_figure) / 100)),
-        basis: HeatRatedByTheMaker,
-      } }
-      std.optional.Absent => estimated_allowance(part: part, recorded: recorded, figures: figures)
+fn cooler_allowance(part: Part, recorded: std.types.List<Part>, figures: RuleFigures) -> HeatAllowance? {
+  match part.cooler {
+    MakerRates { watts: w } => std.optional.Present { value: HeatAllowance {
+      watts: smaller(a: part.curve.rated, b: std.measure.milliwatt(count: mw_of(w: w) * std.measure.percent_count(p: figures.share_of_a_borrowed_figure) / 100)),
+      basis: HeatRatedByTheMaker,
+    } }
+    CoolerEstimated { resistance: r } => match heat_shed(resistance: r, room: room_of(part: part, figures: figures)) {
+      std.optional.Absent => std.optional.Absent
+      std.optional.Present { value: w } => std.optional.Present { value: HeatAllowance { watts: smaller(a: part.curve.rated, b: w), basis: HeatEstimatedForTheCooler } }
     }
-    std.optional.Present { value: r } => read_allowance(part: part, reading: r, figures: figures)
+    NoCoolerFigure => estimated_allowance(part: part, recorded: recorded, figures: figures)
+  }
+}
+
+fn heat_allowance(part: Part, recorded: std.types.List<Part>, figures: RuleFigures) -> HeatAllowance? {
+  match allowance_read(part: part, figures: figures) {
+    std.optional.Present { value: a } => std.optional.Present { value: a }
+    std.optional.Absent => cooler_allowance(part: part, recorded: recorded, figures: figures)
   }
 }
 
@@ -196,22 +225,50 @@ fn worth_a_change(from: std.nat.Nat, to: std.nat.Nat, figures: RuleFigures) -> B
   moved * 100 >= from * std.measure.percent_count(p: figures.worth_changing)
 }
 
-fn work_of(part: Part, allowance: HeatAllowance, figures: RuleFigures) -> PartWork {
+fn draw_at_rest(part: Part) -> std.measure.Milliwatt {
+  match part.at_rest {
+    std.optional.Present { value: w } => w
+    std.optional.Absent => flat_draw(curve: part.curve)
+  }
+}
+
+fn can_rest_down_to(part: Part, limit: std.measure.Milliwatt, may_draw: std.measure.Milliwatt) -> Bool {
+  mw_of(w: may_draw) >= mw_of(w: smaller(a: draw_at_rest(part: part), b: limit))
+}
+
+fn todays_limit_may_stay(part: Part, wanted: std.measure.Milliwatt, may_draw: std.measure.Milliwatt, figures: RuleFigures) -> Bool {
+  let today = mw_of(w: part.today)
+  today >= mw_of(w: part.lowest_limit) && today <= mw_of(w: part.highest_limit)
+    && !worth_a_change(from: today, to: mw_of(w: wanted), figures: figures)
+    && can_rest_down_to(part: part, limit: part.today, may_draw: may_draw)
+}
+
+fn work_of(part: Part, allowance: HeatAllowance, figures: RuleFigures) -> PartWork? {
   let may_draw = match allowance.basis {
     HeatReadWithFanInReserve => larger(a: allowance.watts, b: part.highest_limit)
     HeatRead => allowance.watts
     HeatRatedByTheMaker => allowance.watts
+    HeatEstimatedForTheCooler => allowance.watts
     HeatEstimated { from: _ } => allowance.watts
   }
-  let work = work_within(may_draw: may_draw, lowest_limit: part.lowest_limit, highest_limit: part.highest_limit)
-  if worth_a_change(from: mw_of(w: part.today), to: mw_of(w: work.limit), figures: figures) { work } else {
-    work_within(may_draw: may_draw, lowest_limit: part.today, highest_limit: part.today)
-  }
+  let wanted = limit_between(may_draw: may_draw, lowest_limit: part.lowest_limit, highest_limit: part.highest_limit)
+  let limit = if todays_limit_may_stay(part: part, wanted: wanted, may_draw: may_draw, figures: figures) { part.today } else { wanted }
+  if can_rest_down_to(part: part, limit: limit, may_draw: may_draw) {
+    std.optional.Present { value: work_at(limit: limit, may_draw: may_draw, at_rest: draw_at_rest(part: part)) }
+  } else { none }
+}
+
+fn work_at_the_limit_in_force(part: Part) -> PartWork {
+  let limit = limit_between(may_draw: part.today, lowest_limit: part.lowest_limit, highest_limit: part.highest_limit)
+  work_at(limit: limit, may_draw: limit, at_rest: draw_at_rest(part: part))
 }
 
 fn eased(part: Part, work: PartWork, factor: std.measure.Permille) -> PartWork {
   if std.measure.permille_count(p: factor) >= 1000 { work } else {
-    work_within(may_draw: part_of(w: work.mean, share: factor), lowest_limit: part.lowest_limit, highest_limit: work.limit)
+    let at_rest = draw_at_rest(part: part)
+    let least = smaller(a: work.mean, b: smaller(a: at_rest, b: part.lowest_limit))
+    let may_draw = larger(a: least, b: part_of(w: work.mean, share: factor))
+    work_at(limit: limit_between(may_draw: may_draw, lowest_limit: part.lowest_limit, highest_limit: work.limit), may_draw: may_draw, at_rest: at_rest)
   }
 }
 

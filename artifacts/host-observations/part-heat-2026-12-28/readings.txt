@@ -1,9 +1,19 @@
 What this is: every recording of a part's watts and temperature on the machines, as means over whole ten minutes, made in the same way for every part. gunbc.fleet.part_heat_recordings reads ten-minute-means.csv and computes degrees per watt from it.
 
-ten-minute-means.csv has two kinds of line:
+ten-minute-means.csv has three kinds of line:
   fitted,<machine>,<the parts that sat in it, by their names in gunbc.fleet>
-  mean,<machine>,<start of the ten minutes, UTC>,<part>,<mean milliwatts>,<mean temperature in tenths of a degree C>
+  mean,<machine>,<start of the ten minutes, UTC>,<part>,<mean milliwatts>,<mean temperature in tenths of a degree C>,<highest speed of the card's own fan, per cent; empty if not read>,<counts, or why not>
+  rest,<machine>,<part>,<milliwatts without work>,<what that is>
 A reading counts only as long as the machine holds exactly the parts of its fitted line. "lionel-before-the-drive" is lionel before a drive's adapter card was put in beside its cards.
+
+Which windows count. The two rules of ../card-heat-2026-12-27/readings.txt, applied to each ten minutes of a card: a mean under 20 W does not count, because there the other cards warm it, and neither does a window whose three equal parts disagree by more than 15 % in degrees per watt over an assumed 30 C air. The memory's recording sets no window aside.
+  So nothing counts for gpu-board-06, gpu-board-17, gpu-board-20 and gpu-board-22.
+  gpu-board-19 did no work in either of its windows. They count: it drew 44.7 W throughout and its temperature stood still.
+
+The fan was read on 2026-12-27 on srv1, srv3 and srv4 only. The twenty minutes on 2026-12-28 did not ask for it. dan's two Radeon cards report revolutions, and their full speed is not on file.
+
+The draw without work is the median of a card's readings at 0 % busy on 2026-12-27, where there are at least ten. It differs by machine and not only by model: a T10 draws 45 to 64 W on ken and dan and 12 to 18 W on lionel, where it falls into its low-power state. For lionel's three cards the line holds the 18 W that ../card-heat-2026-12-27/readings.txt gives for a hot card, not the 12 W of the two cards that had been without work for half an hour.
+  Not read: gpu-board-02, gpu-board-03, gpu-board-05 and gpu-board-18, which were hardly ever without work.
 
 Where the figures come from:
   cards on 2026-12-27: ../card-heat-2026-12-27 (ken, srv1, srv3, srv4, lionel) and ../card-peaks-2026-12-27 (john, dan), one line every 5 s

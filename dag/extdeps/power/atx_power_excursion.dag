@@ -61,6 +61,39 @@ data power_excursions: ExcursionTable = ExcursionTable {
   ],
 }
 
+type ExcursionTerms { printed_at: std.types.NonEmptyStr, cards_that_peak: std.nat.Nat }
+
+data excursion_terms: ExcursionTerms = ExcursionTerms {
+  printed_at: "336521 revision 2.1a, section 3.1.1, note on page 26 (the budgets assume one add-in card with excursions; for more, the system designer verifies the supply), and section 3.1.2, page 27 (testing duty cycle; RMS at the rated wattage)" as std.types.NonEmptyStr,
+  cards_that_peak: 1,
+}
+
+type ExcursionsRead {
+  verified_for_cards: std.nat.Nat
+  share_of_time: std.measure.Permille?
+  rms: std.measure.Watt?
+}
+
+data no_excursions_read: ExcursionsRead = ExcursionsRead { verified_for_cards: excursion_terms.cards_that_peak, share_of_time: std.optional.Absent, rms: std.optional.Absent }
+
+data shortest_testing_duty_cycle: std.nat.Nat = fold(power_excursions.rows, init: 1000, f: (acc, e) => std.nat.nat_min(a: acc, b: e.testing_duty_cycle_permille))
+
+fn terms_not_shown(rated: std.measure.Watt, read: ExcursionsRead, cards: std.nat.Nat) -> std.types.List<std.types.NonEmptyStr> {
+  flat_map([
+    if cards <= read.verified_for_cards { [] as std.types.List<std.types.NonEmptyStr> } else {
+      [join([std.nat.nat_to_decimal_string(value: cards), " cards can peak, and the supply is verified for ", std.nat.nat_to_decimal_string(value: read.verified_for_cards)], "") as std.types.NonEmptyStr]
+    },
+    match read.share_of_time {
+      std.optional.Absent => ["nobody read for how much of the time it gives more than its rating" as std.types.NonEmptyStr]
+      std.optional.Present { value: s } => if std.measure.permille_count(p: s) <= shortest_testing_duty_cycle { [] as std.types.List<std.types.NonEmptyStr> } else { ["it gives more than its rating for longer than the shortest duty cycle tested" as std.types.NonEmptyStr] }
+    },
+    match read.rms {
+      std.optional.Absent => ["nobody read its RMS output" as std.types.NonEmptyStr]
+      std.optional.Present { value: w } => if std.measure.watt_count(w: w) <= std.measure.watt_count(w: rated) { [] as std.types.List<std.types.NonEmptyStr> } else { ["its RMS output is above its rating" as std.types.NonEmptyStr] }
+    },
+  ], x => x)
+}
+
 fn share_in(column: SupplyColumn, e: PowerExcursion) -> std.nat.Nat {
   match column {
     Above450WattsWithThe12V2x6Connector => std.measure.percent_count(p: e.above_450_watts_with_the_connector)

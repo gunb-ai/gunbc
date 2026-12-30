@@ -10,12 +10,13 @@ fn mhz(n: std.nat.Nat) -> std.measure.Hertz { std.measure.hertz(count: n * 10000
 fn part(name: String, rated: std.nat.Nat, limit: std.nat.Nat, clock: std.nat.Nat, reading: product.part_power_rule.PartReading?, cooler: std.measure.Milliwatt?) -> product.part_power_rule.Part {
   product.part_power_rule.Part {
     name: name,
+    cooled_as: "a card",
     curve: product.part_power_rule.PartCurve { rated: watts(n: rated), flat_share: gunbc.fleet.power_rule_figures.card_flat_share.figure },
     clock: std.optional.Present { value: mhz(n: clock) },
-    cooling: product.part_power_rule.AirOfTheCase,
     hottest: std.measure.celsius(count: 85),
     reading: reading,
-    maker_sheds: cooler,
+    cooler: match cooler { std.optional.Present { value: w } => product.part_power_rule.MakerRates { watts: w }  std.optional.Absent => product.part_power_rule.NoCoolerFigure },
+    at_rest: match cooler { std.optional.Present { value: _ } => none  std.optional.Absent => std.optional.Present { value: watts(n: 20) } },
     lowest_limit: watts(n: limit / 2),
     highest_limit: watts(n: limit),
     today: watts(n: limit),
@@ -38,17 +39,21 @@ fn a_card_with(name: String, today: std.nat.Nat, hottest: Int) -> gunbc.fleet.po
   gunbc.fleet.power_rule_parts.CardPart {
     model: card.model, peaks: card.peaks, board: card.board, off: card.off, approved: card.approved,
     part: product.part_power_rule.Part {
-      name: card.part.name, curve: card.part.curve, clock: card.part.clock, cooling: card.part.cooling, hottest: std.measure.celsius(count: hottest), reading: card.part.reading,
-      maker_sheds: card.part.maker_sheds, lowest_limit: card.part.lowest_limit, highest_limit: card.part.highest_limit, today: watts(n: today),
+      name: card.part.name, cooled_as: card.part.cooled_as, curve: card.part.curve, clock: card.part.clock, hottest: std.measure.celsius(count: hottest), reading: card.part.reading,
+      cooler: card.part.cooler, at_rest: card.part.at_rest, lowest_limit: card.part.lowest_limit, highest_limit: card.part.highest_limit, today: watts(n: today),
     },
   }
 }
 
 fn a_card(name: String, reading: product.part_power_rule.PartReading?) -> gunbc.fleet.power_rule_parts.CardPart { a_card_read(name: name, reading: reading, peaks: []) }
 
-fn cool() -> product.part_power_rule.PartReading? { std.optional.Present { value: product.part_power_rule.PartReading { mean_draw: watts(n: 200), mean_tenths_celsius: 600 } } }
+fn read_at_200_watts(tenths: std.nat.Nat) -> product.part_power_rule.PartReading? {
+  std.optional.Present { value: product.part_power_rule.PartReading { mean_draw: watts(n: 200), mean_tenths_celsius: tenths, fan: product.part_power_rule.FanNotRead, standing: product.part_power_rule.WindowCounts } }
+}
 
-fn hot() -> product.part_power_rule.PartReading? { std.optional.Present { value: product.part_power_rule.PartReading { mean_draw: watts(n: 200), mean_tenths_celsius: 800 } } }
+fn cool() -> product.part_power_rule.PartReading? { read_at_200_watts(tenths: 600) }
+
+fn hot() -> product.part_power_rule.PartReading? { read_at_200_watts(tenths: 800) }
 
 fn a_processor(rated: std.nat.Nat, cooler: std.nat.Nat, design_power: extdeps.external_authority.CitedFigureStanding) -> gunbc.fleet.power_rule_parts.ProcessorPart {
   gunbc.fleet.power_rule_parts.ProcessorPart {
@@ -65,7 +70,11 @@ fn a_cited_design_power() -> extdeps.external_authority.CitedFigureStanding {
 }
 
 fn a_supply(output: std.nat.Nat, conditions: std.types.List<std.types.NonEmptyStr>) -> gunbc.fleet.machine_supply.MachineSupply {
-  gunbc.fleet.machine_supply.MachineSupply { basis: gunbc.fleet.machine_supply.untested_supply, output: std.measure.watt(count: output), short_peaks: extdeps.power.atx_power_excursion.Above450WattsWithThe12V2x6Connector, on_file_as_built_to_the_guide: true, tested: false, conditions: conditions }
+  gunbc.fleet.machine_supply.MachineSupply { basis: gunbc.fleet.machine_supply.untested_supply, output: std.measure.watt(count: output), short_peaks: extdeps.power.atx_power_excursion.Above450WattsWithThe12V2x6Connector, on_file_as_built_to_the_guide: true, excursions: excursions_within_the_guide(output: output), tested: false, conditions: conditions }
+}
+
+fn excursions_within_the_guide(output: std.nat.Nat) -> extdeps.power.atx_power_excursion.ExcursionsRead {
+  extdeps.power.atx_power_excursion.ExcursionsRead { verified_for_cards: 2, share_of_time: std.optional.Present { value: std.measure.permille(count: 20) }, rms: std.optional.Present { value: std.measure.watt(count: output) } }
 }
 
 fn a_machine_with(host: product.host_identity.HostIdentity, cards: std.types.List<gunbc.fleet.power_rule_parts.CardPart>, supply: gunbc.fleet.machine_supply.MachineSupply?, processor: gunbc.fleet.power_rule_parts.ProcessorPart) -> gunbc.fleet.power_rule_parts.MachineParts {
