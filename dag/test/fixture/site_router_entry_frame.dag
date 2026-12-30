@@ -10,7 +10,7 @@ data realization_identity: std.types.NonEmptyStr = "site-router-entry"
 
 data replay_store: String = "site-router-entry-unanswered"
 
-data modeled_services: std.types.List<String> = ["Filesystem", "shell.Env"]
+data modeled_services: std.types.List<String> = ["Filesystem", "shell.Env", "Clock"]
 
 data unanswered_services: std.types.List<String> = ["routeros.Rest", "gcp.SecretManager", "tailscale.KeyAdmin"]
 
@@ -45,7 +45,7 @@ fn custody(router: String, kind: String, content: String) -> gunbc.filesystem_mo
   gunbc.filesystem_model.ModeledFile { path: join(["/etc/gunbc-site-router/", router, "-", kind], ""), content: content }
 }
 
-fn frame(initial: test.fixture.site_router_entry_frame.RouterEntryWorld) -> v2.std.witness_evaluation.WitnessEvaluationFrame<test.fixture.site_router_entry_frame.RouterEntryWorld> {
+fn frame(initial: test.fixture.site_router_entry_frame.RouterEntryWorld, more: std.types.List<v2.std.operation_realization.OperationBinding<test.fixture.site_router_entry_frame.RouterEntryWorld>>) -> v2.std.witness_evaluation.WitnessEvaluationFrame<test.fixture.site_router_entry_frame.RouterEntryWorld> {
   v2.std.witness_evaluation.WitnessEvaluationFrame {
     envelope: std.effect_grant.Envelope {
       frame: std.materialization_ladder.Frame { name: "site-router-entry", kind: std.materialization_ladder.SharedStateFrame }
@@ -58,7 +58,10 @@ fn frame(initial: test.fixture.site_router_entry_frame.RouterEntryWorld) -> v2.s
       epoch: v2.std.operation_realization.virtual_clock_origin(),
       bindings: concat(
         gunbc.filesystem_model.filesystem_bindings(get: test.fixture.site_router_entry_frame.world_fs, put: test.fixture.site_router_entry_frame.with_fs, cwd: fn(_w) { "/" }),
-        [gunbc.process_environment_model.environment_binding(get: test.fixture.site_router_entry_frame.world_environment)],
+        concat(
+          [gunbc.process_environment_model.environment_binding(get: test.fixture.site_router_entry_frame.world_environment)],
+          more,
+        ),
       ),
       advance: fn(w, _now) { w },
     } }
@@ -101,7 +104,11 @@ fn input_words(route: std.types.List<v2.std.operation_realization.DispatchRecord
 }
 
 fn run_entry(initial: test.fixture.site_router_entry_frame.RouterEntryWorld, entry: fn(Bool) -> std.process.ProcessExit) -> test.fixture.site_router_entry_frame.RouterEntryRun {
-  match v2.std.witness_evaluation.evaluate_in_witness_frame(frame: test.fixture.site_router_entry_frame.frame(initial: initial), subject: entry) {
+  test.fixture.site_router_entry_frame.run_entry_beside(initial: initial, more: [], entry: entry)
+}
+
+fn run_entry_beside(initial: test.fixture.site_router_entry_frame.RouterEntryWorld, more: std.types.List<v2.std.operation_realization.OperationBinding<test.fixture.site_router_entry_frame.RouterEntryWorld>>, entry: fn(Bool) -> std.process.ProcessExit) -> test.fixture.site_router_entry_frame.RouterEntryRun {
+  match v2.std.witness_evaluation.evaluate_in_witness_frame(frame: test.fixture.site_router_entry_frame.frame(initial: initial, more: more), subject: entry) {
     v2.std.witness_evaluation.WitnessReturned { value, route } => test.fixture.site_router_entry_frame.RouterEntryRun {
       text: test.fixture.site_router_entry_frame.exit_text(exit: value),
       inputs: test.fixture.site_router_entry_frame.input_words(route: route),

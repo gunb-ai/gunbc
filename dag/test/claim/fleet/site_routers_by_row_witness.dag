@@ -75,18 +75,34 @@ fn environment_with(name: String, value: String) -> gunbc.process_environment_mo
   gunbc.process_environment_model.ModeledVariable { name: name, value: value }
 }
 
+fn world_clock(_w: test.fixture.site_router_entry_frame.RouterEntryWorld) -> gunbc.wall_clock_model.ModeledWallClock {
+  gunbc.wall_clock_model.ModeledWallClock { unix_at_origin: 1790000000, step: std.measure.second_displacement(count: 0), jumps: [] }
+}
+
+fn clocked_run(initial: test.fixture.site_router_entry_frame.RouterEntryWorld, entry: fn(Bool) -> std.process.ProcessExit) -> test.fixture.site_router_entry_frame.RouterEntryRun {
+  test.fixture.site_router_entry_frame.run_entry_beside(initial: initial, more: gunbc.wall_clock_model.wall_clock_bindings(get: test.claim.fleet.site_routers_by_row_witness.world_clock), entry: entry)
+}
+
 test fn the_operator_route_reads_the_store_with_the_operators_token() -> Bool {
   let deliver = fn(_scope) { gunbc.fleet.host_credential_custody_converge.deliver_operator_custody_credential(credential: "stanley_admin_password") }
   let token = test.claim.fleet.site_routers_by_row_witness.environment_with(name: "GUNBC_GCP_ACCESS_TOKEN_FILE", value: "/tmp/token")
   let wrong = test.claim.fleet.site_routers_by_row_witness.environment_with(name: "WIF_ACCESS_TOKEN", value: "W")
-  let without = test.fixture.site_router_entry_frame.run_entry(initial: test.fixture.site_router_entry_frame.world(files: [], environment: [wrong]), entry: deliver)
-  let with = test.fixture.site_router_entry_frame.run_entry(initial: test.fixture.site_router_entry_frame.world(files: [gunbc.filesystem_model.ModeledFile { path: "/tmp/token", content: "T" }], environment: [token]), entry: deliver)
+  let without = test.claim.fleet.site_routers_by_row_witness.clocked_run(initial: test.fixture.site_router_entry_frame.world(files: [], environment: [wrong]), entry: deliver)
+  let with = test.claim.fleet.site_routers_by_row_witness.clocked_run(initial: test.fixture.site_router_entry_frame.world(files: [gunbc.filesystem_model.ModeledFile { path: "/tmp/token", content: "T" }], environment: [token]), entry: deliver)
   test.fixture.site_router_entry_frame.reaches(run: without, words: ["failure: ", "GUNBC_GCP_ACCESS_TOKEN_FILE"]) && !any(without.inputs, i => i == "WIF_ACCESS_TOKEN")
-    && any(with.inputs, i => i == "/tmp/token") && !any(with.inputs, i => i == "WIF_ACCESS_TOKEN")
+    && test.fixture.site_router_entry_frame.reaches(run: with, words: ["refused: ", "gcp.SecretManager.AccessVersion"]) && any(with.inputs, i => i == "/tmp/token") && !any(with.inputs, i => i == "WIF_ACCESS_TOKEN")
+}
+
+test fn the_workflow_refuses_an_operator_only_secret_before_it_reads_a_token() -> Bool {
+  let run = test.claim.fleet.site_routers_by_row_witness.clocked_run(initial: test.fixture.site_router_entry_frame.world(files: [], environment: [
+    test.claim.fleet.site_routers_by_row_witness.environment_with(name: gunbc.fleet.host_credential_custody_converge.host_credential_custody_env_name as String, value: "stanley_admin_password"),
+    test.claim.fleet.site_routers_by_row_witness.environment_with(name: gunbc.actions_run_binding.fleet_converge_expected_host_env_name as String, value: "srv3"),
+  ]), entry: fn(_scope) { gunbc.fleet.host_credential_custody_converge.host_credential_custody_converge_ci_wet() })
+  test.fixture.site_router_entry_frame.reaches(run: run, words: ["failure: ", "the operator's own login"]) && !any(run.inputs, i => i == "WIF_ACCESS_TOKEN")
 }
 
 test fn the_operator_route_refuses_what_the_workflow_delivers() -> Bool {
-  let run = test.fixture.site_router_entry_frame.run_entry(initial: test.fixture.site_router_entry_frame.world(files: [], environment: []), entry: fn(_scope) { gunbc.fleet.host_credential_custody_converge.deliver_operator_custody_credential(credential: "controller_app_key") })
+  let run = test.claim.fleet.site_routers_by_row_witness.clocked_run(initial: test.fixture.site_router_entry_frame.world(files: [], environment: []), entry: fn(_scope) { gunbc.fleet.host_credential_custody_converge.deliver_operator_custody_credential(credential: "controller_app_key") })
   test.fixture.site_router_entry_frame.reaches(run: run, words: ["failure: ", "delivered by the fleet workflow"]) && !any(run.inputs, i => i == "GUNBC_GCP_ACCESS_TOKEN_FILE")
 }
 
