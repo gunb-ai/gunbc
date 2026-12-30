@@ -1,41 +1,45 @@
 module test.claim.realization_schedule_critical_path
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 test fn witness_parallel_batch_takes_max_not_sum() -> Bool {
   let batch = [
-    nanosecond(count: 100),
-    nanosecond(count: 5),
+    std.measure.nanosecond(count: 100),
+    std.measure.nanosecond(count: 5),
   ]
-  let critical = schedule_batch_critical_path(batch_times: batch)
-  let summed = time_measure_list_total(times: batch)
-  nanosecond_count(n: critical) == 100
-    && nanosecond_count(n: summed) == 105
-    && nanosecond_count(n: critical) != nanosecond_count(n: summed)
+  let critical = std.realization_measurement.schedule_batch_critical_path(batch_times: batch)
+  let summed = std.realization_measurement.time_measure_list_total(times: batch)
+  std.measure.nanosecond_count(n: critical) == 100
+    && std.measure.nanosecond_count(n: summed) == 105
+    && std.measure.nanosecond_count(n: critical) != std.measure.nanosecond_count(n: summed)
 }
 
 test fn witness_sequential_batches_add_critical_paths() -> Bool {
   let batches = [
-    [nanosecond(count: 50)],
+    [std.measure.nanosecond(count: 50)],
     [
-      nanosecond(count: 100),
-      nanosecond(count: 5),
+      std.measure.nanosecond(count: 100),
+      std.measure.nanosecond(count: 5),
+    ],
+    [
+      std.measure.nanosecond(count: 5),
+      std.measure.nanosecond(count: 100),
     ],
   ]
-  nanosecond_count(n: schedule_critical_path_time(batch_times: batches)) == 150
+  std.measure.nanosecond_count(n: std.realization_measurement.schedule_critical_path_time(batch_times: batches)) == 250
 }
 
 test fn witness_measured_total_uses_critical_path_basis() -> Bool {
   let batches = [
     [
-      nanosecond(count: 200),
-      nanosecond(count: 10),
+      std.measure.nanosecond(count: 200),
+      std.measure.nanosecond(count: 10),
     ],
   ]
-  let account = cost_account_measured_from_schedule_critical_path(batch_times: batches)
+  let account = std.realization_measurement.cost_account_measured_from_schedule_critical_path(batch_times: batches)
   match account.time {
     CostTimeMeasured { value: _ } =>
-      match cost_account_time_count(account: account) {
+      match std.realization_schedule.cost_account_time_count(account: account) {
         Present { value: n } => n == 200
         Absent => false
       }
