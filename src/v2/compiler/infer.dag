@@ -11180,7 +11180,17 @@ fn infer_callee_data_value_diags(arrow: v2.std.node.Node, application: v2.std.no
                 }
               ]))
               v2.std.compilers.body_lowering.NotApplicationHead => std.optional.optional_absent()
-              v2.std.compilers.body_lowering.ApplicationHeadRefused { diagnostics: _ } => std.optional.optional_absent()
+              v2.std.compilers.body_lowering.ApplicationHeadRefused { diagnostics: _ } =>
+                match std.algebra.list_at_optional(xs: v2.std.node.positional_child_target_nodes(node: application), index: 0) {
+                  std.optional.Absent => std.optional.optional_absent()
+                  std.optional.Present { value: child0 } => std.optional.optional_present(value: v2.compiler.infer.infer_admission_diags_of([
+                    v2.std.diagnostic.Diagnostic {
+                      reason: ^infer_reason_caller_admission_callee_data_value,
+                      at: v2.std.diagnostic.node_locus(node: application),
+                      correction: v2.std.diagnostic.Suggested { node: child0 }
+                    }
+                  ]))
+                }
             }
           } else {
             std.optional.optional_absent()

@@ -372,14 +372,29 @@ fn ntb_assemble_pair(
   m_src: String,
   p_src: String
 ) -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
+  test.claim.native_typed_bar_controls.ntb_assemble_list(
+    peer_sources: std.algebra.Cons { head: m_src, tail: std.algebra.Empty },
+    p_src: p_src
+  )
+}
+
+fn ntb_assemble_list(
+  peer_sources: std.types.List<String>,
+  p_src: String
+) -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
   match v2.compiler.program_assembly.module_roots_from_source_root_ingest(
-    ingest: std.algebra.Cons {
-      head: test.claim.native_typed_bar_controls.ntb_named_source(
-        src: m_src,
-        artifact: test.claim.native_typed_bar_controls.ntb_m_artifact,
-        unit: ^ntb_m_cu
+    ingest: std.algebra.list_append(
+      left: std.algebra.list_map(
+        xs: peer_sources,
+        f: fn(src) {
+          test.claim.native_typed_bar_controls.ntb_named_source(
+            src: src,
+            artifact: test.claim.native_typed_bar_controls.ntb_m_artifact,
+            unit: ^ntb_m_cu
+          )
+        }
       ),
-      tail: std.algebra.Cons {
+      right: std.algebra.Cons {
         head: test.claim.native_typed_bar_controls.ntb_named_source(
           src: p_src,
           artifact: test.claim.native_typed_bar_controls.ntb_p_artifact,
@@ -387,7 +402,7 @@ fn ntb_assemble_pair(
         ),
         tail: std.algebra.Empty
       }
-    },
+    ),
     lm: v2.extdeps.languages.dag.dag_language_model()
   ) {
     v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.Rejected { diagnostics: d }
@@ -490,12 +505,39 @@ fn ntb_argument_of_data_source() -> String {
   "module p\n\ndata counter: Int = 3\n\nfn shows(x: Int) -> Int {\n  x\n}\n\nfn call_it() -> Int {\n  shows(counter)\n}\n"
 }
 
+fn ntb_machine_width_call_peers() -> std.types.List<String> {
+  std.algebra.Cons {
+    head: "module std.constructors\n\ntype Phantom\n",
+    tail: std.algebra.Cons {
+      head: "module std.machine_constraints\n\ntype MachineWidth<bits>\n\ntype Compose<Algebra, MachineConstraint> = std.constructors.Phantom\n",
+      tail: std.algebra.Empty
+    }
+  }
+}
+
 fn ntb_machine_width_call_source() -> String {
-  "module p\n\ndata n: Int8 = 3\n\nfn use_n() -> Int8 {\n  n()\n}\n"
+  "module p\n\ndata n: std.machine_constraints.Compose<Int, std.machine_constraints.MachineWidth<8>> = 3\n\nfn use_n() -> Int {\n  n()\n}\n"
+}
+
+fn ntb_machine_width_row() -> Bool {
+  let resolved = test.claim.native_typed_bar_controls.ntb_assemble_list(
+    peer_sources: test.claim.native_typed_bar_controls.ntb_machine_width_call_peers(),
+    p_src: test.claim.native_typed_bar_controls.ntb_machine_width_call_source()
+  )
+  match test.claim.native_typed_bar_controls.ntb_unique_application(resolved: resolved, module: ^p, name: ^n) {
+    std.optional.Absent => false
+    std.optional.Present { value: app } =>
+      test.claim.native_typed_bar_controls.ntb_data_value_refusal_at(
+        module: ^p,
+        name: ^n,
+        o: test.claim.native_typed_bar_controls.ntb_infer_of(resolved: resolved),
+        app: app
+      )
+  }
 }
 
 fn ntb_foreign_alias_callable_source() -> String {
-  "module m\n\ntype FnAlias = fn(Int) -> Int\n\ndata quad: FnAlias = fn(x: Int) -> Int {\n  x\n}\n"
+  "module m\n\ntype FnAlias = fn(Int) -> Int\n\ndata quad: FnAlias = fn(x) {\n  x\n}\n"
 }
 
 fn ntb_foreign_alias_caller_source() -> String {
@@ -523,7 +565,7 @@ test fn a_data_value_as_call_argument_is_accepted_by_typing() -> Bool {
 }
 
 test fn a_call_of_a_data_of_a_machine_width_type_refuses_at_typing_with_the_data_value_reason() -> Bool {
-  test.claim.native_typed_bar_controls.ntb_data_value_row(module: ^p, name: ^n, src: test.claim.native_typed_bar_controls.ntb_machine_width_call_source())
+  test.claim.native_typed_bar_controls.ntb_machine_width_row()
 }
 
 test fn a_call_of_an_alias_callable_data_of_another_module_with_a_competing_local_data_is_accepted_by_typing() -> Bool {
