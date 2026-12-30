@@ -19,6 +19,7 @@ type CardReadings {
   watts: std.nat.Nat
   hottest: std.nat.Nat
   megahertz: std.nat.Nat
+  power_limited_percent: std.nat.Nat
   heat_limited_percent: std.nat.Nat?
 }
 
@@ -110,19 +111,19 @@ fn unread_setup(name: String, model: String, precision: ModelPrecision, drafting
   }
 }
 
-fn flash_next_iq3_s_setup(name: String, seats: std.nat.Nat) -> ServingSetup {
-  unread_setup(name: name, model: "Qwen3.8-Flash-Next", precision: flash_next_iq3_s_q4_0, drafting: DraftUseUnread, engine: "Strata", shared_context: 229376, seats: seats, access: AccessGranted)
+fn flash_next_iq3_s_setup(name: String, drafting: DraftUse, seats: std.nat.Nat) -> ServingSetup {
+  unread_setup(name: name, model: "Qwen3.8-Flash-Next", precision: flash_next_iq3_s_q4_0, drafting: drafting, engine: "Strata", shared_context: 229376, seats: seats, access: AccessGranted)
 }
 
 fn qwen4_one_seat_setup(name: String, access: SetupAccess) -> ServingSetup {
   unread_setup(name: name, model: "Qwen4-35B-A3B-Compact", precision: qwen4_compact_int8, drafting: DraftsOneRequestOnly, engine: "Strata q4-lite", shared_context: 229376, seats: 1, access: access)
 }
 
-data ken_three_t10: ServingSetup = flash_next_iq3_s_setup(name: "ken 3x T10", seats: 4)
+data ken_three_t10: ServingSetup = flash_next_iq3_s_setup(name: "ken 3x T10", drafting: DraftsOneRequestOnly, seats: 4)
 
 data fleet_setups: std.types.List<ServingSetup> = concat(john_setups, [
   unread_setup(name: "srv1 RTX PRO 6000 Blackwell", model: "Qwen3.8-Flash-Next", precision: flash_next_nvfp4_fp8, drafting: DraftUseUnread, engine: "vLLM", shared_context: 744477, seats: 4, access: AccessGranted),
-  flash_next_iq3_s_setup(name: "dan R9700", seats: 1),
+  flash_next_iq3_s_setup(name: "dan R9700", drafting: DraftUseUnread, seats: 1),
   ken_three_t10,
   unread_setup(name: "dan T10", model: "Qwen4-35B-A3B-Compact", precision: qwen4_compact_int8, drafting: DraftsOneRequestOnly, engine: "Strata q4-lite", shared_context: 229376, seats: 2, access: AccessGranted),
   qwen4_one_seat_setup(name: "srv3 RTX 2000 Ada", access: AccessGranted),
@@ -260,10 +261,10 @@ fn kept_text(cells: std.types.List<CoverageCell>, c: CoverageCell) -> String {
 fn card_columns(s: CellStanding) -> std.types.List<String> {
   match s {
     CellMeasured { cold: _, cached: _, resumed: _, decode: _, card: card } => match card {
-      std.optional.Present { value: r } => [to_string(r.watts), to_string(r.hottest), to_string(r.megahertz), match r.heat_limited_percent { std.optional.Present { value: p } => concat(to_string(p), "%"), std.optional.Absent => "not recorded" }]
-      std.optional.Absent => ["not recorded", "", "", ""]
+      std.optional.Present { value: r } => [to_string(r.watts), to_string(r.hottest), to_string(r.megahertz), concat(to_string(r.power_limited_percent), "%"), match r.heat_limited_percent { std.optional.Present { value: p } => concat(to_string(p), "%"), std.optional.Absent => "not recorded" }]
+      std.optional.Absent => ["not recorded", "", "", "", ""]
     }
-    _ => ["", "", "", ""]
+    _ => ["", "", "", "", ""]
   }
 }
 
@@ -289,7 +290,7 @@ fn standing_columns(s: CellStanding) -> std.types.List<String> {
 data table_header: std.types.List<String> = [
   "Setup", "Model", "Weights", "KV cache", "Embeddings", "Draft model", "Engine", "Prompt", "Requests",
   "Card MiB", "Reserved", "Weights MiB", "Per-request state", "Draft model MiB", "Working memory", "Conversations need", "Spare", "Weights moved to system memory",
-  "Cold read tok/s", "Cached first token", "New text first token", "Decode each tok/s", "Decode total tok/s", "Decode kept vs shortest prompt", "Drafting", "Watts", "Hottest C", "MHz, slowest card", "Heat limited, worst card",
+  "Cold read tok/s", "Cached first token", "New text first token", "Decode each tok/s", "Decode total tok/s", "Decode kept vs shortest prompt", "Drafting", "Watts", "Hottest C", "MHz, slowest card", "Power limited, worst card", "Heat limited, worst card",
 ]
 
 fn table_line(columns: std.types.List<String>) -> String { join(["| ", join(columns, " | "), " |"], "") }

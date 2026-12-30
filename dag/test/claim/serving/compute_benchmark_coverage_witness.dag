@@ -53,13 +53,14 @@ test fn every_owed_cell_has_one_line_in_the_table() -> Bool {
     && count(split(s: gunbc.serving.compute_benchmark_coverage.coverage_table(cells: cells), delimiter: "\n")) == count(cells) + 2
 }
 
-test fn card_readings_count_only_busy_seconds() -> Bool {
+test fn card_readings_count_only_busy_seconds_and_name_the_worst_card() -> Bool {
   let idle = " 20261229    21:23:28       0     40     30     59      3      0      0      0      -      -    877   1200      0      0  15809      5      0"
   let warm = " 20261229    21:23:29       0     82     62     59     90     15      0      0      -      -    877   1387      0      0  15809      5      0"
-  let hot = " 20261229    21:23:30       0     84     83     59     90     15      0      0      -      -    877    952      0      1  15809      5      0"
-  match gunbc.serving.compute_benchmark_records.card_readings(dmon: join(["#Date Time gpu", idle, warm, hot, ""], "\n"), heat: "clocks_event_reasons.sw_thermal_slowdown\nNot Active\nActive\n") {
+  let hot = " 20261229    21:23:30       0     84     83     59     90     15      0      0      -      -    877    952     90      1  15809      5      0"
+  let steady = " 20261229    21:23:30       1     80     60     59     90     15      0      0      -      -    877   1387     10      0  15809      5      0"
+  match gunbc.serving.compute_benchmark_records.card_readings(dmon: join(["#Date Time gpu", idle, warm, hot, steady, ""], "\n"), heat: "clocks_event_reasons.sw_thermal_slowdown\nNot Active\nActive\n") {
     std.optional.Absent => false
-    std.optional.Present { value: r } => r.watts == 82 && r.hottest == 83 && r.megahertz == 952 && r.heat_limited_percent == std.optional.Present { value: 50 }
+    std.optional.Present { value: r } => r.watts == 162 && r.hottest == 83 && r.megahertz == 952 && r.power_limited_percent == 45 && r.heat_limited_percent == std.optional.Present { value: 100 }
   }
 }
 

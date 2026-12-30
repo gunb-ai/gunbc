@@ -49,10 +49,15 @@ fn card_readings(dmon: String, heat: String) -> gunbc.serving.compute_benchmark_
       let working = filter(own, r => reading(cells: r, i: 6) >= 50)
       gunbc.serving.compute_benchmark.at_percent(values: map(if count(working) == 0 { own } else { working }, r => reading(cells: r, i: i)), percent: 50)
     }
+    let power_limited = fn(card) {
+      let own = map(filter(busy, r => reading(cells: r, i: 2) == card), r => reading(cells: r, i: 14))
+      if count(own) == 0 { 0 } else { gunbc.serving.compute_benchmark.total(xs: own) / count(own) }
+    }
     std.optional.Present { value: gunbc.serving.compute_benchmark_coverage.CardReadings {
       watts: gunbc.serving.compute_benchmark.total(xs: map(cards, c => median(c, 3))),
       hottest: gunbc.serving.compute_benchmark.at_percent(values: map(busy, r => reading(cells: r, i: 4)), percent: 100),
       megahertz: gunbc.serving.compute_benchmark.at_percent(values: map(cards, c => median(c, 13)), percent: 1),
+      power_limited_percent: gunbc.serving.compute_benchmark.at_percent(values: map(cards, c => power_limited(c)), percent: 100),
       heat_limited_percent: heat_limited_percent(flags: heat, cards: cards),
     } }
   }
