@@ -7,6 +7,7 @@ fn recorded(setup: gunbc.serving.compute_benchmark_coverage.ServingSetup, file: 
   gunbc.serving.compute_benchmark_coverage.SpeedRun {
     setup: setup.name,
     card: std.optional.Absent,
+    after_another: false,
     requests: match extdeps.gpu_bench.request_v4.gpu_bench_parse_v4_jsonl(text: extdeps.filesystem.filesystem_io.Filesystem.Read(path: join(["fixtures/gpu_bench/john_compute_20261229/", file, ".jsonl"], "")).content) {
       extdeps.gpu_bench.request_v4.GpuBenchRequestV4Parsed { records: rs } => rs
       extdeps.gpu_bench.request_v4.GpuBenchRequestV4StreamUnreadable { line: _, cause: _ } => []
@@ -24,7 +25,7 @@ fn standing(setup: gunbc.serving.compute_benchmark_coverage.ServingSetup, runs: 
 }
 
 test fn a_recorded_run_fills_its_cell() -> Bool {
-  gunbc.serving.compute_benchmark_coverage.standing_columns(s: standing(setup: gunbc.serving.compute_benchmark_coverage.john_v100_16, runs: long_runs(), prompt: 100400, width: 1)) == ["807", "0.31 s", "2.96 s", "67", "67"]
+  gunbc.serving.compute_benchmark_coverage.standing_columns(s: standing(setup: gunbc.serving.compute_benchmark_coverage.john_v100_16, runs: long_runs(), prompt: 100400, width: 1)) == ["802", "0.31 s", "2.96 s", "not measured", "67", "67"]
 }
 
 test fn a_run_never_fills_another_setup_or_another_prompt() -> Bool {
@@ -34,11 +35,7 @@ test fn a_run_never_fills_another_setup_or_another_prompt() -> Bool {
 }
 
 test fn a_cell_that_cannot_run_names_its_limit() -> Bool {
-  let one_seat = gunbc.serving.compute_benchmark_coverage.ServingSetup {
-    name: "one seat" as std.types.NonEmptyStr, model: "fixture" as std.types.NonEmptyStr, precision: gunbc.serving.compute_benchmark_coverage.qwen4_compact_int8, drafting: gunbc.serving.compute_benchmark_coverage.DraftUseUnread, engine: "fixture" as std.types.NonEmptyStr,
-    memory: gunbc.serving.setup_memory.SetupMemoryUnread { reason: "fixture" as std.types.NonEmptyStr },
-    shared_context: std.measure.token_count(count: 229376), seats: 1, access: gunbc.serving.compute_benchmark_coverage.AccessNotGranted,
-  }
+  let one_seat = gunbc.serving.compute_benchmark_coverage.qwen4_setup(name: "one seat", memory: gunbc.serving.compute_benchmark_coverage.memory_unread(name: "fixture"), seats: 1, power_limit: 40, access: gunbc.serving.compute_benchmark_coverage.AccessNotGranted)
   standing(setup: one_seat, runs: [], prompt: 6300, width: 2) == gunbc.serving.compute_benchmark_coverage.CellExceedsSeats { seats: 1 }
     && standing(setup: one_seat, runs: [], prompt: 6300, width: 1) == gunbc.serving.compute_benchmark_coverage.CellAwaitsAccess
     && standing(setup: gunbc.serving.compute_benchmark_coverage.john_p100, runs: [], prompt: 100400, width: 4) == gunbc.serving.compute_benchmark_coverage.CellExceedsEngineLimit { needed: std.measure.token_count(count: 421696), available: std.measure.token_count(count: 229376) }
@@ -81,10 +78,44 @@ test fn a_cold_read_belongs_to_the_width_it_was_read_at() -> Bool {
   let s = gunbc.serving.compute_benchmark_coverage.john_v100_16
   let runs = [recorded(setup: s, file: "g0-c8000-d0"), recorded(setup: s, file: "g0-c8000-d2000")]
   let first_column = fn(width) { first(gunbc.serving.compute_benchmark_coverage.standing_columns(s: standing(setup: s, runs: runs, prompt: 6300, width: width))) }
-  first_column(1) == std.optional.Present { value: "only read 4 at once" } && first_column(4) == std.optional.Present { value: "804" }
+  first_column(1) == std.optional.Present { value: "only read 4 at once" } && first_column(4) == std.optional.Present { value: "800" }
 }
 
 test fn energy_is_watts_over_tokens_a_second() -> Bool {
   gunbc.serving.compute_benchmark_coverage.energy_text(w: std.optional.Present { value: 36 }, rate: std.measure.milli_tokens_per_second(count: 10000)) == "1.000"
     && gunbc.serving.compute_benchmark_coverage.energy_text(w: std.optional.Absent, rate: std.measure.milli_tokens_per_second(count: 10000)) == ""
+}
+
+fn cell(prompt: std.nat.Nat, width: std.nat.Nat, rate: std.nat.Nat) -> gunbc.serving.compute_benchmark_coverage.CoverageCell {
+  let r = std.measure.milli_tokens_per_second(count: rate)
+  let t = std.measure.token_count(count: prompt)
+  let m = std.measure.microsecond(count: 1000)
+  let read = gunbc.serving.compute_benchmark.ResumedReadMeasured { requests: 1, reused_median: t, new_median: t, first_token_median: m, first_token_p95: m }
+  gunbc.serving.compute_benchmark_coverage.CoverageCell {
+    setup: gunbc.serving.compute_benchmark_coverage.srv3_ada, prompt: t, width: width, memory: gunbc.serving.setup_memory.FitUnknown { missing: [] },
+    standing: gunbc.serving.compute_benchmark_coverage.CellMeasured {
+      cold: gunbc.serving.compute_benchmark.ColdReadMeasured { requests: 1, prompt_median: t, rate: r, first_token_median: m, first_token_p95: m }, cached: read, resumed: read,
+      decode: gunbc.serving.compute_benchmark.DecodeFigure { generated: t, per_request_median: r, aggregate: r }, returned: std.optional.Absent, card: std.optional.Absent,
+    },
+  }
+}
+
+fn plans_middle(short: std.nat.Nat, long: std.nat.Nat) -> Bool {
+  let workload = gunbc.serving.compute_benchmark_coverage.speed_workload_v1
+  any(gunbc.serving.compute_benchmark_coverage.planned(cells: [cell(prompt: 6300, width: 1, rate: short), cell(prompt: 100400, width: 1, rate: long)], setup: gunbc.serving.compute_benchmark_coverage.srv3_ada, workload: workload), p => p.prompt == workload.middle)
+}
+
+test fn the_middle_prompt_is_owed_only_when_the_ends_differ_by_a_tenth() -> Bool {
+  !plans_middle(short: 100000, long: 95000) && plans_middle(short: 100000, long: 80000) && plans_middle(short: 80000, long: 100000)
+}
+
+test fn an_unplanned_cell_is_not_owed() -> Bool {
+  let cells = gunbc.serving.compute_benchmark_coverage.setup_coverage(setup: gunbc.serving.compute_benchmark_coverage.srv3_ada, workload: gunbc.serving.compute_benchmark_coverage.speed_workload_v1, runs: [])
+  count(filter(cells, c => c.standing == gunbc.serving.compute_benchmark_coverage.CellAwaitsRun)) == 2 && count(filter(cells, c => c.standing == gunbc.serving.compute_benchmark_coverage.CellNotNeeded)) == 2
+}
+
+test fn a_changed_setup_no_longer_owns_its_saved_runs() -> Bool {
+  let receipt = fn(limit) { gunbc.serving.compute_benchmark_records.setup_receipt(setup: gunbc.serving.compute_benchmark_coverage.qwen4_setup(name: "srv4 RTX 2000 Ada", memory: gunbc.serving.compute_benchmark_coverage.memory_unread(name: "fixture"), seats: 1, power_limit: limit, access: gunbc.serving.compute_benchmark_coverage.AccessGranted)) }
+  let saved = extdeps.filesystem.filesystem_io.Filesystem.Read(path: "fixtures/gpu_bench/compute/srv4-RTX-2000-Ada-p6300-n1-d0.jsonl.setup.txt").content
+  saved == receipt(30) && saved != receipt(40)
 }

@@ -36,3 +36,5 @@ fn mask(bits: std.types.List<std.nat.Nat>) -> String { concat("sum(1<<b for b in
 fn sampler_program() -> String {
   join(["import struct,sys,time\npath,gpu,heat=sys.argv[1:4]\nleft=int(sys.argv[4]) if len(sys.argv)>4 else -1\nLAYOUT=\"", gpu_metrics_v1_3_layout, "\"\nPOWER=", mask(bits: power_and_current_bits), "\ng=open(gpu,\"w\",buffering=1)\nh=open(heat,\"w\",buffering=1)\nprint(\"#Date Time gpu pwr gtemp mtemp sm mem enc dec jpg ofa mclk pclk pviol tviol raw\",file=g)\nwhile left:\n    left-=1\n    b=open(path,\"rb\").read()\n    v=struct.unpack(LAYOUT,b)\n    assert v[:3]==(120,1,3),v[:3]\n    print(time.strftime(\"%Y%m%d %H:%M:%S\",time.gmtime()),0,v[12],v[4],v[5],v[9],v[10],0,0,0,0,v[17],v[15],100*bool(v[-1]&POWER),\"-\",hex(v[-1]),file=g)\n    print(\"[N/A]\",file=h)\n    time.sleep(1)\n"], "")
 }
+
+data power_cap_program: String = "import glob,sys\nfor p in glob.glob('/sys/bus/pci/devices/'+sys.argv[1]+'/hwmon/hwmon*/power1_cap'): print(int(open(p).read())/1e6,'W')\n"

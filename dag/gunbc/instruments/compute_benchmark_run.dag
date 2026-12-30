@@ -11,13 +11,11 @@ type Bench {
   login: String
   router: RouterRow
   serving_unit: String
-  serving_url: String
-  serving_key_file: String
+  serving: gunbc.serving.benchmark_engine.EngineAccess
   checks: std.types.List<Step>
   start: std.types.List<Step>
   bench_unit: String
-  url: String
-  key_file: String
+  measured: gunbc.serving.benchmark_engine.EngineAccess
   model: String
   sampler: Sampler
   as_owner: std.types.List<String>
@@ -37,43 +35,56 @@ type Outcome
   = Done { output: String }
   | Stopped { step: String, reason: String }
 
+fn plain(kind: gunbc.serving.benchmark_engine.EngineKind, port: std.nat.Nat, key_file: String) -> gunbc.serving.benchmark_engine.EngineAccess {
+  gunbc.serving.benchmark_engine.EngineAccess { kind: kind, url: concat("http://127.0.0.1:", to_string(port)), key_file: key_file, trust: gunbc.serving.benchmark_engine.PlainHttp }
+}
+
+data pool_key: String = "/home/ubuntu/strata-pool/api_key"
+data router_host: String = "briansrls@srv1.tailecbe08.ts.net"
+
 fn john_card_bench(setup: gunbc.serving.compute_benchmark_coverage.ServingSetup, card: std.nat.Nat) -> Bench {
+  let login = "ubuntu@john.tailecbe08.ts.net"
   Bench {
     setup: setup,
-    login: "ubuntu@john.tailecbe08.ts.net",
-    router: RouterRow { login: "briansrls@srv1.tailecbe08.ts.net", row: "john-0" },
+    login: login,
+    router: RouterRow { login: router_host, row: "john-0" },
     serving_unit: "john-strata.service",
-    serving_url: "http://127.0.0.1:18081",
-    serving_key_file: "/home/ubuntu/strata-pool/api_key",
-    checks: [Step { login: "ubuntu@john.tailecbe08.ts.net", argv: ["sha256sum", "--check", "-"], payload: "52de5aafe9810ef7a7ca4f8e4e75d6fe492de3adac7e570e68bd22c413cda152  /home/ubuntu/qwen4/serve.sh\n" }],
-    start: [command(login: "ubuntu@john.tailecbe08.ts.net", argv: ["env", "STRATA_Q4_SOLO=0", "STRATA_PARALLEL_SOLO=0", "bash", "/home/ubuntu/qwen4/serve.sh", to_string(card), to_string(setup.seats), to_string(std.measure.token_count_value(t: setup.shared_context))])],
+    serving: plain(kind: gunbc.serving.benchmark_engine.StrataEngine, port: 18081, key_file: pool_key),
+    checks: [Step { login: login, argv: ["sha256sum", "--check", "-"], payload: "52de5aafe9810ef7a7ca4f8e4e75d6fe492de3adac7e570e68bd22c413cda152  /home/ubuntu/qwen4/serve.sh\n" }],
+    start: [command(login: login, argv: ["env", "STRATA_Q4_SOLO=0", "STRATA_PARALLEL_SOLO=0", "bash", "/home/ubuntu/qwen4/serve.sh", to_string(card), to_string(setup.configuration.seats), to_string(std.measure.token_count_value(t: setup.configuration.context))])],
     bench_unit: concat("qwen4-g", to_string(card)),
-    url: concat("http://127.0.0.1:", to_string(18090 + card)),
-    key_file: "/home/ubuntu/qwen4/api_key",
+    measured: plain(kind: setup.engine, port: 18090 + card, key_file: "/home/ubuntu/qwen4/api_key"),
     model: "qwen4-35b-a3b-compact",
     sampler: NvidiaSampler { cards: ["-i", to_string(card)] },
     as_owner: [],
   }
 }
 
+fn service_bench(setup: gunbc.serving.compute_benchmark_coverage.ServingSetup, login: String, row: String, unit: String, engine: gunbc.serving.benchmark_engine.EngineAccess, model: String, sampler: Sampler, as_owner: std.types.List<String>) -> Bench {
+  let start = match gunbc.serving.benchmark_engine.empty_cache(kind: engine.kind) {
+    gunbc.serving.benchmark_engine.FreshTextMissesCache => []
+    gunbc.serving.benchmark_engine.RestartEmptiesCache => [
+      command(login: login, argv: ["sudo", "-n", "systemctl", "restart", unit]),
+      engine_step(login: login, as_owner: as_owner, engine: engine, act: gunbc.serving.benchmark_engine.wait_ready),
+    ]
+  }
+  Bench {
+    setup: setup, login: login, router: RouterRow { login: router_host, row: row }, serving_unit: unit, serving: engine,
+    checks: [command(login: login, argv: ["systemctl", "is-active", unit]), command(login: login, argv: concat(as_owner, ["test", "-r", engine.key_file])), command(login: login, argv: ["sudo", "-n", "true"])],
+    start: start, bench_unit: unit, measured: engine, model: model, sampler: sampler, as_owner: as_owner,
+  }
+}
+
+fn engine_step(login: String, as_owner: std.types.List<String>, engine: gunbc.serving.benchmark_engine.EngineAccess, act: String) -> Step {
+  Step { login: login, argv: concat(as_owner, concat(["python3", "-"], gunbc.serving.benchmark_engine.program_arguments(access: engine))), payload: gunbc.serving.benchmark_engine.program(kind: engine.kind, act: act) }
+}
+
 fn strata_service_bench(setup: gunbc.serving.compute_benchmark_coverage.ServingSetup, login: String, row: String, unit: String) -> Bench {
-  service_bench(setup: setup, login: login, row: row, unit: unit, url: "http://127.0.0.1:18081", key_file: "/home/ubuntu/strata-pool/api_key", model: "qwen3.8-flash-next-iq3_s", sampler: NvidiaSampler { cards: [] }, as_owner: [])
+  service_bench(setup: setup, login: login, row: row, unit: unit, engine: plain(kind: setup.engine, port: 18081, key_file: pool_key), model: "qwen3.8-flash-next-iq3_s", sampler: NvidiaSampler { cards: [] }, as_owner: [])
 }
 
 fn ada_bench(setup: gunbc.serving.compute_benchmark_coverage.ServingSetup, host: String) -> Bench {
-  service_bench(setup: setup, login: concat("ubuntu@", host), row: concat(host, "-0"), unit: concat(host, "-strata-0.service"), url: "http://127.0.0.1:18080", key_file: "/home/ubuntu/qwen4-percard/api_key.env", model: "qwen4-35b-a3b-compact", sampler: NvidiaSampler { cards: ["-i", "0"] }, as_owner: [])
-}
-
-fn service_bench(setup: gunbc.serving.compute_benchmark_coverage.ServingSetup, login: String, row: String, unit: String, url: String, key_file: String, model: String, sampler: Sampler, as_owner: std.types.List<String>) -> Bench {
-  Bench {
-    setup: setup, login: login, router: RouterRow { login: "briansrls@srv1.tailecbe08.ts.net", row: row }, serving_unit: unit, serving_url: url, serving_key_file: key_file,
-    checks: [command(login: login, argv: ["systemctl", "is-active", unit]), command(login: login, argv: concat(as_owner, ["test", "-r", key_file])), command(login: login, argv: ["sudo", "-n", "true"])],
-    start: [
-      command(login: login, argv: ["sudo", "-n", "systemctl", "restart", unit]),
-      Step { login: login, argv: ["python3", "-", url], payload: wait_loaded },
-    ],
-    bench_unit: unit, url: url, key_file: key_file, model: model, sampler: sampler, as_owner: as_owner,
-  }
+  service_bench(setup: setup, login: concat("ubuntu@", host), row: concat(host, "-0"), unit: concat(host, "-strata-0.service"), engine: plain(kind: setup.engine, port: 18080, key_file: "/home/ubuntu/qwen4-percard/api_key.env"), model: "qwen4-35b-a3b-compact", sampler: NvidiaSampler { cards: ["-i", "0"] }, as_owner: [])
 }
 
 data benches: std.types.List<Bench> = [
@@ -82,20 +93,17 @@ data benches: std.types.List<Bench> = [
   john_card_bench(setup: gunbc.serving.compute_benchmark_coverage.john_v100_32, card: 2),
   strata_service_bench(setup: gunbc.serving.compute_benchmark_coverage.john_three_cards, login: "ubuntu@john.tailecbe08.ts.net", row: "john-0", unit: "john-strata.service"),
   strata_service_bench(setup: gunbc.serving.compute_benchmark_coverage.ken_three_t10, login: "ubuntu@ken.tailecbe08.ts.net", row: "ken-0", unit: "ken-strata.service"),
-  service_bench(setup: gunbc.serving.compute_benchmark_coverage.dan_r9700, login: "ubuntu@dan.tailecbe08.ts.net", row: "dan-0", unit: "h11-strata@83.service", url: "http://127.0.0.1:18082", key_file: "/home/briansrls/strata-pool/api_key", model: "qwen3.8-flash-next-iq3_s", sampler: AmdgpuSampler { bus: "0000:83:00.0" }, as_owner: ["sudo", "-n", "-u", "briansrls"]),
+  service_bench(setup: gunbc.serving.compute_benchmark_coverage.dan_r9700, login: "ubuntu@dan.tailecbe08.ts.net", row: "dan-0", unit: "h11-strata@83.service", engine: plain(kind: gunbc.serving.benchmark_engine.StrataEngine, port: 18082, key_file: "/home/briansrls/strata-pool/api_key"), model: "qwen3.8-flash-next-iq3_s", sampler: AmdgpuSampler { bus: "0000:83:00.0" }, as_owner: ["sudo", "-n", "-u", "briansrls"]),
   ada_bench(setup: gunbc.serving.compute_benchmark_coverage.srv3_ada, host: "srv3"),
   ada_bench(setup: gunbc.serving.compute_benchmark_coverage.srv4_ada, host: "srv4"),
+  service_bench(setup: gunbc.serving.compute_benchmark_coverage.srv1_blackwell, login: router_host, row: "srv1-0", unit: "lil-replica@0.service",
+    engine: gunbc.serving.benchmark_engine.EngineAccess { kind: gunbc.serving.benchmark_engine.VllmEngine, url: "https://127.0.0.1:18000", key_file: "/home/briansrls/lil/pool_key", trust: gunbc.serving.benchmark_engine.PinnedCertificate { path: "/home/briansrls/lil/serve/tls.crt" } },
+    model: "Qwen3.8-Flash-Next", sampler: NvidiaSampler { cards: ["-i", "0"] }, as_owner: []),
 ]
 
 fn command(login: String, argv: std.types.List<String>) -> Step { Step { login: login, argv: argv, payload: "" } }
 
 data router_set: String = "import json,os,sys\np=os.path.expanduser('~/router/upstreams.json')\nd=json.load(open(p))\nr=[u for u in d if u['name']==sys.argv[1]]\nassert len(r)==1,'row'\nwant=sys.argv[2]=='in'\nassert want or r[0]['in_service'],'row already out'\nr[0]['in_service']=want\nopen(p,'w').write(json.dumps(d,indent=1,ensure_ascii=False)+chr(10))\nprint(sys.argv[1],sys.argv[2])\n"
-
-data wait_idle: String = "import json,re,sys,time,urllib.request as u\nk=re.sub('^[A-Z_]+=','',open(sys.argv[2]).read().strip()).strip(chr(34))\nq=0\nfor i in range(240):\n l=json.load(u.urlopen(u.Request(sys.argv[1]+'/metrics',headers=dict(Authorization='Bearer '+k)),timeout=10))['live']\n q=q+1 if l['state']=='idle' and not any(l.get(w) for w in ('running','queued','waiting')) else 0\n if q>=3: print('idle'); sys.exit(0)\n time.sleep(5)\nsys.exit('still busy after 20 minutes')\n"
-
-data read_live: String = "import json,re,sys,urllib.request as u\nk=re.sub('^[A-Z_]+=','',open(sys.argv[2]).read().strip()).strip(chr(34))\nm=json.load(u.urlopen(u.Request(sys.argv[1]+'/metrics',headers=dict(Authorization='Bearer '+k)),timeout=10))\nprint(json.dumps(dict(engine=m['engine'],live=m['live'])))\n"
-
-data wait_loaded: String = "import json,sys,time,urllib.request as u\nfor i in range(120):\n try:\n  if json.load(u.urlopen(sys.argv[1]+'/health',timeout=5)).get('loaded'): print('loaded'); sys.exit(0)\n except OSError: pass\n time.sleep(5)\nsys.exit('not loaded after 10 minutes')\n"
 
 fn execute(anchor: String, step: Step) -> Outcome {
   if !all(step.argv, t => gunbc.typed_argv_token.typed_argv_portable_argv_token(token: t)) { Stopped { step: join(step.argv, " "), reason: "a word is not portable" } } else {
@@ -130,12 +138,15 @@ fn leave_router_steps(b: Bench) -> std.types.List<Step> {
 
 fn take_out_steps(b: Bench) -> std.types.List<Step> {
   let timer = fn(unit, after, verb, target) { command(login: b.login, argv: ["sudo", "-n", "systemd-run", "--collect", "--unit", unit, concat("--on-active=", after), "systemctl", verb, target]) }
-  concat(filter(router_steps(b: b, state: "out"), s => !any(s.argv, w => w == "out")), [
-    Step { login: b.login, argv: owned(b: b, argv: ["python3", "-", b.serving_url, b.serving_key_file]), payload: wait_idle },
-    timer(rescue_start, "485min", "start", b.serving_unit),
-    timer(rescue_stop, "8h", "stop", b.bench_unit),
-    command(login: b.login, argv: ["sudo", "-n", "systemctl", "stop", b.serving_unit]),
-  ])
+  let take = match gunbc.serving.benchmark_engine.empty_cache(kind: b.measured.kind) {
+    gunbc.serving.benchmark_engine.FreshTextMissesCache => []
+    gunbc.serving.benchmark_engine.RestartEmptiesCache => [
+      timer(rescue_start, "485min", "start", b.serving_unit),
+      timer(rescue_stop, "8h", "stop", b.bench_unit),
+      command(login: b.login, argv: ["sudo", "-n", "systemctl", "stop", b.serving_unit]),
+    ]
+  }
+  concat(concat(filter(router_steps(b: b, state: "out"), s => !any(s.argv, w => w == "out")), [engine_step(login: b.login, as_owner: b.as_owner, engine: b.serving, act: gunbc.serving.benchmark_engine.wait_idle)]), take)
 }
 
 type HostHold = EngineTaken | EngineUntouched
@@ -149,7 +160,7 @@ fn put_back_steps(b: Bench, hold: HostHold) -> std.types.List<Step> {
     EngineTaken => [command(login: b.login, argv: ["sudo", "-n", "systemctl", "start", b.serving_unit])]
     EngineUntouched => []
   }, [
-    Step { login: b.login, argv: ["python3", "-", b.serving_url], payload: wait_loaded },
+    engine_step(login: b.login, as_owner: b.as_owner, engine: b.serving, act: gunbc.serving.benchmark_engine.wait_ready),
   ]), router_steps(b: b, state: "in"))
 }
 
@@ -182,14 +193,46 @@ fn sampler_start(b: Bench, output: String) -> std.types.List<Step> {
 
 fn kit_context(prompt: std.measure.TokenCount) -> String { to_string(std.measure.token_count_value(t: prompt) * 1000 / 784) }
 
+fn power_limit_read(b: Bench) -> Step {
+  match b.sampler {
+    NvidiaSampler { cards: cards } => command(login: b.login, argv: concat(["nvidia-smi"], concat(cards, ["--query-gpu=power.limit", "--format=csv"])))
+    AmdgpuSampler { bus: bus } => Step { login: b.login, argv: ["python3", "-I", "-", bus], payload: extdeps.linux.amdgpu_gpu_metrics.power_cap_program }
+  }
+}
+
+fn power_limits_of(report: String) -> std.types.List<String> {
+  map(filter(split(s: report, delimiter: "\n"), l => string_contains(s: l, pattern: " W") && !string_contains(s: l, pattern: "[W]")), l => match first(split(s: std.algebra.trim(s: l), delimiter: ".")) { std.optional.Present { value: w } => w, std.optional.Absent => "" })
+}
+
+fn verify(anchor: String, b: Bench) -> Outcome {
+  match execute(anchor: anchor, step: engine_step(login: b.login, as_owner: b.as_owner, engine: b.measured, act: gunbc.serving.benchmark_engine.print_facts)) {
+    Stopped { step: s, reason: r } => Stopped { step: s, reason: r }
+    Done { output: facts } => match execute(anchor: anchor, step: power_limit_read(b: b)) {
+      Stopped { step: s, reason: r } => Stopped { step: s, reason: r }
+      Done { output: limits } => {
+        let engine = gunbc.serving.benchmark_engine.disagreements(declared: b.setup.configuration, reported: facts)
+        let power = if power_limits_of(report: limits) == map(b.setup.power_limits, w => to_string(w)) { [] } else { [concat("power limits reported ", join(power_limits_of(report: limits), " "))] }
+        if count(engine) + count(power) == 0 { Done { output: join([facts, limits], "\n") } } else { Stopped { step: "the running setup is not the declared one", reason: join(concat(engine, power), "\n") } }
+      }
+    }
+  }
+}
+
 fn measure_steps(b: Bench, workload: gunbc.serving.compute_benchmark_coverage.SpeedWorkload, run: gunbc.serving.compute_benchmark_records.OwedRun, kit: String, output: String) -> std.types.List<Step> {
-  concat(concat(b.start, sampler_start(b: b, output: output)), [
+  let added = gunbc.serving.compute_benchmark_records.number(t: workload.new_text)
+  let steps = concat(map([1, 2, 3, 4].take(n: workload.rounds_per_width), r => "0"), map([1, 2, 3, 4].take(n: workload.rounds_per_width), r => added))
+  let fresh = match gunbc.serving.benchmark_engine.empty_cache(kind: b.measured.kind) {
+    gunbc.serving.benchmark_engine.RestartEmptiesCache => ""
+    gunbc.serving.benchmark_engine.FreshTextMissesCache => replace(s: output, from: "/", to: "-")
+  }
+  concat(sampler_start(b: b, output: output), [
     Step {
       login: b.login,
       argv: owned(b: b, argv: [
-        "env", concat("BENCH_API_KEY_FILE=", b.key_file), concat("DELTA_TOKENS=", gunbc.serving.compute_benchmark_records.number(t: run.new_text)),
-        concat("MAX_TOKENS=", gunbc.serving.compute_benchmark_records.number(t: workload.output)), concat("ROUNDS=", to_string(workload.rounds_per_width)),
-        "python3", "-", b.url, "-", b.model, output, kit_context(prompt: run.prompt), "110", to_string(run.width),
+        "env", concat("BENCH_API_KEY_FILE=", b.measured.key_file), concat("BENCH_CERTIFICATE=", gunbc.serving.benchmark_engine.certificate(trust: b.measured.trust)), concat("FRESH_TEXT=", fresh),
+        concat("DELTA_TOKENS=", added), concat("NEW_TEXT_STEPS=", join(steps, "-")), concat("RETURNS=", if run.returns_after_another { "1" } else { "0" }),
+        concat("MAX_TOKENS=", gunbc.serving.compute_benchmark_records.number(t: workload.output)),
+        "python3", "-", b.measured.url, "-", b.model, output, kit_context(prompt: run.prompt), "110", to_string(run.width),
       ]),
       payload: kit,
     },
@@ -208,13 +251,23 @@ fn fetch(anchor: String, b: Bench, remote: String, local: String) -> Outcome {
   }
 }
 
+fn started_and_measured(anchor: String, b: Bench, steps: std.types.List<Step>) -> Outcome {
+  match execute_all(anchor: anchor, steps: b.start) {
+    Stopped { step: s, reason: r } => Stopped { step: s, reason: r }
+    Done { output: _ } => match verify(anchor: anchor, b: b) {
+      Stopped { step: s, reason: r } => Stopped { step: s, reason: r }
+      Done { output: _ } => execute_all(anchor: anchor, steps: steps)
+    }
+  }
+}
+
 fn measure(anchor: String, b: Bench, workload: gunbc.serving.compute_benchmark_coverage.SpeedWorkload, run: gunbc.serving.compute_benchmark_records.OwedRun, kit: String) -> Outcome {
   match execute(anchor: anchor, step: command(login: b.login, argv: owned(b: b, argv: ["mktemp", "-d", "/tmp/gunbc-compute-XXXXXXXX"]))) {
     Stopped { step: s, reason: r } => Stopped { step: s, reason: r }
     Done { output: made } => {
       let remote = concat(std.algebra.trim(s: made), "/run.jsonl")
       let local = gunbc.serving.compute_benchmark_records.record_path(setup: b.setup, run: run)
-      match execute_all(anchor: anchor, steps: measure_steps(b: b, workload: workload, run: run, kit: kit, output: remote)) {
+      match started_and_measured(anchor: anchor, b: b, steps: measure_steps(b: b, workload: workload, run: run, kit: kit, output: remote)) {
         Stopped { step: s, reason: r } => Stopped { step: s, reason: r }
         Done { output: _ } => {
           let beside = fold([".gpu.txt", ".heat.txt"], init: fetch(anchor: anchor, b: b, remote: concat(remote, ".after_warm.prom"), local: concat(local, ".engine.json")), f: (acc, ending) => match acc {
@@ -223,7 +276,10 @@ fn measure(anchor: String, b: Bench, workload: gunbc.serving.compute_benchmark_c
           })
           match beside {
             Stopped { step: s, reason: r } => Stopped { step: s, reason: r }
-            Done { output: _ } => fetch(anchor: anchor, b: b, remote: remote, local: local)
+            Done { output: _ } => match save(path: gunbc.serving.compute_benchmark_records.receipt_path(path: local), content: gunbc.serving.compute_benchmark_records.setup_receipt(setup: b.setup)) {
+              Stopped { step: s, reason: r } => Stopped { step: s, reason: r }
+              Done { output: _ } => fetch(anchor: anchor, b: b, remote: remote, local: local)
+            }
           }
         }
       }
@@ -325,13 +381,13 @@ fn sampler_check(b: Bench) -> Step {
 }
 
 fn check_setup(setup: String) -> std.process.ProcessExit {
-  for_setup(setup: setup, run: b => with_known_hosts(run: anchor => {
-    let live = Step { login: b.login, argv: owned(b: b, argv: ["python3", "-", b.serving_url, b.serving_key_file]), payload: read_live }
-    match execute_all(anchor: anchor, steps: concat(b.checks, [live])) {
+  for_setup(setup: setup, run: b => with_known_hosts(run: anchor => match execute_all(anchor: anchor, steps: b.checks) {
+    Stopped { step: s, reason: r } => Stopped { step: s, reason: r }
+    Done { output: _ } => match if b.bench_unit == b.serving_unit { verify(anchor: anchor, b: b) } else { execute(anchor: anchor, step: power_limit_read(b: b)) } {
       Stopped { step: s, reason: r } => Stopped { step: s, reason: r }
-      Done { output: engine } => match execute(anchor: anchor, step: sampler_check(b: b)) {
+      Done { output: facts } => match execute(anchor: anchor, step: sampler_check(b: b)) {
         Stopped { step: s, reason: r } => Stopped { step: s, reason: r }
-        Done { output: card } => save(path: concat("target/compute-check-", concat(gunbc.serving.compute_benchmark_records.slug(setup: b.setup), ".txt")), content: join([engine, card], "\n"))
+        Done { output: card } => save(path: concat("target/compute-check-", concat(gunbc.serving.compute_benchmark_records.slug(setup: b.setup), ".txt")), content: join([facts, card], "\n"))
       }
     }
   }))

@@ -14,39 +14,58 @@ test fn traffic_and_rescue_come_before_the_serving_engine_stops() -> Bool {
   let leave = gunbc.instruments.compute_benchmark_run.leave_router_steps(b: bench())
   let stop = position(steps: steps, word: "john-strata.service")
   position(steps: leave, word: "out") == count(leave) - 1
-    && position(steps: steps, word: "reload") < position(steps: steps, word: bench().serving_key_file)
-    && position(steps: steps, word: bench().serving_key_file) < stop
+    && position(steps: steps, word: "reload") < position(steps: steps, word: bench().serving.key_file)
+    && position(steps: steps, word: bench().serving.key_file) < stop
     && position(steps: steps, word: gunbc.instruments.compute_benchmark_run.rescue_start) == stop && stop == count(steps) - 3
     && position(steps: steps, word: gunbc.instruments.compute_benchmark_run.rescue_stop) == count(steps) - 2
 }
 
 test fn traffic_returns_only_after_the_serving_engine_has_loaded() -> Bool {
   let steps = gunbc.instruments.compute_benchmark_run.put_back_steps(b: bench(), hold: gunbc.instruments.compute_benchmark_run.EngineTaken)
-  position(steps: steps, word: "john-strata.service") == 0 && position(steps: steps, word: bench().serving_url) == 1 && position(steps: steps, word: "in") > 1 && position(steps: steps, word: "in") < count(steps)
+  position(steps: steps, word: "john-strata.service") == 0 && position(steps: steps, word: bench().serving.url) == 1 && position(steps: steps, word: "in") > 1 && position(steps: steps, word: "in") < count(steps)
 }
 
 test fn every_remote_word_is_portable() -> Bool {
-  let run = gunbc.serving.compute_benchmark_records.OwedRun { prompt: std.measure.token_count(count: 47000), width: 4, new_text: std.measure.token_count(count: 2000) }
+  let run = gunbc.serving.compute_benchmark_records.OwedRun { prompt: std.measure.token_count(count: 47000), width: 4, returns_after_another: true }
   let b = bench()
   let steps = concat(concat(gunbc.instruments.compute_benchmark_run.leave_router_steps(b: b), gunbc.instruments.compute_benchmark_run.take_out_steps(b: b)), concat(gunbc.instruments.compute_benchmark_run.put_back_steps(b: b, hold: gunbc.instruments.compute_benchmark_run.EngineTaken),
-    gunbc.instruments.compute_benchmark_run.measure_steps(b: b, workload: gunbc.serving.compute_benchmark_coverage.speed_workload_v1, run: run, kit: "", output: "/tmp/gunbc-compute-AAAAAAAA/run.jsonl")))
+    concat(b.start, gunbc.instruments.compute_benchmark_run.measure_steps(b: b, workload: gunbc.serving.compute_benchmark_coverage.speed_workload_v1, run: run, kit: "", output: "/tmp/gunbc-compute-AAAAAAAA/run.jsonl"))))
   all(steps, s => all(s.argv, w => gunbc.typed_argv_token.typed_argv_portable_argv_token(token: w)))
 }
 
-test fn only_cells_awaiting_a_run_are_owed_and_each_owes_two() -> Bool {
+fn owed_at_first(setup: gunbc.serving.compute_benchmark_coverage.ServingSetup) -> std.nat.Nat {
   let workload = gunbc.serving.compute_benchmark_coverage.speed_workload_v1
-  let cells = gunbc.serving.compute_benchmark_coverage.coverage(setups: [gunbc.serving.compute_benchmark_coverage.john_v100_16], workload: workload, runs: [])
-  count(gunbc.serving.compute_benchmark_records.owed_runs(cells: cells, workload: workload)) == 22
+  count(gunbc.serving.compute_benchmark_records.owed_runs(cells: gunbc.serving.compute_benchmark_coverage.coverage(setups: [setup], workload: workload, runs: []), workload: workload))
 }
 
-test fn every_service_bench_restarts_and_waits_before_measuring() -> Bool {
-  let run = gunbc.serving.compute_benchmark_records.OwedRun { prompt: std.measure.token_count(count: 47000), width: 1, new_text: std.measure.token_count(count: 0) }
-  let services = filter(gunbc.instruments.compute_benchmark_run.benches, b => b.bench_unit == b.serving_unit)
-  count(services) > 0 && all(services, b => {
+test fn an_unmeasured_setup_owes_its_ends_and_the_middle_only_where_weights_spill() -> Bool {
+  owed_at_first(setup: gunbc.serving.compute_benchmark_coverage.srv3_ada) == 2 && owed_at_first(setup: gunbc.serving.compute_benchmark_coverage.srv1_blackwell) == 4 && owed_at_first(setup: gunbc.serving.compute_benchmark_coverage.john_v100_16) == 5
+}
+
+fn restarts(b: gunbc.instruments.compute_benchmark_run.Bench) -> Bool { gunbc.serving.benchmark_engine.empty_cache(kind: b.measured.kind) == gunbc.serving.benchmark_engine.RestartEmptiesCache }
+
+test fn every_bench_starts_from_an_empty_cache_and_is_portable() -> Bool {
+  let run = gunbc.serving.compute_benchmark_records.OwedRun { prompt: std.measure.token_count(count: 47000), width: 1, returns_after_another: false }
+  all(gunbc.instruments.compute_benchmark_run.benches, b => {
     let steps = gunbc.instruments.compute_benchmark_run.measure_steps(b: b, workload: gunbc.serving.compute_benchmark_coverage.speed_workload_v1, run: run, kit: "", output: "/tmp/gunbc-compute-AAAAAAAA/run.jsonl")
-    position(steps: steps, word: "restart") == 0 && position(steps: steps, word: b.url) == 1 && position(steps: steps, word: b.model) == 4
-      && all(concat(steps, gunbc.instruments.compute_benchmark_run.leave_router_steps(b: b)), s => all(s.argv, w => gunbc.typed_argv_token.typed_argv_portable_argv_token(token: w)))
+    let fresh = any(steps, s => any(s.argv, w => w == "FRESH_TEXT=-tmp-gunbc-compute-AAAAAAAA-run.jsonl"))
+    (if restarts(b: b) { count(b.start) > 0 && !fresh } else { count(b.start) == 0 && fresh })
+      && all(concat(b.start, steps), s => all(s.argv, w => gunbc.typed_argv_token.typed_argv_portable_argv_token(token: w)))
   })
+}
+
+test fn an_engine_that_needs_no_restart_is_never_stopped() -> Bool {
+  let kept = filter(gunbc.instruments.compute_benchmark_run.benches, b => !restarts(b: b))
+  count(kept) > 0 && all(kept, b => !touches_engine(steps: gunbc.instruments.compute_benchmark_run.take_out_steps(b: b), b: b))
+}
+
+test fn a_setup_that_is_not_the_declared_one_is_named() -> Bool {
+  let declared = gunbc.serving.compute_benchmark_coverage.dan_r9700.configuration
+  let report = fn(version, kv) { join(["qwen3.8-flash-next-iq3_s", version, "229376", "unreported", kv, ""], "\n") }
+  gunbc.serving.benchmark_engine.disagreements(declared: declared, reported: report("0.1.38", "q4_0")) == []
+    && gunbc.serving.benchmark_engine.disagreements(declared: declared, reported: report("0.1.39", "q4_0")) == ["version declared 0.1.38 reported 0.1.39"]
+    && count(gunbc.serving.benchmark_engine.disagreements(declared: declared, reported: "")) == 5
+    && gunbc.instruments.compute_benchmark_run.power_limits_of(report: "power.limit [W]\n100.00 W\n150.00 W\n") == ["100", "150"]
 }
 
 test fn the_amd_sampler_reads_its_card_and_writes_both_files() -> Bool {
