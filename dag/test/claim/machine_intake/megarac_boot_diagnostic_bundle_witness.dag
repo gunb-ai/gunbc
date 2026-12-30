@@ -632,7 +632,7 @@ data link_c: std.types.NonEmptyStr = "/redfish/v1/Systems/Self/Memory/DIMM_C"
 
 test fn duplicate_member_links_refuse_the_collection() -> Bool {
   match gunbc.machine_intake.megarac_boot_diagnostic_bundle.redfish_collection_assembly(pages: [test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.page(links: [test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.link_a as String, test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.link_a as String], total: (std.optional.Present { value: 2 }), next: none)], member_bound: 40, collection: "the memory collection") {
-    gunbc.machine_intake.megarac_boot_diagnostic_bundle.CollectionRefused { gap: g } => gunbc.machine_intake.megarac_boot_diagnostic_bundle.bmc_read_gap_text(gap: g) == "member 2 of 2 of the memory collection repeats an earlier member Id"
+    gunbc.machine_intake.megarac_boot_diagnostic_bundle.CollectionRefused { gap: g } => gunbc.machine_intake.megarac_boot_diagnostic_bundle.bmc_read_gap_text(gap: g) == "member 2 of 2 of the memory collection repeats an earlier member"
     gunbc.machine_intake.megarac_boot_diagnostic_bundle.CollectionComplete { links: _ } => false
   }
 }
@@ -1407,8 +1407,16 @@ fn detach_with_command(command: gunbc.machine_intake.megarac_media_attach.MegaRa
 }
 
 test fn a_stop_never_issued_says_it_was_not_issued() -> Bool {
-  gunbc.machine_intake.megarac_boot_diagnostic_bundle.detach_evidence_text(detach: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.detach_with_command(command: gunbc.machine_intake.megarac_media_attach.WriteNotIssued { reason: "fixture: host was off" }, readback: gunbc.machine_intake.megarac_media_attach.DetachReadbackNotMade))
-    == "stop-media for the image that was presented before NOT ISSUED: fixture: host was off; the configurations read-back after it was not made; cd_error_code after the stop: 0; general settings after the stop answered at 1790776024465"
+  let d = gunbc.machine_intake.megarac_media_attach.MegaRacDetachEvidence {
+    stale_image: "stale-census.iso",
+    share_cycle_start: none,
+    command: gunbc.machine_intake.megarac_media_attach.WriteNotIssued { reason: "no stop-media body could name the device, so no stop was sent" },
+    readback: gunbc.machine_intake.megarac_media_attach.DetachReadbackNotMade,
+    cd_after_stop: gunbc.machine_intake.megarac_media_attach.CdErrorUnread { gap: gunbc.machine_intake.megarac_media_attach.CdErrorUnreadNotAttempted },
+    general_after_stop: gunbc.machine_intake.megarac_media_attach.MegaRacRawRead { answered: false, body: "not read: no stop was sent", observed_at: none },
+  }
+  gunbc.machine_intake.megarac_boot_diagnostic_bundle.detach_evidence_text(detach: d)
+    == "no stop was issued: NOT ISSUED: no stop-media body could name the device, so no stop was sent; the configurations read-back was not made; the cd_error_code was not read: UNREAD (no cd_error_code read was attempted); the general settings were not read: UNANSWERED at clock-unreadable"
 }
 
 test fn a_stop_answered_with_an_http_error_whose_clear_read_back_establishes_the_stop() -> Bool {
@@ -1798,5 +1806,34 @@ test fn the_share_mismatch_sentence_names_the_expected_side_only() -> Bool {
         && !std.algebra.string_contains(s: t, pattern: "cifs")
         && !std.algebra.string_contains(s: t, pattern: "mount_cd 0")
     std.optional.Absent => false
+  }
+}
+
+test fn an_undecodable_chassis_maps_to_an_unread_with_a_fixed_sentence() -> Bool {
+  match gunbc.machine_intake.megarac_boot_diagnostic_bundle.megarac_host_power(o: extdeps.bmc.ipmi_chassis_control.ChassisStatusUndecodable { cause: "MARKER-cause from the answer" as std.types.NonEmptyStr }) {
+    gunbc.host.boot_attempt.PowerUnread { reason: r } => r == "chassis status undecodable from the controller's answer"
+    _ => false
+  }
+}
+
+test fn the_secret_file_sentence_says_an_opened_session_and_no_media_request() -> Bool {
+  match gunbc.machine_intake.megarac_boot_diagnostic_bundle.media_attach_outcome_reason(outcome: gunbc.machine_intake.megarac_media_attach.MegaRacSecretFileNotEntered) {
+    std.optional.Present { value: r } => r == "the CSRF header file could not be staged after the session opened, so no media request was sent; the session was not closed"
+    std.optional.Absent => false
+  }
+}
+
+test fn an_unmade_read_back_leaves_the_stop_unestablished_saying_no_stop_was_issued() -> Bool {
+  let d = gunbc.machine_intake.megarac_media_attach.MegaRacDetachEvidence {
+    stale_image: "stale-census.iso",
+    share_cycle_start: none,
+    command: gunbc.machine_intake.megarac_media_attach.WriteNotIssued { reason: "no stop-media body could name the device, so no stop was sent" },
+    readback: gunbc.machine_intake.megarac_media_attach.DetachReadbackNotMade,
+    cd_after_stop: gunbc.machine_intake.megarac_media_attach.CdErrorUnread { gap: gunbc.machine_intake.megarac_media_attach.CdErrorUnreadNotAttempted },
+    general_after_stop: gunbc.machine_intake.megarac_media_attach.MegaRacRawRead { answered: false, body: "not read: no stop was sent", observed_at: none },
+  }
+  match gunbc.machine_intake.megarac_media_attach.detach_verdict(evidence: d) {
+    gunbc.machine_intake.megarac_media_attach.DetachNotEstablished { reason: r } => r == "no stop was issued, so no configurations read-back was made and the detach is not established"
+    _ => false
   }
 }

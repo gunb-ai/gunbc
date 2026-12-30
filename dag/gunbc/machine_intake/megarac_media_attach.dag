@@ -103,6 +103,15 @@ fn megarac_write_answer(exit_code: Int, body: String, stderr: String) -> MegaRac
   }
 }
 
+type StopReadbackNames {
+  stop_name: std.types.NonEmptyStr
+  readback_name: std.types.NonEmptyStr
+}
+
+fn megarac_stop_readback_names(stopped_row_image_name: std.types.NonEmptyStr, wanted_image_name: std.types.NonEmptyStr) -> gunbc.machine_intake.megarac_media_attach.StopReadbackNames {
+  return gunbc.machine_intake.megarac_media_attach.StopReadbackNames { stop_name: stopped_row_image_name, readback_name: wanted_image_name }
+}
+
 type MegaRacDetachEvidence {
   stale_image: String
   share_cycle_start: MegaRacWriteAnswer?
@@ -991,6 +1000,10 @@ type ShareCycleWait
   = ShareCycleWaitPresented { row: PresentingRow }
   | ShareCycleWaitNotPresented { reason: std.types.NonEmptyStr, configurations: String }
 
+fn megarac_cycle_looks_exhausted_text() -> std.types.NonEmptyStr {
+  join(["no configurations look presented the image this step started, within ", to_string(gunbc.machine_intake.megarac_media_attach.megarac_readiness_max_looks()), " looks after its start"], "") as std.types.NonEmptyStr
+}
+
 fn megarac_await_cycle_presented(
   bmc_host: std.types.NonEmptyStr,
   cookie_jar: std.types.NonEmptyStr,
@@ -1009,10 +1022,10 @@ fn megarac_await_cycle_presented(
   )
   match share_cycle_presentation(answered: got.success, body: got.body, cycled: cycled, firmware: firmware, replaceable_seeded_stems: replaceable_seeded_stems) {
     ShareCyclePresenting { row: r } => ShareCycleWaitPresented { row: r }
-    ShareCycleRefused { reason: why } => ShareCycleWaitNotPresented { reason: why, configurations: got.body }
+    gunbc.machine_intake.megarac_media_attach.ShareCycleRefused { reason: why } => gunbc.machine_intake.megarac_media_attach.ShareCycleWaitNotPresented { reason: why, configurations: got.body }
     ShareCycleNotYetPresented =>
       if remaining <= 1 {
-        ShareCycleWaitNotPresented { reason: join(["no configurations look presented '", cycled as String, "' within ", to_string(megarac_readiness_max_looks()), " looks after its start"], "") as std.types.NonEmptyStr, configurations: got.body }
+        gunbc.machine_intake.megarac_media_attach.ShareCycleWaitNotPresented { reason: gunbc.machine_intake.megarac_media_attach.megarac_cycle_looks_exhausted_text(), configurations: got.body }
       } else {
         let _paced = extdeps.tools.sleep.sleep_delay_seconds_second_carrier_projection(duration: megarac_readiness_interval)
         megarac_await_cycle_presented(bmc_host: bmc_host, cookie_jar: cookie_jar, csrf_header_file: csrf_header_file, cycled: cycled, firmware: firmware, replaceable_seeded_stems: replaceable_seeded_stems, remaining: remaining - 1)
@@ -1085,7 +1098,7 @@ fn megarac_cycle_admitted(
   )
   let start = megarac_write_answer(exit_code: started.exit_code, body: started.body, stderr: started.stderr)
   return match megarac_await_cycle_presented(bmc_host: bmc_host, cookie_jar: cookie_jar, csrf_header_file: csrf_header_file, cycled: cycled, firmware: firmware, replaceable_seeded_stems: replaceable_seeded_stems, remaining: megarac_readiness_max_looks()) {
-    ShareCycleWaitNotPresented { reason: why, configurations: c } =>
+    gunbc.machine_intake.megarac_media_attach.ShareCycleWaitNotPresented { reason: why, configurations: c } =>
       MegaRacShareCycleNotPresented { image_name: image_name, cycled: cycled as String, start: start, reason: why, configurations: c }
     ShareCycleWaitPresented { row: r } =>
       match r.media_index {
@@ -1166,11 +1179,12 @@ fn megarac_stop_row_and_read_back(
   replaceable_seeded_stems: std.algebra.FreeSemigroup<std.types.NonEmptyStr>,
 ) -> MegaRacDetachEvidence
 {
+  let names = gunbc.machine_intake.megarac_media_attach.megarac_stop_readback_names(stopped_row_image_name: image_name, wanted_image_name: wanted_image_name)
   let stopped = extdeps.bmc.megarac.megarac.Media.StopMedia(
     bmc_host: bmc_host,
     cookie_jar: cookie_jar,
     csrf_header_file: csrf_header_file,
-    json_body: gunbc.machine_intake.megarac_media_attach.stop_media_body(image_name: image_name as String, media_index: media_index),
+    json_body: gunbc.machine_intake.megarac_media_attach.stop_media_body(image_name: names.stop_name as String, media_index: media_index),
     max_time: megarac_media_read_max_time_operand(),
   )
   let after = extdeps.bmc.megarac.megarac.Media.GetRemoteConfigurations(
@@ -1181,10 +1195,10 @@ fn megarac_stop_row_and_read_back(
   )
   let general_after = megarac_raw_general(bmc_host: bmc_host, cookie_jar: cookie_jar, csrf_header_file: csrf_header_file)
   return MegaRacDetachEvidence {
-    stale_image: image_name as String,
+    stale_image: names.stop_name as String,
     share_cycle_start: share_cycle_start,
     command: megarac_write_answer(exit_code: stopped.exit_code, body: stopped.body, stderr: stopped.stderr),
-    readback: gunbc.machine_intake.megarac_media_attach.megarac_detach_readback_of(after_success: after.success, body: after.body, image_name: wanted_image_name, firmware: firmware, replaceable_seeded_stems: replaceable_seeded_stems),
+    readback: gunbc.machine_intake.megarac_media_attach.megarac_detach_readback_of(after_success: after.success, body: after.body, image_name: names.readback_name, firmware: firmware, replaceable_seeded_stems: replaceable_seeded_stems),
     cd_after_stop: cd_error_of_raw(r: general_after, firmware: firmware),
     general_after_stop: general_after,
   }
@@ -1218,8 +1232,8 @@ fn own_session_release_step(
     ConvergeNothingPresented => OwnReleaseEnd { end: OwnSessionNothingPresented { configurations: configurations } }
     gunbc.machine_intake.megarac_media_attach.ConvergeUnreadable { detail: d } => gunbc.machine_intake.megarac_media_attach.own_release_left(reason: "the configurations document could not be read, so no row is known to be this attempt's", configurations: configurations)
     gunbc.machine_intake.megarac_media_attach.ConvergeUncatalogued { image_name: _, unread: u, refusal: _ } =>
-      gunbc.machine_intake.megarac_media_attach.own_release_left(reason: join(["the presented row reports ", gunbc.machine_intake.megarac_media_attach.redirection_unread_text(unread: u), "; the end of an attempt stops only its own row on a status catalogued as started or connecting"], ""), configurations: configurations)
-    ConvergeStalePresented { row: r } => own_release_left(reason: join(["another image of this lane, '", r.image_name, "', is presented instead of this attempt's; the end of an attempt stops only its own"], ""), configurations: configurations)
+      gunbc.machine_intake.megarac_media_attach.own_release_left(reason: join(["a listed row reports ", gunbc.machine_intake.megarac_media_attach.redirection_unread_text(unread: u), "; the end of an attempt stops only its own row on a status catalogued as started or connecting"], ""), configurations: configurations)
+    gunbc.machine_intake.megarac_media_attach.ConvergeStalePresented { row: _ } => gunbc.machine_intake.megarac_media_attach.own_release_left(reason: "another image of this lane is presented instead of this attempt's; the end of an attempt stops only its own", configurations: configurations)
     gunbc.machine_intake.megarac_media_attach.ConvergeForeignPresented { image_name: _ } => gunbc.machine_intake.megarac_media_attach.own_release_left(reason: "an image is presented that this lane does not publish; it is never stopped", configurations: configurations)
     ConvergeSeveralPresented => own_release_left(reason: "more than one image is presented, a state never observed on this single-CD unit; nothing is stopped", configurations: configurations)
   }
@@ -1307,7 +1321,7 @@ fn megarac_detach_readback_of(
 fn detach_verdict(evidence: MegaRacDetachEvidence) -> gunbc.machine_intake.megarac_media_attach.DetachVerdict {
   match evidence.readback {
     gunbc.machine_intake.megarac_media_attach.DetachReadbackUnread => gunbc.machine_intake.megarac_media_attach.DetachNotEstablished { reason: "the configurations read-back after stop-media failed, so the stop is unestablished whatever stop-media answered" }
-    gunbc.machine_intake.megarac_media_attach.DetachReadbackNotMade => gunbc.machine_intake.megarac_media_attach.DetachNotEstablished { reason: "the configurations read-back after stop-media failed, so the stop is unestablished whatever stop-media answered" }
+    gunbc.machine_intake.megarac_media_attach.DetachReadbackNotMade => gunbc.machine_intake.megarac_media_attach.DetachNotEstablished { reason: "no stop was issued, so no configurations read-back was made and the detach is not established" }
     gunbc.machine_intake.megarac_media_attach.DetachReadbackNotClear { reason: why } => gunbc.machine_intake.megarac_media_attach.DetachNotEstablished { reason: why }
     gunbc.machine_intake.megarac_media_attach.DetachReadbackClears => gunbc.machine_intake.megarac_media_attach.DetachEstablished
   }
@@ -1666,13 +1680,13 @@ fn configuration_row_reading(
     Absent => ConfigurationRowUnreadable { detail: "a configurations row has no single string image_name (missing, duplicated or not a string)" }
     Present { value: name } =>
       match json_number_member(doc: row, key: "media_type") {
-        Absent => ConfigurationRowUnreadable { detail: concat("a configurations row has no single numeric media_type; image_name '", concat(name, "'")) }
+        Absent => gunbc.machine_intake.megarac_media_attach.ConfigurationRowUnreadable { detail: "a configurations row has no single numeric media_type" }
         Present { value: mt } =>
           match json_number_member(doc: row, key: "redirection_status") {
-            Absent => ConfigurationRowUnreadable { detail: concat("a configurations row has no single numeric redirection_status; image_name '", concat(name, "'")) }
+            Absent => gunbc.machine_intake.megarac_media_attach.ConfigurationRowUnreadable { detail: "a configurations row has no single numeric redirection_status" }
             Present { value: st } =>
               match parse_int(s: st) {
-                Absent => ConfigurationRowUnreadable { detail: concat("redirection_status is not an integer: ", st) }
+                Absent => gunbc.machine_intake.megarac_media_attach.ConfigurationRowUnreadable { detail: "redirection_status is not an integer" }
                 Present { value: wire } =>
                   let session_index = match json_number_member(doc: row, key: "session_index") {
                     Absent => none

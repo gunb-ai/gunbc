@@ -791,13 +791,13 @@ test fn a_decided_capture_is_not_unmade_by_a_later_channel_loss() -> Bool {
 test fn an_unobservable_collector_is_never_reported_as_an_exit() -> Bool {
   let client = gunbc.machine_intake.mtcollins1_boot_run.sol_client_diagnostics(text: "")
   let exited = gunbc.machine_intake.mtcollins1_boot_run.sol_observation_loss_text(loss: gunbc.machine_intake.mtcollins1_boot_run.SolObservationLoss { stage: gunbc.machine_intake.mtcollins1_boot_run.SolLostDuringWatch, last_live_at: "t0", observed_gone_at: "t1" as std.types.NonEmptyStr, collector: gunbc.machine_intake.mtcollins1_boot_run.SolCollectorExited { evidence: gunbc.machine_intake.mtcollins1_boot_run.SolExitPidGone }, client: client, last_capture_observation: "pending" })
-  let unobserved = gunbc.machine_intake.mtcollins1_boot_run.sol_observation_loss_text(loss: gunbc.machine_intake.mtcollins1_boot_run.SolObservationLoss { stage: gunbc.machine_intake.mtcollins1_boot_run.SolLostDuringWatch, last_live_at: "t0", observed_gone_at: "t1" as std.types.NonEmptyStr, collector: gunbc.machine_intake.mtcollins1_boot_run.SolCollectorUnobservable { cause: "the recorded pid's /proc stat could not be read (permission_denied)" }, client: client, last_capture_observation: "pending" })
+  let unobservable_text = gunbc.machine_intake.mtcollins1_boot_run.sol_observation_loss_text(loss: gunbc.machine_intake.mtcollins1_boot_run.SolObservationLoss { stage: gunbc.machine_intake.mtcollins1_boot_run.SolLostDuringWatch, last_live_at: "t0", observed_gone_at: "t1" as std.types.NonEmptyStr, collector: gunbc.machine_intake.mtcollins1_boot_run.SolCollectorUnobservable { cause: "the recorded pid's /proc stat could not be read (permission_denied)" }, client: client, last_capture_observation: "pending" })
   string_contains(s: exited, pattern: "ObservationChannelLost")
     && string_contains(s: exited, pattern: "the capture read after this is final")
-    && string_contains(s: unobserved, pattern: "ObservationChannelUnobservable")
-    && string_contains(s: unobserved, pattern: "permission_denied")
-    && string_contains(s: unobserved, pattern: "NOT known to be final")
-    && !string_contains(s: unobserved, pattern: "has exited")
+    && string_contains(s: unobservable_text, pattern: "ObservationChannelUnobservable")
+    && string_contains(s: unobservable_text, pattern: "permission_denied")
+    && string_contains(s: unobservable_text, pattern: "NOT known to be final")
+    && !string_contains(s: unobservable_text, pattern: "has exited")
 }
 
 test fn establishment_is_the_operational_banner_first_not_a_live_pid() -> Bool {
@@ -1125,7 +1125,7 @@ test fn a_retire_failure_names_only_the_record_that_failed() -> Bool {
 
 test fn the_foreign_sol_release_record_says_only_that_it_is_not_ours() -> Bool {
   gunbc.machine_intake.mtcollins1_boot_run.sol_release_outcome_text(outcome: gunbc.machine_intake.mtcollins1_boot_run.SolReleaseForeignRecord)
-    == "SOL pid record is not this attempt's collector; nothing signalled or retired"
+    == "SOL pid record is not confirmed as this attempt's collector; nothing signalled or retired"
 }
 
 test fn exit_records_that_are_not_records_are_treated_as_unrecorded() -> Bool {
@@ -1173,4 +1173,11 @@ test fn the_adopted_activation_renderer_says_the_five_receipt_sentences() -> Boo
     == "mtcollins1 boot: SOL collector not established: the collector is held; an adopted collector is not taken as established (activation receipt: names this instance)"
     && gunbc.machine_intake.mtcollins1_boot_run.sol_establishment_failure_text(failure: gunbc.machine_intake.mtcollins1_boot_run.SolAdoptedActivationUnproven { collector: gunbc.machine_intake.mtcollins1_boot_run.SolCollectorHeld, receipt: gunbc.machine_intake.mtcollins1_boot_run.SolReceiptNotConfirmed })
     == "mtcollins1 boot: SOL collector not established: the collector is held; an adopted collector is not taken as established (activation receipt: not confirmed as this attempt's)"
+}
+
+test fn unread_client_diagnostics_say_they_could_not_be_read() -> Bool {
+  match gunbc.machine_intake.mtcollins1_boot_run.sol_channel_reading_of(collector: gunbc.machine_intake.mtcollins1_boot_run.SolCollectorExited { evidence: gunbc.machine_intake.mtcollins1_boot_run.SolExitPidGone }, client_read_succeeded: false, client_text: "SOL session closed by BMC") {
+    gunbc.machine_intake.mtcollins1_boot_run.SolChannelNotLive { collector: _, client: c } => gunbc.machine_intake.mtcollins1_boot_run.sol_client_diagnostics_text(client: c) == "the client diagnostics could not be read, so the collector's exit is not known"
+    _ => false
+  }
 }

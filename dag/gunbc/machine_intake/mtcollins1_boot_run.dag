@@ -994,6 +994,7 @@ type SolClientReport
   = SolClientReportedSessionClosed
   | SolClientReportedKeepaliveUnanswered
   | SolClientReportedNothing
+  | SolClientUnreadable
 
 type SolClientDiagnostics {
   exit: SolCollectorExit
@@ -1031,10 +1032,10 @@ fn sol_exit_instant_canonical(s: String) -> String {
   }
 }
 
-fn sol_client_diagnostics(text: String) -> SolClientDiagnostics {
+fn sol_client_diagnostics(text: String) -> gunbc.machine_intake.mtcollins1_boot_run.SolClientDiagnostics {
   let lines = filter(map(split(s: text, delimiter: "\n"), l => std.algebra.trim(s: l)), l => l != "")
   let client_lines = filter(lines, l => !string_contains(s: l, pattern: gunbc.machine_intake.sol_hold.sol_hold_line_prefix))
-  SolClientDiagnostics {
+  gunbc.machine_intake.mtcollins1_boot_run.SolClientDiagnostics {
     exit: match filter(lines, l => string_contains(s: l, pattern: gunbc.machine_intake.sol_hold.sol_hold_exit_record_prefix)).last() {
       std.optional.Present { value: l } =>
         match split(s: l, delimiter: gunbc.machine_intake.sol_hold.sol_hold_exit_record_prefix).last() {
@@ -1047,9 +1048,9 @@ fn sol_client_diagnostics(text: String) -> SolClientDiagnostics {
               std.optional.Present { value: n } => gunbc.machine_intake.mtcollins1_boot_run.SolCollectorExitRecorded { status: to_string(n), at: gunbc.machine_intake.mtcollins1_boot_run.sol_exit_instant_canonical(s: instant) }
             }
           }
-          std.optional.Absent => SolCollectorExitUnrecorded
+          std.optional.Absent => gunbc.machine_intake.mtcollins1_boot_run.SolCollectorExitUnrecorded
         }
-      std.optional.Absent => SolCollectorExitUnrecorded
+      std.optional.Absent => gunbc.machine_intake.mtcollins1_boot_run.SolCollectorExitUnrecorded
     },
     report: if has_line(lines: client_lines, pattern: sol_session_closed_line) {
       SolClientReportedSessionClosed
@@ -1063,13 +1064,25 @@ fn sol_client_diagnostics(text: String) -> SolClientDiagnostics {
 
 type SolChannelReading
   = SolChannelLive
-  | SolChannelNotLive { collector: SolCollectorObservation, client: SolClientDiagnostics }
+  | SolChannelNotLive { collector: SolCollectorObservation, client: gunbc.machine_intake.mtcollins1_boot_run.SolClientDiagnostics }
 
-fn sol_channel_reading(collector: SolCollectorObservation, client_diagnostics: String) -> SolChannelReading {
+fn sol_client_diagnostics_of(read_succeeded: Bool, text: String) -> gunbc.machine_intake.mtcollins1_boot_run.SolClientDiagnostics {
+  if read_succeeded {
+    gunbc.machine_intake.mtcollins1_boot_run.sol_client_diagnostics(text: text)
+  } else {
+    gunbc.machine_intake.mtcollins1_boot_run.SolClientDiagnostics { exit: gunbc.machine_intake.mtcollins1_boot_run.SolCollectorExitUnrecorded, report: gunbc.machine_intake.mtcollins1_boot_run.SolClientUnreadable }
+  }
+}
+
+fn sol_channel_reading_of(collector: SolCollectorObservation, client_read_succeeded: Bool, client_text: String) -> gunbc.machine_intake.mtcollins1_boot_run.SolChannelReading {
   match collector {
     SolCollectorHeld => SolChannelLive
-    other => SolChannelNotLive { collector: other, client: sol_client_diagnostics(text: client_diagnostics) }
+    other => gunbc.machine_intake.mtcollins1_boot_run.SolChannelNotLive { collector: other, client: gunbc.machine_intake.mtcollins1_boot_run.sol_client_diagnostics_of(read_succeeded: client_read_succeeded, text: client_text) }
   }
+}
+
+fn sol_channel_reading(collector: SolCollectorObservation, client_diagnostics: String) -> gunbc.machine_intake.mtcollins1_boot_run.SolChannelReading {
+  gunbc.machine_intake.mtcollins1_boot_run.sol_channel_reading_of(collector: collector, client_read_succeeded: true, client_text: client_diagnostics)
 }
 
 fn sol_collector_exit_established(collector: SolCollectorObservation) -> Bool {
@@ -1082,29 +1095,33 @@ fn sol_collector_exit_established(collector: SolCollectorObservation) -> Bool {
   }
 }
 
-fn sol_client_diagnostics_text(client: SolClientDiagnostics) -> String {
-  concat(
+fn sol_client_diagnostics_text(client: gunbc.machine_intake.mtcollins1_boot_run.SolClientDiagnostics) -> String {
+  match client.report {
+    gunbc.machine_intake.mtcollins1_boot_run.SolClientUnreadable => "the client diagnostics could not be read, so the collector's exit is not known"
+    _ => concat(
     match client.exit {
       SolCollectorExitRecorded { status: st, at: t } => concat("the collector exited with status ", concat(st, if t == "" { " (instant not recorded)" } else { concat(" at ", t) }))
-      SolCollectorExitUnrecorded => "the collector's exit is not yet recorded"
+      gunbc.machine_intake.mtcollins1_boot_run.SolCollectorExitUnrecorded => "the collector's exit is not yet recorded"
     },
     concat("; ",
       match client.report {
         SolClientReportedSessionClosed => "the client printed \"SOL session closed by BMC\", which ipmitool prints after a failed receive or send as well as a BMC close, so it does not say which side ended the session"
         SolClientReportedKeepaliveUnanswered => "the client printed that its keepalives went unanswered"
         SolClientReportedNothing => "the client printed no session diagnostic"
+        gunbc.machine_intake.mtcollins1_boot_run.SolClientUnreadable => "the client diagnostics could not be read"
       })
-  )
+    )
+  }
 }
 
 type WatchTick
   = WatchAccepted
   | WatchRunnerHostAccepted { up: gunbc.runner.runner_host_medium.RunnerHostUp }
   | WatchRefused { causes: List<MtCollins1BootTerminalCause> }
-  | WatchChannelLost { collector: SolCollectorObservation, client: SolClientDiagnostics, last: String }
+  | WatchChannelLost { collector: SolCollectorObservation, client: gunbc.machine_intake.mtcollins1_boot_run.SolClientDiagnostics, last: String }
   | WatchContinue { reason: String }
 
-fn watch_tick(verdict: MtCollins1BootTerminalVerdict, channel: SolChannelReading) -> WatchTick {
+fn watch_tick(verdict: MtCollins1BootTerminalVerdict, channel: gunbc.machine_intake.mtcollins1_boot_run.SolChannelReading) -> gunbc.machine_intake.mtcollins1_boot_run.WatchTick {
   match verdict {
     TerminalPending { reason: why } =>
       match channel {
@@ -1119,7 +1136,7 @@ fn watch_tick(verdict: MtCollins1BootTerminalVerdict, channel: SolChannelReading
 
 type SolWatchObservation {
   at: std.types.NonEmptyStr
-  channel: SolChannelReading
+  channel: gunbc.machine_intake.mtcollins1_boot_run.SolChannelReading
   verdict: MtCollins1BootTerminalVerdict
   phase: CensusPhase
 }
@@ -1131,7 +1148,7 @@ fn mtcollins1_sol_watch_observe(pid_path: String, capture_path: String, subject:
   let client = extdeps.filesystem.filesystem_io.Filesystem.Read(path: gunbc.machine_intake.mtcollins1_sol_notice_facts.mtcollins1_sol_client_diagnostic_path(capture_path: capture_path))
   SolWatchObservation {
     at: at,
-    channel: sol_channel_reading(collector: collector, client_diagnostics: if client.success { client.content } else { "" }),
+    channel: gunbc.machine_intake.mtcollins1_boot_run.sol_channel_reading_of(collector: collector, client_read_succeeded: client.success, client_text: client.content),
     verdict: if capture.success { mtcollins1_boot_terminal_verdict(capture: capture.content, subject: subject) } else { TerminalPending { reason: "capture unreadable" } },
     phase: if capture.success { mtcollins1_census_phase(capture: capture.content, subject: subject) } else { CensusPhaseUnread },
   }
@@ -1147,7 +1164,7 @@ type SolObservationLoss {
   last_live_at: String
   observed_gone_at: std.types.NonEmptyStr
   collector: SolCollectorObservation
-  client: SolClientDiagnostics
+  client: gunbc.machine_intake.mtcollins1_boot_run.SolClientDiagnostics
   last_capture_observation: String
 }
 
@@ -1276,7 +1293,7 @@ fn mtcollins1_sol_supervised(stage: SolLossStage, pid_path: String, capture_path
           last_live_at: last_live_at,
           observed_gone_at: at,
           collector: other,
-          client: sol_client_diagnostics(text: if client.success { client.content } else { "" }),
+          client: gunbc.machine_intake.mtcollins1_boot_run.sol_client_diagnostics_of(read_succeeded: client.success, text: client.content),
           last_capture_observation: "no boot was issued, so no capture verdict applies",
         },
         capture_path: capture_path,
@@ -1437,7 +1454,7 @@ fn mtcollins1_boot_await_capture_terminal(
   }
 }
 
-fn mtcollins1_boot_watch_channel_lost(seen: SolWatchObservation, collector: SolCollectorObservation, client: SolClientDiagnostics, last: String, last_live_at: String, capture_path: String, password_file: String, screen: gunbc.machine_intake.megarac_kvm_still.KvmObserverStart) -> std.process.ProcessExit {
+fn mtcollins1_boot_watch_channel_lost(seen: SolWatchObservation, collector: SolCollectorObservation, client: gunbc.machine_intake.mtcollins1_boot_run.SolClientDiagnostics, last: String, last_live_at: String, capture_path: String, password_file: String, screen: gunbc.machine_intake.megarac_kvm_still.KvmObserverStart) -> std.process.ProcessExit {
   let lost = mtcollins1_boot_channel_lost(
     loss: SolObservationLoss { stage: SolLostDuringWatch, last_live_at: last_live_at, observed_gone_at: seen.at, collector: collector, client: client, last_capture_observation: last },
     capture_path: capture_path,
@@ -1490,7 +1507,7 @@ fn mtcollins1_boot_watched_fan_settle(
   let seen = mtcollins1_sol_watch_observe(pid_path: pid_path, capture_path: capture_path, subject: subject)
   let reported = mtcollins1_boot_screen_boundary_report(screen: screen, already: screen_reported)
   let ended = match seen.phase { CensusEnded => true CensusNotBegun => false CensusRunning => false CensusUnbound => false CensusConsoleNameUnallocated { host: _ } => false CensusPhaseUnread => false }
-  let live_at = match seen.channel { SolChannelLive => seen.at as String SolChannelNotLive { collector: _, client: _ } => last_live_at }
+  let live_at = match seen.channel { gunbc.machine_intake.mtcollins1_boot_run.SolChannelLive => seen.at as String gunbc.machine_intake.mtcollins1_boot_run.SolChannelNotLive { collector: _, client: _ } => last_live_at }
   let lost = match watch_tick(verdict: seen.verdict, channel: seen.channel) {
     WatchChannelLost { collector: l, client: c, last: why } => std.optional.Present { value: mtcollins1_boot_watch_channel_lost(seen: seen, collector: l, client: c, last: why, last_live_at: last_live_at, capture_path: capture_path, password_file: password_file, screen: screen) }
     WatchRefused { causes: causes } => std.optional.Present { value: std.process.exit_failure(reason: mtcollins1_boot_terminal_refusal_text(causes: causes)) }
@@ -1891,7 +1908,7 @@ fn sol_release_outcome_text(outcome: SolReleaseOutcome) -> String {
   match outcome {
     SolReleased { evidence: _ } => "released: our collector was observed gone and its record retired"
     SolReleaseNoRecord => "released: no collector record was held"
-    gunbc.machine_intake.mtcollins1_boot_run.SolReleaseForeignRecord => "SOL pid record is not this attempt's collector; nothing signalled or retired"
+    gunbc.machine_intake.mtcollins1_boot_run.SolReleaseForeignRecord => "SOL pid record is not confirmed as this attempt's collector; nothing signalled or retired"
     SolReleaseStillHeld => concat("SOL collector still held ", concat(to_string(std.measure.second_count(s: mtcollins1_sol_release_observe_allowance)), " s after release"))
     SolReleaseUnobservable { cause: c } => concat("SOL collector state unobservable after release: ", c)
     gunbc.machine_intake.mtcollins1_boot_run.SolReleaseRetireFailed { pid_failed: pf, receipt_failed: rf } => concat("SOL collector observed gone but its record could not be retired (", concat(join(if pf { if rf { ["pid file", "activation receipt"] } else { ["pid file"] } } else { if rf { ["activation receipt"] } else { [] } }, ", "), ")"))

@@ -804,17 +804,21 @@ test fn the_look_count_closes_the_window_even_when_the_clock_stays_inside_it() -
   }
 }
 
-fn a_listing_error_reason_after_the_stop(body: String, html: String) -> String {
-  match gunbc.machine_intake.megarac_boot_diagnostic_bundle.media_attach_outcome_reason(outcome: gunbc.machine_intake.megarac_media_attach.MegaRacListingUnparseableAfterDetach { detach: test.claim.machine_intake.megarac_media_convergence_witness.detach(success: false, body: body, readback_read: true, readback: html) }) {
-    Present { value: r } => r
-    Absent => ""
+fn a_listing_error_reason_after_the_stop(listing_body: String) -> String {
+  match gunbc.machine_intake.megarac_media_attach.megarac_listing_step(success: true, body: listing_body, image_name: test.claim.machine_intake.megarac_media_convergence_witness.desired_census) {
+    gunbc.machine_intake.megarac_media_attach.ListingStops { outcome: gunbc.machine_intake.megarac_media_attach.MegaRacImageListingUnparseable } =>
+      match gunbc.machine_intake.megarac_boot_diagnostic_bundle.media_attach_outcome_reason(outcome: gunbc.machine_intake.megarac_media_attach.MegaRacListingUnparseableAfterDetach { detach: test.claim.machine_intake.megarac_media_convergence_witness.detach(success: true, body: "{\"ok\":true}", readback_read: true, readback: test.claim.machine_intake.megarac_media_convergence_witness.cleared_rows) }) {
+        Present { value: r } => r
+        Absent => ""
+      }
+    _ => ""
   }
 }
 
 test fn a_listing_error_after_the_stop_keeps_the_stop_and_names_no_answer() -> Bool {
-  let expected = "after the stop of the image that was presented before (stop-media for the image that was presented before answered an HTTP error; the configurations read-back after it does not show that nothing is presented; cd_error_code after the stop: 0; general settings after the stop answered at 13100), the images listing could not be read as an images list"
-  let r1 = test.claim.machine_intake.megarac_media_convergence_witness.a_listing_error_reason_after_the_stop(body: test.claim.machine_intake.megarac_media_convergence_witness.stop_1411, html: "<html> MARKER-left")
-  let r2 = test.claim.machine_intake.megarac_media_convergence_witness.a_listing_error_reason_after_the_stop(body: "{\"error\":\"another answer\",\"code\":9999}", html: "<html> something else MARKER-right")
+  let expected = "after the stop of the image that was presented before (stop-media for the image that was presented before accepted; the configurations read-back after it presents nothing; cd_error_code after the stop: 0; general settings after the stop answered at 13100), the images listing could not be read as an images list"
+  let r1 = test.claim.machine_intake.megarac_media_convergence_witness.a_listing_error_reason_after_the_stop(listing_body: "<html> MARKER-left")
+  let r2 = test.claim.machine_intake.megarac_media_convergence_witness.a_listing_error_reason_after_the_stop(listing_body: "{\"error\":\"another answer\",\"code\":9999}")
   r1 == expected
     && r2 == expected
     && !std.algebra.string_contains(s: r1, pattern: "MARKER")
@@ -1176,7 +1180,7 @@ test fn media_attach_outcome_reason_for_share_cycle_not_presented_prints_no_answ
   match gunbc.machine_intake.megarac_boot_diagnostic_bundle.media_attach_outcome_reason(outcome: gunbc.machine_intake.megarac_media_attach.MegaRacShareCycleNotPresented { image_name: test.claim.machine_intake.megarac_media_convergence_witness.desired_census, cycled: test.claim.machine_intake.megarac_media_convergence_witness.lane_zero as String, start: start_write, reason: "start-media refused with an HTTP error", configurations: "CFG-MARKER-88" }) {
     Present { value: r } => std.algebra.string_contains(s: r, pattern: "to re-enumerate the share for '")
       && std.algebra.string_contains(s: r, pattern: test.claim.machine_intake.megarac_media_convergence_witness.desired_census as String)
-      && std.algebra.string_contains(s: r, pattern: ", start-media was sent for another image of this lane (answered an HTTP error) and it was not established as presented: start-media refused with an HTTP error; it was not stopped, and no boot-device or power handoff was made")
+      && std.algebra.string_contains(s: r, pattern: ", start-media was sent for another image of this lane (answered an HTTP error), and the cycle did not go on: start-media refused with an HTTP error; it was not stopped, and no boot-device or power handoff was made")
       && !std.algebra.string_contains(s: r, pattern: test.claim.machine_intake.megarac_media_convergence_witness.lane_zero as String)
       && !std.algebra.string_contains(s: r, pattern: "CFG-MARKER-88")
       && !std.algebra.string_contains(s: r, pattern: "WB-MARKER-77")
@@ -1211,7 +1215,7 @@ test fn media_attach_outcome_reason_for_a_not_serving_row_prints_no_answer() -> 
 
 test fn media_attach_outcome_reason_for_an_uncatalogued_row_prints_no_name_and_no_answer() -> Bool {
   match gunbc.machine_intake.megarac_boot_diagnostic_bundle.media_attach_outcome_reason(outcome: gunbc.machine_intake.megarac_media_attach.MegaRacRedirectionUncatalogued { image_name: "foreign-row.iso", unread: gunbc.machine_intake.megarac_media_attach.RedirectionUnreadCode { firmware: extdeps.bmc.megarac.megarac_firmware_0_32, wire: 16 }, refusal: gunbc.machine_intake.megarac_media_attach.UnreadStopRowUnnamed, configurations: "CFG-MARKER-88" }) {
-    Present { value: r } => r == "the presented row reports the redirection reported a status code that the release's catalogue does not name, and it was not stopped: the row names no image, so nothing identifies it as this lane's; refusing before any write or power action"
+    Present { value: r } => r == "a listed row reports the redirection reported a status code that the release's catalogue does not name, and it was not stopped: the row names no image, so nothing identifies it as this lane's; refusing before any write or power action"
       && !std.algebra.string_contains(s: r, pattern: "foreign-row.iso")
       && !std.algebra.string_contains(s: r, pattern: "CFG-MARKER-88")
     Absent => false
@@ -1219,10 +1223,10 @@ test fn media_attach_outcome_reason_for_an_uncatalogued_row_prints_no_name_and_n
 }
 
 test fn own_session_release_leaving_an_uncatalogued_row_prints_no_name_and_no_answer() -> Bool {
-  let step = gunbc.machine_intake.megarac_media_attach.own_session_release_step(convergence: gunbc.machine_intake.megarac_media_attach.ConvergeUncatalogued { image_name: "foreign-row.iso", unread: gunbc.machine_intake.megarac_media_attach.RedirectionUnreadCode { firmware: extdeps.bmc.megarac.megarac_firmware_0_32, wire: 16 }, refusal: gunbc.machine_intake.megarac_media_attach.UnreadStopRowUnnamed }, detach: gunbc.machine_intake.megarac_media_attach.MegaRacDetachAdmitted, configurations: "CFG-MARKER-88")
-  match step {
+  let released = gunbc.machine_intake.megarac_media_attach.own_session_release_step(convergence: gunbc.machine_intake.megarac_media_attach.ConvergeUncatalogued { image_name: "foreign-row.iso", unread: gunbc.machine_intake.megarac_media_attach.RedirectionUnreadCode { firmware: extdeps.bmc.megarac.megarac_firmware_0_32, wire: 16 }, refusal: gunbc.machine_intake.megarac_media_attach.UnreadStopRowUnnamed }, detach: gunbc.machine_intake.megarac_media_attach.MegaRacDetachAdmitted, configurations: "CFG-MARKER-88")
+  match released {
     gunbc.machine_intake.megarac_media_attach.OwnReleaseEnd { end: e } =>
-      (gunbc.machine_intake.megarac_boot_diagnostic_bundle.own_session_end_text(end: e) == "NOT stopped: the presented row reports the redirection reported a status code that the release's catalogue does not name; the end of an attempt stops only its own row on a status catalogued as started or connecting")
+      (gunbc.machine_intake.megarac_boot_diagnostic_bundle.own_session_end_text(end: e) == "NOT stopped: a listed row reports the redirection reported a status code that the release's catalogue does not name; the end of an attempt stops only its own row on a status catalogued as started or connecting")
         && !std.algebra.string_contains(s: gunbc.machine_intake.megarac_boot_diagnostic_bundle.own_session_end_text(end: e), pattern: "foreign-row.iso")
         && !std.algebra.string_contains(s: gunbc.machine_intake.megarac_boot_diagnostic_bundle.own_session_end_text(end: e), pattern: "CFG-MARKER-88")
     _ => false
@@ -1230,8 +1234,8 @@ test fn own_session_release_leaving_an_uncatalogued_row_prints_no_name_and_no_an
 }
 
 test fn own_session_release_leaving_a_foreign_image_prints_no_name_and_no_answer() -> Bool {
-  let step = gunbc.machine_intake.megarac_media_attach.own_session_release_step(convergence: gunbc.machine_intake.megarac_media_attach.ConvergeForeignPresented { image_name: "foreign.iso" }, detach: gunbc.machine_intake.megarac_media_attach.MegaRacDetachAdmitted, configurations: "CFG-MARKER-88")
-  match step {
+  let released = gunbc.machine_intake.megarac_media_attach.own_session_release_step(convergence: gunbc.machine_intake.megarac_media_attach.ConvergeForeignPresented { image_name: "foreign.iso" }, detach: gunbc.machine_intake.megarac_media_attach.MegaRacDetachAdmitted, configurations: "CFG-MARKER-88")
+  match released {
     gunbc.machine_intake.megarac_media_attach.OwnReleaseEnd { end: e } =>
       (gunbc.machine_intake.megarac_boot_diagnostic_bundle.own_session_end_text(end: e) == "NOT stopped: an image is presented that this lane does not publish; it is never stopped")
         && !std.algebra.string_contains(s: gunbc.machine_intake.megarac_boot_diagnostic_bundle.own_session_end_text(end: e), pattern: "foreign.iso")
@@ -1245,6 +1249,54 @@ test fn detach_verdict_on_an_unread_read_back_prints_no_name() -> Bool {
     gunbc.machine_intake.megarac_media_attach.DetachNotEstablished { reason: r } =>
       (r as String == "the configurations read-back after stop-media carries an unread status: the redirection reported a status code that the release's catalogue does not name; the stop is unestablished until that reading is catalogued")
         && !std.algebra.string_contains(s: r as String, pattern: "foreign-row.iso")
+    _ => false
+  }
+}
+
+test fn stop_names_ask_the_stopped_row_for_the_command_and_the_wanted_image_for_the_read_back() -> Bool {
+  let names = gunbc.machine_intake.megarac_media_attach.megarac_stop_readback_names(stopped_row_image_name: test.claim.machine_intake.megarac_media_convergence_witness.stale_census, wanted_image_name: test.claim.machine_intake.megarac_media_convergence_witness.desired_census)
+  names.stop_name == (test.claim.machine_intake.megarac_media_convergence_witness.stale_census as String)
+    && names.readback_name == (test.claim.machine_intake.megarac_media_convergence_witness.desired_census as String)
+}
+
+test fn an_unanswered_read_back_stays_unread_though_the_body_would_clear() -> Bool {
+  match gunbc.machine_intake.megarac_media_attach.megarac_detach_readback_of(after_success: false, body: test.claim.machine_intake.megarac_media_convergence_witness.cleared_rows, image_name: test.claim.machine_intake.megarac_media_convergence_witness.desired_census, firmware: extdeps.bmc.megarac.megarac_firmware_0_32, replaceable_seeded_stems: std.algebra.non_empty_singleton(item: gunbc.machine_intake.mtcollins1_census_image.mtcollins1_census_image_stem)) {
+    gunbc.machine_intake.megarac_media_attach.DetachReadbackUnread => true
+    _ => false
+  }
+}
+
+fn unread_row_detail(body: String) -> String {
+  match gunbc.machine_intake.megarac_media_attach.presented_media(body: body, image_name: test.claim.machine_intake.megarac_media_convergence_witness.desired_census, firmware: extdeps.bmc.megarac.megarac_firmware_0_32, replaceable: std.optional.Absent) {
+    gunbc.machine_intake.megarac_media_attach.PresentedMediaDocumentUnreadable { detail: d } => d
+    _ => ""
+  }
+}
+
+test fn a_configuration_row_missing_media_type_names_the_field_and_nothing_else() -> Bool {
+  test.claim.machine_intake.megarac_media_convergence_witness.unread_row_detail("[{\"image_name\":\"ghost.iso\",\"redirection_status\":1,\"media_index\":0,\"session_index\":0}]") == "a configurations row has no single numeric media_type"
+}
+
+test fn a_configuration_row_missing_redirection_status_names_the_field_and_nothing_else() -> Bool {
+  test.claim.machine_intake.megarac_media_convergence_witness.unread_row_detail("[{\"media_type\":1,\"image_name\":\"ghost.iso\",\"media_index\":0,\"session_index\":0}]") == "a configurations row has no single numeric redirection_status"
+}
+
+test fn a_configuration_row_with_a_fractional_status_says_it_is_not_an_integer() -> Bool {
+  test.claim.machine_intake.megarac_media_convergence_witness.unread_row_detail("[{\"media_type\":1,\"image_name\":\"ghost.iso\",\"redirection_status\":1.5,\"media_index\":0,\"session_index\":0}]") == "redirection_status is not an integer"
+}
+
+test fn exhausted_cycle_looks_say_the_started_image_was_not_presented() -> Bool {
+  gunbc.machine_intake.megarac_media_attach.megarac_cycle_looks_exhausted_text()
+    == "no configurations look presented the image this step started, within 16 looks after its start"
+}
+
+test fn own_session_release_leaving_another_image_prints_no_name() -> Bool {
+  let released = gunbc.machine_intake.megarac_media_attach.own_session_release_step(convergence: gunbc.machine_intake.megarac_media_attach.ConvergeStalePresented { row: gunbc.machine_intake.megarac_media_attach.PresentingRow { image_name: "MARKER-ghost.iso", media_index: none, session_index: none, redirection_wire: 1, redirection: extdeps.bmc.megarac.RedirectionStartedConnectionAccepted } }, detach: gunbc.machine_intake.megarac_media_attach.MegaRacDetachAdmitted, configurations: "CFG-MARKER-88")
+  match released {
+    gunbc.machine_intake.megarac_media_attach.OwnReleaseEnd { end: e } =>
+      (gunbc.machine_intake.megarac_boot_diagnostic_bundle.own_session_end_text(end: e) == "NOT stopped: another image of this lane is presented instead of this attempt's; the end of an attempt stops only its own")
+        && !std.algebra.string_contains(s: gunbc.machine_intake.megarac_boot_diagnostic_bundle.own_session_end_text(end: e), pattern: "MARKER-ghost.iso")
+        && !std.algebra.string_contains(s: gunbc.machine_intake.megarac_boot_diagnostic_bundle.own_session_end_text(end: e), pattern: "CFG-MARKER-88")
     _ => false
   }
 }

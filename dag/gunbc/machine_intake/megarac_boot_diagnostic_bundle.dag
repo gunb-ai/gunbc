@@ -52,7 +52,7 @@ fn bmc_read_gap_text(gap: gunbc.machine_intake.megarac_boot_diagnostic_bundle.Bm
     gunbc.machine_intake.megarac_boot_diagnostic_bundle.BmcMemberAnsweredAsAnotherResource { position: p, total: t } => join(["member ", to_string(p), " of ", to_string(t), ": it answered as another resource"], "")
     gunbc.machine_intake.megarac_boot_diagnostic_bundle.BmcMemoryMemberUnreadable { position: p, total: t, collection: c } => join(["member ", to_string(p), " of ", to_string(t), " of ", c as String, " could not be read as a memory member"], "")
     gunbc.machine_intake.megarac_boot_diagnostic_bundle.BmcProcessorMemberUnreadable { position: p, total: t, collection: c } => join(["member ", to_string(p), " of ", to_string(t), " of ", c as String, " could not be read as a processor member"], "")
-    gunbc.machine_intake.megarac_boot_diagnostic_bundle.BmcMemberIdDuplicated { position: p, total: t, collection: c } => join(["member ", to_string(p), " of ", to_string(t), " of ", c as String, " repeats an earlier member Id"], "")
+    gunbc.machine_intake.megarac_boot_diagnostic_bundle.BmcMemberIdDuplicated { position: p, total: t, collection: c } => join(["member ", to_string(p), " of ", to_string(t), " of ", c as String, " repeats an earlier member"], "")
     gunbc.machine_intake.megarac_boot_diagnostic_bundle.BmcPageBoundReached { bound: b, collection: c } => join(["the page bound ", to_string(b), " was reached before ", c as String, " was complete"], "")
     gunbc.machine_intake.megarac_boot_diagnostic_bundle.BmcPageUnreadable { page: p, collection: c } => join(["page ", to_string(p), " of ", c as String, " is not a page we can read"], "")
     gunbc.machine_intake.megarac_boot_diagnostic_bundle.BmcPageNextLinkUnusable { page: p, collection: c } => join(["page ", to_string(p), " of ", c as String, " carries a next link that is not a same-origin path"], "")
@@ -281,7 +281,7 @@ fn megarac_host_power(o: extdeps.bmc.ipmi_chassis_control.ChassisPowerObservatio
   match o {
     extdeps.bmc.ipmi_chassis_control.ChassisPowerRead { power_on: true } => gunbc.host.boot_attempt.PowerOn
     extdeps.bmc.ipmi_chassis_control.ChassisPowerRead { power_on: false } => gunbc.host.boot_attempt.PowerOff
-    ChassisStatusUndecodable { cause: c } => gunbc.host.boot_attempt.PowerUnread { reason: c }
+    ChassisStatusUndecodable { cause: _ } => gunbc.host.boot_attempt.PowerUnread { reason: "chassis status undecodable from the controller's answer" }
     ChassisUnreadable => gunbc.host.boot_attempt.PowerUnread { reason: "the chassis status read returned nothing decodable" }
   }
 }
@@ -548,7 +548,13 @@ fn detach_stopped_row_name(detach: gunbc.machine_intake.megarac_media_attach.Meg
 }
 
 fn detach_evidence_text(detach: gunbc.machine_intake.megarac_media_attach.MegaRacDetachEvidence) -> String {
-  join([
+  match detach.readback {
+    gunbc.machine_intake.megarac_media_attach.DetachReadbackNotMade => join([
+      "no stop was issued: ", gunbc.machine_intake.megarac_boot_diagnostic_bundle.write_answer_text(a: detach.command),
+      "; the configurations read-back was not made; the cd_error_code was not read: ", gunbc.machine_intake.megarac_boot_diagnostic_bundle.cd_reading_text(r: detach.cd_after_stop),
+      "; the general settings were not read: ", gunbc.machine_intake.megarac_boot_diagnostic_bundle.raw_read_text(r: detach.general_after_stop),
+    ], "")
+    _ => join([
     detach_stopped_row_text(detach: detach),
     "stop-media for ", gunbc.machine_intake.megarac_boot_diagnostic_bundle.detach_stopped_row_name(detach: detach), " ", gunbc.machine_intake.megarac_boot_diagnostic_bundle.write_answer_text(a: detach.command),
     "; the configurations read-back after it ",
@@ -558,9 +564,10 @@ fn detach_evidence_text(detach: gunbc.machine_intake.megarac_media_attach.MegaRa
       gunbc.machine_intake.megarac_media_attach.DetachReadbackUnread => "could not be read"
       gunbc.machine_intake.megarac_media_attach.DetachReadbackNotMade => "was not made"
     },
-    "; cd_error_code after the stop: ", cd_reading_text(r: detach.cd_after_stop),
-    "; general settings after the stop ", raw_read_text(r: detach.general_after_stop),
+    "; cd_error_code after the stop: ", gunbc.machine_intake.megarac_boot_diagnostic_bundle.cd_reading_text(r: detach.cd_after_stop),
+    "; general settings after the stop ", gunbc.machine_intake.megarac_boot_diagnostic_bundle.raw_read_text(r: detach.general_after_stop),
   ], "")
+  }
 }
 
 fn presentation_evidence_text(e: gunbc.machine_intake.megarac_media_attach.MegaRacPresentationEvidence) -> String {
@@ -620,7 +627,7 @@ fn media_attach_outcome_reason(outcome: gunbc.machine_intake.megarac_media_attac
     gunbc.machine_intake.megarac_media_attach.MegaRacSessionNotRequested { reason: r } => std.optional.Present { value: concat("no session was requested: ", r as String) }
     gunbc.machine_intake.megarac_media_attach.MegaRacSessionRefused { exit_code: c } => std.optional.Present { value: gunbc.machine_intake.megarac_media_attach.megarac_session_failed_text(exit_code: c) as String }
     gunbc.machine_intake.megarac_media_attach.MegaRacSessionTokenUnreadable => std.optional.Present { value: gunbc.machine_intake.megarac_media_attach.megarac_session_token_unreadable_text as String }
-    gunbc.machine_intake.megarac_media_attach.MegaRacSecretFileNotEntered => std.optional.Present { value: "the CSRF header file could not be staged, so the session was refused rather than opened with the token on argv" }
+    gunbc.machine_intake.megarac_media_attach.MegaRacSecretFileNotEntered => std.optional.Present { value: "the CSRF header file could not be staged after the session opened, so no media request was sent; the session was not closed" }
     gunbc.machine_intake.megarac_media_attach.MegaRacImagesUnreadable => std.optional.Present { value: "the images listing could not be read" }
     gunbc.machine_intake.megarac_media_attach.MegaRacImageListingEmpty =>
       std.optional.Present { value: "the image is not presented AND the controller offers no image available to attach, and nothing is presented to stop (stopping is what re-enumerates the share); check that the export is reachable from the controller and holds the file" }
@@ -630,7 +637,7 @@ fn media_attach_outcome_reason(outcome: gunbc.machine_intake.megarac_media_attac
     gunbc.machine_intake.megarac_media_attach.MegaRacImageNotEnumerated { image_name: n, offered: names } =>
       std.optional.Present { value: join(["the image is not presented, and the controller offers other images but not '", n as String, "' (", to_string(count(names)), " other image(s) are offered); none of them is this lane's to present and stop, and stopping is what re-enumerates the share, so the share was not re-enumerated and nothing was written; check that the export holds exactly that file"], "") }
     gunbc.machine_intake.megarac_media_attach.MegaRacShareCycleNotPresented { image_name: n, cycled: _, start: st, reason: why, configurations: _ } =>
-      std.optional.Present { value: join(["to re-enumerate the share for '", n as String, "', start-media was sent for another image of this lane (", gunbc.machine_intake.megarac_boot_diagnostic_bundle.write_answer_text(a: st), ") and it was not established as presented: ", why as String, "; it was not stopped, and no boot-device or power handoff was made"], "") }
+      std.optional.Present { value: join(["to re-enumerate the share for '", n as String, "', start-media was sent for another image of this lane (", gunbc.machine_intake.megarac_boot_diagnostic_bundle.write_answer_text(a: st), "), and the cycle did not go on: ", why as String, "; it was not stopped, and no boot-device or power handoff was made"], "") }
     gunbc.machine_intake.megarac_media_attach.MegaRacShareCycleNotAdmitted { image_name: n, cycled: _, reason: why, offered: names } =>
       std.optional.Present { value: join(["the image is not presented and the controller does not offer '", n as String, "' (", to_string(count(names)), " other image(s) are offered); re-enumerating the share would present and stop another image of this lane, and that stop was not admitted: ", why as String, "; neither start nor stop was sent"], "") }
     gunbc.machine_intake.megarac_media_attach.MegaRacShareCycleAmbiguous { image_name: n, cycled: _, image_indices: ids } =>
@@ -646,7 +653,7 @@ fn media_attach_outcome_reason(outcome: gunbc.machine_intake.megarac_media_attac
     gunbc.machine_intake.megarac_media_attach.MegaRacStaleDetachUnconfirmed { detach: d, reason: why } =>
       std.optional.Present { value: join([detach_stopped_row_name(detach: d), " was not established as detached: ", why as String, " (", detach_evidence_text(detach: d), ")"], "") }
     gunbc.machine_intake.megarac_media_attach.MegaRacRedirectionUncatalogued { image_name: _, unread: u, refusal: why, configurations: _ } =>
-      std.optional.Present { value: join(["the presented row reports ", gunbc.machine_intake.megarac_media_attach.redirection_unread_text(unread: u), ", and it was not stopped: ", gunbc.machine_intake.megarac_media_attach.unread_row_stop_refusal_text(refusal: why), "; refusing before any write or power action"], "") }
+      std.optional.Present { value: join(["a listed row reports ", gunbc.machine_intake.megarac_media_attach.redirection_unread_text(unread: u), ", and it was not stopped: ", gunbc.machine_intake.megarac_media_attach.unread_row_stop_refusal_text(refusal: why), "; refusing before any write or power action"], "") }
     gunbc.machine_intake.megarac_media_attach.MegaRacRefreshClockUnreadable { detach: x } => std.optional.Present { value: join(["the clock could not be read, so the re-enumeration window could not be declared or judged (the detach had been executed: ", gunbc.machine_intake.megarac_boot_diagnostic_bundle.detach_evidence_text(detach: x), ")"], "") }
     gunbc.machine_intake.megarac_media_attach.MegaRacListingUnparseableAfterDetach { detach: x } => std.optional.Present { value: join(["after the stop of ", gunbc.machine_intake.megarac_boot_diagnostic_bundle.detach_stopped_row_name(detach: x), " (", gunbc.machine_intake.megarac_boot_diagnostic_bundle.detach_evidence_text(detach: x), "), the images listing could not be read as an images list"], "") }
     gunbc.machine_intake.megarac_media_attach.MegaRacOfferedAmbiguouslyAfterDetach { image_name: n, image_indices: ids, detach: x } =>
