@@ -27,13 +27,6 @@ fn zones_of(document: extdeps.languages.json.emit.JsonValue) -> std.types.List<e
   }
 }
 
-fn host_zones(host: product.host_identity.HostIdentity) -> std.types.List<extdeps.bmc.pid_control_program.ProgramZone> {
-  match gunbc.bmc.altrad8ud_fan_program.fan_host_document(host: host) {
-    std.optional.Absent => []
-    std.optional.Present { value: document } => zones_of(document: document)
-  }
-}
-
 fn is_duty(value: extdeps.bmc.pid_control_program.ZoneDemandValue, duty: extdeps.bmc.pid_control_program.ZoneDemandValue) -> Bool {
   std.decimal.exact_decimal_equal(a: value.magnitude, b: duty.magnitude)
 }
@@ -101,9 +94,37 @@ test fn w_the_memory_drives_the_cooler_where_there_are_no_case_fans() -> Bool {
   count(programs) == 1 && all(programs, p => count(p.zones) == 1 && step_inputs(program: p, zone: 0) == ["TEMP_SOC", "TEMP_DIMM_A1", "TEMP_DIMM_E1"])
 }
 
-fn fails_to_its_own_duty(host: product.host_identity.HostIdentity) -> Bool {
-  let zones = host_zones(host: host)
-  count(zones) > 0 && all(zones, z => zone_keeps_its_own_duty(zone: z))
+type PolicyGroup {
+  headers: std.types.List<std.types.NonEmptyStr>
+  duty: std.measure.Percent
+}
+
+fn policy_groups(duties: gunbc.fleet.fleet_fan_tier_policy.FanGroupDuties) -> std.types.List<PolicyGroup> {
+  let cpu = [PolicyGroup { headers: duties.cpu_headers, duty: duties.cpu }]
+  match duties.chassis {
+    std.optional.Absent => cpu
+    std.optional.Present { value: duty } => concat(cpu, [PolicyGroup { headers: duties.chassis_headers, duty: duty }])
+  }
+}
+
+fn zone_is_the_group(zone: extdeps.bmc.pid_control_program.ProgramZone, group: PolicyGroup) -> Bool {
+  zone_keeps_its_own_duty(zone: zone)
+    && flat_map(zone.actuator_controllers, c => c.inputs) == group.headers
+    && std.decimal.exact_decimal_wire(d: zone.failsafe_output.magnitude) == std.nat.nat_to_decimal_string(value: std.measure.percent_count(p: group.duty))
+}
+
+fn keeps_the_duties_of_the_policy(host: product.host_identity.HostIdentity) -> Bool {
+  match gunbc.fleet.fleet_fan_tier_policy.host_fan_group_duties(host: host) {
+    std.optional.Absent => false
+    std.optional.Present { value: duties } => match gunbc.bmc.altrad8ud_fan_program.fan_program_under(host: host, duties: duties) {
+      std.optional.Absent => false
+      std.optional.Present { value: document } => {
+        let zones = zones_of(document: document)
+        let groups = policy_groups(duties: duties)
+        count(zones) == count(groups) && all(groups, g => any(zones, z => zone_is_the_group(zone: z, group: g)))
+      }
+    }
+  }
 }
 
 data machines_run_below: std.types.List<product.host_identity.HostIdentity> = [
@@ -120,7 +141,7 @@ data machines_run_below: std.types.List<product.host_identity.HostIdentity> = [
 fn machine_run_below(at: Int) -> Bool {
   match machines_run_below.skip(n: at).first() {
     std.optional.Absent => false
-    std.optional.Present { value: host } => fails_to_its_own_duty(host: host)
+    std.optional.Present { value: host } => keeps_the_duties_of_the_policy(host: host)
   }
 }
 
@@ -129,11 +150,11 @@ test fn w_every_machine_with_this_board_is_run_below() -> Bool {
   count(hosts) > 0 && all(hosts, h => any(machines_run_below, m => product.host_identity.host_identity_eq(a: h, b: m)))
 }
 
-test fn w_machine_1_fails_to_its_own_duty() -> Bool { machine_run_below(at: 0) }
-test fn w_machine_2_fails_to_its_own_duty() -> Bool { machine_run_below(at: 1) }
-test fn w_machine_3_fails_to_its_own_duty() -> Bool { machine_run_below(at: 2) }
-test fn w_machine_4_fails_to_its_own_duty() -> Bool { machine_run_below(at: 3) }
-test fn w_machine_5_fails_to_its_own_duty() -> Bool { machine_run_below(at: 4) }
-test fn w_machine_6_fails_to_its_own_duty() -> Bool { machine_run_below(at: 5) }
-test fn w_machine_7_fails_to_its_own_duty() -> Bool { machine_run_below(at: 6) }
-test fn w_machine_8_fails_to_its_own_duty() -> Bool { machine_run_below(at: 7) }
+test fn w_machine_1_keeps_the_duties_of_the_policy() -> Bool { machine_run_below(at: 0) }
+test fn w_machine_2_keeps_the_duties_of_the_policy() -> Bool { machine_run_below(at: 1) }
+test fn w_machine_3_keeps_the_duties_of_the_policy() -> Bool { machine_run_below(at: 2) }
+test fn w_machine_4_keeps_the_duties_of_the_policy() -> Bool { machine_run_below(at: 3) }
+test fn w_machine_5_keeps_the_duties_of_the_policy() -> Bool { machine_run_below(at: 4) }
+test fn w_machine_6_keeps_the_duties_of_the_policy() -> Bool { machine_run_below(at: 5) }
+test fn w_machine_7_keeps_the_duties_of_the_policy() -> Bool { machine_run_below(at: 6) }
+test fn w_machine_8_keeps_the_duties_of_the_policy() -> Bool { machine_run_below(at: 7) }

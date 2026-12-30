@@ -65,7 +65,6 @@ fn populated_dimm_slots(host: product.host_identity.HostIdentity) -> std.types.L
     s => map(gunbc.fleet.fleet_dimm_slots.sticks_read(s: s), k => k.locator as String as std.types.NonEmptyStr))
 }
 
-data swampd_dir: std.types.NonEmptyStr = "/usr/share/swampd"
 data swampd_selected_config: std.types.NonEmptyStr = "/usr/share/swampd/config.json"
 data swampd_board_config: std.types.NonEmptyStr = "/usr/share/swampd/config-asrr.json"
 data swampd_staged_config: std.types.NonEmptyStr = "/usr/share/swampd/config-asrr.json.new"
@@ -392,10 +391,6 @@ fn altrad8ud_fan_check() -> std.process.ProcessExit {
   } else {
     std.process.exit_failure(reason: join(problems, "\n"))
   }
-}
-
-fn fan_step(label: String, ok: Bool, stderr: String) -> String? {
-  if ok { std.optional.Absent } else { std.optional.Present { value: concat(label, concat(": ", std.algebra.trim(stderr))) } }
 }
 
 fn fan_apply_session(host: product.host_identity.HostIdentity, session: extdeps.ssh.password_session.PasswordSshSession, program: String) -> std.process.ProcessExit {
