@@ -138,52 +138,30 @@ data established_fleet_resources: std.types.List<BringupResource> = [
   SiteBootEdge,
 ]
 
-type BringupProvision
-  = ProvidedOnlyLater { by: std.types.NonEmptyStr }
-  | ProvidedByNothing
+type UnmetBringupNeed = std.provision_order.UnmetNeed<BringupNeed>
 
-type UnmetBringupNeed {
-  phase: std.types.NonEmptyStr
-  need: BringupNeed
-  provision: BringupProvision
-}
-
-fn bringup_provision_of(links: std.types.List<BringupLink>, resource: BringupResource) -> BringupProvision {
-  match filter(links, l => any(l.reach.provides, p => p == resource)).first() {
-    Present { value: l } => ProvidedOnlyLater { by: l.label }
-    Absent => ProvidedByNothing
+fn bringup_link_step(link: BringupLink) -> std.provision_order.ProvisionStep<BringupNeed, BringupResource> {
+  std.provision_order.ProvisionStep {
+    label: link.label,
+    needs: bringup_link_needs(link: link),
+    provides: link.reach.provides,
+    withdraws: [],
   }
 }
 
-type BringupWalk {
-  held: std.types.List<BringupResource>
-  unmet: std.types.List<UnmetBringupNeed>
-}
-
 fn unmet_bringup_needs(links: std.types.List<BringupLink>, available: std.types.List<BringupResource>) -> std.types.List<UnmetBringupNeed> {
-  fold(
-    links,
-    init: BringupWalk { held: available, unmet: [] },
-    f: (walk, link) => BringupWalk {
-      held: concat(walk.held, link.reach.provides),
-      unmet: concat(
-        walk.unmet,
-        map(
-          filter(bringup_link_needs(link: link), n => !any(walk.held, r => r == n.resource)),
-          n => UnmetBringupNeed { phase: link.label, need: n, provision: bringup_provision_of(links: links, resource: n.resource) },
-        ),
-      ),
-    },
-  ).unmet
+  std.provision_order.unmet_needs(
+    steps: map(links, l => bringup_link_step(link: l)),
+    available: available,
+    resource_of: n => n.resource,
+    eq: (a, b) => a == b,
+  )
 }
 
 fn unmet_bringup_need_line(unmet: UnmetBringupNeed) -> String {
   join([
-    "phase=", unmet.phase as String,
+    "phase=", unmet.step as String,
     " unmet=", bringup_need_line(need: unmet.need),
-    match unmet.provision {
-      ProvidedOnlyLater { by: l } => concat(" provided-only-by=", l as String)
-      ProvidedByNothing => " provided-by-nothing"
-    },
+    " ", std.provision_order.need_provision_line(provision: unmet.provision),
   ], "")
 }

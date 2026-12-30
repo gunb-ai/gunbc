@@ -45591,10 +45591,12 @@ pub fn typecheck(
 #[serde(tag = "_variant")]
 pub enum DeclarationScope {
     EveryDeclaration,
-    ReachableFrom { requested: Rc<Vec<String>> },
+    ReachableFrom {
+        requested: Rc<Vec<Rc<crate::std_decl_ref::DeclarationRef>>>,
+    },
 }
 impl DeclarationScope {
-    pub fn requested(&self) -> Rc<Vec<String>> {
+    pub fn requested(&self) -> Rc<Vec<Rc<crate::std_decl_ref::DeclarationRef>>> {
         match self {
             DeclarationScope::EveryDeclaration => panic!("no requested on unit variant"),
             DeclarationScope::ReachableFrom {

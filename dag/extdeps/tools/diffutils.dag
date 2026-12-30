@@ -35,3 +35,12 @@ data diffutils_cmp_silent_flag: std.types.NonEmptyStr = "-s"
 fn cmp_bytes_arguments(left: std.types.NonEmptyStr, right: std.types.NonEmptyStr) -> std.types.List<String> {
   [left as String, right as String]
 }
+
+type CmpOutcome
+  = CmpIdentical
+  | CmpDiffer
+  | CmpTrouble { exit_code: Int }
+
+fn cmp_outcome_of_exit(exit_code: Int) -> CmpOutcome {
+  if exit_code == 0 { CmpIdentical } else if exit_code == 1 { CmpDiffer } else { CmpTrouble { exit_code: exit_code } }
+}
