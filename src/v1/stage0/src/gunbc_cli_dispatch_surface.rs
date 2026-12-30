@@ -396,14 +396,11 @@ pub fn cli_remote_build_host_option_field() -> String {
 
 pub fn cli_remote_build_host_pin_doc() -> Rc<Vec<String>> {
     Rc::new(vec![
-        "Pin a remote request -- a //test/claim pattern, a declared-operation label".to_string(),
-        "such as //gunbc/instruments:clippy, or a `gunbc compile` check -- to one".to_string(),
-        "remote-build host. The remote client reads the pin".to_string(),
-        "(gunbc.compute.remote_build remote_build_host_pin): a dispatch-roster".to_string(),
-        "host is pinned, an admitted measuring host is pinned as measuring, and any".to_string(),
-        "other name refuses with the roster. Without it the client walks the roster.".to_string(),
-        "Refused where the request runs here: --local, --wet, --record,".to_string(),
-        "--fixture-store or --output-dir.".to_string(),
+        "Pin a claim, declared operation (//gunbc/instruments:clippy), or `gunbc compile` check"
+            .to_string(),
+        "to a remote host. The client uses remote_build_host_pin to check the name".to_string(),
+        "and lists admitted hosts on failure. Omit to let it choose.".to_string(),
+        "Local requests, including --output-dir, cannot take a pin.".to_string(),
     ])
 }
 
@@ -490,11 +487,11 @@ pub fn cli_claim_label_forms() -> Rc<Vec<Rc<CliClaimLabelForm>>> {
         }),
         Rc::new(CliClaimLabelForm {
             example: "//test/claim/<dir>/...".to_string(),
-            meaning: "the module at `<dir>` and every module beneath it".to_string(),
+            meaning: "claims in and under a module".to_string(),
         }),
         Rc::new(CliClaimLabelForm {
             example: "//test/claim/<module>".to_string(),
-            meaning: "the one claim named like the module's last segment".to_string(),
+            meaning: "the claim named after the last path segment".to_string(),
         }),
     ])
 }
@@ -510,7 +507,6 @@ pub fn cli_claim_label_forms_doc() -> Rc<Vec<String>> {
                         f.example.clone(),
                         "`: ".to_string(),
                         f.meaning.clone(),
-                        ";".to_string(),
                     ])
                     .join(&"".to_string()),
                 );
@@ -518,11 +514,10 @@ pub fn cli_claim_label_forms_doc() -> Rc<Vec<String>> {
             __result
         }),
         Rc::new(vec![
-            "`<module>` is the declared module path after test.claim with `.` written `/`"
+            "Use the declared module path after test.claim, replacing dots with slashes."
                 .to_string(),
-            "(module test.claim.a.b_witness is `//test/claim/a/b_witness:all`), never the"
-                .to_string(),
-            "storage path: `//dag/test/claim:<file>` is refused.".to_string(),
+            "For test.claim.a.b_witness use `//test/claim/a/b_witness:all`.".to_string(),
+            "A storage path like `//dag/test/claim:<file>` is refused.".to_string(),
         ]),
     )
 }
@@ -678,6 +673,49 @@ pub fn cli_test_placement(
     }
 }
 
+pub fn cli_run_variant() -> String {
+    thread_local! {
+        static CACHED: String = {
+            "Run".to_string()
+        };
+    }
+    CACHED.with(|c: &String| c.clone())
+}
+
+pub fn cli_run_source_roots_field() -> String {
+    thread_local! {
+        static CACHED: String = {
+            "source_roots".to_string()
+        };
+    }
+    CACHED.with(|c: &String| c.clone())
+}
+
+pub fn cli_target_patterns_field() -> String {
+    thread_local! {
+        static CACHED: String = {
+            "operands".to_string()
+        };
+    }
+    CACHED.with(|c: &String| c.clone())
+}
+
+pub fn cli_run_source_roots() -> Rc<CliOptionRow> {
+    Rc::new(CliOptionRow {
+        field: cli_run_source_roots_field(),
+        long: "source-root".to_string(),
+        value: Rc::new(CliOptionValue::CliTextValue {
+            text_default: std::option::Option::None,
+        }),
+        arity: CliOptionArity::CliRepeated,
+        doc: Rc::new(vec![
+            "Search this source root. Repeat for each root, in order.".to_string(),
+            "For claims this replaces the default pair (dag, src/v2).".to_string(),
+        ]),
+        emission: CliSurfaceEmission::CarriedByGeneratedDispatch,
+    })
+}
+
 pub fn gunbc_cli_subcommands() -> Rc<Vec<Rc<CliSubcommandRow>>> {
     Rc::new(vec![Rc::new(CliSubcommandRow {
     verb: "compile".to_string(),
@@ -759,19 +797,10 @@ pub fn gunbc_cli_subcommands() -> Rc<Vec<Rc<CliSubcommandRow>>> {
     emission: CliSurfaceEmission::CarriedByGeneratedDispatch,
 }), Rc::new(CliSubcommandRow {
     verb: "run".to_string(),
-    variant: "Run".to_string(),
-    doc: Rc::new(vec!["Run a .dag function or the entry's native CLI program".to_string()]),
+    variant: cli_run_variant(),
+    doc: Rc::new(vec!["Run functions, a native CLI entry, or named targets".to_string()]),
     operands: Rc::new(vec![]),
-    options: Rc::new(vec![Rc::new(CliOptionRow {
-    field: "source_roots".to_string(),
-    long: "source-root".to_string(),
-    value: Rc::new(CliOptionValue::CliTextValue {
-    text_default: std::option::Option::None,
-}),
-    arity: CliOptionArity::CliRepeated,
-    doc: Rc::new(vec!["Source root directories (searched recursively for .dag files)".to_string()]),
-    emission: CliSurfaceEmission::CarriedByGeneratedDispatch,
-}), Rc::new(CliOptionRow {
+    options: Rc::new(vec![cli_run_source_roots(), Rc::new(CliOptionRow {
     field: "native".to_string(),
     long: "native".to_string(),
     value: Rc::new(CliOptionValue::CliToggleValue {}),
@@ -785,7 +814,7 @@ pub fn gunbc_cli_subcommands() -> Rc<Vec<Rc<CliSubcommandRow>>> {
     text_default: std::option::Option::None,
 }),
     arity: CliOptionArity::CliRepeated,
-    doc: Rc::new(vec!["Entry function to execute, repeatable: every named function runs in ONE process over".to_string(), "ONE load of the entry's closure, in the order given. Absent, an ordinary run executes".to_string(), "`main`. Claims are not executed by this verb: the `gunbc test` route is the one claim entrypoint.".to_string()]),
+    doc: Rc::new(vec!["Execute these functions in order over one load. Defaults to main.".to_string()]),
     emission: CliSurfaceEmission::CarriedByGeneratedDispatch,
 }), Rc::new(CliOptionRow {
     field: "entry".to_string(),
@@ -794,7 +823,7 @@ pub fn gunbc_cli_subcommands() -> Rc<Vec<Rc<CliSubcommandRow>>> {
     text_default: std::option::Option::None,
 }),
     arity: CliOptionArity::CliAtMostOne,
-    doc: Rc::new(vec!["Entry `.dag` file: load only this module and its transitive imports".to_string(), "(not every file under --source-root). Required for scoped TestClaim runs.".to_string()]),
+    doc: Rc::new(vec!["Load this .dag entry for a function or native CLI request".to_string()]),
     emission: CliSurfaceEmission::CarriedByGeneratedDispatch,
 }), Rc::new(CliOptionRow {
     field: "args".to_string(),
@@ -1009,13 +1038,13 @@ pub fn gunbc_cli_subcommands() -> Rc<Vec<Rc<CliSubcommandRow>>> {
 }), Rc::new(CliSubcommandRow {
     verb: "test".to_string(),
     variant: "Test".to_string(),
-    doc: Rc::new(vec!["Run a target named by an absolute label or a bazel-style target PATTERN, and".to_string(), "report the standing its own producer answers in. An exact label routes to".to_string(), "its bound producer. Under `//test/claim` patterns mean what they mean in".to_string(), "bazel: `//pkg:all` runs one module's claims and `//pkg/...` runs it and every".to_string(), "module beneath it. Outside it a set form runs only through the native test".to_string(), "route, or is refused with status 2.".to_string(), "A form the pattern grammar does not admit, or an unbound or unknown target,".to_string(), "refuses rather than reporting a pass.".to_string()]),
+    doc: Rc::new(vec!["Run named targets. Unknown targets and unsupported patterns exit with status 2.".to_string()]),
     operands: Rc::new(vec![Rc::new(CliOperandRow {
-    field: "operands".to_string(),
+    field: cli_target_patterns_field(),
     placeholder: "TARGET_PATTERN".to_string(),
     value: CliOperandValue::CliTargetPatternOperand {},
     arity: CliOperandArity::CliOneOrMoreOperands {},
-    doc: v1_rt::concat(v1_rt::concat(Rc::new(vec!["Names of the claims to run:".to_string()]), cli_claim_label_forms_doc()), Rc::new(vec!["Several operands run exactly the claims they denote, together in ONE process;".to_string(), "an identity two operands both denote is selected once.".to_string()])),
+    doc: v1_rt::concat(v1_rt::concat(Rc::new(vec!["Select claims by module and function name.".to_string()]), cli_claim_label_forms_doc()), Rc::new(vec!["A remote batch sends each pattern separately from one client.".to_string(), "A local batch runs each claim once even if patterns overlap.".to_string()])),
     emission: CliSurfaceEmission::CarriedByGeneratedDispatch,
 })]),
     options: Rc::new(vec![Rc::new(CliOptionRow {
@@ -1023,21 +1052,21 @@ pub fn gunbc_cli_subcommands() -> Rc<Vec<Rc<CliSubcommandRow>>> {
     long: "hermetic".to_string(),
     value: Rc::new(CliOptionValue::CliToggleValue {}),
     arity: CliOptionArity::CliRequired {},
-    doc: Rc::new(vec!["Hermetic execution (the default): no clock, entropy, random, wall time,".to_string(), "host tool or ambient state reaches a claim.".to_string()]),
+    doc: Rc::new(vec!["Run without ambient state, clocks, randomness or host tools (default).".to_string()]),
     emission: CliSurfaceEmission::CarriedByGeneratedDispatch,
 }), Rc::new(CliOptionRow {
     field: "wet".to_string(),
     long: "wet".to_string(),
     value: Rc::new(CliOptionValue::CliToggleValue {}),
     arity: CliOptionArity::CliRequired {},
-    doc: Rc::new(vec!["Wet execution: the claim may read the ambient checkout, git and host state".to_string(), "through the host prelude's own admission. Conflicts with --hermetic.".to_string()]),
+    doc: Rc::new(vec!["Allow admitted checkout, git and host reads. Conflicts with --hermetic and --record.".to_string()]),
     emission: CliSurfaceEmission::CarriedByGeneratedDispatch,
 }), Rc::new(CliOptionRow {
     field: "record".to_string(),
     long: "record".to_string(),
     value: Rc::new(CliOptionValue::CliToggleValue {}),
     arity: CliOptionArity::CliRequired {},
-    doc: Rc::new(vec!["Record mode: host tool calls run wet and are written to --fixture-store.".to_string(), "Requires --fixture-store.".to_string()]),
+    doc: Rc::new(vec!["Run real host calls and record them. Requires --fixture-store.".to_string()]),
     emission: CliSurfaceEmission::CarriedByGeneratedDispatch,
 }), Rc::new(CliOptionRow {
     field: "fixture_store".to_string(),
@@ -1046,30 +1075,21 @@ pub fn gunbc_cli_subcommands() -> Rc<Vec<Rc<CliSubcommandRow>>> {
     text_default: std::option::Option::None,
 }),
     arity: CliOptionArity::CliAtMostOne {},
-    doc: Rc::new(vec!["Fixture-store directory for --record and replay; refused outside record mode.".to_string()]),
+    doc: Rc::new(vec!["Use with --record to write fixtures or --hermetic to replay them.".to_string()]),
     emission: CliSurfaceEmission::CarriedByGeneratedDispatch,
-}), Rc::new(CliOptionRow {
-    field: "source_roots".to_string(),
-    long: "source-root".to_string(),
-    value: Rc::new(CliOptionValue::CliTextValue {
-    text_default: std::option::Option::None,
-}),
-    arity: CliOptionArity::CliRepeated {},
-    doc: Rc::new(vec!["Claim corpus root. Replaces the default pair (dag, src/v2) when given; repeat".to_string(), "once per root the request spans. Claim-route only: a route that cannot".to_string(), "honour the corpus it is asked to read refuses rather than reading the default.".to_string()]),
-    emission: CliSurfaceEmission::CarriedByGeneratedDispatch,
-}), Rc::new(CliOptionRow {
+}), cli_run_source_roots(), Rc::new(CliOptionRow {
     field: "eval_step_standing".to_string(),
     long: "eval-step-standing".to_string(),
     value: Rc::new(CliOptionValue::CliToggleValue {}),
     arity: CliOptionArity::CliRequired {},
-    doc: Rc::new(vec!["Judge each held claim's eval steps by the required floor's step standing for".to_string(), "its identity, read from the corpus, and print the standing on its line.".to_string(), "Claim-route only.".to_string()]),
+    doc: Rc::new(vec!["Report each held claim's evaluation steps against its required floor.".to_string()]),
     emission: CliSurfaceEmission::CarriedByGeneratedDispatch,
 }), Rc::new(CliOptionRow {
     field: "local".to_string(),
     long: "local".to_string(),
     value: Rc::new(CliOptionValue::CliToggleValue {}),
     arity: CliOptionArity::CliRequired {},
-    doc: Rc::new(vec!["Run here instead of on a remote-build serving host. Without it, //test/claim".to_string(), "targets and declared-operation labels (//gunbc/instruments:clippy) run".to_string(), "remotely by default and refuse when remote does not serve them; nothing".to_string(), "runs here in their place. Also local: --wet, --record, a run under".to_string(), "GITHUB_ACTIONS=true, under GUNBC_WORKSPACE_ROOT (a served or deployed unit),".to_string(), "or GUNBC_TEST_ROUTE=local. A declared-operation label refuses here: no".to_string(), "local-provider entry admits a declared row yet.".to_string()]),
+    doc: Rc::new(vec!["Run claims here. Claims and declared operations default to remote execution,".to_string(), "with no local fallback. --wet, --record, --fixture-store, GITHUB_ACTIONS=true,".to_string(), "GUNBC_WORKSPACE_ROOT and GUNBC_TEST_ROUTE=local also select local execution.".to_string(), "Declared operations require a remote host.".to_string()]),
     emission: CliSurfaceEmission::CarriedByGeneratedDispatch,
 }), cli_remote_build_host_option()]),
     realization: Rc::new(CliArmRealization::CliInvokesBoundTargetProducer),

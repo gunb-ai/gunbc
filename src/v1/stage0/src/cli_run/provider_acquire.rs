@@ -594,7 +594,6 @@ impl BatchFrontend {
                 provider_demands: Default::default(),
                 source_indices: front.source_indices.clone(),
                 complexity: crate::v1_compiler_complexity::empty_complexity_report(),
-                ownership: Default::default(),
                 newline_indices: front.newline_indices.clone(),
             });
         }

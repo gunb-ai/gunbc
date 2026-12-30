@@ -88,6 +88,10 @@ type ResolvedGraph {
   diagnostics: List<v1.std.core.ErrorNode>
 }
 
+fn graph_source_indices(typed: ResolvedGraph) -> Map<String, v1.std.core.NewlineIndex> {
+  typed.modules |> fold(init: empty_map(), f: (acc, m) => map_merge(acc, m.type_env.source_indices))
+}
+
 fn inferred_to_outputs(inferred: v1.std.core.InferredNode?, span: std.types.SourceSpan, source_indices: Map<String, v1.std.core.NewlineIndex>) -> List<v1.std.core.Node> {
   if inferred == none { [] }
   else { match inferred.value {

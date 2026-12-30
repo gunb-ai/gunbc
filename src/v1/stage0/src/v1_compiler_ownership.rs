@@ -2,6 +2,7 @@
 // Source module: v1.compiler.ownership
 
 use self::EdgeKind::*;
+use self::FoldAccUnwrapProof::*;
 use self::OwnershipDecision::*;
 pub use crate::std_occurrence_identity::OccurrenceId;
 use crate::v1_rt;
@@ -14,7 +15,16 @@ use im::{vector as vec, HashMap, OrdSet as BTreeSet, Vector as Vec};
 use std::rc::Rc;
 
 #[derive(
-    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
+    Debug,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    PartialOrd,
+    Ord,
+    serde::Serialize,
+    serde::Deserialize,
+    std::hash::Hash,
 )]
 #[serde(tag = "_variant")]
 pub enum EdgeKind {
@@ -41,37 +51,19 @@ pub struct BindingUsage {
     pub consumers: Rc<Vec<Rc<EdgeClassification>>>,
 }
 
-pub fn semantic_consumer_count(usage: Rc<BindingUsage>) -> i64 {
-    (Rc::new({
-        let mut __result = Vec::new();
-        for c in usage.consumers.clone().iter().cloned() {
-            if match c.kind.clone() {
-                crate::v1_compiler_ownership::EdgeKind::Consumed => true,
-                _ => false,
-            } {
-                __result.push(c);
-            }
-        }
-        __result
-    })
-    .len() as i64)
-}
-
 pub fn binding_fan_out(usage: Rc<BindingUsage>) -> i64 {
-    (Rc::new({
-        let mut __result = Vec::new();
-        for c in usage.consumers.clone().iter().cloned() {
-            if match c.kind.clone() {
-                crate::v1_compiler_ownership::EdgeKind::Threaded => false,
-                crate::v1_compiler_ownership::EdgeKind::Invoked => false,
-                _ => true,
-            } {
-                __result.push(c);
+    usage
+        .consumers
+        .clone()
+        .iter()
+        .cloned()
+        .fold(0, |total: i64, edge: Rc<EdgeClassification>| {
+            match edge.kind.clone() {
+                crate::v1_compiler_ownership::EdgeKind::Threaded => total.clone(),
+                crate::v1_compiler_ownership::EdgeKind::Invoked => total.clone(),
+                _ => v1_rt::int_add(total.clone(), 1),
             }
-        }
-        __result
-    })
-    .len() as i64)
+        })
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -90,14 +82,20 @@ impl OwnershipDecision {
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-pub struct FoldAccUnwrapProof {
-    pub site_key: String,
-    pub acc_param_name: String,
-    pub acc_type_name: String,
-    pub body_constructs_acc: bool,
-    pub whole_acc_single_use: bool,
-    pub safe_field_moves: bool,
-    pub eligible: bool,
+#[serde(tag = "_variant")]
+pub enum FoldAccUnwrapProof {
+    FoldAccRetained,
+    FoldAccMayMove { name: String },
+    FoldAccMayUnwrap { name: String },
+}
+impl FoldAccUnwrapProof {
+    pub fn name(&self) -> String {
+        match self {
+            FoldAccUnwrapProof::FoldAccRetained => panic!("no name on unit variant"),
+            FoldAccUnwrapProof::FoldAccMayMove { name: __val, .. } => __val.clone(),
+            FoldAccUnwrapProof::FoldAccMayUnwrap { name: __val, .. } => __val.clone(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -109,24 +107,20 @@ pub struct FoldAccUseSummary {
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct OwnershipProof {
-    pub func_name: String,
     pub bindings: Rc<HashMap<String, Rc<BindingUsage>>>,
-    pub decisions: Rc<Vec<Rc<OwnershipDecision>>>,
-    pub fold_acc_unwrap: Rc<Vec<Rc<FoldAccUnwrapProof>>>,
+    pub param_names: Rc<BTreeSet<String>>,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct UsageAccum {
     pub bindings: Rc<HashMap<String, Rc<BindingUsage>>>,
-    pub fold_call_nodes: Rc<Vec<Rc<crate::v1_std_core::Node>>>,
-    pub touched: Rc<Vec<String>>,
+    pub touched: Rc<HashMap<String, bool>>,
 }
 
 pub fn empty_usage_accum() -> Rc<UsageAccum> {
     Rc::new(UsageAccum {
         bindings: v1_rt::rc_empty_map::<String, Rc<BindingUsage>>(),
-        fold_call_nodes: Rc::new(vec![]),
-        touched: Rc::new(vec![]),
+        touched: v1_rt::rc_empty_map::<String, bool>(),
     })
 }
 
@@ -186,20 +180,17 @@ pub fn record_use_at(
         {
             let __rb_0_0 =
                 v1_rt::rc_map_insert(accum.bindings.clone(), name.clone(), updated.clone());
-            let __rb_1_0 = accum.fold_call_nodes.clone();
-            let __rb_2_0 = v1_rt::rc_list_push(accum.touched.clone(), name.clone());
+            let __rb_1_0 = v1_rt::rc_map_insert(accum.touched.clone(), name.clone(), true);
             let mut __rb_h = accum;
             match Rc::get_mut(&mut __rb_h) {
                 Some(__rb_r) => {
                     __rb_r.bindings = __rb_0_0;
-                    __rb_r.fold_call_nodes = __rb_1_0;
-                    __rb_r.touched = __rb_2_0;
+                    __rb_r.touched = __rb_1_0;
                 }
                 None => {
                     __rb_h = Rc::new(UsageAccum {
                         bindings: __rb_0_0,
-                        fold_call_nodes: __rb_1_0,
-                        touched: __rb_2_0,
+                        touched: __rb_1_0,
                     });
                 }
             }
@@ -241,6 +232,45 @@ pub fn record_var_use(
     }
 }
 
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, Eq, std::hash::Hash)]
+pub struct BranchRead {
+    pub kind: EdgeKind,
+    pub site: String,
+    pub span_start: i64,
+}
+
+pub fn branch_read(edge: Rc<EdgeClassification>) -> Option<Rc<BranchRead>> {
+    {
+        let read = match edge.kind.clone() {
+            crate::v1_compiler_ownership::EdgeKind::Read => true,
+            crate::v1_compiler_ownership::EdgeKind::PassedByValue => true,
+            crate::v1_compiler_ownership::EdgeKind::Invoked => true,
+            _ => false,
+        };
+        if read.clone() {
+            Some(Rc::new(BranchRead {
+                kind: edge.kind.clone(),
+                site: edge.site.clone(),
+                span_start: edge.span_start.clone(),
+            }))
+        } else {
+            std::option::Option::None
+        }
+    }
+}
+
+pub fn branch_reads(usage: Rc<BindingUsage>) -> Rc<HashMap<Rc<BranchRead>, bool>> {
+    usage.consumers.clone().iter().cloned().fold(
+        v1_rt::rc_empty_map::<Rc<BranchRead>, bool>(),
+        |acc: Rc<HashMap<Rc<BranchRead>, bool>>, edge: Rc<EdgeClassification>| match branch_read(
+            edge.clone(),
+        ) {
+            Some(read) => v1_rt::rc_map_insert(acc.clone(), read.clone(), true),
+            std::option::Option::None => acc.clone(),
+        },
+    )
+}
+
 pub fn max_usage_by_fan_out(a: Rc<BindingUsage>, b: Rc<BindingUsage>) -> Rc<BindingUsage> {
     {
         let b_is_larger = (binding_fan_out(b.clone()) > binding_fan_out(a.clone()));
@@ -254,67 +284,27 @@ pub fn max_usage_by_fan_out(a: Rc<BindingUsage>, b: Rc<BindingUsage>) -> Rc<Bind
         } else {
             b.clone()
         };
+        let reads = branch_reads(selected.clone());
         let missing_reads = Rc::new({
             let mut __result = Vec::new();
             for edge in other.consumers.clone().iter().cloned() {
-                if match edge.kind.clone() {
-                    crate::v1_compiler_ownership::EdgeKind::Read => {
-                        ({
-                            let mut __found = false;
-                            for existing in selected.consumers.clone().iter().cloned() {
-                                if (((existing.kind.clone() == EdgeKind::Read)
-                                    && (existing.span_start.clone() == edge.span_start.clone()))
-                                    && (existing.site.clone() == edge.site.clone()))
-                                {
-                                    __found = true;
-                                    break;
-                                }
-                            }
-                            __found
-                        } == false)
-                    }
-                    crate::v1_compiler_ownership::EdgeKind::PassedByValue => {
-                        ({
-                            let mut __found = false;
-                            for existing in selected.consumers.clone().iter().cloned() {
-                                if (((existing.kind.clone() == EdgeKind::PassedByValue)
-                                    && (existing.span_start.clone() == edge.span_start.clone()))
-                                    && (existing.site.clone() == edge.site.clone()))
-                                {
-                                    __found = true;
-                                    break;
-                                }
-                            }
-                            __found
-                        } == false)
-                    }
-                    crate::v1_compiler_ownership::EdgeKind::Invoked => {
-                        ({
-                            let mut __found = false;
-                            for existing in selected.consumers.clone().iter().cloned() {
-                                if (((existing.kind.clone() == EdgeKind::Invoked)
-                                    && (existing.span_start.clone() == edge.span_start.clone()))
-                                    && (existing.site.clone() == edge.site.clone()))
-                                {
-                                    __found = true;
-                                    break;
-                                }
-                            }
-                            __found
-                        } == false)
-                    }
-                    _ => false,
+                if match branch_read(edge.clone()) {
+                    Some(read) => !v1_rt::map_contains_key(&reads, read.clone()),
+                    std::option::Option::None => false,
                 } {
                     __result.push(edge);
                 }
             }
             __result
         });
-        Rc::new(BindingUsage {
-            name: selected.name.clone(),
-            binding_kind: selected.binding_kind.clone(),
-            consumers: v1_rt::concat(selected.consumers.clone(), missing_reads.clone()),
-        })
+        if ((missing_reads.clone().len() as i64) == 0) {
+            selected.clone()
+        } else {
+            Rc::new(BindingUsage {
+                consumers: v1_rt::concat(selected.consumers.clone(), missing_reads.clone()),
+                ..(*selected.clone()).clone()
+            })
+        }
     }
 }
 
@@ -338,20 +328,17 @@ pub fn map_usage_merge_at(
 pub fn branch_seed(from: Rc<UsageAccum>) -> Rc<UsageAccum> {
     {
         let __rb_0_0 = from.bindings.clone();
-        let __rb_1_0 = from.fold_call_nodes.clone();
-        let __rb_2_0 = Rc::new(vec![]);
+        let __rb_1_0 = v1_rt::rc_empty_map::<String, bool>();
         let mut __rb_h = from;
         match Rc::get_mut(&mut __rb_h) {
             Some(__rb_r) => {
                 __rb_r.bindings = __rb_0_0;
-                __rb_r.fold_call_nodes = __rb_1_0;
-                __rb_r.touched = __rb_2_0;
+                __rb_r.touched = __rb_1_0;
             }
             None => {
                 __rb_h = Rc::new(UsageAccum {
                     bindings: __rb_0_0,
-                    fold_call_nodes: __rb_1_0,
-                    touched: __rb_2_0,
+                    touched: __rb_1_0,
                 });
             }
         }
@@ -367,60 +354,120 @@ pub fn merge_branch_usages(
         let binding_merged = branches.iter().cloned().fold(
             base.bindings.clone(),
             |merged: Rc<HashMap<String, Rc<BindingUsage>>>, branch: Rc<UsageAccum>| {
-                branch.touched.clone().iter().cloned().fold(
-                    merged,
-                    |acc: Rc<HashMap<String, Rc<BindingUsage>>>, name: String| match v1_rt::map_get(
-                        &branch.bindings.clone(),
-                        name.clone(),
-                    ) {
-                        Some(usage) => map_usage_merge_at(acc.clone(), name.clone(), usage.clone()),
-                        std::option::Option::None => acc.clone(),
-                    },
-                )
-            },
-        );
-        let touched_merged = branches.iter().cloned().fold(
-            base.touched.clone(),
-            |acc: Rc<Vec<String>>, branch: Rc<UsageAccum>| {
-                v1_rt::concat(acc, branch.touched.clone())
-            },
-        );
-        let base_fold_count = (base.fold_call_nodes.clone().len() as i64);
-        let branch_fold_nodes = Rc::new({
-            let mut __result = Vec::new();
-            for b in branches.iter().cloned() {
-                __result.extend(
-                    (*Rc::new(v1_rt::list_skip(
-                        &b.fold_call_nodes.clone(),
-                        base_fold_count.clone(),
-                    )))
+                Rc::new(v1_rt::map_keys(&branch.touched.clone()))
                     .iter()
-                    .cloned(),
-                );
-            }
-            __result
-        });
+                    .cloned()
+                    .fold(
+                        merged,
+                        |acc: Rc<HashMap<String, Rc<BindingUsage>>>, name: String| {
+                            match v1_rt::map_get(&branch.bindings.clone(), name.clone()) {
+                                Some(usage) => {
+                                    map_usage_merge_at(acc.clone(), name.clone(), usage.clone())
+                                }
+                                std::option::Option::None => acc.clone(),
+                            }
+                        },
+                    )
+            },
+        );
         {
             let __rb_0_0 = binding_merged.clone();
-            let __rb_1_0 = v1_rt::concat(base.fold_call_nodes.clone(), branch_fold_nodes.clone());
-            let __rb_2_0 = touched_merged.clone();
+            let __rb_1_0 = branches.iter().cloned().fold(
+                base.touched.clone(),
+                |acc: Rc<HashMap<String, bool>>, branch: Rc<UsageAccum>| {
+                    v1_rt::rc_map_merge(acc, branch.touched.clone())
+                },
+            );
             let mut __rb_h = base;
             match Rc::get_mut(&mut __rb_h) {
                 Some(__rb_r) => {
                     __rb_r.bindings = __rb_0_0;
-                    __rb_r.fold_call_nodes = __rb_1_0;
-                    __rb_r.touched = __rb_2_0;
+                    __rb_r.touched = __rb_1_0;
                 }
                 None => {
                     __rb_h = Rc::new(UsageAccum {
                         bindings: __rb_0_0,
-                        fold_call_nodes: __rb_1_0,
-                        touched: __rb_2_0,
+                        touched: __rb_1_0,
                     });
                 }
             }
             __rb_h
         }
+    }
+}
+
+pub fn walk_fold_arguments(
+    accum: Rc<UsageAccum>,
+    args: Rc<Vec<Rc<Node>>>,
+    si: Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> Rc<UsageAccum> {
+    {
+        let init_arg = crate::std_algebra::list_find_first(args.clone(), |a| {
+            (crate::v1_std_core::authored_name_at(si.clone(), a) == "init".to_string())
+        });
+        let threaded = match init_arg.clone() {
+            Some(arg) => {
+                let value = crate::v1_std_core::arg_value(arg.clone());
+                match (*value.expr_data.clone()).clone() {
+                    crate::v1_std_core::ExprData::ExprVar {
+                        binding_kind: bk, ..
+                    } => {
+                        let name = crate::v1_std_core::expr_var_name_at(value.clone(), si.clone());
+                        record_var_use(
+                            accum.clone(),
+                            name,
+                            EdgeKind::Threaded,
+                            "fold_init".to_string(),
+                            bk.clone(),
+                            value.span.start.clone(),
+                            std::option::Option::None,
+                        )
+                    }
+                    _ => walk_expr(accum.clone(), value.clone(), false, si.clone()),
+                }
+            }
+            std::option::Option::None => accum.clone(),
+        };
+        args.iter()
+            .cloned()
+            .fold(threaded.clone(), |acc: Rc<UsageAccum>, a: Rc<Node>| {
+                if (crate::v1_std_core::authored_name_at(si.clone(), a.clone())
+                    == "init".to_string())
+                {
+                    acc
+                } else {
+                    walk_expr(
+                        acc,
+                        crate::v1_std_core::arg_value(a.clone()),
+                        false,
+                        si.clone(),
+                    )
+                }
+            })
+    }
+}
+
+pub fn walk_captures(
+    accum: Rc<UsageAccum>,
+    body: Rc<Node>,
+    site: String,
+    si: Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> Rc<UsageAccum> {
+    {
+        let inner = walk_expr(empty_usage_accum(), body, false, si);
+        Rc::new(v1_rt::map_keys(&inner.bindings.clone()))
+            .iter()
+            .cloned()
+            .fold(accum.clone(), |acc: Rc<UsageAccum>, name: String| {
+                record_use(
+                    acc,
+                    name.clone(),
+                    EdgeKind::Read,
+                    site.clone(),
+                    std::option::Option::None,
+                    0,
+                )
+            })
     }
 }
 
@@ -472,7 +519,7 @@ pub fn walk_expr(
                             crate::v1_std_core::field_access_field_at(texpr.clone(), si.clone());
                         record_var_use(
                             accum.clone(),
-                            vn.clone(),
+                            vn,
                             EdgeKind::Projected,
                             v1_rt::concat(".".to_string(), f.clone()),
                             bk.clone(),
@@ -494,64 +541,7 @@ pub fn walk_expr(
                     texpr.span.start.clone(),
                 );
                 if (fname.clone() == "fold".to_string()) {
-                    {
-                        let init_arg = crate::v1_std_core::find_child_named(
-                            texpr.clone(),
-                            "init".to_string(),
-                            si.clone(),
-                        );
-                        let threaded_accum = match init_arg.clone() {
-                            Some(ia) => {
-                                let ia_val = crate::v1_std_core::arg_value(ia.clone());
-                                match (*ia_val.expr_data.clone()).clone() {
-                                    crate::v1_std_core::ExprData::ExprVar {
-                                        binding_kind: bk,
-                                        ..
-                                    } => {
-                                        let vn = crate::v1_std_core::expr_var_name_at(
-                                            ia_val.clone(),
-                                            si.clone(),
-                                        );
-                                        record_var_use(
-                                            called.clone(),
-                                            vn.clone(),
-                                            EdgeKind::Threaded,
-                                            "fold_init".to_string(),
-                                            bk.clone(),
-                                            ia_val.span.start.clone(),
-                                            std::option::Option::None,
-                                        )
-                                    }
-                                    _ => {
-                                        walk_expr(called.clone(), ia_val.clone(), false, si.clone())
-                                    }
-                                }
-                            }
-                            std::option::Option::None => called.clone(),
-                        };
-                        let non_init = Rc::new({
-                            let mut __result = Vec::new();
-                            for a in texpr.children.clone().iter().cloned() {
-                                if (crate::v1_std_core::authored_name_at(si.clone(), a.clone())
-                                    != "init".to_string())
-                                {
-                                    __result.push(a);
-                                }
-                            }
-                            __result
-                        });
-                        non_init.iter().cloned().fold(
-                            threaded_accum.clone(),
-                            |acc: Rc<UsageAccum>, a: Rc<crate::v1_std_core::Node>| {
-                                walk_expr(
-                                    acc,
-                                    crate::v1_std_core::arg_value(a.clone()),
-                                    false,
-                                    si.clone(),
-                                )
-                            },
-                        )
-                    }
+                    walk_fold_arguments(called, texpr.children.clone(), si.clone())
                 } else {
                     texpr.children.clone().iter().cloned().fold(
                         called.clone(),
@@ -569,100 +559,21 @@ pub fn walk_expr(
                 let recv = crate::v1_std_core::method_receiver(texpr.clone());
                 let mc_args = crate::v1_std_core::method_arg_nodes(texpr.clone());
                 let mname = crate::v1_std_core::expr_method_name_at(texpr.clone(), si.clone());
+                let recv_accum = walk_expr(accum.clone(), recv, false, si.clone());
                 if (mname.clone() == "fold".to_string()) {
-                    {
-                        let recv_accum = walk_expr(accum.clone(), recv.clone(), false, si.clone());
-                        let init_arg = Rc::new({
-                            let mut __result = Vec::new();
-                            for a in mc_args.iter().cloned() {
-                                if (crate::v1_std_core::authored_name_at(si.clone(), a.clone())
-                                    == "init".to_string())
-                                {
-                                    __result.push(a);
-                                }
-                            }
-                            __result
-                        })
-                        .first()
-                        .cloned();
-                        let threaded_accum = match init_arg.clone() {
-                            Some(ia) => {
-                                let ia_val = crate::v1_std_core::arg_value(ia.clone());
-                                match (*ia_val.expr_data.clone()).clone() {
-                                    crate::v1_std_core::ExprData::ExprVar {
-                                        binding_kind: bk,
-                                        ..
-                                    } => {
-                                        let vn = crate::v1_std_core::expr_var_name_at(
-                                            ia_val.clone(),
-                                            si.clone(),
-                                        );
-                                        record_var_use(
-                                            recv_accum.clone(),
-                                            vn.clone(),
-                                            EdgeKind::Threaded,
-                                            "fold_init".to_string(),
-                                            bk.clone(),
-                                            ia_val.span.start.clone(),
-                                            std::option::Option::None,
-                                        )
-                                    }
-                                    _ => walk_expr(
-                                        recv_accum.clone(),
-                                        ia_val.clone(),
-                                        false,
-                                        si.clone(),
-                                    ),
-                                }
-                            }
-                            std::option::Option::None => recv_accum.clone(),
-                        };
-                        let non_init = Rc::new({
-                            let mut __result = Vec::new();
-                            for a in mc_args.iter().cloned() {
-                                if (crate::v1_std_core::authored_name_at(si.clone(), a.clone())
-                                    != "init".to_string())
-                                {
-                                    __result.push(a);
-                                }
-                            }
-                            __result
-                        });
-                        let walked = non_init.iter().cloned().fold(
-                            threaded_accum.clone(),
-                            |acc: Rc<UsageAccum>, a: Rc<Node>| {
-                                walk_expr(
-                                    acc,
-                                    crate::v1_std_core::arg_value(a.clone()),
-                                    false,
-                                    si.clone(),
-                                )
-                            },
-                        );
-                        Rc::new(UsageAccum {
-                            bindings: walked.bindings.clone(),
-                            fold_call_nodes: v1_rt::rc_list_push(
-                                walked.fold_call_nodes.clone(),
-                                texpr.clone(),
-                            ),
-                            touched: walked.touched.clone(),
-                        })
-                    }
+                    walk_fold_arguments(recv_accum, mc_args.clone(), si.clone())
                 } else {
-                    {
-                        let recv_accum = walk_expr(accum.clone(), recv.clone(), false, si.clone());
-                        mc_args.iter().cloned().fold(
-                            recv_accum.clone(),
-                            |acc: Rc<UsageAccum>, a: Rc<Node>| {
-                                walk_expr(
-                                    acc,
-                                    crate::v1_std_core::arg_value(a.clone()),
-                                    false,
-                                    si.clone(),
-                                )
-                            },
-                        )
-                    }
+                    mc_args.iter().cloned().fold(
+                        recv_accum.clone(),
+                        |acc: Rc<UsageAccum>, a: Rc<Node>| {
+                            walk_expr(
+                                acc,
+                                crate::v1_std_core::arg_value(a.clone()),
+                                false,
+                                si.clone(),
+                            )
+                        },
+                    )
                 }
             }
             crate::v1_std_core::ExprData::ExprMatch => {
@@ -761,63 +672,21 @@ pub fn walk_expr(
                     },
                 )
             }
-            crate::v1_std_core::ExprData::ExprLambda => {
-                let body = crate::v1_std_core::lambda_body(texpr.clone());
-                let inner = walk_expr(empty_usage_accum(), body.clone(), false, si.clone());
-                let binding_merged = Rc::new(v1_rt::map_values(&inner.bindings.clone()))
-                    .iter()
-                    .cloned()
-                    .fold(
-                        accum.clone(),
-                        |acc: Rc<UsageAccum>, usage: Rc<BindingUsage>| {
-                            record_use(
-                                acc,
-                                usage.name.clone(),
-                                EdgeKind::Read,
-                                "lambda-capture".to_string(),
-                                std::option::Option::None,
-                                0,
-                            )
-                        },
-                    );
-                Rc::new(UsageAccum {
-                    bindings: binding_merged.bindings.clone(),
-                    fold_call_nodes: v1_rt::concat(
-                        binding_merged.fold_call_nodes.clone(),
-                        inner.fold_call_nodes.clone(),
-                    ),
-                    touched: binding_merged.touched.clone(),
-                })
-            }
+            crate::v1_std_core::ExprData::ExprLambda => walk_captures(
+                accum.clone(),
+                crate::v1_std_core::lambda_body(texpr.clone()),
+                "lambda-capture".to_string(),
+                si.clone(),
+            ),
             crate::v1_std_core::ExprData::ExprForEach => {
                 let coll = crate::v1_std_core::foreach_collection(texpr.clone());
                 let coll_accum = walk_expr(accum.clone(), coll, false, si.clone());
-                let body = crate::v1_std_core::foreach_body(texpr.clone());
-                let inner = walk_expr(empty_usage_accum(), body.clone(), false, si.clone());
-                let binding_merged = Rc::new(v1_rt::map_values(&inner.bindings.clone()))
-                    .iter()
-                    .cloned()
-                    .fold(
-                        coll_accum.clone(),
-                        |acc: Rc<UsageAccum>, usage: Rc<BindingUsage>| {
-                            record_use(
-                                acc,
-                                usage.name.clone(),
-                                EdgeKind::Read,
-                                "foreach-capture".to_string(),
-                                std::option::Option::None,
-                                0,
-                            )
-                        },
-                    );
-                Rc::new(UsageAccum {
-                    bindings: binding_merged.bindings.clone(),
-                    fold_call_nodes: v1_rt::concat(
-                        binding_merged.fold_call_nodes.clone(),
-                        inner.fold_call_nodes.clone(),
-                    ),
-                    touched: binding_merged.touched.clone(),
-                })
+                walk_captures(
+                    coll_accum,
+                    crate::v1_std_core::foreach_body(texpr.clone()),
+                    "foreach-capture".to_string(),
+                    si.clone(),
+                )
             }
             _ => texpr.children.clone().iter().cloned().fold(
                 accum.clone(),
@@ -852,41 +721,32 @@ pub fn walk_call_argument(
 
 pub fn make_decision(usage: Rc<BindingUsage>) -> Rc<OwnershipDecision> {
     {
-        let sc = semantic_consumer_count(usage.clone());
-        if (sc.clone() == 1) {
-            {
-                let consumed_sites = Rc::new({
-                    let mut __result = Vec::new();
-                    for c in usage.consumers.clone().iter().cloned() {
-                        if match c.kind.clone() {
-                            crate::v1_compiler_ownership::EdgeKind::Consumed => true,
-                            _ => false,
-                        } {
-                            __result.push(c);
-                        }
-                    }
-                    __result
-                });
-                let site = match consumed_sites.clone().first().cloned() {
-                    Some(c) => c.site.clone(),
-                    std::option::Option::None => "unknown".to_string(),
-                };
-                Rc::new(OwnershipDecision::SoleOwner {
-                    binding: usage.name.clone(),
-                    site: site.clone(),
-                })
+        let consumed = Rc::new({
+            let mut __result = Vec::new();
+            for c in usage.consumers.clone().iter().cloned() {
+                if (c.kind.clone() == EdgeKind::Consumed) {
+                    __result.push(c);
+                }
             }
-        } else {
-            if (sc.clone() > 1) {
-                Rc::new(OwnershipDecision::Unclassified {
-                    binding: usage.name.clone(),
-                    reason: "consumed at more than one exit".to_string(),
-                })
-            } else {
-                Rc::new(OwnershipDecision::Unclassified {
-                    binding: usage.name.clone(),
-                    reason: "no consumers found".to_string(),
-                })
+            __result
+        });
+        match consumed.clone().first().cloned() {
+            std::option::Option::None => Rc::new(OwnershipDecision::Unclassified {
+                binding: usage.name.clone(),
+                reason: "no consumers found".to_string(),
+            }),
+            Some(edge) => {
+                if ((consumed.clone().len() as i64) == 1) {
+                    Rc::new(OwnershipDecision::SoleOwner {
+                        binding: usage.name.clone(),
+                        site: edge.site.clone(),
+                    })
+                } else {
+                    Rc::new(OwnershipDecision::Unclassified {
+                        binding: usage.name.clone(),
+                        reason: "consumed at more than one exit".to_string(),
+                    })
+                }
             }
         }
     }
@@ -899,9 +759,9 @@ pub fn is_owned_local(kind: Option<Rc<VarBindingKind>>) -> bool {
     }
 }
 
-pub fn whole_value_borrow_count(usage: Rc<BindingUsage>) -> i64 {
-    (Rc::new({
-        let mut __result = Vec::new();
+pub fn borrows_whole_value(usage: Rc<BindingUsage>) -> bool {
+    {
+        let mut __found = false;
         for c in usage.consumers.clone().iter().cloned() {
             if match c.kind.clone() {
                 crate::v1_compiler_ownership::EdgeKind::Read => true,
@@ -910,12 +770,12 @@ pub fn whole_value_borrow_count(usage: Rc<BindingUsage>) -> i64 {
                 crate::v1_compiler_ownership::EdgeKind::Invoked => true,
                 _ => false,
             } {
-                __result.push(c);
+                __found = true;
+                break;
             }
         }
-        __result
-    })
-    .len() as i64)
+        __found
+    }
 }
 
 pub fn moved_at_its_only_argument(usage: Rc<BindingUsage>) -> bool {
@@ -931,10 +791,7 @@ pub fn moved_at_its_only_argument(usage: Rc<BindingUsage>) -> bool {
     })
 }
 
-pub fn build_movable_set(
-    proof: Rc<OwnershipProof>,
-    param_names: Rc<BTreeSet<String>>,
-) -> Rc<BTreeSet<String>> {
+pub fn build_movable_set(proof: Rc<OwnershipProof>) -> Rc<BTreeSet<String>> {
     Rc::new({
         let mut __result = Vec::new();
         for usage in Rc::new(v1_rt::map_values(&proof.bindings.clone()))
@@ -944,9 +801,9 @@ pub fn build_movable_set(
             if ((match (*make_decision(usage.clone())).clone() {
                 crate::v1_compiler_ownership::OwnershipDecision::SoleOwner { .. } => true,
                 _ => false,
-            } && (whole_value_borrow_count(usage.clone()) == 0))
+            } && !borrows_whole_value(usage.clone()))
                 && (is_owned_local(usage.binding_kind.clone())
-                    || v1_rt::set_contains(&param_names, usage.name.clone())))
+                    || v1_rt::set_contains(&proof.param_names.clone(), usage.name.clone())))
             {
                 __result.push(usage);
             }
@@ -965,7 +822,6 @@ pub fn build_movable_set(
 
 pub fn build_moved_argument_occurrences(
     proof: Rc<OwnershipProof>,
-    param_names: Rc<BTreeSet<String>>,
     locals_admitted: bool,
 ) -> Rc<BTreeSet<i64>> {
     Rc::new({
@@ -976,7 +832,7 @@ pub fn build_moved_argument_occurrences(
         {
             if (moved_at_its_only_argument(usage.clone())
                 && ((locals_admitted.clone() && is_owned_local(usage.binding_kind.clone()))
-                    || v1_rt::set_contains(&param_names, usage.name.clone())))
+                    || v1_rt::set_contains(&proof.param_names.clone(), usage.name.clone())))
             {
                 __result.push(usage);
             }
@@ -1000,202 +856,6 @@ pub fn build_moved_argument_occurrences(
             )
         },
     )
-}
-
-pub fn build_read_only_params(
-    proof: Rc<OwnershipProof>,
-    param_names: Rc<BTreeSet<String>>,
-) -> Rc<BTreeSet<String>> {
-    Rc::new({
-        let mut __result = Vec::new();
-        for usage in Rc::new(v1_rt::map_values(&proof.bindings.clone()))
-            .iter()
-            .cloned()
-        {
-            if (((v1_rt::set_contains(&param_names, usage.name.clone())
-                && is_owned_local(usage.binding_kind.clone()))
-                && (binding_fan_out(usage.clone()) > 1))
-                && {
-                    let mut __all = true;
-                    for c in usage.consumers.clone().iter().cloned() {
-                        if !(match c.kind.clone() {
-                            crate::v1_compiler_ownership::EdgeKind::Read => true,
-                            crate::v1_compiler_ownership::EdgeKind::Projected => true,
-                            crate::v1_compiler_ownership::EdgeKind::Threaded => true,
-                            crate::v1_compiler_ownership::EdgeKind::PassedByValue => true,
-                            crate::v1_compiler_ownership::EdgeKind::Invoked => true,
-                            _ => false,
-                        }) {
-                            __all = false;
-                            break;
-                        }
-                    }
-                    __all
-                })
-            {
-                __result.push(usage);
-            }
-        }
-        __result
-    })
-    .iter()
-    .cloned()
-    .fold(
-        v1_rt::rc_empty_set::<String>(),
-        |acc: Rc<BTreeSet<String>>, usage: Rc<BindingUsage>| {
-            v1_rt::rc_set_insert(acc, usage.name.clone())
-        },
-    )
-}
-
-pub fn collect_callable_refs(
-    texpr: Rc<Node>,
-    si: Rc<HashMap<String, Rc<NewlineIndex>>>,
-) -> Rc<BTreeSet<String>> {
-    stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
-        match (*texpr.expr_data.clone()).clone() {
-            crate::v1_std_core::ExprData::ExprVar {
-                binding_kind: bk, ..
-            } => match bk.clone().as_deref().cloned() {
-                Some(crate::v1_std_core::VarBindingKind::FunctionValueBinding) => {
-                    let n = crate::v1_std_core::expr_var_name_at(texpr.clone(), si.clone());
-                    v1_rt::rc_set_insert(v1_rt::rc_empty_set::<_>(), n)
-                }
-                _ => v1_rt::rc_empty_set::<String>(),
-            },
-            crate::v1_std_core::ExprData::ExprLiteral { value: _, .. } => {
-                v1_rt::rc_empty_set::<String>()
-            }
-            crate::v1_std_core::ExprData::ExprElaboratedLiteral { .. } => {
-                v1_rt::rc_empty_set::<String>()
-            }
-            crate::v1_std_core::ExprData::ExprFieldAccess { .. } => collect_callable_refs(
-                crate::v1_std_core::field_access_base(texpr.clone()),
-                si.clone(),
-            ),
-            crate::v1_std_core::ExprData::ExprCall { .. } => {
-                texpr.children.clone().iter().cloned().fold(
-                    v1_rt::rc_empty_set::<String>(),
-                    |acc: Rc<BTreeSet<String>>, a: Rc<crate::v1_std_core::Node>| {
-                        v1_rt::rc_set_union(
-                            acc,
-                            collect_callable_refs(
-                                crate::v1_std_core::arg_value(a.clone()),
-                                si.clone(),
-                            ),
-                        )
-                    },
-                )
-            }
-            crate::v1_std_core::ExprData::ExprMethodCall {
-                method_semantics: _,
-                ..
-            } => {
-                let recv = collect_callable_refs(
-                    crate::v1_std_core::method_receiver(texpr.clone()),
-                    si.clone(),
-                );
-                crate::v1_std_core::method_arg_nodes(texpr.clone())
-                    .iter()
-                    .cloned()
-                    .fold(recv.clone(), |acc: Rc<BTreeSet<String>>, a: Rc<Node>| {
-                        v1_rt::rc_set_union(
-                            acc,
-                            collect_callable_refs(
-                                crate::v1_std_core::arg_value(a.clone()),
-                                si.clone(),
-                            ),
-                        )
-                    })
-            }
-            crate::v1_std_core::ExprData::ExprIf => {
-                let cond = collect_callable_refs(
-                    crate::v1_std_core::if_condition(texpr.clone()),
-                    si.clone(),
-                );
-                let then_br = collect_callable_refs(
-                    crate::v1_std_core::if_then_branch(texpr.clone()),
-                    si.clone(),
-                );
-                let else_br = match crate::v1_std_core::if_else_branch(texpr.clone()) {
-                    Some(eb) => collect_callable_refs(eb.clone(), si.clone()),
-                    std::option::Option::None => v1_rt::rc_empty_set::<String>(),
-                };
-                v1_rt::rc_set_union(v1_rt::rc_set_union(cond, then_br), else_br)
-            }
-            crate::v1_std_core::ExprData::ExprMatch => {
-                let scrut = collect_callable_refs(
-                    crate::v1_std_core::match_scrutinee(texpr.clone()),
-                    si.clone(),
-                );
-                crate::v1_std_core::match_arm_nodes(texpr.clone())
-                    .iter()
-                    .cloned()
-                    .fold(scrut.clone(), |acc: Rc<BTreeSet<String>>, arm: Rc<Node>| {
-                        v1_rt::rc_set_union(
-                            acc,
-                            collect_callable_refs(
-                                crate::v1_std_core::arm_body(arm.clone()),
-                                si.clone(),
-                            ),
-                        )
-                    })
-            }
-            crate::v1_std_core::ExprData::ExprLet => {
-                let val =
-                    collect_callable_refs(crate::v1_std_core::let_value(texpr.clone()), si.clone());
-                match crate::v1_std_core::let_body(texpr.clone()) {
-                    Some(lb) => {
-                        v1_rt::rc_set_union(val, collect_callable_refs(lb.clone(), si.clone()))
-                    }
-                    std::option::Option::None => val.clone(),
-                }
-            }
-            crate::v1_std_core::ExprData::ExprBlock => texpr.children.clone().iter().cloned().fold(
-                v1_rt::rc_empty_set::<String>(),
-                |acc: Rc<BTreeSet<String>>, child: Rc<crate::v1_std_core::Node>| {
-                    v1_rt::rc_set_union(acc, collect_callable_refs(child.clone(), si.clone()))
-                },
-            ),
-            crate::v1_std_core::ExprData::ExprReturn => {
-                match texpr.children.clone().first().cloned() {
-                    Some(child) => collect_callable_refs(child.clone(), si.clone()),
-                    std::option::Option::None => v1_rt::rc_empty_set::<String>(),
-                }
-            }
-            crate::v1_std_core::ExprData::ExprLambda => {
-                collect_callable_refs(crate::v1_std_core::lambda_body(texpr.clone()), si.clone())
-            }
-            crate::v1_std_core::ExprData::ExprForEach => {
-                let col = collect_callable_refs(
-                    crate::v1_std_core::foreach_collection(texpr.clone()),
-                    si.clone(),
-                );
-                v1_rt::rc_set_union(
-                    col,
-                    collect_callable_refs(
-                        crate::v1_std_core::foreach_body(texpr.clone()),
-                        si.clone(),
-                    ),
-                )
-            }
-            crate::v1_std_core::ExprData::ExprRecordLit { .. } => {
-                texpr.children.clone().iter().cloned().fold(
-                    v1_rt::rc_empty_set::<String>(),
-                    |acc: Rc<BTreeSet<String>>, field: Rc<crate::v1_std_core::Node>| {
-                        v1_rt::rc_set_union(
-                            acc,
-                            collect_callable_refs(
-                                crate::v1_std_core::arg_value(field.clone()),
-                                si.clone(),
-                            ),
-                        )
-                    },
-                )
-            }
-            _ => v1_rt::rc_empty_set::<String>(),
-        }
-    })
 }
 
 pub fn fold_terminal_expr(mut __tco_loop_body: Rc<Node>) -> Rc<Node> {
@@ -1347,53 +1007,26 @@ pub fn summarize_fold_acc_uses(
                     )
                 }
             }
-            crate::v1_std_core::ExprData::ExprLambda => {
-                let body_summary = summarize_fold_acc_uses(
-                    crate::v1_std_core::lambda_body(node.clone()),
-                    acc_name.clone(),
-                    si.clone(),
-                    true,
-                );
-                if (((body_summary.whole_acc_uses.clone() > 0)
-                    || ((body_summary.field_moves.clone().len() as i64) > 0))
-                    || body_summary.nested_acc_refs.clone())
-                {
-                    Rc::new(FoldAccUseSummary {
-                        whole_acc_uses: 0,
-                        field_moves: Rc::new(vec![]),
-                        nested_acc_refs: true,
-                    })
-                } else {
-                    empty_fold_acc_use_summary()
-                }
-            }
-            crate::v1_std_core::ExprData::ExprForEach => {
-                let coll_summary = summarize_fold_acc_uses(
+            crate::v1_std_core::ExprData::ExprLambda => summarize_fold_acc_uses(
+                crate::v1_std_core::lambda_body(node.clone()),
+                acc_name.clone(),
+                si.clone(),
+                true,
+            ),
+            crate::v1_std_core::ExprData::ExprForEach => merge_fold_acc_use_summaries(
+                summarize_fold_acc_uses(
                     crate::v1_std_core::foreach_collection(node.clone()),
                     acc_name.clone(),
                     si.clone(),
                     inside_nested.clone(),
-                );
-                let body_summary = summarize_fold_acc_uses(
+                ),
+                summarize_fold_acc_uses(
                     crate::v1_std_core::foreach_body(node.clone()),
                     acc_name.clone(),
                     si.clone(),
                     true,
-                );
-                let nested_summary = if (((body_summary.whole_acc_uses.clone() > 0)
-                    || ((body_summary.field_moves.clone().len() as i64) > 0))
-                    || body_summary.nested_acc_refs.clone())
-                {
-                    Rc::new(FoldAccUseSummary {
-                        whole_acc_uses: 0,
-                        field_moves: Rc::new(vec![]),
-                        nested_acc_refs: true,
-                    })
-                } else {
-                    empty_fold_acc_use_summary()
-                };
-                merge_fold_acc_use_summaries(coll_summary, nested_summary)
-            }
+                ),
+            ),
             _ => node.children.clone().iter().cloned().fold(
                 empty_fold_acc_use_summary(),
                 |acc: Rc<FoldAccUseSummary>, child: Rc<crate::v1_std_core::Node>| {
@@ -1412,79 +1045,39 @@ pub fn summarize_fold_acc_uses(
     })
 }
 
-pub fn fold_lambda_acc_use_summary(
-    lambda_node: Rc<Node>,
-    acc_name: String,
-    si: Rc<HashMap<String, Rc<NewlineIndex>>>,
-) -> Rc<FoldAccUseSummary> {
-    match (*lambda_node.expr_data.clone()).clone() {
-        crate::v1_std_core::ExprData::ExprLambda => summarize_fold_acc_uses(
-            crate::v1_std_core::lambda_body(lambda_node.clone()),
-            acc_name,
-            si,
-            false,
-        ),
-        _ => empty_fold_acc_use_summary(),
-    }
-}
-
-pub fn fold_body_constructs_acc_struct(
-    lambda_node: Rc<Node>,
-    acc_type_name: String,
-    si: Rc<HashMap<String, Rc<NewlineIndex>>>,
-) -> bool {
-    match (*lambda_node.expr_data.clone()).clone() {
-        crate::v1_std_core::ExprData::ExprLambda => {
-            let body = crate::v1_std_core::lambda_body(lambda_node.clone());
-            let terminal = fold_terminal_expr(body);
-            match (*terminal.expr_data.clone()).clone() {
-                crate::v1_std_core::ExprData::ExprRecordLit { parent_enum: _, .. } => {
-                    (crate::v1_std_core::authored_name_at(si, terminal.clone())
-                        == acc_type_name.clone())
-                }
-                _ => false,
-            }
+pub fn fold_body_safe_field_moves(summary: Rc<FoldAccUseSummary>) -> bool {
+    if (summary.nested_acc_refs.clone() || (summary.whole_acc_uses.clone() != 0)) {
+        false
+    } else {
+        {
+            let seen = summary.field_moves.clone().iter().cloned().fold(
+                v1_rt::rc_empty_map::<String, bool>(),
+                |acc: Rc<HashMap<String, bool>>, field: String| {
+                    v1_rt::rc_map_insert(acc, field.clone(), true)
+                },
+            );
+            ((Rc::new(v1_rt::map_keys(&seen)).len() as i64)
+                == (summary.field_moves.clone().len() as i64))
         }
-        _ => false,
     }
 }
 
-pub fn fold_body_safe_field_moves(
-    lambda_node: Rc<Node>,
-    acc_name: String,
-    si: Rc<HashMap<String, Rc<NewlineIndex>>>,
-) -> bool {
-    {
-        let summary = fold_lambda_acc_use_summary(lambda_node, acc_name, si);
-        let deduped = summary.field_moves.clone().iter().cloned().fold(
-            v1_rt::rc_empty_map::<String, bool>(),
-            |seen: Rc<HashMap<String, bool>>, field: String| {
-                v1_rt::rc_map_insert(seen, field.clone(), true)
-            },
-        );
-        ((!summary.nested_acc_refs.clone() && (summary.whole_acc_uses.clone() == 0))
-            && ((Rc::new(v1_rt::map_keys(&deduped)).len() as i64)
-                == (summary.field_moves.clone().len() as i64)))
-    }
+pub fn fold_body_consumes_acc_once(summary: Rc<FoldAccUseSummary>) -> bool {
+    ((!summary.nested_acc_refs.clone() && (summary.whole_acc_uses.clone() == 1))
+        && ((summary.field_moves.clone().len() as i64) == 0))
 }
 
-pub fn fold_body_consumes_acc_once(
-    lambda_node: Rc<Node>,
-    acc_name: String,
-    si: Rc<HashMap<String, Rc<NewlineIndex>>>,
-) -> bool {
-    {
-        let summary = fold_lambda_acc_use_summary(lambda_node, acc_name, si);
-        ((!summary.nested_acc_refs.clone() && (summary.whole_acc_uses.clone() == 1))
-            && ((summary.field_moves.clone().len() as i64) == 0))
-    }
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct FoldBranchUse {
+    pub summary: Rc<FoldAccUseSummary>,
+    pub moves_at_every_exit: bool,
 }
 
-pub fn fold_branch_ends_move_acc(
+pub fn fold_branch_use(
     node: Rc<Node>,
     acc_name: String,
     si: Rc<HashMap<String, Rc<NewlineIndex>>>,
-) -> bool {
+) -> Rc<FoldBranchUse> {
     stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
         match (*node.expr_data.clone()).clone() {
             crate::v1_std_core::ExprData::ExprIf => {
@@ -1494,130 +1087,116 @@ pub fn fold_branch_ends_move_acc(
                     si.clone(),
                     false,
                 );
-                let then_ok = fold_branch_ends_move_acc(
+                let yes = fold_branch_use(
                     crate::v1_std_core::if_then_branch(node.clone()),
                     acc_name.clone(),
                     si.clone(),
                 );
-                let else_ok = match crate::v1_std_core::if_else_branch(node.clone()) {
-                    Some(e) => fold_branch_ends_move_acc(e.clone(), acc_name.clone(), si.clone()),
-                    std::option::Option::None => false,
+                let no = match crate::v1_std_core::if_else_branch(node.clone()) {
+                    Some(e) => fold_branch_use(e.clone(), acc_name.clone(), si.clone()),
+                    std::option::Option::None => Rc::new(FoldBranchUse {
+                        summary: empty_fold_acc_use_summary(),
+                        moves_at_every_exit: false,
+                    }),
                 };
-                (((!cond.nested_acc_refs.clone() && (cond.whole_acc_uses.clone() == 0))
-                    && then_ok.clone())
-                    && else_ok.clone())
+                Rc::new(FoldBranchUse {
+                    summary: merge_fold_acc_use_summaries(
+                        cond.clone(),
+                        merge_fold_acc_use_summaries(yes.summary.clone(), no.summary.clone()),
+                    ),
+                    moves_at_every_exit: (((!cond.nested_acc_refs.clone()
+                        && (cond.whole_acc_uses.clone() == 0))
+                        && yes.moves_at_every_exit.clone())
+                        && no.moves_at_every_exit.clone()),
+                })
             }
             _ => {
-                let leaf =
+                let usage =
                     summarize_fold_acc_uses(node.clone(), acc_name.clone(), si.clone(), false);
-                ((!leaf.nested_acc_refs.clone() && (leaf.whole_acc_uses.clone() == 1))
-                    && ((leaf.field_moves.clone().len() as i64) == 0))
+                Rc::new(FoldBranchUse {
+                    summary: usage.clone(),
+                    moves_at_every_exit: fold_body_consumes_acc_once(usage.clone()),
+                })
             }
         }
     })
 }
 
-pub fn fold_body_branch_ends_move_acc(
-    lambda_node: Rc<Node>,
-    acc_name: String,
-    si: Rc<HashMap<String, Rc<NewlineIndex>>>,
-) -> bool {
-    match (*lambda_node.expr_data.clone()).clone() {
-        crate::v1_std_core::ExprData::ExprLambda => {
-            match (*crate::v1_std_core::lambda_body(lambda_node.clone())
-                .expr_data
-                .clone())
-            .clone()
-            {
-                crate::v1_std_core::ExprData::ExprIf => fold_branch_ends_move_acc(
-                    crate::v1_std_core::lambda_body(lambda_node.clone()),
-                    acc_name,
-                    si,
-                ),
-                _ => false,
-            }
-        }
-        _ => false,
-    }
-}
-
 pub fn analyze_single_fold(
-    method_call: Rc<Node>,
+    initial: Option<Rc<Node>>,
+    step: Option<Rc<Node>>,
     si: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> Rc<FoldAccUnwrapProof> {
     {
-        let args = crate::v1_std_core::method_arg_nodes(method_call.clone());
-        let init_arg_node = match args.clone().first().cloned() {
-            Some(a) => crate::v1_std_core::arg_value(a.clone()),
-            std::option::Option::None => method_call.clone(),
+        let acc_type_name = match initial.clone() {
+            Some(init) => match init.inferred.clone().as_deref().cloned() {
+                Some(crate::v1_std_core::InferredNode::Resolved { node: t, .. }) => {
+                    if (t.return_cardinality.clone() == crate::v1_std_core::Cardinality::Required) {
+                        crate::v1_std_core::authored_name_at(si.clone(), t.clone())
+                    } else {
+                        "".to_string()
+                    }
+                }
+                _ => "".to_string(),
+            },
+            std::option::Option::None => "".to_string(),
         };
-        let fold_lambda_node = match args.clone().get((1) as usize).cloned() {
-            Some(a) => crate::v1_std_core::arg_value(a.clone()),
-            std::option::Option::None => method_call.clone(),
-        };
-        let acc_param_name = match (*fold_lambda_node.expr_data.clone()).clone() {
-            crate::v1_std_core::ExprData::ExprLambda => {
-                match crate::v1_std_core::lambda_param_names_at(
-                    fold_lambda_node.clone(),
-                    si.clone(),
-                )
-                .first()
-                .cloned()
-                {
-                    Some(n) => n.clone(),
-                    std::option::Option::None => "".to_string(),
+        if (acc_type_name.clone() == "".to_string()) {
+            return Rc::new(FoldAccUnwrapProof::FoldAccRetained);
+        }
+        match step.clone() {
+            Some(lambda) => match (*lambda.expr_data.clone()).clone() {
+                crate::v1_std_core::ExprData::ExprLambda => {
+                    match crate::v1_std_core::lambda_param_names_at(lambda.clone(), si.clone())
+                        .first()
+                        .cloned()
+                    {
+                        Some(name) => fold_acc_proof(
+                            crate::v1_std_core::lambda_body(lambda.clone()),
+                            name.clone(),
+                            acc_type_name.clone(),
+                            si.clone(),
+                        ),
+                        std::option::Option::None => Rc::new(FoldAccUnwrapProof::FoldAccRetained),
+                    }
+                }
+                _ => Rc::new(FoldAccUnwrapProof::FoldAccRetained),
+            },
+            std::option::Option::None => Rc::new(FoldAccUnwrapProof::FoldAccRetained),
+        }
+    }
+}
+
+pub fn fold_acc_proof(
+    body: Rc<Node>,
+    name: String,
+    acc_type_name: String,
+    si: Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> Rc<FoldAccUnwrapProof> {
+    {
+        let branches = fold_branch_use(body.clone(), name.clone(), si.clone());
+        if (branches.moves_at_every_exit.clone()
+            || fold_body_consumes_acc_once(branches.summary.clone()))
+        {
+            Rc::new(FoldAccUnwrapProof::FoldAccMayMove { name: name.clone() })
+        } else {
+            {
+                let terminal = fold_terminal_expr(body.clone());
+                match (*terminal.expr_data.clone()).clone() {
+                    crate::v1_std_core::ExprData::ExprRecordLit { parent_enum: _, .. } => {
+                        if ((crate::v1_std_core::authored_name_at(si.clone(), terminal.clone())
+                            == acc_type_name.clone())
+                            && fold_body_safe_field_moves(branches.summary.clone()))
+                        {
+                            Rc::new(FoldAccUnwrapProof::FoldAccMayUnwrap { name: name.clone() })
+                        } else {
+                            Rc::new(FoldAccUnwrapProof::FoldAccRetained)
+                        }
+                    }
+                    _ => Rc::new(FoldAccUnwrapProof::FoldAccRetained),
                 }
             }
-            _ => "".to_string(),
-        };
-        let acc_type_name = match init_arg_node.inferred.clone().as_deref().cloned() {
-            Some(crate::v1_std_core::InferredNode::Resolved {
-                node: type_node, ..
-            }) => crate::v1_std_core::authored_name_at(si.clone(), type_node.clone()),
-            _ => "".to_string(),
-        };
-        let cond_required = match init_arg_node.inferred.clone().as_deref().cloned() {
-            Some(crate::v1_std_core::InferredNode::Resolved {
-                node: type_node, ..
-            }) => {
-                (type_node.return_cardinality.clone() == crate::v1_std_core::Cardinality::Required)
-            }
-            _ => false,
-        };
-        let cond_struct = fold_body_constructs_acc_struct(
-            fold_lambda_node.clone(),
-            acc_type_name.clone(),
-            si.clone(),
-        );
-        let cond_whole_acc = fold_body_consumes_acc_once(
-            fold_lambda_node.clone(),
-            acc_param_name.clone(),
-            si.clone(),
-        );
-        let cond_safe = fold_body_safe_field_moves(
-            fold_lambda_node.clone(),
-            acc_param_name.clone(),
-            si.clone(),
-        );
-        let cond_branch_ends = fold_body_branch_ends_move_acc(
-            fold_lambda_node.clone(),
-            acc_param_name.clone(),
-            si.clone(),
-        );
-        let eligible = ((cond_required.clone() && (acc_type_name.clone() != "".to_string()))
-            && (((cond_struct.clone() && cond_safe.clone()) || cond_whole_acc.clone())
-                || cond_branch_ends.clone()));
-        Rc::new(FoldAccUnwrapProof {
-            site_key: crate::v1_compiler_emit_core_support::to_string(
-                method_call.span.start.clone(),
-            ),
-            acc_param_name: acc_param_name.clone(),
-            acc_type_name: acc_type_name.clone(),
-            body_constructs_acc: cond_struct.clone(),
-            whole_acc_single_use: (cond_whole_acc.clone() || cond_branch_ends.clone()),
-            safe_field_moves: cond_safe.clone(),
-            eligible: eligible.clone(),
-        })
+        }
     }
 }
 
@@ -1680,122 +1259,105 @@ pub fn analyze_dying_base_sites(
     {
         let literals = terminal_record_literals(body.clone());
         if ((literals.clone().len() as i64) == 0) {
-            v1_rt::rc_empty_map::<String, String>()
-        } else {
-            params.iter().cloned().fold(
-                v1_rt::rc_empty_map::<String, String>(),
-                |found: Rc<HashMap<String, String>>, p: Rc<Node>| {
-                    let pname = crate::v1_std_core::authored_name_at(si.clone(), p.clone());
-                    let ptype = crate::v1_std_core::authored_name_at(
-                        si.clone(),
-                        crate::v1_std_core::param_node_type_expr(p.clone()),
-                    );
-                    let summary =
-                        summarize_fold_acc_uses(body.clone(), pname.clone(), si.clone(), false);
-                    if (((ptype.clone() == "".to_string()) || (summary.whole_acc_uses.clone() > 0))
-                        || summary.nested_acc_refs.clone())
-                    {
-                        found.clone()
-                    } else {
-                        Rc::new({
-                            let mut __result = Vec::new();
-                            for lit in literals.iter().cloned() {
-                                if (crate::v1_std_core::authored_name_at(si.clone(), lit.clone())
-                                    == ptype.clone())
-                                {
-                                    __result.push(lit);
-                                }
-                            }
-                            __result
-                        })
-                        .iter()
-                        .cloned()
-                        .fold(
-                            found.clone(),
-                            |acc: Rc<HashMap<String, String>>, lit: Rc<Node>| {
-                                v1_rt::rc_map_insert(
-                                    acc,
-                                    crate::v1_compiler_emit_core_support::to_string(
-                                        lit.span.start.clone(),
-                                    ),
-                                    pname.clone(),
-                                )
-                            },
-                        )
-                    }
-                },
-            )
+            return v1_rt::rc_empty_map::<_, _>();
         }
+        let positions = v1_rt::rc_empty_map::<String, Rc<Vec<i64>>>();
+        let sites = literals.iter().cloned().fold(
+            positions.clone(),
+            |acc: Rc<HashMap<String, Rc<Vec<i64>>>>, lit: Rc<Node>| {
+                let key = crate::v1_std_core::authored_name_at(si.clone(), lit.clone());
+                let previous = match v1_rt::map_get(&acc, key.clone()) {
+                    Some(xs) => xs.clone(),
+                    std::option::Option::None => Rc::new(vec![]),
+                };
+                v1_rt::rc_map_insert(
+                    acc.clone(),
+                    key.clone(),
+                    v1_rt::rc_list_push(previous.clone(), lit.span.start.clone()),
+                )
+            },
+        );
+        params.iter().cloned().fold(
+            v1_rt::rc_empty_map::<String, String>(),
+            |found: Rc<HashMap<String, String>>, p: Rc<Node>| {
+                let ptype = crate::v1_std_core::authored_name_at(
+                    si.clone(),
+                    crate::v1_std_core::param_node_type_expr(p.clone()),
+                );
+                if (ptype.clone() == "".to_string()) {
+                    found.clone()
+                } else {
+                    match v1_rt::map_get(&sites, ptype.clone()) {
+                        std::option::Option::None => found.clone(),
+                        Some(starts) => {
+                            let pname = crate::v1_std_core::authored_name_at(si.clone(), p.clone());
+                            let summary = summarize_fold_acc_uses(
+                                body.clone(),
+                                pname.clone(),
+                                si.clone(),
+                                false,
+                            );
+                            if ((summary.whole_acc_uses.clone() > 0)
+                                || summary.nested_acc_refs.clone())
+                            {
+                                found.clone()
+                            } else {
+                                starts.iter().cloned().fold(
+                                    found.clone(),
+                                    |acc: Rc<HashMap<String, String>>, start: i64| {
+                                        v1_rt::rc_map_insert(
+                                            acc,
+                                            crate::v1_compiler_emit_core_support::to_string(
+                                                start.clone(),
+                                            ),
+                                            pname.clone(),
+                                        )
+                                    },
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+        )
     }
 }
 
 pub fn analyze_ownership(
-    func_name: String,
-    params: Rc<Vec<Rc<Node>>>,
-    body: Rc<Node>,
-    si: Rc<HashMap<String, Rc<NewlineIndex>>>,
-) -> Rc<OwnershipProof> {
-    analyze_ownership_of_names(
-        func_name,
-        Rc::new({
-            let mut __result = Vec::new();
-            for p in params.iter().cloned() {
-                __result.push(crate::v1_std_core::authored_name_at(si.clone(), p.clone()));
-            }
-            __result
-        }),
-        body,
-        si.clone(),
-    )
-}
-
-pub fn analyze_ownership_of_names(
-    func_name: String,
     param_names: Rc<Vec<String>>,
     body: Rc<Node>,
     si: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> Rc<OwnershipProof> {
     {
-        let initial = param_names.iter().cloned().fold(
-            empty_usage_accum(),
-            |acc: Rc<UsageAccum>, p_name: String| {
+        let params = param_names.iter().cloned().fold(
+            Rc::new(OwnershipProof {
+                bindings: v1_rt::rc_empty_map::<String, Rc<BindingUsage>>(),
+                param_names: v1_rt::rc_empty_set::<String>(),
+            }),
+            |acc: Rc<OwnershipProof>, name: String| {
                 let acc = v1_rt::take_owned(acc);
-                Rc::new(UsageAccum {
+                Rc::new(OwnershipProof {
                     bindings: v1_rt::rc_map_insert(
                         acc.bindings,
-                        p_name.clone(),
+                        name.clone(),
                         Rc::new(BindingUsage {
-                            name: p_name.clone(),
+                            name: name.clone(),
                             binding_kind: std::option::Option::None,
                             consumers: Rc::new(vec![]),
                         }),
                     ),
-                    fold_call_nodes: acc.fold_call_nodes,
-                    touched: acc.touched,
+                    param_names: v1_rt::rc_set_insert(acc.param_names, name.clone()),
                 })
             },
         );
-        let result = walk_expr(initial, body, true, si.clone());
-        let binding_list = Rc::new(v1_rt::map_values(&result.bindings.clone()));
-        let decisions = Rc::new({
-            let mut __result = Vec::new();
-            for usage in binding_list.iter().cloned() {
-                __result.push(make_decision(usage.clone()));
-            }
-            __result
+        let initial = Rc::new(UsageAccum {
+            bindings: params.bindings.clone(),
+            touched: v1_rt::rc_empty_map::<String, bool>(),
         });
-        let fold_proofs = Rc::new({
-            let mut __result = Vec::new();
-            for n in result.fold_call_nodes.clone().iter().cloned() {
-                __result.push(analyze_single_fold(n.clone(), si.clone()));
-            }
-            __result
-        });
+        let result = walk_expr(initial, body, true, si);
         Rc::new(OwnershipProof {
-            func_name: func_name.clone(),
             bindings: result.bindings.clone(),
-            decisions: decisions.clone(),
-            fold_acc_unwrap: fold_proofs.clone(),
+            param_names: params.param_names.clone(),
         })
     }
 }

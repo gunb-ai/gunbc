@@ -109,7 +109,7 @@ fn sha256_hex(path: &Path) -> Result<String, AssemblyError> {
 /// (`gunbc.stage0.stage0_emitted_population_manifest`): `line_prefix ++ path`, joined by the separator.
 /// The split and the strip are not written here: the fold is
 /// `gunbc.stage0.stage0_emitted_population_manifest` `emitted_population_paths_from_manifest`, the
-/// same emitted reader `required_regen_host::generated_basenames_from_emit` calls, so the grammar of
+/// same emitted reader `required_regen_host::compile_stage0` calls, so the grammar of
 /// the artifact has ONE reader in the seed and a change to it moves the writer and every reader
 /// together or none of them (gunbc.design_argument::closed_grounded_substrate).
 ///

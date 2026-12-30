@@ -167,6 +167,15 @@ pub struct ResolvedGraph {
     pub diagnostics: Rc<Vec<Rc<crate::v1_std_core::ErrorNode>>>,
 }
 
+pub fn graph_source_indices(typed: Rc<ResolvedGraph>) -> Rc<HashMap<String, Rc<NewlineIndex>>> {
+    typed.modules.clone().iter().cloned().fold(
+        v1_rt::rc_empty_map::<String, Rc<NewlineIndex>>(),
+        |acc: Rc<HashMap<String, Rc<NewlineIndex>>>, m: Rc<TypedModule>| {
+            v1_rt::rc_map_merge(acc, m.type_env.source_indices.clone())
+        },
+    )
+}
+
 pub fn inferred_to_outputs(
     inferred: Option<Rc<InferredNode>>,
     span: Rc<SourceSpan>,

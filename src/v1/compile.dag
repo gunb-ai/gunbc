@@ -34,7 +34,6 @@ type PipelineResult {
   files: List<v1.std.core.TextFile>
   diagnostics: List<v1.std.core.ErrorNode>
   complexity: v1.compiler.complexity.ComplexityReport
-  ownership: List<v1.compiler.ownership.OwnershipProof>
   artifact_plan: v1.compiler.artifact.ArtifactPlan
   newline_indices: List<v1.std.core.NewlineIndex>
   emitted_edges: List<gunbc.rust_emitted_edge.EmittedEdge>
@@ -100,32 +99,18 @@ fn build_recursion_context(typed: v1.compiler.infer_items.ResolvedGraph) -> v1.c
   v1.compiler.complexity.RecursionContext {}
 }
 
-fn module_ownership_proofs(m: v1.compiler.infer_items.TypedModule) -> List<v1.compiler.ownership.OwnershipProof> {
-  m.items |> filter(item => item.body != Absent) |> map(item =>
-    v1.compiler.ownership.analyze_ownership(func_name: v1.std.core.authored_name_at(source_indices: m.type_env.source_indices, node: item), params: item.params, body: item.body.value, si: m.type_env.source_indices)
-  )
-}
-
-fn extract_ownership_proofs(typed: v1.compiler.infer_items.ResolvedGraph) -> List<v1.compiler.ownership.OwnershipProof> {
-  typed.modules
-    |> filter(m => m.items |> any(item => item.body != Absent))
-    |> flat_map(m => module_ownership_proofs(m: m))
-}
-
 type CompilePipelineOptions {
   analyze_complexity: Bool
-  analyze_ownership: Bool
   analyze_test_references: Bool
   analyze_equality_key_census: Bool
   declaration_scope: v1.compiler.infer.DeclarationScope
   program_source_closure: List<String>
 }
 
-type TestReferenceOccurrence {
-  module_name: String
-  referrer: String
-  target: String
-  span: std.types.SourceSpan
+type ModuleDeclarationKeys {
+  module: v1.compiler.infer_items.TypedModule
+  name: String
+  keys: Map<String, String>
 }
 
 fn test_reference_import_referrer() -> String {
@@ -134,14 +119,14 @@ fn test_reference_import_referrer() -> String {
 
 fn test_marked_declaration_keys(typed: v1.compiler.infer_items.ResolvedGraph, source_indices: Map<String, v1.std.core.NewlineIndex>) -> Map<String, Bool> {
   typed.modules |> fold(init: empty_map(), f: (acc, m) =>
-    m.items
-      |> filter(item => item.declaration_marker == v1.std.core.TestMarked)
-      |> fold(init: acc, f: (inner, item) =>
-        map_insert(inner, concat(v1.std.core.authored_name_at(source_indices: source_indices, node: m.module), ".", v1.std.core.authored_name_at(source_indices: source_indices, node: item)), true)
-      )
+    m.items |> fold(init: acc, f: (inner, item) =>
+      if item.declaration_marker == v1.std.core.TestMarked {
+        let module_name = v1.std.core.authored_name_at(source_indices: source_indices, node: m.module)
+        map_insert(inner, concat(module_name, ".", v1.std.core.authored_name_at(source_indices: source_indices, node: item)), true)
+      } else { inner }
+    )
   )
 }
-
 
 fn call_semantics_source_target(semantics: v1.std.core.CallSemantics?) -> String? {
   match semantics {
@@ -165,29 +150,33 @@ fn call_target_declaration_key(target: v1.std.core.CallTargetIdentity) -> String
   }
 }
 
-fn module_declaration_keys(m: v1.compiler.infer_items.TypedModule, module_name: String, source_indices: Map<String, v1.std.core.NewlineIndex>) -> Map<String, String> {
-  m.items |> fold(init: empty_map(), f: (acc, item) =>
-    map_insert(acc, v1.std.core.authored_name_at(source_indices: source_indices, node: item), concat(module_name, ".", v1.std.core.authored_name_at(source_indices: source_indices, node: item)))
+fn module_declaration_keys(m: v1.compiler.infer_items.TypedModule, source_indices: Map<String, v1.std.core.NewlineIndex>) -> ModuleDeclarationKeys {
+  let name = v1.std.core.authored_name_at(source_indices: source_indices, node: m.module)
+  let keys = m.items |> fold(init: empty_map(), f: (acc, item) =>
+    let local = v1.std.core.authored_name_at(source_indices: source_indices, node: item)
+    map_insert(acc, local, concat(name, ".", local))
   )
+  ModuleDeclarationKeys { module: m, name: name, keys: keys }
 }
 
-fn visible_declaration_keys(m: v1.compiler.infer_items.TypedModule, module_name: String, modules_by_name: Map<String, v1.compiler.infer_items.TypedModule>, source_indices: Map<String, v1.std.core.NewlineIndex>) -> Map<String, String> {
-  let wildcard = v1.std.core.module_imports(n: m.module)
-    |> filter(imp => v1.std.core.import_is_all(n: imp))
-    |> fold(init: empty_map(), f: (acc, imp) =>
-      match map_get(modules_by_name, v1.std.core.authored_name_at(source_indices: source_indices, node: imp)) {
-        Present { value: tm } => map_merge(acc, module_declaration_keys(m: tm, module_name: v1.std.core.authored_name_at(source_indices: source_indices, node: imp), source_indices: source_indices))
+fn visible_declaration_keys(imports: List<v1.std.core.Node>, locals: Map<String, String>, by_module: Map<String, Map<String, String>>, source_indices: Map<String, v1.std.core.NewlineIndex>) -> Map<String, String> {
+  let wildcard = imports |> fold(init: empty_map(), f: (acc, imp) =>
+    if !v1.std.core.import_is_all(n: imp) { acc } else {
+      match map_get(by_module, v1.std.core.authored_name_at(source_indices: source_indices, node: imp)) {
+        Present { value: keys } => map_merge(acc, keys)
         Absent => acc
       }
-    )
-  let named = v1.std.core.module_imports(n: m.module)
-    |> filter(imp => !v1.std.core.import_is_all(n: imp))
-    |> fold(init: wildcard, f: (acc, imp) =>
+    }
+  )
+  let named = imports |> fold(init: wildcard, f: (acc, imp) =>
+    if v1.std.core.import_is_all(n: imp) { acc } else {
+      let owner = v1.std.core.authored_name_at(source_indices: source_indices, node: imp)
       v1.std.core.import_specific_names_at(n: imp, source_indices: source_indices) |> fold(init: acc, f: (inner, name) =>
-        map_insert(inner, name, concat(v1.std.core.authored_name_at(source_indices: source_indices, node: imp), ".", name))
+        map_insert(inner, name, concat(owner, ".", name))
       )
-    )
-  map_merge(named, module_declaration_keys(m: m, module_name: module_name, source_indices: source_indices))
+    }
+  )
+  map_merge(named, locals)
 }
 
 fn function_value_target(texpr: v1.std.core.Node, visible: Map<String, String>, source_indices: Map<String, v1.std.core.NewlineIndex>) -> String? {
@@ -246,16 +235,16 @@ fn dotted_reference_text(texpr: v1.std.core.Node, source_indices: Map<String, v1
   }
 }
 
-fn test_references_in_expr(module_name: String, referrer: String, texpr: v1.std.core.Node, test_keys: Map<String, Bool>, visible: Map<String, String>, source_indices: Map<String, v1.std.core.NewlineIndex>) -> List<TestReferenceOccurrence> {
+fn test_references_in_expr(module_name: String, referrer: String, texpr: v1.std.core.Node, test_keys: Map<String, Bool>, visible: Map<String, String>, source_indices: Map<String, v1.std.core.NewlineIndex>) -> List<v1.std.core.ErrorNode> {
   let here = match function_value_target(texpr: texpr, visible: visible, source_indices: source_indices) {
     Present { value: key } =>
-      if map_contains_key(test_keys, key) { [TestReferenceOccurrence { module_name: module_name, referrer: referrer, target: key, span: texpr.span }] } else { [] }
+      if map_contains_key(test_keys, key) { [test_reference_occurrence_diag(module_name: module_name, referrer: referrer, target: key, span: texpr.span)] } else { [] }
     Absent => []
   }
   concat(here, texpr.children |> flat_map(child => test_references_in_expr(module_name: module_name, referrer: referrer, texpr: child, test_keys: test_keys, visible: visible, source_indices: source_indices)))
 }
 
-fn declaration_test_references(item: v1.std.core.Node, module_name: String, test_keys: Map<String, Bool>, visible: Map<String, String>, source_indices: Map<String, v1.std.core.NewlineIndex>) -> List<TestReferenceOccurrence> {
+fn declaration_test_references(item: v1.std.core.Node, module_name: String, test_keys: Map<String, Bool>, visible: Map<String, String>, source_indices: Map<String, v1.std.core.NewlineIndex>) -> List<v1.std.core.ErrorNode> {
   let referrer = v1.std.core.authored_name_at(source_indices: source_indices, node: item)
   let in_body = match item.body {
     Present { value: body } => test_references_in_expr(module_name: module_name, referrer: referrer, texpr: body, test_keys: test_keys, visible: visible, source_indices: source_indices)
@@ -266,37 +255,41 @@ fn declaration_test_references(item: v1.std.core.Node, module_name: String, test
   concat(in_body, in_params, in_children)
 }
 
-fn module_test_references(m: v1.compiler.infer_items.TypedModule, modules_by_name: Map<String, v1.compiler.infer_items.TypedModule>, test_keys: Map<String, Bool>, source_indices: Map<String, v1.std.core.NewlineIndex>) -> List<TestReferenceOccurrence> {
-  let module_name = v1.std.core.authored_name_at(source_indices: source_indices, node: m.module)
-  let visible = visible_declaration_keys(m: m, module_name: module_name, modules_by_name: modules_by_name, source_indices: source_indices)
-  let decl_refs = m.items |> flat_map(item => declaration_test_references(item: item, module_name: module_name, test_keys: test_keys, visible: visible, source_indices: source_indices))
-  let member_refs = v1.std.core.module_imports(n: m.module) |> flat_map(imp =>
-    v1.std.core.import_specific_names_at(n: imp, source_indices: source_indices)
-      |> map(name => concat(v1.std.core.authored_name_at(source_indices: source_indices, node: imp), ".", name))
-      |> filter(key => map_contains_key(test_keys, key))
-      |> map(key => TestReferenceOccurrence { module_name: module_name, referrer: test_reference_import_referrer(), target: key, span: imp.span })
+fn module_test_references(decls: ModuleDeclarationKeys, by_module: Map<String, Map<String, String>>, test_keys: Map<String, Bool>, source_indices: Map<String, v1.std.core.NewlineIndex>) -> List<v1.std.core.ErrorNode> {
+  let imports = v1.std.core.module_imports(n: decls.module.module)
+  let visible = visible_declaration_keys(imports: imports, locals: decls.keys, by_module: by_module, source_indices: source_indices)
+  let decl_refs = decls.module.items |> flat_map(item => declaration_test_references(item: item, module_name: decls.name, test_keys: test_keys, visible: visible, source_indices: source_indices))
+  let member_refs = imports |> flat_map(imp =>
+    let owner = v1.std.core.authored_name_at(source_indices: source_indices, node: imp)
+    v1.std.core.import_specific_names_at(n: imp, source_indices: source_indices) |> flat_map(name =>
+      let key = concat(owner, ".", name)
+      if map_contains_key(test_keys, key) {
+        [test_reference_occurrence_diag(module_name: decls.name, referrer: test_reference_import_referrer(), target: key, span: imp.span)]
+      } else { [] }
+    )
   )
   concat(decl_refs, member_refs)
 }
 
-fn test_reference_occurrence_diag(o: TestReferenceOccurrence) -> v1.std.core.ErrorNode {
-  v1.std.core.make_error_node(diagnostic: v1.std.core.TestCodeReferenced { referrer: concat(o.module_name, ".", o.referrer), target: o.target, span: o.span }, module_name: o.module_name)
+fn test_reference_occurrence_diag(module_name: String, referrer: String, target: String, span: std.types.SourceSpan) -> v1.std.core.ErrorNode {
+  v1.std.core.make_error_node(diagnostic: v1.std.core.TestCodeReferenced { referrer: concat(module_name, ".", referrer), target: target, span: span }, module_name: module_name)
 }
 
 fn test_reference_diagnostics(typed: v1.compiler.infer_items.ResolvedGraph, source_indices: Map<String, v1.std.core.NewlineIndex>) -> List<v1.std.core.ErrorNode> {
   let test_keys = test_marked_declaration_keys(typed: typed, source_indices: source_indices)
-  let modules_by_name = typed.modules |> fold(init: empty_map(), f: (acc, m) => map_insert(acc, v1.std.core.authored_name_at(source_indices: source_indices, node: m.module), m))
-  typed.modules
-    |> flat_map(m => module_test_references(m: m, modules_by_name: modules_by_name, test_keys: test_keys, source_indices: source_indices))
-    |> map(o => test_reference_occurrence_diag(o: o))
+  if map_is_empty(test_keys) { [] } else {
+    let modules = typed.modules |> map(m => module_declaration_keys(m: m, source_indices: source_indices))
+    let by_module = modules |> fold(init: empty_map(), f: (acc, m) => map_insert(acc, m.name, m.keys))
+    modules |> flat_map(m => module_test_references(decls: m, by_module: by_module, test_keys: test_keys, source_indices: source_indices))
+  }
 }
 
 fn default_compile_pipeline_options() -> CompilePipelineOptions {
-  CompilePipelineOptions { analyze_complexity: false, analyze_ownership: true, analyze_test_references: true, analyze_equality_key_census: true, declaration_scope: v1.compiler.infer.EveryDeclaration, program_source_closure: [] }
+  CompilePipelineOptions { analyze_complexity: false, analyze_test_references: true, analyze_equality_key_census: true, declaration_scope: v1.compiler.infer.EveryDeclaration, program_source_closure: [] }
 }
 
 fn run_settle_compile_options(scope: v1.compiler.infer.DeclarationScope) -> CompilePipelineOptions {
-  CompilePipelineOptions { analyze_complexity: false, analyze_ownership: false, analyze_test_references: false, analyze_equality_key_census: false, declaration_scope: scope, program_source_closure: [] }
+  CompilePipelineOptions { analyze_complexity: false, analyze_test_references: false, analyze_equality_key_census: false, declaration_scope: scope, program_source_closure: [] }
 }
 
 fn run_complexity_analysis(typed: v1.compiler.infer_items.ResolvedGraph, source_indices: Map<String, v1.std.core.NewlineIndex>) -> v1.compiler.complexity.ComplexityReport {
@@ -419,10 +412,6 @@ fn dag_emit_check_node_refs(node: v1.std.core.Node, node_ids: v1.compiler.dag_co
 
 fn dag_emit_ref_errors(order: List<v1.std.core.Node>, node_ids: v1.compiler.dag_collect_support.DagNodeIds) -> List<v1.std.core.ErrorNode> {
   order |> flat_map(n => dag_emit_check_node_refs(node: n, node_ids: node_ids))
-}
-
-fn dag_graph_source_indices(typed: v1.compiler.infer_items.ResolvedGraph) -> Map<String, v1.std.core.NewlineIndex> {
-  typed.modules |> fold(init: empty_map(), f: (acc, m) => map_merge(acc, m.type_env.source_indices))
 }
 
 fn serialize_node_ref(node: v1.std.core.Node, node_ids: v1.compiler.dag_collect_support.DagNodeIds) -> String {
@@ -994,7 +983,7 @@ fn emit_dag_artifact(typed: v1.compiler.infer_items.ResolvedGraph) -> v1.compile
   if ref_errors |> count > 0 {
     return v1.compiler.emit_core_support.EmitResult { files: [], diagnostics: ref_errors, emitted_edges: [], rust_crates: [] }
   }
-  let source_indices = dag_graph_source_indices(typed: typed)
+  let source_indices = v1.compiler.infer_items.graph_source_indices(typed: typed)
   let nodes_json = serialize_dag_nodes_table(order: order, source_indices: source_indices, node_ids: node_ids)
   let modules_json = typed.modules |> map(m => serialize_typed_module(module: m, node_ids: node_ids)) |> join(separator: ", ")
   let diagnostics_json = typed.diagnostics |> map(d => serialize_diagnostic(diagnostic: d)) |> join(separator: ", ")
@@ -1331,11 +1320,18 @@ fn compile_sources(sources: List<SourceFile>, target: v1.compiler.artifact.Rende
   )
 }
 
-fn compile_sources_selected(sources: List<SourceFile>, target: v1.compiler.artifact.RenderTarget, selection: v1.compiler.artifact.RustModuleRenderSelection, partition_rows: List<gunbc.stage0.stage0_crate_partition_generated.GeneratedPartitionCrateRow>) -> PipelineResult {
+fn compile_stage0_sources(sources: List<SourceFile>, partition_rows: List<gunbc.stage0.stage0_crate_partition_generated.GeneratedPartitionCrateRow>) -> PipelineResult {
+  let options = CompilePipelineOptions {
+    analyze_complexity: false,
+    analyze_test_references: true,
+    analyze_equality_key_census: false,
+    declaration_scope: v1.compiler.infer.EveryDeclaration,
+    program_source_closure: []
+  }
   emit_resolved_for_target_selected(
-    resolved: compile_to_resolved_with_options(sources: sources, options: default_compile_pipeline_options()),
-    target: target,
-    selection: selection,
+    resolved: compile_to_resolved_with_options(sources: sources, options: options),
+    target: v1.compiler.artifact.Rust,
+    selection: v1.compiler.artifact.RenderEveryModule,
     partition_rows: partition_rows,
     output_form: v1.compiler.artifact.StandaloneAssembly
   )
@@ -1394,7 +1390,6 @@ type ResolvedPipelineResult {
   provider_demands: List<std.generated_provider.GeneratedProviderDemand>
   source_indices: Map<String, v1.std.core.NewlineIndex>
   complexity: v1.compiler.complexity.ComplexityReport
-  ownership: List<v1.compiler.ownership.OwnershipProof>
   newline_indices: List<v1.std.core.NewlineIndex>
 }
 
@@ -1427,7 +1422,6 @@ fn compile_frontend_reusing(frontend: FrontendResult, options: CompilePipelineOp
         provider_demands: [],
         source_indices: frontend.source_indices,
         complexity: v1.compiler.complexity.empty_complexity_report(),
-        ownership: [],
         newline_indices: newline_indices
       }
     Present { value: graph } => {
@@ -1450,14 +1444,13 @@ fn compile_frontend_reusing(frontend: FrontendResult, options: CompilePipelineOp
         []
       }
       let all_diags = concat(typed_diags, complexity_diags)
-      let ownership = if options.analyze_ownership { extract_ownership_proofs(typed: typed) } else { [] }
       let test_reference_diags =
         if options.analyze_test_references {
           test_reference_diagnostics(typed: typed, source_indices: source_indices)
         } else {
           []
         }
-      let declarations = v1.compiler.infer.build_emit_declarations(modules: typed.modules, registry: typed.item_registry)
+      let declarations = v1.compiler.infer.build_emit_declarations(modules: typed.modules, registry: typed.item_registry, leaf_owners: typed.item_leaf_owner_modules)
       let ambiguous_leaf_diags = v1.compiler.emit_rust.ambiguous_leaf_value_ref_diagnostics(typed: typed, refs: declarations.value_refs, source_indices: source_indices)
       let _ = trace_mark("compile.analyses.done")
       ResolvedPipelineResult {
@@ -1467,7 +1460,6 @@ fn compile_frontend_reusing(frontend: FrontendResult, options: CompilePipelineOp
         provider_demands: std.generated_provider.group_provider_demands(demands: concat(pass.provider_demands, v1.compiler.emit_rust.native_ingress_program_provider_demands(modules: typed.modules))),
         source_indices: source_indices,
         complexity: complexity,
-        ownership: ownership,
         newline_indices: newline_indices
       }
     }
@@ -1501,7 +1493,6 @@ fn emit_resolved_for_target_selected(resolved: ResolvedPipelineResult, target: v
         files: [],
         diagnostics: resolved.diagnostics,
         complexity: resolved.complexity,
-        ownership: resolved.ownership,
         artifact_plan: empty_artifact_plan(),
         source_indices: resolved.source_indices,
         newline_indices: resolved.newline_indices,
@@ -1531,7 +1522,6 @@ fn emit_resolved_for_target_selected(resolved: ResolvedPipelineResult, target: v
         files: final_files,
         diagnostics: concat(resolved.diagnostics, emit_diags),
         complexity: resolved.complexity,
-        ownership: resolved.ownership,
         artifact_plan: artifact_plan,
         source_indices: resolved.source_indices,
         newline_indices: resolved.newline_indices,

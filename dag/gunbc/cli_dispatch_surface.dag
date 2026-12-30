@@ -222,14 +222,10 @@ fn cli_remote_build_host_option_field() -> String {
 
 fn cli_remote_build_host_pin_doc() -> std.types.List<String> {
   [
-    "Pin a remote request -- a //test/claim pattern, a declared-operation label",
-    "such as //gunbc/instruments:clippy, or a `gunbc compile` check -- to one",
-    "remote-build host. The remote client reads the pin",
-    "(gunbc.compute.remote_build remote_build_host_pin): a dispatch-roster",
-    "host is pinned, an admitted measuring host is pinned as measuring, and any",
-    "other name refuses with the roster. Without it the client walks the roster.",
-    "Refused where the request runs here: --local, --wet, --record,",
-    "--fixture-store or --output-dir.",
+    "Pin a claim, declared operation (//gunbc/instruments:clippy), or `gunbc compile` check",
+    "to a remote host. The client uses remote_build_host_pin to check the name",
+    "and lists admitted hosts on failure. Omit to let it choose.",
+    "Local requests, including --output-dir, cannot take a pin.",
   ]
 }
 
@@ -278,18 +274,18 @@ fn cli_claim_label_forms() -> std.types.List<CliClaimLabelForm> {
   [
     CliClaimLabelForm { example: "//test/claim/<module>:<test_fn>", meaning: "one claim" },
     CliClaimLabelForm { example: "//test/claim/<module>:all", meaning: "every claim of one module" },
-    CliClaimLabelForm { example: "//test/claim/<dir>/...", meaning: "the module at `<dir>` and every module beneath it" },
-    CliClaimLabelForm { example: "//test/claim/<module>", meaning: "the one claim named like the module's last segment" },
+    CliClaimLabelForm { example: "//test/claim/<dir>/...", meaning: "claims in and under a module" },
+    CliClaimLabelForm { example: "//test/claim/<module>", meaning: "the claim named after the last path segment" },
   ]
 }
 
 fn cli_claim_label_forms_doc() -> std.types.List<String> {
   concat(
-    cli_claim_label_forms() |> map(f => join(["`", f.example, "`: ", f.meaning, ";"], "")),
+    cli_claim_label_forms() |> map(f => join(["`", f.example, "`: ", f.meaning], "")),
     [
-      "`<module>` is the declared module path after test.claim with `.` written `/`",
-      "(module test.claim.a.b_witness is `//test/claim/a/b_witness:all`), never the",
-      "storage path: `//dag/test/claim:<file>` is refused.",
+      "Use the declared module path after test.claim, replacing dots with slashes.",
+      "For test.claim.a.b_witness use `//test/claim/a/b_witness:all`.",
+      "A storage path like `//dag/test/claim:<file>` is refused.",
     ],
   )
 }
@@ -366,6 +362,24 @@ fn cli_test_placement(
           CliTestRefused { reason: "--dry-run mocks all service calls, and dispatching a //test/claim batch to a remote-build serving host is itself one (ssh, bundle, host walk): a mocked dispatch observes nothing and would report the mock as a verdict. Pass --local to run this hermetic batch here, or drop --dry-run to dispatch it" }
         } else { CliTestRemote }
       }
+  }
+}
+
+data cli_run_variant: String = "Run"
+data cli_run_source_roots_field: String = "source_roots"
+data cli_target_patterns_field: String = "operands"
+
+fn cli_run_source_roots() -> CliOptionRow {
+  CliOptionRow {
+    field: cli_run_source_roots_field,
+    long: "source-root",
+    value: CliTextValue { text_default: none },
+    arity: CliRepeated,
+    doc: [
+      "Search this source root. Repeat for each root, in order.",
+      "For claims this replaces the default pair (dag, src/v2)."
+    ],
+    emission: CarriedByGeneratedDispatch
   }
 }
 
@@ -472,18 +486,11 @@ fn gunbc_cli_subcommands() -> std.types.List<CliSubcommandRow> {
     },
     CliSubcommandRow {
       verb: "run",
-      variant: "Run",
-      doc: ["Run a .dag function or the entry's native CLI program"],
+      variant: cli_run_variant,
+      doc: ["Run functions, a native CLI entry, or named targets"],
       operands: [],
       options: [
-        CliOptionRow {
-          field: "source_roots",
-          long: "source-root",
-          value: CliTextValue { text_default: none },
-          arity: CliRepeated,
-          doc: ["Source root directories (searched recursively for .dag files)"],
-          emission: CarriedByGeneratedDispatch
-        },
+        cli_run_source_roots(),
         CliOptionRow {
           field: "native",
           long: "native",
@@ -502,11 +509,7 @@ fn gunbc_cli_subcommands() -> std.types.List<CliSubcommandRow> {
           long: "function",
           value: CliTextValue { text_default: none },
           arity: CliRepeated,
-          doc: [
-            "Entry function to execute, repeatable: every named function runs in ONE process over",
-            "ONE load of the entry's closure, in the order given. Absent, an ordinary run executes",
-            "`main`. Claims are not executed by this verb: the `gunbc test` route is the one claim entrypoint."
-          ],
+          doc: ["Execute these functions in order over one load. Defaults to main."],
           emission: CarriedByGeneratedDispatch
         },
         CliOptionRow {
@@ -514,10 +517,7 @@ fn gunbc_cli_subcommands() -> std.types.List<CliSubcommandRow> {
           long: "entry",
           value: CliTextValue { text_default: none },
           arity: CliAtMostOne,
-          doc: [
-            "Entry `.dag` file: load only this module and its transitive imports",
-            "(not every file under --source-root). Required for scoped TestClaim runs."
-          ],
+          doc: ["Load this .dag entry for a function or native CLI request"],
           emission: CarriedByGeneratedDispatch
         },
         CliOptionRow {
@@ -752,25 +752,16 @@ fn gunbc_cli_subcommands() -> std.types.List<CliSubcommandRow> {
     CliSubcommandRow {
       verb: "test",
       variant: "Test",
-      doc: [
-        "Run a target named by an absolute label or a bazel-style target PATTERN, and",
-        "report the standing its own producer answers in. An exact label routes to",
-        "its bound producer. Under `//test/claim` patterns mean what they mean in",
-        "bazel: `//pkg:all` runs one module's claims and `//pkg/...` runs it and every",
-        "module beneath it. Outside it a set form runs only through the native test",
-        "route, or is refused with status 2.",
-        "A form the pattern grammar does not admit, or an unbound or unknown target,",
-        "refuses rather than reporting a pass."
-      ],
+      doc: ["Run named targets. Unknown targets and unsupported patterns exit with status 2."],
       operands: [
         CliOperandRow {
-          field: "operands",
+          field: cli_target_patterns_field,
           placeholder: "TARGET_PATTERN",
           value: CliTargetPatternOperand {},
           arity: CliOneOrMoreOperands {},
-          doc: concat(concat(["Names of the claims to run:"], cli_claim_label_forms_doc()), [
-            "Several operands run exactly the claims they denote, together in ONE process;",
-            "an identity two operands both denote is selected once.",
+          doc: concat(concat(["Select claims by module and function name."], cli_claim_label_forms_doc()), [
+            "A remote batch sends each pattern separately from one client.",
+            "A local batch runs each claim once even if patterns overlap.",
           ]),
           emission: CarriedByGeneratedDispatch
         }
@@ -782,8 +773,7 @@ fn gunbc_cli_subcommands() -> std.types.List<CliSubcommandRow> {
           value: CliToggleValue {},
           arity: CliRequired {},
           doc: [
-            "Hermetic execution (the default): no clock, entropy, random, wall time,",
-            "host tool or ambient state reaches a claim.",
+            "Run without ambient state, clocks, randomness or host tools (default).",
           ],
           emission: CarriedByGeneratedDispatch
         },
@@ -793,8 +783,7 @@ fn gunbc_cli_subcommands() -> std.types.List<CliSubcommandRow> {
           value: CliToggleValue {},
           arity: CliRequired {},
           doc: [
-            "Wet execution: the claim may read the ambient checkout, git and host state",
-            "through the host prelude's own admission. Conflicts with --hermetic.",
+            "Allow admitted checkout, git and host reads. Conflicts with --hermetic and --record.",
           ],
           emission: CarriedByGeneratedDispatch
         },
@@ -804,8 +793,7 @@ fn gunbc_cli_subcommands() -> std.types.List<CliSubcommandRow> {
           value: CliToggleValue {},
           arity: CliRequired {},
           doc: [
-            "Record mode: host tool calls run wet and are written to --fixture-store.",
-            "Requires --fixture-store.",
+            "Run real host calls and record them. Requires --fixture-store.",
           ],
           emission: CarriedByGeneratedDispatch
         },
@@ -815,31 +803,18 @@ fn gunbc_cli_subcommands() -> std.types.List<CliSubcommandRow> {
           value: CliTextValue { text_default: none },
           arity: CliAtMostOne {},
           doc: [
-            "Fixture-store directory for --record and replay; refused outside record mode.",
+            "Use with --record to write fixtures or --hermetic to replay them.",
           ],
           emission: CarriedByGeneratedDispatch
         },
-        CliOptionRow {
-          field: "source_roots",
-          long: "source-root",
-          value: CliTextValue { text_default: none },
-          arity: CliRepeated {},
-          doc: [
-            "Claim corpus root. Replaces the default pair (dag, src/v2) when given; repeat",
-            "once per root the request spans. Claim-route only: a route that cannot",
-            "honour the corpus it is asked to read refuses rather than reading the default.",
-          ],
-          emission: CarriedByGeneratedDispatch
-        },
+        cli_run_source_roots(),
         CliOptionRow {
           field: "eval_step_standing",
           long: "eval-step-standing",
           value: CliToggleValue {},
           arity: CliRequired {},
           doc: [
-            "Judge each held claim's eval steps by the required floor's step standing for",
-            "its identity, read from the corpus, and print the standing on its line.",
-            "Claim-route only.",
+            "Report each held claim's evaluation steps against its required floor.",
           ],
           emission: CarriedByGeneratedDispatch
         },
@@ -849,13 +824,10 @@ fn gunbc_cli_subcommands() -> std.types.List<CliSubcommandRow> {
           value: CliToggleValue {},
           arity: CliRequired {},
           doc: [
-            "Run here instead of on a remote-build serving host. Without it, //test/claim",
-            "targets and declared-operation labels (//gunbc/instruments:clippy) run",
-            "remotely by default and refuse when remote does not serve them; nothing",
-            "runs here in their place. Also local: --wet, --record, a run under",
-            "GITHUB_ACTIONS=true, under GUNBC_WORKSPACE_ROOT (a served or deployed unit),",
-            "or GUNBC_TEST_ROUTE=local. A declared-operation label refuses here: no",
-            "local-provider entry admits a declared row yet.",
+            "Run claims here. Claims and declared operations default to remote execution,",
+            "with no local fallback. --wet, --record, --fixture-store, GITHUB_ACTIONS=true,",
+            "GUNBC_WORKSPACE_ROOT and GUNBC_TEST_ROUTE=local also select local execution.",
+            "Declared operations require a remote host.",
           ],
           emission: CarriedByGeneratedDispatch
         },

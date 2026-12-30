@@ -307,11 +307,12 @@ fn prepare_programs(roots: &[String], paths: &[String]) -> Status {
             source_indices,
             super::execution_mode_for(None, false, true),
         );
-        if crate::v1_interpreter::declared_parameter_names(&ctx, &pair[1]).is_none() {
-            eprintln!("prepare-programs: {} has no function {}", pair[0], pair[1]);
-            return Err(ExitCode::FAILURE);
-        }
-        Ok(())
+        super::command_function_designations(&ctx, &pair[0], &pair[1..])
+            .map(|_| ())
+            .map_err(|cause| {
+                eprintln!("prepare-programs: {cause}");
+                ExitCode::FAILURE
+            })
     };
     // A hit is already a verified readback. Only a subsequent resolve can write
     // and evict it. Retain keys, never multiple live graphs, and recheck the
@@ -404,49 +405,43 @@ fn write_inputs(path: &str) -> Status {
     }
 }
 
-fn partition_boundary(emit_partition_crates_write: bool) -> Status {
-    let outcome = crate::cli_run::run_partition_crate_boundary(emit_partition_crates_write);
-    match &outcome {
-        crate::cli_run::PartitionCrateBoundaryOutcome::CarrierRefused { cause } => {
+fn partition_boundary(write: bool) -> Status {
+    use super::{
+        run_partition_crate_boundary, BoundaryFileDisposition, PartitionCrateBoundaryOutcome,
+    };
+    use crate::gunbc_stage0_stage0_emitted_population_manifest::partition_boundary_report_schema;
+
+    match run_partition_crate_boundary(write) {
+        PartitionCrateBoundaryOutcome::CarrierRefused { cause } => {
             eprintln!("emit-partition-crates: CarrierRefused cause={cause}");
             Err(ExitCode::from(1))
         }
-        crate::cli_run::PartitionCrateBoundaryOutcome::Rendered { files, written } => {
-            for file in files {
+        PartitionCrateBoundaryOutcome::Rendered { files, written } => {
+            let mut divergent = Vec::new();
+            for file in &files {
                 eprintln!(
                     "emit-partition-crates: {} {}",
-                    file.disposition().name(),
+                    file.disposition.name(),
                     file.path
                 );
+                if file.disposition != BoundaryFileDisposition::Matches {
+                    divergent.push(&file.path);
+                }
             }
             eprintln!(
                 "emit-partition-crates: rendered={} written={} mode={}",
                 files.len(),
-                written.len(),
-                if emit_partition_crates_write {
-                    "write"
-                } else {
-                    "read-only"
-                }
+                written,
+                if write { "write" } else { "read-only" }
             );
-            // A READ-ONLY RUN THAT FOUND DRIFT EXITS NONZERO; the write form is what closes
-            // it. Exiting zero here would make the producer's own entry point disagree with
-            // the phase that names it as the remedy.
-            let unresolved = outcome.divergent().len();
-            // THE TYPED REPORT, on stdout: callers read the drifted population from here and
-            // never from the diagnostic lines above.
             println!(
                 "{}",
                 serde_json::json!({
-                    "schema": "gunbc.partition_boundary_report.v1",
-                    "divergent": outcome
-                        .divergent()
-                        .iter()
-                        .map(|f| f.path.clone())
-                        .collect::<Vec<_>>(),
+                    "schema": partition_boundary_report_schema(),
+                    "divergent": divergent,
                 })
             );
-            if emit_partition_crates_write || unresolved == 0 {
+            if write || divergent.is_empty() {
                 Ok(ExitCode::SUCCESS)
             } else {
                 Err(ExitCode::from(1))

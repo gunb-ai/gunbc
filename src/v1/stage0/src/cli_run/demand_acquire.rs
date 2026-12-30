@@ -287,10 +287,9 @@ fn read_set_record_acquired(out: Option<String>, kind: &str, path: &str, listing
 /// refused -- before any interpreter effect or listener is created. run's own downstream gate (on
 /// `graph.diagnostics` alone) cannot see the front-end / normalize diags; this wrapper must.
 ///
-/// The run-settle option set (complexity / ownership / test-reference off) keeps run's diagnostic set
-/// and cost equal to the loop it replaces: run's consumer reads no ownership facts and no complexity
-/// report, and the interpreter does not enforce the test-reference gate (a `test` declaration is
-/// entered only by the witness runner), so none of the three may be added to a run.
+/// Run consumes neither the complexity report nor the advisory equality census.
+/// The interpreter enters test declarations through the witness runner and
+/// does not enforce the compile route's test-reference gate.
 #[allow(clippy::type_complexity)]
 pub fn resolve_entry_graph_demand_acquired(
     source_roots: &[String],

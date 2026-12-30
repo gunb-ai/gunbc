@@ -17,6 +17,42 @@ pub fn emitted_population_manifest_basename() -> String {
     CACHED.with(|c: &String| c.clone())
 }
 
+pub fn generated_roster_basename() -> String {
+    thread_local! {
+        static CACHED: String = {
+            "generated.txt".to_string()
+        };
+    }
+    CACHED.with(|c: &String| c.clone())
+}
+
+pub fn partition_roster_basename() -> String {
+    thread_local! {
+        static CACHED: String = {
+            "partition.txt".to_string()
+        };
+    }
+    CACHED.with(|c: &String| c.clone())
+}
+
+pub fn partition_unavailable_basename() -> String {
+    thread_local! {
+        static CACHED: String = {
+            "partition-unavailable.txt".to_string()
+        };
+    }
+    CACHED.with(|c: &String| c.clone())
+}
+
+pub fn partition_boundary_report_schema() -> String {
+    thread_local! {
+        static CACHED: String = {
+            "gunbc.partition_boundary_report.v1".to_string()
+        };
+    }
+    CACHED.with(|c: &String| c.clone())
+}
+
 pub fn self_host_frontier_verdict_passed_word() -> String {
     thread_local! {
         static CACHED: String = {

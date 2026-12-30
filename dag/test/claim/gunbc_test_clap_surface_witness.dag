@@ -164,3 +164,29 @@ test fn a_package_wide_all_runs_the_package_on_the_route() -> Bool {
     std.algebra.string_contains(s: result.stdout, pattern: "run_verdict_exit_status_fixture:verdict_success HELD") &&
     std.algebra.string_contains(s: result.stderr, pattern: "1 claim(s): 1 held")
 }
+
+test fn only_run_offers_an_entry_but_both_accept_named_targets() -> Bool {
+  let root = extdeps.git.inspect.git.Inspect.Toplevel().path
+  let bin = concat(extdeps.rust.cargo.cargo_default_release_dir(build_root: root), "/gunbc")
+  let run_help = extdeps.gunbc.gunbc.WitnessBin.Run(workdir: root, bin_path: bin, args: ["run", "--help"])
+  let test_help = extdeps.gunbc.gunbc.WitnessBin.Run(workdir: root, bin_path: bin, args: ["test", "--help"])
+  run_help.exit_code == 0 && test_help.exit_code == 0
+    && all(["--entry", "--function", "--native", "--arg"], flag =>
+      std.algebra.string_contains(s: run_help.stdout, pattern: flag)
+        && !std.algebra.string_contains(s: test_help.stdout, pattern: flag))
+    && all(["TARGET_PATTERN", "--source-root", "--hermetic", "--fixture-store", "--host"], word =>
+      std.algebra.string_contains(s: run_help.stdout, pattern: word)
+        && std.algebra.string_contains(s: test_help.stdout, pattern: word))
+}
+
+test fn a_target_never_runs_as_an_entry_or_accepts_entry_arguments() -> Bool {
+  let root = extdeps.git.inspect.git.Inspect.Toplevel().path
+  let bin = concat(extdeps.rust.cargo.cargo_default_release_dir(build_root: root), "/gunbc")
+  let mixed = extdeps.gunbc.gunbc.WitnessBin.Run(
+    workdir: root, bin_path: bin, args: ["run", "--entry", "missing.dag", clap_fixture_label()]
+  )
+  let no_target = extdeps.gunbc.gunbc.WitnessBin.Run(workdir: root, bin_path: bin, args: ["test", "--hermetic"])
+  mixed.exit_code == 2 && std.algebra.string_contains(s: mixed.stderr, pattern: "--entry")
+    && std.algebra.string_contains(s: mixed.stderr, pattern: "TARGET_PATTERN")
+    && no_target.exit_code == 2 && std.algebra.string_contains(s: no_target.stderr, pattern: "TARGET_PATTERN")
+}

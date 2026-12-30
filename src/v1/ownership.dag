@@ -1,8 +1,6 @@
 module v1.compiler.ownership
 
 
-
-
 type EdgeKind = Consumed | Read | Threaded | Projected | PassedByValue | Invoked
 
 type EdgeClassification {
@@ -18,27 +16,19 @@ type BindingUsage {
   consumers: List<EdgeClassification>
 }
 
-fn semantic_consumer_count(usage: BindingUsage) -> Int {
-  usage.consumers |> filter(c => match c.kind { Consumed => true, _ => false }) |> count
-}
-
 fn binding_fan_out(usage: BindingUsage) -> Int {
-  usage.consumers |> filter(c => match c.kind { Threaded => false, Invoked => false, _ => true }) |> count
+  usage.consumers |> fold(init: 0, f: (total, edge) =>
+    match edge.kind { Threaded => total  Invoked => total  _ => total + 1 })
 }
 
 type OwnershipDecision
   = SoleOwner { binding: String, site: String }
   | Unclassified { binding: String, reason: String }
 
-type FoldAccUnwrapProof {
-  site_key: String
-  acc_param_name: String
-  acc_type_name: String
-  body_constructs_acc: Bool
-  whole_acc_single_use: Bool
-  safe_field_moves: Bool
-  eligible: Bool
-}
+type FoldAccUnwrapProof
+  = FoldAccRetained
+  | FoldAccMayMove { name: String }
+  | FoldAccMayUnwrap { name: String }
 
 type FoldAccUseSummary {
   whole_acc_uses: Int
@@ -47,20 +37,17 @@ type FoldAccUseSummary {
 }
 
 type OwnershipProof {
-  func_name: String
   bindings: Map<String, BindingUsage>
-  decisions: List<OwnershipDecision>
-  fold_acc_unwrap: List<FoldAccUnwrapProof>
+  param_names: Set<String>
 }
 
 type UsageAccum {
   bindings: Map<String, BindingUsage>
-  fold_call_nodes: List<v1.std.core.Node>
-  touched: List<String>
+  touched: Map<String, Bool>
 }
 
 fn empty_usage_accum() -> UsageAccum {
-  UsageAccum { bindings: empty_map(), fold_call_nodes: [], touched: [] }
+  UsageAccum { bindings: empty_map(), touched: empty_map() }
 }
 
 fn record_use(accum: UsageAccum, name: String, kind: EdgeKind, site: String, binding_kind: v1.std.core.VarBindingKind?, span_start: Int) -> UsageAccum {
@@ -81,8 +68,7 @@ fn record_use_at(accum: UsageAccum, name: String, kind: EdgeKind, site: String, 
   }
   UsageAccum {
     bindings: map_insert(accum.bindings, name, updated),
-    fold_call_nodes: accum.fold_call_nodes,
-    touched: list_push(accum.touched, name)
+    touched: map_insert(accum.touched, name, true)
   }
 }
 
@@ -103,19 +89,41 @@ fn record_var_use(accum: UsageAccum, name: String, kind: EdgeKind, site: String,
   }
 }
 
+type BranchRead {
+  kind: EdgeKind
+  site: String
+  span_start: Int
+}
+
+fn branch_read(edge: EdgeClassification) -> BranchRead? {
+  let read = match edge.kind { Read => true, PassedByValue => true, Invoked => true, _ => false }
+  if read {
+    Present { value: BranchRead { kind: edge.kind, site: edge.site, span_start: edge.span_start } }
+  } else { none }
+}
+
+fn branch_reads(usage: BindingUsage) -> Map<BranchRead, Bool> {
+  usage.consumers |> fold(init: empty_map(), f: (acc, edge) =>
+    match branch_read(edge: edge) {
+      Present { value: read } => map_insert(acc, read, true)
+      Absent => acc
+    }
+  )
+}
+
 fn max_usage_by_fan_out(a: BindingUsage, b: BindingUsage) -> BindingUsage {
   let b_is_larger = binding_fan_out(usage: b) > binding_fan_out(usage: a)
   let selected = if b_is_larger { b } else { a }
   let other = if b_is_larger { a } else { b }
+  let reads = branch_reads(usage: selected)
   let missing_reads = other.consumers |> filter(edge =>
-    match edge.kind {
-      Read => selected.consumers |> any(existing => existing.kind == Read && existing.span_start == edge.span_start && existing.site == edge.site) == false
-      PassedByValue => selected.consumers |> any(existing => existing.kind == PassedByValue && existing.span_start == edge.span_start && existing.site == edge.site) == false
-      Invoked => selected.consumers |> any(existing => existing.kind == Invoked && existing.span_start == edge.span_start && existing.site == edge.site) == false
-      _ => false
+    match branch_read(edge: edge) {
+      Present { value: read } => !map_contains_key(reads, read)
+      Absent => false
     }
   )
-  BindingUsage { name: selected.name, binding_kind: selected.binding_kind, consumers: concat(selected.consumers, missing_reads) }
+  if count(missing_reads) == 0 { selected }
+  else { with(selected, { consumers: concat(selected.consumers, missing_reads) }) }
 }
 
 fn map_usage_merge_at(base: Map<String, BindingUsage>, key: String, new_val: BindingUsage) -> Map<String, BindingUsage> {
@@ -126,26 +134,48 @@ fn map_usage_merge_at(base: Map<String, BindingUsage>, key: String, new_val: Bin
 }
 
 fn branch_seed(from: UsageAccum) -> UsageAccum {
-  UsageAccum { bindings: from.bindings, fold_call_nodes: from.fold_call_nodes, touched: [] }
+  UsageAccum { bindings: from.bindings, touched: empty_map() }
 }
 
 fn merge_branch_usages(base: UsageAccum, branches: List<UsageAccum>) -> UsageAccum {
   let binding_merged = branches |> fold(init: base.bindings, f: (merged, branch) =>
-    branch.touched |> fold(init: merged, f: (acc, name) =>
+    map_keys(branch.touched) |> fold(init: merged, f: (acc, name) =>
       match map_get(branch.bindings, name) {
         Present { value: usage } => map_usage_merge_at(base: acc, key: name, new_val: usage)
         Absent => acc
       }
     )
   )
-  let touched_merged = branches |> fold(init: base.touched, f: (acc, branch) => concat(acc, branch.touched))
-  let base_fold_count = base.fold_call_nodes |> count
-  let branch_fold_nodes = branches |> flat_map(b => b.fold_call_nodes |> skip(base_fold_count))
   UsageAccum {
     bindings: binding_merged,
-    fold_call_nodes: base.fold_call_nodes |> concat(branch_fold_nodes),
-    touched: touched_merged
+    touched: branches |> fold(init: base.touched, f: (acc, branch) => map_merge(acc, branch.touched))
   }
+}
+
+fn walk_fold_arguments(accum: UsageAccum, args: List<v1.std.core.Node>, si: Map<String, v1.std.core.NewlineIndex>) -> UsageAccum {
+  let init_arg = std.algebra.list_find_first(xs: args, predicate: fn(a) { v1.std.core.authored_name_at(source_indices: si, node: a) == "init" })
+  let threaded = match init_arg {
+    Present { value: arg } =>
+      let value = v1.std.core.arg_value(n: arg)
+      match value.expr_data {
+        v1.std.core.ExprVar { binding_kind: bk } =>
+          let name = v1.std.core.expr_var_name_at(texpr: value, source_indices: si)
+          record_var_use(accum: accum, name: name, kind: Threaded, site: "fold_init", binding_kind: bk, span_start: value.span.start, occurrence: none)
+        _ => walk_expr(accum: accum, texpr: value, in_tail: false, si: si)
+      }
+    Absent => accum
+  }
+  args |> fold(init: threaded, f: (acc, a) =>
+    if v1.std.core.authored_name_at(source_indices: si, node: a) == "init" { acc }
+    else { walk_expr(accum: acc, texpr: v1.std.core.arg_value(n: a), in_tail: false, si: si) }
+  )
+}
+
+fn walk_captures(accum: UsageAccum, body: v1.std.core.Node, site: String, si: Map<String, v1.std.core.NewlineIndex>) -> UsageAccum {
+  let inner = walk_expr(accum: empty_usage_accum(), texpr: body, in_tail: false, si: si)
+  map_keys(inner.bindings) |> fold(init: accum, f: (acc, name) =>
+    record_use(accum: acc, name: name, kind: Read, site: site, binding_kind: none, span_start: 0)
+  )
 }
 
 fn walk_expr(accum: UsageAccum, texpr: v1.std.core.Node, in_tail: Bool, si: Map<String, v1.std.core.NewlineIndex>) -> UsageAccum {
@@ -175,22 +205,7 @@ fn walk_expr(accum: UsageAccum, texpr: v1.std.core.Node, in_tail: Bool, si: Map<
       let fname = v1.std.core.expr_call_func_at(texpr: texpr, source_indices: si)
       let called = record_use(accum: accum, name: fname, kind: Invoked, site: "callee", binding_kind: none, span_start: texpr.span.start)
       if fname == "fold" {
-        let init_arg = v1.std.core.find_child_named(n: texpr, name: "init", source_indices: si)
-        let threaded_accum = match init_arg {
-          Present { value: ia } =>
-            let ia_val = v1.std.core.arg_value(n: ia)
-            match ia_val.expr_data {
-              v1.std.core.ExprVar { binding_kind: bk } =>
-                let vn = v1.std.core.expr_var_name_at(texpr: ia_val, source_indices: si)
-                record_var_use(accum: called, name: vn, kind: Threaded, site: "fold_init", binding_kind: bk, span_start: ia_val.span.start, occurrence: none)
-              _ => walk_expr(accum: called, texpr: ia_val, in_tail: false, si: si)
-            }
-          Absent => called
-        }
-        let non_init = texpr.children |> filter(a => v1.std.core.authored_name_at(source_indices: si, node: a) != "init")
-        non_init |> fold(init: threaded_accum, f: (acc, a) =>
-          walk_expr(accum: acc, texpr: v1.std.core.arg_value(n: a), in_tail: false, si: si)
-        )
+        walk_fold_arguments(accum: called, args: texpr.children, si: si)
       } else {
         texpr.children |> fold(init: called, f: (acc, a) =>
           walk_call_argument(accum: acc, arg: v1.std.core.arg_value(n: a), si: si)
@@ -201,27 +216,10 @@ fn walk_expr(accum: UsageAccum, texpr: v1.std.core.Node, in_tail: Bool, si: Map<
       let recv = v1.std.core.method_receiver(texpr: texpr)
       let mc_args = v1.std.core.method_arg_nodes(texpr: texpr)
       let mname = v1.std.core.expr_method_name_at(texpr: texpr, source_indices: si)
+      let recv_accum = walk_expr(accum: accum, texpr: recv, in_tail: false, si: si)
       if mname == "fold" {
-        let recv_accum = walk_expr(accum: accum, texpr: recv, in_tail: false, si: si)
-        let init_arg = mc_args |> filter(a => v1.std.core.authored_name_at(source_indices: si, node: a) == "init") |> first
-        let threaded_accum = match init_arg {
-          Present { value: ia } =>
-            let ia_val = v1.std.core.arg_value(n: ia)
-            match ia_val.expr_data {
-              v1.std.core.ExprVar { binding_kind: bk } =>
-                let vn = v1.std.core.expr_var_name_at(texpr: ia_val, source_indices: si)
-                record_var_use(accum: recv_accum, name: vn, kind: Threaded, site: "fold_init", binding_kind: bk, span_start: ia_val.span.start, occurrence: none)
-              _ => walk_expr(accum: recv_accum, texpr: ia_val, in_tail: false, si: si)
-            }
-          Absent => recv_accum
-        }
-        let non_init = mc_args |> filter(a => v1.std.core.authored_name_at(source_indices: si, node: a) != "init")
-        let walked = non_init |> fold(init: threaded_accum, f: (acc, a) =>
-          walk_expr(accum: acc, texpr: v1.std.core.arg_value(n: a), in_tail: false, si: si)
-        )
-        UsageAccum { bindings: walked.bindings, fold_call_nodes: list_push(walked.fold_call_nodes, texpr), touched: walked.touched }
+        walk_fold_arguments(accum: recv_accum, args: mc_args, si: si)
       } else {
-        let recv_accum = walk_expr(accum: accum, texpr: recv, in_tail: false, si: si)
         mc_args |> fold(init: recv_accum, f: (acc, a) =>
           walk_expr(accum: acc, texpr: v1.std.core.arg_value(n: a), in_tail: false, si: si)
         )
@@ -280,22 +278,12 @@ fn walk_expr(accum: UsageAccum, texpr: v1.std.core.Node, in_tail: Bool, si: Map<
       )
 
     v1.std.core.ExprLambda =>
-      let body = v1.std.core.lambda_body(texpr: texpr)
-      let inner = walk_expr(accum: empty_usage_accum(), texpr: body, in_tail: false, si: si)
-      let binding_merged = inner.bindings |> map_values |> fold(init: accum, f: (acc, usage) =>
-        record_use(accum: acc, name: usage.name, kind: Read, site: "lambda-capture", binding_kind: none, span_start: 0)
-      )
-      UsageAccum { bindings: binding_merged.bindings, fold_call_nodes: binding_merged.fold_call_nodes |> concat(inner.fold_call_nodes), touched: binding_merged.touched }
+      walk_captures(accum: accum, body: v1.std.core.lambda_body(texpr: texpr), site: "lambda-capture", si: si)
 
     v1.std.core.ExprForEach =>
       let coll = v1.std.core.foreach_collection(texpr: texpr)
       let coll_accum = walk_expr(accum: accum, texpr: coll, in_tail: false, si: si)
-      let body = v1.std.core.foreach_body(texpr: texpr)
-      let inner = walk_expr(accum: empty_usage_accum(), texpr: body, in_tail: false, si: si)
-      let binding_merged = inner.bindings |> map_values |> fold(init: coll_accum, f: (acc, usage) =>
-        record_use(accum: acc, name: usage.name, kind: Read, site: "foreach-capture", binding_kind: none, span_start: 0)
-      )
-      UsageAccum { bindings: binding_merged.bindings, fold_call_nodes: binding_merged.fold_call_nodes |> concat(inner.fold_call_nodes), touched: binding_merged.touched }
+      walk_captures(accum: coll_accum, body: v1.std.core.foreach_body(texpr: texpr), site: "foreach-capture", si: si)
 
     _ =>
       texpr.children |> fold(init: accum, f: (acc, child) =>
@@ -313,21 +301,15 @@ fn walk_call_argument(accum: UsageAccum, arg: v1.std.core.Node, si: Map<String, 
 }
 
 fn make_decision(usage: BindingUsage) -> OwnershipDecision {
-  let sc = semantic_consumer_count(usage: usage)
-  if sc == 1 {
-    let consumed_sites = usage.consumers
-      |> filter(c => match c.kind { Consumed => true, _ => false })
-    let site = match consumed_sites |> first {
-      Present { value: c } => c.site
-      Absent => "unknown"
-    }
-    SoleOwner { binding: usage.name, site: site }
-  } else {
-    if sc > 1 {
-      Unclassified { binding: usage.name, reason: "consumed at more than one exit" }
-    } else {
-      Unclassified { binding: usage.name, reason: "no consumers found" }
-    }
+  let consumed = usage.consumers |> filter(c => c.kind == Consumed)
+  match consumed |> first {
+    Absent => Unclassified { binding: usage.name, reason: "no consumers found" }
+    Present { value: edge } =>
+      if count(consumed) == 1 {
+        SoleOwner { binding: usage.name, site: edge.site }
+      } else {
+        Unclassified { binding: usage.name, reason: "consumed at more than one exit" }
+      }
   }
 }
 
@@ -338,107 +320,33 @@ fn is_owned_local(kind: v1.std.core.VarBindingKind?) -> Bool {
   }
 }
 
-fn whole_value_borrow_count(usage: BindingUsage) -> Int {
-  usage.consumers |> filter(c => match c.kind { Read => true, Threaded => true, PassedByValue => true, Invoked => true, _ => false }) |> count
+fn borrows_whole_value(usage: BindingUsage) -> Bool {
+  usage.consumers |> any(c => match c.kind { Read => true, Threaded => true, PassedByValue => true, Invoked => true, _ => false })
 }
 
 fn moved_at_its_only_argument(usage: BindingUsage) -> Bool {
   (usage.consumers |> count) == 1 && usage.consumers |> all(c => c.kind == PassedByValue)
 }
 
-fn build_movable_set(proof: OwnershipProof, param_names: Set<String>) -> Set<String> {
+fn build_movable_set(proof: OwnershipProof) -> Set<String> {
   proof.bindings |> map_values
     |> filter(usage =>
       (match make_decision(usage: usage) { SoleOwner { binding: _, site: _ } => true, _ => false })
-      && whole_value_borrow_count(usage: usage) == 0
-      && (is_owned_local(kind: usage.binding_kind) || set_contains(param_names, usage.name)))
+      && !borrows_whole_value(usage: usage)
+      && (is_owned_local(kind: usage.binding_kind) || set_contains(proof.param_names, usage.name)))
     |> fold(init: empty_set(), f: (acc, usage) => set_insert(acc, usage.name))
 }
 
-fn build_moved_argument_occurrences(proof: OwnershipProof, param_names: Set<String>, locals_admitted: Bool) -> Set<Int> {
+fn build_moved_argument_occurrences(proof: OwnershipProof, locals_admitted: Bool) -> Set<Int> {
   proof.bindings |> map_values
     |> filter(usage => moved_at_its_only_argument(usage: usage)
-      && ((locals_admitted && is_owned_local(kind: usage.binding_kind)) || set_contains(param_names, usage.name)))
+      && ((locals_admitted && is_owned_local(kind: usage.binding_kind)) || set_contains(proof.param_names, usage.name)))
     |> fold(init: empty_set(), f: (acc, usage) =>
       usage.consumers |> fold(init: acc, f: (inner, edge) =>
         match edge.occurrence {
           Present { value: id } => set_insert(inner, id.value)
           Absent => inner
         }))
-}
-
-fn build_read_only_params(proof: OwnershipProof, param_names: Set<String>) -> Set<String> {
-  proof.bindings |> map_values
-    |> filter(usage =>
-      set_contains(param_names, usage.name)
-      && is_owned_local(kind: usage.binding_kind)
-      && binding_fan_out(usage: usage) > 1
-      && usage.consumers |> all(c => match c.kind { Read => true, Projected => true, Threaded => true, PassedByValue => true, Invoked => true, _ => false })
-    )
-    |> fold(init: empty_set(), f: (acc, usage) => set_insert(acc, usage.name))
-}
-
-fn collect_callable_refs(texpr: v1.std.core.Node, si: Map<String, v1.std.core.NewlineIndex>) -> Set<String> {
-  match texpr.expr_data {
-    v1.std.core.ExprVar { binding_kind: bk } =>
-      match bk {
-        Present { value: v1.std.core.FunctionValueBinding } =>
-          let n = v1.std.core.expr_var_name_at(texpr: texpr, source_indices: si)
-          set_insert(empty_set(), n)
-        _ => empty_set()
-      }
-    v1.std.core.ExprLiteral { value: _ } => empty_set()
-    v1.std.core.ExprElaboratedLiteral { value: _, elaboration: _ } => empty_set()
-    v1.std.core.ExprFieldAccess =>
-      collect_callable_refs(texpr: v1.std.core.field_access_base(texpr: texpr), si: si)
-    v1.std.core.ExprCall =>
-      texpr.children |> fold(init: empty_set(), f: (acc, a) =>
-        set_union(acc, collect_callable_refs(texpr: v1.std.core.arg_value(n: a), si: si))
-      )
-    v1.std.core.ExprMethodCall { method_semantics: _ } =>
-      let recv = collect_callable_refs(texpr: v1.std.core.method_receiver(texpr: texpr), si: si)
-      v1.std.core.method_arg_nodes(texpr: texpr) |> fold(init: recv, f: (acc, a) =>
-        set_union(acc, collect_callable_refs(texpr: v1.std.core.arg_value(n: a), si: si))
-      )
-    v1.std.core.ExprIf =>
-      let cond = collect_callable_refs(texpr: v1.std.core.if_condition(texpr: texpr), si: si)
-      let then_br = collect_callable_refs(texpr: v1.std.core.if_then_branch(texpr: texpr), si: si)
-      let else_br = match v1.std.core.if_else_branch(texpr: texpr) {
-        Present { value: eb } => collect_callable_refs(texpr: eb, si: si)
-        Absent => empty_set()
-      }
-      set_union(set_union(cond, then_br), else_br)
-    v1.std.core.ExprMatch =>
-      let scrut = collect_callable_refs(texpr: v1.std.core.match_scrutinee(texpr: texpr), si: si)
-      v1.std.core.match_arm_nodes(texpr: texpr) |> fold(init: scrut, f: (acc, arm) =>
-        set_union(acc, collect_callable_refs(texpr: v1.std.core.arm_body(n: arm), si: si))
-      )
-    v1.std.core.ExprLet =>
-      let val = collect_callable_refs(texpr: v1.std.core.let_value(texpr: texpr), si: si)
-      match v1.std.core.let_body(texpr: texpr) {
-        Present { value: lb } => set_union(val, collect_callable_refs(texpr: lb, si: si))
-        Absent => val
-      }
-    v1.std.core.ExprBlock =>
-      texpr.children |> fold(init: empty_set(), f: (acc, child) =>
-        set_union(acc, collect_callable_refs(texpr: child, si: si))
-      )
-    v1.std.core.ExprReturn =>
-      match texpr.children |> first {
-        Present { value: child } => collect_callable_refs(texpr: child, si: si)
-        Absent => empty_set()
-      }
-    v1.std.core.ExprLambda =>
-      collect_callable_refs(texpr: v1.std.core.lambda_body(texpr: texpr), si: si)
-    v1.std.core.ExprForEach =>
-      let col = collect_callable_refs(texpr: v1.std.core.foreach_collection(texpr: texpr), si: si)
-      set_union(col, collect_callable_refs(texpr: v1.std.core.foreach_body(texpr: texpr), si: si))
-    v1.std.core.ExprRecordLit =>
-      texpr.children |> fold(init: empty_set(), f: (acc, field) =>
-        set_union(acc, collect_callable_refs(texpr: v1.std.core.arg_value(n: field), si: si))
-      )
-    _ => empty_set()
-  }
 }
 
 fn fold_terminal_expr(body: v1.std.core.Node) -> v1.std.core.Node {
@@ -503,22 +411,13 @@ fn summarize_fold_acc_uses(node: v1.std.core.Node, acc_name: String, si: Map<Str
       }
 
     v1.std.core.ExprLambda =>
-      let body_summary = summarize_fold_acc_uses(node: v1.std.core.lambda_body(texpr: node), acc_name: acc_name, si: si, inside_nested: true)
-      if body_summary.whole_acc_uses > 0 || body_summary.field_moves |> count > 0 || body_summary.nested_acc_refs {
-        FoldAccUseSummary { whole_acc_uses: 0, field_moves: [], nested_acc_refs: true }
-      } else {
-        empty_fold_acc_use_summary()
-      }
+      summarize_fold_acc_uses(node: v1.std.core.lambda_body(texpr: node), acc_name: acc_name, si: si, inside_nested: true)
 
     v1.std.core.ExprForEach =>
-      let coll_summary = summarize_fold_acc_uses(node: v1.std.core.foreach_collection(texpr: node), acc_name: acc_name, si: si, inside_nested: inside_nested)
-      let body_summary = summarize_fold_acc_uses(node: v1.std.core.foreach_body(texpr: node), acc_name: acc_name, si: si, inside_nested: true)
-      let nested_summary = if body_summary.whole_acc_uses > 0 || body_summary.field_moves |> count > 0 || body_summary.nested_acc_refs {
-        FoldAccUseSummary { whole_acc_uses: 0, field_moves: [], nested_acc_refs: true }
-      } else {
-        empty_fold_acc_use_summary()
-      }
-      merge_fold_acc_use_summaries(left: coll_summary, right: nested_summary)
+      merge_fold_acc_use_summaries(
+        left: summarize_fold_acc_uses(node: v1.std.core.foreach_collection(texpr: node), acc_name: acc_name, si: si, inside_nested: inside_nested),
+        right: summarize_fold_acc_uses(node: v1.std.core.foreach_body(texpr: node), acc_name: acc_name, si: si, inside_nested: true)
+      )
 
     _ =>
       node.children |> fold(init: empty_fold_acc_use_summary(), f: (acc, child) =>
@@ -527,105 +426,77 @@ fn summarize_fold_acc_uses(node: v1.std.core.Node, acc_name: String, si: Map<Str
   }
 }
 
-fn fold_lambda_acc_use_summary(lambda_node: v1.std.core.Node, acc_name: String, si: Map<String, v1.std.core.NewlineIndex>) -> FoldAccUseSummary {
-  match lambda_node.expr_data {
-    v1.std.core.ExprLambda => summarize_fold_acc_uses(node: v1.std.core.lambda_body(texpr: lambda_node), acc_name: acc_name, si: si, inside_nested: false)
-    _ => empty_fold_acc_use_summary()
+fn fold_body_safe_field_moves(summary: FoldAccUseSummary) -> Bool {
+  if summary.nested_acc_refs || summary.whole_acc_uses != 0 { false } else {
+    let seen = summary.field_moves |> fold(init: empty_map(), f: (acc, field) => map_insert(acc, field, true))
+    (map_keys(seen) |> count) == (summary.field_moves |> count)
   }
 }
 
-fn fold_body_constructs_acc_struct(lambda_node: v1.std.core.Node, acc_type_name: String, si: Map<String, v1.std.core.NewlineIndex>) -> Bool {
-  match lambda_node.expr_data {
-    v1.std.core.ExprLambda =>
-      let body = v1.std.core.lambda_body(texpr: lambda_node)
-      let terminal = fold_terminal_expr(body: body)
-      match terminal.expr_data {
-        v1.std.core.ExprRecordLit { parent_enum: _ } => v1.std.core.authored_name_at(source_indices: si, node: terminal) == acc_type_name
-        _ => false
-      }
-    _ => false
-  }
+fn fold_body_consumes_acc_once(summary: FoldAccUseSummary) -> Bool {
+  !summary.nested_acc_refs && summary.whole_acc_uses == 1 && (summary.field_moves |> count == 0)
 }
 
-fn fold_body_safe_field_moves(lambda_node: v1.std.core.Node, acc_name: String, si: Map<String, v1.std.core.NewlineIndex>) -> Bool {
-  let summary = fold_lambda_acc_use_summary(lambda_node: lambda_node, acc_name: acc_name, si: si)
-  let deduped = summary.field_moves |> fold(init: empty_map(), f: (seen, field) => map_insert(seen, field, true))
-  !summary.nested_acc_refs
-    && summary.whole_acc_uses == 0
-    && (map_keys(deduped) |> count == summary.field_moves |> count)
+type FoldBranchUse {
+  summary: FoldAccUseSummary
+  moves_at_every_exit: Bool
 }
 
-fn fold_body_consumes_acc_once(lambda_node: v1.std.core.Node, acc_name: String, si: Map<String, v1.std.core.NewlineIndex>) -> Bool {
-  let summary = fold_lambda_acc_use_summary(lambda_node: lambda_node, acc_name: acc_name, si: si)
-  !summary.nested_acc_refs
-    && summary.whole_acc_uses == 1
-    && (summary.field_moves |> count == 0)
-}
-
-fn fold_branch_ends_move_acc(node: v1.std.core.Node, acc_name: String, si: Map<String, v1.std.core.NewlineIndex>) -> Bool {
+fn fold_branch_use(node: v1.std.core.Node, acc_name: String, si: Map<String, v1.std.core.NewlineIndex>) -> FoldBranchUse {
   match node.expr_data {
     v1.std.core.ExprIf =>
       let cond = summarize_fold_acc_uses(node: v1.std.core.if_condition(texpr: node), acc_name: acc_name, si: si, inside_nested: false)
-      let then_ok = fold_branch_ends_move_acc(node: v1.std.core.if_then_branch(texpr: node), acc_name: acc_name, si: si)
-      let else_ok = match v1.std.core.if_else_branch(texpr: node) {
-        Present { value: e } => fold_branch_ends_move_acc(node: e, acc_name: acc_name, si: si)
-        Absent => false
+      let yes = fold_branch_use(node: v1.std.core.if_then_branch(texpr: node), acc_name: acc_name, si: si)
+      let no = match v1.std.core.if_else_branch(texpr: node) {
+        Present { value: e } => fold_branch_use(node: e, acc_name: acc_name, si: si)
+        Absent => FoldBranchUse { summary: empty_fold_acc_use_summary(), moves_at_every_exit: false }
       }
-      !cond.nested_acc_refs && cond.whole_acc_uses == 0 && then_ok && else_ok
+      FoldBranchUse {
+        summary: merge_fold_acc_use_summaries(left: cond, right: merge_fold_acc_use_summaries(left: yes.summary, right: no.summary)),
+        moves_at_every_exit: !cond.nested_acc_refs && cond.whole_acc_uses == 0 && yes.moves_at_every_exit && no.moves_at_every_exit
+      }
     _ =>
-      let leaf = summarize_fold_acc_uses(node: node, acc_name: acc_name, si: si, inside_nested: false)
-      !leaf.nested_acc_refs && leaf.whole_acc_uses == 1 && (leaf.field_moves |> count == 0)
+      let usage = summarize_fold_acc_uses(node: node, acc_name: acc_name, si: si, inside_nested: false)
+      FoldBranchUse { summary: usage, moves_at_every_exit: fold_body_consumes_acc_once(summary: usage) }
   }
 }
 
-fn fold_body_branch_ends_move_acc(lambda_node: v1.std.core.Node, acc_name: String, si: Map<String, v1.std.core.NewlineIndex>) -> Bool {
-  match lambda_node.expr_data {
-    v1.std.core.ExprLambda => match v1.std.core.lambda_body(texpr: lambda_node).expr_data {
-      v1.std.core.ExprIf => fold_branch_ends_move_acc(node: v1.std.core.lambda_body(texpr: lambda_node), acc_name: acc_name, si: si)
-      _ => false
+fn analyze_single_fold(initial: v1.std.core.Node?, step: v1.std.core.Node?, si: Map<String, v1.std.core.NewlineIndex>) -> FoldAccUnwrapProof {
+  let acc_type_name = match initial {
+    Present { value: init } => match init.inferred {
+      Present { value: v1.std.core.Resolved { node: t } } =>
+        if t.return_cardinality == v1.std.core.Required { v1.std.core.authored_name_at(source_indices: si, node: t) } else { "" }
+      _ => ""
     }
-    _ => false
+    Absent => ""
+  }
+  if acc_type_name == "" { return FoldAccRetained }
+  match step {
+    Present { value: lambda } => match lambda.expr_data {
+      v1.std.core.ExprLambda =>
+        match v1.std.core.lambda_param_names_at(texpr: lambda, source_indices: si) |> first {
+          Present { value: name } => fold_acc_proof(body: v1.std.core.lambda_body(texpr: lambda), name: name, acc_type_name: acc_type_name, si: si)
+          Absent => FoldAccRetained
+        }
+      _ => FoldAccRetained
+    }
+    Absent => FoldAccRetained
   }
 }
 
-fn analyze_single_fold(method_call: v1.std.core.Node, si: Map<String, v1.std.core.NewlineIndex>) -> FoldAccUnwrapProof {
-  let args = v1.std.core.method_arg_nodes(texpr: method_call)
-  let init_arg_node = match args |> first {
-    Present { value: a } => v1.std.core.arg_value(n: a)
-    Absent => method_call
-  }
-  let fold_lambda_node = match args |> skip(1) |> first {
-    Present { value: a } => v1.std.core.arg_value(n: a)
-    Absent => method_call
-  }
-  let acc_param_name = match fold_lambda_node.expr_data {
-    v1.std.core.ExprLambda => match v1.std.core.lambda_param_names_at(texpr: fold_lambda_node, source_indices: si) |> first {
-      Present { value: n } => n
-      Absent => ""
+fn fold_acc_proof(body: v1.std.core.Node, name: String, acc_type_name: String, si: Map<String, v1.std.core.NewlineIndex>) -> FoldAccUnwrapProof {
+  let branches = fold_branch_use(node: body, acc_name: name, si: si)
+  if branches.moves_at_every_exit || fold_body_consumes_acc_once(summary: branches.summary) {
+    FoldAccMayMove { name: name }
+  } else {
+    let terminal = fold_terminal_expr(body: body)
+    match terminal.expr_data {
+      v1.std.core.ExprRecordLit { parent_enum: _ } =>
+        if v1.std.core.authored_name_at(source_indices: si, node: terminal) == acc_type_name && fold_body_safe_field_moves(summary: branches.summary) {
+          FoldAccMayUnwrap { name: name }
+        } else { FoldAccRetained }
+      _ => FoldAccRetained
     }
-    _ => ""
-  }
-  let acc_type_name = match init_arg_node.inferred {
-    Present { value: v1.std.core.Resolved { node: type_node } } => v1.std.core.authored_name_at(source_indices: si, node: type_node)
-    _ => ""
-  }
-  let cond_required = match init_arg_node.inferred {
-    Present { value: v1.std.core.Resolved { node: type_node } } => type_node.return_cardinality == v1.std.core.Required
-    _ => false
-  }
-  let cond_struct = fold_body_constructs_acc_struct(lambda_node: fold_lambda_node, acc_type_name: acc_type_name, si: si)
-  let cond_whole_acc = fold_body_consumes_acc_once(lambda_node: fold_lambda_node, acc_name: acc_param_name, si: si)
-  let cond_safe = fold_body_safe_field_moves(lambda_node: fold_lambda_node, acc_name: acc_param_name, si: si)
-  let cond_branch_ends = fold_body_branch_ends_move_acc(lambda_node: fold_lambda_node, acc_name: acc_param_name, si: si)
-  let eligible = cond_required && acc_type_name != "" && ((cond_struct && cond_safe) || cond_whole_acc || cond_branch_ends)
-  FoldAccUnwrapProof {
-    site_key: v1.compiler.emit_core_support.to_string(value: method_call.span.start),
-    acc_param_name: acc_param_name,
-    acc_type_name: acc_type_name,
-    body_constructs_acc: cond_struct,
-    whole_acc_single_use: cond_whole_acc || cond_branch_ends,
-    safe_field_moves: cond_safe,
-    eligible: eligible
   }
 }
 
@@ -657,44 +528,37 @@ fn terminal_record_literals(body: v1.std.core.Node) -> List<v1.std.core.Node> {
 
 fn analyze_dying_base_sites(params: List<v1.std.core.Node>, body: v1.std.core.Node, si: Map<String, v1.std.core.NewlineIndex>) -> Map<String, String> {
   let literals = terminal_record_literals(body: body)
-  if literals |> count == 0 {
-    empty_map()
-  } else {
-    params |> fold(init: empty_map(), f: (found, p) =>
-      let pname = v1.std.core.authored_name_at(source_indices: si, node: p)
-      let ptype = v1.std.core.authored_name_at(source_indices: si, node: v1.std.core.param_node_type_expr(n: p))
-      let summary = summarize_fold_acc_uses(node: body, acc_name: pname, si: si, inside_nested: false)
-      if ptype == "" || summary.whole_acc_uses > 0 || summary.nested_acc_refs {
-        found
-      } else {
-        literals |> filter(lit => v1.std.core.authored_name_at(source_indices: si, node: lit) == ptype)
-          |> fold(init: found, f: (acc, lit) => map_insert(acc, v1.compiler.emit_core_support.to_string(value: lit.span.start), pname))
+  if count(literals) == 0 { return empty_map() }
+  let positions: Map<String, List<Int>> = empty_map()
+  let sites = literals |> fold(init: positions, f: (acc, lit) =>
+    let key = v1.std.core.authored_name_at(source_indices: si, node: lit)
+    let previous = match map_get(acc, key) { Present { value: xs } => xs  Absent => [] }
+    map_insert(acc, key, list_push(previous, lit.span.start))
+  )
+  params |> fold(init: empty_map(), f: (found, p) =>
+    let ptype = v1.std.core.authored_name_at(source_indices: si, node: v1.std.core.param_node_type_expr(n: p))
+    if ptype == "" { found } else {
+      match map_get(sites, ptype) {
+        Absent => found
+        Present { value: starts } =>
+          let pname = v1.std.core.authored_name_at(source_indices: si, node: p)
+          let summary = summarize_fold_acc_uses(node: body, acc_name: pname, si: si, inside_nested: false)
+          if summary.whole_acc_uses > 0 || summary.nested_acc_refs { found } else {
+            starts |> fold(init: found, f: (acc, start) => map_insert(acc, v1.compiler.emit_core_support.to_string(value: start), pname))
+          }
       }
-    )
-  }
-}
-
-fn analyze_ownership(func_name: String, params: List<v1.std.core.Node>, body: v1.std.core.Node, si: Map<String, v1.std.core.NewlineIndex>) -> OwnershipProof {
-  analyze_ownership_of_names(func_name: func_name, param_names: params |> map(p => v1.std.core.authored_name_at(source_indices: si, node: p)), body: body, si: si)
-}
-
-fn analyze_ownership_of_names(func_name: String, param_names: List<String>, body: v1.std.core.Node, si: Map<String, v1.std.core.NewlineIndex>) -> OwnershipProof {
-  let initial = param_names |> fold(init: empty_usage_accum(), f: (acc, p_name) =>
-    UsageAccum {
-      bindings: map_insert(acc.bindings, p_name, BindingUsage { name: p_name, binding_kind: none, consumers: [] }),
-      fold_call_nodes: acc.fold_call_nodes,
-      touched: acc.touched
     }
   )
-  let result = walk_expr(accum: initial, texpr: body, in_tail: true, si: si)
+}
 
-  let binding_list = result.bindings |> map_values
-  let decisions = binding_list |> map(usage => make_decision(usage: usage))
-  let fold_proofs = result.fold_call_nodes |> map(n => analyze_single_fold(method_call: n, si: si))
-  OwnershipProof {
-    func_name: func_name,
-    bindings: result.bindings,
-    decisions: decisions,
-    fold_acc_unwrap: fold_proofs
-  }
+fn analyze_ownership(param_names: List<String>, body: v1.std.core.Node, si: Map<String, v1.std.core.NewlineIndex>) -> OwnershipProof {
+  let params = param_names |> fold(init: OwnershipProof { bindings: empty_map(), param_names: empty_set() }, f: (acc, name) =>
+    OwnershipProof {
+      bindings: map_insert(acc.bindings, name, BindingUsage { name: name, binding_kind: none, consumers: [] }),
+      param_names: set_insert(acc.param_names, name)
+    }
+  )
+  let initial = UsageAccum { bindings: params.bindings, touched: empty_map() }
+  let result = walk_expr(accum: initial, texpr: body, in_tail: true, si: si)
+  OwnershipProof { bindings: result.bindings, param_names: params.param_names }
 }

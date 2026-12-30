@@ -19,41 +19,50 @@ fn heal_test(command: extdeps.exec.command.ArgvCommand) -> HealTest {
   heal_test_of(run: gunbc.heal_check.heal_run(command: command))
 }
 
-fn heal_committed_mirrors(listing: String, hand: std.types.List<String>) -> std.types.List<String> {
-  filter(gunbc.heal_check.heal_lines(text: listing), n => ends_with(s: n, suffix: ".rs") && !gunbc.heal_check.heal_list_has(xs: hand, x: n))
+fn heal_names(names: std.types.List<String>) -> std.types.Set<String> {
+  names |> fold(init: empty_set(), f: (seen, name) => set_insert(seen, name))
 }
 
-type HealCommitted = HealCommittedMirrors { committed: std.types.List<String> } | HealCommittedRefused { cause: String }
+type HealPopulation
+  = HealCompared {
+      added: std.types.List<String>,
+      missing: std.types.List<String>,
+      shared: std.types.List<String>,
+      all_emitted: std.types.Set<String>
+    }
+  | HealPopulationRefused { cause: String }
 
-fn heal_committed_population() -> HealCommitted {
-  match gunbc.heal_check.heal_mirror_listing() {
-    gunbc.heal_check.HealListingRefused { cause: c } => HealCommittedRefused { cause: c }
-    gunbc.heal_check.HealListed { entries: listing } => {
-      let committed = heal_committed_mirrors(listing: listing, hand: v2.compiler.self_host.stage0_crate_layout.hand_maintained_stage0_filenames())
-      if count(committed) == 0 {
-        HealCommittedRefused { cause: "the committed generated population is empty" }
-      } else {
-        HealCommittedMirrors { committed: committed }
-      }
+fn heal_compare_names(committed: std.types.List<String>, roster: std.types.List<String>, hand: std.types.Set<String>) -> HealPopulation {
+  let emitted = roster |> filter(n => !set_contains(hand, n))
+  if count(emitted) == 0 {
+    HealPopulationRefused { cause: "the emission declared no generated surface" }
+  } else {
+    let before = heal_names(names: committed)
+    let after = heal_names(names: roster)
+    HealCompared {
+      added: emitted |> filter(n => !set_contains(before, n)),
+      missing: committed |> filter(n => !set_contains(after, n)),
+      shared: committed |> filter(n => set_contains(after, n)),
+      all_emitted: after
     }
   }
 }
 
-type HealEmittedPopulation
-  = HealEmittedRoster { all_emitted: std.types.List<String>, emitted: std.types.List<String> }
-  | HealEmittedRefused { cause: String }
-
-fn heal_emitted_population(work: String) -> HealEmittedPopulation {
-  match gunbc.heal_check.heal_read(path: gunbc.heal_check.heal_join_path(dir: gunbc.heal_check.heal_emitted_dir(work: work), name: "generated.txt")) {
-    gunbc.heal_check.HealReadAbsent { cause: why } => HealEmittedRefused { cause: concat("the emission wrote no generated roster: ", why) }
-    gunbc.heal_check.HealReadBytes { content: roster } => {
-      let hand = v2.compiler.self_host.stage0_crate_layout.hand_maintained_stage0_filenames()
-      let all_emitted = gunbc.heal_check.heal_lines(text: roster)
-      let emitted = filter(all_emitted, n => !gunbc.heal_check.heal_list_has(xs: hand, x: n))
-      if count(emitted) == 0 {
-        HealEmittedRefused { cause: "the emission declared no generated surface" }
+fn heal_population(emitted_dir: String, hand: std.types.List<String>) -> HealPopulation {
+  match gunbc.heal_check.heal_mirror_listing() {
+    gunbc.heal_check.HealListingRefused { cause: c } => HealPopulationRefused { cause: c }
+    gunbc.heal_check.HealListed { entries: listing } => {
+      let retained = heal_names(names: hand)
+      let committed = gunbc.heal_check.heal_lines(text: listing)
+        |> filter(n => ends_with(s: n, suffix: ".rs") && !set_contains(retained, n))
+      if count(committed) == 0 {
+        HealPopulationRefused { cause: "the committed generated population is empty" }
       } else {
-        HealEmittedRoster { all_emitted: all_emitted, emitted: emitted }
+        match gunbc.heal_check.heal_read(path: gunbc.heal_check.heal_join_path(dir: emitted_dir, name: gunbc.stage0.stage0_emitted_population_manifest.generated_roster_basename)) {
+          gunbc.heal_check.HealReadAbsent { cause: why } => HealPopulationRefused { cause: concat("the emission wrote no generated roster: ", why) }
+          gunbc.heal_check.HealReadBytes { content: roster } =>
+            heal_compare_names(committed: committed, roster: gunbc.heal_check.heal_lines(text: roster), hand: retained)
+        }
       }
     }
   }
@@ -90,28 +99,48 @@ fn heal_rs_under(dir: String, depth: Int) -> HealScan {
   }
 }
 
-type HealHome = HealHomeFound { home: String } | HealHomeNone | HealHomeUnknown { cause: String }
+type HealHome = HealHomeFound { home: String } | HealHomeUnknown { cause: String }
 
-fn heal_hand_home_of(basename: String) -> HealHome {
-  fold(v2.compiler.self_host.stage0_crate_layout.hand_maintained_stage0_dirs(), init: HealHomeNone, f: fn(found, home) {
-    match found {
-      HealHomeNone =>
-        match heal_rs_under(dir: gunbc.heal_check.heal_join_path(dir: gunbc.heal_check.heal_stage0_mirror_directory, name: home), depth: 0) {
-          HealScanRefused { cause: c } => HealHomeUnknown { cause: c }
-          HealScanned { names: ns } => if gunbc.heal_check.heal_list_has(xs: ns, x: basename) { HealHomeFound { home: home } } else { HealHomeNone }
+fn heal_hand_homes(names: std.types.List<String>, dirs: std.types.List<String>, scan: fn(String) -> HealScan) -> std.types.Map<String, HealHome> {
+  let empty: std.types.Map<String, HealHome> = empty_map()
+  dirs |> fold(init: empty, f: fn(found, home) {
+    let pending = names |> filter(n => !std.algebra.map_contains_key(m: found, key: n))
+    if count(pending) == 0 { found } else {
+      match scan(home) {
+        HealScanRefused { cause: c } => pending |> fold(init: found, f: (index, n) =>
+          std.algebra.map_insert(index, n, HealHomeUnknown { cause: c }))
+        HealScanned { names: files } => {
+          let present = heal_names(names: files)
+          pending |> filter(n => set_contains(present, n)) |> fold(init: found, f: (index, n) =>
+            std.algebra.map_insert(index, n, HealHomeFound { home: home }))
         }
-      _ => found
+      }
     }
   })
 }
 
-type HealPartition = HealPartitionModules { modules: std.types.List<String> } | HealPartitionUnavailable { reason: String }
+type HealPartition
+  = HealPartitionModules { by_basename: std.types.Map<String, std.types.List<String>> }
+  | HealPartitionUnavailable { reason: String }
+
+fn heal_partition_modules(modules: std.types.List<String>) -> HealPartition {
+  let empty: std.types.Map<String, std.types.List<String>> = empty_map()
+  let index = modules |> fold(init: empty, f: fn(acc, m) {
+    let name = concat(gunbc.rust_emitted_edge.rust_module_emit_filename(module_name: m), ".rs")
+    let names = match std.algebra.map_lookup(m: acc, key: name) {
+      std.optional.Absent => [m]
+      std.optional.Present { value: previous } => std.algebra.list_push(previous, m)
+    }
+    std.algebra.map_insert(acc, name, names)
+  })
+  HealPartitionModules { by_basename: index }
+}
 
 fn heal_partition(emitted_dir: String) -> HealPartition {
-  match gunbc.heal_check.heal_read(path: gunbc.heal_check.heal_join_path(dir: emitted_dir, name: "partition.txt")) {
-    gunbc.heal_check.HealReadBytes { content: c } => HealPartitionModules { modules: gunbc.heal_check.heal_lines(text: c) }
+  match gunbc.heal_check.heal_read(path: gunbc.heal_check.heal_join_path(dir: emitted_dir, name: gunbc.stage0.stage0_emitted_population_manifest.partition_roster_basename)) {
+    gunbc.heal_check.HealReadBytes { content: c } => heal_partition_modules(modules: gunbc.heal_check.heal_lines(text: c))
     gunbc.heal_check.HealReadAbsent { cause: _ } =>
-      match gunbc.heal_check.heal_read(path: gunbc.heal_check.heal_join_path(dir: emitted_dir, name: "partition-unavailable.txt")) {
+      match gunbc.heal_check.heal_read(path: gunbc.heal_check.heal_join_path(dir: emitted_dir, name: gunbc.stage0.stage0_emitted_population_manifest.partition_unavailable_basename)) {
         gunbc.heal_check.HealReadBytes { content: c } => HealPartitionUnavailable { reason: std.algebra.trim(s: c) }
         gunbc.heal_check.HealReadAbsent { cause: why } => HealPartitionUnavailable { reason: concat("the emission wrote neither partition roster: ", why) }
       }
@@ -124,8 +153,11 @@ fn heal_emitted_not_committed(basename: String, partition: HealPartition) -> gun
   match partition {
     HealPartitionUnavailable { reason: r } =>
       gunbc.heal_check.EmittedNotCommitted { basename: basename, why: concat("the declared partition could not be read: ", r) }
-    HealPartitionModules { modules: ms } => {
-      let projecting = filter(ms, m => concat(gunbc.rust_emitted_edge.rust_module_emit_filename(module_name: m), ".rs") == basename)
+    HealPartitionModules { by_basename: index } => {
+      let projecting = match std.algebra.map_lookup(m: index, key: basename) {
+        std.optional.Absent => []
+        std.optional.Present { value: modules } => modules
+      }
       if count(projecting) == 1 {
         gunbc.heal_check.MirrorAdmitted { basename: basename, module: join(projecting, "") }
       } else if count(projecting) == 0 {
@@ -137,22 +169,30 @@ fn heal_emitted_not_committed(basename: String, partition: HealPartition) -> gun
   }
 }
 
-fn heal_population_findings(committed: std.types.List<String>, emitted: std.types.List<String>, partition: HealPartition) -> std.types.List<gunbc.heal_check.HealFinding> {
-  let retained = v2.compiler.self_host.seed_retention_frontier.seed_retention_frontier_top_level_src_basenames()
-  let new_names = filter(emitted, n => !gunbc.heal_check.heal_list_has(xs: committed, x: n))
-  let from_new = map(new_names, n => {
-    match heal_hand_home_of(basename: n) {
-      HealHomeFound { home: h } => gunbc.heal_check.EmittedShadowsHandMaintained { basename: n, home: h }
-      HealHomeUnknown { cause: c } => gunbc.heal_check.HandMaintainedUnverifiable { basename: n, cause: concat("hand-maintained source could not be scanned for a collision: ", c) }
-      HealHomeNone => heal_emitted_not_committed(basename: n, partition: partition)
-    }
-  })
-  let gone = map(filter(committed, n => !gunbc.heal_check.heal_list_has(xs: emitted, x: n) && !gunbc.heal_check.heal_list_has(xs: retained, x: n)), n => gunbc.heal_check.CommittedNotEmitted { basename: n })
-  concat(from_new, gone)
+fn heal_added_findings(added: std.types.List<String>, emitted_dir: String) -> std.types.List<gunbc.heal_check.HealFinding> {
+  if count(added) == 0 { [] } else {
+    let partition = heal_partition(emitted_dir: emitted_dir)
+    let homes = heal_hand_homes(names: added, dirs: v2.compiler.self_host.stage0_crate_layout.hand_maintained_stage0_dirs(), scan: fn(home) {
+      heal_rs_under(dir: gunbc.heal_check.heal_join_path(dir: gunbc.heal_check.heal_stage0_mirror_directory, name: home), depth: 0)
+    })
+    added |> map(n => match std.algebra.map_lookup(m: homes, key: n) {
+      std.optional.Present { value: result } => match result {
+        HealHomeFound { home: h } => gunbc.heal_check.EmittedShadowsHandMaintained { basename: n, home: h }
+        HealHomeUnknown { cause: c } => gunbc.heal_check.HandMaintainedUnverifiable { basename: n, cause: concat("hand-maintained source could not be scanned for a collision: ", c) }
+      }
+      std.optional.Absent => heal_emitted_not_committed(basename: n, partition: partition)
+    })
+  }
 }
 
-fn heal_mirror_findings(committed: std.types.List<String>, emitted: std.types.List<String>, emitted_src: String) -> std.types.List<gunbc.heal_check.HealFinding> {
-  let both = filter(committed, n => gunbc.heal_check.heal_list_has(xs: emitted, x: n))
+fn heal_missing_findings(missing: std.types.List<String>) -> std.types.List<gunbc.heal_check.HealFinding> {
+  if count(missing) == 0 { [] } else {
+    let retained = heal_names(names: v2.compiler.self_host.seed_retention_frontier.seed_retention_frontier_top_level_src_basenames())
+    missing |> filter(n => !set_contains(retained, n)) |> map(n => gunbc.heal_check.CommittedNotEmitted { basename: n })
+  }
+}
+
+fn heal_mirror_findings(both: std.types.List<String>, emitted_src: String) -> std.types.List<gunbc.heal_check.HealFinding> {
   fold(both, init: [], f: fn(acc, n) {
     match gunbc.heal_check.heal_read(path: gunbc.heal_check.heal_join_path(dir: gunbc.heal_check.heal_stage0_mirror_directory, name: n)) {
       gunbc.heal_check.HealReadAbsent { cause: why } => concat(acc, [gunbc.heal_check.HandMaintainedUnverifiable { basename: n, cause: concat("committed mirror unreadable: ", why) }])
@@ -165,8 +205,8 @@ fn heal_mirror_findings(committed: std.types.List<String>, emitted: std.types.Li
   })
 }
 
-fn heal_hand_read_failure(basename: String, emitted: std.types.List<String>, declared_divergent: Bool, cause: String) -> std.types.List<gunbc.heal_check.HealFinding> {
-  if gunbc.heal_check.heal_list_has(xs: emitted, x: basename) {
+fn heal_hand_read_failure(basename: String, emitted: std.types.Set<String>, declared_divergent: Bool, cause: String) -> std.types.List<gunbc.heal_check.HealFinding> {
+  if set_contains(emitted, basename) {
     [gunbc.heal_check.HandMaintainedUnverifiable { basename: basename, cause: cause }]
   } else if declared_divergent {
     [gunbc.heal_check.DivergenceDeclarationUnproduced { basename: basename }]
@@ -175,10 +215,10 @@ fn heal_hand_read_failure(basename: String, emitted: std.types.List<String>, dec
   }
 }
 
-fn heal_hand_findings(emitted: std.types.List<String>, emitted_src: String, work: String) -> std.types.List<gunbc.heal_check.HealFinding> {
-  let declared = v2.compiler.self_host.stage0_crate_layout.emitter_produced_divergent_stage0_files()
-  fold(v2.compiler.self_host.stage0_crate_layout.hand_maintained_stage0_filenames(), init: [], f: fn(acc, n) {
-    let is_declared = gunbc.heal_check.heal_list_has(xs: declared, x: n)
+fn heal_hand_findings(hand: std.types.List<String>, emitted: std.types.Set<String>, emitted_src: String, work: String) -> std.types.List<gunbc.heal_check.HealFinding> {
+  let declared = heal_names(names: v2.compiler.self_host.stage0_crate_layout.emitter_produced_divergent_stage0_files())
+  fold(hand, init: [], f: fn(acc, n) {
+    let is_declared = set_contains(declared, n)
     match gunbc.heal_check.heal_read(path: gunbc.heal_check.heal_join_path(dir: emitted_src, name: n)) {
       gunbc.heal_check.HealReadAbsent { cause: why } =>
         concat(acc, heal_hand_read_failure(basename: n, emitted: emitted, declared_divergent: is_declared, cause: why))
@@ -221,8 +261,6 @@ fn heal_artifact_findings() -> std.types.List<gunbc.heal_check.HealFinding> {
 
 type HealBoundaryReport = HealBoundaryDivergent { paths: std.types.List<String> } | HealBoundaryUnreadable { cause: String }
 
-data heal_partition_boundary_schema: String = "gunbc.partition_boundary_report.v1"
-
 fn heal_last_line(text: String) -> String {
   fold(gunbc.heal_check.heal_lines(text: text), init: "", f: fn(acc, l) { if l != "" { l } else { acc } })
 }
@@ -252,11 +290,12 @@ fn heal_json_member_string(v: extdeps.languages.json.emit.JsonValue, key: String
 }
 
 fn heal_partition_boundary_report(stdout: String) -> HealBoundaryReport {
+  let schema = gunbc.stage0.stage0_emitted_population_manifest.partition_boundary_report_schema
   match extdeps.languages.json.parse.parse_json_document(s: heal_last_line(text: stdout)) {
     extdeps.languages.json.parse.JsonDocumentUnreadable { gap: g } => HealBoundaryUnreadable { cause: concat("the boundary report did not parse: ", extdeps.languages.json.parse.json_document_gap_text(gap: g)) }
     extdeps.languages.json.parse.JsonDocumentParsed { value: v } =>
-      if heal_json_member_string(v: v, key: "schema") != heal_partition_boundary_schema {
-        HealBoundaryUnreadable { cause: concat("the boundary report does not carry the schema ", heal_partition_boundary_schema) }
+      if heal_json_member_string(v: v, key: "schema") != schema {
+        HealBoundaryUnreadable { cause: concat("the boundary report does not carry the schema ", schema) }
       } else {
         match extdeps.languages.json.parse.json_object_unique_member(v: v, key: "divergent") {
           extdeps.languages.json.parse.JsonMemberFound { value: d } =>
@@ -323,21 +362,21 @@ fn heal_partition_boundary_findings(work: String) -> std.types.List<gunbc.heal_c
 fn heal_check_outcome_in(work: String) -> gunbc.heal_check.HealCheckOutcome {
   let emitted_dir = gunbc.heal_check.heal_emitted_dir(work: work)
   let emitted_src = gunbc.heal_check.heal_join_path(dir: emitted_dir, name: "src")
-  match heal_committed_population() {
-    HealCommittedRefused { cause: c } => gunbc.heal_check.HealNotEmittable { cause: c }
-    HealCommittedMirrors { committed: committed } =>
-      match heal_emitted_population(work: work) {
-        HealEmittedRefused { cause: c } => gunbc.heal_check.HealNotEmittable { cause: c }
-        HealEmittedRoster { all_emitted: all_emitted, emitted: emitted } =>
-          gunbc.heal_check.HealChecked {
-            work: work,
-            mirrors: count(committed),
-            artifacts: count(gunbc.seed_build_artifact_emit.seed_build_productions()),
-            findings: concat(
-              concat(heal_population_findings(committed: committed, emitted: emitted, partition: heal_partition(emitted_dir: emitted_dir)), heal_mirror_findings(committed: committed, emitted: emitted, emitted_src: emitted_src)),
-              concat(concat(heal_hand_findings(emitted: all_emitted, emitted_src: emitted_src, work: work), heal_artifact_findings()), heal_partition_boundary_findings(work: work))
-            )
-          }
+  let hand = v2.compiler.self_host.stage0_crate_layout.hand_maintained_stage0_filenames()
+  match heal_population(emitted_dir: emitted_dir, hand: hand) {
+    HealPopulationRefused { cause: c } => gunbc.heal_check.HealNotEmittable { cause: c }
+    HealCompared { added, missing, shared, all_emitted } =>
+      gunbc.heal_check.HealChecked {
+        work: work,
+        mirrors: count(shared) + count(missing),
+        artifacts: count(gunbc.seed_build_artifact_emit.seed_build_productions()),
+        findings: concat(
+          heal_added_findings(added: added, emitted_dir: emitted_dir),
+          heal_missing_findings(missing: missing),
+          heal_mirror_findings(both: shared, emitted_src: emitted_src),
+          heal_hand_findings(hand: hand, emitted: all_emitted, emitted_src: emitted_src, work: work),
+          heal_artifact_findings(),
+          heal_partition_boundary_findings(work: work))
       }
   }
 }

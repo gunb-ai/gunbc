@@ -19,7 +19,8 @@ type Stage0CrateSpec {
   features: List<extdeps.rust.cargo.CargoFeature>
   carries_non_empty_wrappers: Bool
   package_idents: List<gunbc.rust_crate_package_ident.PackageIdentBinding>
-  partition_rows: List<gunbc.stage0.stage0_crate_partition_generated.GeneratedPartitionCrateRow>
+  partition_owners: gunbc.stage0.stage0_emitted_edge_admission.Stage0PartitionOwners
+  wrapper_packages: List<String>
 }
 
 type Stage0CratePlan {
@@ -417,6 +418,8 @@ fn stage0_list_contains_package(names: List<String>, package_name: String) -> Bo
 fn stage0_partition_row_to_spec_outcome(
   row: gunbc.stage0.stage0_crate_partition_generated.GeneratedPartitionCrateRow,
   package_idents: List<gunbc.rust_crate_package_ident.PackageIdentBinding>,
+  partition_owners: gunbc.stage0.stage0_emitted_edge_admission.Stage0PartitionOwners,
+  wrapper_packages: List<String>,
   rows: List<gunbc.stage0.stage0_crate_partition_generated.GeneratedPartitionCrateRow>,
   registry_dependencies: List<extdeps.rust.cargo.CargoDependency>
 ) -> Stage0PartitionRowSpecOutcome {
@@ -436,7 +439,8 @@ fn stage0_partition_row_to_spec_outcome(
           features: stage0_partition_row_features(row: row, deps: deps, rows: rows),
           carries_non_empty_wrappers: row.carries_non_empty_wrappers,
           package_idents: package_idents,
-          partition_rows: rows
+          partition_owners: partition_owners,
+          wrapper_packages: wrapper_packages
         }
       }
   }
@@ -510,14 +514,13 @@ fn stage0_layered_core_reexport_lines_outcome(spec: Stage0CrateSpec) -> Stage0Re
 fn stage0_direct_render_admission(
   modules: List<String>,
   package_name: String,
-  rows: List<gunbc.stage0.stage0_crate_partition_generated.GeneratedPartitionCrateRow>
+  owners: gunbc.stage0.stage0_emitted_edge_admission.Stage0PartitionOwners
 ) -> Stage0DirectRenderAdmission {
-  let owner_inputs = gunbc.stage0.stage0_emitted_edge_admission.stage0_generated_partition_rows_to_owner_inputs(rows: rows)
   modules
     |> fold(init: Stage0DirectRenderModulesAdmitted, f: fn(acc, module_basename) {
       match acc {
         Stage0DirectRenderModulesAdmitted =>
-          match gunbc.stage0.stage0_emitted_edge_admission.stage0_partition_module_owner_package_name(module_basename: module_basename, rows: owner_inputs) {
+          match gunbc.stage0.stage0_emitted_edge_admission.stage0_partition_module_owner_package_name(module_basename: module_basename, owners: owners) {
             gunbc.stage0.stage0_emitted_edge_admission.Stage0PartitionModuleOwnerOwned { package_name: owner } =>
               if owner == package_name {
                 Stage0DirectRenderModulesAdmitted
@@ -542,7 +545,7 @@ fn stage0_direct_render_admission(
 }
 
 fn render_stage0_layered_core_lib_outcome(spec: Stage0CrateSpec) -> Stage0CrateLibEmitOutcome {
-  match stage0_direct_render_admission(modules: spec.modules, package_name: spec.package_name, rows: spec.partition_rows) {
+  match stage0_direct_render_admission(modules: spec.modules, package_name: spec.package_name, owners: spec.partition_owners) {
     Stage0DirectRenderModuleRefused { cause: cause } =>
       Stage0CrateLibEmitRefused { cause: cause }
     Stage0DirectRenderModulesAdmitted =>
@@ -579,9 +582,8 @@ fn render_stage0_layered_core_lib(spec: Stage0CrateSpec, reexport_idents: List<S
 fn stage0_emit_shell_module_reexports_outcome(
   modules: List<String>,
   package_idents: List<gunbc.rust_crate_package_ident.PackageIdentBinding>,
-  rows: List<gunbc.stage0.stage0_crate_partition_generated.GeneratedPartitionCrateRow>
+  owners: gunbc.stage0.stage0_emitted_edge_admission.Stage0PartitionOwners
 ) -> Stage0EmitShellReexportsOutcome {
-  let owner_inputs = gunbc.stage0.stage0_emitted_edge_admission.stage0_generated_partition_rows_to_owner_inputs(rows: rows)
   modules
     |> fold(init: Stage0EmitShellReexportsOk { lines: [] }, f: fn(acc, module_basename) {
       match acc {
@@ -590,7 +592,7 @@ fn stage0_emit_shell_module_reexports_outcome(
         Stage0EmitShellReexportsIdentUnbound { package_name: missing } =>
           Stage0EmitShellReexportsIdentUnbound { package_name: missing }
         Stage0EmitShellReexportsOk { lines: lines } =>
-          match gunbc.stage0.stage0_emitted_edge_admission.stage0_partition_module_owner_package_name(module_basename: module_basename, rows: owner_inputs) {
+          match gunbc.stage0.stage0_emitted_edge_admission.stage0_partition_module_owner_package_name(module_basename: module_basename, owners: owners) {
             gunbc.stage0.stage0_emitted_edge_admission.Stage0PartitionModuleOwnerOwned { package_name: owner } =>
               match gunbc.rust_crate_package_ident.package_ident_bound(bindings: package_idents, package_name: owner) {
                 Absent => Stage0EmitShellReexportsIdentUnbound { package_name: owner }
@@ -619,7 +621,7 @@ fn stage0_emit_shell_module_reexports_outcome(
 }
 
 fn render_stage0_emit_core_lib_outcome(spec: Stage0CrateSpec) -> Stage0CrateLibEmitOutcome {
-  match stage0_emit_shell_module_reexports_outcome(modules: spec.modules, package_idents: spec.package_idents, rows: spec.partition_rows) {
+  match stage0_emit_shell_module_reexports_outcome(modules: spec.modules, package_idents: spec.package_idents, owners: spec.partition_owners) {
     Stage0EmitShellReexportsRefused { cause: cause } =>
       Stage0CrateLibEmitRefused { cause: cause }
     Stage0EmitShellReexportsIdentUnbound { package_name: package_name } =>
@@ -650,7 +652,7 @@ fn partition_facade_header_doc() -> String {
 }
 
 fn render_partition_facade_lib_outcome(spec: Stage0CrateSpec) -> Stage0CrateLibEmitOutcome {
-  match stage0_emit_shell_module_reexports_outcome(modules: spec.modules, package_idents: spec.package_idents, rows: spec.partition_rows) {
+  match stage0_emit_shell_module_reexports_outcome(modules: spec.modules, package_idents: spec.package_idents, owners: spec.partition_owners) {
     Stage0EmitShellReexportsRefused { cause: cause } =>
       Stage0CrateLibEmitRefused { cause: cause }
     Stage0EmitShellReexportsIdentUnbound { package_name: package_name } =>
@@ -675,15 +677,14 @@ fn render_partition_facade_lib_outcome(spec: Stage0CrateSpec) -> Stage0CrateLibE
 }
 
 fn partition_facade_wrapper_reexports_outcome(spec: Stage0CrateSpec) -> Stage0ReexportLinesOutcome {
-  spec.partition_rows
-    |> filter(row => row.carries_non_empty_wrappers)
-    |> fold(init: Stage0ReexportLinesOk { lines: [] }, f: fn(acc, row) {
+  spec.wrapper_packages
+    |> fold(init: Stage0ReexportLinesOk { lines: [] }, f: fn(acc, package) {
       match acc {
         Stage0ReexportLinesIdentUnbound { package_name: missing } =>
           Stage0ReexportLinesIdentUnbound { package_name: missing }
         Stage0ReexportLinesOk { lines: lines } =>
-          match gunbc.rust_crate_package_ident.package_ident_bound(bindings: spec.package_idents, package_name: row.package_name) {
-            Absent => Stage0ReexportLinesIdentUnbound { package_name: row.package_name }
+          match gunbc.rust_crate_package_ident.package_ident_bound(bindings: spec.package_idents, package_name: package) {
+            Absent => Stage0ReexportLinesIdentUnbound { package_name: package }
             Present { value: ident } =>
               Stage0ReexportLinesOk { lines: lines |> concat([concat("pub use ", ident, "::\{NonEmptyBTreeSet, NonEmptyVec};")]) }
           }
@@ -694,7 +695,7 @@ fn partition_facade_wrapper_reexports_outcome(spec: Stage0CrateSpec) -> Stage0Re
 fn emit_stage0_crate_lib_outcome(spec: Stage0CrateSpec) -> Stage0CrateLibEmitOutcome {
   match spec.kind {
     FoundationCrate =>
-      match stage0_direct_render_admission(modules: spec.modules, package_name: spec.package_name, rows: spec.partition_rows) {
+      match stage0_direct_render_admission(modules: spec.modules, package_name: spec.package_name, owners: spec.partition_owners) {
         Stage0DirectRenderModuleRefused { cause: cause } =>
           Stage0CrateLibEmitRefused { cause: cause }
         Stage0DirectRenderModulesAdmitted =>
@@ -725,6 +726,8 @@ fn partition_crate_plan_outcome_over(rows: List<gunbc.stage0.stage0_crate_partit
 }
 
 fn stage0_crate_plan_from_admitted_rows(package_idents: List<gunbc.rust_crate_package_ident.PackageIdentBinding>, rows: List<gunbc.stage0.stage0_crate_partition_generated.GeneratedPartitionCrateRow>, registry_dependencies: List<extdeps.rust.cargo.CargoDependency>) -> Stage0CratePlanOutcome {
+  let owners = gunbc.stage0.stage0_emitted_edge_admission.stage0_generated_partition_owners(rows: rows)
+  let wrappers = rows |> filter(row => row.carries_non_empty_wrappers) |> map(row => row.package_name)
   rows
     |> fold(init: Stage0CratePlanOk { plan: Stage0CratePlan { crates: [] } }, f: fn(acc, row) {
       match acc {
@@ -733,7 +736,9 @@ fn stage0_crate_plan_from_admitted_rows(package_idents: List<gunbc.rust_crate_pa
         Stage0CratePlanIdentRefused { cause: cause } =>
           Stage0CratePlanIdentRefused { cause: cause }
         Stage0CratePlanOk { plan: plan } =>
-          match stage0_partition_row_to_spec_outcome(row: row, package_idents: package_idents, rows: rows, registry_dependencies: registry_dependencies) {
+          match stage0_partition_row_to_spec_outcome(
+            row: row, package_idents: package_idents, partition_owners: owners, wrapper_packages: wrappers,
+            rows: rows, registry_dependencies: registry_dependencies) {
             Stage0PartitionRowSpecRefused { cause: cause } =>
               Stage0CratePlanRefused { cause: cause }
             Stage0PartitionRowSpecOk { spec: spec } =>

@@ -29,7 +29,6 @@ pub use crate::v1_compiler_emit_core_support::EmitResult;
 pub use crate::v1_compiler_infer::DeclarationScope;
 use crate::v1_compiler_infer::DeclarationScope::*;
 pub use crate::v1_compiler_infer_items::{ResolvedGraph, TypedModule};
-pub use crate::v1_compiler_ownership::{analyze_ownership, OwnershipProof};
 pub use crate::v1_compiler_parse::ParseResult;
 pub use crate::v1_compiler_resolve::ModuleOccurrenceInput;
 use crate::v1_rt;
@@ -80,7 +79,6 @@ pub struct PipelineResult {
     pub files: Rc<Vec<Rc<crate::v1_std_core::TextFile>>>,
     pub diagnostics: Rc<Vec<Rc<crate::v1_std_core::ErrorNode>>>,
     pub complexity: Rc<crate::v1_compiler_complexity::ComplexityReport>,
-    pub ownership: Rc<Vec<Rc<crate::v1_compiler_ownership::OwnershipProof>>>,
     pub artifact_plan: Rc<crate::v1_compiler_artifact::ArtifactPlan>,
     pub newline_indices: Rc<Vec<Rc<crate::v1_std_core::NewlineIndex>>>,
     pub emitted_edges: Rc<Vec<Rc<crate::gunbc_rust_emitted_edge::EmittedEdge>>>,
@@ -213,69 +211,9 @@ pub fn build_recursion_context(typed: Rc<ResolvedGraph>) -> RecursionContext {
     crate::v1_compiler_complexity::RecursionContext {}
 }
 
-pub fn module_ownership_proofs(m: Rc<TypedModule>) -> Rc<Vec<Rc<OwnershipProof>>> {
-    Rc::new({
-        let mut __result = Vec::new();
-        for item in Rc::new({
-            let mut __result = Vec::new();
-            for item in m.items.clone().iter().cloned() {
-                if (item.body.clone() != std::option::Option::None) {
-                    __result.push(item);
-                }
-            }
-            __result
-        })
-        .iter()
-        .cloned()
-        {
-            __result.push(crate::v1_compiler_ownership::analyze_ownership(
-                crate::v1_std_core::authored_name_at(
-                    m.type_env.source_indices.clone(),
-                    item.clone(),
-                ),
-                item.params.clone(),
-                item.body.clone().clone().unwrap(),
-                m.type_env.source_indices.clone(),
-            ));
-        }
-        __result
-    })
-}
-
-pub fn extract_ownership_proofs(typed: Rc<ResolvedGraph>) -> Rc<Vec<Rc<OwnershipProof>>> {
-    Rc::new({
-        let mut __result = Vec::new();
-        for m in Rc::new({
-            let mut __result = Vec::new();
-            for m in typed.modules.clone().iter().cloned() {
-                if {
-                    let mut __found = false;
-                    for item in m.items.clone().iter().cloned() {
-                        if (item.body.clone() != std::option::Option::None) {
-                            __found = true;
-                            break;
-                        }
-                    }
-                    __found
-                } {
-                    __result.push(m);
-                }
-            }
-            __result
-        })
-        .iter()
-        .cloned()
-        {
-            __result.extend((*module_ownership_proofs(m.clone())).iter().cloned());
-        }
-        __result
-    })
-}
-
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct CompilePipelineOptions {
     pub analyze_complexity: bool,
-    pub analyze_ownership: bool,
     pub analyze_test_references: bool,
     pub analyze_equality_key_census: bool,
     pub declaration_scope: Rc<crate::v1_compiler_infer::DeclarationScope>,
@@ -283,11 +221,10 @@ pub struct CompilePipelineOptions {
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-pub struct TestReferenceOccurrence {
-    pub module_name: String,
-    pub referrer: String,
-    pub target: String,
-    pub span: Rc<crate::std_types::SourceSpan>,
+pub struct ModuleDeclarationKeys {
+    pub module: Rc<crate::v1_compiler_infer_items::TypedModule>,
+    pub name: String,
+    pub keys: Rc<HashMap<String, String>>,
 }
 
 pub fn test_reference_import_referrer() -> String {
@@ -301,37 +238,30 @@ pub fn test_marked_declaration_keys(
     typed.modules.clone().iter().cloned().fold(
         v1_rt::rc_empty_map::<String, bool>(),
         |acc: Rc<HashMap<String, bool>>, m: Rc<crate::v1_compiler_infer_items::TypedModule>| {
-            Rc::new({
-                let mut __result = Vec::new();
-                for item in m.items.clone().iter().cloned() {
-                    if (item.declaration_marker.clone() == DeclarationMarker::TestMarked) {
-                        __result.push(item);
-                    }
-                }
-                __result
-            })
-            .iter()
-            .cloned()
-            .fold(
+            m.items.clone().iter().cloned().fold(
                 acc,
                 |inner: Rc<HashMap<String, bool>>, item: Rc<crate::v1_std_core::Node>| {
-                    v1_rt::rc_map_insert(
-                        inner,
-                        v1_rt::concat(
-                            v1_rt::concat(
-                                crate::v1_std_core::authored_name_at(
-                                    source_indices.clone(),
-                                    m.module.clone(),
-                                ),
-                                ".".to_string(),
-                            ),
-                            crate::v1_std_core::authored_name_at(
+                    if (item.declaration_marker.clone() == DeclarationMarker::TestMarked) {
+                        {
+                            let module_name = crate::v1_std_core::authored_name_at(
                                 source_indices.clone(),
-                                item.clone(),
-                            ),
-                        ),
-                        true,
-                    )
+                                m.module.clone(),
+                            );
+                            v1_rt::rc_map_insert(
+                                inner,
+                                v1_rt::concat(
+                                    v1_rt::concat(module_name.clone(), ".".to_string()),
+                                    crate::v1_std_core::authored_name_at(
+                                        source_indices.clone(),
+                                        item.clone(),
+                                    ),
+                                ),
+                                true,
+                            )
+                        }
+                    } else {
+                        inner
+                    }
                 },
             )
         },
@@ -382,104 +312,88 @@ pub fn call_target_declaration_key(target: Rc<CallTargetIdentity>) -> Option<Str
 
 pub fn module_declaration_keys(
     m: Rc<TypedModule>,
-    module_name: String,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
-) -> Rc<HashMap<String, String>> {
-    m.items.clone().iter().cloned().fold(
-        v1_rt::rc_empty_map::<String, String>(),
-        |acc: Rc<HashMap<String, String>>, item: Rc<crate::v1_std_core::Node>| {
-            v1_rt::rc_map_insert(
-                acc,
-                crate::v1_std_core::authored_name_at(source_indices.clone(), item.clone()),
-                v1_rt::concat(
-                    v1_rt::concat(module_name.clone(), ".".to_string()),
-                    crate::v1_std_core::authored_name_at(source_indices.clone(), item.clone()),
-                ),
-            )
-        },
-    )
+) -> Rc<ModuleDeclarationKeys> {
+    {
+        let name = crate::v1_std_core::authored_name_at(source_indices.clone(), m.module.clone());
+        let keys = m.items.clone().iter().cloned().fold(
+            v1_rt::rc_empty_map::<String, String>(),
+            |acc: Rc<HashMap<String, String>>, item: Rc<crate::v1_std_core::Node>| {
+                let local =
+                    crate::v1_std_core::authored_name_at(source_indices.clone(), item.clone());
+                v1_rt::rc_map_insert(
+                    acc,
+                    local.clone(),
+                    v1_rt::concat(v1_rt::concat(name.clone(), ".".to_string()), local.clone()),
+                )
+            },
+        );
+        Rc::new(ModuleDeclarationKeys {
+            module: m.clone(),
+            name: name.clone(),
+            keys: keys.clone(),
+        })
+    }
 }
 
 pub fn visible_declaration_keys(
-    m: Rc<TypedModule>,
-    module_name: String,
-    modules_by_name: Rc<HashMap<String, Rc<TypedModule>>>,
+    imports: Rc<Vec<Rc<Node>>>,
+    locals: Rc<HashMap<String, String>>,
+    by_module: Rc<HashMap<String, Rc<HashMap<String, String>>>>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> Rc<HashMap<String, String>> {
     {
-        let wildcard = Rc::new({
-            let mut __result = Vec::new();
-            for imp in crate::v1_std_core::module_imports(m.module.clone())
-                .iter()
-                .cloned()
-            {
-                if crate::v1_std_core::import_is_all(imp.clone()) {
-                    __result.push(imp);
-                }
-            }
-            __result
-        })
-        .iter()
-        .cloned()
-        .fold(
+        let wildcard = imports.iter().cloned().fold(
             v1_rt::rc_empty_map::<String, String>(),
-            |acc: Rc<HashMap<String, String>>, imp: Rc<Node>| match v1_rt::map_get(
-                &modules_by_name,
-                crate::v1_std_core::authored_name_at(source_indices.clone(), imp.clone()),
-            ) {
-                Some(tm) => v1_rt::rc_map_merge(
-                    acc.clone(),
-                    module_declaration_keys(
-                        tm.clone(),
+            |acc: Rc<HashMap<String, String>>, imp: Rc<Node>| {
+                if !crate::v1_std_core::import_is_all(imp.clone()) {
+                    acc.clone()
+                } else {
+                    match v1_rt::map_get(
+                        &by_module,
                         crate::v1_std_core::authored_name_at(source_indices.clone(), imp.clone()),
-                        source_indices.clone(),
-                    ),
-                ),
-                std::option::Option::None => acc.clone(),
+                    ) {
+                        Some(keys) => v1_rt::rc_map_merge(acc.clone(), keys.clone()),
+                        std::option::Option::None => acc.clone(),
+                    }
+                }
             },
         );
-        let named = Rc::new({
-            let mut __result = Vec::new();
-            for imp in crate::v1_std_core::module_imports(m.module.clone())
-                .iter()
-                .cloned()
-            {
-                if !crate::v1_std_core::import_is_all(imp.clone()) {
-                    __result.push(imp);
-                }
-            }
-            __result
-        })
-        .iter()
-        .cloned()
-        .fold(
+        let named = imports.iter().cloned().fold(
             wildcard.clone(),
             |acc: Rc<HashMap<String, String>>, imp: Rc<Node>| {
-                crate::v1_std_core::import_specific_names_at(imp.clone(), source_indices.clone())
-                    .iter()
-                    .cloned()
-                    .fold(acc, |inner: Rc<HashMap<String, String>>, name: String| {
-                        v1_rt::rc_map_insert(
-                            inner,
-                            name.clone(),
-                            v1_rt::concat(
-                                v1_rt::concat(
-                                    crate::v1_std_core::authored_name_at(
-                                        source_indices.clone(),
-                                        imp.clone(),
-                                    ),
-                                    ".".to_string(),
-                                ),
-                                name.clone(),
-                            ),
+                if crate::v1_std_core::import_is_all(imp.clone()) {
+                    acc
+                } else {
+                    {
+                        let owner = crate::v1_std_core::authored_name_at(
+                            source_indices.clone(),
+                            imp.clone(),
+                        );
+                        crate::v1_std_core::import_specific_names_at(
+                            imp.clone(),
+                            source_indices.clone(),
                         )
-                    })
+                        .iter()
+                        .cloned()
+                        .fold(
+                            acc,
+                            |inner: Rc<HashMap<String, String>>, name: String| {
+                                v1_rt::rc_map_insert(
+                                    inner,
+                                    name.clone(),
+                                    v1_rt::concat(
+                                        v1_rt::concat(owner.clone(), ".".to_string()),
+                                        name.clone(),
+                                    ),
+                                )
+                            },
+                        )
+                    }
+                }
             },
         );
-        v1_rt::rc_map_merge(
-            named.clone(),
-            module_declaration_keys(m.clone(), module_name, source_indices.clone()),
-        )
+        v1_rt::rc_map_merge(named.clone(), locals.clone())
     }
 }
 
@@ -610,18 +524,18 @@ pub fn test_references_in_expr(
     test_keys: Rc<HashMap<String, bool>>,
     visible: Rc<HashMap<String, String>>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
-) -> Rc<Vec<Rc<TestReferenceOccurrence>>> {
+) -> Rc<Vec<Rc<ErrorNode>>> {
     stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
         let here =
             match function_value_target(texpr.clone(), visible.clone(), source_indices.clone()) {
                 Some(key) => {
                     if v1_rt::map_contains_key(&test_keys, key.clone()) {
-                        Rc::new(vec![Rc::new(TestReferenceOccurrence {
-                            module_name: module_name.clone(),
-                            referrer: referrer.clone(),
-                            target: key.clone(),
-                            span: texpr.span.clone(),
-                        })])
+                        Rc::new(vec![test_reference_occurrence_diag(
+                            module_name.clone(),
+                            referrer.clone(),
+                            key.clone(),
+                            texpr.span.clone(),
+                        )])
                     } else {
                         Rc::new(vec![])
                     }
@@ -658,7 +572,7 @@ pub fn declaration_test_references(
     test_keys: Rc<HashMap<String, bool>>,
     visible: Rc<HashMap<String, String>>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
-) -> Rc<Vec<Rc<TestReferenceOccurrence>>> {
+) -> Rc<Vec<Rc<ErrorNode>>> {
     {
         let referrer = crate::v1_std_core::authored_name_at(source_indices.clone(), item.clone());
         let in_body = match item.body.clone() {
@@ -716,27 +630,26 @@ pub fn declaration_test_references(
 }
 
 pub fn module_test_references(
-    m: Rc<TypedModule>,
-    modules_by_name: Rc<HashMap<String, Rc<TypedModule>>>,
+    decls: Rc<ModuleDeclarationKeys>,
+    by_module: Rc<HashMap<String, Rc<HashMap<String, String>>>>,
     test_keys: Rc<HashMap<String, bool>>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
-) -> Rc<Vec<Rc<TestReferenceOccurrence>>> {
+) -> Rc<Vec<Rc<ErrorNode>>> {
     {
-        let module_name =
-            crate::v1_std_core::authored_name_at(source_indices.clone(), m.module.clone());
+        let imports = crate::v1_std_core::module_imports(decls.module.module.clone());
         let visible = visible_declaration_keys(
-            m.clone(),
-            module_name.clone(),
-            modules_by_name,
+            imports.clone(),
+            decls.keys.clone(),
+            by_module,
             source_indices.clone(),
         );
         let decl_refs = Rc::new({
             let mut __result = Vec::new();
-            for item in m.items.clone().iter().cloned() {
+            for item in decls.module.items.clone().iter().cloned() {
                 __result.extend(
                     (*declaration_test_references(
                         item.clone(),
-                        module_name.clone(),
+                        decls.name.clone(),
                         test_keys.clone(),
                         visible.clone(),
                         source_indices.clone(),
@@ -749,58 +662,46 @@ pub fn module_test_references(
         });
         let member_refs = Rc::new({
             let mut __result = Vec::new();
-            for imp in crate::v1_std_core::module_imports(m.module.clone())
-                .iter()
-                .cloned()
-            {
+            for imp in imports.iter().cloned() {
                 __result.extend(
-                    (*Rc::new({
-                        let mut __result = Vec::new();
-                        for key in Rc::new({
+                    (*{
+                        let owner = crate::v1_std_core::authored_name_at(
+                            source_indices.clone(),
+                            imp.clone(),
+                        );
+                        Rc::new({
                             let mut __result = Vec::new();
-                            for key in Rc::new({
-                                let mut __result = Vec::new();
-                                for name in crate::v1_std_core::import_specific_names_at(
-                                    imp.clone(),
-                                    source_indices.clone(),
-                                )
-                                .iter()
-                                .cloned()
-                                {
-                                    __result.push(v1_rt::concat(
-                                        v1_rt::concat(
-                                            crate::v1_std_core::authored_name_at(
-                                                source_indices.clone(),
-                                                imp.clone(),
-                                            ),
-                                            ".".to_string(),
-                                        ),
-                                        name.clone(),
-                                    ));
-                                }
-                                __result
-                            })
+                            for name in crate::v1_std_core::import_specific_names_at(
+                                imp.clone(),
+                                source_indices.clone(),
+                            )
                             .iter()
                             .cloned()
                             {
-                                if v1_rt::map_contains_key(&test_keys, key.clone()) {
-                                    __result.push(key);
-                                }
+                                __result.extend(
+                                    (*{
+                                        let key = v1_rt::concat(
+                                            v1_rt::concat(owner.clone(), ".".to_string()),
+                                            name.clone(),
+                                        );
+                                        if v1_rt::map_contains_key(&test_keys, key.clone()) {
+                                            Rc::new(vec![test_reference_occurrence_diag(
+                                                decls.name.clone(),
+                                                test_reference_import_referrer(),
+                                                key.clone(),
+                                                imp.span.clone(),
+                                            )])
+                                        } else {
+                                            Rc::new(vec![])
+                                        }
+                                    })
+                                    .iter()
+                                    .cloned(),
+                                );
                             }
                             __result
                         })
-                        .iter()
-                        .cloned()
-                        {
-                            __result.push(Rc::new(TestReferenceOccurrence {
-                                module_name: module_name.clone(),
-                                referrer: test_reference_import_referrer(),
-                                target: key.clone(),
-                                span: imp.span.clone(),
-                            }));
-                        }
-                        __result
-                    }))
+                    })
                     .iter()
                     .cloned(),
                 );
@@ -811,17 +712,22 @@ pub fn module_test_references(
     }
 }
 
-pub fn test_reference_occurrence_diag(o: Rc<TestReferenceOccurrence>) -> Rc<ErrorNode> {
+pub fn test_reference_occurrence_diag(
+    module_name: String,
+    referrer: String,
+    target: String,
+    span: Rc<SourceSpan>,
+) -> Rc<ErrorNode> {
     crate::v1_std_core::make_error_node(
         Rc::new(CompilerDiagnostic::TestCodeReferenced {
             referrer: v1_rt::concat(
-                v1_rt::concat(o.module_name.clone(), ".".to_string()),
-                o.referrer.clone(),
+                v1_rt::concat(module_name.clone(), ".".to_string()),
+                referrer.clone(),
             ),
-            target: o.target.clone(),
-            span: o.span.clone(),
+            target: target.clone(),
+            span: span.clone(),
         }),
-        o.module_name.clone(),
+        module_name.clone(),
     )
 }
 
@@ -831,49 +737,48 @@ pub fn test_reference_diagnostics(
 ) -> Rc<Vec<Rc<ErrorNode>>> {
     {
         let test_keys = test_marked_declaration_keys(typed.clone(), source_indices.clone());
-        let modules_by_name = typed.modules.clone().iter().cloned().fold(
-            v1_rt::rc_empty_map::<String, Rc<crate::v1_compiler_infer_items::TypedModule>>(),
-            |acc: Rc<HashMap<String, Rc<crate::v1_compiler_infer_items::TypedModule>>>,
-             m: Rc<crate::v1_compiler_infer_items::TypedModule>| {
-                v1_rt::rc_map_insert(
-                    acc,
-                    crate::v1_std_core::authored_name_at(source_indices.clone(), m.module.clone()),
-                    m.clone(),
-                )
-            },
-        );
-        Rc::new({
-            let mut __result = Vec::new();
-            for o in Rc::new({
-                let mut __result = Vec::new();
-                for m in typed.modules.clone().iter().cloned() {
-                    __result.extend(
-                        (*module_test_references(
-                            m.clone(),
-                            modules_by_name.clone(),
-                            test_keys.clone(),
-                            source_indices.clone(),
-                        ))
-                        .iter()
-                        .cloned(),
-                    );
-                }
-                __result
-            })
-            .iter()
-            .cloned()
+        if v1_rt::map_is_empty(&test_keys) {
+            Rc::new(vec![])
+        } else {
             {
-                __result.push(test_reference_occurrence_diag(o.clone()));
+                let modules = Rc::new({
+                    let mut __result = Vec::new();
+                    for m in typed.modules.clone().iter().cloned() {
+                        __result.push(module_declaration_keys(m.clone(), source_indices.clone()));
+                    }
+                    __result
+                });
+                let by_module = modules.iter().cloned().fold(
+                    v1_rt::rc_empty_map::<String, Rc<HashMap<String, String>>>(),
+                    |acc: Rc<HashMap<String, Rc<HashMap<String, String>>>>,
+                     m: Rc<ModuleDeclarationKeys>| {
+                        v1_rt::rc_map_insert(acc, m.name.clone(), m.keys.clone())
+                    },
+                );
+                Rc::new({
+                    let mut __result = Vec::new();
+                    for m in modules.iter().cloned() {
+                        __result.extend(
+                            (*module_test_references(
+                                m.clone(),
+                                by_module.clone(),
+                                test_keys.clone(),
+                                source_indices.clone(),
+                            ))
+                            .iter()
+                            .cloned(),
+                        );
+                    }
+                    __result
+                })
             }
-            __result
-        })
+        }
     }
 }
 
 pub fn default_compile_pipeline_options() -> Rc<CompilePipelineOptions> {
     Rc::new(CompilePipelineOptions {
         analyze_complexity: false,
-        analyze_ownership: true,
         analyze_test_references: true,
         analyze_equality_key_census: true,
         declaration_scope: Rc::new(DeclarationScope::EveryDeclaration),
@@ -884,7 +789,6 @@ pub fn default_compile_pipeline_options() -> Rc<CompilePipelineOptions> {
 pub fn run_settle_compile_options(scope: Rc<DeclarationScope>) -> Rc<CompilePipelineOptions> {
     Rc::new(CompilePipelineOptions {
         analyze_complexity: false,
-        analyze_ownership: false,
         analyze_test_references: false,
         analyze_equality_key_census: false,
         declaration_scope: scope.clone(),
@@ -1193,16 +1097,6 @@ pub fn dag_emit_ref_errors(
         }
         __result
     })
-}
-
-pub fn dag_graph_source_indices(typed: Rc<ResolvedGraph>) -> Rc<HashMap<String, Rc<NewlineIndex>>> {
-    typed.modules.clone().iter().cloned().fold(
-        v1_rt::rc_empty_map::<String, Rc<NewlineIndex>>(),
-        |acc: Rc<HashMap<String, Rc<NewlineIndex>>>,
-         m: Rc<crate::v1_compiler_infer_items::TypedModule>| {
-            v1_rt::rc_map_merge(acc, m.type_env.source_indices.clone())
-        },
-    )
 }
 
 pub fn serialize_node_ref(node: Rc<Node>, node_ids: Rc<DagNodeIds>) -> String {
@@ -2805,7 +2699,7 @@ pub fn emit_dag_artifact(typed: Rc<ResolvedGraph>) -> Rc<EmitResult> {
                 rust_crates: Rc::new(vec![]),
             });
         }
-        let source_indices = dag_graph_source_indices(typed.clone());
+        let source_indices = crate::v1_compiler_infer_items::graph_source_indices(typed.clone());
         let nodes_json = serialize_dag_nodes_table(order.clone(), source_indices, node_ids.clone());
         let modules_json = Rc::new({
             let mut __result = Vec::new();
@@ -3486,19 +3380,26 @@ pub fn compile_sources(
     compile_sources_with_options(sources, target, default_compile_pipeline_options())
 }
 
-pub fn compile_sources_selected(
+pub fn compile_stage0_sources(
     sources: Rc<Vec<Rc<SourceFile>>>,
-    target: RenderTarget,
-    selection: Rc<RustModuleRenderSelection>,
     partition_rows: Rc<Vec<Rc<GeneratedPartitionCrateRow>>>,
 ) -> Rc<PipelineResult> {
-    emit_resolved_for_target_selected(
-        compile_to_resolved_with_options(sources, default_compile_pipeline_options()),
-        target,
-        selection,
-        partition_rows,
-        RustEmitOutputForm::StandaloneAssembly,
-    )
+    {
+        let options = Rc::new(CompilePipelineOptions {
+            analyze_complexity: false,
+            analyze_test_references: true,
+            analyze_equality_key_census: false,
+            declaration_scope: Rc::new(DeclarationScope::EveryDeclaration),
+            program_source_closure: Rc::new(vec![]),
+        });
+        emit_resolved_for_target_selected(
+            compile_to_resolved_with_options(sources, options),
+            RenderTarget::Rust,
+            Rc::new(RustModuleRenderSelection::RenderEveryModule),
+            partition_rows,
+            RustEmitOutputForm::StandaloneAssembly,
+        )
+    }
 }
 
 pub fn compile_sources_with_options(
@@ -3589,7 +3490,6 @@ pub struct ResolvedPipelineResult {
     pub provider_demands: Rc<Vec<Rc<crate::std_generated_provider::GeneratedProviderDemand>>>,
     pub source_indices: Rc<HashMap<String, Rc<crate::v1_std_core::NewlineIndex>>>,
     pub complexity: Rc<crate::v1_compiler_complexity::ComplexityReport>,
-    pub ownership: Rc<Vec<Rc<crate::v1_compiler_ownership::OwnershipProof>>>,
     pub newline_indices: Rc<Vec<Rc<crate::v1_std_core::NewlineIndex>>>,
 }
 
@@ -3635,7 +3535,6 @@ pub fn compile_frontend_reusing(
                 provider_demands: Rc::new(vec![]),
                 source_indices: frontend.source_indices.clone(),
                 complexity: crate::v1_compiler_complexity::empty_complexity_report(),
-                ownership: Rc::new(vec![]),
                 newline_indices: newline_indices.clone(),
             }),
             Some(graph) => {
@@ -3669,11 +3568,6 @@ pub fn compile_frontend_reusing(
                     Rc::new(vec![])
                 };
                 let all_diags = v1_rt::concat(typed_diags.clone(), complexity_diags.clone());
-                let ownership = if options.analyze_ownership.clone() {
-                    extract_ownership_proofs(typed.clone())
-                } else {
-                    Rc::new(vec![])
-                };
                 let test_reference_diags = if options.analyze_test_references.clone() {
                     test_reference_diagnostics(typed.clone(), source_indices.clone())
                 } else {
@@ -3682,6 +3576,7 @@ pub fn compile_frontend_reusing(
                 let declarations = crate::v1_compiler_infer::build_emit_declarations(
                     typed.modules.clone(),
                     typed.item_registry.clone(),
+                    typed.item_leaf_owner_modules.clone(),
                 );
                 let ambiguous_leaf_diags =
                     crate::v1_compiler_emit_rust::ambiguous_leaf_value_ref_diagnostics(
@@ -3713,7 +3608,6 @@ pub fn compile_frontend_reusing(
                     ),
                     source_indices: source_indices.clone(),
                     complexity: complexity.clone(),
-                    ownership: ownership.clone(),
                     newline_indices: newline_indices.clone(),
                 })
             }
@@ -3760,7 +3654,6 @@ pub fn emit_resolved_for_target_selected(
             files: Rc::new(vec![]),
             diagnostics: resolved.diagnostics.clone(),
             complexity: resolved.complexity.clone(),
-            ownership: resolved.ownership.clone(),
             artifact_plan: empty_artifact_plan(),
             source_indices: resolved.source_indices.clone(),
             newline_indices: resolved.newline_indices.clone(),
@@ -3811,7 +3704,6 @@ pub fn emit_resolved_for_target_selected(
                 files: final_files.clone(),
                 diagnostics: v1_rt::concat(resolved.diagnostics.clone(), emit_diags.clone()),
                 complexity: resolved.complexity.clone(),
-                ownership: resolved.ownership.clone(),
                 artifact_plan: artifact_plan.clone(),
                 source_indices: resolved.source_indices.clone(),
                 newline_indices: resolved.newline_indices.clone(),

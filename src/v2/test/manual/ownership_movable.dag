@@ -7,10 +7,8 @@ data ownership_movable_witness_staged_offpath_dissolution_trigger: std.dissoluti
 fn proof_one(name: String, consumers: List<v1.compiler.ownership.EdgeClassification>) -> v1.compiler.ownership.OwnershipProof {
   let usage = v1.compiler.ownership.BindingUsage { name: name, binding_kind: none, consumers: consumers }
   v1.compiler.ownership.OwnershipProof {
-    func_name: "fixture",
     bindings: map_insert(empty_map(), name, usage),
-    decisions: [],
-    fold_acc_unwrap: []
+    param_names: set_insert(empty_set(), name)
   }
 }
 
@@ -19,7 +17,7 @@ fn edge(k: v1.compiler.ownership.EdgeKind, s: String) -> v1.compiler.ownership.E
 }
 
 fn movable_of(proof: v1.compiler.ownership.OwnershipProof, name: String) -> Bool {
-  set_contains(v1.compiler.ownership.build_movable_set(proof: proof, param_names: set_insert(empty_set(), name)), name)
+  set_contains(v1.compiler.ownership.build_movable_set(proof: proof), name)
 }
 
 test fn witness_read_then_consume_param_is_movable() -> Bool {
