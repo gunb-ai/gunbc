@@ -114,7 +114,7 @@ test fn the_broker_receipt_names_the_demand_and_the_holder() -> Bool {
   let subject = gunbc.runner.runner_microvm_slot_reserve.shakedown_broker_subject_text(slot: slot())
   subject.contains(pattern: join(["demand=", gunbc.runner.runner_microvm_shakedown.microvm_shakedown_demand(slot: slot()).id.principal as String, "/", gunbc.runner.runner_microvm_shakedown.microvm_shakedown_demand(slot: slot()).id.key as String], ""))
     && subject.contains(pattern: join(["attempt=", gunbc.runner.runner_microvm_shakedown.microvm_shakedown_attempt_id(slot: slot()).key as String], ""))
-    && gunbc.runner.runner_microvm_slot_reserve.cell_reservation_text(r: gunbc.fabric.fabric_control_plane.CellReserved { offer: gunbc.runner.runner_microvm_shakedown.microvm_shakedown_offer(slot: slot()).id, slot_key: test.fixture.runner_slot_storage.fixture_srv1_storage(index: 13), generation: 1, acquired_fence: std.durable_exclusive_hold.hold_fence_of(hold: gunbc.durable_exclusive_hold_file_store.file_hold_ref(root: "witness-store", slot_key: "witness-slot"), generation: std.durable_compare_and_set.cas_generation_first()), account: gunbc.runner.runner_microvm_shakedown.microvm_shakedown_account() }).starts_with("reservation=committed ")
+    && gunbc.runner.runner_microvm_slot_reserve.cell_reservation_text(r: gunbc.fabric.fabric_control_plane.CellReserved { offer: gunbc.runner.runner_microvm_shakedown.microvm_shakedown_offer(slot: test.claim.runner.runner_microvm_slot_reserve_witness.slot()).id, slot_key: test.fixture.runner_slot_storage.fixture_srv1_storage(index: 13), generation: 1, acquired_fence: std.durable_exclusive_hold.hold_fence_of(hold: gunbc.durable_exclusive_hold_file_store.file_hold_ref(root: "witness-store", slot_key: "witness-slot"), generation: std.durable_compare_and_set.cas_generation_first()), account: gunbc.runner.runner_microvm_shakedown.microvm_shakedown_account() }).starts_with("reservation=committed ")
     && gunbc.runner.runner_microvm_slot_reserve.cell_reservation_text(r: gunbc.fabric.fabric_control_plane.ReservationLost { slot_key: test.fixture.runner_slot_storage.fixture_srv1_storage(index: 13) }).starts_with("reservation=lost ")
 }
 
@@ -348,8 +348,8 @@ test fn the_broker_reads_the_cap_and_delay_off_the_demand_it_is_given() -> std.p
             && match c.get(index: 0) {
                  std.optional.Present { value: product.fabric.selection.OfferUnaffordable { offer: o, affordability: product.fabric.supply.QuoteExceedsMaximumBuyOrder { quoted: _, maximum: m } } } =>
                    std.measure.money_amount_micro_count(m: m) == 1
-                     && (((o.key as String) == cheap_key && offer_key_at(c: c, index: 1, want: dear_key))
-                       || ((o.key as String) == dear_key && offer_key_at(c: c, index: 1, want: cheap_key)))
+                     && (((o.key as String) == cheap_key && test.claim.runner.runner_microvm_slot_reserve_witness.offer_key_at(c: c, index: 1, want: dear_key))
+                       || ((o.key as String) == dear_key && test.claim.runner.runner_microvm_slot_reserve_witness.offer_key_at(c: c, index: 1, want: cheap_key)))
                  _ => false
                }
             && match c.get(index: 1) {
