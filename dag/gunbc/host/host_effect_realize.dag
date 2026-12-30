@@ -4636,6 +4636,15 @@ fn live_deploy_apply_provisioned_fact_on_host(fact: gunbc.live_deploy.provisione
             gunbc.live_deploy.provisioned_host_fact.HostOwnedDirectoryHolds { target: _ } => gunbc.live_deploy.provisioned_host_fact.ProvisionedFactUnobservable { detail: "no reading route for this fact" }
             gunbc.live_deploy.provisioned_host_fact.HostMemberObservedUnconverged { member: _ } => gunbc.live_deploy.provisioned_host_fact.ProvisionedFactUnobservable { detail: "no reading route for this fact" }
             gunbc.live_deploy.provisioned_host_fact.HostProvisionConsequence { what: _ } => gunbc.live_deploy.provisioned_host_fact.ProvisionedFactUnobservable { detail: "no reading route for this fact" }
+            gunbc.live_deploy.provisioned_host_fact.HostServeRouteHolds { endpoint: _ } =>
+              match gunbc.live_deploy.provisioned_host_fact.provisioned_host_fact_serve_status_command(fact: fact) {
+                Absent => gunbc.live_deploy.provisioned_host_fact.ProvisionedFactUnobservable { detail: "no reading route for this fact" }
+                Present { value: command } =>
+                  match run_argv_over_host_effect_transport(command: command, transport: transport) {
+                    RunArgvTransportRefused { reason: r } => gunbc.live_deploy.provisioned_host_fact.ProvisionedFactUnobservable { detail: r }
+                    RunArgvTransportObserved { observed: o } => gunbc.live_deploy.provisioned_host_fact.provisioned_fact_reading_of_serve_status(fact: fact, exit_code: o.exit_code, stdout: o.stdout, stderr: o.stderr)
+                  }
+              }
           }
       }
   }

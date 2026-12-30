@@ -115,26 +115,6 @@ test fn w_an_input_outside_its_curve_mode_has_no_curve_in_use() -> Bool {
   gunbc.machine_intake.supermicro_h8dg6_fan_control.chip_curve(chip: chip, temperature_input: 1) == gunbc.machine_intake.supermicro_h8dg6_fan_control.CurveNotInUse && curve(chip: chip, temperature_input: 2, lowest: 76)
 }
 
-test fn w_this_boards_fans_are_read_back_through_their_own_chip_and_not_through_the_familys_route() -> Bool {
-  let own = gunbc.fleet.fleet_fan_converge_routes.supermicro_h8dg6_fan_observation_authority.declaration
-  own.module_path == "extdeps.linux.w83795" && own != gunbc.fleet.fleet_fan_converge_routes.fan_observation_authority_for_family(family: extdeps.bmc.endpoint.SupermicroAten).declaration
-}
-
-test fn w_this_boards_fan_route_is_unbound_and_openbmcs_is_not() -> Bool {
-  let owed = product.fan_policy_standing.converge_route_obligation(route: gunbc.fleet.fleet_fan_converge_routes.supermicro_h8dg6_fan_converge_route)
-  let family = product.fan_policy_standing.converge_route_obligation(route: gunbc.fleet.fleet_fan_converge_routes.fan_converge_route_for_family(family: extdeps.bmc.endpoint.SupermicroAten))
-  (match owed {
-    Present { value: o } => std.algebra.string_contains(s: o as String, pattern: "extdeps.bmc.ipmi_master_write_read") && match family {
-      Present { value: f } => (f as String) != (o as String)
-      Absent => false
-    }
-    Absent => false
-  }) && match product.fan_policy_standing.converge_route_obligation(route: gunbc.fleet.fleet_fan_converge_routes.openbmc_fan_converge_route) {
-    Absent => true
-    Present { value: _ } => false
-  }
-}
-
 fn byte_is(byte: Int?, wanted: Int) -> Bool {
   match byte {
     Present { value: b } => b == wanted

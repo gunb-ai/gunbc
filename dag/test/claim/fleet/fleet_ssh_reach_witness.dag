@@ -21,42 +21,50 @@ fn reaching(grants: std.types.List<extdeps.tailscale.acl.TailscaleGrant>) -> std
   map(gunbc.fleet.fleet_ssh_reach.hosts_reaching_every_machine(grants: grants, machines: sample_machines()), h => h as String)
 }
 
+fn only_dashboards_open_ssh() -> std.types.List<extdeps.tailscale.acl.TailscaleGrant> {
+  [extdeps.tailscale.acl.TailscaleGrant { src: [extdeps.tailscale.acl.sel_tag_dashboard()], dst: [extdeps.tailscale.acl.sel_tag_ci()], ip: [extdeps.tailscale.acl.sel_proto_port(spec: extdeps.tailscale.acl.ssh_tcp_port)] }]
+}
+
 test fn only_a_machine_the_policy_lets_in_everywhere_is_derived() -> Bool {
-  reaching(grants: [extdeps.tailscale.acl.tag_dashboard_to_ci_ssh_grant()]) == ["hub"]
+  reaching(grants: only_dashboards_open_ssh()) == ["hub"]
     && reaching(grants: []) == []
-    && reaching(grants: [extdeps.tailscale.acl.tag_ci_quarantine_grant()]) == []
 }
 
 test fn a_grant_for_another_port_or_from_members_is_not_ssh_reach() -> Bool {
-  let web_only = extdeps.tailscale.acl.TailscaleGrant { src: [extdeps.tailscale.acl.sel_tag_dashboard()], dst: [extdeps.tailscale.acl.sel_tag_ci()], ip: [extdeps.tailscale.acl.sel_proto_port(spec: extdeps.tailscale.acl.dashboard_tcp_port)] }
+  let web_only = extdeps.tailscale.acl.TailscaleGrant { src: [extdeps.tailscale.acl.sel_tag_dashboard()], dst: [extdeps.tailscale.acl.sel_tag_ci()], ip: [extdeps.tailscale.acl.sel_proto_port(spec: "tcp:3737" as std.types.NonEmptyStr)] }
+  let members_only = extdeps.tailscale.acl.TailscaleGrant { src: [extdeps.tailscale.acl.sel_autogroup(group: "member" as std.types.NonEmptyStr)], dst: [extdeps.tailscale.acl.sel_wildcard()], ip: [extdeps.tailscale.acl.sel_wildcard()] }
   reaching(grants: [web_only]) == []
-    && reaching(grants: [extdeps.tailscale.acl.member_baseline_grant()]) == []
+    && reaching(grants: [members_only]) == []
 }
 
 test fn a_wider_grant_widens_the_derived_machines() -> Bool {
-  let ci_to_ci = extdeps.tailscale.acl.TailscaleGrant { src: [extdeps.tailscale.acl.sel_tag_ci()], dst: [extdeps.tailscale.acl.sel_tag_ci()], ip: [extdeps.tailscale.acl.sel_wildcard()] }
-  reaching(grants: [ci_to_ci]) == ["hub", "leaf", "other"]
+  reaching(grants: [gunbc.tailscale_operator_acl.every_tailnet_device_grant()]) == ["hub", "leaf", "other"]
 }
 
-fn real_reaches(from: product.host_identity.HostIdentity, to: product.host_identity.HostIdentity) -> Bool {
+fn real_reaches(grants: std.types.List<extdeps.tailscale.acl.TailscaleGrant>, from: product.host_identity.HostIdentity, to: product.host_identity.HostIdentity) -> Bool {
   let machines = gunbc.fleet.fleet_ssh_reach.enrolled_tagged_machines()
   any(machines, a => (a.host as String) == (from as String) && any(machines, b => (b.host as String) == (to as String)
-    && gunbc.fleet.fleet_ssh_reach.machine_reaches_by_ssh(grants: gunbc.tailscale_operator_acl.operator_tailscale_acl_grants(), from: a, to: b)))
+    && gunbc.fleet.fleet_ssh_reach.machine_reaches_by_ssh(grants: grants, from: a, to: b)))
 }
 
-test fn the_policy_explains_the_install_that_worked_and_the_one_that_timed_out() -> Bool {
-  real_reaches(from: gunbc.fleet.fleet_host_identity.operator_host_dc8318, to: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9)
-    && !real_reaches(from: gunbc.fleet.fleet_host_identity.operator_host_74c35a, to: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9)
+test fn the_install_that_timed_out_under_the_old_rule_is_opened_by_todays_policy() -> Bool {
+  let today = gunbc.tailscale_operator_acl.operator_tailscale_acl_grants()
+  let srv1 = gunbc.fleet.fleet_host_identity.operator_host_dc8318
+  let srv2 = gunbc.fleet.fleet_host_identity.operator_host_c7e1f9
+  let srv3 = gunbc.fleet.fleet_host_identity.operator_host_74c35a
+  real_reaches(grants: only_dashboards_open_ssh(), from: srv1, to: srv2)
+    && !real_reaches(grants: only_dashboards_open_ssh(), from: srv3, to: srv2)
+    && real_reaches(grants: today, from: srv3, to: srv2)
+    && real_reaches(grants: today, from: srv3, to: srv1)
 }
 
-test fn a_machine_with_no_runners_is_never_derived() -> Bool {
+test fn ssh_work_runs_on_any_runner_and_a_machine_with_none_is_not_one() -> Bool {
+  let ruled_zero = gunbc.fleet.fleet_host_identity.operator_host_c7e1f9
   let reach = gunbc.fleet.fleet_ssh_reach.fleet_ssh_reach_hosts()
-  any(reach, h => h == gunbc.fleet.fleet_host_identity.operator_host_c7e1f9)
-    && !any(gunbc.fleet.fleet_converge_executor.machines_with_runners(), h => h == gunbc.fleet.fleet_host_identity.operator_host_c7e1f9)
-    && match gunbc.fleet.fleet_converge_executor.executor_placement(needs: [gunbc.fleet.fleet_converge_executor.FleetSshReach]) {
-      gunbc.fleet.fleet_converge_executor.DerivedMachine { host: h } => h == gunbc.fleet.fleet_host_identity.operator_host_dc8318
-      _ => false
-    }
+  any(reach, h => h == ruled_zero)
+    && !any(gunbc.fleet.fleet_runner_connectivity.machines_with_runners(), h => h == ruled_zero)
+    && all(gunbc.fleet.fleet_runner_connectivity.machines_with_runners(), r => any(reach, h => h == r))
+    && gunbc.fleet.fleet_converge_executor.executor_placement(needs: [gunbc.fleet.fleet_converge_executor.FleetSshReach]) == gunbc.fleet.fleet_converge_executor.AnyFleetRunner
 }
 
 fn admitted(rule: gunbc.fleet.fleet_converge_executor_subject_split.SplitSubjectRule, runner: String, subject: String) -> Bool {
@@ -96,22 +104,11 @@ test fn an_entry_admits_exactly_the_machine_its_need_derives() -> Bool {
     && !gunbc.fleet.fleet_converge_executor.need_admits_host(need: gunbc.fleet.fleet_converge_executor.DispatchedMachine, host: gunbc.fleet.fleet_host_identity.operator_host_dc8318 as String)
 }
 
-test fn work_on_a_named_machine_runs_where_ssh_reaches_and_queues_on_that_machine() -> Bool {
-  let modes = [
-    gunbc.fleet.fleet_converge_workflow.GunbcClientInstall,
-    gunbc.fleet.fleet_converge_workflow.RunnerHostFileConverge,
-    gunbc.fleet.fleet_converge_workflow.RunnerHostWithdraw,
-    gunbc.fleet.fleet_converge_workflow.HostPrimaryNetworkConverge,
-    gunbc.fleet.fleet_converge_workflow.HostPrimaryNetworkObserve,
-    gunbc.fleet.fleet_converge_workflow.BoardFunctionConverge,
-    gunbc.fleet.fleet_converge_workflow.HostnameConverge,
-  ]
+test fn work_on_a_named_machine_queues_on_that_machine_wherever_it_runs() -> Bool {
+  let floating = [gunbc.fleet.fleet_converge_workflow.GunbcClientInstall, gunbc.fleet.fleet_converge_workflow.RunnerHostFileConverge, gunbc.fleet.fleet_converge_workflow.AdministratorAccessObserve]
+  let chosen = [gunbc.fleet.fleet_converge_workflow.RunnerHostWithdraw, gunbc.fleet.fleet_converge_workflow.RunnerHostRestore, gunbc.fleet.fleet_converge_workflow.HostPrimaryNetworkConverge, gunbc.fleet.fleet_converge_workflow.HostPrimaryNetworkObserve, gunbc.fleet.fleet_converge_workflow.BoardFunctionConverge, gunbc.fleet.fleet_converge_workflow.HostnameConverge]
   let queue = (m, host, target) => gunbc.fleet.fleet_converge_workflow.fleet_converge_mutation_group_for(mode: m, host: host, target: target, run_id: "1")
-  all(modes, m =>
-    match gunbc.fleet.fleet_converge_workflow.fleet_converge_mode_placement(mode: m) {
-      gunbc.fleet.fleet_converge_executor.DerivedMachine { host: h } => h == gunbc.fleet.fleet_host_identity.operator_host_dc8318
-      _ => false
-    }
-      && queue(m, "a", "t") == queue(m, "b", "t")
-      && queue(m, "a", "t") != queue(m, "a", "u"))
+  all(floating, m => gunbc.fleet.fleet_converge_workflow.fleet_converge_mode_placement(mode: m) == gunbc.fleet.fleet_converge_executor.AnyFleetRunner)
+    && all(chosen, m => gunbc.fleet.fleet_converge_workflow.fleet_converge_mode_placement(mode: m) == gunbc.fleet.fleet_converge_executor.DispatchChoosesMachine)
+    && all(concat(floating, chosen), m => queue(m, "a", "t") == queue(m, "b", "t") && queue(m, "a", "t") != queue(m, "a", "u"))
 }

@@ -1,0 +1,16 @@
+module gunbc.planning.piece.every_tailnet_device_reaches_every_other
+
+
+data every_tailnet_device_reaches_every_other: gunbc.planning.piece.Piece = gunbc.planning.piece.Piece {
+  id: gunbc.planning.piece.pid(s: "every-tailnet-device-reaches-every-other"),
+  identity: gunbc.planning.piece.minted(s: "rn_BADY2RQEFK1GDX18RF2TPJW6CD"),
+  owner: gunbc.planning.piece.FleetOwner,
+  name: "Every tailnet device reaches every other, so SSH work runs on any runner",
+  produces: [
+    gunbc.planning.piece.changes(module_path: "gunbc.tailscale_operator_acl", decl_name: "operator_tailscale_acl_grants"),
+    gunbc.planning.piece.changes(module_path: "gunbc.fleet.fleet_converge_workflow", decl_name: "fleet_converge_mode_facts"),
+  ],
+  delivers: [],
+  needs: [gunbc.planning.piece.a_withdrawal_is_recorded_on_the_withdrawn_machine.a_withdrawal_is_recorded_on_the_withdrawn_machine.id],
+  checks: [gunbc.planning.piece.seed_tests(module_path: "test.claim.fleet.fleet_ssh_reach_witness", anchor: "ssh_work_runs_on_any_runner_and_a_machine_with_none_is_not_one")],
+}

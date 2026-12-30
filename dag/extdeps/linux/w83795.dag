@@ -43,6 +43,22 @@ fn w83795_register_address(r: W83795Register) -> Int {
   }
 }
 
+data w83795_page_register: Int = 0
+
+fn w83795_page_value(page: Int) -> Int {
+  128 + page
+}
+
+type W83795RegisterPlace {
+  page: Int
+  register: Int
+}
+
+fn w83795_register_place(r: W83795Register) -> W83795RegisterPlace {
+  let address = w83795_register_address(r: r)
+  W83795RegisterPlace { page: address / 256, register: address % 256 }
+}
+
 data w83795_full_duty_register: Int = 255
 
 data w83795_temperature_inputs: std.types.List<Int> = [1, 2, 3, 4, 5, 6]
