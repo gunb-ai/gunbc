@@ -47,9 +47,11 @@ data h11ssl_fan_control: BoardFanControl = BoardFanControl {
 
 data h8dg6_fan_control: BoardFanControl = BoardFanControl {
   board: extdeps.boards.h8dg6_layout.h8_physical_layout.subject,
-  route: product.fan_policy_standing.ConvergeRouteUnbound {
+  route: product.fan_policy_standing.ConvergeRouteBound {
     authority: product.fan_policy_standing.FanPolicyAuthority { declaration: std.decl_ref.decl_ref("extdeps.linux.w83795", "w83795_register_address") },
-    read_obligation: "this board's fans answer to its W83795 fan chip, which was written and read back by hand through the management controller on 2026-12-26: write the fold that selects the chip's register page, writes extdeps.linux.w83795 registers over extdeps.bmc.ipmi_master_write_read and reads each one back",
+    write_operation: std.decl_ref.decl_ref("gunbc.fleet.supermicro_h8dg6_fan_actuation", "supermicro_h8dg6_fan_apply"),
+    transport: std.decl_ref.decl_ref("extdeps.bmc.ipmi_master_write_read", "master_write_read_argv"),
+    readback: std.decl_ref.decl_ref("gunbc.host.ipmi_held_bytes", "hold_check"),
   },
   without_control: [
     product.fan_policy_standing.FansWithoutControlRow { occasion: product.fan_policy_standing.PowerOnBeforeTheHostRuns, fans: product.fan_policy_standing.FansWithoutControlUnread { read_obligation: "the fan speeds from power-on until the host unit runs: the registers read after a start hold full duty on all eight outputs, and nobody read them before that" } },
