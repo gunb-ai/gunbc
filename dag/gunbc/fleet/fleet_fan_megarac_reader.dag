@@ -1,0 +1,52 @@
+module gunbc.fleet.fleet_fan_megarac_reader
+
+
+fn answered(success: Bool, body: String) -> String? {
+  if success { std.optional.Present { value: body } } else { none }
+}
+
+fn fan_info_read(session: gunbc.machine_intake.megarac_session.MegaRacSessionFiles) -> String? {
+  let fans = extdeps.bmc.megarac.megarac.Media.GetFanInfo(
+    bmc_host: session.bmc_host,
+    cookie_jar: session.cookie_jar,
+    csrf_header_file: session.csrf_header_file,
+    max_time: gunbc.machine_intake.megarac_media_attach.megarac_media_read_max_time_operand(),
+  )
+  answered(success: fans.success, body: fans.body)
+}
+
+fn megarac_fan_observation_read(
+  subject: gunbc.machine_intake.fan_observe.FanObserveHost,
+  attempt: Int,
+  session: gunbc.machine_intake.megarac_session.MegaRacSessionFiles,
+) -> gunbc.fleet.fleet_fan_converge.FleetFanObserved {
+  let manager = extdeps.bmc.megarac.megarac.Media.GetFanManagerStatus(
+    bmc_host: session.bmc_host,
+    cookie_jar: session.cookie_jar,
+    csrf_header_file: session.csrf_header_file,
+    max_time: gunbc.machine_intake.megarac_media_attach.megarac_media_read_max_time_operand(),
+  )
+  let manager_answer = answered(success: manager.success, body: manager.body)
+  let fan_info_answer = match gunbc.fleet.fleet_fan_wire_read.megarac_manager_read(manager_body: gunbc.fleet.fleet_fan_wire_read.response_text(response: manager_answer)) {
+    gunbc.fleet.fleet_fan_wire_read.ManagerManual => fan_info_read(session: session)
+    gunbc.fleet.fleet_fan_wire_read.ManagerAutomatic => std.optional.Absent
+    gunbc.fleet.fleet_fan_wire_read.ManagerWireUnreadable => std.optional.Absent
+    gunbc.fleet.fleet_fan_wire_read.ManagerWireRefused => std.optional.Absent
+  }
+  let decoded = gunbc.fleet.fleet_fan_wire_read.megarac_fan_decode(
+    family: gunbc.fleet.fleet_fan_converge.fleet_fan_family_of(subject: subject),
+    manager_response: manager_answer,
+    fan_info_response: fan_info_answer,
+  )
+  gunbc.fleet.fleet_fan_converge.fleet_fan_observed(
+    subject: subject,
+    receipt: gunbc.fleet.fleet_fan_converge.FleetFanReadReceipt {
+      attempt: attempt,
+      raw_response: std.content_hash.content_hash_of_value(value: join(["get_manager_status ", manager.body, "\nget_fan_info ", gunbc.fleet.fleet_fan_wire_read.response_text(response: fan_info_answer)], "") as std.types.NonEmptyStr),
+    },
+    reading: match decoded {
+      gunbc.fleet.fleet_fan_wire_read.MegaRacFanDecoded { manager_body_hash: _, fan_info_body_hash: _, reading } => reading
+      gunbc.fleet.fleet_fan_wire_read.MegaRacFanWrongFamily { family: _ } => gunbc.fleet.fleet_fan_converge.FleetFanControlUnobservable { cause: "this controller does not answer the MegaRAC fan requests" }
+    },
+  )
+}

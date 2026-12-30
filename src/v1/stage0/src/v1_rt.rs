@@ -69,7 +69,7 @@ pub fn record_source_chars_index_lookup() {}
 // since node://v1-source-chars-converted-once, nowhere else on the ingest route -- the newline
 // index is folded over the lex's own list (`v1.std_core::newline_index_from_chars`) instead of
 // converting the text again here. A route that converts a file it already converted raises
-// this above the file count, which is how `parse_witness source_chars` reads one conversion per
+// this above the file count, which is how the `source_chars` test reads one conversion per
 // file and refuses two. Its own counter, not another use of TEXT_LOOKUP_CHARS_WALKED: the walks
 // a lex performs are the same either way and would only blur the number.
 

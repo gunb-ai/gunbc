@@ -39,6 +39,28 @@ type PowerSupplyCatalogRow {
   efficiency_certifications: std.types.List<PsuEfficiencyCertification>
 }
 
+type SupplyTestPoint {
+  output: std.measure.Milliwatt
+  efficiency: std.measure.PartsPerMillion
+  power_factor: std.measure.PartsPerMillion
+}
+
+type SupplyTestReport {
+  supply: std.decl_ref.DeclarationRef
+  input: std.measure.Volt
+  points: std.types.List<SupplyTestPoint>
+  report: extdeps.external_authority.ExternalAuthority
+  read_as_sha256: std.types.NonEmptyStr
+}
+
+fn tested_at(output_watts: std.nat.Nat, efficiency_millionths: std.nat.Nat, power_factor_millionths: std.nat.Nat) -> SupplyTestPoint {
+  SupplyTestPoint {
+    output: std.measure.milliwatt(count: output_watts * 1000),
+    efficiency: std.measure.parts_per_million(count: efficiency_millionths),
+    power_factor: std.measure.parts_per_million(count: power_factor_millionths),
+  }
+}
+
 type PsuEfficiencyCertification
   = EightyPlusCertified { level: extdeps.power.eighty_plus.EfficiencyRating }
   | CybeneticsEtaCertified { level: extdeps.cybenetics.psu_efficiency.CybeneticsEtaLevel, input: extdeps.cybenetics.psu_efficiency.CybeneticsEtaInput, standing: extdeps.external_authority.CitedFigureStanding }

@@ -151,6 +151,8 @@ fn exec_reactivation_judgment(activation: PairActivationRun) -> ReactivationJudg
       JudgmentEstablished { revision: revision }
     ActivationVerdictRun { verdict: gunbc.live_deploy.release_pair_activation.ActivationPendingReadiness { reason: reason } } =>
       JudgmentAwaitReadiness { reason: reason }
+    ActivationVerdictRun { verdict: gunbc.live_deploy.release_pair_activation.ActivationLaunching { reason: reason } } =>
+      JudgmentAwaitReadiness { reason: reason }
     ActivationVerdictRun { verdict: gunbc.live_deploy.release_pair_activation.ActivationUndetermined { reason: reason } } =>
       JudgmentRestartAuthorized { reason: concat("restart authorized by the admitted pair; observation was undetermined: ", reason) as std.types.NonEmptyStr }
     ActivationVerdictRun { verdict: Refused { cause: cause } } =>
@@ -886,6 +888,8 @@ fn exec_restart_then_observe_at(
           ActivationPending { reason: why, restarted: true }
         ActivationVerdictRun { verdict: gunbc.live_deploy.release_pair_activation.ActivationPendingReadiness { reason: why } } =>
           ActivationPending { reason: why, restarted: true }
+        ActivationVerdictRun { verdict: gunbc.live_deploy.release_pair_activation.ActivationLaunching { reason: why } } =>
+          ActivationPending { reason: why, restarted: true }
         ActivationVerdictRun { verdict: Refused { cause: cause } } => ContinuationRefused { cause: cause }
         ActivationCrossInvocation { cause: cause } => ContinuationRefused { cause: cause }
         ActivationUnobservable { cause: cause } =>
@@ -1017,6 +1021,13 @@ fn exec_observe_instance_activation(unit: std.types.NonEmptyStr, expected: gunbc
   exec_observe_instance_activation_reporting(unit: unit, expected: expected, port: std.optional.Present { value: port })
 }
 
+fn exec_release_pair_launcher_image() -> std.optional.Optional<String> {
+  match exec_capture_text(command: extdeps.tools.gnu_coreutils.realpath_canonical_command(path: gunbc.live_deploy.release_pair_launcher_cli.release_pair_launcher_interpreter_path as String)) {
+    std.optional.Present { value: t } => if t.trim().is_empty() { std.optional.Absent } else { std.optional.Present { value: t.trim() } }
+    std.optional.Absent => std.optional.Absent
+  }
+}
+
 fn exec_observe_instance_activation_reporting(unit: std.types.NonEmptyStr, expected: gunbc.live_deploy.release_pair_activation.InstanceActivationTarget, port: Int?) -> PairActivationRun {
   let before = exec_observe_unit_run(unit: unit)
   match before.observation {
@@ -1081,7 +1092,7 @@ fn exec_observe_instance_activation_reporting(unit: std.types.NonEmptyStr, expec
             match gunbc.live_deploy.release_pair_activation.release_pair_process_observation(pid: pid, exe: exe_reading, cwd: cwd_reading, exe_digest: digest_reading, reported_revision: reported) {
               gunbc.live_deploy.release_pair_activation.MintRefused { cause: cause } => ActivationUnobservable { cause: cause }
               gunbc.live_deploy.release_pair_activation.ObservedMinted { observation: observed } =>
-                ActivationVerdictRun { verdict: gunbc.live_deploy.release_pair_activation.instance_activation_verdict(expected: expected, observed: observed) }
+                ActivationVerdictRun { verdict: gunbc.live_deploy.release_pair_activation.instance_activation_verdict_over_launcher(expected: expected, observed: observed, launcher: exec_release_pair_launcher_image()) }
             }
           }
       }

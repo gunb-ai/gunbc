@@ -93,9 +93,25 @@ fn kernel_maintenance_activate(plan: gunbc.host.host_kernel_dependency.HostKerne
     || !gunbc.host.host_kernel_boot_selection.kernel_maintenance_grub_selects(config: config.content, environment: environment.content, target: plan.provider.kernel_release as String) {
     kernel_maintenance_refused(reason: "reviewed boot identity or GRUB selection of the exact image/initramfs is not established")
   } else {
-    let reboot = extdeps.systemd.systemctl.systemd.Systemctl.Reboot()
-    if reboot.success { kernel_maintenance_report(text: "kernel-maintenance: normal reboot requested; peer must verify a new boot, target kernel and actual queue capability") }
-    else { kernel_maintenance_refused(reason: "reboot acknowledgement unavailable; peer must read boot identity before any retry") }
+    let get = extdeps.bmc.ipmi.diagnostic.ipmi.Tool.ChassisBootParamGetInBand(parameter: "5", deadline: extdeps.tools.gnu_coreutils.coreutils_duration_operand(d: gunbc.machine_intake.oob_boot_handoff.oob_ipmi_read_deadline) as std.types.NonEmptyStr, kill_after: extdeps.tools.gnu_coreutils.coreutils_duration_operand(d: gunbc.machine_intake.oob_boot_handoff.oob_ipmi_kill_after) as std.types.NonEmptyStr)
+    if !get.success {
+      if get.exit_code == extdeps.tools.gnu_coreutils.coreutils_timeout_expired_exit_code {
+        kernel_maintenance_refused(reason: concat("this program cannot restart this host: the in-band boot parameter 5 read did not answer within ", concat(to_string(n: std.measure.second_count(s: gunbc.machine_intake.oob_boot_handoff.oob_ipmi_read_deadline)), concat(" s (exit code ", concat(to_string(n: get.exit_code), ")")))))
+      } else {
+        let first_err = match filter(split(s: get.transport_stderr, delimiter: "\n"), l => if std.algebra.trim(s: l) == "" { false } else { true }).first() { std.optional.Present { value: l } => std.algebra.trim(s: l) std.optional.Absent => "no message from ipmitool" }
+        kernel_maintenance_refused(reason: concat("this program cannot restart this host: the in-band boot parameter 5 read failed with exit code ", concat(to_string(n: get.exit_code), concat(": ", concat(first_err, " (a local read of this machine's own controller, no account or network)")))))
+      }
+    }
+    else { match extdeps.bmc.ipmi_boot_selection.ipmi_boot_flags_reading_of_bootparam_get(stdout: get.stdout) {
+      Absent => kernel_maintenance_refused(reason: concat("this program cannot restart this host: the in-band boot parameter 5 read is not usable: ", extdeps.bmc.ipmi_boot_selection.ipmi_bootparam5_reject_label(stdout: get.stdout)))
+      Present { value: r } => if gunbc.machine_intake.megarac_boot_diagnostic_bundle.boot_param5_override_is_pending(readback: get.stdout) {
+        kernel_maintenance_refused(reason: concat("the controller still reports valid boot flags (selector ", concat(to_string(n: r.device_selector), concat(", ", concat(if r.persistent { "persistent" } else { "once" }, "); this program cannot restart into the reviewed kernel")))))
+      } else {
+        let reboot = extdeps.systemd.systemctl.systemd.Systemctl.Reboot()
+        if reboot.success { kernel_maintenance_report(text: "kernel-maintenance: normal reboot requested; peer must verify a new boot, target kernel and actual queue capability") }
+        else { kernel_maintenance_refused(reason: "reboot acknowledgement unavailable; peer must read boot identity before any retry") }
+      }
+    }}
   }
 }
 
