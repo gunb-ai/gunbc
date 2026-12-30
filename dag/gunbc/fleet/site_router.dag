@@ -263,7 +263,9 @@ type SiteRouterReceipt sole_constructor {
 fn site_router_deviations(goal: SiteRouterIntent, observed: SiteRouterObserved) -> std.types.List<SiteRouterDeviation> {
   let identity = if observed.identity == (goal.identity as String) { [] }
     else { [IdentityDiffers { desired: goal.identity, reported: observed.identity }] }
-  let lan = map(gunbc.fleet.site_router_lan.site_router_lan_deviations(goal: goal.lan, addresses: observed.platform.tailnet.addresses, observed: observed.platform.lan), d => LanPartDiffers { deviation: d })
+  let wan_ifaces = filter(observed.platform.tailnet.list_members, m => m.list == (goal.citizenship.wan_list as String))
+  let lan_addresses = filter(observed.platform.tailnet.addresses, a => !any(wan_ifaces, m => m.interface == a.interface))
+  let lan = map(gunbc.fleet.site_router_lan.site_router_lan_deviations(goal: goal.lan, addresses: lan_addresses, observed: observed.platform.lan), d => LanPartDiffers { deviation: d })
   let upstream = site_router_upstream_deviations(goal: goal, observed: observed)
   let on_major = starts_with(s: observed.version, prefix: concat(to_string(goal.routeros_major_version), "."))
   let on_pin = observed.version == (goal.routeros_release as String) || starts_with(s: observed.version, prefix: concat(goal.routeros_release as String, " "))
@@ -593,6 +595,24 @@ fn site_router_deviation_name(d: SiteRouterDeviation) -> std.types.NonEmptyStr {
   }
 }
 
+fn lan_result_suffix(goal: gunbc.fleet.site_router.SiteRouterIntent, addresses: std.types.List<extdeps.mikrotik.routeros.RouterOsAddressWire>, observed_lan: gunbc.fleet.site_router_lan.SiteRouterLanWire) -> String {
+  let leftovers = gunbc.fleet.site_router_lan.site_router_lan_leftovers(goal: goal.lan, addresses: addresses, observed: observed_lan)
+  let unattributed = gunbc.fleet.site_router_lan.site_router_lan_unattributed(goal: goal.lan, addresses: addresses, observed: observed_lan)
+  let count = std.algebra.length(xs: leftovers)
+  if count == 0 && unattributed.networks == 0 && unattributed.pools == 0 { "" }
+  else {
+    let named = join(map(leftovers, l => gunbc.fleet.site_router_lan.leftover_text(l: l) as String), "; ")
+    let free = filter(leftovers, l => match l.in_use { gunbc.fleet.site_router_lan.UseFree => true  _ => false })
+    let guide = if std.algebra.length(xs: free) == 0 { "Entries in use or with usage unread: this program does not remove them, check it yourself." }
+      else { "Remove pools and networks first, the address last, otherwise the program can no longer attribute them. Remove only after you have made sure yourself that nothing uses it; a pool can also be named by another pool (next-pool)." }
+    let head = if count == 0 { "" }
+      else { join([", ", to_string(count), " leftover(s): ", named, ". ", guide], "") }
+    let tail = if unattributed.networks == 0 && unattributed.pools == 0 { "" }
+      else { join([" ", to_string(unattributed.networks), " DHCP networks and ", to_string(unattributed.pools), " pools on this router belong to no address on our interface; not judged."], "") }
+    join([head, tail], "")
+  }
+}
+
 fn site_router_lan_deviation_name(d: gunbc.fleet.site_router_lan.SiteRouterLanDeviation) -> std.types.NonEmptyStr {
   match d {
     gunbc.fleet.site_router_lan.LanAddressMissing { address: a, interface: i } => join(["the LAN: an address is missing, wanted ", a as String, " on ", i as String], "") as std.types.NonEmptyStr
@@ -602,10 +622,8 @@ fn site_router_lan_deviation_name(d: gunbc.fleet.site_router_lan.SiteRouterLanDe
     gunbc.fleet.site_router_lan.LanDhcpNetworkMissing { network: n } => join(["the LAN: a dhcp network is missing, wanted ", n as String], "") as std.types.NonEmptyStr
     gunbc.fleet.site_router_lan.LanDhcpServerMissing { interface: i } => join(["the LAN: a dhcp server is missing, wanted on ", i as String], "") as std.types.NonEmptyStr
     gunbc.fleet.site_router_lan.LanDhcpServerPoolDiffers { id: _, server: _, reported: _ } => "the LAN: the dhcp server pool differs" as std.types.NonEmptyStr
-    gunbc.fleet.site_router_lan.RetiredLanStillLeased { retired: _, lease: _ } => "the LAN: a lease entry remains in a retired range" as std.types.NonEmptyStr
-    gunbc.fleet.site_router_lan.RetiredLanAddress { id: _, address: _ } => "the LAN: a retired address is still held" as std.types.NonEmptyStr
-    gunbc.fleet.site_router_lan.RetiredDhcpNetwork { id: _, network: _ } => "the LAN: a retired dhcp network is still held" as std.types.NonEmptyStr
-    gunbc.fleet.site_router_lan.RetiredPool { id: _, name: _ } => "the LAN: a retired pool is still held" as std.types.NonEmptyStr
+    gunbc.fleet.site_router_lan.LanRangeUnread { kind: k, range: _, entry_id: eid } => (match eid { std.optional.Present { value: e } => if gunbc.fleet.site_router_lan.entry_id_is_readable(text: e as String) { join(["the LAN: a ", k as String, " value at entry ", e as String, " cannot be read"], "") } else { join(["the LAN: a ", k as String, " value at an entry without a readable id cannot be read"], "") } std.optional.Absent => join(["the LAN: a ", k as String, " value at an entry without a readable id cannot be read"], "") }) as std.types.NonEmptyStr
+    gunbc.fleet.site_router_lan.LanCollision { declared_kind: dk, declared: d0, existing_kind: ek, existing: e0 } => join(["the LAN: the declared ", dk as String, " ", d0, " collides with the ", ek as String, " ", e0], "") as std.types.NonEmptyStr
   }
 }
 
@@ -657,9 +675,6 @@ fn site_router_lan_change_name(c: gunbc.fleet.site_router_lan.SiteRouterLanChang
     gunbc.fleet.site_router_lan.AddLanPool { name: n, ranges: r } => join(["AddLanPool ", n as String, " ", r as String], "") as std.types.NonEmptyStr
     gunbc.fleet.site_router_lan.AddLanDhcpNetwork { network: n, gateway: g } => join(["AddLanDhcpNetwork ", n as String, " via ", g as String], "") as std.types.NonEmptyStr
     gunbc.fleet.site_router_lan.SetLanDhcpServerPool { id: _, pool: p } => join(["SetLanDhcpServerPool ", p as String], "") as std.types.NonEmptyStr
-    gunbc.fleet.site_router_lan.RemoveRetiredAddress { id: _ } => "RemoveRetiredAddress" as std.types.NonEmptyStr
-    gunbc.fleet.site_router_lan.RemoveRetiredDhcpNetwork { id: _ } => "RemoveRetiredDhcpNetwork" as std.types.NonEmptyStr
-    gunbc.fleet.site_router_lan.RemoveRetiredPool { id: _ } => "RemoveRetiredPool" as std.types.NonEmptyStr
   }
 }
 
@@ -715,9 +730,9 @@ fn site_router_inspection_line(i: SiteRouterInspection) -> String {
   match i {
     std.goal_assessment.GoalObservationRefused { subject: s, goal: _, request: _, cause: c } =>
       gunbc.fleet.site_router_text.site_router_observation_line(subject: s as String, c: c)
-    std.goal_assessment.GoalInspected { subject: s, goal: _, request: _, observed: o, assessment: a } =>
+    std.goal_assessment.GoalInspected { subject: s, goal: g, request: _, observed: o, assessment: a } =>
       match a {
-        std.goal_assessment.GoalSatisfied { evidence: _ } => gunbc.fleet.site_router_text.site_router_converged_line(subject: s as String)
+        std.goal_assessment.GoalSatisfied { evidence: _ } => join([gunbc.fleet.site_router_text.site_router_converged_line(subject: s as String) as String, lan_result_suffix(goal: g, addresses: o.platform.tailnet.addresses, observed_lan: o.platform.lan)], "")
         std.goal_assessment.GoalDiverged { deviations: ds } => gunbc.fleet.site_router_text.site_router_diverged_line(subject: s as String, deviations: map(std.algebra.non_empty_to_list(xs: ds), d => gunbc.fleet.site_router.site_router_deviation_name(d: d) as String))
         std.goal_assessment.GoalIndeterminate { known_deviations: _, unknowns: _ } => "unreachable: no unknown fact exists for this subject"
         std.goal_assessment.GoalAssessmentRefused { cause: _ } => "unreachable: no refusal exists for this subject"
