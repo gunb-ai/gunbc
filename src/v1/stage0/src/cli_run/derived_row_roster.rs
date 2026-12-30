@@ -47,6 +47,7 @@
 //! bind each sibling as a typed value). Dissolution: declaration-value binding over the declared
 //! population, same grounding as `gunbc.guarantee_stall.roster_re_enumerates_its_own_rows_stall`.
 
+use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
@@ -378,7 +379,7 @@ impl AcquiredDag {
     pub fn read(&self) -> io::Result<String> {
         match &self.content {
             Some(content) => Ok(content.clone()),
-            None => super::demand_acquire::read_source_file_counted(&self.path),
+            None => fs::read_to_string(&self.path),
         }
     }
 }
@@ -422,7 +423,7 @@ pub fn acquire_dir_files(dir: &Path, files: Vec<PathBuf>) -> Result<Vec<Acquired
             ));
         }
         super::demand_acquire::read_set_record("file", &super::module_index_path_key(&path));
-        let content = super::demand_acquire::read_source_file_counted(&path).map_err(|e| {
+        let content = fs::read_to_string(&path).map_err(|e| {
             format!(
                 "{}: cannot read {} row file ({e}); refusing to derive a shortened {}",
                 path.display(),

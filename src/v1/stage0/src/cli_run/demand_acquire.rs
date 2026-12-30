@@ -475,19 +475,7 @@ pub(super) fn read_source_snapshot(path: &Path, rel: &str) -> std::io::Result<Op
     });
     read_set_record(if regular.is_ok() { "file" } else { "probe" }, rel);
     regular?;
-    read_source_file_counted(path).map(Some)
-}
-
-/// Read a source file's bytes from disk. The census cost receipt counts every read this makes,
-/// a failed one included, and the bytes of each read that succeeds.
-pub(super) fn read_source_file_counted(path: &Path) -> std::io::Result<String> {
-    use std::sync::atomic::Ordering::Relaxed;
-    super::CENSUS_COST_DISK_READS.fetch_add(1, Relaxed);
-    let read = std::fs::read_to_string(path);
-    if let Ok(content) = &read {
-        super::CENSUS_COST_DISK_READ_BYTES.fetch_add(content.len() as u64, Relaxed);
-    }
-    read
+    std::fs::read_to_string(path).map(Some)
 }
 
 fn read_entry(path: &str) -> Result<(String, Rc<SourceFile>), EntryResolveRefusal> {
@@ -536,14 +524,11 @@ struct AcquiredLayoutClosure {
 type Members = BTreeMap<String, BTreeSet<String>>;
 
 // Selecting a module counts as visiting it
-// (gunbc.design_ruling::selecting_a_module_visits_its_import_lines_2026_12_28). The selected
-// module is a member of the roots even when no declaration of it is named, so its first visit
-// demands what its own import lines name -- a whole import at header grain, a named import by
-// that name -- and nothing else.
-fn selected_roots(
-    module: &str,
-    scope: &Rc<v1_compiler_infer::DeclarationScope>,
-) -> Option<Members> {
+// (gunbc.design_ruling::selecting_a_module_visits_its_import_lines_2026_12_28). An empty
+// selection is not refused: `DeclarationWork::extend` queues the entry source on its first visit,
+// so the entry's own import lines are demanded -- a whole import at header grain, a named import
+// by that name -- even when no declaration of it is named.
+fn selected_roots(scope: &Rc<v1_compiler_infer::DeclarationScope>) -> Option<Members> {
     if matches!(
         &**scope,
         v1_compiler_infer::DeclarationScope::EveryDeclaration
@@ -551,7 +536,6 @@ fn selected_roots(
         return None;
     }
     let mut roots = Members::new();
-    roots.entry(module.to_owned()).or_default();
     enqueue_reads(&mut roots, &demand::named_roots(scope.clone()));
     Some(roots)
 }
@@ -1556,7 +1540,7 @@ impl DemandAcquisition {
         // evaluating an authored placeholder (P1-4 of
         // gunbc.plans.interpreter_back_doors::running-program-closure-is-compiler-generated).
         let entry_path = source.path.clone();
-        let roots = selected_roots(module, &options.declaration_scope);
+        let roots = selected_roots(&options.declaration_scope);
         let mut work = DeclarationWork::default();
         let type_lookups = work.type_lookups.clone();
         let extend = |work: &mut DeclarationWork, roots: &Members| {
