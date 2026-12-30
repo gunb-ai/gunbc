@@ -28,17 +28,17 @@ fn only_dashboards_open_ssh() -> std.types.List<extdeps.tailscale.acl.TailscaleG
 test fn only_a_machine_the_policy_lets_in_everywhere_is_derived() -> Bool {
   reaching(grants: only_dashboards_open_ssh()) == ["hub"]
     && reaching(grants: []) == []
-    && reaching(grants: [extdeps.tailscale.acl.tag_ci_to_cutover_mac_grant()]) == []
 }
 
 test fn a_grant_for_another_port_or_from_members_is_not_ssh_reach() -> Bool {
-  let web_only = extdeps.tailscale.acl.TailscaleGrant { src: [extdeps.tailscale.acl.sel_tag_dashboard()], dst: [extdeps.tailscale.acl.sel_tag_ci()], ip: [extdeps.tailscale.acl.sel_proto_port(spec: extdeps.tailscale.acl.dashboard_tcp_port)] }
+  let web_only = extdeps.tailscale.acl.TailscaleGrant { src: [extdeps.tailscale.acl.sel_tag_dashboard()], dst: [extdeps.tailscale.acl.sel_tag_ci()], ip: [extdeps.tailscale.acl.sel_proto_port(spec: "tcp:3737" as std.types.NonEmptyStr)] }
+  let members_only = extdeps.tailscale.acl.TailscaleGrant { src: [extdeps.tailscale.acl.sel_autogroup(group: "member" as std.types.NonEmptyStr)], dst: [extdeps.tailscale.acl.sel_wildcard()], ip: [extdeps.tailscale.acl.sel_wildcard()] }
   reaching(grants: [web_only]) == []
-    && reaching(grants: [extdeps.tailscale.acl.member_baseline_grant()]) == []
+    && reaching(grants: [members_only]) == []
 }
 
 test fn a_wider_grant_widens_the_derived_machines() -> Bool {
-  reaching(grants: [extdeps.tailscale.acl.fleet_machines_grant()]) == ["hub", "leaf", "other"]
+  reaching(grants: [extdeps.tailscale.acl.every_tailnet_device_grant()]) == ["hub", "leaf", "other"]
 }
 
 fn real_reaches(grants: std.types.List<extdeps.tailscale.acl.TailscaleGrant>, from: product.host_identity.HostIdentity, to: product.host_identity.HostIdentity) -> Bool {

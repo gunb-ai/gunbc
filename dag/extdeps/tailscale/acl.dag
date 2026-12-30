@@ -17,27 +17,12 @@ fn tailscale_grants_external_authority_holds() -> Bool {
 
 data tailscale_acl_policy_language_uri: String = "tailscale.com/kb/1337/acl-syntax"
 
-data dashboard_cutover_mac_ip: std.types.NonEmptyStr = "100.65.94.55"
-
-data dashboard_cutover_mac_dissolution_trigger: std.disposition.Disposition = std.disposition.Scaffold {
-  dissolves_to: std.disposition.SingleAuthority,
-  bind: std.decl_ref.DeclarationRef {
-    module_path: "extdeps.tailscale.acl",
-    decl_name: "dashboard_cutover_mac_ip",
-    field: std.decl_ref.WholeDeclaration
-  }
-}
-
 data tag_ci: std.types.NonEmptyStr = "tag:ci"
 data tag_dashboard: std.types.NonEmptyStr = "tag:dashboard"
 data tag_serving: std.types.NonEmptyStr = "tag:serving"
 data tag_site_router: std.types.NonEmptyStr = "tag:site-router"
 data tag_controller_relay: std.types.NonEmptyStr = "tag:controller-relay"
-data dashboard_tcp_port: std.types.NonEmptyStr = "tcp:3737"
 data ssh_tcp_port: std.types.NonEmptyStr = "tcp:22"
-
-data dusk_serving_ip: std.types.NonEmptyStr = "100.127.39.77"
-data dusk_serving_api_tcp_port: std.types.NonEmptyStr = "tcp:8080"
 
 type TailscaleAclSelector
   = AclTag { label: std.types.NonEmptyStr }
@@ -138,39 +123,11 @@ type TailscaleAclPolicy {
   route_approvers: std.types.List<TailscaleRouteApprover>
 }
 
-fn member_baseline_grant() -> TailscaleGrant {
+fn every_tailnet_device_grant() -> TailscaleGrant {
   TailscaleGrant {
-    src: [sel_autogroup(group: "member" as std.types.NonEmptyStr)],
+    src: [sel_autogroup(group: "member" as std.types.NonEmptyStr), sel_autogroup(group: "tagged" as std.types.NonEmptyStr)],
     dst: [sel_wildcard()],
     ip: [sel_wildcard()],
-  }
-}
-
-fn fleet_machine_selectors() -> std.types.List<TailscaleAclSelector> {
-  [sel_tag_ci(), sel_tag_dashboard(), sel_tag_serving()]
-}
-
-fn fleet_machines_grant() -> TailscaleGrant {
-  TailscaleGrant {
-    src: fleet_machine_selectors(),
-    dst: fleet_machine_selectors(),
-    ip: [sel_wildcard()],
-  }
-}
-
-fn tag_ci_to_cutover_mac_grant() -> TailscaleGrant {
-  TailscaleGrant {
-    src: [sel_tag_ci()],
-    dst: [sel_ipv4(address: dashboard_cutover_mac_ip)],
-    ip: [sel_proto_port(spec: dashboard_tcp_port)],
-  }
-}
-
-fn tag_dashboard_to_dusk_serving_api_grant() -> TailscaleGrant {
-  TailscaleGrant {
-    src: [sel_tag_dashboard()],
-    dst: [sel_ipv4(address: dusk_serving_ip)],
-    ip: [sel_proto_port(spec: dusk_serving_api_tcp_port)],
   }
 }
 
@@ -215,10 +172,6 @@ fn operator_tailscale_acl_tag_owners() -> std.types.List<TailscaleTagOwnerRow> {
   ]
 }
 
-fn selector_list_contains(items: std.types.List<TailscaleAclSelector>, needle: TailscaleAclSelector) -> Bool {
-  fold(items, init: false, f: (acc, x) => acc || tailscale_acl_selector_eq(a: x, b: needle))
-}
-
 fn selector_list_admits_any(items: std.types.List<TailscaleAclSelector>, names: std.types.List<std.types.NonEmptyStr>) -> Bool {
   any(items, i => any(names, n => (render_tailscale_acl_selector(s: i) as String) == (n as String)))
 }
@@ -230,8 +183,9 @@ fn grants_admit_tagged_port(
   port: std.types.NonEmptyStr,
 ) -> Bool {
   let wildcard = render_tailscale_acl_selector(s: sel_wildcard())
+  let tagged = if length(source_tags) == 0 { [] } else { [render_tailscale_acl_selector(s: sel_autogroup(group: "tagged" as std.types.NonEmptyStr))] }
   any(grants, g =>
-    selector_list_admits_any(items: g.src, names: concat(source_tags, [wildcard]))
+    selector_list_admits_any(items: g.src, names: concat(source_tags, concat(tagged, [wildcard])))
       && selector_list_admits_any(items: g.dst, names: concat(destination_tags, [wildcard]))
       && selector_list_admits_any(items: g.ip, names: [port, wildcard]))
 }
@@ -270,20 +224,4 @@ fn ssh_dashboard_reaches_ci_root_and_nonroot(policy: TailscaleAclPolicy) -> Bool
       users: [sel_autogroup(group: "nonroot" as std.types.NonEmptyStr), sel_literal_user(name: "root" as std.types.NonEmptyStr)]
     )
   )
-}
-
-fn grant_reaches_dusk_serving(g: TailscaleGrant) -> Bool {
-  selector_list_contains(items: g.dst, needle: sel_ipv4(address: dusk_serving_ip))
-}
-
-fn dusk_serving_reached_by_dashboard_api_only(policy: TailscaleAclPolicy) -> Bool {
-  let tagged = policy.grants |> filter(g => grant_reaches_dusk_serving(g: g))
-  match first(tagged) {
-    Present { value: g } =>
-      (length(tagged) == 1)
-        && (g.src == [sel_tag_dashboard()])
-        && (length(g.dst) == 1)
-        && (g.ip == [sel_proto_port(spec: dusk_serving_api_tcp_port)])
-    Absent => false
-  }
 }
