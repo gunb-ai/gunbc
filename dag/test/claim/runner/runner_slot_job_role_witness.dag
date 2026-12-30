@@ -208,21 +208,18 @@ fn runs_on_text(spec: extdeps.github.actions.RunnerSpec) -> String {
 }
 
 test fn witness_only_the_administrator_edge_job_selects_the_deploy_slot() -> Bool {
-  let host_pinned = test.claim.runner.runner_slot_job_role_witness.runs_on_text(spec: gunbc.fleet.fleet_converge_workflow.fleet_converge_host_pinned_runner_spec())
+  let selector = gunbc.runner.runner_machine_name.runner_dispatch_selector(hosts: gunbc.fleet.fleet_runner_connectivity.fleet_hosts(), input: "github.event.inputs.host")
+  let ordinary = concat(concat("fromJSON(format('[\"self-hosted\",\"linux\",\"arm64\",\"{0}\"]', ", selector), "))")
   match v2.std.diagnostic.outcome_accepted_value(gunbc.fleet.fleet_converge_workflow.fleet_converge_microvm_controller_install_job()) {
     std.optional.Present { value: ji } => match v2.std.diagnostic.outcome_accepted_value(gunbc.fleet.fleet_converge_workflow.fleet_converge_dashboard_deploy_job()) {
       std.optional.Present { value: jd } =>
         let install = test.claim.runner.runner_slot_job_role_witness.runs_on_text(spec: ji.runner)
         let dash = test.claim.runner.runner_slot_job_role_witness.runs_on_text(spec: jd.runner)
-        let expected_head = "${{ github.event.inputs.host == 'host-dc8318' && fromJSON('[\"self-hosted\",\"linux\",\"arm64\",\"srv1\",\"gunbc-deploy\"]') || "
-        dash != ""
-          && string_length(s: dash) > 7
-          && starts_with(s: dash, prefix: "${{ ")
-          && ends_with(s: dash, suffix: " }}")
-          && host_pinned != ""
-          && dash == host_pinned
-          && !string_contains(s: host_pinned, pattern: "gunbc-deploy")
-          && install == concat(expected_head, substring(s: dash, start: 4, end: string_length(s: dash) - 3), " }}")
+        install == concat(concat("${{ github.event.inputs.host == 'host-dc8318' && fromJSON('[\"self-hosted\",\"linux\",\"arm64\",\"srv1\",\"gunbc-deploy\"]') || ", ordinary), " }}")
+          && dash == concat(concat("${{ ", ordinary), " }}")
+          && gunbc.fleet.fleet_converge_workflow.fleet_converge_host_runner_expression == concat(concat("${{ ", ordinary), " }}")
+          && string_contains(s: selector, pattern: "github.event.inputs.host == 'host-dc8318' && 'srv1'")
+          && !string_contains(s: ordinary, pattern: "gunbc-deploy")
       std.optional.Absent => false
     }
     std.optional.Absent => false
