@@ -159,6 +159,17 @@ test fn different_reply_limits_are_never_compared() -> Bool {
   gunbc.serving.compute_benchmark_coverage.kept_text(cells: [short, same], c: same) == "90%" && gunbc.serving.compute_benchmark_coverage.kept_text(cells: [short, longer], c: longer) == "reply limits differ"
 }
 
+test fn decode_kept_reads_every_round() -> Bool {
+  let r = std.measure.milli_tokens_per_second(count: 100000)
+  let d = gunbc.serving.compute_benchmark.DecodeFigure { generated: std.measure.token_count(count: 1), per_request_median: r, aggregate: std.measure.milli_tokens_per_second(count: 130000), every_round: r, together_percent: 60, rounds_counted: 1, rounds: 2 }
+  let base = cell(prompt: 6300, width: 4, rate: 200000)
+  let long = gunbc.serving.compute_benchmark_coverage.CoverageCell { setup: base.setup, prompt: std.measure.token_count(count: 100400), width: 4, memory: base.memory, standing: match base.standing {
+    gunbc.serving.compute_benchmark_coverage.CellMeasured { output: o, evidence: e, cold: c, cached: k, resumed: s, decode: _, returned: b, card: x } => gunbc.serving.compute_benchmark_coverage.CellMeasured { output: o, evidence: e, cold: c, cached: k, resumed: s, decode: d, returned: b, card: x }
+    _ => base.standing
+  } }
+  gunbc.serving.compute_benchmark_coverage.kept_text(cells: [base, long], c: long) == "50%"
+}
+
 test fn a_short_prompt_is_repeated_at_the_reply_limit_of_its_long_one() -> Bool {
   let owed = fn(long_output) { gunbc.serving.compute_benchmark_records.owed_runs(cells: [cell(prompt: 6300, width: 4, rate: 100000), replied(prompt: 100400, width: 4, rate: 90000, output: long_output)], workload: gunbc.serving.compute_benchmark_coverage.speed_workload_v1) }
   count(owed(512)) == 0 && map(owed(2048), r => std.measure.token_count_value(t: r.output)) == [2048]
