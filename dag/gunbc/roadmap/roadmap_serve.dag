@@ -2168,17 +2168,30 @@ fn serve_issue_query(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDash
       Absent => issue_view_response(status: 400, body: "Invalid issue offset.")
       Present { value: offset } => if offset < 0 || offset > 100000 { issue_view_response(status: 400, body: "Invalid issue offset.") } else {
         let stored = gunbc.roadmap.roadmap_served_observation.served_observation_surface_response_for_instance(instance: instance, kind: gunbc.roadmap.roadmap_served_observation.IssueQueryRows)
-        if stored.status != 200 { stored } else {
-          let identity = gunbc.roadmap.roadmap_served_observation.served_observation_body_digest(body: stored.body)
-          let expected = issue_form_field(body: request.body, name: "snapshot")
-          if offset > 0 && expected != identity { issue_view_response(status: 409, body: "Issues changed; refresh the results before loading more.") }
-          else { match gunbc.roadmap.roadmap_issue_query.issue_query_rows_of(body: stored.body) {
-            Absent => issue_view_response(status: 503, body: "Issue query observation unreadable.")
-            Present { value: rows } => issue_view_response(status: 200, body: gunbc.roadmap.roadmap_issue_query.issue_query_response_body(rows: rows, prefs: prefs, offset: offset, snapshot: identity))
-          } }
-        }
+        gunbc.roadmap.roadmap_serve.serve_issue_query_answer_over(stored: stored, prefs: prefs, offset: offset, expected: issue_form_field(body: request.body, name: "snapshot"))
       }
     }
+  }
+}
+
+fn serve_issue_query_answer_over(stored: extdeps.http.server.ServeHttpResponse, prefs: gunbc.roadmap.roadmap_view_preferences.IssueViewPreferences, offset: Int, expected: String) -> extdeps.http.server.ServeHttpResponse {
+  if stored.status != 200 { stored } else {
+    let identity = gunbc.roadmap.roadmap_served_observation.served_observation_body_digest(body: stored.body)
+    if offset > 0 && expected != identity { gunbc.roadmap.roadmap_serve.serve_issue_query_answer_rebuilt(stored: stored, status: 409, body: "Issues changed; refresh the results before loading more.") }
+    else { match gunbc.roadmap.roadmap_issue_query.issue_query_rows_of(body: stored.body) {
+      Absent => gunbc.roadmap.roadmap_serve.serve_issue_query_answer_rebuilt(stored: stored, status: 503, body: "Issue query observation unreadable.")
+      Present { value: rows } => gunbc.roadmap.roadmap_serve.serve_issue_query_answer_rebuilt(stored: stored, status: 200, body: gunbc.roadmap.roadmap_issue_query.issue_query_response_body(rows: rows, prefs: prefs, offset: offset, snapshot: identity))
+    } }
+  }
+}
+
+fn serve_issue_query_answer_rebuilt(stored: extdeps.http.server.ServeHttpResponse, status: std.types.HttpStatus, body: String) -> extdeps.http.server.ServeHttpResponse {
+  let has_no_store = fold(stored.headers, init: false, f: (acc, h) => acc || match h { extdeps.http.server.ServeResponseHeaderNoStore => true _ => false })
+  extdeps.http.server.ServeHttpResponse {
+    status: status,
+    content_type: extdeps.http.server.application_json_utf8,
+    body: body,
+    headers: if has_no_store { stored.headers } else { concat(stored.headers, [extdeps.http.server.ServeResponseHeaderNoStore]) },
   }
 }
 

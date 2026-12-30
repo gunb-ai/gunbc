@@ -307,13 +307,6 @@ pub(crate) fn floor_diff_baseline_readout() -> Result<(String, String), String> 
     }
 }
 
-/// Enable detailed discovery and binding diagnostics.
-pub(crate) fn floor_verbose() -> bool {
-    std::env::var("GUNBC_FLOOR_VERBOSE")
-        .map(|v| v == "1" || v == "true")
-        .unwrap_or(false)
-}
-
 #[cfg(test)]
 /// Wall-clock stamp `HH:MM:SS.mmm` (UTC) prefixed on the live diagnostic lines so the stream reads as
 /// a timeline and correlates with CI's wall-clock log — dependency-free (no chrono): seconds
