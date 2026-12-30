@@ -98,7 +98,7 @@ fn kernel_maintenance_activate(plan: gunbc.host.host_kernel_dependency.HostKerne
       if get.exit_code == extdeps.tools.gnu_coreutils.coreutils_timeout_expired_exit_code {
         kernel_maintenance_refused(reason: concat("this program cannot restart this host: the in-band boot parameter 5 read did not answer within ", concat(to_string(n: std.measure.second_count(s: gunbc.machine_intake.oob_boot_handoff.oob_ipmi_read_deadline)), concat(" s (exit code ", concat(to_string(n: get.exit_code), ")")))))
       } else {
-        let first_err = match first(filter(split(s: get.transport_stderr, delimiter: "\n"), l => if std.algebra.trim(s: l) == "" { false } else { true })) { std.optional.Present { value: l } => std.algebra.trim(s: l) std.optional.Absent => "no message from ipmitool" }
+        let first_err = match filter(split(s: get.transport_stderr, delimiter: "\n"), l => if std.algebra.trim(s: l) == "" { false } else { true }).first() { std.optional.Present { value: l } => std.algebra.trim(s: l) std.optional.Absent => "no message from ipmitool" }
         kernel_maintenance_refused(reason: concat("this program cannot restart this host: the in-band boot parameter 5 read failed with exit code ", concat(to_string(n: get.exit_code), concat(": ", concat(first_err, " (a local read of this machine's own controller, no account or network)")))))
       }
     }
