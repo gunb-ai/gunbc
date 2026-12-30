@@ -25,11 +25,18 @@ fn reading(cells: std.types.List<String>, i: std.nat.Nat) -> std.nat.Nat {
   }
 }
 
-fn heat_limited_percent(flags: String) -> std.nat.Nat? {
-  let lines = map(split(s: flags, delimiter: "\n"), l => std.algebra.trim(s: l))
-  let slowed = count(filter(lines, l => l == "Active"))
-  let read = slowed + count(filter(lines, l => l == "Not Active"))
-  if read == 0 { std.optional.Absent } else { std.optional.Present { value: slowed * 100 / read } }
+fn slowed_samples(read: std.types.List<String>, card: std.nat.Nat, cards: std.nat.Nat) -> std.nat.Nat {
+  fold(read, init: { at: 0, slowed: 0 }, f: (acc, l) => { at: acc.at + 1, slowed: if l == "Active" && acc.at % cards == card { acc.slowed + 1 } else { acc.slowed } }).slowed
+}
+
+fn heat_limited_percent(flags: String, cards: std.types.List<std.nat.Nat>) -> std.nat.Nat? {
+  let read = filter(map(split(s: flags, delimiter: "\n"), l => std.algebra.trim(s: l)), l => l == "Active" || l == "Not Active")
+  let samples = if count(cards) == 0 { 0 } else { count(read) / count(cards) }
+  if samples == 0 { std.optional.Absent } else {
+    let first_card = gunbc.serving.compute_benchmark.at_percent(values: cards, percent: 1)
+    let worst = gunbc.serving.compute_benchmark.at_percent(values: map(cards, c => slowed_samples(read: read, card: if count(cards) == 1 { 0 } else { c - first_card }, cards: count(cards))), percent: 100)
+    std.optional.Present { value: worst * 100 / samples }
+  }
 }
 
 fn card_readings(dmon: String, heat: String) -> gunbc.serving.compute_benchmark_coverage.CardReadings? {
@@ -46,7 +53,7 @@ fn card_readings(dmon: String, heat: String) -> gunbc.serving.compute_benchmark_
       watts: gunbc.serving.compute_benchmark.total(xs: map(cards, c => median(c, 3))),
       hottest: gunbc.serving.compute_benchmark.at_percent(values: map(busy, r => reading(cells: r, i: 4)), percent: 100),
       megahertz: gunbc.serving.compute_benchmark.at_percent(values: map(cards, c => median(c, 13)), percent: 1),
-      heat_limited_percent: heat_limited_percent(flags: heat),
+      heat_limited_percent: heat_limited_percent(flags: heat, cards: cards),
     } }
   }
 }

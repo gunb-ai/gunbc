@@ -64,9 +64,10 @@ test fn card_readings_count_only_busy_seconds() -> Bool {
 }
 
 test fn an_unread_heat_flag_is_never_zero() -> Bool {
-  gunbc.serving.compute_benchmark_records.heat_limited_percent(flags: "") == std.optional.Absent
-    && gunbc.serving.compute_benchmark_records.heat_limited_percent(flags: "[N/A]\n[N/A]") == std.optional.Absent
-    && gunbc.serving.compute_benchmark_records.heat_limited_percent(flags: "Not Active\n") == std.optional.Present { value: 0 }
+  gunbc.serving.compute_benchmark_records.heat_limited_percent(flags: "", cards: [0]) == std.optional.Absent
+    && gunbc.serving.compute_benchmark_records.heat_limited_percent(flags: "[N/A]\n[N/A]", cards: [0]) == std.optional.Absent
+    && gunbc.serving.compute_benchmark_records.heat_limited_percent(flags: "Not Active\n", cards: [0]) == std.optional.Present { value: 0 }
+    && gunbc.serving.compute_benchmark_records.heat_limited_percent(flags: "Not Active\nNot Active\nActive\nNot Active\nNot Active\nNot Active", cards: [0, 1, 2]) == std.optional.Present { value: 50 }
 }
 
 test fn every_line_has_every_column() -> Bool {
