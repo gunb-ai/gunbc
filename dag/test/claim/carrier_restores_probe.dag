@@ -52,7 +52,7 @@ fn field_door(tag: String, src: String) -> std.process.ProcessExit {
     v2.std.diagnostic.Rejected { diagnostics: d } =>
       door(tag, v2.std.text.string_join(fields: ["RESOLVE_REJECTED", v2.std.node.symbol_lexeme(sym: d.head.reason)], separator: " "))
     v2.std.diagnostic.Accepted { value: resolved, diagnostics: _ } =>
-      match v2.test.lens_common.checked_program_fixture.checked_program_from_root(root: resolved.root) {
+      match v2.compiler.refinement_discharge.infer_and_discharge(tree: resolved) {
         v2.std.diagnostic.Rejected { diagnostics: d } =>
           door(tag, v2.std.text.string_join(fields: ["MINT_REJECTED", v2.std.node.symbol_lexeme(sym: d.head.reason)], separator: " "))
         v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => door(tag, "ADMITTED")
