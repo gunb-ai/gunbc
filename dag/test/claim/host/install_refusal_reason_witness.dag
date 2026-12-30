@@ -1321,8 +1321,7 @@ test fn a_stale_install_file_withdrawal_names_the_file_and_why_it_remains() -> B
       outcome: gunbc.fleet.site_pxe_edge_converge.StaleRemovalRefused {
         path: refused_path,
         subject: "stale install file" as std.types.NonEmptyStr,
-        reason: "rm exit=1 Read-only file system",
-      } dirs: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeRemovalRun { outcome: gunbc.fleet.site_pxe_edge_converge.RemovalRemoved, removed: [], not_tried: [] },
+        reason: "rm exit=1 Read-only file system", found: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_removal_found_refused } dirs: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeRemovalRun { outcome: gunbc.fleet.site_pxe_edge_converge.RemovalRemoved, removed: [], not_tried: [] },
     },
   )
   let blind_listing = withdrawal_of(
@@ -2632,7 +2631,7 @@ test fn a_removal_that_answered_a_failure_refuses_the_withdrawal_naming_the_path
       value: gunbc.fleet.site_pxe_edge_converge.StaleInstallFilesFound {
         removed: removed,
         not_tried: not_tried,
-        outcome: gunbc.fleet.site_pxe_edge_converge.StaleRemovalRefused { path: refused, subject: subject, reason: reason }, dirs: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeRemovalRun {
+        outcome: gunbc.fleet.site_pxe_edge_converge.StaleRemovalRefused { path: refused, subject: subject, reason: reason, found: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_removal_found_refused }, dirs: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeRemovalRun {
           outcome: gunbc.fleet.site_pxe_edge_converge.RemovalNotAttempted { paths: dirs_planned },
           removed: dirs_removed,
           not_tried: dirs_not_tried,
@@ -2652,8 +2651,7 @@ test fn a_removal_that_answered_a_failure_refuses_the_withdrawal_naming_the_path
             outcome: gunbc.fleet.site_pxe_edge_converge.StaleRemovalRefused {
               path: refused,
               subject: subject as std.types.NonEmptyStr,
-              reason: reason,
-            } dirs: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeRemovalRun {
+              reason: reason, found: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_removal_found_refused } dirs: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeRemovalRun {
               outcome: gunbc.fleet.site_pxe_edge_converge.RemovalNotAttempted { paths: dirs_planned },
               removed: dirs_removed,
               not_tried: dirs_not_tried,
@@ -2818,8 +2816,7 @@ test fn a_stale_file_left_in_place_refuses_the_withdrawal_with_its_reason() -> B
         outcome: gunbc.fleet.site_pxe_edge_converge.StaleRemovalRefused {
           path: stale_grub_file,
           subject: "stale install file" as std.types.NonEmptyStr,
-          reason: "rm exit=1 Read-only file system",
-        } dirs: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeRemovalRun { outcome: gunbc.fleet.site_pxe_edge_converge.RemovalRemoved, removed: [], not_tried: [] },
+          reason: "rm exit=1 Read-only file system", found: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_removal_found_refused } dirs: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeRemovalRun { outcome: gunbc.fleet.site_pxe_edge_converge.RemovalRemoved, removed: [], not_tried: [] },
       },
     ) {
       std.optional.Absent => false
@@ -3067,8 +3064,7 @@ test fn the_serving_guard_permits_writes_only_for_a_standing_that_is_clean() -> 
         outcome: gunbc.fleet.site_pxe_edge_converge.StaleRemovalRefused {
           path: stale_owned_stale_file,
           subject: "stale install file" as std.types.NonEmptyStr,
-          reason: "rm exit=1",
-        },
+          reason: "rm exit=1", found: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_removal_found_refused },
       ),
     )
     && !serving_permits(
@@ -3518,7 +3514,7 @@ test fn a_refused_cleanup_writes_nothing_stages_nothing_and_activates_nothing() 
         gunbc.fleet.site_pxe_edge_converge.StaleInstallFilesFound {
           removed: removed,
           not_tried: not_tried,
-          outcome: gunbc.fleet.site_pxe_edge_converge.StaleRemovalRefused { path: _, subject: _, reason: _ },
+          outcome: gunbc.fleet.site_pxe_edge_converge.StaleRemovalRefused { path: _, subject: _, reason: _, found: _ },
           dirs: _,
         } => std.algebra.length(xs: removed) == 0 && std.algebra.length(xs: not_tried) == 0
         _ => false
@@ -3775,8 +3771,7 @@ test fn the_serving_table_names_every_row_and_its_permissions() -> Bool {
     outcome: gunbc.fleet.site_pxe_edge_converge.StaleRemovalRefused {
       path: stale_owned_stale_file,
       subject: "stale install file" as std.types.NonEmptyStr,
-      reason: "rm exit=1",
-    },
+      reason: "rm exit=1", found: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_removal_found_refused },
   ))
   let unanswered = stale_permissions(standing: stale_found(
     outcome: gunbc.fleet.site_pxe_edge_converge.StaleRemovalUnobservable {
@@ -3791,8 +3786,7 @@ test fn the_serving_table_names_every_row_and_its_permissions() -> Bool {
         outcome: gunbc.fleet.site_pxe_edge_converge.RemovalRefused {
       path: stale_owned_stale_dir,
       subject: "emptied install folder" as std.types.NonEmptyStr,
-      reason: "rmdir exit=1: Directory not empty",
-    },
+      reason: "rmdir exit=1: Directory not empty", found: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_removal_found_refused },
         removed: [],
         not_tried: [],
       },
@@ -4160,8 +4154,7 @@ test fn the_completion_field_alone_withholds_the_completion_journal() -> Bool {
         outcome: gunbc.fleet.site_pxe_edge_converge.RemovalRefused {
       path: stale_owned_stale_dir,
       subject: "emptied install folder" as std.types.NonEmptyStr,
-      reason: "rmdir exit=1: Directory not empty",
-    },
+      reason: "rmdir exit=1: Directory not empty", found: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_removal_found_refused },
         removed: [],
         not_tried: [],
       },
@@ -4220,8 +4213,7 @@ test fn a_still_admitted_client_and_a_still_served_file_refuse_while_the_journal
         outcome: gunbc.fleet.site_pxe_edge_converge.RemovalRefused {
       path: stale_owned_stale_dir,
       subject: "emptied install folder" as std.types.NonEmptyStr,
-      reason: "rmdir exit=1: Directory not empty",
-    },
+      reason: "rmdir exit=1: Directory not empty", found: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_removal_found_refused },
         removed: [],
         not_tried: [],
       },

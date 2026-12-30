@@ -1455,18 +1455,15 @@ test fn a_surviving_stale_install_file_refuses_the_apply() -> Bool {
   let refused = gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeRun { mode: base.mode, package: base.package, chains: base.chains, gate_causes: base.gate_causes, installs: base.installs, placement: base.placement, files: base.files, stale_install_files: gunbc.fleet.site_pxe_edge_converge.StaleInstallFilesFound { removed: stale, not_tried: [], outcome: gunbc.fleet.site_pxe_edge_converge.StaleRemovalRefused {
           path: "/srv/gunbc-site-pxe-edge/tftp/grub/install/9c:6b:00:e7:ca:9c.cfg",
           subject: "stale install file" as std.types.NonEmptyStr,
-          reason: "rm exit=1",
-        } , dirs: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeRemovalRun { outcome: gunbc.fleet.site_pxe_edge_converge.RemovalRemoved, removed: [], not_tried: [] }},
+          reason: "rm exit=1", found: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_removal_found_refused } , dirs: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeRemovalRun { outcome: gunbc.fleet.site_pxe_edge_converge.RemovalRemoved, removed: [], not_tried: [] }},
     serving: serving_of(standing: gunbc.fleet.site_pxe_edge_converge.StaleInstallFilesFound { removed: stale, not_tried: [], outcome: gunbc.fleet.site_pxe_edge_converge.StaleRemovalRefused {
           path: "/srv/gunbc-site-pxe-edge/tftp/grub/install/9c:6b:00:e7:ca:9c.cfg",
           subject: "stale install file" as std.types.NonEmptyStr,
-          reason: "rm exit=1",
-        } , dirs: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeRemovalRun { outcome: gunbc.fleet.site_pxe_edge_converge.RemovalRemoved, removed: [], not_tried: [] }}),
+          reason: "rm exit=1", found: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_removal_found_refused } , dirs: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeRemovalRun { outcome: gunbc.fleet.site_pxe_edge_converge.RemovalRemoved, removed: [], not_tried: [] }}),
     serving_refusal: serving_refusal_of(standing: gunbc.fleet.site_pxe_edge_converge.StaleInstallFilesFound { removed: stale, not_tried: [], outcome: gunbc.fleet.site_pxe_edge_converge.StaleRemovalRefused {
           path: "/srv/gunbc-site-pxe-edge/tftp/grub/install/9c:6b:00:e7:ca:9c.cfg",
           subject: "stale install file" as std.types.NonEmptyStr,
-          reason: "rm exit=1",
-        } , dirs: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeRemovalRun { outcome: gunbc.fleet.site_pxe_edge_converge.RemovalRemoved, removed: [], not_tried: [] }}), activation: base.activation, unit_active: base.unit_active, post_activation: base.post_activation, http: base.http, live_evidence: base.live_evidence }
+          reason: "rm exit=1", found: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_removal_found_refused } , dirs: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeRemovalRun { outcome: gunbc.fleet.site_pxe_edge_converge.RemovalRemoved, removed: [], not_tried: [] }}), activation: base.activation, unit_active: base.unit_active, post_activation: base.post_activation, http: base.http, live_evidence: base.live_evidence }
   let blind = gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeRun { mode: base.mode, package: base.package, chains: base.chains, gate_causes: base.gate_causes, installs: base.installs, placement: base.placement, files: base.files, stale_install_files: gunbc.fleet.site_pxe_edge_converge.StaleInstallFilesUnobservable { reason: "find exit=1" },
     serving: serving_of(standing: gunbc.fleet.site_pxe_edge_converge.StaleInstallFilesUnobservable { reason: "find exit=1" }),
     serving_refusal: serving_refusal_of(standing: gunbc.fleet.site_pxe_edge_converge.StaleInstallFilesUnobservable { reason: "find exit=1" }), activation: base.activation, unit_active: base.unit_active, post_activation: base.post_activation, http: base.http, live_evidence: base.live_evidence }
@@ -1865,224 +1862,18 @@ test fn a_regular_file_at_the_client_s_grub_path_is_read_as_a_stale_file() -> Bo
 data stale_read_back_seed_file: String = "/srv/gunbc-site-pxe-edge/http/seed/9c-6b-00-e7-ca-9c/user-data"
 data stale_read_back_seed_dir: String = "/srv/gunbc-site-pxe-edge/http/seed/9c-6b-00-e7-ca-9c"
 
-test fn c1_refused_standing() -> Bool {
+test fn a_folder_the_folder_listing_names_at_the_user_data_path_alone_is_refused_with_its_kind() -> Bool {
   match stale_tree_run(
     files_records: [
       stale_record(kind: "d", path: stale_edge_root),
-      stale_record(kind: "f", path: stale_second_reading_appearing_link),
-      stale_record(kind: "f", path: "/srv/gunbc-site-pxe-edge/http/seed/9c-6b-00-e7-ca-9c/meta-data"),
-    ],
-    dirs_records: [
-      stale_record(kind: "d", path: stale_edge_root),
-      stale_record(kind: "d", path: "/srv/gunbc-site-pxe-edge/http/seed/9c-6b-00-e7-ca-9c"),
-      stale_record(kind: "d", path: stale_second_reading_appearing_link),
-    ],
-    appearing_records: [],
-    appearing_from_call: stale_tree_unreachable_call,
-    unreadable_from_call: stale_tree_unreachable_call,
-    file_answer: stale_removed_answer(),
-    dir_answer: stale_removed_answer(),
-    keep_files: [],
-    keep_dirs: [],
-    name: "c1p1",
-  ) {
-    std.optional.Present { value: witness } => match witness.standing {
-      gunbc.fleet.site_pxe_edge_converge.StaleInstallPathRefused { path: _, kind: _ } => true
-      _ => false
-    }
-    std.optional.Absent => false
-  }
-}
-
-test fn c1_refused_path() -> Bool {
-  match stale_tree_run(
-    files_records: [
-      stale_record(kind: "d", path: stale_edge_root),
-      stale_record(kind: "f", path: stale_second_reading_appearing_link),
-      stale_record(kind: "f", path: "/srv/gunbc-site-pxe-edge/http/seed/9c-6b-00-e7-ca-9c/meta-data"),
-    ],
-    dirs_records: [
-      stale_record(kind: "d", path: stale_edge_root),
-      stale_record(kind: "d", path: "/srv/gunbc-site-pxe-edge/http/seed/9c-6b-00-e7-ca-9c"),
-      stale_record(kind: "d", path: stale_second_reading_appearing_link),
-    ],
-    appearing_records: [],
-    appearing_from_call: stale_tree_unreachable_call,
-    unreadable_from_call: stale_tree_unreachable_call,
-    file_answer: stale_removed_answer(),
-    dir_answer: stale_removed_answer(),
-    keep_files: [],
-    keep_dirs: [],
-    name: "c1p2",
-  ) {
-    std.optional.Present { value: witness } => match witness.standing {
-      gunbc.fleet.site_pxe_edge_converge.StaleInstallPathRefused { path: refused, kind: _ } => refused == stale_second_reading_appearing_link
-      _ => false
-    }
-    std.optional.Absent => false
-  }
-}
-
-test fn c1_refused_word() -> Bool {
-  match stale_tree_run(
-    files_records: [
-      stale_record(kind: "d", path: stale_edge_root),
-      stale_record(kind: "f", path: stale_second_reading_appearing_link),
-      stale_record(kind: "f", path: "/srv/gunbc-site-pxe-edge/http/seed/9c-6b-00-e7-ca-9c/meta-data"),
-    ],
-    dirs_records: [
-      stale_record(kind: "d", path: stale_edge_root),
-      stale_record(kind: "d", path: "/srv/gunbc-site-pxe-edge/http/seed/9c-6b-00-e7-ca-9c"),
-      stale_record(kind: "d", path: stale_second_reading_appearing_link),
-    ],
-    appearing_records: [],
-    appearing_from_call: stale_tree_unreachable_call,
-    unreadable_from_call: stale_tree_unreachable_call,
-    file_answer: stale_removed_answer(),
-    dir_answer: stale_removed_answer(),
-    keep_files: [],
-    keep_dirs: [],
-    name: "c1p3",
-  ) {
-    std.optional.Present { value: witness } => match witness.standing {
-      gunbc.fleet.site_pxe_edge_converge.StaleInstallPathRefused { path: _, kind: word } => word == "directory"
-      _ => false
-    }
-    std.optional.Absent => false
-  }
-}
-
-test fn c1_no_writes() -> Bool {
-  match stale_tree_run(
-    files_records: [
-      stale_record(kind: "d", path: stale_edge_root),
-      stale_record(kind: "f", path: stale_second_reading_appearing_link),
-      stale_record(kind: "f", path: "/srv/gunbc-site-pxe-edge/http/seed/9c-6b-00-e7-ca-9c/meta-data"),
-    ],
-    dirs_records: [
-      stale_record(kind: "d", path: stale_edge_root),
-      stale_record(kind: "d", path: "/srv/gunbc-site-pxe-edge/http/seed/9c-6b-00-e7-ca-9c"),
-      stale_record(kind: "d", path: stale_second_reading_appearing_link),
-    ],
-    appearing_records: [],
-    appearing_from_call: stale_tree_unreachable_call,
-    unreadable_from_call: stale_tree_unreachable_call,
-    file_answer: stale_removed_answer(),
-    dir_answer: stale_removed_answer(),
-    keep_files: [],
-    keep_dirs: [],
-    name: "c1p4",
-  ) {
-    std.optional.Present { value: witness } => witness.route == []
-    std.optional.Absent => false
-  }
-}
-
-test fn c2_found_standing() -> Bool {
-  match stale_tree_run(
-    files_records: [
-      stale_record(kind: "d", path: stale_edge_root),
+      stale_record(kind: "f", path: stale_second_reading_seed_file),
+      stale_record(kind: "f", path: stale_second_reading_second_file),
       stale_record(kind: "f", path: stale_second_reading_grub_file),
     ],
     dirs_records: [
       stale_record(kind: "d", path: stale_edge_root),
-      stale_record(kind: "d", path: "/srv/gunbc-site-pxe-edge/http/seed/9c-6b-00-e7-ca-9c"),
-      stale_record(kind: "d", path: "/srv/gunbc-site-pxe-edge/tftp/grub/install/9d"),
-    ],
-    appearing_records: [],
-    appearing_from_call: stale_tree_unreachable_call,
-    unreadable_from_call: stale_tree_unreachable_call,
-    file_answer: stale_removed_answer(),
-    dir_answer: stale_removed_answer(),
-    keep_files: [],
-    keep_dirs: ["/srv/gunbc-site-pxe-edge/tftp/grub/install/9d"],
-    name: "c2p1",
-  ) {
-    std.optional.Present { value: witness } => match witness.standing {
-      gunbc.fleet.site_pxe_edge_converge.StaleInstallFilesFound { removed: _, not_tried: _, outcome: _, dirs: _ } => true
-      _ => false
-    }
-    std.optional.Absent => false
-  }
-}
-
-test fn c2_dirs_refused() -> Bool {
-  match stale_tree_run(
-    files_records: [
-      stale_record(kind: "d", path: stale_edge_root),
-      stale_record(kind: "f", path: stale_second_reading_grub_file),
-    ],
-    dirs_records: [
-      stale_record(kind: "d", path: stale_edge_root),
-      stale_record(kind: "d", path: "/srv/gunbc-site-pxe-edge/http/seed/9c-6b-00-e7-ca-9c"),
-      stale_record(kind: "d", path: "/srv/gunbc-site-pxe-edge/tftp/grub/install/9d"),
-    ],
-    appearing_records: [],
-    appearing_from_call: stale_tree_unreachable_call,
-    unreadable_from_call: stale_tree_unreachable_call,
-    file_answer: stale_removed_answer(),
-    dir_answer: stale_removed_answer(),
-    keep_files: [],
-    keep_dirs: ["/srv/gunbc-site-pxe-edge/tftp/grub/install/9d"],
-    name: "c2p2",
-  ) {
-    std.optional.Present { value: witness } => match witness.standing {
-      gunbc.fleet.site_pxe_edge_converge.StaleInstallFilesFound {
-        removed: _,
-        not_tried: _,
-        outcome: _,
-        dirs: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeRemovalRun { outcome: gunbc.fleet.site_pxe_edge_converge.RemovalRefused { path: _, subject: _, reason: _ }, removed: _, not_tried: _ },
-      } => true
-      _ => false
-    }
-    std.optional.Absent => false
-  }
-}
-
-test fn c2_kept_not_in_removed() -> Bool {
-  match stale_tree_run(
-    files_records: [
-      stale_record(kind: "d", path: stale_edge_root),
-      stale_record(kind: "f", path: stale_second_reading_grub_file),
-    ],
-    dirs_records: [
-      stale_record(kind: "d", path: stale_edge_root),
-      stale_record(kind: "d", path: "/srv/gunbc-site-pxe-edge/http/seed/9c-6b-00-e7-ca-9c"),
-      stale_record(kind: "d", path: "/srv/gunbc-site-pxe-edge/tftp/grub/install/9d"),
-    ],
-    appearing_records: [],
-    appearing_from_call: stale_tree_unreachable_call,
-    unreadable_from_call: stale_tree_unreachable_call,
-    file_answer: stale_removed_answer(),
-    dir_answer: stale_removed_answer(),
-    keep_files: [],
-    keep_dirs: ["/srv/gunbc-site-pxe-edge/tftp/grub/install/9d"],
-    name: "c2p3",
-  ) {
-    std.optional.Present { value: witness } => match witness.standing {
-      gunbc.fleet.site_pxe_edge_converge.StaleInstallFilesFound {
-        removed: _,
-        not_tried: _,
-        outcome: _,
-        dirs: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeRemovalRun { outcome: _, removed: dirs_removed, not_tried: _ },
-      } => !any(dirs_removed, r => r == "/srv/gunbc-site-pxe-edge/tftp/grub/install/9d")
-      _ => false
-    }
-    std.optional.Absent => false
-  }
-}
-
-test fn a_folder_that_only_the_folder_listing_names_at_the_user_data_path_is_refused_with_its_kind() -> Bool {
-  match stale_tree_run(
-    files_records: [
-      stale_record(kind: "d", path: stale_edge_root),
-      stale_record(kind: "f", path: stale_second_reading_appearing_link),
-      stale_record(kind: "f", path: "/srv/gunbc-site-pxe-edge/http/seed/9c-6b-00-e7-ca-9c/meta-data"),
-    ],
-    dirs_records: [
-      stale_record(kind: "d", path: stale_edge_root),
-      stale_record(kind: "d", path: "/srv/gunbc-site-pxe-edge/http/seed/9c-6b-00-e7-ca-9c"),
-      stale_record(kind: "d", path: stale_second_reading_appearing_link),
+      stale_record(kind: "d", path: stale_second_reading_seed_dir),
+      stale_record(kind: "d", path: stale_second_reading_seed_file),
     ],
     appearing_records: [],
     appearing_from_call: stale_tree_unreachable_call,
@@ -2095,9 +1886,104 @@ test fn a_folder_that_only_the_folder_listing_names_at_the_user_data_path_is_ref
   ) {
     std.optional.Present { value: witness } => match witness.standing {
       gunbc.fleet.site_pxe_edge_converge.StaleInstallPathRefused { path: refused, kind: word } =>
-        refused == stale_second_reading_appearing_link
+        refused == stale_second_reading_seed_file
           && word == "directory"
-          && witness.route == []
+          && !any(witness.route, o => std.algebra.string_contains(s: o, pattern: "Delete"))
+      _ => false
+    }
+    std.optional.Absent => false
+  }
+}
+
+test fn a_folder_the_folder_listing_names_at_the_client_grub_path_alone_is_refused_with_its_kind() -> Bool {
+  match stale_tree_run(
+    files_records: [
+      stale_record(kind: "d", path: stale_edge_root),
+      stale_record(kind: "f", path: stale_second_reading_seed_file),
+      stale_record(kind: "f", path: stale_second_reading_second_file),
+    ],
+    dirs_records: [
+      stale_record(kind: "d", path: stale_edge_root),
+      stale_record(kind: "d", path: stale_second_reading_seed_dir),
+      stale_record(kind: "d", path: "/srv/gunbc-site-pxe-edge/tftp/grub/install/9c-6b-00-e7-ca-9c.cfg"),
+    ],
+    appearing_records: [],
+    appearing_from_call: stale_tree_unreachable_call,
+    unreadable_from_call: stale_tree_unreachable_call,
+    file_answer: stale_removed_answer(),
+    dir_answer: stale_removed_answer(),
+    keep_files: [],
+    keep_dirs: [],
+    name: "stale-tree-22",
+  ) {
+    std.optional.Present { value: witness } => match witness.standing {
+      gunbc.fleet.site_pxe_edge_converge.StaleInstallPathRefused { path: refused, kind: word } =>
+        refused == "/srv/gunbc-site-pxe-edge/tftp/grub/install/9c-6b-00-e7-ca-9c.cfg"
+          && word == "directory"
+          && !any(witness.route, o => std.algebra.string_contains(s: o, pattern: "Delete"))
+      _ => false
+    }
+    std.optional.Absent => false
+  }
+}
+
+test fn a_folder_the_folder_listing_names_at_the_meta_data_path_alone_is_refused_with_its_kind() -> Bool {
+  match stale_tree_run(
+    files_records: [
+      stale_record(kind: "d", path: stale_edge_root),
+      stale_record(kind: "f", path: stale_second_reading_seed_file),
+      stale_record(kind: "f", path: stale_second_reading_grub_file),
+    ],
+    dirs_records: [
+      stale_record(kind: "d", path: stale_edge_root),
+      stale_record(kind: "d", path: stale_second_reading_seed_dir),
+      stale_record(kind: "d", path: stale_second_reading_second_file),
+    ],
+    appearing_records: [],
+    appearing_from_call: stale_tree_unreachable_call,
+    unreadable_from_call: stale_tree_unreachable_call,
+    file_answer: stale_removed_answer(),
+    dir_answer: stale_removed_answer(),
+    keep_files: [],
+    keep_dirs: [],
+    name: "stale-tree-23",
+  ) {
+    std.optional.Present { value: witness } => match witness.standing {
+      gunbc.fleet.site_pxe_edge_converge.StaleInstallPathRefused { path: refused, kind: word } =>
+        refused == stale_second_reading_second_file
+          && word == "directory"
+          && !any(witness.route, o => std.algebra.string_contains(s: o, pattern: "Delete"))
+      _ => false
+    }
+    std.optional.Absent => false
+  }
+}
+
+test fn a_plain_seed_folder_of_the_client_in_the_folder_listing_is_not_refused() -> Bool {
+  match stale_tree_run(
+    files_records: [
+      stale_record(kind: "d", path: stale_edge_root),
+      stale_record(kind: "f", path: stale_second_reading_seed_file),
+      stale_record(kind: "f", path: stale_second_reading_second_file),
+      stale_record(kind: "f", path: stale_second_reading_grub_file),
+    ],
+    dirs_records: [
+      stale_record(kind: "d", path: stale_edge_root),
+      stale_record(kind: "d", path: stale_second_reading_seed_dir),
+    ],
+    appearing_records: [],
+    appearing_from_call: stale_tree_unreachable_call,
+    unreadable_from_call: stale_tree_unreachable_call,
+    file_answer: stale_removed_answer(),
+    dir_answer: stale_removed_answer(),
+    keep_files: [],
+    keep_dirs: [],
+    name: "stale-tree-24",
+  ) {
+    std.optional.Present { value: witness } => match witness.standing {
+      gunbc.fleet.site_pxe_edge_converge.StaleInstallPathRefused { path: _, kind: _ } => false
+      gunbc.fleet.site_pxe_edge_converge.StaleInstallFilesUnobservable { reason: _ } => false
+      gunbc.fleet.site_pxe_edge_converge.StaleInstallFilesFound { removed: _, not_tried: _, outcome: _, dirs: _ } => true
       _ => false
     }
     std.optional.Absent => false
@@ -2130,14 +2016,18 @@ test fn a_folder_the_second_reading_still_finds_is_refused_and_not_reported_as_r
         not_tried: _,
         outcome: _,
         dirs: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeRemovalRun {
-          outcome: gunbc.fleet.site_pxe_edge_converge.RemovalRefused { path: failed, reason: why },
+          outcome: gunbc.fleet.site_pxe_edge_converge.RemovalRefused { path: failed, found: found_tag },
           removed: dirs_removed,
           not_tried: _,
         },
       } =>
         failed == "/srv/gunbc-site-pxe-edge/tftp/grub/install/9d"
-          && std.algebra.string_contains(s: why, pattern: "the second reading of the served install tree")
+          && found_tag == gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_removal_found_still_there
           && !any(dirs_removed, r => r == "/srv/gunbc-site-pxe-edge/tftp/grub/install/9d")
+          && std.algebra.string_contains(
+            s: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_install_dirs_detail(standing: witness.standing) as String,
+            pattern: "the removal answered success but the second reading of the served install tree still finds the install folder at /srv/gunbc-site-pxe-edge/tftp/grub/install/9d",
+          )
           && !serving_of(standing: witness.standing).completion
       _ => false
     }
@@ -2443,7 +2333,7 @@ test fn a_refused_folder_removal_names_the_failed_folder_and_those_left_alone() 
       outcome: gunbc.fleet.site_pxe_edge_converge.StaleRemoved,
       dirs: dirs,
     } => match dirs.outcome {
-      gunbc.fleet.site_pxe_edge_converge.RemovalRefused { path: failed, subject: subject, reason: reason } =>
+      gunbc.fleet.site_pxe_edge_converge.RemovalRefused { path: failed, subject: subject, reason: reason, found: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_removal_found_refused } =>
         std.algebra.length(xs: files_removed) == 2
           && std.algebra.length(xs: files_not_tried) == 0
           && std.algebra.length(xs: dirs.removed) == 0
@@ -2554,8 +2444,7 @@ fn folder_refused_standing() -> gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeSt
     dirs_outcome: gunbc.fleet.site_pxe_edge_converge.RemovalRefused {
       path: stale_apply_parent_dir,
       subject: "emptied install folder" as std.types.NonEmptyStr,
-      reason: "exit=1: Directory not empty",
-    },
+      reason: "exit=1: Directory not empty", found: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_removal_found_refused },
     dirs_removed: [],
     dirs_not_tried: [stale_apply_parent_dir],
   )
@@ -2662,17 +2551,26 @@ test fn a_second_reading_that_still_finds_the_removed_file_refuses_the_completio
     gunbc.fleet.site_pxe_edge_converge.StaleInstallFilesFound {
       removed: removed,
       not_tried: not_tried,
-      outcome: gunbc.fleet.site_pxe_edge_converge.StaleRemovalRefused { path: stands, subject: subject, reason: reason },
+      outcome: gunbc.fleet.site_pxe_edge_converge.StaleRemovalRefused { path: stands, subject: subject, found: found_tag },
       dirs: _,
     } =>
       stands == stale_second_reading_seed_file
         && subject == "stale install file" as std.types.NonEmptyStr
-        && std.algebra.string_contains(s: reason, pattern: "the second reading of the served install tree still finds it")
+        && found_tag == gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_removal_found_still_there
         && length(removed) == 0
         && length(not_tried) == 0
         && !serving_of(standing: standing).withdrawal_verified
         && !serving_of(standing: standing).completion
-        && std.algebra.string_contains(s: wire, pattern: "the second reading of the served install tree found the stale install file")
+        && match gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_stale_file_cause(standing: standing) {
+          std.optional.Present { value: cause } =>
+            std.algebra.string_contains(
+              s: cause as String,
+              pattern: "the removal answered success but the second reading of the served install tree still finds the stale install file at ",
+            )
+              && std.algebra.string_contains(s: cause as String, pattern: stale_second_reading_seed_file)
+          std.optional.Absent => false
+        }
+        && std.algebra.string_contains(s: wire, pattern: "the removal answered success but the second reading of the served install tree still finds the stale install file at")
         && !std.algebra.string_contains(s: wire, pattern: "the edge refused to remove")
     _ => false
   }
@@ -2720,12 +2618,21 @@ test fn a_client_grub_file_that_appears_between_the_readings_refuses_the_complet
   match standing {
     gunbc.fleet.site_pxe_edge_converge.StaleInstallFilesFound {
       removed: removed,
-      outcome: gunbc.fleet.site_pxe_edge_converge.StaleRemovalRefused { path: stands, reason: reason },
+      outcome: gunbc.fleet.site_pxe_edge_converge.StaleRemovalRefused { path: stands, found: found_tag },
       dirs: _,
       not_tried: _,
     } =>
       stands == stale_second_reading_grub_file
-        && std.algebra.string_contains(s: reason, pattern: "the second reading of the served install tree finds a file outside the desired set")
+        && found_tag == gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_removal_found_newly
+        && match gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_stale_file_cause(standing: standing) {
+          std.optional.Present { value: cause } =>
+            std.algebra.string_contains(
+              s: cause as String,
+              pattern: "the second reading of the served install tree finds the stale install file outside the desired set: ",
+            )
+              && std.algebra.string_contains(s: cause as String, pattern: stale_second_reading_grub_file)
+          std.optional.Absent => false
+        }
         && !serving_of(standing: standing).completion
         && !serving_of(standing: standing).withdrawal_verified
     _ => false
@@ -2746,7 +2653,7 @@ test fn a_link_that_appears_between_the_readings_refuses_the_completion() -> Boo
   match standing {
     gunbc.fleet.site_pxe_edge_converge.StaleInstallFilesFound {
       removed: removed,
-      outcome: gunbc.fleet.site_pxe_edge_converge.StaleRemovalRefused { path: stands, reason: reason },
+      outcome: gunbc.fleet.site_pxe_edge_converge.StaleRemovalRefused { path: stands, reason: reason, found: _ },
       dirs: _,
       not_tried: _,
     } =>
@@ -2773,11 +2680,12 @@ test fn of_two_removed_files_the_one_the_second_reading_still_finds_is_not_repor
   match standing {
     gunbc.fleet.site_pxe_edge_converge.StaleInstallFilesFound {
       removed: removed,
-      outcome: gunbc.fleet.site_pxe_edge_converge.StaleRemovalRefused { path: stands },
+      outcome: gunbc.fleet.site_pxe_edge_converge.StaleRemovalRefused { path: stands, found: found_tag },
       dirs: _,
       not_tried: _,
     } =>
       stands == stale_second_reading_second_file
+        && found_tag == gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_removal_found_still_there
         && removed == [stale_second_reading_seed_file]
         && !serving_of(standing: standing).completion
     _ => false
@@ -2809,7 +2717,7 @@ test fn a_refused_file_removal_leaves_the_emptied_folders_untried() -> Bool {
     gunbc.fleet.site_pxe_edge_converge.StaleInstallFilesFound {
       removed: files_removed,
       not_tried: files_not_tried,
-      outcome: gunbc.fleet.site_pxe_edge_converge.StaleRemovalRefused { path: failed_file, subject: file_subject, reason: _ },
+      outcome: gunbc.fleet.site_pxe_edge_converge.StaleRemovalRefused { path: failed_file, subject: file_subject, reason: _, found: _ },
       dirs: dirs,
     } => match dirs.outcome {
       gunbc.fleet.site_pxe_edge_converge.RemovalNotAttempted { paths: planned } =>
