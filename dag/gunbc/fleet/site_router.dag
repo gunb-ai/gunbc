@@ -263,7 +263,7 @@ type SiteRouterReceipt sole_constructor {
 fn site_router_deviations(goal: SiteRouterIntent, observed: SiteRouterObserved) -> std.types.List<SiteRouterDeviation> {
   let identity = if observed.identity == (goal.identity as String) { [] }
     else { [IdentityDiffers { desired: goal.identity, reported: observed.identity }] }
-  let lan = map(gunbc.fleet.site_router_lan.site_router_lan_deviations(goal: goal.lan, addresses: observed.platform.tailnet.addresses, observed: observed.platform.lan), d => LanPartDiffers { deviation: d })
+  let lan = map(gunbc.fleet.site_router_lan.site_router_lan_deviations(goal: goal.lan, addresses: observed.platform.tailnet.addresses, observed: observed.platform.lan, router_id: observed.identity as std.types.NonEmptyStr), d => LanPartDiffers { deviation: d })
   let upstream = site_router_upstream_deviations(goal: goal, observed: observed)
   let on_major = starts_with(s: observed.version, prefix: concat(to_string(goal.routeros_major_version), "."))
   let on_pin = observed.version == (goal.routeros_release as String) || starts_with(s: observed.version, prefix: concat(goal.routeros_release as String, " "))
@@ -617,7 +617,7 @@ fn site_router_lan_deviation_name(d: gunbc.fleet.site_router_lan.SiteRouterLanDe
     gunbc.fleet.site_router_lan.LanDhcpNetworkMissing { network: n } => join(["the LAN: a dhcp network is missing, wanted ", n as String], "") as std.types.NonEmptyStr
     gunbc.fleet.site_router_lan.LanDhcpServerMissing { interface: i } => join(["the LAN: a dhcp server is missing, wanted on ", i as String], "") as std.types.NonEmptyStr
     gunbc.fleet.site_router_lan.LanDhcpServerPoolDiffers { id: _, server: _, reported: _ } => "the LAN: the dhcp server pool differs" as std.types.NonEmptyStr
-    gunbc.fleet.site_router_lan.LanRangeUnread { kind: k, range: r } => join(["the LAN: a ", k as String, " range ", r, " cannot be read"], "") as std.types.NonEmptyStr
+    gunbc.fleet.site_router_lan.LanRangeUnread { kind: k, range: _, router_id: rid } => (match gunbc.fleet.site_router_lan.checked_router_id(text: rid as String) { std.optional.Present { value: id } => join(["the LAN: a ", k as String, " value on ", id as String, " cannot be read"], "")  std.optional.Absent => join(["the LAN: a ", k as String, " value cannot be read"], "") }) as std.types.NonEmptyStr
     gunbc.fleet.site_router_lan.LanCollision { declared_kind: dk, declared: d0, existing_kind: ek, existing: e0 } => join(["the LAN: the ", dk as String, " to be added ", d0, " collides with the ", ek as String, " ", e0], "") as std.types.NonEmptyStr
   }
 }

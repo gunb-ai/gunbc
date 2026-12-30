@@ -23,6 +23,10 @@ fn site_router_lan_pool_ranges(lan: extdeps.network.ipv4.Ipv4InterfaceAddress) -
   }
 }
 
+fn site_router_lan_intent_fields(bridge: std.types.NonEmptyStr, lan: extdeps.network.ipv4.Ipv4InterfaceAddress, address: std.types.NonEmptyStr, network: std.types.NonEmptyStr, gateway: std.types.NonEmptyStr, pool_name: std.types.NonEmptyStr, pool_ranges: std.optional.Optional<std.types.NonEmptyStr>) -> SiteRouterLanIntent {
+  SiteRouterLanIntent { bridge: bridge, lan: lan, address: address, network: network, gateway: gateway, pool_name: pool_name, pool_ranges: pool_ranges }
+}
+
 fn site_router_lan_intent(site: gunbc.fleet.site_router_site.SiteRouterSite) -> SiteRouterLanIntent {
   SiteRouterLanIntent {
     bridge: extdeps.network.mikrotik_rb5009.rb5009_factory_lan_bridge,
@@ -75,7 +79,7 @@ type SiteRouterLanDeviation
   | LanDhcpNetworkMissing { network: std.types.NonEmptyStr }
   | LanDhcpServerMissing { interface: std.types.NonEmptyStr }
   | LanDhcpServerPoolDiffers { id: String, server: String, reported: String }
-  | LanRangeUnread { kind: std.types.NonEmptyStr, range: String }
+  | LanRangeUnread { kind: std.types.NonEmptyStr, range: String, router_id: std.types.NonEmptyStr }
   | LanCollision { declared_kind: std.types.NonEmptyStr, declared: String, existing_kind: std.types.NonEmptyStr, existing: String }
 
 type LeaseField = FieldNotNamed | FieldUnread | FieldHost { address: extdeps.network.ipv4.Ipv4Address, text: String }
@@ -154,10 +158,10 @@ fn in_use_text(u: InUse) -> std.types.NonEmptyStr {
   }
 }
 
-type LanLeftover sole_constructor { kind: LeftoverKind, name: String, range: String, in_use: InUse }
+type LanLeftover sole_constructor { kind: LeftoverKind, name: String, range: String, rendered: std.types.NonEmptyStr, in_use: InUse }
 
 fn leftover_text(l: LanLeftover) -> std.types.NonEmptyStr {
-  join([leftover_kind_name(k: l.kind) as String, " ", l.name, " ", l.range, " (", in_use_text(u: l.in_use) as String, ")"], "") as std.types.NonEmptyStr
+  join([leftover_kind_name(k: l.kind) as String, " ", l.rendered as String, " (", in_use_text(u: l.in_use) as String, ")"], "") as std.types.NonEmptyStr
 }
 
 type LanUnattributed sole_constructor { networks: Int, pools: Int }
@@ -182,24 +186,25 @@ fn host_interval(text: String) -> std.optional.Optional<extdeps.network.ipv4.Ipv
 }
 
 fn segment_interval(seg: String) -> std.optional.Optional<extdeps.network.ipv4.Ipv4Interval> {
-  let parts = filter(split(s: seg, delimiter: "-"), x => x != "")
-  match parts {
+  let parts = split(s: seg, delimiter: "-")
+  if any(parts, x => x == "") { std.optional.Absent }
+  else { match parts {
     std.algebra.Cons { head: one, tail: std.algebra.Empty } => host_interval(text: one)
     std.algebra.Cons { head: one, tail: std.algebra.Cons { head: two, tail: std.algebra.Empty } } =>
       match host_interval(text: one) {
         std.optional.Absent => std.optional.Absent
         std.optional.Present { value: a } => match host_interval(text: two) {
           std.optional.Absent => std.optional.Absent
-          std.optional.Present { value: b } => if a.start <= b.end { std.optional.Present { value: extdeps.network.ipv4.ipv4_interval(start: a.start, end: b.end) } } else { std.optional.Absent }
+          std.optional.Present { value: b } => extdeps.network.ipv4.ipv4_interval(start: a.start, end: b.end)
         }
       }
     _ => std.optional.Absent
-  }
+  } }
 }
 
 fn pool_intervals(ranges: String) -> std.optional.Optional<std.types.List<extdeps.network.ipv4.Ipv4Interval>> {
-  let segs = filter(split(s: ranges, delimiter: ","), x => x != "")
-  if std.algebra.length(xs: segs) == 0 { std.optional.Absent }
+  let segs = split(s: ranges, delimiter: ",")
+  if std.algebra.length(xs: segs) == 0 || any(segs, x => x == "") { std.optional.Absent }
   else {
     let built = map(segs, x => segment_interval(seg: x))
     if any(built, o => match o { std.optional.Absent => true  std.optional.Present { value: _ } => false }) { std.optional.Absent }
@@ -246,7 +251,7 @@ fn server_pool(v: extdeps.mikrotik.routeros.RouterOsDhcpServerWire) -> String {
   }
 }
 
-fn site_router_lan_deviations(goal: SiteRouterLanIntent, addresses: std.types.List<extdeps.mikrotik.routeros.RouterOsAddressWire>, observed: SiteRouterLanWire) -> std.types.List<SiteRouterLanDeviation> {
+fn site_router_lan_deviations(goal: SiteRouterLanIntent, addresses: std.types.List<extdeps.mikrotik.routeros.RouterOsAddressWire>, observed: SiteRouterLanWire, router_id: std.types.NonEmptyStr) -> std.types.List<SiteRouterLanDeviation> {
   let on_bridge = filter(addresses, a => a.interface == (goal.bridge as String))
   let address = if any(on_bridge, a => a.address == (goal.address as String)) { [] }
     else { [LanAddressMissing { address: goal.address, interface: goal.bridge }] }
@@ -270,69 +275,137 @@ fn site_router_lan_deviations(goal: SiteRouterLanIntent, addresses: std.types.Li
   let pending = address + pool + network + server
   let unread =
     (filter(on_bridge, a => match parse_range(text: a.address) { std.optional.Absent => true  std.optional.Present { value: _ } => false })
-      |> map(a => LanRangeUnread { kind: "address" as std.types.NonEmptyStr, range: a.address }))
+      |> map(a => LanRangeUnread { kind: "address" as std.types.NonEmptyStr, range: a.address, router_id: router_id }))
     + (filter(observed.networks, n => match parse_range(text: n.address) { std.optional.Absent => true  std.optional.Present { value: _ } => false })
-      |> map(n => LanRangeUnread { kind: "dhcp-network" as std.types.NonEmptyStr, range: n.address }))
+      |> map(n => LanRangeUnread { kind: "dhcp-network" as std.types.NonEmptyStr, range: n.address, router_id: router_id }))
     + (filter(observed.pools, p => !pool_ranges_read(ranges: p.ranges))
-      |> map(p => LanRangeUnread { kind: "pool" as std.types.NonEmptyStr, range: p.ranges }))
+      |> map(p => LanRangeUnread { kind: "pool" as std.types.NonEmptyStr, range: p.ranges, router_id: router_id }))
     + (match pending { std.algebra.Empty => []  _ => filter(addresses, a => a.interface != (goal.bridge as String) && match parse_range(text: a.address) { std.optional.Absent => true  std.optional.Present { value: _ } => false })
-      |> map(a => LanRangeUnread { kind: "address" as std.types.NonEmptyStr, range: a.address }) })
-  let collisions = site_router_lan_collisions(goal: goal, declared: pending, addresses: addresses, observed: observed)
+      |> map(a => LanRangeUnread { kind: "address" as std.types.NonEmptyStr, range: a.address, router_id: router_id }) })
+  let collisions = site_router_lan_collisions(goal: goal, addresses: addresses, observed: observed, router_id: router_id)
   pending + unread + collisions
 }
 
-fn collision_of(declared_kind: std.types.NonEmptyStr, declared: String, existing_kind: std.types.NonEmptyStr, existing: String) -> SiteRouterLanDeviation {
-  LanCollision { declared_kind: declared_kind, declared: declared, existing_kind: existing_kind, existing: existing }
+data router_id_digits: std.types.List<String> = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9"]
+
+fn checked_router_id(text: String) -> std.optional.Optional<std.types.NonEmptyStr> {
+  if any(router_id_digits, x => any(router_id_digits, y => text == concat("router-", concat(x, y)))) { std.optional.Present { value: text as std.types.NonEmptyStr } } else { std.optional.Absent }
 }
 
-fn site_router_lan_collisions(goal: SiteRouterLanIntent, declared: std.types.List<SiteRouterLanDeviation>, addresses: std.types.List<extdeps.mikrotik.routeros.RouterOsAddressWire>, observed: SiteRouterLanWire) -> std.types.List<SiteRouterLanDeviation> {
-  let want_networks = flat_map(declared, d => match d { LanDhcpNetworkMissing { network: n } => [n as String]  _ => [] })
-  let want_pools = flat_map(declared, d => match d { LanPoolMissing { name: _, ranges: r } => [r as String]  _ => [] })
-  let want_addrs = flat_map(declared, d => match d { LanAddressMissing { address: a, interface: _ } => [a as String]  _ => [] })
-  let foreign_addrs = filter(addresses, a => a.address != (goal.address as String))
-  let foreign_nets = filter(observed.networks, n => n.address != (goal.network as String))
-  let foreign_pools = filter(observed.pools, p => p.name != (goal.pool_name as String))
-  let net_clashes = flat_map(want_networks, w => match parse_range(text: w) {
-    std.optional.Absent => [LanRangeUnread { kind: "dhcp-network" as std.types.NonEmptyStr, range: w }]
-    std.optional.Present { value: wv } => {
-      let wi = intervals_of_cidr(a: wv)
-      (flat_map(foreign_nets, o => match parse_range(text: o.address) { std.optional.Absent => []  std.optional.Present { value: ov } => if ranges_overlap(a: wi, b: intervals_of_cidr(a: ov)) { [collision_of(declared_kind: "dhcp-network" as std.types.NonEmptyStr, declared: w, existing_kind: "dhcp-network" as std.types.NonEmptyStr, existing: o.address)] } else { [] } }))
-        + (flat_map(foreign_pools, o => match pool_intervals(ranges: o.ranges) { std.optional.Absent => []  std.optional.Present { value: oi } => if any(oi, it => ranges_overlap(a: wi, b: it)) { [collision_of(declared_kind: "dhcp-network" as std.types.NonEmptyStr, declared: w, existing_kind: "pool" as std.types.NonEmptyStr, existing: o.ranges)] } else { [] } }))
-        + (flat_map(foreign_addrs, o => match parse_range(text: o.address) { std.optional.Absent => []  std.optional.Present { value: ov } => if ranges_overlap(a: wi, b: intervals_of_cidr(a: ov)) { [collision_of(declared_kind: "dhcp-network" as std.types.NonEmptyStr, declared: w, existing_kind: "address" as std.types.NonEmptyStr, existing: o.address)] } else { [] } }))
+fn render_cidr(text: String) -> std.optional.Optional<String> {
+  match parse_range(text: text) {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: v } => std.optional.Present { value: extdeps.network.ipv4.render_ipv4_cidr(addr: v.address, prefix: v.prefix) as String }
+  }
+}
+
+fn render_pool(ranges: String) -> std.optional.Optional<String> {
+  match pool_intervals(ranges: ranges) {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: items } => std.optional.Present { value: join(map(items, iv => join([
+      extdeps.network.ipv4.render_ipv4_address(addr: extdeps.network.ipv4.ipv4_int_to_address(n: iv.start)) as String,
+      "-",
+      extdeps.network.ipv4.render_ipv4_address(addr: extdeps.network.ipv4.ipv4_int_to_address(n: iv.end)) as String
+    ], "")), ",") as String }
+  }
+}
+
+type LanItem sole_constructor { kind: std.types.NonEmptyStr, rendered: String, intervals: std.types.List<extdeps.network.ipv4.Ipv4Interval> }
+
+fn lan_item_cidr(kind: std.types.NonEmptyStr, text: String) -> std.optional.Optional<LanItem> {
+  match parse_range(text: text) {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: v } => std.optional.Present { value: LanItem { kind: kind, rendered: extdeps.network.ipv4.render_ipv4_cidr(addr: v.address, prefix: v.prefix) as String, intervals: [extdeps.network.ipv4.ipv4_interval_of(a: v)] } }
+  }
+}
+
+fn lan_item_pool(ranges: String) -> std.optional.Optional<LanItem> {
+  match pool_intervals(ranges: ranges) {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: items } => match render_pool(ranges: ranges) {
+      std.optional.Absent => std.optional.Absent
+      std.optional.Present { value: r } => std.optional.Present { value: LanItem { kind: "pool" as std.types.NonEmptyStr, rendered: r, intervals: items } }
     }
-  })
-  let pool_clashes = flat_map(want_pools, pr => match pool_intervals(ranges: pr) {
-    std.optional.Absent => [LanRangeUnread { kind: "pool" as std.types.NonEmptyStr, range: pr }]
-    std.optional.Present { value: pi } =>
-      (flat_map(foreign_pools, o => match pool_intervals(ranges: o.ranges) { std.optional.Absent => []  std.optional.Present { value: oi } => if any(pi, x => any(oi, y => ranges_overlap(a: x, b: y))) { [collision_of(declared_kind: "pool" as std.types.NonEmptyStr, declared: pr, existing_kind: "pool" as std.types.NonEmptyStr, existing: o.ranges)] } else { [] } }))
-        + (flat_map(foreign_nets, o => match parse_range(text: o.address) { std.optional.Absent => []  std.optional.Present { value: ov } => if any(pi, x => ranges_overlap(a: x, b: intervals_of_cidr(a: ov))) { [collision_of(declared_kind: "pool" as std.types.NonEmptyStr, declared: pr, existing_kind: "dhcp-network" as std.types.NonEmptyStr, existing: o.address)] } else { [] } }))
-        + (flat_map(foreign_addrs, o => match parse_range(text: o.address) { std.optional.Absent => []  std.optional.Present { value: ov } => if any(pi, x => ranges_overlap(a: x, b: intervals_of_cidr(a: ov))) { [collision_of(declared_kind: "pool" as std.types.NonEmptyStr, declared: pr, existing_kind: "address" as std.types.NonEmptyStr, existing: o.address)] } else { [] } }))
-  })
-  let addr_clashes = flat_map(want_addrs, w => match parse_range(text: w) {
-    std.optional.Absent => [LanRangeUnread { kind: "address" as std.types.NonEmptyStr, range: w }]
-    std.optional.Present { value: wv } => {
-      let wi = intervals_of_cidr(a: wv)
-      flat_map(foreign_addrs, o => match parse_range(text: o.address) { std.optional.Absent => []  std.optional.Present { value: ov } => if ranges_overlap(a: wi, b: intervals_of_cidr(a: ov)) { [collision_of(declared_kind: "address" as std.types.NonEmptyStr, declared: w, existing_kind: "address" as std.types.NonEmptyStr, existing: o.address)] } else { [] } })
+  }
+}
+
+fn lan_readables(items: std.types.List<std.optional.Optional<LanItem>>) -> std.types.List<LanItem> {
+  flat_map(items, o => match o { std.optional.Present { value: v } => [v]  std.optional.Absent => [] })
+}
+
+fn lan_items_overlap(d: LanItem, f: LanItem) -> Bool {
+  any(d.intervals, x => any(f.intervals, y => extdeps.network.ipv4.ipv4_intervals_overlap(a: x, b: y)))
+}
+
+fn lan_intervals_disjoint(a: std.types.List<extdeps.network.ipv4.Ipv4Interval>, b: std.types.List<extdeps.network.ipv4.Ipv4Interval>) -> Bool {
+  !(any(a, x => any(b, y => extdeps.network.ipv4.ipv4_intervals_overlap(a: x, b: y))))
+}
+
+fn lan_collisions_between(declared: std.types.List<LanItem>, foreign: std.types.List<LanItem>) -> std.types.List<SiteRouterLanDeviation> {
+  flat_map(declared, d => flat_map(foreign, f =>
+    if lan_items_overlap(d: d, f: f) { [LanCollision { declared_kind: d.kind, declared: d.rendered, existing_kind: f.kind, existing: f.rendered }] } else { [] }))
+}
+
+fn site_router_lan_collisions(goal: SiteRouterLanIntent, addresses: std.types.List<extdeps.mikrotik.routeros.RouterOsAddressWire>, observed: SiteRouterLanWire, router_id: std.types.NonEmptyStr) -> std.types.List<SiteRouterLanDeviation> {
+  let da = lan_item_cidr(kind: "address" as std.types.NonEmptyStr, text: goal.address as String)
+  let dn = lan_item_cidr(kind: "dhcp-network" as std.types.NonEmptyStr, text: goal.network as String)
+  let dp = match goal.pool_ranges {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: ranges } => lan_item_pool(ranges: ranges as String)
+  }
+  let declared_items = lan_readables([da, dn, dp])
+  let declared_unread =
+    (match da { std.optional.Absent => [LanRangeUnread { kind: "address" as std.types.NonEmptyStr, range: goal.address as String, router_id: router_id }]  std.optional.Present { value: _ } => [] })
+    + (match dn { std.optional.Absent => [LanRangeUnread { kind: "dhcp-network" as std.types.NonEmptyStr, range: goal.network as String, router_id: router_id }]  std.optional.Present { value: _ } => [] })
+    + (match goal.pool_ranges {
+        std.optional.Absent => []
+        std.optional.Present { value: ranges } => match dp { std.optional.Absent => [LanRangeUnread { kind: "pool" as std.types.NonEmptyStr, range: ranges as String, router_id: router_id }]  std.optional.Present { value: _ } => [] }
+      })
+  let foreign_addr_items = lan_readables(map(filter(addresses, a => !(a.address == (goal.address as String) && a.interface == (goal.bridge as String))), a => lan_item_cidr(kind: "address" as std.types.NonEmptyStr, text: a.address)))
+  let foreign_net_items = lan_readables(map(filter(observed.networks, n => n.address != (goal.network as String)), n => lan_item_cidr(kind: "dhcp-network" as std.types.NonEmptyStr, text: n.address)))
+  let foreign_pool_items = lan_readables(map(filter(observed.pools, p => p.name != (goal.pool_name as String)), p => lan_item_pool(ranges: p.ranges)))
+  lan_collisions_between(declared: declared_items, foreign: foreign_addr_items + foreign_net_items + foreign_pool_items) + declared_unread
+}
+
+fn goal_declared_intervals(goal: SiteRouterLanIntent) -> std.types.List<extdeps.network.ipv4.Ipv4Interval> {
+  match lan_item_cidr(kind: "dhcp-network" as std.types.NonEmptyStr, text: goal.network as String) {
+    std.optional.Absent => []
+    std.optional.Present { value: v } => v.intervals
+  }
+  + match goal.pool_ranges {
+    std.optional.Absent => []
+    std.optional.Present { value: ranges } => match lan_item_pool(ranges: ranges as String) {
+      std.optional.Absent => []
+      std.optional.Present { value: v } => v.intervals
     }
-  })
-  net_clashes + pool_clashes + addr_clashes
+  }
 }
 
 fn site_router_lan_leftovers(goal: SiteRouterLanIntent, addresses: std.types.List<extdeps.mikrotik.routeros.RouterOsAddressWire>, observed: SiteRouterLanWire) -> std.types.List<LanLeftover> {
   match bridge_subnet_list(addresses: addresses, bridge: goal.bridge as String) {
     std.optional.Absent => []
     std.optional.Present { value: subnets } =>
+      let goal_ivs = goal_declared_intervals(goal: goal)
       let addr_leftovers = flat_map(filter(addresses, a => a.interface == (goal.bridge as String) && a.address != (goal.address as String)), a => match parse_range(text: a.address) {
         std.optional.Absent => []
-        std.optional.Present { value: v } => [LanLeftover { kind: KindAddress, name: a.interface, range: a.address, in_use: in_use(intervals: [extdeps.network.ipv4.ipv4_interval_of(a: v)], leases: observed.leases) }]
+        std.optional.Present { value: v } => {
+          let iv = [intervals_of_cidr(a: v)]
+          if lan_intervals_disjoint(a: goal_ivs, b: iv) { [LanLeftover { kind: KindAddress, name: a.interface, range: a.address, rendered: extdeps.network.ipv4.render_ipv4_cidr(addr: v.address, prefix: v.prefix) as std.types.NonEmptyStr, in_use: in_use(intervals: iv, leases: observed.leases) } ] } else { [] }
+        }
       })
       let net_leftovers = flat_map(filter(observed.networks, n => n.address != (goal.network as String)), n => match parse_range(text: n.address) {
         std.optional.Absent => []
-        std.optional.Present { value: v } => if range_within(r: v, subnets: subnets) { [LanLeftover { kind: KindDhcpNetwork, name: n.id, range: n.address, in_use: in_use(intervals: [extdeps.network.ipv4.ipv4_interval_of(a: v)], leases: observed.leases) }] } else { [] }
+        std.optional.Present { value: v } => {
+          let iv = [intervals_of_cidr(a: v)]
+          if range_within(r: v, subnets: subnets) && lan_intervals_disjoint(a: goal_ivs, b: iv) { [LanLeftover { kind: KindDhcpNetwork, name: n.id, range: n.address, rendered: extdeps.network.ipv4.render_ipv4_cidr(addr: v.address, prefix: v.prefix) as std.types.NonEmptyStr, in_use: in_use(intervals: iv, leases: observed.leases) } ] } else { [] }
+        }
       })
       let pool_leftovers = flat_map(filter(observed.pools, p => p.name != (goal.pool_name as String)), p => match pool_intervals(ranges: p.ranges) {
         std.optional.Absent => []
-        std.optional.Present { value: items } => if pool_within_one(ranges: p.ranges, subnets: subnets) { [LanLeftover { kind: KindPool, name: p.name, range: p.ranges, in_use: in_use(intervals: items, leases: observed.leases) }] } else { [] }
+        std.optional.Present { value: items } => match render_pool(ranges: p.ranges) {
+          std.optional.Absent => []
+          std.optional.Present { value: rendered } => if pool_within_one(ranges: p.ranges, subnets: subnets) && lan_intervals_disjoint(a: goal_ivs, b: items) { [LanLeftover { kind: KindPool, name: p.name, range: p.ranges, rendered: rendered as std.types.NonEmptyStr, in_use: in_use(intervals: items, leases: observed.leases) } ] } else { [] }
+        }
       })
       addr_leftovers + net_leftovers + pool_leftovers
   }

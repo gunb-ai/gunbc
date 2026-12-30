@@ -209,7 +209,19 @@ fn ipv4_interface_addresses_overlap(a: Ipv4InterfaceAddress, b: Ipv4InterfaceAdd
 
 type Ipv4Interval sole_constructor { start: Int, end: Int }
 
-fn ipv4_interval(start: Int, end: Int) -> Ipv4Interval { Ipv4Interval { start: start, end: end } }
+fn ipv4_interval(start: Int, end: Int) -> std.optional.Optional<Ipv4Interval> {
+  if start < 0 || end < 0 || start > 4294967295 || end > 4294967295 || start > end { std.optional.Absent }
+  else { std.optional.Present { value: Ipv4Interval { start: start, end: end } } }
+}
+
+fn ipv4_int_to_address(n: Int) -> Ipv4Address {
+  Ipv4Address {
+    octet1: (n / 16777216),
+    octet2: ((n / 65536) - ((n / 16777216) * 256)),
+    octet3: ((n / 256) - ((n / 65536) * 256)),
+    octet4: (n - ((n / 256) * 256)),
+  }
+}
 
 fn ipv4_address_to_int(a: Ipv4Address) -> Int {
   ((a.octet1 as Int) * 16777216) + ((a.octet2 as Int) * 65536) + ((a.octet3 as Int) * 256) + (a.octet4 as Int)
