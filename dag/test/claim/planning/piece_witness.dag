@@ -606,3 +606,30 @@ test fn an_edit_that_voids_an_acceptance_shows_the_voided_state_and_its_sentence
     && gunbc.roadmap.roadmap_page.piece_waiting_text(index: index, state: gunbc.planning.ledger.PieceReceiptMismatched) == "its receipt no longer matches its criteria"
     && gunbc.roadmap.roadmap_page.piece_waiting_text(index: index, state: gunbc.planning.ledger.PieceReady) == ""
 }
+
+fn roots_of(paths: std.types.List<gunbc.planning.active_paths.ActivePath>, result: String) -> std.types.List<String> {
+  match filter(paths, p => p.result == result).first() {
+    std.optional.Present { value: p } => p.roots
+    std.optional.Absent => []
+  }
+}
+
+test fn a_piece_that_delivers_two_active_results_stands_once_and_in_its_first_place() -> Bool {
+  let pieces = [test.claim.planning.piece_witness.delivering(id: "other", results: ["b"], needs: []), test.claim.planning.piece_witness.delivering(id: "top", results: ["a", "b"], needs: []),
+    test.claim.planning.piece_witness.delivering(id: "twice", results: ["b", "b"], needs: []), test.claim.planning.piece_witness.small(id: "quiet", name: "Quiet", needs: [])]
+  let paths = gunbc.planning.active_paths.active_paths(
+    active_results: [gunbc.planning.piece.rid(s: "a"), gunbc.planning.piece.rid(s: "b")], pieces: pieces)
+  map(paths, p => p.result) == ["a", "b"]
+    && test.claim.planning.piece_witness.roots_of(paths: paths, result: "a") == ["top"]
+    && test.claim.planning.piece_witness.roots_of(paths: paths, result: "b") == ["other", "top", "twice"]
+    && gunbc.planning.active_paths.active_root_order(paths: paths) == ["top", "other", "twice"]
+}
+
+test fn pieces_without_a_result_between_them_change_nothing() -> Bool {
+  let with_quiet = [test.claim.planning.piece_witness.delivering(id: "top", results: ["a"], needs: []), test.claim.planning.piece_witness.small(id: "quiet", name: "Quiet", needs: []),
+    test.claim.planning.piece_witness.delivering(id: "other", results: ["b"], needs: [])]
+  let wanted = [gunbc.planning.piece.rid(s: "a"), gunbc.planning.piece.rid(s: "b")]
+  let held = gunbc.planning.active_paths.active_paths(active_results: wanted, pieces: with_quiet)
+  map(held, p => p.roots) == [["top"], ["other"]]
+    && gunbc.planning.active_paths.active_root_order(paths: held) == ["top", "other"]
+}
