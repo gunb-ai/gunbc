@@ -839,8 +839,8 @@ fn session_placement_observation_of(
     gunbc.compute.attempt_lifecycle.AttemptSlotAbsent => match gunbc.roadmap.roadmap_session_placement.session_grant_reading_of(path: record_path, obs: record, node_id: node_id, attempt_key: attempt_key, host: host) {
       gunbc.roadmap.roadmap_session_placement.SessionGrantNotRecorded { path: _ } => gunbc.roadmap.roadmap_session_placement.SessionPlacementAbsent { unit: unit }
       gunbc.roadmap.roadmap_session_placement.SessionGrantRecorded { record: _ } => gunbc.roadmap.roadmap_session_placement.SessionPlacementUnreadable { unit: unit, detail: join(["a placement record stands at ", record_path, " but no slot is held for it"], "") }
-      gunbc.roadmap.roadmap_session_placement.SessionGrantUnreadable { path: _, detail } => gunbc.roadmap.roadmap_session_placement.SessionPlacementUnreadable { unit: unit, detail: join(["whether a placement record stands at ", record_path, " isn't known: ", detail, ", and no slot is held"], "") }
-      gunbc.roadmap.roadmap_session_placement.SessionGrantForeign { path: _, detail } => gunbc.roadmap.roadmap_session_placement.SessionPlacementUnreadable { unit: unit, detail: join(["a placement record stands at ", record_path, " but no slot is held for it: ", detail], "") }
+      gunbc.roadmap.roadmap_session_placement.SessionGrantUnreadable { path: _, detail: _ } => gunbc.roadmap.roadmap_session_placement.SessionPlacementUnreadable { unit: unit, detail: join(["whether a placement record stands at ", record_path, " isn't known, and no slot is held"], "") }
+      gunbc.roadmap.roadmap_session_placement.SessionGrantForeign { path: _, detail: _ } => gunbc.roadmap.roadmap_session_placement.SessionPlacementUnreadable { unit: unit, detail: join(["a placement record stands at ", record_path, " but no slot is held for it"], "") }
     }
     gunbc.compute.attempt_lifecycle.AttemptSlotUnreadable { detail } => SessionPlacementUnreadable { unit: unit, detail: detail }
     gunbc.compute.attempt_lifecycle.AttemptSlotHeld { record: rec, generation: _ } => {
