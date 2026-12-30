@@ -28,3 +28,148 @@ test fn neither_selection_encodes_to_the_no_override_readback() -> Bool {
     Absent => false
   })
 }
+
+fn replace_once(s: String, from: String, to: String) -> String {
+  join(split(s: s, delimiter: from), to)
+}
+
+fn drop_line(s: String, line: String) -> String {
+  replace_once(s: s, from: concat(line, "\n"), to: "")
+}
+
+data bootparam5_header_after_data_capture: String = "Boot parameter version: 1\nBoot parameter data: 0000000000\nBoot parameter 5 is valid/unlocked\n Boot Flags :\n   - Boot Flag Invalid\n   - Options apply to only next boot\n"
+
+data bootparam5_two_validity_lines_capture: String = concat(extdeps.bmc.ipmitool_observed_output.ipmitool_bootparam5_no_override, "Boot parameter 5 is invalid/locked\n")
+
+data bootparam5_no_data_line_capture: String = drop_line(s: extdeps.bmc.ipmitool_observed_output.ipmitool_bootparam5_no_override, line: "Boot parameter data: 0000000000")
+
+data bootparam5_bad_octet_3_capture: String = replace_once(s: extdeps.bmc.ipmitool_observed_output.ipmitool_bootparam5_no_override, from: "Boot parameter data: 0000000000", to: "Boot parameter data: 0000zz0000")
+
+data bootparam5_bad_octet_4_capture: String = replace_once(s: extdeps.bmc.ipmitool_observed_output.ipmitool_bootparam5_no_override, from: "Boot parameter data: 0000000000", to: "Boot parameter data: 000000zz00")
+
+data bootparam5_bad_octet_5_capture: String = replace_once(s: extdeps.bmc.ipmitool_observed_output.ipmitool_bootparam5_no_override, from: "Boot parameter data: 0000000000", to: "Boot parameter data: 00000000zz")
+
+data bootparam5_param50_header_capture: String = replace_once(s: extdeps.bmc.ipmitool_observed_output.ipmitool_bootparam5_no_override, from: "Boot parameter 5 is valid/unlocked", to: "Boot parameter 50 is valid/unlocked")
+
+data bootparam5_no_space_data_capture: String = replace_once(s: extdeps.bmc.ipmitool_observed_output.ipmitool_bootparam5_no_override, from: "Boot parameter data: 0000000000", to: "Boot parameter data:a014000000")
+
+data bootparam5_two_data_lines_no_space_second_capture: String = concat(extdeps.bmc.ipmitool_observed_output.ipmitool_bootparam5_no_override, "Boot parameter data:a014000000\n")
+
+data bootparam5_empty_second_data_capture: String = concat(extdeps.bmc.ipmitool_observed_output.ipmitool_bootparam5_no_override, "Boot parameter data:\n")
+
+data bootparam5_param100_beside_right_header_capture: String = concat(extdeps.bmc.ipmitool_observed_output.ipmitool_bootparam5_no_override, "Boot parameter 100 is invalid/locked\n")
+
+data bootparam5_unreadable_candidate_beside_right_header_capture: String = concat(extdeps.bmc.ipmitool_observed_output.ipmitool_bootparam5_no_override, "Boot parameter x7: locked\n")
+
+data bootparam5_h11ssl_unit1_capture: String = "Boot parameter version: 1\nBoot parameter 5 is valid/unlocked\nBoot parameter data: 2018000000\n Boot Flags :\n   - Boot Flag Invalid\n   - Options apply to only next boot\n   - BIOS EFI boot \n   - Boot Device Selector : Force Boot into BIOS Setup\n   - BIOS verbosity : System Default\n   - Console Redirection control : Console redirection occurs per BIOS configuration setting (default)\n   - BIOS Mux Control Override : BIOS uses recommended setting of the mux at the end of POST\n"
+
+data bootparam5_bad_octets_capture: String = replace_once(s: extdeps.bmc.ipmitool_observed_output.ipmitool_bootparam5_no_override, from: "Boot parameter data: 0000000000", to: "Boot parameter data: 0000zzzzzz")
+
+data bootparam5_two_data_lines_capture: String = concat(extdeps.bmc.ipmitool_observed_output.ipmitool_bootparam5_no_override, "Boot parameter data: a014000000\n")
+
+data bootparam5_other_parameter_capture: String = replace_once(s: extdeps.bmc.ipmitool_observed_output.ipmitool_bootparam5_no_override, from: "Boot parameter 5 is valid/unlocked", to: "Boot parameter 4 is valid/unlocked")
+
+test fn the_no_override_capture_parses_as_a_closed_reading() -> Bool {
+  match extdeps.bmc.ipmi_boot_selection.ipmi_boot_flags_reading_of_bootparam_get(stdout: extdeps.bmc.ipmitool_observed_output.ipmitool_bootparam5_no_override) {
+    std.optional.Present { value: r } => !r.flag_valid && !r.persistent && !r.efi && r.device_selector == 0
+    std.optional.Absent => false
+  }
+}
+
+test fn the_valid_after_bootdev_none_capture_parses_as_a_closed_selector_reading() -> Bool {
+  match extdeps.bmc.ipmi_boot_selection.ipmi_boot_flags_reading_of_bootparam_get(stdout: extdeps.bmc.ipmitool_observed_output.ipmitool_bootparam5_valid_after_bootdev_none) {
+    std.optional.Present { value: r } => r.flag_valid && !r.persistent && !r.efi && r.device_selector == 0
+    std.optional.Absent => false
+  }
+}
+
+test fn the_cdrom_efi_next_boot_capture_parses_as_an_open_cdrom_reading() -> Bool {
+  match extdeps.bmc.ipmi_boot_selection.ipmi_boot_flags_reading_of_bootparam_get(stdout: extdeps.bmc.ipmitool_observed_output.ipmitool_bootparam5_cdrom_efi_next_boot) {
+    std.optional.Present { value: r } => r.flag_valid && !r.persistent && r.efi && r.device_selector == 5
+    std.optional.Absent => false
+  }
+}
+
+test fn the_h11ssl_unit1_capture_parses_as_an_unmodeled_efi_setup_reading() -> Bool {
+  match extdeps.bmc.ipmi_boot_selection.ipmi_boot_flags_reading_of_bootparam_get(stdout: bootparam5_h11ssl_unit1_capture) {
+    std.optional.Present { value: r } => !r.flag_valid && !r.persistent && r.efi && r.device_selector == 6
+    std.optional.Absent => false
+  }
+}
+
+test fn a_param5_answer_with_invalid_octets_is_rejected_as_not_hex() -> Bool {
+  extdeps.bmc.ipmi_boot_selection.ipmi_boot_flags_reading_of_bootparam_get(stdout: bootparam5_bad_octets_capture) == none
+    && extdeps.bmc.ipmi_boot_selection.ipmi_bootparam5_reject_label(stdout: bootparam5_bad_octets_capture) == "the five boot parameter octets are not valid hex"
+}
+
+test fn a_param5_answer_with_two_data_lines_is_rejected_as_several() -> Bool {
+  extdeps.bmc.ipmi_boot_selection.ipmi_boot_flags_reading_of_bootparam_get(stdout: bootparam5_two_data_lines_capture) == none
+    && extdeps.bmc.ipmi_boot_selection.ipmi_bootparam5_reject_label(stdout: bootparam5_two_data_lines_capture) == "several boot parameter data lines"
+}
+
+test fn a_param5_answer_for_another_parameter_is_rejected_as_other_parameter() -> Bool {
+  extdeps.bmc.ipmi_boot_selection.ipmi_boot_flags_reading_of_bootparam_get(stdout: bootparam5_other_parameter_capture) == none
+    && extdeps.bmc.ipmi_boot_selection.ipmi_bootparam5_reject_label(stdout: bootparam5_other_parameter_capture) == "not a parameter 5 validity answer"
+}
+
+test fn a_param5_answer_with_a_parameter_50_header_is_rejected_as_other_parameter() -> Bool {
+  extdeps.bmc.ipmi_boot_selection.ipmi_boot_flags_reading_of_bootparam_get(stdout: bootparam5_param50_header_capture) == none
+    && extdeps.bmc.ipmi_boot_selection.ipmi_bootparam5_reject_label(stdout: bootparam5_param50_header_capture) == "not a parameter 5 validity answer"
+}
+
+test fn a_param5_answer_with_contradicting_validity_lines_is_rejected_as_several() -> Bool {
+  extdeps.bmc.ipmi_boot_selection.ipmi_boot_flags_reading_of_bootparam_get(stdout: bootparam5_two_validity_lines_capture) == none
+    && extdeps.bmc.ipmi_boot_selection.ipmi_bootparam5_reject_label(stdout: bootparam5_two_validity_lines_capture) == "several boot parameter validity lines"
+}
+
+test fn a_param5_answer_with_the_validity_line_after_the_data_line_is_rejected() -> Bool {
+  extdeps.bmc.ipmi_boot_selection.ipmi_boot_flags_reading_of_bootparam_get(stdout: bootparam5_header_after_data_capture) == none
+    && extdeps.bmc.ipmi_boot_selection.ipmi_bootparam5_reject_label(stdout: bootparam5_header_after_data_capture) == "the boot parameter validity line comes after the data line"
+}
+
+test fn a_param5_answer_without_a_data_line_is_rejected_as_missing_data() -> Bool {
+  extdeps.bmc.ipmi_boot_selection.ipmi_boot_flags_reading_of_bootparam_get(stdout: bootparam5_no_data_line_capture) == none
+    && extdeps.bmc.ipmi_boot_selection.ipmi_bootparam5_reject_label(stdout: bootparam5_no_data_line_capture) == "no boot parameter data line"
+}
+
+test fn a_param5_answer_with_a_third_invalid_octet_is_rejected_as_not_hex() -> Bool {
+  extdeps.bmc.ipmi_boot_selection.ipmi_boot_flags_reading_of_bootparam_get(stdout: bootparam5_bad_octet_3_capture) == none
+    && extdeps.bmc.ipmi_boot_selection.ipmi_bootparam5_reject_label(stdout: bootparam5_bad_octet_3_capture) == "the five boot parameter octets are not valid hex"
+}
+
+test fn a_param5_answer_with_a_fourth_invalid_octet_is_rejected_as_not_hex() -> Bool {
+  extdeps.bmc.ipmi_boot_selection.ipmi_boot_flags_reading_of_bootparam_get(stdout: bootparam5_bad_octet_4_capture) == none
+    && extdeps.bmc.ipmi_boot_selection.ipmi_bootparam5_reject_label(stdout: bootparam5_bad_octet_4_capture) == "the five boot parameter octets are not valid hex"
+}
+
+test fn a_param5_answer_with_a_fifth_invalid_octet_is_rejected_as_not_hex() -> Bool {
+  extdeps.bmc.ipmi_boot_selection.ipmi_boot_flags_reading_of_bootparam_get(stdout: bootparam5_bad_octet_5_capture) == none
+    && extdeps.bmc.ipmi_boot_selection.ipmi_bootparam5_reject_label(stdout: bootparam5_bad_octet_5_capture) == "the five boot parameter octets are not valid hex"
+}
+
+test fn a_param5_data_line_without_the_space_after_the_colon_still_parses() -> Bool {
+  match extdeps.bmc.ipmi_boot_selection.ipmi_boot_flags_reading_of_bootparam_get(stdout: bootparam5_no_space_data_capture) {
+    std.optional.Present { value: r } => r.flag_valid && r.efi && r.device_selector == 5
+    std.optional.Absent => false
+  }
+}
+
+test fn a_param5_answer_with_a_second_data_line_without_the_space_is_rejected_as_several() -> Bool {
+  extdeps.bmc.ipmi_boot_selection.ipmi_boot_flags_reading_of_bootparam_get(stdout: bootparam5_two_data_lines_no_space_second_capture) == none
+    && extdeps.bmc.ipmi_boot_selection.ipmi_bootparam5_reject_label(stdout: bootparam5_two_data_lines_no_space_second_capture) == "several boot parameter data lines"
+}
+
+test fn a_param5_answer_with_an_empty_second_data_line_is_rejected_as_several() -> Bool {
+  extdeps.bmc.ipmi_boot_selection.ipmi_boot_flags_reading_of_bootparam_get(stdout: bootparam5_empty_second_data_capture) == none
+    && extdeps.bmc.ipmi_boot_selection.ipmi_bootparam5_reject_label(stdout: bootparam5_empty_second_data_capture) == "several boot parameter data lines"
+}
+
+test fn a_param5_answer_with_a_parameter_100_header_beside_the_right_one_is_rejected_as_several() -> Bool {
+  extdeps.bmc.ipmi_boot_selection.ipmi_boot_flags_reading_of_bootparam_get(stdout: bootparam5_param100_beside_right_header_capture) == none
+    && extdeps.bmc.ipmi_boot_selection.ipmi_bootparam5_reject_label(stdout: bootparam5_param100_beside_right_header_capture) == "several boot parameter validity lines"
+}
+
+test fn a_param5_answer_with_an_unreadable_header_candidate_beside_the_right_one_is_rejected_as_several() -> Bool {
+  extdeps.bmc.ipmi_boot_selection.ipmi_boot_flags_reading_of_bootparam_get(stdout: bootparam5_unreadable_candidate_beside_right_header_capture) == none
+    && extdeps.bmc.ipmi_boot_selection.ipmi_bootparam5_reject_label(stdout: bootparam5_unreadable_candidate_beside_right_header_capture) == "several boot parameter validity lines"
+}
