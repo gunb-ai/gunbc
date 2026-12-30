@@ -143,6 +143,36 @@ test fn witness_the_sale_of_the_a2s_names_its_day_of_removal_and_leaves_date_and
       && s.boards.all(a => a.catalog.decl_name == "nvidia_a2_board_catalog"))
 }
 
+fn t10_is_on_record(board: product.placement_supply.PhysicalAssetIdentity, host: product.host_identity.HostIdentity, serial: String) -> Bool {
+  hosted_in(cs: gunbc.fleet.fleet_physical_inventory.installed_gpu_board_containments, host: host, component: board as String)
+    && current_row_for(board: board as String) == 1
+    && gunbc.fleet.fleet_physical_inventory.gpu_board_assets.any(a => product.placement_supply.physical_asset_identity_eq(a: a.identity, b: board)
+      && a.catalog.decl_name == "nvidia_tesla_t10_board_catalog"
+      && match a.physical_serial { std.optional.Present { value: v } => (v as String) == serial  std.optional.Absent => false })
+}
+
+test fn witness_the_t10_of_dan_and_the_three_of_lionel_are_on_record_by_serial() -> Bool {
+  let lionel = gunbc.fleet.fleet_host_identity.operator_host_c33c42
+  t10_is_on_record(board: gunbc.fleet.fleet_asset_identity.gpu_board_19, host: gunbc.fleet.fleet_host_identity.operator_host_6ce85c, serial: "1323120054129")
+    && t10_is_on_record(board: gunbc.fleet.fleet_asset_identity.gpu_board_20, host: lionel, serial: "1323319030845")
+    && t10_is_on_record(board: gunbc.fleet.fleet_asset_identity.gpu_board_21, host: lionel, serial: "1323120036170")
+    && t10_is_on_record(board: gunbc.fleet.fleet_asset_identity.gpu_board_22, host: lionel, serial: "1323119049812")
+    && !t10_is_on_record(board: gunbc.fleet.fleet_asset_identity.gpu_board_19, host: lionel, serial: "1323120054129")
+}
+
+fn read_at(board: product.placement_supply.PhysicalAssetIdentity, address: String) -> Bool {
+  any(gunbc.fleet.gpu_device_observation.current_gpu_device_observations_of(board: board), o => match o {
+    gunbc.fleet.gpu_device_observation.GpuDeviceEnumerated { host: _, board: _, gpu_uuid: _, pci_address: p, power_limit_minimum: _, power_limit_maximum: _, power_limit_current: _, power_limit_default: _, power_limit_control: _, read_on: _ } => (p as String) == address
+    gunbc.fleet.gpu_device_observation.GpuDeviceNotEnumerated { host: _, board: _, cause: _, read_on: _ } => false
+  })
+}
+
+test fn witness_lionels_third_t10_is_read_where_the_new_drive_moved_it() -> Bool {
+  let third = gunbc.fleet.fleet_asset_identity.gpu_board_22
+  read_at(board: third, address: "0000:43:00.0") && !read_at(board: third, address: "0000:42:00.0")
+    && read_at(board: gunbc.fleet.fleet_asset_identity.gpu_board_20, address: "0000:05:00.0") && read_at(board: gunbc.fleet.fleet_asset_identity.gpu_board_21, address: "0000:41:00.0")
+}
+
 test fn witness_card_assets_bind_admitted_board_rows() -> Bool {
   admitted(a: extdeps.gpu.amd.amd_radeon_ai_pro_r9700_board_catalog)
     && admitted(a: extdeps.gpu.gigabyte.gigabyte_r9700_ai_top_32g_board_catalog)

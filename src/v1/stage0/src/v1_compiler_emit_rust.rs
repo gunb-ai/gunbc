@@ -24,6 +24,8 @@ use self::NativeIngressSiteReading::*;
 use self::NativeIngressStartupReading::*;
 use self::PhantomMarkerDecision::*;
 use self::PhantomZstMarker::*;
+use self::PipelineMain::*;
+use self::PipelineMainSelection::*;
 use self::RecordLiteralPhantom::*;
 use self::RestDeclaredArm::*;
 use self::RestRefusalArm::*;
@@ -7745,12 +7747,25 @@ pub fn emit_rust_selected(
                 rust_crates: Rc::new(vec![]),
             });
         }
-        let main_file = emit_main_rs(
-            typed.modules.clone(),
-            crate_name.clone(),
-            native_effects.clone(),
-            native_ingress.clone(),
-        );
+        let pipeline_main =
+            match (*select_pipeline_main(typed.modules.clone(), native_ingress.clone())).clone() {
+                crate::v1_compiler_emit_rust::PipelineMainSelection::PipelineMainSelected {
+                    main: m,
+                    ..
+                } => m.clone(),
+                crate::v1_compiler_emit_rust::PipelineMainSelection::PipelineMainRefused {
+                    diagnostics: ds,
+                    ..
+                } => {
+                    return Rc::new(crate::v1_compiler_emit_core_support::EmitResult {
+                        files: Rc::new(vec![]),
+                        diagnostics: ds.clone(),
+                        emitted_edges: Rc::new(vec![]),
+                        rust_crates: Rc::new(vec![]),
+                    })
+                }
+            };
+        let main_file = emit_main_rs(pipeline_main, crate_name.clone(), native_effects.clone());
         let cli_dispatch_file = if has_pipeline.clone() {
             Rc::new(vec![emit_gunbc_cli_dispatch_generated(crate_name.clone())])
         } else {
@@ -51221,13 +51236,6 @@ pub fn compiler_pipeline_entry_decl(
     }
 }
 
-pub fn corpus_has_compiler_pipeline(modules: Rc<Vec<Rc<TypedModule>>>) -> bool {
-    match compiler_pipeline_entry_decl(modules) {
-        Some(_) => true,
-        std::option::Option::None => false,
-    }
-}
-
 pub fn compiler_pipeline_entry_module_name(modules: Rc<Vec<Rc<TypedModule>>>) -> String {
     match compiler_pipeline_entry_decl(modules) {
         Some(d) => d.module_name.clone(),
@@ -51239,27 +51247,6 @@ pub fn compiler_pipeline_entry_is_retained_host(modules: Rc<Vec<Rc<TypedModule>>
     match compiler_pipeline_entry_decl(modules) {
         Some(d) => (d.driver.clone() == compiler_entry_retained_host_driver()),
         std::option::Option::None => false,
-    }
-}
-
-pub fn compiler_pipeline_entry_is_source_root_eval(modules: Rc<Vec<Rc<TypedModule>>>) -> bool {
-    match compiler_pipeline_entry_decl(modules) {
-        Some(d) => (d.driver.clone() == compiler_entry_source_root_eval_driver()),
-        std::option::Option::None => false,
-    }
-}
-
-pub fn compiler_pipeline_entry_driver_is_known(modules: Rc<Vec<Rc<TypedModule>>>) -> bool {
-    match compiler_pipeline_entry_decl(modules) {
-        Some(d) => {
-            ((((((d.driver.clone() == compiler_entry_retained_host_driver())
-                || (d.driver.clone() == compiler_entry_source_root_eval_driver()))
-                || (d.driver.clone() == compiler_entry_direct_ingest_driver()))
-                || (d.driver.clone() == compiler_entry_native_cli_driver()))
-                || (d.driver.clone() == compiler_entry_native_claim_driver()))
-                || (d.driver.clone() == compiler_entry_native_ingress_driver()))
-        }
-        std::option::Option::None => true,
     }
 }
 
@@ -51294,50 +51281,155 @@ pub fn native_cli_declared_at_entry(modules: Rc<Vec<Rc<TypedModule>>>, entry: St
     }
 }
 
-pub fn compiler_pipeline_entry_is_direct_ingest(modules: Rc<Vec<Rc<TypedModule>>>) -> bool {
-    match compiler_pipeline_entry_decl(modules) {
-        Some(d) => (d.driver.clone() == compiler_entry_direct_ingest_driver()),
-        std::option::Option::None => false,
-    }
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(tag = "_variant")]
+pub enum PipelineMain {
+    RetainedHostMain {
+        module: String,
+    },
+    SourceRootEvalMain {
+        module: String,
+    },
+    NativeCliMain {
+        module: String,
+    },
+    NativeClaimMain {
+        module: String,
+    },
+    NativeIngressMain {
+        program: Rc<NativeIngressProgramResolved>,
+    },
+    DirectIngestMain {
+        module: String,
+    },
+    EntryPointAbsentMain,
 }
 
-pub fn compiler_pipeline_entry_driver_reading(modules: Rc<Vec<Rc<TypedModule>>>) -> String {
-    match compiler_pipeline_entry_decl(modules) {
-        Some(d) => d.driver.clone(),
-        std::option::Option::None => "".to_string(),
-    }
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(tag = "_variant")]
+pub enum PipelineMainSelection {
+    PipelineMainSelected {
+        main: Rc<PipelineMain>,
+    },
+    PipelineMainRefused {
+        diagnostics: Rc<Vec<Rc<crate::v1_std_core::ErrorNode>>>,
+    },
 }
 
-pub fn emit_unknown_compiler_pipeline_driver_main_rs(
+pub fn pipeline_main_refused(
+    diagnostic: Rc<CompilerDiagnostic>,
     module_name: String,
-    driver_reading: String,
-) -> Rc<TextFile> {
-    Rc::new(crate::v1_std_core::TextFile {
-    path: v1_rt::concat(v1_rt::concat(rust_source_root(), "main".to_string()), rust_source_ext()),
-    content: v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("// Generated by v1 compiler -- do not edit.\n\n".to_string(), "compile_error!(\"REFUSED: the compiler pipeline entry in ".to_string()), crate::v1_compiler_emit_core_support::escape_string_literal_body(module_name)), " declares a driver this emitter does not recognise (read as [".to_string()), crate::v1_compiler_emit_core_support::escape_string_literal_body(driver_reading)), "]); std.compiler_entry CompilerEntryDriver declares the drivers this emitter renders, and an unrecognised reading is a defect in the declaration or in the name read off it -- never a reason to render one of the arms anyway\");\n".to_string()),
-})
-}
-
-pub fn compiler_pipeline_entry_is_ambiguous(modules: Rc<Vec<Rc<TypedModule>>>) -> bool {
-    ((compiler_pipeline_entry_decls(modules).len() as i64) > 1)
-}
-
-pub fn compiler_pipeline_entry_module_names(modules: Rc<Vec<Rc<TypedModule>>>) -> String {
-    Rc::new({
-        let mut __result = Vec::new();
-        for d in compiler_pipeline_entry_decls(modules).iter().cloned() {
-            __result.push(d.module_name.clone());
-        }
-        __result
+) -> Rc<PipelineMainSelection> {
+    Rc::new(PipelineMainSelection::PipelineMainRefused {
+        diagnostics: Rc::new(vec![crate::v1_std_core::make_error_node(
+            diagnostic,
+            module_name,
+        )]),
     })
-    .join(&", ".to_string())
 }
 
-pub fn emit_ambiguous_compiler_pipeline_main_rs(module_names: String) -> Rc<TextFile> {
-    Rc::new(crate::v1_std_core::TextFile {
-    path: v1_rt::concat(v1_rt::concat(rust_source_root(), "main".to_string()), rust_source_ext()),
-    content: v1_rt::concat(v1_rt::concat(v1_rt::concat("// Generated by v1 compiler -- do not edit.\n\n".to_string(), "compile_error!(\"REFUSED: the corpus declares more than one compiler pipeline entry (".to_string()), module_names.clone()), ") -- one emitted crate has one entry point, so no main can be emitted without choosing among them\");\n".to_string()),
-})
+pub fn unrecognised_pipeline_driver(
+    d: Rc<CompilerPipelineEntryDecl>,
+    reading: String,
+) -> Rc<PipelineMainSelection> {
+    pipeline_main_refused(
+        Rc::new(
+            CompilerDiagnostic::CompilerPipelineEntryDriverUnrecognised {
+                module: d.module_name.clone(),
+                driver_reading: reading.clone(),
+                span: d.span.clone(),
+            },
+        ),
+        d.module_name.clone(),
+    )
+}
+
+pub fn select_pipeline_main(
+    modules: Rc<Vec<Rc<TypedModule>>>,
+    ingress: Option<Rc<NativeIngressResolution>>,
+) -> Rc<PipelineMainSelection> {
+    {
+        let decls = compiler_pipeline_entry_decls(modules);
+        match decls.clone().first().cloned() {
+            std::option::Option::None => Rc::new(PipelineMainSelection::PipelineMainSelected {
+                main: Rc::new(PipelineMain::EntryPointAbsentMain),
+            }),
+            Some(d) => match decls.clone().get((1) as usize).cloned() {
+                Some(second) => pipeline_main_refused(
+                    Rc::new(CompilerDiagnostic::CompilerPipelineEntryAmbiguous {
+                        modules: Rc::new({
+                            let mut __result = Vec::new();
+                            for e in decls.iter().cloned() {
+                                __result.push(e.module_name.clone());
+                            }
+                            __result
+                        }),
+                        span: second.span.clone(),
+                    }),
+                    second.module_name.clone(),
+                ),
+                std::option::Option::None => {
+                    if (d.driver.clone() == compiler_entry_retained_host_driver()) {
+                        Rc::new(PipelineMainSelection::PipelineMainSelected {
+                            main: Rc::new(PipelineMain::RetainedHostMain {
+                                module: d.module_name.clone(),
+                            }),
+                        })
+                    } else {
+                        if (d.driver.clone() == compiler_entry_source_root_eval_driver()) {
+                            Rc::new(PipelineMainSelection::PipelineMainSelected {
+                                main: Rc::new(PipelineMain::SourceRootEvalMain {
+                                    module: d.module_name.clone(),
+                                }),
+                            })
+                        } else {
+                            if (d.driver.clone() == compiler_entry_native_cli_driver()) {
+                                Rc::new(PipelineMainSelection::PipelineMainSelected {
+                                    main: Rc::new(PipelineMain::NativeCliMain {
+                                        module: d.module_name.clone(),
+                                    }),
+                                })
+                            } else {
+                                if (d.driver.clone() == compiler_entry_native_claim_driver()) {
+                                    Rc::new(PipelineMainSelection::PipelineMainSelected {
+                                        main: Rc::new(PipelineMain::NativeClaimMain {
+                                            module: d.module_name.clone(),
+                                        }),
+                                    })
+                                } else {
+                                    if (d.driver.clone() == compiler_entry_direct_ingest_driver()) {
+                                        Rc::new(PipelineMainSelection::PipelineMainSelected {
+                                            main: Rc::new(PipelineMain::DirectIngestMain {
+                                                module: d.module_name.clone(),
+                                            }),
+                                        })
+                                    } else {
+                                        if (d.driver.clone()
+                                            == compiler_entry_native_ingress_driver())
+                                        {
+                                            match ingress.clone().as_deref().cloned() {
+    Some(crate::v1_compiler_emit_rust::NativeIngressResolution::NativeIngressResolvedProgram { resolved: r, .. }) => Rc::new(PipelineMainSelection::PipelineMainSelected {
+    main: Rc::new(PipelineMain::NativeIngressMain {
+    program: r.clone(),
+}),
+}),
+    _ => unrecognised_pipeline_driver(d.clone(), "NativeIngressDriver with an unresolved program".to_string()),
+}
+                                        } else {
+                                            unrecognised_pipeline_driver(
+                                                d.clone(),
+                                                d.driver.clone(),
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+        }
+    }
 }
 
 pub fn emit_gunbc_cli_dispatch_generated(crate_name: String) -> Rc<GeneratedFileFacts> {
@@ -53252,86 +53344,75 @@ pub fn native_effect_call_arguments(
 }
 
 pub fn emit_main_rs(
-    modules: Rc<Vec<Rc<TypedModule>>>,
+    main: Rc<PipelineMain>,
     crate_name: String,
     effects: Option<Rc<NativeEntryEffects>>,
-    ingress: Option<Rc<NativeIngressResolution>>,
 ) -> Rc<TextFile> {
+    match (*main.clone()).clone() {
+        crate::v1_compiler_emit_rust::PipelineMain::RetainedHostMain { module: m, .. } => {
+            emit_retained_host_main_rs(crate_name.clone(), m.clone())
+        }
+        crate::v1_compiler_emit_rust::PipelineMain::SourceRootEvalMain { module: m, .. } => {
+            emit_source_root_eval_driver_main_rs(crate_name.clone(), m.clone())
+        }
+        crate::v1_compiler_emit_rust::PipelineMain::NativeCliMain { module: m, .. } => {
+            emit_native_cli_driver_main_rs(
+                crate_name.clone(),
+                m.clone(),
+                native_effect_bindings(effects.clone(), crate_name.clone()),
+            )
+        }
+        crate::v1_compiler_emit_rust::PipelineMain::NativeClaimMain { module: m, .. } => {
+            emit_native_claim_driver_main_rs(
+                crate_name.clone(),
+                m.clone(),
+                native_effect_bindings(effects.clone(), crate_name.clone()),
+            )
+        }
+        crate::v1_compiler_emit_rust::PipelineMain::NativeIngressMain { program: r, .. } => {
+            let bindings = native_effect_bindings(effects.clone(), crate_name.clone());
+            let handler_admissions = match effects.clone() {
+                Some(e) => e.admissions.clone(),
+                std::option::Option::None => Rc::new(vec![]),
+            };
+            let startup_admissions = match effects.clone() {
+                Some(e) => e.startup_admissions.clone(),
+                std::option::Option::None => Rc::new(vec![]),
+            };
+            emit_native_ingress_driver_main_rs(
+                crate_name.clone(),
+                r.clone(),
+                bindings.clone(),
+                native_effect_call_arguments(
+                    handler_admissions.clone(),
+                    bindings.clone(),
+                    crate_name.clone(),
+                ),
+                native_effect_call_arguments(
+                    startup_admissions.clone(),
+                    bindings.clone(),
+                    crate_name.clone(),
+                ),
+                ((handler_admissions.clone().len() as i64) > 0),
+                ((startup_admissions.clone().len() as i64) > 0),
+            )
+        }
+        crate::v1_compiler_emit_rust::PipelineMain::DirectIngestMain { module: m, .. } => {
+            emit_direct_ingest_driver_main_rs(crate_name.clone(), m.clone())
+        }
+        crate::v1_compiler_emit_rust::PipelineMain::EntryPointAbsentMain => {
+            emit_entry_point_absent_main_rs(crate_name.clone())
+        }
+    }
+}
+
+pub fn emit_retained_host_main_rs(crate_name: String, pipeline_module: String) -> Rc<TextFile> {
     {
-        let retained_host_pipeline = compiler_pipeline_entry_is_retained_host(modules.clone());
-        let pipeline_module = compiler_pipeline_entry_module_name(modules.clone());
-        if compiler_pipeline_entry_is_ambiguous(modules.clone()) {
-            return emit_ambiguous_compiler_pipeline_main_rs(compiler_pipeline_entry_module_names(
-                modules.clone(),
-            ));
-        }
-        if (compiler_pipeline_entry_driver_is_known(modules.clone()) == false) {
-            return emit_unknown_compiler_pipeline_driver_main_rs(
-                compiler_pipeline_entry_module_name(modules.clone()),
-                compiler_pipeline_entry_driver_reading(modules.clone()),
-            );
-        }
-        if (corpus_has_compiler_pipeline(modules.clone())
-            && (retained_host_pipeline.clone() == false))
-        {
-            {
-                if compiler_pipeline_entry_is_source_root_eval(modules.clone()) {
-                    return emit_source_root_eval_driver_main_rs(
-                        crate_name.clone(),
-                        pipeline_module.clone(),
-                    );
-                }
-                if compiler_pipeline_entry_is_native_cli(modules.clone()) {
-                    return emit_native_cli_driver_main_rs(
-                        crate_name.clone(),
-                        pipeline_module.clone(),
-                        native_effect_bindings(effects.clone(), crate_name.clone()),
-                    );
-                }
-                if compiler_pipeline_entry_is_native_claim(modules.clone()) {
-                    return emit_native_claim_driver_main_rs(
-                        crate_name.clone(),
-                        pipeline_module.clone(),
-                        native_effect_bindings(effects.clone(), crate_name.clone()),
-                    );
-                }
-                if compiler_pipeline_entry_is_native_ingress(modules.clone()) {
-                    return match ingress.clone().as_deref().cloned() {
-    Some(crate::v1_compiler_emit_rust::NativeIngressResolution::NativeIngressResolvedProgram { resolved: r, .. }) => {
-                        let bindings = native_effect_bindings(effects.clone(), crate_name.clone());
-let handler_admissions = match effects.clone() {
-    Some(e) => e.admissions.clone(),
-    std::option::Option::None => Rc::new(vec![]),
-};
-let startup_admissions = match effects.clone() {
-    Some(e) => e.startup_admissions.clone(),
-    std::option::Option::None => Rc::new(vec![]),
-};
-emit_native_ingress_driver_main_rs(crate_name.clone(), r.clone(), bindings.clone(), native_effect_call_arguments(handler_admissions.clone(), bindings.clone(), crate_name.clone()), native_effect_call_arguments(startup_admissions.clone(), bindings.clone(), crate_name.clone()), ((handler_admissions.clone().len() as i64) > 0), ((startup_admissions.clone().len() as i64) > 0))
-},
-    _ => emit_unknown_compiler_pipeline_driver_main_rs(pipeline_module.clone(), "NativeIngressDriver with an unresolved program (NativeIngressProgramRefused is reported before any main is rendered)".to_string()),
-};
-                }
-                if compiler_pipeline_entry_is_direct_ingest(modules.clone()) {
-                    return emit_direct_ingest_driver_main_rs(
-                        crate_name.clone(),
-                        pipeline_module.clone(),
-                    );
-                }
-                return emit_unknown_compiler_pipeline_driver_main_rs(
-                    pipeline_module.clone(),
-                    compiler_pipeline_entry_driver_reading(modules.clone()),
-                );
-            }
-        }
-        if (retained_host_pipeline.clone() == false) {
-            return emit_entry_point_absent_main_rs(crate_name.clone());
-        }
         let header = v1_rt::concat(
             "// Generated by v1 compiler -- do not edit.\n\n".to_string(),
             "#![allow(unused_parens, clippy::all, clippy::disallowed_macros)]\n\n".to_string(),
         );
-        let content = v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(header.clone(), emit_retained_host_main_mod_uses(crate_name.clone(), pipeline_module.clone())), "\n".to_string()), emit_candidate_cli_host(crate_name.clone())), v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("fn main() {\n".to_string(), "    // THE OUTER BOUNDARY STARTS HERE (§5a amendment A), before argv decode: the CLI prints the\n".to_string()), "    // invocation rows on its return path (see `cli_run::pre_entry_phase`).\n".to_string()), "    ".to_string()), crate_name.clone()), "::cli_run::pre_entry_phase::record_invocation_start();\n".to_string()), "    ".to_string()), crate_name.clone()), "::cli_run::bind_seed_build_identity(GUNBC_BUILD_IDENTITY);\n".to_string()), "    let cli = parse_cli();\n".to_string()), "    let host = RetainedCliHost {\n        dry_run: cli.dry_run,\n    };\n".to_string()), "    ".to_string()), crate_name.clone()), "::gunbc_cli_dispatch_generated::dispatch(cli.command, cli.dry_run, &host)\n".to_string()), "}\n\n".to_string()), "// THE ONE PLACE THE COMMIT STAMP IS READ (#test.claim.entry_authority_witness::ea_seed_build_identity_marker:\n".to_string()), "// only the retained-host main may name it). The library never reads it: a compile-time read there\n".to_string()), "// put the commit into the library's dep-info, so every commit recompiled the library even when no\n".to_string()), "// library source moved. This binary hands it over at run time -- to clap as the version, and to\n".to_string()), "// `cli_run` for the bootstrap receipt -- so only the binary's own compilation moves with the commit.\n".to_string()), "const GUNBC_BUILD_IDENTITY: &str = env!(\"GUNBC_BUILD_IDENTITY\");\n\n".to_string()), "fn cli_command() -> clap::Command {\n".to_string()), "    <".to_string()), crate_name.clone()), "::gunbc_cli_dispatch_generated::Cli as clap::CommandFactory>::command()\n".to_string()), "        .version(GUNBC_BUILD_IDENTITY)\n".to_string()), "}\n\n".to_string()), "fn parse_cli() -> ".to_string()), crate_name.clone()), "::gunbc_cli_dispatch_generated::Cli {\n".to_string()), "    let mut command = cli_command();\n".to_string()), "    let mut matches = command.clone().get_matches();\n".to_string()), "    match <".to_string()), crate_name.clone()), "::gunbc_cli_dispatch_generated::Cli as clap::FromArgMatches>::from_arg_matches_mut(\n".to_string()), "        &mut matches,\n".to_string()), "    ) {\n".to_string()), "        Ok(cli) => cli,\n".to_string()), "        Err(error) => error.format(&mut command).exit(),\n".to_string()), "    }\n".to_string()), "}\n".to_string())), "\n".to_string()), "fn write_advisories() -> bool { true }\n".to_string());
+        let content = v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(header.clone(), emit_retained_host_main_mod_uses(crate_name.clone(), pipeline_module)), "\n".to_string()), emit_candidate_cli_host(crate_name.clone())), v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("fn main() {\n".to_string(), "    // THE OUTER BOUNDARY STARTS HERE (§5a amendment A), before argv decode: the CLI prints the\n".to_string()), "    // invocation rows on its return path (see `cli_run::pre_entry_phase`).\n".to_string()), "    ".to_string()), crate_name.clone()), "::cli_run::pre_entry_phase::record_invocation_start();\n".to_string()), "    ".to_string()), crate_name.clone()), "::cli_run::bind_seed_build_identity(GUNBC_BUILD_IDENTITY);\n".to_string()), "    let cli = parse_cli();\n".to_string()), "    let host = RetainedCliHost {\n        dry_run: cli.dry_run,\n    };\n".to_string()), "    ".to_string()), crate_name.clone()), "::gunbc_cli_dispatch_generated::dispatch(cli.command, cli.dry_run, &host)\n".to_string()), "}\n\n".to_string()), "// THE ONE PLACE THE COMMIT STAMP IS READ (#test.claim.entry_authority_witness::ea_seed_build_identity_marker:\n".to_string()), "// only the retained-host main may name it). The library never reads it: a compile-time read there\n".to_string()), "// put the commit into the library's dep-info, so every commit recompiled the library even when no\n".to_string()), "// library source moved. This binary hands it over at run time -- to clap as the version, and to\n".to_string()), "// `cli_run` for the bootstrap receipt -- so only the binary's own compilation moves with the commit.\n".to_string()), "const GUNBC_BUILD_IDENTITY: &str = env!(\"GUNBC_BUILD_IDENTITY\");\n\n".to_string()), "fn cli_command() -> clap::Command {\n".to_string()), "    <".to_string()), crate_name.clone()), "::gunbc_cli_dispatch_generated::Cli as clap::CommandFactory>::command()\n".to_string()), "        .version(GUNBC_BUILD_IDENTITY)\n".to_string()), "}\n\n".to_string()), "fn parse_cli() -> ".to_string()), crate_name.clone()), "::gunbc_cli_dispatch_generated::Cli {\n".to_string()), "    let mut command = cli_command();\n".to_string()), "    let mut matches = command.clone().get_matches();\n".to_string()), "    match <".to_string()), crate_name.clone()), "::gunbc_cli_dispatch_generated::Cli as clap::FromArgMatches>::from_arg_matches_mut(\n".to_string()), "        &mut matches,\n".to_string()), "    ) {\n".to_string()), "        Ok(cli) => cli,\n".to_string()), "        Err(error) => error.format(&mut command).exit(),\n".to_string()), "    }\n".to_string()), "}\n".to_string())), "\n".to_string()), "fn write_advisories() -> bool { true }\n".to_string());
         Rc::new(crate::v1_std_core::TextFile {
             path: v1_rt::concat(
                 v1_rt::concat(rust_source_root(), "main".to_string()),
