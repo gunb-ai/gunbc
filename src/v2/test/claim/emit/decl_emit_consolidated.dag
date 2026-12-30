@@ -1,116 +1,120 @@
 module v2.test.claim.emit.decl_emit_consolidated
 
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-data dc_bool_golden: String = concat(rust_enum_derives_copy, "\nenum Bool { True, False }")
-data dc_execmode_golden: String = concat(rust_enum_derives_copy, "\nenum ExecutionMode { Hermetic, Wet, Record }")
-data dc_artifactkind_golden: String = concat(rust_enum_derives_copy, "\nenum ArtifactKind { SourceFile, GeneratedSource, TestClaimArtifact, ProjectionArtifact, Stage0Candidate, CorePackage, WitnessBundle }")
-data dc_witness_golden: String = concat(rust_enum_derives, "\nenum Witness<C> { Holds { value: C }, Violates { diagnostic: Diagnostic } }")
-data dc_spw_golden: String = concat(rust_struct_derives, "\nstruct StructuralPropertyWitness { property: Symbol, evidence: Node }")
-data dc_hw_golden: String = concat(rust_struct_derives, "\nstruct HomomorphismWitness { rule: Symbol, evidence: Node }")
-data dc_artifact_golden: String = concat(rust_struct_derives, "\nstruct Artifact { kind: ArtifactKind, id: Symbol, file_path: String }")
-data dc_occ_golden: String = concat(rust_struct_derives, "\nstruct OccurrenceIdAllocator { next_id: Int }")
-data dc_vendor_golden: String = concat(rust_struct_derives, "\nstruct Vendor<Domain> { legal_name: String }")
-data dc_pair_golden: String = concat(rust_struct_derives, "\nstruct Pair<K, V> { key: K, value: V }")
+data dc_bool_golden: String = concat(extdeps.languages.rust.emit.rust_enum_derives_copy, "\npub enum Bool { True, False }")
+data dc_execmode_golden: String = concat(extdeps.languages.rust.emit.rust_enum_derives_copy, "\npub enum ExecutionMode { Hermetic, Wet, Record }")
+data dc_artifactkind_golden: String = concat(extdeps.languages.rust.emit.rust_enum_derives_copy, "\npub enum ArtifactKind { SourceFile, GeneratedSource, TestClaimArtifact, ProjectionArtifact, Stage0Candidate, CorePackage, WitnessBundle }")
+data dc_witness_golden: String = concat(extdeps.languages.rust.emit.rust_enum_derives, "\npub enum Witness<C> { Holds { value: C }, Violates { diagnostic: Diagnostic } }")
+data dc_spw_golden: String = concat(extdeps.languages.rust.emit.rust_struct_derives, "\npub struct StructuralPropertyWitness { pub property: Symbol, pub evidence: Node }")
+data dc_hw_golden: String = concat(extdeps.languages.rust.emit.rust_struct_derives, "\npub struct HomomorphismWitness { pub rule: Symbol, pub evidence: Node }")
+data dc_artifact_golden: String = concat(extdeps.languages.rust.emit.rust_struct_derives, "\npub struct Artifact { pub kind: ArtifactKind, pub id: Symbol, pub file_path: String }")
+data dc_occ_golden: String = concat(extdeps.languages.rust.emit.rust_struct_derives, "\npub struct OccurrenceIdAllocator { pub next_id: Int }")
+data dc_vendor_golden: String = concat(extdeps.languages.rust.emit.rust_struct_derives, "\npub struct Vendor<Domain> { pub legal_name: String }")
+data dc_pair_golden: String = concat(extdeps.languages.rust.emit.rust_struct_derives, "\npub struct Pair<K, V> { pub key: K, pub value: V }")
 
-fn dc_conj(children: List<Edge>) -> Node {
-  Node { kind: TypeNode { connective: Conj }, children: children, occurrence_id: OccurrenceSynthetic }
+fn dc_conj(children: List<v2.std.node.Edge>) -> v2.std.node.Node {
+  v2.std.node.Node { kind: v2.std.node.TypeNode { connective: v2.std.node.Conj }, children: children, occurrence_id: std.occurrence_identity.OccurrenceSynthetic }
 }
 
-fn dc_pos(target: Node) -> Edge { Edge { label: Positional, target: target, declaration: v2.std.node.NotADeclaration } }
+fn dc_pos(target: v2.std.node.Node) -> v2.std.node.Edge { v2.std.node.Edge { label: v2.std.node.Positional, target: target, declaration: v2.std.node.NotADeclaration } }
 
-fn dc_nil() -> Node { dc_conj(children: []) }
+fn dc_nil() -> v2.std.node.Node { v2.test.claim.emit.decl_emit_consolidated.dc_conj(children: []) }
 
-fn dc_atom(s: String) -> Node { rust_inhabitant_atom(id: s) }
+fn dc_atom(s: String) -> v2.std.node.Node { v2.extdeps.languages.rust.rust_inhabitant_atom(id: s) }
 
-fn dc_qualified_name(t: String) -> Node { dc_conj(children: [ dc_pos(target: dc_atom(s: t)) ]) }
+fn dc_qualified_name(t: String) -> v2.std.node.Node { v2.test.claim.emit.decl_emit_consolidated.dc_conj(children: [ v2.test.claim.emit.decl_emit_consolidated.dc_pos(target: v2.test.claim.emit.decl_emit_consolidated.dc_atom(s: t)) ]) }
 
-fn dc_type_expr(t: String) -> Node { dc_conj(children: [ dc_pos(target: dc_qualified_name(t: t)) ]) }
+fn dc_type_expr(t: String) -> v2.std.node.Node { v2.test.claim.emit.decl_emit_consolidated.dc_conj(children: [ v2.test.claim.emit.decl_emit_consolidated.dc_pos(target: v2.test.claim.emit.decl_emit_consolidated.dc_qualified_name(t: t)) ]) }
 
-fn dc_field(name: String, t: String) -> Node {
+fn dc_field(name: String, t: String) -> v2.std.node.Node {
   dc_conj(children: [ dc_pos(target: dc_atom(s: name)), dc_pos(target: dc_type_expr(t: t)) ])
 }
 
-fn dc_cell(item: Node, rest: Node) -> Node {
+fn dc_cell(item: v2.std.node.Node, rest: v2.std.node.Node) -> v2.std.node.Node {
   dc_conj(children: [ dc_pos(target: item), dc_pos(target: rest) ])
 }
 
-fn dc_field_list(fields: List<Node>) -> Node {
-  fold_list_right(xs: fields, empty: dc_nil(), snoc: fn(acc, f) { dc_cell(item: f, rest: acc) })
+fn dc_field_list(fields: List<v2.std.node.Node>) -> v2.std.node.Node {
+  std.algebra.fold_list_right(xs: fields, empty: v2.test.claim.emit.decl_emit_consolidated.dc_nil(), snoc: fn(acc, f) { v2.test.claim.emit.decl_emit_consolidated.dc_cell(item: f, rest: acc) })
 }
 
-fn dc_field_block(fields: List<Node>) -> Node {
+fn dc_field_block(fields: List<v2.std.node.Node>) -> v2.std.node.Node {
   dc_conj(children: [ dc_pos(target: dc_field_list(fields: fields)) ])
 }
 
-fn dc_type_param_list(params: List<String>) -> Node {
-  fold_list_right(xs: params, empty: dc_nil(), snoc: fn(acc, p) { dc_cell(item: dc_atom(s: p), rest: acc) })
+fn dc_type_param_list(params: List<String>) -> v2.std.node.Node {
+  std.algebra.fold_list_right(xs: params, empty: v2.test.claim.emit.decl_emit_consolidated.dc_nil(), snoc: fn(acc, p) { v2.test.claim.emit.decl_emit_consolidated.dc_cell(item: v2.test.claim.emit.decl_emit_consolidated.dc_atom(s: p), rest: acc) })
 }
 
-fn dc_generic_params(params: List<String>) -> Node {
+fn dc_generic_params(params: List<String>) -> v2.std.node.Node {
   dc_conj(children: [ dc_pos(target: dc_type_param_list(params: params)) ])
 }
 
-fn dc_variant_nullary(name: String) -> Node {
+fn dc_variant_nullary(name: String) -> v2.std.node.Node {
   dc_conj(children: [ dc_pos(target: dc_atom(s: name)) ])
 }
 
-fn dc_variant_payload(name: String, fields: List<Node>) -> Node {
+fn dc_variant_payload(name: String, fields: List<v2.std.node.Node>) -> v2.std.node.Node {
   dc_conj(children: [ dc_pos(target: dc_atom(s: name)), dc_pos(target: dc_field_block(fields: fields)) ])
 }
 
-fn dc_variant_list(variants: List<Node>) -> Node {
-  fold_list_right(xs: variants, empty: dc_nil(), snoc: fn(acc, v) { dc_cell(item: v, rest: acc) })
+fn dc_variant_list(variants: List<v2.std.node.Node>) -> v2.std.node.Node {
+  std.algebra.fold_list_right(xs: variants, empty: v2.test.claim.emit.decl_emit_consolidated.dc_nil(), snoc: fn(acc, v) { v2.test.claim.emit.decl_emit_consolidated.dc_cell(item: v, rest: acc) })
 }
 
-fn dc_variant_block(variants: List<Node>) -> Node {
+fn dc_variant_block(variants: List<v2.std.node.Node>) -> v2.std.node.Node {
   dc_conj(children: [ dc_pos(target: dc_variant_list(variants: variants)) ])
 }
 
-fn dc_named_edge(name: String, target: Node) -> Edge {
-  Edge { label: Authored { name: name }, target: target, declaration: v2.std.node.NotADeclaration }
+fn dc_named_edge(name: String, target: v2.std.node.Node) -> v2.std.node.Edge {
+  v2.std.node.Edge { label: v2.std.node.Authored { name: name }, target: target, declaration: v2.std.node.NotADeclaration }
 }
 
-fn dc_coproduct_variant_edge_nullary(name: String) -> Edge {
+fn dc_coproduct_variant_edge_nullary(name: String) -> v2.std.node.Edge {
   dc_named_edge(name: name, target: dc_conj(children: []))
 }
 
-data dc_empty_variant_edges: List<Edge> = []
+data dc_empty_variant_edges: List<v2.std.node.Edge> = []
 
-data dc_empty_variant_nodes: List<Node> = []
+data dc_empty_variant_nodes: List<v2.std.node.Node> = []
 
-fn dc_coproduct_enum(variant_edges: List<Edge>) -> Node {
-  Node {
-    kind: TypeNode { connective: Disj },
+fn dc_coproduct_enum(variant_edges: List<v2.std.node.Edge>) -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Disj },
     children: variant_edges,
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
-fn dc_derive_attr(binding: Symbol) -> Node {
-  dc_conj(children: [ dc_pos(target: rust_inhabitant_atom(id: binding)) ])
+fn dc_derive_attr(binding: v2.std.node.Symbol) -> v2.std.node.Node {
+  v2.test.claim.emit.decl_emit_consolidated.dc_conj(children: [ v2.test.claim.emit.decl_emit_consolidated.dc_pos(target: v2.extdeps.languages.rust.rust_inhabitant_atom(id: binding)) ])
 }
 
-fn dc_enum_derive_binding_row(coproduct: Node) -> Edge {
-  match rust_decl_enum_derive_binding_for_coproduct(coproduct: coproduct) {
-    Accepted { value: binding, diagnostics: _ } =>
+fn dc_enum_derive_binding_row(coproduct: v2.std.node.Node) -> v2.std.node.Edge {
+  match v2.extdeps.languages.rust.rust_decl_enum_derive_binding_for_coproduct(coproduct: coproduct) {
+    v2.std.diagnostic.Accepted { value: binding, diagnostics: _ } =>
       dc_pos(target: dc_derive_attr(binding: binding))
-    Rejected { diagnostics: _ } =>
+    v2.std.diagnostic.Rejected { diagnostics: _ } =>
       dc_pos(target: dc_derive_attr(binding: ^dc_coproduct_derive_binding_refused))
   }
 }
 
-fn dc_enum_nongeneric(name: String, coproduct: Node, variants: List<Node>) -> Node {
+fn dc_enum_nongeneric(name: String, coproduct: v2.std.node.Node, variants: List<v2.std.node.Node>) -> v2.std.node.Node {
   dc_conj(children: [
+    v2.test.claim.emit.decl_emit_consolidated.dc_pos(target: v2.test.claim.emit.decl_emit_consolidated.dc_nil()),
+    v2.test.claim.emit.decl_emit_consolidated.dc_pos(target: v2.test.claim.emit.decl_emit_consolidated.dc_nil()),
     dc_enum_derive_binding_row(coproduct: coproduct),
     dc_pos(target: dc_atom(s: name)),
     dc_pos(target: dc_variant_block(variants: variants))
   ])
 }
 
-fn dc_enum_generic(name: String, coproduct: Node, params: List<String>, variants: List<Node>) -> Node {
+fn dc_enum_generic(name: String, coproduct: v2.std.node.Node, params: List<String>, variants: List<v2.std.node.Node>) -> v2.std.node.Node {
   dc_conj(children: [
+    v2.test.claim.emit.decl_emit_consolidated.dc_pos(target: v2.test.claim.emit.decl_emit_consolidated.dc_nil()),
+    v2.test.claim.emit.decl_emit_consolidated.dc_pos(target: v2.test.claim.emit.decl_emit_consolidated.dc_nil()),
     dc_enum_derive_binding_row(coproduct: coproduct),
     dc_pos(target: dc_atom(s: name)),
     dc_pos(target: dc_generic_params(params: params)),
@@ -118,36 +122,40 @@ fn dc_enum_generic(name: String, coproduct: Node, params: List<String>, variants
   ])
 }
 
-fn dc_struct_nongeneric(name: String, fields: List<Node>) -> Node {
+fn dc_struct_nongeneric(name: String, fields: List<v2.std.node.Node>) -> v2.std.node.Node {
   dc_conj(children: [
-    dc_pos(target: dc_derive_attr(binding: rust_decl_struct_derive_binding())),
+    v2.test.claim.emit.decl_emit_consolidated.dc_pos(target: v2.test.claim.emit.decl_emit_consolidated.dc_nil()),
+    v2.test.claim.emit.decl_emit_consolidated.dc_pos(target: v2.test.claim.emit.decl_emit_consolidated.dc_nil()),
+    v2.test.claim.emit.decl_emit_consolidated.dc_pos(target: v2.test.claim.emit.decl_emit_consolidated.dc_derive_attr(binding: v2.extdeps.languages.rust.rust_decl_struct_derive_binding())),
     dc_pos(target: dc_atom(s: name)),
     dc_pos(target: dc_field_block(fields: fields))
   ])
 }
 
-fn dc_struct_generic(name: String, params: List<String>, fields: List<Node>) -> Node {
+fn dc_struct_generic(name: String, params: List<String>, fields: List<v2.std.node.Node>) -> v2.std.node.Node {
   dc_conj(children: [
-    dc_pos(target: dc_derive_attr(binding: rust_decl_struct_derive_binding())),
+    v2.test.claim.emit.decl_emit_consolidated.dc_pos(target: v2.test.claim.emit.decl_emit_consolidated.dc_nil()),
+    v2.test.claim.emit.decl_emit_consolidated.dc_pos(target: v2.test.claim.emit.decl_emit_consolidated.dc_nil()),
+    v2.test.claim.emit.decl_emit_consolidated.dc_pos(target: v2.test.claim.emit.decl_emit_consolidated.dc_derive_attr(binding: v2.extdeps.languages.rust.rust_decl_struct_derive_binding())),
     dc_pos(target: dc_atom(s: name)),
     dc_pos(target: dc_generic_params(params: params)),
     dc_pos(target: dc_field_block(fields: fields))
   ])
 }
 
-fn dc_emit(rules: Node, target: TargetModel, emitted: Node) -> Outcome<String> {
-  bind_outcome(
-    o: grammar_relation_row_for_emitted(rules: rules, emitted: emitted),
+fn dc_emit(rules: v2.std.node.Node, target: v2.std.compilers.target_model.TargetModel, emitted: v2.std.node.Node) -> v2.std.diagnostic.Outcome<String> {
+  v2.std.diagnostic.bind_outcome(
+    o: v2.compiler.target_serialize.grammar_relation_row_for_emitted(rules: rules, emitted: emitted),
     f: fn(row) {
-      bind_outcome(
-        o: grammar_relation_row_tokens_root(row: row),
+      v2.std.diagnostic.bind_outcome(
+        o: v2.compiler.target_serialize.grammar_relation_row_tokens_root(row: row),
         f: fn(tokens_root) {
-          bind_outcome(
-            o: concrete_syntax_token_list_from_node(list_node: tokens_root),
+          v2.std.diagnostic.bind_outcome(
+            o: v2.std.compilers.target_model.concrete_syntax_token_list_from_node(list_node: tokens_root),
             f: fn(tokens) {
-              bind_outcome(
-                o: serialize_concrete_syntax_tokens_to_source(target: target, tokens: tokens),
-                f: fn(medium) { outcome_accepted(value: medium.carried) }
+              v2.std.diagnostic.bind_outcome(
+                o: v2.compiler.translate.serialize_concrete_syntax_tokens_to_source(target: target, tokens: tokens),
+                f: fn(medium) { v2.std.diagnostic.outcome_accepted(value: medium.carried) }
               )
             }
           )
@@ -157,63 +165,63 @@ fn dc_emit(rules: Node, target: TargetModel, emitted: Node) -> Outcome<String> {
   )
 }
 
-fn dc_enum_text(emitted: Node) -> Outcome<String> {
+fn dc_enum_text(emitted: v2.std.node.Node) -> v2.std.diagnostic.Outcome<String> {
   dc_emit(
-    rules: rust_enum_general_decl_productions_only_translation_rules(),
-    target: rust_enum_general_decl_structural_target_model(),
+    rules: v2.extdeps.languages.rust.rust_enum_general_decl_productions_only_translation_rules(),
+    target: v2.extdeps.languages.rust.rust_enum_general_decl_structural_target_model(),
     emitted: emitted
   )
 }
 
-fn dc_struct_text(emitted: Node) -> Outcome<String> {
+fn dc_struct_text(emitted: v2.std.node.Node) -> v2.std.diagnostic.Outcome<String> {
   dc_emit(
-    rules: rust_struct_general_decl_productions_only_translation_rules(),
-    target: rust_struct_general_decl_structural_target_model(),
+    rules: v2.extdeps.languages.rust.rust_struct_general_decl_productions_only_translation_rules(),
+    target: v2.extdeps.languages.rust.rust_struct_general_decl_structural_target_model(),
     emitted: emitted
   )
 }
 
-fn dc_enum_matches(emitted: Node, golden: String) -> Bool {
+fn dc_enum_matches(emitted: v2.std.node.Node, golden: String) -> Bool {
   match dc_enum_text(emitted: emitted) {
-    Accepted { value: text, diagnostics: _ } => text == golden
-    Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: text, diagnostics: _ } => text == golden
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
-fn dc_struct_matches(emitted: Node, golden: String) -> Bool {
+fn dc_struct_matches(emitted: v2.std.node.Node, golden: String) -> Bool {
   match dc_struct_text(emitted: emitted) {
-    Accepted { value: text, diagnostics: _ } => text == golden
-    Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: text, diagnostics: _ } => text == golden
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
-fn dc_enum_refused(emitted: Node) -> Bool {
+fn dc_enum_refused(emitted: v2.std.node.Node) -> Bool {
   match dc_enum_text(emitted: emitted) {
-    Accepted { value: _, diagnostics: _ } => false
-    Rejected { diagnostics: _ } => true
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: _ } => true
   }
 }
 
-fn dc_struct_refused(emitted: Node) -> Bool {
+fn dc_struct_refused(emitted: v2.std.node.Node) -> Bool {
   match dc_struct_text(emitted: emitted) {
-    Accepted { value: _, diagnostics: _ } => false
-    Rejected { diagnostics: _ } => true
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: _ } => true
   }
 }
 
-fn dc_atom_type(t: String) -> Node {
-  Node { kind: TypeNode { connective: Atom { identity: t } }, children: [], occurrence_id: OccurrenceSynthetic }
+fn dc_atom_type(t: String) -> v2.std.node.Node {
+  v2.std.node.Node { kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: t } }, children: [], occurrence_id: std.occurrence_identity.OccurrenceSynthetic }
 }
 
-fn dc_coproduct_field_edge(name: String, t: String) -> Edge {
-  binder_edge(name: name, type_node: dc_atom_type(t: t))
+fn dc_coproduct_field_edge(name: String, t: String) -> v2.std.node.Edge {
+  v2.std.node_query.binder_edge(name: name, type_node: v2.test.claim.emit.decl_emit_consolidated.dc_atom_type(t: t))
 }
 
-fn dc_coproduct_variant_edge_payload(name: String, fields: List<Edge>) -> Edge {
+fn dc_coproduct_variant_edge_payload(name: String, fields: List<v2.std.node.Edge>) -> v2.std.node.Edge {
   dc_named_edge(name: name, target: dc_conj(children: fields))
 }
 
-fn dc_bool_emitted() -> Node {
+fn dc_bool_emitted() -> v2.std.node.Node {
   dc_enum_nongeneric(
     name: "Bool",
     coproduct: dc_coproduct_enum(variant_edges: [
@@ -224,7 +232,7 @@ fn dc_bool_emitted() -> Node {
   )
 }
 
-fn dc_execmode_emitted() -> Node {
+fn dc_execmode_emitted() -> v2.std.node.Node {
   dc_enum_nongeneric(
     name: "ExecutionMode",
     coproduct: dc_coproduct_enum(variant_edges: [
@@ -236,7 +244,7 @@ fn dc_execmode_emitted() -> Node {
   )
 }
 
-fn dc_artifactkind_emitted() -> Node {
+fn dc_artifactkind_emitted() -> v2.std.node.Node {
   dc_enum_nongeneric(
     name: "ArtifactKind",
     coproduct: dc_coproduct_enum(variant_edges: [
@@ -260,7 +268,7 @@ fn dc_artifactkind_emitted() -> Node {
   )
 }
 
-fn dc_witness_emitted() -> Node {
+fn dc_witness_emitted() -> v2.std.node.Node {
   dc_enum_generic(
     name: "Witness",
     coproduct: dc_coproduct_enum(variant_edges: [
@@ -275,35 +283,35 @@ fn dc_witness_emitted() -> Node {
   )
 }
 
-fn dc_spw_emitted() -> Node {
+fn dc_spw_emitted() -> v2.std.node.Node {
   dc_struct_nongeneric(name: "StructuralPropertyWitness", fields: [ dc_field(name: "property", t: "Symbol"), dc_field(name: "evidence", t: "Node") ])
 }
 
-fn dc_hw_emitted() -> Node {
+fn dc_hw_emitted() -> v2.std.node.Node {
   dc_struct_nongeneric(name: "HomomorphismWitness", fields: [ dc_field(name: "rule", t: "Symbol"), dc_field(name: "evidence", t: "Node") ])
 }
 
-fn dc_artifact_emitted() -> Node {
+fn dc_artifact_emitted() -> v2.std.node.Node {
   dc_struct_nongeneric(name: "Artifact", fields: [ dc_field(name: "kind", t: "ArtifactKind"), dc_field(name: "id", t: "Symbol"), dc_field(name: "file_path", t: "String") ])
 }
 
-fn dc_occ_emitted() -> Node {
+fn dc_occ_emitted() -> v2.std.node.Node {
   dc_struct_nongeneric(name: "OccurrenceIdAllocator", fields: [ dc_field(name: "next_id", t: "Int") ])
 }
 
-fn dc_vendor_emitted() -> Node {
+fn dc_vendor_emitted() -> v2.std.node.Node {
   dc_struct_generic(name: "Vendor", params: ["Domain"], fields: [ dc_field(name: "legal_name", t: "String") ])
 }
 
-fn dc_pair_emitted() -> Node {
+fn dc_pair_emitted() -> v2.std.node.Node {
   dc_struct_generic(name: "Pair", params: ["K", "V"], fields: [ dc_field(name: "key", t: "K"), dc_field(name: "value", t: "V") ])
 }
 
-fn dc_empty_record_emitted() -> Node {
+fn dc_empty_record_emitted() -> v2.std.node.Node {
   dc_struct_nongeneric(name: "BoolWidthFact", fields: [])
 }
 
-fn dc_empty_enum_emitted() -> Node {
+fn dc_empty_enum_emitted() -> v2.std.node.Node {
   dc_enum_nongeneric(
     name: "Never",
     coproduct: dc_coproduct_enum(variant_edges: dc_empty_variant_edges),
@@ -312,7 +320,7 @@ fn dc_empty_enum_emitted() -> Node {
 }
 
 type DeclEmitConstructRow {
-  construct: Symbol
+  construct: v2.std.node.Symbol
   covered: Bool
 }
 
@@ -332,11 +340,11 @@ data dc_construct_rows: List<DeclEmitConstructRow> = [
 ]
 
 fn dc_covered_count() -> Int {
-  fold_list(xs: dc_construct_rows, empty: 0, cons: fn(acc, row) { if row.covered { acc + 1 } else { acc } })
+  std.algebra.fold_list(xs: v2.test.claim.emit.decl_emit_consolidated.dc_construct_rows, empty: 0, cons: fn(acc, row) { if row.covered { acc + 1 } else { acc } })
 }
 
 fn dc_refused_count() -> Int {
-  fold_list(xs: dc_construct_rows, empty: 0, cons: fn(acc, row) { if row.covered { acc } else { acc + 1 } })
+  std.algebra.fold_list(xs: v2.test.claim.emit.decl_emit_consolidated.dc_construct_rows, empty: 0, cons: fn(acc, row) { if row.covered { acc } else { acc + 1 } })
 }
 
 test fn dc_enums_covered_holds() -> Bool {
@@ -356,11 +364,13 @@ test fn dc_structs_covered_holds() -> Bool {
 }
 
 test fn dc_golden_discriminates_holds() -> Bool {
-  !dc_enum_matches(emitted: dc_bool_emitted(), golden: dc_execmode_golden)
-    && !dc_enum_matches(emitted: dc_bool_emitted(), golden: concat(rust_enum_derives_copy, "\nenum Bool { True, FALSE }"))
-    && !dc_struct_matches(emitted: dc_spw_emitted(), golden: concat(rust_struct_derives, "\nstruct StructuralPropertyWitness { property: Symbol, evidence: NODE }"))
-    && !dc_enum_matches(emitted: dc_bool_emitted(), golden: "enum Bool { True, False }")
-    && !dc_struct_matches(emitted: dc_spw_emitted(), golden: "struct StructuralPropertyWitness { property: Symbol, evidence: Node }")
+  v2.test.claim.emit.decl_emit_consolidated.dc_enum_matches(emitted: v2.test.claim.emit.decl_emit_consolidated.dc_bool_emitted(), golden: v2.test.claim.emit.decl_emit_consolidated.dc_bool_golden)
+    && v2.test.claim.emit.decl_emit_consolidated.dc_struct_matches(emitted: v2.test.claim.emit.decl_emit_consolidated.dc_spw_emitted(), golden: v2.test.claim.emit.decl_emit_consolidated.dc_spw_golden)
+    && !v2.test.claim.emit.decl_emit_consolidated.dc_enum_matches(emitted: v2.test.claim.emit.decl_emit_consolidated.dc_bool_emitted(), golden: v2.test.claim.emit.decl_emit_consolidated.dc_execmode_golden)
+    && !v2.test.claim.emit.decl_emit_consolidated.dc_enum_matches(emitted: v2.test.claim.emit.decl_emit_consolidated.dc_bool_emitted(), golden: concat(extdeps.languages.rust.emit.rust_enum_derives_copy, "\npub enum Bool { True, FALSE }"))
+    && !v2.test.claim.emit.decl_emit_consolidated.dc_struct_matches(emitted: v2.test.claim.emit.decl_emit_consolidated.dc_spw_emitted(), golden: concat(extdeps.languages.rust.emit.rust_struct_derives, "\npub struct StructuralPropertyWitness { pub property: Symbol, pub evidence: NODE }"))
+    && !v2.test.claim.emit.decl_emit_consolidated.dc_enum_matches(emitted: v2.test.claim.emit.decl_emit_consolidated.dc_bool_emitted(), golden: "pub enum Bool { True, False }")
+    && !v2.test.claim.emit.decl_emit_consolidated.dc_struct_matches(emitted: v2.test.claim.emit.decl_emit_consolidated.dc_spw_emitted(), golden: "pub struct StructuralPropertyWitness { pub property: Symbol, pub evidence: Node }")
 }
 
 test fn dc_gaps_refused_holds() -> Bool {
@@ -373,13 +383,13 @@ test fn dc_gaps_refused_holds() -> Bool {
 }
 
 fn dc_coproduct_derive_binding_rejects_non_disj() -> Bool {
-  match rust_decl_enum_derive_binding_for_coproduct(coproduct: dc_atom_type(t: "NotDisj")) {
-    Rejected { diagnostics: _ } => true
-    Accepted { value: _, diagnostics: _ } => false
+  match v2.extdeps.languages.rust.rust_decl_enum_derive_binding_for_coproduct(coproduct: v2.test.claim.emit.decl_emit_consolidated.dc_atom_type(t: "NotDisj")) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => true
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
   }
 }
 
-fn dc_enum_non_disj_coproduct_emitted() -> Node {
+fn dc_enum_non_disj_coproduct_emitted() -> v2.std.node.Node {
   dc_enum_nongeneric(name: "Bad", coproduct: dc_atom_type(t: "NotDisj"), variants: [])
 }
 
