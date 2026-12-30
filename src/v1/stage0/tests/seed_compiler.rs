@@ -389,7 +389,7 @@ fn parser_timing() {
     let tokens = m as f64 / n as f64;
     let lex_ratio = lex_large / lex_small.max(0.001);
     let parse_ratio = parse_large / parse_small.max(0.001);
-    eprintln!(
+    println!(
         "bytes {bytes:.2}x, tokenize {lex_ratio:.2}x, tokens {tokens:.2}x, parse {parse_ratio:.2}x"
     );
     assert!(
@@ -1020,7 +1020,7 @@ fn parse_corpus() {
         .unwrap_or_else(|errors| panic!("{}", errors.join("\n")));
     let issues = declaration_index::corpus_findings(&sweep.index);
     let population = declaration_index::index_population(&sweep.index);
-    eprintln!(
+    println!(
         "{} files parsed, {} modules, {} declarations, {} citations, {} findings",
         sweep.parse_clean,
         population.modules,
@@ -1029,7 +1029,7 @@ fn parse_corpus() {
         issues.len()
     );
     for issue in &issues {
-        eprintln!("{}", declaration_index::render_finding(&root, issue));
+        println!("{}", declaration_index::render_finding(&root, issue));
     }
     assert!(issues.is_empty());
 }
@@ -1450,7 +1450,7 @@ fn bindings() {
         let key = intern(empty_intern_table(), name.clone());
         let value = binding(&name, decl);
         Rc::new(TypeEnv {
-            bindings: Rc::new(HashMap::unit(key.id.clone(), value.clone())),
+            bindings: Rc::new(HashMap::unit(key.id, value.clone())),
             str_bindings: Rc::new(HashMap::unit(name, value)),
             intern_table: key.table.clone(),
             ..(*empty_type_env()).clone()

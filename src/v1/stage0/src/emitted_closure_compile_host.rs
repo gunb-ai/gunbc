@@ -3126,8 +3126,7 @@ fn collect_discovered_cargo_config(
     folds: &mut Vec<DiscoveredConfigFold>,
 ) -> Result<(), String> {
     match std::fs::metadata(path) {
-        // Absent is what cargo sees when nothing is there: nothing folded, nothing refused.
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
         Err(e) => Err(format!(
             "CargoConfigUnreadable: {label} at {}: {e}",
             path.display()

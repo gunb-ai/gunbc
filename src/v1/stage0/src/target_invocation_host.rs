@@ -2646,13 +2646,11 @@ fn claim_eval_step_standing_of(
     }
 }
 
-// Convert each operand once per batch and each candidate once per lookup.
+// Both passes borrow the same parsed operands for the duration of the batch.
 fn claim_selectors(
     operands: &[TargetPattern],
-) -> (impl Fn(&str) -> bool, impl Fn(&str, &str) -> bool) {
+) -> (impl Fn(&str) -> bool + '_, impl Fn(&str, &str) -> bool + '_) {
     use patterns::TargetPattern as P;
-    let claims: Vec<_> = operands.iter().cloned().collect();
-    let modules = claims.clone();
     let package = |path: &str| {
         Rc::new(labels::PackageName::PackagePath {
             segments: Rc::new(path.split('.').map(str::to_owned).collect()),
@@ -2663,7 +2661,7 @@ fn claim_selectors(
         let inner = Rc::new(P::PackageTargets {
             package: package.clone(),
         });
-        modules.iter().any(|outer| match outer.as_ref() {
+        operands.iter().any(|outer| match outer.as_ref() {
             P::SingleTarget { label } => label.package == package,
             _ => patterns::target_pattern_within(inner.clone(), outer.clone()),
         })
@@ -2677,7 +2675,7 @@ fn claim_selectors(
                 }),
             }),
         });
-        claims
+        operands
             .iter()
             .any(|outer| patterns::target_pattern_within(inner.clone(), outer.clone()))
     };
