@@ -45,7 +45,7 @@ fn seeded_image_resolution_of(measurement: gunbc.machine_intake.boot_image_fetch
 }
 
 fn resolve_seeded_image_named(host: gunbc.host_command_binding.CommandHost, input: extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuildInput, recorded: std.types.NonEmptyStr, path: std.types.NonEmptyStr) -> SeededImageResolution {
-  match gunbc.host_command_binding.host_command(host: host, step: gunbc.host_command_binding.ShortRead, command: extdeps.posix.test_utility.test_regular_file_command(path: path as String)) {
+  match gunbc.host_command_binding.host_command(host: host, command: extdeps.posix.test_utility.test_regular_file_command(path: path as String)) {
     gunbc.host_command_binding.HostCommandFailed { exit_code: _, stderr: _ } => SeededImageRecordedImageAbsent { path: path, recorded: recorded }
     gunbc.host_command_binding.HostCommandDone { stdout: _ } =>
       seeded_image_resolution_of(
@@ -60,10 +60,10 @@ fn resolve_seeded_image_named(host: gunbc.host_command_binding.CommandHost, inpu
 
 fn resolve_seeded_image_via_record(host: gunbc.host_command_binding.CommandHost, input: extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuildInput, dir: std.types.NonEmptyStr, path_of_recorded: fn(std.types.NonEmptyStr) -> std.types.NonEmptyStr) -> SeededImageResolution {
   let record_path = extdeps.provisioning.ubuntu_seeded_install_media.ubuntu_seeded_install_media_record_path(dir: dir, input: input)
-  match gunbc.host_command_binding.host_command(host: host, step: gunbc.host_command_binding.ShortRead, command: extdeps.posix.test_utility.test_regular_file_command(path: record_path as String)) {
+  match gunbc.host_command_binding.host_command(host: host, command: extdeps.posix.test_utility.test_regular_file_command(path: record_path as String)) {
     gunbc.host_command_binding.HostCommandFailed { exit_code: _, stderr: _ } => SeededImageNotBuilt { record_path: record_path }
     gunbc.host_command_binding.HostCommandDone { stdout: _ } =>
-      match gunbc.host_command_binding.host_command(host: host, step: gunbc.host_command_binding.ShortRead, command: extdeps.tools.gnu_coreutils.cat_command(path: record_path as String)) {
+      match gunbc.host_command_binding.host_command(host: host, command: extdeps.tools.gnu_coreutils.cat_command(path: record_path as String)) {
         gunbc.host_command_binding.HostCommandDone { stdout: content } => {
           let recorded = std.algebra.trim(s: content)
           if recorded.length() == 0 {

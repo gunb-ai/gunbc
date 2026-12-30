@@ -33,7 +33,7 @@ fn boot_image_observed_hex(observed: extdeps.tools.sha256sum.Sha256FileDigest) -
 }
 
 fn boot_image_digest_on(host: gunbc.host_command_binding.CommandHost, path: std.types.NonEmptyStr) -> extdeps.tools.sha256sum.Sha256FileDigest {
-  let measured = gunbc.host_command_binding.host_command(host: host, step: gunbc.host_command_binding.host_step_for_operation(op: gunbc.host_command_binding.BootImageDigest), command: extdeps.crypto.hash.sha256sum_file_command(path: path as String))
+  let measured = gunbc.host_command_binding.host_command(host: host, command: extdeps.crypto.hash.sha256sum_file_command(path: path as String))
   match measured {
     gunbc.host_command_binding.HostCommandDone { stdout: o } =>
       match first(filter_words(text: o)) {
@@ -61,7 +61,7 @@ fn boot_image_measurement_of(outcome: gunbc.host_command_binding.HostCommandOutc
 
 fn boot_image_measured_digest_on(host: gunbc.host_command_binding.CommandHost, path: std.types.NonEmptyStr) -> BootImageMeasurement {
   boot_image_measurement_of(
-    outcome: gunbc.host_command_binding.host_command(host: host, step: gunbc.host_command_binding.host_step_for_operation(op: gunbc.host_command_binding.BootImageDigest), command: extdeps.crypto.hash.sha256sum_file_command(path: path as String)),
+    outcome: gunbc.host_command_binding.host_command(host: host, command: extdeps.crypto.hash.sha256sum_file_command(path: path as String)),
     path: path,
   )
 }
@@ -163,7 +163,7 @@ fn publish_verified_boot_image(
   digest: std.types.NonEmptyStr,
 ) -> BootImageFetchOutcome
 {
-  return match gunbc.host_command_binding.host_command(host: host, step: gunbc.host_command_binding.ShortRead, command: extdeps.posix.test_utility.test_regular_file_command(path: published_path as String)) {
+  return match gunbc.host_command_binding.host_command(host: host, command: extdeps.posix.test_utility.test_regular_file_command(path: published_path as String)) {
     gunbc.host_command_binding.HostCommandDone { stdout: _ } => reconcile_present_boot_image(host: host, staging_path: staging_path, published_path: published_path, digest: digest)
     gunbc.host_command_binding.HostCommandFailed { exit_code: _, stderr: _ } => link_verified_boot_image(host: host, staging_path: staging_path, published_path: published_path, digest: digest)
     other => BootImageDigestUnreadable { path: published_path, reason: concat("whether the name is taken is unread: ", gunbc.host_command_binding.host_command_outcome_text(e: other)) }
@@ -176,7 +176,7 @@ fn link_verified_boot_image(
   published_path: std.types.NonEmptyStr,
   digest: std.types.NonEmptyStr,
 ) -> BootImageFetchOutcome {
-  return match gunbc.host_command_binding.host_command(host: host, step: gunbc.host_command_binding.ShortRead, command: extdeps.tools.gnu_coreutils.ln_hard_command(source: staging_path as String, destination: published_path as String)) {
+  return match gunbc.host_command_binding.host_command(host: host, command: extdeps.tools.gnu_coreutils.ln_hard_command(source: staging_path as String, destination: published_path as String)) {
     gunbc.host_command_binding.HostCommandDone { stdout: _ } => unstage_then_confirm(host: host, staging_path: staging_path, published_path: published_path, digest: digest)
     gunbc.host_command_binding.HostCommandUnconfirmed { exit_code: _, stdout: _, stderr: _ } => unstage_then_confirm(host: host, staging_path: staging_path, published_path: published_path, digest: digest)
     gunbc.host_command_binding.HostCommandUnanswered { cause: _ } => unstage_then_confirm(host: host, staging_path: staging_path, published_path: published_path, digest: digest)
@@ -193,7 +193,7 @@ fn unstage_then_confirm(host: gunbc.host_command_binding.CommandHost, staging_pa
 }
 
 fn admitted_after_unstaging(host: gunbc.host_command_binding.CommandHost, staging_path: std.types.NonEmptyStr, path: std.types.NonEmptyStr, digest: std.types.NonEmptyStr) -> BootImageFetchOutcome {
-  let outcome = gunbc.host_command_binding.host_command(host: host, step: gunbc.host_command_binding.ShortRead, command: extdeps.tools.gnu_coreutils.rm_force_command(path: staging_path as String))
+  let outcome = gunbc.host_command_binding.host_command(host: host, command: extdeps.tools.gnu_coreutils.rm_force_command(path: staging_path as String))
   match outcome {
     gunbc.host_command_binding.HostCommandDone { stdout: _ } => BootImageAdmitted { path: path, digest: digest }
     gunbc.host_command_binding.HostCommandNotDispatched { reason: r } => BootImageAdmittedStagingRemains { path: path, digest: digest, staging: staging_path, reason: r }

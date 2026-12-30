@@ -6,7 +6,7 @@ data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.Su
 data revision: std.types.CommitSha = "0123456789abcdef0123456789abcdef01234567"
 
 fn fresh_dir() -> String {
-  match gunbc.host_command_binding.host_command(host: gunbc.host_command_binding.LocalCommandHost, step: gunbc.host_command_binding.ShortRead, command: extdeps.tools.gnu_coreutils.mktemp_directory_command(template: "/tmp/gunbc-baked-release-witness.XXXXXXXX")) {
+  match gunbc.host_command_binding.host_command(host: gunbc.host_command_binding.LocalCommandHost, command: extdeps.tools.gnu_coreutils.mktemp_directory_command(template: "/tmp/gunbc-baked-release-witness.XXXXXXXX")) {
     gunbc.host_command_binding.HostCommandDone { stdout: out } => std.algebra.trim(s: out)
     _ => ""
   }
@@ -20,14 +20,14 @@ fn done(o: gunbc.host_command_binding.HostCommandOutcome) -> Bool {
 }
 
 fn write_source(root: String) -> Bool {
-  done(o: gunbc.host_command_binding.host_command(host: gunbc.host_command_binding.LocalCommandHost, step: gunbc.host_command_binding.ShortRead, command: extdeps.tools.gnu_coreutils.mkdir_parents_command(path: concat(root, "/dag/sub"))))
-    && done(o: gunbc.host_command_binding.host_command(host: gunbc.host_command_binding.LocalCommandHost, step: gunbc.host_command_binding.ShortRead, command: extdeps.tools.gnu_coreutils.mkdir_parents_command(path: concat(root, "/src/v2"))))
-    && done(o: gunbc.host_command_binding.host_command(host: gunbc.host_command_binding.LocalCommandHost, step: gunbc.host_command_binding.ShortRead, command: extdeps.tools.gnu_coreutils.mkdir_parents_command(path: concat(root, "/target/release"))))
+  done(o: gunbc.host_command_binding.host_command(host: gunbc.host_command_binding.LocalCommandHost, command: extdeps.tools.gnu_coreutils.mkdir_parents_command(path: concat(root, "/dag/sub"))))
+    && done(o: gunbc.host_command_binding.host_command(host: gunbc.host_command_binding.LocalCommandHost, command: extdeps.tools.gnu_coreutils.mkdir_parents_command(path: concat(root, "/src/v2"))))
+    && done(o: gunbc.host_command_binding.host_command(host: gunbc.host_command_binding.LocalCommandHost, command: extdeps.tools.gnu_coreutils.mkdir_parents_command(path: concat(root, "/target/release"))))
     && extdeps.filesystem.filesystem_io.Filesystem.Write(path: concat(root, "/dag/a.dag"), content: "module a\n").success
     && extdeps.filesystem.filesystem_io.Filesystem.Write(path: concat(root, "/dag/sub/b.dag"), content: "module sub.b\n").success
     && extdeps.filesystem.filesystem_io.Filesystem.Write(path: concat(root, "/src/v2/c.dag"), content: "module v2.c\n").success
     && extdeps.filesystem.filesystem_io.Filesystem.Write(path: concat(root, "/target/release/gunbc"), content: "not really an aarch64 binary\n").success
-    && done(o: gunbc.host_command_binding.host_command(host: gunbc.host_command_binding.LocalCommandHost, step: gunbc.host_command_binding.ShortRead, command: extdeps.tools.gnu_coreutils.ln_symbolic_force_command(target: "a.dag", link_name: concat(root, "/dag/link"))))
+    && done(o: gunbc.host_command_binding.host_command(host: gunbc.host_command_binding.LocalCommandHost, command: extdeps.tools.gnu_coreutils.ln_symbolic_force_command(target: "a.dag", link_name: concat(root, "/dag/link"))))
 }
 
 fn plan_in(dir: String) -> gunbc.runner.runner_host_medium_publish.BakedReleaseBuildPlan {
@@ -41,11 +41,11 @@ fn plan_in(dir: String) -> gunbc.runner.runner_host_medium_publish.BakedReleaseB
 }
 
 fn cp_copy() -> fn(std.types.NonEmptyStr, std.types.NonEmptyStr) -> gunbc.host_command_binding.HostCommandOutcome {
-  (local, remote) => gunbc.host_command_binding.host_command(host: gunbc.host_command_binding.LocalCommandHost, step: gunbc.host_command_binding.ShortRead, command: extdeps.tools.gnu_coreutils.cp_command(source: local as String, destination: remote as String))
+  (local, remote) => gunbc.host_command_binding.host_command(host: gunbc.host_command_binding.LocalCommandHost, command: extdeps.tools.gnu_coreutils.cp_command(source: local as String, destination: remote as String))
 }
 
 fn build_in(dir: String, copy: fn(std.types.NonEmptyStr, std.types.NonEmptyStr) -> gunbc.host_command_binding.HostCommandOutcome) -> gunbc.runner.runner_host_medium_publish.BakedReleaseBuild {
-  if dir == "" || !write_source(root: concat(dir, "/src")) || !done(o: gunbc.host_command_binding.host_command(host: gunbc.host_command_binding.LocalCommandHost, step: gunbc.host_command_binding.ShortRead, command: extdeps.tools.gnu_coreutils.mkdir_parents_command(path: concat(dir, "/export")))) {
+  if dir == "" || !write_source(root: concat(dir, "/src")) || !done(o: gunbc.host_command_binding.host_command(host: gunbc.host_command_binding.LocalCommandHost, command: extdeps.tools.gnu_coreutils.mkdir_parents_command(path: concat(dir, "/export")))) {
     gunbc.runner.runner_host_medium_publish.BakedReleaseNotBuilt { reason: "the witness could not write its source tree" }
   } else {
     gunbc.runner.runner_host_medium_publish.baked_release_build_over(plan: plan_in(dir: dir), export_host: gunbc.host_command_binding.LocalCommandHost, export_dir: concat(dir, "/export") as std.types.NonEmptyStr, copy: copy)
@@ -53,7 +53,7 @@ fn build_in(dir: String, copy: fn(std.types.NonEmptyStr, std.types.NonEmptyStr) 
 }
 
 fn cleanup(dir: String) -> Bool {
-  dir == "" || done(o: gunbc.host_command_binding.host_command(host: gunbc.host_command_binding.LocalCommandHost, step: gunbc.host_command_binding.ShortRead, command: extdeps.tools.gnu_coreutils.rm_recursive_force_command(path: dir)))
+  dir == "" || done(o: gunbc.host_command_binding.host_command(host: gunbc.host_command_binding.LocalCommandHost, command: extdeps.tools.gnu_coreutils.rm_recursive_force_command(path: dir)))
 }
 
 test fn the_baked_release_is_staged_unelevated_packed_and_read_back_on_the_export_host() -> Bool {
@@ -81,7 +81,7 @@ test fn the_archive_carries_the_elevated_install_tree_for_the_same_manifest() ->
           match gunbc.host.host_effect_realize.tree_installed_expectation(entries: manifest, owner: gunbc.live_deploy.release_locus.approval_broker_helper_root_principal) {
             std.optional.Absent => false
             std.optional.Present { value: elevated } =>
-              match gunbc.host_command_binding.host_command(host: gunbc.host_command_binding.LocalCommandHost, step: gunbc.host_command_binding.ShortRead, command: extdeps.tools.tar.tar_list_sizes_command(archive: concat(dir, "/release.tar"))) {
+              match gunbc.host_command_binding.host_command(host: gunbc.host_command_binding.LocalCommandHost, command: extdeps.tools.tar.tar_list_sizes_command(archive: concat(dir, "/release.tar"))) {
                 gunbc.host_command_binding.HostCommandDone { stdout: listing } => {
                   let members = archive_tree_members(listing: listing)
                   count(members) == count(manifest)
@@ -125,7 +125,7 @@ test fn the_staged_route_refuses_a_target_outside_its_staging_root() -> Bool {
       s == gunbc.host.host_effect_realize.TreeStepInstallDirectory && string_contains(s: r, pattern: concat(dir, "/elsewhere")) && string_contains(s: r, pattern: "outside the staging root")
     gunbc.host.host_effect_realize.TreeInstallConverged { installed_digest: _d, files_installed: _n } => false
   }
-  let never_created = !done(o: gunbc.host_command_binding.host_command(host: gunbc.host_command_binding.LocalCommandHost, step: gunbc.host_command_binding.ShortRead, command: extdeps.tools.gnu_coreutils.ls_one_per_line_command(path: concat(dir, "/elsewhere"))))
+  let never_created = !done(o: gunbc.host_command_binding.host_command(host: gunbc.host_command_binding.LocalCommandHost, command: extdeps.tools.gnu_coreutils.ls_one_per_line_command(path: concat(dir, "/elsewhere"))))
   let confined = gunbc.host.host_effect_realize.tree_install_realm_admits(realm: realm, path: concat(dir, "/stage"))
     && gunbc.host.host_effect_realize.tree_install_realm_admits(realm: realm, path: concat(dir, "/stage/release/dag/a.dag"))
     && !gunbc.host.host_effect_realize.tree_install_realm_admits(realm: realm, path: concat(dir, "/stage-sibling/x"))
@@ -138,7 +138,7 @@ test fn the_staged_route_refuses_a_target_outside_its_staging_root() -> Bool {
 
 test fn a_copy_whose_bytes_differ_on_the_export_host_builds_nothing() -> Bool {
   let dir = fresh_dir()
-  let wrong = (local, remote) => gunbc.host_command_binding.host_command(host: gunbc.host_command_binding.LocalCommandHost, step: gunbc.host_command_binding.ShortRead, command: extdeps.tools.gnu_coreutils.cp_command(source: concat(dir, "/src/target/release/gunbc"), destination: remote as String))
+  let wrong = (local, remote) => gunbc.host_command_binding.host_command(host: gunbc.host_command_binding.LocalCommandHost, command: extdeps.tools.gnu_coreutils.cp_command(source: concat(dir, "/src/target/release/gunbc"), destination: remote as String))
   let ok = match build_in(dir: dir, copy: wrong) {
     gunbc.runner.runner_host_medium_publish.BakedReleaseNotBuilt { reason: r } => string_contains(s: r, pattern: "reads back as") && string_contains(s: r, pattern: "not the packed")
     gunbc.runner.runner_host_medium_publish.BakedReleaseBuilt { baked: _b } => false

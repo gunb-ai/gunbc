@@ -51,7 +51,7 @@ fn site_pxe_edge_live_extraction_of(iso: gunbc.machine_intake.mtcollins1_census_
 
 fn site_pxe_edge_live_extraction_on(host: gunbc.host_command_binding.CommandHost, dir: std.types.NonEmptyStr, iso_path: std.types.NonEmptyStr) -> SitePxeEdgeLiveExtractionReading {
   site_pxe_edge_live_extraction_of(
-    iso: gunbc.machine_intake.mtcollins1_census_member_readback.iso_reading_of(measure: gunbc.machine_intake.mtcollins1_census_member_readback.answer_on(host: host, step: gunbc.host_command_binding.host_step_for_operation(op: gunbc.host_command_binding.CensusIsoDigest), command: extdeps.crypto.hash.sha256sum_file_command(path: iso_path as String))),
+    iso: gunbc.machine_intake.mtcollins1_census_member_readback.iso_reading_of(measure: gunbc.machine_intake.mtcollins1_census_member_readback.answer_on(host: host, command: extdeps.crypto.hash.sha256sum_file_command(path: iso_path as String))),
     kernel: gunbc.machine_intake.mtcollins1_census_member_readback.read_member_on(host: host, dir: dir, iso_path: iso_path, side: gunbc.machine_intake.mtcollins1_census_member_readback.StockSide, member: gunbc.machine_intake.mtcollins1_census_member_readback.CasperKernel),
     initrd: gunbc.machine_intake.mtcollins1_census_member_readback.read_member_on(host: host, dir: dir, iso_path: iso_path, side: gunbc.machine_intake.mtcollins1_census_member_readback.StockSide, member: gunbc.machine_intake.mtcollins1_census_member_readback.CasperInitrd),
   )
@@ -160,8 +160,8 @@ fn site_pxe_edge_live_served_file_on(host: gunbc.host_command_binding.CommandHos
     gunbc.fleet.site_pxe_edge_live_boot_pair.ServedBootFileUnread { reason: "the TFTP path escapes the root or has an empty segment; nothing was dispatched" }
   } else {
     let absolute = site_pxe_edge_live_absolute_path(tftp_root: tftp_root, tftp_path: tftp_path)
-    let root_answer = gunbc.machine_intake.mtcollins1_census_member_readback.answer_on(host: host, step: gunbc.host_command_binding.ShortRead, command: extdeps.tools.gnu_coreutils.realpath_canonical_command(path: tftp_root as String))
-    let file_answer = gunbc.machine_intake.mtcollins1_census_member_readback.answer_on(host: host, step: gunbc.host_command_binding.ShortRead, command: extdeps.tools.gnu_coreutils.realpath_canonical_command(path: absolute as String))
+    let root_answer = gunbc.machine_intake.mtcollins1_census_member_readback.answer_on(host: host, command: extdeps.tools.gnu_coreutils.realpath_canonical_command(path: tftp_root as String))
+    let file_answer = gunbc.machine_intake.mtcollins1_census_member_readback.answer_on(host: host, command: extdeps.tools.gnu_coreutils.realpath_canonical_command(path: absolute as String))
     match site_pxe_edge_live_containment_verdict(root: root_answer, file: file_answer) {
       ContainmentUnverifiable { reason: why } =>
         gunbc.fleet.site_pxe_edge_live_boot_pair.ServedBootFileUnread { reason: concat("the served file's containment under the TFTP root could not be verified (", why, "); it was not measured") }
@@ -169,7 +169,7 @@ fn site_pxe_edge_live_served_file_on(host: gunbc.host_command_binding.CommandHos
         gunbc.fleet.site_pxe_edge_live_boot_pair.ServedBootFileUnread { reason: "the served file does not resolve (symlinks followed) to a path under the TFTP root; it was not measured" }
       Contained => {
         let canonical = site_pxe_edge_live_canonical_path_or(answer: file_answer, fallback: absolute)
-        site_pxe_edge_live_served_reading(tftp_path: tftp_path, absolute: canonical, answer: gunbc.machine_intake.mtcollins1_census_member_readback.answer_on(host: host, step: gunbc.host_command_binding.host_step_for_operation(op: gunbc.host_command_binding.ServedMemberDigest), command: extdeps.crypto.hash.sha256sum_file_command(path: canonical as String)))
+        site_pxe_edge_live_served_reading(tftp_path: tftp_path, absolute: canonical, answer: gunbc.machine_intake.mtcollins1_census_member_readback.answer_on(host: host, command: extdeps.crypto.hash.sha256sum_file_command(path: canonical as String)))
       }
     }
   }
@@ -315,8 +315,8 @@ fn site_pxe_edge_live_path_standing_from_anything(path: String, anything: gunbc.
 fn site_pxe_edge_live_path_standing_on(host: gunbc.host_command_binding.CommandHost, path: String, kind: String) -> SitePxeEdgeLivePathStanding {
   site_pxe_edge_live_path_standing(
     path: path,
-    as_required: gunbc.machine_intake.mtcollins1_census_member_readback.answer_on(host: host, step: gunbc.host_command_binding.ShortRead, command: extdeps.tools.findutils.find_path_probe_command(path: path, kind: kind, clause: ["-user", "root", "-not", "-perm", "/022"])),
-    anything: gunbc.machine_intake.mtcollins1_census_member_readback.answer_on(host: host, step: gunbc.host_command_binding.ShortRead, command: extdeps.tools.findutils.find_path_probe_command(path: path, kind: "d", clause: ["-o", "-not", "-type", "d"])),
+    as_required: gunbc.machine_intake.mtcollins1_census_member_readback.answer_on(host: host, command: extdeps.tools.findutils.find_path_probe_command(path: path, kind: kind, clause: ["-user", "root", "-not", "-perm", "/022"])),
+    anything: gunbc.machine_intake.mtcollins1_census_member_readback.answer_on(host: host, command: extdeps.tools.findutils.find_path_probe_command(path: path, kind: "d", clause: ["-o", "-not", "-type", "d"])),
   )
 }
 
@@ -358,7 +358,7 @@ fn site_pxe_edge_live_ensure_real_dir_on(host: gunbc.host_command_binding.Comman
     PathObservationFailed { reason: r } => LivePlacementRefused { step: concat("find ", path), reason: concat(r, "; absence was not established, so nothing was created") }
     PathAbsent => {
       let c = extdeps.sudo.elevation.sudo_elevate_command(command: extdeps.exec.command.argv_words(command: extdeps.tools.gnu_coreutils.mkdir_create_only_with_mode_command(path: path, octal_mode: "0755" as std.types.NonEmptyStr)))
-      let made = gunbc.machine_intake.mtcollins1_census_member_readback.answer_on(host: host, step: gunbc.host_command_binding.ShortRead, command: c)
+      let made = gunbc.machine_intake.mtcollins1_census_member_readback.answer_on(host: host, command: c)
       match made {
         gunbc.host_command_binding.LegAnswered { exit_code: code, stdout: _, stderr: err } =>
           if code == 0 { LivePlacementDone } else { LivePlacementRefused { step: join(extdeps.exec.command.argv_words(command: c), " "), reason: concat("exit=", to_string(code), " ", std.algebra.trim(s: err)) } }
@@ -401,7 +401,7 @@ fn site_pxe_edge_live_classify_published_digest(reading: gunbc.fleet.site_pxe_ed
 fn site_pxe_edge_live_published_matches_on(host: gunbc.host_command_binding.CommandHost, tftp_root: std.types.NonEmptyStr, tftp_path: std.types.NonEmptyStr, digest: std.content_hash.ContentHash) -> SitePxeEdgeLivePublishedMatch {
   let absolute = site_pxe_edge_live_absolute_path(tftp_root: tftp_root, tftp_path: tftp_path)
   site_pxe_edge_live_classify_published_digest(
-    reading: site_pxe_edge_live_served_reading(tftp_path: tftp_path, absolute: absolute, answer: gunbc.machine_intake.mtcollins1_census_member_readback.answer_on(host: host, step: gunbc.host_command_binding.host_step_for_operation(op: gunbc.host_command_binding.StagedMemberDigest), command: extdeps.crypto.hash.sha256sum_file_command(path: absolute as String))),
+    reading: site_pxe_edge_live_served_reading(tftp_path: tftp_path, absolute: absolute, answer: gunbc.machine_intake.mtcollins1_census_member_readback.answer_on(host: host, command: extdeps.crypto.hash.sha256sum_file_command(path: absolute as String))),
     expected: digest,
   )
 }
@@ -410,7 +410,7 @@ fn site_pxe_edge_live_publish_on(host: gunbc.host_command_binding.CommandHost, t
   let dest: String = site_pxe_edge_live_absolute_path(tftp_root: tftp_root, tftp_path: tftp_path) as String
   let stage: String = concat(dest, ".stage")
   let put = extdeps.sudo.elevation.sudo_elevate_command(command: extdeps.exec.command.argv_words(command: extdeps.tools.gnu_coreutils.install_file_mode_command(source: source as String, destination: stage, mode: "0644" as std.types.NonEmptyStr)))
-  let put_a = gunbc.machine_intake.mtcollins1_census_member_readback.answer_on(host: host, step: gunbc.host_command_binding.host_step_for_operation(op: gunbc.host_command_binding.PublishedImagePlacement), command: put)
+  let put_a = gunbc.machine_intake.mtcollins1_census_member_readback.answer_on(host: host, command: put)
   let stage_match = site_pxe_edge_live_published_matches_on(host: host, tftp_root: tftp_root, tftp_path: concat(tftp_path as String, ".stage") as std.types.NonEmptyStr, digest: digest)
   if !site_pxe_edge_live_leg_succeeded(a: put_a) {
     site_pxe_edge_live_step_refusal(c: put, a: put_a)
@@ -419,12 +419,12 @@ fn site_pxe_edge_live_publish_on(host: gunbc.host_command_binding.CommandHost, t
     PublishedDigestUnverified { reason: r } => LivePlacementRefused { step: concat("verify ", stage), reason: concat("the staged bytes' digest could not be verified (", r, "); nothing was published") }
     PublishedDigestMatch => {
       let link = extdeps.sudo.elevation.sudo_elevate_command(command: extdeps.exec.command.argv_words(command: extdeps.tools.gnu_coreutils.ln_hard_command(source: stage, destination: dest)))
-      let link_a = gunbc.machine_intake.mtcollins1_census_member_readback.answer_on(host: host, step: gunbc.host_command_binding.ShortRead, command: link)
+      let link_a = gunbc.machine_intake.mtcollins1_census_member_readback.answer_on(host: host, command: link)
       if !site_pxe_edge_live_leg_succeeded(a: link_a) {
         site_pxe_edge_live_step_refusal(c: link, a: link_a)
       } else {
         let drop = extdeps.sudo.elevation.sudo_elevate_command(command: extdeps.exec.command.argv_words(command: extdeps.tools.gnu_coreutils.rm_force_command(path: stage)))
-        let drop_a = gunbc.machine_intake.mtcollins1_census_member_readback.answer_on(host: host, step: gunbc.host_command_binding.ShortRead, command: drop)
+        let drop_a = gunbc.machine_intake.mtcollins1_census_member_readback.answer_on(host: host, command: drop)
         if site_pxe_edge_live_leg_succeeded(a: drop_a) { LivePlacementDone } else { site_pxe_edge_live_step_refusal(c: drop, a: drop_a) }
       }
     }
@@ -530,7 +530,7 @@ fn site_pxe_edge_live_served_canonical_standing(file: gunbc.host_command_binding
 }
 
 fn site_pxe_edge_live_served_canonical_on(host: gunbc.host_command_binding.CommandHost, expected: std.types.NonEmptyStr) -> SitePxeEdgeLiveServedCanonical {
-  site_pxe_edge_live_served_canonical_standing(file: gunbc.machine_intake.mtcollins1_census_member_readback.answer_on(host: host, step: gunbc.host_command_binding.ShortRead, command: extdeps.tools.gnu_coreutils.realpath_canonical_command(path: expected as String)), expected: expected)
+  site_pxe_edge_live_served_canonical_standing(file: gunbc.machine_intake.mtcollins1_census_member_readback.answer_on(host: host, command: extdeps.tools.gnu_coreutils.realpath_canonical_command(path: expected as String)), expected: expected)
 }
 
 fn site_pxe_edge_live_evidence_on(host: gunbc.host_command_binding.CommandHost, dir: std.types.NonEmptyStr, iso_path: std.types.NonEmptyStr, tftp_root: std.types.NonEmptyStr, pinned_iso_digest: std.content_hash.ContentHash, placement: SitePxeEdgeLivePlacementMode) -> SitePxeEdgeLiveEvidenceReading {

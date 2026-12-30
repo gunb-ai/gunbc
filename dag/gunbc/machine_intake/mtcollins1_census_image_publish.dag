@@ -39,7 +39,7 @@ fn census_srv2_regression(host: gunbc.host_command_binding.CommandHost, pinned: 
   let kind = gunbc.host_command_binding.host_transport_kind(host: host)
   let key = extdeps.provisioning.ubuntu_seeded_install_media.seeded_install_media_build_key(input: pinned)
   let stock_path = gunbc.machine_intake.mtcollins1_census_image.census_image_stock_path()
-  match gunbc.host_command_binding.scratch_acquisition_of(kind: kind, prefix: census_regression_prefix, leg: gunbc.host_command_binding.host_run(host: host, step: gunbc.host_command_binding.ShortRead, command: extdeps.tools.gnu_coreutils.mktemp_directory_command(template: census_regression_template))) {
+  match gunbc.host_command_binding.scratch_acquisition_of(kind: kind, prefix: census_regression_prefix, leg: gunbc.host_command_binding.host_run(host: host, command: extdeps.tools.gnu_coreutils.mktemp_directory_command(template: census_regression_template))) {
     gunbc.host_command_binding.ScratchNotAcquired { outcome: o } => RegressionUnbuilt { reason: "no scratch directory for the rebuild", build_work: gunbc.host_command_binding.CreationNotRequested, scratch: o }
     gunbc.host_command_binding.ScratchAcquired { dir: dir } => {
       let staged = extdeps.provisioning.ubuntu_seeded_install_media_remaster.seeded_install_media_stage(
@@ -60,7 +60,7 @@ fn census_srv2_regression(host: gunbc.host_command_binding.CommandHost, pinned: 
         ),
         scratch: gunbc.host_command_binding.CreationNotRequested,
       )
-      census_regression_with_scratch(r: judged, scratch: gunbc.host_command_binding.scratch_removal_of(kind: kind, dir: dir, leg: gunbc.host_command_binding.host_run(host: host, step: gunbc.host_command_binding.host_step_for_operation(op: gunbc.host_command_binding.ScratchTreeCleanup), command: extdeps.tools.gnu_coreutils.rm_recursive_force_one_file_system_command(path: dir as String))))
+      census_regression_with_scratch(r: judged, scratch: gunbc.host_command_binding.scratch_removal_of(kind: kind, dir: dir, leg: gunbc.host_command_binding.host_run(host: host, command: extdeps.tools.gnu_coreutils.rm_recursive_force_one_file_system_command(path: dir as String))))
     }
   }
 }

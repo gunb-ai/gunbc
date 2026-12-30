@@ -127,7 +127,7 @@ fn kvm_presence_of(outcome: gunbc.host_command_binding.HostCommandOutcome) -> Bo
 }
 
 fn observe_provider_guest(host: gunbc.host_command_binding.CommandHost, entitlement: gunbc.fleet.fleet_host_backing.GuestEntitlement) -> GuestObservationRead {
-  let identity_out = gunbc.host_command_binding.host_command(host: host, step: gunbc.host_command_binding.ShortRead, command: extdeps.tools.curl.curl_bounded_get_command(url: entitlement.self_identity_url, connect_timeout: std.measure.second(count: 2), max_time: std.measure.second(count: 5)))
+  let identity_out = gunbc.host_command_binding.host_command(host: host, command: extdeps.tools.curl.curl_bounded_get_command(url: entitlement.self_identity_url, connect_timeout: std.measure.second(count: 2), max_time: std.measure.second(count: 5)))
   match guest_read_stdout(reading: entitlement.self_identity_url, outcome: identity_out) {
     Absent => guest_read_refusal(reading: entitlement.self_identity_url, outcome: identity_out)
     Present { value: id } => observe_provider_guest_shape(host: host, provider_resource_id: id)
@@ -135,11 +135,11 @@ fn observe_provider_guest(host: gunbc.host_command_binding.CommandHost, entitlem
 }
 
 fn observe_provider_guest_shape(host: gunbc.host_command_binding.CommandHost, provider_resource_id: String) -> GuestObservationRead {
-  let machine_out = gunbc.host_command_binding.host_command(host: host, step: gunbc.host_command_binding.ShortRead, command: extdeps.tools.uname.uname_machine_command())
-  let nodename_out = gunbc.host_command_binding.host_command(host: host, step: gunbc.host_command_binding.ShortRead, command: extdeps.tools.uname.uname_nodename_command())
-  let cpus_out = gunbc.host_command_binding.host_command(host: host, step: gunbc.host_command_binding.ShortRead, command: extdeps.posix.getconf.getconf_online_processors_command())
-  let meminfo_out = gunbc.host_command_binding.host_command(host: host, step: gunbc.host_command_binding.ShortRead, command: extdeps.tools.gnu_coreutils.cat_command(path: "/proc/meminfo"))
-  let kvm_out = gunbc.host_command_binding.host_command(host: host, step: gunbc.host_command_binding.ShortRead, command: extdeps.posix.test_utility.test_exists_command(path: extdeps.virtualization.firecracker.firecracker_requires_kvm_device as String))
+  let machine_out = gunbc.host_command_binding.host_command(host: host, command: extdeps.tools.uname.uname_machine_command())
+  let nodename_out = gunbc.host_command_binding.host_command(host: host, command: extdeps.tools.uname.uname_nodename_command())
+  let cpus_out = gunbc.host_command_binding.host_command(host: host, command: extdeps.posix.getconf.getconf_online_processors_command())
+  let meminfo_out = gunbc.host_command_binding.host_command(host: host, command: extdeps.tools.gnu_coreutils.cat_command(path: "/proc/meminfo"))
+  let kvm_out = gunbc.host_command_binding.host_command(host: host, command: extdeps.posix.test_utility.test_exists_command(path: extdeps.virtualization.firecracker.firecracker_requires_kvm_device as String))
   match guest_read_stdout(reading: "uname -m", outcome: machine_out) {
     Absent => guest_read_refusal(reading: "uname -m", outcome: machine_out)
     Present { value: machine } => match extdeps.tools.uname.uname_linux_machine_architecture(spelling: machine) {
