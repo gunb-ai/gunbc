@@ -187,7 +187,7 @@ fn cell_standing(setup: ServingSetup, workload: SpeedWorkload, runs: std.types.L
               cold: gunbc.serving.compute_benchmark.cold_read_at(requests: phase_of(run: repeat, phase: extdeps.gpu_bench.request_v2.GpuBenchPhasePrime), active: width),
               cached: gunbc.serving.compute_benchmark.resumed_read(requests: own(repeat)),
               resumed: gunbc.serving.compute_benchmark.resumed_read(requests: own(extended)),
-              decode: gunbc.serving.compute_benchmark.decode_figure(requests: own(repeat)),
+              decode: gunbc.serving.compute_benchmark.decode_figure(requests: gunbc.serving.compute_benchmark.rounds_together(requests: own(repeat), floor: workload.together_floor)),
               returned: match first(filter(runs, r => r.setup == setup.name && r.after_another && at_prompt(run: r, prompt: prompt, band: workload.prompt_band) && any(own(r), q => q.active == width))) {
                 std.optional.Absent => std.optional.Absent
                 std.optional.Present { value: back } => std.optional.Present { value: gunbc.serving.compute_benchmark.resumed_read(requests: own(back)) }

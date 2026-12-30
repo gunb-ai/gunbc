@@ -121,7 +121,8 @@ test fn a_changed_setup_no_longer_owns_its_saved_runs() -> Bool {
 }
 
 test fn replies_that_took_turns_are_not_a_shared_decode_speed() -> Bool {
-  let request = fn(first_token, completed) { gunbc.serving.compute_benchmark.PhaseRequest { round: 1, active: 2, prompt: 100, reused: 100, generated: 101, started: 0, first_token: first_token, completed: completed } }
-  gunbc.serving.compute_benchmark.together_percent(requests: [request(1000, 2000), request(3000, 4000)]) == 0
-    && gunbc.serving.compute_benchmark.together_percent(requests: [request(1000, 2000), request(1200, 2000)]) == 80
+  let request = fn(round, first_token, completed) { gunbc.serving.compute_benchmark.PhaseRequest { round: round, active: 2, prompt: 100, reused: 100, generated: 101, started: 0, first_token: first_token, completed: completed } }
+  gunbc.serving.compute_benchmark.together_percent(requests: [request(1, 1000, 2000), request(1, 3000, 4000)]) == 0
+    && gunbc.serving.compute_benchmark.together_percent(requests: [request(1, 1000, 2000), request(1, 1200, 2000)]) == 80
+    && map(gunbc.serving.compute_benchmark.rounds_together(requests: [request(1, 1000, 2000), request(1, 3000, 4000), request(2, 1000, 2000), request(2, 1200, 2000)], floor: 50), q => q.round) == [2, 2]
 }

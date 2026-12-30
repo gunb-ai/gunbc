@@ -176,6 +176,11 @@ fn together_percent(requests: std.types.List<PhaseRequest>) -> std.nat.Nat {
   }), percent: 0)
 }
 
+fn rounds_together(requests: std.types.List<PhaseRequest>, floor: std.nat.Nat) -> std.types.List<PhaseRequest> {
+  let kept = filter(requests, q => together_percent(requests: filter(requests, r => r.round == q.round)) >= floor)
+  if count(kept) == 0 { requests } else { kept }
+}
+
 fn decode_figure(requests: std.types.List<PhaseRequest>) -> DecodeFigure {
   DecodeFigure {
     generated: std.measure.token_count(count: total(xs: map(requests, q => q.generated))),

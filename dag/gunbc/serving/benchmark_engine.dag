@@ -61,7 +61,9 @@ data vllm_reads: String = "def ready():\n get('/health'); return True\ndef gauge
 
 data vllm_facts: String = "def facts():\n t=get('/metrics'); m=json.loads(get('/v1/models'))['data'][0]\n c=dict(re.findall('([a-z_]+)=.([^,]*).(?:,|$)',re.search('vllm:cache_config_info.(.*).  *[0-9.]+',t).group(1)))\n return [m['root'].split('models--')[-1].replace('/snapshots/','@'),json.loads(get('/version'))['version'],c['kv_cache_size_tokens'],'unreported',c['cache_dtype']]\n"
 
-data wait_idle: String = "q=0\nfor i in range(240):\n q=0 if busy() else q+1\n if q>=3: print('idle'); sys.exit(0)\n time.sleep(5)\nsys.exit('still busy after 20 minutes')\n"
+fn wait_idle(kind: EngineKind) -> String { concat(match empty_cache(kind: kind) { FreshTextMissesCache => "need=12\n", RestartEmptiesCache => "need=3\n" }, idle_loop) }
+
+data idle_loop: String = "q=0\nfor i in range(240):\n q=0 if busy() else q+1\n if q>=need: print('idle'); sys.exit(0)\n time.sleep(5)\nsys.exit('still busy after 20 minutes')\n"
 
 data wait_ready: String = "for i in range(120):\n try:\n  if ready(): print('loaded'); sys.exit(0)\n except OSError: pass\n time.sleep(5)\nsys.exit('not loaded after 10 minutes')\n"
 
