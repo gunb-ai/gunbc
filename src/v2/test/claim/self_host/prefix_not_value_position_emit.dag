@@ -25,30 +25,30 @@ fn probe_positional(target: v2.std.node.Node) -> v2.std.node.Edge {
 }
 
 fn probe_positionals(nodes: std.types.List<v2.std.node.Node>) -> std.types.List<v2.std.node.Edge> {
-  std.algebra.list_map(xs: nodes, f: fn(n) { probe_positional(target: n) })
+  std.algebra.list_map(xs: nodes, f: fn(n) { v2.test.claim.self_host.prefix_not_value_position_emit.probe_positional(target: n) })
 }
 
 fn probe_x() -> v2.std.node.Node {
-  probe_atom(id: ^dag_binding_param_x)
+  v2.test.claim.self_host.prefix_not_value_position_emit.probe_atom(id: ^dag_binding_param_x)
 }
 
 fn probe_y() -> v2.std.node.Node {
-  probe_atom(id: ^dag_binding_param_y)
+  v2.test.claim.self_host.prefix_not_value_position_emit.probe_atom(id: ^dag_binding_param_y)
 }
 
 fn probe_domain_node() -> v2.std.node.Node {
   v2.std.node.node_synthetic(
     kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
     children: [
-      v2.std.node_query.binder_edge(name: ^dag_binding_param_x, type_node: probe_atom(id: ^dag_binding_type_int)),
-      v2.std.node_query.binder_edge(name: ^dag_binding_param_y, type_node: probe_atom(id: ^dag_binding_type_int))
+      v2.std.node_query.binder_edge(name: ^dag_binding_param_x, type_node: v2.test.claim.self_host.prefix_not_value_position_emit.probe_atom(id: ^dag_binding_type_int)),
+      v2.std.node_query.binder_edge(name: ^dag_binding_param_y, type_node: v2.test.claim.self_host.prefix_not_value_position_emit.probe_atom(id: ^dag_binding_type_int))
     ]
   )
 }
 
 fn probe_arrow(body: v2.std.node.Node) -> v2.std.node.Node {
   v2.extdeps.languages.dag.dag_arrow_with_body_node(
-    domain: probe_domain_node(),
+    domain: v2.test.claim.self_host.prefix_not_value_position_emit.probe_domain_node(),
     return_type_binding: ^dag_binding_type_int,
     body: body
   )
@@ -57,18 +57,18 @@ fn probe_arrow(body: v2.std.node.Node) -> v2.std.node.Node {
 fn probe_conj(children: std.types.List<v2.std.node.Node>) -> v2.std.node.Node {
   v2.std.node.node_synthetic(
     kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
-    children: probe_positionals(nodes: children)
+    children: v2.test.claim.self_host.prefix_not_value_position_emit.probe_positionals(nodes: children)
   )
 }
 
 fn probe_int_literal(value: Int) -> v2.std.node.Node {
   if value < 0 {
-    probe_transform(
+    v2.test.claim.self_host.prefix_not_value_position_emit.probe_transform(
       operation: v2.std.compilers.target_model.canonical_operation_op_negate(),
-      operands: [probe_int_literal_atom(value: 0 - value)]
+      operands: [v2.test.claim.self_host.prefix_not_value_position_emit.probe_int_literal_atom(value: 0 - value)]
     )
   } else {
-    probe_int_literal_atom(value: value)
+    v2.test.claim.self_host.prefix_not_value_position_emit.probe_int_literal_atom(value: value)
   }
 }
 
@@ -80,7 +80,7 @@ fn probe_int_literal_atom(value: Int) -> v2.std.node.Node {
     children: [
       v2.std.node.Edge {
         label: v2.std.node.Authored { name: ^integer_literal_magnitude_field },
-        target: probe_decimal_magnitude_node(value: value),
+        target: v2.test.claim.self_host.prefix_not_value_position_emit.probe_decimal_magnitude_node(value: value),
         declaration: v2.std.node.NotADeclaration
       }
     ]
@@ -89,18 +89,18 @@ fn probe_int_literal_atom(value: Int) -> v2.std.node.Node {
 
 fn probe_decimal_magnitude_node(value: Int) -> v2.std.node.Node {
   v2.std.node.fold_list_node(
-    xs: probe_decimal_digit_items(value: value),
+    xs: v2.test.claim.self_host.prefix_not_value_position_emit.probe_decimal_digit_items(value: value),
     item_node: fn(digit) { v2.std.integer.integer_decimal_digit_node(digit: digit) }
   )
 }
 
 fn probe_decimal_digit_items(value: Int) -> std.types.List<std.nat.DecimalDigit> {
   if value < 10 {
-    [probe_decimal_digit_of_unit(value: value)]
+    [v2.test.claim.self_host.prefix_not_value_position_emit.probe_decimal_digit_of_unit(value: value)]
   } else {
     std.algebra.list_append(
-      left: probe_decimal_digit_items(value: value / 10),
-      right: [probe_decimal_digit_of_unit(value: value % 10)]
+      left: v2.test.claim.self_host.prefix_not_value_position_emit.probe_decimal_digit_items(value: value / 10),
+      right: [v2.test.claim.self_host.prefix_not_value_position_emit.probe_decimal_digit_of_unit(value: value % 10)]
     )
   }
 }
@@ -129,14 +129,14 @@ fn probe_transform(
   v2.std.node.node_synthetic(
     kind: v2.std.node.ComputationNode { behavior: v2.std.node.Transform },
     children: std.algebra.list_append(
-      left: [probe_positional(target: probe_operator_node(operation: operation))],
-      right: probe_positionals(nodes: operands)
+      left: [v2.test.claim.self_host.prefix_not_value_position_emit.probe_positional(target: v2.test.claim.self_host.prefix_not_value_position_emit.probe_operator_node(operation: operation))],
+      right: v2.test.claim.self_host.prefix_not_value_position_emit.probe_positionals(nodes: operands)
     )
   )
 }
 
 fn probe_not(operand: v2.std.node.Node) -> v2.std.node.Node {
-  probe_transform(
+  v2.test.claim.self_host.prefix_not_value_position_emit.probe_transform(
     operation: v2.std.compilers.target_model.canonical_operation_op_not(),
     operands: [operand]
   )
@@ -157,10 +157,10 @@ fn probe_handle_transform(
 
 fn probe_value_expression(body: v2.std.node.Node) -> v2.std.diagnostic.Outcome<v2.std.compilers.target_model.TargetValueExpression> {
   v2.std.compilers.target_model.target_project_arrow_body_to_value_expression(
-    arrow: probe_arrow(body: body),
+    arrow: v2.test.claim.self_host.prefix_not_value_position_emit.probe_arrow(body: body),
     target: v2.extdeps.languages.rust.rust_target_model(),
     source_bool_form: v2.extdeps.languages.dag.dag_value_expression_projection().bool_literal_form,
-    handle_transform: probe_handle_transform
+    handle_transform: v2.test.claim.self_host.prefix_not_value_position_emit.probe_handle_transform
   )
 }
 
@@ -229,7 +229,7 @@ fn probe_ts_expr_refuses_with_catalog_reason(
   operator_catalog: v2.std.node.Node,
   reason: v2.std.node.Symbol
 ) -> Bool {
-  match probe_ts_tokens_with(expr: expr, operator_catalog: operator_catalog) {
+  match v2.test.claim.self_host.prefix_not_value_position_emit.probe_ts_tokens_with(expr: expr, operator_catalog: operator_catalog) {
     v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.diagnostics_fatal(d: d).reason == reason
     v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
   }
@@ -237,9 +237,9 @@ fn probe_ts_expr_refuses_with_catalog_reason(
 
 fn probe_emitted_text(body: v2.std.node.Node) -> v2.std.diagnostic.Outcome<String> {
   v2.std.diagnostic.bind_outcome(
-    o: probe_value_expression(body: body),
+    o: v2.test.claim.self_host.prefix_not_value_position_emit.probe_value_expression(body: body),
     f: fn(expr) {
-      probe_tokens_with(
+      v2.test.claim.self_host.prefix_not_value_position_emit.probe_tokens_with(
         expr: expr,
         operator_catalog: v2.extdeps.languages.rust.rust_operator_realizations_catalog_node()
       )
@@ -248,7 +248,7 @@ fn probe_emitted_text(body: v2.std.node.Node) -> v2.std.diagnostic.Outcome<Strin
 }
 
 fn probe_emits(body: v2.std.node.Node, expected: String) -> Bool {
-  match probe_emitted_text(body: body) {
+  match v2.test.claim.self_host.prefix_not_value_position_emit.probe_emitted_text(body: body) {
     v2.std.diagnostic.Accepted { value: s, diagnostics: _ } => s == expected
     v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
@@ -260,9 +260,9 @@ fn probe_refuses_with_catalog_reason(
   reason: v2.std.node.Symbol
 ) -> Bool {
   match v2.std.diagnostic.bind_outcome(
-    o: probe_value_expression(body: body),
+    o: v2.test.claim.self_host.prefix_not_value_position_emit.probe_value_expression(body: body),
     f: fn(expr) {
-      probe_tokens_with(expr: expr, operator_catalog: operator_catalog)
+      v2.test.claim.self_host.prefix_not_value_position_emit.probe_tokens_with(expr: expr, operator_catalog: operator_catalog)
     }
   ) {
     v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.diagnostics_fatal(d: d).reason == reason
@@ -272,15 +272,15 @@ fn probe_refuses_with_catalog_reason(
 
 
 test fn prefix_not_in_value_position_emits_the_prefix_token() -> Bool {
-  probe_emits(body: probe_not(operand: probe_x()), expected: "!x")
+  v2.test.claim.self_host.prefix_not_value_position_emit.probe_emits(body: v2.test.claim.self_host.prefix_not_value_position_emit.probe_not(operand: v2.test.claim.self_host.prefix_not_value_position_emit.probe_x()), expected: "!x")
 }
 
 test fn prefix_not_brackets_a_comparison_operand() -> Bool {
-  probe_emits(
-    body: probe_not(
-      operand: probe_transform(
+  v2.test.claim.self_host.prefix_not_value_position_emit.probe_emits(
+    body: v2.test.claim.self_host.prefix_not_value_position_emit.probe_not(
+      operand: v2.test.claim.self_host.prefix_not_value_position_emit.probe_transform(
         operation: v2.std.compilers.target_model.canonical_operation_op_lt(),
-        operands: [probe_x(), probe_y()]
+        operands: [v2.test.claim.self_host.prefix_not_value_position_emit.probe_x(), v2.test.claim.self_host.prefix_not_value_position_emit.probe_y()]
       )
     ),
     expected: "!(x < y)"
@@ -288,27 +288,27 @@ test fn prefix_not_brackets_a_comparison_operand() -> Bool {
 }
 
 test fn prefix_not_operand_of_conjunction_gets_no_brackets() -> Bool {
-  probe_emits(
-    body: probe_conj(children: [probe_not(operand: probe_x()), probe_y()]),
+  v2.test.claim.self_host.prefix_not_value_position_emit.probe_emits(
+    body: v2.test.claim.self_host.prefix_not_value_position_emit.probe_conj(children: [v2.test.claim.self_host.prefix_not_value_position_emit.probe_not(operand: v2.test.claim.self_host.prefix_not_value_position_emit.probe_x()), v2.test.claim.self_host.prefix_not_value_position_emit.probe_y()]),
     expected: "!x && y"
   )
 }
 
 test fn nested_prefix_not_emits_both_tokens_bracketed() -> Bool {
-  probe_emits(body: probe_not(operand: probe_not(operand: probe_x())), expected: "!(!x)")
+  v2.test.claim.self_host.prefix_not_value_position_emit.probe_emits(body: v2.test.claim.self_host.prefix_not_value_position_emit.probe_not(operand: v2.test.claim.self_host.prefix_not_value_position_emit.probe_not(operand: v2.test.claim.self_host.prefix_not_value_position_emit.probe_x())), expected: "!(!x)")
 }
 
 test fn prefix_not_of_comparison_operand_of_conjunction_keeps_one_bracket_pair() -> Bool {
-  probe_emits(
-    body: probe_conj(
+  v2.test.claim.self_host.prefix_not_value_position_emit.probe_emits(
+    body: v2.test.claim.self_host.prefix_not_value_position_emit.probe_conj(
       children: [
-        probe_not(
-          operand: probe_transform(
+        v2.test.claim.self_host.prefix_not_value_position_emit.probe_not(
+          operand: v2.test.claim.self_host.prefix_not_value_position_emit.probe_transform(
             operation: v2.std.compilers.target_model.canonical_operation_op_gt(),
-            operands: [probe_x(), probe_int_literal(value: 0)]
+            operands: [v2.test.claim.self_host.prefix_not_value_position_emit.probe_x(), v2.test.claim.self_host.prefix_not_value_position_emit.probe_int_literal(value: 0)]
           )
         ),
-        probe_y()
+        v2.test.claim.self_host.prefix_not_value_position_emit.probe_y()
       ]
     ),
     expected: "!(x > 0) && y"
@@ -316,8 +316,8 @@ test fn prefix_not_of_comparison_operand_of_conjunction_keeps_one_bracket_pair()
 }
 
 test fn prefix_not_row_with_associativity_refuses() -> Bool {
-  probe_refuses_with_catalog_reason(
-    body: probe_not(operand: probe_x()),
+  v2.test.claim.self_host.prefix_not_value_position_emit.probe_refuses_with_catalog_reason(
+    body: v2.test.claim.self_host.prefix_not_value_position_emit.probe_not(operand: v2.test.claim.self_host.prefix_not_value_position_emit.probe_x()),
     operator_catalog: v2.std.compilers.target_model.target_operator_realizations_catalog_node(
       rows: [
         v2.std.compilers.target_model.target_operator_realization_node_with_grouping(
@@ -338,9 +338,9 @@ test fn prefix_not_row_with_associativity_refuses() -> Bool {
 
 test fn prefix_not_refuses_when_the_target_has_no_row_for_it() -> Bool {
   match v2.std.diagnostic.bind_outcome(
-    o: probe_value_expression(body: probe_not(operand: probe_x())),
+    o: v2.test.claim.self_host.prefix_not_value_position_emit.probe_value_expression(body: v2.test.claim.self_host.prefix_not_value_position_emit.probe_not(operand: v2.test.claim.self_host.prefix_not_value_position_emit.probe_x())),
     f: fn(expr) {
-      probe_tokens_with(
+      v2.test.claim.self_host.prefix_not_value_position_emit.probe_tokens_with(
         expr: expr,
         operator_catalog: v2.std.compilers.target_model.target_operator_realizations_catalog_node(rows: [])
       )
@@ -356,13 +356,13 @@ fn corpus_ingest() -> v2.compiler.source_authority.SourceRootIngest {
   std.algebra.Cons {
     head: v2.compiler.source_authority.DagSourceReadWitness {
       source: extdeps.communication.medium.Medium {
-        carried: corpus_overlay_module_source,
+        carried: v2.test.claim.self_host.prefix_not_value_position_emit.corpus_overlay_module_source,
         fidelity: extdeps.communication.medium.Lossless
       },
       artifact: v2.std.artifact.Artifact {
         kind: v2.std.artifact.SourceFile,
         id: ^corpus_shape_probe_ingest_artifact,
-        file_path: corpus_overlay_probe_path
+        file_path: v2.test.claim.self_host.prefix_not_value_position_emit.corpus_overlay_probe_path
       },
       compilation_unit: ^corpus_shape_probe_cu,
       source_root: v2.std.cross_tree.import_model.V2Tree
@@ -382,17 +382,17 @@ fn corpus_admission() -> v2.compiler.name_resolve.Admission {
 
 
 test fn corpus_shape_body_emits_through_the_self_host_door() -> Bool {
-  match corpus_emission() {
+  match v2.test.claim.self_host.prefix_not_value_position_emit.corpus_emission() {
     v2.std.diagnostic.Rejected { diagnostics: _ } => false
     v2.std.diagnostic.Accepted { value: candidate, diagnostics: _ } =>
-      (split(s: candidate.source.carried, delimiter: corpus_overlay_body) |> count) > 1
+      (split(s: candidate.source.carried, delimiter: v2.test.claim.self_host.prefix_not_value_position_emit.corpus_overlay_body) |> count) > 1
   }
 }
 
 fn corpus_emission() -> v2.std.diagnostic.Outcome<v2.compiler.self_host.candidate_generation.RustEmissionCandidate> {
   match v2.compiler.program_assembly.assemble_program_from_ingest(
-    ingest: corpus_ingest(),
-    admission: corpus_admission(),
+    ingest: v2.test.claim.self_host.prefix_not_value_position_emit.corpus_ingest(),
+    admission: v2.test.claim.self_host.prefix_not_value_position_emit.corpus_admission(),
     lm: v2.extdeps.languages.dag.dag_language_model()
   ) {
     v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.Rejected { diagnostics: d }
@@ -421,7 +421,7 @@ fn probe_named_edge(name: v2.std.node.Symbol, target: v2.std.node.Node) -> v2.st
 fn probe_binding_ref_expr_wire(binding: v2.std.node.Symbol) -> v2.std.node.Node {
   v2.std.node.node_synthetic(
     kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^target_value_expression_binding_ref_atom } },
-    children: [probe_named_edge(name: ^target_value_expr_field_binding, target: probe_atom(id: binding))]
+    children: [v2.test.claim.self_host.prefix_not_value_position_emit.probe_named_edge(name: ^target_value_expr_field_binding, target: v2.test.claim.self_host.prefix_not_value_position_emit.probe_atom(id: binding))]
   )
 }
 
@@ -429,17 +429,17 @@ fn probe_bind_let_operand_wire() -> v2.std.node.Node {
   v2.std.node.node_synthetic(
     kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^target_value_expression_bind_let_atom } },
     children: [
-      probe_named_edge(
+      v2.test.claim.self_host.prefix_not_value_position_emit.probe_named_edge(
         name: ^target_value_expr_field_bind_key,
-        target: probe_binding_ref_expr_wire(binding: ^dag_binding_param_x)
+        target: v2.test.claim.self_host.prefix_not_value_position_emit.probe_binding_ref_expr_wire(binding: ^dag_binding_param_x)
       ),
-      probe_named_edge(
+      v2.test.claim.self_host.prefix_not_value_position_emit.probe_named_edge(
         name: ^target_value_expr_field_bind_value,
-        target: probe_binding_ref_expr_wire(binding: ^dag_binding_param_x)
+        target: v2.test.claim.self_host.prefix_not_value_position_emit.probe_binding_ref_expr_wire(binding: ^dag_binding_param_x)
       ),
-      probe_named_edge(
+      v2.test.claim.self_host.prefix_not_value_position_emit.probe_named_edge(
         name: ^target_value_expr_field_bind_body,
-        target: probe_binding_ref_expr_wire(binding: ^dag_binding_param_y)
+        target: v2.test.claim.self_host.prefix_not_value_position_emit.probe_binding_ref_expr_wire(binding: ^dag_binding_param_y)
       )
     ]
   )
@@ -453,14 +453,14 @@ fn probe_primitive_apply_wire(
     kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^target_value_expression_primitive_apply_atom } },
     children: std.algebra.list_append(
       left: [
-        probe_named_edge(
+        v2.test.claim.self_host.prefix_not_value_position_emit.probe_named_edge(
           name: ^target_value_expr_field_operation,
-          target: probe_operator_node(operation: operation)
+          target: v2.test.claim.self_host.prefix_not_value_position_emit.probe_operator_node(operation: operation)
         )
       ],
       right: std.algebra.list_map(
         xs: operand_wires,
-        f: fn(w) { probe_named_edge(name: ^target_value_expr_field_operand, target: w) }
+        f: fn(w) { v2.test.claim.self_host.prefix_not_value_position_emit.probe_named_edge(name: ^target_value_expr_field_operand, target: w) }
       )
     )
   )
@@ -476,14 +476,14 @@ fn probe_primitive_apply_expr(
       kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^target_value_expression_primitive_apply_atom } },
       children: std.algebra.list_append(
         left: [
-          probe_named_edge(
+          v2.test.claim.self_host.prefix_not_value_position_emit.probe_named_edge(
             name: ^target_value_expr_field_operation,
-            target: probe_operator_node(operation: operation)
+            target: v2.test.claim.self_host.prefix_not_value_position_emit.probe_operator_node(operation: operation)
           )
         ],
         right: std.algebra.list_map(
           xs: operand_wires,
-          f: fn(w) { probe_named_edge(name: ^target_value_expr_field_operand, target: w) }
+          f: fn(w) { v2.test.claim.self_host.prefix_not_value_position_emit.probe_named_edge(name: ^target_value_expr_field_operand, target: w) }
         )
       )
     )
@@ -495,17 +495,17 @@ fn probe_expr_refuses_with_catalog_reason(
   operator_catalog: v2.std.node.Node,
   reason: v2.std.node.Symbol
 ) -> Bool {
-  match probe_tokens_with(expr: expr, operator_catalog: operator_catalog) {
+  match v2.test.claim.self_host.prefix_not_value_position_emit.probe_tokens_with(expr: expr, operator_catalog: operator_catalog) {
     v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.diagnostics_fatal(d: d).reason == reason
     v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
   }
 }
 
 test fn let_operand_of_prefix_not_refuses() -> Bool {
-  probe_expr_refuses_with_catalog_reason(
-    expr: probe_primitive_apply_expr(
+  v2.test.claim.self_host.prefix_not_value_position_emit.probe_expr_refuses_with_catalog_reason(
+    expr: v2.test.claim.self_host.prefix_not_value_position_emit.probe_primitive_apply_expr(
       operation: v2.std.compilers.target_model.canonical_operation_op_not(),
-      operand_wires: [probe_bind_let_operand_wire()]
+      operand_wires: [v2.test.claim.self_host.prefix_not_value_position_emit.probe_bind_let_operand_wire()]
     ),
     operator_catalog: v2.extdeps.languages.rust.rust_operator_realizations_catalog_node(),
     reason: ^target_value_expr_let_operand_token_separated
@@ -513,12 +513,12 @@ test fn let_operand_of_prefix_not_refuses() -> Bool {
 }
 
 test fn let_operand_in_call_argument_refuses() -> Bool {
-  probe_expr_refuses_with_catalog_reason(
-    expr: probe_primitive_apply_expr(
+  v2.test.claim.self_host.prefix_not_value_position_emit.probe_expr_refuses_with_catalog_reason(
+    expr: v2.test.claim.self_host.prefix_not_value_position_emit.probe_primitive_apply_expr(
       operation: v2.std.compilers.target_model.canonical_operation_op_add(),
       operand_wires: [
-        probe_bind_let_operand_wire(),
-        probe_binding_ref_expr_wire(binding: ^dag_binding_param_y)
+        v2.test.claim.self_host.prefix_not_value_position_emit.probe_bind_let_operand_wire(),
+        v2.test.claim.self_host.prefix_not_value_position_emit.probe_binding_ref_expr_wire(binding: ^dag_binding_param_y)
       ]
     ),
     operator_catalog: v2.std.compilers.target_model.target_operator_realizations_catalog_node(
@@ -540,13 +540,13 @@ test fn let_operand_in_call_argument_refuses() -> Bool {
 }
 
 test fn prefix_operand_cast_over_let_refuses() -> Bool {
-  probe_expr_refuses_with_catalog_reason(
-    expr: probe_primitive_apply_expr(
+  v2.test.claim.self_host.prefix_not_value_position_emit.probe_expr_refuses_with_catalog_reason(
+    expr: v2.test.claim.self_host.prefix_not_value_position_emit.probe_primitive_apply_expr(
       operation: v2.std.compilers.target_model.canonical_operation_op_not(),
       operand_wires: [
-        probe_primitive_apply_wire(
+        v2.test.claim.self_host.prefix_not_value_position_emit.probe_primitive_apply_wire(
           operation: v2.std.compilers.target_model.canonical_operation_op_coerce(),
-          operand_wires: [probe_bind_let_operand_wire()]
+          operand_wires: [v2.test.claim.self_host.prefix_not_value_position_emit.probe_bind_let_operand_wire()]
         )
       ]
     ),
@@ -561,17 +561,17 @@ test fn prefix_operand_cast_over_let_refuses() -> Bool {
 }
 
 test fn ordinary_call_argument_that_is_a_let_refuses() -> Bool {
-  probe_expr_refuses_with_catalog_reason(
+  v2.test.claim.self_host.prefix_not_value_position_emit.probe_expr_refuses_with_catalog_reason(
     expr: v2.std.compilers.target_model.target_value_expression_callable_apply(
       callee: ^f,
       args: [
         v2.std.compilers.target_model.TargetValueExpression {
           kind: v2.std.compilers.target_model.TargetValueExprBindLet,
-          node: probe_bind_let_operand_wire()
+          node: v2.test.claim.self_host.prefix_not_value_position_emit.probe_bind_let_operand_wire()
         },
         v2.std.compilers.target_model.TargetValueExpression {
           kind: v2.std.compilers.target_model.TargetValueExprBindingRef,
-          node: probe_binding_ref_expr_wire(binding: ^dag_binding_param_y)
+          node: v2.test.claim.self_host.prefix_not_value_position_emit.probe_binding_ref_expr_wire(binding: ^dag_binding_param_y)
         }
       ]
     ),
@@ -581,16 +581,16 @@ test fn ordinary_call_argument_that_is_a_let_refuses() -> Bool {
 }
 
 test fn prefix_not_operand_with_equal_binding_power_comparison_gets_brackets() -> Bool {
-  match probe_value_expression(
-    body: probe_not(
-      operand: probe_transform(
+  match v2.test.claim.self_host.prefix_not_value_position_emit.probe_value_expression(
+    body: v2.test.claim.self_host.prefix_not_value_position_emit.probe_not(
+      operand: v2.test.claim.self_host.prefix_not_value_position_emit.probe_transform(
         operation: v2.std.compilers.target_model.canonical_operation_op_lt(),
-        operands: [probe_x(), probe_y()]
+        operands: [v2.test.claim.self_host.prefix_not_value_position_emit.probe_x(), v2.test.claim.self_host.prefix_not_value_position_emit.probe_y()]
       )
     )
   ) {
     v2.std.diagnostic.Accepted { value: expr, diagnostics: _ } =>
-      match probe_tokens_with(
+      match v2.test.claim.self_host.prefix_not_value_position_emit.probe_tokens_with(
         expr: expr,
         operator_catalog: v2.std.compilers.target_model.target_operator_realizations_catalog_node(
           rows: [
@@ -634,9 +634,9 @@ fn probe_ref_y() -> v2.std.compilers.target_model.TargetValueExpression {
 
 fn probe_let_expr() -> v2.std.compilers.target_model.TargetValueExpression {
   v2.std.compilers.target_model.target_value_expression_bind_let(
-    bind_key: probe_ref_x(),
-    bind_value: probe_ref_x(),
-    bind_body: probe_ref_y()
+    bind_key: v2.test.claim.self_host.prefix_not_value_position_emit.probe_ref_x(),
+    bind_value: v2.test.claim.self_host.prefix_not_value_position_emit.probe_ref_x(),
+    bind_body: v2.test.claim.self_host.prefix_not_value_position_emit.probe_ref_y()
   )
 }
 
@@ -645,17 +645,17 @@ fn probe_expr_emits_text(
   operator_catalog: v2.std.node.Node,
   expected: String
 ) -> Bool {
-  match probe_tokens_with(expr: expr, operator_catalog: operator_catalog) {
+  match v2.test.claim.self_host.prefix_not_value_position_emit.probe_tokens_with(expr: expr, operator_catalog: operator_catalog) {
     v2.std.diagnostic.Accepted { value: s, diagnostics: _ } => s == expected
     v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
 test fn list_element_that_is_a_let_refuses() -> Bool {
-  probe_expr_refuses_with_catalog_reason(
+  v2.test.claim.self_host.prefix_not_value_position_emit.probe_expr_refuses_with_catalog_reason(
     expr: v2.std.compilers.target_model.target_value_expression_list_introduction(
-      elements: [probe_let_expr(), probe_ref_y()],
-      source: probe_atom(id: ^target_value_expression_list_introduction_atom)
+      elements: [v2.test.claim.self_host.prefix_not_value_position_emit.probe_let_expr(), v2.test.claim.self_host.prefix_not_value_position_emit.probe_ref_y()],
+      source: v2.test.claim.self_host.prefix_not_value_position_emit.probe_atom(id: ^target_value_expression_list_introduction_atom)
     ),
     operator_catalog: v2.extdeps.languages.rust.rust_operator_realizations_catalog_node(),
     reason: ^target_value_expr_let_operand_token_separated
@@ -663,13 +663,13 @@ test fn list_element_that_is_a_let_refuses() -> Bool {
 }
 
 test fn record_field_that_is_a_let_refuses() -> Bool {
-  probe_expr_refuses_with_catalog_reason(
+  v2.test.claim.self_host.prefix_not_value_position_emit.probe_expr_refuses_with_catalog_reason(
     expr: v2.std.compilers.target_model.target_value_expression_record_construct(
       type_name: ^dag_binding_param_r,
       fields: [
         v2.std.compilers.target_model.TargetValueExprFieldInitSlot {
           label: ^dag_binding_param_x,
-          value: probe_let_expr()
+          value: v2.test.claim.self_host.prefix_not_value_position_emit.probe_let_expr()
         }
       ]
     ),
@@ -679,11 +679,11 @@ test fn record_field_that_is_a_let_refuses() -> Bool {
 }
 
 test fn conditional_test_that_is_a_let_refuses() -> Bool {
-  probe_expr_refuses_with_catalog_reason(
+  v2.test.claim.self_host.prefix_not_value_position_emit.probe_expr_refuses_with_catalog_reason(
     expr: v2.std.compilers.target_model.target_value_expression_conditional(
-      condition: probe_let_expr(),
-      then_arm: probe_ref_y(),
-      else_arm: probe_ref_y()
+      condition: v2.test.claim.self_host.prefix_not_value_position_emit.probe_let_expr(),
+      then_arm: v2.test.claim.self_host.prefix_not_value_position_emit.probe_ref_y(),
+      else_arm: v2.test.claim.self_host.prefix_not_value_position_emit.probe_ref_y()
     ),
     operator_catalog: v2.extdeps.languages.rust.rust_operator_realizations_catalog_node(),
     reason: ^target_value_expr_let_operand_token_separated
@@ -691,11 +691,11 @@ test fn conditional_test_that_is_a_let_refuses() -> Bool {
 }
 
 test fn let_in_then_arm_still_written() -> Bool {
-  probe_expr_emits_text(
+  v2.test.claim.self_host.prefix_not_value_position_emit.probe_expr_emits_text(
     expr: v2.std.compilers.target_model.target_value_expression_conditional(
-      condition: probe_ref_x(),
-      then_arm: probe_let_expr(),
-      else_arm: probe_ref_y()
+      condition: v2.test.claim.self_host.prefix_not_value_position_emit.probe_ref_x(),
+      then_arm: v2.test.claim.self_host.prefix_not_value_position_emit.probe_let_expr(),
+      else_arm: v2.test.claim.self_host.prefix_not_value_position_emit.probe_ref_y()
     ),
     operator_catalog: v2.extdeps.languages.rust.rust_operator_realizations_catalog_node(),
     expected: "if x { let x = x; y } else  { y }"
@@ -703,11 +703,11 @@ test fn let_in_then_arm_still_written() -> Bool {
 }
 
 test fn typescript_let_in_then_arm_refuses() -> Bool {
-  probe_ts_expr_refuses_with_catalog_reason(
+  v2.test.claim.self_host.prefix_not_value_position_emit.probe_ts_expr_refuses_with_catalog_reason(
     expr: v2.std.compilers.target_model.target_value_expression_conditional(
-      condition: probe_ref_x(),
-      then_arm: probe_let_expr(),
-      else_arm: probe_ref_y()
+      condition: v2.test.claim.self_host.prefix_not_value_position_emit.probe_ref_x(),
+      then_arm: v2.test.claim.self_host.prefix_not_value_position_emit.probe_let_expr(),
+      else_arm: v2.test.claim.self_host.prefix_not_value_position_emit.probe_ref_y()
     ),
     operator_catalog: v2.extdeps.languages.typescript.ts_operator_realizations_catalog_node(),
     reason: ^target_value_expr_let_operand_token_separated
