@@ -249,6 +249,16 @@ fn roster_answer(w: WithdrawWorld, busy_override: Bool) -> String {
   test.claim.runner.runner_host_cap_bracket_witness.roster_of(entries: map(filter(w.slots, s => s.registered), s => test.claim.runner.runner_host_cap_bracket_witness.runner_json(id: slot_roster_id(n: s.n), name: test.claim.runner.runner_host_cap_bracket_witness.minted(n: s.n, tag: test.claim.runner.runner_host_cap_bracket_witness.slot_current_mint_tag), busy: busy_override || s.worker)))
 }
 
+fn with_executor_fs(w: WithdrawWorld, fs: gunbc.filesystem_model.ModeledFilesystem) -> WithdrawWorld {
+  WithdrawWorld { slots: w.slots, fs: fs, subject_fs: w.subject_fs, elapsed: w.elapsed, mask_sticks: w.mask_sticks, acts: w.acts, trees_absent: w.trees_absent, stop_sticks: w.stop_sticks }
+}
+
+fn executor_fs(w: WithdrawWorld) -> gunbc.filesystem_model.ModeledFilesystem { w.fs }
+
+fn withdraw_filesystem_bindings() -> std.types.List<v2.std.operation_realization.OperationBinding<WithdrawWorld>> {
+  gunbc.filesystem_model.filesystem_bindings(get: executor_fs, put: with_executor_fs, cwd: fn(_) { "/" })
+}
+
 fn withdraw_realization(initial: WithdrawWorld, busy_override: Bool) -> v2.std.operation_realization.OperationRealization<WithdrawWorld> {
   v2.std.operation_realization.OperationRealization {
     identity: withdraw_identity(),
@@ -288,7 +298,7 @@ fn withdraw_realization(initial: WithdrawWorld, busy_override: Bool) -> v2.std.o
         }
       },
       v2.std.operation_realization.virtual_delay_binding(at: sleep_operation_ref, seconds_input: "seconds"),
-    ], [gunbc.process_environment_model.environment_binding(get: fn(_) { withdraw_environment() })]), concat(gunbc.filesystem_model.filesystem_bindings(get: fn(state) { state.fs }, put: fn(state, fs) { WithdrawWorld { slots: state.slots, fs: fs, subject_fs: state.subject_fs, elapsed: state.elapsed, mask_sticks: state.mask_sticks, acts: state.acts, trees_absent: state.trees_absent, stop_sticks: state.stop_sticks } }, cwd: fn(_) { "/" }), gunbc.wall_clock_model.wall_clock_bindings(get: fn(state) {
+    ], [gunbc.process_environment_model.environment_binding(get: fn(_) { withdraw_environment() })]), concat(withdraw_filesystem_bindings(), gunbc.wall_clock_model.wall_clock_bindings(get: fn(state) {
       gunbc.wall_clock_model.ModeledWallClock { unix_at_origin: 1790000000, step: std.measure.second_displacement(count: 0), jumps: [] }
     }))),
     advance: fn(state, _now) { state },
