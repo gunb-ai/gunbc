@@ -10,20 +10,20 @@ fn awf_strip(text: String) -> String {
       source: v2.std.text.string_replace(
         source: v2.std.text.string_replace(
           source: text,
-          needle: std.algebra.FreeSemigroup { head: awf_space_char, tail: std.algebra.Empty },
+          needle: std.algebra.FreeSemigroup { head: v2.test.claim.emit.arm_with_fields_path_witness.awf_space_char, tail: std.algebra.Empty },
           replacement: std.algebra.Empty
         ),
-        needle: std.algebra.FreeSemigroup { head: awf_newline_char, tail: std.algebra.Empty },
+        needle: std.algebra.FreeSemigroup { head: v2.test.claim.emit.arm_with_fields_path_witness.awf_newline_char, tail: std.algebra.Empty },
         replacement: std.algebra.Empty
       ),
-      needle: std.algebra.FreeSemigroup { head: awf_tab_char, tail: std.algebra.Empty },
+      needle: std.algebra.FreeSemigroup { head: v2.test.claim.emit.arm_with_fields_path_witness.awf_tab_char, tail: std.algebra.Empty },
       replacement: std.algebra.Empty
     )
   )
 }
 
 fn awf_contains(text: String, needle: String) -> Bool {
-  string_contains(s: awf_strip(text: text), pattern: awf_strip(text: needle))
+  string_contains(s: v2.test.claim.emit.arm_with_fields_path_witness.awf_strip(text: text), pattern: v2.test.claim.emit.arm_with_fields_path_witness.awf_strip(text: needle))
 }
 
 fn awf_locus() -> v2.std.node.Node {
@@ -75,11 +75,11 @@ fn awf_emit_text(sources: std.types.List<v2.compiler.source_authority.DagSourceR
   match v2.compiler.self_host.closure_emission.emit_closure_from_ingest_located(
     ingest: sources,
     entry: entry_qn,
-    entry_locus: awf_locus(),
+    entry_locus: v2.test.claim.emit.arm_with_fields_path_witness.awf_locus(),
     target: v2.extdeps.languages.rust.rust_target_model()
   ).outcome {
     v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.optional_absent()
-    v2.std.diagnostic.Accepted { value: ce, diagnostics: _ } => awf_member_text(emission: ce, entry: entry_qn)
+    v2.std.diagnostic.Accepted { value: ce, diagnostics: _ } => v2.test.claim.emit.arm_with_fields_path_witness.awf_member_text(emission: ce, entry: entry_qn)
   }
 }
 
@@ -94,39 +94,39 @@ data awf_zarm1_source: String = "module test.claim.z_arm1\n\nfn a() -> test.clai
 data awf_zmat_source: String = "module test.claim.z_mat\n\nfn a(e: test.claim.k.E) -> Int { match e { test.claim.k.E.P => 0, test.claim.k.E.Q { k: c } => c } }\n"
 
 fn awf_one_module_text(source: String, entry: String, unit: v2.std.node.Symbol) -> std.optional.Optional<String> {
-  awf_emit_text(
-    sources: [awf_witness(source: source, unit: unit, file_path: "src/v2/test/fixture/arm_with_fields_path/entry.dag")],
+  v2.test.claim.emit.arm_with_fields_path_witness.awf_emit_text(
+    sources: [v2.test.claim.emit.arm_with_fields_path_witness.awf_witness(source: source, unit: unit, file_path: "src/v2/test/fixture/arm_with_fields_path/entry.dag")],
     entry: entry
   )
 }
 
 fn awf_two_module_text(z_source: String, z_entry: String, z_unit: v2.std.node.Symbol) -> std.optional.Optional<String> {
-  awf_emit_text(
+  v2.test.claim.emit.arm_with_fields_path_witness.awf_emit_text(
     sources: [
-      awf_witness(source: awf_k_source, unit: ^awf_k_unit, file_path: "src/v2/test/fixture/arm_with_fields_path/k.dag"),
-      awf_witness(source: z_source, unit: z_unit, file_path: "src/v2/test/fixture/arm_with_fields_path/z.dag")
+      v2.test.claim.emit.arm_with_fields_path_witness.awf_witness(source: v2.test.claim.emit.arm_with_fields_path_witness.awf_k_source, unit: ^awf_k_unit, file_path: "src/v2/test/fixture/arm_with_fields_path/k.dag"),
+      v2.test.claim.emit.arm_with_fields_path_witness.awf_witness(source: z_source, unit: z_unit, file_path: "src/v2/test/fixture/arm_with_fields_path/z.dag")
     ],
     entry: z_entry
   )
 }
 
 fn awf_text_contains_one_module(source: String, entry: String, unit: v2.std.node.Symbol, expected: String) -> Bool {
-  match awf_one_module_text(source: source, entry: entry, unit: unit) {
+  match v2.test.claim.emit.arm_with_fields_path_witness.awf_one_module_text(source: source, entry: entry, unit: unit) {
     std.optional.Absent => false
-    std.optional.Present { value: text } => awf_contains(text: text, needle: expected)
+    std.optional.Present { value: text } => v2.test.claim.emit.arm_with_fields_path_witness.awf_contains(text: text, needle: expected)
   }
 }
 
 fn awf_text_contains_two_module(z_source: String, z_entry: String, z_unit: v2.std.node.Symbol, expected: String) -> Bool {
-  match awf_two_module_text(z_source: z_source, z_entry: z_entry, z_unit: z_unit) {
+  match v2.test.claim.emit.arm_with_fields_path_witness.awf_two_module_text(z_source: z_source, z_entry: z_entry, z_unit: z_unit) {
     std.optional.Absent => false
-    std.optional.Present { value: text } => awf_contains(text: text, needle: expected)
+    std.optional.Present { value: text } => v2.test.claim.emit.arm_with_fields_path_witness.awf_contains(text: text, needle: expected)
   }
 }
 
 test fn a_record_construct_is_written_under_its_declared_type_holds() -> Bool {
-  awf_text_contains_one_module(
-    source: awf_rec_source,
+  v2.test.claim.emit.arm_with_fields_path_witness.awf_text_contains_one_module(
+    source: v2.test.claim.emit.arm_with_fields_path_witness.awf_rec_source,
     entry: "test.claim.afv_rec",
     unit: ^awf_rec_unit,
     expected: "crate::test_claim_afv_rec::R { k: 3 }"
@@ -134,8 +134,8 @@ test fn a_record_construct_is_written_under_its_declared_type_holds() -> Bool {
 }
 
 test fn a_nullary_arm_value_is_written_under_its_declared_type_holds() -> Bool {
-  awf_text_contains_one_module(
-    source: awf_null_source,
+  v2.test.claim.emit.arm_with_fields_path_witness.awf_text_contains_one_module(
+    source: v2.test.claim.emit.arm_with_fields_path_witness.awf_null_source,
     entry: "test.claim.afv_null",
     unit: ^awf_null_unit,
     expected: "crate::test_claim_afv_null::E::Ok"
@@ -143,8 +143,8 @@ test fn a_nullary_arm_value_is_written_under_its_declared_type_holds() -> Bool {
 }
 
 test fn an_arm_value_with_fields_is_written_under_its_declared_type_holds() -> Bool {
-  awf_text_contains_one_module(
-    source: awf_val_source,
+  v2.test.claim.emit.arm_with_fields_path_witness.awf_text_contains_one_module(
+    source: v2.test.claim.emit.arm_with_fields_path_witness.awf_val_source,
     entry: "test.claim.afv_val",
     unit: ^awf_val_unit,
     expected: "crate::test_claim_afv_val::E::Bad { code: 3 }"
@@ -152,29 +152,29 @@ test fn an_arm_value_with_fields_is_written_under_its_declared_type_holds() -> B
 }
 
 test fn arm_patterns_with_and_without_fields_are_written_under_their_declared_type_holds() -> Bool {
-  match awf_one_module_text(source: awf_mat_source, entry: "test.claim.afv_mat", unit: ^awf_mat_unit) {
+  match v2.test.claim.emit.arm_with_fields_path_witness.awf_one_module_text(source: v2.test.claim.emit.arm_with_fields_path_witness.awf_mat_source, entry: "test.claim.afv_mat", unit: ^awf_mat_unit) {
     std.optional.Absent => false
     std.optional.Present { value: text } =>
-      awf_contains(text: text, needle: "crate::test_claim_afv_mat::E::Ok =>")
-        && awf_contains(text: text, needle: "crate::test_claim_afv_mat::E::Bad { code: c } =>")
+      v2.test.claim.emit.arm_with_fields_path_witness.awf_contains(text: text, needle: "crate::test_claim_afv_mat::E::Ok =>")
+        && v2.test.claim.emit.arm_with_fields_path_witness.awf_contains(text: text, needle: "crate::test_claim_afv_mat::E::Bad { code: c } =>")
   }
 }
 
 test fn two_module_constructs_are_written_under_their_declared_type_holds() -> Bool {
-  awf_text_contains_two_module(
-    z_source: awf_zrec_source,
+  v2.test.claim.emit.arm_with_fields_path_witness.awf_text_contains_two_module(
+    z_source: v2.test.claim.emit.arm_with_fields_path_witness.awf_zrec_source,
     z_entry: "test.claim.z_rec",
     z_unit: ^awf_zrec_unit,
     expected: "crate::test_claim_k::R { k: 3 }"
   )
-    && awf_text_contains_two_module(
-      z_source: awf_zarm0_source,
+    && v2.test.claim.emit.arm_with_fields_path_witness.awf_text_contains_two_module(
+      z_source: v2.test.claim.emit.arm_with_fields_path_witness.awf_zarm0_source,
       z_entry: "test.claim.z_arm0",
       z_unit: ^awf_zarm0_unit,
       expected: "crate::test_claim_k::E::P"
     )
-    && awf_text_contains_two_module(
-      z_source: awf_zarm1_source,
+    && v2.test.claim.emit.arm_with_fields_path_witness.awf_text_contains_two_module(
+      z_source: v2.test.claim.emit.arm_with_fields_path_witness.awf_zarm1_source,
       z_entry: "test.claim.z_arm1",
       z_unit: ^awf_zarm1_unit,
       expected: "crate::test_claim_k::E::Q { k: 3 }"
@@ -182,20 +182,20 @@ test fn two_module_constructs_are_written_under_their_declared_type_holds() -> B
 }
 
 test fn two_module_match_patterns_are_written_under_their_declared_type_holds() -> Bool {
-  match awf_two_module_text(z_source: awf_zmat_source, z_entry: "test.claim.z_mat", z_unit: ^awf_zmat_unit) {
+  match v2.test.claim.emit.arm_with_fields_path_witness.awf_two_module_text(z_source: v2.test.claim.emit.arm_with_fields_path_witness.awf_zmat_source, z_entry: "test.claim.z_mat", z_unit: ^awf_zmat_unit) {
     std.optional.Absent => false
     std.optional.Present { value: text } =>
-      awf_contains(text: text, needle: "crate::test_claim_k::E::P =>")
-        && awf_contains(text: text, needle: "crate::test_claim_k::E::Q { k: c } =>")
+      v2.test.claim.emit.arm_with_fields_path_witness.awf_contains(text: text, needle: "crate::test_claim_k::E::P =>")
+        && v2.test.claim.emit.arm_with_fields_path_witness.awf_contains(text: text, needle: "crate::test_claim_k::E::Q { k: c } =>")
   }
 }
 
 test fn a_record_is_never_written_with_an_arm_separator_holds() -> Bool {
-  match awf_one_module_text(source: awf_rec_source, entry: "test.claim.afv_rec", unit: ^awf_rec_unit) {
+  match v2.test.claim.emit.arm_with_fields_path_witness.awf_one_module_text(source: v2.test.claim.emit.arm_with_fields_path_witness.awf_rec_source, entry: "test.claim.afv_rec", unit: ^awf_rec_unit) {
     std.optional.Absent => false
     std.optional.Present { value: text } =>
-      awf_contains(text: text, needle: "crate::test_claim_afv_rec::R { k: 3 }")
-        && !string_contains(s: awf_strip(text: text), pattern: "R::R")
+      v2.test.claim.emit.arm_with_fields_path_witness.awf_contains(text: text, needle: "crate::test_claim_afv_rec::R { k: 3 }")
+        && !string_contains(s: v2.test.claim.emit.arm_with_fields_path_witness.awf_strip(text: text), pattern: "R::R")
   }
 }
 
@@ -209,7 +209,7 @@ fn awfr_empty_payload() -> v2.std.node.Node {
 
 fn awfr_bind_arm(index: v2.std.symbol_index.SymbolIndex, arm_alias: v2.std.qualified_name.QualifiedName, declaring: v2.std.qualified_name.QualifiedName) -> v2.std.symbol_index.SymbolIndex {
   let with_arm = v2.std.symbol_index.symbol_index_mark_declared_payload(
-    index: v2.std.symbol_index.symbol_index_insert(index: index, qualified_path: declaring, resolved: awfr_empty_payload()),
+    index: v2.std.symbol_index.symbol_index_insert(index: index, qualified_path: declaring, resolved: v2.test.claim.emit.arm_with_fields_path_witness.awfr_empty_payload()),
     qualified_path: declaring,
     kind: v2.std.symbol_index.VariantArmPayload
   )
@@ -218,7 +218,7 @@ fn awfr_bind_arm(index: v2.std.symbol_index.SymbolIndex, arm_alias: v2.std.quali
       index: with_arm,
       binding_path: arm_alias,
       declaring_path: declaring,
-      resolved: awfr_empty_payload()
+      resolved: v2.test.claim.emit.arm_with_fields_path_witness.awfr_empty_payload()
     ),
     qualified_path: arm_alias,
     kind: v2.std.symbol_index.VariantArmPayload
@@ -230,8 +230,8 @@ fn awfr_hand_index() -> v2.std.symbol_index.SymbolIndex {
     index: v2.std.symbol_index.empty_symbol_index(),
     qualified_path: [ ^awf_prov ]
   )
-  awfr_bind_arm(
-    index: awfr_bind_arm(
+  v2.test.claim.emit.arm_with_fields_path_witness.awfr_bind_arm(
+    index: v2.test.claim.emit.arm_with_fields_path_witness.awfr_bind_arm(
       index: with_module,
       arm_alias: [ ^E, ^Q ],
       declaring: [ ^E, ^Q ]
@@ -244,7 +244,7 @@ fn awfr_hand_index() -> v2.std.symbol_index.SymbolIndex {
 test fn a_known_arm_type_without_a_target_spelling_is_refused_holds() -> Bool {
   match v2.compiler.target_serialize.construct_spelling_under_declared_type(
     node: v2.std.qualified_name.declaration_reference_node(qn: [ ^E, ^Q ], occurrence_id: std.occurrence_identity.OccurrenceSynthetic),
-    index: awfr_hand_index(),
+    index: v2.test.claim.emit.arm_with_fields_path_witness.awfr_hand_index(),
     target: v2.extdeps.languages.rust.rust_target_model()
   ) {
     std.optional.Absent => false
@@ -260,7 +260,7 @@ test fn a_known_arm_type_without_a_target_spelling_is_refused_holds() -> Bool {
 test fn a_known_arm_type_with_a_target_spelling_is_written_under_its_type_holds() -> Bool {
   match v2.compiler.target_serialize.construct_spelling_under_declared_type(
     node: v2.std.qualified_name.declaration_reference_node(qn: [ ^awf_prov, ^Q ], occurrence_id: std.occurrence_identity.OccurrenceSynthetic),
-    index: awfr_hand_index(),
+    index: v2.test.claim.emit.arm_with_fields_path_witness.awfr_hand_index(),
     target: v2.extdeps.languages.rust.rust_target_model()
   ) {
     std.optional.Absent => false
@@ -281,7 +281,7 @@ test fn a_broken_field_wire_refuses_the_relabel_holds() -> Bool {
       children: [
         v2.std.node.Edge {
           label: v2.std.node.StructuralLabel { label: v2.std.node.StructuralEdgeLabel.CoreMarker { marker: v2.std.node.CoreEdgeLabel.ArrowBodyEdge } },
-          target: awfr_empty_payload(),
+          target: v2.test.claim.emit.arm_with_fields_path_witness.awfr_empty_payload(),
           declaration: v2.std.node.NotADeclaration
         }
       ],
@@ -291,7 +291,7 @@ test fn a_broken_field_wire_refuses_the_relabel_holds() -> Bool {
   match v2.compiler.target_serialize.project_construct_relabel(
     outcome: v2.std.diagnostic.Accepted { value: broken, diagnostics: v2.std.diagnostic.None },
     node: v2.std.qualified_name.declaration_reference_node(qn: [ ^awf_prov, ^Q ], occurrence_id: std.occurrence_identity.OccurrenceSynthetic),
-    index: awfr_hand_index(),
+    index: v2.test.claim.emit.arm_with_fields_path_witness.awfr_hand_index(),
     target: v2.extdeps.languages.rust.rust_target_model()
   ) {
     v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
@@ -303,7 +303,7 @@ test fn a_broken_field_wire_refuses_the_relabel_holds() -> Bool {
 test fn a_target_without_reference_form_has_nothing_to_relabel_holds() -> Bool {
   match v2.compiler.target_serialize.construct_spelling_under_declared_type(
     node: v2.std.qualified_name.declaration_reference_node(qn: [ ^awf_prov, ^Q ], occurrence_id: std.occurrence_identity.OccurrenceSynthetic),
-    index: awfr_hand_index(),
+    index: v2.test.claim.emit.arm_with_fields_path_witness.awfr_hand_index(),
     target: v2.extdeps.languages.typescript.ts_sg2_type_expr_target_model()
   ) {
     std.optional.Absent => true
@@ -314,7 +314,7 @@ test fn a_target_without_reference_form_has_nothing_to_relabel_holds() -> Bool {
 test fn a_target_without_reference_form_refuses_nothing_when_rust_refuses_holds() -> Bool {
   match v2.compiler.target_serialize.construct_spelling_under_declared_type(
     node: v2.std.qualified_name.declaration_reference_node(qn: [ ^E, ^Q ], occurrence_id: std.occurrence_identity.OccurrenceSynthetic),
-    index: awfr_hand_index(),
+    index: v2.test.claim.emit.arm_with_fields_path_witness.awfr_hand_index(),
     target: v2.extdeps.languages.typescript.ts_sg2_type_expr_target_model()
   ) {
     std.optional.Absent => true
@@ -325,8 +325,8 @@ test fn a_target_without_reference_form_refuses_nothing_when_rust_refuses_holds(
 data awf_brace_source: String = "module test.claim.afv_brace\n\ntype E = A | B\n\nfn a(n: Int) -> E { A { } }\n"
 
 test fn an_empty_braces_arm_value_is_written_under_its_declared_type_holds() -> Bool {
-  awf_text_contains_one_module(
-    source: awf_brace_source,
+  v2.test.claim.emit.arm_with_fields_path_witness.awf_text_contains_one_module(
+    source: v2.test.claim.emit.arm_with_fields_path_witness.awf_brace_source,
     entry: "test.claim.afv_brace",
     unit: ^awf_brace_unit,
     expected: "crate::test_claim_afv_brace::E::A"
@@ -336,7 +336,7 @@ test fn an_empty_braces_arm_value_is_written_under_its_declared_type_holds() -> 
 test fn a_nullary_arm_without_a_reference_form_on_the_target_is_refused_holds() -> Bool {
   match v2.compiler.target_serialize.project_nullary_arm_binding(
     node: v2.std.qualified_name.declaration_reference_node(qn: [ ^awf_prov, ^Q ], occurrence_id: std.occurrence_identity.OccurrenceSynthetic),
-    index: awfr_hand_index(),
+    index: v2.test.claim.emit.arm_with_fields_path_witness.awfr_hand_index(),
     target: v2.extdeps.languages.typescript.ts_sg2_type_expr_target_model()
   ) {
     v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
@@ -382,10 +382,10 @@ fn awfp_param_edges(names: std.types.List<v2.std.node.Symbol>) -> std.types.List
     std.algebra.Cons { head: name, tail: rest } => std.algebra.Cons {
       head: v2.std.node.Edge {
         label: v2.std.node.Authored { name: name },
-        target: awfp_atom(name: name),
+        target: v2.test.claim.emit.arm_with_fields_path_witness.awfp_atom(name: name),
         declaration: v2.std.node.NotADeclaration
       },
-      tail: awfp_param_edges(names: rest)
+      tail: v2.test.claim.emit.arm_with_fields_path_witness.awfp_param_edges(names: rest)
     }
   }
 }
@@ -398,7 +398,7 @@ fn awfp_arrow(body: v2.std.node.Node, param_names: std.types.List<v2.std.node.Sy
         label: v2.std.node.Positional,
         target: v2.std.node.Node {
           kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
-          children: awfp_param_edges(names: param_names),
+          children: v2.test.claim.emit.arm_with_fields_path_witness.awfp_param_edges(names: param_names),
           occurrence_id: std.occurrence_identity.OccurrenceSynthetic
         },
         declaration: v2.std.node.NotADeclaration
@@ -414,11 +414,11 @@ fn awfp_arrow(body: v2.std.node.Node, param_names: std.types.List<v2.std.node.Sy
 }
 
 fn awfp_partition(body: v2.std.node.Node, param_names: std.types.List<v2.std.node.Symbol>) -> v2.compiler.program_partition.ProgramPartition {
-  let arrow = awfp_arrow(body: body, param_names: param_names)
+  let arrow = v2.test.claim.emit.arm_with_fields_path_witness.awfp_arrow(body: body, param_names: param_names)
   v2.compiler.program_partition.ProgramPartition {
     ambient: v2.compiler.inferred_tree.InferredTree {
       root: arrow,
-      facts: std.algebra.PartialFunction { lookup: awfp_facts_absent }
+      facts: std.algebra.PartialFunction { lookup: v2.test.claim.emit.arm_with_fields_path_witness.awfp_facts_absent }
     },
     segment: v2.std.program_segment.program_segment_subtree_root(root: body),
     root: arrow,
@@ -427,15 +427,15 @@ fn awfp_partition(body: v2.std.node.Node, param_names: std.types.List<v2.std.nod
 }
 
 test fn a_fact_less_partition_body_keeps_its_record_holds() -> Bool {
-  let body = awfp_record(tag: [ ^R ], field_name: ^k, value: awfp_atom(name: ^n))
+  let body = v2.test.claim.emit.arm_with_fields_path_witness.awfp_record(tag: [ ^R ], field_name: ^k, value: v2.test.claim.emit.arm_with_fields_path_witness.awfp_atom(name: ^n))
   match v2.compiler.program_partition.emit_partition_arrow_body_behavior_source(
-    partition: awfp_partition(body: body, param_names: [ ^n ]),
+    partition: v2.test.claim.emit.arm_with_fields_path_witness.awfp_partition(body: body, param_names: [ ^n ]),
     target: v2.extdeps.languages.rust.rust_target_model(),
     resolved_declarations: std.optional.optional_absent()
   ) {
     v2.std.diagnostic.Rejected { diagnostics: _ } => false
     v2.std.diagnostic.Accepted { value: source, diagnostics: _ } =>
-      awf_contains(text: source.carried, needle: "R { k: n }")
+      v2.test.claim.emit.arm_with_fields_path_witness.awf_contains(text: source.carried, needle: "R { k: n }")
   }
 }
 
@@ -443,22 +443,22 @@ test fn a_fact_less_call_argument_keeps_its_record_holds() -> Bool {
   let call = v2.std.node.Node {
     kind: v2.std.node.ComputationNode { behavior: v2.std.node.Transform },
     children: [
-      v2.std.node.Edge { label: v2.std.node.Positional, target: awfp_atom(name: ^h), declaration: v2.std.node.NotADeclaration },
+      v2.std.node.Edge { label: v2.std.node.Positional, target: v2.test.claim.emit.arm_with_fields_path_witness.awfp_atom(name: ^h), declaration: v2.std.node.NotADeclaration },
       v2.std.node.Edge {
         label: v2.std.node.Positional,
-        target: awfp_record(tag: [ ^R ], field_name: ^k, value: awfp_atom(name: ^n)),
+        target: v2.test.claim.emit.arm_with_fields_path_witness.awfp_record(tag: [ ^R ], field_name: ^k, value: v2.test.claim.emit.arm_with_fields_path_witness.awfp_atom(name: ^n)),
         declaration: v2.std.node.NotADeclaration
       }
     ],
     occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
   match v2.compiler.program_partition.emit_partition_arrow_body_behavior_source(
-    partition: awfp_partition(body: call, param_names: [ ^n ]),
+    partition: v2.test.claim.emit.arm_with_fields_path_witness.awfp_partition(body: call, param_names: [ ^n ]),
     target: v2.extdeps.languages.rust.rust_target_model(),
     resolved_declarations: std.optional.optional_absent()
   ) {
     v2.std.diagnostic.Rejected { diagnostics: _ } => false
     v2.std.diagnostic.Accepted { value: source, diagnostics: _ } =>
-      awf_contains(text: source.carried, needle: "R { k: n }")
+      v2.test.claim.emit.arm_with_fields_path_witness.awf_contains(text: source.carried, needle: "R { k: n }")
   }
 }

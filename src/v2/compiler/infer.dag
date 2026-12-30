@@ -1367,7 +1367,7 @@ fn infer_coproduct_arm_type_path(
   match v2.std.qualified_name.declaration_reference_path_optional(node: node) {
     std.optional.Absent => std.optional.optional_absent()
     std.optional.Present { value: path } =>
-      match infer_coproduct_path_of_variant_arm_joined(bindings: index, arm_path: path) {
+      match v2.compiler.infer.infer_coproduct_path_of_variant_arm_joined(bindings: index, arm_path: path) {
         std.optional.Absent => std.optional.optional_absent()
         std.optional.Present { value: coproduct } =>
           match v2.std.symbol_index.symbol_index_declared_type_params_at(
@@ -1388,7 +1388,7 @@ fn infer_record_type_declared(
   match v2.std.qualified_name.declaration_reference_path_optional(node: node) {
     std.optional.Absent => false
     std.optional.Present { value: path } =>
-      match infer_declared_payload_at(bindings: index, path: path) {
+      match v2.compiler.infer.infer_declared_payload_at(bindings: index, path: path) {
         std.optional.Present { value: v2.std.symbol_index.RecordTypePayload } => true
         _ => false
       }
