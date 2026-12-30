@@ -1605,7 +1605,6 @@ pub(crate) enum FileReferenceEdges {
     Unaccounted(String),
 }
 
-#[derive(serde::Serialize, serde::Deserialize)]
 pub(crate) struct ParsedFileReferences {
     pub(crate) bare: std::collections::HashSet<String>,
     pub(crate) chains: Vec<Vec<String>>,

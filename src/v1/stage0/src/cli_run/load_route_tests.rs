@@ -106,7 +106,6 @@ fn load_in(
     let (module, source) = package.source(stem);
     let functions = vec![format!("{stem}_holds")];
     load_program(
-        crate::v1_interpreter::ExecutionMode::Hermetic,
         session,
         ProgramEntry::Read {
             module: &module,
@@ -157,7 +156,6 @@ fn a_cold_and_a_warm_load_name_one_subject_on_both_commands() {
     }
 
     let run_route = load_program(
-        crate::v1_interpreter::ExecutionMode::Hermetic,
         &EntrySession::per_entry(&roots),
         ProgramEntry::Path(&package.rel("a.dag")),
         &["a_holds".to_string()],
@@ -380,7 +378,6 @@ fn a_census_that_moves_after_its_session_read_it_is_not_published(
     assert!(!stored(&first));
 
     let after = load_program(
-        crate::v1_interpreter::ExecutionMode::Hermetic,
         &EntrySession::per_entry(&roots),
         ProgramEntry::Path(&package.rel("a.dag")),
         &["a_holds".to_string()],
@@ -431,7 +428,6 @@ fn a_rewritten_referent_of_a_linked_source_is_not_served_from_the_store() {
 
     let load = |roots: &[String]| {
         load_program(
-            crate::v1_interpreter::ExecutionMode::Hermetic,
             &EntrySession::per_entry(roots),
             ProgramEntry::Path(&package.rel("a.dag")),
             &["a_holds".to_string()],
@@ -464,146 +460,4 @@ fn a_rewritten_referent_of_a_linked_source_is_not_served_from_the_store() {
             stored(&loaded)
         ),
     }
-}
-
-#[test]
-fn preparation_is_consumed_across_entry_misses_and_invalidated_by_its_inputs() {
-    use super::resolved_program_store::take_preparation_reads;
-    let _guard = COLLECTOR.lock().unwrap_or_else(|e| e.into_inner());
-    let roots = enter_workspace();
-    let p = Package::create("zz_preparation");
-    p.shared(7);
-    for entry in ["a", "b", "c"] {
-        p.consumer(entry);
-    }
-    // A new acquisition per load excludes the frontend's in-process memo.
-    let load = |stem: &str| {
-        take_preparation_reads();
-        let loaded = load_in(&EntrySession::per_entry(&roots), &p, stem, Some(&p.store));
-        (loaded, take_preparation_reads())
-    };
-    let (a, first) = load("a");
-    let (b, second) = load("b");
-    assert!(!stored(&a) && !stored(&b));
-    let shared: Vec<_> = first
-        .iter()
-        .filter(|(key, _, _)| second.iter().any(|(k, _, hit)| *hit && key == k))
-        .collect();
-    for kind in ["tokenize", "declaration-reads"] {
-        assert!(
-            shared
-                .iter()
-                .any(|(_, operation, hit)| !*hit && operation == kind),
-            "no common {kind} production"
-        );
-    }
-    let fresh = load_in(&EntrySession::per_entry(&roots), &p, "b", None);
-    assert_eq!(b.graph, fresh.graph);
-    assert_eq!(b.subject, fresh.subject);
-    let (warm, reads) = load("b");
-    assert!(stored(&warm) && reads.is_empty());
-    p.write(
-        "unrelated.dag",
-        format!("module {}.unrelated\nfn x() -> Int {{ 0 }}\n", p.module),
-    );
-    assert!(stored(&load("b").0));
-    p.write(
-        "a.dag",
-        std::fs::read_to_string(p.dir.join("a.dag"))
-            .unwrap()
-            .replace("> 0", "> 3"),
-    );
-    let (leaf, reads) = load("a");
-    assert!(!stored(&leaf));
-    assert_ne!(a.subject, leaf.subject);
-    assert!(shared
-        .iter()
-        .all(|(k, _, _)| reads.iter().any(|(key, _, hit)| *hit && key == k)));
-    p.shared(8);
-    let (edited, reads) = load("a");
-    assert!(!stored(&edited));
-    assert!(shared
-        .iter()
-        .all(|(k, _, _)| !reads.iter().any(|(key, _, _)| key == k)));
-    let (edited_b, reads_b) = load("b");
-    assert!(!stored(&edited_b));
-    let (key, _, _) = reads
-        .iter()
-        .find(|(k, op, hit)| {
-            !*hit
-                && op == "declaration-reads"
-                && reads_b.iter().any(|(other, _, used)| *used && other == k)
-        })
-        .expect("edited product shared again");
-    let path = super::resolved_program_store::program_path(&p.store, key).with_extension("prep");
-    std::fs::write(&path, b"damaged").unwrap();
-    let err = load_program(
-        crate::v1_interpreter::ExecutionMode::Hermetic,
-        &EntrySession::per_entry(&roots),
-        ProgramEntry::Path(&p.rel("c.dag")),
-        &["c_holds".to_string()],
-        Some(&p.store),
-        &workspace_root(),
-    )
-    .err()
-    .expect("a third consumer must read the damaged product");
-    assert!(err.to_string().contains("corrupt preparation"), "{err}");
-    assert_eq!(std::fs::read(&path).unwrap(), b"damaged");
-    let clean = load_in(&EntrySession::per_entry(&roots), &p, "a", None);
-    assert_eq!(edited.graph, clean.graph);
-    assert_eq!(edited.subject, clean.subject);
-}
-
-#[test]
-fn preparation_rechecks_module_prefixes_and_selected_declarations() {
-    use super::provider_acquire::BatchFrontend;
-    use super::resolved_program_store::take_preparation_reads;
-    let _guard = COLLECTOR.lock().unwrap_or_else(|e| e.into_inner());
-    let roots = enter_workspace();
-    let source = Rc::new(SourceFile {
-        path: "demo.dag".into(),
-        content: "module demo\nfn value() -> Int { other.provider.value() }\n".into(),
-    });
-    let parsed = BatchFrontend::default().parse(&source);
-    let empty = Default::default();
-    let present = ["other.provider".to_string()].into_iter().collect();
-    let absent = parsed.declaration_product("demo", &empty).unwrap();
-    assert!(absent.holds(&empty));
-    assert!(!absent.holds(&present));
-    let found = parsed.declaration_product("demo", &present).unwrap();
-    assert!(found.holds(&present));
-    assert!(!found.holds(&empty));
-
-    let p = Package::create("zz_selected");
-    p.shared(42);
-    p.write(
-        "choice.dag",
-        format!(
-            "module {m}.choice\nimport {m}.shared {{ base }}\nfn left() -> Int {{ 1 }}\nfn right() -> Int {{ base() }}\n",
-            m = p.module
-        ),
-    );
-    let select = |name: &str, store| {
-        take_preparation_reads();
-        let loaded = load_program(
-            crate::v1_interpreter::ExecutionMode::Hermetic,
-            &EntrySession::per_entry(&roots),
-            ProgramEntry::Path(&p.rel("choice.dag")),
-            &[name.to_string()],
-            store,
-            &workspace_root(),
-        )
-        .unwrap_or_else(|e| panic!("{e}"));
-        (loaded, take_preparation_reads())
-    };
-    let (left, _) = select("left", Some(&p.store));
-    let (right, reads) = select("right", Some(&p.store));
-    assert!(!stored(&left) && !stored(&right));
-    assert!(reads.iter().any(|(_, op, hit)| *hit && op == "tokenize"));
-    assert!(reads
-        .iter()
-        .any(|(_, op, hit)| !*hit && op == "declaration-reads"));
-    let (clean, _) = select("right", None);
-    assert_eq!(right.graph, clean.graph);
-    assert_eq!(right.subject, clean.subject);
 }
