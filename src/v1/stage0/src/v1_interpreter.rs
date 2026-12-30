@@ -8041,7 +8041,7 @@ pub fn eval_data_item_value(ctx: &InterpContext, item_name: &str) -> InterpResul
     let Some(body) = node.body.as_ref() else {
         return Ok(None);
     };
-    Ok(Some(eval_expr(body, &Env::empty(), ctx)?))
+    Ok(Some(eval_declaration_expr(body, &Env::empty(), ctx)?))
 }
 
 thread_local! {
@@ -24091,7 +24091,7 @@ pub(crate) fn resolve_published_mock_keys(
         let Some(body) = node.body.as_ref() else {
             continue;
         };
-        let val = eval_expr(body, &Env::empty(), ctx)?;
+        let val = eval_declaration_expr(body, &Env::empty(), ctx)?;
         let Value::List(items) = &val else {
             continue;
         };

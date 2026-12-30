@@ -272,6 +272,12 @@ fn asks_fixed_value_through_a_default() -> Int {
   a + 1000
 }
 
+fn asks_fixed_value_twice() -> Int {
+  let a = test.claim.interpreted_tail_position_witness.d_ret
+  let b = test.claim.interpreted_tail_position_witness.d_ret
+  a + b
+}
+
 service ReturnInDefault {
   operation WithDefault {
     input { n: Int = return 7 }
@@ -429,4 +435,8 @@ test fn w_a_return_in_a_fixed_value_read_from_a_default_is_that_value() -> Bool 
 
 test fn w_a_return_in_a_service_parameter_default_is_that_parameter_s_value() -> Bool {
   test.claim.interpreted_tail_position_witness.asks_service_default() == 1
+}
+
+test fn w_the_same_fixed_value_read_twice_in_one_function_answers_it_twice() -> Bool {
+  test.claim.interpreted_tail_position_witness.asks_fixed_value_twice() == 10
 }
