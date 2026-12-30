@@ -144,7 +144,7 @@ fn network_install_withdrawal_verified(withdrawal: NetworkInstallWithdrawal) -> 
   }
 }
 
-fn network_install_withdrawal_cleanup_unanswered(withdrawal: NetworkInstallWithdrawal) -> std.optional.Optional<std.types.NonEmptyStr> {
+fn network_install_withdrawal_folder_not_removed(withdrawal: NetworkInstallWithdrawal) -> std.optional.Optional<std.types.NonEmptyStr> {
   match withdrawal {
     BindingWithdrawnVerified => std.optional.Absent
     BindingWithdrawnJournalHeld { detail: detail } => std.optional.Present { value: detail }
@@ -232,7 +232,7 @@ type NetworkInstallCompletionAdmission
   = NetworkInstallCompletionAdmitted { completion: NetworkInstallCompletion }
   | NetworkInstallCompletionRefusedInstallUnread { host: product.host_identity.HostIdentity }
   | NetworkInstallCompletionRefusedBindingNotWithdrawn { host: product.host_identity.HostIdentity, path: std.types.NonEmptyStr }
-  | NetworkInstallCompletionRefusedCleanupUnanswered { host: product.host_identity.HostIdentity, detail: std.types.NonEmptyStr }
+  | NetworkInstallCompletionRefusedFolderNotRemoved { host: product.host_identity.HostIdentity, detail: std.types.NonEmptyStr }
 
 fn admit_network_install_completion(
   host: product.host_identity.HostIdentity,
@@ -241,7 +241,7 @@ fn admit_network_install_completion(
   install_receipt: std.types.NonEmptyStr,
   install_read_back: Bool,
   binding_withdrawn_verified: Bool,
-  cleanup_unanswered: std.optional.Optional<std.types.NonEmptyStr>,
+  folder_not_removed: std.optional.Optional<std.types.NonEmptyStr>,
   binding_path: std.types.NonEmptyStr
 ) -> NetworkInstallCompletionAdmission {
   if install_read_back == false {
@@ -249,8 +249,8 @@ fn admit_network_install_completion(
   } else if binding_withdrawn_verified == false {
     NetworkInstallCompletionRefusedBindingNotWithdrawn { host: host, path: binding_path }
   } else {
-    match cleanup_unanswered {
-      std.optional.Present { value: detail } => NetworkInstallCompletionRefusedCleanupUnanswered {
+    match folder_not_removed {
+      std.optional.Present { value: detail } => NetworkInstallCompletionRefusedFolderNotRemoved {
         host: host,
         detail: detail
       }
@@ -1588,7 +1588,7 @@ fn network_install_after_boot(
     install_receipt: selected,
     install_read_back: established,
     binding_withdrawn_verified: withdrawn,
-    cleanup_unanswered: network_install_withdrawal_cleanup_unanswered(withdrawal: withdrawal),
+    folder_not_removed: network_install_withdrawal_folder_not_removed(withdrawal: withdrawal),
     binding_path: binding_path
   ) {
     NetworkInstallCompletionRefusedInstallUnread { host: _ } => NetworkInstallRunWithheld {
@@ -1608,7 +1608,7 @@ fn network_install_after_boot(
         refusal: network_install_refusal_with_withdrawal_text(refusal: "the install did not read back as installed", withdrawal: withdrawal),
       },
     }
-    NetworkInstallCompletionRefusedCleanupUnanswered { host: _, detail: detail } => NetworkInstallRunWithheld {
+    NetworkInstallCompletionRefusedFolderNotRemoved { host: _, detail: detail } => NetworkInstallRunWithheld {
       receipt: NetworkInstallRunReceipt {
         host: host,
         serial: serial,
@@ -1624,7 +1624,7 @@ fn network_install_after_boot(
         refused: false,
         refusal: join(
           [
-            "the install file was withdrawn; the completion was not recorded because the edge's cleanup did not answer: ",
+            "the install file was withdrawn; the completion was not recorded because the install folder of the client was not removed: ",
             detail as String,
           ],
           "",

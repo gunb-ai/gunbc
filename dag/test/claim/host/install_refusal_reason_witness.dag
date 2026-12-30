@@ -3551,7 +3551,7 @@ test fn a_journal_held_after_a_withdrawal_says_so_on_the_receipt() -> Bool {
           && receipt.binding_withdrawn
           && std.algebra.string_contains(
             s: body,
-            pattern: "the completion was not recorded because the edge's cleanup did not answer: the edge refused to remove the emptied install folder",
+            pattern: "the completion was not recorded because the install folder of the client was not removed: the edge refused to remove the emptied install folder",
           )
           && std.algebra.string_contains(s: body, pattern: "completion_recorded=false")
           && std.algebra.string_contains(s: body, pattern: "edge_binding_withdrawn=true")
@@ -3730,13 +3730,47 @@ test fn the_withdrawal_field_alone_leaves_the_withdrawal_unverified() -> Bool {
       std.optional.Present { value: withdrawal } =>
         !gunbc.host.network_install.network_install_withdrawal_verified(withdrawal: withdrawal)
           && !gunbc.host.network_install.network_install_withdrawal_records_completion(withdrawal: withdrawal)
-          && match gunbc.host.network_install.network_install_withdrawal_cleanup_unanswered(withdrawal: withdrawal) {
+          && match gunbc.host.network_install.network_install_withdrawal_folder_not_removed(withdrawal: withdrawal) {
             std.optional.Present { value: detail } => std.algebra.string_contains(s: detail as String, pattern: stale_removal_no_reply_cause)
             std.optional.Absent => false
           }
       std.optional.Absent => false
     }
     std.optional.Present { value: _ } => false
+  }
+}
+
+test fn a_turned_off_withdrawal_field_overrules_a_clean_stale_standing() -> Bool {
+  let none = gunbc.fleet.site_pxe_edge_converge.StaleInstallFilesNone
+  let removed = gunbc.fleet.site_pxe_edge_converge.StaleInstallFilesFound {
+    paths: [stale_owned_stale_file],
+    outcome: gunbc.fleet.site_pxe_edge_converge.StaleRemoved,
+    dirs: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeRemovalOutcome.RemovalRemoved,
+  }
+  let off = permissions_off(
+    placement: true,
+    desired_files: true,
+    staging: true,
+    activation: true,
+    withdrawal_verified: false,
+    completion: true,
+  )
+  match withdrawal_of_permissions(standing: none, serving: off) {
+    std.optional.Present { value: none_withdrawal } => match withdrawal_of_permissions(standing: removed, serving: off) {
+      std.optional.Present { value: removed_withdrawal } =>
+        match none_withdrawal {
+          gunbc.host.network_install.BindingWithdrawalUnverified { detail: detail } =>
+            std.algebra.string_contains(s: detail as String, pattern: "the withdrawal is not verified")
+            && match removed_withdrawal {
+              gunbc.host.network_install.BindingWithdrawalUnverified { detail: removed_detail } =>
+                std.algebra.string_contains(s: removed_detail as String, pattern: "the withdrawal is not verified")
+              _ => false
+            }
+          _ => false
+        }
+      std.optional.Absent => false
+    }
+    std.optional.Absent => false
   }
 }
 

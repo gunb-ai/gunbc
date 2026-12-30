@@ -815,13 +815,13 @@ test fn w_an_unread_install_records_no_completion() -> Bool {
     install_receipt: "artifacts/pxe/srv15-install-2026-11-20/receipt.txt" as std.types.NonEmptyStr,
     install_read_back: false,
     binding_withdrawn_verified: true,
-    cleanup_unanswered: std.optional.Absent,
+    folder_not_removed: std.optional.Absent,
     binding_path: "/srv/tftp/grub/grub.cfg-01-9c-6b-00-e7-ca-63" as std.types.NonEmptyStr
   ) {
     gunbc.host.network_install.NetworkInstallCompletionRefusedInstallUnread { host: h } => h == install_unit
     gunbc.host.network_install.NetworkInstallCompletionAdmitted { completion: _ } => false
     gunbc.host.network_install.NetworkInstallCompletionRefusedBindingNotWithdrawn { host: _, path: _ } => false
-    gunbc.host.network_install.NetworkInstallCompletionRefusedCleanupUnanswered { host: _, detail: _ } => false
+    gunbc.host.network_install.NetworkInstallCompletionRefusedFolderNotRemoved { host: _, detail: _ } => false
   }
 }
 
@@ -833,11 +833,11 @@ test fn w_a_binding_still_served_records_no_completion() -> Bool {
     install_receipt: "artifacts/pxe/srv15-install-2026-11-20/receipt.txt" as std.types.NonEmptyStr,
     install_read_back: true,
     binding_withdrawn_verified: false,
-    cleanup_unanswered: std.optional.Absent,
+    folder_not_removed: std.optional.Absent,
     binding_path: "/srv/tftp/grub/grub.cfg-01-9c-6b-00-e7-ca-63" as std.types.NonEmptyStr
   ) {
     gunbc.host.network_install.NetworkInstallCompletionRefusedBindingNotWithdrawn { host: h, path: _ } => h == install_unit
-    gunbc.host.network_install.NetworkInstallCompletionRefusedCleanupUnanswered { host: _, detail: _ } => false
+    gunbc.host.network_install.NetworkInstallCompletionRefusedFolderNotRemoved { host: _, detail: _ } => false
     gunbc.host.network_install.NetworkInstallCompletionAdmitted { completion: _ } => false
     gunbc.host.network_install.NetworkInstallCompletionRefusedInstallUnread { host: _ } => false
   }
@@ -851,14 +851,14 @@ test fn w_a_verified_install_and_withdrawal_records_the_completion() -> Bool {
     install_receipt: "artifacts/pxe/srv15-install-2026-11-20/receipt.txt" as std.types.NonEmptyStr,
     install_read_back: true,
     binding_withdrawn_verified: true,
-    cleanup_unanswered: std.optional.Absent,
+    folder_not_removed: std.optional.Absent,
     binding_path: "/srv/tftp/grub/grub.cfg-01-9c-6b-00-e7-ca-63" as std.types.NonEmptyStr
   ) {
     gunbc.host.network_install.NetworkInstallCompletionAdmitted { completion: completion } =>
       (gunbc.host.network_install.network_install_journal_payload(completion: completion) as String) == "1793300000000"
     gunbc.host.network_install.NetworkInstallCompletionRefusedInstallUnread { host: _ } => false
     gunbc.host.network_install.NetworkInstallCompletionRefusedBindingNotWithdrawn { host: _, path: _ } => false
-    gunbc.host.network_install.NetworkInstallCompletionRefusedCleanupUnanswered { host: _, detail: _ } => false
+    gunbc.host.network_install.NetworkInstallCompletionRefusedFolderNotRemoved { host: _, detail: _ } => false
   }
 }
 
@@ -870,7 +870,7 @@ test fn w_the_journal_payload_reads_back_as_the_instant_it_carried() -> Bool {
     install_receipt: "artifacts/pxe/srv15-install-2026-11-20/receipt.txt" as std.types.NonEmptyStr,
     install_read_back: true,
     binding_withdrawn_verified: true,
-    cleanup_unanswered: std.optional.Absent,
+    folder_not_removed: std.optional.Absent,
     binding_path: "/srv/tftp/grub/grub.cfg-01-9c-6b-00-e7-ca-63" as std.types.NonEmptyStr
   ) {
     gunbc.host.network_install.NetworkInstallCompletionAdmitted { completion: completion } =>
@@ -888,7 +888,7 @@ test fn w_the_journal_payload_reads_back_as_the_instant_it_carried() -> Bool {
         }
     gunbc.host.network_install.NetworkInstallCompletionRefusedInstallUnread { host: _ } => false
     gunbc.host.network_install.NetworkInstallCompletionRefusedBindingNotWithdrawn { host: _, path: _ } => false
-    gunbc.host.network_install.NetworkInstallCompletionRefusedCleanupUnanswered { host: _, detail: _ } => false
+    gunbc.host.network_install.NetworkInstallCompletionRefusedFolderNotRemoved { host: _, detail: _ } => false
   }
 }
 

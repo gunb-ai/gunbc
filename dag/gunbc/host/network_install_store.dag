@@ -495,7 +495,12 @@ fn network_install_store_withdrawal_refusal(
   standing: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeStaleStanding,
 ) -> gunbc.host.network_install.NetworkInstallWithdrawal {
   match standing {
-    gunbc.fleet.site_pxe_edge_converge.StaleInstallFilesNone => gunbc.host.network_install.BindingWithdrawnVerified
+    gunbc.fleet.site_pxe_edge_converge.StaleInstallFilesNone =>
+      gunbc.host.network_install.BindingWithdrawalUnverified {
+        detail:
+          "the edge named no install file under the served install paths, but the edge's reading of the served install tree did not answer, so the withdrawal is not verified"
+          as std.types.NonEmptyStr
+      }
     gunbc.fleet.site_pxe_edge_converge.DesiredInstallSetUnknown { reason: reason } =>
       gunbc.host.network_install.BindingWithdrawalUnverified {
         detail: join(
@@ -512,7 +517,12 @@ fn network_install_store_withdrawal_refusal(
         detail: join(["the edge refused the served install path ", path, " because it reads as ", kind], "") as std.types.NonEmptyStr
       }
     gunbc.fleet.site_pxe_edge_converge.StaleInstallFilesFound { paths: _, outcome: outcome, dirs: _ } => match outcome {
-      gunbc.fleet.site_pxe_edge_converge.StaleRemoved => gunbc.host.network_install.BindingWithdrawnVerified
+      gunbc.fleet.site_pxe_edge_converge.StaleRemoved =>
+        gunbc.host.network_install.BindingWithdrawalUnverified {
+          detail:
+            "the edge reported the stale install file removed, but the edge's reading of the served install tree did not answer, so the withdrawal is not verified"
+            as std.types.NonEmptyStr
+        }
       gunbc.fleet.site_pxe_edge_converge.StaleLeftObserveOnly => gunbc.host.network_install.BindingWithdrawalRefused {
         detail: join(
           [
