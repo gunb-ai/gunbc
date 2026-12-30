@@ -2,15 +2,15 @@ module test.claim.typed_call_reference_name_guard_witness
 
 
 fn own_call_fixture() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
-  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module test.claim.qdref_guard_own\nimport std.types\nfn own_base(x: Int) -> Int { x }\nfn own_caller(x: Int) -> Int { own_base(x) }\n"))
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module test.claim.qdref_guard_own\nfn own_base(x: Int) -> Int { x }\nfn own_caller(x: Int) -> Int { own_base(x) }\n"))
 }
 
 fn foreign_call_fixture() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
-  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module test.claim.qdref_guard_foreign\nimport std.types\nfn foreign_caller(x: Int) -> Int { test.fixture.emitted_use_lines_provider.uselines_rank_int(x) }\n"))
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module test.claim.qdref_guard_foreign\nfn foreign_caller(x: Int) -> Int { test.fixture.emitted_use_lines_provider.uselines_rank_int(x) }\n"))
 }
 
 test data own_module_call_reference_emits_bare_name_not_own_rooted_path: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(test.claim.typed_call_reference_name_guard_witness.own_call_fixture(), "src/test_claim_qdref_guard_own.rs", ["own_base(x)"], ["crate::test_claim_qdref_guard_own::own_base("])
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(test.claim.typed_call_reference_name_guard_witness.own_call_fixture(), "src/test_claim_qdref_guard_own.rs", ["own_base(x)"], ["::own_base("])
 
 test data foreign_module_call_reference_emits_full_path_from_its_owner: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(test.claim.typed_call_reference_name_guard_witness.foreign_call_fixture(), "src/test_claim_qdref_guard_foreign.rs", ["crate::test_fixture_emitted_use_lines_provider::uselines_rank_int("], ["crate::test_claim_qdref_guard_foreign::uselines_rank_int("])
