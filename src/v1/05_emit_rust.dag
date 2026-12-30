@@ -2178,7 +2178,7 @@ fn lookup_item_for_declared_value_ref(resolved_name: String, self_module: String
 }
 
 fn emit_qualified_value_ref_crate_ident(leaf: String, info: v1.compiler.infer_items.ItemInfo, registry: Map<String, v1.compiler.infer_items.ItemInfo>, emit_info: v1.compiler.infer_emit_info.EmitGraphInfo) -> String {
-  v1.compiler.emit_rust.rust_reference_name(owner_module: info.module_name, name: emit_import_name(owner_module: info.module_name, n: leaf, registry: registry), spelling: v1.compiler.emit_rust.PathAlways)
+  v1.compiler.emit_rust.rust_reference_name(owner_module: info.module_name, name: v1.compiler.emit_rust.emit_import_name(owner_module: info.module_name, n: leaf, registry: registry), spelling: v1.compiler.emit_rust.PathAlways)
 }
 
 fn ambiguous_leaf_value_ref_diagnostics(typed: v1.compiler.infer_items.ResolvedGraph, refs: v1.compiler.infer_emit_info.ValueRefIndex, source_indices: Map<String, v1.std.core.NewlineIndex>) -> List<v1.std.core.ErrorNode> {
@@ -9841,7 +9841,7 @@ fn variant_parent_whole_declaration(parent_identity: std.target_representation.V
 }
 
 fn rust_variant_parent_path(parent_identity: std.target_representation.VariantParentIdentity) -> String? {
-  match variant_parent_whole_declaration(parent_identity: parent_identity) {
+  match v1.compiler.emit_rust.variant_parent_whole_declaration(parent_identity: parent_identity) {
     Present { value: d } => Present { value: v1.compiler.emit_rust.rust_reference_name(owner_module: d.module_path as String, name: (d.decl_name as String), spelling: v1.compiler.emit_rust.PathAlways) }
     Absent => Absent
   }
@@ -9849,9 +9849,9 @@ fn rust_variant_parent_path(parent_identity: std.target_representation.VariantPa
 
 fn rust_variant_value_path(parent: String, name: String, binding_kind: v1.std.core.VarBindingKind?, refs: v1.compiler.infer_emit_info.ValueRefIndex) -> String {
   let rust_name = value_ref_qualified_leaf(name: name)
-  let short_spelling = rust_variant_path(parent: parent, rust_name: rust_name)
+  let short_spelling = v1.compiler.emit_rust.rust_variant_path(parent: parent, rust_name: rust_name)
   if name == rust_name {
-    return match variant_parent_whole_declaration(parent_identity: variant_binding_parent_identity(binding_kind: binding_kind)) {
+    return match v1.compiler.emit_rust.variant_parent_whole_declaration(parent_identity: v1.compiler.emit_rust.variant_binding_parent_identity(binding_kind: binding_kind)) {
       Present { value: d } => v1.compiler.emit_rust.rust_reference_name(owner_module: d.module_path as String, name: short_spelling, spelling: v1.compiler.emit_rust.ShortUntilPathsEverywhere)
       Absent => short_spelling
     }
@@ -10831,13 +10831,13 @@ fn emit_var_ref(name: String, binding_kind: v1.std.core.VarBindingKind?, resolve
           v1.compiler.infer_items.ItemFound { info: info } =>
             {
               let is_data = info.kind == v1.compiler.infer_items.DataItem
-              if is_data { concat(emit_value_ref_ident(name: name, self_module: module_name, registry: registry, emit_info: emit_info, owner_module: Present { value: info.module_name }), "()") }
+              if is_data { concat(v1.compiler.emit_rust.emit_value_ref_ident(name: name, self_module: module_name, registry: registry, emit_info: emit_info, owner_module: Present { value: info.module_name }), "()") }
               else {
               let is_function_value = match binding_kind {
                 Present { value: v1.std.core.FunctionValueBinding } => true
                 _ => false
               }
-              let ident = emit_value_ref_ident(name: resolved_name, self_module: module_name, registry: registry, emit_info: emit_info, owner_module: Present { value: info.module_name })
+              let ident = v1.compiler.emit_rust.emit_value_ref_ident(name: resolved_name, self_module: module_name, registry: registry, emit_info: emit_info, owner_module: Present { value: info.module_name })
               let ident_str = if is_function_value {
                 ident
               } else if moves_by_value {
@@ -10850,7 +10850,7 @@ fn emit_var_ref(name: String, binding_kind: v1.std.core.VarBindingKind?, resolve
               }
             }
           v1.compiler.infer_items.ItemNotFound =>
-            let ident = emit_value_ref_ident(name: resolved_name, self_module: module_name, registry: registry, emit_info: emit_info, owner_module: Absent)
+            let ident = v1.compiler.emit_rust.emit_value_ref_ident(name: resolved_name, self_module: module_name, registry: registry, emit_info: emit_info, owner_module: Absent)
             let ident_str = if moves_by_value {
               ident
             } else { match resolved_type {
@@ -10918,10 +10918,10 @@ fn emit_typed_expr_base(texpr: v1.std.core.Node, registry: Map<String, v1.compil
             v1.compiler.infer_items.ItemLeafAmbiguous { leaf: ambiguous_leaf } => ambiguous_leaf_module_refusal(leaf: ambiguous_leaf)
             v1.compiler.infer_items.ItemFound { info: info } =>
               let is_data = info.kind == v1.compiler.infer_items.DataItem
-              if is_data { concat(emit_value_ref_ident(name: name, self_module: scope.module_name, registry: registry, emit_info: emit_info, owner_module: Present { value: info.module_name }), "()") }
-              else { emit_value_ref_ident(name: resolved_name, self_module: scope.module_name, registry: registry, emit_info: emit_info, owner_module: Present { value: info.module_name }) }
+              if is_data { concat(v1.compiler.emit_rust.emit_value_ref_ident(name: name, self_module: scope.module_name, registry: registry, emit_info: emit_info, owner_module: Present { value: info.module_name }), "()") }
+              else { v1.compiler.emit_rust.emit_value_ref_ident(name: resolved_name, self_module: scope.module_name, registry: registry, emit_info: emit_info, owner_module: Present { value: info.module_name }) }
             v1.compiler.infer_items.ItemNotFound =>
-              emit_value_ref_ident(name: resolved_name, self_module: scope.module_name, registry: registry, emit_info: emit_info, owner_module: Absent)
+              v1.compiler.emit_rust.emit_value_ref_ident(name: resolved_name, self_module: scope.module_name, registry: registry, emit_info: emit_info, owner_module: Absent)
           }
       }
     _ => emit_typed_expr(texpr: texpr, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info, fuel: 1024)
@@ -11781,7 +11781,7 @@ fn v1_discriminant_match_arms(enum_node: v1.std.core.Node, ty_name: String, type
   let enum_owner_module = map_get(type_env.symbol_index.file_modules, enum_node.span.file)
   enum_node.children |> map(child =>
     let child_text = v1.compiler.infer_env.authored_name(env: type_env, node: child)
-    let short_variant_path = rust_variant_path(parent: ty_name, rust_name: child_text)
+    let short_variant_path = v1.compiler.emit_rust.rust_variant_path(parent: ty_name, rust_name: child_text)
     let variant_path = match enum_owner_module {
       Present { value: m } => v1.compiler.emit_rust.rust_reference_name(owner_module: m, name: short_variant_path, spelling: v1.compiler.emit_rust.ShortUntilPathsEverywhere)
       Absent => short_variant_path
