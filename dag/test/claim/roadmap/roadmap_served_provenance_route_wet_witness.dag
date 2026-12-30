@@ -124,3 +124,82 @@ test fn only_intact_projection_bytes_are_reusable_from_a_previous_tick() -> Bool
     }
   }
 }
+
+
+data surfaces_witness_observed_at_secs: Int = 1796126400
+
+fn surfaces_witness_instance() -> gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance {
+  gunbc.roadmap.roadmap_dashboard_instance.isolated_dashboard_instance(
+    deployment: gunbc.deployment_risk.deployment_id(name: "piece-surfaces-witness" as std.types.NonEmptyStr),
+    instance_id: "piece-surfaces-witness" as std.types.NonEmptyStr,
+    stage: gunbc.roadmap.roadmap_deployment_stage.Dev,
+    layout: gunbc.host.host_layout.srv1_host_layout(),
+    root: "/tmp/gunbc-piece-surfaces-witness-no-disk" as std.types.FilePath,
+    serve_function: "roadmap_serve_handle_srv1_lab" as std.types.NonEmptyStr,
+    listen_port: 18123,
+    source_anchor_ref: "refs/heads/main" as std.types.NonEmptyStr,
+    actuation: gunbc.roadmap.roadmap_dashboard_instance.DashboardActuating,
+    actuator_host: gunbc.host.host_layout.srv1_host_layout().host_identity,
+  )
+}
+
+fn surfaces_witness_source() -> gunbc.roadmap.roadmap_served_observation.ServedObservationSource {
+  gunbc.roadmap.roadmap_served_observation.ServedObservationSource {
+    source_head: fixture_source_head,
+    release_identity: fixture_release_identity,
+    acceptance_log_head: fixture_acceptance_log_head,
+    acceptance_log_refusal: "",
+    release_record_standing: "matched",
+    release_record_source: fixture_source_head,
+    release_record_artifact: fixture_release_identity,
+  }
+}
+
+fn surfaces_witness_read() -> gunbc.roadmap.roadmap_served_observation.ServedObservationRead {
+  gunbc.roadmap.roadmap_served_observation.ServedObservationPresent {
+    index: gunbc.roadmap.roadmap_served_observation.served_observation_index_of_snapshot(snapshot: gunbc.roadmap.roadmap_served_observation.ServedObservationSnapshot {
+      observed_at: fixture_observed_at,
+      source: surfaces_witness_source(),
+      surfaces: [],
+    }),
+  }
+}
+
+fn every_served_observation_kind() -> std.types.List<gunbc.roadmap.roadmap_served_observation.ServedObservationKind> {
+  [
+    gunbc.roadmap.roadmap_served_observation.DailyPage,
+    gunbc.roadmap.roadmap_served_observation.AttemptsJson,
+    gunbc.roadmap.roadmap_served_observation.WorkflowJson,
+    gunbc.roadmap.roadmap_served_observation.SessionsJson,
+    gunbc.roadmap.roadmap_served_observation.IssueQueryRows,
+    gunbc.roadmap.roadmap_served_observation.StandingsJson,
+    gunbc.roadmap.roadmap_served_observation.ProjectionJson,
+    gunbc.roadmap.roadmap_served_observation.ClaimBalanceJson,
+  ]
+}
+
+fn response_header_value(headers: std.types.List<extdeps.http.server.ServeResponseHeader>, name: String) -> String {
+  fold(headers, init: "", f: (acc, h) => match h {
+    extdeps.http.server.ServeResponseHeaderField { name: n, value: v } => if n.label == name && acc == "" { v } else { acc }
+    _ => acc
+  })
+}
+
+fn response_over_states_age_source_log(kind: gunbc.roadmap.roadmap_served_observation.ServedObservationKind, now: extdeps.clock.ClockUnixMillisRead) -> Bool {
+  let answer = gunbc.roadmap.roadmap_served_observation.served_observation_surface_response_over(
+    instance: surfaces_witness_instance(),
+    kind: kind,
+    read: surfaces_witness_read(),
+    freshness: gunbc.roadmap.roadmap_served_observation.ObservationCurrent,
+    now: now,
+  )
+  answer.status == 503
+    && response_header_value(headers: answer.headers, name: gunbc.roadmap.roadmap_served_observation.served_provenance_age_field) == "1"
+    && response_header_value(headers: answer.headers, name: gunbc.roadmap.roadmap_served_observation.served_provenance_source_head_field) == fixture_source_head
+    && response_header_value(headers: answer.headers, name: gunbc.roadmap.roadmap_served_observation.served_provenance_acceptance_log_field) == fixture_acceptance_log_head
+}
+
+test fn the_response_over_for_every_kind_carries_age_source_and_log() -> Bool {
+  let now = extdeps.clock.ClockUnixMillisObserved { millis: (surfaces_witness_observed_at_secs + 1) * 1000 }
+  fold(every_served_observation_kind(), init: true, f: (acc, kind) => acc && response_over_states_age_source_log(kind: kind, now: now))
+}
