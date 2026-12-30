@@ -1092,16 +1092,27 @@ test fn the_cold_reset_step_reads_no_fan_outcome_while_the_boot_step_still_does(
 
 data witness_second_sol_capture_subject: gunbc.machine_intake.sol_capture.SolCaptureSubject = gunbc.machine_intake.sol_capture.SolCaptureSubject {
   label: "second board",
-  endpoint: "192.0.2.9" as std.types.NonEmptyStr,
+  controller: extdeps.bmc.endpoint.BmcControllerEndpoint { host: "192.0.2.9" as std.types.NonEmptyStr },
   host: "host-ba61f9",
   cipher_suite: Absent,
   release_proof_label: "second board SOL release",
 }
 
-test fn the_mtcollins1_sol_capture_subject_names_its_label_and_endpoint() -> Bool {
+test fn the_mtcollins1_sol_capture_subject_names_its_label_and_controller() -> Bool {
   let subject = gunbc.machine_intake.mtcollins1_boot_run.mtcollins1_sol_capture_subject
   subject.label == "mtcollins1 boot"
-    && subject.endpoint == gunbc.machine_intake.megarac_boot_diagnostic_bundle.megarac_ipmi_endpoint(row: gunbc.machine_intake.mtcollins1_boot_row.mtcollins1_boot_row_value)
+    && subject.controller == gunbc.machine_intake.mtcollins1_access_observation.mtcollins1_endpoint
+    && gunbc.machine_intake.megarac_boot_diagnostic_bundle.megarac_ipmi_endpoint_of_controller(controller: subject.controller) == gunbc.machine_intake.megarac_boot_diagnostic_bundle.megarac_ipmi_endpoint(row: gunbc.machine_intake.mtcollins1_boot_row.mtcollins1_boot_row_value)
+}
+
+test fn the_release_leg_carries_the_controllers_bare_host() -> Bool {
+  let own = gunbc.machine_intake.sol_capture.sol_deactivate_arguments(subject: gunbc.machine_intake.mtcollins1_boot_run.mtcollins1_sol_capture_subject, username: "u" as std.types.NonEmptyStr, password_file: "pf" as std.types.NonEmptyStr)
+  let second = gunbc.machine_intake.sol_capture.sol_deactivate_arguments(subject: witness_second_sol_capture_subject, username: "u" as std.types.NonEmptyStr, password_file: "pf" as std.types.NonEmptyStr)
+  own.bmc_host == gunbc.machine_intake.mtcollins1_access_observation.mtcollins1_endpoint.host
+    && own.bmc_host == gunbc.machine_intake.mtcollins1_boot_row.mtcollins1_boot_row_value.controller.host
+    && !string_contains(s: own.bmc_host as String, pattern: "ipmi lanplus")
+    && second.bmc_host == "192.0.2.9"
+    && !string_contains(s: second.bmc_host as String, pattern: "ipmi lanplus")
 }
 
 test fn a_live_foreign_sol_session_is_refused_under_either_subject_and_never_released() -> Bool {
@@ -1178,7 +1189,7 @@ test fn the_session_cause_of_a_refused_establishment_names_the_subjects_endpoint
   ) {
     gunbc.machine_intake.sol_capture.SolSessionRefused { cause: c } =>
       (match c {
-        gunbc.machine_intake.megarac_boot_diagnostic_bundle.BmcSessionUnestablished { endpoint: e, at: _, detail: _ } => e == witness_second_sol_capture_subject.endpoint
+        gunbc.machine_intake.megarac_boot_diagnostic_bundle.BmcSessionUnestablished { endpoint: e, at: _, detail: _ } => e == gunbc.machine_intake.megarac_boot_diagnostic_bundle.megarac_ipmi_endpoint_of_controller(controller: witness_second_sol_capture_subject.controller)
         _ => false })
         && string_contains(s: gunbc.machine_intake.megarac_boot_diagnostic_bundle.bmc_read_cause_text(cause: c), pattern: "192.0.2.9")
         && !string_contains(s: gunbc.machine_intake.megarac_boot_diagnostic_bundle.bmc_read_cause_text(cause: c), pattern: first_endpoint as String)

@@ -360,6 +360,15 @@ fn controller_writes_are_under_the_hold(route: std.types.List<v2.std.operation_r
   }
 }
 
+fn first_binding_text(route: std.types.List<v2.std.operation_realization.DispatchRecord>, name: String, binding: String) -> String {
+  match filter(route, r => operation_name(r: r) == name).first() {
+    Absent => ""
+    Present { value: r } => fold(r.invocation.bindings, init: "", f: fn(acc, b) {
+      if acc != "" { acc } else if b.name == binding { match b.value { std.operation_argv.InputText { text: t } => t std.operation_argv.InputTextList { items: _ } => "" } } else { "" }
+    })
+  }
+}
+
 fn first_ordinal(route: std.types.List<v2.std.operation_realization.DispatchRecord>, name: String) -> Int {
   match ordinals_where(route: route, keep: fn(r) { operation_name(r: r) == name }).first() { Present { value: o } => o Absent => 0 - 1 }
 }
@@ -388,6 +397,15 @@ fn outcome_reason(a: gunbc.machine_intake.mtcollins1_boot_run.MtCollins1BootAtte
 fn census_ended(a: gunbc.machine_intake.mtcollins1_boot_run.MtCollins1BootAttempt) -> Bool {
   match a.stage {
     gunbc.machine_intake.mtcollins1_boot_actuation_stage.ActuationCensusEnded { selection: _, smpro_power_on: _, smpro_census: _ } => true
+    _ => false
+  }
+}
+
+test fn the_release_leg_dispatches_sol_deactivate_once_to_the_bare_host() -> Bool {
+  match run_attempt(world: world_with_console(lines: console_of(capture: one_socket_census_capture, begin_after: 60, end_after: 240))) {
+    v2.std.witness_evaluation.WitnessReturned { value: _, route } =>
+      count_named(route: route, name: "diagnostic.ipmi.Tool.SolDeactivate") == 1
+        && first_binding_text(route: route, name: "diagnostic.ipmi.Tool.SolDeactivate", binding: "bmc_host") == gunbc.machine_intake.mtcollins1_access_observation.mtcollins1_endpoint.host as String
     _ => false
   }
 }

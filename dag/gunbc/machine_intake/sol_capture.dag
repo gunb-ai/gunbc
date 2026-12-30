@@ -2,10 +2,30 @@ module gunbc.machine_intake.sol_capture
 
 type SolCaptureSubject {
   label: String,
-  endpoint: std.types.NonEmptyStr,
+  controller: extdeps.bmc.endpoint.BmcControllerEndpoint,
   host: product.host_identity.HostIdentity,
   cipher_suite: extdeps.bmc.ipmi.IpmiCipherSuite?,
   release_proof_label: std.types.NonEmptyStr,
+}
+
+type SolDeactivateArguments {
+  bmc_host: std.types.NonEmptyStr,
+  username: std.types.NonEmptyStr,
+  password_file: std.types.NonEmptyStr,
+  retry_bound_retries: std.types.NonEmptyStr,
+  retry_bound_timeout: std.types.NonEmptyStr,
+  cipher_suite_argv: List<String>,
+}
+
+fn sol_deactivate_arguments(subject: SolCaptureSubject, username: std.types.NonEmptyStr, password_file: std.types.NonEmptyStr) -> SolDeactivateArguments {
+  SolDeactivateArguments {
+    bmc_host: subject.controller.host,
+    username: username,
+    password_file: password_file,
+    retry_bound_retries: extdeps.bmc.ipmi.ipmi_retry_bound_retries_word(bound: gunbc.machine_intake.bmc_read_policy.bmc_ipmi_retry_bound()),
+    retry_bound_timeout: extdeps.bmc.ipmi.ipmi_retry_bound_timeout_word(bound: gunbc.machine_intake.bmc_read_policy.bmc_ipmi_retry_bound()),
+    cipher_suite_argv: extdeps.bmc.ipmi.ipmi_cipher_suite_argv(suite: subject.cipher_suite),
+  }
 }
 
 data sol_client_suffix: String = ".client"
@@ -171,7 +191,7 @@ fn sol_establishment_failure(subject: SolCaptureSubject, collector: SolCollector
     match extdeps.bmc.ipmi.ipmitool_sol_activate_refusal(output: client_diagnostics) {
       std.optional.Present { value: r } => SolActivateRefused { refusal: r }
       std.optional.Absent =>
-        match gunbc.machine_intake.megarac_boot_diagnostic_bundle.bmc_ipmitool_session_cause(endpoint: subject.endpoint, at: at, stderr: client_diagnostics) {
+        match gunbc.machine_intake.megarac_boot_diagnostic_bundle.bmc_ipmitool_session_cause(endpoint: gunbc.machine_intake.megarac_boot_diagnostic_bundle.megarac_ipmi_endpoint_of_controller(controller: subject.controller), at: at, stderr: client_diagnostics) {
           std.optional.Present { value: c } => SolSessionRefused { cause: c }
           std.optional.Absent => SolCollectorLeftUnexplained { collector: collector, last_line: last_nonempty_line(s: client_diagnostics) }
         }
@@ -302,11 +322,12 @@ fn sol_release(
     std.optional.Present { value: _ } => return false
     std.optional.Absent => {}
   }
+  let a = sol_deactivate_arguments(subject: subject, username: username, password_file: password_file)
   dropped = extdeps.bmc.ipmi.diagnostic.ipmi.Tool.SolDeactivate(
-    bmc_host: subject.endpoint,
-    username: username,
-    password_file: password_file,
-    retry_bound_retries: extdeps.bmc.ipmi.ipmi_retry_bound_retries_word(bound: gunbc.machine_intake.bmc_read_policy.bmc_ipmi_retry_bound()), retry_bound_timeout: extdeps.bmc.ipmi.ipmi_retry_bound_timeout_word(bound: gunbc.machine_intake.bmc_read_policy.bmc_ipmi_retry_bound()), cipher_suite_argv: extdeps.bmc.ipmi.ipmi_cipher_suite_argv(suite: subject.cipher_suite),
+    bmc_host: a.bmc_host,
+    username: a.username,
+    password_file: a.password_file,
+    retry_bound_retries: a.retry_bound_retries, retry_bound_timeout: a.retry_bound_timeout, cipher_suite_argv: a.cipher_suite_argv,
   )
   dropped.success
 }
