@@ -391,7 +391,7 @@ fn roadmap_event_append_after_no_operation_receipt(
     EventsReadRefused { identity: _, step, reason } => EventAppendRefused { id: env.id, step: step, reason: reason }
     EventsRead { identity: _, envelopes } => if any(envelopes, existing => existing.id == env.id) { EventAlreadyPresent { id: env.id } }
       else { match gunbc.roadmap.operator_attestation.decision(mode: mode, notes: notes, events: envelopes, event: event) {
-      gunbc.roadmap.operator_attestation.OperatorRefused { reason: why } => EventAppendRefused { id: env.id, step: "attestation", reason: why }
+      gunbc.roadmap.operator_attestation.OperatorRefused { reason: why } => if !roadmap_event_parent_admitted(event: event, envelopes: envelopes) { roadmap_event_parent_refused(env: env) } else { EventAppendRefused { id: env.id, step: "attestation", reason: why } }
       gunbc.roadmap.operator_attestation.OperatorAdmitted => roadmap_event_publish_if_parent_admitted(
         layout: layout, event: event, env: env, operation: operation, receipt_path: receipt_path,
         expected_commit: expected_commit, envelopes: envelopes)
@@ -574,8 +574,12 @@ fn roadmap_event_publish_if_parent_admitted(
   envelopes: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>,
 ) -> RoadmapEventAppend {
   if !roadmap_event_parent_admitted(event: event, envelopes: envelopes) {
-    EventAppendRefused { id: env.id, step: "revision-conflict", reason: "expected issue revision does not match the committed issue head" }
+    roadmap_event_parent_refused(env: env)
   } else { roadmap_event_publish_private(layout: layout, env: env, operation: operation, receipt_path: receipt_path, expected_commit: expected_commit) }
+}
+
+fn roadmap_event_parent_refused(env: gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope) -> RoadmapEventAppend {
+  EventAppendRefused { id: env.id, step: "revision-conflict", reason: "expected issue revision does not match the committed issue head" }
 }
 
 fn roadmap_event_parent_admitted(event: gunbc.roadmap.roadmap_event_log.RoadmapEvent, envelopes: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>) -> Bool {

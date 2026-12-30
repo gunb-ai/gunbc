@@ -49,6 +49,57 @@ fn merged(url: String) -> gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope {
       merged_at: "2026-12-11T09:00:00Z" as std.types.NonEmptyStr, merge_sha: "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678" as std.types.NonEmptyStr } })
 }
 
+fn step_event(action: String, members: std.types.List<extdeps.languages.json.emit.JsonKeyValue>) -> gunbc.roadmap.roadmap_event_log.RoadmapEventKind {
+  gunbc.roadmap.roadmap_event_log.PieceTransition { action: action as std.types.NonEmptyStr, payload: extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object(members: members)) as std.types.NonEmptyStr }
+}
+
+fn delivery_event(url: String, commit: String) -> gunbc.roadmap.roadmap_event_log.RoadmapEventKind {
+  gunbc.roadmap.roadmap_event_log.PullRequestMergedEvent { merge: gunbc.roadmap.roadmap_event_log.PullRequestMergeEvidence {
+    pr_url: url as std.types.NonEmptyStr, head_sha: "0123456789abcdef0123456789abcdef01234567" as std.types.NonEmptyStr,
+    merged_at: "2026-12-11T09:00:00Z" as std.types.NonEmptyStr, merge_sha: commit as std.types.NonEmptyStr } }
+}
+
+fn frozen_event(name: String, digest: String) -> gunbc.roadmap.roadmap_event_log.RoadmapEventKind {
+  step_event(action: "piece_backlog", members: [gunbc.roadmap.piece_history.string_member(key: "name", value: name), gunbc.roadmap.piece_history.string_member(key: "requirements_digest", value: digest)])
+}
+
+fn referral_steps(sequence: Int, judged: std.types.List<String>) -> std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventKind> {
+  [step_event(action: "piece_finished", members: [gunbc.roadmap.piece_history.integer_member(key: "sequence", n: sequence), gunbc.roadmap.piece_history.integer_member(key: "last_merge", n: 70 + sequence), gunbc.roadmap.piece_history.list_member(key: "merges", values: judged)]),
+    step_event(action: "piece_judging", members: [gunbc.roadmap.piece_history.string_member(key: "token", value: join(["t", to_string(value: sequence)], ""))]),
+    step_event(action: "piece_cannot_tell", members: [gunbc.roadmap.piece_history.list_member(key: "missing", values: ["no result"])])]
+}
+
+data merge_one: String = "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678"
+data merge_two: String = "b1b2c3d4e5f60718293a4b5c6d7e8f9012345678"
+
+fn referred_on(digest: String, deliveries: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventKind>, judged: std.types.List<String>) -> std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope> {
+  fold(concat(concat([frozen_event(name: "n", digest: digest)], deliveries), referral_steps(sequence: 4, judged: judged)), init: [test.claim.roadmap.acceptance_before_starts_witness.claimed()], f: (acc, kind) => match acc.first() {
+    Present { value: last } => concat([test.claim.roadmap.acceptance_before_starts_witness.after(previous: last, kind: kind, at: "2026-12-11T09:01:00Z")], acc)
+    Absent => acc
+  })
+}
+
+fn note_digest() -> String { gunbc.roadmap.operator_attestation.digest_text(receipt: attested(note: "I used it", by: operator_ref())) }
+
+test fn a_note_holds_for_the_requirements_and_the_deliveries_that_were_judged() -> Bool {
+  let other = "https://github.com/briansrls/gunbc/pull/1"
+  let answer = fn(digest, deliveries, judged) { refused(mode: gunbc.roadmap.piece_switch.AcceptorDecidesVerdicts, events: referred_on(digest: digest, deliveries: deliveries, judged: judged), event: attestation(note: "I used it", by: operator_ref())) }
+  let mine = [delivery_event(url: delivered, commit: merge_one)]
+  [answer(note_digest(), mine, [merge_one]),
+    answer("another digest", mine, [merge_one]),
+    answer(note_digest(), [delivery_event(url: other, commit: merge_two)], [merge_two]),
+    answer(note_digest(), concat(mine, [delivery_event(url: other, commit: merge_two)]), [merge_two]),
+    answer(note_digest(), [], [])] == [false, true, true, true, true]
+}
+
+test fn a_change_that_overtakes_a_note_answers_as_an_outdated_page() -> Bool {
+  map(["revision-conflict", "operation-conflict", "attestation", "snapshot"], s => match gunbc.roadmap.roadmap_operator_acceptance.roadmap_operator_close_append_refusal(step: s, reason: "why") {
+    gunbc.roadmap.roadmap_operator_acceptance.CloseStaleHead => "outdated"
+    gunbc.roadmap.roadmap_operator_acceptance.CloseAttestationRefused { reason: _ } => "refused"
+    _ => "failed"
+  }) == ["outdated", "outdated", "refused", "failed"]
+}
+
 test fn only_the_operator_accepts_with_a_note() -> Bool {
   let mode = gunbc.roadmap.piece_switch.WorkspaceDecides
   !refused(mode: mode, events: [], event: attestation(note: "I used it", by: operator_ref()))
@@ -60,7 +111,7 @@ test fn the_operator_decides_only_what_the_acceptor_referred() -> Bool {
   let event = attestation(note: "I used it", by: operator_ref())
   let mode = gunbc.roadmap.piece_switch.AcceptorDecidesVerdicts
   map(["piece_started", "piece_finished", "piece_judging", "piece_rejected"], a => refused(mode: mode, events: piece_in(action: a), event: event)) == [true, true, true, true]
-    && !refused(mode: mode, events: piece_in(action: "piece_cannot_tell"), event: event)
+    && !refused(mode: mode, events: referred_on(digest: note_digest(), deliveries: [delivery_event(url: delivered, commit: merge_one)], judged: [merge_one]), event: event)
 }
 
 test fn a_note_reaches_the_log_while_tested_verdicts_stay_reserved() -> Bool {
