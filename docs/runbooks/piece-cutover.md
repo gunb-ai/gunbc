@@ -12,8 +12,8 @@ The lab judges finished pieces itself. A timer runs one pass at a time from curr
 | `AcceptorDecidesVerdicts` | the acceptor | people |
 | `AcceptorDecidesVerdictsAndStarts` | the acceptor | the acceptor |
 
-- Turning it on takes two steps: merge the mode change, then update the lab with `instance_release_move`. Its confirm step installs the timer. An update does not wait for a running pass.
-- Turning it off takes one: merge the mode change. Each new pass reads it from main and stops. The next lab update removes the timer.
+- Turning it on takes three steps: merge the mode change, update every other instance that writes the event log (production), then update the lab with `instance_release_move`. The lab comes last: its confirm step installs the timer, and until an instance is updated it still records verdicts people give it. An update does not wait for a running pass.
+- Turning it off takes one: merge the mode change. Each new pass reads it from main and stops. That stops the judge only: people can give verdicts again on an instance once it has been updated. The next lab update removes the timer.
 - A pass that is already running finishes. To stop it at once, stop the acceptor's timer and service on the lab.
 
 ## Before turning it on
@@ -28,6 +28,11 @@ The lab judges finished pieces itself. A timer runs one pass at a time from curr
    `since` covers every merge still to be judged. `exempt` holds PR numbers with exact heads that are not judged. `backlog` holds piece lines the operator confirmed for older PRs, with number and head.
 3. The recording trial below has passed.
 4. The operator has approved turning it on.
+5. Before the lab is updated: every other instance that writes the event log runs a release with this mode. Its `/healthz` must name the intended revision; `/readyz` describes the snapshot it serves.
+
+## What reaches the operator
+
+A piece ends as "cannot tell" when it names an approval or its evidence leaves the question open. The operator, and nobody else, can then send it back with a reason or have it checked again. Accepting it on a note is a third answer, off while `gunbc.roadmap.piece_switch.notes_admitted` is false; until then such a piece waits.
 
 ## Recording trial
 
