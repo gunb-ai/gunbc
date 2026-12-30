@@ -57,13 +57,13 @@ fn w_build_hex(m: gunbc.compute.work_provider_local.SubjectManifests) -> std.typ
   }
 }
 
-fn w_miss_standing(m: gunbc.compute.work_provider_local.SubjectManifests) -> gunbc.compute.restricted_compile_serve.RestrictedCompilerStanding {
+fn w_miss(m: gunbc.compute.work_provider_local.SubjectManifests) -> gunbc.compute.prerequisites.Lookup<gunbc.compute.restricted_compile_serve.RestrictedCompiler> {
   let request = gunbc.compute.restricted_compile_serve.restricted_compile_compiler_request(subject: w_subject(manifest: w_build_manifest_of(m: m), tree: w_tree_a), build_manifest: w_build_manifest_of(m: m), toolchain: w_toolchain())
-  gunbc.compute.restricted_compile_serve.restricted_compile_compiler_standing(resolution: gunbc.compute.restricted_compile_serve.restricted_compile_compiler_resolution(
+  gunbc.compute.restricted_compile_serve.restricted_compile_compiler_resolution(
     read: gunbc.compute.work_provider_local.compute_dependency_decide(read: extdeps.realization.materialization_store_local.LocalStorePartsLookup { lookup: std.materialization_object.StoreLookupMiss { key: std.materialization_provider.request_key(req: request) }, parts: [] }),
     identity: w_compiler_identity(m: m, tree: w_tree_a),
     build_manifest: w_build_manifest_of(m: m),
-  ))
+  )
 }
 
 fn w_build_manifest_of(m: gunbc.compute.work_provider_local.SubjectManifests) -> std.content_hash.Sha256Digest {
@@ -73,8 +73,19 @@ fn w_build_manifest_of(m: gunbc.compute.work_provider_local.SubjectManifests) ->
   }
 }
 
-fn w_cargo_builds(standing: gunbc.compute.restricted_compile_serve.RestrictedCompilerStanding, m: gunbc.compute.work_provider_local.SubjectManifests) -> Int {
-  gunbc.compute.restricted_compile_serve.restricted_compile_cargo_builds_planned(plan: gunbc.compute.restricted_compile_serve.restricted_compile_compiler_plan(runs_gunbc: true, standing: standing), build_manifest_hex: w_build_hex(m: m))
+fn w_after_lookup(lookup: gunbc.compute.prerequisites.Lookup<gunbc.compute.restricted_compile_serve.RestrictedCompiler>, key: String) -> v2.std.demand_engine.DemandEngine<gunbc.compute.restricted_compile_serve.RestrictedCompiler> {
+  let input = gunbc.compute.prerequisites.product_id(key: key)
+  let empty: v2.std.demand_engine.DemandEngine<gunbc.compute.restricted_compile_serve.RestrictedCompiler> = v2.std.demand_engine.demand_engine_empty()
+  let needs = [gunbc.compute.prerequisites.work_need(key: "compile", inputs: [input]), gunbc.compute.prerequisites.work_need(key: "test", inputs: [input])]
+  gunbc.compute.prerequisites.resolve(engine: gunbc.compute.prerequisites.plan(empty: empty, needs: needs), id: input, lookup: lookup)
+}
+
+fn w_restored(key: String) -> Bool {
+  let input = gunbc.compute.prerequisites.product_id(key: key)
+  let empty: v2.std.demand_engine.DemandEngine<String> = v2.std.demand_engine.demand_engine_empty()
+  let needs = [gunbc.compute.prerequisites.work_need(key: "compile", inputs: [input]), gunbc.compute.prerequisites.work_need(key: "test", inputs: [input])]
+  let loaded = gunbc.compute.prerequisites.resolve(engine: gunbc.compute.prerequisites.plan(empty: empty, needs: needs), id: input, lookup: gunbc.compute.prerequisites.Restored { product: "verified" })
+  gunbc.compute.prerequisites.batch_ready(engine: loaded, needs: needs) && count(loaded.ready) == 2 && loaded.in_flight == 0
 }
 
 test fn a_plan_only_edit_keys_the_same_compiler_and_starts_no_cargo_build() -> Bool {
@@ -83,8 +94,7 @@ test fn a_plan_only_edit_keys_the_same_compiler_and_starts_no_cargo_build() -> B
   w_operation_identity(m: before, tree: w_tree_a) != w_operation_identity(m: after, tree: w_tree_b)
     && w_compiler_identity(m: before, tree: w_tree_a) == w_compiler_identity(m: after, tree: w_tree_b)
     && !starts_with(s: w_compiler_identity(m: before, tree: w_tree_a), prefix: "refused")
-    && w_cargo_builds(standing: gunbc.compute.restricted_compile_serve.CompilerStandingStored, m: after) == 0
-    && gunbc.compute.restricted_compile_serve.restricted_compile_plan_connections(plan: gunbc.compute.restricted_compile_serve.restricted_compile_compiler_plan(runs_gunbc: true, standing: gunbc.compute.restricted_compile_serve.CompilerStandingStored)) == [gunbc.compute.restricted_compile_units.OperationConnection]
+    && w_restored(key: w_compiler_identity(m: after, tree: w_tree_b))
 }
 
 test fn a_build_slice_edit_builds_exactly_once_and_its_next_request_is_served() -> Bool {
@@ -93,10 +103,8 @@ test fn a_build_slice_edit_builds_exactly_once_and_its_next_request_is_served() 
   let other_lock = w_manifests(lock: "9", seed: "b", plan: "c", claim: "d")
   w_compiler_identity(m: before, tree: w_tree_a) != w_compiler_identity(m: after, tree: w_tree_a)
     && w_compiler_identity(m: before, tree: w_tree_a) != w_compiler_identity(m: other_lock, tree: w_tree_a)
-    && w_cargo_builds(standing: w_miss_standing(m: after), m: after) == 1
-    && gunbc.compute.restricted_compile_serve.restricted_compile_plan_connections(plan: gunbc.compute.restricted_compile_serve.restricted_compile_compiler_plan(runs_gunbc: true, standing: w_miss_standing(m: after)))
-      == [gunbc.compute.restricted_compile_units.CompilerBuildConnection, gunbc.compute.restricted_compile_units.OperationConnection]
-    && w_cargo_builds(standing: gunbc.compute.restricted_compile_serve.CompilerStandingStored, m: after) == 0
+    && w_after_lookup(lookup: w_miss(m: after), key: w_compiler_identity(m: after, tree: w_tree_a)).ready == [gunbc.compute.prerequisites.product_id(key: w_compiler_identity(m: after, tree: w_tree_a))]
+    && w_restored(key: w_compiler_identity(m: after, tree: w_tree_a))
 }
 
 test fn five_claim_modules_over_one_build_slice_name_one_compiler() -> Bool {
@@ -114,10 +122,10 @@ test fn a_corrupt_or_unreadable_stored_compiler_refuses_typed_and_starts_no_buil
     read: gunbc.compute.work_provider_local.compute_dependency_decide(read: extdeps.realization.materialization_store_local.LocalStorePartsLookup { lookup: std.materialization_object.StoreLookupRefused { key: k, refusal: std.materialization_object.StoreLookupObjectMalformed { cause: "tampered" } }, parts: [] }),
     identity: identity, build_manifest: w_build_manifest_of(m: m))
   let unreadable = gunbc.compute.restricted_compile_serve.restricted_compile_compiler_resolution(read: gunbc.compute.work_provider_local.ComputeDependencyRefused { detail: "the store could not be opened" }, identity: identity, build_manifest: w_build_manifest_of(m: m))
-  (match corrupt { gunbc.compute.restricted_compile_serve.RestrictedCompilerRefused { detail } => string_contains(s: detail, pattern: "tampered") && string_contains(s: detail, pattern: identity) && string_contains(s: detail, pattern: "not rebuilt")  _ => false })
-    && (match unreadable { gunbc.compute.restricted_compile_serve.RestrictedCompilerRefused { detail } => string_contains(s: detail, pattern: "could not be opened")  _ => false })
-    && count(gunbc.compute.restricted_compile_serve.restricted_compile_plan_connections(plan: gunbc.compute.restricted_compile_serve.restricted_compile_compiler_plan(runs_gunbc: true, standing: gunbc.compute.restricted_compile_serve.restricted_compile_compiler_standing(resolution: corrupt)))) == 0
-    && w_cargo_builds(standing: gunbc.compute.restricted_compile_serve.restricted_compile_compiler_standing(resolution: unreadable), m: m) == 0
+  (match corrupt { gunbc.compute.prerequisites.Refused { detail } => string_contains(s: detail, pattern: "tampered") && string_contains(s: detail, pattern: identity) && string_contains(s: detail, pattern: "not rebuilt")  _ => false })
+    && (match unreadable { gunbc.compute.prerequisites.Refused { detail } => string_contains(s: detail, pattern: "could not be opened")  _ => false })
+    && count(w_after_lookup(lookup: corrupt, key: identity).ready) == 0
+    && count(w_after_lookup(lookup: unreadable, key: identity).ready) == 0
 }
 
 test fn the_compiler_build_is_handed_only_build_slice_members_and_the_request_files() -> Bool {
@@ -220,4 +228,64 @@ test fn the_two_connections_share_the_seats_command_time() -> Bool {
     && gunbc.compute.restricted_compile_units.restricted_compile_connection_slow_commands(connection: gunbc.compute.restricted_compile_units.CompilerBuildConnection)
       + gunbc.compute.restricted_compile_units.restricted_compile_connection_slow_commands(connection: gunbc.compute.restricted_compile_units.OperationConnection)
       == gunbc.compute.compute_seat_term.restricted_compile_slow_commands
+}
+
+fn w_mixed_needs(input: std.judgment_contract.DemandIdentity) -> std.types.List<gunbc.compute.prerequisites.Requirement> {
+  let m = w_manifests(lock: "a", seed: "b", plan: "c", claim: "d")
+  let subject = w_subject(manifest: w_build_manifest_of(m: m), tree: w_tree_a)
+  let entry = w_claim_file as std.types.FilePath
+  let op = gunbc.compute.work_request.CompileEntry { entry: entry }
+  let request = std.materialization_provider.ComputeWorkRequest { subject: subject, operation: op, toolchain: w_toolchain(), isolation: gunbc.compute.work_provider_local.compute_shared_os_isolation }
+  let compile = gunbc.compute.restricted_compile_serve.RestrictedCompileEntryRun { entry: entry, subject: subject, op: op, identity: "compile", request: request, compiler: gunbc.compute.restricted_compile_serve.CompilerUnnamed }
+  let member = gunbc.compute.restricted_compile_serve.RestrictedClaimRunMember {
+    entry: w_claim_file, identity: "test", labels: ["//test/claim/some_witness:held"],
+    op: gunbc.compute.work_request.RunClaims { entry: entry, functions: "held" as std.types.NonEmptyStr, hermetic: true, window: none },
+  }
+  let claims = gunbc.compute.restricted_compile_serve.RestrictedClaimRunSet { subject: subject, toolchain: w_toolchain(), identity: "pack", members: [member], attached: [], compiler: gunbc.compute.restricted_compile_serve.CompilerUnnamed }
+  let row = gunbc.compute.declared_operation_key.ClippyAllTargets {}
+  let declared = gunbc.compute.work_request.RunDeclared { row: row }
+  let independent = gunbc.compute.restricted_compile_serve.RestrictedDeclaredRun {
+    row: row, subject: subject, op: declared, identity: "independent",
+    request: std.materialization_provider.ComputeWorkRequest { subject: subject, operation: declared, toolchain: w_toolchain(), isolation: gunbc.compute.work_provider_local.compute_shared_os_isolation },
+  }
+  flat_map([compile, claims, independent], r => gunbc.compute.restricted_compile_serve.restricted_compile_needs(run: r, input: input))
+}
+
+test fn a_late_claim_attaches_to_the_running_compile_prerequisite_without_a_seat() -> Bool {
+  let input = gunbc.compute.prerequisites.product_id(key: "same-build")
+  let empty: v2.std.demand_engine.DemandEngine<String> = v2.std.demand_engine.demand_engine_empty()
+  let needs = w_mixed_needs(input: input)
+  let initial = gunbc.compute.prerequisites.plan(empty: empty, needs: needs |> take(n: 1))
+  let started = v2.std.demand_engine.demand_engine_settle(e: initial, id: input, state: v2.std.demand_engine.DemandRunning)
+  let joined = gunbc.compute.prerequisites.plan(empty: started, needs: needs |> skip(n: 1))
+  let unrelated = gunbc.compute.prerequisites.work_need(key: "independent", inputs: [])
+  let finished = gunbc.compute.prerequisites.finish(engine: joined, id: input, result: std.optional.Present { value: "verified" })
+  let failed = gunbc.compute.prerequisites.finish(engine: joined, id: input, result: none)
+  let late = gunbc.compute.prerequisites.finish(engine: failed, id: input, result: std.optional.Present { value: "stale" })
+  initial.ready == [input] && count(joined.entry_order) == 4 && joined.in_flight == 1
+    && joined.ready == [unrelated.consumer]
+    && gunbc.compute.prerequisites.next(engine: joined, seats: 1) == none
+    && gunbc.compute.prerequisites.next(engine: joined, seats: 2) == std.optional.Present { value: unrelated.consumer }
+    && (match v2.std.demand_engine.demand_engine_entry(e: joined, id: input) {
+      std.optional.Present { value: producer } => producer.attachments == 1 && producer.seat_held
+      _ => false
+    })
+    && gunbc.compute.prerequisites.batch_ready(engine: finished, needs: needs) && finished.in_flight == 0
+    && failed.ready == [unrelated.consumer] && failed.in_flight == 0
+    && count(v2.std.demand_engine.demand_engine_all_entries(e: failed) |> filter(e => v2.std.demand_engine.demand_state_is_blocked(s: e.state))) == 2
+    && late.ready == failed.ready && gunbc.compute.prerequisites.available(engine: late, id: input) == none
+}
+
+test fn a_changed_compiler_input_cannot_release_the_other_builds_consumers() -> Bool {
+  let a = gunbc.compute.prerequisites.product_id(key: w_compiler_identity(m: w_manifests(lock: "a", seed: "b", plan: "c", claim: "d"), tree: w_tree_a))
+  let b = gunbc.compute.prerequisites.product_id(key: w_compiler_identity(m: w_manifests(lock: "a", seed: "f", plan: "c", claim: "d"), tree: w_tree_a))
+  let first_need = gunbc.compute.prerequisites.work_need(key: "first", inputs: [a])
+  let second_need = gunbc.compute.prerequisites.work_need(key: "second", inputs: [b])
+  let empty: v2.std.demand_engine.DemandEngine<String> = v2.std.demand_engine.demand_engine_empty()
+  let graph = gunbc.compute.prerequisites.plan(empty: empty, needs: [first_need, second_need])
+  let warm = gunbc.compute.prerequisites.resolve(engine: graph, id: a, lookup: gunbc.compute.prerequisites.Restored { product: "first binary" })
+  count(graph.ready) == 2 && count(warm.ready) == 2
+    && gunbc.compute.prerequisites.ready(engine: warm, id: first_need.consumer)
+    && gunbc.compute.prerequisites.ready(engine: warm, id: b)
+    && !gunbc.compute.prerequisites.ready(engine: warm, id: second_need.consumer)
 }

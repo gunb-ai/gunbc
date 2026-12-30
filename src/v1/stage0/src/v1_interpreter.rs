@@ -2215,21 +2215,6 @@ pub enum InterpError {
         declared: usize,
         defects: Vec<(String, crate::coproduct_reflection::PoolRootDefect)>,
     },
-    /// A keyed declaration read could not look at a file the asked key DERIVES — the file that
-    /// carries the module the name is spelled from.
-    ///
-    /// Its own variant, not a `TypeError`: the file and the parse's reason are the refusal's whole
-    /// content, and a sentence cannot be told apart from any other type error by a caller or a
-    /// witness classifier (`PoolRootContributesNothing` above states the same law one layer up).
-    /// Before this variant existed the failure was not even a refusal: the unparseable file
-    /// contributed no rows and the read answered from the files it did read — a silent miss, the
-    /// zero an absent declaration also produces (DESIGN: fail_closed).
-    ///
-    /// The variant CARRIES the classification as a type; `Display` renders it through
-    /// `decl_facts_keyed_refusal_sentence`, the one direction that cannot lose the file or the why.
-    DeclFactsKeyedReadRefused {
-        refusal: crate::coproduct_reflection::DeclFactsKeyedRefusal,
-    },
     PatternMatchFailure {
         found: String,
     },
@@ -2596,13 +2581,6 @@ impl fmt::Display for InterpError {
                     crate::coproduct_reflection::pool_root_refusal_message(
                         defects, *declared, caller
                     )
-                )
-            }
-            InterpError::DeclFactsKeyedReadRefused { refusal } => {
-                write!(
-                    f,
-                    "{}",
-                    crate::coproduct_reflection::decl_facts_keyed_refusal_sentence(refusal)
                 )
             }
             InterpError::PatternMatchFailure { found } => {
@@ -5940,14 +5918,18 @@ service pc.Probe {
             cross_claim_pure_memo_counts, cross_claim_pure_memo_serves, evaluator_steps,
             shared_artifact_fill_eval_steps,
         };
-        use crate::cli_run::{run_claim_measured, ClaimOutcome};
+        use crate::cli_run::{run_claim_measured_at, ClaimOutcome};
         super::clear_cross_claim_pure_memos();
         let (_graph, ctx) = share_fixture_ctx();
         let (stores0, _) = cross_claim_pure_memo_counts();
         let serves0 = cross_claim_pure_memo_serves();
         let steps0 = evaluator_steps();
         let fill0 = shared_artifact_fill_eval_steps();
-        let (outcome_first, receipt_first) = run_claim_measured(&ctx, "fixture.claims.claim_first");
+        let (outcome_first, receipt_first) = run_claim_measured_at(
+            &ctx,
+            "fixture.claims.claim_first",
+            "fixture.claims.claim_first",
+        );
         let steps1 = evaluator_steps();
         let fill1 = shared_artifact_fill_eval_steps();
         let (stores1, _) = cross_claim_pure_memo_counts();
@@ -5965,8 +5947,11 @@ service pc.Probe {
             receipt_first.eval_steps,
             steps1 - steps0
         );
-        let (outcome_second, receipt_second) =
-            run_claim_measured(&ctx, "fixture.claims.claim_second");
+        let (outcome_second, receipt_second) = run_claim_measured_at(
+            &ctx,
+            "fixture.claims.claim_second",
+            "fixture.claims.claim_second",
+        );
         let steps2 = evaluator_steps();
         let fill2 = shared_artifact_fill_eval_steps();
         let (stores2, _) = cross_claim_pure_memo_counts();
@@ -5995,19 +5980,27 @@ service pc.Probe {
             cross_claim_pure_memo_counts, cross_claim_pure_memo_serves, evaluator_steps,
             shared_artifact_fill_eval_steps,
         };
-        use crate::cli_run::{run_claim_measured, ClaimOutcome};
+        use crate::cli_run::{run_claim_measured_at, ClaimOutcome};
         super::clear_cross_claim_pure_memos();
         let (_graph_a, ctx_a) = share_fixture_ctx();
         let (_graph_b, ctx_b) = share_fixture_ctx();
         let (stores_a, _) = cross_claim_pure_memo_counts();
-        let (outcome_a, _) = run_claim_measured(&ctx_a, "fixture.claims.claim_first");
+        let (outcome_a, _) = run_claim_measured_at(
+            &ctx_a,
+            "fixture.claims.claim_first",
+            "fixture.claims.claim_first",
+        );
         assert!(matches!(outcome_a, ClaimOutcome::Pass), "{outcome_a:?}");
         let (stores_b, _) = cross_claim_pure_memo_counts();
         assert_eq!(stores_b, stores_a + 1);
         let steps0 = evaluator_steps();
         let fill0 = shared_artifact_fill_eval_steps();
         let serves0 = cross_claim_pure_memo_serves();
-        let (outcome_b, receipt_b) = run_claim_measured(&ctx_b, "fixture.claims.claim_first");
+        let (outcome_b, receipt_b) = run_claim_measured_at(
+            &ctx_b,
+            "fixture.claims.claim_first",
+            "fixture.claims.claim_first",
+        );
         let steps1 = evaluator_steps();
         let fill1 = shared_artifact_fill_eval_steps();
         let (stores_c, _) = cross_claim_pure_memo_counts();
@@ -7246,7 +7239,7 @@ pub struct InterpContext {
     /// Entry identity the armed budget belongs to, so the neutral `EvaluationBudgetExceeded`
     /// can name what crossed rather than leaving the caller to infer it.
     budget_entry: std::cell::RefCell<Option<String>>,
-    // Lane-level budget: when set, run_claim_measured re-arms the deadline per witness.
+    // Lane-level budget: when set, run_claim_measured_at re-arms the deadline per witness.
     witness_eval_budget_ms: std::cell::Cell<Option<u64>>,
     // Whole-receipt wall budget for Wet self-host receipts (emit+cargo subprocess I/O included).
     witness_wall_budget_ms: std::cell::Cell<Option<u64>>,
@@ -8031,19 +8024,6 @@ pub fn declared_parameter_type_exprs(
     )
 }
 
-pub fn eval_data_item_value(ctx: &InterpContext, item_name: &str) -> InterpResult<Option<Value>> {
-    let Some(node) = ctx.lookup_fn(item_name) else {
-        return Ok(None);
-    };
-    if item_kind(node.clone()) != ItemKind::DataItem {
-        return Ok(None);
-    }
-    let Some(body) = node.body.as_ref() else {
-        return Ok(None);
-    };
-    Ok(Some(eval_expr(body, &Env::empty(), ctx)?))
-}
-
 thread_local! {
     static CALL_DEPTH: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
 }
@@ -8168,18 +8148,14 @@ const TAIL_ITERATION_LIMIT: u32 = CALL_DEPTH_LIMIT;
 enum TailIdent {
     /// A named fn activation, keyed by its declaration node pointer.
     Fn(usize),
-    /// A closure application, keyed by (body node, closure capture env) pointers.
-    Clos(usize, usize),
-}
-
-enum TailArgs {
-    Named(Vec<(Option<String>, Value)>),
-    Positional(Vec<Value>),
+    /// A closure shields the enclosing named activation from a tail transfer.
+    Closure,
+    DeclarationValue,
 }
 
 struct TailCapture {
     ident: TailIdent,
-    taken: std::cell::RefCell<Option<TailArgs>>,
+    taken: Option<Vec<(Option<String>, Value)>>,
 }
 
 thread_local! {
@@ -8220,10 +8196,10 @@ fn tail_capture_matches_last(ident: TailIdent) -> bool {
     TAIL_CAPTURES.with(|c| c.borrow().last().is_some_and(|cap| cap.ident == ident))
 }
 
-fn tail_capture_record_last(args: TailArgs) {
+fn tail_capture_record_last(args: Vec<(Option<String>, Value)>) {
     TAIL_CAPTURES.with(|c| {
-        if let Some(cap) = c.borrow().last() {
-            *cap.taken.borrow_mut() = Some(args);
+        if let Some(cap) = c.borrow_mut().last_mut() {
+            cap.taken = Some(args);
         }
     });
 }
@@ -8234,6 +8210,41 @@ fn eval_tail_expr(node: &Rc<Node>, env: &Rc<Env>, ctx: &InterpContext) -> Interp
     let r = eval_expr(node, env, ctx);
     TAIL_ARMED.with(|a| a.set(prev));
     r
+}
+
+fn eval_branch_expr(
+    node: &Rc<Node>,
+    env: &Rc<Env>,
+    ctx: &InterpContext,
+    tail: bool,
+) -> InterpResult<Value> {
+    if tail {
+        eval_tail_expr(node, env, ctx)
+    } else {
+        eval_expr(node, env, ctx)
+    }
+}
+
+/// Evaluate a declaration body with its own return and tail-call boundary.
+pub fn eval_declaration_expr(
+    node: &Rc<Node>,
+    env: &Rc<Env>,
+    ctx: &InterpContext,
+) -> InterpResult<Value> {
+    TAIL_CAPTURES.with(|c| {
+        c.borrow_mut().push(TailCapture {
+            ident: TailIdent::DeclarationValue,
+            taken: None,
+        })
+    });
+    let evaluated = eval_expr(node, env, ctx);
+    TAIL_CAPTURES.with(|c| {
+        c.borrow_mut().pop();
+    });
+    match evaluated {
+        Err(InterpError::EarlyReturn { value }) => Ok(value.0),
+        other => other,
+    }
 }
 
 fn call_function(
@@ -8255,7 +8266,7 @@ fn call_function(
     TAIL_CAPTURES.with(|c| {
         c.borrow_mut().push(TailCapture {
             ident: TailIdent::Fn(Rc::as_ptr(fn_node) as usize),
-            taken: std::cell::RefCell::new(None),
+            taken: None,
         })
     });
     let mut current_args: Vec<(Option<String>, Value)> = args.to_vec();
@@ -8264,16 +8275,10 @@ fn call_function(
         match call_function_guarded(ctx, fn_node, &current_args, env, depth) {
             Ok(value) => {
                 let next = TAIL_CAPTURES.with(|c| {
-                    c.borrow().last().and_then(|cap| {
-                        if cap.ident == TailIdent::Fn(Rc::as_ptr(fn_node) as usize) {
-                            match cap.taken.borrow_mut().take() {
-                                Some(TailArgs::Named(next)) => Some(next),
-                                _ => None,
-                            }
-                        } else {
-                            None
-                        }
-                    })
+                    c.borrow_mut()
+                        .last_mut()
+                        .filter(|cap| cap.ident == TailIdent::Fn(Rc::as_ptr(fn_node) as usize))
+                        .and_then(|cap| cap.taken.take())
                 });
                 match next {
                     Some(next_args) => {
@@ -8674,7 +8679,7 @@ fn bind_call_arguments(
             if !bindings.contains_key(&psym) {
                 // Read where it was written, not where it is called from: `declaring_scope_env`.
                 let default_env = declaring_scope_env(ctx, fn_node, default_node, env);
-                let default_val = eval_expr(default_node, &default_env, ctx)?;
+                let default_val = eval_declaration_expr(default_node, &default_env, ctx)?;
                 bindings.insert(psym, default_val);
             }
         }
@@ -9327,7 +9332,7 @@ fn eval_expr_inner(node: &Rc<Node>, env: &Rc<Env>, ctx: &InterpContext) -> Inter
         ExprData::ExprSlice => eval_slice(node, env, ctx),
 
         ExprData::ExprReturn => {
-            let val = eval_expr(&return_value(node.clone()), env, ctx)?;
+            let val = eval_tail_expr(&return_value(node.clone()), env, ctx)?;
             Err(InterpError::EarlyReturn {
                 value: ReturnedValue(val),
             })
@@ -10106,28 +10111,31 @@ mod eval_unaryop_overflow_tests {
 }
 
 fn eval_if(node: &Rc<Node>, env: &Rc<Env>, ctx: &InterpContext) -> InterpResult<Value> {
+    let tail = CALL_TAIL_HERE.with(|c| c.get());
     let cond = eval_expr(&if_condition(node.clone()), env, ctx)?;
     if cond.is_truthy() {
-        eval_tail_expr(&if_then_branch(node.clone()), env, ctx)
+        eval_branch_expr(&if_then_branch(node.clone()), env, ctx, tail)
     } else {
         match if_else_branch(node.clone()) {
-            Some(else_branch) => eval_tail_expr(&else_branch, env, ctx),
+            Some(else_branch) => eval_branch_expr(&else_branch, env, ctx, tail),
             None => Ok(Value::Unit),
         }
     }
 }
 
 fn eval_let(node: &Rc<Node>, env: &Rc<Env>, ctx: &InterpContext) -> InterpResult<Value> {
+    let tail = CALL_TAIL_HERE.with(|c| c.get());
     let name = let_binding_name_at(node.clone(), ctx.si());
     let val = eval_expr(&let_value(node.clone()), env, ctx)?;
     let new_env = Env::with_binding(env, ctx.sym(&name), val);
     match let_body(node.clone()) {
-        Some(body) => eval_tail_expr(&body, &new_env, ctx),
+        Some(body) => eval_branch_expr(&body, &new_env, ctx, tail),
         None => Ok(Value::Unit),
     }
 }
 
 fn eval_block(node: &Rc<Node>, env: &Rc<Env>, ctx: &InterpContext) -> InterpResult<Value> {
+    let tail = CALL_TAIL_HERE.with(|c| c.get());
     let stmts = block_stmts(node.clone());
     let mut current_env = env.clone();
     let mut last_val = Value::Unit;
@@ -10146,7 +10154,7 @@ fn eval_block(node: &Rc<Node>, env: &Rc<Env>, ctx: &InterpContext) -> InterpResu
                 // only it -- is a tail position. A trailing `let` keeps today's semantics (its
                 // value is not admitted here; the emitter's walk admits no more either).
                 last_val = if stmt_index + 1 == stmt_count {
-                    eval_tail_expr(stmt, &current_env, ctx)?
+                    eval_branch_expr(stmt, &current_env, ctx, tail)?
                 } else {
                     eval_expr(stmt, &current_env, ctx)?
                 };
@@ -10217,6 +10225,7 @@ fn match_arm_facts(ctx: &InterpContext, node: &Rc<Node>) -> Rc<MatchArmFacts> {
 }
 
 fn eval_match(node: &Rc<Node>, env: &Rc<Env>, ctx: &InterpContext) -> InterpResult<Value> {
+    let tail = CALL_TAIL_HERE.with(|c| c.get());
     let scrutinee = match_scrutinee(node.clone());
     let scrutinee_val = eval_expr(&scrutinee, env, ctx)?;
     let facts = match_arm_facts(ctx, node);
@@ -10305,7 +10314,7 @@ fn eval_match(node: &Rc<Node>, env: &Rc<Env>, ctx: &InterpContext) -> InterpResu
                     }
                 }
             }
-            return eval_tail_expr(&arm_body(arm.clone()), &arm_env, ctx);
+            return eval_branch_expr(&arm_body(arm.clone()), &arm_env, ctx, tail);
         }
     }
 
@@ -12928,7 +12937,7 @@ fn eval_data_declaration(
     if let Some(v) = ctx.data_cache.borrow().get(&key).cloned() {
         return Ok(v);
     }
-    let v = eval_expr(body, &Env::empty(), ctx)?;
+    let v = eval_declaration_expr(body, &Env::empty(), ctx)?;
     if data_value_reach_is_pure(ctx, fn_node, body) {
         ctx.data_cache.borrow_mut().insert(key, v.clone());
     }
@@ -13219,7 +13228,7 @@ fn eval_call_unshared(
     if tail_here {
         let ident = TailIdent::Fn(Rc::as_ptr(&fn_node) as usize);
         if tail_capture_matches_last(ident) {
-            tail_capture_record_last(TailArgs::Named(args));
+            tail_capture_record_last(args);
             CALL_TAIL_TRANSFERRED.with(|c| c.set(true));
             return Ok(Value::Unit);
         }
@@ -15672,10 +15681,6 @@ pub(crate) fn declared_type_wire_name(ctx: &InterpContext, ty: &Rc<Node>) -> Str
     }
 }
 
-fn lookup_type_item_across_modules(ctx: &InterpContext, type_name: &str) -> Option<Rc<Node>> {
-    ctx.indexes.type_items.get(type_name).cloned()
-}
-
 /// RHS of a type declaration, when the item is an alias or resolved target.
 pub fn type_declaration_rhs(item: &Rc<Node>) -> Option<Rc<Node>> {
     if let Some(rhs) = item.children.iter().next().cloned() {
@@ -15816,7 +15821,7 @@ mod cast_scope_index_tests {
             ));
         }
         let started = thread_cpu_nanos();
-        assert!(lookup_type_item_across_modules(&ctx, "NonEmptyStr").is_some());
+        assert!(ctx.indexes.type_items.contains_key("NonEmptyStr"));
         let lookup_cpu = thread_cpu_nanos().saturating_sub(started);
         eprintln!("real-cast-scope modules={} visited={visited} names={} legacy_cpu_ns={legacy_cpu} prepared_lookup_cpu_ns={lookup_cpu}", ctx.modules.len(), legacy.len());
     }
@@ -17518,7 +17523,7 @@ fn build_service_param_env(
             if let Some(default_node) = param_node_default_value(param.clone()) {
                 // Read where it was written, not where it is called from: `declaring_scope_env`.
                 let default_env = declaring_scope_env(ctx, op_node, &default_node, env);
-                let default_val = eval_expr(&default_node, &default_env, ctx)?;
+                let default_val = eval_declaration_expr(&default_node, &default_env, ctx)?;
                 bindings.insert(ctx.sym(&name), default_val);
             }
         }
@@ -24031,7 +24036,7 @@ pub(crate) fn resolve_published_mock_keys(
 ) -> InterpResult<std::collections::HashSet<String>> {
     let mut keys = std::collections::HashSet::new();
     // Classify the node evaluated, not the bare-name registry entry (see `eval_var`'s slow path);
-    // selection is still the shared bare slot, as in `eval_data_item_value`.
+    // selection still uses the shared bare slot.
     for name in ctx.item_registry.keys() {
         let Some(node) = ctx.lookup_fn(name) else {
             continue;
@@ -24048,7 +24053,7 @@ pub(crate) fn resolve_published_mock_keys(
         let Some(body) = node.body.as_ref() else {
             continue;
         };
-        let val = eval_expr(body, &Env::empty(), ctx)?;
+        let val = eval_declaration_expr(body, &Env::empty(), ctx)?;
         let Value::List(items) = &val else {
             continue;
         };
@@ -25537,7 +25542,7 @@ macro_rules! v1_builtin_arms {
 
             // The conversion counterpart of the lookup arm above: it counts the conversion where the
             // interpreter realizes it, so the count does not depend on which realization ran the
-            // body (parse_witness source_chars reads the same number either way). The emitted
+            // body (the source_chars test reads the same number either way). The emitted
             // counterpart is in src/v1/runtime_rust.dag, empty without the instrument feature.
             arm "free_call.record_host_text_chars_conversion" { "record_host_text_chars_conversion" } => {
                 v1_rt::record_host_text_chars_conversion();
@@ -26501,78 +26506,22 @@ fn apply_closure(
             at: "closure application".to_string(),
         });
     }
-    // TAIL FRAME REUSE (closure grain): only a CALL RUNG dispatch (ApplyDispatchTailArm) arms
-    // this; every other application site evaluates this closure with today's semantics.
+    // Only a named function can receive a transfer. A function value must
+    // still see its own activation. An intervening closure must hide it.
     let own_tail = APPLY_DISPATCH_TAIL.with(|c| c.replace(false));
-    let loop_ident = match closure {
-        // A CLOSURE application loops over its own (body, capture-env) identity. A Fn VALUE
-        // never loops here (it re-dispatches through call_function each attempt); its tail
-        // self-call records into the enclosing call_function loop's capture, if any.
-        Value::Closure {
-            body,
-            env: closure_env,
-            ..
-        } => Some(TailIdent::Clos(
-            Rc::as_ptr(body) as usize,
-            Rc::as_ptr(closure_env) as usize,
-        )),
-        _ => None,
-    };
-    if let Some(ident) = loop_ident {
-        TAIL_CAPTURES.with(|c| {
-            c.borrow_mut().push(TailCapture {
-                ident,
-                taken: std::cell::RefCell::new(None),
+    let is_closure = matches!(closure, Value::Closure { .. });
+    if is_closure {
+        TAIL_CAPTURES.with(|captures| {
+            captures.borrow_mut().push(TailCapture {
+                ident: TailIdent::Closure,
+                taken: None,
             })
         });
     }
-    let mut current_args: Vec<Value> = args.to_vec();
-    let mut tail_iterations: u32 = 0;
-    let result = loop {
-        let step = stacker::maybe_grow(256 * 1024, 8 * 1024 * 1024, || {
-            apply_closure_inner(closure, &current_args, env, ctx, own_tail)
-        });
-        match step {
-            Ok(value) => {
-                let next = match loop_ident {
-                    Some(ident) => TAIL_CAPTURES.with(|c| {
-                        c.borrow().last().and_then(|cap| {
-                            if cap.ident == ident {
-                                match cap.taken.borrow_mut().take() {
-                                    Some(TailArgs::Positional(next)) => Some(next),
-                                    _ => None,
-                                }
-                            } else {
-                                None
-                            }
-                        })
-                    }),
-                    None => None,
-                };
-                match next {
-                    Some(next_args) => {
-                        tail_iterations += 1;
-                        if tail_iterations > TAIL_ITERATION_LIMIT {
-                            break Err(InterpError::TailDivergenceExceeded {
-                                limit: TAIL_ITERATION_LIMIT,
-                                at: match closure {
-                                    Value::Closure { body, .. } => format!(
-                                        "closure application ({}:{})",
-                                        body.span.file, body.span.start
-                                    ),
-                                    _ => "closure application".to_string(),
-                                },
-                            });
-                        }
-                        current_args = next_args;
-                    }
-                    None => break Ok(value),
-                }
-            }
-            Err(e) => break Err(e),
-        }
-    };
-    if loop_ident.is_some() {
+    let result = stacker::maybe_grow(256 * 1024, 8 * 1024 * 1024, || {
+        apply_closure_inner(closure, args, env, ctx, own_tail)
+    });
+    if is_closure {
         TAIL_CAPTURES.with(|c| c.borrow_mut().pop());
     }
     CALL_DEPTH.with(|d| d.set(d.get() - 1));
@@ -26618,7 +26567,7 @@ fn apply_closure_inner(
             // TAIL FRAME REUSE: calling a Fn VALUE whose declaration is the innermost frame
             // loop's own fn, from a rung-dispatched tail position, records into that loop.
             if own_tail && tail_capture_matches_last(TailIdent::Fn(Rc::as_ptr(&node) as usize)) {
-                tail_capture_record_last(TailArgs::Named(named));
+                tail_capture_record_last(named);
                 CALL_TAIL_TRANSFERRED.with(|c| c.set(true));
                 return Ok(Value::Unit);
             }
@@ -32167,7 +32116,7 @@ mod demand_share_tests {
 
     fn claim_route(ctx: &InterpContext, function: &str) -> bool {
         matches!(
-            crate::cli_run::run_claim(ctx, function),
+            crate::cli_run::run_claim_at(ctx, function, function),
             crate::cli_run::ClaimOutcome::Pass
         )
     }
