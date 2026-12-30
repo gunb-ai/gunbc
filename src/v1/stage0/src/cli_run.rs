@@ -8186,48 +8186,12 @@ mod runtime_error_location_tests {
     }
 }
 
-/// THE ROOTS THE PARSE SWEEP WALKS — one authority for the standalone bin and for the
-/// composed `--required-ci` phase, so the cheapest local check and the required run cannot
-/// disagree about what they cover.
-///
-/// WHY IT IS NOT `src/v1` ALONE ANY MORE. The sweep was authored for the seed and swept
-/// `src/v1` only, while the two roots that actually carry authored `.dag` — `dag` and
-/// `src/v2`, 3831 files against the seed's 56 — were reached by nothing cheaper than the
-/// required floor. Parse-grain defects there (the gunbc.design_argument::source_annotations annotation-grain refusals above all)
-/// were therefore invisible locally and surfaced as a floor REFUSAL DURING STRICT
-/// PREPARATION, where no witness executes at all, so one misplaced `//` reported as the whole
-/// corpus saying nothing. Three lanes hit that in one night.
-///
-/// WHAT THIS IS NOT. Widening the sweep is not widening the FLOOR's source roots, which
-/// `gunbc.ci.ci_layer_roots` `v1_dead_witness_tree_triage_receipt_remainder` rules out and whose
-/// stated blocker is NAME RESOLUTION: `src/v1` and `src/v2` collide on twelve last segments,
-/// so a shared pool re-binds bare cross-module references. This walk resolves nothing — it
-/// tokenizes and parses each file in isolation, with a fresh empty table per file — so no
-/// module of one root is ever visible to another and that objection cannot reach it.
-// The required runtime producer also participates in declaration/citation integrity.
-// This parse-only enrollment does not add it to the v1 stage0 regeneration sweep.
+/// Parse each file in isolation. Resolving the v1 and v2 roots as one pool
+/// would rebind bare names shared by the two compilers.
 pub const DAG_PARSE_SWEEP_ROOTS: [&str; 4] =
     ["src/v1", "dag", "src/v2", "test/primitive_runtime_body"];
 
-/// The `.dag` parse sweep, as a callable phase rather than a separate binary.
-///
-/// WHY IT MOVED HERE. It was a `main()` in `bin/v1_src_dag_parse.rs`, reached only by its own
-/// GitHub Actions step. That made the ORDER of the CI checks a fact about a YAML file: a step
-/// list, `if:` guards referring to other steps' outcomes, and one process per check. This
-/// function is the same walk with its result returned instead of exited, so the composed
-/// `--required-ci` run can hold it beside the regen and floor phases in one process. The bin
-/// remains as a thin caller, because running the parse sweep alone is a real local action.
-///
-/// RECURSIVE, and the non-recursive predecessor is why the walk looks like this: `read_dir`
-/// on a root sees the top-level modules and nothing below them, so a walk that finds no
-/// files in a directory it never opened is indistinguishable from a clean one.
-///
-/// What one sweep produced: the parse-clean count, and the per-module declaration index
-/// built from the SAME parse trees rather than by a second walk.
-///
-/// The index rides here rather than being derived by its own corpus pass because that is
-/// the entire point of DESIGN's two next-rung triggers: the modules are parsed anyway, so
-/// one module's facts come from one module's source, at the moment it is read.
+/// Build the declaration index from the same parse trees as the sweep.
 pub struct DagParseSweep {
     pub parse_clean: usize,
     pub index: declaration_index::DeclarationIndex,
@@ -8236,65 +8200,29 @@ pub struct DagParseSweep {
 /// Returns the sweep result, or every error found — never a partial success.
 pub fn run_dag_parse_sweep(workspace: &Path, roots: &[&str]) -> Result<DagParseSweep, Vec<String>> {
     use std::sync::atomic::{AtomicUsize, Ordering};
-    use std::sync::{Arc, Mutex};
 
-    // AN EMPTY ROSTER REFUSES, for the same reason an empty walk does below: a sweep with
-    // nothing to sweep reports clean while covering nothing.
     if roots.is_empty() {
         return Err(vec!["parse sweep called with no roots".to_string()]);
     }
     let mut dag_paths: Vec<derived_row_roster::AcquiredDag> = Vec::new();
-    // PER-ROOT, so the empty-walk refusal below is per root: one root going missing must not
-    // be absorbed by another root's files (the empty-observation narrow, gunbc.design_argument::fail_closed).
     for root in roots {
         let root_dir = workspace.join(root);
         let before = dag_paths.len();
-        let mut stack: Vec<std::path::PathBuf> = vec![root_dir.clone()];
+        let mut stack = vec![root_dir.clone()];
         while let Some(dir) = stack.pop() {
-            // This directory's `.dag` files are admitted as one listing after the walk of its
-            // entries, so a ledger row directory contributes its derived roster IN MEMORY and the
-            // required-CI index contains the module the parse join reads -- with nothing written
-            // under the root.
-            let mut here: Vec<std::path::PathBuf> = Vec::new();
-            let read_dir = match std::fs::read_dir(&dir) {
-                Ok(d) => d,
-                Err(e) => return Err(vec![format!("read_dir {}: {e}", dir.display())]),
-            };
-            // ONE DELIBERATE DIFFERENCE FROM THE BIN THIS CAME FROM: it used `read_dir.flatten()`,
-            // which silently DISCARDS an entry that cannot be read, so an unreadable directory
-            // entry made the walk quietly smaller and a walk that never saw a file is
-            // indistinguishable from a file that parsed. The error is propagated instead.
-            for entry in read_dir {
-                let entry = match entry {
-                    Ok(entry) => entry,
-                    Err(e) => {
-                        return Err(vec![format!("read_dir entry in {}: {e}", dir.display())])
-                    }
-                };
-                let path = entry.path();
+            let mut here = Vec::new();
+            let entries = std::fs::read_dir(&dir)
+                .map_err(|e| vec![format!("read_dir {}: {e}", dir.display())])?;
+            for entry in entries {
+                let path = entry
+                    .map_err(|e| vec![format!("read_dir entry in {}: {e}", dir.display())])?
+                    .path();
                 if path.is_dir() {
-                    // `target/` under a nested Cargo.toml is build output, never authored source.
-                    if path.file_name().map(|n| n == "target").unwrap_or(false) {
-                        continue;
+                    // Exclude nested build output and deliberately malformed parser fixtures.
+                    if !path.ends_with("target") && !path.ends_with("tests/fixtures") {
+                        stack.push(path);
                     }
-                    // `tests/fixtures/` holds deliberately partial or malformed inputs authored FOR
-                    // the parser's own tests -- a fixture that fails to parse is the fixture doing
-                    // its job, not a defect. The existing corpus discovery in `compiler_tests`
-                    // excludes them on the same grounds.
-                    //
-                    // THIS EXCLUSION WAS DROPPED WHEN THE WALK MOVED HERE FROM THE BIN, and the
-                    // consolidation's first local run reported `fact_cardinality_split_brace.dag:
-                    // expected keyword 'module', found keyword 'data'` as a parse FAILURE. That
-                    // file is a headerless fragment under `tests/fixtures/` and it is on main,
-                    // where the parse step is green -- so the "finding" was the extraction having
-                    // silently widened its own subject, not a defect in the tree.
-                    if path.file_name().map(|n| n == "fixtures").unwrap_or(false)
-                        && dir.file_name().map(|n| n == "tests").unwrap_or(false)
-                    {
-                        continue;
-                    }
-                    stack.push(path);
-                } else if path.extension().map(|ext| ext == "dag").unwrap_or(false) {
+                } else if path.extension().is_some_and(|ext| ext == "dag") {
                     here.push(path);
                 }
             }
@@ -8314,127 +8242,105 @@ pub fn run_dag_parse_sweep(workspace: &Path, roots: &[&str]) -> Result<DagParseS
     }
     dag_paths.sort_by(|a, b| a.path().cmp(b.path()));
 
-    let errors: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
-    let count = Arc::new(AtomicUsize::new(0));
-    // THE INDEX IS BUILT BY INSERTION FROM THIS WALK, never by a walk of its own.
-    let records: Arc<Mutex<Vec<declaration_index::ModuleDeclarationRecord>>> =
-        Arc::new(Mutex::new(Vec::new()));
-
-    // Each file gets its own `Rc<HashMap>` — no shared parse state — so parsing is
-    // embarrassingly parallel. Thread panics propagate via scope (fail-closed).
-    std::thread::scope(|scope| {
-        for source in &dag_paths {
-            let errors = Arc::clone(&errors);
-            let count = Arc::clone(&count);
-            let records = Arc::clone(&records);
-            let path = source.path().to_path_buf();
-            scope.spawn(move || {
-                let content = match source.read() {
-                    Ok(c) => c,
-                    Err(e) => {
-                        errors
-                            .lock()
-                            .expect("parse error lock")
-                            .push(format!("read {}: {e}", path.display()));
-                        return;
-                    }
-                };
-                // ONE FILE THROUGH THE REVISION-DECLARATION READER: tokenize, parse in an
-                // occurrence scope, then declaration records from the modules and occurrence
-                // transport. It does not bind annotations (the compile frontend does that) and
-                // nothing resolves across files. The head grammar is named here because this
-                // reader has no defaulting wrapper.
-                let path_str = path.to_string_lossy().to_string();
-                let fill = crate::v1_compiler_compile::parse_revision_declarations_with_environment(
-                    std::rc::Rc::new(
-                        vec![std::rc::Rc::new(crate::v1_compiler_compile::SourceFile {
-                            path: path_str.clone(),
-                            content: content.clone(),
-                        })]
-                        .into(),
-                    ),
+    // The corpus has thousands of files. Keep at most one parser per available
+    // CPU, with local accumulators and one shared cursor for uneven file sizes.
+    let next = AtomicUsize::new(0);
+    let worker = || {
+        let mut errors = Vec::new();
+        let mut records = Vec::new();
+        while let Some(source) = dag_paths.get(next.fetch_add(1, Ordering::Relaxed)) {
+            let path = source.path();
+            let content = match source.read() {
+                Ok(content) => content,
+                Err(e) => {
+                    errors.push(format!("read {}: {e}", path.display()));
+                    continue;
+                }
+            };
+            let path_str = path.to_string_lossy().to_string();
+            let fill = crate::v1_compiler_compile::parse_revision_declarations_with_environment(
+                std::rc::Rc::new(
+                    vec![std::rc::Rc::new(crate::v1_compiler_compile::SourceFile {
+                        path: path_str.clone(),
+                        content: content.clone(),
+                    })]
+                    .into(),
+                ),
+                crate::extdeps_languages_dag_syntax::dag_parse_environment(),
+            );
+            // The frontend returns the index for this file even on a parse error.
+            // Looking up a foreign span still misses because the key is the source path.
+            let source_indices = Rc::new(
+                fill.newline_indices
+                    .iter()
+                    .map(|index| (index.file.clone(), index.clone()))
+                    .collect::<im::HashMap<_, _>>(),
+            );
+            if fill.diagnostics.is_empty() {
+                let rel = path
+                    .strip_prefix(workspace)
+                    .unwrap_or(path)
+                    .to_string_lossy();
+                for module in fill.modules.iter() {
+                    records.push(declaration_index::record_from_module(
+                        module,
+                        &source_indices,
+                        &rel,
+                        &fill.occurrence_transport,
+                    ));
+                }
+            } else {
+                // ParsedRevisionDeclarations carries indices but no tokens.
+                // Lex once for all diagnostics so the renderer can distinguish
+                // a trivia-only file from a genuine position at offset zero.
+                let tokens = crate::v1_compiler_tokenize::tokenize(
+                    content,
+                    path_str,
                     crate::extdeps_languages_dag_syntax::dag_parse_environment(),
                 );
-                // The frontend returns the index for this file even on a parse error.
-                // Looking up a foreign span still misses because the key is the source path.
-                let source_indices = Rc::new(
-                    fill.newline_indices
-                        .iter()
-                        .map(|index| (index.file.clone(), index.clone()))
-                        .collect::<im::HashMap<_, _>>(),
-                );
-                if fill.diagnostics.is_empty() {
-                    count.fetch_add(1, Ordering::Relaxed);
-                    // ONE RECORD PER MODULE, FROM THE PARSE THAT JUST RAN. Only a
-                    // parse-clean file contributes: a file whose tree did not parse has
-                    // already stopped the line above, and deriving declarations from a
-                    // failed parse would report a module's surface as smaller than it is.
-                    let rel = path
-                        .strip_prefix(workspace)
-                        .unwrap_or(&path)
-                        .to_string_lossy()
-                        .into_owned();
-                    let mut built = Vec::new();
-                    for module in fill.modules.iter() {
-                        built.push(declaration_index::record_from_module(
-                            module,
-                            &source_indices,
-                            &rel,
-                            &fill.occurrence_transport,
-                        ));
-                    }
-                    records.lock().expect("record lock").extend(built);
-                } else {
-                    // ParsedRevisionDeclarations carries indices but no tokens.
-                    // Lex once for all diagnostics so the renderer can distinguish
-                    // a trivia-only file from a genuine position at offset zero.
-                    let tokens = crate::v1_compiler_tokenize::tokenize(
-                        content,
-                        path_str,
-                        crate::extdeps_languages_dag_syntax::dag_parse_environment(),
-                    );
-                    let mut lock = errors.lock().expect("parse error lock");
-                    for d in fill.diagnostics.iter() {
-                        let span = crate::v1_std_core::diagnostic_to_span(d.diagnostic.clone());
-                        lock.push(format!(
-                            "{}: {}",
-                            crate::v1_compiler_tokenize::render_span_location_in_stream(
-                                span,
-                                tokens.clone(),
-                                source_indices.clone(),
-                            ),
-                            crate::v1_std_core::diagnostic_to_message(d.diagnostic.clone()),
-                        ));
-                    }
+                for d in fill.diagnostics.iter() {
+                    let span = crate::v1_std_core::diagnostic_to_span(d.diagnostic.clone());
+                    errors.push(format!(
+                        "{}: {}",
+                        crate::v1_compiler_tokenize::render_span_location_in_stream(
+                            span,
+                            tokens.clone(),
+                            source_indices.clone(),
+                        ),
+                        crate::v1_std_core::diagnostic_to_message(d.diagnostic.clone()),
+                    ));
                 }
-            });
+            }
+        }
+        (records, errors)
+    };
+    let mut records = Vec::new();
+    let mut errors = Vec::new();
+    std::thread::scope(|scope| {
+        let workers = std::thread::available_parallelism()
+            .map_or(1, usize::from)
+            .min(dag_paths.len());
+        let handles: Vec<_> = (0..workers).map(|_| scope.spawn(worker)).collect();
+        for handle in handles {
+            let (batch, refusals) = handle.join().expect("parse sweep worker");
+            records.extend(batch);
+            errors.extend(refusals);
         }
     });
-
-    let errors = Arc::try_unwrap(errors)
-        .expect("parse error arc is uniquely held after scope")
-        .into_inner()
-        .expect("parse error lock");
     if !errors.is_empty() {
+        errors.sort();
         return Err(errors);
     }
-    let records = Arc::try_unwrap(records)
-        .expect("record arc is uniquely held after scope")
-        .into_inner()
-        .expect("record lock");
     let mut index = declaration_index::DeclarationIndex::default();
     // Sorted by module path first, so a duplicate declaration names the same pair of
     // files whatever order the threads finished in — a refusal that moves between runs
     // is a refusal nobody can act on.
-    let mut records = records;
     records.sort_by(|a, b| (&a.module_path, &a.rel_path).cmp(&(&b.module_path, &b.rel_path)));
     for record in records {
         declaration_index::index_insert(&mut index, record);
     }
     Ok(DagParseSweep {
-        parse_clean: Arc::try_unwrap(count)
-            .expect("parse count arc is uniquely held after scope")
-            .into_inner(),
+        parse_clean: dag_paths.len(),
         index,
     })
 }
@@ -17308,187 +17214,6 @@ fn extdeps_record_field_value(
     }
     None
 }
-
-// --- REST transport fact projection (folded from rest_transport_facts.rs) ---
-// Pure Node-tree reader over transport annotations — zero host I/O.
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct DeclaredRestTransportOp {
-    pub service: String,
-    pub name: String,
-    pub method: String,
-    pub path: String,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum RestTransportFactError {
-    MissingServiceScope { operation: String },
-    MissingMethodProperty { service: String, operation: String },
-    MissingPathProperty { service: String, operation: String },
-}
-
-impl std::fmt::Display for RestTransportFactError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            RestTransportFactError::MissingServiceScope { operation } => {
-                write!(
-                    f,
-                    "REST transport without enclosing service scope (operation={operation})"
-                )
-            }
-            RestTransportFactError::MissingMethodProperty { service, operation } => {
-                write!(
-                    f,
-                    "missing method on rest transport for {service}::{operation}"
-                )
-            }
-            RestTransportFactError::MissingPathProperty { service, operation } => {
-                write!(
-                    f,
-                    "missing path on rest transport for {service}::{operation}"
-                )
-            }
-        }
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct RestTransportCollectResult {
-    pub ops: Vec<DeclaredRestTransportOp>,
-    pub errors: Vec<RestTransportFactError>,
-}
-
-fn rest_transport_field_string(
-    props: Rc<im::Vector<Rc<Node>>>,
-    prop_name: String,
-    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
-) -> Option<String> {
-    use crate::v1_std_core::{find_property, find_property_string, ExprData};
-    find_property_string(props.clone(), prop_name.clone(), source_indices.clone()).or_else(|| {
-        let n = find_property(props, prop_name, source_indices.clone())?;
-        match (*n.expr_data).clone() {
-            ExprData::ExprVar { .. } => {
-                let s = authored_name_at(source_indices, n);
-                if s.is_empty() {
-                    None
-                } else {
-                    Some(s)
-                }
-            }
-            _ => None,
-        }
-    })
-}
-
-pub fn collect_rest_transport_operations(
-    module: &Rc<Node>,
-    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
-) -> RestTransportCollectResult {
-    use crate::v1_std_core::{
-        is_rest_transport, transport_method_key, transport_path_template_key,
-    };
-    let mut out = Vec::new();
-    let mut errors = Vec::new();
-    fn walk(
-        n: &Rc<Node>,
-        source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
-        service_ctx: Option<String>,
-        out: &mut Vec<DeclaredRestTransportOp>,
-        errors: &mut Vec<RestTransportFactError>,
-    ) {
-        let ctx_for_children = match &n.transport {
-            Some(t)
-                if !is_rest_transport(t.clone(), source_indices.clone()) && !n.name.is_empty() =>
-            {
-                Some(n.name.clone())
-            }
-            _ => service_ctx.clone(),
-        };
-
-        if let Some(t) = &n.transport {
-            if is_rest_transport(t.clone(), source_indices.clone()) {
-                let Some(svc) = service_ctx.clone() else {
-                    errors.push(RestTransportFactError::MissingServiceScope {
-                        operation: n.name.clone(),
-                    });
-                    for c in n.children.iter() {
-                        walk(
-                            c,
-                            source_indices.clone(),
-                            ctx_for_children.clone(),
-                            out,
-                            errors,
-                        );
-                    }
-                    return;
-                };
-                let method = rest_transport_field_string(
-                    t.properties.clone(),
-                    transport_method_key(),
-                    source_indices.clone(),
-                );
-                let Some(method) = method else {
-                    errors.push(RestTransportFactError::MissingMethodProperty {
-                        service: svc.clone(),
-                        operation: n.name.clone(),
-                    });
-                    for c in n.children.iter() {
-                        walk(
-                            c,
-                            source_indices.clone(),
-                            ctx_for_children.clone(),
-                            out,
-                            errors,
-                        );
-                    }
-                    return;
-                };
-                let path = rest_transport_field_string(
-                    t.properties.clone(),
-                    transport_path_template_key(),
-                    source_indices.clone(),
-                );
-                let Some(path) = path else {
-                    errors.push(RestTransportFactError::MissingPathProperty {
-                        service: svc.clone(),
-                        operation: n.name.clone(),
-                    });
-                    for c in n.children.iter() {
-                        walk(
-                            c,
-                            source_indices.clone(),
-                            ctx_for_children.clone(),
-                            out,
-                            errors,
-                        );
-                    }
-                    return;
-                };
-                out.push(DeclaredRestTransportOp {
-                    service: svc,
-                    name: n.name.clone(),
-                    method,
-                    path,
-                });
-            }
-        }
-
-        for c in n.children.iter() {
-            walk(
-                c,
-                source_indices.clone(),
-                ctx_for_children.clone(),
-                out,
-                errors,
-            );
-        }
-    }
-    walk(module, source_indices, None, &mut out, &mut errors);
-    RestTransportCollectResult { ops: out, errors }
-}
-
-// --- Wire value serialization (folded from wire_value_serialize.rs) ---
-// Pure coproduct wire-policy projection for interpreter REST bodies — zero host I/O.
 
 type WireSerializeResult<T> = Result<T, String>;
 

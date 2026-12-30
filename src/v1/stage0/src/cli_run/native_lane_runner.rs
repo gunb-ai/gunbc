@@ -2527,10 +2527,9 @@ fn adjudicate_cli_emit_probe(
     }
 }
 
-impl CliEmitProbeVerdict {
-    fn into_result(self, run: &CliDoorRun) -> Result<usize, String> {
-        use CliEmitProbeVerdict::*;
-        let (cause, detail) = match self {
+fn cli_emit_probe_result(run: &CliDoorRun, verdict: CliEmitProbeVerdict) -> Result<usize, String> {
+    use CliEmitProbeVerdict::*;
+    let (cause, detail) = match verdict {
             EmissionHolds { stdout_bytes } => return Ok(stdout_bytes),
             BodyRefusalReturned { locus } => ("BodyRefusalReturned", locus),
             GroundingLimitationReturned { locus } => ("GroundingLimitationReturned", locus),
@@ -2559,11 +2558,10 @@ impl CliEmitProbeVerdict {
             ),
             StdoutNotEmpty { stdout_bytes } => ("RefusedWithOutput", format!("{stdout_bytes} bytes")),
         };
-        Err(format!(
-            "V2-NATIVE REFUSAL cause=NativeCliDoor{cause} — {detail}, stderr={}",
-            run.stderr.trim()
-        ))
-    }
+    Err(format!(
+        "V2-NATIVE REFUSAL cause=NativeCliDoor{cause} — {detail}, stderr={}",
+        run.stderr.trim()
+    ))
 }
 
 // Check the actual member body with the same compiler that built the CLI.
@@ -2595,27 +2593,26 @@ fn emitted_text_compiles_as_rust(compiler: &str, scratch: &Path, text: &str) -> 
     }
 }
 
-impl CliDoorRun {
-    fn require(&self, holds: bool, cause: &str) -> Result<(), String> {
-        if holds {
-            return Ok(());
-        }
-        Err(format!(
-            "V2-NATIVE REFUSAL cause={cause} — status={:?} stdout={} stderr={}",
-            self.status,
-            population_excerpt_lines(&self.stdout, 40),
-            population_excerpt_lines(&self.stderr, 12)
-        ))
+fn require_cli_result(run: &CliDoorRun, holds: bool, cause: &str) -> Result<(), String> {
+    if holds {
+        return Ok(());
     }
+    Err(format!(
+        "V2-NATIVE REFUSAL cause={cause} — status={:?} stdout={} stderr={}",
+        run.status,
+        population_excerpt_lines(&run.stdout, 40),
+        population_excerpt_lines(&run.stderr, 12)
+    ))
+}
 
-    fn usage_refuses(&self, cause: &str, parts: &[&str]) -> Result<(), String> {
-        self.require(
-            self.status == Some(CLI_DOOR_USAGE_REFUSAL_EXIT)
-                && self.stdout.is_empty()
-                && population_refusal_framed(&self.stderr, parts),
-            cause,
-        )
-    }
+fn require_cli_usage_refusal(run: &CliDoorRun, cause: &str, parts: &[&str]) -> Result<(), String> {
+    require_cli_result(
+        run,
+        run.status == Some(CLI_DOOR_USAGE_REFUSAL_EXIT)
+            && run.stdout.is_empty()
+            && population_refusal_framed(&run.stderr, parts),
+        cause,
+    )
 }
 
 fn walk_cli_door(
@@ -2633,16 +2630,23 @@ fn walk_cli_door(
     }
     let emitted = run_cli_door(binary, "emit", Some(CLI_DOOR_ENTRY_MODULE), &[&root])?;
     let rust_accepts = |text: &str| emitted_text_compiles_as_rust(compiler, scratch, text);
-    let bytes = adjudicate_cli_emit_probe(&emitted, &rust_accepts).into_result(&emitted)?;
+    let bytes =
+        cli_emit_probe_result(&emitted, adjudicate_cli_emit_probe(&emitted, &rust_accepts))?;
 
     // Only the entry changes. A usage refusal must come before any emitted bytes.
     let refused = run_cli_door(binary, "emit", None, &[&root])?;
-    refused.require(
+    require_cli_result(
+        &refused,
         refused.status == Some(CLI_DOOR_USAGE_REFUSAL_EXIT),
         "NativeCliDoorRefusalNotDiscriminating",
     )?;
-    refused.require(refused.stdout.is_empty(), "NativeCliDoorRefusedWithOutput")?;
-    refused.require(
+    require_cli_result(
+        &refused,
+        refused.stdout.is_empty(),
+        "NativeCliDoorRefusedWithOutput",
+    )?;
+    require_cli_result(
+        &refused,
         cli_no_entry_refusal_framed(&refused.stderr),
         "NativeCliDoorRefusedForAnotherReason",
     )?;
@@ -2668,7 +2672,8 @@ fn walk_cli_door(
         ),
     ] {
         let run = run_cli_door(binary, "emit", Some(CLI_DOOR_ENTRY_MODULE), &[&subject])?;
-        run.require(
+        require_cli_result(
+            &run,
             run.status == Some(CLI_DOOR_REFUSAL_EXIT)
                 && run.stdout.is_empty()
                 && run.stderr.lines().any(|line| {
@@ -2702,15 +2707,21 @@ fn walk_native_ingest_layout_controls(binary: &Path, workspace: &Path) -> Result
         "source root is not a governed tree directory",
         &copied.display().to_string(),
     ];
-    run_cli_door(
-        binary,
-        "emit",
-        Some("fixture.native_ingest.copied_dag"),
-        &[&copied],
-    )?
-    .usage_refuses("NativeIngestCopiedRootNotUnrecognized", &bad_root)?;
-    run_cli_door(binary, "check-layout", None, &[&copied])?
-        .usage_refuses("NativePopulationVerbUnrecognizedRootNotUsage", &bad_root)?;
+    require_cli_usage_refusal(
+        &run_cli_door(
+            binary,
+            "emit",
+            Some("fixture.native_ingest.copied_dag"),
+            &[&copied],
+        )?,
+        "NativeIngestCopiedRootNotUnrecognized",
+        &bad_root,
+    )?;
+    require_cli_usage_refusal(
+        &run_cli_door(binary, "check-layout", None, &[&copied])?,
+        "NativePopulationVerbUnrecognizedRootNotUsage",
+        &bad_root,
+    )?;
     let two = |second: &Path| {
         run_cli_door(
             binary,
@@ -2720,13 +2731,15 @@ fn walk_native_ingest_layout_controls(binary: &Path, workspace: &Path) -> Result
         )
     };
     let emitted = two(&v2)?;
-    emitted.require(
+    require_cli_result(
+        &emitted,
         emitted.status == Some(0)
             && emitted.stdout.contains("native_ingest_dag_entry_value")
             && !emitted.stdout.contains("native_ingest_v2_other_value"),
         "NativeIngestTwoRootsDidNotEmitTheRequestedClosure",
     )?;
-    two(&duplicate)?.usage_refuses(
+    require_cli_usage_refusal(
+        &two(&duplicate)?,
         "NativeIngestDuplicateRootNotRefused",
         &[
             "source root names a tree another --source-root already binds",
@@ -2770,7 +2783,11 @@ fn walk_native_acquisition_projection_controls(
     // A projection must read only the entry, even if its spelling could name a module.
     // The carrier may itself describe a refusal. Compare the status and full bytes.
     let carrier = |run: &CliDoorRun, cause: &str| {
-        run.require(matches!(run.status, Some(0 | CLI_DOOR_REFUSAL_EXIT)), cause)?;
+        require_cli_result(
+            &run,
+            matches!(run.status, Some(0 | CLI_DOOR_REFUSAL_EXIT)),
+            cause,
+        )?;
         serde_json::from_str(&run.stdout)
             .map_err(|e| format!("V2-NATIVE REFUSAL cause={cause} — invalid carrier: {e}"))
     };
@@ -2783,7 +2800,8 @@ fn walk_native_acquisition_projection_controls(
         )?;
         let cause = "NativeProjectionReadSameNamedModule";
         let json = carrier(&run, cause)?;
-        run.require(
+        require_cli_result(
+            &run,
             cli_door_carrier_members(&json)
                 .is_ok_and(|modules| modules == [NATIVE_PROJECTION_PROJECTED_ENTRY]),
             cause,
@@ -2822,9 +2840,10 @@ fn walk_native_acquisition_projection_controls(
         cli_door_member_arm(&json, module),
         Ok(CliDoorMemberArm::Emitted(text)) if text.contains(NATIVE_PROJECTION_SAME_NAMED_WITNESS)
     );
-    run.require(members == expected && emitted, cause)?;
+    require_cli_result(&run, members == expected && emitted, cause)?;
     let refused = qualified(&malformed)?;
-    refused.require(
+    require_cli_result(
+        &refused,
         refused.status == Some(CLI_DOOR_REFUSAL_EXIT)
             && refused.stdout.is_empty()
             && population_refusal_framed(&refused.stderr, &[NATIVE_PROJECTION_SAME_NAMED_FILE]),
@@ -2919,7 +2938,8 @@ fn walk_population_controls(binary: &Path, workspace: &Path, scratch: &Path) -> 
         }
     }
     let live = layout(&[&dag, &v2])?;
-    live.require(
+    require_cli_result(
+        &live,
         live.status == Some(0) && live.stdout.starts_with(POPULATION_LAYOUT_HOLDS_HEAD),
         "NativeLayoutCheckDoesNotHoldOverTheLiveRoots",
     )?;
@@ -2943,7 +2963,8 @@ fn walk_population_controls(binary: &Path, workspace: &Path, scratch: &Path) -> 
                 &format!("{unmet} declared refusal(s) never met"),
             ],
         );
-    door.require(
+    require_cli_result(
+        &door,
         held || only_unmet,
         "NativePopulationParseDoorRootDeclarationNotUnmet",
     )?;
@@ -2961,7 +2982,8 @@ fn walk_population_controls(binary: &Path, workspace: &Path, scratch: &Path) -> 
         ),
     ] {
         let run = parse(roots)?;
-        run.require(
+        require_cli_result(
+            &run,
             run.status == Some(CLI_DOOR_REFUSAL_EXIT)
                 && !run.stdout.starts_with(POPULATION_PARSES_HEAD)
                 && run
@@ -2982,7 +3004,8 @@ fn walk_population_controls(binary: &Path, workspace: &Path, scratch: &Path) -> 
     };
     let clean = entry(&workspace.join(NATIVE_INGEST_TWO_ROOTS_DAG))?;
     let poisoned = entry(&malformed)?;
-    poisoned.require(
+    require_cli_result(
+        &poisoned,
         clean.status == Some(0)
             && clean.stdout.contains("native_ingest_v2_other_value")
             && poisoned.status == clean.status
@@ -3000,14 +3023,16 @@ fn walk_population_controls(binary: &Path, workspace: &Path, scratch: &Path) -> 
     std::fs::create_dir_all(&empty_root)
         .map_err(|e| format!("create {}: {e}", empty_root.display()))?;
     let empty = parse(&[&empty_root])?;
-    empty.require(
+    require_cli_result(
+        &empty,
         empty.status == Some(CLI_DOOR_REFUSAL_EXIT)
             && population_refusal_framed(&empty.stderr, &[POPULATION_NOTHING_DETAIL]),
         "NativePopulationParseEmptyRootNotRefused",
     )?;
     for verb in ["parse-population", "check-layout"] {
         let absent = run_cli_door(binary, verb, None, &[&absent_root])?;
-        absent.require(
+        require_cli_result(
+            &absent,
             absent.status == Some(CLI_DOOR_REFUSAL_EXIT)
                 && !absent.stdout.starts_with(POPULATION_PARSES_HEAD)
                 && !absent.stdout.starts_with(POPULATION_LAYOUT_HOLDS_HEAD)
@@ -3019,7 +3044,8 @@ fn walk_population_controls(binary: &Path, workspace: &Path, scratch: &Path) -> 
     let misplaced = layout(&[&misplaced_root])?;
     let misplaced_line = "dag:gunbc/misplaced.dag: declares module gunbc.native_cli_door_probe, \
         whose rule position is dag:gunbc/native_cli_door_probe.dag";
-    misplaced.require(
+    require_cli_result(
+        &misplaced,
         misplaced.status == Some(CLI_DOOR_REFUSAL_EXIT)
             && misplaced.stdout.lines().any(|line| line == misplaced_line)
             && misplaced.stdout.lines().any(|line| {
@@ -3029,7 +3055,8 @@ fn walk_population_controls(binary: &Path, workspace: &Path, scratch: &Path) -> 
         "NativeLayoutCheckMisplacementNotRefusedByFile",
     )?;
     let placed = layout(&[&door_root])?;
-    placed.require(
+    require_cli_result(
+        &placed,
         placed.status == Some(CLI_DOOR_REFUSAL_EXIT)
             && !placed.stdout.contains("whose rule position is")
             && !placed.stdout.contains("has no declared row")
@@ -3039,17 +3066,18 @@ fn walk_population_controls(binary: &Path, workspace: &Path, scratch: &Path) -> 
                 .contains("is declared but no governed file holds a module in it"),
         "NativeLayoutCheckPlacedFixtureRefusedForTheWrongFact",
     )?;
-    layout(&[])?.usage_refuses(
+    require_cli_usage_refusal(
+        &layout(&[])?,
         "NativePopulationVerbWithoutRootsNotUsage",
         &["check-layout needs at least one source root"],
     )?;
-    run_cli_door(
-        binary,
-        "parse-population",
-        Some(CLI_DOOR_ENTRY_MODULE),
-        &[&door_root],
-    )?
-    .usage_refuses(
+    require_cli_usage_refusal(
+        &run_cli_door(
+            binary,
+            "parse-population",
+            Some(CLI_DOOR_ENTRY_MODULE),
+            &[&door_root],
+        )?,
         "NativePopulationVerbTookAnEntry",
         &["unknown option --entry"],
     )?;
@@ -3065,7 +3093,8 @@ const REFERENCE_CHECK_REFUSED_HEAD: &str = "references refused:";
 fn walk_reference_controls(binary: &Path, workspace: &Path) -> Result<(), String> {
     let check = |roots: &[&Path]| run_cli_door(binary, "check-references", None, roots);
     let live = check(&[&workspace.join("dag"), &workspace.join("src/v2")])?;
-    live.require(
+    require_cli_result(
+        &live,
         live.status == Some(0) && live.stdout.starts_with(REFERENCE_CHECK_HOLDS_HEAD),
         "NativeMarkedReferenceDoesNotResolveOnTheLiveRoots",
     )?;
@@ -3080,7 +3109,8 @@ fn walk_reference_controls(binary: &Path, workspace: &Path) -> Result<(), String
         }
     }
     let holds = check(&[&good])?;
-    holds.require(
+    require_cli_result(
+        &holds,
         holds.status == Some(0)
             && holds.stdout.starts_with(REFERENCE_CHECK_HOLDS_HEAD)
             && holds.stdout.contains("6 marked reference(s), 6 resolved"),
@@ -3096,7 +3126,8 @@ fn walk_reference_controls(binary: &Path, workspace: &Path) -> Result<(), String
         "#gunbc.annotation_reference_home::AnnotationReferenceBox::<T>: UnsupportedTarget",
         "#gunbc.annotation_reference_home: malformed coordinate",
     ];
-    refused.require(
+    require_cli_result(
+        &refused,
         refused.status == Some(CLI_DOOR_REFUSAL_EXIT)
             && refused.stdout.starts_with(REFERENCE_CHECK_REFUSED_HEAD)
             && expected

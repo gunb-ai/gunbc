@@ -262,8 +262,7 @@ mod tests {
         assert_eq!(sources.len(), 1);
         let file = &sources[0];
         let refusal = super::parse_module_binding(super::Path::new(&file.path), &file.content)
-            .err()
-            .expect("the malformed file must refuse");
+            .expect_err("the malformed file must refuse");
         assert!(refusal.source_path.ends_with("probe.dag"));
         assert!(refusal.rendered().contains("probe.dag"));
     }

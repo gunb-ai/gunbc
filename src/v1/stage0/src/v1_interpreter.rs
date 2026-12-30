@@ -8153,11 +8153,9 @@ enum TailIdent {
     DeclarationValue,
 }
 
-type TailArgs = Vec<(Option<String>, Value)>;
-
 struct TailCapture {
     ident: TailIdent,
-    taken: Option<TailArgs>,
+    taken: Option<Vec<(Option<String>, Value)>>,
 }
 
 thread_local! {
@@ -8198,7 +8196,7 @@ fn tail_capture_matches_last(ident: TailIdent) -> bool {
     TAIL_CAPTURES.with(|c| c.borrow().last().is_some_and(|cap| cap.ident == ident))
 }
 
-fn tail_capture_record_last(args: TailArgs) {
+fn tail_capture_record_last(args: Vec<(Option<String>, Value)>) {
     TAIL_CAPTURES.with(|c| {
         if let Some(cap) = c.borrow_mut().last_mut() {
             cap.taken = Some(args);
@@ -25544,7 +25542,7 @@ macro_rules! v1_builtin_arms {
 
             // The conversion counterpart of the lookup arm above: it counts the conversion where the
             // interpreter realizes it, so the count does not depend on which realization ran the
-            // body (parse_witness source_chars reads the same number either way). The emitted
+            // body (the source_chars test reads the same number either way). The emitted
             // counterpart is in src/v1/runtime_rust.dag, empty without the instrument feature.
             arm "free_call.record_host_text_chars_conversion" { "record_host_text_chars_conversion" } => {
                 v1_rt::record_host_text_chars_conversion();
