@@ -1257,6 +1257,8 @@ mod tests {
 
     #[test]
     fn the_reference_emitter_acquires_imports_and_the_declared_rust_inputs() {
+        use super::super::module_index_path_key;
+
         let root =
             workspace_root().join(format!("target/emit-generated-seed-{}", std::process::id()));
         let seed = root.join("src/v1/fixture.dag");
@@ -1301,10 +1303,10 @@ data result: Int = answer
         assert_eq!(
             sources.unwrap(),
             [
-                (super::super::repo_rel(&host), host_text.to_owned()),
-                (super::super::repo_rel(&leaf), leaf_text.to_owned()),
-                (super::super::repo_rel(&provider), provider_text.to_owned()),
-                (super::super::repo_rel(&seed), seed_text.to_owned()),
+                (module_index_path_key(&host), host_text.to_owned()),
+                (module_index_path_key(&leaf), leaf_text.to_owned()),
+                (module_index_path_key(&provider), provider_text.to_owned()),
+                (module_index_path_key(&seed), seed_text.to_owned()),
             ]
         );
         assert_eq!(builds, 0, "the reference emitter built a whole-pool index");

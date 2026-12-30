@@ -133,7 +133,6 @@ mod non_fold_residue;
 pub(crate) use non_fold_residue::*;
 mod compile_clean;
 pub use compile_clean::compile_clean_diagnostic_is_hard;
-pub(crate) use compile_clean::*;
 mod test_marker;
 
 mod demand_acquire;
@@ -1897,14 +1896,6 @@ mod process_workspace_root_tests {
     }
 
     #[test]
-    fn affected_set_stop_line_bridge_scaffold_marker_is_declared() {
-        assert_eq!(
-            super::CLI_RUN_AFFECTED_SET_STOP_LINE_BRIDGE_MARKER,
-            "cli_run_affected_set_stop_line_bridge"
-        );
-    }
-
-    #[test]
     fn repo_relative_path_normalized_reanchors_baked_absolute_file() {
         let ws = process_workspace_root();
         let baked = workspace_root();
@@ -3059,54 +3050,6 @@ pub fn free_monoid_symbol_value_to_dotted_string(value: &v1_interpreter::Value) 
     crate::v1_interpreter::value_depth_guarded(|| {
         v1_interpreter::free_monoid_symbol_value_to_dotted_string(value)
     })
-}
-
-pub(crate) fn repo_rel(path: &Path) -> String {
-    // Same out-of-tree fallback as the module index: corpus walks accept
-    // caller-supplied roots (temp fixture trees, other checkouts), whose files key
-    // by their absolute spelling; relative-not-under-root stays a refusal.
-    module_index_path_key(path)
-}
-
-#[cfg(test)]
-pub(crate) fn strip_line_comment(line: &str) -> String {
-    let bytes = line.as_bytes();
-    let mut out = Vec::with_capacity(bytes.len());
-    let mut in_string = false;
-    let mut escaped = false;
-    let mut i = 0;
-    while i < bytes.len() {
-        let b = bytes[i];
-        if in_string {
-            if escaped {
-                out.push(b' ');
-                escaped = false;
-            } else if b == b'\\' {
-                out.push(b' ');
-                escaped = true;
-            } else if b == b'"' {
-                out.push(b'"');
-                in_string = false;
-            } else {
-                out.push(b' ');
-            }
-        } else if b == b'"' {
-            in_string = true;
-            out.push(b'"');
-        } else if b == b'/' && i + 1 < bytes.len() && bytes[i + 1] == b'/' {
-            break;
-        } else {
-            out.push(b);
-        }
-        i += 1;
-    }
-    String::from_utf8(out).expect("strip_line_comment output is valid UTF-8")
-}
-
-#[cfg(test)]
-pub(crate) fn brace_delta(line: &str) -> i32 {
-    let c = strip_line_comment(line);
-    c.matches('{').count() as i32 - c.matches('}').count() as i32
 }
 
 pub(crate) type ModuleSourceIndex = HashMap<String, Rc<v1_compiler_compile::SourceFile>>;
@@ -10657,108 +10600,6 @@ pub fn run_claims(
     Ok(members)
 }
 
-// ITEM 2 (reference grounding): the construction->authority graph witness.
-//
-// `WallNow.construction` was free-text prose; it is now
-// `WallNow { mechanism: ConstructionMechanism, authority: DeclarationRef }`, so "this
-// lens chains to a real construction" becomes a WALKABLE graph property: every WallNow
-// authority must resolve to a real top-level decl in the corpus. The witness below proves
-// that graph is TOTAL and goes RED if any binding dangles.
-//
-// SCAFFOLD (gunbc.design_argument::how_to_work): resolution is done HOST-SIDE here (extract authority refs from
-// source + the kind-agnostic `extract_top_level_decls` over the resolved module), standing
-// in for a not-yet-exposed unified .dag decl-resolution primitive. It keys on identity
-// (module_path + decl_name), kind-agnostically — NOT a per-kind union (no fn-index ∪
-// type-index fork). Dissolve-on: item (ii) "unified kind-agnostic decl-resolution authority
-// exposed to .dag" (coordinator-tracked, resolver/spine lane) — when it lands, this witness
-// re-expresses over the .dag primitive and the host-side resolution is deleted.
-
-#[cfg(test)]
-/// Extract every `authority: DeclarationRef { module_path: "..", decl_name: ".." }` in a
-/// source file as `(module_path, decl_name)`. The field name `authority` typed
-/// `DeclarationRef` is unique to `WallNow`, so this captures exactly the WallNow authorities.
-pub fn wall_now_authority_refs(content: &str) -> Vec<(String, String)> {
-    const NEEDLE: &str = "authority: DeclarationRef {";
-    let mut out = Vec::new();
-    let mut rest = content;
-    while let Some(pos) = rest.find(NEEDLE) {
-        let after = &rest[pos + NEEDLE.len()..];
-        if let (Some(mp), Some(dn)) = (
-            quoted_field_value(after, "module_path:"),
-            quoted_field_value(after, "decl_name:"),
-        ) {
-            out.push((mp, dn));
-        }
-        rest = after;
-    }
-    out
-}
-
-#[cfg(test)]
-/// The string literal following `<field>` (the next `"..."`), whitespace/newline tolerant.
-fn quoted_field_value(s: &str, field: &str) -> Option<String> {
-    let start = s.find(field)? + field.len();
-    let rest = &s[start..];
-    let open = rest.find('"')? + 1;
-    let tail = &rest[open..];
-    let close = tail.find('"')?;
-    Some(tail[..close].to_string())
-}
-
-#[cfg(test)]
-/// Resolve WallNow authorities against the kind-agnostic top-level decl table of their
-/// declaring module. Returns the unresolved refs as `(declaring_file, module_path, decl_name)`;
-/// empty = the construction->authority graph is TOTAL.
-pub fn construction_authority_unresolved(
-    module_to_content: &std::collections::HashMap<String, String>,
-    authorities: &[(String, String, String)],
-) -> Vec<(String, String, String)> {
-    authorities
-        .iter()
-        .filter(|(_, module_path, decl_name)| {
-            !module_to_content.get(module_path).is_some_and(|content| {
-                extract_top_level_decls(content)
-                    .iter()
-                    .any(|(name, _)| name == decl_name)
-            })
-        })
-        .cloned()
-        .collect()
-}
-
-#[cfg(test)]
-/// Walk the corpus, collect WallNow authorities + the module->source map, and return the
-/// unresolved refs (empty = total). The live driver behind the witness test.
-pub fn construction_authority_graph_unresolved(
-    source_roots: &[String],
-) -> Result<Vec<(String, String, String)>, String> {
-    let mut module_to_content: std::collections::HashMap<String, String> =
-        std::collections::HashMap::new();
-    let mut authorities: Vec<(String, String, String)> = Vec::new();
-    for root in source_roots {
-        let mut dag_files = Vec::new();
-        collect_dag_files_tolerant(Path::new(root), &mut dag_files)?;
-        dag_files.sort();
-        for source in dag_files {
-            let path = source.path();
-            let content = source
-                .read()
-                .map_err(|e| format!("read {}: {e}", path.display()))?;
-            let file = path.to_string_lossy().into_owned();
-            for (module_path, decl_name) in wall_now_authority_refs(&content) {
-                authorities.push((file.clone(), module_path, decl_name));
-            }
-            if let Some(m) = extract_module_path(&content) {
-                module_to_content.insert(m, content);
-            }
-        }
-    }
-    Ok(construction_authority_unresolved(
-        &module_to_content,
-        &authorities,
-    ))
-}
-
 #[cfg(test)]
 /// Fail-closed arm for every consumer of the module-graph facts (operator review
 /// 2026-07-28, PR #7384): the fact producers skip unreadable files at scan time, so an
@@ -10794,26 +10635,6 @@ fn normalize_repo_path(path: &str) -> String {
 fn list_value_from_vec(items: Vec<v1_interpreter::Value>) -> v1_interpreter::Value {
     v1_interpreter::list_value(items)
 }
-
-// SCAFFOLD (gunbc.design_argument::self_hosting HAND-RUST — `cli_run_affected_set_stop_line_bridge`):
-// Lane: 7933A temporary safety stop-line (calm-fox-44) — any non-docs .dag touch blocks
-// discovery skip for compile-clean shard_a and scope witness entries. BROAD interim rule,
-// not precise self-confirmation; rationale/cost receipt in
-// `gunbc.affected_set_stop_line`.
-// Sole executable authority for 7933A: the consts and helpers below (no .dag path twin).
-// Scaffold members: `COMPILE_CLEAN_SHARD_A_VALIDATING_ENTRY`,
-// `compile_clean_touched_path_norm`,
-// `compile_clean_touched_path_is_docs_only`, `compile_clean_touched_path_is_dag_source`,
-// `compile_clean_verdict_affecting_touch`, `compile_clean_broad_stop_line_blocks_skip`,
-// and `CLI_RUN_AFFECTED_SET_STOP_LINE_BRIDGE_MARKER`.
-// Receipt: `rg 'pub\(crate\) const CLI_RUN_AFFECTED_SET_STOP_LINE_BRIDGE_MARKER'
-// src/v1/stage0/src/cli_run.rs` == 1 until deletion; executing witness
-// `cargo test -p v1-compiler --lib stop_line`.
-pub(crate) const CLI_RUN_AFFECTED_SET_STOP_LINE_BRIDGE_MARKER: &str =
-    "cli_run_affected_set_stop_line_bridge";
-
-const COMPILE_CLEAN_SHARD_A_VALIDATING_ENTRY: &str =
-    "dag/test/claim/dag_compile_clean_shard_a_witness.dag";
 
 // Both fixtures call the reader by qualified name without importing it.
 // Exercise the entry loader used by the compiler. The path provider is the
@@ -10936,70 +10757,6 @@ mod module_graph_read_refusal_tests {
             err.contains("bad_lens.dag"),
             "refusal must locate the unreadable path: {err}"
         );
-    }
-}
-
-#[cfg(test)]
-mod construction_authority_graph_tests {
-    use super::{
-        construction_authority_graph_unresolved, construction_authority_unresolved,
-        wall_now_authority_refs,
-    };
-    use std::collections::HashMap;
-
-    // Discriminating control: the resolver detects a dangling authority and clears on a real one.
-    #[test]
-    fn dangling_authority_is_detected() {
-        let mut module_to_content: HashMap<String, String> = HashMap::new();
-        module_to_content.insert(
-            "v2.std.node".to_string(),
-            "module v2.std.node\ntype NodeKind\n  = TypeNode { connective: Connective }\n"
-                .to_string(),
-        );
-
-        let real = vec![(
-            "src/v2/lens/cost.dag".to_string(),
-            "v2.std.node".to_string(),
-            "NodeKind".to_string(),
-        )];
-        assert!(
-            construction_authority_unresolved(&module_to_content, &real).is_empty(),
-            "a real authority (v2.std.node.NodeKind) must resolve"
-        );
-
-        let dangling = vec![(
-            "src/v2/lens/cost.dag".to_string(),
-            "v2.std.node".to_string(),
-            "NoSuchDecl".to_string(),
-        )];
-        assert_eq!(
-            construction_authority_unresolved(&module_to_content, &dangling).len(),
-            1,
-            "a dangling decl_name must be flagged unresolved"
-        );
-
-        let missing_module = vec![(
-            "src/v2/lens/cost.dag".to_string(),
-            "v2.absent.module".to_string(),
-            "NodeKind".to_string(),
-        )];
-        assert_eq!(
-            construction_authority_unresolved(&module_to_content, &missing_module).len(),
-            1,
-            "an authority whose module is absent must be flagged unresolved"
-        );
-    }
-
-    #[test]
-    fn wall_now_authority_refs_extraction() {
-        let src = "  class: WallNow {\n    mechanism: SubstrateMandatoryTag,\n    authority: DeclarationRef { module_path: \"v2.std.node\", decl_name: \"NodeKind\", field: WholeDeclaration }\n  }\n";
-        assert_eq!(
-            wall_now_authority_refs(src),
-            vec![("v2.std.node".to_string(), "NodeKind".to_string())]
-        );
-        // a Scaffold `bind: DeclarationRef { .. }` has no `authority:` field -> not captured.
-        let other = "  bind: DeclarationRef { module_path: \"x.y\", decl_name: \"Z\", field: WholeDeclaration }\n";
-        assert!(wall_now_authority_refs(other).is_empty());
     }
 }
 
@@ -11131,85 +10888,6 @@ fn rel_path_for_layer_import(path: &Path) -> String {
     // the process root stays the panicking refusal -- that one is the fabricated-key hazard
     // this guard was written for.
     module_index_path_key(path)
-}
-
-const TOP_LEVEL_DECL_KEYWORDS: [&str; 8] = [
-    "data ",
-    "fn ",
-    "func ",
-    "type ",
-    "service ",
-    "const ",
-    "pattern ",
-    "resource ",
-];
-
-#[cfg(test)]
-fn normalize_decl_body(source: &str) -> String {
-    source
-        .lines()
-        .map(|line| line.split("//").next().unwrap_or(line).trim())
-        .filter(|line| !line.is_empty())
-        .collect::<Vec<_>>()
-        .join("\n")
-}
-
-#[cfg(test)]
-fn decl_body_hash(body: &str) -> String {
-    crate::v1_rt::atom_identity_hash(normalize_decl_body(body))
-}
-
-#[cfg(test)]
-/// Kind-agnostic top-level decl extraction (name, content-hash) for cross-tree cardinality.
-pub fn extract_top_level_decls(content: &str) -> Vec<(String, String)> {
-    let lines: Vec<&str> = content.lines().collect();
-    let mut out = Vec::new();
-    let mut i = 0;
-    while i < lines.len() {
-        let line = lines[i];
-        if line.starts_with("test ") {
-            i += 1;
-            continue;
-        }
-        let Some(kw) = TOP_LEVEL_DECL_KEYWORDS
-            .iter()
-            .find(|kw| line.starts_with(*kw))
-        else {
-            i += 1;
-            continue;
-        };
-        let rest = &line[kw.len()..];
-        let name: String = rest
-            .chars()
-            .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
-            .collect();
-        if name.is_empty() {
-            i += 1;
-            continue;
-        }
-        let mut body = String::new();
-        body.push_str(line);
-        body.push('\n');
-        i += 1;
-        let mut depth = brace_delta(line);
-        while i < lines.len() {
-            let next = lines[i];
-            if depth <= 0
-                && TOP_LEVEL_DECL_KEYWORDS
-                    .iter()
-                    .any(|kw| next.starts_with(kw))
-                && !next.starts_with("test ")
-            {
-                break;
-            }
-            body.push_str(next);
-            body.push('\n');
-            depth += brace_delta(next);
-            i += 1;
-        }
-        out.push((name, decl_body_hash(&body)));
-    }
-    out
 }
 
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
@@ -13033,44 +12711,6 @@ mod witness_layer_roots_compile_clean_tests {
             }
         });
     }
-
-    fn repair_receipt_touched_paths() -> Vec<String> {
-        vec![
-            "dag/extdeps/systems/nvidia.dag".to_string(),
-            "dag/test/claim/generated_artifact_drift_test.dag".to_string(),
-        ]
-    }
-
-    /// #7915 receipt: repair PR touched only nvidia.dag and generated_artifact_drift_test.dag;
-    /// broad stop-line must block skip for compile_clean_shard_a (import-closure would miss it).
-    #[test]
-    fn stop_line_repair_receipt_blocks_shard_a_skip() {
-        let touched = repair_receipt_touched_paths();
-        assert!(compile_clean_broad_stop_line_blocks_skip(
-            COMPILE_CLEAN_SHARD_A_VALIDATING_ENTRY,
-            &touched
-        ));
-    }
-
-    /// Mechanism-touch pair (7933A): same .dag touch blocks shard_a skip under the broad rule.
-    #[test]
-    fn stop_line_mechanism_touch_dag_blocks_shard_a_skip() {
-        let touched = vec!["src/v2/lens/module_graph.dag".to_string()];
-        assert!(compile_clean_broad_stop_line_blocks_skip(
-            COMPILE_CLEAN_SHARD_A_VALIDATING_ENTRY,
-            &touched
-        ));
-    }
-
-    /// Docs-only touches must not trigger the broad stop-line.
-    #[test]
-    fn stop_line_docs_only_touch_does_not_block() {
-        let touched = vec!["docs/plans/foo.md".to_string()];
-        assert!(!compile_clean_broad_stop_line_blocks_skip(
-            COMPILE_CLEAN_SHARD_A_VALIDATING_ENTRY,
-            &touched
-        ));
-    }
 }
 
 #[cfg(test)]
@@ -13173,42 +12813,6 @@ mod module_path_index_tests {
                 ws.join("dag").to_string_lossy().into_owned(),
                 ws.join("src/v2").to_string_lossy().into_owned(),
             ]
-        );
-    }
-
-    #[test]
-    fn strip_blanks_string_interior_and_drops_comment() {
-        let got = strip_line_comment("data u = \"https://x // y\" // real comment");
-        assert!(got.starts_with("data u = \""));
-        assert!(
-            !got.contains("real comment"),
-            "trailing // comment dropped: {got:?}"
-        );
-        assert!(!got.contains("https"), "string interior blanked: {got:?}");
-        assert!(got.len() <= "data u = \"https://x // y\" // real comment".len());
-    }
-
-    #[test]
-    fn brace_delta_ignores_braces_in_strings() {
-        assert_eq!(brace_delta("fn f() {"), 1);
-        assert_eq!(brace_delta("let s = \"{ { {\""), 0);
-        assert_eq!(brace_delta("} // }"), -1);
-    }
-
-    #[test]
-    fn extract_top_level_decls_captures_split_brace_body() {
-        let source = include_str!("../tests/fixtures/fact_cardinality_split_brace.dag");
-        let decls = extract_top_level_decls(source);
-        let sample = decls
-            .iter()
-            .find(|(name, _)| name == "split_brace_sample")
-            .expect("split-brace decl must be captured");
-        let expected = decl_body_hash(
-            "data split_brace_sample: SplitBraceSample =\nSplitBraceSample {\n  field: \"x\"\n}\n",
-        );
-        assert_eq!(
-            sample.1, expected,
-            "split-brace body hash must include lines after the opener"
         );
     }
 }

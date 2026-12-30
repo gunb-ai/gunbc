@@ -249,46 +249,6 @@ fn fixture_message_subject(message: &str) -> String {
 }
 
 #[cfg(test)]
-pub(crate) fn compile_clean_touched_path_norm(path: &str) -> &str {
-    path.strip_prefix("./").unwrap_or(path)
-}
-
-#[cfg(test)]
-pub(crate) fn compile_clean_touched_path_is_docs_only(path: &str) -> bool {
-    compile_clean_touched_path_norm(path).starts_with("docs/")
-}
-
-#[cfg(test)]
-pub(crate) fn compile_clean_touched_path_is_dag_source(path: &str) -> bool {
-    compile_clean_touched_path_norm(path).ends_with(".dag")
-}
-
-#[cfg(test)]
-pub(crate) fn compile_clean_verdict_affecting_touch(touched_paths: &[String]) -> bool {
-    !touched_paths.is_empty()
-        && !touched_paths
-            .iter()
-            .all(|p| compile_clean_touched_path_is_docs_only(p))
-        && touched_paths
-            .iter()
-            .any(|p| compile_clean_touched_path_is_dag_source(p))
-}
-
-#[cfg(test)]
-pub(crate) fn compile_clean_broad_stop_line_blocks_skip(
-    entry_path: &str,
-    touched_paths: &[String],
-) -> bool {
-    if !compile_clean_verdict_affecting_touch(touched_paths) {
-        return false;
-    }
-    let entry_rel = workspace_relative_repo_path(entry_path);
-    [COMPILE_CLEAN_SHARD_A_VALIDATING_ENTRY]
-        .iter()
-        .any(|check| workspace_relative_repo_path(check) == entry_rel)
-}
-
-#[cfg(test)]
 mod diagnostic_policy_tests {
     use super::*;
 
