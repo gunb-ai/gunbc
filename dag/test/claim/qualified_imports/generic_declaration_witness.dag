@@ -1,55 +1,48 @@
 module test.claim.qualified_imports.generic_declaration_witness
 
 test fn a_qualified_opaque_generic_needs_no_import_of_its_leaf() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_count(
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
     fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(
-      source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(
-        content: "module actual_width\ntype Probe = std.machine_constraints.MachineWidth<8>\nfn check_width(val: Probe) -> Int { 1 }\n"
-      )
+      source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: "module actual_width\ntype Probe = std.machine_constraints.MachineWidth<8>\nfn check_width(val: Probe) -> Int { 1 }\n")
     ),
-    selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(),
-    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
-    k: 0,
-    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()
+    emitted_file: "src/actual_width.rs",
+    includes: ["\npub type Probe = crate::std_machine_constraints::MachineWidth<crate::std_machine_constraints::StaticWidthIndex<8>>;\n"],
+    excludes: ["compile_error!"]
   )
 }
 
 test fn the_callers_product_cannot_supply_a_field_through_the_qualified_generic_alias() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_located_blocking_eq(
+  gunbc.instruments.multi_module_compile_fixture.row_refused_named(
     fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(
-      source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(
-        content: "module other_width\ntype MachineWidth { other: Int }\ntype Probe = std.machine_constraints.MachineWidth<8>\nfn check_width(val: Probe) -> Int { val.other }\n"
-      )
+      source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: "module other_width\ntype MachineWidth { other: Int }\ntype Probe = std.machine_constraints.MachineWidth<8>\nfn check_width(val: Probe) -> Int { val.other }\n")
     ),
-    diagnostic_class: "InternalError",
-    subject_name: "no field 'other' on type 'Probe'",
-    k: 1
+    rendered_path: "src/other_width.rs",
+    rows: [
+      gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "InternalError", subject: "no field 'other' on type 'Probe'")
+    ]
   )
 }
 
 test fn a_named_width_uses_the_kind_declared_by_the_supplier() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_count(
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
     fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(
-      source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(
-        content: "module actual_platform\ntype Platform = std.machine_constraints.Compose<Int, std.machine_constraints.MachineWidth<std.machine_constraints.PointerWidth>>\nfn read(x: Platform) -> Int { 1 }\n"
-      )
+      source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: "module actual_platform\ntype Platform = std.machine_constraints.Compose<Int, std.machine_constraints.MachineWidth<std.machine_constraints.PointerWidth>>\nfn read(x: Platform) -> Int { 1 }\n")
     ),
-    selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(),
-    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
-    k: 0,
-    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()
+    emitted_file: "src/actual_platform.rs",
+    includes: ["\npub type Platform = crate::std_machine_constraints::Compose<i64, crate::std_machine_constraints::MachineWidth<crate::std_machine_constraints::PointerWidth>>;\n"],
+    excludes: ["compile_error!"]
   )
 }
 
 test fn a_local_kind_cannot_add_an_arm_to_a_qualified_generic() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_blocking_classes_at_least(
+  gunbc.instruments.multi_module_compile_fixture.row_refused_named(
     fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(
-      source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(
-        content: "module other_platform\ntype WidthResolution = LocalWidth | OtherWidth\ntype Platform = std.machine_constraints.Compose<Int, std.machine_constraints.MachineWidth<LocalWidth>>\nfn read(x: Platform) -> Int { 1 }\n"
-      )
+      source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: "module other_platform\ntype WidthResolution = LocalWidth | OtherWidth\ntype Platform = std.machine_constraints.Compose<Int, std.machine_constraints.MachineWidth<LocalWidth>>\nfn read(x: Platform) -> Int { 1 }\n")
     ),
-    classes: ["TypeArgumentKindMismatch"],
-    k: 1
+    rendered_path: "src/other_platform.rs",
+    rows: [
+      gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "TypeArgumentKindMismatch", subject: "std.machine_constraints.MachineWidth")
+    ]
   )
 }
 
