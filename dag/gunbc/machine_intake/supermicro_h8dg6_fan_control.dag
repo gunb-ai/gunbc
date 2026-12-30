@@ -198,7 +198,3 @@ fn temperature_input_use(chip: std.types.List<FanChipRegister>, output: Int, tem
 fn temperature_inputs_for_output(chip: std.types.List<FanChipRegister>, output: Int) -> std.types.List<TemperatureInputForOutput> {
   map(extdeps.linux.w83795.w83795_temperature_inputs, t => TemperatureInputForOutput { temperature_input: t, use: temperature_input_use(chip: chip, output: output, temperature_input: t) })
 }
-
-data supermicro_h8dg6_fan_control_consumer_frontier: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(
-  description: "gunbc.design_argument::consumption: only claims read this module today. TRIGGER ONE: gunbc.planning.piece.fans_follow_the_hottest_card_with_a_cutoff lands: no temperature of a card reaches this chip, so before it lets a fan of this board follow a card it reads temperature_inputs_for_output. TRIGGER TWO: gunbc.planning.piece.supermicro_h8dg6_fan_actuation lands: it writes h8dg6_fan_unit_writes to this board's W83795 and reads them back, for which it needs h8dg6_fan_chip_after_a_start, written_over and register_of_duty, and it chooses gunbc.fleet.fleet_fan_converge_routes supermicro_h8dg6_fan_converge_route and supermicro_h8dg6_fan_observation_authority by board. SUFFICIENT FOR: one gives the use of each temperature input a production reader, two gives the route, the registers and the writes one." as std.types.NonEmptyStr
-)

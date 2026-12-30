@@ -1,0 +1,25 @@
+module gunbc.fleet.card_peak_recordings
+
+
+type RecordedPeak { card: String, mean: product.peak_power.HighestMean }
+
+fn recorded_peak(line: String) -> std.types.List<RecordedPeak> {
+  let f = split(line, separator: ",")
+  match gunbc.fleet.part_heat_recordings.number_at(fields: f, at: 1) {
+    std.optional.Absent => [] as std.types.List<RecordedPeak>
+    std.optional.Present { value: time } => match gunbc.fleet.part_heat_recordings.number_at(fields: f, at: 2) {
+      std.optional.Absent => [] as std.types.List<RecordedPeak>
+      std.optional.Present { value: limit } => match gunbc.fleet.part_heat_recordings.number_at(fields: f, at: 3) {
+        std.optional.Absent => [] as std.types.List<RecordedPeak>
+        std.optional.Present { value: highest } => [RecordedPeak {
+          card: gunbc.fleet.part_heat_recordings.field(fields: f, at: 0),
+          mean: product.peak_power.HighestMean { averaged_over: std.measure.millisecond(count: time), limit: std.measure.milliwatt(count: limit), highest: std.measure.milliwatt(count: highest) },
+        }]
+      }
+    }
+  }
+}
+
+fn recorded_peaks() -> std.types.List<RecordedPeak> { flat_map(split(gunbc.fleet.part_heat_recordings.recorded_text(path: gunbc.fleet.power_rule_figures.short_peak_recordings.figure), separator: "\n"), l => recorded_peak(line: l)) }
+
+fn peaks_of_card(card: String, recorded: std.types.List<RecordedPeak>) -> std.types.List<product.peak_power.HighestMean> { map(filter(recorded, r => r.card == card), r => r.mean) }

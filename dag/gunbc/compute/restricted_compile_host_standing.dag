@@ -1,0 +1,89 @@
+module gunbc.compute.restricted_compile_host_standing
+
+
+type RestrictedCompileFinding {
+  subject: String
+  holds: Bool
+  detail: String
+}
+
+type RestrictedCompileKernelApproval
+  = KernelReleaseApproved
+  | KernelReleaseDiffersFromApproval { running: String, approved: String }
+  | KernelReleaseApprovalUnread
+  | KernelReleaseUnread
+
+fn restricted_compile_kernel_approval(running: String?, approved: String?) -> RestrictedCompileKernelApproval {
+  match approved {
+    std.optional.Absent => KernelReleaseApprovalUnread
+    std.optional.Present { value: a } =>
+      match running {
+        std.optional.Absent => KernelReleaseUnread
+        std.optional.Present { value: r } => if r == a { KernelReleaseApproved } else { KernelReleaseDiffersFromApproval { running: std.algebra.trim(s: r), approved: std.algebra.trim(s: a) } }
+      }
+  }
+}
+
+fn restricted_compile_kernel_finding(approval: RestrictedCompileKernelApproval) -> RestrictedCompileFinding {
+  let subject = "kernel release"
+  match approval {
+    KernelReleaseApproved => RestrictedCompileFinding { subject: subject, holds: true, detail: "the release setup approved" }
+    KernelReleaseApprovalUnread => RestrictedCompileFinding { subject: subject, holds: false, detail: concat("no approved kernel release was saved by setup at ", gunbc.compute.restricted_compile_units.restricted_compile_approved_kernel_release()) }
+    KernelReleaseUnread => RestrictedCompileFinding { subject: subject, holds: false, detail: "the running kernel release could not be read" }
+    KernelReleaseDiffersFromApproval { running, approved } =>
+      RestrictedCompileFinding { subject: subject, holds: false, detail: join(["the running kernel ", running, " is not the release setup approved, ", approved, ": every build refuses at its kernel-release start step until an operator accepts this kernel and re-runs setup apply, which records it"], "") }
+  }
+}
+
+fn restricted_compile_systemd_finding(running: String?, approved: String?) -> RestrictedCompileFinding {
+  match approved {
+    std.optional.Absent => RestrictedCompileFinding { subject: "systemd version", holds: false, detail: "no approved systemd version was saved by setup" }
+    std.optional.Present { value: a } =>
+      match running {
+        std.optional.Absent => RestrictedCompileFinding { subject: "systemd version", holds: false, detail: "the running systemd's version could not be read" }
+        std.optional.Present { value: r } => RestrictedCompileFinding { subject: "systemd version", holds: r == a, detail: if r == a { "the version setup saved" } else { "differs from the version setup saved" } }
+      }
+  }
+}
+
+fn restricted_compile_running_systemd() -> String? {
+  match gunbc.compute.compute_exec.compute_exec(program: extdeps.tools.env.env_absolute_program().invocation as String, workdir: "/", args: extdeps.exec.command.argv_words(command: extdeps.systemd.systemctl.systemctl_version_command())) {
+    gunbc.compute.compute_exec.ComputeExecOk { stdout, stderr: _ } => if std.algebra.trim(s: stdout) == "" { none } else { std.optional.Present { value: stdout } }
+    gunbc.compute.compute_exec.ComputeExecFailed { exit_code: _, stdout: _, stderr: _ } => none
+  }
+}
+
+fn restricted_compile_read_optional(path: String) -> String? {
+  let r = extdeps.filesystem.filesystem_io.Filesystem.Read(path: path)
+  if r.success { std.optional.Present { value: r.content } } else { none }
+}
+
+fn restricted_compile_net_dev_reading_text() -> String {
+  join(["this boot's ", gunbc.compute.restricted_compile_units.restricted_compile_net_dev_reading_path as String, ", which ", gunbc.compute.restricted_compile_units.restricted_compile_net_dev_reading_unit_name as String, " writes from a fresh private network namespace, compared with the approved copy ", gunbc.compute.restricted_compile_units.restricted_compile_approved_net_dev(), " by the net-dev start step's own cmp"], "")
+}
+
+fn restricted_compile_net_dev_compare() -> gunbc.compute.compute_exec.ComputeExec {
+  let argv = gunbc.compute.restricted_compile_units.rc_cmp(a: gunbc.compute.restricted_compile_units.restricted_compile_net_dev_reading_path as String, b: gunbc.compute.restricted_compile_units.restricted_compile_approved_net_dev())
+  gunbc.compute.compute_exec.compute_exec(program: match argv |> first { std.optional.Present { value: p } => p  std.optional.Absent => "" }, workdir: "/", args: argv |> skip(n: 1))
+}
+
+fn restricted_compile_net_dev_finding(ran: gunbc.compute.compute_exec.ComputeExec) -> RestrictedCompileFinding {
+  let subject = "net-dev"
+  match ran {
+    gunbc.compute.compute_exec.ComputeExecOk { stdout: _, stderr: _ } => RestrictedCompileFinding { subject: subject, holds: true, detail: "this boot's reading is the copy setup approved" }
+    gunbc.compute.compute_exec.ComputeExecFailed { exit_code, stdout: _, stderr } =>
+      match extdeps.tools.diffutils.cmp_outcome_of_exit(exit_code: exit_code) {
+        extdeps.tools.diffutils.CmpDiffer => RestrictedCompileFinding { subject: subject, holds: false, detail: join([restricted_compile_net_dev_reading_text(), " differ: every build refuses at its net-dev start step until an operator accepts this boot's network namespace and re-runs setup apply, which records it"], "") }
+        extdeps.tools.diffutils.CmpTrouble { exit_code: e } => RestrictedCompileFinding { subject: subject, holds: false, detail: join([restricted_compile_net_dev_reading_text(), " could not be read (cmp exit ", to_string(value: e), "): ", std.algebra.trim(s: stderr)], "") }
+        extdeps.tools.diffutils.CmpIdentical => RestrictedCompileFinding { subject: subject, holds: false, detail: join([restricted_compile_net_dev_reading_text(), ": the comparison reported failure with exit 0, so its answer is unread"], "") }
+      }
+  }
+}
+
+fn restricted_compile_host_standing_findings() -> std.types.List<RestrictedCompileFinding> {
+  [
+    restricted_compile_net_dev_finding(ran: restricted_compile_net_dev_compare()),
+    restricted_compile_systemd_finding(running: restricted_compile_running_systemd(), approved: restricted_compile_read_optional(path: gunbc.compute.restricted_compile_units.restricted_compile_approved_systemd_version())),
+    restricted_compile_kernel_finding(approval: restricted_compile_kernel_approval(running: restricted_compile_read_optional(path: gunbc.compute.restricted_compile_units.restricted_compile_running_kernel_release as String), approved: restricted_compile_read_optional(path: gunbc.compute.restricted_compile_units.restricted_compile_approved_kernel_release()))),
+  ]
+}

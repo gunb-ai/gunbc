@@ -1,0 +1,154 @@
+module test.claim.fleet.site_pxe_edge_served_content_witness
+
+
+data served_mac: extdeps.network.mac.Eui48Address = extdeps.network.mac.mac_address(octet1: 156, octet2: 107, octet3: 0, octet4: 231, octet5: 202, octet6: 97)
+
+data content_decided_at: std.types.EpochMs = test.claim.fleet.site_pxe_edge_converge_witness.witness_decision_at
+
+data expected_seed_dir: String = "/srv/gunbc-site-pxe-edge/http/seed/9c-6b-00-e7-ca-61"
+
+data expected_grub_path: String = "/srv/gunbc-site-pxe-edge/tftp/grub/install/9c:6b:00:e7:ca:61.cfg"
+
+data expected_instance_line: String = "instance-id: iid-9c-6b-00-e7-ca-61"
+
+data expected_linux_line: String = "  linux /vmlinuz ip=dhcp cloud-config-url=/dev/null url=http://192.168.1.196:8080/iso/ubuntu-24.04.3-live-server-amd64.iso autoinstall \"ds=nocloud-net;s=http://192.168.1.196:8080/seed/9c-6b-00-e7-ca-61/\" ---"
+
+data expected_initrd_line: String = "  initrd /initrd"
+
+fn fleet_key_lines() -> std.types.List<String> {
+  map(gunbc.fleet.fleet_ssh_access.fleet_authorized_keys, k => extdeps.ssh.keys.ssh_public_key_canonical_line(k: k))
+}
+
+fn install_account_names() -> std.types.List<String> {
+  map(gunbc.os_install.srv_fleet_key_only_install_account, u => u.name as String)
+}
+
+fn admitted_request() -> gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeInstallRequest {
+  gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeInstallRequest {
+    client: gunbc.fleet.site_pxe_edge_converge.host_021171_install_client,
+    target_disk: test.claim.fleet.site_pxe_edge_converge_witness.disk_report(
+      host: gunbc.fleet.fleet_host_identity.operator_host_021171,
+      serial: test.claim.fleet.site_pxe_edge_converge_witness.witness_host_021171_disk_serial,
+      model: test.claim.fleet.site_pxe_edge_converge_witness.witness_host_021171_disk_model,
+      read_at: test.claim.fleet.site_pxe_edge_converge_witness.witness_host_021171_disk_read_at),
+    disk_admission_window: gunbc.fleet.machine_target_disk_observations.site_pxe_edge_disk_identity_admission_window,
+    architecture: extdeps.toolchain.types.X86_64,
+  }
+}
+
+fn binding() -> gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeInstallBinding? {
+  match gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_request_admission(request: admitted_request(), decided_at: content_decided_at) {
+    gunbc.fleet.site_pxe_edge_converge.RequestBound { binding: b } => std.optional.Present { value: b }
+    gunbc.fleet.site_pxe_edge_converge.RequestWithheld { standing: _ } => std.optional.Absent
+    gunbc.fleet.site_pxe_edge_converge.RequestClientUnparseable { error: _ } => std.optional.Absent
+  }
+}
+
+fn served_files(b: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeInstallBinding) -> std.types.List<gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeFile> {
+  match test.claim.fleet.site_pxe_edge_converge_witness.x86_roster(macs: [served_mac]) {
+    std.optional.Absent => []
+    std.optional.Present { value: r } =>
+      if test.claim.fleet.site_pxe_edge_converge_witness.admitted(st: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_install_standing(binding: b, roster: r, install: test.claim.fleet.site_pxe_edge_converge_witness.x86_install(), image: test.claim.fleet.site_pxe_edge_converge_witness.servable_image(), edge: std.optional.Present { value: test.claim.fleet.site_pxe_edge_converge_witness.edge_server })) {
+        test.claim.fleet.site_pxe_edge_converge_witness.install_files_of(b: b, image: test.claim.fleet.site_pxe_edge_converge_witness.servable_image())
+      } else {
+        []
+      }
+  }
+}
+
+fn with_served_files(claim: fn(std.types.List<gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeFile>) -> Bool) -> Bool {
+  match binding() {
+    std.optional.Absent => false
+    std.optional.Present { value: b } => claim(served_files(b: b))
+  }
+}
+
+fn file_with_suffix(files: std.types.List<gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeFile>, suffix: String) -> gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeFile? {
+  match first(filter(files, f => (f.path as String).ends_with(suffix: suffix))) {
+    std.optional.Present { value: f } => std.optional.Present { value: f }
+    std.optional.Absent => std.optional.Absent
+  }
+}
+
+fn file_at_path(files: std.types.List<gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeFile>, path: String) -> gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeFile? {
+  match first(filter(files, f => (f.path as String) == path)) {
+    std.optional.Present { value: f } => std.optional.Present { value: f }
+    std.optional.Absent => std.optional.Absent
+  }
+}
+
+fn contains_all(text: String, lines: std.types.List<String>) -> Bool {
+  count(filter(lines, l => std.algebra.string_contains(s: text, pattern: l))) == count(lines)
+}
+
+fn between(text: String, start: String, end: String) -> std.optional.Optional<String> {
+  match std.algebra.list_at_optional(xs: split(s: text, delimiter: start), index: 1) {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: after_start } => match std.algebra.list_at_optional(xs: split(s: after_start, delimiter: end), index: 0) {
+      std.optional.Absent => std.optional.Absent
+      std.optional.Present { value: middle } => std.optional.Present { value: middle }
+    }
+  }
+}
+
+fn content_lines(text: String) -> std.types.List<String> {
+  filter(split(s: text, delimiter: "\n"), l => l != "")
+}
+
+fn has_line(text: String, line: String) -> Bool {
+  any(content_lines(text), l => l == line)
+}
+
+test fn the_admitted_user_data_file_sits_at_the_mac_seed_path() -> Bool {
+  with_served_files(files => match file_with_suffix(files: files, suffix: "/user-data") {
+    std.optional.Absent => false
+    std.optional.Present { value: f } => (f.path as String) == concat(expected_seed_dir, "/user-data")
+  })
+}
+
+fn account_names_exact(block: String, names: std.types.List<String>) -> Bool {
+  all(names, n => any(content_lines(block), l => std.algebra.trim(s: l) == n))
+}
+
+test fn the_account_user_carries_its_name_lock_and_every_fleet_key() -> Bool {
+  with_served_files(files => match file_with_suffix(files: files, suffix: "/user-data") {
+    std.optional.Absent => false
+    std.optional.Present { value: f } => match between(text: f.content, start: "name:", end: "sudo:") {
+      std.optional.Absent => false
+      std.optional.Present { value: account } => account_names_exact(block: account, names: install_account_names())
+        && std.algebra.string_contains(s: account, pattern: "lock_passwd: true")
+        && contains_all(text: account, lines: fleet_key_lines())
+    }
+  })
+}
+
+test fn the_installer_ssh_section_offers_every_fleet_key_and_forbids_password() -> Bool {
+  with_served_files(files => match file_with_suffix(files: files, suffix: "/user-data") {
+    std.optional.Absent => false
+    std.optional.Present { value: f } => match between(text: f.content, start: "authorized-keys:", end: "allow-pw:") {
+      std.optional.Absent => false
+      std.optional.Present { value: installer } => contains_all(text: installer, lines: fleet_key_lines())
+        && std.algebra.string_contains(s: f.content, pattern: "install-server: true")
+        && std.algebra.string_contains(s: f.content, pattern: "allow-pw: false")
+    }
+  })
+}
+
+test fn the_meta_data_file_sits_at_its_path_and_carries_only_the_instance_id() -> Bool {
+  with_served_files(files => match file_with_suffix(files: files, suffix: "/meta-data") {
+    std.optional.Absent => false
+    std.optional.Present { value: f } => (f.path as String) == concat(expected_seed_dir, "/meta-data")
+      && f.content == concat(expected_instance_line, "\n")
+  })
+}
+
+test fn the_grub_file_sits_at_the_grub_path_with_the_exact_timeout_and_kernel_line() -> Bool {
+  with_served_files(files => match file_at_path(files: files, path: expected_grub_path) {
+    std.optional.Absent => false
+    std.optional.Present { value: f } =>
+      has_line(text: f.content, line: "set timeout=1")
+        && has_line(text: f.content, line: "set default=0")
+        && has_line(text: f.content, line: expected_linux_line)
+        && has_line(text: f.content, line: expected_initrd_line)
+  })
+}
