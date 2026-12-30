@@ -1834,9 +1834,9 @@ fn fixture_rust_module(source: &str) -> Result<String, String> {
 
 /// Emit one in-memory `.dag` fixture's closure and hand it to rustc.
 ///
-/// The fixture's imports are resolved transitively against the live tree by
-/// `resolve_virtual_source_with_imports` — the same resolver the fixture-row compile uses,
-/// so a fixture that compiles under one reaches the same closure under the other.
+/// The fixture settles through `settle_single_source_fixture_over` — the same declaration-grain
+/// route the fixture-row compile uses, so a fixture that compiles under one reaches the same
+/// closure under the other.
 #[cfg(test)]
 pub(crate) fn fixture_closure_rustc_verdict(
     source: &str,
@@ -1847,23 +1847,28 @@ pub(crate) fn fixture_closure_rustc_verdict(
         Err(cause) => return FixtureClosureOutcome::CrateNotWritten { cause },
     };
     eprintln!("fixture-closure: {rust_module} emitting");
-    let module_index = crate::cli_run::build_module_path_index_from_witness_roots();
-    let sources = match crate::cli_run::resolve_virtual_source_with_imports(
-        "fixture.dag",
-        source,
-        &module_index,
-    ) {
-        Ok(sources) => sources,
-        Err(cause) => return FixtureClosureOutcome::CrateNotWritten { cause },
-    };
+    // The rustc fixture providers live under `fixtures/fixture_closure_rustc/`, outside the witness
+    // layer roots, so that directory is named as one more source root of the settle.
+    let mut roots = crate::cli_run::default_source_roots();
+    roots.push(
+        crate::cli_run::process_workspace_root()
+            .join("fixtures/fixture_closure_rustc")
+            .to_string_lossy()
+            .into_owned(),
+    );
+    let resolved =
+        match crate::cli_run::settle_single_source_fixture_over(&roots, "fixture.dag", source) {
+            Ok((_, resolved)) => resolved,
+            Err(refusal) => {
+                return FixtureClosureOutcome::CrateNotWritten {
+                    cause: refusal.to_string(),
+                }
+            }
+        };
     // The fixture's emission is written as a partitioned workspace by `write_probe_crate_files`, so
     // the request states `WorkspaceFinalFiles` -- a workspace-writing consumer must not receive the
     // two bodies it discards (a_producer_renders_an_output_its_consumer_discards). This mirrors the
     // lane's route, which reaches `write_probe_crate_files` through a `WorkspaceFinalFiles` run.
-    let resolved = crate::v1_compiler_compile::compile_to_resolved_with_options(
-        std::rc::Rc::new(sources.into()),
-        crate::v1_compiler_compile::default_compile_pipeline_options(),
-    );
     let result = crate::v1_compiler_compile::emit_resolved_for_target_in_output_form(
         resolved,
         crate::v1_compiler_artifact::RenderTarget::Rust,
@@ -2543,30 +2548,6 @@ pub(crate) fn probe_build_configuration_for_key_with(
     probe_root: &Path,
     cargo_home_override: Option<&Path>,
 ) -> Result<String, String> {
-    let config_digest = discovered_cargo_config_digest(probe_root, cargo_home_override)?;
-    Ok(format!(
-        "{};RUSTFLAGS={};ENCODED_RUSTFLAGS={};DISCOVERED_CARGO_CONFIG={config_digest}",
-        probe_cargo_build_flags().join(" "),
-        WARNING_DENIAL_RUSTFLAGS,
-        WARNING_DENIAL_ENCODED_RUSTFLAGS
-    ))
-}
-
-/// THE CARGO CONFIG THE BUILD'S CARGO DISCOVERS, folded into one digest. Cargo reads its home
-/// config (`$CARGO_HOME/config[.toml]`, the home being the override, else `$CARGO_HOME`, else
-/// `$HOME/.cargo`) and then every `.cargo/config[.toml]` along the ancestor chain of the build's
-/// working directory; each admitted file changes the product bytes it can reach (`[profile.*]`,
-/// `[source]`, `[registries]`, ...), so all of them enter one digest. Labels are machine-
-/// independent (kind and ancestor depth, never absolute paths), and entries sort, so equal
-/// discovery on different hosts mints the same digest. A config that exists but cannot be read
-/// is a typed refusal: it still changes the product while its contents are unknown, so the key
-/// may not be minted over it. The probe crate's own directory chain under the target tree is
-/// created by this lane alone and carries no config; an attacker who can write there can write
-/// anywhere the key cannot defend, so it is out of the digest's admitted roots by intent.
-fn discovered_cargo_config_digest(
-    probe_root: &Path,
-    cargo_home_override: Option<&Path>,
-) -> Result<String, String> {
     let cargo_home: Option<PathBuf> = match cargo_home_override {
         Some(home) => {
             reject_unnormalized_cargo_home(home, "CARGO_HOME")?;
@@ -2583,7 +2564,7 @@ fn discovered_cargo_config_digest(
             &effective_account_home(),
         )?,
     };
-    discovered_cargo_config_digest_at(probe_root, cargo_home.as_deref())
+    probe_build_configuration_for_key_with_roots(probe_root, cargo_home.as_deref())
 }
 
 /// Cargo lexically normalizes an absolute `CARGO_HOME` (`cargo-util` `paths::normalize_path` at
@@ -2608,10 +2589,7 @@ fn reject_unnormalized_cargo_home(home: &Path, kind: &str) -> Result<(), String>
     Ok(())
 }
 
-/// The same digest over an ALREADY-RESOLVED cargo home (`None` admits no home config at all),
-/// so a control observes the discovery fold with no environment at all: the account-home control
-/// passes the pair `(None, None)` for the env vars and the account directory for the effective
-/// home, exactly what production's `account_home_fallback` yields when both vars are absent.
+/// Format the admitted flags and configuration once the build's Cargo home is known.
 pub(crate) fn probe_build_configuration_for_key_with_roots(
     probe_root: &Path,
     cargo_home: Option<&Path>,
@@ -2625,6 +2603,17 @@ pub(crate) fn probe_build_configuration_for_key_with_roots(
     ))
 }
 
+/// THE CARGO CONFIG THE BUILD'S CARGO DISCOVERS, folded into one digest. Cargo reads its home
+/// config (`$CARGO_HOME/config[.toml]`, the home being the override, else `$CARGO_HOME`, else
+/// `$HOME/.cargo`) and then every `.cargo/config[.toml]` along the ancestor chain of the build's
+/// working directory; each admitted file changes the product bytes it can reach (`[profile.*]`,
+/// `[source]`, `[registries]`, ...), so all of them enter one digest. Labels are machine-
+/// independent (kind and ancestor depth, never absolute paths), and entries sort, so equal
+/// discovery on different hosts mints the same digest. A config that exists but cannot be read
+/// is a typed refusal: it still changes the product while its contents are unknown, so the key
+/// may not be minted over it. The probe crate's own directory chain under the target tree is
+/// created by this lane alone and carries no config; an attacker who can write there can write
+/// anywhere the key cannot defend, so it is out of the digest's admitted roots by intent.
 fn discovered_cargo_config_digest_at(
     probe_root: &Path,
     cargo_home: Option<&Path>,
@@ -3142,8 +3131,7 @@ fn collect_discovered_cargo_config(
     folds: &mut Vec<DiscoveredConfigFold>,
 ) -> Result<(), String> {
     match std::fs::metadata(path) {
-        // Absent is what cargo sees when nothing is there: nothing folded, nothing refused.
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
         Err(e) => Err(format!(
             "CargoConfigUnreadable: {label} at {}: {e}",
             path.display()
@@ -3368,12 +3356,7 @@ pub(crate) fn probe_toolchain_identity_for_key(build_location: &Path) -> Result<
 /// The producer axis stays the rustc identity alone (`probe_toolchain_identity_for_key`), which is
 /// what the restricted route and the cross-lane control fold on.
 pub(crate) fn toolchain_axis_for_key(build_location: &Path) -> Result<String, String> {
-    let rustc_identity = probe_toolchain_identity_at(build_location)?;
-    toolchain_axis_from_cargo(
-        &probe_resolved_cargo_binary(),
-        build_location,
-        &rustc_identity,
-    )
+    toolchain_axis_for_key_with_cargo(&probe_resolved_cargo_binary(), build_location)
 }
 
 /// The same axis from an ALREADY-OBSERVED rustc identity: `derive_key_for_closure` observes rustc

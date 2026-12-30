@@ -8,7 +8,7 @@
 //!
 //!   * S1 bytes-only key — derived from the compiler image + the consumer's logical path +
 //!     the consumer's bytes alone. It does not see any other module in the tree.
-//!   * S4 corrected key — derived from the compiler image + a SORTED, source-derived set over
+//!   * S4 corrected key — derived from the compiler identity + a SORTED, source-derived set over
 //!     the whole closure: each source as `(file path, module path, source bytes)`, plus the sorted
 //!     closure roster. Adding a provider changes that set; renaming a source file (same bytes and
 //!     module) changes the file path and therefore the key. The set is iterated in sorted order
@@ -289,29 +289,41 @@ fn run_worker() {
         .1
         .clone();
     let consumer_module = module_path_from_content(&consumer_content).unwrap_or(consumer.clone());
-    // The caller's source pool: each source the producer reads, as (source file name, module
-    // path, source bytes). The file name is a repository-relative logical path, never a host
-    // absolute path; binding it with the module and bytes is what makes the key rename-sensitive.
-    let pool: Vec<(String, String, String)> = sources
-        .iter()
-        .map(|(file, content)| {
-            (
-                file.clone(),
-                module_path_from_content(content).unwrap_or_default(),
-                content.clone(),
-            )
-        })
-        .collect();
-    // The fixture's census is built over every module in the tree, so the closure roster is
-    // exactly the pool's module paths.
-    let closure_roster: Vec<String> = pool.iter().map(|(_, module, _)| module.clone()).collect();
+    // The fixture's closure is exactly the tree read in file-name order by read_tree.
 
     let key_hex = match derivation.as_str() {
         "s1" => {
             let image = compiler_image();
             hex::encode(s1_key(&image, &consumer_module, &consumer_content))
         }
-        "s4" => v1_compiler::closure_identity::symbol_census_key(&pool, &closure_roster),
+        "s4" => {
+            // Keep the recorded experiment's framing private to its only consumer.
+            let mut hash = Sha256::new();
+            field(&mut hash, b"symbol-census-key-v2");
+            field(&mut hash, QUESTION.as_bytes());
+            field(
+                &mut hash,
+                v1_compiler::closure_identity::transform_content_digest().as_bytes(),
+            );
+            let count = (sources.len() as u64).to_le_bytes();
+            field(&mut hash, &count);
+            field(&mut hash, &count);
+            let modules: Vec<_> = sources
+                .iter()
+                .map(|(_, content)| module_path_from_content(content).unwrap_or_default())
+                .collect();
+            let mut roster: Vec<_> = modules.iter().collect();
+            roster.sort();
+            for module in roster {
+                field(&mut hash, module.as_bytes());
+            }
+            for ((file, content), module) in sources.iter().zip(&modules) {
+                field(&mut hash, file.as_bytes());
+                field(&mut hash, module.as_bytes());
+                field(&mut hash, content.as_bytes());
+            }
+            hex::encode(hash.finalize())
+        }
         other => panic!("unknown derivation {other}"),
     };
     let key = decode_key(&key_hex);

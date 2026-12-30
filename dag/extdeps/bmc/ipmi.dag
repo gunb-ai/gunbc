@@ -447,6 +447,23 @@ service diagnostic.ipmi.Tool {
     }
   }
 
+  operation ChassisBootParamGetInBand {
+    input { parameter: std.types.NonEmptyStr, deadline: std.types.NonEmptyStr, kill_after: std.types.NonEmptyStr }
+    output {
+      stdout: String from "stdout",
+      transport_stderr: String from "stderr",
+      exit_code: Int from "exit_code",
+      success: Bool from "exit_success",
+    }
+    readonly
+    transport shell { argv: ["timeout", "--kill-after", "{kill_after}", "{deadline}", "ipmitool", "-I", "open", "chassis", "bootparam", "get", "{parameter}"] }
+    exit {
+      0 => Unit
+      124 => String "ipmitool in-band chassis bootparam get did not answer"
+      nonzero => String "ipmitool in-band chassis bootparam get failed"
+    }
+  }
+
   operation ChassisPowerControl {
     requires std.resources.Network
     input { bmc_host: std.types.NonEmptyStr, username: std.types.NonEmptyStr, password_file: std.types.NonEmptyStr, action: std.types.NonEmptyStr, deadline: std.types.NonEmptyStr, kill_after: std.types.NonEmptyStr, cipher_suite_argv: std.types.List<String>, retry_bound_retries: std.types.NonEmptyStr, retry_bound_timeout: std.types.NonEmptyStr }

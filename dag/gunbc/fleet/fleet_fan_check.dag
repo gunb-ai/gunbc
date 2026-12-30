@@ -1,0 +1,154 @@
+module gunbc.fleet.fleet_fan_check
+
+
+type BoardFanCoverage {
+  board: std.types.NonEmptyStr
+  derives: fn(product.host_identity.HostIdentity) -> Bool
+}
+
+fn board_fan_coverage() -> std.types.List<BoardFanCoverage> {
+  [
+    BoardFanCoverage {
+      board: gunbc.fleet.fleet_fan_converge_routes.altrad8ud_fan_control.board,
+      derives: fn(host) { match gunbc.bmc.altrad8ud_fan_program.fan_host_document(host: host) { std.optional.Present { value: _ } => true  std.optional.Absent => false } },
+    },
+    BoardFanCoverage {
+      board: gunbc.fleet.fleet_fan_converge_routes.h11ssl_fan_control.board,
+      derives: fn(host) { match gunbc.fleet.supermicro_h11_fan_actuation.host_fan_hold(host: host) { std.optional.Present { value: _ } => true  std.optional.Absent => false } },
+    },
+    BoardFanCoverage {
+      board: gunbc.fleet.fleet_fan_converge_routes.mt_collins_fan_control.board,
+      derives: fn(_) { match gunbc.machine_intake.megarac_fan_thermal_guard.megarac_fan_write_plan(control: product.fleet_fan_policy.fleet_fan_policy.control) {
+        gunbc.machine_intake.megarac_fan_thermal_guard.MegaRacFanWritesReady { manager_body: _, pwm_body: _ } => true
+        gunbc.machine_intake.megarac_fan_thermal_guard.MegaRacFanPwmRefused { duty: _ } => false
+      } },
+    },
+    BoardFanCoverage {
+      board: gunbc.fleet.fleet_fan_converge_routes.h8dg6_fan_control.board,
+      derives: fn(_) { match gunbc.fleet.supermicro_h8dg6_fan_actuation.h8dg6_fan_hold() { std.optional.Present { value: _ } => true  std.optional.Absent => false } },
+    },
+  ]
+}
+
+type MachineFanStanding
+  = FansHeldByTheBoardsRoute { write_operation: std.decl_ref.DeclarationRef }
+  | FansNotHeld { reason: std.types.NonEmptyStr }
+  | FansUnaccounted { cause: std.types.NonEmptyStr }
+
+type MachineFanRow {
+  host: product.host_identity.HostIdentity
+  standing: MachineFanStanding
+}
+
+fn covered(coverage: std.types.List<BoardFanCoverage>, board: std.types.NonEmptyStr, host: product.host_identity.HostIdentity) -> Bool {
+  any(coverage, c => {
+    let derives = c.derives
+    c.board == board && derives(host)
+  })
+}
+
+fn standing_on_board(
+  board: std.types.NonEmptyStr,
+  host: product.host_identity.HostIdentity,
+  controls: std.types.List<gunbc.fleet.fleet_fan_converge_routes.BoardFanControl>,
+  coverage: std.types.List<BoardFanCoverage>,
+) -> MachineFanStanding {
+  match filter(controls, c => c.board == board).first() {
+    std.optional.Absent => FansUnaccounted { cause: concat("no fan control row names the board ", board as String) as std.types.NonEmptyStr }
+    std.optional.Present { value: control } => match control.route {
+      product.fan_policy_standing.ConvergeRouteUnbound { authority: _, read_obligation: o } => FansNotHeld { reason: o }
+      product.fan_policy_standing.ConvergeRouteBound { authority: _, write_operation: w, transport: _, readback: _ } =>
+        if covered(coverage: coverage, board: board, host: host) {
+          FansHeldByTheBoardsRoute { write_operation: w }
+        } else {
+          FansUnaccounted { cause: concat(std.decl_ref.declaration_ref_display_key(ref: w), " derives no fan setting for this machine") as std.types.NonEmptyStr }
+        }
+    }
+  }
+}
+
+fn machine_fan_standing(
+  row: gunbc.fleet.machine_board.MachineBoardRow,
+  controls: std.types.List<gunbc.fleet.fleet_fan_converge_routes.BoardFanControl>,
+  coverage: std.types.List<BoardFanCoverage>,
+) -> MachineFanStanding {
+  match row.board {
+    gunbc.fleet.machine_board.MachineBoardProviderOwned { provider } => FansNotHeld { reason: provider }
+    gunbc.fleet.machine_board.MachineBoardUncatalogued { physical: gunbc.fleet.machine_board.DisposedSpark, board, rear_panel: _, obligation: _ } => FansNotHeld { reason: concat("disposed of: ", board as String) as std.types.NonEmptyStr }
+    gunbc.fleet.machine_board.MachineBoardUncatalogued { physical: gunbc.fleet.machine_board.SurveyInProgress { layout: _ }, board, rear_panel: _, obligation: _ } => standing_on_board(board: board, host: row.host, controls: controls, coverage: coverage)
+    gunbc.fleet.machine_board.MachineBoardCatalogued { catalog, source: _ } => standing_on_board(board: catalog.model_label, host: row.host, controls: controls, coverage: coverage)
+  }
+}
+
+fn fleet_fan_standings(coverage: std.types.List<BoardFanCoverage>) -> std.types.List<MachineFanRow> {
+  map(gunbc.fleet.machine_board.machine_board_rows, r => MachineFanRow {
+    host: r.host,
+    standing: machine_fan_standing(row: r, controls: gunbc.fleet.fleet_fan_converge_routes.board_fan_controls, coverage: coverage),
+  })
+}
+
+fn unaccounted(rows: std.types.List<MachineFanRow>) -> std.types.List<MachineFanRow> {
+  filter(rows, r => match r.standing {
+    FansUnaccounted { cause: _ } => true
+    FansHeldByTheBoardsRoute { write_operation: _ } => false
+    FansNotHeld { reason: _ } => false
+  })
+}
+
+fn gap_against(row: product.fan_policy_standing.FansWithoutControlRow, wanted: product.fleet_fan_policy.LostReadingResponse) -> std.types.List<std.types.NonEmptyStr> {
+  match product.fan_policy_standing.known_safe_gap(row: row, wanted: wanted) {
+    std.optional.Absent => []
+    std.optional.Present { value: gap } => [product.fan_policy_standing.known_safe_gap_text(row: row, gap: gap)]
+  }
+}
+
+fn gaps_with_the_controller_away(control: gunbc.fleet.fleet_fan_converge_routes.BoardFanControl) -> std.types.List<std.types.NonEmptyStr> {
+  flat_map(filter(control.without_control, r => !product.fan_policy_standing.is_a_lost_reading(occasion: r.occasion)), r => gap_against(row: r, wanted: product.fleet_fan_policy.KeepTheFansOwnDuty))
+}
+
+fn lost_reading_gap(row: product.fan_policy_standing.FansWithoutControlRow, answers: product.fleet_fan_policy.LostReadingAnswers) -> std.types.List<std.types.NonEmptyStr> {
+  match product.fan_policy_standing.answer_for_a_lost_reading(occasion: row.occasion, answers: answers) {
+    std.optional.Absent => []
+    std.optional.Present { value: product.fleet_fan_policy.LostReadingNotDefined { read_obligation: o } } =>
+      [join([product.fan_policy_standing.fan_control_occasion_label(occasion: row.occasion) as String, ": no answer is defined: ", o as String], "") as std.types.NonEmptyStr]
+    std.optional.Present { value: product.fleet_fan_policy.LostReadingAnswered { response: r, because: _, ground: _ } } => gap_against(row: row, wanted: r)
+  }
+}
+
+fn pair_gaps(control: gunbc.fleet.fleet_fan_converge_routes.BoardFanControl, pair: gunbc.fleet.fleet_fan_lost_readings.BoardFanPair, rows: std.types.List<gunbc.fleet.fleet_fan_lost_readings.LostReadingRow>) -> std.types.List<std.types.NonEmptyStr> {
+  let answers = gunbc.fleet.fleet_fan_lost_readings.answers_for(rows: rows, pair: pair)
+  map(flat_map(control.without_control, r => lost_reading_gap(row: r, answers: answers)), g => join([gunbc.fleet.fleet_fan_lost_readings.pair_fan_text(fan: pair.fan) as String, ": ", g as String], "") as std.types.NonEmptyStr)
+}
+
+fn board_gaps(control: gunbc.fleet.fleet_fan_converge_routes.BoardFanControl, pairs: std.types.List<gunbc.fleet.fleet_fan_lost_readings.BoardFanPair>, rows: std.types.List<gunbc.fleet.fleet_fan_lost_readings.LostReadingRow>) -> std.types.List<std.types.NonEmptyStr> {
+  concat(
+    gaps_with_the_controller_away(control: control),
+    flat_map(filter(pairs, p => p.board == control.board), p => pair_gaps(control: control, pair: p, rows: rows)),
+  )
+}
+
+fn machine_line(row: MachineFanRow) -> String {
+  let text = match row.standing {
+    FansHeldByTheBoardsRoute { write_operation: w } => concat("held by ", std.decl_ref.declaration_ref_display_key(ref: w))
+    FansNotHeld { reason: r } => concat("not held: ", r as String)
+    FansUnaccounted { cause: c } => concat("UNACCOUNTED: ", c as String)
+  }
+  join([row.host as String, ": ", text], "")
+}
+
+fn fleet_fan_report() -> String {
+  let pairs = gunbc.fleet.fleet_fan_lost_readings.fleet_fan_pairs()
+  join(concat(
+    map(fleet_fan_standings(coverage: board_fan_coverage()), r => machine_line(row: r)),
+    flat_map(gunbc.fleet.fleet_fan_converge_routes.board_fan_controls, c => map(board_gaps(control: c, pairs: pairs, rows: gunbc.fleet.fleet_fan_lost_readings.lost_reading_rows), g => join([c.board as String, ": ", g as String], ""))),
+  ), "\n")
+}
+
+fn fleet_fan_check() -> std.process.ProcessExit {
+  let missing = unaccounted(rows: fleet_fan_standings(coverage: board_fan_coverage()))
+  if count(missing) == 0 {
+    std.process.ExitSuccess
+  } else {
+    std.process.exit_failure(reason: join(map(missing, r => machine_line(row: r)), "\n"))
+  }
+}

@@ -2199,17 +2199,6 @@ pub(crate) enum TypedModuleClass {
 }
 
 impl TypedModuleClass {
-    pub(crate) const ALL: [TypedModuleClass; 8] = [
-        TypedModuleClass::TypeEnv,
-        TypedModuleClass::TypeEnvCache,
-        TypedModuleClass::FuncEnv,
-        TypedModuleClass::Interface,
-        TypedModuleClass::ModuleItemRegistry,
-        TypedModuleClass::Items,
-        TypedModuleClass::ModuleNodes,
-        TypedModuleClass::OccurrenceTransport,
-    ];
-
     pub(crate) fn name(self) -> &'static str {
         match self {
             TypedModuleClass::TypeEnv => "type_env",

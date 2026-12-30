@@ -152,7 +152,7 @@ data nvidia_rtx_pro_6000_workstation_catalog: extdeps.gpu.types.GpuDeviceCatalog
     memory_kind: extdeps.memory.types.Dram,
   },
   memory_bandwidth: Present { value: std.measure.bandwidth(count: 1792000000000) },
-  boost_clock: none,
+  boost_clock: extdeps.gpu.types.boost_clock_of_single_precision_rate(gigaflops: 125000, cores: 24064),
   compute_capability: Present {
     value: extdeps.gpu.types.GpuComputeCapability {
       vendor: extdeps.vendor.nvidia.nvidia,
@@ -197,7 +197,7 @@ data nvidia_rtx_pro_6000_max_q_catalog: extdeps.gpu.types.GpuDeviceCatalogRow = 
     memory_kind: extdeps.memory.types.Dram,
   },
   memory_bandwidth: Present { value: std.measure.bandwidth(count: 1792000000000) },
-  boost_clock: none,
+  boost_clock: extdeps.gpu.types.boost_clock_of_single_precision_rate(gigaflops: 110000, cores: 24064),
   compute_capability: Present {
     value: extdeps.gpu.types.GpuComputeCapability {
       vendor: extdeps.vendor.nvidia.nvidia,
@@ -280,6 +280,10 @@ data nvidia_rtx_pro_6000_server_board_catalog: extdeps.gpu.types.GpuBoardAdmissi
 
 data rtx_pro_6000_workstation_figure_citations: std.types.List<extdeps.external_authority.FactCitation> = [
   extdeps.external_authority.FactCitation {
+    fact: std.decl_ref.decl_field_ref(module_path: "extdeps.gpu.nvidia", decl_name: "nvidia_rtx_pro_6000_workstation_catalog", field_name: "boost_clock"),
+    authority: rtx_pro_6000_workstation_authority,
+  },
+  extdeps.external_authority.FactCitation {
     fact: std.decl_ref.decl_field_ref(module_path: "extdeps.gpu.nvidia", decl_name: "nvidia_rtx_pro_6000_workstation_catalog", field_name: "memory_bandwidth"),
     authority: rtx_pro_6000_workstation_authority,
   },
@@ -294,6 +298,10 @@ data rtx_pro_6000_workstation_figure_citations: std.types.List<extdeps.external_
 ]
 
 data rtx_pro_6000_max_q_figure_citations: std.types.List<extdeps.external_authority.FactCitation> = [
+  extdeps.external_authority.FactCitation {
+    fact: std.decl_ref.decl_field_ref(module_path: "extdeps.gpu.nvidia", decl_name: "nvidia_rtx_pro_6000_max_q_catalog", field_name: "boost_clock"),
+    authority: rtx_pro_6000_max_q_authority,
+  },
   extdeps.external_authority.FactCitation {
     fact: std.decl_ref.decl_field_ref(module_path: "extdeps.gpu.nvidia", decl_name: "nvidia_rtx_pro_6000_max_q_catalog", field_name: "memory_bandwidth"),
     authority: rtx_pro_6000_max_q_authority,
@@ -680,17 +688,24 @@ data rtx_2000_ada_authority: extdeps.external_authority.ExternalAuthority = extd
   }
 }
 
+data rtx_2000_ada_datasheet_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
+    locator: "www.nvidia.cn/content/dam/en-zz/Solutions/design-visualization/rtx-2000/proviz-rtx-2000-ada-datasheet-zhCN-3169852-print.pdf"
+  }
+}
+
 data nvidia_rtx_2000_ada_catalog: extdeps.gpu.types.GpuDeviceCatalogRow = extdeps.gpu.types.GpuDeviceCatalogRow {
   vendor: extdeps.vendor.nvidia.nvidia,
   model: "RTX 2000 Ada Generation",
   microarchitecture: "Ada Lovelace",
-  execution_lane_count: none,
+  execution_lane_count: std.optional.Present { value: std.measure.hardware_thread_count(2816) },
   memory: extdeps.memory.types.MemoryFacts {
     capacity: std.measure.gibibyte_to_byte_size(g: std.measure.gibibyte(count: 16)),
     memory_kind: extdeps.memory.types.Dram,
   },
   memory_bandwidth: none,
-  boost_clock: none,
+  boost_clock: extdeps.gpu.types.boost_clock_of_single_precision_rate(gigaflops: 12000, cores: 2816),
   compute_capability: none,
   supported_runtimes: [extdeps.gpu.types.Cuda],
   sm_cache: none,
@@ -698,6 +713,8 @@ data nvidia_rtx_2000_ada_catalog: extdeps.gpu.types.GpuDeviceCatalogRow = extdep
   figure_citations: [
     extdeps.external_authority.FactCitation { fact: std.decl_ref.decl_field_ref(module_path: "extdeps.gpu.nvidia", decl_name: "nvidia_rtx_2000_ada_catalog", field_name: "memory"), authority: rtx_2000_ada_authority },
     extdeps.external_authority.FactCitation { fact: std.decl_ref.decl_field_ref(module_path: "extdeps.gpu.nvidia", decl_name: "nvidia_rtx_2000_ada_catalog", field_name: "microarchitecture"), authority: rtx_2000_ada_authority },
+    extdeps.external_authority.FactCitation { fact: std.decl_ref.decl_field_ref(module_path: "extdeps.gpu.nvidia", decl_name: "nvidia_rtx_2000_ada_catalog", field_name: "execution_lane_count"), authority: rtx_2000_ada_datasheet_authority },
+    extdeps.external_authority.FactCitation { fact: std.decl_ref.decl_field_ref(module_path: "extdeps.gpu.nvidia", decl_name: "nvidia_rtx_2000_ada_catalog", field_name: "boost_clock"), authority: rtx_2000_ada_datasheet_authority },
   ],
   dense_tensor_throughput: [],
 }
