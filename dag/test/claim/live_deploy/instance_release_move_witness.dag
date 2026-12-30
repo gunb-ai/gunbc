@@ -116,7 +116,7 @@ fn lab_target() -> gunbc.live_deploy.release_pair_delivery.PairInvocationSelecti
 test fn the_lab_owes_no_approval_by_derivation() -> Bool {
   match gunbc.live_deploy.instance_release_move.instance_move_trigger_units(row: lab(), target: lab_target()) {
     gunbc.live_deploy.instance_release_move.MoveTriggersUnderivable { cause: _ } => false
-    gunbc.live_deploy.instance_release_move.MoveTriggersDerived { units } => {
+    gunbc.live_deploy.instance_release_move.MoveTriggersDerived { units, kept: _ } => {
       let legs = gunbc.live_deploy.instance_release_move.instance_move_privileged_legs(row: lab(), revision: next as std.types.CommitSha, triggers: units)
       let effect = gunbc.live_deploy.instance_release_move.instance_move_privileged_effect(row: lab(), legs: legs)
       count(legs) > 0
@@ -361,12 +361,25 @@ test fn the_trigger_set_derives_while_the_oidc_readback_is_expired() -> Bool {
     }
     && match gunbc.live_deploy.instance_release_move.instance_move_trigger_units(row: row, target: lab_target()) {
       gunbc.live_deploy.instance_release_move.MoveTriggersUnderivable { cause: _ } => false
-      gunbc.live_deploy.instance_release_move.MoveTriggersDerived { units } =>
+      gunbc.live_deploy.instance_release_move.MoveTriggersDerived { units, kept: _ } =>
         same_set(a: units, b: lab_trigger_names())
           && !any(units, t => any(excluded, e => e == t))
           && all(gunbc.live_deploy.instance_release_move.instance_move_release_unit_names(row: row), u => any(excluded, e => e == u))
           && any(excluded, e => e == (gunbc.live_deploy.spec.deployment_pair_delivery_unit_name(names: row.names) as String))
     }
+}
+
+test fn confirm_starts_no_trigger_the_lab_release_retires() -> Bool {
+  match gunbc.live_deploy.instance_release_move.instance_move_trigger_units(row: lab(), target: lab_target()) {
+    gunbc.live_deploy.instance_release_move.MoveTriggersUnderivable { cause: _ } => false
+    gunbc.live_deploy.instance_release_move.MoveTriggersDerived { units, kept } => {
+      let names = lab().names
+      let retired = [gunbc.live_deploy.spec.deployment_retired_belt_timer_unit_name(names: names) as String, gunbc.live_deploy.spec.deployment_pair_delivery_timer_unit_name(names: names) as String]
+      let stay = [gunbc.live_deploy.spec.deployment_belt_exit_path_unit_name(names: names) as String, gunbc.live_deploy.spec.deployment_belt_standings_refresh_timer_unit_name(names: names) as String]
+      map(retired, r => any(units, u => u == r)) == [true, true]
+        && gunbc.live_deploy.instance_release_move.instance_move_resumable(row: lab(), kept: kept, units: concat(retired, stay)) == stay
+    }
+  }
 }
 
 test fn the_steps_classified_as_emitting_no_trigger_emit_no_path_or_timer_unit() -> Bool {
@@ -399,7 +412,7 @@ test fn a_refusing_unit_emitting_step_still_refuses_the_move() -> Bool {
   }
   gunbc.live_deploy.apply_legs.deploy_step_emits_trigger_units(step: timer_step)
     && match gunbc.live_deploy.instance_release_move.instance_move_trigger_units_of_plan(plan: gunbc.live_deploy.instance_release_move.instance_move_trigger_plan(spec: widened, target: lab_target())) {
-      gunbc.live_deploy.instance_release_move.MoveTriggersDerived { units: _ } => false
+      gunbc.live_deploy.instance_release_move.MoveTriggersDerived { units: _, kept: _ } => false
       gunbc.live_deploy.instance_release_move.MoveTriggersUnderivable { cause } => std.algebra.string_contains(s: cause, pattern: "fleet-converge-timer")
     }
 }

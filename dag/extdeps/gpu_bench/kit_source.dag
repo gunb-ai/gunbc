@@ -21,3 +21,24 @@ fn pinned_v4() -> String {
     source.stdout
   } else { "" }
 }
+
+type TextEdit {
+  from: String
+  to: String
+}
+
+data exact_continuation_edits: std.types.List<TextEdit> = [
+  TextEdit { from: "\"max_tokens\":max_tokens,\"ignore_eos\":True,\"temperature\":0.7,", to: "\"max_tokens\":max_tokens,\"temperature\":0,\"reasoning_effort\":\"none\",\"chat_template_kwargs\":\{\"enable_thinking\":False\}," },
+  TextEdit { from: "if d.get(\"content\"): text.append(d[\"content\"])", to: "text.append((d.get(\"content\") or \"\")+(d.get(\"reasoning_content\") or d.get(\"reasoning\") or \"\"))" },
+  TextEdit { from: "\"Summarize in one word.\",1,0", to: "\"Summarize these notes in a few sentences.\",16,0" },
+  TextEdit { from: "key=os.environ[\"BENCH_API_KEY\"]", to: "key=__import__(\"re\").sub(\"^[A-Z_]+=\",\"\",open(os.environ[\"BENCH_API_KEY_FILE\"]).read().strip()).strip(chr(34))" },
+  TextEdit { from: "urllib.request.urlopen(url+\"/metrics\",timeout=30)", to: "urllib.request.urlopen(urllib.request.Request(url+\"/metrics\",headers=\{\"Authorization\":\"Bearer \"+key\}),timeout=30)" },
+  TextEdit { from: "RUN=os.environ.get(\"RUN_ID\") or", to: "CERT=os.environ.get(\"BENCH_CERTIFICATE\",\"-\")\nif CERT!=\"-\":\n    import ssl\n    TLS=ssl.create_default_context(cafile=CERT); TLS.check_hostname=False\n    urllib.request.install_opener(urllib.request.build_opener(urllib.request.HTTPSHandler(context=TLS)))\nFRESH=os.environ.get(\"FRESH_TEXT\",\"\"); STEPS=[int(d) for d in os.environ[\"NEW_TEXT_STEPS\"].split(\"-\")]; RETURNS=os.environ[\"RETURNS\"]==\"1\"\nRUN=os.environ.get(\"RUN_ID\") or" },
+  TextEdit { from: "r=random.Random(seed)", to: "r=random.Random(FRESH+str(seed) if FRESH else seed)" },
+  TextEdit { from: "while time.time()<end and not (ROUNDS and k>=ROUNDS):\n    for n in Ns:\n        if ROUNDS and k>=ROUNDS: break\n        k+=1; round_(\"warm\",k,n,f\"Question \{k\}: describe one risk in these notes.\",MAXT,DELTA)\n", to: "def ask(n,d):\n    global k\n    k+=1; round_(\"warm\",k,n,f\"Question \{k\}: write a detailed essay of at least 1500 words about one risk in these notes.\",MAXT,d)\nfor d in STEPS: ask(Ns[0],d)\nif RETURNS:\n    H[S]=history(S); k+=1; call(\"prime\",k,1,S,\"Summarize these notes in a few sentences.\",16,0); ask(1,0)\n" },
+]
+
+fn exact_continuation_v4() -> String {
+  let source = fold(exact_continuation_edits, init: extdeps.gpu_bench.kit_source.pinned_v4(), f: (acc, e) => replace(s: acc, from: e.from, to: e.to))
+  if std.content_hash.sha256_hex_of_text(text: source) == "8bbc4add0b55ff5af3756520ad53fbb1da0f8ce06151bf2cc325664912fedbcd" { source } else { "" }
+}

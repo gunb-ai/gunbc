@@ -1,0 +1,388 @@
+module gunbc.hosting_supply
+
+
+type HostingDemand {
+  peak: std.measure.Watt
+  average: std.measure.Watt
+  machines: std.types.List<product.equipment_dock.FleetPart>
+}
+
+type HostingSupply
+  = RentedHosting { plan: extdeps.colo.types.RetailPlanRow }
+  | OwnedHosting { transit: extdeps.colo.types.TransitAllocation }
+
+type HostingRefusal
+  = PlanPowerNotInWatts
+  | PlanNotInDollars
+  | DemandAsksNothing
+  | DemandAverageOverPeak
+  | DemandMachinesDisagree { machines: std.measure.Watt }
+  | MachinesNotPlaced { placement: product.equipment_dock.FleetPlacement }
+  | SiteLayersUnsupported { unmet: std.types.List<std.provision_order.UnmetNeed<product.equipment_site.SiteResource>> }
+  | SiteHoldsNoServers
+  | SiteFallsShort { requirements: std.types.List<product.equipment_site_design.AssessedRequirement> }
+  | SiteUpkeepBetweenVisits
+
+type HostingTerms {
+  demand: HostingDemand
+  upfront: product.equipment_site.CostEstimate
+  monthly: std.measure.UsdWholeDollars
+  units: std.nat.Nat
+  open: std.types.List<std.types.NonEmptyStr>
+}
+
+type HostingOffer
+  = HostingOffered { terms: HostingTerms }
+  | HostingRefused { cause: HostingRefusal }
+
+fn demand_refusal(demand: HostingDemand) -> HostingRefusal? {
+  let machines = product.equipment_dock.fleet_peak(fleet: demand.machines)
+  if std.measure.watt_count(w: demand.peak) == 0 { std.optional.Present { value: DemandAsksNothing } } else {
+    if !std.measure.measure_le(demand.average, demand.peak) { std.optional.Present { value: DemandAverageOverPeak } } else {
+      if std.algebra.length(demand.machines) > 0 && std.measure.watt_count(w: machines) != std.measure.watt_count(w: demand.peak) {
+        std.optional.Present { value: DemandMachinesDisagree { machines: machines } }
+      } else { none }
+    }
+  }
+}
+
+type UnitCount
+  = UnitsPlaced { units: std.nat.Nat }
+  | UnitsByWattsOnly { units: std.nat.Nat }
+  | UnitsNotPlaced { placement: product.equipment_dock.FleetPlacement }
+
+fn units_for(demand: HostingDemand, each: std.measure.Watt, place: fn(std.types.List<product.equipment_dock.FleetPart>) -> product.equipment_dock.FleetPlacement) -> UnitCount {
+  if std.algebra.length(demand.machines) == 0 {
+    UnitsByWattsOnly { units: product.site_envelope.ceil_div(a: std.measure.watt_count(w: demand.peak), b: std.measure.watt_count(w: each)) }
+  } else {
+    let placement = place(demand.machines)
+    match placement {
+      product.equipment_dock.FleetPlaced { bays: bs } => UnitsPlaced { units: std.algebra.length(bs) }
+      product.equipment_dock.FleetUnitsRefused { units: _ } => UnitsNotPlaced { placement: placement }
+      product.equipment_dock.FleetUnitsOverBay { units: _ } => UnitsNotPlaced { placement: placement }
+    }
+  }
+}
+
+fn place_in_allocations(each: std.measure.Watt, fleet: std.types.List<product.equipment_dock.FleetPart>) -> product.equipment_dock.FleetPlacement {
+  product.equipment_dock.pack_whole_units(
+    limit: product.equipment_dock.BayLimit { modules: 0, power: each },
+    units: flat_map(fleet, p => product.equipment_dock.whole_units(part: p, modules: 0)),
+  )
+}
+
+data machines_unlisted: std.types.NonEmptyStr = "which machines make up this load, so that each one can be placed"
+
+fn transit_open(transit: extdeps.colo.types.TransitAllocation) -> std.types.List<std.types.NonEmptyStr> {
+  match transit {
+    extdeps.colo.types.TransitUnread { obligation: o } => [o]
+    _ => []
+  }
+}
+
+type RentedSetup
+  = RentedSetupKnown { each: std.measure.UsdWholeDollars, open: std.types.List<std.types.NonEmptyStr> }
+  | RentedSetupNotInDollars
+
+fn rented_setup(setup: extdeps.colo.types.SetupCharge) -> RentedSetup {
+  match setup {
+    extdeps.colo.types.SetupWaived => RentedSetupKnown { each: std.measure.usd_whole_dollars(count: 0), open: [] }
+    extdeps.colo.types.SetupUnread { obligation: o } => RentedSetupKnown { each: std.measure.usd_whole_dollars(count: 0), open: [concat("the setup charge, not in this price: ", o as String) as std.types.NonEmptyStr] }
+    extdeps.colo.types.SetupFee { fee: f } => match f.currency {
+      extdeps.currency.currency.Usd => RentedSetupKnown { each: gunbc.equipment_site_cost.whole_dollars_ceil(micros: std.measure.money_amount_micro_count(m: f.amount)), open: [] }
+      extdeps.currency.currency.Eur => RentedSetupNotInDollars
+    }
+  }
+}
+
+fn rented_terms(plan: extdeps.colo.types.RetailPlanRow, demand: HostingDemand, units: std.nat.Nat, open: std.types.List<std.types.NonEmptyStr>) -> HostingOffer {
+  match plan.monthly.currency {
+    extdeps.currency.currency.Eur => HostingRefused { cause: PlanNotInDollars }
+    extdeps.currency.currency.Usd => match rented_setup(setup: plan.setup) {
+      RentedSetupNotInDollars => HostingRefused { cause: PlanNotInDollars }
+      RentedSetupKnown { each: s, open: so } => HostingOffered { terms: HostingTerms {
+        demand: demand,
+        upfront: product.equipment_site.CostEstimate { low: std.measure.usd_whole_dollars(count: units * std.measure.usd_whole_dollars_count(m: s)), spread: std.measure.usd_whole_dollars(count: 0) },
+        monthly: gunbc.equipment_site_cost.whole_dollars_ceil(micros: units * std.measure.money_per_month_micros(q: plan.monthly)),
+        units: units,
+        open: concat(so, concat(open, transit_open(transit: plan.transit))),
+      } }
+    }
+  }
+}
+
+fn rented_offer(plan: extdeps.colo.types.RetailPlanRow, demand: HostingDemand) -> HostingOffer {
+  match plan.power {
+    extdeps.colo.types.AllocatedWatts { allocation: w } =>
+      if std.measure.watt_count(w: w) == 0 { HostingRefused { cause: PlanPowerNotInWatts } } else {
+        match units_for(demand: demand, each: w, place: ms => place_in_allocations(each: w, fleet: ms)) {
+          UnitsNotPlaced { placement: p } => HostingRefused { cause: MachinesNotPlaced { placement: p } }
+          UnitsByWattsOnly { units: n } => rented_terms(plan: plan, demand: demand, units: n, open: [machines_unlisted])
+          UnitsPlaced { units: n } => rented_terms(plan: plan, demand: demand, units: n, open: ["the rack units and outlet type each machine needs"])
+        }
+      }
+    extdeps.colo.types.FeedAmps { amps: _, volts: _ } => HostingRefused { cause: PlanPowerNotInWatts }
+    extdeps.colo.types.FeedAmpsVoltsUnstated { amps: _, voltage_obligation: _ } => HostingRefused { cause: PlanPowerNotInWatts }
+    extdeps.colo.types.PowerUnread { obligation: _ } => HostingRefused { cause: PlanPowerNotInWatts }
+  }
+}
+
+fn standing_open(standing: product.equipment_site_design.RequirementStanding) -> std.types.List<std.types.NonEmptyStr> {
+  match standing {
+    product.equipment_site_design.CoolBelow { outdoor: o, hottest_inlet: _ } => [join(["what it costs to move or pause work above ", to_string(std.measure.celsius_count(c: o)), " C outdoors"], "") as std.types.NonEmptyStr]
+    product.equipment_site_design.RequirementUnread { obligation: o } => [o]
+    _ => []
+  }
+}
+
+fn owned_terms(transit: extdeps.colo.types.TransitAllocation, demand: HostingDemand, bays: std.nat.Nat, open: std.types.List<std.types.NonEmptyStr>) -> HostingOffer {
+  let size = product.equipment_site.SiteSize { bays: bays, peak: demand.peak }
+  let design = gunbc.equipment_site_cost.site_design(size: size, average: demand.average)
+  match product.equipment_site.site_stack_standing(layers: design.layers) {
+    product.equipment_site.StackLayerUnsupported { unmet: us } => HostingRefused { cause: SiteLayersUnsupported { unmet: us } }
+    product.equipment_site.StackHoldsNoServers => HostingRefused { cause: SiteHoldsNoServers }
+    product.equipment_site.StackHoldsServers => {
+      let assessed = product.equipment_site_design.assess_site(design: design, requirements: product.equipment_site_design.site_requirements).requirements
+      let failed = filter(assessed, r => r.verdict == product.equipment_site_design.RequirementFails)
+      if std.algebra.length(failed) > 0 { HostingRefused { cause: SiteFallsShort { requirements: failed } } } else {
+        match gunbc.equipment_site_cost.site_monthly(design: design) {
+          std.optional.Absent => HostingRefused { cause: SiteUpkeepBetweenVisits }
+          std.optional.Present { value: m } => HostingOffered { terms: HostingTerms {
+            demand: demand,
+            upfront: product.equipment_site.growth_cost(layers: design.layers, growth: product.equipment_site.first_build(size: size)),
+            monthly: gunbc.equipment_site_cost.monthly_total(m: m),
+            units: bays,
+            open: concat(open, concat(
+              flat_map([product.equipment_site.layer_cost_standing, gunbc.equipment_site_cost.feeder_standing], s => match extdeps.external_authority.cited_figure_read_obligation(standing: s) {
+                std.optional.Present { value: o } => [o]
+                std.optional.Absent => []
+              }),
+              concat(flat_map(assessed, r => standing_open(standing: r.standing)), transit_open(transit: transit)),
+            )),
+          } }
+        }
+      }
+    }
+  }
+}
+
+fn owned_offer(transit: extdeps.colo.types.TransitAllocation, demand: HostingDemand) -> HostingOffer {
+  match units_for(demand: demand, each: gunbc.equipment_site_cost.bay_limit.power, place: ms => gunbc.equipment_site_cost.placed_fleet(fleet: ms)) {
+    UnitsNotPlaced { placement: p } => HostingRefused { cause: MachinesNotPlaced { placement: p } }
+    UnitsByWattsOnly { units: n } => owned_terms(transit: transit, demand: demand, bays: n, open: [machines_unlisted])
+    UnitsPlaced { units: n } => owned_terms(transit: transit, demand: demand, bays: n, open: [])
+  }
+}
+
+fn hosting_offer(supply: HostingSupply, demand: HostingDemand) -> HostingOffer {
+  match demand_refusal(demand: demand) {
+    std.optional.Present { value: c } => HostingRefused { cause: c }
+    std.optional.Absent => match supply {
+      RentedHosting { plan: p } => rented_offer(plan: p, demand: demand)
+      OwnedHosting { transit: t } => owned_offer(transit: t, demand: demand)
+    }
+  }
+}
+
+type HeldMonthly
+  = HeldMonthlyDerived { monthly: product.equipment_site.CostEstimate }
+  | HeldForNoTime
+
+fn held_monthly(terms: HostingTerms, held: std.measure.AmortizationMonths) -> HeldMonthly {
+  let months = std.measure.amortization_months_count(m: held)
+  if months == 0 {
+    HeldForNoTime
+  } else {
+    let low = product.site_envelope.ceil_div(a: std.measure.usd_whole_dollars_count(m: terms.upfront.low), b: months)
+    let high = product.site_envelope.ceil_div(a: std.measure.usd_whole_dollars_count(m: product.equipment_site.estimate_high(e: terms.upfront)), b: months)
+    HeldMonthlyDerived { monthly: product.equipment_site.CostEstimate {
+      low: std.measure.measure_add(terms.monthly, std.measure.usd_whole_dollars(count: low)),
+      spread: std.measure.usd_whole_dollars(count: std.nat.nat_saturating_sub(a: high, b: low)),
+    } }
+  }
+}
+
+type HostingRateRefusal
+  = RateHeldForNoTime
+  | RateForNoLoad
+  | RateMachineOverLoad
+
+type HostedMachineRate
+  = HostedMachineRated { hosting: product.fabric.serving_recipe.ServingHostingRate }
+  | HostedMachineUnrated { cause: HostingRateRefusal }
+
+fn open_standing(open: std.types.List<std.types.NonEmptyStr>) -> extdeps.external_authority.CitedFigureStanding? {
+  if std.algebra.length(open) == 0 { none } else {
+    std.optional.Present { value: extdeps.external_authority.TranscribedUncited { read_obligation: join(map(open, o => o as String), "; ") as std.types.NonEmptyStr } }
+  }
+}
+
+fn hosted_machine_rate(terms: HostingTerms, held: std.measure.AmortizationMonths, machine: std.measure.Watt) -> HostedMachineRate {
+  if std.measure.watt_count(w: terms.demand.peak) == 0 {
+    HostedMachineUnrated { cause: RateForNoLoad }
+  } else { if !std.measure.measure_le(machine, terms.demand.peak) { HostedMachineUnrated { cause: RateMachineOverLoad } } else {
+    match held_monthly(terms: terms, held: held) {
+      HeldForNoTime => HostedMachineUnrated { cause: RateHeldForNoTime }
+      HeldMonthlyDerived { monthly: m } =>
+        HostedMachineRated { hosting: product.fabric.serving_recipe.ServingHostingRate {
+          rate: std.measure.MoneyPerHour {
+            amount: std.measure.money_amount_micro(count: product.site_envelope.ceil_div(
+              a: std.measure.usd_whole_dollars_count(m: product.equipment_site.estimate_high(e: m)) * std.measure.mega_factor() * std.measure.watt_count(w: machine),
+              b: std.measure.watt_count(w: terms.demand.peak) * std.measure.billing_month_as_hour_count(),
+            )),
+            currency: extdeps.currency.currency.Usd,
+          },
+          uncited: open_standing(open: terms.open),
+        } }
+    }
+  } }
+}
+
+type Payback
+  = PaysBackBetween { soonest: std.measure.AmortizationMonths, latest: std.measure.AmortizationMonths }
+  | NeverPaysBack
+
+fn payback(owned: HostingTerms, rented: HostingTerms) -> Payback {
+  let saving = std.nat.nat_saturating_sub(a: std.measure.usd_whole_dollars_count(m: rented.monthly), b: std.measure.usd_whole_dollars_count(m: owned.monthly))
+  if saving == 0 {
+    NeverPaysBack
+  } else {
+    PaysBackBetween {
+      soonest: std.measure.amortization_months(count: crossover(owned: owned.upfront.low, rented: rented, saving: saving)),
+      latest: std.measure.amortization_months(count: crossover(owned: product.equipment_site.estimate_high(e: owned.upfront), rented: rented, saving: saving)),
+    }
+  }
+}
+
+fn crossover(owned: std.measure.UsdWholeDollars, rented: HostingTerms, saving: std.nat.Nat) -> std.nat.Nat {
+  product.site_envelope.ceil_div(
+    a: std.nat.nat_saturating_sub(a: std.measure.usd_whole_dollars_count(m: owned), b: std.measure.usd_whole_dollars_count(m: rented.upfront.low)),
+    b: saving,
+  )
+}
+
+data rented_half_rack: HostingSupply = RentedHosting { plan: extdeps.colo.interserver.interserver_half_rack_plan }
+
+data owned_site: HostingSupply = OwnedHosting {
+  transit: extdeps.colo.types.TransitUnread { obligation: "the upload rate, data cap and public address terms of the 5G or satellite service at the parcel" },
+}
+
+fn watts_only(peak: std.nat.Nat) -> HostingDemand {
+  let w = std.measure.watt(count: peak)
+  HostingDemand { peak: w, average: gunbc.equipment_site_cost.average_of(peak: w), machines: [] }
+}
+
+fn fleet_demand(machines: std.types.List<product.equipment_dock.FleetPart>) -> HostingDemand {
+  let w = product.equipment_dock.fleet_peak(fleet: machines)
+  HostingDemand { peak: w, average: gunbc.equipment_site_cost.average_of(peak: w), machines: machines }
+}
+
+type ComparedLoad { label: String, demand: HostingDemand }
+
+data compared_loads: std.types.List<ComparedLoad> = [
+  ComparedLoad { label: "example fleet as sketched", demand: fleet_demand(machines: gunbc.equipment_site_cost.trial_fleet) },
+  ComparedLoad { label: "example fleet with the Altra deck as drawn today", demand: fleet_demand(machines: gunbc.equipment_site_cost.fleet_with(altra: gunbc.equipment_site_cost.altra_as_drawn())) },
+  ComparedLoad { label: "watts only", demand: watts_only(peak: 2500) },
+  ComparedLoad { label: "watts only", demand: watts_only(peak: 5000) },
+  ComparedLoad { label: "watts only", demand: watts_only(peak: 10000) },
+  ComparedLoad { label: "watts only", demand: watts_only(peak: 20000) },
+]
+
+data compared_holdings: std.types.List<std.measure.AmortizationMonths> = [
+  std.measure.amortization_months(count: 12),
+  std.measure.amortization_months(count: 36),
+  std.measure.amortization_months(count: 60),
+  std.measure.amortization_months(count: 120),
+]
+
+data priced_machine_holding: std.measure.AmortizationMonths = std.measure.amortization_months(count: 60)
+
+fn cents_text(rate: std.measure.MoneyPerHour) -> String {
+  let cents = product.site_envelope.ceil_div(a: std.measure.money_per_hour_micros(q: rate), b: 10000)
+  let rest = cents % 100
+  join(["$", to_string(cents / 100), ".", if rest < 10 { "0" } else { "" }, to_string(rest)], "")
+}
+
+fn card_text(terms: HostingTerms) -> String {
+  match extdeps.gpu.nvidia.nvidia_rtx_pro_6000_workstation_board_facts.board_power {
+    std.optional.Absent => "  one RTX PRO 6000: REFUSED: board power unread"
+    std.optional.Present { value: spec } =>
+      let w = extdeps.gpu.types.gpu_board_power_ceiling(spec: spec)
+      match hosted_machine_rate(terms: terms, held: priced_machine_holding, machine: w) {
+        HostedMachineRated { hosting: h } => join([
+          "  hosting one ", to_string(std.measure.watt_count(w: w)), " W RTX PRO 6000, held ", months_text(m: priced_machine_holding), " months: up to ", cents_text(rate: h.rate), " an hour",
+          match h.uncited {
+            std.optional.Present { value: _ } => " (estimate)"
+            std.optional.Absent => ""
+          },
+        ], "")
+        HostedMachineUnrated { cause: RateHeldForNoTime } => "  REFUSED: held for no time"
+        HostedMachineUnrated { cause: RateForNoLoad } => "  REFUSED: no load to share the cost"
+        HostedMachineUnrated { cause: RateMachineOverLoad } => "  one RTX PRO 6000 alone draws more than this load"
+      }
+  }
+}
+
+fn refusal_text(cause: HostingRefusal) -> String {
+  match cause {
+    PlanPowerNotInWatts => "REFUSED: the plan or the load states no watts"
+    PlanNotInDollars => "REFUSED: the plan is not priced in dollars"
+    SiteLayersUnsupported { unmet: us } => join(map(us, u => gunbc.equipment_site_cost.unmet_site_need_text(unmet: u)), "; ")
+    SiteHoldsNoServers => "REFUSED: the site holds no servers"
+    SiteUpkeepBetweenVisits => "REFUSED: upkeep falls due between visits"
+    DemandAsksNothing => "REFUSED: the load is zero"
+    DemandAverageOverPeak => "REFUSED: the average load is above the peak"
+    DemandMachinesDisagree { machines: w } => join(["REFUSED: the listed machines draw ", to_string(std.measure.watt_count(w: w)), " W, not the stated peak"], "")
+    MachinesNotPlaced { placement: p } => gunbc.equipment_site_cost.placement_text(placement: p)
+    SiteFallsShort { requirements: rs } => join(map(rs, r => gunbc.equipment_site_cost.assessed_text(r: r)), "\n")
+  }
+}
+
+fn months_text(m: std.measure.AmortizationMonths) -> String { to_string(std.measure.amortization_months_count(m: m)) }
+
+fn held_text(terms: HostingTerms, held: std.measure.AmortizationMonths) -> String {
+  join(["  held ", months_text(m: held), " months: ", match held_monthly(terms: terms, held: held) {
+    HeldMonthlyDerived { monthly: m } => concat(gunbc.equipment_site_cost.estimate_text(e: m), " a month")
+    HeldForNoTime => "REFUSED: held for no time"
+  }], "")
+}
+
+fn payback_text(p: Payback) -> String {
+  match p {
+    PaysBackBetween { soonest: s, latest: l } => join([months_text(m: s), " - ", months_text(m: l), " months"], "")
+    NeverPaysBack => "never"
+  }
+}
+
+fn open_text(terms: HostingTerms) -> String {
+  concat("  not in this price or not checked:\n", join(map(terms.open, o => concat("    - ", o as String)), "\n"))
+}
+
+fn offer_text(name: String, offer: HostingOffer, extra: fn(HostingTerms) -> std.types.List<String>) -> String {
+  match offer {
+    HostingRefused { cause: c } => join([name, ": ", refusal_text(cause: c)], "")
+    HostingOffered { terms: t } => join(concat(
+      [join([name, ", ", to_string(t.units), ": ", gunbc.equipment_site_cost.estimate_text(e: t.upfront), " upfront, then ", gunbc.equipment_site_cost.dollars_text(m: t.monthly), " a month"], "")],
+      concat(extra(t), [card_text(terms: t), open_text(terms: t)]),
+    ), "\n")
+  }
+}
+
+fn load_text(load: ComparedLoad) -> String {
+  let rented = hosting_offer(supply: rented_half_rack, demand: load.demand)
+  join([
+    join([load.label, ": ", to_string(std.measure.watt_count(w: load.demand.peak)), " W peak, ", to_string(std.measure.watt_count(w: load.demand.average)), " W average"], ""),
+    offer_text(name: "rented half racks", offer: rented, extra: _ => []),
+    offer_text(name: "owned bays", offer: hosting_offer(supply: owned_site, demand: load.demand), extra: t => concat(
+      map(compared_holdings, h => held_text(terms: t, held: h)),
+      match rented {
+        HostingOffered { terms: r } => [concat("  pays back, on the prices known, in ", payback_text(p: payback(owned: t, rented: r)))]
+        HostingRefused { cause: _ } => []
+      },
+    )),
+  ], "\n")
+}
+
+fn main() -> gunbc.cli_wire.CliWireResponse {
+  gunbc.cli_wire.CliWirePrintable { bytes: concat(join(map(compared_loads, d => load_text(load: d)), "\n\n"), "\n"), exit: std.process.ExitSuccess }
+}
