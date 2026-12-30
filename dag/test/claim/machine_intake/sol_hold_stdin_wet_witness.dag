@@ -438,7 +438,7 @@ test fn an_activation_record_of_another_machine_is_foreign_to_adoption_and_relea
   let adopted_foreign = gunbc.machine_intake.sol_capture.sol_adopted_activation(subject: second, pid_path: pid_path)
   let released_foreign = gunbc.machine_intake.sol_capture.sol_release_owned(subject: second, pid_path: pid_path)
   let still_running = (match gunbc.machine_intake.sol_capture.sol_collector_observe(pid_path: pid_path) { gunbc.machine_intake.sol_capture.SolCollectorHeld => true  _ => false }) && extdeps.filesystem.filesystem_io.Filesystem.Read(path: pid_path).success && extdeps.filesystem.filesystem_io.Filesystem.Read(path: receipt).success
-  let recorded = gunbc.machine_intake.sol_capture.sol_record_activation(subject: second, pid_path: pid_path, at: "2026-09-28T00:00:00Z")
+  let recorded = match gunbc.machine_intake.sol_capture.sol_record_activation(subject: second, pid_path: pid_path, at: "2026-09-28T00:00:00Z") { gunbc.machine_intake.sol_capture.SolEstablished { at: _ } => true  _ => false }
   let adopted_own = gunbc.machine_intake.sol_capture.sol_adopted_activation(subject: second, pid_path: pid_path)
   let released_own = gunbc.machine_intake.sol_capture.sol_release_owned(subject: second, pid_path: pid_path)
   let _removed = extdeps.shell.shell.Remove.RecursiveForce(path: dir)

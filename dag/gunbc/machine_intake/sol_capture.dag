@@ -440,9 +440,9 @@ fn sol_activation_receipt_names(receipt: String, identity: String) -> Bool {
 
 fn sol_activation_record_controller(receipt: String) -> std.types.NonEmptyStr? {
   let words = filter(split(s: std.algebra.trim(s: receipt), delimiter: " "), w => w != "")
-  match words.skip(n: 3).first() {
+  match words.last() {
     std.optional.Present { value: w } =>
-      if words.length() == 4 && starts_with(s: w, prefix: "controller=") {
+      if starts_with(s: w, prefix: "controller=") {
         match filter(split(s: w, delimiter: "controller="), p => p != "").first() {
           std.optional.Present { value: host } => if host == "" { std.optional.Absent } else { std.optional.Present { value: host as std.types.NonEmptyStr } }
           std.optional.Absent => std.optional.Absent

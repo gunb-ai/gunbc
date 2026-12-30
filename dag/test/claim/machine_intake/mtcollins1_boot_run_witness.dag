@@ -1117,11 +1117,14 @@ test fn the_release_leg_carries_the_controllers_bare_host() -> Bool {
 }
 
 test fn the_activation_record_must_name_the_subject_controller() -> Bool {
+  let other = gunbc.machine_intake.mtcollins1_boot_run.mtcollins1_sol_capture_subject.controller.host as String
   gunbc.machine_intake.sol_capture.sol_activation_record_owns(receipt: "5 5 at=2026-09-28T00:00:00Z controller=192.0.2.9\n", identity: "5 5", controller: "192.0.2.9")
-    && !gunbc.machine_intake.sol_capture.sol_activation_record_owns(receipt: "5 5 at=2026-09-28T00:00:00Z controller=192.0.2.9\n", identity: "5 5", controller: "192.168.1.228")
+    && !gunbc.machine_intake.sol_capture.sol_activation_record_owns(receipt: concat("5 5 at=2026-09-28T00:00:00Z controller=", concat(other, "\n")), identity: "5 5", controller: "192.0.2.9")
     && !gunbc.machine_intake.sol_capture.sol_activation_record_owns(receipt: "5 5 at=2026-09-28T00:00:00Z\n", identity: "5 5", controller: "192.0.2.9")
     && !gunbc.machine_intake.sol_capture.sol_activation_record_owns(receipt: "", identity: "5 5", controller: "192.0.2.9")
     && !gunbc.machine_intake.sol_capture.sol_activation_record_owns(receipt: "5 5 at=2026-09-28T00:00:00Z controller=192.0.2.9\n", identity: "", controller: "192.0.2.9")
+    && gunbc.machine_intake.sol_capture.sol_activation_record_owns(receipt: "5 5 at=clock-unreadable controller=192.0.2.9\n", identity: "5 5", controller: "192.0.2.9")
+    && gunbc.machine_intake.sol_capture.sol_activation_record_owns(receipt: "5 5 at=unknown time here controller=192.0.2.9\n", identity: "5 5", controller: "192.0.2.9")
 }
 
 test fn the_activate_arguments_carry_the_subject_controller_and_paths() -> Bool {
