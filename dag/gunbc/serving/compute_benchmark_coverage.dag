@@ -73,7 +73,7 @@ type SpeedRun {
 
 type CellStanding
   = CellMeasured { output: std.measure.TokenCount, evidence: ConfigurationEvidence, cold: gunbc.serving.compute_benchmark.ColdRead, cached: gunbc.serving.compute_benchmark.ResumedRead, resumed: gunbc.serving.compute_benchmark.ResumedRead, decode: gunbc.serving.compute_benchmark.DecodeFigure, returned: gunbc.serving.compute_benchmark.ResumedRead?, card: CardReadings? }
-  | CellRunRefused { gaps: std.types.List<gunbc.serving.compute_benchmark.ComputeGap> }
+  | CellRunRefused { output: std.measure.TokenCount, gaps: std.types.List<gunbc.serving.compute_benchmark.ComputeGap> }
   | CellExceedsSeats { seats: std.nat.Nat }
   | CellExceedsEngineLimit { needed: std.measure.TokenCount, available: std.measure.TokenCount }
   | CellAwaitsRun
@@ -195,7 +195,7 @@ fn cell_standing(setup: ServingSetup, workload: SpeedWorkload, runs: std.types.L
         std.optional.Absent => unmeasured
         std.optional.Present { value: extended } => {
           let gaps = concat(gunbc.serving.compute_benchmark.run_gaps(requests: repeat.requests), gunbc.serving.compute_benchmark.run_gaps(requests: extended.requests))
-          if count(gaps) > 0 { CellRunRefused { gaps: gaps } } else {
+          if count(gaps) > 0 { CellRunRefused { output: repeat.output, gaps: gaps } } else {
             let own = fn(run) { filter(phase_of(run: run, phase: extdeps.gpu_bench.request_v2.GpuBenchPhaseWarm), q => q.active == width) }
             CellMeasured {
               output: repeat.output,
@@ -434,7 +434,7 @@ fn standing_columns(s: CellStanding) -> std.types.List<String> {
       resumed_text(r: k), resumed_text(r: r), match back { std.optional.Present { value: x } => resumed_text(r: x), std.optional.Absent => "not measured" }, rate_text(r: d.per_request_median), if together(d: d) { rate_text(r: d.aggregate) } else { join(["replies overlapped only ", to_string(d.together_percent), "%"], "") },
       rate_text(r: d.every_round), join([to_string(d.rounds_counted), " of ", to_string(d.rounds)], ""), to_string(tokens(t: o)),
     ]
-    CellRunRefused { gaps: g } => blank(join(["run refused, gaps: ", to_string(count(g))], ""))
+    CellRunRefused { output: _, gaps: g } => blank(join(["run refused, gaps: ", to_string(count(g))], ""))
     CellExceedsSeats { seats: n } => blank(join(["only ", to_string(n), " seats"], ""))
     CellExceedsEngineLimit { needed: n, available: a } => blank(join(["needs ", to_string(tokens(t: n)), " tokens, engine set to ", to_string(tokens(t: a))], ""))
     CellAwaitsRun => blank("not run yet")

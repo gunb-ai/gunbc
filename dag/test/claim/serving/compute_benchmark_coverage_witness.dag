@@ -181,3 +181,34 @@ test fn a_discarded_attempt_is_kept_and_named_in_its_row() -> Bool {
     setup: gunbc.serving.compute_benchmark_coverage.srv1_blackwell, prompt: std.measure.token_count(count: 6300), width: 4, memory: gunbc.serving.setup_memory.FitUnknown { missing: [] }, standing: gunbc.serving.compute_benchmark_coverage.CellAwaitsRun,
   }) != ""
 }
+
+fn srv1_rows(file: String) -> std.types.List<extdeps.gpu_bench.request_v4.GpuBenchRequestV4> {
+  match extdeps.gpu_bench.request_v4.gpu_bench_parse_v4_jsonl(text: extdeps.filesystem.filesystem_io.Filesystem.Read(path: join(["fixtures/gpu_bench/compute/srv1-RTX-PRO-6000-Blackwell-Max-Q-", file, ".jsonl"], "")).content) {
+    extdeps.gpu_bench.request_v4.GpuBenchRequestV4Parsed { records: rs } => rs
+    extdeps.gpu_bench.request_v4.GpuBenchRequestV4StreamUnreadable { line: _, cause: _ } => []
+  }
+}
+
+test fn a_saved_run_must_have_asked_for_its_declared_reply_limit() -> Bool {
+  let short = srv1_rows(file: "p6300-n4")
+  let matches = fn(limit) { gunbc.serving.compute_benchmark_records.replies_match(requests: short, output: std.measure.token_count(count: limit)) }
+  count(short) > 0 && matches(512) && !matches(2048)
+}
+
+test fn a_run_that_lost_a_request_is_owed_again() -> Bool {
+  let setup = gunbc.serving.compute_benchmark_coverage.srv1_blackwell
+  let workload = gunbc.serving.compute_benchmark_coverage.speed_workload_v1
+  let whole = srv1_rows(file: "p6300-n4-o2048")
+  let short = filter(whole, r => !(r.phase == extdeps.gpu_bench.request_v2.GpuBenchPhaseWarm && r.round == 1 && r.session == 0))
+  let runs = gunbc.serving.compute_benchmark_records.split_run(setup: setup, path: "none", output: workload.long_output, evidence: gunbc.serving.compute_benchmark_coverage.WrittenAfterwards, requests: short)
+  let p = std.measure.token_count(count: 6300)
+  let c = gunbc.serving.compute_benchmark_coverage.CoverageCell { setup: setup, prompt: p, width: 4, memory: gunbc.serving.setup_memory.FitUnknown { missing: [] }, standing: gunbc.serving.compute_benchmark_coverage.cell_standing(setup: setup, workload: workload, runs: runs, prompt: p, width: 4) }
+  count(short) + 1 == count(whole) && map(gunbc.serving.compute_benchmark_records.owed_runs(cells: [c], workload: workload), r => join([gunbc.serving.compute_benchmark_records.reason_text(why: r.why), " ", gunbc.serving.compute_benchmark_records.number(t: r.output)], "")) == ["saved run refused 2048"]
+}
+
+test fn a_missing_long_run_is_not_a_missing_resume_probe() -> Bool {
+  let workload = gunbc.serving.compute_benchmark_coverage.speed_workload_v1
+  let measured = cell(prompt: 100400, width: 1, rate: 100000)
+  let gone = gunbc.serving.compute_benchmark_coverage.CoverageCell { setup: measured.setup, prompt: measured.prompt, width: 1, memory: measured.memory, standing: gunbc.serving.compute_benchmark_coverage.CellAwaitsRun }
+  map([measured, gone], c => map(gunbc.serving.compute_benchmark_records.owed_runs(cells: [c], workload: workload), r => r.why)) == [[gunbc.serving.compute_benchmark_records.ResumeProbeMissing], [gunbc.serving.compute_benchmark_records.NothingSaved]]
+}

@@ -5,6 +5,10 @@ fn bench() -> gunbc.instruments.compute_benchmark_run.Bench {
   gunbc.instruments.compute_benchmark_run.john_card_bench(setup: gunbc.serving.compute_benchmark_coverage.john_v100_16, card: 0)
 }
 
+fn put_back_steps(b: gunbc.instruments.compute_benchmark_run.Bench, hold: gunbc.instruments.compute_benchmark_run.HostHold) -> std.types.List<gunbc.instruments.compute_benchmark_run.Step> {
+  concat(gunbc.instruments.compute_benchmark_run.ready_steps(b: b, hold: hold), gunbc.instruments.compute_benchmark_run.router_steps(b: b, state: "in"))
+}
+
 fn position(steps: std.types.List<gunbc.instruments.compute_benchmark_run.Step>, word: String) -> std.nat.Nat {
   fold(steps, init: { seen: false, at: 0 }, f: (acc, s) => if acc.seen || any(s.argv, w => w == word) { { seen: true, at: acc.at } } else { { seen: false, at: acc.at + 1 } }).at
 }
@@ -21,14 +25,14 @@ test fn traffic_and_rescue_come_before_the_serving_engine_stops() -> Bool {
 }
 
 test fn traffic_returns_only_after_the_serving_engine_has_loaded() -> Bool {
-  let steps = gunbc.instruments.compute_benchmark_run.put_back_steps(b: bench(), hold: gunbc.instruments.compute_benchmark_run.EngineTaken)
+  let steps = put_back_steps(b: bench(), hold: gunbc.instruments.compute_benchmark_run.EngineTaken)
   position(steps: steps, word: "john-strata.service") == 0 && position(steps: steps, word: bench().serving.url) == 1 && position(steps: steps, word: "in") > 1 && position(steps: steps, word: "in") < count(steps)
 }
 
 test fn every_remote_word_is_portable() -> Bool {
-  let run = gunbc.serving.compute_benchmark_records.OwedRun { prompt: std.measure.token_count(count: 47000), width: 4, returns_after_another: true, output: std.measure.token_count(count: 512) }
+  let run = gunbc.serving.compute_benchmark_records.OwedRun { prompt: std.measure.token_count(count: 47000), width: 4, returns_after_another: true, output: std.measure.token_count(count: 512), why: gunbc.serving.compute_benchmark_records.NothingSaved }
   let b = bench()
-  let steps = concat(concat(gunbc.instruments.compute_benchmark_run.leave_router_steps(b: b), gunbc.instruments.compute_benchmark_run.take_out_steps(b: b)), concat(gunbc.instruments.compute_benchmark_run.put_back_steps(b: b, hold: gunbc.instruments.compute_benchmark_run.EngineTaken),
+  let steps = concat(concat(gunbc.instruments.compute_benchmark_run.leave_router_steps(b: b), gunbc.instruments.compute_benchmark_run.take_out_steps(b: b)), concat(put_back_steps(b: b, hold: gunbc.instruments.compute_benchmark_run.EngineTaken),
     concat(b.start, gunbc.instruments.compute_benchmark_run.measure_steps(b: b, workload: gunbc.serving.compute_benchmark_coverage.speed_workload_v1, run: run, kit: "", output: "/tmp/gunbc-compute-AAAAAAAA/run.jsonl"))))
   all(steps, s => all(s.argv, w => gunbc.typed_argv_token.typed_argv_portable_argv_token(token: w)))
 }
@@ -45,7 +49,7 @@ test fn an_unmeasured_setup_owes_its_ends_and_the_middle_only_where_weights_spil
 fn restarts(b: gunbc.instruments.compute_benchmark_run.Bench) -> Bool { gunbc.serving.benchmark_engine.empty_cache(kind: b.measured.kind) == gunbc.serving.benchmark_engine.RestartEmptiesCache }
 
 test fn every_bench_starts_from_an_empty_cache_and_is_portable() -> Bool {
-  let run = gunbc.serving.compute_benchmark_records.OwedRun { prompt: std.measure.token_count(count: 47000), width: 1, returns_after_another: false, output: std.measure.token_count(count: 512) }
+  let run = gunbc.serving.compute_benchmark_records.OwedRun { prompt: std.measure.token_count(count: 47000), width: 1, returns_after_another: false, output: std.measure.token_count(count: 512), why: gunbc.serving.compute_benchmark_records.NothingSaved }
   all(gunbc.instruments.compute_benchmark_run.benches, b => {
     let steps = gunbc.instruments.compute_benchmark_run.measure_steps(b: b, workload: gunbc.serving.compute_benchmark_coverage.speed_workload_v1, run: run, kit: "", output: "/tmp/gunbc-compute-AAAAAAAA/run.jsonl")
     let fresh = any(steps, s => any(s.argv, w => w == "FRESH_TEXT=-tmp-gunbc-compute-AAAAAAAA-run.jsonl"))
@@ -79,7 +83,7 @@ test fn the_amd_sampler_reads_its_card_and_writes_both_files() -> Bool {
 }
 
 test fn putting_back_works_when_the_row_is_already_in_or_out() -> Bool {
-  let rows = filter(gunbc.instruments.compute_benchmark_run.put_back_steps(b: bench(), hold: gunbc.instruments.compute_benchmark_run.EngineTaken), s => s.payload == gunbc.instruments.compute_benchmark_run.router_set)
+  let rows = filter(put_back_steps(b: bench(), hold: gunbc.instruments.compute_benchmark_run.EngineTaken), s => s.payload == gunbc.instruments.compute_benchmark_run.router_set)
   count(rows) == 1 && all(rows, s => any(s.argv, w => w == "in")) && string_contains(s: gunbc.instruments.compute_benchmark_run.router_set, pattern: "assert want or")
 }
 
@@ -90,7 +94,7 @@ fn touches_engine(steps: std.types.List<gunbc.instruments.compute_benchmark_run.
 test fn a_run_that_never_took_the_engine_only_returns_the_router_row() -> Bool {
   all(gunbc.instruments.compute_benchmark_run.benches, b => all(["inactive\n", "failed"], state => {
     let hold = gunbc.instruments.compute_benchmark_run.hold_of(state: state)
-    let undo = gunbc.instruments.compute_benchmark_run.put_back_steps(b: b, hold: hold)
+    let undo = put_back_steps(b: b, hold: hold)
     hold == gunbc.instruments.compute_benchmark_run.EngineUntouched && !touches_engine(steps: undo, b: b) && any(undo, s => any(s.argv, w => w == "in"))
   }))
 }
@@ -98,36 +102,44 @@ test fn a_run_that_never_took_the_engine_only_returns_the_router_row() -> Bool {
 test fn a_run_that_took_the_engine_stops_its_bench_and_starts_serving() -> Bool {
   let b = bench()
   let hold = gunbc.instruments.compute_benchmark_run.hold_of(state: "active\n")
-  any(gunbc.instruments.compute_benchmark_run.taken_units(b: b), u => u == b.bench_unit) && touches_engine(steps: gunbc.instruments.compute_benchmark_run.put_back_steps(b: b, hold: hold), b: b)
+  any(gunbc.instruments.compute_benchmark_run.taken_units(b: b), u => u == b.bench_unit) && touches_engine(steps: put_back_steps(b: b, hold: hold), b: b)
 }
 
 fn has(step: gunbc.instruments.compute_benchmark_run.Step, words: std.types.List<String>) -> Bool { all(words, w => any(step.argv, a => a == w)) }
 
-fn host(hold: String, stuck: String) -> fn(gunbc.instruments.compute_benchmark_run.Step) -> gunbc.instruments.compute_benchmark_run.Outcome {
-  step => if has(step: step, words: ["show", concat(gunbc.instruments.compute_benchmark_run.rescue_start, ".timer")]) && stuck != "rescue start" { gunbc.instruments.compute_benchmark_run.Done { output: hold } }
-    else if has(step: step, words: ["show", stuck]) { gunbc.instruments.compute_benchmark_run.Done { output: "active" } }
+fn host(stuck: String) -> fn(gunbc.instruments.compute_benchmark_run.Step) -> gunbc.instruments.compute_benchmark_run.Outcome {
+  step => if has(step: step, words: ["show", stuck]) { gunbc.instruments.compute_benchmark_run.Done { output: "active" } }
     else if has(step: step, words: ["show"]) { gunbc.instruments.compute_benchmark_run.Done { output: "inactive" } }
     else if has(step: step, words: ["stop"]) { gunbc.instruments.compute_benchmark_run.Stopped { step: "stop", reason: "refused" } }
     else if has(step: step, words: ["in"]) { gunbc.instruments.compute_benchmark_run.Stopped { step: "ROW RETURNED", reason: "" } }
+    else if has(step: step, words: ["out"]) { gunbc.instruments.compute_benchmark_run.Stopped { step: "ROW WITHDRAWN", reason: "" } }
     else { gunbc.instruments.compute_benchmark_run.Done { output: "" } }
 }
 
-fn restored(hold: String, stuck: String) -> String {
-  match gunbc.instruments.compute_benchmark_run.restore(act: host(hold: hold, stuck: stuck), b: bench()) {
+fn ending(o: gunbc.instruments.compute_benchmark_run.Outcome) -> String {
+  match o {
     gunbc.instruments.compute_benchmark_run.Done { output: _ } => "done"
     gunbc.instruments.compute_benchmark_run.Stopped { step: s, reason: _ } => s
   }
 }
 
-test fn traffic_stays_away_while_the_stop_timer_is_still_armed() -> Bool {
-  let timer = concat(gunbc.instruments.compute_benchmark_run.rescue_stop, ".timer")
-  restored(hold: "active", stuck: timer) == concat("NOT RESTORED: could not stop ", timer)
-    && restored(hold: "active", stuck: "none") == "NOT RESTORED: ROW RETURNED"
-    && restored(hold: "inactive", stuck: timer) == "NOT RESTORED: ROW RETURNED"
+test fn traffic_stays_away_while_either_timer_is_still_armed() -> Bool {
+  let given_back = fn(stuck) { ending(o: gunbc.instruments.compute_benchmark_run.give_back(act: host(stuck: stuck), b: bench(), hold: gunbc.instruments.compute_benchmark_run.EngineTaken)) }
+  let stop_timer = concat(gunbc.instruments.compute_benchmark_run.rescue_stop, ".timer")
+  let start_timer = concat(gunbc.instruments.compute_benchmark_run.rescue_start, ".timer")
+  given_back(stop_timer) == concat("could not stop ", stop_timer) && given_back(start_timer) == concat("could not stop ", start_timer) && given_back("none") == "ROW RETURNED"
 }
 
+test fn a_machine_an_earlier_run_still_holds_is_not_taken() -> Bool {
+  let started = fn(stuck) { ending(o: gunbc.instruments.compute_benchmark_run.run_bench(act: host(stuck: stuck), b: bench(), workload: gunbc.serving.compute_benchmark_coverage.speed_workload_v1, owed: [], kit: "")) }
+  all([gunbc.instruments.compute_benchmark_run.rescue_start, gunbc.instruments.compute_benchmark_run.rescue_stop], u => started(concat(u, ".timer")) == concat("an earlier run still holds this machine: ", u)) && started("none") == "ROW WITHDRAWN"
+}
+
+fn answers_nothing(step: gunbc.instruments.compute_benchmark_run.Step) -> gunbc.instruments.compute_benchmark_run.Outcome { gunbc.instruments.compute_benchmark_run.Done { output: "" } }
+
 test fn an_unread_hold_returns_nothing() -> Bool {
-  restored(hold: "", stuck: "none") == concat("NOT RESTORED: could not read ", gunbc.instruments.compute_benchmark_run.rescue_start)
+  ending(o: gunbc.instruments.compute_benchmark_run.give_back(act: host(stuck: "none"), b: bench(), hold: gunbc.instruments.compute_benchmark_run.hold_of(state: ""))) == concat("could not read ", gunbc.instruments.compute_benchmark_run.rescue_start)
+    && starts_with(s: ending(o: gunbc.instruments.compute_benchmark_run.restore(act: answers_nothing, b: bench())), prefix: "NOT RESTORED: ")
 }
 
 fn sampler_stuck(step: gunbc.instruments.compute_benchmark_run.Step) -> gunbc.instruments.compute_benchmark_run.Outcome { if has(step: step, words: ["show", "gunbc-compute-gpu"]) { gunbc.instruments.compute_benchmark_run.Done { output: "active" } } else { gunbc.instruments.compute_benchmark_run.Done { output: "inactive" } } }

@@ -158,13 +158,11 @@ fn at_rest(state: String) -> Bool { any(["inactive", "failed"], s => s == std.al
 
 fn hold_of(state: String) -> HostHold { if std.algebra.trim(s: state) == "active" { EngineTaken } else if at_rest(state: state) { EngineUntouched } else { HoldUnread } }
 
-fn put_back_steps(b: Bench, hold: HostHold) -> std.types.List<Step> {
-  concat(concat(match hold {
+fn ready_steps(b: Bench, hold: HostHold) -> std.types.List<Step> {
+  concat(match hold {
     EngineTaken => [command(login: b.login, argv: ["sudo", "-n", "systemctl", "start", b.serving_unit])]
     _ => []
-  }, [
-    engine_step(login: b.login, as_owner: b.as_owner, engine: b.serving, act: gunbc.serving.benchmark_engine.wait_ready),
-  ]), router_steps(b: b, state: "in"))
+  }, [engine_step(login: b.login, as_owner: b.as_owner, engine: b.serving, act: gunbc.serving.benchmark_engine.wait_ready)])
 }
 
 fn amdgpu_metrics_path(bus: String) -> String { join(["/sys/bus/pci/devices/", bus, "/gpu_metrics"], "") }
@@ -329,10 +327,23 @@ fn stop_all(act: fn(Step) -> Outcome, b: Bench, units: std.types.List<String>) -
 
 fn taken_units(b: Bench) -> std.types.List<String> { [concat(rescue_stop, ".timer"), concat(rescue_stop, ".service"), b.bench_unit] }
 
+fn no_earlier_hold(act: fn(Step) -> Outcome, b: Bench) -> Outcome {
+  fold([rescue_start, rescue_stop], init: Done { output: "" }, f: (acc, u) => match acc {
+    Stopped { step: _, reason: _ } => acc
+    Done { output: _ } => match act(state_read(b: b, unit: concat(u, ".timer"))) {
+      Stopped { step: s, reason: r } => Stopped { step: s, reason: r }
+      Done { output: state } => if at_rest(state: state) { acc } else { Stopped { step: concat("an earlier run still holds this machine: ", u), reason: "run restore_setup for the setup that left it" } }
+    }
+  })
+}
+
 fn run_bench(act: fn(Step) -> Outcome, b: Bench, workload: gunbc.serving.compute_benchmark_coverage.SpeedWorkload, owed: std.types.List<gunbc.serving.compute_benchmark_records.OwedRun>, kit: String) -> Outcome {
-  match execute_all(act: act, steps: leave_router_steps(b: b)) {
+  match no_earlier_hold(act: act, b: b) {
     Stopped { step: s, reason: why } => Stopped { step: s, reason: why }
-    Done { output: _ } => measure_and_restore(act: act, b: b, workload: workload, owed: owed, kit: kit)
+    Done { output: _ } => match execute_all(act: act, steps: leave_router_steps(b: b)) {
+      Stopped { step: s, reason: why } => Stopped { step: s, reason: why }
+      Done { output: _ } => measure_and_restore(act: act, b: b, workload: workload, owed: owed, kit: kit)
+    }
   }
 }
 
@@ -351,9 +362,12 @@ fn give_back(act: fn(Step) -> Outcome, b: Bench, hold: HostHold) -> Outcome {
   }
   match cleared {
     Stopped { step: _, reason: _ } => cleared
-    Done { output: _ } => match execute_all(act: act, steps: put_back_steps(b: b, hold: hold)) {
+    Done { output: _ } => match execute_all(act: act, steps: ready_steps(b: b, hold: hold)) {
       Stopped { step: s, reason: r } => Stopped { step: s, reason: r }
-      Done { output: done } => if hold == EngineTaken { stop_confirmed(act: act, b: b, unit: concat(rescue_start, ".timer")) } else { Done { output: done } }
+      Done { output: ready } => match if hold == EngineTaken { stop_confirmed(act: act, b: b, unit: concat(rescue_start, ".timer")) } else { Done { output: ready } } {
+        Stopped { step: s, reason: r } => Stopped { step: s, reason: r }
+        Done { output: _ } => execute_all(act: act, steps: router_steps(b: b, state: "in"))
+      }
     }
   }
 }
