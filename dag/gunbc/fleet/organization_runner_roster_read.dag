@@ -281,7 +281,7 @@ fn gh_runner_transport(org: std.types.NonEmptyStr, runner_id: Int) -> RosterTran
 
 type OrganizationRunnerRosterWalk {
   state: std.page_fold.PageFoldState<gunbc.fleet.organization_runner_roster_read.OrganizationRunnerRosterPage>
-  pages: std.types.List<gunbc.fleet.organization_runner_roster_read.OrganizationRunnerRosterPage>
+  pages: std.types.List<OrganizationRunnerRosterPage>
   failure: std.types.NonEmptyStr?
 }
 
@@ -299,16 +299,16 @@ fn roster_walk_begin() -> OrganizationRunnerRosterWalk {
 
 fn roster_walk_pump(
   listing: OrganizationRunnerListing,
-  walk: gunbc.fleet.organization_runner_roster_read.OrganizationRunnerRosterWalk,
+  walk: OrganizationRunnerRosterWalk,
   respond: fn(std.types.NonEmptyStr) -> RosterTransportResponse,
-) -> gunbc.fleet.organization_runner_roster_read.OrganizationRunnerRosterWalk {
+) -> OrganizationRunnerRosterWalk {
   roster_walk_pump_by(walk: walk, fetch: fn(c) { fetch_roster_page_via(listing: listing, cursor: c, respond: respond) })
 }
 
 fn roster_walk_pump_by(
-  walk: gunbc.fleet.organization_runner_roster_read.OrganizationRunnerRosterWalk,
+  walk: OrganizationRunnerRosterWalk,
   fetch: fn(std.page_fold.PageCursor) -> OrganizationRunnerRosterPageRead,
-) -> gunbc.fleet.organization_runner_roster_read.OrganizationRunnerRosterWalk {
+) -> OrganizationRunnerRosterWalk {
   match walk.failure {
     Present { value: _ } => walk
     Absent => match std.page_fold.page_fold_walk(
@@ -688,8 +688,8 @@ fn organization_runner_roster_report_via_rest(org: std.types.NonEmptyStr, page_s
   uses net: std.resources.Network
 {
   let walk = roster_walk_pump_by(
-    walk: gunbc.fleet.organization_runner_roster_read.roster_walk_begin(),
-    fetch: fn(c) { gunbc.fleet.organization_runner_roster_read.rest_roster_page(token: token, org: org, per_page: page_size.count, cursor: c) }
+    walk: roster_walk_begin(),
+    fetch: fn(c) { rest_roster_page(token: token, org: org, per_page: page_size.count, cursor: c) }
   )
   classify_roster_walk(walk: walk, observed_on: gunbc.clock_read.clock_now_probed_at_or_unknown())
 }

@@ -77,7 +77,7 @@ fn scripted_fetch(pages: std.types.List<extdeps.github.actions_self_hosted_runne
 
 fn rest_report(pages: std.types.List<extdeps.github.actions_self_hosted_runners.OrganizationRunnerRosterPageWire>) -> gunbc.fleet.organization_runner_roster_read.OrganizationRunnerRosterReport {
   gunbc.fleet.organization_runner_roster_read.classify_roster_walk(
-    walk: gunbc.fleet.organization_runner_roster_read.roster_walk_pump_by(walk: gunbc.fleet.organization_runner_roster_read.roster_walk_begin(), fetch: test.claim.fleet.organization_runner_roster_rest_witness.scripted_fetch(pages: pages)),
+    walk: gunbc.fleet.organization_runner_roster_read.roster_walk_pump_by(walk: gunbc.fleet.organization_runner_roster_read.roster_walk_begin(), fetch: scripted_fetch(pages: pages)),
     observed_on: "2026-10-18" as std.types.NonEmptyStr
   )
 }
@@ -126,11 +126,11 @@ data gh_listing: gunbc.fleet.organization_runner_roster_read.OrganizationRunnerL
 
 test fn the_gh_walk_and_the_generalized_walk_agree_over_a_supplied_response() -> Bool {
   let direct = gunbc.fleet.organization_runner_roster_read.classify_roster_walk(
-    walk: gunbc.fleet.organization_runner_roster_read.roster_walk_pump(listing: test.claim.fleet.organization_runner_roster_rest_witness.gh_listing, walk: gunbc.fleet.organization_runner_roster_read.roster_walk_begin(), respond: test.claim.fleet.organization_runner_roster_rest_witness.gh_respond),
+    walk: gunbc.fleet.organization_runner_roster_read.roster_walk_pump(listing: gh_listing, walk: gunbc.fleet.organization_runner_roster_read.roster_walk_begin(), respond: gh_respond),
     observed_on: "2026-10-18" as std.types.NonEmptyStr
   )
   let general = gunbc.fleet.organization_runner_roster_read.classify_roster_walk(
-    walk: gunbc.fleet.organization_runner_roster_read.roster_walk_pump_by(walk: gunbc.fleet.organization_runner_roster_read.roster_walk_begin(), fetch: fn(c) { gunbc.fleet.organization_runner_roster_read.fetch_roster_page_via(listing: test.claim.fleet.organization_runner_roster_rest_witness.gh_listing, cursor: c, respond: test.claim.fleet.organization_runner_roster_rest_witness.gh_respond) }),
+    walk: gunbc.fleet.organization_runner_roster_read.roster_walk_pump_by(walk: gunbc.fleet.organization_runner_roster_read.roster_walk_begin(), fetch: fn(c) { gunbc.fleet.organization_runner_roster_read.fetch_roster_page_via(listing: gh_listing, cursor: c, respond: gh_respond) }),
     observed_on: "2026-10-18" as std.types.NonEmptyStr
   )
   match direct.evidence {
