@@ -1,0 +1,39 @@
+module v2.std.string_literal
+
+fn dag_string_literal_value_edge_target_optional(edge: v2.std.node.Edge) -> std.optional.Optional<v2.std.node.Node> {
+  match edge.label {
+    v2.std.node.Authored { name: field } =>
+      if field == ^string_literal_value_field {
+        std.optional.optional_present(value: edge.target)
+      } else {
+        std.optional.optional_absent()
+      }
+    v2.std.node.StructuralLabel { label: _ } => std.optional.optional_absent()
+    v2.std.node.Positional => std.optional.optional_absent()
+  }
+}
+
+fn dag_string_literal_value_payload_optional(node: v2.std.node.Node) -> std.optional.Optional<v2.std.node.Node> {
+  if dag_node_is_string_literal_atom(node: node) && (std.algebra.length(xs: node.children) == 1) {
+    match std.algebra.list_at_optional(xs: node.children, index: 0) {
+      std.optional.Present { value: edge } => dag_string_literal_value_edge_target_optional(edge: edge)
+      std.optional.Absent => std.optional.optional_absent()
+    }
+  } else {
+    std.optional.optional_absent()
+  }
+}
+
+fn dag_string_literal_value_symbol_optional(node: v2.std.node.Node) -> std.optional.Optional<v2.std.node.Symbol> {
+  match dag_string_literal_value_payload_optional(node: node) {
+    std.optional.Present { value: payload } => v2.std.type_binder.type_binder_atom_identity_optional(n: payload)
+    std.optional.Absent => std.optional.optional_absent()
+  }
+}
+
+fn dag_node_is_string_literal_atom(node: v2.std.node.Node) -> Bool {
+  match v2.std.type_binder.type_binder_atom_identity_optional(n: node) {
+    std.optional.Present { value: id } => id == ^dag_token_string_literal
+    std.optional.Absent => false
+  }
+}
