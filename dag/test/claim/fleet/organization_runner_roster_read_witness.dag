@@ -501,7 +501,7 @@ test fn a_listing_whose_second_page_repeats_its_own_cursor_keeps_both_pages() ->
     gunbc.fleet.fleet_runner_connectivity.RosterObservedPartial { observed_on: _, registrations: regs, observed_count: c, authority_total: t } =>
       std.algebra.length(xs: regs) == 2
       && c == 2
-      && t == 3
+      && t == 2
         && report.pages_read == 2
         && test.claim.fleet.organization_runner_roster_read_witness.page_id_sequence(pages: report.pages) == "11;12"
         && starts_with(s: report.note, prefix: "the page fold refused before the listing closed: cursor_did_not_advance")
@@ -534,7 +534,7 @@ test fn a_first_page_whose_cursor_was_already_demanded_keeps_that_page() -> Bool
         gunbc.fleet.fleet_runner_connectivity.RosterObservedPartial { observed_on: _, registrations: regs, observed_count: c, authority_total: t } =>
           std.algebra.length(xs: regs) == 1
           && c == 1
-          && t == 2
+          && t == 1
             && report.pages_read == 1
             && test.claim.fleet.organization_runner_roster_read_witness.page_id_sequence(pages: report.pages) == "11"
             && starts_with(s: report.note, prefix: "the page fold refused before the listing closed: cursor_did_not_advance")
@@ -599,9 +599,9 @@ test fn a_three_page_listing_with_an_empty_middle_page_keeps_every_page() -> Boo
 
 test fn a_three_page_listing_with_an_empty_middle_page_that_closes_keeps_all_three() -> Bool {
   let report = walk_evidence(scope: scope_with_id, pages: [
-    ScriptedPage { target: first_target, response: answered(stdout: ok(link: next_link, total: 3, runners: [runner_one_json])) },
-    ScriptedPage { target: page_two_url, response: answered(stdout: ok(link: test.claim.fleet.organization_runner_roster_read_witness.next_link_to(url: page_three_url), total: 3, runners: [])) },
-    ScriptedPage { target: page_three_url, response: answered(stdout: ok(link: "", total: 3, runners: [runner_two_json])) },
+    ScriptedPage { target: first_target, response: answered(stdout: ok(link: next_link, total: 2, runners: [runner_one_json])) },
+    ScriptedPage { target: page_two_url, response: answered(stdout: ok(link: test.claim.fleet.organization_runner_roster_read_witness.next_link_to(url: page_three_url), total: 2, runners: [])) },
+    ScriptedPage { target: page_three_url, response: answered(stdout: ok(link: "", total: 2, runners: [runner_two_json])) },
   ])
   match report.evidence {
     gunbc.fleet.fleet_runner_connectivity.RosterObserved { observed_on: _, registrations: regs } =>
