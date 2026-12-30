@@ -139,21 +139,24 @@ test fn a_path_that_appeared_between_the_readings_is_a_handover() -> Bool {
   }
 }
 
-test fn an_unreadable_act_time_reading_never_fabricates_a_handover() -> Bool {
-  match gunbc.owned_directory.owned_directory_act_time_handover(
-    before: observed(line: "directory|svc|svc|700"),
-    at_act: (gunbc.ensure.EnsureAbsent { reason: "gone" }),
-  ) {
-    Present { value: _ } => false
-    Absent => true
-  }
-    && match gunbc.owned_directory.owned_directory_act_time_handover(
-      before: observed(line: "directory|svc|svc|700"),
-      at_act: (gunbc.ensure.EnsureInaccessible { reason: "stat failed" }),
-    ) {
-      Present { value: _ } => false
-      Absent => true
-    }
+fn act_time_answer(before: gunbc.ensure.EnsureObservation<gunbc.owned_directory.OwnedDirectoryReading>, at_act: gunbc.ensure.EnsureObservation<gunbc.owned_directory.OwnedDirectoryReading>) -> String {
+  let handover = gunbc.owned_directory.owned_directory_act_time_handover(before: before, at_act: at_act)
+  let ran = gunbc.owned_directory.owned_directory_applied(
+    decision: gunbc.owned_directory.owned_directory_decide(policy: gunbc.ensure.EnsureMayApply, target: gunbc.owned_directory.owned_directory_inheriting_from_parent(parent: regrouped_parent(), child: target()), observation: before),
+    handover: handover, run: plan => true)
+  concat(match handover {
+    std.optional.Absent => "same"
+    std.optional.Present { value: gunbc.owned_directory.HandoverUnread { reason: _ } } => "unread"
+    std.optional.Present { value: _ } => "changed"
+  }, if ran { ":ran" } else { ":held" })
+}
+
+test fn an_owner_unread_right_before_the_act_holds_the_install() -> Bool {
+  let old = observed(line: "directory|svc|gunbc-attempt|2700")
+  let gone: gunbc.ensure.EnsureObservation<gunbc.owned_directory.OwnedDirectoryReading> = gunbc.ensure.EnsureAbsent { reason: "gone" }
+  let unread: gunbc.ensure.EnsureObservation<gunbc.owned_directory.OwnedDirectoryReading> = gunbc.ensure.EnsureInaccessible { reason: "stat failed" }
+  [act_time_answer(before: old, at_act: old), act_time_answer(before: old, at_act: unread), act_time_answer(before: gone, at_act: unread), act_time_answer(before: old, at_act: gone), act_time_answer(before: old, at_act: observed(line: "directory|root|root|700"))]
+    == ["same:ran", "unread:held", "unread:held", "same:ran", "changed:held"]
 }
 
 test fn an_unreadable_plan_time_reading_never_fabricates_a_handover() -> Bool {
@@ -257,6 +260,43 @@ test fn a_setgid_parents_child_expects_the_inherited_group_and_bit() -> Bool {
 test fn a_non_setgid_parents_child_still_expects_the_owners_group() -> Bool {
   inheriting_child_decision(parent_mode: gunbc.managed_directory.DirectoryOwnerAllGroupTraverse, line: "directory|svc|svc|700") == "noop"
     && starts_with(s: inheriting_child_decision(parent_mode: gunbc.managed_directory.DirectoryOwnerAllGroupTraverse, line: "directory|svc|gunbc-attempt|2700"), prefix: "refuse:")
+}
+
+fn regrouped_parent() -> gunbc.owned_directory.OwnedDirectoryTarget {
+  gunbc.owned_directory.OwnedDirectoryDeclared {
+    member: "attempt-state" as std.types.NonEmptyStr,
+    path: "/srv/instance/attempt-state" as std.types.FilePath,
+    owner: extdeps.posix.identity.PosixOwnerNames { user: "svc" as std.types.NonEmptyStr, group: "svc" as std.types.NonEmptyStr },
+    mode: gunbc.managed_directory.DirectoryOwnerOnly,
+    group_adoption: gunbc.owned_directory.SameUserRegroupFromPriorGroup { prior_group: "gunbc-attempt" as std.types.NonEmptyStr },
+  }
+}
+
+fn taken_over(target: gunbc.owned_directory.OwnedDirectoryTarget, line: String) -> String {
+  match gunbc.owned_directory.owned_directory_decide(policy: gunbc.ensure.EnsureMayApply, target: target, observation: observed(line: line)) {
+    std.upsert_decision.Noop => "noop"
+    std.upsert_decision.Apply { plan } => join(["apply:", plan.owner.user as String, ":", plan.owner.group as String], "")
+    std.upsert_decision.Refuse { reason: _ } => "refuse"
+  }
+}
+
+test fn a_child_leaves_the_prior_group_its_parent_leaves_and_no_other() -> Bool {
+  let child = gunbc.owned_directory.owned_directory_inheriting_from_parent(parent: regrouped_parent(), child: target())
+  map(["directory|svc|gunbc-attempt|2700", "directory|svc|svc|700", "directory|svc|wheel|700", "directory|root|gunbc-attempt|2700"], line => taken_over(target: child, line: line))
+    == ["apply:svc:svc", "noop", "refuse", "refuse"]
+}
+
+test fn the_lab_attempt_state_children_leave_the_worker_group_with_their_parent() -> Bool {
+  let lab = gunbc.roadmap.roadmap_dashboard_instance.srv1_lab_dashboard_instance()
+  let user = lab.directory_owner.user as String
+  let shared = gunbc.fleet.fleet_posix_accounts.fleet_posix_worker_shared_group_name as String
+  let line = join(["directory|", user, "|", shared, "|2700"], "")
+  let applied = join(["apply:", user, ":", lab.directory_owner.group as String], "")
+  map([
+    gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_dispatch_attempt_state_directory(instance: lab),
+    gunbc.roadmap.roadmap_belt_receipt_store_root.belt_projects_directory(instance: lab),
+    gunbc.roadmap.roadmap_session_attempt_slots_root.session_attempt_slots_directory(instance: lab),
+  ], t => taken_over(target: t, line: line)) == [applied, applied, applied]
 }
 
 test fn a_child_whose_live_group_or_bit_differs_from_the_derived_still_refuses() -> Bool {
