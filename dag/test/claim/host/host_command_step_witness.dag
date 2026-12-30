@@ -369,7 +369,17 @@ fn image_leg_digest_reply(hex: std.types.NonEmptyStr, path: std.types.NonEmptySt
   }
 }
 
-fn image_measurement_at(path: std.types.NonEmptyStr, leg: gunbc.host_command_binding.HostLeg) -> gunbc.machine_intake.boot_image_fetch.BootImageMeasurement {
+fn image_measurement_at(path: std.types.NonEmptyStr, leg: gunbc.host_command_binding.HostLeg) -> gunbc.machine_intake.boot_image_fetch.BootImageMeasurement
+  admit_callers: [
+    decl_ref(module_path: "test.claim.host.host_command_step_witness", decl_name: "an_unparseable_image_measurement_says_the_tool_output_said_nothing"),
+    decl_ref(module_path: "test.claim.host.host_command_step_witness", decl_name: "a_time_limited_image_measurement_resolves_to_a_sentence_naming_the_program_and_the_bound"),
+    decl_ref(module_path: "test.claim.host.host_command_step_witness", decl_name: "a_killed_image_measurement_resolves_to_a_sentence_saying_stopping_is_not_known"),
+    decl_ref(module_path: "test.claim.host.host_command_step_witness", decl_name: "an_undispatched_image_measurement_resolves_to_its_own_reason_and_never_a_bound"),
+    decl_ref(module_path: "test.claim.host.host_command_step_witness", decl_name: "a_lost_image_measurement_reply_resolves_to_a_sentence_naming_the_lost_reply"),
+    decl_ref(module_path: "test.claim.host.host_command_step_witness", decl_name: "an_answered_failure_resolves_to_a_sentence_with_the_exit_code_and_the_cause"),
+    decl_ref(module_path: "test.claim.host.host_command_step_witness", decl_name: "a_digest_measured_at_another_path_is_not_admitted_for_this_path"),
+  ]
+{
   gunbc.machine_intake.boot_image_fetch.boot_image_measurement_of(
     outcome: gunbc.host_command_binding.host_command_outcome_of(kind: gunbc.host_command_binding.FleetSshTransport, leg: leg),
     path: path,
@@ -448,6 +458,7 @@ test fn a_lost_image_measurement_reply_resolves_to_a_sentence_naming_the_lost_re
   match unobservable_resolution_sentence(path: measured_image_path(), measurement: image_measurement_at(path: measured_image_path(), leg: image_leg_reply_lost())) {
     std.optional.Present { value: r } =>
       std.algebra.string_contains(s: r, pattern: "UNCONFIRMED (reply lost) exit=255")
+        && std.algebra.string_contains(s: r, pattern: "ssh: Could not resolve hostname edge.invalid")
         && !std.algebra.string_contains(s: r, pattern: "within")
     std.optional.Absent => false
   }
@@ -676,7 +687,7 @@ test fn install_media_remaster_in_scratch_with_an_absolute_parent_runs_one_mktem
       std.optional.Present { value: route } => {
         let at_that_parent = filter(route, r => scratch_route_program(record: r) == (extdeps.tools.gnu_coreutils.mktemp_program().invocation as String))
         count(at_that_parent) == 1
-          && all(at_that_parent, r => scratch_route_arguments(record: r) == ["-d", extdeps.provisioning.ubuntu_seeded_install_media_remaster.install_media_remaster_scratch_template(parent: scratch_parent_row()) as String])
+          && all(at_that_parent, r => scratch_route_arguments(record: r) == ["-d", "/srv/gunbc-site-pxe-edge/images/staging/gunbc-seeded.media.XXXXXXXX"])
       }
       std.optional.Absent => false
     }
