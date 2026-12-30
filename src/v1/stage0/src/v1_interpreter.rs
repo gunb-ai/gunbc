@@ -2254,52 +2254,33 @@ struct AllocationKeyedMemoEntry {
 #[derive(Default)]
 struct AllocationKeyedMemo {
     map: HashMap<(usize, Vec<usize>), AllocationKeyedMemoEntry>,
-    /// Admission is by RESOLVED DECLARATION IDENTITY, never by a call-site spelling: the six
-    /// rostered declarations are resolved ONCE through the registry's own lookup (no new
-    /// by-spelling binder) and their fn-node addresses compared against the call's RESOLVED
-    /// node. A foreign homonym of an admitted callee is therefore not memoized, and the one
-    /// real declaration keeps one answer under both the bare and the qualified spelling.
-    roster_ptrs: Option<std::collections::HashSet<usize>>,
-    /// The roster's fn-node Rcs, held so the identity set is never compared against a recycled
-    /// address. Bounded by the roster: one Rc per admitted declaration, AST nodes owned by the
-    /// registry anyway. This is the ONLY retention the memo has: the argument vectors the old
-    /// `keepalive` pinned for the ctx's lifetime (whole parse trees, tens of MiB per admitted
-    /// call) are gone -- liveness is validated, not prevented.
-    roster_keepalive: Vec<Rc<Node>>,
-    roster_unresolved: u64,
-    /// Which resolved declaration each rostered address answers to, so a store can be
-    /// ATTRIBUTED to the callee whose result holds bytes (manager msg_7cfc1408: "name which
-    /// callee's results hold the bytes"). Built once, beside `roster_ptrs`, from the same
-    /// qualified lookups -- no second binder.
-    roster_qn_by_ptr: std::collections::HashMap<usize, String>,
-    /// (stores, accounted bytes) per qualified callee name.
-    stores_by_qn: std::collections::HashMap<String, (u64, usize)>,
-    hits: u64,
-    misses: u64,
-    stale_refusals: u64,
-    stores: u64,
-    refused_entry_cap: u64,
-    refused_byte_budget: u64,
-    /// Entries REMOVED because their key witnesses had died -- such an entry can never serve
-    /// (get refuses a dead witness), so freeing it cannot cost a hit; it only releases bytes
-    /// that were retained for nothing. This is what keeps a fresh-parse loop FLAT: each round
-    /// mints fresh carriers and hence fresh keys, and the previous round's entries die with
-    /// the previous tree. Retention tracks LIVE demand, not the history of keys.
-    purged_entries: u64,
-    purged_bytes: usize,
-    /// When the next dead-witness sweep runs (`DeadEntrySweep`, shared with the recompute
-    /// hash memo). Every store attempt counts toward it, refused ones included, so a budget held
-    /// by dead entries is swept.
+    /// Resolving the six qualified names once keeps the nodes alive for identity
+    /// comparisons. Argument carriers still have only weak witnesses in the map.
+    roster: Option<[Option<Rc<Node>>; ALLOCATION_KEYED_MEMO_ROSTER_SPELLINGS.len()]>,
     sweep: DeadEntrySweep,
-    /// Stores of results that TRANSITIVELY CARRY a tree (Value::Fn / Value::Closure, or a
-    /// container holding one). A stored tree-carrying result pins what the weak keys no longer
-    /// do -- retention through the payload instead of the key. The memo's job is answering pure
-    /// scalar producers (content_hash, well_formed, ...); a fold whose result IS a tree is
-    /// recomputed, not hoarded (leaf #17984 done-when: normalizing N fresh modules stays FLAT).
-    // stores refused because the result holds a tree (Fn/Closure in its walk)
-    refused_tree_payload: u64,
-    non_portable_stores: u64,
     bytes: usize,
+    #[cfg(test)]
+    stores_by_qn: std::collections::HashMap<&'static str, (u64, usize)>,
+    #[cfg(test)]
+    hits: u64,
+    #[cfg(test)]
+    misses: u64,
+    #[cfg(test)]
+    stale_refusals: u64,
+    #[cfg(test)]
+    stores: u64,
+    #[cfg(test)]
+    refused_entry_cap: u64,
+    #[cfg(test)]
+    refused_byte_budget: u64,
+    #[cfg(test)]
+    purged_entries: u64,
+    #[cfg(test)]
+    purged_bytes: usize,
+    #[cfg(test)]
+    refused_tree_payload: u64,
+    #[cfg(test)]
+    non_portable_stores: u64,
 }
 
 /// The admitted callees, by QUALIFIED PATH, resolved to declarations at first use.
@@ -6850,7 +6831,7 @@ impl InterpContext {
     #[cfg(test)]
     pub fn allocation_keyed_memo_tree_counts(
         &self,
-    ) -> (u64, std::collections::HashMap<String, (u64, usize)>) {
+    ) -> (u64, std::collections::HashMap<&'static str, (u64, usize)>) {
         let m = self.allocation_keyed_memo.borrow();
         (m.refused_tree_payload, m.stores_by_qn.clone())
     }
@@ -13853,40 +13834,16 @@ fn value_rc_identity_and_weak(v: &Value) -> Option<(usize, CompositeWeak)> {
     }
 }
 
-/// Admission: the call's RESOLVED fn node is one of the rostered declarations. The roster is
-/// built once per context by resolving each qualified spelling through `lookup_fn` -- the
-/// registry's own qualified lookup, the same route an authored qualified call takes -- so this
-/// adds no new by-spelling binder: it asks the existing one six questions and remembers the
-/// declarations it answered with.
+/// Admit the resolved declaration under any spelling. A foreign homonym misses.
 fn allocation_keyed_memo_admits(ctx: &InterpContext, fn_node: &Rc<Node>) -> bool {
-    let ptr = Rc::as_ptr(fn_node) as usize;
-    {
-        let memo = ctx.allocation_keyed_memo.borrow();
-        if let Some(ptrs) = &memo.roster_ptrs {
-            return ptrs.contains(&ptr);
-        }
-    }
-    let mut nodes = Vec::new();
-    let mut unresolved = 0u64;
-    let mut qn_by_ptr = std::collections::HashMap::new();
-    for spelling in ALLOCATION_KEYED_MEMO_ROSTER_SPELLINGS {
-        match ctx.lookup_fn(spelling) {
-            Some(node) => {
-                qn_by_ptr.insert(Rc::as_ptr(&node) as usize, (*spelling).to_string());
-                nodes.push(node.clone())
-            }
-            None => unresolved += 1,
-        }
-    }
-    let ptrs: std::collections::HashSet<usize> =
-        nodes.iter().map(|n| Rc::as_ptr(n) as usize).collect();
-    let admitted = ptrs.contains(&ptr);
     let mut memo = ctx.allocation_keyed_memo.borrow_mut();
-    memo.roster_ptrs = Some(ptrs);
-    memo.roster_qn_by_ptr = qn_by_ptr;
-    memo.roster_keepalive = nodes;
-    memo.roster_unresolved += unresolved;
-    admitted
+    let roster = memo.roster.get_or_insert_with(|| {
+        ALLOCATION_KEYED_MEMO_ROSTER_SPELLINGS.map(|name| ctx.lookup_fn(name).cloned())
+    });
+    roster
+        .iter()
+        .flatten()
+        .any(|node| Rc::ptr_eq(node, fn_node))
 }
 
 fn allocation_keyed_memo_key(
@@ -13947,49 +13904,35 @@ fn value_holds_tree(v: &Value, depth: u32) -> bool {
     }
 }
 
-fn value_is_storable_result(v: &Value) -> bool {
-    !value_holds_tree(v, 0)
-}
-
 const TREE_PAYLOAD_DEPTH: u32 = 24;
 
-fn alloc_memo_stats_on() -> bool {
-    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var("GUNBC_ALLOC_MEMO_STATS").as_deref() == Ok("1"))
-}
-
 fn allocation_keyed_memo_get(ctx: &InterpContext, k: &AllocationKeyedMemoKey) -> Option<Value> {
-    let served = {
-        let memo = ctx.allocation_keyed_memo.borrow();
-        // A dead witness means the address may have been recycled: the entry is refused, never
-        // trusted, and the recomputation overwrites it under the same key.
-        memo.map.get(&k.key).and_then(|entry| {
-            (entry.fn_weak.strong_count() > 0 && entry.arg_weaks.iter().all(|w| w.alive()))
-                .then(|| entry.result.clone())
-        })
-    };
     let mut memo = ctx.allocation_keyed_memo.borrow_mut();
-    match &served {
-        Some(_) => {
-            memo.hits += 1;
-            served
-        }
-        None => {
-            if memo.map.contains_key(&k.key) {
-                memo.stale_refusals += 1;
-                // The refusal above means the witnesses died: the entry can never serve
-                // again, so it is PURGED -- its bytes return to the budget immediately
-                // instead of waiting for the sweep.
-                if let Some(e) = memo.map.remove(&k.key) {
-                    memo.bytes = memo.bytes.saturating_sub(e.accounted);
-                    memo.purged_entries += 1;
-                    memo.purged_bytes += e.accounted;
-                }
+    if let Some(entry) = memo.map.get(&k.key) {
+        if entry.fn_weak.strong_count() > 0 && entry.arg_weaks.iter().all(|w| w.alive()) {
+            let answer = entry.result.clone();
+            #[cfg(test)]
+            {
+                memo.hits += 1;
             }
-            memo.misses += 1;
-            None
+            return Some(answer);
+        }
+        // A dead witness means the address can be recycled. Reclaim the bytes now.
+        if let Some(stale) = memo.map.remove(&k.key) {
+            memo.bytes = memo.bytes.saturating_sub(stale.accounted);
+            #[cfg(test)]
+            {
+                memo.stale_refusals += 1;
+                memo.purged_entries += 1;
+                memo.purged_bytes += stale.accounted;
+            }
         }
     }
+    #[cfg(test)]
+    {
+        memo.misses += 1;
+    }
+    None
 }
 
 /// The dead-witness purge `DeadEntrySweep` schedules: entries that get would refuse are dropped
@@ -13997,7 +13940,6 @@ fn allocation_keyed_memo_get(ctx: &InterpContext, k: &AllocationKeyedMemoKey) ->
 /// rather than empty slots, and removal frees its nodes.
 fn allocation_keyed_memo_sweep(memo: &mut AllocationKeyedMemo) {
     let before_len = memo.map.len();
-    let before_bytes = memo.bytes;
     let mut kept_bytes = 0usize;
     memo.map.retain(|_, e| {
         let live = e.fn_weak.strong_count() > 0 && e.arg_weaks.iter().all(|w| w.alive());
@@ -14008,140 +13950,83 @@ fn allocation_keyed_memo_sweep(memo: &mut AllocationKeyedMemo) {
     });
     let kept_entries = memo.map.len();
     memo.sweep.swept(kept_entries, before_len);
-    let purged = before_len.saturating_sub(kept_entries);
-    memo.purged_entries += purged as u64;
-    memo.purged_bytes += before_bytes.saturating_sub(kept_bytes);
-    memo.bytes = kept_bytes;
-    if alloc_memo_stats_on() && purged > 0 {
-        eprintln!(
-            "[amr-memo] sweep purged={} entries={} bytes={} purged_total={}",
-            purged, kept_entries, memo.bytes, memo.purged_entries,
-        );
+    #[cfg(test)]
+    {
+        memo.purged_entries += before_len.saturating_sub(kept_entries) as u64;
+        memo.purged_bytes += memo.bytes.saturating_sub(kept_bytes);
     }
+    memo.bytes = kept_bytes;
 }
 
 fn allocation_keyed_memo_put(ctx: &InterpContext, k: &AllocationKeyedMemoKey, result: Value) {
-    let mut memo = ctx.allocation_keyed_memo.borrow_mut();
-    let qn = memo
-        .roster_qn_by_ptr
-        .get(&(k.fn_weak.as_ptr() as usize))
-        .cloned();
-    if !value_is_storable_result(&result) {
-        memo.refused_tree_payload += 1;
-        if alloc_memo_stats_on() {
-            eprintln!(
-                "[amr-memo] tree_refusal qn={:?} entries={} stores={} bytes={} hits={} misses={} stale={} refused_budget={} refused_cap={} tree_refusals={}",
-                qn,
-                memo.map.len(),
-                memo.stores,
-                memo.bytes,
-                memo.hits,
-                memo.misses,
-                memo.stale_refusals,
-                memo.refused_byte_budget,
-                memo.refused_entry_cap,
-                memo.refused_tree_payload,
-            );
+    // A strongly retained result must be tree-free and measurable.
+    if value_holds_tree(&result, 0) {
+        #[cfg(test)]
+        {
+            ctx.allocation_keyed_memo.borrow_mut().refused_tree_payload += 1;
         }
         return;
     }
-    let sized = portable_value_from_ctx(ctx, &result).map(|pv| portable_value_size_bytes(&pv));
-    // Every stored byte is counted, portable payload plus the fixed per-entry overhead, so
-    // the byte budget caps the WHOLE retention and the count cap can stand down to insurance
-    // (manager msg_9c32a26a: the budget, not the count, binds).
-    let accounted = match sized {
-        Some(add) => add.saturating_add(ALLOCATION_KEYED_MEMO_ENTRY_OVERHEAD_BYTES),
-        // A result that cannot be measured at all is refused: the budget
-        // cannot bound what it cannot size. (Unreachable for scalars and tree-free
-        // composites; retained as the stated backstop.)
-        None => {
-            memo.non_portable_stores += 1;
-            return;
+    let Some(payload) =
+        portable_value_from_ctx(ctx, &result).map(|v| portable_value_size_bytes(&v))
+    else {
+        #[cfg(test)]
+        {
+            ctx.allocation_keyed_memo.borrow_mut().non_portable_stores += 1;
         }
+        return;
     };
-    // EVERY STORE ATTEMPT ADVANCES THE SWEEP (`DeadEntrySweep`), the ones admission is about to
-    // refuse included: a budget held by dead entries is reclaimed when the sweep falls due, and
-    // this attempt's admission is then decided against the swept table. A table full of LIVE
-    // entries still refuses, and pays one sweep per `max(floor, live)` refused attempts.
+    let accounted = payload.saturating_add(ALLOCATION_KEYED_MEMO_ENTRY_OVERHEAD_BYTES);
+    let mut memo = ctx.allocation_keyed_memo.borrow_mut();
+    // Even failed attempts must advance the sweep so a full cache can recover.
     if memo.sweep.note_attempt() {
         allocation_keyed_memo_sweep(&mut memo);
     }
-    // A re-store under an EXISTING key consumes no new slot: it never pays the count cap,
-    // and its accounting nets the old entry out instead of double-charging the budget.
-    let mut replaced = true;
-    let existing_freed = memo.map.get(&k.key).map(|e| e.accounted);
-    if let Some(freed) = existing_freed {
-        if memo.bytes.saturating_sub(freed).saturating_add(accounted)
-            > ALLOCATION_KEYED_MEMO_BYTE_BUDGET
+    // Replacement reuses the slot and releases its old charge only on success.
+    let previous = memo.map.get(&k.key).map(|entry| entry.accounted);
+    if previous.is_none() && memo.map.len() >= ALLOCATION_KEYED_MEMO_ENTRY_CAP {
+        #[cfg(test)]
         {
-            // The fresh answer does not fit even with the old one freed: keep the old entry
-            // (still in budget, still witness-validated) and count the refusal.
-            memo.refused_byte_budget += 1;
-            return;
+            memo.refused_entry_cap += 1;
         }
-        memo.bytes = memo.bytes.saturating_sub(freed).saturating_add(accounted);
-        let entry = AllocationKeyedMemoEntry {
+        return;
+    }
+    let next_bytes = memo
+        .bytes
+        .saturating_sub(previous.unwrap_or(0))
+        .saturating_add(accounted);
+    if next_bytes > ALLOCATION_KEYED_MEMO_BYTE_BUDGET {
+        #[cfg(test)]
+        {
+            memo.refused_byte_budget += 1;
+        }
+        return;
+    }
+    memo.bytes = next_bytes;
+    memo.map.insert(
+        k.key.clone(),
+        AllocationKeyedMemoEntry {
             result,
             arg_weaks: k.arg_weaks.clone(),
             fn_weak: k.fn_weak.clone(),
             accounted,
-        };
-        if let Some(existing) = memo.map.get_mut(&k.key) {
-            *existing = entry;
+        },
+    );
+    #[cfg(test)]
+    {
+        memo.stores += 1;
+        let position = memo.roster.as_ref().and_then(|roster| {
+            roster.iter().rposition(|slot| {
+                slot.as_ref()
+                    .is_some_and(|node| Rc::as_ptr(node) == k.fn_weak.as_ptr())
+            })
+        });
+        if let Some(index) = position {
+            let name = ALLOCATION_KEYED_MEMO_ROSTER_SPELLINGS[index];
+            let totals = memo.stores_by_qn.entry(name).or_default();
+            totals.0 += 1;
+            totals.1 += accounted;
         }
-    } else {
-        replaced = false;
-        if memo.map.len() >= ALLOCATION_KEYED_MEMO_ENTRY_CAP {
-            memo.refused_entry_cap += 1;
-            return;
-        }
-        if memo.bytes.saturating_add(accounted) > ALLOCATION_KEYED_MEMO_BYTE_BUDGET {
-            memo.refused_byte_budget += 1;
-            if alloc_memo_stats_on() {
-                eprintln!(
-                    "[amr-memo] budget_refusal qn={:?} entries={} stores={} bytes={} refused_budget={} tree_refusals={}",
-                    qn,
-                    memo.map.len(),
-                    memo.stores,
-                    memo.bytes,
-                    memo.refused_byte_budget,
-                    memo.refused_tree_payload,
-                );
-            }
-            return;
-        }
-        memo.bytes = memo.bytes.saturating_add(accounted);
-        memo.map.insert(
-            k.key.clone(),
-            AllocationKeyedMemoEntry {
-                result,
-                arg_weaks: k.arg_weaks.clone(),
-                fn_weak: k.fn_weak.clone(),
-                accounted,
-            },
-        );
-    }
-    memo.stores += 1;
-    if let Some(ref q) = qn {
-        let e = memo.stores_by_qn.entry(q.clone()).or_insert((0, 0));
-        e.0 += 1;
-        e.1 += accounted;
-    }
-    if alloc_memo_stats_on() {
-        eprintln!(
-            "[amr-memo] store qn={:?} new={} entries={} stores={} bytes={} hits={} misses={} stale={} refused_budget={} tree_refusals={} by_qn={:?}",
-            qn,
-            !replaced,
-            memo.map.len(),
-            memo.stores,
-            memo.bytes,
-            memo.hits,
-            memo.misses,
-            memo.stale_refusals,
-            memo.refused_byte_budget,
-            memo.refused_tree_payload,
-            memo.stores_by_qn,
-        );
     }
 }
 
@@ -32882,7 +32767,7 @@ mod allocation_keyed_memo_test {
             allocation_keyed_memo_put(&ctx, &k, payload.clone());
             live.push(arg);
         }
-        let (entries, _h, _m, _s, _st, _cap, refused_budget, _np, _b) =
+        let (entries, _, _, _, stores, _, refused_budget, _, bytes) =
             ctx.allocation_keyed_memo_counts();
         let (purged, _) = ctx.allocation_keyed_memo_purge_counts();
         let sweeps = ctx.allocation_keyed_memo.borrow().sweep.sweeps - sweeps_before;
@@ -32899,6 +32784,14 @@ mod allocation_keyed_memo_test {
              interval {interval}"
         );
         assert!(sweeps >= 1, "refusals do advance the schedule");
+
+        // Refusing a larger replacement must leave the charged answer available.
+        let key = allocation_keyed_memo_key(&ctx, &node, &args_of(&live[0])).expect("rostered");
+        allocation_keyed_memo_put(&ctx, &key, super::str_value("x".repeat(360 * 1024)));
+        let (n, _, _, _, stored, _, refused, _, charged) = ctx.allocation_keyed_memo_counts();
+        assert_eq!(refused, refused_budget + 1);
+        assert_eq!((n, stored, charged), (entries, stores, bytes));
+        assert!(allocation_keyed_memo_get(&ctx, &key) == Some(payload));
     }
 
     /// The amortized sweep: a bulk population whose carriers die is reclaimed at the next
