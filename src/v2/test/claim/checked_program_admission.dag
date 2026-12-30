@@ -987,36 +987,19 @@ fn cpa_lists_program(module_name: String) -> v2.std.diagnostic.Outcome<v2.compil
   }
 }
 
-fn cpa_lists_refused_with(
+fn cpa_lists_refused_at(
   module_name: String,
-  reason: v2.std.node.Symbol
+  reason: v2.std.node.Symbol,
+  start: Int,
+  end: Int
 ) -> Bool {
   match v2.test.claim.checked_program_admission.cpa_lists_program(module_name: module_name) {
-    v2.std.diagnostic.Rejected { diagnostics: d } => d.head.reason == reason
-    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
-  }
-}
-
-fn cpa_lists_refused_with_reason_at_source_text(module_name: String, reason: v2.std.node.Symbol) -> Bool {
-  match v2.test.claim.checked_program_admission.cpa_lists_program(module_name: module_name) {
     v2.std.diagnostic.Rejected { diagnostics: d } =>
-      d.head.reason == reason
-        && match d.head.at {
-          v2.std.diagnostic.Textual { file: _, extent: _ } => true
-          _ => false
-        }
-    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
-  }
-}
-
-fn cpa_lists_gap_anchors_minted_occurrence(module_name: String, reason: v2.std.node.Symbol) -> Bool {
-  match v2.test.claim.checked_program_admission.cpa_lists_program(module_name: module_name) {
-    v2.std.diagnostic.Rejected { diagnostics: d } =>
-      d.head.reason == reason
-        && match d.head.at {
-          v2.std.diagnostic.NodeLocus { anchor: anchor } =>
-            match anchor.at.node.occurrence_id {
-              std.occurrence_identity.OccurrenceMinted { id: _ } => true
+      v2.std.diagnostic.diagnostics_fatal_reason(d: d) == reason
+        && match v2.std.diagnostic.diagnostics_fatal(d: d).at {
+          v2.std.diagnostic.Textual { file: _, extent: extent } =>
+            match extent {
+              v2.std.diagnostic.ByteRange { start: s, end: e } => s == start && e == end
               _ => false
             }
           _ => false
@@ -1025,62 +1008,188 @@ fn cpa_lists_gap_anchors_minted_occurrence(module_name: String, reason: v2.std.n
   }
 }
 
+fn cpa_lists_scope() -> std.content_hash.Fnv1a64Structural {
+  std.content_hash.structural_content_hash(digest: "0000000000000007")
+}
+
+fn cpa_lists_projected_node() -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
+    children: [],
+    occurrence_id: std.occurrence_identity.OccurrenceProjected {
+      id: std.occurrence_identity.OccurrenceId { value: 900 },
+      caused_by: std.occurrence_identity.ScopedOccurrenceRef {
+        scope: v2.test.claim.checked_program_admission.cpa_lists_scope(),
+        occurrence: std.occurrence_identity.OccurrenceId { value: 7 }
+      }
+    }
+  }
+}
+
+fn cpa_lists_minted_node() -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
+    children: [],
+    occurrence_id: std.occurrence_identity.OccurrenceMinted { id: std.occurrence_identity.OccurrenceId { value: 4109 } }
+  }
+}
+
+fn cpa_gap_diagnostic_anchors_minted(n: v2.std.node.Node, id: Int) -> Bool {
+  match v2.compiler.checked_program.grounded_program_gap_diagnostic(reason: ^grounded_program_grounding_not_derived, n: n).at {
+    v2.std.diagnostic.NodeLocus { anchor: anchor } =>
+      match anchor.at.node.occurrence_id {
+        std.occurrence_identity.OccurrenceMinted { id: a } => a.value == id
+        _ => false
+      }
+    _ => false
+  }
+}
+
 test fn lists_scalar_let_control_admits() -> Bool {
-  v2.test.claim.checked_program_admission.cpa_accepted(o: v2.test.claim.checked_program_admission.cpa_lists_program(module_name: "test.claim.gm_nolist"))
+  v2.test.claim.checked_program_admission.cpa_accepted(o: v2.test.claim.checked_program_admission.cpa_lists_program(module_name: "v2.test.claim.gm_nolist"))
 }
 
 test fn lists_let_bound_list_literal_admits() -> Bool {
-  v2.test.claim.checked_program_admission.cpa_accepted(o: v2.test.claim.checked_program_admission.cpa_lists_program(module_name: "test.claim.gl_let"))
+  v2.test.claim.checked_program_admission.cpa_accepted(o: v2.test.claim.checked_program_admission.cpa_lists_program(module_name: "v2.test.claim.gl_let"))
 }
 
 test fn lists_int_list_literal_admits() -> Bool {
-  v2.test.claim.checked_program_admission.cpa_accepted(o: v2.test.claim.checked_program_admission.cpa_lists_program(module_name: "test.claim.gl_int"))
+  v2.test.claim.checked_program_admission.cpa_accepted(o: v2.test.claim.checked_program_admission.cpa_lists_program(module_name: "v2.test.claim.gl_int"))
 }
 
 test fn lists_string_list_literal_admits() -> Bool {
-  v2.test.claim.checked_program_admission.cpa_accepted(o: v2.test.claim.checked_program_admission.cpa_lists_program(module_name: "test.claim.gl_str"))
+  v2.test.claim.checked_program_admission.cpa_accepted(o: v2.test.claim.checked_program_admission.cpa_lists_program(module_name: "v2.test.claim.gl_str"))
 }
 
 test fn lists_empty_list_literal_admits() -> Bool {
-  v2.test.claim.checked_program_admission.cpa_accepted(o: v2.test.claim.checked_program_admission.cpa_lists_program(module_name: "test.claim.gl_empty"))
+  v2.test.claim.checked_program_admission.cpa_accepted(o: v2.test.claim.checked_program_admission.cpa_lists_program(module_name: "v2.test.claim.gl_empty"))
 }
 
 test fn lists_nested_list_literal_admits() -> Bool {
-  v2.test.claim.checked_program_admission.cpa_accepted(o: v2.test.claim.checked_program_admission.cpa_lists_program(module_name: "test.claim.gh_nested"))
+  v2.test.claim.checked_program_admission.cpa_accepted(o: v2.test.claim.checked_program_admission.cpa_lists_program(module_name: "v2.test.claim.gh_nested"))
 }
 
 test fn lists_map_literal_with_one_entry_admits() -> Bool {
-  v2.test.claim.checked_program_admission.cpa_accepted(o: v2.test.claim.checked_program_admission.cpa_lists_program(module_name: "test.claim.gt_map_one_entry"))
+  v2.test.claim.checked_program_admission.cpa_accepted(o: v2.test.claim.checked_program_admission.cpa_lists_program(module_name: "v2.test.claim.gt_map_one_entry"))
 }
 
 test fn lists_text_template_with_hole_admits() -> Bool {
-  v2.test.claim.checked_program_admission.cpa_accepted(o: v2.test.claim.checked_program_admission.cpa_lists_program(module_name: "test.claim.gt_template_hole"))
+  v2.test.claim.checked_program_admission.cpa_accepted(o: v2.test.claim.checked_program_admission.cpa_lists_program(module_name: "v2.test.claim.gt_template_hole"))
 }
 
-test fn lists_text_in_int_list_refused_at_the_element() -> Bool {
-  v2.test.claim.checked_program_admission.cpa_lists_refused_with(
-    module_name: "test.claim.gl_wrong",
-    reason: ^arrow_body_does_not_inhabit_declared_return
+test fn lists_true_list_literal_admits() -> Bool {
+  v2.test.claim.checked_program_admission.cpa_accepted(o: v2.test.claim.checked_program_admission.cpa_lists_program(module_name: "v2.test.claim.gm_map"))
+}
+
+test fn lists_text_in_int_list_refused_at_the_list() -> Bool {
+  v2.test.claim.checked_program_admission.cpa_lists_refused_at(
+    module_name: "v2.test.claim.gl_wrong",
+    reason: ^arrow_body_does_not_inhabit_declared_return,
+    start: 60,
+    end: 61
   )
 }
 
 test fn lists_unknown_element_refused_at_the_element() -> Bool {
-  v2.test.claim.checked_program_admission.cpa_lists_refused_with(
-    module_name: "test.claim.gh_unknown",
-    reason: ^resolve_reason_unbound_symbol
+  v2.test.claim.checked_program_admission.cpa_lists_refused_at(
+    module_name: "v2.test.claim.gh_unknown",
+    reason: ^resolve_reason_unbound_symbol,
+    start: 61,
+    end: 67
   )
 }
 
 test fn lists_type_name_element_refused_with_source_place() -> Bool {
-  v2.test.claim.checked_program_admission.cpa_lists_refused_with_reason_at_source_text(
-    module_name: "test.claim.gh_type_elem",
-    reason: ^resolve_reason_unbound_symbol
+  v2.test.claim.checked_program_admission.cpa_lists_refused_at(
+    module_name: "v2.test.claim.gh_type_elem",
+    reason: ^resolve_reason_unbound_symbol,
+    start: 60,
+    end: 63
   )
 }
 
-test fn lists_gap_on_generated_node_anchors_minted_occurrence() -> Bool {
-  v2.test.claim.checked_program_admission.cpa_lists_gap_anchors_minted_occurrence(
-    module_name: "test.claim.gt_optgen",
-    reason: ^grounded_program_grounding_not_derived
+fn cpa_minted_element(identity: v2.std.node.Symbol, id: Int) -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: identity } },
+    children: [],
+    occurrence_id: std.occurrence_identity.OccurrenceMinted { id: std.occurrence_identity.OccurrenceId { value: id } }
+  }
+}
+
+fn cpa_minted_occurrence(id: Int) -> std.occurrence_identity.NodeOccurrenceIdentity {
+  std.occurrence_identity.OccurrenceMinted { id: std.occurrence_identity.OccurrenceId { value: id } }
+}
+
+fn cpa_lowered_list_two_elements() -> v2.std.node.Node {
+  v2.std.list_introduction.lower_list_introduction_at(
+    elements: [
+      v2.test.claim.checked_program_admission.cpa_minted_element(identity: ^cpa_element_one, id: 4101),
+      v2.test.claim.checked_program_admission.cpa_minted_element(identity: ^cpa_element_two, id: 4102)
+    ],
+    occurrence_id: v2.test.claim.checked_program_admission.cpa_minted_occurrence(id: 4100)
+  )
+}
+
+test fn arm_true_for_head_edge_false_for_both_elements() -> Bool {
+  let n = v2.test.claim.checked_program_admission.cpa_lowered_list_two_elements()
+  match std.algebra.list_at_optional(xs: n.children, index: 0) {
+    std.optional.Present { value: head_edge } =>
+      match std.algebra.list_at_optional(xs: n.children, index: 1) {
+        std.optional.Present { value: first_element_edge } =>
+          match std.algebra.list_at_optional(xs: n.children, index: 2) {
+            std.optional.Present { value: second_element_edge } =>
+              v2.std.list_introduction.list_introduction_head_edge(parent: n, edge: head_edge)
+                && !v2.std.list_introduction.list_introduction_head_edge(parent: n, edge: first_element_edge)
+                && !v2.std.list_introduction.list_introduction_head_edge(parent: n, edge: second_element_edge)
+            std.optional.Absent => false
+          }
+        std.optional.Absent => false
+      }
+    std.optional.Absent => false
+  }
+}
+
+fn cpa_ordinary_call_node() -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.ComputationNode { behavior: v2.std.node.Transform },
+    children: [
+      v2.std.node.Edge {
+        label: v2.std.node.Positional,
+        target: v2.std.qualified_name.declaration_reference_node(
+          qn: [^v2, ^std, ^node, ^is_positional],
+          occurrence_id: v2.test.claim.checked_program_admission.cpa_minted_occurrence(id: 4110)
+        ),
+        declaration: v2.std.node.NotADeclaration
+      },
+      v2.std.node.Edge {
+        label: v2.std.node.Positional,
+        target: v2.test.claim.checked_program_admission.cpa_minted_element(identity: ^cpa_argument, id: 4111),
+        declaration: v2.std.node.NotADeclaration
+      }
+    ],
+    occurrence_id: v2.test.claim.checked_program_admission.cpa_minted_occurrence(id: 4110)
+  }
+}
+
+test fn arm_false_for_positional_first_child_that_is_not_the_head() -> Bool {
+  let n = v2.test.claim.checked_program_admission.cpa_ordinary_call_node()
+  match std.algebra.list_at_optional(xs: n.children, index: 0) {
+    std.optional.Present { value: callee_edge } =>
+      !v2.std.list_introduction.list_introduction_head_edge(parent: n, edge: callee_edge)
+    std.optional.Absent => false
+  }
+}
+
+test fn gap_diagnostic_anchors_projected_pair_at_authored_occurrence() -> Bool {
+  v2.test.claim.checked_program_admission.cpa_gap_diagnostic_anchors_minted(
+    n: v2.test.claim.checked_program_admission.cpa_lists_projected_node(),
+    id: 7
+  )
+}
+
+test fn gap_diagnostic_keeps_a_minted_occurrence_as_anchor() -> Bool {
+  v2.test.claim.checked_program_admission.cpa_gap_diagnostic_anchors_minted(
+    n: v2.test.claim.checked_program_admission.cpa_lists_minted_node(),
+    id: 4109
   )
 }
