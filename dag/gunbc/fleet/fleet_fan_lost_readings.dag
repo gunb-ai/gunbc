@@ -238,7 +238,7 @@ data lost_reading_rows: std.types.List<LostReadingRow> = [
     answers: product.fleet_fan_policy.LostReadingAnswers { fan_speed: h8_front_fan_answer, temperature: h8_front_fan_answer },
   },
   undefined_row(control: gunbc.fleet.fleet_fan_converge_routes.h8dg6_fan_control, fan: FanOfAModel { model: extdeps.fans.noctua.noctua_nf_a8_pwm_catalog.model }, fan_speed: h8_speed_ask, temperature: h8_temperature_ask),
-  undefined_row(control: gunbc.fleet.fleet_fan_converge_routes.h8dg6_fan_control, fan: FanOfAModel { model: extdeps.fans.dynatron.dynatron_a13_fan_catalog.model }, fan_speed: h8_speed_ask, temperature: h8_temperature_ask),
+  undefined_row(control: gunbc.fleet.fleet_fan_converge_routes.h8dg6_fan_control, fan: FansOfOneMachine { host: gunbc.fleet.fleet_host_identity.operator_host_c33c42, group: gunbc.fleet.fleet_fan_tier_policy.CpuCoolerFans }, fan_speed: h8_speed_ask, temperature: h8_temperature_ask),
   undefined_row(
     control: gunbc.fleet.fleet_fan_converge_routes.mt_collins_fan_control,
     fan: FansOfOneMachine { host: gunbc.fleet.fleet_host_identity.operator_host_4a10df, group: gunbc.fleet.fleet_fan_tier_policy.ChassisFans },
@@ -255,7 +255,7 @@ data h8_front_fan_answer: product.fleet_fan_policy.LostReadingAnswer = own_duty(
 )
 
 fn rows_of(rows: std.types.List<LostReadingRow>, pair: BoardFanPair) -> std.types.List<LostReadingRow> {
-  filter(rows, r => pair_key(pair: r.pair) == pair_key(pair: pair))
+  filter(rows, r => r.pair == pair)
 }
 
 fn answers_for(rows: std.types.List<LostReadingRow>, pair: BoardFanPair) -> product.fleet_fan_policy.LostReadingAnswers {

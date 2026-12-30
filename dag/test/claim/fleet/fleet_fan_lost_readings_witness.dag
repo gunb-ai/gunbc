@@ -3,22 +3,21 @@ module test.claim.fleet.fleet_fan_lost_readings_witness
 
 data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn pairs_without_one_row(rows: std.types.List<gunbc.fleet.fleet_fan_lost_readings.LostReadingRow>) -> std.types.List<String> {
-  map(filter(gunbc.fleet.fleet_fan_lost_readings.fleet_fan_pairs(), p => count(gunbc.fleet.fleet_fan_lost_readings.rows_of(rows: rows, pair: p)) != 1), p => gunbc.fleet.fleet_fan_lost_readings.pair_key(pair: p))
-}
-
-fn rows_without_a_pair(rows: std.types.List<gunbc.fleet.fleet_fan_lost_readings.LostReadingRow>) -> std.types.List<String> {
-  let pairs = map(gunbc.fleet.fleet_fan_lost_readings.fleet_fan_pairs(), p => gunbc.fleet.fleet_fan_lost_readings.pair_key(pair: p))
-  filter(map(rows, r => gunbc.fleet.fleet_fan_lost_readings.pair_key(pair: r.pair)), k => !any(pairs, p => p == k))
+fn pairs_without_one_row(
+  pairs: std.types.List<gunbc.fleet.fleet_fan_lost_readings.BoardFanPair>,
+  rows: std.types.List<gunbc.fleet.fleet_fan_lost_readings.LostReadingRow>,
+) -> std.types.List<gunbc.fleet.fleet_fan_lost_readings.BoardFanPair> {
+  filter(pairs, p => count(gunbc.fleet.fleet_fan_lost_readings.rows_of(rows: rows, pair: p)) != 1)
 }
 
 test fn w_every_pair_of_board_and_fan_in_the_fleet_has_one_row() -> Bool {
-  count(gunbc.fleet.fleet_fan_lost_readings.fleet_fan_pairs()) > 0
-    && pairs_without_one_row(rows: gunbc.fleet.fleet_fan_lost_readings.lost_reading_rows) == []
+  let pairs = gunbc.fleet.fleet_fan_lost_readings.fleet_fan_pairs()
+  count(pairs) > 0 && pairs_without_one_row(pairs: pairs, rows: gunbc.fleet.fleet_fan_lost_readings.lost_reading_rows) == []
 }
 
 test fn w_every_row_is_about_a_fan_the_fleet_has() -> Bool {
-  rows_without_a_pair(rows: gunbc.fleet.fleet_fan_lost_readings.lost_reading_rows) == []
+  let pairs = gunbc.fleet.fleet_fan_lost_readings.fleet_fan_pairs()
+  all(gunbc.fleet.fleet_fan_lost_readings.lost_reading_rows, r => any(pairs, p => p == r.pair))
 }
 
 test fn w_a_dropped_row_and_a_doubled_row_leave_their_pair_undefined() -> Bool {
@@ -26,11 +25,11 @@ test fn w_a_dropped_row_and_a_doubled_row_leave_their_pair_undefined() -> Bool {
   match rows.first() {
     std.optional.Absent => false
     std.optional.Present { value: row } => {
-      let key = gunbc.fleet.fleet_fan_lost_readings.pair_key(pair: row.pair)
-      let dropped = filter(rows, r => gunbc.fleet.fleet_fan_lost_readings.pair_key(pair: r.pair) != key)
+      let dropped = filter(rows, r => r.pair != row.pair)
       let doubled = concat(rows, [row])
-      pairs_without_one_row(rows: dropped) == [key]
-        && pairs_without_one_row(rows: doubled) == [key]
+      let pairs = map(rows, r => r.pair)
+      pairs_without_one_row(pairs: pairs, rows: dropped) == [row.pair]
+        && pairs_without_one_row(pairs: pairs, rows: doubled) == [row.pair]
         && all([dropped, doubled], t => all(gunbc.fleet.fleet_fan_lost_readings.both_answers(answers: gunbc.fleet.fleet_fan_lost_readings.answers_for(rows: t, pair: row.pair)), a => count(gunbc.fleet.fleet_fan_lost_readings.open_question(answer: a)) == 1))
     }
   }

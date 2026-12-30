@@ -120,10 +120,10 @@ fn pair_gaps(control: gunbc.fleet.fleet_fan_converge_routes.BoardFanControl, pai
   map(flat_map(control.without_control, r => lost_reading_gap(row: r, answers: answers)), g => join([gunbc.fleet.fleet_fan_lost_readings.pair_fan_text(fan: pair.fan) as String, ": ", g as String], "") as std.types.NonEmptyStr)
 }
 
-fn board_gaps(control: gunbc.fleet.fleet_fan_converge_routes.BoardFanControl, rows: std.types.List<gunbc.fleet.fleet_fan_lost_readings.LostReadingRow>) -> std.types.List<std.types.NonEmptyStr> {
+fn board_gaps(control: gunbc.fleet.fleet_fan_converge_routes.BoardFanControl, pairs: std.types.List<gunbc.fleet.fleet_fan_lost_readings.BoardFanPair>, rows: std.types.List<gunbc.fleet.fleet_fan_lost_readings.LostReadingRow>) -> std.types.List<std.types.NonEmptyStr> {
   concat(
     gaps_with_the_controller_away(control: control),
-    flat_map(filter(gunbc.fleet.fleet_fan_lost_readings.fleet_fan_pairs(), p => p.board == control.board), p => pair_gaps(control: control, pair: p, rows: rows)),
+    flat_map(filter(pairs, p => p.board == control.board), p => pair_gaps(control: control, pair: p, rows: rows)),
   )
 }
 
@@ -137,9 +137,10 @@ fn machine_line(row: MachineFanRow) -> String {
 }
 
 fn fleet_fan_report() -> String {
+  let pairs = gunbc.fleet.fleet_fan_lost_readings.fleet_fan_pairs()
   join(concat(
     map(fleet_fan_standings(coverage: board_fan_coverage()), r => machine_line(row: r)),
-    flat_map(gunbc.fleet.fleet_fan_converge_routes.board_fan_controls, c => map(board_gaps(control: c, rows: gunbc.fleet.fleet_fan_lost_readings.lost_reading_rows), g => join([c.board as String, ": ", g as String], ""))),
+    flat_map(gunbc.fleet.fleet_fan_converge_routes.board_fan_controls, c => map(board_gaps(control: c, pairs: pairs, rows: gunbc.fleet.fleet_fan_lost_readings.lost_reading_rows), g => join([c.board as String, ": ", g as String], ""))),
   ), "\n")
 }
 
