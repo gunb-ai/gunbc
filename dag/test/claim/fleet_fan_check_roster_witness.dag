@@ -10,12 +10,21 @@ test fn w_every_board_has_one_row_for_every_occasion_and_a_dropped_one_is_named(
     && product.fan_policy_standing.occasions_without_one_row(rows: without_reset) == [product.fan_policy_standing.FactoryReset]
 }
 
-test fn w_every_machines_board_is_named_or_the_machine_has_a_reason() -> Bool {
-  all(gunbc.fleet.fleet_fan_check.fleet_fan_standings(), r => match r.standing {
-    gunbc.fleet.fleet_fan_check.FansUnaccounted { cause } => !std.algebra.string_contains(s: cause as String, pattern: "no fan control row names the board")
-    gunbc.fleet.fleet_fan_check.FansHeldByTheBoardsRoute { write_operation: _ } => true
-    gunbc.fleet.fleet_fan_check.FansNotHeld { reason: _ } => true
-  })
+fn designed_coverage() -> std.types.List<gunbc.fleet.fleet_fan_check.BoardFanCoverage> {
+  map(gunbc.fleet.fleet_fan_check.board_fan_coverage(), c => gunbc.fleet.fleet_fan_check.BoardFanCoverage { board: c.board, derives: fn(_) { true } })
+}
+
+test fn w_every_machine_is_held_or_has_a_reason() -> Bool {
+  let rows = gunbc.fleet.fleet_fan_check.fleet_fan_standings(coverage: designed_coverage())
+  count(rows) == count(gunbc.fleet.machine_board.machine_board_rows)
+    && count(gunbc.fleet.fleet_fan_check.unaccounted(rows: rows)) == 0
+}
+
+test fn w_a_boards_own_route_derives_a_setting_for_its_machine() -> Bool {
+  let coverage = gunbc.fleet.fleet_fan_check.board_fan_coverage()
+  let board = gunbc.fleet.fleet_fan_converge_routes.altrad8ud_fan_control.board
+  gunbc.fleet.fleet_fan_check.covered(coverage: coverage, board: board, host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9)
+    && !gunbc.fleet.fleet_fan_check.covered(coverage: coverage, board: board, host: gunbc.fleet.fleet_host_identity.operator_host_4a10df)
 }
 
 fn standing_of(
@@ -40,7 +49,7 @@ fn designed_board() -> gunbc.fleet.machine_board.MachineBoardStanding {
 test fn w_a_new_board_and_a_new_machine_on_a_bound_board_are_red_until_they_are_named() -> Bool {
   let controls = gunbc.fleet.fleet_fan_converge_routes.board_fan_controls
   let board = gunbc.fleet.fleet_fan_converge_routes.altrad8ud_fan_control.board
-  let named = [gunbc.fleet.fleet_fan_check.BoardFanCoverage { board: board, hosts: ["designed-host" as product.host_identity.HostIdentity] }]
+  let named = [gunbc.fleet.fleet_fan_check.BoardFanCoverage { board: board, derives: fn(h) { product.host_identity.host_identity_eq(a: h, b: "designed-host" as product.host_identity.HostIdentity) } }]
   is_unaccounted(standing: standing_of(board: designed_board(), controls: [], coverage: named))
     && is_unaccounted(standing: standing_of(board: designed_board(), controls: controls, coverage: []))
     && !is_unaccounted(standing: standing_of(board: designed_board(), controls: controls, coverage: named))

@@ -1,0 +1,139 @@
+module test.claim.bmc.altrad8ud_fan_zones_witness
+
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+fn decoded(document: extdeps.languages.json.emit.JsonValue?) -> std.types.List<extdeps.bmc.pid_control_program.BmcFanControlProgram> {
+  match document {
+    std.optional.Absent => []
+    std.optional.Present { value: d } => match extdeps.bmc.pid_control_decode.decode_program(document: d) {
+      extdeps.bmc.pid_control_decode.ProgramDecoded { program, partitions: _, element_partitions: _ } => [program]
+      _ => []
+    }
+  }
+}
+
+fn zones_of(document: extdeps.languages.json.emit.JsonValue) -> std.types.List<extdeps.bmc.pid_control_program.ProgramZone> {
+  let root = extdeps.bmc.pid_control_decode.document_path(text: "$")
+  match extdeps.bmc.pid_control_decode.select_member(container: document, path: root, field: "zones") {
+    extdeps.bmc.pid_control_decode.MemberSelected { value: zones } => match zones {
+      extdeps.languages.json.emit.JsonArray { elements } => match extdeps.bmc.pid_control_decode.decode_zones(entries: elements, path: root) {
+        extdeps.bmc.pid_control_decode.ZonesAccumulated { zones: read, partitions: _, element_partitions: _, elements: _ } => read
+        _ => []
+      }
+      _ => []
+    }
+    _ => []
+  }
+}
+
+fn host_zones(host: product.host_identity.HostIdentity) -> std.types.List<extdeps.bmc.pid_control_program.ProgramZone> {
+  match gunbc.bmc.altrad8ud_fan_program.fan_host_document(host: host) {
+    std.optional.Absent => []
+    std.optional.Present { value: document } => zones_of(document: document)
+  }
+}
+
+fn is_duty(value: extdeps.bmc.pid_control_program.ZoneDemandValue, duty: extdeps.bmc.pid_control_program.ZoneDemandValue) -> Bool {
+  std.decimal.exact_decimal_equal(a: value.magnitude, b: duty.magnitude)
+}
+
+fn fails_with_its_zone(controller: extdeps.bmc.pid_control_program.ThermalDemandController) -> Bool {
+  match controller.failsafe_output {
+    std.optional.Absent => true
+    std.optional.Present { value: _ } => false
+  }
+}
+
+fn zone_keeps_its_own_duty(zone: extdeps.bmc.pid_control_program.ProgramZone) -> Bool {
+  count(zone.actuator_controllers) == 1
+    && all(zone.actuator_controllers, c => is_duty(value: zone.failsafe_output, duty: c.output_limits.minimum) && is_duty(value: zone.minimum_thermal_output, duty: c.output_limits.minimum))
+    && count(zone.thermal_demand_controllers) > 0
+    && all(zone.thermal_demand_controllers, t => fails_with_its_zone(controller: t) && match filter(t.curve, p => p.index == 0).first() {
+      std.optional.Absent => false
+      std.optional.Present { value: rest } => is_duty(value: rest.output, duty: zone.failsafe_output)
+    })
+}
+
+fn designed(cpu: std.nat.Nat, chassis_headers: std.types.List<std.types.NonEmptyStr>, chassis: std.measure.Percent?) -> std.types.List<extdeps.bmc.pid_control_program.BmcFanControlProgram> {
+  decoded(document: std.optional.Present { value: gunbc.bmc.altrad8ud_fan_program.altrad8ud_fan_program_document(
+    program: gunbc.bmc.altrad8ud_fan_program.altrad8ud_fleet_fan_program,
+    dimms: ["A1", "E1"],
+    duties: gunbc.fleet.fleet_fan_tier_policy.FanGroupDuties { cpu_headers: ["FAN1"], cpu: std.measure.percent(count: cpu), chassis_headers: chassis_headers, chassis: chassis },
+    soc_full_at: std.measure.celsius(count: 105),
+  ) })
+}
+
+test fn w_every_zone_of_a_program_fails_to_its_own_duty() -> Bool {
+  let programs = designed(cpu: 22, chassis_headers: ["FAN2", "FAN4"], chassis: std.optional.Present { value: std.measure.percent(count: 46) })
+  count(programs) == 1 && all(programs, p =>
+    count(p.zones) == 2 && all(p.zones, z => zone_keeps_its_own_duty(zone: z))
+      && (map(p.zones, z => std.decimal.exact_decimal_wire(d: z.failsafe_output.magnitude)) == ["22", "46"]))
+}
+
+fn driven_headers(program: extdeps.bmc.pid_control_program.BmcFanControlProgram) -> std.types.List<std.types.NonEmptyStr> {
+  flat_map(program.zones, z => flat_map(z.actuator_controllers, c => c.inputs))
+}
+
+fn sensors_of(program: extdeps.bmc.pid_control_program.BmcFanControlProgram, role: extdeps.bmc.pid_control_program.ProgramSensorRole) -> std.types.List<std.types.NonEmptyStr> {
+  map(filter(program.sensors, s => s.role == role), s => s.name)
+}
+
+test fn w_an_input_without_a_fan_or_a_memory_module_is_not_in_the_program() -> Bool {
+  let programs = designed(cpu: 22, chassis_headers: ["FAN2", "FAN4"], chassis: std.optional.Present { value: std.measure.percent(count: 46) })
+  count(programs) == 1 && all(programs, p =>
+    sensors_of(program: p, role: extdeps.bmc.pid_control_program.FanTachometerSensor) == ["FAN1", "FAN2", "FAN4"]
+      && driven_headers(program: p) == ["FAN1", "FAN2", "FAN4"]
+      && sensors_of(program: p, role: extdeps.bmc.pid_control_program.TemperatureSensor) == ["TEMP_SOC", "TEMP_DIMM_A1", "TEMP_DIMM_E1"])
+}
+
+fn step_inputs(program: extdeps.bmc.pid_control_program.BmcFanControlProgram, zone: Int) -> std.types.List<std.types.NonEmptyStr> {
+  flat_map(filter(program.zones, z => z.id == zone), z => flat_map(z.thermal_demand_controllers, t => t.inputs))
+}
+
+test fn w_the_memory_drives_the_case_fans_and_not_the_cooler() -> Bool {
+  let programs = designed(cpu: 22, chassis_headers: ["FAN2", "FAN4"], chassis: std.optional.Present { value: std.measure.percent(count: 46) })
+  count(programs) == 1 && all(programs, p => step_inputs(program: p, zone: 0) == ["TEMP_SOC"] && step_inputs(program: p, zone: 1) == ["TEMP_SOC", "TEMP_DIMM_A1", "TEMP_DIMM_E1"])
+}
+
+test fn w_the_memory_drives_the_cooler_where_there_are_no_case_fans() -> Bool {
+  let programs = designed(cpu: 47, chassis_headers: [], chassis: std.optional.Absent)
+  count(programs) == 1 && all(programs, p => count(p.zones) == 1 && step_inputs(program: p, zone: 0) == ["TEMP_SOC", "TEMP_DIMM_A1", "TEMP_DIMM_E1"])
+}
+
+fn fails_to_its_own_duty(host: product.host_identity.HostIdentity) -> Bool {
+  let zones = host_zones(host: host)
+  count(zones) > 0 && all(zones, z => zone_keeps_its_own_duty(zone: z))
+}
+
+data machines_run_below: std.types.List<product.host_identity.HostIdentity> = [
+  gunbc.fleet.fleet_host_identity.operator_host_dc8318,
+  gunbc.fleet.fleet_host_identity.operator_host_c7e1f9,
+  gunbc.fleet.fleet_host_identity.operator_host_74c35a,
+  gunbc.fleet.fleet_host_identity.operator_host_ab7230,
+  gunbc.fleet.fleet_host_identity.operator_host_3598aa,
+  gunbc.fleet.fleet_host_identity.operator_host_021171,
+  gunbc.fleet.fleet_host_identity.operator_host_33d28b,
+  gunbc.fleet.fleet_host_identity.operator_host_c7692b,
+]
+
+fn machine_run_below(at: Int) -> Bool {
+  match machines_run_below.skip(n: at).first() {
+    std.optional.Absent => false
+    std.optional.Present { value: host } => fails_to_its_own_duty(host: host)
+  }
+}
+
+test fn w_every_machine_with_this_board_is_run_below() -> Bool {
+  let hosts = gunbc.bmc.altrad8ud_fan_program.altrad8ud_fan_hosts
+  count(hosts) > 0 && all(hosts, h => any(machines_run_below, m => product.host_identity.host_identity_eq(a: h, b: m)))
+}
+
+test fn w_machine_1_fails_to_its_own_duty() -> Bool { machine_run_below(at: 0) }
+test fn w_machine_2_fails_to_its_own_duty() -> Bool { machine_run_below(at: 1) }
+test fn w_machine_3_fails_to_its_own_duty() -> Bool { machine_run_below(at: 2) }
+test fn w_machine_4_fails_to_its_own_duty() -> Bool { machine_run_below(at: 3) }
+test fn w_machine_5_fails_to_its_own_duty() -> Bool { machine_run_below(at: 4) }
+test fn w_machine_6_fails_to_its_own_duty() -> Bool { machine_run_below(at: 5) }
+test fn w_machine_7_fails_to_its_own_duty() -> Bool { machine_run_below(at: 6) }
+test fn w_machine_8_fails_to_its_own_duty() -> Bool { machine_run_below(at: 7) }

@@ -94,6 +94,10 @@ fn machine_board_label(board: MachineBoardStanding) -> std.types.NonEmptyStr? {
   }
 }
 
+fn hosts_on_board(board: std.types.NonEmptyStr) -> std.types.List<product.host_identity.HostIdentity> {
+  map(filter(machine_board_rows, r => machine_board_label(board: r.board) == std.optional.Present { value: board }), r => r.host)
+}
+
 fn machine_board_map_named(board: MachineBoardStanding) -> Bool {
   match board {
     MachineBoardProviderOwned { provider: _ } => true

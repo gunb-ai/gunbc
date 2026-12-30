@@ -3,17 +3,14 @@ module gunbc.fleet.fleet_fan_check
 
 type BoardFanCoverage {
   board: std.types.NonEmptyStr
-  hosts: std.types.List<product.host_identity.HostIdentity>
+  derives: fn(product.host_identity.HostIdentity) -> Bool
 }
 
 fn board_fan_coverage() -> std.types.List<BoardFanCoverage> {
   [
     BoardFanCoverage {
       board: gunbc.fleet.fleet_fan_converge_routes.altrad8ud_fan_control.board,
-      hosts: map(filter(gunbc.bmc.altrad8ud_fan_program.altrad8ud_fan_hosts, h => match gunbc.bmc.altrad8ud_fan_program.fan_host_program(host: h) {
-        std.optional.Present { value: _ } => true
-        std.optional.Absent => false
-      }), h => h.host.identity),
+      derives: fn(host) { match gunbc.bmc.altrad8ud_fan_program.fan_host_document(host: host) { std.optional.Present { value: _ } => true  std.optional.Absent => false } },
     },
   ]
 }
@@ -29,7 +26,10 @@ type MachineFanRow {
 }
 
 fn covered(coverage: std.types.List<BoardFanCoverage>, board: std.types.NonEmptyStr, host: product.host_identity.HostIdentity) -> Bool {
-  any(coverage, c => c.board == board && any(c.hosts, h => product.host_identity.host_identity_eq(a: h, b: host)))
+  any(coverage, c => {
+    let derives = c.derives
+    c.board == board && derives(host)
+  })
 }
 
 fn standing_on_board(
@@ -65,8 +65,7 @@ fn machine_fan_standing(
   }
 }
 
-fn fleet_fan_standings() -> std.types.List<MachineFanRow> {
-  let coverage = board_fan_coverage()
+fn fleet_fan_standings(coverage: std.types.List<BoardFanCoverage>) -> std.types.List<MachineFanRow> {
   map(gunbc.fleet.machine_board.machine_board_rows, r => MachineFanRow {
     host: r.host,
     standing: machine_fan_standing(row: r, controls: gunbc.fleet.fleet_fan_converge_routes.board_fan_controls, coverage: coverage),
@@ -99,13 +98,13 @@ fn machine_line(row: MachineFanRow) -> String {
 
 fn fleet_fan_report() -> String {
   join(concat(
-    map(fleet_fan_standings(), r => machine_line(row: r)),
+    map(fleet_fan_standings(coverage: board_fan_coverage()), r => machine_line(row: r)),
     flat_map(gunbc.fleet.fleet_fan_converge_routes.board_fan_controls, c => map(board_gaps(control: c, lost_temperature: product.fleet_fan_policy.fleet_fan_policy.lost_temperature), g => join([c.board as String, ": ", g as String], ""))),
   ), "\n")
 }
 
 fn fleet_fan_check() -> std.process.ProcessExit {
-  let missing = unaccounted(rows: fleet_fan_standings())
+  let missing = unaccounted(rows: fleet_fan_standings(coverage: board_fan_coverage()))
   if count(missing) == 0 {
     std.process.ExitSuccess
   } else {

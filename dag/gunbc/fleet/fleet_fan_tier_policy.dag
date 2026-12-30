@@ -493,7 +493,7 @@ data butch_interim_chassis_duty: InterimFanDuty = InterimFanDuty {
 
 data bobo_interim_chassis_duty: InterimFanDuty = InterimFanDuty {
   duty: InterimDutyStated { duty: std.measure.percent(count: 79) },
-  rests_on: "nothing known about the fans, as on butch: 79 is what this rule gave for the same three 1200 rpm fans, and bobo's were read at up to 2800 rpm on 2026-12-27. Nothing writes this duty to bobo, which has no gunbc.bmc.altrad8ud_fan_program FanHost row; on 2026-12-17 its board ran these fans at full (artifacts/host-observations/fleet-memory-and-fan-census-2026-12-17/census.json)" as std.types.NonEmptyStr,
+  rests_on: "nothing known about the fans, as on butch: 79 is what this rule gave for the same three 1200 rpm fans, and bobo's were read at up to 2800 rpm on 2026-12-27. On 2026-12-17 its board ran these fans at full (artifacts/host-observations/fleet-memory-and-fan-census-2026-12-17/census.json)" as std.types.NonEmptyStr,
   ends: std.dissolution.unbound_dissolution(description: "dissolves when bobo's case fans are named, by the operator or from their labels, and their catalog row replaces FanGroupModelUnknown in fleet_fan_shapes, so that the duty is derived again; or when the selection of gunbc.plans.host_thermal_operating_point cut 1 gives bobo its duties" as std.types.NonEmptyStr),
 }
 
@@ -553,6 +553,28 @@ data fleet_fan_shapes: std.types.List<HostFanShape> = [
     cpu_headers: ["FAN1"],
     chassis_headers: ["FAN2", "FAN3", "FAN4"],
     chassis: FanGroupModelUnknown { fan_count: 3, still_assumed: [] as std.types.List<FanGroupMember>, seen_at: recorded_fan_speeds, interim: bobo_interim_chassis_duty, read_obligation: "Which three case fans are in bobo?" as std.types.NonEmptyStr },
+    accelerators: NoPassiveAcceleratorInZone,
+    calibration: ShapeUncalibrated,
+  },
+  HostFanShape {
+    host: gunbc.fleet.fleet_host_identity.operator_host_33d28b,
+    cpu_headers: ["FAN1"],
+    chassis_headers: ["FAN2", "FAN3", "FAN4"],
+    chassis: FanGroupMembersAssumed {
+      members: [catalog_member(row: extdeps.fans.arctic.arctic_p8_pwm_pst_catalog, fan_count: 3)],
+      read_obligation: "which case fans are in sam: the two that answered on 2026-12-30 turned 1479 and 1532 rpm at 46 %, as a fan with a 3000 rpm limit would, and the third gave no speed" as std.types.NonEmptyStr,
+    },
+    accelerators: NoPassiveAcceleratorInZone,
+    calibration: ShapeUncalibrated,
+  },
+  HostFanShape {
+    host: gunbc.fleet.fleet_host_identity.operator_host_c7692b,
+    cpu_headers: ["FAN1"],
+    chassis_headers: ["FAN2", "FAN3", "FAN4"],
+    chassis: FanGroupMembersAssumed {
+      members: [catalog_member(row: extdeps.fans.arctic.arctic_p8_pwm_pst_catalog, fan_count: 3)],
+      read_obligation: "which case fans are in john-tok: on 2026-12-30 they turned 1508 to 1534 rpm at 46 %, as fans with a 3000 rpm limit would" as std.types.NonEmptyStr,
+    },
     accelerators: NoPassiveAcceleratorInZone,
     calibration: ShapeUncalibrated,
   },

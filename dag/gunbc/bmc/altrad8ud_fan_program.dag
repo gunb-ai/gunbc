@@ -26,8 +26,8 @@ data soc_backstop_operator_threshold: SocBackstop = SocBackstopOperatorThreshold
   read_obligation: "the processor has no cited thermal limits (extdeps.cpu.ampere carries them for the M128-30 only): the operator's 2026-12-05 100 C holds until its datasheet's TM1 is read",
 }
 
-fn soc_backstop_for(host: FanHost) -> SocBackstop {
-  match filter(gunbc.fleet.fleet_cpu_cooling_subject.fleet_cpu_cooling_subjects, s => product.host_identity.host_identity_eq(a: s.host, b: host.host.identity)).first() {
+fn soc_backstop_for(host: product.host_identity.HostIdentity) -> SocBackstop {
+  match filter(gunbc.fleet.fleet_cpu_cooling_subject.fleet_cpu_cooling_subjects, s => product.host_identity.host_identity_eq(a: s.host, b: host)).first() {
     std.optional.Absent => soc_backstop_operator_threshold
     std.optional.Present { value: subject } =>
       match subject.processor {
@@ -48,21 +48,22 @@ fn soc_backstop_temperature(backstop: SocBackstop) -> std.measure.Celsius {
   }
 }
 
-type FanHost {
-  host: gunbc.fleet.fleet_intent.ComputeHost
-  bmc_host: std.types.NonEmptyStr
-  dimms: std.types.List<std.types.NonEmptyStr>
+data altrad8ud_fan_hosts: std.types.List<product.host_identity.HostIdentity> = gunbc.fleet.machine_board.hosts_on_board(board: extdeps.boards.asrock_rack.asrock_altrad8ud_1l2t_catalog.model_label)
+
+fn fan_host_bmc_address(host: product.host_identity.HostIdentity) -> std.types.NonEmptyStr? {
+  match filter(gunbc.fleet.fleet_intent.fleet_intent_supplied_hosts, h => product.host_identity.host_identity_eq(a: h.identity, b: host)).first() {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: row } => match row.baseboard {
+      std.optional.Absent => std.optional.Absent
+      std.optional.Present { value: board } => std.optional.Present { value: board.bmc.host }
+    }
+  }
 }
 
-data altrad8ud_all_dimms: std.types.List<std.types.NonEmptyStr> = ["A1", "B1", "C1", "D1", "E1", "F1", "G1", "H1"]
-
-data srv1_fan_host: FanHost = FanHost { host: gunbc.fleet.fleet_intent.srv1_host, bmc_host: gunbc.fleet.fleet_intent.srv1_baseboard.bmc.host, dimms: altrad8ud_all_dimms }
-data srv2_fan_host: FanHost = FanHost { host: gunbc.fleet.fleet_intent.srv2_host, bmc_host: gunbc.fleet.fleet_intent.srv2_baseboard.bmc.host, dimms: altrad8ud_all_dimms }
-data srv3_fan_host: FanHost = FanHost { host: gunbc.fleet.fleet_intent.srv3_host, bmc_host: gunbc.fleet.fleet_intent.srv3_baseboard.bmc.host, dimms: altrad8ud_all_dimms }
-data srv4_fan_host: FanHost = FanHost { host: gunbc.fleet.fleet_intent.srv4_host, bmc_host: gunbc.fleet.fleet_intent.srv4_baseboard.bmc.host, dimms: altrad8ud_all_dimms }
-data butch_fan_host: FanHost = FanHost { host: gunbc.fleet.fleet_intent.srv14_host, bmc_host: gunbc.fleet.fleet_intent.srv14_baseboard.bmc.host, dimms: ["A1", "B1", "E1", "F1"] }
-
-data altrad8ud_fan_hosts: std.types.List<FanHost> = [srv1_fan_host, srv2_fan_host, srv3_fan_host, srv4_fan_host, butch_fan_host]
+fn populated_dimm_slots(host: product.host_identity.HostIdentity) -> std.types.List<std.types.NonEmptyStr> {
+  flat_map(filter(gunbc.fleet.fleet_dimm_slots.fleet_dimm_slots, s => product.host_identity.host_identity_eq(a: s.host, b: host)),
+    s => map(gunbc.fleet.fleet_dimm_slots.sticks_read(s: s), k => k.locator as String as std.types.NonEmptyStr))
+}
 
 data swampd_dir: std.types.NonEmptyStr = "/usr/share/swampd"
 data swampd_selected_config: std.types.NonEmptyStr = "/usr/share/swampd/config.json"
@@ -72,21 +73,34 @@ data swampd_service: std.types.NonEmptyStr = "phosphor-pid-control.service"
 
 data altrad8ud_pwm_path_prefix: String = "/sys/devices/platform/ahb/ahb:apb/1e786000.pwm-tacho-controller/hwmon/**/pwm"
 
-fn fan_sensor_json(header: Int) -> extdeps.languages.json.emit.JsonValue {
-  let name = concat("FAN", to_string(header))
+type FanHeaderOutput {
+  header: std.types.NonEmptyStr
+  output: std.types.NonEmptyStr
+  dbus_limits: extdeps.bmc.pid_control_program.DbusBoundsDisposition
+}
+
+data altrad8ud_header_outputs: std.types.List<FanHeaderOutput> = [
+  FanHeaderOutput { header: "FAN1", output: "1", dbus_limits: extdeps.bmc.pid_control_program.DbusBoundsIgnored },
+  FanHeaderOutput { header: "FAN2", output: "2", dbus_limits: extdeps.bmc.pid_control_program.DbusBoundsIgnored },
+  FanHeaderOutput { header: "FAN3", output: "3", dbus_limits: extdeps.bmc.pid_control_program.DbusBoundsIgnored },
+  FanHeaderOutput { header: "FAN4", output: "4", dbus_limits: extdeps.bmc.pid_control_program.DbusBoundsUnstated },
+  FanHeaderOutput { header: "FAN5", output: "5", dbus_limits: extdeps.bmc.pid_control_program.DbusBoundsIgnored },
+]
+
+fn fan_sensor_json(row: FanHeaderOutput) -> extdeps.languages.json.emit.JsonValue {
   let base = [
-    extdeps.languages.json.emit.json_kv(key: "name", value: extdeps.languages.json.emit.json_string(s: name)),
+    extdeps.languages.json.emit.json_kv(key: "name", value: extdeps.languages.json.emit.json_string(s: row.header as String)),
     extdeps.languages.json.emit.json_kv(key: "type", value: extdeps.languages.json.emit.json_string(s: "fan")),
-    extdeps.languages.json.emit.json_kv(key: "readPath", value: extdeps.languages.json.emit.json_string(s: concat("/xyz/openbmc_project/sensors/fan_tach/", name))),
-    extdeps.languages.json.emit.json_kv(key: "writePath", value: extdeps.languages.json.emit.json_string(s: concat(altrad8ud_pwm_path_prefix, to_string(header)))),
+    extdeps.languages.json.emit.json_kv(key: "readPath", value: extdeps.languages.json.emit.json_string(s: concat("/xyz/openbmc_project/sensors/fan_tach/", row.header as String))),
+    extdeps.languages.json.emit.json_kv(key: "writePath", value: extdeps.languages.json.emit.json_string(s: concat(altrad8ud_pwm_path_prefix, row.output as String))),
     extdeps.languages.json.emit.json_kv(key: "min", value: extdeps.languages.json.emit.json_int(n: 0)),
     extdeps.languages.json.emit.json_kv(key: "max", value: extdeps.languages.json.emit.json_int(n: 255)),
   ]
-  if header == 4 {
-    extdeps.languages.json.emit.json_object(members: base)
-  } else {
-    extdeps.languages.json.emit.json_object(members: base.append(extdeps.languages.json.emit.json_kv(key: "ignoreDbusMinMax", value: extdeps.languages.json.emit.json_bool(b: true))))
-  }
+  extdeps.languages.json.emit.json_object(members: match row.dbus_limits {
+    extdeps.bmc.pid_control_program.DbusBoundsIgnored => base.append(extdeps.languages.json.emit.json_kv(key: "ignoreDbusMinMax", value: extdeps.languages.json.emit.json_bool(b: true)))
+    extdeps.bmc.pid_control_program.DbusBoundsUsed => base.append(extdeps.languages.json.emit.json_kv(key: "ignoreDbusMinMax", value: extdeps.languages.json.emit.json_bool(b: false)))
+    extdeps.bmc.pid_control_program.DbusBoundsUnstated => base
+  })
 }
 
 fn temp_sensor_json(name: String) -> extdeps.languages.json.emit.JsonValue {
@@ -160,104 +174,132 @@ fn emergency_stepwise_json(name: String, inputs: std.types.List<String>, full_at
   ])
 }
 
-fn altrad8ud_fan_program_json(program: FanProgram, host: FanHost, duties: gunbc.fleet.fleet_fan_tier_policy.FanGroupDuties, soc_full_at: std.measure.Celsius) -> String {
-  let resting = match duties.chassis {
-    std.optional.Absent => duties.cpu
-    std.optional.Present { value: chassis } => if std.measure.percent_count(duties.cpu) < std.measure.percent_count(chassis) { duties.cpu } else { chassis }
-  }
-  let dimm_names = host.dimms |> map(d => dimm_sensor_name(slot: d))
-  let cpu_controllers = if count(duties.cpu_headers) == 0 {
-    []
-  } else {
-    [passthrough_controller_json(name: "CPU", inputs: duties.cpu_headers, program: program, minimum: duties.cpu, maximum: program.full_duty)]
-  }
-  let chassis_controllers = match duties.chassis {
-    std.optional.Absent => []
-    std.optional.Present { value: chassis } => [passthrough_controller_json(name: "CHASSIS", inputs: duties.chassis_headers, program: program, minimum: chassis, maximum: program.full_duty)]
-  }
-  let over_the_dimms = match duties.chassis {
-    std.optional.Absent => duties.cpu
-    std.optional.Present { value: chassis } => chassis
-  }
-  let dimm_backstop = if std.measure.percent_count(over_the_dimms) < std.measure.percent_count(program.full_duty) {
-    [emergency_stepwise_json(name: "TEMP_DIMM", inputs: dimm_names, full_at: program.dimm_full_at, resting: resting, program: program)]
-  } else {
-    []
-  }
-  let fans = [
-    fan_sensor_json(header: 1),
-    fan_sensor_json(header: 2),
-    fan_sensor_json(header: 3),
-    fan_sensor_json(header: 4),
-    fan_sensor_json(header: 5),
-    temp_sensor_json(name: "TEMP_SOC"),
-  ]
-  let doc = extdeps.languages.json.emit.json_object(members: [
-    extdeps.languages.json.emit.json_kv(key: "sensors", value: extdeps.languages.json.emit.json_array(elements: concat(fans, dimm_names |> map(n => temp_sensor_json(name: n))))),
-    extdeps.languages.json.emit.json_kv(key: "zones", value: extdeps.languages.json.emit.json_array(elements: [
-      extdeps.languages.json.emit.json_object(members: [
-        extdeps.languages.json.emit.json_kv(key: "id", value: extdeps.languages.json.emit.json_int(n: 0)),
-        extdeps.languages.json.emit.json_kv(key: "minThermalOutput", value: extdeps.languages.json.emit.json_int(n: std.measure.percent_count(resting))),
-        extdeps.languages.json.emit.json_kv(key: "failsafePercent", value: extdeps.languages.json.emit.json_int(n: std.measure.percent_count(resting))),
-        extdeps.languages.json.emit.json_kv(key: "cycleIntervalTimeMS", value: extdeps.languages.json.emit.json_int(n: 1000)),
-        extdeps.languages.json.emit.json_kv(key: "updateThermalsTimeMS", value: extdeps.languages.json.emit.json_int(n: 1000)),
-        extdeps.languages.json.emit.json_kv(key: "pids", value: extdeps.languages.json.emit.json_array(elements: concat(concat(cpu_controllers, chassis_controllers), concat([
-          emergency_stepwise_json(name: "TEMP_SOC", inputs: ["TEMP_SOC"], full_at: soc_full_at, resting: resting, program: program),
-        ], dimm_backstop)))),
-      ]),
-    ])),
+fn fan_zone_json(
+  id: Int,
+  controller: String,
+  headers: std.types.List<std.types.NonEmptyStr>,
+  own_duty: std.measure.Percent,
+  steps: std.types.List<extdeps.languages.json.emit.JsonValue>,
+  program: FanProgram,
+) -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "id", value: extdeps.languages.json.emit.json_int(n: id)),
+    extdeps.languages.json.emit.json_kv(key: "minThermalOutput", value: extdeps.languages.json.emit.json_int(n: std.measure.percent_count(own_duty))),
+    extdeps.languages.json.emit.json_kv(key: "failsafePercent", value: extdeps.languages.json.emit.json_int(n: std.measure.percent_count(own_duty))),
+    extdeps.languages.json.emit.json_kv(key: "cycleIntervalTimeMS", value: extdeps.languages.json.emit.json_int(n: 1000)),
+    extdeps.languages.json.emit.json_kv(key: "updateThermalsTimeMS", value: extdeps.languages.json.emit.json_int(n: 1000)),
+    extdeps.languages.json.emit.json_kv(key: "pids", value: extdeps.languages.json.emit.json_array(elements: concat(
+      [passthrough_controller_json(name: controller, inputs: headers, program: program, minimum: own_duty, maximum: program.full_duty)],
+      steps,
+    ))),
   ])
-  concat(extdeps.languages.json.emit.serialize_json(v: doc), "\n")
 }
 
-fn fan_program_under(host: FanHost, duties: gunbc.fleet.fleet_fan_tier_policy.FanGroupDuties) -> String? {
-  if count(duties.cpu_headers) + count(duties.chassis_headers) == 0 {
+type FanZone {
+  id: Int
+  controller: String
+  headers: std.types.List<std.types.NonEmptyStr>
+  own_duty: std.measure.Percent
+  soc_step: String
+  cools_the_dimms: Bool
+}
+
+fn fan_zones(duties: gunbc.fleet.fleet_fan_tier_policy.FanGroupDuties) -> std.types.List<FanZone> {
+  let chassis = match duties.chassis {
+    std.optional.Absent => []
+    std.optional.Present { value: duty } => [FanZone { id: 1, controller: "CHASSIS", headers: duties.chassis_headers, own_duty: duty, soc_step: "TEMP_SOC_CHASSIS", cools_the_dimms: true }]
+  }
+  let cpu = if count(duties.cpu_headers) == 0 {
+    []
+  } else {
+    [FanZone { id: 0, controller: "CPU", headers: duties.cpu_headers, own_duty: duties.cpu, soc_step: "TEMP_SOC", cools_the_dimms: count(chassis) == 0 }]
+  }
+  concat(cpu, chassis)
+}
+
+fn altrad8ud_fan_program_document(program: FanProgram, dimms: std.types.List<std.types.NonEmptyStr>, duties: gunbc.fleet.fleet_fan_tier_policy.FanGroupDuties, soc_full_at: std.measure.Celsius) -> extdeps.languages.json.emit.JsonValue {
+  let dimm_names = dimms |> map(d => dimm_sensor_name(slot: d))
+  let zones = fan_zones(duties: duties)
+  let driven = altrad8ud_header_outputs |> filter(row => zones |> any(z => z.headers |> any(h => h == row.header)))
+  extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "sensors", value: extdeps.languages.json.emit.json_array(elements: concat(
+      driven |> map(row => fan_sensor_json(row: row)),
+      concat(["TEMP_SOC"], dimm_names) |> map(n => temp_sensor_json(name: n)),
+    ))),
+    extdeps.languages.json.emit.json_kv(key: "zones", value: extdeps.languages.json.emit.json_array(elements: zones |> map(z => fan_zone_json(
+      id: z.id,
+      controller: z.controller,
+      headers: z.headers,
+      own_duty: z.own_duty,
+      steps: concat(
+        [emergency_stepwise_json(name: z.soc_step, inputs: ["TEMP_SOC"], full_at: soc_full_at, resting: z.own_duty, program: program)],
+        if z.cools_the_dimms { [emergency_stepwise_json(name: "TEMP_DIMM", inputs: dimm_names, full_at: program.dimm_full_at, resting: z.own_duty, program: program)] } else { [] },
+      ),
+      program: program,
+    )))),
+  ])
+}
+
+fn fan_program_under(host: product.host_identity.HostIdentity, duties: gunbc.fleet.fleet_fan_tier_policy.FanGroupDuties) -> extdeps.languages.json.emit.JsonValue? {
+  let dimms = populated_dimm_slots(host: host)
+  let unknown = concat(duties.cpu_headers, duties.chassis_headers) |> filter(h => !(altrad8ud_header_outputs |> any(row => row.header == h)))
+  if count(fan_zones(duties: duties)) == 0 || count(dimms) == 0 || count(unknown) != 0 {
     std.optional.Absent
   } else {
-    std.optional.Present { value: altrad8ud_fan_program_json(
+    std.optional.Present { value: altrad8ud_fan_program_document(
       program: altrad8ud_fleet_fan_program,
-      host: host,
+      dimms: dimms,
       duties: duties,
       soc_full_at: soc_backstop_temperature(backstop: soc_backstop_for(host: host)),
     ) }
   }
 }
 
-fn fan_host_program(host: FanHost) -> String? {
-  match gunbc.fleet.fleet_fan_tier_policy.host_fan_group_duties(host: host.host.identity) {
+fn fan_host_document(host: product.host_identity.HostIdentity) -> extdeps.languages.json.emit.JsonValue? {
+  match gunbc.fleet.fleet_fan_tier_policy.host_fan_group_duties(host: host) {
     std.optional.Absent => std.optional.Absent
     std.optional.Present { value: duties } => fan_program_under(host: host, duties: duties)
   }
 }
 
-data fan_policy_unresolved_reason: String = "the tier policy has no duty for every fan group on this host, an interim hold sits below a group's ceiling or on a group without fans, or no header of this host carries a fan the program could drive (gunbc.fleet.fleet_fan_tier_policy host_fan_group_duties)"
-
-fn fan_host_label(host: FanHost) -> String {
-  concat(host.host.identity as String, concat(" (BMC ", concat(host.bmc_host as String, ")")))
+fn fan_host_program(host: product.host_identity.HostIdentity) -> String? {
+  match fan_host_document(host: host) {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: document } => std.optional.Present { value: concat(extdeps.languages.json.emit.serialize_json(v: document), "\n") }
+  }
 }
+
+data fan_policy_unresolved_reason: String = "the tier policy has no duty for every fan group on this host, an interim hold sits below a group's ceiling or on a group without fans, no header of this host carries a fan the program could drive (gunbc.fleet.fleet_fan_tier_policy host_fan_group_duties), or no populated memory slot of it is on file (gunbc.fleet.fleet_dimm_slots)"
 
 type FanSession
   = FanSessionOpen { session: extdeps.ssh.password_session.PasswordSshSession }
   | FanSessionRefused { reason: String }
 
-fn fan_session_with_password(host: FanHost, known_hosts: std.types.NonEmptyStr, password: Secret) -> FanSession {
+fn fan_session_with_password(bmc_address: std.types.NonEmptyStr, known_hosts: std.types.NonEmptyStr, password: Secret) -> FanSession {
   FanSessionOpen { session: extdeps.ssh.password_session.PasswordSshSession {
-    host: host.bmc_host,
+    host: bmc_address,
     username: extdeps.bmc.openbmc.openbmc_factory_login.username,
     password: password,
     known_hosts_path: known_hosts,
   } }
 }
 
-fn fan_session(host: FanHost) -> FanSession {
+fn fan_session(host: product.host_identity.HostIdentity) -> FanSession {
+  match fan_host_bmc_address(host: host) {
+    std.optional.Absent => FanSessionRefused { reason: "gunbc.fleet.fleet_intent records no management controller address for this machine" }
+    std.optional.Present { value: address } => fan_session_at(host: host, bmc_address: address)
+  }
+}
+
+fn fan_session_at(host: product.host_identity.HostIdentity, bmc_address: std.types.NonEmptyStr) -> FanSession {
   match gunbc.host.host_cli_dependency.first_absent_password_session_host_cli_dependency() {
     std.optional.Present { value: absence } =>
       FanSessionRefused { reason: gunbc.host.host_cli_dependency.host_dependency_absent_wire(tool: absence.tool, hint: absence.hint) as String }
     std.optional.Absent =>
-      match gunbc.host.host_layout.bmc_known_hosts_path(machine: host.host.identity) {
+      match gunbc.host.host_layout.bmc_known_hosts_path(machine: host) {
         std.optional.Absent => FanSessionRefused { reason: "the machine has no entry in the hostname registry" }
         std.optional.Present { value: known_hosts } =>
-          match gunbc.bmc.bmc_onboarding.bmc_admin_secret_id(machine: host.host.identity) {
+          match gunbc.bmc.bmc_onboarding.bmc_admin_secret_id(machine: host) {
             std.optional.Absent => FanSessionRefused { reason: "the machine has no BMC admin secret" }
             std.optional.Present { value: secret } =>
               match gunbc.auth.secret_ref_credential.fetch_secret_ref_credential(
@@ -270,7 +312,7 @@ fn fan_session(host: FanHost) -> FanSession {
                 token_source: gunbc.auth.access_token_source.GcloudPrintToken,
               ) {
                 gunbc.auth.secret_ref_credential.SecretCredentialReady { credential: password, resolved_version: _ } =>
-                  fan_session_with_password(host: host, known_hosts: known_hosts, password: password)
+                  fan_session_with_password(bmc_address: bmc_address, known_hosts: known_hosts, password: password)
                 gunbc.auth.secret_ref_credential.SecretCredentialAccessUpsertRequired { plan: plan } =>
                   FanSessionRefused { reason: gunbc.auth.access_token_source.access_token_upsert_required_reason(plan: plan) as String }
                 gunbc.auth.secret_ref_credential.SecretCredentialWireDecodeRefused { identity_cause: _, payload_cause: _ } =>
@@ -290,7 +332,7 @@ type FanCheck
   | FanProgramDrift { reason: String }
   | FanCheckRefused { reason: String }
 
-fn fan_check_session(host: FanHost, session: extdeps.ssh.password_session.PasswordSshSession) -> FanCheck {
+fn fan_check_session(host: product.host_identity.HostIdentity, session: extdeps.ssh.password_session.PasswordSshSession) -> FanCheck {
   match extdeps.bmc.openbmc_fan_control.openbmc_resolve_path(session: session, path: swampd_selected_config) {
     extdeps.bmc.openbmc_fan_control.OpenBmcPathRefused { reason: reason } =>
       FanCheckRefused { reason: concat("config.json did not resolve: ", reason) }
@@ -318,25 +360,25 @@ fn fan_check_session(host: FanHost, session: extdeps.ssh.password_session.Passwo
   }
 }
 
-fn fan_check(host: FanHost) -> FanCheck {
+fn fan_check(host: product.host_identity.HostIdentity) -> FanCheck {
   match fan_host_program(host: host) {
     std.optional.Absent => FanCheckRefused { reason: fan_policy_unresolved_reason }
     std.optional.Present { value: _ } => fan_check_open(host: host)
   }
 }
 
-fn fan_check_open(host: FanHost) -> FanCheck {
+fn fan_check_open(host: product.host_identity.HostIdentity) -> FanCheck {
   match fan_session(host: host) {
     FanSessionRefused { reason: reason } => FanCheckRefused { reason: reason }
     FanSessionOpen { session: session } => fan_check_session(host: host, session: session)
   }
 }
 
-fn fan_check_line(host: FanHost) -> String? {
+fn fan_check_line(host: product.host_identity.HostIdentity) -> String? {
   match fan_check(host: host) {
     FanProgramCurrent => std.optional.Absent
-    FanProgramDrift { reason: reason } => std.optional.Present { value: concat(fan_host_label(host: host), concat(": drift: ", reason)) }
-    FanCheckRefused { reason: reason } => std.optional.Present { value: concat(fan_host_label(host: host), concat(": not checked: ", reason)) }
+    FanProgramDrift { reason: reason } => std.optional.Present { value: concat(host as String, concat(": drift: ", reason)) }
+    FanCheckRefused { reason: reason } => std.optional.Present { value: concat(host as String, concat(": not checked: ", reason)) }
   }
 }
 
@@ -356,8 +398,8 @@ fn fan_step(label: String, ok: Bool, stderr: String) -> String? {
   if ok { std.optional.Absent } else { std.optional.Present { value: concat(label, concat(": ", std.algebra.trim(stderr))) } }
 }
 
-fn fan_apply_session(host: FanHost, session: extdeps.ssh.password_session.PasswordSshSession, program: String) -> std.process.ProcessExit {
-  let local = concat("/tmp/gunbc-altrad8ud-fan-", concat(host.host.identity as String, ".json"))
+fn fan_apply_session(host: product.host_identity.HostIdentity, session: extdeps.ssh.password_session.PasswordSshSession, program: String) -> std.process.ProcessExit {
+  let local = concat("/tmp/gunbc-altrad8ud-fan-", concat(host as String, ".json"))
   let wrote = extdeps.filesystem.filesystem_io.Filesystem.Write(path: local, content: program)
   if !wrote.success {
     return std.process.exit_failure(reason: concat("writing the generated program locally failed: ", wrote.error))
@@ -385,7 +427,7 @@ fn fan_apply_session(host: FanHost, session: extdeps.ssh.password_session.Passwo
   }
 }
 
-fn fan_apply(host: FanHost) -> std.process.ProcessExit {
+fn fan_apply(host: product.host_identity.HostIdentity) -> std.process.ProcessExit {
   match fan_host_program(host: host) {
     std.optional.Absent => std.process.exit_failure(reason: fan_policy_unresolved_reason)
     std.optional.Present { value: program } =>
@@ -396,8 +438,9 @@ fn fan_apply(host: FanHost) -> std.process.ProcessExit {
   }
 }
 
-fn srv1_fan_apply() -> std.process.ProcessExit { fan_apply(host: srv1_fan_host) }
-fn srv2_fan_apply() -> std.process.ProcessExit { fan_apply(host: srv2_fan_host) }
-fn srv3_fan_apply() -> std.process.ProcessExit { fan_apply(host: srv3_fan_host) }
-fn srv4_fan_apply() -> std.process.ProcessExit { fan_apply(host: srv4_fan_host) }
-fn butch_fan_apply() -> std.process.ProcessExit { fan_apply(host: butch_fan_host) }
+fn altrad8ud_fan_apply(machine: std.types.NonEmptyStr) -> std.process.ProcessExit {
+  match filter(altrad8ud_fan_hosts, h => (h as String) == (machine as String)).first() {
+    std.optional.Absent => std.process.exit_failure(reason: concat(machine as String, " is not a machine with this board (gunbc.fleet.machine_board)"))
+    std.optional.Present { value: host } => fan_apply(host: host)
+  }
+}

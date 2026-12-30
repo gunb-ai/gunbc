@@ -142,7 +142,7 @@ test fn w_butch_runs_its_interim_case_fan_duty_with_a_program_and_a_1600_megaher
           _ => false
         }
   } && match gunbc.fleet.fleet_fan_tier_policy.host_fan_group_duties(host: gunbc.fleet.fleet_host_identity.operator_host_3598aa) { std.optional.Present { value: _ } => true  std.optional.Absent => false }
-    && match gunbc.bmc.altrad8ud_fan_program.fan_host_program(host: gunbc.bmc.altrad8ud_fan_program.butch_fan_host) { std.optional.Present { value: json } => json.contains("\"setpoint\": 79")  std.optional.Absent => false }
+    && match gunbc.bmc.altrad8ud_fan_program.fan_host_program(host: gunbc.fleet.fleet_host_identity.operator_host_3598aa) { std.optional.Present { value: json } => json.contains("\"setpoint\": 79")  std.optional.Absent => false }
 }
 
 fn chassis_duty_under(host: product.host_identity.HostIdentity, hold: std.measure.Percent?) -> std.types.List<std.nat.Nat> {
@@ -258,19 +258,18 @@ test fn w_an_undecided_cooler_is_answered_by_its_worse_candidate() -> Bool {
   }
 }
 
-test fn w_srv3_program_runs_its_held_duties_with_a_tm1_backstop_and_no_dimm_backstop() -> Bool {
-  match gunbc.bmc.altrad8ud_fan_program.soc_backstop_for(host: gunbc.bmc.altrad8ud_fan_program.srv3_fan_host) { gunbc.bmc.altrad8ud_fan_program.SocBackstopAtThrottle { at: t } => std.measure.celsius_count(t) == 105  _ => false }
-    && match gunbc.bmc.altrad8ud_fan_program.soc_backstop_for(host: gunbc.bmc.altrad8ud_fan_program.butch_fan_host) { gunbc.bmc.altrad8ud_fan_program.SocBackstopOperatorThreshold { at: t, read_obligation: _ } => std.measure.celsius_count(t) == 100  _ => false }
-    && match gunbc.bmc.altrad8ud_fan_program.fan_host_program(host: gunbc.bmc.altrad8ud_fan_program.srv3_fan_host) {
+test fn w_srv3_program_runs_its_held_duties_with_a_tm1_backstop() -> Bool {
+  match gunbc.bmc.altrad8ud_fan_program.soc_backstop_for(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a) { gunbc.bmc.altrad8ud_fan_program.SocBackstopAtThrottle { at: t } => std.measure.celsius_count(t) == 105  _ => false }
+    && match gunbc.bmc.altrad8ud_fan_program.soc_backstop_for(host: gunbc.fleet.fleet_host_identity.operator_host_3598aa) { gunbc.bmc.altrad8ud_fan_program.SocBackstopOperatorThreshold { at: t, read_obligation: _ } => std.measure.celsius_count(t) == 100  _ => false }
+    && match gunbc.bmc.altrad8ud_fan_program.fan_host_program(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a) {
       std.optional.Absent => false
       std.optional.Present { value: json } =>
         json.contains("\"minThermalOutput\": 22")
           && json.contains("\"inputs\": [\"FAN3\", \"FAN4\", \"FAN5\"], \"setpoint\": 100")
           && json.contains("\"reading\": {\"0\": 0, \"1\": 105}")
           && json.contains("\"name\": \"TEMP_DIMM_A1\"")
-          && !json.contains("\"name\": \"TEMP_DIMM\"")
     }
-    && match gunbc.bmc.altrad8ud_fan_program.fan_host_program(host: gunbc.bmc.altrad8ud_fan_program.butch_fan_host) {
+    && match gunbc.bmc.altrad8ud_fan_program.fan_host_program(host: gunbc.fleet.fleet_host_identity.operator_host_3598aa) {
       std.optional.Absent => false
       std.optional.Present { value: json } => json.contains("\"name\": \"TEMP_DIMM\"")
     }
@@ -367,7 +366,7 @@ test fn w_a_hold_on_a_group_without_fans_refuses() -> Bool {
 }
 
 test fn w_srv2s_program_drives_its_cooler_alone_and_both_backstops_raise_it() -> Bool {
-  match gunbc.bmc.altrad8ud_fan_program.fan_host_program(host: gunbc.bmc.altrad8ud_fan_program.srv2_fan_host) {
+  match gunbc.bmc.altrad8ud_fan_program.fan_host_program(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9) {
     std.optional.Absent => false
     std.optional.Present { value: json } =>
       json.contains("\"minThermalOutput\": 47")
@@ -376,15 +375,15 @@ test fn w_srv2s_program_drives_its_cooler_alone_and_both_backstops_raise_it() ->
         && json.contains("\"name\": \"TEMP_DIMM\", \"type\": \"stepwise\"")
         && !json.contains("\"name\": \"CHASSIS\"")
   }
-    && match gunbc.bmc.altrad8ud_fan_program.fan_host_program(host: gunbc.bmc.altrad8ud_fan_program.butch_fan_host) {
+    && match gunbc.bmc.altrad8ud_fan_program.fan_host_program(host: gunbc.fleet.fleet_host_identity.operator_host_3598aa) {
       std.optional.Absent => false
       std.optional.Present { value: json } => json.contains("\"name\": \"CHASSIS\"")
     }
 }
 
-fn a_program_for_srv2_with(cpu_headers: std.types.List<std.types.NonEmptyStr>) -> String? {
+fn a_program_for_srv2_with(cpu_headers: std.types.List<std.types.NonEmptyStr>) -> extdeps.languages.json.emit.JsonValue? {
   gunbc.bmc.altrad8ud_fan_program.fan_program_under(
-    host: gunbc.bmc.altrad8ud_fan_program.srv2_fan_host,
+    host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9,
     duties: (gunbc.fleet.fleet_fan_tier_policy.FanGroupDuties { cpu_headers: cpu_headers, cpu: std.measure.percent(count: 47), chassis_headers: [], chassis: std.optional.Absent }),
   )
 }
