@@ -1,0 +1,206 @@
+module v2.test.claim.compiler.unary_prefix_negation_witness
+
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+data un_p_artifact: v2.std.artifact.Artifact = v2.std.artifact.Artifact { kind: v2.std.artifact.SourceFile, id: ^unary_prefix_negation_p_artifact, file_path: "src/v2/pilot/un_pilot.dag" }
+
+fn un_witness(src: String) -> v2.compiler.source_authority.DagSourceReadWitness {
+  v2.compiler.source_authority.DagSourceReadWitness {
+    source: extdeps.communication.medium.Medium { carried: src, fidelity: extdeps.communication.medium.Lossless },
+    artifact: v2.test.claim.compiler.unary_prefix_negation_witness.un_p_artifact,
+    compilation_unit: ^unary_prefix_negation_cu,
+    source_root: v2.std.cross_tree.import_model.V2Tree
+  }
+}
+
+fn un_assemble(body: String) -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
+  v2.compiler.program_assembly.assemble_program_from_ingest(
+    ingest: [v2.test.claim.compiler.unary_prefix_negation_witness.un_witness(src: concat("module p\n\n", body))],
+    admission: v2.compiler.name_resolve.Admission { subject: v2.compiler.name_resolve.ResolutionSubject { name: std.algebra.Cons { head: ^p, tail: std.algebra.Empty } }, imports: std.algebra.Empty },
+    lm: v2.extdeps.languages.dag.dag_language_model()
+  )
+}
+
+fn un_reason(body: String) -> v2.std.node.Symbol {
+  match v2.test.claim.compiler.unary_prefix_negation_witness.un_assemble(body: body) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => ^un_assembly_refused
+    v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } =>
+      match v2.compiler.infer.infer(tree: tree) {
+        v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => ^accepted
+        v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.diagnostics_fatal_reason(d: d)
+      }
+  }
+}
+
+fn un_member(token: v2.std.node.Symbol, position: v2.extdeps.languages.dag.SurfaceOperatorPosition) -> std.optional.Optional<v2.std.compilers.target_model.CanonicalOperation> {
+  match v2.extdeps.languages.dag.dag_surface_operator_canonicalization_member(surface_token: token, position: position) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.Absent
+    v2.std.diagnostic.Accepted { value: op, diagnostics: _ } => std.optional.Present { value: op }
+  }
+}
+
+fn un_member_refused_by_name(token: v2.std.node.Symbol, position: v2.extdeps.languages.dag.SurfaceOperatorPosition) -> Bool {
+  match v2.extdeps.languages.dag.dag_surface_operator_canonicalization_member(surface_token: token, position: position) {
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.diagnostics_fatal_reason(d: d) == ^dag_surface_operator_canonicalization_miss
+  }
+}
+
+fn un_walk_has_operation(node: v2.std.node.Node, wanted: v2.std.compilers.target_model.CanonicalOperation) -> Bool {
+  let is_wanted = match v2.std.compilers.target_model.canonical_operation_from_wire_node(wire: node) {
+    v2.std.diagnostic.Accepted { value: op, diagnostics: _ } => op == wanted
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+  }
+  if is_wanted {
+    true
+  } else {
+    v2.test.claim.compiler.unary_prefix_negation_witness.un_edges_have_operation(edges: node.children, wanted: wanted)
+  }
+}
+
+fn un_edges_have_operation(edges: std.types.List<v2.std.node.Edge>, wanted: v2.std.compilers.target_model.CanonicalOperation) -> Bool {
+  match edges {
+    std.algebra.Empty => false
+    std.algebra.Cons { head: e, tail: t } => v2.test.claim.compiler.unary_prefix_negation_witness.un_walk_has_operation(node: e.target, wanted: wanted) || v2.test.claim.compiler.unary_prefix_negation_witness.un_edges_have_operation(edges: t, wanted: wanted)
+  }
+}
+
+fn un_tree_has_operation(body: String, wanted: v2.std.compilers.target_model.CanonicalOperation) -> Bool {
+  match v2.test.claim.compiler.unary_prefix_negation_witness.un_assemble(body: body) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } => v2.test.claim.compiler.unary_prefix_negation_witness.un_walk_has_operation(node: tree.root, wanted: wanted)
+  }
+}
+
+fn un_atom(id: v2.std.node.Symbol) -> v2.std.node.Node {
+  v2.std.node.node_synthetic(kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: id } }, children: [])
+}
+
+fn un_positional(target: v2.std.node.Node) -> v2.std.node.Edge {
+  v2.std.node.Edge { label: v2.std.node.Positional, target: target, declaration: v2.std.node.NotADeclaration }
+}
+
+fn un_transform(children: std.types.List<v2.std.node.Edge>) -> v2.std.node.Node {
+  v2.std.node.node_synthetic(kind: v2.std.node.ComputationNode { behavior: v2.std.node.Transform }, children: children)
+}
+
+fn un_arrow() -> v2.std.node.Node {
+  v2.std.node.node_synthetic(kind: v2.std.node.TypeNode { connective: v2.std.node.Arrow }, children: [])
+}
+
+fn un_rust_target_model() -> v2.std.compilers.target_model.TargetModel {
+  v2.extdeps.languages.rust_fixtures.rust_target_model_with_operators_and_lex(
+    operator_catalog: v2.extdeps.languages.rust.rust_operator_realizations_catalog_node(),
+    lex: v2.extdeps.languages.rust.rust_fn_add_lex()
+  )
+}
+
+fn un_resolve_context() -> v2.compiler.resolve.ResolveContext {
+  v2.test.lens_common.resolve_fixture.claim_resolve_context(
+    module: [^p],
+    index: v2.std.symbol_index.empty_symbol_index(),
+    category: std.occurrence_identity.TypeOccurrence
+  )
+}
+
+fn un_resolve_sign_arm(token: v2.std.node.Symbol, position: v2.extdeps.languages.dag.SurfaceOperatorPosition) -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedAtom> {
+  v2.compiler.resolve.resolve_surface_operator_atom(
+    ctx: v2.test.claim.compiler.unary_prefix_negation_witness.un_resolve_context(),
+    n: v2.test.claim.compiler.unary_prefix_negation_witness.un_atom(id: token),
+    identity: token,
+    position: position
+  )
+}
+
+fn un_surface_sign_arm(token: v2.std.node.Symbol) -> v2.std.diagnostic.Outcome<v2.std.compilers.target_model.TargetValueExpression> {
+  v2.compiler.target_serialize.translate_project_transform_in_arrow_scope(
+    arrow: v2.test.claim.compiler.unary_prefix_negation_witness.un_arrow(),
+    body: v2.test.claim.compiler.unary_prefix_negation_witness.un_transform(children: [
+      v2.test.claim.compiler.unary_prefix_negation_witness.un_positional(target: v2.test.claim.compiler.unary_prefix_negation_witness.un_atom(id: token)),
+      v2.test.claim.compiler.unary_prefix_negation_witness.un_positional(target: v2.test.claim.compiler.unary_prefix_negation_witness.un_atom(id: ^un_operand_x))
+    ]),
+    target: v2.test.claim.compiler.unary_prefix_negation_witness.un_rust_target_model(),
+    resolved_declarations: std.optional.optional_absent()
+  )
+}
+
+data un_neg_int_body: String = "fn k(a: Int) -> Int {\n  -a\n}\n"
+
+data un_infix_minus_body: String = "fn k(a: Int, b: Int) -> Int {\n  a - b\n}\n"
+
+test fn un_member_minus_between_is_sub() -> Bool {
+  v2.test.claim.compiler.unary_prefix_negation_witness.un_member(token: ^dag_token_minus, position: v2.extdeps.languages.dag.BetweenOperandsPosition) == std.optional.Present { value: v2.std.compilers.target_model.canonical_operation_op_sub() }
+}
+
+test fn un_member_minus_prefix_is_negate() -> Bool {
+  v2.test.claim.compiler.unary_prefix_negation_witness.un_member(token: ^dag_token_minus, position: v2.extdeps.languages.dag.PrefixPosition) == std.optional.Present { value: v2.std.compilers.target_model.canonical_operation_op_negate() }
+}
+
+test fn un_member_plus_between_is_add() -> Bool {
+  v2.test.claim.compiler.unary_prefix_negation_witness.un_member(token: ^dag_token_plus, position: v2.extdeps.languages.dag.BetweenOperandsPosition) == std.optional.Present { value: v2.std.compilers.target_model.canonical_operation_op_add() }
+}
+
+test fn un_member_plus_prefix_refuses_by_name() -> Bool {
+  v2.test.claim.compiler.unary_prefix_negation_witness.un_member_refused_by_name(token: ^dag_token_plus, position: v2.extdeps.languages.dag.PrefixPosition)
+}
+
+test fn un_member_bang_prefix_is_not() -> Bool {
+  v2.test.claim.compiler.unary_prefix_negation_witness.un_member(token: ^dag_token_bang, position: v2.extdeps.languages.dag.PrefixPosition) == std.optional.Present { value: v2.std.compilers.target_model.canonical_operation_op_not() }
+}
+
+test fn un_member_bang_between_refuses_by_name() -> Bool {
+  v2.test.claim.compiler.unary_prefix_negation_witness.un_member_refused_by_name(token: ^dag_token_bang, position: v2.extdeps.languages.dag.BetweenOperandsPosition)
+}
+
+test fn un_sign_tokens_are_signs() -> Bool {
+  v2.extdeps.languages.dag.dag_surface_operator_sign_token(surface_token: ^dag_token_minus)
+    && v2.extdeps.languages.dag.dag_surface_operator_sign_token(surface_token: ^dag_token_plus)
+    && v2.extdeps.languages.dag.dag_surface_operator_sign_token(surface_token: ^dag_token_bang)
+}
+
+test fn un_sign_token_of_a_name_is_not_a_sign() -> Bool {
+  !v2.extdeps.languages.dag.dag_surface_operator_sign_token(surface_token: ^k)
+}
+
+test fn un_wire_prefix_minus_is_negate() -> Bool {
+  v2.test.claim.compiler.unary_prefix_negation_witness.un_tree_has_operation(body: v2.test.claim.compiler.unary_prefix_negation_witness.un_neg_int_body, wanted: v2.std.compilers.target_model.canonical_operation_op_negate())
+}
+
+test fn un_wire_infix_minus_is_sub() -> Bool {
+  v2.test.claim.compiler.unary_prefix_negation_witness.un_tree_has_operation(body: v2.test.claim.compiler.unary_prefix_negation_witness.un_infix_minus_body, wanted: v2.std.compilers.target_model.canonical_operation_op_sub())
+}
+
+test fn un_cast_still_reaches_op_coerce() -> Bool {
+  v2.test.claim.compiler.unary_prefix_negation_witness.un_tree_has_operation(body: "fn f(x: Int) -> Int {\n  x as Int\n}\n", wanted: v2.std.compilers.target_model.canonical_operation_op_coerce())
+}
+
+test fn un_resolve_sign_arm_refuses_by_name() -> Bool {
+  match v2.test.claim.compiler.unary_prefix_negation_witness.un_resolve_sign_arm(token: ^dag_token_plus, position: v2.extdeps.languages.dag.PrefixPosition) {
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.diagnostics_fatal_reason(d: d) == ^dag_surface_operator_canonicalization_miss
+  }
+}
+
+test fn un_a_plus_with_one_operand_is_refused_by_name_when_written() -> Bool {
+  match v2.test.claim.compiler.unary_prefix_negation_witness.un_surface_sign_arm(token: ^dag_token_plus) {
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.diagnostics_fatal_reason(d: d) == ^dag_surface_operator_canonicalization_miss
+  }
+}
+
+test fn un_negated_int_literal_at_text_refuses_by_name() -> Bool {
+  v2.test.claim.compiler.unary_prefix_negation_witness.un_reason(body: "fn k() -> String {\n  -5\n}\n") == ^arrow_body_does_not_inhabit_declared_return
+}
+
+test fn un_negated_int_literal_at_int_accepted() -> Bool {
+  v2.test.claim.compiler.unary_prefix_negation_witness.un_reason(body: "fn k() -> Int {\n  -5\n}\n") == ^accepted
+}
+
+test fn un_prefix_minus_on_int_name_at_int_accepted() -> Bool {
+  v2.test.claim.compiler.unary_prefix_negation_witness.un_reason(body: "fn f(x: Int) -> Int {\n  -x\n}\n") == ^accepted
+}
+
+test fn un_prefix_minus_on_int_name_at_bool_refused_by_name() -> Bool {
+  v2.test.claim.compiler.unary_prefix_negation_witness.un_reason(body: "fn f(x: Int) -> Bool {\n  -x\n}\n") == ^arrow_body_does_not_inhabit_declared_return
+}
