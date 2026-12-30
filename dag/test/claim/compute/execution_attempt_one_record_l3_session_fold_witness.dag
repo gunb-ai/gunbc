@@ -125,7 +125,7 @@ fn eaor_l3_lb_body(root: String) -> Bool {
       match eaor_l3_unit(node_id: "l3legacy", attempt_key: "l3oldkey", ordinal: 3) {
         std.optional.Absent => false
         std.optional.Present { value: unit } => {
-      let payload = legacy_slot_bytes(reference: unit as String, identity: gunbc.roadmap.roadmap_session_placement.session_attempt_identity(node_id: "l3legacy", attempt_key: "l3oldkey"))
+      let payload = legacy_slot_bytes(reference: unit as String, identity: gunbc.roadmap.session_unit_naming.session_attempt_identity(node_id: "l3legacy", attempt_key: "l3oldkey"))
       match gunbc.durable_cas_file_store.admit_cas_attempt_for_derived_payload(key: unit, expected: std.durable_compare_and_set.ExpectSlotAbsent, proposed: payload as std.types.NonEmptyStr) {
         gunbc.durable_cas_file_store.DerivedPayloadAdmitted { verified: v } => match gunbc.durable_cas_file_store.slot_commit(store: stores.slots.slots, publication: gunbc.durable_cas_file_store.DefaultAccessCreateOnly, verified: v) {
           std.durable_compare_and_set.CasCommitted { committed: _ } => match gunbc.roadmap.roadmap_session_placement.session_worker_ordinals_in_store(stores: stores, node_id: "l3legacy", attempt_key: "l3oldkey") {
