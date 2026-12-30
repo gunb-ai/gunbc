@@ -221,8 +221,13 @@ fn decision_facts_listed(pulls: std.types.List<gunbc.roadmap.piece_snapshot.Pull
 fn snapshot_of(main: String, head: String, events: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>, pulls: std.types.List<Pull>) -> Read {
   let plan = gunbc.planning.plan.plan
   let rows = map(plan.pieces, p => item_for(p: p, events: events))
-  let readable = gunbc.roadmap.piece_rules.readable(plan: valid_plan(plan: plan), log: std.types.commit_sha_text_holds(head: head) && !any(rows, i => i.history.state == "unreadable"),
-    prs: gunbc.roadmap.piece_snapshot.pulls_wellformed(pulls: pulls))
-  if !readable || !std.types.commit_sha_text_holds(head: main) { Unavailable { reason: "invalid plan, event chain, main commit or PR inventory" } }
+  let why = gunbc.roadmap.piece_rules.unreadable_reasons(
+    plan: valid_plan(plan: plan),
+    broken: map(filter(rows, i => i.history.state == "unreadable"), i => i.piece.id as String),
+    head: std.types.commit_sha_text_holds(head: head),
+    main: std.types.commit_sha_text_holds(head: main),
+    pulls: gunbc.roadmap.piece_snapshot.pulls_wellformed(pulls: pulls),
+  )
+  if count(why) != 0 { Unavailable { reason: join(why, "; ") } }
   else { Loaded { snapshot: Snapshot { main: main, head: head, items: rows, pulls: pulls } } }
 }

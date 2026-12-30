@@ -1,0 +1,46 @@
+module test.claim.host.bringup_dependency_witness
+
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+fn link_at(label: String) -> gunbc.host.bringup_dependency.BringupLink? {
+  filter(map(gunbc.host.host_standup.host_standup_spine, s => gunbc.host.bringup_dependency.BringupLink { label: s.label, reach: s.reach }), l => (l.label as String) == label).first()
+}
+
+fn needs_at(label: String, need: gunbc.host.bringup_dependency.BringupNeed) -> Bool {
+  match link_at(label: label) {
+    Present { value: l } => any(gunbc.host.bringup_dependency.bringup_link_needs(link: l), n => n == need)
+    Absent => false
+  }
+}
+
+test fn a_download_by_the_new_machine_needs_its_own_internet_and_public_names() -> Bool {
+  needs_at(label: "P1b:build-cache-provision", need: gunbc.host.bringup_dependency.new_machine_needs(resource: gunbc.host.bringup_dependency.InternetRoute))
+    && needs_at(label: "P1b:build-cache-provision", need: gunbc.host.bringup_dependency.new_machine_needs(resource: gunbc.host.bringup_dependency.PublicNameResolution))
+    && !needs_at(label: "P1b:build-cache-provision", need: gunbc.host.bringup_dependency.executor_needs(resource: gunbc.host.bringup_dependency.InternetRoute))
+}
+
+test fn a_secret_read_by_the_executor_needs_no_internet_on_the_new_machine() -> Bool {
+  needs_at(label: "prefix:bmc-credential-converge", need: gunbc.host.bringup_dependency.executor_needs(resource: gunbc.host.bringup_dependency.InternetRoute))
+    && !needs_at(label: "prefix:bmc-credential-converge", need: gunbc.host.bringup_dependency.new_machine_needs(resource: gunbc.host.bringup_dependency.InternetRoute))
+}
+
+test fn naming_a_machine_needs_neither_internet_nor_public_names() -> Bool {
+  !needs_at(label: "P0:host-identity-converge", need: gunbc.host.bringup_dependency.executor_needs(resource: gunbc.host.bringup_dependency.InternetRoute))
+    && !needs_at(label: "P0:host-identity-converge", need: gunbc.host.bringup_dependency.executor_needs(resource: gunbc.host.bringup_dependency.PublicNameResolution))
+    && needs_at(label: "P0:host-identity-converge", need: gunbc.host.bringup_dependency.executor_needs(resource: gunbc.host.bringup_dependency.RunningOperatingSystem))
+}
+
+test fn a_phase_not_fully_read_says_so_in_its_line() -> Bool {
+  match link_at(label: "P1:runner-deploy-slot") {
+    Present { value: l } => std.algebra.string_contains(s: gunbc.host.bringup_dependency.bringup_link_line(link: l), pattern: "standing=partly-read:gunbc.host.host_effect::EnsureActionsRunnerRelease")
+    Absent => false
+  }
+}
+
+test fn a_fully_read_phase_names_each_need_and_its_caller() -> Bool {
+  match link_at(label: "P1b:build-cache-provision") {
+    Present { value: l } => gunbc.host.bringup_dependency.bringup_link_line(link: l) == "phase=P1b:build-cache-provision needs=converge-executor/executor,running-os/executor,github-release-downloads/new-machine,internet/new-machine,public-names/new-machine standing=read"
+    Absent => false
+  }
+}
