@@ -2010,6 +2010,13 @@ type SettledType {
   args: List<v1.std.core.Node>
 }
 
+fn declaration_named_where_authored(n: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>, env: TypeEnv) -> std.decl_ref.DeclarationRef? {
+  match map_get(env.symbol_index.file_modules, n.span.file) {
+    Present { value: authoring } => declaration_named_in_module(name: v1.std.core.authored_name_at(source_indices: source_indices, node: n), module_path: authoring, env: env)
+    Absent => none
+  }
+}
+
 fn settled_type(n: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>, env: TypeEnv, fuel: Int) -> SettledType? {
   let read = match n.declaration {
     Present { value: dn } => TypeReferenceNamesDeclaration { declaration: dn }
@@ -2017,12 +2024,8 @@ fn settled_type(n: v1.std.core.Node, source_indices: Map<String, v1.std.core.New
   }
   let reading = match read {
     TypeReferenceUnidentified { authored: _, resolved: _ } =>
-      match map_get(env.symbol_index.file_modules, n.span.file) {
-        Present { value: authoring } =>
-          match declaration_named_in_module(name: v1.std.core.authored_name_at(source_indices: source_indices, node: n), module_path: authoring, env: env) {
-            Present { value: d } => TypeReferenceNamesDeclaration { declaration: d }
-            Absent => read
-          }
+      match declaration_named_where_authored(n: n, source_indices: source_indices, env: env) {
+        Present { value: d } => TypeReferenceNamesDeclaration { declaration: d }
         Absent => read
       }
     _ => read
