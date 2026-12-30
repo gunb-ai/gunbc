@@ -426,7 +426,7 @@ test fn a_released_staging_directory_is_carried_out_as_removed() -> Bool {
   }
 }
 
-test fn an_answered_502_put_reads_as_did_not_commit_without_any_transport_text() -> Bool {
+test fn an_answered_502_put_reads_as_not_known_to_be_committed_without_any_transport_text() -> Bool {
   match gunbc.cloudflare.r2_staged_transfer.classify_r2_put(precondition: extdeps.object_storage.PutUnconditional, answer: gunbc.cloudflare.r2_staged_transfer.classify_s3_transfer(observation: extdeps.shell.exec.ProcessObservation { exit_code: 0, stdout: "502\nMARKER-tag-line-not-carried", stderr: "MARKER-stderr-not-carried" })) {
     std.delivery.Uncertain { cause: c } => (c as String) == "the store answered 502, which does not establish that the PUT did not commit"
     _ => false
