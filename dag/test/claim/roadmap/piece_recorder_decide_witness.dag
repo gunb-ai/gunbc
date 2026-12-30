@@ -109,6 +109,55 @@ fn recorded(token: String, verdict: extdeps.languages.json.emit.JsonValue, item:
     pulls: [test.claim.roadmap.piece_recorder_decide_witness.pull_of(number: 18001, merged: 80, line: "Finishes: ")], principal: principal))
 }
 
+fn good_item() -> gunbc.roadmap.piece_snapshot.Item {
+  test.claim.roadmap.piece_recorder_decide_witness.item_of(merges: [test.claim.roadmap.piece_latest_delivery_witness.sha_old()],
+    frozen: test.claim.roadmap.piece_recorder_decide_witness.piece, lease_main: test.claim.roadmap.piece_latest_delivery_witness.sha_old(),
+    expires: 100)
+}
+
+fn transition_kind(action: String, verdict: extdeps.languages.json.emit.JsonValue) -> gunbc.roadmap.roadmap_event_log.RoadmapEventKind {
+  gunbc.roadmap.roadmap_event_log.PieceTransition { action: action as std.types.NonEmptyStr,
+    payload: extdeps.languages.json.emit.serialize_json(v: verdict) as std.types.NonEmptyStr }
+}
+
+fn transition(action: String, verdict: extdeps.languages.json.emit.JsonValue) -> gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope {
+  let head = test.claim.roadmap.piece_recorder_decide_witness.merge_event()
+  gunbc.roadmap.roadmap_event_log.roadmap_event_envelope(e: gunbc.roadmap.roadmap_event_log.RoadmapEvent {
+    identity: test.claim.roadmap.piece_recorder_decide_witness.piece.identity,
+    author: gunbc.roadmap.roadmap_event_log.EventPrincipalAuthenticated { ref: gunbc.principal_projection.PrincipalRef {
+      authority: "gunbc" as std.types.NonEmptyStr, namespace: "workflows" as std.types.NonEmptyStr,
+      subject: "acceptor" as std.types.NonEmptyStr } },
+    parent: std.optional.Present { value: head.id },
+    kind: test.claim.roadmap.piece_recorder_decide_witness.transition_kind(action: action, verdict: verdict),
+    recorded_at: "2026-12-11T09:02:00Z" })
+}
+
+fn events_of(d: gunbc.roadmap.piece_recorder.Decision) -> std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope> {
+  match d {
+    gunbc.roadmap.piece_recorder.Append { events, token: _ } => events
+    gunbc.roadmap.piece_recorder.Refuse { reason: _ } => []
+    gunbc.roadmap.piece_recorder.Later { reason: _ } => []
+  }
+}
+
+fn author_is_the_authenticated_one(p: gunbc.roadmap.roadmap_event_log.EventPrincipal) -> Bool {
+  match p {
+    gunbc.roadmap.roadmap_event_log.EventPrincipalAuthenticated { ref } => (ref.authority as String) == "gunbc"
+      && (ref.namespace as String) == "workflows" && (ref.subject as String) == "acceptor"
+    gunbc.roadmap.roadmap_event_log.LegacyEmailPrincipal { email: _, authentication_unestablished: _ } => false
+  }
+}
+
+fn records_one_whole(events: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>,
+    want: gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope) -> Bool {
+  match events.first() {
+    std.optional.Absent => false
+    std.optional.Present { value: e } => count(events) == 1
+      && gunbc.roadmap.roadmap_event_log.roadmap_event_wire_text(env: e) == gunbc.roadmap.roadmap_event_log.roadmap_event_wire_text(env: want)
+      && test.claim.roadmap.piece_recorder_decide_witness.author_is_the_authenticated_one(p: e.event.author)
+  }
+}
+
 test fn a_verdict_without_a_living_lease_is_refused() -> Bool {
   let item = test.claim.roadmap.piece_recorder_decide_witness.item_of(merges: [test.claim.roadmap.piece_latest_delivery_witness.sha_old()],
     frozen: test.claim.roadmap.piece_recorder_decide_witness.piece, lease_main: test.claim.roadmap.piece_latest_delivery_witness.sha_old(), expires: 0)
@@ -117,9 +166,7 @@ test fn a_verdict_without_a_living_lease_is_refused() -> Bool {
 }
 
 test fn a_verdict_that_moved_from_the_leased_commit_is_refused() -> Bool {
-  let item = test.claim.roadmap.piece_recorder_decide_witness.item_of(merges: [test.claim.roadmap.piece_latest_delivery_witness.sha_old()],
-    frozen: test.claim.roadmap.piece_recorder_decide_witness.piece, lease_main: test.claim.roadmap.piece_latest_delivery_witness.sha_old(),
-    expires: 100)
+  let item = test.claim.roadmap.piece_recorder_decide_witness.good_item()
   let off_commit = test.claim.roadmap.piece_recorder_decide_witness.verdict_of(word: "reject", missing: ["the merge does not carry the check"],
     commit: test.claim.roadmap.piece_latest_delivery_witness.sha_new(), digest: gunbc.roadmap.piece_history.criteria(p: test.claim.roadmap.piece_recorder_decide_witness.piece))
   let other_requirements = test.claim.roadmap.piece_recorder_decide_witness.verdict_of(word: "reject", missing: ["the merge does not carry the check"],
@@ -136,33 +183,29 @@ test fn a_verdict_on_a_piece_whose_requirements_changed_is_refused() -> Bool {
     verdict: test.claim.roadmap.piece_recorder_decide_witness.one_verdict(word: "reject", missing: ["the merge does not carry the check"]), item: item)) == "invalid judging lease"
 }
 
-test fn an_accept_whose_finished_merges_are_not_the_delivered_ones_is_refused() -> Bool {
+test fn a_verdict_whose_finished_merges_are_not_the_delivered_ones_is_refused() -> Bool {
   let item = test.claim.roadmap.piece_recorder_decide_witness.item_of(
     merges: [test.claim.roadmap.piece_latest_delivery_witness.sha_old(), test.claim.roadmap.piece_latest_delivery_witness.sha_new()],
     frozen: test.claim.roadmap.piece_recorder_decide_witness.piece, lease_main: test.claim.roadmap.piece_latest_delivery_witness.sha_old(),
     expires: 100)
   let ctx = test.claim.roadmap.piece_recorder_decide_witness.context_of(token: "t1",
-    verdict: test.claim.roadmap.piece_recorder_decide_witness.one_verdict(word: "accept", missing: []), item: item,
+    verdict: test.claim.roadmap.piece_recorder_decide_witness.one_verdict(word: "reject", missing: ["the merge does not carry the check"]), item: item,
     pulls: [test.claim.roadmap.piece_recorder_decide_witness.pull_of(number: 18001, merged: 80, line: "Finishes: "),
       test.claim.roadmap.piece_recorder_decide_witness.pull_of(number: 18002, merged: 81, line: "Finishes: ")], principal: "acceptor")
   test.claim.roadmap.piece_recorder_decide_witness.outcome_of(gunbc.roadmap.piece_recorder.decide(ctx: ctx, item: item)) == "delivery set changed"
 }
 
 test fn a_verdict_while_another_pull_request_is_open_is_refused() -> Bool {
-  let item = test.claim.roadmap.piece_recorder_decide_witness.item_of(merges: [test.claim.roadmap.piece_latest_delivery_witness.sha_old()],
-    frozen: test.claim.roadmap.piece_recorder_decide_witness.piece, lease_main: test.claim.roadmap.piece_latest_delivery_witness.sha_old(),
-    expires: 100)
+  let item = test.claim.roadmap.piece_recorder_decide_witness.good_item()
   let ctx = test.claim.roadmap.piece_recorder_decide_witness.context_of(token: "t1",
-    verdict: test.claim.roadmap.piece_recorder_decide_witness.one_verdict(word: "accept", missing: []), item: item,
+    verdict: test.claim.roadmap.piece_recorder_decide_witness.one_verdict(word: "reject", missing: ["the merge does not carry the check"]), item: item,
     pulls: [test.claim.roadmap.piece_recorder_decide_witness.pull_of(number: 18001, merged: 80, line: "Finishes: "),
       test.claim.roadmap.piece_recorder_decide_witness.pull_of(number: 18002, merged: 0, line: "Piece: ")], principal: "acceptor")
   test.claim.roadmap.piece_recorder_decide_witness.outcome_of(gunbc.roadmap.piece_recorder.decide(ctx: ctx, item: item)) == "invalid judging lease"
 }
 
 test fn a_verdict_from_a_different_holder_than_the_lease_is_refused() -> Bool {
-  let item = test.claim.roadmap.piece_recorder_decide_witness.item_of(merges: [test.claim.roadmap.piece_latest_delivery_witness.sha_old()],
-    frozen: test.claim.roadmap.piece_recorder_decide_witness.piece, lease_main: test.claim.roadmap.piece_latest_delivery_witness.sha_old(),
-    expires: 100)
+  let item = test.claim.roadmap.piece_recorder_decide_witness.good_item()
   let v = test.claim.roadmap.piece_recorder_decide_witness.one_verdict(word: "reject", missing: ["the merge does not carry the check"])
   test.claim.roadmap.piece_recorder_decide_witness.outcome_of(gunbc.roadmap.piece_recorder.decide(
       ctx: test.claim.roadmap.piece_recorder_decide_witness.context_of(token: "t1", verdict: v, item: item,
@@ -173,36 +216,31 @@ test fn a_verdict_from_a_different_holder_than_the_lease_is_refused() -> Bool {
 }
 
 test fn a_cannot_tell_with_a_reason_is_recorded_as_no_judgement() -> Bool {
-  let item = test.claim.roadmap.piece_recorder_decide_witness.item_of(merges: [test.claim.roadmap.piece_latest_delivery_witness.sha_old()],
-    frozen: test.claim.roadmap.piece_recorder_decide_witness.piece, lease_main: test.claim.roadmap.piece_latest_delivery_witness.sha_old(),
-    expires: 100)
-  test.claim.roadmap.piece_recorder_decide_witness.outcome_of(test.claim.roadmap.piece_recorder_decide_witness.asked(token: "t1",
-    verdict: test.claim.roadmap.piece_recorder_decide_witness.one_verdict(word: "cannot_tell", missing: ["the merge does not carry the check"]), item: item)) == "piece_cannot_tell"
+  let item = test.claim.roadmap.piece_recorder_decide_witness.good_item()
+  let v = test.claim.roadmap.piece_recorder_decide_witness.one_verdict(word: "cannot_tell", missing: ["the merge does not carry the check"])
+  let d = test.claim.roadmap.piece_recorder_decide_witness.asked(token: "t1", verdict: v, item: item)
+  test.claim.roadmap.piece_recorder_decide_witness.outcome_of(d: d) == "piece_cannot_tell"
+    && test.claim.roadmap.piece_recorder_decide_witness.records_one_whole(events: test.claim.roadmap.piece_recorder_decide_witness.events_of(d: d),
+      want: test.claim.roadmap.piece_recorder_decide_witness.transition(action: "piece_cannot_tell", verdict: v))
 }
 
 test fn a_reject_with_a_reason_is_recorded() -> Bool {
-  let item = test.claim.roadmap.piece_recorder_decide_witness.item_of(merges: [test.claim.roadmap.piece_latest_delivery_witness.sha_old()],
-    frozen: test.claim.roadmap.piece_recorder_decide_witness.piece, lease_main: test.claim.roadmap.piece_latest_delivery_witness.sha_old(),
-    expires: 100)
-  match test.claim.roadmap.piece_recorder_decide_witness.asked(token: "t1",
-    verdict: test.claim.roadmap.piece_recorder_decide_witness.one_verdict(word: "reject", missing: ["the merge does not carry the check"]), item: item) {
-    gunbc.roadmap.piece_recorder.Refuse { reason: _ } => false
-    gunbc.roadmap.piece_recorder.Later { reason: _ } => false
-    gunbc.roadmap.piece_recorder.Append { events, token: _ } => match events.first() {
-      std.optional.Absent => false
-      std.optional.Present { value: e } => match e.event.kind {
-        gunbc.roadmap.roadmap_event_log.PieceTransition { action, payload: _ } => action == "piece_rejected"
-          && test.claim.roadmap.piece_recorder_decide_witness.kept_reason(h: item.history, kind: e.event.kind)
-        _ => false } }
-  }
+  let item = test.claim.roadmap.piece_recorder_decide_witness.good_item()
+  let v = test.claim.roadmap.piece_recorder_decide_witness.one_verdict(word: "reject", missing: ["the merge does not carry the check"])
+  let d = test.claim.roadmap.piece_recorder_decide_witness.asked(token: "t1", verdict: v, item: item)
+  test.claim.roadmap.piece_recorder_decide_witness.outcome_of(d: d) == "piece_rejected"
+    && test.claim.roadmap.piece_recorder_decide_witness.records_one_whole(events: test.claim.roadmap.piece_recorder_decide_witness.events_of(d: d),
+      want: test.claim.roadmap.piece_recorder_decide_witness.transition(action: "piece_rejected", verdict: v))
+    && test.claim.roadmap.piece_recorder_decide_witness.kept_reason(h: item.history, kind: test.claim.roadmap.piece_recorder_decide_witness.transition_kind(action: "piece_rejected", verdict: v))
 }
 
 test fn a_recorded_rejection_is_written_by_the_caller_that_asks_the_rule() -> Bool {
-  let item = test.claim.roadmap.piece_recorder_decide_witness.item_of(merges: [test.claim.roadmap.piece_latest_delivery_witness.sha_old()],
-    frozen: test.claim.roadmap.piece_recorder_decide_witness.piece, lease_main: test.claim.roadmap.piece_latest_delivery_witness.sha_old(),
-    expires: 100)
-  test.claim.roadmap.piece_recorder_decide_witness.outcome_of(test.claim.roadmap.piece_recorder_decide_witness.recorded(token: "t1",
-    verdict: test.claim.roadmap.piece_recorder_decide_witness.one_verdict(word: "reject", missing: ["the merge does not carry the check"]), item: item, principal: "acceptor")) == "piece_rejected"
+  let item = test.claim.roadmap.piece_recorder_decide_witness.good_item()
+  let v = test.claim.roadmap.piece_recorder_decide_witness.one_verdict(word: "reject", missing: ["the merge does not carry the check"])
+  let d = test.claim.roadmap.piece_recorder_decide_witness.recorded(token: "t1", verdict: v, item: item, principal: "acceptor")
+  test.claim.roadmap.piece_recorder_decide_witness.outcome_of(d: d) == "piece_rejected"
+    && test.claim.roadmap.piece_recorder_decide_witness.records_one_whole(events: test.claim.roadmap.piece_recorder_decide_witness.events_of(d: d),
+      want: test.claim.roadmap.piece_recorder_decide_witness.transition(action: "piece_rejected", verdict: v))
 }
 
 test fn a_recorded_verdict_without_a_living_lease_is_refused_by_the_caller() -> Bool {
@@ -213,18 +251,14 @@ test fn a_recorded_verdict_without_a_living_lease_is_refused_by_the_caller() -> 
 }
 
 test fn a_recorded_verdict_from_anyone_but_the_acceptor_is_refused() -> Bool {
-  let item = test.claim.roadmap.piece_recorder_decide_witness.item_of(merges: [test.claim.roadmap.piece_latest_delivery_witness.sha_old()],
-    frozen: test.claim.roadmap.piece_recorder_decide_witness.piece, lease_main: test.claim.roadmap.piece_latest_delivery_witness.sha_old(),
-    expires: 100)
+  let item = test.claim.roadmap.piece_recorder_decide_witness.good_item()
   test.claim.roadmap.piece_recorder_decide_witness.outcome_of(test.claim.roadmap.piece_recorder_decide_witness.recorded(token: "t1",
     verdict: test.claim.roadmap.piece_recorder_decide_witness.one_verdict(word: "reject", missing: ["the merge does not carry the check"]), item: item,
     principal: "not-the-acceptor")) == "unauthorized, empty or stale request"
 }
 
 test fn a_recorded_verdict_naming_a_head_that_is_not_the_snapshot_is_refused() -> Bool {
-  let item = test.claim.roadmap.piece_recorder_decide_witness.item_of(merges: [test.claim.roadmap.piece_latest_delivery_witness.sha_old()],
-    frozen: test.claim.roadmap.piece_recorder_decide_witness.piece, lease_main: test.claim.roadmap.piece_latest_delivery_witness.sha_old(),
-    expires: 100)
+  let item = test.claim.roadmap.piece_recorder_decide_witness.good_item()
   let ctx = test.claim.roadmap.piece_recorder_decide_witness.context_of(token: "t1",
     verdict: test.claim.roadmap.piece_recorder_decide_witness.one_verdict(word: "reject", missing: ["the merge does not carry the check"]), item: item,
     pulls: [test.claim.roadmap.piece_recorder_decide_witness.pull_of(number: 18001, merged: 80, line: "Finishes: ")], principal: "acceptor")
@@ -236,9 +270,7 @@ test fn a_recorded_verdict_naming_a_head_that_is_not_the_snapshot_is_refused() -
 }
 
 test fn a_verdict_that_is_neither_accept_nor_a_reasoned_reject_is_refused() -> Bool {
-  let item = test.claim.roadmap.piece_recorder_decide_witness.item_of(merges: [test.claim.roadmap.piece_latest_delivery_witness.sha_old()],
-    frozen: test.claim.roadmap.piece_recorder_decide_witness.piece, lease_main: test.claim.roadmap.piece_latest_delivery_witness.sha_old(),
-    expires: 100)
+  let item = test.claim.roadmap.piece_recorder_decide_witness.good_item()
   test.claim.roadmap.piece_recorder_decide_witness.outcome_of(test.claim.roadmap.piece_recorder_decide_witness.asked(token: "t1",
     verdict: test.claim.roadmap.piece_recorder_decide_witness.one_verdict(word: "reject", missing: []), item: item)) == "verdict or missing list invalid"
     && test.claim.roadmap.piece_recorder_decide_witness.outcome_of(test.claim.roadmap.piece_recorder_decide_witness.asked(token: "t1",

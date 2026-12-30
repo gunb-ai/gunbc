@@ -63,48 +63,56 @@ test fn missing_red_commit_refuses_acceptance() -> Bool {
 }
 
 test fn an_accepted_review_is_accepted() -> Bool {
-  evidence(digest: "fixed", red: true, on_main: true, expires: 13, principal: "acceptor")
+  test.claim.roadmap.roadmap_acceptance_review_witness.evidence(digest: "fixed", red: true, on_main: true, expires: 13, principal: "acceptor")
 }
 
 test fn an_incomplete_delivery_refuses_acceptance() -> Bool {
-  !evidence(digest: "fixed", red: true, on_main: true, expires: 13, principal: "acceptor", complete: false)
+  !test.claim.roadmap.roadmap_acceptance_review_witness.evidence(digest: "fixed", red: true, on_main: true, expires: 13, principal: "acceptor", complete: false)
 }
 
 test fn a_required_test_without_a_result_refuses_acceptance() -> Bool {
-  !evidence(digest: "fixed", red: true, on_main: true, expires: 13, principal: "acceptor", tests: ["proof", "second"],
+  !test.claim.roadmap.roadmap_acceptance_review_witness.evidence(digest: "fixed", red: true, on_main: true, expires: 13, principal: "acceptor", tests: ["proof", "second"],
     results: [test.claim.roadmap.roadmap_acceptance_review_witness.result_of(name: "proof", red: true)])
 }
 
 test fn a_result_for_a_test_nobody_required_refuses_acceptance() -> Bool {
-  !evidence(digest: "fixed", red: true, on_main: true, expires: 13, principal: "acceptor", results: [
+  !test.claim.roadmap.roadmap_acceptance_review_witness.evidence(digest: "fixed", red: true, on_main: true, expires: 13, principal: "acceptor", results: [
     test.claim.roadmap.roadmap_acceptance_review_witness.result_of(name: "proof", red: true),
     test.claim.roadmap.roadmap_acceptance_review_witness.result_of(name: "other", red: true)])
 }
 
 test fn a_result_that_did_not_pass_on_main_refuses_acceptance() -> Bool {
-  !evidence(digest: "fixed", red: true, on_main: true, expires: 13, principal: "acceptor", passed: false)
+  !test.claim.roadmap.roadmap_acceptance_review_witness.evidence(digest: "fixed", red: true, on_main: true, expires: 13, principal: "acceptor", passed: false)
 }
 
 test fn no_required_test_at_all_refuses_acceptance() -> Bool {
-  !evidence(digest: "fixed", red: true, on_main: true, expires: 13, principal: "acceptor", tests: [], results: [])
+  !test.claim.roadmap.roadmap_acceptance_review_witness.evidence(digest: "fixed", red: true, on_main: true, expires: 13, principal: "acceptor", tests: [], results: [])
 }
 
 test fn a_token_that_is_not_the_leased_one_refuses_acceptance() -> Bool {
-  !evidence(digest: "fixed", red: true, on_main: true, expires: 13, principal: "acceptor", token: "another-token")
+  !test.claim.roadmap.roadmap_acceptance_review_witness.evidence(digest: "fixed", red: true, on_main: true, expires: 13, principal: "acceptor", token: "another-token")
 }
 
 test fn an_empty_lease_token_refuses_acceptance() -> Bool {
-  !evidence(digest: "fixed", red: true, on_main: true, expires: 13, principal: "acceptor", expected_token: "", token: "")
+  !test.claim.roadmap.roadmap_acceptance_review_witness.evidence(digest: "fixed", red: true, on_main: true, expires: 13, principal: "acceptor", expected_token: "", token: "")
 }
 
 test fn a_saved_name_that_is_not_the_current_one_refuses_acceptance() -> Bool {
-  !evidence(digest: "fixed", red: true, on_main: true, expires: 13, principal: "acceptor", name: "other-work")
+  !test.claim.roadmap.roadmap_acceptance_review_witness.evidence(digest: "fixed", red: true, on_main: true, expires: 13, principal: "acceptor", name: "other-work")
 }
 
 test fn a_saved_digest_that_is_not_the_current_one_refuses_acceptance() -> Bool {
-  !evidence(digest: "fixed", red: true, on_main: true, expires: 13, principal: "acceptor", saved_digest: "other")
+  !test.claim.roadmap.roadmap_acceptance_review_witness.evidence(digest: "fixed", red: true, on_main: true, expires: 13, principal: "acceptor", saved_digest: "other")
 }
 
 test fn a_supplied_digest_that_is_not_the_current_one_refuses_acceptance() -> Bool {
-  !evidence(digest: "fixed", red: true, on_main: true, expires: 13, principal: "acceptor", supplied_digest: "other")
+  !test.claim.roadmap.roadmap_acceptance_review_witness.evidence(digest: "fixed", red: true, on_main: true, expires: 13, principal: "acceptor", supplied_digest: "other")
+}
+
+test fn a_blank_saved_name_and_blank_name_refuse_acceptance() -> Bool {
+  !test.claim.roadmap.roadmap_acceptance_review_witness.evidence(digest: "fixed", red: true, on_main: true, expires: 13, principal: "acceptor", saved_name: "", name: "")
+}
+
+test fn three_blank_digests_refuse_acceptance() -> Bool {
+  !test.claim.roadmap.roadmap_acceptance_review_witness.evidence(digest: "", red: true, on_main: true, expires: 13, principal: "acceptor", saved_digest: "", supplied_digest: "")
 }
