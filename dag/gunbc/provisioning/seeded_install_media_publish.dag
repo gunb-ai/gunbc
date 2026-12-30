@@ -38,7 +38,9 @@ fn seeded_image_resolution_of(measurement: gunbc.machine_intake.boot_image_fetch
     gunbc.machine_intake.boot_image_fetch.BootImageMeasurementUnparseable { path: p } =>
       SeededImageUnobservable { reason: concat("the image at ", p as String, " exists but its digest could not be measured from the tool output") }
     gunbc.machine_intake.boot_image_fetch.BootImageMeasured { digest: d } =>
-      if (d.hex as String) == (recorded as String) {
+      if (d.path as String) != (path as String) {
+        SeededImageUnobservable { reason: concat(concat("the digest at hand was measured at ", d.path as String), concat(", not at ", concat(path as String, "; the image there is unobservable"))) }
+      } else if (d.hex as String) == (recorded as String) {
         SeededImageResolved { built: extdeps.provisioning.ubuntu_seeded_install_media.ubuntu_seeded_install_media_built(input: input, output_digest: d), path: path }
       } else {
         SeededImageRecordDiverged { path: path, recorded: recorded, observed: d.hex }

@@ -353,7 +353,11 @@ fn install_media_remaster_scratch_body(
   stock_path: std.types.NonEmptyStr,
   staging_path: std.types.NonEmptyStr,
   scratch_parent: std.types.NonEmptyStr?,
-) -> SeededInstallMediaStageOutcome {
+) -> SeededInstallMediaStageOutcome
+  admit_callers: [
+    decl_ref(module_path: "extdeps.provisioning.ubuntu_seeded_install_media_remaster", decl_name: "install_media_remaster_in_scratch"),
+  ]
+{
   let kind = gunbc.host_command_binding.host_transport_kind(host: host)
   let prefix = install_media_remaster_scratch_name(parent: scratch_parent)
   match gunbc.host_command_binding.scratch_acquisition_of(kind: kind, prefix: prefix, leg: gunbc.host_command_binding.host_run(host: host, command: extdeps.tools.gnu_coreutils.mktemp_directory_command(template: install_media_remaster_scratch_template(parent: scratch_parent)))) {
