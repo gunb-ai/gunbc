@@ -373,7 +373,22 @@ test fn the_broker_reads_the_cap_and_delay_off_the_demand_it_is_given() -> std.p
           (g.object.offer.key as String) == dear_key && (g.object.offer.principal as String) == (base.id.principal as String)
         _ => false
       }
-      cap_low_refused && debt_takes_the_cheaper_later_cell && a_high_delay_valuation_takes_the_dearer_instant_cell
+      let cdir = extdeps.shell.shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_alloc2c.XXXXXX").path as std.types.NonEmptyStr
+      let _mc = extdeps.shell.shell.Mkdir.Parents(path: gunbc.fabric.fabric_allocation_store.fabric_allocation_store_path(tree: gunbc.host_state_root.isolated_host_state_tree(dir: cdir)) as String as std.types.FilePath)
+      let a_delay_valuation_of_one_takes_the_cheaper_later_cell = match gunbc.fabric.fabric_allocation_store.fabric_allocation_store(tree: gunbc.host_state_root.isolated_host_state_tree(dir: cdir)) {
+        gunbc.fabric.fabric_allocation_store.FabricAllocationStoreUnready { detail: _ } => false
+        gunbc.fabric.fabric_allocation_store.FabricAllocationStoreReady { store: c } => match broker_grant(c, with_objective(product.fabric.demand.DemandObjective {
+          profile: product.fabric.demand.id_debt_payoff,
+          valuations: product.fabric.demand.closed_valuations(money: 1, delay: 1, interruption: 0, accepted_work: 1),
+          measure: std.decision.CostPerAcceptedUnit { unit: product.fabric.demand.term_accepted_work.identity },
+        }, 1000000), roster) {
+          gunbc.fabric.fabric_cell_grant.CellGrantDecided { outcome: gunbc.fabric.fabric_cell_grant.CellGranted { grant: g, account: _, ledger: _ } } =>
+            (g.object.offer.key as String) == cheap_key && (g.object.offer.principal as String) == (base.id.principal as String)
+          _ => false
+        }
+      }
+      let _rc = extdeps.shell.shell.Remove.RecursiveForce(path: cdir as String)
+      cap_low_refused && debt_takes_the_cheaper_later_cell && a_high_delay_valuation_takes_the_dearer_instant_cell && a_delay_valuation_of_one_takes_the_cheaper_later_cell
     } else {
       false
     }
