@@ -322,10 +322,10 @@ fn remote(target: gunbc.fleet.fleet_known_hosts_anchor.SshTarget, context: gunbc
 
 fn read_member_on(host: gunbc.host_command_binding.CommandHost, dir: std.types.NonEmptyStr, iso_path: std.types.NonEmptyStr, side: IsoSide, member: CensusIsoMember) -> MemberReading {
   let scratch = member_scratch_path(dir: dir, side: side, member: member)
-  let extract = answer_on(host: host, step: gunbc.host_command_binding.Extract, command: extdeps.tools.xorriso.xorriso_extract_command(iso_path: iso_path, iso_internal_path: census_iso_member_path(member: member), destination: scratch))
+  let extract = answer_on(host: host, step: gunbc.host_command_binding.host_step_for_operation(op: gunbc.host_command_binding.CensusMemberExtract), command: extdeps.tools.xorriso.xorriso_extract_command(iso_path: iso_path, iso_internal_path: census_iso_member_path(member: member), destination: scratch))
   match member_reading_after_extract(extract: extract) {
     Present { value: refused } => refused
-    Absent => member_reading_of_measure(measure: answer_on(host: host, step: gunbc.host_command_binding.ImageDigest, command: extdeps.crypto.hash.sha256sum_file_command(path: scratch as String)))
+    Absent => member_reading_of_measure(measure: answer_on(host: host, step: gunbc.host_command_binding.host_step_for_operation(op: gunbc.host_command_binding.CensusMemberDigest), command: extdeps.crypto.hash.sha256sum_file_command(path: scratch as String)))
   }
 }
 
@@ -345,7 +345,7 @@ data census_mapped_member_paths: std.types.List<std.types.NonEmptyStr> = [extdep
 data census_mapped_seed_path: std.types.NonEmptyStr = concat("/", gunbc.machine_intake.mtcollins1_census_image.mtcollins1_census_nocloud_dir as String) as std.types.NonEmptyStr
 
 fn census_mapped_attributes_on(host: gunbc.host_command_binding.CommandHost, iso_path: std.types.NonEmptyStr) -> String {
-  let listed = answer_on(host: host, step: gunbc.host_command_binding.Extract, command: extdeps.tools.xorriso.xorriso_list_long_command(iso_path: iso_path, first_path: census_mapped_seed_path, more_paths: census_mapped_member_paths))
+  let listed = answer_on(host: host, step: gunbc.host_command_binding.host_step_for_operation(op: gunbc.host_command_binding.CensusMemberList), command: extdeps.tools.xorriso.xorriso_list_long_command(iso_path: iso_path, first_path: census_mapped_seed_path, more_paths: census_mapped_member_paths))
   match listed {
     gunbc.host_command_binding.LegNotDispatched { reason: r } => concat("UNREAD: xorriso -lsl never dispatched: ", r)
     gunbc.host_command_binding.LegUnanswered { cause: c } => concat("UNREAD: xorriso -lsl dispatched but got no answer: ", c)
@@ -379,8 +379,8 @@ fn census_member_readback(medium: gunbc.host.boot_medium.BootMedium, image_stem:
             medium: medium,
             image_stem: image_stem,
             volume_id: volume_id,
-            stock_iso: iso_reading_of(measure: remote(target: target, context: context, step: gunbc.host_command_binding.ImageDigest, command: extdeps.crypto.hash.sha256sum_file_command(path: stock_path as String))),
-            census_iso: iso_reading_of(measure: remote(target: target, context: context, step: gunbc.host_command_binding.ImageDigest, command: extdeps.crypto.hash.sha256sum_file_command(path: census_path as String))),
+            stock_iso: iso_reading_of(measure: remote(target: target, context: context, step: gunbc.host_command_binding.host_step_for_operation(op: gunbc.host_command_binding.CensusIsoDigest), command: extdeps.crypto.hash.sha256sum_file_command(path: stock_path as String))),
+            census_iso: iso_reading_of(measure: remote(target: target, context: context, step: gunbc.host_command_binding.host_step_for_operation(op: gunbc.host_command_binding.CensusIsoDigest), command: extdeps.crypto.hash.sha256sum_file_command(path: census_path as String))),
           )
           match gate {
             PinsRefused { readback: r } => CensusMemberReadbackAttempt { attempt: attempt, readback: r, workspace: gunbc.host_command_binding.CreationNotRequested }
@@ -391,7 +391,7 @@ fn census_member_readback(medium: gunbc.host.boot_medium.BootMedium, image_stem:
                 gate: gate,
                 creation: remote_leg(target: target, context: context, step: gunbc.host_command_binding.ShortRead, command: extdeps.tools.gnu_coreutils.mktemp_directory_command(template: census_member_workspace_template_of(attempt: attempt))),
                 readings: dir => census_member_readings_on(host: gunbc.host_command_binding.FleetSshCommandHost { target: target, context: context }, dir: dir, stock_path: stock_path, census_path: census_path),
-                cleanup: dir => remote_leg(target: target, context: context, step: gunbc.host_command_binding.ShortRead, command: extdeps.tools.gnu_coreutils.rm_recursive_force_one_file_system_command(path: dir as String)),
+                cleanup: dir => remote_leg(target: target, context: context, step: gunbc.host_command_binding.host_step_for_operation(op: gunbc.host_command_binding.ScratchTreeCleanup), command: extdeps.tools.gnu_coreutils.rm_recursive_force_one_file_system_command(path: dir as String)),
               )
           }
         }

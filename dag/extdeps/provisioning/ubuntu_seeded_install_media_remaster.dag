@@ -213,7 +213,7 @@ fn install_media_remaster_fetch_artifact(host: gunbc.host_command_binding.Comman
   std.decl_ref.decl_ref(module_path: "extdeps.provisioning.ubuntu_seeded_install_media_remaster", decl_name: "install_media_remaster_fetch_artifacts"),
 ] {
   let path = concat(nocloud_dir as String, "/", artifact.basename.value as String) as std.types.NonEmptyStr
-  match gunbc.host_command_binding.host_command(host: host, step: gunbc.host_command_binding.ShortRead, command: seed_artifact_place_command(source: artifact.source, destination: path)) {
+  match gunbc.host_command_binding.host_command(host: host, step: gunbc.host_command_binding.host_step_for_operation(op: gunbc.host_command_binding.SeedArtifactPlacement), command: seed_artifact_place_command(source: artifact.source, destination: path)) {
     gunbc.host_command_binding.HostCommandDone { stdout: _ } =>
       match install_media_remaster_digest(host: host, path: path) {
         DigestUnread { cause: c } => std.optional.Present { value: c as String }
@@ -255,7 +255,7 @@ type InstallMediaDigest
   | DigestUnread { cause: std.types.NonEmptyStr }
 
 fn install_media_remaster_digest(host: gunbc.host_command_binding.CommandHost, path: std.types.NonEmptyStr) -> InstallMediaDigest {
-  let outcome = gunbc.host_command_binding.host_command(host: host, step: gunbc.host_command_binding.ImageDigest, command: extdeps.crypto.hash.sha256sum_file_command(path: path as String))
+  let outcome = gunbc.host_command_binding.host_command(host: host, step: gunbc.host_command_binding.host_step_for_operation(op: gunbc.host_command_binding.RemasterImageDigest), command: extdeps.crypto.hash.sha256sum_file_command(path: path as String))
   match outcome {
     gunbc.host_command_binding.HostCommandDone { stdout: o } =>
       match extdeps.provisioning.ubuntu_seeded_install_media.measured_image_digest_from_sha256sum_output(path: path, success: true, line: o) {
@@ -277,9 +277,9 @@ fn install_media_remaster_from_tree(
   work_dir: std.types.NonEmptyStr,
 ) -> SeededInstallMediaStageOutcome? {
   let grub_cfg = install_media_remaster_grub_cfg_path(work_dir: work_dir)
-  match gunbc.host_command_binding.host_command(host: host, step: gunbc.host_command_binding.Extract, command: extdeps.tools.xorriso.xorriso_extract_tree_command(iso_path: stock_path, destination: work_dir)) {
+  match gunbc.host_command_binding.host_command(host: host, step: gunbc.host_command_binding.host_step_for_operation(op: gunbc.host_command_binding.RemasterExtractTree), command: extdeps.tools.xorriso.xorriso_extract_tree_command(iso_path: stock_path, destination: work_dir)) {
     gunbc.host_command_binding.HostCommandDone { stdout: _ } =>
-      match gunbc.host_command_binding.host_command(host: host, step: gunbc.host_command_binding.ShortRead, command: extdeps.tools.chmod.chmod_recursive_set_mode_command(chmod_program: extdeps.tools.chmod.chmod_path_resolved_program, mode: install_media_remaster_tree_mode, path: work_dir as String)) {
+      match gunbc.host_command_binding.host_command(host: host, step: gunbc.host_command_binding.host_step_for_operation(op: gunbc.host_command_binding.RemasterTreeMode), command: extdeps.tools.chmod.chmod_recursive_set_mode_command(chmod_program: extdeps.tools.chmod.chmod_path_resolved_program, mode: install_media_remaster_tree_mode, path: work_dir as String)) {
         gunbc.host_command_binding.HostCommandDone { stdout: _ } =>
           match install_media_remaster_write_nocloud_seed(host: host, work_dir: work_dir, input: input) {
             std.optional.Present { value: r } => std.optional.Present { value: seeded_install_media_stage_refused(reason: concat("writing NoCloud seed files failed: ", r), work: gunbc.host_command_binding.CreationNotRequested) }
@@ -287,7 +287,7 @@ fn install_media_remaster_from_tree(
               match install_media_remaster_grub_edit(host: host, grub_cfg: grub_cfg, input: input, scope_root: work_dir) {
                 GrubCmdlineRefused { reason: r } => std.optional.Present { value: seeded_install_media_stage_refused(reason: concat("grub kernel cmdline not applied: ", r), work: gunbc.host_command_binding.CreationNotRequested) }
                 GrubCmdlineApplied =>
-                  match gunbc.host_command_binding.host_command(host: host, step: gunbc.host_command_binding.Replay, command: extdeps.tools.xorriso.xorriso_replay_build_pinned_dates_command(
+                  match gunbc.host_command_binding.host_command(host: host, step: gunbc.host_command_binding.host_step_for_operation(op: gunbc.host_command_binding.RemasterReplay), command: extdeps.tools.xorriso.xorriso_replay_build_pinned_dates_command(
                     stock_iso_path: stock_path,
                     output_path: staging_path,
                     volume_id: input.volume_id,
@@ -340,7 +340,7 @@ fn install_media_remaster_in_scratch(
       }
       install_media_remaster_with_work(
         outcome: built,
-        work: gunbc.host_command_binding.scratch_removal_of(kind: kind, dir: work_dir, leg: gunbc.host_command_binding.host_run(host: host, step: gunbc.host_command_binding.ShortRead, command: extdeps.tools.gnu_coreutils.rm_recursive_force_one_file_system_command(path: work_dir as String))),
+        work: gunbc.host_command_binding.scratch_removal_of(kind: kind, dir: work_dir, leg: gunbc.host_command_binding.host_run(host: host, step: gunbc.host_command_binding.host_step_for_operation(op: gunbc.host_command_binding.RemasterScratchCleanup), command: extdeps.tools.gnu_coreutils.rm_recursive_force_one_file_system_command(path: work_dir as String))),
       )
     }
   }

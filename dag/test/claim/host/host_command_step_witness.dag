@@ -87,7 +87,7 @@ fn converged_with_exit(exit_code: Int) -> gunbc.typed_argv_exec.TypedArgvExecOut
 }
 
 test fn a_long_step_answering_the_timeout_status_is_unanswered_with_the_bound() -> Bool {
-  match gunbc.host_command_binding.host_leg_of_fleet_argv(step: gunbc.host_command_binding.ImageDigest, outcome: converged_with_exit(exit_code: 124)) {
+  match gunbc.host_command_binding.host_leg_of_fleet_argv(step: gunbc.host_command_binding.ImageDigest, command: digest_command(), outcome: converged_with_exit(exit_code: 124)) {
     gunbc.host_command_binding.LegAnswered { exit_code: _, stdout: _, stderr: _ } => false
     gunbc.host_command_binding.LegUnanswered { cause: c } =>
       std.algebra.string_contains(s: c, pattern: "did not finish within the remote bound")
@@ -97,7 +97,7 @@ test fn a_long_step_answering_the_timeout_status_is_unanswered_with_the_bound() 
 }
 
 test fn a_long_step_answering_the_kill_after_status_is_unanswered() -> Bool {
-  match gunbc.host_command_binding.host_leg_of_fleet_argv(step: gunbc.host_command_binding.Replay, outcome: converged_with_exit(exit_code: 137)) {
+  match gunbc.host_command_binding.host_leg_of_fleet_argv(step: gunbc.host_command_binding.Replay, command: digest_command(), outcome: converged_with_exit(exit_code: 137)) {
     gunbc.host_command_binding.LegAnswered { exit_code: _, stdout: _, stderr: _ } => false
     gunbc.host_command_binding.LegUnanswered { cause: _ } => true
     gunbc.host_command_binding.LegNotDispatched { reason: _ } => false
@@ -105,7 +105,7 @@ test fn a_long_step_answering_the_kill_after_status_is_unanswered() -> Bool {
 }
 
 test fn a_short_step_answering_124_keeps_the_command_own_exit() -> Bool {
-  match gunbc.host_command_binding.host_leg_of_fleet_argv(step: gunbc.host_command_binding.ShortRead, outcome: converged_with_exit(exit_code: 124)) {
+  match gunbc.host_command_binding.host_leg_of_fleet_argv(step: gunbc.host_command_binding.ShortRead, command: digest_command(), outcome: converged_with_exit(exit_code: 124)) {
     gunbc.host_command_binding.LegAnswered { exit_code: c, stdout: _, stderr: _ } => c == 124
     gunbc.host_command_binding.LegUnanswered { cause: _ } => false
     gunbc.host_command_binding.LegNotDispatched { reason: _ } => false
@@ -131,4 +131,160 @@ test fn the_member_digest_plan_arms_the_provisioning_leg() -> Bool {
   let plan = gunbc.host_command_binding.host_step_fleet_plan(step: gunbc.host_command_binding.ImageDigest, command: extdeps.crypto.hash.sha256sum_file_command(path: "/var/lib/gunbc/staging/gunbc-seeded-media.abc/kernel"))
   plan.kind == gunbc.fleet.fleet_known_hosts_anchor.ProvisioningLeg
     && carries_word(words: plan.argv, word: extdeps.tools.gnu_coreutils.timeout_program().invocation as String)
+}
+
+fn elevated_command() -> extdeps.exec.command.ArgvCommand {
+  extdeps.sudo.elevation.sudo_elevate_command(command: ["sha256sum", "/srv/image/live.iso"])
+}
+
+fn overran_outcome() -> gunbc.typed_argv_exec.TypedArgvExecOutcome {
+  gunbc.typed_argv_exec.TypedArgvExecOverran { deadline: std.measure.second(count: 900) }
+}
+
+test fn an_artifact_placement_runs_on_the_provisioning_leg() -> Bool {
+  gunbc.host_command_binding.host_step_leg_kind(step: gunbc.host_command_binding.PlaceArtifact) == gunbc.fleet.fleet_known_hosts_anchor.ProvisioningLeg
+}
+
+test fn a_tree_mode_runs_on_the_provisioning_leg() -> Bool {
+  gunbc.host_command_binding.host_step_leg_kind(step: gunbc.host_command_binding.TreeMode) == gunbc.fleet.fleet_known_hosts_anchor.ProvisioningLeg
+}
+
+test fn a_tree_cleanup_runs_on_the_provisioning_leg() -> Bool {
+  gunbc.host_command_binding.host_step_leg_kind(step: gunbc.host_command_binding.TreeCleanup) == gunbc.fleet.fleet_known_hosts_anchor.ProvisioningLeg
+}
+
+test fn an_archive_list_runs_on_the_provisioning_leg() -> Bool {
+  gunbc.host_command_binding.host_step_leg_kind(step: gunbc.host_command_binding.ArchiveList) == gunbc.fleet.fleet_known_hosts_anchor.ProvisioningLeg
+}
+
+test fn a_short_step_answering_137_keeps_the_command_own_exit() -> Bool {
+  match gunbc.host_command_binding.host_leg_of_fleet_argv(step: gunbc.host_command_binding.ShortRead, command: digest_command(), outcome: converged_with_exit(exit_code: 137)) {
+    gunbc.host_command_binding.LegAnswered { exit_code: c, stdout: _, stderr: _ } => c == 137
+    gunbc.host_command_binding.LegUnanswered { cause: _ } => false
+    gunbc.host_command_binding.LegNotDispatched { reason: _ } => false
+  }
+}
+
+test fn an_elevated_long_step_is_not_wrapped_in_timeout() -> Bool {
+  (gunbc.host_command_binding.host_step_remote_command(step: gunbc.host_command_binding.PlaceArtifact, command: elevated_command()).program.invocation as String)
+    == (extdeps.sudo.elevation.sudo_program().invocation as String)
+}
+
+test fn an_elevated_long_step_overrun_says_the_remote_end_is_not_bounded() -> Bool {
+  match gunbc.host_command_binding.host_leg_of_fleet_argv(step: gunbc.host_command_binding.PlaceArtifact, command: elevated_command(), outcome: overran_outcome()) {
+    gunbc.host_command_binding.LegAnswered { exit_code: _, stdout: _, stderr: _ } => false
+    gunbc.host_command_binding.LegUnanswered { cause: c } =>
+      std.algebra.string_contains(s: c, pattern: "not bounded")
+        && std.algebra.string_contains(s: c, pattern: "whether it was stopped is not known")
+    gunbc.host_command_binding.LegNotDispatched { reason: _ } => false
+  }
+}
+
+test fn the_long_plan_orders_kill_after_then_bound_then_command() -> Bool {
+  let plan = gunbc.host_command_binding.host_step_fleet_plan(step: gunbc.host_command_binding.ImageDigest, command: digest_command())
+  plan.kind == gunbc.fleet.fleet_known_hosts_anchor.ProvisioningLeg
+    && plan.argv == std.algebra.list_append(
+      left: [
+        extdeps.tools.gnu_coreutils.timeout_program().invocation as String,
+        "--kill-after",
+        extdeps.tools.gnu_coreutils.coreutils_duration_operand(d: gunbc.host_command_binding.host_step_remote_kill_after),
+        extdeps.tools.gnu_coreutils.coreutils_duration_operand(d: gunbc.host_command_binding.host_step_remote_bound),
+      ],
+      right: extdeps.exec.command.argv_words(command: digest_command()),
+    )
+}
+
+test fn every_named_operation_maps_to_a_long_step() -> Bool {
+  fold(
+    [
+      gunbc.host_command_binding.SeedArtifactPlacement,
+      gunbc.host_command_binding.RemasterTreeMode,
+      gunbc.host_command_binding.RemasterScratchCleanup,
+      gunbc.host_command_binding.RemasterImageDigest,
+      gunbc.host_command_binding.RemasterExtractTree,
+      gunbc.host_command_binding.RemasterReplay,
+      gunbc.host_command_binding.PublishedImagePlacement,
+      gunbc.host_command_binding.ServedMemberDigest,
+      gunbc.host_command_binding.StagedMemberDigest,
+      gunbc.host_command_binding.ScratchTreeCleanup,
+      gunbc.host_command_binding.ArchiveCreate,
+      gunbc.host_command_binding.ArchiveListing,
+      gunbc.host_command_binding.ArtifactUpload,
+      gunbc.host_command_binding.StagedArchiveDigest,
+      gunbc.host_command_binding.BootImageDigest,
+      gunbc.host_command_binding.CensusMemberExtract,
+      gunbc.host_command_binding.CensusMemberList,
+      gunbc.host_command_binding.CensusMemberDigest,
+      gunbc.host_command_binding.CensusIsoDigest,
+    ],
+    init: true,
+    f: (acc, op) => acc && gunbc.host_command_binding.host_step_is_long(step: gunbc.host_command_binding.host_step_for_operation(op: op)),
+  )
+}
+
+test fn production_chooses_the_image_digest_step_for_every_member_and_image_digest() -> Bool {
+  gunbc.host_command_binding.host_step_for_operation(op: gunbc.host_command_binding.ServedMemberDigest) == gunbc.host_command_binding.ImageDigest
+    && gunbc.host_command_binding.host_step_for_operation(op: gunbc.host_command_binding.StagedMemberDigest) == gunbc.host_command_binding.ImageDigest
+    && gunbc.host_command_binding.host_step_for_operation(op: gunbc.host_command_binding.BootImageDigest) == gunbc.host_command_binding.ImageDigest
+    && gunbc.host_command_binding.host_step_for_operation(op: gunbc.host_command_binding.StagedArchiveDigest) == gunbc.host_command_binding.ImageDigest
+    && gunbc.host_command_binding.host_step_for_operation(op: gunbc.host_command_binding.CensusMemberDigest) == gunbc.host_command_binding.ImageDigest
+    && gunbc.host_command_binding.host_step_for_operation(op: gunbc.host_command_binding.CensusIsoDigest) == gunbc.host_command_binding.ImageDigest
+    && gunbc.host_command_binding.host_step_for_operation(op: gunbc.host_command_binding.RemasterImageDigest) == gunbc.host_command_binding.ImageDigest
+}
+
+test fn production_chooses_the_extract_step_for_the_iso_member_and_tree_extract() -> Bool {
+  gunbc.host_command_binding.host_step_for_operation(op: gunbc.host_command_binding.CensusMemberExtract) == gunbc.host_command_binding.Extract
+    && gunbc.host_command_binding.host_step_for_operation(op: gunbc.host_command_binding.RemasterExtractTree) == gunbc.host_command_binding.Extract
+}
+
+test fn production_chooses_the_archive_listing_step_for_the_iso_member_listing() -> Bool {
+  gunbc.host_command_binding.host_step_for_operation(op: gunbc.host_command_binding.CensusMemberList) == gunbc.host_command_binding.ArchiveList
+    && gunbc.host_command_binding.host_step_for_operation(op: gunbc.host_command_binding.ArchiveListing) == gunbc.host_command_binding.ArchiveList
+}
+
+test fn production_chooses_the_replay_step_for_the_remaster_replay() -> Bool {
+  gunbc.host_command_binding.host_step_for_operation(op: gunbc.host_command_binding.RemasterReplay) == gunbc.host_command_binding.Replay
+}
+
+test fn production_chooses_the_placement_step_for_artifact_build_and_upload() -> Bool {
+  gunbc.host_command_binding.host_step_for_operation(op: gunbc.host_command_binding.SeedArtifactPlacement) == gunbc.host_command_binding.PlaceArtifact
+    && gunbc.host_command_binding.host_step_for_operation(op: gunbc.host_command_binding.PublishedImagePlacement) == gunbc.host_command_binding.PlaceArtifact
+    && gunbc.host_command_binding.host_step_for_operation(op: gunbc.host_command_binding.ArchiveCreate) == gunbc.host_command_binding.PlaceArtifact
+    && gunbc.host_command_binding.host_step_for_operation(op: gunbc.host_command_binding.ArtifactUpload) == gunbc.host_command_binding.PlaceArtifact
+}
+
+test fn production_chooses_the_tree_cleanup_step_for_every_scratch_cleanup() -> Bool {
+  gunbc.host_command_binding.host_step_for_operation(op: gunbc.host_command_binding.RemasterScratchCleanup) == gunbc.host_command_binding.TreeCleanup
+    && gunbc.host_command_binding.host_step_for_operation(op: gunbc.host_command_binding.ScratchTreeCleanup) == gunbc.host_command_binding.TreeCleanup
+    && gunbc.host_command_binding.host_step_for_operation(op: gunbc.host_command_binding.RemasterTreeMode) == gunbc.host_command_binding.TreeMode
+}
+
+fn timed_out_image_measurement_outcome() -> gunbc.host_command_binding.HostCommandOutcome {
+  gunbc.host_command_binding.HostCommandUnanswered { cause: gunbc.host_command_binding.host_step_timeout_cause(step: gunbc.host_command_binding.ImageDigest) }
+}
+
+test fn a_timed_out_image_measurement_reports_the_bound_rather_than_a_parse_failure() -> Bool {
+  match gunbc.machine_intake.boot_image_fetch.boot_image_measurement_of(outcome: timed_out_image_measurement_outcome(), path: "/srv/image/live.iso") {
+    gunbc.machine_intake.boot_image_fetch.BootImageMeasurementUnread { reason: r } =>
+      std.algebra.string_contains(s: r, pattern: "did not finish within the remote bound")
+        && std.algebra.string_contains(s: r, pattern: "780s")
+    gunbc.machine_intake.boot_image_fetch.BootImageMeasurementUnparseable { path: _ } => false
+    gunbc.machine_intake.boot_image_fetch.BootImageMeasured { digest: _ } => false
+  }
+}
+
+test fn an_unreadable_image_measurement_is_not_reported_as_a_tool_output_failure() -> Bool {
+  match gunbc.machine_intake.boot_image_fetch.boot_image_measurement_of(outcome: timed_out_image_measurement_outcome(), path: "/srv/image/live.iso") {
+    gunbc.machine_intake.boot_image_fetch.BootImageMeasurementUnread { reason: r } =>
+      !std.algebra.string_contains(s: r, pattern: "could not be measured from the tool output")
+    _ => false
+  }
+}
+
+test fn an_unparseable_image_measurement_says_the_tool_output_said_nothing() -> Bool {
+  match gunbc.machine_intake.boot_image_fetch.boot_image_measurement_of(outcome: gunbc.host_command_binding.HostCommandDone { stdout: "not a digest line at all" }, path: "/srv/image/live.iso") {
+    gunbc.machine_intake.boot_image_fetch.BootImageMeasurementUnparseable { path: p } => (p as String) == "/srv/image/live.iso"
+    gunbc.machine_intake.boot_image_fetch.BootImageMeasurementUnread { reason: _ } => false
+    gunbc.machine_intake.boot_image_fetch.BootImageMeasured { digest: _ } => false
+  }
 }

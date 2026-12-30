@@ -13,6 +13,11 @@ type BootImageFetchOutcome
   | BootImageAdmittedStagingRemains { path: std.types.NonEmptyStr, digest: std.types.NonEmptyStr, staging: std.types.NonEmptyStr, reason: String }
   | BootImageAdmittedStagingUnconfirmed { path: std.types.NonEmptyStr, digest: std.types.NonEmptyStr, staging: std.types.NonEmptyStr, reason: String }
 
+type BootImageMeasurement
+  = BootImageMeasured { digest: extdeps.provisioning.ubuntu_seeded_install_media.MeasuredImageDigest }
+  | BootImageMeasurementUnread { reason: String }
+  | BootImageMeasurementUnparseable { path: std.types.NonEmptyStr }
+
 fn boot_image_digest_agrees(observed: extdeps.tools.sha256sum.Sha256FileDigest, expected: std.types.NonEmptyStr) -> Bool {
   match observed {
     extdeps.tools.sha256sum.Sha256FileDigestUnavailable { path: _, reason: _ } => false
@@ -28,7 +33,7 @@ fn boot_image_observed_hex(observed: extdeps.tools.sha256sum.Sha256FileDigest) -
 }
 
 fn boot_image_digest_on(host: gunbc.host_command_binding.CommandHost, path: std.types.NonEmptyStr) -> extdeps.tools.sha256sum.Sha256FileDigest {
-  let measured = gunbc.host_command_binding.host_command(host: host, step: gunbc.host_command_binding.ImageDigest, command: extdeps.crypto.hash.sha256sum_file_command(path: path as String))
+  let measured = gunbc.host_command_binding.host_command(host: host, step: gunbc.host_command_binding.host_step_for_operation(op: gunbc.host_command_binding.BootImageDigest), command: extdeps.crypto.hash.sha256sum_file_command(path: path as String))
   match measured {
     gunbc.host_command_binding.HostCommandDone { stdout: o } =>
       match first(filter_words(text: o)) {
@@ -43,13 +48,22 @@ fn boot_image_digest_on(host: gunbc.host_command_binding.CommandHost, path: std.
   }
 }
 
-fn boot_image_measured_digest_on(host: gunbc.host_command_binding.CommandHost, path: std.types.NonEmptyStr) -> extdeps.provisioning.ubuntu_seeded_install_media.MeasuredImageDigest? {
-  let measured = gunbc.host_command_binding.host_command(host: host, step: gunbc.host_command_binding.ImageDigest, command: extdeps.crypto.hash.sha256sum_file_command(path: path as String))
-  match measured {
+fn boot_image_measurement_of(outcome: gunbc.host_command_binding.HostCommandOutcome, path: std.types.NonEmptyStr) -> BootImageMeasurement {
+  match outcome {
     gunbc.host_command_binding.HostCommandDone { stdout: o } =>
-      extdeps.provisioning.ubuntu_seeded_install_media.measured_image_digest_from_sha256sum_output(path: path, success: true, line: o)
-    other => std.optional.Absent
+      match extdeps.provisioning.ubuntu_seeded_install_media.measured_image_digest_from_sha256sum_output(path: path, success: true, line: o) {
+        std.optional.Absent => BootImageMeasurementUnparseable { path: path }
+        std.optional.Present { value: d } => BootImageMeasured { digest: d }
+      }
+    other => BootImageMeasurementUnread { reason: gunbc.host_command_binding.host_command_outcome_text(e: other) }
   }
+}
+
+fn boot_image_measured_digest_on(host: gunbc.host_command_binding.CommandHost, path: std.types.NonEmptyStr) -> BootImageMeasurement {
+  boot_image_measurement_of(
+    outcome: gunbc.host_command_binding.host_command(host: host, step: gunbc.host_command_binding.host_step_for_operation(op: gunbc.host_command_binding.BootImageDigest), command: extdeps.crypto.hash.sha256sum_file_command(path: path as String)),
+    path: path,
+  )
 }
 
 fn filter_words(text: String) -> std.types.List<String> {

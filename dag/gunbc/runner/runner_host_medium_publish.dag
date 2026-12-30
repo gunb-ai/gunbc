@@ -142,7 +142,7 @@ type BakedReleasePacked
 
 fn baked_release_pack(plan: BakedReleaseBuildPlan) -> BakedReleasePacked {
   let route = gunbc.host.host_effect_realize.one_transport_route(transport: gunbc.host.host_effect.LocalShell)
-  let cleared = gunbc.host_command_binding.host_command(host: gunbc.host_command_binding.LocalCommandHost, step: gunbc.host_command_binding.ShortRead, command: extdeps.tools.gnu_coreutils.rm_recursive_force_command(path: plan.stage_root as String))
+  let cleared = gunbc.host_command_binding.host_command(host: gunbc.host_command_binding.LocalCommandHost, step: gunbc.host_command_binding.host_step_for_operation(op: gunbc.host_command_binding.ScratchTreeCleanup), command: extdeps.tools.gnu_coreutils.rm_recursive_force_command(path: plan.stage_root as String))
   match cleared {
     gunbc.host_command_binding.HostCommandDone { stdout: _ } =>
       match gunbc.host.host_effect_realize.tree_install_in_realm(
@@ -157,7 +157,7 @@ fn baked_release_pack(plan: BakedReleaseBuildPlan) -> BakedReleasePacked {
       ) {
         gunbc.host.host_effect_realize.TreeInstallRefused { step: st, reason: r } => BakedReleaseNotPacked { reason: concat("the staged tree install refused at ", gunbc.host.host_effect_realize.tree_install_step_name(step: st), ": ", r) }
         gunbc.host.host_effect_realize.TreeInstallConverged { installed_digest: _d, files_installed: _n } =>
-          match gunbc.host_command_binding.host_command(host: gunbc.host_command_binding.LocalCommandHost, step: gunbc.host_command_binding.ShortRead, command: extdeps.tools.tar.tar_create_reproducible_command(archive: plan.archive as String, from_directory: baked_release_staged_locus(plan: plan))) {
+          match gunbc.host_command_binding.host_command(host: gunbc.host_command_binding.LocalCommandHost, step: gunbc.host_command_binding.host_step_for_operation(op: gunbc.host_command_binding.ArchiveCreate), command: extdeps.tools.tar.tar_create_reproducible_command(archive: plan.archive as String, from_directory: baked_release_staged_locus(plan: plan))) {
             gunbc.host_command_binding.HostCommandDone { stdout: _ } =>
               match baked_release_archive_declares_ownership(plan: plan, route: route) {
                 std.optional.Present { value: why } => BakedReleaseNotPacked { reason: concat("the packed release does not declare the tree the elevated install would have produced: ", why) }
@@ -178,7 +178,7 @@ fn baked_release_archive_declares_ownership(plan: BakedReleaseBuildPlan, route: 
   match gunbc.host.host_effect_realize.observe_tree_entry_metadata(root: baked_release_staged_locus(plan: plan), subs: gunbc.live_deploy.release_locus.release_locus_tree_subdirs, transport: route) {
     gunbc.host.host_effect_realize.TreeMetadataObservationFailed { reason: r } => std.optional.Present { value: concat("the staged tree's entries were not read: ", r) }
     gunbc.host.host_effect_realize.TreeMetadataObserved { entries: staged } =>
-      match gunbc.host_command_binding.host_command(host: gunbc.host_command_binding.LocalCommandHost, step: gunbc.host_command_binding.ShortRead, command: extdeps.tools.tar.tar_list_sizes_command(archive: plan.archive as String)) {
+      match gunbc.host_command_binding.host_command(host: gunbc.host_command_binding.LocalCommandHost, step: gunbc.host_command_binding.host_step_for_operation(op: gunbc.host_command_binding.ArchiveListing), command: extdeps.tools.tar.tar_list_sizes_command(archive: plan.archive as String)) {
         gunbc.host_command_binding.HostCommandDone { stdout: listing } => gunbc.host.host_effect_realize.tree_staged_archive_disagreement(archive_owner: gunbc.live_deploy.release_locus.approval_broker_helper_root_principal, staged: staged, listing: listing)
         other => std.optional.Present { value: concat("the archive was not listed: ", gunbc.host_command_binding.host_command_outcome_text(e: other)) }
       }
@@ -192,7 +192,7 @@ fn baked_release_build_over(plan: BakedReleaseBuildPlan, export_host: gunbc.host
       let staged = join([export_dir as String, "/", gunbc.runner.runner_host_medium.runner_host_baked_release_name(revision: plan.revision) as String], "") as std.types.NonEmptyStr
       match copy(plan.archive, staged) {
         gunbc.host_command_binding.HostCommandDone { stdout: _ } =>
-          match gunbc.host_command_binding.host_command(host: export_host, step: gunbc.host_command_binding.ImageDigest, command: extdeps.crypto.hash.sha256sum_file_command(path: staged as String)) {
+          match gunbc.host_command_binding.host_command(host: export_host, step: gunbc.host_command_binding.host_step_for_operation(op: gunbc.host_command_binding.StagedArchiveDigest), command: extdeps.crypto.hash.sha256sum_file_command(path: staged as String)) {
             gunbc.host_command_binding.HostCommandDone { stdout: out } =>
               match extdeps.crypto.hash.sha256sum_line_digest(line: out) {
                 std.optional.Absent => BakedReleaseNotBuilt { reason: concat("the copy on ", gunbc.host_command_binding.host_label(host: export_host), " was not measured: sha256sum printed no digest") }
@@ -278,14 +278,14 @@ fn mtcollins1_runner_image_publish_at(revision: std.types.CommitSha, export: gun
         plan: BakedReleaseBuildPlan { revision: revision, source_root: ".", stage_root: mtcollins1_baked_release_stage_root, archive: mtcollins1_baked_release_archive, architecture: extdeps.toolchain.types.Aarch64 },
         export_host: export,
         export_dir: dir,
-        copy: (local, remote) => gunbc.host_command_binding.host_command(host: gunbc.host_command_binding.LocalCommandHost, step: gunbc.host_command_binding.ShortRead, command: gunbc.fleet.fleet_known_hosts_anchor.fleet_scp_upload_command(context: context, target: target, local_path: local, remote_path: remote)),
+        copy: (local, remote) => gunbc.host_command_binding.host_command(host: gunbc.host_command_binding.LocalCommandHost, step: gunbc.host_command_binding.host_step_for_operation(op: gunbc.host_command_binding.ArtifactUpload), command: gunbc.fleet.fleet_known_hosts_anchor.fleet_scp_upload_command(context: context, target: target, local_path: local, remote_path: remote)),
       )
       let published = match built {
         BakedReleaseNotBuilt { reason: r } => RunnerImageNotDerived { reason: concat("the baked release was not built: ", r) }
         BakedReleaseBuilt { baked: baked } =>
           runner_image_publication_on(host: export, image: gunbc.runner.runner_host_medium.runner_host_medium_image(host: mtcollins1_runner_host, baked: baked))
       }
-      let removed = gunbc.host_command_binding.scratch_removal_of(kind: kind, dir: dir, leg: gunbc.host_command_binding.host_run(host: export, step: gunbc.host_command_binding.ShortRead, command: extdeps.tools.gnu_coreutils.rm_recursive_force_one_file_system_command(path: dir as String)))
+      let removed = gunbc.host_command_binding.scratch_removal_of(kind: kind, dir: dir, leg: gunbc.host_command_binding.host_run(host: export, step: gunbc.host_command_binding.host_step_for_operation(op: gunbc.host_command_binding.ScratchTreeCleanup), command: extdeps.tools.gnu_coreutils.rm_recursive_force_one_file_system_command(path: dir as String)))
       runner_image_attempt_after_scratch(published: published, removed: removed)
     }
   }
