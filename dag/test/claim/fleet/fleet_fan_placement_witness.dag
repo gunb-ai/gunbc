@@ -168,10 +168,10 @@ test fn w_bobo_and_dan_blow_opposite_ways_and_no_other_2u_machine_inherits_bobos
     && two_unit_hosts_not_looked_at.all(h => gunbc.fleet.fleet_fan_placement.air_known_on(host: h).length() == 0 && gunbc.fleet.fleet_fan_placement.airflow_asks(entries: gunbc.fleet.fleet_fan_placement.fan_headers_on(host: h)).length() > 0)
 }
 
-test fn w_a_fan_that_went_silent_is_a_question_and_a_header_without_a_fan_is_not() -> Bool {
+test fn w_a_chained_fan_names_its_header_and_a_header_without_a_fan_is_no_question() -> Bool {
   let sam = match entry(host: gunbc.fleet.fleet_host_identity.operator_host_33d28b, header: "FAN3") {
     Present { value: e } => match e {
-      gunbc.fleet.fleet_fan_placement.HeaderSilent { header: _, group: _, read_on: _, ask: a } => std.algebra.string_contains(s: a as String, pattern: "1470 rpm on 2026-12-17")
+      gunbc.fleet.fleet_fan_placement.FanChainedToAnotherHeader { header: _, group: _, chained_to: c, evidence: _ } => (c as String) == "FAN2"
       _ => false
     }
     Absent => false

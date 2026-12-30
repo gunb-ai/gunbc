@@ -178,13 +178,14 @@ fn fan_zone_json(
   controller: String,
   headers: std.types.List<std.types.NonEmptyStr>,
   own_duty: std.measure.Percent,
+  without_a_reading: std.measure.Percent,
   steps: std.types.List<extdeps.languages.json.emit.JsonValue>,
   program: FanProgram,
 ) -> extdeps.languages.json.emit.JsonValue {
   extdeps.languages.json.emit.json_object(members: [
     extdeps.languages.json.emit.json_kv(key: "id", value: extdeps.languages.json.emit.json_int(n: id)),
     extdeps.languages.json.emit.json_kv(key: "minThermalOutput", value: extdeps.languages.json.emit.json_int(n: std.measure.percent_count(own_duty))),
-    extdeps.languages.json.emit.json_kv(key: "failsafePercent", value: extdeps.languages.json.emit.json_int(n: std.measure.percent_count(own_duty))),
+    extdeps.languages.json.emit.json_kv(key: "failsafePercent", value: extdeps.languages.json.emit.json_int(n: std.measure.percent_count(without_a_reading))),
     extdeps.languages.json.emit.json_kv(key: "cycleIntervalTimeMS", value: extdeps.languages.json.emit.json_int(n: 1000)),
     extdeps.languages.json.emit.json_kv(key: "updateThermalsTimeMS", value: extdeps.languages.json.emit.json_int(n: 1000)),
     extdeps.languages.json.emit.json_kv(key: "pids", value: extdeps.languages.json.emit.json_array(elements: concat(
@@ -199,26 +200,39 @@ type FanZone {
   controller: String
   headers: std.types.List<std.types.NonEmptyStr>
   own_duty: std.measure.Percent
+  lost_reading: product.fleet_fan_policy.LostReadingResponse
   soc_step: String
   cools_the_dimms: Bool
 }
 
-fn fan_zones(duties: gunbc.fleet.fleet_fan_tier_policy.FanGroupDuties) -> std.types.List<FanZone> {
+type GroupsLostReading {
+  cpu: product.fleet_fan_policy.LostReadingResponse
+  chassis: product.fleet_fan_policy.LostReadingResponse
+}
+
+fn duty_without_a_reading(response: product.fleet_fan_policy.LostReadingResponse, own_duty: std.measure.Percent, program: FanProgram) -> std.measure.Percent {
+  match response {
+    product.fleet_fan_policy.FullCoolingAndLessHeat => program.full_duty
+    product.fleet_fan_policy.KeepTheFansOwnDuty => own_duty
+  }
+}
+
+fn fan_zones(duties: gunbc.fleet.fleet_fan_tier_policy.FanGroupDuties, lost_reading: GroupsLostReading) -> std.types.List<FanZone> {
   let chassis = match duties.chassis {
     std.optional.Absent => []
-    std.optional.Present { value: duty } => [FanZone { id: 1, controller: "CHASSIS", headers: duties.chassis_headers, own_duty: duty, soc_step: "TEMP_SOC_CHASSIS", cools_the_dimms: true }]
+    std.optional.Present { value: duty } => [FanZone { id: 1, controller: "CHASSIS", headers: duties.chassis_headers, own_duty: duty, lost_reading: lost_reading.chassis, soc_step: "TEMP_SOC_CHASSIS", cools_the_dimms: true }]
   }
   let cpu = if count(duties.cpu_headers) == 0 {
     []
   } else {
-    [FanZone { id: 0, controller: "CPU", headers: duties.cpu_headers, own_duty: duties.cpu, soc_step: "TEMP_SOC", cools_the_dimms: count(chassis) == 0 }]
+    [FanZone { id: 0, controller: "CPU", headers: duties.cpu_headers, own_duty: duties.cpu, lost_reading: lost_reading.cpu, soc_step: "TEMP_SOC", cools_the_dimms: count(chassis) == 0 }]
   }
   concat(cpu, chassis)
 }
 
-fn altrad8ud_fan_program_document(program: FanProgram, dimms: std.types.List<std.types.NonEmptyStr>, duties: gunbc.fleet.fleet_fan_tier_policy.FanGroupDuties, soc_full_at: std.measure.Celsius) -> extdeps.languages.json.emit.JsonValue {
+fn altrad8ud_fan_program_document(program: FanProgram, dimms: std.types.List<std.types.NonEmptyStr>, duties: gunbc.fleet.fleet_fan_tier_policy.FanGroupDuties, lost_reading: GroupsLostReading, soc_full_at: std.measure.Celsius) -> extdeps.languages.json.emit.JsonValue {
   let dimm_names = dimms |> map(d => dimm_sensor_name(slot: d))
-  let zones = fan_zones(duties: duties)
+  let zones = fan_zones(duties: duties, lost_reading: lost_reading)
   let driven = altrad8ud_header_outputs |> filter(row => zones |> any(z => z.headers |> any(h => h == row.header)))
   extdeps.languages.json.emit.json_object(members: [
     extdeps.languages.json.emit.json_kv(key: "sensors", value: extdeps.languages.json.emit.json_array(elements: concat(
@@ -230,6 +244,7 @@ fn altrad8ud_fan_program_document(program: FanProgram, dimms: std.types.List<std
       controller: z.controller,
       headers: z.headers,
       own_duty: z.own_duty,
+      without_a_reading: duty_without_a_reading(response: z.lost_reading, own_duty: z.own_duty, program: program),
       steps: concat(
         [emergency_stepwise_json(name: z.soc_step, inputs: ["TEMP_SOC"], full_at: soc_full_at, resting: z.own_duty, program: program)],
         if z.cools_the_dimms { [emergency_stepwise_json(name: "TEMP_DIMM", inputs: dimm_names, full_at: program.dimm_full_at, resting: z.own_duty, program: program)] } else { [] },
@@ -239,16 +254,44 @@ fn altrad8ud_fan_program_document(program: FanProgram, dimms: std.types.List<std
   ])
 }
 
+fn one_response(answer: gunbc.fleet.fleet_fan_lost_readings.GroupLostReading) -> product.fleet_fan_policy.LostReadingResponse? {
+  match answer {
+    gunbc.fleet.fleet_fan_lost_readings.OneAnswerForBothReadings { response: r } => std.optional.Present { value: r }
+    gunbc.fleet.fleet_fan_lost_readings.NoOneAnswer { cause: _ } => std.optional.Absent
+  }
+}
+
+fn groups_lost_reading(host: product.host_identity.HostIdentity, duties: gunbc.fleet.fleet_fan_tier_policy.FanGroupDuties, rows: std.types.List<gunbc.fleet.fleet_fan_lost_readings.LostReadingRow>) -> GroupsLostReading? {
+  match one_response(answer: gunbc.fleet.fleet_fan_lost_readings.group_lost_reading(rows: rows, host: host, group: gunbc.fleet.fleet_fan_tier_policy.CpuCoolerFans)) {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: cpu } => match duties.chassis {
+      std.optional.Absent => std.optional.Present { value: GroupsLostReading { cpu: cpu, chassis: cpu } }
+      std.optional.Present { value: _ } => match one_response(answer: gunbc.fleet.fleet_fan_lost_readings.group_lost_reading(rows: rows, host: host, group: gunbc.fleet.fleet_fan_tier_policy.ChassisFans)) {
+        std.optional.Absent => std.optional.Absent
+        std.optional.Present { value: chassis } => std.optional.Present { value: GroupsLostReading { cpu: cpu, chassis: chassis } }
+      }
+    }
+  }
+}
+
 fn fan_program_under(host: product.host_identity.HostIdentity, duties: gunbc.fleet.fleet_fan_tier_policy.FanGroupDuties) -> extdeps.languages.json.emit.JsonValue? {
+  match groups_lost_reading(host: host, duties: duties, rows: gunbc.fleet.fleet_fan_lost_readings.lost_reading_rows) {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: lost_reading } => fan_program_answering(host: host, duties: duties, lost_reading: lost_reading)
+  }
+}
+
+fn fan_program_answering(host: product.host_identity.HostIdentity, duties: gunbc.fleet.fleet_fan_tier_policy.FanGroupDuties, lost_reading: GroupsLostReading) -> extdeps.languages.json.emit.JsonValue? {
   let dimms = populated_dimm_slots(host: host)
   let unknown = concat(duties.cpu_headers, duties.chassis_headers) |> filter(h => !(altrad8ud_header_outputs |> any(row => row.header == h)))
-  if count(fan_zones(duties: duties)) == 0 || count(dimms) == 0 || count(unknown) != 0 {
+  if count(fan_zones(duties: duties, lost_reading: lost_reading)) == 0 || count(dimms) == 0 || count(unknown) != 0 {
     std.optional.Absent
   } else {
     std.optional.Present { value: altrad8ud_fan_program_document(
       program: altrad8ud_fleet_fan_program,
       dimms: dimms,
       duties: duties,
+      lost_reading: lost_reading,
       soc_full_at: soc_backstop_temperature(backstop: soc_backstop_for(host: host)),
     ) }
   }
@@ -268,7 +311,7 @@ fn fan_host_program(host: product.host_identity.HostIdentity) -> String? {
   }
 }
 
-data fan_policy_unresolved_reason: String = "the tier policy has no duty for every fan group on this host, an interim hold sits below a group's ceiling or on a group without fans, no header of this host carries a fan the program could drive (gunbc.fleet.fleet_fan_tier_policy host_fan_group_duties), or no populated memory slot of it is on file (gunbc.fleet.fleet_dimm_slots)"
+data fan_policy_unresolved_reason: String = "the tier policy has no duty for every fan group on this host, an interim hold sits below a group's ceiling or on a group without fans, no header of this host carries a fan the program could drive (gunbc.fleet.fleet_fan_tier_policy host_fan_group_duties), no populated memory slot of it is on file (gunbc.fleet.fleet_dimm_slots), or the fans of one group have no one answer for a lost reading, of which this program can hold one per zone (gunbc.fleet.fleet_fan_lost_readings)"
 
 type FanSession
   = FanSessionOpen { session: extdeps.ssh.password_session.PasswordSshSession }

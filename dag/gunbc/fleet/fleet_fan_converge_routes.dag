@@ -3,12 +3,14 @@ module gunbc.fleet.fleet_fan_converge_routes
 
 type BoardFanControl {
   board: std.types.NonEmptyStr
+  policy: std.decl_ref.DeclarationRef
   route: product.fan_policy_standing.FanDutyConvergeRoute
   without_control: std.types.List<product.fan_policy_standing.FansWithoutControlRow>
 }
 
 data altrad8ud_fan_control: BoardFanControl = BoardFanControl {
   board: extdeps.boards.asrock_rack.asrock_altrad8ud_1l2t_catalog.model_label,
+  policy: std.decl_ref.decl_ref("gunbc.fleet.fleet_fan_tier_policy", "host_fan_tier_policy"),
   route: product.fan_policy_standing.ConvergeRouteBound {
     authority: product.fan_policy_standing.FanPolicyAuthority { declaration: std.decl_ref.decl_ref("extdeps.bmc.pid_control_program", "BmcFanControlProgram") },
     write_operation: std.decl_ref.decl_ref("gunbc.bmc.altrad8ud_fan_program", "fan_apply"),
@@ -28,6 +30,7 @@ data altrad8ud_fan_control: BoardFanControl = BoardFanControl {
 
 data h11ssl_fan_control: BoardFanControl = BoardFanControl {
   board: extdeps.boards.supermicro_h11ssl.supermicro_h11ssl_catalog.model_label,
+  policy: std.decl_ref.decl_ref("gunbc.fleet.fleet_fan_tier_policy", "host_fan_tier_policy"),
   route: product.fan_policy_standing.ConvergeRouteBound {
     authority: product.fan_policy_standing.FanPolicyAuthority { declaration: std.decl_ref.decl_ref("extdeps.bmc.supermicro_oem_fan", "SupermicroFanMode") },
     write_operation: std.decl_ref.decl_ref("gunbc.fleet.supermicro_h11_fan_actuation", "supermicro_h11_fan_apply"),
@@ -47,6 +50,7 @@ data h11ssl_fan_control: BoardFanControl = BoardFanControl {
 
 data h8dg6_fan_control: BoardFanControl = BoardFanControl {
   board: extdeps.boards.h8dg6_layout.h8_physical_layout.subject,
+  policy: std.decl_ref.decl_ref("gunbc.machine_intake.supermicro_h8dg6_fan_control", "h8dg6_fan_unit_writes"),
   route: product.fan_policy_standing.ConvergeRouteBound {
     authority: product.fan_policy_standing.FanPolicyAuthority { declaration: std.decl_ref.decl_ref("extdeps.linux.w83795", "w83795_register_address") },
     write_operation: std.decl_ref.decl_ref("gunbc.fleet.supermicro_h8dg6_fan_actuation", "supermicro_h8dg6_fan_apply"),
@@ -66,6 +70,7 @@ data h8dg6_fan_control: BoardFanControl = BoardFanControl {
 
 data mt_collins_fan_control: BoardFanControl = BoardFanControl {
   board: extdeps.ampere.mt_collins_1u_product_brief.specifications.collins_physical_layout.subject,
+  policy: std.decl_ref.decl_ref("product.fleet_fan_policy", "fleet_fan_policy"),
   route: product.fan_policy_standing.ConvergeRouteBound {
     authority: product.fan_policy_standing.FanPolicyAuthority { declaration: std.decl_ref.decl_ref("extdeps.bmc.megarac_fan_policy", "megarac_fan_policy_standing") },
     write_operation: std.decl_ref.decl_ref("gunbc.fleet.fleet_fan_boot_gate", "megarac_fans_written"),
@@ -85,6 +90,7 @@ data mt_collins_fan_control: BoardFanControl = BoardFanControl {
 
 data mt_jade_fan_control: BoardFanControl = BoardFanControl {
   board: extdeps.ocp.mt_jade.platform.jade_physical_layout.subject,
+  policy: std.decl_ref.decl_ref("product.fleet_fan_policy", "fleet_fan_policy"),
   route: product.fan_policy_standing.ConvergeRouteUnbound {
     authority: product.fan_policy_standing.FanPolicyAuthority { declaration: std.decl_ref.decl_ref("gunbc.machine_intake.mtjade1_access_observation", "mtjade1_firmware_family_standing") },
     read_obligation: "this unit's management controller is a MegaRAC of another build than the Mt. Collins one: read whether it answers extdeps.bmc.megarac megarac_op_fan_get_manager_status and megarac_op_fan_get_fan_info, then bind the write and the readback; until then the repository does not start this machine, because its fans ran at full speed the last time it was on, without memory, which gunbc.machine_intake.mtjade1_fan_standing records",
@@ -102,6 +108,7 @@ data mt_jade_fan_control: BoardFanControl = BoardFanControl {
 
 data p10dre_fan_control: BoardFanControl = BoardFanControl {
   board: extdeps.boards.jwipc_p10dre_n4i.jwipc_p10dre_n4i_catalog.model_label,
+  policy: std.decl_ref.decl_ref("product.fleet_fan_policy", "fleet_fan_policy"),
   route: product.fan_policy_standing.ConvergeRouteUnbound {
     authority: product.fan_policy_standing.FanPolicyAuthority { declaration: std.decl_ref.decl_ref("extdeps.boards.jwipc_p10dre_n4i", "jwipc_p10dre_n4i_catalog") },
     read_obligation: "read which chip drives this board's fan headers and what it does at power-on; the board has no management controller route and is not in service",

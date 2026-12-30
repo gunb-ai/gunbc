@@ -1432,6 +1432,13 @@ data lionel_serves_again_2026_12_30: DesignRuling = DesignRuling {
   provenance: "Operator, 2026-12-30, in the coordinating session, after putting adapters without a PWM wire on case fans, which the operator had called \"a bypass of the 4 pin so we can work around the modeled issue of one zone\". VERBATIM: \"could you please delete that lionel script, cause i just installed the 3pin things - and then we can start serving on lionel again\". RULED, in those words: the script that raised the fans with the cards goes, and lionel serves again. INTERPRETATION, NOT OPERATOR WORDS: this means lionel-0 and lionel-1. lionel-2 stays out, because the machine's own temperature guard stopped its engine under real work with every fan at full speed, and the adapters make no fan faster than it was then. ALSO NOT OPERATOR WORDS: one setting stays that runs once per start (gunbc.machine_intake.supermicro_h8dg6_fan_control h8dg6_fan_unit_writes), because without it two temperature inputs without a sensor hold every fan the board controls at full speed. ENDS the second half of gunbc.design_ruling::lionel_stays_quiet_and_its_cards_stay_off_2026_12_28.",
 }
 
+data a_lost_fan_reading_is_answered_per_board_and_fan_2026_12_30: DesignRuling = DesignRuling {
+  reference: std.decl_ref.decl_ref(module_path: "gunbc.design_ruling", decl_name: "a_lost_fan_reading_is_answered_per_board_and_fan_2026_12_30"),
+  decided: "2026-12-30",
+  governs: std.decl_ref.decl_ref(module_path: "gunbc.fleet.fleet_fan_lost_readings", decl_name: "lost_reading_rows"),
+  provenance: "Operator, 2026-12-30, in the coordinating session, answering four questions about gunb-ai/gunbc#19194. The first asked whether one fleet-wide setting, full cooling when a temperature reading is lost, is right; the second whether bobo's case fans may stay at 79 %. VERBATIM, answers 1 and 2: \"1. no, losing a fan/temperature reading needs to be defined per policy per board/fan pair - its a complex problem, some fans are intermittent due to implementation, so its not safe to assume anything - if we have any of that stuff in the repo, we could flesh it out if you want. 2. yeah thats fine\". RULED, in those words: what the fans do when a fan speed or a temperature is lost is defined per policy and per pair of board and fan, and nothing is assumed for a pair; and 79 % is fine for bobo's case fans. This row answers what gunbc.design_ruling::fan_control_loss_leaves_a_known_safe_state_2026_12_07 left open as what a lost reading drives. INTERPRETATION, NOT OPERATOR WORDS: a pair without an answer is reported as undefined, a program that needs its answer is refused, and no default stands in. ALSO NOT OPERATOR WORDS: the answers in the table are proposals of the session from what is on file, each with its reason, and the operator rules on them by reviewing that pull request.",
+}
+
 data electricity_is_priced_at_eighteen_cents_per_kwh_for_now_2026_12_08: DesignRuling = DesignRuling {
   reference: std.decl_ref.decl_ref(module_path: "gunbc.design_ruling", decl_name: "electricity_is_priced_at_eighteen_cents_per_kwh_for_now_2026_12_08"),
   decided: "2026-12-08",
@@ -2063,6 +2070,7 @@ fn design_rulings() -> List<DesignRuling> {
     disruption_is_hard_capped_at_the_tier_bands_2026_12_08,
     lionel_stays_quiet_and_its_cards_stay_off_2026_12_28,
     lionel_serves_again_2026_12_30,
+    a_lost_fan_reading_is_answered_per_board_and_fan_2026_12_30,
     electricity_is_priced_at_eighteen_cents_per_kwh_for_now_2026_12_08,
     room_noise_is_the_power_sum_of_co_located_fans_2026_12_08,
     electricity_is_priced_at_the_pennsylvania_residential_average_2026_12_09,

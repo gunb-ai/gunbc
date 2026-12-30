@@ -57,7 +57,7 @@ test fn w_a_new_board_and_a_new_machine_on_a_bound_board_are_red_until_they_are_
 
 test fn w_an_unbound_board_and_a_machine_of_a_provider_carry_their_reason() -> Bool {
   let unbound = gunbc.fleet.fleet_fan_converge_routes.p10dre_fan_control
-  let same_board = gunbc.fleet.fleet_fan_converge_routes.BoardFanControl { board: gunbc.fleet.fleet_fan_converge_routes.altrad8ud_fan_control.board, route: unbound.route, without_control: unbound.without_control }
+  let same_board = gunbc.fleet.fleet_fan_converge_routes.BoardFanControl { board: gunbc.fleet.fleet_fan_converge_routes.altrad8ud_fan_control.board, policy: unbound.policy, route: unbound.route, without_control: unbound.without_control }
   let owed = product.fan_policy_standing.converge_route_obligation(route: unbound.route)
   (match standing_of(board: designed_board(), controls: [same_board], coverage: []) {
     gunbc.fleet.fleet_fan_check.FansNotHeld { reason } => owed == std.optional.Present { value: reason }
@@ -68,11 +68,24 @@ test fn w_an_unbound_board_and_a_machine_of_a_provider_carry_their_reason() -> B
   })
 }
 
-test fn w_the_lost_temperature_answer_is_one_value_and_only_it_moves_the_reported_gap() -> Bool {
+fn answering_all(response: product.fleet_fan_policy.LostReadingResponse) -> std.types.List<gunbc.fleet.fleet_fan_lost_readings.LostReadingRow> {
+  let answer = product.fleet_fan_policy.LostReadingAnswered { response: response, because: "designed", ground: std.decl_ref.decl_ref("product.fleet_fan_policy", "fleet_fan_policy") }
+  map(gunbc.fleet.fleet_fan_lost_readings.fleet_fan_pairs(), p => gunbc.fleet.fleet_fan_lost_readings.LostReadingRow { pair: p, answers: product.fleet_fan_policy.LostReadingAnswers { fan_speed: answer, temperature: answer } })
+}
+
+fn gaps_about(gaps: std.types.List<std.types.NonEmptyStr>, text: String) -> Int {
+  count(filter(gaps, g => std.algebra.string_contains(s: g as String, pattern: text)))
+}
+
+test fn w_the_answers_of_the_pairs_decide_the_reported_gap_and_a_pair_without_one_is_reported() -> Bool {
   let control = gunbc.fleet.fleet_fan_converge_routes.altrad8ud_fan_control
-  let asked_full = gunbc.fleet.fleet_fan_check.board_gaps(control: control, lost_temperature: product.fleet_fan_policy.FullCoolingAndLessHeat)
-  let asked_own = gunbc.fleet.fleet_fan_check.board_gaps(control: control, lost_temperature: product.fleet_fan_policy.KeepTheFansOwnDuty)
-  any(asked_full, g => std.algebra.string_contains(s: g as String, pattern: "a temperature reading is lost"))
-    && !any(asked_own, g => std.algebra.string_contains(s: g as String, pattern: "a temperature reading is lost"))
-    && count(asked_full) == count(asked_own) + 1
+  let pairs = count(filter(gunbc.fleet.fleet_fan_lost_readings.fleet_fan_pairs(), p => p.board == control.board))
+  let own = gunbc.fleet.fleet_fan_check.board_gaps(control: control, rows: answering_all(response: product.fleet_fan_policy.KeepTheFansOwnDuty))
+  let full = gunbc.fleet.fleet_fan_check.board_gaps(control: control, rows: answering_all(response: product.fleet_fan_policy.FullCoolingAndLessHeat))
+  let none = gunbc.fleet.fleet_fan_check.board_gaps(control: control, rows: [])
+  pairs > 0
+    && gaps_about(gaps: own, text: "a temperature reading is lost") == 0
+    && gaps_about(gaps: full, text: "a temperature reading is lost") == pairs
+    && gaps_about(gaps: none, text: "a temperature reading is lost: no answer is defined") == pairs
+    && gaps_about(gaps: none, text: "a fan speed reading is lost: no answer is defined") == pairs
 }

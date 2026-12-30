@@ -22,14 +22,22 @@ type FleetFanGuard {
   outlet: GuardTrip
 }
 
-type LostTemperatureResponse
+type LostReadingResponse
   = FullCoolingAndLessHeat
   | KeepTheFansOwnDuty
+
+type LostReadingAnswer
+  = LostReadingAnswered { response: LostReadingResponse, because: std.types.NonEmptyStr, ground: std.decl_ref.DeclarationRef }
+  | LostReadingNotDefined { read_obligation: std.types.NonEmptyStr }
+
+type LostReadingAnswers {
+  fan_speed: LostReadingAnswer
+  temperature: LostReadingAnswer
+}
 
 type FleetFanPolicy {
   control: FleetFanControl
   guard: FleetFanGuard
-  lost_temperature: LostTemperatureResponse
 }
 
 data fleet_fan_soc_trip_margin: std.measure.CelsiusDelta = std.measure.celsius_delta(15)
@@ -60,7 +68,6 @@ data fleet_fan_guard: FleetFanGuard = FleetFanGuard {
 data fleet_fan_policy: FleetFanPolicy = FleetFanPolicy {
   control: HeldAtDutyFloor { floor: std.measure.percent(20) },
   guard: fleet_fan_guard,
-  lost_temperature: FullCoolingAndLessHeat,
 }
 
 fn fleet_fan_guard_trip_for(guard: FleetFanGuard, role: ThermalGuardRole) -> GuardTrip {
@@ -107,18 +114,25 @@ fn fleet_fan_guard_reading(policy: FleetFanPolicy, role: ThermalGuardRole, compo
 
 data fleet_fan_full_cooling: FleetFanControl = HeldAtDutyFloor { floor: std.measure.percent(100) }
 
-fn fleet_fan_control_without_temperature(policy: FleetFanPolicy) -> FleetFanControl {
-  match policy.lost_temperature {
-    FullCoolingAndLessHeat => fleet_fan_full_cooling
-    KeepTheFansOwnDuty => policy.control
+type FleetFanControlAfter
+  = FleetFanControlOrdered { control: FleetFanControl }
+  | FleetFanControlNotDefined { read_obligation: std.types.NonEmptyStr }
+
+fn fleet_fan_control_without_temperature(policy: FleetFanPolicy, lost_temperature: LostReadingAnswer) -> FleetFanControlAfter {
+  match lost_temperature {
+    LostReadingNotDefined { read_obligation: o } => FleetFanControlNotDefined { read_obligation: o }
+    LostReadingAnswered { response: r, because: _, ground: _ } => match r {
+      FullCoolingAndLessHeat => FleetFanControlOrdered { control: fleet_fan_full_cooling }
+      KeepTheFansOwnDuty => FleetFanControlOrdered { control: policy.control }
+    }
   }
 }
 
-fn fleet_fan_control_after(policy: FleetFanPolicy, verdict: FleetFanGuardVerdict) -> FleetFanControl {
+fn fleet_fan_control_after(policy: FleetFanPolicy, lost_temperature: LostReadingAnswer, verdict: FleetFanGuardVerdict) -> FleetFanControlAfter {
   match verdict {
-    GuardHolds => policy.control
-    GuardActs { cause: GuardTripped { role: _, temperature: _ } } => fleet_fan_full_cooling
-    GuardActs { cause: GuardSensorUnreadable { role: _ } } => fleet_fan_control_without_temperature(policy: policy)
-    GuardActs { cause: GuardCeilingUnstated { role: _ } } => fleet_fan_control_without_temperature(policy: policy)
+    GuardHolds => FleetFanControlOrdered { control: policy.control }
+    GuardActs { cause: GuardTripped { role: _, temperature: _ } } => FleetFanControlOrdered { control: fleet_fan_full_cooling }
+    GuardActs { cause: GuardSensorUnreadable { role: _ } } => fleet_fan_control_without_temperature(policy: policy, lost_temperature: lost_temperature)
+    GuardActs { cause: GuardCeilingUnstated { role: _ } } => fleet_fan_control_without_temperature(policy: policy, lost_temperature: lost_temperature)
   }
 }

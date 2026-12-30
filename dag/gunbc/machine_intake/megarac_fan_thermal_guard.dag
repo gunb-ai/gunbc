@@ -161,12 +161,12 @@ fn megarac_thermal_guard_verdict(readings: std.types.List<MegaRacTempReading>, c
   }
 }
 
-fn megarac_fan_control_after(policy: product.fleet_fan_policy.FleetFanPolicy, verdict: MegaRacThermalGuardVerdict) -> product.fleet_fan_policy.FleetFanControl {
+fn megarac_fan_control_after(policy: product.fleet_fan_policy.FleetFanPolicy, lost_temperature: product.fleet_fan_policy.LostReadingAnswer, verdict: MegaRacThermalGuardVerdict) -> product.fleet_fan_policy.FleetFanControlAfter {
   match verdict {
-    MegaRacThermalGuardHolds => policy.control
-    MegaRacThermalGuardTrip { sensor: _, temperature: _ } => product.fleet_fan_policy.fleet_fan_full_cooling
-    MegaRacThermalGuardUnread { sensor: _ } => product.fleet_fan_policy.fleet_fan_control_without_temperature(policy: policy)
-    MegaRacThermalGuardCeilingUnestablished { sensor: _, model: _, read_obligation: _ } => product.fleet_fan_policy.fleet_fan_control_without_temperature(policy: policy)
+    MegaRacThermalGuardHolds => product.fleet_fan_policy.FleetFanControlOrdered { control: policy.control }
+    MegaRacThermalGuardTrip { sensor: _, temperature: _ } => product.fleet_fan_policy.FleetFanControlOrdered { control: product.fleet_fan_policy.fleet_fan_full_cooling }
+    MegaRacThermalGuardUnread { sensor: _ } => product.fleet_fan_policy.fleet_fan_control_without_temperature(policy: policy, lost_temperature: lost_temperature)
+    MegaRacThermalGuardCeilingUnestablished { sensor: _, model: _, read_obligation: _ } => product.fleet_fan_policy.fleet_fan_control_without_temperature(policy: policy, lost_temperature: lost_temperature)
   }
 }
 

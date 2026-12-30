@@ -2,7 +2,7 @@ module test.claim.fleet_fan_policy_witness
 
 
 fn held_policy() -> product.fleet_fan_policy.FleetFanPolicy {
-  product.fleet_fan_policy.FleetFanPolicy { control: product.fleet_fan_policy.HeldAtDutyFloor { floor: std.measure.percent(20) }, guard: product.fleet_fan_policy.fleet_fan_policy.guard, lost_temperature: product.fleet_fan_policy.fleet_fan_policy.lost_temperature }
+  product.fleet_fan_policy.FleetFanPolicy { control: product.fleet_fan_policy.HeldAtDutyFloor { floor: std.measure.percent(20) }, guard: product.fleet_fan_policy.fleet_fan_policy.guard }
 }
 
 fn guard_acts(v: product.fleet_fan_policy.FleetFanGuardVerdict) -> Bool {
@@ -19,9 +19,12 @@ fn duty_of(c: product.fleet_fan_policy.FleetFanControl) -> std.measure.Percent? 
   }
 }
 
-fn answering(lost_temperature: product.fleet_fan_policy.LostTemperatureResponse) -> product.fleet_fan_policy.FleetFanPolicy {
-  let held = held_policy()
-  product.fleet_fan_policy.FleetFanPolicy { control: held.control, guard: held.guard, lost_temperature: lost_temperature }
+fn answered(response: product.fleet_fan_policy.LostReadingResponse) -> product.fleet_fan_policy.LostReadingAnswer {
+  product.fleet_fan_policy.LostReadingAnswered { response: response, because: "designed", ground: std.decl_ref.decl_ref("product.fleet_fan_policy", "fleet_fan_policy") }
+}
+
+fn ordered(control: product.fleet_fan_policy.FleetFanControl) -> product.fleet_fan_policy.FleetFanControlAfter {
+  product.fleet_fan_policy.FleetFanControlOrdered { control: control }
 }
 
 fn ceiling_of(role: product.fleet_fan_policy.ThermalGuardRole) -> std.measure.Celsius? {
@@ -51,21 +54,23 @@ test fn witness_guard_trips_at_boundary_per_role() -> Bool {
     && reading_trips(role: product.fleet_fan_policy.ChassisOutlet, c: 70) && !reading_trips(role: product.fleet_fan_policy.ChassisOutlet, c: 69)
 }
 
-fn soc_reading(policy: product.fleet_fan_policy.FleetFanPolicy, reading: std.measure.Celsius?) -> product.fleet_fan_policy.FleetFanControl {
-  product.fleet_fan_policy.fleet_fan_control_after(policy: policy, verdict: product.fleet_fan_policy.fleet_fan_guard_reading(policy: policy, role: product.fleet_fan_policy.SocJunction, component_ceiling: ceiling_of(role: product.fleet_fan_policy.SocJunction), reading: reading))
+fn soc_reading(policy: product.fleet_fan_policy.FleetFanPolicy, lost_temperature: product.fleet_fan_policy.LostReadingAnswer, reading: std.measure.Celsius?) -> product.fleet_fan_policy.FleetFanControlAfter {
+  product.fleet_fan_policy.fleet_fan_control_after(policy: policy, lost_temperature: lost_temperature, verdict: product.fleet_fan_policy.fleet_fan_guard_reading(policy: policy, role: product.fleet_fan_policy.SocJunction, component_ceiling: ceiling_of(role: product.fleet_fan_policy.SocJunction), reading: reading))
 }
 
-test fn witness_a_lost_temperature_gets_the_answer_the_policy_states() -> Bool {
-  let full = answering(lost_temperature: product.fleet_fan_policy.FullCoolingAndLessHeat)
-  let own = answering(lost_temperature: product.fleet_fan_policy.KeepTheFansOwnDuty)
-  soc_reading(policy: full, reading: std.optional.Absent) == product.fleet_fan_policy.fleet_fan_full_cooling
-    && soc_reading(policy: own, reading: std.optional.Absent) == own.control
+test fn witness_a_lost_temperature_gets_the_answer_given_for_it() -> Bool {
+  let held = held_policy()
+  let ask: std.types.NonEmptyStr = "designed question"
+  soc_reading(policy: held, lost_temperature: answered(response: product.fleet_fan_policy.FullCoolingAndLessHeat), reading: std.optional.Absent) == ordered(control: product.fleet_fan_policy.fleet_fan_full_cooling)
+    && soc_reading(policy: held, lost_temperature: answered(response: product.fleet_fan_policy.KeepTheFansOwnDuty), reading: std.optional.Absent) == ordered(control: held.control)
+    && soc_reading(policy: held, lost_temperature: product.fleet_fan_policy.LostReadingNotDefined { read_obligation: ask }, reading: std.optional.Absent) == product.fleet_fan_policy.FleetFanControlNotDefined { read_obligation: ask }
 }
 
 test fn witness_only_a_reading_at_the_limit_asks_for_full_cooling() -> Bool {
-  let own = answering(lost_temperature: product.fleet_fan_policy.KeepTheFansOwnDuty)
-  soc_reading(policy: own, reading: (std.optional.Present { value: std.measure.celsius(99) })) == product.fleet_fan_policy.fleet_fan_full_cooling
-    && soc_reading(policy: own, reading: (std.optional.Present { value: std.measure.celsius(40) })) == own.control
+  let held = held_policy()
+  let own = answered(response: product.fleet_fan_policy.KeepTheFansOwnDuty)
+  soc_reading(policy: held, lost_temperature: own, reading: (std.optional.Present { value: std.measure.celsius(99) })) == ordered(control: product.fleet_fan_policy.fleet_fan_full_cooling)
+    && soc_reading(policy: held, lost_temperature: own, reading: (std.optional.Present { value: std.measure.celsius(40) })) == ordered(control: held.control)
 }
 
 fn is_bet(t: product.fleet_fan_policy.GuardTrip) -> Bool {
@@ -171,8 +176,9 @@ test fn witness_unestablished_ceiling_is_not_a_temperature_trip() -> Bool {
     gunbc.machine_intake.megarac_fan_thermal_guard.MegaRacThermalGuardUnread { sensor: _ } => false
   }
   let policy = product.fleet_fan_policy.fleet_fan_policy
-  let answer = gunbc.machine_intake.megarac_fan_thermal_guard.megarac_fan_control_after(policy: policy, verdict: gunbc.machine_intake.megarac_fan_thermal_guard.megarac_thermal_guard_verdict(readings: soc_readings(soc: 30), cpu: extdeps.cpu.ampere.altra_q8030_catalog))
-  sensor && whole && answer == product.fleet_fan_policy.fleet_fan_control_without_temperature(policy: policy)
+  let undefined = product.fleet_fan_policy.LostReadingNotDefined { read_obligation: "designed question" }
+  let answer = gunbc.machine_intake.megarac_fan_thermal_guard.megarac_fan_control_after(policy: policy, lost_temperature: undefined, verdict: gunbc.machine_intake.megarac_fan_thermal_guard.megarac_thermal_guard_verdict(readings: soc_readings(soc: 30), cpu: extdeps.cpu.ampere.altra_q8030_catalog))
+  sensor && whole && answer == product.fleet_fan_policy.FleetFanControlNotDefined { read_obligation: "designed question" }
 }
 
 fn is_present_limits(v: extdeps.cpu.types.ProcessorThermalLimits?) -> Bool {

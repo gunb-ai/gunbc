@@ -584,23 +584,32 @@ fn witness_round_fans(fans: gunbc.machine_intake.bmc_fan_observation.FanSensorOb
   }
 }
 
-fn gap_of(occasion: product.fan_policy_standing.FanControlOccasion, fans: product.fan_policy_standing.FansWithoutControl, lost_temperature: product.fleet_fan_policy.LostTemperatureResponse) -> product.fan_policy_standing.KnownSafeGap? {
-  product.fan_policy_standing.known_safe_gap(row: product.fan_policy_standing.FansWithoutControlRow { occasion: occasion, fans: fans }, lost_temperature: lost_temperature)
+fn gap_of(occasion: product.fan_policy_standing.FanControlOccasion, fans: product.fan_policy_standing.FansWithoutControl, wanted: product.fleet_fan_policy.LostReadingResponse) -> product.fan_policy_standing.KnownSafeGap? {
+  product.fan_policy_standing.known_safe_gap(row: product.fan_policy_standing.FansWithoutControlRow { occasion: occasion, fans: fans }, wanted: wanted)
 }
 
-test fn w_own_duty_is_known_safe_except_where_the_policy_asks_for_full_cooling() -> Bool {
+test fn w_own_duty_is_no_gap_unless_full_cooling_is_wanted() -> Bool {
   let own = product.fan_policy_standing.FansKeepTheirOwnDuty { evidence: designed_authority.declaration }
-  let full = product.fleet_fan_policy.FullCoolingAndLessHeat
-  let keep = product.fleet_fan_policy.KeepTheFansOwnDuty
-  all(product.fan_policy_standing.fan_control_occasions, o => gap_of(occasion: o, fans: own, lost_temperature: keep) == std.optional.Absent)
-    && filter(product.fan_policy_standing.fan_control_occasions, o => gap_of(occasion: o, fans: own, lost_temperature: full) != std.optional.Absent) == [product.fan_policy_standing.TemperatureReadingLost]
+  all(product.fan_policy_standing.fan_control_occasions, o =>
+    gap_of(occasion: o, fans: own, wanted: product.fleet_fan_policy.KeepTheFansOwnDuty) == std.optional.Absent
+      && gap_of(occasion: o, fans: own, wanted: product.fleet_fan_policy.FullCoolingAndLessHeat) != std.optional.Absent)
 }
 
-test fn w_a_board_that_drives_the_fans_is_a_gap_at_any_duty_and_full_is_right_only_for_a_lost_temperature() -> Bool {
+test fn w_a_board_that_drives_the_fans_is_right_only_at_full_duty_where_full_is_wanted() -> Bool {
   let at_full = product.fan_policy_standing.FansDrivenByTheBoard { duty: std.measure.percent(100), evidence: designed_authority.declaration }
   let lower = product.fan_policy_standing.FansDrivenByTheBoard { duty: std.measure.percent(67), evidence: designed_authority.declaration }
-  let full = product.fleet_fan_policy.FullCoolingAndLessHeat
-  filter(product.fan_policy_standing.fan_control_occasions, o => gap_of(occasion: o, fans: at_full, lost_temperature: full) == std.optional.Absent) == [product.fan_policy_standing.TemperatureReadingLost]
-    && all(product.fan_policy_standing.fan_control_occasions, o => gap_of(occasion: o, fans: lower, lost_temperature: full) != std.optional.Absent)
-    && all(product.fan_policy_standing.fan_control_occasions, o => gap_of(occasion: o, fans: at_full, lost_temperature: product.fleet_fan_policy.KeepTheFansOwnDuty) != std.optional.Absent)
+  all(product.fan_policy_standing.fan_control_occasions, o =>
+    gap_of(occasion: o, fans: at_full, wanted: product.fleet_fan_policy.FullCoolingAndLessHeat) == std.optional.Absent
+      && gap_of(occasion: o, fans: lower, wanted: product.fleet_fan_policy.FullCoolingAndLessHeat) != std.optional.Absent
+      && gap_of(occasion: o, fans: at_full, wanted: product.fleet_fan_policy.KeepTheFansOwnDuty) != std.optional.Absent)
+}
+
+test fn w_exactly_the_occasions_of_a_lost_reading_have_an_answer() -> Bool {
+  let answers = product.fleet_fan_policy.LostReadingAnswers {
+    fan_speed: product.fleet_fan_policy.LostReadingNotDefined { read_obligation: "designed speed question" },
+    temperature: product.fleet_fan_policy.LostReadingNotDefined { read_obligation: "designed temperature question" },
+  }
+  product.fan_policy_standing.answer_for_a_lost_reading(occasion: product.fan_policy_standing.FanSpeedReadingLost, answers: answers) == std.optional.Present { value: answers.fan_speed }
+    && product.fan_policy_standing.answer_for_a_lost_reading(occasion: product.fan_policy_standing.TemperatureReadingLost, answers: answers) == std.optional.Present { value: answers.temperature }
+    && all(product.fan_policy_standing.fan_control_occasions, o => product.fan_policy_standing.is_a_lost_reading(occasion: o) == (product.fan_policy_standing.answer_for_a_lost_reading(occasion: o, answers: answers) != std.optional.Absent))
 }

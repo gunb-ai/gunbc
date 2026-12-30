@@ -406,12 +406,24 @@ type KnownSafeGap
   | FullCoolingNotInForce { evidence: std.decl_ref.DeclarationRef }
   | FansNotReadYet { read_obligation: std.types.NonEmptyStr }
 
-fn full_cooling_asked_for(occasion: FanControlOccasion, lost_temperature: product.fleet_fan_policy.LostTemperatureResponse) -> Bool {
-  occasion == TemperatureReadingLost && lost_temperature == product.fleet_fan_policy.FullCoolingAndLessHeat
+fn answer_for_a_lost_reading(occasion: FanControlOccasion, answers: product.fleet_fan_policy.LostReadingAnswers) -> product.fleet_fan_policy.LostReadingAnswer? {
+  match occasion {
+    FanSpeedReadingLost => Present { value: answers.fan_speed }
+    TemperatureReadingLost => Present { value: answers.temperature }
+    PowerOnBeforeTheHostRuns => Absent
+    TemperatureInputNeverFitted => Absent
+    ControllerStops => Absent
+    ManagementControllerRestarts => Absent
+    FactoryReset => Absent
+  }
 }
 
-fn known_safe_gap(row: FansWithoutControlRow, lost_temperature: product.fleet_fan_policy.LostTemperatureResponse) -> KnownSafeGap? {
-  let full = full_cooling_asked_for(occasion: row.occasion, lost_temperature: lost_temperature)
+fn is_a_lost_reading(occasion: FanControlOccasion) -> Bool {
+  occasion == FanSpeedReadingLost || occasion == TemperatureReadingLost
+}
+
+fn known_safe_gap(row: FansWithoutControlRow, wanted: product.fleet_fan_policy.LostReadingResponse) -> KnownSafeGap? {
+  let full = wanted == product.fleet_fan_policy.FullCoolingAndLessHeat
   match row.fans {
     FansWithoutControlUnread { read_obligation: o } => Present { value: FansNotReadYet { read_obligation: o } }
     FansKeepTheirOwnDuty { evidence: e } => if full { Present { value: FullCoolingNotInForce { evidence: e } } } else { Absent }

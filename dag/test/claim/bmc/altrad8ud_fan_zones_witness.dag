@@ -48,11 +48,21 @@ fn zone_keeps_its_own_duty(zone: extdeps.bmc.pid_control_program.ProgramZone) ->
     })
 }
 
+data both_own_duty: gunbc.bmc.altrad8ud_fan_program.GroupsLostReading = gunbc.bmc.altrad8ud_fan_program.GroupsLostReading {
+  cpu: product.fleet_fan_policy.KeepTheFansOwnDuty,
+  chassis: product.fleet_fan_policy.KeepTheFansOwnDuty,
+}
+
 fn designed(cpu: std.nat.Nat, chassis_headers: std.types.List<std.types.NonEmptyStr>, chassis: std.measure.Percent?) -> std.types.List<extdeps.bmc.pid_control_program.BmcFanControlProgram> {
+  designed_answering(cpu: cpu, chassis_headers: chassis_headers, chassis: chassis, lost_reading: both_own_duty)
+}
+
+fn designed_answering(cpu: std.nat.Nat, chassis_headers: std.types.List<std.types.NonEmptyStr>, chassis: std.measure.Percent?, lost_reading: gunbc.bmc.altrad8ud_fan_program.GroupsLostReading) -> std.types.List<extdeps.bmc.pid_control_program.BmcFanControlProgram> {
   decoded(document: std.optional.Present { value: gunbc.bmc.altrad8ud_fan_program.altrad8ud_fan_program_document(
     program: gunbc.bmc.altrad8ud_fan_program.altrad8ud_fleet_fan_program,
     dimms: ["A1", "E1"],
     duties: gunbc.fleet.fleet_fan_tier_policy.FanGroupDuties { cpu_headers: ["FAN1"], cpu: std.measure.percent(count: cpu), chassis_headers: chassis_headers, chassis: chassis },
+    lost_reading: lost_reading,
     soc_full_at: std.measure.celsius(count: 105),
   ) })
 }
@@ -62,6 +72,26 @@ test fn w_every_zone_of_a_program_fails_to_its_own_duty() -> Bool {
   count(programs) == 1 && all(programs, p =>
     count(p.zones) == 2 && all(p.zones, z => zone_keeps_its_own_duty(zone: z))
       && (map(p.zones, z => std.decimal.exact_decimal_wire(d: z.failsafe_output.magnitude)) == ["22", "46"]))
+}
+
+test fn w_a_group_answered_with_full_cooling_fails_to_full_and_the_other_group_does_not() -> Bool {
+  let programs = designed_answering(
+    cpu: 22,
+    chassis_headers: ["FAN2", "FAN4"],
+    chassis: std.optional.Present { value: std.measure.percent(count: 46) },
+    lost_reading: gunbc.bmc.altrad8ud_fan_program.GroupsLostReading { cpu: product.fleet_fan_policy.KeepTheFansOwnDuty, chassis: product.fleet_fan_policy.FullCoolingAndLessHeat },
+  )
+  count(programs) == 1 && all(programs, p => map(p.zones, z => std.decimal.exact_decimal_wire(d: z.failsafe_output.magnitude)) == ["22", "100"])
+}
+
+test fn w_a_machine_whose_fans_have_no_answer_gets_no_program() -> Bool {
+  let bobo = gunbc.fleet.fleet_host_identity.operator_host_021171
+  match gunbc.fleet.fleet_fan_tier_policy.host_fan_group_duties(host: bobo) {
+    std.optional.Absent => false
+    std.optional.Present { value: duties } =>
+      gunbc.bmc.altrad8ud_fan_program.groups_lost_reading(host: bobo, duties: duties, rows: gunbc.fleet.fleet_fan_lost_readings.lost_reading_rows) == std.optional.Present { value: both_own_duty }
+        && gunbc.bmc.altrad8ud_fan_program.groups_lost_reading(host: bobo, duties: duties, rows: []) == std.optional.Absent
+  }
 }
 
 fn driven_headers(program: extdeps.bmc.pid_control_program.BmcFanControlProgram) -> std.types.List<std.types.NonEmptyStr> {
