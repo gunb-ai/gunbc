@@ -12,6 +12,7 @@ data figures: product.part_power_rule.RuleFigures = product.part_power_rule.Rule
   margin: 5,
   share_of_a_borrowed_figure: std.measure.percent(count: 80),
   worth_changing: std.measure.percent(count: 10),
+  fan_law: product.part_power_rule.ShedsWithTheRootOfTheSpeed,
 }
 
 fn window(draw: std.nat.Nat, degrees: std.nat.Nat, fan: product.part_power_rule.FanReading, standing: product.part_power_rule.WindowStanding) -> product.part_power_rule.PartReading? {
@@ -135,9 +136,10 @@ fn limit_with_a_fan(fan: product.part_power_rule.FanReading, degrees: std.nat.Na
 }
 
 test fn a_fan_holds_a_reserve_only_if_it_was_read_below_full_speed_on_a_part_below_its_target() -> Bool {
+  let quarter = product.part_power_rule.FanTurnedAtMost { share: std.measure.percent(count: 25) }
   let half = product.part_power_rule.FanTurnedAtMost { share: std.measure.percent(count: 50) }
   let full = product.part_power_rule.FanTurnedAtMost { share: std.measure.percent(count: 100) }
-  limit_with_a_fan(fan: half, degrees: 75) == 150
+  limit_with_a_fan(fan: half, degrees: 75) == 141 && limit_with_a_fan(fan: quarter, degrees: 75) == 150
     && limit_with_a_fan(fan: product.part_power_rule.FanNotRead, degrees: 75) == 100
     && limit_with_a_fan(fan: full, degrees: 75) == 100
     && limit_with_a_fan(fan: half, degrees: 80) == 89
@@ -171,4 +173,13 @@ fn limit_from(today: std.nat.Nat, sheds_at_80_degrees: std.nat.Nat) -> std.nat.N
 
 test fn a_small_difference_keeps_todays_limit_only_between_the_lowest_and_the_highest() -> Bool {
   limit_from(today: 140, sheds_at_80_degrees: 160) == 140 && limit_from(today: 158, sheds_at_80_degrees: 160) == 150 && limit_from(today: 95, sheds_at_80_degrees: 100) == 100
+}
+
+test fn a_fan_below_full_speed_counts_for_nothing_under_the_law_that_says_so() -> Bool {
+  let part = a_part_with(name: "blown", cooled_as: "alone", reading: window(draw: 90, degrees: 75, fan: product.part_power_rule.FanTurnedAtMost { share: std.measure.percent(count: 50) }, standing: product.part_power_rule.WindowCounts), cooler: product.part_power_rule.NoCoolerFigure, at_rest: 0, today: 150)
+  let strict = product.part_power_rule.RuleFigures { air: figures.air, margin: figures.margin, share_of_a_borrowed_figure: figures.share_of_a_borrowed_figure, worth_changing: figures.worth_changing, fan_law: product.part_power_rule.ShedsTheSameAtAnySpeed }
+  match product.part_power_rule.heat_allowance(part: part, recorded: [], figures: strict) {
+    std.optional.Present { value: a } => std.measure.milliwatt_count(w: a.watts) == 100000
+    std.optional.Absent => false
+  }
 }

@@ -51,6 +51,33 @@ fn estimated_resistance(e: CoolerResistanceEstimate) -> std.measure.MillikelvinP
   }
 }
 
+fn fan_said(fan: CoolerFanDuring) -> String {
+  match fan {
+    FanTurned { speed: r } => join(["turning at ", std.nat.nat_to_decimal_string(value: std.measure.rpm_count(r: r)), " rpm"], "")
+    FanHeldAt { duty: d } => join(["held at ", std.nat.nat_to_decimal_string(value: std.measure.percent_count(p: d)), " %"], "")
+  }
+}
+
+fn windows_on(windows: std.types.List<CoolerTemperatureWindow>, host: product.host_identity.HostIdentity) -> std.types.List<CoolerTemperatureWindow> {
+  filter(windows, w => product.host_identity.host_identity_eq(a: w.host, b: host))
+}
+
+fn estimate_holds_while(e: CoolerResistanceEstimate, host: product.host_identity.HostIdentity) -> std.types.NonEmptyStr? {
+  match at_most_work(windows: e.windows) {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: used } => {
+      let last_here = at_most_work(windows: windows_on(windows: e.windows, host: host))
+      std.optional.Present { value: join([
+        "what the cooler of its processor sheds is an estimate from ", used.host as String, " with the cooler's fan ", fan_said(fan: used.fan),
+        match last_here {
+          std.optional.Absent => "; its own cooler was not read"
+          std.optional.Present { value: here } => if product.host_identity.host_identity_eq(a: used.host, b: host) { "" } else { concat("; its own was read with the fan ", fan_said(fan: here.fan)) }
+        },
+      ], "") as std.types.NonEmptyStr }
+    }
+  }
+}
+
 type HostCoolerCandidates
   = CoolerInstalled { source: CoolerLawSource }
   | CoolerInferredFromFanSpeed { source: CoolerLawSource, fan_readings: std.types.NonEmptyStr, read_obligation: std.types.NonEmptyStr }

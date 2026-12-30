@@ -10,7 +10,7 @@ fn row(cells: std.types.List<String>) -> String { join(["| ", join(cells, " | ")
 fn basis_text(a: product.part_power_rule.HeatAllowance) -> String {
   match a.basis {
     product.part_power_rule.HeatRead => join(["read: sheds ", watts(w: a.watts)], "")
-    product.part_power_rule.HeatReadWithFanInReserve => join(["read: sheds at least ", watts(w: a.watts), ", its fan was not needed in full"], "")
+    product.part_power_rule.HeatReadWithFanInReserve => join(["read with its fan below full speed: sheds ", watts(w: a.watts), " with the fan in full, by estimate"], "")
     product.part_power_rule.HeatRatedByTheMaker => join(["cooler's rating, less a fifth: ", watts(w: a.watts)], "")
     product.part_power_rule.HeatEstimatedForTheCooler => join(["estimate for its cooler: ", watts(w: a.watts)], "")
     product.part_power_rule.HeatEstimated { from: f } => join(["estimate: sheds ", watts(w: a.watts), ", from ", join(f, ", ")], "")
@@ -41,6 +41,18 @@ fn card_clock_text(c: gunbc.fleet.circuit_power_plan.PlannedCard) -> String {
   }
 }
 
+fn limit_change_text(part: product.part_power_rule.Part, to: std.measure.Milliwatt) -> String {
+  if std.measure.milliwatt_count(w: part.today) == std.measure.milliwatt_count(w: to) { "none in mixed work" } else {
+    match product.part_power_rule.clock_within(curve: part.curve, draw: part.today) {
+      std.optional.Absent => "not told by the curve"
+      std.optional.Present { value: before } => match product.part_power_rule.clock_within(curve: part.curve, draw: to) {
+        std.optional.Absent => "not told by the curve"
+        std.optional.Present { value: after } => join(["the clock in dense work goes from ", per_cent(p: std.measure.permille_count(p: before)), " to ", per_cent(p: std.measure.permille_count(p: after)), " of the rated one"], "")
+      }
+    }
+  }
+}
+
 fn limited_by(c: gunbc.fleet.circuit_power_plan.PlannedCard) -> String {
   let limit = std.measure.milliwatt_count(w: c.work.limit)
   if std.measure.permille_count(p: c.work.at_work) < 1000 {
@@ -66,7 +78,7 @@ fn card_row(m: gunbc.fleet.circuit_power_plan.PlannedMachine, c: gunbc.fleet.cir
     if same { concat(watts(w: c.work.limit), ", as today") } else { watts(w: c.work.limit) },
     card_clock_text(c: c),
     per_cent(p: share),
-    if share < 1000 { join([if same { "none in mixed work; " } else { "" }, "-", per_cent(p: std.nat.nat_saturating_sub(a: 1000, b: share)), " in nonstop dense work"], "") } else { if same { "none" } else { "not told by the curve" } },
+    if share < 1000 { join([limit_change_text(part: part, to: c.work.limit), "; -", per_cent(p: std.nat.nat_saturating_sub(a: 1000, b: share)), " in nonstop dense work"], "") } else { if same { "none" } else { limit_change_text(part: part, to: c.work.limit) } },
     limited_by(c: c),
     rest_text(part: part),
     allowance_text(a: c.allowance),

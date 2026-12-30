@@ -474,7 +474,15 @@ fn watts_forecast_on(p: CircuitPlan) -> ForecastWattsLeft? {
   }
 }
 
+fn said_or_nothing(c: std.types.NonEmptyStr?) -> std.types.List<std.types.NonEmptyStr> {
+  match c { std.optional.Present { value: x } => [x]  std.optional.Absent => [] as std.types.List<std.types.NonEmptyStr> }
+}
+
 fn processor_conditions(processor: gunbc.fleet.power_rule_parts.ProcessorPart) -> std.types.List<std.types.NonEmptyStr> {
+  concat(design_power_conditions(processor: processor), said_or_nothing(c: processor.cooling_holds_while))
+}
+
+fn design_power_conditions(processor: gunbc.fleet.power_rule_parts.ProcessorPart) -> std.types.List<std.types.NonEmptyStr> {
   match extdeps.external_authority.cited_figure_read_obligation(standing: processor.design_power) {
     std.optional.Absent => [] as std.types.List<std.types.NonEmptyStr>
     std.optional.Present { value: o } => [join(["the ", watts_text(w: processor.part.curve.rated), " of its processor (", processor.part.name, ") are not cited to the maker: ", o as String], "") as std.types.NonEmptyStr]

@@ -86,8 +86,14 @@ fn counts(r: product.part_power_rule.PartReading) -> Bool {
   match r.standing { product.part_power_rule.WindowCounts => true  product.part_power_rule.WindowSetAside { because: _ } => false }
 }
 
+fn tells_the_fan(r: product.part_power_rule.PartReading) -> Bool {
+  match r.fan { product.part_power_rule.FanNotRead => false  product.part_power_rule.FanTurnedAtMost { share: _ } => true }
+}
+
 fn before(a: product.part_power_rule.PartReading, b: product.part_power_rule.PartReading) -> Bool {
-  if counts(r: a) == counts(r: b) { std.measure.milliwatt_count(w: a.mean_draw) >= std.measure.milliwatt_count(w: b.mean_draw) } else { counts(r: a) }
+  if counts(r: a) != counts(r: b) { counts(r: a) } else {
+    if tells_the_fan(r: a) != tells_the_fan(r: b) { tells_the_fan(r: a) } else { std.measure.milliwatt_count(w: a.mean_draw) >= std.measure.milliwatt_count(w: b.mean_draw) }
+  }
 }
 
 fn reading_at_most_work(recorded: std.types.List<RecordedMachine>, part: String) -> product.part_power_rule.PartReading? {

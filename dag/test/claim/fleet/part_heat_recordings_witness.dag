@@ -3,7 +3,7 @@ module test.claim.fleet.part_heat_recordings_witness
 
 data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
-data two_windows: String = "# a comment\nfitted,a machine,board-1 board-2,a source\nmean,a machine,2026-12-27T22:00Z,board-1,90000,700,55,counts\nmean,a machine,2026-12-27T22:10Z,board-1,120000,650,,its thirds differ by 40 %\nmean,a machine,2026-12-27T22:00Z,board-2,12000,450,,\nrest,a machine,board-1,18000,40 readings at 0 % busy\nrest,another machine,board-1,50000,40 readings at 0 % busy\n"
+data two_windows: String = "# a comment\nfitted,a machine,board-1 board-2,a source\nmean,a machine,2026-12-27T22:00Z,board-1,90000,700,55,counts\nmean,a machine,2026-12-27T22:10Z,board-1,120000,650,,its thirds differ by 40 %\nmean,a machine,2026-12-27T22:00Z,board-2,12000,450,,\nrest,a machine,board-1,18000,40 readings at 0 % busy\nrest,another machine,board-1,50000,40 readings at 0 % busy\n\nmean,a machine,2026-12-27T22:00Z,board-3,60000,700,55,counts\nmean,a machine,2026-12-27T22:10Z,board-3,90000,700,,counts\nmean,a machine,2026-12-27T22:20Z,board-3,70000,700,50,counts"
 
 fn read() -> std.types.List<gunbc.fleet.part_heat_recordings.RecordedMachine> { gunbc.fleet.part_heat_recordings.recorded_machines_of(text: two_windows) }
 
@@ -23,6 +23,8 @@ fn chosen(part: String) -> String {
 }
 
 test fn a_window_that_counts_comes_before_a_warmer_one_that_was_set_aside() -> Bool { chosen(part: "board-1") == "90000 mW, fan 55 %, " }
+
+test fn a_window_that_tells_the_fan_comes_before_one_with_more_work_that_does_not() -> Bool { chosen(part: "board-3") == "70000 mW, fan 50 %, " }
 
 test fn a_window_whose_standing_was_not_written_down_does_not_count() -> Bool { chosen(part: "board-2") == "12000 mW, fan 0 %, the recording does not say whether this window counts" }
 

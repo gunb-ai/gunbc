@@ -108,3 +108,24 @@ test fn a_card_known_to_be_fitted_but_without_an_identity_keeps_its_machine_from
   missing_on(host: butch, constraints: made_up_cards_on(host: butch)) == ["2 x made-up card fitted without an identity, so no model and no limits: read serial and UUID"]
     && missing_on(host: butch, constraints: made_up_cards_on(host: test.fixture.power_machine.host_b())).length() == 0
 }
+
+fn processor_cooling_said(host: product.host_identity.HostIdentity) -> String {
+  match gunbc.fleet.power_rule_parts.processor_part(host: host) {
+    std.optional.Absent => "no processor"
+    std.optional.Present { value: p } => join(map(gunbc.fleet.circuit_power_plan.processor_conditions(processor: p), c => c as String), "\n")
+  }
+}
+
+test fn a_machine_whose_cooler_is_estimated_says_with_which_fan_and_a_rated_cooler_says_nothing() -> Bool {
+  let read_here = processor_cooling_said(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318)
+  let read_elsewhere = processor_cooling_said(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9)
+  contains(read_here, "with the cooler's fan held at 100 %") && !contains(read_here, "its own was read")
+    && contains(read_elsewhere, "with the cooler's fan held at 100 %; its own was read with the fan turning at 800 rpm")
+    && !contains(processor_cooling_said(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a), "is an estimate from")
+}
+
+test fn a_lower_card_limit_names_the_clock_it_costs() -> Bool {
+  let part = test.fixture.power_machine.a_card(name: "a card", reading: test.fixture.power_machine.cool()).part
+  gunbc.fleet.circuit_power_table.limit_change_text(part: part, to: part.today) == "none in mixed work"
+    && contains(gunbc.fleet.circuit_power_table.limit_change_text(part: part, to: std.measure.milliwatt(count: std.measure.milliwatt_count(w: part.today) * 9 / 10)), "the clock in dense work goes from ")
+}

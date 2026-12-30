@@ -131,11 +131,14 @@ type Part {
   today: std.measure.Milliwatt
 }
 
+type FanLaw = ShedsTheSameAtAnySpeed | ShedsWithTheRootOfTheSpeed
+
 type RuleFigures {
   air: std.measure.Celsius
   margin: std.nat.Nat
   share_of_a_borrowed_figure: std.measure.Percent
   worth_changing: std.measure.Percent
+  fan_law: FanLaw
 }
 
 type AllowanceBasis
@@ -158,13 +161,29 @@ fn fan_in_reserve(reading: PartReading, room: HeatRoom) -> Bool {
   }
 }
 
+fn root_of_share(share: std.measure.Percent) -> std.nat.Nat {
+  largest_permille(fits: fn(x) { x * x <= std.measure.percent_count(p: share) * 10000 })
+}
+
+fn with_the_fan_in_full(read: std.measure.MillikelvinPerWatt, reading: PartReading, room: HeatRoom, law: FanLaw) -> std.measure.MillikelvinPerWatt {
+  if !fan_in_reserve(reading: reading, room: room) { read } else {
+    match reading.fan {
+      FanNotRead => read
+      FanTurnedAtMost { share: s } => match law {
+        ShedsTheSameAtAnySpeed => read
+        ShedsWithTheRootOfTheSpeed => std.measure.millikelvin_per_watt(count: std.nat.nat_ceil_div_by_succ(a: std.measure.millikelvin_per_watt_count(r: read) * (root_of_share(share: s) + 1), divisor_prev: 999))
+      }
+    }
+  }
+}
+
 fn read_allowance(part: Part, reading: PartReading, figures: RuleFigures) -> HeatAllowance? {
   let room = room_of(part: part, figures: figures)
   match reading.standing {
     WindowSetAside { because: _ } => std.optional.Absent
     WindowCounts => match degrees_per_watt(reading: reading, air: figures.air) {
       std.optional.Absent => std.optional.Absent
-      std.optional.Present { value: r } => match heat_shed(resistance: r, room: room) {
+      std.optional.Present { value: r } => match heat_shed(resistance: with_the_fan_in_full(read: r, reading: reading, room: room, law: figures.fan_law), room: room) {
         std.optional.Absent => std.optional.Absent
         std.optional.Present { value: shed } => std.optional.Present { value: HeatAllowance {
           watts: smaller(a: shed, b: part.curve.rated),
@@ -245,7 +264,7 @@ fn todays_limit_may_stay(part: Part, wanted: std.measure.Milliwatt, may_draw: st
 
 fn work_of(part: Part, allowance: HeatAllowance, figures: RuleFigures) -> PartWork? {
   let may_draw = match allowance.basis {
-    HeatReadWithFanInReserve => larger(a: allowance.watts, b: part.highest_limit)
+    HeatReadWithFanInReserve => allowance.watts
     HeatRead => allowance.watts
     HeatRatedByTheMaker => allowance.watts
     HeatEstimatedForTheCooler => allowance.watts

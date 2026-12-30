@@ -55,6 +55,7 @@ type ProcessorPart {
   threads: std.nat.Nat
   on_record: std.measure.Hertz?
   boost: CpuBoostSwitch
+  cooling_holds_while: std.types.NonEmptyStr?
 }
 
 type Recorded { machines: std.types.List<gunbc.fleet.part_heat_recordings.RecordedMachine>, peaks: std.types.List<gunbc.fleet.card_peak_recordings.RecordedPeak> }
@@ -139,13 +140,14 @@ fn card_part(host: product.host_identity.HostIdentity, board: product.placement_
   }
 }
 
-fn processor_part_of(watts: std.measure.Watt, design_power: extdeps.external_authority.CitedFigureStanding, clock: std.measure.Hertz, threads: std.nat.Nat, name: String, on_record: std.measure.Hertz?, boost: CpuBoostSwitch, cooler: product.part_power_rule.CoolerFigure) -> ProcessorPart {
+fn processor_part_of(watts: std.measure.Watt, design_power: extdeps.external_authority.CitedFigureStanding, clock: std.measure.Hertz, threads: std.nat.Nat, name: String, on_record: std.measure.Hertz?, boost: CpuBoostSwitch, cooler: product.part_power_rule.CoolerFigure, cooling_holds_while: std.types.NonEmptyStr?) -> ProcessorPart {
   let rated = mw_of(w: watts)
   ProcessorPart {
     design_power: design_power,
     threads: threads,
     on_record: on_record,
     boost: boost,
+    cooling_holds_while: cooling_holds_while,
     part: product.part_power_rule.Part {
       name: name,
       cooled_as: concat("processor ", name),
@@ -176,6 +178,16 @@ fn cooler_figure(cooler: gunbc.fleet.fleet_cpu_cooling_subject.HostCoolerCandida
   }
 }
 
+fn cooler_condition(cooler: gunbc.fleet.fleet_cpu_cooling_subject.HostCoolerCandidates, host: product.host_identity.HostIdentity) -> std.types.NonEmptyStr? {
+  match gunbc.fleet.fleet_cpu_cooling_subject.candidate_sources(cooler: cooler).first() {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: s } => match s {
+      gunbc.fleet.fleet_cpu_cooling_subject.CoolerResistanceEstimated { cooler_model: _, fan: _, fan_count: _, estimate: e, read_obligation: _ } => gunbc.fleet.fleet_cpu_cooling_subject.estimate_holds_while(e: e, host: host)
+      _ => std.optional.Absent
+    }
+  }
+}
+
 fn boost_switch_of(cpu: extdeps.cpu.types.CpuModelCatalogRow) -> CpuBoostSwitch {
   match cpu.architecture {
     extdeps.toolchain.types.X86_64 => BoostSwitchedOff
@@ -187,7 +199,7 @@ fn processor_part(host: product.host_identity.HostIdentity) -> ProcessorPart? {
   let on_record = gunbc.fleet.cpu_freq_cap_boot_state.host_clock_ceiling(host: host)
   let listed = match gunbc.fleet.fleet_cpu_cooling_subject.cooling_subject_for(host: host) {
     std.optional.Present { value: s } => match s.processor {
-      gunbc.fleet.fleet_cpu_cooling_subject.ProcessorKnown { cpu: c } => std.optional.Present { value: processor_part_of(watts: c.tdp_watts, design_power: c.tdp_standing, clock: c.nominal_sustained_per_thread_hz, threads: std.measure.hardware_thread_count_value(c.threads), name: c.model_number as String, on_record: on_record, boost: boost_switch_of(cpu: c), cooler: cooler_figure(cooler: s.cooler)) }
+      gunbc.fleet.fleet_cpu_cooling_subject.ProcessorKnown { cpu: c } => std.optional.Present { value: processor_part_of(watts: c.tdp_watts, design_power: c.tdp_standing, clock: c.nominal_sustained_per_thread_hz, threads: std.measure.hardware_thread_count_value(c.threads), name: c.model_number as String, on_record: on_record, boost: boost_switch_of(cpu: c), cooler: cooler_figure(cooler: s.cooler), cooling_holds_while: cooler_condition(cooler: s.cooler, host: host)) }
       gunbc.fleet.fleet_cpu_cooling_subject.ProcessorUnread { read_obligation: _ } => std.optional.Absent
     }
     std.optional.Absent => std.optional.Absent
@@ -196,7 +208,7 @@ fn processor_part(host: product.host_identity.HostIdentity) -> ProcessorPart? {
     std.optional.Present { value: p } => std.optional.Present { value: p }
     std.optional.Absent => match filter(processors_without_a_catalogue_row, r => product.host_identity.host_identity_eq(a: r.host, b: host)).first() {
       std.optional.Absent => std.optional.Absent
-      std.optional.Present { value: r } => std.optional.Present { value: processor_part_of(watts: std.measure.watt(count: r.sockets * std.measure.watt_count(w: r.watts)), design_power: r.design_power, clock: r.clock, threads: r.threads, name: r.model as String, on_record: on_record, boost: BoostSwitchedOff, cooler: product.part_power_rule.MakerRates { watts: std.measure.milliwatt(count: r.sockets * std.measure.watt_count(w: r.cooler) * 1000) }) }
+      std.optional.Present { value: r } => std.optional.Present { value: processor_part_of(watts: std.measure.watt(count: r.sockets * std.measure.watt_count(w: r.watts)), design_power: r.design_power, clock: r.clock, threads: r.threads, name: r.model as String, on_record: on_record, boost: BoostSwitchedOff, cooler: product.part_power_rule.MakerRates { watts: std.measure.milliwatt(count: r.sockets * std.measure.watt_count(w: r.cooler) * 1000) }, cooling_holds_while: std.optional.Absent) }
     }
   }
 }
