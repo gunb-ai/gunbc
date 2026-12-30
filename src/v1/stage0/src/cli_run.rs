@@ -10895,24 +10895,31 @@ impl RemoteVerb {
     };
 }
 
-/// Run each operand on a remote-build serving host in-process, pinned to `host` when one is named.
-/// There is no local fallback (operator ruling 2026-12-20): when the remote client cannot be asked,
-/// the request refuses with status 2, a typed cause and its receipt, and nothing runs here.
+/// Send the invocation's operands to a remote-build serving host in-process as ONE request, pinned
+/// to `host` when one is named; the remote client decides what the operands mean for the verb
+/// (`gunbc.compute.remote_build_client` `remote_build_operator_cli_dispatch`). There is no local
+/// fallback (operator ruling 2026-12-20): when the remote client cannot be asked, the request
+/// refuses with status 2, a typed cause and its receipt, and nothing runs here.
 fn run_remotely(verb: RemoteVerb, operands: &[String], host: &str) -> RunVerdict {
     eprintln!(
         "gunbc {}: attempting remote execution by default; receipts in .gunbc-remote-receipts/. {}.",
         verb.operation, verb.runs_here
     );
-    match remote_client_slots::try_remote_dag_operations(verb.operation, operands, host) {
+    let request = operands.join(remote_client_slots::REMOTE_TARGET_SEPARATOR);
+    match remote_client_slots::try_remote_dag_operations(
+        verb.operation,
+        std::slice::from_ref(&request),
+        host,
+    ) {
         Ok(status) => RunVerdict {
             status,
             message: None,
         },
-        Err((operand, cause)) => RunVerdict {
+        Err((_, cause)) => RunVerdict {
             status: 2,
             message: Some(remote_client_unavailable_message(
                 verb,
-                operand,
+                &operands.join(" "),
                 &cause,
                 write_remote_client_unavailable_receipt(&cause),
             )),

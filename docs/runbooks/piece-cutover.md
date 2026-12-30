@@ -28,11 +28,11 @@ The lab judges finished pieces itself. A timer runs one pass at a time from curr
    `since` covers every merge still to be judged. `exempt` holds PR numbers with exact heads that are not judged. `backlog` holds piece lines the operator confirmed for older PRs, with number and head.
 3. The recording trial below has passed.
 4. The operator has approved turning it on.
-5. Every instance other than the lab that writes the event log runs a release with this mode, read from its `/readyz`.
+5. Before the lab is updated: every other instance that writes the event log runs a release with this mode. Its `/healthz` must name the intended revision; `/readyz` describes the snapshot it serves.
 
 ## What reaches the operator
 
-A piece ends as "cannot tell" when it names an approval or its evidence leaves the question open. Its page then offers the operator, and nobody else, three answers: accept it with a note, send it back with a reason, or have it checked again.
+A piece ends as "cannot tell" when it names an approval or its evidence leaves the question open. Its page then offers the operator, and nobody else, three answers: accept it with a note, send it back with a reason, or have it checked again. Each answer holds for what the page showed: if the piece changed since, reload it and decide again. `gunbc.roadmap.piece_switch.notes_admitted` turns the first answer on; an instance offers it once it runs a release that has it on.
 
 ## Recording trial
 

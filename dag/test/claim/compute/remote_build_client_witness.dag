@@ -449,9 +449,9 @@ test fn the_client_clis_are_callable_with_only_their_required_args() -> Bool {
 
 test fn the_remote_verb_offers_compile_and_test_only() -> Bool {
   let nowhere = "/nonexistent.remote-build-client-cli-witness"
-  let compile = gunbc.compute.remote_build_client.remote_build_operator_cli_dispatch(operation: "compile", target: "not-a-dag-entry.dag", receipt_path: nowhere, identity_file: "", host: "", isolation: "", wait_bound: "")
-  let gate = gunbc.compute.remote_build_client.remote_build_operator_cli_dispatch(operation: "gate", target: "//gunbc/instruments:self-host", receipt_path: nowhere, identity_file: "", host: "", isolation: "", wait_bound: "")
-  let unknown = gunbc.compute.remote_build_client.remote_build_operator_cli_dispatch(operation: "deploy", target: "dag/x.dag", receipt_path: nowhere, identity_file: "", host: "", isolation: "", wait_bound: "")
+  let compile = gunbc.compute.remote_build_client.remote_build_operator_cli_dispatch(operation: "compile", targets: "not-a-dag-entry.dag", receipt_path: nowhere, identity_file: "", host: "", isolation: "", wait_bound: "")
+  let gate = gunbc.compute.remote_build_client.remote_build_operator_cli_dispatch(operation: "gate", targets: "//gunbc/instruments:self-host", receipt_path: nowhere, identity_file: "", host: "", isolation: "", wait_bound: "")
+  let unknown = gunbc.compute.remote_build_client.remote_build_operator_cli_dispatch(operation: "deploy", targets: "dag/x.dag", receipt_path: nowhere, identity_file: "", host: "", isolation: "", wait_bound: "")
   match compile {
     std.process.ExitFailure { code: 2, reason: r } => std.algebra.string_contains(s: r, pattern: "gunbc compile: entry must be a .dag file under dag/")
     std.process.ExitFailure { code: _, reason: _ } => false
@@ -467,6 +467,15 @@ test fn the_remote_verb_offers_compile_and_test_only() -> Bool {
       std.process.ExitFailure { code: _, reason: _ } => false
       std.process.ExitSuccess => false
     }
+}
+
+test fn a_compile_request_names_one_entry_and_two_entries_refuse_before_any_effect() -> Bool {
+  let nowhere = "/nonexistent.remote-build-client-cli-witness"
+  match gunbc.compute.remote_build_client.remote_build_operator_cli_dispatch(operation: "compile", targets: "dag/a.dag\ndag/b.dag", receipt_path: nowhere, identity_file: "", host: "", isolation: "no-such-isolation", wait_bound: "") {
+    std.process.ExitFailure { code: 2, reason: r } => r == "remote-build client: compile takes one entry per request, and was given 2"
+    std.process.ExitFailure { code: _, reason: _ } => false
+    std.process.ExitSuccess => false
+  }
 }
 
 test fn a_refusal_before_sending_has_a_not_sent_receipt() -> Bool {
