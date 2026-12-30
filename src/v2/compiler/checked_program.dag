@@ -303,10 +303,21 @@ fn grounded_program_gap_state(seen: std.types.Map<v2.std.node.Hash, v2.std.node.
   v2.compiler.checked_program.GroundingGapState { seen: seen, gap: std.optional.Present { value: v2.compiler.checked_program.grounded_program_gap_diagnostic(reason: reason, n: n) } }
 }
 
+fn grounded_program_gap_anchor(n: v2.std.node.Node) -> v2.std.node.Node {
+  match n.occurrence_id {
+    std.occurrence_identity.OccurrenceProjected { id: _, caused_by: _ } =>
+      match std.occurrence_identity.authored_occurrence_of(identity: n.occurrence_id) {
+        std.optional.Present { value: id } => v2.std.node.node_with_occurrence_id(kind: n.kind, children: n.children, occurrence_id: std.occurrence_identity.OccurrenceMinted { id: id })
+        std.optional.Absent => n
+      }
+    _ => n
+  }
+}
+
 fn grounded_program_gap_diagnostic(reason: v2.std.node.Symbol, n: v2.std.node.Node) -> v2.std.diagnostic.Diagnostic {
   v2.std.diagnostic.Diagnostic {
     reason: reason,
-    at: v2.std.diagnostic.node_locus(node: n),
+    at: v2.std.diagnostic.node_locus(node: v2.compiler.checked_program.grounded_program_gap_anchor(n: n)),
     correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.UserInputBoundary }
   }
 }
