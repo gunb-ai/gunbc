@@ -5,6 +5,16 @@ data served_mac: extdeps.network.mac.Eui48Address = extdeps.network.mac.mac_addr
 
 data content_decided_at: std.types.EpochMs = test.claim.fleet.site_pxe_edge_converge_witness.witness_decision_at
 
+data expected_seed_dir: String = "/srv/gunbc-site-pxe-edge/http/seed/9c-6b-00-e7-ca-61"
+
+data expected_grub_path: String = "/srv/gunbc-site-pxe-edge/tftp/grub/install/9c:6b:00:e7:ca:61.cfg"
+
+data expected_instance_line: String = "instance-id: iid-9c-6b-00-e7-ca-61"
+
+data expected_linux_line: String = "  linux /vmlinuz ip=dhcp cloud-config-url=/dev/null url=http://192.168.1.196:8080/iso/ubuntu-24.04.3-live-server-amd64.iso autoinstall \"ds=nocloud-net;s=http://192.168.1.196:8080/seed/9c-6b-00-e7-ca-61/\" ---"
+
+data expected_initrd_line: String = "  initrd /initrd"
+
 fn fleet_key_lines() -> std.types.List<String> {
   map(gunbc.fleet.fleet_ssh_access.fleet_authorized_keys, k => extdeps.ssh.keys.ssh_public_key_canonical_line(k: k))
 }
@@ -63,11 +73,18 @@ fn file_with_suffix(files: std.types.List<gunbc.fleet.site_pxe_edge_converge.Sit
   }
 }
 
+fn file_at_path(files: std.types.List<gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeFile>, path: String) -> gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeFile? {
+  match first(filter(files, f => (f.path as String) == path)) {
+    std.optional.Present { value: f } => std.optional.Present { value: f }
+    std.optional.Absent => std.optional.Absent
+  }
+}
+
 fn contains_all(text: String, lines: std.types.List<String>) -> Bool {
   count(filter(lines, l => std.algebra.string_contains(s: text, pattern: l))) == count(lines)
 }
 
-fn between(text: String, start: String, end: String) -> std.types.Optional<String> {
+fn between(text: String, start: String, end: String) -> std.optional.Optional<String> {
   match std.algebra.list_at_optional(xs: split(s: text, delimiter: start), index: 1) {
     std.optional.Absent => std.optional.Absent
     std.optional.Present { value: after_start } => match std.algebra.list_at_optional(xs: split(s: after_start, delimiter: end), index: 0) {
@@ -81,58 +98,21 @@ fn content_lines(text: String) -> std.types.List<String> {
   filter(split(s: text, delimiter: "\n"), l => l != "")
 }
 
-fn expected_seed_dir() -> String {
-  join([gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_http_root as String, "/", gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_seed_path(mac: served_mac)], "")
+fn has_line(text: String, line: String) -> Bool {
+  any(content_lines(text), l => l == line)
 }
 
-fn expected_instance_id() -> String {
-  join(["iid-", join(split(s: extdeps.network.mac.render_mac_address(addr: served_mac) as String, delimiter: ":"), "-")], "")
-}
-
-fn rendered_nocloud_ds_arg() -> String {
-  match extdeps.os.ubuntu_autoinstall.nocloud_net_ds_kernel_arg(delivery: (extdeps.os.ubuntu_autoinstall.NoCloudNet { seed_url: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_http_uri(bind: test.claim.fleet.site_pxe_edge_converge_witness.edge_server, path: concat(gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_seed_path(mac: served_mac), "/")) })) {
-    std.optional.Present { value: a } => extdeps.bootloader.grub.grub_cmdline_arg_render(arg: a)
-    std.optional.Absent => ""
-  }
-}
-
-fn expected_linux_line() -> std.types.Optional<String> {
-  match test.claim.fleet.site_pxe_edge_converge_witness.x86_install() {
-    std.optional.Absent => std.optional.Absent
-    std.optional.Present { value: ic } => match test.claim.fleet.site_pxe_edge_converge_witness.image() {
-      std.optional.Absent => std.optional.Absent
-      std.optional.Present { value: img } => std.optional.Present { value: join([
-        "  linux",
-        concat("/", ic.kernel as String),
-        "ip=dhcp",
-        "cloud-config-url=/dev/null",
-        concat("url=", extdeps.uri.uri_wire(uri: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_http_uri(bind: test.claim.fleet.site_pxe_edge_converge_witness.edge_server, path: img.served_path as String)) as String),
-        "autoinstall",
-        rendered_nocloud_ds_arg(),
-        "---",
-      ], " ") }
-    }
-  }
-}
-
-fn meta_lines_exact(text: String) -> Bool {
+fn meta_is_only_the_instance_line(text: String) -> Bool {
   match std.algebra.list_at_optional(xs: content_lines(text), index: 0) {
     std.optional.Absent => false
-    std.optional.Present { value: only } => count(content_lines(text)) == 1 && only == concat("instance-id: ", expected_instance_id())
-  }
-}
-
-fn linux_line_present(text: String) -> Bool {
-  match expected_linux_line() {
-    std.optional.Absent => false
-    std.optional.Present { value: want } => any(content_lines(text), l => l == want)
+    std.optional.Present { value: only } => count(content_lines(text)) == 1 && only == expected_instance_line
   }
 }
 
 test fn the_admitted_user_data_file_sits_at_the_mac_seed_path() -> Bool {
   with_served_files(files => match file_with_suffix(files: files, suffix: "/user-data") {
     std.optional.Absent => false
-    std.optional.Present { value: f } => (f.path as String) == concat(expected_seed_dir(), "/user-data")
+    std.optional.Present { value: f } => (f.path as String) == concat(expected_seed_dir, "/user-data")
   })
 }
 
@@ -163,18 +143,18 @@ test fn the_installer_ssh_section_offers_every_fleet_key_and_forbids_password() 
 test fn the_meta_data_file_sits_at_its_path_and_carries_only_the_instance_id() -> Bool {
   with_served_files(files => match file_with_suffix(files: files, suffix: "/meta-data") {
     std.optional.Absent => false
-    std.optional.Present { value: f } => (f.path as String) == concat(expected_seed_dir(), "/meta-data")
-      && meta_lines_exact(text: f.content)
+    std.optional.Present { value: f } => (f.path as String) == concat(expected_seed_dir, "/meta-data")
+      && meta_is_only_the_instance_line(text: f.content)
   })
 }
 
 test fn the_grub_file_sits_at_the_grub_path_with_the_exact_timeout_and_kernel_line() -> Bool {
-  with_served_files(files => match file_with_suffix(files: files, suffix: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_grub_mac_path(mac: served_mac) as String) {
+  with_served_files(files => match file_at_path(files: files, path: expected_grub_path) {
     std.optional.Absent => false
     std.optional.Present { value: f } =>
-      (f.path as String) == join([gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_tftp_root as String, "/", gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_grub_mac_path(mac: served_mac) as String], "")
-        && any(content_lines(f.content), l => l == "set timeout=1")
-        && any(content_lines(f.content), l => l == "set default=0")
-        && linux_line_present(text: f.content)
+      has_line(text: f.content, line: "set timeout=1")
+        && has_line(text: f.content, line: "set default=0")
+        && has_line(text: f.content, line: expected_linux_line)
+        && has_line(text: f.content, line: expected_initrd_line)
   })
 }
