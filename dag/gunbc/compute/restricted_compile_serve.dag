@@ -938,7 +938,8 @@ fn restricted_compile_source_published(leases: gunbc.compute.compute_producer_le
 
 type RestrictedCompileSourceTurn
   = SourceTurnEnded { production: gunbc.compute.prerequisites.Production<RestrictedCompilePreparedSource, gunbc.cli_wire.CliWireResponse> }
-  | SourceTurnSuperseded { detail: String }
+  | SourceTurnStored { derived: RestrictedCompilePreparedSource, production: gunbc.compute.prerequisites.Production<RestrictedCompilePreparedSource, gunbc.cli_wire.CliWireResponse> }
+  | SourceTurnSuperseded { derived: RestrictedCompilePreparedSource, detail: String }
 
 fn restricted_compile_source_read_else<T>(read: gunbc.compute.prerequisites.Lookup<RestrictedCompilePreparedSource>, settled: fn(gunbc.compute.prerequisites.Production<RestrictedCompilePreparedSource, gunbc.cli_wire.CliWireResponse>) -> T, missing: fn(Bool) -> T) -> T {
   match read {
@@ -948,9 +949,14 @@ fn restricted_compile_source_read_else<T>(read: gunbc.compute.prerequisites.Look
   }
 }
 
-fn restricted_compile_source_already_checked_out(read: gunbc.compute.prerequisites.Lookup<RestrictedCompilePreparedSource>) -> gunbc.compute.prerequisites.Lookup<RestrictedCompilePreparedSource> {
+fn restricted_compile_source_agreed(read: gunbc.compute.prerequisites.Lookup<RestrictedCompilePreparedSource>, derived: RestrictedCompilePreparedSource) -> gunbc.compute.prerequisites.Lookup<RestrictedCompilePreparedSource> {
   match read {
-    gunbc.compute.prerequisites.Restored { product } => gunbc.compute.prerequisites.Restored { product: RestrictedCompilePreparedSource { subject: product.subject, checked_out: true } }
+    gunbc.compute.prerequisites.Restored { product } =>
+      if product.subject.manifest.hex == derived.subject.manifest.hex && product.subject.build_manifest.hex == derived.subject.build_manifest.hex && product.subject.paths == derived.subject.paths {
+        gunbc.compute.prerequisites.Restored { product: derived }
+      } else {
+        gunbc.compute.prerequisites.Refused { detail: "two producers derived different source subjects for one source key" }
+      }
     gunbc.compute.prerequisites.Refused { detail: _ } => read
     gunbc.compute.prerequisites.Missing => read
   }
@@ -964,20 +970,9 @@ fn restricted_compile_source_turn(
     gunbc.compute.prerequisites.Failed { error: _ } => SourceTurnEnded { production: production }
     gunbc.compute.prerequisites.Produced { value, note: _ } =>
       match publish(value) {
-        SourcePublished => SourceTurnEnded { production: production }
+        SourcePublished => SourceTurnStored { derived: value, production: production }
         SourcePublishRefused { detail } => SourceTurnEnded { production: gunbc.compute.prerequisites.Failed { error: restricted_compile_cannot_serve(text: concat("the private result store refused the source subject record: ", detail)) } }
-        SourceLeaseLost { detail } => SourceTurnSuperseded { detail: concat("the derived source subject was not published: ", detail) }
-      }
-  }
-}
-
-fn restricted_compile_source_settled(production: gunbc.compute.prerequisites.Production<RestrictedCompilePreparedSource, gunbc.cli_wire.CliWireResponse>, released: String?) -> gunbc.compute.prerequisites.Production<RestrictedCompilePreparedSource, gunbc.cli_wire.CliWireResponse> {
-  match released {
-    std.optional.Absent => production
-    std.optional.Present { value: why } =>
-      match production {
-        gunbc.compute.prerequisites.Failed { error: _ } => production
-        gunbc.compute.prerequisites.Produced { value, note } => gunbc.compute.prerequisites.Produced { value: value, note: join([note, why, "; "], "") }
+        SourceLeaseLost { detail } => SourceTurnSuperseded { derived: value, detail: concat("the derived source subject was not published: ", detail) }
       }
   }
 }
@@ -997,16 +992,25 @@ fn restricted_compile_source_produced(
         settled: production => SourceTurnEnded { production: production },
         missing: _ => restricted_compile_source_turn(production: derive(true), publish: prepared => publish(leases, hold, prepared)),
       )
-      let released = restricted_compile_producer_release(leases: leases, hold: hold)
-      match turn {
-        SourceTurnSuperseded { detail } => {
-          let response = restricted_compile_cannot_serve(text: detail)
-          restricted_compile_source_waited(
-            read: asked => restricted_compile_source_already_checked_out(read: read(asked)), lease: lease,
-            derive: _ => gunbc.compute.prerequisites.Failed { error: response }, publish: publish, remaining: remaining, response: response,
-          )
+      let confirmed: fn(RestrictedCompilePreparedSource, String) -> gunbc.compute.prerequisites.Production<RestrictedCompilePreparedSource, gunbc.cli_wire.CliWireResponse> = (derived, detail) => {
+        let response = restricted_compile_cannot_serve(text: detail)
+        restricted_compile_source_waited(
+          read: asked => restricted_compile_source_agreed(read: read(asked), derived: derived), lease: lease,
+          derive: _ => gunbc.compute.prerequisites.Failed { error: response }, publish: publish, remaining: remaining, response: response,
+        )
+      }
+      match gunbc.compute.compute_producer_lease.compute_producer_lease_release_held(leases: leases, hold: hold, released_by: "restricted compile source settled") {
+        gunbc.compute.compute_producer_lease.ComputeProducerHeldLeaseKept { detail } => gunbc.compute.prerequisites.Failed { error: restricted_compile_cannot_serve(text: concat("the source subject's producer lease could not be released: ", detail)) }
+        gunbc.compute.compute_producer_lease.ComputeProducerHeldLeaseReleased => match turn {
+          SourceTurnEnded { production } => production
+          SourceTurnStored { derived: _, production } => production
+          SourceTurnSuperseded { derived, detail } => confirmed(derived, detail)
         }
-        SourceTurnEnded { production } => restricted_compile_source_settled(production: production, released: released)
+        gunbc.compute.compute_producer_lease.ComputeProducerHeldLeaseSuperseded { detail: why } => match turn {
+          SourceTurnEnded { production } => production
+          SourceTurnStored { derived, production: _ } => confirmed(derived, concat("the source subject was stored and its producer lease superseded: ", why))
+          SourceTurnSuperseded { derived, detail } => confirmed(derived, detail)
+        }
       }
     }
     RestrictedCompileProducerOccupied { response } => restricted_compile_source_waited(read: read, lease: lease, derive: derive, publish: publish, remaining: remaining, response: response)

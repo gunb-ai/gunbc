@@ -590,22 +590,22 @@ type RemoteBuildDriveState {
   stop: RemoteBuildWalkStop?
 }
 
-fn remote_build_drive(request: gunbc.compute.remote_build.RemoteBuildRequest, pin: gunbc.compute.remote_build.RemoteBuildHostPin?, caller_deadline: std.types.EpochSecs?, placed: gunbc.compute.remote_build_placement.RemoteBuildPlacementOrder?, now: std.types.EpochSecs?) -> v2.std.demand_walk.Walk<RemoteBuildCall, RemoteBuildCallAnswer, RemoteBuildDriven> {
+fn remote_build_drive(request: gunbc.compute.remote_build.RemoteBuildRequest, pin: gunbc.compute.remote_build.RemoteBuildHostPin?, caller_deadline: std.types.EpochSecs?, placed: gunbc.compute.remote_build_placement.RemoteBuildPlacementOrder?, now: std.types.EpochSecs?, spent: std.measure.Second = std.measure.second(count: 0)) -> v2.std.demand_walk.Walk<RemoteBuildCall, RemoteBuildCallAnswer, RemoteBuildDriven> {
   let candidates = gunbc.compute.remote_build.remote_build_pinned_candidates(pin: pin)
   match candidates |> first {
-    std.optional.Absent => remote_build_drive_from(request: request, pin: pin, caller_deadline: caller_deadline, placed: placed, now: now)
+    std.optional.Absent => remote_build_drive_from(request: request, pin: pin, caller_deadline: caller_deadline, placed: placed, now: now, spent: spent)
     std.optional.Present { value: next } =>
       match remote_build_walk_refusal(now: now, caller: caller_deadline, candidates: count(candidates)) {
-        std.optional.Absent => remote_build_drive_from(request: request, pin: pin, caller_deadline: caller_deadline, placed: placed, now: now)
+        std.optional.Absent => remote_build_drive_from(request: request, pin: pin, caller_deadline: caller_deadline, placed: placed, now: now, spent: spent)
         std.optional.Present { value: detail } => v2.std.demand_walk.WalkDone { result: RemoteBuildDriven { step: gunbc.compute.remote_build.RemoteBuildTryHost { candidate: next }, passed: [], deliveries: [], reattach: ReattachNotSentWithinCallerBound { detail: detail }, standing: none, capacity: remote_build_no_capacity_wait() }, now: now }
       }
   }
 }
 
-fn remote_build_drive_from(request: gunbc.compute.remote_build.RemoteBuildRequest, pin: gunbc.compute.remote_build.RemoteBuildHostPin?, caller_deadline: std.types.EpochSecs?, placed: gunbc.compute.remote_build_placement.RemoteBuildPlacementOrder?, now: std.types.EpochSecs?) -> v2.std.demand_walk.Walk<RemoteBuildCall, RemoteBuildCallAnswer, RemoteBuildDriven> {
+fn remote_build_drive_from(request: gunbc.compute.remote_build.RemoteBuildRequest, pin: gunbc.compute.remote_build.RemoteBuildHostPin?, caller_deadline: std.types.EpochSecs?, placed: gunbc.compute.remote_build_placement.RemoteBuildPlacementOrder?, now: std.types.EpochSecs?, spent: std.measure.Second = std.measure.second(count: 0)) -> v2.std.demand_walk.Walk<RemoteBuildCall, RemoteBuildCallAnswer, RemoteBuildDriven> {
   let deadline = match now {
     std.optional.Absent => none
-    std.optional.Present { value: at } => std.optional.Present { value: remote_build_wait_deadline(started: at, caller: caller_deadline, pin: pin) }
+    std.optional.Present { value: at } => std.optional.Present { value: remote_build_wait_deadline(started: at - (std.measure.second_count(s: spent) as Int), caller: caller_deadline, pin: pin) }
   }
   let roster = remote_build_candidates_starting_at(candidates: gunbc.compute.remote_build.remote_build_pinned_candidates(pin: pin), offset: match now { std.optional.Absent => 0  std.optional.Present { value: at } => at })
   v2.std.demand_walk.walk_then(
@@ -925,21 +925,17 @@ fn remote_build_rewalk_after(request: gunbc.compute.remote_build.RemoteBuildRequ
   let elapsed: fn(std.types.EpochSecs) -> std.measure.Second = at => std.measure.second(count: v2.std.demand_walk.walk_pause_seconds(until: at, now: paused))
   match woke {
     v2.std.demand_walk.WakeFailed => v2.std.demand_walk.WalkDone { result: remote_build_waited_walk(outcome: outcome, waits: waits, waited: waited, ending: CapacityWaitPaceFailed { wait: elapsed(wake) }, excluded: excluded), now: none }
-    v2.std.demand_walk.WokeAt { now } =>
-      match now {
-        std.optional.Absent => v2.std.demand_walk.WalkDone { result: remote_build_waited_walk(outcome: outcome, waits: waits + 1, waited: std.measure.second(count: std.measure.second_count(s: waited) + std.measure.second_count(s: elapsed(wake))), ending: CapacityWaitUnclocked, excluded: excluded), now: none }
-        std.optional.Present { value: at } => {
-          let slept = std.measure.second(count: std.measure.second_count(s: waited) + std.measure.second_count(s: elapsed(at)))
-          let next = remote_build_candidates_of_hosts(roster: roster, hosts: remote_build_hosts_eligible_at(waiting: waiting, at: at))
-          match remote_build_walk_refusal(now: now, caller: match deadline { std.optional.Absent => none  std.optional.Present { value: d } => std.optional.Present { value: d.at } }, candidates: count(next)) {
-            std.optional.Present { value: detail } => v2.std.demand_walk.WalkDone { result: remote_build_waited_walk(outcome: outcome, waits: waits + 1, waited: slept, ending: CapacityWaitBoundSpent { wait: elapsed(at), detail: detail }, excluded: excluded), now: now }
-            std.optional.Absent => v2.std.demand_walk.walk_then(
-              walk: remote_build_walk_waiting(request: request, finish: finish, pin: pin, roster: roster, candidates: next, deadline: deadline, carried: remote_build_hosts_waiting_after(waiting: waiting, at: at), excluded: excluded, waits: waits + 1, waited: slept, remaining: remaining - 1, placed: none, now: now),
-              next: (rest, after) => v2.std.demand_walk.WalkDone { result: RemoteBuildWaitedWalk { placement: rest.placement, walked: remote_build_rewalked(first: walked, rest: rest.walked), capacity: rest.capacity, stop: match rest.stop { std.optional.Present { value: s } => std.optional.Present { value: s }  std.optional.Absent => outcome.stop } }, now: after },
-            )
-          }
-        }
+    v2.std.demand_walk.WokeAt { now: at } => {
+      let slept = std.measure.second(count: std.measure.second_count(s: waited) + std.measure.second_count(s: elapsed(at)))
+      let next = remote_build_candidates_of_hosts(roster: roster, hosts: remote_build_hosts_eligible_at(waiting: waiting, at: at))
+      match remote_build_walk_refusal(now: std.optional.optional_present(value: at), caller: match deadline { std.optional.Absent => none  std.optional.Present { value: d } => std.optional.Present { value: d.at } }, candidates: count(next)) {
+        std.optional.Present { value: detail } => v2.std.demand_walk.WalkDone { result: remote_build_waited_walk(outcome: outcome, waits: waits + 1, waited: slept, ending: CapacityWaitBoundSpent { wait: elapsed(at), detail: detail }, excluded: excluded), now: std.optional.optional_present(value: at) }
+        std.optional.Absent => v2.std.demand_walk.walk_then(
+          walk: remote_build_walk_waiting(request: request, finish: finish, pin: pin, roster: roster, candidates: next, deadline: deadline, carried: remote_build_hosts_waiting_after(waiting: waiting, at: at), excluded: excluded, waits: waits + 1, waited: slept, remaining: remaining - 1, placed: none, now: std.optional.optional_present(value: at)),
+          next: (rest, after) => v2.std.demand_walk.WalkDone { result: RemoteBuildWaitedWalk { placement: rest.placement, walked: remote_build_rewalked(first: walked, rest: rest.walked), capacity: rest.capacity, stop: match rest.stop { std.optional.Present { value: s } => std.optional.Present { value: s }  std.optional.Absent => outcome.stop } }, now: after },
+        )
       }
+    }
   }
 }
 
@@ -1138,8 +1134,7 @@ fn remote_build_reattach_loop(request: gunbc.compute.remote_build.RemoteBuildReq
   }
   let woken: fn(v2.std.demand_walk.WalkWake) -> v2.std.demand_walk.Walk<RemoteBuildCall, RemoteBuildCallAnswer, RemoteBuildReattachWaited> = wake => match wake {
     v2.std.demand_walk.WakeFailed => ended(unpaced)
-    v2.std.demand_walk.WokeAt { now: std.optional.Absent } => ended(unclocked)
-    v2.std.demand_walk.WokeAt { now: std.optional.Present { value: at } } =>
+    v2.std.demand_walk.WokeAt { now: at } =>
       if !remote_build_probe_admitted(now: at, deadline: deadline.at) {
         ended(spent)
       } else {
@@ -1217,10 +1212,10 @@ fn remote_build_request_settled(operation: gunbc.compute.remote_build.RemoteBuil
     v2.std.demand_walk.WalkDone { result: remote_build_request_result_of_driven(operation: operation, driven: settled.driven, environment: settled.retry), now: at })
 }
 
-fn remote_build_request_walk(request: gunbc.compute.remote_build.RemoteBuildRequest, pin: gunbc.compute.remote_build.RemoteBuildHostPin?, caller_deadline: std.types.EpochSecs?, placed: gunbc.compute.remote_build_placement.RemoteBuildPlacementOrder?, now: std.types.EpochSecs?) -> v2.std.demand_walk.Walk<RemoteBuildCall, RemoteBuildCallAnswer, RemoteBuildRequestResult> {
+fn remote_build_request_walk(request: gunbc.compute.remote_build.RemoteBuildRequest, pin: gunbc.compute.remote_build.RemoteBuildHostPin?, caller_deadline: std.types.EpochSecs?, placed: gunbc.compute.remote_build_placement.RemoteBuildPlacementOrder?, now: std.types.EpochSecs?, spent: std.measure.Second = std.measure.second(count: 0)) -> v2.std.demand_walk.Walk<RemoteBuildCall, RemoteBuildCallAnswer, RemoteBuildRequestResult> {
   v2.std.demand_walk.walk_then(
-    walk: remote_build_drive(request: request, pin: pin, caller_deadline: caller_deadline, placed: placed, now: now),
-    next: (first, at) => remote_build_request_settled(operation: request.operation, first: first, again: again => remote_build_drive(request: request, pin: pin, caller_deadline: caller_deadline, placed: none, now: again), now: at),
+    walk: remote_build_drive(request: request, pin: pin, caller_deadline: caller_deadline, placed: placed, now: now, spent: spent),
+    next: (first, at) => remote_build_request_settled(operation: request.operation, first: first, again: again => remote_build_drive(request: request, pin: pin, caller_deadline: caller_deadline, placed: none, now: again, spent: spent), now: at),
   )
 }
 
@@ -2866,9 +2861,9 @@ fn delivery_placement(placement: gunbc.compute.remote_build_placement.RemoteBuil
   }
 }
 
-fn delivery_walk(request: gunbc.compute.remote_build.RemoteBuildRequest, caller: std.types.EpochSecs?, placement: gunbc.compute.remote_build_placement.RemoteBuildPlacementOrder, now: std.types.EpochSecs?) -> v2.std.demand_walk.Walk<RemoteBuildCall, RemoteBuildCallAnswer, DeliveryValue> {
+fn delivery_walk(request: gunbc.compute.remote_build.RemoteBuildRequest, caller: std.types.EpochSecs?, placement: gunbc.compute.remote_build_placement.RemoteBuildPlacementOrder, now: std.types.EpochSecs?, spent: std.measure.Second) -> v2.std.demand_walk.Walk<RemoteBuildCall, RemoteBuildCallAnswer, DeliveryValue> {
   v2.std.demand_walk.walk_then(
-    walk: remote_build_request_walk(request: request, pin: none, caller_deadline: caller, placed: std.optional.optional_present(value: placement), now: now),
+    walk: remote_build_request_walk(request: request, pin: none, caller_deadline: caller, placed: std.optional.optional_present(value: placement), now: now, spent: spent),
     next: (result, at) => v2.std.demand_walk.WalkDone { result: gunbc.compute.delivery_demands.RequestObserved { result: result }, now: at },
   )
 }
@@ -2879,7 +2874,7 @@ fn delivery_fresh(run: DeliveryRun, id: std.judgment_contract.DemandIdentity, bu
     std.optional.Present { value: binding } =>
       match delivery_placement(placement: run.placement, busy: busy) {
         std.optional.Absent => none
-        std.optional.Present { value: placement } => std.optional.Present { value: delivery_walk(request: binding.request, caller: run.caller, placement: placement, now: now) }
+        std.optional.Present { value: placement } => std.optional.Present { value: delivery_walk(request: binding.request, caller: run.caller, placement: placement, now: now, spent: run.surveyed.waited) }
       }
   }
 }

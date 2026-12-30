@@ -2,7 +2,7 @@ module v2.std.demand_walk
 
 
 type WalkWake
-  = WokeAt { now: std.types.EpochSecs? }
+  = WokeAt { now: std.types.EpochSecs }
   | WakeFailed
 
 type Walk<E, A, R>
@@ -35,11 +35,18 @@ fn walk_waited(until: std.types.EpochSecs, now: std.types.EpochSecs?, nap: fn(st
   }
 }
 
+fn walk_wake_at(now: std.types.EpochSecs?) -> WalkWake {
+  match now {
+    std.optional.Absent => WakeFailed
+    std.optional.Present { value: at } => WokeAt { now: at }
+  }
+}
+
 fn walk_settled<E, A, R>(walk: Walk<E, A, R>, clock: fn(Bool) -> std.types.EpochSecs?, nap: fn(std.nat.Nat) -> Bool, perform: fn(E) -> A) -> R {
   match walk {
     WalkDone { result, now: _ } => result
     WalkPaused { until, resume } => {
-      let wake = if walk_waited(until: until, now: clock(true), nap: nap) { WokeAt { now: clock(true) } } else { WakeFailed }
+      let wake = if walk_waited(until: until, now: clock(true), nap: nap) { walk_wake_at(now: clock(true)) } else { WakeFailed }
       walk_settled(walk: resume(wake), clock: clock, nap: nap, perform: perform)
     }
     WalkCalls { call, resume } => {
@@ -149,7 +156,7 @@ fn walk_woken<E, A, V>(job: WalkWoken<E, A, V>, now: std.types.EpochSecs?) -> Wa
   if !job.kept {
     job.resume(WakeFailed)
   } else if walk_due(until: job.until, now: now) {
-    job.resume(WokeAt { now: now })
+    job.resume(walk_wake_at(now: now))
   } else {
     WalkPaused { until: job.until, resume: job.resume }
   }

@@ -134,6 +134,11 @@ test fn a_clock_that_never_reads_ends_the_walk_with_its_failure_holds() -> Bool 
     && w_value(engine: driven, name: w_c) == concat(w_c, "-only")
 }
 
+test fn a_wake_needs_a_clock_reading_after_the_wait_holds() -> Bool {
+  (match v2.std.demand_walk.walk_wake_at(now: none) { v2.std.demand_walk.WakeFailed => true  v2.std.demand_walk.WokeAt { now: _ } => false })
+    && match v2.std.demand_walk.walk_wake_at(now: std.optional.Present { value: 7 }) { v2.std.demand_walk.WokeAt { now } => now == 7  v2.std.demand_walk.WakeFailed => false }
+}
+
 fn w_answered(call: WCall) -> v2.std.demand_walk.WalkStart<WHandle, String> {
   v2.std.demand_walk.CallAnswered { answer: call.name }
 }

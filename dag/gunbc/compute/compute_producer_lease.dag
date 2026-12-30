@@ -177,10 +177,16 @@ fn compute_producer_lease_publish_admission(leases: ComputeProducerLeases, hold:
     std.durable_exclusive_hold.HoldSlotHeld { generation, owner } =>
       if generation != hold.generation || (owner as String) != hold.owner {
         ComputeProducerLeasePublishRefused { detail: "another producer holds the lease" }
-      } else if compute_producer_lease_term_passed(owner: hold.owner, now: now + (std.measure.second_count(s: allowance) as Int)) {
-        ComputeProducerLeasePublishRefused { detail: "the lease's term leaves no time to publish" }
       } else {
-        ComputeProducerLeasePublishAdmitted
+        match compute_producer_lease_owner_term(owner: hold.owner) {
+          std.optional.Absent => ComputeProducerLeasePublishRefused { detail: "the lease names no readable term" }
+          std.optional.Present { value: term } =>
+            if now + (std.measure.second_count(s: allowance) as Int) < term {
+              ComputeProducerLeasePublishAdmitted
+            } else {
+              ComputeProducerLeasePublishRefused { detail: "the lease's term leaves no time to publish" }
+            }
+        }
       }
     std.durable_exclusive_hold.HoldSlotFree { generation: _, released_by: _ } => ComputeProducerLeasePublishRefused { detail: "the lease was released" }
     std.durable_exclusive_hold.HoldSlotAbsent => ComputeProducerLeasePublishRefused { detail: "the lease is absent" }
