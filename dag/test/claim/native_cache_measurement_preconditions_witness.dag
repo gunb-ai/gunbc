@@ -1382,6 +1382,22 @@ fn field_access_family_primary_program() -> v2.std.diagnostic.Outcome<v2.compile
   v2.test.claim.execution.emit_host_field_access_equals_eval.emit_field_eval_producer_program()
 }
 
+fn field_access_family_alt_program() -> v2.std.diagnostic.Outcome<v2.compiler.checked_program.CheckedProgram> {
+  v2.test.lens_common.checked_program_fixture.checked_program_from_root(root: v2.extdeps.languages.dag.dag_field_access_declared_inhabitants_root())
+}
+
+test fn emit_on_demand_field_access_closure_keys_differ_for_distinct_trees_holds() -> Bool {
+  match test.claim.native_cache_measurement_preconditions_witness.field_access_family_primary_program() {
+    v2.std.diagnostic.Accepted { value: primary, diagnostics: _ } =>
+      match test.claim.native_cache_measurement_preconditions_witness.field_access_family_alt_program() {
+        v2.std.diagnostic.Accepted { value: alt, diagnostics: _ } =>
+          (test.claim.native_cache_measurement_preconditions_witness.field_access_family_native_key_for(program: primary) == test.claim.native_cache_measurement_preconditions_witness.field_access_family_native_key_for(program: alt)) == false
+        v2.std.diagnostic.Rejected { diagnostics: _ } => false
+      }
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+  }
+}
+
 fn field_access_family_test_store() -> std.artifact_store.ArtifactStore {
   match std.artifact_store.store_over_provider(provider: field_access_family_provider) {
     std.artifact_store.StoreReady { store: s } => s

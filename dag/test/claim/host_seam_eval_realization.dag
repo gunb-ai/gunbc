@@ -750,3 +750,21 @@ test fn a_contested_projection_population_refuses_in_either_order() -> Bool {
 test fn a_single_host_row_selects_the_realization_and_a_single_modeled_row_does_not() -> Bool {
   case_a_single_host_row_selects_the_realization_and_a_single_modeled_row_does_not()
 }
+
+test fn dynamic_call_to_unrostered_callee_refuses_at_the_callee_by_binding_lookup_miss_holds() -> Bool {
+  let callee = test.claim.host_seam_eval_realization.unrostered_callee()
+  let arrow = test.claim.host_seam_eval_realization.seam_arrow(
+    param_type: test.claim.host_seam_eval_realization.bytes_carrier_type(),
+    body: v2.test.lens_common.infer_fixture.claim_int_literal(lexeme: "7", n: 97)
+  )
+  match test.claim.host_seam_eval_realization.dynamic_call(
+    callee: callee,
+    arrow: arrow,
+    args: [test.claim.host_seam_eval_realization.bytes_carrier_value(octets: [104])]
+  ) {
+    v2.std.diagnostic.Rejected { diagnostics: d } =>
+      d.head.reason == ^eval_rejected_runtime_binding_lookup_miss
+        && d.head.at == v2.std.diagnostic.node_locus(node: callee)
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+  }
+}

@@ -585,3 +585,22 @@ test fn tcc_cache_locus_variant_domain_claim_hash_differs() -> Bool {
     }
   )
 }
+
+fn tcc_cache_tree_facts_for_reason(reason: v2.std.node.Symbol) -> v2.compiler.inferred_tree.InferredTree {
+  v2.test.lens_common.infer_fixture.claim_inferred_tree(
+    root: tcc_cache_root(),
+    facts: v2.test.lens_common.infer_fixture.claim_inferred_facts(
+      type_symbol: reason,
+      algebra_symbol: ^tcc_cache_facts_algebra_sym,
+      descent_symbol: ^tcc_cache_facts_descent_sym
+    )
+  )
+}
+
+test fn tcc_cache_facts_diagnostic_digest_differs() -> Bool {
+  v2.compiler.eval.inferred_tree_digest(
+    tree: tcc_cache_tree_facts_for_reason(reason: ^tcc_cache_facts_diag_a)
+  ) != v2.compiler.eval.inferred_tree_digest(
+    tree: tcc_cache_tree_facts_for_reason(reason: ^tcc_cache_facts_diag_b)
+  )
+}
