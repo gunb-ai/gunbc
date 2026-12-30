@@ -10,10 +10,6 @@ fn session_placement_pool(instance: gunbc.roadmap.roadmap_dashboard_instance.Hos
   gunbc.compute.host_capacity.AgentSessionPool { slots: instance.belt_max_concurrent }
 }
 
-fn session_attempt_identity(node_id: gunbc.planning.piece.MintedIdentity, attempt_key: String) -> String {
-  join([node_id as String, ":", attempt_key], "")
-}
-
 type SessionWorkerOrdinalReading
   = SessionWorkerOrdinals { ordinals: std.types.List<Int> }
   | SessionWorkerOrdinalsUnobservable { detail: String }
@@ -200,19 +196,6 @@ fn session_newest_started_worker_slot(
   )
 }
 
-fn session_slot_binding_mismatch(record: gunbc.compute.attempt_lifecycle.AttemptRecord, node_id: gunbc.planning.piece.MintedIdentity, attempt_key: String) -> String {
-  let expected = gunbc.compute.attempt_lifecycle.attempt_record_reference(r: record)
-  if record.unit != expected {
-    join(["the slot's unit is ", record.unit, " and this attempt's reference is ", expected], "")
-  } else if gunbc.compute.attempt_lifecycle.attempt_record_identity(r: record) != session_attempt_identity(node_id: node_id, attempt_key: attempt_key) {
-    join(["the slot binds ", gunbc.compute.attempt_lifecycle.attempt_record_identity(r: record), " and this attempt is ", session_attempt_identity(node_id: node_id, attempt_key: attempt_key)], "")
-  } else if !gunbc.roadmap.session_unit_naming.session_reference_is_this_attempt_unit(reference: expected, node_id: node_id, attempt_key: attempt_key) {
-    join(["the slot's reference ", expected, " is not a unit this attempt's own naming can produce (nor its first placement, nor any resumed worker)"], "")
-  } else {
-    ""
-  }
-}
-
 type SessionAttemptName {
   node_id: gunbc.planning.piece.MintedIdentity
   attempt_key: String
@@ -289,7 +272,7 @@ type SessionPlacementAcquisition
 
 fn session_attempt_record(node_id: gunbc.planning.piece.MintedIdentity, attempt_key: String, unit: std.types.NonEmptyStr, granted: std.measure.Kibibyte, now: std.types.EpochSecs) -> gunbc.compute.attempt_lifecycle.AttemptRecord {
   let principal = node_id as std.types.NonEmptyStr
-  let work_key = session_attempt_identity(node_id: node_id, attempt_key: attempt_key) as std.types.NonEmptyStr
+  let work_key = gunbc.roadmap.session_unit_naming.session_attempt_identity(node_id: node_id, attempt_key: attempt_key) as std.types.NonEmptyStr
   gunbc.compute.attempt_lifecycle.AttemptRecord {
     attempt: product.fabric.execution.Attempt {
       id: product.fabric.identity.FabricIdentity { principal: principal, key: unit as product.fabric.identity.ExecutionAttemptKey },
@@ -412,7 +395,7 @@ fn session_placement_abandon_at(stores: SessionPlacementStores, grant: SessionPl
         gunbc.compute.attempt_lifecycle.AttemptSlotUnreadable { detail } => session_abandon_kept(why: join(["the slot close lost and the slot is now unreadable: ", detail], ""))
         gunbc.compute.attempt_lifecycle.AttemptSlotAbsent => session_abandon_kept(why: "the slot close lost and no slot is held under this unit")
         gunbc.compute.attempt_lifecycle.AttemptSlotHeld { record: rec, generation: g } => {
-          let mismatch = session_slot_binding_mismatch(record: rec, node_id: grant.node_id, attempt_key: grant.attempt_key)
+          let mismatch = gunbc.roadmap.session_unit_naming.session_slot_binding_mismatch(record: rec, node_id: grant.node_id, attempt_key: grant.attempt_key)
           if mismatch != "" {
             session_abandon_kept(why: join(["the slot re-read is not this attempt's (", mismatch, ")"], ""))
           } else {
@@ -901,7 +884,7 @@ fn session_placement_observation_of(
     gunbc.compute.attempt_lifecycle.AttemptSlotAbsent => SessionPlacementAbsent { unit: unit }
     gunbc.compute.attempt_lifecycle.AttemptSlotUnreadable { detail } => SessionPlacementUnreadable { unit: unit, detail: detail }
     gunbc.compute.attempt_lifecycle.AttemptSlotHeld { record: rec, generation: _ } => {
-      let mismatch = session_slot_binding_mismatch(record: rec, node_id: node_id, attempt_key: attempt_key)
+      let mismatch = gunbc.roadmap.session_unit_naming.session_slot_binding_mismatch(record: rec, node_id: node_id, attempt_key: attempt_key)
       if mismatch != "" {
         SessionPlacementForeign { unit: unit, detail: mismatch }
       } else {
@@ -1445,7 +1428,7 @@ fn session_slot_settlement_admission(key: std.types.NonEmptyStr, slot: gunbc.com
       match session_attempt_name_of(identity: gunbc.compute.attempt_lifecycle.attempt_record_identity(r: rec)) {
         Absent => SlotAdmissionUnbindable { identity: gunbc.compute.attempt_lifecycle.attempt_record_identity(r: rec) }
         Present { value: name } => {
-          let mismatch = if (key as String) != gunbc.compute.attempt_lifecycle.attempt_record_reference(r: rec) { join(["the slot keyed ", key as String, " names reference ", gunbc.compute.attempt_lifecycle.attempt_record_reference(r: rec)], "") } else { session_slot_binding_mismatch(record: rec, node_id: name.node_id, attempt_key: name.attempt_key) }
+          let mismatch = if (key as String) != gunbc.compute.attempt_lifecycle.attempt_record_reference(r: rec) { join(["the slot keyed ", key as String, " names reference ", gunbc.compute.attempt_lifecycle.attempt_record_reference(r: rec)], "") } else { gunbc.roadmap.session_unit_naming.session_slot_binding_mismatch(record: rec, node_id: name.node_id, attempt_key: name.attempt_key) }
           if mismatch != "" { SlotAdmissionForeign { mismatch: mismatch } } else { SlotAdmissionAdmitted { record: rec, generation: g, attempt: name } }
         }
       }

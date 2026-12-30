@@ -174,3 +174,18 @@ test fn a_successful_ending_with_staging_residue_does_not_exit_zero() -> Bool {
     other => false
   }
 }
+
+test fn a_successful_ending_with_read_credential_residue_does_not_exit_zero() -> Bool {
+  match test.claim.fabric_m0_origin_commit_witness.staged_fetch() {
+    gunbc.fabric.fabric_m0_origin_readback.OriginObjectStaged { key: _, reading: r } =>
+      match gunbc.fabric.fabric_m0_origin_commit.process_exit_with_credential_custody(
+        ending: test.claim.fabric_m0_origin_commit_witness.a_successful_ending(r: r),
+        custodies: [gunbc.cloudflare.r2_staged_transfer.WriteCredentialShredded, gunbc.cloudflare.r2_staged_transfer.WriteCredentialShredded],
+        stagings: [gunbc.cloudflare.r2_staged_transfer.R2ReadCredentialLeft { staging: none }],
+      ) {
+        std.process.ExitFailure { code: _, reason: t } => t == join(["the clean up of residue did not succeed; residue may remain and requires cleanup (", gunbc.cloudflare.r2_staged_transfer.read_credential_residue_cause as String, "); publication: ", gunbc.fabric.fabric_m0_job_ending.publication_exit_reason(publication: test.claim.fabric_m0_origin_commit_witness.a_successful_ending(r: r).publication)], "")
+        std.process.ExitSuccess => false
+      }
+    other => false
+  }
+}
