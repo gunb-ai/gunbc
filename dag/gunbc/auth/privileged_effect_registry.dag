@@ -659,6 +659,19 @@ fn tailnet_admin_effect(subject: std.types.NonEmptyStr, reversibility: gunbc.aut
   }
 }
 
+fn tailnet_join_key_effect(subject: std.types.NonEmptyStr) -> gunbc.auth.authorization_pattern_selection.PrivilegedEffect {
+  gunbc.auth.authorization_pattern_selection.PrivilegedEffect {
+    subject: subject,
+    frequency: std.human_intervention.EveryProvision,
+    reversibility: gunbc.auth.authorization_pattern_selection.ReversibleByReapply,
+    surface: gunbc.auth.authorization_pattern_selection.ApiSurface,
+    workload_identity: gunbc.auth.fleet_workload_identity.convergence_principal(),
+    minted_reach: gunbc.auth.authorization_pattern_selection.MintsResourceScopedCredential,
+    billing: gunbc.auth.authorization_pattern_selection.NoBillingConsequence,
+    witness_discharge: gunbc.auth.authorization_pattern_selection.NoWitnessDischarge,
+  }
+}
+
 data tailnet_admin_approval_enforced_in_reviewed_code: DivergenceReason = DivergenceReason {
   statement: "select_authorization_pattern selects OperatorApprovedCapability: the Tailscale API token minted from the tailnet administration OAuth client (scopes policy_file and devices:core) reaches every node and device of the tailnet. The writes run only after gunbc.auth.approval_gate admits one operator approval for the exact change and the grant is re-authorized at the instant before the write, but the OAuth client secret is read by the fleet convergence principal over WIF (gunbc.auth.fleet_secret_accessor_roster tailscale_tailnet_admin_oauth_client_secret_accessor_row), and a token minted from it does not require that capability. Approval-necessity is reviewed code, not a property of the credential." as std.types.NonEmptyStr,
   dissolution: std.dissolution.unbound_dissolution(description: "NAMED CAPABILITY: the Tailscale API token is minted only on redemption of an approval capability bound to the write's intent hash -- the approval broker holds the OAuth client secret and mints per redeemed capability, or Tailscale workload identity federation (https://tailscale.com/kb/1581/workload-identity-federation) admits a token only to a claim the approval loop issues -- so no federated workload identity holds an accessor cell on tailscale-tailnet-admin-oauth-client-secret. SUFFICIENT FOR deleting this reason. NOT satisfied by narrowing the plan token's scopes while the client secret stays readable by the convergence principal." as std.types.NonEmptyStr),
@@ -1252,6 +1265,24 @@ data privileged_effect_registry: std.types.List<PrivilegedEffectSite> = [
     divergence_reason: Present { value: tailnet_admin_approval_enforced_in_reviewed_code },
   },
   PrivilegedEffectSite {
+    site: site(module_path: "gunbc.tailscale_join_key", decl_name: "join_key_credential_open"),
+    effect: tailnet_join_key_effect(subject: "read the join key OAuth client secret over WIF and mint a one-hour Tailscale API token (scope auth_keys, tag tag:ci) for one join" as std.types.NonEmptyStr),
+    realized: RealizedFederatedGrant,
+    divergence_reason: none,
+  },
+  PrivilegedEffectSite {
+    site: site(module_path: "gunbc.tailscale_join_key", decl_name: "join_key_create_over_rest"),
+    effect: tailnet_join_key_effect(subject: "make one one-time auth key, valid for a day and tagged tag:ci, for the machine that joins" as std.types.NonEmptyStr),
+    realized: RealizedFederatedGrant,
+    divergence_reason: none,
+  },
+  PrivilegedEffectSite {
+    site: site(module_path: "gunbc.tailscale_join_key", decl_name: "join_key_delete_over_rest"),
+    effect: tailnet_join_key_effect(subject: "delete an unused auth key that an earlier or the current join made for the same machine" as std.types.NonEmptyStr),
+    realized: RealizedFederatedGrant,
+    divergence_reason: none,
+  },
+  PrivilegedEffectSite {
     site: site(module_path: "gunbc.tailscale_tailnet_converge_run", decl_name: "tailnet_policy_write_under"),
     effect: tailnet_admin_effect(
       subject: "replace the tailnet policy file with the emitted policy (POST /api/v2/tailnet/-/acl), after one operator approval for the exact emitted and replaced policy digests" as std.types.NonEmptyStr,
@@ -1822,7 +1853,7 @@ data privileged_effect_registry: std.types.List<PrivilegedEffectSite> = [
   },
   PrivilegedEffectSite {
     site: site(module_path: "gunbc.host.anchored_host_transport", decl_name: "anchored_host_key_scan_wet"),
-    effect: gunbc.host.anchored_host_transport.anchored_host_key_scan_effect(host: gunbc.fleet.fleet_host_identity.operator_host_4a10df),
+    effect: gunbc.host.anchored_host_transport.anchored_host_key_scan_effect(host: gunbc.host.anchored_host_transport.anchored_host_key_scan_registered_host),
     realized: RealizedHumanStep,
     divergence_reason: none,
   },

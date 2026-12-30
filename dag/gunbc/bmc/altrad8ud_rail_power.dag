@@ -479,8 +479,18 @@ type SamplingAdmission
   = SamplingAdmitted { host: gunbc.bmc.altrad8ud_fan_program.FanHost, samples: std.nat.Nat, pause: std.measure.Second }
   | SamplingRefused { cause: String }
 
+fn sampling_host_refused(resolution: gunbc.hostname_allocation.HostSelectorResolution) -> gunbc.bmc.altrad8ud_rail_power.SamplingAdmission {
+  match gunbc.hostname_allocation.host_selector_refusal_text(resolution: resolution) {
+    std.optional.Present { value: t } => gunbc.bmc.altrad8ud_rail_power.SamplingRefused { cause: t }
+    std.optional.Absent => std.error_primitives.absurd(std.error_primitives.pure_dag_seam_unreachable())
+  }
+}
+
 fn admit_sampling(host: String, samples: Int, pause_seconds: Int) -> SamplingAdmission {
-  match filter(gunbc.bmc.altrad8ud_fan_program.altrad8ud_fan_hosts, h => h.host.identity as String == host).first() {
+  let resolution = gunbc.hostname_allocation.resolve_host_selector(selector: host)
+  match resolution {
+    gunbc.hostname_allocation.HostSelectorResolved { host: named } =>
+      match filter(gunbc.bmc.altrad8ud_fan_program.altrad8ud_fan_hosts, h => (h.host.identity as String) == (named as String)).first() {
     std.optional.Absent => SamplingRefused { cause: concat("no ALTRAD8UD host is named ", host) }
     std.optional.Present { value: fan_host } =>
       if samples <= 0 {
@@ -497,6 +507,10 @@ fn admit_sampling(host: String, samples: Int, pause_seconds: Int) -> SamplingAdm
             }
         }
       }
+      }
+    gunbc.hostname_allocation.HostSelectorUnknown { selector: _ } => gunbc.bmc.altrad8ud_rail_power.sampling_host_refused(resolution: resolution)
+    gunbc.hostname_allocation.HostSelectorAmbiguous { selector: _, candidates: _ } => gunbc.bmc.altrad8ud_rail_power.sampling_host_refused(resolution: resolution)
+    gunbc.hostname_allocation.HostSelectorRegistryRefused { key: _ } => gunbc.bmc.altrad8ud_rail_power.sampling_host_refused(resolution: resolution)
   }
 }
 

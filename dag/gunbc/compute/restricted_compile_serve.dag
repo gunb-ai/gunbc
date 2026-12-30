@@ -1790,7 +1790,13 @@ fn restricted_claim_body_readings(body: String) -> RestrictedClaimBodyReadings {
 fn restricted_claim_line_standing(verdict: gunbc.target_invocation.ClaimRouteVerdict, line: String) -> gunbc.target_invocation.ClaimRouteEvalStepStanding? {
   match gunbc.target_invocation.claim_route_eval_step_standing_of_line(line: line) {
     std.optional.Present { value: s } => std.optional.Present { value: s }
-    std.optional.Absent => match verdict { gunbc.target_invocation.ClaimHeld => std.optional.Present { value: gunbc.target_invocation.ClaimEvalStepsUnjudged }  _ => none }
+    std.optional.Absent => match verdict {
+      gunbc.target_invocation.ClaimHeld => match gunbc.target_invocation.claim_measurement_of_line(line: line) {
+        std.optional.Present { value: _ } => none
+        std.optional.Absent => std.optional.Present { value: gunbc.target_invocation.ClaimEvalStepsUnjudged }
+      }
+      _ => none
+    }
   }
 }
 
@@ -1980,6 +1986,16 @@ fn restricted_claim_module_decided(member: RestrictedClaimRunMember, located: st
   }
 }
 
+fn restricted_claim_settled_verdicts(result: gunbc.compute.work_provider_local.ProvideResult, verdicts: std.types.List<RestrictedClaimVerdict>) -> std.types.List<RestrictedClaimVerdict> {
+  match result {
+    gunbc.compute.work_provider_local.ProvideFresh { outcome, document: _, host_record: _ } => match outcome {
+      gunbc.compute.work_request.WorkRefusedByInfrastructure { identity: _, cause: _ } => []
+      _ => verdicts
+    }
+    gunbc.compute.work_provider_local.ProvideAttached { identity: _, ending: _, document: _, host_record: _ } => verdicts
+  }
+}
+
 fn restricted_claim_module_settled(subject: gunbc.compute.work_request.WorkSubject, compiler: RestrictedCompilerNaming, toolchain: gunbc.compute.work_request.AdmittedToolchain, store: gunbc.compute.work_provider_local.ComputeStore, environment: RestrictedCompileEnvironmentStanding, decided: RestrictedClaimModuleDecided) -> RestrictedClaimModuleResult {
   let m = decided.member
   let document = restricted_compile_outcome_wire(o: decided.outcome, subject: subject, compiler: compiler, op: m.op)
@@ -1988,7 +2004,7 @@ fn restricted_claim_module_settled(subject: gunbc.compute.work_request.WorkSubje
   } else {
     let request = std.materialization_provider.ComputeWorkRequest { subject: subject, operation: m.op, toolchain: toolchain, isolation: gunbc.compute.work_provider_local.compute_shared_os_isolation }
     let settled = restricted_compile_settled_result(identity: m.identity, subject: subject, compiler: compiler, op: m.op, outcome: decided.outcome, document: document, environment: environment, commit: _ => restricted_compile_store_commit(store: store, request: request, document: document, log: join(map(decided.verdicts, v => v.line), "\n")))
-    RestrictedClaimModuleResult { entry: m.entry, result: settled.result, verdicts: decided.verdicts, consumption: settled.consumption }
+    RestrictedClaimModuleResult { entry: m.entry, result: settled.result, verdicts: restricted_claim_settled_verdicts(result: settled.result, verdicts: decided.verdicts), consumption: settled.consumption }
   }
 }
 
@@ -2083,7 +2099,7 @@ fn restricted_claim_verdict_json(v: RestrictedClaimVerdict) -> extdeps.languages
       [extdeps.languages.json.emit.json_kv(key: "label", value: extdeps.languages.json.emit.json_string(s: v.label)), extdeps.languages.json.emit.json_kv(key: "verdict", value: extdeps.languages.json.emit.json_string(s: gunbc.target_invocation.claim_route_verdict_word(verdict: v.verdict)))],
       match v.outcome { std.optional.Present { value: o } => [extdeps.languages.json.emit.json_kv(key: "outcome", value: extdeps.languages.json.emit.json_string(s: o))]  std.optional.Absent => [] },
     ),
-    gunbc.compute.remote_build_wire.remote_build_claim_standing_members(standing: v.eval_step_standing),
+    gunbc.compute.remote_build_wire.remote_build_claim_reading_members(standing: v.eval_step_standing, measurement: gunbc.target_invocation.claim_measurement_of_line(line: v.line)),
   ))
 }
 

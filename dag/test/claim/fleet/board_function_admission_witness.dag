@@ -92,9 +92,9 @@ fn removed_by_route(r: gunbc.fleet.board_function_admission.BoardFunctionRemoval
 }
 
 test fn ethernet_ports_follow_the_host_network_then_the_bmc() -> Bool {
-  kept_for(r: gunbc.fleet.board_function_admission.board_function_removal(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, catalog: extdeps.boards.asrock_rack.asrock_altrad8ud_1l2t_catalog, f: port(p: extdeps.boards.asrock_rack.asrock_altrad8ud_1l2t_lan3)), module_path: "gunbc.host.host_primary_network_desired", decl_name: "host_primary_network_rows")
-    && removed_by_route(r: gunbc.fleet.board_function_admission.board_function_removal(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, catalog: extdeps.boards.asrock_rack.asrock_altrad8ud_1l2t_catalog, f: port(p: extdeps.boards.asrock_rack.asrock_altrad8ud_1l2t_lan1)))
-    && removed_by_route(r: gunbc.fleet.board_function_admission.board_function_removal(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, catalog: extdeps.boards.asrock_rack.asrock_altrad8ud_1l2t_catalog, f: port(p: extdeps.boards.asrock_rack.asrock_altrad8ud_1l2t_lan2)))
+  kept_for(r: gunbc.fleet.board_function_admission.board_function_removal(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, catalog: extdeps.boards.asrock_rack.asrock_altrad8ud_1l2t_catalog, f: port(p: extdeps.boards.asrock_rack.asrock_altrad8ud_1l2t_lan1)), module_path: "gunbc.host.host_primary_network_desired", decl_name: "host_primary_network_rows")
+    && removal_unmodeled(r: gunbc.fleet.board_function_admission.board_function_removal(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, catalog: extdeps.boards.asrock_rack.asrock_altrad8ud_1l2t_catalog, f: port(p: extdeps.boards.asrock_rack.asrock_altrad8ud_1l2t_lan3)))
+    && removal_unmodeled(r: gunbc.fleet.board_function_admission.board_function_removal(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, catalog: extdeps.boards.asrock_rack.asrock_altrad8ud_1l2t_catalog, f: port(p: extdeps.boards.asrock_rack.asrock_altrad8ud_1l2t_lan2)))
     && removal_unmodeled(r: gunbc.fleet.board_function_admission.board_function_removal(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, catalog: extdeps.boards.asrock_rack.asrock_altrad8ud_1l2t_catalog, f: port(p: extdeps.boards.asrock_rack.asrock_altrad8ud_1l2t_lan1)))
     && removal_unmodeled(r: gunbc.fleet.board_function_admission.board_function_removal(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, catalog: extdeps.boards.asrock_rack.asrock_altrad8ud_1l2t_catalog, f: port(p: extdeps.boards.asrock_rack.asrock_altrad8ud_1l2t_lan2)))
     && removal_unmodeled(r: gunbc.fleet.board_function_admission.board_function_removal(host: gunbc.fleet.fleet_host_identity.operator_host_6ce85c, catalog: extdeps.boards.supermicro_h11ssl.supermicro_h11ssl_catalog, f: port(p: extdeps.boards.supermicro_h11ssl.supermicro_h11ssl_lan1)))
@@ -174,9 +174,10 @@ fn plans_of(plans: std.types.List<gunbc.fleet.board_function_admission.HostBoard
 }
 
 test fn fleet_plans_cover_every_machine_by_its_board() -> Bool {
+  let rows = gunbc.fleet.machine_board.machine_board_rows
   let plans = gunbc.fleet.board_function_admission.fleet_board_function_plans()
-  length(gunbc.fleet.machine_board.machine_board_rows) == length(gunbc.hostname_allocation.operator_hosts)
-    && all(gunbc.hostname_allocation.operator_hosts, h => length(filter(gunbc.fleet.machine_board.machine_board_rows, r => (r.host as String) == (h as String))) == 1)
+  length(rows) == length(gunbc.hostname_allocation.operator_hosts)
+    && all(gunbc.hostname_allocation.operator_hosts, h => length(filter(rows, r => (r.host as String) == (h as String))) == 1)
     && length(plans_of(plans: plans, host: gunbc.fleet.fleet_host_identity.operator_host_dc8318 as String)) == 6
     && length(plans_of(plans: plans, host: gunbc.fleet.fleet_host_identity.operator_host_6ce85c as String)) == 5
     && all(plans_of(plans: plans, host: gunbc.fleet.fleet_host_identity.operator_host_61f0b4 as String), p => removal_unmodeled(r: p.removal))

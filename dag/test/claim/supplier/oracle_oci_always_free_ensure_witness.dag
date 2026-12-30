@@ -38,12 +38,12 @@ test fn the_operators_plan_fits_the_always_free_allowance() -> Bool {
 }
 
 test fn a_continued_list_refuses_and_a_finished_one_lists() -> Bool {
-  let continued = match gunbc.oracle_oci.api.classify_oci_list(operation: "List", exchange: (gunbc.oracle_oci.api.OciAnswered { status: 200, body: "[]", next_page: "t" })) {
+  let continued = match gunbc.oracle_oci.api.classify_oci_list(operation: "List", exchange: (gunbc.oracle_oci.api.OciAnswered { status: 200, body: "[]", next_page: "t", header_file_remains: false })) {
     gunbc.oracle_oci.api.OciListRefused { cause } => true
     gunbc.oracle_oci.api.OciListed { items } => false
     gunbc.oracle_oci.api.OciListInaccessible { status, body } => false
   }
-  let finished = match gunbc.oracle_oci.api.classify_oci_list(operation: "List", exchange: (gunbc.oracle_oci.api.OciAnswered { status: 200, body: "[{\"id\":\"x\"}]", next_page: "" })) {
+  let finished = match gunbc.oracle_oci.api.classify_oci_list(operation: "List", exchange: (gunbc.oracle_oci.api.OciAnswered { status: 200, body: "[{\"id\":\"x\"}]", next_page: "", header_file_remains: false })) {
     gunbc.oracle_oci.api.OciListed { items } => items.length() == 1
     gunbc.oracle_oci.api.OciListRefused { cause } => false
     gunbc.oracle_oci.api.OciListInaccessible { status, body } => false
@@ -128,7 +128,7 @@ test fn launch_bodies_carry_shape_config_only_for_the_flex_shape() -> Bool {
 }
 
 test fn the_launch_body_authorizes_the_fleet_roster() -> Bool {
-  let oracle = join([extdeps.ssh.keys.ssh_public_key_line(k: gunbc.fleet.fleet_ssh_access.operator_macbook_ssh_key), extdeps.ssh.keys.ssh_public_key_line(k: gunbc.fleet.fleet_ssh_access.fleet_automation_ssh_key)], "\n")
+  let oracle = join([extdeps.ssh.keys.ssh_public_key_line(k: gunbc.fleet.fleet_ssh_access.operator_macbook_ssh_key), extdeps.ssh.keys.ssh_public_key_line(k: gunbc.fleet.fleet_ssh_access.node_orch_ssh_key), extdeps.ssh.keys.ssh_public_key_line(k: gunbc.fleet.fleet_ssh_access.fleet_automation_ssh_key)], "\n")
   let body = match gunbc.oracle_oci.instance_ensure.oci_free_plan.first() {
     std.optional.Present { value: p } => gunbc.oracle_oci.instance_ensure.oci_launch_body(planned: p, compartment: "c", subnet: "s", domain: "AD-1", image: "img")
     std.optional.Absent => ""
@@ -140,7 +140,7 @@ test fn the_launch_body_authorizes_the_fleet_roster() -> Bool {
 
 test fn a_hand_spelled_single_key_is_red_against_the_roster() -> Bool {
   let only_first = join(map(std.algebra.take_prefix(xs: gunbc.fleet.fleet_ssh_access.fleet_authorized_keys, n: 1), k => extdeps.ssh.keys.ssh_public_key_line(k: k)), "\n")
-  let oracle = join([extdeps.ssh.keys.ssh_public_key_line(k: gunbc.fleet.fleet_ssh_access.operator_macbook_ssh_key), extdeps.ssh.keys.ssh_public_key_line(k: gunbc.fleet.fleet_ssh_access.fleet_automation_ssh_key)], "\n")
+  let oracle = join([extdeps.ssh.keys.ssh_public_key_line(k: gunbc.fleet.fleet_ssh_access.operator_macbook_ssh_key), extdeps.ssh.keys.ssh_public_key_line(k: gunbc.fleet.fleet_ssh_access.node_orch_ssh_key), extdeps.ssh.keys.ssh_public_key_line(k: gunbc.fleet.fleet_ssh_access.fleet_automation_ssh_key)], "\n")
   only_first != gunbc.oracle_oci.instance_ensure.oci_free_authorized_keys()
     && only_first != oracle
     && std.algebra.for_all(xs: gunbc.fleet.fleet_ssh_access.fleet_authorized_keys, predicate: k => string_contains(s: gunbc.oracle_oci.instance_ensure.oci_free_authorized_keys(), pattern: extdeps.ssh.keys.ssh_public_key_line(k: k)))
