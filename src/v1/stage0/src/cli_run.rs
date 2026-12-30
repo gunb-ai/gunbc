@@ -173,8 +173,6 @@ mod emitted_closure_compile_host;
 #[cfg(test)]
 #[path = "evaluation_budget_consequence_falsifier_host.rs"]
 mod evaluation_budget_consequence_falsifier_host;
-#[cfg(test)]
-pub(crate) mod test_module_hygiene_bridge;
 
 use crate::closure_identity::subject_digest_for_closure;
 
