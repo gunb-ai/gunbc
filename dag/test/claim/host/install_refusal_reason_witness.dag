@@ -1885,7 +1885,7 @@ fn stale_applied_standing(
 fn stale_tree_records_of(leg: gunbc.host_command_binding.HostLeg) -> std.types.List<String> {
   match leg {
     gunbc.host_command_binding.LegAnswered { exit_code: _, stdout: stdout, stderr: _ } =>
-      filter(split(s: stdout, delimiter: "\n"), r => r != "")
+      map(filter(split(s: stdout, delimiter: "\n"), r => r != ""), r => concat(r, "\n"))
     _ => []
   }
 }
@@ -2319,13 +2319,17 @@ fn left_binding_dispatch_progress(
           password_file_raw: "",
           decided_at: installed,
         ) {
-          gunbc.host.network_install.NetworkInstallRunWithheld { receipt: receipt } => receipt
-          _ => gunbc.host.network_install.network_install_cause_refused_receipt(
-            host: witness_host, serial: root_serial, decided_at: installed, cause: cause
-          )
+          gunbc.host.network_install.NetworkInstallRunWithheld { receipt: receipt } =>
+            if std.algebra.string_contains(
+              s: gunbc.host.network_install_ci.network_install_ci_receipt_body(receipt: receipt),
+              pattern: "left as it was",
+            ) {
+              "left"
+            } else {
+              "other"
+            }
+          _ => "notwithheld"
         }
-        let body = gunbc.host.network_install_ci.network_install_ci_receipt_body(receipt: receipt)
-        if std.algebra.string_contains(s: body, pattern: "left as it was") { "left" } else { "other" }
       },
     ) {
       v2.std.witness_evaluation.WitnessReturned { value: word, route: route } =>
@@ -2370,7 +2374,7 @@ fn unreadable_files_refused_folder_withdrawal() -> std.optional.Optional<gunbc.h
       name: stale_owned_stale_dir,
       answer: stale_leg_answered(exit_code: 1, stdout: "", stderr: "Directory not empty"),
     ),
-    unreadable_from_call: 2,
+    unreadable_from_call: 1,
     keep_files: [],
   
     witness_name: "irr-unreadable_files_refused_folder_withdrawal-1",) {
@@ -2399,6 +2403,8 @@ test fn a_refused_folder_over_unreadable_files_keeps_the_withdrawal_unverified_a
     } =>
       std.algebra.string_contains(s: detail, pattern: "the second reading of the served install tree")
         && std.algebra.string_contains(s: detail, pattern: "install folder")
+        && std.algebra.string_contains(s: detail, pattern: stale_owned_stale_dir)
+        && std.algebra.string_contains(s: detail, pattern: "Directory not empty")
     _ => false
   }
 }

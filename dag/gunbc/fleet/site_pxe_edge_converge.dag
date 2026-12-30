@@ -2570,6 +2570,20 @@ fn site_pxe_edge_client_file_path(path: String) -> Bool {
   starts_with(s: path, prefix: grub_prefix) || starts_with(s: path, prefix: install_prefix) || under_seed
 }
 
+fn site_pxe_edge_client_file_named(path: String) -> Bool {
+  let grub_prefix = join([site_pxe_edge_tftp_root as String, "/grub/grub.cfg-01-"], "")
+  let seed_prefix = join([site_pxe_edge_http_root as String, "/", site_pxe_edge_seed_root], "")
+  starts_with(s: path, prefix: grub_prefix)
+    || (starts_with(s: path, prefix: seed_prefix) && ends_with(s: path, suffix: "/user-data"))
+}
+
+fn site_pxe_edge_occupied_client_dir(entries: std.types.List<SitePxeEdgeListingEntry>) -> std.optional.Optional<SitePxeEdgeListingEntry> {
+  match filter(entries, e => e.kind != "f" && site_pxe_edge_client_file_named(path: e.path)).first() {
+    std.optional.Present { value: entry } => std.optional.Present { value: entry }
+    std.optional.Absent => std.optional.Absent
+  }
+}
+
 fn site_pxe_edge_occupied_client_file(entries: std.types.List<SitePxeEdgeListingEntry>) -> std.optional.Optional<SitePxeEdgeListingEntry> {
   match filter(entries, e => site_pxe_edge_client_file_path(path: e.path) && e.kind != "f").first() {
     std.optional.Present { value: entry } => std.optional.Present { value: entry }
@@ -3020,7 +3034,13 @@ fn site_pxe_edge_tree_reading(legs: SitePxeEdgeStaleLegs) -> SitePxeEdgeTreeRead
                   }
                   std.optional.Absent => match site_pxe_edge_listing_reading(answer: legs.listed_directories(), step: "directory", root: root, only_kind: "d") {
                     ListingUnobservable { reason: reason } => TreeReadingUnobservable { reason: reason }
-                    ListingRead { entries: dir_entries } => TreeReadingRead { file_entries: file_entries, directory_entries: dir_entries }
+                    ListingRead { entries: dir_entries } => match site_pxe_edge_occupied_client_dir(entries: dir_entries) {
+                      std.optional.Present { value: occupied } => TreeReadingRefused {
+                        path: occupied.path,
+                        kind: site_pxe_edge_entry_kind_word(kind: occupied.kind),
+                      }
+                      std.optional.Absent => TreeReadingRead { file_entries: file_entries, directory_entries: dir_entries }
+                    }
                   }
                 }
             }
@@ -3110,7 +3130,7 @@ fn site_pxe_edge_cleanup_answer(
                         }
                       ),
                     },
-                    removed: dirs.removed,
+                    removed: filter(dirs.removed, r => !site_pxe_edge_listed_in(reading: second, path: r)),
                     not_tried: [],
                   }
                 } else {
@@ -3132,7 +3152,12 @@ fn site_pxe_edge_cleanup_answer(
             }
             JudgementUnobservable { reason: why } => SitePxeEdgeCleanupAnswer {
               files: StaleRemovalUnobservable {
-                path: site_pxe_edge_first_path(paths: files.removed),
+                path: site_pxe_edge_first_path(
+                  paths: std.algebra.list_append(
+                    left: files.removed,
+                    right: std.algebra.list_append(left: dirs.removed, right: dirs.not_tried),
+                  ),
+                ),
                 subject: "stale install file" as std.types.NonEmptyStr,
                 reason: join(["the second reading of the served install tree: ", why], ""),
               },
@@ -3142,7 +3167,12 @@ fn site_pxe_edge_cleanup_answer(
             }
             JudgementSetUnknown { reason: why } => SitePxeEdgeCleanupAnswer {
               files: StaleRemovalUnobservable {
-                path: site_pxe_edge_first_path(paths: files.removed),
+                path: site_pxe_edge_first_path(
+                  paths: std.algebra.list_append(
+                    left: files.removed,
+                    right: std.algebra.list_append(left: dirs.removed, right: dirs.not_tried),
+                  ),
+                ),
                 subject: "stale install file" as std.types.NonEmptyStr,
                 reason: join(["the desired install set stopped being known after the removal: ", why], ""),
               },
@@ -3582,7 +3612,16 @@ fn site_pxe_edge_install_dirs_cause(dirs: SitePxeEdgeRemovalRun) -> std.optional
       value: join(["the edge refused to remove the ", s as String, " ", p, ": ", why], "") as std.types.NonEmptyStr
     }
     RemovalUnobservable { path: p, subject: s, reason: why } => std.optional.Present {
-      value: join(["the edge could not tell whether it removed the ", s as String, " ", p, ": ", why], "") as std.types.NonEmptyStr
+      value: join(
+        [
+          "the edge could not tell whether it removed the ",
+          s as String,
+          if p == "" { "" } else { concat(" ", p) },
+          ": ",
+          why,
+        ],
+        "",
+      ) as std.types.NonEmptyStr
     }
   }
 }
@@ -3595,10 +3634,25 @@ fn site_pxe_edge_stale_file_cause(standing: SitePxeEdgeStaleStanding) -> std.opt
       }
       StaleRemoved => std.optional.Absent
       StaleRemovalRefused { path: p, subject: s, reason: why } => std.optional.Present {
-        value: join(["the edge refused to remove the ", s as String, " ", p, ": ", why], "") as std.types.NonEmptyStr
+        value: (
+          if std.algebra.string_contains(s: why, pattern: "the second reading of the served install tree") {
+            join(["the second reading of the served install tree found the ", s as String, " ", p, ": ", why], "")
+          } else {
+            join(["the edge refused to remove the ", s as String, " ", p, ": ", why], "")
+          }
+        ) as std.types.NonEmptyStr
       }
       StaleRemovalUnobservable { path: p, subject: s, reason: why } => std.optional.Present {
-        value: join(["the edge could not tell whether it removed the ", s as String, " ", p, ": ", why], "") as std.types.NonEmptyStr
+        value: join(
+        [
+          "the edge could not tell whether it removed the ",
+          s as String,
+          if p == "" { "" } else { concat(" ", p) },
+          ": ",
+          why,
+        ],
+        "",
+      ) as std.types.NonEmptyStr
       }
     }
     _ => std.optional.Absent
