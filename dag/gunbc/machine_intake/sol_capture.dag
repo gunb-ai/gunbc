@@ -29,6 +29,28 @@ fn sol_deactivate_arguments(subject: SolCaptureSubject, username: std.types.NonE
   }
 }
 
+type SolActivateArguments {
+  bmc_host: std.types.NonEmptyStr,
+  username: std.types.NonEmptyStr,
+  password_file: std.types.NonEmptyStr,
+  capture_path: std.types.NonEmptyStr,
+  pid_path: std.types.NonEmptyStr,
+  ipmitool: std.types.NonEmptyStr,
+  client_diagnostic_path: std.types.NonEmptyStr,
+}
+
+fn sol_activate_arguments(subject: SolCaptureSubject, username: std.types.NonEmptyStr, password_file: std.types.NonEmptyStr, pid_path: String, capture_path: String) -> SolActivateArguments {
+  SolActivateArguments {
+    bmc_host: subject.controller.host,
+    username: username,
+    password_file: password_file,
+    capture_path: capture_path as std.types.NonEmptyStr,
+    pid_path: pid_path as std.types.NonEmptyStr,
+    ipmitool: sol_collector_executable,
+    client_diagnostic_path: sol_client_diagnostic_path(capture_path: capture_path) as std.types.NonEmptyStr,
+  }
+}
+
 data sol_client_suffix: String = ".client"
 
 data sol_incident_suffix: String = ".loss"
@@ -492,7 +514,7 @@ fn sol_record_activation(pid_path: String, at: std.types.NonEmptyStr) -> SolEsta
   }
 }
 
-fn sol_adopted_activation(subject: SolCaptureSubject, pid_path: String) -> SolEstablishment {
+fn sol_adopted_activation(pid_path: String) -> SolEstablishment {
   let collector = sol_collector_observe(pid_path: pid_path)
   let receipt = extdeps.filesystem.filesystem_io.Filesystem.Read(path: sol_activation_receipt_path(pid_path: pid_path))
   let identity = sol_published_identity(pid_path: pid_path)
@@ -583,18 +605,18 @@ fn sol_activate_held(
   if !bind_capture_to_attempt(capture_path: capture_path) {
     return std.process.exit_failure(reason: concat(subject.label, concat(": could not establish an attempt-owned SOL capture at ", concat(capture_path, "; refusing acquire"))))
   }
-  let client_diagnostic_path = sol_client_diagnostic_path(capture_path: capture_path)
+  let args = sol_activate_arguments(subject: subject, username: username, password_file: password_file, pid_path: pid_path, capture_path: capture_path)
   if !extdeps.filesystem.filesystem_io.Filesystem.Write(path: sol_activation_receipt_path(pid_path: pid_path), content: "").success {
     return std.process.exit_failure(reason: concat(subject.label, concat(": could not clear the activation receipt at ", concat(sol_activation_receipt_path(pid_path: pid_path), "; refusing acquire"))))
   }
   spawned = gunbc.machine_intake.sol_hold.gunbc.machine_intake.sol_hold.ActivateHeld(
-    bmc_host: subject.controller.host,
-    username: username,
-    password_file: password_file,
-    capture_path: capture_path as std.types.NonEmptyStr,
-    pid_path: pid_path as std.types.NonEmptyStr,
-    ipmitool: sol_collector_executable,
-    client_diagnostic_path: client_diagnostic_path as std.types.NonEmptyStr,
+    bmc_host: args.bmc_host,
+    username: args.username,
+    password_file: args.password_file,
+    capture_path: args.capture_path,
+    pid_path: args.pid_path,
+    ipmitool: args.ipmitool,
+    client_diagnostic_path: args.client_diagnostic_path,
   )
   if !spawned.success {
     return std.process.exit_failure(reason: concat(std.dissolution.dissolution_description(condition: gunbc.machine_intake.sol_hold.mtcollins1_sol_hold_shell_emit_dissolution_trigger), concat(" ", sol_establishment_failure_text(subject: subject, failure: SolSpawnRefused { detail: concat(std.algebra.trim(s: spawned.transport_stderr), concat(" ", std.algebra.trim(s: spawned.stdout))) }))))
@@ -602,7 +624,7 @@ fn sol_activate_held(
   match sol_await_establishment(subject: subject, pid_path: pid_path, capture_path: capture_path, allowance: establish_allowance) {
     SolEstablished { at: _ } => std.process.ExitSuccess
     SolNotEstablished { failure: f } =>
-      std.process.exit_failure(reason: concat(sol_establishment_failure_text(subject: subject, failure: f), concat("; not deactivating a session this hold did not establish; client diagnostics: ", client_diagnostic_path)))
+      std.process.exit_failure(reason: concat(sol_establishment_failure_text(subject: subject, failure: f), concat("; not deactivating a session this hold did not establish; client diagnostics: ", args.client_diagnostic_path as String)))
   }
 }
 
@@ -616,7 +638,7 @@ fn sol_acquire_under_unit_hold(
   establish_allowance: std.measure.Second,
 ) -> std.process.ProcessExit
   admit_callers: [
-    std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.mtcollins1_boot_run", decl_name: "mtcollins1_boot_effects_real"),
+    std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.mtcollins1_boot_run", decl_name: "mtcollins1_sol_acquire_under_unit_hold"),
   ]
 {
   match bmc_account {
@@ -633,7 +655,7 @@ fn sol_acquire_under_unit_hold(
       ) {
         SolAcquireRefuse { reason: r } => std.process.exit_failure(reason: r as String)
         SolAcquireBindHeldCollector =>
-          match sol_adopted_activation(subject: subject, pid_path: pid_path) {
+          match sol_adopted_activation(pid_path: pid_path) {
             SolNotEstablished { failure: f } => std.process.exit_failure(reason: concat(sol_establishment_failure_text(subject: subject, failure: f), "; not binding the capture to an unproven collector"))
             SolEstablished { at: _ } =>
           if bind_capture_to_attempt(capture_path: capture_path) {

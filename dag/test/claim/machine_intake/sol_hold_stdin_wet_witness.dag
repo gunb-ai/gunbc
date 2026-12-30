@@ -262,6 +262,34 @@ test fn a_refused_activation_carries_its_cause() -> Bool {
   match establishment(script: refused_probe()) { gunbc.machine_intake.sol_capture.SolNotEstablished { failure: gunbc.machine_intake.sol_capture.SolActivateRefused { refusal: _ } } => true  _ => false }
 }
 
+data wet_second_sol_capture_subject: gunbc.machine_intake.sol_capture.SolCaptureSubject = gunbc.machine_intake.sol_capture.SolCaptureSubject {
+  label: "second board",
+  controller: extdeps.bmc.endpoint.BmcControllerEndpoint { host: "192.0.2.9" as std.types.NonEmptyStr },
+  host: "host-ba61f9",
+  cipher_suite: Absent,
+  release_proof_label: "second board SOL release",
+  activate_proof_label: "second board SOL activate",
+}
+
+test fn the_wait_of_a_second_subject_names_the_second_board_and_its_controller() -> Bool {
+  let dir = scratch_dir()
+  let capture_path = concat(dir, "/second-board-sol.log")
+  let pid_path = concat(dir, "/second-board-sol.pid")
+  let written = extdeps.filesystem.filesystem_io.Filesystem.Write(path: gunbc.machine_intake.sol_capture.sol_client_diagnostic_path(capture_path: capture_path), content: extdeps.bmc.ipmi_session.ipmitool_lanplus_session_unestablished_line).success
+    && extdeps.filesystem.filesystem_io.Filesystem.Write(path: pid_path, content: "2147483647 0\n").success
+  let e = gunbc.machine_intake.sol_capture.sol_await_establishment(subject: wet_second_sol_capture_subject, pid_path: pid_path, capture_path: capture_path, allowance: std.measure.second(count: 10))
+  let _removed = extdeps.shell.shell.Remove.RecursiveForce(path: dir)
+  let text = match e {
+    gunbc.machine_intake.sol_capture.SolNotEstablished { failure: gunbc.machine_intake.sol_capture.SolSessionRefused { cause: c } } => gunbc.machine_intake.sol_capture.sol_establishment_failure_text(subject: wet_second_sol_capture_subject, failure: gunbc.machine_intake.sol_capture.SolSessionRefused { cause: c })
+    _ => ""
+  }
+  written
+    && string_contains(s: text, pattern: "second board")
+    && string_contains(s: text, pattern: "192.0.2.9")
+    && !string_contains(s: text, pattern: "mtcollins1")
+    && !string_contains(s: text, pattern: gunbc.machine_intake.mtcollins1_access_observation.mtcollins1_endpoint.host as String)
+}
+
 fn notice_paths(dir: String, live_log: String, summary: String) -> gunbc.machine_intake.mtcollins1_sol_notice.SolNoticePaths {
   gunbc.machine_intake.mtcollins1_sol_notice.SolNoticePaths { capture: concat(dir, "/capture"), pid_path: "", summary: summary, live_log: live_log }
 }
@@ -384,11 +412,11 @@ test fn an_adopted_collector_needs_a_receipt_naming_its_instance() -> Bool {
   let _published = extdeps.tools.sleep.sleep_delay_seconds_second_carrier_projection(duration: std.measure.second(count: 1))
   let identity = read_or_empty(path: pid_path)
   let receipt = concat(pid_path, ".activated")
-  let unreceipted = gunbc.machine_intake.sol_capture.sol_adopted_activation(subject: gunbc.machine_intake.mtcollins1_boot_run.mtcollins1_sol_capture_subject, pid_path: pid_path)
+  let unreceipted = gunbc.machine_intake.sol_capture.sol_adopted_activation(pid_path: pid_path)
   let _foreign = extdeps.filesystem.filesystem_io.Filesystem.Write(path: receipt, content: "1 1 at=2026-09-28T00:00:00Z\n").success
-  let foreign = gunbc.machine_intake.sol_capture.sol_adopted_activation(subject: gunbc.machine_intake.mtcollins1_boot_run.mtcollins1_sol_capture_subject, pid_path: pid_path)
+  let foreign = gunbc.machine_intake.sol_capture.sol_adopted_activation(pid_path: pid_path)
   let _own = extdeps.filesystem.filesystem_io.Filesystem.Write(path: receipt, content: concat(std.algebra.trim(s: identity), " at=2026-09-28T00:00:00Z\n")).success
-  let own = gunbc.machine_intake.sol_capture.sol_adopted_activation(subject: gunbc.machine_intake.mtcollins1_boot_run.mtcollins1_sol_capture_subject, pid_path: pid_path)
+  let own = gunbc.machine_intake.sol_capture.sol_adopted_activation(pid_path: pid_path)
   let _stopped = gunbc.machine_intake.sol_hold.gunbc.machine_intake.sol_hold.ReleaseHeld(pid_path: pid_path as std.types.NonEmptyStr).success
   let _removed = extdeps.shell.shell.Remove.RecursiveForce(path: dir)
   run.launched && identity != ""

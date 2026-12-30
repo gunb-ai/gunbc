@@ -1116,6 +1116,20 @@ test fn the_release_leg_carries_the_controllers_bare_host() -> Bool {
     && !string_contains(s: second.bmc_host as String, pattern: "ipmi lanplus")
 }
 
+test fn the_activate_arguments_carry_the_subject_controller_and_paths() -> Bool {
+  let own = gunbc.machine_intake.sol_capture.sol_activate_arguments(subject: gunbc.machine_intake.mtcollins1_boot_run.mtcollins1_sol_capture_subject, username: "u" as std.types.NonEmptyStr, password_file: "pf" as std.types.NonEmptyStr, pid_path: "/run/mtcollins1-sol.pid", capture_path: "/run/mtcollins1-sol.log")
+  let second = gunbc.machine_intake.sol_capture.sol_activate_arguments(subject: witness_second_sol_capture_subject, username: "u" as std.types.NonEmptyStr, password_file: "pf" as std.types.NonEmptyStr, pid_path: "/run/second-board-sol.pid", capture_path: "/run/second-board-sol.log")
+  own.bmc_host == gunbc.machine_intake.mtcollins1_access_observation.mtcollins1_endpoint.host
+    && second.bmc_host == "192.0.2.9"
+    && second.bmc_host != own.bmc_host
+    && own.ipmitool == gunbc.machine_intake.sol_capture.sol_collector_executable
+    && second.ipmitool == gunbc.machine_intake.sol_capture.sol_collector_executable
+    && second.capture_path as String == "/run/second-board-sol.log"
+    && second.pid_path as String == "/run/second-board-sol.pid"
+    && second.client_diagnostic_path as String == concat("/run/second-board-sol.log", gunbc.machine_intake.sol_capture.sol_client_suffix)
+    && own.client_diagnostic_path as String == concat("/run/mtcollins1-sol.log", gunbc.machine_intake.sol_capture.sol_client_suffix)
+}
+
 test fn the_release_text_names_each_session_release_standing_and_keeps_the_record_verdict() -> Bool {
   let outcome = gunbc.machine_intake.sol_capture.SolReleased { evidence: gunbc.machine_intake.sol_capture.SolExitPidGone }
   let answered = gunbc.machine_intake.sol_capture.sol_release_text(outcome: outcome, deactivate: gunbc.machine_intake.sol_capture.SolDeactivateDispatched { exit_code: 0, stderr: "" })
