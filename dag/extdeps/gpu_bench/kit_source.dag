@@ -32,11 +32,11 @@ data exact_continuation_edits: std.types.List<TextEdit> = [
   TextEdit { from: "if d.get(\"content\"): text.append(d[\"content\"])", to: "text.append((d.get(\"content\") or \"\")+(d.get(\"reasoning_content\") or d.get(\"reasoning\") or \"\"))" },
   TextEdit { from: "\"Summarize in one word.\",1,0", to: "\"Summarize these notes in a few sentences.\",16,0" },
   TextEdit { from: "describe one risk in these notes.", to: "write a detailed essay of at least 1500 words about one risk in these notes." },
-  TextEdit { from: "key=os.environ[\"BENCH_API_KEY\"]", to: "key=open(os.environ[\"BENCH_API_KEY_FILE\"]).read().strip()" },
+  TextEdit { from: "key=os.environ[\"BENCH_API_KEY\"]", to: "key=__import__(\"re\").sub(\"^[A-Z_]+=\",\"\",open(os.environ[\"BENCH_API_KEY_FILE\"]).read().strip()).strip(chr(34))" },
   TextEdit { from: "urllib.request.urlopen(url+\"/metrics\",timeout=30)", to: "urllib.request.urlopen(urllib.request.Request(url+\"/metrics\",headers=\{\"Authorization\":\"Bearer \"+key\}),timeout=30)" },
 ]
 
 fn exact_continuation_v4() -> String {
   let source = fold(exact_continuation_edits, init: extdeps.gpu_bench.kit_source.pinned_v4(), f: (acc, e) => replace(s: acc, from: e.from, to: e.to))
-  if std.content_hash.sha256_hex_of_text(text: source) == "ed6efbe6eadabce0ab07131a985428639f4063d31c385a3d67396685a5c76362" { source } else { "" }
+  if std.content_hash.sha256_hex_of_text(text: source) == "c0cf39739c86a7a0e8473fecb2b4d59919135a0c8e2670691e54d0786a9cb559" { source } else { "" }
 }
