@@ -49,13 +49,12 @@ fn w_unleased(identity: String) -> gunbc.compute.restricted_compile_serve.Restri
   gunbc.compute.restricted_compile_serve.RestrictedCompileProducerRefused { response: w_response(identity) }
 }
 
-test fn a_known_tree_is_read_without_a_lease_and_an_occupied_one_is_never_derived_twice() -> Bool {
-  w_obtained_paths(read: _ => w_stored(), lease: w_unleased) == ["stored"]
-    && w_produced_paths(read: _ => w_stored(), lease: w_occupied) == ["stored"]
+test fn a_tree_another_request_holds_is_read_when_stored_and_never_derived_twice() -> Bool {
+  w_produced_paths(read: _ => w_stored(), lease: w_occupied) == ["stored"]
     && w_produced_paths(read: _ => gunbc.compute.prerequisites.Missing, lease: w_occupied) == ["failed"]
 }
 
 test fn an_unreadable_record_or_an_untaken_lease_stops_before_derivation() -> Bool {
-  w_obtained_paths(read: _ => gunbc.compute.prerequisites.Refused { detail: "damaged" }, lease: w_occupied) == ["stopped"]
-    && w_obtained_paths(read: _ => gunbc.compute.prerequisites.Missing, lease: w_unleased) == ["stopped"]
+  w_produced_paths(read: _ => gunbc.compute.prerequisites.Refused { detail: "damaged" }, lease: w_occupied) == ["failed"]
+    && w_produced_paths(read: _ => gunbc.compute.prerequisites.Missing, lease: w_unleased) == ["failed"]
 }

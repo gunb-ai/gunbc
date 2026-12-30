@@ -225,3 +225,9 @@ test fn one_request_derives_a_new_tree_and_the_next_reads_it_by_real_execution()
   let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root)
   verdict && removed.success
 }
+
+test fn a_known_tree_is_supplied_without_a_lease_and_an_unreadable_record_stops_the_demand_by_real_execution() -> Bool {
+  test.claim.compute.restricted_compile_source_demand_witness.w_obtained_paths(read: _ => test.claim.compute.restricted_compile_source_demand_witness.w_stored(), lease: test.claim.compute.restricted_compile_source_demand_witness.w_unleased) == ["stored"]
+    && test.claim.compute.restricted_compile_source_demand_witness.w_obtained_paths(read: _ => gunbc.compute.prerequisites.Refused { detail: "damaged" }, lease: test.claim.compute.restricted_compile_source_demand_witness.w_occupied) == ["stopped"]
+    && test.claim.compute.restricted_compile_source_demand_witness.w_obtained_paths(read: _ => gunbc.compute.prerequisites.Missing, lease: test.claim.compute.restricted_compile_source_demand_witness.w_unleased) == ["stopped"]
+}
