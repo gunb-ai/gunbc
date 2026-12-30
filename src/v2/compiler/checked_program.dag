@@ -41,15 +41,8 @@ fn gate_walk_path_is_empty(path: std.algebra.FreeMonoid<String>) -> Bool {
   }
 }
 
-fn gate_join_tail(acc: String, part: String) -> String {
-  v2.std.node.host_text_concatenation(left: v2.std.node.host_text_concatenation(left: acc, right: "."), right: part)
-}
-
 fn gate_walk_path_to_module_path(path: std.algebra.FreeMonoid<String>) -> String {
-  match path {
-    std.algebra.Empty => ""
-    std.algebra.Cons { head: first, tail: rest } => std.algebra.fold_list(xs: rest, empty: first, cons: fn(acc, part) { gate_join_tail(acc, part) })
-  }
+  std.host_text.concat_separated(fields: path, separator: ".")
 }
 
 fn gate_ask_member_declaration_kind(path: std.algebra.FreeMonoid<String>, name: v2.std.node.Symbol, channel: v2.std.member_declaration_kind.MemberKindChannel) -> v2.std.member_declaration_kind.MemberKindLookup {
