@@ -218,6 +218,23 @@ test fn a_ram_run_with_the_installs_anchor_key_reads_no_leg() -> Bool {
   })
 }
 
+test fn a_run_with_an_unregistered_scan_refuses_by_cause_and_reads_no_leg() -> Bool {
+  ram_claim(on_result: fn(mode) {
+    match gunbc.host.anchored_host_transport.anchored_host_transport_live_per_boot(host: gunbc.fleet.fleet_host_identity.operator_host_ba61f9, attempt_raw: "scan-refusal-claim", host_key: std.optional.Absent, expected_boot_id: "boot-x") {
+      gunbc.host.anchored_host_transport.AnchoredBindingScanUnregistered { cause: c } => match gunbc.host.bringup_evidence.bringup_running_system_evidence(
+        mode: mode,
+        binding: gunbc.host.anchored_host_transport.AnchoredBindingScanUnregistered { cause: c },
+        ports: poison_ports(),
+      ) {
+        gunbc.host.bringup_evidence.BringupEvidenceCollected { receipt: _ } => false
+        gunbc.host.bringup_evidence.BringupEvidenceAnchorKindRefused { cause: _ } => false
+        gunbc.host.bringup_evidence.BringupEvidenceTransportRefused { cause: got } => got as String == c && std.algebra.string_contains(s: c, pattern: "scan refused") && std.algebra.string_contains(s: c, pattern: "nothing contacted")
+      }
+      _ => false
+    }
+  })
+}
+
 test fn a_disk_run_with_the_install_anchor_key_reads_the_legs() -> Bool {
   disk_claim(on_result: fn(mode) {
     bound_fixture(on_result: fn(bound) {
