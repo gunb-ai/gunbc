@@ -1,15 +1,24 @@
 module list_key_evidence_suffix_walk
 
 
-fn suffix_walk(xs: std.types.List<Int>, acc: std.types.List<Int>) -> Int {
+type SuffixStep
+  = Done { count: Int }
+  | More { rest: std.types.List<Int>, acc: std.types.List<Int> }
+
+fn suffix_step(xs: std.types.List<Int>, acc: std.types.List<Int>) -> SuffixStep {
   match xs {
-    std.algebra.Empty => std.algebra.length(xs: acc)
-    std.algebra.Cons { head: h, tail: fewer } =>
-      if h % 2 == 0 {
-        list_key_evidence_suffix_walk.suffix_walk(xs: fewer, acc: std.algebra.list_push(xs: acc, item: h))
-      } else {
-        list_key_evidence_suffix_walk.suffix_walk(xs: fewer, acc: acc)
-      }
+    std.algebra.Empty => Done { count: std.algebra.length(xs: acc) }
+    std.algebra.Cons { head: h, tail: fewer } => More {
+      rest: fewer,
+      acc: if h % 2 == 0 { std.algebra.list_push(xs: acc, item: h) } else { acc }
+    }
+  }
+}
+
+fn suffix_walk(xs: std.types.List<Int>, acc: std.types.List<Int>) -> Int {
+  match list_key_evidence_suffix_walk.suffix_step(xs: xs, acc: acc) {
+    Done { count: n } => n
+    More { rest: fewer, acc: next } => list_key_evidence_suffix_walk.suffix_walk(xs: fewer, acc: next)
   }
 }
 

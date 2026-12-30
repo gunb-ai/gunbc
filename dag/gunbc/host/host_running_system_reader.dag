@@ -234,9 +234,12 @@ fn overlay_lowerdir_components(value: String, option: std.types.NonEmptyStr, acc
       f: (inner, side) => {
         let processed = if inner.sides_seen == 0 {
           fold(split(s: side, delimiter: running_system_overlay_layer_separator), init: inner, f: (deep, layer) => if layer == "" { OverlayValueFold { lowers: deep.lowers, others: deep.others, gaps: list_push(deep.gaps, concat("an-overlay-lowerdir-has-an-empty-layer-component:", option) as std.types.NonEmptyStr), sides_seen: deep.sides_seen } } else { OverlayValueFold { lowers: list_push(deep.lowers, layer as std.types.NonEmptyStr), others: deep.others, gaps: deep.gaps, sides_seen: deep.sides_seen } })
+        } else if side == "" {
+          OverlayValueFold { lowers: inner.lowers, others: inner.others, gaps: list_push(inner.gaps, concat("an-overlay-lowerdir-has-an-empty-layer-component:", option) as std.types.NonEmptyStr), sides_seen: inner.sides_seen }
+        } else if string_contains(s: side, pattern: running_system_overlay_layer_separator) {
+          OverlayValueFold { lowers: inner.lowers, others: inner.others, gaps: list_push(inner.gaps, concat("an-overlay-data-only-part-names-more-than-one-layer:", option) as std.types.NonEmptyStr), sides_seen: inner.sides_seen }
         } else {
-          let with_gap = if inner.sides_seen >= 2 { OverlayValueFold { lowers: inner.lowers, others: inner.others, gaps: list_push(inner.gaps, concat("an-overlay-lowerdir-has-an-empty-layer-component:", option) as std.types.NonEmptyStr), sides_seen: inner.sides_seen } } else { inner }
-          fold(split(s: side, delimiter: running_system_overlay_layer_separator), init: with_gap, f: (deep, layer) => if layer == "" { OverlayValueFold { lowers: deep.lowers, others: deep.others, gaps: list_push(deep.gaps, concat("an-overlay-lowerdir-has-an-empty-layer-component:", option) as std.types.NonEmptyStr), sides_seen: deep.sides_seen } } else { OverlayValueFold { lowers: deep.lowers, others: list_push(deep.others, layer as std.types.NonEmptyStr), gaps: deep.gaps, sides_seen: deep.sides_seen } })
+          OverlayValueFold { lowers: inner.lowers, others: list_push(inner.others, side as std.types.NonEmptyStr), gaps: inner.gaps, sides_seen: inner.sides_seen }
         }
         OverlayValueFold { lowers: processed.lowers, others: processed.others, gaps: processed.gaps, sides_seen: processed.sides_seen + 1 }
       },
@@ -502,4 +505,82 @@ fn image_start_verdict(reader_at_boot_issue: ReaderClockPoint, reader_at_host_re
           }
       }
   }
+}
+
+data running_system_image_marker_presence_command: extdeps.exec.command.ArgvCommand = extdeps.posix.test_utility.test_exists_command(path: gunbc.host.host_image_manifest.host_image_marker_path as String)
+
+data running_system_image_marker_command: extdeps.exec.command.ArgvCommand = extdeps.tools.gnu_coreutils.cat_command(path: gunbc.host.host_image_manifest.host_image_marker_path as String)
+
+data running_system_image_marker_line_prefix: String = concat(gunbc.host.host_image_manifest.host_image_marker_tag as String, gunbc.host.host_image_manifest.host_image_marker_field_separator as String)
+
+data running_system_image_marker_newline: String = "\n"
+
+type ImageMarkerReading
+  = MarkerRead { content: String }
+  | MarkerNotThere
+  | MarkerUnreadable { reason: std.types.NonEmptyStr }
+
+type ImageMarkerVerdict
+  = ImageMarkerMatches
+  | ImageMarkerNoMarker
+  | ImageMarkerOtherImage { digest: std.types.NonEmptyStr }
+  | ImageMarkerUnreadable { reason: std.types.NonEmptyStr }
+
+fn image_marker_reading(presence_leg: gunbc.host_command_binding.HostLeg, content_leg: gunbc.host_command_binding.HostLeg) -> ImageMarkerReading {
+  match presence_leg {
+    gunbc.host_command_binding.LegNotDispatched { reason: r } => MarkerUnreadable { reason: r as std.types.NonEmptyStr }
+    gunbc.host_command_binding.LegUnanswered { cause: c } => MarkerUnreadable { reason: c as std.types.NonEmptyStr }
+    gunbc.host_command_binding.LegAnswered { exit_code: e, stdout: _, stderr: err } =>
+      if e == 0 {
+        match content_leg {
+          gunbc.host_command_binding.LegNotDispatched { reason: r } => MarkerUnreadable { reason: r as std.types.NonEmptyStr }
+          gunbc.host_command_binding.LegUnanswered { cause: c } => MarkerUnreadable { reason: c as std.types.NonEmptyStr }
+          gunbc.host_command_binding.LegAnswered { exit_code: ce, stdout: out, stderr: cerr } =>
+            if ce != 0 {
+              MarkerUnreadable { reason: concat("the marker content command answered with a non-zero exit:", cerr) as std.types.NonEmptyStr }
+            } else {
+              MarkerRead { content: out }
+            }
+        }
+      } else if e == 1 {
+        MarkerNotThere
+      } else {
+        MarkerUnreadable { reason: concat("the marker presence command answered with a non-zero exit:", err) as std.types.NonEmptyStr }
+      }
+  }
+}
+
+fn image_marker_content_digest(content: String) -> std.types.NonEmptyStr? {
+  let body = if ends_with(s: content, suffix: running_system_image_marker_newline) { substring(s: content, start: 0, end: string_length(s: content) - 1) } else { content }
+  if string_contains(s: body, pattern: running_system_image_marker_newline) {
+    std.optional.Absent
+  } else if !starts_with(s: body, prefix: running_system_image_marker_line_prefix) {
+    std.optional.Absent
+  } else {
+    let digest = text_after_prefix(text: body, prefix: running_system_image_marker_line_prefix)
+    if std.content_hash.lower_hex_16(value: digest) { std.optional.Present { value: digest as std.types.NonEmptyStr } } else { std.optional.Absent }
+  }
+}
+
+fn image_marker_verdict(reading: ImageMarkerReading, expected_digest: std.types.NonEmptyStr) -> ImageMarkerVerdict {
+  match reading {
+    MarkerNotThere => ImageMarkerNoMarker
+    MarkerUnreadable { reason: r } => ImageMarkerUnreadable { reason: r }
+    MarkerRead { content: c } =>
+      match image_marker_content_digest(content: c) {
+        std.optional.Absent => ImageMarkerUnreadable { reason: "the marker content is not exactly the tag, one space and sixteen lower-case hexadecimal digits" as std.types.NonEmptyStr }
+        std.optional.Present { value: d } => if d == expected_digest { ImageMarkerMatches } else { ImageMarkerOtherImage { digest: d } }
+      }
+  }
+}
+
+type RunningSystemEvidenceReceipt sole_constructor { mountinfo_text: String, loop_backings: std.types.List<LoopBacking>, standing: BootRootStanding, marker: ImageMarkerVerdict }
+
+fn running_system_evidence_receipt(mount_leg: gunbc.host_command_binding.HostLeg, backings: std.types.List<LoopBacking>, marker: ImageMarkerVerdict) -> RunningSystemEvidenceReceipt {
+  let text = match mount_leg {
+    gunbc.host_command_binding.LegAnswered { exit_code: _, stdout: out, stderr: _ } => out
+    gunbc.host_command_binding.LegUnanswered { cause: _ } => ""
+    gunbc.host_command_binding.LegNotDispatched { reason: _ } => ""
+  }
+  RunningSystemEvidenceReceipt { mountinfo_text: text, loop_backings: backings, standing: boot_root_standing(backings: backings, mounts: mount_table_reading(leg: mount_leg)), marker: marker }
 }

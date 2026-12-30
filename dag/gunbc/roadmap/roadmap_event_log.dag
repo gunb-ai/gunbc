@@ -1993,19 +1993,23 @@ fn roadmap_history_unordered_reason(envs: std.types.List<RoadmapEventEnvelope>) 
 }
 
 fn roadmap_event_causal_chain(envs: std.types.List<RoadmapEventEnvelope>) -> std.types.List<RoadmapEventEnvelope>? {
-  let tips = roadmap_event_tips(envs: envs)
-  if count(tips) == 0 {
-    if count(envs) == 0 { Present { value: [] } } else { none }
+  if count(gunbc.roadmap.roadmap_event_log.roadmap_event_missing_parents(envs: envs)) != 0 {
+    none
   } else {
-    match tips.first() {
-      Absent => none
-      Present { value: only } =>
-        if count(tips) != 1 {
-          none
-        } else {
-          let walked = roadmap_event_chain(envs: envs, head: only, budget: count(envs))
-          if count(walked) == count(envs) { Present { value: walked } } else { none }
-        }
+    let tips = gunbc.roadmap.roadmap_event_log.roadmap_event_tips(envs: envs)
+    if count(tips) == 0 {
+      if count(envs) == 0 { std.optional.Present { value: [] } } else { none }
+    } else {
+      match tips.first() {
+        std.optional.Absent => none
+        std.optional.Present { value: only } =>
+          if count(tips) != 1 {
+            none
+          } else {
+            let walked = gunbc.roadmap.roadmap_event_log.roadmap_event_chain(envs: envs, head: only, budget: count(envs))
+            if count(walked) == count(envs) { std.optional.Present { value: walked } } else { none }
+          }
+      }
     }
   }
 }
@@ -2487,12 +2491,20 @@ fn roadmap_event_kind_is_claimed(kind: RoadmapEventKind) -> Bool {
   }
 }
 
-fn last_claimed_on_chain(chain: std.types.List<RoadmapEventEnvelope>) -> RoadmapEventEnvelope? {
+type ClaimedOnChain {
+  envelope: gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope
+  assignee: gunbc.roadmap.roadmap_event_log.EventPrincipal
+}
+
+fn last_claimed_on_chain(chain: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>) -> gunbc.roadmap.roadmap_event_log.ClaimedOnChain? {
   match chain.first() {
     Absent => none
     Present { value: e } => match last_claimed_on_chain(chain: chain.skip(n: 1)) {
       Present { value: later } => Present { value: later }
-      Absent => if roadmap_event_kind_is_claimed(kind: e.event.kind) { Present { value: e } } else { none }
+      std.optional.Absent => match e.event.kind {
+        gunbc.roadmap.roadmap_event_log.Claimed { assignee, return_to: _, grain: _ } => std.optional.Present { value: gunbc.roadmap.roadmap_event_log.ClaimedOnChain { envelope: e, assignee: assignee } }
+        _ => none
+      }
     }
   }
 }
@@ -2504,10 +2516,10 @@ fn claim_reclaim_append_admission(envs: std.types.List<RoadmapEventEnvelope>) ->
       Absent => ReClaimRefusedUnestablished { latest: none, reason: ClaimHistoryUnorderable {} }
       Present { value: chain } => match last_claimed_on_chain(chain: chain) {
         Absent => ReClaimAdmitted
-        Present { value: latest } => match claim_settlement(envs: envs, claim: latest.id) {
-          ClaimNotSettled => ReClaimRefusedOverOpen { latest: latest.id }
+        std.optional.Present { value: latest } => match gunbc.roadmap.roadmap_event_log.claim_settlement(envs: envs, claim: latest.envelope.id) {
+          gunbc.roadmap.roadmap_event_log.ClaimNotSettled => gunbc.roadmap.roadmap_event_log.ReClaimRefusedOverOpen { latest: latest.envelope.id }
           ClaimHistoryUnestablished { reason } => ReClaimRefusedUnestablished {
-            latest: Present { value: latest.id }, reason: reason }
+            latest: std.optional.Present { value: latest.envelope.id }, reason: reason }
           ClaimSettledByResult { by: _ } => ReClaimAdmitted
           ClaimClosedByRelease { by: _ } => ReClaimAdmitted
           ClaimClosedByRetirement { by: _ } => ReClaimAdmitted
@@ -2533,6 +2545,37 @@ fn claim_history_unestablished_reason_word(reason: ClaimHistoryUnestablishedReas
     ClaimHistoryNoSuchEntry { entry: _ } => "no_such_entry"
     ClaimHistoryEntryNotClaimed { entry: _ } => "entry_not_claimed"
     ClaimHistoryUnorderable {} => "unorderable"
+  }
+}
+
+type LatestClaimStanding
+  = LatestClaimOpen { claim: gunbc.roadmap.roadmap_event_log.RoadmapEventId, holder: String }
+  | LatestClaimSettledOrNone
+  | LatestClaimUnreadable { reason: String }
+
+fn latest_claim_standing(envs: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>) -> gunbc.roadmap.roadmap_event_log.LatestClaimStanding {
+  match gunbc.roadmap.roadmap_event_log.claim_history_admission(envs: envs) {
+    std.optional.Present { value: why } => gunbc.roadmap.roadmap_event_log.LatestClaimUnreadable {
+      reason: join(["the claim history is ", gunbc.roadmap.roadmap_event_log.claim_history_unestablished_reason_word(reason: why), ", so the belt cannot tell what stands"], ""),
+    }
+    std.optional.Absent => match gunbc.roadmap.roadmap_event_log.roadmap_event_causal_chain(envs: envs) {
+      std.optional.Absent => gunbc.roadmap.roadmap_event_log.LatestClaimUnreadable {
+        reason: join(["the claim history is ", gunbc.roadmap.roadmap_event_log.claim_history_unestablished_reason_word(reason: gunbc.roadmap.roadmap_event_log.ClaimHistoryUnorderable {}), ", so the belt cannot tell what stands"], ""),
+      }
+      std.optional.Present { value: chain } => match gunbc.roadmap.roadmap_event_log.last_claimed_on_chain(chain: chain) {
+        std.optional.Absent => gunbc.roadmap.roadmap_event_log.LatestClaimSettledOrNone
+        std.optional.Present { value: latest } => match gunbc.roadmap.roadmap_event_log.claim_settlement(envs: envs, claim: latest.envelope.id) {
+          gunbc.roadmap.roadmap_event_log.ClaimNotSettled => gunbc.roadmap.roadmap_event_log.LatestClaimOpen { claim: latest.envelope.id, holder: gunbc.roadmap.roadmap_event_log.event_principal_label(p: latest.assignee) }
+          gunbc.roadmap.roadmap_event_log.ClaimHistoryUnestablished { reason } => gunbc.roadmap.roadmap_event_log.LatestClaimUnreadable {
+            reason: join(["the claim history is ", gunbc.roadmap.roadmap_event_log.claim_history_unestablished_reason_word(reason: reason), ", so the belt cannot tell what stands"], ""),
+          }
+          gunbc.roadmap.roadmap_event_log.ClaimSettledByResult { by: _ } => gunbc.roadmap.roadmap_event_log.LatestClaimSettledOrNone
+          gunbc.roadmap.roadmap_event_log.ClaimClosedByRelease { by: _ } => gunbc.roadmap.roadmap_event_log.LatestClaimSettledOrNone
+          gunbc.roadmap.roadmap_event_log.ClaimClosedByRetirement { by: _ } => gunbc.roadmap.roadmap_event_log.LatestClaimSettledOrNone
+          gunbc.roadmap.roadmap_event_log.ClaimClosedByAcceptance { by: _ } => gunbc.roadmap.roadmap_event_log.LatestClaimSettledOrNone
+        }
+      }
+    }
   }
 }
 

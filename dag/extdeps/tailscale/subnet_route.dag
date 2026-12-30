@@ -1,0 +1,34 @@
+module extdeps.tailscale.subnet_route
+
+
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri { scheme: extdeps.uri.Https, locator: "tailscale.com/docs/features/route-selection" }
+}
+
+data high_availability_page_citation: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri { scheme: extdeps.uri.Https, locator: "tailscale.com/docs/how-to/set-up-high-availability" }
+}
+
+data subnet_router_page_citation: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri { scheme: extdeps.uri.Https, locator: "tailscale.com/docs/features/subnet-routers" }
+}
+
+data policy_syntax_page_citation: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri { scheme: extdeps.uri.Https, locator: "tailscale.com/docs/reference/syntax/policy-file" }
+}
+
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
+      module_path: "extdeps.tailscale.subnet_route",
+      decl_name: "single_address_route",
+      field: std.decl_ref.WholeDeclaration,
+    }
+  }
+  first_citation: extdeps_external_authority_anchor
+  further_citations: [high_availability_page_citation, subnet_router_page_citation, policy_syntax_page_citation]
+}
+
+fn single_address_route(address: extdeps.network.ipv4.Ipv4Address) -> std.types.NonEmptyStr {
+  extdeps.network.ipv4.render_ipv4_cidr(addr: address, prefix: 32)
+}
