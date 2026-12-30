@@ -2455,7 +2455,7 @@ fn restricted_compile_build(instance: gunbc.roadmap.roadmap_dashboard_instance.H
     gunbc.compute.prerequisites.obtain(
       engine: graph, id: input, seats: 1,
       read: _ => restricted_compile_compiler_resolution(read: gunbc.compute.work_provider_local.compute_dependency_read(store: store, build: request), identity: identity, build_manifest: build_manifest),
-      produce: _ => match restricted_compile_compiler_build(instance: instance, attempt: attempt, run: named, bundle: bundle, limits: limits, command_seconds: command_seconds, scratch: scratch, src: src, paths: paths, subject: subject, build_manifest: build_manifest, before: before, store: store, request: request, identity: identity) {
+      produce: _ => match restricted_compile_compiler_build(commit: work.commit, instance: instance, attempt: attempt, run: named, bundle: bundle, limits: limits, command_seconds: command_seconds, scratch: scratch, src: src, paths: paths, subject: subject, build_manifest: build_manifest, before: before, store: store, request: request, identity: identity) {
         RestrictedCompilerNotBuilt { built } => gunbc.compute.prerequisites.Failed { error: built }
         RestrictedCompilerReady { compiler, consumption } => gunbc.compute.prerequisites.Produced { value: compiler, note: consumption }
       },
@@ -2488,7 +2488,7 @@ fn restricted_compile_build(instance: gunbc.roadmap.roadmap_dashboard_instance.H
   }
 }
 
-fn restricted_compile_compiler_build(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, attempt: gunbc.compute.restricted_request_attempt.RestrictedRequestAttemptHeld, run: RestrictedCompileRun, bundle: gunbc.compute.restricted_compile_units.RestrictedCompileBundle, limits: gunbc.compute.restricted_compile_capacity.RestrictedCompileLimits, command_seconds: Int, scratch: String, src: String, paths: std.types.List<String>, subject: gunbc.compute.work_request.WorkSubject, build_manifest: std.content_hash.Sha256Digest, before: std.content_hash.Sha256Digest, store: gunbc.compute.work_provider_local.ComputeStore, request: std.materialization_provider.ArtifactRequest, identity: String) -> RestrictedCompilerBuild {
+fn restricted_compile_compiler_build(commit: extdeps.git.object_store.GitObjectId, instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, attempt: gunbc.compute.restricted_request_attempt.RestrictedRequestAttemptHeld, run: RestrictedCompileRun, bundle: gunbc.compute.restricted_compile_units.RestrictedCompileBundle, limits: gunbc.compute.restricted_compile_capacity.RestrictedCompileLimits, command_seconds: Int, scratch: String, src: String, paths: std.types.List<String>, subject: gunbc.compute.work_request.WorkSubject, build_manifest: std.content_hash.Sha256Digest, before: std.content_hash.Sha256Digest, store: gunbc.compute.work_provider_local.ComputeStore, request: std.materialization_provider.ArtifactRequest, identity: String) -> RestrictedCompilerBuild {
   match restricted_compile_producer(instance: instance, identity: identity, holder: scratch, term: gunbc.compute.restricted_compile_units.restricted_compile_connection_transfer_seconds(connection: gunbc.compute.restricted_compile_units.CompilerBuildConnection, limits: limits, command_seconds: command_seconds)) {
     RestrictedCompileProducerRefused { response } =>
       RestrictedCompilerNotBuilt { built: RestrictedCompileBuilt { transfer: TransferNeverLaunched, unit: none, ending: RestrictedCompileAnsweredBy { response: response }, consumption: join(["no result: no producer lease was taken for compiler build ", identity], "") } }
@@ -2497,12 +2497,16 @@ fn restricted_compile_compiler_build(instance: gunbc.roadmap.roadmap_dashboard_i
         gunbc.compute.prerequisites.Restored { product: compiler } => restricted_compile_compiler_stored_under_lease(run: run, leases: leases, hold: hold, compiler: compiler)
         gunbc.compute.prerequisites.Refused { detail } => restricted_compile_compiler_refused_under_lease(run: run, leases: leases, hold: hold, detail: detail)
         gunbc.compute.prerequisites.Missing => {
+          let published = gunbc.compute.prerequisite_admission.publish(instance: instance, key: gunbc.compute.prerequisite_admission.compiler_scope(commit: extdeps.git.object_store.git_object_id_wire_hex(oid: commit) as String), hold: hold)
           let connected = restricted_compile_compiler_connection(instance: instance, attempt: attempt, run: run, bundle: bundle, limits: limits, command_seconds: command_seconds, scratch: scratch, src: src, paths: paths, subject: subject, build_manifest: build_manifest, before: before, store: store, request: request, identity: identity)
           if !restricted_compile_build_end_releases(end: connected.end) {
             RestrictedCompilerNotBuilt { built: restricted_compile_compiler_unconfirmed(run: run, connected: connected) }
           } else {
             match restricted_compile_producer_release(leases: leases, hold: hold) {
-              std.optional.Absent => connected.build
+              std.optional.Absent => match connected.build {
+                RestrictedCompilerReady { compiler, consumption } => RestrictedCompilerReady { compiler: compiler, consumption: concat(if published { "prerequisite advertised\n" } else { "prerequisite advertisement missed\n" }, consumption) }
+                _ => connected.build
+              }
               std.optional.Present { value: why } =>
                 RestrictedCompilerNotBuilt { built: restricted_compile_run_infrastructure(run: run, transfer: TransferNeverLaunched, unit: none, cause: _ => gunbc.compute.work_request.StoreUnavailable { detail: concat("the compiler build ended and then ", why) }, detail: concat("the compiler build ended and then ", why)) }
             }
