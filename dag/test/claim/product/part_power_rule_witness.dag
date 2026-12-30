@@ -14,22 +14,34 @@ data figures: product.part_power_rule.RuleFigures = product.part_power_rule.Rule
   worth_changing: std.measure.percent(count: 10),
 }
 
+fn window(draw: std.nat.Nat, degrees: std.nat.Nat, fan: product.part_power_rule.FanReading, standing: product.part_power_rule.WindowStanding) -> product.part_power_rule.PartReading? {
+  std.optional.Present { value: product.part_power_rule.PartReading { mean_draw: watts(n: draw), mean_tenths_celsius: degrees * 10, fan: fan, standing: standing } }
+}
+
 fn read_at(draw: std.nat.Nat, degrees: std.nat.Nat) -> product.part_power_rule.PartReading? {
-  std.optional.Present { value: product.part_power_rule.PartReading { mean_draw: watts(n: draw), mean_tenths_celsius: degrees * 10 } }
+  window(draw: draw, degrees: degrees, fan: product.part_power_rule.FanNotRead, standing: product.part_power_rule.WindowCounts)
 }
 
 fn a_part(name: String, reading: product.part_power_rule.PartReading?, maker_sheds: std.measure.Milliwatt?) -> product.part_power_rule.Part {
+  a_part_with(name: name, cooled_as: "a card in a machine", reading: reading, cooler: match maker_sheds {
+    std.optional.Present { value: w } => product.part_power_rule.MakerRates { watts: w }
+    std.optional.Absent => product.part_power_rule.NoCoolerFigure
+  }, at_rest: 0, today: 150)
+}
+
+fn a_part_with(name: String, cooled_as: String, reading: product.part_power_rule.PartReading?, cooler: product.part_power_rule.CoolerFigure, at_rest: std.nat.Nat, today: std.nat.Nat) -> product.part_power_rule.Part {
   product.part_power_rule.Part {
     name: name,
+    cooled_as: cooled_as,
     curve: curve(rated: 200),
     clock: std.optional.Present { value: mhz(n: 1500) },
-    cooling: product.part_power_rule.AirOfTheCase,
     hottest: std.measure.celsius(count: 85),
     reading: reading,
-    maker_sheds: maker_sheds,
+    cooler: cooler,
+    at_rest: std.optional.Present { value: watts(n: at_rest) },
     lowest_limit: watts(n: 100),
     highest_limit: watts(n: 150),
-    today: watts(n: 150),
+    today: watts(n: today),
   }
 }
 
@@ -72,7 +84,7 @@ test fn a_coolers_own_rating_is_used_before_another_parts_reading() -> Bool {
 
 fn work(part: product.part_power_rule.Part) -> product.part_power_rule.PartWork? {
   match product.part_power_rule.heat_allowance(part: part, recorded: read_cards(), figures: figures) {
-    std.optional.Present { value: a } => std.optional.Present { value: product.part_power_rule.work_of(part: part, allowance: a, figures: figures) }
+    std.optional.Present { value: a } => product.part_power_rule.work_of(part: part, allowance: a, figures: figures)
     std.optional.Absent => std.optional.Absent
   }
 }
@@ -89,4 +101,74 @@ test fn a_change_the_line_cannot_tell_apart_leaves_todays_limit() -> Bool {
     std.optional.Present { value: w } => std.measure.milliwatt_count(w: w.limit) == 150000 && std.measure.permille_count(p: w.at_work) == 931
     std.optional.Absent => false
   }
+}
+
+fn resting_at(at_rest: std.nat.Nat, sheds_at_80_degrees: std.nat.Nat) -> product.part_power_rule.PartWork? {
+  work(part: a_part_with(name: "read", cooled_as: "alone", reading: read_at(draw: sheds_at_80_degrees, degrees: 80), cooler: product.part_power_rule.NoCoolerFigure, at_rest: at_rest, today: 150))
+}
+
+test fn the_draw_at_rest_takes_time_away_from_work() -> Bool {
+  match resting_at(at_rest: 20, sheds_at_80_degrees: 50) {
+    std.optional.Present { value: w } => std.measure.milliwatt_count(w: w.limit) == 100000 && std.measure.permille_count(p: w.at_work) == 375 && std.measure.milliwatt_count(w: w.mean) == 50000
+    std.optional.Absent => false
+  }
+}
+
+test fn a_part_that_rests_above_what_its_cooler_sheds_gets_no_plan() -> Bool {
+  match resting_at(at_rest: 51, sheds_at_80_degrees: 50) { std.optional.Absent => true  std.optional.Present { value: _ } => false }
+}
+
+test fn a_draw_at_rest_nobody_read_is_counted_at_the_flat_share_of_the_line() -> Bool {
+  let read = a_part(name: "read", reading: read_at(draw: 100, degrees: 80), maker_sheds: std.optional.Absent)
+  let unread = product.part_power_rule.Part {
+    name: read.name, cooled_as: read.cooled_as, curve: read.curve, clock: read.clock, hottest: read.hottest, reading: read.reading, cooler: read.cooler, at_rest: std.optional.Absent,
+    lowest_limit: read.lowest_limit, highest_limit: read.highest_limit, today: read.today,
+  }
+  std.measure.milliwatt_count(w: product.part_power_rule.draw_at_rest(part: read)) == 0 && std.measure.milliwatt_count(w: product.part_power_rule.draw_at_rest(part: unread)) == 110000
+}
+
+fn limit_with_a_fan(fan: product.part_power_rule.FanReading, degrees: std.nat.Nat) -> std.nat.Nat {
+  match work(part: a_part_with(name: "blown", cooled_as: "alone", reading: window(draw: 90, degrees: degrees, fan: fan, standing: product.part_power_rule.WindowCounts), cooler: product.part_power_rule.NoCoolerFigure, at_rest: 0, today: 150)) {
+    std.optional.Present { value: w } => std.measure.milliwatt_count(w: w.mean) / 1000
+    std.optional.Absent => 0
+  }
+}
+
+test fn a_fan_holds_a_reserve_only_if_it_was_read_below_full_speed_on_a_part_below_its_target() -> Bool {
+  let half = product.part_power_rule.FanTurnedAtMost { share: std.measure.percent(count: 50) }
+  let full = product.part_power_rule.FanTurnedAtMost { share: std.measure.percent(count: 100) }
+  limit_with_a_fan(fan: half, degrees: 75) == 150
+    && limit_with_a_fan(fan: product.part_power_rule.FanNotRead, degrees: 75) == 100
+    && limit_with_a_fan(fan: full, degrees: 75) == 100
+    && limit_with_a_fan(fan: half, degrees: 80) == 89
+}
+
+test fn a_window_its_recording_set_aside_is_no_evidence_for_the_part_or_for_one_like_it() -> Bool {
+  let idle = window(draw: 12, degrees: 45, fan: product.part_power_rule.FanNotRead, standing: product.part_power_rule.WindowSetAside { because: "under 20 W" })
+  sheds(part: a_part(name: "idle", reading: idle, maker_sheds: std.optional.Absent), recorded: []) == 0
+    && sheds(part: a_part(name: "new", reading: std.optional.Absent, maker_sheds: std.optional.Absent), recorded: [a_part(name: "idle", reading: idle, maker_sheds: std.optional.Absent)]) == 0
+}
+
+test fn a_part_borrows_only_from_one_that_is_cooled_the_same_way() -> Bool {
+  let unlike = a_part_with(name: "new", cooled_as: "the same card in another machine", reading: std.optional.Absent, cooler: product.part_power_rule.NoCoolerFigure, at_rest: 0, today: 150)
+  sheds(part: unlike, recorded: read_cards()) == 0
+}
+
+test fn an_estimated_cooler_is_counted_at_its_resistance_and_called_an_estimate() -> Bool {
+  let part = a_part_with(name: "cooled", cooled_as: "alone", reading: std.optional.Absent, cooler: product.part_power_rule.CoolerEstimated { resistance: std.measure.millikelvin_per_watt(count: 400) }, at_rest: 0, today: 150)
+  match product.part_power_rule.heat_allowance(part: part, recorded: read_cards(), figures: figures) {
+    std.optional.Present { value: a } => std.measure.milliwatt_count(w: a.watts) == 125000 && (match a.basis { product.part_power_rule.HeatEstimatedForTheCooler => true  _ => false })
+    std.optional.Absent => false
+  }
+}
+
+fn limit_from(today: std.nat.Nat, sheds_at_80_degrees: std.nat.Nat) -> std.nat.Nat {
+  match work(part: a_part_with(name: "read", cooled_as: "alone", reading: read_at(draw: sheds_at_80_degrees, degrees: 80), cooler: product.part_power_rule.NoCoolerFigure, at_rest: 0, today: today)) {
+    std.optional.Present { value: w } => std.measure.milliwatt_count(w: w.limit) / 1000
+    std.optional.Absent => 0
+  }
+}
+
+test fn a_small_difference_keeps_todays_limit_only_between_the_lowest_and_the_highest() -> Bool {
+  limit_from(today: 140, sheds_at_80_degrees: 160) == 140 && limit_from(today: 158, sheds_at_80_degrees: 160) == 150 && limit_from(today: 95, sheds_at_80_degrees: 100) == 100
 }
