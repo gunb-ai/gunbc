@@ -2834,6 +2834,8 @@ fn site_pxe_edge_listing_reading(
         }
       } else {
         let records = site_pxe_edge_listing_lines(stdout: stdout)
+        let root_records = filter(records, r => site_pxe_edge_entry_path(record: r) == root)
+        let root_kinds = map(root_records, r => site_pxe_edge_entry_kind(record: r))
         if only_kind != "" && any(records, r => site_pxe_edge_entry_kind(record: r) != only_kind) {
           ListingUnobservable {
             reason: join(
@@ -2849,10 +2851,20 @@ fn site_pxe_edge_listing_reading(
           ListingUnobservable {
             reason: join([step, " listing answered an entry outside the listed root ", root, ": ", std.algebra.trim(s: stdout)], ""),
           }
-        } else if length(filter(records, r => site_pxe_edge_entry_kind(record: r) == "d" && site_pxe_edge_entry_path(record: r) == root)) != 1 {
+        } else if length(root_records) != 1 {
+          ListingUnobservable {
+            reason: join([step, " listing does not name the listed root itself exactly once: ", root], ""),
+          }
+        } else if !site_pxe_edge_root_entry_is_one_directory(kinds: root_kinds) {
           ListingUnobservable {
             reason: join(
-              [step, " listing does not name the listed root itself exactly once as a directory: ", root],
+              [
+                step,
+                " listing names the listed root as ",
+                site_pxe_edge_root_entry_kind_word(kinds: root_kinds),
+                " instead of a directory: ",
+                root,
+              ],
               "",
             ),
           }
@@ -2963,6 +2975,40 @@ fn site_pxe_edge_cleanup_answer(
   }
 }
 
+type SitePxeEdgeRemovalPlan {
+  stale: std.types.List<String>
+  emptied: std.types.List<String>
+}
+
+fn site_pxe_edge_removal_plan(
+  reading: SitePxeEdgeTreeReading,
+  desired_set: SitePxeEdgeDesiredSet,
+) -> std.optional.Optional<SitePxeEdgeRemovalPlan> {
+  match reading {
+    TreeReadingUnobservable { reason: _ } => std.optional.Absent
+    TreeReadingRefused { path: _, kind: _ } => std.optional.Absent
+    TreeReadingAbsent => std.optional.Absent
+    TreeReadingRead { file_entries: file_entries, directory_entries: dir_entries } => match desired_set {
+      DesiredSetUnknown { reason: _ } => std.optional.Absent
+      DesiredSetKnown { files: known_files } =>
+        let listed_files = site_pxe_edge_paths_of_kind(entries: file_entries, kind: "f")
+        let listed_dirs = map(dir_entries, e => e.path)
+        let stale = site_pxe_edge_stale_install_paths(listed: listed_files, desired: known_files)
+        let emptied = site_pxe_edge_empty_owned_install_dirs(
+          listed_dirs: listed_dirs,
+          listed_files: listed_files,
+          stale_files: stale,
+          desired: known_files,
+        )
+        if length(stale) + length(emptied) == 0 {
+          std.optional.Absent
+        } else {
+          std.optional.Present { value: SitePxeEdgeRemovalPlan { stale: stale, emptied: emptied } }
+        }
+    }
+  }
+}
+
 fn site_pxe_edge_stale_decision(
   reading: SitePxeEdgeTreeReading,
   mode: SitePxeEdgeMode,
@@ -2976,31 +3022,19 @@ fn site_pxe_edge_stale_decision(
       DesiredSetUnknown { reason: reason } => DesiredInstallSetUnknown { reason: reason }
       DesiredSetKnown { files: _ } => StaleInstallFilesNone
     }
-    TreeReadingRead { file_entries: file_entries, directory_entries: dir_entries } =>
-      match desired_set {
-        DesiredSetUnknown { reason: reason } => DesiredInstallSetUnknown { reason: reason }
-        DesiredSetKnown { files: known_files } =>
-          let listed_files = site_pxe_edge_paths_of_kind(entries: file_entries, kind: "f")
-          let listed_dirs = map(dir_entries, e => e.path)
-          let stale = site_pxe_edge_stale_install_paths(listed: listed_files, desired: known_files)
-          let emptied = site_pxe_edge_empty_owned_install_dirs(
-            listed_dirs: listed_dirs,
-            listed_files: listed_files,
-            stale_files: stale,
-            desired: known_files,
-          )
-          let residue = stale + emptied
-          let cleanup = site_pxe_edge_cleanup_answer(legs: legs, mode: mode, stale: stale, emptied: emptied)
-          if length(residue) == 0 {
-            StaleInstallFilesNone
-          } else {
-            StaleInstallFilesFound {
-              paths: residue,
-              outcome: cleanup.files,
-              dirs: cleanup.dirs,
-            }
+    TreeReadingRead { file_entries: _, directory_entries: _ } => match desired_set {
+      DesiredSetUnknown { reason: reason } => DesiredInstallSetUnknown { reason: reason }
+      DesiredSetKnown { files: _ } => match site_pxe_edge_removal_plan(reading: reading, desired_set: desired_set) {
+        std.optional.Absent => StaleInstallFilesNone
+        std.optional.Present { value: plan } =>
+          let cleanup = site_pxe_edge_cleanup_answer(legs: legs, mode: mode, stale: plan.stale, emptied: plan.emptied)
+          StaleInstallFilesFound {
+            paths: plan.stale + plan.emptied,
+            outcome: cleanup.files,
+            dirs: cleanup.dirs,
           }
       }
+    }
   }
 }
 
@@ -3269,6 +3303,14 @@ fn site_pxe_edge_activation_block_reason(row: SitePxeEdgeServingRow) -> String {
   }
 }
 
+fn site_pxe_edge_blamed_install_dir(dirs: SitePxeEdgeRemovalOutcome) -> String {
+  match dirs {
+    RemovalRemoved => ""
+    RemovalRefused { path: p, subject: _, reason: _ } => p
+    RemovalUnobservable { path: p, subject: _, reason: _ } => p
+  }
+}
+
 fn site_pxe_edge_install_dirs_wire(dirs: SitePxeEdgeRemovalOutcome) -> String {
   match dirs {
     RemovalRemoved => ""
@@ -3319,7 +3361,7 @@ fn site_pxe_edge_stale_wire(standing: SitePxeEdgeStaleStanding) -> String {
         StaleRemovalRefused { path: p, subject: s, reason: why } => join(["removal refused at ", s as String, " ", p, " (", why, "): "], "")
         StaleRemovalUnobservable { path: p, subject: s, reason: why } => join(["removal unobservable at ", s as String, " ", p, " (", why, "): "], "")
       },
-      join(ps, " "),
+      join(filter(ps, p => p != site_pxe_edge_blamed_install_dir(dirs: d)), " "),
       site_pxe_edge_install_dirs_wire(dirs: d),
     ], "")
   }

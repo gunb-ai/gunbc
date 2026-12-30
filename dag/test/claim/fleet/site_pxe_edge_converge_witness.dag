@@ -298,6 +298,29 @@ fn apply_run(post: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgePostActivation)
   }
 }
 
+fn run_with_stale(
+  base: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeRun,
+  standing: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeStaleStanding,
+) -> gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeRun {
+  gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeRun {
+    mode: base.mode,
+    package: base.package,
+    chains: base.chains,
+    gate_causes: base.gate_causes,
+    installs: base.installs,
+    placement: base.placement,
+    files: base.files,
+    stale_install_files: standing,
+    serving: serving_of(standing: standing),
+    serving_refusal: serving_refusal_of(standing: standing),
+    activation: base.activation,
+    unit_active: base.unit_active,
+    post_activation: base.post_activation,
+    http: base.http,
+    live_evidence: base.live_evidence,
+  }
+}
+
 fn withheld(cause: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeChainCause) -> gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeChainStanding {
   gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeChainWithheld { architecture: extdeps.toolchain.types.Aarch64, audience: gunbc.site_pxe_edge.EveryKnownClient, causes: std.algebra.FreeSemigroup { head: cause, tail: [] } }
 }
@@ -1506,29 +1529,61 @@ test fn a_directory_emptied_by_the_withdrawal_is_pruned_and_the_family_roots_sta
   })
 }
 
-test fn a_refused_directory_removal_refuses_the_apply() -> Bool {
+test fn a_refused_directory_removal_withholds_the_completion_journal() -> Bool {
   let base = apply_run(post: gunbc.fleet.site_pxe_edge_converge.PostActivationDigestHeld)
-  let stale = ["/srv/gunbc-site-pxe-edge/http/seed/9c:6b:00:e7:ca:9c/user-data", "/srv/gunbc-site-pxe-edge/http/seed/9c:6b:00:e7:ca:9c/meta-data", "/srv/gunbc-site-pxe-edge/staging/withdrawn-h11new/ac:1f:6b:e6:75:eb.cfg"]
-  let removed = gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeRun { mode: base.mode, package: base.package, chains: base.chains, gate_causes: base.gate_causes, installs: base.installs, placement: base.placement, files: base.files, stale_install_files: gunbc.fleet.site_pxe_edge_converge.StaleInstallFilesFound { paths: stale + ["/srv/gunbc-site-pxe-edge/http/seed/9c-6b-00-e7-ca-9c"], outcome: gunbc.fleet.site_pxe_edge_converge.StaleRemoved , dirs: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeRemovalOutcome.RemovalRemoved},
-    serving: serving_of(standing: gunbc.fleet.site_pxe_edge_converge.StaleInstallFilesFound { paths: stale + ["/srv/gunbc-site-pxe-edge/http/seed/9c-6b-00-e7-ca-9c"], outcome: gunbc.fleet.site_pxe_edge_converge.StaleRemoved , dirs: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeRemovalOutcome.RemovalRemoved}),
-    serving_refusal: serving_refusal_of(standing: gunbc.fleet.site_pxe_edge_converge.StaleInstallFilesFound { paths: stale + ["/srv/gunbc-site-pxe-edge/http/seed/9c-6b-00-e7-ca-9c"], outcome: gunbc.fleet.site_pxe_edge_converge.StaleRemoved , dirs: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeRemovalOutcome.RemovalRemoved}), activation: base.activation, unit_active: base.unit_active, post_activation: base.post_activation, http: base.http, live_evidence: base.live_evidence }
-  let dir_refused = gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeRun { mode: base.mode, package: base.package, chains: base.chains, gate_causes: base.gate_causes, installs: base.installs, placement: base.placement, files: base.files, stale_install_files: gunbc.fleet.site_pxe_edge_converge.StaleInstallFilesFound { paths: stale + ["/srv/gunbc-site-pxe-edge/http/seed/9c-6b-00-e7-ca-9c"], outcome: gunbc.fleet.site_pxe_edge_converge.StaleRemovalRefused {
-          path: "/srv/gunbc-site-pxe-edge/http/seed/9c-6b-00-e7-ca-9c",
-          subject: "emptied install folder" as std.types.NonEmptyStr,
-          reason: "rmdir exit=1: Directory not empty",
-        } , dirs: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeRemovalOutcome.RemovalRemoved},
-    serving: serving_of(standing: gunbc.fleet.site_pxe_edge_converge.StaleInstallFilesFound { paths: stale + ["/srv/gunbc-site-pxe-edge/http/seed/9c-6b-00-e7-ca-9c"], outcome: gunbc.fleet.site_pxe_edge_converge.StaleRemovalRefused {
-          path: "/srv/gunbc-site-pxe-edge/http/seed/9c-6b-00-e7-ca-9c",
-          subject: "emptied install folder" as std.types.NonEmptyStr,
-          reason: "rmdir exit=1: Directory not empty",
-        } , dirs: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeRemovalOutcome.RemovalRemoved}),
-    serving_refusal: serving_refusal_of(standing: gunbc.fleet.site_pxe_edge_converge.StaleInstallFilesFound { paths: stale + ["/srv/gunbc-site-pxe-edge/http/seed/9c-6b-00-e7-ca-9c"], outcome: gunbc.fleet.site_pxe_edge_converge.StaleRemovalRefused {
-          path: "/srv/gunbc-site-pxe-edge/http/seed/9c-6b-00-e7-ca-9c",
-          subject: "emptied install folder" as std.types.NonEmptyStr,
-          reason: "rmdir exit=1: Directory not empty",
-        } , dirs: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeRemovalOutcome.RemovalRemoved}), activation: base.activation, unit_active: base.unit_active, post_activation: base.post_activation, http: base.http, live_evidence: base.live_evidence }
-  gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_run_succeeded(run: removed)
-    && !gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_run_succeeded(run: dir_refused)
+  let stale = [
+    "/srv/gunbc-site-pxe-edge/http/seed/9c:6b:00:e7:ca:9c/user-data",
+    "/srv/gunbc-site-pxe-edge/http/seed/9c:6b:00:e7:ca:9c/meta-data",
+    "/srv/gunbc-site-pxe-edge/staging/withdrawn-h11new/ac:1f:6b:e6:75:eb.cfg",
+  ]
+  let folder = "/srv/gunbc-site-pxe-edge/http/seed/9c-6b-00-e7-ca-9c"
+  let subject = "emptied install folder" as std.types.NonEmptyStr
+  let clean = gunbc.fleet.site_pxe_edge_converge.StaleInstallFilesFound {
+    paths: stale + [folder],
+    outcome: gunbc.fleet.site_pxe_edge_converge.StaleRemoved,
+    dirs: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeRemovalOutcome.RemovalRemoved,
+  }
+  let refused = gunbc.fleet.site_pxe_edge_converge.StaleInstallFilesFound {
+    paths: stale + [folder],
+    outcome: gunbc.fleet.site_pxe_edge_converge.StaleRemoved,
+    dirs: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeRemovalOutcome.RemovalRefused {
+      path: folder,
+      subject: subject,
+      reason: "rmdir exit=1: Directory not empty",
+    },
+  }
+  let unanswered = gunbc.fleet.site_pxe_edge_converge.StaleInstallFilesFound {
+    paths: stale + [folder],
+    outcome: gunbc.fleet.site_pxe_edge_converge.StaleRemoved,
+    dirs: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeRemovalOutcome.RemovalUnobservable {
+      path: folder,
+      subject: subject,
+      reason: "witness: the rmdir leg never answered",
+    },
+  }
+  let refused_run = run_with_stale(base: base, standing: refused)
+  let unanswered_run = run_with_stale(base: base, standing: unanswered)
+  gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_run_succeeded(run: run_with_stale(base: base, standing: clean))
+    && serving_of(standing: clean).completion
+    && serving_of(standing: clean).activation
+    && !serving_of(standing: refused).completion
+    && serving_of(standing: refused).activation
+    && serving_of(standing: refused).withdrawal_verified
+    && serving_of(standing: refused).staging
+    && !serving_of(standing: unanswered).completion
+    && serving_of(standing: unanswered).activation
+    && serving_of(standing: unanswered).withdrawal_verified
+    && string_contains(
+      s: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_install_dirs_detail(standing: refused) as String,
+      pattern: "the edge refused to remove the emptied install folder /srv/gunbc-site-pxe-edge/http/seed/9c-6b-00-e7-ca-9c: rmdir exit=1: Directory not empty",
+    )
+    && string_contains(
+      s: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_install_dirs_detail(standing: unanswered) as String,
+      pattern: "the edge could not tell whether it removed the emptied install folder",
+    )
+    && gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_run_succeeded(run: refused_run)
+    && gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_run_succeeded(run: unanswered_run)
+    && length(split(s: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_stale_wire(standing: refused), delimiter: folder)) == 2
 }
 
 test fn the_run_report_puts_the_placement_step_before_the_stale_listing() -> Bool {

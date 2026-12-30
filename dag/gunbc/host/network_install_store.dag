@@ -374,19 +374,20 @@ fn network_install_store_binding_staging_of(
             if run.serving.edge_answered {
               gunbc.host.network_install.BindingWriteFailed {
                 client: client,
-                reason: network_install_store_serving_refusal_text(reason: reason, chains: run.chains),
+                reason: network_install_store_staging_causes(run: run, mac: mac, refusal: reason),
               }
             } else {
               gunbc.host.network_install.BindingServingUndecided {
                 client: client,
-                reason: network_install_store_serving_refusal_text(reason: reason, chains: run.chains),
+                reason: network_install_store_staging_causes(run: run, mac: mac, refusal: reason),
               }
             }
           std.optional.Absent => gunbc.host.network_install.BindingWriteFailed {
             client: client,
-            reason: network_install_store_serving_refusal_text(
-              reason: "the edge answered its served install tree and refused to serve this client" as std.types.NonEmptyStr,
-              chains: run.chains,
+            reason: network_install_store_staging_causes(
+              run: run,
+              mac: mac,
+              refusal: "the edge answered its served install tree and refused to serve this client" as std.types.NonEmptyStr,
             ),
           }
         }
@@ -421,6 +422,24 @@ fn network_install_store_binding_staging_of(
         }
       }
   }
+}
+
+fn network_install_store_staging_causes(
+  run: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeRun,
+  mac: extdeps.network.mac.Eui48Address,
+  refusal: std.types.NonEmptyStr,
+) -> std.types.NonEmptyStr {
+  let serving = [network_install_store_serving_refusal_text(reason: refusal, chains: run.chains)]
+  let gates = map(
+    run.gate_causes,
+    cause => gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_gate_cause_text(cause: cause) as std.types.NonEmptyStr
+  )
+  let standing = match network_install_edge_install_outcome(installs: run.installs, mac: mac, chains: run.chains) {
+    EdgeInstallAdmitted => []
+    EdgeInstallWithheld { reason: reason } => [reason]
+    EdgeInstallNoStandingForClient => ["the edge answers no install standing for this client" as std.types.NonEmptyStr]
+  }
+  join(serving + gates + standing, "; ") as std.types.NonEmptyStr
 }
 
 fn network_install_store_serving_refusal_text(
@@ -477,17 +496,22 @@ fn network_install_store_stale_withdrawal(
   serving: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeServingPermissions,
 ) -> std.optional.Optional<gunbc.host.network_install.NetworkInstallWithdrawal> {
   if serving.withdrawal_verified {
-    if serving.completion {
-      std.optional.Absent
-    } else {
-      std.optional.Present {
-        value: gunbc.host.network_install.BindingWithdrawnJournalHeld {
-          detail: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_install_dirs_detail(standing: standing),
-        }
-      }
-    }
+    std.optional.Absent
   } else {
     std.optional.Present { value: network_install_store_withdrawal_refusal(standing: standing) }
+  }
+}
+
+fn network_install_store_verified_withdrawal(
+  standing: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeStaleStanding,
+  serving: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeServingPermissions,
+) -> gunbc.host.network_install.NetworkInstallWithdrawal {
+  if serving.completion {
+    gunbc.host.network_install.BindingWithdrawnVerified
+  } else {
+    gunbc.host.network_install.BindingWithdrawnJournalHeld {
+      detail: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_install_dirs_detail(standing: standing),
+    }
   }
 }
 
@@ -497,9 +521,12 @@ fn network_install_store_withdrawal_refusal(
   match standing {
     gunbc.fleet.site_pxe_edge_converge.StaleInstallFilesNone =>
       gunbc.host.network_install.BindingWithdrawalUnverified {
-        detail:
-          "the edge named no install file under the served install paths, but the edge's reading of the served install tree did not answer, so the withdrawal is not verified"
-          as std.types.NonEmptyStr
+        detail: join(
+          [
+            "the edge named no install file under the served install paths, but the edge's reading of the served install tree did not answer, so the withdrawal is not verified",
+          ],
+          "",
+        ) as std.types.NonEmptyStr
       }
     gunbc.fleet.site_pxe_edge_converge.DesiredInstallSetUnknown { reason: reason } =>
       gunbc.host.network_install.BindingWithdrawalUnverified {
@@ -519,9 +546,12 @@ fn network_install_store_withdrawal_refusal(
     gunbc.fleet.site_pxe_edge_converge.StaleInstallFilesFound { paths: _, outcome: outcome, dirs: _ } => match outcome {
       gunbc.fleet.site_pxe_edge_converge.StaleRemoved =>
         gunbc.host.network_install.BindingWithdrawalUnverified {
-          detail:
-            "the edge reported the stale install file removed, but the edge's reading of the served install tree did not answer, so the withdrawal is not verified"
-            as std.types.NonEmptyStr
+          detail: join(
+            [
+              "the edge reported the stale install file removed, but the edge's reading of the served install tree did not answer, so the withdrawal is not verified",
+            ],
+            "",
+          ) as std.types.NonEmptyStr
         }
       gunbc.fleet.site_pxe_edge_converge.StaleLeftObserveOnly => gunbc.host.network_install.BindingWithdrawalRefused {
         detail: join(
@@ -581,7 +611,10 @@ fn network_install_store_binding_withdrawal_of(
         }
       } else {
         match network_install_edge_file_standing(files: run.files, subject: network_install_edge_user_data_subject(mac: mac)) {
-          EdgeFileNotAmongTheRun { subject: _ } => gunbc.host.network_install.BindingWithdrawnVerified
+          EdgeFileNotAmongTheRun { subject: _ } => network_install_store_verified_withdrawal(
+            standing: run.stale_install_files,
+            serving: run.serving,
+          )
           EdgeFileSettled { path: path } => gunbc.host.network_install.BindingWithdrawalRefused {
             detail: join(["the edge still serves ", path], "") as std.types.NonEmptyStr
           }
