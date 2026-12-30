@@ -23,6 +23,7 @@ type ComputeGap
 type ColdRead
   = ColdReadMeasured { requests: std.nat.Nat, prompt_median: std.measure.TokenCount, rate: std.measure.MilliTokensPerSecond, first_token_median: std.measure.Microsecond, first_token_p95: std.measure.Microsecond }
   | ColdReadFoundWarmCache { reused: std.measure.TokenCount }
+  | ColdReadOnlyAt { active: std.nat.Nat }
 
 type ResumedRead
   = ResumedReadMeasured { requests: std.nat.Nat, reused_median: std.measure.TokenCount, new_median: std.measure.TokenCount, first_token_median: std.measure.Microsecond, first_token_p95: std.measure.Microsecond }
@@ -141,6 +142,11 @@ fn cold_read(requests: std.types.List<PhaseRequest>) -> ColdRead {
       first_token_p95: first_token_at(requests: requests, percent: 95),
     }
   }
+}
+
+fn cold_read_at(requests: std.types.List<PhaseRequest>, active: std.nat.Nat) -> ColdRead {
+  let own = filter(requests, q => q.active == active)
+  if count(own) == 0 { ColdReadOnlyAt { active: at_percent(values: map(requests, q => q.active), percent: 100) } } else { cold_read(requests: own) }
 }
 
 fn resumed_read(requests: std.types.List<PhaseRequest>) -> ResumedRead {

@@ -15,19 +15,20 @@ test fn traffic_and_rescue_come_before_the_serving_engine_stops() -> Bool {
   let stop = position(steps: steps, word: "john-strata.service")
   position(steps: leave, word: "out") == count(leave) - 1
     && position(steps: steps, word: "reload") < position(steps: steps, word: bench().serving_key_file)
-    && position(steps: steps, word: gunbc.instruments.compute_benchmark_run.rescue_stop) < position(steps: steps, word: gunbc.instruments.compute_benchmark_run.rescue_start)
-    && position(steps: steps, word: gunbc.instruments.compute_benchmark_run.rescue_start) == stop && stop == count(steps) - 2
+    && position(steps: steps, word: bench().serving_key_file) < stop
+    && position(steps: steps, word: gunbc.instruments.compute_benchmark_run.rescue_start) == stop && stop == count(steps) - 3
+    && position(steps: steps, word: gunbc.instruments.compute_benchmark_run.rescue_stop) == count(steps) - 2
 }
 
 test fn traffic_returns_only_after_the_serving_engine_has_loaded() -> Bool {
-  let steps = gunbc.instruments.compute_benchmark_run.put_back_steps(b: bench())
+  let steps = gunbc.instruments.compute_benchmark_run.put_back_steps(b: bench(), hold: gunbc.instruments.compute_benchmark_run.EngineTaken)
   position(steps: steps, word: "john-strata.service") == 0 && position(steps: steps, word: bench().serving_url) == 1 && position(steps: steps, word: "in") > 1 && position(steps: steps, word: "in") < count(steps)
 }
 
 test fn every_remote_word_is_portable() -> Bool {
   let run = gunbc.serving.compute_benchmark_records.OwedRun { prompt: std.measure.token_count(count: 47000), width: 4, new_text: std.measure.token_count(count: 2000) }
   let b = bench()
-  let steps = concat(concat(gunbc.instruments.compute_benchmark_run.leave_router_steps(b: b), gunbc.instruments.compute_benchmark_run.take_out_steps(b: b)), concat(gunbc.instruments.compute_benchmark_run.put_back_steps(b: b),
+  let steps = concat(concat(gunbc.instruments.compute_benchmark_run.leave_router_steps(b: b), gunbc.instruments.compute_benchmark_run.take_out_steps(b: b)), concat(gunbc.instruments.compute_benchmark_run.put_back_steps(b: b, hold: gunbc.instruments.compute_benchmark_run.EngineTaken),
     gunbc.instruments.compute_benchmark_run.measure_steps(b: b, workload: gunbc.serving.compute_benchmark_coverage.speed_workload_v1, run: run, kit: "", output: "/tmp/gunbc-compute-AAAAAAAA/run.jsonl")))
   all(steps, s => all(s.argv, w => gunbc.typed_argv_token.typed_argv_portable_argv_token(token: w)))
 }
@@ -59,6 +60,24 @@ test fn the_amd_sampler_reads_its_card_and_writes_both_files() -> Bool {
 }
 
 test fn putting_back_works_when_the_row_is_already_in_or_out() -> Bool {
-  let rows = filter(gunbc.instruments.compute_benchmark_run.put_back_steps(b: bench()), s => s.payload == gunbc.instruments.compute_benchmark_run.router_set)
+  let rows = filter(gunbc.instruments.compute_benchmark_run.put_back_steps(b: bench(), hold: gunbc.instruments.compute_benchmark_run.EngineTaken), s => s.payload == gunbc.instruments.compute_benchmark_run.router_set)
   count(rows) == 1 && all(rows, s => any(s.argv, w => w == "in")) && string_contains(s: gunbc.instruments.compute_benchmark_run.router_set, pattern: "assert want or")
+}
+
+fn touches_engine(steps: std.types.List<gunbc.instruments.compute_benchmark_run.Step>, b: gunbc.instruments.compute_benchmark_run.Bench) -> Bool {
+  any(steps, s => any(s.argv, w => w == b.serving_unit || w == b.bench_unit))
+}
+
+test fn a_run_that_never_took_the_engine_only_returns_the_router_row() -> Bool {
+  all(gunbc.instruments.compute_benchmark_run.benches, b => all(["inactive\n", "", "failed"], state => {
+    let hold = gunbc.instruments.compute_benchmark_run.hold_of(state: state)
+    let undo = concat(gunbc.instruments.compute_benchmark_run.clear_steps(b: b, hold: hold), gunbc.instruments.compute_benchmark_run.put_back_steps(b: b, hold: hold))
+    !touches_engine(steps: undo, b: b) && any(undo, s => any(s.argv, w => w == "in"))
+  }))
+}
+
+test fn a_run_that_took_the_engine_stops_its_bench_and_starts_serving() -> Bool {
+  let b = bench()
+  let hold = gunbc.instruments.compute_benchmark_run.hold_of(state: "active\n")
+  touches_engine(steps: gunbc.instruments.compute_benchmark_run.clear_steps(b: b, hold: hold), b: b) && touches_engine(steps: gunbc.instruments.compute_benchmark_run.put_back_steps(b: b, hold: hold), b: b)
 }

@@ -58,9 +58,9 @@ test fn card_readings_count_only_busy_seconds_and_name_the_worst_card() -> Bool 
   let warm = " 20261229    21:23:29       0     82     62     59     90     15      0      0      -      -    877   1387      0      0  15809      5      0"
   let hot = " 20261229    21:23:30       0     84     83     59     90     15      0      0      -      -    877    952     90      1  15809      5      0"
   let steady = " 20261229    21:23:30       1     80     60     59     90     15      0      0      -      -    877   1387     10      0  15809      5      0"
-  match gunbc.serving.compute_benchmark_records.card_readings(dmon: join(["#Date Time gpu", idle, warm, hot, steady, ""], "\n"), heat: "clocks_event_reasons.sw_thermal_slowdown\nNot Active\nActive\n") {
+  match gunbc.serving.compute_benchmark_records.card_readings(dmon: join(["#Date Time gpu", idle, warm, hot, steady, ""], "\n"), heat: "clocks_event_reasons.sw_thermal_slowdown\nNot Active\nActive\n", reading_windows: [], decoding_windows: [gunbc.serving.compute_benchmark_records.Window { from: 1798579408000000, to: 1798579410000000 }]) {
     std.optional.Absent => false
-    std.optional.Present { value: r } => r.watts == 162 && r.hottest == 83 && r.megahertz == 952 && r.power_limited_percent == 45 && r.heat_limited_percent == std.optional.Present { value: 100 }
+    std.optional.Present { value: r } => r.cold_watts == std.optional.Absent && r.decode_watts == std.optional.Present { value: 163 } && r.hottest == 83 && r.megahertz == 952 && r.power_limited_percent == 45 && r.heat_limited_percent == std.optional.Present { value: 100 }
   }
 }
 
@@ -75,4 +75,16 @@ test fn every_line_has_every_column() -> Bool {
   let cells = gunbc.serving.compute_benchmark_coverage.coverage(setups: gunbc.serving.compute_benchmark_coverage.fleet_setups, workload: gunbc.serving.compute_benchmark_coverage.speed_workload_v1, runs: [])
   let columns = count(gunbc.serving.compute_benchmark_coverage.table_header)
   all(split(s: gunbc.serving.compute_benchmark_coverage.coverage_table(cells: cells), delimiter: "\n"), l => count(split(s: l, delimiter: " | ")) == columns)
+}
+
+test fn a_cold_read_belongs_to_the_width_it_was_read_at() -> Bool {
+  let s = gunbc.serving.compute_benchmark_coverage.john_v100_16
+  let runs = [recorded(setup: s, file: "g0-c8000-d0"), recorded(setup: s, file: "g0-c8000-d2000")]
+  let first_column = fn(width) { first(gunbc.serving.compute_benchmark_coverage.standing_columns(s: standing(setup: s, runs: runs, prompt: 6300, width: width))) }
+  first_column(1) == std.optional.Present { value: "only read 4 at once" } && first_column(4) == std.optional.Present { value: "804" }
+}
+
+test fn energy_is_watts_over_tokens_a_second() -> Bool {
+  gunbc.serving.compute_benchmark_coverage.energy_text(w: std.optional.Present { value: 36 }, rate: std.measure.milli_tokens_per_second(count: 10000)) == "1.000"
+    && gunbc.serving.compute_benchmark_coverage.energy_text(w: std.optional.Absent, rate: std.measure.milli_tokens_per_second(count: 10000)) == ""
 }

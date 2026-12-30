@@ -16,7 +16,8 @@ type ModelPrecision {
 type DraftUse = DraftsOneRequestOnly | DraftUseUnread
 
 type CardReadings {
-  watts: std.nat.Nat
+  cold_watts: std.nat.Nat?
+  decode_watts: std.nat.Nat?
   hottest: std.nat.Nat
   megahertz: std.nat.Nat
   power_limited_percent: std.nat.Nat
@@ -172,7 +173,7 @@ fn cell_standing(setup: ServingSetup, workload: SpeedWorkload, runs: std.types.L
           if count(gaps) > 0 { CellRunRefused { gaps: gaps } } else {
             let own = fn(run) { filter(phase_of(run: run, phase: extdeps.gpu_bench.request_v2.GpuBenchPhaseWarm), q => q.active == width) }
             CellMeasured {
-              cold: gunbc.serving.compute_benchmark.cold_read(requests: phase_of(run: extended, phase: extdeps.gpu_bench.request_v2.GpuBenchPhasePrime)),
+              cold: gunbc.serving.compute_benchmark.cold_read_at(requests: phase_of(run: repeat, phase: extdeps.gpu_bench.request_v2.GpuBenchPhasePrime), active: width),
               cached: gunbc.serving.compute_benchmark.resumed_read(requests: own(repeat)),
               resumed: gunbc.serving.compute_benchmark.resumed_read(requests: own(extended)),
               decode: gunbc.serving.compute_benchmark.decode_figure(requests: own(repeat)),
@@ -262,13 +263,34 @@ fn kept_text(cells: std.types.List<CoverageCell>, c: CoverageCell) -> String {
   }
 }
 
+fn watts_text(w: std.nat.Nat?) -> String { match w { std.optional.Present { value: n } => to_string(n), std.optional.Absent => "not recorded" } }
+
+fn energy_text(w: std.nat.Nat?, rate: std.measure.MilliTokensPerSecond) -> String {
+  let r = std.measure.milli_tokens_per_second_count(r: rate)
+  match w {
+    std.optional.Absent => ""
+    std.optional.Present { value: n } => if r == 0 { "" } else {
+      let thousandths = (n * 10000000 + r * 18) / (r * 36)
+      let part = thousandths % 1000
+      join([to_string(thousandths / 1000), ".", if part < 10 { "00" } else if part < 100 { "0" } else { "" }, to_string(part)], "")
+    }
+  }
+}
+
 fn card_columns(s: CellStanding) -> std.types.List<String> {
   match s {
-    CellMeasured { cold: _, cached: _, resumed: _, decode: _, card: card } => match card {
-      std.optional.Present { value: r } => [to_string(r.watts), to_string(r.hottest), to_string(r.megahertz), concat(to_string(r.power_limited_percent), "%"), match r.heat_limited_percent { std.optional.Present { value: p } => concat(to_string(p), "%"), std.optional.Absent => "not recorded" }]
-      std.optional.Absent => ["not recorded", "", "", "", ""]
+    CellMeasured { cold: c, cached: _, resumed: _, decode: d, card: card } => match card {
+      std.optional.Present { value: r } => [
+        watts_text(w: r.cold_watts), watts_text(w: r.decode_watts),
+        match c {
+          gunbc.serving.compute_benchmark.ColdReadMeasured { requests: _, prompt_median: _, rate: x, first_token_median: _, first_token_p95: _ } => energy_text(w: r.cold_watts, rate: x)
+          _ => ""
+        },
+        energy_text(w: r.decode_watts, rate: d.aggregate),
+        to_string(r.hottest), to_string(r.megahertz), concat(to_string(r.power_limited_percent), "%"), match r.heat_limited_percent { std.optional.Present { value: p } => concat(to_string(p), "%"), std.optional.Absent => "not recorded" }]
+      std.optional.Absent => ["not recorded", "", "", "", "", "", "", ""]
     }
-    _ => ["", "", "", "", ""]
+    _ => ["", "", "", "", "", "", "", ""]
   }
 }
 
@@ -279,6 +301,7 @@ fn standing_columns(s: CellStanding) -> std.types.List<String> {
       match c {
         gunbc.serving.compute_benchmark.ColdReadMeasured { requests: _, prompt_median: _, rate: x, first_token_median: _, first_token_p95: _ } => rate_text(r: x)
         gunbc.serving.compute_benchmark.ColdReadFoundWarmCache { reused: _ } => "cache was warm"
+        gunbc.serving.compute_benchmark.ColdReadOnlyAt { active: n } => join(["only read ", to_string(n), " at once"], "")
       },
       resumed_text(r: k), resumed_text(r: r), rate_text(r: d.per_request_median), rate_text(r: d.aggregate),
     ]
@@ -294,7 +317,7 @@ fn standing_columns(s: CellStanding) -> std.types.List<String> {
 data table_header: std.types.List<String> = [
   "Setup", "Model", "Weights", "KV cache", "Embeddings", "Draft model", "Engine", "Prompt", "Requests",
   "Card MiB", "Reserved", "Weights MiB", "Per-request state", "Draft model MiB", "Working memory", "Conversations need", "Spare", "Weights moved to system memory",
-  "Cold read tok/s", "Cached first token", "New text first token", "Decode each tok/s", "Decode total tok/s", "Decode kept vs shortest prompt", "Drafting", "Watts", "Hottest C", "MHz, slowest card", "Power limited, worst card", "Heat limited, worst card",
+  "Cold read tok/s", "Cached first token", "New text first token", "Decode each tok/s", "Decode total tok/s", "Decode kept vs shortest prompt", "Drafting", "Watts reading", "Watts decoding", "kWh per 1M tokens read", "kWh per 1M tokens decoded", "Hottest C", "MHz, slowest card", "Power limited, worst card", "Heat limited, worst card",
 ]
 
 fn table_line(columns: std.types.List<String>) -> String { join(["| ", join(columns, " | "), " |"], "") }

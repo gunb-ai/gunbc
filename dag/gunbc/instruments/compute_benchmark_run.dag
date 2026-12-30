@@ -132,17 +132,25 @@ fn take_out_steps(b: Bench) -> std.types.List<Step> {
   let timer = fn(unit, after, verb, target) { command(login: b.login, argv: ["sudo", "-n", "systemd-run", "--collect", "--unit", unit, concat("--on-active=", after), "systemctl", verb, target]) }
   concat(filter(router_steps(b: b, state: "out"), s => !any(s.argv, w => w == "out")), [
     Step { login: b.login, argv: owned(b: b, argv: ["python3", "-", b.serving_url, b.serving_key_file]), payload: wait_idle },
-    timer(rescue_stop, "8h", "stop", b.bench_unit),
     timer(rescue_start, "485min", "start", b.serving_unit),
+    timer(rescue_stop, "8h", "stop", b.bench_unit),
     command(login: b.login, argv: ["sudo", "-n", "systemctl", "stop", b.serving_unit]),
   ])
 }
 
-fn put_back_steps(b: Bench) -> std.types.List<Step> {
-  concat([
-    command(login: b.login, argv: ["sudo", "-n", "systemctl", "start", b.serving_unit]),
+type HostHold = EngineTaken | EngineUntouched
+
+fn hold_read(b: Bench) -> Step { command(login: b.login, argv: ["systemctl", "show", "--property=ActiveState", "--value", concat(rescue_start, ".timer")]) }
+
+fn hold_of(state: String) -> HostHold { if std.algebra.trim(s: state) == "active" { EngineTaken } else { EngineUntouched } }
+
+fn put_back_steps(b: Bench, hold: HostHold) -> std.types.List<Step> {
+  concat(concat(match hold {
+    EngineTaken => [command(login: b.login, argv: ["sudo", "-n", "systemctl", "start", b.serving_unit])]
+    EngineUntouched => []
+  }, [
     Step { login: b.login, argv: ["python3", "-", b.serving_url], payload: wait_loaded },
-  ], router_steps(b: b, state: "in"))
+  ]), router_steps(b: b, state: "in"))
 }
 
 fn amdgpu_metrics_path(bus: String) -> String { join(["/sys/bus/pci/devices/", bus, "/gpu_metrics"], "") }
@@ -223,8 +231,11 @@ fn measure(anchor: String, b: Bench, workload: gunbc.serving.compute_benchmark_c
   }
 }
 
-fn clear_steps(b: Bench) -> std.types.List<Step> {
-  map(concat([b.bench_unit, concat(rescue_stop, ".timer")], sampler_units(b: b)), u => command(login: b.login, argv: ["sudo", "-n", "systemctl", "stop", u]))
+fn clear_steps(b: Bench, hold: HostHold) -> std.types.List<Step> {
+  match hold {
+    EngineUntouched => []
+    EngineTaken => map(concat([concat(rescue_stop, ".timer"), b.bench_unit], sampler_units(b: b)), u => command(login: b.login, argv: ["sudo", "-n", "systemctl", "stop", u]))
+  }
 }
 
 fn run_bench(anchor: String, b: Bench, workload: gunbc.serving.compute_benchmark_coverage.SpeedWorkload, owed: std.types.List<gunbc.serving.compute_benchmark_records.OwedRun>, kit: String) -> Outcome {
@@ -235,10 +246,19 @@ fn run_bench(anchor: String, b: Bench, workload: gunbc.serving.compute_benchmark
 }
 
 fn restore(anchor: String, b: Bench) -> Outcome {
-  let cleared = map(clear_steps(b: b), s => execute(anchor: anchor, step: s))
-  match execute_all(anchor: anchor, steps: put_back_steps(b: b)) {
-    Stopped { step: s, reason: r } => Stopped { step: concat("NOT RESTORED: ", s), reason: join([r, to_string(count(cleared))], "\n") }
-    Done { output: _ } => execute(anchor: anchor, step: command(login: b.login, argv: ["sudo", "-n", "systemctl", "stop", concat(rescue_start, ".timer")]))
+  match execute(anchor: anchor, step: hold_read(b: b)) {
+    Stopped { step: s, reason: r } => Stopped { step: concat("NOT RESTORED: ", s), reason: r }
+    Done { output: state } => {
+      let hold = hold_of(state: state)
+      let cleared = map(clear_steps(b: b, hold: hold), s => execute(anchor: anchor, step: s))
+      match execute_all(anchor: anchor, steps: put_back_steps(b: b, hold: hold)) {
+        Stopped { step: s, reason: r } => Stopped { step: concat("NOT RESTORED: ", s), reason: join([r, to_string(count(cleared))], "\n") }
+        Done { output: done } => match hold {
+          EngineUntouched => Done { output: done }
+          EngineTaken => execute(anchor: anchor, step: command(login: b.login, argv: ["sudo", "-n", "systemctl", "stop", concat(rescue_start, ".timer")]))
+        }
+      }
+    }
   }
 }
 
