@@ -192,24 +192,34 @@ fn run_bench(anchor: String, b: Bench, workload: gunbc.serving.compute_benchmark
   }
 }
 
+fn restore(anchor: String, b: Bench) -> Outcome {
+  let cleared = map(clear_steps(b: b), s => execute(anchor: anchor, step: s))
+  match execute_all(anchor: anchor, steps: put_back_steps(b: b)) {
+    Stopped { step: s, reason: r } => Stopped { step: concat("NOT RESTORED: ", s), reason: join([r, to_string(count(cleared))], "\n") }
+    Done { output: _ } => execute(anchor: anchor, step: command(login: b.login, argv: ["sudo", "-n", "systemctl", "stop", concat(rescue_start, ".timer")]))
+  }
+}
+
 fn measure_and_restore(anchor: String, b: Bench, workload: gunbc.serving.compute_benchmark_coverage.SpeedWorkload, owed: std.types.List<gunbc.serving.compute_benchmark_records.OwedRun>, kit: String) -> Outcome {
   let taken = execute_all(anchor: anchor, steps: take_out_steps(b: b))
   let measured = fold(owed, init: taken, f: (acc, r) => match acc {
     Stopped { step: _, reason: _ } => acc
     Done { output: _ } => measure(anchor: anchor, b: b, workload: workload, run: r, kit: kit)
   })
-  let cleared = map(clear_steps(b: b), s => execute(anchor: anchor, step: s))
-  let restored = execute_all(anchor: anchor, steps: put_back_steps(b: b))
-  match restored {
-    Stopped { step: s, reason: r } => Stopped { step: concat("NOT RESTORED: ", s), reason: join([r, to_string(count(cleared))], "\n") }
-    Done { output: _ } => {
-      let cancelled = execute(anchor: anchor, step: command(login: b.login, argv: ["sudo", "-n", "systemctl", "stop", concat(rescue_start, ".timer")]))
-      match measured {
-        Stopped { step: s, reason: why } => Stopped { step: s, reason: why }
-        Done { output: o } => match cancelled {
-          Stopped { step: s, reason: why } => Stopped { step: s, reason: why }
-          Done { output: _ } => Done { output: o }
-        }
+  match restore(anchor: anchor, b: b) {
+    Stopped { step: s, reason: r } => Stopped { step: s, reason: r }
+    Done { output: _ } => measured
+  }
+}
+
+fn with_known_hosts(run: fn(String) -> Outcome) -> Outcome {
+  match gunbc.fleet.fleet_known_hosts_anchor.fleet_ssh_attempt_identity(raw: "compute-benchmark") {
+    std.optional.Absent => Stopped { step: "ssh", reason: "invalid attempt" }
+    std.optional.Present { value: attempt } => {
+      let trust = gunbc.fleet.fleet_known_hosts_anchor.materialize_fleet_known_hosts_anchor(attempt: attempt)
+      match gunbc.fleet.fleet_known_hosts_anchor.known_hosts_anchor_of(outcome: trust) {
+        std.optional.Absent => Stopped { step: "ssh", reason: gunbc.fleet.fleet_known_hosts_anchor.known_hosts_materialization_receipt(outcome: trust) }
+        std.optional.Present { value: pin } => run(pin.path as String)
       }
     }
   }
@@ -226,18 +236,7 @@ fn run_owed(b: Bench) -> Outcome {
   let kit = extdeps.gpu_bench.kit_source.exact_continuation_v4()
   if count(owed) == 0 { Done { output: "nothing owed" } }
   else if kit == "" { Stopped { step: "kit", reason: "the pinned kit could not be read or its digest differs" } }
-  else {
-    match gunbc.fleet.fleet_known_hosts_anchor.fleet_ssh_attempt_identity(raw: "compute-benchmark") {
-      std.optional.Absent => Stopped { step: "ssh", reason: "invalid attempt" }
-      std.optional.Present { value: attempt } => {
-        let trust = gunbc.fleet.fleet_known_hosts_anchor.materialize_fleet_known_hosts_anchor(attempt: attempt)
-        match gunbc.fleet.fleet_known_hosts_anchor.known_hosts_anchor_of(outcome: trust) {
-          std.optional.Absent => Stopped { step: "ssh", reason: gunbc.fleet.fleet_known_hosts_anchor.known_hosts_materialization_receipt(outcome: trust) }
-          std.optional.Present { value: pin } => run_bench(anchor: pin.path as String, b: b, workload: workload, owed: owed, kit: kit)
-        }
-      }
-    }
-  }
+  else { with_known_hosts(run: anchor => run_bench(anchor: anchor, b: b, workload: workload, owed: owed, kit: kit)) }
 }
 
 fn exit_of(o: Outcome) -> std.process.ProcessExit {
@@ -247,12 +246,16 @@ fn exit_of(o: Outcome) -> std.process.ProcessExit {
   }
 }
 
-fn measure_setup(setup: String) -> std.process.ProcessExit {
+fn for_setup(setup: String, run: fn(Bench) -> Outcome) -> std.process.ProcessExit {
   match first(filter(benches, b => gunbc.serving.compute_benchmark_records.slug(setup: b.setup) == setup)) {
     std.optional.Absent => std.process.exit_failure(reason: join(concat(["no such setup; the setups are"], map(benches, b => gunbc.serving.compute_benchmark_records.slug(setup: b.setup))), "\n"))
-    std.optional.Present { value: b } => exit_of(o: run_owed(b: b))
+    std.optional.Present { value: b } => exit_of(o: run(b))
   }
 }
+
+fn measure_setup(setup: String) -> std.process.ProcessExit { for_setup(setup: setup, run: b => run_owed(b: b)) }
+
+fn restore_setup(setup: String) -> std.process.ProcessExit { for_setup(setup: setup, run: b => with_known_hosts(run: anchor => restore(anchor: anchor, b: b))) }
 
 fn table() -> std.process.ProcessExit {
   let workload = gunbc.serving.compute_benchmark_coverage.speed_workload_v1
