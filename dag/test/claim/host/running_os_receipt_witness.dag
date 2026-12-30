@@ -119,7 +119,7 @@ test fn a_digest_consistent_receipt_without_its_host_line_refuses() -> Bool {
 }
 
 test fn a_receipt_stating_its_host_twice_identically_refuses() -> Bool {
-  match gunbc.host.running_os_receipt.running_os_receipt_reading(text: redigested(edit: b => concat(b, "host=mtcollins1\n")), fetched_from: producer(run: 41000000001, attempt: 1)) {
+  match gunbc.host.running_os_receipt.running_os_receipt_reading(text: redigested(edit: b => concat(b, concat(concat("host=", gunbc.fleet.fleet_host_identity.operator_host_4a10df as String), "\n"))), fetched_from: producer(run: 41000000001, attempt: 1)) {
     gunbc.host.running_os_receipt.RunningOsReceiptRefused { refusal: gunbc.host.running_os_receipt.RunningOsReceiptFieldRepeated { prefix: p, occurrences: n } } => p == "host=" && n == 2
     _ => false
   }
