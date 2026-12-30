@@ -189,8 +189,12 @@ test fn already_started_is_ready_with_its_evidence_and_no_list_index() -> Bool {
   }
 }
 
+fn rb(body: String) -> gunbc.machine_intake.megarac_media_attach.MegaRacDetachReadback {
+  gunbc.machine_intake.megarac_media_attach.megarac_detach_readback_of(after_success: true, body: body, image_name: test.claim.machine_intake.megarac_media_convergence_witness.desired_census, firmware: extdeps.bmc.megarac.megarac_firmware_0_32, replaceable_seeded_stems: std.algebra.non_empty_singleton(item: gunbc.machine_intake.mtcollins1_census_image.mtcollins1_census_image_stem))
+}
+
 fn detach(success: Bool, body: String, readback_read: Bool, readback: String) -> gunbc.machine_intake.megarac_media_attach.MegaRacDetachEvidence {
-  gunbc.machine_intake.megarac_media_attach.MegaRacDetachEvidence { stale_image: stale_census as String, media_index: "0", share_cycle_start: none, command: gunbc.machine_intake.megarac_media_attach.megarac_write_answer(exit_code: if success { 0 } else { 22 }, body: body, stderr: ""), readback_read: readback_read, readback: readback, cd_after_stop: cd_clean, general_after_stop: raw_at(body: mtcollins1_media_general_2026_09_27_morning_as_reported) }
+  gunbc.machine_intake.megarac_media_attach.MegaRacDetachEvidence { stale_image: test.claim.machine_intake.megarac_media_convergence_witness.stale_census as String, share_cycle_start: none, command: gunbc.machine_intake.megarac_media_attach.megarac_write_answer(exit_code: if success { 0 } else { 22 }, body: body, stderr: ""), readback: if readback_read { test.claim.machine_intake.megarac_media_convergence_witness.rb(readback) } else { gunbc.machine_intake.megarac_media_attach.DetachReadbackUnread }, cd_after_stop: test.claim.machine_intake.megarac_media_convergence_witness.cd_clean, general_after_stop: test.claim.machine_intake.megarac_media_convergence_witness.raw_at(body: test.claim.machine_intake.megarac_media_convergence_witness.mtcollins1_media_general_2026_09_27_morning_as_reported) }
 }
 
 data stop_1411: String = "{\"error\":\"Error stopping the remote media redirection\",\"code\":1411}"
@@ -198,20 +202,23 @@ data cleared_rows: String = "[{\"media_type\":1,\"image_name\":\"\",\"redirectio
 
 test fn an_error_but_detached_is_established_and_keeps_the_error() -> Bool {
   let d = detach(success: false, body: stop_1411, readback_read: true, readback: cleared_rows)
-  (match gunbc.machine_intake.megarac_media_attach.detach_verdict(evidence: d, image_name: desired_census, firmware: extdeps.bmc.megarac.megarac_firmware_0_32, replaceable_seeded_stems: std.algebra.non_empty_singleton(item: gunbc.machine_intake.mtcollins1_census_image.mtcollins1_census_image_stem)) { gunbc.machine_intake.megarac_media_attach.DetachEstablished => true _ => false })
+  let e = test.claim.machine_intake.megarac_media_convergence_witness.detach(success: false, body: "{\"error\":\"another answer\",\"code\":9999}", readback_read: true, readback: test.claim.machine_intake.megarac_media_convergence_witness.cleared_rows)
+  (match gunbc.machine_intake.megarac_media_attach.detach_verdict(evidence: d) { gunbc.machine_intake.megarac_media_attach.DetachEstablished => true _ => false })
+    && (match gunbc.machine_intake.megarac_media_attach.detach_verdict(evidence: e) { gunbc.machine_intake.megarac_media_attach.DetachEstablished => true _ => false })
     && (gunbc.machine_intake.megarac_boot_diagnostic_bundle.detach_evidence_text(detach: d)
-      == gunbc.machine_intake.megarac_boot_diagnostic_bundle.detach_evidence_text(detach: detach(success: false, body: "{\"error\":\"another answer\",\"code\":9999}", readback_read: true, readback: "[{\"media_type\":1}]")))
+      == gunbc.machine_intake.megarac_boot_diagnostic_bundle.detach_evidence_text(detach: e))
+    && !std.algebra.string_contains(s: gunbc.machine_intake.megarac_boot_diagnostic_bundle.detach_evidence_text(detach: d), pattern: "1411")
 }
 
 test fn a_success_but_still_attached_is_not_established() -> Bool {
-  match gunbc.machine_intake.megarac_media_attach.detach_verdict(evidence: detach(success: true, body: "{}", readback_read: true, readback: presenting(name: stale_census as String, status: "1")), image_name: desired_census, firmware: extdeps.bmc.megarac.megarac_firmware_0_32, replaceable_seeded_stems: std.algebra.non_empty_singleton(item: gunbc.machine_intake.mtcollins1_census_image.mtcollins1_census_image_stem)) {
+  match gunbc.machine_intake.megarac_media_attach.detach_verdict(evidence: test.claim.machine_intake.megarac_media_convergence_witness.detach(success: true, body: "{}", readback_read: true, readback: test.claim.machine_intake.megarac_media_convergence_witness.presenting(name: test.claim.machine_intake.megarac_media_convergence_witness.stale_census as String, status: "1"))) {
     gunbc.machine_intake.megarac_media_attach.DetachNotEstablished { reason: _ } => true
     _ => false
   }
 }
 
 test fn a_success_with_an_unread_readback_is_not_established() -> Bool {
-  match gunbc.machine_intake.megarac_media_attach.detach_verdict(evidence: detach(success: true, body: "{}", readback_read: false, readback: "curl: (28)"), image_name: desired_census, firmware: extdeps.bmc.megarac.megarac_firmware_0_32, replaceable_seeded_stems: std.algebra.non_empty_singleton(item: gunbc.machine_intake.mtcollins1_census_image.mtcollins1_census_image_stem)) {
+  match gunbc.machine_intake.megarac_media_attach.detach_verdict(evidence: test.claim.machine_intake.megarac_media_convergence_witness.detach(success: true, body: "{}", readback_read: false, readback: "curl: (28)")) {
     gunbc.machine_intake.megarac_media_attach.DetachNotEstablished { reason: _ } => true
     _ => false
   }
@@ -227,7 +234,7 @@ test fn a_timed_out_presentation_withholds_the_handoff_with_its_last_look() -> B
     session_release: gunbc.machine_intake.megarac_media_attach.SessionReleased,
     baseline: none,
    secret_file: gunbc.machine_intake.megarac_media_attach.SecretFileRemoved }))) {
-    gunbc.machine_intake.megarac_boot_media_attach.MediaGateWithheld { reason: r } => std.algebra.string_contains(s: r as String, pattern: "No boot-device or power handoff") && std.algebra.string_contains(s: r as String, pattern: "connecting (status 100)")
+    gunbc.machine_intake.megarac_boot_media_attach.MediaGateWithheld { reason: r } => std.algebra.string_contains(s: r as String, pattern: "No boot-device or power handoff") && std.algebra.string_contains(s: r as String, pattern: "connecting, configurations were listed")
     gunbc.machine_intake.megarac_boot_media_attach.MediaGateReady { evidence: _ } => false
   }
 }
@@ -403,7 +410,7 @@ test fn a_general_document_missing_a_member_is_unreadable_not_bound() -> Bool {
 }
 
 data cd_clean: gunbc.machine_intake.megarac_media_attach.CdErrorReading = gunbc.machine_intake.megarac_media_attach.CdErrorRead { code: gunbc.machine_intake.megarac_media_attach.CdErrorNone }
-data cd_16: gunbc.machine_intake.megarac_media_attach.CdErrorReading = gunbc.machine_intake.megarac_media_attach.cd_error_reading(body: mtcollins1_media_general_2026_09_27, firmware: extdeps.bmc.megarac.megarac_firmware_0_32)
+data cd_16: gunbc.machine_intake.megarac_media_attach.CdErrorReading = gunbc.machine_intake.megarac_media_attach.cd_error_reading(body: test.claim.machine_intake.megarac_media_convergence_witness.mtcollins1_media_general_2026_09_27, firmware: extdeps.bmc.megarac.megarac_firmware_0_32)
 
 fn general_coded(code: String) -> String {
   join(split(s: mtcollins1_media_general_2026_09_27, delimiter: "\"cd_error_code\": 16"), concat("\"cd_error_code\": ", code))
@@ -570,7 +577,7 @@ test fn a_named_code_with_nothing_presented_attaches() -> Bool {
   (match step_with_cd(configurations: "[]", detach: host_off, cd_before: cd_16) { gunbc.machine_intake.megarac_media_attach.ConvergeStepAttachFromListing => true  _ => false })
 }
 
-data cd_42: gunbc.machine_intake.megarac_media_attach.CdErrorReading = gunbc.machine_intake.megarac_media_attach.cd_error_reading(body: general_coded(code: "42"), firmware: extdeps.bmc.megarac.megarac_firmware_0_32)
+data cd_42: gunbc.machine_intake.megarac_media_attach.CdErrorReading = gunbc.machine_intake.megarac_media_attach.cd_error_reading(body: test.claim.machine_intake.megarac_media_convergence_witness.general_coded(code: "42"), firmware: extdeps.bmc.megarac.megarac_firmware_0_32)
 
 
 test fn nothing_presented_with_a_code_outside_the_table_and_the_host_on_refuses_before_any_write() -> Bool {
@@ -732,8 +739,8 @@ data manual_stop_readback_1545z: String = "[ { \"id\": 1, \"media_type\": 1, \"m
 data manual_stop_readback_1630z: String = "[ { \"id\": 1, \"media_type\": 1, \"media_index\": 0, \"session_index\": 255, \"image_name\": \"\", \"redirection_status\": 0 } ]"
 
 test fn both_manual_stop_readbacks_establish_the_detach_whatever_stop_media_answered() -> Bool {
-  (match gunbc.machine_intake.megarac_media_attach.detach_verdict(evidence: detach(success: true, body: "echoed body", readback_read: true, readback: manual_stop_readback_1545z), image_name: desired_census, firmware: extdeps.bmc.megarac.megarac_firmware_0_32, replaceable_seeded_stems: std.algebra.non_empty_singleton(item: gunbc.machine_intake.mtcollins1_census_image.mtcollins1_census_image_stem)) { gunbc.machine_intake.megarac_media_attach.DetachEstablished => true _ => false })
-    && (match gunbc.machine_intake.megarac_media_attach.detach_verdict(evidence: detach(success: false, body: stop_1411, readback_read: true, readback: manual_stop_readback_1630z), image_name: desired_census, firmware: extdeps.bmc.megarac.megarac_firmware_0_32, replaceable_seeded_stems: std.algebra.non_empty_singleton(item: gunbc.machine_intake.mtcollins1_census_image.mtcollins1_census_image_stem)) { gunbc.machine_intake.megarac_media_attach.DetachEstablished => true _ => false })
+  (match gunbc.machine_intake.megarac_media_attach.detach_verdict(evidence: test.claim.machine_intake.megarac_media_convergence_witness.detach(success: true, body: "echoed body", readback_read: true, readback: test.claim.machine_intake.megarac_media_convergence_witness.manual_stop_readback_1545z)) { gunbc.machine_intake.megarac_media_attach.DetachEstablished => true _ => false })
+    && (match gunbc.machine_intake.megarac_media_attach.detach_verdict(evidence: test.claim.machine_intake.megarac_media_convergence_witness.detach(success: false, body: test.claim.machine_intake.megarac_media_convergence_witness.stop_1411, readback_read: true, readback: test.claim.machine_intake.megarac_media_convergence_witness.manual_stop_readback_1630z)) { gunbc.machine_intake.megarac_media_attach.DetachEstablished => true _ => false })
 }
 
 test fn the_stop_body_this_module_sends_is_byte_equal_to_the_manual_stop_that_worked() -> Bool {
@@ -755,13 +762,13 @@ test fn an_empty_row_alone_is_unreadable_and_licenses_no_write() -> Bool {
 }
 
 test fn a_started_row_beside_an_unreadable_row_is_not_ready_either_order() -> Bool {
-  (match gunbc.machine_intake.megarac_media_attach.attach_readiness(answered: true, body: started_then_empty, image_name: desired_census, firmware: extdeps.bmc.megarac.megarac_firmware_0_32) { gunbc.machine_intake.megarac_media_attach.ReadinessMalformed => true _ => false })
-    && (match gunbc.machine_intake.megarac_media_attach.attach_readiness(answered: true, body: empty_then_started, image_name: desired_census, firmware: extdeps.bmc.megarac.megarac_firmware_0_32) { gunbc.machine_intake.megarac_media_attach.ReadinessMalformed => true _ => false })
+  (match gunbc.machine_intake.megarac_media_attach.attach_readiness(answered: true, body: test.claim.machine_intake.megarac_media_convergence_witness.started_then_empty, image_name: test.claim.machine_intake.megarac_media_convergence_witness.desired_census, firmware: extdeps.bmc.megarac.megarac_firmware_0_32) { gunbc.machine_intake.megarac_media_attach.ReadinessMalformed => true _ => false })
+    && (match gunbc.machine_intake.megarac_media_attach.attach_readiness(answered: true, body: test.claim.machine_intake.megarac_media_convergence_witness.empty_then_started, image_name: test.claim.machine_intake.megarac_media_convergence_witness.desired_census, firmware: extdeps.bmc.megarac.megarac_firmware_0_32) { gunbc.machine_intake.megarac_media_attach.ReadinessMalformed => true _ => false })
 }
 
 test fn an_unreadable_row_in_the_readback_does_not_establish_a_detach() -> Bool {
-  (match gunbc.machine_intake.megarac_media_attach.detach_verdict(evidence: detach(success: true, body: "{}", readback_read: true, readback: empty_row_doc), image_name: desired_census, firmware: extdeps.bmc.megarac.megarac_firmware_0_32, replaceable_seeded_stems: std.algebra.non_empty_singleton(item: gunbc.machine_intake.mtcollins1_census_image.mtcollins1_census_image_stem)) { gunbc.machine_intake.megarac_media_attach.DetachNotEstablished { reason: _ } => true _ => false })
-    && (match gunbc.machine_intake.megarac_media_attach.detach_verdict(evidence: detach(success: true, body: "{}", readback_read: true, readback: string_status_row), image_name: desired_census, firmware: extdeps.bmc.megarac.megarac_firmware_0_32, replaceable_seeded_stems: std.algebra.non_empty_singleton(item: gunbc.machine_intake.mtcollins1_census_image.mtcollins1_census_image_stem)) { gunbc.machine_intake.megarac_media_attach.DetachNotEstablished { reason: _ } => true _ => false })
+  (match gunbc.machine_intake.megarac_media_attach.detach_verdict(evidence: test.claim.machine_intake.megarac_media_convergence_witness.detach(success: true, body: "{}", readback_read: true, readback: test.claim.machine_intake.megarac_media_convergence_witness.empty_row_doc)) { gunbc.machine_intake.megarac_media_attach.DetachNotEstablished { reason: _ } => true _ => false })
+    && (match gunbc.machine_intake.megarac_media_attach.detach_verdict(evidence: test.claim.machine_intake.megarac_media_convergence_witness.detach(success: true, body: "{}", readback_read: true, readback: test.claim.machine_intake.megarac_media_convergence_witness.string_status_row)) { gunbc.machine_intake.megarac_media_attach.DetachNotEstablished { reason: _ } => true _ => false })
 }
 
 test fn an_unnamed_row_with_an_uncatalogued_status_keeps_its_wire() -> Bool {
@@ -798,15 +805,19 @@ test fn the_look_count_closes_the_window_even_when_the_clock_stays_inside_it() -
 }
 
 fn a_listing_error_reason_after_the_stop(body: String, html: String) -> String {
-  match gunbc.machine_intake.megarac_boot_diagnostic_bundle.media_attach_outcome_reason(outcome: gunbc.machine_intake.megarac_media_attach.MegaRacListingUnparseableAfterDetach { detach: detach(success: false, body: body, readback_read: true, readback: body) }) {
+  match gunbc.machine_intake.megarac_boot_diagnostic_bundle.media_attach_outcome_reason(outcome: gunbc.machine_intake.megarac_media_attach.MegaRacListingUnparseableAfterDetach { detach: test.claim.machine_intake.megarac_media_convergence_witness.detach(success: false, body: body, readback_read: true, readback: html) }) {
     Present { value: r } => r
     Absent => ""
   }
 }
 
 test fn a_listing_error_after_the_stop_keeps_the_stop_and_names_no_answer() -> Bool {
-  a_listing_error_reason_after_the_stop(body: stop_1411, html: "<html>")
-    == a_listing_error_reason_after_the_stop(body: "{\"error\":\"another answer\",\"code\":9999}", html: "<html> something else")
+  let expected = "after the stop of the image that was presented before (stop-media for the image that was presented before answered an HTTP error; the configurations read-back after it does not show that nothing is presented; cd_error_code after the stop: 0; general settings after the stop answered at 13100), the images listing could not be read as an images list"
+  let r1 = test.claim.machine_intake.megarac_media_convergence_witness.a_listing_error_reason_after_the_stop(body: test.claim.machine_intake.megarac_media_convergence_witness.stop_1411, html: "<html> MARKER-left")
+  let r2 = test.claim.machine_intake.megarac_media_convergence_witness.a_listing_error_reason_after_the_stop(body: "{\"error\":\"another answer\",\"code\":9999}", html: "<html> something else MARKER-right")
+  r1 == expected
+    && r2 == expected
+    && !std.algebra.string_contains(s: r1, pattern: "MARKER")
 }
 fn two_rows(a: String, a_status: String, b: String, b_status: String) -> String {
   join(["[{\"media_type\":1,\"image_name\":\"", a, "\",\"redirection_status\":", a_status, ",\"media_index\":0,\"session_index\":0},",
@@ -839,8 +850,8 @@ test fn a_listing_naming_the_image_twice_is_ambiguous_not_first_match() -> Bool 
 
 test fn a_duplicate_listing_reports_both_identities_not_invalid_json() -> Bool {
   let reason = gunbc.machine_intake.megarac_boot_diagnostic_bundle.media_attach_outcome_reason(outcome: gunbc.machine_intake.megarac_media_attach.MegaRacImageOfferedAmbiguously { image_name: desired_census, image_indices: ["2", "5"] })
-  (match reason { Present { value: r } => std.algebra.string_contains(s: r, pattern: "(image_index 2, 5)") && std.algebra.string_contains(s: r, pattern: desired_census as String) && std.algebra.string_contains(s: r, pattern: "JSON") == false  Absent => false })
-    && (match gunbc.machine_intake.megarac_media_attach.images_listing_reading(body: join(["[{\"image_name\":\"", desired_census as String, "\",\"image_index\":2},{\"image_name\":\"", desired_census as String, "\"}]"], ""), image_name: desired_census) { gunbc.machine_intake.megarac_media_attach.ImagesListingUnparseable { detail: _ } => true _ => false })
+  (match reason { Present { value: r } => std.algebra.string_contains(s: r, pattern: "(2 image_index values are listed for it)") && std.algebra.string_contains(s: r, pattern: test.claim.machine_intake.megarac_media_convergence_witness.desired_census as String) && std.algebra.string_contains(s: r, pattern: "JSON") == false  Absent => false })
+    && (match gunbc.machine_intake.megarac_media_attach.images_listing_reading(body: join(["[{\"image_name\":\"", test.claim.machine_intake.megarac_media_convergence_witness.desired_census as String, "\",\"image_index\":2},{\"image_name\":\"", test.claim.machine_intake.megarac_media_convergence_witness.desired_census as String, "\"}]"], ""), image_name: test.claim.machine_intake.megarac_media_convergence_witness.desired_census) { gunbc.machine_intake.megarac_media_attach.ImagesListingUnparseable => true _ => false })
 }
 
 data cd_unread: gunbc.machine_intake.megarac_media_attach.CdErrorReading = gunbc.machine_intake.megarac_media_attach.CdErrorUnread { gap: gunbc.machine_intake.megarac_media_attach.CdErrorUnreadFieldMissing }
@@ -869,7 +880,7 @@ test fn the_rendered_artifact_keeps_the_detach_and_start_answers_on_a_clock_refu
     session_release: gunbc.machine_intake.megarac_media_attach.SessionReleased,
     baseline: none,
    secret_file: gunbc.machine_intake.megarac_media_attach.SecretFileRemoved }))
-  std.algebra.string_contains(s: rendered, pattern: "stop-media answered an HTTP error") && std.algebra.string_contains(s: rendered, pattern: "EFFECT UNCERTAIN (curl exit 28, no complete answer)") && !std.algebra.string_contains(s: rendered, pattern: "1411")
+  std.algebra.string_contains(s: rendered, pattern: "stop-media for the image that was presented before answered an HTTP error") && std.algebra.string_contains(s: rendered, pattern: "EFFECT UNCERTAIN (curl exit 28, no complete answer)") && !std.algebra.string_contains(s: rendered, pattern: "1411")
 }
 
 fn listing_with(first: String, second: String) -> String {
@@ -884,10 +895,10 @@ fn dup_name_offer() -> String {
 }
 
 test fn an_unreadable_offered_row_beside_the_desired_one_refuses_before_start_media() -> Bool {
-  (match gunbc.machine_intake.megarac_media_attach.images_listing_reading(body: listing_with(first: "{}", second: desired_offer()), image_name: desired_census) { gunbc.machine_intake.megarac_media_attach.ImagesListingUnparseable { detail: _ } => true _ => false })
-    && (match gunbc.machine_intake.megarac_media_attach.images_listing_reading(body: listing_with(first: desired_offer(), second: "{}"), image_name: desired_census) { gunbc.machine_intake.megarac_media_attach.ImagesListingUnparseable { detail: _ } => true _ => false })
-    && (match gunbc.machine_intake.megarac_media_attach.images_listing_reading(body: listing_with(first: dup_name_offer(), second: desired_offer()), image_name: desired_census) { gunbc.machine_intake.megarac_media_attach.ImagesListingUnparseable { detail: _ } => true _ => false })
-    && (match gunbc.machine_intake.megarac_media_attach.images_listing_reading(body: listing_with(first: desired_offer(), second: "{\"image_name\":7}"), image_name: desired_census) { gunbc.machine_intake.megarac_media_attach.ImagesListingUnparseable { detail: _ } => true _ => false })
+  (match gunbc.machine_intake.megarac_media_attach.images_listing_reading(body: test.claim.machine_intake.megarac_media_convergence_witness.listing_with(first: "{}", second: test.claim.machine_intake.megarac_media_convergence_witness.desired_offer()), image_name: test.claim.machine_intake.megarac_media_convergence_witness.desired_census) { gunbc.machine_intake.megarac_media_attach.ImagesListingUnparseable => true _ => false })
+    && (match gunbc.machine_intake.megarac_media_attach.images_listing_reading(body: test.claim.machine_intake.megarac_media_convergence_witness.listing_with(first: test.claim.machine_intake.megarac_media_convergence_witness.desired_offer(), second: "{}"), image_name: test.claim.machine_intake.megarac_media_convergence_witness.desired_census) { gunbc.machine_intake.megarac_media_attach.ImagesListingUnparseable => true _ => false })
+    && (match gunbc.machine_intake.megarac_media_attach.images_listing_reading(body: test.claim.machine_intake.megarac_media_convergence_witness.listing_with(first: test.claim.machine_intake.megarac_media_convergence_witness.dup_name_offer(), second: test.claim.machine_intake.megarac_media_convergence_witness.desired_offer()), image_name: test.claim.machine_intake.megarac_media_convergence_witness.desired_census) { gunbc.machine_intake.megarac_media_attach.ImagesListingUnparseable => true _ => false })
+    && (match gunbc.machine_intake.megarac_media_attach.images_listing_reading(body: test.claim.machine_intake.megarac_media_convergence_witness.listing_with(first: test.claim.machine_intake.megarac_media_convergence_witness.desired_offer(), second: "{\"image_name\":7}"), image_name: test.claim.machine_intake.megarac_media_convergence_witness.desired_census) { gunbc.machine_intake.megarac_media_attach.ImagesListingUnparseable => true _ => false })
 }
 
 test fn a_readable_listing_ignores_unrelated_optional_members() -> Bool {
@@ -905,7 +916,7 @@ test fn partial_bytes_then_a_timeout_are_uncertain_and_kept() -> Bool {
 }
 
 test fn a_stop_never_sent_is_not_issued() -> Bool {
-  match gunbc.machine_intake.megarac_media_attach.detach_verdict(evidence: (gunbc.machine_intake.megarac_media_attach.MegaRacDetachEvidence { stale_image: stale_census as String, media_index: "", share_cycle_start: none, command: (gunbc.machine_intake.megarac_media_attach.WriteNotIssued { reason: "no device" }), readback_read: false, readback: "", cd_after_stop: cd_unread, general_after_stop: (gunbc.machine_intake.megarac_media_attach.MegaRacRawRead { answered: false, body: "not read", observed_at: none }) }), image_name: desired_census, firmware: extdeps.bmc.megarac.megarac_firmware_0_32, replaceable_seeded_stems: std.algebra.non_empty_singleton(item: gunbc.machine_intake.mtcollins1_census_image.mtcollins1_census_image_stem)) {
+  match gunbc.machine_intake.megarac_media_attach.detach_verdict(evidence: (gunbc.machine_intake.megarac_media_attach.MegaRacDetachEvidence { stale_image: test.claim.machine_intake.megarac_media_convergence_witness.stale_census as String, share_cycle_start: none, command: (gunbc.machine_intake.megarac_media_attach.WriteNotIssued { reason: "no device" }), readback: gunbc.machine_intake.megarac_media_attach.DetachReadbackUnread, cd_after_stop: test.claim.machine_intake.megarac_media_convergence_witness.cd_unread, general_after_stop: (gunbc.machine_intake.megarac_media_attach.MegaRacRawRead { answered: false, body: "not read", observed_at: none }) })) {
     gunbc.machine_intake.megarac_media_attach.DetachNotEstablished { reason: _ } => true
     _ => false
   }
@@ -957,19 +968,19 @@ fn evidence_text_of(outcome: gunbc.machine_intake.megarac_media_attach.MegaRacAt
 }
 
 test fn the_ready_outcome_prints_the_in_interval_configurations() -> Bool {
-  let text = evidence_text_of(outcome: ready_outcome_with_interval(interval: look(at: 1100, status: "100", session: "255")))
-  std.algebra.string_contains(s: text, pattern: "in-interval look at 1100: connecting (status 100), configurations were listed, session not bound")
+  let text = test.claim.machine_intake.megarac_media_convergence_witness.evidence_text_of(outcome: test.claim.machine_intake.megarac_media_convergence_witness.ready_outcome_with_interval(interval: test.claim.machine_intake.megarac_media_convergence_witness.look(at: 1100, status: "100", session: "255")))
+  std.algebra.string_contains(s: text, pattern: "in-interval look at 1100: connecting, configurations were listed, session not bound")
 }
 
 test fn the_in_interval_look_is_not_the_ready_look_reprinted() -> Bool {
-  let text = evidence_text_of(outcome: ready_outcome_with_interval(interval: look(at: 1100, status: "100", session: "255")))
-  std.algebra.string_contains(s: text, pattern: "in-interval look at 1100: connecting (status 100), configurations were listed, session not bound")
+  let text = test.claim.machine_intake.megarac_media_convergence_witness.evidence_text_of(outcome: test.claim.machine_intake.megarac_media_convergence_witness.ready_outcome_with_interval(interval: test.claim.machine_intake.megarac_media_convergence_witness.look(at: 1100, status: "100", session: "255")))
+  std.algebra.string_contains(s: text, pattern: "in-interval look at 1100: connecting, configurations were listed, session not bound")
     && !std.algebra.string_contains(s: text, pattern: "in-interval look at 13000")
 }
 
 test fn a_dropped_in_interval_look_would_collapse_the_receipt_text() -> Bool {
-  let left = evidence_text_of(outcome: ready_outcome_with_interval(interval: look(at: 1100, status: "100", session: "255")))
-  let right = evidence_text_of(outcome: ready_outcome_with_interval(interval: look(at: 1100, status: "1", session: "0")))
+  let left = test.claim.machine_intake.megarac_media_convergence_witness.evidence_text_of(outcome: test.claim.machine_intake.megarac_media_convergence_witness.ready_outcome_with_interval(interval: test.claim.machine_intake.megarac_media_convergence_witness.look(at: 1100, status: "100", session: "255")))
+  let right = test.claim.machine_intake.megarac_media_convergence_witness.evidence_text_of(outcome: test.claim.machine_intake.megarac_media_convergence_witness.ready_outcome_with_interval(interval: test.claim.machine_intake.megarac_media_convergence_witness.look(at: 1100, status: "1", session: "0")))
   left != right
 }
 
@@ -1031,20 +1042,18 @@ test fn the_cycled_image_is_stopped_only_once_it_alone_presents() -> Bool {
 fn cycle_stop(readback: String) -> gunbc.machine_intake.megarac_media_attach.MegaRacDetachEvidence {
   gunbc.machine_intake.megarac_media_attach.MegaRacDetachEvidence {
     stale_image: stale_census as String,
-    media_index: "0",
     share_cycle_start: Present { value: gunbc.machine_intake.megarac_media_attach.WriteAccepted { body: "{}" } },
     command: gunbc.machine_intake.megarac_media_attach.megarac_write_answer(exit_code: 22, body: stop_1411, stderr: ""),
-    readback_read: true,
-    readback: readback,
+    readback: test.claim.machine_intake.megarac_media_convergence_witness.rb(readback),
     cd_after_stop: cd_clean,
     general_after_stop: raw_at(body: mtcollins1_media_general_2026_09_27_morning_as_reported),
   }
 }
 
 test fn the_cycles_stop_is_established_by_the_read_back_whatever_it_answered() -> Bool {
-  (match gunbc.machine_intake.megarac_media_attach.detach_verdict(evidence: cycle_stop(readback: manual_stop_readback_1630z), image_name: desired_census, firmware: extdeps.bmc.megarac.megarac_firmware_0_32, replaceable_seeded_stems: lane_stems()) { gunbc.machine_intake.megarac_media_attach.DetachEstablished => true  _ => false })
-    && (match gunbc.machine_intake.megarac_media_attach.detach_verdict(evidence: cycle_stop(readback: presenting(name: stale_census as String, status: "1")), image_name: desired_census, firmware: extdeps.bmc.megarac.megarac_firmware_0_32, replaceable_seeded_stems: lane_stems()) { gunbc.machine_intake.megarac_media_attach.DetachEstablished => false  _ => true })
-    && std.algebra.string_contains(s: gunbc.machine_intake.megarac_boot_diagnostic_bundle.detach_evidence_text(detach: cycle_stop(readback: manual_stop_readback_1630z)), pattern: concat("presented '", concat(stale_census as String, "' to re-enumerate the share (start-media")))
+  (match gunbc.machine_intake.megarac_media_attach.detach_verdict(evidence: test.claim.machine_intake.megarac_media_convergence_witness.cycle_stop(readback: test.claim.machine_intake.megarac_media_convergence_witness.manual_stop_readback_1630z)) { gunbc.machine_intake.megarac_media_attach.DetachEstablished => true  _ => false })
+    && (match gunbc.machine_intake.megarac_media_attach.detach_verdict(evidence: test.claim.machine_intake.megarac_media_convergence_witness.cycle_stop(readback: test.claim.machine_intake.megarac_media_convergence_witness.presenting(name: test.claim.machine_intake.megarac_media_convergence_witness.stale_census as String, status: "1"))) { gunbc.machine_intake.megarac_media_attach.DetachEstablished => false  _ => true })
+    && std.algebra.string_contains(s: gunbc.machine_intake.megarac_boot_diagnostic_bundle.detach_evidence_text(detach: test.claim.machine_intake.megarac_media_convergence_witness.cycle_stop(readback: test.claim.machine_intake.megarac_media_convergence_witness.manual_stop_readback_1630z)), pattern: "an attempt to present another image of this lane to re-enumerate the share (start-media")
 }
 
 test fn the_target_still_absent_after_reenumeration_refuses_with_the_number_offered() -> Bool {
@@ -1058,7 +1067,7 @@ test fn the_target_still_absent_after_reenumeration_refuses_with_the_number_offe
       names == [stale_census as String, "memtest.iso"]
         && (match gunbc.machine_intake.megarac_boot_diagnostic_bundle.media_attach_outcome_reason(outcome: (gunbc.machine_intake.megarac_media_attach.MegaRacNotEnumeratedAfterRefresh { image_name: desired_census, detach: cycle_stop(readback: manual_stop_readback_1630z), standing: st, offered: names })) {
           Present { value: r } =>
-            std.algebra.string_contains(s: r, pattern: concat("after the image cycled to re-enumerate the share, ", stale_census as String))
+            std.algebra.string_contains(s: r, pattern: "after the stop of another image of this lane")
               && std.algebra.string_contains(s: r, pattern: "(in the last read 2 image(s) were offered)")
               && !std.algebra.string_contains(s: r, pattern: "memtest.iso")
               && std.algebra.string_contains(s: r, pattern: "start-media")
@@ -1106,7 +1115,7 @@ test fn a_denied_admission_with_a_usable_candidate_sends_neither_start_nor_stop(
         && std.algebra.string_contains(s: why as String, pattern: "powered on")
         && names == ["debian-12.7.0-arm64-netinst.iso", stale_census as String]
         && (match gunbc.machine_intake.megarac_boot_diagnostic_bundle.media_attach_outcome_reason(outcome: (gunbc.machine_intake.megarac_media_attach.MegaRacShareCycleNotAdmitted { image_name: n, cycled: c, reason: why, offered: names })) {
-          Present { value: r } => std.algebra.string_contains(s: r, pattern: "neither start nor stop was sent") && std.algebra.string_contains(s: r, pattern: stale_census as String)
+          Present { value: r } => std.algebra.string_contains(s: r, pattern: "neither start nor stop was sent") && std.algebra.string_contains(s: r, pattern: "another image of this lane") && !std.algebra.string_contains(s: r, pattern: test.claim.machine_intake.megarac_media_convergence_witness.stale_census as String)
           Absent => false
         })
     _ => false
@@ -1164,8 +1173,11 @@ test fn a_readable_row_beside_an_unreadable_duplicate_refuses_as_unreadable() ->
 
 test fn media_attach_outcome_reason_for_share_cycle_not_presented_prints_no_answer() -> Bool {
   let start_write = gunbc.machine_intake.megarac_media_attach.WriteAnsweredHttpError { body: "WB-MARKER-77", stderr: "" }
-  match gunbc.machine_intake.megarac_boot_diagnostic_bundle.media_attach_outcome_reason(outcome: gunbc.machine_intake.megarac_media_attach.MegaRacShareCycleNotPresented { image_name: desired_census, cycled: lane_zero as String, start: start_write, reason: "start-media refused with an HTTP error", configurations: "CFG-MARKER-88" }) {
-    Present { value: r } => r == concat(concat("to re-enumerate the share for '", concat(desired_census as String, "', start-media was sent for '")), concat(concat(lane_zero as String, "' (answered an HTTP error) and it was not established as presented: start-media refused with an HTTP error; it was not stopped, and no boot-device or power handoff was made")))
+  match gunbc.machine_intake.megarac_boot_diagnostic_bundle.media_attach_outcome_reason(outcome: gunbc.machine_intake.megarac_media_attach.MegaRacShareCycleNotPresented { image_name: test.claim.machine_intake.megarac_media_convergence_witness.desired_census, cycled: test.claim.machine_intake.megarac_media_convergence_witness.lane_zero as String, start: start_write, reason: "start-media refused with an HTTP error", configurations: "CFG-MARKER-88" }) {
+    Present { value: r } => std.algebra.string_contains(s: r, pattern: "to re-enumerate the share for '")
+      && std.algebra.string_contains(s: r, pattern: test.claim.machine_intake.megarac_media_convergence_witness.desired_census as String)
+      && std.algebra.string_contains(s: r, pattern: ", start-media was sent for another image of this lane (answered an HTTP error) and it was not established as presented: start-media refused with an HTTP error; it was not stopped, and no boot-device or power handoff was made")
+      && !std.algebra.string_contains(s: r, pattern: test.claim.machine_intake.megarac_media_convergence_witness.lane_zero as String)
       && !std.algebra.string_contains(s: r, pattern: "CFG-MARKER-88")
       && !std.algebra.string_contains(s: r, pattern: "WB-MARKER-77")
     Absent => false
@@ -1190,8 +1202,8 @@ test fn media_attach_outcome_reason_for_several_images_prints_no_answer() -> Boo
 }
 
 test fn media_attach_outcome_reason_for_a_not_serving_row_prints_no_answer() -> Bool {
-  match gunbc.machine_intake.megarac_boot_diagnostic_bundle.media_attach_outcome_reason(outcome: gunbc.machine_intake.megarac_media_attach.MegaRacPresentedRowNotServing { image_name: stale_census, configurations: "CFG-MARKER-88", cd_error: cd_clean, not_replaced: "the boot-device settings were not replaced" }) {
-    Present { value: r } => r == concat("the row presenting '", concat(stale_census as String, "' is not evidence the medium is served: general settings read cd_error_code 0, and an already-presented row is admitted only on 0; it was NOT stopped and re-attached: the boot-device settings were not replaced. No boot-device or power handoff was made"))
+  match gunbc.machine_intake.megarac_boot_diagnostic_bundle.media_attach_outcome_reason(outcome: gunbc.machine_intake.megarac_media_attach.MegaRacPresentedRowNotServing { image_name: test.claim.machine_intake.megarac_media_convergence_witness.stale_census, configurations: "CFG-MARKER-88", cd_error: test.claim.machine_intake.megarac_media_convergence_witness.cd_clean, not_replaced: "the boot-device settings were not replaced" }) {
+    Present { value: r } => r == concat("the row presenting '", concat(test.claim.machine_intake.megarac_media_convergence_witness.stale_census as String, "' is not evidence the medium is served: general settings read cd_error_code 0, and an already-presented row is admitted only on 0; it was NOT stopped and re-attached: the boot-device settings were not replaced. No boot-device or power handoff was made"))
       && !std.algebra.string_contains(s: r, pattern: "CFG-MARKER-88")
     Absent => false
   }
@@ -1229,7 +1241,7 @@ test fn own_session_release_leaving_a_foreign_image_prints_no_name_and_no_answer
 }
 
 test fn detach_verdict_on_an_unread_read_back_prints_no_name() -> Bool {
-  match gunbc.machine_intake.megarac_media_attach.detach_verdict(evidence: detach(success: true, body: "{}", readback_read: true, readback: presenting(name: "foreign-row.iso", status: "16")), image_name: desired_census, firmware: extdeps.bmc.megarac.megarac_firmware_0_32, replaceable_seeded_stems: std.algebra.non_empty_singleton(item: gunbc.machine_intake.mtcollins1_census_image.mtcollins1_census_image_stem)) {
+  match gunbc.machine_intake.megarac_media_attach.detach_verdict(evidence: test.claim.machine_intake.megarac_media_convergence_witness.detach(success: true, body: "{}", readback_read: true, readback: test.claim.machine_intake.megarac_media_convergence_witness.presenting(name: "foreign-row.iso", status: "16"))) {
     gunbc.machine_intake.megarac_media_attach.DetachNotEstablished { reason: r } =>
       (r as String == "the configurations read-back after stop-media carries an unread status: the redirection reported a status code that the release's catalogue does not name; the stop is unestablished until that reading is catalogued")
         && !std.algebra.string_contains(s: r as String, pattern: "foreign-row.iso")

@@ -207,35 +207,35 @@ test fn thirty_two_members_across_four_pages_assemble_complete() -> Bool {
 }
 
 test fn a_first_page_with_a_pending_next_link_is_incomplete() -> Bool {
-  match gunbc.machine_intake.megarac_boot_diagnostic_bundle.redfish_collection_assembly(pages: [page(links: eight_links(page_index: 0), total: (std.optional.Present { value: 32 }), next: (std.optional.Present { value: "/redfish/v1/Systems/Self/Memory?$skip=8" }))], member_bound: 40, collection: "the memory collection") {
+  match gunbc.machine_intake.megarac_boot_diagnostic_bundle.redfish_collection_assembly(pages: [test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.page(links: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.eight_links(page_index: 0), total: (std.optional.Present { value: 32 }), next: (std.optional.Present { value: "/redfish/v1/Systems/Self/Memory?$skip=8" }))], member_bound: 40, collection: "the memory collection") {
     gunbc.machine_intake.megarac_boot_diagnostic_bundle.CollectionRefused { gap: g } => gunbc.machine_intake.megarac_boot_diagnostic_bundle.bmc_read_gap_text(gap: g) == "the last page read of the memory collection still carries a next link; 8 member(s) read"
     gunbc.machine_intake.megarac_boot_diagnostic_bundle.CollectionComplete { links: _ } => false
   }
 }
 
 test fn a_short_page_without_next_link_does_not_reconcile_with_its_count() -> Bool {
-  match gunbc.machine_intake.megarac_boot_diagnostic_bundle.redfish_collection_assembly(pages: [page(links: eight_links(page_index: 0), total: (std.optional.Present { value: 32 }), next: none)], member_bound: 40, collection: "the memory collection") {
+  match gunbc.machine_intake.megarac_boot_diagnostic_bundle.redfish_collection_assembly(pages: [test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.page(links: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.eight_links(page_index: 0), total: (std.optional.Present { value: 32 }), next: none)], member_bound: 40, collection: "the memory collection") {
     gunbc.machine_intake.megarac_boot_diagnostic_bundle.CollectionRefused { gap: g } => gunbc.machine_intake.megarac_boot_diagnostic_bundle.bmc_read_gap_text(gap: g) == "the memory collection names 32 members; 8 member link(s) were read"
     gunbc.machine_intake.megarac_boot_diagnostic_bundle.CollectionComplete { links: _ } => false
   }
 }
 
 test fn a_page_without_a_count_cannot_establish_completeness() -> Bool {
-  match gunbc.machine_intake.megarac_boot_diagnostic_bundle.redfish_collection_assembly(pages: [page(links: eight_links(page_index: 0), total: none, next: none)], member_bound: 40, collection: "the memory collection") {
+  match gunbc.machine_intake.megarac_boot_diagnostic_bundle.redfish_collection_assembly(pages: [test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.page(links: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.eight_links(page_index: 0), total: none, next: none)], member_bound: 40, collection: "the memory collection") {
     gunbc.machine_intake.megarac_boot_diagnostic_bundle.CollectionRefused { gap: g } => gunbc.machine_intake.megarac_boot_diagnostic_bundle.bmc_read_gap_text(gap: g) == "the first page of the memory collection carries no member count, so completeness cannot be established"
     gunbc.machine_intake.megarac_boot_diagnostic_bundle.CollectionComplete { links: _ } => false
   }
 }
 
 test fn a_count_over_the_member_bound_refuses_before_any_member_read() -> Bool {
-  match gunbc.machine_intake.megarac_boot_diagnostic_bundle.redfish_collection_assembly(pages: [page(links: eight_links(page_index: 0), total: (std.optional.Present { value: 4096 }), next: none)], member_bound: 40, collection: "the memory collection") {
+  match gunbc.machine_intake.megarac_boot_diagnostic_bundle.redfish_collection_assembly(pages: [test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.page(links: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.eight_links(page_index: 0), total: (std.optional.Present { value: 4096 }), next: none)], member_bound: 40, collection: "the memory collection") {
     gunbc.machine_intake.megarac_boot_diagnostic_bundle.CollectionRefused { gap: g } => gunbc.machine_intake.megarac_boot_diagnostic_bundle.bmc_read_gap_text(gap: g) == "the memory collection reports 4096 members; the bound of 40 allows fewer"
     gunbc.machine_intake.megarac_boot_diagnostic_bundle.CollectionComplete { links: _ } => false
   }
 }
 
 test fn a_foreign_member_link_refuses_the_collection() -> Bool {
-  match gunbc.machine_intake.megarac_boot_diagnostic_bundle.redfish_collection_assembly(pages: [page(links: ["https://evil.example/redfish/v1/Systems/Self/Memory/1"], total: (std.optional.Present { value: 1 }), next: none)], member_bound: 40, collection: "the memory collection") {
+  match gunbc.machine_intake.megarac_boot_diagnostic_bundle.redfish_collection_assembly(pages: [test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.page(links: ["https://evil.example/redfish/v1/Systems/Self/Memory/1"], total: (std.optional.Present { value: 1 }), next: none)], member_bound: 40, collection: "the memory collection") {
     gunbc.machine_intake.megarac_boot_diagnostic_bundle.CollectionRefused { gap: g } => gunbc.machine_intake.megarac_boot_diagnostic_bundle.bmc_read_gap_text(gap: g) == "member link 1 of 1 of the memory collection is not a same-origin member path"
     gunbc.machine_intake.megarac_boot_diagnostic_bundle.CollectionComplete { links: _ } => false
   }
@@ -504,8 +504,8 @@ test fn a_missing_run_id_is_a_typed_unavailable_identity_not_a_blank() -> Bool {
 
 test fn the_unavailable_identity_is_rendered_as_such() -> Bool {
   let b = bundle_bmc_silent()
-  let bundle = gunbc.machine_intake.megarac_boot_diagnostic_bundle.BootDiagnosticBundle { configuration: no_receipt_configuration(), attempt: gunbc.host.boot_attempt.AttemptIdentityAbsent { variable: "GITHUB_RUN_ID" }, outcome: b.outcome, sel_before: b.sel_before, sel_after: b.sel_after, sdr_cache: b.sdr_cache, sensors: b.sensors, smpro: b.smpro, inventory: b.inventory, console: b.console, run: no_run(), screen: no_screen() }
-  contains(gunbc.machine_intake.megarac_boot_diagnostic_bundle.megarac_boot_bundle_text(row: gunbc.machine_intake.mtcollins1_boot_row.mtcollins1_boot_row_value, bundle: bundle, account: row_account(bundle: bundle)), "attempt=UNAVAILABLE: GITHUB_RUN_ID is not set in this run")
+  let bundle = gunbc.machine_intake.megarac_boot_diagnostic_bundle.BootDiagnosticBundle { configuration: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.no_receipt_configuration(), attempt: gunbc.host.boot_attempt.AttemptIdentityAbsent { variable: "GITHUB_RUN_ID" }, outcome: b.outcome, sel_before: b.sel_before, sel_after: b.sel_after, sdr_cache: b.sdr_cache, sensors: b.sensors, smpro: b.smpro, inventory: b.inventory, console: b.console, run: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.no_run(), screen: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.no_screen() }
+  contains(gunbc.machine_intake.megarac_boot_diagnostic_bundle.megarac_boot_bundle_text(row: gunbc.machine_intake.mtcollins1_boot_row.mtcollins1_boot_row_value, bundle: bundle, account: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.row_account(bundle: bundle)), "attempt=UNAVAILABLE: GITHUB_RUN_ID is not set in this run")
 }
 
 test fn an_empty_dram_socket_in_the_console_reaches_the_refusal() -> Bool {
@@ -631,7 +631,7 @@ data link_b: std.types.NonEmptyStr = "/redfish/v1/Systems/Self/Memory/DIMM_B"
 data link_c: std.types.NonEmptyStr = "/redfish/v1/Systems/Self/Memory/DIMM_C"
 
 test fn duplicate_member_links_refuse_the_collection() -> Bool {
-  match gunbc.machine_intake.megarac_boot_diagnostic_bundle.redfish_collection_assembly(pages: [page(links: [link_a as String, link_a as String], total: (std.optional.Present { value: 2 }), next: none)], member_bound: 40, collection: "the memory collection") {
+  match gunbc.machine_intake.megarac_boot_diagnostic_bundle.redfish_collection_assembly(pages: [test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.page(links: [test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.link_a as String, test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.link_a as String], total: (std.optional.Present { value: 2 }), next: none)], member_bound: 40, collection: "the memory collection") {
     gunbc.machine_intake.megarac_boot_diagnostic_bundle.CollectionRefused { gap: g } => gunbc.machine_intake.megarac_boot_diagnostic_bundle.bmc_read_gap_text(gap: g) == "member 2 of 2 of the memory collection repeats an earlier member Id"
     gunbc.machine_intake.megarac_boot_diagnostic_bundle.CollectionComplete { links: _ } => false
   }
@@ -891,16 +891,6 @@ fn configurations_body(marker: String) -> String {
     concat(marker, "\"}]"))
 }
 
-fn pre_ready_row(wire: Int, session: String) -> gunbc.machine_intake.megarac_media_attach.PresentingRow {
-  gunbc.machine_intake.megarac_media_attach.PresentingRow {
-    image_name: "census.iso",
-    media_index: std.optional.Present { value: "0" },
-    session_index: std.optional.Present { value: session },
-    redirection_wire: wire,
-    redirection: if wire == 0 { extdeps.bmc.megarac.RedirectionConnecting } else { extdeps.bmc.megarac.RedirectionStartedConnectionAccepted },
-  }
-}
-
 fn a_look(reading: gunbc.machine_intake.megarac_media_attach.AttachReadiness) -> gunbc.machine_intake.megarac_media_attach.ReadinessLook {
   gunbc.machine_intake.megarac_media_attach.ReadinessLook { observed_at: 1790776024465, reading: reading }
 }
@@ -910,56 +900,85 @@ fn readiness_listing(status: Int, session: String, marker: String) -> String {
     ",\"media_index\":0,\"session_index\":", session, ",\"marker\":\"", marker, "\"}]"], "")
 }
 
+fn a_readiness_look_f(status: Int, session: String, marker: String, firmware: extdeps.bmc.capability.BmcFirmwareReleaseIdentity) -> gunbc.machine_intake.megarac_media_attach.ReadinessLook {
+  test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.a_look(reading: gunbc.machine_intake.megarac_media_attach.attach_readiness(
+    answered: true, body: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.readiness_listing(status: status, session: session, marker: marker),
+    image_name: "gunbc-mtcollins1-census.iso", firmware: firmware))
+}
+
 fn a_readiness_look(status: Int, session: String, marker: String) -> gunbc.machine_intake.megarac_media_attach.ReadinessLook {
-  a_look(reading: gunbc.machine_intake.megarac_media_attach.attach_readiness(
-    answered: true, body: readiness_listing(status: status, session: session, marker: marker),
-    image_name: "gunbc-mtcollins1-census.iso", firmware: extdeps.bmc.megarac.megarac_firmware_0_32))
+  test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.a_readiness_look_f(status: status, session: session, marker: marker, firmware: extdeps.bmc.megarac.megarac_firmware_0_32)
 }
 
 test fn a_started_look_with_a_bound_session_has_one_sentence() -> Bool {
-  gunbc.machine_intake.megarac_boot_diagnostic_bundle.readiness_look_text(l: a_readiness_look(status: 1, session: "0", marker: "started-look"))
+  gunbc.machine_intake.megarac_boot_diagnostic_bundle.readiness_look_text(l: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.a_readiness_look(status: 1, session: "0", marker: "started-look"))
     == "at 1790776024465: started, configurations were listed, session bound"
 }
 
 test fn a_connecting_look_says_the_configurations_were_listed_whatever_they_held() -> Bool {
-  gunbc.machine_intake.megarac_boot_diagnostic_bundle.readiness_look_text(l: a_readiness_look(status: 0, session: "255", marker: "left"))
-    == gunbc.machine_intake.megarac_boot_diagnostic_bundle.readiness_look_text(l: a_readiness_look(status: 0, session: "255", marker: "right"))
+  gunbc.machine_intake.megarac_boot_diagnostic_bundle.readiness_look_text(l: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.a_readiness_look(status: 100, session: "255", marker: "left"))
+    == "at 1790776024465: connecting, configurations were listed, session not bound"
+}
+
+test fn a_stopped_row_is_reported_as_not_presented_at_all() -> Bool {
+  gunbc.machine_intake.megarac_boot_diagnostic_bundle.readiness_look_text(l: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.a_readiness_look(status: 0, session: "255", marker: "left"))
+    == "at 1790776024465: not presented"
+}
+
+test fn a_not_active_row_of_0_45_is_reported_as_not_presented_at_all() -> Bool {
+  gunbc.machine_intake.megarac_boot_diagnostic_bundle.readiness_look_text(l: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.a_readiness_look_f(status: 0, session: "255", marker: "left", firmware: extdeps.bmc.megarac.megarac_firmware_0_45_reported))
+    == "at 1790776024465: not presented"
+}
+
+test fn a_foreign_row_with_an_uncatalogued_wire_ends_the_look() -> Bool {
+  gunbc.machine_intake.megarac_boot_diagnostic_bundle.readiness_look_text(l: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.a_readiness_body(body: "[{\"media_type\":1,\"image_name\":\"gunbc-mtcollins1-census.iso\",\"redirection_status\":100,\"media_index\":0,\"session_index\":255,\"marker\":\"ours\"},{\"media_type\":1,\"image_name\":\"someone-elses-installer.iso\",\"redirection_status\":7,\"media_index\":1,\"session_index\":0,\"marker\":\"foreign-uncat\"}]"))
+    == "at 1790776024465: a listed row's redirection status can't be read, the redirection reported a status code that the release's catalogue does not name"
+}
+
+test fn an_uncatalogued_firmware_row_says_the_row_could_not_be_judged() -> Bool {
+  gunbc.machine_intake.megarac_boot_diagnostic_bundle.readiness_look_text(l: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.a_readiness_look_f(status: 1, session: "0", marker: "uncatfw", firmware: extdeps.bmc.capability.bmc_firmware_release_identity_of_wire(family: extdeps.bmc.endpoint.AmiMegaRac, wire: "0.99")))
+    == "at 1790776024465: a listed row's redirection status can't be read, the redirection reported a status under a firmware release that the catalogue does not name"
+}
+
+test fn a_presenting_row_of_another_image_says_another_image_is_presented() -> Bool {
+  gunbc.machine_intake.megarac_boot_diagnostic_bundle.readiness_look_text(l: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.a_readiness_body(body: "[{\"media_type\":1,\"image_name\":\"someone-elses-installer.iso\",\"redirection_status\":1,\"media_index\":0,\"session_index\":0,\"marker\":\"foreign\"}]"))
+    == "at 1790776024465: another image is presented"
 }
 
 test fn an_unbound_started_look_says_the_configurations_were_listed_whatever_they_held() -> Bool {
-  gunbc.machine_intake.megarac_boot_diagnostic_bundle.readiness_look_text(l: a_readiness_look(status: 1, session: "255", marker: "left"))
-    == gunbc.machine_intake.megarac_boot_diagnostic_bundle.readiness_look_text(l: a_readiness_look(status: 1, session: "255", marker: "right"))
+  gunbc.machine_intake.megarac_boot_diagnostic_bundle.readiness_look_text(l: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.a_readiness_look(status: 1, session: "255", marker: "left"))
+    == "at 1790776024465: started with no bound session, configurations were listed"
 }
 
 test fn the_look_text_still_tells_a_connecting_look_from_an_unbound_one() -> Bool {
-  gunbc.machine_intake.megarac_boot_diagnostic_bundle.readiness_look_text(l: a_readiness_look(status: 0, session: "255", marker: "same"))
-    != gunbc.machine_intake.megarac_boot_diagnostic_bundle.readiness_look_text(l: a_readiness_look(status: 1, session: "255", marker: "same"))
+  gunbc.machine_intake.megarac_boot_diagnostic_bundle.readiness_look_text(l: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.a_readiness_look(status: 100, session: "255", marker: "same"))
+    != gunbc.machine_intake.megarac_boot_diagnostic_bundle.readiness_look_text(l: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.a_readiness_look(status: 1, session: "255", marker: "same"))
 }
 
 fn a_readiness_body(body: String) -> gunbc.machine_intake.megarac_media_attach.ReadinessLook {
-  a_look(reading: gunbc.machine_intake.megarac_media_attach.attach_readiness(
+  test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.a_look(reading: gunbc.machine_intake.megarac_media_attach.attach_readiness(
     answered: true, body: body,
     image_name: "gunbc-mtcollins1-census.iso", firmware: extdeps.bmc.megarac.megarac_firmware_0_32))
 }
 
 test fn two_unreadable_configurations_looks_say_the_same_whatever_the_listing_held() -> Bool {
-  gunbc.machine_intake.megarac_boot_diagnostic_bundle.readiness_look_text(l: a_readiness_body(body: "not json at all"))
-    == gunbc.machine_intake.megarac_boot_diagnostic_bundle.readiness_look_text(l: a_readiness_body(body: "{ \"images\": [ 7 ] }"))
+  gunbc.machine_intake.megarac_boot_diagnostic_bundle.readiness_look_text(l: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.a_readiness_body(body: "not json at all"))
+    == gunbc.machine_intake.megarac_boot_diagnostic_bundle.readiness_look_text(l: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.a_readiness_body(body: "{ \"images\": [ 7 ] }"))
 }
 
 test fn two_foreign_presentations_say_the_same_whichever_image_was_offered() -> Bool {
-  gunbc.machine_intake.megarac_boot_diagnostic_bundle.readiness_look_text(l: a_readiness_body(body: "[{\"media_type\":1,\"image_name\":\"gunbc-mtcollins1-census.iso\",\"redirection_status\":1,\"media_index\":0,\"session_index\":0,\"marker\":\"ours\"},{\"media_type\":1,\"image_name\":\"other-a.iso\",\"redirection_status\":1,\"media_index\":0,\"session_index\":0,\"marker\":\"other\"}]"))
-    == gunbc.machine_intake.megarac_boot_diagnostic_bundle.readiness_look_text(l: a_readiness_body(body: "[{\"media_type\":1,\"image_name\":\"gunbc-mtcollins1-census.iso\",\"redirection_status\":1,\"media_index\":0,\"session_index\":0,\"marker\":\"ours\"},{\"media_type\":1,\"image_name\":\"another-b.iso\",\"redirection_status\":1,\"media_index\":0,\"session_index\":0,\"marker\":\"other\"}]"))
+  gunbc.machine_intake.megarac_boot_diagnostic_bundle.readiness_look_text(l: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.a_readiness_body(body: "[{\"media_type\":1,\"image_name\":\"gunbc-mtcollins1-census.iso\",\"redirection_status\":1,\"media_index\":0,\"session_index\":0,\"marker\":\"ours\"},{\"media_type\":1,\"image_name\":\"other-a.iso\",\"redirection_status\":1,\"media_index\":0,\"session_index\":0,\"marker\":\"other\"}]"))
+    == gunbc.machine_intake.megarac_boot_diagnostic_bundle.readiness_look_text(l: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.a_readiness_body(body: "[{\"media_type\":1,\"image_name\":\"gunbc-mtcollins1-census.iso\",\"redirection_status\":1,\"media_index\":0,\"session_index\":0,\"marker\":\"ours\"},{\"media_type\":1,\"image_name\":\"another-b.iso\",\"redirection_status\":1,\"media_index\":0,\"session_index\":0,\"marker\":\"other\"}]"))
 }
 
 test fn two_uncatalogued_rows_say_the_same_whatever_their_status_was() -> Bool {
-  gunbc.machine_intake.megarac_boot_diagnostic_bundle.readiness_look_text(l: a_readiness_look(status: 77, session: "0", marker: "left"))
-    == gunbc.machine_intake.megarac_boot_diagnostic_bundle.readiness_look_text(l: a_readiness_look(status: 91, session: "0", marker: "right"))
+  gunbc.machine_intake.megarac_boot_diagnostic_bundle.readiness_look_text(l: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.a_readiness_look(status: 77, session: "0", marker: "left"))
+    == gunbc.machine_intake.megarac_boot_diagnostic_bundle.readiness_look_text(l: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.a_readiness_look(status: 91, session: "0", marker: "right"))
 }
 
 test fn a_catalogued_status_and_an_uncatalogued_one_look_different_in_the_reading() -> Bool {
-  gunbc.machine_intake.megarac_boot_diagnostic_bundle.readiness_look_text(l: a_readiness_look(status: 100, session: "0", marker: "same"))
-    != gunbc.machine_intake.megarac_boot_diagnostic_bundle.readiness_look_text(l: a_readiness_look(status: 77, session: "0", marker: "same"))
+  gunbc.machine_intake.megarac_boot_diagnostic_bundle.readiness_look_text(l: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.a_readiness_look(status: 100, session: "0", marker: "same"))
+    != gunbc.machine_intake.megarac_boot_diagnostic_bundle.readiness_look_text(l: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.a_readiness_look(status: 77, session: "0", marker: "same"))
 }
 
 test fn a_success_over_a_run_whose_delivery_was_not_established_is_not_a_success() -> Bool {
@@ -1153,13 +1172,13 @@ test fn the_unreadable_member_gap_names_the_collection_it_came_from() -> Bool {
 }
 
 test fn a_credential_refusal_still_named_by_a_second_line_keeps_its_number() -> Bool {
-  let text = gunbc.machine_intake.megarac_boot_diagnostic_bundle.bmc_read_cause_text(cause: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.curl_cause(exit_code: 22, stderr: "curl: (22) The requested URL returned error: 401\nMARKER-secondline-MOO"))
+  let text = gunbc.machine_intake.megarac_boot_diagnostic_bundle.bmc_read_cause_text(cause: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.curl_cause(exit_code: 22, stderr: "curl: (22) the client wrote something else first\nThe requested URL returned error: 401 MARKER-secondline-MOO"))
   text == "BMC refused the credential at https://192.168.1.228/redfish/v1/Systems (2026-09-23T01:00:00Z) while reading the systems collection, status 401"
     && !(contains(text, "MARKER"))
 }
 
 test fn a_forbidden_answer_named_by_a_second_line_is_a_credential_refusal_too() -> Bool {
-  match test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.curl_cause(exit_code: 22, stderr: "curl: (22) The requested URL returned error: 403\nMARKER-secondline-MOO") {
+  match test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.curl_cause(exit_code: 22, stderr: "curl: (22) the client wrote something else first\nThe requested URL returned error: 403 MARKER-secondline-MOO") {
     gunbc.machine_intake.megarac_boot_diagnostic_bundle.BmcAuthRefused { endpoint: _, at: _, step: _, status: gunbc.machine_intake.megarac_boot_diagnostic_bundle.BmcHttpStatusValue { code: n } } => n == 403
     _ => false
   }
@@ -1190,8 +1209,8 @@ fn attach_section_from_listing(outcome: gunbc.machine_intake.megarac_media_attac
 }
 
 fn bundle_with_media_outcome(outcome: gunbc.machine_intake.megarac_media_attach.MegaRacAttachOutcome) -> gunbc.machine_intake.megarac_boot_diagnostic_bundle.BootDiagnosticBundle {
-  let b = bundle_bmc_silent()
-  let r = no_run()
+  let b = test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.bundle_bmc_silent()
+  let r = test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.no_run()
   gunbc.machine_intake.megarac_boot_diagnostic_bundle.BootDiagnosticBundle {
     configuration: b.configuration, attempt: b.attempt, outcome: b.outcome, sel_before: b.sel_before, sel_after: b.sel_after,
     sdr_cache: b.sdr_cache, sensors: b.sensors, smpro: b.smpro, inventory: b.inventory, console: b.console, screen: b.screen,
@@ -1241,7 +1260,7 @@ test fn an_unread_cd_code_has_one_sentence_per_gap() -> Bool {
   gunbc.machine_intake.megarac_boot_diagnostic_bundle.cd_reading_text(r: gunbc.machine_intake.megarac_media_attach.CdErrorUnread { gap: gunbc.machine_intake.megarac_media_attach.CdErrorUnreadNoJson })
     == "UNREAD (the answer carried no JSON object)"
     && gunbc.machine_intake.megarac_boot_diagnostic_bundle.cd_reading_text(r: gunbc.machine_intake.megarac_media_attach.CdErrorUnread { gap: gunbc.machine_intake.megarac_media_attach.CdErrorUnreadFieldMissing })
-      == "UNREAD (cd_error_code was not in the answer)"
+      == "UNREAD (cd_error_code was missing from the answer or not of the expected form)"
     && gunbc.machine_intake.megarac_boot_diagnostic_bundle.cd_reading_text(r: gunbc.machine_intake.megarac_media_attach.CdErrorUnread { gap: gunbc.machine_intake.megarac_media_attach.CdErrorUnreadNotAnInteger })
       == "UNREAD (cd_error_code was not a rendered integer)"
     && gunbc.machine_intake.megarac_boot_diagnostic_bundle.cd_reading_text(r: gunbc.machine_intake.megarac_media_attach.CdErrorUnread { gap: gunbc.machine_intake.megarac_media_attach.CdErrorUnreadNotAttempted })
@@ -1261,18 +1280,18 @@ test fn an_unanswered_configuration_get_says_only_that() -> Bool {
   gunbc.machine_intake.megarac_boot_diagnostic_bundle.readiness_reading_text(r: gunbc.machine_intake.megarac_media_attach.ReadinessUnanswered) == "the configurations GET was not answered"
 }
 
-test fn the_unparseable_listing_says_only_that_the_listing_was_not_valid_json() -> Bool {
+test fn the_unparseable_listing_says_only_that_the_listing_could_not_be_read_as_an_images_list() -> Bool {
   match gunbc.machine_intake.megarac_boot_diagnostic_bundle.media_attach_outcome_reason(outcome: gunbc.machine_intake.megarac_media_attach.MegaRacImageListingUnparseable) {
-    std.optional.Present { value: w } => w == "the images listing was not valid JSON"
+    std.optional.Present { value: w } => w == "the images listing could not be read as an images list"
     std.optional.Absent => false
   }
 }
 
 test fn two_listing_answers_that_differ_change_nothing_in_the_media_section() -> Bool {
-  match listing_stopped_outcome(body: "<html>the controller said this</html>") {
+  match test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.listing_stopped_outcome(body: "<html>the controller said this</html>") {
     std.optional.Present { value: lo } =>
-      match listing_stopped_outcome(body: "{\"error\":\"the controller said something else\",\"code\":1411}") {
-        std.optional.Present { value: ro } => attach_section_from_listing(outcome: lo) == attach_section_from_listing(outcome: ro)
+      match test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.listing_stopped_outcome(body: "{\"error\":\"the controller said something else\",\"code\":1411}") {
+        std.optional.Present { value: ro } => test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.attach_section_from_listing(outcome: lo) == test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.attach_section_from_listing(outcome: ro)
         std.optional.Absent => false
       }
     std.optional.Absent => false
@@ -1280,12 +1299,12 @@ test fn two_listing_answers_that_differ_change_nothing_in_the_media_section() ->
 }
 
 test fn two_listing_answers_that_differ_change_nothing_in_the_whole_bundle() -> Bool {
-  match listing_stopped_outcome(body: "<html>the controller said this</html>") {
+  match test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.listing_stopped_outcome(body: "<html>the controller said this</html>") {
     std.optional.Present { value: lo } =>
-      match listing_stopped_outcome(body: "{\"error\":\"the controller said something else\",\"code\":1411}") {
+      match test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.listing_stopped_outcome(body: "{\"error\":\"the controller said something else\",\"code\":1411}") {
         std.optional.Present { value: ro } =>
-          gunbc.machine_intake.megarac_boot_diagnostic_bundle.megarac_boot_bundle_text(row: gunbc.machine_intake.mtcollins1_boot_row.mtcollins1_boot_row_value, bundle: bundle_with_media_outcome(outcome: lo), account: row_account(bundle: bundle_with_media_outcome(outcome: lo)))
-            == gunbc.machine_intake.megarac_boot_diagnostic_bundle.megarac_boot_bundle_text(row: gunbc.machine_intake.mtcollins1_boot_row.mtcollins1_boot_row_value, bundle: bundle_with_media_outcome(outcome: ro), account: row_account(bundle: bundle_with_media_outcome(outcome: ro)))
+          gunbc.machine_intake.megarac_boot_diagnostic_bundle.megarac_boot_bundle_text(row: gunbc.machine_intake.mtcollins1_boot_row.mtcollins1_boot_row_value, bundle: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.bundle_with_media_outcome(outcome: lo), account: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.row_account(bundle: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.bundle_with_media_outcome(outcome: lo)))
+            == gunbc.machine_intake.megarac_boot_diagnostic_bundle.megarac_boot_bundle_text(row: gunbc.machine_intake.mtcollins1_boot_row.mtcollins1_boot_row_value, bundle: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.bundle_with_media_outcome(outcome: ro), account: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.row_account(bundle: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.bundle_with_media_outcome(outcome: ro)))
         std.optional.Absent => false
       }
     std.optional.Absent => false
@@ -1293,8 +1312,8 @@ test fn two_listing_answers_that_differ_change_nothing_in_the_whole_bundle() -> 
 }
 
 fn bundle_with_sel(before: gunbc.machine_intake.megarac_boot_diagnostic_bundle.SelSnapshotReading, after: gunbc.machine_intake.megarac_boot_diagnostic_bundle.SelSnapshotReading) -> gunbc.machine_intake.megarac_boot_diagnostic_bundle.BootDiagnosticBundle {
-  let b = bundle_bmc_silent()
-  let r = no_run()
+  let b = test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.bundle_bmc_silent()
+  let r = test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.no_run()
   gunbc.machine_intake.megarac_boot_diagnostic_bundle.BootDiagnosticBundle {
     configuration: b.configuration, attempt: b.attempt, outcome: b.outcome, sel_before: before, sel_after: after,
     sdr_cache: b.sdr_cache, sensors: b.sensors, smpro: b.smpro, inventory: b.inventory, console: b.console, screen: b.screen,
@@ -1329,35 +1348,35 @@ fn write_refusal_outcome(answer: gunbc.machine_intake.megarac_media_attach.MegaR
 }
 
 fn bundle_text_of(bundle: gunbc.machine_intake.megarac_boot_diagnostic_bundle.BootDiagnosticBundle) -> String {
-  gunbc.machine_intake.megarac_boot_diagnostic_bundle.megarac_boot_bundle_text(row: gunbc.machine_intake.mtcollins1_boot_row.mtcollins1_boot_row_value, bundle: bundle, account: row_account(bundle: bundle))
+  gunbc.machine_intake.megarac_boot_diagnostic_bundle.megarac_boot_bundle_text(row: gunbc.machine_intake.mtcollins1_boot_row.mtcollins1_boot_row_value, bundle: bundle, account: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.row_account(bundle: bundle))
 }
 
 
 test fn two_write_answers_with_one_exit_change_nothing_in_the_bundle() -> Bool {
-  bundle_text_of(bundle: bundle_with_media_outcome(outcome: write_refusal_outcome(answer: gunbc.machine_intake.megarac_media_attach.megarac_write_answer(exit_code: 22, body: "the controller said one thing", stderr: "curl: (22) The requested URL returned error: 403"))))
-    == bundle_text_of(bundle: bundle_with_media_outcome(outcome: write_refusal_outcome(answer: gunbc.machine_intake.megarac_media_attach.megarac_write_answer(exit_code: 22, body: "the controller said something else entirely", stderr: "curl: (22) failure reading the response body"))))
+  test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.bundle_text_of(bundle: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.bundle_with_media_outcome(outcome: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.write_refusal_outcome(answer: gunbc.machine_intake.megarac_media_attach.megarac_write_answer(exit_code: 22, body: "the controller said one thing", stderr: "curl: (22) The requested URL returned error: 403"))))
+    == test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.bundle_text_of(bundle: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.bundle_with_media_outcome(outcome: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.write_refusal_outcome(answer: gunbc.machine_intake.megarac_media_attach.megarac_write_answer(exit_code: 22, body: "the controller said something else entirely", stderr: "curl: (22) failure reading the response body"))))
 }
 
 test fn another_curl_exit_changes_the_bundle_text() -> Bool {
-  bundle_text_of(bundle: bundle_with_media_outcome(outcome: write_refusal_outcome(answer: gunbc.machine_intake.megarac_media_attach.megarac_write_answer(exit_code: 22, body: "the controller said one thing", stderr: "curl: (22) The requested URL returned error: 403"))))
-    != bundle_text_of(bundle: bundle_with_media_outcome(outcome: write_refusal_outcome(answer: gunbc.machine_intake.megarac_media_attach.megarac_write_answer(exit_code: 28, body: "the controller said one thing", stderr: "curl: (28) Failed to connect after 120000 ms"))))
+  test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.bundle_text_of(bundle: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.bundle_with_media_outcome(outcome: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.write_refusal_outcome(answer: gunbc.machine_intake.megarac_media_attach.megarac_write_answer(exit_code: 22, body: "the controller said one thing", stderr: "curl: (22) The requested URL returned error: 403"))))
+    != test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.bundle_text_of(bundle: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.bundle_with_media_outcome(outcome: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.write_refusal_outcome(answer: gunbc.machine_intake.megarac_media_attach.megarac_write_answer(exit_code: 28, body: "the controller said one thing", stderr: "curl: (28) Failed to connect after 120000 ms"))))
 }
 
 type BundleScan { out: String, skipping: Bool }
 
 fn bundle_text_without_raw_sel(bundle: gunbc.machine_intake.megarac_boot_diagnostic_bundle.BootDiagnosticBundle) -> String {
   let done = fold(
-    std.host_text.string_split_on(s: bundle_text_of(bundle: bundle), delimiter: "\n"),
-    init: BundleScan { out: "", skipping: false },
-    f: (acc, line) => if std.host_text.starts_with(text: line, prefix: "-- raw ") { BundleScan { out: concat(acc.out, "\n", line), skipping: true } } else if std.host_text.starts_with(text: line, prefix: "-- ") { BundleScan { out: concat(acc.out, "\n", line), skipping: false } } else if std.host_text.starts_with(text: line, prefix: "== ") { BundleScan { out: concat(acc.out, "\n", line), skipping: false } } else if acc.skipping { acc } else { BundleScan { out: concat(acc.out, "\n", line), skipping: false } },
+    std.host_text.string_split_on(s: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.bundle_text_of(bundle: bundle), delimiter: "\n"),
+    init: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.BundleScan { out: "", skipping: false },
+    f: (acc, line) => if std.host_text.starts_with(text: line, prefix: "-- raw ") { test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.BundleScan { out: concat(acc.out, "\n", line), skipping: true } } else if std.host_text.starts_with(text: line, prefix: "-- ") { test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.BundleScan { out: concat(acc.out, "\n", line), skipping: false } } else if std.host_text.starts_with(text: line, prefix: "== ") { test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.BundleScan { out: concat(acc.out, "\n", line), skipping: false } } else if acc.skipping { acc } else { test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.BundleScan { out: concat(acc.out, "\n", line), skipping: false } },
   )
   done.out
 }
 
 test fn two_sel_snapshots_say_the_same_when_their_lines_are_counted() -> Bool {
-  bundle_text_without_raw_sel(bundle: bundle_with_sel(before: sel_snapshot(raw: "alpha one\nbeta two"), after: sel_snapshot(raw: "gamma three\ndelta four")))
-    == bundle_text_without_raw_sel(bundle: bundle_with_sel(before: sel_snapshot(raw: "zulu nine\nyankee ten"), after: sel_snapshot(raw: "mike five\nnovember six")))
-    && std.algebra.string_contains(s: bundle_text_of(bundle: bundle_with_sel(before: sel_snapshot(raw: "alpha one\nbeta two"), after: sel_snapshot(raw: "gamma three\ndelta four"))), pattern: "-- raw before (ipmitool sel elist, verbatim) --")
+  test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.bundle_text_without_raw_sel(bundle: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.bundle_with_sel(before: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.sel_snapshot(raw: "alpha one\nbeta two"), after: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.sel_snapshot(raw: "gamma three\ndelta four")))
+    == test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.bundle_text_without_raw_sel(bundle: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.bundle_with_sel(before: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.sel_snapshot(raw: "zulu nine\nyankee ten"), after: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.sel_snapshot(raw: "mike five\nnovember six")))
+    && std.algebra.string_contains(s: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.bundle_text_of(bundle: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.bundle_with_sel(before: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.sel_snapshot(raw: "alpha one\nbeta two"), after: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.sel_snapshot(raw: "gamma three\ndelta four"))), pattern: "-- raw before (ipmitool sel elist, verbatim) --")
 }
 
 data answer_pair_left: std.types.NonEmptyStr = "OK 200\nanswer-body-alpha"
@@ -1368,38 +1387,104 @@ data refusal_stderr_right: std.types.NonEmptyStr = "Unable to send RAW command (
 fn detached_evidence_at(stop_body: std.types.NonEmptyStr, observed_at: std.types.EpochMs?) -> gunbc.machine_intake.megarac_media_attach.MegaRacDetachEvidence {
   gunbc.machine_intake.megarac_media_attach.MegaRacDetachEvidence {
     stale_image: "stale-census.iso",
-    media_index: "3",
     share_cycle_start: none,
     command: gunbc.machine_intake.megarac_media_attach.megarac_write_answer(exit_code: 0, body: stop_body, stderr: ""),
-    readback_read: true,
-    readback: stop_body,
+    readback: gunbc.machine_intake.megarac_media_attach.DetachReadbackClears,
     cd_after_stop: gunbc.machine_intake.megarac_media_attach.CdErrorRead { code: gunbc.machine_intake.megarac_media_attach.CdErrorNone },
     general_after_stop: gunbc.machine_intake.megarac_media_attach.megarac_raw_read_of(answered: true, body: stop_body, observed_at: observed_at),
   }
 }
 
+fn detach_with_command(command: gunbc.machine_intake.megarac_media_attach.MegaRacWriteAnswer, readback: gunbc.machine_intake.megarac_media_attach.MegaRacDetachReadback) -> gunbc.machine_intake.megarac_media_attach.MegaRacDetachEvidence {
+  gunbc.machine_intake.megarac_media_attach.MegaRacDetachEvidence {
+    stale_image: "stale-census.iso",
+    share_cycle_start: none,
+    command: command,
+    readback: readback,
+    cd_after_stop: gunbc.machine_intake.megarac_media_attach.CdErrorRead { code: gunbc.machine_intake.megarac_media_attach.CdErrorNone },
+    general_after_stop: gunbc.machine_intake.megarac_media_attach.megarac_raw_read_of(answered: true, body: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.answer_pair_left, observed_at: std.optional.Present { value: 1790776024465 }),
+  }
+}
+
+test fn a_stop_never_issued_says_it_was_not_issued() -> Bool {
+  gunbc.machine_intake.megarac_boot_diagnostic_bundle.detach_evidence_text(detach: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.detach_with_command(command: gunbc.machine_intake.megarac_media_attach.WriteNotIssued { reason: "fixture: host was off" }, readback: gunbc.machine_intake.megarac_media_attach.DetachReadbackNotMade))
+    == "stop-media for the image that was presented before NOT ISSUED: fixture: host was off; the configurations read-back after it was not made; cd_error_code after the stop: 0; general settings after the stop answered at 1790776024465"
+}
+
+test fn a_stop_answered_with_an_http_error_whose_clear_read_back_establishes_the_stop() -> Bool {
+  let d = test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.detach_with_command(command: gunbc.machine_intake.megarac_media_attach.megarac_write_answer(exit_code: 22, body: "{\"error\":\"busy\",\"code\":1411}", stderr: "curl: (22) The requested URL returned error: 403"), readback: gunbc.machine_intake.megarac_media_attach.DetachReadbackClears)
+  gunbc.machine_intake.megarac_boot_diagnostic_bundle.detach_evidence_text(detach: d)
+    == "stop-media for the image that was presented before answered an HTTP error; the configurations read-back after it presents nothing; cd_error_code after the stop: 0; general settings after the stop answered at 1790776024465"
+    && (match gunbc.machine_intake.megarac_media_attach.detach_verdict(evidence: d) { gunbc.machine_intake.megarac_media_attach.DetachEstablished => true _ => false })
+}
+
+test fn a_stop_without_a_complete_answer_is_not_reported_as_stopped() -> Bool {
+  gunbc.machine_intake.megarac_boot_diagnostic_bundle.detach_evidence_text(detach: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.detach_with_command(command: gunbc.machine_intake.megarac_media_attach.megarac_write_answer(exit_code: 28, body: "", stderr: "curl: (28) Failed after 120000 ms"), readback: gunbc.machine_intake.megarac_media_attach.DetachReadbackClears))
+    == "stop-media for the image that was presented before EFFECT UNCERTAIN (curl exit 28, no complete answer); the configurations read-back after it presents nothing; cd_error_code after the stop: 0; general settings after the stop answered at 1790776024465"
+}
+
+test fn an_unreadable_readback_after_an_answered_stop_is_not_reported_as_stopped() -> Bool {
+  gunbc.machine_intake.megarac_boot_diagnostic_bundle.detach_evidence_text(detach: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.detach_with_command(command: gunbc.machine_intake.megarac_media_attach.megarac_write_answer(exit_code: 0, body: "OK 200\nanswer-body-alpha", stderr: ""), readback: gunbc.machine_intake.megarac_media_attach.DetachReadbackUnread))
+    == "stop-media for the image that was presented before accepted; the configurations read-back after it could not be read; cd_error_code after the stop: 0; general settings after the stop answered at 1790776024465"
+}
+
+test fn an_answered_stop_with_an_unclear_read_back_is_not_established() -> Bool {
+  gunbc.machine_intake.megarac_boot_diagnostic_bundle.detach_evidence_text(detach: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.detach_with_command(command: gunbc.machine_intake.megarac_media_attach.megarac_write_answer(exit_code: 0, body: "OK 200\nanswer-body-alpha", stderr: ""), readback: gunbc.machine_intake.megarac_media_attach.DetachReadbackNotClear { reason: "fixture: a row still presents" }))
+    == "stop-media for the image that was presented before accepted; the configurations read-back after it does not show that nothing is presented; cd_error_code after the stop: 0; general settings after the stop answered at 1790776024465"
+}
+
+data wanted_stop_census: std.types.NonEmptyStr = "wanted-cycled.iso"
+data wanted_stop_stem: std.types.NonEmptyStr = "wanted-cycled"
+
+test fn the_stale_stop_whose_read_back_names_the_wanted_image_is_not_established() -> Bool {
+  let readback = gunbc.machine_intake.megarac_media_attach.megarac_detach_readback_of(after_success: true, body: "[{\"media_type\":2,\"image_name\":\"wanted-cycled.iso\",\"redirection_status\":0,\"media_index\":0,\"session_index\":0}]", image_name: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.wanted_stop_census, firmware: extdeps.bmc.megarac.megarac_firmware_0_32, replaceable_seeded_stems: std.algebra.non_empty_singleton(item: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.wanted_stop_stem))
+  let d = gunbc.machine_intake.megarac_media_attach.MegaRacDetachEvidence {
+    stale_image: "stale-old.iso",
+    share_cycle_start: none,
+    command: gunbc.machine_intake.megarac_media_attach.WriteAccepted { body: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.answer_pair_left },
+    readback: readback,
+    cd_after_stop: gunbc.machine_intake.megarac_media_attach.CdErrorRead { code: gunbc.machine_intake.megarac_media_attach.CdErrorNone },
+    general_after_stop: gunbc.machine_intake.megarac_media_attach.MegaRacRawRead { answered: true, body: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.answer_pair_left, observed_at: std.optional.Present { value: 1790776024465 } },
+  }
+  (match readback { gunbc.machine_intake.megarac_media_attach.DetachReadbackNotClear { reason: _ } => true _ => false })
+    && (match gunbc.machine_intake.megarac_media_attach.detach_verdict(evidence: d) { gunbc.machine_intake.megarac_media_attach.DetachNotEstablished { reason: _ } => true _ => false })
+}
+
 fn stopped_after_detach(stop_body: std.types.NonEmptyStr, observed_at: std.types.EpochMs?) -> gunbc.machine_intake.megarac_media_attach.MegaRacAttachOutcome {
-  gunbc.machine_intake.megarac_media_attach.MegaRacListingUnparseableAfterDetach { detach: detached_evidence_at(stop_body: stop_body, observed_at: observed_at) }
+  gunbc.machine_intake.megarac_media_attach.MegaRacListingUnparseableAfterDetach { detach: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.detached_evidence_at(stop_body: stop_body, observed_at: observed_at) }
 }
 
 test fn two_stop_readbacks_below_the_answer_change_nothing_in_the_bundle() -> Bool {
-  let held = bundle_text_of(bundle: bundle_with_media_outcome(outcome: stopped_after_detach(stop_body: answer_pair_left, observed_at: std.optional.Present { value: 1790776024465 })))
-  bundle_text_of(bundle: bundle_with_media_outcome(outcome: stopped_after_detach(stop_body: answer_pair_right, observed_at: std.optional.Present { value: 1790776024465 }))) == held
-    && std.algebra.string_contains(s: held, pattern: "stopped 'stale-census.iso' on media index 3")
+  let held = test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.bundle_text_of(bundle: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.bundle_with_media_outcome(outcome: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.stopped_after_detach(stop_body: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.answer_pair_left, observed_at: std.optional.Present { value: 1790776024465 })))
+  test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.bundle_text_of(bundle: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.bundle_with_media_outcome(outcome: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.stopped_after_detach(stop_body: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.answer_pair_right, observed_at: std.optional.Present { value: 1790776024465 }))) == held
+    && std.algebra.string_contains(s: held, pattern: "stop-media for the image that was presented before accepted; the configurations read-back after it presents nothing; cd_error_code after the stop: 0; general settings after the stop answered at 1790776024465")
+}
+
+fn detached_evidence_general_unanswered(stop_body: std.types.NonEmptyStr, observed_at: std.types.EpochMs?) -> gunbc.machine_intake.megarac_media_attach.MegaRacDetachEvidence {
+  gunbc.machine_intake.megarac_media_attach.MegaRacDetachEvidence {
+    stale_image: "stale-census.iso",
+    share_cycle_start: none,
+    command: gunbc.machine_intake.megarac_media_attach.megarac_write_answer(exit_code: 0, body: stop_body, stderr: ""),
+    readback: gunbc.machine_intake.megarac_media_attach.DetachReadbackClears,
+    cd_after_stop: gunbc.machine_intake.megarac_media_attach.CdErrorRead { code: gunbc.machine_intake.megarac_media_attach.CdErrorNone },
+    general_after_stop: gunbc.machine_intake.megarac_media_attach.megarac_raw_read_of(answered: false, body: stop_body, observed_at: observed_at),
+  }
 }
 
 test fn a_stop_whose_general_settings_went_unanswered_reads_differently() -> Bool {
-  let a = bundle_text_of(bundle: bundle_with_media_outcome(outcome: stopped_after_detach(stop_body: answer_pair_left, observed_at: std.optional.Present { value: 1790776024465 })))
-  let b = bundle_text_of(bundle: bundle_with_media_outcome(outcome: stopped_after_detach(stop_body: answer_pair_left, observed_at: none)))
-  a != b
+  let a = test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.bundle_text_of(bundle: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.bundle_with_media_outcome(outcome: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.stopped_after_detach(stop_body: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.answer_pair_left, observed_at: std.optional.Present { value: 1790776024465 })))
+  let b = test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.bundle_text_of(bundle: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.bundle_with_media_outcome(outcome: gunbc.machine_intake.megarac_media_attach.MegaRacListingUnparseableAfterDetach { detach: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.detached_evidence_general_unanswered(stop_body: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.answer_pair_left, observed_at: std.optional.Present { value: 1790776024465 }) }))
+  std.algebra.string_contains(s: a, pattern: "; general settings after the stop answered at 1790776024465")
+    && std.algebra.string_contains(s: b, pattern: "; general settings after the stop UNANSWERED at 1790776024465")
+    && a != b
 }
 
 fn bundle_with_console_capture(text: std.types.NonEmptyStr) -> gunbc.machine_intake.megarac_boot_diagnostic_bundle.BootDiagnosticBundle {
-  let b = bundle_bmc_silent()
+  let b = test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.bundle_bmc_silent()
   gunbc.machine_intake.megarac_boot_diagnostic_bundle.BootDiagnosticBundle {
     configuration: b.configuration, attempt: b.attempt, outcome: b.outcome, sel_before: b.sel_before, sel_after: b.sel_after,
     sdr_cache: b.sdr_cache, sensors: b.sensors, smpro: b.smpro, inventory: b.inventory,
-    console: gunbc.machine_intake.mtcollins1_boot_row.mtcollins1_boot_console_reading(path: "artifacts/mtcollins1-boot-sol.capture", size: std.measure.byte_size(count: 200), capture: CaptureContentsRead { text: text, digest: unread_digest }, reference: no_reference),
+    console: gunbc.machine_intake.mtcollins1_boot_row.mtcollins1_boot_console_reading(path: "artifacts/mtcollins1-boot-sol.capture", size: std.measure.byte_size(count: 200), capture: CaptureContentsRead { text: text, digest: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.unread_digest }, reference: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.no_reference),
     run: b.run, screen: b.screen,
   }
 }
@@ -1408,8 +1493,8 @@ data console_pair_left: std.types.NonEmptyStr = "boot noise one\nboot noise two\
 data console_pair_right: std.types.NonEmptyStr = "boot noise one\nboot noise three\n"
 
 test fn two_console_captures_with_no_line_we_read_change_nothing_in_the_bundle() -> Bool {
-  let held = bundle_text_of(bundle: bundle_with_console_capture(text: console_pair_left))
-  bundle_text_of(bundle: bundle_with_console_capture(text: console_pair_right)) == held
+  let held = test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.bundle_text_of(bundle: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.bundle_with_console_capture(text: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.console_pair_left))
+  test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.bundle_text_of(bundle: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.bundle_with_console_capture(text: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.console_pair_right)) == held
 }
 
 fn sel_snapshot(raw: std.types.NonEmptyStr) -> gunbc.machine_intake.megarac_boot_diagnostic_bundle.SelSnapshotReading {
@@ -1426,20 +1511,21 @@ data sel_undecoded_left: std.types.NonEmptyStr = "the BMC wrote an error here"
 data sel_undecoded_right: std.types.NonEmptyStr = "another BMC wrote a fault there"
 
 test fn two_undecoded_sel_snapshots_read_the_same_sentence() -> Bool {
-  let held = bundle_text_without_raw_sel(bundle: bundle_with_sel(before: sel_snapshot(raw: sel_undecoded_left), after: sel_snapshot(raw: "0001|01|02|03|04|05|06|07")))
-  bundle_text_without_raw_sel(bundle: bundle_with_sel(before: sel_snapshot(raw: sel_undecoded_right), after: sel_snapshot(raw: "0001|01|02|03|04|05|06|07"))) == held
+  let held = test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.bundle_text_without_raw_sel(bundle: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.bundle_with_sel(before: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.sel_snapshot(raw: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.sel_undecoded_left), after: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.sel_snapshot(raw: "0001|01|02|03|04|05|06|07")))
+  test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.bundle_text_without_raw_sel(bundle: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.bundle_with_sel(before: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.sel_snapshot(raw: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.sel_undecoded_right), after: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.sel_snapshot(raw: "0001|01|02|03|04|05|06|07"))) == held
     && std.algebra.string_contains(s: held, pattern: "delta: REFUSED: the snapshot taken before the run does not decode (both raw snapshots below)")
 }
 
 test fn a_decoded_snapshot_before_reads_differently_than_an_undecoded_one() -> Bool {
-  let a = bundle_text_of(bundle: bundle_with_sel(before: sel_snapshot(raw: "0001|01|02|03|04|05|06|07"), after: sel_snapshot(raw: "0002|01|02|03|04|05|06|07")))
-  let b = bundle_text_of(bundle: bundle_with_sel(before: sel_snapshot(raw: sel_undecoded_left), after: sel_snapshot(raw: "0002|01|02|03|04|05|06|07")))
-  a != b
+  let a = test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.bundle_text_of(bundle: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.bundle_with_sel(before: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.sel_snapshot(raw: "0001|01|02|03|04|Asserted"), after: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.sel_snapshot(raw: "0002|01|02|03|04|Asserted")))
+  let b = test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.bundle_text_of(bundle: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.bundle_with_sel(before: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.sel_snapshot(raw: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.sel_undecoded_left), after: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.sel_snapshot(raw: "0002|01|02|03|04|05|06|07")))
+  !std.algebra.string_contains(s: a, pattern: "REFUSED: the snapshot taken before the run does not decode")
+    && std.algebra.string_contains(s: b, pattern: "delta: REFUSED: the snapshot taken before the run does not decode (both raw snapshots below)")
 }
 
 test fn two_clear_write_refusals_with_one_completion_say_the_same_sentence() -> Bool {
-  let held = gunbc.host.boot_attempt.stale_override_clear_write_text(w: gunbc.machine_intake.megarac_boot_diagnostic_bundle.boot_param5_clear_write_of(success: false, exit_code: 7, stderr: refusal_stderr_left))
-  gunbc.host.boot_attempt.stale_override_clear_write_text(w: gunbc.machine_intake.megarac_boot_diagnostic_bundle.boot_param5_clear_write_of(success: false, exit_code: 7, stderr: refusal_stderr_right)) == held
+  let held = gunbc.host.boot_attempt.stale_override_clear_write_text(w: gunbc.machine_intake.megarac_boot_diagnostic_bundle.boot_param5_clear_write_of(success: false, exit_code: 7, stderr: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.refusal_stderr_left))
+  gunbc.host.boot_attempt.stale_override_clear_write_text(w: gunbc.machine_intake.megarac_boot_diagnostic_bundle.boot_param5_clear_write_of(success: false, exit_code: 7, stderr: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.refusal_stderr_right)) == held
     && held == "the controller refused the write with code 193"
 }
 
@@ -1466,7 +1552,7 @@ fn media_record(outcome: gunbc.machine_intake.megarac_media_attach.MegaRacAttach
     attempt: "1", medium_image_name: "census.iso", medium_image_sha256: "aa",
     power: extdeps.bmc.ipmi_chassis_control.ChassisPowerRead { power_on: false },
     stale_power_off: gunbc.machine_intake.megarac_boot_diagnostic_bundle.MegaRacStalePowerOffNotNeeded { reason: "fixture" },
-    result: attach_result(outcome: outcome),
+    result: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.attach_result(outcome: outcome),
   }
 }
 
@@ -1478,13 +1564,13 @@ fn first_finding(record: gunbc.machine_intake.megarac_boot_diagnostic_bundle.Meg
 }
 
 test fn two_listing_answers_that_stop_read_the_same_in_the_harness_finding() -> Bool {
-  match listing_stopped_outcome(body: listing_answer_left) {
+  match test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.listing_stopped_outcome(body: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.listing_answer_left) {
     std.optional.Present { value: lo } =>
-      match listing_stopped_outcome(body: listing_answer_right) {
+      match test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.listing_stopped_outcome(body: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.listing_answer_right) {
         std.optional.Present { value: ro } =>
-          gunbc.machine_intake.megarac_boot_diagnostic_bundle.harness_finding_text(f: first_finding(record: media_record(outcome: lo)))
-            == gunbc.machine_intake.megarac_boot_diagnostic_bundle.harness_finding_text(f: first_finding(record: media_record(outcome: ro)))
-          && std.algebra.string_contains(s: gunbc.machine_intake.megarac_boot_diagnostic_bundle.harness_finding_text(f: first_finding(record: media_record(outcome: lo))), pattern: "media attach: ")
+          gunbc.machine_intake.megarac_boot_diagnostic_bundle.harness_finding_text(f: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.first_finding(record: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.media_record(outcome: lo)))
+            == gunbc.machine_intake.megarac_boot_diagnostic_bundle.harness_finding_text(f: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.first_finding(record: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.media_record(outcome: ro)))
+          && std.algebra.string_contains(s: gunbc.machine_intake.megarac_boot_diagnostic_bundle.harness_finding_text(f: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.first_finding(record: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.media_record(outcome: lo))), pattern: "media attach: ")
         std.optional.Absent => false
       }
     std.optional.Absent => false
@@ -1492,12 +1578,12 @@ test fn two_listing_answers_that_stop_read_the_same_in_the_harness_finding() -> 
 }
 
 test fn two_listing_answers_that_stop_read_the_same_after_the_handoff() -> Bool {
-  match listing_stopped_outcome(body: listing_answer_left) {
+  match test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.listing_stopped_outcome(body: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.listing_answer_left) {
     std.optional.Present { value: lo } =>
-      match listing_stopped_outcome(body: listing_answer_right) {
+      match test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.listing_stopped_outcome(body: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.listing_answer_right) {
         std.optional.Present { value: ro } =>
-          gunbc.machine_intake.megarac_boot_diagnostic_bundle.harness_finding_text(f: gunbc.machine_intake.megarac_boot_diagnostic_bundle.MegaRacPresentationAfterHandoff { look: attach_result(outcome: lo) })
-            == gunbc.machine_intake.megarac_boot_diagnostic_bundle.harness_finding_text(f: gunbc.machine_intake.megarac_boot_diagnostic_bundle.MegaRacPresentationAfterHandoff { look: attach_result(outcome: ro) })
+          gunbc.machine_intake.megarac_boot_diagnostic_bundle.harness_finding_text(f: gunbc.machine_intake.megarac_boot_diagnostic_bundle.MegaRacPresentationAfterHandoff { look: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.attach_result(outcome: lo) })
+            == gunbc.machine_intake.megarac_boot_diagnostic_bundle.harness_finding_text(f: gunbc.machine_intake.megarac_boot_diagnostic_bundle.MegaRacPresentationAfterHandoff { look: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.attach_result(outcome: ro) })
         std.optional.Absent => false
       }
     std.optional.Absent => false
@@ -1505,10 +1591,10 @@ test fn two_listing_answers_that_stop_read_the_same_after_the_handoff() -> Bool 
 }
 
 test fn a_session_held_finding_reads_differently_than_a_not_ready_one() -> Bool {
-  match listing_stopped_outcome(body: listing_answer_left) {
+  match test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.listing_stopped_outcome(body: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.listing_answer_left) {
     std.optional.Present { value: lo } =>
-      gunbc.machine_intake.megarac_boot_diagnostic_bundle.harness_finding_text(f: gunbc.machine_intake.megarac_boot_diagnostic_bundle.MegaRacMediaAttachNotReady { record: media_record(outcome: lo) })
-        != gunbc.machine_intake.megarac_boot_diagnostic_bundle.harness_finding_text(f: gunbc.machine_intake.megarac_boot_diagnostic_bundle.MegaRacMediaAttachSessionHeld { record: media_record(outcome: lo) })
+      gunbc.machine_intake.megarac_boot_diagnostic_bundle.harness_finding_text(f: gunbc.machine_intake.megarac_boot_diagnostic_bundle.MegaRacMediaAttachNotReady { record: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.media_record(outcome: lo) })
+        != gunbc.machine_intake.megarac_boot_diagnostic_bundle.harness_finding_text(f: gunbc.machine_intake.megarac_boot_diagnostic_bundle.MegaRacMediaAttachSessionHeld { record: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.media_record(outcome: lo) })
     std.optional.Absent => false
   }
 }
@@ -1534,7 +1620,7 @@ fn a_presented_result(configurations_body: String) -> gunbc.machine_intake.megar
     outcome: gunbc.machine_intake.megarac_media_attach.MegaRacPresentationObserved {
       share: gunbc.machine_intake.megarac_media_attach.ShareBound,
       readiness: gunbc.machine_intake.megarac_media_attach.attach_readiness(
-        answered: true, body: configurations_listing(session_index: "0"),
+        answered: true, body: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.configurations_listing(session_index: "0"),
         image_name: "gunbc-mtcollins1-census.iso", firmware: extdeps.bmc.megarac.megarac_firmware_0_32),
       cd_error: gunbc.machine_intake.megarac_media_attach.CdErrorRead { code: gunbc.machine_intake.megarac_media_attach.CdErrorNone },
       general: gunbc.machine_intake.megarac_media_attach.megarac_raw_read_of(answered: true, body: "GENERAL-ANSWER-ONE", observed_at: std.optional.Present { value: 1790776024465 }),
@@ -1549,23 +1635,23 @@ fn a_presented_result(configurations_body: String) -> gunbc.machine_intake.megar
 }
 
 test fn two_configurations_answers_change_nothing_after_the_handoff() -> Bool {
-  gunbc.machine_intake.megarac_boot_diagnostic_bundle.harness_finding_text(f: gunbc.machine_intake.megarac_boot_diagnostic_bundle.MegaRacPresentationAfterHandoff { look: a_presented_result(configurations_body: "CONFIGURATION-ANSWER-ONE") })
-    == gunbc.machine_intake.megarac_boot_diagnostic_bundle.harness_finding_text(f: gunbc.machine_intake.megarac_boot_diagnostic_bundle.MegaRacPresentationAfterHandoff { look: a_presented_result(configurations_body: "CONFIGURATION-ANSWER-ANOTHER-ENTIRELY") })
+  gunbc.machine_intake.megarac_boot_diagnostic_bundle.harness_finding_text(f: gunbc.machine_intake.megarac_boot_diagnostic_bundle.MegaRacPresentationAfterHandoff { look: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.a_presented_result(configurations_body: "CONFIGURATION-ANSWER-ONE") })
+    == gunbc.machine_intake.megarac_boot_diagnostic_bundle.harness_finding_text(f: gunbc.machine_intake.megarac_boot_diagnostic_bundle.MegaRacPresentationAfterHandoff { look: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.a_presented_result(configurations_body: "CONFIGURATION-ANSWER-ANOTHER-ENTIRELY") })
 }
 
 test fn two_configuration_listings_change_nothing_in_the_bundle() -> Bool {
-  bundle_text_of(bundle: bundle_with_media_outcome(outcome: unestablished_outcome(readiness_body: configurations_listing(session_index: "1"), general_body: "GENERAL-ANSWER-ONE")))
-    == bundle_text_of(bundle: bundle_with_media_outcome(outcome: unestablished_outcome(readiness_body: configurations_listing(session_index: "0"), general_body: "GENERAL-ANSWER-ONE")))
+  test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.bundle_text_of(bundle: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.bundle_with_media_outcome(outcome: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.unestablished_outcome(readiness_body: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.configurations_listing(session_index: "1"), general_body: "GENERAL-ANSWER-ONE")))
+    == test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.bundle_text_of(bundle: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.bundle_with_media_outcome(outcome: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.unestablished_outcome(readiness_body: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.configurations_listing(session_index: "0"), general_body: "GENERAL-ANSWER-ONE")))
 }
 
 test fn two_general_settings_answers_change_nothing_in_the_bundle() -> Bool {
-  bundle_text_of(bundle: bundle_with_media_outcome(outcome: unestablished_outcome(readiness_body: configurations_listing(session_index: "1"), general_body: "GENERAL-ANSWER-ONE")))
-    == bundle_text_of(bundle: bundle_with_media_outcome(outcome: unestablished_outcome(readiness_body: configurations_listing(session_index: "1"), general_body: "GENERAL-ANSWER-ANOTHER-ENTIRELY")))
+  test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.bundle_text_of(bundle: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.bundle_with_media_outcome(outcome: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.unestablished_outcome(readiness_body: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.configurations_listing(session_index: "1"), general_body: "GENERAL-ANSWER-ONE")))
+    == test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.bundle_text_of(bundle: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.bundle_with_media_outcome(outcome: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.unestablished_outcome(readiness_body: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.configurations_listing(session_index: "1"), general_body: "GENERAL-ANSWER-ANOTHER-ENTIRELY")))
 }
 
 test fn a_listing_and_a_body_that_is_not_a_listing_are_not_the_same_text() -> Bool {
-  bundle_text_of(bundle: bundle_with_media_outcome(outcome: unestablished_outcome(readiness_body: configurations_listing(session_index: "1"), general_body: "GENERAL-ANSWER-ONE")))
-    != bundle_text_of(bundle: bundle_with_media_outcome(outcome: unestablished_outcome(readiness_body: "the configurations write-out was not JSON at all", general_body: "GENERAL-ANSWER-ONE")))
+  test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.bundle_text_of(bundle: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.bundle_with_media_outcome(outcome: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.unestablished_outcome(readiness_body: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.configurations_listing(session_index: "1"), general_body: "GENERAL-ANSWER-ONE")))
+    != test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.bundle_text_of(bundle: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.bundle_with_media_outcome(outcome: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.unestablished_outcome(readiness_body: "the configurations write-out was not JSON at all", general_body: "GENERAL-ANSWER-ONE")))
 }
 
 test fn the_session_probe_reads_a_status_only_from_three_digits() -> Bool {
@@ -1619,11 +1705,11 @@ test fn two_reviewed_codes_still_keep_their_own_sentences() -> Bool {
 
 test fn the_general_share_gap_sentences_are_each_one_fixed_text() -> Bool {
   gunbc.machine_intake.megarac_media_attach.media_general_share_gap_text(gap: gunbc.machine_intake.megarac_media_attach.AnswerNotJson) == "the general settings answer was not a JSON object"
-    && gunbc.machine_intake.megarac_media_attach.media_general_share_gap_text(gap: gunbc.machine_intake.megarac_media_attach.ServerAddressMissing) == "cd_remote_server_address was not in the answer"
-    && gunbc.machine_intake.megarac_media_attach.media_general_share_gap_text(gap: gunbc.machine_intake.megarac_media_attach.SourcePathMissing) == "cd_remote_source_path was not in the answer"
-    && gunbc.machine_intake.megarac_media_attach.media_general_share_gap_text(gap: gunbc.machine_intake.megarac_media_attach.ShareTypeMissing) == "cd_remote_share_type was not in the answer"
-    && gunbc.machine_intake.megarac_media_attach.media_general_share_gap_text(gap: gunbc.machine_intake.megarac_media_attach.MountCdMissing) == "mount_cd was not in the answer"
-    && gunbc.machine_intake.megarac_media_attach.media_general_share_gap_text(gap: gunbc.machine_intake.megarac_media_attach.RemoteMediaSupportMissing) == "remote_media_support was not in the answer"
+    && gunbc.machine_intake.megarac_media_attach.media_general_share_gap_text(gap: gunbc.machine_intake.megarac_media_attach.ServerAddressMissing) == "cd_remote_server_address was missing from the answer or not of the expected form"
+    && gunbc.machine_intake.megarac_media_attach.media_general_share_gap_text(gap: gunbc.machine_intake.megarac_media_attach.SourcePathMissing) == "cd_remote_source_path was missing from the answer or not of the expected form"
+    && gunbc.machine_intake.megarac_media_attach.media_general_share_gap_text(gap: gunbc.machine_intake.megarac_media_attach.ShareTypeMissing) == "cd_remote_share_type was missing from the answer or not of the expected form"
+    && gunbc.machine_intake.megarac_media_attach.media_general_share_gap_text(gap: gunbc.machine_intake.megarac_media_attach.MountCdMissing) == "mount_cd was missing from the answer or not of the expected form"
+    && gunbc.machine_intake.megarac_media_attach.media_general_share_gap_text(gap: gunbc.machine_intake.megarac_media_attach.RemoteMediaSupportMissing) == "remote_media_support was missing from the answer or not of the expected form"
     && gunbc.machine_intake.megarac_media_attach.media_general_share_gap_text(gap: gunbc.machine_intake.megarac_media_attach.AnswerUnanswered) == "the general settings were not answered"
 }
 
@@ -1654,9 +1740,48 @@ test fn both_freeze_refusal_stages_say_their_own_sentence() -> Bool {
     == "incident NOT frozen to /incident.json: the staged incident could not be renamed into place"
 }
 
+fn listing_step_outcome(success: Bool, body: String) -> gunbc.machine_intake.megarac_media_attach.MegaRacAttachOutcome? {
+  match gunbc.machine_intake.megarac_media_attach.megarac_listing_step(success: success, body: body, image_name: "gunbc-mtcollins1-census.iso") {
+    gunbc.machine_intake.megarac_media_attach.ListingStops { outcome: o } => std.optional.Present { value: o }
+    gunbc.machine_intake.megarac_media_attach.ListingReenumerates => std.optional.Absent
+    gunbc.machine_intake.megarac_media_attach.ListingStarts { image_index: _ } => std.optional.Absent
+  }
+}
+
 test fn the_unreadable_images_read_says_only_that_the_listing_could_not_be_read() -> Bool {
-  match gunbc.machine_intake.megarac_boot_diagnostic_bundle.media_attach_outcome_reason(outcome: gunbc.machine_intake.megarac_media_attach.MegaRacImagesUnreadable) {
-    std.optional.Present { value: w } => w == "the images listing could not be read"
+  match test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.listing_step_outcome(success: false, body: "<html>the controller wrote this</html>") {
+    std.optional.Present { value: o } =>
+      o == gunbc.machine_intake.megarac_media_attach.MegaRacImagesUnreadable
+        && (match gunbc.machine_intake.megarac_boot_diagnostic_bundle.media_attach_outcome_reason(outcome: o) {
+          std.optional.Present { value: w } => w == "the images listing could not be read" && !std.algebra.string_contains(s: w, pattern: "the controller wrote this")
+          std.optional.Absent => false
+        })
+    std.optional.Absent => false
+  }
+}
+
+test fn a_valid_json_listing_of_the_wrong_shape_is_rejected_by_the_production_step() -> Bool {
+  match test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.listing_step_outcome(success: true, body: "{}") {
+    std.optional.Present { value: o } =>
+      o == gunbc.machine_intake.megarac_media_attach.MegaRacImageListingUnparseable
+        && (match gunbc.machine_intake.megarac_boot_diagnostic_bundle.media_attach_outcome_reason(outcome: o) {
+          std.optional.Present { value: w } => w == "the images listing could not be read as an images list"
+          std.optional.Absent => false
+        })
+    std.optional.Absent => false
+  }
+}
+
+test fn an_image_offered_twice_is_counted_not_named_by_index() -> Bool {
+  match test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.listing_step_outcome(success: true, body: "[{\"image_name\":\"gunbc-mtcollins1-census.iso\",\"image_index\":2},{\"image_name\":\"gunbc-mtcollins1-census.iso\",\"image_index\":5}]") {
+    std.optional.Present { value: o } =>
+      (match gunbc.machine_intake.megarac_boot_diagnostic_bundle.media_attach_outcome_reason(outcome: o) {
+        std.optional.Present { value: w } =>
+          std.algebra.string_contains(s: w, pattern: "2 image_index values are listed for it")
+            && !std.algebra.string_contains(s: w, pattern: "image_index 2")
+            && !std.algebra.string_contains(s: w, pattern: ", 5")
+        std.optional.Absent => false
+      })
     std.optional.Absent => false
   }
 }
