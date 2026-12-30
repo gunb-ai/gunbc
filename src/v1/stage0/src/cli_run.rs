@@ -151,7 +151,7 @@ mod test_marker;
 mod demand_acquire;
 #[cfg(test)]
 mod load_route_tests;
-use demand_acquire::DemandAcquisition;
+pub use demand_acquire::DemandAcquisition;
 pub(crate) mod keyed_module_lookup;
 pub(crate) mod pool_acquire;
 mod provider_acquire;
@@ -4462,17 +4462,8 @@ pub enum CompileDisposition {
     },
 }
 
+#[cfg(test)]
 impl CompileDisposition {
-    /// The single word every rendering of this run carries, so one line is self-describing.
-    pub fn tag(&self) -> &'static str {
-        match self {
-            CompileDisposition::Completed { .. } => "EmissionCompleted",
-            CompileDisposition::Refused { .. } => "EmissionRefused",
-            CompileDisposition::NotExecuted { .. } => "EmissionNotExecuted",
-        }
-    }
-
-    #[cfg(test)]
     pub fn is_completed(&self) -> bool {
         matches!(self, CompileDisposition::Completed { .. })
     }
@@ -4516,42 +4507,6 @@ pub struct CompileRun {
     /// (`compile_to_resolved_with_options` runs once); only emission is per target, the reason
     /// `--target rust,dag` exists.
     pub emissions: Vec<TargetEmission>,
-}
-
-impl CompileRun {
-    /// The self-describing line both consumers print. One line, one disposition, no
-    /// state inferable only from the presence of a neighbour.
-    pub fn measurement_line(&self, prefix: &str) -> String {
-        format!(
-            "{prefix}: {} subject={} closure={} emitted={} blocking={} advisory={} wall_ms={}",
-            self.disposition.tag(),
-            self.subject.receipt(),
-            self.closure_modules,
-            match &self.disposition {
-                CompileDisposition::Completed { emitted_count } => emitted_count.to_string(),
-                // NOT "0": a transaction that never ran has no emitted count, and a zero
-                // there reads as a clean empty emission to anything summing the column.
-                CompileDisposition::Refused { .. } if self.emissions.is_empty() =>
-                    "n/a".to_string(),
-                CompileDisposition::Refused { .. } => self
-                    .emissions
-                    .iter()
-                    .map(|emission| emission.result.files.len())
-                    .sum::<usize>()
-                    .to_string(),
-                CompileDisposition::NotExecuted { .. } => "n/a".to_string(),
-            },
-            match self.disposition {
-                CompileDisposition::NotExecuted { .. } => "n/a".to_string(),
-                _ => self.blocking_diagnostics.to_string(),
-            },
-            match self.disposition {
-                CompileDisposition::NotExecuted { .. } => "n/a".to_string(),
-                _ => self.advisory_diagnostics.to_string(),
-            },
-            self.wall_ms,
-        )
-    }
 }
 
 /// AN ENTRY OUTSIDE THE WORKSPACE ROOT IS A REFUSAL, NOT A PANIC, and the pair is the
@@ -5133,18 +5088,6 @@ impl CompileSubject {
         match self {
             CompileSubject::Entry(path) => path.clone(),
             CompileSubject::PrimaryRoot(root) => format!("{root} (whole root)"),
-        }
-    }
-
-    /// THE RECEIPT SAYS WHICH ARM, NOT ONLY WHICH PATH. `subject=src/v2` and
-    /// `subject=primary-root:src/v2` read the same to a human and differently to a reader
-    /// deciding whether a run measured what it was asked for -- an entry named `src/v2` is not
-    /// a thing, but a reader cannot know that from the bare string, and the whole reason this
-    /// field exists is that a wrong-subject run must be visible without reconstructing argv.
-    pub fn receipt(&self) -> String {
-        match self {
-            CompileSubject::Entry(path) => format!("entry:{path}"),
-            CompileSubject::PrimaryRoot(root) => format!("primary-root:{root}"),
         }
     }
 }
@@ -6952,7 +6895,7 @@ impl BudgetKind {
 /// FIVE `InterpError` VARIANTS ARE DELIBERATELY ABSENT. `HostToolUnresolved`,
 /// `HostEffectRefused`, `EvalBudgetExceeded`, `WitnessWallBudgetExceeded` and the
 /// pre-mapped `EvaluationBudgetExceeded` each have their OWN `ClaimOutcome` arm and are consumed
-/// by earlier arms of the match in `run_claim`, so they cannot reach this classifier. They are
+/// by earlier arms of the match in `run_claim_at`, so they cannot reach this classifier. They are
 /// not silently folded into a neighbour: all five map to `MappedOutcomeEscaped`, a typed,
 /// countable diagnostic meaning the mapper let one through. One arm rather than five because all
 /// five share ONE remedy — repair the mapper — and the descend-or-collapse rule turns on shared
@@ -6969,11 +6912,6 @@ pub enum WitnessRuntimeCause {
     StringRealizationStraddle,
     VariantRealizationRefused,
     PoolRootContributesNothing,
-    /// A keyed declaration read could not look at a file the asked key derives
-    /// (`v1_interpreter::InterpError::DeclFactsKeyedReadRefused`). Its own cause, not
-    /// `Type`: which file and what the parse said are the refusal, and a witness that classifies a
-    /// red claim by cause must be able to name it.
-    DeclFactsKeyedReadRefused,
     PatternMatchFailure,
     /// A REST response value did not inhabit its declared coproduct (see
     /// `v1_interpreter::RestResponseDecodeRefusal`).
@@ -7017,7 +6955,6 @@ impl WitnessRuntimeCause {
             WitnessRuntimeCause::StringRealizationStraddle => "string-realization-straddle",
             WitnessRuntimeCause::VariantRealizationRefused => "variant-realization-refused",
             WitnessRuntimeCause::PoolRootContributesNothing => "pool-root-contributes-nothing",
-            WitnessRuntimeCause::DeclFactsKeyedReadRefused => "decl-facts-keyed-read-refused",
             WitnessRuntimeCause::PatternMatchFailure => "pattern-match-failure",
             WitnessRuntimeCause::RestResponseUndecodable => "rest-response-undecodable",
             WitnessRuntimeCause::DivisionByZero => "division-by-zero",
@@ -7059,7 +6996,6 @@ impl WitnessRuntimeCause {
             E::VariantRealizationRefused { .. } => WitnessRuntimeCause::VariantRealizationRefused,
             E::CastTypeUnresolved { .. } | E::CoproductTypeUnresolved { .. } => WitnessRuntimeCause::TypeError,
             E::PoolRootContributesNothing { .. } => WitnessRuntimeCause::PoolRootContributesNothing,
-            E::DeclFactsKeyedReadRefused { .. } => WitnessRuntimeCause::DeclFactsKeyedReadRefused,
             E::PatternMatchFailure { .. } => WitnessRuntimeCause::PatternMatchFailure,
             // A non-Bool guard is a type error at a located site; the variant carries the location,
             // the cause token classifies it with its kind.
@@ -7273,7 +7209,7 @@ pub enum ClaimOutcome {
     /// THE CLAIM RETURNED `ProcessExit::ExitFailure` — the wet-gate convention's refusal, with
     /// the reason its `.dag` author attached to it.
     ///
-    /// This event used to be folded into `Fail`: `run_claim` matched
+    /// This event used to be folded into `Fail`: `run_claim_at` matched
     /// `ExitClass::Failure { .. } => ClaimOutcome::Fail` and destroyed the `reason`
     /// `classify_exit` had just extracted — the typed value was in hand and discarded at the
     /// seam, the same defect class the `RuntimeError` comment above documents. A gate refusal
@@ -8059,7 +7995,7 @@ pub fn render_witness_runtime_error_detail_text_mirror(
 mod runtime_error_location_tests {
     use super::{
         render_witness_claim_result_text_mirror, render_witness_runtime_error_detail_text_mirror,
-        run_claim, CiWitnessVerdict, ClaimOutcome, WitnessRuntimeCause,
+        run_claim_at, CiWitnessVerdict, ClaimOutcome, WitnessRuntimeCause,
     };
     use crate::v1_compiler_compile::SourceFile;
     use crate::v1_interpreter::{ExecutionMode, InterpContext, RaiseFrame, RaisePath};
@@ -8079,7 +8015,7 @@ mod runtime_error_location_tests {
             result.source_indices.clone(),
             ExecutionMode::Hermetic,
         );
-        run_claim(&ctx, function)
+        run_claim_at(&ctx, function, function)
     }
 
     // THE DISCRIMINATING CONTROL. One program, two claims, the same throw raised in two different
@@ -8250,48 +8186,12 @@ mod runtime_error_location_tests {
     }
 }
 
-/// THE ROOTS THE PARSE SWEEP WALKS — one authority for the standalone bin and for the
-/// composed `--required-ci` phase, so the cheapest local check and the required run cannot
-/// disagree about what they cover.
-///
-/// WHY IT IS NOT `src/v1` ALONE ANY MORE. The sweep was authored for the seed and swept
-/// `src/v1` only, while the two roots that actually carry authored `.dag` — `dag` and
-/// `src/v2`, 3831 files against the seed's 56 — were reached by nothing cheaper than the
-/// required floor. Parse-grain defects there (the gunbc.design_argument::source_annotations annotation-grain refusals above all)
-/// were therefore invisible locally and surfaced as a floor REFUSAL DURING STRICT
-/// PREPARATION, where no witness executes at all, so one misplaced `//` reported as the whole
-/// corpus saying nothing. Three lanes hit that in one night.
-///
-/// WHAT THIS IS NOT. Widening the sweep is not widening the FLOOR's source roots, which
-/// `gunbc.ci.ci_layer_roots` `v1_dead_witness_tree_triage_receipt_remainder` rules out and whose
-/// stated blocker is NAME RESOLUTION: `src/v1` and `src/v2` collide on twelve last segments,
-/// so a shared pool re-binds bare cross-module references. This walk resolves nothing — it
-/// tokenizes and parses each file in isolation, with a fresh empty table per file — so no
-/// module of one root is ever visible to another and that objection cannot reach it.
-// The required runtime producer also participates in declaration/citation integrity.
-// This parse-only enrollment does not add it to the v1 stage0 regeneration sweep.
+/// Parse each file in isolation. Resolving the v1 and v2 roots as one pool
+/// would rebind bare names shared by the two compilers.
 pub const DAG_PARSE_SWEEP_ROOTS: [&str; 4] =
     ["src/v1", "dag", "src/v2", "test/primitive_runtime_body"];
 
-/// The `.dag` parse sweep, as a callable phase rather than a separate binary.
-///
-/// WHY IT MOVED HERE. It was a `main()` in `bin/v1_src_dag_parse.rs`, reached only by its own
-/// GitHub Actions step. That made the ORDER of the CI checks a fact about a YAML file: a step
-/// list, `if:` guards referring to other steps' outcomes, and one process per check. This
-/// function is the same walk with its result returned instead of exited, so the composed
-/// `--required-ci` run can hold it beside the regen and floor phases in one process. The bin
-/// remains as a thin caller, because running the parse sweep alone is a real local action.
-///
-/// RECURSIVE, and the non-recursive predecessor is why the walk looks like this: `read_dir`
-/// on a root sees the top-level modules and nothing below them, so a walk that finds no
-/// files in a directory it never opened is indistinguishable from a clean one.
-///
-/// What one sweep produced: the parse-clean count, and the per-module declaration index
-/// built from the SAME parse trees rather than by a second walk.
-///
-/// The index rides here rather than being derived by its own corpus pass because that is
-/// the entire point of DESIGN's two next-rung triggers: the modules are parsed anyway, so
-/// one module's facts come from one module's source, at the moment it is read.
+/// Build the declaration index from the same parse trees as the sweep.
 pub struct DagParseSweep {
     pub parse_clean: usize,
     pub index: declaration_index::DeclarationIndex,
@@ -8300,65 +8200,29 @@ pub struct DagParseSweep {
 /// Returns the sweep result, or every error found — never a partial success.
 pub fn run_dag_parse_sweep(workspace: &Path, roots: &[&str]) -> Result<DagParseSweep, Vec<String>> {
     use std::sync::atomic::{AtomicUsize, Ordering};
-    use std::sync::{Arc, Mutex};
 
-    // AN EMPTY ROSTER REFUSES, for the same reason an empty walk does below: a sweep with
-    // nothing to sweep reports clean while covering nothing.
     if roots.is_empty() {
         return Err(vec!["parse sweep called with no roots".to_string()]);
     }
     let mut dag_paths: Vec<derived_row_roster::AcquiredDag> = Vec::new();
-    // PER-ROOT, so the empty-walk refusal below is per root: one root going missing must not
-    // be absorbed by another root's files (the empty-observation narrow, gunbc.design_argument::fail_closed).
     for root in roots {
         let root_dir = workspace.join(root);
         let before = dag_paths.len();
-        let mut stack: Vec<std::path::PathBuf> = vec![root_dir.clone()];
+        let mut stack = vec![root_dir.clone()];
         while let Some(dir) = stack.pop() {
-            // This directory's `.dag` files are admitted as one listing after the walk of its
-            // entries, so a ledger row directory contributes its derived roster IN MEMORY and the
-            // required-CI index contains the module the parse join reads -- with nothing written
-            // under the root.
-            let mut here: Vec<std::path::PathBuf> = Vec::new();
-            let read_dir = match std::fs::read_dir(&dir) {
-                Ok(d) => d,
-                Err(e) => return Err(vec![format!("read_dir {}: {e}", dir.display())]),
-            };
-            // ONE DELIBERATE DIFFERENCE FROM THE BIN THIS CAME FROM: it used `read_dir.flatten()`,
-            // which silently DISCARDS an entry that cannot be read, so an unreadable directory
-            // entry made the walk quietly smaller and a walk that never saw a file is
-            // indistinguishable from a file that parsed. The error is propagated instead.
-            for entry in read_dir {
-                let entry = match entry {
-                    Ok(entry) => entry,
-                    Err(e) => {
-                        return Err(vec![format!("read_dir entry in {}: {e}", dir.display())])
-                    }
-                };
-                let path = entry.path();
+            let mut here = Vec::new();
+            let entries = std::fs::read_dir(&dir)
+                .map_err(|e| vec![format!("read_dir {}: {e}", dir.display())])?;
+            for entry in entries {
+                let path = entry
+                    .map_err(|e| vec![format!("read_dir entry in {}: {e}", dir.display())])?
+                    .path();
                 if path.is_dir() {
-                    // `target/` under a nested Cargo.toml is build output, never authored source.
-                    if path.file_name().map(|n| n == "target").unwrap_or(false) {
-                        continue;
+                    // Exclude nested build output and deliberately malformed parser fixtures.
+                    if !path.ends_with("target") && !path.ends_with("tests/fixtures") {
+                        stack.push(path);
                     }
-                    // `tests/fixtures/` holds deliberately partial or malformed inputs authored FOR
-                    // the parser's own tests -- a fixture that fails to parse is the fixture doing
-                    // its job, not a defect. The existing corpus discovery in `compiler_tests`
-                    // excludes them on the same grounds.
-                    //
-                    // THIS EXCLUSION WAS DROPPED WHEN THE WALK MOVED HERE FROM THE BIN, and the
-                    // consolidation's first local run reported `fact_cardinality_split_brace.dag:
-                    // expected keyword 'module', found keyword 'data'` as a parse FAILURE. That
-                    // file is a headerless fragment under `tests/fixtures/` and it is on main,
-                    // where the parse step is green -- so the "finding" was the extraction having
-                    // silently widened its own subject, not a defect in the tree.
-                    if path.file_name().map(|n| n == "fixtures").unwrap_or(false)
-                        && dir.file_name().map(|n| n == "tests").unwrap_or(false)
-                    {
-                        continue;
-                    }
-                    stack.push(path);
-                } else if path.extension().map(|ext| ext == "dag").unwrap_or(false) {
+                } else if path.extension().is_some_and(|ext| ext == "dag") {
                     here.push(path);
                 }
             }
@@ -8378,127 +8242,105 @@ pub fn run_dag_parse_sweep(workspace: &Path, roots: &[&str]) -> Result<DagParseS
     }
     dag_paths.sort_by(|a, b| a.path().cmp(b.path()));
 
-    let errors: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
-    let count = Arc::new(AtomicUsize::new(0));
-    // THE INDEX IS BUILT BY INSERTION FROM THIS WALK, never by a walk of its own.
-    let records: Arc<Mutex<Vec<declaration_index::ModuleDeclarationRecord>>> =
-        Arc::new(Mutex::new(Vec::new()));
-
-    // Each file gets its own `Rc<HashMap>` — no shared parse state — so parsing is
-    // embarrassingly parallel. Thread panics propagate via scope (fail-closed).
-    std::thread::scope(|scope| {
-        for source in &dag_paths {
-            let errors = Arc::clone(&errors);
-            let count = Arc::clone(&count);
-            let records = Arc::clone(&records);
-            let path = source.path().to_path_buf();
-            scope.spawn(move || {
-                let content = match source.read() {
-                    Ok(c) => c,
-                    Err(e) => {
-                        errors
-                            .lock()
-                            .expect("parse error lock")
-                            .push(format!("read {}: {e}", path.display()));
-                        return;
-                    }
-                };
-                // ONE FILE THROUGH THE REVISION-DECLARATION READER: tokenize, parse in an
-                // occurrence scope, then declaration records from the modules and occurrence
-                // transport. It does not bind annotations (the compile frontend does that) and
-                // nothing resolves across files. The head grammar is named here because this
-                // reader has no defaulting wrapper.
-                let path_str = path.to_string_lossy().to_string();
-                let fill = crate::v1_compiler_compile::parse_revision_declarations_with_environment(
-                    std::rc::Rc::new(
-                        vec![std::rc::Rc::new(crate::v1_compiler_compile::SourceFile {
-                            path: path_str.clone(),
-                            content: content.clone(),
-                        })]
-                        .into(),
-                    ),
+    // The corpus has thousands of files. Keep at most one parser per available
+    // CPU, with local accumulators and one shared cursor for uneven file sizes.
+    let next = AtomicUsize::new(0);
+    let worker = || {
+        let mut errors = Vec::new();
+        let mut records = Vec::new();
+        while let Some(source) = dag_paths.get(next.fetch_add(1, Ordering::Relaxed)) {
+            let path = source.path();
+            let content = match source.read() {
+                Ok(content) => content,
+                Err(e) => {
+                    errors.push(format!("read {}: {e}", path.display()));
+                    continue;
+                }
+            };
+            let path_str = path.to_string_lossy().to_string();
+            let fill = crate::v1_compiler_compile::parse_revision_declarations_with_environment(
+                std::rc::Rc::new(
+                    vec![std::rc::Rc::new(crate::v1_compiler_compile::SourceFile {
+                        path: path_str.clone(),
+                        content: content.clone(),
+                    })]
+                    .into(),
+                ),
+                crate::extdeps_languages_dag_syntax::dag_parse_environment(),
+            );
+            // The frontend returns the index for this file even on a parse error.
+            // Looking up a foreign span still misses because the key is the source path.
+            let source_indices = Rc::new(
+                fill.newline_indices
+                    .iter()
+                    .map(|index| (index.file.clone(), index.clone()))
+                    .collect::<im::HashMap<_, _>>(),
+            );
+            if fill.diagnostics.is_empty() {
+                let rel = path
+                    .strip_prefix(workspace)
+                    .unwrap_or(path)
+                    .to_string_lossy();
+                for module in fill.modules.iter() {
+                    records.push(declaration_index::record_from_module(
+                        module,
+                        &source_indices,
+                        &rel,
+                        &fill.occurrence_transport,
+                    ));
+                }
+            } else {
+                // ParsedRevisionDeclarations carries indices but no tokens.
+                // Lex once for all diagnostics so the renderer can distinguish
+                // a trivia-only file from a genuine position at offset zero.
+                let tokens = crate::v1_compiler_tokenize::tokenize(
+                    content,
+                    path_str,
                     crate::extdeps_languages_dag_syntax::dag_parse_environment(),
                 );
-                // The frontend returns the index for this file even on a parse error.
-                // Looking up a foreign span still misses because the key is the source path.
-                let source_indices = Rc::new(
-                    fill.newline_indices
-                        .iter()
-                        .map(|index| (index.file.clone(), index.clone()))
-                        .collect::<im::HashMap<_, _>>(),
-                );
-                if fill.diagnostics.is_empty() {
-                    count.fetch_add(1, Ordering::Relaxed);
-                    // ONE RECORD PER MODULE, FROM THE PARSE THAT JUST RAN. Only a
-                    // parse-clean file contributes: a file whose tree did not parse has
-                    // already stopped the line above, and deriving declarations from a
-                    // failed parse would report a module's surface as smaller than it is.
-                    let rel = path
-                        .strip_prefix(workspace)
-                        .unwrap_or(&path)
-                        .to_string_lossy()
-                        .into_owned();
-                    let mut built = Vec::new();
-                    for module in fill.modules.iter() {
-                        built.push(declaration_index::record_from_module(
-                            module,
-                            &source_indices,
-                            &rel,
-                            &fill.occurrence_transport,
-                        ));
-                    }
-                    records.lock().expect("record lock").extend(built);
-                } else {
-                    // ParsedRevisionDeclarations carries indices but no tokens.
-                    // Lex once for all diagnostics so the renderer can distinguish
-                    // a trivia-only file from a genuine position at offset zero.
-                    let tokens = crate::v1_compiler_tokenize::tokenize(
-                        content,
-                        path_str,
-                        crate::extdeps_languages_dag_syntax::dag_parse_environment(),
-                    );
-                    let mut lock = errors.lock().expect("parse error lock");
-                    for d in fill.diagnostics.iter() {
-                        let span = crate::v1_std_core::diagnostic_to_span(d.diagnostic.clone());
-                        lock.push(format!(
-                            "{}: {}",
-                            crate::v1_compiler_tokenize::render_span_location_in_stream(
-                                span,
-                                tokens.clone(),
-                                source_indices.clone(),
-                            ),
-                            crate::v1_std_core::diagnostic_to_message(d.diagnostic.clone()),
-                        ));
-                    }
+                for d in fill.diagnostics.iter() {
+                    let span = crate::v1_std_core::diagnostic_to_span(d.diagnostic.clone());
+                    errors.push(format!(
+                        "{}: {}",
+                        crate::v1_compiler_tokenize::render_span_location_in_stream(
+                            span,
+                            tokens.clone(),
+                            source_indices.clone(),
+                        ),
+                        crate::v1_std_core::diagnostic_to_message(d.diagnostic.clone()),
+                    ));
                 }
-            });
+            }
+        }
+        (records, errors)
+    };
+    let mut records = Vec::new();
+    let mut errors = Vec::new();
+    std::thread::scope(|scope| {
+        let workers = std::thread::available_parallelism()
+            .map_or(1, usize::from)
+            .min(dag_paths.len());
+        let handles: Vec<_> = (0..workers).map(|_| scope.spawn(worker)).collect();
+        for handle in handles {
+            let (batch, refusals) = handle.join().expect("parse sweep worker");
+            records.extend(batch);
+            errors.extend(refusals);
         }
     });
-
-    let errors = Arc::try_unwrap(errors)
-        .expect("parse error arc is uniquely held after scope")
-        .into_inner()
-        .expect("parse error lock");
     if !errors.is_empty() {
+        errors.sort();
         return Err(errors);
     }
-    let records = Arc::try_unwrap(records)
-        .expect("record arc is uniquely held after scope")
-        .into_inner()
-        .expect("record lock");
     let mut index = declaration_index::DeclarationIndex::default();
     // Sorted by module path first, so a duplicate declaration names the same pair of
     // files whatever order the threads finished in — a refusal that moves between runs
     // is a refusal nobody can act on.
-    let mut records = records;
     records.sort_by(|a, b| (&a.module_path, &a.rel_path).cmp(&(&b.module_path, &b.rel_path)));
     for record in records {
         declaration_index::index_insert(&mut index, record);
     }
     Ok(DagParseSweep {
-        parse_clean: Arc::try_unwrap(count)
-            .expect("parse count arc is uniquely held after scope")
-            .into_inner(),
+        parse_clean: dag_paths.len(),
         index,
     })
 }
@@ -8599,11 +8441,7 @@ mod panic_payload_kind_tests {
     }
 }
 
-pub fn run_claim(ctx: &v1_interpreter::InterpContext, function: &str) -> ClaimOutcome {
-    run_claim_at(ctx, function, function)
-}
-
-fn run_claim_at(
+pub(crate) fn run_claim_at(
     ctx: &v1_interpreter::InterpContext,
     function: &str,
     designation: &str,
@@ -9076,7 +8914,7 @@ mod budget_completion_tests {
     }
 
     #[test]
-    /// The enforced quantity must be RECORDED, not just spent. `run_claim_measured` computes
+    /// The enforced quantity must be RECORDED, not just spent. `run_claim_measured_at` computes
     /// thread CPU, hands it to `budget_completion_outcome`, and — until this landed — dropped
     /// it, so the cap was enforced on a number no artifact carried and no threshold built on
     /// a cost receipt could select the population the cap kills.
@@ -13131,7 +12969,7 @@ pub fn claim_source_refusal_rendered(path: &str, cause: &ClaimSourceRefusalCause
 ///
 /// NOTHING HERE DECIDES WHAT A CLAIM IS. Which `test` declarations a source enrolls is
 /// `floor_discovery_rows_over_sources` -- the same per-file authority fold the required floor runs,
-/// over a narrower subject -- and whether a claim held is `run_claim_measured`, the evaluation
+/// over a narrower subject -- and whether a claim held is `run_claim_measured_at`, the evaluation
 /// `claim_batch` and the floor share. The caller supplies two predicates: `module_selected`
 /// narrows the SUBJECT before discovery (an operand naming one module never pays for a corpus
 /// walk), and `claim_selected` narrows discovery's rows to the operand's own population.
@@ -13193,27 +13031,7 @@ fn claim_route_admitted_roots(source_roots: &[String]) -> Result<Vec<String>, St
     Ok(admitted)
 }
 
-pub fn run_claim_route(
-    source_roots: &[String],
-    scopes: &[ClaimSelectionScope],
-    module_selected: &dyn Fn(&str) -> bool,
-    claim_selected: &dyn Fn(&str, &str) -> bool,
-    execution_mode: v1_interpreter::ExecutionMode,
-    fixture_store: Option<Rc<crate::recorded_fixture::RecordedFixtureStore>>,
-    resolved_program_store_root: Option<&std::path::Path>,
-) -> Result<Vec<ClaimRouteMember>, String> {
-    run_claims(
-        &DemandAcquisition::for_claims(source_roots)?,
-        scopes,
-        module_selected,
-        claim_selected,
-        execution_mode,
-        fixture_store,
-        resolved_program_store_root,
-    )
-}
-
-fn run_claims(
+pub fn run_claims(
     acquisition: &DemandAcquisition,
     scopes: &[ClaimSelectionScope],
     module_selected: &dyn Fn(&str) -> bool,
@@ -15964,7 +15782,6 @@ mod nfr_observation_roster_test {
 // The frontier reader is built only for the unit tests that check the live rows. The floor-scoped
 // typed match walk is deleted with `run_required_floor`.
 
-const NON_FOLD_RESIDUE_AUTHORITY_REL: &str = "dag/gunbc/non_fold_residue.dag";
 const NON_FOLD_RESIDUE_FRONTIER_DATA_NAME: &str = "non_fold_residue_frontier";
 
 #[cfg(test)]
@@ -16241,8 +16058,6 @@ mod nfr_tests {
         }
     }
 }
-
-const LANGUAGES_AUTHORITY_REL: &str = "dag/std/languages.dag";
 
 #[cfg(test)]
 mod witness_layer_roots_compile_clean_tests {
@@ -17406,187 +17221,6 @@ fn extdeps_record_field_value(
     }
     None
 }
-
-// --- REST transport fact projection (folded from rest_transport_facts.rs) ---
-// Pure Node-tree reader over transport annotations — zero host I/O.
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct DeclaredRestTransportOp {
-    pub service: String,
-    pub name: String,
-    pub method: String,
-    pub path: String,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum RestTransportFactError {
-    MissingServiceScope { operation: String },
-    MissingMethodProperty { service: String, operation: String },
-    MissingPathProperty { service: String, operation: String },
-}
-
-impl std::fmt::Display for RestTransportFactError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            RestTransportFactError::MissingServiceScope { operation } => {
-                write!(
-                    f,
-                    "REST transport without enclosing service scope (operation={operation})"
-                )
-            }
-            RestTransportFactError::MissingMethodProperty { service, operation } => {
-                write!(
-                    f,
-                    "missing method on rest transport for {service}::{operation}"
-                )
-            }
-            RestTransportFactError::MissingPathProperty { service, operation } => {
-                write!(
-                    f,
-                    "missing path on rest transport for {service}::{operation}"
-                )
-            }
-        }
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct RestTransportCollectResult {
-    pub ops: Vec<DeclaredRestTransportOp>,
-    pub errors: Vec<RestTransportFactError>,
-}
-
-fn rest_transport_field_string(
-    props: Rc<im::Vector<Rc<Node>>>,
-    prop_name: String,
-    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
-) -> Option<String> {
-    use crate::v1_std_core::{find_property, find_property_string, ExprData};
-    find_property_string(props.clone(), prop_name.clone(), source_indices.clone()).or_else(|| {
-        let n = find_property(props, prop_name, source_indices.clone())?;
-        match (*n.expr_data).clone() {
-            ExprData::ExprVar { .. } => {
-                let s = authored_name_at(source_indices, n);
-                if s.is_empty() {
-                    None
-                } else {
-                    Some(s)
-                }
-            }
-            _ => None,
-        }
-    })
-}
-
-pub fn collect_rest_transport_operations(
-    module: &Rc<Node>,
-    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
-) -> RestTransportCollectResult {
-    use crate::v1_std_core::{
-        is_rest_transport, transport_method_key, transport_path_template_key,
-    };
-    let mut out = Vec::new();
-    let mut errors = Vec::new();
-    fn walk(
-        n: &Rc<Node>,
-        source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
-        service_ctx: Option<String>,
-        out: &mut Vec<DeclaredRestTransportOp>,
-        errors: &mut Vec<RestTransportFactError>,
-    ) {
-        let ctx_for_children = match &n.transport {
-            Some(t)
-                if !is_rest_transport(t.clone(), source_indices.clone()) && !n.name.is_empty() =>
-            {
-                Some(n.name.clone())
-            }
-            _ => service_ctx.clone(),
-        };
-
-        if let Some(t) = &n.transport {
-            if is_rest_transport(t.clone(), source_indices.clone()) {
-                let Some(svc) = service_ctx.clone() else {
-                    errors.push(RestTransportFactError::MissingServiceScope {
-                        operation: n.name.clone(),
-                    });
-                    for c in n.children.iter() {
-                        walk(
-                            c,
-                            source_indices.clone(),
-                            ctx_for_children.clone(),
-                            out,
-                            errors,
-                        );
-                    }
-                    return;
-                };
-                let method = rest_transport_field_string(
-                    t.properties.clone(),
-                    transport_method_key(),
-                    source_indices.clone(),
-                );
-                let Some(method) = method else {
-                    errors.push(RestTransportFactError::MissingMethodProperty {
-                        service: svc.clone(),
-                        operation: n.name.clone(),
-                    });
-                    for c in n.children.iter() {
-                        walk(
-                            c,
-                            source_indices.clone(),
-                            ctx_for_children.clone(),
-                            out,
-                            errors,
-                        );
-                    }
-                    return;
-                };
-                let path = rest_transport_field_string(
-                    t.properties.clone(),
-                    transport_path_template_key(),
-                    source_indices.clone(),
-                );
-                let Some(path) = path else {
-                    errors.push(RestTransportFactError::MissingPathProperty {
-                        service: svc.clone(),
-                        operation: n.name.clone(),
-                    });
-                    for c in n.children.iter() {
-                        walk(
-                            c,
-                            source_indices.clone(),
-                            ctx_for_children.clone(),
-                            out,
-                            errors,
-                        );
-                    }
-                    return;
-                };
-                out.push(DeclaredRestTransportOp {
-                    service: svc,
-                    name: n.name.clone(),
-                    method,
-                    path,
-                });
-            }
-        }
-
-        for c in n.children.iter() {
-            walk(
-                c,
-                source_indices.clone(),
-                ctx_for_children.clone(),
-                out,
-                errors,
-            );
-        }
-    }
-    walk(module, source_indices, None, &mut out, &mut errors);
-    RestTransportCollectResult { ops: out, errors }
-}
-
-// --- Wire value serialization (folded from wire_value_serialize.rs) ---
-// Pure coproduct wire-policy projection for interpreter REST bodies — zero host I/O.
 
 type WireSerializeResult<T> = Result<T, String>;
 
@@ -19156,108 +18790,6 @@ fn prepared_graph_without_typecheck_caches(
         diagnostics: graph.diagnostics.clone(),
         item_leaf_owner_modules: graph.item_leaf_owner_modules.clone(),
     })
-}
-
-/// The non-verdict admission, as a PURE FUNCTION OF TWO IDENTITY SETS.
-///
-/// It is written this way so it can be exercised without a floor run, a fixture, or a witness
-/// that actually throws — the thing that decides admission should be a pure function of two
-/// sets, and the seed's discriminating red lives in `tests` below rather than only in the
-/// modeled admission it mirrors.
-///
-/// `added` is what the run observed and the roster does not carry: the growth this wall exists
-/// to refuse. `repaid` is what the roster carries and the run did not observe: a debt paid,
-/// REPORTED and never refused, because refusing it makes the merge that repairs the population
-/// the merge that reds the floor.
-///
-/// SETS, NEVER COUNTS. The case that decides the shape is a swap — one identity repaired while a
-/// different identity begins producing no verdict — where `added` and `repaid` are both nonempty
-/// and every count in the run is unchanged. A length comparison admits exactly that trade, which
-/// is a repaired witness buying permission for an unrelated witness to lose its verdict.
-#[derive(Debug, Default, PartialEq, Eq)]
-pub struct NonVerdictAdmission {
-    pub added: Vec<String>,
-    pub repaid: Vec<String>,
-}
-
-/// Identity-grain set difference, deterministically ordered for diagnostics and receipts.
-///
-/// This is deliberately not a count comparison. Equal-size sets can have different members,
-/// and that swap is the load-bearing case for every roster whose rows are permissions or debt:
-/// repairing one identity must not buy room for an unrelated identity to appear or disappear.
-pub fn identity_set_difference(left: &HashSet<String>, right: &HashSet<String>) -> Vec<String> {
-    let mut difference: Vec<String> = left.difference(right).cloned().collect();
-    difference.sort();
-    difference
-}
-
-pub fn non_verdict_admission(
-    observed: &HashSet<String>,
-    roster: &HashSet<String>,
-) -> NonVerdictAdmission {
-    NonVerdictAdmission {
-        added: identity_set_difference(observed, roster),
-        repaid: identity_set_difference(roster, observed),
-    }
-}
-
-#[cfg(test)]
-mod identity_set_difference_tests {
-    use super::{identity_set_difference, HashSet};
-
-    fn identities(rows: &[&str]) -> HashSet<String> {
-        rows.iter().map(|row| (*row).to_string()).collect()
-    }
-
-    #[test]
-    fn equal_identity_sets_have_no_difference() {
-        let left = identities(&["m.b", "m.a"]);
-        assert!(identity_set_difference(&left, &left).is_empty());
-    }
-
-    #[test]
-    fn an_equal_cardinality_swap_is_visible_in_both_directions() {
-        let roster = identities(&["m.a", "m.b"]);
-        let observed = identities(&["m.a", "m.c"]);
-
-        assert_eq!(
-            identity_set_difference(&roster, &observed),
-            vec!["m.b".to_string()]
-        );
-        assert_eq!(
-            identity_set_difference(&observed, &roster),
-            vec!["m.c".to_string()]
-        );
-        assert_eq!(
-            roster.len(),
-            observed.len(),
-            "control: counts cannot see the swap"
-        );
-    }
-
-    #[test]
-    fn multiple_missing_identities_are_stably_sorted() {
-        let roster = identities(&["m.z", "m.a", "m.q"]);
-        let observed = identities(&["m.q"]);
-        assert_eq!(
-            identity_set_difference(&roster, &observed),
-            vec!["m.a".to_string(), "m.z".to_string()]
-        );
-    }
-}
-
-/// The admission itself: `added` AND `repaid` are both empty. Kept separate from the sets so a
-/// caller reads the rule rather than reconstructing it. Both arms refuse for different reasons: a
-/// row in `added` is an unenrolled non-verdict, and a row in `repaid` is a STALE ROW — the
-/// identity answers again while the roster still names it, which is a live exemption if it later
-/// regresses. Repaying and deleting the row are one act, so the repaired population is admitted
-/// only once the roster row goes with it.
-///
-/// CORRECTED 2026-08-24 (review 55577): this docstring and the body both described an asymmetry in
-/// which `repaid` was admitted, while the executing gate already refused it via
-/// `stale_non_verdict`.
-pub fn non_verdict_admits(admission: &NonVerdictAdmission) -> bool {
-    admission.added.is_empty() && admission.repaid.is_empty()
 }
 
 #[cfg(test)]

@@ -85,7 +85,7 @@ fn deploy_apply_leg_step(leg: DeployApplyLeg) -> String {
     }
     ApplyLegBrokerTree { revision: _ } => "approval-broker-tree"
     ApplyLegRetract { step: st, leg: _ } => st
-    ApplyLegDependency { dep: _ } => "dependency"
+    ApplyLegDependency { dep: d } => deploy_dependency_step(dep: d)
     ApplyLegDigestEnvFile { step: st, binary: _, env_name: _, dest: _, owner: _ } => st
     ApplyLegCredstoreCopy { step: st, source: _, dest: _, file_name: _ } => st
     ApplyLegAclGrant { step: st, grant: _ } => st
@@ -543,6 +543,20 @@ fn apply_staged_leg(step: String, dest: String, payload: String) -> DeployApplyL
   apply_install_file_leg(step: step, dest: dest, mode: gunbc.live_deploy.emit.install_file_shared_mode,
     owner: gunbc.live_deploy.release_locus.approval_broker_helper_root_principal, group: gunbc.live_deploy.release_locus.approval_broker_helper_root_principal,
     source: Payload { bytes: payload })
+}
+
+fn deploy_dependency_step(dep: gunbc.live_deploy.spec.DeploymentDependencyStep) -> String {
+  match dep.subject {
+    gunbc.live_deploy.spec.EnsuredPackage { package } => join(["dependency-", package as String], "")
+    gunbc.live_deploy.spec.EnsuredOwnershipMarker { marker: _ } => "dependency-ownership-marker"
+  }
+}
+
+fn deploy_dependency_fact(dep: gunbc.live_deploy.spec.DeploymentDependencyStep) -> gunbc.live_deploy.provisioned_host_fact.ProvisionedHostFact {
+  match dep.subject {
+    gunbc.live_deploy.spec.EnsuredPackage { package } => gunbc.live_deploy.provisioned_host_fact.HostPackageInstalled { package: package }
+    gunbc.live_deploy.spec.EnsuredOwnershipMarker { marker } => gunbc.live_deploy.provisioned_host_fact.HostFileHolds { path: marker.path, content: marker.content as String }
+  }
 }
 
 fn host_provision(fact: gunbc.live_deploy.provisioned_host_fact.ProvisionedHostFact, leg: DeployApplyLeg) -> DeployApplyLeg {
@@ -1322,7 +1336,7 @@ fn deploy_apply_effect_plan(effect: gunbc.membership_reconcile.MemberEffect<gunb
   match effect {
     gunbc.membership_reconcile.EffectAdd { to: step } =>
       match step {
-        gunbc.live_deploy.spec.Dependency { step: dep } => ApplyPlanReady { legs: [host_provision(fact: gunbc.live_deploy.provisioned_host_fact.HostMemberObservedUnconverged { member: gunbc.live_deploy.spec.ensured_subject_identity(subject: dep.subject) }, leg: ApplyLegDependency { dep: dep })] }
+        gunbc.live_deploy.spec.Dependency { step: dep } => ApplyPlanReady { legs: [host_provision(fact: deploy_dependency_fact(dep: dep), leg: ApplyLegDependency { dep: dep })] }
         gunbc.live_deploy.spec.ArtifactStep { step: art } =>
           match art.kind {
             gunbc.live_deploy.spec.UpsertOwned { kind: uk } => deploy_apply_upsert_plan(kind: uk, path: art.path, spec: spec, plan: plan, source_root: source_root)
@@ -1632,7 +1646,10 @@ fn deploy_artifact_closure_gate(spec: gunbc.live_deploy.spec.DeploymentSpec, pla
         gunbc.roadmap.roadmap_dashboard_instance.DashboardInstanceIdUnknown { instance_id: id } =>
           ApplyPlanRefused { step: "deploy-artifact-gate", reason: join(["live-deploy apply refused: no HostDashboardInstance for instance ", id, " -- the artifact-closure gate cannot resolve the roster to check its unit reads against the install legs"], "") }
         gunbc.roadmap.roadmap_dashboard_instance.DashboardInstanceForId { instance: instance } =>
-          let steps: std.types.List<gunbc.live_deploy.spec.DeploymentArtifactStep> = gunbc.live_deploy.spec.deployment_owned_steps(instance: instance, names: spec.names, holding: spec.role_singletons, lab_plan: spec.target.lab_plan)
+          let steps: std.types.List<gunbc.live_deploy.spec.DeploymentArtifactStep> = flat_map(spec.steps, s => match s {
+            gunbc.live_deploy.spec.ArtifactStep { step } => [step]
+            gunbc.live_deploy.spec.Dependency { step: _ } => []
+          })
           let rows: std.types.List<gunbc.live_deploy.deploy_artifact_closure.DeployReadRow> = gunbc.live_deploy.deploy_artifact_read_sets.deployment_artifact_read_rows(steps: steps, spec: spec, instance: instance, revision: gunbc.live_deploy.release_locus.RevisionBoundAtEmission { revision: plan.target.revision })
           match converger_kind_of(unit_label: "tree-sync", unit: gunbc.live_deploy.emit.live_deploy_tree_sync_unit_file_for_closure(spec: spec)) {
             ConvergerKindMissingUnitFile { unit: unit } =>
@@ -1716,5 +1733,77 @@ fn deploy_apply_membership_plan(spec: gunbc.live_deploy.spec.DeploymentSpec, pla
       spec: spec, plan: plan,
       result: deploy_apply_family_plans(spec: spec, effects: es, plan: plan, source_root: source_root, oidc_now: oidc_now),
     )
+  }
+}
+
+type InstallFileStanding
+  = InstallFileConverged
+  | InstallFileOwed
+  | InstallFileUnobservable { cause: String }
+
+fn deploy_apply_install_file_standing(reading: extdeps.filesystem.filesystem_io.FilesystemFileObservation, expected: String) -> InstallFileStanding {
+  match reading {
+    extdeps.filesystem.filesystem_io.FilesystemFileRead { path: _, content } => if content == expected { InstallFileConverged } else { InstallFileOwed }
+    extdeps.filesystem.filesystem_io.FilesystemFileAbsent(_) => InstallFileOwed
+    extdeps.filesystem.filesystem_io.FilesystemFileIndeterminate { cause } => InstallFileUnobservable { cause: cause }
+    extdeps.filesystem.filesystem_io.FilesystemFileObservationsDisagree { path: _, cause } => InstallFileUnobservable { cause: cause }
+    extdeps.filesystem.filesystem_io.FilesystemFileSubjectRefused { directory: _, name: _, cause } => InstallFileUnobservable { cause: cause }
+  }
+}
+
+fn deploy_apply_install_leg_standing(leg: DeployApplyLeg, observe: fn(String) -> extdeps.filesystem.filesystem_io.FilesystemFileObservation) -> InstallFileStanding? {
+  match leg {
+    ApplyLegInstallFile { step: _, command: _, dest, source } => match source {
+      Payload { bytes } => std.optional.Present { value: deploy_apply_install_file_standing(reading: observe(dest), expected: bytes) }
+      Staged { source: staged } => match observe(staged) {
+        extdeps.filesystem.filesystem_io.FilesystemFileRead { path: _, content } => std.optional.Present { value: deploy_apply_install_file_standing(reading: observe(dest), expected: content) }
+        _ => std.optional.Present { value: InstallFileUnobservable { cause: concat("the staged source cannot be read back: ", staged) } }
+      }
+    }
+    _ => std.optional.Absent
+  }
+}
+
+fn deploy_apply_leg_restarts(leg: DeployApplyLeg) -> Bool {
+  match leg {
+    ApplyLegSystemctl { step: _, action, unit: _ } => action != Enable
+    ApplyLegDiagnosedSystemctl { step: _, action, unit: _ } => action != Enable
+    ApplyLegCommand { step: _, command } => command == extdeps.sudo.elevation.sudo_elevate_command(command: extdeps.systemd.systemctl.systemctl_daemon_reload_argv())
+    _ => false
+  }
+}
+
+type DeployApplyOwedLegs
+  = ApplyLegsOwed { legs: std.types.List<DeployApplyLeg>, changed: Bool }
+  | ApplyLegsUnobservable { step: String, cause: String }
+
+type StandingLeg {
+  leg: DeployApplyLeg
+  standing: InstallFileStanding?
+}
+
+fn deploy_apply_owed_legs(
+  legs: std.types.List<DeployApplyLeg>,
+  observe: fn(String) -> extdeps.filesystem.filesystem_io.FilesystemFileObservation,
+  changed_before: Bool,
+) -> DeployApplyOwedLegs {
+  let read = map(legs, l => StandingLeg { leg: l, standing: deploy_apply_install_leg_standing(leg: l, observe: observe) })
+  let unobservable = flat_map(read, r => match r.standing {
+    std.optional.Present { value: InstallFileUnobservable { cause } } => [join([deploy_apply_leg_step(leg: r.leg), ": ", cause], "")]
+    _ => []
+  })
+  let owed_files = count(filter(read, r => r.standing == (std.optional.Present { value: InstallFileOwed })))
+  if count(unobservable) > 0 {
+    ApplyLegsUnobservable { step: "install-file-readback", cause: join(unobservable, "; ") }
+  } else {
+    let changed = changed_before || owed_files > 0
+    ApplyLegsOwed {
+      legs: flat_map(read, r => match r.standing {
+        std.optional.Present { value: InstallFileConverged } => []
+        std.optional.Present { value: _ } => [r.leg]
+        std.optional.Absent => if !changed && deploy_apply_leg_restarts(leg: r.leg) { [] } else { [r.leg] }
+      }),
+      changed: changed,
+    }
   }
 }

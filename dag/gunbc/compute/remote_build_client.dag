@@ -2850,7 +2850,7 @@ fn delivery_dispatch(run: DeliveryRun, state: DeliveryProgress) -> DeliveryProgr
   match gunbc.compute.delivery_demands.admitted_delivery(engine: state.engine, bindings: run.bindings, seats: count(run.placement.order)) {
     std.optional.Absent => state
     std.optional.Present { value: b } =>
-      match gunbc.compute.delivery_demands.delivery_value(engine: state.engine, id: b.source) {
+      match gunbc.compute.prerequisites.available(engine: state.engine, id: b.source) {
         std.optional.Present { value: gunbc.compute.delivery_demands.SourcePrepared { payload } } =>
           match run.placement.order |> filter(c => !any(state.active, j => j.host == c.host)) |> first {
             std.optional.Absent => state
@@ -2879,7 +2879,7 @@ fn delivery_drive(run: DeliveryRun, state: DeliveryProgress, polls: Int, overlap
 }
 
 fn delivery_results(run: DeliveryRun, engine: DeliveryEngine) -> std.types.List<RemoteBuildRequestResult> {
-  flat_map(run.bindings, b => match gunbc.compute.delivery_demands.delivery_value(engine: engine, id: b.delivery) {
+  flat_map(run.bindings, b => match gunbc.compute.prerequisites.available(engine: engine, id: b.delivery) {
     std.optional.Present { value: gunbc.compute.delivery_demands.RequestObserved { result } } => [result]
     _ => []
   })

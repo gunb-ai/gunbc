@@ -596,11 +596,6 @@ pub enum FixtureRenderRefusal {
         fixture_path: String,
         closure_modules: usize,
     },
-    /// A clean compile emitted no file at the read path.
-    ReadPathNotEmitted {
-        read_path: String,
-        emitted: Vec<String>,
-    },
     /// The closure authority refused to close the fixture's imported modules
     /// (`resolve_virtual_source_with_imports`), so there is no program to compile.
     ClosureUnresolvable { cause: String },
@@ -617,13 +612,6 @@ impl std::fmt::Display for FixtureRenderRefusal {
                 "render selection refused: none of the {closure_modules} compiled module(s) is \
                  declared in fixture source '{fixture_path}', so there is no fixture module to \
                  render (refused rather than rendering every module)"
-            ),
-            FixtureRenderRefusal::ReadPathNotEmitted { read_path, emitted } => write!(
-                f,
-                "read path '{read_path}' names no module of the compiled closure and no \
-                 crate-level file; the compile was clean and emitted {} file(s): {}",
-                emitted.len(),
-                emitted.join(", ")
             ),
             FixtureRenderRefusal::ClosureUnresolvable { cause } => {
                 write!(

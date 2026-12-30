@@ -122,8 +122,8 @@ fn run_members(
 ) -> Result<Vec<v1_compiler::cli_run::ClaimRouteMember>, String> {
     std::env::set_current_dir(workspace_root()).expect("enter workspace");
     let roots = v1_compiler::cli_run::witness_layer_roots();
-    v1_compiler::cli_run::run_claim_route(
-        &roots,
+    v1_compiler::cli_run::run_claims(
+        &v1_compiler::cli_run::DemandAcquisition::for_claims(&roots)?,
         &[v1_compiler::cli_run::ClaimSelectionScope {
             module_segments: package.split('.').map(|s| s.to_string()).collect(),
             beneath: true,

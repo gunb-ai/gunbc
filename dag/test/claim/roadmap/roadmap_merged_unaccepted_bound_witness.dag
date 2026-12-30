@@ -197,3 +197,39 @@ test fn the_same_start_one_step_past_accepted_work_is_appended() -> Bool {
 test fn a_start_of_a_piece_outside_the_active_results_is_refused_by_the_start_itself() -> Bool {
   test.claim.roadmap.roadmap_merged_unaccepted_bound_witness.refusal_of(items: test.claim.roadmap.roadmap_merged_unaccepted_bound_witness.items_for(accepted: true, with_root: false)) == "refused NotActive made-up-start"
 }
+
+test fn a_root_two_steps_above_the_piece_counts_as_reached() -> Bool {
+  let rows = [test.claim.roadmap.roadmap_merged_unaccepted_bound_witness.row(id: "start", state: "open", needs: []), test.claim.roadmap.roadmap_merged_unaccepted_bound_witness.row(id: "dep", state: "accepted", needs: ["start"]),
+    test.claim.roadmap.roadmap_merged_unaccepted_bound_witness.row(id: "root", state: "started", needs: ["dep"])]
+  count(gunbc.roadmap.piece_rules.blockers(rows: rows, roots: ["root"], id: "start", limit: 5)) == 0
+    && gunbc.roadmap.piece_rules.blockers(rows: rows, roots: ["nowhere"], id: "start", limit: 5) == ["NotActive", "start"]
+}
+
+test fn only_the_second_root_needs_the_piece_and_every_root_is_asked() -> Bool {
+  let rows = [test.claim.roadmap.roadmap_merged_unaccepted_bound_witness.row(id: "start", state: "open", needs: []), test.claim.roadmap.roadmap_merged_unaccepted_bound_witness.row(id: "r1", state: "started", needs: ["elsewhere"]),
+    test.claim.roadmap.roadmap_merged_unaccepted_bound_witness.row(id: "r2", state: "started", needs: ["start"]), test.claim.roadmap.roadmap_merged_unaccepted_bound_witness.row(id: "elsewhere", state: "accepted", needs: [])]
+  count(gunbc.roadmap.piece_rules.blockers(rows: rows, roots: ["r1", "r2"], id: "start", limit: 5)) == 0
+    && gunbc.roadmap.piece_rules.blockers(rows: rows, roots: ["r1"], id: "start", limit: 5) == ["NotActive", "start"]
+}
+
+test fn the_piece_itself_being_a_root_counts_as_reached() -> Bool {
+  let rows = [test.claim.roadmap.roadmap_merged_unaccepted_bound_witness.row(id: "start", state: "open", needs: []), test.claim.roadmap.roadmap_merged_unaccepted_bound_witness.row(id: "unrelated", state: "accepted", needs: [])]
+  count(gunbc.roadmap.piece_rules.blockers(rows: rows, roots: ["start"], id: "start", limit: 1)) == 0
+}
+
+test fn a_circle_in_needs_ends_and_answers() -> Bool {
+  let rows = [test.claim.roadmap.roadmap_merged_unaccepted_bound_witness.row(id: "start", state: "open", needs: []), test.claim.roadmap.roadmap_merged_unaccepted_bound_witness.row(id: "round", state: "accepted", needs: ["start", "ring"]),
+    test.claim.roadmap.roadmap_merged_unaccepted_bound_witness.row(id: "ring", state: "accepted", needs: ["round"])]
+  count(gunbc.roadmap.piece_rules.blockers(rows: rows, roots: ["ring"], id: "start", limit: 5)) == 0
+    && gunbc.roadmap.piece_rules.blockers(rows: rows, roots: ["nowhere"], id: "start", limit: 5) == ["NotActive", "start"]
+}
+
+test fn an_id_that_is_not_in_the_plan_still_says_not_in_plan() -> Bool {
+  let rows = [test.claim.roadmap.roadmap_merged_unaccepted_bound_witness.row(id: "start", state: "open", needs: [])]
+  gunbc.roadmap.piece_rules.blockers(rows: rows, roots: ["start"], id: "elsewhere", limit: 1) == ["NotInPlan", "elsewhere"]
+}
+
+test fn a_start_with_no_active_root_at_all_is_refused() -> Bool {
+  let rows = [test.claim.roadmap.roadmap_merged_unaccepted_bound_witness.row(id: "start", state: "open", needs: []), test.claim.roadmap.roadmap_merged_unaccepted_bound_witness.row(id: "anyone", state: "accepted", needs: [])]
+  gunbc.roadmap.piece_rules.blockers(rows: rows, roots: [], id: "start", limit: 1) == ["NotActive", "start"]
+}
