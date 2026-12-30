@@ -1288,11 +1288,6 @@ fn w_file_planted_in_store(steps: std.types.List<gunbc.compute.restricted_compil
 test fn the_remote_build_store_is_written_only_by_the_forced_command_account() -> Bool {
   let units = w_units(limits: gunbc.compute.restricted_compile_units.restricted_compile_limit_maximums())
   let hosts = gunbc.compute.remote_build_hosts.remote_build_restricted_compile_hosts()
-  let instance = gunbc.compute.remote_build_serving_identity.remote_build_serving_instance(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a)
-  let store = gunbc.resolved_program_store_root.resolved_program_store_root(serve_binary: instance.serve_binary) as String
-  let steps = w_restricted_plan_steps(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, units: units)
-  let owner = gunbc.fleet.fleet_posix_accounts.fleet_posix_restricted_compile_user.name as String
-  let with_bind = map(units, u => if u.name == gunbc.compute.restricted_compile_units.restricted_compile_service_template_name { gunbc.compute.restricted_compile_units.RestrictedCompileUnitText { name: u.name, text: concat(u.text, concat("\nBindPaths=", store)) } } else { u })
   count(hosts) > 0
     && all(hosts, h => w_store_has_one_writer(
       steps: w_restricted_plan_steps(host: h, units: units),
@@ -1300,6 +1295,16 @@ test fn the_remote_build_store_is_written_only_by_the_forced_command_account() -
       store: gunbc.resolved_program_store_root.resolved_program_store_root(serve_binary: gunbc.compute.remote_build_serving_identity.remote_build_serving_instance(host: h).serve_binary) as String,
       serve_binary: gunbc.compute.remote_build_serving_identity.remote_build_serving_instance(host: h).serve_binary as String,
     ))
+}
+
+test fn a_store_row_owned_by_another_account_a_planted_file_or_a_second_bind_is_not_one_writer() -> Bool {
+  let units = w_units(limits: gunbc.compute.restricted_compile_units.restricted_compile_limit_maximums())
+  let instance = gunbc.compute.remote_build_serving_identity.remote_build_serving_instance(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a)
+  let store = gunbc.resolved_program_store_root.resolved_program_store_root(serve_binary: instance.serve_binary) as String
+  let steps = w_restricted_plan_steps(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, units: units)
+  let owner = gunbc.fleet.fleet_posix_accounts.fleet_posix_restricted_compile_user.name as String
+  let with_bind = map(units, u => if u.name == gunbc.compute.restricted_compile_units.restricted_compile_service_template_name { gunbc.compute.restricted_compile_units.RestrictedCompileUnitText { name: u.name, text: concat(u.text, concat("\nBindPaths=", store)) } } else { u })
+  w_store_has_one_writer(steps: steps, units: units, store: store, serve_binary: instance.serve_binary as String)
     && !w_store_has_one_writer(steps: w_store_row_rewritten(steps: steps, store: store, owner: "root", owner_only: true), units: units, store: store, serve_binary: instance.serve_binary as String)
     && !w_store_has_one_writer(steps: w_store_row_rewritten(steps: steps, store: store, owner: owner, owner_only: false), units: units, store: store, serve_binary: instance.serve_binary as String)
     && !w_store_has_one_writer(steps: w_file_planted_in_store(steps: steps, store: store), units: units, store: store, serve_binary: instance.serve_binary as String)
