@@ -716,8 +716,6 @@ type FanGroupDutyHold {
 
 data operator_interim_fan_duty_holds: std.types.List<FanGroupDutyHold> = [
   FanGroupDutyHold { host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, cpu: std.optional.Present { value: std.measure.percent(count: 100) }, chassis: std.optional.Present { value: std.measure.percent(count: 100) } },
-  FanGroupDutyHold { host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, cpu: std.optional.Absent, chassis: std.optional.Present { value: std.measure.percent(count: 100) } },
-  FanGroupDutyHold { host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, cpu: std.optional.Absent, chassis: std.optional.Present { value: std.measure.percent(count: 100) } },
 ]
 
 fn held_group_duty(ceiling: std.measure.Percent, hold: std.measure.Percent?) -> std.measure.Percent? {
@@ -773,10 +771,23 @@ fn fan_group_duties_under(p: HostFanTierPolicy, holds: std.types.List<FanGroupDu
   }
 }
 
+fn duties_for_the_heat(p: HostFanTierPolicy, readings: std.types.List<gunbc.fleet.fleet_case_fan_heat.MemoryHeatReading>) -> FanGroupDuties? {
+  match ceiling_duty(ceiling: p.chassis) {
+    std.optional.Absent => fan_group_duties_under(p: p, holds: [])
+    std.optional.Present { value: quiet } => match gunbc.fleet.fleet_case_fan_heat.case_fan_duty_for_the_heat(host: p.host, quiet: quiet, readings: readings) {
+      std.optional.Absent => std.optional.Absent
+      std.optional.Present { value: duty } => fan_group_duties_under(p: p, holds: [FanGroupDutyHold { host: p.host, cpu: std.optional.Absent, chassis: std.optional.Present { value: duty } }])
+    }
+  }
+}
+
 fn host_fan_group_duties(host: product.host_identity.HostIdentity) -> FanGroupDuties? {
   match host_fan_tier_policy(host: host) {
     std.optional.Absent => std.optional.Absent
-    std.optional.Present { value: p } => fan_group_duties_under(p: p, holds: operator_interim_fan_duty_holds)
+    std.optional.Present { value: p } => match duty_hold_for(host: host, holds: operator_interim_fan_duty_holds) {
+      std.optional.Present { value: _ } => fan_group_duties_under(p: p, holds: operator_interim_fan_duty_holds)
+      std.optional.Absent => duties_for_the_heat(p: p, readings: gunbc.fleet.fleet_case_fan_heat.memory_heat_readings)
+    }
   }
 }
 

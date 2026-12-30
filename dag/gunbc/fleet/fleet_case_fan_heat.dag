@@ -1,0 +1,54 @@
+module gunbc.fleet.fleet_case_fan_heat
+
+
+type MemoryHeatReading {
+  host: product.host_identity.HostIdentity
+  warmest: std.measure.Celsius
+  case_fans_at: std.measure.Percent
+  read_on: std.types.NonEmptyStr
+  while_doing: std.types.NonEmptyStr
+  recorded_in: std.types.NonEmptyStr
+}
+
+data december_27_minutes: std.types.NonEmptyStr = "artifacts/host-observations/memory-heat-2026-12-27/readings.txt" as std.types.NonEmptyStr
+data december_17_census: std.types.NonEmptyStr = "artifacts/host-observations/fleet-memory-and-fan-census-2026-12-17/census.json" as std.types.NonEmptyStr
+data bobo_at_two_fan_speeds: std.types.NonEmptyStr = "artifacts/host-observations/bobo-case-fans-2026-12-30/readings.txt" as std.types.NonEmptyStr
+
+data memory_heat_readings: std.types.List<MemoryHeatReading> = [
+  MemoryHeatReading { host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, warmest: std.measure.celsius(count: 74), case_fans_at: std.measure.percent(count: 100), read_on: "2026-12-27", while_doing: "its normal work, 8 CI slots", recorded_in: december_27_minutes },
+  MemoryHeatReading { host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, warmest: std.measure.celsius(count: 89), case_fans_at: std.measure.percent(count: 100), read_on: "2026-12-27", while_doing: "its normal work, 15 CI slots", recorded_in: december_27_minutes },
+  MemoryHeatReading { host: gunbc.fleet.fleet_host_identity.operator_host_3598aa, warmest: std.measure.celsius(count: 66), case_fans_at: std.measure.percent(count: 79), read_on: "2026-12-17", while_doing: "a load average of 6.4", recorded_in: december_17_census },
+  MemoryHeatReading { host: gunbc.fleet.fleet_host_identity.operator_host_021171, warmest: std.measure.celsius(count: 77), case_fans_at: std.measure.percent(count: 46), read_on: "2026-12-17", while_doing: "one remote build", recorded_in: bobo_at_two_fan_speeds },
+  MemoryHeatReading { host: gunbc.fleet.fleet_host_identity.operator_host_33d28b, warmest: std.measure.celsius(count: 64), case_fans_at: std.measure.percent(count: 46), read_on: "2026-12-17", while_doing: "a load average of 2.1", recorded_in: december_17_census },
+  MemoryHeatReading { host: gunbc.fleet.fleet_host_identity.operator_host_c7692b, warmest: std.measure.celsius(count: 71), case_fans_at: std.measure.percent(count: 46), read_on: "2026-12-18", while_doing: "one build", recorded_in: december_27_minutes },
+]
+
+data memory_warmer_when_quiet: gunbc.fleet.power_rule_figures.RuleFigure<std.measure.CelsiusDelta> = gunbc.fleet.power_rule_figures.RuleFigure {
+  figure: std.measure.celsius_delta(count: 4),
+  taken_from: "the largest difference read at one module when bobo's case fans went from 46 to 100 % for five minutes under a build (artifacts/host-observations/bobo-case-fans-2026-12-30/readings.txt). An estimate for every other machine, and used whole for any speed above the quiet one" as std.types.NonEmptyStr,
+}
+
+fn memory_fan_figures() -> product.fleet_fan_policy.QuietFanFigures? {
+  match product.fleet_fan_policy.fleet_fan_trip_for(policy: product.fleet_fan_policy.fleet_fan_policy, role: product.fleet_fan_policy.DimmChannel, component_ceiling: std.optional.Absent) {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: limit } => std.optional.Present { value: product.fleet_fan_policy.QuietFanFigures {
+      limit: limit,
+      kept_free: std.measure.celsius_delta(count: gunbc.fleet.power_rule_figures.degrees_kept_free.figure),
+      warmer_when_quiet: memory_warmer_when_quiet.figure,
+    } }
+  }
+}
+
+fn case_fan_duty_for_the_heat(host: product.host_identity.HostIdentity, quiet: std.measure.Percent, readings: std.types.List<MemoryHeatReading>) -> std.measure.Percent? {
+  match filter(readings, r => product.host_identity.host_identity_eq(a: r.host, b: host)).first() {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: r } => match memory_fan_figures() {
+      std.optional.Absent => std.optional.Absent
+      std.optional.Present { value: figures } => std.optional.Present { value: product.fleet_fan_policy.quietest_comfortable_duty(
+        part: product.fleet_fan_policy.WarmestPart { warmest: r.warmest, fans_at: r.case_fans_at },
+        quiet: quiet,
+        figures: figures,
+      ) }
+    }
+  }
+}
