@@ -46,8 +46,9 @@ fn delivery_doc(commit: String) -> gunbc.roadmap.roadmap_event_log.PullRequestMe
 
 fn pull_of(number: Int, commit: String, merged: Int) -> gunbc.roadmap.piece_snapshot.Pull {
   let body = concat("Finishes: ", test.claim.roadmap.piece_recorder_decide_witness.piece.id as String)
+  let url = concat("https://github.com/gunb-ai/gunbc/pull/", to_string(value: number))
   gunbc.roadmap.piece_snapshot.Pull { number: number, head: test.claim.roadmap.piece_recorder_decide_witness.pr_head(),
-    body: body, url: "https://github.com/gunb-ai/gunbc/pull/18001", merged: merged, at: "2026-12-01T00:00:00Z",
+    body: body, url: url, merged: merged, at: "2026-12-01T00:00:00Z",
     commit: commit, exempt: "", names: gunbc.roadmap.piece_snapshot.piece_names(body: body),
     finishes: gunbc.roadmap.piece_snapshot.finish_names(body: body) }
 }
@@ -89,6 +90,14 @@ fn one_result(name: String) -> extdeps.languages.json.emit.JsonValue {
 
 fn two_reasons() -> std.types.List<String> {
   ["the merge does not carry the check", "the lease has no token"]
+}
+
+fn one_reason() -> std.types.List<String> {
+  ["the merge does not carry the check"]
+}
+
+fn blanks_behind_a_good_reason() -> std.types.List<String> {
+  ["the merge does not carry the check", "  "]
 }
 
 fn verdict_json(word: String, missing: std.types.List<String>, commit: String, digest: String) -> extdeps.languages.json.emit.JsonValue {
@@ -460,4 +469,35 @@ test fn a_cannot_tell_whose_only_reason_is_blanks_is_refused() -> Bool {
   let v = test.claim.roadmap.piece_recorder_decide_witness.good_verdict(word: "cannot_tell", missing: ["   "])
   test.claim.roadmap.piece_recorder_decide_witness.outcome_of(
     d: test.claim.roadmap.piece_recorder_decide_witness.asked(token: "t1", verdict_body: v, item: item)) == "verdict or missing list invalid"
+}
+
+test fn a_reject_with_one_valid_reason_is_recorded() -> Bool {
+  let item = test.claim.roadmap.piece_recorder_decide_witness.good_item()
+  let v = test.claim.roadmap.piece_recorder_decide_witness.good_verdict(word: "reject", missing: test.claim.roadmap.piece_recorder_decide_witness.one_reason())
+  let d = test.claim.roadmap.piece_recorder_decide_witness.asked(token: "t1", verdict_body: v, item: item)
+  test.claim.roadmap.piece_recorder_decide_witness.outcome_of(d: d) == "recorded piece_rejected"
+    && test.claim.roadmap.piece_recorder_decide_witness.records_one_whole(d: d, action: "piece_rejected", verdict_body: v, item: item)
+}
+
+test fn a_cannot_tell_with_one_valid_reason_is_recorded() -> Bool {
+  let item = test.claim.roadmap.piece_recorder_decide_witness.good_item()
+  let v = test.claim.roadmap.piece_recorder_decide_witness.good_verdict(word: "cannot_tell", missing: test.claim.roadmap.piece_recorder_decide_witness.one_reason())
+  let d = test.claim.roadmap.piece_recorder_decide_witness.asked(token: "t1", verdict_body: v, item: item)
+  test.claim.roadmap.piece_recorder_decide_witness.outcome_of(d: d) == "recorded piece_cannot_tell"
+    && test.claim.roadmap.piece_recorder_decide_witness.records_one_whole(d: d, action: "piece_cannot_tell", verdict_body: v, item: item)
+}
+
+test fn a_reject_with_a_good_first_reason_and_a_blank_second_is_refused() -> Bool {
+  let item = test.claim.roadmap.piece_recorder_decide_witness.good_item()
+  let v = test.claim.roadmap.piece_recorder_decide_witness.good_verdict(word: "reject", missing: test.claim.roadmap.piece_recorder_decide_witness.blanks_behind_a_good_reason())
+  test.claim.roadmap.piece_recorder_decide_witness.outcome_of(
+    d: test.claim.roadmap.piece_recorder_decide_witness.asked(token: "t1", verdict_body: v, item: item)) == "verdict or missing list invalid"
+}
+
+test fn a_verdict_while_no_pull_request_delivered_the_finished_merge_is_refused() -> Bool {
+  let item = test.claim.roadmap.piece_recorder_decide_witness.item_over(frozen: test.claim.roadmap.piece_recorder_decide_witness.piece,
+    merges: [test.claim.roadmap.piece_recorder_decide_witness.merge_commit()], expires: test.claim.roadmap.piece_recorder_decide_witness.good_expires())
+  let v = test.claim.roadmap.piece_recorder_decide_witness.good_verdict(word: "reject", missing: test.claim.roadmap.piece_recorder_decide_witness.two_reasons())
+  test.claim.roadmap.piece_recorder_decide_witness.outcome_of(d: test.claim.roadmap.piece_recorder_decide_witness.asked_with_pulls(token: "t1", verdict_body: v, item: item,
+    pulls: [])) == "invalid judging lease"
 }

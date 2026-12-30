@@ -126,3 +126,17 @@ test fn a_blank_required_test_name_refuses_acceptance() -> Bool {
   !test.claim.roadmap.roadmap_acceptance_review_witness.evidence(digest: "fixed", red: true, on_main: true, expires: 13, principal: "acceptor",
     tests: [""], results: [test.claim.roadmap.roadmap_acceptance_review_witness.result_of(name: "", red: true)])
 }
+
+test fn a_second_required_test_with_its_result_is_accepted() -> Bool {
+  test.claim.roadmap.roadmap_acceptance_review_witness.evidence(digest: "fixed", red: true, on_main: true, expires: 13, principal: "acceptor",
+    tests: ["proof", "second"], results: [
+      test.claim.roadmap.roadmap_acceptance_review_witness.result_of(name: "proof", red: true),
+      test.claim.roadmap.roadmap_acceptance_review_witness.result_of(name: "second", red: true)])
+}
+
+test fn a_wrong_second_test_name_with_matching_count_refuses_acceptance() -> Bool {
+  !test.claim.roadmap.roadmap_acceptance_review_witness.evidence(digest: "fixed", red: true, on_main: true, expires: 13, principal: "acceptor",
+    tests: ["proof", "second"], results: [
+      test.claim.roadmap.roadmap_acceptance_review_witness.result_of(name: "proof", red: true),
+      test.claim.roadmap.roadmap_acceptance_review_witness.result_of(name: "third", red: true)])
+}
