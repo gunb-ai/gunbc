@@ -490,3 +490,78 @@ test fn a_finished_partial_read_renders_its_counts_in_the_same_header() -> Bool 
   )
   string_contains(s: header, pattern: " pages_read=12 roster=partial observed_count=1200 authority_total=1290 ")
 }
+
+test fn a_listing_whose_second_page_repeats_its_own_cursor_keeps_both_pages() -> Bool {
+  let report = walk_evidence(scope: scope_with_id, pages: [
+    ScriptedPage { target: first_target, response: answered(stdout: ok(link: next_link, total: 2, runners: [runner_one_json])) },
+    ScriptedPage { target: page_two_url, response: answered(stdout: ok(link: next_link_to(url: page_two_url), total: 2, runners: [runner_two_json])) },
+  ])
+  match report.evidence {
+    gunbc.fleet.fleet_runner_connectivity.RosterObservedPartial { observed_on: _, registrations: regs, observed_count: _, authority_total: _ } =>
+      length(xs: regs) == 2
+        && starts_with(s: report.note, prefix: "the page fold refused before the listing closed: cursor_did_not_advance")
+    _ => false
+  }
+}
+
+test fn a_first_page_whose_cursor_was_already_demanded_keeps_that_page() -> Bool {
+  match extdeps.uri.uri_from_wire(url: page_two_url) {
+    Present { value: u } => {
+      let report = gunbc.fleet.organization_runner_roster_read.classify_roster_walk(
+        walk: gunbc.fleet.organization_runner_roster_read.roster_walk_pump(
+          listing: listing_of(scope: scope_with_id),
+          walk: gunbc.fleet.organization_runner_roster_read.OrganizationRunnerRosterWalk {
+            state: std.page_fold.page_fold_begin(
+              subject: extdeps.github.pagination.github_listing_subject(operation: "ListOrgSelfHostedRunners"),
+              bound: gunbc.fleet.organization_runner_roster_read.organization_runner_roster_page_bound,
+              first: std.page_fold.LinkNext { target: u }
+            ),
+            pages: [],
+            failure: none
+          },
+          respond: respond_from(pages: [
+            ScriptedPage { target: page_two_url, response: answered(stdout: ok(link: next_link_to(url: page_two_url), total: 1, runners: [runner_one_json])) },
+          ])
+        ),
+        observed_on: "2026-09-19" as std.types.NonEmptyStr
+      )
+      match report.evidence {
+        gunbc.fleet.fleet_runner_connectivity.RosterObservedPartial { observed_on: _, registrations: regs, observed_count: _, authority_total: _ } =>
+          length(xs: regs) == 1
+            && starts_with(s: report.note, prefix: "the page fold refused before the listing closed: cursor_did_not_advance")
+        _ => false
+      }
+    }
+    Absent => false
+  }
+}
+
+test fn a_single_closed_page_from_the_link_start_is_observed() -> Bool {
+  match extdeps.uri.uri_from_wire(url: page_two_url) {
+    Present { value: u } => {
+      let report = gunbc.fleet.organization_runner_roster_read.classify_roster_walk(
+        walk: gunbc.fleet.organization_runner_roster_read.roster_walk_pump(
+          listing: listing_of(scope: scope_with_id),
+          walk: gunbc.fleet.organization_runner_roster_read.OrganizationRunnerRosterWalk {
+            state: std.page_fold.page_fold_begin(
+              subject: extdeps.github.pagination.github_listing_subject(operation: "ListOrgSelfHostedRunners"),
+              bound: gunbc.fleet.organization_runner_roster_read.organization_runner_roster_page_bound,
+              first: std.page_fold.LinkNext { target: u }
+            ),
+            pages: [],
+            failure: none
+          },
+          respond: respond_from(pages: [
+            ScriptedPage { target: page_two_url, response: answered(stdout: ok(link: "", total: 1, runners: [runner_one_json])) },
+          ])
+        ),
+        observed_on: "2026-09-19" as std.types.NonEmptyStr
+      )
+      match report.evidence {
+        gunbc.fleet.fleet_runner_connectivity.RosterObserved { observed_on: _, registrations: regs } => length(xs: regs) == 1
+        _ => false
+      }
+    }
+    Absent => false
+  }
+}
