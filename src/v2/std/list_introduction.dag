@@ -28,6 +28,21 @@ fn lower_list_introduction_at(elements: std.types.List<v2.std.node.Node>, occurr
   )
 }
 
+fn list_introduction_head_edge(parent: v2.std.node.Node, edge: v2.std.node.Edge) -> Bool {
+  match list_introduction_elements_optional(node: parent) {
+    std.optional.Absent => false
+    std.optional.Present { value: _ } =>
+      if v2.std.node.is_positional(e: edge) {
+        match std.algebra.list_at_optional(xs: v2.std.node.positional_child_target_nodes(node: parent), index: 0) {
+          std.optional.Absent => false
+          std.optional.Present { value: head } => edge.target == head
+        }
+      } else {
+        false
+      }
+  }
+}
+
 fn list_introduction_elements_optional(node: v2.std.node.Node) -> std.optional.Optional<std.types.List<v2.std.node.Node>> {
   match node.kind {
     v2.std.node.ComputationNode { behavior: v2.std.node.Transform } =>

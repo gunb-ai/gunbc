@@ -7591,6 +7591,7 @@ type InferFactsEntryEdgeClass
   | DroppedByBindKey
   | DroppedByMarkedReferenceBody
   | DroppedByWherePredicateSet
+  | DroppedByListIntroductionHead
   | RecordedByJudgingEdge
 
 fn infer_facts_entry_edge_class(parent: v2.std.node.Node, edge: v2.std.node.Edge) -> v2.compiler.infer.InferFactsEntryEdgeClass {
@@ -7606,6 +7607,8 @@ fn infer_facts_entry_edge_class(parent: v2.std.node.Node, edge: v2.std.node.Edge
     v2.compiler.infer.DroppedByBindKey
   } else if v2.compiler.infer.infer_where_predicate_set_edge(parent: parent, edge: edge) {
     v2.compiler.infer.DroppedByWherePredicateSet
+  } else if v2.std.list_introduction.list_introduction_head_edge(parent: parent, edge: edge) {
+    v2.compiler.infer.DroppedByListIntroductionHead
   } else if v2.std.node.resolved_reference_body_kind(target: parent) != v2.std.node.NotMarkedReference {
     v2.compiler.infer.DroppedByMarkedReferenceBody
   } else {
@@ -7622,6 +7625,7 @@ fn infer_subtree_owes_facts_entries(parent: v2.std.node.Node, edge: v2.std.node.
     v2.compiler.infer.DroppedByBindKey => false
     v2.compiler.infer.DroppedByMarkedReferenceBody => false
     v2.compiler.infer.DroppedByWherePredicateSet => false
+    v2.compiler.infer.DroppedByListIntroductionHead => false
     v2.compiler.infer.RecordedByJudgingEdge => true
   }
 }
