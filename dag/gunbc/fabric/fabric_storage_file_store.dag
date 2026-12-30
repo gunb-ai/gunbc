@@ -45,11 +45,11 @@ fn fabric_store_open(members: std.types.List<std.types.NonEmptyStr>, instance: g
 fn fabric_store_area_standing(areas: FabricStoreAreas, entry_mode: extdeps.access.posix.FileMode?) -> FabricStoreStanding {
   let o = extdeps.filesystem.filesystem_io.Filesystem.List(path: areas.objects as String)
   if !o.success {
-    FabricStoreUnready { area: "objects", detail: join([areas.objects as String, " is not provisioned: ", o.error], "") }
+    gunbc.fabric.fabric_storage_file_store.FabricStoreUnready { area: "objects", detail: join([areas.objects as String, " could not be listed"], "") }
   } else {
     let h = extdeps.filesystem.filesystem_io.Filesystem.List(path: areas.heads as String)
     if !h.success {
-      FabricStoreUnready { area: "heads", detail: join([areas.heads as String, " is not provisioned: ", h.error], "") }
+      gunbc.fabric.fabric_storage_file_store.FabricStoreUnready { area: "heads", detail: join([areas.heads as String, " could not be listed"], "") }
     } else {
       FabricStoreReady { store: FabricStorageOperations { objects: areas.objects, heads: areas.heads, entry_mode: entry_mode } }
     }
@@ -94,7 +94,7 @@ fn fabric_storage_object_from_read(asked: std.fabric_storage.FabricObjectRef, ex
     extdeps.filesystem.filesystem_io.FilesystemExactPathUnreadable { path: _, kind: k, error: _ } =>
       std.fabric_storage.FabricObjectGetRefused { fault: fabric_storage_read_refused(detail: join(["object unreadable: ", extdeps.filesystem.filesystem_io.filesystem_failure_kind_name(kind: k)], "")) }
     extdeps.filesystem.filesystem_io.FilesystemExactPathKindUnrecognized { path: _, observed: o, error: _ } =>
-      std.fabric_storage.FabricObjectGetRefused { fault: fabric_storage_read_refused(detail: join(["object read failure kind unrecognized: ", o], "")) }
+      std.fabric_storage.FabricObjectGetRefused { fault: gunbc.fabric.fabric_storage_file_store.fabric_storage_read_refused(detail: "object read failure kind unrecognized") }
     extdeps.filesystem.filesystem_io.FilesystemExactPathRead { path: _, content: c } =>
       match std.fabric_storage.fabric_object_decode(preimage: c) {
         Absent => std.fabric_storage.FabricObjectGetRefused { fault: std.fabric_storage.FabricObjectCorrupt { object: asked, detail: "held bytes are not a fabric object" } }
@@ -130,7 +130,7 @@ fn fabric_storage_file_put(root: FabricStorageOperations, object: std.fabric_sto
     extdeps.filesystem.filesystem_io.FilesystemCreateRefused { path: _, kind: k, error: _ } =>
       std.fabric_storage.FabricPutRefused { fault: fabric_storage_publication_refused(detail: join(["object publication refused: ", extdeps.filesystem.filesystem_io.filesystem_failure_kind_name(kind: k)], "")) }
     extdeps.filesystem.filesystem_io.FilesystemCreateKindUnrecognized { path: _, observed: o, error: _ } =>
-      std.fabric_storage.FabricPutRefused { fault: fabric_storage_publication_refused(detail: join(["object publication failure kind unrecognized: ", o], "")) }
+      std.fabric_storage.FabricPutRefused { fault: gunbc.fabric.fabric_storage_file_store.fabric_storage_publication_refused(detail: "object publication failure kind unrecognized") }
   }
 }
 
@@ -151,7 +151,7 @@ fn fabric_storage_file_head(root: FabricStorageOperations, name: std.types.NonEm
             match std.fabric_storage.fabric_object_ref_of_wire(wire: v.value as String) {
               Present { value: o } => std.fabric_storage.FabricHeadObserved { reading: std.fabric_storage.FabricHeadAt { object: o, generation: v.generation } }
               Absent => std.fabric_storage.FabricHeadReadRefused {
-                fault: std.fabric_storage.FabricStoreRefused { cause: std.durable_compare_and_set.CasSlotObservationRefused { cause: std.durable_compare_and_set.CasUnreadableMalformed { detail: join(["head value is not an object ref: ", v.value as String], "") as std.types.NonEmptyStr } } }
+                fault: std.fabric_storage.FabricStoreRefused { cause: std.durable_compare_and_set.CasSlotObservationRefused { cause: std.durable_compare_and_set.CasUnreadableMalformed { detail: "head value is not an object ref" as std.types.NonEmptyStr } } }
               }
             }
         }

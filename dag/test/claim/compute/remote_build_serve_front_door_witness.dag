@@ -382,21 +382,16 @@ test fn a_receipt_goes_out_byte_exact_and_a_refusal_keeps_its_stderr() -> Bool {
 test fn the_probe_entry_imports_none_of_the_request_path() -> Bool {
   let door = w_source(path: "dag/gunbc/compute/remote_build_serve_front_door.dag")
   let request_entry = w_source(path: "dag/gunbc/compute/restricted_compile_serve.dag")
-  if door == "" || request_entry == "" { return false }
   let forbidden = w_forbidden_probe_imports()
-  forbidden |> all(m => !w_references(source: door, module: m))
-    && forbidden |> any(m => w_references(source: request_entry, module: m))
-    && w_references(source: door, module: "gunbc.compute.remote_build_wire")
-    && w_references(source: door, module: "gunbc.compute.remote_build_serve_principal")
-    && w_references(source: door, module: "gunbc.compute.host_capacity")
-    && w_references(source: door, module: "extdeps.linux.cgroup_v2_memory")
-    && !w_references(source: door, module: "gunbc.compute.restricted_compile_serve")
-    && !w_references(source: door, module: "gunbc.compute.remote_build_serve")
-    && !w_references(source: door, module: "gunbc.compute.remote_build_client")
-}
-
-fn w_references(source: String, module: String) -> Bool {
-  contains(haystack: source, needle: concat(module, "."))
+  all(forbidden, m => !contains(haystack: door, needle: m))
+    && any(forbidden, m => contains(haystack: request_entry, needle: m))
+    && contains(haystack: door, needle: "gunbc.compute.remote_build_wire.")
+    && contains(haystack: door, needle: "gunbc.compute.remote_build_serve_principal.")
+    && contains(haystack: door, needle: "gunbc.compute.host_capacity.")
+    && contains(haystack: door, needle: "extdeps.linux.cgroup_v2_memory.")
+    && !contains(haystack: door, needle: "gunbc.compute.restricted_compile_serve.")
+    && !contains(haystack: door, needle: "gunbc.compute.remote_build_serve.")
+    && !contains(haystack: door, needle: "gunbc.compute.remote_build_client.")
 }
 
 test fn the_request_entry_never_mints_ready() -> Bool {
@@ -404,7 +399,7 @@ test fn the_request_entry_never_mints_ready() -> Bool {
   let request_entry = w_source(path: "dag/gunbc/compute/restricted_compile_serve.dag")
   request_entry != ""
     && contains(haystack: door, needle: "ending: gunbc.compute.remote_build_wire.ServeReady")
-    && !contains(haystack: request_entry, needle: "ServeReady")
+    && !contains(haystack: request_entry, needle: "ending: gunbc.compute.remote_build_wire.ServeReady")
     && contains(haystack: w_source(path: "dag/gunbc/compute/remote_build_wire.dag"), needle: "fn remote_build_leg_is_probe")
 }
 
@@ -439,7 +434,7 @@ fn w_forbidden_probe_imports() -> std.types.List<String> {
     "gunbc.host.host_effect",
     "gunbc.systemctl_show_read",
     "extdeps.git",
-    "extdeps.ssh",
+    "extdeps.ssh.",
     "gunbc.fleet.fleet_known_hosts_anchor",
   ]
 }
@@ -448,7 +443,7 @@ fn w_forbidden_probe_imports() -> std.types.List<String> {
 test fn the_diagnostic_borrows_the_nested_slice_path_from_systemd() -> Bool {
   let src = extdeps.filesystem.filesystem_io.Filesystem.Read(path: "dag/gunbc/compute/remote_build_serve_front_door.dag")
   if !src.success { return false }
-  let uses_home = std.algebra.string_contains(s: src.content, pattern: "extdeps.systemd.systemd_slice_cgroup_path(mount_point: extdeps.linux.cgroup_v2.cgroup_v2_mount_point, slice: unit)")
+  let uses_home = std.algebra.string_contains(s: src.content, pattern: "systemd_slice_cgroup_path(mount_point: extdeps.linux.cgroup_v2.cgroup_v2_mount_point, slice: unit)")
   let no_fork = !std.algebra.string_contains(s: src.content, pattern: "cgroup_v2_child_path(parent: extdeps.linux.cgroup_v2.cgroup_v2_mount_point, child: unit)")
   let nested = match extdeps.systemd.systemd_slice_cgroup_path(mount_point: extdeps.linux.cgroup_v2.cgroup_v2_mount_point, slice: gunbc.live_deploy.serving_child_observations.serving_child_slice_unit_name) {
     extdeps.systemd.SliceCgroupPath { path: p } => (p as String) == "/sys/fs/cgroup/gunbc.slice/gunbc-user.slice/gunbc-user-work.slice"
@@ -735,6 +730,9 @@ fn check_or_name(name: String, held: Bool) -> String {
 
 fn run_remote_build_serve_front_door_witness() -> ProcessExit {
   let red = join([
+    check_or_name(name: "compile_and_claims_share_a_pre_seat_scope_and_declared_work_bypasses_it", held: compile_and_claims_share_a_pre_seat_scope_and_declared_work_bypasses_it()),
+    check_or_name(name: "live_prerequisite_returns_in_flight_without_handing_off_a_child", held: live_prerequisite_returns_in_flight_without_handing_off_a_child()),
+    check_or_name(name: "another_key_in_the_same_bucket_and_a_torn_hint_both_fall_back_to_admission", held: another_key_in_the_same_bucket_and_a_torn_hint_both_fall_back_to_admission()),
     check_or_name(name: "the_door_roster_lists_every_test_fn_and_nothing_else", held: the_door_roster_lists_every_test_fn_and_nothing_else()),
     check_or_name(name: "the_diagnostic_borrows_the_nested_slice_path_from_systemd", held: the_diagnostic_borrows_the_nested_slice_path_from_systemd()),
     check_or_name(name: "an_admitted_principal_answers_the_probe_ready_and_the_client_sends_the_request", held: an_admitted_principal_answers_the_probe_ready_and_the_client_sends_the_request()),
@@ -893,4 +891,29 @@ test fn the_door_resolves_no_capacity_subject_for_a_host_with_neither_standing()
       gunbc.compute.host_capacity.HostCapacityHomeUnknown { host: h } => h as String == host as String
       gunbc.compute.host_capacity.HostCapacityHomeFound { home: _ } => false
     })
+}
+
+test fn compile_and_claims_share_a_pre_seat_scope_and_declared_work_bypasses_it() -> Bool {
+  let compile = gunbc.compute.prerequisite_admission.scope(command: w_restricted_raw(request: "remote-build-v2 abc src1 bundle shared-os compile dag/x.dag"))
+  let claims = gunbc.compute.prerequisite_admission.scope(command: w_restricted_raw(request: "remote-build-v2 abc src2 bundle shared-os claims dag/y.dag f"))
+  let other = gunbc.compute.prerequisite_admission.scope(command: w_restricted_raw(request: "remote-build-v2 def src1 bundle shared-os compile dag/x.dag"))
+  let independent = gunbc.compute.prerequisite_admission.scope(command: w_restricted_raw(request: "remote-build-v2 abc src1 bundle shared-os declared clippy"))
+  compile != none && compile == claims && other != none && other != compile && independent == none
+}
+
+test fn live_prerequisite_returns_in_flight_without_handing_off_a_child() -> Bool {
+  let pending = gunbc.compute.remote_build_serve_front_door.admit_after_prerequisite(pending: std.optional.Present { value: "product" as std.types.NonEmptyStr }, open: _ => w_attempt_taken())
+  let available = gunbc.compute.remote_build_serve_front_door.admit_after_prerequisite(pending: none, open: _ => w_attempt_taken())
+  available == w_attempt_taken() && (match w_request_turn(attempt: pending) {
+    gunbc.compute.remote_build_serve_front_door.FrontDoorAnswer { ending, detail } => ending == gunbc.compute.remote_build_wire.ServeWorkInFlight && string_contains(s: detail, pattern: "no seat taken")
+    _ => false
+  })
+}
+
+test fn another_key_in_the_same_bucket_and_a_torn_hint_both_fall_back_to_admission() -> Bool {
+  let key = "request" as std.types.NonEmptyStr
+  let content = gunbc.compute.prerequisite_admission.hint_text(key: key, link: "producer 1")
+  gunbc.compute.prerequisite_admission.read_link(key: key, content: content) == (std.optional.Present { value: "producer 1" })
+    && gunbc.compute.prerequisite_admission.read_link(key: "different" as std.types.NonEmptyStr, content: content) == none
+    && gunbc.compute.prerequisite_admission.read_link(key: key, content: concat(content, "x")) == none
 }

@@ -428,10 +428,22 @@ test fn a_full_door_whose_setup_check_fails_is_excluded_and_never_waited_on_as_f
   let full = gunbc.compute.remote_build_serve_front_door.DoorNotAdmitted { refusal: gunbc.compute.remote_build_serve_front_door.DoorPoolFull { held: 8, seats: 8 } }
   let below = gunbc.compute.remote_build_serve_front_door.DoorNotAdmitted { refusal: gunbc.compute.remote_build_serve_front_door.DoorHostBelowFloor }
   let in_flight = gunbc.compute.remote_build_serve_front_door.DoorNotAdmitted { refusal: gunbc.compute.remote_build_serve_front_door.DoorAttemptInFlight { reference: "attempt-1" as std.types.NonEmptyStr } }
+  let prerequisite = gunbc.compute.remote_build_serve_front_door.DoorNotAdmitted { refusal: gunbc.compute.remote_build_serve_front_door.DoorPrerequisiteInFlight { product: "producer-1" as std.types.NonEmptyStr } }
   w_answer_of(s: w_surveyed_through_the_door_standing(host: host, admission: full, setup: failing)) == "setup-check-fails"
     && w_answer_of(s: w_surveyed_through_the_door_standing(host: host, admission: below, setup: failing)) == "setup-check-fails"
     && w_answer_of(s: w_surveyed_through_the_door_standing(host: host, admission: full, setup: healthy)) == "capacity-full"
     && w_answer_of(s: w_surveyed_through_the_door_standing(host: host, admission: in_flight, setup: failing)) == "work-in-flight"
+    && w_in_flight_without_setup_standing(s: w_surveyed_through_the_door_standing(host: host, admission: prerequisite, setup: failing))
+}
+
+fn w_in_flight_without_setup_standing(s: gunbc.compute.remote_build_placement.RemoteBuildSurveyed) -> Bool {
+  match s {
+    gunbc.compute.remote_build_placement.SurveyedAnswered { attempt } => match attempt.answer {
+      gunbc.compute.remote_build.HostWorkInFlight { receipt } => !std.algebra.string_contains(s: receipt, pattern: gunbc.compute.remote_build_wire.remote_build_setup_standing_word as String)
+      _ => false
+    }
+    gunbc.compute.remote_build_placement.SurveyedReady { ready: _ } => false
+  }
 }
 
 data w_malformed_standing_lines: std.types.List<String> = [

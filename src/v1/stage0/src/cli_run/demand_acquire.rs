@@ -1140,7 +1140,7 @@ fn close_over_layout(
 }
 
 /// Layout answers and parse work live for one invocation. Each entry still resolves in its own closure.
-pub(crate) struct DemandAcquisition {
+pub struct DemandAcquisition {
     source_roots: Vec<String>,
     duplicates: CustomRootDuplicate,
     population: CustomRootPopulation,
@@ -1196,7 +1196,7 @@ impl DemandAcquisition {
         Self::new(roots, duplicates, CustomRootPopulation::Modules)
     }
 
-    pub(crate) fn for_claims(roots: &[String]) -> Result<Self, String> {
+    pub fn for_claims(roots: &[String]) -> Result<Self, String> {
         Self::new(
             &super::claim_route_admitted_roots(roots)?,
             CustomRootDuplicate::Refuse,
@@ -1295,19 +1295,6 @@ impl DemandAcquisition {
 
     pub(crate) fn source_roots(&self) -> &[String] {
         &self.source_roots
-    }
-
-    pub(super) fn read_fixture_module(&self, module: &str) -> LayoutReadAnswer {
-        let fresh = !self.reads.borrow().contains_key(module);
-        let source = self.read(module)?;
-        if fresh {
-            if let Some(source) = &source {
-                use std::sync::atomic::Ordering::Relaxed;
-                super::CENSUS_COST_DISK_READS.fetch_add(1, Relaxed);
-                super::CENSUS_COST_DISK_READ_BYTES.fetch_add(source.content.len() as u64, Relaxed);
-            }
-        }
-        Ok(source)
     }
 
     fn build_demand_acquired_index(

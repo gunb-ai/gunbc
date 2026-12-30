@@ -111,25 +111,58 @@ fn certified_rows_of(elements: std.types.List<extdeps.languages.json.emit.JsonVa
 
 type WithdrawnRecordReading = WithdrawnRecordAbsent | WithdrawnRecordUnreadable { cause: String } | WithdrawnRecordForeign { key: String } | WithdrawnRecordOurs { record: WithdrawnRecord }
 
-fn read_withdrawn_record(host: String, expected_key: String) -> WithdrawnRecordReading {
-  match gunbc.filesystem_file_observe.filesystem_file_observation_of_path(path: runner_host_withdraw_record_path(host: host)) {
-    extdeps.filesystem.filesystem_io.FilesystemFileAbsent(_) => WithdrawnRecordAbsent
-    extdeps.filesystem.filesystem_io.FilesystemFileRead { path: _, content: c } => withdrawn_record_of_text(text: c, expected_key: expected_key)
-    extdeps.filesystem.filesystem_io.FilesystemFileIndeterminate { cause: c } => WithdrawnRecordUnreadable { cause: c }
-    extdeps.filesystem.filesystem_io.FilesystemFileObservationsDisagree { path: _, cause: c } => WithdrawnRecordUnreadable { cause: c }
-    extdeps.filesystem.filesystem_io.FilesystemFileSubjectRefused { directory: _, name: _, cause: c } => WithdrawnRecordUnreadable { cause: c }
+data withdrawn_record_scope: gunbc.file_access.FileTreeScope = gunbc.file_access.FileTreeScope { root_path: gunbc.fleet.fleet_converge_state_path.fleet_converge_state_root }
+
+fn withdrawn_record_leg(target: gunbc.fleet.fleet_known_hosts_anchor.SshTarget, context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext, kind: gunbc.fleet.fleet_known_hosts_anchor.FleetLegKind, argv: std.types.List<String>, leg: String) -> gunbc.live_deploy.member_observe.Leg {
+  gunbc.live_deploy.member_observe.remote_leg(
+    transport: gunbc.host.host_effect.FleetSsh { kind: kind, target: target, context: context },
+    argv: gunbc.typed_remote_file_write.remote_file_privileged_argv(privilege: gunbc.typed_remote_file_write.RemoteFileViaNonInteractiveSudo, argv: argv),
+    leg: leg,
+  )
+}
+
+fn withdrawn_record_presence_over(target: gunbc.fleet.fleet_known_hosts_anchor.SshTarget, context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext, host: String) -> gunbc.live_deploy.member_observe.EntryPresence {
+  gunbc.live_deploy.member_observe.entry_presence(
+    arm: gunbc.live_deploy.member_observe.observation_arm_elevated_listing(transport: gunbc.host.host_effect.FleetSsh { kind: gunbc.fleet.fleet_known_hosts_anchor.ProbeLeg, target: target, context: context }),
+    path: runner_host_withdraw_record_path(host: host) as String,
+  )
+}
+
+fn read_withdrawn_record_over(target: gunbc.fleet.fleet_known_hosts_anchor.SshTarget, context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext, host: String) -> WithdrawnRecordReading {
+  match withdrawn_record_presence_over(target: target, context: context, host: host) {
+    gunbc.live_deploy.member_observe.EntryAbsent => WithdrawnRecordAbsent
+    gunbc.live_deploy.member_observe.EntryPresenceIndeterminate { cause: c } => WithdrawnRecordUnreadable { cause: c }
+    gunbc.live_deploy.member_observe.EntryPresent =>
+      match withdrawn_record_leg(target: target, context: context, kind: gunbc.fleet.fleet_known_hosts_anchor.ProbeLeg, argv: extdeps.exec.command.argv_words(command: extdeps.tools.gnu_coreutils.cat_command(path: runner_host_withdraw_record_path(host: host) as String)), leg: "withdrawn record read") {
+        gunbc.live_deploy.member_observe.LegOut { stdout: text } => withdrawn_record_of_text(text: text, expected_key: runner_host_withdraw_identity(host: host))
+        gunbc.live_deploy.member_observe.LegRefused { cause: c } => WithdrawnRecordUnreadable { cause: c }
+      }
   }
 }
 
-fn write_withdrawn_record(host: String, r: WithdrawnRecord) -> Bool {
-  extdeps.filesystem.filesystem_io.Filesystem.Write(path: runner_host_withdraw_record_path(host: host), content: runner_host_withdraw_record_text(r: r)).success
+fn write_withdrawn_record_over(target: gunbc.fleet.fleet_known_hosts_anchor.SshTarget, context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext, host: String, r: WithdrawnRecord) -> std.types.NonEmptyStr? {
+  match gunbc.typed_remote_file_write.converge_typed_remote_file(
+    target: target,
+    context: context,
+    admission: gunbc.typed_remote_file_write.typed_remote_file_write_seal(path: runner_host_withdraw_record_path(host: host) as std.types.FilePath, content: runner_host_withdraw_record_text(r: r), allowed_scope: withdrawn_record_scope),
+    mode: gunbc.typed_remote_file_write.RemoteFileModeOwnerReadWriteWorldRead,
+    privilege: gunbc.typed_remote_file_write.RemoteFileViaNonInteractiveSudo,
+    validation: gunbc.typed_remote_file_write.NoValidation,
+  ) {
+    gunbc.typed_remote_file_write.TypedRemoteFileConverged { converged: _ } => std.optional.Absent
+    gunbc.typed_remote_file_write.TypedRemoteFileConvergenceRefused { step: st, reason: why } => std.optional.Present { value: join([st, ": ", why], "") as std.types.NonEmptyStr }
+  }
 }
 
-fn clear_withdrawn_record(host: String) -> Bool {
-  match gunbc.filesystem_file_observe.filesystem_file_observation_of_path(path: runner_host_withdraw_record_path(host: host)) {
-    extdeps.filesystem.filesystem_io.FilesystemFileAbsent(_) => true
-    extdeps.filesystem.filesystem_io.FilesystemFileRead { path: _, content: _ } => extdeps.filesystem.filesystem_io.Filesystem.Delete(path: runner_host_withdraw_record_path(host: host)).success
-    _ => false
+fn clear_withdrawn_record_over(target: gunbc.fleet.fleet_known_hosts_anchor.SshTarget, context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext, host: String) -> Bool {
+  match withdrawn_record_presence_over(target: target, context: context, host: host) {
+    gunbc.live_deploy.member_observe.EntryAbsent => true
+    gunbc.live_deploy.member_observe.EntryPresenceIndeterminate { cause: _ } => false
+    gunbc.live_deploy.member_observe.EntryPresent =>
+      match withdrawn_record_leg(target: target, context: context, kind: gunbc.fleet.fleet_known_hosts_anchor.ActuationLeg, argv: ["rm", "-f", "--", runner_host_withdraw_record_path(host: host) as String], leg: "withdrawn record removal") {
+        gunbc.live_deploy.member_observe.LegOut { stdout: _ } => true
+        gunbc.live_deploy.member_observe.LegRefused { cause: _ } => false
+      }
   }
 }
 
@@ -166,7 +199,7 @@ fn host_slots_all_masked_and_inactive_over(target: gunbc.fleet.fleet_known_hosts
 }
 
 fn runner_host_withdraw_observe_line_for(host: String, target: gunbc.fleet.fleet_known_hosts_anchor.SshTarget, context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext, units: std.types.List<std.types.NonEmptyStr>) -> String {
-  let record = read_withdrawn_record(host: host, expected_key: runner_host_withdraw_identity(host: host))
+  let record = read_withdrawn_record_over(target: target, context: context, host: host)
   match record {
     WithdrawnRecordAbsent => ""
     _ => runner_host_withdraw_record_observe_line(record: record, masked_ok: host_slots_all_masked_and_inactive_over(target: target, context: context, units: units))
@@ -179,8 +212,8 @@ type RunnerHostWithdrawalStanding
   | HostWithdrawalUnreadable { cause: String }
   | HostWithdrawalRecordForeign { key: String }
 
-fn runner_host_withdrawal_standing(host: String) -> RunnerHostWithdrawalStanding {
-  match read_withdrawn_record(host: host, expected_key: runner_host_withdraw_identity(host: host)) {
+fn runner_host_withdrawal_standing_over(target: gunbc.fleet.fleet_known_hosts_anchor.SshTarget, context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext, host: String) -> RunnerHostWithdrawalStanding {
+  match read_withdrawn_record_over(target: target, context: context, host: host) {
     WithdrawnRecordAbsent => HostNotWithdrawn
     WithdrawnRecordOurs { record: r } => HostWithdrawalHeld { at: r.at }
     WithdrawnRecordUnreadable { cause: c } => HostWithdrawalUnreadable { cause: c }

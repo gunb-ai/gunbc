@@ -65,13 +65,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 
 pub fn build_module_path_index(source_roots: &[String]) -> HashMap<String, String> {
-    // STEP 0 (census cost): a hit still deep-clones the corpus index; count the materialization.
-    crate::cli_run::CENSUS_COST_INDEX_CLONES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    with_module_path_index(source_roots, |index| {
-        crate::cli_run::CENSUS_COST_INDEX_CLONED_ENTRIES
-            .fetch_add(index.len() as u64, std::sync::atomic::Ordering::Relaxed);
-        index.clone()
-    })
+    with_module_path_index(source_roots, Clone::clone)
 }
 
 /// THE CACHED MODULE-PATH INDEX, BORROWED. A keyed question -- is this module declared, where does
@@ -2205,17 +2199,6 @@ pub(crate) enum TypedModuleClass {
 }
 
 impl TypedModuleClass {
-    pub(crate) const ALL: [TypedModuleClass; 8] = [
-        TypedModuleClass::TypeEnv,
-        TypedModuleClass::TypeEnvCache,
-        TypedModuleClass::FuncEnv,
-        TypedModuleClass::Interface,
-        TypedModuleClass::ModuleItemRegistry,
-        TypedModuleClass::Items,
-        TypedModuleClass::ModuleNodes,
-        TypedModuleClass::OccurrenceTransport,
-    ];
-
     pub(crate) fn name(self) -> &'static str {
         match self {
             TypedModuleClass::TypeEnv => "type_env",

@@ -11,7 +11,7 @@ fn label_count(labels: std.types.List<String>) -> Int {
   length(xs: filter(labels, l => l == gunbc.runner.runner_registration_labels.gunbc_user_session_label))
 }
 
-fn receipt_bytes_probed_at(host: String, probed_at: String, enable_linger: String, linger: String, bus: String) -> String {
+fn receipt_bytes_probed_at(host: product.host_identity.HostIdentity, probed_at: String, enable_linger: String, linger: String, bus: String) -> String {
   join(
     [
       "context_receipt: agent accepted\n",
@@ -34,12 +34,12 @@ fn receipt_probe_instant() -> String {
   "2026-10-28T00:00:00Z"
 }
 
-fn receipt_bytes(host: String, enable_linger: String, linger: String, bus: String) -> String {
-  receipt_bytes_probed_at(host: host, probed_at: receipt_probe_instant(), enable_linger: enable_linger, linger: linger, bus: bus)
+fn receipt_bytes(host: product.host_identity.HostIdentity, enable_linger: String, linger: String, bus: String) -> String {
+  test.claim.runner.runner_user_session_label_witness.receipt_bytes_probed_at(host: host, probed_at: test.claim.runner.runner_user_session_label_witness.receipt_probe_instant(), enable_linger: enable_linger, linger: linger, bus: bus)
 }
 
 fn srv4_holding_bytes() -> String {
-  receipt_bytes(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230 as String, enable_linger: "ok", linger: "yes", bus: "answered")
+  test.claim.runner.runner_user_session_label_witness.receipt_bytes(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, enable_linger: "ok", linger: "yes", bus: "answered")
 }
 
 fn srv4_holding_input() -> gunbc.runner.runner_user_session_receipt.RunnerUserSessionReceiptInput {
@@ -66,17 +66,18 @@ test fn the_grant_states_who_holds_the_label_and_why_the_others_do_not() -> Bool
           gunbc.runner.runner_registration_labels.RunnerUserSessionRosteredUnconverged { host: forged, cause: why } =>
             (forged as String) == (gunbc.fleet.fleet_host_identity.operator_host_dc8318 as String)
               && std.algebra.string_contains(s: why as String, pattern: "no converge receipt")
-              && match gunbc.runner.runner_registration_labels.runner_user_session_grant_of_roster(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, roster: concat(gunbc.runner.runner_host_deploy.runner_job_user_session_hosts, [gunbc.fleet.fleet_host_identity.operator_host_dc8318]), receipt: gunbc.runner.runner_user_session_receipt.runner_user_session_receipt_input_of_text(text: "not a receipt at all", read_at: receipt_probe_instant())) {
+              && match gunbc.runner.runner_registration_labels.runner_user_session_grant_of_roster(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, roster: concat(gunbc.runner.runner_host_deploy.runner_job_user_session_hosts, [gunbc.fleet.fleet_host_identity.operator_host_dc8318]), receipt: gunbc.runner.runner_user_session_receipt.runner_user_session_receipt_input_of_text(text: "not a receipt at all", read_at: test.claim.runner.runner_user_session_label_witness.receipt_probe_instant())) {
                 gunbc.runner.runner_registration_labels.RunnerUserSessionRosteredUnconverged { host: _, cause: garbage } =>
-                  std.algebra.string_contains(s: garbage as String, pattern: "did not parse")
-                  && match gunbc.runner.runner_registration_labels.runner_user_session_grant_of_roster(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, roster: concat(gunbc.runner.runner_host_deploy.runner_job_user_session_hosts, [gunbc.fleet.fleet_host_identity.operator_host_dc8318]), receipt: gunbc.runner.runner_user_session_receipt.runner_user_session_receipt_input_of_text(text: receipt_bytes(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318 as String, enable_linger: "ok", linger: "yes", bus: "not-answered cause=Connection refused"), read_at: receipt_probe_instant())) {
+                  std.algebra.string_contains(s: garbage as String, pattern: "not readable as a receipt document")
+                    && std.algebra.string_contains(s: garbage as String, pattern: "the converge receipt carries no 'runner_user_session_converge host=' header line")
+                  && match gunbc.runner.runner_registration_labels.runner_user_session_grant_of_roster(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, roster: concat(gunbc.runner.runner_host_deploy.runner_job_user_session_hosts, [gunbc.fleet.fleet_host_identity.operator_host_dc8318]), receipt: gunbc.runner.runner_user_session_receipt.runner_user_session_receipt_input_of_text(text: test.claim.runner.runner_user_session_label_witness.receipt_bytes(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, enable_linger: "ok", linger: "yes", bus: "not-answered cause=Connection refused"), read_at: test.claim.runner.runner_user_session_label_witness.receipt_probe_instant())) {
                     gunbc.runner.runner_registration_labels.RunnerUserSessionRosteredUnconverged { host: _, cause: dead_bus } =>
                       std.algebra.string_contains(s: dead_bus as String, pattern: "did not hold")
                         && std.algebra.string_contains(s: dead_bus as String, pattern: "user manager")
-                        && match gunbc.runner.runner_registration_labels.runner_user_session_grant_of_roster(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, roster: gunbc.runner.runner_host_deploy.runner_job_user_session_hosts, receipt: gunbc.runner.runner_user_session_receipt.runner_user_session_receipt_input_of_text(text: receipt_bytes(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318 as String, enable_linger: "ok", linger: "yes", bus: "answered"), read_at: receipt_probe_instant())) {
+                        && match gunbc.runner.runner_registration_labels.runner_user_session_grant_of_roster(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, roster: gunbc.runner.runner_host_deploy.runner_job_user_session_hosts, receipt: gunbc.runner.runner_user_session_receipt.runner_user_session_receipt_input_of_text(text: test.claim.runner.runner_user_session_label_witness.receipt_bytes(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, enable_linger: "ok", linger: "yes", bus: "answered"), read_at: test.claim.runner.runner_user_session_label_witness.receipt_probe_instant())) {
                           gunbc.runner.runner_registration_labels.RunnerUserSessionRosteredUnconverged { host: _, cause: wrong_host } =>
                             std.algebra.string_contains(s: wrong_host as String, pattern: "another host")
-                            && match gunbc.runner.runner_registration_labels.runner_user_session_grant_of_roster(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, roster: [], receipt: srv4_holding_input()) {
+                            && match gunbc.runner.runner_registration_labels.runner_user_session_grant_of_roster(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, roster: [], receipt: test.claim.runner.runner_user_session_label_witness.srv4_holding_input()) {
                               gunbc.runner.runner_registration_labels.RunnerUserSessionReceiptedUnrostered { host: stranded } =>
                                 (stranded as String) == (gunbc.fleet.fleet_host_identity.operator_host_ab7230 as String)
                                 && match gunbc.runner.runner_registration_labels.runner_user_session_grant_of_roster(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, roster: gunbc.runner.runner_host_deploy.runner_job_user_session_hosts, receipt: gunbc.runner.runner_user_session_receipt.ReceiptAbsent) {
@@ -120,37 +121,39 @@ test fn the_grant_states_who_holds_the_label_and_why_the_others_do_not() -> Bool
 }
 
 test fn the_parser_reads_the_document_and_refuses_to_guess() -> Bool {
-  match gunbc.runner.runner_user_session_receipt.parse_runner_user_session_converge_receipt(text: srv4_holding_bytes()) {
-    std.optional.Present { value: r } =>
-      r.host == (gunbc.fleet.fleet_host_identity.operator_host_ab7230 as String)
+  match gunbc.runner.runner_user_session_receipt.parse_runner_user_session_converge_receipt(text: test.claim.runner.runner_user_session_label_witness.srv4_holding_bytes()) {
+    gunbc.runner.runner_user_session_receipt.ConvergeReceiptSupplied { receipt: r } =>
+      r.host == gunbc.fleet.fleet_host_identity.operator_host_ab7230
         && match r.enable_linger { gunbc.runner.runner_user_session_receipt.UserSessionLingerEnableOk => true  gunbc.runner.runner_user_session_receipt.UserSessionLingerEnableFailed { cause: _ } => false }
         && match r.linger { extdeps.systemd.loginctl.LoginctlLingerEnabled => true  extdeps.systemd.loginctl.LoginctlLingerDisabled => false  extdeps.systemd.loginctl.LoginctlLingerUnread { cause: _ } => false }
         && match r.bus { gunbc.runner.runner_user_session_receipt.UserSessionAnswered => true  gunbc.runner.runner_user_session_receipt.UserSessionNotAnswered { cause: _ } => false }
         && match gunbc.runner.runner_user_session_receipt.runner_user_session_converge_receipt_failure(receipt: r) { std.optional.Absent => true  std.optional.Present { value: _ } => false }
         && match gunbc.runner.runner_user_session_receipt.parse_runner_user_session_converge_receipt(text: "runner_user_session_converge host=srv4 job_user=ghrunner probed_at=x\nenable_linger=ok\n") {
-          std.optional.Absent =>
-            match gunbc.runner.runner_user_session_receipt.parse_runner_user_session_converge_receipt(text: "runner_user_session_converge host= job_user=ghrunner\nenable_linger=ok\nlinger=yes\nuser_manager=answered\n") {
-              std.optional.Absent =>
-                match gunbc.runner.runner_user_session_receipt.parse_runner_user_session_converge_receipt(text: receipt_bytes(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230 as String, enable_linger: "ssh: connect failed", linger: "yes", bus: "answered")) {
-                  std.optional.Present { value: f } =>
+          gunbc.runner.runner_user_session_receipt.ConvergeReceiptRefused { cause: gunbc.runner.runner_user_session_receipt.LingerLineAbsent } =>
+            match gunbc.runner.runner_user_session_receipt.parse_runner_user_session_converge_receipt(text: "runner_user_session_converge host= job_user=ghrunner probed_at=x\nenable_linger=ok\nlinger=yes\nuser_manager=answered\n") {
+              gunbc.runner.runner_user_session_receipt.ConvergeReceiptRefused { cause: gunbc.runner.runner_user_session_receipt.HostIdentityUnresolved { refusal: gunbc.hostname_allocation.ObservedHostUnnamed { observed: "" } } } =>
+                match gunbc.runner.runner_user_session_receipt.parse_runner_user_session_converge_receipt(text: test.claim.runner.runner_user_session_label_witness.receipt_bytes(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, enable_linger: "ssh: connect failed", linger: "yes", bus: "answered")) {
+                  gunbc.runner.runner_user_session_receipt.ConvergeReceiptSupplied { receipt: f } =>
                     match f.enable_linger { gunbc.runner.runner_user_session_receipt.UserSessionLingerEnableOk => false  gunbc.runner.runner_user_session_receipt.UserSessionLingerEnableFailed { cause: c } => std.algebra.string_contains(s: c, pattern: "ssh") }
                     && match gunbc.runner.runner_user_session_receipt.runner_user_session_converge_receipt_failure(receipt: f) {
                       std.optional.Present { value: located } => std.algebra.string_contains(s: located, pattern: "enable-linger")
                       std.optional.Absent => false
                     }
-                  std.optional.Absent => false
+                  gunbc.runner.runner_user_session_receipt.ConvergeReceiptRefused { cause: _ } => false
                 }
-              std.optional.Present { value: _ } => false
+              gunbc.runner.runner_user_session_receipt.ConvergeReceiptSupplied { receipt: _ } => false
+              gunbc.runner.runner_user_session_receipt.ConvergeReceiptRefused { cause: _ } => false
             }
-          std.optional.Present { value: _ } => false
+          gunbc.runner.runner_user_session_receipt.ConvergeReceiptSupplied { receipt: _ } => false
+          gunbc.runner.runner_user_session_receipt.ConvergeReceiptRefused { cause: _ } => false
         }
-    std.optional.Absent => false
+    gunbc.runner.runner_user_session_receipt.ConvergeReceiptRefused { cause: _ } => false
   }
 }
 
 test fn a_document_stating_a_field_twice_does_not_parse_to_the_first() -> Bool {
-  (match gunbc.runner.runner_user_session_receipt.parse_runner_user_session_converge_receipt(text: srv4_holding_bytes()) { std.optional.Present { value: _ } => true  std.optional.Absent => false })
-    && (match gunbc.runner.runner_user_session_receipt.parse_runner_user_session_converge_receipt(text: concat(srv4_holding_bytes(), "linger=no\n")) { std.optional.Absent => true  std.optional.Present { value: _ } => false })
+  (match gunbc.runner.runner_user_session_receipt.parse_runner_user_session_converge_receipt(text: test.claim.runner.runner_user_session_label_witness.srv4_holding_bytes()) { gunbc.runner.runner_user_session_receipt.ConvergeReceiptSupplied { receipt: _ } => true  gunbc.runner.runner_user_session_receipt.ConvergeReceiptRefused { cause: _ } => false })
+    && (match gunbc.runner.runner_user_session_receipt.parse_runner_user_session_converge_receipt(text: concat(test.claim.runner.runner_user_session_label_witness.srv4_holding_bytes(), "linger=no\n")) { gunbc.runner.runner_user_session_receipt.ConvergeReceiptRefused { cause: gunbc.runner.runner_user_session_receipt.LingerLineRepeated } => true  gunbc.runner.runner_user_session_receipt.ConvergeReceiptSupplied { receipt: _ } => false  gunbc.runner.runner_user_session_receipt.ConvergeReceiptRefused { cause: _ } => false })
 }
 
 test fn the_consumer_reads_this_spec() -> Bool {
@@ -173,10 +176,10 @@ test fn the_consumer_reads_this_spec() -> Bool {
 }
 
 test fn the_parser_keeps_the_instant_and_the_grant_ages_it() -> Bool {
-  match gunbc.runner.runner_user_session_receipt.parse_runner_user_session_converge_receipt(text: receipt_bytes_probed_at(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230 as String, probed_at: "2026-09-01T00:00:00Z", enable_linger: "ok", linger: "yes", bus: "answered")) {
-    std.optional.Present { value: r } =>
+  match gunbc.runner.runner_user_session_receipt.parse_runner_user_session_converge_receipt(text: test.claim.runner.runner_user_session_label_witness.receipt_bytes_probed_at(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, probed_at: "2026-09-01T00:00:00Z", enable_linger: "ok", linger: "yes", bus: "answered")) {
+    gunbc.runner.runner_user_session_receipt.ConvergeReceiptSupplied { receipt: r } =>
       r.probed_at == "2026-09-01T00:00:00Z"
-        && match gunbc.runner.runner_user_session_receipt.runner_user_session_converge_receipt_staleness(receipt: r, read_at: receipt_probe_instant()) {
+        && match gunbc.runner.runner_user_session_receipt.runner_user_session_converge_receipt_staleness(receipt: r, read_at: test.claim.runner.runner_user_session_label_witness.receipt_probe_instant()) {
           std.optional.Present { value: why } => std.algebra.string_contains(s: why, pattern: "older than")
             && match gunbc.runner.runner_user_session_receipt.runner_user_session_converge_receipt_staleness(receipt: r, read_at: "2026-09-02T00:00:00Z") {
               std.optional.Absent =>
@@ -192,21 +195,21 @@ test fn the_parser_keeps_the_instant_and_the_grant_ages_it() -> Bool {
             }
           std.optional.Absent => false
         }
-    std.optional.Absent => false
+    gunbc.runner.runner_user_session_receipt.ConvergeReceiptRefused { cause: _ } => false
   }
 }
 
 test fn the_grant_refuses_a_stale_undatable_or_skewed_receipt() -> Bool {
-  match gunbc.runner.runner_registration_labels.runner_user_session_grant_of_roster(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, roster: gunbc.runner.runner_host_deploy.runner_job_user_session_hosts, receipt: gunbc.runner.runner_user_session_receipt.runner_user_session_receipt_input_of_text(text: receipt_bytes_probed_at(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230 as String, probed_at: "2026-09-01T00:00:00Z", enable_linger: "ok", linger: "yes", bus: "answered"), read_at: receipt_probe_instant())) {
+  match gunbc.runner.runner_registration_labels.runner_user_session_grant_of_roster(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, roster: gunbc.runner.runner_host_deploy.runner_job_user_session_hosts, receipt: gunbc.runner.runner_user_session_receipt.runner_user_session_receipt_input_of_text(text: test.claim.runner.runner_user_session_label_witness.receipt_bytes_probed_at(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, probed_at: "2026-09-01T00:00:00Z", enable_linger: "ok", linger: "yes", bus: "answered"), read_at: test.claim.runner.runner_user_session_label_witness.receipt_probe_instant())) {
     gunbc.runner.runner_registration_labels.RunnerUserSessionRosteredUnconverged { host: _, cause: stale } =>
       std.algebra.string_contains(s: stale as String, pattern: "older than")
-        && match gunbc.runner.runner_registration_labels.runner_user_session_grant_of_roster(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, roster: gunbc.runner.runner_host_deploy.runner_job_user_session_hosts, receipt: gunbc.runner.runner_user_session_receipt.runner_user_session_receipt_input_of_text(text: receipt_bytes_probed_at(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230 as String, probed_at: "clock-unreadable", enable_linger: "ok", linger: "yes", bus: "answered"), read_at: receipt_probe_instant())) {
+        && match gunbc.runner.runner_registration_labels.runner_user_session_grant_of_roster(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, roster: gunbc.runner.runner_host_deploy.runner_job_user_session_hosts, receipt: gunbc.runner.runner_user_session_receipt.runner_user_session_receipt_input_of_text(text: test.claim.runner.runner_user_session_label_witness.receipt_bytes_probed_at(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, probed_at: "clock-unreadable", enable_linger: "ok", linger: "yes", bus: "answered"), read_at: test.claim.runner.runner_user_session_label_witness.receipt_probe_instant())) {
           gunbc.runner.runner_registration_labels.RunnerUserSessionRosteredUnconverged { host: _, cause: undatable } =>
             std.algebra.string_contains(s: undatable as String, pattern: "canonical")
-            && match gunbc.runner.runner_registration_labels.runner_user_session_grant_of_roster(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, roster: gunbc.runner.runner_host_deploy.runner_job_user_session_hosts, receipt: gunbc.runner.runner_user_session_receipt.runner_user_session_receipt_input_of_text(text: receipt_bytes_probed_at(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230 as String, probed_at: "2026-10-29T00:00:00Z", enable_linger: "ok", linger: "yes", bus: "answered"), read_at: receipt_probe_instant())) {
+            && match gunbc.runner.runner_registration_labels.runner_user_session_grant_of_roster(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, roster: gunbc.runner.runner_host_deploy.runner_job_user_session_hosts, receipt: gunbc.runner.runner_user_session_receipt.runner_user_session_receipt_input_of_text(text: test.claim.runner.runner_user_session_label_witness.receipt_bytes_probed_at(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, probed_at: "2026-10-29T00:00:00Z", enable_linger: "ok", linger: "yes", bus: "answered"), read_at: test.claim.runner.runner_user_session_label_witness.receipt_probe_instant())) {
               gunbc.runner.runner_registration_labels.RunnerUserSessionRosteredUnconverged { host: _, cause: skew } =>
                 std.algebra.string_contains(s: skew as String, pattern: "after the instant")
-                && match gunbc.runner.runner_registration_labels.runner_user_session_grant_of_roster(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, roster: gunbc.runner.runner_host_deploy.runner_job_user_session_hosts, receipt: gunbc.runner.runner_user_session_receipt.runner_user_session_receipt_input_of_text(text: srv4_holding_bytes(), read_at: "clock-unreadable")) {
+                && match gunbc.runner.runner_registration_labels.runner_user_session_grant_of_roster(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, roster: gunbc.runner.runner_host_deploy.runner_job_user_session_hosts, receipt: gunbc.runner.runner_user_session_receipt.runner_user_session_receipt_input_of_text(text: test.claim.runner.runner_user_session_label_witness.srv4_holding_bytes(), read_at: "clock-unreadable")) {
                   gunbc.runner.runner_registration_labels.RunnerUserSessionRosteredUnconverged { host: _, cause: blind_read } =>
                     std.algebra.string_contains(s: blind_read as String, pattern: "canonical")
                   gunbc.runner.runner_registration_labels.RunnerUserSessionGranted { receipt: _ } => false
@@ -227,7 +230,7 @@ test fn the_grant_refuses_a_stale_undatable_or_skewed_receipt() -> Bool {
   }
 }
 
-fn enable_readings_match(a: UserSessionLingerEnable, b: UserSessionLingerEnable) -> Bool {
+fn enable_readings_match(a: gunbc.runner.runner_user_session_receipt.UserSessionLingerEnable, b: gunbc.runner.runner_user_session_receipt.UserSessionLingerEnable) -> Bool {
   match a {
     gunbc.runner.runner_user_session_receipt.UserSessionLingerEnableOk => match b {
       gunbc.runner.runner_user_session_receipt.UserSessionLingerEnableOk => true
@@ -240,7 +243,7 @@ fn enable_readings_match(a: UserSessionLingerEnable, b: UserSessionLingerEnable)
   }
 }
 
-fn linger_readings_match(a: LoginctlLingerReading, b: LoginctlLingerReading) -> Bool {
+fn linger_readings_match(a: extdeps.systemd.loginctl.LoginctlLingerReading, b: extdeps.systemd.loginctl.LoginctlLingerReading) -> Bool {
   match a {
     extdeps.systemd.loginctl.LoginctlLingerEnabled => match b {
       extdeps.systemd.loginctl.LoginctlLingerEnabled => true
@@ -260,7 +263,7 @@ fn linger_readings_match(a: LoginctlLingerReading, b: LoginctlLingerReading) -> 
   }
 }
 
-fn bus_answers_match(a: UserSessionAnswer, b: UserSessionAnswer) -> Bool {
+fn bus_answers_match(a: gunbc.runner.runner_user_session_receipt.UserSessionAnswer, b: gunbc.runner.runner_user_session_receipt.UserSessionAnswer) -> Bool {
   match a {
     gunbc.runner.runner_user_session_receipt.UserSessionAnswered => match b {
       gunbc.runner.runner_user_session_receipt.UserSessionAnswered => true
@@ -283,53 +286,53 @@ fn receipts_match(a: gunbc.runner.runner_user_session_receipt.RunnerUserSessionC
 
 test fn the_document_round_trips_through_the_shared_vocabulary() -> Bool {
   let holding = gunbc.runner.runner_user_session_receipt.RunnerUserSessionConvergeReceipt {
-    host: gunbc.fleet.fleet_host_identity.operator_host_ab7230 as String,
-    probed_at: receipt_probe_instant(),
+    host: gunbc.fleet.fleet_host_identity.operator_host_ab7230,
+    probed_at: test.claim.runner.runner_user_session_label_witness.receipt_probe_instant(),
     enable_linger: gunbc.runner.runner_user_session_receipt.UserSessionLingerEnableOk,
     linger: extdeps.systemd.loginctl.LoginctlLingerEnabled,
     bus: gunbc.runner.runner_user_session_receipt.UserSessionAnswered,
   }
   let stale = gunbc.runner.runner_user_session_receipt.RunnerUserSessionConvergeReceipt {
-    host: gunbc.fleet.fleet_host_identity.operator_host_ab7230 as String,
+    host: gunbc.fleet.fleet_host_identity.operator_host_ab7230,
     probed_at: "2026-09-01T00:00:00Z",
     enable_linger: gunbc.runner.runner_user_session_receipt.UserSessionLingerEnableOk,
     linger: extdeps.systemd.loginctl.LoginctlLingerEnabled,
     bus: gunbc.runner.runner_user_session_receipt.UserSessionAnswered,
   }
   let failed = gunbc.runner.runner_user_session_receipt.RunnerUserSessionConvergeReceipt {
-    host: gunbc.fleet.fleet_host_identity.operator_host_ab7230 as String,
-    probed_at: receipt_probe_instant(),
+    host: gunbc.fleet.fleet_host_identity.operator_host_ab7230,
+    probed_at: test.claim.runner.runner_user_session_label_witness.receipt_probe_instant(),
     enable_linger: gunbc.runner.runner_user_session_receipt.UserSessionLingerEnableFailed { cause: "ssh: connect to host timed out" },
     linger: extdeps.systemd.loginctl.LoginctlLingerUnread { cause: "the transport refused: no agent" },
     bus: gunbc.runner.runner_user_session_receipt.UserSessionNotAnswered { cause: "Connection refused" },
   }
-  header_line_is_the_document_head()
+  test.claim.runner.runner_user_session_label_witness.header_line_is_the_document_head()
     && match gunbc.runner.runner_user_session_receipt.parse_runner_user_session_converge_receipt(text: gunbc.runner.runner_user_session_receipt.runner_user_session_converge_receipt_document_text(receipt: holding, job_user: "ghrunner")) {
-      std.optional.Present { value: r } =>
-        receipts_match(a: r, b: holding)
+      gunbc.runner.runner_user_session_receipt.ConvergeReceiptSupplied { receipt: r } =>
+        test.claim.runner.runner_user_session_label_witness.receipts_match(a: r, b: holding)
         && match gunbc.runner.runner_user_session_receipt.parse_runner_user_session_converge_receipt(text: gunbc.runner.runner_user_session_receipt.runner_user_session_converge_receipt_document_text(receipt: stale, job_user: "ghrunner")) {
-          std.optional.Present { value: s } =>
-            receipts_match(a: s, b: stale)
+          gunbc.runner.runner_user_session_receipt.ConvergeReceiptSupplied { receipt: s } =>
+            test.claim.runner.runner_user_session_label_witness.receipts_match(a: s, b: stale)
             && s.probed_at == "2026-09-01T00:00:00Z"
             && match gunbc.runner.runner_user_session_receipt.parse_runner_user_session_converge_receipt(text: gunbc.runner.runner_user_session_receipt.runner_user_session_converge_receipt_document_text(receipt: failed, job_user: "ghrunner")) {
-              std.optional.Present { value: f } =>
-                receipts_match(a: f, b: failed)
+              gunbc.runner.runner_user_session_receipt.ConvergeReceiptSupplied { receipt: f } =>
+                test.claim.runner.runner_user_session_label_witness.receipts_match(a: f, b: failed)
                 && match f.linger {
                   extdeps.systemd.loginctl.LoginctlLingerUnread { cause: c } => c == "the transport refused: no agent"
                   extdeps.systemd.loginctl.LoginctlLingerEnabled => false
                   extdeps.systemd.loginctl.LoginctlLingerDisabled => false
                 }
-              std.optional.Absent => false
+              gunbc.runner.runner_user_session_receipt.ConvergeReceiptRefused { cause: _ } => false
             }
-          std.optional.Absent => false
+          gunbc.runner.runner_user_session_receipt.ConvergeReceiptRefused { cause: _ } => false
         }
-      std.optional.Absent => false
+      gunbc.runner.runner_user_session_receipt.ConvergeReceiptRefused { cause: _ } => false
     }
 }
 
 fn header_line_is_the_document_head() -> Bool {
   gunbc.runner.runner_user_session_receipt.runner_user_session_receipt_header_line(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230 as String, job_user: "ghrunner", probed_at: "2026-10-28T00:00:00Z")
-    == "runner_user_session_converge host=srv4 job_user=ghrunner probed_at=2026-10-28T00:00:00Z"
+    == "runner_user_session_converge host=host-ab7230 job_user=ghrunner probed_at=2026-10-28T00:00:00Z"
 }
 
 test fn the_wiring_frontier_is_dissolved_and_its_red_remains() -> Bool {
@@ -371,12 +374,12 @@ test fn declared_labels_and_an_absent_receipt_advertise_the_label_to_nobody() ->
 }
 
 test fn the_evidence_entry_grants_the_label_exactly_once_and_only_to_a_rostered_host() -> Bool {
-  match gunbc.runner.runner_registration_labels.runner_evidence_gated_registration_labels(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, receipt: srv4_holding_input()) {
+  match gunbc.runner.runner_registration_labels.runner_evidence_gated_registration_labels(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, receipt: test.claim.runner.runner_user_session_label_witness.srv4_holding_input()) {
     gunbc.runner.runner_registration_labels.RegistrationLabelsResolved { labels: srv4 } =>
-      has_label(labels: srv4) && label_count(labels: srv4) == 1
-        && match gunbc.runner.runner_registration_labels.runner_evidence_gated_registration_labels(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, receipt: gunbc.runner.runner_user_session_receipt.runner_user_session_receipt_input_of_text(text: receipt_bytes(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318 as String, enable_linger: "ok", linger: "yes", bus: "answered"), read_at: receipt_probe_instant())) {
+      test.claim.runner.runner_user_session_label_witness.has_label(labels: srv4) && test.claim.runner.runner_user_session_label_witness.label_count(labels: srv4) == 1
+        && match gunbc.runner.runner_registration_labels.runner_evidence_gated_registration_labels(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, receipt: gunbc.runner.runner_user_session_receipt.runner_user_session_receipt_input_of_text(text: test.claim.runner.runner_user_session_label_witness.receipt_bytes(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, enable_linger: "ok", linger: "yes", bus: "answered"), read_at: test.claim.runner.runner_user_session_label_witness.receipt_probe_instant())) {
           gunbc.runner.runner_registration_labels.RegistrationLabelsResolved { labels: srv1 } =>
-            !has_label(labels: srv1)
+            !test.claim.runner.runner_user_session_label_witness.has_label(labels: srv1)
               && match gunbc.runner.runner_registration_labels.runner_registration_labels_of_class(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, class_labels: [gunbc.runner.runner_registration_labels.gunbc_user_session_label]) {
                 gunbc.runner.runner_registration_labels.RegistrationLabelsResolved { labels: forged_class } => !has_label(labels: forged_class)
                 gunbc.runner.runner_registration_labels.RegistrationLabelsRefused { host: _, cause: _ } => false
@@ -447,6 +450,21 @@ fn unjudged(verdict: gunbc.runner.runner_registration_labels.RegistrationLabelsC
   }
 }
 
+test fn the_slot_readback_carries_the_parsers_own_sentence_for_an_unreadable_receipt() -> Bool {
+  match gunbc.runner.runner_registration_labels.runner_expected_slot_registration_labels(
+    slot: test.claim.runner.runner_user_session_label_witness.srv4_ci_slot(),
+    receipt: gunbc.runner.runner_user_session_receipt.runner_user_session_receipt_input_of_text(
+      text: "not a receipt at all",
+      read_at: test.claim.runner.runner_user_session_label_witness.receipt_probe_instant(),
+    ),
+  ) {
+    gunbc.runner.runner_registration_labels.RegistrationLabelsRefused { host: _, cause: c } =>
+      std.algebra.string_contains(s: c as String, pattern: "the converge receipt read failed, so whether this host's registration should carry the user-session label is undecided and the readback judges nothing")
+        && std.algebra.string_contains(s: c as String, pattern: "the converge receipt carries no 'runner_user_session_converge host=' header line")
+    gunbc.runner.runner_registration_labels.RegistrationLabelsResolved { labels: _ } => false
+  }
+}
+
 test fn the_consumer_selector_is_satisfied_by_the_evidence_and_by_nothing_else() -> Bool {
   match gunbc.runner.runner_spec_from_offer.runner_spec_from_offer(offer: gunbc.ci.ci_fleet.srv4_offer) {
     extdeps.github.actions.SelfHosted { labels: platform } =>
@@ -454,7 +472,7 @@ test fn the_consumer_selector_is_satisfied_by_the_evidence_and_by_nothing_else()
         gunbc.runner.runner_registration_labels.RegistrationLabelsResolved { labels: srv4_backed } =>
           match gunbc.runner.runner_registration_labels.runner_declared_registration_labels(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230) {
             gunbc.runner.runner_registration_labels.RegistrationLabelsResolved { labels: srv4_bare } =>
-              match gunbc.runner.runner_registration_labels.runner_evidence_gated_registration_labels(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, receipt: gunbc.runner.runner_user_session_receipt.runner_user_session_receipt_input_of_text(text: receipt_bytes(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318 as String, enable_linger: "ok", linger: "yes", bus: "answered"), read_at: receipt_probe_instant())) {
+              match gunbc.runner.runner_registration_labels.runner_evidence_gated_registration_labels(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, receipt: gunbc.runner.runner_user_session_receipt.runner_user_session_receipt_input_of_text(text: test.claim.runner.runner_user_session_label_witness.receipt_bytes(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, enable_linger: "ok", linger: "yes", bus: "answered"), read_at: test.claim.runner.runner_user_session_label_witness.receipt_probe_instant())) {
                 gunbc.runner.runner_registration_labels.RegistrationLabelsResolved { labels: srv1_backed } => {
                   let selector = concat(platform, [gunbc.runner.runner_registration_labels.gunbc_user_session_label])
                   gunbc.runner.runner_slot_allocation.runner_labels_satisfy_selector(held: srv4_backed, selector: selector)
@@ -517,7 +535,7 @@ test fn no_successful_run_for_this_mode_and_host_refuses() -> Bool {
     mode: gunbc.runner.runner_user_session_receipt.runner_user_session_converge_mode_wire,
     host: gunbc.fleet.fleet_host_identity.operator_host_ab7230 as String,
   ) {
-    gunbc.fleet.fleet_converge_producer_run.ProducerRunNone { cause: c } => std.algebra.string_contains(s: c, pattern: "srv4") && std.algebra.string_contains(s: c, pattern: gunbc.fleet.fleet_converge_workflow.fleet_converge_workflow_mode_wire(mode: gunbc.fleet.fleet_converge_workflow.RunnerUserSessionConverge))
+    gunbc.fleet.fleet_converge_producer_run.ProducerRunNone { cause: c } => std.algebra.string_contains(s: c, pattern: "host-ab7230") && std.algebra.string_contains(s: c, pattern: gunbc.fleet.fleet_converge_workflow.fleet_converge_workflow_mode_wire(mode: gunbc.fleet.fleet_converge_workflow.RunnerUserSessionConverge))
     gunbc.fleet.fleet_converge_producer_run.ProducerRunSelected { run: _, attempt: _, created_at: _ } => false
   }
 }
@@ -536,7 +554,7 @@ test fn the_newest_run_is_read_and_a_stale_newest_receipt_refuses() -> Bool {
         && match gunbc.runner.runner_registration_labels.runner_user_session_grant_of_roster(
           host: gunbc.fleet.fleet_host_identity.operator_host_ab7230,
           roster: gunbc.runner.runner_host_deploy.runner_job_user_session_hosts,
-          receipt: gunbc.runner.runner_user_session_receipt.runner_user_session_receipt_input_of_text(text: receipt_bytes_probed_at(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230 as String, probed_at: "2026-09-01T00:00:00Z", enable_linger: "ok", linger: "yes", bus: "answered"), read_at: receipt_probe_instant()),
+          receipt: gunbc.runner.runner_user_session_receipt.runner_user_session_receipt_input_of_text(text: test.claim.runner.runner_user_session_label_witness.receipt_bytes_probed_at(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, probed_at: "2026-09-01T00:00:00Z", enable_linger: "ok", linger: "yes", bus: "answered"), read_at: test.claim.runner.runner_user_session_label_witness.receipt_probe_instant()),
         ) {
           gunbc.runner.runner_registration_labels.RunnerUserSessionRosteredUnconverged { host: _, cause: why } => std.algebra.string_contains(s: why as String, pattern: "older than")
           gunbc.runner.runner_registration_labels.RunnerUserSessionGranted { receipt: _ } => false
@@ -563,7 +581,7 @@ test fn the_producer_run_name_is_a_title_the_selection_qualifies() -> Bool {
           gunbc.fleet.fleet_converge_producer_run.ProducerRunNone { cause: _ } => false
         }
         && match gunbc.fleet.fleet_converge_producer_run.fleet_converge_producer_run_select(
-          runs: [producer_run(id: 8, title: "fleet converge runner_user_session_converge srv4 nonce=abc", completed: true, conclusion: (std.optional.Present { value: true }), created_at: "2026-10-28T00:00:00Z")],
+          runs: [test.claim.runner.runner_user_session_label_witness.producer_run(id: 8, title: "fleet converge runner_user_session_converge host-ab7230 nonce=abc", completed: true, conclusion: (std.optional.Present { value: true }), created_at: "2026-10-28T00:00:00Z")],
           mode: gunbc.runner.runner_user_session_receipt.runner_user_session_converge_mode_wire,
           host: gunbc.fleet.fleet_host_identity.operator_host_ab7230 as String,
         ) {
@@ -628,90 +646,3 @@ test fn a_branch_dispatched_run_is_never_the_producer() -> Bool {
     }
 }
 
-type WitnessControl
-  = GrantTypedStateStep
-  | ParserIsGateMouthpieceStep
-  | RoundTripStep
-  | InstantKeptAgedStep
-  | StaleReceiptRefusedStep
-  | ReadSpecStep
-  | FrontierCarrierStep
-  | ProductionEntryLabelOffStep
-  | EvidenceEntryExactlyOnceStep
-  | StripComposesWithGrantStep
-  | PlatformHalfStep
-  | SlotGrainStep
-  | ConsumerSelectorStep
-  | PageSearchStep
-  | BranchRunStep
-
-fn witness_control_order() -> std.types.List<WitnessControl> {
-  [
-    GrantTypedStateStep,
-    ParserIsGateMouthpieceStep,
-    ReadSpecStep,
-    ProductionEntryLabelOffStep,
-    EvidenceEntryExactlyOnceStep,
-    StripComposesWithGrantStep,
-    PlatformHalfStep,
-    SlotGrainStep,
-    ConsumerSelectorStep,
-    PageSearchStep,
-    BranchRunStep,
-  ]
-}
-
-fn witness_control_name(step: WitnessControl) -> String {
-  match step {
-    GrantTypedStateStep => "the_grant_states_who_holds_the_label_and_why_the_others_do_not"
-    ParserIsGateMouthpieceStep => "the_parser_reads_the_document_and_refuses_to_guess"
-    RoundTripStep => "the_document_round_trips_through_the_shared_vocabulary"
-    InstantKeptAgedStep => "the_parser_keeps_the_instant_and_the_grant_ages_it"
-    StaleReceiptRefusedStep => "the_grant_refuses_a_stale_undatable_or_skewed_receipt"
-    ReadSpecStep => "the_consumer_reads_this_spec"
-    FrontierCarrierStep => "the_wiring_frontier_is_dissolved_and_its_red_remains"
-    ProductionEntryLabelOffStep => "declared_labels_and_an_absent_receipt_advertise_the_label_to_nobody"
-    EvidenceEntryExactlyOnceStep => "the_evidence_entry_grants_the_label_exactly_once_and_only_to_a_rostered_host"
-    StripComposesWithGrantStep => "the_grant_adds_the_label_exactly_once_and_the_strip_composes_with_it"
-    PlatformHalfStep => "the_platform_half_cannot_carry_the_label_but_keeps_its_own_labels"
-    SlotGrainStep => "the_slot_readback_expects_the_label_exactly_when_the_receipt_grants_it"
-    ConsumerSelectorStep => "the_consumer_selector_is_satisfied_by_the_evidence_and_by_nothing_else"
-    PageSearchStep => "a_full_page_without_a_qualifying_run_does_not_establish_absence"
-    BranchRunStep => "a_branch_dispatched_run_is_never_the_producer"
-  }
-}
-
-fn witness_control_holds(step: WitnessControl) -> Bool {
-  match step {
-    GrantTypedStateStep => the_grant_states_who_holds_the_label_and_why_the_others_do_not()
-    ParserIsGateMouthpieceStep => the_parser_reads_the_document_and_refuses_to_guess()
-    RoundTripStep => the_document_round_trips_through_the_shared_vocabulary()
-    InstantKeptAgedStep => the_parser_keeps_the_instant_and_the_grant_ages_it()
-    StaleReceiptRefusedStep => the_grant_refuses_a_stale_undatable_or_skewed_receipt()
-    ReadSpecStep => the_consumer_reads_this_spec()
-    FrontierCarrierStep => the_wiring_frontier_is_dissolved_and_its_red_remains()
-    ProductionEntryLabelOffStep => declared_labels_and_an_absent_receipt_advertise_the_label_to_nobody()
-    EvidenceEntryExactlyOnceStep => the_evidence_entry_grants_the_label_exactly_once_and_only_to_a_rostered_host()
-    StripComposesWithGrantStep => the_grant_adds_the_label_exactly_once_and_the_strip_composes_with_it()
-    PlatformHalfStep => the_platform_half_cannot_carry_the_label_but_keeps_its_own_labels()
-    SlotGrainStep => the_slot_readback_expects_the_label_exactly_when_the_receipt_grants_it()
-    ConsumerSelectorStep => the_consumer_selector_is_satisfied_by_the_evidence_and_by_nothing_else()
-    PageSearchStep => a_full_page_without_a_qualifying_run_does_not_establish_absence()
-    BranchRunStep => a_branch_dispatched_run_is_never_the_producer()
-  }
-}
-
-fn first_failing_control() -> std.optional.Optional<String> {
-  fold(witness_control_order(), init: std.optional.Absent, f: (acc, step) => match acc {
-    std.optional.Present { value: _ } => acc
-    std.optional.Absent => if witness_control_holds(step: step) { std.optional.Absent } else { std.optional.Present { value: witness_control_name(step: step) } }
-  })
-}
-
-fn runner_user_session_label_witness_main() -> std.process.ProcessExit {
-  match first_failing_control() {
-    std.optional.Absent => std.process.ExitSuccess {}
-    std.optional.Present { value: name } =>
-      std.process.ExitFailure { code: 1, reason: join(["the user-session label control did not hold: ", name], "") as std.types.NonEmptyStr }
-  }
-}
