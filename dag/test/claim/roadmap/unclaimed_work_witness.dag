@@ -116,17 +116,27 @@ fn marked_record() -> std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEven
     gunbc.roadmap.piece_history.integer_member(key: "sequence", n: 1), gunbc.roadmap.piece_history.integer_member(key: "last_merge", n: 80), gunbc.roadmap.piece_history.list_member(key: "merges", values: [test.claim.roadmap.piece_latest_delivery_witness.sha_old()])]))
 }
 
-test fn the_judge_decides_unclaimed_work_and_refers_only_a_named_approval() -> Bool {
-  let item = gunbc.roadmap.piece_snapshot.item_for(p: piece, events: [])
+fn finished_as(p: gunbc.planning.piece.Piece) -> std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope> {
+  let item = gunbc.roadmap.piece_snapshot.item_for(p: p, events: [])
   let merged = [pull(merged: 80, line: "Finishes: ")]
-  let done = gunbc.roadmap.piece_recorder.finished_events(ctx: context(item: item, merged: merged), item: item, order: 80, merged: merged, before_start: [], index: 0)
-  state(events: done) == "finished" && referred(p: piece, events: done) == [] && !gunbc.roadmap.piece_history.needs_the_operator(p: piece)
-    && count(referred(p: needing_approval(), events: done)) == 1 && gunbc.roadmap.piece_history.needs_the_operator(p: needing_approval())
-    && answered(p: piece, events: done) == "accept" && answered(p: needing_approval(), events: done) == "cannot_tell"
+  gunbc.roadmap.piece_recorder.finished_events(ctx: context(item: item, merged: merged), item: item, order: 80, merged: merged, before_start: [], index: 0)
+}
+
+fn judged_as(p: gunbc.planning.piece.Piece, events: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>) -> String {
+  let item = gunbc.roadmap.piece_snapshot.item_for(p: p, events: events)
+  if gunbc.roadmap.piece_snapshot.judgeable(items: [item], pulls: [pull(merged: 80, line: "Finishes: ")], item: item) { answered(p: p, events: events) } else { "not judgeable" }
+}
+
+test fn the_judge_decides_unclaimed_work_and_refers_only_a_named_approval() -> Bool {
+  let approved = needing_approval()
+  [judged_as(p: piece, events: finished_as(p: piece)), judged_as(p: approved, events: finished_as(p: approved)), judged_as(p: approved, events: finished_as(p: piece))]
+      == ["accept", "cannot_tell", "not judgeable"]
+    && referred(p: piece, events: finished_as(p: piece)) == [] && count(referred(p: approved, events: finished_as(p: approved))) == 1
+    && !gunbc.roadmap.piece_history.needs_the_operator(p: piece) && gunbc.roadmap.piece_history.needs_the_operator(p: approved)
 }
 
 test fn an_older_record_marked_as_fixed_at_its_finish_is_judged_the_same() -> Bool {
-  answered(p: piece, events: marked_record()) == "accept" && gunbc.roadmap.piece_history.history(events: marked_record()).state == "finished"
+  judged_as(p: piece, events: marked_record()) == "accept" && gunbc.roadmap.piece_history.history(events: marked_record()).state == "finished"
 }
 
 test fn finishing_unclaimed_work_fixes_its_requirements_first() -> Bool {
