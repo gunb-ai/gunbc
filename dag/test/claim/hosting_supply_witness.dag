@@ -1,0 +1,113 @@
+module test.claim.hosting_supply_witness
+
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+fn dollars(n: std.nat.Nat) -> std.measure.UsdWholeDollars { std.measure.usd_whole_dollars(count: n) }
+
+fn load(peak: std.nat.Nat, average: std.nat.Nat) -> gunbc.hosting_supply.HostingDemand {
+  gunbc.hosting_supply.HostingDemand { peak: std.measure.watt(count: peak), average: std.measure.watt(count: average) }
+}
+
+fn plan(power: extdeps.colo.types.PowerAllocation) -> gunbc.hosting_supply.HostingSupply {
+  gunbc.hosting_supply.RentedHosting { plan: extdeps.colo.types.RetailPlanRow {
+    plan_label: "fixture",
+    rack_units: std.measure.rack_unit(count: 20),
+    power: power,
+    transit: extdeps.colo.types.TransitUnread { obligation: "fixture" },
+    ipv4: extdeps.colo.types.Ipv4Unread { obligation: "fixture" },
+    monthly: std.measure.MoneyPerMonth { amount: std.measure.money_amount_micro(count: 1000000000), currency: extdeps.currency.currency.Usd },
+    setup: extdeps.colo.types.SetupWaived,
+    term_note: "fixture",
+    citation: "fixture",
+  } }
+}
+
+fn terms(low: std.nat.Nat, spread: std.nat.Nat, monthly: std.nat.Nat) -> gunbc.hosting_supply.HostingTerms {
+  gunbc.hosting_supply.HostingTerms {
+    upfront: product.equipment_site.CostEstimate { low: dollars(n: low), spread: dollars(n: spread) },
+    monthly: dollars(n: monthly),
+    units: 1,
+    transit: extdeps.colo.types.TransitUnread { obligation: "fixture" },
+    pauses_above: none,
+    uncited: none,
+  }
+}
+
+fn rented_reading(watts: std.nat.Nat) -> std.types.List<std.nat.Nat> {
+  match gunbc.hosting_supply.hosting_offer(supply: plan(power: extdeps.colo.types.AllocatedWatts { allocation: std.measure.watt(count: 2500) }), demand: load(peak: watts, average: 1)) {
+    gunbc.hosting_supply.HostingOffered { terms: t } => [t.units, std.measure.usd_whole_dollars_count(m: t.monthly)]
+    gunbc.hosting_supply.HostingRefused { cause: _ } => []
+  }
+}
+
+test fn rent_grows_by_whole_plans() -> Bool {
+  rented_reading(watts: 2500) == [1, 1000] && rented_reading(watts: 2501) == [2, 2000]
+}
+
+test fn a_plan_that_states_no_watts_is_refused() -> Bool {
+  match gunbc.hosting_supply.hosting_offer(supply: plan(power: extdeps.colo.types.PowerUnread { obligation: "fixture" }), demand: load(peak: 1000, average: 1000)) {
+    gunbc.hosting_supply.HostingRefused { cause: gunbc.hosting_supply.PlanPowerNotInWatts } => true
+    _ => false
+  }
+}
+
+test fn an_owned_site_past_its_feeder_is_refused() -> Bool {
+  match gunbc.hosting_supply.hosting_offer(supply: gunbc.hosting_supply.owned_container(cooling: product.equipment_site.MechanicalCooling), demand: load(peak: 20000, average: 1000)) {
+    gunbc.hosting_supply.HostingRefused { cause: gunbc.hosting_supply.SiteFeederExceeded { required: _, capacity: _ } } => true
+    _ => false
+  }
+}
+
+test fn owned_hosting_carries_the_standing_of_its_uncited_layers() -> Bool {
+  match gunbc.hosting_supply.hosting_offer(supply: gunbc.hosting_supply.owned_container(cooling: product.equipment_site.MechanicalCooling), demand: load(peak: 3000, average: 2000)) {
+    gunbc.hosting_supply.HostingOffered { terms: t } => t.uncited == std.optional.Present { value: product.equipment_site.layer_cost_standing }
+    gunbc.hosting_supply.HostingRefused { cause: _ } => false
+  }
+}
+
+test fn holding_longer_spreads_the_build() -> Bool {
+  match gunbc.hosting_supply.held_monthly(terms: terms(low: 1200, spread: 1200, monthly: 50), held: std.measure.amortization_months(count: 12)) {
+    gunbc.hosting_supply.HeldMonthlyDerived { monthly: m } => std.measure.usd_whole_dollars_count(m: m.low) == 150 && std.measure.usd_whole_dollars_count(m: product.equipment_site.estimate_high(e: m)) == 250
+    gunbc.hosting_supply.HeldForNoTime => false
+  } && match gunbc.hosting_supply.held_monthly(terms: terms(low: 1200, spread: 1200, monthly: 50), held: std.measure.amortization_months(count: 0)) {
+    gunbc.hosting_supply.HeldMonthlyDerived { monthly: _ } => false
+    gunbc.hosting_supply.HeldForNoTime => true
+  }
+}
+
+test fn a_machine_pays_its_share_of_the_peak() -> Bool {
+  match gunbc.hosting_supply.hosted_machine_rate(terms: terms(low: 0, spread: 0, monthly: 7300), demand: load(peak: 5000, average: 1000), held: std.measure.amortization_months(count: 12), machine: std.measure.watt(count: 500)) {
+    gunbc.hosting_supply.HostedMachineRated { hosting: h } => std.measure.money_per_hour_micros(q: h.rate) == 1000000
+    gunbc.hosting_supply.HostedMachineUnrated { cause: _ } => false
+  }
+}
+
+test fn payback_divides_the_build_by_the_monthly_saving() -> Bool {
+  match gunbc.hosting_supply.payback(owned: terms(low: 1000, spread: 1001, monthly: 400), rented: terms(low: 0, spread: 0, monthly: 500)) {
+    gunbc.hosting_supply.PaysBackBetween { soonest: s, latest: l } => std.measure.amortization_months_count(m: s) == 10 && std.measure.amortization_months_count(m: l) == 21
+    gunbc.hosting_supply.NeverPaysBack => false
+  }
+}
+
+test fn a_site_that_saves_nothing_never_pays_back() -> Bool {
+  match gunbc.hosting_supply.payback(owned: terms(low: 0, spread: 0, monthly: 500), rented: terms(low: 0, spread: 0, monthly: 500)) {
+    gunbc.hosting_supply.PaysBackBetween { soonest: _, latest: _ } => false
+    gunbc.hosting_supply.NeverPaysBack => true
+  }
+}
+
+fn pause_at(cooling: product.equipment_site.SiteCooling) -> Int? {
+  match gunbc.hosting_supply.hosting_offer(supply: gunbc.hosting_supply.owned_container(cooling: cooling), demand: load(peak: 5000, average: 1000)) {
+    gunbc.hosting_supply.HostingOffered { terms: t } => match t.pauses_above {
+      std.optional.Present { value: c } => std.optional.Present { value: std.measure.celsius_count(c: c) }
+      std.optional.Absent => none
+    }
+    gunbc.hosting_supply.HostingRefused { cause: _ } => none
+  }
+}
+
+test fn a_site_on_outside_air_alone_states_when_it_pauses() -> Bool {
+  match pause_at(cooling: product.equipment_site.OutsideAirOnly) { std.optional.Present { value: c } => c == 33 std.optional.Absent => false }
+    && match pause_at(cooling: product.equipment_site.OutsideAirWithTrim) { std.optional.Present { value: _ } => false std.optional.Absent => true }
+}

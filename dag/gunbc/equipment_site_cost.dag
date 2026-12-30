@@ -1,0 +1,315 @@
+module gunbc.equipment_site_cost
+
+
+fn site_power_overhead(cooling: product.equipment_site.SiteCooling) -> std.measure.Percent {
+  match cooling {
+    product.equipment_site.MechanicalCooling => std.measure.percent(count: 130)
+    product.equipment_site.OutsideAirWithTrim => std.measure.percent(count: 112)
+    product.equipment_site.OutsideAirOnly => std.measure.percent(count: 110)
+  }
+}
+
+data site_climate_standing: extdeps.external_authority.CitedFigureStanding = extdeps.external_authority.TranscribedUncited {
+  read_obligation: "the hottest hours of recent summers at the weather station nearest the parcel",
+}
+
+data site_air_path: product.equipment_site.AirPath = product.equipment_site.AirPath {
+  hottest_outdoor: std.measure.celsius(count: 35),
+  recirculation: std.measure.celsius_delta(count: 2),
+  server_rise: std.measure.celsius_delta(count: 15),
+  inlet_limit: extdeps.boards.asrock_rack.asrock_altrad8ud_operating_ambient_max,
+}
+
+data site_feeder_current: std.measure.Ampere = std.measure.ampere(count: 100)
+
+data site_feeder_voltage: std.measure.Volt = std.measure.volt(count: 240)
+
+data feeder_continuous_share: std.measure.Percent = std.measure.percent(count: 80)
+
+data site_internet_monthly: std.measure.UsdWholeDollars = std.measure.usd_whole_dollars(count: 120)
+
+fn whole_site_draw(servers: std.measure.Watt, cooling: product.equipment_site.SiteCooling) -> std.measure.Watt {
+  std.measure.measure_scale_fraction_ceil(servers, std.measure.percent_count(p: site_power_overhead(cooling: cooling)), 100)
+}
+
+fn feeder_continuous_capacity() -> std.measure.Watt {
+  std.measure.watt(count: std.measure.ampere_count(a: site_feeder_current) * std.measure.volt_count(v: site_feeder_voltage) * std.measure.percent_count(p: feeder_continuous_share) / 100)
+}
+
+type FeederFit
+  = FeederCarries { spare: std.measure.Watt }
+  | FeederExceeded { required: std.measure.Watt, capacity: std.measure.Watt }
+
+fn feeder_fit(size: product.equipment_site.SiteSize, cooling: product.equipment_site.SiteCooling) -> FeederFit {
+  let required = whole_site_draw(servers: product.equipment_site.site_peak(size: size), cooling: cooling)
+  let capacity = feeder_continuous_capacity()
+  match std.nat.nat_sub(a: std.measure.watt_count(w: capacity), b: std.measure.watt_count(w: required)) {
+    std.nat.NatDifference { value: spare } => FeederCarries { spare: std.measure.watt(count: spare) }
+    std.nat.NatSubtrahendExceedsMinuend => FeederExceeded { required: required, capacity: capacity }
+  }
+}
+
+fn whole_dollars_ceil(micros: std.nat.Nat) -> std.measure.UsdWholeDollars {
+  std.measure.usd_whole_dollars(count: product.equipment_site.ceil_div(a: micros, b: std.measure.mega_factor()))
+}
+
+fn site_energy_monthly(average: std.measure.Watt, cooling: product.equipment_site.SiteCooling) -> std.measure.UsdWholeDollars {
+  whole_dollars_ceil(micros: gunbc.fleet.fleet_work_energy_cost.marginal_energy_micros(
+    draw: whole_site_draw(servers: average, cooling: cooling),
+    duration: std.measure.second(count: std.measure.billing_month_as_hour_count() * std.measure.minutes_per_hour() * std.measure.seconds_per_minute()),
+  ))
+}
+
+fn site_monthly(average: std.measure.Watt, cooling: product.equipment_site.SiteCooling) -> std.measure.UsdWholeDollars {
+  std.measure.measure_add(site_energy_monthly(average: average, cooling: cooling), site_internet_monthly)
+}
+
+fn dollars_text(m: std.measure.UsdWholeDollars) -> String {
+  concat("$", to_string(std.measure.usd_whole_dollars_count(m: m)))
+}
+
+fn estimate_text(e: product.equipment_site.CostEstimate) -> String {
+  join([dollars_text(m: e.low), " - ", dollars_text(m: product.equipment_site.estimate_high(e: e))], "")
+}
+
+fn resources_text(rs: std.types.List<product.equipment_site.SiteResource>) -> String {
+  if std.algebra.length(rs) == 0 { "nothing" } else { join(map(rs, r => product.equipment_site.site_resource_label(resource: r) as String), ", ") }
+}
+
+fn layer_text(layer: product.equipment_site.SiteLayer, growth: product.equipment_site.SiteGrowth) -> String {
+  join([
+    layer.step.label as String, "  ", estimate_text(e: product.equipment_site.layer_growth_cost(layer: layer, growth: growth)),
+    "\n    why:   ", layer.purpose as String,
+    "\n    who:   ", product.equipment_site.site_trade_label(trade: layer.trade) as String,
+    "\n    needs: ", resources_text(rs: layer.step.needs),
+    "\n    gives: ", resources_text(rs: layer.step.provides),
+    if std.algebra.length(layer.step.withdraws) == 0 { "" } else { concat("\n    ends:  ", resources_text(rs: layer.step.withdraws)) },
+  ], "")
+}
+
+fn feeder_text(size: product.equipment_site.SiteSize, cooling: product.equipment_site.SiteCooling) -> String {
+  match feeder_fit(size: size, cooling: cooling) {
+    FeederCarries { spare: w } => join(["fits the feeder, ", to_string(std.measure.watt_count(w: w)), " W spare"], "")
+    FeederExceeded { required: r, capacity: c } => join(["REFUSED: needs ", to_string(std.measure.watt_count(w: r)), " W, the feeder carries ", to_string(std.measure.watt_count(w: c)), " W"], "")
+  }
+}
+
+fn growth_text(label: String, cooling: product.equipment_site.SiteCooling, layers: std.types.List<product.equipment_site.SiteLayer>, growth: product.equipment_site.SiteGrowth) -> String {
+  join([label, ": ", estimate_text(e: product.equipment_site.growth_cost(layers: layers, growth: growth)), "; ", feeder_text(size: product.equipment_site.grown_size(growth: growth), cooling: cooling)], "")
+}
+
+fn unmet_site_need_text(unmet: std.provision_order.UnmetNeed<product.equipment_site.SiteResource>) -> String {
+  join(["REFUSED: ", unmet.step as String, " needs ", product.equipment_site.site_resource_label(resource: unmet.need) as String, " ", std.provision_order.need_provision_line(provision: unmet.provision)], "")
+}
+
+fn litres_text(flow: std.measure.MillilitrePerSecond) -> String {
+  concat(to_string(product.equipment_site.ceil_div(a: std.measure.millilitre_per_second_count(f: flow), b: 1000)), " L/s")
+}
+
+fn outdoor_limit(path: product.equipment_site.AirPath) -> std.measure.Celsius {
+  std.measure.celsius(count: std.measure.celsius_count(c: path.inlet_limit) - std.measure.celsius_delta_count(delta: path.recirculation))
+}
+
+fn outside_air_text(heat: std.measure.Watt, cooling: product.equipment_site.SiteCooling) -> String {
+  match product.equipment_site.outside_air_fit(path: site_air_path, heat: heat) {
+    product.equipment_site.OutsideAirSuffices { inlet: i, exhaust: e, flow: f } => join(["outside air alone holds: ", to_string(std.measure.celsius_count(c: i)), " C in, ", to_string(std.measure.celsius_count(c: e)), " C out, ", litres_text(flow: f)], "")
+    product.equipment_site.OutsideAirNeedsTrim { inlet: i, limit: l, flow: f, trim: t } => join([
+      "outside air at ", litres_text(flow: f), " reaches ", to_string(std.measure.celsius_count(c: i)), " C in against a ", to_string(std.measure.celsius_count(c: l)), " C limit; ",
+      match cooling {
+        product.equipment_site.OutsideAirOnly => join(["work moves elsewhere above ", to_string(std.measure.celsius_count(c: outdoor_limit(path: site_air_path))), " C outdoors"], "")
+        _ => join([to_string(std.measure.watt_count(w: t)), " W of trim cooling holds it"], "")
+      },
+    ], "")
+    product.equipment_site.OutsideAirHasNoRise => "REFUSED: the servers warm the air by nothing"
+  }
+}
+
+data container_room: product.equipment_dock.DockRoom = product.equipment_dock.DockRoom {
+  length: std.measure.micrometer(count: 5867000),
+  width: std.measure.micrometer(count: 2330000),
+  end_clearance: std.measure.micrometer(count: 600000),
+  wall_clearance: std.measure.micrometer(count: 150000),
+  aisle: std.measure.micrometer(count: 1000000),
+}
+
+data dock_dimension_standing: extdeps.external_authority.CitedFigureStanding = extdeps.external_authority.TranscribedUncited {
+  read_obligation: "the inside of the chosen container after insulation, and each unit's thickness and weight once built",
+}
+
+data footing_standing: extdeps.external_authority.CitedFigureStanding = extdeps.external_authority.TranscribedUncited {
+  read_obligation: "the building office's snow load and frost depth, and a soil reading at the pad; wind anchoring is not checked here",
+}
+
+fn mm(n: std.nat.Nat) -> std.measure.Micrometer { std.measure.micrometer(count: n * 1000) }
+
+fn kg(n: std.nat.Nat) -> std.measure.Gram { std.measure.gram(count: n * 1000) }
+
+data slot_module: product.equipment_dock.SlotModule = product.equipment_dock.SlotModule {
+  width: mm(n: 90),
+  depth: mm(n: 600),
+  height: mm(n: 700),
+  carries: kg(n: 15),
+  outlet: std.measure.watt(count: 2400),
+  flow: std.measure.millilitre_per_second(count: 54000),
+}
+
+fn dock_unit(label: std.types.NonEmptyStr, thickness: std.nat.Nat, depth: std.nat.Nat, height: std.nat.Nat, mass: std.nat.Nat, peak: std.nat.Nat) -> product.equipment_dock.DockUnit {
+  product.equipment_dock.DockUnit { label: label, thickness: mm(n: thickness), depth: mm(n: depth), height: mm(n: height), mass: kg(n: mass), peak: std.measure.watt(count: peak) }
+}
+
+data trial_fleet: std.types.List<product.equipment_dock.FleetPart> = [
+  product.equipment_dock.FleetPart { unit: dock_unit(label: "one-socket board, low cooler", thickness: 85, depth: 330, height: 330, mass: 6, peak: 350), count: 8 },
+  product.equipment_dock.FleetPart { unit: dock_unit(label: "Mt. Collins, 1U coolers", thickness: 85, depth: 480, height: 560, mass: 14, peak: 600), count: 2 },
+  product.equipment_dock.FleetPart { unit: dock_unit(label: "Altra board, tall cooler", thickness: 180, depth: 330, height: 330, mass: 8, peak: 400), count: 4 },
+  product.equipment_dock.FleetPart { unit: dock_unit(label: "two-GPU box", thickness: 265, depth: 590, height: 480, mass: 25, peak: 1500), count: 3 },
+  product.equipment_dock.FleetPart { unit: dock_unit(label: "four-GPU box", thickness: 265, depth: 590, height: 600, mass: 35, peak: 3000), count: 1 },
+]
+
+data shell_and_fittings_mass: std.measure.Gram = kg(n: 2700)
+
+data dock_and_people_mass: std.measure.Gram = kg(n: 500)
+
+data footing_mass: std.measure.Gram = kg(n: 700)
+
+data footing_pad: std.measure.SquareMillimeter = std.measure.square_millimeter(count: 700 * 700)
+
+data container_roof: std.measure.SquareMillimeter = std.measure.square_millimeter(count: 6058 * 2438)
+
+data ground_snow: std.measure.Pascal = std.measure.pascal(count: 1436)
+
+data clay_bearing: std.measure.Pascal = std.measure.pascal(count: 71820)
+
+fn site_footing(modules: std.nat.Nat) -> product.equipment_site.FootingFit {
+  product.equipment_site.footing_fit(
+    load: product.equipment_site.FootingLoad {
+      shell: shell_and_fittings_mass,
+      roof: container_roof,
+      snow: ground_snow,
+      along_one_wall: std.measure.gram(count: modules * std.measure.gram_count(g: slot_module.carries) + std.measure.gram_count(g: dock_and_people_mass)),
+      footing: footing_mass,
+    },
+    pad: footing_pad,
+    allowed: clay_bearing,
+  )
+}
+
+fn kilopascals_text(p: std.measure.Pascal) -> String { concat(to_string(product.equipment_site.ceil_div(a: std.measure.pascal_count(p: p), b: 1000)), " kPa") }
+
+fn footing_text(modules: std.nat.Nat) -> String {
+  match site_footing(modules: modules) {
+    product.equipment_site.FootingCarries { pressure: p, allowed: a } => join(["soil to footing: ", kilopascals_text(p: p), " under the busiest corner with every slot full, ", kilopascals_text(p: a), " allowed on clay"], "")
+    product.equipment_site.FootingSinks { pressure: p, allowed: a } => join(["REFUSED: soil to footing: ", kilopascals_text(p: p), " against ", kilopascals_text(p: a), " allowed on clay"], "")
+    product.equipment_site.FootingHasNoArea => "REFUSED: a footing needs an area"
+  }
+}
+
+fn server_power_available(cooling: product.equipment_site.SiteCooling) -> std.measure.Watt {
+  std.measure.watt(count: std.measure.watt_count(w: feeder_continuous_capacity()) * 100 / std.measure.percent_count(p: site_power_overhead(cooling: cooling)))
+}
+
+fn slot_bound_text(bound: product.equipment_dock.SlotBound) -> String {
+  match bound {
+    product.equipment_dock.BoundByThickness => "thickness"
+    product.equipment_dock.BoundByWeight => "weight"
+    product.equipment_dock.BoundByPower => "power"
+    product.equipment_dock.BoundByAir => "air"
+  }
+}
+
+fn slot_refusal_text(cause: product.equipment_dock.SlotRefusal) -> String {
+  match cause {
+    product.equipment_dock.UnitTooDeep { over: o } => join(["REFUSED: ", to_string(std.measure.micrometer_count(m: o) / 1000), " mm too deep"], "")
+    product.equipment_dock.UnitTooTall { over: o } => join(["REFUSED: ", to_string(std.measure.micrometer_count(m: o) / 1000), " mm too tall"], "")
+    product.equipment_dock.UnitWarmsAirByNothing => "REFUSED: no air temperature rise"
+    product.equipment_dock.ModuleOffersNothing => "REFUSED: the slot offers nothing"
+  }
+}
+
+fn unit_text(p: product.equipment_dock.FleetPart) -> String {
+  concat(join(["  ", to_string(p.count), " x ", p.unit.label as String, ": "], ""), match product.equipment_dock.admit_unit(module: slot_module, unit: p.unit, rise: site_air_path.server_rise) {
+    product.equipment_dock.SlotTakes { modules: m, bound: b, flow: _ } => join([to_string(m), " slot(s) each, set by ", slot_bound_text(bound: b)], "")
+    product.equipment_dock.SlotRefused { cause: c } => slot_refusal_text(cause: c)
+  })
+}
+
+fn fleet_text(modules: std.nat.Nat, cooling: product.equipment_site.SiteCooling) -> String {
+  match product.equipment_dock.fleet_fit(module: slot_module, modules: modules, rise: site_air_path.server_rise, fleet: trial_fleet, available: server_power_available(cooling: cooling)) {
+    product.equipment_dock.FleetFits { load: l, modules: n, available: a } => join([
+      "  together: ", to_string(l.modules), " of ", to_string(n), " slots, ", to_string(l.peak), " of ", to_string(std.measure.watt_count(w: a)), " W, ",
+      litres_text(flow: std.measure.millilitre_per_second(count: l.flow)), ", ", to_string(l.mass / 1000), " kg",
+    ], "")
+    product.equipment_dock.FleetNeedsWall { needed: n, modules: m } => join(["  REFUSED: needs ", to_string(n), " slots, the wall holds ", to_string(m)], "")
+    product.equipment_dock.FleetNeedsPower { needed: n, available: a } => join(["  REFUSED: needs ", to_string(std.measure.watt_count(w: n)), " W, the feeder leaves ", to_string(std.measure.watt_count(w: a)), " W"], "")
+    product.equipment_dock.FleetUnitsRefused { units: us } => join(map(us, u => join(["  ", u.unit.label as String, " ", slot_refusal_text(cause: u.cause)], "")), "\n")
+  }
+}
+
+fn dock_text(cooling: product.equipment_site.SiteCooling) -> String {
+  match product.equipment_dock.dock_row(room: container_room, module: slot_module) {
+    product.equipment_dock.DockRowFits { modules: n, aisle: a } => join(concat([
+      footing_text(modules: n),
+      join(["dock to unit: ", to_string(n), " slots of ", to_string(std.measure.micrometer_count(m: slot_module.width) / 1000), " mm along one wall, ", to_string(std.measure.micrometer_count(m: a) / 1000), " mm aisle"], ""),
+    ], concat(map(trial_fleet, p => unit_text(p: p)), [fleet_text(modules: n, cooling: cooling)])), "\n")
+    product.equipment_dock.DockAisleTooNarrow { short_by: s } => join(["REFUSED: the aisle is ", to_string(std.measure.micrometer_count(m: s) / 1000), " mm too narrow"], "")
+    product.equipment_dock.DockModuleHasNoWidth => "REFUSED: a slot needs a width"
+  }
+}
+
+fn owed_text(prefix: String, standing: extdeps.external_authority.CitedFigureStanding) -> String {
+  match standing {
+    extdeps.external_authority.TranscribedUncited { read_obligation: owed } => join([prefix, " are uncited estimates; still owed: ", owed as String], "")
+    extdeps.external_authority.CitedToAuthority { authority: a } => join([prefix, " from ", extdeps.uri.uri_wire(uri: a.uri)], "")
+    extdeps.external_authority.ObservedByReceipt { observed: o } => join([prefix, " from ", std.decl_ref.declaration_ref_display_key(ref: o.receipt)], "")
+  }
+}
+
+fn site_report(
+  foundation: product.equipment_site.SiteFoundation,
+  cooling: product.equipment_site.SiteCooling,
+  size: product.equipment_site.SiteSize,
+  average: std.measure.Watt,
+) -> gunbc.cli_wire.CliWireResponse {
+  let layers = product.equipment_site.site_layers(foundation: foundation, cooling: cooling)
+  match product.equipment_site.site_stack_standing(layers: layers) {
+    product.equipment_site.StackLayerUnsupported { unmet: us } =>
+      gunbc.cli_wire.CliWirePrintable { bytes: concat(join(map(us, u => unmet_site_need_text(unmet: u)), "\n"), "\n"), exit: std.process.ExitFailure { code: extdeps.process.posix_exit.exit_code_general_error, reason: "a site layer is unsupported" } }
+    product.equipment_site.StackHoldsNoServers =>
+      gunbc.cli_wire.CliWirePrintable { bytes: "REFUSED: no layer gives server space\n", exit: std.process.ExitFailure { code: extdeps.process.posix_exit.exit_code_general_error, reason: "the site holds no servers" } }
+    product.equipment_site.StackHoldsServers => {
+      let first = product.equipment_site.first_build(size: size)
+      let own = site_monthly(average: average, cooling: cooling)
+      gunbc.cli_wire.CliWirePrintable {
+        bytes: concat(join(concat(
+          map(layers, l => layer_text(layer: l, growth: first)),
+          [
+            "",
+            growth_text(label: "first build", cooling: cooling, layers: layers, growth: first),
+            growth_text(label: "then +2 kW in the same shelter", cooling: cooling, layers: layers, growth: product.equipment_site.SiteGrowth { from: size, added_shelters: 0, added_peak_per_shelter: std.measure.watt(count: 2000) }),
+            growth_text(label: "then +7 kW in the same shelter", cooling: cooling, layers: layers, growth: product.equipment_site.SiteGrowth { from: size, added_shelters: 0, added_peak_per_shelter: std.measure.watt(count: 7000) }),
+            growth_text(label: "then a second shelter", cooling: cooling, layers: layers, growth: product.equipment_site.SiteGrowth { from: size, added_shelters: 1, added_peak_per_shelter: std.measure.watt(count: 0) }),
+            "",
+            outside_air_text(heat: product.equipment_site.site_peak(size: size), cooling: cooling),
+            join(["monthly: ", dollars_text(m: site_energy_monthly(average: average, cooling: cooling)), " power + ", dollars_text(m: site_internet_monthly), " internet = ", dollars_text(m: own)], ""),
+            "",
+            dock_text(cooling: cooling),
+            "",
+            owed_text(prefix: "layer costs", standing: product.equipment_site.layer_cost_standing),
+            owed_text(prefix: "climate figures", standing: site_climate_standing),
+            owed_text(prefix: "dock and unit figures", standing: dock_dimension_standing),
+            owed_text(prefix: "footing figures", standing: footing_standing),
+          ],
+        ), "\n"), "\n"),
+        exit: std.process.ExitSuccess,
+      }
+    }
+  }
+}
+
+fn main() -> gunbc.cli_wire.CliWireResponse {
+  site_report(
+    foundation: product.equipment_site.PierFoundation,
+    cooling: product.equipment_site.OutsideAirOnly,
+    size: product.equipment_site.SiteSize { shelters: 1, peak_per_shelter: std.measure.watt(count: 3000) },
+    average: std.measure.watt(count: 2000),
+  )
+}
