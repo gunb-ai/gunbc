@@ -35,7 +35,7 @@ fn observed_verdict(plan: gunbc.planning.piece.Plan, observation: gunbc.extdeps_
 fn verdict_exit(verdict: gunbc.instruments.new_piece_goal_gate.NewPieceVerdict) -> std.process.ProcessExit {
   match verdict {
     gunbc.instruments.new_piece_goal_gate.EveryNewPieceLeadsToAResult => std.process.ExitSuccess
-    gunbc.instruments.new_piece_goal_gate.NewPiecesLeadNowhere { pieces } => std.process.exit_failure(reason: concat("New pieces lead to no result. Add each one to the needs of the piece it serves, or have it deliver a result: ", join(pieces, ", ")))
+    gunbc.instruments.new_piece_goal_gate.NewPiecesLeadNowhere { pieces } => std.process.exit_failure(reason: concat("New pieces lead to no result. Add each one to the needs of the piece it blocks. If it blocks nothing, it is not a piece: bundle the change with the work at hand, or record it in gunbc.recurring_failure_mode or gunbc.integration_concern. Refused: ", join(pieces, ", ")))
     gunbc.instruments.new_piece_goal_gate.NewPieceFilesUnmatched { paths } => std.process.exit_failure(reason: concat("New piece files are not named after a piece in the plan. Name the file after the piece's id: ", join(paths, ", ")))
     gunbc.instruments.new_piece_goal_gate.NewPiecesUnobserved { reason } => std.process.exit_failure(reason: concat("New pieces could not be checked: ", reason))
   }
