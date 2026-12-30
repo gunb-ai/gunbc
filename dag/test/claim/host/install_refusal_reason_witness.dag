@@ -1466,7 +1466,7 @@ fn journal_commit_progress(
     ) {
       v2.std.witness_evaluation.WitnessReturned { value: word, route: route } =>
         std.optional.Present {
-          value: concat(word, "|", std.integer.int_to_decimal_string(value: length(test.claim.fleet.site_pxe_edge_converge_witness.live_read_route(route: route)))),
+          value: join([word, "|", std.integer.int_to_decimal_string(value: length(test.claim.fleet.site_pxe_edge_converge_witness.live_read_route(route: route)))], ""),
         }
       v2.std.witness_evaluation.WitnessRefused { diagnostic: _ } => std.optional.Absent
       v2.std.witness_evaluation.WitnessInterrupted { at: _, route: _, state: _ } => std.optional.Absent
@@ -1885,7 +1885,7 @@ fn stale_applied_standing(
 fn stale_tree_records_of(leg: gunbc.host_command_binding.HostLeg) -> std.types.List<String> {
   match leg {
     gunbc.host_command_binding.LegAnswered { exit_code: _, stdout: stdout, stderr: _ } =>
-      map(filter(split(s: stdout, delimiter: "\n"), r => r != ""), r => concat(r, "\n"))
+      map(filter(split(s: stdout, delimiter: "\n"), r => r != ""), r => join([r, "\n"], ""))
     _ => []
   }
 }
@@ -2334,7 +2334,7 @@ fn left_binding_dispatch_progress(
     ) {
       v2.std.witness_evaluation.WitnessReturned { value: word, route: route } =>
         std.optional.Present {
-          value: concat(word, "|", std.integer.int_to_decimal_string(value: length(test.claim.fleet.site_pxe_edge_converge_witness.live_read_route(route: route)))),
+          value: join([word, "|", std.integer.int_to_decimal_string(value: length(test.claim.fleet.site_pxe_edge_converge_witness.live_read_route(route: route)))], ""),
         }
       v2.std.witness_evaluation.WitnessRefused { diagnostic: _ } => std.optional.Absent
       v2.std.witness_evaluation.WitnessInterrupted { at: _, route: _, state: _ } => std.optional.Absent
