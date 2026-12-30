@@ -1,0 +1,35 @@
+module gunbc.recurring_failure_mode.restarting_a_setting_unit_restarts_the_service_that_requires_it
+
+
+data restarting_a_setting_unit_restarts_the_service_that_requires_it: gunbc.recurring_failure_mode.RecurringFailureMode = gunbc.recurring_failure_mode.RecurringFailureMode {
+  identity: "restarting_a_setting_unit_restarts_the_service_that_requires_it" as std.types.NonEmptyStr,
+
+  rung: gunbc.recurring_failure_mode.RungRead {
+    found_at: gunbc.recurring_failure_mode.FoundOnRung { rung: gunbc.guarantee_rung.Mitigatable },
+    standing: gunbc.recurring_failure_mode.BelowCeiling {
+      current: gunbc.recurring_failure_mode.FoundOnRung { rung: gunbc.guarantee_rung.Mitigatable },
+      ceiling: gunbc.guarantee_rung.MechanicallyPreventable,
+      blocker: gunbc.rung_climb.ClimbableButUnbuilt,
+      trigger_capability: "the capability to apply a host's selected limits again, on every host that has them, through a route that never stops or restarts the unit a serving engine requires",
+    },
+  },
+
+  receipts: [
+    "INVALID STATE: a small unit applies a setting, and a serving engine names it in Requires= so that the engine never starts without it. Somebody restarts the small unit to apply the setting again. systemd stops and restarts everything that requires it, so the engine goes down too.",
+
+    "SPECIMEN, john, reported by the coordinating session: on 2026-12-27 a restart of gpu-power-cap.service at 01:09:11Z restarted john-strata.service, which was ready again at 01:10:17Z. The aim was only to restore three card limits. ken and dan have the same link between their card-limit units and their engines.",
+
+    "HARM: about a minute without service, and the loss of whatever the engine held in memory, for a change the running engine did not need to notice.",
+
+    "DISTINGUISHING FACTS: the link is written in the engine's unit, not in the one being restarted, so reading the small unit does not show it. systemctl list-dependencies --reverse does.",
+
+    "WHAT TO DO INSTEAD: run the command the unit runs, then read the setting back. srv1's modeled unit already has a route for this: gunbc.live_deploy.srv1_gpu_power_cap_unit gives it an ExecReload that re-runs the converge, and says never to restart it. The hand-written units on john, ken and dan are not modeled there.",
+
+    "WHY THE CEILING IS NOT HIGHER: an operator with root can always restart a unit. A modeled route can only make the restart unnecessary.",
+  ],
+
+  evidence: [
+    std.decl_ref.decl_ref(module_path: "gunbc.live_deploy.srv1_gpu_power_cap_unit", decl_name: "srv1_gpu_power_cap_unit_file"),
+    std.decl_ref.decl_ref(module_path: "gunbc.recurring_failure_mode.a_oneshot_unit_stays_active_after_the_setting_it_applied_is_gone", decl_name: "a_oneshot_unit_stays_active_after_the_setting_it_applied_is_gone"),
+  ],
+}

@@ -1,0 +1,225 @@
+module test.claim.fleet.circuit_power_plan_witness
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
+
+fn two_machines(circuits: std.types.List<gunbc.fleet.fleet_power_circuit.SharedPowerCircuit>) -> gunbc.fleet.circuit_power_plan.FleetPlan {
+  gunbc.fleet.circuit_power_plan.plan_of(parts: [
+    test.fixture.power_machine.a_machine(host: test.fixture.power_machine.host_a(), cards: [test.fixture.power_machine.a_card(name: "one", reading: test.fixture.power_machine.cool()), test.fixture.power_machine.a_card(name: "two", reading: test.fixture.power_machine.cool())], supply: 1000),
+    test.fixture.power_machine.a_machine(host: test.fixture.power_machine.host_b(), cards: [test.fixture.power_machine.a_card(name: "three", reading: test.fixture.power_machine.cool())], supply: 1000),
+  ], circuits: circuits)
+}
+
+fn card_means(fleet: gunbc.fleet.circuit_power_plan.FleetPlan) -> std.types.List<std.nat.Nat> {
+  flat_map(fleet.machines, m => map(m.cards, c => std.measure.milliwatt_count(w: c.work.mean) / 1000))
+}
+
+fn all_the_same(xs: std.types.List<std.nat.Nat>) -> Bool { std.list.distinct_by_key(xs, x => std.nat.nat_to_decimal_string(value: x)).length() == 1 }
+
+fn within_its_goal(fleet: gunbc.fleet.circuit_power_plan.FleetPlan) -> Bool {
+  fleet.circuits.length() > 0 && all(fleet.circuits, c => match c {
+    gunbc.fleet.circuit_power_plan.CircuitPlanned { plan: p } => gunbc.fleet.circuit_power_plan.forecast_on(machines: p.machines, load: gunbc.fleet.circuit_power_plan.LoadWithoutBuilds).volt_amperes <= p.goal
+    gunbc.fleet.circuit_power_plan.CircuitNotPlanned { circuit: _, cause: _ } => false
+  })
+}
+
+test fn a_circuit_with_room_leaves_every_card_at_its_limit() -> Bool {
+  let fleet = two_machines(circuits: [test.fixture.power_machine.a_circuit(name: "wide", rated: 2400, members: [test.fixture.power_machine.host_a(), test.fixture.power_machine.host_b()])])
+  card_means(fleet: fleet) == [200, 200, 200] && within_its_goal(fleet: fleet)
+}
+
+test fn a_circuit_too_small_for_its_cards_lowers_them_all_by_one_share() -> Bool {
+  let fleet = two_machines(circuits: [test.fixture.power_machine.a_circuit(name: "narrow", rated: 1000, members: [test.fixture.power_machine.host_a(), test.fixture.power_machine.host_b()])])
+  let means = card_means(fleet: fleet)
+  all_the_same(xs: means) && all(means, m => m < 200 && m > 0) && within_its_goal(fleet: fleet)
+}
+
+test fn a_strip_beneath_a_breaker_lowers_only_the_machines_on_the_strip() -> Bool {
+  let fleet = two_machines(circuits: [test.fixture.power_machine.a_circuit(name: "breaker", rated: 2400, members: [test.fixture.power_machine.host_a(), test.fixture.power_machine.host_b()]), test.fixture.power_machine.a_circuit(name: "strip", rated: 500, members: [test.fixture.power_machine.host_a()])])
+  let means = card_means(fleet: fleet)
+  any(means, m => m == 200) && any(means, m => m < 200) && within_its_goal(fleet: fleet)
+}
+
+fn one_machine(supply: std.nat.Nat) -> gunbc.fleet.circuit_power_plan.MachinePlan {
+  gunbc.fleet.circuit_power_plan.planned_machine(parts: test.fixture.power_machine.a_machine(host: test.fixture.power_machine.host_a(), cards: [test.fixture.power_machine.a_card(name: "one", reading: test.fixture.power_machine.cool()), test.fixture.power_machine.a_card(name: "two", reading: test.fixture.power_machine.cool())], supply: supply), recorded: [], higher: gunbc.fleet.circuit_power_plan.HigherLimitsAllowed)
+}
+
+fn limits_on(supply: std.nat.Nat) -> std.types.List<std.nat.Nat> {
+  match one_machine(supply: supply) {
+    gunbc.fleet.circuit_power_plan.MachineNotPlanned { host: _, name: _, cause: _ } => [] as std.types.List<std.nat.Nat>
+    gunbc.fleet.circuit_power_plan.MachinePlanned { machine: m } => map(m.cards, c => std.measure.milliwatt_count(w: c.work.limit) / 1000)
+  }
+}
+
+test fn a_small_supply_lowers_the_limits_of_its_cards_and_one_too_small_is_refused() -> Bool {
+  limits_on(supply: 600) == [200, 200] && limits_on(supply: 500) == [160, 160] && limits_on(supply: 350) == ([] as std.types.List<std.nat.Nat>)
+}
+
+test fn a_machine_nobody_has_seen_gets_less_than_the_ones_that_were_read() -> Bool {
+  let fleet = gunbc.fleet.circuit_power_plan.plan_of(parts: [
+    test.fixture.power_machine.a_machine(host: test.fixture.power_machine.host_a(), cards: [test.fixture.power_machine.a_card(name: "read", reading: test.fixture.power_machine.hot())], supply: 1000),
+    test.fixture.power_machine.a_machine(host: test.fixture.power_machine.host_b(), cards: [test.fixture.power_machine.a_card(name: "never read", reading: std.optional.Absent)], supply: 1000),
+  ], circuits: [test.fixture.power_machine.a_circuit(name: "wide", rated: 2400, members: [test.fixture.power_machine.host_a(), test.fixture.power_machine.host_b()])])
+  fleet.refused.length() == 0 && card_means(fleet: fleet) == [200, 159]
+}
+
+fn parts_with_cards(circuits: std.types.List<gunbc.fleet.fleet_power_circuit.SharedPowerCircuit>) -> std.types.List<gunbc.fleet.power_rule_parts.MachineParts> {
+  gunbc.fleet.power_rule_parts.parts_of(hosts: filter(flat_map(circuits, c => c.members), h =>
+    gunbc.fleet.fleet_host_assembly.installed_components_on(containments: gunbc.fleet.fleet_physical_inventory.installed_gpu_board_containments, host: h).length() > 0))
+}
+
+fn never_read(p: product.part_power_rule.Part) -> product.part_power_rule.Part {
+  product.part_power_rule.Part { name: p.name, cooled_as: p.cooled_as, curve: p.curve, clock: p.clock, hottest: p.hottest, reading: std.optional.Absent, cooler: p.cooler, at_rest: p.at_rest, lowest_limit: p.lowest_limit, highest_limit: p.highest_limit, today: p.today }
+}
+
+fn milliwatts_in(a: product.part_power_rule.HeatAllowance?) -> std.nat.Nat { match a { std.optional.Present { value: x } => std.measure.milliwatt_count(w: x.watts)  std.optional.Absent => 0 } }
+
+fn read_to_shed(p: product.part_power_rule.Part) -> std.nat.Nat { milliwatts_in(a: product.part_power_rule.allowance_read(part: p, figures: gunbc.fleet.power_rule_figures.part_rule)) }
+
+fn borrowed(p: product.part_power_rule.Part, among: std.types.List<product.part_power_rule.Part>) -> product.part_power_rule.HeatAllowance? {
+  product.part_power_rule.heat_allowance(part: never_read(p: p), recorded: among, figures: gunbc.fleet.power_rule_figures.part_rule)
+}
+
+fn planned_from(p: product.part_power_rule.Part, a: product.part_power_rule.HeatAllowance?) -> std.nat.Nat {
+  match a {
+    std.optional.Absent => 0
+    std.optional.Present { value: x } => match product.part_power_rule.work_of(part: never_read(p: p), allowance: x, figures: gunbc.fleet.power_rule_figures.part_rule) {
+      std.optional.Absent => 0
+      std.optional.Present { value: w } => std.measure.milliwatt_count(w: w.mean)
+    }
+  }
+}
+
+test fn each_read_card_hidden_in_turn_is_planned_at_no_more_than_it_was_read_to_shed_and_borrows_nothing_from_an_unlike_one() -> Bool {
+  let read = filter(flat_map(parts_with_cards(circuits: gunbc.fleet.fleet_power_circuit.fleet_power_circuits()), m => map(m.cards, c => c.part)), p => read_to_shed(p: p) > 0)
+  let borrows = filter(read, p => milliwatts_in(a: borrowed(p: p, among: read)) > 0)
+  read.length() == 14 && borrows.length() == 7 && all(borrows, p => planned_from(p: p, a: borrowed(p: p, among: read)) <= read_to_shed(p: p))
+}
+
+fn peaks_on(fleet: gunbc.fleet.circuit_power_plan.FleetPlan, machine: String) -> String {
+  join(map(filter(fleet.machines, m => m.parts.name == machine), m => join([gunbc.fleet.peak_text.standing_text(peaks: m.peaks), ": ", join(map(m.peaks.moments, x => gunbc.fleet.peak_text.moment_text(m: x)), "; ")], "")), "")
+}
+
+fn standing_word(c: gunbc.fleet.circuit_power_plan.CircuitPlanning) -> String {
+  match c {
+    gunbc.fleet.circuit_power_plan.CircuitNotPlanned { circuit: _, cause: why } => why as String
+    gunbc.fleet.circuit_power_plan.CircuitPlanned { plan: p } => if gunbc.fleet.circuit_power_plan.admits_a_raise(p: p) { "holds" } else {
+      match gunbc.fleet.circuit_power_plan.standing_on(p: p) {
+        gunbc.fleet.circuit_power_plan.CircuitOverloaded => "overloaded"
+        _ => "nothing higher"
+      }
+    }
+  }
+}
+
+fn stands(fleet: gunbc.fleet.circuit_power_plan.FleetPlan, words: std.types.List<String>) -> Bool {
+  fleet.refused.length() == 0 && map(fleet.circuits, c => standing_word(c: c)) == words
+}
+
+fn peaks_not_shown(fleet: gunbc.fleet.circuit_power_plan.FleetPlan) -> std.types.List<String> {
+  flat_map(fleet.machines, m => match m.peaks.standing {
+    product.peak_power.PeaksFit => [] as std.types.List<String>
+    product.peak_power.PeaksFitByEstimate => [] as std.types.List<String>
+    _ => [m.parts.name]
+  })
+}
+
+fn clocks_in_force_stay(fleet: gunbc.fleet.circuit_power_plan.FleetPlan) -> Bool {
+  all(fleet.machines, m => std.measure.hertz_count(h: m.processor.clock) == std.measure.hertz_count(h: m.processor.today))
+}
+
+fn other_card_limits(fleet: gunbc.fleet.circuit_power_plan.FleetPlan) -> std.types.List<String> {
+  flat_map(fleet.machines, m => flat_map(m.cards, c => if std.measure.milliwatt_count(w: c.work.limit) == std.measure.milliwatt_count(w: c.card.part.today) { [] as std.types.List<String> } else {
+    [join([c.card.part.name, " ", gunbc.fleet.circuit_power_plan.watts_text(w: c.card.part.today), " to ", gunbc.fleet.circuit_power_plan.watts_text(w: c.work.limit)], "")]
+  }))
+}
+
+test fn breaker_a_and_its_strip_keep_the_limits_in_force_and_carry_nothing_higher() -> Bool {
+  let fleet = gunbc.fleet.circuit_power_plan.plan_on(circuits: [gunbc.fleet.fleet_power_circuit.breaker_a_circuit], strips: map(gunbc.fleet.fleet_power_circuit.strips_beneath_breakers, s => s.strip))
+  stands(fleet: fleet, words: ["nothing higher", "nothing higher"]) && clocks_in_force_stay(fleet: fleet) && other_card_limits(fleet: fleet).length() == 0
+    && fleet.machines.length() == 5 && peaks_not_shown(fleet: fleet) == ["srv1"]
+}
+
+test fn breaker_b_keeps_the_limits_in_force_and_carries_nothing_higher() -> Bool {
+  let fleet = gunbc.fleet.circuit_power_plan.plan_on(circuits: [gunbc.fleet.fleet_power_circuit.breaker_b_circuit], strips: [])
+  stands(fleet: fleet, words: ["nothing higher"]) && clocks_in_force_stay(fleet: fleet) && other_card_limits(fleet: fleet).length() == 0
+    && fleet.machines.length() == 6 && peaks_not_shown(fleet: fleet) == ["john", "ken", "lionel"]
+}
+
+test fn the_breaker_at_the_remote_location_holds_and_the_short_peaks_of_its_tightest_supply_are_not_shown_to_fit() -> Bool {
+  let fleet = gunbc.fleet.circuit_power_plan.plan_on(circuits: [gunbc.fleet.fleet_power_circuit.breaker_remote_location_1_circuit], strips: [])
+  let said = peaks_on(fleet: fleet, machine: "dan")
+  stands(fleet: fleet, words: ["holds"]) && peaks_not_shown(fleet: fleet) == ["dan"]
+    && all([
+      "short peaks are not shown to fit, which is no measured overload: at most 1297 W of 1200 W just over 10 ms, by estimate for gpu-board-19",
+      "more than its rated 1000 W does not count for its supply, because 3 cards can peak, and the supply is verified for 1",
+      "1586 W of 1600 W over 3 ms; 1297 W of 1600 W over 10 ms; 1297 W of 1200 W just over 10 ms; 1247 W of 1200 W over 12 ms; 1182 W of 1200 W over 20 ms; 1130 W of 1200 W over 100 ms; 1130 W of 1000 W just over 100 ms",
+    ], w => contains(said, w))
+}
+
+fn number_in(line: String, at: std.nat.Nat) -> std.nat.Nat {
+  match extdeps.nvidia.system_management_interface.parse_nat(raw: gunbc.fleet.part_heat_recordings.field(fields: split(line, separator: ","), at: at)) { std.optional.Present { value: n } => n  std.optional.Absent => 0 }
+}
+
+fn above_the_line(line: String) -> Bool {
+  let rated = number_in(line: line, at: 1)
+  let curve = product.part_power_rule.PartCurve { rated: test.fixture.power_machine.watts(n: rated), flat_share: gunbc.fleet.power_rule_figures.card_flat_share.figure }
+  let drawn = product.part_power_rule.smaller(a: test.fixture.power_machine.watts(n: number_in(line: line, at: 3)), b: product.part_power_rule.draw_at(curve: curve, clock: std.measure.permille(count: number_in(line: line, at: 4) * 1000 / number_in(line: line, at: 2) + 1)))
+  number_in(line: line, at: 5) > std.measure.milliwatt_count(w: drawn) + rated * 40
+}
+
+test fn the_curve_lies_above_every_recorded_card() -> Bool {
+  let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: "artifacts/host-observations/part-heat-2026-12-28/curve-points.csv").content
+  let points = filter(split(read, separator: "\n").skip(n: 1), l => l != "")
+  points.length() == 67 && !any(points, l => above_the_line(line: l)) && above_the_line(line: "a card,150,1590,150,900,130000")
+}
+
+test fn the_printed_plan_has_a_row_for_every_card_and_says_what_its_peaks_rest_on() -> Bool {
+  let fleet = gunbc.fleet.circuit_power_plan.plan_of(parts: [test.fixture.power_machine.a_machine(host: test.fixture.power_machine.host_a(), cards: [
+    test.fixture.power_machine.a_card_read(name: "red", reading: test.fixture.power_machine.cool(), peaks: [product.peak_power.HighestMean { averaged_over: std.measure.millisecond(count: 3), limit: test.fixture.power_machine.watts(n: 200), highest: test.fixture.power_machine.watts(n: 300) }]),
+    test.fixture.power_machine.a_card(name: "blue", reading: test.fixture.power_machine.cool()),
+  ], supply: 1000)], circuits: [])
+  all([
+    "| a machine | a card (red) | 200 W | 200 W, as today |",
+    "| a machine | a card (blue) | 200 W | 200 W, as today |",
+    "| a machine | 780 W of 1600 W over 3 ms;",
+    "| short peaks fit, by estimate for blue | a higher processor clock waits for the operator's yes; nothing is stopped |",
+  ], line => contains(gunbc.fleet.circuit_power_table.plan_table(plan: fleet), line))
+}
+
+fn left_word(o: gunbc.fleet.circuit_power_plan.BuildWattsLeft) -> String {
+  match o {
+    gunbc.fleet.circuit_power_plan.BuildWattsLeftDerived { circuit: _, left: _, assumes: _ } => "derived"
+    gunbc.fleet.circuit_power_plan.BuildWattsLeftAllocated { circuit: _, in_force: _, until: _, available: _, forecast: _, assumes: _ } => "allocated"
+    gunbc.fleet.circuit_power_plan.BuildWattsLeftBudgetUnread { circuit: _, read_obligation: _ } => "unread"
+    gunbc.fleet.circuit_power_plan.BuildWattsLeftRefused { circuit: _, cause: _ } => "refused"
+  }
+}
+
+test fn a_circuit_with_a_machine_that_was_not_planned_has_no_watts_for_builds() -> Bool {
+  let whole = test.fixture.power_machine.a_circuit(name: "wide", rated: 2400, members: [test.fixture.power_machine.host_a(), test.fixture.power_machine.host_b()])
+  let one = gunbc.fleet.circuit_power_plan.plan_of(parts: [test.fixture.power_machine.a_machine(host: test.fixture.power_machine.host_a(), cards: [], supply: 1000)], circuits: [whole])
+  left_word(o: gunbc.fleet.circuit_power_plan.watts_left_in(fleet: one, circuit: whole)) == "refused"
+    && left_word(o: gunbc.fleet.circuit_power_plan.watts_left_in(fleet: two_machines(circuits: [whole]), circuit: whole)) == "derived"
+}
+
+fn a_small_breaker_b() -> gunbc.fleet.fleet_power_circuit.SharedPowerCircuit {
+  let made_up = test.fixture.power_machine.a_circuit(name: "breaker b", rated: 700, members: [test.fixture.power_machine.host_a()])
+  gunbc.fleet.fleet_power_circuit.SharedPowerCircuit { identity: gunbc.fleet.fleet_power_circuit.breaker_b, label: made_up.label, members: made_up.members, rating: made_up.rating, member_draw_bound: made_up.member_draw_bound, trips: made_up.trips }
+}
+
+fn left_on_a_small_breaker_b(hottest: Int) -> gunbc.fleet.circuit_power_plan.BuildWattsLeft {
+  let circuit = a_small_breaker_b()
+  gunbc.fleet.circuit_power_plan.watts_left_in(fleet: gunbc.fleet.circuit_power_plan.plan_of(parts: [
+    test.fixture.power_machine.a_machine(host: test.fixture.power_machine.host_a(), cards: [test.fixture.power_machine.a_card_with(name: "one", today: 200, hottest: hottest), test.fixture.power_machine.a_card_with(name: "two", today: 200, hottest: hottest)], supply: 1000),
+  ], circuits: [circuit]), circuit: circuit)
+}
+
+test fn the_watts_allocated_to_builds_the_forecast_and_what_is_available_stay_apart() -> Bool {
+  match left_on_a_small_breaker_b(hottest: 45) {
+    gunbc.fleet.circuit_power_plan.BuildWattsLeftAllocated { circuit: _, in_force: i, until: _, available: a, forecast: f, assumes: _ } =>
+      std.measure.watt_count(w: i) == 118
+        && (match a { std.optional.Absent => true  std.optional.Present { value: _ } => false })
+        && (match f { std.optional.Present { value: x } => std.measure.watt_count(w: x.watts) == 205  std.optional.Absent => false })
+    _ => false
+  }
+}

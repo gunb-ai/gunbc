@@ -1,0 +1,37 @@
+module gunbc.fleet.peak_text
+
+
+fn n(x: std.nat.Nat) -> String { std.nat.nat_to_decimal_string(value: x) }
+fn watts(w: std.measure.Milliwatt) -> String { concat(n(x: (std.measure.milliwatt_count(w: w) + 500) / 1000), " W") }
+
+fn moment_text(m: product.peak_power.PeakMoment) -> String {
+  join([watts(w: m.draws_at_most), " of ", watts(w: m.carried), match m.side { product.peak_power.AtThatLength => " over "  product.peak_power.JustOverThatLength => " just over " }, n(x: std.measure.millisecond_count(m: m.averaged_over)), " ms"], "")
+}
+
+fn for_what(peaks: product.peak_power.MachinePeaks) -> String {
+  if peaks.estimated.length() == 0 { "" } else { concat(", by estimate for ", join(peaks.estimated, ", ")) }
+}
+
+fn terms_text(rated: std.measure.Milliwatt, terms: std.types.List<String>) -> String {
+  if terms.length() == 0 { "" } else { join(["; more than its rated ", watts(w: rated), " does not count for its supply, because ", join(terms, ", and ")], "") }
+}
+
+fn standing_text(peaks: product.peak_power.MachinePeaks) -> String {
+  match peaks.standing {
+    product.peak_power.PeaksFit => "short peaks fit, by readings"
+    product.peak_power.PeaksFitByEstimate => concat("short peaks fit", for_what(peaks: peaks))
+    product.peak_power.PeaksNotShownToFit { at: m, rated: r, terms_not_shown: terms } => join(["short peaks are not shown to fit, which is no measured overload: at most ", moment_text(m: m), for_what(peaks: peaks), terms_text(rated: r, terms: terms)], "")
+    product.peak_power.PeakNotKnown { cards: cs } => concat("short peaks not known for ", join(cs, ", "))
+  }
+}
+
+fn raise_text(peaks: product.peak_power.MachinePeaks) -> String {
+  match peaks.standing {
+    product.peak_power.PeaksFit => "a processor clock may go up once the card limits are read back"
+    product.peak_power.PeaksFitByEstimate => "a higher processor clock waits for the operator's yes; nothing is stopped"
+    product.peak_power.PeaksNotShownToFit { at: _, rated: _, terms_not_shown: _ } => "no processor clock goes up; nothing is stopped"
+    product.peak_power.PeakNotKnown { cards: _ } => "no processor clock goes up; nothing is stopped"
+  }
+}
+
+fn peaks_line(peaks: product.peak_power.MachinePeaks) -> String { join([standing_text(peaks: peaks), "; ", raise_text(peaks: peaks)], "") }
