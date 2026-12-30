@@ -13,8 +13,7 @@ type Bench {
   serving_unit: String
   serving_url: String
   serving_key_file: String
-  launcher: String
-  launcher_sha256: String
+  checks: std.types.List<Step>
   start: std.types.List<Step>
   bench_unit: String
   url: String
@@ -41,8 +40,7 @@ fn john_card_bench(setup: gunbc.serving.compute_benchmark_coverage.ServingSetup,
     serving_unit: "john-strata.service",
     serving_url: "http://127.0.0.1:18081",
     serving_key_file: "/home/ubuntu/strata-pool/api_key",
-    launcher: "/home/ubuntu/qwen4/serve.sh",
-    launcher_sha256: "52de5aafe9810ef7a7ca4f8e4e75d6fe492de3adac7e570e68bd22c413cda152",
+    checks: [Step { login: "ubuntu@john.tailecbe08.ts.net", argv: ["sha256sum", "--check", "-"], payload: "52de5aafe9810ef7a7ca4f8e4e75d6fe492de3adac7e570e68bd22c413cda152  /home/ubuntu/qwen4/serve.sh\n" }],
     start: [command(login: "ubuntu@john.tailecbe08.ts.net", argv: ["env", "STRATA_Q4_SOLO=0", "STRATA_PARALLEL_SOLO=0", "bash", "/home/ubuntu/qwen4/serve.sh", to_string(card), to_string(setup.seats), to_string(std.measure.token_count_value(t: setup.shared_context))])],
     bench_unit: concat("qwen4-g", to_string(card)),
     url: concat("http://127.0.0.1:", to_string(18090 + card)),
@@ -52,18 +50,17 @@ fn john_card_bench(setup: gunbc.serving.compute_benchmark_coverage.ServingSetup,
   }
 }
 
-fn john_three_card_bench() -> Bench {
-  let login = "ubuntu@john.tailecbe08.ts.net"
-  let one = john_card_bench(setup: gunbc.serving.compute_benchmark_coverage.john_three_cards, card: 0)
+fn strata_service_bench(setup: gunbc.serving.compute_benchmark_coverage.ServingSetup, login: String, row: String, unit: String) -> Bench {
+  let url = "http://127.0.0.1:18081"
+  let key_file = "/home/ubuntu/strata-pool/api_key"
   Bench {
-    setup: one.setup, login: login, router: one.router, serving_unit: one.serving_unit, serving_url: one.serving_url, serving_key_file: one.serving_key_file,
-    launcher: "/etc/systemd/system/john-strata.service",
-    launcher_sha256: "6731e22523dfbe541a93809fb24f465c86e2f0178194a4a8a5844c841679a646",
+    setup: setup, login: login, router: RouterRow { login: "briansrls@srv1.tailecbe08.ts.net", row: row }, serving_unit: unit, serving_url: url, serving_key_file: key_file,
+    checks: [command(login: login, argv: ["systemctl", "is-active", unit]), command(login: login, argv: ["test", "-r", key_file]), command(login: login, argv: ["sudo", "-n", "true"])],
     start: [
-      command(login: login, argv: ["sudo", "-n", "systemctl", "restart", one.serving_unit]),
-      Step { login: login, argv: ["python3", "-", one.serving_url], payload: wait_loaded },
+      command(login: login, argv: ["sudo", "-n", "systemctl", "restart", unit]),
+      Step { login: login, argv: ["python3", "-", url], payload: wait_loaded },
     ],
-    bench_unit: one.serving_unit, url: one.serving_url, key_file: one.serving_key_file, model: "qwen3.8-flash-next-iq3_s", cards: [],
+    bench_unit: unit, url: url, key_file: key_file, model: "qwen3.8-flash-next-iq3_s", cards: [],
   }
 }
 
@@ -71,7 +68,8 @@ data benches: std.types.List<Bench> = [
   john_card_bench(setup: gunbc.serving.compute_benchmark_coverage.john_v100_16, card: 0),
   john_card_bench(setup: gunbc.serving.compute_benchmark_coverage.john_p100, card: 1),
   john_card_bench(setup: gunbc.serving.compute_benchmark_coverage.john_v100_32, card: 2),
-  john_three_card_bench(),
+  strata_service_bench(setup: gunbc.serving.compute_benchmark_coverage.john_three_cards, login: "ubuntu@john.tailecbe08.ts.net", row: "john-0", unit: "john-strata.service"),
+  strata_service_bench(setup: gunbc.serving.compute_benchmark_coverage.ken_three_t10, login: "ubuntu@ken.tailecbe08.ts.net", row: "ken-0", unit: "ken-strata.service"),
 ]
 
 fn command(login: String, argv: std.types.List<String>) -> Step { Step { login: login, argv: argv, payload: "" } }
@@ -109,7 +107,7 @@ data rescue_stop: String = "gunbc-compute-rescue-stop"
 data rescue_start: String = "gunbc-compute-rescue-start"
 
 fn leave_router_steps(b: Bench) -> std.types.List<Step> {
-  concat([Step { login: b.login, argv: ["sha256sum", "--check", "-"], payload: join([b.launcher_sha256, "  ", b.launcher, "\n"], "") }],
+  concat(b.checks,
     filter(router_steps(b: b, state: "out"), s => any(s.argv, w => w == "out")))
 }
 

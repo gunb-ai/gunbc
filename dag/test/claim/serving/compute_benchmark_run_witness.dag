@@ -38,10 +38,12 @@ test fn only_cells_awaiting_a_run_are_owed_and_each_owes_two() -> Bool {
   count(gunbc.serving.compute_benchmark_records.owed_runs(cells: cells, workload: workload)) == 22
 }
 
-test fn the_three_card_bench_restarts_and_waits_before_measuring() -> Bool {
+test fn every_service_bench_restarts_and_waits_before_measuring() -> Bool {
   let run = gunbc.serving.compute_benchmark_records.OwedRun { prompt: std.measure.token_count(count: 47000), width: 1, new_text: std.measure.token_count(count: 0) }
-  let b = gunbc.instruments.compute_benchmark_run.john_three_card_bench()
-  let steps = gunbc.instruments.compute_benchmark_run.measure_steps(b: b, workload: gunbc.serving.compute_benchmark_coverage.speed_workload_v1, run: run, kit: "", output: "/tmp/gunbc-compute-AAAAAAAA/run.jsonl")
-  position(steps: steps, word: "restart") == 0 && position(steps: steps, word: b.url) == 1 && position(steps: steps, word: b.model) == 4
-    && all(steps, s => all(s.argv, w => gunbc.typed_argv_token.typed_argv_portable_argv_token(token: w)))
+  let services = filter(gunbc.instruments.compute_benchmark_run.benches, b => b.bench_unit == b.serving_unit)
+  count(services) > 0 && all(services, b => {
+    let steps = gunbc.instruments.compute_benchmark_run.measure_steps(b: b, workload: gunbc.serving.compute_benchmark_coverage.speed_workload_v1, run: run, kit: "", output: "/tmp/gunbc-compute-AAAAAAAA/run.jsonl")
+    position(steps: steps, word: "restart") == 0 && position(steps: steps, word: b.url) == 1 && position(steps: steps, word: b.model) == 4
+      && all(concat(steps, gunbc.instruments.compute_benchmark_run.leave_router_steps(b: b)), s => all(s.argv, w => gunbc.typed_argv_token.typed_argv_portable_argv_token(token: w)))
+  })
 }

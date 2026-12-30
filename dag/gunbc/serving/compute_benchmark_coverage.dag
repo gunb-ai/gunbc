@@ -118,10 +118,13 @@ fn qwen4_one_seat_setup(name: String, access: SetupAccess) -> ServingSetup {
   unread_setup(name: name, model: "Qwen4-35B-A3B-Compact", precision: qwen4_compact_int8, drafting: DraftsOneRequestOnly, engine: "Strata q4-lite", shared_context: 229376, seats: 1, access: access)
 }
 
+data ken_three_t10: ServingSetup = flash_next_iq3_s_setup(name: "ken 3x T10", seats: 4)
+
 data fleet_setups: std.types.List<ServingSetup> = concat(john_setups, [
   unread_setup(name: "srv1 RTX PRO 6000 Blackwell", model: "Qwen3.8-Flash-Next", precision: flash_next_nvfp4_fp8, drafting: DraftUseUnread, engine: "vLLM", shared_context: 744477, seats: 4, access: AccessGranted),
   flash_next_iq3_s_setup(name: "dan R9700", seats: 1),
-  flash_next_iq3_s_setup(name: "ken 3x T10", seats: 4),
+  ken_three_t10,
+  unread_setup(name: "dan T10", model: "Qwen4-35B-A3B-Compact", precision: qwen4_compact_int8, drafting: DraftsOneRequestOnly, engine: "Strata q4-lite", shared_context: 229376, seats: 2, access: AccessGranted),
   qwen4_one_seat_setup(name: "srv3 RTX 2000 Ada", access: AccessGranted),
   qwen4_one_seat_setup(name: "srv4 RTX 2000 Ada", access: AccessGranted),
   qwen4_one_seat_setup(name: "lionel T10", access: SetupOutOfService),
