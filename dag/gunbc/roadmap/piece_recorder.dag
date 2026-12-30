@@ -232,10 +232,10 @@ fn accept_over(ctx: Context, item: gunbc.roadmap.piece_snapshot.Item, verdict: e
       }
       let evidence = accepted.evidence
       let proof = mark(ctx: ctx, item: item, action: "piece_evidence", body: verdict, parent: prior(item: item))
-      let choice = gunbc.roadmap.roadmap_event_cli.BuildAcceptCommand { receipt: receipt, evidence: evidence }
+      let choice = gunbc.roadmap.acceptance_operation.BuildAcceptCommand { receipt: receipt, evidence: evidence }
       let subject = gunbc.roadmap.roadmap_issue_command.IssueCommandSubject {
         identity: item.piece.identity, author: author(subject: ctx.principal),
-        operation: gunbc.roadmap.roadmap_event_cli.roadmap_acceptance_operation_identity_in(history: item.events, identity: item.piece.identity, choice: choice) as std.types.NonEmptyStr,
+        operation: gunbc.roadmap.acceptance_operation.roadmap_acceptance_operation_identity_in(history: item.events, identity: item.piece.identity, choice: choice) as std.types.NonEmptyStr,
         expected: Present { value: proof.id },
       }
       let command = gunbc.roadmap.roadmap_event_cli.roadmap_acceptance_built_command(subject: subject, choice: choice)
