@@ -48,8 +48,8 @@ fn a_qualified_driver_reading_selects_the_arm_it_names() {
     let run = emission();
     let emission = run.emissions.first().unwrap_or_else(|| {
         panic!(
-            "the probe entry must reach emission; disposition: {}",
-            run.measurement_line("unknown-pipeline-driver-probe")
+            "the probe entry must reach emission; disposition: {:?}",
+            run.disposition
         )
     });
     let main_rs =
