@@ -109,7 +109,7 @@ fn population_snoc_unreadable(acc: AuthoredAtomPopulation, item: ReferenceConser
 }
 
 fn conserved_identity_of(node: v2.std.node.Node) -> std.optional.Optional<v2.std.node.Symbol> {
-  match v2.std.language_model.string_literal_value_symbol_optional(node: node) {
+  match v2.std.string_literal.dag_string_literal_value_symbol_optional(node: node) {
     std.optional.Present { value: v } => std.optional.Present { value: v }
     std.optional.Absent => v2.std.grammar.node_atom_identity_optional(node: node)
   }
@@ -128,7 +128,7 @@ fn authored_atom_from_identity(
     std.optional.Present { value: _ } =>
       v2.extdeps.languages.dag.dag_node_is_int_literal_atom(node: node)
         || v2.extdeps.languages.dag.dag_node_is_float_literal_atom(node: node)
-        || v2.std.language_model.node_is_string_literal_atom(node: node)
+        || v2.std.string_literal.dag_node_is_string_literal_atom(node: node)
   }
   match authored {
     true => std.optional.optional_present(value: AuthoredAtom { occurrence: id, identity: identity, locus: locus, context: frame.context, item: frame.item })
@@ -260,7 +260,7 @@ fn population_walk_node(
       match std.occurrence_identity.authored_occurrence_of(identity: node.occurrence_id) {
         std.optional.Absent => acc
         std.optional.Present { value: id } =>
-          match v2.std.language_model.string_literal_value_symbol_optional(node: node) {
+          match v2.std.string_literal.dag_string_literal_value_symbol_optional(node: node) {
             std.optional.Present { value: _ } =>
               population_observe_atom(
                 acc: acc,
@@ -272,7 +272,7 @@ fn population_walk_node(
                 frame: frame
               )
             std.optional.Absent =>
-              if v2.std.language_model.node_is_string_literal_atom(node: node) {
+              if v2.std.string_literal.dag_node_is_string_literal_atom(node: node) {
                 population_snoc_unreadable(acc: acc, item: StringLiteralValueUncarried { occurrence: id })
               } else {
           population_observe_atom(
