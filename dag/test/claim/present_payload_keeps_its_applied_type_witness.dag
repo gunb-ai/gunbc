@@ -29,7 +29,7 @@ fn set_element_wrong_refused(fixture: gunbc.instruments.multi_module_compile_fix
     rendered_path: rendered_path,
     rows: [
       gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "InternalError", subject: "set_contains incompatible set element types"),
-      gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "InternalError", subject: "value does not inhabit its declared type at the direct call argument for parameter ''item' of set_contains': declared 'Primitive(Int)', produced 'Primitive(String)'")
+      gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "DeclaredTypeNotInhabited", subject: "direct call argument for parameter ''item'' of set_contains'")
     ]
   )
 }
@@ -74,13 +74,13 @@ data ppk_v_right_source: String = "module ppk_v_right\n\ntype Row { a: Int }\n\n
 
 data ppk_v_wrong_source: String = "module ppk_v_wrong\n\ntype Row { a: Int }\n\ntype Holder = One { value: std.types.List<Row> } | None\nfn t(h: Holder) -> Int {\n  match h {\n    One { value: es } => fold(es, init: 0, f: (a, e) => a + e.zzz)\n    None => 0\n  }\n}"
 
-data ppk_puser_cross_arow_right_field_accepted_source: String = "module ppk_puser_cross_arow_right_field_accepted\nimport test.fixture.present_payload_arow \\{ Row }\n\nfn t(m: std.types.Map<Int, std.types.List<Row>>) -> Int {\n  match map_get(m: m, key: 1) {\n    std.optional.Present { value: es } => fold(es, init: 0, f: (a, e) => a + e.a)\n    std.optional.Absent => 0\n  }\n}"
+data ppk_puser_cross_arow_right_field_accepted_source: String = "module ppk_puser_cross_arow_right_field_accepted\nimport test.fixture.present_payload_arow \\\{ Row }\n\nfn t(m: std.types.Map<Int, std.types.List<Row>>) -> Int {\n  match map_get(m: m, key: 1) {\n    std.optional.Present { value: es } => fold(es, init: 0, f: (a, e) => a + e.a)\n    std.optional.Absent => 0\n  }\n}"
 
-data ppk_puser_cross_arow_wrong_field_refused_source: String = "module ppk_puser_cross_arow_wrong_field_refused\nimport test.fixture.present_payload_arow \\{ Row }\n\nfn t(m: std.types.Map<Int, std.types.List<Row>>) -> Int {\n  match map_get(m: m, key: 1) {\n    std.optional.Present { value: es } => fold(es, init: 0, f: (a, e) => a + e.zzz)\n    std.optional.Absent => 0\n  }\n}"
+data ppk_puser_cross_arow_wrong_field_refused_source: String = "module ppk_puser_cross_arow_wrong_field_refused\nimport test.fixture.present_payload_arow \\\{ Row }\n\nfn t(m: std.types.Map<Int, std.types.List<Row>>) -> Int {\n  match map_get(m: m, key: 1) {\n    std.optional.Present { value: es } => fold(es, init: 0, f: (a, e) => a + e.zzz)\n    std.optional.Absent => 0\n  }\n}"
 
-data ppk_puser_cross_zrow_right_field_accepted_source: String = "module ppk_puser_cross_zrow_right_field_accepted\nimport test.fixture.present_payload_zrow \\{ Row }\n\nfn t(m: std.types.Map<Int, std.types.List<Row>>) -> Int {\n  match map_get(m: m, key: 1) {\n    std.optional.Present { value: es } => fold(es, init: 0, f: (a, e) => a + e.a)\n    std.optional.Absent => 0\n  }\n}"
+data ppk_puser_cross_zrow_right_field_accepted_source: String = "module ppk_puser_cross_zrow_right_field_accepted\nimport test.fixture.present_payload_zrow \\\{ Row }\n\nfn t(m: std.types.Map<Int, std.types.List<Row>>) -> Int {\n  match map_get(m: m, key: 1) {\n    std.optional.Present { value: es } => fold(es, init: 0, f: (a, e) => a + e.a)\n    std.optional.Absent => 0\n  }\n}"
 
-data ppk_puser_cross_zrow_wrong_field_refused_source: String = "module ppk_puser_cross_zrow_wrong_field_refused\nimport test.fixture.present_payload_zrow \\{ Row }\n\nfn t(m: std.types.Map<Int, std.types.List<Row>>) -> Int {\n  match map_get(m: m, key: 1) {\n    std.optional.Present { value: es } => fold(es, init: 0, f: (a, e) => a + e.zzz)\n    std.optional.Absent => 0\n  }\n}"
+data ppk_puser_cross_zrow_wrong_field_refused_source: String = "module ppk_puser_cross_zrow_wrong_field_refused\nimport test.fixture.present_payload_zrow \\\{ Row }\n\nfn t(m: std.types.Map<Int, std.types.List<Row>>) -> Int {\n  match map_get(m: m, key: 1) {\n    std.optional.Present { value: es } => fold(es, init: 0, f: (a, e) => a + e.zzz)\n    std.optional.Absent => 0\n  }\n}"
 
 data ppk_set_element_int_source: String = "module ppk_set_element_int\n\nfn t(s: std.types.Set<Int>?) -> Bool {\n  match s {\n    std.optional.Present { value: xs } => set_contains(xs, 1)\n    std.optional.Absent => false\n  }\n}"
 
