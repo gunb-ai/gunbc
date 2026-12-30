@@ -1,0 +1,86 @@
+module test.claim.fleet.bmc_tailnet_route_witness
+
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+data srv1: product.host_identity.HostIdentity = gunbc.fleet.fleet_host_identity.operator_host_dc8318
+data srv2: product.host_identity.HostIdentity = gunbc.fleet.fleet_host_identity.operator_host_c7e1f9
+data srv3: product.host_identity.HostIdentity = gunbc.fleet.fleet_host_identity.operator_host_74c35a
+data dan: product.host_identity.HostIdentity = gunbc.fleet.fleet_host_identity.operator_host_6ce85c
+
+fn facts() -> gunbc.fleet.fleet_tailnet_standing.RelayFacts {
+  let near = "site-a" as product.placement_supply.SiteIdentity
+  gunbc.fleet.fleet_tailnet_standing.RelayFacts {
+    enrollments: filter(gunbc.fleet.fleet_enrollment.fleet_enrollments, e => any([srv1, srv2, srv3, dan], h => product.host_identity.host_identity_eq(a: e.host, b: h))),
+    view: gunbc.fleet.fleet_tailnet_standing.TailnetView {
+      observer: srv2,
+      read_at: "2026-01-01T00:00:00Z",
+      hosts: [srv1, srv2, srv3, dan],
+      node_keys_expiring: [],
+      controllers_routed: [],
+    },
+    sites: concat(
+      map([srv1, srv2, srv3], h => gunbc.fleet.fleet_site_locale.HostSiteAssignment { host: h, site: near }),
+      [gunbc.fleet.fleet_site_locale.HostSiteAssignment { host: dan, site: "site-b" as product.placement_supply.SiteIdentity }],
+    ),
+  }
+}
+
+fn proved(host: product.host_identity.HostIdentity, last: Int) -> gunbc.fleet.bmc_tailnet_route.ProvedControllerAddress {
+  gunbc.fleet.bmc_tailnet_route.ProvedControllerAddress {
+    host: host,
+    address: extdeps.network.ipv4.Ipv4Address { octet1: 192, octet2: 0, octet3: 2, octet4: last },
+  }
+}
+
+fn approvers_of(rows: std.types.List<gunbc.fleet.bmc_tailnet_route.ProvedControllerAddress>) -> std.types.List<String> {
+  map(gunbc.fleet.bmc_tailnet_route.controller_route_approvers(routes: gunbc.fleet.bmc_tailnet_route.controller_routes(rows: rows, facts: facts())), a =>
+    join([a.route as String, " by ", join(map(a.approvers, t => t as String), ",")], ""))
+}
+
+fn text_of(rows: std.types.List<gunbc.fleet.bmc_tailnet_route.ProvedControllerAddress>) -> String {
+  gunbc.fleet.bmc_tailnet_route.controller_routes_text(routes: gunbc.fleet.bmc_tailnet_route.controller_routes(rows: rows, facts: facts()))
+}
+
+test fn each_proved_controller_gets_its_one_address_approved_for_the_relay_tag_only() -> Bool {
+  approvers_of(rows: [proved(host: srv1, last: 11), proved(host: srv2, last: 12)])
+    == ["192.0.2.11/32 by tag:controller-relay", "192.0.2.12/32 by tag:controller-relay"]
+}
+
+test fn a_route_names_every_relay_and_never_its_own_host() -> Bool {
+  text_of(rows: [proved(host: srv1, last: 11), proved(host: srv2, last: 12)]) == "srv1 through srv2, srv3; srv2 through srv1, srv3"
+}
+
+test fn an_address_named_for_two_machines_is_approved_for_neither() -> Bool {
+  let rows = [proved(host: srv1, last: 11), proved(host: srv2, last: 11), proved(host: srv3, last: 13)]
+  approvers_of(rows: rows) == ["192.0.2.13/32 by tag:controller-relay"]
+    && contains(text_of(rows: rows), "srv1 refused (another machine's controller has the same address)")
+}
+
+test fn a_machine_with_two_addresses_gets_no_approval() -> Bool {
+  let rows = [proved(host: srv1, last: 11), proved(host: srv1, last: 12)]
+  approvers_of(rows: rows) == [] && contains(text_of(rows: rows), "srv1 refused (more than one address is recorded for it)")
+}
+
+test fn a_controller_no_host_relays_gets_no_approval() -> Bool {
+  approvers_of(rows: [proved(host: dan, last: 14)]) == []
+    && text_of(rows: [proved(host: dan, last: 14)]) == "dan refused (relays: none: no other host at its site)"
+}
+
+test fn the_relay_tag_has_an_owner_only_with_an_approved_route() -> Bool {
+  let owners = rows => map(gunbc.fleet.bmc_tailnet_route.controller_relay_tag_owners(routes: gunbc.fleet.bmc_tailnet_route.controller_routes(rows: rows, facts: facts())), o => o.tag as String)
+  owners([proved(host: srv1, last: 11)]) == ["tag:controller-relay"] && owners([proved(host: dan, last: 14)]) == []
+}
+
+test fn the_policy_approves_for_the_relay_tag_exactly_the_derived_routes() -> Bool {
+  let relay_tag = extdeps.tailscale.acl.tag_controller_relay as String
+  let policy = gunbc.tailscale_operator_acl.operator_tailscale_acl_policy
+  let derived = gunbc.fleet.bmc_tailnet_route.controller_routes_today()
+  map(filter(policy.route_approvers, a => any(a.approvers, t => (t as String) == relay_tag)), a => a.route as String)
+    == map(gunbc.fleet.bmc_tailnet_route.controller_route_approvers(routes: derived), a => a.route as String)
+    && count(filter(policy.tag_owners, o => (o.tag as String) == relay_tag)) == count(gunbc.fleet.bmc_tailnet_route.controller_relay_tag_owners(routes: derived))
+}
+
+test fn without_a_proved_address_nothing_is_approved() -> Bool {
+  approvers_of(rows: []) == [] && text_of(rows: []) == "none, because no controller's address is proved"
+}

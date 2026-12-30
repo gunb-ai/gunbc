@@ -2,6 +2,7 @@
 // Source module: v1.compiler.infer_env
 
 use self::BareOccurrenceBinding::*;
+use self::CensusProjection::*;
 use self::GlobalBareLookupState::*;
 use self::OwnerImportRead::*;
 use self::QualifiedProjections::*;
@@ -29,12 +30,13 @@ use crate::v1_std_core::CompilerDiagnostic::*;
 use crate::v1_std_core::Connective::*;
 use crate::v1_std_core::DeclarationMarker::*;
 use crate::v1_std_core::ExprData::*;
-use crate::v1_std_core::ExprErrorKind::*;
 use crate::v1_std_core::InferredNode::*;
 use crate::v1_std_core::ParsedModuleItemKind::*;
+use crate::v1_std_core::ProjectionUnderivedCause::*;
+use crate::v1_std_core::QualifiedProjectionRefusalCause::*;
 pub use crate::v1_std_core::{
-    CompilerDiagnostic, Connective, DeclarationMarker, ExprData, ExprErrorKind, InferredNode,
-    NewlineIndex, Node, ParsedModuleItemKind,
+    CompilerDiagnostic, Connective, DeclarationMarker, ExprData, InferredNode, NewlineIndex, Node,
+    ParsedModuleItemKind, ProjectionUnderivedCause, QualifiedProjectionRefusalCause,
 };
 use crate::NonEmptyBTreeSet;
 use crate::NonEmptyVec;
@@ -352,27 +354,20 @@ pub enum QualifiedProjections {
         by_name: Rc<HashMap<String, Rc<crate::v1_std_core::Node>>>,
         reads: Rc<ProjectionReads>,
     },
-    QualifiedProjectionsUnderived,
+    QualifiedProjectionsUnderived {
+        cause: Rc<crate::v1_std_core::ProjectionUnderivedCause>,
+    },
 }
-impl QualifiedProjections {
-    pub fn by_name(&self) -> Rc<HashMap<String, Rc<crate::v1_std_core::Node>>> {
-        match self {
-            QualifiedProjections::QualifiedProjectionsCarried { by_name: __val, .. } => {
-                __val.clone()
-            }
-            QualifiedProjections::QualifiedProjectionsUnderived => {
-                panic!("no by_name on unit variant")
-            }
-        }
-    }
-    pub fn reads(&self) -> Rc<ProjectionReads> {
-        match self {
-            QualifiedProjections::QualifiedProjectionsCarried { reads: __val, .. } => __val.clone(),
-            QualifiedProjections::QualifiedProjectionsUnderived => {
-                panic!("no reads on unit variant")
-            }
-        }
-    }
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(tag = "_variant")]
+pub enum CensusProjection {
+    CensusProjectionRead {
+        node: Rc<crate::v1_std_core::Node>,
+    },
+    CensusProjectionRefused {
+        cause: Rc<crate::v1_std_core::QualifiedProjectionRefusalCause>,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -743,30 +738,45 @@ pub fn projections_after_insert(
 ) -> Rc<QualifiedProjections> {
     match (*state.clone()).clone() {
         crate::v1_compiler_infer_env::QualifiedProjections::QualifiedProjectionsCarried {
-            by_name: carried,
             reads: read,
             ..
         } => {
-            if ((entry_has_qualified_projection(resolved.clone())
-                || v1_rt::map_has(&read.entry_keys.clone(), entry_key.clone()))
-                || ((bare_name.clone() != "".to_string())
-                    && v1_rt::map_has(&read.bare_names.clone(), bare_name.clone())))
-            {
-                Rc::new(QualifiedProjections::QualifiedProjectionsUnderived)
-            } else {
-                Rc::new(QualifiedProjections::QualifiedProjectionsCarried {
-                    by_name: v1_rt::rc_map_insert(
-                        carried.clone(),
-                        entry_key.clone(),
-                        resolved.clone(),
-                    ),
-                    reads: read.clone(),
+            if entry_has_qualified_projection(resolved) {
+                Rc::new(QualifiedProjections::QualifiedProjectionsUnderived {
+                    cause: Rc::new(ProjectionUnderivedCause::ProjectionInsertProjects {
+                        entry_key: entry_key.clone(),
+                    }),
                 })
+            } else {
+                if v1_rt::map_has(&read.entry_keys.clone(), entry_key.clone()) {
+                    Rc::new(QualifiedProjections::QualifiedProjectionsUnderived {
+                        cause: Rc::new(
+                            ProjectionUnderivedCause::ProjectionInsertReplacesReadEntry {
+                                entry_key: entry_key.clone(),
+                            },
+                        ),
+                    })
+                } else {
+                    if ((bare_name.clone() != "".to_string())
+                        && v1_rt::map_has(&read.bare_names.clone(), bare_name.clone()))
+                    {
+                        Rc::new(QualifiedProjections::QualifiedProjectionsUnderived {
+                            cause: Rc::new(
+                                ProjectionUnderivedCause::ProjectionInsertBindsReadName {
+                                    bare_name: bare_name.clone(),
+                                },
+                            ),
+                        })
+                    } else {
+                        state.clone()
+                    }
+                }
             }
         }
-        crate::v1_compiler_infer_env::QualifiedProjections::QualifiedProjectionsUnderived => {
-            Rc::new(QualifiedProjections::QualifiedProjectionsUnderived)
-        }
+        crate::v1_compiler_infer_env::QualifiedProjections::QualifiedProjectionsUnderived {
+            cause: _,
+            ..
+        } => state.clone(),
     }
 }
 
@@ -2065,17 +2075,52 @@ pub fn lookup_qualified_module_projection(
     name: String,
 ) -> Option<Rc<TypeBinding>> {
     match symbol_index_lookup(env.symbol_index.clone(), name.clone()) {
-        Some(resolved) => Some(Rc::new(TypeBinding {
-            name: name.clone(),
-            resolved: census_qualified_projection(
-                env.symbol_index.clone(),
-                name.clone(),
-                resolved.clone(),
-                env.source_indices.clone(),
-            ),
-            provenance: Rc::new(SubValueRelation::SubValueUnknown),
-            alias_rhs: std::option::Option::None,
-        })),
+        Some(resolved) => match (*census_qualified_projection(
+            env.symbol_index.clone(),
+            name.clone(),
+            resolved.clone(),
+        ))
+        .clone()
+        {
+            crate::v1_compiler_infer_env::CensusProjection::CensusProjectionRead {
+                node: projected,
+                ..
+            } => Some(Rc::new(TypeBinding {
+                name: name.clone(),
+                resolved: projected.clone(),
+                provenance: Rc::new(SubValueRelation::SubValueUnknown),
+                alias_rhs: std::option::Option::None,
+            })),
+            crate::v1_compiler_infer_env::CensusProjection::CensusProjectionRefused {
+                cause: _,
+                ..
+            } => std::option::Option::None,
+        },
+        std::option::Option::None => std::option::Option::None,
+    }
+}
+
+pub fn qualified_projection_refusal(
+    env: Rc<TypeEnv>,
+    name: String,
+) -> Option<Rc<QualifiedProjectionRefusalCause>> {
+    match symbol_index_lookup(env.symbol_index.clone(), name.clone()) {
+        Some(resolved) => match (*census_qualified_projection(
+            env.symbol_index.clone(),
+            name.clone(),
+            resolved.clone(),
+        ))
+        .clone()
+        {
+            crate::v1_compiler_infer_env::CensusProjection::CensusProjectionRead {
+                node: _,
+                ..
+            } => std::option::Option::None,
+            crate::v1_compiler_infer_env::CensusProjection::CensusProjectionRefused {
+                cause: c,
+                ..
+            } => Some(c.clone()),
+        },
         std::option::Option::None => std::option::Option::None,
     }
 }
@@ -2102,60 +2147,50 @@ pub fn census_qualified_projection(
     index: Rc<SymbolIndex>,
     qualified_name: String,
     resolved: Rc<Node>,
-    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
-) -> Rc<Node> {
+) -> Rc<CensusProjection> {
     if !entry_has_qualified_projection(resolved.clone()) {
-        resolved.clone()
+        Rc::new(CensusProjection::CensusProjectionRead {
+            node: resolved.clone(),
+        })
     } else {
         match (*index.qualified_projections.clone()).clone() {
             crate::v1_compiler_infer_env::QualifiedProjections::QualifiedProjectionsCarried {
                 by_name: carried,
                 ..
             } => match v1_rt::map_get(&carried, qualified_name.clone()) {
-                Some(projected) => projected.clone(),
+                Some(projected) => Rc::new(CensusProjection::CensusProjectionRead {
+                    node: projected.clone(),
+                }),
                 std::option::Option::None => census_projection_refusal(
                     qualified_name.clone(),
-                    resolved.clone(),
-                    "the census carries no projection for this entry".to_string(),
+                    Rc::new(QualifiedProjectionRefusalCause::ProjectionCensusLacksEntry),
                 ),
             },
-            crate::v1_compiler_infer_env::QualifiedProjections::QualifiedProjectionsUnderived => {
-                census_projection_refusal(
-                    qualified_name.clone(),
-                    resolved.clone(),
-                    "the census was read before symbol_index_with_qualified_projections filled it"
-                        .to_string(),
-                )
-            }
+            crate::v1_compiler_infer_env::QualifiedProjections::QualifiedProjectionsUnderived {
+                cause: u,
+                ..
+            } => census_projection_refusal(
+                qualified_name.clone(),
+                Rc::new(QualifiedProjectionRefusalCause::ProjectionCensusUnderived {
+                    underived: u.clone(),
+                }),
+            ),
         }
     }
 }
 
 pub fn census_projection_refusal(
     qualified_name: String,
-    resolved: Rc<Node>,
-    cause: String,
-) -> Rc<Node> {
+    cause: Rc<QualifiedProjectionRefusalCause>,
+) -> Rc<CensusProjection> {
     {
         let _ = v1_rt::trace_mark(v1_rt::concat(
             "census.qualified_projection.refused ".to_string(),
             qualified_name.clone(),
         ));
-        crate::v1_std_core::make_expr_error_node(
-            Rc::new(NodeOccurrenceIdentity::OccurrenceSynthetic),
-            ExprErrorKind::SemanticExprError,
-            v1_rt::concat(
-                v1_rt::concat(
-                    v1_rt::concat(
-                        "qualified projection of '".to_string(),
-                        qualified_name.clone(),
-                    ),
-                    "' refused: ".to_string(),
-                ),
-                cause.clone(),
-            ),
-            resolved.span.clone(),
-        )
+        Rc::new(CensusProjection::CensusProjectionRefused {
+            cause: cause.clone(),
+        })
     }
 }
 
@@ -2466,7 +2501,7 @@ pub fn bare_name_miss_diagnostic(
     span: Rc<SourceSpan>,
 ) -> Rc<CompilerDiagnostic> {
     {
-        let cands = global_bare_strict_ambiguity_candidates(env, name.clone());
+        let cands = global_bare_strict_ambiguity_candidates(env.clone(), name.clone());
         if ((cands.clone().len() as i64) > 0) {
             Rc::new(CompilerDiagnostic::AmbiguousReference {
                 name: name.clone(),
@@ -2474,10 +2509,17 @@ pub fn bare_name_miss_diagnostic(
                 span: span.clone(),
             })
         } else {
-            Rc::new(CompilerDiagnostic::UnresolvedType {
-                name: name.clone(),
-                span: span.clone(),
-            })
+            match qualified_projection_refusal(env.clone(), name.clone()) {
+                Some(cause) => Rc::new(CompilerDiagnostic::QualifiedProjectionRefused {
+                    qualified_name: name.clone(),
+                    cause: cause.clone(),
+                    span: span.clone(),
+                }),
+                std::option::Option::None => Rc::new(CompilerDiagnostic::UnresolvedType {
+                    name: name.clone(),
+                    span: span.clone(),
+                }),
+            }
         }
     }
 }

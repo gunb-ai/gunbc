@@ -11907,12 +11907,23 @@ fn infer_record_lit_structural(occurrence_identity: std.occurrence_identity.Node
         Absent => payload_optional
       }
     } else { raw_resolved }
-    let type_diags = match effective_lookup {
-      Present { value: _ } => []
-      Absent => [v1.std.core.make_error_node(
-        diagnostic: v1.compiler.infer_env.bare_name_miss_diagnostic(env: scope.type_env, name: type_name.value, span: span),
+    let head_refusal = match type_lookup {
+      Present { value: _ } => none
+      Absent => v1.compiler.infer_env.qualified_projection_refusal(env: scope.type_env, name: type_name.value)
+    }
+    let type_diags = match head_refusal {
+      Present { value: cause } => [v1.std.core.make_error_node(
+        diagnostic: v1.std.core.QualifiedProjectionRefused { qualified_name: type_name.value, cause: cause, span: span },
         module_name: scope.module_name
       )]
+      Absent =>
+        match effective_lookup {
+          Present { value: _ } => []
+          Absent => [v1.std.core.make_error_node(
+            diagnostic: v1.compiler.infer_env.bare_name_miss_diagnostic(env: scope.type_env, name: type_name.value, span: span),
+            module_name: scope.module_name
+          )]
+        }
     }
     let sole_ctor_diags = sole_constructor_construction_diags(type_name: type_name.value, span: span, scope: scope)
     let typed_field_nodes2 = typed_fields
@@ -14896,10 +14907,10 @@ fn demand_wave_loop(w: DemandWave, fn_index: Map<String, List<v1.std.core.Node>>
 type DemandWave { demanded: Map<String, Bool>, fresh: List<String> }
 
 fn infer_items(items: List<v1.std.core.Node>, scope: InferScope) -> List<TypedItemResult> {
-  infer_items_demanded(items: items, scope: scope, demand: AllDeclarations, equality_key_census: true)
+  infer_items_demanded(retained: empty_map(), items: items, scope: scope, demand: AllDeclarations, equality_key_census: true)
 }
 
-fn infer_items_demanded(items: List<v1.std.core.Node>, scope: InferScope, demand: DeclarationDemand, equality_key_census: Bool) -> List<TypedItemResult> {
+fn infer_items_demanded(retained: Map<String, v1.std.core.Node>, items: List<v1.std.core.Node>, scope: InferScope, demand: DeclarationDemand, equality_key_census: Bool) -> List<TypedItemResult> {
   let data_values = v1.compiler.infer_service.service_data_values(items: items)
   map(items, item =>
     if !declaration_demanded(demand: demand, item: item, source_indices: scope.type_env.source_indices) {
@@ -14912,10 +14923,15 @@ fn infer_items_demanded(items: List<v1.std.core.Node>, scope: InferScope, demand
         is_self_recursive: false, has_non_tail_self_call: false, match_pattern: item.match_pattern, module_item_kind: item.module_item_kind, declaration_marker: item.declaration_marker, declaration: item.declaration, expr_data: v1.std.core.NoExprData
       }, emissions: infer_emissions_concat_all(chunks: []) }
     } else {
-    let r = infer_item(item: item, scope: scope, data_values: data_values)
-    if !equality_key_census { r } else {
-      TypedItemResult { item: r.item, emissions: infer_emissions_concat(left: r.emissions, right: infer_emissions_concat(left: infer_emissions_of_diagnostics(diagnostics: equality_item_collection_key_rows(item: item, scope: scope)), right: infer_emissions_of_diagnostics(diagnostics: equality_item_body_key_rows(item: r.item, scope: scope)))) }
-    }
+      match map_get(retained, item.name) {
+        Present { value: checked } => TypedItemResult { item: checked, emissions: infer_emissions_concat_all(chunks: []) }
+        Absent => {
+          let r = infer_item(item: item, scope: scope, data_values: data_values)
+          if !equality_key_census { r } else {
+            TypedItemResult { item: r.item, emissions: infer_emissions_concat(left: r.emissions, right: infer_emissions_concat(left: infer_emissions_of_diagnostics(diagnostics: equality_item_collection_key_rows(item: item, scope: scope)), right: infer_emissions_of_diagnostics(diagnostics: equality_item_body_key_rows(item: r.item, scope: scope)))) }
+          }
+        }
+      }
     })
 }
 
@@ -19152,6 +19168,10 @@ fn typecheck_module(resolved: v1.compiler.resolve.ResolvedModule, parent_index: 
 }
 
 fn typecheck_module_demanded(resolved: v1.compiler.resolve.ResolvedModule, parent_index: Map<String, v1.compiler.infer_items.TypedModule>, variant_surfaces: Map<String, VariantExportSurface>, source_indices: Map<String, v1.std.core.NewlineIndex>, intern_table: v1.std.core.InternTable, symbol_index: v1.compiler.infer_env.SymbolIndex, global_variant_base: Map<String, v1.compiler.infer_env.GlobalBareLookupState>, equality_by_target: Map<String, Bool>, demand: DeclarationDemand, service_census: Map<String, List<v1.compiler.infer_service.OpEntry>>?, equality_key_census: Bool, program_source_closure: List<String>) -> TypecheckModuleResult {
+  typecheck_module_reusing(resolved: resolved, parent_index: parent_index, variant_surfaces: variant_surfaces, source_indices: source_indices, intern_table: intern_table, symbol_index: symbol_index, global_variant_base: global_variant_base, equality_by_target: equality_by_target, demand: demand, service_census: service_census, equality_key_census: equality_key_census, program_source_closure: program_source_closure, retained: empty_map())
+}
+
+fn typecheck_module_reusing(resolved: v1.compiler.resolve.ResolvedModule, parent_index: Map<String, v1.compiler.infer_items.TypedModule>, variant_surfaces: Map<String, VariantExportSurface>, source_indices: Map<String, v1.std.core.NewlineIndex>, intern_table: v1.std.core.InternTable, symbol_index: v1.compiler.infer_env.SymbolIndex, global_variant_base: Map<String, v1.compiler.infer_env.GlobalBareLookupState>, equality_by_target: Map<String, Bool>, demand: DeclarationDemand, service_census: Map<String, List<v1.compiler.infer_service.OpEntry>>?, equality_key_census: Bool, program_source_closure: List<String>, retained: Map<String, v1.std.core.Node>) -> TypecheckModuleResult {
   let realization = declaration_demand_realization(demand: demand)
   let realized_items = realized_declaration_items(items: v1.std.core.module_items(n: resolved.module), demand: demand, source_indices: source_indices)
   let env_result = build_type_env(module: resolved, items: realized_items, parent_index: parent_index, source_indices: source_indices, intern_table: intern_table, symbol_index: symbol_index, equality_by_target: equality_by_target)
@@ -19258,7 +19278,7 @@ fn typecheck_module_demanded(resolved: v1.compiler.resolve.ResolvedModule, paren
     in_flight_lambda_param_names: [],
     enclosing_declared_type_param_names: []
   }
-  let typed_item_results = infer_items_demanded(items: ctx.resolved_items, scope: infer_scope, demand: demand, equality_key_census: equality_key_census)
+  let typed_item_results = infer_items_demanded(retained: retained, items: ctx.resolved_items, scope: infer_scope, demand: demand, equality_key_census: equality_key_census)
   let typed_items = map(typed_item_results, tir => tir.item)
   let source_edges = fold(realized_items, init: [], f: (acc, item) => concat(acc, realization_edges(n: item, source_indices: source_indices)))
   let typed_edges = fold(typed_items, init: [], f: (acc, item) => concat(acc, realization_typed_edges(n: item, source_indices: source_indices)))
@@ -19761,6 +19781,10 @@ fn typecheck(graph: v1.compiler.resolve.ModuleGraph, source_indices: Map<String,
 type DeclarationScope = EveryDeclaration | ReachableFrom { requested: List<String> }
 
 fn typecheck_scoped(graph: v1.compiler.resolve.ModuleGraph, source_indices: Map<String, v1.std.core.NewlineIndex>, intern_table: v1.std.core.InternTable, scope: DeclarationScope, equality_key_census: Bool, program_source_closure: List<String>) -> TypecheckPass {
+  typecheck_reusing(graph: graph, source_indices: source_indices, intern_table: intern_table, scope: scope, equality_key_census: equality_key_census, program_source_closure: program_source_closure, retained: empty_map())
+}
+
+fn typecheck_reusing(graph: v1.compiler.resolve.ModuleGraph, source_indices: Map<String, v1.std.core.NewlineIndex>, intern_table: v1.std.core.InternTable, scope: DeclarationScope, equality_key_census: Bool, program_source_closure: List<String>, retained: Map<String, Map<String, v1.std.core.Node>>) -> TypecheckPass {
   let intern_table = seed_kernel_intern_table(intern_table: intern_table)
   let resolved_by_name = graph.modules |> fold(init: empty_map(), f: (acc, rm) =>
     map_insert(acc, v1.std.core.authored_name_at(source_indices: source_indices, node: rm.module), rm)
@@ -19777,6 +19801,7 @@ fn typecheck_scoped(graph: v1.compiler.resolve.ModuleGraph, source_indices: Map<
     equality_by_target: empty_map()
   }, f: (st, rm) =>
     realize_module(
+      retained: retained,
       name: v1.std.core.authored_name_at(source_indices: source_indices, node: rm.module),
       resolved_by_name: resolved_by_name,
       state: st,
@@ -19906,6 +19931,7 @@ fn effect_incompleteness_diagnostics(causes: List<v1.compiler.infer_service.Effe
 }
 
 fn realize_module(
+  retained: Map<String, Map<String, v1.std.core.Node>>,
   name: String,
   resolved_by_name: Map<String, v1.compiler.resolve.ResolvedModule>,
   state: RealizeState,
@@ -19925,6 +19951,7 @@ fn realize_module(
         Present { value: resolved } =>
           let dep_state = resolved.resolved_imports |> fold(init: state, f: (st, imp) =>
             realize_module(
+              retained: retained,
               name: imp.module_path,
               resolved_by_name: resolved_by_name,
               state: st,
@@ -19938,7 +19965,11 @@ fn realize_module(
             )
           )
           let parent_diagnostics = missing_parent_env_diagnostics(resolved: resolved, module_index: dep_state.module_index, source_indices: source_indices)
-          let tc_result = typecheck_module_demanded(resolved: resolved, parent_index: dep_state.module_index, variant_surfaces: dep_state.variant_surfaces, source_indices: source_indices, intern_table: intern_table, symbol_index: symbol_index, global_variant_base: global_variant_base, equality_by_target: dep_state.equality_by_target, demand: AllDeclarations, service_census: Present { value: service_census }, equality_key_census: equality_key_census, program_source_closure: program_source_closure)
+          let previous = match map_get(retained, name) {
+            Present { value: checked } => checked
+            Absent => empty_map()
+          }
+          let tc_result = typecheck_module_reusing(retained: previous, resolved: resolved, parent_index: dep_state.module_index, variant_surfaces: dep_state.variant_surfaces, source_indices: source_indices, intern_table: intern_table, symbol_index: symbol_index, global_variant_base: global_variant_base, equality_by_target: dep_state.equality_by_target, demand: AllDeclarations, service_census: Present { value: service_census }, equality_key_census: equality_key_census, program_source_closure: program_source_closure)
           let typed = tc_result.typed
           let typed_path = v1.std.core.authored_name_at(source_indices: source_indices, node: typed.module)
           RealizeState {
@@ -20072,7 +20103,11 @@ fn reconcile(graph: v1.compiler.resolve.ModuleGraph, source_indices: Map<String,
 }
 
 fn reconcile_scoped(graph: v1.compiler.resolve.ModuleGraph, source_indices: Map<String, v1.std.core.NewlineIndex>, intern_table: v1.std.core.InternTable, scope: DeclarationScope, equality_key_census: Bool, program_source_closure: List<String>) -> ReconciledPass {
-  let pass = typecheck_scoped(graph: graph, source_indices: source_indices, intern_table: intern_table, scope: scope, equality_key_census: equality_key_census, program_source_closure: program_source_closure)
+  reconcile_reusing(graph: graph, source_indices: source_indices, intern_table: intern_table, scope: scope, equality_key_census: equality_key_census, program_source_closure: program_source_closure, retained: empty_map())
+}
+
+fn reconcile_reusing(graph: v1.compiler.resolve.ModuleGraph, source_indices: Map<String, v1.std.core.NewlineIndex>, intern_table: v1.std.core.InternTable, scope: DeclarationScope, equality_key_census: Bool, program_source_closure: List<String>, retained: Map<String, Map<String, v1.std.core.Node>>) -> ReconciledPass {
+  let pass = typecheck_reusing(retained: retained, graph: graph, source_indices: source_indices, intern_table: intern_table, scope: scope, equality_key_census: equality_key_census, program_source_closure: program_source_closure)
   let typed = pass.graph
   let index_seed: Map<String, v1.compiler.infer_items.TypedModule> = empty_map()
   let index = fold(typed.modules, init: index_seed, f: (acc, m) =>

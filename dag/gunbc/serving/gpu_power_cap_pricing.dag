@@ -415,10 +415,10 @@ fn circuit_obligations(circuit: gunbc.fleet.fleet_power_circuit.SharedPowerCircu
 }
 
 fn rating_obligation(circuit: gunbc.fleet.fleet_power_circuit.SharedPowerCircuit) -> std.types.List<std.pareto.AxisGap> {
-  match gunbc.fleet.fleet_power_circuit.circuit_carry_limit(c: circuit) {
-    std.optional.Present { value: _ } => [] as std.types.List<std.pareto.AxisGap>
-    std.optional.Absent => match gunbc.fleet.fleet_power_circuit.circuit_rating_read_obligation(c: circuit) {
-      std.optional.Present { value: o } => [draw_gap(cause: o)]
+  match gunbc.fleet.fleet_power_circuit.circuit_rating_read_obligation(c: circuit) {
+    std.optional.Present { value: o } => [draw_gap(cause: o)]
+    std.optional.Absent => match gunbc.fleet.fleet_power_circuit.circuit_carry_limit(c: circuit) {
+      std.optional.Present { value: _ } => [] as std.types.List<std.pareto.AxisGap>
       std.optional.Absent => [draw_gap(cause: concat(concat("the rating of ", gunbc.fleet.fleet_power_circuit.circuit_label(c: circuit)), " has not been read" as std.types.NonEmptyStr) as std.types.NonEmptyStr)]
     }
   }

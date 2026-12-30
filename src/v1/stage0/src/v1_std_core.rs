@@ -23,6 +23,8 @@ use self::MethodSemantics::*;
 use self::NodeFieldRole::*;
 use self::OperationModifier::*;
 use self::ParsedModuleItemKind::*;
+use self::ProjectionUnderivedCause::*;
+use self::QualifiedProjectionRefusalCause::*;
 use self::ServiceConfigField::*;
 use self::SpanLocation::*;
 use self::StringPart::*;
@@ -575,6 +577,11 @@ pub enum CompilerDiagnostic {
         production_route: String,
         span: Rc<crate::std_types::SourceSpan>,
     },
+    QualifiedProjectionRefused {
+        qualified_name: String,
+        cause: Rc<QualifiedProjectionRefusalCause>,
+        span: Rc<crate::std_types::SourceSpan>,
+    },
     UnitVariantPhantomIdentityEvidenceUnavailable {
         name: String,
         span: Rc<crate::std_types::SourceSpan>,
@@ -980,6 +987,83 @@ pub enum CompilerDiagnostic {
     },
 }
 
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(tag = "_variant")]
+pub enum ProjectionUnderivedCause {
+    ProjectionCensusNotFilled,
+    ProjectionInsertProjects { entry_key: String },
+    ProjectionInsertReplacesReadEntry { entry_key: String },
+    ProjectionInsertBindsReadName { bare_name: String },
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(tag = "_variant")]
+pub enum QualifiedProjectionRefusalCause {
+    ProjectionCensusUnderived {
+        underived: Rc<ProjectionUnderivedCause>,
+    },
+    ProjectionCensusLacksEntry,
+}
+impl QualifiedProjectionRefusalCause {
+    pub fn underived(&self) -> Rc<ProjectionUnderivedCause> {
+        match self {
+            QualifiedProjectionRefusalCause::ProjectionCensusUnderived {
+                underived: __val, ..
+            } => __val.clone(),
+            QualifiedProjectionRefusalCause::ProjectionCensusLacksEntry => {
+                panic!("no underived on unit variant")
+            }
+        }
+    }
+}
+
+pub fn projection_underived_cause_text(cause: Rc<ProjectionUnderivedCause>) -> String {
+    match (*cause.clone()).clone() {
+        crate::v1_std_core::ProjectionUnderivedCause::ProjectionCensusNotFilled => {
+            "the census was read before symbol_index_with_qualified_projections filled it"
+                .to_string()
+        }
+        crate::v1_std_core::ProjectionUnderivedCause::ProjectionInsertProjects {
+            entry_key: k,
+            ..
+        } => v1_rt::concat(
+            v1_rt::concat("inserting '".to_string(), k.clone()),
+            "' after the fill added an entry that projects".to_string(),
+        ),
+        crate::v1_std_core::ProjectionUnderivedCause::ProjectionInsertReplacesReadEntry {
+            entry_key: k,
+            ..
+        } => v1_rt::concat(
+            v1_rt::concat("inserting '".to_string(), k.clone()),
+            "' after the fill replaced an entry a carried projection read".to_string(),
+        ),
+        crate::v1_std_core::ProjectionUnderivedCause::ProjectionInsertBindsReadName {
+            bare_name: b,
+            ..
+        } => v1_rt::concat(
+            v1_rt::concat("inserting a binding for '".to_string(), b.clone()),
+            "' after the fill bound a bare name a carried projection read".to_string(),
+        ),
+    }
+}
+
+pub fn qualified_projection_refusal_cause_text(
+    cause: Rc<QualifiedProjectionRefusalCause>,
+) -> String {
+    match (*cause.clone()).clone() {
+        crate::v1_std_core::QualifiedProjectionRefusalCause::ProjectionCensusUnderived {
+            underived: u,
+            ..
+        } => v1_rt::concat(
+            "the census is underived: ".to_string(),
+            projection_underived_cause_text(u.clone()),
+        ),
+        crate::v1_std_core::QualifiedProjectionRefusalCause::ProjectionCensusLacksEntry => {
+            "the census is filled but carries no projection for this entry".to_string()
+        }
+    }
+}
+
 #[derive(
     Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
 )]
@@ -1071,6 +1155,9 @@ pub fn diagnostic_to_span(d: Rc<CompilerDiagnostic>) -> Rc<SourceSpan> {
             span: s,
             ..
         } => s.clone(),
+        crate::v1_std_core::CompilerDiagnostic::QualifiedProjectionRefused { span: s, .. } => {
+            s.clone()
+        }
         crate::v1_std_core::CompilerDiagnostic::UnitVariantPhantomIdentityEvidenceUnavailable {
             span: s,
             ..
@@ -1293,6 +1380,7 @@ pub fn diagnostic_to_message(d: Rc<CompilerDiagnostic>) -> String {
     crate::v1_std_core::CompilerDiagnostic::UnresolvedType { name: n, .. } => v1_rt::concat(v1_rt::concat("unresolved type '".to_string(), n.clone()), "'".to_string()),
     crate::v1_std_core::CompilerDiagnostic::UnresolvedQualifiedReference { path: p, .. } => v1_rt::concat(v1_rt::concat("unresolved qualified reference '".to_string(), p.clone()), "': nothing in scope binds its root and no loaded module declares the path".to_string()),
     crate::v1_std_core::CompilerDiagnostic::TypeRefMeasureBindingDisagreement { name: n, production_route: r, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("type reference '".to_string(), n.clone()), "' resolves in production through ".to_string()), r.clone()), ", but the N1a measure's binding authority finds no binding for it here: its qualifier is neither an ancestor of this module nor a module this module imports. The two routes disagree; the measure refuses rather than reading a production binding as unresolved.".to_string()),
+    crate::v1_std_core::CompilerDiagnostic::QualifiedProjectionRefused { qualified_name: q, cause: c, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("the qualified reference '".to_string(), q.clone()), "' is refused: ".to_string()), qualified_projection_refusal_cause_text(c.clone())), ". A lookup reads the projection the census carries and never derives one, so this reference has no declaration to resolve to.".to_string()),
     crate::v1_std_core::CompilerDiagnostic::UnitVariantPhantomIdentityEvidenceUnavailable { name: n, .. } => v1_rt::concat(v1_rt::concat("unit-variant marker identity evidence unavailable for '".to_string(), n.clone()), "'".to_string()),
     crate::v1_std_core::CompilerDiagnostic::TypeMismatch { expected: e, got: g, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("type mismatch: expected '".to_string(), e.clone()), "', got '".to_string()), g.clone()), "'".to_string()),
     crate::v1_std_core::CompilerDiagnostic::ArityMismatch { name: n, expected: e, got: g, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("type ".to_string(), n.clone()), " expects ".to_string()), (e.clone()).to_string()), " type arguments, got ".to_string()), (g.clone()).to_string()),
@@ -1443,6 +1531,10 @@ pub fn diagnostic_disposition(d: Rc<CompilerDiagnostic>) -> Rc<DiagnosticDisposi
     gate: Rc::new(DiagnosticGateDisposition::GateBlocking),
 }),
     crate::v1_std_core::CompilerDiagnostic::TypeRefMeasureBindingDisagreement { .. } => Rc::new(DiagnosticDisposition {
+    severity: DiagnosticSeverity::SeverityError,
+    gate: Rc::new(DiagnosticGateDisposition::GateBlocking),
+}),
+    crate::v1_std_core::CompilerDiagnostic::QualifiedProjectionRefused { .. } => Rc::new(DiagnosticDisposition {
     severity: DiagnosticSeverity::SeverityError,
     gate: Rc::new(DiagnosticGateDisposition::GateBlocking),
 }),

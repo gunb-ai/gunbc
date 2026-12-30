@@ -1481,24 +1481,65 @@ mod compiler_tests {
         ))
     }
 
+    fn census_projection_env(
+        index: std::rc::Rc<crate::v1_compiler_infer_env::SymbolIndex>,
+    ) -> std::rc::Rc<crate::v1_compiler_infer_env::TypeEnv> {
+        let env = crate::v1_compiler_infer_env::empty_type_env();
+        std::rc::Rc::new(crate::v1_compiler_infer_env::TypeEnv {
+            module_path: "ccqp.consumer".to_string(),
+            symbol_index: index,
+            ..(*env).clone()
+        })
+    }
+
     fn census_projection_lookup(
         index: std::rc::Rc<crate::v1_compiler_infer_env::SymbolIndex>,
         name: &str,
     ) -> std::rc::Rc<crate::v1_std_core::Node> {
-        let env = crate::v1_compiler_infer_env::empty_type_env();
-        let env = std::rc::Rc::new(crate::v1_compiler_infer_env::TypeEnv {
-            module_path: "ccqp.consumer".to_string(),
-            symbol_index: index,
-            ..(*env).clone()
-        });
-        crate::v1_compiler_infer_env::lookup_qualified_module_projection(env, name.to_string())
-            .expect("the entry is in the census")
-            .resolved
-            .clone()
+        crate::v1_compiler_infer_env::lookup_qualified_module_projection(
+            census_projection_env(index),
+            name.to_string(),
+        )
+        .expect("the census carries the projection")
+        .resolved
+        .clone()
     }
 
-    fn census_projection_refused_at(resolved: &crate::v1_std_core::Node, start: i64) -> bool {
-        matches!(resolved.inferred.as_deref(), Some(crate::v1_std_core::InferredNode::CompilerError { span, .. }) if **span == *census_projection_span(start))
+    // A refused projection binds nothing, and the reference site's miss diagnostic names the census cause.
+    fn census_projection_refused(
+        index: std::rc::Rc<crate::v1_compiler_infer_env::SymbolIndex>,
+        name: &str,
+    ) -> Option<std::rc::Rc<crate::v1_std_core::QualifiedProjectionRefusalCause>> {
+        let env = census_projection_env(index);
+        assert!(
+            crate::v1_compiler_infer_env::lookup_qualified_module_projection(
+                env.clone(),
+                name.to_string()
+            )
+            .is_none()
+        );
+        match &*crate::v1_compiler_infer_env::bare_name_miss_diagnostic(
+            env,
+            name.to_string(),
+            census_projection_span(0),
+        ) {
+            crate::v1_std_core::CompilerDiagnostic::QualifiedProjectionRefused {
+                qualified_name,
+                cause,
+                ..
+            } if qualified_name == name => Some(cause.clone()),
+            _ => None,
+        }
+    }
+
+    fn census_projection_underived(
+        cause: crate::v1_std_core::ProjectionUnderivedCause,
+    ) -> Option<std::rc::Rc<crate::v1_std_core::QualifiedProjectionRefusalCause>> {
+        Some(std::rc::Rc::new(
+            crate::v1_std_core::QualifiedProjectionRefusalCause::ProjectionCensusUnderived {
+                underived: std::rc::Rc::new(cause),
+            },
+        ))
     }
 
     fn census_projection_insert(
@@ -1520,12 +1561,15 @@ mod compiler_tests {
         )
     }
 
-    fn census_projection_real_census() -> std::rc::Rc<crate::v1_compiler_infer_env::SymbolIndex> {
+    fn census_projection_built(
+        module_path: &str,
+        items: Vec<std::rc::Rc<crate::v1_std_core::Node>>,
+    ) -> std::rc::Rc<crate::v1_compiler_infer_env::SymbolIndex> {
         let module = census_projection_node(
-            CENSUS_PROJECTION_MODULE,
+            module_path,
             0,
             crate::v1_std_core::Connective::NoConnective,
-            vec![census_projection_shape(), census_projection_holder()],
+            items,
             crate::v1_std_core::ParsedModuleItemKind::NotAModuleItem,
         );
         let graph = crate::v1_compiler_resolve::resolve_modules(
@@ -1536,6 +1580,66 @@ mod compiler_tests {
             graph.modules.clone(),
             std::rc::Rc::new(HashMap::new()),
         )
+    }
+
+    fn census_projection_real_census() -> std::rc::Rc<crate::v1_compiler_infer_env::SymbolIndex> {
+        census_projection_built(
+            CENSUS_PROJECTION_MODULE,
+            vec![census_projection_shape(), census_projection_holder()],
+        )
+    }
+
+    const CENSUS_PROJECTION_ALIASED_MODULE: &str = "ccqp.aliased";
+    const CENSUS_PROJECTION_ALIAS: &str = "ccqp.aliased.Widget";
+    const CENSUS_PROJECTION_ALIASED_HOLDER: &str = "ccqp.aliased.Holder";
+
+    fn census_projection_alias(target: &str, start: i64) -> std::rc::Rc<crate::v1_std_core::Node> {
+        crate::v1_compiler_infer_env::node_with_inferred(
+            census_projection_node(
+                CENSUS_PROJECTION_READ_NAME,
+                start,
+                crate::v1_std_core::Connective::NoConnective,
+                vec![],
+                crate::v1_std_core::ParsedModuleItemKind::ModuleItemTypeDeclaration,
+            ),
+            Some(std::rc::Rc::new(
+                crate::v1_std_core::InferredNode::Resolved {
+                    node: census_projection_leaf(target, start + 5),
+                },
+            )),
+        )
+    }
+
+    fn census_projection_carried_of(
+        census: &crate::v1_compiler_infer_env::SymbolIndex,
+        name: &str,
+    ) -> std::rc::Rc<crate::v1_std_core::Node> {
+        match &*census.qualified_projections {
+            crate::v1_compiler_infer_env::QualifiedProjections::QualifiedProjectionsCarried {
+                by_name,
+                ..
+            } => by_name
+                .get(name)
+                .expect("the built census carries the entry")
+                .clone(),
+            crate::v1_compiler_infer_env::QualifiedProjections::QualifiedProjectionsUnderived {
+                ..
+            } => panic!("the built census is underived"),
+        }
+    }
+
+    fn census_projection_reads_of(
+        census: &crate::v1_compiler_infer_env::SymbolIndex,
+    ) -> std::rc::Rc<crate::v1_compiler_infer_env::ProjectionReads> {
+        match &*census.qualified_projections {
+            crate::v1_compiler_infer_env::QualifiedProjections::QualifiedProjectionsCarried {
+                reads,
+                ..
+            } => reads.clone(),
+            crate::v1_compiler_infer_env::QualifiedProjections::QualifiedProjectionsUnderived {
+                ..
+            } => panic!("the built census is underived"),
+        }
     }
 
     // The discriminating red for per-lookup derivation: a carried sentinel is what the lookup returns.
@@ -1554,21 +1658,29 @@ mod compiler_tests {
     #[test]
     fn census_projection_underived_census_refuses() {
         let index = census_projection_supplied(
-            crate::v1_compiler_infer_env::QualifiedProjections::QualifiedProjectionsUnderived,
+            crate::v1_compiler_infer_env::QualifiedProjections::QualifiedProjectionsUnderived {
+                cause: std::rc::Rc::new(
+                    crate::v1_std_core::ProjectionUnderivedCause::ProjectionCensusNotFilled,
+                ),
+            },
         );
-        assert!(census_projection_refused_at(
-            &census_projection_lookup(index, CENSUS_PROJECTION_SHAPE),
-            10
-        ));
+        assert_eq!(
+            census_projection_refused(index, CENSUS_PROJECTION_SHAPE),
+            census_projection_underived(
+                crate::v1_std_core::ProjectionUnderivedCause::ProjectionCensusNotFilled
+            )
+        );
     }
 
     #[test]
     fn census_projection_carried_census_missing_the_key_refuses() {
         let index = census_projection_supplied(census_projection_carried(vec![], &[]));
-        assert!(census_projection_refused_at(
-            &census_projection_lookup(index, CENSUS_PROJECTION_SHAPE),
-            10
-        ));
+        assert_eq!(
+            census_projection_refused(index, CENSUS_PROJECTION_SHAPE),
+            Some(std::rc::Rc::new(
+                crate::v1_std_core::QualifiedProjectionRefusalCause::ProjectionCensusLacksEntry
+            ))
+        );
     }
 
     // Positive control for the insert check: a name no projection read keeps the census carried.
@@ -1592,10 +1704,14 @@ mod compiler_tests {
             "ccqp.elsewhere",
             census_projection_leaf(CENSUS_PROJECTION_READ_NAME, 40),
         );
-        assert!(census_projection_refused_at(
-            &census_projection_lookup(inserted, CENSUS_PROJECTION_SHAPE),
-            10
-        ));
+        assert_eq!(
+            census_projection_refused(inserted, CENSUS_PROJECTION_SHAPE),
+            census_projection_underived(
+                crate::v1_std_core::ProjectionUnderivedCause::ProjectionInsertBindsReadName {
+                    bare_name: CENSUS_PROJECTION_READ_NAME.to_string()
+                }
+            )
+        );
     }
 
     #[test]
@@ -1612,10 +1728,14 @@ mod compiler_tests {
             CENSUS_PROJECTION_MODULE,
             other,
         );
-        assert!(census_projection_refused_at(
-            &census_projection_lookup(inserted, CENSUS_PROJECTION_SHAPE),
-            10
-        ));
+        assert_eq!(
+            census_projection_refused(inserted, CENSUS_PROJECTION_SHAPE),
+            census_projection_underived(
+                crate::v1_std_core::ProjectionUnderivedCause::ProjectionInsertProjects {
+                    entry_key: "ccqp.shapes.Other".to_string()
+                }
+            )
+        );
     }
 
     // Inhabitance: the real census builder carries exactly what deriving over it gives.
@@ -1627,18 +1747,7 @@ mod compiler_tests {
             .get(CENSUS_PROJECTION_SHAPE)
             .expect("the census indexes Shape")
             .clone();
-        let carried = match &*census.qualified_projections {
-            crate::v1_compiler_infer_env::QualifiedProjections::QualifiedProjectionsCarried {
-                by_name,
-                ..
-            } => by_name
-                .get(CENSUS_PROJECTION_SHAPE)
-                .expect("Shape is carried")
-                .clone(),
-            crate::v1_compiler_infer_env::QualifiedProjections::QualifiedProjectionsUnderived => {
-                panic!("the built census is underived")
-            }
-        };
+        let carried = census_projection_carried_of(&census, CENSUS_PROJECTION_SHAPE);
         let derived = crate::v1_compiler_infer_env::derived_qualified_projection(
             census.clone(),
             CENSUS_PROJECTION_SHAPE.to_string(),
@@ -1650,15 +1759,9 @@ mod compiler_tests {
 
     #[test]
     fn census_projection_real_census_records_the_bare_name_it_read() {
-        match &*census_projection_real_census().qualified_projections {
-            crate::v1_compiler_infer_env::QualifiedProjections::QualifiedProjectionsCarried {
-                reads,
-                ..
-            } => assert!(reads.bare_names.contains_key(CENSUS_PROJECTION_READ_NAME)),
-            crate::v1_compiler_infer_env::QualifiedProjections::QualifiedProjectionsUnderived => {
-                panic!("the built census is underived")
-            }
-        }
+        assert!(census_projection_reads_of(&census_projection_real_census())
+            .bare_names
+            .contains_key(CENSUS_PROJECTION_READ_NAME));
     }
 
     #[test]
@@ -1668,10 +1771,58 @@ mod compiler_tests {
             "ccqp.elsewhere",
             census_projection_leaf(CENSUS_PROJECTION_READ_NAME, 40),
         );
-        assert!(census_projection_refused_at(
-            &census_projection_lookup(inserted, CENSUS_PROJECTION_HOLDER),
-            60
-        ));
+        assert_eq!(
+            census_projection_refused(inserted, CENSUS_PROJECTION_HOLDER),
+            census_projection_underived(
+                crate::v1_std_core::ProjectionUnderivedCause::ProjectionInsertBindsReadName {
+                    bare_name: CENSUS_PROJECTION_READ_NAME.to_string()
+                }
+            )
+        );
+    }
+
+    // The entry-key half of the insert check. The real fill settles Holder's field through the alias
+    // entry; symbol_index_insert replaces that entry and leaves global_bare as it was, so only the
+    // entry-key read sees the change, and the carried projection would now be stale.
+    #[test]
+    fn census_projection_replacing_a_read_qualified_alias_refuses() {
+        let census = census_projection_built(
+            CENSUS_PROJECTION_ALIASED_MODULE,
+            vec![
+                census_projection_alias("Int", 80),
+                census_projection_holder(),
+            ],
+        );
+        assert!(census_projection_reads_of(&census)
+            .entry_keys
+            .contains_key(CENSUS_PROJECTION_ALIAS));
+        let carried = census_projection_carried_of(&census, CENSUS_PROJECTION_ALIASED_HOLDER);
+        let replaced = crate::v1_compiler_infer_env::symbol_index_insert(
+            census.clone(),
+            CENSUS_PROJECTION_ALIAS.to_string(),
+            census_projection_alias("String", 85),
+        );
+        assert_eq!(replaced.global_bare, census.global_bare);
+        let holder = replaced
+            .entries
+            .get(CENSUS_PROJECTION_ALIASED_HOLDER)
+            .expect("the census indexes Holder")
+            .clone();
+        let rederived = crate::v1_compiler_infer_env::derived_qualified_projection(
+            replaced.clone(),
+            CENSUS_PROJECTION_ALIASED_HOLDER.to_string(),
+            holder,
+            std::rc::Rc::new(HashMap::new()),
+        );
+        assert_ne!(rederived, carried);
+        assert_eq!(
+            census_projection_refused(replaced, CENSUS_PROJECTION_ALIASED_HOLDER),
+            census_projection_underived(
+                crate::v1_std_core::ProjectionUnderivedCause::ProjectionInsertReplacesReadEntry {
+                    entry_key: CENSUS_PROJECTION_ALIAS.to_string()
+                }
+            )
+        );
     }
 
     #[test]
