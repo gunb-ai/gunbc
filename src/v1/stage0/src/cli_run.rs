@@ -4460,13 +4460,13 @@ pub fn compile_declared_import_closure_only_with_pool(
     entry_path: &str,
     entry_content_override: Option<&str>,
 ) -> Result<Rc<v1_compiler_compile::ResolvedPipelineResult>, String> {
-    let index = build_multi_entry_index_primary_precedence(pool_roots);
     let sources = if let Some(content) = entry_content_override {
         vec![Rc::new(v1_compiler_compile::SourceFile {
             path: entry_path.to_string(),
             content: content.to_string(),
         })]
     } else {
+        let index = build_multi_entry_index_primary_precedence(pool_roots);
         let entry = entry_source_from_index_or_disk(&index.source_files, entry_path)?;
         let mut sources = resolve_transitively(entry, &index)?;
         sources.dedup_by(|a, b| a.path == b.path);
@@ -12435,61 +12435,41 @@ mod witness_layer_roots_compile_clean_tests {
         });
     }
 
-    /// P1(b) discriminating control: `graph: None` must NOT read as
-    /// `symbol_resolves: false` with zero blocking diagnostics — that vacuously passes row 3.
     #[test]
-    #[ignore = "live-corpus: prepares or builds over the live tree (minutes per test); the receipts lane runs these with --ignored, the required unit run does not"]
     fn parse_failure_observation_is_not_runnable_not_seam_refusal() {
-        use crate::v1_compiler_complexity::empty_complexity_report;
-        let resolved = Rc::new(v1_compiler_compile::ResolvedPipelineResult {
+        let parsed = compile_declared_import_closure_only_with_pool(
+            &[],
+            "broken/syntax.dag",
+            Some("module broken.syntax\n@@@ not valid dag\n"),
+        )
+        .expect("inline source");
+        assert!(parsed.diagnostics.iter().any(|error| matches!(
+            error.diagnostic.as_ref(),
+            crate::v1_std_core::CompilerDiagnostic::ParseError { .. }
+        )));
+
+        // The parser can recover a graph. Also check a missing graph in isolation,
+        // with no diagnostic that could account for the refusal.
+        let no_graph = v1_compiler_compile::ResolvedPipelineResult {
             declarations: None,
             graph: None,
             diagnostics: Rc::new(im::Vector::new()),
-            provider_demands: Rc::new(im::Vector::new()),
-            source_indices: v1_rt::rc_empty_map::<String, Rc<NewlineIndex>>(),
-            complexity: empty_complexity_report(),
-            ownership: Rc::new(im::Vector::new()),
-            newline_indices: Rc::new(im::Vector::new()),
-        });
-        let observation = declared_import_closure_binding_observation_from_resolved(
-            resolved.as_ref(),
-            "v2.extdeps.languages.rust_fixtures",
-            "rust_selection_policy_node",
-        );
-        assert!(
-            matches!(
-                observation,
-                DeclaredImportClosureBindingObservation::NotRunnable(_)
-            ),
-            "graph:None must be NotRunnable, not an observed seam refusal; got {observation:?}"
-        );
-        with_workspace_cwd(|| {
-            let malformed = "module broken.syntax\n@@@ not valid dag\n";
-            let compiled = compile_declared_import_closure_only_with_pool(
-                &["dag".to_string(), "src/v2".to_string()],
-                "broken/syntax.dag",
-                Some(malformed),
-            )
-            .expect("content override bypasses pool load");
-            if compiled.graph.is_none() {
-                let live = declared_import_closure_binding_observation_from_resolved(
-                    compiled.as_ref(),
-                    "broken.syntax",
-                    "rust_selection_policy_node",
-                );
-                assert!(
-                    matches!(
-                        live,
-                        DeclaredImportClosureBindingObservation::NotRunnable(_)
-                    ),
-                    "live malformed compile with graph:None must also be NotRunnable; got {live:?}"
-                );
-            } else {
-                panic!(
-                    "malformed source unexpectedly produced a graph — this control no longer proves that a parse failure reaches the graph:None path"
-                );
-            }
-        });
+            ..(*parsed).clone()
+        };
+        for result in [parsed.as_ref(), &no_graph] {
+            let observation = declared_import_closure_binding_observation_from_resolved(
+                result,
+                "broken.syntax",
+                "rust_selection_policy_node",
+            );
+            assert!(
+                matches!(
+                    observation,
+                    DeclaredImportClosureBindingObservation::NotRunnable(_)
+                ),
+                "a failed compile cannot establish an unresolved binding: {observation:?}"
+            );
+        }
     }
 
     /// The accidental-coverage roster's EXECUTING evidence, positive control and
@@ -12569,67 +12549,43 @@ mod witness_layer_roots_compile_clean_tests {
         );
     }
 
-    /// Producer control: graph-present compile with an unrelated hard diagnostic must refuse
-    /// observation — not populate `blocking_hard_diagnostic_count: 0` on an unresolved symbol.
     #[test]
-    #[ignore = "live-corpus: prepares or builds over the live tree (minutes per test); the receipts lane runs these with --ignored, the required unit run does not"]
     fn unrelated_hard_diagnostic_observation_is_not_runnable_at_producer() {
         use crate::v1_std_core::{make_error_node, CompilerDiagnostic};
+        use DeclaredImportClosureBindingObservation::{NotRunnable, Observed};
+
         const CONSUMER: &str = "v2.extdeps.languages.rust_fixtures";
-        const SYMBOL: &str = "rust_selection_policy_node";
-        with_workspace_cwd(|| {
-            let valid = "module v2.extdeps.languages.rust_fixtures\n\nimport std.types { Bool }\n\ndata probe: Bool = true\n";
-            let compiled = compile_declared_import_closure_only_with_pool(
-                &["dag".to_string(), "src/v2".to_string()],
-                "src/v2/extdeps/languages/rust_fixtures.dag",
-                Some(valid),
-            )
-            .expect("content override bypasses pool load");
-            assert!(
-                compiled.graph.is_some(),
-                "valid fixture must produce a graph so this control exercises the hard-diagnostic refusal path"
-            );
-            let mut diagnostics = compiled.diagnostics.iter().cloned().collect::<Vec<_>>();
-            diagnostics.push(make_error_node(
-                Rc::new(CompilerDiagnostic::InternalError {
-                    message: "producer control unrelated hard diagnostic".to_string(),
-                    span: Rc::new(SourceSpan {
-                        file: "src/v2/extdeps/languages/rust_fixtures.dag".to_string(),
-                        start: 0,
-                        end: 1,
-                    }),
-                }),
-                CONSUMER.to_string(),
-            ));
-            let resolved = Rc::new(v1_compiler_compile::ResolvedPipelineResult {
-                declarations: compiled.declarations.clone(),
-                graph: compiled.graph.clone(),
-                diagnostics: Rc::new(diagnostics.into()),
-                provider_demands: compiled.provider_demands.clone(),
-                source_indices: compiled.source_indices.clone(),
-                complexity: compiled.complexity.clone(),
-                ownership: compiled.ownership.clone(),
-                newline_indices: compiled.newline_indices.clone(),
-            });
-            let observation = declared_import_closure_binding_observation_from_resolved(
-                resolved.as_ref(),
+        const PATH: &str = "src/v2/extdeps/languages/rust_fixtures.dag";
+        let mut compiled = compile_declared_import_closure_only_with_pool(
+            &[],
+            PATH,
+            Some("module v2.extdeps.languages.rust_fixtures\n\ndata probe: Bool = true\n"),
+        )
+        .expect("inline source");
+        let result = Rc::make_mut(&mut compiled);
+        let observe = |r: &_| {
+            declared_import_closure_binding_observation_from_resolved(
+                r,
                 CONSUMER,
-                SYMBOL,
-            );
-            assert!(
-                matches!(
-                    observation,
-                    DeclaredImportClosureBindingObservation::NotRunnable(_)
-                ),
-                "unrelated hard diagnostic must refuse observation at producer; got {observation:?}"
-            );
-            if let DeclaredImportClosureBindingObservation::Observed(observed) = observation {
-                assert!(
-                    !observed.symbol_resolves || observed.blocking_hard_diagnostic_count == 0,
-                    "would have vacuously passed row 3: {observed:?}"
-                );
-            }
-        });
+                "rust_selection_policy_node",
+            )
+        };
+        assert!(result.diagnostics.is_empty());
+        assert!(matches!(observe(result), Observed(binding) if !binding.symbol_resolves));
+
+        Rc::make_mut(&mut result.diagnostics).push_back(make_error_node(
+            Rc::new(CompilerDiagnostic::InternalError {
+                message: "unrelated hard diagnostic".into(),
+                span: Rc::new(SourceSpan {
+                    file: PATH.into(),
+                    start: 0,
+                    end: 1,
+                }),
+            }),
+            CONSUMER.into(),
+        ));
+        let observed = observe(result);
+        assert!(matches!(observed, NotRunnable(_)), "{observed:?}");
     }
 }
 
