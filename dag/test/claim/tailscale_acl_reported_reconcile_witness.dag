@@ -53,13 +53,13 @@ fn plan_differs_in_the_owed_changes_only(plan: gunbc.tailscale_tailnet_converge.
       (std.algebra.length(cs) == 4)
         && (std.algebra.length(filter(cs, c => change_is_a_changed_member(c: c, key: "grants"))) == 1)
         && any(cs, c => member_was_emptied(c: c, key: "nodeAttrs"))
-        && any(cs, c => change_is_exactly(
+        && any(cs, c => test.claim.tailscale_acl_reported_reconcile_witness.change_is_exactly(
           c: c,
           key: "tagOwners",
           adds: ["{\"tag:site-router\": [\"autogroup:admin\", \"tag:ci\"]}"],
           removes: ["{\"tag:site-router\": [\"autogroup:admin\"]}"],
         ))
-        && any(cs, c => change_is_exactly(
+        && any(cs, c => test.claim.tailscale_acl_reported_reconcile_witness.change_is_exactly(
           c: c,
           key: "autoApprovers",
           adds: ["{\"routes\": {\"10.206.133.0/24\": [\"tag:site-router\"], \"10.212.168.0/24\": [\"tag:site-router\"], \"10.57.165.0/24\": [\"tag:site-router\"]}}"],
@@ -84,7 +84,7 @@ test fn a_acl_model_changes_only_what_is_owed_to_the_last_reported_policy() -> B
   let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: tailscale_acl_reported_reference_path)
   let emitted = gunbc.tailscale_operator_acl.expected_tailscale_acl_json()
   read.success
-    && plan_differs_in_the_owed_changes_only(plan: gunbc.tailscale_tailnet_converge.tailnet_policy_plan(emitted: emitted, live: read.content))
+    && test.claim.tailscale_acl_reported_reconcile_witness.plan_differs_in_the_owed_changes_only(plan: gunbc.tailscale_tailnet_converge.tailnet_policy_plan(emitted: emitted, live: read.content))
     && plan_is_in_sync(plan: gunbc.tailscale_tailnet_converge.tailnet_policy_plan(emitted: emitted, live: emitted))
     && plan_live_unreadable(plan: gunbc.tailscale_tailnet_converge.tailnet_policy_plan(emitted: emitted, live: ""))
 }
