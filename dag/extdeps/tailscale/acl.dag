@@ -32,6 +32,7 @@ data tag_ci: std.types.NonEmptyStr = "tag:ci"
 data tag_dashboard: std.types.NonEmptyStr = "tag:dashboard"
 data tag_serving: std.types.NonEmptyStr = "tag:serving"
 data tag_site_router: std.types.NonEmptyStr = "tag:site-router"
+data tag_controller_relay: std.types.NonEmptyStr = "tag:controller-relay"
 data dashboard_tcp_port: std.types.NonEmptyStr = "tcp:3737"
 data ssh_tcp_port: std.types.NonEmptyStr = "tcp:22"
 
@@ -231,6 +232,23 @@ fn operator_tailscale_acl_tag_owners() -> std.types.List<TailscaleTagOwnerRow> {
 
 fn selector_list_contains(items: std.types.List<TailscaleAclSelector>, needle: TailscaleAclSelector) -> Bool {
   fold(items, init: false, f: (acc, x) => acc || tailscale_acl_selector_eq(a: x, b: needle))
+}
+
+fn selector_list_admits_any(items: std.types.List<TailscaleAclSelector>, names: std.types.List<std.types.NonEmptyStr>) -> Bool {
+  any(items, i => any(names, n => (render_tailscale_acl_selector(s: i) as String) == (n as String)))
+}
+
+fn grants_admit_tagged_port(
+  grants: std.types.List<TailscaleGrant>,
+  source_tags: std.types.List<std.types.NonEmptyStr>,
+  destination_tags: std.types.List<std.types.NonEmptyStr>,
+  port: std.types.NonEmptyStr,
+) -> Bool {
+  let wildcard = render_tailscale_acl_selector(s: sel_wildcard())
+  any(grants, g =>
+    selector_list_admits_any(items: g.src, names: concat(source_tags, [wildcard]))
+      && selector_list_admits_any(items: g.dst, names: concat(destination_tags, [wildcard]))
+      && selector_list_admits_any(items: g.ip, names: [port, wildcard]))
 }
 
 fn grant_src_is_tag_ci(g: TailscaleGrant) -> Bool {

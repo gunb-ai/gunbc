@@ -279,7 +279,7 @@ fn emit_module_member_refused(reason: v2.std.node.Symbol, at: v2.std.node.Node) 
 
 fn emit_module_member(edge: v2.std.node.Edge, target: v2.std.compilers.target_model.TargetModel, realization_host: v2.std.compilers.target_model.TargetModel, kinds: std.algebra.FreeMonoid<v2.compiler.body_lowering_fold.DeclaredTypeKind>, tree: v2.compiler.inferred_tree.InferredTree, declarations: v2.std.symbol_index.SymbolIndex, resolved_declarations: Optional<v2.std.compilers.target_model.ResolvedDeclarationChannel>) -> v2.std.diagnostic.Outcome<extdeps.communication.medium.Medium<String>> {
   match module_member_class(edge: edge, kinds: kinds) {
-    ModuleMemberBodiedArrow => emit_produced_decl_declaring(decl: produced_decl_node_for_edge(edge: edge), target: target, realization_host: realization_host, node_facts: tree.facts, declarations: declarations, resolved_declarations: resolved_declarations)
+    ModuleMemberBodiedArrow => v2.compiler.emit_produced.emit_bodied_arrow_member(edge: edge, target: target, realization_host: realization_host, node_facts: tree.facts, declarations: declarations, resolved_declarations: resolved_declarations)
     ModuleMemberCoproduct { name: n, coproduct: c } => v2.compiler.emit_semantic_decl.emit_semantic_type_decl(header: [], documentation: v2.std.compilers.semantic_decl_emission.target_semantic_decl_no_documentation(), conformances: v2.std.compilers.semantic_decl_emission.ConformancesTargetDefault, imports: [], members: [], name: n, params: [], node: c, target: target, realization_host: realization_host)
     ModuleMemberRecord { name: n, record: r } => v2.compiler.emit_semantic_decl.emit_semantic_type_decl(header: [], documentation: v2.std.compilers.semantic_decl_emission.target_semantic_decl_no_documentation(), conformances: v2.std.compilers.semantic_decl_emission.ConformancesTargetDefault, imports: [], members: [], name: n, params: [], node: r, target: target, realization_host: realization_host)
     ModuleMemberRefinement { name: n, refinement: m } => emit_refinement_declaration(name: n, refinement: m, target: target, realization_host: realization_host)
@@ -289,6 +289,75 @@ fn emit_module_member(edge: v2.std.node.Edge, target: v2.std.compilers.target_mo
     ModuleMemberOpaque => emit_module_member_refused(reason: ^emit_module_member_opaque_not_realized, at: edge.target)
     ModuleMemberGeneric { name: n, params: ps, member: m } => emit_generic_module_member(edge: edge, name: n, params: ps, member: m, kinds: kinds, target: target, realization_host: realization_host)
     ModuleMemberUnsupported => emit_module_member_refused(reason: ^emit_module_member_unsupported, at: edge.target)
+  }
+}
+
+fn host_seam_row_for_member(name: v2.std.node.Symbol, channel: v2.std.compilers.target_model.ResolvedDeclarationChannel) -> std.optional.Optional<std.primitive_projection.PrimitiveProjection> {
+  v2.std.operation_declaration.operation_declaration_projected_host_seam_at(
+    declaration: std.decl_ref.decl_ref(module_path: channel.emitting_module, decl_name: v2.std.node.symbol_lexeme(sym: name))
+  )
+}
+
+fn emit_host_seam_stop_decl(decl: v2.std.node.Node, edge: v2.std.node.Edge, target: v2.std.compilers.target_model.TargetModel, realization_host: v2.std.compilers.target_model.TargetModel, declaration: std.decl_ref.DeclarationRef) -> v2.std.diagnostic.Outcome<extdeps.communication.medium.Medium<String>> {
+  match target.produced_decl_support {
+    v2.std.compilers.target_model.ProducedDeclUnwired =>
+      v2.compiler.emit_produced.emit_module_member_refused(reason: ^emit_module_member_host_seam_stop_row_absent, at: edge.target)
+    v2.std.compilers.target_model.ProducedDeclWired {
+      render_rows: rows,
+      scaffold_relation_rule_name: _,
+      scaffold_base_row: _
+    } =>
+      if count(rows.host_seam_stop_body) == 0 {
+        v2.compiler.emit_produced.emit_module_member_refused(reason: ^emit_module_member_host_seam_stop_row_absent, at: edge.target)
+      } else {
+        v2.std.diagnostic.bind_outcome(
+          o: v2.std.compilers.target_model.produced_decl_render_from_rows(rows: rows, decl: decl, type_binding: v2.compiler.emit_semantic_decl.produced_type_binding(target: realization_host)),
+          f: fn(scaffold) {
+            v2.std.diagnostic.bind_outcome(
+              o: v2.compiler.target_serialize.serialize_concrete_syntax_tokens_to_source_string(target: target, tokens: scaffold.prefix),
+              f: fn(prefix_text) {
+                v2.std.diagnostic.bind_outcome(
+                  o: v2.compiler.target_serialize.serialize_concrete_syntax_tokens_to_source_string(target: target, tokens: scaffold.suffix),
+                  f: fn(suffix_text) {
+                    v2.compiler.target_carriers.target_source_medium(
+                      text: concat(
+                        concat(v2.std.compilers.target_model.render_target_text(t: prefix_text), v2.std.compilers.target_model.host_seam_stop_body_text(segments: rows.host_seam_stop_body, declaration: declaration)),
+                        v2.std.compilers.target_model.render_target_text(t: suffix_text)
+                      ),
+                      target: target
+                    )
+                  }
+                )
+              }
+            )
+          }
+        )
+      }
+  }
+}
+
+fn emit_bodied_arrow_member(edge: v2.std.node.Edge, target: v2.std.compilers.target_model.TargetModel, realization_host: v2.std.compilers.target_model.TargetModel, node_facts: std.algebra.PartialFunction<v2.std.node.Node, v2.compiler.inferred_tree.InferredFacts>, declarations: v2.std.symbol_index.SymbolIndex, resolved_declarations: std.optional.Optional<v2.std.compilers.target_model.ResolvedDeclarationChannel>) -> v2.std.diagnostic.Outcome<extdeps.communication.medium.Medium<String>> {
+  let decl = v2.compiler.emit_produced.produced_decl_node_for_edge(edge: edge)
+  match edge.label {
+    v2.std.node.Authored { name: n } =>
+      match resolved_declarations {
+        std.optional.Absent => v2.compiler.emit_produced.emit_produced_decl_declaring(decl: decl, target: target, realization_host: realization_host, node_facts: node_facts, declarations: declarations, resolved_declarations: resolved_declarations)
+        std.optional.Present { value: channel } =>
+          match v2.compiler.emit_produced.host_seam_row_for_member(name: n, channel: channel) {
+            std.optional.Absent => v2.compiler.emit_produced.emit_produced_decl_declaring(decl: decl, target: target, realization_host: realization_host, node_facts: node_facts, declarations: declarations, resolved_declarations: resolved_declarations)
+            std.optional.Present { value: row } =>
+              match v2.std.compilers.target_model.target_seam_realization_answer(target: target, primitive: row.primitive) {
+                v2.std.passing_candidate_fold.NoPassingCandidate =>
+                  v2.compiler.emit_produced.emit_host_seam_stop_decl(decl: decl, edge: edge, target: target, realization_host: realization_host, declaration: row.declaration)
+                v2.std.passing_candidate_fold.OnePassingCandidate { candidate: _ } =>
+                  v2.compiler.emit_produced.emit_module_member_refused(reason: ^emit_module_member_host_seam_wired_not_realized, at: edge.target)
+                v2.std.passing_candidate_fold.ManyPassingCandidates =>
+                  v2.compiler.emit_produced.emit_module_member_refused(reason: ^emit_module_member_host_seam_realization_ambiguous, at: edge.target)
+              }
+          }
+      }
+    v2.std.node.StructuralLabel { label: _ } => v2.compiler.emit_produced.emit_produced_decl_declaring(decl: decl, target: target, realization_host: realization_host, node_facts: node_facts, declarations: declarations, resolved_declarations: resolved_declarations)
+    v2.std.node.Positional => v2.compiler.emit_produced.emit_produced_decl_declaring(decl: decl, target: target, realization_host: realization_host, node_facts: node_facts, declarations: declarations, resolved_declarations: resolved_declarations)
   }
 }
 

@@ -26,6 +26,13 @@ fn served(answer: gunbc.host_command_binding.HostLeg) -> gunbc.fleet.site_pxe_ed
   gunbc.fleet.site_pxe_edge_live_evidence.site_pxe_edge_live_served_reading(tftp_path: asked_rel, absolute: asked_abs, answer: answer)
 }
 
+fn served_is_unread(reading: gunbc.fleet.site_pxe_edge_live_boot_pair.SitePxeEdgeLiveServedReading) -> Bool {
+  match reading {
+    gunbc.fleet.site_pxe_edge_live_boot_pair.ServedBootFileUnread { reason: _ } => true
+    gunbc.fleet.site_pxe_edge_live_boot_pair.ServedBootFileMeasured { path: _, digest: _ } => false
+  }
+}
+
 test fn a_served_file_is_measured_at_the_path_asked_and_the_digest_printed() -> Bool {
   match served(answer: answered(exit_code: 0, stdout: line_for(hex: hex_one, path: asked_abs as String))) {
     gunbc.fleet.site_pxe_edge_live_boot_pair.ServedBootFileMeasured { path: p, digest: d } => (p as String) == (asked_rel as String) && std.content_hash.content_hash_equal(left: d, right: hash_of(hex: hex_one))
@@ -34,17 +41,16 @@ test fn a_served_file_is_measured_at_the_path_asked_and_the_digest_printed() -> 
 }
 
 test fn a_served_answer_that_is_not_the_asked_files_is_unread() -> Bool {
-  let unread = r => match r { gunbc.fleet.site_pxe_edge_live_boot_pair.ServedBootFileUnread { reason: _ } => true gunbc.fleet.site_pxe_edge_live_boot_pair.ServedBootFileMeasured { path: _, digest: _ } => false }
-  unread(served(answer: answered(exit_code: 0, stdout: line_for(hex: hex_one, path: "/srv/gunbc-site-pxe-edge/tftp/casper/initrd"))))
-    && unread(served(answer: answered(exit_code: 1, stdout: "")))
-    && unread(served(answer: answered(exit_code: 0, stdout: "")))
-    && unread(served(answer: answered(exit_code: 0, stdout: line_for(hex: "not-a-digest", path: asked_abs as String))))
-    && unread(served(answer: answered(exit_code: 0, stdout: concat(hex_one, "\n"))))
-    && unread(served(answer: answered(exit_code: 0, stdout: concat(line_for(hex: hex_one, path: asked_abs as String), "extra\n"))))
-    && unread(served(answer: answered(exit_code: 0, stdout: concat(hex_one, "  ", asked_abs as String, " extra\n"))))
-    && unread(served(answer: answered(exit_code: 0, stdout: concat(hex_one, " ", asked_abs as String, "\n"))))
-    && unread(served(answer: answered(exit_code: 0, stdout: concat(line_for(hex: hex_one, path: asked_abs as String), line_for(hex: hex_two, path: asked_abs as String)))))
-    && unread(served(answer: answered(exit_code: 0, stdout: concat(" ", line_for(hex: hex_one, path: asked_abs as String)))))
+  served_is_unread(served(answer: answered(exit_code: 0, stdout: line_for(hex: hex_one, path: "/srv/gunbc-site-pxe-edge/tftp/casper/initrd"))))
+    && served_is_unread(served(answer: answered(exit_code: 1, stdout: "")))
+    && served_is_unread(served(answer: answered(exit_code: 0, stdout: "")))
+    && served_is_unread(served(answer: answered(exit_code: 0, stdout: line_for(hex: "not-a-digest", path: asked_abs as String))))
+    && served_is_unread(served(answer: answered(exit_code: 0, stdout: concat(hex_one, "\n"))))
+    && served_is_unread(served(answer: answered(exit_code: 0, stdout: concat(line_for(hex: hex_one, path: asked_abs as String), "extra\n"))))
+    && served_is_unread(served(answer: answered(exit_code: 0, stdout: concat(hex_one, "  ", asked_abs as String, " extra\n"))))
+    && served_is_unread(served(answer: answered(exit_code: 0, stdout: concat(hex_one, " ", asked_abs as String, "\n"))))
+    && served_is_unread(served(answer: answered(exit_code: 0, stdout: concat(line_for(hex: hex_one, path: asked_abs as String), line_for(hex: hex_two, path: asked_abs as String)))))
+    && served_is_unread(served(answer: answered(exit_code: 0, stdout: concat(" ", line_for(hex: hex_one, path: asked_abs as String)))))
 }
 
 fn extraction(iso: gunbc.machine_intake.mtcollins1_census_member_readback.IsoReading, kernel: gunbc.machine_intake.mtcollins1_census_member_readback.MemberReading, initrd: gunbc.machine_intake.mtcollins1_census_member_readback.MemberReading) -> gunbc.fleet.site_pxe_edge_live_evidence.SitePxeEdgeLiveExtractionReading {
@@ -145,4 +151,46 @@ test fn an_unanswered_digest_read_is_unverified_not_a_mismatch() -> Bool {
     _ => false
   }
   unread && matched && mismatched
+}
+
+data served_iso_expected: std.types.NonEmptyStr = "/srv/gunbc-site-pxe-edge/http/iso/live/1111111111111111111111111111111111111111111111111111111111111111/live.iso" as std.types.NonEmptyStr
+data served_iso_under_seed: std.types.NonEmptyStr = "/srv/gunbc-site-pxe-edge/http/seed/live/1111111111111111111111111111111111111111111111111111111111111111/live.iso" as std.types.NonEmptyStr
+
+fn served_canonical(answer: gunbc.host_command_binding.HostLeg) -> gunbc.fleet.site_pxe_edge_live_evidence.SitePxeEdgeLiveServedCanonical {
+  gunbc.fleet.site_pxe_edge_live_evidence.site_pxe_edge_live_served_canonical_standing(file: answer, expected: served_iso_expected)
+}
+
+test fn a_served_image_whose_realpath_is_the_expected_path_is_admitted() -> Bool {
+  match served_canonical(answer: answered(exit_code: 0, stdout: concat(served_iso_expected as String, "\n"))) {
+    gunbc.fleet.site_pxe_edge_live_evidence.CanonicalEstablished => true
+    _ => false
+  }
+}
+
+test fn a_served_image_that_is_a_link_under_another_root_is_refused_with_both_paths() -> Bool {
+  match served_canonical(answer: answered(exit_code: 0, stdout: concat(served_iso_under_seed as String, "\n"))) {
+    gunbc.fleet.site_pxe_edge_live_evidence.CanonicalDiverged { expected: e, canonical: c } => (e as String) == (served_iso_expected as String) && (c as String) == (served_iso_under_seed as String)
+    _ => false
+  }
+}
+
+test fn a_served_image_whose_realpath_cannot_be_read_is_refused() -> Bool {
+  match served_canonical(answer: answered(exit_code: 1, stdout: "")) {
+    gunbc.fleet.site_pxe_edge_live_evidence.CanonicalUnreadable { reason: _ } => true
+    _ => false
+  }
+}
+
+test fn a_served_image_whose_realpath_is_not_one_clean_absolute_path_is_refused() -> Bool {
+  match served_canonical(answer: answered(exit_code: 0, stdout: "relative/not/absolute\n")) {
+    gunbc.fleet.site_pxe_edge_live_evidence.CanonicalUnreadable { reason: _ } => true
+    _ => false
+  }
+}
+
+test fn a_nonzero_realpath_keeps_its_exit_code_and_stderr_in_the_refusal() -> Bool {
+  match gunbc.fleet.site_pxe_edge_live_evidence.site_pxe_edge_live_served_canonical_standing(file: gunbc.host_command_binding.LegAnswered { exit_code: 1, stdout: "", stderr: "realpath: /srv/gunbc-site-pxe-edge/http/iso/live/live.iso: No such file or directory\n" }, expected: served_iso_expected) {
+    gunbc.fleet.site_pxe_edge_live_evidence.CanonicalUnreadable { reason: r } => contains(r, "exit=1") && contains(r, "No such file or directory")
+    _ => false
+  }
 }

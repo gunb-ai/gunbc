@@ -1,0 +1,210 @@
+module test.claim.host_custody_export_receipt_reader_witness
+
+
+fn reader_owner() -> std.types.NonEmptyStr {
+  "custody-operator" as std.types.NonEmptyStr
+}
+
+fn reader_reader() -> std.types.NonEmptyStr {
+  "custody-reader" as std.types.NonEmptyStr
+}
+
+fn reader_path() -> std.types.NonEmptyStr {
+  "/run/gunbc/custody/dispatch-credential-snapshot" as std.types.NonEmptyStr
+}
+
+fn reader_secret() -> extdeps.cloud.gcp.secret_ref.SecretRef {
+  gunbc.cursor_harness_credential.cursor_api_key_harness_secret_ref
+}
+
+fn reader_version() -> extdeps.cloud.gcp.secret_manager.SmResolvedVersionIdentity {
+  "projects/gunbai-secrets/secrets/cursor-api-key-harness/versions/1" as extdeps.cloud.gcp.secret_manager.SmResolvedVersionIdentity
+}
+
+fn reader_buffer() -> String {
+  "the settled generation, published once"
+}
+
+fn reader_wire(host_text: String) -> String {
+  join([
+    gunbc.host_custody_export_receipt.host_custody_export_receipt_header,
+    concat("sm_version=", test.claim.host_custody_export_receipt_reader_witness.reader_version() as String),
+    concat("host=", host_text),
+    concat("placement=", test.claim.host_custody_export_receipt_reader_witness.reader_path() as String),
+    concat("reader=", test.claim.host_custody_export_receipt_reader_witness.reader_reader() as String),
+    concat("publisher=", test.claim.host_custody_export_receipt_reader_witness.reader_owner() as String),
+    concat("content_sha256=", std.content_hash.sha256_hex_of_text(text: test.claim.host_custody_export_receipt_reader_witness.reader_buffer())),
+    concat("generation_standing=", gunbc.host_custody_export_receipt.host_custody_export_generation_standing),
+  ], "\n")
+}
+
+fn reader_object_stdout(host_text: String) -> String {
+  join([
+    "regular file|custody-operator|600",
+    test.claim.host_custody_export_receipt_reader_witness.reader_wire(host_text: host_text),
+  ], "\n")
+}
+
+fn reader_declaration(host: product.host_identity.HostIdentity) -> gunbc.host_custody_export_receipt.SnapshotCustodyDeclaration {
+  gunbc.host_custody_export_receipt.SnapshotCustodyDeclaration {
+    path: test.claim.host_custody_export_receipt_reader_witness.reader_path(),
+    secret: test.claim.host_custody_export_receipt_reader_witness.reader_secret(),
+    host: host,
+    reader: test.claim.host_custody_export_receipt_reader_witness.reader_reader(),
+    publisher: test.claim.host_custody_export_receipt_reader_witness.reader_owner(),
+  }
+}
+
+fn reader_join(host_text: String, declared_host: product.host_identity.HostIdentity) -> gunbc.dispatch_credential_snapshot.SnapshotReceiptJoin {
+  gunbc.dispatch_credential_snapshot.snapshot_receipt_join_from_object_bytes(
+    declared: test.claim.host_custody_export_receipt_reader_witness.reader_declaration(host: declared_host),
+    custody_buffer: test.claim.host_custody_export_receipt_reader_witness.reader_buffer(),
+    object_stdout: test.claim.host_custody_export_receipt_reader_witness.reader_object_stdout(host_text: host_text),
+  )
+}
+
+fn decode_cause_of(result: gunbc.dispatch_credential_snapshot.SnapshotReceiptJoin) -> gunbc.host_custody_export_receipt.HostCustodyExportReceiptDecodeRefusal? {
+  match result {
+    gunbc.dispatch_credential_snapshot.SnapshotReceiptJoinRefused { reason: gunbc.dispatch_credential_snapshot.SnapshotReceiptDecodeRefused { cause: c } } =>
+      std.optional.Present { value: c }
+    _ => std.optional.Absent
+  }
+}
+
+fn decode_reason_of(result: gunbc.dispatch_credential_snapshot.SnapshotReceiptJoin) -> gunbc.dispatch_credential_snapshot.DispatchSnapshotRefusal? {
+  match result {
+    gunbc.dispatch_credential_snapshot.SnapshotReceiptJoinRefused { reason: reason } => std.optional.Present { value: reason }
+    gunbc.dispatch_credential_snapshot.SnapshotReceiptJoined { receipt: _ } => std.optional.Absent
+  }
+}
+
+fn reader_two_machines() -> std.types.List<gunbc.hostname_allocation.HostnameAllocation> {
+  [
+    gunbc.hostname_allocation.HostnameAllocation {
+      fleet_slot: "host-111111" as product.host_identity.HostIdentity,
+      name: gunbc.hostname_allocation.DrawnHumanName {
+        name: gunbc.hostname_allocation.FirstLast {
+          first: "abby" as extdeps.dns.domain_name.DnsLabel,
+          last: "one" as extdeps.dns.domain_name.DnsLabel,
+        },
+        draw: gunbc.hostname_allocation.HumanNameDraw { entropy: 111111 },
+      },
+      next_name: std.optional.Absent,
+    },
+    gunbc.hostname_allocation.HostnameAllocation {
+      fleet_slot: "host-222222" as product.host_identity.HostIdentity,
+      name: gunbc.hostname_allocation.DrawnHumanName {
+        name: gunbc.hostname_allocation.FirstLast {
+          first: "abby" as extdeps.dns.domain_name.DnsLabel,
+          last: "two" as extdeps.dns.domain_name.DnsLabel,
+        },
+        draw: gunbc.hostname_allocation.HumanNameDraw { entropy: 222222 },
+      },
+      next_name: std.optional.Absent,
+    },
+  ]
+}
+
+fn reader_doubled_registry() -> std.types.List<gunbc.hostname_allocation.HostnameAllocation> {
+  [
+    gunbc.hostname_allocation.HostnameAllocation {
+      fleet_slot: "host-111111" as product.host_identity.HostIdentity,
+      name: gunbc.hostname_allocation.LegacyHostname { label: "machine-one" as extdeps.dns.domain_name.DnsLabel },
+      next_name: std.optional.Absent,
+    },
+    gunbc.hostname_allocation.HostnameAllocation {
+      fleet_slot: "host-111111" as product.host_identity.HostIdentity,
+      name: gunbc.hostname_allocation.LegacyHostname { label: "machine-two" as extdeps.dns.domain_name.DnsLabel },
+      next_name: std.optional.Absent,
+    },
+  ]
+}
+
+test fn a_record_naming_the_machine_it_is_read_on_joins() -> Bool {
+  match test.claim.host_custody_export_receipt_reader_witness.reader_join(host_text: "srv1", declared_host: gunbc.fleet.fleet_host_identity.operator_host_dc8318) {
+    gunbc.dispatch_credential_snapshot.SnapshotReceiptJoined { receipt: receipt } =>
+      (receipt.host as String) == (gunbc.fleet.fleet_host_identity.operator_host_dc8318 as String)
+        && (receipt.publisher as String) == (test.claim.host_custody_export_receipt_reader_witness.reader_owner() as String)
+    gunbc.dispatch_credential_snapshot.SnapshotReceiptJoinRefused { reason: _ } => false
+  }
+}
+
+test fn a_record_naming_its_machine_by_identity_joins() -> Bool {
+  match test.claim.host_custody_export_receipt_reader_witness.reader_join(host_text: "host-dc8318", declared_host: gunbc.fleet.fleet_host_identity.operator_host_dc8318) {
+    gunbc.dispatch_credential_snapshot.SnapshotReceiptJoined { receipt: receipt } =>
+      (receipt.host as String) == (gunbc.fleet.fleet_host_identity.operator_host_dc8318 as String)
+    gunbc.dispatch_credential_snapshot.SnapshotReceiptJoinRefused { reason: _ } => false
+  }
+}
+
+test fn a_record_naming_another_machine_is_refused_on_the_identity_comparison() -> Bool {
+  match test.claim.host_custody_export_receipt_reader_witness.reader_join(host_text: "srv2", declared_host: gunbc.fleet.fleet_host_identity.operator_host_dc8318) {
+    gunbc.dispatch_credential_snapshot.SnapshotReceiptJoinRefused { reason: gunbc.dispatch_credential_snapshot.SnapshotReceiptHostMismatch } => true
+    gunbc.dispatch_credential_snapshot.SnapshotReceiptJoinRefused { reason: _ } => false
+    gunbc.dispatch_credential_snapshot.SnapshotReceiptJoined { receipt: _ } => false
+  }
+}
+
+test fn a_record_naming_that_other_machine_joins_where_it_belongs() -> Bool {
+  match test.claim.host_custody_export_receipt_reader_witness.reader_join(host_text: "srv2", declared_host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9) {
+    gunbc.dispatch_credential_snapshot.SnapshotReceiptJoined { receipt: receipt } =>
+      (receipt.host as String) == (gunbc.fleet.fleet_host_identity.operator_host_c7e1f9 as String)
+        && (receipt.publisher as String) == (test.claim.host_custody_export_receipt_reader_witness.reader_owner() as String)
+    gunbc.dispatch_credential_snapshot.SnapshotReceiptJoinRefused { reason: _ } => false
+  }
+}
+
+test fn a_record_naming_no_machine_is_refused_by_the_naming_authority() -> Bool {
+  match test.claim.host_custody_export_receipt_reader_witness.decode_cause_of(result: test.claim.host_custody_export_receipt_reader_witness.reader_join(host_text: "srv7-not-a-machine", declared_host: gunbc.fleet.fleet_host_identity.operator_host_dc8318)) {
+    std.optional.Present { value: gunbc.host_custody_export_receipt.ReceiptWireHostRefused { refusal: refusal } } =>
+      match refusal {
+        gunbc.hostname_allocation.ObservedHostUnknown { observed: observed } => observed == "srv7-not-a-machine"
+        _ => false
+      }
+    _ => false
+  }
+}
+
+test fn the_refused_host_is_said_once_and_the_reader_says_the_same() -> Bool {
+  match test.claim.host_custody_export_receipt_reader_witness.decode_reason_of(result: test.claim.host_custody_export_receipt_reader_witness.reader_join(host_text: "srv7-not-a-machine", declared_host: gunbc.fleet.fleet_host_identity.operator_host_dc8318)) {
+    std.optional.Present { value: reason } =>
+      (gunbc.dispatch_credential_snapshot.dispatch_snapshot_refusal_text(reason: reason) as String)
+        == "the custody export receipt could not be decoded: [srv7-not-a-machine] is no host's identity, allocated hostname, or shorter form of its drawn name; a spelling is a name and is never a HostIdentity"
+    std.optional.Absent => false
+  }
+}
+
+test fn an_empty_host_line_is_refused_before_anything_is_resolved() -> Bool {
+  match test.claim.host_custody_export_receipt_reader_witness.decode_cause_of(result: test.claim.host_custody_export_receipt_reader_witness.reader_join(host_text: "", declared_host: gunbc.fleet.fleet_host_identity.operator_host_dc8318)) {
+    std.optional.Present { value: gunbc.host_custody_export_receipt.ReceiptWireEmptyField { field: field } } =>
+      (field as String) == "host"
+    _ => false
+  }
+}
+
+test fn the_host_line_refuses_a_word_that_answers_to_two_machines() -> Bool {
+  match gunbc.hostname_allocation.observed_host_identity_in(allocations: test.claim.host_custody_export_receipt_reader_witness.reader_two_machines(), observed: "abby") {
+    gunbc.hostname_allocation.ObservedHostIdentityRefused { refusal: refusal } =>
+      gunbc.host_custody_export_receipt.host_custody_export_receipt_decode_refusal_text(
+        cause: gunbc.host_custody_export_receipt.ReceiptWireHostRefused { refusal: refusal },
+      )
+        == "[abby] answers to more than one host (abby-one, abby-two); a shorter form selects a host only when exactly one answers to it"
+    gunbc.hostname_allocation.ObservedHostIdentityResolved { host: _ } => false
+  }
+}
+
+test fn the_host_line_refuses_a_registry_that_admits_no_machine() -> Bool {
+  match gunbc.hostname_allocation.observed_host_identity_in(allocations: test.claim.host_custody_export_receipt_reader_witness.reader_doubled_registry(), observed: "host-111111") {
+    gunbc.hostname_allocation.ObservedHostIdentityRefused { refusal: refusal } =>
+      match refusal {
+        gunbc.hostname_allocation.ObservedHostRegistryRefused { key: key } =>
+          key == "host-111111"
+            && gunbc.host_custody_export_receipt.host_custody_export_receipt_decode_refusal_text(
+              cause: gunbc.host_custody_export_receipt.ReceiptWireHostRefused { refusal: refusal },
+            )
+              == "[host-111111] is claimed by more than one machine in the fleet registry; the registry admits no host until that is repaired, so nothing here can be resolved"
+        _ => false
+      }
+    gunbc.hostname_allocation.ObservedHostIdentityResolved { host: _ } => false
+  }
+}

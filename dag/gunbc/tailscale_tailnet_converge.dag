@@ -292,9 +292,14 @@ fn tailnet_policy_readback(emitted: String, read_back: String) -> TailnetPolicyR
   }
 }
 
-fn tailnet_dns_name_key(name: String) -> String {
-  let lowered = std.unicode.scalar.ascii_lowercase(s: name)
-  if ends_with(s: lowered, suffix: ".") { substring(s: lowered, start: 0, end: string_length(s: lowered) - 1) } else { lowered }
+fn tailnet_dns_name_without_root_dot(name: String) -> String {
+  if ends_with(s: name, suffix: ".") { substring(s: name, start: 0, end: string_length(s: name) - 1) } else { name }
+}
+
+fn tailnet_dns_names_equal(a: String, b: String) -> Bool {
+  let x = tailnet_dns_name_without_root_dot(name: a)
+  let y = tailnet_dns_name_without_root_dot(name: b)
+  x == y || (string_length(s: x) == string_length(s: y) && std.unicode.scalar.ascii_lowercase(s: x) == std.unicode.scalar.ascii_lowercase(s: y))
 }
 
 type TailnetDeviceLookup
@@ -303,7 +308,7 @@ type TailnetDeviceLookup
   | TailnetDeviceAmbiguous { name: std.types.NonEmptyStr, node_ids: std.types.List<String> }
 
 fn tailnet_device_lookup(devices: std.types.List<extdeps.tailscale.device_api.TailscaleApiDevice>, name: std.types.NonEmptyStr) -> TailnetDeviceLookup {
-  let matched = filter(devices, d => tailnet_dns_name_key(name: d.name) == tailnet_dns_name_key(name: name as String))
+  let matched = filter(devices, d => tailnet_dns_names_equal(a: d.name, b: name as String))
   match matched {
     Empty => TailnetDeviceAbsent { name: name }
     Cons { head: d, tail: rest } =>
