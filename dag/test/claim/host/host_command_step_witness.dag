@@ -382,3 +382,114 @@ test fn the_scratch_guard_lets_no_parent_through() -> Bool {
     std.optional.Present { value: _ } => false
   }
 }
+
+fn scratch_guard_x86_manifest() -> gunbc.host.host_image_manifest.HostImageManifest {
+  gunbc.host.host_image_manifest.HostImageManifest {
+    architecture: extdeps.toolchain.types.X86_64,
+    image_stem: "gunbc-host-ubuntu-24.04.3-x86_64",
+    nocloud_dir_on_iso: "gunbc-host",
+    live_commands: extdeps.os.ubuntu_autoinstall.UbuntuAutoinstallLiveCommands { early_commands: [] },
+    console_kernel_arg: extdeps.firmware.kernel_cmdline.KernelKeyValue { key: "console", value: "ttyS0,115200" },
+    seed_files: [],
+    seed_artifacts: [],
+    volume_id: "GUNBC_HOST_2404_3",
+    pinned_dates: gunbc.provisioning.seeded_install_media_policy.seeded_install_media_pinned_dates,
+    builder_revision: gunbc.provisioning.seeded_install_media_policy.seeded_install_media_builder_revision,
+  }
+}
+
+data step_shell_identity: std.types.NonEmptyStr = "step-scratch-shell"
+
+fn step_shell_grant(verb: std.effect_grant.Verb) -> std.effect_grant.Grant {
+  std.effect_grant.Grant {
+    verb: verb,
+    root: std.effect_grant.NamespacePosition { tree: std.effect_grant.ServiceOpTree { service: "shell.Exec" as std.types.NonEmptyStr }, path: [] },
+    binding: std.effect_grant.ModeledRealization { realization: step_shell_identity as String },
+    lifecycle: std.effect_grant.LifecycleByConstruction,
+  }
+}
+
+fn step_shell_frame() -> v2.std.witness_evaluation.WitnessEvaluationFrame<String> {
+  v2.std.witness_evaluation.WitnessEvaluationFrame {
+    envelope: std.effect_grant.Envelope {
+      frame: std.materialization_ladder.Frame { name: "step-scratch-shell" as std.types.NonEmptyStr, kind: std.materialization_ladder.SharedStateFrame }
+      grants: [step_shell_grant(verb: std.effect_grant.Read), step_shell_grant(verb: std.effect_grant.Write)]
+    }
+    rest_fixtures: []
+    realization: std.optional.Present { value: v2.std.operation_realization.OperationRealization {
+      identity: step_shell_identity,
+      initial: "",
+      epoch: v2.std.operation_realization.virtual_clock_origin(),
+      bindings: [v2.std.operation_realization.OperationBinding {
+        at: gunbc.host_command_model.shell_exec_run_argv_operation,
+        handler: fn(state, _call) {
+          v2.std.operation_realization.OperationObserved {
+            observation: v2.std.operation_realization.ShellObserved { observation: extdeps.transports.shell.ShellProcessExited { exit_code: 0, stdout: "", stderr: "" } },
+            state: state,
+            elapsed: std.measure.second(count: 0),
+          }
+        },
+      }],
+      advance: fn(state, _now) { state },
+    } }
+  }
+}
+
+fn scratch_guard_stage_outcome(input: extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuildInput) -> extdeps.provisioning.ubuntu_seeded_install_media_remaster.SeededInstallMediaStageOutcome? {
+  match v2.std.witness_evaluation.evaluate_in_witness_frame(
+    frame: step_shell_frame(),
+    subject: fn(_scope) {
+      extdeps.provisioning.ubuntu_seeded_install_media_remaster.install_media_remaster_in_scratch(
+        host: gunbc.host_command_binding.LocalCommandHost,
+        input: input,
+        stock_path: "/srv/stock.iso",
+        staging_path: "/srv/staging/gunbc-host.iso",
+        scratch_parent: std.optional.Present { value: "srv/staging" as std.types.NonEmptyStr },
+      )
+    },
+  ) {
+    v2.std.witness_evaluation.WitnessReturned { value: value, route: _ } => std.optional.Present { value: value }
+    v2.std.witness_evaluation.WitnessRefused { diagnostic: _ } => std.optional.Absent
+    v2.std.witness_evaluation.WitnessInterrupted { at: _, route: _, state: _ } => std.optional.Absent
+  }
+}
+
+fn scratch_guard_stage_dispatch_count(input: extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuildInput) -> Int? {
+  match v2.std.witness_evaluation.evaluate_in_witness_frame(
+    frame: step_shell_frame(),
+    subject: fn(_scope) {
+      extdeps.provisioning.ubuntu_seeded_install_media_remaster.install_media_remaster_in_scratch(
+        host: gunbc.host_command_binding.LocalCommandHost,
+        input: input,
+        stock_path: "/srv/stock.iso",
+        staging_path: "/srv/staging/gunbc-host.iso",
+        scratch_parent: std.optional.Present { value: "srv/staging" as std.types.NonEmptyStr },
+      )
+    },
+  ) {
+    v2.std.witness_evaluation.WitnessReturned { value: _, route: route } => std.optional.Present { value: route.length() }
+    v2.std.witness_evaluation.WitnessRefused { diagnostic: _ } => std.optional.Absent
+    v2.std.witness_evaluation.WitnessInterrupted { at: _, route: _, state: _ } => std.optional.Absent
+  }
+}
+
+test fn install_media_remaster_in_scratch_with_a_relative_parent_refuses_before_any_creation() -> Bool {
+  match gunbc.host.host_image_manifest.host_image_build(manifest: scratch_guard_x86_manifest()) {
+    gunbc.host.host_image_manifest.HostImageBuildDerived { input: input } =>
+      match scratch_guard_stage_outcome(input: input) {
+        std.optional.Present { value: outcome } => match outcome {
+          extdeps.provisioning.ubuntu_seeded_install_media_remaster.SeededInstallMediaStageRefused { reason: r, work: w } =>
+            std.algebra.string_contains(s: r as String, pattern: "scratch parent")
+              && w == gunbc.host_command_binding.CreationNotRequested
+              && (match scratch_guard_stage_dispatch_count(input: input) {
+                std.optional.Present { value: n } => n == 0
+                std.optional.Absent => false
+              })
+          extdeps.provisioning.ubuntu_seeded_install_media_remaster.SeededInstallMediaStaged { staging_path: _, output_digest: _, work: _ } => false
+        }
+        std.optional.Absent => false
+      }
+    gunbc.host.host_image_manifest.HostImageBaseMediaAbsent { architecture: _ } => false
+    gunbc.host.host_image_manifest.HostImageInstructionsRefused { reason: _ } => false
+  }
+}
