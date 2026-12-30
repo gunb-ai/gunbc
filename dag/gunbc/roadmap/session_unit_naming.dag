@@ -56,3 +56,24 @@ fn session_reference_is_this_attempt_unit(reference: String, node_id: gunbc.plan
     Absent => false
   }
 }
+
+fn session_attempt_identity(node_id: gunbc.planning.piece.MintedIdentity, attempt_key: String) -> String {
+  join([node_id as String, ":", attempt_key], "")
+}
+
+fn session_slot_binding_mismatch(record: gunbc.compute.attempt_lifecycle.AttemptRecord, node_id: gunbc.planning.piece.MintedIdentity, attempt_key: String) -> String {
+  let expected = gunbc.compute.attempt_lifecycle.attempt_record_reference(r: record)
+  if record.unit != expected {
+    join(["the slot's unit is ", record.unit, " and this attempt's reference is ", expected], "")
+  } else if gunbc.compute.attempt_lifecycle.attempt_record_identity(r: record) != gunbc.roadmap.session_unit_naming.session_attempt_identity(node_id: node_id, attempt_key: attempt_key) {
+    join(["the slot binds ", gunbc.compute.attempt_lifecycle.attempt_record_identity(r: record), " and this attempt is ", gunbc.roadmap.session_unit_naming.session_attempt_identity(node_id: node_id, attempt_key: attempt_key)], "")
+  } else if (record.attempt.id.principal as String) != (node_id as String) {
+    join(["the slot's attempt principal is ", record.attempt.id.principal as String, " and this attempt's node is ", node_id as String], "")
+  } else if (record.attempt.work.principal as String) != (node_id as String) {
+    join(["the slot's work principal is ", record.attempt.work.principal as String, " and this attempt's node is ", node_id as String], "")
+  } else if !gunbc.roadmap.session_unit_naming.session_reference_is_this_attempt_unit(reference: expected, node_id: node_id, attempt_key: attempt_key) {
+    join(["the slot's reference ", expected, " is not a unit this attempt's own naming can produce (nor its first placement, nor any resumed worker)"], "")
+  } else {
+    ""
+  }
+}
