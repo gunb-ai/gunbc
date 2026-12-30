@@ -34,19 +34,19 @@ type GateStep
   = GateDescend { ctx: v2.compiler.checked_program.GateWalkCtx }
   | GateSkipMemberBody
 
-fn gate_path_is_empty(path: std.types.List<String>) -> Bool {
+fn gate_walk_path_is_empty(path: std.types.List<String>) -> Bool {
   match path {
     std.algebra.Empty => true
     std.algebra.Cons { head: _, tail: _ } => false
   }
 }
 
-fn gate_path_join(path: std.types.List<String>) -> String {
+fn gate_walk_path_to_module_path(path: std.types.List<String>) -> String {
   v2.std.text.string_join(fields: path, separator: ".")
 }
 
-fn gate_ask_member(path: std.types.List<String>, name: v2.std.node.Symbol, channel: v2.std.member_declaration_kind.MemberKindChannel) -> v2.std.member_declaration_kind.MemberKindLookup {
-  v2.std.member_declaration_kind.member_kind_lookup(channel: channel, module: gate_path_join(path: path), name: name)
+fn gate_ask_member_declaration_kind(path: std.types.List<String>, name: v2.std.node.Symbol, channel: v2.std.member_declaration_kind.MemberKindChannel) -> v2.std.member_declaration_kind.MemberKindLookup {
+  v2.std.member_declaration_kind.member_kind_lookup(channel: channel, module: gate_walk_path_to_module_path(path: path), name: name)
 }
 
 fn gate_step(ctx: v2.compiler.checked_program.GateWalkCtx, edge: v2.std.node.Edge, channel: v2.std.member_declaration_kind.MemberKindChannel) -> v2.compiler.checked_program.GateStep {
@@ -56,14 +56,14 @@ fn gate_step(ctx: v2.compiler.checked_program.GateWalkCtx, edge: v2.std.node.Edg
     v2.compiler.checked_program.GatePath { path: path } =>
       match edge.label {
         v2.std.node.Authored { name: n } =>
-          if gate_path_is_empty(path: path) {
+          if gate_walk_path_is_empty(path: path) {
             if (n == ^grammar_production_captured_node_projection) {
               v2.compiler.checked_program.GateDescend { ctx: v2.compiler.checked_program.GatePath { path: path } }
             } else {
               v2.compiler.checked_program.GateDescend { ctx: v2.compiler.checked_program.GatePath { path: std.algebra.list_snoc_item(xs: path, item: v2.std.node.symbol_lexeme(sym: n)) } }
             }
           } else {
-            match gate_ask_member(path: path, name: n, channel: channel) {
+            match gate_ask_member_declaration_kind(path: path, name: n, channel: channel) {
               v2.std.member_declaration_kind.MemberKindDeclared { kind: kind } =>
                 match kind {
                   v2.std.member_declaration_kind.DeclaredTypeMember => v2.compiler.checked_program.GateSkipMemberBody
