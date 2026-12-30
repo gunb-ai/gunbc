@@ -102,13 +102,15 @@ fn w_newly_finished(run: gunbc.compute.remote_build_client.DeliveryRun, flow: Re
   })
 }
 
+fn w_hosts(running: std.types.List<Leg>) -> std.types.List<product.host_identity.HostIdentity> {
+  map(running, leg => leg.host)
+}
+
 fn w_play(run: gunbc.compute.remote_build_client.DeliveryRun, first: FirstAnswer, flow: ReplayFlow, now: std.types.EpochSecs, finished: std.types.List<Finish>) -> Replayed {
   let clock = std.optional.Present { value: now }
-  let fresh: fn(std.judgment_contract.DemandIdentity, ReplayFlow, std.types.EpochSecs?) -> v2.std.demand_walk.Walk<gunbc.compute.remote_build_client.RemoteBuildCall, gunbc.compute.remote_build_client.RemoteBuildCallAnswer, gunbc.compute.remote_build_client.DeliveryValue>? = (id, standing, at) =>
-    gunbc.compute.remote_build_client.delivery_fresh(run: run, id: id, busy: map(standing.running, job => job.handle.host), now: at)
   let next: ReplayFlow = v2.std.demand_walk.walk_flow_round(
     flow: flow, seats: count(run.placement.order), now: clock,
-    fresh: fresh,
+    fresh: (id, running, at) => gunbc.compute.remote_build_client.delivery_fresh(run: run, id: id, busy: w_hosts(running: running), now: at),
     start: (call, at) => w_start(first: first, call: call, now: at),
     poll: w_poll,
   )

@@ -2810,14 +2810,16 @@ fn delivery_fresh(run: DeliveryRun, id: std.judgment_contract.DemandIdentity, bu
   }
 }
 
+fn delivery_hosts(running: std.types.List<DeliveryChild>) -> std.types.List<product.host_identity.HostIdentity> {
+  map(running, child => child.host)
+}
+
 fn delivery_drive(run: DeliveryRun, engine: DeliveryEngine, payload: RemoteBuildPayload) -> DeliveryEngine {
   let flow: DeliveryFlow = v2.std.demand_walk.walk_flow(engine: engine)
-  let fresh: fn(std.judgment_contract.DemandIdentity, DeliveryFlow, std.types.EpochSecs?) -> v2.std.demand_walk.Walk<RemoteBuildCall, RemoteBuildCallAnswer, DeliveryValue>? = (id, standing, now) =>
-    delivery_fresh(run: run, id: id, busy: map(standing.running, job => job.handle.host), now: now)
   v2.std.demand_walk.walk_flow_drive(
     flow: flow, seats: count(run.placement.order),
     clock: _ => remote_build_client_clock_secs(), nap: remote_build_nap,
-    fresh: fresh,
+    fresh: (id, running, now) => delivery_fresh(run: run, id: id, busy: delivery_hosts(running: running), now: now),
     start: (call, now) => delivery_start(run: run, payload: payload, call: call, now: now),
     poll: delivery_poll,
   )

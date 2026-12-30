@@ -143,7 +143,7 @@ fn walk_flow_admit<E, A, V, H>(
   flow: WalkFlow<E, A, V, H>,
   seats: Int,
   now: std.types.EpochSecs?,
-  fresh: fn(std.judgment_contract.DemandIdentity, WalkFlow<E, A, V, H>, std.types.EpochSecs?) -> Walk<E, A, V>?,
+  fresh: fn(std.judgment_contract.DemandIdentity, std.types.List<H>, std.types.EpochSecs?) -> Walk<E, A, V>?,
   start: fn(E, std.types.EpochSecs?) -> WalkStart<H, A>
 ) -> WalkFlow<E, A, V, H> {
   match v2.std.demand_engine.demand_engine_next(e: flow.engine, offer: v2.std.demand_engine.DemandLeaseOffer { seats: seats }) {
@@ -152,7 +152,7 @@ fn walk_flow_admit<E, A, V, H>(
       let held = first(filter(flow.woken, job => v2.std.demand_engine.demand_identity_eq(a: job.id, b: id)))
       let next = match held {
         std.optional.Present { value: job } => std.optional.optional_present(value: job.resume(if job.kept { WokeAt { now: now } } else { WakeFailed }))
-        std.optional.Absent => fresh(id, flow, now)
+        std.optional.Absent => fresh(id, map(flow.running, job => job.handle), now)
       }
       match next {
         std.optional.Absent => flow
@@ -173,7 +173,7 @@ fn walk_flow_round<E, A, V, H>(
   flow: WalkFlow<E, A, V, H>,
   seats: Int,
   now: std.types.EpochSecs?,
-  fresh: fn(std.judgment_contract.DemandIdentity, WalkFlow<E, A, V, H>, std.types.EpochSecs?) -> Walk<E, A, V>?,
+  fresh: fn(std.judgment_contract.DemandIdentity, std.types.List<H>, std.types.EpochSecs?) -> Walk<E, A, V>?,
   start: fn(E, std.types.EpochSecs?) -> WalkStart<H, A>,
   poll: fn(H, std.types.EpochSecs?) -> A?
 ) -> WalkFlow<E, A, V, H> {
@@ -199,7 +199,7 @@ fn walk_flow_drive<E, A, V, H>(
   seats: Int,
   clock: fn(Bool) -> std.types.EpochSecs?,
   nap: fn(std.nat.Nat) -> Bool,
-  fresh: fn(std.judgment_contract.DemandIdentity, WalkFlow<E, A, V, H>, std.types.EpochSecs?) -> Walk<E, A, V>?,
+  fresh: fn(std.judgment_contract.DemandIdentity, std.types.List<H>, std.types.EpochSecs?) -> Walk<E, A, V>?,
   start: fn(E, std.types.EpochSecs?) -> WalkStart<H, A>,
   poll: fn(H, std.types.EpochSecs?) -> A?
 ) -> v2.std.demand_engine.DemandEngine<V> {
