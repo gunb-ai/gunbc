@@ -95,26 +95,43 @@ fn witness_runner_role() -> gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeLiveRo
   gunbc.fleet.site_pxe_edge_converge.LiveRoleRunner { host: witness_john_runner_host, baked: witness_john_baked }
 }
 
-fn live_request_from_build(build: extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuildInput, digest: std.content_hash.ContentHash) -> gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeLiveRequest {
-  gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeLiveRequest {
-    role: witness_runner_role(),
-    client: witness_mac,
-    architecture: extdeps.toolchain.types.X86_64,
-    image: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeLiveImage { served_path: "iso/bringup-live.iso" as std.types.NonEmptyStr, digest: digest },
-    evidence_reading: gunbc.fleet.site_pxe_edge_live_evidence.LiveEvidenceUnread { reason: "hermetic: no host read the pair" },
-    build: build,
-    build_reading: gunbc.fleet.site_pxe_edge_live_build_relation.BuildRelationUnread { reason: "hermetic: no host read the derivation record" },
-    seed: extdeps.os.ubuntu_autoinstall.UbuntuAutoinstallLiveCommands { early_commands: [] as std.types.List<std.types.NonEmptyStr> }
+fn live_receipt(build: extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuildInput, digest_hex: std.types.NonEmptyStr, iso_path: std.types.NonEmptyStr) -> gunbc.host.host_image_manifest.HostImageBuildReceipt? {
+  gunbc.host.host_image_manifest.host_image_build_receipt(
+    build: gunbc.host.host_image_manifest.HostImageBuildDerived { input: build },
+    publication: gunbc.provisioning.seeded_install_media_publish.SeededImagePublished {
+      built: extdeps.provisioning.ubuntu_seeded_install_media.ubuntu_seeded_install_media_built(input: build, output_digest: test.fixture.measured_image_digest_fixture.measured_image_digest(hex: digest_hex, path: iso_path)),
+      path: iso_path,
+      work: gunbc.host_command_binding.Removed { dir: "/var/tmp/gunbc-image-staging/scratch" },
+      staging_residue: std.optional.Absent,
+    },
+  )
+}
+
+fn live_image(build: extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuildInput, digest_hex: std.types.NonEmptyStr, iso_path: std.types.NonEmptyStr) -> std.optional.Optional<gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeLiveImage> {
+  match live_receipt(build: build, digest_hex: digest_hex, iso_path: iso_path) {
+    std.optional.Present { value: receipt } => gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_live_image_of(served_dir: "iso" as std.types.NonEmptyStr, receipt: receipt)
+    std.optional.Absent => std.optional.Absent
+  }
+}
+
+fn live_request_from_build(build: extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuildInput, digest_hex: std.types.NonEmptyStr, iso_path: std.types.NonEmptyStr) -> std.optional.Optional<gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeLiveRequest> {
+  match live_image(build: build, digest_hex: digest_hex, iso_path: iso_path) {
+    std.optional.Present { value: image } => std.optional.Present { value: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeLiveRequest {
+      role: witness_runner_role(),
+      client: witness_mac,
+      architecture: extdeps.toolchain.types.X86_64,
+      image: image,
+      evidence_reading: gunbc.fleet.site_pxe_edge_live_evidence.LiveEvidenceUnread { reason: "hermetic: no host read the pair" },
+      build: build,
+      build_reading: gunbc.fleet.site_pxe_edge_live_build_relation.BuildRelationUnread { reason: "hermetic: no host read the derivation record" },
+      seed: extdeps.os.ubuntu_autoinstall.UbuntuAutoinstallLiveCommands { early_commands: [] as std.types.List<std.types.NonEmptyStr> }
+    } }
+    std.optional.Absent => std.optional.Absent
   }
 }
 
 data witness_live_request_sha256: std.optional.Optional<gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeLiveRequest> = match john_runner_build {
-  std.optional.Present { value: b } => std.optional.Present { value: live_request_from_build(build: b, digest: live_digest_sha256) }
-  std.optional.Absent => std.optional.Absent
-}
-
-data witness_live_request_fnv: std.optional.Optional<gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeLiveRequest> = match john_runner_build {
-  std.optional.Present { value: b } => std.optional.Present { value: live_request_from_build(build: b, digest: live_digest_fnv) }
+  std.optional.Present { value: b } => live_request_from_build(build: b, digest_hex: live_digest_sha256_hex, iso_path: live_iso_path)
   std.optional.Absent => std.optional.Absent
 }
 
@@ -131,24 +148,28 @@ data witness_live_marker_sha256: std.types.NonEmptyStr? = match john_runner_buil
 fn census_live_request() -> std.optional.Optional<gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeLiveRequest> {
   match gunbc.machine_intake.mtcollins1_census_image.mtcollins1_census_image {
     gunbc.machine_intake.mtcollins1_census_image.CensusImageRefused { reason: _ } => std.optional.Absent
-    gunbc.machine_intake.mtcollins1_census_image.CensusImageDerived { input: i } => std.optional.Present {
-      value: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeLiveRequest {
-        role: gunbc.fleet.site_pxe_edge_converge.LiveRoleCensus,
-        client: witness_mac,
-        architecture: extdeps.toolchain.types.Aarch64,
-        image: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeLiveImage { served_path: "iso/census-live.iso" as std.types.NonEmptyStr, digest: live_digest_sha256 },
+    gunbc.machine_intake.mtcollins1_census_image.CensusImageDerived { input: i } => match live_image(build: i, digest_hex: live_digest_sha256_hex, iso_path: census_live_iso_path) {
+      std.optional.Present { value: image } => std.optional.Present {
+        value: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeLiveRequest {
+          role: gunbc.fleet.site_pxe_edge_converge.LiveRoleCensus,
+          client: witness_mac,
+          architecture: extdeps.toolchain.types.Aarch64,
+        image: image,
         evidence_reading: gunbc.fleet.site_pxe_edge_live_evidence.LiveEvidenceUnread { reason: "hermetic: no host read the pair" },
         build: i,
         build_reading: gunbc.fleet.site_pxe_edge_live_build_relation.BuildRelationUnread { reason: "hermetic: no host read the derivation record" },
         seed: extdeps.os.ubuntu_autoinstall.UbuntuAutoinstallLiveCommands { early_commands: [] as std.types.List<std.types.NonEmptyStr> }
       }
     }
+    std.optional.Absent => std.optional.Absent
   }
 }
 
-data live_digest_fnv: std.content_hash.ContentHash = std.content_hash.Fnv1a64(std.content_hash.Fnv1a64Structural { digest: "0123456789abcdef" })
+data live_digest_sha256_hex: std.types.NonEmptyStr = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
 
-data live_digest_sha256: std.content_hash.ContentHash = std.content_hash.Sha256Hash(std.content_hash.Sha256Digest { hex: "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855" })
+data live_iso_path: std.types.NonEmptyStr = "/srv/bmc/gunbc-bringup-live.iso"
+
+data census_live_iso_path: std.types.NonEmptyStr = "/srv/bmc/gunbc-census-live.iso"
 
 fn present_mode_of(read: gunbc.host.bringup_run_expectation.BringupModeReading) -> std.optional.Optional<gunbc.host.bringup_run_expectation.BringupMode> {
   match read {
@@ -280,14 +301,14 @@ test fn w_only_an_install_request_selects_the_disk_mode() -> Bool {
 }
 
 test fn w_only_a_live_request_selects_the_ram_mode() -> Bool {
-  match mode_of_requests(no_install(), witness_live_request_fnv) {
+  match mode_of_requests(no_install(), witness_live_request_sha256) {
     gunbc.host.bringup_run_expectation.BringupModeOf { mode: gunbc.host.bringup_run_expectation.BringupRamImage { live: l } } => l.architecture == extdeps.toolchain.types.X86_64
     _ => false
   }
 }
 
 test fn w_both_requests_refuse_with_their_reason() -> Bool {
-  is_refused_naming(mode_of_requests(std.optional.Present { value: install_request() }, witness_live_request_fnv), "both an install request and a live request")
+  is_refused_naming(mode_of_requests(std.optional.Present { value: install_request() }, witness_live_request_sha256), "both an install request and a live request")
 }
 
 test fn w_neither_request_refuses_with_its_reason() -> Bool {
