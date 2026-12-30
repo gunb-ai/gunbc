@@ -48,11 +48,12 @@ git init --bare /ABSOLUTE/state/probes.git
 Before every pass, update `source` to that repository's main. Trial pieces need no claim.
 
 1. Run a pass with an empty queue. Nothing may change.
-2. Let it judge one good piece. The pass keeps the verdict in `held.json`, and the next pass records it.
+2. Let it judge one good piece that nobody claimed. It must be accepted. The pass keeps the verdict in `held.json`, and the next pass records it.
 3. Give it a piece whose test fails on main. It must be rejected, and a fix must be judged afresh.
 4. Give it a piece whose test also passes without the work. It must go to the operator, not be accepted.
-5. Stop a pass halfway. Its piece stays claimed for up to four hours, and no other piece is judged meanwhile. After that it must go to the back of the queue, with nothing recorded twice.
-6. Move main between judging and recording. A verdict on changed requirements must be dropped.
+5. Give it a good piece that also names an operator approval. It must go to the operator, not be accepted.
+6. Stop a pass halfway. Its piece stays claimed for up to four hours, and no other piece is judged meanwhile. After that it must go to the back of the queue, with nothing recorded twice.
+7. Move main between judging and recording. A verdict on changed requirements must be dropped.
 
 After each step, read the replica's event log.
 
