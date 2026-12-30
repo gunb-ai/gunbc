@@ -1,0 +1,26 @@
+module test.claim.machine_intake.fan_observe_forged_probe_witness
+
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+
+data forged_fan_bracket_source: String = "module probe_fan_bracket_forged\n\nimport std.types { NonEmptyStr }\nimport std.process { ProcessExit }\nimport product.host_identity { HostIdentity }\nimport gunbc.host_state_root { host_state_tree }\nimport gunbc.host.managed_host_unit_hold { UnitHoldAcquisition, boot_run_acquire_unit_hold }\nimport gunbc.machine_intake.fan_observe { fan_observe_under_unit_hold }\n\nfn an_acquisition_any_way(host: HostIdentity, run_id: NonEmptyStr) -> UnitHoldAcquisition {\n  boot_run_acquire_unit_hold(host: host, run_id: run_id, tree: host_state_tree())\n}\n\nfn take_the_fan_bracket_without_a_type_argument(host: HostIdentity) -> ProcessExit {\n  fan_observe_under_unit_hold(\n    hold_acquire: fn(run_id) { an_acquisition_any_way(host: host, run_id: run_id) },\n    observe: fn() { std.process.ExitSuccess },\n    finish: fn(taken, released) { taken },\n    refused: fn(cause) { std.process.exit_failure(reason: cause) },\n  )\n}\n"
+
+
+fn forged_fixture() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(forged_fan_bracket_source))
+}
+
+
+test fn the_fan_hold_bracket_refuses_an_outside_caller() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.compile_fixture_row_for(
+    fixture: forged_fixture(),
+    expectation: gunbc.instruments.multi_module_compile_fixture.refusal_expected(
+      rendered_path: "src/probe_fan_bracket_forged.rs",
+      rows: [
+        gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "ConstructorCallAdmissionRefused", subject: "fan_observe_under_unit_hold"),
+        gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "ConstructorCallAdmissionRefused", subject: "boot_run_acquire_unit_hold"),
+      ]
+    )
+  )
+}
