@@ -26,6 +26,10 @@ fn referred(events: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventE
   gunbc.roadmap.piece_history.history(events: events).state == "cannot_tell"
 }
 
+fn note_awaited(mode: gunbc.roadmap.piece_switch.Mode, notes: Bool, events: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>) -> Bool {
+  notes && (!gunbc.roadmap.piece_switch.owns_verdicts(mode: mode) || referred(events: events))
+}
+
 fn returns_a_piece(event: gunbc.roadmap.roadmap_event_log.RoadmapEvent) -> Bool {
   match event.kind {
     gunbc.roadmap.roadmap_event_log.PieceTransition { action, payload: _ } => written_by_operator(author: event.author) && ((action as String) == "piece_rejected" || (action as String) == "piece_recheck")
