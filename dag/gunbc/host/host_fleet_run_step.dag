@@ -22,6 +22,11 @@ data gunbc_ci_administrator_access_read_target: gunbc.ci.ci_run_step_target.Gunb
   function: "administrator_access_read_ci_wet",
 )
 
+data gunbc_ci_host_power_limits_check_target: gunbc.ci.ci_run_step_target.GunbcRunStepTarget = gunbc.ci.ci_run_step_target.gunbc_run_step_target(
+  module: "gunbc.fleet.host_power_limits_check",
+  function: "host_power_limits_check_ci_wet",
+)
+
 data gunbc_ci_host_budget_preflight_target: gunbc.ci.ci_run_step_target.GunbcRunStepTarget = gunbc.ci.ci_run_step_target.gunbc_run_step_target(
   module: "gunbc.host.host_budget_preflight",
   function: "admit_host_budget_declared",
@@ -102,6 +107,14 @@ fn gunbc_ci_host_primary_network_converge_invoke() -> v2.std.diagnostic.Outcome<
     source_roots: gunbc.ci.ci_layer_roots.witness_layer_roots,
     target: gunbc_ci_host_primary_network_converge_target,
     receipt_rel: gunbc.host.host_primary_network_apply.host_primary_network_receipt_path
+  )
+}
+
+fn gunbc_ci_host_power_limits_check_invoke() -> v2.std.diagnostic.Outcome<String> {
+  v2.workflow.gunbc_invoke_step_emit.gunbc_run_step_script_for_target(
+    source_roots: gunbc.ci.ci_layer_roots.witness_layer_roots,
+    target: gunbc_ci_host_power_limits_check_target,
+    receipt_rel: gunbc.fleet.host_power_limits_check.host_power_limits_receipt_path
   )
 }
 

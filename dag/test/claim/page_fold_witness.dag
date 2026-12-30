@@ -24,7 +24,7 @@ fn outcome_items(o: std.page_fold.PageFoldOutcome<String>) -> String {
 
 fn outcome_pages_read(o: std.page_fold.PageFoldOutcome<String>) -> Int {
   match o {
-    std.page_fold.PagesClosed { subject: s, pages_read: n, items: xs } => n
+    std.page_fold.PagesClosed { subject: s, pages_read: n, items: xs } => std.integer.nat_to_int(n: n)
     std.page_fold.PagesRefused { refusal: r } => 0 - 1
   }
 }
@@ -373,4 +373,193 @@ test fn page_fold_live_driver_pumps_to_closure_witness() -> Bool {
     && outcome_pages_read(o: closed) == 3
     && outcome_refusal_key(o: bounded) == "page_budget_exhausted"
     && outcome_items(o: bounded) == ""
+}
+
+fn walk_pages_read(s: std.page_fold.PageFoldState<String>) -> Int {
+  std.integer.nat_to_int(n: s.pages_read)
+}
+
+fn walk_items(s: std.page_fold.PageFoldState<String>) -> String {
+  join(s.items, ",")
+}
+
+fn cursor_spelling(c: std.page_fold.PageCursor) -> String {
+  match c {
+    std.page_fold.OffsetPage { page: n } => concat("offset:", std.integer.int_to_decimal_string(value: std.integer.nat_to_int(n: n)))
+    std.page_fold.OpaqueToken { token: t } => concat("token:", t as String)
+    std.page_fold.LinkNext { target: _ } => "link"
+  }
+}
+
+fn scripted_page(items: std.types.List<String>, next: std.page_fold.PageContinuation) -> std.page_fold.PageRead<String, std.types.NonEmptyStr> {
+  std.page_fold.PageDelivered {
+    observation: std.page_fold.PageObservation { items: items, continuation: next }
+  }
+}
+
+fn failed_read(cause: std.types.NonEmptyStr) -> std.page_fold.PageRead<String, std.types.NonEmptyStr> {
+  std.page_fold.PageReadFailed { cause: cause }
+}
+
+test fn page_fold_walk_fails_at_the_first_page_witness() -> Bool {
+  let walked = std.page_fold.page_fold_walk(
+    state: std.page_fold.page_fold_begin(
+      subject: test.claim.page_fold_witness.subject(), bound: std.page_fold.PageBound { max_pages: 10 },
+      first: std.page_fold.OffsetPage { page: 1 }
+    ),
+    fetch: fn(c) { test.claim.page_fold_witness.failed_read("transport died" as std.types.NonEmptyStr) }
+  )
+  match walked {
+    std.page_fold.PageWalked { outcome: _, state: _ } => false
+    std.page_fold.PageWalkFailed { cursor: c, cause: cause, state: s } =>
+      test.claim.page_fold_witness.cursor_spelling(c) == "offset:1"
+        && (cause as String) == "transport died"
+        && test.claim.page_fold_witness.walk_pages_read(s: s) == 0
+        && test.claim.page_fold_witness.walk_items(s: s) == ""
+  }
+}
+
+test fn page_fold_walk_fails_at_a_later_page_witness() -> Bool {
+  let walked = std.page_fold.page_fold_walk(
+    state: std.page_fold.page_fold_begin(
+      subject: test.claim.page_fold_witness.subject(), bound: std.page_fold.PageBound { max_pages: 10 },
+      first: std.page_fold.OffsetPage { page: 1 }
+    ),
+    fetch: fn(c) {
+      match c {
+        std.page_fold.OffsetPage { page: 1 } => test.claim.page_fold_witness.scripted_page(["a", "b"], test.claim.page_fold_witness.to_page(n: 2))
+        _ => test.claim.page_fold_witness.failed_read("page two refused" as std.types.NonEmptyStr)
+      }
+    }
+  )
+  match walked {
+    std.page_fold.PageWalked { outcome: _, state: _ } => false
+    std.page_fold.PageWalkFailed { cursor: c, cause: cause, state: s } =>
+      test.claim.page_fold_witness.cursor_spelling(c) == "offset:2"
+        && (cause as String) == "page two refused"
+        && test.claim.page_fold_witness.walk_pages_read(s: s) == 1
+        && test.claim.page_fold_witness.walk_items(s: s) == "a,b"
+  }
+}
+
+test fn page_fold_walk_finishes_a_three_page_listing_witness() -> Bool {
+  let walked = std.page_fold.page_fold_walk(
+    state: std.page_fold.page_fold_begin(
+      subject: test.claim.page_fold_witness.subject(), bound: std.page_fold.PageBound { max_pages: 10 },
+      first: std.page_fold.OffsetPage { page: 1 }
+    ),
+    fetch: fn(c) {
+      match c {
+        std.page_fold.OffsetPage { page: 1 } => test.claim.page_fold_witness.scripted_page(["a", "b"], test.claim.page_fold_witness.to_page(n: 2))
+        std.page_fold.OffsetPage { page: 2 } => test.claim.page_fold_witness.scripted_page(["c", "d"], test.claim.page_fold_witness.to_page(n: 3))
+        std.page_fold.OffsetPage { page: 3 } => test.claim.page_fold_witness.scripted_page(["e"], std.page_fold.ContinuationClosed)
+        _ => test.claim.page_fold_witness.failed_read("cursor not on the script" as std.types.NonEmptyStr)
+      }
+    }
+  )
+  match walked {
+    std.page_fold.PageWalkFailed { cursor: _, cause: _, state: _ } => false
+    std.page_fold.PageWalked { outcome: outcome, state: s } =>
+      test.claim.page_fold_witness.outcome_refusal_key(o: outcome) == "closed"
+        && test.claim.page_fold_witness.outcome_items(o: outcome) == "a,b,c,d,e"
+        && test.claim.page_fold_witness.outcome_pages_read(o: outcome) == 3
+        && test.claim.page_fold_witness.walk_pages_read(s: s) == 3
+        && test.claim.page_fold_witness.walk_items(s: s) == "a,b,c,d,e"
+  }
+}
+
+test fn page_fold_walk_keeps_the_pages_in_the_order_of_their_cursors_witness() -> Bool {
+  let walked = std.page_fold.page_fold_walk(
+    state: std.page_fold.page_fold_begin(
+      subject: test.claim.page_fold_witness.subject(), bound: std.page_fold.PageBound { max_pages: 10 },
+      first: std.page_fold.OpaqueToken { token: "p1" as std.types.NonEmptyStr }
+    ),
+    fetch: fn(c) {
+      match c {
+        std.page_fold.OpaqueToken { token: "p1" } =>
+          test.claim.page_fold_witness.scripted_page(["a"], std.page_fold.ContinuationNext { cursor: std.page_fold.OpaqueToken { token: "p2" as std.types.NonEmptyStr } })
+        std.page_fold.OpaqueToken { token: "p2" } =>
+          test.claim.page_fold_witness.scripted_page(["b"], std.page_fold.ContinuationNext { cursor: std.page_fold.OpaqueToken { token: "p3" as std.types.NonEmptyStr } })
+        std.page_fold.OpaqueToken { token: "p3" } =>
+          test.claim.page_fold_witness.scripted_page(["c"], std.page_fold.ContinuationClosed)
+        _ => test.claim.page_fold_witness.failed_read("a cursor the walk did not demand" as std.types.NonEmptyStr)
+      }
+    }
+  )
+  match walked {
+    std.page_fold.PageWalkFailed { cursor: c, cause: _, state: _ } => false
+    std.page_fold.PageWalked { outcome: outcome, state: _ } =>
+      test.claim.page_fold_witness.outcome_refusal_key(o: outcome) == "closed"
+        && test.claim.page_fold_witness.outcome_items(o: outcome) == "a,b,c"
+        && test.claim.page_fold_witness.outcome_pages_read(o: outcome) == 3
+  }
+}
+
+test fn page_fold_walk_reaches_the_bound_and_keeps_the_state_witness() -> Bool {
+  let walked = std.page_fold.page_fold_walk(
+    state: std.page_fold.page_fold_begin(
+      subject: test.claim.page_fold_witness.subject(), bound: std.page_fold.PageBound { max_pages: 2 },
+      first: std.page_fold.OffsetPage { page: 1 }
+    ),
+    fetch: fn(c) {
+      match c {
+        std.page_fold.OffsetPage { page: 1 } => test.claim.page_fold_witness.scripted_page(["a"], test.claim.page_fold_witness.to_page(n: 2))
+        std.page_fold.OffsetPage { page: 2 } => test.claim.page_fold_witness.scripted_page(["b"], test.claim.page_fold_witness.to_page(n: 3))
+        std.page_fold.OffsetPage { page: 3 } => test.claim.page_fold_witness.scripted_page(["c"], std.page_fold.ContinuationClosed)
+        _ => test.claim.page_fold_witness.failed_read("cursor not on the script" as std.types.NonEmptyStr)
+      }
+    }
+  )
+  match walked {
+    std.page_fold.PageWalkFailed { cursor: _, cause: _, state: _ } => false
+    std.page_fold.PageWalked { outcome: outcome, state: s } =>
+      test.claim.page_fold_witness.outcome_refusal_key(o: outcome) == "page_budget_exhausted"
+        && test.claim.page_fold_witness.walk_pages_read(s: s) == 2
+        && test.claim.page_fold_witness.walk_items(s: s) == "a,b"
+  }
+}
+
+test fn page_fold_walk_carries_the_page_in_the_cursor_arm_witness() -> Bool {
+  let walked = std.page_fold.page_fold_walk(
+    state: std.page_fold.page_fold_begin(
+      subject: test.claim.page_fold_witness.subject(), bound: std.page_fold.PageBound { max_pages: 10 },
+      first: std.page_fold.OffsetPage { page: 1 }
+    ),
+    fetch: fn(c) {
+      match c {
+        std.page_fold.OffsetPage { page: 1 } => test.claim.page_fold_witness.scripted_page(["a", "b"], test.claim.page_fold_witness.to_page(n: 1))
+        _ => test.claim.page_fold_witness.failed_read("cursor not on the script" as std.types.NonEmptyStr)
+      }
+    }
+  )
+  match walked {
+    std.page_fold.PageWalkFailed { cursor: _, cause: _, state: _ } => false
+    std.page_fold.PageWalked { outcome: outcome, state: s } =>
+      test.claim.page_fold_witness.outcome_refusal_key(o: outcome) == "cursor_did_not_advance"
+        && test.claim.page_fold_witness.walk_pages_read(s: s) == 1
+        && test.claim.page_fold_witness.walk_items(s: s) == "a,b"
+  }
+}
+
+test fn page_fold_walk_carries_the_page_in_the_shape_arm_witness() -> Bool {
+  let walked = std.page_fold.page_fold_walk(
+    state: std.page_fold.page_fold_begin(
+      subject: test.claim.page_fold_witness.subject(), bound: std.page_fold.PageBound { max_pages: 10 },
+      first: std.page_fold.OffsetPage { page: 1 }
+    ),
+    fetch: fn(c) {
+      match c {
+        std.page_fold.OffsetPage { page: 1 } => test.claim.page_fold_witness.scripted_page(["a"], test.claim.page_fold_witness.to_page(n: 2))
+        std.page_fold.OffsetPage { page: 2 } => test.claim.page_fold_witness.scripted_page(["b"], std.page_fold.ContinuationNext { cursor: std.page_fold.OpaqueToken { token: "t1" as std.types.NonEmptyStr } })
+        _ => test.claim.page_fold_witness.failed_read("cursor not on the script" as std.types.NonEmptyStr)
+      }
+    }
+  )
+  match walked {
+    std.page_fold.PageWalkFailed { cursor: _, cause: _, state: _ } => false
+    std.page_fold.PageWalked { outcome: outcome, state: s } =>
+      test.claim.page_fold_witness.outcome_refusal_key(o: outcome) == "continuation_shape_changed"
+        && test.claim.page_fold_witness.walk_pages_read(s: s) == 2
+        && test.claim.page_fold_witness.walk_items(s: s) == "a,b"
+  }
 }

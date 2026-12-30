@@ -1,0 +1,227 @@
+module gunbc.fleet.card_limit_reading
+
+
+type CardAddress
+  = NvidiaCard { uuid: std.types.NonEmptyStr?, pci: extdeps.pci.identity.PciAddress }
+  | AmdCard { pci: extdeps.pci.identity.PciAddress, limit_file: std.types.NonEmptyStr }
+  | CardWithoutAddress { cause: String }
+
+type ExpectedCard {
+  name: String
+  address: CardAddress
+  approved: std.measure.Watt?
+}
+
+fn card_address(board: product.placement_supply.PhysicalAssetIdentity) -> CardAddress {
+  match gunbc.fleet.gpu_device_observation.current_gpu_device_observations_of(board: board) {
+    std.algebra.Cons { head: o, tail: std.algebra.Empty } => match o {
+      gunbc.fleet.gpu_device_observation.GpuDeviceNotEnumerated { host: _, board: _, cause: c, read_on: _ } => CardWithoutAddress { cause: concat("the machine did not list this card when it was last read: ", c as String) }
+      gunbc.fleet.gpu_device_observation.GpuDeviceEnumerated { host: _, board: _, gpu_uuid: u, pci_address: p, power_limit_minimum: _, power_limit_maximum: _, power_limit_current: _, power_limit_default: _, power_limit_control: k, read_on: _ } => match k {
+        gunbc.fleet.gpu_device_observation.NvidiaSmiPowerLimit => NvidiaCard { uuid: u, pci: p }
+        gunbc.fleet.gpu_device_observation.AmdgpuHwmonPowerCap { attribute: a } => AmdCard { pci: p, limit_file: extdeps.linux.amdgpu_hwmon.amdgpu_hwmon_power_attribute_file(a: a) }
+      }
+    }
+    std.algebra.Empty => CardWithoutAddress { cause: "no reading of this card is on record, so there is no address to read" }
+    _ => CardWithoutAddress { cause: "several devices are on record for this card, and a limit names one" }
+  }
+}
+
+fn approved_limit(board: product.placement_supply.PhysicalAssetIdentity, host: product.host_identity.HostIdentity) -> std.measure.Watt? {
+  match filter(gunbc.serving.gpu_power_state_policy.installed_gpu_cap_intents, i => product.host_identity.host_identity_eq(a: i.host, b: host) && product.placement_supply.physical_asset_identity_eq(a: i.board, b: board)).first() {
+    std.optional.Present { value: i } => std.optional.Present { value: gunbc.serving.gpu_power_state_policy.gpu_power_cap_selected(s: i.selection) }
+    std.optional.Absent => std.optional.Absent
+  }
+}
+
+fn expected_cards(host: product.host_identity.HostIdentity) -> std.types.List<ExpectedCard> {
+  let installed = gunbc.fleet.fleet_host_assembly.installed_components_on(containments: gunbc.fleet.fleet_physical_inventory.installed_gpu_board_containments, host: host)
+  let selected = map(filter(gunbc.serving.gpu_power_state_policy.installed_gpu_cap_intents, i => product.host_identity.host_identity_eq(a: i.host, b: host)), i => i.board)
+  let boards = std.list.distinct_by_key(concat(selected, installed), b => b as String)
+  concat(
+    map(boards, b => ExpectedCard { name: b as String, address: card_address(board: b), approved: approved_limit(board: b, host: host) }),
+    cards_without_identity(host: host, rows: gunbc.fleet.host_power_constraints.host_power_constraint_rows),
+  )
+}
+
+fn cards_without_identity(host: product.host_identity.HostIdentity, rows: std.types.List<gunbc.fleet.host_power_constraints.HostPowerConstraints>) -> std.types.List<ExpectedCard> {
+  map(flat_map(filter(rows, r => product.host_identity.host_identity_eq(a: r.host, b: host)), r => r.unidentified_gpus), g => ExpectedCard {
+    name: join([std.nat.nat_to_decimal_string(value: g.count), " x ", g.reported as String], ""),
+    address: CardWithoutAddress { cause: concat("it is fitted and has no identity on record, so no reading can be matched to it: ", g.identity_obligation as String) },
+    approved: std.optional.Absent,
+  })
+}
+
+type CardReading
+  = CardStandsAt { limit: std.measure.Milliwatt }
+  | CardSilent { cause: String }
+
+type CardReadings {
+  nvidia: extdeps.nvidia.system_management_interface.NvidiaPowerLimits
+  nvidia_problem: String
+  amd_lines: std.types.List<String>
+  amd_problem: String
+}
+
+fn leg_problem(leg: gunbc.host_command_binding.HostLeg) -> String {
+  match leg {
+    gunbc.host_command_binding.LegNotDispatched { reason: r } => concat("the read was never sent: ", r)
+    gunbc.host_command_binding.LegUnanswered { cause: c } => concat("the read got no answer: ", c)
+    gunbc.host_command_binding.LegAnswered { exit_code: x, stdout: _, stderr: e } => if x == 0 { "" } else { join(["the read exited ", to_string(x), ": ", std.algebra.trim(s: e)], "") }
+  }
+}
+
+fn leg_text(leg: gunbc.host_command_binding.HostLeg) -> String {
+  match leg {
+    gunbc.host_command_binding.LegAnswered { exit_code: _, stdout: o, stderr: _ } => o
+    _ => ""
+  }
+}
+
+fn card_readings(nvidia: gunbc.host_command_binding.HostLeg, amd: gunbc.host_command_binding.HostLeg) -> CardReadings {
+  CardReadings {
+    nvidia: extdeps.nvidia.system_management_interface.nvidia_power_limits_of(text: leg_text(leg: nvidia)),
+    nvidia_problem: leg_problem(leg: nvidia),
+    amd_lines: split(leg_text(leg: amd), separator: "\n"),
+    amd_problem: leg_problem(leg: amd),
+  }
+}
+
+fn silent(problems: std.types.List<String>) -> CardReading {
+  CardSilent { cause: join(concat(["the card did not answer"], filter(problems, p => p != "")), "; ") }
+}
+
+fn is_nvidia_row(row: extdeps.nvidia.system_management_interface.NvidiaPowerLimitRow, uuid: std.types.NonEmptyStr?, pci: extdeps.pci.identity.PciAddress) -> Bool {
+  match uuid {
+    std.optional.Present { value: u } => (row.uuid as String) == (u as String)
+    std.optional.Absent => extdeps.nvidia.system_management_interface.nvidia_bus_id_is(bus_id: row.pci_bus_id, pci: pci)
+  }
+}
+
+fn several_answers(n: std.nat.Nat) -> CardReading {
+  CardSilent { cause: join(["the card answered ", std.nat.nat_to_decimal_string(value: n), " times, and one answer is needed"], "") }
+}
+
+fn nvidia_reading(rows: std.types.List<extdeps.nvidia.system_management_interface.NvidiaPowerLimitRow>, readings: CardReadings) -> CardReading {
+  match rows {
+    std.algebra.Empty => silent(problems: readings.nvidia.other_lines)
+    std.algebra.Cons { head: r, tail: std.algebra.Empty } => match r.limit {
+      extdeps.nvidia.system_management_interface.SmiReported { value: l } => CardStandsAt { limit: l }
+      extdeps.nvidia.system_management_interface.SmiWithheld { marker: m } => silent(problems: [concat("nvidia-smi printed ", m as String)])
+    }
+    _ => several_answers(n: rows.length())
+  }
+}
+
+fn amd_reading(lines: std.types.List<String>) -> CardReading {
+  match lines {
+    std.algebra.Empty => silent(problems: [])
+    std.algebra.Cons { head: line, tail: std.algebra.Empty } => match extdeps.linux.amdgpu_hwmon.amdgpu_hwmon_milliwatts(text: fold(split(line, separator: ":"), init: "", f: fn(_, part) { part })) {
+      std.optional.Present { value: l } => CardStandsAt { limit: l }
+      std.optional.Absent => silent(problems: [concat("its limit file reads ", line)])
+    }
+    _ => several_answers(n: lines.length())
+  }
+}
+
+fn part_of_a_failed_read(problem: String) -> CardReading { CardSilent { cause: concat("the read did not end well, so none of its answers counts: ", problem) } }
+
+fn reading_of(card: ExpectedCard, readings: CardReadings) -> CardReading {
+  match card.address {
+    CardWithoutAddress { cause: c } => CardSilent { cause: c }
+    NvidiaCard { uuid: u, pci: p } =>
+      if readings.nvidia_problem != "" { part_of_a_failed_read(problem: readings.nvidia_problem) }
+      else { nvidia_reading(rows: filter(readings.nvidia.rows, r => is_nvidia_row(row: r, uuid: u, pci: p)), readings: readings) }
+    AmdCard { pci: p, limit_file: f } =>
+      if readings.amd_problem != "" { part_of_a_failed_read(problem: readings.amd_problem) }
+      else {
+        let root = concat(extdeps.linux.amdgpu_hwmon.amdgpu_hwmon_directory(pci: p) as String, "/")
+        amd_reading(lines: filter(readings.amd_lines, l => starts_with(s: l, prefix: root) && contains(l, join(["/", f as String, ":"], ""))))
+      }
+  }
+}
+
+fn watts_text(w: std.measure.Milliwatt) -> String {
+  let n = std.measure.milliwatt_count(w: w)
+  if n % 1000 == 0 { concat(std.nat.nat_to_decimal_string(value: n / 1000), " W") } else { concat(std.nat.nat_to_decimal_string(value: n), " mW") }
+}
+
+type AmdLimitFile { root: std.types.NonEmptyStr, file: std.types.NonEmptyStr }
+
+fn amd_limits_argv(cards: std.types.List<ExpectedCard>) -> std.types.List<String> {
+  let amd = flat_map(cards, c => match c.address {
+    AmdCard { pci: p, limit_file: f } => [AmdLimitFile { root: extdeps.linux.amdgpu_hwmon.amdgpu_hwmon_directory(pci: p), file: f }]
+    NvidiaCard { uuid: _, pci: _ } => [] as std.types.List<AmdLimitFile>
+    CardWithoutAddress { cause: _ } => [] as std.types.List<AmdLimitFile>
+  })
+  match amd.first() {
+    std.optional.Absent => [] as std.types.List<String>
+    std.optional.Present { value: first } => concat(
+      extdeps.tools.grep.grep_nonempty_lines_in_tree_argv(file_names: std.list.distinct_by_key(map(amd, a => a.file), f => f as String), root: first.root),
+      map(amd.skip(n: 1), a => a.root as String),
+    )
+  }
+}
+
+fn cards_not_on_record(cards: std.types.List<ExpectedCard>, readings: CardReadings) -> std.types.List<extdeps.nvidia.system_management_interface.NvidiaPowerLimitRow> {
+  filter(readings.nvidia.rows, r => !any(cards, c => match c.address {
+    NvidiaCard { uuid: u, pci: p } => is_nvidia_row(row: r, uuid: u, pci: p)
+    AmdCard { pci: _, limit_file: _ } => false
+    CardWithoutAddress { cause: _ } => false
+  }))
+}
+
+type CardAgainstApproved
+  = CardAtApproved { stands_at: std.measure.Milliwatt }
+  | CardBelowApproved { stands_at: std.measure.Milliwatt, approved: std.measure.Watt }
+  | CardAboveApproved { stands_at: std.measure.Milliwatt, approved: std.measure.Watt }
+  | CardWithoutApprovedLimit { stands_at: std.measure.Milliwatt }
+  | CardLimitNotRead { cause: String }
+
+fn card_against_approved(card: ExpectedCard, readings: CardReadings) -> CardAgainstApproved {
+  match reading_of(card: card, readings: readings) {
+    CardSilent { cause: c } => CardLimitNotRead { cause: c }
+    CardStandsAt { limit: l } => match card.approved {
+      std.optional.Absent => CardWithoutApprovedLimit { stands_at: l }
+      std.optional.Present { value: a } => {
+        let read = std.measure.milliwatt_count(w: l)
+        let wanted = std.measure.watt_count(w: a) * 1000
+        if read == wanted { CardAtApproved { stands_at: l } }
+        else if read < wanted { CardBelowApproved { stands_at: l, approved: a } }
+        else { CardAboveApproved { stands_at: l, approved: a } }
+      }
+    }
+  }
+}
+
+fn approved_text(a: std.measure.Watt) -> String { concat(std.nat.nat_to_decimal_string(value: std.measure.watt_count(w: a)), " W") }
+
+fn against_a_raise(card: ExpectedCard, readings: CardReadings) -> std.types.List<String> {
+  match card_against_approved(card: card, readings: readings) {
+    CardAtApproved { stands_at: _ } => [] as std.types.List<String>
+    CardBelowApproved { stands_at: _, approved: _ } => [] as std.types.List<String>
+    CardAboveApproved { stands_at: l, approved: a } => [join(["card ", card.name, " stands at ", watts_text(w: l), ", above the ", approved_text(a: a), " it should stand at"], "")]
+    CardWithoutApprovedLimit { stands_at: l } => [join(["card ", card.name, " has no approved limit; it stands at ", watts_text(w: l)], "")]
+    CardLimitNotRead { cause: c } => [join(["the limit of card ", card.name, " was not read: ", c], "")]
+  }
+}
+
+fn cards_against_a_raise(cards: std.types.List<ExpectedCard>, nvidia: gunbc.host_command_binding.HostLeg, amd: gunbc.host_command_binding.HostLeg) -> std.types.List<String> {
+  let readings = card_readings(nvidia: nvidia, amd: amd)
+  concat(
+    concat(
+      flat_map(cards, c => against_a_raise(card: c, readings: readings)),
+      if readings.nvidia_problem == "" { map(readings.nvidia.other_lines, l => concat("nvidia-smi printed a line that is no card row: ", l)) } else { [] as std.types.List<String> },
+    ),
+    map(cards_not_on_record(cards: cards, readings: readings), r => join(["card ", r.uuid as String, " answers and is not on record for this machine"], "")),
+  )
+}
+
+type CardLimitLegs { nvidia: gunbc.host_command_binding.HostLeg, amd: gunbc.host_command_binding.HostLeg }
+
+fn read_card_limits(cards: std.types.List<ExpectedCard>, run: fn(std.types.List<String>) -> gunbc.host_command_binding.HostLeg) -> CardLimitLegs {
+  let amd = amd_limits_argv(cards: cards)
+  CardLimitLegs {
+    nvidia: run(extdeps.nvidia.system_management_interface.nvidia_smi_power_limits_argv()),
+    amd: if amd.length() == 0 { gunbc.host_command_binding.LegAnswered { exit_code: 0, stdout: "", stderr: "" } } else { run(amd) },
+  }
+}

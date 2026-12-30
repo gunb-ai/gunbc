@@ -3419,40 +3419,19 @@ fn refuse_module_index(refusals: &[ModuleIndexRefusal]) {
 
 #[cfg(test)]
 mod fixture_demand_closure_tests {
-    use super::{build_module_path_index_from_witness_roots, resolve_virtual_source_with_imports};
-    use im::HashMap;
-
-    #[test]
-    fn a_fixture_demand_on_an_unreadable_indexed_module_refuses_naming_it() {
-        let mut module_index: HashMap<String, String> = HashMap::new();
-        module_index.insert(
-            "qp.ghostfile".to_string(),
-            "target/fixture-demand-absent/ghostfile.dag".to_string(),
-        );
-        let outcome = resolve_virtual_source_with_imports(
-            "fixture.dag",
-            "module fixture_ghost\n\nfn main() -> Int { qp.ghostfile.thing }\n",
-            &module_index,
-        );
-        match outcome {
-            Err(cause) => assert!(
-                cause.contains("qp.ghostfile") && cause.contains("ghostfile.dag"),
-                "the refusal names the module and its path: {cause}"
-            ),
-            Ok(sources) => panic!(
-                "an indexed module whose bytes cannot be read was dropped from the closure: {:?}",
-                sources.iter().map(|s| s.path.clone()).collect::<Vec<_>>()
-            ),
-        }
-    }
-
     #[test]
     fn a_fixture_closure_provider_loads_the_same_bytes_imported_or_qualified() {
         let provider = "fixture.closure.rustc_argv_collision_list_alias";
         let provider_path = "fixtures/fixture_closure_rustc/argv_collision_list_alias.dag";
         let on_disk = std::fs::read_to_string(super::process_workspace_root().join(provider_path))
             .expect("the provider fixture reads");
-        let module_index: HashMap<String, String> = HashMap::new();
+        let mut roots = super::default_source_roots();
+        roots.push(
+            super::process_workspace_root()
+                .join("fixtures/fixture_closure_rustc")
+                .to_string_lossy()
+                .into_owned(),
+        );
         let imported = format!(
             "module fixture_provider\n\nimport {provider} {{ ListCollisionKeep }}\n\nfn keep(xs: ListCollisionKeep) -> ListCollisionKeep {{ xs }}\n"
         );
@@ -3460,8 +3439,9 @@ mod fixture_demand_closure_tests {
             "module fixture_provider\n\nfn keep(xs: {provider}.ListCollisionKeep) -> {provider}.ListCollisionKeep {{ xs }}\n"
         );
         for (spelling, entry) in [("imported", imported), ("qualified", qualified)] {
-            let sources = resolve_virtual_source_with_imports("fixture.dag", &entry, &module_index)
-                .unwrap_or_else(|e| panic!("the {spelling} closure reads: {e}"));
+            let (sources, _) =
+                super::settle_single_source_fixture_over(&roots, "fixture.dag", &entry)
+                    .unwrap_or_else(|e| panic!("the {spelling} closure reads: {e}"));
             let providers: Vec<_> = sources
                 .iter()
                 .filter(|source| source.path == provider_path)
@@ -3486,15 +3466,10 @@ mod fixture_demand_closure_tests {
         )
         .expect("roster authority reads")
         .expect("roster authority holds the roster");
-        let module_index = build_module_path_index_from_witness_roots();
-        assert!(
-            module_index.contains_key(roster),
-            "the module index names the roster"
-        );
-        let sources = resolve_virtual_source_with_imports(
+        let (sources, _) = super::settle_single_source_fixture_over(
+            &super::default_source_roots(),
             "fixture.dag",
             "module fixture_roster\n\nfn size() -> Int { gunbc.layout_namespace_row.roster.layout_namespace_row_roster |> count }\n",
-            &module_index,
         )
         .unwrap_or_else(|e| panic!("the fixture closure closes: {e}"));
         let held: Vec<_> = sources
@@ -10895,24 +10870,31 @@ impl RemoteVerb {
     };
 }
 
-/// Run each operand on a remote-build serving host in-process, pinned to `host` when one is named.
-/// There is no local fallback (operator ruling 2026-12-20): when the remote client cannot be asked,
-/// the request refuses with status 2, a typed cause and its receipt, and nothing runs here.
+/// Send the invocation's operands to a remote-build serving host in-process as ONE request, pinned
+/// to `host` when one is named; the remote client decides what the operands mean for the verb
+/// (`gunbc.compute.remote_build_client` `remote_build_operator_cli_dispatch`). There is no local
+/// fallback (operator ruling 2026-12-20): when the remote client cannot be asked, the request
+/// refuses with status 2, a typed cause and its receipt, and nothing runs here.
 fn run_remotely(verb: RemoteVerb, operands: &[String], host: &str) -> RunVerdict {
     eprintln!(
         "gunbc {}: attempting remote execution by default; receipts in .gunbc-remote-receipts/. {}.",
         verb.operation, verb.runs_here
     );
-    match remote_client_slots::try_remote_dag_operations(verb.operation, operands, host) {
+    let request = operands.join(remote_client_slots::REMOTE_TARGET_SEPARATOR);
+    match remote_client_slots::try_remote_dag_operations(
+        verb.operation,
+        std::slice::from_ref(&request),
+        host,
+    ) {
         Ok(status) => RunVerdict {
             status,
             message: None,
         },
-        Err((operand, cause)) => RunVerdict {
+        Err((_, cause)) => RunVerdict {
             status: 2,
             message: Some(remote_client_unavailable_message(
                 verb,
-                operand,
+                &operands.join(" "),
                 &cause,
                 write_remote_client_unavailable_receipt(&cause),
             )),

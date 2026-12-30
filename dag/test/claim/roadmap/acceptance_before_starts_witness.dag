@@ -56,3 +56,12 @@ test fn a_release_leaves_finished_work_with_the_acceptor() -> Bool {
 test fn a_release_still_reopens_unfinished_work() -> Bool {
   state_after_release(action: "piece_started") == "open"
 }
+
+test fn the_page_offers_the_tested_close_only_while_people_decide() -> Bool {
+  map([gunbc.roadmap.piece_switch.WorkspaceDecides, gunbc.roadmap.piece_switch.AcceptorDecidesVerdicts, gunbc.roadmap.piece_switch.AcceptorDecidesVerdictsAndStarts],
+    m => count(gunbc.roadmap.roadmap_page.issue_close_forms(mode: m, node_id: "a", command_context: gunbc.roadmap.roadmap_issue_command.IssueFormContext { operation: "", csrf: "" }))) == [1, 0, 0]
+}
+
+test fn a_verdict_the_acceptor_owns_is_refused_as_not_allowed() -> Bool {
+  map(["piece-authority", "attestation", "operation-conflict", "snapshot"], step => gunbc.roadmap.roadmap_serve.issue_command_refusal_response(step: step, reason: "r").status) == [403, 403, 409, 503]
+}
