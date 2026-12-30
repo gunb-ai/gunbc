@@ -27,25 +27,25 @@ type GateFoldAcc {
 }
 
 type GateWalkCtx
-  = GatePath { path: std.types.List<String> }
+  = GatePath { path: std.algebra.FreeMonoid<String> }
   | GateMember
 
 type GateStep
   = GateDescend { ctx: v2.compiler.checked_program.GateWalkCtx }
   | GateSkipMemberBody
 
-fn gate_walk_path_is_empty(path: std.types.List<String>) -> Bool {
+fn gate_walk_path_is_empty(path: std.algebra.FreeMonoid<String>) -> Bool {
   match path {
     std.algebra.Empty => true
     std.algebra.Cons { head: _, tail: _ } => false
   }
 }
 
-fn gate_walk_path_to_module_path(path: std.types.List<String>) -> String {
+fn gate_walk_path_to_module_path(path: std.algebra.FreeMonoid<String>) -> String {
   v2.std.text.string_join(fields: path, separator: ".")
 }
 
-fn gate_ask_member_declaration_kind(path: std.types.List<String>, name: v2.std.node.Symbol, channel: v2.std.member_declaration_kind.MemberKindChannel) -> v2.std.member_declaration_kind.MemberKindLookup {
+fn gate_ask_member_declaration_kind(path: std.algebra.FreeMonoid<String>, name: v2.std.node.Symbol, channel: v2.std.member_declaration_kind.MemberKindChannel) -> v2.std.member_declaration_kind.MemberKindLookup {
   v2.std.member_declaration_kind.member_kind_lookup(channel: channel, module: v2.compiler.checked_program.gate_walk_path_to_module_path(path: path), name: name)
 }
 
