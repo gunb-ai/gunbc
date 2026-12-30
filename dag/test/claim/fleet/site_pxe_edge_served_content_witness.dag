@@ -1,0 +1,188 @@
+module test.claim.fleet.site_pxe_edge_served_content_witness
+
+
+data edge_server: extdeps.network.ipv4.Ipv4Address = extdeps.network.ipv4.ipv4_address(octet1: 192, octet2: 168, octet3: 1, octet4: 196)
+
+data edge_server_text: String = extdeps.network.ipv4.render_ipv4_address(addr: edge_server) as String
+
+data served_mac: extdeps.network.mac.Eui48Address = extdeps.network.mac.mac_address(octet1: 172, octet2: 31, octet3: 107, octet4: 227, octet5: 247, octet6: 253)
+
+data fixture_grub_cfg: String = "set timeout=1\nmenuentry \"gunbc autoinstall\" {\n  linux /vmlinuz ip=dhcp autoinstall ---\n  initrd /initrd\n}\n"
+
+fn fleet_key_lines() -> std.types.List<String> {
+  map(gunbc.fleet.fleet_ssh_access.fleet_access_principals, p => extdeps.ssh.keys.ssh_public_key_line(k: p.public_key))
+}
+
+fn fleet_account_names() -> std.types.List<String> {
+  map(gunbc.fleet.fleet_ssh_access.fleet_access_principals, p => p.principal as String)
+}
+
+fn fixture_user_data() -> extdeps.languages.yaml.types.YamlValue {
+  let keys = map(fleet_key_lines(), l => extdeps.languages.yaml.types.yaml_string(s: l))
+  let users = map(fleet_account_names(), n => extdeps.languages.yaml.types.yaml_mapping(entries: [
+    extdeps.languages.yaml.types.kv(key: "name", value: extdeps.languages.yaml.types.yaml_string(s: n)),
+    extdeps.languages.yaml.types.kv(key: "lock_passwd", value: extdeps.languages.yaml.types.yaml_bool(b: true)),
+    extdeps.languages.yaml.types.kv(key: "ssh_authorized_keys", value: extdeps.languages.yaml.types.yaml_sequence(elements: keys)),
+    extdeps.languages.yaml.types.kv(key: "shell", value: extdeps.languages.yaml.types.yaml_string(s: "/bin/bash")),
+    extdeps.languages.yaml.types.kv(key: "sudo", value: extdeps.languages.yaml.types.yaml_string(s: "ALL=(ALL) NOPASSWD:ALL")),
+  ]))
+  extdeps.languages.yaml.types.yaml_mapping(entries: [extdeps.languages.yaml.types.kv(key: "autoinstall", value: extdeps.languages.yaml.types.yaml_mapping(entries: [
+    extdeps.languages.yaml.types.kv(key: "version", value: extdeps.languages.yaml.types.yaml_int(n: 1)),
+    extdeps.languages.yaml.types.kv(key: "ssh", value: extdeps.languages.yaml.types.yaml_mapping(entries: [
+      extdeps.languages.yaml.types.kv(key: "install-server", value: extdeps.languages.yaml.types.yaml_bool(b: true)),
+      extdeps.languages.yaml.types.kv(key: "authorized-keys", value: extdeps.languages.yaml.types.yaml_sequence(elements: keys)),
+      extdeps.languages.yaml.types.kv(key: "allow-pw", value: extdeps.languages.yaml.types.yaml_bool(b: false)),
+    ])),
+    extdeps.languages.yaml.types.kv(key: "interactive-sections", value: extdeps.languages.yaml.types.yaml_sequence(elements: [])),
+    extdeps.languages.yaml.types.kv(key: "user-data", value: extdeps.languages.yaml.types.yaml_mapping(entries: [
+      extdeps.languages.yaml.types.kv(key: "users", value: extdeps.languages.yaml.types.yaml_sequence(elements: users)),
+    ])),
+  ]))])
+}
+
+fn binding(mac: extdeps.network.mac.Eui48Address) -> gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeInstallBinding? {
+  match gunbc.provisioning.public_nocloud_seed.admit_public_nocloud_seed(client_mac: mac, user_data: fixture_user_data()) {
+    gunbc.provisioning.public_nocloud_seed.PublicSeedAdmitted { seed: sd } => std.optional.Present { value: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeInstallBinding { seed: sd, architecture: extdeps.toolchain.types.X86_64 } }
+    gunbc.provisioning.public_nocloud_seed.PublicSeedRefused { findings: _ } => std.optional.Absent
+  }
+}
+
+fn amd64_pin(rendering: String?) -> gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeChainPin {
+  gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_ubuntu_chain_pin(
+    row_architecture: extdeps.toolchain.types.X86_64,
+    audience: gunbc.site_pxe_edge.EveryKnownClient,
+    chain: extdeps.provisioning.ubuntu_install_media.noble_numbat_2404_3_amd64_uefi_network_boot_chain,
+    pins: gunbc.provisioning.ubuntu_network_origin_observation.ubuntu_noble_amd64_network_boot_member_pins(),
+    rendered_configuration: rendering,
+    citation: "Ubuntu 24.04.3 amd64 fixture",
+  )
+}
+
+fn amd64_chain() -> gunbc.fleet.site_pxe_edge_converge.SitePxeEdgePinnedChain? {
+  match amd64_pin(rendering: std.optional.Present { value: fixture_grub_cfg }) {
+    gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeChainPinned { chain: c } => std.optional.Present { value: c }
+    gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeChainUnpinned { architecture: _, audience: _, obligation: _ } => std.optional.Absent
+  }
+}
+
+fn x86_roster(macs: std.types.List<extdeps.network.mac.Eui48Address>) -> gunbc.site_pxe_edge.SiteEdgeRoster? {
+  match amd64_chain() {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: c } => gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_roster(chains: std.algebra.FreeSemigroup { head: c, tail: [] }, known_client_macs: macs, install_client_macs: [], tftp_server_address: edge_server)
+  }
+}
+
+fn x86_install() -> gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeInstallChain? {
+  match amd64_chain() {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: c } => gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_install_chain_of(chain: c)
+  }
+}
+
+fn image() -> gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeInstallerImage? {
+  gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_installer_image(media: extdeps.provisioning.ubuntu_install_media.noble_numbat_2404_3_live_server_amd64)
+}
+
+fn servable_image() -> gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeImageStanding {
+  match image() {
+    std.optional.Present { value: i } => gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_image_standing(image: i, observation: gunbc.fleet.site_pxe_edge_converge.ChainloaderDigestObserved { digest: i.digest })
+    std.optional.Absent => gunbc.fleet.site_pxe_edge_converge.InstallerImageUnplaced { reason: "fixture image did not construct" }
+  }
+}
+
+fn is_admitted(st: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeInstallStanding) -> Bool {
+  match st {
+    gunbc.fleet.site_pxe_edge_converge.InstallAdmitted { mac: _ } => true
+    gunbc.fleet.site_pxe_edge_converge.InstallWithheld { mac: _, refusals: _ } => false
+  }
+}
+
+fn served_files(b: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeInstallBinding) -> std.types.List<gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeFile> {
+  match x86_roster(macs: [served_mac]) {
+    std.optional.Absent => []
+    std.optional.Present { value: r } => match x86_install() {
+      std.optional.Absent => []
+      std.optional.Present { value: ic } =>
+        if is_admitted(st: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_install_standing(binding: b, roster: r, install: ic, image: servable_image(), edge: std.optional.Present { value: edge_server })) {
+          gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_install_files(serves: [gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeInstallServe { binding: b, install: ic }], bind: edge_server)
+        } else {
+          []
+        }
+    }
+  }
+}
+
+fn with_served_files(claim: fn(std.types.List<gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeFile>) -> Bool) -> Bool {
+  match binding(mac: served_mac) {
+    std.optional.Absent => false
+    std.optional.Present { value: b } => claim(served_files(b: b))
+  }
+}
+
+fn file_with_suffix(files: std.types.List<gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeFile>, suffix: String) -> gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeFile? {
+  match first(filter(files, f => (f.path as String).ends_with(suffix: suffix))) {
+    std.optional.Present { value: f } => std.optional.Present { value: f }
+    std.optional.Absent => std.optional.Absent
+  }
+}
+
+fn contains_all(text: String, lines: std.types.List<String>) -> Bool {
+  count(filter(lines, l => std.algebra.string_contains(s: text, pattern: l))) == count(lines)
+}
+
+fn expected_seed_dir() -> String {
+  join([gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_http_root as String, "/", gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_seed_path(mac: served_mac)], "")
+}
+
+fn expected_instance_id() -> String {
+  join(["iid-", join(split(s: extdeps.network.mac.render_mac_address(addr: served_mac) as String, delimiter: ":"), "-")], "")
+}
+
+test fn the_admitted_user_data_file_sits_at_the_mac_seed_path() -> Bool {
+  with_served_files(files => match file_with_suffix(files: files, suffix: "/user-data") {
+    std.optional.Absent => false
+    std.optional.Present { value: f } => (f.path as String) == concat(expected_seed_dir(), "/user-data")
+  })
+}
+
+test fn the_rendered_user_data_carries_every_fleet_principal_key() -> Bool {
+  with_served_files(files => match file_with_suffix(files: files, suffix: "/user-data") {
+    std.optional.Absent => false
+    std.optional.Present { value: f } => contains_all(text: f.content, lines: fleet_key_lines())
+  })
+}
+
+test fn the_rendered_user_data_keeps_the_locked_account_and_forbids_password_ssh() -> Bool {
+  with_served_files(files => match file_with_suffix(files: files, suffix: "/user-data") {
+    std.optional.Absent => false
+    std.optional.Present { value: f } => std.algebra.string_contains(s: f.content, pattern: "lock_passwd: true")
+      && std.algebra.string_contains(s: f.content, pattern: "allow-pw: false")
+      && !std.algebra.string_contains(s: f.content, pattern: "instance-id")
+  })
+}
+
+test fn the_meta_data_file_sits_at_its_path_with_the_mac_derived_instance_id() -> Bool {
+  with_served_files(files => match file_with_suffix(files: files, suffix: "/meta-data") {
+    std.optional.Absent => false
+    std.optional.Present { value: f } => (f.path as String) == concat(expected_seed_dir(), "/meta-data")
+      && std.algebra.string_contains(s: f.content, pattern: expected_instance_id())
+      && !std.algebra.string_contains(s: f.content, pattern: "ssh-ed25519")
+  })
+}
+
+test fn the_grub_file_sits_at_the_mac_grub_path_with_the_one_second_timeout() -> Bool {
+  with_served_files(files => match x86_install() {
+    std.optional.Absent => false
+    std.optional.Present { value: ic } => match file_with_suffix(files: files, suffix: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_grub_mac_path(mac: served_mac) as String) {
+      std.optional.Absent => false
+      std.optional.Present { value: f } =>
+        (f.path as String) == join([gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_tftp_root as String, "/", gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_grub_mac_path(mac: served_mac) as String], "")
+          && std.algebra.string_contains(s: f.content, pattern: "set timeout=1")
+          && std.algebra.string_contains(s: f.content, pattern: "gunbc autoinstall")
+          && std.algebra.string_contains(s: f.content, pattern: concat("/", ic.kernel as String))
+          && std.algebra.string_contains(s: f.content, pattern: concat("/", ic.initrd as String))
+          && std.algebra.string_contains(s: f.content, pattern: "autoinstall")
+          && std.algebra.string_contains(s: f.content, pattern: edge_server_text)
+    }
+  })
+}
