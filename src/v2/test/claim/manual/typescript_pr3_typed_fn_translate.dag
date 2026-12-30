@@ -2,6 +2,7 @@ module v2.test.claim.manual.typescript_pr3_typed_fn_translate
 
 
 
+
 data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 data typescript_pr3_emitted_root: v2.std.node.Node = v2.extdeps.languages.typescript.ts_pr3_identity_typed_fn_emitted()
 
@@ -72,18 +73,18 @@ fn typescript_pr3_inferred_facts_for(node: v2.std.node.Node) -> std.optional.Opt
   }
 }
 
-fn typescript_pr3_facts_lookup(key: v2.std.node.Node) -> std.optional.Optional<v2.compiler.inferred_tree.InferredFacts> {
-  typescript_pr3_inferred_facts_for(node: key)
-}
-
-data typescript_pr3_inferred_tree: v2.compiler.inferred_tree.InferredTree = v2.compiler.inferred_tree.InferredTree {
-  root: typescript_pr3_emitted_root,
-  facts: PartialFunction { lookup: typescript_pr3_facts_lookup }
+fn typescript_pr3_program() -> v2.std.diagnostic.Outcome<v2.compiler.checked_program.CheckedProgram> {
+  v2.compiler.refinement_discharge.infer_and_discharge(
+    tree: v2.test.lens_common.infer_fixture.claim_resolved_tree_without_declarations(root: v2.test.claim.manual.typescript_pr3_typed_fn_translate.typescript_pr3_emitted_root)
+  )
 }
 
 fn anchor_typescript_pr3_emit_accepts() -> v2.std.diagnostic.Outcome<extdeps.communication.medium.Medium<String>> {
   match typescript_pr3_target_model_for_emit() {
-    v2.std.witness.Holds { value: target } => v2.compiler.emit.emit(tree: typescript_pr3_inferred_tree, target: target)
+    v2.std.witness.Holds { value: target } => v2.std.diagnostic.bind_outcome(
+    o: v2.test.claim.manual.typescript_pr3_typed_fn_translate.typescript_pr3_program(),
+    f: fn(program) { v2.compiler.emit.emit(program: program, target: target) }
+  )
     v2.std.witness.Violates { diagnostic: d } =>
       v2.std.diagnostic.Rejected { diagnostics: v2.std.diagnostic.diagnostics_singleton(d: d) }
   }
@@ -92,9 +93,9 @@ fn anchor_typescript_pr3_emit_accepts() -> v2.std.diagnostic.Outcome<extdeps.com
 fn anchor_typescript_pr3_compile_inferred_accepts() -> v2.std.diagnostic.Outcome<v2.compiler.compile.CompileOutput> {
   match typescript_pr3_target_model_for_emit() {
     v2.std.witness.Holds { value: target } =>
-      v2.compiler.compile.compile_inferred(
-        inferred: typescript_pr3_inferred_tree,
-        mode: v2.compiler.compile.TranslateTo { target: target }
+      v2.std.diagnostic.bind_outcome(
+        o: v2.test.claim.manual.typescript_pr3_typed_fn_translate.typescript_pr3_program(),
+        f: fn(program) { v2.compiler.compile.compile_inferred(program: program, mode: v2.compiler.compile.TranslateTo { target: target }) }
       )
     v2.std.witness.Violates { diagnostic: d } =>
       v2.std.diagnostic.Rejected { diagnostics: v2.std.diagnostic.diagnostics_singleton(d: d) }
@@ -116,5 +117,4 @@ test fn typescript_pr3_compile_inferred_receipt_decided() -> Bool {
     v2.std.diagnostic.Rejected { diagnostics: _ } => true
   }
 }
-
 

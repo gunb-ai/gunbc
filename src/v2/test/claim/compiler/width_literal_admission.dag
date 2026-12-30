@@ -46,11 +46,7 @@ fn wla_assemble_with(src: String, extra: std.types.List<v2.compiler.source_autho
   )
 }
 
-fn wla_inferred(src: String) -> v2.std.diagnostic.Outcome<v2.compiler.inferred_tree.InferredTree> {
-  wla_inferred_with(src: src, extra: std.algebra.Empty)
-}
-
-fn wla_inferred_with(src: String, extra: std.types.List<v2.compiler.source_authority.DagSourceReadWitness>) -> v2.std.diagnostic.Outcome<v2.compiler.inferred_tree.InferredTree> {
+fn wla_inferred_with(src: String, extra: std.types.List<v2.compiler.source_authority.DagSourceReadWitness>) -> v2.std.diagnostic.Outcome<v2.compiler.checked_program.CheckedProgram> {
   match wla_assemble_with(src: src, extra: extra) {
     v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.Rejected { diagnostics: d }
     v2.std.diagnostic.Accepted { value: resolved, diagnostics: _ } => v2.compiler.refinement_discharge.infer_and_discharge(tree: resolved)

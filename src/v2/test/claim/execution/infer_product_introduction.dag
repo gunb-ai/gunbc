@@ -11,22 +11,19 @@ type ProductIntroductionCensus {
   arrows_derived: Int
 }
 
-fn product_introduction_node_derived(inferred: v2.compiler.inferred_tree.InferredTree, n: v2.std.node.Node) -> Bool {
+fn product_introduction_node_derived(inferred: v2.compiler.inferred_tree.ObligatedInferredTree, n: v2.std.node.Node) -> Bool {
   match inferred.facts.lookup(n) {
     std.optional.Absent => false
     std.optional.Present { value: facts } =>
-      match facts.grounding {
-        v2.compiler.inferred_tree.GroundingNotDerived { node: _, site: _ } => false
-        v2.compiler.inferred_tree.DerivedGrounding { grounding: _ } => true
-      }
+      v2.compiler.infer.inferred_facts_grounding_derived(facts: facts)
   }
 }
 
 fn product_introduction_census_step(
-  inferred: v2.compiler.inferred_tree.InferredTree,
+  inferred: v2.compiler.inferred_tree.ObligatedInferredTree,
   acc: ProductIntroductionCensus,
   n: v2.std.node.Node
-) -> ProductIntroductionCensus {
+) -> v2.test.claim.execution.infer_product_introduction.ProductIntroductionCensus {
   match n.kind {
     v2.std.node.TypeNode { connective: v2.std.node.Conj } =>
       ProductIntroductionCensus {
@@ -46,7 +43,7 @@ fn product_introduction_census_step(
   }
 }
 
-fn product_introduction_census(inferred: v2.compiler.inferred_tree.InferredTree) -> ProductIntroductionCensus {
+fn product_introduction_census(inferred: v2.compiler.inferred_tree.ObligatedInferredTree) -> v2.test.claim.execution.infer_product_introduction.ProductIntroductionCensus {
   std.algebra.fold_list(
     xs: v2.std.type_binder.node_inferred_subtree_nodes(root: inferred.root),
     empty: ProductIntroductionCensus {
@@ -120,12 +117,13 @@ fn evidence_children_target_type_kind(children: std.types.List<v2.std.node.Edge>
   }
 }
 
-fn params_conj_evidence_is_composed_over_type_kind(inferred: v2.compiler.inferred_tree.InferredTree, n: v2.std.node.Node) -> Bool {
+fn params_conj_evidence_is_composed_over_type_kind(inferred: v2.compiler.inferred_tree.ObligatedInferredTree, n: v2.std.node.Node) -> Bool {
   match inferred.facts.lookup(n) {
     std.optional.Absent => false
     std.optional.Present { value: facts } =>
       match facts.grounding {
         v2.compiler.inferred_tree.GroundingNotDerived { node: _, site: _ } => false
+        v2.compiler.inferred_tree.GroundingNoValue { node: _ } => false
         v2.compiler.inferred_tree.DerivedGrounding { grounding: g } =>
           let evidence = g.witness.structural.evidence
           match evidence.kind {
@@ -137,7 +135,7 @@ fn params_conj_evidence_is_composed_over_type_kind(inferred: v2.compiler.inferre
   }
 }
 
-fn params_conj_evidence_seen(inferred: v2.compiler.inferred_tree.InferredTree) -> Bool {
+fn params_conj_evidence_seen(inferred: v2.compiler.inferred_tree.ObligatedInferredTree) -> Bool {
   std.algebra.fold_list(
     xs: v2.std.node.node_subtree_nodes(root: inferred.root),
     empty: false,
@@ -189,7 +187,7 @@ fn product_introduction_conj_name(n: v2.std.node.Node) -> String {
   fold(n.children, init: "", f: fn(acc, e) { acc + "[" + product_introduction_edge_name(e: e) + "]" })
 }
 
-fn product_introduction_flagged_name(inferred: v2.compiler.inferred_tree.InferredTree, n: v2.std.node.Node) -> String {
+fn product_introduction_flagged_name(inferred: v2.compiler.inferred_tree.ObligatedInferredTree, n: v2.std.node.Node) -> String {
   if product_introduction_node_derived(inferred: inferred, n: n) {
     product_introduction_conj_name(n: n)
   } else {
@@ -197,7 +195,7 @@ fn product_introduction_flagged_name(inferred: v2.compiler.inferred_tree.Inferre
   }
 }
 
-fn product_introduction_conj_names(inferred: v2.compiler.inferred_tree.InferredTree) -> std.types.List<String> {
+fn product_introduction_conj_names(inferred: v2.compiler.inferred_tree.ObligatedInferredTree) -> std.types.List<String> {
   std.algebra.fold_list(
     xs: v2.std.type_binder.node_inferred_subtree_nodes(root: inferred.root),
     empty: [],
@@ -205,7 +203,7 @@ fn product_introduction_conj_names(inferred: v2.compiler.inferred_tree.InferredT
   )
 }
 
-fn product_introduction_conj_names_step(inferred: v2.compiler.inferred_tree.InferredTree, acc: std.types.List<String>, n: v2.std.node.Node) -> std.types.List<String> {
+fn product_introduction_conj_names_step(inferred: v2.compiler.inferred_tree.ObligatedInferredTree, acc: std.types.List<String>, n: v2.std.node.Node) -> std.types.List<String> {
   match n.kind {
     v2.std.node.TypeNode { connective: v2.std.node.Conj } =>
       std.algebra.list_snoc_item(xs: acc, item: product_introduction_flagged_name(inferred: inferred, n: n))
@@ -237,7 +235,7 @@ test fn product_introduction_leaves_childless_conj_on_the_frontier_holds() -> Bo
     children: [],
     occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
-  match v2.compiler.refinement_discharge.infer_and_discharge(tree: v2.test.lens_common.infer_fixture.claim_resolved_tree_without_declarations(root: childless)) {
+  match v2.compiler.infer.infer(tree: v2.test.lens_common.infer_fixture.claim_resolved_tree_without_declarations(root: childless)) {
     v2.std.diagnostic.Rejected { diagnostics: _ } => false
     v2.std.diagnostic.Accepted { value: inferred, diagnostics: _ } =>
       match inferred.facts.lookup(childless) {
@@ -245,6 +243,7 @@ test fn product_introduction_leaves_childless_conj_on_the_frontier_holds() -> Bo
         std.optional.Present { value: facts } =>
           match facts.grounding {
             v2.compiler.inferred_tree.GroundingNotDerived { node: _, site: _ } => true
+            v2.compiler.inferred_tree.GroundingNoValue { node: _ } => false
             v2.compiler.inferred_tree.DerivedGrounding { grounding: _ } => false
           }
       }
@@ -252,7 +251,7 @@ test fn product_introduction_leaves_childless_conj_on_the_frontier_holds() -> Bo
 }
 
 fn product_introduction_hand_tree_grounding(tree: v2.std.node.Node, n: v2.std.node.Node) -> Int {
-  match v2.compiler.refinement_discharge.infer_and_discharge(tree: v2.test.lens_common.infer_fixture.claim_resolved_tree_without_declarations(root: tree)) {
+  match v2.compiler.infer.infer(tree: v2.test.lens_common.infer_fixture.claim_resolved_tree_without_declarations(root: tree)) {
     v2.std.diagnostic.Rejected { diagnostics: _ } => 2
     v2.std.diagnostic.Accepted { value: inferred, diagnostics: _ } =>
       match inferred.facts.lookup(n) {
@@ -260,6 +259,7 @@ fn product_introduction_hand_tree_grounding(tree: v2.std.node.Node, n: v2.std.no
         std.optional.Present { value: facts } =>
           match facts.grounding {
             v2.compiler.inferred_tree.GroundingNotDerived { node: _, site: _ } => 1
+            v2.compiler.inferred_tree.GroundingNoValue { node: _ } => 2
             v2.compiler.inferred_tree.DerivedGrounding { grounding: _ } => 0
           }
       }

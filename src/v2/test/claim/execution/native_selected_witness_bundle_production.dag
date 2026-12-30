@@ -60,17 +60,27 @@ fn selected_logic_process_spec_for(
 }
 
 fn native_selected_logic_production_spec() -> v2.std.diagnostic.Outcome<v2.compiler.native_selected_bundle_process.NativeSelectedBundleProcessSpec> {
-  selected_logic_process_spec_for(
-    plan: test.claim.native_cache_measurement_preconditions_witness.selected_logic_primary_plan(),
-    members: test.claim.native_cache_measurement_preconditions_witness.family_crate_members(),
-    primary: true
+  v2.std.diagnostic.bind_outcome(
+    o: test.claim.native_cache_measurement_preconditions_witness.family_crate_members(),
+    f: fn(members) {
+      v2.test.claim.execution.native_selected_witness_bundle_production.selected_logic_process_spec_for(
+        plan: test.claim.native_cache_measurement_preconditions_witness.selected_logic_primary_plan(),
+        members: members,
+        primary: true
+      )
+    }
   )
 }
 
 fn native_selected_logic_planted_red_spec() -> v2.std.diagnostic.Outcome<v2.compiler.native_selected_bundle_process.NativeSelectedBundleProcessSpec> {
-  selected_logic_process_spec_for(
-    plan: test.claim.native_cache_measurement_preconditions_witness.selected_logic_alt_plan(),
-    members: test.claim.native_cache_measurement_preconditions_witness.family_crate_alt_members(),
-    primary: false
+  v2.std.diagnostic.bind_outcome(
+    o: test.claim.native_cache_measurement_preconditions_witness.family_crate_alt_members(),
+    f: fn(members) {
+      v2.test.claim.execution.native_selected_witness_bundle_production.selected_logic_process_spec_for(
+        plan: test.claim.native_cache_measurement_preconditions_witness.selected_logic_alt_plan(),
+        members: members,
+        primary: false
+      )
+    }
   )
 }

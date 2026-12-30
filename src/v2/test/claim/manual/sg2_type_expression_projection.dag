@@ -169,9 +169,13 @@ fn sg2_rust_add_projection_absent() -> Bool {
 }
 
 test fn sg2_rust_add_translate_fallback_accepts() -> Bool {
-  match v2.compiler.translate.translate(tree: v2.test.claim.manual.rust_add_emit_translate.rust_add_inferred_tree, target: v2.test.claim.manual.rust_add_emit_translate.rust_add_target_model) {
+  match v2.test.claim.manual.rust_add_emit_translate.rust_add_program() {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: admitted_program, diagnostics: _ } =>
+  match v2.compiler.translate.translate(program: admitted_program, target: v2.test.claim.manual.rust_add_emit_translate.rust_add_target_model) {
     v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => true
     v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    }
   }
 }
 

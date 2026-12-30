@@ -17,15 +17,8 @@ data module_container_root: v2.std.node.Node = v2.std.node.Node {
   occurrence_id: std.occurrence_identity.OccurrenceSynthetic
 }
 
-fn module_container_tree() -> v2.compiler.inferred_tree.InferredTree {
-  v2.test.lens_common.infer_fixture.claim_inferred_tree(
-    root: module_container_root,
-    facts: v2.test.lens_common.infer_fixture.claim_inferred_facts(
-      type_symbol: ^mod_container_type_sym,
-      algebra_symbol: ^mod_container_algebra_sym,
-      descent_symbol: ^mod_container_descent_sym
-    )
-  )
+fn module_container_program() -> v2.std.diagnostic.Outcome<v2.compiler.checked_program.CheckedProgram> {
+  v2.test.lens_common.checked_program_fixture.checked_program_from_root(root: v2.test.lens_unit_modeling.module_container_not_judged_as_record_carrier.module_container_root)
 }
 
 test fn module_container_with_a_module_surface_child_is_still_a_record_field_carrier() -> Bool {
@@ -47,9 +40,14 @@ test fn lifecycle_carrier_accepts_a_module_container() -> Bool {
 }
 
 test fn subtree_required_lenses_do_not_refuse_member_not_a_binder_on_a_module_container() -> Bool {
-  match v2.compiler.compile.run_required_lens_gates_on_subtree(
-    inferred: module_container_tree(),
-    lenses: v2.compiler.compile.required_lenses_at_grain(grain: v2.compiler.compile.CompileLensSubtree)
+  match v2.std.diagnostic.bind_outcome(
+    o: v2.test.lens_unit_modeling.module_container_not_judged_as_record_carrier.module_container_program(),
+    f: fn(program) {
+      v2.compiler.compile.run_required_lens_gates_on_subtree(
+        program: program,
+        lenses: v2.compiler.compile.required_lenses_at_grain(grain: v2.compiler.compile.CompileLensSubtree)
+      )
+    }
   ) {
     v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => true
     v2.std.diagnostic.Rejected { diagnostics: r } => r.head.reason != ^member_not_a_binder

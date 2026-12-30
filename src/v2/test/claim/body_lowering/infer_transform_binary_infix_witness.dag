@@ -3,9 +3,9 @@ module v2.test.claim.body_lowering.infer_transform_binary_infix_witness
 
 test fn infer_transform_non_add_remains_frontier_holds() -> Bool {
   let body = v2.test.claim.body_lowering.infer_transform_binary_infix_witness_helpers.infer_transform_subtract_fixture()
-  match v2.compiler.refinement_discharge.infer_and_discharge(tree: v2.test.lens_common.infer_fixture.claim_resolved_tree_without_declarations(root: body)) {
+  match v2.compiler.infer.infer(tree: v2.test.lens_common.infer_fixture.claim_resolved_tree_without_declarations(root: body)) {
     v2.std.diagnostic.Accepted { value: tree, diagnostics: d } =>
-      match v2.compiler.infer.inferred_facts_witness_for_node(tree: tree, node: body) {
+      match v2.compiler.infer.inferred_facts_at(facts: tree.facts, node: body) {
         v2.std.witness.Holds { value: facts } =>
           !v2.compiler.infer.inferred_facts_grounding_derived(facts: facts)
             && v2.std.diagnostic.diagnostics_has_reason(

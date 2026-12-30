@@ -279,7 +279,8 @@ fn bla_undecided_count(o: v2.std.diagnostic.Outcome<Bool>) -> Int {
     v2.std.diagnostic.Rejected { diagnostics: _ } => 0 - 1
     v2.std.diagnostic.Accepted { value: _, diagnostics: v2.std.diagnostic.None } => 0
     v2.std.diagnostic.Accepted { value: _, diagnostics: v2.std.diagnostic.Some { diagnostics: d } } =>
-      std.algebra.fold_list(xs: std.algebra.Cons { head: d.head, tail: d.tail }, empty: 0, cons: fn(acc, x) {
+      let counted: std.algebra.FreeMonoid<v2.std.diagnostic.Diagnostic> = std.algebra.Cons { head: d.head, tail: d.tail }
+      std.algebra.fold_list(xs: counted, empty: 0, cons: fn(acc, x) {
         if (x.reason == ^inhabitance_undecidable_argument_type_not_derived)
           || (x.reason == ^inhabitance_undecidable_formal_unresolved)
           || (x.reason == ^inhabitance_undecidable_generic_formal) { acc + 1 } else { acc }
@@ -466,7 +467,7 @@ fn bla_single_tree_resolved(text: String) -> v2.std.diagnostic.Outcome<v2.compil
 
 fn bla_single_tree_admitted(text: String) -> v2.std.node.Node {
   match v2.compiler.reference_conservation_admission.conservation_subject_of_text(path: "body_let_annotation_subject", text: text).normalized {
-    v2.std.diagnostic.Rejected { diagnostics: _ } => v2.std.node.node_synthetic(kind: v2.std.node.TypeNode { connective: Conj }, children: [])
+    v2.std.diagnostic.Rejected { diagnostics: _ } => v2.std.node.node_synthetic(kind: v2.std.node.TypeNode { connective: v2.std.node.Conj }, children: [])
     v2.std.diagnostic.Accepted { value: t, diagnostics: _ } => t.root
   }
 }
@@ -528,7 +529,7 @@ fn bla_frontier_at_symbol_literal(xs: std.types.List<v2.std.diagnostic.Diagnosti
   })
 }
 
-fn bla_inferred_tree(o: v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree>) -> std.optional.Optional<v2.compiler.inferred_tree.InferredTree> {
+fn bla_inferred_tree(o: v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree>) -> std.optional.Optional<v2.compiler.inferred_tree.ObligatedInferredTree> {
   match o {
     v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.Absent
     v2.std.diagnostic.Accepted { value: root, diagnostics: _ } =>
@@ -539,7 +540,7 @@ fn bla_inferred_tree(o: v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTr
   }
 }
 
-fn bla_resolved_type_is(t: v2.compiler.inferred_tree.InferredTree, n: v2.std.node.Node, ty: v2.std.node.Node) -> Bool {
+fn bla_resolved_type_is(t: v2.compiler.inferred_tree.ObligatedInferredTree, n: v2.std.node.Node, ty: v2.std.node.Node) -> Bool {
   match t.facts.lookup(n) {
     std.optional.Absent => false
     std.optional.Present { value: facts } =>
@@ -551,7 +552,7 @@ fn bla_resolved_type_is(t: v2.compiler.inferred_tree.InferredTree, n: v2.std.nod
   }
 }
 
-fn bla_every_symbol_payload_typed(t: v2.compiler.inferred_tree.InferredTree, ty: v2.std.node.Node) -> Bool {
+fn bla_every_symbol_payload_typed(t: v2.compiler.inferred_tree.ObligatedInferredTree, ty: v2.std.node.Node) -> Bool {
   let r = fold(v2.std.node.node_subtree_nodes(root: t.root), init: BlaPayloadCheck { seen: false, all: true }, f: fn(acc, n) {
     match v2.extdeps.languages.dag.dag_symbol_literal_name_optional(node: n) {
       std.optional.Absent => acc
@@ -561,7 +562,7 @@ fn bla_every_symbol_payload_typed(t: v2.compiler.inferred_tree.InferredTree, ty:
   r.seen && r.all
 }
 
-fn bla_every_int_digit_typed(t: v2.compiler.inferred_tree.InferredTree, ty: v2.std.node.Node) -> Bool {
+fn bla_every_int_digit_typed(t: v2.compiler.inferred_tree.ObligatedInferredTree, ty: v2.std.node.Node) -> Bool {
   let r = fold(v2.std.node.node_subtree_nodes(root: t.root), init: BlaPayloadCheck { seen: false, all: true }, f: fn(acc, n) {
     match v2.extdeps.languages.dag.dag_int_literal_magnitude_node_optional(node: n) {
       std.optional.Absent => acc
@@ -699,7 +700,7 @@ fn bla_structural_string_host_value_inferred() -> v2.std.diagnostic.Outcome<Bool
   bla_infers(o: bla_structural_string_host_value())
 }
 
-fn bla_string_payload_typed_host_text(t: v2.compiler.inferred_tree.InferredTree, literal: v2.std.node.Node) -> Bool {
+fn bla_string_payload_typed_host_text(t: v2.compiler.inferred_tree.ObligatedInferredTree, literal: v2.std.node.Node) -> Bool {
   fold(literal.children, init: false, f: fn(acc, e) {
     acc || (bla_resolved_type_is(t: t, n: e.target, ty: v2.std.node.host_text_type_node())
       && !bla_resolved_type_is(t: t, n: e.target, ty: v2.std.integer.integer_decimal_digit_type_node()))
@@ -843,21 +844,19 @@ fn bla_bind(annotated: Bool) -> v2.std.node.Node {
   }
 }
 
-fn bla_no_facts(key: v2.std.node.Node) -> std.optional.Optional<v2.compiler.inferred_tree.InferredFacts> {
-  std.optional.Absent
-}
-
 fn bla_emit_rust(body: v2.std.node.Node) -> v2.std.diagnostic.Outcome<String> {
-  match v2.compiler.emit.emit(
-    tree: (v2.compiler.inferred_tree.InferredTree {
-      root: v2.extdeps.languages.dag.dag_arrow_with_body_node(domain: v2.extdeps.languages.dag.dag_arrow_domain_conj_node(), return_type_binding: ^dag_binding_type_int, body: body),
-      facts: PartialFunction { lookup: bla_no_facts }
-    }),
-    target: v2.extdeps.languages.rust_fixtures.rust_binop_target_model_staging()
-  ) {
-    v2.std.diagnostic.Accepted { value: m, diagnostics: d } => v2.std.diagnostic.Accepted { value: m.carried, diagnostics: d }
-    v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.Rejected { diagnostics: d }
-  }
+  v2.std.diagnostic.bind_outcome(
+    o: v2.test.lens_common.checked_program_fixture.checked_program_from_root(root: v2.extdeps.languages.dag.dag_arrow_with_body_node(domain: v2.extdeps.languages.dag.dag_arrow_domain_conj_node(), return_type_binding: ^dag_binding_type_int, body: body)),
+    f: fn(admitted_program) {
+      match v2.compiler.emit.emit(
+        program: admitted_program,
+        target: v2.extdeps.languages.rust_fixtures.rust_binop_target_model_staging()
+      ) {
+        v2.std.diagnostic.Accepted { value: m, diagnostics: d } => v2.std.diagnostic.Accepted { value: m.carried, diagnostics: d }
+        v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.Rejected { diagnostics: d }
+      }
+    }
+  )
 }
 
 fn bla_refused_for_annotation(o: v2.std.diagnostic.Outcome<String>) -> Bool {

@@ -308,7 +308,6 @@ data frozen_path_deferrals: std.types.List<FrozenPathDeferral> = [
       "emit_typescript_backward_fails_closed_on_foreign_emitted_holds"
     ]
   },
-  FrozenPathDeferral { entry: "src/v2/test/claim/execution/eval_bind_non_bind_interpreter_rejects.dag", functions: ["eval_bind_node_eval_rejects_value_interpreter_holds"] },
   FrozenPathDeferral {
     entry: "src/v2/test/claim/execution/fold_assembly_round_trip.dag",
     functions: [
@@ -492,7 +491,7 @@ data frozen_path_deferrals: std.types.List<FrozenPathDeferral> = [
     entry: "src/v2/test/claim/long/accumulator_copy_compile_gate.dag",
     functions: [
       "gate_red_quadratic_rejects", "gate_green_identity_accepts_clean",
-      "gate_refusal_ledger_counted_not_gating", "door_root_roster_accepts_clean_inferred_tree"
+      "gate_refusal_ledger_counted_not_gating", "door_root_roster_accepts_a_checked_program"
     ]
   },
   FrozenPathDeferral {
@@ -826,18 +825,7 @@ fn frozen_path_deferrals_well_formed() -> Bool {
   frozen_path_deferrals_well_formed_in(rows: frozen_path_deferrals)
 }
 
-fn frozen_path_deferral_identity_count_in(rows: std.types.List<FrozenPathDeferral>) -> Int {
-  fold(
-    rows,
-    init: 0,
-    f: fn(n, row) { n + row.functions.length() }
-  )
-}
-
 fn frozen_path_deferral_identities() -> std.types.List<String> {
   flat_map(frozen_path_deferrals, row => std.algebra.list_map(xs: row.functions, f: fn(function) { concat(row.entry as String, concat("#", function)) }))
 }
 
-fn frozen_path_deferral_identity_count() -> Int {
-  frozen_path_deferral_identity_count_in(rows: frozen_path_deferrals)
-}

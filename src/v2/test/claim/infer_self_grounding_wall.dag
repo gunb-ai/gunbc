@@ -134,10 +134,10 @@ fn wall_derived_grounding(node: v2.std.node.Node) -> v2.std.constraints.Canonica
 }
 
 fn wall_grounding_for_node_refused(root: v2.std.node.Node) -> Bool {
-  match v2.compiler.refinement_discharge.infer_and_discharge(tree: v2.test.lens_common.infer_fixture.claim_resolved_tree_without_declarations(root: root)) {
+  match v2.compiler.infer.infer(tree: v2.test.lens_common.infer_fixture.claim_resolved_tree_without_declarations(root: root)) {
     v2.std.diagnostic.Rejected { diagnostics: _ } => false
     v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } =>
-      match v2.compiler.infer.canonical_grounding_for_node(tree: tree, node: root) {
+      match v2.compiler.infer.canonical_grounding_at_facts(facts: tree.facts, node: root) {
         v2.std.diagnostic.Rejected { diagnostics: r } => v2.std.diagnostic.diagnostics_fatal_reason(d: r) == ^infer_grounding_demanded_not_derived
         v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
       }
@@ -145,10 +145,10 @@ fn wall_grounding_for_node_refused(root: v2.std.node.Node) -> Bool {
 }
 
 fn wall_resolved_type_refused(root: v2.std.node.Node) -> Bool {
-  match v2.compiler.refinement_discharge.infer_and_discharge(tree: v2.test.lens_common.infer_fixture.claim_resolved_tree_without_declarations(root: root)) {
+  match v2.compiler.infer.infer(tree: v2.test.lens_common.infer_fixture.claim_resolved_tree_without_declarations(root: root)) {
     v2.std.diagnostic.Rejected { diagnostics: _ } => false
     v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } =>
-      match v2.compiler.infer.inferred_facts_witness_for_node(tree: tree, node: root) {
+      match v2.compiler.infer.inferred_facts_at(facts: tree.facts, node: root) {
         v2.std.witness.Violates { diagnostic: _ } => false
         v2.std.witness.Holds { value: facts } =>
           match v2.compiler.infer.inferred_facts_resolved_type(facts: facts) {
@@ -324,10 +324,10 @@ test fn wall_frontier_derived_green_receipt_joins_corpus_identity() -> Bool {
 }
 
 fn wall_frontier_red_seam_observation(root: v2.std.node.Node) -> gunbc.guarantee_measurement.ProbeObservation {
-  match v2.compiler.refinement_discharge.infer_and_discharge(tree: v2.test.lens_common.infer_fixture.claim_resolved_tree_without_declarations(root: root)) {
+  match v2.compiler.infer.infer(tree: v2.test.lens_common.infer_fixture.claim_resolved_tree_without_declarations(root: root)) {
     v2.std.diagnostic.Rejected { diagnostics: _ } => gunbc.guarantee_measurement.AcceptedClean
     v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } =>
-      match v2.compiler.infer.inferred_facts_witness_for_node(tree: tree, node: root) {
+      match v2.compiler.infer.inferred_facts_at(facts: tree.facts, node: root) {
         v2.std.witness.Violates { diagnostic: _ } => gunbc.guarantee_measurement.AcceptedClean
         v2.std.witness.Holds { value: facts } =>
           match v2.compiler.infer.inferred_facts_resolved_type(facts: facts) {

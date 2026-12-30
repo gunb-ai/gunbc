@@ -1,167 +1,167 @@
 module v2.test.claim.manual.branch_infer
 
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn branch_infer_atom(s: Symbol) -> Node {
-  Node {
-    kind: TypeNode { connective: Atom { identity: s } },
+fn branch_infer_atom(s: v2.std.node.Symbol) -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: s } },
     children: [],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
-fn branch_infer_int_binding_type_node() -> Node {
-  branch_infer_atom(s: ^dag_binding_type_int)
+fn branch_infer_int_binding_type_node() -> v2.std.node.Node {
+  v2.test.claim.manual.branch_infer.branch_infer_atom(s: ^dag_binding_type_int)
 }
 
-fn branch_infer_string_type_node() -> Node {
-  branch_infer_atom(s: ^branch_infer_string_type)
+fn branch_infer_string_type_node() -> v2.std.node.Node {
+  v2.test.claim.manual.branch_infer.branch_infer_atom(s: ^branch_infer_string_type)
 }
 
 fn branch_infer_if_body_from_arms(
-  condition: Node,
-  then_arm: Node,
-  else_arm: Node
-) -> Node {
-  Node {
-    kind: ComputationNode { behavior: Branch },
+  condition: v2.std.node.Node,
+  then_arm: v2.std.node.Node,
+  else_arm: v2.std.node.Node
+) -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.ComputationNode { behavior: v2.std.node.Branch },
     children: [
-      Edge { label: Positional, target: condition, declaration: v2.std.node.NotADeclaration },
-      Edge { label: Positional, target: then_arm, declaration: v2.std.node.NotADeclaration },
-      Edge { label: Positional, target: else_arm, declaration: v2.std.node.NotADeclaration }
+      v2.std.node.Edge { label: v2.std.node.Positional, target: condition, declaration: v2.std.node.NotADeclaration },
+      v2.std.node.Edge { label: v2.std.node.Positional, target: then_arm, declaration: v2.std.node.NotADeclaration },
+      v2.std.node.Edge { label: v2.std.node.Positional, target: else_arm, declaration: v2.std.node.NotADeclaration }
     ],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
-fn branch_infer_bool_if_else_body_node() -> Outcome<Node> {
-  outcome_accepted(
-    value: branch_infer_if_body_from_arms(
-      condition: branch_infer_atom(s: ^dag_token_kw_true),
-      then_arm: dag_int_literal_fixture_one(),
-      else_arm: dag_int_literal_fixture_two()
+fn branch_infer_bool_if_else_body_node() -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
+  v2.std.diagnostic.outcome_accepted(
+    value: v2.test.claim.manual.branch_infer.branch_infer_if_body_from_arms(
+      condition: v2.test.claim.manual.branch_infer.branch_infer_atom(s: ^dag_token_kw_true),
+      then_arm: v2.extdeps.languages.dag.dag_int_literal_fixture_one(),
+      else_arm: v2.extdeps.languages.dag.dag_int_literal_fixture_two()
     )
   )
 }
 
-fn branch_infer_arm_mismatch_body_node() -> Outcome<Node> {
-  outcome_accepted(
-    value: branch_infer_if_body_from_arms(
-      condition: branch_infer_atom(s: ^dag_token_kw_true),
-      then_arm: dag_int_literal_fixture_one(),
-      else_arm: branch_infer_string_type_node()
+fn branch_infer_arm_mismatch_body_node() -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
+  v2.std.diagnostic.outcome_accepted(
+    value: v2.test.claim.manual.branch_infer.branch_infer_if_body_from_arms(
+      condition: v2.test.claim.manual.branch_infer.branch_infer_atom(s: ^dag_token_kw_true),
+      then_arm: v2.extdeps.languages.dag.dag_int_literal_fixture_one(),
+      else_arm: v2.test.claim.manual.branch_infer.branch_infer_string_type_node()
     )
   )
 }
 
-fn branch_infer_cond_not_bool_body_node() -> Outcome<Node> {
-  outcome_accepted(
-    value: branch_infer_if_body_from_arms(
-      condition: dag_int_literal_fixture_one(),
-      then_arm: dag_int_literal_fixture_one(),
-      else_arm: dag_int_literal_fixture_two()
+fn branch_infer_cond_not_bool_body_node() -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
+  v2.std.diagnostic.outcome_accepted(
+    value: v2.test.claim.manual.branch_infer.branch_infer_if_body_from_arms(
+      condition: v2.extdeps.languages.dag.dag_int_literal_fixture_one(),
+      then_arm: v2.extdeps.languages.dag.dag_int_literal_fixture_one(),
+      else_arm: v2.extdeps.languages.dag.dag_int_literal_fixture_two()
     )
   )
 }
 
-fn branch_infer_resolved_tree(root: Node) -> ResolvedTree {
-  claim_resolved_tree_without_declarations(root: root)
+fn branch_infer_resolved_tree(root: v2.std.node.Node) -> v2.compiler.resolve.ResolvedTree {
+  v2.test.lens_common.infer_fixture.claim_resolved_tree_without_declarations(root: root)
 }
 
-fn branch_infer_positional_target(body: Node, index: Int) -> Node {
-  match list_at_optional(xs: positional_child_target_nodes(node: body), index: index) {
-    Present { value: target } => target
-    Absent => branch_infer_atom(s: ^branch_infer_missing_child)
+fn branch_infer_positional_target(body: v2.std.node.Node, index: std.integer.Int) -> v2.std.node.Node {
+  match std.algebra.list_at_optional(xs: v2.std.node.positional_child_target_nodes(node: body), index: index) {
+    std.optional.Present { value: target } => target
+    std.optional.Absent => v2.test.claim.manual.branch_infer.branch_infer_atom(s: ^branch_infer_missing_child)
   }
 }
 
-fn branch_infer_run(tree: ResolvedTree) -> Outcome<InferredTree> {
-  infer_and_discharge(tree: tree)
+fn branch_infer_run(tree: v2.compiler.resolve.ResolvedTree) -> v2.std.diagnostic.Outcome<v2.compiler.inferred_tree.ObligatedInferredTree> {
+  v2.compiler.infer.infer(tree: tree)
 }
 
-fn branch_infer_cond_child_is_bool(tree: InferredTree, body: Node) -> Bool {
-  let cond = branch_infer_positional_target(body: body, index: 0)
-  match inferred_facts_witness_for_node(tree: tree, node: cond) {
-    Holds { value: facts } =>
-      match infer_branch_operand_resolved_type(node: cond, facts: facts) {
-        Holds { value: cond_type } =>
-          infer_branch_type_is_bool(type_node: cond_type)
-        Violates { diagnostic: _ } => false
+fn branch_infer_cond_child_is_bool(tree: v2.compiler.inferred_tree.ObligatedInferredTree, body: v2.std.node.Node) -> std.types.Bool {
+  let cond = v2.test.claim.manual.branch_infer.branch_infer_positional_target(body: body, index: 0)
+  match v2.compiler.infer.inferred_facts_at(facts: tree.facts, node: cond) {
+    v2.std.witness.Holds { value: facts } =>
+      match v2.compiler.infer.infer_branch_operand_resolved_type(node: cond, facts: facts) {
+        v2.std.witness.Holds { value: cond_type } =>
+          v2.compiler.infer.infer_branch_type_is_bool(type_node: cond_type)
+        v2.std.witness.Violates { diagnostic: _ } => false
       }
-    Violates { diagnostic: _ } => false
+    v2.std.witness.Violates { diagnostic: _ } => false
   }
 }
 
-fn branch_infer_branch_result_is_int(tree: InferredTree, body: Node) -> Bool {
-  match inferred_facts_witness_for_node(tree: tree, node: body) {
-    Holds { value: facts } =>
-      match inferred_facts_resolved_type(facts: facts) {
-        Holds { value: resolved } =>
-          infer_branch_type_atoms_equal(
+fn branch_infer_branch_result_is_int(tree: v2.compiler.inferred_tree.ObligatedInferredTree, body: v2.std.node.Node) -> std.types.Bool {
+  match v2.compiler.infer.inferred_facts_at(facts: tree.facts, node: body) {
+    v2.std.witness.Holds { value: facts } =>
+      match v2.compiler.infer.inferred_facts_resolved_type(facts: facts) {
+        v2.std.witness.Holds { value: resolved } =>
+          v2.compiler.infer.infer_branch_type_atoms_equal(
             a: resolved,
-            b: branch_infer_int_binding_type_node()
+            b: v2.test.claim.manual.branch_infer.branch_infer_int_binding_type_node()
           )
-        Violates { diagnostic: _ } => false
+        v2.std.witness.Violates { diagnostic: _ } => false
       }
-    Violates { diagnostic: _ } => false
+    v2.std.witness.Violates { diagnostic: _ } => false
   }
 }
 
-test fn branch_infer_bool_cond_accepts_holds() -> Bool {
-  match branch_infer_bool_if_else_body_node() {
-    Accepted { value: body, diagnostics: _ } =>
-      let tree = branch_infer_resolved_tree(root: body)
-      match branch_infer_run(tree: tree) {
-        Accepted { value: inferred, diagnostics: _ } =>
-          branch_infer_cond_child_is_bool(tree: inferred, body: body)
-            && branch_infer_branch_result_is_int(tree: inferred, body: body)
-        Rejected { diagnostics: _ } => false
+test fn branch_infer_bool_cond_accepts_holds() -> std.types.Bool {
+  match v2.test.claim.manual.branch_infer.branch_infer_bool_if_else_body_node() {
+    v2.std.diagnostic.Accepted { value: body, diagnostics: _ } =>
+      let tree = v2.test.claim.manual.branch_infer.branch_infer_resolved_tree(root: body)
+      match v2.test.claim.manual.branch_infer.branch_infer_run(tree: tree) {
+        v2.std.diagnostic.Accepted { value: inferred, diagnostics: _ } =>
+          v2.test.claim.manual.branch_infer.branch_infer_cond_child_is_bool(tree: inferred, body: body)
+            && v2.test.claim.manual.branch_infer.branch_infer_branch_result_is_int(tree: inferred, body: body)
+        v2.std.diagnostic.Rejected { diagnostics: _ } => false
       }
-    Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
-test fn branch_infer_arm_mismatch_red_holds() -> Bool {
-  match branch_infer_arm_mismatch_body_node() {
-    Accepted { value: body, diagnostics: _ } =>
-      match branch_infer_run(tree: branch_infer_resolved_tree(root: body)) {
-        Accepted { value: _, diagnostics: _ } => false
-        Rejected { diagnostics: _ } => true
+test fn branch_infer_arm_mismatch_red_holds() -> std.types.Bool {
+  match v2.test.claim.manual.branch_infer.branch_infer_arm_mismatch_body_node() {
+    v2.std.diagnostic.Accepted { value: body, diagnostics: _ } =>
+      match v2.test.claim.manual.branch_infer.branch_infer_run(tree: v2.test.claim.manual.branch_infer.branch_infer_resolved_tree(root: body)) {
+        v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+        v2.std.diagnostic.Rejected { diagnostics: _ } => true
       }
-    Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
-test fn branch_infer_cond_not_bool_red_holds() -> Bool {
-  match branch_infer_cond_not_bool_body_node() {
-    Accepted { value: body, diagnostics: _ } =>
-      match branch_infer_run(tree: branch_infer_resolved_tree(root: body)) {
-        Accepted { value: _, diagnostics: _ } => false
-        Rejected { diagnostics: _ } => true
+test fn branch_infer_cond_not_bool_red_holds() -> std.types.Bool {
+  match v2.test.claim.manual.branch_infer.branch_infer_cond_not_bool_body_node() {
+    v2.std.diagnostic.Accepted { value: body, diagnostics: _ } =>
+      match v2.test.claim.manual.branch_infer.branch_infer_run(tree: v2.test.claim.manual.branch_infer.branch_infer_resolved_tree(root: body)) {
+        v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+        v2.std.diagnostic.Rejected { diagnostics: _ } => true
       }
-    Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
-fn branch_infer_constraint_satisfaction_grounding_rejected() -> CanonicalGrounding {
-  CanonicalGrounding {
-    node: branch_infer_atom(s: ^branch_infer_constraint_satisfaction_node),
-    witness: CanonicalGroundingWitness {
-      structural: StructuralPropertyWitness {
+fn branch_infer_constraint_satisfaction_grounding_rejected() -> v2.std.constraints.CanonicalGrounding {
+  v2.std.constraints.CanonicalGrounding {
+    node: v2.test.claim.manual.branch_infer.branch_infer_atom(s: ^branch_infer_constraint_satisfaction_node),
+    witness: v2.std.constraints.CanonicalGroundingWitness {
+      structural: v2.std.witness.StructuralPropertyWitness {
         property: ^preservation_rule_constraint_satisfaction,
-        evidence: branch_infer_atom(s: ^branch_infer_constraint_satisfaction_evidence)
+        evidence: v2.test.claim.manual.branch_infer.branch_infer_atom(s: ^branch_infer_constraint_satisfaction_evidence)
       },
-      closedness: StructuralPropertyWitness {
+      closedness: v2.std.witness.StructuralPropertyWitness {
         property: ^constraint_property_candidate_set_closedness,
-        evidence: branch_infer_atom(s: ^branch_infer_constraint_satisfaction_node)
+        evidence: v2.test.claim.manual.branch_infer.branch_infer_atom(s: ^branch_infer_constraint_satisfaction_node)
       }
     }
   }
 }
 
-test fn branch_infer_admission_gate_rejects_constraint_satisfaction_holds() -> Bool {
-  !infer_grounding_admits_infer_facts(
-    grounding: branch_infer_constraint_satisfaction_grounding_rejected()
+test fn branch_infer_admission_gate_rejects_constraint_satisfaction_holds() -> std.types.Bool {
+  !v2.compiler.infer.infer_grounding_admits_infer_facts(
+    grounding: v2.test.claim.manual.branch_infer.branch_infer_constraint_satisfaction_grounding_rejected()
   )
 }

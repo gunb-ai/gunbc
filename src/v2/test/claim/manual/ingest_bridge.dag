@@ -155,12 +155,12 @@ test fn ingest_identity_coercion_accepts_source_present_in_authored_roster() -> 
   match v2.compiler.refinement_discharge.infer_and_discharge(tree: v2.test.lens_common.infer_fixture.claim_resolved_tree_without_declarations(root: source)) {
     v2.std.diagnostic.Rejected { diagnostics: _ } => false
     v2.std.diagnostic.Accepted { value: inferred, diagnostics: _ } =>
-      match v2.compiler.infer.canonical_grounding_for_node(tree: inferred, node: source) {
+      match v2.compiler.infer.canonical_grounding_for_node(tree: v2.compiler.checked_program.checked_program_carrier(program: inferred), node: source) {
         v2.std.diagnostic.Rejected { diagnostics: _ } => false
         v2.std.diagnostic.Accepted { value: _, diagnostics: _ } =>
           match v2.compiler.translate.coerce_grounded_node(
             source: source,
-            node_facts: inferred.facts,
+            node_facts: v2.compiler.checked_program.checked_program_facts(program: inferred),
             target: ingest_fixture_model(
               emitted: source,
               spine_class: ^ingest_fixture_tok
@@ -181,7 +181,7 @@ test fn ingest_identity_coercion_refuses_source_absent_from_authored_roster() ->
     v2.std.diagnostic.Accepted { value: inferred, diagnostics: _ } =>
       match v2.compiler.translate.coerce_grounded_node(
         source: source,
-        node_facts: inferred.facts,
+        node_facts: v2.compiler.checked_program.checked_program_facts(program: inferred),
         target: ingest_fixture_model(
           emitted: v2.extdeps.languages.dag.dag_fixture_emitted_add_fn,
           spine_class: ^ingest_fixture_tok
@@ -218,7 +218,7 @@ test fn ingest_identity_coercion_refuses_an_unrostered_atom_source() -> Bool {
     v2.std.diagnostic.Accepted { value: inferred, diagnostics: _ } =>
       match v2.compiler.translate.coerce_grounded_node(
         source: source,
-        node_facts: inferred.facts,
+        node_facts: v2.compiler.checked_program.checked_program_facts(program: inferred),
         target: ingest_fixture_model(emitted: v2.extdeps.languages.dag.dag_fixture_emitted_add_fn, spine_class: ^ingest_fixture_tok)
       ) {
         v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false

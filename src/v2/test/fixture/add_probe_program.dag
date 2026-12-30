@@ -37,9 +37,9 @@ fn add_probe_resolved() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.Resolve
   )
 }
 
-fn add_probe_inferred() -> v2.std.diagnostic.Outcome<v2.compiler.inferred_tree.InferredTree> {
+fn add_probe_inferred() -> v2.std.diagnostic.Outcome<v2.compiler.inferred_tree.ObligatedInferredTree> {
   match add_probe_resolved() {
     v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.Rejected { diagnostics: d }
-    v2.std.diagnostic.Accepted { value: resolved, diagnostics: _ } => v2.compiler.refinement_discharge.infer_and_discharge(tree: resolved)
+    v2.std.diagnostic.Accepted { value: resolved, diagnostics: _ } => v2.compiler.infer.infer(tree: resolved)
   }
 }

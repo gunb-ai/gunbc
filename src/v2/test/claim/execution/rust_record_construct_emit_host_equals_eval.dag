@@ -56,11 +56,8 @@ fn rust_rec_nine_eval_composed_facts(key: v2.std.node.Node) -> std.optional.Opti
   std.optional.optional_present(value: rust_rec_nine_eval_generic_facts(node: key))
 }
 
-fn rust_rec_nine_eval_inferred_tree() -> v2.compiler.inferred_tree.InferredTree {
-  v2.compiler.inferred_tree.InferredTree {
-    root: rust_rec_nine_arrow_node(),
-    facts: PartialFunction { lookup: rust_rec_nine_eval_composed_facts }
-  }
+fn rust_rec_nine_eval_program() -> v2.std.diagnostic.Outcome<v2.compiler.checked_program.CheckedProgram> {
+  v2.test.lens_common.checked_program_fixture.checked_program_from_root(root: v2.test.claim.execution.rust_record_construct_emit_host_equals_eval.rust_rec_nine_arrow_node())
 }
 
 fn rust_rec_nine_eval_octet_value(n: Int) -> v2.std.runtime.RuntimeValue {
@@ -250,21 +247,20 @@ fn rust_rec_nine_eval_claim(rhs_result_node: v2.std.node.Node) -> v2.std.verific
   }
 }
 
-fn rust_rec_nine_eval_subject(tree: v2.compiler.inferred_tree.InferredTree) -> v2.compiler.eval.TestClaimEvalSubject<v2.std.node.Node> {
+fn rust_rec_nine_eval_subject(admitted: v2.std.diagnostic.Outcome<v2.compiler.checked_program.CheckedProgram>) -> v2.compiler.eval.TestClaimEvalSubject<v2.std.node.Node> {
   v2.compiler.eval.eval_test_claim_subject(
     claim: rust_rec_nine_eval_claim(rhs_result_node: rust_rec_nine_eval_subgraph_node),
     context: rust_rec_nine_eval_context(),
-    tree: tree,
+    admitted: admitted,
     evaluator_pin: ^rust_rec_nine_eval_evaluator_pin
   )
 }
 
-fn rust_rec_nine_eval_run(
-  tree: v2.compiler.inferred_tree.InferredTree,
+fn rust_rec_nine_eval_run(admitted: v2.std.diagnostic.Outcome<v2.compiler.checked_program.CheckedProgram>,
   target: v2.std.compilers.target_model.TargetModel
 ) -> v2.compiler.eval.TestClaimRun<v2.std.node.Node, v2.std.runtime.RuntimeValue> {
   v2.compiler.emit_host.run_test_claim_emit_vs_eval(
-    subject: rust_rec_nine_eval_subject(tree: tree),
+    subject: v2.test.claim.execution.rust_record_construct_emit_host_equals_eval.rust_rec_nine_eval_subject(admitted: admitted),
     target: target
   )
 }
@@ -280,7 +276,7 @@ fn rust_rec_nine_eval_verdict_is_semantic_mismatch(run: v2.compiler.eval.TestCla
 test fn rust_record_construct_emit_host_equals_eval_holds() -> Bool {
   rust_rec_nine_eval_verdict_is_pass(
     run: rust_rec_nine_eval_run(
-      tree: rust_rec_nine_eval_inferred_tree(),
+      admitted: v2.test.claim.execution.rust_record_construct_emit_host_equals_eval.rust_rec_nine_eval_program(),
       target: v2.extdeps.languages.rust_fixtures.rust_rec_nine_target_model_staging()
     )
   )
@@ -289,7 +285,7 @@ test fn rust_record_construct_emit_host_equals_eval_holds() -> Bool {
 test fn rust_record_construct_emit_host_wrong_field_refuses_holds() -> Bool {
   rust_rec_nine_eval_verdict_is_semantic_mismatch(
     run: rust_rec_nine_eval_run(
-      tree: rust_rec_nine_eval_inferred_tree(),
+      admitted: v2.test.claim.execution.rust_record_construct_emit_host_equals_eval.rust_rec_nine_eval_program(),
       target: v2.extdeps.languages.rust_fixtures.rust_rec_nine_wrong_field_target_model_staging()
     )
   )

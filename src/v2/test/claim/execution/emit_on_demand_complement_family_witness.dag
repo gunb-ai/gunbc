@@ -12,17 +12,17 @@ data complement_family_provider: std.materialization_ladder.CacheProvider = std.
   retention: std.materialization_ladder.persistent_retention(capacity: std.retention.CapacityBounded { limit: std.retention.ByteCapacity { limit: std.retention.ExactLimit { value: std.measure.byte_size(count: 1000000) } }, at_capacity: std.retention.ReplaceExisting { strategy: std.retention.LeastRecentlyUsed } })
 )
 
-fn complement_family_primary_tree() -> v2.compiler.inferred_tree.InferredTree {
-  v2.test.claim.execution.emit_host_complement_equals_eval.emit_complement_eval_tree_for(root: v2.extdeps.languages.dag.dag_complement_arrow_with_body_fixture)
+fn complement_family_primary_program() -> v2.std.diagnostic.Outcome<v2.compiler.checked_program.CheckedProgram> {
+  v2.test.claim.execution.emit_host_complement_equals_eval.emit_complement_eval_program_for(root: v2.extdeps.languages.dag.dag_complement_arrow_with_body_fixture)
 }
 
-fn complement_family_alt_tree() -> v2.compiler.inferred_tree.InferredTree {
-  v2.test.claim.execution.emit_host_complement_equals_eval.emit_complement_eval_tree_for(root: v2.extdeps.languages.dag.dag_complement_arrow_with_body_swapped_arms_fixture)
+fn complement_family_alt_program() -> v2.std.diagnostic.Outcome<v2.compiler.checked_program.CheckedProgram> {
+  v2.test.claim.execution.emit_host_complement_equals_eval.emit_complement_eval_program_for(root: v2.extdeps.languages.dag.dag_complement_arrow_with_body_swapped_arms_fixture)
 }
 
-fn complement_family_native_key_for(tree: v2.compiler.inferred_tree.InferredTree) -> std.content_hash.ContentHash {
+fn complement_family_native_key_for(program: v2.compiler.checked_program.CheckedProgram) -> std.content_hash.ContentHash {
   std.emit_on_demand.emit_on_demand_key(
-    closure_digest: v2.compiler.eval.inferred_tree_digest(tree: tree),
+    closure_digest: v2.compiler.eval.inferred_tree_digest(tree: v2.compiler.checked_program.checked_program_carrier(program: program)),
     emitter_identity: complement_family_emitter,
     target_language: "rust",
     grain: std.emit_on_demand.NativeArtifact
@@ -38,30 +38,38 @@ fn complement_family_test_store() -> std.artifact_store.ArtifactStore {
 }
 
 test fn emit_on_demand_complement_grain_keys_differ_holds() -> Bool {
-  let digest = v2.compiler.eval.inferred_tree_digest(tree: complement_family_primary_tree())
-  let source = std.emit_on_demand.emit_on_demand_key(
-    closure_digest: digest,
-    emitter_identity: complement_family_emitter,
-    target_language: "rust",
-    grain: std.emit_on_demand.SourceArtifact
-  )
-  let native = std.emit_on_demand.emit_on_demand_key(
-    closure_digest: digest,
-    emitter_identity: complement_family_emitter,
-    target_language: "rust",
-    grain: std.emit_on_demand.NativeArtifact
-  )
-  (source == native) == false
+  match v2.test.claim.execution.emit_on_demand_complement_family_witness.complement_family_primary_program() {
+    v2.std.diagnostic.Accepted { value: primary, diagnostics: _ } =>
+      let digest = v2.compiler.eval.inferred_tree_digest(tree: v2.compiler.checked_program.checked_program_carrier(program: primary))
+      let source = std.emit_on_demand.emit_on_demand_key(
+        closure_digest: digest,
+        emitter_identity: v2.test.claim.execution.emit_on_demand_complement_family_witness.complement_family_emitter,
+        target_language: "rust",
+        grain: std.emit_on_demand.SourceArtifact
+      )
+      let native = std.emit_on_demand.emit_on_demand_key(
+        closure_digest: digest,
+        emitter_identity: v2.test.claim.execution.emit_on_demand_complement_family_witness.complement_family_emitter,
+        target_language: "rust",
+        grain: std.emit_on_demand.NativeArtifact
+      )
+      (source == native) == false
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+  }
 }
 
 test fn emit_on_demand_complement_materialize_recompute_on_miss_holds() -> Bool {
-  let lookup = std.emit_on_demand.emit_on_demand_lookup(
-    store: complement_family_test_store(),
-    key: complement_family_native_key_for(tree: complement_family_primary_tree())
-  )
-  match lookup {
-    std.emit_on_demand.EmitOnDemandMiss => std.emit_on_demand.materialization_for_lookup(lookup: lookup) == std.realization.Recompute
-    std.emit_on_demand.EmitOnDemandHit { receipt: _ } => false
+  match v2.test.claim.execution.emit_on_demand_complement_family_witness.complement_family_primary_program() {
+    v2.std.diagnostic.Accepted { value: primary, diagnostics: _ } =>
+      let lookup = std.emit_on_demand.emit_on_demand_lookup(
+        store: v2.test.claim.execution.emit_on_demand_complement_family_witness.complement_family_test_store(),
+        key: v2.test.claim.execution.emit_on_demand_complement_family_witness.complement_family_native_key_for(program: primary)
+      )
+      match lookup {
+        std.emit_on_demand.EmitOnDemandMiss => std.emit_on_demand.materialization_for_lookup(lookup: lookup) == std.realization.Recompute
+        std.emit_on_demand.EmitOnDemandHit { receipt: _ } => false
+      }
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
@@ -70,27 +78,39 @@ test fn emit_on_demand_complement_interpreter_roles_bounded_holds() -> Bool {
 }
 
 test fn emit_on_demand_complement_schedule_refuses_unreadable_budget_holds() -> Bool {
-  let tree = complement_family_primary_tree()
-  match v2.std.emit_on_demand.witness_family_realize_width(
-    bound_bytes: std.measure.byte_size(count: 25),
-    budget: std.realize_pack.BudgetUnreadable,
-    witness_root: tree.root,
-    independence_override: 4
-  ) {
-    std.realize_pack.BudgetRefused => true
-    std.realize_pack.PackedWidth { width: _ } => false
-    std.realize_pack.MaturationReserve { width: _ } => false
+  match v2.test.claim.execution.emit_on_demand_complement_family_witness.complement_family_primary_program() {
+    v2.std.diagnostic.Accepted { value: primary, diagnostics: _ } =>
+      match v2.std.emit_on_demand.witness_family_realize_width(
+        bound_bytes: std.measure.byte_size(count: 25),
+        budget: std.realize_pack.BudgetUnreadable,
+        witness_root: v2.compiler.checked_program.checked_program_root(program: primary),
+        independence_override: 4
+      ) {
+        std.realize_pack.BudgetRefused => true
+        std.realize_pack.PackedWidth { width: _ } => false
+        std.realize_pack.MaturationReserve { width: _ } => false
+      }
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
 test fn emit_on_demand_complement_closure_keys_differ_for_distinct_trees_holds() -> Bool {
-  (complement_family_native_key_for(tree: complement_family_primary_tree()) == complement_family_native_key_for(tree: complement_family_alt_tree())) == false
+  match v2.test.claim.execution.emit_on_demand_complement_family_witness.complement_family_primary_program() {
+    v2.std.diagnostic.Accepted { value: primary, diagnostics: _ } =>
+      match v2.test.claim.execution.emit_on_demand_complement_family_witness.complement_family_alt_program() {
+        v2.std.diagnostic.Accepted { value: alt, diagnostics: _ } =>
+          v2.test.claim.execution.emit_on_demand_complement_family_witness.complement_family_native_key_for(program: primary) != v2.test.claim.execution.emit_on_demand_complement_family_witness.complement_family_native_key_for(program: alt)
+        v2.std.diagnostic.Rejected { diagnostics: _ } => false
+      }
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+  }
 }
 
 test fn emit_on_demand_complement_materialize_share_on_hit_holds() -> Bool {
-  let tree = complement_family_primary_tree()
-  let key = complement_family_native_key_for(tree: tree)
-  std.artifact_store.store_put_fold(
+  match v2.test.claim.execution.emit_on_demand_complement_family_witness.complement_family_primary_program() {
+    v2.std.diagnostic.Accepted { value: primary, diagnostics: _ } =>
+      let key = v2.test.claim.execution.emit_on_demand_complement_family_witness.complement_family_native_key_for(program: primary)
+      std.artifact_store.store_put_fold(
     outcome: std.artifact_store.store_put(store: complement_family_test_store(), key: key, artifact_bytes: std.measure.byte_size(count: 64)),
     admitted: fn(put_store, evicted) {
       let lookup = std.emit_on_demand.emit_on_demand_lookup(store: put_store, key: key)
@@ -101,8 +121,10 @@ test fn emit_on_demand_complement_materialize_share_on_hit_holds() -> Bool {
         std.emit_on_demand.EmitOnDemandMiss => false
       }
     },
-    did_not_fit: (a, b) => false,
-    at_capacity: (a, b) => false,
-    policy_refused: c => false
-  )
+        did_not_fit: (a, b) => false,
+        at_capacity: (a, b) => false,
+        policy_refused: c => false
+      )
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+  }
 }

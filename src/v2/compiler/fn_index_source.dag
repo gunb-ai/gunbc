@@ -194,6 +194,7 @@ fn member_kind_is_data(m: v2.std.member_declaration_kind.DeclaredMember) -> Bool
   match m.kind {
     v2.std.member_declaration_kind.DeclaredDataMember => true
     v2.std.member_declaration_kind.DeclaredFnMember => false
+    v2.std.member_declaration_kind.DeclaredTypeMember => false
   }
 }
 
@@ -540,11 +541,7 @@ fn skeleton_children(node: v2.std.node.Node, edges: std.types.List<v2.std.node.E
 }
 
 fn without_symbol(xs: std.types.List<v2.std.node.Symbol>, item: v2.std.node.Symbol) -> std.types.List<v2.std.node.Symbol> {
-  match xs {
-    std.algebra.Empty => []
-    std.algebra.Cons { head: h, tail: rest } =>
-      if v2.std.node.symbol_eq(a: h, b: item) { without_symbol(xs: rest, item: item) } else { std.algebra.Cons { head: h, tail: without_symbol(xs: rest, item: item) } }
-  }
+  filter(xs: xs, predicate: fn(x) { !v2.std.node.symbol_eq(a: x, b: item) })
 }
 
 fn contains_symbol(xs: std.types.List<v2.std.node.Symbol>, item: v2.std.node.Symbol) -> Bool {

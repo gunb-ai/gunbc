@@ -10,10 +10,6 @@ data bash_build_round_trip_exit_42_golden: String = "exit 42"
 data bash_build_round_trip_and_then_golden: String = "'true' && 'false'"
 data bash_build_round_trip_pipe_golden: String = "'echo' 'hi' | 'wc' '-c'"
 
-fn bash_build_round_trip_facts_lookup(key: v2.std.node.Node) -> std.optional.Optional<v2.compiler.inferred_tree.InferredFacts> {
-  std.optional.optional_absent()
-}
-
 fn bash_build_round_trip_emit_matches_golden(
   emitted: v2.std.node.Node,
   target: v2.std.compilers.target_model.TargetModel,
@@ -31,11 +27,7 @@ fn bash_build_round_trip_via_emit_matches_golden(
   target: v2.std.compilers.target_model.TargetModel,
   golden: String
 ) -> Bool {
-  let tree = v2.compiler.inferred_tree.InferredTree {
-    root: emitted,
-    facts: PartialFunction { lookup: bash_build_round_trip_facts_lookup }
-  }
-  match v2.compiler.emit.emit(tree: tree, target: target) {
+  match v2.test.lens_common.checked_program_fixture.emit_program(program: v2.test.lens_common.checked_program_fixture.checked_program_from_root(root: emitted), target: target) {
     v2.std.diagnostic.Accepted { value: source, diagnostics: d } =>
       match d {
         v2.std.diagnostic.None => source.carried == golden

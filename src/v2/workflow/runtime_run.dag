@@ -93,19 +93,25 @@ fn runtime_run_then(
   }
 }
 
-fn runtime_run(tree: v2.compiler.inferred_tree.InferredTree, root: v2.std.node.Node, context: v2.compiler.eval.EvalContext) -> RuntimeRunResult {
+fn runtime_run(program: v2.compiler.checked_program.CheckedProgram, root: v2.std.node.Node, context: v2.compiler.eval.EvalContext) -> v2.workflow.runtime_run.RuntimeRunResult {
+  let tree = v2.compiler.checked_program.checked_program_carrier(program: program)
   match v2.compiler.eval.eval_ill_formed_input(tree: tree, inputs: v2.compiler.eval.inputs_root_only(root: root)) {
     std.optional.Present { value: bad } =>
       RuntimeRunCompleted { root: v2.compiler.eval.eval_ill_formed_refusal(at: bad), log: runtime_run_log_empty() }
     std.optional.Absent =>
-      runtime_run_result(
-        step: runtime_run_node(
-          scope: v2.compiler.eval.eval_control_scope(tree: tree, context: context),
-          node: root,
-          role: RuntimeRunRoot,
-          log: runtime_run_log_empty()
-        )
-      )
+      match v2.compiler.eval.eval_control_scope(program: program, context: context) {
+        v2.std.diagnostic.Accepted { value: scope, diagnostics: _ } =>
+          v2.workflow.runtime_run.runtime_run_result(
+            step: v2.workflow.runtime_run.runtime_run_node(
+              scope: scope,
+              node: root,
+              role: v2.workflow.runtime_run.RuntimeRunRoot,
+              log: v2.workflow.runtime_run.runtime_run_log_empty()
+            )
+          )
+        v2.std.diagnostic.Rejected { diagnostics: d } =>
+          v2.workflow.runtime_run.RuntimeRunCompleted { root: v2.std.diagnostic.Rejected { diagnostics: d }, log: v2.workflow.runtime_run.runtime_run_log_empty() }
+      }
   }
 }
 

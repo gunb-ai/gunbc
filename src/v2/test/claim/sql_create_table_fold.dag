@@ -2,12 +2,7 @@ module v2.test.claim.sql_create_table_fold
 
 
 
-
 data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
-
-fn sql_fold_facts_lookup(key: v2.std.node.Node) -> std.optional.Optional<v2.compiler.inferred_tree.InferredFacts> {
-  std.optional.optional_absent()
-}
 
 fn sql_fold_fold_serialize(
   op: v2.extdeps.formats.sql.SqlSchemaOperation,
@@ -15,11 +10,7 @@ fn sql_fold_fold_serialize(
 ) -> v2.std.diagnostic.Outcome<String> {
   match v2.extdeps.formats.sql_create_table_fold.sql_fold_operation_emitted_witness(op: op) {
     v2.std.witness.Holds { value: emitted } =>
-      let tree = v2.compiler.inferred_tree.InferredTree {
-        root: emitted,
-        facts: PartialFunction { lookup: sql_fold_facts_lookup }
-      }
-      match v2.compiler.emit.emit(tree: tree, target: target) {
+      match v2.test.lens_common.checked_program_fixture.emit_program(program: v2.test.lens_common.checked_program_fixture.checked_program_from_root(root: emitted), target: target) {
         v2.std.diagnostic.Accepted { value: source, diagnostics: d } =>
           match d {
             v2.std.diagnostic.None => v2.std.diagnostic.Accepted { value: source.carried, diagnostics: v2.std.diagnostic.None }

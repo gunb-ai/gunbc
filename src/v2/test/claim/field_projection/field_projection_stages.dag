@@ -214,6 +214,10 @@ test fn fps_an_absent_field_does_not_infer_holds() -> Bool {
   !fps_absent_field_reading().infers && fps_absent_field_reading().infer_refused_field_not_declared
 }
 
+fn fps_first_present(acc: std.optional.Optional<v2.std.node.Node>, child: std.optional.Optional<v2.std.node.Node>) -> std.optional.Optional<v2.std.node.Node> {
+  match acc { std.optional.Present { value: _ } => acc  std.optional.Absent => child }
+}
+
 fn fps_projection_node_optional(root: v2.std.node.Node) -> std.optional.Optional<v2.std.node.Node> {
   v2.std.node.fold_node(
     n: root,
@@ -225,7 +229,7 @@ fn fps_projection_node_optional(root: v2.std.node.Node) -> std.optional.Optional
         }
       },
       step: fn(acc, _e, child) {
-        match acc { std.optional.Present { value: _ } => acc  std.optional.Absent => child }
+        v2.test.claim.field_projection.field_projection_stages.fps_first_present(acc: acc, child: child)
       }
     }
   )
@@ -264,7 +268,7 @@ fn fps_two_field_flag_reading() -> FpsReading {
   fps_supplied_reading(records: fps_two_field_box(), receiver: fps_box_ref(), codomain: v2.test.lens_common.infer_fixture.claim_minted_atom(identity: ^bool_node_symbol, n: 2), field: ^flag)
 }
 
-fn fps_inferred_of(o: v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree>) -> std.optional.Optional<v2.compiler.inferred_tree.InferredTree> {
+fn fps_inferred_of(o: v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree>) -> std.optional.Optional<v2.compiler.inferred_tree.ObligatedInferredTree> {
   match o {
     v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.optional_absent()
     v2.std.diagnostic.Accepted { value: resolved, diagnostics: _ } =>
@@ -290,14 +294,14 @@ fn fps_int_parameter_type_optional() -> std.optional.Optional<v2.std.node.Node> 
   }
 }
 
-fn fps_path_leaf_is(path: QualifiedName, name: v2.std.node.Symbol) -> Bool {
+fn fps_path_leaf_is(path: v2.std.qualified_name.QualifiedName, name: v2.std.node.Symbol) -> Bool {
   match v2.std.qualified_name.qualified_name_last_segment(qn: path) {
     std.optional.Present { value: leaf } => v2.std.node.symbol_eq(a: leaf, b: name)
     std.optional.Absent => false
   }
 }
 
-fn fps_body_atom_type_optional(inferred: v2.compiler.inferred_tree.InferredTree) -> std.optional.Optional<v2.std.node.Node> {
+fn fps_body_atom_type_optional(inferred: v2.compiler.inferred_tree.ObligatedInferredTree) -> std.optional.Optional<v2.std.node.Node> {
   v2.std.node.fold_node(
     n: inferred.root,
     algebra: v2.std.node.NodeFold {
@@ -320,7 +324,7 @@ fn fps_body_atom_type_optional(inferred: v2.compiler.inferred_tree.InferredTree)
         }
       },
       step: fn(acc, _e, child) {
-        match acc { std.optional.Present { value: _ } => acc  std.optional.Absent => child }
+        v2.test.claim.field_projection.field_projection_stages.fps_first_present(acc: acc, child: child)
       }
     }
   )
@@ -554,7 +558,7 @@ fn fps_lowered_leg_record() -> v2.std.node.Node {
   v2.test.lens_common.resolve_fixture.claim_lowered_record(fields: [v2.test.lens_common.resolve_fixture.ClaimLoweredParam { name: ^target, type_node: v2.test.lens_common.resolve_fixture.claim_lowered_atom(identity: ^Int, n: 11) }], site: 10)
 }
 
-fn fps_lowered_module(module: QualifiedName, members: List<v2.std.node.Edge>, records: List<v2.std.node.Symbol>) -> v2.test.lens_common.resolve_fixture.ClaimLoweredModule {
+fn fps_lowered_module(module: v2.std.qualified_name.QualifiedName, members: List<v2.std.node.Edge>, records: List<v2.std.node.Symbol>) -> v2.test.lens_common.resolve_fixture.ClaimLoweredModule {
   v2.test.lens_common.resolve_fixture.ClaimLoweredModule { module: module, members: members, records: records, imports: [] }
 }
 
@@ -569,7 +573,7 @@ fn fps_closure_holds(modules: List<v2.test.lens_common.resolve_fixture.ClaimLowe
   }
 }
 
-fn fps_closure_lacks(modules: List<v2.test.lens_common.resolve_fixture.ClaimLoweredModule>, path: QualifiedName) -> Bool {
+fn fps_closure_lacks(modules: List<v2.test.lens_common.resolve_fixture.ClaimLoweredModule>, path: v2.std.qualified_name.QualifiedName) -> Bool {
   match v2.test.lens_common.resolve_fixture.claim_closure_declarations(modules: modules) {
     v2.std.diagnostic.Rejected { diagnostics: _ } => false
     v2.std.diagnostic.Accepted { value: index, diagnostics: _ } =>

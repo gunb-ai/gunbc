@@ -1,7 +1,6 @@
 module v2.test.claim.manual.python_add_emit_translate
 
 
-
 data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 data python_add_forbidden_authority_source_text: String = "authority_source_text_fallback_forbidden"
 
@@ -153,25 +152,23 @@ fn python_add_inferred_facts_for(node: v2.std.node.Node) -> std.optional.Optiona
   }
 }
 
-fn python_add_facts_lookup(key: v2.std.node.Node) -> std.optional.Optional<v2.compiler.inferred_tree.InferredFacts> {
-  python_add_inferred_facts_for(node: key)
-}
-
-data python_add_inferred_tree: v2.compiler.inferred_tree.InferredTree = v2.compiler.inferred_tree.InferredTree {
-  root: python_add_emitted_root,
-  facts: PartialFunction {
-    lookup: python_add_facts_lookup
-  }
+fn python_add_program() -> v2.std.diagnostic.Outcome<v2.compiler.checked_program.CheckedProgram> {
+  v2.compiler.refinement_discharge.infer_and_discharge(
+    tree: v2.test.lens_common.infer_fixture.claim_resolved_tree_without_declarations(root: v2.test.claim.manual.python_add_emit_translate.python_add_emitted_root)
+  )
 }
 
 fn anchor_python_add_emit_accepts() -> v2.std.diagnostic.Outcome<extdeps.communication.medium.Medium<String>> {
-  v2.compiler.emit.emit(tree: python_add_inferred_tree, target: python_add_target_model)
+  v2.std.diagnostic.bind_outcome(
+    o: v2.test.claim.manual.python_add_emit_translate.python_add_program(),
+    f: fn(program) { v2.compiler.emit.emit(program: program, target: v2.test.claim.manual.python_add_emit_translate.python_add_target_model) }
+  )
 }
 
 fn anchor_python_add_compile_inferred_accepts() -> v2.std.diagnostic.Outcome<v2.compiler.compile.CompileOutput> {
-  v2.compiler.compile.compile_inferred(
-    inferred: python_add_inferred_tree,
-    mode: v2.compiler.compile.TranslateTo { target: python_add_poisoned_authority_target_model }
+  v2.std.diagnostic.bind_outcome(
+    o: v2.test.claim.manual.python_add_emit_translate.python_add_program(),
+    f: fn(program) { v2.compiler.compile.compile_inferred(program: program, mode: v2.compiler.compile.TranslateTo { target: v2.test.claim.manual.python_add_emit_translate.python_add_poisoned_authority_target_model }) }
   )
 }
 
@@ -193,8 +190,4 @@ test fn python_add_compile_inferred_receipt_holds() -> Bool {
     v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
-
-
-
-
 

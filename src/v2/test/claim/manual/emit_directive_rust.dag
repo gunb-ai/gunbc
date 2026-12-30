@@ -4,10 +4,6 @@ module v2.test.claim.manual.emit_directive_rust
 
 data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn emit_directive_facts_lookup(key: v2.std.node.Node) -> std.optional.Optional<v2.compiler.inferred_tree.InferredFacts> {
-  std.optional.optional_absent()
-}
-
 data emit_directive_rust_error_example: v2.std.diagnostic.EmitDirective = v2.std.diagnostic.EmitDirective {
   severity: v2.std.diagnostic.SeverityError,
   message: "build verification failed"
@@ -33,22 +29,16 @@ data emit_directive_rust_other_expected: String = "eprintln!(\"cache corruption\
 data emit_directive_rust_quoted_expected: String = "eprintln!(\"say \\\"hi\\\"\")"
 
 fn emit_directive_rust_emit(d: v2.std.diagnostic.EmitDirective) -> v2.std.diagnostic.Outcome<extdeps.communication.medium.Medium<String>> {
-  v2.compiler.emit.emit(
-    tree: v2.compiler.inferred_tree.InferredTree {
-      root: v2.extdeps.languages.rust_fixtures.rust_emit_directive_emitted_call,
-      facts: PartialFunction { lookup: emit_directive_facts_lookup }
-    },
-    target: v2.extdeps.languages.rust_fixtures.rust_emit_directive_target_model(d: d)
+  v2.std.diagnostic.bind_outcome(
+    o: v2.test.lens_common.checked_program_fixture.checked_program_from_root(root: v2.extdeps.languages.rust_fixtures.rust_emit_directive_emitted_call),
+    f: fn(admitted_program) { v2.compiler.emit.emit(program: admitted_program, target: v2.extdeps.languages.rust_fixtures.rust_emit_directive_target_model(d: d)) }
   )
 }
 
 fn emit_directive_bash_emit(d: v2.std.diagnostic.EmitDirective) -> v2.std.diagnostic.Outcome<extdeps.communication.medium.Medium<String>> {
-  v2.compiler.emit.emit(
-    tree: v2.compiler.inferred_tree.InferredTree {
-      root: v2.extdeps.languages.bash.emit_directive_bash_emitted_command,
-      facts: PartialFunction { lookup: emit_directive_facts_lookup }
-    },
-    target: v2.extdeps.languages.bash.emit_directive_bash_target_model(d: d)
+  v2.std.diagnostic.bind_outcome(
+    o: v2.test.lens_common.checked_program_fixture.checked_program_from_root(root: v2.extdeps.languages.bash.emit_directive_bash_emitted_command),
+    f: fn(admitted_program) { v2.compiler.emit.emit(program: admitted_program, target: v2.extdeps.languages.bash.emit_directive_bash_target_model(d: d)) }
   )
 }
 

@@ -4,19 +4,8 @@ module v2.test.claim.emit.rust_logic_meet_join_emit
 
 data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn meet_join_emit_facts_miss(key: v2.std.node.Node) -> std.optional.Optional<v2.compiler.inferred_tree.InferredFacts> {
-  std.optional.optional_absent()
-}
-
-fn meet_join_emit_tree_for(root: v2.std.node.Node) -> v2.compiler.inferred_tree.InferredTree {
-  v2.compiler.inferred_tree.InferredTree {
-    root: root,
-    facts: PartialFunction { lookup: meet_join_emit_facts_miss }
-  }
-}
-
 fn meet_join_emit_source_equals(root: v2.std.node.Node, target: v2.std.compilers.target_model.TargetModel, expected: String) -> Bool {
-  match v2.compiler.emit.emit(tree: meet_join_emit_tree_for(root: root), target: target) {
+  match v2.test.lens_common.checked_program_fixture.emit_program(program: v2.test.lens_common.checked_program_fixture.checked_program_from_root(root: root), target: target) {
     v2.std.diagnostic.Accepted { value: source, diagnostics: d } =>
       (source.carried == expected) && (d == v2.std.diagnostic.None)
     v2.std.diagnostic.Rejected { diagnostics: ds } =>
@@ -30,7 +19,7 @@ fn meet_join_emit_discriminates(
   expected: String,
   wrong: String
 ) -> Bool {
-  match v2.compiler.emit.emit(tree: meet_join_emit_tree_for(root: root), target: target) {
+  match v2.test.lens_common.checked_program_fixture.emit_program(program: v2.test.lens_common.checked_program_fixture.checked_program_from_root(root: root), target: target) {
     v2.std.diagnostic.Accepted { value: source, diagnostics: d } =>
       (source.carried == expected) && (source.carried != wrong) && (d == v2.std.diagnostic.None)
     v2.std.diagnostic.Rejected { diagnostics: ds } =>

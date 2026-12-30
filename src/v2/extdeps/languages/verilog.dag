@@ -935,7 +935,7 @@ fn verilog_relation_row_for_productions(
   productions: std.types.List<v2.std.grammar.FormalProduction>,
   lhs: v2.std.node.Symbol,
   emitted: v2.std.node.Node
-) -> Witness<v2.std.node.Node> {
+) -> v2.std.witness.Witness<v2.std.node.Node> {
   v2.std.grammar.derive_grammar_relation_row_for_lhs(productions: productions, lhs: lhs, emitted: emitted)
 }
 
@@ -943,12 +943,12 @@ fn verilog_emission_formal_productions_reversed() -> std.types.List<v2.std.gramm
   std.algebra.list_reverse(xs: verilog_emission_formal_productions())
 }
 
-fn verilog_relation_row_for(lhs: v2.std.node.Symbol, emitted: v2.std.node.Node) -> Witness<v2.std.node.Node> {
+fn verilog_relation_row_for(lhs: v2.std.node.Symbol, emitted: v2.std.node.Node) -> v2.std.witness.Witness<v2.std.node.Node> {
   let productions = verilog_emission_formal_productions()
   v2.std.grammar.derive_grammar_relation_row_for_lhs(productions: productions, lhs: lhs, emitted: emitted)
 }
 
-fn verilog_module_relation_row() -> Witness<v2.std.node.Node> {
+fn verilog_module_relation_row() -> v2.std.witness.Witness<v2.std.node.Node> {
   verilog_relation_row_for(
     lhs: ^verilog_production_ansi_module_decl,
     emitted: verilog_interlock_emitted()
@@ -961,8 +961,8 @@ fn verilog_named_edge(name: v2.std.node.Symbol, target: v2.std.node.Node) -> v2.
 
 fn verilog_row_or_empty(lhs: v2.std.node.Symbol, emitted: v2.std.node.Node) -> v2.std.node.Node {
   match verilog_relation_row_for(lhs: lhs, emitted: emitted) {
-    Holds { value: row } => row
-    Violates { diagnostic: _ } => verilog_conj(children: [])
+    v2.std.witness.Holds { value: row } => row
+    v2.std.witness.Violates { diagnostic: _ } => verilog_conj(children: [])
   }
 }
 
@@ -988,7 +988,7 @@ fn verilog_emission_translation_rules() -> v2.std.node.Node {
   verilog_conj(children: [
     verilog_named_edge(
       name: ^grammar_relation_rules_formal_productions,
-      target: formal_productions_catalog_to_node(productions: verilog_emission_formal_productions())
+      target: v2.std.grammar.formal_productions_catalog_to_node(productions: v2.extdeps.languages.verilog.verilog_emission_formal_productions())
     ),
     verilog_named_edge(
       name: ^verilog_relation_rule_module,
@@ -1070,7 +1070,7 @@ fn verilog_emission_target_model() -> v2.std.compilers.target_model.TargetModel 
     binding_spellings: verilog_binding_spellings(),
     token_class_emit_transforms: verilog_emit_layout_transforms(),
     authority_source_text: "",
-    runtime_row: target_emit_host_runtime_row_unconfigured,
+    runtime_row: v2.std.host_transport.target_emit_host_runtime_row_unconfigured,
     produced_decl_support: v2.std.compilers.target_model.ProducedDeclUnwired
   }
 }
@@ -1084,7 +1084,7 @@ fn verilog_target_model_with_single_row(row: v2.std.node.Node) -> v2.std.compile
         target: verilog_conj(children: [
           verilog_named_edge(
             name: ^grammar_relation_rules_formal_productions,
-            target: formal_productions_catalog_to_node(productions: verilog_emission_formal_productions())
+            target: v2.std.grammar.formal_productions_catalog_to_node(productions: v2.extdeps.languages.verilog.verilog_emission_formal_productions())
           ),
           verilog_named_edge(name: ^verilog_relation_rule_program, target: row)
         ])
@@ -1094,7 +1094,7 @@ fn verilog_target_model_with_single_row(row: v2.std.node.Node) -> v2.std.compile
     binding_spellings: verilog_binding_spellings(),
     token_class_emit_transforms: verilog_emit_layout_transforms(),
     authority_source_text: "",
-    runtime_row: target_emit_host_runtime_row_unconfigured,
+    runtime_row: v2.std.host_transport.target_emit_host_runtime_row_unconfigured,
     produced_decl_support: v2.std.compilers.target_model.ProducedDeclUnwired
   }
 }
@@ -1160,7 +1160,7 @@ fn verilog_emission_rules_for_row(row: v2.std.node.Node) -> v2.std.node.Node {
   verilog_conj(children: [
     verilog_named_edge(
       name: ^grammar_relation_rules_formal_productions,
-      target: formal_productions_catalog_to_node(productions: verilog_emission_formal_productions())
+      target: v2.std.grammar.formal_productions_catalog_to_node(productions: v2.extdeps.languages.verilog.verilog_emission_formal_productions())
     ),
     verilog_named_edge(name: ^verilog_relation_rule_program, target: row)
   ])
@@ -1175,7 +1175,7 @@ fn verilog_target_model_for(row: v2.std.node.Node, spellings: std.types.Map<v2.s
         target: verilog_conj(children: [
           verilog_named_edge(
             name: ^grammar_relation_rules_formal_productions,
-            target: formal_productions_catalog_to_node(productions: verilog_emission_formal_productions())
+            target: v2.std.grammar.formal_productions_catalog_to_node(productions: v2.extdeps.languages.verilog.verilog_emission_formal_productions())
           ),
           verilog_named_edge(name: ^verilog_relation_rule_program, target: row)
         ])
@@ -1185,7 +1185,7 @@ fn verilog_target_model_for(row: v2.std.node.Node, spellings: std.types.Map<v2.s
     binding_spellings: spellings,
     token_class_emit_transforms: verilog_emit_layout_transforms(),
     authority_source_text: "",
-    runtime_row: target_emit_host_runtime_row_unconfigured,
+    runtime_row: v2.std.host_transport.target_emit_host_runtime_row_unconfigured,
     produced_decl_support: v2.std.compilers.target_model.ProducedDeclUnwired
   }
 }
@@ -1196,7 +1196,7 @@ type VerilogEmission
 
 fn verilog_emit_module(module_node: v2.std.node.Node, spellings: std.types.Map<v2.std.node.Symbol, String>) -> VerilogEmission {
   match verilog_relation_row_for(lhs: ^verilog_production_ansi_module_decl, emitted: module_node) {
-    Holds { value: row } =>
+    v2.std.witness.Holds { value: row } =>
       match v2.compiler.target_serialize.target_serialize_derived_row_bounded(
         remaining: 4096,
         target: verilog_target_model_for(row: row, spellings: spellings),
@@ -1205,7 +1205,7 @@ fn verilog_emit_module(module_node: v2.std.node.Node, spellings: std.types.Map<v
         v2.std.diagnostic.Accepted { value: text, diagnostics: _ } => VerilogEmitted { source: v2.std.compilers.target_model.render_target_text(t: text) }
         v2.std.diagnostic.Rejected { diagnostics: d } => VerilogEmissionRefused { reason: v2.std.diagnostic.diagnostics_fatal_reason(d: d) }
       }
-    Violates { diagnostic: d } => VerilogEmissionRefused { reason: d.reason }
+    v2.std.witness.Violates { diagnostic: d } => VerilogEmissionRefused { reason: d.reason }
   }
 }
 
