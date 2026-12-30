@@ -21091,6 +21091,33 @@ crate::v1_compiler_infer_types::resolve_type_variables_from_template(t.clone(), 
                 span.clone(),
             );
             let eq_wall_diags = eq_admission.diags.clone();
+            let operand_bool_diags = match op.clone() {
+                crate::std_syntax::BinOp::And => v1_rt::concat(
+                    condition_obligation_diags(
+                        "left operand of &&".to_string(),
+                        left_typed.clone(),
+                        scope.clone(),
+                    ),
+                    condition_obligation_diags(
+                        "right operand of &&".to_string(),
+                        right_typed.clone(),
+                        scope.clone(),
+                    ),
+                ),
+                crate::std_syntax::BinOp::Or => v1_rt::concat(
+                    condition_obligation_diags(
+                        "left operand of ||".to_string(),
+                        left_typed.clone(),
+                        scope.clone(),
+                    ),
+                    condition_obligation_diags(
+                        "right operand of ||".to_string(),
+                        right_typed.clone(),
+                        scope.clone(),
+                    ),
+                ),
+                _ => Rc::new(vec![]),
+            };
             let refinement_diags = match crate::v1_compiler_infer_types::arithmetic_requirement(op.clone()) {
     std::option::Option::None => Rc::new(vec![]),
     Some(req) => match crate::v1_compiler_infer_types::arithmetic_carrier_selection(req.clone(), crate::v1_compiler_infer_types::resolved_type(left_typed.clone()), Some(crate::v1_compiler_infer_types::resolved_type(right_typed.clone())), scope.type_env.source_indices.clone(), scope.type_env.clone()).as_deref().cloned() {
@@ -21188,8 +21215,8 @@ crate::v1_compiler_infer_types::resolve_type_variables_from_template(t.clone(), 
                     left_emissions.clone(),
                     right_emissions.clone(),
                     infer_emissions_of_diagnostics(v1_rt::concat(
-                        eq_wall_diags.clone(),
-                        refinement_diags.clone(),
+                        v1_rt::concat(eq_wall_diags.clone(), refinement_diags.clone()),
+                        operand_bool_diags.clone(),
                     )),
                 ])),
             })
@@ -21211,7 +21238,7 @@ crate::v1_compiler_infer_types::resolve_type_variables_from_template(t.clone(), 
                 }
             };
             let neg_diags = match op.clone() {
-    crate::v1_std_core::UnaryOpKind::Not => Rc::new(vec![]),
+    crate::v1_std_core::UnaryOpKind::Not => condition_obligation_diags("operand of !".to_string(), operand_typed.clone(), scope.clone()),
     crate::v1_std_core::UnaryOpKind::Neg => match crate::v1_compiler_infer_types::unary_arithmetic_requirement(op.clone()) {
     std::option::Option::None => Rc::new(vec![]),
     Some(requirement) => match crate::v1_compiler_infer_types::arithmetic_carrier_selection(requirement.clone(), crate::v1_compiler_infer_types::resolved_type(operand_typed.clone()), std::option::Option::None, scope.type_env.source_indices.clone(), scope.type_env.clone()).as_deref().cloned() {
