@@ -213,12 +213,16 @@ test fn witness_only_the_administrator_edge_job_selects_the_deploy_slot() -> Boo
     std.optional.Present { value: ji } => match v2.std.diagnostic.outcome_accepted_value(gunbc.fleet.fleet_converge_workflow.fleet_converge_dashboard_deploy_job()) {
       std.optional.Present { value: jd } =>
         let install = runs_on_text(spec: ji.runner)
-        host_pinned != ""
-          && !string_contains(s: host_pinned, pattern: gunbc.ci.deploy_slot_tenancy.deploy_slot_runner_group_name as String)
-          && runs_on_text(spec: jd.runner) == host_pinned
-          && string_contains(s: install, pattern: "github.event.inputs.host == 'srv1'")
-          && string_contains(s: install, pattern: concat("\"", concat(gunbc.ci.deploy_slot_tenancy.deploy_slot_runner_group_name as String, "\"")))
-          && string_contains(s: install, pattern: "|| fromJSON(format('[\"self-hosted\",\"linux\",\"arm64\",\"{0}\"]', github.event.inputs.host))")
+        let dash = runs_on_text(spec: jd.runner)
+        let expected_head = "${{ github.event.inputs.host == 'host-dc8318' && fromJSON('[\"self-hosted\",\"linux\",\"arm64\",\"srv1\",\"gunbc-deploy\"]') || "
+        dash != ""
+          && string_length(s: dash) > 7
+          && starts_with(s: dash, prefix: "${{ ")
+          && ends_with(s: dash, suffix: " }}")
+          && host_pinned != ""
+          && dash == host_pinned
+          && !string_contains(s: host_pinned, pattern: "gunbc-deploy")
+          && install == concat(expected_head, substring(s: dash, start: 4, end: string_length(s: dash) - 3), " }}")
       std.optional.Absent => false
     }
     std.optional.Absent => false
