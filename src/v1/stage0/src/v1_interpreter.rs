@@ -1835,9 +1835,7 @@ pub enum InterpError {
         cpu_ms: u64,
         budget_ms: u64,
     },
-    /// The whole-receipt wall budget (falsifier wet/silent-pick lane). Genuinely wall:
-    /// emit+cargo subprocess I/O counts against it, which is why it cannot share the CPU
-    /// carrier above.
+    /// A wall interruption includes time waiting for emit and Cargo subprocesses.
     WitnessWallBudgetExceeded {
         wall_ms: u64,
         budget_ms: u64,
@@ -5433,6 +5431,24 @@ service pc.Probe {
     }
 
     #[test]
+    fn measuring_a_claim_preserves_the_callers_deadlines() {
+        use crate::cli_run::{run_claim_measured_at, ClaimOutcome};
+        let (_graph, ctx) = share_fixture_ctx();
+        let _outer = ctx.enter_evaluation_budget("outer", Some(60_000), Some(60_000));
+        let cpu = ctx.eval_deadline.get().expect("CPU deadline armed");
+        let wall = ctx
+            .witness_wall_deadline
+            .get()
+            .expect("wall deadline armed");
+        let entry = "fixture.claims.claim_first";
+        let (outcome, _) = run_claim_measured_at(&ctx, entry, entry);
+        assert_eq!(outcome, ClaimOutcome::Pass);
+        assert_eq!(ctx.eval_deadline.get(), Some(cpu));
+        assert_eq!(ctx.witness_wall_deadline.get(), Some(wall));
+        assert_eq!(ctx.budget_entry().as_deref(), Some("outer"));
+    }
+
+    #[test]
     fn two_claims_on_one_loaded_context_share_the_fill_and_neither_receipt_carries_it() {
         use super::{
             cross_claim_pure_memo_counts, cross_claim_pure_memo_serves, evaluator_steps,
@@ -6679,40 +6695,14 @@ pub struct InterpContext {
     // per context, on first use.
     wire_type_index:
         RefCell<Option<Rc<std::collections::BTreeMap<String, Vec<(String, Rc<Node>)>>>>>,
-    // Cooperative per-witness eval deadline (operator ruling 2026-08-17). THE REQUIRED FLOOR NO
-    // LONGER SUPPLIES ONE: since 2026-09-12 its claim loop passes `None` here for every claim and
-    // gates on `v2.workflow.required_floor` `claim_eval_step_budget_for_identity` instead, so the
-    // only caller that arms this clock is the fast lane, from its own ceiling. The mechanism is
-    // unchanged and is deliberately retained rather than deleted — it is the fast lane's wall.
-    // It must unwind from INSIDE eval as a typed error: witness evals run on in-process worker
-    // threads with no kill authority, so an outside wall-clock bound cannot terminate them (the
-    // Phase A governor lesson). Denominated in THREAD CPU TIME, not wall: the fast-lane rule
-    // targets the eval-wedge (a non-terminating eval burning a core), so a witness inflated by
-    // cold I/O or governor time-slicing must not be misclassified — "assuming the infra isn't
-    // the problem" is the CPU-vs-wall gap. Stored pair: (cpu_baseline_nanos, budget_ms).
+    // Cooperative CPU clock, with the baseline net of shared artifact work.
     eval_deadline: std::cell::Cell<Option<(u128, u64)>>,
     eval_deadline_stride: std::cell::Cell<u32>,
     /// Entry identity the armed budget belongs to, so the neutral `EvaluationBudgetExceeded`
     /// can name what crossed rather than leaving the caller to infer it.
     budget_entry: std::cell::RefCell<Option<String>>,
-    // Lane-level budget: when set, run_claim_measured_at re-arms the deadline per witness.
-    witness_eval_budget_ms: std::cell::Cell<Option<u64>>,
-    // Whole-receipt wall budget for Wet self-host receipts (emit+cargo subprocess I/O included).
-    witness_wall_budget_ms: std::cell::Cell<Option<u64>>,
-    // Kill-at-deadline arm for the wall budget (Finding 1, 2026-07-25):
-    // (start, budget_ms, shared-artifact fill wall nanos at arm time).
-    // Shell waits poll this and SIGKILL the process group at the ceiling; the completion-side
-    // `wall_budget_completion_outcome` remains a backstop for non-subprocess spend. Without it
-    // the refusal fires only after the overrun is spent (707s on a 600s budget; 21–34min
-    // receipts in the original finding).
-    //
-    // THE THIRD ELEMENT IS WHY THE ENFORCED FIGURE EQUALS THE REPORTED ONE. Shared-artifact fill
-    // is not the paying claim's marginal cost (operator ruling, 2026-08-27), and
-    // `required_floor_runner` already nets it out of the wall figure it REPORTS. The CPU deadline
-    // nets it too, through `budgeted_cpu_nanos`. This clock did not, so one question -- has this
-    // claim spent its wall budget -- had two answers, and the repo had already adjudicated which
-    // one is right. The fill nanos standing at arm time are captured here so every poll can
-    // subtract what accrued since, exactly as the CPU side's subtraction cancels its own baseline.
+    // Wall clock, limit, and shared fill at entry. Shell waits use the
+    // remaining marginal time when enforcing a process group deadline.
     witness_wall_deadline: std::cell::Cell<Option<(Instant, u64, u128)>>,
 }
 
@@ -7087,20 +7077,8 @@ impl InterpContext {
             eval_deadline: std::cell::Cell::new(None),
             eval_deadline_stride: std::cell::Cell::new(0),
             budget_entry: std::cell::RefCell::new(None),
-            witness_eval_budget_ms: std::cell::Cell::new(None),
-            witness_wall_budget_ms: std::cell::Cell::new(None),
             witness_wall_deadline: std::cell::Cell::new(None),
         }
-    }
-
-    pub fn arm_eval_deadline(&self, budget_ms: u64) {
-        self.eval_deadline
-            .set(Some((budgeted_cpu_nanos(), budget_ms)));
-        self.eval_deadline_stride.set(0);
-    }
-
-    pub fn clear_eval_deadline(&self) {
-        self.eval_deadline.set(None);
     }
 
     /// Milliseconds left on the armed CPU deadline, or `None` when none is armed.
@@ -7116,22 +7094,9 @@ impl InterpContext {
         self.budget_entry.borrow().clone()
     }
 
-    /// Enter a scoped evaluation budget that can only ever TIGHTEN what is already armed.
-    ///
-    /// The paired `arm_*` / `clear_*` calls compose wrongly, in the fail-open direction
-    /// (verified 2026-08-09): `arm_eval_deadline` sets its cell unconditionally with a FRESH
-    /// baseline, so a nested arm restarts the clock and grants the outer evaluation a new budget;
-    /// `clear_*` sets `None` rather than restoring, so an inner clear disarms an outer deadline.
-    /// Both silently.
-    ///
-    /// The guard fixes composition once: the effective limit is the smaller of what REMAINS on
-    /// the outer deadline and what this scope requests (remaining, not declared — equal declared
-    /// limits armed at different instants have different time left, which decides which fires
-    /// first), and every exit path restores the displaced state because `Drop` runs on early
-    /// return and unwind. A leaked deadline is worse than an absent bound: its CPU baseline is
-    /// captured at arm time, so surviving into a later evaluation it measures against a baseline
-    /// already spent and refuses immediately — on `gunbc serve`, sharing one `InterpContext`
-    /// across requests, every subsequent request for the life of the process.
+    /// Clamp each requested limit to the time still available on its caller's
+    /// clock. An omitted clock keeps running. The guard restores the caller's
+    /// original baselines even on early return or unwind.
     pub fn enter_evaluation_budget(
         &self,
         entry: &str,
@@ -7176,30 +7141,6 @@ impl InterpContext {
             prior_stride,
             prior_entry,
         }
-    }
-
-    pub fn witness_eval_budget(&self) -> Option<u64> {
-        self.witness_eval_budget_ms.get()
-    }
-
-    pub fn set_witness_wall_budget(&self, budget_ms: Option<u64>) {
-        self.witness_wall_budget_ms.set(budget_ms);
-    }
-
-    pub fn witness_wall_budget(&self) -> Option<u64> {
-        self.witness_wall_budget_ms.get()
-    }
-
-    pub fn arm_wall_deadline(&self, budget_ms: u64) {
-        self.witness_wall_deadline.set(Some((
-            Instant::now(),
-            budget_ms,
-            crate::cli_run::shared_artifact_fill_wall_nanos(),
-        )));
-    }
-
-    pub fn clear_wall_deadline(&self) {
-        self.witness_wall_deadline.set(None);
     }
 
     /// Wall nanos this deadline has to answer for: everything since it was armed, less the
@@ -7249,13 +7190,9 @@ impl InterpContext {
         }
     }
 
-    /// Entry identity for a budget result. `arm_*` callers setting no entry (the witness lane,
-    /// which supplies the witness name in its own refusal) get an explicit placeholder, not an
-    /// empty string, so an unnamed entry is visibly unnamed rather than a read empty name.
+    /// Diagnostics still identify an unnamed evaluation if no entry was supplied.
     fn budget_entry_or_unnamed(&self) -> String {
-        self.budget_entry
-            .borrow()
-            .clone()
+        self.budget_entry()
             .unwrap_or_else(|| "<unnamed-evaluation>".to_string())
     }
 
@@ -8433,7 +8370,7 @@ fn in_flight_cross_claim_fill(raw_cpu_nanos: u128) -> Option<(String, u128)> {
 /// subtraction covers only sampling skew between the two reads.
 ///
 /// THE WALL DEADLINE NETS THE SAME FILL, BY ITS OWN BASELINE RATHER THAN THIS CLOCK.
-/// `arm_wall_deadline` captures `shared_artifact_fill_wall_nanos()` at arm time and
+/// `enter_evaluation_budget` captures `shared_artifact_fill_wall_nanos()` at arm time and
 /// `wall_deadline_marginal_nanos` subtracts the fill accrued since, so both enforced figures
 /// exclude the fill and neither is a function of which claim happened to pay it. Until
 /// gunbc#10748 the wall half was armed on a raw `Instant`, and this comment said so beside a
@@ -25759,9 +25696,7 @@ pub struct PerformanceReceipt {
     /// Wall-clock duration of the witness — the MEASUREMENT basis, and what every
     /// existing receipt column projects.
     pub wall_nanos: u128,
-    /// Thread-CPU duration of the witness — the ENFORCEMENT basis the fast-lane cap compares
-    /// against, in both the cooperative stride-poll (`EvalBudgetExceeded`) and the
-    /// completion-side backstop (`BudgetKind::Cpu`).
+    /// Thread CPU time spent evaluating the claim, excluding shared fills.
     pub cpu_nanos: u128,
     /// Evaluator steps taken by this witness, marginal of stored shared-artifact fills — the
     /// same netting rule `cpu_nanos` carries, so the two quantities describe the same window.
@@ -27604,11 +27539,6 @@ mod wall_deadline_kill_tests {
         InterpContext::new(&graph, Rc::new(HashMap::new()), ExecutionMode::Wet)
     }
 
-    /// REGRESSION CONTROL ON EXISTING BEHAVIOR, not new coverage. Against the paired
-    /// `arm_eval_deadline` / `clear_eval_deadline` calls this replaces, the second assertion
-    /// fails: `arm_*` overwrites with a fresh baseline, so an inner scope asking for a LONGER
-    /// limit extends its caller's bound. Asserting only the tightening direction would pass
-    /// against that and prove nothing.
     #[test]
     fn nested_budget_scope_can_only_tighten() {
         let ctx = wet_ctx();
@@ -27632,32 +27562,6 @@ mod wall_deadline_kill_tests {
                 "a looser inner scope must NOT extend the outer bound: {inner}"
             );
         }
-    }
-
-    /// PINS THE DEFECT THE GUARD EXISTS FOR, so `nested_budget_scope_can_only_tighten` is not
-    /// decoration. The raw paired calls, directly: a nested `arm_eval_deadline` with a LOOSER
-    /// limit replaces the tighter outer bound, and a nested `clear_eval_deadline` disarms it.
-    /// Both fail-open, both silent. If either assertion flips, the raw calls have been fixed
-    /// and the guard's tightening can be re-examined; until then callers must not use them
-    /// directly around a nestable evaluation.
-    #[test]
-    fn raw_arm_and_clear_compose_fail_open() {
-        let ctx = wet_ctx();
-
-        ctx.arm_eval_deadline(50);
-        ctx.arm_eval_deadline(5_000);
-        let after_looser_arm = ctx.eval_deadline_remaining_ms().expect("armed");
-        assert!(
-            after_looser_arm > 50,
-            "raw arm was expected to EXTEND the outer bound (the defect); got {after_looser_arm}"
-        );
-
-        ctx.arm_eval_deadline(50);
-        ctx.clear_eval_deadline();
-        assert!(
-            ctx.eval_deadline_remaining_ms().is_none(),
-            "raw clear was expected to disarm rather than restore (the defect)"
-        );
     }
 
     /// The poisoning case. `gunbc serve` shares one `InterpContext` across requests and the CPU
@@ -27702,7 +27606,7 @@ mod wall_deadline_kill_tests {
     #[test]
     fn wall_deadline_charges_marginal_wall_and_still_refuses_without_a_fill() {
         let ctx = wet_ctx();
-        ctx.arm_wall_deadline(5);
+        let _scope = ctx.enter_evaluation_budget("with-fill", None, Some(5));
         std::thread::sleep(std::time::Duration::from_millis(25));
 
         crate::cli_run::record_shared_artifact_fill_wall(50_000_000);
@@ -27717,7 +27621,7 @@ mod wall_deadline_kill_tests {
         );
 
         let bare = wet_ctx();
-        bare.arm_wall_deadline(5);
+        let _bare_scope = bare.enter_evaluation_budget("without-fill", None, Some(5));
         std::thread::sleep(std::time::Duration::from_millis(25));
         assert!(
             bare.wall_deadline_exceeded_error().is_some(),
@@ -27804,7 +27708,7 @@ mod wall_deadline_kill_tests {
                 .expect("int")
         }
         let armed = wet_ctx();
-        armed.arm_wall_deadline(60_000);
+        let _scope = armed.enter_evaluation_budget("process-group", None, Some(60_000));
         let mut cmd = Command::new("sleep");
         cmd.arg("5");
         configure_shell_process_group_for_wall_kill(&mut cmd, &armed, None);
@@ -28868,7 +28772,7 @@ mod argv_arg_limit_test {
         // escaped holder of the stderr WRITE end delayed the refusal indefinitely. The refusal is
         // the same value either way: what this control fixes is that it ARRIVES.
         let ctx = argv_limit_test_context();
-        ctx.arm_wall_deadline(2000);
+        let _scope = ctx.enter_evaluation_budget("outer", None, Some(2000));
         let script = escaped_stream_holder_script(">&2");
         let mut cmd = OsCommand::new("/bin/sh");
         cmd.arg("-c")
@@ -29550,9 +29454,7 @@ mod evaluator_step_work_measure_tests {
             result.source_indices.clone(),
             ExecutionMode::Hermetic,
         );
-        if let Some(ms) = budget {
-            ctx.arm_eval_deadline(ms);
-        }
+        let _scope = ctx.enter_evaluation_budget(module, budget, None);
         let before = evaluator_steps();
         let value = run_in_context_with_args(&ctx, &format!("fixture.{module}.total"), &[])
             .expect("fixture must evaluate");
