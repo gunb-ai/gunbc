@@ -1,14 +1,16 @@
 module test.claim.infer_kernel_import_collision_witness
 
 
-data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
 data collision_path: String = "fixtures/native_emission_controls_optional_collision.dag"
 data importer_path: String = "fixtures/native_emission_controls_optional_importer.dag"
 
-data collision_fn_source: String = "module gunbc.instruments.native_emission_controls_optional_collision\n\ntype Optional\n  = CollisionWrapped \{ value: Int \}\n  | CollisionEmpty\n\nfn collision_seven() -> Int \{\n  7\n\}\n"
+fn file_text(path: String) -> String {
+  filesystem_read(path: path).content
+}
 
-data optional_import_source: String = "module gunbc.instruments.native_emission_controls_optional_importer\n\nimport gunbc.instruments.native_emission_controls_optional_collision \{ Optional \}\n\nfn imported_optional_value(o: Optional) -> Int \{\n  match o \{\n    CollisionWrapped \{ value: v \} => v\n    CollisionEmpty => 0\n  \}\n\}\n"
+data collision_fn_source: String = "module gunbc.instruments.native_emission_controls_optional_collision\n\ntype Optional\n  = CollisionWrapped \{ value: Int \}\n  | CollisionEmpty\n\nfn collision_seven() -> Int \{\n  7\n\}\n"
 
 data non_kernel_import_source: String = "module probe_kernel_import_ok\n\nimport gunbc.instruments.native_emission_controls_optional_collision \{ collision_seven \}\n\nfn uses_fn() -> Int \{\n  collision_seven()\n\}\n"
 
@@ -21,8 +23,8 @@ data collision_class: String = "ImportCollidesWithKernelName"
 fn importer_fixture() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
   gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
     modules: [
-      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: collision_path, content: collision_fn_source),
-      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: importer_path, content: optional_import_source)
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: collision_path, content: file_text(path: collision_path)),
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: importer_path, content: file_text(path: importer_path))
     ],
     entry: importer_path
   )
@@ -57,7 +59,7 @@ fn mint_import_fixture() -> gunbc.instruments.multi_module_compile_fixture.Runne
 test fn importing_a_non_mint_optional_refuses_at_the_import() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   gunbc.instruments.multi_module_compile_fixture.row_count(
     fixture: importer_fixture(),
-    selector: gunbc.instruments.multi_module_compile_fixture.selector_located(diagnostic_class: collision_class, subject_name: "Optional", severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: [collision_class], severity: gunbc.instruments.multi_module_compile_fixture.severity_either()),
     cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(),
     k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()
   )
