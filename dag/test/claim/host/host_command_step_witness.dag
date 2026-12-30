@@ -45,14 +45,14 @@ test fn a_replay_is_wrapped_in_timeout() -> Bool {
     == (extdeps.tools.gnu_coreutils.timeout_program().invocation as String)
 }
 
-test fn the_timeout_carries_its_bound_below_the_provisioning_wall() -> Bool {
+test fn the_timeout_bound_plus_kill_after_is_below_the_provisioning_wall() -> Bool {
   let wrapped = gunbc.host_command_binding.host_step_remote_command(step: gunbc.host_command_binding.ImageDigest, command: digest_command())
   let bound = extdeps.tools.gnu_coreutils.coreutils_duration_operand(d: gunbc.host_command_binding.host_step_remote_bound)
   let kill_after = extdeps.tools.gnu_coreutils.coreutils_duration_operand(d: gunbc.host_command_binding.host_step_remote_kill_after)
   carries_word(words: wrapped.arguments, word: bound)
     && carries_word(words: wrapped.arguments, word: kill_after)
-    && std.measure.second_count(s: gunbc.host_command_binding.host_step_remote_bound)
-      < std.measure.second_count(s: gunbc.fleet.fleet_known_hosts_anchor.fleet_leg_wall_deadline(kind: gunbc.fleet.fleet_known_hosts_anchor.ProvisioningLeg))
+    && gunbc.host_command_binding.host_step_remote_bound_seconds() + gunbc.host_command_binding.host_step_remote_kill_after_seconds()
+      < gunbc.host_command_binding.fleet_provisioning_leg_wall_seconds()
 }
 
 test fn the_unwrapped_digest_command_is_not_the_timeout_program() -> Bool {
@@ -71,4 +71,64 @@ test fn scratch_with_a_parent_lies_under_that_parent() -> Bool {
 test fn the_scratch_template_offers_the_unique_suffix() -> Bool {
   ends_with(s: (extdeps.provisioning.ubuntu_seeded_install_media_remaster.install_media_remaster_scratch_template(parent: std.optional.Absent) as String), suffix: "XXXXXXXX")
     && starts_with(s: (extdeps.provisioning.ubuntu_seeded_install_media_remaster.install_media_remaster_scratch_template(parent: std.optional.Present { value: "/srv/gunbc-site-pxe-edge/images/staging" as std.types.NonEmptyStr }) as String), prefix: "/srv/gunbc-site-pxe-edge/images/staging/gunbc-seeded-media.")
+}
+
+fn converged_with_exit(exit_code: Int) -> gunbc.typed_argv_exec.TypedArgvExecOutcome {
+  gunbc.typed_argv_exec.TypedArgvExecConverged {
+    result: extdeps.ssh.session.SshSessionExecResult {
+      exit_code: exit_code,
+      success: false,
+      stdout: "",
+      stderr: "",
+      overran: false,
+      wall_deadline_seconds: std.optional.Absent,
+    },
+  }
+}
+
+test fn a_long_step_answering_the_timeout_status_is_unanswered_with_the_bound() -> Bool {
+  match gunbc.host_command_binding.host_leg_of_fleet_argv(step: gunbc.host_command_binding.ImageDigest, outcome: converged_with_exit(exit_code: 124)) {
+    gunbc.host_command_binding.LegAnswered { exit_code: _, stdout: _, stderr: _ } => false
+    gunbc.host_command_binding.LegUnanswered { cause: c } =>
+      std.algebra.string_contains(s: c, pattern: "did not finish within the remote bound")
+        && std.algebra.string_contains(s: c, pattern: "780s")
+    gunbc.host_command_binding.LegNotDispatched { reason: _ } => false
+  }
+}
+
+test fn a_long_step_answering_the_kill_after_status_is_unanswered() -> Bool {
+  match gunbc.host_command_binding.host_leg_of_fleet_argv(step: gunbc.host_command_binding.Replay, outcome: converged_with_exit(exit_code: 137)) {
+    gunbc.host_command_binding.LegAnswered { exit_code: _, stdout: _, stderr: _ } => false
+    gunbc.host_command_binding.LegUnanswered { cause: _ } => true
+    gunbc.host_command_binding.LegNotDispatched { reason: _ } => false
+  }
+}
+
+test fn a_short_step_answering_124_keeps_the_command_own_exit() -> Bool {
+  match gunbc.host_command_binding.host_leg_of_fleet_argv(step: gunbc.host_command_binding.ShortRead, outcome: converged_with_exit(exit_code: 124)) {
+    gunbc.host_command_binding.LegAnswered { exit_code: c, stdout: _, stderr: _ } => c == 124
+    gunbc.host_command_binding.LegUnanswered { cause: _ } => false
+    gunbc.host_command_binding.LegNotDispatched { reason: _ } => false
+  }
+}
+
+test fn the_image_digest_plan_arms_the_provisioning_leg_and_wraps_the_command() -> Bool {
+  let plan = gunbc.host_command_binding.host_step_fleet_plan(step: gunbc.host_command_binding.ImageDigest, command: digest_command())
+  plan.kind == gunbc.fleet.fleet_known_hosts_anchor.ProvisioningLeg
+    && carries_word(words: plan.argv, word: "sha256sum")
+    && carries_word(words: plan.argv, word: extdeps.tools.gnu_coreutils.timeout_program().invocation as String)
+    && carries_word(words: plan.argv, word: extdeps.tools.gnu_coreutils.coreutils_duration_operand(d: gunbc.host_command_binding.host_step_remote_bound))
+}
+
+test fn the_short_read_plan_arms_the_probe_leg_and_passes_the_bare_command() -> Bool {
+  let plan = gunbc.host_command_binding.host_step_fleet_plan(step: gunbc.host_command_binding.ShortRead, command: digest_command())
+  plan.kind == gunbc.fleet.fleet_known_hosts_anchor.ProbeLeg
+    && carries_word(words: plan.argv, word: "sha256sum")
+    && !carries_word(words: plan.argv, word: extdeps.tools.gnu_coreutils.timeout_program().invocation as String)
+}
+
+test fn the_member_digest_plan_arms_the_provisioning_leg() -> Bool {
+  let plan = gunbc.host_command_binding.host_step_fleet_plan(step: gunbc.host_command_binding.ImageDigest, command: extdeps.crypto.hash.sha256sum_file_command(path: "/var/lib/gunbc/staging/gunbc-seeded-media.abc/kernel"))
+  plan.kind == gunbc.fleet.fleet_known_hosts_anchor.ProvisioningLeg
+    && carries_word(words: plan.argv, word: extdeps.tools.gnu_coreutils.timeout_program().invocation as String)
 }

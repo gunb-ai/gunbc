@@ -41,16 +41,16 @@ fn host_step_leg_kind(step: HostStep) -> gunbc.fleet.fleet_known_hosts_anchor.Fl
 }
 
 fn host_step_is_long(step: HostStep) -> Bool {
-  match step {
-    ShortRead => false
-    ImageDigest => true
-    Extract => true
-    Replay => true
+  match host_step_leg_kind(step: step) {
+    gunbc.fleet.fleet_known_hosts_anchor.ProvisioningLeg => true
+    _ => false
   }
 }
 
 data host_step_remote_bound: std.measure.Second = std.measure.second(count: 780)
 data host_step_remote_kill_after: std.measure.Second = std.measure.second(count: 30)
+data host_step_timeout_exit_status: Int = 124
+data host_step_timeout_kill_after_exit_status: Int = 137
 
 fn host_step_remote_command(step: HostStep, command: extdeps.exec.command.ArgvCommand) -> extdeps.exec.command.ArgvCommand {
   if host_step_is_long(step: step) {
@@ -60,12 +60,78 @@ fn host_step_remote_command(step: HostStep, command: extdeps.exec.command.ArgvCo
   }
 }
 
+type FleetLegPlan = FleetLegPlan { kind: gunbc.fleet.fleet_known_hosts_anchor.FleetLegKind, argv: std.types.List<String> }
+
+fn host_step_fleet_plan(step: HostStep, command: extdeps.exec.command.ArgvCommand) -> FleetLegPlan {
+  FleetLegPlan {
+    kind: host_step_leg_kind(step: step),
+    argv: extdeps.exec.command.argv_words(command: host_step_remote_command(step: step, command: command)),
+  }
+}
+
+fn host_step_kind_label(step: HostStep) -> String {
+  match step {
+    ShortRead => "short read"
+    ImageDigest => "image digest"
+    Extract => "extract"
+    Replay => "replay"
+  }
+}
+
+fn host_step_timeout_cause(step: HostStep) -> String {
+  concat(
+    "the ",
+    host_step_kind_label(step: step),
+    " step did not finish within the remote bound of ",
+    to_string(std.measure.second_count(s: host_step_remote_bound)),
+    "s and was killed after ",
+    to_string(std.measure.second_count(s: host_step_remote_kill_after)),
+    "s more",
+  )
+}
+
+fn host_step_timed_out_on(outcome: gunbc.typed_argv_exec.TypedArgvExecOutcome, step: HostStep) -> Bool {
+  match outcome {
+    gunbc.typed_argv_exec.TypedArgvExecConverged { result: r } =>
+      host_step_is_long(step: step)
+        && (r.exit_code == host_step_timeout_exit_status || r.exit_code == host_step_timeout_kill_after_exit_status)
+    _ => false
+  }
+}
+
+fn host_leg_of_fleet_argv(step: HostStep, outcome: gunbc.typed_argv_exec.TypedArgvExecOutcome) -> HostLeg {
+  if host_step_timed_out_on(outcome: outcome, step: step) {
+    LegUnanswered { cause: host_step_timeout_cause(step: step) }
+  } else {
+    host_leg_of_typed_argv(outcome: outcome)
+  }
+}
+
 fn host_run(host: CommandHost, step: HostStep, command: extdeps.exec.command.ArgvCommand) -> HostLeg {
   match host {
     LocalCommandHost => host_leg_of_local(outcome: gunbc.command_runner.run_shell_command_observe_outcome(command: command, transport: extdeps.exec.command.LocalExec))
     FleetSshCommandHost { target: t, context: c } =>
-      host_leg_of_typed_argv(outcome: gunbc.typed_argv_exec.typed_argv_exec_over_fleet_ssh(kind: host_step_leg_kind(step: step),target: t, context: c, argv: extdeps.exec.command.argv_words(command: host_step_remote_command(step: step, command: command))))
+      if host_step_is_long(step: step)
+        && std.measure.second_count(s: host_step_remote_bound) + std.measure.second_count(s: host_step_remote_kill_after)
+          >= std.measure.second_count(s: gunbc.fleet.fleet_known_hosts_anchor.fleet_leg_wall_deadline(kind: gunbc.fleet.fleet_known_hosts_anchor.ProvisioningLeg)) {
+        LegNotDispatched { reason: "the remote bound plus kill-after is not below the provisioning wall" }
+      } else {
+        let plan = host_step_fleet_plan(step: step, command: command)
+        host_leg_of_fleet_argv(step: step, outcome: gunbc.typed_argv_exec.typed_argv_exec_over_fleet_ssh(kind: plan.kind, target: t, context: c, argv: plan.argv))
+      }
   }
+}
+
+fn host_step_remote_bound_seconds() -> Int {
+  std.measure.second_count(s: host_step_remote_bound)
+}
+
+fn host_step_remote_kill_after_seconds() -> Int {
+  std.measure.second_count(s: host_step_remote_kill_after)
+}
+
+fn fleet_provisioning_leg_wall_seconds() -> Int {
+  std.measure.second_count(s: gunbc.fleet.fleet_known_hosts_anchor.fleet_leg_wall_deadline(kind: gunbc.fleet.fleet_known_hosts_anchor.ProvisioningLeg))
 }
 
 fn host_label(host: CommandHost) -> String {
