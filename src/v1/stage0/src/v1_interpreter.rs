@@ -5431,6 +5431,29 @@ service pc.Probe {
     }
 
     #[test]
+    fn shared_work_is_subtracted_independently_from_each_measurement() {
+        use super::{performance_receipt_from_witness, PerformanceReceipt};
+        let total = PerformanceReceipt {
+            wall_nanos: 18_001_000_000,
+            cpu_nanos: 45,
+            eval_steps: 77,
+        };
+        let fill = PerformanceReceipt {
+            wall_nanos: 18_000_000_000,
+            cpu_nanos: 39,
+            eval_steps: 25,
+        };
+        let receipt = performance_receipt_from_witness(&total, &fill);
+        assert_eq!(receipt.wall_nanos, 1_000_000);
+        assert_eq!(receipt.cpu_nanos, 6);
+        assert_eq!(receipt.eval_steps, 52);
+        assert_eq!(
+            performance_receipt_from_witness(&fill, &total),
+            PerformanceReceipt::default()
+        );
+    }
+
+    #[test]
     fn measuring_a_claim_preserves_the_callers_deadlines() {
         use crate::cli_run::{run_claim_measured_at, ClaimOutcome};
         let (_graph, ctx) = share_fixture_ctx();
@@ -25691,27 +25714,23 @@ fn memo_verify_enabled() -> bool {
     })
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct PerformanceReceipt {
-    /// Wall-clock duration of the witness — the MEASUREMENT basis, and what every
-    /// existing receipt column projects.
     pub wall_nanos: u128,
-    /// Thread CPU time spent evaluating the claim, excluding shared fills.
     pub cpu_nanos: u128,
-    /// Evaluator steps taken by this witness, marginal of stored shared-artifact fills — the
-    /// same netting rule `cpu_nanos` carries, so the two quantities describe the same window.
     pub eval_steps: u64,
 }
 
-pub fn performance_receipt_from_witness(
-    wall_nanos: u128,
-    cpu_nanos: u128,
-    eval_steps: u64,
+/// Charge a witness only for work outside shared fills. The enclosing window
+/// and the fill counters are sampled separately, so clamp each difference.
+pub(crate) fn performance_receipt_from_witness(
+    measured: &PerformanceReceipt,
+    fill: &PerformanceReceipt,
 ) -> PerformanceReceipt {
     PerformanceReceipt {
-        wall_nanos,
-        cpu_nanos,
-        eval_steps,
+        wall_nanos: measured.wall_nanos.saturating_sub(fill.wall_nanos),
+        cpu_nanos: measured.cpu_nanos.saturating_sub(fill.cpu_nanos),
+        eval_steps: measured.eval_steps.saturating_sub(fill.eval_steps),
     }
 }
 

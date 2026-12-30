@@ -8,7 +8,7 @@
 use super::*;
 use crate::v1_compiler_compile;
 use crate::v1_interpreter;
-use crate::v1_interpreter::Value;
+use crate::v1_interpreter::{PerformanceReceipt, Value};
 use im::HashMap;
 use std::rc::Rc;
 
@@ -91,7 +91,7 @@ pub(crate) fn run_claim_measured_at(
     ctx: &v1_interpreter::InterpContext,
     function: &str,
     designation: &str,
-) -> (ClaimOutcome, v1_interpreter::PerformanceReceipt) {
+) -> (ClaimOutcome, PerformanceReceipt) {
     // The enclosing evaluation scope owns both deadlines. Measuring a claim
     // must leave that scope intact for the next evaluation on the same context.
     let started = std::time::Instant::now();
@@ -113,11 +113,7 @@ pub(crate) fn run_claim_measured_at(
                         detail,
                         path,
                     },
-                    v1_interpreter::PerformanceReceipt {
-                        wall_nanos: 0,
-                        cpu_nanos: 0,
-                        eval_steps: 0,
-                    },
+                    PerformanceReceipt::default(),
                 );
             }
         }
@@ -128,35 +124,35 @@ pub(crate) fn run_claim_measured_at(
     drop(cache_namespace);
     // Report the marginal cost of the claim and the work it contributed to
     // shared artifacts separately. Both clocks and steps use the same split.
-    let measured_cpu_nanos = v1_interpreter::thread_cpu_nanos().saturating_sub(cpu_started_nanos);
-    let measured_wall_nanos = started.elapsed().as_nanos();
-    let fill_cpu_nanos = shared_artifact_fill_cpu_nanos().saturating_sub(fill_before_nanos);
-    let cpu_nanos = measured_cpu_nanos.saturating_sub(fill_cpu_nanos);
-    let fill_wall_nanos = shared_artifact_fill_wall_nanos().saturating_sub(fill_wall_before_nanos);
-    let wall_nanos = marginal_wall_nanos(measured_wall_nanos, fill_wall_nanos);
-    let measured_eval_steps = v1_interpreter::evaluator_steps().wrapping_sub(steps_started);
-    let fill_eval_steps =
-        v1_interpreter::shared_artifact_fill_eval_steps().wrapping_sub(fill_steps_before);
-    let eval_steps = measured_eval_steps.saturating_sub(fill_eval_steps);
-    if fill_cpu_nanos > 0 || fill_wall_nanos > 0 {
+    let measured = PerformanceReceipt {
+        cpu_nanos: v1_interpreter::thread_cpu_nanos().saturating_sub(cpu_started_nanos),
+        wall_nanos: started.elapsed().as_nanos(),
+        eval_steps: v1_interpreter::evaluator_steps().wrapping_sub(steps_started),
+    };
+    let fill = PerformanceReceipt {
+        cpu_nanos: shared_artifact_fill_cpu_nanos().saturating_sub(fill_before_nanos),
+        wall_nanos: shared_artifact_fill_wall_nanos().saturating_sub(fill_wall_before_nanos),
+        eval_steps: v1_interpreter::shared_artifact_fill_eval_steps()
+            .wrapping_sub(fill_steps_before),
+    };
+    let receipt = v1_interpreter::performance_receipt_from_witness(&measured, &fill);
+    if fill.cpu_nanos > 0 || fill.wall_nanos > 0 {
         eprintln!(
             "[floor-shared-fill] claim={function} marginal_cpu_ms={} fill_cpu_ms={} \
              measured_cpu_ms={} marginal_wall_ms={} fill_wall_ms={} measured_wall_ms={} \
              marginal_eval_steps={} fill_eval_steps={} measured_eval_steps={} \
              provenance=filled-shared-artifact triggered_by={function}",
-            cpu_nanos / 1_000_000,
-            fill_cpu_nanos / 1_000_000,
-            measured_cpu_nanos / 1_000_000,
-            wall_nanos / 1_000_000,
-            fill_wall_nanos / 1_000_000,
-            measured_wall_nanos / 1_000_000,
-            eval_steps,
-            fill_eval_steps,
-            measured_eval_steps,
+            receipt.cpu_nanos / 1_000_000,
+            fill.cpu_nanos / 1_000_000,
+            measured.cpu_nanos / 1_000_000,
+            receipt.wall_nanos / 1_000_000,
+            fill.wall_nanos / 1_000_000,
+            measured.wall_nanos / 1_000_000,
+            receipt.eval_steps,
+            fill.eval_steps,
+            measured.eval_steps,
         );
     }
-    let receipt =
-        v1_interpreter::performance_receipt_from_witness(wall_nanos, cpu_nanos, eval_steps);
     (outcome, receipt)
 }
 

@@ -1,0 +1,27 @@
+module gunbc.claim_host_seed_growth
+
+
+data witness_root_projection: gunbc.seed_growth.SeedGrowthJustification = gunbc.seed_growth.SeedGrowthJustification {
+  hand_authored_declarations: [
+    std.decl_ref.DeclarationRef { module_path: "v1_compiler.cli_run", decl_name: "witness_layer_roots", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "v1_compiler.cli_run", decl_name: "witness_layer_roots_from_source", field: std.decl_ref.WholeDeclaration }
+  ],
+  reason: "These two readers moved out of the deleted witness_gates module. The seed needs the candidate checkout's source roots before it can resolve an entry.",
+  owning_dissolution_lane: "v1-hand-queue-drain" as gunbc.roadmap.roadmap_model.RoadmapNodeId,
+  trigger: "Remove both when claim invocation and regeneration receive the candidate's declared layer roots at startup.",
+  current_boundary: "Parse only the witness_layer_roots list from gunbc.ci.ci_layer_roots with the existing front end. Retain the projected list for this process."
+}
+
+data claim_host_controls: gunbc.seed_growth.SeedGrowthJustification = gunbc.seed_growth.SeedGrowthJustification {
+  hand_authored_declarations: [
+    std.decl_ref.DeclarationRef { module_path: "v1_compiler.cli_run.witness_layer_roots_compile_clean_tests", decl_name: "assert_floor_readout", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "v1_compiler.cli_run.witness_layer_roots_compile_clean_tests", decl_name: "override_selects_the_policy_comparison_even_during_a_push", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "v1_compiler.v1_interpreter.cross_claim_memo_tests", decl_name: "measuring_a_claim_preserves_the_callers_deadlines", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "v1_compiler.v1_interpreter.cross_claim_memo_tests", decl_name: "shared_work_is_subtracted_independently_from_each_measurement", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "v1_compiler.cli_run", decl_name: "a_qualified_read_reaches_its_provider_with_or_without_path_data", field: std.decl_ref.WholeDeclaration }
+  ],
+  reason: "The tests inspect a seed interpreter's typed answers, its caller-owned clocks, its receipt counters and the exact source files its loader acquires. Each replaces a control for a retired host reader or verdict projection.",
+  owning_dissolution_lane: "v1-hand-queue-drain" as gunbc.roadmap.roadmap_model.RoadmapNodeId,
+  trigger: "Retire each control with the seed route it observes or when a claim can observe the same workflow answers, clock state, receipt or selected sources.",
+  current_boundary: "Test builds only. Workflow decisions come from v2.workflow.floor_diff_observe. The loader control checks the provider set and leaves effect classification to v2.lens.effect_reach."
+}
