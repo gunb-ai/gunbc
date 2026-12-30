@@ -523,7 +523,7 @@ fn network_install_store_withdrawal_refusal(
       gunbc.host.network_install.BindingWithdrawalUnverified {
         detail: join(
           [
-            "the edge named no install file under the served install paths, but the edge's reading of the served install tree did not answer, so the withdrawal is not verified",
+            "the edge named no install file under the served install paths and the serving table does not count the withdrawal as verified",
           ],
           "",
         ) as std.types.NonEmptyStr
@@ -543,41 +543,24 @@ fn network_install_store_withdrawal_refusal(
       gunbc.host.network_install.BindingWithdrawalUnverified {
         detail: join(["the edge refused the served install path ", path, " because it reads as ", kind], "") as std.types.NonEmptyStr
       }
-    gunbc.fleet.site_pxe_edge_converge.StaleInstallFilesFound { paths: paths, outcome: outcome, dirs: dirs } =>
-      let file_causes = match outcome {
-        gunbc.fleet.site_pxe_edge_converge.StaleRemoved => []
-        gunbc.fleet.site_pxe_edge_converge.StaleLeftObserveOnly => [
-          join(
-            [
-              "the edge left a stale install file in place: ",
-              join(
-                filter(paths, p => p != gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_blamed_install_dir(dirs: dirs)),
-                " ",
-              ),
-            ],
-            "",
-          ) as std.types.NonEmptyStr
-        ]
-        gunbc.fleet.site_pxe_edge_converge.StaleRemovalRefused { path: path, subject: subject, reason: reason } => [
-          join(["the edge refused to remove the ", subject as String, " ", path, ": ", reason], "") as std.types.NonEmptyStr
-        ]
-        gunbc.fleet.site_pxe_edge_converge.StaleRemovalUnobservable { path: path, subject: subject, reason: reason } => [
-          join(
-            ["the edge could not tell whether it removed the ", subject as String, " ", path, ": ", reason],
-            "",
-          ) as std.types.NonEmptyStr
-        ]
-      }
-      let dir_causes = match gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_install_dirs_cause(dirs: dirs) {
+    gunbc.fleet.site_pxe_edge_converge.StaleInstallFilesFound {
+      removed: _,
+      not_tried: _,
+      outcome: outcome,
+      dirs: dirs,
+    } =>
+      let causes = match gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_stale_file_cause(standing: standing) {
+        std.optional.Absent => []
+        std.optional.Present { value: cause } => [cause]
+      } + match gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_install_dirs_cause(dirs: dirs) {
         std.optional.Absent => []
         std.optional.Present { value: cause } => [cause]
       }
-      let causes = file_causes + dir_causes
       let refused = match outcome {
         gunbc.fleet.site_pxe_edge_converge.StaleLeftObserveOnly => true
         gunbc.fleet.site_pxe_edge_converge.StaleRemovalRefused { path: _, subject: _, reason: _ } => true
-        _ => match dirs {
-          gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeRemovalOutcome.RemovalRefused { path: _, subject: _, reason: _ } => true
+        _ => match dirs.outcome {
+          gunbc.fleet.site_pxe_edge_converge.RemovalRefused { path: _, subject: _, reason: _ } => true
           _ => false
         }
       }
@@ -585,15 +568,13 @@ fn network_install_store_withdrawal_refusal(
         gunbc.host.network_install.BindingWithdrawalUnverified {
           detail: join(
             [
-              "the edge reported the stale install file removed, but the edge's reading of the served install tree did not answer, so the withdrawal is not verified",
+              "the edge removed the stale install file of the client and the serving table does not count the withdrawal as verified",
             ],
             "",
           ) as std.types.NonEmptyStr
         }
       } else if refused {
-        gunbc.host.network_install.BindingWithdrawalRefused {
-          detail: join(causes, "; ") as std.types.NonEmptyStr
-        }
+        gunbc.host.network_install.BindingWithdrawalRefused { detail: join(causes, "; ") as std.types.NonEmptyStr }
       } else {
         gunbc.host.network_install.BindingWithdrawalUnverified { detail: join(causes, "; ") as std.types.NonEmptyStr }
       }
