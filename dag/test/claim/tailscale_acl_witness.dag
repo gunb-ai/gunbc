@@ -30,6 +30,22 @@ fn witness_the_sources_are_our_devices_and_not_people_a_device_is_shared_with() 
   map(std.algebra.list_flat_map(gunbc.tailscale_operator_acl.operator_tailscale_acl_policy.grants, g => g.src), x => extdeps.tailscale.acl.render_tailscale_acl_selector(s: x) as String) == ["autogroup:member", "autogroup:tagged"]
 }
 
+data every_device_grant_wire: String = "\"grants\": [{\"src\": [\"autogroup:member\", \"autogroup:tagged\"], \"dst\": [\"*\"], \"ip\": [\"*\"]}]"
+
+fn witness_the_emitted_policy_carries_exactly_the_one_open_grant() -> Bool {
+  let narrowed = extdeps.tailscale.acl.TailscaleGrant {
+    src: gunbc.tailscale_operator_acl.every_tailnet_device_grant().src,
+    dst: [extdeps.tailscale.acl.sel_wildcard()],
+    ip: [extdeps.tailscale.acl.sel_proto_port(spec: extdeps.tailscale.acl.ssh_tcp_port), extdeps.tailscale.acl.sel_proto_port(spec: "tcp:18081" as std.types.NonEmptyStr)],
+  }
+  let narrowed_text = extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "grants", value: extdeps.languages.json.emit.json_array(elements: [gunbc.tailscale_acl_emit.grant_json(g: narrowed)])),
+  ]))
+  string_contains(s: gunbc.tailscale_operator_acl.expected_tailscale_acl_json(), pattern: every_device_grant_wire)
+    && string_contains(s: narrowed_text, pattern: "tcp:18081")
+    && !string_contains(s: narrowed_text, pattern: every_device_grant_wire)
+}
+
 fn witness_ssh_principal_spine() -> Bool {
   extdeps.tailscale.acl.ssh_members_reach_ci_nonroot_only(policy: gunbc.tailscale_operator_acl.operator_tailscale_acl_policy)
     && extdeps.tailscale.acl.ssh_dashboard_reaches_ci_root_and_nonroot(policy: gunbc.tailscale_operator_acl.operator_tailscale_acl_policy)
@@ -44,6 +60,7 @@ test fn tailscale_acl_witnesses() -> Bool {
   extdeps.tailscale.acl.tailscale_grants_external_authority_holds()
     && witness_operator_policy_row_counts()
     && witness_every_tagged_device_opens_every_port_of_every_other()
+    && witness_the_emitted_policy_carries_exactly_the_one_open_grant()
     && witness_the_sources_are_our_devices_and_not_people_a_device_is_shared_with()
     && witness_ssh_principal_spine()
     && witness_dashboard_tag_not_ci_in_acl_model()

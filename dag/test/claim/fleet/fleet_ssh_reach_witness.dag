@@ -38,7 +38,7 @@ test fn a_grant_for_another_port_or_from_members_is_not_ssh_reach() -> Bool {
 }
 
 test fn a_wider_grant_widens_the_derived_machines() -> Bool {
-  reaching(grants: [extdeps.tailscale.acl.every_tailnet_device_grant()]) == ["hub", "leaf", "other"]
+  reaching(grants: [gunbc.tailscale_operator_acl.every_tailnet_device_grant()]) == ["hub", "leaf", "other"]
 }
 
 fn real_reaches(grants: std.types.List<extdeps.tailscale.acl.TailscaleGrant>, from: product.host_identity.HostIdentity, to: product.host_identity.HostIdentity) -> Bool {
@@ -62,8 +62,8 @@ test fn ssh_work_runs_on_any_runner_and_a_machine_with_none_is_not_one() -> Bool
   let ruled_zero = gunbc.fleet.fleet_host_identity.operator_host_c7e1f9
   let reach = gunbc.fleet.fleet_ssh_reach.fleet_ssh_reach_hosts()
   any(reach, h => h == ruled_zero)
-    && !any(gunbc.fleet.fleet_converge_executor.machines_with_runners(), h => h == ruled_zero)
-    && all(gunbc.fleet.fleet_converge_executor.machines_with_runners(), r => any(reach, h => h == r))
+    && !any(gunbc.fleet.fleet_runner_connectivity.machines_with_runners(), h => h == ruled_zero)
+    && all(gunbc.fleet.fleet_runner_connectivity.machines_with_runners(), r => any(reach, h => h == r))
     && gunbc.fleet.fleet_converge_executor.executor_placement(needs: [gunbc.fleet.fleet_converge_executor.FleetSshReach]) == gunbc.fleet.fleet_converge_executor.AnyFleetRunner
 }
 
