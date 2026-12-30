@@ -47,15 +47,12 @@ fn binding() -> gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeInstallBinding? {
 fn served_files(b: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeInstallBinding) -> std.types.List<gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeFile> {
   match test.claim.fleet.site_pxe_edge_converge_witness.x86_roster(macs: [served_mac]) {
     std.optional.Absent => []
-    std.optional.Present { value: r } => match test.claim.fleet.site_pxe_edge_converge_witness.x86_install() {
-      std.optional.Absent => []
-      std.optional.Present { value: ic } =>
-        if test.claim.fleet.site_pxe_edge_converge_witness.admitted(st: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_install_standing(binding: b, roster: r, install: ic, image: test.claim.fleet.site_pxe_edge_converge_witness.servable_image(), edge: std.optional.Present { value: test.claim.fleet.site_pxe_edge_converge_witness.edge_server })) {
-          test.claim.fleet.site_pxe_edge_converge_witness.install_files_of(b: b, image: test.claim.fleet.site_pxe_edge_converge_witness.servable_image())
-        } else {
-          []
-        }
-    }
+    std.optional.Present { value: r } =>
+      if test.claim.fleet.site_pxe_edge_converge_witness.admitted(st: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_install_standing(binding: b, roster: r, install: test.claim.fleet.site_pxe_edge_converge_witness.x86_install(), image: test.claim.fleet.site_pxe_edge_converge_witness.servable_image(), edge: std.optional.Present { value: test.claim.fleet.site_pxe_edge_converge_witness.edge_server })) {
+        test.claim.fleet.site_pxe_edge_converge_witness.install_files_of(b: b, image: test.claim.fleet.site_pxe_edge_converge_witness.servable_image())
+      } else {
+        []
+      }
   }
 }
 
@@ -102,13 +99,6 @@ fn has_line(text: String, line: String) -> Bool {
   any(content_lines(text), l => l == line)
 }
 
-fn meta_is_only_the_instance_line(text: String) -> Bool {
-  match std.algebra.list_at_optional(xs: content_lines(text), index: 0) {
-    std.optional.Absent => false
-    std.optional.Present { value: only } => count(content_lines(text)) == 1 && only == expected_instance_line
-  }
-}
-
 test fn the_admitted_user_data_file_sits_at_the_mac_seed_path() -> Bool {
   with_served_files(files => match file_with_suffix(files: files, suffix: "/user-data") {
     std.optional.Absent => false
@@ -116,12 +106,16 @@ test fn the_admitted_user_data_file_sits_at_the_mac_seed_path() -> Bool {
   })
 }
 
+fn account_names_exact(block: String, names: std.types.List<String>) -> Bool {
+  all(names, n => any(content_lines(block), l => std.algebra.trim(s: l) == n))
+}
+
 test fn the_account_user_carries_its_name_lock_and_every_fleet_key() -> Bool {
   with_served_files(files => match file_with_suffix(files: files, suffix: "/user-data") {
     std.optional.Absent => false
     std.optional.Present { value: f } => match between(text: f.content, start: "name:", end: "sudo:") {
       std.optional.Absent => false
-      std.optional.Present { value: account } => contains_all(text: account, lines: install_account_names())
+      std.optional.Present { value: account } => account_names_exact(block: account, names: install_account_names())
         && std.algebra.string_contains(s: account, pattern: "lock_passwd: true")
         && contains_all(text: account, lines: fleet_key_lines())
     }
@@ -144,7 +138,7 @@ test fn the_meta_data_file_sits_at_its_path_and_carries_only_the_instance_id() -
   with_served_files(files => match file_with_suffix(files: files, suffix: "/meta-data") {
     std.optional.Absent => false
     std.optional.Present { value: f } => (f.path as String) == concat(expected_seed_dir, "/meta-data")
-      && meta_is_only_the_instance_line(text: f.content)
+      && f.content == concat(expected_instance_line, "\n")
   })
 }
 
