@@ -909,8 +909,7 @@ test fn w_the_executed_reset_route_consumes_the_current_release_identity() -> Bo
     v2.std.witness_evaluation.WitnessReturned { value: std.process.ExitSuccess, route: _, state: Present { value: w } } =>
       match std.list.first_where(xs: w.fs.files, keep: fn(f) { f.path == "/home/runner/work/gunbc/gunbc/target/host-reset-return.txt" }) {
         Present { value: receipt } =>
-          std.algebra.string_contains(s: receipt.content, pattern: " consumed=0.45.3")
-            && !std.algebra.string_contains(s: receipt.content, pattern: " consumed=0.32")
+          std.algebra.string_contains(s: receipt.content, pattern: " consumed=".concat(extdeps.bmc.megarac.megarac_firmware_0_45_reported.raw_version as String).concat("\n"))
         Absent => false
       }
     _ => false

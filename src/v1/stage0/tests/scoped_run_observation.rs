@@ -158,10 +158,16 @@ fn a_run_whose_entry_does_not_resolve_still_reports_its_pre_entry_receipt() {
     std::fs::remove_dir_all(root).unwrap();
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert_eq!(output.status.code(), Some(1), "{stderr}");
-    assert!(
-        stderr.contains("[pre-entry] phase=closure_load "),
-        "{stderr}"
-    );
+    for phase in ["closure_load", "closure_resolve", "closure_typecheck"] {
+        let prefix = format!("[pre-entry] phase={phase} ");
+        let mut rows = stderr.lines().filter(|row| row.starts_with(&prefix));
+        assert!(
+            rows.next()
+                .is_some_and(|row| row.ends_with(" scale=closure"))
+                && rows.next().is_none(),
+            "{phase} should have one closure measurement in {stderr}"
+        );
+    }
     assert!(stderr.contains(" closure_files=refused "), "{stderr}");
 }
 
@@ -355,10 +361,7 @@ fn prepare_verifies_the_programs_the_installed_binary_will_run_without_calling_t
         !stderr(&first).contains("phase=resolve_entry_graph_inclusive"),
         "{first:?}"
     );
-    assert!(
-        !stderr(&first).contains("phase=closure_typecheck"),
-        "{first:?}"
-    );
+    assert!(!stderr(&first).contains("phase=closure_"), "{first:?}");
     let second = run(&other, "second_failure");
     assert_eq!(second.status.code(), Some(9), "{second:?}");
     assert!(

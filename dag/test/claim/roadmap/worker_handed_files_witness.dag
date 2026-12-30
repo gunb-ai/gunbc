@@ -1,0 +1,557 @@
+module test.claim.roadmap.worker_handed_files_witness
+
+
+fn credential_names(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> std.types.List<String> {
+  map(gunbc.roadmap.dispatch_worker_unit_confinement.dispatch_worker_credentials(instance: instance), c =>
+    gunbc.roadmap.dispatch_worker_unit_confinement.dispatch_worker_credstore_name_of(identifier: c.identifier, instance_id: instance.instance_id) as String
+  )
+}
+
+fn credential_listing(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> String {
+  join(credential_names(instance: instance), "\n")
+}
+
+fn remote_build_credstore_name(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> String {
+  gunbc.roadmap.dispatch_worker_unit_confinement.dispatch_worker_credstore_name_of(
+    identifier: gunbc.harness.harness_operator_credential.operator_remote_build_credential_file.identifier,
+    instance_id: instance.instance_id,
+  ) as String
+}
+
+fn stored_except_remote_build(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> std.types.List<String> {
+  filter(credential_names(instance: instance), n => n != remote_build_credstore_name(instance: instance))
+}
+
+fn listed_except_remote_build(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> String {
+  join(stored_except_remote_build(instance: instance), "\n")
+}
+
+fn store_directory() -> String {
+  extdeps.systemd.unit_file.systemd_system_credstore_directory as String
+}
+
+fn store_path(identifier: std.types.NonEmptyStr, instance_id: std.types.NonEmptyStr) -> String {
+  join([store_directory(), "/", identifier as String, "-", instance_id as String], "")
+}
+
+fn owner_home(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> String {
+  gunbc.fleet.fleet_posix_accounts.fleet_posix_home_directory(login: instance.directory_owner.user) as String
+}
+
+fn home_source(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, relative: std.types.NonEmptyStr) -> String {
+  join([owner_home(instance: instance), "/", relative as String], "")
+}
+
+fn unit_plan_named(unit: std.types.NonEmptyStr) -> gunbc.roadmap.dispatch_worker_unit_confinement.DispatchWorkerUnitPlan {
+  gunbc.roadmap.dispatch_worker_unit_confinement.DispatchWorkerUnitPlan {
+    systemd_run_program: "/usr/bin/systemd-run" as std.types.FilePath,
+    unit: unit,
+    node_id: "n",
+    attempt_key: "k",
+    working_directory: "/wt",
+    attempt_worktree: "/wt",
+    stdout_path: "/state/n/k/worker/worker-stdout.log",
+    stderr_path: "/state/n/k/worker/worker-stdout.log",
+    inner_argv: ["true"],
+    exit_hook: "true" as std.types.NonEmptyStr,
+  }
+}
+
+fn unit_plan() -> gunbc.roadmap.dispatch_worker_unit_confinement.DispatchWorkerUnitPlan {
+  unit_plan_named(unit: "gunbc-attempt-n-k.service" as std.types.NonEmptyStr)
+}
+
+fn identity_bindings(bindings: std.types.List<extdeps.systemd.systemd_run.SystemdSetenvBinding>) -> std.types.List<extdeps.systemd.systemd_run.SystemdSetenvBinding> {
+  filter(bindings, b => (b.name as String) == (gunbc.compute.remote_build_client_identity.remote_build_client_identity_file_variable as String))
+}
+
+fn handed_entry_at_home(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, relative: std.types.NonEmptyStr) -> std.types.List<gunbc.roadmap.dispatch_worker_unit_confinement.DispatchWorkerCredential> {
+  filter(
+    gunbc.roadmap.dispatch_worker_unit_confinement.dispatch_worker_credentials(instance: instance),
+    c => (c.custody_source as String) == home_source(instance: instance, relative: relative),
+  )
+}
+
+fn word_after(word: String, prefix: String) -> String {
+  if starts_with(s: word, prefix: prefix) {
+    substring(s: word, start: string_length(s: prefix), end: string_length(s: word))
+  } else {
+    ""
+  }
+}
+
+fn worker_start_words_for(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, plan: gunbc.roadmap.dispatch_worker_unit_confinement.DispatchWorkerUnitPlan) -> std.types.List<String> {
+  match gunbc.roadmap.attempt_system_unit_launch.attempt_system_unit_systemd_run_command(
+    instance: instance,
+    plan: plan,
+    granted: std.measure.kibibyte(count: 1),
+    user: gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_worker_user(instance: instance),
+  ) {
+    extdeps.systemd.systemd_run.SystemdRunCommandRefused { cause: _ } => []
+    extdeps.systemd.systemd_run.SystemdRunCommandReady { command } => extdeps.exec.command.argv_words(command: command)
+  }
+}
+
+fn worker_start_words(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> std.types.List<String> {
+  worker_start_words_for(instance: instance, plan: unit_plan())
+}
+
+test fn the_dedicated_worker_is_handed_the_three_operator_files_and_the_service_user_none() -> Bool {
+  let dedicated = test.claim.roadmap.dedicated_worker_probe.dedicated_worker_probe_instance()
+  let service_user = gunbc.roadmap.roadmap_dashboard_instance.srv1_lab_dashboard_instance()
+  let credentials = gunbc.roadmap.dispatch_worker_unit_confinement.dispatch_worker_credentials(instance: dedicated)
+  let identifiers = map(credentials, c => c.identifier as String)
+  let key = gunbc.harness.harness_operator_credential.operator_route_credential_file
+  let certificate = gunbc.harness.harness_operator_credential.operator_route_certificate_file
+  let remote_build = gunbc.harness.harness_operator_credential.operator_remote_build_credential_file
+  count(credentials) == 3
+    && count(identifiers) == 3
+    && count(filter(identifiers, i => i == key.identifier as String)) == 1
+    && count(filter(identifiers, i => i == certificate.identifier as String)) == 1
+    && count(filter(identifiers, i => i == remote_build.identifier as String)) == 1
+    && any(credentials, c => (c.identifier as String) == (key.identifier as String)
+      && (c.credstore_path as String) == store_path(identifier: key.identifier, instance_id: dedicated.instance_id)
+      && (c.custody_source as String) == home_source(instance: dedicated, relative: key.relative_path))
+    && any(credentials, c => (c.identifier as String) == (certificate.identifier as String)
+      && (c.credstore_path as String) == store_path(identifier: certificate.identifier, instance_id: dedicated.instance_id)
+      && (c.custody_source as String) == home_source(instance: dedicated, relative: certificate.relative_path))
+    && any(credentials, c => (c.identifier as String) == (remote_build.identifier as String)
+      && (c.credstore_path as String) == store_path(identifier: remote_build.identifier, instance_id: dedicated.instance_id)
+      && (c.custody_source as String) == home_source(instance: dedicated, relative: remote_build.relative_path))
+    && count(gunbc.roadmap.dispatch_worker_unit_confinement.dispatch_worker_credentials(instance: service_user)) == 0
+}
+
+test fn an_absent_handed_file_is_refused_by_name() -> Bool {
+  let dedicated = test.claim.roadmap.dedicated_worker_probe.dedicated_worker_probe_instance()
+  let credentials = gunbc.roadmap.dispatch_worker_unit_confinement.dispatch_worker_credentials(instance: dedicated)
+  let complete = gunbc.roadmap.dispatch_worker_unit_confinement.dispatch_worker_handed_files_refusal(
+    instance: dedicated,
+    credentials: credentials,
+    listing: credential_listing(instance: dedicated),
+  )
+  let gap = gunbc.roadmap.dispatch_worker_unit_confinement.dispatch_worker_handed_files_refusal(
+    instance: dedicated,
+    credentials: credentials,
+    listing: listed_except_remote_build(instance: dedicated),
+  )
+  match complete {
+    std.optional.Absent => true
+    std.optional.Present { value: _ } => false
+  }
+    && match gap {
+      std.optional.Absent => false
+      std.optional.Present { value: why } => std.algebra.string_contains(
+        s: why,
+        pattern: join([extdeps.systemd.unit_file.systemd_system_credstore_directory as String, "/", gunbc.harness.harness_operator_credential.operator_remote_build_credential_file.identifier as String, "-", dedicated.instance_id as String], ""),
+      )
+    }
+}
+
+test fn the_handed_check_asks_nothing_of_a_worker_with_no_handed_credential() -> Bool {
+  let service_user = gunbc.roadmap.roadmap_dashboard_instance.srv1_lab_dashboard_instance()
+  match gunbc.roadmap.attempt_system_unit_launch.attempt_worker_handed_files_refusal(instance: service_user) {
+    std.optional.Absent => true
+    std.optional.Present { value: _ } => false
+  }
+}
+
+test fn the_dedicated_unit_names_the_key_it_is_handed() -> Bool {
+  let dedicated = test.claim.roadmap.dedicated_worker_probe.dedicated_worker_probe_instance()
+  let plan = unit_plan()
+  let named = identity_bindings(gunbc.roadmap.attempt_system_unit_launch.attempt_system_unit_worker_environment(instance: dedicated, plan: plan))
+  match named.first() {
+    std.optional.Present { value: binding } =>
+      count(named) == 1
+        && (binding.value as String) == join(
+          [extdeps.systemd.unit_file.systemd_credentials_directory_root as String, "/", plan.unit as String, "/", gunbc.harness.harness_operator_credential.operator_remote_build_credential_file.identifier as String],
+          "",
+        )
+    std.optional.Absent => false
+  }
+}
+
+test fn a_service_user_unit_names_no_key_and_gains_no_word() -> Bool {
+  let service_user = gunbc.roadmap.roadmap_dashboard_instance.srv1_lab_dashboard_instance()
+  let plan = unit_plan()
+  let bindings = gunbc.roadmap.attempt_system_unit_launch.attempt_system_unit_worker_environment(instance: service_user, plan: plan)
+  let today = concat(
+    map(
+      gunbc.roadmap.dispatch_worker_unit_confinement.dispatch_worker_git_trust_environment(instance: service_user, attempt_worktree: plan.attempt_worktree),
+      g => extdeps.systemd.systemd_run.SystemdSetenvBinding { name: g.name, value: g.value },
+    ),
+    gunbc.host.user_session_runtime.user_session_unit_setenv(runtime_dir: gunbc.host.user_session_runtime.user_session_runtime_dir(uid: gunbc.roadmap.attempt_system_unit_launch.attempt_system_unit_lab_worker_uid)),
+  )
+  count(identity_bindings(bindings)) == 0 && bindings == today
+}
+
+test fn the_named_key_is_the_file_the_manager_hands() -> Bool {
+  let dedicated = test.claim.roadmap.dedicated_worker_probe.dedicated_worker_probe_instance()
+  let remote_build = gunbc.harness.harness_operator_credential.operator_remote_build_credential_file
+  let words = worker_start_words(instance: dedicated)
+  let setenv_prefix = "--setenv=GUNBC_REMOTE_BUILD_IDENTITY_FILE="
+  let credentials_prefix = "/run/credentials/"
+  let named = filter(words, w => starts_with(s: w, prefix: setenv_prefix))
+  let units = filter(words, w => starts_with(s: w, prefix: "--unit="))
+  let handed = handed_entry_at_home(instance: dedicated, relative: remote_build.relative_path)
+  match named.first() {
+    std.optional.Absent => false
+    std.optional.Present { value: binding_word } =>
+      count(named) == 1
+        && count(units) == 1
+        && count(handed) == 1
+        && match units.first() {
+          std.optional.Absent => false
+          std.optional.Present { value: unit_word } =>
+            match handed.first() {
+              std.optional.Absent => false
+              std.optional.Present { value: entry } =>
+                let path = word_after(word: binding_word, prefix: setenv_prefix)
+                let unit = word_after(word: unit_word, prefix: "--unit=")
+                starts_with(s: path, prefix: credentials_prefix)
+                  && any(words, w =>
+                    w == join(
+                      [
+                        "LoadCredential=",
+                        word_after(word: path, prefix: join([credentials_prefix, unit, "/"], "")),
+                        ":",
+                        entry.credstore_path as String,
+                      ],
+                      "",
+                    ))
+            }
+        }
+  }
+}
+
+
+data handed_files_realization: std.types.NonEmptyStr = "worker-handed-files-witness" as std.types.NonEmptyStr
+
+data handed_files_modeled_service: String = "Filesystem"
+
+fn handed_files_grant(service: String, verb: std.effect_grant.Verb) -> std.effect_grant.Grant {
+  std.effect_grant.Grant {
+    verb: verb
+    root: std.effect_grant.NamespacePosition { tree: std.effect_grant.ServiceOpTree { service: service }, path: [] }
+    binding: std.effect_grant.ModeledRealization { realization: handed_files_realization as String }
+    lifecycle: std.effect_grant.LifecycleByConstruction
+  }
+}
+
+fn handed_store_model(files: std.types.List<String>) -> gunbc.filesystem_model.ModeledFilesystem {
+  gunbc.filesystem_model.ModeledFilesystem {
+    directories: ["/", "/etc", store_directory()],
+    files: map(files, n => gunbc.filesystem_model.ModeledFile { path: join([store_directory(), "/", n], ""), content: "handed" }),
+    refused_reads: [],
+    stats: [],
+  }
+}
+
+fn handed_files_frame(files: std.types.List<String>, denied_listing: String) -> v2.std.witness_evaluation.WitnessEvaluationFrame<gunbc.filesystem_model.ModeledFilesystem> {
+  let listing = fn(state, call) {
+    match v2.std.operation_realization.operation_input_text(invocation: call.invocation, name: "path") {
+      Absent => v2.std.operation_realization.OperationHarnessFault { reason: "a filesystem list was dispatched without a path" as std.types.NonEmptyStr }
+      Present { value: path } => {
+        let resolved = gunbc.filesystem_model.fs_resolved(cwd: "/", path: path)
+        if resolved == denied_listing {
+          gunbc.filesystem_model.file_step(state: state, observation: gunbc.filesystem_model.failed_with(kind: extdeps.filesystem.filesystem_io.FilesystemPermissionDenied, message: concat("Permission denied: ", resolved)))
+        } else {
+          gunbc.filesystem_model.file_step(state: state, observation: gunbc.filesystem_model.fs_list(fs: state, path: resolved))
+        }
+      }
+    }
+  }
+  v2.std.witness_evaluation.WitnessEvaluationFrame {
+    envelope: std.effect_grant.Envelope {
+      frame: std.materialization_ladder.Frame { name: "worker-handed-files-witness", kind: std.materialization_ladder.SharedStateFrame }
+      grants: concat(
+        map([handed_files_modeled_service], s => handed_files_grant(service: s, verb: std.effect_grant.Read)),
+        map([handed_files_modeled_service], s => handed_files_grant(service: s, verb: std.effect_grant.Write)),
+      )
+    }
+    rest_fixtures: []
+    realization: Present { value: v2.std.operation_realization.OperationRealization {
+      identity: handed_files_realization,
+      initial: handed_store_model(files: files),
+      epoch: v2.std.operation_realization.virtual_clock_origin(),
+      bindings: concat(
+        filter(gunbc.filesystem_model.filesystem_bindings(get: fn(fs) { fs }, put: fn(_fs, next) { next }, cwd: fn(_fs) { "/" }), b => b.at.service != handed_files_modeled_service || b.at.operation != "List"),
+        [v2.std.operation_realization.OperationBinding { at: gunbc.filesystem_model.filesystem_operation(operation: "List"), handler: listing }],
+      ),
+      advance: fn(fs, now) { fs },
+    } }
+  }
+}
+
+fn handed_start_facts(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> gunbc.roadmap.attempt_system_unit_launch.AttemptSystemUnitStartFacts? {
+  match extdeps.systemd.systemd_service_unit_name(stem: gunbc.systemd_unit_names.dispatch_attempt_unit_stem(node_id: "n", attempt_key: "k")) {
+    extdeps.systemd.SystemdUnitNameStemEmpty => none
+    extdeps.systemd.SystemdUnitNameDisallowedCharacter { stem: _, character: _ } => none
+    extdeps.systemd.SystemdUnitNameOverlong { length: _ } => none
+    extdeps.systemd.SystemdUnitNameAdmitted { name } => std.optional.Present {
+      value: gunbc.roadmap.attempt_system_unit_launch.AttemptSystemUnitStartFacts {
+        unit: name,
+        node_id: "n",
+        attempt_key: "k",
+        user: gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_worker_user(instance: instance),
+        working_directory: instance.repo_root as String,
+        attempt_worktree: "/tmp/wt",
+        stdout_path: "/tmp/out",
+        stderr_path: "/tmp/err",
+        granted: std.measure.kibibyte(count: 1),
+        exit_hook: "true" as std.types.NonEmptyStr,
+        inner_argv: [instance.serve_binary as String],
+      },
+    }
+  }
+}
+
+fn dedicated_start_exit(files: std.types.List<String>, denied_listing: String) -> v2.std.witness_evaluation.WitnessEvaluation<std.process.ProcessExit, gunbc.filesystem_model.ModeledFilesystem> {
+  let dedicated = test.claim.roadmap.dedicated_worker_probe.dedicated_worker_probe_instance()
+  v2.std.witness_evaluation.evaluate_in_witness_frame(
+    frame: handed_files_frame(files: files, denied_listing: denied_listing),
+    subject: fn(_scope) {
+      match handed_start_facts(instance: dedicated) {
+        std.optional.Absent => std.process.exit_failure(reason: "the witness's own unit name is not admitted")
+        std.optional.Present { value: facts } =>
+          match gunbc.roadmap.attempt_system_unit_launch.attempt_system_unit_start_admitted(instance: dedicated, facts: facts) {
+            gunbc.roadmap.attempt_system_unit_launch.AttemptSystemUnitRefused { reason: _ } =>
+              std.process.exit_failure(reason: "the witness's own unit facts are not admitted")
+            gunbc.roadmap.attempt_system_unit_launch.AttemptSystemUnitAdmitted { unit: unit, facts: admitted } =>
+              gunbc.roadmap.attempt_system_unit_launch.attempt_system_unit_run_admitted_start(
+                instance: dedicated,
+                facts: admitted,
+                unit: unit,
+                verb: gunbc.roadmap.attempt_system_unit_launch.StartChecked,
+              )
+          }
+      }
+    },
+  )
+}
+
+data listed_store_directory: String = "/etc/credstore"
+
+data filesystem_io_operations_path: String = "dag/extdeps/filesystem/filesystem_io.dag"
+
+fn start_ran_no_unit(route: std.types.List<v2.std.operation_realization.DispatchRecord>) -> Bool {
+  count(route) == 1
+    && match route.first() {
+      std.optional.Absent => false
+      std.optional.Present { value: record } =>
+        (record.invocation.at.path == filesystem_io_operations_path)
+          && (record.invocation.at.service == handed_files_modeled_service)
+          && (record.invocation.at.operation == "List")
+          && match v2.std.operation_realization.operation_input_text(invocation: record.invocation, name: "path") {
+            std.optional.Present { value: dispatched } => dispatched == listed_store_directory
+            std.optional.Absent => false
+          }
+    }
+}
+
+test fn the_start_refuses_the_dedicated_worker_whose_handed_key_is_absent() -> Bool {
+  let dedicated = test.claim.roadmap.dedicated_worker_probe.dedicated_worker_probe_instance()
+  let missing = store_path(
+    identifier: gunbc.harness.harness_operator_credential.operator_remote_build_credential_file.identifier,
+    instance_id: dedicated.instance_id,
+  )
+  match dedicated_start_exit(files: stored_except_remote_build(instance: dedicated), denied_listing: "-") {
+    v2.std.witness_evaluation.WitnessReturned { value: exit, route: route } =>
+      start_ran_no_unit(route: route)
+        && match exit {
+          std.process.ExitFailure { code: _, reason: r } =>
+            std.algebra.string_contains(s: r, pattern: store_directory())
+              && std.algebra.string_contains(s: r, pattern: missing)
+              && all(stored_except_remote_build(instance: dedicated), n =>
+                !std.algebra.string_contains(s: r, pattern: join([store_directory(), "/", n], "")))
+          std.process.ExitSuccess => false
+        }
+    _ => false
+  }
+}
+
+test fn the_start_refuses_when_the_credential_store_cannot_be_listed() -> Bool {
+  let dedicated = test.claim.roadmap.dedicated_worker_probe.dedicated_worker_probe_instance()
+  match dedicated_start_exit(files: credential_names(instance: dedicated), denied_listing: store_directory()) {
+    v2.std.witness_evaluation.WitnessReturned { value: exit, route: route } =>
+      start_ran_no_unit(route: route)
+        && match exit {
+          std.process.ExitFailure { code: _, reason: r } =>
+            std.algebra.string_contains(s: r, pattern: "unreadable")
+              && std.algebra.string_contains(s: r, pattern: store_directory())
+              && !std.algebra.string_contains(s: r, pattern: remote_build_credstore_name(instance: dedicated))
+          std.process.ExitSuccess => false
+        }
+    _ => false
+  }
+}
+
+fn dedicated_handed_check_exit(files: std.types.List<String>, denied_listing: String) -> v2.std.witness_evaluation.WitnessEvaluation<std.optional.Optional<String>, gunbc.filesystem_model.ModeledFilesystem> {
+  let dedicated = test.claim.roadmap.dedicated_worker_probe.dedicated_worker_probe_instance()
+  v2.std.witness_evaluation.evaluate_in_witness_frame(
+    frame: handed_files_frame(files: files, denied_listing: denied_listing),
+    subject: fn(_scope) {
+      gunbc.roadmap.attempt_system_unit_launch.attempt_worker_handed_files_refusal(instance: dedicated)
+    },
+  )
+}
+
+test fn the_handed_check_lists_the_store_once_and_refuses_nothing() -> Bool {
+  let dedicated = test.claim.roadmap.dedicated_worker_probe.dedicated_worker_probe_instance()
+  match dedicated_handed_check_exit(files: credential_names(instance: dedicated), denied_listing: "-") {
+    v2.std.witness_evaluation.WitnessReturned { value: refusal, route: route } =>
+      start_ran_no_unit(route: route)
+        && match refusal {
+          std.optional.Absent => true
+          std.optional.Present { value: _ } => false
+        }
+    _ => false
+  }
+}
+
+data job_root_runtime_prefix: String = "/run/"
+
+data job_root_directory_prefix: String = "gunbc-job-"
+
+data job_root_setenv_prefix: String = "--setenv=GUNBC_REMOTE_BUILD_JOB_ROOT="
+
+data job_root_property_prefix: String = "RuntimeDirectory="
+
+fn runtime_directory_words(words: std.types.List<String>) -> std.types.List<String> {
+  filter(words, w => starts_with(s: w, prefix: job_root_property_prefix))
+}
+
+fn job_root_env_words(words: std.types.List<String>) -> std.types.List<String> {
+  filter(words, w => starts_with(s: w, prefix: job_root_setenv_prefix))
+}
+
+test fn the_dedicated_unit_names_the_runtime_folder_it_hands() -> Bool {
+  let dedicated = test.claim.roadmap.dedicated_worker_probe.dedicated_worker_probe_instance()
+  let words = worker_start_words(instance: dedicated)
+  let runtimes = runtime_directory_words(words: words)
+  let handed_words = job_root_env_words(words: words)
+  match match runtimes.first() {
+    std.optional.Present { value: r } => std.optional.Present { value: word_after(word: r, prefix: job_root_property_prefix) }
+    std.optional.Absent => std.optional.Absent
+  } {
+    std.optional.Absent => false
+    std.optional.Present { value: directory } =>
+      count(runtimes) == 1
+        && count(handed_words) == 1
+        && starts_with(s: directory, prefix: job_root_directory_prefix)
+        && job_root_suffix_is_sixteen_hex_characters(suffix: word_after(word: directory, prefix: job_root_directory_prefix))
+        && match handed_words.first() {
+          std.optional.Absent => false
+          std.optional.Present { value: h } =>
+            word_after(word: h, prefix: job_root_setenv_prefix) == join([job_root_runtime_prefix, directory], "")
+        }
+  }
+}
+
+test fn a_resumed_unit_gets_a_folder_of_its_own() -> Bool {
+  let dedicated = test.claim.roadmap.dedicated_worker_probe.dedicated_worker_probe_instance()
+  let base = unit_plan()
+  let first = gunbc.roadmap.session_unit_naming.session_unit_wire(node_id: base.node_id, attempt_key: base.attempt_key, ordinal: 0)
+  let second = gunbc.roadmap.session_unit_naming.session_unit_wire(node_id: base.node_id, attempt_key: base.attempt_key, ordinal: 2)
+  match first {
+    std.optional.Absent => false
+    std.optional.Present { value: first_unit } => match second {
+      std.optional.Absent => false
+      std.optional.Present { value: second_unit } =>
+        let first_words = worker_start_words_for(instance: dedicated, plan: unit_plan_named(unit: first_unit))
+        let second_words = worker_start_words_for(instance: dedicated, plan: unit_plan_named(unit: second_unit))
+        let first_runtimes = runtime_directory_words(words: first_words)
+        let second_runtimes = runtime_directory_words(words: second_words)
+        match match first_runtimes.first() {
+          std.optional.Present { value: r } => std.optional.Present { value: word_after(word: r, prefix: job_root_property_prefix) }
+          std.optional.Absent => std.optional.Absent
+        } {
+          std.optional.Absent => false
+          std.optional.Present { value: first_directory } => match match second_runtimes.first() {
+            std.optional.Present { value: r } => std.optional.Present { value: word_after(word: r, prefix: job_root_property_prefix) }
+            std.optional.Absent => std.optional.Absent
+          } {
+            std.optional.Absent => false
+            std.optional.Present { value: second_directory } =>
+              count(first_runtimes) == 1
+                && count(second_runtimes) == 1
+                && (first_unit as String) != (second_unit as String)
+                && first_directory != second_directory
+                && match job_root_env_words(words: first_words).first() {
+                  std.optional.Absent => false
+                  std.optional.Present { value: h } =>
+                    count(job_root_env_words(words: first_words)) == 1
+                      && word_after(word: h, prefix: job_root_setenv_prefix) == join([job_root_runtime_prefix, first_directory], "")
+                }
+                && match job_root_env_words(words: second_words).first() {
+                  std.optional.Absent => false
+                  std.optional.Present { value: h2 } =>
+                    count(job_root_env_words(words: second_words)) == 1
+                      && word_after(word: h2, prefix: job_root_setenv_prefix) == join([job_root_runtime_prefix, second_directory], "")
+                }
+          }
+        }
+    }
+  }
+}
+
+test fn a_service_user_unit_gains_no_runtime_folder_and_no_job_root_word() -> Bool {
+  let service_user = gunbc.roadmap.roadmap_dashboard_instance.srv1_lab_dashboard_instance()
+  let plan = unit_plan()
+  let words = worker_start_words(instance: service_user)
+  count(words) > 0
+    && count(runtime_directory_words(words: words)) == 0
+    && count(job_root_env_words(words: words)) == 0
+    && count(gunbc.roadmap.attempt_system_unit_launch.attempt_worker_job_root_property(instance: service_user, plan: plan)) == 0
+    && count(gunbc.roadmap.attempt_system_unit_launch.attempt_worker_job_root_binding(instance: service_user, plan: plan)) == 0
+}
+
+data job_root_child: String = "/ssh-job"
+
+test fn the_runtime_folder_leaves_room_for_the_control_socket() -> Bool {
+  let dedicated = test.claim.roadmap.dedicated_worker_probe.dedicated_worker_probe_instance()
+  let words = worker_start_words(instance: dedicated)
+  match match runtime_directory_words(words: words).first() {
+    std.optional.Present { value: r } => std.optional.Present { value: word_after(word: r, prefix: job_root_property_prefix) }
+    std.optional.Absent => std.optional.Absent
+  } {
+    std.optional.Absent => false
+    std.optional.Present { value: directory } =>
+      gunbc.fleet.fleet_known_hosts_anchor.fleet_ssh_multiplex_directory_fits(
+        path: gunbc.fleet.fleet_known_hosts_anchor.fleet_ssh_multiplex_directory_path_for(
+          runner_temp: join([job_root_runtime_prefix, directory, job_root_child], ""),
+        ),
+        multiplexing: gunbc.fleet.fleet_known_hosts_anchor.fleet_ssh_multiplexing,
+      )
+  }
+}
+
+fn job_root_hex_code(c: Int) -> Bool {
+  (c >= 48 && c <= 57) || (c >= 97 && c <= 102)
+}
+
+fn job_root_suffix_is_sixteen_hex_characters(suffix: String) -> Bool {
+  string_length(s: suffix) == 16 && all(suffix.chars(), c => job_root_hex_code(c: c))
+}
+
+data job_root_sibling_probe_id: std.types.NonEmptyStr = "srv1-lab-dedicated-probe-sibling" as std.types.NonEmptyStr
+
+test fn two_workers_sharing_a_unit_get_folders_of_their_own() -> Bool {
+  let plan = unit_plan()
+  let unit = plan.unit
+  let first = test.claim.roadmap.dedicated_worker_probe.dedicated_worker_probe_instance()
+  let second = test.claim.roadmap.dedicated_worker_probe.dedicated_worker_probe_instance_named(instance_id: job_root_sibling_probe_id)
+  match gunbc.roadmap.attempt_system_unit_launch.attempt_worker_job_root_directory(instance: first, unit: unit) {
+    std.optional.Absent => false
+    std.optional.Present { value: first_directory } =>
+      match gunbc.roadmap.attempt_system_unit_launch.attempt_worker_job_root_directory(instance: second, unit: unit) {
+        std.optional.Absent => false
+        std.optional.Present { value: second_directory } =>
+          (first.instance_id != second.instance_id)
+            && starts_with(s: first_directory, prefix: job_root_directory_prefix)
+            && starts_with(s: second_directory, prefix: job_root_directory_prefix)
+            && (first_directory != second_directory)
+            && job_root_suffix_is_sixteen_hex_characters(suffix: word_after(word: first_directory, prefix: job_root_directory_prefix))
+            && job_root_suffix_is_sixteen_hex_characters(suffix: word_after(word: second_directory, prefix: job_root_directory_prefix))
+      }
+  }
+}

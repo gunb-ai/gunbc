@@ -8,14 +8,14 @@
 //! `run_demand_acquire_seed_growth_justification`.
 
 use super::entry_resolve::{
-    new_multi_entry_index_acquired, EntryResolveRefusal, ReferenceSelectionTier, ResolveFailure,
+    build_import_adjacency, new_multi_entry_index_acquired, EntryResolveRefusal, ResolveFailure,
 };
 use super::format_error_node;
 use super::provider_acquire::{BatchFrontend, ParsedSource, ParsedSources};
 use super::source_layout_lookup::module_storage_relative;
 use super::{
-    extract_module_path, workspace_relative_repo_path, workspace_root, ImportResolutionFactRaw,
-    ModuleDeclarationFactRaw, ModuleGraphFactsLive, ModuleSourceIndex, MultiEntryIndex,
+    extract_module_path, workspace_relative_repo_path, workspace_root, ModuleSourceIndex,
+    MultiEntryIndex,
 };
 use crate::source_layout_seed_projection_generated::{
     layout_root_is_governed, LAYOUT_DEFAULT_TREE_DIRECTORY, LAYOUT_GOVERNED_ROOTS,
@@ -343,64 +343,34 @@ pub(super) struct ResolvedEntry {
     pub source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 }
 
-fn resolved_entry(
+pub(super) fn resolved_entry(
     sources: Vec<Rc<SourceFile>>,
     resolved: Rc<ResolvedPipelineResult>,
 ) -> Result<ResolvedEntry, EntryResolveRefusal> {
-    let graph = match resolved.graph.clone() {
-        Some(graph) => graph,
-        // No settled graph: a front-end failure (parse / resolve / occurrence). Reproduce the lossy
-        // parse / resolve refusal text. Rebuild the source-index map from the front-end's newline
-        // indices so locations still carry line:column even with no graph.
-        None => {
-            let source_indices = Rc::new(
-                resolved
-                    .newline_indices
-                    .iter()
-                    .map(|nl| (nl.file.clone(), nl.clone()))
-                    .collect::<HashMap<String, Rc<NewlineIndex>>>(),
-            );
-            return Err(EntryResolveRefusal::ClosureDiagnostics {
-                message: super::format_error_nodes(&resolved.diagnostics, &source_indices),
-            });
-        }
-    };
-    // The pipeline carries a `std` source-index map; the run contract carries an `im` map, as before.
-    let source_indices: Rc<HashMap<String, Rc<NewlineIndex>>> = Rc::new(
-        resolved
-            .source_indices
-            .iter()
-            .map(|(k, v)| (k.clone(), v.clone()))
-            .collect::<HashMap<String, Rc<NewlineIndex>>>(),
-    );
-    // Resolve / normalize / front-end errors: settled diagnostics that are errors but are NOT part of
-    // the typed graph (front-end + normalize diags live only on the pipeline result). The lossy core
-    // refused these with `is_error_diagnostic` BEFORE its typed stage -- reproduce that ordering.
-    let pre_typed: Vec<_> = pre_typecheck_errors(&resolved, &graph).collect();
-    if !pre_typed.is_empty() {
-        return Err(EntryResolveRefusal::ClosureDiagnostics {
-            message: pre_typed
-                .iter()
-                .map(|d| format_error_node(d, &source_indices))
-                .collect::<Vec<_>>()
-                .join("\n"),
-        });
-    }
-    // Typed stage: the interpreter-blocking typecheck diagnostics -- exactly the lossy typed branch
-    // (filter `is_interpreter_blocking_diagnostic`, one `format_error_node` each, joined).
-    let typed_blocking: Vec<String> = graph
-        .diagnostics
-        .iter()
-        .filter(|d| is_interpreter_blocking_diagnostic(d.diagnostic.clone()))
+    let source_indices = resolved.source_indices.clone();
+    let graph = resolved
+        .graph
+        .clone()
+        .ok_or_else(|| EntryResolveRefusal::ClosureDiagnostics {
+            message: super::format_error_nodes(&resolved.diagnostics, &source_indices),
+        })?;
+    let mut errors: Vec<_> = pre_typecheck_errors(&resolved, &graph)
         .map(|d| format_error_node(d, &source_indices))
         .collect();
-    if !typed_blocking.is_empty() {
+    if errors.is_empty() {
+        errors.extend(
+            graph
+                .diagnostics
+                .iter()
+                .filter(|d| is_interpreter_blocking_diagnostic(d.diagnostic.clone()))
+                .map(|d| format_error_node(d, &source_indices)),
+        );
+    }
+    if !errors.is_empty() {
         return Err(EntryResolveRefusal::ClosureDiagnostics {
-            message: typed_blocking.join("\n"),
+            message: errors.join("\n"),
         });
     }
-    // No blocking diagnostic (clean, or advisory-only): run may evaluate -- it re-gates on
-    // `graph.diagnostics` downstream, which now carries the full typed set the interpreter enforces.
     Ok(ResolvedEntry {
         omitted: Default::default(),
         sources,
@@ -429,7 +399,7 @@ pub(crate) fn demand_acquired_entry_resolved(
     let acquisition = DemandAcquisition::for_entry(source_roots, duplicates)?;
     let (module, source) = read_entry(entry_file).map_err(|e| e.message().to_string())?;
     acquisition
-        .settle(&module, &source, options)
+        .settle(&module, &source, options, None)
         .map_err(ResolveFailure::into_message)
 }
 
@@ -1327,19 +1297,6 @@ impl DemandAcquisition {
         &self.source_roots
     }
 
-    pub(super) fn read_fixture_module(&self, module: &str) -> LayoutReadAnswer {
-        let fresh = !self.reads.borrow().contains_key(module);
-        let source = self.read(module)?;
-        if fresh {
-            if let Some(source) = &source {
-                use std::sync::atomic::Ordering::Relaxed;
-                super::CENSUS_COST_DISK_READS.fetch_add(1, Relaxed);
-                super::CENSUS_COST_DISK_READ_BYTES.fetch_add(source.content.len() as u64, Relaxed);
-            }
-        }
-        Ok(source)
-    }
-
     fn build_demand_acquired_index(
         &self,
         module: &str,
@@ -1388,14 +1345,21 @@ impl DemandAcquisition {
             .iter()
             .map(|(_, path)| path.clone())
             .collect();
-        let facts =
-            module_graph_facts_from_acquired(&closure.sources, closure.imports, &self.source_roots);
+        let facts = build_import_adjacency(
+            closure
+                .sources
+                .iter()
+                .map(|(module, source)| (module.as_str(), source.path.as_str())),
+            closure
+                .imports
+                .iter()
+                .map(|(path, target)| (path.as_str(), target.as_str())),
+            Vec::new(),
+        );
         Ok(Rc::new(new_multi_entry_index_acquired(
             closure.sources,
-            &self.source_roots,
             facts,
             closure.syntax,
-            self.frontend.borrow().symbols.clone(),
         )))
     }
 
@@ -1494,6 +1458,7 @@ impl DemandAcquisition {
         module: &str,
         source: &Rc<SourceFile>,
         options: Rc<CompilePipelineOptions>,
+        mut reuse: Option<&mut super::provider_acquire::CheckReuse>,
     ) -> Result<(Vec<Rc<SourceFile>>, Rc<ResolvedPipelineResult>), ResolveFailure> {
         self.settle_with(
             module,
@@ -1501,9 +1466,12 @@ impl DemandAcquisition {
             &options,
             |_| {},
             |sources, options, syntax| {
-                self.frontend
-                    .borrow()
-                    .compile_acquired(sources, options, syntax)
+                self.frontend.borrow().compile_reusing(
+                    sources,
+                    options,
+                    syntax,
+                    reuse.as_deref_mut(),
+                )
             },
         )
     }
@@ -1568,10 +1536,14 @@ impl DemandAcquisition {
             )?;
             self.index_from_closure(closure)
         };
-        let index = RefCell::new(match &roots {
-            Some(roots) => extend(&mut work, roots)?,
-            None => self.build_demand_acquired_index(module, source, &[])?,
-        });
+        let index = RefCell::new(super::pre_entry_phase::timed(
+            "closure_load",
+            super::pre_entry_phase::PhaseScale::Closure,
+            || match &roots {
+                Some(roots) => extend(&mut work, roots),
+                None => self.build_demand_acquired_index(module, source, &[]),
+            },
+        )?);
         let mut resolve = resolve;
         let mut inferred = BTreeSet::<String>::new();
         let resolve_round = |files: &[Rc<SourceFile>]| -> Rc<ResolvedPipelineResult> {
@@ -1804,6 +1776,16 @@ impl DemandAcquisition {
         source: &Rc<SourceFile>,
         functions: &[impl AsRef<str>],
     ) -> Result<ResolvedEntry, EntryResolveRefusal> {
+        self.resolve_checking(module, source, functions, None)
+    }
+
+    pub(super) fn resolve_checking(
+        &self,
+        module: &str,
+        source: &Rc<SourceFile>,
+        functions: &[impl AsRef<str>],
+        reuse: Option<&mut super::provider_acquire::CheckReuse>,
+    ) -> Result<ResolvedEntry, EntryResolveRefusal> {
         let roots: Vec<_> = functions
             .iter()
             .map(|f| {
@@ -1815,7 +1797,7 @@ impl DemandAcquisition {
                 }
             })
             .collect();
-        self.resolve_roots(module, source, &roots)
+        self.resolve_roots(module, source, &roots, reuse)
     }
 
     fn resolve_roots(
@@ -1823,6 +1805,7 @@ impl DemandAcquisition {
         module: &str,
         source: &Rc<SourceFile>,
         roots: &[String],
+        reuse: Option<&mut super::provider_acquire::CheckReuse>,
     ) -> Result<ResolvedEntry, EntryResolveRefusal> {
         let scope = if roots.is_empty() {
             v1_compiler_infer::DeclarationScope::EveryDeclaration
@@ -1849,6 +1832,7 @@ impl DemandAcquisition {
                 module,
                 source,
                 v1_compiler_compile::run_settle_compile_options(Rc::new(scope)),
+                reuse,
             )
             .map_err(EntryResolveRefusal::from)?;
         let mut entry = resolved_entry(sources, resolved)?;
@@ -1866,8 +1850,17 @@ impl DemandAcquisition {
         path: &str,
         functions: &[impl AsRef<str>],
     ) -> Result<ResolvedEntry, EntryResolveRefusal> {
+        self.resolve_path_checking(path, functions, None)
+    }
+
+    pub(super) fn resolve_path_checking(
+        &self,
+        path: &str,
+        functions: &[impl AsRef<str>],
+        reuse: Option<&mut super::provider_acquire::CheckReuse>,
+    ) -> Result<ResolvedEntry, EntryResolveRefusal> {
         let (module, source) = read_entry(path)?;
-        self.resolve(&module, &source, functions)
+        self.resolve_checking(&module, &source, functions, reuse)
     }
 
     // Only data declarations can supply a live-tree disposition or a wire row.
@@ -2388,56 +2381,6 @@ pub(super) fn under_source_roots(source_roots: &[String], abs: &Path) -> bool {
         };
         abs.starts_with(&root_abs)
     })
-}
-
-fn module_graph_facts_from_acquired(
-    source_files: &ModuleSourceIndex,
-    imports: Vec<(String, String)>,
-    source_roots: &[String],
-) -> ModuleGraphFactsLive {
-    let mut nodes: Vec<ModuleDeclarationFactRaw> = source_files
-        .iter()
-        .map(|(module, source)| ModuleDeclarationFactRaw {
-            module: module.clone(),
-            path: source.path.clone(),
-        })
-        .collect();
-    nodes.sort_by(|a, b| a.module.cmp(&b.module));
-    let edges: Vec<ImportResolutionFactRaw> = imports
-        .into_iter()
-        .map(|(path, import_module)| {
-            let target_declared = source_files.contains_key(&import_module);
-            ImportResolutionFactRaw {
-                path,
-                import_module,
-                target_declared,
-            }
-        })
-        .collect();
-    let adjacency = super::entry_resolve::build_import_adjacency(&edges, &nodes);
-    let declared_paths: std::collections::HashSet<String> = nodes
-        .iter()
-        .map(|n| workspace_relative_repo_path(&n.path))
-        .collect();
-    let path_to_module: HashMap<String, String> = nodes
-        .iter()
-        .map(|n| (workspace_relative_repo_path(&n.path), n.module.clone()))
-        .collect();
-    let selection = Rc::new(ReferenceSelectionTier::new(
-        source_roots.to_vec(),
-        edges,
-        &nodes,
-    ));
-    ModuleGraphFactsLive {
-        #[cfg(test)]
-        build_id: crate::cli_run::next_facts_build_id(),
-        nodes,
-        adjacency,
-        declared_paths,
-        selection,
-        path_to_module,
-        read_refusals: Vec::new(),
-    }
 }
 
 #[cfg(test)]
@@ -2987,8 +2930,6 @@ mod tests {
         roots: &[String],
         path: &str,
     ) -> Result<super::ResolvedEntry, String> {
-        // The whole-tree resolver's typecheck_module requests the collection-key census.
-        // Request it on this arm too so the control compares every diagnostic.
         let mut options = v1_compiler_compile::run_settle_compile_options(Rc::new(
             crate::v1_compiler_infer::DeclarationScope::EveryDeclaration,
         ));
@@ -3017,8 +2958,6 @@ mod tests {
         }
     }
 
-    /// Each resolve models a separate CLI invocation. Its thread owns the route flags and
-    /// the shared index, including cached diagnostics from earlier entries.
     #[test]
     fn demand_matches_whole_tree_resolve_on_selected_entries() {
         let root = repo_root();
@@ -3058,28 +2997,33 @@ mod tests {
             "GUNBC_EQ_ENTRY matched no probe entry"
         );
         let run_arm = |rel: &str, arm: &str| {
-            std::thread::scope(|scope| {
-                scope
-                    .spawn(|| {
-                        let entry = root.join(rel).to_string_lossy().into_owned();
-                        let started = std::time::Instant::now();
-                        let resolved = match arm {
-                            "demand" => demand_entry_with_equality_census(&roots, &entry)
-                                .map(|e| (e.graph, e.source_indices)),
-                            "tree" => crate::cli_run::resolve_entry_graph(&roots, &entry),
-                            _ => panic!("unknown equivalence arm: {arm}"),
-                        };
-                        let answer = resolved
-                            .map(|(g, s)| (diag_msgs(&g), function_result(&g, s, function)));
-                        eprintln!(
-                            "eq_arm {arm} {rel} elapsed_s={:.3} {answer:?}",
-                            started.elapsed().as_secs_f64()
-                        );
-                        answer
-                    })
-                    .join()
-                    .unwrap()
-            })
+            let entry = root.join(rel).to_string_lossy().into_owned();
+            let started = std::time::Instant::now();
+            let resolve = || {
+                let resolved = match arm {
+                    "demand" => demand_entry_with_equality_census(&roots, &entry)
+                        .map(|e| (e.graph, e.source_indices)),
+                    "tree" => crate::cli_run::resolve_entry_graph(&roots, &entry),
+                    _ => panic!("unknown equivalence arm: {arm}"),
+                };
+                resolved.map(|(g, s)| {
+                    (
+                        acquired_module_names(&g),
+                        diag_msgs(&g),
+                        function_result(&g, s, function),
+                    )
+                })
+            };
+            let answer = if arm == "demand" {
+                std::thread::scope(|scope| scope.spawn(resolve).join().unwrap())
+            } else {
+                resolve()
+            };
+            eprintln!(
+                "eq_arm {arm} {rel} elapsed_s={:.3} {answer:?}",
+                started.elapsed().as_secs_f64()
+            );
+            answer
         };
         let single_arm = std::env::var("GUNBC_EQ_ARM").ok();
         for entry in selected {
