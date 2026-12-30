@@ -21,12 +21,12 @@ fn cross_module(user_path: String, provider_path: String, user_source: String) -
   )
 }
 
-fn right_field_accepted(fixture: gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest, emitted_file: String, includes: List[String]) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+fn right_field_accepted(fixture: gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest, emitted_file: String, includes: std.types.List<String]) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
     fixture: fixture,
     emitted_file: emitted_file,
     includes: includes,
-    excludes: List[String] ["compile_error!("]
+    excludes: ["compile_error!("]
   )
 }
 
@@ -34,7 +34,7 @@ fn wrong_field_refused(fixture: gunbc.instruments.multi_module_compile_fixture.R
   gunbc.instruments.multi_module_compile_fixture.row_refused_named(
     fixture: fixture,
     rendered_path: rendered_path,
-    rows: List[gunbc.instruments.multi_module_compile_fixture.ExpectedBlockingDiagnostic] [
+    rows: [
       gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "InternalError", subject: "no field 'zzz' on type 'Row'")
     ]
   )
@@ -44,7 +44,7 @@ fn set_element_wrong_refused(fixture: gunbc.instruments.multi_module_compile_fix
   gunbc.instruments.multi_module_compile_fixture.row_refused_named(
     fixture: fixture,
     rendered_path: rendered_path,
-    rows: List[gunbc.instruments.multi_module_compile_fixture.ExpectedBlockingDiagnostic] [
+    rows: [
       gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "Compile", subject: "set_contains incompatible set element types"),
       gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "Compile", subject: "value does not inhabit its declared type at the direct call argument for parameter ''item' of set_contains': declared 'Primitive(Int)', produced 'Primitive(String)'")
     ]
@@ -355,7 +355,7 @@ test data ppk_map_of_list_full_right_field_accepted: gunbc.instruments.multi_mod
   right_field_accepted(
     fixture: single_module(ppk_n_right_source),
     emitted_file: "src/ppk_n_right.rs",
-    includes: List[String] ["pub fn t(m: Rc<HashMap<i64, Rc<Vec<Row>>>>) -> i64 {", "Some(es) => es.iter().cloned().fold(0, |a: i64, e: Row| v1_rt::int_add(a, e.a.clone())),"]
+    includes: ["pub fn t(m: Rc<HashMap<i64, Rc<Vec<Row>>>>) -> i64 {", "Some(es) => es.iter().cloned().fold(0, |a: i64, e: Row| v1_rt::int_add(a, e.a.clone())),"]
 )
 
 test data ppk_map_of_list_full_wrong_field_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
@@ -368,7 +368,7 @@ test data ppk_map_of_list_short_right_field_accepted: gunbc.instruments.multi_mo
   right_field_accepted(
     fixture: single_module(ppk_s_right_source),
     emitted_file: "src/ppk_s_right.rs",
-    includes: List[String] ["pub fn t(m: Rc<HashMap<i64, Rc<Vec<Row>>>>) -> i64 {", "Some(es) => es.iter().cloned().fold(0, |a: i64, e: Row| v1_rt::int_add(a, e.a.clone())),"]
+    includes: ["pub fn t(m: Rc<HashMap<i64, Rc<Vec<Row>>>>) -> i64 {", "Some(es) => es.iter().cloned().fold(0, |a: i64, e: Row| v1_rt::int_add(a, e.a.clone())),"]
 )
 
 test data ppk_map_of_list_short_wrong_field_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
@@ -381,7 +381,7 @@ test data ppk_cons_head_right_field_accepted: gunbc.instruments.multi_module_com
   right_field_accepted(
     fixture: single_module(ppk_c_right_source),
     emitted_file: "src/ppk_c_right.rs",
-    includes: List[String] ["pub fn t(xs: Rc<Vec<Row>>) -> i64 {", "{ let __fm = xs.clone(); if __fm.len() >= 1 { let h = (*__fm)[0].clone(); h.a.clone() } else { 0 } }"]
+    includes: ["pub fn t(xs: Rc<Vec<Row>>) -> i64 {", "{ let __fm = xs.clone(); if __fm.len() >= 1 { let h = (*__fm)[0].clone(); h.a.clone() } else { 0 } }"]
 )
 
 test data ppk_cons_head_wrong_field_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
@@ -394,7 +394,7 @@ test data ppk_fold_element_right_field_accepted: gunbc.instruments.multi_module_
   right_field_accepted(
     fixture: single_module(ppk_f_right_source),
     emitted_file: "src/ppk_f_right.rs",
-    includes: List[String] ["pub fn t(es: Rc<Vec<Row>>) -> i64 {", "es.iter().cloned().fold(0, |a: i64, e: Row| v1_rt::int_add(a, e.a.clone()))"]
+    includes: ["pub fn t(es: Rc<Vec<Row>>) -> i64 {", "es.iter().cloned().fold(0, |a: i64, e: Row| v1_rt::int_add(a, e.a.clone()))"]
 )
 
 test data ppk_fold_element_wrong_field_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
@@ -407,7 +407,7 @@ test data ppk_call_result_right_field_accepted: gunbc.instruments.multi_module_c
   right_field_accepted(
     fixture: single_module(ppk_k_right_source),
     emitted_file: "src/ppk_k_right.rs",
-    includes: List[String] ["pub fn t(v: Option<Row>) -> i64 {", "Some(p) => p.a.clone(),"]
+    includes: ["pub fn t(v: Option<Row>) -> i64 {", "Some(p) => p.a.clone(),"]
 )
 
 test data ppk_call_result_wrong_field_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
@@ -420,7 +420,7 @@ test data ppk_let_annotated_right_field_accepted: gunbc.instruments.multi_module
   right_field_accepted(
     fixture: single_module(ppk_l_right_source),
     emitted_file: "src/ppk_l_right.rs",
-    includes: List[String] ["pub fn t(v: Option<Row>) -> i64 {", "p.a.clone()"]
+    includes: ["pub fn t(v: Option<Row>) -> i64 {", "p.a.clone()"]
 )
 
 test data ppk_let_annotated_wrong_field_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
@@ -433,7 +433,7 @@ test data ppk_map_of_record_right_field_accepted: gunbc.instruments.multi_module
   right_field_accepted(
     fixture: single_module(ppk_m_right_source),
     emitted_file: "src/ppk_m_right.rs",
-    includes: List[String] ["pub fn t(m: Rc<HashMap<i64, Row>>) -> i64 {", "Some(r) => r.a.clone(),"]
+    includes: ["pub fn t(m: Rc<HashMap<i64, Row>>) -> i64 {", "Some(r) => r.a.clone(),"]
 )
 
 test data ppk_map_of_record_wrong_field_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
@@ -446,7 +446,7 @@ test data ppk_optional_payload_right_field_accepted: gunbc.instruments.multi_mod
   right_field_accepted(
     fixture: single_module(ppk_o_right_source),
     emitted_file: "src/ppk_o_right.rs",
-    includes: List[String] ["pub fn t(v: Option<Row>) -> i64 {", "Some(p) => p.a.clone(),"]
+    includes: ["pub fn t(v: Option<Row>) -> i64 {", "Some(p) => p.a.clone(),"]
 )
 
 test data ppk_optional_payload_wrong_field_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
@@ -459,7 +459,7 @@ test data ppk_optional_of_list_right_field_accepted: gunbc.instruments.multi_mod
   right_field_accepted(
     fixture: single_module(ppk_p_right_source),
     emitted_file: "src/ppk_p_right.rs",
-    includes: List[String] ["pub fn t(v: Option<Rc<Vec<Row>>>) -> i64 {", "Some(es) => es.iter().cloned().fold(0, |a: i64, e: Row| v1_rt::int_add(a, e.a.clone())),"]
+    includes: ["pub fn t(v: Option<Rc<Vec<Row>>>) -> i64 {", "Some(es) => es.iter().cloned().fold(0, |a: i64, e: Row| v1_rt::int_add(a, e.a.clone())),"]
 )
 
 test data ppk_optional_of_list_wrong_field_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
@@ -472,7 +472,7 @@ test data ppk_sum_arm_right_field_accepted: gunbc.instruments.multi_module_compi
   right_field_accepted(
     fixture: single_module(ppk_v_right_source),
     emitted_file: "src/ppk_v_right.rs",
-    includes: List[String] ["pub fn t(h: Rc<Holder>) -> i64 {", "crate::ppk_v_right::Holder::One { value: es, .. } => es.iter().cloned().fold(0, |a: i64, e: Row| v1_rt::int_add(a, e.a.clone())),"]
+    includes: ["pub fn t(h: Rc<Holder>) -> i64 {", "crate::ppk_v_right::Holder::One { value: es, .. } => es.iter().cloned().fold(0, |a: i64, e: Row| v1_rt::int_add(a, e.a.clone())),"]
 )
 
 test data ppk_sum_arm_wrong_field_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
@@ -485,7 +485,7 @@ test data ppk_cross_arow_right_field_accepted: gunbc.instruments.multi_module_co
   right_field_accepted(
     fixture: cross_module(user_path: "ppk_puser_cross_arow_right_field_accepted.dag", provider_path: "test/fixture/present_payload_arow.dag", user_source: ppk_puser_cross_arow_right_field_accepted_source),
     emitted_file: "src/ppk_puser_cross_arow_right_field_accepted.rs",
-    includes: List[String] ["pub use crate::test_fixture_present_payload_arow::{Row};", "pub fn t(m: Rc<HashMap<i64, Rc<Vec<Row>>>>) -> i64 {"]
+    includes: ["pub use crate::test_fixture_present_payload_arow::{Row};", "pub fn t(m: Rc<HashMap<i64, Rc<Vec<Row>>>>) -> i64 {"]
 )
 
 test data ppk_cross_arow_wrong_field_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
@@ -498,7 +498,7 @@ test data ppk_cross_zrow_right_field_accepted: gunbc.instruments.multi_module_co
   right_field_accepted(
     fixture: cross_module(user_path: "ppk_puser_cross_zrow_right_field_accepted.dag", provider_path: "test/fixture/present_payload_zrow.dag", user_source: ppk_puser_cross_zrow_right_field_accepted_source),
     emitted_file: "src/ppk_puser_cross_zrow_right_field_accepted.rs",
-    includes: List[String] ["pub use crate::test_fixture_present_payload_zrow::{Row};", "pub fn t(m: Rc<HashMap<i64, Rc<Vec<Row>>>>) -> i64 {"]
+    includes: ["pub use crate::test_fixture_present_payload_zrow::{Row};", "pub fn t(m: Rc<HashMap<i64, Rc<Vec<Row>>>>) -> i64 {"]
 )
 
 test data ppk_cross_zrow_wrong_field_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
@@ -511,7 +511,7 @@ test data ppk_set_through_present_element_int_accepted: gunbc.instruments.multi_
   right_field_accepted(
     fixture: single_module(ppk_set_element_int_source),
     emitted_file: "src/ppk_set_element_int.rs",
-    includes: List[String] ["pub fn t(s: Option<Rc<BTreeSet<i64>>>) -> bool {", "Some(xs) => v1_rt::set_contains(&xs, 1),"]
+    includes: ["pub fn t(s: Option<Rc<BTreeSet<i64>>>) -> bool {", "Some(xs) => v1_rt::set_contains(&xs, 1),"]
 )
 
 test data ppk_set_through_present_element_string_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
@@ -524,7 +524,7 @@ test data ppk_alias_list_through_present_right_field_accepted: gunbc.instruments
   right_field_accepted(
     fixture: single_module(ppk_rows_alias_right_source),
     emitted_file: "src/ppk_rows_alias_right.rs",
-    includes: List[String] ["pub fn t(rs: Option<Rows<Row>>) -> i64 {", "Some(es) => es.iter().cloned().fold(0, |acc: i64, e: Row| v1_rt::int_add(acc, e.a.clone())),"]
+    includes: ["pub fn t(rs: Option<Rows<Row>>) -> i64 {", "Some(es) => es.iter().cloned().fold(0, |acc: i64, e: Row| v1_rt::int_add(acc, e.a.clone())),"]
 )
 
 test data ppk_alias_list_through_present_wrong_field_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
