@@ -3453,14 +3453,6 @@ pub struct ModuleGraphFactsLive {
     // `resolve_transitively`), so deriving it per call would rebuild an O(corpus)
     // set per entry (bare-minimum-cost, gunbc.design_argument::how_to_work).
     pub(crate) declared_paths: HashSet<String>,
-    // The producers skip an unreadable file at scan time, so a vanished module would be
-    // indistinguishable from an absent one; every recorded refusal stops the build
-    // (`refuse_on_module_graph_read_refusals`) rather than being absorbed (operator review
-    // 2026-07-28, PR #7384). The companion `observed_paths` INVENTORY is not retained here: it is
-    // produced and asserted on at the observation (`ImportResolutionObservation`), no consumer of
-    // the facts read it, and keeping it only widened the cross-worker snapshot payload (gunbc
-    // Cut 4).
-    pub(crate) read_refusals: Vec<(String, String)>,
 }
 
 thread_local! {
@@ -10600,34 +10592,6 @@ pub fn run_claims(
     Ok(members)
 }
 
-#[cfg(test)]
-/// Fail-closed arm for every consumer of the module-graph facts (operator review
-/// 2026-07-28, PR #7384): the fact producers skip unreadable files at scan time, so an
-/// unreadable module would otherwise VANISH from the facts entirely — an absorbing
-/// fail-open undercount, not an over-flag. Any read refusal recorded by the single
-/// facts authority stops the build, typed and located (paths named), never narrowed.
-/// The lens censuses this arm was first written for are deleted; effect-reach
-/// derivation and the cross-worker snapshot transport are the live consumers.
-pub(crate) fn refuse_on_module_graph_read_refusals(
-    facts: &ModuleGraphFactsLive,
-) -> Result<(), String> {
-    if facts.read_refusals.is_empty() {
-        return Ok(());
-    }
-    let listed: Vec<String> = facts
-        .read_refusals
-        .iter()
-        .map(|(path, err)| format!("{path} ({err})"))
-        .collect();
-    Err(format!(
-        "module-graph facts read refusal (gunbc.design_argument::fail_closed fail-closed): {} source path(s) \
-         under the scan roots could not be read, so the lens census cannot answer — an \
-         unreadable lens would silently vanish from the universe instead of flagging: {}",
-        listed.len(),
-        listed.join(", ")
-    ))
-}
-
 fn normalize_repo_path(path: &str) -> String {
     path.strip_prefix("./").unwrap_or(path).replace('\\', "/")
 }
@@ -10664,29 +10628,8 @@ fn a_qualified_read_reaches_its_provider_with_or_without_path_data() {
 
 #[cfg(test)]
 mod module_graph_read_refusal_tests {
-    use super::{build_import_adjacency, ModuleGraphFactsLive};
-    use std::path::PathBuf;
+    use super::{dependency_resolution_facts_accounted, workspace_root, DependencyAcquisition};
 
-    fn workspace_root() -> PathBuf {
-        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .ancestors()
-            .nth(3)
-            .expect("workspace root")
-            .to_path_buf()
-    }
-
-    /// Synthetic `ModuleGraphFactsLive` through the SAME construction path the live
-    /// build uses (`build_import_adjacency`), so the walk tests exercise real
-    /// adjacency construction, not a parallel hand map.
-    fn synthetic_facts(nodes: &[(&str, &str)], edges: &[(&str, &str)]) -> ModuleGraphFactsLive {
-        build_import_adjacency(nodes.iter().copied(), edges.iter().copied(), Vec::new())
-    }
-
-    // BLOCKER-1 RED (operator review 2026-07-28): a module PRESENT in the
-    // source inventory whose content cannot be read must surface as a counted read
-    // refusal — never vanish from the facts. The bad file is invalid UTF-8, so
-    // `read_to_string` refuses for every uid (a chmod-based probe would pass under
-    // root).
     #[test]
     fn unreadable_source_is_a_read_refusal_not_an_absence() {
         // Scratch roots live INSIDE the workspace (gitignored target/): the walk's
@@ -10717,10 +10660,10 @@ mod module_graph_read_refusal_tests {
         // probe would pass under root).
         std::fs::write(lens_dir.join("bad_lens.dag"), [0xFFu8, 0xFE, 0x00, 0xC0])
             .expect("write unreadable lens");
-        let pool_root = pool_dir.to_string_lossy().into_owned();
-        let lens_root = lens_dir.to_string_lossy().into_owned();
-        let observation =
-            super::import_resolution_facts_with_observation(&[pool_root], &[lens_root], &[]);
+        let pool = [pool_dir.to_string_lossy().into_owned()];
+        let importers = [lens_dir.to_string_lossy().into_owned()];
+        let observation = super::import_resolution_facts_with_observation(&pool, &importers, &[]);
+        let acquisition = dependency_resolution_facts_accounted(&pool, &importers, &[]);
         std::fs::remove_dir_all(&scratch).ok();
         let observed_bad = observation
             .observed_paths
@@ -10746,17 +10689,18 @@ mod module_graph_read_refusal_tests {
                 .any(|f| f.path.ends_with("bad_lens.dag")),
             "no facts may be fabricated for an unreadable file"
         );
-        // End-to-end: a facts value carrying this observation must STOP the build —
-        // the file is present in the inventory, produced no module declaration, and
-        // the refusal (not absence) is the surfaced state.
-        let mut facts = synthetic_facts(&[("v2.lens.good_probe", "target/x/good.dag")], &[]);
-        facts.read_refusals = observation.read_refusals;
-        let err = super::refuse_on_module_graph_read_refusals(&facts)
-            .expect_err("the facts build must refuse while a path is unreadable");
-        assert!(
-            err.contains("bad_lens.dag"),
-            "refusal must locate the unreadable path: {err}"
-        );
+        // The reference pass reads the same file first on the live, accounted route.
+        let DependencyAcquisition::Refused {
+            stage,
+            location,
+            cause,
+        } = acquisition
+        else {
+            panic!("an unreadable importer must refuse the acquisition");
+        };
+        assert_eq!(stage, "reference_accounting");
+        assert!(location.ends_with("lens/bad_lens.dag"), "{location}");
+        assert_eq!(cause, "unreadable");
     }
 }
 
@@ -10907,16 +10851,13 @@ fn is_excluded_import_path(rel: &str, exclude_substrings: &[String]) -> bool {
     exclude_substrings.iter().any(|s| rel.contains(s.as_str()))
 }
 
-/// The import-facts walk plus what it OBSERVED: every in-scope `.dag` path the walk
-/// saw on disk, and every path whose content read refused. The skip arm on an
-/// unreadable file used to be silent (`Err(_) => continue`), which made a vanished
-/// module indistinguishable from an absent one — the fail-open undercount the facts
-/// consumers must refuse on (operator review 2026-07-28, PR #7384). One walk,
-/// projected two ways: `import_resolution_facts` stays the thin fact projection.
+/// Keep read failures beside the facts so dependency acquisition can refuse a
+/// partial answer. Only the inventory control needs a set of every visited path.
 pub(crate) struct ImportResolutionObservation {
     pub(crate) facts: Vec<ImportResolutionFactRaw>,
     /// Workspace-relative `.dag` paths seen by the importer walk (post-exclusion),
     /// whether or not their content produced facts.
+    #[cfg(test)]
     pub(crate) observed_paths: HashSet<String>,
     /// (path, error) for every observed file whose content read refused — sorted by
     /// walk order (deterministic: the walk sorts per root).
@@ -10924,22 +10865,21 @@ pub(crate) struct ImportResolutionObservation {
 }
 
 #[cfg(test)]
-/// The native realization of `v2.lens.module_graph` `dependency_resolution_facts_live`: both
-/// leaves, unioned reference-first through the one dedup authority below, projected to the
-/// dependency-edge triple. `target_module` is the fact's `import_module` — the same renaming the
-/// `.dag` `import_fact_to_dependency_edge` performs, and the reason this returns the raw fact rows
-/// rather than a second edge struct is that the projection is a rename, not a transformation.
-pub fn dependency_resolution_facts(
+fn dependency_resolution_facts(
     pool_roots: &[String],
     importer_roots: &[String],
     exclude_substrings: &[String],
 ) -> Vec<ImportResolutionFactRaw> {
-    let reference_edges = reference_edges_as_import_facts(
-        &reference_resolution_facts(pool_roots, importer_roots, exclude_substrings),
-        /* strict */ true,
-    );
-    let import_edges = import_resolution_facts(pool_roots, importer_roots, exclude_substrings);
-    union_dedup_import_facts_reference_first(reference_edges, import_edges)
+    match dependency_resolution_facts_accounted(pool_roots, importer_roots, exclude_substrings) {
+        DependencyAcquisition::Complete(facts) => facts,
+        DependencyAcquisition::Refused {
+            stage,
+            location,
+            cause,
+        } => {
+            panic!("fixture refused at {stage} for {location}: {cause}")
+        }
+    }
 }
 
 /// THE SAME UNION, AS AN ACCOUNTED OUTCOME. The review census needs more than rows: it must be
