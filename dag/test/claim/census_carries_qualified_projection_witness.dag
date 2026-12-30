@@ -1,0 +1,30 @@
+module test.claim.census_carries_qualified_projection_witness
+
+
+data shapes_module: String = "module ccqp.shapes\n\ntype Widget { size: Int }\n\ntype Holder { widget: Widget }\n\ntype Shape = Circle { radius: Int } | Square { side: Int }\n"
+
+fn fixture_modules(reader: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
+    modules: [
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "ccqp/shapes.dag", content: test.claim.census_carries_qualified_projection_witness.shapes_module),
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "ccqp/reader.dag", content: concat("module ccqp.reader\n\n", reader)),
+    ],
+    entry: "ccqp/reader.dag",
+  )
+}
+
+fn accepted(reader: String) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_census(fixture: test.claim.census_carries_qualified_projection_witness.fixture_modules(reader: reader), rows: [])
+}
+
+test fn a_record_read_through_a_qualified_name_reaches_its_settled_field() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  test.claim.census_carries_qualified_projection_witness.accepted(
+    reader: "fn holder_size(holder: ccqp.shapes.Holder) -> Int {\n  holder.widget.size\n}\n",
+  )
+}
+
+test fn a_variant_matched_through_a_qualified_name_binds_its_field() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  test.claim.census_carries_qualified_projection_witness.accepted(
+    reader: "fn shape_size(shape: ccqp.shapes.Shape) -> Int {\n  match shape {\n    ccqp.shapes.Circle { radius: r } => r\n    ccqp.shapes.Square { side: s } => s\n  }\n}\n",
+  )
+}
