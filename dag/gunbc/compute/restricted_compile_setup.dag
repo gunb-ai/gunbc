@@ -452,9 +452,16 @@ fn restricted_compile_setup_text(host: product.host_identity.HostIdentity, bundl
     ],
     steps,
   ), concat(
-    [join(["units (install under /etc/systemd/system, owner root, mode 0644; setup enables the socket for boot and starts nothing; while ", gunbc.compute.restricted_compile_units.restricted_compile_closed_gate_marker as String, " exists the socket does not start):"], "")],
+    [join(["units (install under /etc/systemd/system, owner root, mode 0644; ", rcs_socket_boot_phrase(boot: gunbc.compute.restricted_compile_capacity.restricted_compile_socket_boot_for_host(host: host)), "; while ", gunbc.compute.restricted_compile_units.restricted_compile_closed_gate_marker as String, " exists the socket does not start):"], "")],
     map(units, u => join(["--- ", restricted_compile_unit_install_directory, "/", u.name as String, "\n", u.text], "")),
   )), "\n")
+}
+
+fn rcs_socket_boot_phrase(boot: gunbc.compute.restricted_compile_capacity.RestrictedCompileSocketBoot) -> String {
+  match boot {
+    gunbc.compute.restricted_compile_capacity.RestrictedCompileSocketEnabledAtBoot => "setup enables the socket for boot and starts nothing"
+    gunbc.compute.restricted_compile_capacity.RestrictedCompileSocketStartedBySwitchOn { ruling: _ } => "setup disables the socket for boot and starts nothing; the seat's switch-on starts it for one boot"
+  }
 }
 
 type RestrictedCompileStepOutcome
@@ -902,18 +909,91 @@ fn restricted_compile_setup_standing(host: String, mode: String, serve_binary: S
 fn restricted_compile_thermal_stop_findings(host: product.host_identity.HostIdentity) -> std.types.List<RestrictedCompileFinding> {
   match gunbc.compute.restricted_compile_capacity.restricted_compile_thermal_stop_for_host(host: host) {
     std.optional.Absent => []
-    std.optional.Present { value: stop } => {
-      let subject = concat("thermal stop ", stop.guard_unit as String)
-      let state = match rcs_run(argv: extdeps.systemd.systemctl.systemctl_is_active_argv(unit: stop.guard_unit)) {
-        gunbc.compute.compute_exec.ComputeExecOk { stdout, stderr: _ } => std.algebra.trim(s: stdout)
-        gunbc.compute.compute_exec.ComputeExecFailed { exit_code: _, stdout, stderr: _ } => std.algebra.trim(s: stdout)
-      }
-      if state == "active" {
-        [RestrictedCompileFinding { subject: subject, holds: true, detail: join(["active, so a build beside serving stops above ", to_string(value: stop.cpu_max_celsius), " C on a CPU (latched) or at ", to_string(value: stop.accelerator_stop_celsius), " C on an accelerator (resumes after ", to_string(value: stop.accelerator_resume.hold_seconds), " s below ", to_string(value: stop.accelerator_resume.below_celsius), " C)"], "") }]
+    std.optional.Present { value: stop } =>
+      restricted_compile_guard_findings(
+        stop: stop,
+        timer: rcs_run(argv: extdeps.systemd.systemctl.systemctl_is_active_argv(unit: stop.guard_unit)),
+        settings: rcs_with_thermal_guard_settings(host: host, planned: RestrictedCompileSetupPlanned { steps: [] }),
+        settings_read: restricted_compile_read_optional(path: gunbc.compute.restricted_compile_capacity.restricted_compile_guard_settings_path),
+        record: restricted_compile_read_optional(path: gunbc.compute.restricted_compile_capacity.restricted_compile_guard_state_path),
+        now_seconds: rcs_now_seconds(),
+      )
+  }
+}
+
+fn rcs_now_seconds() -> Int? {
+  match extdeps.clock.clock_unix_millis_read() {
+    extdeps.clock.ClockUnixMillisRefused { detail: _ } => none
+    extdeps.clock.ClockUnixMillisObserved { millis } => std.optional.Present { value: extdeps.clock.epoch_secs_of_millis(millis: millis) }
+  }
+}
+
+fn restricted_compile_guard_findings(stop: gunbc.compute.restricted_compile_capacity.RestrictedCompileThermalStop, timer: gunbc.compute.compute_exec.ComputeExec, settings: RestrictedCompileSetupPlan, settings_read: String?, record: String?, now_seconds: Int?) -> std.types.List<RestrictedCompileFinding> {
+  [
+    restricted_compile_guard_timer_finding(unit: stop.guard_unit, ran: timer),
+    restricted_compile_guard_settings_finding(settings: settings, read: settings_read),
+    restricted_compile_guard_standing_finding(stop: stop, standing: gunbc.compute.restricted_compile_capacity.restricted_compile_guard_standing(stop: stop, record: record, now_seconds: now_seconds)),
+  ]
+}
+
+fn restricted_compile_guard_timer_finding(unit: std.types.NonEmptyStr, ran: gunbc.compute.compute_exec.ComputeExec) -> RestrictedCompileFinding {
+  let subject = concat("thermal stop ", unit as String)
+  match ran {
+    gunbc.compute.compute_exec.ComputeExecOk { stdout, stderr: _ } =>
+      if std.algebra.trim(s: stdout) == "active" {
+        RestrictedCompileFinding { subject: subject, holds: true, detail: "active: systemctl is-active exited 0 and reads 'active'" }
       } else {
-        [RestrictedCompileFinding { subject: subject, holds: false, detail: join(["not active (is-active reads '", state, "'): the socket and build units are Requisite= on it, so no build starts beside serving without it"], "") }]
+        RestrictedCompileFinding { subject: subject, holds: false, detail: join(["systemctl is-active exited 0 but reads '", std.algebra.trim(s: stdout), "', not 'active'"], "") }
+      }
+    gunbc.compute.compute_exec.ComputeExecFailed { exit_code, stdout, stderr } =>
+      RestrictedCompileFinding { subject: subject, holds: false, detail: join(["not established: systemctl is-active exited ", to_string(value: exit_code), " (reads '", std.algebra.trim(s: stdout), "', stderr '", std.algebra.trim(s: stderr), "'); the socket and build units are Requisite= on it, so no build starts beside serving without it"], "") }
+  }
+}
+
+fn restricted_compile_guard_settings_finding(settings: RestrictedCompileSetupPlan, read: String?) -> RestrictedCompileFinding {
+  let subject = concat("thermal stop settings ", gunbc.compute.restricted_compile_capacity.restricted_compile_guard_settings_path)
+  match settings {
+    RestrictedCompileSetupUnplannable { reason } => RestrictedCompileFinding { subject: subject, holds: false, detail: concat("the settings the guard must read are not derivable: ", reason) }
+    RestrictedCompileSetupPlanned { steps } => match rcs_first_file_content(steps: steps) {
+      std.optional.Absent => RestrictedCompileFinding { subject: subject, holds: false, detail: "the host has no thermal stop row, so no settings are rendered for it" }
+      std.optional.Present { value: rendered } => match read {
+        std.optional.Absent => RestrictedCompileFinding { subject: subject, holds: false, detail: "not installed or unreadable: install them from restricted_compile_guard_settings_cli before setup apply" }
+        std.optional.Present { value: installed } =>
+          if installed == rendered {
+            RestrictedCompileFinding { subject: subject, holds: true, detail: "the installed settings are the bytes the thermal stop row renders" }
+          } else {
+            RestrictedCompileFinding { subject: subject, holds: false, detail: "the installed settings differ from the bytes the thermal stop row renders, so the guard stops on limits the model does not carry" }
+          }
       }
     }
+  }
+}
+
+fn rcs_seconds_or(t: Int?, absent: String) -> String {
+  match t {
+    std.optional.Absent => absent
+    std.optional.Present { value: v } => to_string(value: v)
+  }
+}
+
+fn restricted_compile_guard_standing_finding(stop: gunbc.compute.restricted_compile_capacity.RestrictedCompileThermalStop, standing: gunbc.compute.restricted_compile_capacity.RestrictedCompileGuardStanding) -> RestrictedCompileFinding {
+  let subject = concat("thermal stop state ", gunbc.compute.restricted_compile_capacity.restricted_compile_guard_state_path)
+  match standing {
+    gunbc.compute.restricted_compile_capacity.GuardStandingRunnable { last_at } =>
+      RestrictedCompileFinding { subject: subject, holds: true, detail: join(["runnable: the guard's reading at ", to_string(value: last_at), " admits work; it stops above ", to_string(value: stop.cpu_max_celsius), " C on a CPU (latched) or at ", to_string(value: stop.accelerator_stop_celsius), " C on an accelerator (resumes after ", to_string(value: stop.accelerator_resume.hold_seconds), " s below ", to_string(value: stop.accelerator_resume.below_celsius), " C)"], "") }
+    gunbc.compute.restricted_compile_capacity.GuardStandingHeld { cool_since, last_at } =>
+      RestrictedCompileFinding { subject: subject, holds: false, detail: join(["held: an accelerator read ", to_string(value: stop.accelerator_stop_celsius), " C or more, so no work starts until every accelerator has read below ", to_string(value: stop.accelerator_resume.below_celsius), " C for ", to_string(value: stop.accelerator_resume.hold_seconds), " s (reading at ", to_string(value: last_at), ", cool since ", rcs_seconds_or(t: cool_since, absent: "no cool reading yet"), ")"], "") }
+    gunbc.compute.restricted_compile_capacity.GuardStandingLatched { latch } =>
+      RestrictedCompileFinding { subject: subject, holds: false, detail: match latch {
+        gunbc.compute.restricted_compile_capacity.GuardLatchedCpuOverLimit { celsius } => join(["latched: a CPU read ", to_string(value: celsius), " C, over ", to_string(value: stop.cpu_max_celsius), " C; the latch is cleared only by hand"], "")
+        gunbc.compute.restricted_compile_capacity.GuardLatchedUnreadable { samples } => join(["latched: ", to_string(value: samples), " consecutive samples were unreadable; the latch is cleared only by hand"], "")
+      } }
+    gunbc.compute.restricted_compile_capacity.GuardStandingNotCurrent { last_at, now_seconds } =>
+      RestrictedCompileFinding { subject: subject, holds: false, detail: join(["not current: the guard's last reading (", rcs_seconds_or(t: last_at, absent: "none"), ") is not within ", to_string(value: stop.sample_period_seconds * 2), " s before this check (", rcs_seconds_or(t: now_seconds, absent: "the clock could not be read"), "), so nothing shows the guard is still reading the sensors"], "") }
+    gunbc.compute.restricted_compile_capacity.GuardStandingUnread =>
+      RestrictedCompileFinding { subject: subject, holds: false, detail: "no state record could be read, so nothing shows the guard is reading the sensors or what it decided" }
+    gunbc.compute.restricted_compile_capacity.GuardStandingUndecodable { record } =>
+      RestrictedCompileFinding { subject: subject, holds: false, detail: concat("the state record is not one the guard model writes: ", record) }
   }
 }
 
@@ -1114,25 +1194,108 @@ fn rcs_setup_file_content(step: RestrictedCompileSetupStep) -> String? {
   }
 }
 
-fn restricted_compile_check_cli(host: String) -> gunbc.cli_wire.CliWireResponse {
-  if !restricted_compile_host_admitted(host: host) {
-    restricted_compile_mode_refused(reason: concat("restricted-compile check: not an intended restricted compile host: ", host))
+type RestrictedCompileOutstandingMeasurement {
+  host: product.host_identity.HostIdentity
+  architecture: extdeps.toolchain.types.Architecture
+  read_obligation: std.types.NonEmptyStr
+}
+
+type RestrictedCompileReadinessSubject
+  = ReadinessSubjectTimes { times: gunbc.compute.remote_build_wire.RemoteBuildRenderedTimes, measurement: RestrictedCompileOutstandingMeasurement? }
+  | ReadinessSubjectRefused { reason: String }
+
+fn restricted_compile_readiness_subject(times: gunbc.compute.restricted_compile_time_rule.RestrictedCompileTimes) -> RestrictedCompileReadinessSubject {
+  match times {
+    gunbc.compute.restricted_compile_time_rule.RestrictedCompileTimesRefused { reason } => ReadinessSubjectRefused { reason: reason }
+    gunbc.compute.restricted_compile_time_rule.RestrictedCompileTimesDerived { times: t } => ReadinessSubjectTimes { times: t, measurement: none }
+    gunbc.compute.restricted_compile_time_rule.RestrictedCompileTimesMeasuring { times: t, host, architecture, read_obligation } =>
+      ReadinessSubjectTimes { times: t, measurement: std.optional.Present { value: RestrictedCompileOutstandingMeasurement { host: host, architecture: architecture, read_obligation: read_obligation } } }
+  }
+}
+
+type RestrictedCompileReadiness
+  = ReadinessHolds
+  | ReadinessMeasuring { measurement: RestrictedCompileOutstandingMeasurement }
+  | ReadinessRefused { failing: std.types.List<RestrictedCompileFinding> }
+
+fn restricted_compile_readiness(findings: std.types.List<RestrictedCompileFinding>, measurement: RestrictedCompileOutstandingMeasurement?) -> RestrictedCompileReadiness {
+  let failing = filter(findings, f => !f.holds)
+  if count(failing) != 0 {
+    ReadinessRefused { failing: failing }
   } else {
-    match gunbc.compute.restricted_compile_time_rule.restricted_compile_times_for_host(host: host as product.host_identity.HostIdentity) {
-      gunbc.compute.restricted_compile_time_rule.RestrictedCompileTimesRefused { reason } => restricted_compile_mode_refused(reason: concat("restricted-compile check: refused, the time rule does not derive the limits: ", reason))
-      gunbc.compute.restricted_compile_time_rule.RestrictedCompileTimesDerived { times } => restricted_compile_check_standing(host: host, times: times, standing: [])
-      gunbc.compute.restricted_compile_time_rule.RestrictedCompileTimesMeasuring { times, host: h, architecture, read_obligation } =>
-        restricted_compile_check_standing(host: host, times: times, standing: [RestrictedCompileFinding { subject: "time rule", holds: false, detail: gunbc.compute.restricted_compile_time_rule.restricted_compile_measuring_line(host: h, architecture: architecture, read_obligation: read_obligation) }])
+    match measurement {
+      std.optional.Absent => ReadinessHolds
+      std.optional.Present { value: m } => ReadinessMeasuring { measurement: m }
     }
   }
 }
 
-fn restricted_compile_check_standing(host: String, times: gunbc.compute.remote_build_wire.RemoteBuildRenderedTimes, standing: std.types.List<RestrictedCompileFinding>) -> gunbc.cli_wire.CliWireResponse {
+type RestrictedCompileReadinessDoor
+  = ReadinessDoorOrdinary
+  | ReadinessDoorMeasuring
+
+fn rcs_door_name(door: RestrictedCompileReadinessDoor) -> String {
+  match door {
+    ReadinessDoorOrdinary => "restricted-compile check"
+    ReadinessDoorMeasuring => "restricted-compile measuring check"
+  }
+}
+
+fn rcs_measurement_line(m: RestrictedCompileOutstandingMeasurement) -> String {
+  gunbc.compute.restricted_compile_time_rule.restricted_compile_measuring_line(host: m.host, architecture: m.architecture, read_obligation: m.read_obligation)
+}
+
+fn restricted_compile_readiness_response(door: RestrictedCompileReadinessDoor, readiness: RestrictedCompileReadiness, findings: std.types.List<RestrictedCompileFinding>, measurement: RestrictedCompileOutstandingMeasurement?) -> gunbc.cli_wire.CliWireResponse {
+  let text = restricted_compile_findings_text(findings: findings)
+  let pending = match measurement {
+    std.optional.Absent => ""
+    std.optional.Present { value: m } => match door {
+      ReadinessDoorOrdinary => concat("\nFAIL time rule: ", rcs_measurement_line(m: m))
+      ReadinessDoorMeasuring => concat("\nwait time rule: ", rcs_measurement_line(m: m))
+    }
+  }
+  let failed = gunbc.cli_wire.CliWirePrintable { bytes: join([text, pending, "\n"], ""), exit: std.process.ExitFailure { code: 1, reason: concat(rcs_door_name(door: door), ": a finding does not hold") } }
+  match door {
+    ReadinessDoorOrdinary => match readiness {
+      ReadinessHolds => gunbc.cli_wire.CliWirePrintable { bytes: concat(text, "\n"), exit: std.process.ExitSuccess }
+      ReadinessMeasuring { measurement: _ } => failed
+      ReadinessRefused { failing: _ } => failed
+    }
+    ReadinessDoorMeasuring => match readiness {
+      ReadinessMeasuring { measurement: m } =>
+        gunbc.cli_wire.CliWirePrintable { bytes: join([text, pending, "\nready in the measuring standing: every finding holds, and the one thing outstanding is ", m.host as String, "'s build-work measurement\n"], ""), exit: std.process.ExitSuccess }
+      ReadinessRefused { failing: _ } => failed
+      ReadinessHolds =>
+        restricted_compile_mode_refused(reason: concat(rcs_door_name(door: door), ": refused, no measurement is outstanding for this host, so it is not in its measuring standing and its readiness is restricted-compile check"))
+    }
+  }
+}
+
+fn restricted_compile_check_cli(host: String) -> gunbc.cli_wire.CliWireResponse {
+  restricted_compile_readiness_cli(host: host, door: ReadinessDoorOrdinary)
+}
+
+fn restricted_compile_measuring_check_cli(host: String) -> gunbc.cli_wire.CliWireResponse {
+  restricted_compile_readiness_cli(host: host, door: ReadinessDoorMeasuring)
+}
+
+fn restricted_compile_readiness_cli(host: String, door: RestrictedCompileReadinessDoor) -> gunbc.cli_wire.CliWireResponse {
+  if !restricted_compile_host_admitted(host: host) {
+    restricted_compile_mode_refused(reason: join([rcs_door_name(door: door), ": not an intended restricted compile host: ", host], ""))
+  } else {
+    match restricted_compile_readiness_subject(times: gunbc.compute.restricted_compile_time_rule.restricted_compile_times_for_host(host: host as product.host_identity.HostIdentity)) {
+      ReadinessSubjectRefused { reason } => restricted_compile_mode_refused(reason: join([rcs_door_name(door: door), ": refused, the time rule does not derive the limits: ", reason], ""))
+      ReadinessSubjectTimes { times, measurement } => restricted_compile_check_standing(host: host, times: times, measurement: measurement, door: door)
+    }
+  }
+}
+
+fn restricted_compile_check_standing(host: String, times: gunbc.compute.remote_build_wire.RemoteBuildRenderedTimes, measurement: RestrictedCompileOutstandingMeasurement?, door: RestrictedCompileReadinessDoor) -> gunbc.cli_wire.CliWireResponse {
   match gunbc.compute.restricted_compile_serve.restricted_compile_standing_for_host(host: host as product.host_identity.HostIdentity) {
-    gunbc.compute.restricted_compile_units.RestrictedCompileUnapproved { reason } => restricted_compile_mode_refused(reason: concat("restricted-compile check: refused, the route is not approved: ", reason))
+    gunbc.compute.restricted_compile_units.RestrictedCompileUnapproved { reason } => restricted_compile_mode_refused(reason: join([rcs_door_name(door: door), ": refused, the route is not approved: ", reason], ""))
     gunbc.compute.restricted_compile_units.RestrictedCompileApproved { bundle, limits } =>
       match gunbc.compute.restricted_compile_units.restricted_compile_unit_texts(bundle: bundle, limits: limits, command_seconds: times.command_seconds as Int, slots: gunbc.compute.host_capacity.restricted_compile_slots_for_host(host: host as product.host_identity.HostIdentity), cotenancy: gunbc.compute.restricted_compile_capacity.restricted_compile_cotenancy_for_host(host: host as product.host_identity.HostIdentity)) {
-        gunbc.compute.restricted_compile_units.RestrictedCompileUnitsRefused { reason } => restricted_compile_mode_refused(reason: concat("restricted-compile check: refused: ", reason))
+        gunbc.compute.restricted_compile_units.RestrictedCompileUnitsRefused { reason } => restricted_compile_mode_refused(reason: join([rcs_door_name(door: door), ": refused: ", reason], ""))
         gunbc.compute.restricted_compile_units.RestrictedCompileUnitsRendered { units } => {
           let installed = map(units, u => restricted_compile_read_optional(path: join([restricted_compile_unit_install_directory, "/", u.name as String], "")))
           let dropins = map(units, u => restricted_compile_dropin_present(path: join([restricted_compile_unit_install_directory, "/", u.name as String, ".d"], "")))
@@ -1145,13 +1308,8 @@ fn restricted_compile_check_standing(host: String, times: gunbc.compute.remote_b
             restricted_compile_socket_boot_finding(unit: gunbc.compute.restricted_compile_units.restricted_compile_socket_unit_name, boot: gunbc.compute.restricted_compile_capacity.restricted_compile_socket_boot_for_host(host: host as product.host_identity.HostIdentity), read: restricted_compile_unit_enablement(unit: gunbc.compute.restricted_compile_units.restricted_compile_socket_unit_name)),
             restricted_compile_slice_memory_finding(expected: gunbc.compute.host_capacity.user_work_slice_memory_max_for_host(host: host as product.host_identity.HostIdentity), read: restricted_compile_slice_memory_max(uid: gunbc.compute.remote_build_hosts.remote_build_serving_account(host: host as product.host_identity.HostIdentity).user.uid)),
             restricted_compile_status_recorder_finding(ran: rcs_run(argv: gunbc.compute.restricted_compile_units.restricted_compile_status_recorder_probe())),
-          ], concat(restricted_compile_thermal_stop_findings(host: host as product.host_identity.HostIdentity), standing)))
-          let text = restricted_compile_findings_text(findings: findings)
-          if all(findings, f => f.holds) {
-            gunbc.cli_wire.CliWirePrintable { bytes: concat(text, "\n"), exit: std.process.ExitSuccess }
-          } else {
-            gunbc.cli_wire.CliWirePrintable { bytes: concat(text, "\n"), exit: std.process.ExitFailure { code: 1, reason: "restricted-compile check: a finding does not hold" } }
-          }
+          ], restricted_compile_thermal_stop_findings(host: host as product.host_identity.HostIdentity)))
+          restricted_compile_readiness_response(door: door, readiness: restricted_compile_readiness(findings: findings, measurement: measurement), findings: findings, measurement: measurement)
         }
       }
   }

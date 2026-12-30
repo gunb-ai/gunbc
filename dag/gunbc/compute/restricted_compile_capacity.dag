@@ -316,6 +316,143 @@ fn restricted_compile_guard_settings(stop: RestrictedCompileThermalStop, acceler
 
 data restricted_compile_guard_settings_path: String = "/etc/default/gunbc-seat-guard"
 
+data restricted_compile_guard_state_path: String = "/var/lib/gunbc-seat-guard/state"
+
+type RestrictedCompileGuardStanding
+  = GuardStandingRunnable { last_at: Int }
+  | GuardStandingHeld { cool_since: Int?, last_at: Int }
+  | GuardStandingLatched { latch: RestrictedCompileGuardLatch }
+  | GuardStandingNotCurrent { last_at: Int?, now_seconds: Int? }
+  | GuardStandingUnread
+  | GuardStandingUndecodable { record: String }
+
+fn rcg_record_value(lines: std.types.List<String>, key: String) -> String? {
+  let prefix = concat(key, "=")
+  if count(filter(lines, l => starts_with(s: l, prefix: prefix))) != 1 {
+    none
+  } else {
+    match std.list.first_where(lines, l => starts_with(s: l, prefix: prefix)) {
+      std.optional.Absent => none
+      std.optional.Present { value: l } => std.optional.Present { value: l.substring(start: prefix.length(), end: l.length()) }
+    }
+  }
+}
+
+fn rcg_record_int(lines: std.types.List<String>, key: String) -> Int? {
+  match rcg_record_value(lines: lines, key: key) {
+    std.optional.Absent => none
+    std.optional.Present { value: v } => parse_int(s: v)
+  }
+}
+
+fn rcg_runnable_of(lines: std.types.List<String>) -> RestrictedCompileGuardState? {
+  if count(lines) != 3 {
+    none
+  } else {
+    match rcg_record_int(lines: lines, key: "UNREADABLE_RUN") {
+      std.optional.Absent => none
+      std.optional.Present { value: run } => match rcg_record_int(lines: lines, key: "LAST_AT") {
+        std.optional.Absent => none
+        std.optional.Present { value: at } => std.optional.Present { value: GuardRunnable { unreadable_run: run, last_at: std.optional.Present { value: at } } }
+      }
+    }
+  }
+}
+
+fn rcg_held_with(lines: std.types.List<String>, cool_since: Int?) -> RestrictedCompileGuardState? {
+  match rcg_record_int(lines: lines, key: "UNREADABLE_RUN") {
+    std.optional.Absent => none
+    std.optional.Present { value: run } => match rcg_record_int(lines: lines, key: "LAST_AT") {
+      std.optional.Absent => none
+      std.optional.Present { value: at } => std.optional.Present { value: GuardAcceleratorHeld { cool_since: cool_since, unreadable_run: run, last_at: std.optional.Present { value: at } } }
+    }
+  }
+}
+
+fn rcg_held_of(lines: std.types.List<String>) -> RestrictedCompileGuardState? {
+  if count(lines) != 4 {
+    none
+  } else {
+    match rcg_record_value(lines: lines, key: "COOL_SINCE") {
+      std.optional.Absent => none
+      std.optional.Present { value: since_word } =>
+        if since_word == "" {
+          rcg_held_with(lines: lines, cool_since: none)
+        } else {
+          match parse_int(s: since_word) {
+            std.optional.Absent => none
+            std.optional.Present { value: since } => rcg_held_with(lines: lines, cool_since: std.optional.Present { value: since })
+          }
+        }
+    }
+  }
+}
+
+fn rcg_latched_of(lines: std.types.List<String>) -> RestrictedCompileGuardState? {
+  if count(lines) != 3 {
+    none
+  } else {
+    match rcg_record_value(lines: lines, key: "LATCH") {
+      std.optional.Absent => none
+      std.optional.Present { value: cause } =>
+        if cause == "cpu_over_limit" {
+          match rcg_record_int(lines: lines, key: "CELSIUS") {
+            std.optional.Absent => none
+            std.optional.Present { value: c } => std.optional.Present { value: GuardLatched { latch: GuardLatchedCpuOverLimit { celsius: c } } }
+          }
+        } else if cause == "unreadable" {
+          match rcg_record_int(lines: lines, key: "SAMPLES") {
+            std.optional.Absent => none
+            std.optional.Present { value: n } => std.optional.Present { value: GuardLatched { latch: GuardLatchedUnreadable { samples: n } } }
+          }
+        } else {
+          none
+        }
+    }
+  }
+}
+
+fn restricted_compile_guard_state_of_record(text: String) -> RestrictedCompileGuardState? {
+  let lines = filter(split(s: text, delimiter: "\n"), l => l != "")
+  match rcg_record_value(lines: lines, key: "STATE") {
+    std.optional.Absent => none
+    std.optional.Present { value: word } =>
+      if word == "runnable" { rcg_runnable_of(lines: lines) }
+      else if word == "held" { rcg_held_of(lines: lines) }
+      else if word == "latched" { rcg_latched_of(lines: lines) }
+      else { none }
+  }
+}
+
+fn rcg_current(stop: RestrictedCompileThermalStop, last_at: Int?, now_seconds: Int?, held: Bool, cool_since: Int?) -> RestrictedCompileGuardStanding {
+  match last_at {
+    std.optional.Absent => GuardStandingNotCurrent { last_at: none, now_seconds: now_seconds }
+    std.optional.Present { value: at } => match now_seconds {
+      std.optional.Absent => GuardStandingNotCurrent { last_at: last_at, now_seconds: none }
+      std.optional.Present { value: now } =>
+        if now >= at && rcg_consecutive(stop: stop, last_at: last_at, at: now) {
+          if held { GuardStandingHeld { cool_since: cool_since, last_at: at } } else { GuardStandingRunnable { last_at: at } }
+        } else {
+          GuardStandingNotCurrent { last_at: last_at, now_seconds: now_seconds }
+        }
+    }
+  }
+}
+
+fn restricted_compile_guard_standing(stop: RestrictedCompileThermalStop, record: String?, now_seconds: Int?) -> RestrictedCompileGuardStanding {
+  match record {
+    std.optional.Absent => GuardStandingUnread
+    std.optional.Present { value: text } => match restricted_compile_guard_state_of_record(text: text) {
+      std.optional.Absent => GuardStandingUndecodable { record: text }
+      std.optional.Present { value: state } => match state {
+        GuardLatched { latch } => GuardStandingLatched { latch: latch }
+        GuardRunnable { unreadable_run: _, last_at } => rcg_current(stop: stop, last_at: last_at, now_seconds: now_seconds, held: false, cool_since: none)
+        GuardAcceleratorHeld { cool_since, unreadable_run: _, last_at } => rcg_current(stop: stop, last_at: last_at, now_seconds: now_seconds, held: true, cool_since: cool_since)
+      }
+    }
+  }
+}
+
 type RestrictedCompileSocketBoot
   = RestrictedCompileSocketEnabledAtBoot
   | RestrictedCompileSocketStartedBySwitchOn { ruling: std.decl_ref.DeclarationRef }

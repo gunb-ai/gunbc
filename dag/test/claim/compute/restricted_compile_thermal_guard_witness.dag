@@ -183,3 +183,105 @@ test fn the_guard_settings_entry_prints_the_file_setup_apply_writes_and_refuses_
     && starts_with(s: tgw_cli_text(host: gunbc.fleet.fleet_host_identity.operator_host_3598aa as String), prefix: "refused|")
     && starts_with(s: tgw_cli_text(host: "host-000000"), prefix: "refused|")
 }
+
+fn tgw_lionel_settings() -> String {
+  gunbc.compute.restricted_compile_capacity.restricted_compile_guard_settings(stop: gunbc.compute.restricted_compile_capacity.lionel_thermal_stop, accelerators_installed: 3)
+}
+
+fn tgw_runnable_record(at: Int) -> String {
+  join(["STATE=runnable", "UNREADABLE_RUN=0", concat("LAST_AT=", to_string(value: at)), ""], "\n")
+}
+
+data tgw_timer_active: gunbc.compute.compute_exec.ComputeExec = gunbc.compute.compute_exec.ComputeExecOk { stdout: "active\n", stderr: "" }
+
+fn tgw_findings_holding(host: product.host_identity.HostIdentity, timer: gunbc.compute.compute_exec.ComputeExec, settings_read: String?, record: String?, now: Int?) -> std.types.List<Bool> {
+  gunbc.compute.restricted_compile_setup.restricted_compile_guard_findings(
+    stop: tgw_stop(),
+    timer: timer,
+    settings: gunbc.compute.restricted_compile_setup.rcs_with_thermal_guard_settings(host: host, planned: gunbc.compute.restricted_compile_setup.RestrictedCompileSetupPlanned { steps: [] }),
+    settings_read: settings_read,
+    record: record,
+    now_seconds: now,
+  ) |> map(f => f.holds)
+}
+
+fn tgw_lionel_findings(timer: gunbc.compute.compute_exec.ComputeExec, settings_read: String?, record: String?, now: Int?) -> std.types.List<Bool> {
+  tgw_findings_holding(host: gunbc.fleet.fleet_host_identity.operator_host_c33c42, timer: timer, settings_read: settings_read, record: record, now: now)
+}
+
+test fn the_guard_timer_holds_only_on_a_successful_readback_that_reads_active() -> Bool {
+  let settings = std.optional.Present { value: tgw_lionel_settings() }
+  let record = std.optional.Present { value: tgw_runnable_record(at: 1000) }
+  let now = std.optional.Present { value: 1010 }
+  tgw_lionel_findings(timer: tgw_timer_active, settings_read: settings, record: record, now: now) == [true, true, true]
+    && tgw_lionel_findings(timer: gunbc.compute.compute_exec.ComputeExecFailed { exit_code: 3, stdout: "active\n", stderr: "" }, settings_read: settings, record: record, now: now) == [false, true, true]
+    && tgw_lionel_findings(timer: gunbc.compute.compute_exec.ComputeExecFailed { exit_code: 3, stdout: "inactive\n", stderr: "" }, settings_read: settings, record: record, now: now) == [false, true, true]
+    && tgw_lionel_findings(timer: gunbc.compute.compute_exec.ComputeExecOk { stdout: "activating\n", stderr: "" }, settings_read: settings, record: record, now: now) == [false, true, true]
+}
+
+test fn the_guard_settings_hold_only_when_the_installed_bytes_are_the_row_s_rendering() -> Bool {
+  let record = std.optional.Present { value: tgw_runnable_record(at: 1000) }
+  let now = std.optional.Present { value: 1010 }
+  let stop = tgw_stop()
+  let warmer = gunbc.compute.restricted_compile_capacity.restricted_compile_guard_settings(stop: gunbc.compute.restricted_compile_capacity.RestrictedCompileThermalStop { cpu_max_celsius: 70, accelerator_stop_celsius: stop.accelerator_stop_celsius, accelerator_resume: stop.accelerator_resume, unreadable_samples_latch: stop.unreadable_samples_latch, sample_period_seconds: stop.sample_period_seconds, guard_unit: stop.guard_unit }, accelerators_installed: 3)
+  warmer != tgw_lionel_settings()
+    && tgw_lionel_findings(timer: tgw_timer_active, settings_read: std.optional.Present { value: warmer }, record: record, now: now) == [true, false, true]
+    && tgw_lionel_findings(timer: tgw_timer_active, settings_read: none, record: record, now: now) == [true, false, true]
+    && tgw_findings_holding(host: gunbc.fleet.fleet_host_identity.operator_host_3598aa, timer: tgw_timer_active, settings_read: std.optional.Present { value: tgw_lionel_settings() }, record: record, now: now) == [true, false, true]
+}
+
+test fn the_guard_permits_work_only_while_its_current_record_reads_runnable() -> Bool {
+  let settings = std.optional.Present { value: tgw_lionel_settings() }
+  let held = std.optional.Present { value: "STATE=held\nCOOL_SINCE=990\nUNREADABLE_RUN=0\nLAST_AT=1000\n" }
+  let latched = std.optional.Present { value: "STATE=latched\nLATCH=cpu_over_limit\nCELSIUS=63\n" }
+  let runnable = std.optional.Present { value: tgw_runnable_record(at: 1000) }
+  tgw_lionel_findings(timer: tgw_timer_active, settings_read: settings, record: runnable, now: std.optional.Present { value: 1020 }) == [true, true, true]
+    && tgw_lionel_findings(timer: tgw_timer_active, settings_read: settings, record: held, now: std.optional.Present { value: 1010 }) == [true, true, false]
+    && tgw_lionel_findings(timer: tgw_timer_active, settings_read: settings, record: latched, now: std.optional.Present { value: 1010 }) == [true, true, false]
+    && tgw_lionel_findings(timer: tgw_timer_active, settings_read: settings, record: none, now: std.optional.Present { value: 1010 }) == [true, true, false]
+    && tgw_lionel_findings(timer: tgw_timer_active, settings_read: settings, record: runnable, now: std.optional.Present { value: 1021 }) == [true, true, false]
+    && tgw_lionel_findings(timer: tgw_timer_active, settings_read: settings, record: runnable, now: std.optional.Present { value: 999 }) == [true, true, false]
+    && tgw_lionel_findings(timer: tgw_timer_active, settings_read: settings, record: runnable, now: none) == [true, true, false]
+}
+
+fn tgw_cool_since(t: Int?) -> String {
+  match t {
+    std.optional.Absent => ""
+    std.optional.Present { value: v } => concat(" cool since ", to_string(value: v))
+  }
+}
+
+fn tgw_standing_word(record: String?, now: Int) -> String {
+  match gunbc.compute.restricted_compile_capacity.restricted_compile_guard_standing(stop: tgw_stop(), record: record, now_seconds: std.optional.Present { value: now }) {
+    gunbc.compute.restricted_compile_capacity.GuardStandingRunnable { last_at } => concat("runnable@", to_string(value: last_at))
+    gunbc.compute.restricted_compile_capacity.GuardStandingHeld { cool_since, last_at } => join(["held@", to_string(value: last_at), tgw_cool_since(t: cool_since)], "")
+    gunbc.compute.restricted_compile_capacity.GuardStandingLatched { latch } => match latch {
+      gunbc.compute.restricted_compile_capacity.GuardLatchedCpuOverLimit { celsius } => concat("latched cpu ", to_string(value: celsius))
+      gunbc.compute.restricted_compile_capacity.GuardLatchedUnreadable { samples } => concat("latched unreadable ", to_string(value: samples))
+    }
+    gunbc.compute.restricted_compile_capacity.GuardStandingNotCurrent { last_at: _, now_seconds: _ } => "not current"
+    gunbc.compute.restricted_compile_capacity.GuardStandingUnread => "unread"
+    gunbc.compute.restricted_compile_capacity.GuardStandingUndecodable { record: _ } => "undecodable"
+  }
+}
+
+fn tgw_word(record: String, now: Int) -> String {
+  tgw_standing_word(record: std.optional.Present { value: record }, now: now)
+}
+
+test fn the_guard_record_reads_as_runnable_held_or_latched_and_anything_else_is_refused() -> Bool {
+  tgw_word(record: tgw_runnable_record(at: 1000), now: 1010) == "runnable@1000"
+    && tgw_word(record: "STATE=held\nCOOL_SINCE=\nUNREADABLE_RUN=0\nLAST_AT=1000\n", now: 1010) == "held@1000"
+    && tgw_word(record: "STATE=held\nCOOL_SINCE=990\nUNREADABLE_RUN=1\nLAST_AT=1000\n", now: 1010) == "held@1000 cool since 990"
+    && tgw_word(record: "STATE=latched\nLATCH=cpu_over_limit\nCELSIUS=63\n", now: 900000) == "latched cpu 63"
+    && tgw_word(record: "STATE=latched\nLATCH=unreadable\nSAMPLES=2\n", now: 900000) == "latched unreadable 2"
+    && tgw_word(record: "STATE=held\nCOOL_SINCE=990\nUNREADABLE_RUN=0\nLAST_AT=1000\n", now: 1100) == "not current"
+    && tgw_standing_word(record: none, now: 1010) == "unread"
+    && tgw_word(record: "STATE=runnable\nUNREADABLE_RUN=0\nLAST_AT=1000\nLATCH=cpu_over_limit\n", now: 1010) == "undecodable"
+    && tgw_word(record: "STATE=runnable\nSTATE=runnable\nLAST_AT=1000\n", now: 1010) == "undecodable"
+    && tgw_word(record: "STATE=runnable\nUNREADABLE_RUN=0\nLAST_AT=\n", now: 1010) == "undecodable"
+    && tgw_word(record: "STATE=paused\nUNREADABLE_RUN=0\nLAST_AT=1000\n", now: 1010) == "undecodable"
+    && tgw_word(record: "STATE=held\nCOOL_SINCE=soon\nUNREADABLE_RUN=0\nLAST_AT=1000\n", now: 1010) == "undecodable"
+    && tgw_word(record: "STATE=latched\nLATCH=fan\nCELSIUS=63\n", now: 1010) == "undecodable"
+    && tgw_word(record: "", now: 1010) == "undecodable"
+}
