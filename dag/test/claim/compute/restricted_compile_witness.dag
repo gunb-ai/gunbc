@@ -253,7 +253,7 @@ test fn the_time_rule_derives_todays_limits() -> Bool {
   }
   let build = all([gunbc.fleet.fleet_host_identity.operator_host_3598aa, gunbc.fleet.fleet_host_identity.operator_host_ab7230, gunbc.fleet.fleet_host_identity.operator_host_74c35a], h => match gunbc.compute.restricted_compile_time_rule.restricted_compile_build_seconds_for_host(host: h) { gunbc.compute.restricted_compile_time_rule.RestrictedCompileSecondsDerived { seconds, clock: _ } => seconds == 932  _ => false })
     && match gunbc.compute.restricted_compile_time_rule.restricted_compile_build_seconds_for_host(host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7) {
-      gunbc.compute.restricted_compile_time_rule.RestrictedCompileSecondsDerived { seconds, clock: _ } => seconds == 585
+      gunbc.compute.restricted_compile_time_rule.RestrictedCompileSecondsDerived { seconds, clock: _ } => seconds == 780
       _ => false
     }
   let request = match gunbc.compute.restricted_compile_time_rule.restricted_compile_request_seconds() { gunbc.compute.restricted_compile_time_rule.RestrictedCompileSecondsDerived { seconds, clock: _ } => seconds == 2135  _ => false }
@@ -280,18 +280,18 @@ test fn each_host_is_timed_on_its_applied_ceiling_or_its_cited_base_clock() -> B
     std.optional.Absent => false
   }
   let ken = match gunbc.compute.restricted_compile_time_rule.restricted_compile_host_clock(host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7) {
-    std.optional.Present { value: c } => std.measure.hertz_count(h: c) == 2000000000
+    std.optional.Present { value: c } => std.measure.hertz_count(h: c) == 1500000000
     std.optional.Absent => false
   }
-  let ken_cited = match extdeps.cpu.amd.epyc_7702p_catalog.nominal_clock_standing {
-    extdeps.external_authority.CitedToAuthority { authority: _ } => true
-    _ => false
+  let cited_base_clock = match gunbc.compute.restricted_compile_time_rule.restricted_compile_rated_base_clock(cpu: extdeps.cpu.amd.epyc_7702p_catalog) {
+    std.optional.Present { value: c } => std.measure.hertz_count(h: c) == 2000000000
+    std.optional.Absent => false
   }
   let uncited_refuses = match gunbc.compute.restricted_compile_time_rule.restricted_compile_rated_base_clock(cpu: extdeps.cpu.ampere.altra_max_m12830_catalog) {
     std.optional.Absent => true
     std.optional.Present { value: _ } => false
   }
-  sam && bobo && ken && ken_cited && uncited_refuses
+  sam && bobo && ken && cited_base_clock && uncited_refuses
 }
 
 fn w_units_at(command_seconds: Int) -> gunbc.compute.restricted_compile_units.RestrictedCompileUnitsRendering {
