@@ -194,6 +194,47 @@ fn probe_tokens_with(
   )
 }
 
+fn probe_ts_tokens_with(
+  expr: v2.std.compilers.target_model.TargetValueExpression,
+  operator_catalog: v2.std.node.Node
+) -> v2.std.diagnostic.Outcome<String> {
+  v2.std.diagnostic.bind_outcome(
+    o: v2.std.compilers.target_model.target_value_expression_to_concrete_tokens(
+      expr: expr,
+      projection: v2.extdeps.languages.typescript.ts_value_expression_projection(),
+      catalog: v2.std.compilers.target_model.TargetRealizationCatalog {
+        operators: operator_catalog,
+        primitives: v2.std.compilers.target_model.PrimitiveRealizationsUnwired
+      }
+    ),
+    f: fn(tokens) {
+      v2.std.diagnostic.bind_outcome(
+        o: v2.compiler.target_serialize.serialize_concrete_syntax_tokens_to_source_string(
+          target: v2.extdeps.languages.typescript.ts_target_model(),
+          tokens: tokens
+        ),
+        f: fn(carrier) {
+          v2.std.diagnostic.Accepted {
+            value: v2.std.compilers.target_model.render_target_text(t: carrier),
+            diagnostics: v2.std.diagnostic.None
+          }
+        }
+      )
+    }
+  )
+}
+
+fn probe_ts_expr_refuses_with_catalog_reason(
+  expr: v2.std.compilers.target_model.TargetValueExpression,
+  operator_catalog: v2.std.node.Node,
+  reason: v2.std.node.Symbol
+) -> Bool {
+  match probe_ts_tokens_with(expr: expr, operator_catalog: operator_catalog) {
+    v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.diagnostics_fatal(d: d).reason == reason
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+  }
+}
+
 fn probe_emitted_text(body: v2.std.node.Node) -> v2.std.diagnostic.Outcome<String> {
   v2.std.diagnostic.bind_outcome(
     o: probe_value_expression(body: body),
@@ -229,12 +270,6 @@ fn probe_refuses_with_catalog_reason(
   }
 }
 
-fn probe_refuses_with(body: v2.std.node.Node, reason: v2.std.node.Symbol) -> Bool {
-  match probe_emitted_text(body: body) {
-    v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.diagnostics_fatal(d: d).reason == reason
-    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
-  }
-}
 
 test fn prefix_not_in_value_position_emits_the_prefix_token() -> Bool {
   probe_emits(body: probe_not(operand: probe_x()), expected: "!x")
@@ -521,6 +556,160 @@ test fn prefix_operand_cast_over_let_refuses() -> Bool {
         v2.extdeps.languages.rust.rust_coerce_operator_realization_row()
       ]
     ),
+    reason: ^target_value_expr_let_operand_token_separated
+  )
+}
+
+test fn ordinary_call_argument_that_is_a_let_refuses() -> Bool {
+  probe_expr_refuses_with_catalog_reason(
+    expr: v2.std.compilers.target_model.target_value_expression_callable_apply(
+      callee: ^f,
+      args: [
+        v2.std.compilers.target_model.TargetValueExpression {
+          kind: v2.std.compilers.target_model.TargetValueExprBindLet,
+          node: probe_bind_let_operand_wire()
+        },
+        v2.std.compilers.target_model.TargetValueExpression {
+          kind: v2.std.compilers.target_model.TargetValueExprBindingRef,
+          node: probe_binding_ref_expr_wire(binding: ^dag_binding_param_y)
+        }
+      ]
+    ),
+    operator_catalog: v2.extdeps.languages.rust.rust_operator_realizations_catalog_node(),
+    reason: ^target_value_expr_let_operand_token_separated
+  )
+}
+
+test fn prefix_not_operand_with_equal_binding_power_comparison_gets_brackets() -> Bool {
+  match probe_value_expression(
+    body: probe_not(
+      operand: probe_transform(
+        operation: v2.std.compilers.target_model.canonical_operation_op_lt(),
+        operands: [probe_x(), probe_y()]
+      )
+    )
+  ) {
+    v2.std.diagnostic.Accepted { value: expr, diagnostics: _ } =>
+      match probe_tokens_with(
+        expr: expr,
+        operator_catalog: v2.std.compilers.target_model.target_operator_realizations_catalog_node(
+          rows: [
+            v2.std.compilers.target_model.target_operator_realization_node_with_grouping(
+              operation: v2.std.compilers.target_model.canonical_operation_op_not(),
+              shape: v2.std.compilers.target_model.TargetOperatorShape.PrefixToken {
+                token: ^rust_token_bang
+              },
+              grouping: v2.std.compilers.target_model.TargetOperatorGrouping {
+                binding_power: 3,
+                associativity: std.optional.optional_absent()
+              }
+            ),
+            v2.std.compilers.target_model.target_operator_realization_node_with_grouping(
+              operation: v2.std.compilers.target_model.canonical_operation_op_lt(),
+              shape: v2.std.compilers.target_model.TargetOperatorShape.InfixToken {
+                token: ^rust_token_lt
+              },
+              grouping: v2.std.compilers.target_model.TargetOperatorGrouping {
+                binding_power: 3,
+                associativity: std.optional.optional_present(v2.std.compilers.target_model.TargetOperatorAssociativityNonAssociative)
+              }
+            )
+          ]
+        )
+      ) {
+        v2.std.diagnostic.Accepted { value: text, diagnostics: _ } => text == "!(x < y)"
+        v2.std.diagnostic.Rejected { diagnostics: _ } => false
+      }
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+  }
+}
+
+fn probe_ref_x() -> v2.std.compilers.target_model.TargetValueExpression {
+  v2.std.compilers.target_model.target_value_expression_binding_ref(binding: ^dag_binding_param_x)
+}
+
+fn probe_ref_y() -> v2.std.compilers.target_model.TargetValueExpression {
+  v2.std.compilers.target_model.target_value_expression_binding_ref(binding: ^dag_binding_param_y)
+}
+
+fn probe_let_expr() -> v2.std.compilers.target_model.TargetValueExpression {
+  v2.std.compilers.target_model.target_value_expression_bind_let(
+    bind_key: probe_ref_x(),
+    bind_value: probe_ref_x(),
+    bind_body: probe_ref_y()
+  )
+}
+
+fn probe_expr_emits_text(
+  expr: v2.std.compilers.target_model.TargetValueExpression,
+  operator_catalog: v2.std.node.Node,
+  expected: String
+) -> Bool {
+  match probe_tokens_with(expr: expr, operator_catalog: operator_catalog) {
+    v2.std.diagnostic.Accepted { value: s, diagnostics: _ } => s == expected
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+  }
+}
+
+test fn list_element_that_is_a_let_refuses() -> Bool {
+  probe_expr_refuses_with_catalog_reason(
+    expr: v2.std.compilers.target_model.target_value_expression_list_introduction(
+      elements: [probe_let_expr(), probe_ref_y()],
+      source: probe_atom(id: ^target_value_expression_list_introduction_atom)
+    ),
+    operator_catalog: v2.extdeps.languages.rust.rust_operator_realizations_catalog_node(),
+    reason: ^target_value_expr_let_operand_token_separated
+  )
+}
+
+test fn record_field_that_is_a_let_refuses() -> Bool {
+  probe_expr_refuses_with_catalog_reason(
+    expr: v2.std.compilers.target_model.target_value_expression_record_construct(
+      type_name: ^dag_binding_param_r,
+      fields: [
+        v2.std.compilers.target_model.TargetValueExprFieldInitSlot {
+          label: ^dag_binding_param_x,
+          value: probe_let_expr()
+        }
+      ]
+    ),
+    operator_catalog: v2.extdeps.languages.rust.rust_operator_realizations_catalog_node(),
+    reason: ^target_value_expr_let_operand_token_separated
+  )
+}
+
+test fn conditional_test_that_is_a_let_refuses() -> Bool {
+  probe_expr_refuses_with_catalog_reason(
+    expr: v2.std.compilers.target_model.target_value_expression_conditional(
+      condition: probe_let_expr(),
+      then_arm: probe_ref_y(),
+      else_arm: probe_ref_y()
+    ),
+    operator_catalog: v2.extdeps.languages.rust.rust_operator_realizations_catalog_node(),
+    reason: ^target_value_expr_let_operand_token_separated
+  )
+}
+
+test fn let_in_then_arm_still_written() -> Bool {
+  probe_expr_emits_text(
+    expr: v2.std.compilers.target_model.target_value_expression_conditional(
+      condition: probe_ref_x(),
+      then_arm: probe_let_expr(),
+      else_arm: probe_ref_y()
+    ),
+    operator_catalog: v2.extdeps.languages.rust.rust_operator_realizations_catalog_node(),
+    expected: "if x { let x = x; y } else  { y }"
+  )
+}
+
+test fn typescript_let_in_then_arm_refuses() -> Bool {
+  probe_ts_expr_refuses_with_catalog_reason(
+    expr: v2.std.compilers.target_model.target_value_expression_conditional(
+      condition: probe_ref_x(),
+      then_arm: probe_let_expr(),
+      else_arm: probe_ref_y()
+    ),
+    operator_catalog: v2.extdeps.languages.typescript.ts_operator_realizations_catalog_node(),
     reason: ^target_value_expr_let_operand_token_separated
   )
 }

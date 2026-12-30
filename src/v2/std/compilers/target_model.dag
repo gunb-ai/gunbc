@@ -5365,7 +5365,7 @@ fn target_value_expression_list_introduction_element_tokens(
           v2.std.diagnostic.Rejected { diagnostics: r } => acc
           v2.std.diagnostic.Accepted { value: rest, diagnostics: d } =>
             v2.std.diagnostic.bind_outcome(
-              o: target_value_expression_to_concrete_tokens(expr: element, projection: projection, catalog: catalog),
+              o: target_value_expression_single_value_tokens(expr: element, projection: projection, catalog: catalog),
               f: fn(element_tokens) {
                 v2.std.diagnostic.outcome_accepted(
                   std.algebra.list_append(
@@ -6388,6 +6388,32 @@ fn target_operator_realization_row_matches_canonical_op(
   }
 }
 
+fn target_operator_realization_row_any_operation_child_matches(
+  row: v2.std.node.Node,
+  canonical_op: CanonicalOperation
+) -> Bool {
+  fold(
+    row.children,
+    init: false,
+    f: fn(acc, edge) {
+      if acc {
+        true
+      } else {
+        match edge.label {
+          v2.std.node.Authored { name: n } =>
+            n == ^target_operator_realization_field_operation
+            && canonical_operation_wire_matches_operation(
+              wire: edge.target,
+              operation: canonical_op
+            )
+          v2.std.node.StructuralLabel { label: _ } => false
+          v2.std.node.Positional => false
+        }
+      }
+    }
+  )
+}
+
 fn target_operator_realization_catalog_wire_schema_valid(catalog: v2.std.node.Node) -> v2.std.diagnostic.Outcome<Bool> {
   match catalog.kind {
     v2.std.node.TypeNode { connective: v2.std.node.Conj } =>
@@ -6454,7 +6480,7 @@ fn target_operator_realization_catalog_lookup_step(
         acc
       }
     v2.std.diagnostic.Rejected { diagnostics: _ } =>
-      if target_operator_realization_row_matches_canonical_op(
+      if target_operator_realization_row_any_operation_child_matches(
         row: row_node,
         canonical_op: canonical_op
       ) {
@@ -6840,17 +6866,11 @@ fn target_operator_shape_emit_primitive_apply_tokens(
     OperandUnchanged =>
       match target_value_expression_operands_single(operands: operands) {
         std.optional.Present { value: operand } =>
-          if v2.std.compilers.target_model.target_value_expression_operand_let_separated_by_token(operand: operand, projection: projection) {
-            v2.std.diagnostic.outcome_rejected(
-              v2.std.compilers.target_model.target_value_expr_let_operand_token_separated_diagnostic(expr: operand)
-            )
-          } else {
-            target_value_expression_to_concrete_tokens(
-              expr: operand,
-              projection: projection,
-              catalog: catalog
-            )
-          }
+          target_value_expression_single_value_tokens(
+            expr: operand,
+            projection: projection,
+            catalog: catalog
+          )
         std.optional.Absent =>
           v2.std.diagnostic.outcome_rejected(
             target_value_expression_emit_primitive_apply_arity_invalid_diagnostic(expr: expr)
@@ -6955,6 +6975,46 @@ fn target_value_expression_operand_let_separated_by_token(
   }
 }
 
+fn target_value_expression_single_value_tokens(
+  expr: TargetValueExpression,
+  projection: TargetValueExpressionProjection,
+  catalog: TargetRealizationCatalog
+) -> v2.std.diagnostic.Outcome<std.types.List<ConcreteSyntaxToken>> {
+  if target_value_expression_operand_let_separated_by_token(operand: expr, projection: projection) {
+    v2.std.diagnostic.outcome_rejected(
+      target_value_expr_let_operand_token_separated_diagnostic(expr: expr)
+    )
+  } else {
+    target_value_expression_to_concrete_tokens(
+      expr: expr,
+      projection: projection,
+      catalog: catalog
+    )
+  }
+}
+
+fn target_value_expression_conditional_arm_tokens(
+  expr: TargetValueExpression,
+  delimiter: std.optional.Optional<v2.std.node.Symbol>,
+  projection: TargetValueExpressionProjection,
+  catalog: TargetRealizationCatalog
+) -> v2.std.diagnostic.Outcome<std.types.List<ConcreteSyntaxToken>> {
+  match delimiter {
+    std.optional.Present { value: _ } =>
+      target_value_expression_to_concrete_tokens(
+        expr: expr,
+        projection: projection,
+        catalog: catalog
+      )
+    std.optional.Absent =>
+      target_value_expression_single_value_tokens(
+        expr: expr,
+        projection: projection,
+        catalog: catalog
+      )
+  }
+}
+
 fn target_value_expression_operand_grouped_tokens(
   operand: TargetValueExpression,
   at_right: Bool,
@@ -6963,32 +7023,8 @@ fn target_value_expression_operand_grouped_tokens(
   projection: TargetValueExpressionProjection,
   catalog: TargetRealizationCatalog
 ) -> v2.std.diagnostic.Outcome<std.types.List<ConcreteSyntaxToken>> {
-  if target_value_expression_operand_let_separated_by_token(operand: operand, projection: projection) {
-    v2.std.diagnostic.outcome_rejected(
-      target_value_expr_let_operand_token_separated_diagnostic(expr: operand)
-    )
-  } else {
-    target_value_expression_operand_grouped_tokens_inner(
-      operand: operand,
-      at_right: at_right,
-      delimited: delimited,
-      enclosing_grouping: enclosing_grouping,
-      projection: projection,
-      catalog: catalog
-    )
-  }
-}
-
-fn target_value_expression_operand_grouped_tokens_inner(
-  operand: TargetValueExpression,
-  at_right: Bool,
-  delimited: Bool,
-  enclosing_grouping: std.optional.Optional<TargetOperatorGrouping>,
-  projection: TargetValueExpressionProjection,
-  catalog: TargetRealizationCatalog
-) -> v2.std.diagnostic.Outcome<std.types.List<ConcreteSyntaxToken>> {
   v2.std.diagnostic.bind_outcome(
-    o: target_value_expression_to_concrete_tokens(expr: operand, projection: projection, catalog: catalog),
+    o: target_value_expression_single_value_tokens(expr: operand, projection: projection, catalog: catalog),
     f: fn(tokens) {
       if !target_value_expression_operand_needs_grouping(
         operand: operand,
@@ -7148,7 +7184,7 @@ fn target_value_expression_binding_ref_to_concrete_tokens(
   projection: TargetValueExpressionProjection
 ) -> v2.std.diagnostic.Outcome<std.types.List<ConcreteSyntaxToken>> {
   v2.std.diagnostic.bind_outcome(
-    o: target_value_expr_binding_ref_binding_from_wire(wire: expr.node),
+    o: target_value_expr_operand_wire_binding(operand_wire: expr.node),
     f: fn(binding) {
       v2.std.diagnostic.outcome_accepted(
         std.algebra.Cons {
@@ -7618,7 +7654,7 @@ fn target_value_expression_bind_let_to_concrete_tokens(
                     ),
                     f: fn(key_tokens) {
                       v2.std.diagnostic.bind_outcome(
-                        o: target_value_expression_to_concrete_tokens(
+                        o: target_value_expression_single_value_tokens(
                           expr: bind_value,
                           projection: projection,
                           catalog: catalog
@@ -7760,7 +7796,7 @@ fn target_value_expression_loop_to_concrete_tokens_inner(
         o: target_value_expr_loop_child_from_wire(wire: expr.node),
         f: fn(body) {
           v2.std.diagnostic.bind_outcome(
-            o: target_value_expression_to_concrete_tokens(
+            o: target_value_expression_single_value_tokens(
               expr: body,
               projection: projection,
               catalog: catalog
@@ -7925,7 +7961,7 @@ fn target_value_expr_record_construct_field_tokens(
         v2.std.diagnostic.Rejected { diagnostics: r } => acc
         v2.std.diagnostic.Accepted { value: prior_tokens, diagnostics: d } =>
           v2.std.diagnostic.bind_outcome(
-            o: target_value_expression_to_concrete_tokens(
+            o: target_value_expression_single_value_tokens(
               expr: slot.value,
               projection: projection,
               catalog: catalog
@@ -8476,7 +8512,7 @@ fn target_value_expression_field_access_to_concrete_tokens(
             o: target_value_expr_field_access_field_from_wire(wire: expr.node),
             f: fn(field_name) {
               v2.std.diagnostic.bind_outcome(
-                o: target_value_expression_to_concrete_tokens(
+                o: target_value_expression_single_value_tokens(
                   expr: base,
                   projection: projection,
                   catalog: catalog
@@ -8726,7 +8762,7 @@ fn target_value_expr_match_arm_tokens(
             ),
             f: fn(pattern_tokens) {
               v2.std.diagnostic.bind_outcome(
-                o: target_value_expression_to_concrete_tokens(
+                o: target_value_expression_single_value_tokens(
                   expr: arm.body,
                   projection: projection,
                   catalog: catalog
@@ -8927,7 +8963,7 @@ fn target_value_expression_match_to_concrete_tokens_inner(
             o: target_value_expr_match_arms_from_wire(wire: expr.node),
             f: fn(arms) {
               v2.std.diagnostic.bind_outcome(
-                o: target_value_expression_to_concrete_tokens(
+                o: target_value_expression_single_value_tokens(
                   expr: scrutinee,
                   projection: projection,
                   catalog: catalog
@@ -9175,22 +9211,24 @@ fn target_value_expression_conditional_to_concrete_tokens(
                 ),
                 f: fn(else_arm) {
                   v2.std.diagnostic.bind_outcome(
-                    o: target_value_expression_to_concrete_tokens(
+                    o: target_value_expression_single_value_tokens(
                       expr: condition,
                       projection: projection,
                       catalog: catalog
                     ),
                     f: fn(cond_tokens) {
                       v2.std.diagnostic.bind_outcome(
-                        o: target_value_expression_to_concrete_tokens(
+                        o: target_value_expression_conditional_arm_tokens(
                           expr: then_arm,
+                          delimiter: projection.conditional_form.then_close_token,
                           projection: projection,
                           catalog: catalog
                         ),
                         f: fn(then_tokens) {
                           v2.std.diagnostic.bind_outcome(
-                            o: target_value_expression_to_concrete_tokens(
+                            o: target_value_expression_conditional_arm_tokens(
                               expr: else_arm,
+                              delimiter: projection.conditional_form.else_open_token,
                               projection: projection,
                               catalog: catalog
                             ),
@@ -9313,7 +9351,7 @@ fn target_value_expr_tokenize_intersperse(
         v2.std.diagnostic.Rejected { diagnostics: _ } => acc
         v2.std.diagnostic.Accepted { value: toks, diagnostics: _ } =>
           v2.std.diagnostic.bind_outcome(
-            o: target_value_expression_to_concrete_tokens(
+            o: target_value_expression_single_value_tokens(
               expr: e,
               projection: projection,
               catalog: catalog
@@ -9380,7 +9418,7 @@ fn target_primitive_arguments_to_tokens(
               std.algebra.Empty => v2.std.diagnostic.outcome_rejected(target_primitive_realization_arity_diagnostic(at: at))
               std.algebra.Cons { head: shape, tail: rest } =>
                 v2.std.diagnostic.bind_outcome(
-                  o: target_value_expression_to_concrete_tokens(expr: e, projection: projection, catalog: catalog),
+                  o: target_value_expression_single_value_tokens(expr: e, projection: projection, catalog: catalog),
                   f: fn(et) {
                     v2.std.diagnostic.outcome_accepted(
                       TargetPrimitiveArgumentFold {
@@ -9456,7 +9494,7 @@ fn target_primitive_call_to_concrete_tokens(
         std.algebra.Empty => v2.std.diagnostic.outcome_rejected(target_primitive_realization_arity_diagnostic(at: at))
         std.algebra.Cons { head: receiver, tail: rest } =>
           v2.std.diagnostic.bind_outcome(
-            o: target_value_expression_to_concrete_tokens(expr: receiver, projection: projection, catalog: catalog),
+            o: target_value_expression_single_value_tokens(expr: receiver, projection: projection, catalog: catalog),
             f: fn(rt) {
               v2.std.diagnostic.bind_outcome(
                 o: target_primitive_arguments_to_tokens(
