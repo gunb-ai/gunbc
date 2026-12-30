@@ -279,6 +279,16 @@ test fn the_answer_over_for_every_issue_query_arm_keeps_the_stored_account() -> 
     && wet_query_no_store_count(headers: unreadable.headers) == 1
 }
 
+fn query_body_is_the_page_over_the_stored_rows(body: String) -> Bool {
+  match extdeps.languages.json.parse.parse_json_document(s: body) {
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap: _ } => false
+    extdeps.languages.json.parse.JsonDocumentParsed { value: doc } =>
+      extdeps.languages.json.parse.json_field_value(r: extdeps.languages.json.parse.json_field_string(obj: doc, key: "snapshot")) == std.optional.Present { value: gunbc.roadmap.roadmap_served_observation.served_observation_body_digest(body: test.claim.roadmap.roadmap_served_provenance_route_wet_witness.wet_issue_row_body()) }
+        && extdeps.languages.json.parse.json_field_value(r: extdeps.languages.json.parse.json_field_int(obj: doc, key: "total")) == std.optional.Present { value: 1 }
+        && extdeps.languages.json.parse.json_field_value(r: extdeps.languages.json.parse.json_field_string(obj: doc, key: "html")) == std.optional.Present { value: "<li>row</li>" }
+  }
+}
+
 fn query_route_states_the_account(scratch: test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapEventCarrierScratch) -> Bool {
   match test.claim.roadmap.roadmap_event_carrier_fixture.roadmap_event_carrier_provision(instance: test.claim.roadmap.roadmap_served_provenance_route_wet_witness.wet_instance(root: scratch.path), scratch: scratch) {
     test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapEventCarrierRefused { step: _, detail: _ } => false
@@ -300,6 +310,8 @@ fn query_route_states_the_account(scratch: test.claim.roadmap.roadmap_event_carr
       test.claim.roadmap.roadmap_served_provenance_route_wet_witness.written(stored)
         && placed.success
         && r.status == 200
+        && r.content_type_label == extdeps.http.server.media_type_wire_label(m: extdeps.http.server.application_json_utf8)
+        && test.claim.roadmap.roadmap_served_provenance_route_wet_witness.query_body_is_the_page_over_the_stored_rows(body: r.body)
         && test.claim.roadmap.roadmap_served_provenance_route_wet_witness.header_value(headers: r.headers, name: gunbc.roadmap.roadmap_served_observation.served_provenance_surface_field) == gunbc.roadmap.roadmap_served_observation.served_observation_kind_key(kind: gunbc.roadmap.roadmap_served_observation.IssueQueryRows)
         && test.claim.roadmap.roadmap_served_provenance_route_wet_witness.header_value(headers: r.headers, name: gunbc.roadmap.roadmap_served_observation.served_provenance_source_head_field) == fixture_source_head
         && test.claim.roadmap.roadmap_served_provenance_route_wet_witness.header_value(headers: r.headers, name: gunbc.roadmap.roadmap_served_observation.served_provenance_release_identity_field) == fixture_release_identity
