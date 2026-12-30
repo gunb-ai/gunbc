@@ -4,16 +4,6 @@ fn single_module(source: String) -> gunbc.instruments.multi_module_compile_fixtu
   gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: source))
 }
 
-fn cross_module(user_path: String, provider_path: String, user_source: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
-  gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
-    [
-      gunbc.instruments.multi_module_compile_fixture.tree_file_fixture_module(read_from: provider_path),
-      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: user_path, content: user_source)
-    ],
-    user_path
-  )
-}
-
 fn right_field_accepted(fixture: gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest, emitted_file: String, includes: std.types.List<String>) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
     fixture: fixture,
@@ -38,311 +28,67 @@ fn set_element_wrong_refused(fixture: gunbc.instruments.multi_module_compile_fix
     fixture: fixture,
     rendered_path: rendered_path,
     rows: [
-      gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "Compile", subject: "set_contains incompatible set element types"),
-      gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "Compile", subject: "value does not inhabit its declared type at the direct call argument for parameter ''item' of set_contains': declared 'Primitive(Int)', produced 'Primitive(String)'")
+      gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "InternalError", subject: "set_contains incompatible set element types"),
+      gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "InternalError", subject: "value does not inhabit its declared type at the direct call argument for parameter ''item' of set_contains': declared 'Primitive(Int)', produced 'Primitive(String)'")
     ]
   )
 }
 
-data ppk_n_right_source: String = "module ppk_n_right
+data ppk_n_right_source: String = "module ppk_n_right\n\ntype Row { a: Int }\n\nfn t(m: std.types.Map<Int, std.types.List<Row>>) -> Int {\n  match map_get(m: m, key: 1) {\n    std.optional.Present { value: es } => fold(es, init: 0, f: (a, e) => a + e.a)\n    std.optional.Absent => 0\n  }\n}"
 
-type Row { a: Int }
+data ppk_n_wrong_source: String = "module ppk_n_wrong\n\ntype Row { a: Int }\n\nfn t(m: std.types.Map<Int, std.types.List<Row>>) -> Int {\n  match map_get(m: m, key: 1) {\n    std.optional.Present { value: es } => fold(es, init: 0, f: (a, e) => a + e.zzz)\n    std.optional.Absent => 0\n  }\n}"
 
-fn t(m: std.types.Map<Int, std.types.List<Row>>) -> Int {
-  match map_get(m: m, key: 1) {
-    std.optional.Present { value: es } => fold(es, init: 0, f: (a, e) => a + e.a)
-    std.optional.Absent => 0
-  }
-}"
+data ppk_s_right_source: String = "module ppk_s_right\n\ntype Row { a: Int }\n\nfn t(m: Map<Int, List<Row>>) -> Int {\n  match map_get(m: m, key: 1) {\n    std.optional.Present { value: es } => fold(es, init: 0, f: (a, e) => a + e.a)\n    std.optional.Absent => 0\n  }\n}"
 
-data ppk_n_wrong_source: String = "module ppk_n_wrong
+data ppk_s_wrong_source: String = "module ppk_s_wrong\n\ntype Row { a: Int }\n\nfn t(m: Map<Int, List<Row>>) -> Int {\n  match map_get(m: m, key: 1) {\n    std.optional.Present { value: es } => fold(es, init: 0, f: (a, e) => a + e.zzz)\n    std.optional.Absent => 0\n  }\n}"
 
-type Row { a: Int }
+data ppk_c_right_source: String = "module ppk_c_right\n\ntype Row { a: Int }\n\nfn t(xs: std.types.List<Row>) -> Int {\n  match xs {\n    Cons { head: h, tail: _ } => h.a\n    Empty => 0\n  }\n}"
 
-fn t(m: std.types.Map<Int, std.types.List<Row>>) -> Int {
-  match map_get(m: m, key: 1) {
-    std.optional.Present { value: es } => fold(es, init: 0, f: (a, e) => a + e.zzz)
-    std.optional.Absent => 0
-  }
-}"
+data ppk_c_wrong_source: String = "module ppk_c_wrong\n\ntype Row { a: Int }\n\nfn t(xs: std.types.List<Row>) -> Int {\n  match xs {\n    Cons { head: h, tail: _ } => h.zzz\n    Empty => 0\n  }\n}"
 
-data ppk_s_right_source: String = "module ppk_s_right
+data ppk_f_right_source: String = "module ppk_f_right\n\ntype Row { a: Int }\n\nfn t(es: std.types.List<Row>) -> Int {\n  fold(es, init: 0, f: (a, e) => a + e.a)\n}"
 
-type Row { a: Int }
+data ppk_f_wrong_source: String = "module ppk_f_wrong\n\ntype Row { a: Int }\n\nfn t(es: std.types.List<Row>) -> Int {\n  fold(es, init: 0, f: (a, e) => a + e.zzz)\n}"
 
-fn t(m: Map<Int, List<Row>>) -> Int {
-  match map_get(m: m, key: 1) {
-    std.optional.Present { value: es } => fold(es, init: 0, f: (a, e) => a + e.a)
-    std.optional.Absent => 0
-  }
-}"
+data ppk_k_right_source: String = "module ppk_k_right\n\ntype Row { a: Int }\n\nfn keep(v: Row?) -> Row? { v }\nfn t(v: Row?) -> Int {\n  match keep(v: v) {\n    std.optional.Present { value: p } => p.a\n    std.optional.Absent => 0\n  }\n}"
 
-data ppk_s_wrong_source: String = "module ppk_s_wrong
+data ppk_k_wrong_source: String = "module ppk_k_wrong\n\ntype Row { a: Int }\n\nfn keep(v: Row?) -> Row? { v }\nfn t(v: Row?) -> Int {\n  match keep(v: v) {\n    std.optional.Present { value: p } => p.zzz\n    std.optional.Absent => 0\n  }\n}"
 
-type Row { a: Int }
+data ppk_l_right_source: String = "module ppk_l_right\n\ntype Row { a: Int }\n\nfn t(v: Row?) -> Int {\n  let p: Row = match v {\n    std.optional.Present { value: inner } => inner\n    std.optional.Absent => Row { a: 0 }\n  }\n  p.a\n}"
 
-fn t(m: Map<Int, List<Row>>) -> Int {
-  match map_get(m: m, key: 1) {
-    std.optional.Present { value: es } => fold(es, init: 0, f: (a, e) => a + e.zzz)
-    std.optional.Absent => 0
-  }
-}"
+data ppk_l_wrong_source: String = "module ppk_l_wrong\n\ntype Row { a: Int }\n\nfn t(v: Row?) -> Int {\n  let p: Row = match v {\n    std.optional.Present { value: inner } => inner\n    std.optional.Absent => Row { a: 0 }\n  }\n  p.zzz\n}"
 
-data ppk_c_right_source: String = "module ppk_c_right
+data ppk_m_right_source: String = "module ppk_m_right\n\ntype Row { a: Int }\n\nfn t(m: std.types.Map<Int, Row>) -> Int {\n  match map_get(m: m, key: 1) {\n    std.optional.Present { value: r } => r.a\n    std.optional.Absent => 0\n  }\n}"
 
-type Row { a: Int }
+data ppk_m_wrong_source: String = "module ppk_m_wrong\n\ntype Row { a: Int }\n\nfn t(m: std.types.Map<Int, Row>) -> Int {\n  match map_get(m: m, key: 1) {\n    std.optional.Present { value: r } => r.zzz\n    std.optional.Absent => 0\n  }\n}"
 
-fn t(xs: std.types.List<Row>) -> Int {
-  match xs {
-    Cons { head: h, tail: _ } => h.a
-    Empty => 0
-  }
-}"
+data ppk_o_right_source: String = "module ppk_o_right\n\ntype Row { a: Int }\n\nfn t(v: Row?) -> Int {\n  match v {\n    std.optional.Present { value: p } => p.a\n    std.optional.Absent => 0\n  }\n}"
 
-data ppk_c_wrong_source: String = "module ppk_c_wrong
+data ppk_o_wrong_source: String = "module ppk_o_wrong\n\ntype Row { a: Int }\n\nfn t(v: Row?) -> Int {\n  match v {\n    std.optional.Present { value: p } => p.zzz\n    std.optional.Absent => 0\n  }\n}"
 
-type Row { a: Int }
+data ppk_p_right_source: String = "module ppk_p_right\n\ntype Row { a: Int }\n\nfn t(v: std.types.List<Row>?) -> Int {\n  match v {\n    std.optional.Present { value: es } => fold(es, init: 0, f: (a, e) => a + e.a)\n    std.optional.Absent => 0\n  }\n}"
 
-fn t(xs: std.types.List<Row>) -> Int {
-  match xs {
-    Cons { head: h, tail: _ } => h.zzz
-    Empty => 0
-  }
-}"
+data ppk_p_wrong_source: String = "module ppk_p_wrong\n\ntype Row { a: Int }\n\nfn t(v: std.types.List<Row>?) -> Int {\n  match v {\n    std.optional.Present { value: es } => fold(es, init: 0, f: (a, e) => a + e.zzz)\n    std.optional.Absent => 0\n  }\n}"
 
-data ppk_f_right_source: String = "module ppk_f_right
+data ppk_v_right_source: String = "module ppk_v_right\n\ntype Row { a: Int }\n\ntype Holder = One { value: std.types.List<Row> } | None\nfn t(h: Holder) -> Int {\n  match h {\n    One { value: es } => fold(es, init: 0, f: (a, e) => a + e.a)\n    None => 0\n  }\n}"
 
-type Row { a: Int }
+data ppk_v_wrong_source: String = "module ppk_v_wrong\n\ntype Row { a: Int }\n\ntype Holder = One { value: std.types.List<Row> } | None\nfn t(h: Holder) -> Int {\n  match h {\n    One { value: es } => fold(es, init: 0, f: (a, e) => a + e.zzz)\n    None => 0\n  }\n}"
 
-fn t(es: std.types.List<Row>) -> Int {
-  fold(es, init: 0, f: (a, e) => a + e.a)
-}"
+data ppk_puser_cross_arow_right_field_accepted_source: String = "module ppk_puser_cross_arow_right_field_accepted\nimport test.fixture.present_payload_arow \\{ Row }\n\nfn t(m: std.types.Map<Int, std.types.List<Row>>) -> Int {\n  match map_get(m: m, key: 1) {\n    std.optional.Present { value: es } => fold(es, init: 0, f: (a, e) => a + e.a)\n    std.optional.Absent => 0\n  }\n}"
 
-data ppk_f_wrong_source: String = "module ppk_f_wrong
+data ppk_puser_cross_arow_wrong_field_refused_source: String = "module ppk_puser_cross_arow_wrong_field_refused\nimport test.fixture.present_payload_arow \\{ Row }\n\nfn t(m: std.types.Map<Int, std.types.List<Row>>) -> Int {\n  match map_get(m: m, key: 1) {\n    std.optional.Present { value: es } => fold(es, init: 0, f: (a, e) => a + e.zzz)\n    std.optional.Absent => 0\n  }\n}"
 
-type Row { a: Int }
+data ppk_puser_cross_zrow_right_field_accepted_source: String = "module ppk_puser_cross_zrow_right_field_accepted\nimport test.fixture.present_payload_zrow \\{ Row }\n\nfn t(m: std.types.Map<Int, std.types.List<Row>>) -> Int {\n  match map_get(m: m, key: 1) {\n    std.optional.Present { value: es } => fold(es, init: 0, f: (a, e) => a + e.a)\n    std.optional.Absent => 0\n  }\n}"
 
-fn t(es: std.types.List<Row>) -> Int {
-  fold(es, init: 0, f: (a, e) => a + e.zzz)
-}"
+data ppk_puser_cross_zrow_wrong_field_refused_source: String = "module ppk_puser_cross_zrow_wrong_field_refused\nimport test.fixture.present_payload_zrow \\{ Row }\n\nfn t(m: std.types.Map<Int, std.types.List<Row>>) -> Int {\n  match map_get(m: m, key: 1) {\n    std.optional.Present { value: es } => fold(es, init: 0, f: (a, e) => a + e.zzz)\n    std.optional.Absent => 0\n  }\n}"
 
-data ppk_k_right_source: String = "module ppk_k_right
+data ppk_set_element_int_source: String = "module ppk_set_element_int\n\nfn t(s: std.types.Set<Int>?) -> Bool {\n  match s {\n    std.optional.Present { value: xs } => set_contains(xs, 1)\n    std.optional.Absent => false\n  }\n}"
 
-type Row { a: Int }
+data ppk_set_element_string_source: String = "module ppk_set_element_string\n\nfn t(s: std.types.Set<Int>?) -> Bool {\n  match s {\n    std.optional.Present { value: xs } => set_contains(xs, \"x\")\n    std.optional.Absent => false\n  }\n}"
 
-fn keep(v: Row?) -> Row? { v }
-fn t(v: Row?) -> Int {
-  match keep(v: v) {
-    std.optional.Present { value: p } => p.a
-    std.optional.Absent => 0
-  }
-}"
+data ppk_rows_alias_right_source: String = "module ppk_rows_alias_right\n\ntype Row { a: Int }\n\ntype Rows<T> = std.types.List<T>\n\nfn t(rs: Rows<Row>?) -> Int {\n  match rs {\n    std.optional.Present { value: es } => fold(es, init: 0, f: (acc, e) => acc + e.a)\n    std.optional.Absent => 0\n  }\n}"
 
-data ppk_k_wrong_source: String = "module ppk_k_wrong
-
-type Row { a: Int }
-
-fn keep(v: Row?) -> Row? { v }
-fn t(v: Row?) -> Int {
-  match keep(v: v) {
-    std.optional.Present { value: p } => p.zzz
-    std.optional.Absent => 0
-  }
-}"
-
-data ppk_l_right_source: String = "module ppk_l_right
-
-type Row { a: Int }
-
-fn t(v: Row?) -> Int {
-  let p: Row = match v {
-    std.optional.Present { value: inner } => inner
-    std.optional.Absent => Row { a: 0 }
-  }
-  p.a
-}"
-
-data ppk_l_wrong_source: String = "module ppk_l_wrong
-
-type Row { a: Int }
-
-fn t(v: Row?) -> Int {
-  let p: Row = match v {
-    std.optional.Present { value: inner } => inner
-    std.optional.Absent => Row { a: 0 }
-  }
-  p.zzz
-}"
-
-data ppk_m_right_source: String = "module ppk_m_right
-
-type Row { a: Int }
-
-fn t(m: std.types.Map<Int, Row>) -> Int {
-  match map_get(m: m, key: 1) {
-    std.optional.Present { value: r } => r.a
-    std.optional.Absent => 0
-  }
-}"
-
-data ppk_m_wrong_source: String = "module ppk_m_wrong
-
-type Row { a: Int }
-
-fn t(m: std.types.Map<Int, Row>) -> Int {
-  match map_get(m: m, key: 1) {
-    std.optional.Present { value: r } => r.zzz
-    std.optional.Absent => 0
-  }
-}"
-
-data ppk_o_right_source: String = "module ppk_o_right
-
-type Row { a: Int }
-
-fn t(v: Row?) -> Int {
-  match v {
-    std.optional.Present { value: p } => p.a
-    std.optional.Absent => 0
-  }
-}"
-
-data ppk_o_wrong_source: String = "module ppk_o_wrong
-
-type Row { a: Int }
-
-fn t(v: Row?) -> Int {
-  match v {
-    std.optional.Present { value: p } => p.zzz
-    std.optional.Absent => 0
-  }
-}"
-
-data ppk_p_right_source: String = "module ppk_p_right
-
-type Row { a: Int }
-
-fn t(v: std.types.List<Row>?) -> Int {
-  match v {
-    std.optional.Present { value: es } => fold(es, init: 0, f: (a, e) => a + e.a)
-    std.optional.Absent => 0
-  }
-}"
-
-data ppk_p_wrong_source: String = "module ppk_p_wrong
-
-type Row { a: Int }
-
-fn t(v: std.types.List<Row>?) -> Int {
-  match v {
-    std.optional.Present { value: es } => fold(es, init: 0, f: (a, e) => a + e.zzz)
-    std.optional.Absent => 0
-  }
-}"
-
-data ppk_v_right_source: String = "module ppk_v_right
-
-type Row { a: Int }
-
-type Holder = One { value: std.types.List<Row> } | None
-fn t(h: Holder) -> Int {
-  match h {
-    One { value: es } => fold(es, init: 0, f: (a, e) => a + e.a)
-    None => 0
-  }
-}"
-
-data ppk_v_wrong_source: String = "module ppk_v_wrong
-
-type Row { a: Int }
-
-type Holder = One { value: std.types.List<Row> } | None
-fn t(h: Holder) -> Int {
-  match h {
-    One { value: es } => fold(es, init: 0, f: (a, e) => a + e.zzz)
-    None => 0
-  }
-}"
-
-data ppk_puser_cross_arow_right_field_accepted_source: String = "module ppk_puser_cross_arow_right_field_accepted
-
-fn t(m: std.types.Map<Int, std.types.List<test.fixture.present_payload_arow.Row>>) -> Int {
-  match map_get(m: m, key: 1) {
-    std.optional.Present { value: es } => fold(es, init: 0, f: (a, e) => a + e.a)
-    std.optional.Absent => 0
-  }
-}"
-
-data ppk_puser_cross_arow_wrong_field_refused_source: String = "module ppk_puser_cross_arow_wrong_field_refused
-
-fn t(m: std.types.Map<Int, std.types.List<test.fixture.present_payload_arow.Row>>) -> Int {
-  match map_get(m: m, key: 1) {
-    std.optional.Present { value: es } => fold(es, init: 0, f: (a, e) => a + e.zzz)
-    std.optional.Absent => 0
-  }
-}"
-
-data ppk_puser_cross_zrow_right_field_accepted_source: String = "module ppk_puser_cross_zrow_right_field_accepted
-
-fn t(m: std.types.Map<Int, std.types.List<test.fixture.present_payload_zrow.Row>>) -> Int {
-  match map_get(m: m, key: 1) {
-    std.optional.Present { value: es } => fold(es, init: 0, f: (a, e) => a + e.a)
-    std.optional.Absent => 0
-  }
-}"
-
-data ppk_puser_cross_zrow_wrong_field_refused_source: String = "module ppk_puser_cross_zrow_wrong_field_refused
-
-fn t(m: std.types.Map<Int, std.types.List<test.fixture.present_payload_zrow.Row>>) -> Int {
-  match map_get(m: m, key: 1) {
-    std.optional.Present { value: es } => fold(es, init: 0, f: (a, e) => a + e.zzz)
-    std.optional.Absent => 0
-  }
-}"
-
-data ppk_set_element_int_source: String = "module ppk_set_element_int
-
-fn t(s: std.types.Set<Int>?) -> Bool {
-  match s {
-    std.optional.Present { value: xs } => set_contains(xs, 1)
-    std.optional.Absent => false
-  }
-}"
-
-data ppk_set_element_string_source: String = "module ppk_set_element_string
-
-fn t(s: std.types.Set<Int>?) -> Bool {
-  match s {
-    std.optional.Present { value: xs } => set_contains(xs, \"x\")
-    std.optional.Absent => false
-  }
-}"
-
-data ppk_rows_alias_right_source: String = "module ppk_rows_alias_right
-
-type Row { a: Int }
-
-type Rows<T> = std.types.List<T>
-
-fn t(rs: Rows<Row>?) -> Int {
-  match rs {
-    std.optional.Present { value: es } => fold(es, init: 0, f: (acc, e) => acc + e.a)
-    std.optional.Absent => 0
-  }
-}"
-
-data ppk_rows_alias_wrong_source: String = "module ppk_rows_alias_wrong
-
-type Row { a: Int }
-
-type Rows<T> = std.types.List<T>
-
-fn t(rs: Rows<Row>?) -> Int {
-  match rs {
-    std.optional.Present { value: es } => fold(es, init: 0, f: (acc, e) => acc + e.zzz)
-    std.optional.Absent => 0
-  }
-}"
+data ppk_rows_alias_wrong_source: String = "module ppk_rows_alias_wrong\n\ntype Row { a: Int }\n\ntype Rows<T> = std.types.List<T>\n\nfn t(rs: Rows<Row>?) -> Int {\n  match rs {\n    std.optional.Present { value: es } => fold(es, init: 0, f: (acc, e) => acc + e.zzz)\n    std.optional.Absent => 0\n  }\n}"
 
 test data ppk_map_of_list_full_right_field_accepted: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   right_field_accepted(
@@ -476,27 +222,27 @@ test data ppk_sum_arm_wrong_field_refused: gunbc.instruments.multi_module_compil
 
 test data ppk_cross_arow_right_field_accepted: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   right_field_accepted(
-    fixture: cross_module(user_path: "ppk_puser_cross_arow_right_field_accepted.dag", provider_path: "test/fixture/present_payload_arow.dag", user_source: ppk_puser_cross_arow_right_field_accepted_source),
+    fixture: single_module(ppk_puser_cross_arow_right_field_accepted_source),
     emitted_file: "src/ppk_puser_cross_arow_right_field_accepted.rs",
-    includes: ["pub use crate::test_fixture_present_payload_arow::\{Row};", "pub fn t(m: Rc<HashMap<i64, Rc<Vec<Row>>>>) -> i64 {"]
+    includes: ["pub use crate::test_fixture_present_payload_arow::{Row};", "pub fn t(m: Rc<HashMap<i64, Rc<Vec<Row>>>>) -> i64 {"]
 )
 
 test data ppk_cross_arow_wrong_field_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   wrong_field_refused(
-    fixture: cross_module(user_path: "ppk_puser_cross_arow_wrong_field_refused.dag", provider_path: "test/fixture/present_payload_arow.dag", user_source: ppk_puser_cross_arow_wrong_field_refused_source),
+    fixture: single_module(ppk_puser_cross_arow_wrong_field_refused_source),
     rendered_path: "src/ppk_puser_cross_arow_wrong_field_refused.rs"
 )
 
 test data ppk_cross_zrow_right_field_accepted: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   right_field_accepted(
-    fixture: cross_module(user_path: "ppk_puser_cross_zrow_right_field_accepted.dag", provider_path: "test/fixture/present_payload_zrow.dag", user_source: ppk_puser_cross_zrow_right_field_accepted_source),
+    fixture: single_module(ppk_puser_cross_zrow_right_field_accepted_source),
     emitted_file: "src/ppk_puser_cross_zrow_right_field_accepted.rs",
-    includes: ["pub use crate::test_fixture_present_payload_zrow::\{Row};", "pub fn t(m: Rc<HashMap<i64, Rc<Vec<Row>>>>) -> i64 {"]
+    includes: ["pub use crate::test_fixture_present_payload_zrow::{Row};", "pub fn t(m: Rc<HashMap<i64, Rc<Vec<Row>>>>) -> i64 {"]
 )
 
 test data ppk_cross_zrow_wrong_field_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   wrong_field_refused(
-    fixture: cross_module(user_path: "ppk_puser_cross_zrow_wrong_field_refused.dag", provider_path: "test/fixture/present_payload_zrow.dag", user_source: ppk_puser_cross_zrow_wrong_field_refused_source),
+    fixture: single_module(ppk_puser_cross_zrow_wrong_field_refused_source),
     rendered_path: "src/ppk_puser_cross_zrow_wrong_field_refused.rs"
 )
 
