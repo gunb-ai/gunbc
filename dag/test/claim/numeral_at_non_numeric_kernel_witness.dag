@@ -356,3 +356,14 @@ fn nkt_not_filter_source() -> String {
 test data a_not_over_all_result_is_accepted: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(nkt_not_filter_source())), "src/nkt_not_filter.rs", [], [])
 
+
+fn nkt_if_literal_source() -> String {
+  "module nkt.if_literal\n\nimport std.types { Int, Bool, String }\n\nfn probe() -> Bool {\n  if 1 { true } else { false }\n}\n"
+}
+
+test data a_control_the_runner_reports_a_literal_int_if_condition: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_refused_named(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: nkt_if_literal_source())),
+      rendered_path: "src/nkt_if_literal.rs",
+      rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "DeclaredTypeNotInhabited", subject: "value does not inhabit its declared type at the if condition: declared 'Primitive(Bool)', produced 'Primitive(Int)'")],
+    )
