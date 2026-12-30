@@ -49,7 +49,7 @@ fn w_fresh(id: std.judgment_contract.DemandIdentity) -> v2.std.demand_walk.Walk<
   if v2.std.demand_engine.demand_identity_eq(a: id, b: w_id(name: w_c)) { w_direct(name: w_c) } else if v2.std.demand_engine.demand_identity_eq(a: id, b: w_id(name: w_b)) { w_waits(name: w_b) } else { w_waits(name: w_a) }
 }
 
-fn w_start(call: WCall, now: std.types.EpochSecs?) -> v2.std.demand_walk.WalkStart<WHandle, String> {
+fn w_start(call: WCall, now: std.types.EpochSecs?, _: std.nat.Nat) -> v2.std.demand_walk.WalkStart<WHandle, String> {
   v2.std.demand_walk.CallStarted { handle: WHandle { name: call.name, done_at: w_until(now: now, wait: call.takes) } }
 }
 
@@ -81,7 +81,7 @@ test fn a_paused_walk_leaves_its_seat_to_another_demand_holds() -> Bool {
   let peer_done = w_round(flow: paused, at: 30, seats: 2)
   let woken = w_round(flow: peer_done, at: 110, seats: 2)
   let finished = w_round(flow: woken, at: 115, seats: 2)
-  count(opened.running) == 2
+  count(opened.running) == 2 && finished.started == 5
     && count(paused.parked) == 2 && count(paused.running) == 1
     && w_value(engine: peer_done.engine, name: w_c) == concat(w_c, "-only")
     && v2.std.demand_walk.walk_flow_idle_seconds(flow: peer_done, now: std.optional.Present { value: 30 }) == 80

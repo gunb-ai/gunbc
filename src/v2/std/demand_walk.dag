@@ -72,10 +72,11 @@ type WalkFlow<E, A, V, H> {
   running: std.types.List<WalkRunning<E, A, V, H>>
   parked: std.types.List<WalkParked<E, A, V>>
   woken: std.types.List<WalkWoken<E, A, V>>
+  started: std.nat.Nat
 }
 
 fn walk_flow<E, A, V, H>(engine: v2.std.demand_engine.DemandEngine<V>) -> WalkFlow<E, A, V, H> {
-  WalkFlow { engine: engine, running: [], parked: [], woken: [] }
+  WalkFlow { engine: engine, running: [], parked: [], woken: [], started: 0 }
 }
 
 fn walk_flow_step<E, A, V, H>(
@@ -83,23 +84,23 @@ fn walk_flow_step<E, A, V, H>(
   id: std.judgment_contract.DemandIdentity,
   walk: Walk<E, A, V>,
   now: std.types.EpochSecs?,
-  start: fn(E, std.types.EpochSecs?) -> WalkStart<H, A>
+  start: fn(E, std.types.EpochSecs?, std.nat.Nat) -> WalkStart<H, A>
 ) -> WalkFlow<E, A, V, H> {
   match walk {
     WalkDone { result, now: _ } => WalkFlow {
       engine: v2.std.demand_engine.demand_engine_settle(e: flow.engine, id: id, state: v2.std.demand_engine.DemandAvailable { value: result }),
-      running: flow.running, parked: flow.parked, woken: flow.woken,
+      running: flow.running, parked: flow.parked, woken: flow.woken, started: flow.started,
     }
     WalkPaused { until, resume } => WalkFlow {
       engine: v2.std.demand_engine.demand_engine_suspend(e: flow.engine, id: id),
-      running: flow.running, parked: append(flow.parked, items: [WalkParked { id: id, until: until, resume: resume }]), woken: flow.woken,
+      running: flow.running, parked: append(flow.parked, items: [WalkParked { id: id, until: until, resume: resume }]), woken: flow.woken, started: flow.started,
     }
     WalkCalls { call, resume } =>
-      match start(call, now) {
+      match start(call, now, flow.started) {
         CallAnswered { answer } => walk_flow_step(flow: flow, id: id, walk: resume(answer, now), now: now, start: start)
         CallStarted { handle } => WalkFlow {
           engine: flow.engine, running: append(flow.running, items: [WalkRunning { id: id, handle: handle, resume: resume }]),
-          parked: flow.parked, woken: flow.woken,
+          parked: flow.parked, woken: flow.woken, started: flow.started + 1,
         }
       }
   }
@@ -109,11 +110,11 @@ fn walk_flow_collect<E, A, V, H>(
   flow: WalkFlow<E, A, V, H>,
   now: std.types.EpochSecs?,
   poll: fn(H, std.types.EpochSecs?) -> A?,
-  start: fn(E, std.types.EpochSecs?) -> WalkStart<H, A>
+  start: fn(E, std.types.EpochSecs?, std.nat.Nat) -> WalkStart<H, A>
 ) -> WalkFlow<E, A, V, H> {
-  fold(flow.running, init: WalkFlow { engine: flow.engine, running: [], parked: flow.parked, woken: flow.woken }, f: fn(acc, job) {
+  fold(flow.running, init: WalkFlow { engine: flow.engine, running: [], parked: flow.parked, woken: flow.woken, started: flow.started }, f: fn(acc, job) {
     match poll(job.handle, now) {
-      std.optional.Absent => WalkFlow { engine: acc.engine, running: append(acc.running, items: [job]), parked: acc.parked, woken: acc.woken }
+      std.optional.Absent => WalkFlow { engine: acc.engine, running: append(acc.running, items: [job]), parked: acc.parked, woken: acc.woken, started: acc.started }
       std.optional.Present { value: answer } => walk_flow_step(flow: acc, id: job.id, walk: job.resume(answer, now), now: now, start: start)
     }
   })
@@ -127,13 +128,13 @@ fn walk_due(until: std.types.EpochSecs, now: std.types.EpochSecs?) -> Bool {
 }
 
 fn walk_flow_wake<E, A, V, H>(flow: WalkFlow<E, A, V, H>, now: std.types.EpochSecs?, kept: Bool) -> WalkFlow<E, A, V, H> {
-  fold(flow.parked, init: WalkFlow { engine: flow.engine, running: flow.running, parked: [], woken: flow.woken }, f: fn(acc, job) {
+  fold(flow.parked, init: WalkFlow { engine: flow.engine, running: flow.running, parked: [], woken: flow.woken, started: flow.started }, f: fn(acc, job) {
     if kept && !walk_due(until: job.until, now: now) {
-      WalkFlow { engine: acc.engine, running: acc.running, parked: append(acc.parked, items: [job]), woken: acc.woken }
+      WalkFlow { engine: acc.engine, running: acc.running, parked: append(acc.parked, items: [job]), woken: acc.woken, started: acc.started }
     } else {
       WalkFlow {
         engine: v2.std.demand_engine.demand_engine_resume(e: acc.engine, id: job.id),
-        running: acc.running, parked: acc.parked, woken: append(acc.woken, items: [WalkWoken { id: job.id, kept: kept, resume: job.resume }]),
+        running: acc.running, parked: acc.parked, woken: append(acc.woken, items: [WalkWoken { id: job.id, kept: kept, resume: job.resume }]), started: acc.started,
       }
     }
   })
@@ -144,7 +145,7 @@ fn walk_flow_admit<E, A, V, H>(
   seats: Int,
   now: std.types.EpochSecs?,
   fresh: fn(std.judgment_contract.DemandIdentity, std.types.List<H>, std.types.EpochSecs?) -> Walk<E, A, V>?,
-  start: fn(E, std.types.EpochSecs?) -> WalkStart<H, A>
+  start: fn(E, std.types.EpochSecs?, std.nat.Nat) -> WalkStart<H, A>
 ) -> WalkFlow<E, A, V, H> {
   match v2.std.demand_engine.demand_engine_next(e: flow.engine, offer: v2.std.demand_engine.DemandLeaseOffer { seats: seats }) {
     v2.std.demand_engine.DemandNotAdmitted { cause: _ } => flow
@@ -159,7 +160,7 @@ fn walk_flow_admit<E, A, V, H>(
         std.optional.Present { value: walk } => {
           let admitted = WalkFlow {
             engine: v2.std.demand_engine.demand_engine_settle(e: flow.engine, id: id, state: v2.std.demand_engine.DemandRunning),
-            running: flow.running, parked: flow.parked,
+            running: flow.running, parked: flow.parked, started: flow.started,
             woken: filter(flow.woken, job => !v2.std.demand_engine.demand_identity_eq(a: job.id, b: id)),
           }
           walk_flow_admit(flow: walk_flow_step(flow: admitted, id: id, walk: walk, now: now, start: start), seats: seats, now: now, fresh: fresh, start: start)
@@ -174,7 +175,7 @@ fn walk_flow_round<E, A, V, H>(
   seats: Int,
   now: std.types.EpochSecs?,
   fresh: fn(std.judgment_contract.DemandIdentity, std.types.List<H>, std.types.EpochSecs?) -> Walk<E, A, V>?,
-  start: fn(E, std.types.EpochSecs?) -> WalkStart<H, A>,
+  start: fn(E, std.types.EpochSecs?, std.nat.Nat) -> WalkStart<H, A>,
   poll: fn(H, std.types.EpochSecs?) -> A?
 ) -> WalkFlow<E, A, V, H> {
   let collected = walk_flow_collect(flow: flow, now: now, poll: poll, start: start)
@@ -200,7 +201,7 @@ fn walk_flow_drive<E, A, V, H>(
   clock: fn(Bool) -> std.types.EpochSecs?,
   nap: fn(std.nat.Nat) -> Bool,
   fresh: fn(std.judgment_contract.DemandIdentity, std.types.List<H>, std.types.EpochSecs?) -> Walk<E, A, V>?,
-  start: fn(E, std.types.EpochSecs?) -> WalkStart<H, A>,
+  start: fn(E, std.types.EpochSecs?, std.nat.Nat) -> WalkStart<H, A>,
   poll: fn(H, std.types.EpochSecs?) -> A?
 ) -> v2.std.demand_engine.DemandEngine<V> {
   let now = clock(true)

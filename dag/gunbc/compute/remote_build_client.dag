@@ -2713,37 +2713,33 @@ fn delivery_unsent(detail: String) -> v2.std.demand_walk.WalkStart<DeliveryChild
   v2.std.demand_walk.CallAnswered { answer: RemoteBuildCallAnswer { leg: RemoteBuildLegNotSent { detail: detail }, delivery: none } }
 }
 
-fn delivery_spawn(run: DeliveryRun, dir: std.types.FilePath, host: product.host_identity.HostIdentity, kind: gunbc.fleet.fleet_known_hosts_anchor.FleetLegKind, words: std.types.List<String>, input: std.types.FilePath, delivery: RemoteBuildDeliveryRecord?) -> v2.std.demand_walk.WalkStart<DeliveryChild, RemoteBuildCallAnswer> {
+fn delivery_spawn(run: DeliveryRun, stem: String, host: product.host_identity.HostIdentity, kind: gunbc.fleet.fleet_known_hosts_anchor.FleetLegKind, words: std.types.List<String>, input: std.types.FilePath, delivery: RemoteBuildDeliveryRecord?) -> v2.std.demand_walk.WalkStart<DeliveryChild, RemoteBuildCallAnswer> {
   match remote_build_bare_leg(kind: kind, host: host, words: words) {
     BareLegRefused { detail } => delivery_unsent(detail: detail)
     BareLegReady { leg } => {
-      let place = extdeps.shell.shell.Mktemp.DirWithTemplate(template: concat(dir as String, "/leg.XXXXXX") as std.types.NonEmptyStr).path as String
-      if place == "" {
-        delivery_unsent(detail: "no private directory could be made for the leg's answer")
-      } else {
-        let out = concat(place, "/out")
-        let err = concat(place, "/err")
-        let wall = gunbc.fleet.fleet_known_hosts_anchor.fleet_leg_wall_deadline(kind: kind)
-        let command = extdeps.tools.gnu_coreutils.timeout_command(duration: wall, kill_after: remote_build_leg_answer_margin(), command: gunbc.fleet.fleet_known_hosts_anchor.fleet_ssh_armed_command(armed: gunbc.fleet.fleet_known_hosts_anchor.fleet_ssh_armed_key_leg(context: run.context, leg: leg)))
-        match extdeps.posix.process.posix.Process.StartDetachedFromFile(
-          program: command.program.invocation, arguments: command.arguments, stdin_file: input,
-          stdout_file: out as std.types.NonEmptyStr, stderr_file: err as std.types.NonEmptyStr,
-        ).spawn {
-          extdeps.posix.process.SpawnRefused { program: _, cause } => delivery_unsent(detail: cause as String)
-          extdeps.posix.process.Spawned { pid } => v2.std.demand_walk.CallStarted { handle: DeliveryChild { pid: pid, out: out, err: err, host: host, wall: wall, delivery: delivery } }
-        }
+      let out = concat(stem, ".out")
+      let err = concat(stem, ".err")
+      let wall = gunbc.fleet.fleet_known_hosts_anchor.fleet_leg_wall_deadline(kind: kind)
+      let command = extdeps.tools.gnu_coreutils.timeout_command(duration: wall, kill_after: remote_build_leg_answer_margin(), command: gunbc.fleet.fleet_known_hosts_anchor.fleet_ssh_armed_command(armed: gunbc.fleet.fleet_known_hosts_anchor.fleet_ssh_armed_key_leg(context: run.context, leg: leg)))
+      match extdeps.posix.process.posix.Process.StartDetachedFromFile(
+        program: command.program.invocation, arguments: command.arguments, stdin_file: input,
+        stdout_file: out as std.types.NonEmptyStr, stderr_file: err as std.types.NonEmptyStr,
+      ).spawn {
+        extdeps.posix.process.SpawnRefused { program: _, cause } => delivery_unsent(detail: cause as String)
+        extdeps.posix.process.Spawned { pid } => v2.std.demand_walk.CallStarted { handle: DeliveryChild { pid: pid, out: out, err: err, host: host, wall: wall, delivery: delivery } }
       }
     }
   }
 }
 
-fn delivery_start(run: DeliveryRun, payload: RemoteBuildPayload, call: RemoteBuildCall, now: std.types.EpochSecs?) -> v2.std.demand_walk.WalkStart<DeliveryChild, RemoteBuildCallAnswer> {
+fn delivery_start(run: DeliveryRun, payload: RemoteBuildPayload, call: RemoteBuildCall, now: std.types.EpochSecs?, ordinal: std.nat.Nat) -> v2.std.demand_walk.WalkStart<DeliveryChild, RemoteBuildCallAnswer> {
+  let stem = join([payload.dir as String, "/leg-", std.nat.nat_to_decimal_string(value: ordinal)], "")
   match call {
-    CallProbe { host, words } => delivery_spawn(run: run, dir: payload.dir, host: host, kind: remote_build_probe_leg_kind(), words: words, input: delivery_empty_input as std.types.FilePath, delivery: none)
+    CallProbe { host, words } => delivery_spawn(run: run, stem: stem, host: host, kind: remote_build_probe_leg_kind(), words: words, input: delivery_empty_input as std.types.FilePath, delivery: none)
     CallSend { request, host, ceiling, deadline } => {
       let answer_by = remote_build_answer_by(ceiling: ceiling, sent_at: now)
       delivery_spawn(
-        run: run, dir: payload.dir, host: host, words: remote_build_send_words(request: request, payload: payload), input: payload.path,
+        run: run, stem: stem, host: host, words: remote_build_send_words(request: request, payload: payload), input: payload.path,
         kind: remote_build_request_leg_kind(deadline: deadline, now: now, answer_by: answer_by),
         delivery: std.optional.Present { value: RemoteBuildDeliveryRecord {
           host: host, commit: request.snapshot.parentless, payload_bytes: payload.size, staging_cleanup: none, answer_by: answer_by,
@@ -2820,7 +2816,7 @@ fn delivery_drive(run: DeliveryRun, engine: DeliveryEngine, payload: RemoteBuild
     flow: flow, seats: count(run.placement.order),
     clock: _ => remote_build_client_clock_secs(), nap: remote_build_nap,
     fresh: (id, running, now) => delivery_fresh(run: run, id: id, busy: delivery_hosts(running: running), now: now),
-    start: (call, now) => delivery_start(run: run, payload: payload, call: call, now: now),
+    start: (call, now, ordinal) => delivery_start(run: run, payload: payload, call: call, now: now, ordinal: ordinal),
     poll: delivery_poll,
   )
 }
