@@ -6,6 +6,7 @@ type SolCaptureSubject {
   host: product.host_identity.HostIdentity,
   cipher_suite: extdeps.bmc.ipmi.IpmiCipherSuite?,
   release_proof_label: std.types.NonEmptyStr,
+  activate_proof_label: std.types.NonEmptyStr,
 }
 
 type SolDeactivateArguments {
@@ -344,7 +345,7 @@ fn sol_release(
   password_file: std.types.NonEmptyStr,
 ) -> SolDeactivateStanding
   admit_callers: [
-    std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.mtcollins1_boot_run", decl_name: "mtcollins1_sol_acquire_under_unit_hold"),
+    std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.sol_capture", decl_name: "sol_acquire_under_unit_hold"),
     std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.mtcollins1_boot_run", decl_name: "mtcollins1_boot_release_sol"),
   ]
 {
@@ -470,6 +471,190 @@ fn sol_release_owned(pid_path: String) -> SolReleaseOutcome {
   sol_release_retire(pid_path: pid_path, released: sol_release_await_gone(pid_path: pid_path, remaining: std.measure.second_count(s: sol_release_observe_allowance) as Int))
 }
 
+data sol_collector_executable: std.types.NonEmptyStr = "ipmitool"
+
+type SolEstablishment
+  = SolEstablished { at: std.types.NonEmptyStr }
+  | SolNotEstablished { failure: SolEstablishmentFailure }
+
+fn sol_published_identity(pid_path: String) -> String {
+  let r = extdeps.filesystem.filesystem_io.Filesystem.Read(path: pid_path)
+  if r.success { std.algebra.trim(s: r.content) } else { "" }
+}
+
+fn sol_record_activation(pid_path: String, at: std.types.NonEmptyStr) -> SolEstablishment {
+  let identity = sol_published_identity(pid_path: pid_path)
+  let w = extdeps.filesystem.filesystem_io.Filesystem.Write(path: sol_activation_receipt_path(pid_path: pid_path), content: concat(identity, concat(" at=", concat(at as String, "\n"))))
+  if identity != "" && w.success {
+    SolEstablished { at: at }
+  } else {
+    SolNotEstablished { failure: SolActivationUnrecorded { detail: if identity == "" { "the pid file was unreadable when the banner was seen" } else { w.error } } }
+  }
+}
+
+fn sol_adopted_activation(subject: SolCaptureSubject, pid_path: String) -> SolEstablishment {
+  let collector = sol_collector_observe(pid_path: pid_path)
+  let receipt = extdeps.filesystem.filesystem_io.Filesystem.Read(path: sol_activation_receipt_path(pid_path: pid_path))
+  let identity = sol_published_identity(pid_path: pid_path)
+  match collector {
+    SolCollectorHeld =>
+      if receipt.success && sol_activation_receipt_names(receipt: receipt.content, identity: identity) {
+        SolEstablished { at: gunbc.clock_read.clock_now_probed_at_or_unknown() }
+      } else {
+        SolNotEstablished { failure: SolAdoptedActivationUnproven { collector: collector, receipt: if receipt.success { std.algebra.trim(s: receipt.content) } else { concat("unreadable: ", receipt.error) } } }
+      }
+    other => SolNotEstablished { failure: SolAdoptedActivationUnproven { collector: other, receipt: if receipt.success { std.algebra.trim(s: receipt.content) } else { "" } } }
+  }
+}
+
+fn sol_await_establishment(subject: SolCaptureSubject, pid_path: String, capture_path: String, allowance: std.measure.Second) -> SolEstablishment {
+  match extdeps.linux.proc_uptime.proc_uptime_read() {
+    extdeps.linux.proc_uptime.UptimeRefused { detail: d } => SolNotEstablished { failure: SolEstablishmentClockUnread { detail: d } }
+    extdeps.linux.proc_uptime.UptimeObserved { uptime: u } => sol_await_establishment_until(subject: subject, pid_path: pid_path, capture_path: capture_path, allowance: allowance, deadline: sol_establishment_deadline(start: u, allowance: allowance), previous: u, paced: true, first: true)
+  }
+}
+
+fn sol_await_establishment_until(subject: SolCaptureSubject, pid_path: String, capture_path: String, allowance: std.measure.Second, deadline: std.measure.Millisecond, previous: std.measure.Millisecond, paced: Bool, first: Bool) -> SolEstablishment {
+  let at = gunbc.clock_read.clock_now_probed_at_or_unknown()
+  let collector = sol_collector_observe(pid_path: pid_path)
+  let banner_seen = match collector {
+    SolCollectorHeld => {
+      let capture = extdeps.filesystem.filesystem_io.Filesystem.Read(path: capture_path)
+      capture.success && sol_capture_opens_with_banner(capture: capture.content)
+    }
+    SolCollectorUnobservable { cause: _ } => false
+    SolCollectorUnrecorded => {
+      let client = extdeps.filesystem.filesystem_io.Filesystem.Read(path: sol_client_diagnostic_path(capture_path: capture_path))
+      let words = if client.success { client.content } else { "" }
+      if string_contains(s: words, pattern: gunbc.machine_intake.sol_hold.sol_hold_pid_not_published_line) || string_contains(s: words, pattern: gunbc.machine_intake.sol_hold.sol_hold_pid_not_published_unstopped_line) || string_contains(s: words, pattern: gunbc.machine_intake.sol_hold.sol_hold_exit_record_prefix) {
+        return SolNotEstablished { failure: sol_establishment_failure(subject: subject, collector: collector, client_diagnostics: words, at: at) }
+      }
+      false
+    }
+    _ => {
+      let client = extdeps.filesystem.filesystem_io.Filesystem.Read(path: sol_client_diagnostic_path(capture_path: capture_path))
+      return SolNotEstablished { failure: sol_establishment_failure(subject: subject, collector: collector, client_diagnostics: if client.success { client.content } else { "" }, at: at) }
+    }
+  }
+  let now = match extdeps.linux.proc_uptime.proc_uptime_read() {
+    extdeps.linux.proc_uptime.UptimeRefused { detail: d } => return SolNotEstablished { failure: SolEstablishmentClockUnread { detail: d } }
+    extdeps.linux.proc_uptime.UptimeObserved { uptime: n } => n
+  }
+  if !first {
+    match sol_establishment_pace(paced: paced, previous: previous, now: now) {
+      PaceRefused => return SolNotEstablished { failure: SolEstablishmentPaceRefused }
+      PaceClockStalled => return SolNotEstablished { failure: SolEstablishmentClockStalled { uptime: now } }
+      PaceAdvanced => {}
+    }
+  }
+  match sol_establishment_gate(banner_seen: banner_seen, now: now, deadline: deadline) {
+    GateExpired => SolNotEstablished { failure: SolActivationUnconfirmed { collector: collector, allowance: allowance } }
+    GateEstablish => sol_record_activation(pid_path: pid_path, at: at)
+    GateContinue => {
+      let slept = extdeps.tools.sleep.sleep_delay_seconds_second_carrier_projection(duration: std.measure.second(count: 1))
+      sol_await_establishment_until(subject: subject, pid_path: pid_path, capture_path: capture_path, allowance: allowance, deadline: deadline, previous: now, paced: slept, first: false)
+    }
+  }
+}
+
+fn sol_activate_held(
+  subject: SolCaptureSubject,
+  proof: gunbc.host.managed_host_unit_hold.UnitHoldProof,
+  username: std.types.NonEmptyStr,
+  password_file: std.types.NonEmptyStr,
+  pid_path: String,
+  capture_path: String,
+  establish_allowance: std.measure.Second,
+) -> std.process.ProcessExit
+  admit_callers: [
+    std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.sol_capture", decl_name: "sol_acquire_under_unit_hold"),
+  ]
+{
+  match gunbc.host.managed_host_unit_hold.unit_hold_proof_refusal(proof: proof, host: subject.host, label: subject.activate_proof_label) {
+    std.optional.Present { value: why } => return std.process.exit_failure(reason: why)
+    std.optional.Absent => {}
+  }
+  if pid_path == "" {
+    return std.process.exit_failure(reason: concat(subject.label, ": SOL pid path unset; refusing acquire"))
+  }
+  if capture_path == "" {
+    return std.process.exit_failure(reason: concat(subject.label, ": SOL capture path unset; refusing acquire"))
+  }
+  if !bind_capture_to_attempt(capture_path: capture_path) {
+    return std.process.exit_failure(reason: concat(subject.label, concat(": could not establish an attempt-owned SOL capture at ", concat(capture_path, "; refusing acquire"))))
+  }
+  let client_diagnostic_path = sol_client_diagnostic_path(capture_path: capture_path)
+  if !extdeps.filesystem.filesystem_io.Filesystem.Write(path: sol_activation_receipt_path(pid_path: pid_path), content: "").success {
+    return std.process.exit_failure(reason: concat(subject.label, concat(": could not clear the activation receipt at ", concat(sol_activation_receipt_path(pid_path: pid_path), "; refusing acquire"))))
+  }
+  spawned = gunbc.machine_intake.sol_hold.gunbc.machine_intake.sol_hold.ActivateHeld(
+    bmc_host: subject.controller.host,
+    username: username,
+    password_file: password_file,
+    capture_path: capture_path as std.types.NonEmptyStr,
+    pid_path: pid_path as std.types.NonEmptyStr,
+    ipmitool: sol_collector_executable,
+    client_diagnostic_path: client_diagnostic_path as std.types.NonEmptyStr,
+  )
+  if !spawned.success {
+    return std.process.exit_failure(reason: concat(std.dissolution.dissolution_description(condition: gunbc.machine_intake.sol_hold.mtcollins1_sol_hold_shell_emit_dissolution_trigger), concat(" ", sol_establishment_failure_text(subject: subject, failure: SolSpawnRefused { detail: concat(std.algebra.trim(s: spawned.transport_stderr), concat(" ", std.algebra.trim(s: spawned.stdout))) }))))
+  }
+  match sol_await_establishment(subject: subject, pid_path: pid_path, capture_path: capture_path, allowance: establish_allowance) {
+    SolEstablished { at: _ } => std.process.ExitSuccess
+    SolNotEstablished { failure: f } =>
+      std.process.exit_failure(reason: concat(sol_establishment_failure_text(subject: subject, failure: f), concat("; not deactivating a session this hold did not establish; client diagnostics: ", client_diagnostic_path)))
+  }
+}
+
+fn sol_acquire_under_unit_hold(
+  subject: SolCaptureSubject,
+  bmc_account: std.types.NonEmptyStr?,
+  proof: gunbc.host.managed_host_unit_hold.UnitHoldProof,
+  password_file: std.types.NonEmptyStr,
+  pid_path: String,
+  capture_path: String,
+  establish_allowance: std.measure.Second,
+) -> std.process.ProcessExit
+  admit_callers: [
+    std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.mtcollins1_boot_run", decl_name: "mtcollins1_boot_effects_real"),
+  ]
+{
+  match bmc_account {
+    std.optional.Absent =>
+      std.process.exit_failure(reason: concat(subject.label, ": BMC is not BmcSecured; refusing SOL acquire"))
+    std.optional.Present { value: username } =>
+      match sol_acquire_plan(
+        subject: subject,
+        verdict: std.temporal_effect.held_lease_observed_verdict(
+          observed: held_lease_of_collector(observation: sol_collector_observe(pid_path: pid_path)),
+        ),
+        pid_path: pid_path,
+        capture_path: capture_path,
+      ) {
+        SolAcquireRefuse { reason: r } => std.process.exit_failure(reason: r as String)
+        SolAcquireBindHeldCollector =>
+          match sol_adopted_activation(subject: subject, pid_path: pid_path) {
+            SolNotEstablished { failure: f } => std.process.exit_failure(reason: concat(sol_establishment_failure_text(subject: subject, failure: f), "; not binding the capture to an unproven collector"))
+            SolEstablished { at: _ } =>
+          if bind_capture_to_attempt(capture_path: capture_path) {
+            std.process.ExitSuccess
+          } else {
+            std.process.exit_failure(reason: concat(subject.label, concat(": a collector is held but the capture at ", concat(capture_path, " could not be bound to this attempt; refusing rather than reading another attempt's lines"))))
+          }
+          }
+        SolAcquireReleaseThenStart => {
+          let cleared = sol_release(subject: subject, proof: proof, username: username, password_file: password_file)
+          let started = sol_activate_held(subject: subject, proof: proof, username: username, password_file: password_file, pid_path: pid_path, capture_path: capture_path, establish_allowance: establish_allowance)
+          let _recorded = sol_record_deactivate_standing(subject: subject, capture_path: capture_path, standing: cleared)
+          started
+        }
+        SolAcquireStart =>
+          sol_activate_held(subject: subject, proof: proof, username: username, password_file: password_file, pid_path: pid_path, capture_path: capture_path, establish_allowance: establish_allowance)
+      }
+  }
+}
+
 data non_fold_residue_frontier: List<std.roster_frontier.FrontierRow> = [
   std.roster_frontier.FrontierRow { subject: std.roster_frontier.PathSubject { path: "sol_is_held" }, reason: gunbc.non_fold_residue.nfr_reason_typed_census_ca5ed1724b, dissolution: gunbc.non_fold_residue.nfr_dissolve_owning_fold },
+  std.roster_frontier.FrontierRow { subject: std.roster_frontier.PathSubject { path: "sol_await_establishment_until" }, reason: gunbc.non_fold_residue.nfr_reason_typed_census_ca5ed1724b, dissolution: gunbc.non_fold_residue.nfr_dissolve_owning_fold },
 ]
