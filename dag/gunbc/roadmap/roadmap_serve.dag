@@ -717,7 +717,7 @@ fn serve_issue_close_response_over(
                   let day = gunbc.roadmap.roadmap_operator_acceptance.roadmap_operator_date_from_epoch_secs(secs: extdeps.clock.epoch_secs_of_millis(millis: ms))
                   match serve_close_evidence(get: get, day: gunbc.roadmap.roadmap_operator_acceptance.roadmap_operator_render_civil_date(date: day)) {
                     CloseEvidenceRefused { why } => serve_text_response(status: 400, content_type: extdeps.http.server.text_plain_utf8, body: join(["close refused: ", why, "\n"], ""))
-                    gunbc.roadmap.roadmap_serve.CloseEvidenceNamed { red_control } => match gunbc.roadmap.roadmap_serve.serve_node_identity(node_id: node_id) { Absent => gunbc.roadmap.roadmap_serve.serve_text_response(status: 404, content_type: extdeps.http.server.text_plain_utf8, body: gunbc.roadmap.roadmap_serve.serve_unminted_node_body(node_id: node_id)) Present { value: identity } => gunbc.roadmap.roadmap_serve.serve_close_answer(
+                    gunbc.roadmap.roadmap_serve.CloseEvidenceNamed { red_control } => match gunbc.roadmap.roadmap_serve.serve_node_identity(node_id: node_id) { std.optional.Absent => gunbc.roadmap.roadmap_serve.serve_text_response(status: 404, content_type: extdeps.http.server.text_plain_utf8, body: gunbc.roadmap.roadmap_serve.serve_unminted_node_body(node_id: node_id)) std.optional.Present { value: identity } => gunbc.roadmap.roadmap_serve.serve_close_answer(
                   instance: instance,
                   node_id: node_id,
                   inputs: gunbc.roadmap.roadmap_operator_acceptance.OperatorCloseInputs {
@@ -817,6 +817,8 @@ fn serve_close_refusal_response(node_id: String, reason: gunbc.roadmap.roadmap_o
     CloseInvalidHistory { detail: d } => serve_text_response(status: 409, content_type: extdeps.http.server.text_plain_utf8, body: join(["close refused: the acceptance history refuses this event: ", d, "\n"], ""))
     CloseCapacityFull { budget: b } => serve_text_response(status: 507, content_type: extdeps.http.server.text_plain_utf8, body: join(["close refused: the acceptance log is at its read budget (", to_string(value: b), ")\n"], ""))
     CloseStaleHead => serve_text_response(status: 409, content_type: extdeps.http.server.text_plain_utf8, body: "close refused: the acceptance chain moved under this request; retry\n")
+    gunbc.roadmap.roadmap_operator_acceptance.CloseNotTheReviewedPullRequest {} => gunbc.roadmap.roadmap_serve.serve_text_response(status: 409, content_type: extdeps.http.server.text_plain_utf8, body: "close refused: a tested close must name the pull request that was reviewed, at the head it was reviewed at\n")
+    gunbc.roadmap.roadmap_operator_acceptance.CloseHeadNotACommitSha {} => gunbc.roadmap.roadmap_serve.serve_text_response(status: 422, content_type: extdeps.http.server.text_plain_utf8, body: "close refused: GitHub did not give a full commit sha as the pull head\n")
     CloseAttestationRefused { reason: r } => serve_text_response(status: 403, content_type: extdeps.http.server.text_plain_utf8, body: join(["close refused: ", r, "\n"], ""))
     CloseChainWriteRefused { step: st, reason: r } => serve_text_response(status: 503, content_type: extdeps.http.server.text_plain_utf8, body: join(["close refused: acceptance write refused at ", st, ": ", r, "\n"], ""))
   }

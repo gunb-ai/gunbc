@@ -261,6 +261,8 @@ type OperatorCloseRefusal
   | CloseCapacityFull { budget: std.nat.Nat }
   | CloseAttestationRefused { reason: std.types.NonEmptyStr }
   | CloseStaleHead
+  | CloseNotTheReviewedPullRequest {}
+  | CloseHeadNotACommitSha {}
   | CloseChainWriteRefused { step: std.types.NonEmptyStr, reason: std.types.NonEmptyStr }
 
 type OperatorCloseWrite
@@ -269,6 +271,9 @@ type OperatorCloseWrite
   | CloseRefused { reason: OperatorCloseRefusal }
 
 type OperatorClosePrFacts { url: std.types.NonEmptyStr, merged_at: std.types.NonEmptyStr, head: std.types.NonEmptyStr }
+type OperatorCloseFactsOutcome
+  = CloseFactsObserved { facts: OperatorClosePrFacts }
+  | CloseFactsRefused { reason: OperatorCloseRefusal }
 
 fn roadmap_operator_close(
   instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance,
@@ -279,9 +284,9 @@ fn roadmap_operator_close(
   match roadmap_operator_close_pr_gate(inputs: inputs, readback: readback) {
     std.optional.Present { value: refusal } => CloseRefused { reason: refusal }
     std.optional.Absent => match roadmap_operator_close_pr_facts(inputs: inputs, readback: readback) {
-      std.optional.Absent => CloseRefused { reason: ClosePrNotFound { pr_number: inputs.pr_number } }
-      std.optional.Present { value: facts } =>
-        match roadmap_operator_close_pr_binding(standing: standing, inputs: inputs) {
+      gunbc.roadmap.roadmap_operator_acceptance.CloseFactsRefused { reason: refusal } => gunbc.roadmap.roadmap_operator_acceptance.CloseRefused { reason: refusal }
+      gunbc.roadmap.roadmap_operator_acceptance.CloseFactsObserved { facts: facts } =>
+        match gunbc.roadmap.roadmap_operator_acceptance.roadmap_operator_close_pr_binding(standing: standing, inputs: inputs, facts: facts) {
           std.optional.Present { value: refusal } => CloseRefused { reason: refusal }
           std.optional.Absent => {
             let layout = gunbc.roadmap.roadmap_event_carrier.roadmap_event_carrier_layout_for_instance(instance: instance)
@@ -344,16 +349,34 @@ fn roadmap_operator_pr_ref_matches(pr: std.types.NonEmptyStr, number: Int) -> Bo
 
 fn roadmap_operator_close_pr_binding(
   standing: gunbc.roadmap.roadmap_event_log.RoadmapNodeStanding?,
-  inputs: OperatorCloseInputs
-) -> OperatorCloseRefusal? {
-  if gunbc.roadmap.roadmap_status.acceptance_is_attested(e: inputs.red_control) { roadmap_operator_attestation_standing_refusal(standing: standing) }
+  inputs: gunbc.roadmap.roadmap_operator_acceptance.OperatorCloseInputs,
+  facts: gunbc.roadmap.roadmap_operator_acceptance.OperatorClosePrFacts
+) -> gunbc.roadmap.roadmap_operator_acceptance.OperatorCloseRefusal? {
+  if gunbc.roadmap.roadmap_status.acceptance_is_attested(e: inputs.red_control) { gunbc.roadmap.roadmap_operator_acceptance.roadmap_operator_attestation_standing_refusal(standing: standing) }
   else { match standing {
-    std.optional.Absent => std.optional.Present { value: CloseUnknownNode { node: inputs.node as std.types.NonEmptyStr } }
-    std.optional.Present { value: gunbc.roadmap.roadmap_event_log.NodeReadyForReview { pr: pr, head: _ } } =>
-      if roadmap_operator_pr_ref_matches(pr: pr, number: inputs.pr_number) { none }
-      else { std.optional.Present { value: ClosePrNotForNode { pr_number: inputs.pr_number, expected: pr } } }
-    std.optional.Present { value: _ } => std.optional.Present { value: ClosePrNotForNode { pr_number: inputs.pr_number, expected: "no review standing (node is not ready for review)" as std.types.NonEmptyStr } }
+    std.optional.Absent => std.optional.Present { value: gunbc.roadmap.roadmap_operator_acceptance.CloseUnknownNode { node: inputs.node as std.types.NonEmptyStr } }
+    std.optional.Present { value: gunbc.roadmap.roadmap_event_log.NodeReadyForReview { pr: pr, head: reviewed } } =>
+      if !gunbc.roadmap.roadmap_operator_acceptance.roadmap_operator_pr_ref_matches(pr: pr, number: inputs.pr_number) { std.optional.Present { value: gunbc.roadmap.roadmap_operator_acceptance.ClosePrNotForNode { pr_number: inputs.pr_number, expected: pr } } }
+      else if gunbc.roadmap.roadmap_operator_acceptance.roadmap_operator_pr_ref_repository(pr: pr) != (inputs.repo as String) { std.optional.Present { value: gunbc.roadmap.roadmap_operator_acceptance.CloseNotTheReviewedPullRequest {} } }
+      else if (reviewed as String) != (facts.head as String) { std.optional.Present { value: gunbc.roadmap.roadmap_operator_acceptance.CloseNotTheReviewedPullRequest {} } }
+      else { none }
+    std.optional.Present { value: _ } => std.optional.Present { value: gunbc.roadmap.roadmap_operator_acceptance.ClosePrNotForNode { pr_number: inputs.pr_number, expected: "no review standing (node is not ready for review)" as std.types.NonEmptyStr } }
   } }
+}
+
+fn roadmap_operator_pr_ref_repository(pr: std.types.NonEmptyStr) -> String {
+  let after_host = match last(split(s: pr as String, delimiter: "github.com/")) {
+    std.optional.Present { value: v } => v
+    std.optional.Absent => pr as String
+  }
+  let before_pull = match first(split(s: after_host, delimiter: "/pull/")) {
+    std.optional.Present { value: v } => v
+    std.optional.Absent => after_host
+  }
+  match first(split(s: before_pull, delimiter: "#")) {
+    std.optional.Present { value: v } => v
+    std.optional.Absent => before_pull
+  }
 }
 
 fn roadmap_operator_attestation_standing_refusal(standing: gunbc.roadmap.roadmap_event_log.RoadmapNodeStanding?) -> OperatorCloseRefusal? {
@@ -401,23 +424,25 @@ fn roadmap_operator_pr_state_text(row: OperatorPrRow) -> std.types.NonEmptyStr {
   }
 }
 
-fn roadmap_operator_close_pr_facts(inputs: OperatorCloseInputs, readback: OperatorPrReadback) -> OperatorClosePrFacts? {
+fn roadmap_operator_close_pr_facts(inputs: OperatorCloseInputs, readback: OperatorPrReadback) -> gunbc.roadmap.roadmap_operator_acceptance.OperatorCloseFactsOutcome {
   match readback {
-    PrReadbackUnavailable { cause: _ } => none
+    gunbc.roadmap.roadmap_operator_acceptance.PrReadbackUnavailable { cause: c } => gunbc.roadmap.roadmap_operator_acceptance.CloseFactsRefused { reason: gunbc.roadmap.roadmap_operator_acceptance.ClosePrUnreadable { cause: c } }
     PrRoster { rows: rows } =>
       match filter(rows, r => r.number == inputs.pr_number).first() {
-        std.optional.Absent => none
+        std.optional.Absent => gunbc.roadmap.roadmap_operator_acceptance.CloseFactsRefused { reason: gunbc.roadmap.roadmap_operator_acceptance.ClosePrNotFound { pr_number: inputs.pr_number } }
         std.optional.Present { value: row } =>
           match row.merged_at {
-            std.optional.Absent => none
+            std.optional.Absent => gunbc.roadmap.roadmap_operator_acceptance.CloseFactsRefused { reason: gunbc.roadmap.roadmap_operator_acceptance.ClosePrNotFound { pr_number: inputs.pr_number } }
             std.optional.Present { value: m } =>
               match row.head_sha {
-                std.optional.Absent => none
-                std.optional.Present { value: h } => std.optional.Present { value: OperatorClosePrFacts {
-                  url: join(["https://github.com/", inputs.repo as String, "/pull/", to_string(value: inputs.pr_number)], "") as std.types.NonEmptyStr,
-                  merged_at: m,
-                  head: h,
-                } }
+                std.optional.Absent => gunbc.roadmap.roadmap_operator_acceptance.CloseFactsRefused { reason: gunbc.roadmap.roadmap_operator_acceptance.ClosePrNotFound { pr_number: inputs.pr_number } }
+                std.optional.Present { value: h } =>
+                  if !std.types.commit_sha_text_holds(head: h as String) { gunbc.roadmap.roadmap_operator_acceptance.CloseFactsRefused { reason: gunbc.roadmap.roadmap_operator_acceptance.CloseHeadNotACommitSha {} } }
+                  else { gunbc.roadmap.roadmap_operator_acceptance.CloseFactsObserved { facts: gunbc.roadmap.roadmap_operator_acceptance.OperatorClosePrFacts {
+                    url: join(["https://github.com/", inputs.repo as String, "/pull/", to_string(value: inputs.pr_number)], "") as std.types.NonEmptyStr,
+                    merged_at: m,
+                    head: h,
+                  } } }
               }
           }
       }
