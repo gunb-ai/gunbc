@@ -133,11 +133,12 @@ fn first_token_at(requests: std.types.List<PhaseRequest>, percent: std.nat.Nat) 
 
 fn cold_read(requests: std.types.List<PhaseRequest>) -> ColdRead {
   let reused = total(xs: map(requests, q => q.reused))
-  if reused > 0 { ColdReadFoundWarmCache { reused: std.measure.token_count(count: reused) } } else {
+  let read = total(xs: map(requests, q => q.prompt))
+  if reused * 100 >= read && reused > 0 { ColdReadFoundWarmCache { reused: std.measure.token_count(count: reused) } } else {
     ColdReadMeasured {
       requests: count(requests),
       prompt_median: std.measure.token_count(count: at_percent(values: map(requests, q => q.prompt), percent: 50)),
-      rate: milli_rate(tokens: total(xs: map(requests, q => q.prompt)), over: rounds_span(requests: requests, from: q => q.started, to: q => q.first_token)),
+      rate: milli_rate(tokens: read - reused, over: rounds_span(requests: requests, from: q => q.started, to: q => q.first_token)),
       first_token_median: first_token_at(requests: requests, percent: 50),
       first_token_p95: first_token_at(requests: requests, percent: 95),
     }

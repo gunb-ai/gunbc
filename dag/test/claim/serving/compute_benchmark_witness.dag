@@ -105,9 +105,16 @@ test fn a_resumed_turn_that_reused_nothing_reports_a_missed_cache() -> Bool {
   }
 }
 
-test fn a_cold_prompt_that_reused_tokens_is_not_a_cold_read() -> Bool {
-  match admit(requests: concat([prime(cached: 64)], fx_pair)) {
-    gunbc.serving.compute_benchmark.ComputeRunAdmitted { cell: _, cold: gunbc.serving.compute_benchmark.ColdReadFoundWarmCache { reused: t }, levels: _ } => std.measure.token_count_value(t: t) == 64
+test fn a_cold_prompt_that_reused_a_hundredth_is_not_a_cold_read() -> Bool {
+  match admit(requests: concat([prime(cached: 1000)], fx_pair)) {
+    gunbc.serving.compute_benchmark.ComputeRunAdmitted { cell: _, cold: gunbc.serving.compute_benchmark.ColdReadFoundWarmCache { reused: t }, levels: _ } => std.measure.token_count_value(t: t) == 1000
+    _ => false
+  }
+}
+
+test fn a_shared_system_prompt_does_not_make_a_cold_read_warm() -> Bool {
+  match admit(requests: concat([prime(cached: 500)], fx_pair)) {
+    gunbc.serving.compute_benchmark.ComputeRunAdmitted { cell: _, cold: gunbc.serving.compute_benchmark.ColdReadMeasured { requests: _, prompt_median: _, rate: r, first_token_median: _, first_token_p95: _ }, levels: _ } => std.measure.milli_tokens_per_second_count(r: r) == 995000
     _ => false
   }
 }

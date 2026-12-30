@@ -174,3 +174,17 @@ fn owed_runs(cells: std.types.List<gunbc.serving.compute_benchmark_coverage.Cove
     }
   })
 }
+
+fn john_context(prompt: std.measure.TokenCount) -> String {
+  let count = std.measure.token_count_value(t: prompt)
+  if count == 6300 { "-c8000-" } else if count == 25100 { "-c32000-" } else if count == 100400 { "-c128000-" } else { "-none-" }
+}
+
+fn saved_for(setup: gunbc.serving.compute_benchmark_coverage.ServingSetup, point: gunbc.serving.compute_benchmark_coverage.PlanPoint) -> std.types.List<String> {
+  let john = if point.width > 1 && std.measure.token_count_value(t: point.prompt) == 100400 { [] } else { filter(first_john_files(setup: setup), f => string_contains(s: f, pattern: john_context(prompt: point.prompt))) }
+  let paths = concat([record_path(setup: setup, run: OwedRun { prompt: point.prompt, width: point.width, returns_after_another: false })], concat(first_paths(setup: setup, prompt: point.prompt, width: point.width), john))
+  filter(paths, f => {
+    let receipt = extdeps.filesystem.filesystem_io.Filesystem.Read(path: receipt_path(path: f))
+    receipt.success && receipt.content == setup_receipt(setup: setup)
+  })
+}
